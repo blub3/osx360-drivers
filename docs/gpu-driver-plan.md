@@ -69,6 +69,8 @@ States: `open`, `in progress`, `done`, `failed`, `skipped`. "By" is Claude or Ch
 
 Newest first.
 
+- 2026-11-29, Claude: by the owner's request, every one of ChatGPT's earlier GPU tests that draws something has an entry in the XenosTestBench library: 24 3D tests, 3 presentation, 3 driver and 3 2D tests. The new [test catalog](#xenostestbench-test-catalog) names each test's source in `gpu/lab/` (commit `32d83c4`, left out of `main`) and the plan step it arrives in. It also lists the tests left out and why: kernel start-up, Tiger's OpenGL stack, and WindowServer and platform experiments. Plan only. The tests are ported with 1.4b, 2.2, 1.6 and 2.5, because user programs cannot submit GPU commands before step 1.4.
+
 - 2026-11-26, Claude: by the owner's request, the test window (1.4b) became a test library app. It lists every 2D and 3D test, runs or reruns any of them, keeps the history of past runs with their pictures and driver versions, and explains for each test what it checks and why a driver needs it. It is built in two parts. Plan only.
 
 - 2026-11-26, Claude: the owner asked to see the 2D and 3D tests while they run. Added step 1.4b, a test window (`XenosTestBench`), after 1.4's command submission. Phase 2's visual tests (2.2 and 2.5) run in it too, and each result is saved as a PNG and compared with a reference. Plan only; nothing built yet.
@@ -388,6 +390,7 @@ All checks are R0 over SSH unless marked.
      - **Effort:** the window and the history are a few days of work on top of 1.4's tests; the explanations are a few sentences per test. Build it in two parts: first the library, live picture, PNG and explanation for the clear, triangle and texture tests, then the history, the comparison view and "run everything".
      - **Pass:** the clear, triangle and texture tests are in the library with their explanations, run and rerun from the window, and the owner confirms what they see. Their saved PNGs match the references, a previous run can be selected and shows its picture, and the desktop and audio stay clean while it runs.
      - Tests with nothing to show (memory, fences, errors) stay in the log and `xenos-gpu`.
+     - **All of ChatGPT's drawing tests are in the library:** 33 to start with, with their sources and the step each one arrives in, in the [test catalog](#xenostestbench-test-catalog).
 5. Hang recovery. Pass: a deliberately bad command buffer is rejected by the address check; a stall is detected, the client gets an error, and the desktop keeps running on the CPU refresh. Recovering the GPU itself needs a reboot until a working reset is found (side topic: study XeLL's GPU and EDRAM initialization in its source, without trial runs).
 6. Display: check whether the display controller can scan out a linear surface (debug client, no rebuild).
    - If it can, the desktop needs no copy at all.
@@ -398,7 +401,7 @@ All checks are R0 over SSH unless marked.
 ## Phase 2: user-space library and tests (R0)
 
 1. `libxenos`.
-2. Port every earlier GPU milestone to a user-space test: clears, triangles, textures, filtering, blending, depth, stencil, scissor, render-to-texture, flips. All of them in one regression run of a few minutes, instead of one cold boot each. Every visual test is added to the test library from 1.4b, with its explanation and reference PNG, and runs there.
+2. Port every earlier GPU milestone to a user-space test: clears, triangles, textures, filtering, blending, depth, stencil, scissor, render-to-texture, flips. All of them in one regression run of a few minutes, instead of one cold boot each. Every visual test is added to the test library from 1.4b, with its explanation and reference PNG, and runs there; the [test catalog](#xenostestbench-test-catalog) lists them with ChatGPT's sources.
 3. Host tools: PM4 decoder, shader assembler and disassembler, capture and replay.
 4. EDRAM manager: full-screen 1080p render targets with depth, through tiling (10 MiB EDRAM; 1080p colour alone is about 8 MiB).
 5. 2D operations: fill, copy, blit with format conversion, alpha compositing. These also run as visual tests in the test window (1.4b).
@@ -447,6 +450,69 @@ This gives a faster desktop even before Quartz Extreme, and is the fallback if p
    - a two-hour uptime test with GL load;
    - Ethernet and audio regression checks.
 3. Merge into `main` after a passing test and the owner's OK.
+
+## XenosTestBench test catalog
+
+Every earlier GPU test from ChatGPT's milestones that draws something gets a place in the test library (step 1.4b), so the whole history can be rerun and watched from one app.
+
+**Where the sources are:**
+- ChatGPT's test programs and their software reference models are in `gpu/lab/` on the `gpu/quartz-extreme` history, commit `32d83c4`. The merge into `main` left `gpu/lab/` out; read it with `git show 32d83c4:gpu/lab/<directory>/...`.
+- The kernel side of the quad tests, which builds the commands and shaders, is in `XenonCoreGraphics/src/XenosController.cpp` and `XenosQuadClient.cpp`, with the methods in `XenosQuadProtocol.h`.
+
+**How a test is ported:**
+- The command and shader building moves from XenonCoreGraphics into `libxenos` (2.1), in user space, behind `XenosGPU`'s address check (1.4).
+- The reference model from the test program (its expected pixels or hash, its tolerance, its seed) becomes the test's reference picture.
+- ChatGPT's 32 × 32 targets and 16 × 16 textures are kept, so the results stay comparable with the milestone records. The window shows them magnified, so single pixels are visible.
+- Retry builds were fixes, not separate tests. Each test has one entry, with a seed field: the bench reruns it with any seed (for example the trilinear seed 67) and records the seed in its history.
+
+### In the library
+
+| Group | Test | ChatGPT source (`gpu/lab/`, or quad method) | What it checks | Plan step |
+| --- | --- | --- | --- | --- |
+| 3D basics | Clear | `gpu-clear-test` | The GPU fills a render target with one colour, and the resolve copies it out of EDRAM | 1.4b part 1 |
+| 3D basics | Solid triangle | `gpu-triangle-test`, `gpu-triangle-retry` | Vertex and pixel shader, one triangle, coverage on its edges | 1.4b part 1 |
+| 3D basics | Vertex-colour triangle | `gpu-color-triangle` | Colours interpolated across the triangle | 2.2 |
+| 3D basics | Textured triangle | `gpu-textured-triangle` | Texture fetch with texture coordinates | 1.4b part 1 |
+| Composition | Depth | `gpu-depth-triangles` | Depth buffer: the nearer triangle wins | 2.2 |
+| Composition | Alpha blending | `gpu-alpha-blend` | Translucent colour mixed with the background | 2.2 |
+| Composition | Indexed quad | `gpu-indexed-quad` | Index buffer: two triangles share vertices | 2.2 |
+| Composition | Render to texture | `gpu-render-texture` | Draw into a texture, then use it in a second draw | 2.2 |
+| Composition | Overlapping textures | `gpu-texture-composite` | Several textured layers in the correct order | 2.2 |
+| App submission | Textured quad | `gpu-user-quad` (`kXenosQuadSubmit`) | An app asks for a draw and gets the result | 2.2 |
+| App submission | Texture upload | `gpu-quad-upload` (`kXenosQuadUpload`) | App texture data reaches the GPU byte for byte | 2.2 |
+| App submission | Vertex and UV upload | `gpu-quad-geometry` (`kXenosQuadUploadGeometry`) | App geometry and texture coordinates | 2.2 |
+| App submission | Rotation | `gpu-quad-rotate` (`kXenosQuadUploadRotated`) | A non-axis-aligned quad, sampled correctly | 2.2 |
+| App submission | Two quads in one submission | `gpu-quad-batch` (`kXenosQuadUploadBatch`) | Several draws in one command buffer | 2.2 |
+| Batched rendering | Blending, batched | `gpu-quad-batch-blend` | Per-pixel alpha, tolerance ±1 | 2.2 |
+| Batched rendering | Scissor | `gpu-quad-batch-scissor` | Drawing clipped to a rectangle | 2.2 |
+| Batched rendering | Stencil | `gpu-quad-batch-stencil` (and retry) | A mask decides where drawing lands | 2.2 |
+| Batched rendering | Scissor and stencil | `gpu-quad-batch-scissor-stencil` | Both at once | 2.2 |
+| Batched rendering | Depth with clipping | `gpu-quad-batch-depth` | Depth test with geometry cut at the edges | 2.2 |
+| Batched rendering | Two-pass render to texture | `gpu-quad-batch-render-texture` | The result of pass 1 is the texture of pass 2 | 2.2 |
+| Filtering | Bilinear | `gpu-quad-batch-bilinear` (and retry) | Smooth magnification, tolerance ±3 | 2.2 |
+| Filtering | Mip levels 0 and 1 | `gpu-quad-batch-mipmap` | The smaller copy of a texture is used at a distance | 2.2 |
+| Filtering | Trilinear | `gpu-quad-batch-trilinear` (and retry, seed 67) | Blending between mip levels | 2.2 |
+| Filtering | Anisotropic | `gpu-quad-batch-anisotropic` | Sharp textures at a slanted angle (stripes kept) | 2.2 |
+| Presentation | Moving texture | `gpu-moving-composite` | A texture moved every frame, animated in the window | 2.2 |
+| Presentation | Double-buffered flips | `gpu-vblank-flips`, `gpu-vblank-retry` | In the window: frames paced by VBlank. On the screen itself: with 1.6 | 1.6 |
+| Presentation | Triple-buffer queue | `gpu-vblank-queue` | Queued flips in order, no dropped frame | 1.6 |
+| Driver | Reusable surfaces | `gpu-reusable-surface` (`kXenosSurface*`) | One surface cleared several times; stale and foreign handles refused | 1.4b part 2 |
+| Driver | Shared drawable | `gpu-shared-drawable` | A second process reads what the first one drew | 1.4b part 2 |
+| Driver | Several clients | `gpu-multi-client` (`kXenosSurfaceEnqueue`) | Two processes draw at once: their results side by side, FIFO order, a client that exits is cleaned up | 1.4 |
+| 2D | Copy | `gpu-fb-blit-surface`, `gpu-window-repaint` | A rectangle copied by the GPU, pixel for pixel | 2.5 |
+| 2D | Overlapping copy (scroll) | `gpu-window-batched-overlap`, `gpu-window-unarmed` | A copy whose source and destination overlap, as when a window scrolls | 2.5 |
+| 2D | Copy in tiles | `gpu-window-tile-capture`, `gpu-window-full-region` | A large region copied as several GPU submissions | 2.5 |
+
+That is 24 3D tests, 3 presentation tests, 3 driver tests and 3 2D tests to start with. Phase 2.5 adds fills, format conversion and alpha compositing.
+
+### Not in the library, and why
+
+| ChatGPT test | Why not in the bench |
+| --- | --- |
+| `gpu-ring-test`, `gpu-ring-buffer-retry`, `gpu-ring-startup-fix`, `gpu-marker-test` | Kernel start-up of the GPU. `XenosGPU` runs these itself at every load (the marker checks in its log), before any app can open a window. |
+| `gpu-cgl-discovery`, `gpu-cgl-offscreen`, `gpu-cgl-window`, `gpu-native-gld` | They test Tiger's OpenGL stack (CGL, AGL, the GLD bundle), not the GPU. They come back in phases 4 and 5, as an OpenGL group in the library once that stack runs on `libxenos`. |
+| `gpu-compositor-*`, `gpu-windowserver*`, `gpu-display-surface`, `gpu-fb-blit-beam`, `gpu-window-framebuffer-map`, `gpu-window-repaint-retry` | WindowServer integration experiments: plug-ins loaded by WindowServer at boot, not tests an app can run. Their GPU part is the 2D copy tests above; the integration itself is phase 3 and 4. |
+| `framebuffer-test`, `native-hdmi`, `openbios-linux`, `tx-build` | Platform and build work, not GPU drawing. |
 
 ## Risks
 
