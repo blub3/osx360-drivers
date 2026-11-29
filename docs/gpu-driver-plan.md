@@ -39,7 +39,7 @@ States: `open`, `in progress`, `done`, `failed`, `skipped`. "By" is Claude or Ch
 | 1.2b GPU interrupt routing | deferred | | | Research topic: interrupt target register unknown, experiments can freeze the console; polling fences suffice for now |
 | 1.3 GPU memory manager | done | Claude | `964c708` | `mem test` 0 failures, `mem exhaust` PASS, leak freed on exit, counters back at start; presenting, fences, Ethernet and audio clean |
 | 1.4 Command submission with address check | done | Claude | `5830d3d`, `05dbd9c`, this commit | Clear, triangle, texture, scissor 40/40 back to back (texture cache invalidate); 17/17 refusals with reasons; 3 processes × 200 all tests in order; 1.3 regressions, Ethernet, presenting clean |
-| 1.4b Test window (`XenosTestBench`) | in progress: part 1 criteria 1–5 passed, owner's check pending | Claude | this commit | Test library app: every 2D and 3D test with an explanation, run or rerun any of them, history of past runs with their pictures |
+| 1.4b Test window (`XenosTestBench`) | part 1 done; part 2 open | Claude | `e0bc1b0`, `ee04709`, this commit | Test library app: every 2D and 3D test with an explanation, run or rerun any of them, history of past runs with their pictures |
 | 1.5 Hang recovery | open | | | |
 | 1.6 Display: linear scanout or damage copy, flips, modes | open | | | |
 | 2.1 `libxenos` | open | | | |
@@ -93,7 +93,7 @@ Newest first.
     3. Criterion 3 passed: `XTBAutoRun all` ran 4 of 4 with the same hashes as `xenos-test`, and saved 4 PNG, 4 reference PNG and 4 plist files. On the host, each PNG equals its reference and the `xenos-test` picture pixel for pixel. **Found on the way:** the first triangle reference differed in 24 pixels (x + y = 31). The GPU leaves pixel centres exactly on the slanted edge uncovered: the top-left fill rule, because the slanted edge is a bottom-right edge. The pass rule already accepted both colours there; the reference now follows the rule (white for x ≥ 4, y ≥ 4, x + y ≤ 30), and the triangle's explanation teaches it.
     4. Criterion 4 passed: Repeat on the textured triangle, 381 runs in 60.1 s, no failure; the heap was back at its start values after the app quit. Repeat runs about 6 rounds a second, not 10: drawing the window takes the rest of each tick. Repeat now logs only failures and its summary.
     5. Criterion 5 passed: with `XTBTextureCacheInvalidate NO`, Repeat on 3D basics stopped in its first round. The textured triangle came out as the solid triangle's white, 276 pixels wrong, shown red in the difference picture, and the details name the texture cache as not invalidated. The default was deleted afterwards.
-    6. System so far: 63,730 frames, `busy_ticks` 0, no stall line today, WindowServer, Finder and Dock running, Ethernet 32 MiB md5 match in 5.5 s. The owner's check is pending.
+    6. Criterion 6 passed: 63,730 frames, `busy_ticks` 0, no stall line today, WindowServer, Finder and Dock running, Ethernet 32 MiB md5 match in 5.5 s. The app built from `ee04709` was opened for the owner and `say` played 22:20:20–22:20:27. The owner confirmed that the app works for them and the sentence was clear. **Part 1 is done.** Next for 1.4b: part 2 (history list, comparison view, group runs).
 
 - 2026-11-29, Claude: step 1.4, hardware run 2 (`05dbd9c`, kext `13fcba56…`, fresh boot at about 21:58, XenosGPU loaded by hand at 22:03). The owner asked for the rerun because they were not in the room during run 1.
   - **Passed, against the run 2 criteria:**
