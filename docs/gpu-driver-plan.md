@@ -39,7 +39,7 @@ States: `open`, `in progress`, `done`, `failed`, `skipped`. "By" is Claude or Ch
 | 1.2b GPU interrupt routing | deferred | | | Research topic: interrupt target register unknown, experiments can freeze the console; polling fences suffice for now |
 | 1.3 GPU memory manager | done | Claude | `964c708` | `mem test` 0 failures, `mem exhaust` PASS, leak freed on exit, counters back at start; presenting, fences, Ethernet and audio clean |
 | 1.4 Command submission with address check | done | Claude | `5830d3d`, `05dbd9c`, this commit | Clear, triangle, texture, scissor 40/40 back to back (texture cache invalidate); 17/17 refusals with reasons; 3 processes × 200 all tests in order; 1.3 regressions, Ethernet, presenting clean |
-| 1.4b Test window (`XenosTestBench`) | part 1 done; part 2 criteria 1–5 passed, owner's check pending | Claude | `e0bc1b0`, `ee04709`, this commit | Test library app: every 2D and 3D test with an explanation, run or rerun any of them, history of past runs with their pictures |
+| 1.4b Test window (`XenosTestBench`) | done | Claude | `e0bc1b0`, `ee04709`, `a377864`, `cacb4c0`, this commit | Test library app: every 2D and 3D test with an explanation, run or rerun any of them, history of past runs with their pictures |
 | 1.5 Hang recovery | open | | | |
 | 1.6 Display: linear scanout or damage copy, flips, modes | open | | | |
 | 2.1 `libxenos` | open | | | |
@@ -91,6 +91,7 @@ Newest first.
     3. Criterion 3 passed: clear seed 2 against clear seed 1, 1,024 of 1,024 pixels differ; two passing textured triangle runs (22:33 and 22:16, different app builds), 0 differ.
     4. Criterion 4 passed: Run all ran the 6 tests one after the other and showed the summary, 6 of 6. Run with the Driver group selected: 3 of 3.
     5. Criterion 5 passed: Repeat on the Driver group, 322 rounds and 966 runs in 60.2 s, no failure; each round opens and closes four extra clients. The heap was back at its start values after the app quit.
+    6. Criterion 6 passed: the app built from `cacb4c0` (and `xenos-test` from the same commit, `run all` 6 of 6) was opened for the owner. 135,547 frames, `busy_ticks` 0, no stall line today, WindowServer, Finder and Dock running, Ethernet 32 MiB md5 match in 5.8 s, `say` played 22:37:34–22:37:41. The owner confirmed that the history and comparison work for them and the sentence was clear. **Step 1.4b is done.** New tests join the library as later steps port them (2.2, 2.5, 1.6).
 
 - 2026-11-29, Claude: step 1.4b part 1 started (`XenosTestBench`). User space only, so no reboot is needed.
   - **Design:**
