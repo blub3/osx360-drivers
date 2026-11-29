@@ -71,7 +71,7 @@ Newest first.
 
 - 2026-11-29, Claude: step 1.4b part 1 started (`XenosTestBench`). User space only, so no reboot is needed.
   - **Design:**
-    - A Cocoa app in `XenosTestBench/`, built on the G5 with the 10.4 SDK by `XenosTestBench/build.sh`. No nib file: the window is built in code, so all of it stays text in git.
+    - A Cocoa app in `XenosTestBench/`, built on the G5 with the 10.4 SDK by `XenosTestBench/make-app.sh`. No nib file: the window is built in code, so all of it stays text in git.
     - Library on the left: every test of the [test catalog](#xenostestbench-test-catalog). The runnable tests are Clear, Solid triangle, Textured triangle and the scissor driver test. The 30 not yet ported are greyed, with the step they arrive in.
     - Middle: the GPU's picture (32 × 32, magnified), the reference picture and a difference picture (red = wrong pixel, yellow = edge pixel where either colour is allowed). Pointing at a pixel shows its coordinates, observed and expected value.
     - Right: the explanation (what the GPU does, why a driver needs it, what a failure looks like), then seed, fence, words, time, mismatches and hash.
