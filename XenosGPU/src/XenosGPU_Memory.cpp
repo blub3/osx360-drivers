@@ -125,6 +125,8 @@ IOReturn XenosGPU::allocateMemory(void *owner, UInt32 bytes, UInt32 *handle, UIn
   allocation->pages = pages;
   allocation->owner = owner;
   allocation->memory = NULL;
+  allocation->lastUse = 0;
+  allocation->zombie = false;
   _allocationCount++;
   IOLockUnlock(_heapLock);
 
@@ -153,7 +155,8 @@ IOReturn XenosGPU::allocateMemory(void *owner, UInt32 bytes, UInt32 *handle, UIn
 }
 
 // Refuses (kIOReturnBusy) while the owner still has the allocation mapped, so a client cannot keep
-// a mapping of pages that are handed to someone else. force (client close/exit) frees regardless.
+// a mapping of pages that are handed to someone else, and while a submitted batch that references
+// it has not completed (step 1.4). force (allocation error path, zombie reaper) frees regardless.
 IOReturn XenosGPU::freeMemory(void *owner, UInt32 handle, bool force) {
   if (_allocations == NULL || handle == 0) {
     return kIOReturnBadArgument;
@@ -168,7 +171,8 @@ IOReturn XenosGPU::freeMemory(void *owner, UInt32 handle, bool force) {
       IOLockUnlock(_heapLock);
       return kIOReturnNotPermitted;
     }
-    if (!force && allocation->memory != NULL && allocation->memory->getRetainCount() > 1) {
+    if (!force && ((allocation->memory != NULL && allocation->memory->getRetainCount() > 1) ||
+                   !fenceCompleted(allocation->lastUse))) {
       IOLockUnlock(_heapLock);
       return kIOReturnBusy;
     }
@@ -187,27 +191,47 @@ IOReturn XenosGPU::freeMemory(void *owner, UInt32 handle, bool force) {
   return kIOReturnNotFound;
 }
 
+// Client close or exit. Its allocations become zombies: nobody can reach them by handle, and the
+// reaper frees each once its last batch has completed and no mapping holds it (IOKit removes a
+// client's mappings some time after the close). Returns how many the client held.
 UInt32 XenosGPU::freeAllMemory(void *owner) {
   if (_allocations == NULL) {
     return 0;
   }
-  UInt32 freed = 0;
+  UInt32 held = 0;
+  IOLockLock(_heapLock);
+  for (UInt32 i = 0; i < kXenosGPUMaxAllocations; i++) {
+    if (_allocations[i].handle != 0 && _allocations[i].owner == owner) {
+      _allocations[i].owner = NULL;
+      _allocations[i].zombie = true;
+      held++;
+    }
+  }
+  IOLockUnlock(_heapLock);
+  reapZombies();
+  return held;
+}
+
+void XenosGPU::reapZombies(void) {
+  if (_allocations == NULL) {
+    return;
+  }
   for (;;) {
     UInt32 handle = 0;
     IOLockLock(_heapLock);
     for (UInt32 i = 0; i < kXenosGPUMaxAllocations; i++) {
-      if (_allocations[i].handle != 0 && _allocations[i].owner == owner) {
-        handle = _allocations[i].handle;
+      XenosGPUAllocation *allocation = &_allocations[i];
+      if (allocation->handle != 0 && allocation->zombie && fenceCompleted(allocation->lastUse) &&
+          (allocation->memory == NULL || allocation->memory->getRetainCount() == 1)) {
+        handle = allocation->handle;
         break;
       }
     }
     IOLockUnlock(_heapLock);
-    if (handle == 0 || freeMemory(owner, handle, true) != kIOReturnSuccess) {
-      break;
+    if (handle == 0 || freeMemory(NULL, handle, true) != kIOReturnSuccess) {
+      return;
     }
-    freed++;
   }
-  return freed;
 }
 
 IODeviceMemory *XenosGPU::memoryForHandle(void *owner, UInt32 handle) {

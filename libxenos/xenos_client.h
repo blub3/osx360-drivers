@@ -1,0 +1,36 @@
+/*
+ * xenos_client.h
+ * libxenos: XenosGPU's GPU client (type 1) from a Tiger program (GPU plan steps 1.3, 1.4).
+ * Any user may open it. Interface in XenosGPU/src/XenosGPUProtocol.h.
+ */
+
+#ifndef xenos_client_h
+#define xenos_client_h
+
+#include <stdint.h>
+#include <IOKit/IOKitLib.h>
+
+typedef struct {
+  io_connect_t connection;
+  volatile uint32_t *fence;          /* fence page, read-only: word 0 = last completed sequence */
+} XenosClient;
+
+typedef struct {
+  uint32_t handle, gpu, size;
+  volatile uint32_t *cpu;            /* uncached mapping */
+} XenosBuffer;
+
+kern_return_t xenos_open(XenosClient *client);
+void xenos_close(XenosClient *client);
+kern_return_t xenos_alloc(XenosClient *client, uint32_t bytes, XenosBuffer *buffer);
+kern_return_t xenos_unmap(XenosClient *client, XenosBuffer *buffer);
+kern_return_t xenos_free(XenosClient *client, XenosBuffer *buffer);      /* unmaps first */
+/* Submits words already written at byte offset in buffer. reason and word explain a refusal. */
+kern_return_t xenos_submit(XenosClient *client, const XenosBuffer *buffer, uint32_t offset, uint32_t words,
+                           uint32_t *sequence, uint32_t *reason, uint32_t *word);
+kern_return_t xenos_wait(XenosClient *client, uint32_t sequence, uint32_t timeoutMS, uint32_t *completed,
+                         uint32_t *elapsedUS);
+kern_return_t xenos_heap(XenosClient *client, uint32_t *heap, uint32_t *free, uint32_t *allocations,
+                         uint32_t *largest);
+
+#endif

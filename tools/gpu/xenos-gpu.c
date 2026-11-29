@@ -333,7 +333,7 @@ static int cmd_mem_leak(void) {
     printf("leak: handle %u, GPU 0x%08x, %u KiB, %s\n", h, g, sz / 1024, w ? "mapped" : "NOT mapped");
   }
   if (get_stats(c, &s)) print_stats("holding", &s);
-  printf("exiting without free, unmap or close; then run \"mem stats\" (expect the start values)\n");
+  printf("exiting without free, unmap or close; then run \"mem stats\" (expect the start values within a second)\n");
   return 0;
 }
 

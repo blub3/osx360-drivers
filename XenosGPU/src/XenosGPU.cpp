@@ -53,6 +53,11 @@ bool XenosGPU::start(IOService *provider) {
   _allocations = NULL;
   _heapLock = NULL;
   _heapPages = _freePages = _allocationCount = 0;
+  _submitWords = NULL;
+  _submitRegions = NULL;
+  _submitSlots = NULL;
+  _submitUsed = NULL;
+  _submitted = _refused = 0;
   _presenting = _platformStopped = false;
   _frames = _busyTicks = _busyRun = 0;
   _stallLogged = false;
@@ -61,7 +66,7 @@ bool XenosGPU::start(IOService *provider) {
     return false;
   }
   _presentMS = (getProperty("XenosGPUSlowPresent") == kOSBooleanTrue) ? 50 : kPresentIntervalMS;
-  IOLog("XenosGPU: start (step 1.3: GPU presentation every %lu ms, debug client, fences, GPU memory)\n",
+  IOLog("XenosGPU: start (step 1.4: GPU presentation every %lu ms, debug client, fences, GPU memory, command submission)\n",
         (unsigned long)_presentMS);
 
   IODeviceMemory *mmio = IODeviceMemory::withRange(kXenosMmioBase, kXenosMmioSize);
@@ -125,6 +130,8 @@ bool XenosGPU::start(IOService *provider) {
   }
   if (initHeap() != kIOReturnSuccess) {
     IOLog("XenosGPU: no GPU memory manager (no heap)\n");
+  } else if (initSubmit() != kIOReturnSuccess) {
+    IOLog("XenosGPU: no command submission (no memory)\n");
   }
   registerService();
   return true;
@@ -204,6 +211,7 @@ IOReturn XenosGPU::newUserClient(task_t owningTask, void *securityID, UInt32 typ
 }
 
 void XenosGPU::free(void) {
+  freeSubmit();
   freeHeap();
   if (_gate != NULL) {
     if (_workLoop != NULL) {
@@ -250,6 +258,9 @@ void XenosGPU::present(IOTimerEventSource *sender) {
   if (ringDrained()) {
     emitPresent();
     _frames++;
+    if ((_frames & 31) == 0) {
+      reapZombies();
+    }
     _stallLogged = false;
   } else {
     _busyTicks++;

@@ -6,3 +6,6 @@ KEXT_NAME		:= XenosGPU
 SOURCES			:= src
 
 include ../common/kext.mk
+
+# The address check is plain C99, shared with the host tests (tools/gpu/test-command-check.c).
+$(BUILD)/src/XenosCommandCheck.o: CFLAGS += -std=gnu99

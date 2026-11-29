@@ -33,7 +33,11 @@ struct XenosGPUAllocation {
   UInt32            pages;
   void              *owner;
   IODeviceMemory    *memory;
+  UInt32            lastUse;      // fence sequence of the last batch that referenced it (step 1.4)
+  bool              zombie;       // owner gone; freed once the GPU and every mapping are done
 };
+
+enum { kXenosSavedRegisters = 5 };
 
 static inline UInt32 XenosFloatBits(float f) {
   union {
@@ -77,6 +81,10 @@ public:
   UInt32 freeAllMemory(void *owner);
   IODeviceMemory *memoryForHandle(void *owner, UInt32 handle);
   void heapStatistics(UInt32 *heapBytes, UInt32 *freeBytes, UInt32 *allocations, UInt32 *largestFree);
+
+  // Command submission (XenosGPU_Submit.cpp, step 1.4).
+  IOReturn submitCommands(void *owner, UInt32 handle, UInt32 offset, UInt32 words, UInt32 *sequence,
+                          UInt32 *reason, UInt32 *word);
 
   // Client type 0: debug client (root), type 1: GPU client.
   IOReturn newUserClient(task_t owningTask, void *securityID, UInt32 type, IOUserClient **handler);
@@ -137,6 +145,20 @@ private:
   IOReturn initHeap(void);
   void freeHeap(void);
   static IOReturn gpuWriteAction(OSObject *owner, void *address, void *value, void *, void *);
+  void reapZombies(void);
+  bool fenceCompleted(UInt32 sequence);
+
+  // Command submission.
+  UInt32                    _savedRegisters[kXenosSavedRegisters];
+  UInt32                    *_submitWords;
+  void                      *_submitRegions;
+  UInt16                    *_submitSlots;
+  UInt8                     *_submitUsed;
+  UInt32                    _submitted;
+  UInt32                    _refused;
+  IOReturn initSubmit(void);
+  void freeSubmit(void);
+  static IOReturn submitAction(OSObject *target, void *request, void *, void *, void *);
 
   // Presentation.
   IOWorkLoop                *_workLoop;

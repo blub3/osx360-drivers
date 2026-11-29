@@ -1,6 +1,6 @@
 //
 //  XenosGPUClient.hpp
-//  GPU client of XenosGPU for any process (GPU plan step 1.3). Interface in XenosGPUProtocol.h.
+//  GPU client of XenosGPU for any process (GPU plan steps 1.3, 1.4). Interface in XenosGPUProtocol.h.
 //
 
 #ifndef XenosGPUClient_hpp
@@ -25,6 +25,8 @@ public:
   IOReturn allocate(void *bytes, void *flags, void *handle, void *gpuAddress, void *allocated, void *);
   IOReturn release(void *handle, void *, void *, void *, void *, void *);
   IOReturn heapStatistics(void *heapBytes, void *freeBytes, void *allocations, void *largestFree, void *, void *);
+  IOReturn submit(void *handle, void *offset, void *words, void *sequence, void *reason, void *word);
+  IOReturn wait(void *sequence, void *timeoutMS, void *completed, void *elapsedUS, void *, void *);
 
 private:
   XenosGPU *_gpu;

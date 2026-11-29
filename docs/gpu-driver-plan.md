@@ -38,7 +38,7 @@ States: `open`, `in progress`, `done`, `failed`, `skipped`. "By" is Claude or Ch
 | 1.2 Debug client, fence page, GPU interrupt | done (1.2a) | Claude | `d59841c`, `c92e50c` | Debug client, 105/105 fences by polling, 60 Hz VBlank bit, clean unload |
 | 1.2b GPU interrupt routing | deferred | | | Research topic: interrupt target register unknown, experiments can freeze the console; polling fences suffice for now |
 | 1.3 GPU memory manager | done | Claude | `964c708` | `mem test` 0 failures, `mem exhaust` PASS, leak freed on exit, counters back at start; presenting, fences, Ethernet and audio clean |
-| 1.4 Command submission with address check | open | | | |
+| 1.4 Command submission with address check | built, hardware test pending | Claude | | Allowlist check of every batch, FIFO across clients, libxenos with clear, triangle, texture; host tests 31/31; pass criteria in the log |
 | 1.4b Test window (`XenosTestBench`) | open | | | Test library app: every 2D and 3D test with an explanation, run or rerun any of them, history of past runs with their pictures |
 | 1.5 Hang recovery | open | | | |
 | 1.6 Display: linear scanout or damage copy, flips, modes | open | | | |
@@ -68,6 +68,33 @@ States: `open`, `in progress`, `done`, `failed`, `skipped`. "By" is Claude or Ch
 ## Log
 
 Newest first.
+
+- 2026-11-29, Claude: step 1.4 built (`--strict` clean) and checked on the host; it needs a fresh boot for the hardware run.
+  - **Submission** (`XenosGPU_Submit.cpp`): a client writes PM4 words into one of its allocations and calls submit (handle, offset, up to 4,096 words). Under the command gate, so all clients and the desktop present form one queue:
+    1. XenosGPU copies the words once; the client cannot change them afterwards.
+    2. It checks them.
+    3. It waits for a drained ring.
+    4. It writes: wait for idle, zero all fetch constants, the batch, wait for idle, the saved registers and the whole display state the present relies on (`initDisplayState`), and a fence.
+    5. Every allocation the batch references stays allocated until that fence: a free returns busy before it.
+  - **Address check** (`XenosCommandCheck.c`, plain C shared with the host tests). It is an allowlist of the packets and registers XenonCoreGraphics' tests use. Every GPU write must land in the caller's allocations:
+    - resolve destination, pitch, height, format, and the scissor that bounds the resolve;
+    - shader memory export refused (no `ALLOC` of export memory, no jumps, calls or loops in uploaded shaders);
+    - `MEM_WRITE`, timestamp events, indirect buffers, microcode loads from memory and index DMA refused.
+
+    Reads are checked by the declared fetch type. Known limit: a shader that reads a vertex constant as a texture (or the reverse) can read memory outside its allocations. Reads only; to close it, decode the fetch instructions of uploaded shaders (later step).
+  - **Client exit:** a closed client's allocations become zombies. Nobody can reach them by handle, and the present timer frees them once their last batch has completed and IOKit has dropped every mapping. This closes the 1.3 limit (mappings outliving `IOServiceClose`).
+  - **User side:**
+    - `libxenos/`: `xenos_cmd` command builder, `xenos_tests` (ChatGPT's clear, solid triangle and textured triangle with their reference rules from `gpu/lab/`, plus a resolve scissor test), `xenos_client` (the type 1 client);
+    - `tools/gpu/xenos-test` (run, reject, stress);
+    - `tools/gpu/test-command-check.c` (host): the four tests pass the check, all 16 reject cases are refused for their reason, the display shaders pass, region edges hold. 31/31 on the host.
+  - **Pass criteria (fixed before the run):**
+    1. The load log shows the step 1.4 start line and no `no command submission`.
+    2. `xenos-test run all` without sudo: clear, triangle and texture PASS with 0 mismatches. Scissor PASS (1,024 words cleared, 3,072 untouched in its 64 × 64 target); this confirms the check's assumption that the scissor bounds a resolve.
+    3. `xenos-test reject`: all 16 refused with the expected reason and no fence; the clear afterwards passes; the kernel log has one line per refusal.
+    4. `xenos-test run all --repeat 5 --seed 1 --save /tmp/xt`: all PASS; the PPMs viewed on the host look like ChatGPT's results.
+    5. Three `xenos-test stress 50` at once: each 200 of 200 passed, 0 out of order, the fence never goes backwards, and the sequences interleave.
+    6. 1.3 regressions: `mem test` and `mem exhaust` PASS; after `mem leak`, `mem stats` shows the start values within a second.
+    7. Throughout: the desktop picture intact (the owner looks), frames rising, no stall line, no panic. SSH, WindowServer, Finder, Dock, Ethernet md5 and clean audio (`say`, the owner listens).
 
 - 2026-11-29, Claude: by the owner's request, every one of ChatGPT's earlier GPU tests that draws something has an entry in the XenosTestBench library: 24 3D tests, 3 presentation, 3 driver and 3 2D tests. The new [test catalog](#xenostestbench-test-catalog) names each test's source in `gpu/lab/` (commit `32d83c4`, left out of `main`) and the plan step it arrives in. It also lists the tests left out and why: kernel start-up, Tiger's OpenGL stack, and WindowServer and platform experiments. Plan only. The tests are ported with 1.4b, 2.2, 1.6 and 2.5, because user programs cannot submit GPU commands before step 1.4.
 

@@ -1,7 +1,7 @@
 //
 //  XenosGPUClient.cpp
-//  GPU client of XenosGPU for any process (GPU plan step 1.3): GPU memory. Command submission
-//  with an address check follows in step 1.4.
+//  GPU client of XenosGPU for any process: GPU memory (step 1.3), command submission with the
+//  address check and fence waits (step 1.4).
 //
 
 #include "XenosGPUClient.hpp"
@@ -22,7 +22,8 @@ bool XenosGPUClient::start(IOService *provider) {
 IOReturn XenosGPUClient::clientClose(void) {
   UInt32 freed = _gpu != NULL ? _gpu->freeAllMemory(this) : 0;
   if (freed != 0) {
-    IOLog("XenosGPU: client closed holding %lu allocations; freed\n", (unsigned long)freed);
+    IOLog("XenosGPU: client closed holding %lu allocations; freed once idle and unmapped\n",
+          (unsigned long)freed);
   }
   terminate();
   return kIOReturnSuccess;
@@ -33,6 +34,8 @@ IOExternalMethod *XenosGPUClient::getTargetAndMethodForIndex(IOService **target,
     { NULL, (IOMethod)&XenosGPUClient::allocate,       kIOUCScalarIScalarO, 2, 3 },
     { NULL, (IOMethod)&XenosGPUClient::release,        kIOUCScalarIScalarO, 1, 0 },
     { NULL, (IOMethod)&XenosGPUClient::heapStatistics, kIOUCScalarIScalarO, 0, 4 },
+    { NULL, (IOMethod)&XenosGPUClient::submit,         kIOUCScalarIScalarO, 3, 3 },
+    { NULL, (IOMethod)&XenosGPUClient::wait,           kIOUCScalarIScalarO, 2, 2 },
   };
   if (index >= kXenosGPUClientMethodCount) {
     return NULL;
@@ -42,6 +45,17 @@ IOExternalMethod *XenosGPUClient::getTargetAndMethodForIndex(IOService **target,
 }
 
 IOReturn XenosGPUClient::clientMemoryForType(UInt32 type, IOOptionBits *options, IOMemoryDescriptor **memory) {
+  if (type == kXenosGPUFenceMemory) {
+    IOMemoryDescriptor *page = _gpu->fenceMemory();
+    if (page == NULL) {
+      *memory = NULL;
+      return kIOReturnNotReady;
+    }
+    page->retain();
+    *memory = page;
+    *options |= kIOMapReadOnly | kIOMapInhibitCache;
+    return kIOReturnSuccess;
+  }
   *memory = _gpu->memoryForHandle(this, type);
   if (*memory == NULL) {
     return kIOReturnNotFound;
@@ -66,4 +80,14 @@ IOReturn XenosGPUClient::heapStatistics(void *heapBytes, void *freeBytes, void *
                                         void *, void *) {
   _gpu->heapStatistics((UInt32 *)heapBytes, (UInt32 *)freeBytes, (UInt32 *)allocations, (UInt32 *)largestFree);
   return kIOReturnSuccess;
+}
+
+IOReturn XenosGPUClient::submit(void *handle, void *offset, void *words, void *sequence, void *reason, void *word) {
+  return _gpu->submitCommands(this, (UInt32)(uintptr_t)handle, (UInt32)(uintptr_t)offset,
+                              (UInt32)(uintptr_t)words, (UInt32 *)sequence, (UInt32 *)reason, (UInt32 *)word);
+}
+
+IOReturn XenosGPUClient::wait(void *sequence, void *timeoutMS, void *completed, void *elapsedUS, void *, void *) {
+  return _gpu->waitFence((UInt32)(uintptr_t)sequence, (UInt32)(uintptr_t)timeoutMS, (UInt32 *)elapsedUS,
+                         (UInt32 *)completed);
 }

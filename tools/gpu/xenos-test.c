@@ -1,0 +1,228 @@
+/*
+ * xenos-test: GPU tests as user programs through XenosGPU's command submission (GPU plan step 1.4).
+ * Runs as any user while XenosGPU is loaded.
+ *
+ *   xenos-test list                          the tests and the reject cases
+ *   xenos-test run <name|all> [--seed N] [--repeat N] [--save DIR]
+ *                                            draw, wait for the fence, check every pixel
+ *   xenos-test reject                        batches the address check must refuse, then a clear
+ *   xenos-test stress <rounds>               all tests, rounds times, with fence and latency checks;
+ *                                            run several at once to test the FIFO across processes
+ *
+ * --save writes each result as a 32 x 32 PPM (P6) image: DIR/<name>-<seed>.ppm.
+ *
+ * Build on the G5 (Mac OS X 10.5 with the 10.4 SDK):
+ *   gcc -std=c99 -Wall -arch ppc -mmacosx-version-min=10.4 -isysroot /Developer/SDKs/MacOSX10.4u.sdk \
+ *       -I libxenos -I XenosGPU/src -framework IOKit -framework CoreFoundation -o xenos-test \
+ *       tools/gpu/xenos-test.c libxenos/xenos_cmd.c libxenos/xenos_tests.c libxenos/xenos_client.c
+ */
+#include <CoreFoundation/CoreFoundation.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <unistd.h>
+#include <sys/time.h>
+#include "xenos_client.h"
+#include "xenos_tests.h"
+#include "XenosCommandCheck.h"
+
+static const char *kReasons[] = {
+  "ok", "truncated", "packet type", "opcode", "register", "register value", "constant range",
+  "resolve target", "resolve bounds", "vertex fetch", "texture fetch", "shader", "draw", "packet form", "empty"
+};
+
+static const char *reasonName(uint32_t reason) {
+  return reason < sizeof(kReasons) / sizeof(kReasons[0]) ? kReasons[reason] : "?";
+}
+
+static double now(void) {
+  struct timeval tv;
+  gettimeofday(&tv, NULL);
+  return tv.tv_sec + tv.tv_usec / 1e6;
+}
+
+static XenosClient gClient;
+static uint32_t gLastFence;
+static unsigned gFenceBackwards;
+
+static void noteFence(void) {
+  uint32_t value = gClient.fence[0];
+  if ((int32_t)(value - gLastFence) < 0) {
+    gFenceBackwards++;
+  }
+  gLastFence = value;
+}
+
+static void savePPM(const char *dir, const XenosTest *test, uint32_t seed, const XenosTestReport *report) {
+  char path[512];
+  snprintf(path, sizeof path, "%s/%s-%u.ppm", dir, test->name, seed);
+  FILE *f = fopen(path, "wb");
+  if (f == NULL) {
+    perror(path);
+    return;
+  }
+  fprintf(f, "P6\n%d %d\n255\n", XENOS_TEST_SIDE, XENOS_TEST_SIDE);
+  for (uint32_t i = 0; i < XENOS_TEST_PIXELS; i++) {
+    unsigned char rgb[3] = { (report->image[i] >> 16) & 0xff, (report->image[i] >> 8) & 0xff,
+                             report->image[i] & 0xff };
+    fwrite(rgb, 1, 3, f);
+  }
+  fclose(f);
+}
+
+typedef struct {
+  unsigned runs, passed;
+  uint32_t lastSequence;
+  unsigned outOfOrder;
+  double minUS, maxUS, totalUS;
+} RunStats;
+
+/* One run of one test: 0 on pass. */
+static int runOne(const XenosTest *test, uint32_t seed, const char *saveDir, int quiet, RunStats *stats) {
+  XenosBuffer buffer;
+  kern_return_t kr = xenos_alloc(&gClient, XENOS_TEST_MEMORY, &buffer);
+  if (kr != KERN_SUCCESS) {
+    printf("%-10s FAIL allocate: 0x%08x\n", test->name, kr);
+    return 1;
+  }
+  XenosTestMemory memory = { buffer.gpu, buffer.cpu };
+  XenosCmd cmd;
+  xenos_test_prepare(&memory);
+  xenos_cmd_init(&cmd, (uint32_t *)(buffer.cpu + XENOS_TEST_COMMANDS / 4), XENOS_TEST_COMMAND_WORDS);
+  uint32_t words = test->build(&memory, seed, &cmd);
+  uint32_t sequence = 0, reason = 0, word = 0, completed = 0, elapsed = 0;
+  int failed = 1;
+  double t0 = now();
+  kr = words ? xenos_submit(&gClient, &buffer, XENOS_TEST_COMMANDS, words, &sequence, &reason, &word) : KERN_FAILURE;
+  if (kr != KERN_SUCCESS) {
+    printf("%-10s FAIL submit: 0x%08x (reason %u %s, word %u)\n", test->name, kr, reason, reasonName(reason), word);
+  } else if ((kr = xenos_wait(&gClient, sequence, 2000, &completed, &elapsed)) != KERN_SUCCESS) {
+    printf("%-10s FAIL wait for fence %u: 0x%08x (completed %u)\n", test->name, sequence, kr, completed);
+  } else {
+    double us = (now() - t0) * 1e6;
+    static XenosTestReport report;
+    memset(&report, 0, sizeof report);
+    int ok = test->verify(&memory, seed, &report);
+    noteFence();
+    if (stats != NULL) {
+      if (stats->runs != 0 && (int32_t)(sequence - stats->lastSequence) <= 0) stats->outOfOrder++;
+      stats->lastSequence = sequence;
+      if (stats->runs == 0 || us < stats->minUS) stats->minUS = us;
+      if (us > stats->maxUS) stats->maxUS = us;
+      stats->totalUS += us;
+      stats->runs++;
+      stats->passed += ok;
+    }
+    if (!quiet || !ok) {
+      printf("%-10s %s seed %u fence %u, %u words, %.0f us, %u pixels, %u mismatches, hash %08x", test->name,
+             ok ? "PASS" : "FAIL", seed, sequence, words, us, report.pixels, report.mismatches, report.hash);
+      if (!ok) printf(" (first (%u,%u) 0x%08x, expected 0x%08x)", report.firstX, report.firstY, report.observed,
+                      report.expected);
+      printf("\n");
+    }
+    if (saveDir != NULL) savePPM(saveDir, test, seed, &report);
+    failed = !ok;
+  }
+  if (xenos_free(&gClient, &buffer) != KERN_SUCCESS) {
+    printf("%-10s note: free refused (in flight or mapped); the driver frees it on exit\n", test->name);
+  }
+  return failed;
+}
+
+static int cmdRun(int argc, char **argv) {
+  const char *name = argc > 2 ? argv[2] : "all", *saveDir = NULL;
+  uint32_t seed = 0, repeat = 1;
+  for (int i = 3; i < argc; i++) {
+    if (!strcmp(argv[i], "--seed") && i + 1 < argc) seed = strtoul(argv[++i], NULL, 0);
+    else if (!strcmp(argv[i], "--repeat") && i + 1 < argc) repeat = strtoul(argv[++i], NULL, 0);
+    else if (!strcmp(argv[i], "--save") && i + 1 < argc) saveDir = argv[++i];
+  }
+  unsigned failures = 0, runs = 0;
+  for (uint32_t r = 0; r < repeat; r++) {
+    for (uint32_t t = 0; t < xenos_test_count; t++) {
+      if (strcmp(name, "all") && strcmp(name, xenos_tests[t].name)) continue;
+      failures += runOne(&xenos_tests[t], seed + r, saveDir, 0, NULL);
+      runs++;
+    }
+  }
+  if (runs == 0) {
+    fprintf(stderr, "no test named %s\n", name);
+    return 2;
+  }
+  printf("run: %u runs, %u failed, fence went backwards %u times\n", runs, failures, gFenceBackwards);
+  return failures != 0 || gFenceBackwards != 0;
+}
+
+static int cmdReject(void) {
+  unsigned failures = 0;
+  for (uint32_t i = 0; i < xenos_reject_count; i++) {
+    XenosBuffer buffer;
+    if (xenos_alloc(&gClient, XENOS_TEST_MEMORY, &buffer) != KERN_SUCCESS) {
+      printf("FAIL allocate\n");
+      return 1;
+    }
+    XenosTestMemory memory = { buffer.gpu, buffer.cpu };
+    XenosCmd cmd;
+    xenos_test_prepare(&memory);
+    xenos_cmd_init(&cmd, (uint32_t *)(buffer.cpu + XENOS_TEST_COMMANDS / 4), XENOS_TEST_COMMAND_WORDS);
+    uint32_t words = xenos_reject_cases[i].build(&memory, &cmd);
+    uint32_t sequence, reason, word;
+    kern_return_t kr = xenos_submit(&gClient, &buffer, XENOS_TEST_COMMANDS, words, &sequence, &reason, &word);
+    int ok = kr == kIOReturnBadArgument && reason == xenos_reject_cases[i].reason && sequence == 0;
+    printf("  %s %-46s 0x%08x, reason %u %s (expected %u), word %u\n", ok ? "ok:  " : "FAIL:",
+           xenos_reject_cases[i].name, kr, reason, reasonName(reason), xenos_reject_cases[i].reason, word);
+    failures += !ok;
+    xenos_free(&gClient, &buffer);
+  }
+  printf("after the refusals:\n");
+  failures += runOne(&xenos_tests[0], 0, NULL, 0, NULL);
+  printf("reject: %s (%u failures)\n", failures ? "FAIL" : "PASS", failures);
+  return failures != 0;
+}
+
+static int cmdStress(uint32_t rounds) {
+  RunStats stats;
+  memset(&stats, 0, sizeof stats);
+  double t0 = now();
+  for (uint32_t r = 0; r < rounds; r++)
+    for (uint32_t t = 0; t < xenos_test_count; t++)
+      runOne(&xenos_tests[t], r, NULL, 1, &stats);
+  double seconds = now() - t0;
+  printf("stress pid %d: %u runs, %u passed, %u out of order, fence backwards %u, latency min %.0f avg %.0f "
+         "max %.0f us, %.1f runs/s, last fence %u\n", (int)getpid(), stats.runs, stats.passed, stats.outOfOrder,
+         gFenceBackwards, stats.minUS, stats.runs ? stats.totalUS / stats.runs : 0, stats.maxUS,
+         stats.runs / seconds, stats.lastSequence);
+  return stats.passed != rounds * xenos_test_count || stats.outOfOrder || gFenceBackwards;
+}
+
+int main(int argc, char **argv) {
+  if (argc < 2) {
+    fprintf(stderr, "usage: %s list | run <name|all> [--seed N] [--repeat N] [--save DIR] | reject | stress N\n",
+            argv[0]);
+    return 2;
+  }
+  if (!strcmp(argv[1], "list")) {
+    for (uint32_t t = 0; t < xenos_test_count; t++)
+      printf("%-10s %-12s %-32s (%s)\n", xenos_tests[t].name, xenos_tests[t].group, xenos_tests[t].title,
+             xenos_tests[t].source);
+    for (uint32_t i = 0; i < xenos_reject_count; i++)
+      printf("reject     %s\n", xenos_reject_cases[i].name);
+    return 0;
+  }
+  kern_return_t kr = xenos_open(&gClient);
+  if (kr != KERN_SUCCESS) {
+    fprintf(stderr, "cannot open XenosGPU's GPU client: 0x%08x\n", kr);
+    return 1;
+  }
+  gLastFence = gClient.fence[0];
+  int result;
+  if (!strcmp(argv[1], "run")) result = cmdRun(argc, argv);
+  else if (!strcmp(argv[1], "reject")) result = cmdReject();
+  else if (!strcmp(argv[1], "stress") && argc > 2) result = cmdStress(strtoul(argv[2], NULL, 0));
+  else {
+    fprintf(stderr, "unknown command\n");
+    result = 2;
+  }
+  xenos_close(&gClient);
+  return result;
+}
