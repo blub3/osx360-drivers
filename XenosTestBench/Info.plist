@@ -6,6 +6,8 @@
 	<string>English</string>
 	<key>CFBundleExecutable</key>
 	<string>XenosTestBench</string>
+	<key>CFBundleIconFile</key>
+	<string>XenosTestBench</string>
 	<key>CFBundleIdentifier</key>
 	<string>com.osx360.XenosTestBench</string>
 	<key>CFBundleInfoDictionaryVersion</key>

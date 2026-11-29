@@ -23,6 +23,9 @@ gcc $FLAGS -o "$APP/Contents/MacOS/XenosTestBench" "$OBJ"/*.o \
 cp "$ROOT/XenosTestBench/Info.plist" "$APP/Contents/Info.plist"
 printf 'APPL????' > "$APP/Contents/PkgInfo"
 cp "$ROOT/XenosTestBench/Resources/Tests.plist" "$APP/Contents/Resources/Tests.plist"
+# The icon: classic icns types (16 to 128 pixels) that Tiger reads, made with tiff2icns from
+# Resources/XenosTestBench-icon.png (the owner's artwork).
+cp "$ROOT/XenosTestBench/Resources/XenosTestBench.icns" "$APP/Contents/Resources/XenosTestBench.icns"
 plutil -lint "$APP/Contents/Info.plist" "$APP/Contents/Resources/Tests.plist"
 rm -rf "$OBJ"
 echo "built $APP ($COMMIT)"
