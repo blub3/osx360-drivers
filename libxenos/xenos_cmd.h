@@ -70,7 +70,16 @@ void xenos_texture(XenosCmd *cmd, uint32_t address, uint32_t width, uint32_t hei
 void xenos_texture_pixel_shader(XenosCmd *cmd, int explicit2D);
 void xenos_draw(XenosCmd *cmd, uint32_t prim, uint32_t count);
 void xenos_sync_memory(XenosCmd *cmd, uint32_t address, uint32_t bytes, uint32_t actions);
+/* How xenos_sync_memory encodes the range (step 1.4 experiment): bytes, 256-byte units, or the
+   whole DRAM (base 0, size 512 MiB, as libxenon's Xe_Init). */
+enum { XENOS_SYNC_BYTES = 0, XENOS_SYNC_UNITS256 = 1, XENOS_SYNC_ALL = 2 };
+extern int xenos_sync_mode;
+extern int xenos_sync_status_last;             /* 0: libxenon order (status first) */
+extern uint32_t xenos_texture_sync_actions;    /* actions for the tests' vertex and texture sync */
 void xenos_flush_resolve(XenosCmd *cmd, uint32_t address);
+/* TC_CNTL_STATUS = L2_INVALIDATE: the texture cache invalidate (the COHER sync does not reach it). */
+void xenos_invalidate_texture_cache(XenosCmd *cmd);
+extern int xenos_texture_cache_invalidate;    /* 1: xenos_sync_memory also invalidates the texture cache */
 
 /* Word index of pixel (x, y) in a resolved 32 x 32, 32-bit tile (XenonCoreGraphics resolveTileWord). */
 uint32_t xenos_tile_word(uint32_t x, uint32_t y);

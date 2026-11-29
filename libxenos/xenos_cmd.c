@@ -138,17 +138,47 @@ void xenos_draw(XenosCmd *cmd, uint32_t prim, uint32_t count) {
   xenos_put(cmd, xenos_draw_initiator(prim, count));
 }
 
+int xenos_sync_mode = XENOS_SYNC_BYTES;
+int xenos_sync_status_last = 0;
+int xenos_texture_cache_invalidate = 1;
+
+void xenos_invalidate_texture_cache(XenosCmd *cmd) {
+  xenos_reg(cmd, 0x0e00, 1);
+}
+uint32_t xenos_texture_sync_actions = XENOS_COHER_VERTEX_AND_TEXTURE;
+
 void xenos_sync_memory(XenosCmd *cmd, uint32_t address, uint32_t bytes, uint32_t actions) {
-  xenos_reg(cmd, XENOS_REG_COHER_STATUS_HOST, actions);
+  /* libxenon's Xe_pInvalidateGpuCache_Primitive rounds the range to 8 KiB. Without that, part of a
+     reused texture stays in the texture cache (step 1.4 hardware run: the solid triangle sampled the
+     previous test's texture). Align the base down too, so the whole range is covered. */
+  uint32_t base = address & ~0x1FFFU;
+  uint32_t size = (address - base + bytes + 0x1FFF) & ~0x1FFFU;
+  if (xenos_sync_mode == XENOS_SYNC_UNITS256) {
+    base >>= 8;
+    size >>= 8;
+  } else if (xenos_sync_mode == XENOS_SYNC_ALL) {
+    base = 0;
+    size = 0x20000000U;                        /* libxenon Xe_Init: "whole DRAM" */
+  }
+  /* libxenon order (Xe_pInvalidateGpuCache): status, then size and base, then the wait. */
+  if (!xenos_sync_status_last) {
+    xenos_reg(cmd, XENOS_REG_COHER_STATUS_HOST, actions);
+  }
   xenos_type0(cmd, XENOS_REG_COHER_SIZE_HOST, 2);
-  xenos_put(cmd, bytes);
-  xenos_put(cmd, address);
+  xenos_put(cmd, size);
+  xenos_put(cmd, base);
+  if (xenos_sync_status_last) {
+    xenos_reg(cmd, XENOS_REG_COHER_STATUS_HOST, actions);
+  }
   xenos_type3(cmd, XENOS_OP_WAIT_REG_MEM, 5);
   xenos_put(cmd, 3);                          /* equal, register */
   xenos_put(cmd, XENOS_REG_COHER_STATUS_HOST);
   xenos_put(cmd, 0);
   xenos_put(cmd, 1U << 31);                   /* busy */
   xenos_put(cmd, 8);
+  if (xenos_texture_cache_invalidate) {
+    xenos_invalidate_texture_cache(cmd);
+  }
 }
 
 void xenos_flush_resolve(XenosCmd *cmd, uint32_t address) {

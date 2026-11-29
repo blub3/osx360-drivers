@@ -15,13 +15,13 @@ enum {
   kOpInvalidateState = 59, kOpWaitRegMem = 60, kOpEventWrite = 70, kOpWaitRegEq = 82
 };
 
-enum { kEventCacheFlush = 6 };
+enum { kEventCacheFlush = 6, kEventCacheFlushAndInvalidate = 22 };
 enum { kSrcSelDma = 0, kSrcSelImmediate = 1, kSrcSelAutoIndex = 2 };
 enum { kEdramNop = 0, kEdramColorDepth = 4, kEdramDepthOnly = 5, kEdramCopy = 6 };
 
 /* Registers (dword index). */
 enum {
-  kRegWaitUntil = 0x05c8, kRegRbbmStatus = 0x05d0,
+  kRegWaitUntil = 0x05c8, kRegRbbmStatus = 0x05d0, kRegTcCntlStatus = 0x0e00,
   kRegCoherSizeHost = 0x0a2f, kRegCoherBaseHost = 0x0a30, kRegCoherStatusHost = 0x0a31,
   kRegInstStoreManagement = 0x0d02,
   kRegSurfaceInfo = 0x2000, kRegColorInfo = 0x2001, kRegDepthInfo = 0x2002,
@@ -250,6 +250,8 @@ static uint32_t writeRegister(CheckState *state, uint32_t reg, uint32_t value) {
     case kRegScreenScissorTL:     return kXenosCheckOK;
     case kRegWindowScissorBR:     state->windowBR = value; return kXenosCheckOK;
     case kRegScreenScissorBR:     state->screenBR = value; return kXenosCheckOK;
+    case kRegTcCntlStatus:        /* texture cache: L2_INVALIDATE only (freedreno a2xx) */
+      return value == 1 ? kXenosCheckOK : fail(state, kXenosCheckRegisterValue, reg);
     case kRegWindowOffset:
     case kRegCopyDestPixelOffset:
       return value == 0 ? kXenosCheckOK : fail(state, kXenosCheckRegisterValue, reg);
@@ -371,7 +373,8 @@ static uint32_t type3(CheckState *state, uint32_t opcode, const uint32_t *w, uin
       return xenosCheckShader(&w[2], n - 2) == kXenosCheckOK ? kXenosCheckOK
                                                                : fail(state, kXenosCheckShader, w[0]);
     case kOpEventWrite:
-      return (n == 1 && w[0] == kEventCacheFlush) ? kXenosCheckOK : fail(state, kXenosCheckPacketForm, opcode);
+      return (n == 1 && (w[0] == kEventCacheFlush || w[0] == kEventCacheFlushAndInvalidate))
+                 ? kXenosCheckOK : fail(state, kXenosCheckPacketForm, opcode);
     case kOpWaitRegMem:
       return (n == 5 && (w[0] & 0x10) == 0 && w[1] == kRegCoherStatusHost) ? kXenosCheckOK
                                                                             : fail(state, kXenosCheckPacketForm, opcode);

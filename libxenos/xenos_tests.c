@@ -161,7 +161,7 @@ static uint32_t buildTriangle(const XenosTestMemory *memory, uint32_t seed, Xeno
   writeRectangle(memory);
   writeTriangle(memory, textured);
   clearTarget(memory, cmd, kClearExpected, XENOS_TEST_SIDE);
-  xenos_sync_memory(cmd, memory->gpu + kGeometry, 0x3000, XENOS_COHER_VERTEX_AND_TEXTURE);
+  xenos_sync_memory(cmd, memory->gpu + kGeometry, 0x3000, xenos_texture_sync_actions);
   xenos_reg(cmd, XENOS_REG_RB_COPY_CONTROL, 0);
   xenos_vertices(cmd, memory->gpu + kGeometry, 36, memory->gpu + kGeometryUV, 24);
   xenos_texture(cmd, memory->gpu + kTexture, kTextureWidth, kTextureHeight,
@@ -397,6 +397,12 @@ static uint32_t rejectTimestampEvent(const XenosTestMemory *memory, XenosCmd *cm
   return finish(cmd);
 }
 
+static uint32_t rejectTextureCacheValue(const XenosTestMemory *memory, XenosCmd *cmd) {
+  (void)memory;
+  xenos_reg(cmd, 0x0e00, 0xffffffff);          /* TC_CNTL_STATUS: only L2_INVALIDATE is allowed */
+  return finish(cmd);
+}
+
 static uint32_t rejectIndexDma(const XenosTestMemory *memory, XenosCmd *cmd) {
   xenos_type3(cmd, XENOS_OP_DRAW_INDX, 4);
   xenos_put(cmd, 0);
@@ -423,5 +429,6 @@ const XenosRejectCase xenos_reject_cases[] = {
   { "fetch constant out of range", kXenosCheckConstantRange, rejectFetchRange },
   { "event with a memory timestamp", kXenosCheckPacketForm, rejectTimestampEvent },
   { "draw with index DMA", kXenosCheckDraw, rejectIndexDma },
+  { "TC_CNTL_STATUS other than L2_INVALIDATE", kXenosCheckRegisterValue, rejectTextureCacheValue },
 };
 const uint32_t xenos_reject_count = sizeof(xenos_reject_cases) / sizeof(xenos_reject_cases[0]);

@@ -12,8 +12,9 @@
 //  Submit: the client writes PM4 words into one of its allocations and passes handle, byte offset
 //  and word count (at most 4096). XenosGPU copies and checks them (XenosCommandCheck.h): every GPU
 //  write must land in the caller's own allocations. A refused batch returns kIOReturnBadArgument
-//  with the reason (kXenosCheck*) and the index of the offending packet. An accepted batch returns
-//  its fence sequence; batches from all clients run in submission order.
+//  (Tiger returns no outputs with an error: read the reason (kXenosCheck*), the index of the
+//  offending packet and its detail with kXenosGPULastRefusal). An accepted batch returns its fence
+//  sequence; batches from all clients run in submission order.
 //
 
 #ifndef XenosGPUProtocol_h
@@ -30,7 +31,8 @@ enum {
   kXenosGPUHeapStatistics       = 2,   // out: heap bytes, free bytes, allocations, largest free block
   kXenosGPUSubmit               = 3,   // in: handle, byte offset, words  out: sequence, reason, word
   kXenosGPUWait                 = 4,   // in: sequence, timeout ms  out: completed sequence, elapsed us
-  kXenosGPUClientMethodCount    = 5
+  kXenosGPULastRefusal          = 5,   // out: reason, word, detail of this client's last refused batch
+  kXenosGPUClientMethodCount    = 6
 };
 
 enum {

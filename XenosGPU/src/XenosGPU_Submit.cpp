@@ -188,7 +188,7 @@ IOReturn XenosGPU::submitAction(OSObject *target, void *requestArg, void *, void
 }
 
 IOReturn XenosGPU::submitCommands(void *owner, UInt32 handle, UInt32 offset, UInt32 words, UInt32 *sequence,
-                                  UInt32 *reason, UInt32 *word) {
+                                  UInt32 *reason, UInt32 *word, UInt32 *detail) {
   XenosSubmitRequest request;
   request.owner = owner;
   request.handle = handle;
@@ -199,5 +199,6 @@ IOReturn XenosGPU::submitCommands(void *owner, UInt32 handle, UInt32 offset, UIn
   *sequence = request.sequence;
   *reason = request.reason;
   *word = request.word;
+  *detail = request.detail;
   return status;
 }

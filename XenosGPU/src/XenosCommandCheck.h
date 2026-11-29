@@ -10,6 +10,8 @@
  *   - resolves (EDRAM copies): destination base, pitch, height, format and the scissor bound;
  *   - shader memory export: refused (no ALLOC of export memory, no jumps or calls in shaders);
  *   - memory writes, event timestamps, indirect buffers, microcode loads from memory: refused.
+ * The texture cache invalidate (TC_CNTL_STATUS = L2_INVALIDATE) is allowed: Xenos' COHER_* sync
+ * does not invalidate the texture cache (step 1.4 hardware run).
  * Reads are checked by the declared fetch type: vertex fetches (type 3) by address and size,
  * texture fetches by base, size, format and mip chain. A fetch constant read as the other type
  * by a deliberately mismatched shader is not caught (reads only; see the plan's 1.4 log).

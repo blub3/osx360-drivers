@@ -11,6 +11,7 @@ OSDefineMetaClassAndStructors(XenosGPUClient, IOUserClient);
 
 bool XenosGPUClient::initWithTask(task_t owningTask, void *securityToken, UInt32 type, OSDictionary *properties) {
   _gpu = NULL;
+  _lastReason = _lastWord = _lastDetail = 0;
   return super::initWithTask(owningTask, securityToken, type, properties);
 }
 
@@ -36,6 +37,7 @@ IOExternalMethod *XenosGPUClient::getTargetAndMethodForIndex(IOService **target,
     { NULL, (IOMethod)&XenosGPUClient::heapStatistics, kIOUCScalarIScalarO, 0, 4 },
     { NULL, (IOMethod)&XenosGPUClient::submit,         kIOUCScalarIScalarO, 3, 3 },
     { NULL, (IOMethod)&XenosGPUClient::wait,           kIOUCScalarIScalarO, 2, 2 },
+    { NULL, (IOMethod)&XenosGPUClient::lastRefusal,    kIOUCScalarIScalarO, 0, 3 },
   };
   if (index >= kXenosGPUClientMethodCount) {
     return NULL;
@@ -83,8 +85,23 @@ IOReturn XenosGPUClient::heapStatistics(void *heapBytes, void *freeBytes, void *
 }
 
 IOReturn XenosGPUClient::submit(void *handle, void *offset, void *words, void *sequence, void *reason, void *word) {
-  return _gpu->submitCommands(this, (UInt32)(uintptr_t)handle, (UInt32)(uintptr_t)offset,
-                              (UInt32)(uintptr_t)words, (UInt32 *)sequence, (UInt32 *)reason, (UInt32 *)word);
+  UInt32 detail = 0;
+  IOReturn status = _gpu->submitCommands(this, (UInt32)(uintptr_t)handle, (UInt32)(uintptr_t)offset,
+                                         (UInt32)(uintptr_t)words, (UInt32 *)sequence, (UInt32 *)reason,
+                                         (UInt32 *)word, &detail);
+  if (*(UInt32 *)reason != 0) {
+    _lastReason = *(UInt32 *)reason;
+    _lastWord = *(UInt32 *)word;
+    _lastDetail = detail;
+  }
+  return status;
+}
+
+IOReturn XenosGPUClient::lastRefusal(void *reason, void *word, void *detail, void *, void *, void *) {
+  *(UInt32 *)reason = _lastReason;
+  *(UInt32 *)word = _lastWord;
+  *(UInt32 *)detail = _lastDetail;
+  return kIOReturnSuccess;
 }
 
 IOReturn XenosGPUClient::wait(void *sequence, void *timeoutMS, void *completed, void *elapsedUS, void *, void *) {

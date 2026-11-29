@@ -84,7 +84,7 @@ public:
 
   // Command submission (XenosGPU_Submit.cpp, step 1.4).
   IOReturn submitCommands(void *owner, UInt32 handle, UInt32 offset, UInt32 words, UInt32 *sequence,
-                          UInt32 *reason, UInt32 *word);
+                          UInt32 *reason, UInt32 *word, UInt32 *detail);
 
   // Client type 0: debug client (root), type 1: GPU client.
   IOReturn newUserClient(task_t owningTask, void *securityID, UInt32 type, IOUserClient **handler);

@@ -27,9 +27,11 @@ public:
   IOReturn heapStatistics(void *heapBytes, void *freeBytes, void *allocations, void *largestFree, void *, void *);
   IOReturn submit(void *handle, void *offset, void *words, void *sequence, void *reason, void *word);
   IOReturn wait(void *sequence, void *timeoutMS, void *completed, void *elapsedUS, void *, void *);
+  IOReturn lastRefusal(void *reason, void *word, void *detail, void *, void *, void *);
 
 private:
   XenosGPU *_gpu;
+  UInt32    _lastReason, _lastWord, _lastDetail;
 };
 
 #endif

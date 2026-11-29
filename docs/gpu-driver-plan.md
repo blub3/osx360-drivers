@@ -38,7 +38,7 @@ States: `open`, `in progress`, `done`, `failed`, `skipped`. "By" is Claude or Ch
 | 1.2 Debug client, fence page, GPU interrupt | done (1.2a) | Claude | `d59841c`, `c92e50c` | Debug client, 105/105 fences by polling, 60 Hz VBlank bit, clean unload |
 | 1.2b GPU interrupt routing | deferred | | | Research topic: interrupt target register unknown, experiments can freeze the console; polling fences suffice for now |
 | 1.3 GPU memory manager | done | Claude | `964c708` | `mem test` 0 failures, `mem exhaust` PASS, leak freed on exit, counters back at start; presenting, fences, Ethernet and audio clean |
-| 1.4 Command submission with address check | built, hardware test pending | Claude | | Allowlist check of every batch, FIFO across clients, libxenos with clear, triangle, texture; host tests 31/31; pass criteria in the log |
+| 1.4 Command submission with address check | hardware run 1 passed except the texture cache; fix built, run 2 pending | Claude | `5830d3d` | Clear, triangle, texture, scissor on hardware; 16/16 refusals; 3 processes × 200 in order; stale texture cache between back-to-back batches |
 | 1.4b Test window (`XenosTestBench`) | open | | | Test library app: every 2D and 3D test with an explanation, run or rerun any of them, history of past runs with their pictures |
 | 1.5 Hang recovery | open | | | |
 | 1.6 Display: linear scanout or damage copy, flips, modes | open | | | |
@@ -68,6 +68,19 @@ States: `open`, `in progress`, `done`, `failed`, `skipped`. "By" is Claude or Ch
 ## Log
 
 Newest first.
+
+- 2026-11-29, Claude: step 1.4, hardware run 1 (`5830d3d`, fresh boot at 19:11, XenosGPU loaded by hand at 19:26).
+  - **Passed:**
+    1. The step 1.4 start line, no `no command submission`.
+    2. The first batches from an ordinary user process: clear, solid triangle and textured triangle with 0 mismatches. The scissor test wrote exactly 1,024 of 4,096 words, so the scissor bounds a resolve, as the check assumes.
+    3. All 16 reject cases refused, with exactly the reasons the host test expects (in the kernel log). The clear afterwards passed.
+    4. The saved pictures (clear with seeds 1 and 2, triangle, textured triangle, scissor target) look as expected.
+    5. Three `xenos-test stress 100 clear scissor` at once: 600 of 600 passed, in order, the fence never backwards, sequences interleaved (last fences 890, 886, 893).
+    6. `mem test` and `mem exhaust` PASS. After `mem leak` the zombie path freed the 3 blocks within a second.
+    7. 31,933 frames, no stall, no panic. SSH, WindowServer, Finder, Dock and coreaudiod running; Ethernet 32 MiB md5 match in 5.9 s; `say` played 19:34:25–19:34:36.
+  - **Found 1, texture cache:** when the solid and the textured triangle run back to back (about 1 ms apart, the same reused allocation address), the second samples the first one's texture. In 40 runs, 4 to 8 fail. With a 20 ms gap, so a present frame runs in between, 40 of 40 pass: the present's full-screen texture read evicts the cache. The `COHER_*` sync of ChatGPT and libxenon does not invalidate the texture cache, in any variant tried: bytes, 256-byte units, whole DRAM, actions `0x01000000` or `0x03000000`, status written first or last. Their tests never hit this because each one used fresh memory. Fix for run 2: the check allows `TC_CNTL_STATUS = L2_INVALIDATE` (register `0x0E00`, as freedreno's a2xx driver uses it) and `CACHE_FLUSH_AND_INV`; libxenos writes `TC_CNTL_STATUS` after every cache sync. `XENOS_TCINV=0` turns it off for the comparison.
+  - **Found 2, refusal reasons:** Tiger returns no scalar outputs when a method returns an error, so a refused submit lost its reason. Fix: a new method `kXenosGPULastRefusal` returns the reason, packet index and detail of the client's last refused batch.
+  - **Run 2 (next fresh boot) pass criteria:** criteria 1–7 above again. In addition, `xenos-test run all --repeat 10 --seed 1` without a gap: 40 of 40. And three `xenos-test stress 50` (all tests) at once: 200 of 200 each. `xenos-test reject`: 17 of 17 with the reason returned by `kXenosGPULastRefusal`. If the texture cache invalidate does not help, step 1.4 is still usable with the present as the eviction, and the cache becomes a research topic.
 
 - 2026-11-29, Claude: step 1.4 built (`--strict` clean) and checked on the host; it needs a fresh boot for the hardware run.
   - **Submission** (`XenosGPU_Submit.cpp`): a client writes PM4 words into one of its allocations and calls submit (handle, offset, up to 4,096 words). Under the command gate, so all clients and the desktop present form one queue:

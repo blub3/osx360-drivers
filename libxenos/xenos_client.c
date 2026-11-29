@@ -83,6 +83,10 @@ kern_return_t xenos_submit(XenosClient *client, const XenosBuffer *buffer, uint3
                                        sequence, reason, word);
 }
 
+kern_return_t xenos_last_refusal(XenosClient *client, uint32_t *reason, uint32_t *word, uint32_t *detail) {
+  return IOConnectMethodScalarIScalarO(client->connection, kXenosGPULastRefusal, 0, 3, reason, word, detail);
+}
+
 kern_return_t xenos_wait(XenosClient *client, uint32_t sequence, uint32_t timeoutMS, uint32_t *completed,
                          uint32_t *elapsedUS) {
   return IOConnectMethodScalarIScalarO(client->connection, kXenosGPUWait, 2, 2, sequence, timeoutMS, completed,

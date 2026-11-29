@@ -28,6 +28,8 @@ kern_return_t xenos_free(XenosClient *client, XenosBuffer *buffer);      /* unma
 /* Submits words already written at byte offset in buffer. reason and word explain a refusal. */
 kern_return_t xenos_submit(XenosClient *client, const XenosBuffer *buffer, uint32_t offset, uint32_t words,
                            uint32_t *sequence, uint32_t *reason, uint32_t *word);
+/* After a refused submit: why (kXenosCheck*), where, and the offending value. */
+kern_return_t xenos_last_refusal(XenosClient *client, uint32_t *reason, uint32_t *word, uint32_t *detail);
 kern_return_t xenos_wait(XenosClient *client, uint32_t sequence, uint32_t timeoutMS, uint32_t *completed,
                          uint32_t *elapsedUS);
 kern_return_t xenos_heap(XenosClient *client, uint32_t *heap, uint32_t *free, uint32_t *allocations,
