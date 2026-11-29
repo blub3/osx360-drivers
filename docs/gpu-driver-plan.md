@@ -39,7 +39,7 @@ States: `open`, `in progress`, `done`, `failed`, `skipped`. "By" is Claude or Ch
 | 1.2b GPU interrupt routing | deferred | | | Research topic: interrupt target register unknown, experiments can freeze the console; polling fences suffice for now |
 | 1.3 GPU memory manager | done | Claude | `964c708` | `mem test` 0 failures, `mem exhaust` PASS, leak freed on exit, counters back at start; presenting, fences, Ethernet and audio clean |
 | 1.4 Command submission with address check | done | Claude | `5830d3d`, `05dbd9c`, this commit | Clear, triangle, texture, scissor 40/40 back to back (texture cache invalidate); 17/17 refusals with reasons; 3 processes × 200 all tests in order; 1.3 regressions, Ethernet, presenting clean |
-| 1.4b Test window (`XenosTestBench`) | part 1 done; part 2 open | Claude | `e0bc1b0`, `ee04709`, this commit | Test library app: every 2D and 3D test with an explanation, run or rerun any of them, history of past runs with their pictures |
+| 1.4b Test window (`XenosTestBench`) | part 1 done; part 2 criteria 1–5 passed, owner's check pending | Claude | `e0bc1b0`, `ee04709`, this commit | Test library app: every 2D and 3D test with an explanation, run or rerun any of them, history of past runs with their pictures |
 | 1.5 Hang recovery | open | | | |
 | 1.6 Display: linear scanout or damage copy, flips, modes | open | | | |
 | 2.1 `libxenos` | open | | | |
@@ -68,6 +68,29 @@ States: `open`, `in progress`, `done`, `failed`, `skipped`. "By" is Claude or Ch
 ## Log
 
 Newest first.
+
+- 2026-11-29, Claude: step 1.4b part 2 started (`XenosTestBench` history, comparison, group runs, two driver tests). User space only, no reboot.
+  - **Design:**
+    - **History:** the right column gets two tabs, Explanation and History. History lists the selected test's saved runs (date, seed, result, wrong pixels, `XenosGPU` md5, app commit), part 1's runs included. Selecting a run shows its saved picture, reference and difference. New runs also save their pixel mask in the plist. For older runs, the difference is computed from the picture and its reference.
+    - **Comparison:** selecting two runs in the history shows the newer one large, the older one in the reference slot, and the difference marks every pixel where they differ. So a picture from an older driver can be compared with today's.
+    - **Group runs:** Run with a group selected runs that group's tests one after the other. After Run all (or a group), the explanation tab shows a summary with each test's result.
+    - **Two driver tests** in `libxenos/xenos_driver_tests.c`, also runnable as `xenos-test run reuse|clients`:
+      - *Reused allocation* (catalog: Reusable surfaces): one allocation cleared three times in three colours, each checked. A second client then tries to submit with the first client's handle, and to draw into the first client's memory by its GPU address. The first client finally frees the allocation and tries its stale handle. Pass: the three clears right; the foreign handle and the stale handle fail with `kIOReturnNotFound`; the batch aimed at the other client's memory is refused by the address check (resolve target, vertex fetch or texture fetch) and that memory is unchanged.
+      - *Several clients:* four clients (the app and three more connections) each submit a clear in their own colour, back to back without waiting. Pass: all four colours right, the fences in submission order, and after the three extra clients unmap their memory and close without freeing it, the heap is back at its start value within 2 s (the driver frees a closed client's memory once it is idle and unmapped; the app process stays alive). Separate processes are covered by `xenos-test stress` (1.4); the driver sees each connection as its own client.
+    - *Shared drawable* moves to 4.4: XenosGPU has no memory shared between clients yet.
+  - **Part 2 pass criteria (fixed before the hardware run):**
+    1. `xenos-test run reuse` and `xenos-test run clients` pass, 10 times each.
+    2. The History tab lists part 1's saved runs. The 22:18 textured triangle failure shows its picture with 276 red pixels in the difference.
+    3. Comparing two clear runs with different seeds marks all 1,024 pixels; comparing two passing textured triangle runs marks none.
+    4. Run all runs the 6 runnable tests one after the other and shows a summary of 6 of 6. Run with the Driver group selected runs its 3 tests.
+    5. Repeat on the Driver group for 60 s: no failure. After quitting, `mem stats` is back at the start values.
+    6. The owner tries the history and the comparison. Desktop presenting, no stall, Ethernet md5 match, `say` heard clearly.
+  - **Results (same boot, XenosGPU `13fcba56`, no reboot):**
+    1. Criterion 1 passed: `reuse` 10 of 10 and `clients` 10 of 10. In every run the foreign and the stale handle got `kIOReturnNotFound` (`0xe00002f0`), and the batch aimed at the other client's memory was refused with reason 9 (vertex fetch, the first reference the check meets), leaving that memory unchanged. The fences came back in submission order, and the closed clients' memory was free at once (they were idle and unmapped, so no zombie wait). `xenos-test run all` now runs 6 tests: 6 of 6. **Found on the way:** the first `reuse` build wrote one row past the 32 × 32 picture (band end 33), which overwrote the report's fence and batch fields; found by a debug build and fixed before any picture was trusted.
+    2. Criterion 2 passed: the History tab lists part 1's runs. The 22:18 textured triangle failure shows its saved picture, 276 red pixels in the difference (computed from picture and reference, since part 1 saved no mask), and its first wrong pixel (4,4).
+    3. Criterion 3 passed: clear seed 2 against clear seed 1, 1,024 of 1,024 pixels differ; two passing textured triangle runs (22:33 and 22:16, different app builds), 0 differ.
+    4. Criterion 4 passed: Run all ran the 6 tests one after the other and showed the summary, 6 of 6. Run with the Driver group selected: 3 of 3.
+    5. Criterion 5 passed: Repeat on the Driver group, 322 rounds and 966 runs in 60.2 s, no failure; each round opens and closes four extra clients. The heap was back at its start values after the app quit.
 
 - 2026-11-29, Claude: step 1.4b part 1 started (`XenosTestBench`). User space only, so no reboot is needed.
   - **Design:**
@@ -571,9 +594,9 @@ Every earlier GPU test from ChatGPT's milestones that draws something gets a pla
 | Presentation | Moving texture | `gpu-moving-composite` | A texture moved every frame, animated in the window | 2.2 |
 | Presentation | Double-buffered flips | `gpu-vblank-flips`, `gpu-vblank-retry` | In the window: frames paced by VBlank. On the screen itself: with 1.6 | 1.6 |
 | Presentation | Triple-buffer queue | `gpu-vblank-queue` | Queued flips in order, no dropped frame | 1.6 |
-| Driver | Reusable surfaces | `gpu-reusable-surface` (`kXenosSurface*`) | One surface cleared several times; stale and foreign handles refused | 1.4b part 2 |
-| Driver | Shared drawable | `gpu-shared-drawable` | A second process reads what the first one drew | 1.4b part 2 |
-| Driver | Several clients | `gpu-multi-client` (`kXenosSurfaceEnqueue`) | Two processes draw at once: their results side by side, FIFO order, a client that exits is cleaned up | 1.4 |
+| Driver | Reusable surfaces (in the bench: Reused allocation) | `gpu-reusable-surface` (`kXenosSurface*`) | One surface cleared several times; stale and foreign handles refused | 1.4b part 2 |
+| Driver | Shared drawable | `gpu-shared-drawable` | A second process reads what the first one drew. XenosGPU has no memory shared between clients yet, so this waits for the shared window surfaces | 4.4 |
+| Driver | Several clients | `gpu-multi-client` (`kXenosSurfaceEnqueue`) | Two processes draw at once: their results side by side, FIFO order, a client that exits is cleaned up | 1.4b part 2 |
 | 2D | Copy | `gpu-fb-blit-surface`, `gpu-window-repaint` | A rectangle copied by the GPU, pixel for pixel | 2.5 |
 | 2D | Overlapping copy (scroll) | `gpu-window-batched-overlap`, `gpu-window-unarmed` | A copy whose source and destination overlap, as when a window scrolls | 2.5 |
 | 2D | Copy in tiles | `gpu-window-tile-capture`, `gpu-window-full-region` | A large region copied as several GPU submissions | 2.5 |

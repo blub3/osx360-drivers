@@ -16,7 +16,7 @@
 #include "XenosCommandCheck.h"
 
 enum {
-  kDiscard = 0x0000, kReadback = 0x1000, kRect = 0x2000, kRectUV = 0x2040, kGeometry = 0x3000,
+  kDiscard = 0x0000, kReadback = XENOS_TEST_READBACK, kRect = 0x2000, kRectUV = 0x2040, kGeometry = 0x3000,
   kGeometryUV = 0x3040, kTexture = 0x4000, kScissorTarget = 0x8000
 };
 

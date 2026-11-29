@@ -389,33 +389,53 @@
 				</dict>
 				<dict>
 					<key>Title</key>
-					<string>Reusable surfaces</string>
+					<string>Reused allocation</string>
+					<key>Name</key>
+					<string>reuse</string>
 					<key>Checks</key>
-					<string>One surface cleared several times; stale and foreign handles refused</string>
+					<string>One allocation cleared three times; another client's handle, another client's memory and a stale handle refused</string>
 					<key>Step</key>
 					<string>1.4b part 2</string>
 					<key>Source</key>
 					<string>gpu-reusable-surface (kXenosSurface*)</string>
+					<key>What</key>
+					<string>A program keeps one piece of GPU memory and draws into it three times, in three colours: the three bands of the picture. Then a second program (a second client of the driver) tries two things it must not be able to do: send commands with the first program's memory handle, and send its own commands that point at the first program's memory by its GPU address. Finally the first program frees its memory and tries its old handle again.</string>
+					<key>Why</key>
+					<string>Real programs reuse their buffers every frame, so memory has to work the hundredth time like the first. And because every program on the Mac shares one GPU, the driver must keep them apart: a program may only make the GPU read or write its own memory, and a handle stops working the moment its memory is freed. Otherwise a buggy or hostile program could read another window's contents or crash the system.</string>
+					<key>Failure</key>
+					<string>A band in the wrong colour: the reused memory kept old contents, or the GPU drew from stale data. A FAIL in the details for the foreign handle, the other program's memory or the stale handle is a hole in the driver's protection: one program could reach memory that is not its own.</string>
+					<key>Seed</key>
+					<string>Each seed gives three other colours.</string>
 				</dict>
 				<dict>
 					<key>Title</key>
 					<string>Shared drawable</string>
 					<key>Checks</key>
-					<string>A second process reads what the first one drew</string>
+					<string>A second process reads what the first one drew. XenosGPU has no memory shared between clients yet; it comes with the shared window surfaces</string>
 					<key>Step</key>
-					<string>1.4b part 2</string>
+					<string>4.4</string>
 					<key>Source</key>
 					<string>gpu-shared-drawable</string>
 				</dict>
 				<dict>
 					<key>Title</key>
 					<string>Several clients</string>
+					<key>Name</key>
+					<string>clients</string>
 					<key>Checks</key>
-					<string>Two processes draw at once: their results side by side, FIFO order, a client that exits is cleaned up. From the command line today: xenos-test stress</string>
+					<string>Two processes draw at once: their results side by side, FIFO order, a client that exits is cleaned up.</string>
 					<key>Step</key>
 					<string>1.4b part 2</string>
 					<key>Source</key>
 					<string>gpu-multi-client (kXenosSurfaceEnqueue)</string>
+					<key>What</key>
+					<string>Four clients of the driver, each with its own memory, send a clear in their own colour, one right after the other, without waiting for each other. The picture shows each client's result in one quarter. The driver puts all batches into one queue for the GPU and gives each one a number, its fence; the numbers must come back in the order the batches were sent. Then three of the clients close without freeing their memory, the way a crashing program would, and the driver must give that memory back. Here the four clients are connections from this app; xenos-test stress does the same with separate processes.</string>
+					<key>Why</key>
+					<string>On a real desktop many programs use the GPU at the same time: the window server, a video player, a game. The driver has to share the GPU in order, keep each program's results apart, and clean up after programs that quit or crash. Otherwise results get mixed up, or the GPU memory slowly runs out.</string>
+					<key>Failure</key>
+					<string>A quarter in another client's colour: results got mixed between clients. Fences out of order: the queue is not first in, first out. Memory not freed: the driver leaks GPU memory whenever a program crashes.</string>
+					<key>Seed</key>
+					<string>Each seed gives four other colours.</string>
 				</dict>
 			</array>
 		</dict>

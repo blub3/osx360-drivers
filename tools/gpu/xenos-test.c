@@ -4,6 +4,7 @@
  *
  *   xenos-test list                          the tests and the reject cases
  *   xenos-test run <name|all> [--seed N] [--repeat N] [--save DIR]
+ *                                            (all: the picture tests and the driver tests reuse, clients)
  *                                            draw, wait for the fence, check every pixel
  *   xenos-test reject                        batches the address check must refuse, then a clear
  *   xenos-test stress <rounds> [name...]     the tests (all or the named), rounds times, with fence and latency checks;
@@ -18,7 +19,8 @@
  * Build on the G5 (Mac OS X 10.5 with the 10.4 SDK):
  *   gcc -std=c99 -Wall -arch ppc -mmacosx-version-min=10.4 -isysroot /Developer/SDKs/MacOSX10.4u.sdk \
  *       -I libxenos -I XenosGPU/src -framework IOKit -framework CoreFoundation -o xenos-test \
- *       tools/gpu/xenos-test.c libxenos/xenos_cmd.c libxenos/xenos_tests.c libxenos/xenos_client.c
+ *       tools/gpu/xenos-test.c libxenos/xenos_cmd.c libxenos/xenos_tests.c libxenos/xenos_client.c \
+ *       libxenos/xenos_driver_tests.c
  */
 #include <CoreFoundation/CoreFoundation.h>
 #include <stdio.h>
@@ -28,6 +30,7 @@
 #include <sys/time.h>
 #include "xenos_client.h"
 #include "xenos_tests.h"
+#include "xenos_driver_tests.h"
 #include "XenosCommandCheck.h"
 
 static const char *kReasons[] = {
@@ -136,6 +139,17 @@ static int runOne(const XenosTest *test, uint32_t seed, const char *saveDir, int
   return failed;
 }
 
+/* A driver test (several batches or clients): 0 on pass. */
+static int runDriverTest(const XenosDriverTest *test, uint32_t seed) {
+  static XenosTestReport report;
+  double t0 = now();
+  int ok = test->run(&gClient, seed, &report);
+  noteFence();
+  printf("%-10s %s seed %u fence %u, %u batches, %.0f us: %s\n", test->name, ok ? "PASS" : "FAIL", seed, report.fence,
+         report.submissions, (now() - t0) * 1e6, report.summary);
+  return !ok;
+}
+
 static int cmdRun(int argc, char **argv) {
   const char *name = argc > 2 ? argv[2] : "all", *saveDir = NULL;
   uint32_t seed = 0, repeat = 1;
@@ -150,6 +164,11 @@ static int cmdRun(int argc, char **argv) {
       if (strcmp(name, "all") && strcmp(name, xenos_tests[t].name)) continue;
       failures += runOne(&xenos_tests[t], seed + r, saveDir, 0, NULL);
       if (getenv("XENOS_GAP_MS") != NULL) usleep(1000 * atoi(getenv("XENOS_GAP_MS")));
+      runs++;
+    }
+    for (uint32_t t = 0; t < xenos_driver_test_count; t++) {
+      if (strcmp(name, "all") && strcmp(name, xenos_driver_tests[t].name)) continue;
+      failures += runDriverTest(&xenos_driver_tests[t], seed + r);
       runs++;
     }
   }
@@ -226,6 +245,9 @@ int main(int argc, char **argv) {
     for (uint32_t t = 0; t < xenos_test_count; t++)
       printf("%-10s %-12s %-32s (%s)\n", xenos_tests[t].name, xenos_tests[t].group, xenos_tests[t].title,
              xenos_tests[t].source);
+    for (uint32_t t = 0; t < xenos_driver_test_count; t++)
+      printf("%-10s %-12s %-32s (%s)\n", xenos_driver_tests[t].name, xenos_driver_tests[t].group,
+             xenos_driver_tests[t].title, xenos_driver_tests[t].source);
     for (uint32_t i = 0; i < xenos_reject_count; i++)
       printf("reject     %s\n", xenos_reject_cases[i].name);
     return 0;

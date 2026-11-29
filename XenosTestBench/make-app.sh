@@ -12,7 +12,7 @@ INCLUDES="-I $ROOT/libxenos -I $ROOT/XenosGPU/src -I $ROOT/XenosTestBench/src"
 OBJ="$OUT/XenosTestBench.build"
 rm -rf "$APP" "$OBJ"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources" "$OBJ"
-for f in xenos_cmd xenos_tests xenos_client; do
+for f in xenos_cmd xenos_tests xenos_client xenos_driver_tests; do
   gcc $FLAGS -std=c99 $INCLUDES -c "$ROOT/libxenos/$f.c" -o "$OBJ/$f.o"
 done
 for f in main XTBController XTBPixelView; do

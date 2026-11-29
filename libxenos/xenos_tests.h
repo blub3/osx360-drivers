@@ -19,6 +19,7 @@ extern "C" {
 
 enum {
   XENOS_TEST_MEMORY = 128 * 1024,    /* one allocation per test run */
+  XENOS_TEST_READBACK = 0x1000,      /* byte offset of the resolved 32 x 32 picture (tiled) */
   XENOS_TEST_COMMANDS = 0x10000,     /* byte offset of the command words inside it */
   XENOS_TEST_COMMAND_WORDS = 4096,
   XENOS_TEST_SIDE = 32,
@@ -42,7 +43,8 @@ typedef struct {
   uint32_t image[XENOS_TEST_PIXELS]; /* resolved pixels, row-major ARGB */
   uint32_t reference[XENOS_TEST_PIXELS];  /* what the pass rule expects (on edges: the likelier colour) */
   uint8_t mask[XENOS_TEST_PIXELS];   /* XENOS_PIXEL_* */
-  char summary[160];
+  uint32_t fence, submissions;       /* driver tests (xenos_driver_tests.h): last fence, batches submitted */
+  char summary[320];                 /* driver tests: each check and its outcome */
 } XenosTestReport;
 
 typedef struct {
