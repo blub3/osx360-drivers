@@ -38,7 +38,7 @@ States: `open`, `in progress`, `done`, `failed`, `skipped`. "By" is Claude or Ch
 | 1.2 Debug client, fence page, GPU interrupt | done (1.2a) | Claude | `d59841c`, `c92e50c` | Debug client, 105/105 fences by polling, 60 Hz VBlank bit, clean unload |
 | 1.2b GPU interrupt routing | deferred | | | Research topic: interrupt target register unknown, experiments can freeze the console; polling fences suffice for now |
 | 1.3 GPU memory manager | done | Claude | `964c708` | `mem test` 0 failures, `mem exhaust` PASS, leak freed on exit, counters back at start; presenting, fences, Ethernet and audio clean |
-| 1.4 Command submission with address check | hardware run 2 passed; owner's listening and picture check pending | Claude | `5830d3d`, `05dbd9c` | Clear, triangle, texture, scissor 40/40 back to back (texture cache invalidate); 17/17 refusals with reasons; 3 processes × 200 all tests in order; 1.3 regressions, Ethernet, presenting clean |
+| 1.4 Command submission with address check | done | Claude | `5830d3d`, `05dbd9c`, this commit | Clear, triangle, texture, scissor 40/40 back to back (texture cache invalidate); 17/17 refusals with reasons; 3 processes × 200 all tests in order; 1.3 regressions, Ethernet, presenting clean |
 | 1.4b Test window (`XenosTestBench`) | open | | | Test library app: every 2D and 3D test with an explanation, run or rerun any of them, history of past runs with their pictures |
 | 1.5 Hang recovery | open | | | |
 | 1.6 Display: linear scanout or damage copy, flips, modes | open | | | |
@@ -77,7 +77,7 @@ Newest first.
     4. The saved pictures of clear, triangle, textured triangle and scissor look as expected; the scissor picture is byte-identical to run 1's.
     5. Three `xenos-test stress 50` (all four tests) at once: 200 of 200 each, 0 out of order, the fence never backwards; about 130 runs/s per process; average latency 0.7–1.1 ms, maximum 44 ms.
     6. `mem test` (as root, for its debug-client part) and `mem exhaust` PASS; after `mem leak` the heap was back at its start values within 2 s.
-    7. 7,297 frames, 737 fences, `busy_ticks` 0, no stall line and no panic this boot. SSH, WindowServer, Finder and Dock running; Ethernet 32 MiB md5 match in 5.4 s; `say` played 22:04:47–22:04:58 (owner's listening check pending).
+    7. 7,297 frames, 737 fences, `busy_ticks` 0, no stall line and no panic this boot. SSH, WindowServer, Finder and Dock running; Ethernet 32 MiB md5 match in 5.4 s; `say` played 22:04:47–22:04:58; the owner heard it clearly and saw the desktop intact. **Step 1.4 is done.**
 - 2026-11-29, Claude: step 1.4, hardware run 1 (`5830d3d`, fresh boot at 19:11, XenosGPU loaded by hand at 19:26).
   - **Passed:**
     1. The step 1.4 start line, no `no command submission`.
