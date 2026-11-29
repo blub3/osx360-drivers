@@ -14,6 +14,13 @@ OSDefineMetaClassAndStructors(XenosGPU, IOService);
 static const UInt32 kPresentIntervalMS = 15;
 // Step 1.5: queued work and the ring read pointer standing still this long is a GPU hang.
 static const UInt32 kHangMS = 2000;
+static const UInt32 kTimeBasePerMS = 50000;   // the Xenon time base runs at 50 MHz
+
+static inline UInt32 timeBase(void) {
+  UInt32 value;
+  __asm__ volatile ("mftb %0" : "=r" (value));
+  return value;
+}
 static const UInt32 kXenosMmioBase = 0xEC800000;
 static const UInt32 kXenosMmioSize = 0x10000;
 
@@ -65,7 +72,7 @@ bool XenosGPU::start(IOService *provider) {
   _stallLogged = false;
   _gpuLost = false;
   _lastReadPtr = 0xFFFFFFFF;
-  _stillTicks = 0;
+  _stillSince = 0;
 
   if (!super::start(provider)) {
     return false;
@@ -252,13 +259,13 @@ void XenosGPU::free(void) {
 // (step 1.1), so contain it for the rest of the boot: halt the command processor, give the display back
 // to XenonPE's CPU refresh, and refuse further work. Runs on the work loop (present timer).
 //
-void XenosGPU::declareHang(void) {
+void XenosGPU::declareHang(UInt32 stillMS) {
   UInt32 readPtr = readReg(kXenosRegCpRbReadPtr), writePtr = readReg(kXenosRegCpRbWritePtr);
   UInt32 status = readReg(kXenosRegRbbmStatus), meStatus = readReg(kXenosRegCpMeStatus);
   _gpuLost = true;
   _presenting = false;
   IOLog("XenosGPU: GPU hang: no progress for %lu ms after %lu frames: rptr=0x%04lx wptr=0x%04lx RBBM_STATUS=0x%08lx "
-        "CP_ME_STATUS=0x%08lx, fence %lu of %lu completed\n", (unsigned long)(_stillTicks * _presentMS),
+        "CP_ME_STATUS=0x%08lx, fence %lu of %lu completed\n", (unsigned long)stillMS,
         (unsigned long)_frames, (unsigned long)readPtr, (unsigned long)writePtr, (unsigned long)status,
         (unsigned long)meStatus, (unsigned long)(_fence != NULL ? _fence[0] : 0), (unsigned long)_fenceSubmitted);
   haltCommandProcessor();
@@ -296,15 +303,15 @@ void XenosGPU::present(IOTimerEventSource *sender) {
       reapZombies();
     }
     _stallLogged = false;
-    _stillTicks = 0;
+    _lastReadPtr = 0xFFFFFFFF;   // the next busy tick starts a new standstill measurement
   } else {
     _busyTicks++;
-    UInt32 readPtr = readReg(kXenosRegCpRbReadPtr);
+    UInt32 readPtr = readReg(kXenosRegCpRbReadPtr), now = timeBase();
     if (readPtr != _lastReadPtr) {
       _lastReadPtr = readPtr;
-      _stillTicks = 0;
-    } else if (++_stillTicks * _presentMS >= kHangMS) {
-      declareHang();
+      _stillSince = now;
+    } else if (now - _stillSince >= kHangMS * kTimeBasePerMS) {
+      declareHang((now - _stillSince) / kTimeBasePerMS);
       return;   // the timer is not armed again: no more GPU presentation in this boot
     }
     // Log the first stall of each run: ring pointers and status after 10 busy ticks (150 ms).

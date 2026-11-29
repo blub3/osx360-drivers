@@ -175,11 +175,12 @@ private:
   UInt32                    _busyRun;
   bool                      _stallLogged;
 
-  // Hang detection: the ring read pointer standing still for kHangMS while work is queued.
+  // Hang detection: the ring read pointer standing still for kHangMS while work is queued, measured
+  // with the time base (50 MHz): present ticks come late while the ring is busy (step 1.5 run 1).
   bool                      _gpuLost;
   UInt32                    _lastReadPtr;
-  UInt32                    _stillTicks;
-  void declareHang(void);
+  UInt32                    _stillSince;
+  void declareHang(UInt32 stillMS);
   static IOReturn injectHangAction(OSObject *owner, void *magic, void *sequence, void *, void *);
 
   inline void writeReg(UInt32 offset, UInt32 value) { OSWriteBigInt32(_mmio, offset, value); }
