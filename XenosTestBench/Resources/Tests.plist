@@ -1,0 +1,463 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>Version</key>
+	<integer>1</integer>
+	<key>Groups</key>
+	<array>
+		<dict>
+			<key>Group</key>
+			<string>3D basics</string>
+			<key>About</key>
+			<string>The first things a GPU has to do: fill an area with a colour, draw a triangle, and put a picture (a texture) on it. Everything later builds on these.</string>
+			<key>Tests</key>
+			<array>
+				<dict>
+					<key>Title</key>
+					<string>Clear</string>
+					<key>Checks</key>
+					<string>The GPU fills a render target with one colour, and the resolve copies it out of eDRAM</string>
+					<key>Step</key>
+					<string>1.4</string>
+					<key>Source</key>
+					<string>gpu-clear-test</string>
+					<key>Name</key>
+					<string>clear</string>
+					<key>What</key>
+					<string>The GPU fills a 32 × 32 pixel area with one colour. Xenos does not draw into normal memory: it draws into 10 MiB of very fast memory on its own chip, the eDRAM. A second step, the resolve, copies the finished pixels from the eDRAM into normal memory, where the CPU and this window can read them. This test does both: it clears the eDRAM to a colour, then resolves it out.</string>
+					<key>Why</key>
+					<string>Every frame of every 3D program starts with a clear, and every picture the GPU makes leaves the eDRAM through a resolve. When this test passes, a normal program can send commands to the GPU, the GPU writes to the right memory, and the colour format is right (which byte is red and which is blue). Quartz Extreme and OpenGL need both for every window.</string>
+					<key>Failure</key>
+					<string>All pixels in the wrong colour: red and blue are swapped, or the clear colour never reached the GPU. Grey everywhere (0xa5a5a5a5): the resolve never wrote, so the area still holds the marker the test put there first. The right colour on part of the area only: the resolve size or pitch is wrong.</string>
+					<key>Seed</key>
+					<string>Each seed gives another clear colour. Seed 0 is the green from ChatGPT's original test.</string>
+				</dict>
+				<dict>
+					<key>Title</key>
+					<string>Solid triangle</string>
+					<key>Checks</key>
+					<string>Vertex and pixel shader, one triangle, coverage on its edges</string>
+					<key>Step</key>
+					<string>1.4</string>
+					<key>Source</key>
+					<string>gpu-triangle-test, gpu-triangle-retry</string>
+					<key>Name</key>
+					<string>triangle</string>
+					<key>What</key>
+					<string>The first real drawing. Three corner points go through a tiny vertex shader program, which places them on the target. The rasterizer works out which pixels lie inside the triangle, and a pixel shader colours each of them white. The rest keeps the green clear colour. Look at the slanted edge: the pixels whose centre lies exactly on it stay green. GPUs follow the top-left rule: a pixel centre exactly on an edge belongs to the triangle only if that edge is a top or left edge. So two triangles sharing an edge never both draw the same pixel, and none is left out.</string>
+					<key>Why</key>
+					<string>Every window, button and letter the GPU will ever draw is made of triangles. The test proves that the shaders load, that the GPU reads the corner points from the program's own memory, and that its rule for which pixels a triangle covers matches ours.</string>
+					<key>Failure</key>
+					<string>No triangle: the shaders or the corner points were not read. A triangle in the wrong place or size: the viewport is wrong. Wrong pixels along the slanted edge beyond the yellow ones: the coverage rule differs from what we assume. Pixels on the triangle's edges are shown yellow in the difference picture: the test accepts either colour there, because the exact rule is the GPU's choice.</string>
+					<key>Seed</key>
+					<string>The seed does not change this picture.</string>
+				</dict>
+				<dict>
+					<key>Title</key>
+					<string>Vertex-colour triangle</string>
+					<key>Checks</key>
+					<string>Colours interpolated across the triangle</string>
+					<key>Step</key>
+					<string>2.2</string>
+					<key>Source</key>
+					<string>gpu-color-triangle</string>
+				</dict>
+				<dict>
+					<key>Title</key>
+					<string>Textured triangle</string>
+					<key>Checks</key>
+					<string>Texture fetch with texture coordinates</string>
+					<key>Step</key>
+					<string>1.4</string>
+					<key>Source</key>
+					<string>gpu-textured-triangle</string>
+					<key>Name</key>
+					<string>texture</string>
+					<key>What</key>
+					<string>The same triangle, but each pixel takes its colour from a 64 × 32 picture in memory, the texture. Each corner carries a texture coordinate (u, v). The GPU blends these across the triangle, and the pixel shader reads the texture at that spot. Here it uses point sampling: the nearest texel, without blending neighbouring texels.</string>
+					<key>Why</key>
+					<string>Textures are how pictures get onto the screen. In Quartz Extreme every window is a texture that the GPU draws onto a rectangle; images, icons and text in OpenGL go the same way. The test checks the texture's address, size and format, and the coordinate mapping, texel by texel.</string>
+					<key>Failure</key>
+					<string>The whole triangle white: the GPU read an old texture from its texture cache. Step 1.4 found this; it is fixed by invalidating the texture cache before each batch (the default XTBTextureCacheInvalidate NO turns the fix off, to see the failure). Cells shifted by one: the coordinates are off by half a texel. Wrong colours: wrong texture format or pitch.</string>
+					<key>Seed</key>
+					<string>The seed does not change this picture.</string>
+				</dict>
+			</array>
+		</dict>
+		<dict>
+			<key>Group</key>
+			<string>Composition</string>
+			<key>About</key>
+			<string>Several things drawn on top of each other: the GPU has to decide what is in front, mix translucent colours, and reuse its own results.</string>
+			<key>Tests</key>
+			<array>
+				<dict>
+					<key>Title</key>
+					<string>Depth</string>
+					<key>Checks</key>
+					<string>Depth buffer: the nearer triangle wins</string>
+					<key>Step</key>
+					<string>2.2</string>
+					<key>Source</key>
+					<string>gpu-depth-triangles</string>
+				</dict>
+				<dict>
+					<key>Title</key>
+					<string>Alpha blending</string>
+					<key>Checks</key>
+					<string>Translucent colour mixed with the background</string>
+					<key>Step</key>
+					<string>2.2</string>
+					<key>Source</key>
+					<string>gpu-alpha-blend</string>
+				</dict>
+				<dict>
+					<key>Title</key>
+					<string>Indexed quad</string>
+					<key>Checks</key>
+					<string>Index buffer: two triangles share vertices</string>
+					<key>Step</key>
+					<string>2.2</string>
+					<key>Source</key>
+					<string>gpu-indexed-quad</string>
+				</dict>
+				<dict>
+					<key>Title</key>
+					<string>Render to texture</string>
+					<key>Checks</key>
+					<string>Draw into a texture, then use it in a second draw</string>
+					<key>Step</key>
+					<string>2.2</string>
+					<key>Source</key>
+					<string>gpu-render-texture</string>
+				</dict>
+				<dict>
+					<key>Title</key>
+					<string>Overlapping textures</string>
+					<key>Checks</key>
+					<string>Several textured layers in the correct order</string>
+					<key>Step</key>
+					<string>2.2</string>
+					<key>Source</key>
+					<string>gpu-texture-composite</string>
+				</dict>
+			</array>
+		</dict>
+		<dict>
+			<key>Group</key>
+			<string>App submission</string>
+			<key>About</key>
+			<string>A program hands the GPU its own data (textures, corner points) and asks for a drawing.</string>
+			<key>Tests</key>
+			<array>
+				<dict>
+					<key>Title</key>
+					<string>Textured quad</string>
+					<key>Checks</key>
+					<string>An app asks for a draw and gets the result</string>
+					<key>Step</key>
+					<string>2.2</string>
+					<key>Source</key>
+					<string>gpu-user-quad (kXenosQuadSubmit)</string>
+				</dict>
+				<dict>
+					<key>Title</key>
+					<string>Texture upload</string>
+					<key>Checks</key>
+					<string>App texture data reaches the GPU byte for byte</string>
+					<key>Step</key>
+					<string>2.2</string>
+					<key>Source</key>
+					<string>gpu-quad-upload (kXenosQuadUpload)</string>
+				</dict>
+				<dict>
+					<key>Title</key>
+					<string>Vertex and UV upload</string>
+					<key>Checks</key>
+					<string>App geometry and texture coordinates</string>
+					<key>Step</key>
+					<string>2.2</string>
+					<key>Source</key>
+					<string>gpu-quad-geometry (kXenosQuadUploadGeometry)</string>
+				</dict>
+				<dict>
+					<key>Title</key>
+					<string>Rotation</string>
+					<key>Checks</key>
+					<string>A non-axis-aligned quad, sampled correctly</string>
+					<key>Step</key>
+					<string>2.2</string>
+					<key>Source</key>
+					<string>gpu-quad-rotate (kXenosQuadUploadRotated)</string>
+				</dict>
+				<dict>
+					<key>Title</key>
+					<string>Two quads in one submission</string>
+					<key>Checks</key>
+					<string>Several draws in one command buffer</string>
+					<key>Step</key>
+					<string>2.2</string>
+					<key>Source</key>
+					<string>gpu-quad-batch (kXenosQuadUploadBatch)</string>
+				</dict>
+			</array>
+		</dict>
+		<dict>
+			<key>Group</key>
+			<string>Batched rendering</string>
+			<key>About</key>
+			<string>Many draws in one batch, with the per-pixel tests that decide where drawing lands.</string>
+			<key>Tests</key>
+			<array>
+				<dict>
+					<key>Title</key>
+					<string>Blending, batched</string>
+					<key>Checks</key>
+					<string>Per-pixel alpha, tolerance ±1</string>
+					<key>Step</key>
+					<string>2.2</string>
+					<key>Source</key>
+					<string>gpu-quad-batch-blend</string>
+				</dict>
+				<dict>
+					<key>Title</key>
+					<string>Scissor</string>
+					<key>Checks</key>
+					<string>Drawing clipped to a rectangle</string>
+					<key>Step</key>
+					<string>2.2</string>
+					<key>Source</key>
+					<string>gpu-quad-batch-scissor</string>
+				</dict>
+				<dict>
+					<key>Title</key>
+					<string>Stencil</string>
+					<key>Checks</key>
+					<string>A mask decides where drawing lands</string>
+					<key>Step</key>
+					<string>2.2</string>
+					<key>Source</key>
+					<string>gpu-quad-batch-stencil (and retry)</string>
+				</dict>
+				<dict>
+					<key>Title</key>
+					<string>Scissor and stencil</string>
+					<key>Checks</key>
+					<string>Both at once</string>
+					<key>Step</key>
+					<string>2.2</string>
+					<key>Source</key>
+					<string>gpu-quad-batch-scissor-stencil</string>
+				</dict>
+				<dict>
+					<key>Title</key>
+					<string>Depth with clipping</string>
+					<key>Checks</key>
+					<string>Depth test with geometry cut at the edges</string>
+					<key>Step</key>
+					<string>2.2</string>
+					<key>Source</key>
+					<string>gpu-quad-batch-depth</string>
+				</dict>
+				<dict>
+					<key>Title</key>
+					<string>Two-pass render to texture</string>
+					<key>Checks</key>
+					<string>The result of pass 1 is the texture of pass 2</string>
+					<key>Step</key>
+					<string>2.2</string>
+					<key>Source</key>
+					<string>gpu-quad-batch-render-texture</string>
+				</dict>
+			</array>
+		</dict>
+		<dict>
+			<key>Group</key>
+			<string>Filtering</string>
+			<key>About</key>
+			<string>How a texture looks when it is drawn larger, smaller or at an angle.</string>
+			<key>Tests</key>
+			<array>
+				<dict>
+					<key>Title</key>
+					<string>Bilinear</string>
+					<key>Checks</key>
+					<string>Smooth magnification, tolerance ±3</string>
+					<key>Step</key>
+					<string>2.2</string>
+					<key>Source</key>
+					<string>gpu-quad-batch-bilinear (and retry)</string>
+				</dict>
+				<dict>
+					<key>Title</key>
+					<string>Mip levels 0 and 1</string>
+					<key>Checks</key>
+					<string>The smaller copy of a texture is used at a distance</string>
+					<key>Step</key>
+					<string>2.2</string>
+					<key>Source</key>
+					<string>gpu-quad-batch-mipmap</string>
+				</dict>
+				<dict>
+					<key>Title</key>
+					<string>Trilinear</string>
+					<key>Checks</key>
+					<string>Blending between mip levels</string>
+					<key>Step</key>
+					<string>2.2</string>
+					<key>Source</key>
+					<string>gpu-quad-batch-trilinear (and retry, seed 67)</string>
+				</dict>
+				<dict>
+					<key>Title</key>
+					<string>Anisotropic</string>
+					<key>Checks</key>
+					<string>Sharp textures at a slanted angle (stripes kept)</string>
+					<key>Step</key>
+					<string>2.2</string>
+					<key>Source</key>
+					<string>gpu-quad-batch-anisotropic</string>
+				</dict>
+			</array>
+		</dict>
+		<dict>
+			<key>Group</key>
+			<string>Presentation</string>
+			<key>About</key>
+			<string>Pictures that change over time, and showing finished frames on the screen.</string>
+			<key>Tests</key>
+			<array>
+				<dict>
+					<key>Title</key>
+					<string>Moving texture</string>
+					<key>Checks</key>
+					<string>A texture moved every frame, animated in the window</string>
+					<key>Step</key>
+					<string>2.2</string>
+					<key>Source</key>
+					<string>gpu-moving-composite</string>
+				</dict>
+				<dict>
+					<key>Title</key>
+					<string>Double-buffered flips</string>
+					<key>Checks</key>
+					<string>In the window: frames paced by VBlank. On the screen itself: with 1.6</string>
+					<key>Step</key>
+					<string>1.6</string>
+					<key>Source</key>
+					<string>gpu-vblank-flips, gpu-vblank-retry</string>
+				</dict>
+				<dict>
+					<key>Title</key>
+					<string>Triple-buffer queue</string>
+					<key>Checks</key>
+					<string>Queued flips in order, no dropped frame</string>
+					<key>Step</key>
+					<string>1.6</string>
+					<key>Source</key>
+					<string>gpu-vblank-queue</string>
+				</dict>
+			</array>
+		</dict>
+		<dict>
+			<key>Group</key>
+			<string>Driver</string>
+			<key>About</key>
+			<string>Tests of XenosGPU itself: that programs share the GPU safely and cannot reach memory that is not theirs.</string>
+			<key>Tests</key>
+			<array>
+				<dict>
+					<key>Title</key>
+					<string>Resolve clipped by the scissor</string>
+					<key>Checks</key>
+					<string>The scissor bounds what a resolve writes, as the address check assumes</string>
+					<key>Step</key>
+					<string>1.4</string>
+					<key>Source</key>
+					<string>address check (step 1.4)</string>
+					<key>Name</key>
+					<string>scissor</string>
+					<key>What</key>
+					<string>Not a picture test but a safety test of the driver. The GPU clears a 64 × 64 area, but a scissor rectangle limits the copy out of the eDRAM to the top-left 32 × 32 corner. The picture shows the whole 64 × 64 target at half size: green where the GPU wrote, grey where the memory still holds the test's marker.</string>
+					<key>Why</key>
+					<string>XenosGPU lets any program send commands to the GPU, so it must make sure that no program can make the GPU write outside the program's own memory, for example over the desktop or into the kernel. Its address check relies on the scissor really limiting the resolve. If the GPU wrote past the scissor, a program could overwrite memory it does not own.</string>
+					<key>Failure</key>
+					<string>Green beyond the top-left quarter: the scissor does not limit the copy, and the address check would be unsafe. No green at all: the resolve did not run.</string>
+					<key>Seed</key>
+					<string>The seed does not change this picture.</string>
+				</dict>
+				<dict>
+					<key>Title</key>
+					<string>Reusable surfaces</string>
+					<key>Checks</key>
+					<string>One surface cleared several times; stale and foreign handles refused</string>
+					<key>Step</key>
+					<string>1.4b part 2</string>
+					<key>Source</key>
+					<string>gpu-reusable-surface (kXenosSurface*)</string>
+				</dict>
+				<dict>
+					<key>Title</key>
+					<string>Shared drawable</string>
+					<key>Checks</key>
+					<string>A second process reads what the first one drew</string>
+					<key>Step</key>
+					<string>1.4b part 2</string>
+					<key>Source</key>
+					<string>gpu-shared-drawable</string>
+				</dict>
+				<dict>
+					<key>Title</key>
+					<string>Several clients</string>
+					<key>Checks</key>
+					<string>Two processes draw at once: their results side by side, FIFO order, a client that exits is cleaned up. From the command line today: xenos-test stress</string>
+					<key>Step</key>
+					<string>1.4b part 2</string>
+					<key>Source</key>
+					<string>gpu-multi-client (kXenosSurfaceEnqueue)</string>
+				</dict>
+			</array>
+		</dict>
+		<dict>
+			<key>Group</key>
+			<string>2D</string>
+			<key>About</key>
+			<string>The operations a desktop needs most: copying rectangles, for example when a window moves or scrolls.</string>
+			<key>Tests</key>
+			<array>
+				<dict>
+					<key>Title</key>
+					<string>Copy</string>
+					<key>Checks</key>
+					<string>A rectangle copied by the GPU, pixel for pixel</string>
+					<key>Step</key>
+					<string>2.5</string>
+					<key>Source</key>
+					<string>gpu-fb-blit-surface, gpu-window-repaint</string>
+				</dict>
+				<dict>
+					<key>Title</key>
+					<string>Overlapping copy (scroll)</string>
+					<key>Checks</key>
+					<string>A copy whose source and destination overlap, as when a window scrolls</string>
+					<key>Step</key>
+					<string>2.5</string>
+					<key>Source</key>
+					<string>gpu-window-batched-overlap, gpu-window-unarmed</string>
+				</dict>
+				<dict>
+					<key>Title</key>
+					<string>Copy in tiles</string>
+					<key>Checks</key>
+					<string>A large region copied as several GPU submissions</string>
+					<key>Step</key>
+					<string>2.5</string>
+					<key>Source</key>
+					<string>gpu-window-tile-capture, gpu-window-full-region</string>
+				</dict>
+			</array>
+		</dict>
+	</array>
+</dict>
+</plist>

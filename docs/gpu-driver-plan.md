@@ -39,7 +39,7 @@ States: `open`, `in progress`, `done`, `failed`, `skipped`. "By" is Claude or Ch
 | 1.2b GPU interrupt routing | deferred | | | Research topic: interrupt target register unknown, experiments can freeze the console; polling fences suffice for now |
 | 1.3 GPU memory manager | done | Claude | `964c708` | `mem test` 0 failures, `mem exhaust` PASS, leak freed on exit, counters back at start; presenting, fences, Ethernet and audio clean |
 | 1.4 Command submission with address check | done | Claude | `5830d3d`, `05dbd9c`, this commit | Clear, triangle, texture, scissor 40/40 back to back (texture cache invalidate); 17/17 refusals with reasons; 3 processes × 200 all tests in order; 1.3 regressions, Ethernet, presenting clean |
-| 1.4b Test window (`XenosTestBench`) | open | | | Test library app: every 2D and 3D test with an explanation, run or rerun any of them, history of past runs with their pictures |
+| 1.4b Test window (`XenosTestBench`) | in progress: part 1 criteria 1–5 passed, owner's check pending | Claude | this commit | Test library app: every 2D and 3D test with an explanation, run or rerun any of them, history of past runs with their pictures |
 | 1.5 Hang recovery | open | | | |
 | 1.6 Display: linear scanout or damage copy, flips, modes | open | | | |
 | 2.1 `libxenos` | open | | | |
@@ -68,6 +68,32 @@ States: `open`, `in progress`, `done`, `failed`, `skipped`. "By" is Claude or Ch
 ## Log
 
 Newest first.
+
+- 2026-11-29, Claude: step 1.4b part 1 started (`XenosTestBench`). User space only, so no reboot is needed.
+  - **Design:**
+    - A Cocoa app in `XenosTestBench/`, built on the G5 with the 10.4 SDK by `XenosTestBench/build.sh`. No nib file: the window is built in code, so all of it stays text in git.
+    - Library on the left: every test of the [test catalog](#xenostestbench-test-catalog). The runnable tests are Clear, Solid triangle, Textured triangle and the scissor driver test. The 30 not yet ported are greyed, with the step they arrive in.
+    - Middle: the GPU's picture (32 × 32, magnified), the reference picture and a difference picture (red = wrong pixel, yellow = edge pixel where either colour is allowed). Pointing at a pixel shows its coordinates, observed and expected value.
+    - Right: the explanation (what the GPU does, why a driver needs it, what a failure looks like), then seed, fence, words, time, mismatches and hash.
+    - Run, Run all (one test after the other, so each picture can be seen), Repeat and a seed field. Repeat reruns the selected test, or a selected group's tests back to back, 10 times a second with a new seed each time. It saves only failures and stops at the first one, so the failure stays on screen.
+    - Explanations and the catalog are in `XenosTestBench/Resources/Tests.plist`.
+    - Every run is saved in `~/Library/Application Support/XenosTestBench/<test>/` as a PNG and a plist: date, seed, result, mismatches, hash, fence, words, time, the installed `XenosGPU` binary's md5 and the app's commit.
+    - `libxenos`: each test's `verify` also fills a reference picture and a per-pixel mask, from the same rules that decide the pass. The scissor test's picture becomes the whole 64 × 64 target at half scale, so the untouched three quarters show as grey sentinel memory.
+    - The history list, comparison view and group runs are part 2.
+  - **Part 1 pass criteria (fixed before the hardware run):**
+    1. `xenos-test run all --repeat 10 --seed 1`: 40 of 40, with the new scissor picture matching its reference.
+    2. The app opens on the Xbox. The library shows the 4 runnable tests and the 30 catalog entries greyed with their step.
+    3. Started with the default `XTBAutoRun all`, all 4 tests pass and 4 PNG and 4 plist files are saved. On the host, every saved PNG equals its reference PNG pixel for pixel, and clear, triangle and texture equal the `xenos-test --save` picture for the same seed.
+    4. Repeat on the textured triangle for 60 s: no failure. After quitting, `mem stats` is back at the start values.
+    5. Difference view: with the defaults `XTBTextureCacheInvalidate NO`, Repeat on the 3D basics group stops at a failure within 60 s, and the wrong pixels show red in the difference picture.
+    6. The owner sees the window, runs and reruns tests, and reads the explanations. Desktop presenting, no stall, Ethernet md5 match, `say` heard clearly.
+  - **Results (same boot as 1.4 run 2, XenosGPU `13fcba56`, no reboot):**
+    1. Criterion 1 passed: 40 of 40, and the new scissor picture matches its reference. That confirms the 64 × 64 target is laid out as 32 × 32 tiles of 4 KiB, row by row.
+    2. Criterion 2 passed: the window opens with `open` over SSH (and `screencapture` shows it). The library shows the 4 runnable tests and the 30 greyed entries with their steps.
+    3. Criterion 3 passed: `XTBAutoRun all` ran 4 of 4 with the same hashes as `xenos-test`, and saved 4 PNG, 4 reference PNG and 4 plist files. On the host, each PNG equals its reference and the `xenos-test` picture pixel for pixel. **Found on the way:** the first triangle reference differed in 24 pixels (x + y = 31). The GPU leaves pixel centres exactly on the slanted edge uncovered: the top-left fill rule, because the slanted edge is a bottom-right edge. The pass rule already accepted both colours there; the reference now follows the rule (white for x ≥ 4, y ≥ 4, x + y ≤ 30), and the triangle's explanation teaches it.
+    4. Criterion 4 passed: Repeat on the textured triangle, 381 runs in 60.1 s, no failure; the heap was back at its start values after the app quit. Repeat runs about 6 rounds a second, not 10: drawing the window takes the rest of each tick. Repeat now logs only failures and its summary.
+    5. Criterion 5 passed: with `XTBTextureCacheInvalidate NO`, Repeat on 3D basics stopped in its first round. The textured triangle came out as the solid triangle's white, 276 pixels wrong, shown red in the difference picture, and the details name the texture cache as not invalidated. The default was deleted afterwards.
+    6. System so far: 63,730 frames, `busy_ticks` 0, no stall line today, WindowServer, Finder and Dock running, Ethernet 32 MiB md5 match in 5.5 s. The owner's check is pending.
 
 - 2026-11-29, Claude: step 1.4, hardware run 2 (`05dbd9c`, kext `13fcba56…`, fresh boot at about 21:58, XenosGPU loaded by hand at 22:03). The owner asked for the rerun because they were not in the room during run 1.
   - **Passed, against the run 2 criteria:**

@@ -125,6 +125,7 @@ static uint32_t buildClear(const XenosTestMemory *memory, uint32_t seed, XenosCm
 }
 
 static void report(XenosTestReport *r, uint32_t x, uint32_t y, uint32_t observed, uint32_t expected) {
+  r->mask[y * XENOS_TEST_SIDE + x] = XENOS_PIXEL_WRONG;
   if (r->mismatches++ == 0) {
     r->firstX = x;
     r->firstY = y;
@@ -141,6 +142,7 @@ static void readImage(const XenosTestMemory *memory, XenosTestReport *r) {
     for (uint32_t x = 0; x < XENOS_TEST_SIDE; x++) {
       uint32_t value = memory->cpu[(kReadback / 4) + xenos_tile_word(x, y)];
       r->image[y * XENOS_TEST_SIDE + x] = value;
+      r->mask[y * XENOS_TEST_SIDE + x] = XENOS_PIXEL_OK;
       r->hash = (r->hash ^ value) * 16777619U;
     }
   }
@@ -149,8 +151,10 @@ static void readImage(const XenosTestMemory *memory, XenosTestReport *r) {
 static int verifyClear(const XenosTestMemory *memory, uint32_t seed, XenosTestReport *r) {
   uint32_t expected = clearColorFor(seed);
   readImage(memory, r);
-  for (uint32_t i = 0; i < XENOS_TEST_PIXELS; i++)
+  for (uint32_t i = 0; i < XENOS_TEST_PIXELS; i++) {
+    r->reference[i] = expected;
     if (r->image[i] != expected) report(r, i % 32, i / 32, r->image[i], expected);
+  }
   return r->mismatches == 0;
 }
 
@@ -197,6 +201,10 @@ static int verifySolidTriangle(const XenosTestMemory *memory, uint32_t seed, Xen
       int outside = x < 4 || y < 4 || x + y > 32;
       int inside = x > 4 && y > 4 && x + y < 31;
       int valid = (color == kWhite && !outside) || (color == kClearExpected && !inside);
+      /* Reference: the top-left fill rule. Pixel centres exactly on the slanted edge (x + y = 31) lie on a
+         bottom-right edge and stay uncovered; the hardware does this (step 1.4b). */
+      r->reference[y * 32 + x] = x >= 4 && y >= 4 && x + y <= 30 ? kWhite : kClearExpected;
+      if (!inside && !outside) r->mask[y * 32 + x] = XENOS_PIXEL_EITHER;
       if (!valid) report(r, x, y, color, inside ? kWhite : kClearExpected);
     }
   }
@@ -222,10 +230,13 @@ static uint32_t expectedTexturedPixel(uint32_t x, uint32_t y) {
 static int verifyTexturedTriangle(const XenosTestMemory *memory, uint32_t seed, XenosTestReport *r) {
   (void)seed;
   readImage(memory, r);
-  for (uint32_t y = 0; y < 32; y++)
-    for (uint32_t x = 0; x < 32; x++)
+  for (uint32_t y = 0; y < 32; y++) {
+    for (uint32_t x = 0; x < 32; x++) {
+      r->reference[y * 32 + x] = expectedTexturedPixel(x, y);
       if (r->image[y * 32 + x] != expectedTexturedPixel(x, y))
         report(r, x, y, r->image[y * 32 + x], expectedTexturedPixel(x, y));
+    }
+  }
   return r->mismatches == 0;
 }
 
@@ -261,14 +272,28 @@ static int verifyResolveScissor(const XenosTestMemory *memory, uint32_t seed, Xe
     other += value != kClearExpected && value != kSentinel;
     r->hash = (r->hash ^ value) * 16777619U;
   }
-  /* For the picture: the first 4 KiB of the target. */
-  for (uint32_t y = 0; y < 32; y++)
-    for (uint32_t x = 0; x < 32; x++)
-      r->image[y * 32 + x] = memory->cpu[(kScissorTarget / 4) + xenos_tile_word(x, y)];
   if (cleared != 1024 || untouched != 3072) {
     r->mismatches = other + (cleared > 1024 ? cleared - 1024 : 1024 - cleared);
     r->observed = cleared;
     r->expected = 1024;
+  }
+  /* The picture: the whole 64 x 64 target at half scale. It is tiled in 32 x 32 tiles of 4 KiB,
+     row by row; only the top-left tile lies inside the scissor, the rest keeps the sentinel. */
+  int countsFailed = r->mismatches != 0;
+  for (uint32_t y = 0; y < 32; y++) {
+    for (uint32_t x = 0; x < 32; x++) {
+      uint32_t tx = 2 * x, ty = 2 * y, tile = (ty >> 5) * 2 + (tx >> 5);
+      uint32_t value = memory->cpu[(kScissorTarget / 4) + tile * 1024 + xenos_tile_word(tx & 31, ty & 31)];
+      uint32_t expected = tile == 0 ? kClearExpected : kSentinel;
+      r->image[y * 32 + x] = value;
+      r->reference[y * 32 + x] = expected;
+      r->mask[y * 32 + x] = XENOS_PIXEL_OK;
+      if (value != expected && countsFailed) {
+        r->mask[y * 32 + x] = XENOS_PIXEL_WRONG;   /* the counts above already failed the run */
+      } else if (value != expected) {
+        report(r, x, y, value, expected);
+      }
+    }
   }
   return r->mismatches == 0;
 }

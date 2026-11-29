@@ -30,9 +30,18 @@ typedef struct {
   volatile uint32_t *cpu;            /* CPU mapping (uncached on the Xbox) */
 } XenosTestMemory;
 
+/* Per-pixel verdict in XenosTestReport.mask (XenosTestBench's difference picture). */
+enum {
+  XENOS_PIXEL_OK = 0,
+  XENOS_PIXEL_WRONG = 1,
+  XENOS_PIXEL_EITHER = 2             /* rasterization edge: either colour is accepted */
+};
+
 typedef struct {
   uint32_t pixels, mismatches, firstX, firstY, observed, expected, hash;
   uint32_t image[XENOS_TEST_PIXELS]; /* resolved pixels, row-major ARGB */
+  uint32_t reference[XENOS_TEST_PIXELS];  /* what the pass rule expects (on edges: the likelier colour) */
+  uint8_t mask[XENOS_TEST_PIXELS];   /* XENOS_PIXEL_* */
   char summary[160];
 } XenosTestReport;
 
