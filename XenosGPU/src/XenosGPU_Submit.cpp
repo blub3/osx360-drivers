@@ -79,6 +79,9 @@ struct XenosSubmitRequest {
 IOReturn XenosGPU::submitAction(OSObject *target, void *requestArg, void *, void *, void *) {
   XenosGPU *self = (XenosGPU *)target;
   XenosSubmitRequest *request = (XenosSubmitRequest *)requestArg;
+  if (self->_gpuLost) {
+    return kIOReturnNotResponding;   // step 1.5: the GPU hung earlier in this boot
+  }
   if (!self->_presenting || self->_fence == NULL || self->_allocations == NULL || self->_submitWords == NULL) {
     return kIOReturnNotReady;
   }

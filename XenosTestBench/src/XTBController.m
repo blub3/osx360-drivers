@@ -607,9 +607,10 @@ static NSString *shortMD5(NSString *md5) {
   if (run->words == 0) {
     snprintf(run->error, sizeof run->error, "command buffer overflow");
   } else if (kr != KERN_SUCCESS) {
-    xenos_last_refusal(&client, &run->reason, &run->word, &run->detail);
+    if (kr == kIOReturnBadArgument) xenos_last_refusal(&client, &run->reason, &run->word, &run->detail);
     run->result = run->reason != 0 ? kXTBRefused : kXTBError;
-    snprintf(run->error, sizeof run->error, "submit: 0x%08x", kr);
+    snprintf(run->error, sizeof run->error, kr == kIOReturnNotResponding
+             ? "submit: 0x%08x, the GPU stopped after a hang; reboot to use it again" : "submit: 0x%08x", kr);
   } else if ((kr = xenos_wait(&client, run->fence, 2000, &completed, &elapsed)) != KERN_SUCCESS) {
     snprintf(run->error, sizeof run->error, "wait for fence %u: 0x%08x (completed %u)", run->fence, kr, completed);
   } else {
@@ -1224,6 +1225,11 @@ static NSString *shortMD5(NSString *md5) {
   NSString *opened = clientOpen
       ? [NSString stringWithFormat:@"Connected to XenosGPU (%@).", shortMD5(xenosMD5)]
       : [NSString stringWithFormat:@"XenosGPU is not loaded (0x%08x): tests cannot run; saved runs can be viewed.", kr];
+  uint32_t lost = 0, frames = 0, completed = 0;
+  if (clientOpen && xenos_status(&client, &lost, &frames, &completed) == KERN_SUCCESS && lost) {
+    opened = @"The GPU stopped after a hang (XenosGPU uses the CPU refresh): tests cannot run until the next boot; "
+             @"saved runs can be viewed.";
+  }
   if (!xenos_texture_cache_invalidate) {
     opened = [opened stringByAppendingString:@" Texture cache invalidate is OFF (XTBTextureCacheInvalidate NO)."];
   }

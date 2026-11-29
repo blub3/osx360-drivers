@@ -41,6 +41,7 @@ IOExternalMethod *XenosGPUDebugClient::getTargetAndMethodForIndex(IOService **ta
     { NULL, (IOMethod)&XenosGPUDebugClient::statistics,       kIOUCScalarIScalarO, 0, 6 },
     { NULL, (IOMethod)&XenosGPUDebugClient::interruptControl, kIOUCScalarIScalarO, 1, 0 },
     { NULL, (IOMethod)&XenosGPUDebugClient::gpuWrite,         kIOUCScalarIScalarO, 2, 0 },
+    { NULL, (IOMethod)&XenosGPUDebugClient::injectHang,       kIOUCScalarIScalarO, 1, 1 },
   };
   if (index >= kXenosGPUDebugMethodCount) {
     return NULL;
@@ -92,6 +93,10 @@ IOReturn XenosGPUDebugClient::statistics(void *frames, void *busyTicks, void *fe
 
 IOReturn XenosGPUDebugClient::gpuWrite(void *address, void *value, void *, void *, void *, void *) {
   return _gpu->debugGPUWrite((UInt32)(uintptr_t)address, (UInt32)(uintptr_t)value);
+}
+
+IOReturn XenosGPUDebugClient::injectHang(void *magic, void *sequence, void *, void *, void *, void *) {
+  return _gpu->injectHang((UInt32)(uintptr_t)magic, (UInt32 *)sequence);
 }
 
 IOReturn XenosGPUDebugClient::interruptControl(void *enable, void *, void *, void *, void *, void *) {

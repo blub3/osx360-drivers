@@ -1,5 +1,5 @@
 /*
- * xenos-gpu: user-space debug tool for XenosGPU (GPU plan steps 1.2 and 1.3, docs/gpu-driver-plan.md).
+ * xenos-gpu: user-space debug tool for XenosGPU (GPU plan steps 1.2, 1.3 and 1.5, docs/gpu-driver-plan.md).
  * Most commands use XenosGPU's root-only debug client; "mem" uses the GPU client (type 1).
  *
  *   xenos-gpu read <offset>              one GPU register (byte offset, hex)
@@ -9,6 +9,9 @@
  *   xenos-gpu stats                      frames, busy ticks, fences, interrupts
  *   xenos-gpu vblank                     look for the VBlank bit and frame counter in the display block
  *   xenos-gpu irq on|off                 register or remove the GPU interrupt (step 1.2b; see the plan)
+ *   xenos-gpu hang confirm               step 1.5 test: hang the command processor, then wait for the fence
+ *                                        behind it. The GPU is lost until the next boot (CPU refresh).
+ *   xenos-gpu status                     running or lost after a hang, frames, completed fence (any user)
  *
  * GPU memory (step 1.3, client type 1, any user; "mem test" also needs root for the GPU write):
  *   xenos-gpu mem stats                  heap size, free, allocations, largest free block
@@ -381,12 +384,42 @@ static int cmd_mem(int argc, char **argv) {
   return 0;
 }
 
+static int cmd_status(void) {
+  io_connect_t c;
+  unsigned lost = 0, frames = 0, completed = 0;
+  if (!open_client(kXenosGPUClientType, &c, 0)) return 1;
+  kern_return_t kr = IOConnectMethodScalarIScalarO(c, kXenosGPUStatus, 0, 3, &lost, &frames, &completed);
+  printf("status: GPU %s, %u frames, fence %u completed (0x%08x)\n",
+         lost ? "LOST after a hang (CPU refresh until the next boot)" : "running", frames, completed, kr);
+  IOServiceClose(c);
+  return kr != KERN_SUCCESS;
+}
+
+/* Step 1.5: hang the command processor, then wait for the fence behind it (5 s at most). */
+static int cmd_hang(void) {
+  unsigned sequence = 0, elapsed = 0, completed = 0;
+  double t0 = now();
+  kern_return_t kr = IOConnectMethodScalarIScalarO(gConnection, kXenosGPUDebugInjectHang, 1, 1, kXenosGPUHangMagic,
+                                                   &sequence);
+  printf("hang injected before fence %u: 0x%08x\n", sequence, kr);
+  if (kr != KERN_SUCCESS) return 1;
+  kr = IOConnectMethodScalarIScalarO(gConnection, kXenosGPUDebugWaitFence, 2, 2, sequence, 5000, &elapsed, &completed);
+  printf("wait for fence %u: 0x%08x after %.0f ms (completed %u)%s\n", sequence, kr, (now() - t0) * 1000, completed,
+         kr == kIOReturnNotResponding ? ", GPU lost as expected" : "");
+  return kr != kIOReturnNotResponding;
+}
+
 int main(int argc, char **argv) {
   if (argc < 2) {
-    fprintf(stderr, "usage: %s read|regs|write|fence|stats|vblank|irq|mem ...\n", argv[0]);
+    fprintf(stderr, "usage: %s read|regs|write|fence|stats|vblank|irq|mem|status|hang ...\n", argv[0]);
     return 2;
   }
   if (!strcmp(argv[1], "mem")) return cmd_mem(argc, argv);
+  if (!strcmp(argv[1], "status")) return cmd_status();
+  if (!strcmp(argv[1], "hang") && (argc < 3 || strcmp(argv[2], "confirm"))) {
+    fprintf(stderr, "xenos-gpu hang loses the GPU until the next boot; run it as \"xenos-gpu hang confirm\"\n");
+    return 2;
+  }
   if (!open_gpu()) return 1;
   int result = 0;
   if (!strcmp(argv[1], "read") && argc > 2) {
@@ -417,6 +450,8 @@ int main(int argc, char **argv) {
     result = kr != KERN_SUCCESS;
   } else if (!strcmp(argv[1], "vblank")) {
     result = cmd_vblank();
+  } else if (!strcmp(argv[1], "hang")) {
+    result = cmd_hang();
   } else if (!strcmp(argv[1], "irq") && argc > 2) {
     unsigned enable = !strcmp(argv[2], "on");
     kern_return_t kr = IOConnectMethodScalarIScalarO(gConnection, kXenosGPUDebugInterrupt, 1, 0, enable);

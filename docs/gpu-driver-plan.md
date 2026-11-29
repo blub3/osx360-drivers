@@ -40,7 +40,7 @@ States: `open`, `in progress`, `done`, `failed`, `skipped`. "By" is Claude or Ch
 | 1.3 GPU memory manager | done | Claude | `964c708` | `mem test` 0 failures, `mem exhaust` PASS, leak freed on exit, counters back at start; presenting, fences, Ethernet and audio clean |
 | 1.4 Command submission with address check | done | Claude | `5830d3d`, `05dbd9c`, this commit | Clear, triangle, texture, scissor 40/40 back to back (texture cache invalidate); 17/17 refusals with reasons; 3 processes × 200 all tests in order; 1.3 regressions, Ethernet, presenting clean |
 | 1.4b Test window (`XenosTestBench`) | done | Claude | `e0bc1b0`, `ee04709`, `a377864`, `cacb4c0`, this commit | Test library app: every 2D and 3D test with an explanation, run or rerun any of them, history of past runs with their pictures |
-| 1.5 Hang recovery | open | | | |
+| 1.5 Hang recovery | in progress | Claude | | |
 | 1.6 Display: linear scanout or damage copy, flips, modes | open | | | |
 | 2.1 `libxenos` | open | | | |
 | 2.2 Earlier milestones as user-space tests | open | | | |
@@ -68,6 +68,22 @@ States: `open`, `in progress`, `done`, `failed`, `skipped`. "By" is Claude or Ch
 ## Log
 
 Newest first.
+
+- 2026-11-29, Claude: step 1.5 started (hang recovery). A kext change, so its hardware run needs a fresh boot, and the hang test at its end costs another boot.
+  - **What the plan asks, and what is known:** a stall is detected, the client gets an error, and the desktop keeps running on the CPU refresh. Recovering the GPU itself stays a reboot: in step 1.1 every software reset either left the GPU stalling again after about 72 resolves or could not clear a stalled one, and a full `RBBM_SOFT_RESET` hung the console. So step 1.5 detects, contains and falls back; it does not reset.
+  - **Found while reading the check:** an ordinary client can still make the command processor wait forever. `WAIT_REG_EQ` on `RBBM_STATUS` and `WAIT_REG_MEM` on `COHER_STATUS_HOST` are allowed with any reference value and mask, so a batch can wait for a value that never comes. That blocks the desktop's present behind it.
+  - **Design:**
+    1. **Prevention (address check):** only the wait forms in use pass. `WAIT_REG_EQ` must be the kernel's own idle wait (`RBBM_STATUS`, value 0, mask a non-empty subset of `0x5F601000`), and `WAIT_REG_MEM` must be libxenos' cache-sync wait (function 3, `COHER_STATUS_HOST`, reference 0, mask `0x80000000`). Both end when the GPU is idle or the sync is done. Two new reject cases in `xenos-test reject` cover the old forms, 19 in all.
+    2. **Detection:** the present timer already counts busy ticks. A hang is declared when the ring is not drained and the read pointer has not moved for 2 s (about 133 ticks; the longest batch so far takes under 2 ms). The 150 ms stall log line stays as an early report.
+    3. **Containment, once per boot:** XenosGPU logs `GPU hang` with the ring pointers and status, halts the command processor (as unload does on a stalled GPU, tested in step 1.1), and restarts XenonPE's CPU refresh (`PlatformStartFB`, which only re-arms XenonPE's own timer). From then on `submit` returns `kIOReturnNotResponding` (`0xE00002ED`), and a fence wait that is not yet complete returns the same at once instead of timing out. Allocations still in flight stay reserved until the reboot, because the GPU may still hold them. Unload skips the drain and quiesce steps and does not start the CPU refresh twice.
+    4. **Reporting:** a new client method `kXenosGPUStatus` (lost or running, frames, completed fence). `xenos-gpu status` and `xenos-test` print it, and XenosTestBench says "the GPU stopped after a hang; reboot to use it again" instead of an error code.
+    5. **Test trigger:** a debug-client method `kXenosGPUDebugInjectHang` (root only, and only with the magic argument `0x48414E47`). It writes into the ring a `WAIT_REG_EQ` for an `RBBM_STATUS` value that never occurs, followed by a fence, and returns that fence's number. A command processor polling a register is the mildest stall there is; no 3D block is involved.
+  - **Pass criteria (fixed before the hardware run):**
+    1. Fresh boot, XenosGPU loaded by hand: the step 1.5 start line, markers and command processor PASS.
+    2. No false alarm: `xenos-test run all --repeat 10` 60 of 60; `reject` 19 of 19 with the new wait cases refused (packet form); three `xenos-test stress 50` at once, 200 of 200 each; XenosTestBench Run all 6 of 6. No `GPU hang` line during any of it, nor in 10 minutes of normal desktop use.
+    3. The hang test, last and with the owner present: `sudo xenos-gpu hang` makes XenosGPU log `GPU hang` within 2.5 s. `xenos-gpu wait` on the fence behind the hang returns `0xE00002ED` within 3 s of the injection, not after its 5 s timeout. `xenos-test run clear` is refused with `0xE00002ED`, and `xenos-gpu status` reports the GPU lost.
+    4. After the hang: the desktop keeps updating on the CPU refresh (the owner moves the mouse and watches the clock). SSH answers, Ethernet md5 matches, `say` plays (glitches are expected under the CPU refresh, as in step 0.5), no panic.
+    5. Unload after the hang logs the halted command processor and keeps the CPU refresh running; a second load declines. The owner then reboots to get the GPU back.
 
 - 2026-11-29, Claude: step 1.4b part 2 started (`XenosTestBench` history, comparison, group runs, two driver tests). User space only, no reboot.
   - **Design:**

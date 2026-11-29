@@ -19,8 +19,13 @@ enum { kEventCacheFlush = 6, kEventCacheFlushAndInvalidate = 22 };
 enum { kSrcSelDma = 0, kSrcSelImmediate = 1, kSrcSelAutoIndex = 2 };
 enum { kEdramNop = 0, kEdramColorDepth = 4, kEdramDepthOnly = 5, kEdramCopy = 6 };
 
+/* The only wait forms allowed (step 1.5). */
+static const uint32_t kCoherStatusBusy = 0x80000000u;   /* COHER_STATUS_HOST: sync in progress */
+static const uint32_t kRbbmIdleMask = 0x5F601000u;      /* RBBM_STATUS busy bits XenosGPU's idle wait uses */
+
 /* Registers (dword index). */
 enum {
+  kWaitFunctionEqual = 3,
   kRegWaitUntil = 0x05c8, kRegRbbmStatus = 0x05d0, kRegTcCntlStatus = 0x0e00,
   kRegCoherSizeHost = 0x0a2f, kRegCoherBaseHost = 0x0a30, kRegCoherStatusHost = 0x0a31,
   kRegInstStoreManagement = 0x0d02,
@@ -376,10 +381,16 @@ static uint32_t type3(CheckState *state, uint32_t opcode, const uint32_t *w, uin
       return (n == 1 && (w[0] == kEventCacheFlush || w[0] == kEventCacheFlushAndInvalidate))
                  ? kXenosCheckOK : fail(state, kXenosCheckPacketForm, opcode);
     case kOpWaitRegMem:
-      return (n == 5 && (w[0] & 0x10) == 0 && w[1] == kRegCoherStatusHost) ? kXenosCheckOK
-                                                                            : fail(state, kXenosCheckPacketForm, opcode);
+      /* Only libxenos' cache-sync wait: until COHER_STATUS_HOST bit 31 (sync busy) reads 0. Any other
+         reference or mask could wait forever and block every client and the desktop (step 1.5). */
+      return (n == 5 && w[0] == kWaitFunctionEqual && w[1] == kRegCoherStatusHost && w[2] == 0 &&
+              w[3] == kCoherStatusBusy && w[4] <= 0xFFFF)
+                 ? kXenosCheckOK : fail(state, kXenosCheckPacketForm, opcode);
     case kOpWaitRegEq:
-      return (n == 4 && w[0] == kRegRbbmStatus) ? kXenosCheckOK : fail(state, kXenosCheckPacketForm, opcode);
+      /* Only an idle wait: RBBM_STATUS busy bits (a subset of the kernel's own mask) all 0. */
+      return (n == 4 && w[0] == kRegRbbmStatus && w[1] == 0 && w[2] != 0 && (w[2] & ~kRbbmIdleMask) == 0 &&
+              w[3] <= 0xFFFF)
+                 ? kXenosCheckOK : fail(state, kXenosCheckPacketForm, opcode);
     default:
       return fail(state, kXenosCheckOpcode, opcode);
   }

@@ -105,6 +105,16 @@ int main(void) {
     xenos_tests[0].build(&memory, 0, &cmd);
     reason = xenosCheckCommands(commands, cmd.count, &none, &result);
     expect(reason != kXenosCheckOK, "client without allocations", reason, &result);
+    /* Step 1.5: the kernel's idle wait passes, a wait on other bits or for another value does not. */
+    uint32_t idleWait[] = { 0xC0035200, 0x05d0, 0, 0x5F601000, 1 };
+    reason = xenosCheckCommands(idleWait, 5, &context, &result);
+    expect(reason == kXenosCheckOK, "WAIT_REG_EQ idle wait (XenosGPU's form)", reason, &result);
+    idleWait[3] = 0x00001000;
+    reason = xenosCheckCommands(idleWait, 5, &context, &result);
+    expect(reason == kXenosCheckOK, "WAIT_REG_EQ idle wait on one busy bit", reason, &result);
+    idleWait[3] = 0x00000001;
+    reason = xenosCheckCommands(idleWait, 5, &context, &result);
+    expect(reason == kXenosCheckPacketForm, "WAIT_REG_EQ on a bit outside the idle mask", reason, &result);
   }
 
   printf("test-command-check: %s (%u failures)\n", gFailures ? "FAIL" : "PASS", gFailures);

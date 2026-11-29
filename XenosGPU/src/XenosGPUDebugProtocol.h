@@ -15,7 +15,14 @@ enum {
                                        //      interrupts, last CP_INT_STATUS
   kXenosGPUDebugInterrupt       = 5,   // in: 1 register and enable the GPU interrupt, 0 disable
   kXenosGPUDebugGPUWrite        = 6,   // in: GPU address in the managed heap, value (CP_MEM_WRITE)
-  kXenosGPUDebugMethodCount     = 7
+  kXenosGPUDebugInjectHang      = 7,   // in: kXenosGPUHangMagic  out: the fence behind the hang (step 1.5)
+  kXenosGPUDebugMethodCount     = 8
+};
+
+// kXenosGPUDebugInjectHang: the command processor waits for an RBBM_STATUS value that never occurs. The
+// GPU is lost for the rest of the boot (XenosGPU falls back to the CPU refresh). Test only.
+enum {
+  kXenosGPUHangMagic            = 0x48414E47   // "HANG"
 };
 
 enum {

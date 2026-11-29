@@ -38,6 +38,7 @@ IOExternalMethod *XenosGPUClient::getTargetAndMethodForIndex(IOService **target,
     { NULL, (IOMethod)&XenosGPUClient::submit,         kIOUCScalarIScalarO, 3, 3 },
     { NULL, (IOMethod)&XenosGPUClient::wait,           kIOUCScalarIScalarO, 2, 2 },
     { NULL, (IOMethod)&XenosGPUClient::lastRefusal,    kIOUCScalarIScalarO, 0, 3 },
+    { NULL, (IOMethod)&XenosGPUClient::status,         kIOUCScalarIScalarO, 0, 3 },
   };
   if (index >= kXenosGPUClientMethodCount) {
     return NULL;
@@ -101,6 +102,11 @@ IOReturn XenosGPUClient::lastRefusal(void *reason, void *word, void *detail, voi
   *(UInt32 *)reason = _lastReason;
   *(UInt32 *)word = _lastWord;
   *(UInt32 *)detail = _lastDetail;
+  return kIOReturnSuccess;
+}
+
+IOReturn XenosGPUClient::status(void *lost, void *frames, void *completed, void *, void *, void *) {
+  _gpu->gpuStatus((UInt32 *)lost, (UInt32 *)frames, (UInt32 *)completed);
   return kIOReturnSuccess;
 }
 

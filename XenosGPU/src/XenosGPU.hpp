@@ -86,6 +86,10 @@ public:
   IOReturn submitCommands(void *owner, UInt32 handle, UInt32 offset, UInt32 words, UInt32 *sequence,
                           UInt32 *reason, UInt32 *word, UInt32 *detail);
 
+  // Hang detection (XenosGPU.cpp, step 1.5).
+  void gpuStatus(UInt32 *lost, UInt32 *frames, UInt32 *completed);
+  IOReturn injectHang(UInt32 magic, UInt32 *sequence);
+
   // Client type 0: debug client (root), type 1: GPU client.
   IOReturn newUserClient(task_t owningTask, void *securityID, UInt32 type, IOUserClient **handler);
 
@@ -170,6 +174,13 @@ private:
   UInt32                    _busyTicks;
   UInt32                    _busyRun;
   bool                      _stallLogged;
+
+  // Hang detection: the ring read pointer standing still for kHangMS while work is queued.
+  bool                      _gpuLost;
+  UInt32                    _lastReadPtr;
+  UInt32                    _stillTicks;
+  void declareHang(void);
+  static IOReturn injectHangAction(OSObject *owner, void *magic, void *sequence, void *, void *);
 
   inline void writeReg(UInt32 offset, UInt32 value) { OSWriteBigInt32(_mmio, offset, value); }
   inline UInt32 readReg(UInt32 offset) { return OSReadBigInt32(_mmio, offset); }

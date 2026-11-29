@@ -16,6 +16,10 @@
 //  offending packet and its detail with kXenosGPULastRefusal). An accepted batch returns its fence
 //  sequence; batches from all clients run in submission order.
 //
+//  After a GPU hang (step 1.5) XenosGPU falls back to the CPU refresh for the rest of the boot:
+//  Submit returns kIOReturnNotResponding, Wait returns it at once for a fence not yet completed, and
+//  kXenosGPUStatus reports the GPU lost. Allocations still in flight stay reserved until the reboot.
+//
 
 #ifndef XenosGPUProtocol_h
 #define XenosGPUProtocol_h
@@ -32,7 +36,8 @@ enum {
   kXenosGPUSubmit               = 3,   // in: handle, byte offset, words  out: sequence, reason, word
   kXenosGPUWait                 = 4,   // in: sequence, timeout ms  out: completed sequence, elapsed us
   kXenosGPULastRefusal          = 5,   // out: reason, word, detail of this client's last refused batch
-  kXenosGPUClientMethodCount    = 6
+  kXenosGPUStatus               = 6,   // out: lost (1 after a GPU hang), frames presented, completed fence
+  kXenosGPUClientMethodCount    = 7
 };
 
 enum {

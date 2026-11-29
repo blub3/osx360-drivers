@@ -52,6 +52,9 @@ IOMemoryDescriptor *XenosGPU::fenceMemory(void) {
 
 IOReturn XenosGPU::fenceAction(OSObject *owner, void *sequence, void *, void *, void *) {
   XenosGPU *self = (XenosGPU *)owner;
+  if (self->_gpuLost) {
+    return kIOReturnNotResponding;
+  }
   if (!self->_presenting || self->_fence == NULL) {
     return kIOReturnNotReady;
   }
@@ -83,14 +86,62 @@ IOReturn XenosGPU::waitFence(UInt32 sequence, UInt32 timeoutMS, UInt32 *elapsedU
   }
   for (UInt32 slept = 0; ; slept++) {
     *completed = _fence[kXenosGPUFenceWordSequence];
-    if ((SInt32)(*completed - sequence) >= 0 || slept >= timeoutMS) {
+    if ((SInt32)(*completed - sequence) >= 0 || slept >= timeoutMS || _gpuLost) {
       break;
     }
     IOSleep(1);
   }
   __asm__ volatile ("mftb %0" : "=r" (now));
   *elapsedUS = (now - start) / 50;
-  return (SInt32)(*completed - sequence) >= 0 ? kIOReturnSuccess : kIOReturnTimeout;
+  if ((SInt32)(*completed - sequence) >= 0) {
+    return kIOReturnSuccess;
+  }
+  return _gpuLost ? kIOReturnNotResponding : kIOReturnTimeout;   // step 1.5: this fence will never complete
+}
+
+void XenosGPU::gpuStatus(UInt32 *lost, UInt32 *frames, UInt32 *completed) {
+  *lost = _gpuLost ? 1 : 0;
+  *frames = _frames;
+  *completed = (_fence != NULL) ? _fence[kXenosGPUFenceWordSequence] : 0;
+}
+
+//
+// Step 1.5 test trigger (root debug client, magic argument): the command processor waits for an
+// RBBM_STATUS value that never occurs, then a fence. Nothing behind it runs; the present timer declares
+// the hang after kHangMS and the GPU is lost for the rest of the boot.
+//
+IOReturn XenosGPU::injectHangAction(OSObject *owner, void *magic, void *sequence, void *, void *) {
+  XenosGPU *self = (XenosGPU *)owner;
+  if ((UInt32)(uintptr_t)magic != kXenosGPUHangMagic) {
+    return kIOReturnBadArgument;
+  }
+  if (self->_gpuLost) {
+    return kIOReturnNotResponding;
+  }
+  if (!self->_presenting || self->_fence == NULL) {
+    return kIOReturnNotReady;
+  }
+  UInt32 seq = ++self->_fenceSubmitted;
+  self->ringPacket3(CP_WAIT_REG_EQ, 4);
+  self->ring(kXenosRegRbbmStatus / 4);
+  self->ring(0x12345678);
+  self->ring(0xFFFFFFFF);
+  self->ring(1);
+  self->ringPacket3(CP_MEM_WRITE, 2);
+  self->ring((UInt32)self->_fencePhys | kFenceSwap8In32);
+  self->ring(seq);
+  self->submit();
+  *(UInt32 *)sequence = seq;
+  IOLog("XenosGPU: debug: hang injected (WAIT_REG_EQ for an RBBM_STATUS that never occurs) before fence %lu\n",
+        (unsigned long)seq);
+  return kIOReturnSuccess;
+}
+
+IOReturn XenosGPU::injectHang(UInt32 magic, UInt32 *sequence) {
+  if (_gate == NULL) {
+    return kIOReturnNotReady;
+  }
+  return _gate->runAction(&XenosGPU::injectHangAction, (void *)(uintptr_t)magic, sequence);
 }
 
 void XenosGPU::debugStatistics(UInt32 *frames, UInt32 *busyTicks, UInt32 *fencesSubmitted,

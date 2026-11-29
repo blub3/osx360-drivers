@@ -9,7 +9,9 @@
  * caller's own allocations:
  *   - resolves (EDRAM copies): destination base, pitch, height, format and the scissor bound;
  *   - shader memory export: refused (no ALLOC of export memory, no jumps or calls in shaders);
- *   - memory writes, event timestamps, indirect buffers, microcode loads from memory: refused.
+ *   - memory writes, event timestamps, indirect buffers, microcode loads from memory: refused;
+ *   - waits: only the idle wait on RBBM_STATUS and the cache-sync wait on COHER_STATUS_HOST, so a
+ *     batch cannot make the command processor wait forever (step 1.5).
  * The texture cache invalidate (TC_CNTL_STATUS = L2_INVALIDATE) is allowed: Xenos' COHER_* sync
  * does not invalidate the texture cache (step 1.4 hardware run).
  * Reads are checked by the declared fetch type: vertex fetches (type 3) by address and size,

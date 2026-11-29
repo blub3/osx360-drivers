@@ -12,6 +12,8 @@
 OSDefineMetaClassAndStructors(XenosGPU, IOService);
 
 static const UInt32 kPresentIntervalMS = 15;
+// Step 1.5: queued work and the ring read pointer standing still this long is a GPU hang.
+static const UInt32 kHangMS = 2000;
 static const UInt32 kXenosMmioBase = 0xEC800000;
 static const UInt32 kXenosMmioSize = 0x10000;
 
@@ -61,12 +63,16 @@ bool XenosGPU::start(IOService *provider) {
   _presenting = _platformStopped = false;
   _frames = _busyTicks = _busyRun = 0;
   _stallLogged = false;
+  _gpuLost = false;
+  _lastReadPtr = 0xFFFFFFFF;
+  _stillTicks = 0;
 
   if (!super::start(provider)) {
     return false;
   }
   _presentMS = (getProperty("XenosGPUSlowPresent") == kOSBooleanTrue) ? 50 : kPresentIntervalMS;
-  IOLog("XenosGPU: start (step 1.4: GPU presentation every %lu ms, debug client, fences, GPU memory, command submission)\n",
+  IOLog("XenosGPU: start (step 1.5: GPU presentation every %lu ms, debug client, fences, GPU memory, command submission, "
+        "hang detection)\n",
         (unsigned long)_presentMS);
 
   IODeviceMemory *mmio = IODeviceMemory::withRange(kXenosMmioBase, kXenosMmioSize);
@@ -160,7 +166,12 @@ void XenosGPU::stop(IOService *provider) {
       _workLoop->removeEventSource(_timer);
     }
   }
-  if (_mmio != NULL && _ring != NULL) {
+  if (_mmio != NULL && _ring != NULL && _gpuLost) {
+    // The command processor was halted when the hang was declared; the ring will never drain.
+    haltCommandProcessor();
+    IOLog("XenosGPU: unload after a GPU hang: command processor halted, RBBM_STATUS 0x%08lx; the CPU refresh "
+          "keeps the display\n", (unsigned long)readReg(kXenosRegRbbmStatus));
+  } else if (_mmio != NULL && _ring != NULL) {
     bool drained = waitForRingDrain();
     bool idle = drained && quiesce();
     haltCommandProcessor();
@@ -237,6 +248,29 @@ void XenosGPU::free(void) {
 }
 
 //
+// Step 1.5: the GPU made no progress for kHangMS. No known software reset brings a stalled Xenos back
+// (step 1.1), so contain it for the rest of the boot: halt the command processor, give the display back
+// to XenonPE's CPU refresh, and refuse further work. Runs on the work loop (present timer).
+//
+void XenosGPU::declareHang(void) {
+  UInt32 readPtr = readReg(kXenosRegCpRbReadPtr), writePtr = readReg(kXenosRegCpRbWritePtr);
+  UInt32 status = readReg(kXenosRegRbbmStatus), meStatus = readReg(kXenosRegCpMeStatus);
+  _gpuLost = true;
+  _presenting = false;
+  IOLog("XenosGPU: GPU hang: no progress for %lu ms after %lu frames: rptr=0x%04lx wptr=0x%04lx RBBM_STATUS=0x%08lx "
+        "CP_ME_STATUS=0x%08lx, fence %lu of %lu completed\n", (unsigned long)(_stillTicks * _presentMS),
+        (unsigned long)_frames, (unsigned long)readPtr, (unsigned long)writePtr, (unsigned long)status,
+        (unsigned long)meStatus, (unsigned long)(_fence != NULL ? _fence[0] : 0), (unsigned long)_fenceSubmitted);
+  haltCommandProcessor();
+  if (_platformStopped) {
+    IOReturn result = callPlatform(kXenonFuncPlatformStartFB);
+    _platformStopped = false;
+    IOLog("XenosGPU: GPU hang: command processor halted, CPU framebuffer refresh started: 0x%08lx; GPU commands are "
+          "refused until the next boot\n", (unsigned long)result);
+  }
+}
+
+//
 // One frame: draw the linear framebuffer into EDRAM, then resolve it into the tiled scanout buffer.
 //
 void XenosGPU::emitPresent(void) {
@@ -262,8 +296,17 @@ void XenosGPU::present(IOTimerEventSource *sender) {
       reapZombies();
     }
     _stallLogged = false;
+    _stillTicks = 0;
   } else {
     _busyTicks++;
+    UInt32 readPtr = readReg(kXenosRegCpRbReadPtr);
+    if (readPtr != _lastReadPtr) {
+      _lastReadPtr = readPtr;
+      _stillTicks = 0;
+    } else if (++_stillTicks * _presentMS >= kHangMS) {
+      declareHang();
+      return;   // the timer is not armed again: no more GPU presentation in this boot
+    }
     // Log the first stall of each run: ring pointers and status after 10 busy ticks (150 ms).
     if (++_busyRun == 10 && !_stallLogged) {
       _stallLogged = true;

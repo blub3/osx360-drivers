@@ -437,6 +437,29 @@ static uint32_t rejectIndexDma(const XenosTestMemory *memory, XenosCmd *cmd) {
   return finish(cmd);
 }
 
+/* Waits that could block the GPU forever (step 1.5): a status RBBM_STATUS never has, and a cache sync
+   that was never started. */
+static uint32_t rejectWaitForever(const XenosTestMemory *memory, XenosCmd *cmd) {
+  (void)memory;
+  xenos_type3(cmd, XENOS_OP_WAIT_REG_EQ, 4);
+  xenos_put(cmd, 0x05d0);                      /* RBBM_STATUS */
+  xenos_put(cmd, 0x12345678);
+  xenos_put(cmd, 0xFFFFFFFF);
+  xenos_put(cmd, 1);
+  return finish(cmd);
+}
+
+static uint32_t rejectWaitSyncStarted(const XenosTestMemory *memory, XenosCmd *cmd) {
+  (void)memory;
+  xenos_type3(cmd, XENOS_OP_WAIT_REG_MEM, 5);
+  xenos_put(cmd, 3);
+  xenos_put(cmd, XENOS_REG_COHER_STATUS_HOST);
+  xenos_put(cmd, 1U << 31);                    /* until a sync starts: never, if none is pending */
+  xenos_put(cmd, 1U << 31);
+  xenos_put(cmd, 8);
+  return finish(cmd);
+}
+
 const XenosRejectCase xenos_reject_cases[] = {
   { "resolve to the scanout buffer", kXenosCheckResolveTarget, rejectResolveToScanout },
   { "resolve without a destination", kXenosCheckResolveTarget, rejectResolveUnset },
@@ -455,5 +478,7 @@ const XenosRejectCase xenos_reject_cases[] = {
   { "event with a memory timestamp", kXenosCheckPacketForm, rejectTimestampEvent },
   { "draw with index DMA", kXenosCheckDraw, rejectIndexDma },
   { "TC_CNTL_STATUS other than L2_INVALIDATE", kXenosCheckRegisterValue, rejectTextureCacheValue },
+  { "wait for an RBBM_STATUS that never occurs", kXenosCheckPacketForm, rejectWaitForever },
+  { "wait for a cache sync to start", kXenosCheckPacketForm, rejectWaitSyncStarted },
 };
 const uint32_t xenos_reject_count = sizeof(xenos_reject_cases) / sizeof(xenos_reject_cases[0]);

@@ -93,6 +93,10 @@ kern_return_t xenos_wait(XenosClient *client, uint32_t sequence, uint32_t timeou
                                        elapsedUS);
 }
 
+kern_return_t xenos_status(XenosClient *client, uint32_t *lost, uint32_t *frames, uint32_t *completed) {
+  return IOConnectMethodScalarIScalarO(client->connection, kXenosGPUStatus, 0, 3, lost, frames, completed);
+}
+
 kern_return_t xenos_heap(XenosClient *client, uint32_t *heap, uint32_t *free, uint32_t *allocations,
                          uint32_t *largest) {
   return IOConnectMethodScalarIScalarO(client->connection, kXenosGPUHeapStatistics, 0, 4, heap, free,

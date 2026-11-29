@@ -28,6 +28,7 @@ public:
   IOReturn submit(void *handle, void *offset, void *words, void *sequence, void *reason, void *word);
   IOReturn wait(void *sequence, void *timeoutMS, void *completed, void *elapsedUS, void *, void *);
   IOReturn lastRefusal(void *reason, void *word, void *detail, void *, void *, void *);
+  IOReturn status(void *lost, void *frames, void *completed, void *, void *, void *);
 
 private:
   XenosGPU *_gpu;

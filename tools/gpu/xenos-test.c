@@ -7,6 +7,7 @@
  *                                            (all: the picture tests and the driver tests reuse, clients)
  *                                            draw, wait for the fence, check every pixel
  *   xenos-test reject                        batches the address check must refuse, then a clear
+ *   xenos-test status                        running, or lost after a GPU hang (step 1.5)
  *   xenos-test stress <rounds> [name...]     the tests (all or the named), rounds times, with fence and latency checks;
  *                                            run several at once to test the FIFO across processes
  *
@@ -103,9 +104,10 @@ static int runOne(const XenosTest *test, uint32_t seed, const char *saveDir, int
   kr = words ? xenos_submit(&gClient, &buffer, XENOS_TEST_COMMANDS, words, &sequence, &reason, &word) : KERN_FAILURE;
   if (kr != KERN_SUCCESS) {
     uint32_t detail = 0;
-    xenos_last_refusal(&gClient, &reason, &word, &detail);
-    printf("%-10s FAIL submit: 0x%08x (reason %u %s, word %u, detail 0x%08x)\n", test->name, kr, reason,
-           reasonName(reason), word, detail);
+    if (kr == kIOReturnBadArgument) xenos_last_refusal(&gClient, &reason, &word, &detail);
+    printf("%-10s FAIL submit: 0x%08x (reason %u %s, word %u, detail 0x%08x)%s\n", test->name, kr, reason,
+           reasonName(reason), word, detail,
+           kr == kIOReturnNotResponding ? ": the GPU hung earlier in this boot, reboot to use it again" : "");
   } else if ((kr = xenos_wait(&gClient, sequence, 2000, &completed, &elapsed)) != KERN_SUCCESS) {
     printf("%-10s FAIL wait for fence %u: 0x%08x (completed %u)\n", test->name, sequence, kr, completed);
   } else {
@@ -274,7 +276,13 @@ int main(int argc, char **argv) {
   if (!strcmp(argv[1], "run")) result = cmdRun(argc, argv);
   else if (!strcmp(argv[1], "reject")) result = cmdReject();
   else if (!strcmp(argv[1], "stress") && argc > 2) result = cmdStress(strtoul(argv[2], NULL, 0), argc, argv);
-  else {
+  else if (!strcmp(argv[1], "status")) {
+    uint32_t lost = 0, frames = 0, completed = 0;
+    kr = xenos_status(&gClient, &lost, &frames, &completed);
+    printf("status: GPU %s, %u frames, fence %u completed (0x%08x)\n",
+           lost ? "LOST after a hang (CPU refresh until the next boot)" : "running", frames, completed, kr);
+    result = kr != KERN_SUCCESS || lost;
+  } else {
     fprintf(stderr, "unknown command\n");
     result = 2;
   }
