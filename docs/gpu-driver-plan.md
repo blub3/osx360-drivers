@@ -41,7 +41,7 @@ States: `open`, `in progress`, `done`, `failed`, `skipped`. "By" is Claude or Ch
 | 1.4 Command submission with address check | done | Claude | `5830d3d`, `05dbd9c`, this commit | Clear, triangle, texture, scissor 40/40 back to back (texture cache invalidate); 17/17 refusals with reasons; 3 processes × 200 all tests in order; 1.3 regressions, Ethernet, presenting clean |
 | 1.4b Test window (`XenosTestBench`) | done | Claude | `e0bc1b0`, `ee04709`, `a377864`, `cacb4c0`, this commit | Test library app: every 2D and 3D test with an explanation, run or rerun any of them, history of past runs with their pictures |
 | 1.5 Hang recovery | done | Claude | `2b1dcd7`, `1816806`, this commit | Wait-forever batches refused (19/19); no false alarm in 10 min; injected hang detected in about 3 s and contained: CPU refresh (desktop and network keep working, audio choppy), `0xE00002ED` to clients, clean unload |
-| 1.6 Display: linear scanout or damage copy, flips, modes | open | | | |
+| 1.6 Display: linear scanout or damage copy, flips, modes | in progress (part 1: linear scanout experiment) | Claude | | |
 | 2.1 `libxenos` | open | | | |
 | 2.2 Earlier milestones as user-space tests | open | | | |
 | 2.3 Host tools: PM4 decoder, shader tools, replay | open | | | |
@@ -68,6 +68,18 @@ States: `open`, `in progress`, `done`, `failed`, `skipped`. "By" is Claude or Ch
 ## Log
 
 Newest first.
+
+- 2026-11-29, Claude: step 1.6 started (display), part 1: can the display controller scan out Tiger's linear framebuffer?
+  - **What is known:**
+    - Every public source treats the scanout buffer as 32 × 32-tiled and converts in software: XeLL's `xenos_pset32`, the Linux `xenonfb` driver (`xenon_convert`), and the Free60 wiki ("the framebuffer memory is not linear"). None writes `D1GRPH_CONTROL` (`0x6104`) or defines its bits, and none says linear scanout is impossible.
+    - OpenBIOS reads `D1GRPH_CONTROL` = 2. On ATI's AVIVO display block, which the Xenos `D1GRPH` registers follow, that is 32 bpp with the tiling bit (bit 20) and the macro-address bit (bit 21) clear, yet the memory is tiled. So either the Xenos tiling is not controlled there, or those bits mean something else here.
+    - The scanout buffer holds pixels byte-swapped (`XenonPE::refreshFramebuffer` writes `OSSwapHostToLittleInt32`), while Tiger's linear framebuffer is big-endian ARGB. Even a linear scanout may show wrong colours unless the display can swap bytes. No source names a swap control; AVIVO has a red/blue swap at bit 16.
+    - 720p and 1080p switching already exists (XenonFramebufferTest with native HDMI); the scaler and pitch registers it uses are `0x6120`, `0x6134`, `0x6138`, `0x6144`, `0x6580`–`0x65e8`.
+  - **Experiment (one boot, the owner watching):**
+    1. `xenos-gpu display` dumps `0x6100`–`0x61FC` and `0x6500`–`0x65FC` (reads only).
+    2. A new root-only debug method `kXenosGPUDebugDisplayTest` (magic argument) sets `D1GRPH_CONTROL`, the surface address and the pitch under the surface update lock (`0x6144`), with the second surface register `0x2840` under `0x65CC` as XenonPE does, and restores the old values from a kernel timer after at most 10 s (also at stop and at a GPU hang). Whitelisted: the surface is Tiger's linear framebuffer `0x1F000000` or the scanout buffer `0x1F800000`; the pitch 1920 or 1280; `D1GRPH_CONTROL` keeps 32 bpp (low bits 2) and may change only bits 8–10, 16, 20 and 21. The GPU keeps presenting into the scanout buffer throughout.
+    3. Variants, 6 s each with a spoken label: A the linear surface with the control unchanged; B with bit 20; C with bit 21; D with bits 20 and 21; E variant A with bit 16 (red/blue swap). The owner reports for each: picture readable, tile-scrambled, or dark, and whether the colours look right.
+  - **Part 1 pass criteria (fixed before the hardware run):** each variant is restored automatically on time (log line, and the desktop as before); no hang, no `GPU hang` line, no panic; after the series `xenos-test run all` 6 of 6, Ethernet md5 match, `say` heard. The owner's observations are recorded either way. Linear scanout with the right picture decides part 2: point the display at Tiger's framebuffer and stop the 15 ms present (with colours fixed in the display, or a byte-swapped framebuffer format if Tiger accepts one). Otherwise part 2 copies only changed areas.
 
 - 2026-11-29, Claude: step 1.5 started (hang recovery). A kext change, so its hardware run needs a fresh boot, and the hang test at its end costs another boot.
   - **What the plan asks, and what is known:** a stall is detected, the client gets an error, and the desktop keeps running on the CPU refresh. Recovering the GPU itself stays a reboot: in step 1.1 every software reset either left the GPU stalling again after about 72 resolves or could not clear a stalled one, and a full `RBBM_SOFT_RESET` hung the console. So step 1.5 detects, contains and falls back; it does not reset.

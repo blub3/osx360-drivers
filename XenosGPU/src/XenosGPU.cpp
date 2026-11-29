@@ -71,6 +71,9 @@ bool XenosGPU::start(IOService *provider) {
   _frames = _busyTicks = _busyRun = 0;
   _stallLogged = false;
   _gpuLost = false;
+  _displayTimer = NULL;
+  _displayChanged = _displaySecond = false;
+  _savedControl = _savedSurface = _savedPitch = 0;
   _lastReadPtr = 0xFFFFFFFF;
   _stillSince = 0;
 
@@ -136,6 +139,12 @@ bool XenosGPU::start(IOService *provider) {
   _presenting = true;
   _timer->enable();
   _timer->setTimeoutMS(_presentMS);
+  _displayTimer = IOTimerEventSource::timerEventSource(this,
+      OSMemberFunctionCast(IOTimerEventSource::Action, this, &XenosGPU::displayTimeout));
+  if (_displayTimer != NULL && _workLoop->addEventSource(_displayTimer) != kIOReturnSuccess) {
+    _displayTimer->release();
+    _displayTimer = NULL;
+  }
   _gate = IOCommandGate::commandGate(this);
   if (_gate != NULL && _workLoop->addEventSource(_gate) != kIOReturnSuccess) {
     _gate->release();
@@ -163,7 +172,15 @@ void XenosGPU::stop(IOService *provider) {
     setInterrupt(false);
   }
   if (_gate != NULL) {
+    _gate->runAction(&XenosGPU::restoreDisplayAction);
     _gate->runAction(&XenosGPU::stopPresentingAction);
+  }
+  if (_displayTimer != NULL) {
+    _displayTimer->cancelTimeout();
+    _displayTimer->disable();
+    if (_workLoop != NULL) {
+      _workLoop->removeEventSource(_displayTimer);
+    }
   }
   _presenting = false;
   if (_timer != NULL) {
@@ -242,6 +259,10 @@ void XenosGPU::free(void) {
     _timer->release();
     _timer = NULL;
   }
+  if (_displayTimer != NULL) {
+    _displayTimer->release();
+    _displayTimer = NULL;
+  }
   if (_workLoop != NULL) {
     _workLoop->release();
     _workLoop = NULL;
@@ -264,6 +285,7 @@ void XenosGPU::declareHang(UInt32 stillMS) {
   UInt32 status = readReg(kXenosRegRbbmStatus), meStatus = readReg(kXenosRegCpMeStatus);
   _gpuLost = true;
   _presenting = false;
+  restoreDisplay("GPU hang");
   IOLog("XenosGPU: GPU hang: no progress for %lu ms after %lu frames: rptr=0x%04lx wptr=0x%04lx RBBM_STATUS=0x%08lx "
         "CP_ME_STATUS=0x%08lx, fence %lu of %lu completed\n", (unsigned long)stillMS,
         (unsigned long)_frames, (unsigned long)readPtr, (unsigned long)writePtr, (unsigned long)status,

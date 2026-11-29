@@ -205,3 +205,114 @@ IOReturn XenosGPU::setInterrupt(bool enable) {
   }
   return kIOReturnSuccess;
 }
+
+//
+// Step 1.6 display test: point the display at a framebuffer for a few seconds, then restore (debug client,
+// root, magic argument). The values are whitelisted (XenosGPUDebugProtocol.h); the restore runs from a
+// kernel timer, at stop and at a GPU hang, so the screen comes back even if the tool dies.
+//
+static const UInt32 kRegD1GrphControl   = 0x6104;
+static const UInt32 kRegD1GrphSurface   = 0x6110;
+static const UInt32 kRegD1GrphPitch     = 0x6120;
+static const UInt32 kRegD1GrphUpdate    = 0x6144;
+static const UInt32 kRegScalerUpdate    = 0x65CC;
+static const UInt32 kRegSecondSurface   = 0x2840;
+static const UInt32 kControlChangeable  = 0x00310700;   // bits 8-10 (format), 16 (red/blue), 20, 21 (tiling)
+
+struct XenosDisplayRequest {
+  UInt32 control, surface, pitch, seconds, flags;
+  UInt32 oldControl, oldSurface, oldPitch;
+};
+
+IOReturn XenosGPU::displayTestAction(OSObject *owner, void *requestArg, void *, void *, void *) {
+  XenosGPU *self = (XenosGPU *)owner;
+  XenosDisplayRequest *request = (XenosDisplayRequest *)requestArg;
+  if (self->_gpuLost) {
+    return kIOReturnNotResponding;
+  }
+  if (self->_displayChanged) {
+    return kIOReturnBusy;               // one test at a time
+  }
+  if (self->_displayTimer == NULL || self->_mmio == NULL) {
+    return kIOReturnNotReady;
+  }
+  request->oldControl = self->readReg(kRegD1GrphControl);
+  request->oldSurface = self->readReg(kRegD1GrphSurface);
+  request->oldPitch = self->readReg(kRegD1GrphPitch);
+  if ((request->oldControl & ~kControlChangeable) != (request->control & ~kControlChangeable)) {
+    return kIOReturnBadArgument;        // only the whitelisted bits may change
+  }
+  self->_savedControl = request->oldControl;
+  self->_savedSurface = request->oldSurface;
+  self->_savedPitch = request->oldPitch;
+  self->_displaySecond = (request->flags & kXenosGPUDisplaySecondSurface) != 0;
+  self->_displayChanged = true;
+  self->writeReg(kRegD1GrphUpdate, 1);
+  self->writeReg(kRegD1GrphControl, request->control);
+  self->writeReg(kRegD1GrphPitch, request->pitch);
+  self->writeReg(kRegD1GrphSurface, request->surface);
+  self->writeReg(kRegD1GrphUpdate, 0);
+  if (self->_displaySecond) {
+    self->writeReg(kRegScalerUpdate, 1);
+    self->writeReg(kRegSecondSurface, request->surface);
+    self->writeReg(kRegScalerUpdate, 0);
+  }
+  self->_displayTimer->setTimeoutMS(request->seconds * 1000);
+  IOLog("XenosGPU: display test: control 0x%08lx surface 0x%08lx pitch %lu%s for %lu s (was 0x%08lx 0x%08lx %lu)\n",
+        (unsigned long)request->control, (unsigned long)request->surface, (unsigned long)request->pitch,
+        self->_displaySecond ? " (also 0x2840)" : "", (unsigned long)request->seconds,
+        (unsigned long)request->oldControl, (unsigned long)request->oldSurface, (unsigned long)request->oldPitch);
+  return kIOReturnSuccess;
+}
+
+IOReturn XenosGPU::displayTest(UInt32 magic, UInt32 control, UInt32 surface, UInt32 pitch, UInt32 seconds,
+                               UInt32 flags, UInt32 *oldControl, UInt32 *oldSurface, UInt32 *oldPitch) {
+  if (magic != kXenosGPUDisplayMagic) {
+    return kIOReturnBadArgument;
+  }
+  if ((surface != (UInt32)_linearPhys && surface != (UInt32)_scanoutPhys) || (pitch != 1920 && pitch != 1280) ||
+      (control & 3) != 2 || seconds < 1 || seconds > 10 || (flags & ~kXenosGPUDisplaySecondSurface) != 0) {
+    return kIOReturnBadArgument;
+  }
+  if (_gate == NULL) {
+    return kIOReturnNotReady;
+  }
+  XenosDisplayRequest request = { control, surface, pitch, seconds, flags, 0, 0, 0 };
+  IOReturn status = _gate->runAction(&XenosGPU::displayTestAction, &request);
+  *oldControl = request.oldControl;
+  *oldSurface = request.oldSurface;
+  *oldPitch = request.oldPitch;
+  return status;
+}
+
+void XenosGPU::restoreDisplay(const char *why) {
+  if (!_displayChanged || _mmio == NULL) {
+    return;
+  }
+  if (_displayTimer != NULL) {
+    _displayTimer->cancelTimeout();
+  }
+  writeReg(kRegD1GrphUpdate, 1);
+  writeReg(kRegD1GrphControl, _savedControl);
+  writeReg(kRegD1GrphPitch, _savedPitch);
+  writeReg(kRegD1GrphSurface, _savedSurface);
+  writeReg(kRegD1GrphUpdate, 0);
+  if (_displaySecond) {
+    writeReg(kRegScalerUpdate, 1);
+    writeReg(kRegSecondSurface, _savedSurface);
+    writeReg(kRegScalerUpdate, 0);
+  }
+  _displayChanged = false;
+  IOLog("XenosGPU: display restored (%s): control 0x%08lx surface 0x%08lx pitch %lu\n", why,
+        (unsigned long)readReg(kRegD1GrphControl), (unsigned long)readReg(kRegD1GrphSurface),
+        (unsigned long)readReg(kRegD1GrphPitch));
+}
+
+void XenosGPU::displayTimeout(IOTimerEventSource *sender) {
+  restoreDisplay("after the test time");
+}
+
+IOReturn XenosGPU::restoreDisplayAction(OSObject *owner, void *, void *, void *, void *) {
+  ((XenosGPU *)owner)->restoreDisplay("stop");
+  return kIOReturnSuccess;
+}

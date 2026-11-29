@@ -1,5 +1,5 @@
 /*
- * xenos-gpu: user-space debug tool for XenosGPU (GPU plan steps 1.2, 1.3 and 1.5, docs/gpu-driver-plan.md).
+ * xenos-gpu: user-space debug tool for XenosGPU (GPU plan steps 1.2 to 1.6, docs/gpu-driver-plan.md).
  * Most commands use XenosGPU's root-only debug client; "mem" uses the GPU client (type 1).
  *
  *   xenos-gpu read <offset>              one GPU register (byte offset, hex)
@@ -12,6 +12,11 @@
  *   xenos-gpu hang confirm               step 1.5 test: hang the command processor, then wait for the fence
  *                                        behind it. The GPU is lost until the next boot (CPU refresh).
  *   xenos-gpu status                     running or lost after a hang, frames, completed fence (any user)
+ *   xenos-gpu display                    the display registers D1GRPH 0x6100-0x614C and D1MODE 0x6520-0x65EC
+ *   xenos-gpu display-test <control> <surface> <pitch> <seconds> [second]
+ *                                        step 1.6: point the display at a framebuffer (hex control and surface);
+ *                                        the kernel restores it after the seconds (at most 10)
+ *   xenos-gpu display-series             step 1.6: the linear-scanout variants A to F, 6 s each, announced with say
  *
  * GPU memory (step 1.3, client type 1, any user; "mem test" also needs root for the GPU write):
  *   xenos-gpu mem stats                  heap size, free, allocations, largest free block
@@ -384,6 +389,66 @@ static int cmd_mem(int argc, char **argv) {
   return 0;
 }
 
+static int cmd_display(void) {
+  static const unsigned ranges[][2] = { { 0x6100, 0x614C }, { 0x6520, 0x65EC } };
+  for (unsigned r = 0; r < 2; r++) {
+    for (unsigned offset = ranges[r][0]; offset <= ranges[r][1]; offset += 16) {
+      printf("0x%04x:", offset);
+      for (unsigned i = 0; i < 4 && offset + 4 * i <= ranges[r][1]; i++) {
+        unsigned value = 0;
+        if (!read_reg(offset + 4 * i, &value)) return 1;
+        printf(" %08x", value);
+      }
+      printf("\n");
+    }
+  }
+  return 0;
+}
+
+static kern_return_t display_test(unsigned control, unsigned surface, unsigned pitch, unsigned seconds, unsigned flags,
+                                  unsigned *oldControl, unsigned *oldSurface) {
+  *oldControl = *oldSurface = 0;
+  return IOConnectMethodScalarIScalarO(gConnection, kXenosGPUDebugDisplayTest, 4, 2, kXenosGPUDisplayMagic, control,
+                                       surface, (pitch & 0xFFFF) | (seconds << 16) | (flags << 24), oldControl,
+                                       oldSurface);
+}
+
+/* Step 1.6: the variants, each announced, shown for 6 s, restored by the kernel; then the restore checked. */
+static int cmd_display_series(void) {
+  unsigned control = 0, surface = 0, linear = 0x1F000000;
+  if (!read_reg(0x6104, &control) || !read_reg(0x6110, &surface)) return 1;
+  printf("before: control 0x%08x surface 0x%08x\n", control, surface);
+  struct { const char *name, *spoken; unsigned control, flags; } variants[] = {
+    { "A", "Variant A. Linear framebuffer, control unchanged.", control, 0 },
+    { "B", "Variant B. Bit twenty.", control | (1u << 20), 0 },
+    { "C", "Variant C. Bit twenty one.", control | (1u << 21), 0 },
+    { "D", "Variant D. Bits twenty and twenty one.", control | (3u << 20), 0 },
+    { "E", "Variant E. Red and blue swapped.", control | (1u << 16), 0 },
+    { "F", "Variant F. Linear framebuffer, second surface register too.", control, kXenosGPUDisplaySecondSurface },
+  };
+  int failures = 0;
+  for (unsigned v = 0; v < sizeof variants / sizeof variants[0]; v++) {
+    char command[160];
+    snprintf(command, sizeof command, "say \"%s\"", variants[v].spoken);
+    system(command);
+    unsigned oldControl, oldSurface, nowControl = 0, nowSurface = 0;
+    kern_return_t kr = display_test(variants[v].control, linear, 1920, 6, variants[v].flags, &oldControl, &oldSurface);
+    printf("%s: control 0x%08x surface 0x%08x%s: 0x%08x\n", variants[v].name, variants[v].control, linear,
+           variants[v].flags ? " +0x2840" : "", kr);
+    sleep(8);
+    read_reg(0x6104, &nowControl);
+    read_reg(0x6110, &nowSurface);
+    int restored = nowControl == control && nowSurface == surface;
+    printf("%s: after 8 s control 0x%08x surface 0x%08x, %s\n", variants[v].name, nowControl, nowSurface,
+           restored ? "restored" : "NOT RESTORED");
+    failures += kr != KERN_SUCCESS || !restored;
+    sleep(2);
+  }
+  system("say \"Display series done.\"");
+  printf("display-series: %s (%d failures)\n", failures ? "FAIL" : "PASS", failures);
+  return failures != 0;
+}
+
 static int cmd_status(void) {
   io_connect_t c;
   unsigned lost = 0, frames = 0, completed = 0;
@@ -452,6 +517,17 @@ int main(int argc, char **argv) {
     result = cmd_vblank();
   } else if (!strcmp(argv[1], "hang")) {
     result = cmd_hang();
+  } else if (!strcmp(argv[1], "display")) {
+    result = cmd_display();
+  } else if (!strcmp(argv[1], "display-series")) {
+    result = cmd_display_series();
+  } else if (!strcmp(argv[1], "display-test") && argc > 5) {
+    unsigned oldControl, oldSurface;
+    kern_return_t kr = display_test(strtoul(argv[2], NULL, 16), strtoul(argv[3], NULL, 16), strtoul(argv[4], NULL, 0),
+                                    strtoul(argv[5], NULL, 0), argc > 6 && !strcmp(argv[6], "second"), &oldControl,
+                                    &oldSurface);
+    printf("display test: 0x%08x (was control 0x%08x surface 0x%08x)\n", kr, oldControl, oldSurface);
+    result = kr != KERN_SUCCESS;
   } else if (!strcmp(argv[1], "irq") && argc > 2) {
     unsigned enable = !strcmp(argv[2], "on");
     kern_return_t kr = IOConnectMethodScalarIScalarO(gConnection, kXenosGPUDebugInterrupt, 1, 0, enable);

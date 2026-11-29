@@ -42,6 +42,7 @@ IOExternalMethod *XenosGPUDebugClient::getTargetAndMethodForIndex(IOService **ta
     { NULL, (IOMethod)&XenosGPUDebugClient::interruptControl, kIOUCScalarIScalarO, 1, 0 },
     { NULL, (IOMethod)&XenosGPUDebugClient::gpuWrite,         kIOUCScalarIScalarO, 2, 0 },
     { NULL, (IOMethod)&XenosGPUDebugClient::injectHang,       kIOUCScalarIScalarO, 1, 1 },
+    { NULL, (IOMethod)&XenosGPUDebugClient::displayTest,      kIOUCScalarIScalarO, 4, 2 },
   };
   if (index >= kXenosGPUDebugMethodCount) {
     return NULL;
@@ -97,6 +98,14 @@ IOReturn XenosGPUDebugClient::gpuWrite(void *address, void *value, void *, void 
 
 IOReturn XenosGPUDebugClient::injectHang(void *magic, void *sequence, void *, void *, void *, void *) {
   return _gpu->injectHang((UInt32)(uintptr_t)magic, (UInt32 *)sequence);
+}
+
+IOReturn XenosGPUDebugClient::displayTest(void *magic, void *control, void *surface, void *packed, void *oldControl,
+                                          void *oldSurface) {
+  UInt32 word = (UInt32)(uintptr_t)packed, oldPitch = 0;
+  return _gpu->displayTest((UInt32)(uintptr_t)magic, (UInt32)(uintptr_t)control, (UInt32)(uintptr_t)surface,
+                           word & 0xFFFF, (word >> 16) & 0xFF, word >> 24, (UInt32 *)oldControl, (UInt32 *)oldSurface,
+                           &oldPitch);
 }
 
 IOReturn XenosGPUDebugClient::interruptControl(void *enable, void *, void *, void *, void *, void *) {

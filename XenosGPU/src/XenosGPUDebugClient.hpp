@@ -35,6 +35,7 @@ public:
   IOReturn interruptControl(void *enable, void *, void *, void *, void *, void *);
   IOReturn gpuWrite(void *address, void *value, void *, void *, void *, void *);
   IOReturn injectHang(void *magic, void *sequence, void *, void *, void *, void *);
+  IOReturn displayTest(void *magic, void *control, void *surface, void *packed, void *oldControl, void *oldSurface);
 
 private:
   XenosGPU *_gpu;

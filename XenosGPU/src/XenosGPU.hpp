@@ -86,6 +86,10 @@ public:
   IOReturn submitCommands(void *owner, UInt32 handle, UInt32 offset, UInt32 words, UInt32 *sequence,
                           UInt32 *reason, UInt32 *word, UInt32 *detail);
 
+  // Display test (XenosGPU_Debug.cpp, step 1.6).
+  IOReturn displayTest(UInt32 magic, UInt32 control, UInt32 surface, UInt32 pitch, UInt32 seconds, UInt32 flags,
+                       UInt32 *oldControl, UInt32 *oldSurface, UInt32 *oldPitch);
+
   // Hang detection (XenosGPU.cpp, step 1.5).
   void gpuStatus(UInt32 *lost, UInt32 *frames, UInt32 *completed);
   IOReturn injectHang(UInt32 magic, UInt32 *sequence);
@@ -181,6 +185,18 @@ private:
   UInt32                    _lastReadPtr;
   UInt32                    _stillSince;
   void declareHang(UInt32 stillMS);
+
+  // Display test: the values to restore, and the timer that restores them.
+  IOTimerEventSource        *_displayTimer;
+  bool                      _displayChanged;
+  bool                      _displaySecond;
+  UInt32                    _savedControl;
+  UInt32                    _savedSurface;
+  UInt32                    _savedPitch;
+  void restoreDisplay(const char *why);
+  void displayTimeout(IOTimerEventSource *sender);
+  static IOReturn displayTestAction(OSObject *owner, void *request, void *, void *, void *);
+  static IOReturn restoreDisplayAction(OSObject *owner, void *, void *, void *, void *);
   static IOReturn injectHangAction(OSObject *owner, void *magic, void *sequence, void *, void *);
 
   inline void writeReg(UInt32 offset, UInt32 value) { OSWriteBigInt32(_mmio, offset, value); }
