@@ -8,6 +8,8 @@
  *                                            draw, wait for the fence, check every pixel
  *   xenos-test reject                        batches the address check must refuse, then a clear
  *   xenos-test staged <name|all> confirm [first [count]]
+ *   xenos-test capture NAME SEED FILE       runs a test of run all and saves its memory before and after
+ *   xenos-test replay FILE                  runs a captured batch again and compares the memory after
  *                                            batched tests that have not run on hardware through this code yet
  *                                            (step 2.2): only with the owner present, a hang costs the boot
  *   xenos-test context <rounds>               the picture tests through libxenos' XenosContext (step 2.1), four
@@ -27,7 +29,7 @@
  *   gcc -std=c99 -Wall -arch ppc -mmacosx-version-min=10.4 -isysroot /Developer/SDKs/MacOSX10.4u.sdk \
  *       -I libxenos -I XenosGPU/src -framework IOKit -framework CoreFoundation -o xenos-test \
  *       tools/gpu/xenos-test.c libxenos/xenos_cmd.c libxenos/xenos_tests.c libxenos/xenos_client.c \
- *       libxenos/xenos_driver_tests.c libxenos/xenos_staged_tests.c libxenos/xenos_vertex_tests.c libxenos/xenos_quad_tests.c libxenos/xenos_state.c libxenos/xenos_edram.c libxenos/xenos_shader.c \
+ *       libxenos/xenos_driver_tests.c libxenos/xenos_staged_tests.c libxenos/xenos_vertex_tests.c libxenos/xenos_quad_tests.c libxenos/xenos_capture.c libxenos/xenos_state.c libxenos/xenos_edram.c libxenos/xenos_shader.c \
  *       libxenos/xenos_context.c libxenos/xenos_backend_tiger.c XenosGPU/src/XenosCommandCheck.c
  */
 #include <CoreFoundation/CoreFoundation.h>
@@ -41,6 +43,7 @@
 #include "xenos_driver_tests.h"
 #include "xenos_backend_tiger.h"
 #include "xenos_staged_tests.h"
+#include "xenos_capture.h"
 #include "XenosCommandCheck.h"
 
 static const char *kReasons[] = {
@@ -234,6 +237,118 @@ static int cmdReject(void) {
   return failures != 0;
 }
 
+/* Step 2.3: capture NAME SEED FILE runs a test of run all and saves its memory before and after the batch.
+   A batch's memory is zeroed first, so that a capture depends on the test alone. */
+static int cmdCapture(const char *name, uint32_t seed, const char *path) {
+  for (uint32_t t = 0; t < xenos_test_count; t++) {
+    const XenosTest *test = &xenos_tests[t];
+    if (strcmp(test->name, name)) continue;
+    XenosBuffer buffer;
+    kern_return_t kr = xenos_alloc(&gClient, XENOS_TEST_MEMORY, &buffer);
+    if (kr != KERN_SUCCESS) {
+      printf("capture: allocate: 0x%08x\n", kr);
+      return 1;
+    }
+    uint32_t words = XENOS_TEST_MEMORY / 4, count, sequence = 0, reason = 0, word = 0, completed = 0, elapsed = 0;
+    uint32_t *before = malloc(XENOS_TEST_MEMORY), *after = malloc(XENOS_TEST_MEMORY);
+    uint8_t *file = malloc(xenos_capture_file_bytes(XENOS_TEST_MEMORY));
+    XenosTestMemory memory = { buffer.gpu, buffer.cpu };
+    XenosCmd cmd;
+    for (uint32_t i = 0; i < words; i++) buffer.cpu[i] = 0;
+    xenos_test_prepare(&memory);
+    xenos_cmd_init(&cmd, (uint32_t *)(buffer.cpu + XENOS_TEST_COMMANDS / 4), XENOS_TEST_COMMAND_WORDS);
+    count = test->build(&memory, seed, &cmd);
+    for (uint32_t i = 0; i < words; i++) before[i] = buffer.cpu[i];
+    kr = count ? xenos_submit(&gClient, &buffer, XENOS_TEST_COMMANDS, count, &sequence, &reason, &word) : KERN_FAILURE;
+    if (kr == KERN_SUCCESS) kr = xenos_wait(&gClient, sequence, 2000, &completed, &elapsed);
+    int failed = kr != KERN_SUCCESS;
+    if (failed) printf("capture: %s seed %u: submit or wait 0x%08x (reason %u %s)\n", name, seed, kr, reason, reasonName(reason));
+    for (uint32_t i = 0; i < words; i++) after[i] = buffer.cpu[i];
+    static XenosTestReport report;
+    memset(&report, 0, sizeof report);
+    if (!failed && !test->verify(&memory, seed, &report)) printf("capture: %s seed %u: the test itself fails\n", name, seed);
+    XenosCaptureInfo info = { "", seed, buffer.gpu, XENOS_TEST_MEMORY, XENOS_TEST_COMMANDS, count, 0, 4096 };   /* the discard page */
+    snprintf(info.name, sizeof info.name, "%s", name);
+    uint32_t length = failed ? 0 : xenos_capture_write(file, &info, before, after);
+    FILE *f = length ? fopen(path, "wb") : NULL;
+    if (length && (f == NULL || fwrite(file, 1, length, f) != length)) {
+      printf("capture: cannot write %s\n", path);
+      failed = 1;
+    }
+    if (f != NULL) fclose(f);
+    xenos_free(&gClient, &buffer);
+    free(before);
+    free(after);
+    free(file);
+    if (!failed) printf("capture: %s seed %u, GPU address 0x%08x, %u command words, %u bytes\n", name, seed, info.gpu, count, length);
+    return failed;
+  }
+  printf("no test named %s in run all\n", name);
+  return 2;
+}
+
+/* replay FILE: runs a captured batch again from its saved memory, at whatever address the driver gives, and
+   compares the memory afterwards with the capture, outside the command words. */
+static int cmdReplay(const char *path) {
+  FILE *f = fopen(path, "rb");
+  if (f == NULL) {
+    printf("replay: cannot open %s\n", path);
+    return 1;
+  }
+  uint32_t limit = xenos_capture_file_bytes(XENOS_CAPTURE_MAX_BYTES), length;
+  uint8_t *file = malloc(limit);
+  length = (uint32_t)fread(file, 1, limit, f);
+  fclose(f);
+  XenosCaptureInfo info;
+  XenosCaptureResult result = xenos_capture_check(file, length, &info);
+  if (result != XENOS_CAPTURE_OK) {
+    printf("replay: %s: %s\n", path, xenos_capture_result_name(result));
+    free(file);
+    return 1;
+  }
+  XenosBuffer buffer;
+  kern_return_t kr = xenos_alloc(&gClient, info.bytes + XENOS_CAPTURE_ALIGN, &buffer);
+  if (kr != KERN_SUCCESS) {
+    printf("replay: allocate: 0x%08x\n", kr);
+    free(file);
+    return 1;
+  }
+  /* The same place within 8 KiB as in the capture. */
+  uint32_t skip = (info.gpu - buffer.gpu) & (XENOS_CAPTURE_ALIGN - 1), gpu = buffer.gpu + skip, words = info.bytes / 4;
+  volatile uint32_t *cpu = buffer.cpu + skip / 4;
+  uint32_t *commands = malloc(info.commandWords * 4), bad = 0, sequence = 0, reason = 0, word = 0, completed = 0, elapsed = 0;
+  uint32_t different = 0, first = 0;
+  for (uint32_t i = 0; i < info.commandWords; i++)
+    commands[i] = xenos_capture_word(file, &info, 0, info.commandOffset / 4 + i);
+  result = xenos_capture_relocate(commands, info.commandWords, info.gpu, info.bytes, gpu, &bad);
+  int failed = result != XENOS_CAPTURE_OK;
+  if (failed) printf("replay: relocation: %s at word %u\n", xenos_capture_result_name(result), bad);
+  for (uint32_t i = 0; i < words; i++) cpu[i] = xenos_capture_word(file, &info, 0, i);
+  for (uint32_t i = 0; i < info.commandWords; i++) cpu[info.commandOffset / 4 + i] = commands[i];
+  if (!failed) {
+    kr = xenos_submit(&gClient, &buffer, skip + info.commandOffset, info.commandWords, &sequence, &reason, &word);
+    if (kr == KERN_SUCCESS) kr = xenos_wait(&gClient, sequence, 2000, &completed, &elapsed);
+    failed = kr != KERN_SUCCESS;
+    if (failed) printf("replay: submit or wait 0x%08x (reason %u %s)\n", kr, reason, reasonName(reason));
+  }
+  if (!failed) {
+    for (uint32_t i = 0; i < words; i++) {
+      if (i >= info.commandOffset / 4 && i < info.commandOffset / 4 + info.commandWords) continue;
+      if (i >= info.ignoreOffset / 4 && i < (info.ignoreOffset + info.ignoreBytes) / 4) continue;
+      if (cpu[i] != xenos_capture_word(file, &info, 1, i) && different++ == 0) first = 4 * i;
+    }
+    failed = different != 0;
+    printf("replay: %s seed %u %s, %u command words, from 0x%08x to 0x%08x", info.name, info.seed, failed ? "FAIL" : "PASS",
+           info.commandWords, info.gpu, gpu);
+    if (failed) printf(", %u words differ, the first at 0x%04x", different, first);
+    printf("\n");
+  }
+  free(commands);
+  free(file);
+  xenos_free(&gClient, &buffer);
+  return failed;
+}
+
 /* Step 2.2: the staged tests over seeds first to first + count - 1; stops at the first failure. Different
    pictures are counted by hash, so a test that ignores its seed shows up. */
 static int cmdStaged(const char *name, uint32_t first, uint32_t count) {
@@ -400,6 +515,8 @@ int main(int argc, char **argv) {
     for (uint32_t t = 0; t < xenos_staged_test_count; t++) printf("%s\n", xenos_staged_tests[t].name);
     result = 2;
   } else if (!strcmp(argv[1], "context") && argc > 2) result = cmdContext(strtoul(argv[2], NULL, 0));
+  else if (!strcmp(argv[1], "capture") && argc == 5) result = cmdCapture(argv[2], strtoul(argv[3], NULL, 0), argv[4]);
+  else if (!strcmp(argv[1], "replay") && argc == 3) result = cmdReplay(argv[2]);
   else if (!strcmp(argv[1], "status")) {
     uint32_t lost = 0, frames = 0, completed = 0;
     kr = xenos_status(&gClient, &lost, &frames, &completed);
