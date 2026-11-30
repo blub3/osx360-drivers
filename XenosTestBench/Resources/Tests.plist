@@ -699,6 +699,16 @@ ChatGPT's version moved the squares over the desktop itself and read the screen 
 					<string>2.5</string>
 					<key>Source</key>
 					<string>gpu-fb-blit-surface, gpu-window-repaint</string>
+					<key>Name</key>
+					<string>copy</string>
+					<key>What</key>
+					<string>A rectangle of one picture is copied into another one by the GPU. Both pictures are made of small coloured blocks. The GPU reads the source as a texture, draws the part into its fast memory together with the part of the target that must stay, and writes the result back in blocks of 8 by 8 pixels. The app shows the target.</string>
+					<key>Why</key>
+					<string>Moving a window, showing a picture and redrawing part of the desktop are all copies. If the GPU does them, the processor is free and the desktop feels faster. It is the first step towards that.</string>
+					<key>Failure</key>
+					<string>The rectangle at the wrong place: the positions are wrong. Pixels outside the rectangle changed: the GPU wrote more than it should, or the rest of the blocks was not kept. The colours shifted or scrambled inside it: the source was read in the wrong layout. Every pixel must be exactly right, and the source must be unchanged; a wrong source counts as a failure too.</string>
+					<key>Seed</key>
+					<string>Each seed gives another rectangle, another size and other pictures. Seed 0 and 1 use a fixed rectangle.</string>
 				</dict>
 				<dict>
 					<key>Title</key>
@@ -709,6 +719,16 @@ ChatGPT's version moved the squares over the desktop itself and read the screen 
 					<string>2.5</string>
 					<key>Source</key>
 					<string>gpu-window-batched-overlap, gpu-window-unarmed</string>
+					<key>Name</key>
+					<string>scroll</string>
+					<key>What</key>
+					<string>A picture is moved within itself, so that the source and the target of the copy overlap, as when a window scrolls. With seed 1 it moves up by 6 rows. The GPU first draws the whole moved part into its fast memory and only then writes it back, so nothing is overwritten before it has been read.</string>
+					<key>Why</key>
+					<string>Scrolling a window is the most common copy on a desktop. A program that copied in the wrong order would smear the picture instead of moving it.</string>
+					<key>Failure</key>
+					<string>The picture repeated or smeared along the direction of the move: the copy read pixels that it had already overwritten. The rest is as in Copy. Every pixel must be exactly right.</string>
+					<key>Seed</key>
+					<string>Each seed gives another rectangle and another direction and distance, always overlapping. Seed 0 and 1 move the picture up by 6 rows.</string>
 				</dict>
 				<dict>
 					<key>Title</key>
@@ -719,6 +739,16 @@ ChatGPT's version moved the squares over the desktop itself and read the screen 
 					<string>2.5</string>
 					<key>Source</key>
 					<string>gpu-window-tile-capture, gpu-window-full-region</string>
+					<key>Name</key>
+					<string>copytiles</string>
+					<key>What</key>
+					<string>A region of 240 by 240 pixels is copied in 16 pieces of 60 by 60, each as its own GPU job. The app queues all 16 without waiting in between and then waits for the last one. Pieces that touch share blocks of 8 by 8 pixels, which the jobs must treat in the right order. All 65,536 pixels of the target and the source are checked; the picture shows every eighth pixel.</string>
+					<key>Why</key>
+					<string>The GPU's fast memory is too small for big areas, and a window system splits big updates into pieces anyway. The jobs have to run one after another in the order they were queued, or the edges between pieces would be wrong.</string>
+					<key>Failure</key>
+					<string>Wrong pixels along the lines between the pieces: the jobs did not run in order, or a later job did not see the result of an earlier one. Pieces missing: a job was lost or refused.</string>
+					<key>Seed</key>
+					<string>Each seed gives other pictures. The pieces stay the same.</string>
 				</dict>
 			</array>
 		</dict>

@@ -16,6 +16,7 @@
 #include "xenos_staged_tests.h"
 #include "xenos_vertex_tests.h"
 #include "xenos_quad_tests.h"
+#include "xenos_2d_catalog.h"
 #include "XenosCommandCheck.h"
 
 enum {
@@ -338,6 +339,8 @@ const XenosTest xenos_tests[] = {
     xenos_verify_AppBatch },
   { "moving", "Presentation", "Moving texture", "gpu-moving-composite", xenos_build_Moving, xenos_verify_Moving },
   { "indexedquad", "Composition", "Indexed quad", "gpu-indexed-quad", xenos_build_Indexed, xenos_verify_Indexed },
+  { "copy", "2D", "Copy", "gpu-fb-blit-surface", xenos_build_Copy2D, xenos_verify_Copy2D },
+  { "scroll", "2D", "Overlapping copy (scroll)", "gpu-window-batched-overlap", xenos_build_Scroll2D, xenos_verify_Scroll2D },
 };
 const uint32_t xenos_test_count = sizeof(xenos_tests) / sizeof(xenos_tests[0]);
 

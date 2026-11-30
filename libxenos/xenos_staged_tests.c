@@ -662,7 +662,7 @@ const XenosTest xenos_staged_tests[] = {
   { "moving", "Presentation", "Moving texture", "gpu-moving-composite", xenos_build_Moving, xenos_verify_Moving },
   /* Needs XenosGPU with checked index buffers (b4ce3dfc or later). */
   { "indexedquad", "Composition", "Indexed quad", "gpu-indexed-quad", xenos_build_Indexed, xenos_verify_Indexed },
-  /* 2D tests, not run on hardware as tests yet (the operations have: xenos-test 2d). */
+  /* xenos_2d_catalog.c */
   { "copy", "2D", "Copy", "gpu-fb-blit-surface", xenos_build_Copy2D, xenos_verify_Copy2D },
   { "scroll", "2D", "Overlapping copy (scroll)", "gpu-window-batched-overlap", xenos_build_Scroll2D, xenos_verify_Scroll2D },
 };
