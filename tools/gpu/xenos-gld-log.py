@@ -89,7 +89,9 @@ def complete(program, entries, wanted):
     created = [e[5][0] for e in entries if e[3] == 'R' and e[4] == 'gldCreateContext']
     if not created or any(created): bad.append('gldCreateContext results %s' % created)
     if 'gldAttachDrawable' not in calls: bad.append('no gldAttachDrawable')
-    if 'gldFlush' not in calls and 'gldFinish' not in calls: bad.append('neither gldFlush nor gldFinish')
+    # gldFlush and gldFinish are only called for further renderers of a context (GLEngine, glFinish_Exec).
+    if calls.count('gldInitDispatch') != len(created): bad.append('gldInitDispatch %d times, %d contexts' % (calls.count('gldInitDispatch'), len(created)))
+    if 'gldUpdateDispatch' not in calls: bad.append('no gldUpdateDispatch')
     if any(e[3] == 'E' for e in entries): bad.append('an E line')
     return bad
 
@@ -122,7 +124,7 @@ def selftest():
     full = ['C 1 1 a0 gldInitializeLibrary ' + args, 'C 2 2 a0 gldGetVersion ' + args, 'V 3 3 a0 gldGetVersion 2 4 b 200',
             'R 4 3 a0 gldGetVersion 1', 'I 5 4 a0 gldGetRendererInfo ' + ' '.join(['0'] * 14),
             'A 6 5 a0 gldChoosePixelFormat 35 8 20', 'F 7 5 a0 gldChoosePixelFormat ' + ' '.join(['0'] * 13),
-            'R 8 6 a0 gldCreateContext 0', 'C 9 7 a0 gldAttachDrawable ' + args, 'C 10 8 a0 gldFinish ' + args]
+            'R 8 6 a0 gldCreateContext 0', 'C 9 7 a0 gldAttachDrawable ' + args, 'C 10 8 a0 gldInitDispatch ' + args, 'C 11 9 a0 gldUpdateDispatch ' + args]
     def check(lines, name='gl-check'):
         pid, program, limit, entries = parse('XGLD 1 7 20000 /x/gl-check\n' + ''.join(
             ' '.join([l.split(' ')[0], str(i + 1)] + l.split(' ')[2:]) + '\n' for i, l in enumerate(lines)), known)
@@ -130,10 +132,11 @@ def selftest():
     expect(check(full) == [], 'complete: %s' % check(full))
     expect(check(full, 'WindowServer'), 'other program accepted')
     expect(check(full[1:]) and check([full[1], full[0]] + full[2:]), 'order not checked')
-    for k in (2, 4, 5, 6, 7, 8, 9):
+    for k in (2, 4, 5, 6, 7, 8, 9, 10):
         expect(check(full[:k] + full[k+1:]), 'not missed: ' + full[k])
     expect(check(full + ['E 0 9 a0 stock-not-loaded']), 'E line accepted')
     expect(check(full[:7] + ['R 8 6 a0 gldCreateContext 2712'] + full[8:]), 'failed context accepted')
+    expect(check(full + [full[9]]), 'extra gldInitDispatch accepted')
     expect(check(full[:2] + ['V 3 3 a0 gldGetVersion 2 4 a 200'] + full[3:]), 'wrong version accepted')
     print('FAIL' if failures else 'PASS', 'xenos-gld-log selftest')
     return failures != 0

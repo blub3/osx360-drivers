@@ -49,7 +49,7 @@ States: `open`, `in progress`, `done`, `failed`, `skipped`. "By" is Claude or Ch
 | 2.5 2D operations | done | Claude | this commit | Fill, copy (overlapping, in pieces), straight and premultiplied blending, sources in ARGB, BGRA, 565 and 1555 pass on the Xbox (7,115 operations in the random, whole-surface and format runs; opaque exact, blending at most 1 off); Copy, Overlapping copy and Copy in tiles in the app, confirmed by the owner; fill, blending and formats are in the test tool only; marked done by the owner ("Yes, mark done", 2026-11-30). Out of scope: 32 to 16 bit, the alpha bit of 1555 |
 | 3.1 Copy and fill plug-in on `libxenos` | open | | | |
 | 3.2 2D pass: pixel-exact and faster than software | open | | | |
-| 4.1 GLD interface (logging GLD) | in progress | Claude | | 4.1a done on this computer and the G5 (`XenosGLD/`): built, exports equal to the stock renderer's, forwarding tested against a fake renderer; not yet loaded by OpenGL anywhere |
+| 4.1 GLD interface (logging GLD) | in progress | Claude | | 4.1a and 4.1b's first part pass: the logging GLD (`XenosGLD/`) in a test program on the Xbox through `GL_RESOURCES`, 21 of 21 runs with pictures equal to Apple's renderer; open: `IOGLBundleName` (kernel change) and WindowServer (4.1c) |
 | 4.2 Hybrid GLD, Quartz Extreme switch | open | | | |
 | 4.3 Compositor operations on the GPU | open | | | |
 | 4.4 IOAccelSurface for app GL windows | open | | | |
@@ -69,6 +69,12 @@ States: `open`, `in progress`, `done`, `failed`, `skipped`. "By" is Claude or Ch
 
 Newest first.
 
+- 2026-11-30, Claude: step 4.1b, first part, finished (the owner's "Yes, continue", 17:25:09 to 17:26:04, same build and kext): **pass.** The criterion `gldFlush`/`gldFinish` was replaced as proposed and agreed before the runs (`gldInitDispatch` once per context, `gldUpdateDispatch` at least once); the other criteria are unchanged.
+  - **(b)** 20 further runs of our GLD: 20 of 20 pictures and text byte-identical to the control; one log each. All 21 logs (the first one again included) complete with the same sequence of calls in each.
+  - **(c)** Refusal next to Apple's `GLDriver`: pictures and text equal to the control; the log shows `stock-not-loaded`, `gldInitializeLibrary`, `gldGetVersion`, `gldTerminateLibrary`: GLEngine dropped ours and used Apple's. On its own: the program reports an error (`CGLChoosePixelFormat`, no formats) and ends with exit 1 in about a second, no crash. Only `GLRendererFloat` remained in the renderer list.
+  - **(d)** Wall time of a run, five each: control 0.302 to 0.321 s, ours 0.308 to 0.310 s (medians 0.306 and 0.309; no visible cost).
+  - **(e)** WindowServer, Finder and Dock the same throughout (60, 187, 190), no new crash log after the one of 17:18:15, XenosGPU loaded, no new hang or stall line, SSH and the Ethernet md5 of 8 MB fine; 28 logs, all from `gl-check` (21 + refusal + alone + 5 timing). Logs copied off; `~/gld-test` and the logs in `/var/tmp` removed, the crash log stays. The owner was asked at each group, the desktop was not looked at.
+  - **What it shows and not:** GLEngine accepts our bundle through the folder of `GL_RESOURCES`, and all of an off-screen program's 14 scenes look the same through it (ten with real content). It does not show the hardware path (`IOGLBundleName`, one display's mask), windows, or WindowServer. Drawing calls go through the dispatch tables and are not in the log.
 - 2026-11-30, Claude: step 4.1b, first part, second runs with the fixed build (the owner's "Yes, run again", 17:23:29 to 17:24:10, `GLDriverXenosLog` md5 `81590257…`, kext `b4ce3dfc`): **our GLD works in a program, but one fixed criterion is not met; stopped before the 20 runs.**
   - **(a) Control:** three runs and the run with links byte-identical, as before.
   - **(b) One run of our GLD:** exit 0, the 14 pictures and the text byte-identical to the control, one log (251 lines, accepted by the parser), `gldInitializeLibrary` before `gldGetVersion`, version 2.4.11 and renderer `0x200`, one renderer record (video memory 0), three pixel formats, `gldCreateContext` twice with result 0, `gldAttachDrawable` twice, no `E` line. **Not met: `gldFlush` or `gldFinish` at least once.** Neither is in the log, although `gl-check` calls `glFinish` in each scene and `glFlush` in one.
