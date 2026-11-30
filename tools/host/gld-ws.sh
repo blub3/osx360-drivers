@@ -43,7 +43,8 @@ back() {
   fi
   xbox 'ls ~/Library/Logs/CrashReporter /Library/Logs/CrashReporter; ls /Library/Logs/panic.log 2>&1; cd; ./qe-probe'
 }
-trap back EXIT INT TERM
+trap back EXIT
+trap 'exit 130' INT TERM          # the way back runs once, when the current step has ended
 
 step "state before"
 xbox 'date; cd; ls -d ./accel-probe ./ws-transition ./qe-probe || exit 1; kextstat | grep -i XenosAccel && exit 1; ls -d '$BUNDLE' 2>/dev/null && exit 1; ./accel-probe --keys > probe-before; ./qe-probe; ps -axww -o pid,lstart,command | grep -E "\.app/Contents|WindowServer -d|ScreenSaver" | grep -v grep | cut -c1-110; ls /var/tmp; exit 0' || { echo "FAIL state: not as expected, nothing changed"; exit 1; }
