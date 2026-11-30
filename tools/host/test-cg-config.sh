@@ -25,7 +25,8 @@ tool edit; check "edit without any backup is refused" '[ $rc != 0 ] && is $ORIGS
 tool backup; check "backup" '[ $rc = 0 ] && [ "$(g5 "md5 -q $F.backup")" = $ORIGSUM ] && [ "$(md5sum < "$CG_CONFIG_LOCAL/Configuration.plist" | cut -d" " -f1)" = $ORIGSUM ]'
 rm -f "$CG_CONFIG_LOCAL/Configuration.plist"
 tool edit; check "edit without the local copy is refused" '[ $rc != 0 ] && is $ORIGSUM'
-tool backup; check "backup again makes the local copy" '[ $rc = 0 ] && [ -f "$CG_CONFIG_LOCAL/Configuration.plist" ]'
+tool backup; g5 "touch -t 200908141200 $F.backup"
+check "backup again makes the local copy" '[ $rc = 0 ] && [ -f "$CG_CONFIG_LOCAL/Configuration.plist" ]'
 g5 "rm $F.backup"
 tool edit; check "edit without the host backup is refused" '[ $rc != 0 ] && is $ORIGSUM'
 tool backup; tool edit; check "edit" '[ $rc = 0 ] && is $EDITSUM'
@@ -36,6 +37,7 @@ tool verify; check "verify refuses the edited file" '[ $rc != 0 ]'
 tool edit; check "edit of the edited file is refused" '[ $rc != 0 ] && is $EDITSUM'
 tool backup; check "backup of the edited file is refused" '[ $rc != 0 ] && [ "$(g5 "md5 -q $F.backup")" = $ORIGSUM ]'
 tool restore; check "restore" '[ $rc = 0 ] && is $ORIGSUM'
+check "restore keeps the date of the backup" '[ "$(g5 "stat -f %m $F")" = "$(g5 "stat -f %m $F.backup")" ]'
 tool restore; check "restore again" '[ $rc = 0 ] && is $ORIGSUM'
 tool verify; check "original after the restore" '[ $rc = 0 ]'
 check "no leftovers" '[ "$(g5 "ls $D | wc -l" | tr -d " ")" = 2 ]'

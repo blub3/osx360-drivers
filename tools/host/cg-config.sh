@@ -90,7 +90,7 @@ edit() {
 putback() { # source
   [ "`sum "$1"`" = "$ORIGINAL" ] || fail "restore: the backup is not the original (`sum "$1"`)"
   new="$FILE.osx360-new"
-  as cp "$1" "$new" || fail "restore: copy next to the file"
+  as cp -p "$1" "$new" || fail "restore: copy next to the file"
   if [ "$TEST" = 0 ]; then as chown root:wheel "$new" && as chmod 644 "$new" || { as rm -f "$new"; fail "restore: owner and mode"; }; fi
   [ "`sum "$new"`" = "$ORIGINAL" ] || { as rm -f "$new"; fail "restore: md5 next to the file"; }
   as mv -f "$new" "$FILE" || { as rm -f "$new"; fail "restore: move into place"; }
