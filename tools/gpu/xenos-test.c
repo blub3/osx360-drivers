@@ -7,6 +7,8 @@
  *                                            (all: the picture tests and the driver tests reuse, clients)
  *                                            draw, wait for the fence, check every pixel
  *   xenos-test reject                        batches the address check must refuse, then a clear
+ *   xenos-test staged <name|all> confirm      batched tests that have not run on hardware through this code yet
+ *                                            (step 2.2): only with the owner present, a hang costs the boot
  *   xenos-test context <rounds>               the picture tests through libxenos' XenosContext (step 2.1), four
  *                                            batches in flight, pixels, fences and heap checked
  *   xenos-test status                        running, or lost after a GPU hang (step 1.5)
@@ -23,7 +25,7 @@
  *   gcc -std=c99 -Wall -arch ppc -mmacosx-version-min=10.4 -isysroot /Developer/SDKs/MacOSX10.4u.sdk \
  *       -I libxenos -I XenosGPU/src -framework IOKit -framework CoreFoundation -o xenos-test \
  *       tools/gpu/xenos-test.c libxenos/xenos_cmd.c libxenos/xenos_tests.c libxenos/xenos_client.c \
- *       libxenos/xenos_driver_tests.c libxenos/xenos_state.c libxenos/xenos_edram.c libxenos/xenos_shader.c \
+ *       libxenos/xenos_driver_tests.c libxenos/xenos_staged_tests.c libxenos/xenos_state.c libxenos/xenos_edram.c libxenos/xenos_shader.c \
  *       libxenos/xenos_context.c libxenos/xenos_backend_tiger.c XenosGPU/src/XenosCommandCheck.c
  */
 #include <CoreFoundation/CoreFoundation.h>
@@ -36,6 +38,7 @@
 #include "xenos_tests.h"
 #include "xenos_driver_tests.h"
 #include "xenos_backend_tiger.h"
+#include "xenos_staged_tests.h"
 #include "XenosCommandCheck.h"
 
 static const char *kReasons[] = {
@@ -217,6 +220,20 @@ static int cmdReject(void) {
   return failures != 0;
 }
 
+/* Step 2.2: the staged tests, one after the other; stops at the first failure. */
+static int cmdStaged(const char *name) {
+  unsigned ran = 0;
+  for (uint32_t t = 0; t < xenos_staged_test_count; t++) {
+    if (strcmp(name, "all") && strcmp(name, xenos_staged_tests[t].name)) continue;
+    ran++;
+    if (runOne(&xenos_staged_tests[t], 1, NULL, 0, NULL)) {
+      printf("staged: stopped at %s\n", xenos_staged_tests[t].name);
+      return 1;
+    }
+  }
+  return ran == 0 ? 2 : 0;
+}
+
 /* Step 2.1: the same batches as "run", through XenosContext: recorded in its command slots, up to four in
    flight, buffers released with a deferred free. */
 static int cmdContext(uint32_t rounds) {
@@ -348,7 +365,12 @@ int main(int argc, char **argv) {
   if (!strcmp(argv[1], "run")) result = cmdRun(argc, argv);
   else if (!strcmp(argv[1], "reject")) result = cmdReject();
   else if (!strcmp(argv[1], "stress") && argc > 2) result = cmdStress(strtoul(argv[2], NULL, 0), argc, argv);
-  else if (!strcmp(argv[1], "context") && argc > 2) result = cmdContext(strtoul(argv[2], NULL, 0));
+  else if (!strcmp(argv[1], "staged") && argc == 4 && !strcmp(argv[3], "confirm")) result = cmdStaged(argv[2]);
+  else if (!strcmp(argv[1], "staged")) {
+    fprintf(stderr, "staged tests have not run on hardware; with the owner present: staged <name|all> confirm\n");
+    for (uint32_t t = 0; t < xenos_staged_test_count; t++) printf("%s\n", xenos_staged_tests[t].name);
+    result = 2;
+  } else if (!strcmp(argv[1], "context") && argc > 2) result = cmdContext(strtoul(argv[2], NULL, 0));
   else if (!strcmp(argv[1], "status")) {
     uint32_t lost = 0, frames = 0, completed = 0;
     kr = xenos_status(&gClient, &lost, &frames, &completed);

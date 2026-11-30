@@ -90,7 +90,9 @@ static void emit(XenosCmd *cmd, const XenosState *s, const XenosState *p) {
       s->scissorRight != p->scissorRight || s->scissorBottom != p->scissorBottom) {
     xenos_type3(cmd, XENOS_OP_SET_CONSTANT, 3);
     xenos_put(cmd, (4 << 16) | (XENOS_REG_WINDOW_SCISSOR_TL - 0x2000));
-    xenos_put(cmd, s->scissorLeft | ((uint32_t)s->scissorTop << 16));
+    /* Window offset off for a scissor away from the origin, as XenosController::setGpuWindowScissor. */
+    xenos_put(cmd, s->scissorLeft | ((uint32_t)s->scissorTop << 16) |
+                   (s->scissorLeft != 0 || s->scissorTop != 0 ? 1U << 31 : 0));
     xenos_put(cmd, s->scissorRight | ((uint32_t)s->scissorBottom << 16));
   }
 }
