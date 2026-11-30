@@ -172,7 +172,8 @@ int main(int argc, char **argv) {
         failures += quadTest(&m, t, seed, &unfiltered, &tried);
         continue;
       }
-      if (!strcmp(xenos_staged_tests[t].source, "gpu-color-triangle") || !strcmp(xenos_staged_tests[t].group, "Composition")) {
+      if (!strcmp(xenos_staged_tests[t].source, "gpu-color-triangle") || !strcmp(xenos_staged_tests[t].group, "Composition") ||
+          !strcmp(xenos_staged_tests[t].group, "Presentation")) {
         failures += vertexTest(&m, t, seed, &unfiltered, &tried);
         continue;
       }

@@ -11,7 +11,7 @@
  * triangles 0x3000 (256 bytes each, 3 vertices of float4 position and float4 RGBA; the two-pass test uses
  * 0x3000 for the quad's six vertices), textured quads 0x3400 and 0x3500 (positions, UVs at +128), textures
  * 0x5000 and 0x6000 (tiled 32 x 32), second picture 0x7000 (the second draw again without the feature, or
- * the sampled picture).
+ * the sampled picture, or the previous frame).
  *
  * The shader pair is adapted from XSDK's tools/gen_triangle_shaders.py (commit
  * 9e6de98f6b5d737bce0fecd2864edae94bdd2637), as in ChatGPT's XenosColorTriangleShaders.hpp:
@@ -46,7 +46,7 @@
 enum { kRect = 0x2000, kRectUV = 0x2040, kTriangles = 0x3000, kTriangleStride = 256, kVertexBytes = 96, kControl = 0x7000 };
 enum { kTileColor = 0x7f0, kTileDepth = 0x7f8, kPitch = 160, kDepthClear = 0xffffff00u };
 enum { kDepthControlReg = 0x2200, kHiZReg = 0x2203, kDepthClearReg = 0x231d };
-enum { kColor = 0, kDepthTriangles, kAlphaTriangles, kTexturePass, kOverlap };
+enum { kColor = 0, kDepthTriangles, kAlphaTriangles, kTexturePass, kOverlap, kMoving };
 enum { kQuads = 0x3400, kQuadUV = 128, kTextures = 0x5000, kSampleTile = 0x7f8 };
 static const uint32_t kSampleBackground = 0xff213447u;
 enum { kProgramVertexColor = 0x10010002 };     /* 2 VS registers, VS resource, PS export mode 2 */
@@ -71,6 +71,7 @@ typedef struct {
   uint32_t depthNear, depthFar;      /* in 1/256 */
   uint32_t farFirst;                 /* depth: the far triangle is drawn first */
   uint32_t alphaTop, alphaBottom;    /* translucent alpha as a fraction */
+  uint32_t frame;                    /* moving texture: 0 to 31 */
 } Setup;
 
 static uint32_t next(uint32_t *state) {
@@ -79,7 +80,12 @@ static uint32_t next(uint32_t *state) {
 }
 
 static Setup setupFor(uint32_t seed, int kind) {
-  Setup s = { { 0xffff0000u, 0xff00ff00u, 0xff0000ffu, 0xffff0000u }, 0, 64, 192, 0, 1, 4 };
+  Setup s = { { 0xffff0000u, 0xff00ff00u, 0xff0000ffu, 0xffff0000u }, 0, 64, 192, 0, 1, 4, 0 };
+  if (kind == kMoving) {                                /* frame = seed % 32; every 32 frames other textures */
+    s.frame = seed % 32;
+    s.texture = seed / 32;
+    return s;
+  }
   if (kind == kDepthTriangles || kind == kAlphaTriangles) s.color[1] = 0xff0000ffu;   /* near (or opaque) red, far (or translucent) blue */
   if (seed <= 1) return s;
   s.texture = seed;
@@ -149,6 +155,13 @@ static uint32_t layerTexel(const Setup *s, int front, uint32_t x, uint32_t y) {
   return (alpha << 24) | (value & 0xffffffu);
 }
 
+enum { kMovingTop = 5, kMovingOffset = 6 };
+
+/* ChatGPT's movingLayerOrigins at a 32 x 32 target: 16 steps there and 16 back, one pixel per frame. */
+static int movingTravel(uint32_t frame) {
+  return frame <= 16 ? (int)frame : (int)(32 - frame);
+}
+
 static void writeData(const XenosTestMemory *m, int kind, const Setup *s) {
   static const float quad[] = { -1, -1, 0, 1, -1, 0, -1, 1, 0, 1, 1, 0 }, uv[] = { 0, 1, 1, 1, 0, 0, 1, 0 };
   for (uint32_t i = 0; i < 12; i++) putFloat(m, kRect + 4 * i, quad[i]);
@@ -166,9 +179,20 @@ static void writeData(const XenosTestMemory *m, int kind, const Setup *s) {
     writeQuad(m, 0, 4, 4, 24, 28, 4, 4, 28);             /* sampled 1:1, mirrored */
     return;
   }
+  if (kind == kMoving) {
+    /* Slots 0 and 1: the previous frame's layers, slots 2 and 3: the current frame's. */
+    for (uint32_t n = 0; n < 2; n++) {
+      uint32_t frame = n == 0 ? (s->frame + 31) % 32 : s->frame;
+      int travel = movingTravel(frame);
+      writeQuad(m, 2 * n, travel, kMovingTop, 16, 0, 0, 16, 16);
+      writeQuad(m, 2 * n + 1, 16 - travel, kMovingTop + kMovingOffset, 16, 0, 0, 16, 16);
+    }
+  }
   if (kind == kOverlap) {
     writeQuad(m, 0, 4, 4, 16, 0, 0, 16, 16);
     writeQuad(m, 1, 12, 12, 16, 0, 0, 16, 16);
+  }
+  if (kind == kOverlap || kind == kMoving) {
     for (uint32_t layer = 0; layer < 2; layer++)
       for (uint32_t y = 0; y < 32; y++)
         for (uint32_t x = 0; x < 32; x++)
@@ -407,6 +431,33 @@ static uint32_t buildOverlap(const XenosTestMemory *m, uint32_t seed, XenosCmd *
   return cmd->overflow ? 0 : cmd->count;
 }
 
+/* XenosController::submitMovingComposite, on a test target instead of the screen: the previous frame and the
+   current one, each cleared, the back layer opaque and the front layer blended over it. */
+static uint32_t buildMoving(const XenosTestMemory *m, uint32_t seed, XenosCmd *cmd) {
+  const Setup s = setupFor(seed, kMoving);
+  XenosState base, over;
+  writeData(m, kMoving, &s);
+  startComposition(m, cmd, &base);
+  over = base;
+  xenos_state_source_over(&over);
+  xenos_sync_memory(cmd, m->gpu + kTriangles, kTextures + 0x2000 - kTriangles, xenos_texture_sync_actions);
+  for (uint32_t n = 0; n < 2; n++) {
+    clearTo(m, cmd, kTileColor, kClearColor);
+    xenos_reg(cmd, XENOS_REG_RB_COPY_CONTROL, 0);
+    texturePixelShader(cmd, 1);
+    xenos_edram_mode(cmd, XENOS_EDRAM_COLOR_DEPTH);
+    if (n == 0) xenos_state_emit(cmd, &base);
+    drawTexturedQuad(m, cmd, 2 * n, kTextures);
+    xenos_state_emit_changes(cmd, &over, &base);
+    drawTexturedQuad(m, cmd, 2 * n + 1, kTextures + 0x1000);
+    xenos_state_emit_changes(cmd, &base, &over);
+    resolveTo(m, cmd, n == 0 ? kControl : XENOS_TEST_READBACK);
+  }
+  xenos_flush_resolve(cmd, m->gpu + XENOS_TEST_READBACK);
+  xenos_flush_resolve(cmd, m->gpu + kControl);
+  return cmd->overflow ? 0 : cmd->count;
+}
+
 /* ---- Reference ---- */
 
 static int covers(int x, int y, int corner, int side) {
@@ -471,6 +522,14 @@ static uint32_t reference(const Setup *s, int kind, int control, int x, int y, u
     *tolerance = 1;                                      /* ChatGPT: 2; 80 hardware seeds were at most 1 off.
                                                             Sampled pixels also equal the source */
     return color;
+  }
+  if (kind == kMoving) {                                 /* 0: the current frame, 1: the previous one */
+    int travel = movingTravel(control ? (s->frame + 31) % 32 : s->frame);
+    int bx = travel, by = kMovingTop, fx = 16 - travel, fy = kMovingTop + kMovingOffset;
+    uint32_t under = x >= bx && x < bx + 16 && y >= by && y < by + 16 ? layerTexel(s, 0, x - bx, y - by) : kClearColor;
+    if (x < fx || x >= fx + 16 || y < fy || y >= fy + 16) return under;
+    *tolerance = 1;
+    return sourceOver(layerTexel(s, 1, x - fx, y - fy), under);
   }
   if (kind == kOverlap) {
     int back = onLayer(x, y, 4), front = onLayer(x, y, 12);
@@ -559,3 +618,5 @@ uint32_t xenos_build_TexturePass(const XenosTestMemory *m, uint32_t s, XenosCmd 
 int xenos_verify_TexturePass(const XenosTestMemory *m, uint32_t s, XenosTestReport *r) { return verify(m, s, r, kTexturePass); }
 uint32_t xenos_build_Overlap(const XenosTestMemory *m, uint32_t s, XenosCmd *c) { return buildOverlap(m, s, c); }
 int xenos_verify_Overlap(const XenosTestMemory *m, uint32_t s, XenosTestReport *r) { return verify(m, s, r, kOverlap); }
+uint32_t xenos_build_Moving(const XenosTestMemory *m, uint32_t s, XenosCmd *c) { return buildMoving(m, s, c); }
+int xenos_verify_Moving(const XenosTestMemory *m, uint32_t s, XenosTestReport *r) { return verify(m, s, r, kMoving); }
