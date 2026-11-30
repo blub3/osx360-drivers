@@ -69,6 +69,12 @@ States: `open`, `in progress`, `done`, `failed`, `skipped`. "By" is Claude or Ch
 
 Newest first.
 
+- 2026-11-30, Claude: step 4.2c, part 3, the edited file with nothing published (the owner's "Yes, run part 3", 21:10:24 to 21:10:56, kext XenosGPU `b4ce3dfc`): **pass, the owner's look at the screen still open. The settings file is edited right now and stays so until it is restored.**
+  - **Edit:** `cg-config.sh edit` from the original with both backups good: md5 `88859988…` as from the G5, root:wheel 644, the number 8, one line different, no leftover.
+  - **GUI restart:** down after 1.1 s, desktop after 9.1 s (WindowServer 10812, loginwindow 10803, Finder 10861, Dock 10852). No "my configuration" line in `windowserver.log`; `qe-probe` states 7, 13, 15 all 0, Quartz Extreme off (nothing published).
+  - **Around it:** `run all` 31 of 31, heap at its start values, no new hang or stall line, no new crash log, no panic log, SSH and the Ethernet md5 of 8 MB fine, `accel-probe` no accelerator.
+  - **Seen and placed:** at each GUI restart a first WindowServer stops with "bootstrap: not privileged ... com.apple.windowserver" and a second one runs; it is the same at the four restarts of today before the edit (18:02, 18:04, 20:43, 21:02), so it comes from the restart script, not from the file.
+  - **Not measured:** whether the display's GL flag is now set (nothing shows it without a published accelerator); part 4 does. The owner's look at the screen not told yet.
 - 2026-11-30, Claude: step 4.2c, part 2, the drill without a change (the owner's "Yes, run part 2", 21:00:45 to 21:03:09, kext XenosGPU `b4ce3dfc`): **pass.**
   - **Before the drill the tool was changed once more:** `restore` copies with `cp -p`, so the file keeps its date (1250277246, 14 August 2009), as "exactly as it is now" was promised; the scenario test has a check for it (29 checks, 0 failures; a tool that loses the date is caught, the unbroken copy is clean; the other faults were run again afterwards: 16 of 18 caught, the same two redundant ones as before not, the unbroken copy clean).
   - **Backup:** on the Xbox (`~/cg-config-backup/Configuration.plist`, date kept) and on this computer (`osx360/cg-config-backup/`, outside the repository), both md5 `a98e6de1…`.
