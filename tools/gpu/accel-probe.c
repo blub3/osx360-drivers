@@ -31,6 +31,25 @@ static void printValue(const char *label, CFTypeRef value) {
     printf("  %s: number %lld\n", label, number);
     return;
   }
+  if (CFGetTypeID(value) == CFDictionaryGetTypeID()) {
+    /* key -> value of a small dictionary of strings (IOCFPlugInTypes), without addresses */
+    CFIndex i, count = CFDictionaryGetCount((CFDictionaryRef)value);
+    const void *keys[16], *values[16];
+    if (count > 16)
+      count = 16;
+    CFDictionaryGetKeysAndValues((CFDictionaryRef)value, keys, values);
+    printf("  %s:", label);
+    for (i = 0; i < count; i++) {
+      char k[128] = "?", v[128] = "?";
+      if (CFGetTypeID(keys[i]) == CFStringGetTypeID())
+        CFStringGetCString((CFStringRef)keys[i], k, sizeof k, kCFStringEncodingUTF8);
+      if (CFGetTypeID(values[i]) == CFStringGetTypeID())
+        CFStringGetCString((CFStringRef)values[i], v, sizeof v, kCFStringEncodingUTF8);
+      printf(" %s = %s", k, v);
+    }
+    printf("\n");
+    return;
+  }
   if (CFGetTypeID(value) == CFStringGetTypeID())
     description = CFStringCreateCopy(NULL, (CFStringRef)value);
   else
@@ -128,6 +147,7 @@ int main(int argc, char **argv) {
     printProperty(service, "IOAccelIndex");
     printProperty(service, "IOAccelRevision");
     printProperty(service, "IOGLBundleName");
+    printProperty(service, "IOCFPlugInTypes");
     if (keys)
       printKeys(service);
     kr = IOAccelFindAccelerator(service, &accelerator, &index);

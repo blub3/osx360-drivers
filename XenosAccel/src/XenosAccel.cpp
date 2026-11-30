@@ -8,8 +8,9 @@
 //  XenosAccelPublish. With it, XenonFramebufferTest gets IOAccelTypes (the path of this service) and
 //  IOAccelIndex, and this service gets IOGLBundleName: GLDriverXenosNone, or GLDriverXenosLog with the key
 //  XenosAccelLogGLD. Exactly these are taken away again at unload. AccelCaps (which lets CoreGraphics
-//  initialise GL) is set to 1 only with XenosAccelCaps as well. It gives out no user clients and does not
-//  touch the GPU.
+//  initialise GL) is set to 1 only with XenosAccelCaps as well. With XenosAccelPlugIn the framebuffer also
+//  gets IOCFPlugInTypes (the null 2D plug-in XenosNull2D), with XenosAccelRevision IOAccelRevision 2; both only
+//  if it had none, both taken away at unload. It gives out no user clients and does not touch the GPU.
 //
 //  A running WindowServer picks the accelerator up with the next screen update and keeps it: end the GUI
 //  (tools/host/xbox-gui.sh stop) before unloading if anything was drawn meanwhile.
@@ -21,6 +22,10 @@
 
 static const char kTypes[] = "IOAccelTypes";
 static const char kIndex[] = "IOAccelIndex";
+static const char kPlugInTypes[] = "IOCFPlugInTypes";
+static const char kPlugInKey[] = "ACCF0000-0000-0000-0000-000a2789904e";  // exactly as Apple writes it
+static const char kPlugInName[] = "XenosNull2D.plugin";
+static const char kRevision[] = "IOAccelRevision";
 static const char kCaps[] = "AccelCaps";
 static const char kName[] = "IOGLBundleName";
 
@@ -37,9 +42,13 @@ private:
   static bool framebufferMatched(void *target, void *reference, IOService *service);
   bool keySet(const char *key);
   void associate(IOService *framebuffer);
+  void withdraw(IOService *framebuffer);
+  bool publishExtras(IOService *framebuffer);
 
   IONotifier *_notifier;
   IOService *_framebuffer;
+  OSDictionary *_plugIns;             // set and still ours: the dictionary we published
+  OSObject *_revision;
   char _path[512];
 };
 
@@ -52,6 +61,8 @@ bool XenosAccel::keySet(const char *key) {
 bool XenosAccel::start(IOService *provider) {
   _notifier = NULL;
   _framebuffer = NULL;
+  _plugIns = NULL;
+  _revision = NULL;
   if (!super::start(provider))
     return false;
   if (!keySet("XenosAccelPublish")) {
@@ -94,18 +105,78 @@ bool XenosAccel::framebufferMatched(void *target, void *, IOService *service) {
   return true;
 }
 
+// The 2D plug-in and the revision, only with their keys and only if the framebuffer has none. False: nothing set.
+bool XenosAccel::publishExtras(IOService *framebuffer) {
+  const bool plugIn = keySet("XenosAccelPlugIn"), revision = keySet("XenosAccelRevision");
+  if ((plugIn && framebuffer->getProperty(kPlugInTypes) != NULL) ||
+      (revision && framebuffer->getProperty(kRevision) != NULL)) {
+    IOLog("XenosAccel: the framebuffer already has a plug-in or a revision, left as it is\n");
+    return false;
+  }
+  if (plugIn) {
+    OSDictionary *types = OSDictionary::withCapacity(1);
+    OSString *name = OSString::withCString(kPlugInName);
+    const bool ok = types != NULL && name != NULL && types->setObject(kPlugInKey, name) &&
+                    framebuffer->setProperty(kPlugInTypes, types);
+    if (name != NULL)
+      name->release();
+    if (!ok) {
+      if (types != NULL)
+        types->release();
+      IOLog("XenosAccel: could not set %s\n", kPlugInTypes);
+      return false;
+    }
+    _plugIns = types;                  // keeps its reference
+  }
+  if (revision) {
+    if (!framebuffer->setProperty(kRevision, 2ULL, 32)) {
+      IOLog("XenosAccel: could not set %s\n", kRevision);
+      return false;
+    }
+    _revision = framebuffer->getProperty(kRevision);
+    if (_revision != NULL)
+      _revision->retain();             // to know it again at unload
+  }
+  if (plugIn || revision)
+    IOLog("XenosAccel: %s%s%s\n", plugIn ? "plug-in " : "", plugIn ? kPlugInName : "",
+          revision ? (plugIn ? ", IOAccelRevision 2" : "IOAccelRevision 2") : "");
+  return true;
+}
+
+// Takes away what publishExtras set, if it is still ours.
+void XenosAccel::withdraw(IOService *framebuffer) {
+  if (_plugIns != NULL) {
+    if (framebuffer->getProperty(kPlugInTypes) == _plugIns)
+      framebuffer->removeProperty(kPlugInTypes);
+    _plugIns->release();
+    _plugIns = NULL;
+  }
+  if (_revision != NULL) {
+    if (framebuffer->getProperty(kRevision) == _revision)
+      framebuffer->removeProperty(kRevision);
+    _revision->release();
+    _revision = NULL;
+  }
+}
+
 void XenosAccel::associate(IOService *framebuffer) {
   if (framebuffer->getProperty(kTypes) != NULL || framebuffer->getProperty(kIndex) != NULL) {
     IOLog("XenosAccel: the framebuffer already has an accelerator, left as it is\n");
     return;
   }
+  if (!publishExtras(framebuffer)) {
+    withdraw(framebuffer);
+    return;
+  }
   // IOAccelTypes last: it is what makes programs look at the accelerator.
   if (!framebuffer->setProperty(kIndex, 0ULL, 32)) {
+    withdraw(framebuffer);
     IOLog("XenosAccel: could not set %s\n", kIndex);
     return;
   }
   if (!framebuffer->setProperty(kTypes, _path)) {
     framebuffer->removeProperty(kIndex);
+    withdraw(framebuffer);
     IOLog("XenosAccel: could not set %s\n", kTypes);
     return;
   }
@@ -124,9 +195,11 @@ void XenosAccel::stop(IOService *provider) {
     if (path != NULL && path->isEqualTo(_path)) {
       _framebuffer->removeProperty(kTypes);
       _framebuffer->removeProperty(kIndex);
+      withdraw(_framebuffer);
       IOLog("XenosAccel: withdrawn\n");
     } else {
       IOLog("XenosAccel: the framebuffer's accelerator is not this one any more, left as it is\n");
+      withdraw(_framebuffer);
     }
     _framebuffer->release();
     _framebuffer = NULL;
