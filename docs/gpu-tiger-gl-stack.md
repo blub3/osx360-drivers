@@ -155,3 +155,16 @@ Functions to read in GLEngine and the GLDs:
 At a window transition, with an accelerator with `AccelCaps` 1 published and the logging GLD (Apple's software renderer behind it): `gldInitializeLibrary` (display mask 1), `gldGetVersion` (must be 2.4.11), `gldChoosePixelFormat` with 80, 20 8, 21 8, 22 8, 12 0, 13 0, `gldGetRendererInfo` (one record). Then it refuses the transition (1004); no context is created.
 
 Apple's `gldChoosePixelFormat` returns no format for that list, because attribute 4 is missing (it returns success and an empty list). A hybrid GLD has to make a format for it itself.
+
+## What has to be true for Quartz Extreme on the Xbox (added 2026-11-30, disassembly, not tested)
+
+Found by following `CGXGLDisplayContextForDisplayDevice`, `updateGLVRAMFlag`, `CGXGLAccelAccess` (CoreGraphics), `glsAssignDrawable` (libGLSystem) and `gldAttachDrawable` (stock GLDriver):
+
+1. **Accelerator** with `AccelCaps` not 0 (`XenosAccel` with its third key; done in 4.1c).
+2. **Initialisation** (`CGXGLDisplayContextInitialize`): the GLD must give a pixel format for the list 80, 20 8, 21 8, 22 8, 12 0, 13 0, with the display's bit in its mask, `flags & 0x111`, colour `0x8000` or `0x4000`, depth 1, stencil 1, 0 at `+0x22`; and a renderer record with at least 16 MB. Then it creates a GL context (`cglsCreateContext`) and asks for its extensions. Apple's renderer gives neither.
+3. **Frame buffer aperture of at least 16 MB** (`updateGLVRAMFlag`, run when WindowServer starts a display; flag `0x02000000` of the display). It compares the size WindowServer gets when it maps the framebuffer with the configured minimum (`GLCompositorMinimumVRAM`, 16 MB, `Configuration.plist`). **The Xbox's framebuffer is 8 MiB** (`kXenosFramebufferLength`, `0x800000`, at `0x1f000000`; the next 8 MiB up to `0x20000000` are the tiled picture), so this flag is never set and `CGXGLDisplayContextForDisplayDevice` returns nothing: no transition (1004, whatever the GLD says), no GL compositor. Between 16 and 32 MB there are further conditions that seem to be met with one display (not followed to the end).
+4. **Ordinary updates** additionally need a 2D plug-in that opens and `IOAccelRevision` above 1 (above).
+5. **Drawing:** WindowServer attaches drawables of type `0x36` (the display) or `0x50` (a surface). The stock software renderer answers `0x2715` for `0x36`, so `CGXGLAccelAccess` fails and the caller goes on without GL. A hybrid GLD has to make an off-screen drawable (`0x35`: width, height, row bytes, address) of the linear framebuffer out of it, and the surface path (`0x50`) asks CoreGraphics for the surface's bounds, needs an IOAccelSurface client and was not read further.
+
+What sets and clears the flag of 3 also depends on display configuration changes; the state after a mode change was not looked at.
+
