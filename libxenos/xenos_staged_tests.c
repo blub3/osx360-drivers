@@ -659,7 +659,7 @@ const XenosTest xenos_staged_tests[] = {
   { "appbatch", "App submission", "Two quads in one submission", "gpu-quad-batch", xenos_build_AppBatch,
     xenos_verify_AppBatch },
   { "moving", "Presentation", "Moving texture", "gpu-moving-composite", xenos_build_Moving, xenos_verify_Moving },
-  /* Needs the kernel check of the new kext (index DMA); not run on hardware yet. */
+  /* Needs XenosGPU with checked index buffers (b4ce3dfc or later). */
   { "indexedquad", "Composition", "Indexed quad", "gpu-indexed-quad", xenos_build_Indexed, xenos_verify_Indexed },
 };
 const uint32_t xenos_staged_test_count = sizeof(xenos_staged_tests) / sizeof(xenos_staged_tests[0]);

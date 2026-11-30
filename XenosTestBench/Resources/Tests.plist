@@ -153,6 +153,18 @@ Measured on this console: the GPU is at most one step off, always on the low sid
 					<string>2.2</string>
 					<key>Source</key>
 					<string>gpu-indexed-quad</string>
+					<key>Name</key>
+					<string>indexedquad</string>
+					<key>What</key>
+					<string>A square made of two triangles. Instead of six corner points, the app writes the four different ones once, and a list of six numbers that says which point each corner of the triangles is: 1, 3, 2 and then 3, 0, 2. The GPU reads that list from memory and fetches the points in its order. The corners have their own colours, with seed 1 red (upper left), green (upper right), blue (lower left) and red (lower right), and the GPU blends them across the square.</string>
+					<key>Why</key>
+					<string>Real 3D shapes are made of thousands of triangles that share their corners. Listing each corner once and naming it by number saves memory and lets the GPU reuse work. Nearly every OpenGL program draws this way.</string>
+					<key>Failure</key>
+					<string>A wrong shape, or only one triangle: the numbers were read wrongly or not used. Wrong colours at the corners: the numbers were used in the wrong order. The driver refuses a list that does not lie inside the program's own memory; a refusal is shown as an error and not as a picture. Yellow pixels are within the allowed difference of one step.
+
+This test needs XenosGPU with the index check; older ones refuse it.</string>
+					<key>Seed</key>
+					<string>Each seed gives other corner colours and another order of the points in memory. Seed 0 and 1 use ChatGPT's order and colours.</string>
 				</dict>
 				<dict>
 					<key>Title</key>
