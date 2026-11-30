@@ -185,3 +185,5 @@ What sets and clears the flag of 3 also depends on display configuration changes
 - **After the flags `0x80` and `0x8`** (`CGXAcquireDisplayDeviceSurface`): WindowServer asks for the GL context; if there is none or `CGXGLAccelAccess` fails (as it does with a stock renderer and the display drawable), it logs "NO HW surface, using software path" and draws as before; the surface path is tried as well (`IOAccelCreateSurface` on the accelerator; a refusal clears the flag `0x8` of the display, so it is not tried again). By this code every failure ends in the software path.
 - **What is not known:** one byte of the display record (`+0xe9`) decides whether GL is tried before the surface path; where it is set was not found.
 
+**Seen on the Xbox (2026-11-30, d4b):** with the null plug-in and `IOAccelRevision` 2 published, WindowServer opened the accelerator with type 0 (`kIOAccelSurfaceClientType`) once, about a second after its start, and not again after the refusal; it wrote no "Accel caps" line, so GL was not tried. The order (surface first, GL later) is read from the code; that the surface is the only obstacle is not shown.
+
