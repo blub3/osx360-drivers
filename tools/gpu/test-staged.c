@@ -4,7 +4,7 @@
  * "dump NAME SEED" prints a batch's words, and "hash NAME COUNT" prints the reference hashes in ChatGPT's form, for a comparison with its programs.
  *
  *   gcc -std=c99 -Wall -I libxenos -I XenosGPU/src -o test-staged tools/gpu/test-staged.c libxenos/xenos_cmd.c \
- *       libxenos/xenos_state.c libxenos/xenos_shader.c libxenos/xenos_staged_tests.c libxenos/xenos_vertex_tests.c libxenos/xenos_tests.c \
+ *       libxenos/xenos_state.c libxenos/xenos_shader.c libxenos/xenos_staged_tests.c libxenos/xenos_vertex_tests.c libxenos/xenos_quad_tests.c libxenos/xenos_tests.c \
  *       XenosGPU/src/XenosCommandCheck.c
  */
 #include <stdio.h>
@@ -74,6 +74,40 @@ static unsigned vertexTest(XenosTestMemory *m, uint32_t t, uint32_t seed, unsign
   return failures;
 }
 
+/* The App submission tests: the picture must be right to the pixel, and pictures without the quad or with
+   the quad one pixel off must not pass. */
+static unsigned quadTest(XenosTestMemory *m, uint32_t t, uint32_t seed, unsigned *accepted, unsigned *tried) {
+  static XenosTestReport r, wrong;
+  static uint32_t reference[1024];
+  const XenosTest *test = &xenos_staged_tests[t];
+  unsigned failures = 0;
+  memset(memory + XENOS_TEST_READBACK / 4, 0, 4096);
+  test->verify(m, seed, &r);
+  for (int i = 0; i < 1024; i++) reference[i] = r.reference[i];
+  for (int y = 0; y < 32; y++)
+    for (int x = 0; x < 32; x++) memory[XENOS_TEST_READBACK / 4 + xenos_tile_word(x, y)] = reference[y * 32 + x];
+  if (!test->verify(m, seed, &r)) {
+    printf("FAIL %s seed %u: its own reference is rejected\n", test->name, seed);
+    failures++;
+  }
+  uint32_t at = XENOS_TEST_READBACK / 4 + xenos_tile_word((seed * 7) % 32, (seed * 11) % 32), keep = memory[at];
+  memory[at] ^= 0x00800000;
+  if (test->verify(m, seed, &wrong)) {
+    printf("FAIL %s seed %u: a wrong pixel is accepted\n", test->name, seed);
+    failures++;
+  }
+  memory[at] = keep;
+  for (int variant = 0; variant < 2; variant++) {      /* clear colour only; everything one pixel to the right */
+    for (int y = 0; y < 32; y++)
+      for (int x = 0; x < 32; x++)
+        memory[XENOS_TEST_READBACK / 4 + xenos_tile_word(x, y)] =
+            variant == 0 ? 0xff4cb237u : (x == 0 ? 0xff4cb237u : reference[y * 32 + x - 1]);
+    *accepted += test->verify(m, seed, &wrong);
+    (*tried)++;
+  }
+  return failures;
+}
+
 int main(int argc, char **argv) {
   XenosTestMemory m = { 0x08400000, memory };
   static XenosTestReport r;
@@ -134,6 +168,10 @@ int main(int argc, char **argv) {
       }
       if (seed == 0) printf("%-15s %u words, %u draws, %u resolves\n", xenos_staged_tests[t].name, count, result.draws,
                             result.resolves);
+      if (!strcmp(xenos_staged_tests[t].group, "App submission")) {
+        failures += quadTest(&m, t, seed, &unfiltered, &tried);
+        continue;
+      }
       if (!strcmp(xenos_staged_tests[t].source, "gpu-color-triangle") || !strcmp(xenos_staged_tests[t].group, "Composition")) {
         failures += vertexTest(&m, t, seed, &unfiltered, &tried);
         continue;
