@@ -31,6 +31,15 @@ Mac OS X 10.4.11 (8S165) on the Xbox 360 Slim, profile `main6`, 2026-11-25. Read
   - Returns the records unchanged, except that it ORs `0x20000` into the renderer ID and `0x8000` into the flags.
   - A GLD that returns `0x2719` (bad display) is skipped.
 
+### How GLEngine loads a GLD (`glepLoadRenderers`, `glepPluginConnect`, `glepValidatePlugin`)
+
+- Hardware GLDs come first, from each display's `IOGLBundleName`: `/System/Library/Extensions/NAME.bundle/Contents/MacOS/NAME`. The same name on several displays is loaded once, with one display-mask bit each. Then come `GLDriver*` and `GLRendererFloat*` from the OpenGL framework's `Resources` (or `GL_RESOURCES`), with the mask of all displays.
+- Loading is `NSCreateObjectFileImageFromFile` and `NSLinkModule` (option 2, private).
+- `gldInitializeLibrary` is looked up and called first with five arguments (the third is the display mask), its result ignored. Then `gldGetVersion`: it must return non-zero and 2, 4, 11.
+- The fourth value of `gldGetVersion`, `& 0xff00`, is the GLD's ID. A GLD with an ID that another loaded GLD has is rejected. Apple's software renderer is `0x200`, `GLRendererFloat` is looked for as `0x400` or `0x500`.
+- The other 61 functions are looked up by name in a fixed order (`XenosGLD/src/gld_exports.def`); one missing name rejects the GLD.
+- The stock `gldInitializeLibrary` and `gldTerminateLibrary` do nothing.
+
 ### Renderer record (56 bytes, filled by `gldGetRendererInfo`)
 
 | Offset | Field | Apple software renderer | ATI Radeon 9700 |

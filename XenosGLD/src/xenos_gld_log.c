@@ -1,0 +1,274 @@
+/*
+ * xenos_gld_log.c
+ * XenosGLD: a GLD that forwards every call to Apple's software renderer unchanged and logs it (GPU plan
+ * step 4.1). It reports the stock renderer ID and version. If the stock renderer cannot be loaded it
+ * refuses (gldGetVersion returns 0), and GLEngine falls back to the stock renderer by itself.
+ *
+ * Log: one file per process, one write() per line, words in hex (parsed by tools/gpu/xenos-gld-log.py):
+ *   XGLD 1 <pid> <line limit> <program>
+ *   C <seq> <us> <thread> <name> <caller> <r3..r10>     call
+ *   R <seq> <us> <thread> <name> <result>               result of a wrapped call
+ *   V/I/A/F <seq> <us> <thread> <name> <words>          version, renderer record, attributes, pixel format
+ *   L <seq> <us> <thread> <name> <count>                further calls are only counted, at each doubling
+ *   N <seq> <us> <thread> <name> <count>                calls in total, at gldTerminateLibrary
+ *   E <seq> <us> <thread> <text>                        stock renderer not usable
+ */
+
+#include "xenos_gld.h"
+
+#include <dlfcn.h>
+#include <errno.h>
+#include <fcntl.h>
+#include <libkern/OSAtomic.h>
+#include <mach-o/dyld.h>
+#include <pthread.h>
+#include <stdarg.h>
+#include <stdio.h>
+#include <string.h>
+#include <sys/time.h>
+#include <unistd.h>
+
+#ifndef XENOS_GLD_STOCK
+#define XENOS_GLD_STOCK "/System/Library/Frameworks/OpenGL.framework/Resources/GLDriver.bundle/GLDriver"
+#endif
+#ifndef XENOS_GLD_LOG_DIR
+#define XENOS_GLD_LOG_DIR "/var/tmp"
+#endif
+#ifndef XENOS_GLD_CALL_LINES
+#define XENOS_GLD_CALL_LINES 512         /* per function */
+#endif
+#ifndef XENOS_GLD_LINES
+#define XENOS_GLD_LINES 20000            /* per process */
+#endif
+
+#ifdef XENOS_GLD_TEST
+void xenos_gld_trash(void);              /* test/trash.s */
+#endif
+
+static const char *const names[kGLDExports] = {
+#define GLD_EXPORT(name) #name,
+#include "gld_exports.def"
+#undef GLD_EXPORT
+};
+
+static XenosGLDFunction stock[kGLDExports];
+static pthread_once_t once = PTHREAD_ONCE_INIT;
+static int usable;
+static int logFile = -1;
+static int logPid;
+static int32_t sequence;
+static int32_t counts[kGLDExports];
+static struct timeval start;
+
+static uint32_t microseconds(void) {
+  struct timeval now;
+  gettimeofday(&now, NULL);
+  return (uint32_t)(now.tv_sec - start.tv_sec) * 1000000U + (uint32_t)now.tv_usec - (uint32_t)start.tv_usec;
+}
+
+static void line(char kind, const char *name, const uint32_t *words, unsigned count) {
+  char text[768];
+  int32_t number;
+  size_t length;
+  unsigned i;
+  if (logFile < 0 || getpid() != logPid)
+    return;
+  number = OSAtomicIncrement32(&sequence);
+  if (number > XENOS_GLD_LINES && kind != 'N')
+    return;
+  length = (size_t)snprintf(text, sizeof text, "%c %d %u %x %s", kind, (int)number, (unsigned)microseconds(),
+                            (unsigned)(uintptr_t)pthread_self(), name);
+  for (i = 0; i < count && length + 12 < sizeof text; i++)
+    length += (size_t)snprintf(text + length, sizeof text - length, " %x", (unsigned)words[i]);
+  text[length++] = '\n';
+  (void)write(logFile, text, length);
+}
+
+static void openLog(void) {
+  char path[128], program[512], text[640];
+  uint32_t size = sizeof program;
+  unsigned attempt;
+  int length;
+  gettimeofday(&start, NULL);
+  logPid = getpid();
+  for (attempt = 0; attempt < 16 && logFile < 0; attempt++) {
+    snprintf(path, sizeof path, XENOS_GLD_LOG_DIR "/xenos-gld.%d.%u.log", logPid, attempt);
+    logFile = open(path, O_WRONLY | O_CREAT | O_EXCL | O_APPEND | O_NOFOLLOW, 0644);
+  }
+  if (logFile < 0)
+    return;
+  fcntl(logFile, F_SETFD, FD_CLOEXEC);
+  if (_NSGetExecutablePath(program, &size))
+    strcpy(program, "?");
+  length = snprintf(text, sizeof text, "XGLD 1 %d %d %s\n", logPid, XENOS_GLD_LINES, program);
+  (void)write(logFile, text, (size_t)length);
+}
+
+static void load(void) {
+  void *library;
+  unsigned i;
+  openLog();
+  library = dlopen(XENOS_GLD_STOCK, RTLD_NOW | RTLD_LOCAL);
+  if (library == NULL) {
+    line('E', "stock-not-loaded", NULL, 0);
+    return;
+  }
+  for (i = 0; i < kGLDExports; i++) {
+    stock[i] = (XenosGLDFunction)(uintptr_t)dlsym(library, names[i]);
+    if (stock[i] == NULL) {
+      line('E', names[i], NULL, 0);
+      return;
+    }
+  }
+  usable = 1;
+}
+
+/* Wrappers: the stock functions behind them take at most seven integer arguments (disassembly). */
+
+#define ARGS uint32_t a, uint32_t b, uint32_t c, uint32_t d, uint32_t e, uint32_t f, uint32_t g, uint32_t h
+#define PASS a, b, c, d, e, f, g, h
+
+static uint32_t finish(uint32_t index, uint32_t result) {
+  int saved = errno;
+  line('R', names[index], &result, 1);
+  errno = saved;
+  return result;
+}
+
+static uint32_t wrapVersion(ARGS) {
+  uint32_t result = stock[kGLD_gldGetVersion](PASS);
+  if (a && b && c && d) {
+    uint32_t words[4];
+    int saved = errno;
+    words[0] = *(const uint32_t *)a;
+    words[1] = *(const uint32_t *)b;
+    words[2] = *(const uint32_t *)c;
+    words[3] = *(const uint32_t *)d;
+    line('V', names[kGLD_gldGetVersion], words, 4);
+    errno = saved;
+  }
+  return finish(kGLD_gldGetVersion, result);
+}
+
+static uint32_t wrapRendererInfo(ARGS) {
+  uint32_t result = stock[kGLD_gldGetRendererInfo](PASS);
+  if (result == 0 && a) {
+    int saved = errno;
+    line('I', names[kGLD_gldGetRendererInfo], (const uint32_t *)a, sizeof(XenosGLDRendererInfo) / 4);
+    errno = saved;
+  }
+  return finish(kGLD_gldGetRendererInfo, result);
+}
+
+/* Attributes that are followed by a value (the stock chooser's switch, and 70 and 128 from CGL). */
+static int hasValue(uint32_t attribute) {
+  switch (attribute) {
+    case 2: case 3: case 7: case 8: case 11: case 12: case 13: case 14: case 55: case 56: case 70:
+    case 84: case 128:
+      return 1;
+    default:
+      return attribute >= 20 && attribute <= 26;
+  }
+}
+
+static uint32_t wrapChoose(ARGS) {
+  uint32_t result;
+  int saved = errno;
+  if (b) {
+    const uint32_t *attributes = (const uint32_t *)b;
+    uint32_t words[kGLDAttributeWords];
+    unsigned count = 0;
+    while (count < kGLDAttributeWords && attributes[count]) {
+      words[count] = attributes[count];
+      count++;
+      if (count < kGLDAttributeWords && hasValue(words[count - 1])) {
+        words[count] = attributes[count];
+        count++;
+      }
+    }
+    line('A', names[kGLD_gldChoosePixelFormat], words, count);
+  }
+  errno = saved;
+  result = stock[kGLD_gldChoosePixelFormat](PASS);
+  if (result == 0 && a) {
+    const XenosGLDPixelFormat *format = *(const XenosGLDPixelFormat *const *)a;
+    unsigned count;
+    saved = errno;
+    for (count = 0; format && count < 8; count++) {
+      line('F', names[kGLD_gldChoosePixelFormat], (const uint32_t *)format, sizeof *format / 4);
+      format = (const XenosGLDPixelFormat *)(uintptr_t)format->next;
+    }
+    errno = saved;
+  }
+  return finish(kGLD_gldChoosePixelFormat, result);
+}
+
+static uint32_t wrapContext(ARGS) {
+  if (b) {
+    int saved = errno;
+    line('F', names[kGLD_gldCreateContext], (const uint32_t *)b, sizeof(XenosGLDPixelFormat) / 4);
+    errno = saved;
+  }
+  return finish(kGLD_gldCreateContext, stock[kGLD_gldCreateContext](PASS));
+}
+
+static uint32_t wrapDrawable(ARGS) {
+  return finish(kGLD_gldAttachDrawable, stock[kGLD_gldAttachDrawable](PASS));
+}
+
+static uint32_t wrapTerminate(ARGS) {
+  uint32_t i, result = stock[kGLD_gldTerminateLibrary](PASS);
+  int saved = errno;
+  for (i = 0; i < kGLDExports; i++) {
+    uint32_t count = (uint32_t)counts[i];
+    if (count)
+      line('N', names[i], &count, 1);
+  }
+  logFile = -1;                          /* left open: another thread may be writing to it */
+  errno = saved;
+  return result;
+}
+
+static uint32_t refuseVersion(ARGS) {
+  (void)a; (void)b; (void)c; (void)d; (void)e; (void)f; (void)g; (void)h;
+  return 0;
+}
+
+static uint32_t refuse(ARGS) {
+  (void)a; (void)b; (void)c; (void)d; (void)e; (void)f; (void)g; (void)h;
+  return kGLDBadDisplay;
+}
+
+XenosGLDFunction xenos_gld_enter(uint32_t index, const uint32_t *args, uint32_t caller) {
+  int saved = errno;
+  XenosGLDFunction target;
+  uint32_t count;
+  pthread_once(&once, load);
+  count = (uint32_t)OSAtomicIncrement32(&counts[index]);
+  if (count <= XENOS_GLD_CALL_LINES) {
+    uint32_t words[9];
+    words[0] = caller;
+    memcpy(words + 1, args, 32);
+    line('C', names[index], words, 9);
+  } else if ((count & (count - 1)) == 0) {
+    line('L', names[index], &count, 1);
+  }
+  if (!usable) {
+    target = index == kGLD_gldGetVersion ? refuseVersion : refuse;
+  } else {
+    switch (index) {
+      case kGLD_gldGetVersion: target = wrapVersion; break;
+      case kGLD_gldGetRendererInfo: target = wrapRendererInfo; break;
+      case kGLD_gldChoosePixelFormat: target = wrapChoose; break;
+      case kGLD_gldCreateContext: target = wrapContext; break;
+      case kGLD_gldAttachDrawable: target = wrapDrawable; break;
+      case kGLD_gldTerminateLibrary: target = wrapTerminate; break;
+      default: target = stock[index]; break;
+    }
+  }
+#ifdef XENOS_GLD_TEST
+  xenos_gld_trash();
+#endif
+  errno = saved;
+  return target;
+}
