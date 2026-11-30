@@ -22,14 +22,15 @@ static unsigned vertexTest(XenosTestMemory *m, uint32_t t, uint32_t seed, unsign
   static XenosTestReport r, wrong;
   const XenosTest *test = &xenos_staged_tests[t];
   const int two = strcmp(test->source, "gpu-color-triangle") != 0;
-  static uint32_t control[1024];
+  static uint32_t control[1024], first[1024];
   unsigned failures = 0;
   memset(memory + XENOS_TEST_READBACK / 4, 0, 4096);
   memset(memory + 0x7000 / 4, 0, 4096);
   if (!test->verify(m, seed, &r) && r.mismatches == 0) failures++;
   /* The report holds the main reference while the main picture is wrong, and the control's once the main is right. */
   for (int y = 0; y < 32; y++)
-    for (int x = 0; x < 32; x++) memory[XENOS_TEST_READBACK / 4 + xenos_tile_word(x, y)] = r.reference[y * 32 + x];
+    for (int x = 0; x < 32; x++)
+      memory[XENOS_TEST_READBACK / 4 + xenos_tile_word(x, y)] = first[y * 32 + x] = r.reference[y * 32 + x];
   if (two) {
     test->verify(m, seed, &r);
     for (int y = 0; y < 32; y++)
@@ -61,6 +62,15 @@ static unsigned vertexTest(XenosTestMemory *m, uint32_t t, uint32_t seed, unsign
     }
   *accepted += test->verify(m, seed, &wrong);
   (*tried)++;
+  if (!strcmp(test->name, "texturepass")) {              /* the source unmirrored instead of the sampled picture */
+    for (int y = 0; y < 32; y++)
+      for (int x = 0; x < 32; x++) {
+        memory[XENOS_TEST_READBACK / 4 + xenos_tile_word(x, y)] = first[y * 32 + x];
+        memory[0x7000 / 4 + xenos_tile_word(x, y)] = first[y * 32 + x] == 0xff4cb237u ? 0xff213447u : first[y * 32 + x];
+      }
+    *accepted += test->verify(m, seed, &wrong);
+    (*tried)++;
+  }
   return failures;
 }
 

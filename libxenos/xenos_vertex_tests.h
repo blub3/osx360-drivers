@@ -18,6 +18,10 @@ uint32_t xenos_build_DepthTriangles(const XenosTestMemory *memory, uint32_t seed
 int xenos_verify_DepthTriangles(const XenosTestMemory *memory, uint32_t seed, XenosTestReport *report);
 uint32_t xenos_build_AlphaTriangles(const XenosTestMemory *memory, uint32_t seed, XenosCmd *cmd);
 int xenos_verify_AlphaTriangles(const XenosTestMemory *memory, uint32_t seed, XenosTestReport *report);
+uint32_t xenos_build_TexturePass(const XenosTestMemory *memory, uint32_t seed, XenosCmd *cmd);
+int xenos_verify_TexturePass(const XenosTestMemory *memory, uint32_t seed, XenosTestReport *report);
+uint32_t xenos_build_Overlap(const XenosTestMemory *memory, uint32_t seed, XenosCmd *cmd);
+int xenos_verify_Overlap(const XenosTestMemory *memory, uint32_t seed, XenosTestReport *report);
 
 #ifdef __cplusplus
 }

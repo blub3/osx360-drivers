@@ -646,5 +646,9 @@ const XenosTest xenos_staged_tests[] = {
     xenos_verify_DepthTriangles },
   { "alphatriangles", "Composition", "Alpha blending", "gpu-alpha-blend", xenos_build_AlphaTriangles,
     xenos_verify_AlphaTriangles },
+  /* Not run on hardware yet. */
+  { "texturepass", "Composition", "Render to texture", "gpu-render-texture", xenos_build_TexturePass,
+    xenos_verify_TexturePass },
+  { "overlap", "Composition", "Overlapping textures", "gpu-texture-composite", xenos_build_Overlap, xenos_verify_Overlap },
 };
 const uint32_t xenos_staged_test_count = sizeof(xenos_staged_tests) / sizeof(xenos_staged_tests[0]);
