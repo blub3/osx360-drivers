@@ -41,7 +41,7 @@ States: `open`, `in progress`, `done`, `failed`, `skipped`. "By" is Claude or Ch
 | 1.4 Command submission with address check | done | Claude | `5830d3d`, `05dbd9c`, this commit | Clear, triangle, texture, scissor 40/40 back to back (texture cache invalidate); 17/17 refusals with reasons; 3 processes × 200 all tests in order; 1.3 regressions, Ethernet, presenting clean |
 | 1.4b Test window (`XenosTestBench`) | done | Claude | `e0bc1b0`, `ee04709`, `a377864`, `cacb4c0`, this commit | Test library app: every 2D and 3D test with an explanation, run or rerun any of them, history of past runs with their pictures |
 | 1.5 Hang recovery | done | Claude | `2b1dcd7`, `1816806`, this commit | Wait-forever batches refused (19/19); no false alarm in 10 min; injected hang detected in about 3 s and contained: CPU refresh (desktop and network keep working, audio choppy), `0xE00002ED` to clients, clean unload |
-| 1.6 Display: linear scanout or damage copy, flips, modes | part 1 done: no linear scanout through the known registers; part 2 (damage copy) measured and deferred by the owner; part 3a (modes) passed, part 3b (flips) open | Claude | `1cc7e62`, `3c02ee4` | `D1GRPH_CONTROL` bits 20–22 and `0x610C` do not hold; bit 16 (red/blue swap) does; every variant restored, no hang |
+| 1.6 Display: linear scanout or damage copy, flips, modes | part 1 done: no linear scanout through the known registers; part 2 (damage copy) measured and deferred by the owner; part 3a (modes) passed, part 3b (flips) built, run pending | Claude | `1cc7e62`, `3c02ee4` | `D1GRPH_CONTROL` bits 20–22 and `0x610C` do not hold; bit 16 (red/blue swap) does; every variant restored, no hang |
 | 2.1 `libxenos` | open | | | |
 | 2.2 Earlier milestones as user-space tests | open | | | |
 | 2.3 Host tools: PM4 decoder, shader tools, replay | open | | | |
@@ -68,6 +68,22 @@ States: `open`, `in progress`, `done`, `failed`, `skipped`. "By" is Claude or Ch
 ## Log
 
 Newest first.
+
+- 2026-11-30, Claude: step 1.6 part 3b, page flips (kernel change, off by default, needs a fresh boot).
+  - **What it is for:** today the GPU resolves into the scanout buffer at its own 15 ms pace while it is displayed. Flips let it draw into a second buffer and switch at VBlank. **Limit:** Tiger draws into the linear framebuffer itself, unsynchronised, so a window can still tear where the GPU reads it half drawn; flips remove only the second tear. They matter more from phase 4 on, where the GPU draws the whole frame. Page flips also cost up to one frame of delay.
+  - **Design, after ChatGPT's working `gpu-vblank-retry` (`32d83c4`), read before designing:**
+    - Flip when the VBlank bit (`0x6534` bit 12) is set and the scanline (`0x6530`) is in the first 12 blank lines, with interrupts off on that CPU and no CRTC, surface or scaler update pending: write `0x2840` and `0x6110`, commit with `0x60EC` = 1, poll until it clears, then check both addresses. Poll the scanline near blanking (120 us steps).
+    - Second buffer: the top 8 MiB of the GPU heap, `0x0F800000`, taken from the managed heap (30,192 pages left). Whether the display can scan it out is **not proven**; ChatGPT's was at `0x1E800000`, which is Tiger's memory here.
+    - A frame is drawn into the buffer not on screen, then flipped at the next VBlank, then the next frame starts, so about 60 presents/s.
+    - Off by default. `xenos-gpu flip on SECONDS` (root, magic, at most 120 s, then off by itself) and `flip off`. It switches itself off after 100 ms without a flip, at stop, at a GPU hang and by the timer, and then points the display back at `0x1F800000`. It and the display test exclude each other.
+    - With flips off the present is unchanged.
+  - **Criteria (fixed before the run):**
+    1. Fresh boot, flips off: `run all --repeat 10` 60 of 60, `reject` 19 of 19, `mem test` PASS, `flip` statistics all zero.
+    2. `flip on 30`: 58 to 61 flips/s over 10 s, no failed read-back, at most 1% late flips; during it `run all` 6 of 6; the owner sees a normal, steady desktop without flicker or garbage. If the display cannot scan out `0x0F800000` the owner sees garbage or black and it ends by itself.
+    3. After it: both registers at `0x1F800000`, `run all` 6 of 6, no hang, stall or panic line, Ethernet md5 match, a long sentence heard.
+    4. `flip off` in mid-run, and flips on across a switch to 720p and back: no screen dark for more than 3 s, flips on again or cleanly off.
+    5. Last, as it costs the boot: unload with flips on; the CPU refresh takes over with a readable desktop.
+  - **Built** (`--strict` clean, kext `e53e00c7`, tool `788c3edf`); not run on hardware. A switch to the new kext costs one fresh boot.
 
 - 2026-11-30, Claude: step 1.6 part 3 started, in two parts: 3a mode switching with `XenosGPU` loaded (user space only, first), 3b page flips at VBlank (kernel change, needs a boot).
   - **Found in the code:** XenonFramebufferTest keeps the 1920-pixel stride in both modes; 720p scans out the top-left 1280 × 720 of the same surface (`0x6138` and the viewport change). `XenosGPU` redraws all of 1920 × 1080 in any mode. So the switch may work unchanged, at 720p with 56% of the redraw off screen. This corrects the entry above, which expected a kernel change. Each switch also re-sends the HDMI and PCM setup, so the audio is checked.

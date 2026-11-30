@@ -232,7 +232,7 @@ IOReturn XenosGPU::displayTestAction(OSObject *owner, void *requestArg, void *, 
   if (self->_gpuLost) {
     return kIOReturnNotResponding;
   }
-  if (self->_displayChanged) {
+  if (self->_displayChanged || self->_flipOn) {
     return kIOReturnBusy;               // one test at a time
   }
   if (self->_displayTimer == NULL || self->_mmio == NULL) {
@@ -315,10 +315,15 @@ void XenosGPU::restoreDisplay(const char *why) {
 }
 
 void XenosGPU::displayTimeout(IOTimerEventSource *sender) {
+  if (_flipOn) {
+    flipOff("after the set time");
+    return;
+  }
   restoreDisplay("after the test time");
 }
 
 IOReturn XenosGPU::restoreDisplayAction(OSObject *owner, void *, void *, void *, void *) {
+  ((XenosGPU *)owner)->flipOff("stop");
   ((XenosGPU *)owner)->restoreDisplay("stop");
   return kIOReturnSuccess;
 }

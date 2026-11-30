@@ -12,6 +12,8 @@
  *   xenos-gpu hang confirm               step 1.5 test: hang the command processor, then wait for the fence
  *                                        behind it. The GPU is lost until the next boot (CPU refresh).
  *   xenos-gpu status                     running or lost after a hang, frames, completed fence (any user)
+ *   xenos-gpu flip on SECONDS | off | stats | rate
+ *                                        step 1.6: page flips at VBlank; rate counts them over 10 s
  *   xenos-gpu display                    the display registers D1GRPH 0x6100-0x614C and D1MODE 0x6520-0x65EC
  *   xenos-gpu display-test <control> <surface> <pitch> <seconds> [swap]
  *                                        step 1.6: point the display at a framebuffer (hex control and surface);
@@ -453,6 +455,36 @@ static int cmd_display_series(int scanout) {
   return failures != 0;
 }
 
+static int flip_stats(unsigned s[6]) {
+  return IOConnectMethodScalarIScalarO(gConnection, kXenosGPUDebugFlipStatistics, 0, 6, &s[0], &s[1], &s[2], &s[3],
+                                       &s[4], &s[5]) == KERN_SUCCESS;
+}
+
+static int cmd_flip(int argc, char **argv) {
+  unsigned a[6], b[6];
+  if (!flip_stats(a)) return 1;
+  if (argc > 2 && !strcmp(argv[2], "rate")) {
+    double t0 = now();
+    sleep(10);
+    if (!flip_stats(b)) return 1;
+    printf("flip rate: %.1f flips/s, %u late, %u failed, on at the start %u, at the end %u\n",
+           (b[1] - a[1]) / (now() - t0), b[2] - a[2], b[4] - a[4], a[0], b[0]);
+    return 0;
+  }
+  if (argc > 2 && (!strcmp(argv[2], "on") || !strcmp(argv[2], "off"))) {
+    unsigned on = !strcmp(argv[2], "on"), seconds = argc > 3 ? strtoul(argv[3], NULL, 0) : 0;
+    kern_return_t kr = IOConnectMethodScalarIScalarO(gConnection, kXenosGPUDebugFlip, 3, 0, kXenosGPUFlipMagic, on,
+                                                     on ? seconds : 1);
+    printf("flip %s: 0x%08x\n", argv[2], kr);
+    if (kr != KERN_SUCCESS) return 1;
+    usleep(200000);
+    if (!flip_stats(a)) return 1;
+  }
+  printf("flip: %s, %u flips, %u late, %u retries, %u failed, last scanline %u\n", a[0] ? "on" : "off", a[1], a[2], a[3],
+         a[4], a[5]);
+  return 0;
+}
+
 static int cmd_status(void) {
   io_connect_t c;
   unsigned lost = 0, frames = 0, completed = 0;
@@ -521,6 +553,8 @@ int main(int argc, char **argv) {
     result = cmd_vblank();
   } else if (!strcmp(argv[1], "hang")) {
     result = cmd_hang();
+  } else if (!strcmp(argv[1], "flip")) {
+    result = cmd_flip(argc, argv);
   } else if (!strcmp(argv[1], "display")) {
     result = cmd_display();
   } else if (!strcmp(argv[1], "display-series")) {

@@ -43,6 +43,8 @@ IOExternalMethod *XenosGPUDebugClient::getTargetAndMethodForIndex(IOService **ta
     { NULL, (IOMethod)&XenosGPUDebugClient::gpuWrite,         kIOUCScalarIScalarO, 2, 0 },
     { NULL, (IOMethod)&XenosGPUDebugClient::injectHang,       kIOUCScalarIScalarO, 1, 1 },
     { NULL, (IOMethod)&XenosGPUDebugClient::displayTest,      kIOUCScalarIScalarO, 4, 2 },
+    { NULL, (IOMethod)&XenosGPUDebugClient::setFlip,          kIOUCScalarIScalarO, 3, 0 },
+    { NULL, (IOMethod)&XenosGPUDebugClient::flipStatistics,   kIOUCScalarIScalarO, 0, 6 },
   };
   if (index >= kXenosGPUDebugMethodCount) {
     return NULL;
@@ -106,6 +108,17 @@ IOReturn XenosGPUDebugClient::displayTest(void *magic, void *control, void *surf
   return _gpu->displayTest((UInt32)(uintptr_t)magic, (UInt32)(uintptr_t)control, (UInt32)(uintptr_t)surface,
                            word & 0x7FF, (word >> 11) & 0xF, (word >> 15) & 1, word >> 16, (UInt32 *)oldControl, (UInt32 *)oldSurface,
                            &oldPitch);
+}
+
+IOReturn XenosGPUDebugClient::setFlip(void *magic, void *enable, void *seconds, void *, void *, void *) {
+  return _gpu->setFlip((UInt32)(uintptr_t)magic, (UInt32)(uintptr_t)enable, (UInt32)(uintptr_t)seconds);
+}
+
+IOReturn XenosGPUDebugClient::flipStatistics(void *on, void *flips, void *late, void *retries, void *failed,
+                                             void *line) {
+  _gpu->flipStatistics((UInt32 *)on, (UInt32 *)flips, (UInt32 *)late, (UInt32 *)retries, (UInt32 *)failed,
+                       (UInt32 *)line);
+  return kIOReturnSuccess;
 }
 
 IOReturn XenosGPUDebugClient::interruptControl(void *enable, void *, void *, void *, void *, void *) {

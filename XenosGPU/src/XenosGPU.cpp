@@ -74,6 +74,9 @@ bool XenosGPU::start(IOService *provider) {
   _displayTimer = NULL;
   _displayChanged = _displaySecond = false;
   _savedControl = _savedSurface = _savedPitch = _savedSwap = 0;
+  _flipBuffer = _flipFront = _flipLast = 0;
+  _flipOn = _flipFrameReady = _flipNeedActive = _flipTargetDirty = false;
+  _flips = _flipLate = _flipRetries = _flipFailed = _flipLine = 0;
   _lastReadPtr = 0xFFFFFFFF;
   _stillSince = 0;
 
@@ -81,8 +84,8 @@ bool XenosGPU::start(IOService *provider) {
     return false;
   }
   _presentMS = (getProperty("XenosGPUSlowPresent") == kOSBooleanTrue) ? 50 : kPresentIntervalMS;
-  IOLog("XenosGPU: start (step 1.5: GPU presentation every %lu ms, debug client, fences, GPU memory, command submission, "
-        "hang detection)\n",
+  IOLog("XenosGPU: start (step 1.6: GPU presentation every %lu ms, debug client, fences, GPU memory, command submission, "
+        "hang detection, page flips off)\n",
         (unsigned long)_presentMS);
 
   IODeviceMemory *mmio = IODeviceMemory::withRange(kXenosMmioBase, kXenosMmioSize);
@@ -285,6 +288,7 @@ void XenosGPU::declareHang(UInt32 stillMS) {
   UInt32 status = readReg(kXenosRegRbbmStatus), meStatus = readReg(kXenosRegCpMeStatus);
   _gpuLost = true;
   _presenting = false;
+  flipOff("GPU hang");
   restoreDisplay("GPU hang");
   IOLog("XenosGPU: GPU hang: no progress for %lu ms after %lu frames: rptr=0x%04lx wptr=0x%04lx RBBM_STATUS=0x%08lx "
         "CP_ME_STATUS=0x%08lx, fence %lu of %lu completed\n", (unsigned long)stillMS,
@@ -318,7 +322,15 @@ void XenosGPU::present(IOTimerEventSource *sender) {
   if (!_presenting) {
     return;
   }
+  if (_flipOn) {
+    presentFlip(sender);
+    return;
+  }
   if (ringDrained()) {
+    if (_flipTargetDirty) {
+      ringConstant(REG_A2XX_RB_COPY_DEST_BASE, _scanoutPhys);
+      _flipTargetDirty = false;
+    }
     emitPresent();
     _frames++;
     if ((_frames & 31) == 0) {

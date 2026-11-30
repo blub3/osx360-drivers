@@ -35,6 +35,8 @@ public:
   IOReturn interruptControl(void *enable, void *, void *, void *, void *, void *);
   IOReturn gpuWrite(void *address, void *value, void *, void *, void *, void *);
   IOReturn injectHang(void *magic, void *sequence, void *, void *, void *, void *);
+  IOReturn setFlip(void *magic, void *enable, void *seconds, void *, void *, void *);
+  IOReturn flipStatistics(void *on, void *flips, void *late, void *retries, void *failed, void *line);
   IOReturn displayTest(void *magic, void *control, void *surface, void *packed, void *oldControl, void *oldSurface);
 
 private:

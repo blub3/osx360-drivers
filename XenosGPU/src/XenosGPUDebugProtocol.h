@@ -19,7 +19,13 @@ enum {
   kXenosGPUDebugDisplayTest     = 8,   // in: kXenosGPUDisplayMagic, D1GRPH_CONTROL, surface,
                                        //     packed (below)  out: old control, old surface
                                        //     (step 1.6; Tiger's scalar calls carry 6 values in all)
-  kXenosGPUDebugMethodCount     = 9
+  kXenosGPUDebugFlip            = 9,   // in: kXenosGPUFlipMagic, 1 on or 0 off, seconds (1 to 120)
+  kXenosGPUDebugFlipStatistics  = 10,  // out: on, flips, late, retries, failed, last scanline
+  kXenosGPUDebugMethodCount     = 11
+};
+
+enum {
+  kXenosGPUFlipMagic            = 0x464C4950   // "FLIP"
 };
 
 // kXenosGPUDebugDisplayTest: points the display at a framebuffer for 1 to 10 seconds, then the kernel

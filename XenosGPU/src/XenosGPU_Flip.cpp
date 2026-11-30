@@ -1,0 +1,224 @@
+//
+//  XenosGPU_Flip.cpp
+//  Page flips at VBlank (GPU plan step 1.6 part 3b, docs/gpu-driver-plan.md). Off by default.
+//
+//  Frames are drawn into the buffer not on screen and shown at the next VBlank. The flip sequence is the one
+//  ChatGPT's gpu-vblank-retry (commit 32d83c4) used on this hardware: in the first blank lines, with
+//  interrupts off, write the two surface registers, commit with CRTC apply, check the result.
+//
+
+#include "XenosGPU.hpp"
+#include <ppc/machine_routines.h>
+
+static const UInt32 kRegDisplayBase     = 0x2840;
+static const UInt32 kRegSurface         = 0x6110;
+static const UInt32 kRegActiveHeight    = 0x6138;
+static const UInt32 kRegCrtcUpdate      = 0x60E8;
+static const UInt32 kRegCrtcApply       = 0x60EC;
+static const UInt32 kRegSurfaceUpdate   = 0x6144;
+static const UInt32 kRegScanline        = 0x6530;
+static const UInt32 kRegScanStatus      = 0x6534;
+static const UInt32 kRegScalerUpdate    = 0x65CC;
+static const UInt32 kVBlankActive       = 1 << 12;
+static const UInt32 kScanlineMask       = 0x1FFF;
+static const UInt32 kEarlyBlankLines    = 12;
+static const UInt32 kApplyPolls         = 32;
+static const UInt32 kFlipTimeoutTicks   = 100 * 50000;   // 100 ms of the 50 MHz time base
+
+static inline UInt32 flipTimeBase(void) {
+  UInt32 value;
+  __asm__ volatile ("mftb %0" : "=r" (value));
+  return value;
+}
+
+UInt32 XenosGPU::flipAddress(UInt32 index) {
+  return index ? _flipBuffer : (UInt32)_scanoutPhys;
+}
+
+bool XenosGPU::flipScanoutAt(UInt32 address) {
+  return readReg(kRegSurface) == address && readReg(kRegDisplayBase) == address;
+}
+
+//
+// Flips inside the first blank lines. Returns false to try again later.
+//
+bool XenosGPU::flipDuringVBlank(UInt32 address, bool *failed) {
+  *failed = false;
+  UInt32 height = readReg(kRegActiveHeight) & kScanlineMask;
+  if (!(readReg(kRegScanStatus) & kVBlankActive)) {
+    _flipNeedActive = false;          // a new frame is being scanned out: one flip per blank
+    return false;
+  }
+  if (_flipNeedActive) {
+    return false;
+  }
+  boolean_t interrupts = ml_set_interrupts_enabled(false);
+  UInt32 before = readReg(kRegScanline) & kScanlineMask;
+  if (!(readReg(kRegScanStatus) & kVBlankActive) || before < height || before >= height + kEarlyBlankLines ||
+      readReg(kRegCrtcUpdate) != 0 || readReg(kRegCrtcApply) != 0 || (readReg(kRegSurfaceUpdate) & 1) != 0 ||
+      (readReg(kRegScalerUpdate) & 0x10000) != 0) {
+    ml_set_interrupts_enabled(interrupts);
+    _flipRetries++;
+    return false;
+  }
+  writeReg(kRegDisplayBase, address);
+  writeReg(kRegSurface, address);
+  writeReg(kRegCrtcApply, 1);
+  UInt32 pending = readReg(kRegCrtcApply);
+  for (UInt32 i = 0; pending != 0 && i < kApplyPolls; i++) {
+    pending = readReg(kRegCrtcApply);
+  }
+  bool accepted = pending == 0 && flipScanoutAt(address);
+  UInt32 after = readReg(kRegScanline) & kScanlineMask;
+  bool inBlank = (readReg(kRegScanStatus) & kVBlankActive) != 0 && after >= before && after >= height;
+  ml_set_interrupts_enabled(interrupts);
+  _flipNeedActive = true;
+  _flipLine = after;
+  if (!accepted) {
+    _flipFailed++;
+    *failed = true;
+    return false;
+  }
+  if (!inBlank) {
+    _flipLate++;
+  }
+  _flips++;
+  return true;
+}
+
+//
+// Time until it is worth looking again: just before blanking, then in short steps.
+//
+UInt32 XenosGPU::flipPollUS(void) {
+  UInt32 line = readReg(kRegScanline) & kScanlineMask, height = readReg(kRegActiveHeight) & kScanlineMask;
+  if (line >= height) {
+    return 1000;
+  }
+  UInt32 remaining = height - line;
+  if (remaining > 24) {
+    UInt32 delay = (remaining - 16) * 14;
+    return delay < 4000 ? delay : 4000;
+  }
+  return 120;
+}
+
+//
+// The present timer with flips on: draw into the buffer not on screen, flip it, repeat.
+//
+void XenosGPU::presentFlip(IOTimerEventSource *sender) {
+  UInt32 delay = 1000;
+  if (ringDrained()) {
+    if (_flipFrameReady) {
+      bool failed;
+      if (flipDuringVBlank(flipAddress(_flipFront ^ 1), &failed)) {
+        _flipFront ^= 1;
+        _flipFrameReady = false;
+        _flipLast = flipTimeBase();
+      } else if (failed) {
+        flipOff("the display did not take the address");
+        sender->setTimeoutMS(_presentMS);
+        return;
+      }
+    }
+    if (!_flipFrameReady) {
+      ringConstant(0x2319, flipAddress(_flipFront ^ 1));   // RB_COPY_DEST_BASE
+      emitPresent();
+      _flipFrameReady = true;
+      _frames++;
+      if ((_frames & 31) == 0) {
+        reapZombies();
+      }
+    } else {
+      delay = flipPollUS();
+    }
+  } else {
+    _busyTicks++;
+  }
+  if (flipTimeBase() - _flipLast >= kFlipTimeoutTicks) {
+    flipOff("no flip for 100 ms");    // a hang is then measured by the normal present
+    sender->setTimeoutMS(_presentMS);
+    return;
+  }
+  sender->setTimeoutUS(delay);
+}
+
+//
+// Ends the flips and points the display back at the desktop's scanout buffer, without waiting for VBlank.
+//
+void XenosGPU::flipOff(const char *why) {
+  if (!_flipOn) {
+    return;
+  }
+  _flipOn = false;
+  _flipFrameReady = false;
+  _flipTargetDirty = true;            // the next normal frame resolves to the scanout buffer again
+  if (_displayTimer != NULL) {
+    _displayTimer->cancelTimeout();
+  }
+  if (!flipScanoutAt((UInt32)_scanoutPhys)) {
+    boolean_t interrupts = ml_set_interrupts_enabled(false);
+    writeReg(kRegDisplayBase, (UInt32)_scanoutPhys);
+    writeReg(kRegSurface, (UInt32)_scanoutPhys);
+    writeReg(kRegCrtcApply, 1);
+    for (UInt32 i = 0; readReg(kRegCrtcApply) != 0 && i < kApplyPolls; i++) {
+    }
+    ml_set_interrupts_enabled(interrupts);
+  }
+  _flipFront = 0;
+  IOLog("XenosGPU: page flips off (%s): %lu flips, %lu late, %lu failed, display at 0x%08lx/0x%08lx\n", why,
+        (unsigned long)_flips, (unsigned long)_flipLate, (unsigned long)_flipFailed,
+        (unsigned long)readReg(kRegSurface), (unsigned long)readReg(kRegDisplayBase));
+}
+
+IOReturn XenosGPU::flipAction(OSObject *owner, void *enableArg, void *secondsArg, void *, void *) {
+  XenosGPU *self = (XenosGPU *)owner;
+  UInt32 enable = (UInt32)(uintptr_t)enableArg, seconds = (UInt32)(uintptr_t)secondsArg;
+  if (enable == 0) {
+    self->flipOff("by request");
+    return kIOReturnSuccess;
+  }
+  if (self->_gpuLost) {
+    return kIOReturnNotResponding;
+  }
+  if (!self->_presenting || self->_flipBuffer == 0 || self->_displayTimer == NULL) {
+    return kIOReturnNotReady;
+  }
+  if (self->_flipOn || self->_displayChanged) {
+    return kIOReturnBusy;
+  }
+  UInt32 height = self->readReg(kRegActiveHeight);
+  if (seconds < 1 || seconds > 120 || (height != 1080 && height != 720) ||
+      !self->flipScanoutAt((UInt32)self->_scanoutPhys)) {
+    return kIOReturnBadArgument;
+  }
+  self->_flips = self->_flipLate = self->_flipFailed = self->_flipRetries = self->_flipLine = 0;
+  self->_flipFront = 0;
+  self->_flipFrameReady = false;
+  self->_flipNeedActive = true;
+  self->_flipLast = flipTimeBase();
+  self->_flipOn = true;
+  self->_displayTimer->setTimeoutMS(seconds * 1000);
+  IOLog("XenosGPU: page flips on for %lu s, buffers 0x%08lx and 0x%08lx\n", (unsigned long)seconds,
+        (unsigned long)self->_scanoutPhys, (unsigned long)self->_flipBuffer);
+  return kIOReturnSuccess;
+}
+
+IOReturn XenosGPU::setFlip(UInt32 magic, UInt32 enable, UInt32 seconds) {
+  if (magic != kXenosGPUFlipMagic || enable > 1) {
+    return kIOReturnBadArgument;
+  }
+  if (_gate == NULL) {
+    return kIOReturnNotReady;
+  }
+  return _gate->runAction(&XenosGPU::flipAction, (void *)(uintptr_t)enable, (void *)(uintptr_t)seconds);
+}
+
+void XenosGPU::flipStatistics(UInt32 *on, UInt32 *flips, UInt32 *late, UInt32 *retries, UInt32 *failed,
+                              UInt32 *line) {
+  *on = _flipOn ? 1 : 0;
+  *flips = _flips;
+  *late = _flipLate;
+  *retries = _flipRetries;
+  *failed = _flipFailed;
+  *line = _flipLine;
+}

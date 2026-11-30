@@ -90,6 +90,10 @@ public:
   IOReturn displayTest(UInt32 magic, UInt32 control, UInt32 surface, UInt32 pitch, UInt32 seconds, UInt32 flags,
                        UInt32 swap, UInt32 *oldControl, UInt32 *oldSurface, UInt32 *oldPitch);
 
+  // Page flips (XenosGPU_Flip.cpp, step 1.6).
+  IOReturn setFlip(UInt32 magic, UInt32 enable, UInt32 seconds);
+  void flipStatistics(UInt32 *on, UInt32 *flips, UInt32 *late, UInt32 *retries, UInt32 *failed, UInt32 *line);
+
   // Hang detection (XenosGPU.cpp, step 1.5).
   void gpuStatus(UInt32 *lost, UInt32 *frames, UInt32 *completed);
   IOReturn injectHang(UInt32 magic, UInt32 *sequence);
@@ -194,6 +198,19 @@ private:
   UInt32                    _savedSurface;
   UInt32                    _savedPitch;
   UInt32                    _savedSwap;
+
+  // Page flips, off by default: the second buffer is the top 8 MiB of the GPU heap.
+  UInt32                    _flipBuffer;
+  bool                      _flipOn, _flipFrameReady, _flipNeedActive, _flipTargetDirty;
+  UInt32                    _flipFront, _flipLast;
+  UInt32                    _flips, _flipLate, _flipRetries, _flipFailed, _flipLine;
+  UInt32 flipAddress(UInt32 index);
+  bool flipScanoutAt(UInt32 address);
+  bool flipDuringVBlank(UInt32 address, bool *failed);
+  UInt32 flipPollUS(void);
+  void presentFlip(IOTimerEventSource *sender);
+  void flipOff(const char *why);
+  static IOReturn flipAction(OSObject *owner, void *enable, void *seconds, void *, void *);
   void restoreDisplay(const char *why);
   void displayTimeout(IOTimerEventSource *sender);
   static IOReturn displayTestAction(OSObject *owner, void *request, void *, void *, void *);
