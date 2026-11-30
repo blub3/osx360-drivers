@@ -415,11 +415,13 @@ Found with this test on this console: the GPU uses exactly the programmed weight
 					<key>Name</key>
 					<string>anisotropic</string>
 					<key>What</key>
-					<string>Two tilted strips show the same picture of thin vertical stripes, squeezed strongly in one direction. The left one uses normal filtering and turns grey. The right one uses 16 times anisotropic filtering, which takes several samples along the long direction, so the stripes stay apart.</string>
+					<string>Two tilted strips show the same picture of thin blue and pink stripes, squeezed strongly in one direction. The left one uses normal filtering and turns an even purple, because the stripes run together. The right one uses 16 times anisotropic filtering, which takes several samples along the long direction, so the stripes stay apart.</string>
 					<key>Why</key>
 					<string>Floors, roads and walls seen at a slant get blurred by normal filtering. Anisotropic filtering keeps them sharp. A driver has to pass the setting on correctly; it is one of the most visible quality settings.</string>
 					<key>Failure</key>
-					<string>The right strip grey too: the setting had no effect. The left strip showing stripes: filtering is off, or the small copy is not used. The stripes fading in: too few samples.</string>
+					<string>The right strip plain purple too: the setting had no effect. The left strip showing stripes: filtering is off, or the small copy is not used. Stripes that are only faintly visible: too few samples.
+
+The right strip is normally yellow in the Difference picture: the stripes do not reach their full colours exactly, which the test allows.</string>
 					<key>Seed</key>
 					<string>The seed changes only the first drawing, not the strips.</string>
 				</dict>
