@@ -168,3 +168,5 @@ Found by following `CGXGLDisplayContextForDisplayDevice`, `updateGLVRAMFlag`, `C
 
 What sets and clears the flag of 3 also depends on display configuration changes; the state after a mode change was not looked at.
 
+**Seen on the Xbox (2026-11-30, step 4.2b):** with conditions 1 and 2 met (the hybrid GLD), a transition request makes WindowServer create the context; it then asks `gldDestroyPixelFormat`, `gldCreateShared`, `gldCreateContext`, 32 `gldCreateTexture`, 2 `gldCreatePipelineProgram` and 1 `gldCreateVertexArray`, sets operation state 7 to 1, and refuses the transition with 1004. In WindowServer the stock formats come with display mask `0xffffffff` and flags `0x65d`.
+
