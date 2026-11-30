@@ -17,3 +17,5 @@ Example and results: `docs/gpu-tiger-gl-stack.md`.
 - `gl-check.c`: draws 14 OpenGL scenes off-screen and writes the pictures, to compare renderer installations (plan step 4.1b).
 - `accel-probe.c`: shows, read-only, which accelerator and GLD name OpenGL will find for the displays (plan step 4.1b); `--keys` adds a hash of every property, to compare states.
 - `ws-transition.c`: makes WindowServer initialise GL with one window transition request (plan step 4.1c); `--dry` without the request.
+- `gld-format-check.c`: asks Apple's software renderer directly for CoreGraphics' and the hybrid's pixel formats (plan step 4.2b).
+- `qe-probe.c`: prints WindowServer's GL compositor state, read-only (plan step 4.2b).
