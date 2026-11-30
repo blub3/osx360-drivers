@@ -370,6 +370,16 @@ A thing found with this test on this console: the GPU draws a square as two tria
 					<string>2.2</string>
 					<key>Source</key>
 					<string>gpu-quad-batch-mipmap</string>
+					<key>Name</key>
+					<string>mipmap</string>
+					<key>What</key>
+					<string>First the GPU draws the depth picture. Then it makes a half-size copy of it in a mip page. Two squares are drawn from the two sizes: the upper-left one is shown at half the size and takes its texels from the small copy, the lower-right one is shown at the original size and takes them from the big copy. The GPU chooses the copy by itself, from how large the square is on screen.</string>
+					<key>Why</key>
+					<string>Without mip levels, a big texture drawn small flickers and sparkles, because the GPU skips most of its texels. With them it uses a smaller copy that was prepared beforehand. Windows that shrink into the Dock, zoomed out pages and 3D floors all use this.</string>
+					<key>Failure</key>
+					<string>The upper-left square shows every second texel of the big copy: the small copy was not used. Wrong colours in it: the small copy is wrong or was read from the wrong place. A different square at the lower right: the GPU chose the small copy where it should use the big one.</string>
+					<key>Seed</key>
+					<string>Each seed gives other textures.</string>
 				</dict>
 				<dict>
 					<key>Title</key>
@@ -380,6 +390,18 @@ A thing found with this test on this console: the GPU draws a square as two tria
 					<string>2.2</string>
 					<key>Source</key>
 					<string>gpu-quad-batch-trilinear (and retry, seed 67)</string>
+					<key>Name</key>
+					<string>trilinear</string>
+					<key>What</key>
+					<string>The same two copies, drawn in three strips, with the smooth bilinear filter. The left strip uses the big copy, the right strip the small copy, and the middle strip the halfway mix of both, selected by a bias of 0, half and one level. That mix is trilinear filtering: smooth from one mip level to the next.</string>
+					<key>Why</key>
+					<string>With plain mip levels the picture can jump visibly where the GPU changes from one copy to the next. Trilinear filtering hides that jump, for example while a page is zoomed.</string>
+					<key>Failure</key>
+					<string>The middle strip equal to the left or the right one: the levels are not mixed. Differences of more than two steps: the weights or the rounding differ. Yellow pixels are within the allowed difference.
+
+Found with this test on this console: the GPU uses exactly the programmed weights here. The older reference had a correction that does not apply to this shape and passed only because its limit was loose.</string>
+					<key>Seed</key>
+					<string>Each seed gives other textures.</string>
 				</dict>
 				<dict>
 					<key>Title</key>
@@ -390,6 +412,16 @@ A thing found with this test on this console: the GPU draws a square as two tria
 					<string>2.2</string>
 					<key>Source</key>
 					<string>gpu-quad-batch-anisotropic</string>
+					<key>Name</key>
+					<string>anisotropic</string>
+					<key>What</key>
+					<string>Two tilted strips show the same picture of thin vertical stripes, squeezed strongly in one direction. The left one uses normal filtering and turns grey. The right one uses 16 times anisotropic filtering, which takes several samples along the long direction, so the stripes stay apart.</string>
+					<key>Why</key>
+					<string>Floors, roads and walls seen at a slant get blurred by normal filtering. Anisotropic filtering keeps them sharp. A driver has to pass the setting on correctly; it is one of the most visible quality settings.</string>
+					<key>Failure</key>
+					<string>The right strip grey too: the setting had no effect. The left strip showing stripes: filtering is off, or the small copy is not used. The stripes fading in: too few samples.</string>
+					<key>Seed</key>
+					<string>The seed changes only the first drawing, not the strips.</string>
 				</dict>
 			</array>
 		</dict>

@@ -315,6 +315,9 @@ const XenosTest xenos_tests[] = {
   { "rendertexture", "Batched rendering", "Two-pass render to texture", "gpu-quad-batch-render-texture",
     xenos_build_RenderTexture, xenos_verify_RenderTexture },
   { "bilinear", "Filtering", "Bilinear", "gpu-quad-batch-bilinear", xenos_build_Bilinear, xenos_verify_Bilinear },
+  { "mipmap", "Filtering", "Mip levels 0 and 1", "gpu-quad-batch-mipmap", xenos_build_Mipmap, xenos_verify_Mipmap },
+  { "trilinear", "Filtering", "Trilinear", "gpu-quad-batch-trilinear", xenos_build_Trilinear, xenos_verify_Trilinear },
+  { "anisotropic", "Filtering", "Anisotropic", "gpu-quad-batch-anisotropic", xenos_build_Aniso, xenos_verify_Aniso },
 };
 const uint32_t xenos_test_count = sizeof(xenos_tests) / sizeof(xenos_tests[0]);
 
