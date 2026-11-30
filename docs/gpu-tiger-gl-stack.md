@@ -99,6 +99,19 @@ Order of checks:
 6. **Display depth:** the display's depth must be ≥ `GLCompositorMinimumDisplayDepth`. Xenos: met, 32-bit desktop.
 7. **Window acceleration:** `updateGLVRAMFlag` compares the display's GL VRAM (bytes) with the minimum (16 MB) again before it accelerates windows. `AllowClosedClamshellGLWindowAccel` concerns laptops only.
 
+### When WindowServer gets that far (added 2026-11-30, disassembly of 10.4.11's CoreGraphics)
+
+`CGXGLDisplayContextInitialize` is not called at WindowServer's start but from `CGXGLAccelForDisplayDevice` and `CGXGLDisplayDeviceVRAMSize`. Its result is kept (also a failure, as an empty record), so it runs once per WindowServer unless something resets it (no such reset was found). Callers:
+
+- **Ordinary screen updates** (`CGXAcquireDisplayDeviceSurface`), only if the display's flags have `0x80` and `0x8`:
+  - `0x8` (with `0x10`, `0x40`) is set when `IOPSAllocateBlitEngine` succeeded at WindowServer's start (the framebuffer's `IOCFPlugInTypes` names a 2D plug-in that opens) and the display's device is usable;
+  - `0x80` is set only if the framebuffer also has `IOAccelRevision`, a number above 1 (the GeForce of the G5 has 2; the Xbox's framebuffer has none).
+- **A window transition** (`CGXNewTransition`, `CGXGLDisplayDeviceVRAMSize`): no such flags. ChatGPT's earlier boots with `AccelCaps` 1 saw exactly this: no GLD in WindowServer from ordinary repaints, but a transition request (`CGSNewTransition`, type 2) made WindowServer load the GLD and choose a pixel format; the request then returned 1004 (no renderer with video memory).
+
+So `AccelCaps` and 16 MB are not enough for Quartz Extreme on the Xbox: ordinary updates also need a 2D plug-in that opens and `IOAccelRevision` above 1 on the framebuffer. ChatGPT's boot with a working blit engine (`gpufbblitbeam`) had no `IOAccelRevision`.
+
+The accelerator itself is looked up more often: `CGXAcceleratorForDisplayDevice` is called for every display in every `CGXUpdateDisplay` (and at mode changes and for surfaces), and it calls `IOAccelFindAccelerator` again as long as it has found none. **A running WindowServer therefore picks an accelerator up with the next screen update after it was published, and then keeps it** (the io_service reference is expected to make a `kextunload` of it fail until WindowServer ends; not seen yet).
+
 **Quartz 2D Extreme is separate** (`Quartz2DExtremeConfiguration`: at least 64 MB VRAM and 512 MB RAM). Its check also asks for `GL_APPLE_float_pixels` and `GL_ARB_fragment_program`. With 512 MB of RAM shared with the GPU, the Xbox will not reach the RAM minimum. That does not matter for Quartz Extreme.
 
 ## What this means for the plan
