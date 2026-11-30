@@ -571,7 +571,7 @@ static uint32_t reference(const Setup *s, int kind, int control, int x, int y, u
     return color;
   }
   if (kind == kIndexed) {
-    *tolerance = x >= 4 && x < 28 && y >= 4 && y < 28 ? 2 : 0;   /* ChatGPT's limit; tightened after a measurement */
+    *tolerance = x >= 4 && x < 28 && y >= 4 && y < 28 ? 1 : 0;   /* ChatGPT: 2; 80 hardware seeds were at most 1 off */
     return quadColor(s, x, y);
   }
   if (kind == kMoving) {                                 /* 0: the current frame, 1: the previous one */
