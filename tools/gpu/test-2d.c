@@ -4,12 +4,13 @@
  * and the memory around the surfaces included.
  *
  *   gcc -std=c99 -Wall -I libxenos -I XenosGPU/src -I tools/gpu -o test-2d tools/gpu/test-2d.c libxenos/xenos_2d.c \
- *       libxenos/xenos_2d_tests.c libxenos/xenos_cmd.c libxenos/xenos_state.c libxenos/xenos_shader.c libxenos/xenos_vertex_tests.c \
+ *       libxenos/xenos_2d_tests.c libxenos/xenos_2d_catalog.c libxenos/xenos_cmd.c libxenos/xenos_state.c libxenos/xenos_shader.c libxenos/xenos_vertex_tests.c \
  *       libxenos/xenos_edram.c XenosGPU/src/XenosCommandCheck.c -lm
  */
 #include <stdio.h>
 #include "gpu-model.h"
 #include "xenos_2d_tests.h"
+#include "xenos_2d_catalog.h"
 #include "XenosCommandCheck.h"
 
 static unsigned gChecks, gFailures;
@@ -182,6 +183,46 @@ static void formatTests(uint32_t seeds) {
     }
 }
 
+/* The catalog tests copy and scroll: build, address check, model, verification; wrong pictures are rejected. */
+static void catalogTests(uint32_t seeds) {
+  static uint32_t memory[XENOS_TEST_MEMORY / 4], saved[XENOS_TEST_MEMORY / 4];
+  static Model model;
+  static uint32_t (*edram)[kTilePixels];
+  static XenosTestReport r;
+  if (edram == NULL) edram = malloc(XENOS_EDRAM_TILES * sizeof *edram);
+  for (int scroll = 0; scroll < 2; scroll++)
+    for (uint32_t seed = 0; seed < seeds; seed++) {
+      XenosTestMemory m = { kGpu, memory };
+      uint32_t (*build)(const XenosTestMemory *, uint32_t, XenosCmd *) = scroll ? xenos_build_Scroll2D : xenos_build_Copy2D;
+      int (*verify)(const XenosTestMemory *, uint32_t, XenosTestReport *) = scroll ? xenos_verify_Scroll2D : xenos_verify_Copy2D;
+      XenosCmd cmd;
+      memset(memory, 0xA5, sizeof memory);
+      xenos_cmd_init(&cmd, memory + XENOS_TEST_COMMANDS / 4, XENOS_TEST_COMMAND_WORDS);
+      uint32_t count = build(&m, seed, &cmd);
+      XenosCheckRegion region = { kGpu, XENOS_TEST_MEMORY };
+      XenosCheckContext context = { 1920, 1080, &region, 1, NULL };
+      XenosCheckResult check;
+      expect(count != 0 && xenosCheckCommands(memory + XENOS_TEST_COMMANDS / 4, count, &context, &check) == kXenosCheckOK, "catalog batch", scroll, seed);
+      /* Before the GPU ran: the destination unchanged must not pass. */
+      memcpy(saved, memory, sizeof memory);
+      expect(!verify(&m, seed, &r), "the picture without the copy passes", scroll, seed);
+      memset(&model, 0, sizeof model);
+      model.memory = memory;
+      model.gpu = kGpu;
+      model.words = XENOS_TEST_MEMORY / 4;
+      model.edram = edram;
+      runModel(&model, memory + XENOS_TEST_COMMANDS / 4, count);
+      expect(model.error == NULL && verify(&m, seed, &r), model.error ? model.error : "the model's picture is rejected", scroll, seed);
+      for (int area = 0; area < (scroll ? 1 : 2); area++) {
+        uint32_t at = (area ? 0x5000 : XENOS_TEST_READBACK) / 4 + xenos_tile_word((seed * 7) % 32, (seed * 11) % 32);
+        memory[at] ^= 0x00010000u;
+        expect(!verify(&m, seed, &r), "a wrong pixel passes", area, seed);
+        memory[at] ^= 0x00010000u;
+      }
+      expect(verify(&m, seed, &r), "restored", scroll, seed);
+    }
+}
+
 static void bigTests(void) {
   static const uint32_t shifts[] = { 1, 7, 33, 500 };
   for (int size = 0; size < 2; size++) {
@@ -287,6 +328,7 @@ int main(int argc, char **argv) {
   refusals();
   randomTests(seeds, 12);
   formatTests(seeds / 4 ? seeds / 4 : 1);
+  catalogTests(200);
   if (argc <= 2) bigTests();
   printf("test-2d: %s (%u checks, %u failures)\n", gFailures ? "FAIL" : "PASS", gChecks, gFailures);
   return gFailures != 0;

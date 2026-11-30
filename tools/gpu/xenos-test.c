@@ -32,7 +32,8 @@
  *   gcc -std=c99 -Wall -arch ppc -mmacosx-version-min=10.4 -isysroot /Developer/SDKs/MacOSX10.4u.sdk \
  *       -I libxenos -I XenosGPU/src -framework IOKit -framework CoreFoundation -o xenos-test \
  *       tools/gpu/xenos-test.c libxenos/xenos_cmd.c libxenos/xenos_tests.c libxenos/xenos_client.c \
- *       libxenos/xenos_driver_tests.c libxenos/xenos_staged_tests.c libxenos/xenos_vertex_tests.c libxenos/xenos_quad_tests.c libxenos/xenos_capture.c libxenos/xenos_bands.c libxenos/xenos_band_tests.c libxenos/xenos_2d.c libxenos/xenos_2d_tests.c libxenos/xenos_formats.c libxenos/xenos_state.c libxenos/xenos_edram.c libxenos/xenos_shader.c \
+ *       libxenos/xenos_driver_tests.c libxenos/xenos_staged_tests.c libxenos/xenos_vertex_tests.c libxenos/xenos_quad_tests.c libxenos/xenos_capture.c libxenos/xenos_bands.c libxenos/xenos_band_tests.c \
+ *       libxenos/xenos_2d.c libxenos/xenos_2d_tests.c libxenos/xenos_2d_catalog.c libxenos/xenos_formats.c libxenos/xenos_state.c libxenos/xenos_edram.c libxenos/xenos_shader.c \
  *       libxenos/xenos_context.c libxenos/xenos_backend_tiger.c XenosGPU/src/XenosCommandCheck.c
  */
 #include <CoreFoundation/CoreFoundation.h>

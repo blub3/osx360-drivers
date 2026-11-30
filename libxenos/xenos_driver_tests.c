@@ -6,6 +6,8 @@
 
 #include "xenos_driver_tests.h"
 #include "XenosCommandCheck.h"
+#include "xenos_2d_catalog.h"
+#include "xenos_2d_tests.h"
 #include <stdarg.h>
 #include <stdio.h>
 #include <string.h>
@@ -228,8 +230,83 @@ static int runClients(XenosClient *a, uint32_t seed, XenosTestReport *r) {
   return r->mismatches == 0;
 }
 
+/* ---- Copy in tiles (gpu-window-tile-capture) ---- */
+
+enum { kTileSide = 256, kTilesAcross = 4, kTileSize = 60, kTilesFrom = 8, kTileScratch = 0x10000, kTileCommands = 0x20000,
+       kTileDst = 0x40000, kTileSrc = 0x80000, kTileCommandBytes = 0x2000 };
+
+static int runCopyTiles(XenosClient *client, uint32_t seed, XenosTestReport *r) {
+  static uint32_t want[kTileSide * kTileSide], source[kTileSide * kTileSide];
+  Xenos2DSurface dst, src;
+  uint32_t sequence = 0, reason = 0, word = 0, completed = 0, elapsed = 0, submitted = 0, bad = 0, sourceBad = 0;
+  begin(r);
+  XenosBuffer buffer;
+  uint32_t bytes = kTileSrc + kTileSide * kTileSide * 4;
+  if (xenos_alloc(client, bytes, &buffer) != KERN_SUCCESS) {
+    check(r, 0, "allocate");
+    return 0;
+  }
+  xenos_2d_surface_init(&dst, buffer.gpu + kTileDst, kTileSide, kTileSide);
+  xenos_2d_surface_init(&src, buffer.gpu + kTileSrc, kTileSide, kTileSide);
+  for (uint32_t y = 0; y < kTileSide; y++)
+    for (uint32_t x = 0; x < kTileSide; x++) {
+      uint32_t at = xenos_2d_word(&dst, x, y);
+      buffer.cpu[kTileDst / 4 + at] = want[at] = xenos_2d_pattern(seed, 0, x, y);
+      buffer.cpu[kTileSrc / 4 + at] = source[at] = xenos_2d_pattern(seed, 1, x, y);
+    }
+  /* 16 pieces of 60 x 60 pixels, one submission each, queued without waiting in between. */
+  kern_return_t kr = KERN_SUCCESS;
+  for (uint32_t t = 0; t < kTilesAcross * kTilesAcross && kr == KERN_SUCCESS; t++) {
+    Xenos2DOp op;
+    XenosCmd cmd;
+    Xenos2DScratch scratch = { buffer.gpu + kTileScratch + t * XENOS_2D_SCRATCH_CHUNK, buffer.cpu + (kTileScratch + t * XENOS_2D_SCRATCH_CHUNK) / 4 };
+    memset(&op, 0, sizeof op);
+    op.kind = XENOS_2D_COPY;
+    op.dst = dst;
+    op.src = src;
+    op.rect.left = kTilesFrom + (t % kTilesAcross) * kTileSize;
+    op.rect.top = kTilesFrom + (t / kTilesAcross) * kTileSize;
+    op.rect.right = op.rect.left + kTileSize;
+    op.rect.bottom = op.rect.top + kTileSize;
+    op.srcX = op.rect.left + 3;
+    op.srcY = op.rect.top + 5;
+    xenos_cmd_init(&cmd, (uint32_t *)(buffer.cpu + (kTileCommands + t * kTileCommandBytes) / 4), kTileCommandBytes / 4);
+    if (!xenos_2d_record(&cmd, &op, 0, &scratch) || cmd.overflow) {
+      kr = KERN_FAILURE;
+      break;
+    }
+    kr = xenos_submit(client, &buffer, kTileCommands + t * kTileCommandBytes, cmd.count, &sequence, &reason, &word);
+    submitted += kr == KERN_SUCCESS;
+    xenos_2d_cpu(&op, want, source);
+  }
+  r->submissions = submitted;
+  r->fence = sequence;
+  check(r, submitted == kTilesAcross * kTilesAcross, "%u submissions", submitted);
+  if (kr == KERN_SUCCESS) kr = xenos_wait(client, sequence, 4000, &completed, &elapsed);
+  check(r, kr == KERN_SUCCESS, "wait 0x%08x", kr);
+  for (uint32_t i = 0; i < kTileSide * kTileSide; i++) {
+    bad += buffer.cpu[kTileDst / 4 + i] != want[i];
+    sourceBad += buffer.cpu[kTileSrc / 4 + i] != source[i];
+  }
+  /* The picture: every eighth pixel of the 256 x 256. */
+  for (uint32_t y = 0; y < 32; y++)
+    for (uint32_t x = 0; x < 32; x++) {
+      uint32_t i = y * 32 + x, at = xenos_2d_word(&dst, 4 + 8 * x, 4 + 8 * y);
+      r->image[i] = buffer.cpu[kTileDst / 4 + at];
+      r->reference[i] = want[at];
+      r->mask[i] = r->image[i] == want[at] ? XENOS_PIXEL_OK : XENOS_PIXEL_WRONG;
+    }
+  r->pixels = kTileSide * kTileSide;
+  check(r, bad == 0, "65536 pixels, %u wrong", bad);
+  check(r, sourceBad == 0, "source unchanged, %u wrong", sourceBad);
+  xenos_free(client, &buffer);
+  finishPicture(r);
+  return r->mismatches == 0;
+}
+
 const XenosDriverTest xenos_driver_tests[] = {
   { "reuse", "Driver", "Reused allocation", "gpu-reusable-surface", runReuse },
   { "clients", "Driver", "Several clients", "gpu-multi-client", runClients },
+  { "copytiles", "2D", "Copy in tiles", "gpu-window-tile-capture", runCopyTiles },
 };
 const uint32_t xenos_driver_test_count = sizeof(xenos_driver_tests) / sizeof(xenos_driver_tests[0]);

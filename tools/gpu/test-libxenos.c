@@ -4,7 +4,7 @@
  *
  *   gcc -std=c99 -Wall -Wextra -g -fsanitize=address,undefined -I libxenos -I XenosGPU/src -o test-libxenos \
  *       tools/gpu/test-libxenos.c libxenos/xenos_cmd.c libxenos/xenos_state.c libxenos/xenos_edram.c \
- *       libxenos/xenos_shader.c libxenos/xenos_context.c libxenos/xenos_tests.c libxenos/xenos_staged_tests.c libxenos/xenos_vertex_tests.c libxenos/xenos_quad_tests.c XenosGPU/src/XenosCommandCheck.c
+ *       libxenos/xenos_shader.c libxenos/xenos_context.c libxenos/xenos_tests.c libxenos/xenos_staged_tests.c libxenos/xenos_vertex_tests.c libxenos/xenos_quad_tests.c libxenos/xenos_2d.c libxenos/xenos_2d_tests.c libxenos/xenos_2d_catalog.c XenosGPU/src/XenosCommandCheck.c
  */
 #include <stdio.h>
 #include <stdlib.h>

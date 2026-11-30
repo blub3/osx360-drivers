@@ -14,6 +14,7 @@
 #include "xenos_staged_tests.h"
 #include "xenos_vertex_tests.h"
 #include "xenos_quad_tests.h"
+#include "xenos_2d_catalog.h"
 #include "xenos_state.h"
 #include "xenos_shader.h"
 
@@ -661,5 +662,8 @@ const XenosTest xenos_staged_tests[] = {
   { "moving", "Presentation", "Moving texture", "gpu-moving-composite", xenos_build_Moving, xenos_verify_Moving },
   /* Needs XenosGPU with checked index buffers (b4ce3dfc or later). */
   { "indexedquad", "Composition", "Indexed quad", "gpu-indexed-quad", xenos_build_Indexed, xenos_verify_Indexed },
+  /* 2D tests, not run on hardware as tests yet (the operations have: xenos-test 2d). */
+  { "copy", "2D", "Copy", "gpu-fb-blit-surface", xenos_build_Copy2D, xenos_verify_Copy2D },
+  { "scroll", "2D", "Overlapping copy (scroll)", "gpu-window-batched-overlap", xenos_build_Scroll2D, xenos_verify_Scroll2D },
 };
 const uint32_t xenos_staged_test_count = sizeof(xenos_staged_tests) / sizeof(xenos_staged_tests[0]);
