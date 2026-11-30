@@ -37,7 +37,7 @@ back() {
     xbox "sudo rm -rf $BUNDLE; ls -d $BUNDLE 2>/dev/null && echo 'FAIL bundle still there' || echo 'bundle removed'"
   fi
   if [ $loaded = 1 ]; then
-    xbox 'cd; ./accel-probe --keys > probe-after; cmp probe-before probe-after && echo "state same" || diff probe-before probe-after'
+    xbox 'cd; ./accel-probe --keys > probe-after; grep -v XenosWindowServerFramebufferPID probe-before > probe-b; grep -v XenosWindowServerFramebufferPID probe-after > probe-a; cmp probe-b probe-a && echo "state same (WindowServer number left out)" || diff probe-b probe-a; rm -f probe-a probe-b'
     tool "$HERE/tools/host/xbox-gui.sh" start || echo "FAIL GUI start: use xbox-gui.sh start again"
     tool "$HERE/tools/host/xbox-gui.sh" status
   fi
