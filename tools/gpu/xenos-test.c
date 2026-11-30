@@ -11,6 +11,7 @@
  *   xenos-test capture NAME SEED FILE       runs a test of run all and saves its memory before and after
  *   xenos-test replay FILE                  runs a captured batch again and compares the memory after
  *   xenos-test bands WIDTH HEIGHT DEPTH SEED [BANDS]   a scene of rectangles drawn in bands, every pixel compared
+ *   xenos-test 2d SEED OPERATIONS WHICH [SEPARATE [W H]]   random 2D operations compared with the CPU
  *                                            batched tests that have not run on hardware through this code yet
  *                                            (step 2.2): only with the owner present, a hang costs the boot
  *   xenos-test context <rounds>               the picture tests through libxenos' XenosContext (step 2.1), four
@@ -30,7 +31,7 @@
  *   gcc -std=c99 -Wall -arch ppc -mmacosx-version-min=10.4 -isysroot /Developer/SDKs/MacOSX10.4u.sdk \
  *       -I libxenos -I XenosGPU/src -framework IOKit -framework CoreFoundation -o xenos-test \
  *       tools/gpu/xenos-test.c libxenos/xenos_cmd.c libxenos/xenos_tests.c libxenos/xenos_client.c \
- *       libxenos/xenos_driver_tests.c libxenos/xenos_staged_tests.c libxenos/xenos_vertex_tests.c libxenos/xenos_quad_tests.c libxenos/xenos_capture.c libxenos/xenos_bands.c libxenos/xenos_band_tests.c libxenos/xenos_state.c libxenos/xenos_edram.c libxenos/xenos_shader.c \
+ *       libxenos/xenos_driver_tests.c libxenos/xenos_staged_tests.c libxenos/xenos_vertex_tests.c libxenos/xenos_quad_tests.c libxenos/xenos_capture.c libxenos/xenos_bands.c libxenos/xenos_band_tests.c libxenos/xenos_2d.c libxenos/xenos_2d_tests.c libxenos/xenos_state.c libxenos/xenos_edram.c libxenos/xenos_shader.c \
  *       libxenos/xenos_context.c libxenos/xenos_backend_tiger.c XenosGPU/src/XenosCommandCheck.c
  */
 #include <CoreFoundation/CoreFoundation.h>
@@ -46,6 +47,7 @@
 #include "xenos_staged_tests.h"
 #include "xenos_capture.h"
 #include "xenos_band_tests.h"
+#include "xenos_2d_tests.h"
 #include "XenosCommandCheck.h"
 
 static const char *kReasons[] = {
@@ -408,6 +410,115 @@ static int cmdBands(uint32_t width, uint32_t height, int depth, uint32_t seed, u
   return failed;
 }
 
+/* Step 2.5: 2d SEED OPERATIONS WHICH [SEPARATE [W H]] draws random 2D operations (xenos_2d_tests.h: WHICH 0 any, 1 fills, 2 copies,
+   3 blended fills, 4 blended copies, 5 copies within a surface) on two surfaces with sizes from the seed (W x H for the first
+   one, if given), SEPARATE 1 one batch per chunk. After each operation every pixel, the padding and the guard pages around the surfaces are compared
+   with the CPU result; blended pixels may be 1 off, and the reference continues from what the GPU wrote. */
+enum { k2DGuard = 4096, k2DCommands = 0, k2DCommandBytes = 0x10000, k2DScratch = 0x10000 };
+
+static int cmd2D(uint32_t seed, uint32_t operations, uint32_t which, int separate, uint32_t width, uint32_t height) {
+  Xenos2DSurface surface[2];
+  uint32_t offset[2], bytes[2], state = seed * 2654435761u + 7, at = k2DScratch + XENOS_2D_SCRATCH + k2DGuard, total;
+  uint32_t w0 = 8 + (state >> 4) % 693, h0 = 8 + (state >> 9) % 300, w1 = 8 + (state >> 14) % 300, h1 = 8 + (state >> 19) % 400;
+  if (width != 0) {
+    w0 = width;
+    h0 = height;
+  }
+  bytes[0] = xenos_2d_surface_init(&surface[0], 0, w0, h0);
+  offset[0] = at;
+  at += bytes[0] + k2DGuard;
+  bytes[1] = xenos_2d_surface_init(&surface[1], 0, w1, h1);
+  offset[1] = at;
+  at += bytes[1] + k2DGuard;
+  total = (at + 4095) & ~4095U;
+  XenosBuffer buffer;
+  kern_return_t kr = xenos_alloc(&gClient, total, &buffer);
+  if (kr != KERN_SUCCESS) {
+    printf("2d: allocate %u bytes: 0x%08x\n", total, kr);
+    return 1;
+  }
+  uint32_t *pixels[2], words = total / 4, done = 0, worst = 0, failed = 0;
+  Xenos2DScratch scratch = { buffer.gpu + k2DScratch, buffer.cpu + k2DScratch / 4 };
+  for (int s = 0; s < 2; s++) {
+    surface[s].gpu = buffer.gpu + offset[s];
+    pixels[s] = malloc(bytes[s]);
+  }
+  for (uint32_t i = 0; i < words; i++) buffer.cpu[i] = 0xD0D0D0D0u ^ i;
+  for (int s = 0; s < 2; s++)
+    for (uint32_t i = 0; i < bytes[s] / 4; i++) {
+      state = state * 1664525u + 1013904223u;
+      pixels[s][i] = state ^ (state << 13);
+      buffer.cpu[offset[s] / 4 + i] = pixels[s][i];
+    }
+  double gpuSeconds = 0;
+  for (uint32_t n = 0; n < operations && !failed; n++) {
+    Xenos2DOp op;
+    int dst, src;
+    xenos_2d_random_op(surface, &state, which, &op, &dst, &src);
+    uint32_t chunks = xenos_2d_chunks(&op), sequence = 0, reason = 0, word = 0, completed = 0, elapsed = 0;
+    xenos_2d_cpu(&op, pixels[dst], pixels[src]);
+    for (uint32_t first = 0; first < chunks && !failed;) {
+      XenosCmd cmd;
+      uint32_t last = separate ? first + 1 : chunks;
+      xenos_cmd_init(&cmd, (uint32_t *)buffer.cpu + k2DCommands / 4, 4096);
+      for (uint32_t c = first; c < last; c++) xenos_2d_record(&cmd, &op, c, &scratch);
+      double t0 = now();
+      kr = cmd.overflow ? KERN_FAILURE : xenos_submit(&gClient, &buffer, k2DCommands, cmd.count, &sequence, &reason, &word);
+      if (kr == KERN_SUCCESS) kr = xenos_wait(&gClient, sequence, 4000, &completed, &elapsed);
+      gpuSeconds += now() - t0;
+      if (kr != KERN_SUCCESS) {
+        uint32_t detail = 0;
+        if (kr == kIOReturnBadArgument) xenos_last_refusal(&gClient, &reason, &word, &detail);
+        printf("2d: submit or wait 0x%08x (reason %u %s, word %u, detail 0x%08x, overflow %d)\n", kr, reason, reasonName(reason), word,
+               detail, cmd.overflow);
+        failed = 1;
+      }
+      first = last;
+    }
+    noteFence();
+    /* Everything from the scratch on: surfaces, padding and guard pages. */
+    uint32_t limit = op.mode == XENOS_2D_REPLACE ? 0 : 1;
+    for (uint32_t i = (k2DScratch + XENOS_2D_SCRATCH) / 4; i < words && !failed; i++) {
+      uint32_t want = 0xD0D0D0D0u ^ i, seen = buffer.cpu[i];
+      int in = -1;
+      for (int s = 0; s < 2; s++)
+        if (i >= offset[s] / 4 && i < offset[s] / 4 + bytes[s] / 4) {
+          want = pixels[s][i - offset[s] / 4];
+          in = s;
+        }
+      if (seen == want) continue;
+      uint32_t delta = 0;
+      for (unsigned shift = 0; shift < 32; shift += 8) {
+        uint32_t a = (seen >> shift) & 0xff, b = (want >> shift) & 0xff, d = a > b ? a - b : b - a;
+        if (d > delta) delta = d;
+      }
+      if (delta > worst && in >= 0) worst = delta;
+      if (in == dst && delta <= limit) {
+        pixels[in][i - offset[in] / 4] = seen;
+        continue;
+      }
+      uint32_t x = 0, y = 0;
+      for (uint32_t k = 0; in >= 0 && k < surface[in].pitch * surface[in].rows; k++)
+        if (xenos_2d_word(&surface[in], k % surface[in].pitch, k / surface[in].pitch) == i - offset[in] / 4) {
+          x = k % surface[in].pitch;
+          y = k / surface[in].pitch;
+          break;
+        }
+      printf("2d: FAIL seed %u operation %u kind %d mode %d dst %d src %d rect %u,%u,%u,%u source %u,%u: %s word %u (%u,%u) 0x%08x, expected 0x%08x\n",
+             seed, n, op.kind, op.mode, dst, src, op.rect.left, op.rect.top, op.rect.right, op.rect.bottom, op.srcX, op.srcY,
+             in < 0 ? "guard" : "surface", i, x, y, seen, want);
+      failed = 1;
+    }
+    if (!failed) done++;
+  }
+  printf("2d: %s seed %u: %u operations (which %u, %s), surfaces %ux%u and %ux%u, worst blended difference %u, %.1f ms\n", failed ? "FAIL" : "PASS", seed,
+         done, which, separate ? "one batch per chunk" : "one batch", w0, h0, w1, h1, worst, gpuSeconds * 1e3);
+  free(pixels[0]);
+  free(pixels[1]);
+  xenos_free(&gClient, &buffer);
+  return failed;
+}
+
 /* Step 2.2: the staged tests over seeds first to first + count - 1; stops at the first failure. Different
    pictures are counted by hash, so a test that ignores its seed shows up. */
 static int cmdStaged(const char *name, uint32_t first, uint32_t count) {
@@ -578,6 +689,9 @@ int main(int argc, char **argv) {
   else if (!strcmp(argv[1], "bands") && (argc == 6 || argc == 7))
     result = cmdBands(strtoul(argv[2], NULL, 0), strtoul(argv[3], NULL, 0), atoi(argv[4]), strtoul(argv[5], NULL, 0),
                       argc == 7 ? strtoul(argv[6], NULL, 0) : 0);
+  else if (!strcmp(argv[1], "2d") && (argc == 5 || argc == 6 || argc == 8))
+    result = cmd2D(strtoul(argv[2], NULL, 0), strtoul(argv[3], NULL, 0), strtoul(argv[4], NULL, 0), argc >= 6 && atoi(argv[5]),
+                   argc == 8 ? strtoul(argv[6], NULL, 0) : 0, argc == 8 ? strtoul(argv[7], NULL, 0) : 0);
   else if (!strcmp(argv[1], "replay") && argc == 3) result = cmdReplay(argv[2]);
   else if (!strcmp(argv[1], "status")) {
     uint32_t lost = 0, frames = 0, completed = 0;

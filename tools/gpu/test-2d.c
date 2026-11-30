@@ -4,12 +4,12 @@
  * and the memory around the surfaces included.
  *
  *   gcc -std=c99 -Wall -I libxenos -I XenosGPU/src -I tools/gpu -o test-2d tools/gpu/test-2d.c libxenos/xenos_2d.c \
- *       libxenos/xenos_cmd.c libxenos/xenos_state.c libxenos/xenos_shader.c libxenos/xenos_vertex_tests.c \
+ *       libxenos/xenos_2d_tests.c libxenos/xenos_cmd.c libxenos/xenos_state.c libxenos/xenos_shader.c libxenos/xenos_vertex_tests.c \
  *       libxenos/xenos_edram.c XenosGPU/src/XenosCommandCheck.c -lm
  */
 #include <stdio.h>
 #include "gpu-model.h"
-#include "xenos_2d.h"
+#include "xenos_2d_tests.h"
 #include "XenosCommandCheck.h"
 
 static unsigned gChecks, gFailures;
@@ -71,19 +71,8 @@ static void worldFree(World *w) {
   free(w->pixels[1]);
 }
 
-/* The CPU result into pixels (source read first, as a whole). */
 static void cpuApply(World *w, const Xenos2DOp *op, int dst, int src) {
-  uint32_t width = op->rect.right - op->rect.left, height = op->rect.bottom - op->rect.top;
-  uint32_t *source = malloc(width * height * 4);
-  for (uint32_t y = 0; y < height; y++)
-    for (uint32_t x = 0; x < width; x++)
-      source[y * width + x] = op->kind == XENOS_2D_COPY ? w->pixels[src][xenos_2d_word(&op->src, op->srcX + x, op->srcY + y)] : 0;
-  for (uint32_t y = 0; y < height; y++)
-    for (uint32_t x = 0; x < width; x++) {
-      uint32_t word = xenos_2d_word(&op->dst, op->rect.left + x, op->rect.top + y);
-      w->pixels[dst][word] = xenos_2d_reference(op, source[y * width + x], w->pixels[dst][word]);
-    }
-  free(source);
+  xenos_2d_cpu(op, w->pixels[dst], w->pixels[src]);
 }
 
 /* Records and runs the operation: all chunks in one batch, or one batch per chunk. Returns a problem or NULL. */
@@ -135,35 +124,6 @@ static int sameMemory(World *w) {
   return 1;
 }
 
-static Xenos2DOp randomOp(World *w, uint32_t *state, int *dst, int *src) {
-  Xenos2DOp op;
-  memset(&op, 0, sizeof op);
-  *dst = rnd(state) & 1;
-  *src = rnd(state) % 3 == 0 ? *dst : !*dst;
-  op.kind = rnd(state) % 2 ? XENOS_2D_COPY : XENOS_2D_FILL;
-  op.mode = (Xenos2DMode)(rnd(state) % 3);
-  op.dst = w->surface[*dst];
-  op.src = w->surface[*src];
-  op.color = rnd(state) ^ rnd(state) << 16;
-  uint32_t maxW = op.dst.width, maxH = op.dst.height;
-  if (op.kind == XENOS_2D_COPY) {
-    if (op.src.width < maxW) maxW = op.src.width;
-    if (op.src.height < maxH) maxH = op.src.height;
-  }
-  uint32_t width = 1 + rnd(state) % maxW, height = 1 + rnd(state) % maxH;
-  if (rnd(state) % 4 == 0) width = maxW;
-  if (rnd(state) % 4 == 0) height = maxH;
-  op.rect.left = rnd(state) % (op.dst.width - width + 1);
-  op.rect.top = rnd(state) % (op.dst.height - height + 1);
-  op.rect.right = op.rect.left + width;
-  op.rect.bottom = op.rect.top + height;
-  if (op.kind == XENOS_2D_COPY) {
-    op.srcX = rnd(state) % (op.src.width - width + 1);
-    op.srcY = rnd(state) % (op.src.height - height + 1);
-  }
-  return op;
-}
-
 static void randomTests(uint32_t seeds, uint32_t operations) {
   for (uint32_t seed = 1; seed <= seeds; seed++) {
     World w;
@@ -171,7 +131,8 @@ static void randomTests(uint32_t seeds, uint32_t operations) {
     worldInit(&w, 8 + rnd(&state) % 693, 8 + rnd(&state) % 300, 8 + rnd(&state) % 300, 8 + rnd(&state) % 400, seed);
     for (uint32_t n = 0; n < operations; n++) {
       int dst, src;
-      Xenos2DOp op = randomOp(&w, &state, &dst, &src);
+      Xenos2DOp op;
+      xenos_2d_random_op(w.surface, &state, n < 4 ? n + 1 : n == 4 ? XENOS_2D_SCROLLS : XENOS_2D_ANY, &op, &dst, &src);
       cpuApply(&w, &op, dst, src);
       const char *problem = gpuApply(&w, &op, n & 1);
       if (problem) {
