@@ -639,7 +639,7 @@ const XenosTest xenos_staged_tests[] = {
   { "mipmap", "Filtering", "Mip levels 0 and 1", "gpu-quad-batch-mipmap", xenos_build_Mipmap, xenos_verify_Mipmap },
   { "trilinear", "Filtering", "Trilinear", "gpu-quad-batch-trilinear", xenos_build_Trilinear, xenos_verify_Trilinear },
   { "anisotropic", "Filtering", "Anisotropic", "gpu-quad-batch-anisotropic", xenos_build_Aniso, xenos_verify_Aniso },
-  /* Not run on hardware yet (xenos_vertex_tests.c). */
+  /* xenos_vertex_tests.c */
   { "vertexcolor", "3D basics", "Vertex-colour triangle", "gpu-color-triangle", xenos_build_VertexColor,
     xenos_verify_VertexColor },
   { "depthtriangles", "Composition", "Depth", "gpu-depth-triangles", xenos_build_DepthTriangles,

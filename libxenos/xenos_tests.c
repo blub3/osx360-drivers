@@ -14,6 +14,7 @@
 
 #include "xenos_tests.h"
 #include "xenos_staged_tests.h"
+#include "xenos_vertex_tests.h"
 #include "XenosCommandCheck.h"
 
 enum {
@@ -318,6 +319,12 @@ const XenosTest xenos_tests[] = {
   { "mipmap", "Filtering", "Mip levels 0 and 1", "gpu-quad-batch-mipmap", xenos_build_Mipmap, xenos_verify_Mipmap },
   { "trilinear", "Filtering", "Trilinear", "gpu-quad-batch-trilinear", xenos_build_Trilinear, xenos_verify_Trilinear },
   { "anisotropic", "Filtering", "Anisotropic", "gpu-quad-batch-anisotropic", xenos_build_Aniso, xenos_verify_Aniso },
+  { "vertexcolor", "3D basics", "Vertex-colour triangle", "gpu-color-triangle", xenos_build_VertexColor,
+    xenos_verify_VertexColor },
+  { "depthtriangles", "Composition", "Depth", "gpu-depth-triangles", xenos_build_DepthTriangles,
+    xenos_verify_DepthTriangles },
+  { "alphatriangles", "Composition", "Alpha blending", "gpu-alpha-blend", xenos_build_AlphaTriangles,
+    xenos_verify_AlphaTriangles },
 };
 const uint32_t xenos_test_count = sizeof(xenos_tests) / sizeof(xenos_tests[0]);
 

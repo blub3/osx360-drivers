@@ -62,6 +62,18 @@
 					<string>2.2</string>
 					<key>Source</key>
 					<string>gpu-color-triangle</string>
+					<key>Name</key>
+					<string>vertexcolor</string>
+					<key>What</key>
+					<string>Each of the three corner points carries its own colour, and the GPU calculates the colour of every pixel in between. With seed 1 the corners are red (upper left), green (upper right) and blue (lower left), so the triangle shows a smooth colour gradient. The colours come with the corner points themselves, not from a texture, and a new pair of shader programs reads them.</string>
+					<key>Why</key>
+					<string>Gradients, shadows and lit 3D surfaces work this way: a program sets values only at the corners, and the GPU fills in the rest. Position, colour and later texture coordinates all travel in the same stream of corner data, so the test also proves that this format is read correctly.</string>
+					<key>Failure</key>
+					<string>One flat colour: the corner colours were not read. A gradient in the wrong direction or with swapped colours: the corner data is laid out differently from what the shader expects. Differences of more than one step: the in-between values are calculated differently. Yellow pixels are within the allowed difference.
+
+Measured on this console: the GPU is at most one step off, always on the low side. The older test allowed two.</string>
+					<key>Seed</key>
+					<string>Each seed gives three other corner colours. Seed 0 and 1 are red, green and blue.</string>
 				</dict>
 				<dict>
 					<key>Title</key>
@@ -101,6 +113,16 @@
 					<string>2.2</string>
 					<key>Source</key>
 					<string>gpu-depth-triangles</string>
+					<key>Name</key>
+					<string>depthtriangles</string>
+					<key>What</key>
+					<string>A near triangle and a far triangle overlap. The depth buffer stores, for each pixel, how far away the last drawn pixel was; a new pixel is drawn only if it is nearer. Here the near triangle (red with seed 1, upper left) must win in the overlap, even when the far one is drawn last. A second picture is checked too, without showing it: the far triangle is drawn again with the depth test off and must then cover the overlap.</string>
+					<key>Why</key>
+					<string>3D scenes are drawn in any order, and the depth buffer sorts out what hides what. Without it, whatever is drawn last would be on top.</string>
+					<key>Failure</key>
+					<string>The far triangle (blue with seed 1) on top in the overlap: the depth test had no effect. Both triangles missing: the depth range or the depth clear is wrong. If the main picture is right but the second one is not, the app shows the second one: then the depth test stayed on when it should be off.</string>
+					<key>Seed</key>
+					<string>Each seed gives other colours, other depths and another drawing order. Seed 0 and 1 are red in front of blue.</string>
 				</dict>
 				<dict>
 					<key>Title</key>
@@ -111,6 +133,16 @@
 					<string>2.2</string>
 					<key>Source</key>
 					<string>gpu-alpha-blend</string>
+					<key>Name</key>
+					<string>alphatriangles</string>
+					<key>What</key>
+					<string>An opaque triangle is drawn first, then a see-through one over it and over the background. The GPU mixes each see-through pixel with what is already there, in the share that its alpha value gives. With seed 1 a red triangle gets a quarter of blue on top: red and blue together turn into a red-purple, and the green background into a darker blue-green. A second picture is checked too, without showing it: the same triangle without blending, which must show its own colour and alpha.</string>
+					<key>Why</key>
+					<string>Shadows, menus, the Dock and translucent windows are drawn with it. Almost everything on the Mac OS X desktop that is not completely solid uses alpha blending.</string>
+					<key>Failure</key>
+					<string>The second triangle solid blue in the overlap: blending was off. No trace of it: it was lost. A wrong mix: the blend factors are wrong. Differences of more than one step: the rounding differs. Yellow pixels are within the allowed difference. If the main picture is right but the second one is not, the app shows the second one.</string>
+					<key>Seed</key>
+					<string>Each seed gives other colours and another share of the second colour. Seed 0 and 1 are red with a quarter of blue.</string>
 				</dict>
 				<dict>
 					<key>Title</key>
