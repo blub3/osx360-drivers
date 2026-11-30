@@ -12,3 +12,4 @@ Example and results: `docs/gpu-tiger-gl-stack.md`.
 - `xenos-capture.py`: reads the captures of `xenos-test capture` (info, command words, memory).
 - `gpu-model.h`: the GPU model for `test-bands.c` (drawing in bands) and `test-2d.c` (2D operations).
 - `test-bands.c`, `test-2d.c`, `test-capture.c`, `test-command-check.c`, `test-libxenos.c`, `test-staged.c`, `test-state-values.c`: host tests; the build line is in each file.
+- `window-bench.m`: how fast window moves, scrolling, redrawing and memory copies are in the desktop (phase 3, measuring first); Cocoa, no GPU client.
