@@ -68,11 +68,11 @@ def summary(pid, program, limit, entries):
         elif kind == 'R': results.setdefault(name, {}).setdefault(w[0], 0); results[name][w[0]] += 1
         elif kind == 'V': out.append('version %d.%d.%d, renderer 0x%x' % tuple(w))
         elif kind == 'I': out.append('renderer 0x%x flags 0x%x buffers 0x%x colour 0x%x depth 0x%x stencil 0x%x '
-                                     'video memory %d MB' % (w[1], w[2], w[3], w[4], w[6], w[7], w[12]))
+                                     'video memory %d bytes' % (w[1], w[2], w[3], w[4], w[6], w[7], w[12]))
         elif kind == 'A': out.append('attributes ' + ' '.join(str(x) for x in w))
         elif kind == 'F': out.append('%s: format renderer 0x%x flags 0x%x colour 0x%x depth 0x%x stencil 0x%x '
                                      'display mask 0x%x' % (name, w[1], w[2], w[4], w[6], w[7], w[12]))
-        elif kind == 'H': out.append('HYBRID ' + (name + ': %d formats, %d fit, stock result 0x%x' % tuple(w) if name == 'gldChoosePixelFormat' else name + ': video memory %d, now %d MB' % tuple(w)))
+        elif kind == 'H': out.append('HYBRID ' + (name + ': %d formats, %d fit, stock result 0x%x' % tuple(w) if name == 'gldChoosePixelFormat' else name + ': video memory %d, now %d bytes' % tuple(w)))
         elif kind == 'E': out.append('STOCK RENDERER NOT USABLE: ' + name)
     for name in sorted(set(calls) | set(counted)):
         out.append('%6d %s%s' % (max(calls.get(name, 0), counted.get(name, 0)), name, ''.join(

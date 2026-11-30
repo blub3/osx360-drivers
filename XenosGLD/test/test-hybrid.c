@@ -156,7 +156,7 @@ static void run(int allowed) {
     check(asked == (uint32_t)xenos_hybrid_stock_list, "asked with the stock list", asked);
     check(good.displayMask == 4, "mask set", good.displayMask);
     check(other.displayMask == 8, "own mask kept", other.displayMask);
-    check(videoMemory(0, 7) == 32, "32 MB", 0);
+    check(videoMemory(0, 7) == 32 * 1024 * 1024, "32 MB in bytes", 0);
     check(videoMemory(0x2719, 7) == 7, "no 32 MB in a refused record", 0);
     for (i = 0; i < 12; i++) {
       memcpy(changed, list, sizeof list);

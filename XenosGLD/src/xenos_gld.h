@@ -33,8 +33,8 @@ typedef struct {
   uint16_t unknown20[5];
   uint8_t unknown2a, unknown2b;
   uint32_t unknown2c;
-  uint32_t videoMemory;              /* MB; Quartz Extreme needs 16 */
-  uint32_t textureMemory;            /* MB */
+  uint32_t videoMemory;              /* bytes (CGL passes it through; CoreGraphics' check is >= 16, plain) */
+  uint32_t textureMemory;            /* bytes, as CGL passes it through */
 } XenosGLDRendererInfo;
 
 /* A list of them comes from gldChoosePixelFormat. */

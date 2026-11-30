@@ -10,7 +10,8 @@
 #include "xenos_gld.h"
 
 enum {
-  kXenosHybridVideoMemory = 32,          /* MB; CoreGraphics wants 16 */
+  kXenosHybridVideoMemory = 32 << 20,    /* bytes: CGL passes the field through as it is; CoreGraphics compares it
+                                            with the plain number 16, its transitions with bytes */
   kXenosHybridNodes = 16                 /* formats looked at */
 };
 

@@ -56,8 +56,8 @@ Mac OS X 10.4.11 (8S165) on the Xbox 360 Slim, profile `main6`, 2026-11-25. Read
 | `+0x20`–`+0x28` | five 16-bit fields (`+0x24` is 4 for the software renderer) | 0 except `+0x24` | 0 |
 | `+0x2a` | byte | 0 | 0 |
 | `+0x2c` | word | 0 | 0 |
-| `+0x30` | **video memory, MB** | **0** | from its kernel driver |
-| `+0x34` | texture memory, MB | 0 | from its kernel driver |
+| `+0x30` | **video memory, bytes** (corrected 2026-11-30: `CGLDescribeRenderer` returns it as it is) | **0** | from its kernel driver |
+| `+0x34` | texture memory, bytes | 0 | from its kernel driver |
 
 - **Where ATI gets the memory sizes:** it opens its accelerator with `IOServiceOpen` type 1 and calls scalar method 3, which returns three values; two of them go into `+0x30` and `+0x34`.
 - **Field names:** the buffer, colour, depth and stencil values match the public CGL mode bits (for example `0x8000` = ARGB8888, `0x4000` = RGB888, depth `0x1` = 0 bit).
@@ -84,7 +84,7 @@ Order of checks:
    - Xenos: met. XenonCoreGraphics publishes `IOAccelTypes` and `IOAccelIndex` on XenonFramebufferTest and sets `AccelCaps` = 1.
 2. **GL setup:** CoreGraphics (as root) initialises GL, then asks for a pixel format: Window (`80`), attributes 20, 21 and 22 = 8 (8-bit red, green, blue), depth size 0, stencil size 0.
 3. **Renderers:** CoreGraphics queries the renderers for the display.
-   - **The first record must report `+0x30` (video memory) ≥ `GLCompositorMinimumVRAM`.** Xenos: **not met**, 0 MB.
+   - **The first record must report `+0x30` (video memory, bytes) ≥ `GLCompositorMinimumVRAM`, compared as the plain number 16** (not shifted to bytes; a record of 16 *bytes* passes; seen: 32 bytes passed in steps 4.2b and 4.2c). Xenos: **not met**, 0.
 4. **Acceptance:** the renderer is accepted if either:
    - `isAccelUsable` is true **and** flag `0x1000` is set. `isAccelUsable` is true only with an `IOAGPDevice` among the accelerator's ancestors and no excluded instance. Xenos is an `IOPCIDevice`, so this path is closed.
    - **or** the display's `AccelCaps` is non-zero. Xenos: met. This is why the GPU branch sets `AccelCaps`.
@@ -116,7 +116,7 @@ The accelerator itself is looked up more often: `CGXAcceleratorForDisplayDevice`
 
 ## What this means for the plan
 
-- **Step 4.2** (hybrid GLD) must report a video memory size of at least 16 MB in `+0x30`, and later the real heap size from `XenosGPU`, as ATI does through its kernel driver. It should keep everything else from Apple's renderer, so that steps 2 and 5 still pass.
+- **Step 4.2** (hybrid GLD) must report a video memory size of at least 16 MB (in bytes) in `+0x30`, and later the real heap size from `XenosGPU`, as ATI does through its kernel driver. It should keep everything else from Apple's renderer, so that steps 2 and 5 still pass.
 - **First Quartz Extreme test:** a GLD that changes only `+0x30` is the smallest possible test of whether CoreGraphics then turns the compositor on. It needs only a WindowServer restart (R1), not a boot. Expected effect if it works: CoreGraphics draws the desktop through GL on Apple's software renderer, which may be slower than now until step 4.3 moves the work to the GPU.
 - **Still unknown:**
   - which GL calls the compositor makes once it is on;
@@ -171,4 +171,8 @@ What sets and clears the flag of 3 also depends on display configuration changes
 **Seen on the Xbox (2026-11-30, step 4.2b):** with conditions 1 and 2 met (the hybrid GLD), a transition request makes WindowServer create the context; it then asks `gldDestroyPixelFormat`, `gldCreateShared`, `gldCreateContext`, 32 `gldCreateTexture`, 2 `gldCreatePipelineProgram` and 1 `gldCreateVertexArray`, sets operation state 7 to 1, and refuses the transition with 1004. In WindowServer the stock formats come with display mask `0xffffffff` and flags `0x65d`.
 
 **The configured minimum (read 2026-11-30):** CoreGraphics loads `Configuration.plist` from its own framework once per process (`CGXCoreGraphicsConfiguration`); a file that cannot be read or parsed is logged ("Cannot read my configuration", "Cannot instantiate my configuration") and the built-in values are used, with 16 MB as the minimum, so a broken file does not stop WindowServer by this code. `updateGLVRAMFlag` shifts the number to bytes and compares it with the size of the framebuffer mapping (flag cleared if smaller). With 8 in the file and our 8,388,608 byte mapping the comparison passes (equal is enough); the size is below twice the minimum, so the next step is the accelerator lookup, whose result is always success, and with one display the flag `0x02000000` is set. Further conditions before that: the display's online and active bytes and its depth against 32. All of this is the code, not a run.
+
+**What a transition needs after that (read 2026-11-30, `CGXNewTransition`):** the display's context (condition 3), a window that intersects the display, and the memory: width times height of the part, times bytes per pixel, times a factor (2 plus up to three squared texture scales) must be below 0.85 times the video memory of the record divided by the number of displays in its mask. In bytes: a 112 x 72 window needs 64,512 to 161,280; the record's 32 (bytes) fail, 32 MB pass.
+
+**Seen on the Xbox (2026-11-30, step 4.2c, with 8 in the settings file and the hybrid reporting 32 *bytes*):** the public `CGDisplayUsesOpenGLAcceleration` says on (off before and after, and off with the same hybrid and the original file), so the aperture condition of 3 is real and the edited number passes it. The transition still returned 1004, with the same calls as before: by the code for the memory test above (the hybrid's number was meant as MB).
 

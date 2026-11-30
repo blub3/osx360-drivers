@@ -77,7 +77,7 @@ int main(int argc, char **argv) {
   printf("version %u: %u.%u.%u renderer 0x%x\n", (unsigned)version(&v[0], &v[1], &v[2], &v[3]), (unsigned)v[0],
          (unsigned)v[1], (unsigned)v[2], (unsigned)v[3]);
   memset(&record, 0, sizeof record);
-  printf("renderer info 0x%x: flags 0x%x colours 0x%x depths 0x%x stencils 0x%x video memory %u MB\n",
+  printf("renderer info 0x%x: flags 0x%x colours 0x%x depths 0x%x stencils 0x%x video memory %u bytes\n",
          (unsigned)info(&record, displayMask), (unsigned)record.flags, (unsigned)record.colorModes,
          (unsigned)record.depthModes, (unsigned)record.stencilModes, (unsigned)record.videoMemory);
   original = show("original", choose, destroy, compositor);
