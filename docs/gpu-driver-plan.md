@@ -42,7 +42,7 @@ States: `open`, `in progress`, `done`, `failed`, `skipped`. "By" is Claude or Ch
 | 1.4b Test window (`XenosTestBench`) | done | Claude | `e0bc1b0`, `ee04709`, `a377864`, `cacb4c0`, this commit | Test library app: every 2D and 3D test with an explanation, run or rerun any of them, history of past runs with their pictures |
 | 1.5 Hang recovery | done | Claude | `2b1dcd7`, `1816806`, this commit | Wait-forever batches refused (19/19); no false alarm in 10 min; injected hang detected in about 3 s and contained: CPU refresh (desktop and network keep working, audio choppy), `0xE00002ED` to clients, clean unload |
 | 1.6 Display: linear scanout or damage copy, flips, modes | done, load goal not met | Claude | `1cc7e62`, `3c02ee4`, `3a34e46`, this commit | No linear scanout through the known registers (`D1GRPH_CONTROL` bits 20–22 and `0x610C` do not hold); damage copy measured (idle GPU share 7.8%) and deferred by the owner; 720p/1080p switching works unchanged; page flips at 60/s, off by default, audio clean. A lower idle load was not reached |
-| 2.1 `libxenos` | open | | | |
+| 2.1 `libxenos` | done | Claude | this commit | State blocks, EDRAM allocator, shader loader, contexts with fences and deferred frees; host test 5.6 M checks with sanitizers, 7 of 7 breakages caught; 2,400 context runs of known streams on the Xbox, heap clean; state blocks not yet run on hardware (2.2) |
 | 2.2 Earlier milestones as user-space tests | open | | | |
 | 2.3 Host tools: PM4 decoder, shader tools, replay | open | | | |
 | 2.4 EDRAM manager, 1080p with depth | open | | | |
@@ -68,6 +68,28 @@ States: `open`, `in progress`, `done`, `failed`, `skipped`. "By" is Claude or Ch
 ## Log
 
 Newest first.
+
+- 2026-11-30, Claude: step 2.1 started (`libxenos`), while the owner is away for about an hour (Xbox and G5 on, displays off). No restart, kernel load, mode change, flips or sound in that time, and on the Xbox only command streams identical to ones already proven; everything new is checked on the host and staged for a run with the owner.
+  - **Design:** plain C99, in pieces that build on the host:
+    - `xenos_types.h`: `XenosBuffer` without IOKit, result codes, refusals.
+    - `xenos_state.h/.c`: state blocks (blend, depth, stencil, colour mask, scissor, depth viewport) with defaults and change-only emission. Register values follow ChatGPT's `XenosController` (`32d83c4`).
+    - `xenos_edram.h/.c`: first-fit allocator for EDRAM tiles (5,120 bytes, 80 x 16 pixels at 32 bits, 2,048 tiles). EDRAM contents are not kept between batches: the desktop present uses it in between. The 1080p tiling is 2.4.
+    - `xenos_shader.h/.c`: shader binaries (vertex or pixel, words, program control), checked locally before loading with `xenosCheckShader`, plus the display, texture and solid shaders.
+    - `xenos_context.h/.c`: command buffer slots (4 of 16 KiB), fences, waits, buffers with deferred free until their fence has completed, the state of the last refusal, the GPU-lost state, and an optional local pre-check with the kernel's own `XenosCommandCheck.c`. It talks to a backend table, so host tests use a fake GPU; `xenos_backend_tiger.c` connects it to `XenosGPU`.
+    - Existing files stay compatible; the test programs keep working.
+  - **Pass criteria 2.1:**
+    1. Host test `tools/gpu/test-libxenos`: state values equal ChatGPT's constants; only changes are emitted; every register it writes is accepted by the address check; EDRAM allocator: random allocations and frees, no overlap, full recovery; context: slot reuse waits for the fence, deferred frees release only after it, overflow, refusal, timeout and lost paths; wrap-around of the fence counter. No failures, and also none under the address and undefined-behaviour sanitizers.
+    2. `test-command-check` PASS as before; the existing tests' command words are byte-identical before and after (their hashes compared).
+    3. Xbox, with known streams only: `xenos-test run all --repeat 10` 60 of 60 with the new build; the same clear, triangle and texture streams driven through `XenosContext` 100 rounds with every pixel right, fences in order, heap at its start values afterwards and no hang or stall line.
+    4. XenosTestBench builds and runs against the new library (6 of 6).
+    5. The state blocks' hardware proof (blend, depth, stencil, scissor) is **not** part of 2.1: it is step 2.2 with the owner present.
+  - **Results (2026-11-30, kext `e53e00c7`, boot 06:19, owner away):**
+    1. `test-libxenos` PASS: 5,639,035 checks, 0 failures, with the address and undefined-behaviour sanitizers. Seven deliberate breakages of the library (deferred free ignoring the fence, slot reuse without waiting, unsigned fence comparison, release before the first batch, EDRAM merging, stencil depth function, change-only emission) were each caught. The first run had three failures, all from the fake GPU marking released buffers as used; the test was corrected, not the library.
+    2. `test-command-check` PASS; the 20 command streams of the existing tests (4 tests, 5 seeds) byte-identical before and after.
+    3. Xbox, known streams only: `run all --repeat 10` 60 of 60; `context` 12, 400 and 2,000 runs (4 batches in flight, deferred frees, local pre-check on) with every pixel right, 0 fences out of order, heap at its start value each time, no hang or stall line.
+    4. XenosTestBench built on the new library: Run all 6 of 6 (`3f2ee5a-dirty` build), app quit by itself.
+    5. State blocks, EDRAM allocator and shader loader have **not run on hardware** as such.
+  - **Not covered:** one thread per context; several contexts in one process were not tested; the lost state was tested with the fake GPU only.
 
 - 2026-11-30, Claude: step 1.6 part 3b, page flips (kernel change, off by default, needs a fresh boot).
   - **What it is for:** today the GPU resolves into the scanout buffer at its own 15 ms pace while it is displayed. Flips let it draw into a second buffer and switch at VBlank. **Limit:** Tiger draws into the linear framebuffer itself, unsynchronised, so a window can still tear where the GPU reads it half drawn; flips remove only the second tear. They matter more from phase 4 on, where the GPU draws the whole frame. Page flips also cost up to one frame of delay.

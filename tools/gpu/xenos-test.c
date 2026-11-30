@@ -7,6 +7,8 @@
  *                                            (all: the picture tests and the driver tests reuse, clients)
  *                                            draw, wait for the fence, check every pixel
  *   xenos-test reject                        batches the address check must refuse, then a clear
+ *   xenos-test context <rounds>               the picture tests through libxenos' XenosContext (step 2.1), four
+ *                                            batches in flight, pixels, fences and heap checked
  *   xenos-test status                        running, or lost after a GPU hang (step 1.5)
  *   xenos-test stress <rounds> [name...]     the tests (all or the named), rounds times, with fence and latency checks;
  *                                            run several at once to test the FIFO across processes
@@ -21,7 +23,8 @@
  *   gcc -std=c99 -Wall -arch ppc -mmacosx-version-min=10.4 -isysroot /Developer/SDKs/MacOSX10.4u.sdk \
  *       -I libxenos -I XenosGPU/src -framework IOKit -framework CoreFoundation -o xenos-test \
  *       tools/gpu/xenos-test.c libxenos/xenos_cmd.c libxenos/xenos_tests.c libxenos/xenos_client.c \
- *       libxenos/xenos_driver_tests.c
+ *       libxenos/xenos_driver_tests.c libxenos/xenos_state.c libxenos/xenos_edram.c libxenos/xenos_shader.c \
+ *       libxenos/xenos_context.c libxenos/xenos_backend_tiger.c XenosGPU/src/XenosCommandCheck.c
  */
 #include <CoreFoundation/CoreFoundation.h>
 #include <stdio.h>
@@ -32,6 +35,7 @@
 #include "xenos_client.h"
 #include "xenos_tests.h"
 #include "xenos_driver_tests.h"
+#include "xenos_backend_tiger.h"
 #include "XenosCommandCheck.h"
 
 static const char *kReasons[] = {
@@ -213,6 +217,74 @@ static int cmdReject(void) {
   return failures != 0;
 }
 
+/* Step 2.1: the same batches as "run", through XenosContext: recorded in its command slots, up to four in
+   flight, buffers released with a deferred free. */
+static int cmdContext(uint32_t rounds) {
+  static XenosContext context;
+  static XenosTestReport report;
+  struct { XenosBuffer buffer; uint32_t fence, seed, test; int used; } flight[4];
+  uint32_t heap, start = 0, allocations, largest, now_ = 0, failed = 0, runs = 0, outOfOrder = 0, last = 0;
+  XenosBackend backend;
+  XenosResult result;
+  memset(flight, 0, sizeof flight);
+  xenos_heap(&gClient, &heap, &start, &allocations, &largest);
+  xenos_backend_tiger(&backend, &gClient);
+  if ((result = xenos_context_init(&context, &backend)) != XENOS_OK) {
+    printf("context init: %s\n", xenos_result_name(result));
+    return 1;
+  }
+  xenos_context_precheck(&context, 1920, 1080);
+  for (uint32_t n = 0; n < rounds * xenos_test_count + 4 && failed < 20; n++) {
+    uint32_t slot = n % 4;
+    if (flight[slot].used) {
+      const XenosTest *test = &xenos_tests[flight[slot].test];
+      XenosTestMemory memory = { flight[slot].buffer.gpu, flight[slot].buffer.cpu };
+      result = xenos_context_wait(&context, flight[slot].fence, 2000);
+      memset(&report, 0, sizeof report);
+      int ok = result == XENOS_OK && test->verify(&memory, flight[slot].seed, &report);
+      runs++;
+      if (!ok) {
+        failed++;
+        printf("%-10s FAIL seed %u fence %u: %s, %u mismatches\n", test->name, flight[slot].seed, flight[slot].fence,
+               xenos_result_name(result), report.mismatches);
+      }
+      flight[slot].used = 0;
+      if ((result = xenos_buffer_release(&context, &flight[slot].buffer)) != XENOS_OK) {
+        printf("release: %s\n", xenos_result_name(result));
+        failed++;
+      }
+    }
+    if (n >= rounds * xenos_test_count) continue;
+    uint32_t t = n % xenos_test_count, seed = n / xenos_test_count;
+    XenosCmd *cmd;
+    if ((result = xenos_buffer_create(&context, XENOS_TEST_MEMORY, &flight[slot].buffer)) != XENOS_OK ||
+        (cmd = xenos_begin(&context)) == NULL) {
+      printf("begin: %s\n", xenos_result_name(context.lastError));
+      failed++;
+      break;
+    }
+    XenosTestMemory memory = { flight[slot].buffer.gpu, flight[slot].buffer.cpu };
+    xenos_test_prepare(&memory);
+    xenos_tests[t].build(&memory, seed, cmd);
+    if ((result = xenos_submit_batch(&context, &flight[slot].fence)) != XENOS_OK) {
+      printf("submit: %s (reason %u %s)\n", xenos_result_name(result), context.refusal.reason,
+             reasonName(context.refusal.reason));
+      failed++;
+      break;
+    }
+    if (last != 0 && (int32_t)(flight[slot].fence - last) <= 0) outOfOrder++;
+    last = flight[slot].fence;
+    flight[slot].seed = seed;
+    flight[slot].test = t;
+    flight[slot].used = 1;
+  }
+  result = xenos_context_destroy(&context);
+  xenos_heap(&gClient, &heap, &now_, &allocations, &largest);
+  printf("context: %u runs, %u failed, %u fences out of order, destroy %s, heap %s\n", runs, failed, outOfOrder,
+         xenos_result_name(result), now_ == start ? "back at its start value" : "NOT back at its start value");
+  return failed != 0 || outOfOrder != 0 || result != XENOS_OK || now_ != start || runs != rounds * xenos_test_count;
+}
+
 static int selected(int argc, char **argv, int first, const char *name) {
   if (argc <= first) return 1;
   for (int i = first; i < argc; i++)
@@ -276,6 +348,7 @@ int main(int argc, char **argv) {
   if (!strcmp(argv[1], "run")) result = cmdRun(argc, argv);
   else if (!strcmp(argv[1], "reject")) result = cmdReject();
   else if (!strcmp(argv[1], "stress") && argc > 2) result = cmdStress(strtoul(argv[2], NULL, 0), argc, argv);
+  else if (!strcmp(argv[1], "context") && argc > 2) result = cmdContext(strtoul(argv[2], NULL, 0));
   else if (!strcmp(argv[1], "status")) {
     uint32_t lost = 0, frames = 0, completed = 0;
     kr = xenos_status(&gClient, &lost, &frames, &completed);

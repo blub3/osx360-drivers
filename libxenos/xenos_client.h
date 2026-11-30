@@ -9,16 +9,13 @@
 
 #include <stdint.h>
 #include <IOKit/IOKitLib.h>
+#include "xenos_types.h"
 
 typedef struct {
   io_connect_t connection;
   volatile uint32_t *fence;          /* fence page, read-only: word 0 = last completed sequence */
 } XenosClient;
 
-typedef struct {
-  uint32_t handle, gpu, size;
-  volatile uint32_t *cpu;            /* uncached mapping */
-} XenosBuffer;
 
 kern_return_t xenos_open(XenosClient *client);
 void xenos_close(XenosClient *client);

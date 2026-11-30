@@ -12,9 +12,11 @@ INCLUDES="-I $ROOT/libxenos -I $ROOT/XenosGPU/src -I $ROOT/XenosTestBench/src"
 OBJ="$OUT/XenosTestBench.build"
 rm -rf "$APP" "$OBJ"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources" "$OBJ"
-for f in xenos_cmd xenos_tests xenos_client xenos_driver_tests; do
+for f in xenos_cmd xenos_tests xenos_client xenos_driver_tests xenos_state xenos_edram xenos_shader xenos_context \
+  xenos_backend_tiger; do
   gcc $FLAGS -std=c99 $INCLUDES -c "$ROOT/libxenos/$f.c" -o "$OBJ/$f.o"
 done
+gcc $FLAGS -std=c99 $INCLUDES -c "$ROOT/XenosGPU/src/XenosCommandCheck.c" -o "$OBJ/XenosCommandCheck.o"
 for f in main XTBController XTBPixelView; do
   gcc $FLAGS -std=gnu99 $INCLUDES -DXTB_COMMIT="\"$COMMIT\"" -c "$ROOT/XenosTestBench/src/$f.m" -o "$OBJ/$f.o"
 done
