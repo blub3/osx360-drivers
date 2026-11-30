@@ -33,7 +33,8 @@ Mac OS X 10.4.11 (8S165) on the Xbox 360 Slim, profile `main6`, 2026-11-25. Read
 
 ### How GLEngine loads a GLD (`glepLoadRenderers`, `glepPluginConnect`, `glepValidatePlugin`)
 
-- Hardware GLDs come first, from each display's `IOGLBundleName`: `/System/Library/Extensions/NAME.bundle/Contents/MacOS/NAME`. The same name on several displays is loaded once, with one display-mask bit each. Then come `GLDriver*` and `GLRendererFloat*` from the OpenGL framework's `Resources` (or `GL_RESOURCES`), with the mask of all displays.
+- Hardware GLDs come first, from the `IOGLBundleName` of each display's **accelerator**, not of the framebuffer (corrected 2026-11-30: `OpenGL` collects the accelerators that `IOAccelFindAccelerator` finds, and GLEngine reads the property from those): `/System/Library/Extensions/NAME.bundle/Contents/MacOS/NAME`. The same name on several displays is loaded once, with one display-mask bit each. Then come `GLDriver*` and `GLRendererFloat*` from the OpenGL framework's `Resources` (or `GL_RESOURCES`), with the mask of all displays.
+- `IOAccelFindAccelerator` (IOKit 10.4.11, disassembly): the framebuffer's `IOAccelTypes` is a string, the registry path of a service; that service must be of class `IOAccelerator` or a subclass, otherwise it fails; `IOAccelIndex` is an optional number. The only users found among the frameworks checked (CoreGraphics, OpenGL, QuartzCore, QuickTime, CoreVideo, AppKit, HIToolbox) are CoreGraphics and OpenGL.
 - Loading is `NSCreateObjectFileImageFromFile` and `NSLinkModule` (option 2, private).
 - `gldInitializeLibrary` is looked up and called first with five arguments (the third is the display mask), its result ignored. Then `gldGetVersion`: it must return non-zero and 2, 4, 11.
 - The fourth value of `gldGetVersion`, `& 0xff00`, is the GLD's ID. A GLD with an ID that another loaded GLD has is rejected. Apple's software renderer is `0x200`, `GLRendererFloat` is looked for as `0x400` or `0x500`.
