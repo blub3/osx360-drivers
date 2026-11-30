@@ -69,6 +69,16 @@ States: `open`, `in progress`, `done`, `failed`, `skipped`. "By" is Claude or Ch
 
 Newest first.
 
+- 2026-11-30, Claude: step 1.6 part 3 started, in two parts: 3a mode switching with `XenosGPU` loaded (user space only, first), 3b page flips at VBlank (kernel change, needs a boot).
+  - **Found in the code:** XenonFramebufferTest keeps the 1920-pixel stride in both modes; 720p scans out the top-left 1280 × 720 of the same surface (`0x6138` and the viewport change). `XenosGPU` redraws all of 1920 × 1080 in any mode. So the switch may work unchanged, at 720p with 56% of the redraw off screen. This corrects the entry above, which expected a kernel change. Each switch also re-sends the HDMI and PCM setup, so the audio is checked.
+  - **Tool `xenos-mode`:** `list`; `test W H SECONDS` switches with `CGDisplaySwitchToMode` and back. The switch belongs to the process, so Tiger should restore the mode when it exits, also after a crash (to be checked in 4).
+  - **Criteria 3a (fixed before the run):**
+    1. `XenosGPU` presenting; `test 1280 720 20`: the owner sees a correct, complete 720p desktop (menu bar, Dock, pointer), not a cropped, stretched or torn one, and afterwards the 1080p desktop as before.
+    2. While at 720p: `xenos-test run all` 6 of 6; afterwards 6 of 6 again, no `GPU hang` or stall line, frames rising, Ethernet md5 match.
+    3. Audio: a sentence of about 10 s at 720p and another at 1080p afterwards, heard by the owner (the first second may be lost, a known fault).
+    4. A second run killed with `kill -9` at 720p: Tiger returns to 1080p by itself within 10 s.
+    5. Then 5 switches there and back without a fault.
+
 - 2026-11-30, Claude: step 1.6 part 2 started (damage copy), with measurements first. User space only; nothing is changed in the driver yet.
   - **Questions:** (1) how much GPU time the full-screen present costs on an idle desktop, so whether copying less is worth anything; (2) whether a program can learn which areas changed. Candidate: CoreGraphics' screen refresh callback (`CGRegisterScreenRefreshCallback`) in the owner's session, which would pass rectangles to XenosGPU.
   - **Tool `xenos-damage`:** samples `RBBM_STATUS` bit 31 (`GUI_ACTIVE`) through the debug client while the desktop presents; logs the refresh rectangles; twice a second hashes the linear framebuffer in 32 × 32 tiles (through `CGDisplayBaseAddress`, reads only) and checks that each changed tile lies in a rectangle reported around that time.
