@@ -252,9 +252,10 @@ static int waitHeld(void) {
 /* ---- the run ---- */
 
 static int portGiven(mach_port_t port) {
-  mach_port_t list[1];
+  mach_port_t list[3];                  /* all three: with an empty list Tiger keeps the old ones */
   list[0] = port;
-  return mach_ports_register(mach_task_self(), port ? list : NULL, port ? 1 : 0);
+  list[1] = list[2] = MACH_PORT_NULL;
+  return mach_ports_register(mach_task_self(), list, 3);
 }
 
 static void refusals(io_connect_t c) {  /* everything that is neither ID nor shape */
@@ -353,7 +354,7 @@ static void go(io_service_t a, int accept) {
   expect("give the port to a child", portGiven(c), 0);
   pid = child("--child-port");
   expect("child: owner's port refused", finish(pid), 0);
-  portGiven(MACH_PORT_NULL);
+  expect("take it back", portGiven(MACH_PORT_NULL), 0);
   expect("the owner is still served", sendShape(c, &shapes[0]), accept ? 0 : UNSUPPORTED);
   destroy("destroy", c);
 
@@ -408,7 +409,7 @@ static int selfTest(void) {
   expect("give the port to a child", portGiven(port), 0);
   pid = child("--child-look");
   expect("child: the port came through", finish(pid), 0);
-  portGiven(MACH_PORT_NULL);
+  expect("take it back", portGiven(MACH_PORT_NULL), 0);
   pid = child("--child-look");
   expect("child: and no longer does", finish(pid), 3);
   pid = child("--child-sleep");
