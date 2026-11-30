@@ -69,7 +69,7 @@ States: `open`, `in progress`, `done`, `failed`, `skipped`. "By" is Claude or Ch
 
 Newest first.
 
-- 2026-11-30, Claude: step 4.1b, part 2a, second half (the owner's "Yes, run it", 17:41:49 to 17:44): **pass; nothing loaded, nothing published.**
+- 2026-11-30, Claude: step 4.1b, part 2a, second half (the owner's "Yes, run it", 17:41:49 to 17:43:28): **pass; nothing loaded, nothing published.**
   - **Installed:** `XenosAccel.kext` (binary `12a9b1f3…`) in `/Library/OSX360Dev` (root:wheel) and `accel-probe` (`5d426ed3…`) in the home folder.
   - **State to return to (probe, read-only):** `XenonFramebufferTest` has no `IOAccelTypes`, `IOAccelIndex`, `IOAccelRevision` or `IOGLBundleName`; `IOAccelFindAccelerator` answers `0xe00002bc`, no accelerator. Four runs (one of them after the link check) with `--keys` (18 property names with hashes) are identical.
   - **Link check:** `kextload -n -t` says the extension is valid, which checks the bundle more than the link. `kextload -t` with `-s` (writes the symbol files, loads nothing) and the addresses of the loaded IOPCIFamily and IOGraphicsFamily and a pretend address for ours linked it against the running kernel: symbol files for all dependencies and for `XenosAccel` written, no undefined symbol. Several attempts before it failed on kextload's options (`-n` alone asked for addresses, `-A` has none for a kext that is not loaded and cannot be combined with `-a`); nothing was loaded by any of them. The symbol files are removed.
