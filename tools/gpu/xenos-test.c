@@ -12,6 +12,7 @@
  *   xenos-test replay FILE                  runs a captured batch again and compares the memory after
  *   xenos-test bands WIDTH HEIGHT DEPTH SEED [BANDS]   a scene of rectangles drawn in bands, every pixel compared
  *   xenos-test 2d SEED OPERATIONS WHICH [SEPARATE [W H]]   random 2D operations compared with the CPU
+ *   xenos-test formats 8888|565|1555 [ORDER]            how the GPU reads a pixel format
  *                                            batched tests that have not run on hardware through this code yet
  *                                            (step 2.2): only with the owner present, a hang costs the boot
  *   xenos-test context <rounds>               the picture tests through libxenos' XenosContext (step 2.1), four
@@ -31,7 +32,7 @@
  *   gcc -std=c99 -Wall -arch ppc -mmacosx-version-min=10.4 -isysroot /Developer/SDKs/MacOSX10.4u.sdk \
  *       -I libxenos -I XenosGPU/src -framework IOKit -framework CoreFoundation -o xenos-test \
  *       tools/gpu/xenos-test.c libxenos/xenos_cmd.c libxenos/xenos_tests.c libxenos/xenos_client.c \
- *       libxenos/xenos_driver_tests.c libxenos/xenos_staged_tests.c libxenos/xenos_vertex_tests.c libxenos/xenos_quad_tests.c libxenos/xenos_capture.c libxenos/xenos_bands.c libxenos/xenos_band_tests.c libxenos/xenos_2d.c libxenos/xenos_2d_tests.c libxenos/xenos_state.c libxenos/xenos_edram.c libxenos/xenos_shader.c \
+ *       libxenos/xenos_driver_tests.c libxenos/xenos_staged_tests.c libxenos/xenos_vertex_tests.c libxenos/xenos_quad_tests.c libxenos/xenos_capture.c libxenos/xenos_bands.c libxenos/xenos_band_tests.c libxenos/xenos_2d.c libxenos/xenos_2d_tests.c libxenos/xenos_formats.c libxenos/xenos_state.c libxenos/xenos_edram.c libxenos/xenos_shader.c \
  *       libxenos/xenos_context.c libxenos/xenos_backend_tiger.c XenosGPU/src/XenosCommandCheck.c
  */
 #include <CoreFoundation/CoreFoundation.h>
@@ -48,6 +49,7 @@
 #include "xenos_capture.h"
 #include "xenos_band_tests.h"
 #include "xenos_2d_tests.h"
+#include "xenos_formats.h"
 #include "XenosCommandCheck.h"
 
 static const char *kReasons[] = {
@@ -522,6 +524,69 @@ static int cmd2D(uint32_t seed, uint32_t operations, uint32_t which, int separat
   return failed;
 }
 
+/* Step 2.5 part 2: formats NAME [ORDER] draws a texture of NAME (8888, 565, 1555) with every byte order and every assignment of
+   its components to the colour channels and compares with the CPU conversion (xenos_formats.h). */
+static int cmdFormats(const char *name, uint32_t order) {
+  static const char *names[XENOS_PROBE_KINDS] = { "8888", "565", "1555" };
+  uint32_t kind = 0, combos = 0, runs = 0;
+  while (kind < XENOS_PROBE_KINDS && strcmp(names[kind], name)) kind++;
+  if (kind == XENOS_PROBE_KINDS) return 2;
+  XenosBuffer buffer;
+  kern_return_t kr = xenos_alloc(&gClient, XENOS_PROBE_BYTES, &buffer);
+  if (kr != KERN_SUCCESS) {
+    printf("formats: allocate: 0x%08x\n", kr);
+    return 1;
+  }
+  XenosProbeMemory memory = { buffer.gpu, buffer.cpu };
+  uint32_t found = 0, failed = 0, best = 0, bestEndian = 0, bestSwizzle[4] = { 0, 0, 0, 0 };
+  int bestVersion = 0;
+  xenos_probe_write(&memory, kind, order);
+  for (uint32_t endian = 0; endian < 4 && !failed; endian++)
+    for (uint32_t r = 0; r < 4 && !failed; r++)
+      for (uint32_t g = 0; g < 4 && !failed; g++)
+        for (uint32_t b = 0; b < 4 && !failed; b++) {
+          if (r == g || g == b || r == b) continue;
+          uint32_t swizzle[4] = { r, g, b, kind == XENOS_PROBE_8888 ? 6 - r - g - b : 5 };   /* the fourth, or one */
+          uint32_t sequence = 0, reason = 0, word = 0, completed = 0, elapsed = 0;
+          XenosCmd cmd;
+          xenos_cmd_init(&cmd, (uint32_t *)(buffer.cpu + XENOS_PROBE_COMMANDS / 4), XENOS_PROBE_COMMAND_WORDS);
+          for (uint32_t i = 0; i < XENOS_PROBE_PIXELS; i += 64) buffer.cpu[xenos_probe_result_word(i)] = 0xa5a5a5a5u;
+          uint32_t count = xenos_probe_build(&memory, kind, endian, swizzle, &cmd);
+          kr = count ? xenos_submit(&gClient, &buffer, XENOS_PROBE_COMMANDS, count, &sequence, &reason, &word) : KERN_FAILURE;
+          if (kr == KERN_SUCCESS) kr = xenos_wait(&gClient, sequence, 2000, &completed, &elapsed);
+          combos++;
+          if (kr != KERN_SUCCESS) {
+            printf("formats: submit or wait 0x%08x (reason %u %s)\n", kr, reason, reasonName(reason));
+            failed = 1;
+            break;
+          }
+          runs++;
+          for (int version = 0; version < (kind == XENOS_PROBE_8888 ? 1 : 2); version++) {
+            uint32_t equal = 0;
+            for (uint32_t i = 0; i < XENOS_PROBE_PIXELS; i++)
+              equal += buffer.cpu[xenos_probe_result_word(i)] == xenos_probe_convert(kind, xenos_probe_value(kind, order, i), version);
+            if (equal > best) {
+              best = equal;
+              bestEndian = endian;
+              bestVersion = version;
+              for (int k = 0; k < 4; k++) bestSwizzle[k] = swizzle[k];
+            }
+            if (equal == XENOS_PROBE_PIXELS) {
+              found++;
+              printf("formats: %s order %u: endian %u, R G B A from components %u %u %u %u, %s: all %u equal\n", name, order, endian,
+                     swizzle[0], swizzle[1], swizzle[2], swizzle[3], version ? "bits repeated" : "rounded", equal);
+            }
+          }
+        }
+  noteFence();
+  if (!failed)
+    printf("formats: %s order %u: %u batches, %u complete matches, best %u of %u (endian %u, components %u %u %u %u, %s)\n", name, order, runs, found,
+           best, XENOS_PROBE_PIXELS, bestEndian, bestSwizzle[0], bestSwizzle[1], bestSwizzle[2], bestSwizzle[3],
+           bestVersion ? "bits repeated" : "rounded");
+  xenos_free(&gClient, &buffer);
+  return failed || found == 0;
+}
+
 /* Step 2.2: the staged tests over seeds first to first + count - 1; stops at the first failure. Different
    pictures are counted by hash, so a test that ignores its seed shows up. */
 static int cmdStaged(const char *name, uint32_t first, uint32_t count) {
@@ -695,6 +760,8 @@ int main(int argc, char **argv) {
   else if (!strcmp(argv[1], "2d") && (argc == 5 || argc == 6 || argc == 8))
     result = cmd2D(strtoul(argv[2], NULL, 0), strtoul(argv[3], NULL, 0), strtoul(argv[4], NULL, 0), argc >= 6 && atoi(argv[5]),
                    argc == 8 ? strtoul(argv[6], NULL, 0) : 0, argc == 8 ? strtoul(argv[7], NULL, 0) : 0);
+  else if (!strcmp(argv[1], "formats") && (argc == 3 || argc == 4))
+    result = cmdFormats(argv[2], argc == 4 ? strtoul(argv[3], NULL, 0) : 0);
   else if (!strcmp(argv[1], "replay") && argc == 3) result = cmdReplay(argv[2]);
   else if (!strcmp(argv[1], "status")) {
     uint32_t lost = 0, frames = 0, completed = 0;
