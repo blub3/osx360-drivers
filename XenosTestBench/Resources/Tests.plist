@@ -214,6 +214,18 @@ ChatGPT's version of this test draws the first square with a list of corner numb
 					<string>2.2</string>
 					<key>Source</key>
 					<string>gpu-user-quad (kXenosQuadSubmit)</string>
+					<key>Name</key>
+					<string>appquad</string>
+					<key>What</key>
+					<string>The app writes a small texture of coloured blocks into GPU memory, asks the driver to draw one square with it, waits, and reads the picture back. The square covers 16 by 16 pixels and shows the 16 by 16 texture, one texel per pixel.</string>
+					<key>Why</key>
+					<string>This is the whole way a program uses the GPU: data into memory, commands to the driver, a picture back. The rest of the graphics driver does the same thing with more kinds of data.</string>
+					<key>Failure</key>
+					<string>No square: the draw did not happen. The square in the wrong place: the corner positions were wrong. Wrong colours or shuffled blocks: the texture was laid out or read differently from what we assume. Every pixel must be exactly right here.
+
+ChatGPT's kernel driver had its own method for this test and built the GPU commands itself. Here the app builds the commands and the driver checks them before the GPU runs them.</string>
+					<key>Seed</key>
+					<string>The seed chooses one of two textures. Seed 0 and 1 use the first.</string>
 				</dict>
 				<dict>
 					<key>Title</key>
@@ -224,6 +236,18 @@ ChatGPT's version of this test draws the first square with a list of corner numb
 					<string>2.2</string>
 					<key>Source</key>
 					<string>gpu-quad-upload (kXenosQuadUpload)</string>
+					<key>Name</key>
+					<string>appupload</string>
+					<key>What</key>
+					<string>The app writes a 16 by 16 texture of random colours into GPU memory, draws it on a square, and checks that every one of the 256 colours arrives on the screen side unchanged, in the right place. Random colours make any mix-up visible.</string>
+					<key>Why</key>
+					<string>Every picture, icon, letter and video frame that the GPU shows is a texture that a program wrote. Wrong colours or a single shifted byte would show up as garbage everywhere.</string>
+					<key>Failure</key>
+					<string>Single wrong pixels: some data did not arrive. The whole picture scrambled in blocks: the tiled memory layout is wrong. Red and blue swapped: the colour order is wrong. Every pixel must be exactly right here.
+
+ChatGPT's kernel driver had its own method for this test and built the GPU commands itself. Here the app builds the commands and the driver checks them before the GPU runs them.</string>
+					<key>Seed</key>
+					<string>Each seed gives another random texture.</string>
 				</dict>
 				<dict>
 					<key>Title</key>
@@ -234,6 +258,18 @@ ChatGPT's version of this test draws the first square with a list of corner numb
 					<string>2.2</string>
 					<key>Source</key>
 					<string>gpu-quad-geometry (kXenosQuadUploadGeometry)</string>
+					<key>Name</key>
+					<string>appgeometry</string>
+					<key>What</key>
+					<string>The app also chooses the shape: where the square's corners lie, which part of the texture it shows, and whether it is mirrored. With seed 1 the square is wide, stretched to twice the width, and shows the texture mirrored left to right. The GPU must map each pixel to the right texel.</string>
+					<key>Why</key>
+					<string>Windows, images and sprites are all rectangles with a part of a texture on them, stretched or flipped as needed. This test covers the arithmetic for all of it.</string>
+					<key>Failure</key>
+					<string>The right texture in the wrong place: the corner positions are wrong. Mirrored or shifted contents: the texture coordinates are wrong. A half-texel shift shows as rows or columns of wrong pixels. Every pixel must be exactly right here.
+
+ChatGPT's kernel driver had its own method for this test and built the GPU commands itself. Here the app builds the commands and the driver checks them before the GPU runs them.</string>
+					<key>Seed</key>
+					<string>Each seed gives another rectangle, another part of the texture, another scale of 1, 2 or 4 in each direction, and another mirroring.</string>
 				</dict>
 				<dict>
 					<key>Title</key>
@@ -244,6 +280,18 @@ ChatGPT's version of this test draws the first square with a list of corner numb
 					<string>2.2</string>
 					<key>Source</key>
 					<string>gpu-quad-rotate (kXenosQuadUploadRotated)</string>
+					<key>Name</key>
+					<string>approtate</string>
+					<key>What</key>
+					<string>The square is turned by 45 degrees, so its corners no longer line up with the pixel grid. With seed 1 it is the diamond you see, drawn with a mirrored part of the texture. The GPU works out which pixels lie inside and which texel each of them shows.</string>
+					<key>Why</key>
+					<string>Rotated windows, the Exposé and Dock animations, and 3D in general need shapes that are not straight up and down.</string>
+					<key>Failure</key>
+					<string>A diamond with ragged or missing edges: the rule for which pixels belong to the shape differs. Right shape but wrong pixels inside: the texture coordinates are not turned correctly. Every pixel must be exactly right here.
+
+ChatGPT's kernel driver had its own method for this test and built the GPU commands itself. Here the app builds the commands and the driver checks them before the GPU runs them.</string>
+					<key>Seed</key>
+					<string>Each seed gives another size, scale, texture part, mirroring and position, turned to the left or the right.</string>
 				</dict>
 				<dict>
 					<key>Title</key>
@@ -254,6 +302,18 @@ ChatGPT's version of this test draws the first square with a list of corner numb
 					<string>2.2</string>
 					<key>Source</key>
 					<string>gpu-quad-batch (kXenosQuadUploadBatch)</string>
+					<key>Name</key>
+					<string>appbatch</string>
+					<key>What</key>
+					<string>One command buffer contains two draws. With seed 1 the second square, drawn at twice the size with a part of its texture, overlaps the first and covers it there. The order of the two draws decides what is on top.</string>
+					<key>Why</key>
+					<string>Real programs send many draws at once, because one driver call per draw is slow. The GPU has to execute them in the order in which they were written.</string>
+					<key>Failure</key>
+					<string>Only one square: a draw was lost. The wrong square on top in the overlap: the order was not kept. Every pixel must be exactly right here.
+
+ChatGPT's kernel driver had its own method for this test and built the GPU commands itself. Here the app builds the commands and the driver checks them before the GPU runs them.</string>
+					<key>Seed</key>
+					<string>Each seed gives another layout, overlapping, apart or with a turned square, and another order. Seed 0 and 1 overlap as described.</string>
 				</dict>
 			</array>
 		</dict>

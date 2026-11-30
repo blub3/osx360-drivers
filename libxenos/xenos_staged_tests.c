@@ -650,7 +650,7 @@ const XenosTest xenos_staged_tests[] = {
   { "texturepass", "Composition", "Render to texture", "gpu-render-texture", xenos_build_TexturePass,
     xenos_verify_TexturePass },
   { "overlap", "Composition", "Overlapping textures", "gpu-texture-composite", xenos_build_Overlap, xenos_verify_Overlap },
-  /* xenos_quad_tests.c, not run on hardware yet. */
+  /* xenos_quad_tests.c */
   { "appquad", "App submission", "Textured quad", "gpu-user-quad", xenos_build_AppQuad, xenos_verify_AppQuad },
   { "appupload", "App submission", "Texture upload", "gpu-quad-upload", xenos_build_AppUpload, xenos_verify_AppUpload },
   { "appgeometry", "App submission", "Vertex and UV upload", "gpu-quad-geometry", xenos_build_AppGeometry,

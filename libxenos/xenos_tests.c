@@ -15,6 +15,7 @@
 #include "xenos_tests.h"
 #include "xenos_staged_tests.h"
 #include "xenos_vertex_tests.h"
+#include "xenos_quad_tests.h"
 #include "XenosCommandCheck.h"
 
 enum {
@@ -328,6 +329,13 @@ const XenosTest xenos_tests[] = {
   { "texturepass", "Composition", "Render to texture", "gpu-render-texture", xenos_build_TexturePass,
     xenos_verify_TexturePass },
   { "overlap", "Composition", "Overlapping textures", "gpu-texture-composite", xenos_build_Overlap, xenos_verify_Overlap },
+  { "appquad", "App submission", "Textured quad", "gpu-user-quad", xenos_build_AppQuad, xenos_verify_AppQuad },
+  { "appupload", "App submission", "Texture upload", "gpu-quad-upload", xenos_build_AppUpload, xenos_verify_AppUpload },
+  { "appgeometry", "App submission", "Vertex and UV upload", "gpu-quad-geometry", xenos_build_AppGeometry,
+    xenos_verify_AppGeometry },
+  { "approtate", "App submission", "Rotation", "gpu-quad-rotate", xenos_build_AppRotate, xenos_verify_AppRotate },
+  { "appbatch", "App submission", "Two quads in one submission", "gpu-quad-batch", xenos_build_AppBatch,
+    xenos_verify_AppBatch },
 };
 const uint32_t xenos_test_count = sizeof(xenos_tests) / sizeof(xenos_tests[0]);
 
