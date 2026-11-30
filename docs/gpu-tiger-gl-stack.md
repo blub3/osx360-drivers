@@ -110,7 +110,7 @@ Order of checks:
 
 So `AccelCaps` and 16 MB are not enough for Quartz Extreme on the Xbox: ordinary updates also need a 2D plug-in that opens and `IOAccelRevision` above 1 on the framebuffer. ChatGPT's boot with a working blit engine (`gpufbblitbeam`) had no `IOAccelRevision`.
 
-The accelerator itself is looked up more often: `CGXAcceleratorForDisplayDevice` is called for every display in every `CGXUpdateDisplay` (and at mode changes and for surfaces), and it calls `IOAccelFindAccelerator` again as long as it has found none. **A running WindowServer therefore picks an accelerator up with the next screen update after it was published, and then keeps it** (the io_service reference is expected to make a `kextunload` of it fail until WindowServer ends; not seen yet).
+The accelerator itself is looked up more often: `CGXAcceleratorForDisplayDevice` is called for every display in every `CGXUpdateDisplay` (and at mode changes and for surfaces), and it calls `IOAccelFindAccelerator` again as long as it has found none. **A running WindowServer therefore picks an accelerator up with the next screen update after it was published, and then keeps it** (seen indirectly in step 4.1c A2: WindowServer still had XenosAccel after its unload, which had succeeded).
 
 **Quartz 2D Extreme is separate** (`Quartz2DExtremeConfiguration`: at least 64 MB VRAM and 512 MB RAM). Its check also asks for `GL_APPLE_float_pixels` and `GL_ARB_fragment_program`. With 512 MB of RAM shared with the GPU, the Xbox will not reach the RAM minimum. That does not matter for Quartz Extreme.
 
