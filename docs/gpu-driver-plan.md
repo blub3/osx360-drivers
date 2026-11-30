@@ -69,6 +69,12 @@ States: `open`, `in progress`, `done`, `failed`, `skipped`. "By" is Claude or Ch
 
 Newest first.
 
+- 2026-11-30, Claude: step 4.1b, part 2b (the owner's "Yes, run 2b", 17:44:09 to 17:46:16, `XenosAccel` `12a9b1f3…`, kext XenosGPU `b4ce3dfc`): **pass.** First time the kext ran in the kernel.
+  - **Without the key (17:44:23):** log "publishing nothing", `accel-probe --keys` identical to the state of 2a; after the unload identical too.
+  - **With `XenosAccelPublish` (17:44:36):** log "published `IOService:/IOResources/XenosAccel` for XenonFramebufferTest"; the probe differs from before only in `IOAccelTypes`, `IOAccelIndex` (number 0) and the accelerator itself: `IOAccelFindAccelerator` 0x0, index 0, `IOGLBundleName` `GLDriverXenosNone`, `AccelCaps` none. `gl-check` three times: text and 14 pictures equal to the control of the same day. After the unload ("withdrawn") the probe is identical to before.
+  - **10 rounds** of load with the key, probe, `gl-check`, unload, probe: 10 of 10, the probe identical with the key and without it, `gl-check` equal each time, 11 "published" and 11 "withdrawn" lines in total, no other kernel line from it.
+  - **Around it:** XenosGPU `run all` 31 of 31, heap at its start values, no new hang or stall line, WindowServer, Finder and Dock the same (60, 187, 190), no screen saver, no new crash log, no panic log, no log in `/var/tmp`, SSH and the Ethernet md5 of 8 MB fine. Nothing is loaded or published now; the installed kext's plist has no key left; `~/gld-test` removed, `XenosAccel.kext` and `accel-probe` stay.
+  - **What it does not show:** that GLEngine looked for `GLDriverXenosNone` at all (nothing in a run says so); equal pictures only show that a missing bundle does no harm. 2c is the positive test. WindowServer was not restarted.
 - 2026-11-30, Claude: step 4.1b, part 2a, second half (the owner's "Yes, run it", 17:41:49 to 17:43:28): **pass; nothing loaded, nothing published.**
   - **Installed:** `XenosAccel.kext` (binary `12a9b1f3…`) in `/Library/OSX360Dev` (root:wheel) and `accel-probe` (`5d426ed3…`) in the home folder.
   - **State to return to (probe, read-only):** `XenonFramebufferTest` has no `IOAccelTypes`, `IOAccelIndex`, `IOAccelRevision` or `IOGLBundleName`; `IOAccelFindAccelerator` answers `0xe00002bc`, no accelerator. Four runs (one of them after the link check) with `--keys` (18 property names with hashes) are identical.
