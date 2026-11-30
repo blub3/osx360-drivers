@@ -69,7 +69,7 @@ States: `open`, `in progress`, `done`, `failed`, `skipped`. "By" is Claude or Ch
 
 Newest first.
 
-- 2026-11-30, Claude: step 4.2d, part d3 (the owner's "Yes, run d3", 21:33:01 to 21:34:28, `XenosAccel` `111183d0…`, plug-in `9ebd1890…`, `blit-probe` `6067ddf5…`, kext XenosGPU `b4ce3dfc`): **pass, the owner's look at the screen still open.**
+- 2026-11-30, Claude: step 4.2d, part d3 (the owner's "Yes, run d3", 21:33:01 to 21:34:25, `XenosAccel` `111183d0…`, plug-in `9ebd1890…`, `blit-probe` `6067ddf5…`, kext XenosGPU `b4ce3dfc`): **pass.** Asked about the screen during the run (21:33:40) and after the GUI restart, the owner answered "Yes, normal" (2026-11-30).
   - **Before loading:** the new kext links against the running kernel (`kextload -t` with symbol files, nothing loaded).
   - **Published (21:33:37):** log "plug-in XenosNull2D.plugin, IOAccelRevision 2" and the association; the probe shows `IOCFPlugInTypes` with the plug-in, `IOAccelRevision` 2, no `IOGLBundleName` on the framebuffer, no `AccelCaps`.
   - **The program (21:33:40, its own process):** `IOPSAllocateBlitEngine` 0x0, engine made, quality 100 (what the plug-in answered); fill and copy both `0xe00002c7`, idle and deallocate 0x0; the whole screen (1,920 x 1,080) byte-identical before and after, the fill's and the copy's rectangles 0 pixels different.
