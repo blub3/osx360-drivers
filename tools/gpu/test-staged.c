@@ -4,7 +4,7 @@
  * "dump NAME SEED" prints a batch's words, and "hash NAME COUNT" prints the reference hashes in ChatGPT's form, for a comparison with its programs.
  *
  *   gcc -std=c99 -Wall -I libxenos -I XenosGPU/src -o test-staged tools/gpu/test-staged.c libxenos/xenos_cmd.c \
- *       libxenos/xenos_state.c libxenos/xenos_shader.c libxenos/xenos_staged_tests.c libxenos/xenos_tests.c \
+ *       libxenos/xenos_state.c libxenos/xenos_shader.c libxenos/xenos_staged_tests.c libxenos/xenos_vertex_tests.c libxenos/xenos_tests.c \
  *       XenosGPU/src/XenosCommandCheck.c
  */
 #include <stdio.h>
@@ -16,6 +16,53 @@
 static uint32_t memory[XENOS_TEST_MEMORY / 4];
 
 static uint32_t chatHash(uint32_t hash, uint8_t value) { return (hash ^ value) * 16777619u; }
+
+/* The vertex tests: the main picture at the readback, the control picture at 0x7000 (if there is one). */
+static unsigned vertexTest(XenosTestMemory *m, uint32_t t, uint32_t seed, unsigned *accepted, unsigned *tried) {
+  static XenosTestReport r, wrong;
+  const XenosTest *test = &xenos_staged_tests[t];
+  const int two = strcmp(test->source, "gpu-color-triangle") != 0;
+  static uint32_t control[1024];
+  unsigned failures = 0;
+  memset(memory + XENOS_TEST_READBACK / 4, 0, 4096);
+  memset(memory + 0x7000 / 4, 0, 4096);
+  if (!test->verify(m, seed, &r) && r.mismatches == 0) failures++;
+  /* The report holds the main reference while the main picture is wrong, and the control's once the main is right. */
+  for (int y = 0; y < 32; y++)
+    for (int x = 0; x < 32; x++) memory[XENOS_TEST_READBACK / 4 + xenos_tile_word(x, y)] = r.reference[y * 32 + x];
+  if (two) {
+    test->verify(m, seed, &r);
+    for (int y = 0; y < 32; y++)
+      for (int x = 0; x < 32; x++) {
+        control[y * 32 + x] = r.reference[y * 32 + x];
+        memory[0x7000 / 4 + xenos_tile_word(x, y)] = control[y * 32 + x];
+      }
+  }
+  if (!test->verify(m, seed, &r)) {
+    printf("FAIL %s seed %u: its own reference is rejected (%u mismatches)\n", test->name, seed, r.mismatches);
+    failures++;
+  }
+  for (int area = 0; area < (two ? 2 : 1); area++) {
+    uint32_t at = (area ? 0x7000 : XENOS_TEST_READBACK) / 4 + xenos_tile_word((seed * 7) % 32, (seed * 11) % 32);
+    uint32_t keep = memory[at];
+    memory[at] ^= 0x00800000;
+    if (test->verify(m, seed, &wrong)) {
+      printf("FAIL %s seed %u: a wrong pixel is accepted (area %d)\n", test->name, seed, area);
+      failures++;
+    }
+    memory[at] = keep;
+  }
+  /* Without the feature: the control's picture instead (no depth test, no blending), or the flat first colour. */
+  for (int y = 0; y < 32; y++)
+    for (int x = 0; x < 32; x++) {
+      uint32_t *pixel = &memory[XENOS_TEST_READBACK / 4 + xenos_tile_word(x, y)];
+      if (two) *pixel = control[y * 32 + x];
+      else if (*pixel != 0xff4cb237u) *pixel = r.reference[4 * 32 + 4];
+    }
+  *accepted += test->verify(m, seed, &wrong);
+  (*tried)++;
+  return failures;
+}
 
 int main(int argc, char **argv) {
   XenosTestMemory m = { 0x08400000, memory };
@@ -77,6 +124,10 @@ int main(int argc, char **argv) {
       }
       if (seed == 0) printf("%-15s %u words, %u draws, %u resolves\n", xenos_staged_tests[t].name, count, result.draws,
                             result.resolves);
+      if (!strcmp(xenos_staged_tests[t].source, "gpu-color-triangle") || !strcmp(xenos_staged_tests[t].group, "Composition")) {
+        failures += vertexTest(&m, t, seed, &unfiltered, &tried);
+        continue;
+      }
       /* Verification: the reference written into the readback passes; any one wrong pixel fails. */
       /* The later tests build on the depth test's picture, so its reference goes into the readback first. */
       const char *name = xenos_staged_tests[t].name;
