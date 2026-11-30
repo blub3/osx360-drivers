@@ -72,6 +72,22 @@ Newest first.
 - 2026-11-30, Claude: phase 3, measuring first (the owner's "Measure first"). Nothing is built in the driver; the numbers decide.
   - **What is measured (fixed before the run):** `tools/gpu/window-bench.m` in the normal desktop with XenosGPU loaded and page flips off, no other programs running, three runs each, the median reported: (a) memory: `memcpy` of 8 MB in cached memory, `memmove` within it, reading the display's base address (the linear framebuffer, read only) into cached memory, in MB/s; (b) window moves: a window of 400 x 300, 800 x 600 and 1200 x 900 pixels, filled with a pattern, moved 100 times by 8 pixels, each move followed by a synchronous call to the window server; wall time per move and WindowServer's CPU time per move (`ps`); (c) scrolling: a view of 800 x 600 scrolled by 16 rows with `scrollRect:by:` and a redraw of the strip, 100 times, per step; (d) redrawing an 800 x 600 window completely, 100 times; (e) the same moves while `run all` runs in a loop, to see how much the GPU load changes them. The numbers are compared with 2.7 ms for a 1920 x 1080 copy by the GPU (step 2.5) and with the presentation period of 15 ms: moves that cost clearly more than one period (15 ms) are visible as lag.
   - **First run discarded (16:38:12 to 16:40:17):** the screen saver was running the whole time (ScreenSaverEngine, 28 minutes of CPU time, the Flurry software renderer), so the windows lay under it and the moves were not drawn (0.7 to 0.9 ms per move means only the server calls), and the memory and drawing numbers include its load. Nothing is taken from it. The run is repeated with the desktop awake. (The ScreenSaverEngine row in `ps` is checked before each run from now on.)
+  - **Measured (16:41:29 to 16:44:13, kext `b4ce3dfc`, page flips off, saver off, medians of three; 1 CPU running):**
+
+    | What | Wall | WindowServer CPU |
+    |---|---|---|
+    | Move 400 x 300 | 11.0 ms | 9.6 ms |
+    | Move 800 x 600 | 24.0 ms | 22.2 ms |
+    | Move 1200 x 900 | 44.1 ms | 42.2 ms |
+    | Scroll 800 x 600 by 16 rows | 30.1 ms | 22.8 ms |
+    | Redraw 800 x 600 (10,000 fills) | 151 ms | 19.6 ms |
+    | `memcpy` 8 MB, cached | 463 MB/s | |
+    | `memmove` 8 MB by 4 KB, cached | 494 MB/s | |
+    | Reading the linear framebuffer | 38.7 MB/s | |
+
+    The same moves with `run all` in a loop: 11.2, 24.2 and 44.0 ms, scroll 30.7 ms (no difference; whether the loop really took CPU time away from WindowServer was not checked).
+    - **Reading:** a move is almost entirely WindowServer's CPU work (22 of 24 ms) and grows with the window's area: 20 to 25 million pixels per second above a fixed 7 ms, about 80 to 100 MB/s of framebuffer pixels. A 1920 x 1080 copy by the GPU takes 2.7 ms (step 2.5), that is about 770 million pixels per second, roughly 30 to 40 times as fast as the CPU's blit. A move of 800 x 600 is slower than the presentation period of 15 ms, so it lags visibly; a full-screen move would cost about 85 ms (extrapolated).
+    - **So the loss is real,** but the CPU work per move is not only a framebuffer write (backing store, shadow, exposed areas), and where the 7 ms start and the rest go is not split. The framebuffer is uncached: reading it is 12 times slower than cached memory; writing was not measured.
 - 2026-11-30, Claude: planning phase 3 (2D acceleration in WindowServer); nothing has been built. Phase 2 is complete.
   - **The obstacle, from what is known:** Tiger draws into a linear picture (`0x1f000000`), the GPU copies it into the tiled scanout buffer every 15 ms, and the GPU's resolve writes tiled memory only. The Adreno 2xx header has a LINEAR bit in `RB_COPY_DEST_INFO` (bit 3); on the Xenos that bit is the array flag (Xenia, and XenosGPU's check refuses it), so it is not a way out. A copy inside the linear picture by the GPU would need shader memory export (which the address check refuses, and for which nothing has been tried here) or a tiled framebuffer. The earlier GPU window copy (ChatGPT's) took about 1.1 s for 7,252 pixels because the CPU wrote the result back.
   - **Options:**
