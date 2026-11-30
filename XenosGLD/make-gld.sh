@@ -1,0 +1,47 @@
+#!/bin/sh
+# Build the logging GLD and its tests with the G5's gcc.   make-gld.sh SOURCE_DIR OUTPUT_DIR [STOCK_GLDRIVER]
+# Nothing is installed or loaded into OpenGL: the tests link the GLD's objects and use a fake renderer.
+set -e
+src=$1/XenosGLD; out=$2; stockfile=$3
+[ -f "$src/exports.txt" ] && [ -n "$out" ] || { echo "usage: make-gld.sh SOURCE_DIR OUTPUT_DIR [STOCK_GLDRIVER]"; exit 2; }
+rm -rf "$out"; mkdir -p "$out/t" "$out/log"
+sdk="-arch ppc -mlong-double-64 -static-libgcc -mmacosx-version-min=10.4 -isysroot /Developer/SDKs/MacOSX10.4u.sdk"
+cc="gcc $sdk -std=c99 -Wall -Wextra -O2"
+name=GLDriverXenosLog
+bundle="$out/$name.bundle/Contents"
+mkdir -p "$bundle/MacOS"
+$cc -c -o "$out/log.o" "$src/src/xenos_gld_log.c"
+gcc $sdk -x assembler -force_cpusubtype_ALL -c -o "$out/stubs.o" "$src/src/gld_stubs.s"
+gcc $sdk -bundle -Wl,-exported_symbols_list,"$src/exports.txt" -o "$bundle/MacOS/$name" "$out/stubs.o" "$out/log.o"
+sed "s/@NAME@/$name/g" "$src/Info.plist.in" > "$bundle/Info.plist"
+
+# Tests: the same objects with another stock path and log folder; the limits are the real ones.
+gcc $sdk -x assembler -force_cpusubtype_ALL -c -o "$out/t/fake.o" "$src/test/fake_stock.s"
+gcc $sdk -x assembler -force_cpusubtype_ALL -c -o "$out/t/trash.o" "$src/test/trash.s"
+gcc $sdk -bundle -o "$out/t/fake" "$out/t/fake.o"
+# A stock renderer without gldFlush.
+sed '/FAKE _gldFlush,/d' "$src/test/fake_stock.s" > "$out/t/lacking.s"
+gcc $sdk -x assembler -force_cpusubtype_ALL -c -o "$out/t/lacking.o" "$out/t/lacking.s"
+gcc $sdk -bundle -o "$out/t/lacking" "$out/t/lacking.o"
+for variant in fake lacking missing nolog; do
+  stock=$variant; log=$out/log/$variant
+  [ $variant = nolog ] && stock=fake
+  mkdir -p "$out/log/$variant"; [ $variant = nolog ] && log=$out/does-not-exist
+  define="-DXENOS_GLD_TEST -DXENOS_GLD_STOCK=\"$out/t/$stock\" -DXENOS_GLD_LOG_DIR=\"$log\""
+  $cc $define -c -o "$out/t/log-$variant.o" "$src/src/xenos_gld_log.c"
+  gcc $sdk -std=gnu99 -Wall -maltivec -O1 $define -o "$out/t/test-$variant" "$src/test/test-gld.c" "$out/t/log-$variant.o" "$out/stubs.o" "$out/t/trash.o"
+done
+echo "built $bundle"
+
+# The exports: gld_exports.def (GLEngine's names), and Apple's renderer when a copy is given. exports.txt is
+# only what the linker keeps.
+defined() { nm -g "$1" | grep -v ' U ' | grep -v __mh_bundle_header | sed 's/.* //' | sort; }
+defined "$bundle/MacOS/$name" > "$out/exports-built.txt"
+sed -n 's/^GLD_EXPORT(\(.*\))$/_\1/p' "$src/src/gld_exports.def" | sort > "$out/exports-def.txt"
+cmp "$out/exports-built.txt" "$out/exports-def.txt"
+echo "exports: $(wc -l < "$out/exports-built.txt" | tr -d ' '), the names GLEngine looks up"
+if [ -n "$stockfile" ]; then
+  defined "$stockfile" | grep '^_gld' > "$out/exports-stock.txt"
+  cmp "$out/exports-built.txt" "$out/exports-stock.txt"
+  echo "exports: equal to $stockfile"
+fi
