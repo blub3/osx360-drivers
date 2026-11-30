@@ -268,7 +268,7 @@ static uint32_t reference(const Setup *s, int kind, int control, int x, int y, u
   *tolerance = 0;
   if (kind == kColor) {
     if (!covers(x, y, 4, 24)) return kClearColor;
-    *tolerance = 2;                                      /* ChatGPT's limit */
+    *tolerance = 1;                                      /* ChatGPT: 2; 80 hardware seeds were at most 1 off */
     return interpolated(s, x, y);
   }
   int first = covers(x, y, 4, 20), second = covers(x, y, 8, 20);
