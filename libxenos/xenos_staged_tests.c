@@ -342,9 +342,13 @@ static void verifySecond(const XenosTestMemory *m, XenosTestReport *r, int kind)
       if (inside && kind == kBilinear) {
         const uint32_t taps[4] = { expected, first[xenos_tile_word(sx + 1, y)], first[xenos_tile_word(sx, y + 1)],
                                    first[xenos_tile_word(sx + 1, y + 1)] };
-        /* The hardware measured one 1/64 texel step below the programmed UVs. */
-        expected = bilinear(taps, 1 * 16 - 1, 3 * 16 - 1);
-        ok = maxDelta(observed, expected) <= 3;
+        /* Weights in 1/64 texel. Programmed: 16 and 48. The hardware uses exactly those in the lower-left of the
+           quad's two triangles (below the diagonal) and one step less in the upper-right one. ChatGPT's test
+           used 15 and 47 everywhere, with a tolerance of 3, which fails for about a tenth of the seeds. Found
+           on 92 seeds, checked on 80 others: largest error 1. */
+        int lowerLeft = y > x;
+        expected = bilinear(taps, lowerLeft ? 16 : 15, lowerLeft ? 48 : 47);
+        ok = maxDelta(observed, expected) <= 2;
       } else {
         ok = observed == expected;
       }
