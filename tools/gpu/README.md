@@ -20,3 +20,4 @@ Example and results: `docs/gpu-tiger-gl-stack.md`.
 - `gld-format-check.c`: asks Apple's software renderer directly for CoreGraphics' and the hybrid's pixel formats (plan step 4.2b).
 - `qe-probe.c`: prints WindowServer's GL compositor state, read-only (plan step 4.2b).
 - `blit-probe.c`: makes Tiger's 2D blit engine in its own process and checks that the null plug-in refuses everything (plan step 4.2d); `--dry` without the engine.
+- `surface-probe.c`: asks XenosAccel's surface client through Tiger's own calls, good and bad, and compares every answer (plan step 4.4, s2); `--selftest` needs no accelerator. `surface-probe-fake.c` stands in for the accelerator on the G5 (build both together; never install it).
