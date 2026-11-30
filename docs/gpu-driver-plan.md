@@ -78,6 +78,7 @@ Newest first.
     3. Audio: a sentence of about 10 s at 720p and another at 1080p afterwards, heard by the owner (the first second may be lost, a known fault).
     4. A second run killed with `kill -9` at 720p: Tiger returns to 1080p by itself within 10 s.
     5. Then 5 switches there and back without a fault.
+  - **3a, first switch (2026-11-30, 05:59:01–05:59:24, kext `e96c2811`, same boot):** `switch: 0` both ways; log `native HDMI 1280x720` at 05:59:03 and `1920x1080` at 05:59:24, PCM enable read back `0x11` each time. At 720p `run all` 6 of 6 and a screenshot of 1280 × 720; afterwards 6 of 6, mode 1080p, frames 112,534 to 114,132, `busy_ticks` 0, no hang, stall or panic line, `0x6100`–`0x614C` as before, WindowServer, Finder and Dock running, Ethernet md5 match. Sentences were played at 720p and at 1080p (05:59:25–05:59:36). **The owner's report on picture and sound is pending**; criteria 4 and 5 not run yet.
 
 - 2026-11-30, Claude: step 1.6 part 2 started (damage copy), with measurements first. User space only; nothing is changed in the driver yet.
   - **Questions:** (1) how much GPU time the full-screen present costs on an idle desktop, so whether copying less is worth anything; (2) whether a program can learn which areas changed. Candidate: CoreGraphics' screen refresh callback (`CGRegisterScreenRefreshCallback`) in the owner's session, which would pass rectangles to XenosGPU.
