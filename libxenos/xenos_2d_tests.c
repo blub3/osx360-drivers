@@ -12,6 +12,27 @@ static uint32_t next(uint32_t *state) {
   return *state >> 8;
 }
 
+void xenos_2d_whole_op(const Xenos2DSurface *surface, uint32_t n, Xenos2DOp *op) {
+  static const uint32_t shifts[4] = { 1, 7, 33, 500 };
+  memset(op, 0, sizeof *op);
+  op->dst = op->src = *surface;
+  if (n < 3) {
+    op->mode = (Xenos2DMode)n;
+    op->color = 0x80336699u + n * 0x01020304u;
+    op->rect.left = 5;
+    op->rect.top = 3;
+    op->rect.right = surface->width - 2;
+    op->rect.bottom = surface->height - 1;
+    return;
+  }
+  uint32_t shift = shifts[(n - 3) / 2], down = (n - 3) & 1;
+  op->kind = XENOS_2D_COPY;
+  op->rect.right = surface->width;
+  op->rect.top = down ? shift : 0;
+  op->rect.bottom = down ? surface->height : surface->height - shift;
+  op->srcY = down ? 0 : shift;
+}
+
 void xenos_2d_random_op(const Xenos2DSurface surface[2], uint32_t *state, uint32_t which, Xenos2DOp *op, int *dst, int *src) {
   uint32_t maxW, maxH, width, height;
   memset(op, 0, sizeof *op);

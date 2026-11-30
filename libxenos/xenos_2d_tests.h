@@ -14,7 +14,12 @@ extern "C" {
 
 /* Which operations: 0 any, 1 opaque fills, 2 opaque copies between the surfaces, 3 blended fills, 4 blended copies,
    5 opaque copies within one surface. */
-enum { XENOS_2D_ANY = 0, XENOS_2D_FILLS, XENOS_2D_COPIES, XENOS_2D_BLENDED_FILLS, XENOS_2D_BLENDED_COPIES, XENOS_2D_SCROLLS };
+enum { XENOS_2D_ANY = 0, XENOS_2D_FILLS, XENOS_2D_COPIES, XENOS_2D_BLENDED_FILLS, XENOS_2D_BLENDED_COPIES, XENOS_2D_SCROLLS, XENOS_2D_WHOLE };
+
+/* Operations on (almost) the whole first surface, in this order: fills in the three modes, then copies within the surface by 1, 7,
+   33 and 500 rows, upwards and downwards. 11 of them; more chunks with a larger surface. */
+enum { XENOS_2D_WHOLE_COUNT = 11 };
+void xenos_2d_whole_op(const Xenos2DSurface *surface, uint32_t n, Xenos2DOp *op);
 
 /* A random operation on the two surfaces; *state is the random state. */
 void xenos_2d_random_op(const Xenos2DSurface surface[2], uint32_t *state, uint32_t which, Xenos2DOp *op, int *dst, int *src);

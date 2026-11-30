@@ -411,7 +411,8 @@ static int cmdBands(uint32_t width, uint32_t height, int depth, uint32_t seed, u
 }
 
 /* Step 2.5: 2d SEED OPERATIONS WHICH [SEPARATE [W H]] draws random 2D operations (xenos_2d_tests.h: WHICH 0 any, 1 fills, 2 copies,
-   3 blended fills, 4 blended copies, 5 copies within a surface) on two surfaces with sizes from the seed (W x H for the first
+   3 blended fills, 4 blended copies, 5 copies within a surface,
+   6 the operations of xenos_2d_whole_op on the first one) on two surfaces with sizes from the seed (W x H for the first
    one, if given), SEPARATE 1 one batch per chunk. After each operation every pixel, the padding and the guard pages around the surfaces are compared
    with the CPU result; blended pixels may be 1 off, and the reference continues from what the GPU wrote. */
 enum { k2DGuard = 4096, k2DCommands = 0, k2DCommandBytes = 0x10000, k2DScratch = 0x10000 };
@@ -437,7 +438,7 @@ static int cmd2D(uint32_t seed, uint32_t operations, uint32_t which, int separat
     printf("2d: allocate %u bytes: 0x%08x\n", total, kr);
     return 1;
   }
-  uint32_t *pixels[2], words = total / 4, done = 0, worst = 0, failed = 0;
+  uint32_t *pixels[2], words = total / 4, done = 0, worst = 0, failed = 0, chunksMost = 0;
   Xenos2DScratch scratch = { buffer.gpu + k2DScratch, buffer.cpu + k2DScratch / 4 };
   for (int s = 0; s < 2; s++) {
     surface[s].gpu = buffer.gpu + offset[s];
@@ -453,8 +454,10 @@ static int cmd2D(uint32_t seed, uint32_t operations, uint32_t which, int separat
   double gpuSeconds = 0;
   for (uint32_t n = 0; n < operations && !failed; n++) {
     Xenos2DOp op;
-    int dst, src;
-    xenos_2d_random_op(surface, &state, which, &op, &dst, &src);
+    int dst = 0, src = 0;
+    if (which == XENOS_2D_WHOLE) xenos_2d_whole_op(&surface[0], n % XENOS_2D_WHOLE_COUNT, &op);
+    else xenos_2d_random_op(surface, &state, which, &op, &dst, &src);
+    chunksMost = xenos_2d_chunks(&op) > chunksMost ? xenos_2d_chunks(&op) : chunksMost;
     uint32_t chunks = xenos_2d_chunks(&op), sequence = 0, reason = 0, word = 0, completed = 0, elapsed = 0;
     xenos_2d_cpu(&op, pixels[dst], pixels[src]);
     for (uint32_t first = 0; first < chunks && !failed;) {
@@ -511,8 +514,8 @@ static int cmd2D(uint32_t seed, uint32_t operations, uint32_t which, int separat
     }
     if (!failed) done++;
   }
-  printf("2d: %s seed %u: %u operations (which %u, %s), surfaces %ux%u and %ux%u, worst blended difference %u, %.1f ms\n", failed ? "FAIL" : "PASS", seed,
-         done, which, separate ? "one batch per chunk" : "one batch", w0, h0, w1, h1, worst, gpuSeconds * 1e3);
+  printf("2d: %s seed %u: %u operations (which %u, %s), surfaces %ux%u and %ux%u, up to %u chunks, worst blended difference %u, %.1f ms\n", failed ? "FAIL" : "PASS", seed,
+         done, which, separate ? "one batch per chunk" : "one batch", w0, h0, w1, h1, chunksMost, worst, gpuSeconds * 1e3);
   free(pixels[0]);
   free(pixels[1]);
   xenos_free(&gClient, &buffer);
