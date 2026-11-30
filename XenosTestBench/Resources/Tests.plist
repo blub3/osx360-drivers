@@ -219,6 +219,16 @@
 					<string>2.2</string>
 					<key>Source</key>
 					<string>gpu-quad-batch-blend</string>
+					<key>Name</key>
+					<string>blend</string>
+					<key>What</key>
+					<string>The GPU draws two squares, one over the other, and mixes the second, see-through one with what is already there. The mixing rule is called source over: new colour times its strength plus old colour times the rest. The picture is 32 x 32 pixels, magnified. Two squares with random coloured textures, 16 x 16 pixels each, lie on the green background; the second one is see-through, with two strengths in a checkerboard.</string>
+					<key>Why</key>
+					<string>Nearly everything on a modern desktop is see-through somewhere: window shadows, the Dock, menus, smooth text edges. If the mixing is wrong, shadows look too dark, edges look jagged or colours shift. Quartz Extreme blends every window this way.</string>
+					<key>Failure</key>
+					<string>Colours in the overlap wrong by more than one step: the mixing formula or its rounding is off. The second square solid: blending was not on. A different background: the first square was mixed too. Yellow pixels in the difference picture are within the allowed difference of one step.</string>
+					<key>Seed</key>
+					<string>Each seed gives other textures. ChatGPT's test checked one seed; these passed 1,000 on this console.</string>
 				</dict>
 				<dict>
 					<key>Title</key>
@@ -229,6 +239,16 @@
 					<string>2.2</string>
 					<key>Source</key>
 					<string>gpu-quad-batch-scissor</string>
+					<key>Name</key>
+					<string>quadscissor</string>
+					<key>What</key>
+					<string>The same two squares, but the second may only be drawn inside a rectangle (13 to 24 across, 11 to 23 down), the scissor. The rest of it is cut off.</string>
+					<key>Why</key>
+					<string>A window that is partly covered must not draw over its neighbour. The scissor is the fastest way to say 'only here', and the desktop uses it all the time, for example while scrolling.</string>
+					<key>Failure</key>
+					<string>Pixels of the second square outside the rectangle: the scissor was ignored. Missing pixels inside it: the rectangle is off by one, which is the classic scissor bug.</string>
+					<key>Seed</key>
+					<string>Each seed gives other textures. ChatGPT's test checked one seed; these passed 1,000 on this console.</string>
 				</dict>
 				<dict>
 					<key>Title</key>
@@ -239,6 +259,16 @@
 					<string>2.2</string>
 					<key>Source</key>
 					<string>gpu-quad-batch-stencil (and retry)</string>
+					<key>Name</key>
+					<string>stencil</string>
+					<key>What</key>
+					<string>Before the second square, the GPU stamps two small rectangles into an invisible buffer, the stencil. Then the second square is drawn only where the stamp is. Nothing is drawn to the screen while stamping: the colour output is switched off.</string>
+					<key>Why</key>
+					<string>The stencil is a cut-out shape of any form, not just a rectangle. Rounded window corners, clipped drawings and some effects use it.</string>
+					<key>Failure</key>
+					<string>The second square visible everywhere: the stencil test did nothing. Visible nowhere: the stamp was not written. The stamp rectangles visible as colour: the colour output was not switched off.</string>
+					<key>Seed</key>
+					<string>Each seed gives other textures. ChatGPT's test checked one seed; these passed 1,000 on this console.</string>
 				</dict>
 				<dict>
 					<key>Title</key>
@@ -249,6 +279,16 @@
 					<string>2.2</string>
 					<key>Source</key>
 					<string>gpu-quad-batch-scissor-stencil</string>
+					<key>Name</key>
+					<string>scissorstencil</string>
+					<key>What</key>
+					<string>Both at once: the second square appears only where the scissor rectangle and the stencil stamp overlap.</string>
+					<key>Why</key>
+					<string>Real drawing combines several clips. Each test alone can work while the combination fails, because they are decided at different points in the GPU.</string>
+					<key>Failure</key>
+					<string>Pixels where only one of the two allows drawing: the combination is wrong. A missing area where both allow it: one of them is too strict.</string>
+					<key>Seed</key>
+					<string>Each seed gives other textures. ChatGPT's test checked one seed; these passed 1,000 on this console.</string>
 				</dict>
 				<dict>
 					<key>Title</key>
@@ -259,6 +299,16 @@
 					<string>2.2</string>
 					<key>Source</key>
 					<string>gpu-quad-batch-depth</string>
+					<key>Name</key>
+					<string>depth</string>
+					<key>What</key>
+					<string>The first square has a depth that grows from left to right, like a ramp. The second lies at one depth, so it crosses the ramp at column 16. Left of it the first square is nearer and wins; right of it the second one shows, again cut by scissor and stencil.</string>
+					<key>Why</key>
+					<string>The depth buffer decides which surface is in front, pixel by pixel. Every 3D program depends on it. It also lives in the same on-chip memory (eDRAM) as the colours, so this checks that both fit and do not overwrite each other.</string>
+					<key>Failure</key>
+					<string>The second square in front left of column 16, or missing right of it: the depth test, the depth range or the depth clear is wrong. A ragged border: precision. Wrong colours anywhere: the depth and colour areas in the eDRAM may overlap.</string>
+					<key>Seed</key>
+					<string>Each seed gives other textures. ChatGPT's test checked one seed; these passed 1,000 on this console.</string>
 				</dict>
 				<dict>
 					<key>Title</key>
@@ -269,6 +319,16 @@
 					<string>2.2</string>
 					<key>Source</key>
 					<string>gpu-quad-batch-render-texture</string>
+					<key>Name</key>
+					<string>rendertexture</string>
+					<key>What</key>
+					<string>The depth picture is drawn first and copied out of the eDRAM. Then the GPU uses that picture as a texture for a second square, mirrored left to right, and draws it into a new picture, which is what you see here.</string>
+					<key>Why</key>
+					<string>Quartz Extreme draws windows into pictures and then puts those pictures together. The GPU has to be able to use its own result as input at once, with the caches in order.</string>
+					<key>Failure</key>
+					<string>An old or empty picture as the texture: the cache was not cleared or the first pass had not finished. Not mirrored: the texture coordinates are wrong. A border missing: the resolve was too small.</string>
+					<key>Seed</key>
+					<string>Each seed gives other textures. ChatGPT's test checked one seed; these passed 1,000 on this console.</string>
 				</dict>
 			</array>
 		</dict>
@@ -288,6 +348,18 @@
 					<string>2.2</string>
 					<key>Source</key>
 					<string>gpu-quad-batch-bilinear (and retry)</string>
+					<key>Name</key>
+					<string>bilinear</string>
+					<key>What</key>
+					<string>The same two-pass drawing as render to texture, but the second square is shifted by a quarter of a pixel, and the GPU blends the four nearest texels instead of taking one. That is bilinear filtering: smooth magnification.</string>
+					<key>Why</key>
+					<string>Without it, a picture drawn larger or moved by part of a pixel looks blocky or shimmers. Every zoom and every smooth animation uses it.</string>
+					<key>Failure</key>
+					<string>Whole pixels without any blending: the filter is off. Differences of more than two steps: the weights or the rounding differ. Yellow pixels are within the allowed difference.
+
+A thing found with this test on this console: the GPU draws a square as two triangles and uses slightly different weights in them, the programmed ones below the diagonal and one step of 1/64 less above it. The reference picture follows that.</string>
+					<key>Seed</key>
+					<string>Each seed gives other textures.</string>
 				</dict>
 				<dict>
 					<key>Title</key>

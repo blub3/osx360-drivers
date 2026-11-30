@@ -558,7 +558,7 @@ static NSString *shortMD5(NSString *md5) {
                                     shown.report.mask[i] == XENOS_PIXEL_WRONG ? "different" : "same"]];
     } else {
       const char *verdict = shown.report.mask[i] == XENOS_PIXEL_WRONG ? "wrong"
-                          : shown.report.mask[i] == XENOS_PIXEL_EITHER ? "edge, either colour allowed" : "right";
+                          : shown.report.mask[i] == XENOS_PIXEL_EITHER ? "within what the test allows" : "right";
       [hoverField setStringValue:[NSString stringWithFormat:@"Pixel (%d, %d): GPU 0x%08x, reference 0x%08x, %s", x, y,
                                     shown.report.image[i], shown.report.reference[i], verdict]];
     }

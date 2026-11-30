@@ -35,7 +35,7 @@ typedef struct {
 enum {
   XENOS_PIXEL_OK = 0,
   XENOS_PIXEL_WRONG = 1,
-  XENOS_PIXEL_EITHER = 2             /* rasterization edge: either colour is accepted */
+  XENOS_PIXEL_EITHER = 2             /* differs, but within what the test allows (edges, blending, filtering) */
 };
 
 typedef struct {

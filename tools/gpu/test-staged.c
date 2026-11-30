@@ -4,7 +4,8 @@
  * "dump NAME SEED" prints a batch's words, and "hash NAME COUNT" prints the reference hashes in ChatGPT's form, for a comparison with its programs.
  *
  *   gcc -std=c99 -Wall -I libxenos -I XenosGPU/src -o test-staged tools/gpu/test-staged.c libxenos/xenos_cmd.c \
- *       libxenos/xenos_state.c libxenos/xenos_shader.c libxenos/xenos_staged_tests.c XenosGPU/src/XenosCommandCheck.c
+ *       libxenos/xenos_state.c libxenos/xenos_shader.c libxenos/xenos_staged_tests.c libxenos/xenos_tests.c \
+ *       XenosGPU/src/XenosCommandCheck.c
  */
 #include <stdio.h>
 #include <stdlib.h>

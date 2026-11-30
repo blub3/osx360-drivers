@@ -1,8 +1,8 @@
 /*
  * XTBPixelView.h
  * XenosTestBench: a 32 x 32 test picture, magnified without smoothing so single pixels are visible.
- * Shows the GPU's picture, the reference, or the difference (red = wrong, yellow = edge pixel where
- * either colour is allowed, the rest dimmed).
+ * Shows the GPU's picture, the reference, or the difference (red = wrong, yellow = within what the
+ * test allows, the rest dimmed).
  */
 
 #import <Cocoa/Cocoa.h>

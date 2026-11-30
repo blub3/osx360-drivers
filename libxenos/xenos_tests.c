@@ -13,6 +13,7 @@
  */
 
 #include "xenos_tests.h"
+#include "xenos_staged_tests.h"
 #include "XenosCommandCheck.h"
 
 enum {
@@ -305,6 +306,15 @@ const XenosTest xenos_tests[] = {
     verifyTexturedTriangle },
   { "scissor", "Driver", "Resolve clipped by the scissor", "address check", buildResolveScissor,
     verifyResolveScissor },
+  { "blend", "Batched rendering", "Blending, batched", "gpu-quad-batch-blend", xenos_build_Blend, xenos_verify_Blend },
+  { "quadscissor", "Batched rendering", "Scissor", "gpu-quad-batch-scissor", xenos_build_Scissor, xenos_verify_Scissor },
+  { "stencil", "Batched rendering", "Stencil", "gpu-quad-batch-stencil", xenos_build_Stencil, xenos_verify_Stencil },
+  { "scissorstencil", "Batched rendering", "Scissor and stencil", "gpu-quad-batch-scissor-stencil",
+    xenos_build_ScissorStencil, xenos_verify_ScissorStencil },
+  { "depth", "Batched rendering", "Depth with clipping", "gpu-quad-batch-depth", xenos_build_Depth, xenos_verify_Depth },
+  { "rendertexture", "Batched rendering", "Two-pass render to texture", "gpu-quad-batch-render-texture",
+    xenos_build_RenderTexture, xenos_verify_RenderTexture },
+  { "bilinear", "Filtering", "Bilinear", "gpu-quad-batch-bilinear", xenos_build_Bilinear, xenos_verify_Bilinear },
 };
 const uint32_t xenos_test_count = sizeof(xenos_tests) / sizeof(xenos_tests[0]);
 

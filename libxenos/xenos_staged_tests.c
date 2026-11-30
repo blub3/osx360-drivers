@@ -354,7 +354,7 @@ static void verifySecond(const XenosTestMemory *m, XenosTestReport *r, int kind)
       }
       r->image[i] = observed;
       r->reference[i] = expected;
-      r->mask[i] = ok ? XENOS_PIXEL_OK : XENOS_PIXEL_WRONG;
+      r->mask[i] = !ok ? XENOS_PIXEL_WRONG : observed != expected ? XENOS_PIXEL_EITHER : XENOS_PIXEL_OK;
       r->hash = (r->hash ^ observed) * 16777619u;
       if (!ok && r->mismatches++ == 0) {
         r->firstX = x;
@@ -397,8 +397,8 @@ static int verify(const XenosTestMemory *m, uint32_t seed, XenosTestReport *r, i
 }
 
 #define STAGED(id, kind) \
-  static uint32_t build##id(const XenosTestMemory *m, uint32_t s, XenosCmd *c) { return build(m, s, c, kind); } \
-  static int verify##id(const XenosTestMemory *m, uint32_t s, XenosTestReport *r) { return verify(m, s, r, kind); }
+  uint32_t xenos_build_##id(const XenosTestMemory *m, uint32_t s, XenosCmd *c) { return build(m, s, c, kind); } \
+  int xenos_verify_##id(const XenosTestMemory *m, uint32_t s, XenosTestReport *r) { return verify(m, s, r, kind); }
 STAGED(Blend, kBlend)
 STAGED(Scissor, kScissor)
 STAGED(Stencil, kStencil)
@@ -408,14 +408,14 @@ STAGED(RenderTexture, kRenderTexture)
 STAGED(Bilinear, kBilinear)
 
 const XenosTest xenos_staged_tests[] = {
-  { "blend", "Batched rendering", "Blending, batched", "gpu-quad-batch-blend", buildBlend, verifyBlend },
-  { "quadscissor", "Batched rendering", "Scissor", "gpu-quad-batch-scissor", buildScissor, verifyScissor },
-  { "stencil", "Batched rendering", "Stencil", "gpu-quad-batch-stencil", buildStencil, verifyStencil },
-  { "scissorstencil", "Batched rendering", "Scissor and stencil", "gpu-quad-batch-scissor-stencil", buildScissorStencil,
-    verifyScissorStencil },
-  { "depth", "Batched rendering", "Depth with clipping", "gpu-quad-batch-depth", buildDepth, verifyDepth },
+  { "blend", "Batched rendering", "Blending, batched", "gpu-quad-batch-blend", xenos_build_Blend, xenos_verify_Blend },
+  { "quadscissor", "Batched rendering", "Scissor", "gpu-quad-batch-scissor", xenos_build_Scissor, xenos_verify_Scissor },
+  { "stencil", "Batched rendering", "Stencil", "gpu-quad-batch-stencil", xenos_build_Stencil, xenos_verify_Stencil },
+  { "scissorstencil", "Batched rendering", "Scissor and stencil", "gpu-quad-batch-scissor-stencil", xenos_build_ScissorStencil,
+    xenos_verify_ScissorStencil },
+  { "depth", "Batched rendering", "Depth with clipping", "gpu-quad-batch-depth", xenos_build_Depth, xenos_verify_Depth },
   { "rendertexture", "Batched rendering", "Two-pass render to texture", "gpu-quad-batch-render-texture",
-    buildRenderTexture, verifyRenderTexture },
-  { "bilinear", "Filtering", "Bilinear", "gpu-quad-batch-bilinear", buildBilinear, verifyBilinear },
+    xenos_build_RenderTexture, xenos_verify_RenderTexture },
+  { "bilinear", "Filtering", "Bilinear", "gpu-quad-batch-bilinear", xenos_build_Bilinear, xenos_verify_Bilinear },
 };
 const uint32_t xenos_staged_test_count = sizeof(xenos_staged_tests) / sizeof(xenos_staged_tests[0]);

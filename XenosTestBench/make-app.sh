@@ -13,7 +13,7 @@ OBJ="$OUT/XenosTestBench.build"
 rm -rf "$APP" "$OBJ"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources" "$OBJ"
 for f in xenos_cmd xenos_tests xenos_client xenos_driver_tests xenos_state xenos_edram xenos_shader xenos_context \
-  xenos_backend_tiger; do
+  xenos_backend_tiger xenos_staged_tests; do
   gcc $FLAGS -std=c99 $INCLUDES -c "$ROOT/libxenos/$f.c" -o "$OBJ/$f.o"
 done
 gcc $FLAGS -std=c99 $INCLUDES -c "$ROOT/XenosGPU/src/XenosCommandCheck.c" -o "$OBJ/XenosCommandCheck.o"
