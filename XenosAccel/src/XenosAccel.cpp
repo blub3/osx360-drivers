@@ -10,15 +10,16 @@
 //  XenosAccelLogGLD. Exactly these are taken away again at unload. AccelCaps (which lets CoreGraphics
 //  initialise GL) is set to 1 only with XenosAccelCaps as well. With XenosAccelPlugIn the framebuffer also
 //  gets IOCFPlugInTypes (the null 2D plug-in XenosNull2D), with XenosAccelRevision IOAccelRevision 2; both only
-//  if it had none, both taken away at unload. It gives out no user clients and does not touch the GPU.
+//  if it had none, both taken away at unload. It does not touch the GPU.
+//  User clients: none, except with XenosAccelSurface one surface client at a time (type 0, XenosAccelSurface.cpp);
+//  with XenosAccelSurfaceShape as well that client accepts shapes.
 //
 //  A running WindowServer picks the accelerator up with the next screen update and keeps it: end the GUI
 //  (tools/host/xbox-gui.sh stop) before unloading if anything was drawn meanwhile.
 //
 
-#include <IOKit/IOLib.h>
-#include <IOKit/IOService.h>
-#include <IOKit/graphics/IOAccelerator.h>
+#include "XenosAccel.hpp"
+#include <IOKit/graphics/IOAccelClientConnect.h>
 
 extern "C" int proc_selfpid(void);      // com.apple.kpi.bsd
 
@@ -31,29 +32,7 @@ static const char kRevision[] = "IOAccelRevision";
 static const char kCaps[] = "AccelCaps";
 static const char kName[] = "IOGLBundleName";
 
-class XenosAccel : public IOAccelerator {
-  OSDeclareDefaultStructors(XenosAccel);
-  typedef IOAccelerator super;
-
-public:
-  bool start(IOService *provider);
-  void stop(IOService *provider);
-  IOReturn newUserClient(task_t task, void *token, UInt32 type, OSDictionary *properties, IOUserClient **client);
-
-private:
-  static bool framebufferMatched(void *target, void *reference, IOService *service);
-  bool keySet(const char *key);
-  void associate(IOService *framebuffer);
-  void withdraw(IOService *framebuffer);
-  bool publishExtras(IOService *framebuffer);
-
-  IONotifier *_notifier;
-  IOService *_framebuffer;
-  SInt32 _opens;                      // requests to open this service, all refused
-  OSDictionary *_plugIns;             // set and still ours: the dictionary we published
-  OSObject *_revision;
-  char _path[512];
-};
+typedef char SurfaceType[kIOAccelSurfaceClientType == 0 ? 1 : -1];
 
 OSDefineMetaClassAndStructors(XenosAccel, IOAccelerator);
 
@@ -67,8 +46,16 @@ bool XenosAccel::start(IOService *provider) {
   _plugIns = NULL;
   _revision = NULL;
   _opens = 0;
+  _surface = NULL;
+  _surfacesOpened = _surfacesClosed = 0;
+  if ((_lock = IOLockAlloc()) == NULL)
+    return false;
   if (!super::start(provider))
     return false;
+  _acceptSurface = keySet("XenosAccelSurface");
+  _acceptShapes = _acceptSurface && keySet("XenosAccelSurfaceShape");
+  if (_acceptSurface)
+    IOLog("XenosAccel: surface client on, shapes %s\n", _acceptShapes ? "accepted" : "refused");
   if (!keySet("XenosAccelPublish")) {
     IOLog("XenosAccel: loaded, publishing nothing (XenosAccelPublish is not set)\n");
     return true;
@@ -208,16 +195,83 @@ void XenosAccel::stop(IOService *provider) {
     _framebuffer->release();
     _framebuffer = NULL;
   }
+  if (_acceptSurface)
+    IOLog("XenosAccel: surface clients opened %ld, closed %ld\n", (long)_surfacesOpened, (long)_surfacesClosed);
   super::stop(provider);
 }
 
-// Refuses everything, and says who asked for what (type 0 is kIOAccelSurfaceClientType, the accelerated surface).
-IOReturn XenosAccel::newUserClient(task_t task, void *, UInt32 type, OSDictionary *, IOUserClient **client) {
-  if (client != NULL)
-    *client = NULL;
-  const SInt32 number = ++_opens;     // not atomic: only for the bound of the log
+void XenosAccel::free() {
+  if (_lock != NULL) {
+    IOLockFree(_lock);
+    _lock = NULL;
+  }
+  super::free();
+}
+
+bool XenosAccel::surfaceClosed(XenosAccelSurface *surface) {
+  lock();
+  const bool ours = _surface == surface;
+  if (ours) {
+    _surface = NULL;
+    _surfacesClosed++;
+  }
+  unlock();
+  return ours;
+}
+
+// One surface client at a time. On any failure nothing stays claimed.
+IOReturn XenosAccel::openSurface(task_t task, void *token, UInt32 type, OSDictionary *properties, SInt32 number,
+                                 IOUserClient **client) {
+  XenosAccelSurface *surface = new XenosAccelSurface;
+  if (surface == NULL)
+    return kIOReturnNoMemory;
+  if (!surface->initWithTask(task, token, type, properties)) {
+    surface->release();
+    return kIOReturnNotPermitted;
+  }
+  lock();
+  const bool taken = _surface != NULL || isInactive();
+  if (!taken) {
+    _surface = surface;
+    _surfacesOpened++;
+  }
+  unlock();
+  if (taken) {
+    surface->release();
+    return kIOReturnExclusiveAccess;
+  }
+  if (!surface->attach(this)) {
+    surfaceClosed(surface);
+    surface->release();
+    return kIOReturnError;
+  }
+  if (!surface->start(this)) {
+    surfaceClosed(surface);
+    surface->detach(this);
+    surface->release();
+    return kIOReturnError;
+  }
   if (number <= 32)
-    IOLog("XenosAccel: open %ld refused, type %lu, process %d, task %p\n", (long)number, (unsigned long)type,
-          proc_selfpid(), task);
-  return kIOReturnUnsupported;
+    IOLog("XenosAccel: open %ld, surface client for process %d\n", (long)number, proc_selfpid());
+  *client = surface;
+  return kIOReturnSuccess;
+}
+
+// Refuses everything but the surface client with its key, and says who asked for what (type 0 is
+// kIOAccelSurfaceClientType, the accelerated surface).
+IOReturn XenosAccel::newUserClient(task_t task, void *token, UInt32 type, OSDictionary *properties,
+                                   IOUserClient **client) {
+  if (client == NULL)
+    return kIOReturnBadArgument;
+  *client = NULL;
+  lock();
+  const SInt32 number = ++_opens;
+  unlock();
+  IOReturn result = kIOReturnUnsupported;
+  if (type == kIOAccelSurfaceClientType && _acceptSurface)
+    result = openSurface(task, token, type, properties, number, client);
+  if (result != kIOReturnSuccess && number <= 32)
+    IOLog("XenosAccel: open %ld refused, type %lu, process %d, task %p: 0x%x\n", (long)number, (unsigned long)type,
+          proc_selfpid(), task, result);
+  return result;
 }

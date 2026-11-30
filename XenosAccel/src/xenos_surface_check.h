@@ -1,0 +1,87 @@
+//
+//  xenos_surface_check.h
+//  What the surface client of XenosAccel accepts (GPU driver plan, step 4.4, s1). Plain C without kernel
+//  calls, so that test/test-surface.c runs the same code on any computer. Numbers from the 10.4 headers
+//  (IOAccelSurfaceConnect.h; test/check-abi.c compares them on the G5) and from CoreGraphics' code
+//  (docs/gpu-tiger-gl-stack.md, "The display surface").
+//
+
+#ifndef xenos_surface_check_h
+#define xenos_surface_check_h
+
+enum {
+  kXenosSurfaceMethodSetIDMode = 7,
+  kXenosSurfaceMethodSetShape = 9,
+  kXenosSurfaceMethods = 18,
+
+  kXenosSurfaceMode = 0x24,             // 32 bits, windowed: WindowServer's display surface
+  kXenosSurfaceMaxID = 256,             // MPAcquireSurfaceID: 1 to 256
+
+  kXenosSurfaceRegionBytes = 12,        // rectangle count, bounds
+  kXenosSurfaceRectBytes = 8,
+  kXenosSurfaceMaxRects = 510,          // 4,096 bytes inline
+  kXenosSurfaceShapeOptions = 0xff      // the options the 10.4 header names
+};
+
+enum XenosSurfaceVerdict {
+  kXenosSurfaceGood,
+  kXenosSurfaceBadID,
+  kXenosSurfaceBadMode,
+  kXenosSurfaceBadLength,
+  kXenosSurfaceBadCount,
+  kXenosSurfaceBadBounds,
+  kXenosSurfaceBadRect,
+  kXenosSurfaceBadIndex,
+  kXenosSurfaceBadOptions
+};
+
+typedef struct {
+  unsigned int rects, options;
+  int x, y, w, h;
+} XenosSurfaceShape;
+
+static inline int xenosSurface16(const unsigned char *bytes) {
+  const int value = bytes[0] << 8 | bytes[1];
+  return value >= 0x8000 ? value - 0x10000 : value;
+}
+
+static inline enum XenosSurfaceVerdict xenosSurfaceCheckID(unsigned int id, unsigned int mode) {
+  if (id < 1 || id > kXenosSurfaceMaxID)
+    return kXenosSurfaceBadID;
+  return mode == kXenosSurfaceMode ? kXenosSurfaceGood : kXenosSurfaceBadMode;
+}
+
+// A region as the caller sent it (big endian, 12 bytes and 8 per rectangle). Reads nothing beyond length.
+// The shape is written only for a good one. Where a rectangle lies is not checked: nothing is drawn with it.
+static inline enum XenosSurfaceVerdict xenosSurfaceCheckShape(unsigned int options, unsigned int index,
+                                                              const unsigned char *region, unsigned int length,
+                                                              XenosSurfaceShape *shape) {
+  unsigned int rects, i;
+  if (region == 0 || length < kXenosSurfaceRegionBytes ||
+      (length - kXenosSurfaceRegionBytes) % kXenosSurfaceRectBytes != 0)
+    return kXenosSurfaceBadLength;
+  rects = (unsigned int)region[0] << 24 | (unsigned int)region[1] << 16 | (unsigned int)region[2] << 8 | region[3];
+  if (rects > kXenosSurfaceMaxRects ||
+      length != kXenosSurfaceRegionBytes + rects * kXenosSurfaceRectBytes)
+    return kXenosSurfaceBadCount;
+  if (index != 0)
+    return kXenosSurfaceBadIndex;
+  if ((options & ~(unsigned int)kXenosSurfaceShapeOptions) != 0)
+    return kXenosSurfaceBadOptions;
+  if (xenosSurface16(region + 8) < 1 || xenosSurface16(region + 10) < 1)
+    return kXenosSurfaceBadBounds;
+  for (i = 0; i < rects; i++) {         // an empty rectangle (0 x 0) is good: WindowServer's empty shape
+    const unsigned char *rect = region + kXenosSurfaceRegionBytes + i * kXenosSurfaceRectBytes;
+    if (xenosSurface16(rect + 4) < 0 || xenosSurface16(rect + 6) < 0)
+      return kXenosSurfaceBadRect;
+  }
+  shape->rects = rects;
+  shape->options = options;
+  shape->x = xenosSurface16(region + 4);
+  shape->y = xenosSurface16(region + 6);
+  shape->w = xenosSurface16(region + 8);
+  shape->h = xenosSurface16(region + 10);
+  return kXenosSurfaceGood;
+}
+
+#endif
