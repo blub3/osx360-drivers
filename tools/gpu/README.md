@@ -7,3 +7,7 @@ Run on the PC with Python 3. They read Apple binaries copied off the Xbox; keep 
 
 Example and results: `docs/gpu-tiger-gl-stack.md`.
 - `xenos-gpu.c`: the user-space debug tool for XenosGPU's debug client (register reads, interrupt register writes, fences, statistics, VBlank search, GPU interrupt on/off). Build line in the file header; run as root on the Xbox while XenosGPU is loaded.
+- `pm4-decode.py`: prints a PM4 command stream; `--selftest`.
+- `xenos-shader.py`: assembler and disassembler for Xenos shader microcode (`asm`, `dis`, `extract` from a PM4 stream); `--selftest`.
+- `xenos-capture.py`: reads the captures of `xenos-test capture` (info, command words, memory).
+- `test-capture.c`, `test-command-check.c`, `test-libxenos.c`, `test-staged.c`, `test-state-values.c`: host tests; the build line is in each file.
