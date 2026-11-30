@@ -20,6 +20,8 @@
 #include <IOKit/IOService.h>
 #include <IOKit/graphics/IOAccelerator.h>
 
+extern "C" int proc_selfpid(void);      // com.apple.kpi.bsd
+
 static const char kTypes[] = "IOAccelTypes";
 static const char kIndex[] = "IOAccelIndex";
 static const char kPlugInTypes[] = "IOCFPlugInTypes";
@@ -47,6 +49,7 @@ private:
 
   IONotifier *_notifier;
   IOService *_framebuffer;
+  SInt32 _opens;                      // requests to open this service, all refused
   OSDictionary *_plugIns;             // set and still ours: the dictionary we published
   OSObject *_revision;
   char _path[512];
@@ -63,6 +66,7 @@ bool XenosAccel::start(IOService *provider) {
   _framebuffer = NULL;
   _plugIns = NULL;
   _revision = NULL;
+  _opens = 0;
   if (!super::start(provider))
     return false;
   if (!keySet("XenosAccelPublish")) {
@@ -207,8 +211,13 @@ void XenosAccel::stop(IOService *provider) {
   super::stop(provider);
 }
 
-IOReturn XenosAccel::newUserClient(task_t, void *, UInt32, OSDictionary *, IOUserClient **client) {
+// Refuses everything, and says who asked for what (type 0 is kIOAccelSurfaceClientType, the accelerated surface).
+IOReturn XenosAccel::newUserClient(task_t task, void *, UInt32 type, OSDictionary *, IOUserClient **client) {
   if (client != NULL)
     *client = NULL;
+  const SInt32 number = ++_opens;     // not atomic: only for the bound of the log
+  if (number <= 32)
+    IOLog("XenosAccel: open %ld refused, type %lu, process %d, task %p\n", (long)number, (unsigned long)type,
+          proc_selfpid(), task);
   return kIOReturnUnsupported;
 }
