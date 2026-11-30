@@ -74,7 +74,9 @@ int xenos_2d_cpu(const Xenos2DOp *op, uint32_t *dst, const uint32_t *src) {
   if (source == NULL) return 0;
   for (uint32_t y = 0; y < height; y++)
     for (uint32_t x = 0; x < width; x++)
-      source[y * width + x] = op->kind == XENOS_2D_COPY ? src[xenos_2d_word(&op->src, op->srcX + x, op->srcY + y)] : 0;
+      source[y * width + x] = op->kind != XENOS_2D_COPY ? 0 : op->src.format == XENOS_2D_TILED
+                                  ? src[xenos_2d_word(&op->src, op->srcX + x, op->srcY + y)]
+                                  : xenos_2d_linear_pixel(&op->src, src, op->srcX + x, op->srcY + y);
   for (uint32_t y = 0; y < height; y++)
     for (uint32_t x = 0; x < width; x++) {
       uint32_t *word = &dst[xenos_2d_word(&op->dst, op->rect.left + x, op->rect.top + y)];

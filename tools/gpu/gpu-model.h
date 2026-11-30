@@ -94,12 +94,22 @@ static Vertex vertexAt(Model *m, uint32_t stride, uint32_t index, int uvs) {
   return v;
 }
 
-/* The texel of a tiled 32-bit texture at (u, v), point sampled. */
+static uint32_t wide(uint32_t v, uint32_t max) {
+  return (v * 255 + max / 2) / max;
+}
+
+/* The texel at (u, v), point sampled: tiled 8888, or linear 8888, 565 or 1555 with the settings the probe found (step 2.5
+   part 2): the fetch constant's format, byte order and component order. */
 static uint32_t sampleTexture(Model *m, double u, double v) {
   uint32_t base = m->fetch[1] & 0xFFFFF000U, pitch = (m->fetch[0] >> 22 & 0x1FF) * 32, width = (m->fetch[2] & 0x1FFF) + 1;
-  uint32_t height = (m->fetch[2] >> 13 & 0x1FFF) + 1;
+  uint32_t height = (m->fetch[2] >> 13 & 0x1FFF) + 1, tiled = m->fetch[0] >> 31, format = m->fetch[1] & 0x3F;
+  uint32_t endian = m->fetch[1] >> 6 & 3, swizzle = m->fetch[3] >> 1, component[6], value, address;
   double x = u * width, y = v * height;
-  if ((m->fetch[0] >> 31) == 0 || (m->fetch[1] & 0x3F) != 6) fail(m, "texture not tiled 8888");
+  if (format != 6 && format != 4 && format != 3) fail(m, "texture format the model does not know");
+  if (format == 6 && endian != 0) fail(m, "8888 with a byte order other than 0");
+  if (format != 6 && endian != 1) fail(m, "a 16-bit format with a byte order other than 1");
+  if (tiled && format != 6) fail(m, "a tiled 16-bit texture");
+  if (!tiled && pitch * (format == 6 ? 4 : 2) % 256) fail(m, "a linear row that is not a multiple of 256 bytes");
   if (pitch < width) fail(m, "texture pitch smaller than its width");
   if (x < 0 || y < 0 || x >= width || y >= height) {
     fail(m, "sample outside the texture");
@@ -107,13 +117,27 @@ static uint32_t sampleTexture(Model *m, double u, double v) {
   }
   if (fabs(x - floor(x) - 0.5) > 0.45 || fabs(y - floor(y) - 0.5) > 0.45) fail(m, "sample near a texel edge");
   uint32_t tx = (uint32_t)x, ty = (uint32_t)y;
-  uint32_t block = (ty / 32) * (pitch / 32) + tx / 32;
-  uint32_t *w = memoryWord(m, base + (block * 1024 + xenos_tile_word(tx % 32, ty % 32)) * 4, "texture outside the memory");
-  if (w != NULL) {
-    uint32_t page = (uint32_t)(w - m->memory) / 1024;
-    if (page < sizeof m->dirty && m->dirty[page]) fail(m, "texture read before the resolved memory was flushed and synchronised");
+  if (tiled) address = base + (((ty / 32) * (pitch / 32) + tx / 32) * 1024 + xenos_tile_word(tx % 32, ty % 32)) * 4;
+  else address = base + (ty * pitch + tx) * (format == 6 ? 4 : 2);
+  uint32_t *w = memoryWord(m, address & ~3U, "texture outside the memory");
+  if (w == NULL) return 0;
+  uint32_t page = (uint32_t)(w - m->memory) / 1024;
+  if (page < sizeof m->dirty && m->dirty[page]) fail(m, "texture read before the resolved memory was flushed and synchronised");
+  value = *w;
+  component[4] = 0;
+  component[5] = 255;
+  if (format == 6) {
+    for (int i = 0; i < 4; i++) component[i] = value >> (24 - 8 * i) & 0xff;
+  } else {
+    uint32_t half = address & 2 ? value & 0xffff : value >> 16;
+    uint32_t greens = format == 4 ? 63 : 31;
+    component[0] = wide(half & 31, 31);
+    component[1] = wide(half >> 5 & greens, greens);
+    component[2] = format == 4 ? wide(half >> 11, 31) : wide(half >> 10 & 31, 31);
+    component[3] = format == 4 ? component[0] : (half >> 15) * 255;
   }
-  return w ? *w : 0;
+  uint32_t r = component[swizzle & 7], g = component[swizzle >> 3 & 7], b = component[swizzle >> 6 & 7], a = component[swizzle >> 9 & 7];
+  return a << 24 | r << 16 | g << 8 | b;
 }
 
 static uint32_t blendChannel(uint32_t s, uint32_t d, uint32_t alpha, uint32_t srcFactor, uint32_t dstFactor) {

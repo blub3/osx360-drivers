@@ -26,7 +26,41 @@ uint32_t xenos_2d_surface_init(Xenos2DSurface *s, uint32_t gpu, uint32_t width, 
   s->height = height;
   s->pitch = roundUp(width, kBlock);
   s->rows = roundUp(height, kBlock);
+  s->format = XENOS_2D_TILED;
   return s->pitch * s->rows * 4;
+}
+
+uint32_t xenos_2d_pixel_bytes(Xenos2DFormat format) {
+  return format == XENOS_2D_RGB565 || format == XENOS_2D_XRGB1555 ? 2 : 4;
+}
+
+uint32_t xenos_2d_linear_init(Xenos2DSurface *s, uint32_t gpu, uint32_t width, uint32_t height, uint32_t pitch, Xenos2DFormat format) {
+  if (width == 0 || height == 0 || width > XENOS_BANDS_MAX_SIDE || height > XENOS_BANDS_MAX_SIDE) return 0;
+  if (pitch < width || pitch * xenos_2d_pixel_bytes(format) % 256 || pitch > 511 * kBlock || format == XENOS_2D_TILED) return 0;
+  s->gpu = gpu;
+  s->width = width;
+  s->height = height;
+  s->pitch = pitch;
+  s->rows = height;
+  s->format = format;
+  return pitch * roundUp(height, kBlock) * xenos_2d_pixel_bytes(format);
+}
+
+static uint32_t widen(uint32_t v, uint32_t max) {
+  return (v * 255 + max / 2) / max;
+}
+
+uint32_t xenos_2d_linear_pixel(const Xenos2DSurface *s, const uint32_t *words, uint32_t x, uint32_t y) {
+  uint32_t at = y * s->pitch + x, v;
+  if (s->format == XENOS_2D_ARGB) return words[at];
+  if (s->format == XENOS_2D_BGRA) {
+    v = words[at];
+    return (v >> 24) | ((v >> 8) & 0xff00) | ((v << 8) & 0xff0000) | (v << 24);
+  }
+  v = (at & 1 ? words[at / 2] : words[at / 2] >> 16) & 0xffff;
+  if (s->format == XENOS_2D_RGB565)
+    return 0xff000000u | widen(v >> 11, 31) << 16 | widen((v >> 5) & 63, 63) << 8 | widen(v & 31, 31);
+  return 0xff000000u | widen((v >> 10) & 31, 31) << 16 | widen((v >> 5) & 31, 31) << 8 | widen(v & 31, 31);
 }
 
 uint32_t xenos_2d_word(const Xenos2DSurface *s, uint32_t x, uint32_t y) {
@@ -52,11 +86,13 @@ static void chunkSpan(const Xenos2DOp *op, uint32_t n, uint32_t *top, uint32_t *
 
 uint32_t xenos_2d_chunks(const Xenos2DOp *op) {
   uint32_t count;
-  if (op->dst.pitch % kBlock || !inside(&op->dst, &op->rect)) return 0;
+  if (op->dst.format != XENOS_2D_TILED || op->dst.pitch % kBlock || !inside(&op->dst, &op->rect)) return 0;
   if (op->kind == XENOS_2D_COPY) {
     const Xenos2DRect source = { op->srcX, op->srcY, op->srcX + (op->rect.right - op->rect.left),
                                  op->srcY + (op->rect.bottom - op->rect.top) };
     if (op->src.pitch % kBlock || !inside(&op->src, &source)) return 0;
+    /* A 16-bit source has no alpha of its own. */
+    if (xenos_2d_pixel_bytes(op->src.format) == 2 && op->mode != XENOS_2D_REPLACE) return 0;
   }
   if (chunkRows(op) == 0) return 0;
   count = roundUp(op->rect.bottom - roundDown(op->rect.top, kBlock), chunkRows(op)) / chunkRows(op);
@@ -95,15 +131,22 @@ static void putColorQuad(const Xenos2DScratch *scratch, uint32_t at, float left,
   }
 }
 
-/* A tiled surface as a point sampled texture (XenosController::setGpuTexture), with its padding: the size is the
+/* A surface as a point sampled texture (XenosController::setGpuTexture), with its padding: the size is the
    pitch and the whole blocks, so that blocks at the edge keep what is in memory. */
 static void texture(XenosCmd *cmd, const Xenos2DSurface *s) {
+  /* Format code, byte order and channel order of each format, as measured on the hardware (step 2.5 part 2). The rows of a
+     linear source are not padded, but the pitch is a multiple of 32. */
+  static const struct { uint32_t format, endian, swizzle; } layout[5] = {
+    { 6, 0, (1 << 1) | (2 << 4) | (3 << 7) | (0 << 10) }, { 6, 0, (1 << 1) | (2 << 4) | (3 << 7) | (0 << 10) },
+    { 6, 0, (2 << 1) | (1 << 4) | (0 << 7) | (3 << 10) }, { 4, 1, (2 << 1) | (1 << 4) | (0 << 7) | (5 << 10) },
+    { 3, 1, (2 << 1) | (1 << 4) | (0 << 7) | (5 << 10) } };
+  const uint32_t tiled = s->format == XENOS_2D_TILED;
   xenos_type3(cmd, XENOS_OP_SET_CONSTANT, 7);
   xenos_put(cmd, 0x00010000);
-  xenos_put(cmd, (1U << 31) | ((s->pitch >> 5) << 22));
-  xenos_put(cmd, s->gpu | 6);
+  xenos_put(cmd, (tiled << 31) | ((s->pitch >> 5) << 22));
+  xenos_put(cmd, s->gpu | layout[s->format].format | (layout[s->format].endian << 6));
   xenos_put(cmd, ((s->rows - 1) << 13) | (s->pitch - 1));
-  xenos_put(cmd, (1 << 1) | (2 << 4) | (3 << 7));
+  xenos_put(cmd, layout[s->format].swizzle);
   xenos_put(cmd, 0);
   xenos_put(cmd, 0x00000200);
 }
@@ -165,7 +208,9 @@ int xenos_2d_record(XenosCmd *cmd, const Xenos2DOp *op, uint32_t chunk, const Xe
   xenos_wait_idle(cmd);
   xenos_sync_memory(cmd, scratch->gpu + at, XENOS_2D_SCRATCH_CHUNK, XENOS_COHER_VERTEX_CACHE);
   xenos_sync_memory(cmd, op->dst.gpu, op->dst.pitch * op->dst.rows * 4, xenos_texture_sync_actions);
-  if (op->kind == XENOS_2D_COPY) xenos_sync_memory(cmd, op->src.gpu, op->src.pitch * op->src.rows * 4, xenos_texture_sync_actions);
+  if (op->kind == XENOS_2D_COPY)
+    xenos_sync_memory(cmd, op->src.gpu, op->src.pitch * roundUp(op->src.rows, kBlock) * xenos_2d_pixel_bytes(op->src.format),
+                      xenos_texture_sync_actions);
   xenos_type0(cmd, XENOS_REG_RB_SURFACE_INFO, 2);
   xenos_put(cmd, edramPitch);
   xenos_put(cmd, 0);

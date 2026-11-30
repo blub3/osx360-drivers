@@ -30,6 +30,7 @@ typedef struct {
   Xenos2DSurface surface[2];
   uint32_t offset[2];                /* of the surfaces, bytes */
   uint32_t *pixels[2];               /* what the surfaces should hold, by word index */
+  uint32_t count[2];                 /* their words */
   Xenos2DScratch scratch;
   uint8_t dirty[8192];               /* the model's cache state, kept between batches */
 } World;
@@ -39,12 +40,20 @@ static uint32_t rnd(uint32_t *state) {
   return *state >> 8;
 }
 
-static void worldInit(World *w, uint32_t w0, uint32_t h0, uint32_t w1, uint32_t h1, uint32_t seed) {
+/* Surface 1 is linear in the given format, with a pitch of extra whole rows of 256 bytes, or tiled. */
+static void worldInitFormat(World *w, uint32_t w0, uint32_t h0, uint32_t w1, uint32_t h1, uint32_t seed, Xenos2DFormat format, uint32_t extra) {
   uint32_t bytes[2], at = kScratch + XENOS_2D_SCRATCH + kGuard, state = seed;
   bytes[0] = xenos_2d_surface_init(&w->surface[0], 0, w0, h0);
   w->offset[0] = at;
   at += bytes[0] + kGuard;
-  bytes[1] = xenos_2d_surface_init(&w->surface[1], 0, w1, h1);
+  if (format == XENOS_2D_TILED) {
+    bytes[1] = xenos_2d_surface_init(&w->surface[1], 0, w1, h1);
+  } else {
+    uint32_t unit = 256 / xenos_2d_pixel_bytes(format);
+    bytes[1] = xenos_2d_linear_init(&w->surface[1], 0, w1, h1, ((w1 + unit - 1) / unit + extra) * unit, format);
+  }
+  w->count[0] = bytes[0] / 4;
+  w->count[1] = bytes[1] / 4;
   w->offset[1] = at;
   at += bytes[1] + kGuard;
   w->words = at / 4;
@@ -56,12 +65,16 @@ static void worldInit(World *w, uint32_t w0, uint32_t h0, uint32_t w1, uint32_t 
   w->scratch.cpu = w->memory + kScratch / 4;
   for (uint32_t i = 0; i < w->words; i++) w->memory[i] = 0xD0D0D0D0u ^ i;      /* guards and padding: not plain values */
   for (int i = 0; i < 2; i++) {
-    w->pixels[i] = malloc(w->surface[i].pitch * w->surface[i].rows * 4);
-    for (uint32_t k = 0; k < w->surface[i].pitch * w->surface[i].rows; k++) {
+    w->pixels[i] = malloc(w->count[i] * 4);
+    for (uint32_t k = 0; k < w->count[i]; k++) {
       uint32_t value = rnd(&state) ^ rnd(&state) << 16;
       w->memory[w->offset[i] / 4 + k] = w->pixels[i][k] = value;
     }
   }
+}
+
+static void worldInit(World *w, uint32_t w0, uint32_t h0, uint32_t w1, uint32_t h1, uint32_t seed) {
+  worldInitFormat(w, w0, h0, w1, h1, seed, XENOS_2D_TILED, 0);
 }
 
 static void worldFree(World *w) {
@@ -116,7 +129,7 @@ static int sameMemory(World *w) {
   for (uint32_t i = (kScratch + XENOS_2D_SCRATCH) / 4; i < w->words; i++) {
     uint32_t want = 0xD0D0D0D0u ^ i;
     for (int s = 0; s < 2; s++) {
-      uint32_t first = w->offset[s] / 4, count = w->surface[s].pitch * w->surface[s].rows;
+      uint32_t first = w->offset[s] / 4, count = w->count[s];
       if (i >= first && i < first + count) want = w->pixels[s][i - first];
     }
     if (w->memory[i] != want) return 0;
@@ -147,6 +160,26 @@ static void randomTests(uint32_t seeds, uint32_t operations) {
     }
     worldFree(&w);
   }
+}
+
+static void formatTests(uint32_t seeds) {
+  for (uint32_t seed = 1; seed <= seeds; seed++)
+    for (uint32_t format = XENOS_2D_ARGB; format <= XENOS_2D_XRGB1555; format++) {
+      World w;
+      uint32_t state = seed * 2654435761u + format * 97;
+      worldInitFormat(&w, 8 + rnd(&state) % 693, 8 + rnd(&state) % 300, 8 + rnd(&state) % 300, 8 + rnd(&state) % 400, seed, (Xenos2DFormat)format, rnd(&state) % 3);
+      for (uint32_t n = 0; n < 8; n++) {
+        Xenos2DOp op;
+        int dst, src;
+        uint32_t which = n % 2 && format <= XENOS_2D_BGRA ? XENOS_2D_BLENDED_COPIES : XENOS_2D_COPIES;
+        do xenos_2d_random_op(w.surface, &state, which, &op, &dst, &src); while (dst != 0 || src != 1);
+        cpuApply(&w, &op, dst, src);
+        const char *problem = gpuApply(&w, &op, n & 1);
+        expect(problem == NULL && sameMemory(&w), problem ? problem : "a linear source differs from the CPU", seed, format);
+        if (problem || gFailures > 10) break;
+      }
+      worldFree(&w);
+    }
 }
 
 static void bigTests(void) {
@@ -206,6 +239,23 @@ static void refusals(void) {
   expect(xenos_2d_chunks(&op) == 0, "source outside", 0, 0);
   op.srcX = 0;
   expect(xenos_2d_chunks(&op) == 1, "a copy", 0, 0);
+  op.src = w.surface[1];
+  op.mode = XENOS_2D_STRAIGHT;
+  op.kind = XENOS_2D_COPY;
+  op.src.format = XENOS_2D_RGB565;
+  expect(xenos_2d_chunks(&op) == 0, "blending a 16-bit source", 0, 0);
+  op.src.format = XENOS_2D_TILED;
+  op.mode = XENOS_2D_REPLACE;
+  op.dst.format = XENOS_2D_ARGB;
+  expect(xenos_2d_chunks(&op) == 0, "a linear destination", 0, 0);
+  op.dst.format = XENOS_2D_TILED;
+  {
+    Xenos2DSurface l;
+    expect(xenos_2d_linear_init(&l, kGpu, 10, 10, 64, XENOS_2D_ARGB) == 64 * 32 * 4, "linear ARGB", 0, 0);
+    expect(xenos_2d_linear_init(&l, kGpu, 10, 10, 32, XENOS_2D_ARGB) == 0, "a row of 128 bytes", 0, 0);
+    expect(xenos_2d_linear_init(&l, kGpu, 10, 10, 64, XENOS_2D_RGB565) == 0 && xenos_2d_linear_init(&l, kGpu, 10, 10, 128, XENOS_2D_RGB565) != 0, "16-bit rows", 0, 0);
+    expect(xenos_2d_linear_init(&l, kGpu, 200, 10, 128, XENOS_2D_ARGB) == 0 && xenos_2d_linear_init(&l, kGpu, 1, 1, 64, XENOS_2D_TILED) == 0, "pitch and format", 0, 0);
+  }
   op.kind = XENOS_2D_FILL;
   op.dst.pitch = 100;
   expect(xenos_2d_chunks(&op) == 0, "a pitch that is not a multiple of 32", 0, 0);
@@ -236,6 +286,7 @@ int main(int argc, char **argv) {
   uint32_t seeds = argc > 1 ? (uint32_t)atoi(argv[1]) : 300;
   refusals();
   randomTests(seeds, 12);
+  formatTests(seeds / 4 ? seeds / 4 : 1);
   if (argc <= 2) bigTests();
   printf("test-2d: %s (%u checks, %u failures)\n", gFailures ? "FAIL" : "PASS", gChecks, gFailures);
   return gFailures != 0;

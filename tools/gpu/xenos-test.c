@@ -414,7 +414,7 @@ static int cmdBands(uint32_t width, uint32_t height, int depth, uint32_t seed, u
 
 /* Step 2.5: 2d SEED OPERATIONS WHICH [SEPARATE [W H]] draws random 2D operations (xenos_2d_tests.h: WHICH 0 any, 1 fills, 2 copies,
    3 blended fills, 4 blended copies, 5 copies within a surface,
-   6 the operations of xenos_2d_whole_op on the first one) on two surfaces with sizes from the seed (W x H for the first
+   6 the operations of xenos_2d_whole_op on the first one, 7 to 10 copies from a linear ARGB, BGRA, 565 or 1555 source) on two surfaces with sizes from the seed (W x H for the first
    one, if given), SEPARATE 1 one batch per chunk. After each operation every pixel, the padding and the guard pages around the surfaces are compared
    with the CPU result; blended pixels may be 1 off, and the reference continues from what the GPU wrote. */
 enum { k2DGuard = 4096, k2DCommands = 0, k2DCommandBytes = 0x10000, k2DScratch = 0x10000 };
@@ -430,7 +430,13 @@ static int cmd2D(uint32_t seed, uint32_t operations, uint32_t which, int separat
   bytes[0] = xenos_2d_surface_init(&surface[0], 0, w0, h0);
   offset[0] = at;
   at += bytes[0] + k2DGuard;
-  bytes[1] = xenos_2d_surface_init(&surface[1], 0, w1, h1);
+  if (which >= 7) {                                      /* a linear source in format which - 6 */
+    Xenos2DFormat format = (Xenos2DFormat)(which - 6);
+    uint32_t unit = 256 / xenos_2d_pixel_bytes(format);
+    bytes[1] = xenos_2d_linear_init(&surface[1], 0, w1, h1, ((w1 + unit - 1) / unit + (state >> 3) % 3) * unit, format);
+  } else {
+    bytes[1] = xenos_2d_surface_init(&surface[1], 0, w1, h1);
+  }
   offset[1] = at;
   at += bytes[1] + k2DGuard;
   total = (at + 4095) & ~4095U;
@@ -458,6 +464,9 @@ static int cmd2D(uint32_t seed, uint32_t operations, uint32_t which, int separat
     Xenos2DOp op;
     int dst = 0, src = 0;
     if (which == XENOS_2D_WHOLE) xenos_2d_whole_op(&surface[0], n % XENOS_2D_WHOLE_COUNT, &op);
+    else if (which >= 7)
+      do xenos_2d_random_op(surface, &state, which <= 8 && n % 2 ? XENOS_2D_BLENDED_COPIES : XENOS_2D_COPIES, &op, &dst, &src);
+      while (dst != 0 || src != 1);
     else xenos_2d_random_op(surface, &state, which, &op, &dst, &src);
     chunksMost = xenos_2d_chunks(&op) > chunksMost ? xenos_2d_chunks(&op) : chunksMost;
     uint32_t chunks = xenos_2d_chunks(&op), sequence = 0, reason = 0, word = 0, completed = 0, elapsed = 0;
@@ -503,7 +512,7 @@ static int cmd2D(uint32_t seed, uint32_t operations, uint32_t which, int separat
         continue;
       }
       uint32_t x = 0, y = 0;
-      for (uint32_t k = 0; in >= 0 && k < surface[in].pitch * surface[in].rows; k++)
+      for (uint32_t k = 0; in >= 0 && surface[in].format == XENOS_2D_TILED && k < surface[in].pitch * surface[in].rows; k++)
         if (xenos_2d_word(&surface[in], k % surface[in].pitch, k / surface[in].pitch) == i - offset[in] / 4) {
           x = k % surface[in].pitch;
           y = k / surface[in].pitch;

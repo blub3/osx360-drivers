@@ -16,10 +16,21 @@
 extern "C" {
 #endif
 
-/* A tiled 32-bit ARGB surface; pitch in pixels, a multiple of 32, rows up to whole blocks of 32. */
+/* Pixel formats of sources (measured with xenos-test formats, GPU plan step 2.5): byte order in CPU memory. */
+typedef enum {
+  XENOS_2D_TILED = 0,                /* a tiled surface of 32-bit ARGB words */
+  XENOS_2D_ARGB,                     /* linear, 32-bit ARGB words */
+  XENOS_2D_BGRA,                     /* linear, bytes B G R A */
+  XENOS_2D_RGB565,                   /* linear, 16-bit words */
+  XENOS_2D_XRGB1555                  /* linear, 16-bit words, the top bit is ignored */
+} Xenos2DFormat;
+
+/* A surface. Tiled: pitch in pixels a multiple of 32, rows up to whole blocks of 32. Linear (sources only): pitch in
+   pixels, a row a multiple of 256 bytes, rows as they are. */
 typedef struct {
   uint32_t gpu;                      /* 4 KiB aligned */
   uint32_t width, height, pitch, rows;
+  Xenos2DFormat format;
 } Xenos2DSurface;
 
 typedef struct { uint32_t left, top, right, bottom; } Xenos2DRect;   /* right and bottom exclusive */
@@ -47,7 +58,14 @@ enum { XENOS_2D_SCRATCH_CHUNK = 1024, XENOS_2D_MAX_CHUNKS = 64, XENOS_2D_SCRATCH
 
 /* Fills in pitch and rows. Returns the surface's bytes, 0 if the size is 0 or larger than 8,192. */
 uint32_t xenos_2d_surface_init(Xenos2DSurface *surface, uint32_t gpu, uint32_t width, uint32_t height);
-/* Word of a pixel. */
+/* A linear source: pitch in pixels, at least the width and a row of whole 256 bytes (64 or 128 pixels). Returns its bytes, 0 if the sizes are not possible. */
+uint32_t xenos_2d_linear_init(Xenos2DSurface *surface, uint32_t gpu, uint32_t width, uint32_t height, uint32_t pitch,
+                              Xenos2DFormat format);
+/* Bytes of a pixel of a format (4 or 2). */
+uint32_t xenos_2d_pixel_bytes(Xenos2DFormat format);
+/* The ARGB of a linear pixel, read from the CPU words (big-endian memory seen as words). */
+uint32_t xenos_2d_linear_pixel(const Xenos2DSurface *surface, const uint32_t *words, uint32_t x, uint32_t y);
+/* Word of a pixel of a tiled surface. */
 uint32_t xenos_2d_word(const Xenos2DSurface *surface, uint32_t x, uint32_t y);
 /* Number of chunks of an operation; 0 if it is empty or not valid (outside the surfaces). */
 uint32_t xenos_2d_chunks(const Xenos2DOp *op);
