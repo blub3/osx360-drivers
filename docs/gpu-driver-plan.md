@@ -41,7 +41,7 @@ States: `open`, `in progress`, `done`, `failed`, `skipped`. "By" is Claude or Ch
 | 1.4 Command submission with address check | done | Claude | `5830d3d`, `05dbd9c`, this commit | Clear, triangle, texture, scissor 40/40 back to back (texture cache invalidate); 17/17 refusals with reasons; 3 processes × 200 all tests in order; 1.3 regressions, Ethernet, presenting clean |
 | 1.4b Test window (`XenosTestBench`) | done | Claude | `e0bc1b0`, `ee04709`, `a377864`, `cacb4c0`, this commit | Test library app: every 2D and 3D test with an explanation, run or rerun any of them, history of past runs with their pictures |
 | 1.5 Hang recovery | done | Claude | `2b1dcd7`, `1816806`, this commit | Wait-forever batches refused (19/19); no false alarm in 10 min; injected hang detected in about 3 s and contained: CPU refresh (desktop and network keep working, audio choppy), `0xE00002ED` to clients, clean unload |
-| 1.6 Display: linear scanout or damage copy, flips, modes | part 1 done: no linear scanout through the known registers; part 2 (damage copy) open | Claude | `1cc7e62`, `3c02ee4` | `D1GRPH_CONTROL` bits 20–22 and `0x610C` do not hold; bit 16 (red/blue swap) does; every variant restored, no hang |
+| 1.6 Display: linear scanout or damage copy, flips, modes | part 1 done: no linear scanout through the known registers; part 2 measured, owner's decision pending | Claude | `1cc7e62`, `3c02ee4` | `D1GRPH_CONTROL` bits 20–22 and `0x610C` do not hold; bit 16 (red/blue swap) does; every variant restored, no hang |
 | 2.1 `libxenos` | open | | | |
 | 2.2 Earlier milestones as user-space tests | open | | | |
 | 2.3 Host tools: PM4 decoder, shader tools, replay | open | | | |
@@ -68,6 +68,22 @@ States: `open`, `in progress`, `done`, `failed`, `skipped`. "By" is Claude or Ch
 ## Log
 
 Newest first.
+
+- 2026-11-30, Claude: step 1.6 part 2 started (damage copy), with measurements first. User space only; nothing is changed in the driver yet.
+  - **Questions:** (1) how much GPU time the full-screen present costs on an idle desktop, so whether copying less is worth anything; (2) whether a program can learn which areas changed. Candidate: CoreGraphics' screen refresh callback (`CGRegisterScreenRefreshCallback`) in the owner's session, which would pass rectangles to XenosGPU.
+  - **Tool `xenos-damage`:** samples `RBBM_STATUS` bit 31 (`GUI_ACTIVE`) through the debug client while the desktop presents; logs the refresh rectangles; twice a second hashes the linear framebuffer in 32 × 32 tiles (through `CGDisplayBaseAddress`, reads only) and checks that each changed tile lies in a rectangle reported around that time.
+  - **Decision rules (fixed before measuring):**
+    1. **Benefit:** at least 2,000 samples on an idle desktop. Below 5% GPU busy the damage copy is not worth its risk, and I propose dropping it; above 15% it clearly is; in between the owner decides.
+    2. **Completeness:** during at least 60 s with scripted activity (a Finder window opened, moved, scrolled and closed; the menu clock), no changed tile outside the reported rectangles, apart from the mouse pointer. Any other uncovered tile means the callback alone would leave stale areas on screen, so it would need a regular full present as a safety net or is not usable.
+    3. **Idle saving:** the reported area on an idle desktop over 60 s, as a share of the full-screen presents in the same time.
+  - **Results (2026-11-30, same boot as series 2, kext `e96c2811`; `tools/gpu/xenos-damage.c`; no driver change):**
+    1. **Benefit:** idle desktop, 4,000 samples: GPU busy in 311, **7.8%** (about ±0.8 points, two standard errors), 66.6 presents/s. With Finder windows moving, 2,500 samples: 8.0%. Between 5% and 15%, so by rule 1 the owner decides. This counts GPU activity only; CPU load and memory traffic were not measured (by arithmetic the present reads and writes about 1.1 GB/s).
+    2. **Completeness:** the callback API works on Tiger only in a foreground process with a Carbon event loop (a plain tool and `CGWaitForScreenRefreshRects` in a thread got 0 reports; the registration's return value, `0x601560` and similar, is no error code). With 8 × 8 tiles, 75 s active (261,290 changed tiles) and 60 s active (271,597): **0 uncovered**. Negative control (reports ignored): 83,903 of 99,475 flagged. Idle 60 s: 3 changed tiles, 0 uncovered.
+       - **Limits:** the mouse pointer's surroundings (80 pixels) were excluded and the pointer never moved by the test, so **pointer damage is untested**; a tile counts as covered if a rectangle touches it and was reported up to the next scan (0.5 s); every 4th row only; scrolling was only attempted (selecting items), other applications, video and programs that draw straight into the framebuffer were not tried.
+    3. **Idle saving:** 9 reports, 0.49 screens of area in 60 s, 0.012% of 4,009 full-screen presents. Active: 0.34% and 0.54%.
+    4. **Delay:** without the tile scan (which blocks the event thread and inflated an earlier run to median 27 ms, maximum 319 ms): 70 changes, median -1 ms and 90% 1 ms after the drawing was seen, maximum 1,702 ms, and 1 of 70 not matched within 2 s. The two outliers may come from the probe reading a row late (up to 46 ms); not established.
+    - No hang or stall line, desktop processes running afterwards.
+  - **Assessment:** the damage information exists and is nearly free of delay, but it needs a helper in the owner's session, a partial present in the kernel and a solution for the pointer, and any missed rectangle leaves a stale area. The gain is at most the 7.8% GPU share plus memory traffic. Phase 4 (Quartz Extreme) changes how the desktop is drawn, which may make it moot. My recommendation is to defer it. **The owner decides.**
 
 - 2026-11-29, Claude: step 1.6 started (display), part 1: can the display controller scan out Tiger's linear framebuffer?
   - **What is known:**
