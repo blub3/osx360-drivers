@@ -69,6 +69,11 @@ States: `open`, `in progress`, `done`, `failed`, `skipped`. "By" is Claude or Ch
 
 Newest first.
 
+- 2026-11-30, Claude: step 4.1b, part 2a, first half (the owner's "Yes, build 2a"): `XenosAccel` and `accel-probe` written and built on the G5; **nothing is on the Xbox, the kext has never been loaded anywhere.**
+  - **`XenosAccel/`:** as planned (subclass of `IOAccelerator` on `IOResources`, two personality keys: `XenosAccelPublish`, and `XenosAccelLogGLD` for the name `GLDriverXenosLog` instead of `GLDriverXenosNone`). It also leaves the framebuffer alone if it already has `IOAccelTypes` or `IOAccelIndex`, and at unload it removes them only if `IOAccelTypes` is still its own path. It is not registered (the lookup by path does not need it).
+  - **Build:** `gpu-dev.sh XenosAccel build --strict`: binary `12a9b1f3…`, 34,284 bytes, all imports used by main6 boot kexts, no compiler helpers, no AltiVec; one warning (`addNotification` deprecated in the SDK; XenonCoreGraphics uses the same call). A first version imported `OSBoolean`'s metaclass, refused by `--strict`, changed.
+  - **`tools/gpu/accel-probe.c`:** no warnings; on the G5 two runs with `--keys` are byte-identical. Its output there confirms the correction: the GeForce's `IOGLBundleName` (`GeForceFXGLDriverPPC`) is on the accelerator (`NVKernel`), not on the framebuffers, whose `IOAccelTypes` name it.
+  - **Not done (needs the Xbox, read-only):** `accel-probe` there, and the link check (`kextload -n -t`) against Tiger's kernel.
 - 2026-11-30, Claude: step 4.1b, second part, the hardware path (`IOGLBundleName`), planned (the owner's "Plan kernel part"). **Planning only, nothing is built.** It corrects the plan of the first entry of step 4.1.
   - **What was wrong in the plan:** it said that XenosGPU publishes `IOGLBundleName` on the framebuffer. GLEngine reads the property from the accelerator, which is found through the framebuffer's `IOAccelTypes` and `IOAccelIndex`, and which must be an `IOAccelerator` (`docs/gpu-tiger-gl-stack.md`, read in IOKit, `OpenGL` and GLEngine). XenosGPU is a plain `IOService`, so a property there would do nothing. The current boot has no accelerator (the `gpudev` profile left XenonCoreGraphics out), so no program on it can find a GLD of ours.
   - **Ways compared:**
