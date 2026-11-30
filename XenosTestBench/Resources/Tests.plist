@@ -163,6 +163,18 @@ Measured on this console: the GPU is at most one step off, always on the low sid
 					<string>2.2</string>
 					<key>Source</key>
 					<string>gpu-render-texture</string>
+					<key>Name</key>
+					<string>texturepass</string>
+					<key>What</key>
+					<string>A picture is drawn in two steps. First the GPU draws a square whose four corners have their own colours, red, green, blue and red with seed 1, and copies it to memory. Then it uses that copy as a texture and draws the square again on a second target, mirrored left to right. The copied square is checked in the same run. The app shows the second step.</string>
+					<key>Why</key>
+					<string>Effects such as shadows, blurred windows, reflections and the pieces a window system composes are drawn this way: first into a picture, then that picture into the next one.</string>
+					<key>Failure</key>
+					<string>The second square plain or unmirrored: the copy was not used as a texture. A different picture than the first square: it was read from the wrong place, or the GPU still used old texture data. A first square with wrong colours: the first step failed, and the app then shows that square instead. Yellow pixels are within the allowed difference of one step.
+
+ChatGPT's version of this test draws the first square with a list of corner numbers, which this driver refuses today. Here the same two triangles are drawn from six corner points, so that list is not tested. The test called Indexed quad is reserved for it.</string>
+					<key>Seed</key>
+					<string>Each seed gives four other corner colours. Seed 0 and 1 are red, green, blue and red.</string>
 				</dict>
 				<dict>
 					<key>Title</key>
@@ -173,6 +185,16 @@ Measured on this console: the GPU is at most one step off, always on the low sid
 					<string>2.2</string>
 					<key>Source</key>
 					<string>gpu-texture-composite</string>
+					<key>Name</key>
+					<string>overlap</string>
+					<key>What</key>
+					<string>Two textured squares are drawn, one opaque, then a see-through one on top that covers part of it. Both textures are made of small coloured blocks, and the blocks of the second one have a different see-through share from block to block (a quarter or three quarters). The GPU mixes each pixel of the second square with what lies below it. A second picture is checked too, without showing it: the second square drawn again without mixing.</string>
+					<key>Why</key>
+					<string>Windows, icons and menus are textures on top of one another. The GPU must draw the layers in the right order and mix them correctly wherever they overlap.</string>
+					<key>Failure</key>
+					<string>The overlap shows only the upper or only the lower square: the mixing was off, or the order is wrong. Blocks in the wrong place: the textures were read in the wrong layout. Wrong colours in the mixed blocks only: the mixing is wrong. Yellow pixels are within the allowed difference of one step. If the main picture is right but the second one is not, the app shows the second one.</string>
+					<key>Seed</key>
+					<string>Each seed gives other block colours. Seed 0 and 1 use ChatGPT's blocks.</string>
 				</dict>
 			</array>
 		</dict>
