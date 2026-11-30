@@ -7,8 +7,12 @@
 //  Loaded by hand, never at boot, and off by default: it changes nothing without the personality key
 //  XenosAccelPublish. With it, XenonFramebufferTest gets IOAccelTypes (the path of this service) and
 //  IOAccelIndex, and this service gets IOGLBundleName: GLDriverXenosNone, or GLDriverXenosLog with the key
-//  XenosAccelLogGLD. Exactly these are taken away again at unload. It sets no AccelCaps (so CoreGraphics
-//  does not turn the GL compositor on), gives out no user clients and does not touch the GPU.
+//  XenosAccelLogGLD. Exactly these are taken away again at unload. AccelCaps (which lets CoreGraphics
+//  initialise GL) is set to 1 only with XenosAccelCaps as well. It gives out no user clients and does not
+//  touch the GPU.
+//
+//  A running WindowServer picks the accelerator up with the next screen update and keeps it: end the GUI
+//  (tools/host/xbox-gui.sh stop) before unloading if anything was drawn meanwhile.
 //
 
 #include <IOKit/IOLib.h>
@@ -17,6 +21,7 @@
 
 static const char kTypes[] = "IOAccelTypes";
 static const char kIndex[] = "IOAccelIndex";
+static const char kCaps[] = "AccelCaps";
 static const char kName[] = "IOGLBundleName";
 
 class XenosAccel : public IOAccelerator {
@@ -63,6 +68,14 @@ bool XenosAccel::start(IOService *provider) {
   if (!setProperty(kName, name)) {
     IOLog("XenosAccel: could not set %s, publishing nothing\n", kName);
     return true;
+  }
+  if (keySet("XenosAccelCaps")) {
+    UInt32 caps = 1;
+    if (!setProperty(kCaps, &caps, sizeof(caps))) {
+      IOLog("XenosAccel: could not set %s, publishing nothing\n", kCaps);
+      return true;
+    }
+    IOLog("XenosAccel: %s is 1\n", kCaps);
   }
   OSDictionary *matching = serviceMatching("XenonFramebufferTest");
   if (matching != NULL)

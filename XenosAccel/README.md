@@ -4,7 +4,8 @@ The accelerator that OpenGL finds for the display, step 4.1b (second part) of `d
 
 - Off by default: without the personality key `XenosAccelPublish` it changes nothing.
 - With it, `XenonFramebufferTest` gets `IOAccelTypes` and `IOAccelIndex`, and the service gets `IOGLBundleName`: `GLDriverXenosNone` (no such bundle), or `GLDriverXenosLog` with `XenosAccelLogGLD` too. Unloading takes exactly these away.
-- It sets no `AccelCaps` and gives out no user clients.
+- `AccelCaps` is 1 only with `XenosAccelCaps` as well (it lets CoreGraphics initialise GL). It gives out no user clients.
+- A running WindowServer picks the accelerator up with the next screen update and keeps it; end the GUI before unloading if anything was drawn meanwhile.
 - While it is published, every program started after that which uses OpenGL finds the GLD. Screen saver off, unload after each test.
 
 ```sh

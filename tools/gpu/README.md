@@ -16,3 +16,4 @@ Example and results: `docs/gpu-tiger-gl-stack.md`.
 - `xenos-gld-log.py`: checks and summarizes the logs of the logging GLD (`XenosGLD/`, plan step 4.1); `--selftest`. The GLD and its tests are built on the G5 with `XenosGLD/make-gld.sh SOURCE_DIR OUTPUT_DIR [STOCK_GLDRIVER]`; the tests are in `OUTPUT_DIR/t`.
 - `gl-check.c`: draws 14 OpenGL scenes off-screen and writes the pictures, to compare renderer installations (plan step 4.1b).
 - `accel-probe.c`: shows, read-only, which accelerator and GLD name OpenGL will find for the displays (plan step 4.1b); `--keys` adds a hash of every property, to compare states.
+- `ws-transition.c`: makes WindowServer initialise GL with one window transition request (plan step 4.1c); `--dry` without the request.
