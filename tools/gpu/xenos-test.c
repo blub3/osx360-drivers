@@ -7,7 +7,8 @@
  *                                            (all: the picture tests and the driver tests reuse, clients)
  *                                            draw, wait for the fence, check every pixel
  *   xenos-test reject                        batches the address check must refuse, then a clear
- *   xenos-test staged <name|all> confirm      batched tests that have not run on hardware through this code yet
+ *   xenos-test staged <name|all> confirm [first [count]]
+ *                                            batched tests that have not run on hardware through this code yet
  *                                            (step 2.2): only with the owner present, a hang costs the boot
  *   xenos-test context <rounds>               the picture tests through libxenos' XenosContext (step 2.1), four
  *                                            batches in flight, pixels, fences and heap checked
@@ -59,6 +60,7 @@ static double now(void) {
 static XenosClient gClient;
 static uint32_t gLastFence;
 static unsigned gFenceBackwards;
+static uint32_t gLastHash;      /* picture hash of the last finished run */
 
 static void noteFence(void) {
   uint32_t value = gClient.fence[0];
@@ -122,6 +124,7 @@ static int runOne(const XenosTest *test, uint32_t seed, const char *saveDir, int
     static XenosTestReport report;
     memset(&report, 0, sizeof report);
     int ok = test->verify(&memory, seed, &report);
+    gLastHash = report.hash;
     noteFence();
     if (stats != NULL) {
       if (stats->runs != 0 && (int32_t)(sequence - stats->lastSequence) <= 0) stats->outOfOrder++;
@@ -220,16 +223,30 @@ static int cmdReject(void) {
   return failures != 0;
 }
 
-/* Step 2.2: the staged tests, one after the other; stops at the first failure. */
-static int cmdStaged(const char *name) {
+/* Step 2.2: the staged tests over seeds first to first + count - 1; stops at the first failure. Different
+   pictures are counted by hash, so a test that ignores its seed shows up. */
+static int cmdStaged(const char *name, uint32_t first, uint32_t count) {
   unsigned ran = 0;
   for (uint32_t t = 0; t < xenos_staged_test_count; t++) {
-    if (strcmp(name, "all") && strcmp(name, xenos_staged_tests[t].name)) continue;
+    const XenosTest *test = &xenos_staged_tests[t];
+    if (strcmp(name, "all") && strcmp(name, test->name)) continue;
+    uint32_t *hashes = calloc(count, sizeof *hashes);
+    uint32_t different = 0;
     ran++;
-    if (runOne(&xenos_staged_tests[t], 1, NULL, 0, NULL)) {
-      printf("staged: stopped at %s\n", xenos_staged_tests[t].name);
-      return 1;
+    for (uint32_t n = 0; n < count; n++) {
+      RunStats stats;
+      memset(&stats, 0, sizeof stats);
+      if (runOne(test, first + n, NULL, count > 1, &stats)) {
+        printf("staged: stopped at %s, seed %u\n", test->name, first + n);
+        free(hashes);
+        return 1;
+      }
+      uint32_t k = 0;
+      while (k < different && hashes[k] != gLastHash) k++;
+      if (k == different) hashes[different++] = gLastHash;
     }
+    if (count > 1) printf("%-15s %u seeds from %u: PASS, %u different pictures\n", test->name, count, first, different);
+    free(hashes);
   }
   return ran == 0 ? 2 : 0;
 }
@@ -365,7 +382,8 @@ int main(int argc, char **argv) {
   if (!strcmp(argv[1], "run")) result = cmdRun(argc, argv);
   else if (!strcmp(argv[1], "reject")) result = cmdReject();
   else if (!strcmp(argv[1], "stress") && argc > 2) result = cmdStress(strtoul(argv[2], NULL, 0), argc, argv);
-  else if (!strcmp(argv[1], "staged") && argc == 4 && !strcmp(argv[3], "confirm")) result = cmdStaged(argv[2]);
+  else if (!strcmp(argv[1], "staged") && argc >= 4 && !strcmp(argv[3], "confirm"))
+    result = cmdStaged(argv[2], argc > 4 ? strtoul(argv[4], NULL, 0) : 1, argc > 5 ? strtoul(argv[5], NULL, 0) : 1);
   else if (!strcmp(argv[1], "staged")) {
     fprintf(stderr, "staged tests have not run on hardware; with the owner present: staged <name|all> confirm\n");
     for (uint32_t t = 0; t < xenos_staged_test_count; t++) printf("%s\n", xenos_staged_tests[t].name);
