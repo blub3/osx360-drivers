@@ -2,6 +2,7 @@
 """Check and summarize logs of the logging GLD (XenosGLD, format in xenos_gld_log.c).
 
   xenos-gld-log.py FILE...       check every line, print a summary
+  xenos-gld-log.py --program NAME FILE...   also require a complete run by NAME (plan step 4.1b)
   xenos-gld-log.py --selftest    parse made-up logs, right and wrong
 """
 import os, sys
@@ -75,6 +76,23 @@ def summary(pid, program, limit, entries):
             ', result 0x%x x%d' % r for r in sorted(results.get(name, {}).items()))))
     return '\n'.join(out)
 
+def complete(program, entries, wanted):
+    """What a full off-screen run must show (step 4.1b); returns the list of what is missing."""
+    bad = []
+    calls = [e[4] for e in entries if e[3] == 'C']
+    if program.rsplit('/', 1)[-1] != wanted: bad.append('program is ' + program)
+    if calls[:2] != ['gldInitializeLibrary', 'gldGetVersion']: bad.append('does not start with gldInitializeLibrary, gldGetVersion')
+    if [e[5] for e in entries if e[3] == 'V'] != [[2, 4, 11, 0x200]]: bad.append('not one version 2.4.11, renderer 0x200')
+    for kind, name in (('I', 'renderer record'), ('A', 'attribute list')):
+        if not any(e[3] == kind for e in entries): bad.append('no ' + name)
+    if not any(e[3] == 'F' and e[4] == 'gldChoosePixelFormat' for e in entries): bad.append('no pixel format')
+    created = [e[5][0] for e in entries if e[3] == 'R' and e[4] == 'gldCreateContext']
+    if not created or any(created): bad.append('gldCreateContext results %s' % created)
+    if 'gldAttachDrawable' not in calls: bad.append('no gldAttachDrawable')
+    if 'gldFlush' not in calls and 'gldFinish' not in calls: bad.append('neither gldFlush nor gldFinish')
+    if any(e[3] == 'E' for e in entries): bad.append('an E line')
+    return bad
+
 def selftest():
     known = names()
     args = ' '.join(['0'] * 9)
@@ -101,6 +119,22 @@ def selftest():
         bad = good.replace(old, new, 1)
         try: parse(bad, known); expect(False, 'accepted: ' + what)
         except BadLog: pass
+    full = ['C 1 1 a0 gldInitializeLibrary ' + args, 'C 2 2 a0 gldGetVersion ' + args, 'V 3 3 a0 gldGetVersion 2 4 b 200',
+            'R 4 3 a0 gldGetVersion 1', 'I 5 4 a0 gldGetRendererInfo ' + ' '.join(['0'] * 14),
+            'A 6 5 a0 gldChoosePixelFormat 35 8 20', 'F 7 5 a0 gldChoosePixelFormat ' + ' '.join(['0'] * 13),
+            'R 8 6 a0 gldCreateContext 0', 'C 9 7 a0 gldAttachDrawable ' + args, 'C 10 8 a0 gldFinish ' + args]
+    def check(lines, name='gl-check'):
+        pid, program, limit, entries = parse('XGLD 1 7 20000 /x/gl-check\n' + ''.join(
+            ' '.join([l.split(' ')[0], str(i + 1)] + l.split(' ')[2:]) + '\n' for i, l in enumerate(lines)), known)
+        return complete(program, entries, name)
+    expect(check(full) == [], 'complete: %s' % check(full))
+    expect(check(full, 'WindowServer'), 'other program accepted')
+    expect(check(full[1:]) and check([full[1], full[0]] + full[2:]), 'order not checked')
+    for k in (2, 4, 5, 6, 7, 8, 9):
+        expect(check(full[:k] + full[k+1:]), 'not missed: ' + full[k])
+    expect(check(full + ['E 0 9 a0 stock-not-loaded']), 'E line accepted')
+    expect(check(full[:7] + ['R 8 6 a0 gldCreateContext 2712'] + full[8:]), 'failed context accepted')
+    expect(check(full[:2] + ['V 3 3 a0 gldGetVersion 2 4 a 200'] + full[3:]), 'wrong version accepted')
     print('FAIL' if failures else 'PASS', 'xenos-gld-log selftest')
     return failures != 0
 
@@ -109,8 +143,14 @@ if __name__ == '__main__':
         sys.exit(selftest())
     if len(sys.argv) < 2:
         sys.exit(__doc__)
-    bad = 0
-    for path in sys.argv[1:]:
-        try: print(summary(*parse(open(path).read(), names())))
+    bad, paths, wanted = 0, sys.argv[1:], None
+    if paths[0] == '--program':
+        wanted, paths = paths[1], paths[2:]
+    for path in paths:
+        try:
+            log = parse(open(path).read(), names())
+            print(summary(*log))
+            missing = complete(log[1], log[3], wanted) if wanted else []
+            if missing: bad = 1; print('%s: INCOMPLETE: %s' % (path, '; '.join(missing)))
         except BadLog as e: bad = 1; print('%s: BAD LOG: %s' % (path, e))
     sys.exit(bad)

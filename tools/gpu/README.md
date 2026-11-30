@@ -14,3 +14,4 @@ Example and results: `docs/gpu-tiger-gl-stack.md`.
 - `test-bands.c`, `test-2d.c`, `test-capture.c`, `test-command-check.c`, `test-libxenos.c`, `test-staged.c`, `test-state-values.c`: host tests; the build line is in each file.
 - `window-bench.m`: how fast window moves, scrolling, redrawing and memory copies are in the desktop (phase 3, measuring first); Cocoa, no GPU client.
 - `xenos-gld-log.py`: checks and summarizes the logs of the logging GLD (`XenosGLD/`, plan step 4.1); `--selftest`. The GLD and its tests are built on the G5 with `XenosGLD/make-gld.sh SOURCE_DIR OUTPUT_DIR [STOCK_GLDRIVER]`; the tests are in `OUTPUT_DIR/t`.
+- `gl-check.c`: draws 14 OpenGL scenes off-screen and writes the pictures, to compare renderer installations (plan step 4.1b).

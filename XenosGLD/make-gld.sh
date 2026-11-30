@@ -15,6 +15,11 @@ gcc $sdk -x assembler -force_cpusubtype_ALL -c -o "$out/stubs.o" "$src/src/gld_s
 gcc $sdk -bundle -Wl,-exported_symbols_list,"$src/exports.txt" -o "$bundle/MacOS/$name" "$out/stubs.o" "$out/log.o"
 sed "s/@NAME@/$name/g" "$src/Info.plist.in" > "$bundle/Info.plist"
 
+# The same with a stock path that does not exist (step 4.1b: GLEngine must drop it).
+$cc -DXENOS_GLD_STOCK=\"/nonexistent/GLDriver\" -c -o "$out/refuse.o" "$src/src/xenos_gld_log.c"
+gcc $sdk -bundle -Wl,-exported_symbols_list,"$src/exports.txt" -o "$out/GLDriverXenosRefuse" "$out/stubs.o" "$out/refuse.o"
+gcc $sdk -std=c99 -Wall -framework OpenGL -o "$out/gl-check" "$1/tools/gpu/gl-check.c"
+
 # Tests: the same objects with another stock path and log folder; the limits are the real ones.
 gcc $sdk -x assembler -force_cpusubtype_ALL -c -o "$out/t/fake.o" "$src/test/fake_stock.s"
 gcc $sdk -x assembler -force_cpusubtype_ALL -c -o "$out/t/trash.o" "$src/test/trash.s"
