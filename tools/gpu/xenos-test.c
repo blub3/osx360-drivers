@@ -17,7 +17,7 @@
  *                                            run several at once to test the FIFO across processes
  *
  * --save writes each result as a 32 x 32 PPM (P6) image: DIR/<name>-<seed>.ppm.
- * XENOS_DUMP=DIR writes the test memory 0x1000 to 0x7FFF after each run (staged tests: readback, sample).
+ * XENOS_DUMP=DIR writes the test memory 0x1000 to 0x9FFF after each run (staged tests: readback, sample, mips).
  * XENOS_SYNC=0|1|2 selects how cache syncs encode their range (bytes, 256-byte units, whole DRAM),
  * XENOS_SYNC_LAST=1 writes COHER_STATUS_HOST after base and size, XENOS_TC=value the actions of the
  * tests' vertex and texture sync, XENOS_TCINV=0 leaves out the texture cache invalidate, and
@@ -126,11 +126,11 @@ static int runOne(const XenosTest *test, uint32_t seed, const char *saveDir, int
     memset(&report, 0, sizeof report);
     int ok = test->verify(&memory, seed, &report);
     gLastHash = report.hash;
-    if (getenv("XENOS_DUMP") != NULL) {                /* the test's memory, 0x1000 to 0x7FFF, big-endian words */
+    if (getenv("XENOS_DUMP") != NULL) {                /* the test's memory, 0x1000 to 0x9FFF, big-endian words */
       char path[512];
       snprintf(path, sizeof path, "%s/%s-%u.bin", getenv("XENOS_DUMP"), test->name, seed);
       FILE *f = fopen(path, "wb");
-      for (uint32_t i = 0x1000 / 4; f != NULL && i < 0x8000 / 4; i++) {
+      for (uint32_t i = 0x1000 / 4; f != NULL && i < 0xA000 / 4; i++) {
         uint32_t word = memory.cpu[i];
         fwrite(&word, 4, 1, f);
       }

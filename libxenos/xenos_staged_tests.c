@@ -487,12 +487,13 @@ static void judge(XenosTestReport *r, int x, int y, uint32_t observed, uint32_t 
   }
 }
 
-/* Bilinear sample of a 64th-texel coordinate (XenosController::trilinearBilinearSample; ChatGPT's
-   measured level-0 phase step). */
+/* Bilinear sample of a 64th-texel coordinate at the programmed weights (XenosController::
+   trilinearBilinearSample, which used one 1/64 step less at level 0 and a tolerance of 5: off by up to 4 on
+   this console, while the programmed weights are within 1 at both levels, 160 seeds). */
 static uint32_t levelSample(const volatile uint32_t *image, uint32_t u, uint32_t v, uint32_t level, uint32_t tailX) {
-  uint32_t center = 32 + (level == 0), x, y;
-  u = (u >> level) - center;
-  v = (v >> level) - center;
+  uint32_t x, y;
+  u = (u >> level) - 32;
+  v = (v >> level) - 32;
   x = tailX + (u >> 6);
   y = v >> 6;
   const uint32_t taps[4] = { image[xenos_tile_word(x, y)], image[xenos_tile_word(x + 1, y)],
@@ -540,7 +541,7 @@ static void verifyMip(const XenosTestMemory *m, XenosTestReport *r, int kind) {
           uint32_t observed1 = sample[xenos_tile_word(kTrilinearX[2] + px, y)];
           expected = region == 0 ? levelSample(base, u, v, 0, 0) : region == 2 ? levelSample(mip, u, v, 1, 16)
                                                                             : midpoint(observed0, observed1);
-          ok = maxDelta(observed, expected) <= 5;
+          ok = maxDelta(observed, expected) <= 2;
         }
       }
       judge(r, x, y, observed, expected, ok);
