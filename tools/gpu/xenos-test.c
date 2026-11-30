@@ -10,6 +10,7 @@
  *   xenos-test staged <name|all> confirm [first [count]]
  *   xenos-test capture NAME SEED FILE       runs a test of run all and saves its memory before and after
  *   xenos-test replay FILE                  runs a captured batch again and compares the memory after
+ *   xenos-test bands WIDTH HEIGHT DEPTH SEED [BANDS]   a scene of rectangles drawn in bands, every pixel compared
  *                                            batched tests that have not run on hardware through this code yet
  *                                            (step 2.2): only with the owner present, a hang costs the boot
  *   xenos-test context <rounds>               the picture tests through libxenos' XenosContext (step 2.1), four
@@ -29,7 +30,7 @@
  *   gcc -std=c99 -Wall -arch ppc -mmacosx-version-min=10.4 -isysroot /Developer/SDKs/MacOSX10.4u.sdk \
  *       -I libxenos -I XenosGPU/src -framework IOKit -framework CoreFoundation -o xenos-test \
  *       tools/gpu/xenos-test.c libxenos/xenos_cmd.c libxenos/xenos_tests.c libxenos/xenos_client.c \
- *       libxenos/xenos_driver_tests.c libxenos/xenos_staged_tests.c libxenos/xenos_vertex_tests.c libxenos/xenos_quad_tests.c libxenos/xenos_capture.c libxenos/xenos_state.c libxenos/xenos_edram.c libxenos/xenos_shader.c \
+ *       libxenos/xenos_driver_tests.c libxenos/xenos_staged_tests.c libxenos/xenos_vertex_tests.c libxenos/xenos_quad_tests.c libxenos/xenos_capture.c libxenos/xenos_bands.c libxenos/xenos_band_tests.c libxenos/xenos_state.c libxenos/xenos_edram.c libxenos/xenos_shader.c \
  *       libxenos/xenos_context.c libxenos/xenos_backend_tiger.c XenosGPU/src/XenosCommandCheck.c
  */
 #include <CoreFoundation/CoreFoundation.h>
@@ -44,6 +45,7 @@
 #include "xenos_backend_tiger.h"
 #include "xenos_staged_tests.h"
 #include "xenos_capture.h"
+#include "xenos_band_tests.h"
 #include "XenosCommandCheck.h"
 
 static const char *kReasons[] = {
@@ -349,6 +351,63 @@ static int cmdReplay(const char *path) {
   return failed;
 }
 
+/* Step 2.4: bands WIDTH HEIGHT DEPTH SEED [BANDS] draws rectangles with depth (DEPTH 1) into a picture in bands (as
+   planned, or about BANDS) and compares every pixel with the rectangles. */
+enum { kBandRectOffset = 0x1000, kBandVertexOffset = 0x2000, kBandCommandOffset = 0x12000, kBandDestOffset = 0x40000 };
+
+static int cmdBands(uint32_t width, uint32_t height, int depth, uint32_t seed, uint32_t forced) {
+  XenosBands plan;
+  if (forced ? !xenos_bands_plan_forced(&plan, width, height, depth, forced) : !xenos_bands_plan(&plan, width, height, depth)) {
+    printf("bands: this size or division is not possible\n");
+    return 2;
+  }
+  XenosBuffer buffer;
+  kern_return_t kr = xenos_alloc(&gClient, kBandDestOffset + plan.destBytes, &buffer);
+  if (kr != KERN_SUCCESS) {
+    printf("bands: allocate %u bytes: 0x%08x\n", kBandDestOffset + plan.destBytes, kr);
+    return 1;
+  }
+  XenosBandMemory memory = { buffer.gpu, buffer.cpu, kBandRectOffset, kBandVertexOffset, kBandDestOffset };
+  XenosBandScene scene;
+  XenosCmd cmd;
+  uint32_t words, sequence = 0, reason = 0, word = 0, completed = 0, elapsed = 0, mismatches = 0, first = 0, firstSeen = 0;
+  volatile uint32_t *dest = buffer.cpu + kBandDestOffset / 4;
+  for (uint32_t i = 0; i < plan.destBytes / 4; i++) dest[i] = 0xa5a5a5a5u;
+  xenos_band_scene(&scene, &plan, seed);
+  xenos_cmd_init(&cmd, (uint32_t *)(buffer.cpu + kBandCommandOffset / 4), 4096);
+  words = xenos_band_build(&memory, &plan, &scene, &cmd);
+  double t0 = now();
+  kr = words ? xenos_submit(&gClient, &buffer, kBandCommandOffset, words, &sequence, &reason, &word) : KERN_FAILURE;
+  int failed = kr != KERN_SUCCESS;
+  if (failed) {
+    uint32_t detail = 0;
+    if (kr == kIOReturnBadArgument) xenos_last_refusal(&gClient, &reason, &word, &detail);
+    printf("bands: submit 0x%08x (reason %u %s, word %u, detail 0x%08x)\n", kr, reason, reasonName(reason), word, detail);
+  } else if ((kr = xenos_wait(&gClient, sequence, 4000, &completed, &elapsed)) != KERN_SUCCESS) {
+    printf("bands: wait 0x%08x (completed %u)\n", kr, completed);
+    failed = 1;
+  } else {
+    double us = (now() - t0) * 1e6;
+    noteFence();
+    for (uint32_t y = 0; y < height; y++)
+      for (uint32_t x = 0; x < width; x++) {
+        uint32_t seen = dest[xenos_band_word(&plan, x, y)], want = xenos_band_expected(&plan, &scene, x, y);
+        if (seen != want && mismatches++ == 0) {
+          first = y * width + x;
+          firstSeen = seen;
+        }
+      }
+    failed = mismatches != 0;
+    printf("bands: %s %ux%u depth %d seed %u: %u bands of %u rows, %u rectangles, %u words, %.0f us, %u mismatches", failed ? "FAIL" : "PASS",
+           width, height, depth, seed, plan.bands, plan.bandRows, scene.count, words, us, mismatches);
+    if (failed) printf(" (first (%u,%u) 0x%08x, expected 0x%08x)", first % width, first / width, firstSeen,
+                       xenos_band_expected(&plan, &scene, first % width, first / width));
+    printf("\n");
+  }
+  xenos_free(&gClient, &buffer);
+  return failed;
+}
+
 /* Step 2.2: the staged tests over seeds first to first + count - 1; stops at the first failure. Different
    pictures are counted by hash, so a test that ignores its seed shows up. */
 static int cmdStaged(const char *name, uint32_t first, uint32_t count) {
@@ -516,6 +575,9 @@ int main(int argc, char **argv) {
     result = 2;
   } else if (!strcmp(argv[1], "context") && argc > 2) result = cmdContext(strtoul(argv[2], NULL, 0));
   else if (!strcmp(argv[1], "capture") && argc == 5) result = cmdCapture(argv[2], strtoul(argv[3], NULL, 0), argv[4]);
+  else if (!strcmp(argv[1], "bands") && (argc == 6 || argc == 7))
+    result = cmdBands(strtoul(argv[2], NULL, 0), strtoul(argv[3], NULL, 0), atoi(argv[4]), strtoul(argv[5], NULL, 0),
+                      argc == 7 ? strtoul(argv[6], NULL, 0) : 0);
   else if (!strcmp(argv[1], "replay") && argc == 3) result = cmdReplay(argv[2]);
   else if (!strcmp(argv[1], "status")) {
     uint32_t lost = 0, frames = 0, completed = 0;

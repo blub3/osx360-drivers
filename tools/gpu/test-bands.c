@@ -227,6 +227,9 @@ static void planTests(void) {
   expect(!xenos_bands_plan(&p, 0, 100, 1) && !xenos_bands_plan(&p, 100, 0, 1), "a size of 0", 0, 0);
   expect(!xenos_bands_plan(&p, 8193, 100, 1) && !xenos_bands_plan(&p, 100, 8193, 1), "larger than 8,192", 0, 0);
   expect(xenos_bands_plan(&p, 8192, 8192, 0), "8,192 x 8,192 colour", p.bands, 0);
+  expect(!xenos_bands_plan_forced(&p, 160, 200, 1, 0), "no bands", 0, 0);
+  expect(xenos_bands_plan_forced(&p, 1920, 1080, 1, 4) && p.bands == 4 && p.bandRows == 288 && p.depthTile == p.tilesPerBand, "four bands of 1080p", p.bands, p.bandRows);
+  expect(!xenos_bands_plan_forced(&p, 1920, 1080, 1, 1) && xenos_bands_plan_forced(&p, 1920, 1080, 0, 1), "one band of 1080p only without depth", p.bands, 0);
 }
 
 static uint32_t gMemoryWords;
@@ -240,15 +243,8 @@ static const char *drawScene(uint32_t width, uint32_t height, int depth, uint32_
   XenosBandScene scene;
   XenosCmd cmd;
   if (edram == NULL) edram = malloc(XENOS_EDRAM_TILES * sizeof *edram);
-  if (!xenos_bands_plan(&plan, width, height, depth)) return "plan";
-  if (bands) {                        /* force another division, for the comparison */
-    plan.bands = bands;
-    plan.bandRows = ((height + bands - 1) / bands + 31) / 32 * 32;
-    plan.bands = (height + plan.bandRows - 1) / plan.bandRows;
-    plan.tilesPerBand = (plan.edramPitch / 80) * (plan.bandRows / 16);
-    plan.depthTile = depth ? plan.tilesPerBand : 0;
-    if ((depth ? 2 : 1) * plan.tilesPerBand > XENOS_EDRAM_TILES) return NULL;   /* not possible: nothing to compare */
-  }
+  if (bands == 0 ? !xenos_bands_plan(&plan, width, height, depth) : !xenos_bands_plan_forced(&plan, width, height, depth, bands))
+    return bands == 0 ? "plan" : NULL;                    /* a division that does not fit: nothing to compare */
   XenosBandMemory bm = { 0x08210000, memory, kRectOffset, kVertexOffset, kDestOffset };
   xenos_band_scene(&scene, &plan, seed);
   memset(memory, 0, gMemoryWords * 4);

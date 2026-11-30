@@ -36,6 +36,15 @@ int xenos_bands_plan(XenosBands *plan, uint32_t width, uint32_t height, int dept
   return 1;
 }
 
+int xenos_bands_plan_forced(XenosBands *plan, uint32_t width, uint32_t height, int depth, uint32_t bands) {
+  if (bands == 0 || !xenos_bands_plan(plan, width, height, depth)) return 0;
+  plan->bandRows = roundUp((height + bands - 1) / bands, XENOS_BAND_ALIGN);
+  plan->bands = (height + plan->bandRows - 1) / plan->bandRows;
+  plan->tilesPerBand = plan->edramPitch / XENOS_EDRAM_TILE_WIDTH * (plan->bandRows / XENOS_EDRAM_TILE_HEIGHT);
+  plan->depthTile = depth ? plan->tilesPerBand : 0;
+  return (depth ? 2 : 1) * plan->tilesPerBand <= XENOS_EDRAM_TILES;
+}
+
 uint32_t xenos_band_top(const XenosBands *plan, uint32_t band) {
   return band * plan->bandRows;
 }

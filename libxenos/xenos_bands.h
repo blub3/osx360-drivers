@@ -32,6 +32,8 @@ typedef struct {
 
 /* Plans a 32-bit target. Returns 1, or 0 if the size is 0 or too large, or a single row of tiles does not fit. */
 int xenos_bands_plan(XenosBands *plan, uint32_t width, uint32_t height, int depth);
+/* As xenos_bands_plan, but divided into about this many bands (for tests); 0 if the bands do not fit in EDRAM. */
+int xenos_bands_plan_forced(XenosBands *plan, uint32_t width, uint32_t height, int depth, uint32_t bands);
 /* First row and number of rows of a band; the last band may be shorter. */
 uint32_t xenos_band_top(const XenosBands *plan, uint32_t band);
 uint32_t xenos_band_height(const XenosBands *plan, uint32_t band);
