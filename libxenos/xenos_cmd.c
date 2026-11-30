@@ -138,6 +138,14 @@ void xenos_draw(XenosCmd *cmd, uint32_t prim, uint32_t count) {
   xenos_put(cmd, xenos_draw_initiator(prim, count));
 }
 
+void xenos_draw_indexed(XenosCmd *cmd, uint32_t prim, uint32_t count, uint32_t address) {
+  xenos_type3(cmd, XENOS_OP_DRAW_INDX, 4);
+  xenos_put(cmd, 0);
+  xenos_put(cmd, (count << 16) | prim);           /* source DMA (0), 16-bit indices (0) */
+  xenos_put(cmd, address);
+  xenos_put(cmd, count | (1U << 30));
+}
+
 int xenos_sync_mode = XENOS_SYNC_BYTES;
 int xenos_sync_status_last = 0;
 int xenos_texture_cache_invalidate = 1;

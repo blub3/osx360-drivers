@@ -105,6 +105,76 @@ int main(void) {
     xenos_tests[0].build(&memory, 0, &cmd);
     reason = xenosCheckCommands(commands, cmd.count, &none, &result);
     expect(reason != kXenosCheckOK, "client without allocations", reason, &result);
+    /* Index DMA: a buffer ending exactly at the end of an allocation, and every way out of it. */
+    {
+      /* 6 indices, counted as 24 bytes: the buffer's last byte is the region's last byte. */
+      uint32_t batch[] = { 0xC0012D00, 0x00040208, XENOS_EDRAM_COLOR_DEPTH, 0xC0032200, 0, (6u << 16) | XENOS_PRIM_TRILIST, 0x0A000000 + 4096 - 24, 6 | (1u << 30) };
+      uint32_t prim, *draw = batch + 3;
+      reason = xenosCheckCommands(batch, 8, &context, &result);
+      expect(reason == kXenosCheckOK && used[1], "index buffer ending exactly at a region's end", reason, &result);
+      draw[3] = 0x0A000000 + 4096 - 22;
+      reason = xenosCheckCommands(batch, 8, &context, &result);
+      expect(reason == kXenosCheckIndexBuffer, "index buffer 2 bytes past a region's end", reason, &result);
+      regions[1].base = 0x09000000 + XENOS_TEST_MEMORY;
+      draw[3] = 0x09000000 + XENOS_TEST_MEMORY - 12;
+      reason = xenosCheckCommands(batch, 8, &context, &result);
+      expect(reason == kXenosCheckIndexBuffer, "index buffer across two adjacent allocations", reason, &result);
+      regions[1].base = 0x0A000000;
+      draw[3] = 0x0A000000;
+      for (prim = 0; prim < 64; prim++) {
+        draw[2] = (6u << 16) | prim;
+        reason = xenosCheckCommands(batch, 8, &context, &result);
+        expect((prim >= 1 && prim <= 6) ? reason == kXenosCheckOK : reason == kXenosCheckDraw, "primitive types of an indexed draw",
+               reason, &result);
+      }
+      /* Every single initiator, size and address bit that is not part of the form. */
+      for (uint32_t bit = 6; bit < 16; bit++) {
+        draw[2] = (6u << 16) | XENOS_PRIM_TRILIST | (1u << bit);
+        reason = xenosCheckCommands(batch, 8, &context, &result);
+        expect(reason == kXenosCheckDraw, "an initiator bit outside the form", reason, &result);
+      }
+      draw[2] = (6u << 16) | XENOS_PRIM_TRILIST;
+      for (uint32_t bit = 24; bit < 30; bit++) {
+        draw[4] = 6 | (1u << 30) | (1u << bit);
+        reason = xenosCheckCommands(batch, 8, &context, &result);
+        expect(reason == kXenosCheckDraw, "a size bit outside the form", reason, &result);
+      }
+      for (uint32_t swap = 0; swap < 4; swap++) {
+        draw[4] = 6 | (swap << 30);
+        reason = xenosCheckCommands(batch, 8, &context, &result);
+        expect(reason == kXenosCheckOK, "a swap mode", reason, &result);
+      }
+      draw[4] = 6 | (1u << 30);
+      draw[1] = 1;
+      reason = xenosCheckCommands(batch, 8, &context, &result);
+      expect(reason == kXenosCheckDraw, "viz query in an indexed draw", reason, &result);
+      draw[1] = 0;
+      draw[4] = 5 | (1u << 30);
+      reason = xenosCheckCommands(batch, 8, &context, &result);
+      expect(reason == kXenosCheckDraw, "fewer indices in the size word than in the initiator", reason, &result);
+      /* An indexed draw is still a draw: in copy mode it needs a resolve target, and its vertex fetches are checked. */
+      draw[2] = (6u << 16) | XENOS_PRIM_TRILIST;
+      draw[4] = 6 | (1u << 30);
+      batch[2] = XENOS_EDRAM_COPY;
+      reason = xenosCheckCommands(batch, 8, &context, &result);
+      expect(reason == kXenosCheckResolveTarget, "indexed draw in copy mode without a target", reason, &result);
+      batch[2] = XENOS_EDRAM_COLOR_DEPTH;
+      {
+        uint32_t with[] = { 0xC0062D00, (1u << 16) | 0x78, 0x00001003, 48 | 2, 0x09000003, 32 | 2, 0, 0,
+                            0xC0012D00, 0x00040208, XENOS_EDRAM_COLOR_DEPTH, 0xC0032200, 0,
+                            (6u << 16) | XENOS_PRIM_TRILIST, 0x0A000000, 6 | (1u << 30) };
+        reason = xenosCheckCommands(with, 16, &context, &result);
+        expect(reason == kXenosCheckVertexFetch, "indexed draw with vertices outside the memory", reason, &result);
+        with[2] = 0x09000003;
+        reason = xenosCheckCommands(with, 16, &context, &result);
+        expect(reason == kXenosCheckOK && result.draws == 1, "indexed draw with its vertices inside", reason, &result);
+      }
+      /* The largest draw: 65,535 indices, 262,140 bytes, larger than any region here. */
+      draw[2] = (65535u << 16) | XENOS_PRIM_TRILIST;
+      draw[4] = 65535 | (1u << 30);
+      reason = xenosCheckCommands(batch, 8, &context, &result);
+      expect(reason == kXenosCheckIndexBuffer, "65,535 indices in 4 KiB", reason, &result);
+    }
     /* Step 1.5: the kernel's idle wait passes, a wait on other bits or for another value does not. */
     uint32_t idleWait[] = { 0xC0035200, 0x05d0, 0, 0x5F601000, 1 };
     reason = xenosCheckCommands(idleWait, 5, &context, &result);

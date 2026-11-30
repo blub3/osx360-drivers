@@ -45,8 +45,8 @@
 
 enum { kRect = 0x2000, kRectUV = 0x2040, kTriangles = 0x3000, kTriangleStride = 256, kVertexBytes = 96, kControl = 0x7000 };
 enum { kTileColor = 0x7f0, kTileDepth = 0x7f8, kPitch = 160, kDepthClear = 0xffffff00u };
-enum { kDepthControlReg = 0x2200, kHiZReg = 0x2203, kDepthClearReg = 0x231d };
-enum { kColor = 0, kDepthTriangles, kAlphaTriangles, kTexturePass, kOverlap, kMoving };
+enum { kMaxVertexReg = 0x2100, kDepthControlReg = 0x2200, kHiZReg = 0x2203, kDepthClearReg = 0x231d };
+enum { kColor = 0, kDepthTriangles, kAlphaTriangles, kTexturePass, kOverlap, kMoving, kIndexed };
 enum { kQuads = 0x3400, kQuadUV = 128, kTextures = 0x5000, kSampleTile = 0x7f8 };
 static const uint32_t kSampleBackground = 0xff213447u;
 enum { kProgramVertexColor = 0x10010002 };     /* 2 VS registers, VS resource, PS export mode 2 */
@@ -156,6 +156,20 @@ static uint32_t layerTexel(const Setup *s, int front, uint32_t x, uint32_t y) {
 }
 
 enum { kMovingTop = 5, kMovingOffset = 6 };
+enum { kIndices = 0x3200 };
+
+/* Where each corner (TL, TR, BL, BR) sits in the vertex buffer: ChatGPT's order, or shuffled by the seed. */
+static void vertexPlaces(const Setup *s, uint32_t place[4]) {
+  static const uint32_t original[4] = { 1, 3, 2, 0 };    /* ChatGPT: vertex 0 BR, 1 TL, 2 BL, 3 TR */
+  uint32_t state = s->texture * 2654435761u;
+  for (uint32_t i = 0; i < 4; i++) place[i] = original[i];
+  if (s->texture == 0) return;
+  for (uint32_t i = 3; i > 0; i--) {
+    uint32_t k = next(&state) % (i + 1), t = place[i];
+    place[i] = place[k];
+    place[k] = t;
+  }
+}
 
 /* ChatGPT's movingLayerOrigins at a 32 x 32 target: 16 steps there and 16 back, one pixel per frame. */
 static int movingTravel(uint32_t frame) {
@@ -169,6 +183,18 @@ static void writeData(const XenosTestMemory *m, int kind, const Setup *s) {
   for (uint32_t i = 0; i < 1024; i++) m->cpu[kControl / 4 + i] = 0xa5a5a5a5u;
   if (kind == kColor) {
     writeTriangle(m, 0, 4, 24, 0, s->color, 1.0f);
+    return;
+  }
+  if (kind == kIndexed) {
+    /* ChatGPT's vertex order: bottom-right, top-left, bottom-left, top-right; a seed shuffles it. */
+    static const int xs[4] = { 4, 28, 4, 28 }, ys[4] = { 4, 4, 28, 28 };   /* TL, TR, BL, BR */
+    uint32_t place[4], indices[6];
+    static const uint32_t corner[6] = { 0, 1, 2, 1, 3, 2 };               /* TL, TR, BL and TR, BR, BL */
+    vertexPlaces(s, place);
+    for (uint32_t c = 0; c < 4; c++) putVertex(m, kTriangles + 32 * place[c], xs[c], ys[c], s->color[c]);
+    for (uint32_t i = 0; i < 6; i++) indices[i] = place[corner[i]];
+    /* Two 16-bit indices per big-endian word. */
+    for (uint32_t i = 0; i < 3; i++) m->cpu[kIndices / 4 + i] = (indices[2 * i] << 16) | indices[2 * i + 1];
     return;
   }
   if (kind == kTexturePass) {
@@ -458,6 +484,27 @@ static uint32_t buildMoving(const XenosTestMemory *m, uint32_t seed, XenosCmd *c
   return cmd->overflow ? 0 : cmd->count;
 }
 
+/* XenosController's indexed quad (gpu-indexed-quad): four vertices, six 16-bit indices through index DMA. */
+static uint32_t buildIndexed(const XenosTestMemory *m, uint32_t seed, XenosCmd *cmd) {
+  const Setup s = setupFor(seed, kIndexed);
+  XenosState base;
+  writeData(m, kIndexed, &s);
+  startComposition(m, cmd, &base);
+  clearTo(m, cmd, kTileColor, kClearColor);
+  xenos_sync_memory(cmd, m->gpu + kTriangles, 4096, XENOS_COHER_VERTEX_CACHE);
+  xenos_reg(cmd, XENOS_REG_RB_COPY_CONTROL, 0);
+  vertexColorShaders(cmd);
+  xenos_state_emit(cmd, &base);
+  xenos_vertices(cmd, m->gpu + kTriangles, 128, m->gpu + kRectUV, 32);
+  xenos_reg(cmd, kMaxVertexReg, 3);                      /* VGT_MAX_VTX_INDX: the last vertex */
+  xenos_draw_indexed(cmd, XENOS_PRIM_TRILIST, 6, m->gpu + kIndices);
+  xenos_wait_idle(cmd);
+  xenos_reg(cmd, kMaxVertexReg, 0xffffffff);             /* XenosGPU's display value */
+  resolveTo(m, cmd, XENOS_TEST_READBACK);
+  xenos_flush_resolve(cmd, m->gpu + XENOS_TEST_READBACK);
+  return cmd->overflow ? 0 : cmd->count;
+}
+
 /* ---- Reference ---- */
 
 static int covers(int x, int y, int corner, int side) {
@@ -523,6 +570,10 @@ static uint32_t reference(const Setup *s, int kind, int control, int x, int y, u
                                                             Sampled pixels also equal the source */
     return color;
   }
+  if (kind == kIndexed) {
+    *tolerance = x >= 4 && x < 28 && y >= 4 && y < 28 ? 2 : 0;   /* ChatGPT's limit; tightened after a measurement */
+    return quadColor(s, x, y);
+  }
   if (kind == kMoving) {                                 /* 0: the current frame, 1: the previous one */
     int travel = movingTravel(control ? (s->frame + 31) % 32 : s->frame);
     int bx = travel, by = kMovingTop, fx = 16 - travel, fy = kMovingTop + kMovingOffset;
@@ -568,7 +619,7 @@ static uint32_t maxDelta(uint32_t a, uint32_t b) {
 static int verify(const XenosTestMemory *m, uint32_t seed, XenosTestReport *r, int kind) {
   const Setup s = setupFor(seed, kind);
   const volatile uint32_t *source = m->cpu + XENOS_TEST_READBACK / 4, *second = m->cpu + kControl / 4;
-  const int pictures = kind == kColor ? 1 : 2;
+  const int pictures = kind == kColor || kind == kIndexed ? 1 : 2;
   int shown = kind == kTexturePass ? 1 : 0, wrong = -1;
   r->pixels = pictures * XENOS_TEST_PIXELS;
   r->mismatches = 0;
@@ -620,3 +671,5 @@ uint32_t xenos_build_Overlap(const XenosTestMemory *m, uint32_t s, XenosCmd *c) 
 int xenos_verify_Overlap(const XenosTestMemory *m, uint32_t s, XenosTestReport *r) { return verify(m, s, r, kOverlap); }
 uint32_t xenos_build_Moving(const XenosTestMemory *m, uint32_t s, XenosCmd *c) { return buildMoving(m, s, c); }
 int xenos_verify_Moving(const XenosTestMemory *m, uint32_t s, XenosTestReport *r) { return verify(m, s, r, kMoving); }
+uint32_t xenos_build_Indexed(const XenosTestMemory *m, uint32_t s, XenosCmd *c) { return buildIndexed(m, s, c); }
+int xenos_verify_Indexed(const XenosTestMemory *m, uint32_t s, XenosTestReport *r) { return verify(m, s, r, kIndexed); }

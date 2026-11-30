@@ -45,7 +45,7 @@
 
 static const char *kReasons[] = {
   "ok", "truncated", "packet type", "opcode", "register", "register value", "constant range",
-  "resolve target", "resolve bounds", "vertex fetch", "texture fetch", "shader", "draw", "packet form", "empty"
+  "resolve target", "resolve bounds", "vertex fetch", "texture fetch", "shader", "draw", "packet form", "empty", "index buffer"
 };
 
 static const char *reasonName(uint32_t reason) {

@@ -24,6 +24,8 @@ uint32_t xenos_build_Overlap(const XenosTestMemory *memory, uint32_t seed, Xenos
 int xenos_verify_Overlap(const XenosTestMemory *memory, uint32_t seed, XenosTestReport *report);
 uint32_t xenos_build_Moving(const XenosTestMemory *memory, uint32_t seed, XenosCmd *cmd);
 int xenos_verify_Moving(const XenosTestMemory *memory, uint32_t seed, XenosTestReport *report);
+uint32_t xenos_build_Indexed(const XenosTestMemory *memory, uint32_t seed, XenosCmd *cmd);
+int xenos_verify_Indexed(const XenosTestMemory *memory, uint32_t seed, XenosTestReport *report);
 
 #ifdef __cplusplus
 }

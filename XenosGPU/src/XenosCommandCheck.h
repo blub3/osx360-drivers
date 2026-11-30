@@ -15,7 +15,8 @@
  * The texture cache invalidate (TC_CNTL_STATUS = L2_INVALIDATE) is allowed: Xenos' COHER_* sync
  * does not invalidate the texture cache (step 1.4 hardware run).
  * Reads are checked by the declared fetch type: vertex fetches (type 3) by address and size,
- * texture fetches by base, size, format and mip chain. A fetch constant read as the other type
+ * texture fetches by base, size, format and mip chain, and index buffers by address and count. A fetch
+ * constant read as the other type
  * by a deliberately mismatched shader is not caught (reads only; see the plan's 1.4 log).
  */
 
@@ -50,9 +51,10 @@ enum {
   kXenosCheckVertexFetch = 9,        /* vertex buffer outside the caller's memory */
   kXenosCheckTextureFetch = 10,      /* texture or mip chain outside the caller's memory */
   kXenosCheckShader = 11,            /* shader with memory export, jumps, or no end */
-  kXenosCheckDraw = 12,              /* draw packet form not allowed (index DMA) */
+  kXenosCheckDraw = 12,              /* draw packet form not allowed (index DMA other than 16-bit DRAW_INDX) */
   kXenosCheckPacketForm = 13,        /* allowed opcode, wrong length or arguments */
-  kXenosCheckEmpty = 14
+  kXenosCheckEmpty = 14,
+  kXenosCheckIndexBuffer = 15        /* index buffer outside the caller's memory */
 };
 
 typedef struct {

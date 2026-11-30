@@ -348,6 +348,23 @@ static uint32_t setConstant(CheckState *state, const uint32_t *w, uint32_t value
   }
 }
 
+/* DRAW_INDX with an index buffer in memory, only as ChatGPT's indexed quad uses it: viz query 0, DMA source,
+   16-bit indices, a list of points, lines or triangles, no other initiator bits. The index buffer must
+   lie inside the caller's memory; 4 bytes per index are counted, as the unit of the size word is not proven. */
+static uint32_t drawIndexed(CheckState *state, const uint32_t *w) {
+  uint32_t prim = w[1] & 0x3F, indices = w[1] >> 16, address = w[2], size = w[3] & 0x00FFFFFF;
+  if (w[0] != 0 || (w[1] & 0x0000FFC0) != 0 || prim < 1 || prim > 6) {
+    return fail(state, kXenosCheckDraw, w[1]);
+  }
+  if ((w[3] & 0x3F000000) != 0 || indices == 0 || size != indices) {
+    return fail(state, kXenosCheckDraw, w[3]);
+  }
+  if ((address & 1) != 0 || !inRegions(state, address, size * 4)) {
+    return fail(state, kXenosCheckIndexBuffer, address);
+  }
+  return onDraw(state);
+}
+
 static uint32_t type3(CheckState *state, uint32_t opcode, const uint32_t *w, uint32_t n) {
   switch (opcode) {
     case kOpNop:
@@ -357,8 +374,11 @@ static uint32_t type3(CheckState *state, uint32_t opcode, const uint32_t *w, uin
     case kOpSetConstant:
       return n >= 2 ? setConstant(state, w, n - 1) : fail(state, kXenosCheckPacketForm, opcode);
     case kOpDrawIndx:
+      if (n == 4) {
+        return drawIndexed(state, w);
+      }
       if (n != 2) {
-        return fail(state, kXenosCheckDraw, n);            /* index DMA (4 words) is not allowed yet */
+        return fail(state, kXenosCheckDraw, n);
       }
       if (((w[1] >> 6) & 3) != kSrcSelAutoIndex) {
         return fail(state, kXenosCheckDraw, w[1]);

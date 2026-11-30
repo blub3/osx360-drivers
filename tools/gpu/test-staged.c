@@ -21,7 +21,8 @@ static uint32_t chatHash(uint32_t hash, uint8_t value) { return (hash ^ value) *
 static unsigned vertexTest(XenosTestMemory *m, uint32_t t, uint32_t seed, unsigned *accepted, unsigned *tried) {
   static XenosTestReport r, wrong;
   const XenosTest *test = &xenos_staged_tests[t];
-  const int two = strcmp(test->source, "gpu-color-triangle") != 0;
+  const int indexed = !strcmp(test->name, "indexedquad");
+  const int two = strcmp(test->source, "gpu-color-triangle") != 0 && !indexed;
   static uint32_t control[1024], first[1024];
   unsigned failures = 0;
   memset(memory + XENOS_TEST_READBACK / 4, 0, 4096);
@@ -62,6 +63,40 @@ static unsigned vertexTest(XenosTestMemory *m, uint32_t t, uint32_t seed, unsign
     }
   *accepted += test->verify(m, seed, &wrong);
   (*tried)++;
+  if (indexed) {                                         /* as if the GPU ignored the indices: vertices 0, 1, 2 */
+    static uint32_t words[XENOS_TEST_COMMAND_WORDS];
+    XenosCmd cmd;
+    xenos_cmd_init(&cmd, words, XENOS_TEST_COMMAND_WORDS);
+    test->build(m, seed, &cmd);
+    float v[3][8];
+    for (int i = 0; i < 3; i++)
+      for (int k = 0; k < 8; k++) {
+        uint32_t word = memory[(0x3000 + 32 * i + 4 * k) / 4];
+        memcpy(&v[i][k], &word, 4);
+      }
+    float px[3], py[3];
+    for (int i = 0; i < 3; i++) { px[i] = 16 + 16 * v[i][0]; py[i] = 16 - 16 * v[i][1]; }
+    float area = (px[1] - px[0]) * (py[2] - py[0]) - (px[2] - px[0]) * (py[1] - py[0]);
+    for (int y = 0; y < 32; y++)
+      for (int x = 0; x < 32; x++) {
+        float cx = x + 0.5f, cy = y + 0.5f, w[3];
+        uint32_t color = 0xff4cb237u;
+        for (int i = 0; i < 3 && area != 0; i++) {
+          int j = (i + 1) % 3, k = (i + 2) % 3;
+          w[i] = ((px[j] - cx) * (py[k] - cy) - (px[k] - cx) * (py[j] - cy)) / area;
+        }
+        if (area != 0 && w[0] >= 0 && w[1] >= 0 && w[2] >= 0) {
+          color = 0xff000000u;
+          for (int c = 0; c < 3; c++) {
+            float value = (w[0] * v[0][4 + c] + w[1] * v[1][4 + c] + w[2] * v[2][4 + c]) * 255 + 0.5f;
+            color |= (uint32_t)value << (16 - 8 * c);
+          }
+        }
+        memory[XENOS_TEST_READBACK / 4 + xenos_tile_word(x, y)] = color;
+      }
+    *accepted += test->verify(m, seed, &wrong);
+    (*tried)++;
+  }
   if (!strcmp(test->name, "texturepass")) {              /* the source unmirrored instead of the sampled picture */
     for (int y = 0; y < 32; y++)
       for (int x = 0; x < 32; x++) {

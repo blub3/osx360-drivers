@@ -460,13 +460,54 @@ static uint32_t rejectTextureCacheValue(const XenosTestMemory *memory, XenosCmd 
   return finish(cmd);
 }
 
-static uint32_t rejectIndexDma(const XenosTestMemory *memory, XenosCmd *cmd) {
-  xenos_type3(cmd, XENOS_OP_DRAW_INDX, 4);
+/* An indexed draw inside the caller's memory, then changed in one place by each case. */
+static uint32_t indexed(const XenosTestMemory *memory, XenosCmd *cmd, uint32_t form, uint32_t initiator, uint32_t address,
+                        uint32_t size) {
+  xenos_type3(cmd, XENOS_OP_DRAW_INDX, form);
   xenos_put(cmd, 0);
-  xenos_put(cmd, (3 << 16) | XENOS_PRIM_TRILIST | (0 << 6));
-  xenos_put(cmd, memory->gpu + kGeometry);
-  xenos_put(cmd, 6);
+  xenos_put(cmd, initiator);
+  if (form > 2) xenos_put(cmd, address ? address : memory->gpu + kGeometry);
+  if (form > 3) xenos_put(cmd, size);
+  if (form > 4) xenos_put(cmd, 0);
   return finish(cmd);
+}
+enum { kIndexedInitiator = (6 << 16) | XENOS_PRIM_TRILIST, kIndexedSize = 6 | (1 << 30) };
+
+static uint32_t rejectIndexDmaOutside(const XenosTestMemory *memory, XenosCmd *cmd) {
+  return indexed(memory, cmd, 4, kIndexedInitiator, 0x1000, kIndexedSize);
+}
+static uint32_t rejectIndexDmaEnd(const XenosTestMemory *memory, XenosCmd *cmd) {   /* past the end of the memory */
+  return indexed(memory, cmd, 4, kIndexedInitiator, memory->gpu + XENOS_TEST_MEMORY - 22, kIndexedSize);
+}
+static uint32_t rejectIndexDmaOdd(const XenosTestMemory *memory, XenosCmd *cmd) {
+  return indexed(memory, cmd, 4, kIndexedInitiator, memory->gpu + kGeometry + 1, kIndexedSize);
+}
+static uint32_t rejectIndexDmaWrap(const XenosTestMemory *memory, XenosCmd *cmd) {
+  return indexed(memory, cmd, 4, kIndexedInitiator, 0xFFFFFFF0, kIndexedSize);
+}
+static uint32_t rejectIndexDma32(const XenosTestMemory *memory, XenosCmd *cmd) {
+  return indexed(memory, cmd, 4, kIndexedInitiator | (1 << 11), 0, kIndexedSize);
+}
+static uint32_t rejectIndexDmaPrim(const XenosTestMemory *memory, XenosCmd *cmd) {
+  return indexed(memory, cmd, 4, (6 << 16) | XENOS_PRIM_RECTLIST, 0, kIndexedSize);
+}
+static uint32_t rejectIndexDmaCount(const XenosTestMemory *memory, XenosCmd *cmd) {   /* more indices than the buffer */
+  return indexed(memory, cmd, 4, (7 << 16) | XENOS_PRIM_TRILIST, 0, kIndexedSize);
+}
+static uint32_t rejectIndexDmaNone(const XenosTestMemory *memory, XenosCmd *cmd) {
+  return indexed(memory, cmd, 4, XENOS_PRIM_TRILIST, 0, 1 << 30);
+}
+static uint32_t rejectIndexDmaSizeBits(const XenosTestMemory *memory, XenosCmd *cmd) {
+  return indexed(memory, cmd, 4, kIndexedInitiator, 0, kIndexedSize | (1 << 24));
+}
+static uint32_t rejectIndexDmaSource(const XenosTestMemory *memory, XenosCmd *cmd) {   /* immediate indices, four words */
+  return indexed(memory, cmd, 4, kIndexedInitiator | (1 << 6), 0, kIndexedSize);
+}
+static uint32_t rejectIndexDmaForm3(const XenosTestMemory *memory, XenosCmd *cmd) {
+  return indexed(memory, cmd, 3, kIndexedInitiator, 0, kIndexedSize);
+}
+static uint32_t rejectIndexDmaForm5(const XenosTestMemory *memory, XenosCmd *cmd) {
+  return indexed(memory, cmd, 5, kIndexedInitiator, 0, kIndexedSize);
 }
 
 /* Waits that could block the GPU forever (step 1.5): a status RBBM_STATUS never has, and a cache sync
@@ -508,7 +549,18 @@ const XenosRejectCase xenos_reject_cases[] = {
   { "truncated packet", kXenosCheckTruncated, rejectTruncated },
   { "fetch constant out of range", kXenosCheckConstantRange, rejectFetchRange },
   { "event with a memory timestamp", kXenosCheckPacketForm, rejectTimestampEvent },
-  { "draw with index DMA", kXenosCheckDraw, rejectIndexDma },
+  { "index buffer at physical 0x1000", kXenosCheckIndexBuffer, rejectIndexDmaOutside },
+  { "index buffer past the end of the memory", kXenosCheckIndexBuffer, rejectIndexDmaEnd },
+  { "index buffer at an odd address", kXenosCheckIndexBuffer, rejectIndexDmaOdd },
+  { "index buffer wrapping past 4 GiB", kXenosCheckIndexBuffer, rejectIndexDmaWrap },
+  { "32-bit indices", kXenosCheckDraw, rejectIndexDma32 },
+  { "indexed rectangle list", kXenosCheckDraw, rejectIndexDmaPrim },
+  { "more indices than the size word says", kXenosCheckDraw, rejectIndexDmaCount },
+  { "indexed draw of nothing", kXenosCheckDraw, rejectIndexDmaNone },
+  { "unknown bits in the index size word", kXenosCheckDraw, rejectIndexDmaSizeBits },
+  { "immediate indices in a four-word draw", kXenosCheckDraw, rejectIndexDmaSource },
+  { "indexed draw of three words", kXenosCheckDraw, rejectIndexDmaForm3 },
+  { "indexed draw of five words", kXenosCheckDraw, rejectIndexDmaForm5 },
   { "TC_CNTL_STATUS other than L2_INVALIDATE", kXenosCheckRegisterValue, rejectTextureCacheValue },
   { "wait for an RBBM_STATUS that never occurs", kXenosCheckPacketForm, rejectWaitForever },
   { "wait for a cache sync to start", kXenosCheckPacketForm, rejectWaitSyncStarted },

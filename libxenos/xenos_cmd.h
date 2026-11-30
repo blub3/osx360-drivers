@@ -69,6 +69,8 @@ void xenos_vertices(XenosCmd *cmd, uint32_t positions, uint32_t positionBytes, u
 void xenos_texture(XenosCmd *cmd, uint32_t address, uint32_t width, uint32_t height, uint32_t filter);
 void xenos_texture_pixel_shader(XenosCmd *cmd, int explicit2D);
 void xenos_draw(XenosCmd *cmd, uint32_t prim, uint32_t count);
+/* 16-bit indices in memory (big-endian halfwords: 8-in-16 swap); the address is even, inside the caller's memory. */
+void xenos_draw_indexed(XenosCmd *cmd, uint32_t prim, uint32_t count, uint32_t address);
 void xenos_sync_memory(XenosCmd *cmd, uint32_t address, uint32_t bytes, uint32_t actions);
 /* How xenos_sync_memory encodes the range (step 1.4 experiment): bytes, 256-byte units, or the
    whole DRAM (base 0, size 512 MiB, as libxenon's Xe_Init). */
