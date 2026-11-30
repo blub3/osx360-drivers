@@ -19,3 +19,4 @@ Example and results: `docs/gpu-tiger-gl-stack.md`.
 - `ws-transition.c`: makes WindowServer initialise GL with one window transition request (plan step 4.1c); `--dry` without the request.
 - `gld-format-check.c`: asks Apple's software renderer directly for CoreGraphics' and the hybrid's pixel formats (plan step 4.2b).
 - `qe-probe.c`: prints WindowServer's GL compositor state, read-only (plan step 4.2b).
+- `blit-probe.c`: makes Tiger's 2D blit engine in its own process and checks that the null plug-in refuses everything (plan step 4.2d); `--dry` without the engine.
