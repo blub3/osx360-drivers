@@ -86,10 +86,10 @@ static uint32_t videoMemory(uint32_t value, uint32_t before) {
 }
 
 static void pure(void) {
-  static const uint32_t stock[7] = {53, 4, 8, 32, 11, 8, 0};
+  static const uint32_t stock[9] = {53, 4, 8, 32, 11, 8, 7, 0, 0};
   XenosGLDPixelFormat f = node(1, 0x45d, 0x8000, 1, 1, 0);
   uint32_t i, changed[12], nodes;
-  check(sameWords((uint32_t)xenos_hybrid_stock_list, stock, 7), "stock list", 0);
+  check(sameWords((uint32_t)xenos_hybrid_stock_list, stock, 9), "stock list", 0);
   check(xenos_hybrid_is_compositor_list(list), "list", 0);
   for (i = 0; i < 12; i++) {
     memcpy(changed, list, sizeof list);

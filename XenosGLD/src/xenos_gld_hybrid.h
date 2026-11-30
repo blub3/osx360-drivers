@@ -14,9 +14,10 @@ enum {
   kXenosHybridNodes = 16                 /* formats looked at */
 };
 
-/* What the stock renderer is asked instead: an off-screen format with 32 bit colour and 8 bit alpha. Attribute
+/* What the stock renderer is asked instead: an off-screen format with 32 bit colour, 8 bit alpha and no auxiliary
+   buffers (7 0: CoreGraphics wants 0 at +0x22, the stock renderer puts 4 there if nothing asks). Attribute
    4 is what its chooser insists on; CoreGraphics' list lacks it. */
-extern const uint32_t xenos_hybrid_stock_list[7];
+extern const uint32_t xenos_hybrid_stock_list[9];
 
 /* 1 if the attributes are exactly CoreGraphics' request: 80, 20 8, 21 8, 22 8, 12 0, 13 0, 0. */
 int xenos_hybrid_is_compositor_list(const uint32_t *attributes);
