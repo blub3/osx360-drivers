@@ -52,7 +52,7 @@ States: `open`, `in progress`, `done`, `failed`, `skipped`. "By" is Claude or Ch
 | 4.1 GLD interface (logging GLD) | done | Claude | | 4.1a and 4.1b pass: the logging GLD (`XenosGLD/`) in a test program on the Xbox, through `GL_RESOURCES` and through an accelerator published by the hand-loaded kext `XenosAccel`, 21 of 21 runs each with pictures equal to Apple's renderer (4.1b marked done by the owner, 2026-11-30); 4.1c: WindowServer loads it at a transition request (A3, A4 pass, the screen confirmed normal by the owner); marked done by the owner ("Yes, plan 4.2", 2026-11-30) |
 | 4.2 Hybrid GLD, Quartz Extreme switch | open (planned) | Claude | | parts 4.2a to 4.2e below; 4.2a and 4.2b pass (a GL context in WindowServer, the screen confirmed normal by the owner); the 8 MiB framebuffer is the next obstacle |
 | 4.3 Compositor operations on the GPU | open | | | |
-| 4.4 IOAccelSurface for app GL windows | open (first part, WindowServer's own surface, planned: s1 to s4 below; moved before d5 and 4.2e) | Claude | | |
+| 4.4 IOAccelSurface for app GL windows | open (first part, WindowServer's own surface, planned: s1 to s4 below, s1 and s2 pass, the screen confirmed normal by the owner; moved before d5 and 4.2e) | Claude | | |
 | 4.5 Quartz Extreme pass (milestone 7) | open | | | |
 | 5.1 Fixed-function shaders | open | | | |
 | 5.2 Vertex data | open | | | |
@@ -69,7 +69,7 @@ States: `open`, `in progress`, `done`, `failed`, `skipped`. "By" is Claude or Ch
 
 Newest first.
 
-- 2026-11-30, Claude: step 4.4, part s2 (the owner's "Yes, run s2", script from 22:10:45, loads at 22:11:03 and 22:11:31, Xbox clock; `XenosAccel` `46509d6a…`, `surface-probe` `ec37a6b7…`, kext XenosGPU `b4ce3dfc`): **pass; one criterion is met in a weaker form than written (kernel log, below); the owner's look at the screen is open.**
+- 2026-11-30, Claude: step 4.4, part s2 (the owner's "Yes, run s2", script from 22:10:45, loads at 22:11:03 and 22:11:31, Xbox clock; `XenosAccel` `46509d6a…`, `surface-probe` `ec37a6b7…`, kext XenosGPU `b4ce3dfc`): **pass; one criterion is met in a weaker form than written (kernel log, below).** Asked whether the screen was normal from 22:11 to 22:12 (both runs, both GUI restarts), the owner answered "Yes, normal" (2026-11-30).
   - **Link check:** linked against the running kernel (symbol file of `XenosAccel` written, nothing undefined, nothing loaded).
   - **Shapes refused and shapes accepted:** 126 of 126 answers as written beforehand in each; the two outputs differ only in the 11 places where a good shape is sent. The owner's port in a child process is refused (the task check of s1, first time seen), another process is refused while a client is open, and after `kill -9` the next surface came at the first try (2 ms).
   - **Clients:** the program was given 35, the kext says opened 35, closed 35, both times. `kextunload` succeeded at once both times, "withdrawn", state same (WindowServer's number left out).
