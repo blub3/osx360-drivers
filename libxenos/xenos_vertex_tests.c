@@ -468,7 +468,8 @@ static uint32_t reference(const Setup *s, int kind, int control, int x, int y, u
   if (kind == kTexturePass) {                            /* 0: the source, 1: sampled, mirrored */
     uint32_t color = control ? quadColor(s, 31 - x, y) : quadColor(s, x, y);
     if (x < 4 || x >= 28 || y < 4 || y >= 28) return control ? kSampleBackground : kClearColor;
-    *tolerance = 2;                                      /* ChatGPT's limit; sampled pixels also equal the source */
+    *tolerance = 1;                                      /* ChatGPT: 2; 80 hardware seeds were at most 1 off.
+                                                            Sampled pixels also equal the source */
     return color;
   }
   if (kind == kOverlap) {
