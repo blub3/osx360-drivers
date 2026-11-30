@@ -241,7 +241,7 @@ static void resolveRect(const XenosTestMemory *m, XenosCmd *cmd) {
 }
 
 /* ChatGPT's setGpuColorTriangleShaders. */
-static void vertexColorShaders(XenosCmd *cmd) {
+void xenos_vertex_color_shaders(XenosCmd *cmd) {
   xenos_type3(cmd, XENOS_OP_INVALIDATE_STATE, 1);
   xenos_put(cmd, 0x00000300);
   xenos_shader_load(cmd, &vertexColorPS);
@@ -250,7 +250,7 @@ static void vertexColorShaders(XenosCmd *cmd) {
   xenos_edram_mode(cmd, XENOS_EDRAM_COLOR_DEPTH);
 }
 
-static void displayShaders(XenosCmd *cmd) {
+void xenos_display_shaders(XenosCmd *cmd) {
   xenos_type3(cmd, XENOS_OP_INVALIDATE_STATE, 1);
   xenos_put(cmd, 0x00000300);
   xenos_shader_load(cmd, &xenos_shader_display_vs);
@@ -268,7 +268,7 @@ static void drawTriangle(const XenosTestMemory *m, XenosCmd *cmd, uint32_t slot)
 static void resolveTo(const XenosTestMemory *m, XenosCmd *cmd, uint32_t target) {
   xenos_sync_memory(cmd, m->gpu + kRect, 4096, XENOS_COHER_VERTEX_CACHE);
   resolveRect(m, cmd);
-  displayShaders(cmd);
+  xenos_display_shaders(cmd);
   xenos_edram_mode(cmd, XENOS_EDRAM_COPY);
   xenos_resolve_target(cmd, m->gpu + target, 32, 32, XENOS_RESOLVE_CONVERT, XENOS_RESOLVE_FORMAT);
   xenos_draw(cmd, XENOS_PRIM_RECTLIST, 3);
@@ -306,7 +306,7 @@ static uint32_t build(const XenosTestMemory *m, uint32_t seed, XenosCmd *cmd, in
 
   xenos_sync_memory(cmd, m->gpu + kTriangles, 4096, XENOS_COHER_VERTEX_CACHE);
   xenos_reg(cmd, XENOS_REG_RB_COPY_CONTROL, 0);
-  vertexColorShaders(cmd);
+  xenos_vertex_color_shaders(cmd);
   state = base;
   if (depth) {
     state.directXClip = 1;
@@ -332,7 +332,7 @@ static uint32_t build(const XenosTestMemory *m, uint32_t seed, XenosCmd *cmd, in
   if (kind != kColor) {
     /* Control: the second triangle again, without depth test or blending, over what is in eDRAM. */
     xenos_reg(cmd, XENOS_REG_RB_COPY_CONTROL, 0);
-    vertexColorShaders(cmd);
+    xenos_vertex_color_shaders(cmd);
     if (depth) {
       XenosState flat = base;
       flat.directXClip = 1;
@@ -409,7 +409,7 @@ static uint32_t buildTexturePass(const XenosTestMemory *m, uint32_t seed, XenosC
   clearTo(m, cmd, kTileColor, kClearColor);
   xenos_sync_memory(cmd, m->gpu + kTriangles, 4096, XENOS_COHER_VERTEX_CACHE);
   xenos_reg(cmd, XENOS_REG_RB_COPY_CONTROL, 0);
-  vertexColorShaders(cmd);
+  xenos_vertex_color_shaders(cmd);
   xenos_state_emit(cmd, &base);
   xenos_vertices(cmd, m->gpu + kTriangles, 192, m->gpu + kRectUV, 32);
   xenos_draw(cmd, XENOS_PRIM_TRILIST, 6);
@@ -493,7 +493,7 @@ static uint32_t buildIndexed(const XenosTestMemory *m, uint32_t seed, XenosCmd *
   clearTo(m, cmd, kTileColor, kClearColor);
   xenos_sync_memory(cmd, m->gpu + kTriangles, 4096, XENOS_COHER_VERTEX_CACHE);
   xenos_reg(cmd, XENOS_REG_RB_COPY_CONTROL, 0);
-  vertexColorShaders(cmd);
+  xenos_vertex_color_shaders(cmd);
   xenos_state_emit(cmd, &base);
   xenos_vertices(cmd, m->gpu + kTriangles, 128, m->gpu + kRectUV, 32);
   xenos_reg(cmd, kMaxVertexReg, 3);                      /* VGT_MAX_VTX_INDX: the last vertex */

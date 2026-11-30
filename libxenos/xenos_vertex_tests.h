@@ -12,6 +12,11 @@
 extern "C" {
 #endif
 
+/* The vertex-colour shader pair (position and colour from each vertex, 32 bytes) with the colour and depth draw mode,
+   and XenosGPU's display shaders for resolves. */
+void xenos_vertex_color_shaders(XenosCmd *cmd);
+void xenos_display_shaders(XenosCmd *cmd);
+
 uint32_t xenos_build_VertexColor(const XenosTestMemory *memory, uint32_t seed, XenosCmd *cmd);
 int xenos_verify_VertexColor(const XenosTestMemory *memory, uint32_t seed, XenosTestReport *report);
 uint32_t xenos_build_DepthTriangles(const XenosTestMemory *memory, uint32_t seed, XenosCmd *cmd);
