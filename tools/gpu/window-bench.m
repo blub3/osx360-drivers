@@ -27,7 +27,7 @@ static double now(void) {
 
 /* CPU time of WindowServer in seconds, from ps. */
 static double serverTime(void) {
-  FILE *f = popen("ps -axo time,command | grep '[W]indowServer' | head -1", "r");
+  FILE *f = popen("ps -axcwwo time,command | grep '[W]indowServer'", "r");
   char line[256];
   double seconds = 0;
   if (f != NULL && fgets(line, sizeof line, f) != NULL) {
