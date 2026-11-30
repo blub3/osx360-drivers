@@ -1,0 +1,237 @@
+/*
+ * xenos_2d.c
+ * libxenos: 2D operations. See xenos_2d.h.
+ */
+
+#include "xenos_2d.h"
+#include "xenos_bands.h"
+#include "xenos_edram.h"
+#include "xenos_state.h"
+#include "xenos_vertex_tests.h"
+
+enum { kBlock = 32 };
+
+static uint32_t roundUp(uint32_t value, uint32_t unit) {
+  return (value + unit - 1) / unit * unit;
+}
+
+static uint32_t roundDown(uint32_t value, uint32_t unit) {
+  return value / unit * unit;
+}
+
+uint32_t xenos_2d_surface_init(Xenos2DSurface *s, uint32_t gpu, uint32_t width, uint32_t height) {
+  if (width == 0 || height == 0 || width > XENOS_BANDS_MAX_SIDE || height > XENOS_BANDS_MAX_SIDE) return 0;
+  s->gpu = gpu;
+  s->width = width;
+  s->height = height;
+  s->pitch = roundUp(width, kBlock);
+  s->rows = roundUp(height, kBlock);
+  return s->pitch * s->rows * 4;
+}
+
+uint32_t xenos_2d_word(const Xenos2DSurface *s, uint32_t x, uint32_t y) {
+  return ((y / kBlock) * (s->pitch / kBlock) + x / kBlock) * 1024 + xenos_tile_word(x % kBlock, y % kBlock);
+}
+
+static int inside(const Xenos2DSurface *s, const Xenos2DRect *r) {
+  return r->left < r->right && r->top < r->bottom && r->right <= s->width && r->bottom <= s->height;
+}
+
+/* Rows of blocks a chunk may span (the full width from x = 0 to the right edge, colour only). */
+static uint32_t chunkRows(const Xenos2DOp *op) {
+  uint32_t across = roundUp(roundUp(op->rect.right, XENOS_RESOLVE_ALIGN), XENOS_EDRAM_TILE_WIDTH) / XENOS_EDRAM_TILE_WIDTH;
+  return roundDown(XENOS_EDRAM_TILES / across * XENOS_EDRAM_TILE_HEIGHT, kBlock);
+}
+
+/* The rows [top, bottom) of the rectangle in chunk n, from the top. */
+static void chunkSpan(const Xenos2DOp *op, uint32_t n, uint32_t *top, uint32_t *bottom) {
+  uint32_t rows = chunkRows(op), first = roundDown(op->rect.top, kBlock) + n * rows;
+  *top = first > op->rect.top ? first : op->rect.top;
+  *bottom = first + rows < op->rect.bottom ? first + rows : op->rect.bottom;
+}
+
+uint32_t xenos_2d_chunks(const Xenos2DOp *op) {
+  uint32_t count;
+  if (op->dst.pitch % kBlock || !inside(&op->dst, &op->rect)) return 0;
+  if (op->kind == XENOS_2D_COPY) {
+    const Xenos2DRect source = { op->srcX, op->srcY, op->srcX + (op->rect.right - op->rect.left),
+                                 op->srcY + (op->rect.bottom - op->rect.top) };
+    if (op->src.pitch % kBlock || !inside(&op->src, &source)) return 0;
+  }
+  if (chunkRows(op) == 0) return 0;
+  count = roundUp(op->rect.bottom - roundDown(op->rect.top, kBlock), chunkRows(op)) / chunkRows(op);
+  return count <= XENOS_2D_MAX_CHUNKS ? count : 0;
+}
+
+static void putFloat(const Xenos2DScratch *scratch, uint32_t at, float value) {
+  scratch->cpu[at / 4] = xenos_float(value);
+}
+
+/* A quad: triangle strip of four, positions (clip space, 12 bytes each) at 0 and UVs (8 bytes each) at 64. */
+static void putQuad(const Xenos2DScratch *scratch, uint32_t at, float left, float top, float right, float bottom,
+                    float viewWidth, float viewHeight, float u0, float v0, float u1, float v1) {
+  const float xs[4] = { left, right, left, right }, ys[4] = { bottom, bottom, top, top };
+  const float us[4] = { u0, u1, u0, u1 }, vs[4] = { v1, v1, v0, v0 };
+  for (uint32_t i = 0; i < 4; i++) {
+    putFloat(scratch, at + 12 * i, 2.0f * xs[i] / viewWidth - 1.0f);
+    putFloat(scratch, at + 12 * i + 4, 1.0f - 2.0f * ys[i] / viewHeight);
+    putFloat(scratch, at + 12 * i + 8, 0);
+    putFloat(scratch, at + 64 + 8 * i, us[i]);
+    putFloat(scratch, at + 64 + 8 * i + 4, vs[i]);
+  }
+}
+
+/* Two triangles with a colour in each vertex (32 bytes). */
+static void putColorQuad(const Xenos2DScratch *scratch, uint32_t at, float left, float top, float right, float bottom,
+                         float viewWidth, float viewHeight, uint32_t argb) {
+  const float xs[6] = { left, right, left, right, right, left }, ys[6] = { top, top, bottom, top, bottom, bottom };
+  for (uint32_t i = 0; i < 6; i++, at += 32) {
+    putFloat(scratch, at, 2.0f * xs[i] / viewWidth - 1.0f);
+    putFloat(scratch, at + 4, 1.0f - 2.0f * ys[i] / viewHeight);
+    putFloat(scratch, at + 8, 0);
+    putFloat(scratch, at + 12, 1.0f);
+    for (uint32_t c = 0; c < 3; c++) putFloat(scratch, at + 16 + 4 * c, ((argb >> (16 - 8 * c)) & 0xff) / 255.0f);
+    putFloat(scratch, at + 28, (argb >> 24) / 255.0f);
+  }
+}
+
+/* A tiled surface as a point sampled texture (XenosController::setGpuTexture), with its padding: the size is the
+   pitch and the whole blocks, so that blocks at the edge keep what is in memory. */
+static void texture(XenosCmd *cmd, const Xenos2DSurface *s) {
+  xenos_type3(cmd, XENOS_OP_SET_CONSTANT, 7);
+  xenos_put(cmd, 0x00010000);
+  xenos_put(cmd, (1U << 31) | ((s->pitch >> 5) << 22));
+  xenos_put(cmd, s->gpu | 6);
+  xenos_put(cmd, ((s->rows - 1) << 13) | (s->pitch - 1));
+  xenos_put(cmd, (1 << 1) | (2 << 4) | (3 << 7));
+  xenos_put(cmd, 0);
+  xenos_put(cmd, 0x00000200);
+}
+
+static void texturePixelShader(XenosCmd *cmd) {
+  xenos_type3(cmd, XENOS_OP_INVALIDATE_STATE, 1);
+  xenos_put(cmd, 0x00000200);
+  xenos_texture_pixel_shader(cmd, 1);
+  xenos_edram_mode(cmd, XENOS_EDRAM_COLOR_DEPTH);
+}
+
+/* Draws the quad at scratch offset at from the texture. */
+static void drawTextured(XenosCmd *cmd, const Xenos2DScratch *scratch, uint32_t at) {
+  xenos_vertices(cmd, scratch->gpu + at, 48, scratch->gpu + at + 64, 32);
+  xenos_draw(cmd, XENOS_PRIM_TRISTRIP, 4);
+  xenos_wait_idle(cmd);
+}
+
+int xenos_2d_record(XenosCmd *cmd, const Xenos2DOp *op, uint32_t chunk, const Xenos2DScratch *scratch) {
+  uint32_t total = xenos_2d_chunks(op), top, bottom, base, n = chunk;
+  if (chunk >= total) return 0;
+  /* Moving down within one surface: from the bottom, so that rows are read before they are overwritten. */
+  if (op->kind == XENOS_2D_COPY && op->src.gpu == op->dst.gpu && op->rect.top > op->srcY) n = total - 1 - chunk;
+  chunkSpan(op, n, &top, &bottom);
+  base = roundDown(top, kBlock);
+  uint32_t areaLeft = roundDown(op->rect.left, XENOS_RESOLVE_ALIGN), areaRight = roundUp(op->rect.right, XENOS_RESOLVE_ALIGN);
+  uint32_t areaTop = roundDown(top, XENOS_RESOLVE_ALIGN), areaBottom = roundUp(bottom, XENOS_RESOLVE_ALIGN);
+  uint32_t viewWidth = areaRight, viewHeight = roundUp(areaBottom - base, kBlock);
+  uint32_t at = chunk * XENOS_2D_SCRATCH_CHUNK, edramPitch = roundUp(viewWidth, XENOS_EDRAM_TILE_WIDTH);
+  float left = (float)op->rect.left, right = (float)op->rect.right, yTop = (float)(top - base), yBottom = (float)(bottom - base);
+  float w = (float)viewWidth, h = (float)viewHeight;
+  int opaque = op->mode == XENOS_2D_REPLACE;
+  int load = !opaque || areaLeft != op->rect.left || areaRight != op->rect.right || areaTop != top || areaBottom != bottom;
+  XenosState base2, state;
+
+  /* Scratch: 0 load quad, 128 operation, 384 resolve rectangle (positions then UVs at 0x40). */
+  if (load)
+    putQuad(scratch, at, (float)areaLeft, (float)(areaTop - base), (float)areaRight, (float)(areaBottom - base), w, h,
+            (float)areaLeft / op->dst.pitch, (float)areaTop / op->dst.rows, (float)areaRight / op->dst.pitch,
+            (float)areaBottom / op->dst.rows);
+  if (op->kind == XENOS_2D_FILL) {
+    putColorQuad(scratch, at + 128, left, yTop, right, yBottom, w, h, op->color);
+  } else {
+    float u0 = (float)op->srcX / op->src.pitch, u1 = (float)(op->srcX + op->rect.right - op->rect.left) / op->src.pitch;
+    float v0 = (float)(op->srcY + top - op->rect.top) / op->src.rows;
+    float v1 = (float)(op->srcY + bottom - op->rect.top) / op->src.rows;
+    putQuad(scratch, at + 128, left, yTop, right, yBottom, w, h, u0, v0, u1, v1);
+  }
+  {
+    const float xs[3] = { (float)areaLeft, (float)areaRight, (float)areaLeft }, ys[3] = { (float)(areaBottom - base), (float)(areaBottom - base), (float)(areaTop - base) };
+    for (uint32_t i = 0; i < 3; i++) {
+      putFloat(scratch, at + 384 + 12 * i, 2.0f * xs[i] / w - 1.0f);
+      putFloat(scratch, at + 384 + 12 * i + 4, 1.0f - 2.0f * ys[i] / h);
+      putFloat(scratch, at + 384 + 12 * i + 8, 0);
+    }
+    for (uint32_t i = 0; i < 8; i++) putFloat(scratch, at + 384 + 0x40 + 4 * i, 0);
+  }
+
+  xenos_wait_idle(cmd);
+  xenos_sync_memory(cmd, scratch->gpu + at, XENOS_2D_SCRATCH_CHUNK, XENOS_COHER_VERTEX_CACHE);
+  xenos_sync_memory(cmd, op->dst.gpu, op->dst.pitch * op->dst.rows * 4, xenos_texture_sync_actions);
+  if (op->kind == XENOS_2D_COPY) xenos_sync_memory(cmd, op->src.gpu, op->src.pitch * op->src.rows * 4, xenos_texture_sync_actions);
+  xenos_type0(cmd, XENOS_REG_RB_SURFACE_INFO, 2);
+  xenos_put(cmd, edramPitch);
+  xenos_put(cmd, 0);
+  xenos_reg(cmd, XENOS_REG_RB_COPY_CONTROL, 0);
+  xenos_viewport(cmd, viewWidth, viewHeight);
+  xenos_scissors(cmd, viewWidth, viewHeight);
+  xenos_state_default(&base2, viewWidth, viewHeight);
+  xenos_state_emit(cmd, &base2);
+  /* The destination blocks, whole. */
+  if (load) {
+    texturePixelShader(cmd);
+    texture(cmd, &op->dst);
+    drawTextured(cmd, scratch, at);
+  }
+  /* The operation, clipped to the rectangle. */
+  state = base2;
+  if (op->mode == XENOS_2D_STRAIGHT) {
+    xenos_state_source_over(&state);
+  } else if (op->mode == XENOS_2D_PREMULTIPLIED) {
+    xenos_state_source_over(&state);
+    state.colorSrc = XENOS_BLEND_ONE;
+  }
+  state.scissorLeft = (uint16_t)op->rect.left;
+  state.scissorTop = (uint16_t)(top - base);
+  state.scissorRight = (uint16_t)op->rect.right;
+  state.scissorBottom = (uint16_t)(bottom - base);
+  xenos_state_emit_changes(cmd, &state, &base2);
+  if (op->kind == XENOS_2D_FILL) {
+    xenos_vertex_color_shaders(cmd);
+    xenos_vertices(cmd, scratch->gpu + at + 128, 192, scratch->gpu + at + 384 + 0x40, 32);
+    xenos_draw(cmd, XENOS_PRIM_TRILIST, 6);
+    xenos_wait_idle(cmd);
+  } else {
+    texturePixelShader(cmd);
+    texture(cmd, &op->src);
+    drawTextured(cmd, scratch, at + 128);
+  }
+  xenos_state_emit_changes(cmd, &base2, &state);
+  /* Resolve the touched blocks into the surface. */
+  xenos_display_shaders(cmd);
+  xenos_edram_mode(cmd, XENOS_EDRAM_COPY);
+  xenos_scissors(cmd, viewWidth, viewHeight);
+  xenos_vertices(cmd, scratch->gpu + at + 384, 36, scratch->gpu + at + 384 + 0x40, 32);
+  xenos_resolve_target(cmd, op->dst.gpu + base * op->dst.pitch * 4, op->dst.pitch, viewHeight, XENOS_RESOLVE_CONVERT,
+                       XENOS_RESOLVE_FORMAT);
+  xenos_draw(cmd, XENOS_PRIM_RECTLIST, 3);
+  xenos_wait_idle(cmd);
+  xenos_type3(cmd, XENOS_OP_EVENT_WRITE, 1);
+  xenos_put(cmd, 6);                                     /* CACHE_FLUSH */
+  xenos_reg(cmd, XENOS_REG_COHER_DEST_BASE_1, 0);
+  xenos_sync_memory(cmd, op->dst.gpu + base * op->dst.pitch * 4, viewHeight * op->dst.pitch * 4, XENOS_COHER_RESOLVE);
+  xenos_wait_idle(cmd);
+  return 1;
+}
+
+uint32_t xenos_2d_reference(const Xenos2DOp *op, uint32_t source, uint32_t destination) {
+  uint32_t s = op->kind == XENOS_2D_FILL ? op->color : source, alpha = s >> 24, result;
+  if (op->mode == XENOS_2D_REPLACE) return s;
+  result = 0;
+  for (unsigned shift = 0; shift < 32; shift += 8) {
+    uint32_t a = (s >> shift) & 0xff, d = (destination >> shift) & 0xff, value;
+    if (shift == 24 || op->mode == XENOS_2D_PREMULTIPLIED)
+      value = a + ((255 - alpha) * d + 127) / 255;
+    else
+      value = (alpha * a + (255 - alpha) * d + 127) / 255;
+    result |= (value > 255 ? 255 : value) << shift;
+  }
+  return result;
+}

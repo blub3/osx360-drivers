@@ -10,4 +10,5 @@ Example and results: `docs/gpu-tiger-gl-stack.md`.
 - `pm4-decode.py`: prints a PM4 command stream; `--selftest`.
 - `xenos-shader.py`: assembler and disassembler for Xenos shader microcode (`asm`, `dis`, `extract` from a PM4 stream); `--selftest`.
 - `xenos-capture.py`: reads the captures of `xenos-test capture` (info, command words, memory).
-- `test-bands.c` (a model of the GPU draws in bands), `test-capture.c`, `test-command-check.c`, `test-libxenos.c`, `test-staged.c`, `test-state-values.c`: host tests; the build line is in each file.
+- `gpu-model.h`: the GPU model for `test-bands.c` (drawing in bands) and `test-2d.c` (2D operations).
+- `test-bands.c`, `test-2d.c`, `test-capture.c`, `test-command-check.c`, `test-libxenos.c`, `test-staged.c`, `test-state-values.c`: host tests; the build line is in each file.

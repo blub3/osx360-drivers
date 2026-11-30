@@ -1,0 +1,291 @@
+/*
+ * gpu-model.h
+ * A small model of the GPU for host tests (GPU plan steps 2.4 and 2.5): executes the command words of a batch on a
+ * memory image: viewport, scissor, EDRAM mapped by tiles, depth test, vertex colours, point sampled tiled textures,
+ * blending, resolves into tiled pictures in blocks of 8 x 8. It stops at the first thing the hardware would not do.
+ */
+#ifndef gpu_model_h
+#define gpu_model_h
+
+#include <math.h>
+#include <stdint.h>
+#include <stdlib.h>
+#include <string.h>
+#include "xenos_cmd.h"
+#include "xenos_edram.h"
+
+enum { kTilePixels = 80 * 16 };
+typedef struct {
+  uint32_t *memory, gpu, words;      /* one allocation */
+  uint32_t regs[0x4000], fetch[192];
+  uint32_t (*edram)[kTilePixels];
+  uint8_t owner[XENOS_EDRAM_TILES];  /* 0 unused, 1 colour, 2 depth in the current picture */
+  const char *error;
+  uint32_t draws, textures;          /* textured draws */
+  int vertexColor;                   /* the pixel shader is the vertex-colour one */
+  uint8_t dirty[8192];               /* per 4 KiB page: 2 resolved and not flushed, 1 flushed and not synchronised, 0 clean */
+  uint32_t pendingBase, pendingBytes;
+} Model;
+
+static void fail(Model *m, const char *what) {
+  if (!m->error) m->error = what;
+}
+
+static float asFloat(uint32_t v) {
+  float f;
+  memcpy(&f, &v, 4);
+  return f;
+}
+
+static uint32_t *tilePixel(Model *m, uint32_t base, uint32_t pitch, uint32_t x, uint32_t y, int owner) {
+  uint32_t tile = base + (y / 16) * (pitch / 80) + x / 80;
+  if (tile >= XENOS_EDRAM_TILES) {
+    fail(m, "EDRAM tile out of range");
+    return NULL;
+  }
+  if (m->owner[tile] != 0 && m->owner[tile] != owner) fail(m, "colour and depth share an EDRAM tile");
+  m->owner[tile] = (uint8_t)owner;
+  return &m->edram[tile][(y % 16) * 80 + x % 80];
+}
+
+static uint32_t *memoryWord(Model *m, uint32_t address, const char *what) {
+  if (address < m->gpu || (address - m->gpu) / 4 >= m->words) {
+    fail(m, what);
+    return NULL;
+  }
+  return &m->memory[(address - m->gpu) / 4];
+}
+
+typedef struct { double x, y, z, u, v; float color[4]; } Vertex;
+
+/* Vertex pair 60: positions (12 bytes) or position and colour (32 bytes); pair 61: texture coordinates. */
+static Vertex vertexAt(Model *m, uint32_t stride, uint32_t index, int uvs) {
+  Vertex v = { 0, 0, 0, 0, 0, { 0, 0, 0, 0 } };
+  float p[8] = { 0 };
+  uint32_t values = stride == 12 ? 3 : 8, bytes = (m->fetch[121] >> 2 & 0xFFFFFF) * 4, base = m->fetch[120] & ~3U;
+  if (index * stride + values * 4 > bytes) {
+    fail(m, "vertex fetch outside its buffer");
+    return v;
+  }
+  for (uint32_t i = 0; i < values; i++) {
+    uint32_t *w = memoryWord(m, base + index * stride + 4 * i, "vertex fetch outside the memory");
+    if (w == NULL) return v;
+    p[i] = asFloat(*w);
+  }
+  if (uvs) {
+    uint32_t uvBase = m->fetch[122] & ~3U, uvBytes = (m->fetch[123] >> 2 & 0xFFFFFF) * 4;
+    if (index * 8 + 8 > uvBytes) {
+      fail(m, "texture coordinates outside their buffer");
+      return v;
+    }
+    for (int i = 0; i < 2; i++) {
+      uint32_t *w = memoryWord(m, uvBase + index * 8 + 4 * i, "texture coordinates outside the memory");
+      if (w == NULL) return v;
+      if (i == 0) v.u = asFloat(*w); else v.v = asFloat(*w);
+    }
+  }
+  v.x = (double)asFloat(m->regs[0x2110]) + (double)asFloat(m->regs[0x210f]) * p[0];
+  v.y = (double)asFloat(m->regs[0x2112]) + (double)asFloat(m->regs[0x2111]) * p[1];
+  /* The rasterizer works in 1/16 of a pixel. */
+  v.x = floor(v.x * 16 + 0.5) / 16;
+  v.y = floor(v.y * 16 + 0.5) / 16;
+  v.z = p[2];
+  if (values == 8) for (int i = 0; i < 4; i++) v.color[i] = p[4 + i];
+  return v;
+}
+
+/* The texel of a tiled 32-bit texture at (u, v), point sampled. */
+static uint32_t sampleTexture(Model *m, double u, double v) {
+  uint32_t base = m->fetch[1] & 0xFFFFF000U, pitch = (m->fetch[0] >> 22 & 0x1FF) * 32, width = (m->fetch[2] & 0x1FFF) + 1;
+  uint32_t height = (m->fetch[2] >> 13 & 0x1FFF) + 1;
+  double x = u * width, y = v * height;
+  if ((m->fetch[0] >> 31) == 0 || (m->fetch[1] & 0x3F) != 6) fail(m, "texture not tiled 8888");
+  if (pitch < width) fail(m, "texture pitch smaller than its width");
+  if (x < 0 || y < 0 || x >= width || y >= height) {
+    fail(m, "sample outside the texture");
+    return 0;
+  }
+  if (fabs(x - floor(x) - 0.5) > 0.45 || fabs(y - floor(y) - 0.5) > 0.45) fail(m, "sample near a texel edge");
+  uint32_t tx = (uint32_t)x, ty = (uint32_t)y;
+  uint32_t block = (ty / 32) * (pitch / 32) + tx / 32;
+  uint32_t *w = memoryWord(m, base + (block * 1024 + xenos_tile_word(tx % 32, ty % 32)) * 4, "texture outside the memory");
+  if (w != NULL) {
+    uint32_t page = (uint32_t)(w - m->memory) / 1024;
+    if (page < sizeof m->dirty && m->dirty[page]) fail(m, "texture read before the resolved memory was flushed and synchronised");
+  }
+  return w ? *w : 0;
+}
+
+static uint32_t blendChannel(uint32_t s, uint32_t d, uint32_t alpha, uint32_t srcFactor, uint32_t dstFactor) {
+  uint32_t a = srcFactor == 1 ? s : srcFactor == 6 ? s * alpha : 0, b = dstFactor == 0 ? 0 : dstFactor == 7 ? d * (255 - alpha) : d * 255;
+  uint32_t result = srcFactor == 1 ? s + (b + 127) / 255 : (a + b + 127) / 255;
+  return result > 255 ? 255 : result;
+}
+
+static uint32_t blendPixel(Model *m, uint32_t source, uint32_t destination) {
+  uint32_t control = m->regs[0x2201], alpha = source >> 24, result = 0;
+  uint32_t cs = control & 31, cd = control >> 8 & 31, as = control >> 16 & 31, ad = control >> 24 & 31;
+  for (unsigned shift = 0; shift < 32; shift += 8) {
+    uint32_t s = (source >> shift) & 0xff, d = (destination >> shift) & 0xff;
+    result |= blendChannel(s, d, alpha, shift == 24 ? as : cs, shift == 24 ? ad : cd) << shift;
+  }
+  return result;
+}
+
+static void rasterize(Model *m, const Vertex v[3], int textured) {
+  uint32_t scissorL = m->regs[0x2081] & 0x7FFF, scissorT = m->regs[0x2081] >> 16 & 0x7FFF;
+  uint32_t scissorR = m->regs[0x2082] & 0x7FFF, scissorB = m->regs[0x2082] >> 16 & 0x7FFF;
+  uint32_t screenR = m->regs[0x200f] & 0x7FFF, screenB = m->regs[0x200f] >> 16 & 0x7FFF;
+  uint32_t pitch = m->regs[0x2000] & 0x3FFF, colorBase = m->regs[0x2001] & 0xFFF, depthBase = m->regs[0x2002] & 0xFFF;
+  uint32_t control = m->regs[0x2200], colorMask = m->regs[0x2104];
+  double area = (v[1].x - v[0].x) * (v[2].y - v[0].y) - (v[2].x - v[0].x) * (v[1].y - v[0].y);
+  if ((scissorL || scissorT) && (m->regs[0x2081] >> 31) == 0) fail(m, "a scissor away from the origin needs the window offset off");
+  if (screenR < scissorR) scissorR = screenR;
+  if (screenB < scissorB) scissorB = screenB;
+  if (area == 0 || m->error) return;
+  double minX = fmin(v[0].x, fmin(v[1].x, v[2].x)), maxX = fmax(v[0].x, fmax(v[1].x, v[2].x));
+  double minY = fmin(v[0].y, fmin(v[1].y, v[2].y)), maxY = fmax(v[0].y, fmax(v[1].y, v[2].y));
+  if (maxX < 0 || maxY < 0) return;
+  int constant = !textured, replace = m->regs[0x2201] == 0x00010001;
+  uint32_t solid = 0;
+  if (constant) {
+    for (int i = 0; i < 4; i++) {
+      constant = constant && v[0].color[i] == v[1].color[i] && v[0].color[i] == v[2].color[i];
+      solid |= (uint32_t)((double)v[0].color[i] * 255.0 + 0.5) << (i == 3 ? 24 : 16 - 8 * i);
+    }
+  }
+  uint32_t x0 = minX > scissorL ? (uint32_t)minX : scissorL, x1 = maxX + 1 < scissorR ? (uint32_t)(maxX + 1) : scissorR;
+  uint32_t y0 = minY > scissorT ? (uint32_t)minY : scissorT, y1 = maxY + 1 < scissorB ? (uint32_t)(maxY + 1) : scissorB;
+  for (uint32_t y = y0; y < y1; y++) {
+    for (uint32_t x = x0; x < x1; x++) {
+      double cx = x + 0.5, cy = y + 0.5, w[3];
+      int inside = 1;
+      for (int i = 0; i < 3 && inside; i++) {
+        /* The edge from vertex j to vertex k; clockwise on the screen when the area is positive (y grows downwards).
+           Centres exactly on an edge belong to the triangle only if it is a top or a left edge (step 1.4b). */
+        int j = (i + 1) % 3, k = (i + 2) % 3;
+        w[i] = ((v[j].x - cx) * (v[k].y - cy) - (v[k].x - cx) * (v[j].y - cy)) / area;
+        inside = w[i] > 0;
+        if (w[i] == 0) {
+          double ex = area > 0 ? v[k].x - v[j].x : v[j].x - v[k].x, ey = area > 0 ? v[k].y - v[j].y : v[j].y - v[k].y;
+          inside = (ey == 0 && ex > 0) || ey < 0;
+        }
+      }
+      if (!inside) continue;
+      uint32_t source;
+      if (constant) {
+        source = solid;
+      } else if (textured) {
+        source = sampleTexture(m, w[0] * v[0].u + w[1] * v[1].u + w[2] * v[2].u, w[0] * v[0].v + w[1] * v[1].v + w[2] * v[2].v);
+      } else {
+        source = 0;
+        for (int i = 0; i < 4; i++) {
+          double value = w[0] * v[0].color[i] + w[1] * v[1].color[i] + w[2] * v[2].color[i];
+          source |= (uint32_t)(value * 255.0 + 0.5) << (i == 3 ? 24 : 16 - 8 * i);
+        }
+      }
+      if (control & 2) {
+        float z = (float)(w[0] * v[0].z + w[1] * v[1].z + w[2] * v[2].z);
+        uint32_t zBits, func = control >> 4 & 7;
+        uint32_t *depth = tilePixel(m, depthBase, pitch, x, y, 2);
+        memcpy(&zBits, &z, 4);
+        if (depth == NULL) return;
+        if (!(func == 7 || (func == 1 && z < asFloat(*depth)))) continue;
+        if (control & 4) *depth = zBits;
+      }
+      uint32_t *pixel = tilePixel(m, colorBase, pitch, x, y, 1);
+      if (pixel == NULL || m->error) return;
+      if (colorMask == 0xF) *pixel = replace ? source : blendPixel(m, source, *pixel);
+      else fail(m, "colour mask");
+    }
+  }
+}
+
+/* Copies the area [l, r) x [t, b) of EDRAM into the picture, in blocks of 8 x 8. */
+static void resolveArea(Model *m, uint32_t l, uint32_t t, uint32_t r, uint32_t b) {
+  uint32_t base = m->regs[0x2319], destPitch = m->regs[0x231a] & 0x3FFF, destRows = m->regs[0x231a] >> 16;
+  uint32_t pitch = m->regs[0x2000] & 0x3FFF, colorBase = m->regs[0x2001] & 0xFFF;
+  if (destPitch % 32 || destRows % 32) fail(m, "resolve destination not aligned");
+  if (base % 4096) fail(m, "resolve base not aligned to 4 KiB");
+  if (l % 8 || t % 8 || r % 8 || b % 8) fail(m, "resolve not in blocks of 8 x 8");
+  if (r > destPitch || b > destRows) fail(m, "resolve larger than its destination");
+  if (r > pitch) fail(m, "resolve wider than the EDRAM pitch");
+  for (uint32_t y = t; y < b && !m->error; y++)
+    for (uint32_t x = l; x < r; x++) {
+      uint32_t block = (y / 32) * (destPitch / 32) + x / 32;
+      uint32_t *pixel = tilePixel(m, colorBase, pitch, x, y, 1);
+      uint32_t *word = memoryWord(m, base + (block * 1024 + xenos_tile_word(x % 32, y % 32)) * 4, "resolve outside the memory");
+      if (pixel == NULL || word == NULL) return;
+      *word = *pixel;
+      if ((uint32_t)(word - m->memory) / 1024 < sizeof m->dirty) m->dirty[(uint32_t)(word - m->memory) / 1024] = 2;
+    }
+}
+
+static void drawModel(Model *m, uint32_t prim, uint32_t count) {
+  uint32_t mode = m->regs[0x2208] & 7;
+  m->draws++;
+  if (mode == XENOS_EDRAM_COPY) {
+    Vertex a = vertexAt(m, 12, 0, 0), b = vertexAt(m, 12, 1, 0), c = vertexAt(m, 12, 2, 0);
+    uint32_t right = m->regs[0x2082] & 0x7FFF, bottom = m->regs[0x2082] >> 16 & 0x7FFF;
+    double l = fmin(a.x, b.x), t = fmin(c.y, a.y), r = fmax(a.x, b.x), edge = fmax(a.y, c.y);
+    if (prim != XENOS_PRIM_RECTLIST) fail(m, "copy without a rectangle");
+    if (m->regs[0x2081]) fail(m, "copy with a scissor origin");
+    if (l != floor(l) || t != floor(t) || r != floor(r) || edge != floor(edge)) fail(m, "the resolve rectangle is not at whole pixels");
+    if (l < 0 || t < 0 || r > right || edge > bottom) fail(m, "the resolve rectangle leaves the scissor");
+    if (!m->error) resolveArea(m, (uint32_t)l, (uint32_t)t, (uint32_t)r, (uint32_t)edge);
+    return;
+  }
+  if (prim == XENOS_PRIM_TRILIST && m->vertexColor) {
+    for (uint32_t i = 0; i + 3 <= count && !m->error; i += 3) {
+      Vertex v[3];
+      for (int k = 0; k < 3; k++) v[k] = vertexAt(m, 32, i + k, 0);
+      if (!m->error) rasterize(m, v, 0);
+    }
+  } else if (prim == XENOS_PRIM_TRISTRIP && count == 4 && !m->vertexColor) {
+    Vertex v[4];
+    for (uint32_t k = 0; k < 4; k++) v[k] = vertexAt(m, 12, k, 1);
+    const Vertex one[3] = { v[0], v[1], v[2] }, two[3] = { v[1], v[3], v[2] };
+    m->textures++;
+    if (!m->error) rasterize(m, one, 1);
+    if (!m->error) rasterize(m, two, 1);
+  } else {
+    fail(m, "a draw the model does not know");
+  }
+}
+
+static void runModel(Model *m, const uint32_t *w, uint32_t count) {
+  for (uint32_t i = 0; i < count && !m->error;) {
+    uint32_t header = w[i], n = ((header >> 16) & 0x3FFF) + 1;
+    const uint32_t *body = &w[i + 1];
+    if (header >> 30 == 0) {
+      for (uint32_t k = 0; k < n; k++) {
+        uint32_t reg = (header & 0x7FFF) + ((header & 0x8000) ? 0 : k);
+        if (reg < 0x4000) m->regs[reg] = body[k];
+        /* Texture cache invalidate after a synchronised range: that memory may be read as a texture. */
+        if (reg == 0x0E00 && body[k] == 1)
+          for (uint32_t page = 0; page < sizeof m->dirty; page++) {
+            uint32_t at = m->gpu + page * 4096;
+            if (m->dirty[page] == 1 && at >= (m->pendingBase & ~0x1FFFU) && at < m->pendingBase + m->pendingBytes) m->dirty[page] = 0;
+          }
+      }
+    } else if (header >> 30 == 3) {
+      uint32_t op = header >> 8 & 0xFF;
+      if (op == XENOS_OP_SET_CONSTANT && body[0] >> 16 == 4)
+        for (uint32_t k = 1; k < n; k++) m->regs[0x2000 + (body[0] & 0xFFFF) + k - 1] = body[k];
+      else if (op == XENOS_OP_SET_CONSTANT && body[0] >> 16 == 1)
+        for (uint32_t k = 1; k < n; k++) m->fetch[(body[0] & 0xFFFF) + k - 1] = body[k];
+      else if (op == XENOS_OP_IM_LOAD_IMMEDIATE && body[0] == 1)
+        m->vertexColor = n == 8;
+      else if (op == XENOS_OP_EVENT_WRITE && n == 1 && body[0] == 6) {
+        for (uint32_t page = 0; page < sizeof m->dirty; page++) if (m->dirty[page] == 2) m->dirty[page] = 1;
+      } else if (op == XENOS_OP_WAIT_REG_MEM && body[1] == XENOS_REG_COHER_STATUS_HOST) {
+        m->pendingBase = m->regs[0x0A30];
+        m->pendingBytes = m->regs[0x0A2F];
+      } else if (op == XENOS_OP_DRAW_INDX)
+        drawModel(m, body[1] & 0x3F, body[1] >> 16);
+    }
+    i += header >> 30 == 2 ? 1 : 1 + n;
+  }
+}
+
+#endif

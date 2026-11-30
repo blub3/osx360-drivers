@@ -1,0 +1,281 @@
+/*
+ * test-2d: host test of the 2D operations (libxenos/xenos_2d.c, GPU plan step 2.5). The GPU model (gpu-model.h) runs
+ * the command words; after every operation the surfaces must equal a CPU implementation, the pixels outside the rectangle
+ * and the memory around the surfaces included.
+ *
+ *   gcc -std=c99 -Wall -I libxenos -I XenosGPU/src -I tools/gpu -o test-2d tools/gpu/test-2d.c libxenos/xenos_2d.c \
+ *       libxenos/xenos_cmd.c libxenos/xenos_state.c libxenos/xenos_shader.c libxenos/xenos_vertex_tests.c \
+ *       libxenos/xenos_edram.c XenosGPU/src/XenosCommandCheck.c -lm
+ */
+#include <stdio.h>
+#include "gpu-model.h"
+#include "xenos_2d.h"
+#include "XenosCommandCheck.h"
+
+static unsigned gChecks, gFailures;
+
+static void expect(int ok, const char *what, uint32_t a, uint32_t b) {
+  gChecks++;
+  if (!ok) {
+    if (gFailures < 20) printf("FAIL: %s (%u, %u)\n", what, a, b);
+    gFailures++;
+  }
+}
+
+enum { kGpu = 0x08210000, kGuard = 4096, kCommands = 0x10000, kScratch = 0x20000, kWords = 8192 };
+
+/* The allocation: commands, scratch, then two surfaces with a guard page before, between and after. */
+typedef struct {
+  uint32_t *memory, *copy, words;
+  Xenos2DSurface surface[2];
+  uint32_t offset[2];                /* of the surfaces, bytes */
+  uint32_t *pixels[2];               /* what the surfaces should hold, by word index */
+  Xenos2DScratch scratch;
+  uint8_t dirty[8192];               /* the model's cache state, kept between batches */
+} World;
+
+static uint32_t rnd(uint32_t *state) {
+  *state = *state * 1664525u + 1013904223u;
+  return *state >> 8;
+}
+
+static void worldInit(World *w, uint32_t w0, uint32_t h0, uint32_t w1, uint32_t h1, uint32_t seed) {
+  uint32_t bytes[2], at = kScratch + XENOS_2D_SCRATCH + kGuard, state = seed;
+  bytes[0] = xenos_2d_surface_init(&w->surface[0], 0, w0, h0);
+  w->offset[0] = at;
+  at += bytes[0] + kGuard;
+  bytes[1] = xenos_2d_surface_init(&w->surface[1], 0, w1, h1);
+  w->offset[1] = at;
+  at += bytes[1] + kGuard;
+  w->words = at / 4;
+  w->memory = malloc(at);
+  w->copy = malloc(at);
+  for (int i = 0; i < 2; i++) w->surface[i].gpu = kGpu + w->offset[i];
+  memset(w->dirty, 0, sizeof w->dirty);
+  w->scratch.gpu = kGpu + kScratch;
+  w->scratch.cpu = w->memory + kScratch / 4;
+  for (uint32_t i = 0; i < w->words; i++) w->memory[i] = 0xD0D0D0D0u ^ i;      /* guards and padding: not plain values */
+  for (int i = 0; i < 2; i++) {
+    w->pixels[i] = malloc(w->surface[i].pitch * w->surface[i].rows * 4);
+    for (uint32_t k = 0; k < w->surface[i].pitch * w->surface[i].rows; k++) {
+      uint32_t value = rnd(&state) ^ rnd(&state) << 16;
+      w->memory[w->offset[i] / 4 + k] = w->pixels[i][k] = value;
+    }
+  }
+}
+
+static void worldFree(World *w) {
+  free(w->memory);
+  free(w->copy);
+  free(w->pixels[0]);
+  free(w->pixels[1]);
+}
+
+/* The CPU result into pixels (source read first, as a whole). */
+static void cpuApply(World *w, const Xenos2DOp *op, int dst, int src) {
+  uint32_t width = op->rect.right - op->rect.left, height = op->rect.bottom - op->rect.top;
+  uint32_t *source = malloc(width * height * 4);
+  for (uint32_t y = 0; y < height; y++)
+    for (uint32_t x = 0; x < width; x++)
+      source[y * width + x] = op->kind == XENOS_2D_COPY ? w->pixels[src][xenos_2d_word(&op->src, op->srcX + x, op->srcY + y)] : 0;
+  for (uint32_t y = 0; y < height; y++)
+    for (uint32_t x = 0; x < width; x++) {
+      uint32_t word = xenos_2d_word(&op->dst, op->rect.left + x, op->rect.top + y);
+      w->pixels[dst][word] = xenos_2d_reference(op, source[y * width + x], w->pixels[dst][word]);
+    }
+  free(source);
+}
+
+/* Records and runs the operation: all chunks in one batch, or one batch per chunk. Returns a problem or NULL. */
+static const char *gpuApply(World *w, const Xenos2DOp *op, int separate) {
+  static Model m;
+  static uint32_t (*edram)[kTilePixels];
+  uint32_t total = xenos_2d_chunks(op);
+  if (edram == NULL) edram = malloc(XENOS_EDRAM_TILES * sizeof *edram);
+  if (total == 0) return "no chunks";
+  for (uint32_t first = 0; first < total;) {
+    uint32_t last = separate ? first + 1 : total;
+    XenosCmd cmd;
+    uint32_t *commands = w->memory + kCommands / 4;
+    xenos_cmd_init(&cmd, commands, kWords);
+    for (uint32_t c = first; c < last; c++) {
+      if (!xenos_2d_record(&cmd, op, c, &w->scratch)) return "record";
+      if (cmd.overflow) return "overflow";
+    }
+    XenosCheckRegion region = { kGpu, w->words * 4 };
+    XenosCheckContext context = { 1920, 1080, &region, 1, NULL };
+    XenosCheckResult check;
+    if (xenosCheckCommands(commands, cmd.count > 4096 ? 4096 : cmd.count, &context, &check) != kXenosCheckOK || cmd.count > 4096)
+      return "address check";
+    memset(&m, 0, sizeof m);
+    memset(edram, 0xA5, XENOS_EDRAM_TILES * sizeof *edram);
+    m.memory = w->memory;
+    m.gpu = kGpu;
+    m.words = w->words;
+    m.edram = edram;
+    memcpy(m.dirty, w->dirty, sizeof m.dirty);
+    runModel(&m, commands, cmd.count);
+    memcpy(w->dirty, m.dirty, sizeof m.dirty);
+    if (m.error) return m.error;
+    first = last;
+  }
+  return NULL;
+}
+
+/* Compares the memory of the surfaces and the guards (everything outside commands and scratch). */
+static int sameMemory(World *w) {
+  for (uint32_t i = (kScratch + XENOS_2D_SCRATCH) / 4; i < w->words; i++) {
+    uint32_t want = 0xD0D0D0D0u ^ i;
+    for (int s = 0; s < 2; s++) {
+      uint32_t first = w->offset[s] / 4, count = w->surface[s].pitch * w->surface[s].rows;
+      if (i >= first && i < first + count) want = w->pixels[s][i - first];
+    }
+    if (w->memory[i] != want) return 0;
+  }
+  return 1;
+}
+
+static Xenos2DOp randomOp(World *w, uint32_t *state, int *dst, int *src) {
+  Xenos2DOp op;
+  memset(&op, 0, sizeof op);
+  *dst = rnd(state) & 1;
+  *src = rnd(state) % 3 == 0 ? *dst : !*dst;
+  op.kind = rnd(state) % 2 ? XENOS_2D_COPY : XENOS_2D_FILL;
+  op.mode = (Xenos2DMode)(rnd(state) % 3);
+  op.dst = w->surface[*dst];
+  op.src = w->surface[*src];
+  op.color = rnd(state) ^ rnd(state) << 16;
+  uint32_t maxW = op.dst.width, maxH = op.dst.height;
+  if (op.kind == XENOS_2D_COPY) {
+    if (op.src.width < maxW) maxW = op.src.width;
+    if (op.src.height < maxH) maxH = op.src.height;
+  }
+  uint32_t width = 1 + rnd(state) % maxW, height = 1 + rnd(state) % maxH;
+  if (rnd(state) % 4 == 0) width = maxW;
+  if (rnd(state) % 4 == 0) height = maxH;
+  op.rect.left = rnd(state) % (op.dst.width - width + 1);
+  op.rect.top = rnd(state) % (op.dst.height - height + 1);
+  op.rect.right = op.rect.left + width;
+  op.rect.bottom = op.rect.top + height;
+  if (op.kind == XENOS_2D_COPY) {
+    op.srcX = rnd(state) % (op.src.width - width + 1);
+    op.srcY = rnd(state) % (op.src.height - height + 1);
+  }
+  return op;
+}
+
+static void randomTests(uint32_t seeds, uint32_t operations) {
+  for (uint32_t seed = 1; seed <= seeds; seed++) {
+    World w;
+    uint32_t state = seed * 2654435761u + 7;
+    worldInit(&w, 8 + rnd(&state) % 693, 8 + rnd(&state) % 300, 8 + rnd(&state) % 300, 8 + rnd(&state) % 400, seed);
+    for (uint32_t n = 0; n < operations; n++) {
+      int dst, src;
+      Xenos2DOp op = randomOp(&w, &state, &dst, &src);
+      cpuApply(&w, &op, dst, src);
+      const char *problem = gpuApply(&w, &op, n & 1);
+      if (problem) {
+        printf("  seed %u operation %u kind %d mode %d rect %u,%u,%u,%u: %s\n", seed, n, op.kind, op.mode, op.rect.left, op.rect.top,
+               op.rect.right, op.rect.bottom, problem);
+        expect(0, "operation", seed, n);
+        break;
+      }
+      int same = sameMemory(&w);
+      expect(same, "surfaces differ from the CPU", seed, n);
+      if (!same) break;
+    }
+    worldFree(&w);
+  }
+}
+
+static void bigTests(void) {
+  static const uint32_t shifts[] = { 1, 7, 33, 500 };
+  for (int size = 0; size < 2; size++) {
+    World w;
+    uint32_t width = size ? 2048 : 1920, height = size ? 2048 : 1080;
+    worldInit(&w, width, height, 64, 64, 5);
+    Xenos2DOp op;
+    memset(&op, 0, sizeof op);
+    op.dst = op.src = w.surface[0];
+    op.color = 0x80336699u;
+    for (int mode = 0; mode < 3; mode++)
+      for (int separate = 0; separate < 2; separate++) {
+        op.kind = XENOS_2D_FILL;
+        op.mode = (Xenos2DMode)mode;
+        op.rect.left = 5; op.rect.top = 3; op.rect.right = width - 2; op.rect.bottom = height - 1;
+        cpuApply(&w, &op, 0, 0);
+        const char *problem = gpuApply(&w, &op, separate);
+        expect(problem == NULL && sameMemory(&w), problem ? problem : "big fill", width, mode);
+      }
+    for (uint32_t i = 0; i < 4; i++)
+      for (int down = 0; down < 2; down++)
+        for (int separate = 0; separate < 2; separate++) {
+          op.kind = XENOS_2D_COPY;
+          op.mode = XENOS_2D_REPLACE;
+          op.srcX = op.rect.left = 0;
+          op.rect.right = width;
+          op.rect.top = down ? shifts[i] : 0;
+          op.rect.bottom = down ? height : height - shifts[i];
+          op.srcY = down ? 0 : shifts[i];
+          cpuApply(&w, &op, 0, 0);
+          const char *problem = gpuApply(&w, &op, separate);
+          expect(problem == NULL && sameMemory(&w), problem ? problem : "scroll", shifts[i], down);
+        }
+    worldFree(&w);
+  }
+}
+
+static void refusals(void) {
+  World w;
+  uint32_t at;
+  worldInit(&w, 100, 100, 64, 64, 9);
+  Xenos2DOp op;
+  memset(&op, 0, sizeof op);
+  op.dst = w.surface[0];
+  op.src = w.surface[1];
+  op.rect.right = 10; op.rect.bottom = 10;
+  expect(xenos_2d_chunks(&op) == 1, "a fill", 0, 0);
+  op.rect.right = 101;
+  expect(xenos_2d_chunks(&op) == 0, "right of the surface", 0, 0);
+  op.rect.right = 10; op.rect.bottom = 101;
+  expect(xenos_2d_chunks(&op) == 0, "below the surface", 0, 0);
+  op.rect.bottom = 10; op.rect.left = 10;
+  expect(xenos_2d_chunks(&op) == 0, "empty", 0, 0);
+  op.rect.left = 0; op.kind = XENOS_2D_COPY; op.srcX = 55;
+  expect(xenos_2d_chunks(&op) == 0, "source outside", 0, 0);
+  op.srcX = 0;
+  expect(xenos_2d_chunks(&op) == 1, "a copy", 0, 0);
+  op.kind = XENOS_2D_FILL;
+  op.dst.pitch = 100;
+  expect(xenos_2d_chunks(&op) == 0, "a pitch that is not a multiple of 32", 0, 0);
+  expect(xenos_2d_surface_init(&op.dst, kGpu, 0, 5) == 0 && xenos_2d_surface_init(&op.dst, kGpu, 8193, 5) == 0, "surface sizes", 0, 0);
+  /* A destination or a source outside the memory is refused by the driver's check. */
+  for (int which = 0; which < 2; which++) {
+    XenosCmd cmd;
+    uint32_t *commands = w.memory + kCommands / 4;
+    XenosCheckRegion region = { kGpu, w.words * 4 };
+    XenosCheckContext context = { 1920, 1080, &region, 1, NULL };
+    XenosCheckResult check;
+    memset(&op, 0, sizeof op);
+    op.kind = XENOS_2D_COPY;
+    op.dst = w.surface[0];
+    op.src = w.surface[1];
+    op.rect.right = op.rect.bottom = 10;
+    at = kGpu + w.words * 4 - 4096;
+    if (which == 0) op.dst.gpu = at; else op.src.gpu = at;
+    xenos_cmd_init(&cmd, commands, kWords);
+    xenos_2d_record(&cmd, &op, 0, &w.scratch);
+    uint32_t reason = xenosCheckCommands(commands, cmd.count, &context, &check);
+    expect(reason == kXenosCheckResolveTarget || reason == kXenosCheckTextureFetch, "outside the memory", which, reason);
+  }
+  worldFree(&w);
+}
+
+int main(int argc, char **argv) {
+  uint32_t seeds = argc > 1 ? (uint32_t)atoi(argv[1]) : 300;
+  refusals();
+  randomTests(seeds, 12);
+  if (argc <= 2) bigTests();
+  printf("test-2d: %s (%u checks, %u failures)\n", gFailures ? "FAIL" : "PASS", gChecks, gFailures);
+  return gFailures != 0;
+}
