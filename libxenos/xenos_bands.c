@@ -72,10 +72,12 @@ void xenos_band_begin(XenosCmd *cmd, const XenosBands *plan, uint32_t band) {
 }
 
 void xenos_band_resolve(XenosCmd *cmd, const XenosBands *plan, uint32_t band, uint32_t dest) {
-  uint32_t rows = xenos_band_height(plan, band);
-  /* The resolve rectangle covers the band: its own viewport. */
-  xenos_viewport(cmd, plan->width, rows);
-  xenos_scissors(cmd, plan->width, rows);
+  uint32_t rows = roundUp(xenos_band_height(plan, band), XENOS_RESOLVE_ALIGN);
+  uint32_t columns = roundUp(plan->width, XENOS_RESOLVE_ALIGN);
+  /* The resolve rectangle covers the band, in whole blocks of 8 x 8: its own viewport. The EDRAM pitch is a multiple of
+     80 and a band's tiles of 16 rows, so the extra pixels exist. */
+  xenos_viewport(cmd, columns, rows);
+  xenos_scissors(cmd, columns, rows);
   xenos_edram_mode(cmd, XENOS_EDRAM_COPY);
   xenos_resolve_target(cmd, dest + xenos_band_top(plan, band) * plan->destPitch * 4, plan->destPitch,
                        (rows + XENOS_BAND_ALIGN - 1) / XENOS_BAND_ALIGN * XENOS_BAND_ALIGN, XENOS_RESOLVE_CONVERT,

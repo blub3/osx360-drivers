@@ -17,7 +17,9 @@
 extern "C" {
 #endif
 
-enum { XENOS_BAND_ALIGN = 32, XENOS_BANDS_MAX_SIDE = 8192 };
+/* A resolve copies blocks of 8 x 8 pixels (GPU_RESOLVE_ALIGNMENT in Xenia's xenos.h). An unaligned one, 100 x 90, came
+   before a GPU hang (2026-11-30), so every resolve is rounded up to whole blocks. */
+enum { XENOS_BAND_ALIGN = 32, XENOS_BANDS_MAX_SIDE = 8192, XENOS_RESOLVE_ALIGN = 8 };
 
 typedef struct {
   uint32_t width, height;

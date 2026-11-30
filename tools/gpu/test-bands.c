@@ -133,6 +133,9 @@ static void resolve(Model *m, uint32_t pixelsAcross, uint32_t rows) {
   uint32_t pitch = m->regs[0x2000] & 0x3FFF, colorBase = m->regs[0x2001] & 0xFFF;
   if (destPitch % 32 || destRows % 32) fail(m, "resolve destination not aligned");
   if (base % 4096) fail(m, "resolve base not aligned to 4 KiB");
+  if (pixelsAcross % 8 || rows % 8) fail(m, "resolve not in blocks of 8 x 8");
+  if (pixelsAcross > destPitch || rows > destRows) fail(m, "resolve larger than its destination");
+  if (pixelsAcross > pitch) fail(m, "resolve wider than the EDRAM pitch");
   for (uint32_t y = 0; y < rows; y++)
     for (uint32_t x = 0; x < pixelsAcross; x++) {
       uint32_t block = (y / 32) * (destPitch / 32) + x / 32;
@@ -155,7 +158,7 @@ static void draw(Model *m, uint32_t prim, uint32_t count) {
     uint32_t right = m->regs[0x2082] & 0x7FFF, bottom = m->regs[0x2082] >> 16 & 0x7FFF;
     float l = a.x < b.x ? a.x : b.x, t = c.y < a.y ? c.y : a.y, r = a.x > b.x ? a.x : b.x, bottomEdge = c.y > a.y ? c.y : a.y;
     if (prim != XENOS_PRIM_RECTLIST) fail(m, "copy without a rectangle");
-    if (l != 0 || t != 0 || r < right || bottomEdge < bottom) fail(m, "the resolve rectangle does not cover the band");
+    if (l != 0 || t != 0 || r != right || bottomEdge != bottom) fail(m, "the resolve rectangle does not cover the band");
     resolve(m, right, bottom);
     return;
   }
