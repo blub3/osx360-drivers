@@ -96,7 +96,8 @@ Newest first.
     3. Xbox, known streams only: `run all --repeat 10` 60 of 60; `context` 12, 400 and 2,000 runs (4 batches in flight, deferred frees, local pre-check on) with every pixel right, 0 fences out of order, heap at its start value each time, no hang or stall line.
     4. XenosTestBench built on the new library: Run all 6 of 6 (`3f2ee5a-dirty` build), app quit by itself.
     5. State blocks, EDRAM allocator and shader loader have **not run on hardware** as such.
-  - **Not covered:** one thread per context; several contexts in one process were not tested; the lost state was tested with the fake GPU only.
+  - **Soak (known streams):** `context 20000`, 80,000 runs, 0 failed, 0 fences out of order, heap at its start value. Three processes `context 1000` at once: 4,000 runs each, 0 failed, 0 out of order; each reported the heap "NOT back" because the counter is shared and the other two still held memory, and it was back at its start values afterwards. No hang or stall line.
+  - **Not covered:** several contexts in one process; threads; the lost state was tested with the fake GPU only. Sound was not checked while the owner was away.
 
 - 2026-11-30, Claude: step 1.6 part 3b, page flips (kernel change, off by default, needs a fresh boot).
   - **What it is for:** today the GPU resolves into the scanout buffer at its own 15 ms pace while it is displayed. Flips let it draw into a second buffer and switch at VBlank. **Limit:** Tiger draws into the linear framebuffer itself, unsynchronised, so a window can still tear where the GPU reads it half drawn; flips remove only the second tear. They matter more from phase 4 on, where the GPU draws the whole frame. Page flips also cost up to one frame of delay.
