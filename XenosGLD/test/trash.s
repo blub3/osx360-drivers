@@ -23,20 +23,6 @@ _xenos_gld_trash:
     lfd f11,-16(r1)
     lfd f12,-16(r1)
     lfd f13,-16(r1)
-    vspltisw v0,-7
-    vspltisw v1,-7
-    vspltisw v2,-7
-    vspltisw v3,-7
-    vspltisw v4,-7
-    vspltisw v5,-7
-    vspltisw v6,-7
-    vspltisw v7,-7
-    vspltisw v8,-7
-    vspltisw v9,-7
-    vspltisw v10,-7
-    vspltisw v11,-7
-    vspltisw v12,-7
-    vspltisw v13,-7
     li r3,-1
     li r4,-1
     li r5,-1

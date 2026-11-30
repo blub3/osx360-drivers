@@ -31,15 +31,12 @@ typedef struct {
   uint32_t index, sp, lr, pad, gpr[8];
   double fpr[13];
   uint32_t pad2[2], stack[4];
-  uint32_t vectors[12][4];
 } Record;
 
 typedef uint32_t (*Ints)(uint32_t, uint32_t, uint32_t, uint32_t, uint32_t, uint32_t, uint32_t, uint32_t,
                          uint32_t, uint32_t, uint32_t, uint32_t);
 typedef double (*Doubles)(double, double, double, double, double, double, double, double, double, double,
                           double, double, double);
-typedef __vector unsigned int Vec;
-typedef uint32_t (*Vectors)(Vec, Vec, Vec, Vec, Vec, Vec, Vec, Vec, Vec, Vec, Vec, Vec);
 
 static volatile Record *record;
 static volatile uint32_t *resultBase;
@@ -49,24 +46,6 @@ static void check(int ok, const char *what, unsigned index, unsigned detail) {
   checks++;
   if (!ok && failures++ < 20)
     printf("FAIL %s export %u (%x)\n", what, index, detail);
-}
-
-static uint32_t callVectors(Any function, unsigned index, unsigned round) {
-  Vec v[12];
-  union { Vec v; uint32_t w[4]; } u;
-  unsigned i;
-  for (i = 0; i < 12; i++) {
-    u.w[0] = index; u.w[1] = round; u.w[2] = i; u.w[3] = 0xabcd0000U + i;
-    v[i] = u.v;
-  }
-  return ((Vectors)function)(v[0], v[1], v[2], v[3], v[4], v[5], v[6], v[7], v[8], v[9], v[10], v[11]);
-}
-
-static void checkVectors(unsigned index, unsigned round, const char *what) {
-  unsigned i;
-  for (i = 0; i < 12; i++)
-    check(record->vectors[i][0] == index && record->vectors[i][1] == round && record->vectors[i][2] == i &&
-          record->vectors[i][3] == 0xabcd0000U + i, what, index, i);
 }
 
 static void *stockLibrary;
@@ -87,11 +66,25 @@ static int wrapped(unsigned index) {
          index == kGLD_gldAttachDrawable || index == kGLD_gldTerminateLibrary;
 }
 
+/* The fake must record correctly by itself before it can judge the stubs. */
+static void control(void) {
+  Ints direct = (Ints)dlsym(stockLibrary, "gldFlush");
+  Doubles floating = (Doubles)direct;
+  unsigned i;
+  direct(1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12);
+  for (i = 0; i < 8; i++)
+    check(record->gpr[i] == i + 1, "control register", 0, i);
+  for (i = 0; i < 4; i++)
+    check(record->stack[i] == i + 9, "control stack", 0, i);
+  floating(1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13);
+  for (i = 0; i < 13; i++)
+    check(record->fpr[i] == i + 1, "control double", 0, i);
+}
+
 static void pass(void) {
   unsigned round, index, i;
   openStock();
-  callVectors((Any)dlsym(stockLibrary, "gldFlush"), 999, 1);  /* control: the fake records correctly */
-  checkVectors(999, 1, "control");
+  control();
   for (round = 0; round < 64; round++) {
     for (index = 0; index < kGLDExports; index++) {
       uint32_t a[12], result;
@@ -118,9 +111,6 @@ static void pass(void) {
         check(back == f + 2, "double result", index, 0);
         for (i = 0; i < 13; i++)
           check(record->fpr[i] == f + 1 + i, "double", index, i);
-        result = callVectors(exports[index], index, round);
-        check(result == *resultBase + index, "vector result", index, result);
-        checkVectors(index, round, "vector");
       }
     }
   }

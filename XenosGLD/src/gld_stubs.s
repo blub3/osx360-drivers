@@ -1,10 +1,10 @@
 ; gld_stubs.s
 ; XenosGLD: one entry per export of gld_exports.def, in the same order (the test checks the indices).
-; Each entry saves every register an argument can be in, lets xenos_gld_enter log the call and return
+; Each entry saves r3 to r11 and f1 to f13 (no AltiVec: Tiger on the Xbox has none), lets xenos_gld_enter log the call and return
 ; the function to run, restores the registers and jumps there. The caller's stack pointer and return
 ; address are unchanged, so arguments on the stack and results pass through.
 
-.set FRAME, 464
+.set FRAME, 208
 
 .macro GLD_STUB                         ; $0 symbol, $1 index
 .globl $0
@@ -42,60 +42,12 @@ L_enter:
     stfd f11,184(r1)
     stfd f12,192(r1)
     stfd f13,200(r1)
-    li r11,208
-    stvx v2,r11,r1
-    li r11,224
-    stvx v3,r11,r1
-    li r11,240
-    stvx v4,r11,r1
-    li r11,256
-    stvx v5,r11,r1
-    li r11,272
-    stvx v6,r11,r1
-    li r11,288
-    stvx v7,r11,r1
-    li r11,304
-    stvx v8,r11,r1
-    li r11,320
-    stvx v9,r11,r1
-    li r11,336
-    stvx v10,r11,r1
-    li r11,352
-    stvx v11,r11,r1
-    li r11,368
-    stvx v12,r11,r1
-    li r11,384
-    stvx v13,r11,r1
     mr r3,r12
     addi r4,r1,64
     mr r5,r0
     bl _xenos_gld_enter
     mr r12,r3
     mtctr r12
-    li r11,208
-    lvx v2,r11,r1
-    li r11,224
-    lvx v3,r11,r1
-    li r11,240
-    lvx v4,r11,r1
-    li r11,256
-    lvx v5,r11,r1
-    li r11,272
-    lvx v6,r11,r1
-    li r11,288
-    lvx v7,r11,r1
-    li r11,304
-    lvx v8,r11,r1
-    li r11,320
-    lvx v9,r11,r1
-    li r11,336
-    lvx v10,r11,r1
-    li r11,352
-    lvx v11,r11,r1
-    li r11,368
-    lvx v12,r11,r1
-    li r11,384
-    lvx v13,r11,r1
     lfd f1,104(r1)
     lfd f2,112(r1)
     lfd f3,120(r1)

@@ -34,9 +34,15 @@ for variant in fake lacking missing nolog; do
   mkdir -p "$out/log/$variant"; [ $variant = nolog ] && log=$out/does-not-exist
   define="-DXENOS_GLD_TEST -DXENOS_GLD_STOCK=\"$out/t/$stock\" -DXENOS_GLD_LOG_DIR=\"$log\""
   $cc $define -c -o "$out/t/log-$variant.o" "$src/src/xenos_gld_log.c"
-  gcc $sdk -std=gnu99 -Wall -maltivec -O1 $define -o "$out/t/test-$variant" "$src/test/test-gld.c" "$out/t/log-$variant.o" "$out/stubs.o" "$out/t/trash.o"
+  gcc $sdk -std=gnu99 -Wall -O1 $define -o "$out/t/test-$variant" "$src/test/test-gld.c" "$out/t/log-$variant.o" "$out/stubs.o" "$out/t/trash.o"
 done
 echo "built $bundle"
+
+# Tiger on the Xbox has no AltiVec: none of its instructions in what goes there.
+for f in "$bundle/MacOS/$name" "$out/GLDriverXenosRefuse" "$out/gl-check"; do
+  otool -tV "$f" | grep -w -E 'stvewx|lvx|stvx|lvewx|lvsl|lvsr|mfvscr|mtvscr|vxor|vor|vand|vsplt[a-z]*|vperm|dst|dstst|dss' > "$out/altivec.txt" && { echo "AltiVec in $f"; exit 1; }
+done
+echo "no AltiVec"
 
 # The exports: gld_exports.def (GLEngine's names), and Apple's renderer when a copy is given. exports.txt is
 # only what the linker keeps.

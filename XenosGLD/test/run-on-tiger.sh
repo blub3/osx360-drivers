@@ -20,16 +20,22 @@ folder() { # name own-binary-or-empty with-apple's-driver(yes/no)
 
 # run NAME FOLDER-or-empty: pictures in r-NAME, text in r-NAME/out.txt; ends after 30 s.
 run() {
-  rm -rf "r-$1"; mkdir "r-$1"
-  if [ -n "$2" ]; then GL_RESOURCES="$base/f-$2/" ./gl-check "r-$1" > "r-$1/out.txt" 2>&1 &
-  else ./gl-check "r-$1" > "r-$1/out.txt" 2>&1 & fi
-  pid=$!; n=0
-  while kill -0 $pid 2>/dev/null; do
-    n=$((n+1)); [ $n -gt 30 ] && { kill -9 $pid; echo "$1: TIMEOUT"; return 99; }
+  rm -rf "r-$1" "status-$1"; mkdir "r-$1"
+  (
+    if [ -n "$2" ]; then GL_RESOURCES="$base/f-$2/"; export GL_RESOURCES; fi
+    ./gl-check "r-$1" > "r-$1/out.txt" 2>&1
+    echo $? > "status-$1"
+  ) 2>/dev/null &
+  shell=$!; n=0
+  while [ ! -s "status-$1" ]; do
+    n=$((n+1))
+    if [ $n -gt 30 ]; then
+      ps axo pid,ppid | awk -v p=$shell '$2 == p {print $1}' | xargs kill -9
+      echo "$1: TIMEOUT"; return 99
+    fi
     sleep 1
   done
-  wait $pid; status=$?
-  return $status
+  return `cat "status-$1"`
 }
 
 same() { # compare with the control

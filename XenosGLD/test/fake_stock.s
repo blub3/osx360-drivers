@@ -63,30 +63,6 @@ L_base:
     stw r0,168(r11)
     lwz r0,68(r1)
     stw r0,172(r11)
-    li r0,176
-    stvx v2,r11,r0
-    li r0,192
-    stvx v3,r11,r0
-    li r0,208
-    stvx v4,r11,r0
-    li r0,224
-    stvx v5,r11,r0
-    li r0,240
-    stvx v6,r11,r0
-    li r0,256
-    stvx v7,r11,r0
-    li r0,272
-    stvx v8,r11,r0
-    li r0,288
-    stvx v9,r11,r0
-    li r0,304
-    stvx v10,r11,r0
-    li r0,320
-    stvx v11,r11,r0
-    li r0,336
-    stvx v12,r11,r0
-    li r0,352
-    stvx v13,r11,r0
     lwz r3,512(r11)                     ; _fake_result
     add r3,r3,r12
     li r4,0x55
