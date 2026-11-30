@@ -296,6 +296,8 @@ static NSString *shortMD5(NSString *md5) {
       styleMask:NSTitledWindowMask | NSClosableWindowMask | NSMiniaturizableWindowMask
       backing:NSBackingStoreBuffered defer:NO];
   [window setTitle:@"XenosTestBench"];
+  [window setReleasedWhenClosed:NO];         /* the hover timer and the views outlive the closing */
+  [window setDelegate:self];
   [window center];
   NSView *content = [window contentView];
 
@@ -1285,11 +1287,29 @@ static NSString *shortMD5(NSString *md5) {
   }
 }
 
+/* Nothing may run after the window is closed: the timers use its views, and a run would go on on the GPU. */
+- (void)stopTimers {
+  [hoverTimer invalidate];
+  hoverTimer = nil;
+  if (repeatTimer != nil) [self stopRepeat:@"stopped (closed)"];
+  if (runTimer != nil) {
+    [runTimer invalidate];
+    runTimer = nil;
+    [runQueue removeAllObjects];
+    [self log:[NSString stringWithFormat:@"%@: closed after %u of %u passed", runTitle, runPassed, runCount]];
+  }
+}
+
+- (void)windowWillClose:(NSNotification *)notification {
+  [self stopTimers];
+}
+
 - (BOOL)applicationShouldTerminateAfterLastWindowClosed:(NSApplication *)application {
   return YES;
 }
 
 - (void)applicationWillTerminate:(NSNotification *)notification {
+  [self stopTimers];
   if (clientOpen) xenos_close(&client);
 }
 

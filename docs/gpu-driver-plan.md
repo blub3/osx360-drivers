@@ -69,6 +69,11 @@ States: `open`, `in progress`, `done`, `failed`, `skipped`. "By" is Claude or Ch
 
 Newest first.
 
+- 2026-11-30, Claude: XenosTestBench, the crash when its window is closed (the owner's "Fix XenosTestBench"; the owner had pressed the red button at both crashes). **Fixed and tested on the G5; not yet on the Xbox.**
+  - **Cause:** the window freed itself on closing (Cocoa's default for `NSWindow`) while the timer of `hover:` fires 20 times a second and sends it a message; the app ends only a moment later. The run queue and the repeat timer would have gone on as well.
+  - **Fix:** the window is no longer freed on closing; on closing and on quitting the three timers are stopped (a run or a Repeat that is under way ends and is logged as closed).
+  - **Test (G5, 10.5.8, `XenosTestBench/test/close-window.m` presses the close button after 2 s; no XenosGPU there, so no test can be running; freed memory overwritten with `MallocScribble`):** the old build crashed in 7 of 7 closes, with the same stack as the Xbox's crash logs (`hover:`); the new build 20 of 20 closes and 5 of 5 quits with exit 0. Closing while tests run was not tested (needs the GPU).
+  - Seven crash logs of these tests are in the G5's `~/Library/Logs/CrashReporter`.
 - 2026-11-30, Claude: step 4.1b, first part, finished (the owner's "Yes, continue", 17:25:09 to 17:26:04, same build and kext): **pass.** The criterion `gldFlush`/`gldFinish` was replaced as proposed and agreed before the runs (`gldInitDispatch` once per context, `gldUpdateDispatch` at least once); the other criteria are unchanged.
   - **(b)** 20 further runs of our GLD: 20 of 20 pictures and text byte-identical to the control; one log each. All 21 logs (the first one again included) complete with the same sequence of calls in each.
   - **(c)** Refusal next to Apple's `GLDriver`: pictures and text equal to the control; the log shows `stock-not-loaded`, `gldInitializeLibrary`, `gldGetVersion`, `gldTerminateLibrary`: GLEngine dropped ours and used Apple's. On its own: the program reports an error (`CGLChoosePixelFormat`, no formats) and ends with exit 1 in about a second, no crash. Only `GLRendererFloat` remained in the renderer list.
