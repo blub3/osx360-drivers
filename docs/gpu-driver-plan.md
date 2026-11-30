@@ -83,7 +83,12 @@ Newest first.
     3. After it: both registers at `0x1F800000`, `run all` 6 of 6, no hang, stall or panic line, Ethernet md5 match, a long sentence heard.
     4. `flip off` in mid-run, and flips on across a switch to 720p and back: no screen dark for more than 3 s, flips on again or cleanly off.
     5. Last, as it costs the boot: unload with flips on; the CPU refresh takes over with a readable desktop.
-  - **Built** (`--strict` clean, kext `e53e00c7`, tool `788c3edf`); not run on hardware. A switch to the new kext costs one fresh boot.
+  - **Built** (`--strict` clean, kext `e53e00c7`, tool `788c3edf`).
+  - **Hardware run 1 (`3a34e46`, boot at about 06:08, loaded 06:11:24):**
+    1. Criterion 1 passed: `run all --repeat 10` 60 of 60, `reject` and `mem test` PASS, flip statistics zero, heap 120,768 KiB (30,192 pages).
+    2. `flip on 30` at 06:11:46: 60.1 flips/s over 10 s, 1,803 flips in 30 s, 0 late, 0 failed, 1 retry, last scanline 1083 or 1084; `run all` 6 of 6 meanwhile. Off by itself at 06:12:16. **The owner's view of the picture is pending**; the counters cannot show whether `0x0F800000` was displayed correctly.
+    3. After it: `0x2840` and `0x6110` at `0x1F800000`, `run all` 6 of 6, no hang or stall line, WindowServer, Finder and Dock running, Ethernet md5 match; a long sentence played 06:12:17–06:12:29 (owner's word pending).
+    - Criteria 4 and 5 not run yet.
 
 - 2026-11-30, Claude: step 1.6 part 3 started, in two parts: 3a mode switching with `XenosGPU` loaded (user space only, first), 3b page flips at VBlank (kernel change, needs a boot).
   - **Found in the code:** XenonFramebufferTest keeps the 1920-pixel stride in both modes; 720p scans out the top-left 1280 × 720 of the same surface (`0x6138` and the viewport change). `XenosGPU` redraws all of 1920 × 1080 in any mode. So the switch may work unchanged, at 720p with 56% of the redraw off screen. This corrects the entry above, which expected a kernel change. Each switch also re-sends the HDMI and PCM setup, so the audio is checked.
