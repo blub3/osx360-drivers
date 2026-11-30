@@ -658,7 +658,6 @@ const XenosTest xenos_staged_tests[] = {
   { "approtate", "App submission", "Rotation", "gpu-quad-rotate", xenos_build_AppRotate, xenos_verify_AppRotate },
   { "appbatch", "App submission", "Two quads in one submission", "gpu-quad-batch", xenos_build_AppBatch,
     xenos_verify_AppBatch },
-  /* Not run on hardware yet. */
   { "moving", "Presentation", "Moving texture", "gpu-moving-composite", xenos_build_Moving, xenos_verify_Moving },
 };
 const uint32_t xenos_staged_test_count = sizeof(xenos_staged_tests) / sizeof(xenos_staged_tests[0]);

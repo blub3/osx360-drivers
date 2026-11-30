@@ -557,6 +557,18 @@ The right strip is normally yellow in the Difference picture: the stripes do not
 					<string>2.2</string>
 					<key>Source</key>
 					<string>gpu-moving-composite</string>
+					<key>Name</key>
+					<string>moving</string>
+					<key>What</key>
+					<string>Two textured squares, one solid and one see-through, slide past each other, 16 pixels one way and 16 back, and mix where they overlap. Each run draws two frames, the previous one and the current one, and checks every pixel of both. The seed is the number of the frame. Turn on Repeat and the picture moves by itself.</string>
+					<key>Why</key>
+					<string>Moving windows, scrolling and animations are the same thing: the GPU redraws everything at a new position, frame after frame, and must never show a frame that is half old.</string>
+					<key>Failure</key>
+					<string>The current frame equal to the previous one: the new positions did not reach the GPU. Squares in the wrong place: the corner positions are wrong. Blocks in the wrong place inside a square: the texture was read wrongly. Yellow pixels are within the allowed difference of one step, in the see-through square. If the current frame is right but the previous one is not, the app shows the previous one.
+
+ChatGPT's version moved the squares over the desktop itself and read the screen memory. Programs may not draw there with this driver, so the squares move on a test target and the screen is not tested.</string>
+					<key>Seed</key>
+					<string>The seed modulo 32 is the frame. Seeds 0 to 31 use ChatGPT's textures, and every 32 seeds the textures change.</string>
 				</dict>
 				<dict>
 					<key>Title</key>
