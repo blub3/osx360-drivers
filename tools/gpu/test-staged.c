@@ -1,7 +1,7 @@
 /*
  * test-staged: host test of the staged tests (libxenos/xenos_staged_tests.c, GPU plan step 2.2): the
  * commands pass XenosGPU's address check, verification accepts the reference and rejects a wrong pixel,
- * and "hash NAME COUNT" prints the reference hashes in ChatGPT's form, for a comparison with its programs.
+ * "dump NAME SEED" prints a batch's words, and "hash NAME COUNT" prints the reference hashes in ChatGPT's form, for a comparison with its programs.
  *
  *   gcc -std=c99 -Wall -I libxenos -I XenosGPU/src -o test-staged tools/gpu/test-staged.c libxenos/xenos_cmd.c \
  *       libxenos/xenos_state.c libxenos/xenos_shader.c libxenos/xenos_staged_tests.c XenosGPU/src/XenosCommandCheck.c
@@ -39,6 +39,18 @@ int main(int argc, char **argv) {
           }
         printf("%u %08x\n", seed, hash);
       }
+      return 0;
+    }
+    return 2;
+  }
+  if (argc == 4 && !strcmp(argv[1], "dump")) {           /* for tools/gpu/pm4-decode.py */
+    for (uint32_t t = 0; t < xenos_staged_test_count; t++) {
+      static uint32_t words[XENOS_TEST_COMMAND_WORDS];
+      XenosCmd cmd;
+      if (strcmp(xenos_staged_tests[t].name, argv[2])) continue;
+      xenos_cmd_init(&cmd, words, XENOS_TEST_COMMAND_WORDS);
+      uint32_t count = xenos_staged_tests[t].build(&m, (uint32_t)atoi(argv[3]), &cmd);
+      for (uint32_t i = 0; i < count; i++) printf("%08x\n", words[i]);
       return 0;
     }
     return 2;
