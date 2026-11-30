@@ -149,3 +149,9 @@ Functions to read in GLEngine and the GLDs:
 
 - GLEngine: `gliQueryRendererInfo`
 - each GLD: `gldGetRendererInfo`
+
+## What WindowServer asks of a GLD (logged 2026-11-30, step 4.1c)
+
+At a window transition, with an accelerator with `AccelCaps` 1 published and the logging GLD (Apple's software renderer behind it): `gldInitializeLibrary` (display mask 1), `gldGetVersion` (must be 2.4.11), `gldChoosePixelFormat` with 80, 20 8, 21 8, 22 8, 12 0, 13 0, `gldGetRendererInfo` (one record). Then it refuses the transition (1004); no context is created.
+
+Apple's `gldChoosePixelFormat` returns no format for that list, because attribute 4 is missing (it returns success and an empty list). A hybrid GLD has to make a format for it itself.
