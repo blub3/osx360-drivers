@@ -77,12 +77,21 @@ int main(int argc, char **argv) {
       if (seed == 0) printf("%-15s %u words, %u draws, %u resolves\n", xenos_staged_tests[t].name, count, result.draws,
                             result.resolves);
       /* Verification: the reference written into the readback passes; any one wrong pixel fails. */
-      xenos_staged_tests[t].verify(&m, seed, &r);
+      /* The two-pass tests: the first picture is the depth test's reference, then the second follows from it. */
+      int twoPass = !strcmp(xenos_staged_tests[t].name, "rendertexture") || !strcmp(xenos_staged_tests[t].name, "bilinear");
+      const XenosTest *one = twoPass ? &xenos_staged_tests[4] : &xenos_staged_tests[t];
+      one->verify(&m, seed, &r);
       for (int y = 0; y < 32; y++)
         for (int x = 0; x < 32; x++)
           memory[XENOS_TEST_READBACK / 4 + xenos_tile_word(x, y)] = r.reference[y * 32 + x];
+      if (twoPass) {
+        xenos_staged_tests[t].verify(&m, seed, &r);
+        for (int y = 0; y < 32; y++)
+          for (int x = 0; x < 32; x++)
+            memory[0x7000 / 4 + xenos_tile_word(x, y)] = r.reference[y * 32 + x];
+      }
       if (!xenos_staged_tests[t].verify(&m, seed, &r)) failures++;
-      uint32_t at = XENOS_TEST_READBACK / 4 + xenos_tile_word((seed * 7) % 32, (seed * 11) % 32), keep = memory[at];
+      uint32_t at = (twoPass ? 0x7000 : XENOS_TEST_READBACK) / 4 + xenos_tile_word((seed * 7) % 32, (seed * 11) % 32), keep = memory[at];
       memory[at] ^= 0x00040000;
       if (xenos_staged_tests[t].verify(&m, seed, &r) || r.mismatches != 1) failures++;
       memory[at] = keep;

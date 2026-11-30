@@ -1,6 +1,7 @@
 /*
  * xenos_staged_tests.c
- * libxenos: the batched tests blend, scissor, stencil, scissor with stencil, and depth (ChatGPT's
+ * libxenos: the batched tests blend, scissor, stencil, scissor with stencil, depth, and the two-pass tests
+ * render to texture and bilinear (ChatGPT's
  * gpu-quad-batch-* at 32d83c4), on xenos_state. Two textured 16 x 16 quads on a 32 x 32 target; the
  * second is blended, clipped, masked or depth tested. Packet order and values follow
  * XenosController::submitQuad; the reference rules follow XenosController::stepQuad.
@@ -15,7 +16,9 @@
 #include "xenos_shader.h"
 
 enum { kRect = 0x2000, kRectUV = 0x2040, kQuads = 0x3000, kQuadStride = 256, kQuadUV = 128, kTextures = 0x5000 };
-enum { kBlend = 0, kScissor, kStencil, kScissorStencil, kDepth };
+enum { kBlend = 0, kScissor, kStencil, kScissorStencil, kDepth, kRenderTexture, kBilinear };
+enum { kSample = 0x7000, kSampleTile = 0x7f4, kSampleSlot = 4 };       /* second pass: samples the first pass's picture */
+static const uint32_t kSampleBackground = 0xff213447u;
 enum { kTileColor = 0x7f0, kTileDepth = 0x7f8, kPitch = 160, kDepthClear = 0xffffff00u };
 enum { kRefMaskReg = 0x210d, kDepthControlReg = 0x2200, kHiZReg = 0x2203, kDepthClearReg = 0x231d };
 static const uint32_t kClearColor = 0xff4cb237u;
@@ -29,8 +32,11 @@ static const Rect kCombinedScissor = { 14, 12, 21, 22 };               /* scisso
 static const Rect kMask[2] = { { 13, 11, 17, 17 }, { 16, 18, 24, 24 } };
 enum { kSplitX = 16 };
 
-static int usesScissor(int kind) { return kind == kScissor || kind == kScissorStencil || kind == kDepth; }
-static int usesStencil(int kind) { return kind == kStencil || kind == kScissorStencil || kind == kDepth; }
+/* The two-pass tests draw the depth test first (XenosController::quadUsesRenderTexture). */
+static int usesDepth(int kind) { return kind >= kDepth; }
+static int usesSecondPass(int kind) { return kind >= kRenderTexture; }
+static int usesScissor(int kind) { return kind == kScissor || kind == kScissorStencil || usesDepth(kind); }
+static int usesStencil(int kind) { return kind == kStencil || kind == kScissorStencil || usesDepth(kind); }
 static int usesBlend(int kind) { (void)kind; return 1; }
 static Rect frontScissor(int kind) { return kind == kScissor ? kFrontScissor : kCombinedScissor; }
 
@@ -64,7 +70,7 @@ static void writeQuad(const XenosTestMemory *m, uint32_t slot, const Quad *q, in
   const int us[4] = { q->u0, q->u1, q->u0, q->u1 }, vs[4] = { q->v1, q->v1, q->v0, q->v0 };
   for (uint32_t i = 0; i < 4; i++) {
     float z = 0;
-    if (kind == kDepth && depthLayer >= 0)
+    if (usesDepth(kind) && depthLayer >= 0)
       z = ((depthLayer == 0 ? xs[i] : kSplitX) + 8) / 64.0f;    /* back: ramp over x; front: constant */
     put(m, base + 12 * i, (xs[i] - 16) / 16.0f);
     put(m, base + 12 * i + 4, (16 - ys[i]) / 16.0f);
@@ -85,6 +91,18 @@ static void writeData(const XenosTestMemory *m, int kind, uint32_t seed) {
     const Quad mask = { kMask[i].left, kMask[i].top, kMask[i].right, kMask[i].bottom, 0, 0, 16, 16 };
     writeQuad(m, 2 + i, &mask, kind, -1);
   }
+  if (usesSecondPass(kind)) {
+    /* 1 to 31, U mirrored; the bilinear test moves the UVs by quarter texels. */
+    const Quad sample = { 1, 1, 31, 31, 31, 1, 1, 31 };
+    uint32_t base = kQuads + kSampleSlot * kQuadStride;
+    const int us[4] = { 31, 1, 31, 1 }, vs[4] = { 31, 31, 1, 1 };
+    writeQuad(m, kSampleSlot, &sample, kBlend, -1);
+    for (uint32_t i = 0; i < 4; i++) {
+      put(m, base + kQuadUV + 8 * i, (4 * us[i] + (kind == kBilinear ? 1 : 0)) / 128.0f);
+      put(m, base + kQuadUV + 8 * i + 4, (4 * vs[i] + (kind == kBilinear ? 3 : 0)) / 128.0f);
+    }
+    for (uint32_t i = 0; i < 1024; i++) m->cpu[kSample / 4 + i] = 0xa5a5a5a5u;
+  }
   for (uint32_t layer = 0; layer < 2; layer++) {
     makeTexels(rgb, layer == 0 ? seed : seed ^ 0x9e3779b9u);
     for (uint32_t y = 0; y < 32; y++)
@@ -94,13 +112,13 @@ static void writeData(const XenosTestMemory *m, int kind, uint32_t seed) {
 }
 
 /* A tiled 32 x 32, 32-bit texture, point sampled (XenosController::setGpuTexture). */
-static void tiledTexture(XenosCmd *cmd, uint32_t address) {
+static void tiledTexture(XenosCmd *cmd, uint32_t address, uint32_t filter) {
   xenos_type3(cmd, XENOS_OP_SET_CONSTANT, 7);
   xenos_put(cmd, 0x00010000);
   xenos_put(cmd, (1U << 31) | (1U << 22));
   xenos_put(cmd, address | 6);
   xenos_put(cmd, (31U << 13) | 31U);
-  xenos_put(cmd, (1 << 1) | (2 << 4) | (3 << 7));
+  xenos_put(cmd, (1 << 1) | (2 << 4) | (3 << 7) | (filter << 19) | (filter << 21));
   xenos_put(cmd, 0);
   xenos_put(cmd, 0x00000200);
 }
@@ -108,7 +126,7 @@ static void tiledTexture(XenosCmd *cmd, uint32_t address) {
 static void drawQuad(const XenosTestMemory *m, XenosCmd *cmd, uint32_t slot, uint32_t layer) {
   uint32_t quad = m->gpu + kQuads + slot * kQuadStride;
   xenos_vertices(cmd, quad, 48, quad + kQuadUV, 32);
-  tiledTexture(cmd, m->gpu + kTextures + layer * 0x1000);
+  tiledTexture(cmd, m->gpu + kTextures + layer * 0x1000, XENOS_FILTER_POINT);
   xenos_draw(cmd, XENOS_PRIM_TRISTRIP, 4);
   xenos_wait_idle(cmd);
 }
@@ -117,8 +135,42 @@ static void resolveRect(const XenosTestMemory *m, XenosCmd *cmd) {
   xenos_vertices(cmd, m->gpu + kRect, 48, m->gpu + kRectUV, 32);
 }
 
+/* XenosController::drawQuadTexturePass: clear a second target, draw the first pass's picture on it, resolve. */
+static void secondPass(const XenosTestMemory *m, XenosCmd *cmd, int kind) {
+  uint32_t quad = m->gpu + kQuads + kSampleSlot * kQuadStride;
+  xenos_type0(cmd, XENOS_REG_RB_SURFACE_INFO, 2);
+  xenos_put(cmd, kPitch);
+  xenos_put(cmd, kSampleTile);
+  xenos_edram_mode(cmd, XENOS_EDRAM_COPY);
+  xenos_type0(cmd, XENOS_REG_RB_COLOR_CLEAR, 2);
+  xenos_put(cmd, edram(kSampleBackground));
+  xenos_put(cmd, edram(kSampleBackground));
+  xenos_resolve_target(cmd, m->gpu, 32, 32, XENOS_RESOLVE_CONVERT | XENOS_RESOLVE_COLOR_CLEAR, XENOS_RESOLVE_FORMAT);
+  resolveRect(m, cmd);
+  xenos_draw(cmd, XENOS_PRIM_RECTLIST, 3);
+  xenos_wait_idle(cmd);
+  xenos_reg(cmd, XENOS_REG_RB_COPY_CONTROL, 0);
+  xenos_type3(cmd, XENOS_OP_INVALIDATE_STATE, 1);
+  xenos_put(cmd, 0x00000200);
+  xenos_texture_pixel_shader(cmd, 1);
+  xenos_edram_mode(cmd, XENOS_EDRAM_COLOR_DEPTH);
+  xenos_vertices(cmd, quad, 48, quad + kQuadUV, 32);
+  tiledTexture(cmd, m->gpu + XENOS_TEST_READBACK, kind == kBilinear ? XENOS_FILTER_BILINEAR : XENOS_FILTER_POINT);
+  xenos_draw(cmd, XENOS_PRIM_TRISTRIP, 4);
+  xenos_wait_idle(cmd);
+  xenos_type3(cmd, XENOS_OP_INVALIDATE_STATE, 1);
+  xenos_put(cmd, 0x00000200);
+  xenos_texture_pixel_shader(cmd, 0);
+  resolveRect(m, cmd);
+  xenos_edram_mode(cmd, XENOS_EDRAM_COPY);
+  xenos_resolve_target(cmd, m->gpu + kSample, 32, 32, XENOS_RESOLVE_CONVERT, XENOS_RESOLVE_FORMAT);
+  xenos_draw(cmd, XENOS_PRIM_RECTLIST, 3);
+  xenos_wait_idle(cmd);
+  xenos_flush_resolve(cmd, m->gpu + kSample);
+}
+
 static uint32_t build(const XenosTestMemory *m, uint32_t seed, XenosCmd *cmd, int kind) {
-  const int stencil = usesStencil(kind), depth = kind == kDepth;
+  const int stencil = usesStencil(kind), depth = usesDepth(kind);
   XenosState base, state;
   Rect scissor = frontScissor(kind);
   writeData(m, kind, seed);
@@ -210,6 +262,7 @@ static uint32_t build(const XenosTestMemory *m, uint32_t seed, XenosCmd *cmd, in
   xenos_draw(cmd, XENOS_PRIM_RECTLIST, 3);
   xenos_wait_idle(cmd);
   xenos_flush_resolve(cmd, m->gpu + XENOS_TEST_READBACK);
+  if (usesSecondPass(kind)) secondPass(m, cmd, kind);
   return cmd->overflow ? 0 : cmd->count;
 }
 
@@ -257,13 +310,57 @@ static uint32_t reference(const uint32_t *back, const uint32_t *front, int kind,
   second = sampleAt(&kFront, x, y, &u1, &v1);
   if (second && usesScissor(kind) && !inRect(&scissor, x, y)) second = 0;
   if (second && usesStencil(kind) && !inRect(&kMask[0], x, y) && !inRect(&kMask[1], x, y)) second = 0;
-  if (second && kind == kDepth && first && x < kSplitX) second = 0;   /* opaque pixel nearer */
+  if (second && usesDepth(kind) && first && x < kSplitX) second = 0;   /* opaque pixel nearer */
   if (second) {
     uint32_t source = texel(front, 1, kind, u1, v1), alpha = source >> 24;
     expected = sourceOver(source, expected);
     *translucent = alpha > 0 && alpha < 255;
   }
   return expected;
+}
+
+static uint32_t bilinear(const uint32_t *taps, uint32_t u, uint32_t v) {
+  const uint32_t weights[4] = { (64 - u) * (64 - v), u * (64 - v), (64 - u) * v, u * v };
+  uint32_t color = 0;
+  for (unsigned shift = 0; shift < 32; shift += 8) {
+    uint32_t sum = 0;
+    for (int i = 0; i < 4; i++) sum += ((taps[i] >> shift) & 0xff) * weights[i];
+    color |= ((sum + 2048) / 4096) << shift;
+  }
+  return color;
+}
+
+/* The second pass against the first pass's observed picture (XenosController::verifyQuadTexturePass). The
+   report then shows the second picture. */
+static void verifySecond(const XenosTestMemory *m, XenosTestReport *r, int kind) {
+  const volatile uint32_t *first = m->cpu + XENOS_TEST_READBACK / 4, *sample = m->cpu + kSample / 4;
+  for (int y = 0; y < 32; y++) {
+    for (int x = 0; x < 32; x++) {
+      int inside = x >= 1 && x < 31 && y >= 1 && y < 31, sx = 31 - x, ok;
+      uint32_t i = y * 32 + x, observed = sample[xenos_tile_word(x, y)];
+      uint32_t expected = inside ? first[xenos_tile_word(sx, y)] : kSampleBackground;
+      if (inside && kind == kBilinear) {
+        const uint32_t taps[4] = { expected, first[xenos_tile_word(sx + 1, y)], first[xenos_tile_word(sx, y + 1)],
+                                   first[xenos_tile_word(sx + 1, y + 1)] };
+        /* The hardware measured one 1/64 texel step below the programmed UVs. */
+        expected = bilinear(taps, 1 * 16 - 1, 3 * 16 - 1);
+        ok = maxDelta(observed, expected) <= 3;
+      } else {
+        ok = observed == expected;
+      }
+      r->image[i] = observed;
+      r->reference[i] = expected;
+      r->mask[i] = ok ? XENOS_PIXEL_OK : XENOS_PIXEL_WRONG;
+      r->hash = (r->hash ^ observed) * 16777619u;
+      if (!ok && r->mismatches++ == 0) {
+        r->firstX = x;
+        r->firstY = y;
+        r->observed = observed;
+        r->expected = expected;
+      }
+    }
+  }
+  r->pixels = 2 * XENOS_TEST_PIXELS;
 }
 
 static int verify(const XenosTestMemory *m, uint32_t seed, XenosTestReport *r, int kind) {
@@ -291,6 +388,7 @@ static int verify(const XenosTestMemory *m, uint32_t seed, XenosTestReport *r, i
       }
     }
   }
+  if (usesSecondPass(kind)) verifySecond(m, r, kind);
   return r->mismatches == 0;
 }
 
@@ -302,6 +400,8 @@ STAGED(Scissor, kScissor)
 STAGED(Stencil, kStencil)
 STAGED(ScissorStencil, kScissorStencil)
 STAGED(Depth, kDepth)
+STAGED(RenderTexture, kRenderTexture)
+STAGED(Bilinear, kBilinear)
 
 const XenosTest xenos_staged_tests[] = {
   { "blend", "Batched rendering", "Blending, batched", "gpu-quad-batch-blend", buildBlend, verifyBlend },
@@ -310,5 +410,8 @@ const XenosTest xenos_staged_tests[] = {
   { "scissorstencil", "Batched rendering", "Scissor and stencil", "gpu-quad-batch-scissor-stencil", buildScissorStencil,
     verifyScissorStencil },
   { "depth", "Batched rendering", "Depth with clipping", "gpu-quad-batch-depth", buildDepth, verifyDepth },
+  { "rendertexture", "Batched rendering", "Two-pass render to texture", "gpu-quad-batch-render-texture",
+    buildRenderTexture, verifyRenderTexture },
+  { "bilinear", "Filtering", "Bilinear", "gpu-quad-batch-bilinear", buildBilinear, verifyBilinear },
 };
 const uint32_t xenos_staged_test_count = sizeof(xenos_staged_tests) / sizeof(xenos_staged_tests[0]);

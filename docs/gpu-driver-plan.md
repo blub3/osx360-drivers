@@ -43,8 +43,8 @@ States: `open`, `in progress`, `done`, `failed`, `skipped`. "By" is Claude or Ch
 | 1.5 Hang recovery | done | Claude | `2b1dcd7`, `1816806`, this commit | Wait-forever batches refused (19/19); no false alarm in 10 min; injected hang detected in about 3 s and contained: CPU refresh (desktop and network keep working, audio choppy), `0xE00002ED` to clients, clean unload |
 | 1.6 Display: linear scanout or damage copy, flips, modes | done, load goal not met | Claude | `1cc7e62`, `3c02ee4`, `3a34e46`, this commit | No linear scanout through the known registers (`D1GRPH_CONTROL` bits 20–22 and `0x610C` do not hold); damage copy measured (idle GPU share 7.8%) and deferred by the owner; 720p/1080p switching works unchanged; page flips at 60/s, off by default, audio clean. A lower idle load was not reached |
 | 2.1 `libxenos` | done | Claude | this commit | State blocks, EDRAM allocator, shader loader, contexts with fences and deferred frees; host test 5.6 M checks with sanitizers, 7 of 7 breakages caught; 2,400 context runs of known streams on the Xbox, heap clean; state blocks not yet run on hardware (2.2) |
-| 2.2 Earlier milestones as user-space tests | in progress: 5 batched tests prepared on the host, no hardware run | Claude | | References agree with ChatGPT's programs for 200 of 200 seeds each |
-| 2.3 Host tools: PM4 decoder, shader tools, replay | open | | | |
+| 2.2 Earlier milestones as user-space tests | in progress: 7 batched tests prepared on the host, no hardware run | Claude | | References of five agree with ChatGPT's programs for 200 of 200 seeds each; the two two-pass ones only with themselves |
+| 2.3 Host tools: PM4 decoder, shader tools, replay | in progress: PM4 decoder | Claude | | `pm4-decode.py`, selftest PASS; shader tools and replay open |
 | 2.4 EDRAM manager, 1080p with depth | open | | | |
 | 2.5 2D operations | open | | | |
 | 3.1 Copy and fill plug-in on `libxenos` | open | | | |
@@ -72,6 +72,7 @@ Newest first.
 - 2026-11-30, Claude: step 2.2 prepared on the host, not run on hardware (owner away).
   - **Ported:** five of ChatGPT's batched tests (`gpu-quad-batch-blend`, `-scissor`, `-stencil`, `-scissor-stencil`, `-depth`) as `libxenos/xenos_staged_tests.c`, on the new state blocks: `blend`, `quadscissor`, `stencil`, `scissorstencil`, `depth`. Packet order and values follow `XenosController::submitQuad`, the reference `stepQuad`. They are not in `xenos_tests`, so `run all` cannot start them; `xenos-test staged <name> confirm` runs one on request.
   - **Host checks (`tools/gpu/test-staged.c`):** all five pass XenosGPU's address check for 200 seeds (218 to 300 words); verification accepts its own reference and rejects one changed pixel. The reference pictures agree with ChatGPT's original programs (compiled on the host from `32d83c4`): **0 of 200 seeds differ in each of the five tests**.
+  - **Added:** the two-pass tests `rendertexture` and `bilinear` (429 words each; references follow `verifyQuadTexturePass`, only checked against themselves: the two-pass rules of ChatGPT's programs were not compiled). `tools/gpu/pm4-decode.py` (step 2.3, selftest PASS, decodes all seven batches) and `tools/gpu/test-state-values.c` (nine state block values against the register headers).
   - **Not checked:** anything on hardware. Differences to ChatGPT's packets: the state blocks write their whole block before the first draw (ChatGPT wrote only what changed), and the batch ends by resetting the state instead of restoring saved register values (XenosGPU restores the display state).
   - **For the hardware run, with the owner present:** fresh boot not needed for the staged tests themselves; run `staged blend confirm` first, then each alone, watching for a `GPU hang` line. A hang costs the boot.
 
