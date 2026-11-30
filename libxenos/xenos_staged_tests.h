@@ -28,6 +28,12 @@ uint32_t xenos_build_RenderTexture(const XenosTestMemory *memory, uint32_t seed,
 int xenos_verify_RenderTexture(const XenosTestMemory *memory, uint32_t seed, XenosTestReport *report);
 uint32_t xenos_build_Bilinear(const XenosTestMemory *memory, uint32_t seed, XenosCmd *cmd);
 int xenos_verify_Bilinear(const XenosTestMemory *memory, uint32_t seed, XenosTestReport *report);
+uint32_t xenos_build_Mipmap(const XenosTestMemory *memory, uint32_t seed, XenosCmd *cmd);
+int xenos_verify_Mipmap(const XenosTestMemory *memory, uint32_t seed, XenosTestReport *report);
+uint32_t xenos_build_Trilinear(const XenosTestMemory *memory, uint32_t seed, XenosCmd *cmd);
+int xenos_verify_Trilinear(const XenosTestMemory *memory, uint32_t seed, XenosTestReport *report);
+uint32_t xenos_build_Aniso(const XenosTestMemory *memory, uint32_t seed, XenosCmd *cmd);
+int xenos_verify_Aniso(const XenosTestMemory *memory, uint32_t seed, XenosTestReport *report);
 
 extern const XenosTest xenos_staged_tests[];
 extern const uint32_t xenos_staged_test_count;

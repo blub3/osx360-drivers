@@ -69,6 +69,9 @@ States: `open`, `in progress`, `done`, `failed`, `skipped`. "By" is Claude or Ch
 
 Newest first.
 
+- 2026-11-30, Claude: step 2.2, the three remaining filtering tests (`mipmap`, `trilinear`, `anisotropic`), ports of `gpu-quad-batch-mipmap`, `-trilinear`, `-anisotropic`.
+  - **Criteria (fixed before the run):** (1) host: the batches pass the address check for 200 seeds, each test's verification accepts its own reference and rejects a wrong pixel, and an unfiltered or non-anisotropic picture is rejected for every seed; (2) Xbox, one at a time with the owner present: first run PASS, no refusal, `run all` 13 of 13 and no hang after each; stop at the first failure; (3) seeds 1 to 500 and 3001 to 3500 and the edge seeds, 0 failures; (4) `run all` and `context` clean, heap at its start values; (5) if a reference fails on hardware, find out why on dumps from several seeds and test any new rule on seeds it was not made from, before it goes in; limits are not loosened. They stay out of `xenos_tests` until all of that holds.
+
 - 2026-11-30, Claude: step 2.2 prepared on the host, not run on hardware (owner away).
   - **Ported:** five of ChatGPT's batched tests (`gpu-quad-batch-blend`, `-scissor`, `-stencil`, `-scissor-stencil`, `-depth`) as `libxenos/xenos_staged_tests.c`, on the new state blocks: `blend`, `quadscissor`, `stencil`, `scissorstencil`, `depth`. Packet order and values follow `XenosController::submitQuad`, the reference `stepQuad`. They are not in `xenos_tests`, so `run all` cannot start them; `xenos-test staged <name> confirm` runs one on request.
   - **Host checks (`tools/gpu/test-staged.c`):** all five pass XenosGPU's address check for 200 seeds (218 to 300 words); verification accepts its own reference and rejects one changed pixel. The reference pictures agree with ChatGPT's original programs (compiled on the host from `32d83c4`): **0 of 200 seeds differ in each of the five tests**.

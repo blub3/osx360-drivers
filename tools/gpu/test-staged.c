@@ -56,7 +56,7 @@ int main(int argc, char **argv) {
     }
     return 2;
   }
-  unsigned failures = 0;
+  unsigned failures = 0, unfiltered = 0, tried = 0;
   for (uint32_t t = 0; t < xenos_staged_test_count; t++) {
     for (uint32_t seed = 0; seed < 200; seed++) {
       static uint32_t words[XENOS_TEST_COMMAND_WORDS];
@@ -78,25 +78,69 @@ int main(int argc, char **argv) {
       if (seed == 0) printf("%-15s %u words, %u draws, %u resolves\n", xenos_staged_tests[t].name, count, result.draws,
                             result.resolves);
       /* Verification: the reference written into the readback passes; any one wrong pixel fails. */
-      /* The two-pass tests: the first picture is the depth test's reference, then the second follows from it. */
-      int twoPass = !strcmp(xenos_staged_tests[t].name, "rendertexture") || !strcmp(xenos_staged_tests[t].name, "bilinear");
-      const XenosTest *one = twoPass ? &xenos_staged_tests[4] : &xenos_staged_tests[t];
+      /* The later tests build on the depth test's picture, so its reference goes into the readback first. */
+      const char *name = xenos_staged_tests[t].name;
+      int later = t > 4, mip = !strcmp(name, "mipmap") || !strcmp(name, "trilinear"), aniso = !strcmp(name, "anisotropic");
+      const XenosTest *one = later ? &xenos_staged_tests[4] : &xenos_staged_tests[t];
       one->verify(&m, seed, &r);
       for (int y = 0; y < 32; y++)
         for (int x = 0; x < 32; x++)
           memory[XENOS_TEST_READBACK / 4 + xenos_tile_word(x, y)] = r.reference[y * 32 + x];
-      if (twoPass) {
-        xenos_staged_tests[t].verify(&m, seed, &r);
+      if (mip) {
         for (int y = 0; y < 32; y++)
           for (int x = 0; x < 32; x++)
-            memory[0x7000 / 4 + xenos_tile_word(x, y)] = r.reference[y * 32 + x];
+            memory[0x8000 / 4 + xenos_tile_word(x, y)] =
+                x >= 16 && y < 16 ? memory[XENOS_TEST_READBACK / 4 + xenos_tile_word(2 * (x - 16), 2 * y)] : 0xff213447u;
       }
-      if (!xenos_staged_tests[t].verify(&m, seed, &r)) failures++;
-      uint32_t at = (twoPass ? 0x7000 : XENOS_TEST_READBACK) / 4 + xenos_tile_word((seed * 7) % 32, (seed * 11) % 32), keep = memory[at];
-      memory[at] ^= 0x00040000;
-      if (xenos_staged_tests[t].verify(&m, seed, &r) || r.mismatches != 1) failures++;
+      if (later) {
+        /* A test's own expected picture, written back until it settles (trilinear's middle region follows
+           from the two others). */
+        for (int round = 0; round < 3; round++) {
+          xenos_staged_tests[t].verify(&m, seed, &r);
+          for (int y = 0; y < 32; y++)
+            for (int x = 0; x < 32; x++)
+              memory[0x7000 / 4 + xenos_tile_word(x, y)] = r.reference[y * 32 + x];
+        }
+      }
+      if (!xenos_staged_tests[t].verify(&m, seed, &r)) {
+        printf("FAIL %s seed %u: its own reference is rejected (%u mismatches)\n", name, seed, r.mismatches);
+        failures++;
+      }
+      uint32_t at = (later ? 0x7000 : XENOS_TEST_READBACK) / 4 + xenos_tile_word((seed * 7) % 32, (seed * 11) % 32);
+      uint32_t keep = memory[at];
+      memory[at] ^= 0x00800000;      /* 128 in red: past every test's tolerance, the stripes' thresholds included */
+      if (xenos_staged_tests[t].verify(&m, seed, &r)) {
+        printf("FAIL %s seed %u: a wrong pixel is accepted\n", name, seed);
+        failures++;
+      }
       memory[at] = keep;
+      /* A GPU without the feature must be rejected. */
+      if (later) {
+        static uint32_t saved[1024];
+        for (int k = 0; k < 1024; k++) saved[k] = memory[0x7000 / 4 + k];
+        if (aniso) {            /* no anisotropy: the second tilted quad is grey too */
+          for (int y = 0; y < 32; y++)
+            for (int x = 0; x < 32; x++)
+              if (r.reference[y * 32 + x] == 0xff0060a0u + (16u << 16) || r.reference[y * 32 + x] == 0xff0060a0u + (240u << 16))
+                memory[0x7000 / 4 + xenos_tile_word(x, y)] = 0xff0060a0u + (128u << 16);
+        } else if (mip) {       /* no mips: every region samples level 0, point sampled */
+          for (int y = 1; y < 17; y++)
+            for (int x = 1; x < (strcmp(name, "mipmap") ? 29 : 17); x++) {
+              int u = strcmp(name, "mipmap") ? 5 + (x < 9 ? x - 1 : x < 19 ? x - 11 : x - 21) : 31 - 2 * (x - 1);
+              int v = strcmp(name, "mipmap") ? 6 + y - 1 : 2 * (y - 1);
+              memory[0x7000 / 4 + xenos_tile_word(x, y)] = memory[XENOS_TEST_READBACK / 4 + xenos_tile_word(u & 31, v & 31)];
+            }
+        }
+        if (mip || aniso) {
+          unfiltered += xenos_staged_tests[t].verify(&m, seed, &r);
+          tried++;
+        }
+        for (int k = 0; k < 1024; k++) memory[0x7000 / 4 + k] = saved[k];
+      }
     }
+    if (tried) printf("%-15s without the feature: %u of %u pictures accepted\n", xenos_staged_tests[t].name, unfiltered, tried);
+    failures += unfiltered;
+    unfiltered = tried = 0;
   }
   printf("test-staged: %s (%u failures)\n", failures ? "FAIL" : "PASS", failures);
   return failures != 0;
