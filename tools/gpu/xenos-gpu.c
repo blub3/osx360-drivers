@@ -13,10 +13,11 @@
  *                                        behind it. The GPU is lost until the next boot (CPU refresh).
  *   xenos-gpu status                     running or lost after a hang, frames, completed fence (any user)
  *   xenos-gpu display                    the display registers D1GRPH 0x6100-0x614C and D1MODE 0x6520-0x65EC
- *   xenos-gpu display-test <control> <surface> <pitch> <seconds> [second]
+ *   xenos-gpu display-test <control> <surface> <pitch> <seconds> [swap]
  *                                        step 1.6: point the display at a framebuffer (hex control and surface);
  *                                        the kernel restores it after the seconds (at most 10)
- *   xenos-gpu display-series             step 1.6: the linear-scanout variants A to F, 6 s each, announced with say
+ *   xenos-gpu display-series scanout|linear
+ *                                        step 1.6: numbered variants, 6 s each, announced with say and read back
  *
  * GPU memory (step 1.3, client type 1, any user; "mem test" also needs root for the GPU write):
  *   xenos-gpu mem stats                  heap size, free, allocations, largest free block
@@ -405,46 +406,49 @@ static int cmd_display(void) {
   return 0;
 }
 
-static kern_return_t display_test(unsigned control, unsigned surface, unsigned pitch, unsigned seconds, unsigned flags,
-                                  unsigned *oldControl, unsigned *oldSurface) {
+static kern_return_t display_test(unsigned control, unsigned swap, unsigned surface, unsigned pitch, unsigned seconds,
+                                  unsigned flags, unsigned *oldControl, unsigned *oldSurface) {
   *oldControl = *oldSurface = 0;
   return IOConnectMethodScalarIScalarO(gConnection, kXenosGPUDebugDisplayTest, 4, 2, kXenosGPUDisplayMagic, control,
-                                       surface, (pitch & 0xFFFF) | (seconds << 16) | (flags << 24), oldControl,
+                                       surface, pitch | (seconds << 11) | (flags << 15) | (swap << 16), oldControl,
                                        oldSurface);
 }
 
-/* Step 1.6: the variants, each announced, shown for 6 s, restored by the kernel; then the restore checked. */
-static int cmd_display_series(void) {
-  unsigned control = 0, surface = 0, linear = 0x1F000000;
-  if (!read_reg(0x6104, &control) || !read_reg(0x6110, &surface)) return 1;
-  printf("before: control 0x%08x surface 0x%08x\n", control, surface);
-  struct { const char *name, *spoken; unsigned control, flags; } variants[] = {
-    { "A", "Variant A. Linear framebuffer, control unchanged.", control, 0 },
-    { "B", "Variant B. Bit twenty.", control | (1u << 20), 0 },
-    { "C", "Variant C. Bit twenty one.", control | (1u << 21), 0 },
-    { "D", "Variant D. Bits twenty and twenty one.", control | (3u << 20), 0 },
-    { "E", "Variant E. Red and blue swapped.", control | (1u << 16), 0 },
-    { "F", "Variant F. Linear framebuffer, second surface register too.", control, kXenosGPUDisplaySecondSurface },
+/* Step 1.6 series 2: numbered variants, 6 s each, announced; read back 3 s in, and again after the restore.
+   "scanout": the normal tiled desktop, where an effective bit shows as a disturbance; "linear": Tiger's
+   framebuffer with the byte swap. */
+static int cmd_display_series(int scanout) {
+  static const struct { unsigned scanout, number, bits, swap; } variants[] = {
+    { 1, 1, 1u << 20, 0 }, { 1, 2, 1u << 21, 0 }, { 1, 3, 1u << 22, 0 }, { 1, 4, 1u << 16, 0 }, { 1, 5, 0, 2 },
+    { 0, 6, 0, 2 }, { 0, 7, 1u << 20, 2 }, { 0, 8, 1u << 21, 2 }, { 0, 9, 1u << 22, 2 },
   };
+  unsigned control, surface, swap;
   int failures = 0;
+  if (!read_reg(0x6104, &control) || !read_reg(0x6110, &surface) || !read_reg(0x610C, &swap)) return 1;
+  printf("before: control 0x%08x swap 0x%08x surface 0x%08x\n", control, swap, surface);
   for (unsigned v = 0; v < sizeof variants / sizeof variants[0]; v++) {
-    char command[160];
-    snprintf(command, sizeof command, "say \"%s\"", variants[v].spoken);
+    if (variants[v].scanout != (unsigned)scanout) continue;
+    char command[64];
+    unsigned wanted = control | variants[v].bits, target = scanout ? surface : 0x1F000000;
+    unsigned oldControl, oldSurface, c = 0, w = 0, a = 0, u = 0;
+    snprintf(command, sizeof command, "say \"Variant %u\"", variants[v].number);
     system(command);
-    unsigned oldControl, oldSurface, nowControl = 0, nowSurface = 0;
-    kern_return_t kr = display_test(variants[v].control, linear, 1920, 6, variants[v].flags, &oldControl, &oldSurface);
-    printf("%s: control 0x%08x surface 0x%08x%s: 0x%08x\n", variants[v].name, variants[v].control, linear,
-           variants[v].flags ? " +0x2840" : "", kr);
-    sleep(8);
-    read_reg(0x6104, &nowControl);
-    read_reg(0x6110, &nowSurface);
-    int restored = nowControl == control && nowSurface == surface;
-    printf("%s: after 8 s control 0x%08x surface 0x%08x, %s\n", variants[v].name, nowControl, nowSurface,
+    kern_return_t kr = display_test(wanted, variants[v].swap, target, 1920, 6, 0, &oldControl, &oldSurface);
+    printf("%u: control 0x%08x swap 0x%x surface 0x%08x: 0x%08x\n", variants[v].number, wanted, variants[v].swap,
+           target, kr);
+    sleep(3);
+    read_reg(0x6104, &c); read_reg(0x610C, &w); read_reg(0x6110, &a); read_reg(0x6144, &u);
+    printf("%u:   during: control 0x%08x swap 0x%08x surface 0x%08x update 0x%08x%s\n", variants[v].number, c, w, a, u,
+           c == wanted && w == variants[v].swap && a == target ? "" : "  (NOT all as written)");
+    sleep(5);
+    read_reg(0x6104, &c); read_reg(0x610C, &w); read_reg(0x6110, &a);
+    int restored = c == control && w == swap && a == surface;
+    printf("%u:   after:  control 0x%08x swap 0x%08x surface 0x%08x, %s\n", variants[v].number, c, w, a,
            restored ? "restored" : "NOT RESTORED");
     failures += kr != KERN_SUCCESS || !restored;
     sleep(2);
   }
-  system("say \"Display series done.\"");
+  system("say \"Series done\"");
   printf("display-series: %s (%d failures)\n", failures ? "FAIL" : "PASS", failures);
   return failures != 0;
 }
@@ -520,12 +524,12 @@ int main(int argc, char **argv) {
   } else if (!strcmp(argv[1], "display")) {
     result = cmd_display();
   } else if (!strcmp(argv[1], "display-series")) {
-    result = cmd_display_series();
+    result = argc < 3 ? 2 : cmd_display_series(!strcmp(argv[2], "scanout"));
   } else if (!strcmp(argv[1], "display-test") && argc > 5) {
     unsigned oldControl, oldSurface;
-    kern_return_t kr = display_test(strtoul(argv[2], NULL, 16), strtoul(argv[3], NULL, 16), strtoul(argv[4], NULL, 0),
-                                    strtoul(argv[5], NULL, 0), argc > 6 && !strcmp(argv[6], "second"), &oldControl,
-                                    &oldSurface);
+    kern_return_t kr = display_test(strtoul(argv[2], NULL, 16), argc > 6 ? strtoul(argv[6], NULL, 16) : 0,
+                                    strtoul(argv[3], NULL, 16), strtoul(argv[4], NULL, 0), strtoul(argv[5], NULL, 0),
+                                    0, &oldControl, &oldSurface);
     printf("display test: 0x%08x (was control 0x%08x surface 0x%08x)\n", kr, oldControl, oldSurface);
     result = kr != KERN_SUCCESS;
   } else if (!strcmp(argv[1], "irq") && argc > 2) {

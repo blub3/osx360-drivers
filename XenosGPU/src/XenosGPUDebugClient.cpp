@@ -104,7 +104,7 @@ IOReturn XenosGPUDebugClient::displayTest(void *magic, void *control, void *surf
                                           void *oldSurface) {
   UInt32 word = (UInt32)(uintptr_t)packed, oldPitch = 0;
   return _gpu->displayTest((UInt32)(uintptr_t)magic, (UInt32)(uintptr_t)control, (UInt32)(uintptr_t)surface,
-                           word & 0xFFFF, (word >> 16) & 0xFF, word >> 24, (UInt32 *)oldControl, (UInt32 *)oldSurface,
+                           word & 0x7FF, (word >> 11) & 0xF, (word >> 15) & 1, word >> 16, (UInt32 *)oldControl, (UInt32 *)oldSurface,
                            &oldPitch);
 }
 

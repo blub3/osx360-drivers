@@ -73,7 +73,7 @@ bool XenosGPU::start(IOService *provider) {
   _gpuLost = false;
   _displayTimer = NULL;
   _displayChanged = _displaySecond = false;
-  _savedControl = _savedSurface = _savedPitch = 0;
+  _savedControl = _savedSurface = _savedPitch = _savedSwap = 0;
   _lastReadPtr = 0xFFFFFFFF;
   _stillSince = 0;
 

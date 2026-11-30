@@ -217,10 +217,12 @@ static const UInt32 kRegD1GrphPitch     = 0x6120;
 static const UInt32 kRegD1GrphUpdate    = 0x6144;
 static const UInt32 kRegScalerUpdate    = 0x65CC;
 static const UInt32 kRegSecondSurface   = 0x2840;
-static const UInt32 kControlChangeable  = 0x00310700;   // bits 8-10 (format), 16 (red/blue), 20, 21 (tiling)
+static const UInt32 kRegD1GrphSwap      = 0x610C;       // R600 D1GRPH_SWAP_CONTROL
+static const UInt32 kControlChangeable  = 0x00710700;   // bits 8-10 (format), 16 (red/blue), 20-22 (array mode)
+static const UInt32 kSwapChangeable     = 0x00000FF3;   // byte swap, colour crossbars
 
 struct XenosDisplayRequest {
-  UInt32 control, surface, pitch, seconds, flags;
+  UInt32 control, surface, pitch, seconds, flags, swap;
   UInt32 oldControl, oldSurface, oldPitch;
 };
 
@@ -245,10 +247,12 @@ IOReturn XenosGPU::displayTestAction(OSObject *owner, void *requestArg, void *, 
   self->_savedControl = request->oldControl;
   self->_savedSurface = request->oldSurface;
   self->_savedPitch = request->oldPitch;
+  self->_savedSwap = self->readReg(kRegD1GrphSwap);
   self->_displaySecond = (request->flags & kXenosGPUDisplaySecondSurface) != 0;
   self->_displayChanged = true;
   self->writeReg(kRegD1GrphUpdate, 1);
   self->writeReg(kRegD1GrphControl, request->control);
+  self->writeReg(kRegD1GrphSwap, request->swap);
   self->writeReg(kRegD1GrphPitch, request->pitch);
   self->writeReg(kRegD1GrphSurface, request->surface);
   self->writeReg(kRegD1GrphUpdate, 0);
@@ -258,26 +262,27 @@ IOReturn XenosGPU::displayTestAction(OSObject *owner, void *requestArg, void *, 
     self->writeReg(kRegScalerUpdate, 0);
   }
   self->_displayTimer->setTimeoutMS(request->seconds * 1000);
-  IOLog("XenosGPU: display test: control 0x%08lx surface 0x%08lx pitch %lu%s for %lu s (was 0x%08lx 0x%08lx %lu)\n",
-        (unsigned long)request->control, (unsigned long)request->surface, (unsigned long)request->pitch,
+  IOLog("XenosGPU: display test: control 0x%08lx swap 0x%03lx surface 0x%08lx pitch %lu%s for %lu s (was 0x%08lx 0x%08lx %lu)\n",
+        (unsigned long)request->control, (unsigned long)request->swap, (unsigned long)request->surface, (unsigned long)request->pitch,
         self->_displaySecond ? " (also 0x2840)" : "", (unsigned long)request->seconds,
         (unsigned long)request->oldControl, (unsigned long)request->oldSurface, (unsigned long)request->oldPitch);
   return kIOReturnSuccess;
 }
 
 IOReturn XenosGPU::displayTest(UInt32 magic, UInt32 control, UInt32 surface, UInt32 pitch, UInt32 seconds,
-                               UInt32 flags, UInt32 *oldControl, UInt32 *oldSurface, UInt32 *oldPitch) {
+                               UInt32 flags, UInt32 swap, UInt32 *oldControl, UInt32 *oldSurface, UInt32 *oldPitch) {
   if (magic != kXenosGPUDisplayMagic) {
     return kIOReturnBadArgument;
   }
   if ((surface != (UInt32)_linearPhys && surface != (UInt32)_scanoutPhys) || (pitch != 1920 && pitch != 1280) ||
-      (control & 3) != 2 || seconds < 1 || seconds > 10 || (flags & ~kXenosGPUDisplaySecondSurface) != 0) {
+      (control & 3) != 2 || seconds < 1 || seconds > 10 || (flags & ~kXenosGPUDisplaySecondSurface) != 0 ||
+      (swap & ~kSwapChangeable) != 0) {
     return kIOReturnBadArgument;
   }
   if (_gate == NULL) {
     return kIOReturnNotReady;
   }
-  XenosDisplayRequest request = { control, surface, pitch, seconds, flags, 0, 0, 0 };
+  XenosDisplayRequest request = { control, surface, pitch, seconds, flags, swap, 0, 0, 0 };
   IOReturn status = _gate->runAction(&XenosGPU::displayTestAction, &request);
   *oldControl = request.oldControl;
   *oldSurface = request.oldSurface;
@@ -294,6 +299,7 @@ void XenosGPU::restoreDisplay(const char *why) {
   }
   writeReg(kRegD1GrphUpdate, 1);
   writeReg(kRegD1GrphControl, _savedControl);
+  writeReg(kRegD1GrphSwap, _savedSwap);
   writeReg(kRegD1GrphPitch, _savedPitch);
   writeReg(kRegD1GrphSurface, _savedSurface);
   writeReg(kRegD1GrphUpdate, 0);

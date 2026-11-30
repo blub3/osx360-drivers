@@ -88,7 +88,7 @@ public:
 
   // Display test (XenosGPU_Debug.cpp, step 1.6).
   IOReturn displayTest(UInt32 magic, UInt32 control, UInt32 surface, UInt32 pitch, UInt32 seconds, UInt32 flags,
-                       UInt32 *oldControl, UInt32 *oldSurface, UInt32 *oldPitch);
+                       UInt32 swap, UInt32 *oldControl, UInt32 *oldSurface, UInt32 *oldPitch);
 
   // Hang detection (XenosGPU.cpp, step 1.5).
   void gpuStatus(UInt32 *lost, UInt32 *frames, UInt32 *completed);
@@ -193,6 +193,7 @@ private:
   UInt32                    _savedControl;
   UInt32                    _savedSurface;
   UInt32                    _savedPitch;
+  UInt32                    _savedSwap;
   void restoreDisplay(const char *why);
   void displayTimeout(IOTimerEventSource *sender);
   static IOReturn displayTestAction(OSObject *owner, void *request, void *, void *, void *);

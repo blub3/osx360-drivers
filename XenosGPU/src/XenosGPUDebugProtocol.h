@@ -17,7 +17,7 @@ enum {
   kXenosGPUDebugGPUWrite        = 6,   // in: GPU address in the managed heap, value (CP_MEM_WRITE)
   kXenosGPUDebugInjectHang      = 7,   // in: kXenosGPUHangMagic  out: the fence behind the hang (step 1.5)
   kXenosGPUDebugDisplayTest     = 8,   // in: kXenosGPUDisplayMagic, D1GRPH_CONTROL, surface,
-                                       //     pitch | seconds << 16 | flags << 24  out: old control, old surface
+                                       //     packed (below)  out: old control, old surface
                                        //     (step 1.6; Tiger's scalar calls carry 6 values in all)
   kXenosGPUDebugMethodCount     = 9
 };
@@ -25,7 +25,9 @@ enum {
 // kXenosGPUDebugDisplayTest: points the display at a framebuffer for 1 to 10 seconds, then the kernel
 // restores the old values (also at stop and at a GPU hang). Whitelisted: surface = Tiger's linear
 // framebuffer or the scanout buffer, pitch 1920 or 1280, D1GRPH_CONTROL keeps 32 bpp (low bits 2) and may
-// change only bits 8-10, 16, 20 and 21. Flag 1 also writes the second surface register 0x2840 (under
+// change only bits 8-10, 16 and 20-22; 0x610C (R600's D1GRPH_SWAP_CONTROL: byte swap in bits 0-1, colour
+// crossbars in bits 4-11) only those bits. Packed: pitch in bits 0-10, seconds 11-14, flags 15, swap 16-27.
+// Flag 1 also writes the second surface register 0x2840 (under
 // 0x65CC), as XenonPE does when it switches the surface.
 enum {
   kXenosGPUDisplayMagic         = 0x44495350,  // "DISP"
