@@ -11,10 +11,16 @@
  *   V/I/A/F <seq> <us> <thread> <name> <words>          version, renderer record, attributes, pixel format
  *   L <seq> <us> <thread> <name> <count>                further calls are only counted, at each doubling
  *   N <seq> <us> <thread> <name> <count>                calls in total, at gldTerminateLibrary
+ *   H <seq> <us> <thread> <name> <words>                a call the hybrid answered differently (XENOS_GLD_HYBRID)
  *   E <seq> <us> <thread> <text>                        stock renderer not usable
  */
 
 #include "xenos_gld.h"
+#ifdef XENOS_GLD_HYBRID
+#include "xenos_gld_hybrid.h"
+#include <stdlib.h>
+#include <sys/param.h>
+#endif
 
 #include <dlfcn.h>
 #include <errno.h>
@@ -59,6 +65,14 @@ static int logPid;
 static int32_t sequence;
 static int32_t counts[kGLDExports];
 static struct timeval start;
+#ifdef XENOS_GLD_HYBRID
+#ifndef XENOS_GLD_HYBRID_PROGRAM
+#define XENOS_GLD_HYBRID_PROGRAM "/System/Library/Frameworks/ApplicationServices.framework/Frameworks/CoreGraphics.framework/Resources/WindowServer"
+#endif
+static int compositorProgram;            /* this is WindowServer */
+static int armed;                        /* CoreGraphics' list was answered with a usable format */
+static uint32_t displayMask;             /* from gldInitializeLibrary */
+#endif
 
 static uint32_t microseconds(void) {
   struct timeval now;
@@ -104,10 +118,22 @@ static void openLog(void) {
   (void)write(logFile, text, (size_t)length);
 }
 
+#ifdef XENOS_GLD_HYBRID
+static int isCompositorProgram(void) {
+  char path[PATH_MAX], actual[PATH_MAX], expected[PATH_MAX];
+  uint32_t size = sizeof path;
+  return _NSGetExecutablePath(path, &size) == 0 && realpath(path, actual) != NULL &&
+         realpath(XENOS_GLD_HYBRID_PROGRAM, expected) != NULL && strcmp(actual, expected) == 0;
+}
+#endif
+
 static void load(void) {
   void *library;
   unsigned i;
   openLog();
+#ifdef XENOS_GLD_HYBRID
+  compositorProgram = isCompositorProgram();
+#endif
   library = dlopen(XENOS_GLD_STOCK, RTLD_NOW | RTLD_LOCAL);
   if (library == NULL) {
     line('E', "stock-not-loaded", NULL, 0);
@@ -154,6 +180,15 @@ static uint32_t wrapRendererInfo(ARGS) {
   uint32_t result = stock[kGLD_gldGetRendererInfo](PASS);
   if (result == 0 && a) {
     int saved = errno;
+#ifdef XENOS_GLD_HYBRID
+    if (armed) {
+      XenosGLDRendererInfo *info = (XenosGLDRendererInfo *)a;
+      uint32_t words[2];
+      words[0] = info->videoMemory;
+      words[1] = info->videoMemory = kXenosHybridVideoMemory;
+      line('H', names[kGLD_gldGetRendererInfo], words, 2);
+    }
+#endif
     line('I', names[kGLD_gldGetRendererInfo], (const uint32_t *)a, sizeof(XenosGLDRendererInfo) / 4);
     errno = saved;
   }
@@ -189,6 +224,29 @@ static uint32_t wrapChoose(ARGS) {
     line('A', names[kGLD_gldChoosePixelFormat], words, count);
   }
   errno = saved;
+#ifdef XENOS_GLD_HYBRID
+  if (a && b && compositorProgram && xenos_hybrid_is_compositor_list((const uint32_t *)b)) {
+    XenosGLDPixelFormat **list = (XenosGLDPixelFormat **)a;
+    uint32_t words[3] = {0, 0, 0};
+    result = stock[kGLD_gldChoosePixelFormat](a, (uint32_t)(uintptr_t)xenos_hybrid_stock_list, c, d, e, f, g, h);
+    saved = errno;
+    if (result == 0)
+      words[1] = xenos_hybrid_prepare(*list, displayMask, &words[0]);
+    words[2] = result;
+    line('H', names[kGLD_gldChoosePixelFormat], words, 3);
+    if (words[1]) {
+      armed = 1;
+    } else {                             /* nothing usable: the answer to the original request */
+      if (result == 0 && *list)
+        stock[kGLD_gldDestroyPixelFormat]((uint32_t)(uintptr_t)*list, 0, 0, 0, 0, 0, 0, 0);
+      *list = NULL;
+      errno = saved;
+      result = stock[kGLD_gldChoosePixelFormat](PASS);
+      saved = errno;
+    }
+    errno = saved;
+  } else
+#endif
   result = stock[kGLD_gldChoosePixelFormat](PASS);
   if (result == 0 && a) {
     const XenosGLDPixelFormat *format = *(const XenosGLDPixelFormat *const *)a;
@@ -244,6 +302,10 @@ XenosGLDFunction xenos_gld_enter(uint32_t index, const uint32_t *args, uint32_t 
   XenosGLDFunction target;
   uint32_t count;
   pthread_once(&once, load);
+#ifdef XENOS_GLD_HYBRID
+  if (index == kGLD_gldInitializeLibrary)
+    displayMask = args[2];
+#endif
   count = (uint32_t)OSAtomicIncrement32(&counts[index]);
   if (count <= XENOS_GLD_CALL_LINES) {
     uint32_t words[9];

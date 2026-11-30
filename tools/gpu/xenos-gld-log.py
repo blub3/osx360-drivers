@@ -7,7 +7,7 @@
 """
 import os, sys
 
-WORDS = {'C': 9, 'R': 1, 'V': 4, 'I': 14, 'A': None, 'F': 13, 'L': 1, 'N': 1, 'E': 0}
+WORDS = {'C': 9, 'R': 1, 'V': 4, 'I': 14, 'A': None, 'F': 13, 'L': 1, 'N': 1, 'E': 0, 'H': None}
 HERE = os.path.dirname(os.path.abspath(__file__))
 
 def names():
@@ -45,6 +45,8 @@ def parse(text, known):
             raise BadLog('line %d: unknown function %s' % (n, f[4]))
         if WORDS[f[0]] is not None and len(words) != WORDS[f[0]]:
             raise BadLog('line %d: %d words' % (n, len(words)))
+        if f[0] == 'H' and (f[4], len(words)) not in (('gldChoosePixelFormat', 3), ('gldGetRendererInfo', 2)):
+            raise BadLog('line %d: H line of %s with %d words' % (n, f[4], len(words)))
         if any(w > 0xffffffff for w in words):
             raise BadLog('line %d: word too large' % n)
         entries.append((seq, us, thread, f[0], f[4], words))
@@ -70,6 +72,7 @@ def summary(pid, program, limit, entries):
         elif kind == 'A': out.append('attributes ' + ' '.join(str(x) for x in w))
         elif kind == 'F': out.append('%s: format renderer 0x%x flags 0x%x colour 0x%x depth 0x%x stencil 0x%x '
                                      'display mask 0x%x' % (name, w[1], w[2], w[4], w[6], w[7], w[12]))
+        elif kind == 'H': out.append('HYBRID ' + (name + ': %d formats, %d fit, stock result 0x%x' % tuple(w) if name == 'gldChoosePixelFormat' else name + ': video memory %d, now %d MB' % tuple(w)))
         elif kind == 'E': out.append('STOCK RENDERER NOT USABLE: ' + name)
     for name in sorted(set(calls) | set(counted)):
         out.append('%6d %s%s' % (max(calls.get(name, 0), counted.get(name, 0)), name, ''.join(
@@ -109,6 +112,8 @@ def selftest():
     expect((pid, program, limit) == (77, '/a program', 4), 'header')
     expect([e[0] for e in entries] == [1, 2, 3, 4, 7], 'order')
     text = summary(pid, program, limit, entries)
+    hybrid = parse(good.replace('N 7 12 a0 gldFlush 900', 'H 7 12 a0 gldChoosePixelFormat 3 1 0'), known)
+    expect('HYBRID gldChoosePixelFormat: 3 formats, 1 fit, stock result 0x0' in summary(*hybrid), 'hybrid line')
     expect('version 2.4.11, renderer 0x200' in text and '  2304 gldFlush' in text and 'result 0x1 x1' in text, text)
     for what, old, new in (
             ('cut off', good, good[:-1]), ('empty', good, ''), ('header', 'XGLD 1', 'XGLD 2'),
@@ -117,7 +122,9 @@ def selftest():
             ('words', 'V 2 6 a0 gldGetVersion 2 4 b', 'V 2 6 a0 gldGetVersion 2 4'),
             ('gap', 'R 3 7 a0 gldGetVersion 1\n', ''), ('twice', 'R 3', 'R 2'), ('number', 'b 200', 'b 20g'),
             ('size', 'b 200', 'b 200000000'), ('short', 'N 7 12 a0 gldFlush 900', 'N 7 12'),
-            ('error', 'N 7 12 a0 gldFlush 900', 'E 7 12 a0 something')):
+            ('error', 'N 7 12 a0 gldFlush 900', 'E 7 12 a0 something'),
+            ('hybrid', 'N 7 12 a0 gldFlush 900', 'H 7 12 a0 gldFlush 1 2'),
+            ('hybrid words', 'N 7 12 a0 gldFlush 900', 'H 7 12 a0 gldChoosePixelFormat 1 2')):
         bad = good.replace(old, new, 1)
         try: parse(bad, known); expect(False, 'accepted: ' + what)
         except BadLog: pass

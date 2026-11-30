@@ -15,6 +15,15 @@ gcc $sdk -x assembler -force_cpusubtype_ALL -c -o "$out/stubs.o" "$src/src/gld_s
 gcc $sdk -bundle -Wl,-exported_symbols_list,"$src/exports.txt" -o "$bundle/MacOS/$name" "$out/stubs.o" "$out/log.o"
 sed "s/@NAME@/$name/g" "$src/Info.plist.in" > "$bundle/Info.plist"
 
+# The hybrid GLD (step 4.2): the same with XENOS_GLD_HYBRID.
+hybrid=GLDriverXenosHybrid
+hbundle="$out/$hybrid.bundle/Contents"
+mkdir -p "$hbundle/MacOS"
+$cc -DXENOS_GLD_HYBRID -c -o "$out/hlog.o" "$src/src/xenos_gld_log.c"
+$cc -c -o "$out/hybrid.o" "$src/src/xenos_gld_hybrid.c"
+gcc $sdk -bundle -Wl,-exported_symbols_list,"$src/exports.txt" -o "$hbundle/MacOS/$hybrid" "$out/stubs.o" "$out/hlog.o" "$out/hybrid.o"
+sed "s/@NAME@/$hybrid/g" "$src/Info.plist.in" > "$hbundle/Info.plist"
+
 # The same with a stock path that does not exist (step 4.1b: GLEngine must drop it).
 $cc -DXENOS_GLD_STOCK=\"/nonexistent/GLDriver\" -c -o "$out/refuse.o" "$src/src/xenos_gld_log.c"
 gcc $sdk -bundle -Wl,-exported_symbols_list,"$src/exports.txt" -o "$out/GLDriverXenosRefuse" "$out/stubs.o" "$out/refuse.o"
@@ -36,10 +45,18 @@ for variant in fake lacking missing nolog; do
   $cc $define -c -o "$out/t/log-$variant.o" "$src/src/xenos_gld_log.c"
   gcc $sdk -std=gnu99 -Wall -O1 $define -o "$out/t/test-$variant" "$src/test/test-gld.c" "$out/t/log-$variant.o" "$out/stubs.o" "$out/t/trash.o"
 done
-echo "built $bundle"
+# The hybrid: as the compositor program (its path set to the test's), and with the real path (another program).
+mkdir -p "$out/log/hybrid"
+for who in allowed other; do
+  define="-DXENOS_GLD_TEST -DXENOS_GLD_HYBRID -DXENOS_GLD_STOCK=\"$out/t/fake\" -DXENOS_GLD_LOG_DIR=\"$out/log/hybrid\""
+  [ $who = allowed ] && define="$define -DXENOS_GLD_HYBRID_PROGRAM=\"$out/t/test-hybrid-allowed\""
+  $cc $define -c -o "$out/t/hlog-$who.o" "$src/src/xenos_gld_log.c"
+  gcc $sdk -std=gnu99 -Wall -Wextra -O1 $define -o "$out/t/test-hybrid-$who" "$src/test/test-hybrid.c" "$out/t/hlog-$who.o" "$out/hybrid.o" "$out/stubs.o" "$out/t/trash.o"
+done
+echo "built $bundle and $hbundle"
 
 # Tiger on the Xbox has no AltiVec: none of its instructions in what goes there.
-for f in "$bundle/MacOS/$name" "$out/GLDriverXenosRefuse" "$out/gl-check"; do
+for f in "$bundle/MacOS/$name" "$hbundle/MacOS/$hybrid" "$out/GLDriverXenosRefuse" "$out/gl-check"; do
   otool -tV "$f" | grep -w -E 'stvewx|lvx|stvx|lvewx|lvsl|lvsr|mfvscr|mtvscr|vxor|vor|vand|vsplt[a-z]*|vperm|dst|dstst|dss' > "$out/altivec.txt" && { echo "AltiVec in $f"; exit 1; }
 done
 echo "no AltiVec"
@@ -50,6 +67,8 @@ defined() { nm -g "$1" | grep -v ' U ' | grep -v __mh_bundle_header | sed 's/.* 
 defined "$bundle/MacOS/$name" > "$out/exports-built.txt"
 sed -n 's/^GLD_EXPORT(\(.*\))$/_\1/p' "$src/src/gld_exports.def" | sort > "$out/exports-def.txt"
 cmp "$out/exports-built.txt" "$out/exports-def.txt"
+defined "$hbundle/MacOS/$hybrid" > "$out/exports-hybrid.txt"
+cmp "$out/exports-hybrid.txt" "$out/exports-def.txt"
 echo "exports: $(wc -l < "$out/exports-built.txt" | tr -d ' '), the names GLEngine looks up"
 if [ -n "$stockfile" ]; then
   defined "$stockfile" | grep '^_gld' > "$out/exports-stock.txt"

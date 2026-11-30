@@ -20,6 +20,9 @@ _fake_record:
 .align 2
 _fake_result:
     .long 0x1000
+.globl _fake_counts
+_fake_counts:                           ; calls of each export, at _fake_record + 516
+    .space 256
 
 .text
 .align 2
@@ -63,6 +66,11 @@ L_base:
     stw r0,168(r11)
     lwz r0,68(r1)
     stw r0,172(r11)
+    slwi r5,r12,2
+    addi r6,r11,516
+    lwzx r7,r6,r5
+    addi r7,r7,1
+    stwx r7,r6,r5
     lwz r3,512(r11)                     ; _fake_result
     add r3,r3,r12
     li r4,0x55

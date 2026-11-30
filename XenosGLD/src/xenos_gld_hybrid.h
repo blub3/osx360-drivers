@@ -1,0 +1,30 @@
+/*
+ * xenos_gld_hybrid.h
+ * XenosGLD: what the hybrid GLD (GPU plan step 4.2) answers differently from Apple's software renderer.
+ * Only for CoreGraphics' compositor request; pure functions, tested on their own.
+ */
+
+#ifndef xenos_gld_hybrid_h
+#define xenos_gld_hybrid_h
+
+#include "xenos_gld.h"
+
+enum {
+  kXenosHybridVideoMemory = 32,          /* MB; CoreGraphics wants 16 */
+  kXenosHybridNodes = 16                 /* formats looked at */
+};
+
+/* What the stock renderer is asked instead: an off-screen format with 32 bit colour and 8 bit alpha. Attribute
+   4 is what its chooser insists on; CoreGraphics' list lacks it. */
+extern const uint32_t xenos_hybrid_stock_list[7];
+
+/* 1 if the attributes are exactly CoreGraphics' request: 80, 20 8, 21 8, 22 8, 12 0, 13 0, 0. */
+int xenos_hybrid_is_compositor_list(const uint32_t *attributes);
+
+/* 1 if CoreGraphics accepts the format (docs/gpu-tiger-gl-stack.md). */
+int xenos_hybrid_format_fits(const XenosGLDPixelFormat *format, uint32_t displayMask);
+
+/* Gives formats without a display mask the mask, and returns how many fit; *nodes is how many there are. */
+unsigned xenos_hybrid_prepare(XenosGLDPixelFormat *list, uint32_t displayMask, uint32_t *nodes);
+
+#endif
