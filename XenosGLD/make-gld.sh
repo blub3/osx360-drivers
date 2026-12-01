@@ -53,6 +53,7 @@ gcc $sdk -std=gnu99 -Wall -Wextra -framework Carbon -o "$out/screen-write" "$1/t
 dis="$out/display"; mkdir -p "$dis"
 for f in xenos_gld_display xenos_display xenos_gpu_exec xenos_compose xenos_gld_state xenos_present; do $cc -std=gnu99 -I "$1/libxenos" -I "$1/XenosGPU/src" -I "$src/src" -c -o "$dis/$f.o" "$src/src/$f.c"; done
 gcc $sdk -bundle -Wl,-exported_symbols_list,"$src/exports.txt" -framework IOKit -framework CoreFoundation -o "$out/GLDriverXenosDisplay" "$out/stubs.o" "$out/alog.o" "$dis"/*.o "$check"/xenos_2d.o "$check"/xenos_2d_probe.o "$check"/xenos_cmd.o "$check"/xenos_state.o "$check"/xenos_shader.o "$check"/xenos_vertex_tests.o "$check"/xenos_edram.o "$check"/xenos_client.o "$check"/XenosCommandCheck.o
+gcc $sdk -std=gnu99 -Wall -Wextra -framework IOKit -framework ApplicationServices -o "$out/query-probe" "$1/tools/gpu/query-probe.c"
 gcc $sdk -std=gnu99 -Wall -Wextra -framework OpenGL -framework Carbon -framework ApplicationServices -framework IOKit -o "$out/screen-draw" "$1/tools/gpu/screen-draw.c"
 gcc $sdk -std=gnu99 -Wall -Wextra -framework IOKit -framework CoreFoundation -o "$out/t/test-gld-display" "$src/test/test-gld-display.c" "$dis"/xenos_display.o "$dis"/xenos_compose.o "$dis"/xenos_present.o
 gcc $sdk -std=gnu99 -Wall -Wextra -I "$1/include" -I "$src/src" -DXENOS_DISPLAY_C='"../src/xenos_display.c"' -o "$out/t/test-display" "$src/test/test-display.c" "$dis"/xenos_compose.o "$dis"/xenos_present.o
