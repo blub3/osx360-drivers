@@ -1,0 +1,243 @@
+/*
+ * xenos_gld_display.c
+ * XenosGLD, the display build (GPU plan step 4.3, g2c): on GLRendererFloat, one update of the screen at a time through a
+ * surface drawable (xenos_display.h). Compiled with XENOS_GLD_DRAW and XENOS_GLD_DISPLAY in xenos_gld_log.c. The test program
+ * says in the environment what it may do:
+ *   XENOS_DISPLAY  "refuse|check|show,UPDATES,PIXELS"    nothing without it
+ *   XENOS_SCREEN   "ADDRESS,ROW BYTES,WIDTH,HEIGHT"      the mapped screen (a stand-in for XenonFramebufferTest's client)
+ *   XENOS_FAULT    "late" or "refused"                    the GPU answers so, without being asked
+ * and the GLD says in XENOS_SHOWN ("ADDRESS,WIDTH,HEIGHT,SOFTWARE ADDRESS") which picture it put on the screen. Output on
+ * standard error.
+ */
+#include "xenos_gld_display.h"
+#include "xenos_gld_draw.h"
+#include "xenos_gpu_exec.h"
+#include "../../include/XenosSurfaceQuery.h"
+#include <IOKit/IOKitLib.h>
+#include <pthread.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+enum { kSlots = 33, kContexts = 4, kFloatState = 0xd8 };
+static const uint8_t taken[kSlots] = {
+  0, 1, 0, 0, 0, 0, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 0, 0, 0, 1, 0, 0, 0, 0};
+typedef struct { uint32_t plugin; XenosGLDFunction original[kSlots]; } Context;
+static Context contexts[kContexts];
+static pthread_mutex_t lock = PTHREAD_MUTEX_INITIALIZER;
+static XenosDisplay display;
+static int ready;                       /* 0 not set up, 1 set up, 2 nothing may be done */
+static uint32_t owner;                  /* the context whose drawable is ours now */
+static io_connect_t queryPort;
+static int queryTried;
+
+static Context *find(uint32_t plugin, int make) {
+  unsigned i;
+  for (i = 0; i < kContexts; i++) if (contexts[i].plugin == plugin) return &contexts[i];
+  for (i = 0; make && i < kContexts; i++) if (!contexts[i].plugin) { contexts[i].plugin = plugin; return &contexts[i]; }
+  return NULL;
+}
+
+static int queryHook(void *c, uint32_t id, XenosShape *shape) {
+  static uint8_t answer[4096];
+  IOByteCount size = sizeof answer;
+  (void)c;
+  if (!queryTried) {
+    io_service_t service = IOServiceGetMatchingService(kIOMasterPortDefault, IOServiceMatching("XenosAccel"));
+    queryTried = 1;
+    if (service) {
+      kern_return_t kr = IOServiceOpen(service, mach_task_self(), kXenosSurfaceQueryClient, &queryPort);
+      if (kr != KERN_SUCCESS) {
+        fprintf(stderr, "display: no query client: 0x%08x\n", kr);
+        queryPort = MACH_PORT_NULL;
+      }
+      IOObjectRelease(service);
+    }
+  }
+  if (queryPort == MACH_PORT_NULL) return 0;
+  return IOConnectMethodScalarIStructureO(queryPort, kXenosSurfaceQueryMethod, 1, &size, (int)id, answer) == KERN_SUCCESS &&
+         xenos_shape_read(answer, (uint32_t)size, shape);
+}
+
+static int gpuHook(void *c, const XenosDisplayLayer *layers, uint32_t count, const uint32_t *before, uint32_t width, uint32_t height,
+                   uint32_t *out) {
+  const char *fault = getenv("XENOS_FAULT");
+  (void)c;
+  if (fault && !strcmp(fault, "late")) return XD_GPU_LOST;
+  if (fault && !strcmp(fault, "refused")) return XD_GPU_REFUSED;
+  return xenos_gpu_exec(layers, count, before, width, height, out);
+}
+
+static const XenosScreen *screenHook(void *c) {
+  static XenosScreen screen;
+  const char *text = getenv("XENOS_SCREEN");
+  unsigned long base;
+  (void)c;
+  if (!text || sscanf(text, "%lx,%u,%u,%u", &base, &screen.rowBytes, &screen.width, &screen.height) != 4) return NULL;
+  screen.base = (volatile uint32_t *)base;
+  return &screen;
+}
+
+static int prepare(void) {
+  static const XenosDisplayHooks hooks = {NULL, queryHook, gpuHook, screenHook};
+  const char *text = getenv("XENOS_DISPLAY");
+  char mode[16];
+  unsigned updates, pixels;
+  if (ready) return ready == 1;
+  ready = 2;
+  if (!text || sscanf(text, "%15[a-z],%u,%u", mode, &updates, &pixels) != 3) return 0;
+  xenos_display_init(&display, &hooks, !strcmp(mode, "show") ? XD_SHOW : !strcmp(mode, "check") ? XD_CHECK : XD_REFUSE, updates, pixels);
+  ready = 1;
+  return 1;
+}
+
+uint32_t xenos_gld_display_attach(XenosGLDFunction stock, uint32_t plugin, const uint32_t *parameters, uint32_t screen) {
+  static uint32_t offscreen[4];
+  XenosAttachReason reason;
+  uint32_t answer;
+  pthread_mutex_lock(&lock);
+  owner = 0;
+  if (!prepare() || !parameters) {
+    pthread_mutex_unlock(&lock);
+    return 0x2715;
+  }
+  reason = xenos_display_attach(&display, parameters[2]);
+  if (reason != XD_TAKEN) {
+    fprintf(stderr, "display: refused: %s\n", xenos_attach_name(reason));
+    pthread_mutex_unlock(&lock);
+    /* as the hybrid does: the stock renderer lets go of an old drawable, and refuses */
+    stock(plugin, 0x36, 0, screen, 0, 0, 0, 0);
+    return 0x2715;
+  }
+  offscreen[0] = display.width;
+  offscreen[1] = display.height;
+  offscreen[2] = display.width * 4;
+  offscreen[3] = (uint32_t)(uintptr_t)display.picture;
+  answer = stock(plugin, 0x35, (uint32_t)(uintptr_t)offscreen, screen, 0, 0, 0, 0);
+  if (!xenos_display_stock(&display, answer)) {
+    fprintf(stderr, "display: the stock renderer answered 0x%x\n", answer);
+    pthread_mutex_unlock(&lock);
+    return 0x2715;
+  }
+  owner = plugin;
+  pthread_mutex_unlock(&lock);
+  return answer;
+}
+
+static void collect(uint32_t slot, const uint32_t *args) {
+  XenosGLDVertex v[4];
+  XenosGLDState s;
+  XenosGLDTexture t;
+  const uint8_t *plugin = (const uint8_t *)(uintptr_t)args[0], *state, *object = NULL;
+  uint32_t count = args[2], i, q;
+  if (slot != XC_SLOT_QUADS && slot != XC_SLOT_POLYGON && slot != XC_SLOT_POINTERS) {
+    xenos_display_refuse(&display, slot);
+    return;
+  }
+  state = (const uint8_t *)(uintptr_t)xgs32(plugin + kFloatState);
+  xenos_gld_read_state(state, &s);
+  if (s.targets[0]) {
+    object = (const uint8_t *)(uintptr_t)xgs32(plugin + XGS_C_TEXTURE0);
+    if (object) xenos_gld_read_texture((const uint8_t *)(uintptr_t)xgs32(object) - XGS_T_STATE_OFFSET, &t);
+  }
+  if (count == 4 || (slot == XC_SLOT_QUADS && count % 4 == 0 && count <= 64)) {
+    for (q = 0; q < count / 4; q++) {
+      for (i = 0; i < 4; i++)
+        xenos_gld_read_vertex(slot == XC_SLOT_POINTERS ? (const uint8_t *)(uintptr_t)((const uint32_t *)(uintptr_t)args[1])[q * 4 + i]
+                                                         : (const uint8_t *)(uintptr_t)(args[1] + (q * 4 + i) * XGS_VERTEX_BYTES), &v[i]);
+      xenos_display_draw(&display, slot, v, 4, &s, object ? &t : NULL);
+    }
+  } else {
+    xenos_display_draw(&display, slot, v, 5, &s, NULL);
+  }
+}
+
+static void shown(void) {
+  XenosShownWhy why = XD_WHY_OK;
+  const int drew = display.drew;
+  const XenosShown what = xenos_display_flush(&display, &why);
+  const uint32_t *picture = what == XD_SHOWN_GPU ? display.gpuPicture : display.picture;
+  char where[96];
+  if (!drew) return;
+  fprintf(stderr, "display: update %u: %s (%s)\n", (unsigned)display.counts.taken, what == XD_SHOWN_GPU ? "GPU shown" : what == XD_SHOWN_SOFTWARE ? "software shown" : "nothing shown", xenos_why_name(why));
+  snprintf(where, sizeof where, "%lx,%u,%u,%lx,%u", (unsigned long)picture, (unsigned)display.width, (unsigned)display.height, (unsigned long)display.picture, (unsigned)what);
+  setenv("XENOS_SHOWN", where, 1);
+}
+
+static void report(void) {
+  unsigned i, k;
+  const XenosDisplayCounts *c = &display.counts;
+  if (ready != 1) return;
+  fprintf(stderr, "display: %u attaches, %u taken, shown: nothing %u, software %u, GPU %u; compared %u pixels, %u wrong in %u updates, %u outside\n", (unsigned)c->updates, (unsigned)c->taken,
+          (unsigned)c->shown[0], (unsigned)c->shown[1], (unsigned)c->shown[2], (unsigned)c->compared, (unsigned)c->wrongPixels, (unsigned)c->wrongUpdates, (unsigned)c->outside);
+  for (i = 1; i < XD_ATTACH_REASONS; i++) if (c->attach[i]) fprintf(stderr, "display: refused %u: %s\n", (unsigned)c->attach[i], xenos_attach_name((XenosAttachReason)i));
+  for (i = 0; i < XD_WHY_REASONS; i++) if (c->why[i]) fprintf(stderr, "display: why %u: %s\n", (unsigned)c->why[i], xenos_why_name((XenosShownWhy)i));
+  for (i = 0; i < XD_LIMITS; i++)
+    for (k = 0; k < XD_DIFFERENCES; k++) if (c->differences[i][k]) fprintf(stderr, "display: limit %u, difference %u: %u pixels\n", i, k, (unsigned)c->differences[i][k]);
+  fprintf(stderr, "display: seconds: copy in %.3f, GPU %.3f, read back %.3f\n", xenos_gpu_exec_seconds[0], xenos_gpu_exec_seconds[1], xenos_gpu_exec_seconds[2]);
+}
+
+static uint32_t drawn(uint32_t slot, const uint32_t *args) {
+  Context *context;
+  XenosGLDFunction original;
+  uint32_t result;
+  int mine;
+  pthread_mutex_lock(&lock);
+  context = find(args[0], 0);
+  original = context ? context->original[slot] : NULL;
+  mine = owner != 0 && args[0] == owner && ready == 1;
+  if (mine && slot != 22 && slot != 23 && slot != 24) collect(slot, args);
+  pthread_mutex_unlock(&lock);
+  result = original ? original(args[0], args[1], args[2], args[3], args[4], args[5], args[6], args[7]) : 0;
+  if (mine && (slot == 22 || slot == 23 || slot == 24)) {
+    pthread_mutex_lock(&lock);
+    shown();
+    pthread_mutex_unlock(&lock);
+  }
+  return result;
+}
+
+#define SHIM(n) static uint32_t shim##n(uint32_t a, uint32_t b, uint32_t c, uint32_t d, uint32_t e, uint32_t f, uint32_t g, uint32_t h) { \
+  const uint32_t args[8] = {a, b, c, d, e, f, g, h}; return drawn(n, args); }
+SHIM(1) SHIM(6) SHIM(7) SHIM(8) SHIM(9) SHIM(10) SHIM(11) SHIM(12) SHIM(13) SHIM(14) SHIM(15) SHIM(16) SHIM(17)
+SHIM(18) SHIM(19) SHIM(20) SHIM(21) SHIM(22) SHIM(23) SHIM(24) SHIM(28)
+static const XenosGLDFunction shims[kSlots] = {
+  NULL, shim1, NULL, NULL, NULL, NULL, shim6, shim7, shim8, shim9, shim10, shim11, shim12, shim13, shim14, shim15,
+  shim16, shim17, shim18, shim19, shim20, shim21, shim22, shim23, shim24, NULL, NULL, NULL, shim28, NULL, NULL, NULL, NULL};
+
+void xenos_gld_draw_take(uint32_t plugin, uint32_t *table) {
+  Context *context;
+  unsigned i;
+  pthread_mutex_lock(&lock);
+  context = find(plugin, 1);
+  for (i = 0; context && table && i < kSlots; i++)
+    if (taken[i] && table[i] && table[i] != (uint32_t)(uintptr_t)shims[i]) {
+      context->original[i] = (XenosGLDFunction)(uintptr_t)table[i];
+      table[i] = (uint32_t)(uintptr_t)shims[i];
+    }
+  pthread_mutex_unlock(&lock);
+}
+
+void xenos_gld_draw_forget(uint32_t plugin) {
+  Context *context;
+  unsigned i;
+  int others = 0;
+  pthread_mutex_lock(&lock);
+  if (owner == plugin) owner = 0;
+  if ((context = find(plugin, 0)) != NULL) memset(context, 0, sizeof *context);
+  for (i = 0; i < kContexts; i++) others += contexts[i].plugin != 0;
+  if (!others) {                         /* the last context */
+    report();
+    if (ready == 1) xenos_display_end(&display);
+    xenos_gpu_exec_end();
+    if (queryPort != MACH_PORT_NULL) IOServiceClose(queryPort);
+    queryPort = MACH_PORT_NULL;
+    ready = 2;
+  }
+  pthread_mutex_unlock(&lock);
+}
+
+void xenos_gld_draw_call(uint32_t index, const uint32_t *args) {
+  (void)index;
+  (void)args;
+}

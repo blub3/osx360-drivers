@@ -1,0 +1,513 @@
+/*
+ * test-display: host test of xenos_display.c, which it includes (XENOS_DISPLAY_C is its name), so that mmap and malloc can fail, with stand-ins for the query, the GPU and the screen (GPU plan step 4.3, g2c).
+ *   gcc -std=gnu99 -Wall -I XenosGLD/src -I include -DXENOS_DISPLAY_C='"../src/xenos_display.c"' -o test-display XenosGLD/test/test-display.c \
+ *       XenosGLD/src/xenos_compose.c XenosGLD/src/xenos_present.c -lm
+ */
+#include <stddef.h>
+#include <stdint.h>
+#include <stdlib.h>
+#include <sys/mman.h>
+#include <sys/wait.h>
+#include <signal.h>
+static int failMap, failMalloc;
+static void *testMap(void *a, size_t n, int p, int f, int d, off_t o) { return failMap ? MAP_FAILED : mmap(a, n, p, f, d, o); }
+static void *testMalloc(size_t n) { return failMalloc ? NULL : malloc(n); }
+#define mmap testMap
+#define malloc testMalloc
+#include XENOS_DISPLAY_C
+#undef mmap
+#undef malloc
+#include <stdio.h>
+#include <sys/mman.h>
+#ifndef MAP_ANON
+#define MAP_ANON MAP_ANONYMOUS
+#endif
+#include <stdlib.h>
+#include <string.h>
+#include <unistd.h>
+
+static unsigned checks, failures;
+static void expect(int ok, const char *what, long a, long b) {
+  checks++;
+  if (!ok && failures++ < 25) printf("FAIL: %s (%ld, %ld)\n", what, a, b);
+}
+static uint32_t state = 11;
+static uint32_t rnd(uint32_t limit) {
+  state = state * 1664525u + 1013904223u;
+  return (state >> 8) % limit;
+}
+
+enum { SW = 200, SH = 150, ROW = 210 };
+static uint32_t screenMemory[ROW * SH], screenWant[ROW * SH];
+static XenosScreen theScreen = { screenMemory, ROW * 4, SW, SH };
+static XenosShape shapeNow;              /* what the query says */
+static int queryWorks, screenWorks, gpuAnswer, gpuError, queries, gpuCalls;
+static uint32_t gpuOffset;               /* added to the picture's blue by a GPU that is wrong */
+
+static int query(void *c, uint32_t id, XenosShape *shape) {
+  (void)c;
+  queries++;
+  if (!queryWorks || id != 1) return 0;
+  *shape = shapeNow;
+  return 1;
+}
+
+static const XenosScreen *screenHook(void *c) {
+  (void)c;
+  return screenWorks ? &theScreen : NULL;
+}
+
+/* A GPU that draws fills and copies exactly: the test's software picture is made by the same code. */
+static void paint(const XenosDisplayLayer *layers, uint32_t count, const uint32_t *before, uint32_t width, uint32_t height, uint32_t *out) {
+  uint32_t i, x, y;
+  memcpy(out, before, (size_t)width * height * 4);
+  for (i = 0; i < count; i++) {
+    const XenosComposeLayer *l = &layers[i].layer;
+    for (y = l->top; y < l->bottom; y++)
+      for (x = l->left; x < l->right; x++)
+        out[y * width + x] = l->kind == XC_FILL ? l->color : layers[i].texels[(y - l->top) * (l->right - l->left) + x - l->left];
+  }
+}
+
+static int gpu(void *c, const XenosDisplayLayer *layers, uint32_t count, const uint32_t *before, uint32_t width, uint32_t height, uint32_t *out) {
+  uint32_t i;
+  (void)c;
+  gpuCalls++;
+  if (gpuAnswer != XD_GPU_OK) { for (i = 0; i < width * height; i++) out[i] = 0xdead0000u; return gpuAnswer; }
+  paint(layers, count, before, width, height, out);
+  if (gpuError) for (i = 0; i < width * height; i++) out[i] ^= gpuOffset;
+  return XD_GPU_OK;
+}
+static const XenosDisplayHooks hooks = { NULL, query, gpu, screenHook };
+
+static void plainState(XenosGLDState *s) {
+  memset(s, 0, sizeof *s);
+  s->colorMask = 15; s->shade = 0x1d01; s->polygonFront = s->polygonBack = 0x1b02;
+  s->srcRGB = s->srcA = 1; s->dstRGB = s->dstA = 0x303; s->env[0] = 0x21000000;
+}
+
+static void setShape(int x, int y, int w, int h, uint32_t sequence) {
+  memset(&shapeNow, 0, sizeof shapeNow);
+  shapeNow.sequence = sequence;
+  shapeNow.options = 5;
+  shapeNow.bounds.x = x; shapeNow.bounds.y = y; shapeNow.bounds.w = w; shapeNow.bounds.h = h;
+  shapeNow.count = 1;
+  shapeNow.rect[0] = shapeNow.bounds;
+}
+
+static void clearScreen(void) {
+  for (uint32_t i = 0; i < ROW * SH; i++) screenMemory[i] = screenWant[i] = 0x00100000u + i;
+}
+
+/* Opaque fills of whole pixels; the software renderer's picture is painted by paint() into d->picture afterwards. */
+static void drawFill(XenosDisplay *d, int x, int y, int w, int h, uint32_t color, uint32_t slot) {
+  XenosGLDVertex v[4];
+  XenosGLDState s;
+  int i, k;
+  plainState(&s);
+  for (i = 0; i < 4; i++) {
+    v[i].x = (float)(x + ((i == 1 || i == 2) ? w : 0));
+    v[i].y = (float)((int)d->height - (y + (i >= 2 ? h : 0)));
+    v[i].w = 1; v[i].s = v[i].t = 0;
+    for (k = 0; k < 4; k++) v[i].color[k] = (float)(color >> (k == 3 ? 24 : 16 - 8 * k) & 255) / 255.0f;
+  }
+  xenos_display_draw(d, slot, v, 4, &s, NULL);
+}
+
+/* What the software renderer does after each drawing: it draws the newest layer over its picture. */
+static void softwareLast(XenosDisplay *d, uint32_t had) {
+  uint32_t x, y;
+  if (d->layerCount <= had) return;
+  {
+    const XenosDisplayLayer *q = &d->layers[d->layerCount - 1];
+    const XenosComposeLayer *l = &q->layer;
+    for (y = l->top; y < l->bottom; y++)
+      for (x = l->left; x < l->right; x++)
+        d->picture[y * d->width + x] = l->kind == XC_FILL ? l->color : q->texels[(y - l->top) * (l->right - l->left) + x - l->left];
+  }
+}
+
+static void software(XenosDisplay *d) {
+  uint32_t *copy = malloc((size_t)d->width * d->height * 4);
+  paint(d->layers, d->layerCount, d->before, d->width, d->height, copy);
+  memcpy(d->picture, copy, (size_t)d->width * d->height * 4);
+  free(copy);
+}
+
+static uint32_t stockOf(uint32_t answer) { return answer; }
+
+/* Everything that refuses an attach, in order of precedence. */
+static void attachReasons(void) {
+  XenosDisplay d;
+  int i;
+  XenosAttachReason reason;
+  setShape(10, 10, 60, 40, 1);
+  queryWorks = screenWorks = 1;
+  for (i = 0; i < 18; i++) {
+    XenosAttachReason want = XD_TAKEN;
+    uint32_t limit = 5, pixels = 5000;
+    XenosDisplayMode mode = XD_CHECK;
+    setShape(10, 10, 60, 40, 1);
+    queryWorks = screenWorks = 1;
+    uint32_t id = 1;
+    int latch = 0;
+    switch (i) {
+      case 0: break;
+      case 1: mode = XD_REFUSE; want = XD_MODE; break;
+      case 2: limit = 0; want = XD_LIMIT; break;
+      case 3: pixels = 2399; want = XD_PIXELS; break;
+      case 4: pixels = 2400; break;
+      case 5: queryWorks = 0; want = XD_QUERY; break;
+      case 6: id = 2; want = XD_QUERY; break;
+      case 7: screenWorks = 0; want = XD_SCREEN; break;
+      case 8: setShape(SW, 0, 10, 10, 1); want = XD_OFFSCREEN; break;
+      case 9: setShape(0, SH, 10, 10, 1); want = XD_OFFSCREEN; break;
+      case 10: setShape(-10, 0, 10, 10, 1); want = XD_OFFSCREEN; break;
+      case 11: setShape(0, -10, 10, 10, 1); want = XD_OFFSCREEN; break;
+      case 12: setShape(SW - 1, SH - 1, 10, 10, 1); break;
+      case 13: setShape(-9, -9, 10, 10, 1); break;
+      case 14: latch = 1; want = XD_LATCHED; break;
+      case 15: setShape(0, 0, 0, 10, 1); want = XD_QUERY; break;
+      case 16: setShape(0, 0, 2049, 1, 1); pixels = 1000000; want = XD_PIXELS; break;
+      case 17: setShape(0, 0, 1, 2049, 1); pixels = 1000000; want = XD_PIXELS; break;
+    }
+    xenos_display_init(&d, &hooks, mode, limit, pixels);
+    d.latched = latch;
+    reason = xenos_display_attach(&d, id);
+    expect(reason == want, xenos_attach_name(reason), i, reason);
+    expect(d.attached == (want == XD_TAKEN), "attached", i, 0);
+    expect(d.counts.attach[want] == 1 && d.counts.updates == 1 && d.counts.taken == (want == XD_TAKEN), "counted", i, 0);
+    xenos_display_end(&d);
+  }
+  setShape(10, 10, 60, 40, 1);
+  queryWorks = 1;
+  xenos_display_init(&d, &hooks, XD_CHECK, 5, 5000);
+  expect(xenos_display_attach(&d, 1) == XD_TAKEN, "attach", 0, 0);
+  queryWorks = 0;
+  expect(xenos_display_attach(&d, 1) == XD_QUERY && !d.attached, "the old shape is used", 0, 0);
+  queryWorks = 1;
+  xenos_display_end(&d);
+  xenos_display_init(&d, &hooks, XD_CHECK, 5, 5000);
+  failMap = 1;
+  expect(xenos_display_attach(&d, 1) == XD_MEMORY && !d.attached, "no memory", 0, 0);
+  failMap = 0;
+  expect(xenos_display_attach(&d, 1) == XD_TAKEN, "memory again", 0, 0);
+  xenos_display_stock(&d, 2);
+  expect(d.before >= d.picture + d.capacity + 1024 && d.gpuPicture >= d.before + d.capacity + 1024, "the pictures are apart", 0, 0);
+  {                                      /* the pages around each picture must not be touched */
+    uint32_t *at[6];
+    int g;
+    const uint32_t page = (uint32_t)getpagesize() / 4, size = (d.capacity + page - 1) / page * page;
+    at[0] = d.picture - 1; at[1] = d.picture + size; at[2] = d.before - 1; at[3] = d.before + size; at[4] = d.gpuPicture - 1; at[5] = d.gpuPicture + size;
+    for (g = 0; g < 6; g++) {
+      pid_t child = fork();
+      int status;
+      if (child == 0) { signal(SIGSEGV, SIG_DFL); signal(SIGBUS, SIG_DFL); *(volatile uint32_t *)at[g] = 1; _exit(0); }
+      waitpid(child, &status, 0);
+      expect(WIFSIGNALED(status), "a guard page can be written", g, 0);
+    }
+  }
+  {                                      /* a larger picture after a smaller one, and back */
+    uint32_t pixels, x;
+    for (pixels = 1000; pixels <= 64000; pixels *= 4) {
+      setShape(0, 0, 100, (int)pixels / 100, 1);
+      d.limitPixels = 70000;
+      expect(xenos_display_attach(&d, 1) == XD_TAKEN && d.capacity >= (uint32_t)pixels, "a larger picture", (long)pixels, (long)d.capacity);
+      for (x = 0; x < (uint32_t)(pixels / 100) * 100; x++) if (d.picture[x]) { expect(0, "the larger picture is not black", (long)x, 0); break; }
+      memset(d.picture, 0x5a, (size_t)pixels / 100 * 400);
+      setShape(0, 0, 10, 10, 1);
+      expect(xenos_display_attach(&d, 1) == XD_TAKEN && d.picture[0] == 0 && d.picture[99] == 0, "the smaller picture is not black", 0, 0);
+    }
+  }
+  xenos_display_end(&d);
+  setShape(10, 10, 60, 40, 1);
+  for (i = 0; i < XD_ATTACH_REASONS; i++) expect(xenos_attach_name((XenosAttachReason)i)[0] != '?', "a reason without a name", i, 0);
+  for (i = 0; i < XD_WHY_REASONS; i++) expect(xenos_why_name((XenosShownWhy)i)[0] != '?', "a why without a name", i, 0);
+  expect(xenos_attach_name((XenosAttachReason)99)[0] == '?' && xenos_why_name((XenosShownWhy)99)[0] == '?', "unknown names", 0, 0);
+  /* The stock renderer's answer. */
+  setShape(10, 10, 60, 40, 1);
+  for (i = 0; i < 8; i++) {
+    xenos_display_init(&d, &hooks, XD_CHECK, 5, 5000);
+    expect(xenos_display_attach(&d, 1) == XD_TAKEN, "attach", i, 0);
+    expect(xenos_display_stock(&d, stockOf((uint32_t)i)) == (i <= 4), "the stock answer", i, 0);
+    expect(d.attached == (i <= 4) && d.counts.attach[XD_STOCK] == (i > 4), "after the stock answer", i, 0);
+    xenos_display_end(&d);
+  }
+}
+
+/* A whole update, with one thing wrong. */
+enum { GOOD, GONE, CHANGED, ODD, GPU_REFUSED, GPU_LOST, NO_DRAW, SCREEN_GONE, NOTHING_VISIBLE, KINDS };
+
+static void whole(unsigned rounds) {
+  for (unsigned round = 0; round < rounds; round++) {
+    XenosDisplay d;
+    const int mode = rnd(2) ? XD_SHOW : XD_CHECK, kind = (int)rnd(KINDS), bx = (int)rnd(SW) - 20, by = (int)rnd(SH) - 20;
+    const int w = 8 + (int)rnd(60), h = 8 + (int)rnd(40), drawings = 1 + (int)rnd(5);
+    XenosShownWhy why = XD_WHY_OK;
+    XenosShown shown, want;
+    const uint32_t *expected = NULL;
+    uint32_t *soft, *gpuWant;
+    clearScreen();
+    setShape(bx, by, w, h, 5);
+    if (rnd(3) == 0) {                    /* several rectangles of the shape */
+      shapeNow.count = 1 + rnd(5);
+      for (uint32_t i = 0; i < shapeNow.count; i++) {
+        shapeNow.rect[i].x = bx + (int)rnd((uint32_t)w); shapeNow.rect[i].y = by + (int)rnd((uint32_t)h);
+        shapeNow.rect[i].w = 1 + (int)rnd((uint32_t)w); shapeNow.rect[i].h = 1 + (int)rnd((uint32_t)h);
+      }
+    }
+    queryWorks = screenWorks = 1;
+    gpuAnswer = XD_GPU_OK;
+    gpuError = 0;
+    xenos_display_init(&d, &hooks, (XenosDisplayMode)mode, 3, 100000);
+    if (xenos_display_attach(&d, 1) != XD_TAKEN) { xenos_display_end(&d); continue; }
+    xenos_display_stock(&d, 2);
+    for (int i = 0; i < w * h; i++) d.picture[i] = rnd(1 << 24);        /* what is there before the first drawing */
+    if (kind != NO_DRAW)
+      for (int i = 0; i < drawings; i++) { const uint32_t had = d.layerCount; drawFill(&d, (int)rnd((uint32_t)w), (int)rnd((uint32_t)h), 1 + (int)rnd((uint32_t)w), 1 + (int)rnd((uint32_t)h), 0xff000000u | rnd(1 << 24), XC_SLOT_QUADS); softwareLast(&d, had); }
+    if (kind == ODD) {
+      if (rnd(2)) xenos_display_refuse(&d, 12); else drawFill(&d, 1, 1, 3, 3, 0xff010203u, 12);
+      drawFill(&d, 1, 1, 3, 3, 0xff010203u, XC_SLOT_QUADS);              /* a good one after it changes nothing */
+    }
+    if (kind == NOTHING_VISIBLE) {
+      xenos_display_end(&d);
+      xenos_display_init(&d, &hooks, (XenosDisplayMode)mode, 3, 100000);
+      xenos_display_attach(&d, 1);
+      xenos_display_stock(&d, 2);
+      drawFill(&d, 5000, 5000, 3, 3, 0xffffffffu, XC_SLOT_QUADS);
+    }
+    if (kind == GOOD && d.layerCount == 0) { xenos_display_end(&d); continue; }
+    soft = malloc((size_t)w * (size_t)h * 4);
+    gpuWant = malloc((size_t)w * (size_t)h * 4);
+    if (kind == NOTHING_VISIBLE) memcpy(d.picture, d.before, (size_t)w * (size_t)h * 4);
+    memcpy(soft, d.picture, (size_t)w * (size_t)h * 4);
+    if (kind == ODD) soft[0] = d.picture[0] = 0x0badf00du;      /* the software renderer drew what the GPU must not show */
+    memcpy(gpuWant, soft, (size_t)w * (size_t)h * 4);
+    queries = 0;
+    gpuCalls = 0;
+    want = mode == XD_SHOW ? XD_SHOWN_GPU : XD_SHOWN_SOFTWARE;
+    expected = mode == XD_SHOW ? gpuWant : soft;
+    switch (kind) {
+      case GONE: queryWorks = 0; want = XD_SHOWN_NOTHING; break;
+      case CHANGED: shapeNow.sequence++; want = XD_SHOWN_NOTHING; break;
+      case ODD: want = XD_SHOWN_SOFTWARE; expected = soft; break;
+      case GPU_REFUSED: gpuAnswer = XD_GPU_REFUSED; want = XD_SHOWN_SOFTWARE; expected = soft; break;
+      case GPU_LOST: gpuAnswer = XD_GPU_LOST; want = XD_SHOWN_SOFTWARE; expected = soft; break;
+      case NO_DRAW: want = XD_SHOWN_NOTHING; break;
+      case SCREEN_GONE: screenWorks = 0; want = XD_SHOWN_NOTHING; break;
+      case NOTHING_VISIBLE: want = XD_SHOWN_SOFTWARE; expected = soft; break;
+    }
+    if (want != XD_SHOWN_NOTHING) xenos_present(&shapeNow, expected, (uint32_t)w, &(XenosScreen){ screenWant, ROW * 4, SW, SH });
+    shown = xenos_display_flush(&d, &why);
+    {
+      const int anything = memcmp(screenMemory, screenWant, sizeof screenMemory) == 0;
+      XenosScreen probe = { NULL, 0, 0, 0 };
+      (void)probe;
+      /* A shape of which nothing is on the screen shows nothing: what xenos_present copied then is 0 pixels. */
+      if (want != XD_SHOWN_NOTHING && shown == XD_SHOWN_NOTHING) {
+        uint32_t *z = malloc(sizeof screenMemory);
+        memcpy(z, screenWant, sizeof screenMemory);
+        expect(xenos_present(&shapeNow, expected, (uint32_t)w, &(XenosScreen){ z, ROW * 4, SW, SH }) == 0, "nothing was shown although there was something", kind, shown);
+        free(z);
+      } else {
+        expect(shown == want, "what is shown", kind, shown);
+      }
+      expect(anything, "the screen", kind, shown);
+    }
+    switch (kind) {
+      case GOOD: expect(why == (mode == XD_SHOW ? XD_WHY_OK : XD_WHY_CHECK), "why good", why, 0); expect(gpuCalls == 1, "gpu called", gpuCalls, 0); break;
+      case GONE: expect(why == XD_WHY_QUERY && gpuCalls == 0, "why gone", why, gpuCalls); break;
+      case CHANGED: expect(why == XD_WHY_CHANGED && gpuCalls == 0, "why changed", why, gpuCalls); break;
+      case ODD: expect(why == XD_WHY_COMPOSE && gpuCalls == 0, "why odd", why, gpuCalls); break;
+      case GPU_REFUSED: expect(why == XD_WHY_GPU_REFUSED && d.latched == 0, "why refused", why, d.latched); break;
+      case GPU_LOST: expect(why == XD_WHY_GPU_LOST && d.latched == 1, "why lost", why, d.latched); break;
+      case NO_DRAW: expect(why == XD_WHY_NO_DRAWING && queries == 0 && gpuCalls == 0, "why nothing", why, queries); break;
+      case NOTHING_VISIBLE: expect(why == XD_WHY_OK && gpuCalls == 0, "why not visible", why, gpuCalls); break;
+      case SCREEN_GONE: expect(gpuCalls == 1, "the GPU draws", gpuCalls, 0); break;
+    }
+    expect(d.counts.shown[0] + d.counts.shown[1] + d.counts.shown[2] == 1, "shown once", kind, 0);
+    expect(d.counts.why[why] == 1, "why counted", kind, why);
+    expect(d.done == (kind != NO_DRAW), "done", kind, d.done);
+    expect(d.attached == 0 && d.layerCount == 0 && d.drew == 0, "the update is over", kind, 0);
+    if (kind == GPU_LOST) expect(xenos_display_attach(&d, 1) == XD_LATCHED, "the latch holds", 0, 0);
+    /* After a flush, a second one shows nothing again, and drawings without an attach do nothing. */
+    drawFill(&d, 0, 0, 5, 5, 0xffffffffu, XC_SLOT_QUADS);
+    expect(xenos_display_flush(&d, &why) == XD_SHOWN_NOTHING && why == XD_WHY_NO_DRAWING && d.layerCount == 0, "a flush without an update", kind, 0);
+    xenos_display_end(&d);
+    free(soft);
+    free(gpuWant);
+  }
+}
+
+/* A picture that must be left out: drawings after the 64th layer, limits of updates, differences by limit, a wrong GPU. */
+static void rest(void) {
+  XenosDisplay d;
+  XenosShownWhy why;
+  uint32_t i;
+  queryWorks = screenWorks = 1;
+  gpuAnswer = XD_GPU_OK;
+  gpuError = 0;
+  setShape(10, 10, 60, 40, 1);
+  xenos_display_init(&d, &hooks, XD_CHECK, 100, 10000);
+  clearScreen();
+  for (i = 0; i < 65 && i < XC_MAX_LAYERS + 1; i++) {
+    if (i == 0) xenos_display_attach(&d, 1);
+    if (i == 0) xenos_display_stock(&d, 2);
+    drawFill(&d, 1, 1, 5, 5, 0xff0000ffu, XC_SLOT_QUADS);
+  }
+  software(&d);
+  expect(xenos_display_flush(&d, &why) == XD_SHOWN_SOFTWARE && why == XD_WHY_COMPOSE, "more than 64 layers", why, 0);
+  xenos_display_end(&d);
+  /* the limit of updates: done counts only those that drew */
+  xenos_display_init(&d, &hooks, XD_CHECK, 2, 10000);
+  for (i = 0; i < 5; i++) {
+    const XenosAttachReason r = xenos_display_attach(&d, 1);
+    expect(r == (i < 2 ? XD_TAKEN : XD_LIMIT), "the limit of updates", i, r);
+    if (r == XD_TAKEN) { xenos_display_stock(&d, 2); drawFill(&d, 1, 1, 5, 5, 0xff0000ffu, XC_SLOT_QUADS); software(&d); xenos_display_flush(&d, &why); }
+  }
+  expect(d.counts.updates == 5 && d.counts.taken == 2 && d.counts.attach[XD_LIMIT] == 3, "the counts of the limit", d.counts.taken, 0);
+  xenos_display_end(&d);
+  /* A wrong GPU is counted: opaque pixels, outside pixels. */
+  for (i = 0; i < 4; i++) {
+    static const uint32_t offsets[4] = { 0x00030000u, 0x00000300u, 0x00000003u, 0x03000000u };
+    xenos_display_init(&d, &hooks, XD_SHOW, 10, 10000);
+    clearScreen();
+    xenos_display_attach(&d, 1);
+    xenos_display_stock(&d, 2);
+    drawFill(&d, 1, 1, 10, 10, 0xff203040u, XC_SLOT_QUADS);
+    software(&d);
+    gpuError = 1;
+    gpuOffset = offsets[i];
+    expect(xenos_display_flush(&d, &why) == XD_SHOWN_GPU, "shown", i, 0);
+    expect(d.counts.wrongPixels == (i < 3 ? 100u : 0) && d.counts.outside == (i < 3 ? 60u * 40 - 100 : 0), "channels of the comparison", i, d.counts.wrongPixels);
+    expect(screenMemory[(10 + 1) * ROW + 10 + 1] == (0xff203040u ^ offsets[i]), "the GPU's picture is shown", i, (long)screenMemory[11 * ROW + 11]);
+    xenos_display_end(&d);
+  }
+  gpuError = 0;
+  for (i = 0; i < 3; i++) {
+    xenos_display_init(&d, &hooks, XD_SHOW, 10, 10000);
+    xenos_display_attach(&d, 1);
+    xenos_display_stock(&d, 2);
+    drawFill(&d, 1, 1, 10, 10, 0xff203040u, XC_SLOT_QUADS);
+    software(&d);
+    gpuError = i != 0;
+    gpuOffset = i == 1 ? 1 : 2;
+    xenos_display_flush(&d, &why);
+    expect(d.counts.compared == 100, "compared", d.counts.compared, i);
+    expect(d.counts.wrongPixels == (i ? 100u : 0), "wrong pixels", d.counts.wrongPixels, i);
+    expect(d.counts.outside == (i ? 60u * 40 - 100 : 0), "outside", d.counts.outside, i);
+    expect(d.counts.wrongUpdates == (i != 0), "wrong updates", d.counts.wrongUpdates, i);
+    expect(d.counts.differences[0][i == 0 ? 0 : i == 1 ? 1 : 2] == 100, "the histogram", i, 0);
+    xenos_display_end(&d);
+  }
+  gpuError = 0;
+  /* Limits: a fill REPLACE starts anew, a blended one adds. */
+  for (i = 0; i < 3; i++) {
+    XenosGLDVertex v[4];
+    XenosGLDState s;
+    int k, c;
+    xenos_display_init(&d, &hooks, XD_CHECK, 10, 10000);
+    xenos_display_attach(&d, 1);
+    xenos_display_stock(&d, 2);
+    drawFill(&d, 0, 0, 60, 40, 0xff102030u, XC_SLOT_QUADS);
+    plainState(&s);
+    s.blendOn = 1;
+    for (k = 0; k < (int)i; k++) {
+      for (c = 0; c < 4; c++) {
+        v[c].x = c == 1 || c == 2 ? 20.0f : 0.0f; v[c].y = (float)(d.height - (c >= 2 ? 10 : 0)); v[c].w = 1; v[c].s = v[c].t = 0;
+        v[c].color[0] = v[c].color[1] = v[c].color[2] = 0; v[c].color[3] = 1;
+      }
+      xenos_display_draw(&d, XC_SLOT_QUADS, v, 4, &s, NULL);
+    }
+    software(&d);
+    xenos_display_flush(&d, &why);
+    expect(d.counts.differences[0][0] == (i ? 60 * 40 - 200 : 60 * 40), "limit 0", d.counts.differences[0][0], i);
+    if (i) expect(d.counts.differences[i][0] == 200, "limit of the blended ones", d.counts.differences[i][0], i);
+    xenos_display_end(&d);
+  }
+  /* Copies: the texels are taken when the drawing comes, a changed texture afterwards does not matter. */
+  {
+    uint32_t *texels = mmap((void *)0x20000000, 64 * 64 * 4, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANON, -1, 0);
+    uint64_t address = (uint64_t)(uintptr_t)texels;
+    XenosGLDVertex v[4];
+    XenosGLDState s;
+    XenosGLDTexture t;
+    int k, c;
+    expect(address >> 32 == 0, "the texture's address must fit into 32 bits", 0, 0);
+    if (address >> 32 == 0) {
+      xenos_display_init(&d, &hooks, XD_CHECK, 10, 10000);
+      xenos_display_attach(&d, 1);
+      xenos_display_stock(&d, 2);
+      for (k = 0; k < 64 * 64; k++) texels[k] = 0xff000000u | (uint32_t)k;
+      plainState(&s);
+      s.targets[0] = 4;
+      memset(&t, 0, sizeof t);
+      t.internal = 0x8058; t.format = 0x80e1; t.type = 0x8367; t.width = t.height = t.row = 64; t.picture = (uint32_t)address;
+      for (c = 0; c < 4; c++) {
+        v[c].x = c == 1 || c == 2 ? 20.0f : 5.0f; v[c].y = (float)d.height - (c >= 2 ? 16.0f : 6.0f); v[c].w = 1;
+        v[c].s = v[c].x + 1; v[c].t = (float)d.height - v[c].y + 2;
+        for (k = 0; k < 4; k++) v[c].color[k] = 1;
+      }
+      xenos_display_draw(&d, XC_SLOT_QUADS, v, 4, &s, &t);
+      expect(d.layerCount == 1, "a copy", d.layerCount, 0);
+      for (k = 0; k < 3; k++) {           /* faded: 2 for a blended one, 1 for a REPLACE, 0 after a plain one */
+        XenosDisplay e;
+        XenosGLDVertex f[4];
+        XenosGLDState q = s;
+        uint32_t want = k == 0 ? 2 : k == 1 ? 1 : 0;
+        int z;
+        memcpy(f, v, sizeof f);
+        for (c = 0; c < 4; c++) for (z = 0; z < 4; z++) f[c].color[z] = k == 2 ? 1.0f : 100 / 255.0f;
+        q.blendOn = k == 0;
+        xenos_display_init(&e, &hooks, XD_CHECK, 10, 10000);
+        xenos_display_attach(&e, 1);
+        xenos_display_stock(&e, 2);
+        xenos_display_draw(&e, XC_SLOT_QUADS, f, 4, &q, &t);
+        expect(e.layerCount == 1, "a faded copy", e.layerCount, k);
+        memcpy(e.picture, e.before, (size_t)e.width * e.height * 4);
+        paint(e.layers, e.layerCount, e.before, e.width, e.height, e.picture);
+        {
+          XenosShownWhy w2;
+          xenos_display_flush(&e, &w2);
+        }
+        expect(e.counts.differences[want][0] == 15 * 10, "the limit of a faded copy", e.counts.differences[want][0], k);
+        xenos_display_end(&e);
+      }
+      failMalloc = 1;                      /* no memory for the texels: the update is software's */
+      {
+        XenosDisplay e;
+        XenosShownWhy w2;
+        xenos_display_init(&e, &hooks, XD_SHOW, 10, 10000);
+        xenos_display_attach(&e, 1);
+        xenos_display_stock(&e, 2);
+        xenos_display_draw(&e, XC_SLOT_QUADS, v, 4, &s, &t);
+        failMalloc = 0;
+        expect(xenos_display_flush(&e, &w2) == XD_SHOWN_SOFTWARE && w2 == XD_WHY_COMPOSE, "texels without memory", w2, 0);
+        xenos_display_end(&e);
+      }
+      memset(texels, 0, 64 * 64 * 4);
+      expect(d.layers[0].texels[0] == (0xff000000u | (uint32_t)(8 * 64 + 6)), "the texel", (long)d.layers[0].texels[0], 0);
+      expect(d.layers[0].texels[14 * 0 + 3] == (0xff000000u | (uint32_t)(8 * 64 + 9)), "the texel in the row", (long)d.layers[0].texels[3], 0);
+      expect(d.layers[0].texels[15 * 9 + 2] == (0xff000000u | (uint32_t)(17 * 64 + 8)), "the texel in the last row", (long)d.layers[0].texels[137], 0);
+      xenos_display_end(&d);
+    }
+  }
+  /* A new attach forgets an unfinished one. */
+  xenos_display_init(&d, &hooks, XD_CHECK, 10, 10000);
+  xenos_display_attach(&d, 1);
+  xenos_display_stock(&d, 2);
+  drawFill(&d, 0, 0, 5, 5, 0xff0000ffu, XC_SLOT_QUADS);
+  d.picture[0] = 0xff0000ffu;
+  expect(xenos_display_attach(&d, 1) == XD_TAKEN && d.layerCount == 0 && d.drew == 0, "a new attach", d.layerCount, 0);
+  xenos_display_stock(&d, 2);
+  expect(d.picture[0] == 0, "the picture starts black", (long)d.picture[0], 0);
+  xenos_display_end(&d);
+}
+
+int main(int argc, char **argv) {
+  attachReasons();
+  whole(argc > 1 ? (unsigned)atoi(argv[1]) : 4000);
+  rest();
+  printf("test-display: %s (%u checks, %u failures)\n", failures ? "FAIL" : "PASS", checks, failures);
+  return failures != 0;
+}

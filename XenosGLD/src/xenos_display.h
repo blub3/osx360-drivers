@@ -1,0 +1,92 @@
+/*
+ * xenos_display.h
+ * XenosGLD: one update of the screen through a surface drawable (GPU plan step 4.3, g2c): what is taken, which picture is
+ * shown, and what happens when something is missing. No GL and no IOKit here: the query, the GPU and the screen are hooks
+ * (xenos_gld_display.c has Tiger's, test-display.c has stand-ins). Portable C99.
+ *
+ * An update: attach (asks the query client for the shape, gives a picture in ordinary memory), drawings (collected as in
+ * xenos_compose.h while the software renderer draws into that picture), flush (asks the query again; the GPU draws the same
+ * from the picture as it was; the software's or the GPU's picture goes to the screen). Nothing is ever shown of an update
+ * whose shape is gone or has changed by then.
+ */
+#ifndef xenos_display_h
+#define xenos_display_h
+#include "xenos_compose.h"
+#include "xenos_present.h"
+
+typedef enum { XD_REFUSE = 0, XD_CHECK = 1, XD_SHOW = 2 } XenosDisplayMode;
+
+/* Why an attach was refused. Every reason has a name. */
+typedef enum {
+  XD_TAKEN = 0, XD_MODE, XD_LIMIT, XD_PIXELS, XD_QUERY, XD_SCREEN, XD_OFFSCREEN, XD_LATCHED, XD_MEMORY, XD_STOCK, XD_ATTACH_REASONS
+} XenosAttachReason;
+/* What was shown at the flush and why. */
+typedef enum {
+  XD_SHOWN_NOTHING = 0, XD_SHOWN_SOFTWARE, XD_SHOWN_GPU
+} XenosShown;
+typedef enum {
+  XD_WHY_OK = 0, XD_WHY_NO_DRAWING, XD_WHY_QUERY, XD_WHY_CHANGED, XD_WHY_COMPOSE, XD_WHY_GPU_REFUSED, XD_WHY_GPU_LOST, XD_WHY_CHECK, XD_WHY_REASONS
+} XenosShownWhy;
+const char *xenos_attach_name(XenosAttachReason reason);
+const char *xenos_why_name(XenosShownWhy why);
+
+enum { XD_GPU_OK = 0, XD_GPU_REFUSED = 1, XD_GPU_LOST = 2 };
+/* A layer with its texels taken out (copies), as the GPU gets it. texels is rows of (right - left) words, NULL for a fill. */
+typedef struct { XenosComposeLayer layer; uint32_t *texels; } XenosDisplayLayer;
+
+typedef struct {
+  void *context;
+  /* The shape of the surface with this ID now; 1 if there is one, 0 if not (no client, gone, not full). */
+  int (*query)(void *context, uint32_t id, XenosShape *shape);
+  /* Draws the layers over before (width x height, rows of width) and puts the result into out. XD_GPU_*. */
+  int (*gpu)(void *context, const XenosDisplayLayer *layers, uint32_t count, const uint32_t *before, uint32_t width,
+             uint32_t height, uint32_t *out);
+  /* The screen, NULL if it cannot be mapped. */
+  const XenosScreen *(*screen)(void *context);
+} XenosDisplayHooks;
+
+/* The differences of the GPU's picture from the software's, by the allowed limit of the pixel (the owner's rule: 1 for each
+   blended layer, 2 for a faded one, 0 for opaque ones, a faded REPLACE 1). */
+enum { XD_LIMITS = 9, XD_DIFFERENCES = 8 };
+typedef struct {
+  uint32_t updates, taken, shown[3], why[XD_WHY_REASONS], attach[XD_ATTACH_REASONS], wrongPixels, wrongUpdates, outside, compared;
+  uint32_t differences[XD_LIMITS][XD_DIFFERENCES];
+} XenosDisplayCounts;
+
+typedef struct {
+  XenosDisplayHooks hooks;
+  XenosDisplayMode mode;
+  uint32_t limitUpdates, limitPixels;      /* 0 updates: nothing is taken */
+  uint32_t done;                           /* updates flushed */
+  int latched;                             /* the GPU was lost: nothing more is taken */
+  /* The update. */
+  int attached, drew;
+  uint32_t id, tooBig, stockFailed;
+  XenosShape shape;
+  uint32_t width, height;
+  uint32_t *picture, *before, *gpuPicture;
+  uint32_t capacity;                       /* pixels the three pictures hold */
+  void *map;
+  uint32_t mapBytes;
+  XenosCompose compose;
+  XenosDisplayLayer layers[XC_MAX_LAYERS];
+  uint32_t layerCount;
+  XenosDisplayCounts counts;
+} XenosDisplay;
+
+void xenos_display_init(XenosDisplay *d, const XenosDisplayHooks *hooks, XenosDisplayMode mode, uint32_t limitUpdates,
+                        uint32_t limitPixels);
+void xenos_display_end(XenosDisplay *d);
+/* The surface with this ID is to be drawn into. XD_TAKEN: the picture is d->picture, d->width x d->height pixels, and
+   xenos_display_stock must be called with the stock renderer's answer. Anything else: refuse the drawable. */
+XenosAttachReason xenos_display_attach(XenosDisplay *d, uint32_t id);
+/* What the stock renderer answered to the off-screen drawable (0 to 4 is good for GLEngine). 1 if the update goes on. */
+int xenos_display_stock(XenosDisplay *d, uint32_t answer);
+/* A drawing, before the software renderer does it; texels of the texture's rectangle are copied here. */
+void xenos_display_draw(XenosDisplay *d, uint32_t slot, const XenosGLDVertex *v, uint32_t count, const XenosGLDState *s,
+                        const XenosGLDTexture *t);
+/* Like it, for a drawing that is not even looked at (slot not collected, too many vertices). */
+void xenos_display_refuse(XenosDisplay *d, uint32_t slot);
+/* The end of the update (the software renderer has drawn everything). */
+XenosShown xenos_display_flush(XenosDisplay *d, XenosShownWhy *why);
+#endif

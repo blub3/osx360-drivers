@@ -1,0 +1,229 @@
+/*
+ * xenos_display.c: see xenos_display.h.
+ */
+#include "xenos_display.h"
+#include <stdlib.h>
+#include <string.h>
+#include <sys/mman.h>
+#include <unistd.h>
+#ifndef MAP_ANONYMOUS
+#define MAP_ANONYMOUS MAP_ANON
+#endif
+
+const char *xenos_attach_name(XenosAttachReason reason) {
+  static const char *names[XD_ATTACH_REASONS] = {"taken", "mode", "limit of updates", "too many pixels", "no shape", "no screen", "off the screen",
+                                                 "the GPU was lost before", "no memory", "the stock renderer refused"};
+  return (unsigned)reason < XD_ATTACH_REASONS ? names[reason] : "?";
+}
+
+const char *xenos_why_name(XenosShownWhy why) {
+  static const char *names[XD_WHY_REASONS] = {"ok", "no drawing", "the shape is gone", "the shape has changed", "not understood", "the GPU refused", "the GPU was lost", "check mode"};
+  return (unsigned)why < XD_WHY_REASONS ? names[why] : "?";
+}
+
+void xenos_display_init(XenosDisplay *d, const XenosDisplayHooks *hooks, XenosDisplayMode mode, uint32_t limitUpdates,
+                        uint32_t limitPixels) {
+  memset(d, 0, sizeof *d);
+  d->hooks = *hooks;
+  d->mode = mode;
+  d->limitUpdates = limitUpdates;
+  d->limitPixels = limitPixels;
+}
+
+static void dropLayers(XenosDisplay *d) {
+  uint32_t i;
+  for (i = 0; i < d->layerCount; i++) free(d->layers[i].texels);
+  d->layerCount = 0;
+}
+
+void xenos_display_end(XenosDisplay *d) {
+  dropLayers(d);
+  if (d->map) munmap(d->map, d->mapBytes);
+  d->map = NULL;
+  d->picture = d->before = d->gpuPicture = NULL;
+  d->capacity = 0;
+  d->attached = 0;
+}
+
+/* Three pictures of that many pixels, each between pages that nothing may touch. The first page after a picture is out of
+   bounds right behind it when it is as large as it can be; for smaller ones the rest of the last page is a margin. */
+static int makeRoom(XenosDisplay *d, uint32_t pixels) {
+  const uint32_t page = (uint32_t)getpagesize(), size = (pixels * 4 + page - 1) / page * page, each = size + page;
+  uint32_t i;
+  uint8_t *map;
+  if (d->capacity >= pixels && d->map) return 1;
+  if (d->map) munmap(d->map, d->mapBytes);
+  d->map = NULL;
+  d->capacity = 0;
+  d->picture = d->before = d->gpuPicture = NULL;
+  map = mmap(NULL, 3 * each + page, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+  if (map == (uint8_t *)MAP_FAILED) return 0;
+  for (i = 0; i < 4; i++) mprotect(map + i * each, page, PROT_NONE);
+  d->map = map;
+  d->mapBytes = 3 * each + page;
+  d->picture = (uint32_t *)(void *)(map + page + 0 * each);
+  d->before = (uint32_t *)(void *)(map + page + 1 * each);
+  d->gpuPicture = (uint32_t *)(void *)(map + page + 2 * each);
+  d->capacity = pixels;
+  return 1;
+}
+
+static XenosAttachReason decideAttach(XenosDisplay *d, uint32_t id) {
+  const XenosScreen *screen;
+  const XenosRect *b = &d->shape.bounds;
+  uint64_t pixels;
+  if (d->mode == XD_REFUSE) return XD_MODE;
+  if (d->latched) return XD_LATCHED;
+  if (d->done >= d->limitUpdates) return XD_LIMIT;
+  if (!d->hooks.query(d->hooks.context, id, &d->shape)) return XD_QUERY;
+  if (b->w < 1 || b->h < 1) return XD_QUERY;
+  pixels = (uint64_t)(uint32_t)b->w * (uint32_t)b->h;
+  if (pixels > d->limitPixels || b->w > 2048 || b->h > 2048) return XD_PIXELS;
+  screen = d->hooks.screen(d->hooks.context);
+  if (screen == NULL || screen->base == NULL) return XD_SCREEN;
+  if (b->x >= (int32_t)screen->width || b->y >= (int32_t)screen->height || b->x + b->w <= 0 || b->y + b->h <= 0) return XD_OFFSCREEN;
+  if (!makeRoom(d, (uint32_t)pixels)) return XD_MEMORY;
+  return XD_TAKEN;
+}
+
+XenosAttachReason xenos_display_attach(XenosDisplay *d, uint32_t id) {
+  XenosAttachReason reason;
+  dropLayers(d);
+  d->attached = d->drew = 0;
+  reason = decideAttach(d, id);
+  d->counts.attach[reason]++;
+  d->counts.updates++;
+  if (reason != XD_TAKEN) return reason;
+  d->counts.taken++;
+  d->id = id;
+  d->width = (uint32_t)d->shape.bounds.w;
+  d->height = (uint32_t)d->shape.bounds.h;
+  memset(d->picture, 0, (size_t)d->width * d->height * 4);
+  d->tooBig = d->stockFailed = 0;
+  d->attached = 1;
+  return XD_TAKEN;
+}
+
+int xenos_display_stock(XenosDisplay *d, uint32_t answer) {
+  if (!d->attached) return 0;
+  if (answer > 4) {
+    d->attached = 0;
+    d->counts.attach[XD_STOCK]++;
+    return 0;
+  }
+  return 1;
+}
+
+/* The picture as it was before the first drawing of the update: what the software renderer starts from. */
+static void firstDrawing(XenosDisplay *d) {
+  if (d->drew) return;
+  memcpy(d->before, d->picture, (size_t)d->width * d->height * 4);
+  xenos_compose_begin(&d->compose, d->width, d->height);
+  d->drew = 1;
+}
+
+static int takeTexels(XenosDisplayLayer *to, const XenosComposeLayer *l) {
+  const uint32_t w = l->right - l->left, h = l->bottom - l->top;
+  const uint32_t *from = (const uint32_t *)(uintptr_t)l->texture.picture;
+  uint32_t y;
+  to->layer = *l;
+  to->texels = NULL;
+  if (l->kind != XC_COPY) return 1;
+  to->texels = malloc((size_t)w * h * 4);
+  if (to->texels == NULL) return 0;
+  for (y = 0; y < h; y++) memcpy(to->texels + (size_t)y * w, from + (size_t)(l->srcY + y) * l->texture.row + l->srcX, (size_t)w * 4);
+  return 1;
+}
+
+void xenos_display_draw(XenosDisplay *d, uint32_t slot, const XenosGLDVertex *v, uint32_t count, const XenosGLDState *s,
+                        const XenosGLDTexture *t) {
+  uint32_t had;
+  if (!d->attached) return;
+  firstDrawing(d);
+  if (d->compose.reason != XC_OK) return;
+  had = d->compose.count;
+  xenos_compose_draw(&d->compose, slot, v, count, s, t);
+  if (d->compose.reason == XC_OK && d->compose.count == had + 1) {
+    if (d->layerCount < XC_MAX_LAYERS && takeTexels(&d->layers[d->layerCount], &d->compose.layer[had])) d->layerCount++;
+    else d->tooBig = 1;
+  }
+}
+
+void xenos_display_refuse(XenosDisplay *d, uint32_t slot) {
+  if (!d->attached) return;
+  firstDrawing(d);
+  if (d->compose.reason == XC_OK) xenos_compose_draw(&d->compose, slot, NULL, 0, NULL, NULL);
+}
+
+static void compare(XenosDisplay *d) {
+  uint32_t x, y, i, wrong = 0;
+  for (y = 0; y < d->height; y++)
+    for (x = 0; x < d->width; x++) {
+      const uint32_t a = d->gpuPicture[y * d->width + x], b = d->picture[y * d->width + x];
+      uint32_t cover = 0, limit = 0, worst = 0;
+      unsigned shift;
+      for (i = 0; i < d->layerCount; i++) {
+        const XenosComposeLayer *l = &d->layers[i].layer;
+        if (x < l->left || x >= l->right || y < l->top || y >= l->bottom) continue;
+        cover++;
+        if (l->mode == XC_REPLACE) limit = l->fade ? 1 : 0;
+        else limit += l->fade ? 2 : 1;
+      }
+      for (shift = 0; shift < 24; shift += 8) {
+        const int difference = (int)(a >> shift & 255) - (int)(b >> shift & 255);
+        const uint32_t m = (uint32_t)(difference < 0 ? -difference : difference);
+        if (m > worst) worst = m;
+      }
+      if (cover == 0) {
+        if (worst) { d->counts.outside++; wrong++; }
+        continue;
+      }
+      d->counts.compared++;
+      d->counts.differences[limit > XD_LIMITS - 1 ? XD_LIMITS - 1 : limit][worst > XD_DIFFERENCES - 1 ? XD_DIFFERENCES - 1 : worst]++;
+      if (worst > limit) { d->counts.wrongPixels++; wrong++; }
+    }
+  if (wrong) d->counts.wrongUpdates++;
+}
+
+static XenosShown decideFlush(XenosDisplay *d, XenosShownWhy *why, const uint32_t **show) {
+  XenosShape now;
+  int gpu;
+  *show = NULL;
+  if (!d->drew) { *why = XD_WHY_NO_DRAWING; return XD_SHOWN_NOTHING; }
+  /* The shape must still be the one that was attached. */
+  if (!d->hooks.query(d->hooks.context, d->id, &now)) { *why = XD_WHY_QUERY; return XD_SHOWN_NOTHING; }
+  if (now.sequence != d->shape.sequence) { *why = XD_WHY_CHANGED; return XD_SHOWN_NOTHING; }
+  if (d->compose.reason != XC_OK || d->tooBig) { *why = XD_WHY_COMPOSE; *show = d->picture; return XD_SHOWN_SOFTWARE; }
+  if (d->layerCount == 0) { *why = XD_WHY_OK; *show = d->picture; return XD_SHOWN_SOFTWARE; }    /* nothing visible was drawn */
+  gpu = d->hooks.gpu(d->hooks.context, d->layers, d->layerCount, d->before, d->width, d->height, d->gpuPicture);
+  if (gpu != XD_GPU_OK) {
+    if (gpu != XD_GPU_REFUSED) d->latched = 1;
+    *why = gpu == XD_GPU_REFUSED ? XD_WHY_GPU_REFUSED : XD_WHY_GPU_LOST;
+    *show = d->picture;
+    return XD_SHOWN_SOFTWARE;
+  }
+  compare(d);
+  if (d->mode == XD_CHECK) { *why = XD_WHY_CHECK; *show = d->picture; return XD_SHOWN_SOFTWARE; }
+  *why = XD_WHY_OK;
+  *show = d->gpuPicture;
+  return XD_SHOWN_GPU;
+}
+
+XenosShown xenos_display_flush(XenosDisplay *d, XenosShownWhy *why) {
+  const uint32_t *show = NULL;
+  const XenosScreen *screen;
+  XenosShown shown;
+  if (!d->attached) { *why = XD_WHY_NO_DRAWING; return XD_SHOWN_NOTHING; }
+  shown = decideFlush(d, why, &show);
+  if (show) {
+    screen = d->hooks.screen(d->hooks.context);
+    if (screen == NULL || screen->base == NULL || xenos_present(&d->shape, show, d->width, screen) == 0) shown = XD_SHOWN_NOTHING;
+  }
+  if (d->drew) d->done++;
+  d->counts.shown[shown]++;
+  d->counts.why[*why]++;
+  d->drew = 0;
+  d->attached = 0;
+  dropLayers(d);
+  return shown;
+}
