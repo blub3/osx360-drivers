@@ -271,6 +271,18 @@ static uint32_t wrapContext(ARGS) {
 }
 
 static uint32_t wrapDrawable(ARGS) {
+#ifdef XENOS_GLD_HYBRID
+  if (compositorProgram && b == kXenosDrawableSurface) {
+    /* as for the display: it lets go of the old drawable and refuses */
+    uint32_t words[3] = {kXenosDrawableSurface, kXenosDrawableDisplay, 0};
+    uint32_t result = stock[kGLD_gldAttachDrawable](a, kXenosDrawableDisplay, 0, d, e, f, g, h);
+    int saved = errno;
+    words[2] = result;
+    line('H', names[kGLD_gldAttachDrawable], words, 3);
+    errno = saved;
+    return finish(kGLD_gldAttachDrawable, result > kXenosDrawableLastGood ? result : kXenosDrawableRefused);
+  }
+#endif
   return finish(kGLD_gldAttachDrawable, stock[kGLD_gldAttachDrawable](PASS));
 }
 

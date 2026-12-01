@@ -45,7 +45,7 @@ def parse(text, known):
             raise BadLog('line %d: unknown function %s' % (n, f[4]))
         if WORDS[f[0]] is not None and len(words) != WORDS[f[0]]:
             raise BadLog('line %d: %d words' % (n, len(words)))
-        if f[0] == 'H' and (f[4], len(words)) not in (('gldChoosePixelFormat', 3), ('gldGetRendererInfo', 2)):
+        if f[0] == 'H' and (f[4], len(words)) not in (('gldChoosePixelFormat', 3), ('gldGetRendererInfo', 2), ('gldAttachDrawable', 3)):
             raise BadLog('line %d: H line of %s with %d words' % (n, f[4], len(words)))
         if any(w > 0xffffffff for w in words):
             raise BadLog('line %d: word too large' % n)
@@ -72,7 +72,7 @@ def summary(pid, program, limit, entries):
         elif kind == 'A': out.append('attributes ' + ' '.join(str(x) for x in w))
         elif kind == 'F': out.append('%s: format renderer 0x%x flags 0x%x colour 0x%x depth 0x%x stencil 0x%x '
                                      'display mask 0x%x' % (name, w[1], w[2], w[4], w[6], w[7], w[12]))
-        elif kind == 'H': out.append('HYBRID ' + (name + ': %d formats, %d fit, stock result 0x%x' % tuple(w) if name == 'gldChoosePixelFormat' else name + ': video memory %d, now %d bytes' % tuple(w)))
+        elif kind == 'H': out.append('HYBRID ' + (name + ': %d formats, %d fit, stock result 0x%x' % tuple(w) if name == 'gldChoosePixelFormat' else name + ': type 0x%x passed on as 0x%x, stock result 0x%x' % tuple(w) if name == 'gldAttachDrawable' else name + ': video memory %d, now %d bytes' % tuple(w)))
         elif kind == 'E': out.append('STOCK RENDERER NOT USABLE: ' + name)
     for name in sorted(set(calls) | set(counted)):
         out.append('%6d %s%s' % (max(calls.get(name, 0), counted.get(name, 0)), name, ''.join(
@@ -114,6 +114,8 @@ def selftest():
     text = summary(pid, program, limit, entries)
     hybrid = parse(good.replace('N 7 12 a0 gldFlush 900', 'H 7 12 a0 gldChoosePixelFormat 3 1 0'), known)
     expect('HYBRID gldChoosePixelFormat: 3 formats, 1 fit, stock result 0x0' in summary(*hybrid), 'hybrid line')
+    hybrid = parse(good.replace('N 7 12 a0 gldFlush 900', 'H 7 12 a0 gldAttachDrawable 50 36 2715'), known)
+    expect('HYBRID gldAttachDrawable: type 0x50 passed on as 0x36, stock result 0x2715' in summary(*hybrid), 'hybrid drawable line')
     expect('version 2.4.11, renderer 0x200' in text and '  2304 gldFlush' in text and 'result 0x1 x1' in text, text)
     for what, old, new in (
             ('cut off', good, good[:-1]), ('empty', good, ''), ('header', 'XGLD 1', 'XGLD 2'),
@@ -124,6 +126,7 @@ def selftest():
             ('size', 'b 200', 'b 200000000'), ('short', 'N 7 12 a0 gldFlush 900', 'N 7 12'),
             ('error', 'N 7 12 a0 gldFlush 900', 'E 7 12 a0 something'),
             ('hybrid', 'N 7 12 a0 gldFlush 900', 'H 7 12 a0 gldFlush 1 2'),
+            ('hybrid words', 'N 7 12 a0 gldFlush 900', 'H 7 12 a0 gldAttachDrawable 1 2'),
             ('hybrid words', 'N 7 12 a0 gldFlush 900', 'H 7 12 a0 gldChoosePixelFormat 1 2')):
         bad = good.replace(old, new, 1)
         try: parse(bad, known); expect(False, 'accepted: ' + what)

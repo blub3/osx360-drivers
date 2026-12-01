@@ -15,6 +15,11 @@ enum {
   kXenosHybridNodes = 16                 /* formats looked at */
 };
 
+/* Drawable types (gldAttachDrawable), and the stock renderer's answer to the display. In WindowServer it must never
+   get a surface: it would ask WindowServer, from inside WindowServer, for the surface's bounds (plan step 4.4). */
+enum { kXenosDrawableDisplay = 0x36, kXenosDrawableSurface = 0x50, kXenosDrawableRefused = 0x2715,
+       kXenosDrawableLastGood = 3 };     /* 0 to 3: attached, or detached */
+
 /* What the stock renderer is asked instead: an off-screen format with 32 bit colour, 8 bit alpha and no auxiliary
    buffers (7 0: CoreGraphics wants 0 at +0x22, the stock renderer puts 4 there if nothing asks). Attribute
    4 is what its chooser insists on; CoreGraphics' list lacks it. */

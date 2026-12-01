@@ -17,6 +17,7 @@
 extern uint32_t gldInitializeLibrary(uint32_t, uint32_t, uint32_t, uint32_t, uint32_t);
 extern uint32_t gldChoosePixelFormat(uint32_t, uint32_t);
 extern uint32_t gldGetRendererInfo(uint32_t, uint32_t);
+extern uint32_t gldAttachDrawable(uint32_t, uint32_t, uint32_t, uint32_t, uint32_t, uint32_t, uint32_t, uint32_t);
 
 typedef struct { uint32_t index, sp, lr, pad, gpr[8]; } Record;   /* start of fake_record */
 
@@ -113,6 +114,31 @@ static void pure(void) {
   }
 }
 
+/* Every drawable type passes as it is, except a surface in WindowServer: that one becomes the display, refused. */
+static void drawables(int allowed) {
+  static const uint32_t types[] = {0, 1, 0x35, 0x36, 0x37, 0x4f, 0x50, 0x51, 0x150, 0x10050, 0x80000050U, 0xffffffffU};
+  static const uint32_t answers[] = {0, 1, 2, 3, 4, 0x2715, 0x271a, 0xffffffffU};
+  uint32_t t, r, i;
+  for (t = 0; t < sizeof types / sizeof *types; t++)
+    for (r = 0; r < sizeof answers / sizeof *answers; r++) {
+      const int ours = allowed && types[t] == 0x50;
+      const uint32_t before = counts[kGLD_gldAttachDrawable];
+      uint32_t got;
+      result(kGLD_gldAttachDrawable, answers[r]);
+      errno = 4321;
+      got = gldAttachDrawable(0x1001, types[t], 0x1003, 0x1004, 0x1005, 0x1006, 0x1007, 0x1008);
+      check(errno == 4321, "drawable: errno", types[t]);
+      check(record->index == kGLD_gldAttachDrawable, "drawable: index", record->index);
+      check(counts[kGLD_gldAttachDrawable] - before == 1, "drawable: one call", types[t]);
+      check(record->gpr[0] == 0x1001, "drawable: context", types[t]);
+      check(record->gpr[1] == (ours ? 0x36 : types[t]), "drawable: type passed on", types[t]);
+      check(record->gpr[2] == (ours ? 0 : 0x1003), "drawable: parameters", types[t]);
+      for (i = 3; i < 8; i++)
+        check(record->gpr[i] == 0x1001 + i, "drawable: other arguments", i);
+      check(got == (ours && answers[r] <= 3 ? 0x2715 : answers[r]), "drawable: result", got);
+    }
+}
+
 static void run(int allowed) {
   XenosGLDPixelFormat good = node(0, 0x45d, 0x8000, 1, 1, 0);
   XenosGLDPixelFormat bad = node(0, 0x45d, 0x800, 0x400, 1, 0);
@@ -187,6 +213,7 @@ int main(int argc, char **argv) {
   resultBase = (volatile uint32_t *)dlsym(library, "fake_result");
   pure();
   run(allowed);
+  drawables(allowed);
   printf("%s hybrid %s: %u checks, %u failures\n", failures ? "FAIL" : "PASS", argv[1], checks, failures);
   return failures != 0;
 }
