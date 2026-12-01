@@ -52,7 +52,7 @@ States: `open`, `in progress`, `done`, `failed`, `skipped`. "By" is Claude or Ch
 | 4.1 GLD interface (logging GLD) | done | Claude | | 4.1a and 4.1b pass: the logging GLD (`XenosGLD/`) in a test program on the Xbox, through `GL_RESOURCES` and through an accelerator published by the hand-loaded kext `XenosAccel`, 21 of 21 runs each with pictures equal to Apple's renderer (4.1b marked done by the owner, 2026-11-30); 4.1c: WindowServer loads it at a transition request (A3, A4 pass, the screen confirmed normal by the owner); marked done by the owner ("Yes, plan 4.2", 2026-11-30) |
 | 4.2 Hybrid GLD, Quartz Extreme switch | open (planned) | Claude | | parts 4.2a to 4.2e below; 4.2a and 4.2b pass (a GL context in WindowServer, the screen confirmed normal by the owner); the 8 MiB framebuffer is the next obstacle |
 | 4.3 Compositor operations on the GPU | open | | | |
-| 4.4 IOAccelSurface for app GL windows | open (first part, WindowServer's own surface, planned: s1 to s4 below, s1 to s3 pass, the screen confirmed normal by the owner, s4a passes; moved before d5 and 4.2e) | Claude | | |
+| 4.4 IOAccelSurface for app GL windows | open (first part, WindowServer's own surface, planned: s1 to s4 below, s1 to s4a pass, the screen confirmed normal by the owner; moved before d5 and 4.2e) | Claude | | |
 | 4.5 Quartz Extreme pass (milestone 7) | open | | | |
 | 5.1 Fixed-function shaders | open | | | |
 | 5.2 Vertex data | open | | | |
@@ -69,7 +69,7 @@ States: `open`, `in progress`, `done`, `failed`, `skipped`. "By" is Claude or Ch
 
 Newest first.
 
-- 2026-12-01, Claude: step 4.4, part s4a (the owner's "Yes, run s4a", 18:06:08 to about 18:07:20, same boot as s3, `XenosAccel` `46509d6a…`, hybrid `fc4ea470…`, plug-in `9ebd1890…`, `window-check` `25f1c74b…`, kext XenosGPU `b4ce3dfc`): **pass. WindowServer makes its GL context at its start from ordinary screen updates, and Quartz Extreme is reported on for the session.** The owner's look at the screen is open.
+- 2026-12-01, Claude: step 4.4, part s4a (the owner's "Yes, run s4a", 18:06:08 to about 18:07:20, same boot as s3, `XenosAccel` `46509d6a…`, hybrid `fc4ea470…`, plug-in `9ebd1890…`, `window-check` `25f1c74b…`, kext XenosGPU `b4ce3dfc`): **pass. WindowServer makes its GL context at its start from ordinary screen updates, and Quartz Extreme is reported on for the session.** Asked whether the screen was normal from 18:06 to 18:07 (the run, both GUI restarts), the owner answered "Yes, normal" (2026-12-01).
   - **Measured:** "[1236] Accel caps: 00000001" in the second the surface was opened (18:06:31); the GLD's log (55 lines) is as in 4.2b in every fact: one compositor format asked, 1 of 3 fits, 33,554,432 bytes, one context with result 0, 1 shared, 32 textures, 2 programs, 1 vertex array, **no drawable**, no error line, and no transition request was made. After the 20 s watch and the window check: state 7 at 1, `CGDisplayUsesOpenGLAcceleration` on (13 and 15 at 0).
   - **Surface:** one client (ID 1, mode `0x24`), 66 shapes, all refused, opened 1, closed 1. No second surface was asked for: the backing stores as textures that I had warned of did not show up.
   - **The picture keeps changing:** `window-check` as expected before anything was published and with GL on (7,344 of 7,344 pixels, 0 outside). WindowServer 1236 the same, 7 crash logs as before, no panic log.
