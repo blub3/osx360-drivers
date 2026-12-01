@@ -58,9 +58,11 @@ int main(int argc, char **argv) {
   alarm(60);
   if (IOAccelFindAccelerator(CGDisplayIOServicePort(CGMainDisplayID()), &accelerator, &index) || !accelerator) { printf("ERROR no accelerator\n"); return 2; }
   if (!strcmp(argv[1], "--child")) {            /* another task: it may not ask for the surface of its parent */
+    /* argument: the answer that is expected: exclusive while the parent holds the one query client, else not permitted */
+    const uint32_t want = argc > 2 && !strcmp(argv[2], "exclusive") ? EXCLUSIVE : NOT_PERMITTED;
     kern_return_t kr = openQuery(accelerator, &query);
     printf("child: open 0x%x\n", kr);
-    return kr == (kern_return_t)NOT_PERMITTED ? 0 : 1;
+    return (uint32_t)kr == want ? 0 : 1;
   }
   (void)good;
   expect("open without a surface", (uint32_t)openQuery(accelerator, &query), NOT_PERMITTED);
@@ -107,9 +109,16 @@ int main(int argc, char **argv) {
   {
     char command[300];
     int status;
+    snprintf(command, sizeof command, "%s --child exclusive", argv[0]);
+    status = system(command);
+    expect("another task, while this one asks", (uint32_t)(WIFEXITED(status) ? WEXITSTATUS(status) : 99), 0);
+    expect("query closed", (uint32_t)IOServiceClose(query), 0);
     snprintf(command, sizeof command, "%s --child", argv[0]);
     status = system(command);
-    expect("another task", (uint32_t)(WIFEXITED(status) ? WEXITSTATUS(status) : 99), 0);
+    expect("another task, while nobody asks", (uint32_t)(WIFEXITED(status) ? WEXITSTATUS(status) : 99), 0);
+    expect("open again", (uint32_t)openQuery(accelerator, &query), 0);
+    size = sizeof out;
+    expect("and the answer again", (uint32_t)ask(query, 1, out, &size), 0);
   }
   expect("surface closed", (uint32_t)IOAccelDestroySurface(surface), 0);
   size = sizeof out;
