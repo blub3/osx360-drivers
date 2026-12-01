@@ -1,0 +1,315 @@
+/*
+ * test-compose: host test of xenos_compose.c (GPU plan step 4.3, g1c). Random updates as the compositor draws them, seen
+ * twice: as GL would draw them (an own pixel loop in doubles that knows only vertices and state) and as the layers that
+ * xenos_compose says (with libxenos' own CPU reference). Then every kind of drawing that must be refused, with its reason.
+ *   gcc -std=c99 -Wall -I XenosGLD/src -I libxenos -o test-compose XenosGLD/test/test-compose.c XenosGLD/src/xenos_compose.c \
+ *       libxenos/xenos_2d.c libxenos/xenos_2d_probe.c libxenos/xenos_cmd.c libxenos/xenos_state.c libxenos/xenos_shader.c \
+ *       libxenos/xenos_vertex_tests.c libxenos/xenos_edram.c XenosGPU/src/XenosCommandCheck.c -lm  (with -I XenosGPU/src)
+ */
+#include "xenos_compose.h"
+#include "xenos_2d.h"
+#include <math.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+enum { W = 90, H = 60, TW = 70, TH = 50, ROW = 75, QUADS = 6 };
+static uint32_t texels[ROW * TH], gl[W * H], mine[W * H];
+static unsigned checks, failures;
+static uint32_t state32 = 77;
+static unsigned compared;
+
+static uint32_t rnd(uint32_t limit) {
+  state32 = state32 * 1664525u + 1013904223u;
+  return (state32 >> 8) % limit;
+}
+
+static void expect(int ok, const char *what, unsigned a, unsigned b) {
+  checks++;
+  if (!ok) {
+    if (failures++ < 15) printf("FAIL: %s (%u, %u)\n", what, a, b);
+  }
+}
+
+typedef struct { uint32_t slot; XenosGLDVertex v[4]; XenosGLDState s; XenosGLDTexture t; int textured; } Draw;
+static const uint32_t kSetA[XGS_S_ENV_WORDS] = { 0x85700000, 0x21002100, 0x85781702, 0x85768578, 0x17028576, 0x03000300, 0x03020302,
+                                                 0x03020302, 0x3f800000, 0x3f800000 };
+
+static void plainState(XenosGLDState *s) {
+  memset(s, 0, sizeof *s);
+  s->colorMask = 15;
+  s->shade = 0x1d01;
+  s->polygonFront = s->polygonBack = 0x1b02;
+  s->srcRGB = s->srcA = 1;
+  s->dstRGB = s->dstA = 0x303;
+  s->env[0] = 0x21000000;
+}
+
+/* A random drawing that must be accepted. */
+static void makeDraw(Draw *d) {
+  const int w = 1 + (int)rnd(45), h = 1 + (int)rnd(35), x = (int)rnd(W + 20) - 10, y = (int)rnd(H + 20) - 10, flip = (int)rnd(2);
+  const int kind = (int)rnd(4);
+  int x0, x1, y0, y1, i, s, t;
+  memset(d, 0, sizeof *d);
+  plainState(&d->s);
+  d->slot = rnd(3) == 0 ? XC_SLOT_POLYGON : rnd(2) ? XC_SLOT_QUADS : XC_SLOT_POINTERS;
+  d->textured = kind != 0;
+  x0 = x; x1 = x + w; y0 = y; y1 = y + h;
+  s = (int)rnd(20); t = (int)rnd(12);
+  if (d->textured) {                     /* the whole visible part must lie in the texture */
+    if (w + s > TW) s = TW - w < 0 ? 0 : TW - w;
+    if (h + t > TH) t = TH - h < 0 ? 0 : TH - h;
+    d->s.targets[0] = 4;
+    d->t.internal = 0x8058; d->t.format = 0x80e1; d->t.type = 0x8367; d->t.picture = 0x1000; d->t.name = 3;
+    d->t.width = TW; d->t.height = TH; d->t.row = ROW;
+    if (rnd(2)) memcpy(d->s.env, kSetA, sizeof kSetA);
+  }
+  for (i = 0; i < 4; i++) {
+    const int cx = i == 0 || i == 3 ? x0 : x1, cy = i < 2 ? (flip ? y1 : y0) : (flip ? y0 : y1);
+    const float jitter = ((int)rnd(5) - 2) * 0.001f;
+    d->v[i].x = (float)cx + jitter;
+    d->v[i].y = (float)(H - cy) + jitter;
+    d->v[i].w = 1;
+    d->v[i].s = (float)(s + cx - x0);
+    d->v[i].t = (float)(t + cy - y0);
+  }
+  if (d->textured) {
+    const uint32_t alpha = rnd(3) ? 255 : rnd(256);
+    for (i = 0; i < 4; i++) for (int k = 0; k < 4; k++) d->v[i].color[k] = alpha / 255.0f;
+    d->s.blendOn = rnd(3) != 0;
+  } else {
+    uint32_t c[4];
+    for (int k = 0; k < 4; k++) c[k] = rnd(256);
+    d->s.blendOn = rnd(3) != 0;
+    if (d->s.blendOn) { if (rnd(2)) d->s.srcRGB = d->s.srcA = 0x302; else for (int k = 0; k < 3; k++) c[k] = c[k] * c[3] / 255; }
+    for (i = 0; i < 4; i++) for (int k = 0; k < 4; k++) d->v[i].color[k] = c[k] / 255.0f;
+  }
+  if (rnd(3) == 0) {
+    d->s.scissorOn = 1;
+    d->s.scissorX = rnd(W); d->s.scissorY = rnd(H); d->s.scissorW = rnd(W); d->s.scissorH = rnd(H);
+  }
+}
+
+/* As GL: every pixel whose centre is inside the corners; texel by the interpolated coordinate. */
+static void glDraw(const Draw *d) {
+  double minX = 1e9, maxX = -1e9, minY = 1e9, maxY = -1e9;
+  int low = 0, i;
+  for (i = 0; i < 4; i++) {
+    minX = fmin(minX, d->v[i].x); maxX = fmax(maxX, d->v[i].x);
+    minY = fmin(minY, d->v[i].y); maxY = fmax(maxY, d->v[i].y);
+    if (d->v[i].x < d->v[low].x + 0.5 && d->v[i].y < d->v[low].y + 0.5) low = i;       /* the corner with the smallest x and y */
+  }
+  for (int py = 0; py < H; py++)
+    for (int px = 0; px < W; px++) {
+      const double wx = px + 0.5, wy = H - py - 0.5;
+      double src[4], alpha;
+      uint32_t *pixel = &gl[py * W + px], out;
+      if (wx < minX || wx > maxX || wy < minY || wy > maxY) continue;
+      if (d->s.scissorOn && (wx < d->s.scissorX || wx >= d->s.scissorX + d->s.scissorW || wy < d->s.scissorY || wy >= d->s.scissorY + d->s.scissorH)) continue;
+      for (i = 0; i < 4; i++) src[i] = d->v[0].color[i];
+      if (d->textured) {
+        const int s = (int)floor(d->v[low].s + (wx - d->v[low].x)), t = (int)floor(d->v[low].t - (wy - d->v[low].y));
+        const uint32_t texel = texels[t * ROW + s];
+        const double m[4] = { (texel >> 16 & 255) / 255.0, (texel >> 8 & 255) / 255.0, (texel & 255) / 255.0, (texel >> 24) / 255.0 };
+        for (i = 0; i < 4; i++) src[i] *= m[i];
+      }
+      alpha = src[3];
+      out = *pixel & 0xff000000u;
+      for (i = 0; i < 3; i++) {
+        const unsigned shift = 16 - 8 * i;
+        const double was = (*pixel >> shift & 255) / 255.0;
+        double value = src[i];
+        if (d->s.blendOn) value = value * (d->s.srcRGB == 0x302 ? alpha : 1) + was * (1 - alpha);
+        if (value > 1) value = 1;
+        out |= (uint32_t)(value * 255 + 0.5) << shift;
+      }
+      *pixel = out;
+    }
+}
+
+static void layersDraw(const XenosCompose *c) {
+  for (uint32_t n = 0; n < c->count; n++) {
+    const XenosComposeLayer *l = &c->layer[n];
+    Xenos2DOp op;
+    memset(&op, 0, sizeof op);
+    op.kind = l->kind == XC_FILL ? XENOS_2D_FILL : XENOS_2D_COPY;
+    op.mode = (Xenos2DMode)l->mode;
+    op.color = l->color;
+    op.fade = l->fade;
+    for (uint32_t y = l->top; y < l->bottom; y++)
+      for (uint32_t x = l->left; x < l->right; x++) {
+        const uint32_t source = l->kind == XC_COPY ? texels[(l->srcY + y - l->top) * ROW + l->srcX + x - l->left] : 0;
+        mine[y * W + x] = xenos_2d_reference(&op, source, mine[y * W + x]);
+      }
+  }
+}
+
+static void update(unsigned seed) {
+  XenosCompose c;
+  Draw d[QUADS];
+  unsigned n = 1 + rnd(QUADS), worst = 0, limit = 0, i;
+  for (i = 0; i < ROW * TH; i++) {                      /* premultiplied */
+    const uint32_t a = rnd(4) ? 255 : rnd(256);
+    texels[i] = a << 24 | rnd(a + 1) << 16 | rnd(a + 1) << 8 | rnd(a + 1);
+  }
+  for (i = 0; i < W * H; i++) gl[i] = mine[i] = state32 = state32 * 1664525u + 1013904223u;
+  xenos_compose_begin(&c, W, H);
+  for (i = 0; i < n; i++) {
+    XenosComposeReason r;
+    makeDraw(&d[i]);
+    r = xenos_compose_draw(&c, d[i].slot, d[i].v, 4, &d[i].s, d[i].textured ? &d[i].t : NULL);
+    if (r == XC_TEXTURE_SIZE) { state32 ^= 0x5555; return; }          /* the visible part left the texture: rare, refused */
+    expect(r == XC_OK, xenos_compose_name(r), seed, i);
+    if (r != XC_OK) return;
+    if (c.count) limit = 1;
+    glDraw(&d[i]);
+  }
+  compared++;
+  layersDraw(&c);
+  for (i = 0; i < c.count; i++) if (c.layer[i].fade && c.layer[i].mode != XC_REPLACE) limit = 2;
+  for (i = 0; i < W * H; i++)
+    for (unsigned shift = 0; shift < 24; shift += 8) {
+      int delta = abs((int)(gl[i] >> shift & 255) - (int)(mine[i] >> shift & 255));
+      if ((unsigned)delta > worst) worst = delta;
+    }
+  /* Rounding adds up over layers: one step each. */
+  expect(worst <= limit * (c.count ? c.count : 1), "the picture differs", seed, worst);
+  for (i = 0; i < c.count; i++) {
+    const XenosComposeLayer *l = &c.layer[i];
+    expect(l->left < l->right && l->top < l->bottom && l->right <= W && l->bottom <= H, "a layer outside the picture", seed, i);
+    if (l->kind == XC_COPY) expect(l->srcX + (l->right - l->left) <= TW && l->srcY + (l->bottom - l->top) <= TH, "a source outside the texture", seed, i);
+  }
+}
+
+/* One layer alone, opaque: exactly the picture. */
+static void exact(void) {
+  for (unsigned n = 0; n < 400; n++) {
+    XenosCompose c;
+    Draw d;
+    unsigned worst = 0;
+    for (unsigned i = 0; i < ROW * TH; i++) texels[i] = 0xff000000u | (rnd(1 << 12) << 12 | rnd(1 << 12));
+    for (unsigned i = 0; i < W * H; i++) gl[i] = mine[i] = rnd(1 << 24);
+    makeDraw(&d);
+    d.s.blendOn = 0;
+    if (d.textured) for (int i = 0; i < 4; i++) for (int k = 0; k < 4; k++) d.v[i].color[k] = 1;
+    xenos_compose_begin(&c, W, H);
+    if (xenos_compose_draw(&c, d.slot, d.v, 4, &d.s, d.textured ? &d.t : NULL) != XC_OK) continue;
+    glDraw(&d);
+    layersDraw(&c);
+    for (unsigned i = 0; i < W * H; i++) if ((gl[i] ^ mine[i]) & 0xffffff) worst++;
+    expect(worst == 0, "an opaque layer is not exact", n, worst);
+  }
+}
+
+static void refusals(void) {
+  static unsigned hit[XC_REASONS];
+  unsigned n, i;
+  for (n = 0; n < 4000; n++) {
+    Draw d;
+    XenosCompose c;
+    XenosComposeReason want = XC_OK, got;
+    const XenosGLDTexture *t;
+    uint32_t count = 4;
+    const unsigned which = n % 38;
+    do makeDraw(&d); while (((which >= 15 && which <= 27) || (which >= 31 && which <= 34)) && !d.textured);
+    d.s.scissorOn = 0;
+    for (i = 0; i < 4; i++) if (d.textured) { d.v[i].color[0] = d.v[i].color[1] = d.v[i].color[2] = d.v[i].color[3] = 1; }
+    if (d.textured) {                    /* fully visible and inside the texture */
+      const float xs[4] = { 2, 30, 30, 2 }, ys[4] = { 5, 5, 25, 25 };
+      for (i = 0; i < 4; i++) { d.v[i].x = xs[i]; d.v[i].y = (float)H - ys[i]; d.v[i].s = xs[i] + 3; d.v[i].t = ys[i] + 4; }
+    } else {
+      const float xs[4] = { 2, 30, 30, 2 }, ys[4] = { 5, 5, 25, 25 };
+      for (i = 0; i < 4; i++) { d.v[i].x = xs[i]; d.v[i].y = (float)H - ys[i]; }
+    }
+    t = d.textured ? &d.t : NULL;
+    switch (which) {
+      case 0: d.slot = rnd(2) ? 12 : 13; want = XC_SLOT; break;
+      case 1: d.slot = 1; want = XC_SLOT; break;
+      case 2: count = 3 + 2 * rnd(2); want = XC_VERTICES; break;
+      case 3: d.v[rnd(4)].w = 1.5f; want = XC_W; break;
+      case 4: d.v[1].x += 0.5f; want = XC_PIXELS; break;
+      case 5: d.v[2].y += 0.25f; want = XC_PIXELS; break;
+      case 6: d.v[1].x += 3; d.v[1].s += 3; want = XC_SHAPE; break;
+      case 7: d.v[1].y += 4; d.v[1].t -= 4; want = XC_SHAPE; break;
+      case 8: d.v[2].color[rnd(4)] += 0.1f; want = XC_COLOR; break;
+      case 9: for (i = 0; i < 4; i++) for (int k = 0; k < 4; k++) d.v[i].color[k] = 0.5f; want = XC_COLOR; break;
+      case 10: d.s.alphaTest = 1; want = XC_TESTS; break;
+      case 11: if (rnd(2)) d.s.depthTest = 1; else d.s.fog = 1; want = XC_TESTS; break;
+      case 12: if (rnd(2)) d.s.stencilTest = 1; else d.s.logicOp = 1; want = XC_TESTS; break;
+      case 13: d.s.colorMask = 7 + 2 * rnd(2); if (d.s.colorMask == 9) d.s.colorMask = 11; if ((d.s.colorMask & 14) == 14) d.s.colorMask = 12; want = XC_MASK; break;
+      case 14: if (rnd(2)) d.s.polygonFront = 0x1b01; else d.s.polygonBack = 0x1b00; want = XC_POLYGON; break;
+      case 15: d.s.targets[0] = 2; want = XC_TARGET; break;
+      case 16: d.s.env[0] = rnd(2) ? 0x1e010000 : 0x0be20000; want = XC_ENVIRONMENT; break;
+      case 17: memcpy(d.s.env, kSetA, sizeof kSetA); d.s.env[1 + rnd(9)] ^= 0x00010001; want = XC_ENVIRONMENT; break;
+      case 18: memcpy(d.s.env, kSetA, sizeof kSetA); d.s.env[4] = 0x85768576; want = XC_ENVIRONMENT; break;
+      case 19: t = NULL; want = XC_TEXTURE_MISSING; break;
+      case 20: if (rnd(3) == 0) d.t.internal = 0x8051; else if (rnd(2)) d.t.format = 0x1908; else d.t.type = 0x1401; want = XC_TEXTURE_FORMAT; break;
+      case 21: if (rnd(2)) d.t.row = TW - 1; else d.t.picture = 0; want = XC_TEXTURE_SIZE; break;
+      case 22: d.v[rnd(4)].s += 1; want = XC_TEXTURE_COORDINATES; break;
+      case 23: d.v[rnd(4)].t += 0.3f; want = XC_TEXTURE_COORDINATES; break;
+      case 24: d.t.width = 20; d.t.row = 75; want = XC_TEXTURE_SIZE; break;
+      case 25: for (i = 0; i < 4; i++) d.v[i].color[0] = 0.4f; want = XC_COLOR; break;
+      case 26: d.s.targets[1] = 4; want = XC_UNIT1; break;
+      case 27: for (i = 0; i < 4; i++) d.v[i].t = 2 * d.v[i].t; want = XC_TEXTURE_COORDINATES; break;
+      case 28: d.s.blendOn = 1; d.s.dstRGB = 1; want = XC_BLEND; break;
+      case 29: d.s.blendOn = 1; d.s.srcRGB = d.s.srcA = 0x306; want = XC_BLEND; break;
+      case 31: for (i = 0; i < 4; i++) d.v[i].s -= 8; want = XC_TEXTURE_SIZE; break;          /* left of the texture */
+      case 32: for (i = 0; i < 4; i++) d.v[i].t -= 12; want = XC_TEXTURE_SIZE; break;         /* above it */
+      case 33: d.t.height = 20; want = XC_TEXTURE_SIZE; break;                                  /* below it */
+      case 34: d.s.blendOn = 1; d.s.srcRGB = d.s.srcA = 0x302; d.s.dstRGB = d.s.dstA = 0x303; want = XC_BLEND; break;
+      case 35: d.s.blendOn = 1; d.s.srcRGB = 1; d.s.srcA = 0x302; d.s.dstRGB = d.s.dstA = 0x303; want = XC_BLEND; break;
+      case 36: d.s.blendOn = 1; d.s.srcRGB = d.s.srcA = 1; d.s.dstRGB = 0x303; d.s.dstA = 0x301; want = XC_BLEND; break;
+      case 37: d.s.blendOn = 1; d.s.srcRGB = d.s.srcA = 1; d.s.dstRGB = d.s.dstA = 1; want = XC_BLEND; break;
+      case 30: d.s.shade = 0; want = XC_SHADE; break;
+    }
+    if (which == 34 && d.textured == 0) continue;
+    if (which == 28) { d.s.srcRGB = d.s.srcA = 1; d.s.dstRGB = 1; d.s.dstA = 0x303; }
+    if (which >= 8 && which <= 9 && d.textured == 0 && which == 9) { /* a fill of 0.5: 127.5 of 255 is no level */ }
+    xenos_compose_begin(&c, W, H);
+    got = xenos_compose_draw(&c, d.slot, d.v, count, &d.s, t);
+    expect(got == want, xenos_compose_name(got), which, got);
+    expect(c.reason == want && c.count == 0 && c.refusedAt == 1, "the update is not refused as a whole", which, c.count);
+    hit[want]++;
+    if (want != XC_OK) {                 /* it stays refused, and a good drawing after it changes nothing */
+      makeDraw(&d);
+      got = xenos_compose_draw(&c, XC_SLOT_QUADS, d.v, 4, &d.s, NULL);
+      expect(got == want && c.count == 0 && c.refusedAt == 1 && c.drawn == 2, "a refused update is taken again", which, got);
+    }
+  }
+  for (i = 1; i < XC_REASONS; i++) if (i != XC_TOO_MANY && i != XC_AREA) expect(hit[i] != 0, "a reason never happened", i, 0);
+  {                                      /* 65 layers */
+    XenosCompose c;
+    Draw d;
+    int full = 0;
+    xenos_compose_begin(&c, W, H);
+    memset(&d, 0, sizeof d);
+    plainState(&d.s);
+    for (i = 0; i < 4; i++) { d.v[i].x = i == 0 || i == 3 ? 1.0f : 5.0f; d.v[i].y = i < 2 ? 5.0f : 1.0f; d.v[i].w = 1; }
+    for (n = 0; n < XC_MAX_LAYERS; n++) full += xenos_compose_draw(&c, XC_SLOT_QUADS, d.v, 4, &d.s, NULL) == XC_OK;
+    expect(full == XC_MAX_LAYERS && c.count == XC_MAX_LAYERS, "64 layers", full, c.count);
+    expect(xenos_compose_draw(&c, XC_SLOT_QUADS, d.v, 4, &d.s, NULL) == XC_TOO_MANY && c.count == 0, "65 layers", 0, 0);
+    xenos_compose_begin(&c, W, H);
+    d.s.scissorOn = 1; d.s.scissorX = 70000; d.s.scissorW = 5;
+    expect(xenos_compose_draw(&c, XC_SLOT_QUADS, d.v, 4, &d.s, NULL) == XC_AREA, "a scissor that is not one", 0, 0);
+    /* Nothing visible is fine and gives no layer; a rectangle without area, too. */
+    xenos_compose_begin(&c, W, H);
+    d.s.scissorX = 80; d.s.scissorW = 5; d.s.scissorH = 5;
+    expect(xenos_compose_draw(&c, XC_SLOT_QUADS, d.v, 4, &d.s, NULL) == XC_OK && c.count == 0 && c.reason == XC_OK, "nothing visible", 0, 0);
+    d.s.scissorOn = 0;
+    d.v[1].x = d.v[2].x = 1;
+    d.s.blendOn = 1; d.s.dstRGB = 1;    /* a state that would be refused; GL draws nothing of it all the same */
+    expect(xenos_compose_draw(&c, XC_SLOT_QUADS, d.v, 4, &d.s, NULL) == XC_OK && c.count == 0, "no area", 0, 0);
+  }
+  for (i = 0; i < XC_REASONS; i++) expect(xenos_compose_name((XenosComposeReason)i)[0] != '?', "a reason without a name", i, 0);
+}
+
+int main(int argc, char **argv) {
+  unsigned seeds = argc > 1 ? (unsigned)atoi(argv[1]) : 3000, n;
+  xenos_2d_allow_fade = 1;
+  refusals();
+  exact();
+  for (n = 0; n < seeds; n++) { state32 = n * 2654435761u + 5; update(n); }
+  expect(compared * 2 > seeds, "too few updates compared", compared, seeds);
+  printf("test-compose: %s (%u updates compared, %u checks, %u failures)\n", failures ? "FAIL" : "PASS", compared, checks, failures);
+  return failures != 0;
+}

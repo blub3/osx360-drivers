@@ -503,7 +503,8 @@ static int cmd2D(uint32_t seed, uint32_t operations, uint32_t which, int separat
     }
     noteFence();
     /* Everything from the scratch on: surfaces, padding and guard pages. */
-    uint32_t limit = op.mode == XENOS_2D_REPLACE && !op.fade ? 0 : 1;
+    /* Faded and blended: 2, the owner's limit of 2026-12-01 (the GPU rounds the faded source before it blends). */
+    uint32_t limit = op.mode == XENOS_2D_REPLACE && !op.fade ? 0 : op.fade && op.mode != XENOS_2D_REPLACE ? 2 : 1;
     for (uint32_t i = (k2DScratch + XENOS_2D_SCRATCH) / 4; i < words && !failed; i++) {
       uint32_t want = 0xD0D0D0D0u ^ i, seen = buffer.cpu[i];
       int in = -1;
