@@ -22,6 +22,9 @@
 #include <sys/param.h>
 #endif
 
+#ifdef XENOS_GLD_DRAW
+#include "xenos_gld_draw.h"
+#endif
 #include <dlfcn.h>
 #include <errno.h>
 #include <fcntl.h>
@@ -287,6 +290,31 @@ static uint32_t wrapDrawable(ARGS) {
   return finish(kGLD_gldAttachDrawable, stock[kGLD_gldAttachDrawable](PASS));
 }
 
+#ifdef XENOS_GLD_DRAW
+static uint32_t wrapInitDispatch(ARGS) {
+  uint32_t result = stock[kGLD_gldInitDispatch](PASS);
+  int saved = errno;
+  xenos_gld_draw_take(a, (uint32_t *)b);
+  errno = saved;
+  return result;
+}
+
+static uint32_t wrapUpdateDispatch(ARGS) {
+  uint32_t result = stock[kGLD_gldUpdateDispatch](PASS);
+  int saved = errno;
+  xenos_gld_draw_take(a, (uint32_t *)b);
+  errno = saved;
+  return result;
+}
+
+static uint32_t wrapDestroyContext(ARGS) {
+  int saved = errno;
+  xenos_gld_draw_forget(a);
+  errno = saved;
+  return stock[kGLD_gldDestroyContext](PASS);
+}
+#endif
+
 static uint32_t wrapTerminate(ARGS) {
   uint32_t i, result = stock[kGLD_gldTerminateLibrary](PASS);
   int saved = errno;
@@ -328,6 +356,10 @@ XenosGLDFunction xenos_gld_enter(uint32_t index, const uint32_t *args, uint32_t 
   } else if ((count & (count - 1)) == 0) {
     line('L', names[index], &count, 1);
   }
+#ifdef XENOS_GLD_DRAW
+  if (strstr(names[index], "Texture") || index == kGLD_gldCreateContext || index == kGLD_gldAttachDrawable)
+    xenos_gld_draw_call(index, args);
+#endif
   if (!usable) {
     target = index == kGLD_gldGetVersion ? refuseVersion : refuse;
   } else {
@@ -337,6 +369,11 @@ XenosGLDFunction xenos_gld_enter(uint32_t index, const uint32_t *args, uint32_t 
       case kGLD_gldChoosePixelFormat: target = wrapChoose; break;
       case kGLD_gldCreateContext: target = wrapContext; break;
       case kGLD_gldAttachDrawable: target = wrapDrawable; break;
+#ifdef XENOS_GLD_DRAW
+      case kGLD_gldInitDispatch: target = wrapInitDispatch; break;
+      case kGLD_gldUpdateDispatch: target = wrapUpdateDispatch; break;
+      case kGLD_gldDestroyContext: target = wrapDestroyContext; break;
+#endif
       case kGLD_gldTerminateLibrary: target = wrapTerminate; break;
       default: target = stock[index]; break;
     }

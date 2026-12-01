@@ -24,6 +24,13 @@ $cc -c -o "$out/hybrid.o" "$src/src/xenos_gld_hybrid.c"
 gcc $sdk -bundle -Wl,-exported_symbols_list,"$src/exports.txt" -o "$hbundle/MacOS/$hybrid" "$out/stubs.o" "$out/hlog.o" "$out/hybrid.o"
 sed "s/@NAME@/$hybrid/g" "$src/Info.plist.in" > "$hbundle/Info.plist"
 
+# The measuring build (step 4.3, g1a): on GLRendererFloat, with the drawing slots recorded.
+float=/System/Library/Frameworks/OpenGL.framework/Resources/GLRendererFloat.bundle/GLRendererFloat
+$cc -DXENOS_GLD_DRAW -DXENOS_GLD_STOCK=\"$float\" -c -o "$out/dlog.o" "$src/src/xenos_gld_log.c"
+$cc -c -o "$out/draw.o" "$src/src/xenos_gld_draw.c"
+gcc $sdk -bundle -Wl,-exported_symbols_list,"$src/exports.txt" -o "$out/GLDriverXenosDraw" "$out/stubs.o" "$out/dlog.o" "$out/draw.o"
+gcc $sdk -std=gnu99 -Wall -Wextra -framework OpenGL -o "$out/gl-draws" "$1/tools/gpu/gl-draws.c"
+
 # The same with a stock path that does not exist (step 4.1b: GLEngine must drop it).
 $cc -DXENOS_GLD_STOCK=\"/nonexistent/GLDriver\" -c -o "$out/refuse.o" "$src/src/xenos_gld_log.c"
 gcc $sdk -bundle -Wl,-exported_symbols_list,"$src/exports.txt" -o "$out/GLDriverXenosRefuse" "$out/stubs.o" "$out/refuse.o"
@@ -56,7 +63,7 @@ done
 echo "built $bundle and $hbundle"
 
 # Tiger on the Xbox has no AltiVec: none of its instructions in what goes there.
-for f in "$bundle/MacOS/$name" "$hbundle/MacOS/$hybrid" "$out/GLDriverXenosRefuse" "$out/gl-check"; do
+for f in "$bundle/MacOS/$name" "$hbundle/MacOS/$hybrid" "$out/GLDriverXenosRefuse" "$out/gl-check" "$out/GLDriverXenosDraw" "$out/gl-draws"; do
   otool -tV "$f" | grep -w -E 'stvewx|lvx|stvx|lvewx|lvsl|lvsr|mfvscr|mtvscr|vxor|vor|vand|vsplt[a-z]*|vperm|dst|dstst|dss' > "$out/altivec.txt" && { echo "AltiVec in $f"; exit 1; }
 done
 echo "no AltiVec"
