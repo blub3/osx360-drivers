@@ -1,15 +1,13 @@
 /*
  * attach-probe.c
- * Attaches a surface drawable (0x50; 0, 0, 1) to a CGL context as CoreGraphics' compositor does, with
- * cglsAttachDrawable, and draws into it (GPU plan step 4.3, g2a). Needs the looking GLD (XenosGLD/src/xenos_gld_attach.c)
- * through GL_RESOURCES, which answers with memory of its own: without it the stock renderer would ask WindowServer, so the
- * program stops before the call if the GLD is not loaded. Nothing is drawn on a screen.
- *   attach-probe [fourth argument, default 0]
+ * Attaches an ordinary off-screen drawable that stands in for the compositor's surface drawable (XENOS_STANDIN), draws
+ * into it, and looks where the picture went (GPU plan step 4.3, g2a). The looking GLD (XenosGLD/src/xenos_gld_attach.c,
+ * through GL_RESOURCES) answers with memory of its own: the program's own memory must stay as it was. Nothing is drawn on a
+ * screen.   attach-probe
  */
 #include <OpenGL/CGLCurrent.h>
 #include <OpenGL/OpenGL.h>
 #include <OpenGL/gl.h>
-#include <dlfcn.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -17,11 +15,10 @@
 
 enum { W = 64, H = 48 };
 
-int main(int argc, char **argv) {
+static uint32_t own[W * H];
+
+int main(void) {
   CGLPixelFormatAttribute list[] = {kCGLPFAOffScreen, kCGLPFAColorSize, 32, kCGLPFAAlphaSize, 8, kCGLPFARendererID, (CGLPixelFormatAttribute)0x20400, 0};
-  typedef uint32_t (*Attach)(CGLContextObj, uint32_t, const uint32_t *, uint32_t);
-  Attach attach = (Attach)(uintptr_t)dlsym(RTLD_DEFAULT, "cglsAttachDrawable");
-  const uint32_t parameters[3] = {0, 0, 1};
   CGLPixelFormatObj format = NULL;
   CGLContextObj context = NULL;
   long count = 0;
@@ -32,8 +29,6 @@ int main(int argc, char **argv) {
   alarm(60);
   snprintf(size, sizeof size, "%d,%d", W, H);
   setenv("XENOS_ATTACH", size, 1);
-  printf("cglsAttachDrawable %s\n", attach ? "found" : "not found");
-  if (!attach) return 2;
   if (CGLChoosePixelFormat(list, &format, &count) || !format || CGLCreateContext(format, NULL, &context) || CGLSetCurrentContext(context)) {
     printf("FAIL no context\n");
     return 1;
@@ -42,8 +37,10 @@ int main(int argc, char **argv) {
     printf("FAIL the looking GLD is not loaded\n");
     return 1;
   }
-  result = attach(context, 0x50, parameters, argc > 1 ? (uint32_t)strtoul(argv[1], NULL, 0) : 0);
-  printf("cglsAttachDrawable answered 0x%x\n", result);
+  setenv("XENOS_STANDIN", "1", 1);
+  for (x = 0; x < W * H; x++) own[x] = 0x5a5a5a5au ^ x;
+  result = CGLSetOffScreen(context, W, H, W * 4, own);
+  printf("CGLSetOffScreen answered 0x%x\n", (unsigned)result);
   if (!getenv("XENOS_ATTACHED") || sscanf(getenv("XENOS_ATTACHED"), "%x,%u,%u", &address, &width, &height) != 3) {
     printf("FAIL not attached\n");
     return 1;
@@ -69,6 +66,9 @@ int main(int argc, char **argv) {
       }
     printf("%u of %u pixels are wrong, first pixel 0x%08x, (10, 10) 0x%08x\n", (unsigned)bad, (unsigned)(W * H), (unsigned)picture[0], (unsigned)picture[10 * W + 10]);
   }
+  for (x = 0, y = 0; x < W * H; x++) y += own[x] != (0x5a5a5a5au ^ x);
+  printf("own memory: %u words changed\n", (unsigned)y);
+  bad += y;
   CGLSetCurrentContext(NULL);
   CGLDestroyContext(context);
   printf("%s\n", bad || error ? "NOT AS EXPECTED" : "AS EXPECTED");

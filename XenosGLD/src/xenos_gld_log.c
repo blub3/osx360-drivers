@@ -36,6 +36,7 @@
 #include <pthread.h>
 #include <stdarg.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include <sys/time.h>
 #include <unistd.h>
@@ -278,6 +279,12 @@ static uint32_t wrapContext(ARGS) {
 
 static uint32_t wrapDrawable(ARGS) {
 #ifdef XENOS_GLD_DISPLAY
+  /* Test programs only: an off-screen drawable with this mark stands in for the compositor's surface drawable
+     (its own call, cglsAttachDrawable, needs a context of CoreGraphics; step 4.3, g2a). */
+  if (b == 0x35 && getenv("XENOS_STANDIN")) {
+    static const uint32_t surface[3] = {0, 0, 1};
+    return finish(kGLD_gldAttachDrawable, xenos_gld_display_attach(stock[kGLD_gldAttachDrawable], a, surface, d));
+  }
   if (b == 0x50)                         /* a surface: never given to the stock renderer (docs/gpu-tiger-gl-stack.md) */
     return finish(kGLD_gldAttachDrawable, xenos_gld_display_attach(stock[kGLD_gldAttachDrawable], a, (const uint32_t *)(uintptr_t)c, d));
 #endif

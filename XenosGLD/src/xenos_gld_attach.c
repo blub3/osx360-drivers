@@ -99,6 +99,6 @@ uint32_t xenos_gld_display_attach(XenosGLDFunction stock, uint32_t plugin, const
   result = stock(plugin, 0x35, (uint32_t)(uintptr_t)offscreen, screen, 0, 0, 0, 0);
   fprintf(stderr, "attach: stock answered 0x%x to the off-screen drawable %u x %u at 0x%x\n", result, width, height, offscreen[3]);
   snprintf(where, sizeof where, "%x,%u,%u", offscreen[3], width, height);
-  if (result == 0) setenv("XENOS_ATTACHED", where, 1);
+  if (result <= 4) setenv("XENOS_ATTACHED", where, 1);   /* what GLEngine takes as attached */
   return result;
 }
