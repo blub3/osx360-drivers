@@ -7,7 +7,7 @@
  *   XENOS_SCREEN   "ADDRESS,ROW BYTES,WIDTH,HEIGHT"      the mapped screen (a stand-in for XenonFramebufferTest's client)
  *   XENOS_SHAPE    "SEQUENCE,OPTIONS,X,Y,W,H;RX,RY,RW,RH;..."   instead of the query client, for runs without XenosAccel
  *   XENOS_FAULT    "late" or "refused"                    the GPU answers so, without being asked
- * and the GLD says in XENOS_SHOWN ("ADDRESS,WIDTH,HEIGHT,SOFTWARE ADDRESS") which picture it put on the screen. Output on
+ * and the GLD says in XENOS_SHOWN ("ADDRESS,WIDTH,HEIGHT,SOFTWARE ADDRESS,WHAT,WHY", numbers of xenos_display.h) which picture it put on the screen. Output on
  * standard error.
  */
 #include "xenos_gld_display.h"
@@ -185,8 +185,9 @@ static void shown(void) {
   const uint32_t *picture = what == XD_SHOWN_GPU ? display.gpuPicture : display.picture;
   char where[96];
   if (!drew) return;
-  fprintf(stderr, "display: update %u: %s (%s)\n", (unsigned)display.counts.taken, what == XD_SHOWN_GPU ? "GPU shown" : what == XD_SHOWN_SOFTWARE ? "software shown" : "nothing shown", xenos_why_name(why));
-  snprintf(where, sizeof where, "%lx,%u,%u,%lx,%u", (unsigned long)picture, (unsigned)display.width, (unsigned)display.height, (unsigned long)display.picture, (unsigned)what);
+  fprintf(stderr, "display: update %u: %s (%s%s%s)\n", (unsigned)display.counts.taken, what == XD_SHOWN_GPU ? "GPU shown" : what == XD_SHOWN_SOFTWARE ? "software shown" : "nothing shown", xenos_why_name(why),
+          why == XD_WHY_COMPOSE ? ": " : "", why != XD_WHY_COMPOSE ? "" : display.compose.reason != XC_OK ? xenos_compose_name(display.compose.reason) : "no memory for the texels");
+  snprintf(where, sizeof where, "%lx,%u,%u,%lx,%u,%u", (unsigned long)picture, (unsigned)display.width, (unsigned)display.height, (unsigned long)display.picture, (unsigned)what, (unsigned)why);
   setenv("XENOS_SHOWN", where, 1);
 }
 

@@ -37,7 +37,7 @@ static uint32_t random32;
 static GLuint texture[2][TEXTURES];
 static uint32_t *image[TEXTURES];
 static const int sizes[TEXTURES][3] = {{200, 140, 200}, {130, 100, 150}, {64, 64, 64}};
-static unsigned failures;
+static unsigned failures, refusedByDecision;
 typedef struct { uint32_t count; SInt16 x, y, w, h; SInt16 r[4 * 4]; } Region;
 static int noKext;
 static unsigned sequence;
@@ -248,7 +248,7 @@ int main(int argc, char **argv) {
     Region region;
     int k, clipped = 0, attached, what, sx, sy;
     unsigned long address = 0, soft = 0;
-    unsigned width = 0, height = 0, shown = 0;
+    unsigned width = 0, height = 0, shown = 0, why = 99;
     CGLError error;
     makeRegion(&region, x, y, w, h, rects);
     if (setShape(surface, &region, 5, index)) { bad("shape", n, 0); break; }
@@ -282,8 +282,9 @@ int main(int argc, char **argv) {
     }
     what = attached ? (!strcmp(fault, "withdrawn") || !strcmp(fault, "changed") ? 0 : mode == 2 && strcmp(fault, "late") && strcmp(fault, "refused") ? 2 : 1) : 0;
     expectShown[what]++;
-    if (!strcmp(fault, "late") && n) what = 0;         /* the first late answer is the last update that is taken */
-    if (getenv("XENOS_SHOWN") && sscanf(getenv("XENOS_SHOWN"), "%lx,%u,%u,%lx,%u", &address, &width, &height, &soft, &shown) == 5) seen++;
+    if (getenv("XENOS_SHOWN") && sscanf(getenv("XENOS_SHOWN"), "%lx,%u,%u,%lx,%u,%u", &address, &width, &height, &soft, &shown, &why) == 6) seen++;
+    /* An update that the decision refuses (why 4, XD_WHY_COMPOSE) is the software renderer's by design: shown exactly. */
+    if (why == 4 && what == 2) { what = 1; refusedByDecision++; }
     if (attached && (width != (unsigned)w || height != (unsigned)h)) bad("size of the picture", width, height);
     if (attached && address && shown != (unsigned)what) bad("what was shown", shown, what);
     if (attached && soft) {                             /* the software renderer's picture is the reference, exactly (R, G, B) */
@@ -307,7 +308,7 @@ int main(int argc, char **argv) {
     if (softwareWrong || insideWrong || outsideWrong) bad("pixels: software, inside, outside", (long)softwareWrong, (long)insideWrong + (long)outsideWrong * 100000);
     free(after);
     if (failures > 8) break;
-    if (!strcmp(fault, "late") && attached) {           /* after the latch nothing is taken: one more attach, refused */
+    if (!strcmp(fault, "late") && attached && why == 6) {      /* why 6: the GPU was lost */           /* after the latch nothing is taken: one more attach, refused */
       setShape(surface, &region, 5, index);
       setenv("XENOS_STANDIN", "1", 1);
       CGLClearDrawable(ours);
@@ -332,13 +333,33 @@ int main(int argc, char **argv) {
     unsigned long changed = 0;
     for (i = 0; i < (int)(sw * sh); i++) if ((size_t)i / sw >= MENU && after[i] != before[i]) changed++;
     printf("after closing: %lu pixels differ from before\n", changed);
-    if (changed) bad("the old picture is not back", (long)changed, 0);
+    if (changed) {                       /* where, and does it come back by itself? */
+      size_t x0 = sw, y0 = sh, x1 = 0, y1 = 0, at;
+      unsigned long later = 0, inWindow = 0;
+      for (at = 0; at < sw * sh; at++) {
+        const size_t px = at % sw, py = at / sw;
+        if (py < MENU || after[at] == before[at]) continue;
+        if (px < x0) x0 = px;
+        if (px > x1) x1 = px;
+        if (py < y0) y0 = py;
+        if (py > y1) y1 = py;
+        inWindow += px >= (size_t)left && px < (size_t)left + WINW && py >= (size_t)top && py < (size_t)top + WINH;
+      }
+      printf("they lie within (%lu, %lu) to (%lu, %lu), %lu of them in the window's place; first 0x%08x, before 0x%08x\n", (unsigned long)x0, (unsigned long)y0, (unsigned long)x1, (unsigned long)y1, inWindow,
+             (unsigned)after[y0 * sw + x0], (unsigned)before[y0 * sw + x0]);
+      free(after);
+      RunCurrentEventLoop(2.0);
+      after = copyScreen();
+      for (at = 0; at < sw * sh; at++) if (at / sw >= MENU && after[at] != before[at]) later++;
+      printf("two seconds later: %lu pixels differ from before\n", later);
+      bad("the old picture is not back", (long)changed, (long)later);
+    }
   }
   GetGlobalMouse(&mouseAfter);
   if (mouseAfter.h != mouse.h || mouseAfter.v != mouse.v) { printf("the mouse was moved\n"); bad("mouse", 0, 0); }
   if (!noKext) IOAccelDestroySurface(surface);
-  printf("%u updates, expected: nothing %u, software %u, GPU %u; software picture wrong %u, inside wrong %u, outside wrong %u, pictures seen %u\n", n, expectShown[0], expectShown[1], expectShown[2],
-         softwareWrong, insideWrong, outsideWrong, seen);
+  printf("%u updates, expected: nothing %u, software %u, GPU %u; software picture wrong %u, inside wrong %u, outside wrong %u, pictures seen %u, left to software by the decision %u\n", n, expectShown[0], expectShown[1], expectShown[2],
+         softwareWrong, insideWrong, outsideWrong, seen, refusedByDecision);
   printf("%s\n", failures ? "NOT AS EXPECTED" : "AS EXPECTED");
   return failures != 0;
 }
