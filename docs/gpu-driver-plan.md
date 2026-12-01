@@ -52,7 +52,7 @@ States: `open`, `in progress`, `done`, `failed`, `skipped`. "By" is Claude or Ch
 | 4.1 GLD interface (logging GLD) | done | Claude | | 4.1a and 4.1b pass: the logging GLD (`XenosGLD/`) in a test program on the Xbox, through `GL_RESOURCES` and through an accelerator published by the hand-loaded kext `XenosAccel`, 21 of 21 runs each with pictures equal to Apple's renderer (4.1b marked done by the owner, 2026-11-30); 4.1c: WindowServer loads it at a transition request (A3, A4 pass, the screen confirmed normal by the owner); marked done by the owner ("Yes, plan 4.2", 2026-11-30) |
 | 4.2 Hybrid GLD, Quartz Extreme switch | open (planned) | Claude | | parts 4.2a to 4.2e below; 4.2a and 4.2b pass (a GL context in WindowServer, the screen confirmed normal by the owner); the 8 MiB framebuffer is the next obstacle |
 | 4.3 Compositor operations on the GPU | open | | | |
-| 4.4 IOAccelSurface for app GL windows | open (first part, WindowServer's own surface, planned: s1 to s4 below, s1 and s2 pass, the screen confirmed normal by the owner, s3 passes; moved before d5 and 4.2e) | Claude | | |
+| 4.4 IOAccelSurface for app GL windows | open (first part, WindowServer's own surface, planned: s1 to s4 below, s1 to s3 pass, the screen confirmed normal by the owner; moved before d5 and 4.2e) | Claude | | |
 | 4.5 Quartz Extreme pass (milestone 7) | open | | | |
 | 5.1 Fixed-function shaders | open | | | |
 | 5.2 Vertex data | open | | | |
@@ -69,7 +69,7 @@ States: `open`, `in progress`, `done`, `failed`, `skipped`. "By" is Claude or Ch
 
 Newest first.
 
-- 2026-12-01, Claude: step 4.4, part s3 (the owner's "Xbox is on, run s3", 17:58:01 to about 17:59:10, fresh boot, `XenosAccel` `46509d6a…`, plug-in `9ebd1890…`, `window-check` `25f1c74b…`, kext XenosGPU `b4ce3dfc` loaded at 17:55:20): **pass, and ordinary screen updates start GL.** The owner's look at the screen is open.
+- 2026-12-01, Claude: step 4.4, part s3 (the owner's "Xbox is on, run s3", 17:58:01 to about 17:59:10, fresh boot, `XenosAccel` `46509d6a…`, plug-in `9ebd1890…`, `window-check` `25f1c74b…`, kext XenosGPU `b4ce3dfc` loaded at 17:55:20): **pass, and ordinary screen updates start GL.** Asked whether the screen was normal from 17:58 to 17:59 (the run, both GUI restarts), the owner answered "Yes, normal" (2026-12-01).
   - **Measured:** WindowServer 524 opened one surface client (open 1, 17:58:23), ID 1, mode `0x24`, accepted; in the same second `windowserver.log` has **"[524] Accel caps: 00000000"** (d4 and d4b had no such line); then 70 shape calls, all refused, in pairs: the part of the screen to be drawn with options `0xd` (first the whole 1920 x 1080, then parts, up to 17 rectangles) and the empty shape (option 1, 1 x 1). Query lock, write lock and flush were never asked. That is the order read in the code, call by call (the first 32 calls are logged in full, 71 counted at the close). Clients opened 1, closed 1; nobody else opened one.
   - **What it shows:** a refused shape ends in the software path, again at each update, and flag `0x8` stays. With the surface in place GL is tried on ordinary updates; without caps and a GLD its start fails, as it must here.
   - **The picture keeps changing:** `window-check` as expected before anything was published and with the surface client: 7,344 of 7,344 pixels repainted, 0 outside, the old picture back. WindowServer 524 the same over the watch and the check, 7 crash logs as before, no panic log.
