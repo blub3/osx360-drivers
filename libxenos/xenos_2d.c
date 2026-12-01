@@ -4,6 +4,7 @@
  */
 
 #include "xenos_2d.h"
+#include "xenos_2d_probe.h"
 #include "xenos_shader.h"
 #include "xenos_bands.h"
 #include "xenos_edram.h"
@@ -261,10 +262,12 @@ int xenos_2d_record(XenosCmd *cmd, const Xenos2DOp *op, uint32_t chunk, const Xe
     xenos_draw(cmd, XENOS_PRIM_TRILIST, 6);
     xenos_wait_idle(cmd);
   } else {
-    if (op->fade) fadedPixelShader(cmd, op->fade);
+    if (xenos_2d_probe) xenos_2d_probe_shader(cmd, xenos_2d_probe);
+    else if (op->fade) fadedPixelShader(cmd, op->fade);
     else texturePixelShader(cmd);
     texture(cmd, &op->src);
     drawTextured(cmd, scratch, at + 128);
+    if (xenos_2d_probe) xenos_2d_probe_end(cmd, xenos_2d_probe);
   }
   xenos_state_emit_changes(cmd, &base2, &state);
   /* Resolve the touched blocks into the surface. */

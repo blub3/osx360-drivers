@@ -12,6 +12,7 @@
  *   xenos-test replay FILE                  runs a captured batch again and compares the memory after
  *   xenos-test bands WIDTH HEIGHT DEPTH SEED [BANDS]   a scene of rectangles drawn in bands, every pixel compared
  *   xenos-test 2d SEED OPERATIONS WHICH [SEPARATE [W H]]   random 2D operations compared with the CPU
+ *   xenos-test probe2d N confirm            probe N (1 to 8) for the hang of the faded copy, one thing more than a copy
  *   xenos-test formats 8888|565|1555 [ORDER]            how the GPU reads a pixel format
  *                                            batched tests that have not run on hardware through this code yet
  *                                            (step 2.2): only with the owner present, a hang costs the boot
@@ -33,7 +34,7 @@
  *       -I libxenos -I XenosGPU/src -framework IOKit -framework CoreFoundation -o xenos-test \
  *       tools/gpu/xenos-test.c libxenos/xenos_cmd.c libxenos/xenos_tests.c libxenos/xenos_client.c \
  *       libxenos/xenos_driver_tests.c libxenos/xenos_staged_tests.c libxenos/xenos_vertex_tests.c libxenos/xenos_quad_tests.c libxenos/xenos_capture.c libxenos/xenos_bands.c libxenos/xenos_band_tests.c \
- *       libxenos/xenos_2d.c libxenos/xenos_2d_tests.c libxenos/xenos_2d_catalog.c libxenos/xenos_formats.c libxenos/xenos_state.c libxenos/xenos_edram.c libxenos/xenos_shader.c \
+ *       libxenos/xenos_2d.c libxenos/xenos_2d_probe.c libxenos/xenos_2d_tests.c libxenos/xenos_2d_catalog.c libxenos/xenos_formats.c libxenos/xenos_state.c libxenos/xenos_edram.c libxenos/xenos_shader.c \
  *       libxenos/xenos_context.c libxenos/xenos_backend_tiger.c XenosGPU/src/XenosCommandCheck.c
  */
 #include <CoreFoundation/CoreFoundation.h>
@@ -50,6 +51,7 @@
 #include "xenos_capture.h"
 #include "xenos_band_tests.h"
 #include "xenos_2d_tests.h"
+#include "xenos_2d_probe.h"
 #include "xenos_formats.h"
 #include "XenosCommandCheck.h"
 
@@ -543,6 +545,64 @@ static int cmd2D(uint32_t seed, uint32_t operations, uint32_t which, int separat
   return failed;
 }
 
+/* Step 4.3 g1b: one probe (libxenos/xenos_2d_probe.c): a 64 x 64 copy with one thing more, compared pixel by pixel. */
+static int cmdProbe2D(uint32_t n) {
+  const uint32_t first = k2DScratch + XENOS_2D_SCRATCH + k2DGuard, second = first + 64 * 64 * 4 + k2DGuard, total = second + 64 * 64 * 4 + k2DGuard;
+  const Xenos2DProbe *probe = &xenos_2d_probes[n - 1];
+  uint32_t sequence = 0, reason = 0, word = 0, completed = 0, elapsed = 0, wrong = 0, outside = 0, shown = 0, worst = 0;
+  Xenos2DOp op;
+  XenosBuffer buffer;
+  XenosCmd cmd;
+  kern_return_t kr = xenos_alloc(&gClient, total, &buffer);
+  if (kr != KERN_SUCCESS) {
+    printf("probe2d: allocate: 0x%08x\n", kr);
+    return 1;
+  }
+  printf("probe2d %u: %s\n", n, probe->name);
+  fflush(stdout);
+  memset(&op, 0, sizeof op);
+  xenos_2d_surface_init(&op.dst, buffer.gpu + first, 64, 64);
+  xenos_2d_surface_init(&op.src, buffer.gpu + second, 64, 64);
+  op.kind = XENOS_2D_COPY;
+  op.rect.right = op.rect.bottom = 64;
+  for (uint32_t i = 0; i < total / 4; i++) buffer.cpu[i] = 0xD0D0D0D0u ^ i;
+  for (uint32_t i = 0; i < 4096; i++) buffer.cpu[second / 4 + i] = i * 2654435761u;
+  Xenos2DScratch scratch = { buffer.gpu + k2DScratch, buffer.cpu + k2DScratch / 4 };
+  xenos_cmd_init(&cmd, (uint32_t *)buffer.cpu + k2DCommands / 4, 4096);
+  xenos_2d_probe = probe;
+  xenos_2d_record(&cmd, &op, 0, &scratch);
+  xenos_2d_probe = NULL;
+  kr = cmd.overflow ? KERN_FAILURE : xenos_submit(&gClient, &buffer, k2DCommands, cmd.count, &sequence, &reason, &word);
+  if (kr == KERN_SUCCESS) kr = xenos_wait(&gClient, sequence, 4000, &completed, &elapsed);
+  if (kr != KERN_SUCCESS) {
+    printf("probe2d %u: FAIL submit or wait 0x%08x (reason %u %s, word %u)\n", n, kr, reason, reasonName(reason), word);
+    return 1;
+  }
+  noteFence();
+  for (uint32_t i = (k2DScratch + XENOS_2D_SCRATCH) / 4; i < total / 4; i++) {
+    const uint32_t seen = buffer.cpu[i];
+    if (i >= first / 4 && i < first / 4 + 4096) {
+      const uint32_t source = (i - first / 4) * 2654435761u, want = xenos_2d_probe_pixel(probe, source);
+      if (!probe->exact && shown < 4 && i % 997 == 0) {
+        printf("probe2d %u: source 0x%08x became 0x%08x\n", n, source, seen);
+        shown++;
+      }
+      for (unsigned shift = 0; shift < 32; shift += 8) {
+        uint32_t a = (seen >> shift) & 0xff, b = (want >> shift) & 0xff, d = a > b ? a - b : b - a;
+        if (d > worst) worst = d;
+      }
+      wrong += seen != want;
+    } else if (seen != (i >= second / 4 && i < second / 4 + 4096 ? (i - second / 4) * 2654435761u : 0xD0D0D0D0u ^ i)) {
+      outside++;
+    }
+  }
+  xenos_free(&gClient, &buffer);
+  const int failed = outside != 0 || (probe->exact && (probe->lastWord == 0xE2000000u ? wrong != 0 : worst > 1));
+  printf("probe2d %u: %s, %u of 4096 pixels differ, worst channel %u, %u words outside changed%s\n", n, failed ? "FAIL" : "PASS", wrong, worst, outside,
+         probe->exact ? "" : " (the pixels are not judged)");
+  return failed;
+}
+
 /* Step 2.5 part 2: formats NAME [ORDER] draws a texture of NAME (8888, 565, 1555) with every byte order and every assignment of
    its components to the colour channels and compares with the CPU conversion (xenos_formats.h). */
 static int cmdFormats(const char *name, uint32_t order) {
@@ -779,6 +839,8 @@ int main(int argc, char **argv) {
   else if (!strcmp(argv[1], "2d") && (argc == 5 || argc == 6 || argc == 8))
     result = cmd2D(strtoul(argv[2], NULL, 0), strtoul(argv[3], NULL, 0), strtoul(argv[4], NULL, 0), argc >= 6 && atoi(argv[5]),
                    argc == 8 ? strtoul(argv[6], NULL, 0) : 0, argc == 8 ? strtoul(argv[7], NULL, 0) : 0);
+  else if (!strcmp(argv[1], "probe2d") && argc == 4 && !strcmp(argv[3], "confirm") && atoi(argv[2]) >= 1 && atoi(argv[2]) <= XENOS_2D_PROBES)
+    result = cmdProbe2D(atoi(argv[2]));
   else if (!strcmp(argv[1], "formats") && (argc == 3 || argc == 4))
     result = cmdFormats(argv[2], argc == 4 ? strtoul(argv[3], NULL, 0) : 0);
   else if (!strcmp(argv[1], "replay") && argc == 3) result = cmdReplay(argv[2]);

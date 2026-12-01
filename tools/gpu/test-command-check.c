@@ -6,7 +6,7 @@
  * through the shader check, and edge cases of the region check. No Xbox needed.
  *
  *   gcc -std=c99 -Wall -I XenosGPU/src -I libxenos -o /tmp/test-command-check tools/gpu/test-command-check.c \
- *       XenosGPU/src/XenosCommandCheck.c libxenos/xenos_cmd.c libxenos/xenos_tests.c libxenos/xenos_staged_tests.c libxenos/xenos_vertex_tests.c libxenos/xenos_quad_tests.c libxenos/xenos_2d.c libxenos/xenos_2d_tests.c libxenos/xenos_2d_catalog.c libxenos/xenos_state.c libxenos/xenos_shader.c && /tmp/test-command-check
+ *       XenosGPU/src/XenosCommandCheck.c libxenos/xenos_cmd.c libxenos/xenos_tests.c libxenos/xenos_staged_tests.c libxenos/xenos_vertex_tests.c libxenos/xenos_quad_tests.c libxenos/xenos_2d.c libxenos/xenos_2d_probe.c libxenos/xenos_2d_tests.c libxenos/xenos_2d_catalog.c libxenos/xenos_state.c libxenos/xenos_shader.c && /tmp/test-command-check
  */
 #include <stdio.h>
 #include <stdlib.h>

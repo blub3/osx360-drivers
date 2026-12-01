@@ -3,12 +3,13 @@
  * the command words; after every operation the surfaces must equal a CPU implementation, the pixels outside the rectangle
  * and the memory around the surfaces included.
  *
- *   gcc -std=c99 -Wall -I libxenos -I XenosGPU/src -I tools/gpu -o test-2d tools/gpu/test-2d.c libxenos/xenos_2d.c \
+ *   gcc -std=c99 -Wall -I libxenos -I XenosGPU/src -I tools/gpu -o test-2d tools/gpu/test-2d.c libxenos/xenos_2d.c libxenos/xenos_2d_probe.c \
  *       libxenos/xenos_2d_tests.c libxenos/xenos_2d_catalog.c libxenos/xenos_cmd.c libxenos/xenos_state.c libxenos/xenos_shader.c libxenos/xenos_vertex_tests.c \
  *       libxenos/xenos_edram.c XenosGPU/src/XenosCommandCheck.c -lm
  */
 #include <stdio.h>
 #include "gpu-model.h"
+#include "xenos_2d_probe.h"
 #include "xenos_2d_tests.h"
 #include "xenos_2d_catalog.h"
 #include "XenosCommandCheck.h"
@@ -89,6 +90,8 @@ static void cpuApply(World *w, const Xenos2DOp *op, int dst, int src) {
   xenos_2d_cpu(op, w->pixels[dst], w->pixels[src]);
 }
 
+static uint32_t gPsConst;                     /* SQ_PS_CONST before the next batch, and after it */
+
 /* Records and runs the operation: all chunks in one batch, or one batch per chunk. Returns a problem or NULL. */
 static const char *gpuApply(World *w, const Xenos2DOp *op, int separate) {
   static Model m;
@@ -117,7 +120,9 @@ static const char *gpuApply(World *w, const Xenos2DOp *op, int separate) {
     m.words = w->words;
     m.edram = edram;
     memcpy(m.dirty, w->dirty, sizeof m.dirty);
+    m.regs[0x2308] = gPsConst;
     runModel(&m, commands, cmd.count);
+    if (gPsConst || xenos_2d_probe) gPsConst = m.regs[0x2308];
     memcpy(w->dirty, m.dirty, sizeof m.dirty);
     if (m.error) return m.error;
     first = last;
@@ -201,6 +206,43 @@ static void fadedTests(uint32_t seeds) {
       }
       worldFree(&w);
     }
+}
+
+/* The probes for the hang: every batch passes the check and gives the result the probe says; afterwards the register is back. */
+static void probeTests(void) {
+  for (uint32_t n = 0; n < XENOS_2D_PROBES; n++) {
+    const Xenos2DProbe *p = &xenos_2d_probes[n];
+    World w;
+    Xenos2DOp op;
+    worldInit(&w, 64, 64, 64, 64, 77 + n);
+    memset(&op, 0, sizeof op);
+    op.kind = XENOS_2D_COPY;
+    op.dst = w.surface[0];
+    op.src = w.surface[1];
+    op.rect.right = op.rect.bottom = 64;
+    for (uint32_t i = 0; i < w.count[0]; i++) w.pixels[0][i] = xenos_2d_probe_pixel(p, w.pixels[1][i]);
+    if (p->exact) {
+      xenos_2d_probe = p;
+      gPsConst = p->psConst ? 0 : 0x000E0120;
+      const char *problem = gpuApply(&w, &op, 0);
+      xenos_2d_probe = NULL;
+      expect(problem == NULL && sameMemory(&w), problem ? problem : "a probe's result", n, 0);
+      expect(p->psConst == 0 || gPsConst == 0x000E0120, "SQ_PS_CONST is not put back", n, gPsConst);
+      gPsConst = 0;
+    } else {
+      /* Nothing writes the constant: the check must pass, the model has no value to compare. */
+      XenosCmd cmd;
+      XenosCheckRegion region = { kGpu, w.words * 4 };
+      XenosCheckContext context = { 1920, 1080, &region, 1, NULL };
+      XenosCheckResult check;
+      xenos_cmd_init(&cmd, w.memory + kCommands / 4, kWords);
+      xenos_2d_probe = p;
+      expect(xenos_2d_record(&cmd, &op, 0, &w.scratch) && !cmd.overflow, "record a probe", n, 0);
+      xenos_2d_probe = NULL;
+      expect(xenosCheckCommands(w.memory + kCommands / 4, cmd.count, &context, &check) == kXenosCheckOK, "the check of a probe", n, 0);
+    }
+    worldFree(&w);
+  }
 }
 
 /* The catalog tests copy and scroll: build, address check, model, verification; wrong pictures are rejected. */
@@ -365,6 +407,7 @@ int main(int argc, char **argv) {
   randomTests(seeds, 12);
   formatTests(seeds / 4 ? seeds / 4 : 1);
   fadedTests(seeds / 2 ? seeds / 2 : 1);
+  probeTests();
   catalogTests(200);
   if (argc <= 2) bigTests();
   printf("test-2d: %s (%u checks, %u failures)\n", gFailures ? "FAIL" : "PASS", gChecks, gFailures);

@@ -25,6 +25,7 @@ typedef struct {
   int vertexColor;                   /* the pixel shader is the vertex-colour one */
   int faded;                         /* the pixel shader multiplies the texture by its constant 0 */
   uint32_t alu[2048];
+  int squared;                       /* the pixel shader multiplies the texture by itself */
   uint8_t dirty[8192];               /* per 4 KiB page: 2 resolved and not flushed, 1 flushed and not synchronised, 0 clean */
   uint32_t pendingBase, pendingBytes;
 } Model;
@@ -227,6 +228,11 @@ static void rasterize(Model *m, const Vertex v[3], int textured) {
           source |= (uint32_t)(value * 255.0 + 0.5) << (i == 3 ? 24 : 16 - 8 * i);
         }
       }
+      if (textured && m->squared) {
+        uint32_t product = 0;
+        for (unsigned shift = 0; shift < 32; shift += 8) product |= (((source >> shift) & 0xff) * ((source >> shift) & 0xff) + 127) / 255 << shift;
+        source = product;
+      }
       if (control & 2) {
         float z = (float)(w[0] * v[0].z + w[1] * v[1].z + w[2] * v[2].z);
         uint32_t zBits, func = control >> 4 & 7;
@@ -322,7 +328,8 @@ static void runModel(Model *m, const uint32_t *w, uint32_t count) {
       } else if (op == XENOS_OP_IM_LOAD_IMMEDIATE && body[0] == 1) {
         m->vertexColor = n == 8;
         m->faded = n == 14 && body[13] == 0xA1000000u;
-        if (n == 14 && body[13] != 0xA1000000u && body[13] != 0xE2000000u) fail(m, "a pixel shader the model does not know");
+        m->squared = n == 14 && body[13] == 0xE1000000u;
+        if (n == 14 && body[13] != 0xA1000000u && body[13] != 0xE1000000u && body[13] != 0xE2000000u) fail(m, "a pixel shader the model does not know");
       }
       else if (op == XENOS_OP_EVENT_WRITE && n == 1 && body[0] == 6) {
         for (uint32_t page = 0; page < sizeof m->dirty; page++) if (m->dirty[page] == 2) m->dirty[page] = 1;
