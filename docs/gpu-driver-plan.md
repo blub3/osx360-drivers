@@ -52,7 +52,7 @@ States: `open`, `in progress`, `done`, `failed`, `skipped`. "By" is Claude or Ch
 | 4.1 GLD interface (logging GLD) | done | Claude | | 4.1a and 4.1b pass: the logging GLD (`XenosGLD/`) in a test program on the Xbox, through `GL_RESOURCES` and through an accelerator published by the hand-loaded kext `XenosAccel`, 21 of 21 runs each with pictures equal to Apple's renderer (4.1b marked done by the owner, 2026-11-30); 4.1c: WindowServer loads it at a transition request (A3, A4 pass, the screen confirmed normal by the owner); marked done by the owner ("Yes, plan 4.2", 2026-11-30) |
 | 4.2 Hybrid GLD, Quartz Extreme switch | open (planned) | Claude | | parts 4.2a to 4.2e below; 4.2a and 4.2b pass (a GL context in WindowServer, the screen confirmed normal by the owner); the 8 MiB framebuffer is the next obstacle |
 | 4.3 Compositor operations on the GPU | open | | | |
-| 4.4 IOAccelSurface for app GL windows | open (first part, WindowServer's own surface, planned: s1 to s4 below, s1 to s4a pass, the screen confirmed normal by the owner, s4b passes; moved before d5 and 4.2e) | Claude | | |
+| 4.4 IOAccelSurface for app GL windows | open (first part, WindowServer's own surface, planned: s1 to s4 below, s1 to s4b pass, the screen confirmed normal by the owner; moved before d5 and 4.2e) | Claude | | |
 | 4.5 Quartz Extreme pass (milestone 7) | open | | | |
 | 5.1 Fixed-function shaders | open | | | |
 | 5.2 Vertex data | open | | | |
@@ -69,7 +69,7 @@ States: `open`, `in progress`, `done`, `failed`, `skipped`. "By" is Claude or Ch
 
 Newest first.
 
-- 2026-12-01, Claude: step 4.4, part s4b (the owner's "Yes, run s4b", 18:12:47 to about 18:14:00, same boot, `XenosAccel` `46509d6a…`, hybrid `5a2d41b7…`, plug-in `9ebd1890…`, `window-check` `25f1c74b…`, kext XenosGPU `b4ce3dfc`): **pass. WindowServer asks our GLD for a surface drawable at every update; it is refused and the software path draws.** The owner's look at the screen is open.
+- 2026-12-01, Claude: step 4.4, part s4b (the owner's "Yes, run s4b", 18:12:47 to about 18:14:00, same boot, `XenosAccel` `46509d6a…`, hybrid `5a2d41b7…`, plug-in `9ebd1890…`, `window-check` `25f1c74b…`, kext XenosGPU `b4ce3dfc`): **pass. WindowServer asks our GLD for a surface drawable at every update; it is refused and the software path draws.** Asked whether the screen was normal from 18:13 to 18:14 (the run, both GUI restarts), the owner answered "Yes, normal" (2026-12-01).
   - **Measured:** 33 updates, each with the same four steps: shape accepted (options `0xd`), `gldAttachDrawable` with `0x50`, query lock (method 11) refused, empty shape accepted; in numbers 66 shapes, 33 drawables, 33 query locks, 1 ID. All 33 drawables were passed on as `0x36`, the stock renderer answered `0x2715` each time, and so did we. Write lock, flush and everything else were never asked. Every other fact of the GLD's log is as in 4.2b.
   - **Time:** a refusal takes 91 us (median of 33, the largest 274), its log lines included.
   - **State during the run:** "[1945] Accel caps: 00000001", state 7 at 1, Quartz Extreme on (13 and 15 at 0). One client, opened 1, closed 1.
