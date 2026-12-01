@@ -42,6 +42,13 @@ $cc -I "$1/XenosGPU/src" -c -o "$check/XenosCommandCheck.o" "$1/XenosGPU/src/Xen
 gcc $sdk -bundle -Wl,-exported_symbols_list,"$src/exports.txt" -framework IOKit -framework CoreFoundation -o "$out/GLDriverXenosCheck" "$out/stubs.o" "$out/dlog.o" "$check"/*.o
 gcc $sdk -std=gnu99 -Wall -Wextra -framework OpenGL -o "$out/gl-compose" "$1/tools/gpu/gl-compose.c"
 
+# The looking build (g2a): a surface drawable is answered with memory of its own.
+$cc -DXENOS_GLD_DRAW -DXENOS_GLD_DISPLAY -DXENOS_GLD_STOCK=\"$float\" -c -o "$out/alog.o" "$src/src/xenos_gld_log.c"
+$cc -c -o "$out/attach.o" "$src/src/xenos_gld_attach.c"
+gcc $sdk -bundle -Wl,-exported_symbols_list,"$src/exports.txt" -o "$out/GLDriverXenosAttach" "$out/stubs.o" "$out/alog.o" "$out/attach.o"
+gcc $sdk -std=gnu99 -Wall -Wextra -framework OpenGL -framework ApplicationServices -o "$out/attach-probe" "$1/tools/gpu/attach-probe.c"
+gcc $sdk -std=gnu99 -Wall -Wextra -framework Carbon -o "$out/screen-write" "$1/tools/gpu/screen-write.c"
+
 # The same with a stock path that does not exist (step 4.1b: GLEngine must drop it).
 $cc -DXENOS_GLD_STOCK=\"/nonexistent/GLDriver\" -c -o "$out/refuse.o" "$src/src/xenos_gld_log.c"
 gcc $sdk -bundle -Wl,-exported_symbols_list,"$src/exports.txt" -o "$out/GLDriverXenosRefuse" "$out/stubs.o" "$out/refuse.o"
@@ -74,7 +81,7 @@ done
 echo "built $bundle and $hbundle"
 
 # Tiger on the Xbox has no AltiVec: none of its instructions in what goes there.
-for f in "$bundle/MacOS/$name" "$hbundle/MacOS/$hybrid" "$out/GLDriverXenosRefuse" "$out/gl-check" "$out/GLDriverXenosDraw" "$out/gl-draws" "$out/GLDriverXenosCheck" "$out/gl-compose"; do
+for f in "$bundle/MacOS/$name" "$hbundle/MacOS/$hybrid" "$out/GLDriverXenosRefuse" "$out/gl-check" "$out/GLDriverXenosDraw" "$out/gl-draws" "$out/GLDriverXenosCheck" "$out/gl-compose" "$out/GLDriverXenosAttach" "$out/attach-probe" "$out/screen-write"; do
   otool -tV "$f" | grep -w -E 'stvewx|lvx|stvx|lvewx|lvsl|lvsr|mfvscr|mtvscr|vxor|vor|vand|vsplt[a-z]*|vperm|dst|dstst|dss' > "$out/altivec.txt" && { echo "AltiVec in $f"; exit 1; }
 done
 echo "no AltiVec"

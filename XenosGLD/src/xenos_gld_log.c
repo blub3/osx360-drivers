@@ -25,6 +25,9 @@
 #ifdef XENOS_GLD_DRAW
 #include "xenos_gld_draw.h"
 #endif
+#ifdef XENOS_GLD_DISPLAY
+#include "xenos_gld_display.h"
+#endif
 #include <dlfcn.h>
 #include <errno.h>
 #include <fcntl.h>
@@ -274,6 +277,10 @@ static uint32_t wrapContext(ARGS) {
 }
 
 static uint32_t wrapDrawable(ARGS) {
+#ifdef XENOS_GLD_DISPLAY
+  if (b == 0x50)                         /* a surface: never given to the stock renderer (docs/gpu-tiger-gl-stack.md) */
+    return finish(kGLD_gldAttachDrawable, xenos_gld_display_attach(stock[kGLD_gldAttachDrawable], a, (const uint32_t *)(uintptr_t)c, d));
+#endif
 #ifdef XENOS_GLD_HYBRID
   if (compositorProgram && b == kXenosDrawableSurface) {
     /* as for the display: it lets go of the old drawable and refuses */
