@@ -9,7 +9,7 @@
  * GPU's answer is pretended), limit (the GLD takes 2 fewer updates than there are).
  * With SCREEN_DRAW_NOKEXT in the environment there is no XenosAccel: the shape goes to the GLD through XENOS_SHAPE.
  * Do not move the mouse or touch the keyboard meanwhile; the screen saver must be off.
- * Exit: 0 everything as expected, 1 not, 2 usage or not possible.
+ * Exit: 0 everything as expected, 1 not, 2 usage or not possible, 3 not started: no place where its window is all visible.
  */
 #include <ApplicationServices/ApplicationServices.h>
 #include <Carbon/Carbon.h>
@@ -217,20 +217,46 @@ int main(int argc, char **argv) {
   setenv("XENOS_DISPLAY", text, 1);
   if (!strcmp(fault, "late") || !strcmp(fault, "refused")) setenv("XENOS_FAULT", fault, 1);
   GetGlobalMouse(&mouse);
-  left = 240; top = 180;
-  if (mouse.h >= left - 64 && mouse.h < left + WINW + 64 && mouse.v >= top - 64 && mouse.v < top + WINH + 64) top = 420;
+  /* A place where the window is all visible: what we write over another program's window would stay there, because the
+     window system does not repaint what it thinks nobody saw (2026-12-01). */
+  {
+    static const long places[6][2] = {{240, 180}, {240, 420}, {1400, 180}, {1400, 700}, {100, 800}, {760, 640}};
+    int place, free_ = 0;
+    before = copyScreen();
+    left = top = 0;
+    for (place = 0; place < 6 && !free_; place++) {
+      size_t px, py;
+      uint32_t want;
+      left = places[place][0]; top = places[place][1];
+      if ((size_t)left + WINW + 4 > sw || (size_t)top + WINH + 4 > sh) continue;
+      if (mouse.h >= left - 64 && mouse.h < left + WINW + 64 && mouse.v >= top - 64 && mouse.v < top + WINH + 64) continue;
+      SetRect(&bounds, (short)left, (short)top, (short)(left + WINW), (short)(top + WINH));
+      if (CreateNewWindow(kPlainWindowClass, kWindowNoShadowAttribute, &bounds, &window) || window == NULL) { printf("ERROR window\n"); return 2; }
+      ShowWindow(window);
+      color.red = 0x6000; color.green = 0x6000; color.blue = 0x9000;
+      SetPortWindowPort(window);
+      GetWindowPortBounds(window, &all);
+      RGBForeColor(&color);
+      PaintRect(&all);
+      QDFlushPortBuffer(GetWindowPort(window), NULL);
+      RunCurrentEventLoop(0.7);
+      want = screenAt((size_t)left + WINW / 2, (size_t)top + WINH / 2);
+      free_ = 1;
+      for (py = (size_t)top + 3; py < (size_t)top + WINH - 3; py++)
+        for (px = (size_t)left + 3; px < (size_t)left + WINW - 3; px++) if ((screenAt(px, py) ^ want) & 0xffffff) free_ = 0;
+      if ((want & 0xff) < 0x80 || (want & 0xff) > 0xa0 || (want >> 16 & 0xff) < 0x50 || (want >> 16 & 0xff) > 0x70) free_ = 0;      /* not our colour */
+      if (!free_) {
+        DisposeWindow(window);
+        window = NULL;
+        RunCurrentEventLoop(0.7);
+      }
+    }
+    if (!free_) {
+      printf("NOT STARTED: no place where the window is all visible\n");
+      return 3;
+    }
+  }
   printf("screen %lu x %lu, window at (%ld, %ld), mouse at (%d, %d), %s, fault \"%s\"\n", (unsigned long)sw, (unsigned long)sh, left, top, mouse.h, mouse.v, argv[1], fault);
-  SetRect(&bounds, (short)left, (short)top, (short)(left + WINW), (short)(top + WINH));
-  before = copyScreen();
-  if (CreateNewWindow(kPlainWindowClass, kWindowNoShadowAttribute, &bounds, &window) || window == NULL) { printf("ERROR window\n"); return 2; }
-  ShowWindow(window);
-  color.red = 0x6000; color.green = 0x6000; color.blue = 0x9000;
-  SetPortWindowPort(window);
-  GetWindowPortBounds(window, &all);
-  RGBForeColor(&color);
-  PaintRect(&all);
-  QDFlushPortBuffer(GetWindowPort(window), NULL);
-  RunCurrentEventLoop(0.7);
   expected = copyScreen();
   own = malloc((MAXW + 16) * (MAXH + 16) * 4);
   ref = malloc((MAXW + 16) * (MAXH + 16) * 4);
