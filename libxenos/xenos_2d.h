@@ -53,6 +53,9 @@ typedef struct {
   uint32_t fade;                     /* copies, not STRAIGHT: all four channels of the source times (255 - fade) / 255; 0 to 255 */
 } Xenos2DOp;
 
+/* Off by default: the one faded copy that ran on the Xbox (2026-12-01) hung the GPU, cause not known. 0: an operation with fade has no chunks. */
+extern int xenos_2d_allow_fade;
+
 /* Where the vertices go: one allocation, 4 KiB aligned, at least XENOS_2D_SCRATCH bytes; chunk n uses its own part. */
 typedef struct { uint32_t gpu; volatile uint32_t *cpu; } Xenos2DScratch;
 enum { XENOS_2D_SCRATCH_CHUNK = 1024, XENOS_2D_MAX_CHUNKS = 64, XENOS_2D_SCRATCH = XENOS_2D_SCRATCH_CHUNK * XENOS_2D_MAX_CHUNKS };

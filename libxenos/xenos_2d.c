@@ -85,9 +85,11 @@ static void chunkSpan(const Xenos2DOp *op, uint32_t n, uint32_t *top, uint32_t *
   *bottom = first + rows < op->rect.bottom ? first + rows : op->rect.bottom;
 }
 
+int xenos_2d_allow_fade = 0;
+
 uint32_t xenos_2d_chunks(const Xenos2DOp *op) {
   uint32_t count;
-  if (op->fade && (op->kind != XENOS_2D_COPY || op->mode == XENOS_2D_STRAIGHT || op->fade > 255)) return 0;
+  if (op->fade && (!xenos_2d_allow_fade || op->kind != XENOS_2D_COPY || op->mode == XENOS_2D_STRAIGHT || op->fade > 255)) return 0;
   if (op->dst.format != XENOS_2D_TILED || op->dst.pitch % kBlock || !inside(&op->dst, &op->rect)) return 0;
   if (op->kind == XENOS_2D_COPY) {
     const Xenos2DRect source = { op->srcX, op->srcY, op->srcX + (op->rect.right - op->rect.left),

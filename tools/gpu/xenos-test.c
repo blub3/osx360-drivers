@@ -432,6 +432,13 @@ static int cmd2D(uint32_t seed, uint32_t operations, uint32_t which, int separat
   bytes[0] = xenos_2d_surface_init(&surface[0], 0, w0, h0);
   offset[0] = at;
   at += bytes[0] + k2DGuard;
+  if (which >= XENOS_2D_FADED) {
+    if (getenv("XENOS_FADE") == NULL || strcmp(getenv("XENOS_FADE"), "confirm")) {
+      printf("2d: faded copies hung the GPU (2026-12-01); XENOS_FADE=confirm runs them, a hang costs the boot\n");
+      return 2;
+    }
+    xenos_2d_allow_fade = 1;
+  }
   const int linear = which >= 7 && which != XENOS_2D_FADED;
   if (linear) {                                          /* a linear source in format which - 6, or - 11 faded */
     Xenos2DFormat format = (Xenos2DFormat)(which > XENOS_2D_FADED ? which - XENOS_2D_FADED : which - 6);

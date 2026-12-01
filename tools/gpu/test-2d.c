@@ -319,6 +319,9 @@ static void refusals(void) {
   }
   op.fade = 255;
   op.mode = XENOS_2D_PREMULTIPLIED;
+  expect(xenos_2d_chunks(&op) == 0, "a faded copy without the permission", 0, 0);
+  xenos_2d_allow_fade = 1;
+  op.mode = XENOS_2D_PREMULTIPLIED;
   expect(xenos_2d_chunks(&op) == 1, "a faded copy", 0, 0);
   op.mode = XENOS_2D_STRAIGHT;
   expect(xenos_2d_chunks(&op) == 0, "a faded straight copy", 0, 0);
