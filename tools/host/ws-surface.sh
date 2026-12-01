@@ -1,25 +1,30 @@
 #!/bin/bash
-# Step 4.4, s3: WindowServer started with the null 2D plug-in, IOAccelRevision and XenosAccel's surface client, shapes
-# refused; no AccelCaps, no GLD, the original settings file (docs/gpu-driver-plan.md). From the computer, on the
+# Step 4.4, s3 and s4a: WindowServer started with the null 2D plug-in, IOAccelRevision and XenosAccel's surface client,
+# shapes refused (docs/gpu-driver-plan.md). Without --gl (s3): no AccelCaps, no GLD, the original settings file.
+# With --gl (s4a): AccelCaps 1, the hybrid GLD, and the settings file with 8 for the run. From the computer, on the
 # owner's OK only, the owner at the Xbox. Two GUI restarts: open programs close without saving.
 #
-#   ws-surface.sh [--dry] KEXT_MD5 PLUGIN_DIR PLUGIN_MD5 CHECK_MD5 RESULT_DIR
+#   ws-surface.sh [--dry] [--gl GLD GLD_MD5] KEXT_MD5 PLUGIN_DIR PLUGIN_MD5 CHECK_MD5 RESULT_DIR
+#     GLD          the hybrid's Mach-O on the G5 (a path there); installed as GLDriverXenosLog, the name published
 #     KEXT_MD5     of /Library/OSX360Dev/XenosAccel.kext on the Xbox
 #     PLUGIN_DIR   XenosNull2D.plugin on the G5 (a path there), PLUGIN_MD5 of its binary
 #     CHECK_MD5    of ~/window-check on the Xbox
 #     RESULT_DIR   new folder on this computer for the logs
 # Needs on the Xbox: accel-probe, qe-probe, window-check (home folder); screen saver off; hands off mouse and keyboard
-# while a window check runs. The way back always runs (Ctrl-C lets it finish). Stops at the first failure.
+# while a window check runs; for --gl the backups of cg-config.sh. The way back always runs (Ctrl-C lets it finish) and
+# puts Apple's settings file back while the GUI is down. Stops at the first failure.
 # Last lines: RESULT lines (what was seen; either way is a result), then VERDICT (whether it went as it must).
 set -u
 S="-o IgnoreUnknown=UseKeychain -o BatchMode=yes -o ConnectTimeout=10"
 HERE=$(cd "$(dirname "$0")/../.." && pwd)
 DRY=0; [ "${1:-}" = --dry ] && { DRY=1; shift; }
-USAGE="usage: ws-surface.sh [--dry] KEXT_MD5 PLUGIN_DIR PLUGIN_MD5 CHECK_MD5 RESULT_DIR"
+GLD=""; GLDMD5=""; [ "${1:-}" = --gl ] && { GLD=${2:?GLD}; GLDMD5=${3:?GLD_MD5}; shift 3; }
+USAGE="usage: ws-surface.sh [--dry] [--gl GLD GLD_MD5] KEXT_MD5 PLUGIN_DIR PLUGIN_MD5 CHECK_MD5 RESULT_DIR"
 KEXT=${1:?$USAGE}; PLUGIN=${2:?$USAGE}; PLUGINMD5=${3:?$USAGE}; CHECK=${4:?$USAGE}; OUT=${5:?$USAGE}
 DIR=/Library/OSX360Dev/XenosAccel.kext
 ID=fish.goldfish64.osx360.XenosAccel
 TARGET=/System/Library/Extensions/XenosNull2D.plugin
+BUNDLE=/System/Library/Extensions/GLDriverXenosLog.bundle
 xbox() { if [ $DRY = 1 ]; then echo "DRY xbox: $1" | head -2; else $shield timeout 90 ssh $S xbox "$1"; fi; }
 step() { echo "== $*"; }
 tool() { if [ $DRY = 1 ]; then echo "DRY $*"; else $shield timeout 120 "$@"; fi; }
@@ -27,7 +32,7 @@ tool() { if [ $DRY = 1 ]; then echo "DRY $*"; else $shield timeout 120 "$@"; fi;
 ws() { xbox 'ps -axwwo pid,command | awk "\$2 ~ /\/CoreGraphics.framework\/Resources\/WindowServer\$/ {print \$1}" | tail -1'; }
 crashlogs='ls -la ~/Library/Logs/CrashReporter /Library/Logs/CrashReporter | grep -c crash'
 
-installed=0; loaded=0; ending=0; interrupted=0; shield=""; verdict="NOT FINISHED"; server=""
+installed=0; gldin=0; edited=0; loaded=0; ending=0; interrupted=0; shield=""; verdict="NOT FINISHED"; server=""
 wayback() {
   local good=0
   trap 'interrupted=1' INT TERM         # not to be broken off half way: what it starts has its own session
@@ -45,6 +50,17 @@ wayback() {
     xbox "sudo rm -rf $TARGET; ls -d $TARGET 2>/dev/null && { echo 'FAIL plug-in still there'; exit 1; }; echo 'plug-in removed'" || good=1
     [ $DRY = 1 ] || xbox 'cat /var/tmp/xenos-2d.*.log 2>/dev/null; sudo rm -f /var/tmp/xenos-2d.*.log; exit 0' > "$OUT/plugin.log"
   fi
+  if [ $gldin = 1 ]; then
+    xbox "sudo rm -rf $BUNDLE; ls -d $BUNDLE 2>/dev/null && { echo 'FAIL GLD still there'; exit 1; }; echo 'GLD removed'" || good=1
+    if [ $DRY = 0 ]; then
+      for f in $(xbox 'cd /var/tmp && ls xenos-gld.*.log 2>/dev/null'); do xbox "cat /var/tmp/$f" > "$OUT/$f"; done
+      xbox 'sudo rm -f /var/tmp/xenos-gld.*.log'
+    fi
+  fi
+  if [ $edited = 1 ]; then              # before the GUI starts again
+    tool "$HERE/tools/host/cg-config.sh" restore || { echo "FAIL restore of the settings file, once more"; good=1; tool "$HERE/tools/host/cg-config.sh" restore || echo "FAIL restore: use cg-config.sh restore, then xbox-gui.sh restart"; }
+    tool "$HERE/tools/host/cg-config.sh" verify || good=1
+  fi
   if [ $loaded = 1 ]; then
     if [ $DRY = 0 ]; then
       sleep 3                           # syslogd
@@ -56,7 +72,7 @@ wayback() {
     tool "$HERE/tools/host/xbox-gui.sh" start || { echo "FAIL GUI start, once more"; good=1; tool "$HERE/tools/host/xbox-gui.sh" start || echo "FAIL GUI start: use xbox-gui.sh start again"; }
     tool "$HERE/tools/host/xbox-gui.sh" status
   fi
-  loaded=0; installed=0; shield=""
+  loaded=0; installed=0; gldin=0; edited=0; shield=""
   [ $ending = 1 ] || trap 'exit 130' INT TERM
   return $good
 }
@@ -64,7 +80,7 @@ back() {
   ending=1
   trap - EXIT
   trap 'interrupted=1' INT TERM
-  [ $loaded$installed = 00 ] || wayback || verdict="$verdict, and the way back was not clean"
+  [ $loaded$installed$gldin$edited = 0000 ] || wayback || verdict="$verdict, and the way back was not clean"
   xbox 'ls -la ~/Library/Logs/CrashReporter /Library/Logs/CrashReporter | grep crash; ls /Library/Logs/panic.log 2>&1; ls /var/tmp; rm -f /tmp/ws-surface.mark /tmp/ws-surface.wsmark'
   echo "VERDICT $verdict"
 }
@@ -76,7 +92,7 @@ step "state before"
 xbox "date; cd; ls -d ./accel-probe ./qe-probe ./window-check || exit 1; kextstat | grep -i XenosAccel && exit 1
   k=\$(md5 -q $DIR/Contents/MacOS/XenosAccel); c=\$(md5 -q ./window-check); echo \"kext \$k, window-check \$c\"
   [ \$k = $KEXT ] && [ \$c = $CHECK ] || exit 1
-  ls -d $TARGET /System/Library/Extensions/GLDriverXenosLog.bundle 2>/dev/null && exit 1
+  ls -d $TARGET $BUNDLE 2>/dev/null && exit 1
   ps -axco command | grep '^ScreenSaverEngine' && exit 1
   ./accel-probe --keys > probe-before; ./qe-probe
   ps -axww -o pid,lstart,command | grep -E '\.app/Contents|WindowServer -d' | grep -v grep | cut -c1-110; ls /var/tmp; exit 0" || { verdict="NOT STARTED: state not as expected"; exit 1; }
@@ -94,10 +110,28 @@ if [ $DRY = 1 ]; then echo "DRY copy $PLUGIN from the G5"; else
     sudo chmod -R go-w $TARGET && [ \$(md5 -q $TARGET/Contents/MacOS/XenosNull2D) = $PLUGINMD5 ]" || stopped "install"
 fi
 
-step "publish: accelerator, plug-in, revision, surface client (shapes refused); no AccelCaps, no GLD"
+keys="--key XenosAccelPublish --key XenosAccelPlugIn --key XenosAccelRevision --key XenosAccelSurface"
+what="no AccelCaps, no GLD"
+if [ -n "$GLD" ]; then
+  keys="$keys --key XenosAccelLogGLD --key XenosAccelCaps"
+  what="AccelCaps and the hybrid GLD"
+  step "install the hybrid GLD as GLDriverXenosLog"
+  if [ $DRY = 1 ]; then echo "DRY copy $GLD from the G5"; else
+    gldin=1
+    timeout 60 ssh $S g5 "cat '$GLD'" | timeout 60 ssh $S xbox "cat > /tmp/gld-binary && sudo mkdir -p $BUNDLE/Contents/MacOS &&
+      sudo cp /tmp/gld-binary $BUNDLE/Contents/MacOS/GLDriverXenosLog && sudo chown -R root:wheel $BUNDLE &&
+      sudo chmod -R go-w $BUNDLE && sudo chmod 755 $BUNDLE/Contents/MacOS/GLDriverXenosLog && rm /tmp/gld-binary &&
+      [ \$(md5 -q $BUNDLE/Contents/MacOS/GLDriverXenosLog) = $GLDMD5 ]" || stopped "GLD install"
+  fi
+  step "settings file: 8"
+  edited=1
+  tool "$HERE/tools/host/cg-config.sh" edit || stopped "edit of the settings file"
+fi
+
+step "publish: accelerator, plug-in, revision, surface client (shapes refused); $what"
 xbox "grep -c '' /var/log/system.log > /tmp/ws-surface.mark; grep -c '' /var/log/windowserver.log > /tmp/ws-surface.wsmark; exit 0" || stopped "mark"
 loaded=1
-tool "$HERE/tools/host/gpu-dev.sh" XenosAccel load --key XenosAccelPublish --key XenosAccelPlugIn --key XenosAccelRevision --key XenosAccelSurface --wait 1 || stopped "load"
+tool "$HERE/tools/host/gpu-dev.sh" XenosAccel load $keys --wait 1 || stopped "load"
 xbox 'kextstat | grep XenosAccel || exit 1; cd; ./accel-probe | head -8' || stopped "not loaded"
 
 step "GUI restart with the surface client published"
@@ -116,7 +150,7 @@ if [ $DRY = 0 ]; then
   four=$(ws); [ "$four" = "$server" ] || stopped "WindowServer $server became $four"
   now=$(xbox "$crashlogs"); [ "$now" = "$crashes" ] || stopped "crash logs: $crashes before, $now now"
 fi
-xbox 'cd; ./qe-probe'
+state=$(xbox 'cd; ./qe-probe'); echo "$state"
 wayback || stopped "the way back"
 
 if [ $DRY = 0 ]; then
@@ -130,6 +164,14 @@ if [ $DRY = 0 ]; then
   echo "RESULT opened by WindowServer $server: $opens; IDs: ${ids:-none}"
   echo "RESULT shapes asked by it: ${shapes:-no line}"
   echo "RESULT 'Accel caps' from it: ${caps:-none}"
+  echo "RESULT WindowServer during the run: $(echo "$state" | tr '\n' ';')"
+  if [ -n "$GLD" ]; then
+    ls "$OUT" | grep '^xenos-gld' | while read f; do echo "GLD log $f: $(head -1 "$OUT/$f" | cut -d' ' -f3,5-), $(wc -l < "$OUT/$f") lines"; done
+    ls "$OUT/xenos-gld.$server."*.log > /dev/null 2>&1 || echo "RESULT no GLD log of WindowServer $server"
+    for f in "$OUT/xenos-gld.$server."*.log; do
+      [ -f "$f" ] && python3 "$HERE/tools/gpu/xenos-gld-log.py" --compositor "$server" "$f" 2>&1 | sed 's/^/RESULT GLD: /'
+    done
+  fi
   set -- $counted
   [ $# = 2 ] && [ "$1" = "$2" ] || stopped "clients opened and closed differ"
   grep -q panic "$OUT/kernel.log" && stopped "panic in the kernel log"

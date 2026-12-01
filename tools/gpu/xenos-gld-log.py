@@ -3,6 +3,7 @@
 
   xenos-gld-log.py FILE...       check every line, print a summary
   xenos-gld-log.py --program NAME FILE...   also require a complete run by NAME (plan step 4.1b)
+  xenos-gld-log.py --compositor PID FILE...   what WindowServer PID asked of the hybrid (plan step 4.4, s4)
   xenos-gld-log.py --selftest    parse made-up logs, right and wrong
 """
 import os, sys
@@ -98,6 +99,32 @@ def complete(program, entries, wanted):
     if any(e[3] == 'E' for e in entries): bad.append('an E line')
     return bad
 
+def compositor(pid, program, entries, server):
+    """What WindowServer asked of the hybrid (plan step 4.4, s4): a list of facts, each (text, as in step 4.2b)."""
+    facts, calls, results = [], {}, {}
+    for e in entries:
+        if e[3] == 'C': calls[e[4]] = calls.get(e[4], 0) + 1
+        elif e[3] in 'LN': calls[e[4]] = max(calls.get(e[4], 0), e[5][0])
+        elif e[3] == 'R': results.setdefault(e[4], []).append(e[5][0])
+    def fact(text, ok): facts.append((text, bool(ok)))
+    fact('program %s, process %d' % (program.rsplit('/', 1)[-1], pid), program.endswith('/CoreGraphics.framework/Resources/WindowServer') and pid == server)
+    chosen = [e[5] for e in entries if e[3] == 'H' and e[4] == 'gldChoosePixelFormat']
+    fact('compositor formats asked %d times, fitting %s' % (len(chosen), [w[1] for w in chosen]), chosen and all(w[1] and w[2] == 0 for w in chosen))
+    memory = [e[5][1] for e in entries if e[3] == 'H' and e[4] == 'gldGetRendererInfo']
+    fact('video memory reported %s' % sorted(set(memory)), memory and set(memory) == {32 << 20})
+    made = results.get('gldCreateContext', [])
+    fact('contexts created %d, results %s' % (len(made), ['0x%x' % r for r in made]), made == [0])
+    for name, wanted in (('gldCreateShared', 1), ('gldCreateTexture', 32), ('gldCreatePipelineProgram', 2), ('gldCreateVertexArray', 1)):
+        fact('%s %d (4.2b: %d)' % (name, calls.get(name, 0), wanted), calls.get(name, 0) == wanted)
+    types = {}
+    for e in entries:
+        if e[3] == 'C' and e[4] == 'gldAttachDrawable': types[e[5][2]] = types.get(e[5][2], 0) + 1
+    answers = sorted(set(results.get('gldAttachDrawable', [])))
+    fact('drawables asked %d%s' % (calls.get('gldAttachDrawable', 0), ''.join(', type 0x%x x%d' % t for t in sorted(types.items())) +
+         (', answers ' + ' '.join('0x%x' % a for a in answers) if answers else '')), not calls.get('gldAttachDrawable', 0))
+    fact('E lines %d' % sum(e[3] == 'E' for e in entries), not any(e[3] == 'E' for e in entries))
+    return facts
+
 def selftest():
     known = names()
     args = ' '.join(['0'] * 9)
@@ -148,6 +175,31 @@ def selftest():
     expect(check(full[:7] + ['R 8 6 a0 gldCreateContext 2712'] + full[8:]), 'failed context accepted')
     expect(check(full + [full[9]]), 'extra gldInitDispatch accepted')
     expect(check(full[:2] + ['V 3 3 a0 gldGetVersion 2 4 a 200'] + full[3:]), 'wrong version accepted')
+    ws = '/System/Library/Frameworks/ApplicationServices.framework/Frameworks/CoreGraphics.framework/Resources/WindowServer'
+    c = lambda name, kind='C', words=args: '%s 0 1 a0 %s %s' % (kind, name, words)
+    made = ([c('gldInitializeLibrary'), c('gldGetVersion'), c('gldChoosePixelFormat'), c('gldChoosePixelFormat', 'H', '3 1 0'),
+             c('gldGetRendererInfo'), c('gldGetRendererInfo', 'H', '0 2000000'), c('gldCreateShared'), c('gldCreateContext'),
+             c('gldCreateContext', 'R', '0')] + [c('gldCreateTexture')] * 32 + [c('gldCreatePipelineProgram')] * 2 + [c('gldCreateVertexArray')])
+    def facts(lines, server=524, program=ws):
+        log = parse('XGLD 1 524 20000 %s\n' % program + ''.join(' '.join([l.split(' ')[0], str(i + 1)] + l.split(' ')[2:]) + '\n' for i, l in enumerate(lines)), known)
+        return compositor(log[0], log[1], log[3], server)
+    expect(all(ok for _, ok in facts(made)), 'compositor: %s' % [t for t, ok in facts(made) if not ok])
+    attach = lambda t: c('gldAttachDrawable', 'C', '0 1 %x 2 3 4 5 6 7' % t)
+    for what, lines, text in (
+            ('no format', made[:3] + made[4:], 'formats asked 0'), ('unfit', made[:3] + [c('gldChoosePixelFormat', 'H', '3 0 0')] + made[4:], 'fitting [0]'),
+            ('failed chooser', made[:3] + [c('gldChoosePixelFormat', 'H', '3 1 2712')] + made[4:], 'formats'),
+            ('memory', made[:5] + [c('gldGetRendererInfo', 'H', '0 20')] + made[6:], '[32]'), ('no memory', made[:5] + made[6:], 'reported []'),
+            ('no context', made[:8] + made[9:], 'created 0'), ('failed context', made[:8] + [c('gldCreateContext', 'R', '2712')] + made[9:], '0x2712'),
+            ('two contexts', made + [made[8]], 'created 2'), ('no shared', made[:6] + made[7:], 'gldCreateShared 0'),
+            ('texture less', made[:9] + made[10:], 'gldCreateTexture 31'), ('program less', made[:41] + made[42:], 'gldCreatePipelineProgram 1'),
+            ('no vertex array', made[:-1], 'gldCreateVertexArray 0'),
+            ('drawable', made + [attach(0x50), attach(0x50), attach(0x36), c('gldAttachDrawable', 'R', '2715')], 'asked 3, type 0x36 x1, type 0x50 x2, answers 0x2715'),
+            ('E line', made + ['E 0 1 a0 stock-not-loaded'], 'E lines 1')):
+        wrong = [t for t, ok in facts(lines) if not ok]
+        expect(len(wrong) == 1 and text in wrong[0], 'compositor %s: %s' % (what, wrong))
+    expect([ok for _, ok in facts(made, 525)].count(False) == 1 and [ok for _, ok in facts(made, 524, '/x/WindowServer')].count(False) == 1, 'compositor: other process')
+    many = facts(made + [c('gldCreateTexture', 'L', '40')])
+    expect(any('gldCreateTexture 64' in t for t, _ in many), 'compositor: counted calls %s' % many)
     print('FAIL' if failures else 'PASS', 'xenos-gld-log selftest')
     return failures != 0
 
@@ -159,6 +211,17 @@ if __name__ == '__main__':
     bad, paths, wanted = 0, sys.argv[1:], None
     if paths[0] == '--program':
         wanted, paths = paths[1], paths[2:]
+    if paths[0] == '--compositor':
+        server, paths = int(paths[1]), paths[2:]
+        for path in paths:
+            try:
+                log = parse(open(path).read(), names())
+                facts = compositor(log[0], log[1], log[3], server)
+                for text, ok in facts: print(text + ('' if ok else '   <- not as in 4.2b'))
+                print('as in 4.2b' if all(ok for _, ok in facts) else 'NOT as in 4.2b')
+                bad |= not all(ok for _, ok in facts)
+            except (BadLog, OSError) as e: bad = 1; print('%s: BAD LOG: %s' % (path, e))
+        sys.exit(bad)
     for path in paths:
         try:
             log = parse(open(path).read(), names())
