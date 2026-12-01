@@ -153,13 +153,15 @@ static void compareUpdate(void) {
   for (uint32_t y = 0; y < height; y++)
     for (uint32_t x = 0; x < width; x++) {
       const uint32_t a = gpu[xenos_2d_word(&target, x, y)], b = soft[y * width + x];
-      unsigned cover = 0, blended = 0, faded = 0, worst = 0;
+      unsigned cover = 0, blended = 0, limit = 0, worst = 0;
       for (i = 0; i < opCount; i++) {
         const Xenos2DOp *op = &ops[i];
         if (x < op->rect.left || x >= op->rect.right || y < op->rect.top || y >= op->rect.bottom) continue;
         cover++;
-        if (op->mode == XENOS_2D_REPLACE && !op->fade) blended = faded = 0;
-        else { blended++; if (op->fade) faded = 1; }
+        /* The owner's limit of 2026-12-01: the sum over the blended layers, 1 each, 2 for a faded one; an opaque layer
+           starts anew (0, a faded one 1, as in g1b). */
+        if (op->mode == XENOS_2D_REPLACE) { blended = op->fade ? 1 : 0; limit = op->fade ? 1 : 0; }
+        else { blended++; limit += op->fade ? 2 : 1; }
       }
       for (unsigned shift = 0; shift < 24; shift += 8) {
         const int d = (int)(a >> shift & 255) - (int)(b >> shift & 255);
@@ -170,8 +172,8 @@ static void compareUpdate(void) {
         if (worst || ((before[y * width + x] ^ b) & 0xffffff)) { outside++; bad = 1; }
       } else {
         gpuPixels++;
-        hist[blended > kMaxCover ? kMaxCover : blended][worst > 7 ? 7 : worst]++;
-        if (worst > (blended ? (faded ? 2u : 1u) : 0u)) { wrong++; bad = 1; if (wrong <= 12) fprintf(stderr, "check: update %u (%u,%u) GPU 0x%08x software 0x%08x, %u blended layers%s\n", updates, (unsigned)x, (unsigned)y, (unsigned)a, (unsigned)b, blended, faded ? ", faded" : ""); }
+        hist[limit > kMaxCover ? kMaxCover : limit][worst > 7 ? 7 : worst]++;
+        if (worst > limit) { wrong++; bad = 1; if (wrong <= 12) fprintf(stderr, "check: update %u (%u,%u) GPU 0x%08x software 0x%08x, %u blended layers, limit %u, %u off\n", updates, (unsigned)x, (unsigned)y, (unsigned)a, (unsigned)b, blended, limit, worst); }
         if (blended > maxBlend) maxBlend = blended;
       }
     }
@@ -217,7 +219,7 @@ static void report(void) {
           updates, drawnByGPU, errors, wrong, outside, gpuPixels, gpuFailures, maxBlend);
   for (i = 1; i < XC_REASONS; i++) if (refused[i]) fprintf(stderr, "check: refused %u: %s\n", refused[i], xenos_compose_name((XenosComposeReason)i));
   for (i = 0; i <= kMaxCover; i++)
-    for (k = 0; k < 8; k++) if (hist[i][k]) fprintf(stderr, "check: %u blended layers, difference %u: %u pixels\n", i, k, hist[i][k]);
+    for (k = 0; k < 8; k++) if (hist[i][k]) fprintf(stderr, "check: limit %u%s, difference %u: %u pixels\n", i, i == kMaxCover ? " or more" : "", k, hist[i][k]);
 }
 
 static uint32_t drawn(uint32_t slot, const uint32_t *args) {
