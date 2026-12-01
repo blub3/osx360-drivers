@@ -34,6 +34,14 @@ $cc -c -o "$out/draw.o" "$src/src/xenos_gld_draw.c"
 gcc $sdk -bundle -Wl,-exported_symbols_list,"$src/exports.txt" -o "$out/GLDriverXenosDraw" "$out/stubs.o" "$out/dlog.o" "$out/draw.o"
 gcc $sdk -std=gnu99 -Wall -Wextra -framework OpenGL -o "$out/gl-draws" "$1/tools/gpu/gl-draws.c"
 
+# The checking build (g1d): the same renderer, the drawings collected, compared with what the GPU draws.
+check="$out/check"; mkdir -p "$check"
+for f in xenos_gld_check xenos_compose xenos_gld_state; do $cc -std=gnu99 -I "$1/libxenos" -I "$1/XenosGPU/src" -I "$src/src" -c -o "$check/$f.o" "$src/src/$f.c"; done
+for f in xenos_2d xenos_2d_probe xenos_cmd xenos_state xenos_shader xenos_vertex_tests xenos_edram xenos_client; do $cc -I "$1/libxenos" -I "$1/XenosGPU/src" -c -o "$check/$f.o" "$1/libxenos/$f.c"; done
+$cc -I "$1/XenosGPU/src" -c -o "$check/XenosCommandCheck.o" "$1/XenosGPU/src/XenosCommandCheck.c"
+gcc $sdk -bundle -Wl,-exported_symbols_list,"$src/exports.txt" -framework IOKit -framework CoreFoundation -o "$out/GLDriverXenosCheck" "$out/stubs.o" "$out/dlog.o" "$check"/*.o
+gcc $sdk -std=gnu99 -Wall -Wextra -framework OpenGL -o "$out/gl-compose" "$1/tools/gpu/gl-compose.c"
+
 # The same with a stock path that does not exist (step 4.1b: GLEngine must drop it).
 $cc -DXENOS_GLD_STOCK=\"/nonexistent/GLDriver\" -c -o "$out/refuse.o" "$src/src/xenos_gld_log.c"
 gcc $sdk -bundle -Wl,-exported_symbols_list,"$src/exports.txt" -o "$out/GLDriverXenosRefuse" "$out/stubs.o" "$out/refuse.o"
@@ -66,7 +74,7 @@ done
 echo "built $bundle and $hbundle"
 
 # Tiger on the Xbox has no AltiVec: none of its instructions in what goes there.
-for f in "$bundle/MacOS/$name" "$hbundle/MacOS/$hybrid" "$out/GLDriverXenosRefuse" "$out/gl-check" "$out/GLDriverXenosDraw" "$out/gl-draws"; do
+for f in "$bundle/MacOS/$name" "$hbundle/MacOS/$hybrid" "$out/GLDriverXenosRefuse" "$out/gl-check" "$out/GLDriverXenosDraw" "$out/gl-draws" "$out/GLDriverXenosCheck" "$out/gl-compose"; do
   otool -tV "$f" | grep -w -E 'stvewx|lvx|stvx|lvewx|lvsl|lvsr|mfvscr|mtvscr|vxor|vor|vand|vsplt[a-z]*|vperm|dst|dstst|dss' > "$out/altivec.txt" && { echo "AltiVec in $f"; exit 1; }
 done
 echo "no AltiVec"
