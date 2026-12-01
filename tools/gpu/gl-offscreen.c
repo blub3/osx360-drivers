@@ -2,9 +2,11 @@
  * gl-offscreen.c
  * Measures Apple's software renderer drawing into off-screen memory the way WindowServer's compositor would use it
  * (GPU driver plan step 4.2e, e1): row order, byte order, alpha, row bytes, sizes, glFlush, and the time of whole-screen
- * updates. Draws nothing on the screen.   gl-offscreen facts | times
+ * updates. Draws nothing on the screen.   gl-offscreen facts | times [RENDERER], or list
  *   facts   prints what it finds; the same text on every run
  *   times   how long one 1920 x 1080 update takes
+ *   list    the renderers of this system
+ *   RENDERER  its ID in hexadecimal (20200 Generic, 20400 the second software renderer); without it CGL chooses
  *
  * Build (G5): gcc -std=gnu99 -Wall -Wextra -arch ppc -mmacosx-version-min=10.4 -isysroot
  *   /Developer/SDKs/MacOSX10.4u.sdk -framework OpenGL -o gl-offscreen tools/gpu/gl-offscreen.c
@@ -314,13 +316,37 @@ static void times(void) {
   CGLClearDrawable(context);
 }
 
+static int listRenderers(void) {
+  CGLRendererInfoObj info;
+  long count = 0, n, value;
+  if (CGLQueryRendererInfo(0xffffffff, &info, &count)) return 1;
+  for (n = 0; n < count; n++) {
+    CGLDescribeRenderer(info, n, kCGLRPRendererID, &value);
+    printf("renderer 0x%lx", value);
+    CGLDescribeRenderer(info, n, kCGLRPAccelerated, &value);
+    printf(", accelerated %ld", value);
+    CGLDescribeRenderer(info, n, kCGLRPOffScreen, &value);
+    printf(", off-screen %ld", value);
+    CGLDescribeRenderer(info, n, kCGLRPVideoMemory, &value);
+    printf(", video memory %ld\n", value);
+  }
+  CGLDestroyRendererInfo(info);
+  return 0;
+}
+
 int main(int argc, char **argv) {
-  static const CGLPixelFormatAttribute list[] = {kCGLPFAOffScreen, kCGLPFAColorSize, 32, kCGLPFAAlphaSize, 8, 0};
+  CGLPixelFormatAttribute list[10] = {kCGLPFAOffScreen, kCGLPFAColorSize, 32, kCGLPFAAlphaSize, 8, 0};
   CGLPixelFormatObj format = NULL;
   long count = 0;
-  if (argc != 2 || (strcmp(argv[1], "facts") && strcmp(argv[1], "times"))) return 2;
+  if (argc == 2 && !strcmp(argv[1], "list")) return listRenderers();
+  if (argc < 2 || argc > 3 || (strcmp(argv[1], "facts") && strcmp(argv[1], "times"))) return 2;
   setvbuf(stdout, NULL, _IOLBF, 0);
-  alarm(180);
+  alarm(500);
+  if (argc == 3) {
+    list[5] = kCGLPFARendererID;
+    list[6] = (CGLPixelFormatAttribute)strtoul(argv[2], NULL, 16);
+    list[7] = (CGLPixelFormatAttribute)0;
+  }
   if (CGLChoosePixelFormat(list, &format, &count) || !format || CGLCreateContext(format, NULL, &context) || CGLSetCurrentContext(context)) {
     printf("FAIL no software renderer context\n");
     return 1;
@@ -328,6 +354,11 @@ int main(int argc, char **argv) {
   {
     static uint32_t first[64];
     if (!attach(8, 8, 32, first)) return 1;
+  }
+  {
+    long id = 0;
+    CGLDescribePixelFormat(format, 0, kCGLPFARendererID, &id);
+    printf("renderer ID 0x%lx\n", id);
   }
   if (!strcmp(argv[1], "facts")) facts(); else times();
   printf("%s: %d failures\n", failures ? "FAIL" : "DONE", failures);
