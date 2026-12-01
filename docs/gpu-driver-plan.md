@@ -51,7 +51,7 @@ States: `open`, `in progress`, `done`, `failed`, `skipped`. "By" is Claude or Ch
 | 3.2 2D pass: pixel-exact and faster than software | open | | | |
 | 4.1 GLD interface (logging GLD) | done | Claude | | 4.1a and 4.1b pass: the logging GLD (`XenosGLD/`) in a test program on the Xbox, through `GL_RESOURCES` and through an accelerator published by the hand-loaded kext `XenosAccel`, 21 of 21 runs each with pictures equal to Apple's renderer (4.1b marked done by the owner, 2026-11-30); 4.1c: WindowServer loads it at a transition request (A3, A4 pass, the screen confirmed normal by the owner); marked done by the owner ("Yes, plan 4.2", 2026-11-30) |
 | 4.2 Hybrid GLD, Quartz Extreme switch | open (planned) | Claude | | parts 4.2a to 4.2e below; 4.2a and 4.2b pass (a GL context in WindowServer, the screen confirmed normal by the owner); the 8 MiB framebuffer is the next obstacle |
-| 4.3 Compositor operations on the GPU | open (G1 done, with two limits changed by the owner; G2: g2a to g2c done, G2 done (g2a to g2d, with a stand-in attach); blocks G1 to G4 below; takes over 4.2e) | Claude | | |
+| 4.3 Compositor operations on the GPU | open (G1 done, with two limits changed by the owner; G2 done (g2a to g2d, with a stand-in attach), G3 open; blocks G1 to G4 below; takes over 4.2e) | Claude | | |
 | 4.4 IOAccelSurface for app GL windows | open (first part, WindowServer's own surface, planned: s1 to s4 below, s1 to s4b pass, the screen confirmed normal by the owner; 4.2e planned, stopped at e1 (no texture rectangles in the stock renderer; the second one is exact but takes 9 s or more per screen); moved before d5 and 4.2e) | Claude | | |
 | 4.5 Quartz Extreme pass (milestone 7) | open | | | |
 | 5.1 Fixed-function shaders | open | | | |
