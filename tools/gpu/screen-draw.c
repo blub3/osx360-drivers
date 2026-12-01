@@ -7,6 +7,7 @@
  *   screen-draw refuse|check|show UPDATES SEED [FAULT]
  * FAULT: withdrawn, changed (the shape before the flush), offscreen (the shape reaches over the left edge), late, refused (the
  * GPU's answer is pretended), limit (the GLD takes 2 fewer updates than there are).
+ * With SCREEN_DRAW_NOKEXT in the environment there is no XenosAccel: the shape goes to the GLD through XENOS_SHAPE.
  * Do not move the mouse or touch the keyboard meanwhile; the screen saver must be off.
  * Exit: 0 everything as expected, 1 not, 2 usage or not possible.
  */
@@ -38,6 +39,8 @@ static uint32_t *image[TEXTURES];
 static const int sizes[TEXTURES][3] = {{200, 140, 200}, {130, 100, 150}, {64, 64, 64}};
 static unsigned failures;
 typedef struct { uint32_t count; SInt16 x, y, w, h; SInt16 r[4 * 4]; } Region;
+static int noKext;
+static unsigned sequence;
 
 static uint32_t pick(uint32_t limit) {
   random32 = random32 * 1664525u + 1013904223u;
@@ -161,6 +164,20 @@ static void makeRegion(Region *r, int x, int y, int w, int h, int rects) {
   }
 }
 
+/* The shape of the surface, to XenosAccel or (without it) into the environment. 0 if it was accepted. */
+static int setShape(io_connect_t surface, void *region, UInt32 options, UInt32 index) {
+  const Region *r = region;
+  char text[400];
+  int at, i;
+  if (!noKext) return (int)IOAccelSetSurfaceFramebufferShape(surface, region, options, index);
+  sequence++;
+  if (r->count == 1 && r->r[2] == 0) { unsetenv("XENOS_SHAPE"); return 0; }
+  at = snprintf(text, sizeof text, "%u,%u,%d,%d,%d,%d", sequence, (unsigned)options, r->x, r->y, r->w, r->h);
+  for (i = 0; i < (int)r->count; i++) at += snprintf(text + at, sizeof text - (size_t)at, ";%d,%d,%d,%d", r->r[i * 4], r->r[i * 4 + 1], r->r[i * 4 + 2], r->r[i * 4 + 3]);
+  setenv("XENOS_SHAPE", text, 1);
+  return 0;
+}
+
 int main(int argc, char **argv) {
   CGDirectDisplayID display = CGMainDisplayID();
   io_service_t accelerator = 0;
@@ -191,8 +208,9 @@ int main(int argc, char **argv) {
   sw = CGDisplayPixelsWide(display);
   sh = CGDisplayPixelsHigh(display);
   if (base == NULL || CGDisplayBitsPerPixel(display) != 32) { printf("ERROR no 32 bit display\n"); return 2; }
-  if (IOAccelFindAccelerator(CGDisplayIOServicePort(display), &accelerator, &index) || !accelerator) { printf("ERROR no accelerator\n"); return 2; }
-  if (IOAccelCreateSurface(accelerator, 1, 0x24, &surface)) { printf("ERROR no surface\n"); return 2; }
+  noKext = getenv("SCREEN_DRAW_NOKEXT") != NULL;
+  if (!noKext && (IOAccelFindAccelerator(CGDisplayIOServicePort(display), &accelerator, &index) || !accelerator)) { printf("ERROR no accelerator\n"); return 2; }
+  if (!noKext && IOAccelCreateSurface(accelerator, 1, 0x24, &surface)) { printf("ERROR no surface\n"); return 2; }
   snprintf(text, sizeof text, "%lx,%u,%u,%u", (unsigned long)base, (unsigned)rowBytes, (unsigned)sw, (unsigned)sh);
   setenv("XENOS_SCREEN", text, 1);
   snprintf(text, sizeof text, "%s,%u,%u", argv[1], !strcmp(fault, "limit") ? updates - 2 : updates, (unsigned)(MAXW * MAXH));
@@ -233,7 +251,7 @@ int main(int argc, char **argv) {
     unsigned width = 0, height = 0, shown = 0;
     CGLError error;
     makeRegion(&region, x, y, w, h, rects);
-    if (IOAccelSetSurfaceFramebufferShape(surface, &region, 5, index)) { bad("shape", n, 0); break; }
+    if (setShape(surface, &region, 5, index)) { bad("shape", n, 0); break; }
     for (k = 0; k < layers; k++) makeLayer(&list[k], w, h, k == 0);
     /* the reference: an ordinary off-screen drawable of the same size, black to begin with */
     unsetenv("XENOS_STANDIN");
@@ -257,8 +275,8 @@ int main(int argc, char **argv) {
     if (attached) {
       viewport(w, h);
       for (k = 0; k < layers; k++) drawLayer(&list[k], 0, w, h);
-      if (!strcmp(fault, "withdrawn")) IOAccelSetSurfaceFramebufferShape(surface, empty, 1, index);
-      if (!strcmp(fault, "changed")) IOAccelSetSurfaceFramebufferShape(surface, &region, 5, index);
+      if (!strcmp(fault, "withdrawn")) setShape(surface, empty, 1, index);
+      if (!strcmp(fault, "changed")) setShape(surface, &region, 5, index);
       glFlush();
       if (glGetError()) bad("gl error", n, 0);
     }
@@ -290,7 +308,7 @@ int main(int argc, char **argv) {
     free(after);
     if (failures > 8) break;
     if (!strcmp(fault, "late") && attached) {           /* after the latch nothing is taken: one more attach, refused */
-      IOAccelSetSurfaceFramebufferShape(surface, &region, 5, index);
+      setShape(surface, &region, 5, index);
       setenv("XENOS_STANDIN", "1", 1);
       CGLClearDrawable(ours);
       if (CGLSetOffScreen(ours, w, h, w * 4, own) == 0) bad("an attach after the latch", n, 0);
@@ -318,7 +336,7 @@ int main(int argc, char **argv) {
   }
   GetGlobalMouse(&mouseAfter);
   if (mouseAfter.h != mouse.h || mouseAfter.v != mouse.v) { printf("the mouse was moved\n"); bad("mouse", 0, 0); }
-  IOAccelDestroySurface(surface);
+  if (!noKext) IOAccelDestroySurface(surface);
   printf("%u updates, expected: nothing %u, software %u, GPU %u; software picture wrong %u, inside wrong %u, outside wrong %u, pictures seen %u\n", n, expectShown[0], expectShown[1], expectShown[2],
          softwareWrong, insideWrong, outsideWrong, seen);
   printf("%s\n", failures ? "NOT AS EXPECTED" : "AS EXPECTED");

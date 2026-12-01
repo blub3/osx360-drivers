@@ -5,6 +5,7 @@
  * says in the environment what it may do:
  *   XENOS_DISPLAY  "refuse|check|show,UPDATES,PIXELS"    nothing without it
  *   XENOS_SCREEN   "ADDRESS,ROW BYTES,WIDTH,HEIGHT"      the mapped screen (a stand-in for XenonFramebufferTest's client)
+ *   XENOS_SHAPE    "SEQUENCE,OPTIONS,X,Y,W,H;RX,RY,RW,RH;..."   instead of the query client, for runs without XenosAccel
  *   XENOS_FAULT    "late" or "refused"                    the GPU answers so, without being asked
  * and the GLD says in XENOS_SHOWN ("ADDRESS,WIDTH,HEIGHT,SOFTWARE ADDRESS") which picture it put on the screen. Output on
  * standard error.
@@ -31,6 +32,8 @@ static uint32_t owner;                  /* the context whose drawable is ours no
 static io_connect_t queryPort;
 static int queryTried;
 
+extern kern_return_t IOAccelFindAccelerator(io_service_t framebuffer, io_service_t *accelerator, UInt32 *index);
+
 static Context *find(uint32_t plugin, int make) {
   unsigned i;
   for (i = 0; i < kContexts; i++) if (contexts[i].plugin == plugin) return &contexts[i];
@@ -41,18 +44,41 @@ static Context *find(uint32_t plugin, int make) {
 static int queryHook(void *c, uint32_t id, XenosShape *shape) {
   static uint8_t answer[4096];
   IOByteCount size = sizeof answer;
+  const char *text = getenv("XENOS_SHAPE");
   (void)c;
+  if (text) {                            /* a shape from the environment */
+    XenosShape s;
+    int at = 0;
+    memset(&s, 0, sizeof s);
+    if (id != 1 || sscanf(text, "%u,%u,%d,%d,%d,%d%n", &s.sequence, &s.options, &s.bounds.x, &s.bounds.y, &s.bounds.w, &s.bounds.h, &at) != 6) return 0;
+    while (text[at] == ';' && s.count < XP_MAX_RECTS) {
+      int n = 0;
+      XenosRect *r = &s.rect[s.count];
+      if (sscanf(text + at + 1, "%d,%d,%d,%d%n", &r->x, &r->y, &r->w, &r->h, &n) != 4) break;
+      at += 1 + n;
+      s.count++;
+    }
+    if (s.count == 0) return 0;
+    *shape = s;
+    return 1;
+  }
   if (!queryTried) {
-    io_service_t service = IOServiceGetMatchingService(kIOMasterPortDefault, IOServiceMatching("XenosAccel"));
+    /* the accelerator the display names (IOAccelTypes), as CoreGraphics finds it: XenosAccel is not in the matching list */
+    io_service_t framebuffer = IOServiceGetMatchingService(kIOMasterPortDefault, IOServiceMatching("IOFramebuffer")), service = 0;
+    UInt32 index = 0;
+    kern_return_t kr;
     queryTried = 1;
-    if (service) {
-      kern_return_t kr = IOServiceOpen(service, mach_task_self(), kXenosSurfaceQueryClient, &queryPort);
+    if (!framebuffer || IOAccelFindAccelerator(framebuffer, &service, &index) != KERN_SUCCESS || !service) {
+      fprintf(stderr, "display: no accelerator\n");
+    } else {
+      kr = IOServiceOpen(service, mach_task_self(), kXenosSurfaceQueryClient, &queryPort);
       if (kr != KERN_SUCCESS) {
         fprintf(stderr, "display: no query client: 0x%08x\n", kr);
         queryPort = MACH_PORT_NULL;
       }
       IOObjectRelease(service);
     }
+    if (framebuffer) IOObjectRelease(framebuffer);
   }
   if (queryPort == MACH_PORT_NULL) return 0;
   return IOConnectMethodScalarIStructureO(queryPort, kXenosSurfaceQueryMethod, 1, &size, (int)id, answer) == KERN_SUCCESS &&
