@@ -23,6 +23,8 @@ typedef struct {
   const char *error;
   uint32_t draws, textures;          /* textured draws */
   int vertexColor;                   /* the pixel shader is the vertex-colour one */
+  int faded;                         /* the pixel shader multiplies the texture by its constant 0 */
+  uint32_t alu[2048];
   uint8_t dirty[8192];               /* per 4 KiB page: 2 resolved and not flushed, 1 flushed and not synchronised, 0 clean */
   uint32_t pendingBase, pendingBytes;
 } Model;
@@ -140,6 +142,23 @@ static uint32_t sampleTexture(Model *m, double u, double v) {
   return a << 24 | r << 16 | g << 8 | b;
 }
 
+/* A faded source keeps its fraction until the blending is done: pixel times constant, channel values 0 to 255 as doubles. */
+static uint32_t fadedPixel(Model *m, uint32_t source, uint32_t destination, int replace) {
+  uint32_t base = m->regs[0x2308] & 0x1FF, control = m->regs[0x2201], result = 0;
+  double c[4], alpha;
+  if ((m->regs[0x2308] >> 12 & 0x1FF) == 0 || base * 4 + 4 > 2048) fail(m, "no pixel shader constants");
+  if (!replace && control != 0x07010701) fail(m, "a blending the model does not know with a faded source");
+  if (m->error) return 0;
+  for (int i = 0; i < 4; i++) c[i] = asFloat(m->alu[base * 4 + i]);
+  alpha = (source >> 24) * c[3];
+  for (unsigned shift = 0, i = 2; shift < 32; shift += 8, i--) {
+    double s = ((source >> shift) & 0xff) * c[shift == 24 ? 3 : i], d = (destination >> shift) & 0xff;
+    double value = replace ? s : s + (255 - alpha) * d / 255;
+    result |= (uint32_t)(fmin(value, 255) + 0.5) << shift;
+  }
+  return result;
+}
+
 static uint32_t blendChannel(uint32_t s, uint32_t d, uint32_t alpha, uint32_t srcFactor, uint32_t dstFactor) {
   uint32_t a = srcFactor == 1 ? s : srcFactor == 6 ? s * alpha : 0, b = dstFactor == 0 ? 0 : dstFactor == 7 ? d * (255 - alpha) : d * 255;
   uint32_t result = srcFactor == 1 ? s + (b + 127) / 255 : (a + b + 127) / 255;
@@ -219,7 +238,7 @@ static void rasterize(Model *m, const Vertex v[3], int textured) {
       }
       uint32_t *pixel = tilePixel(m, colorBase, pitch, x, y, 1);
       if (pixel == NULL || m->error) return;
-      if (colorMask == 0xF) *pixel = replace ? source : blendPixel(m, source, *pixel);
+      if (colorMask == 0xF) *pixel = textured && m->faded ? fadedPixel(m, source, *pixel, replace) : replace ? source : blendPixel(m, source, *pixel);
       else fail(m, "colour mask");
     }
   }
@@ -298,8 +317,13 @@ static void runModel(Model *m, const uint32_t *w, uint32_t count) {
         for (uint32_t k = 1; k < n; k++) m->regs[0x2000 + (body[0] & 0xFFFF) + k - 1] = body[k];
       else if (op == XENOS_OP_SET_CONSTANT && body[0] >> 16 == 1)
         for (uint32_t k = 1; k < n; k++) m->fetch[(body[0] & 0xFFFF) + k - 1] = body[k];
-      else if (op == XENOS_OP_IM_LOAD_IMMEDIATE && body[0] == 1)
+      else if (op == XENOS_OP_SET_CONSTANT && body[0] >> 16 == 0) {
+        for (uint32_t k = 1; k < n && (body[0] & 0x7FF) + k <= 2048; k++) m->alu[(body[0] & 0x7FF) + k - 1] = body[k];
+      } else if (op == XENOS_OP_IM_LOAD_IMMEDIATE && body[0] == 1) {
         m->vertexColor = n == 8;
+        m->faded = n == 14 && body[13] == 0xA1000000u;
+        if (n == 14 && body[13] != 0xA1000000u && body[13] != 0xE2000000u) fail(m, "a pixel shader the model does not know");
+      }
       else if (op == XENOS_OP_EVENT_WRITE && n == 1 && body[0] == 6) {
         for (uint32_t page = 0; page < sizeof m->dirty; page++) if (m->dirty[page] == 2) m->dirty[page] = 1;
       } else if (op == XENOS_OP_WAIT_REG_MEM && body[1] == XENOS_REG_COHER_STATUS_HOST) {

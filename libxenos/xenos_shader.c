@@ -21,9 +21,16 @@ static const uint32_t kTextureExplicitPS[12] = {
   0x140F8000, 0x00000000, 0xE2000000
 };
 
+/* The same times pixel shader constant 0 (mulv instead of maxv, its second source a constant). */
+static const uint32_t kFadedPS[12] = {
+  0x00031002, 0x00001000, 0xC4000000, 0x00001003, 0x00002000, 0x00000000, 0x10000001, 0x1FFFF688, 0x00004000,
+  0x140F8000, 0x00000000, 0xA1000000
+};
+
 const XenosShader xenos_shader_display_vs = { XENOS_SHADER_VERTEX, 21, kDisplayVS };
 const XenosShader xenos_shader_texture_ps = { XENOS_SHADER_PIXEL, 12, kTexturePS };
 const XenosShader xenos_shader_texture_explicit_ps = { XENOS_SHADER_PIXEL, 12, kTextureExplicitPS };
+const XenosShader xenos_shader_faded_ps = { XENOS_SHADER_PIXEL, 12, kFadedPS };
 
 int xenos_shader_valid(const XenosShader *shader) {
   return shader->kind <= XENOS_SHADER_PIXEL && shader->words != 0 && shader->count != 0 && shader->count <= 4096 &&

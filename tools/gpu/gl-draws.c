@@ -21,6 +21,7 @@ enum { W = 200, H = 150 };
 static uint32_t picture[W * H];
 static uint32_t random32 = 12345;
 static unsigned number;
+static int only = -1;                    /* this texture instead of a random one */
 static GLuint texture[4];
 static uint32_t *image[4];
 static const int sizes[4][2] = {{37, 23}, {64, 17}, {101, 50}, {30, 90}};
@@ -60,7 +61,7 @@ static void quad(const char *group, int kind, int textured, int blend, int sciss
   static const GLenum factors[] = {GL_ONE, GL_ZERO, GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA, GL_DST_COLOR};
   const int x = 1 + (int)pick(100), y = 1 + (int)pick(80), w = 5 + (int)pick(60), h = 4 + (int)pick(40);
   const int s = (int)pick(20), t = (int)pick(10), sx = (int)pick(50), sy = (int)pick(40), sw = 20 + (int)pick(100), sh = 15 + (int)pick(80);
-  const unsigned r = pick(256), g = pick(256), b = pick(256), a = pick(256), src = pick(5), dst = pick(5), tex = pick(4);
+  const unsigned r = pick(256), g = pick(256), b = pick(256), a = pick(256), src = pick(5), dst = pick(5), some = pick(4), tex = only < 0 ? some : (unsigned)only;
   const float xs[4] = {(float)x, (float)(x + w), (float)(x + w), (float)x}, ys[4] = {(float)y, (float)y, (float)(y + h), (float)(y + h)};
   const float ss[4] = {(float)s, (float)(s + w), (float)(s + w), (float)s}, ts[4] = {(float)t, (float)t, (float)(t + h), (float)(t + h)};
   static const int strip[4] = {0, 1, 3, 2};
@@ -146,22 +147,27 @@ int main(void) {
     glBindTexture(GL_TEXTURE_RECTANGLE_EXT, texture[tex]);
     glTexSubImage2D(GL_TEXTURE_RECTANGLE_EXT, 0, part, 2, 7, 3, GL_BGRA, GL_UNSIGNED_INT_8_8_8_8_REV, image[tex]);
     printf("changed texture=%u image=0x%lx part=%d\n", (unsigned)texture[tex], (unsigned long)image[tex], part);
+    only = tex;
     quad("changed", 0, 1, 0, 0);
+    only = -1;
   }
   {                                     /* without client storage, and with a row length */
     static uint32_t wide[200 * 100];
     upload(0, image[0], 0, 0);
     printf("texture %u image=0x%lx client=0\n", (unsigned)texture[0], (unsigned long)image[0]);
+    only = 0;
     for (i = 0; i < 4; i++) quad("copied", 0, 1, 0, 0);
     upload(1, wide, 1, 200);
     printf("texture %u image=0x%lx row=200 client=1\n", (unsigned)texture[1], (unsigned long)wide);
+    only = 1;
     for (i = 0; i < 4; i++) quad("rowlength", 0, 1, 0, 0);
+    only = -1;
   }
-  {                                     /* two texture units, the second with COMBINE */
+  {                                     /* two texture units */
     glActiveTexture(GL_TEXTURE1);
     glEnable(GL_TEXTURE_RECTANGLE_EXT);
     glBindTexture(GL_TEXTURE_RECTANGLE_EXT, texture[2]);
-    glTexEnvi(GL_TEXTURE_ENV, GL_TEXTURE_ENV_MODE, GL_COMBINE);
+    glTexEnvi(GL_TEXTURE_ENV, GL_TEXTURE_ENV_MODE, GL_MODULATE);
     glActiveTexture(GL_TEXTURE0);
     for (i = 0; i < 4; i++) quad("units", 0, 1, 0, 0);
     glActiveTexture(GL_TEXTURE1);
@@ -212,32 +218,34 @@ int main(void) {
     quad("fog", 0, 0, 0, 0);
     glDisable(GL_FOG);
   }
-  {                                     /* combiner: everything at random, announced on its own line */
-    /* TEXTURE1 only while that unit is on: otherwise Apple's renderer crashes (seen on the Xbox, 2026-12-01) */
-    static const GLint modes[] = {GL_REPLACE, GL_MODULATE, GL_ADD, GL_ADD_SIGNED, GL_INTERPOLATE, GL_SUBTRACT};
-    static const GLint sources[] = {GL_TEXTURE, GL_CONSTANT, GL_PRIMARY_COLOR, GL_PREVIOUS, GL_TEXTURE0, GL_TEXTURE1};
-    static const GLint rgb[] = {GL_SRC_COLOR, GL_ONE_MINUS_SRC_COLOR, GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA};
-    static const GLint scales[] = {1, 2, 4};
-    static const GLenum names[16] = {GL_COMBINE_RGB, GL_COMBINE_ALPHA, GL_SOURCE0_RGB, GL_SOURCE1_RGB, GL_SOURCE2_RGB, GL_SOURCE0_ALPHA,
-      GL_SOURCE1_ALPHA, GL_SOURCE2_ALPHA, GL_OPERAND0_RGB, GL_OPERAND1_RGB, GL_OPERAND2_RGB, GL_OPERAND0_ALPHA, GL_OPERAND1_ALPHA,
-      GL_OPERAND2_ALPHA, GL_RGB_SCALE, GL_ALPHA_SCALE};
-    int unit;
-    for (unit = 0; unit < 2; unit++)
-      for (i = 0; i < 24; i++) {
-        glActiveTexture(unit ? GL_TEXTURE1 : GL_TEXTURE0);
-        if (unit) { glEnable(GL_TEXTURE_RECTANGLE_EXT); k = (int)pick(4); glBindTexture(GL_TEXTURE_RECTANGLE_EXT, texture[k]); }
-        glTexEnvi(GL_TEXTURE_ENV, GL_TEXTURE_ENV_MODE, GL_COMBINE);
-        printf("combine unit=%d", unit);
-        if (unit) printf(" texture1=%u", (unsigned)texture[k]);
-        for (k = 0; k < 16; k++) {
-          const GLint v = k < 2 ? modes[pick(6)] : k < 8 ? sources[pick(unit ? 6 : 5)] : k < 11 ? rgb[pick(4)] : k < 14 ? rgb[2 + pick(2)] : scales[pick(3)];
-          glTexEnvi(GL_TEXTURE_ENV, names[k], v);
-          printf(" c%d=0x%x", k, (unsigned)v);
-        }
-        printf("\n");
+  {                                     /* the combiner as CoreGraphics' compositor sets it up, nothing else (the engine makes a program of
+                                           it, and random set-ups crash Apple's renderer; docs/gpu-tiger-gl-stack.md) */
+    int set;
+    glTexEnvi(GL_TEXTURE_ENV, GL_TEXTURE_ENV_MODE, GL_COMBINE);
+    glTexEnvi(GL_TEXTURE_ENV, GL_COMBINE_RGB, GL_MODULATE);
+    glTexEnvi(GL_TEXTURE_ENV, GL_COMBINE_ALPHA, GL_MODULATE);
+    glTexEnvi(GL_TEXTURE_ENV, GL_SOURCE0_RGB, GL_PREVIOUS);
+    glTexEnvi(GL_TEXTURE_ENV, GL_SOURCE0_ALPHA, GL_PREVIOUS);
+    glTexEnvi(GL_TEXTURE_ENV, GL_SOURCE1_RGB, GL_TEXTURE);
+    glTexEnvi(GL_TEXTURE_ENV, GL_SOURCE1_ALPHA, GL_TEXTURE);
+    glTexEnvi(GL_TEXTURE_ENV, GL_OPERAND0_RGB, GL_SRC_COLOR);
+    glTexEnvi(GL_TEXTURE_ENV, GL_OPERAND0_ALPHA, GL_SRC_ALPHA);
+    glTexEnvi(GL_TEXTURE_ENV, GL_OPERAND1_RGB, GL_SRC_COLOR);
+    glTexEnvi(GL_TEXTURE_ENV, GL_OPERAND1_ALPHA, GL_SRC_ALPHA);
+    for (i = 0; i < 18; i++) {
+      set = i / 6;                      /* 0: alpha of the texture, 1: constant alpha, 2: a second unit, MODULATE */
+      glTexEnvi(GL_TEXTURE_ENV, GL_SOURCE1_ALPHA, set == 1 ? GL_CONSTANT : GL_TEXTURE);
+      if (set == 2) {
+        glActiveTexture(GL_TEXTURE1);
+        glEnable(GL_TEXTURE_RECTANGLE_EXT);
+        k = (int)pick(4);
+        glBindTexture(GL_TEXTURE_RECTANGLE_EXT, texture[k]);
+        glTexEnvi(GL_TEXTURE_ENV, GL_TEXTURE_ENV_MODE, GL_MODULATE);
         glActiveTexture(GL_TEXTURE0);
-        quad(unit ? "combine1" : "combine0", 0, 1, 0, 0);
+        printf("unit1 texture1=%u\n", (unsigned)texture[k]);
       }
+      quad(set == 0 ? "setA" : set == 1 ? "setAconstant" : "setAunit1", 0, 1, i & 1, 0);
+    }
     glActiveTexture(GL_TEXTURE1); glDisable(GL_TEXTURE_RECTANGLE_EXT); glActiveTexture(GL_TEXTURE0);
     glTexEnvi(GL_TEXTURE_ENV, GL_TEXTURE_ENV_MODE, GL_MODULATE);
   }

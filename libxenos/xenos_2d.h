@@ -50,6 +50,7 @@ typedef struct {
   Xenos2DRect rect;                  /* in dst; for a copy the same size in src at (srcX, srcY) */
   uint32_t color;                    /* ARGB, for fills */
   uint32_t srcX, srcY;
+  uint32_t fade;                     /* copies, not STRAIGHT: all four channels of the source times (255 - fade) / 255; 0 to 255 */
 } Xenos2DOp;
 
 /* Where the vertices go: one allocation, 4 KiB aligned, at least XENOS_2D_SCRATCH bytes; chunk n uses its own part. */

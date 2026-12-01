@@ -183,6 +183,26 @@ static void formatTests(uint32_t seeds) {
     }
 }
 
+/* Faded copies (step 4.3 g1b): tiled and both 8888 linear sources. The model rounds once at the end, as the reference. */
+static void fadedTests(uint32_t seeds) {
+  for (uint32_t seed = 1; seed <= seeds; seed++)
+    for (uint32_t format = XENOS_2D_TILED; format <= XENOS_2D_BGRA; format++) {
+      World w;
+      uint32_t state = seed * 2654435761u + format * 89;
+      worldInitFormat(&w, 8 + rnd(&state) % 693, 8 + rnd(&state) % 300, 8 + rnd(&state) % 300, 8 + rnd(&state) % 400, seed, (Xenos2DFormat)format, rnd(&state) % 3);
+      for (uint32_t n = 0; n < 8; n++) {
+        Xenos2DOp op;
+        int dst, src;
+        do xenos_2d_random_op(w.surface, &state, XENOS_2D_FADED, &op, &dst, &src); while (dst != 0 || src != 1);
+        cpuApply(&w, &op, dst, src);
+        const char *problem = gpuApply(&w, &op, n & 1);
+        expect(problem == NULL && sameMemory(&w), problem ? problem : "a faded copy differs from the CPU", seed, n);
+        if (problem || gFailures > 10) break;
+      }
+      worldFree(&w);
+    }
+}
+
 /* The catalog tests copy and scroll: build, address check, model, verification; wrong pictures are rejected. */
 static void catalogTests(uint32_t seeds) {
   static uint32_t memory[XENOS_TEST_MEMORY / 4], saved[XENOS_TEST_MEMORY / 4];
@@ -297,7 +317,20 @@ static void refusals(void) {
     expect(xenos_2d_linear_init(&l, kGpu, 10, 10, 64, XENOS_2D_RGB565) == 0 && xenos_2d_linear_init(&l, kGpu, 10, 10, 128, XENOS_2D_RGB565) != 0, "16-bit rows", 0, 0);
     expect(xenos_2d_linear_init(&l, kGpu, 200, 10, 128, XENOS_2D_ARGB) == 0 && xenos_2d_linear_init(&l, kGpu, 1, 1, 64, XENOS_2D_TILED) == 0, "pitch and format", 0, 0);
   }
+  op.fade = 255;
+  op.mode = XENOS_2D_PREMULTIPLIED;
+  expect(xenos_2d_chunks(&op) == 1, "a faded copy", 0, 0);
+  op.mode = XENOS_2D_STRAIGHT;
+  expect(xenos_2d_chunks(&op) == 0, "a faded straight copy", 0, 0);
+  op.mode = XENOS_2D_PREMULTIPLIED;
+  op.fade = 256;
+  expect(xenos_2d_chunks(&op) == 0, "a fade above 255", 0, 0);
+  op.fade = 1;
   op.kind = XENOS_2D_FILL;
+  expect(xenos_2d_chunks(&op) == 0, "a faded fill", 0, 0);
+  op.fade = 0;
+  op.mode = XENOS_2D_REPLACE;
+  expect(xenos_2d_chunks(&op) == 1, "the fill without it", 0, 0);
   op.dst.pitch = 100;
   expect(xenos_2d_chunks(&op) == 0, "a pitch that is not a multiple of 32", 0, 0);
   expect(xenos_2d_surface_init(&op.dst, kGpu, 0, 5) == 0 && xenos_2d_surface_init(&op.dst, kGpu, 8193, 5) == 0, "surface sizes", 0, 0);
@@ -328,6 +361,7 @@ int main(int argc, char **argv) {
   refusals();
   randomTests(seeds, 12);
   formatTests(seeds / 4 ? seeds / 4 : 1);
+  fadedTests(seeds / 2 ? seeds / 2 : 1);
   catalogTests(200);
   if (argc <= 2) bigTests();
   printf("test-2d: %s (%u checks, %u failures)\n", gFailures ? "FAIL" : "PASS", gChecks, gFailures);

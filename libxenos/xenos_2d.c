@@ -4,6 +4,7 @@
  */
 
 #include "xenos_2d.h"
+#include "xenos_shader.h"
 #include "xenos_bands.h"
 #include "xenos_edram.h"
 #include "xenos_state.h"
@@ -86,6 +87,7 @@ static void chunkSpan(const Xenos2DOp *op, uint32_t n, uint32_t *top, uint32_t *
 
 uint32_t xenos_2d_chunks(const Xenos2DOp *op) {
   uint32_t count;
+  if (op->fade && (op->kind != XENOS_2D_COPY || op->mode == XENOS_2D_STRAIGHT || op->fade > 255)) return 0;
   if (op->dst.format != XENOS_2D_TILED || op->dst.pitch % kBlock || !inside(&op->dst, &op->rect)) return 0;
   if (op->kind == XENOS_2D_COPY) {
     const Xenos2DRect source = { op->srcX, op->srcY, op->srcX + (op->rect.right - op->rect.left),
@@ -155,6 +157,19 @@ static void texturePixelShader(XenosCmd *cmd) {
   xenos_type3(cmd, XENOS_OP_INVALIDATE_STATE, 1);
   xenos_put(cmd, 0x00000200);
   xenos_texture_pixel_shader(cmd, 1);
+  xenos_edram_mode(cmd, XENOS_EDRAM_COLOR_DEPTH);
+}
+
+/* The texture times a constant. The pixel shader's constants begin at 288, as XenosGPU sets them at the start of the display
+   (SQ_PS_CONST 0x000E0120); the register is written again, so that a batch is complete in itself. */
+static void fadedPixelShader(XenosCmd *cmd, uint32_t fade) {
+  xenos_type3(cmd, XENOS_OP_INVALIDATE_STATE, 1);
+  xenos_put(cmd, 0x00000200);
+  xenos_shader_load(cmd, &xenos_shader_faded_ps);
+  xenos_const(cmd, 0x2308, 0x000E0120);
+  xenos_type3(cmd, XENOS_OP_SET_CONSTANT, 5);
+  xenos_put(cmd, 288 * 4);
+  for (int i = 0; i < 4; i++) xenos_put(cmd, xenos_float((255 - fade) / 255.0f));
   xenos_edram_mode(cmd, XENOS_EDRAM_COLOR_DEPTH);
 }
 
@@ -244,7 +259,8 @@ int xenos_2d_record(XenosCmd *cmd, const Xenos2DOp *op, uint32_t chunk, const Xe
     xenos_draw(cmd, XENOS_PRIM_TRILIST, 6);
     xenos_wait_idle(cmd);
   } else {
-    texturePixelShader(cmd);
+    if (op->fade) fadedPixelShader(cmd, op->fade);
+    else texturePixelShader(cmd);
     texture(cmd, &op->src);
     drawTextured(cmd, scratch, at + 128);
   }
@@ -268,6 +284,16 @@ int xenos_2d_record(XenosCmd *cmd, const Xenos2DOp *op, uint32_t chunk, const Xe
 
 uint32_t xenos_2d_reference(const Xenos2DOp *op, uint32_t source, uint32_t destination) {
   uint32_t s = op->kind == XENOS_2D_FILL ? op->color : source, alpha = s >> 24, result;
+  if (op->fade) {                                        /* source and alpha times c / 255, one rounding at the end */
+    const uint32_t c = 255 - op->fade;
+    result = 0;
+    for (unsigned shift = 0; shift < 32; shift += 8) {
+      uint32_t a = (s >> shift) & 0xff, d = (destination >> shift) & 0xff, value = (a * c + 127) / 255;
+      if (op->mode != XENOS_2D_REPLACE) value = (a * c * 255 + (255 * 255 - c * alpha) * d + 255 * 255 / 2) / (255 * 255);
+      result |= (value > 255 ? 255 : value) << shift;
+    }
+    return result;
+  }
   if (op->mode == XENOS_2D_REPLACE) return s;
   result = 0;
   for (unsigned shift = 0; shift < 32; shift += 8) {

@@ -14,6 +14,7 @@
 #include <mach/mach.h>
 #include <pthread.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include <unistd.h>
 
@@ -25,6 +26,17 @@ static const uint8_t taken[kSlots] = {
   0, 1, 0, 0, 0, 0, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 0, 0, 0, 1, 0, 0, 0, 0};
 
 typedef struct { uint32_t plugin; XenosGLDFunction original[kSlots]; } Context;
+/* XENOS_DRAW in the environment, to find what matters: 0 nothing, 1 gld calls recorded, 2 slots taken but nothing
+   recorded in them, 3 (default) all. */
+static int mode(void) {
+  static int known = -1;
+  if (known < 0) {
+    const char *text = getenv("XENOS_DRAW");
+    known = text ? atoi(text) : 3;
+  }
+  return known;
+}
+
 static Context contexts[kContexts];
 static pthread_mutex_t lock = PTHREAD_MUTEX_INITIALIZER;
 static int file = -1, filePid;
@@ -101,6 +113,10 @@ static uint32_t drawn(uint32_t slot, const uint32_t *args) {
   pthread_mutex_lock(&lock);
   context = find(args[0], 0);
   original = context ? context->original[slot] : NULL;
+  if (mode() < 3) {
+    pthread_mutex_unlock(&lock);
+    return original ? original(args[0], args[1], args[2], args[3], args[4], args[5], args[6], args[7]) : 0;
+  }
   state = word(args[0] + kFloatState);
   for (k = 0; k < 2; k++) {              /* the renderer's object of a unit, GLEngine's container of it */
     texture[k] = word(args[0] + k * 4);
@@ -134,6 +150,8 @@ static const XenosGLDFunction shims[kSlots] = {
 void xenos_gld_draw_take(uint32_t plugin, uint32_t *table) {
   Context *context;
   unsigned i;
+  if (mode() < 2)
+    return;
   pthread_mutex_lock(&lock);
   context = find(plugin, 1);
   for (i = 0; context && table && i < kSlots; i++)
@@ -155,6 +173,8 @@ void xenos_gld_draw_forget(uint32_t plugin) {
 /* A gld call with its arguments and what they point to. */
 void xenos_gld_draw_call(uint32_t index, const uint32_t *args) {
   unsigned i;
+  if (mode() != 1 && mode() != 3)
+    return;
   pthread_mutex_lock(&lock);
   record(2, index, args, 8);
   for (i = 0; i < 8; i++)

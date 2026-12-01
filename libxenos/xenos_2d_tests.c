@@ -39,12 +39,16 @@ void xenos_2d_random_op(const Xenos2DSurface surface[2], uint32_t *state, uint32
   *dst = (int)(next(state) & 1);
   *src = next(state) % 3 == 0 ? *dst : !*dst;
   if (which == XENOS_2D_SCROLLS) *src = *dst;
-  if (which == XENOS_2D_COPIES || which == XENOS_2D_BLENDED_COPIES) *src = !*dst;
+  if (which == XENOS_2D_COPIES || which == XENOS_2D_BLENDED_COPIES || which == XENOS_2D_FADED) *src = !*dst;
   op->kind = which == XENOS_2D_ANY ? (next(state) % 2 ? XENOS_2D_COPY : XENOS_2D_FILL)
              : which == XENOS_2D_FILLS || which == XENOS_2D_BLENDED_FILLS ? XENOS_2D_FILL : XENOS_2D_COPY;
   op->mode = (Xenos2DMode)(next(state) % 3);
   if (which == XENOS_2D_FILLS || which == XENOS_2D_COPIES || which == XENOS_2D_SCROLLS) op->mode = XENOS_2D_REPLACE;
   else if (which != XENOS_2D_ANY && op->mode == XENOS_2D_REPLACE) op->mode = XENOS_2D_STRAIGHT;
+  if (which == XENOS_2D_FADED) {
+    op->mode = next(state) % 4 ? XENOS_2D_PREMULTIPLIED : XENOS_2D_REPLACE;
+    op->fade = 1 + next(state) % 255;
+  }
   op->dst = surface[*dst];
   op->src = surface[*src];
   op->color = next(state) ^ next(state) << 16;

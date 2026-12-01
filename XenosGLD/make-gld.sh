@@ -27,6 +27,9 @@ sed "s/@NAME@/$hybrid/g" "$src/Info.plist.in" > "$hbundle/Info.plist"
 # The measuring build (step 4.3, g1a): on GLRendererFloat, with the drawing slots recorded.
 float=/System/Library/Frameworks/OpenGL.framework/Resources/GLRendererFloat.bundle/GLRendererFloat
 $cc -DXENOS_GLD_DRAW -DXENOS_GLD_STOCK=\"$float\" -c -o "$out/dlog.o" "$src/src/xenos_gld_log.c"
+# The logging GLD on that renderer, nothing recorded, no slot touched.
+$cc -DXENOS_GLD_STOCK=\"$float\" -c -o "$out/flog.o" "$src/src/xenos_gld_log.c"
+gcc $sdk -bundle -Wl,-exported_symbols_list,"$src/exports.txt" -o "$out/GLDriverXenosFloat" "$out/stubs.o" "$out/flog.o"
 $cc -c -o "$out/draw.o" "$src/src/xenos_gld_draw.c"
 gcc $sdk -bundle -Wl,-exported_symbols_list,"$src/exports.txt" -o "$out/GLDriverXenosDraw" "$out/stubs.o" "$out/dlog.o" "$out/draw.o"
 gcc $sdk -std=gnu99 -Wall -Wextra -framework OpenGL -o "$out/gl-draws" "$1/tools/gpu/gl-draws.c"

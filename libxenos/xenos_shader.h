@@ -21,6 +21,7 @@ typedef struct {
 
 /* XenosGPU's display shaders (position and one UV pair; texture fetch slot 0). */
 extern const XenosShader xenos_shader_display_vs, xenos_shader_texture_ps, xenos_shader_texture_explicit_ps;
+extern const XenosShader xenos_shader_faded_ps;            /* the explicit one times pixel shader constant 0 */
 /* SQ_PROGRAM_CNTL for the display pair. */
 enum { XENOS_PROGRAM_DISPLAY = 0x10030002 };
 

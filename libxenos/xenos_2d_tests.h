@@ -13,8 +13,8 @@ extern "C" {
 #endif
 
 /* Which operations: 0 any, 1 opaque fills, 2 opaque copies between the surfaces, 3 blended fills, 4 blended copies,
-   5 opaque copies within one surface. */
-enum { XENOS_2D_ANY = 0, XENOS_2D_FILLS, XENOS_2D_COPIES, XENOS_2D_BLENDED_FILLS, XENOS_2D_BLENDED_COPIES, XENOS_2D_SCROLLS, XENOS_2D_WHOLE };
+   5 opaque copies within one surface, 11 faded copies (REPLACE and PREMULTIPLIED) between the surfaces. */
+enum { XENOS_2D_ANY = 0, XENOS_2D_FILLS, XENOS_2D_COPIES, XENOS_2D_BLENDED_FILLS, XENOS_2D_BLENDED_COPIES, XENOS_2D_SCROLLS, XENOS_2D_WHOLE, XENOS_2D_FADED = 11 };
 
 /* Operations on (almost) the whole first surface, in this order: fills in the three modes, then copies within the surface by 1, 7,
    33 and 500 rows, upwards and downwards. 11 of them; more chunks with a larger surface. */
