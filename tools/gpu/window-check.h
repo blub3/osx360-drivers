@@ -10,10 +10,19 @@
 #include <stdint.h>
 #include <stdio.h>
 
-enum { kLeft = 240, kTop = 180, kWidth = 112, kHeight = 72, kMenuBar = 23,
+static long kLeft = 240, kTop = 180;   /* or another place, away from the mouse pointer (choose) */
+enum { kWidth = 112, kHeight = 72, kMenuBar = 23,
        kEdge = 2 };                     /* the window's own frame: judged neither as inside nor as outside */
 
 typedef struct { const uint8_t *base; size_t rowBytes, width, height; } Screen;
+
+/* The pointer is drawn into the screen: a place it does not touch. 64 pixels around it are kept free. */
+static void choose(long mouseX, long mouseY) {
+  kLeft = 240;
+  kTop = 180;
+  if (mouseX >= kLeft - 64 && mouseX < kLeft + kWidth + 64 && mouseY >= kTop - 64 && mouseY < kTop + kHeight + 64)
+    kTop = 380;
+}
 
 static int part(size_t x, size_t y) {   /* 0 menu bar, 1 outside, 2 frame, 3 inside */
   const long l = (long)x - kLeft, t = (long)y - kTop;
@@ -37,8 +46,8 @@ static void count(const Screen *s, const uint32_t *a, const uint32_t *b, unsigne
 static int uniform(const Screen *s, const uint32_t *a, uint32_t *color) {
   size_t x, y;
   *color = a[(kTop + kHeight / 2) * s->width + kLeft + kWidth / 2];
-  for (y = kTop + kEdge; y < kTop + kHeight - kEdge; y++)
-    for (x = kLeft + kEdge; x < kLeft + kWidth - kEdge; x++)
+  for (y = kTop + kEdge; (long)y < kTop + kHeight - kEdge; y++)
+    for (x = kLeft + kEdge; (long)x < kLeft + kWidth - kEdge; x++)
       if (a[y * s->width + x] != *color)
         return 0;
   return 1;

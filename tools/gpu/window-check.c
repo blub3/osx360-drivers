@@ -2,7 +2,7 @@
  * window-check.c
  * Does the picture on the screen keep changing? Opens one small window, paints it magenta, then green, and closes it,
  * with a copy of the screen before, with each colour and after it (GPU driver plan step 4.4, s3 and s4). Read-only
- * besides its own window, which is at (180, 240), 112 x 72, without a shadow.
+ * besides its own window, 112 x 72, without a shadow, at (240, 180), or at (240, 380) if the mouse pointer is near.
  *   window-check    AS EXPECTED: the window's inside became one colour, then another, then the old picture again, and
  *                   nothing else changed except in the menu bar (clock) at the top
  * Do not move the mouse or touch the keyboard meanwhile (about 4 s); the screen saver must be off.
@@ -47,7 +47,8 @@ static void paint(WindowRef window, unsigned short red, unsigned short green, un
 
 int main(int argc, char **argv) {
   CGDirectDisplayID display = CGMainDisplayID();
-  Rect bounds = {kTop, kLeft, kTop + kHeight, kLeft + kWidth};
+  Rect bounds;
+  Point mouse, mouseAfter;
   WindowRef window = NULL;
   uint32_t *before, *first, *second, *after;
   Screen s;
@@ -68,6 +69,10 @@ int main(int argc, char **argv) {
   }
   printf("screen %lu x %lu, %lu bytes per row\n", (unsigned long)s.width, (unsigned long)s.height,
          (unsigned long)s.rowBytes);
+  GetGlobalMouse(&mouse);
+  choose(mouse.h, mouse.v);
+  printf("mouse at (%d, %d), window at (%ld, %ld)\n", mouse.h, mouse.v, kLeft, kTop);
+  SetRect(&bounds, (short)kLeft, (short)kTop, (short)(kLeft + kWidth), (short)(kTop + kHeight));
   before = copyScreen(&s);
   error = CreateNewWindow(kPlainWindowClass, kWindowNoShadowAttribute, &bounds, &window);
   if (error || window == NULL) {
@@ -83,6 +88,11 @@ int main(int argc, char **argv) {
   RunCurrentEventLoop(1.0);
   after = copyScreen(&s);
   bad = judge(&s, before, first, second, after);
+  GetGlobalMouse(&mouseAfter);
+  if (mouseAfter.h != mouse.h || mouseAfter.v != mouse.v) {
+    printf("the mouse was moved, to (%d, %d)\n", mouseAfter.h, mouseAfter.v);
+    bad = 1;
+  }
   printf("%s\n", bad ? "NOT AS EXPECTED" : "AS EXPECTED");
   return bad;
 }

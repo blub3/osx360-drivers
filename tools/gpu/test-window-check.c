@@ -9,8 +9,8 @@ static unsigned failures, tests;
 
 static void fill(uint32_t *p, uint32_t inside, uint32_t frame) {
   size_t x, y;
-  for (y = kTop; y < kTop + kHeight; y++)
-    for (x = kLeft; x < kLeft + kWidth; x++)
+  for (y = (size_t)kTop; y < (size_t)(kTop + kHeight); y++)
+    for (x = (size_t)kLeft; x < (size_t)(kLeft + kWidth); x++)
       p[y * W + x] = part(x, y) == 3 ? inside : frame;
 }
 
@@ -39,7 +39,7 @@ static void expect(int want, const char *name) {
 }
 
 #define AT(k, x, y) pic[k][(y) * W + (x)]
-int main(void) {
+static void everything(void) {
   int k;
   good(); expect(0, "good");
   good(); memcpy(pic[2], pic[1], sizeof pic[1]); expect(1, "repaint not shown");
@@ -64,6 +64,22 @@ int main(void) {
   /* a desktop that has the window's colours already: nothing can be told */
   good(); fill(pic[0], 0xff00ff, 0x101010); fill(pic[3], 0xff00ff, 0x101010); expect(1, "magenta desktop");
   good(); fill(pic[0], 0x00ff00, 0x101010); fill(pic[3], 0x00ff00, 0x101010); expect(1, "green desktop");
+}
+
+int main(void) {
+  long x, y;
+  for (y = 0; y < H; y++)
+    for (x = 0; x < W; x++) {           /* a pointer of 32 x 32 at any place, with its point anywhere in it */
+      tests++;
+      choose(x, y);
+      if (x - 32 < kLeft + kWidth + kEdge && x + 32 >= kLeft - kEdge && y - 32 < kTop + kHeight + kEdge && y + 32 >= kTop - kEdge) {
+        if (failures++ < 5) printf("FAIL pointer at (%ld, %ld), window at (%ld, %ld)\n", x, y, kLeft, kTop);
+      }
+    }
+  choose(0, 0); tests++; if (kTop != 180) failures++;
+  everything();
+  choose(250, 184); tests++; if (kTop != 380) failures++;      /* where it was on 2026-12-01 */
+  everything();
   printf("%s test-window-check: %u tests, %u failures\n", failures ? "FAIL" : "PASS", tests, failures);
   return failures != 0;
 }
