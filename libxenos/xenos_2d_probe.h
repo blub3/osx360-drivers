@@ -19,7 +19,7 @@ typedef struct {
   int exact;                         /* the result is known: every pixel is compared */
 } Xenos2DProbe;
 
-enum { XENOS_2D_PROBES = 8, XENOS_2D_PROBE_FACTOR = 192 };   /* constants are XENOS_2D_PROBE_FACTOR / 255 */
+enum { XENOS_2D_PROBES = 9, XENOS_2D_PROBE_FACTOR = 192 };   /* constants are XENOS_2D_PROBE_FACTOR / 255 */
 extern const Xenos2DProbe xenos_2d_probes[XENOS_2D_PROBES];
 /* Emits the probe's own part, in place of the texture pixel shader of an ordinary copy. */
 void xenos_2d_probe_shader(XenosCmd *cmd, const Xenos2DProbe *probe);

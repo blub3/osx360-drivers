@@ -12,7 +12,7 @@
  *   xenos-test replay FILE                  runs a captured batch again and compares the memory after
  *   xenos-test bands WIDTH HEIGHT DEPTH SEED [BANDS]   a scene of rectangles drawn in bands, every pixel compared
  *   xenos-test 2d SEED OPERATIONS WHICH [SEPARATE [W H]]   random 2D operations compared with the CPU
- *   xenos-test probe2d N confirm            probe N (1 to 8) for the hang of the faded copy, one thing more than a copy
+ *   xenos-test probe2d N confirm            probe N (1 to 9) for the hang of the faded copy, one thing more than a copy
  *   xenos-test formats 8888|565|1555 [ORDER]            how the GPU reads a pixel format
  *                                            batched tests that have not run on hardware through this code yet
  *                                            (step 2.2): only with the owner present, a hang costs the boot

@@ -7,7 +7,7 @@
 
 const Xenos2DProbe *xenos_2d_probe;
 
-/* In the order of use: what is known to be harmless first. The last one is the batch that hung on 2026-12-01. */
+/* In the order of use: what is known to be harmless first. Probe 8 is the batch that hung on 2026-12-01; probe 2 hung, too. */
 const Xenos2DProbe xenos_2d_probes[XENOS_2D_PROBES] = {
   { "SQ_PS_CONST as at the start",              0x000E0120, 0,   0,  0xE2000000, 1 },
   { "ALU constant 288 written, not read",       0,          288, 1,  0xE2000000, 1 },
@@ -16,7 +16,8 @@ const Xenos2DProbe xenos_2d_probes[XENOS_2D_PROBES] = {
   { "shader reads a constant, none written",    0,          0,   0,  0xA1000000, 0 },
   { "as 5, 16 constants from 288 written",      0,          288, 16, 0xA1000000, 1 },
   { "as 5, 0x000FF100 and 16 constants from 256", 0x000FF100, 256, 16, 0xA1000000, 1 },
-  { "all three, as in the hang",                0x000E0120, 288, 1,  0xA1000000, 1 }
+  { "all three, as in the hang",                0x000E0120, 288, 1,  0xA1000000, 1 },
+  { "0x000FF100 and 16 constants from 256, not read", 0x000FF100, 256, 16, 0xE2000000, 1 }
 };
 
 void xenos_2d_probe_shader(XenosCmd *cmd, const Xenos2DProbe *probe) {
