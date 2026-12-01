@@ -9,6 +9,8 @@
 #ifndef xenos_surface_check_h
 #define xenos_surface_check_h
 
+#include "../../include/XenosSurfaceQuery.h"
+
 enum {
   kXenosSurfaceMethodSetIDMode = 7,
   kXenosSurfaceMethodSetShape = 9,
@@ -82,6 +84,51 @@ static inline enum XenosSurfaceVerdict xenosSurfaceCheckShape(unsigned int optio
   shape->w = xenosSurface16(region + 8);
   shape->h = xenosSurface16(region + 10);
   return kXenosSurfaceGood;
+}
+
+/* True for a shape a GLD can draw into: at least one rectangle and none of them empty. A region is as checked above. */
+static inline int xenosSurfaceIsFull(const unsigned char *region) {
+  const unsigned int rects = (unsigned int)region[0] << 24 | (unsigned int)region[1] << 16 | (unsigned int)region[2] << 8 | region[3];
+  unsigned int i;
+  if (rects < 1)
+    return 0;
+  for (i = 0; i < rects; i++) {
+    const unsigned char *rect = region + kXenosSurfaceRegionBytes + i * kXenosSurfaceRectBytes;
+    if (xenosSurface16(rect + 4) < 1 || xenosSurface16(rect + 6) < 1)
+      return 0;
+  }
+  return 1;
+}
+
+static inline void xenosSurfacePut32(unsigned char *out, unsigned int value) {
+  out[0] = (unsigned char)(value >> 24);
+  out[1] = (unsigned char)(value >> 16);
+  out[2] = (unsigned char)(value >> 8);
+  out[3] = (unsigned char)value;
+}
+
+/* Writes the answer of the query client (include/XenosSurfaceQuery.h) and returns its bytes; 0 if it does not fit into
+   size, if the shape is not full or if there are too many rectangles. Writes nothing then. */
+static inline unsigned int xenosSurfaceDescribe(unsigned int sequence, const XenosSurfaceShape *shape,
+                                                const unsigned char *region, unsigned int regionBytes,
+                                                unsigned char *out, unsigned int size) {
+  unsigned int i, bytes;
+  if (!xenosSurfaceIsFull(region) || shape->rects > kXenosSurfaceQueryMaxRects ||
+      regionBytes != kXenosSurfaceRegionBytes + shape->rects * kXenosSurfaceRectBytes)
+    return 0;
+  bytes = kXenosSurfaceQueryHeader + shape->rects * kXenosSurfaceRectBytes;
+  if (size < bytes)
+    return 0;
+  xenosSurfacePut32(out, sequence);
+  xenosSurfacePut32(out + 4, shape->options);
+  xenosSurfacePut32(out + 8, shape->rects);
+  xenosSurfacePut32(out + 12, (unsigned int)shape->x);
+  xenosSurfacePut32(out + 16, (unsigned int)shape->y);
+  xenosSurfacePut32(out + 20, (unsigned int)shape->w);
+  xenosSurfacePut32(out + 24, (unsigned int)shape->h);
+  for (i = 0; i < shape->rects * kXenosSurfaceRectBytes; i++)
+    out[kXenosSurfaceQueryHeader + i] = region[kXenosSurfaceRegionBytes + i];
+  return bytes;
 }
 
 #endif

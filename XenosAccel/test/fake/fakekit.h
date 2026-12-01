@@ -18,7 +18,7 @@ typedef struct task *task_t;
 enum { kIOReturnSuccess = 0, kIOReturnError = (int)0xe00002bc, kIOReturnNoMemory = (int)0xe00002bd,
        kIOReturnBadArgument = (int)0xe00002c2, kIOReturnExclusiveAccess = (int)0xe00002c5,
        kIOReturnUnsupported = (int)0xe00002c7, kIOReturnBusy = (int)0xe00002d5, kIOReturnNotReady = (int)0xe00002d8,
-       kIOReturnNotPermitted = (int)0xe00002e2 };
+       kIOReturnNotPermitted = (int)0xe00002e2, kIOReturnNoSpace = (int)0xe00002db };
 
 extern int live;                      // objects not freed
 struct IOService;
@@ -105,7 +105,11 @@ extern IOService *framebuffer;
 struct IOAccelerator : IOService {};
 
 typedef IOReturn (IOService::*IOMethod)(void *, void *, void *, void *, void *, void *);
-enum { kIOUCScalarIScalarO = 0, kIOUCScalarIStructI = 4 };
+enum { kIOUCScalarIScalarO = 0, kIOUCScalarIStructO = 2, kIOUCScalarIStructI = 4 };
+extern int failMalloc;
+static inline void *IOMalloc(size_t n) { if (failMalloc) return 0; live++; void *p = malloc(n); memset(p, 1, n); return p; }
+static inline void IOFree(void *p, size_t) { live--; free(p); }
+#define bcopy(a, b, n) memmove(b, a, n)
 struct IOExternalMethod { IOService *object; IOMethod func; UInt32 flags, count0, count1; };
 struct IOUserClient : IOService {
   virtual bool initWithTask(task_t, void *, UInt32, OSDictionary *) { return !failInit; }

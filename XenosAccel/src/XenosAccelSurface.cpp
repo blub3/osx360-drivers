@@ -17,7 +17,8 @@ typedef char MethodCount[(int)kIOAccelNumSurfaceMethods == (int)kXenosSurfaceMet
 typedef char RegionSize[sizeof(IOAccelDeviceRegion) == kXenosSurfaceRegionBytes ? 1 : -1];
 typedef char RectSize[sizeof(IOAccelBounds) == kXenosSurfaceRectBytes ? 1 : -1];
 
-enum { kLoggedCalls = 32 };
+enum { kLoggedCalls = 32, kRegionBytes = 4096 };
+typedef char RegionFits[(int)kRegionBytes >= (int)kXenosSurfaceRegionBytes + kXenosSurfaceMaxRects * kXenosSurfaceRectBytes ? 1 : -1];
 static const UInt32 kVariableSize = 0xffffffff;   // not in the 10.4 headers, but in its kernel's check
 
 OSDefineMetaClassAndStructors(XenosAccelSurface, IOUserClient);
@@ -27,10 +28,16 @@ bool XenosAccelSurface::initWithTask(task_t task, void *token, UInt32 type, OSDi
   _process = 0;
   _accel = NULL;
   _identified = false;
+  _id = 0;
+  _region = NULL;
+  _regionBytes = _sequence = 0;
   bzero(&_shape, sizeof(_shape));
   _calls = 0;
   bzero(_perMethod, sizeof(_perMethod));
   if (!super::initWithTask(task, token, type, properties))
+    return false;
+  _region = (unsigned char *)IOMalloc(kRegionBytes);
+  if (_region == NULL)
     return false;
   _task = task;
   _process = proc_selfpid();
@@ -70,6 +77,10 @@ void XenosAccelSurface::stop(IOService *provider) {
 }
 
 void XenosAccelSurface::free() {
+  if (_region != NULL) {
+    IOFree(_region, kRegionBytes);
+    _region = NULL;
+  }
   if (_accel != NULL) {
     _accel->release();
     _accel = NULL;
@@ -116,6 +127,8 @@ IOReturn XenosAccelSurface::setIDMode(void *id, void *mode, void *, void *, void
   if (xenosSurfaceCheckID(theID, theMode) == kXenosSurfaceGood) {
     _accel->lock();
     result = _identified ? kIOReturnBusy : kIOReturnSuccess;
+    if (!_identified)
+      _id = theID;
     _identified = true;
     _accel->unlock();
   }
@@ -123,6 +136,18 @@ IOReturn XenosAccelSurface::setIDMode(void *id, void *mode, void *, void *, void
     IOLog("XenosAccel: surface call %lu: ID 0x%lx, mode 0x%lx: 0x%x\n", (unsigned long)number,
           (unsigned long)theID, (unsigned long)theMode, result);
   return result;
+}
+
+IOReturn XenosAccelSurface::describe(UInt32 id, unsigned char *out, UInt32 *size) {
+  if (!_identified || id != _id)
+    return kIOReturnBadArgument;
+  if (_regionBytes == 0 || !xenosSurfaceIsFull(_region))
+    return kIOReturnNotReady;
+  const UInt32 bytes = xenosSurfaceDescribe(_sequence, &_shape, _region, _regionBytes, out, *size);
+  if (bytes == 0)
+    return kIOReturnNoSpace;
+  *size = bytes;
+  return kIOReturnSuccess;
 }
 
 IOReturn XenosAccelSurface::setShape(void *options, void *index, void *region, void *length, void *, void *) {
@@ -142,7 +167,10 @@ IOReturn XenosAccelSurface::setShape(void *options, void *index, void *region, v
   } else if (!_accel->acceptsShapes()) {
     result = kIOReturnUnsupported;
   } else {
-    _shape = shape;                     // remembered for the steps to come, nothing is drawn with it
+    _shape = shape;                     // remembered for the query client, nothing is drawn with it
+    bcopy(region, _region, theLength);  // at most 4,092 bytes, checked above
+    _regionBytes = theLength;
+    _sequence++;
     result = kIOReturnSuccess;
   }
   _accel->unlock();

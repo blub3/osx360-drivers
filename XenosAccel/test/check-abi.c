@@ -16,3 +16,5 @@ SAME(options, kIOAccelSurfaceShapeNonBlockingBit | kIOAccelSurfaceShapeNonSimple
      kIOAccelSurfaceShapeIdentityScaleBit | kIOAccelSurfaceShapeFrameSyncBit | kIOAccelSurfaceShapeBeamSyncBit |
      kIOAccelSurfaceShapeStaleBackingBit | kIOAccelSurfaceShapeAssemblyBit | kIOAccelSurfaceShapeWaitEnabledBit,
      kXenosSurfaceShapeOptions);
+SAME(answer, kXenosSurfaceQueryHeader + kXenosSurfaceQueryMaxRects * kXenosSurfaceRectBytes <= sizeof(io_struct_inband_t), 1);
+SAME(answerFull, kXenosSurfaceQueryHeader + (kXenosSurfaceQueryMaxRects + 1) * kXenosSurfaceRectBytes > sizeof(io_struct_inband_t), 1);

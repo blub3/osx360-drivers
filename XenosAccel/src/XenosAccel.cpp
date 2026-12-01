@@ -12,7 +12,8 @@
 //  gets IOCFPlugInTypes (the null 2D plug-in XenosNull2D), with XenosAccelRevision IOAccelRevision 2; both only
 //  if it had none, both taken away at unload. It does not touch the GPU.
 //  User clients: none, except with XenosAccelSurface one surface client at a time (type 0, XenosAccelSurface.cpp);
-//  with XenosAccelSurfaceShape as well that client accepts shapes.
+//  with XenosAccelSurfaceShape as well that client accepts shapes; with XenosAccelSurfaceQuery in addition one query client
+//  (type kXenosSurfaceQueryClient, XenosAccelQuery.cpp), for the task that holds the surface client only.
 //
 //  A running WindowServer picks the accelerator up with the next screen update and keeps it: end the GUI
 //  (tools/host/xbox-gui.sh stop) before unloading if anything was drawn meanwhile.
@@ -47,15 +48,18 @@ bool XenosAccel::start(IOService *provider) {
   _revision = NULL;
   _opens = 0;
   _surface = NULL;
+  _query = NULL;
   _surfacesOpened = _surfacesClosed = 0;
+  _queriesOpened = _queriesClosed = 0;
   if ((_lock = IOLockAlloc()) == NULL)
     return false;
   if (!super::start(provider))
     return false;
   _acceptSurface = keySet("XenosAccelSurface");
   _acceptShapes = _acceptSurface && keySet("XenosAccelSurfaceShape");
+  _acceptQuery = _acceptShapes && keySet("XenosAccelSurfaceQuery");
   if (_acceptSurface)
-    IOLog("XenosAccel: surface client on, shapes %s\n", _acceptShapes ? "accepted" : "refused");
+    IOLog("XenosAccel: surface client on, shapes %s%s\n", _acceptShapes ? "accepted" : "refused", _acceptQuery ? ", query client on" : "");
   if (!keySet("XenosAccelPublish")) {
     IOLog("XenosAccel: loaded, publishing nothing (XenosAccelPublish is not set)\n");
     return true;
@@ -195,6 +199,8 @@ void XenosAccel::stop(IOService *provider) {
     _framebuffer->release();
     _framebuffer = NULL;
   }
+  if (_acceptQuery)
+    IOLog("XenosAccel: query clients opened %ld, closed %ld\n", (long)_queriesOpened, (long)_queriesClosed);
   if (_acceptSurface)
     IOLog("XenosAccel: surface clients opened %ld, closed %ld\n", (long)_surfacesOpened, (long)_surfacesClosed);
   super::stop(provider);
@@ -217,6 +223,73 @@ bool XenosAccel::surfaceClosed(XenosAccelSurface *surface) {
   }
   unlock();
   return ours;
+}
+
+bool XenosAccel::queryClosed(XenosAccelQuery *query) {
+  lock();
+  const bool ours = _query == query;
+  if (ours) {
+    _query = NULL;
+    _queriesClosed++;
+  }
+  unlock();
+  return ours;
+}
+
+// The shape of the surface of this task. The lock covers the surface client's state; it cannot go away meanwhile,
+// because it says so (surfaceClosed) under the same lock.
+IOReturn XenosAccel::shapeFor(task_t task, UInt32 id, unsigned char *out, UInt32 *size) {
+  IOReturn result;
+  lock();
+  if (_surface == NULL)
+    result = kIOReturnNotReady;
+  else if (_surface->owner() != task)
+    result = kIOReturnNotPermitted;
+  else
+    result = _surface->describe(id, out, size);
+  unlock();
+  return result;
+}
+
+// One query client at a time, for the task that holds the surface client. On any failure nothing stays claimed.
+IOReturn XenosAccel::openQuery(task_t task, void *token, UInt32 type, OSDictionary *properties,
+                               IOUserClient **client) {
+  XenosAccelQuery *query = new XenosAccelQuery;
+  if (query == NULL)
+    return kIOReturnNoMemory;
+  if (!query->initWithTask(task, token, type, properties)) {
+    query->release();
+    return kIOReturnNotPermitted;
+  }
+  IOReturn result = kIOReturnSuccess;
+  lock();
+  if (_query != NULL || isInactive())
+    result = kIOReturnExclusiveAccess;
+  else if (_surface == NULL || _surface->owner() != task || current_task() != task)
+    result = kIOReturnNotPermitted;
+  else {
+    _query = query;
+    _queriesOpened++;
+  }
+  unlock();
+  if (result != kIOReturnSuccess) {
+    query->release();
+    return result;
+  }
+  if (!query->attach(this)) {
+    queryClosed(query);
+    query->release();
+    return kIOReturnError;
+  }
+  if (!query->start(this)) {
+    queryClosed(query);
+    query->detach(this);
+    query->release();
+    return kIOReturnError;
+  }
+  IOLog("XenosAccel: query client for process %d\n", proc_selfpid());
+  *client = query;
+  return kIOReturnSuccess;
 }
 
 // One surface client at a time. On any failure nothing stays claimed.
@@ -270,6 +343,8 @@ IOReturn XenosAccel::newUserClient(task_t task, void *token, UInt32 type, OSDict
   IOReturn result = kIOReturnUnsupported;
   if (type == kIOAccelSurfaceClientType && _acceptSurface)
     result = openSurface(task, token, type, properties, number, client);
+  else if (type == (UInt32)kXenosSurfaceQueryClient && _acceptQuery)
+    result = openQuery(task, token, type, properties, client);
   if (result != kIOReturnSuccess && number <= 32)
     IOLog("XenosAccel: open %ld refused, type %lu, process %d, task %p: 0x%x\n", (long)number, (unsigned long)type,
           proc_selfpid(), task, result);

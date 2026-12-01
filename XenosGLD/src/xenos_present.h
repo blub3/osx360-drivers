@@ -1,0 +1,29 @@
+/*
+ * xenos_present.h
+ * XenosGLD: the answer of XenosAccel's query client, and the copy of a picture's rectangles to the screen (GPU plan step
+ * 4.3, g2b). Pure C99. The screen is memory of the GPU that is not cached: the copy uses 32-bit loads and stores and nothing
+ * else (memcpy and bzero use dcbz, which traps there).
+ */
+#ifndef xenos_present_h
+#define xenos_present_h
+#include <stdint.h>
+
+enum { XP_MAX_RECTS = 508 };
+typedef struct { int32_t x, y, w, h; } XenosRect;
+typedef struct {
+  uint32_t sequence, options;
+  XenosRect bounds;                    /* in screen coordinates */
+  uint32_t count;
+  XenosRect rect[XP_MAX_RECTS];        /* in screen coordinates (as the caller of the shape sent them) */
+} XenosShape;
+
+/* Reads the answer (include/XenosSurfaceQuery.h). 1 if it is whole and consistent, else 0 and *shape is untouched. */
+int xenos_shape_read(const uint8_t *answer, uint32_t bytes, XenosShape *shape);
+
+typedef struct { volatile uint32_t *base; uint32_t rowBytes, width, height; } XenosScreen;
+
+/* Copies the shape's rectangles, clipped to the bounds and to the screen. picture is bounds.w x bounds.h pixels (its
+   first pixel is the top left of the bounds), rows of pictureRow pixels. Returns the pixels copied; nothing else is
+   written. 0 if bounds or screen are not plausible. */
+uint32_t xenos_present(const XenosShape *shape, const uint32_t *picture, uint32_t pictureRow, const XenosScreen *screen);
+#endif

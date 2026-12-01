@@ -154,6 +154,46 @@ int main(void) {
   expect(check(5, 0, r, 4092, &shape), kXenosSurfaceBadRect, "510 rectangles, last one bad", 0, 0);
   free(r);
 
+  /* The answer of the query client: exactly the bytes it may use, nothing when it does not fit, for every count. */
+  for (rects = 0; rects <= 511; rects = rects < 6 ? rects + 1 : rects < 500 ? rects + 37 : rects + 1) {
+    const unsigned bytes = 12 + rects * 8, need = 28 + rects * 8;
+    XenosSurfaceShape described;
+    unsigned char *exact, *out;
+    if (rects > 510) continue;
+    r = region(rects, -7, 8, 90, 70, bytes);
+    memset(&described, 0, sizeof described);
+    described.rects = rects; described.options = 13; described.x = -7; described.y = 8; described.w = 90; described.h = 70;
+    for (i = 0; i < 2; i++) {
+      const unsigned size = i ? need : need - 1;
+      exact = malloc(size ? size : 1);
+      out = exact;
+      memset(out, 0xa5, size);
+      expect((int)xenosSurfaceDescribe(7, &described, r, bytes, out, size), rects >= 1 && rects <= 508 && i ? (int)need : 0, "describe", (long)rects, (long)size);
+      if (rects >= 1 && rects <= 508 && i) {
+        expect(out[3] == 7 && out[7] == 13 && out[10] == (unsigned char)(rects >> 8) && out[11] == (unsigned char)rects && out[12] == 0xff && out[15] == 0xf9 && out[19] == 8 && out[23] == 90 && out[27] == 70, 1, "header", (long)rects, 0);
+        expect(memcmp(out + 28, r + 12, rects * 8) == 0, 1, "rectangles", (long)rects, 0);
+      } else if (size) {
+        unsigned k, changed = 0;
+        for (k = 0; k < size; k++) changed += out[k] != 0xa5;
+        expect((int)changed, 0, "a refused answer is written", (long)rects, (long)size);
+      }
+      free(exact);
+    }
+    expect((int)xenosSurfaceDescribe(7, &described, r, bytes + 8, (unsigned char *)&marker, 0), 0, "region length", (long)rects, 0);
+    expect(xenosSurfaceIsFull(r), rects >= 1, "full", (long)rects, 0);
+    if (rects >= 1) {
+      static const int where[2] = {4, 6};
+      for (i = 0; i < 2 * rects && i < 20; i++) {            /* one empty rectangle is enough */
+        put16(r + 12 + (i / 2) * 8 + where[i & 1], 0);
+        expect(xenosSurfaceIsFull(r), 0, "one empty rectangle", (long)rects, (long)i);
+        put16(r + 12 + (i / 2) * 8 + where[i & 1], 5);
+      }
+      put16(r + 12 + (rects - 1) * 8 + 4, 0x8000);           /* negative */
+      expect(xenosSurfaceIsFull(r), 0, "a negative width", (long)rects, 0);
+    }
+    free(r);
+  }
+  expect(xenosSurfaceIsFull(empty), 0, "WindowServer's empty shape", 0, 0);
   printf("%s test-surface: %u checks, %u failures\n", failures ? "FAIL" : "PASS", checks, failures);
   return failures != 0;
 }
