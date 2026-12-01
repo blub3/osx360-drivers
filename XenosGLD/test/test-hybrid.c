@@ -117,7 +117,7 @@ static void pure(void) {
 /* Every drawable type passes as it is, except a surface in WindowServer: that one becomes the display, refused. */
 static void drawables(int allowed) {
   static const uint32_t types[] = {0, 1, 0x35, 0x36, 0x37, 0x4f, 0x50, 0x51, 0x150, 0x10050, 0x80000050U, 0xffffffffU};
-  static const uint32_t answers[] = {0, 1, 2, 3, 4, 0x2715, 0x271a, 0xffffffffU};
+  static const uint32_t answers[] = {0, 1, 2, 3, 4, 5, 0x2714, 0x2715, 0x271a, 0x2720, 0xffffffffU};
   uint32_t t, r, i;
   for (t = 0; t < sizeof types / sizeof *types; t++)
     for (r = 0; r < sizeof answers / sizeof *answers; r++) {
@@ -135,7 +135,7 @@ static void drawables(int allowed) {
       check(record->gpr[2] == (ours ? 0 : 0x1003), "drawable: parameters", types[t]);
       for (i = 3; i < 8; i++)
         check(record->gpr[i] == 0x1001 + i, "drawable: other arguments", i);
-      check(got == (ours && answers[r] <= 3 ? 0x2715 : answers[r]), "drawable: result", got);
+      check(got == (ours ? 0x2715 : answers[r]), "drawable: result", got);
     }
 }
 

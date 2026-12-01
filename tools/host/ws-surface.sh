@@ -1,10 +1,10 @@
 #!/bin/bash
-# Step 4.4, s3 and s4a: WindowServer started with the null 2D plug-in, IOAccelRevision and XenosAccel's surface client,
-# shapes refused (docs/gpu-driver-plan.md). Without --gl (s3): no AccelCaps, no GLD, the original settings file.
+# Step 4.4, s3 to s4b: WindowServer started with the null 2D plug-in, IOAccelRevision and XenosAccel's surface client,
+# shapes refused (docs/gpu-driver-plan.md), or accepted with --shape (s4b; only with --gl). Without --gl (s3): no AccelCaps, no GLD, the original settings file.
 # With --gl (s4a): AccelCaps 1, the hybrid GLD, and the settings file with 8 for the run. From the computer, on the
 # owner's OK only, the owner at the Xbox. Two GUI restarts: open programs close without saving.
 #
-#   ws-surface.sh [--dry] [--gl GLD GLD_MD5] KEXT_MD5 PLUGIN_DIR PLUGIN_MD5 CHECK_MD5 RESULT_DIR
+#   ws-surface.sh [--dry] [--gl GLD GLD_MD5 [--shape]] KEXT_MD5 PLUGIN_DIR PLUGIN_MD5 CHECK_MD5 RESULT_DIR
 #     GLD          the hybrid's Mach-O on the G5 (a path there); installed as GLDriverXenosLog, the name published
 #     KEXT_MD5     of /Library/OSX360Dev/XenosAccel.kext on the Xbox
 #     PLUGIN_DIR   XenosNull2D.plugin on the G5 (a path there), PLUGIN_MD5 of its binary
@@ -19,7 +19,8 @@ S="-o IgnoreUnknown=UseKeychain -o BatchMode=yes -o ConnectTimeout=10"
 HERE=$(cd "$(dirname "$0")/../.." && pwd)
 DRY=0; [ "${1:-}" = --dry ] && { DRY=1; shift; }
 GLD=""; GLDMD5=""; [ "${1:-}" = --gl ] && { GLD=${2:?GLD}; GLDMD5=${3:?GLD_MD5}; shift 3; }
-USAGE="usage: ws-surface.sh [--dry] [--gl GLD GLD_MD5] KEXT_MD5 PLUGIN_DIR PLUGIN_MD5 CHECK_MD5 RESULT_DIR"
+SHAPE=0; [ -n "$GLD" ] && [ "${1:-}" = --shape ] && { SHAPE=1; shift; }
+USAGE="usage: ws-surface.sh [--dry] [--gl GLD GLD_MD5 [--shape]] KEXT_MD5 PLUGIN_DIR PLUGIN_MD5 CHECK_MD5 RESULT_DIR"
 KEXT=${1:?$USAGE}; PLUGIN=${2:?$USAGE}; PLUGINMD5=${3:?$USAGE}; CHECK=${4:?$USAGE}; OUT=${5:?$USAGE}
 DIR=/Library/OSX360Dev/XenosAccel.kext
 ID=fish.goldfish64.osx360.XenosAccel
@@ -111,10 +112,11 @@ if [ $DRY = 1 ]; then echo "DRY copy $PLUGIN from the G5"; else
 fi
 
 keys="--key XenosAccelPublish --key XenosAccelPlugIn --key XenosAccelRevision --key XenosAccelSurface"
-what="no AccelCaps, no GLD"
+what="shapes refused; no AccelCaps, no GLD"
 if [ -n "$GLD" ]; then
   keys="$keys --key XenosAccelLogGLD --key XenosAccelCaps"
-  what="AccelCaps and the hybrid GLD"
+  what="shapes refused; AccelCaps and the hybrid GLD"
+  [ $SHAPE = 0 ] || { keys="$keys --key XenosAccelSurfaceShape"; what="shapes accepted; AccelCaps and the hybrid GLD"; }
   step "install the hybrid GLD as GLDriverXenosLog"
   if [ $DRY = 1 ]; then echo "DRY copy $GLD from the G5"; else
     gldin=1
@@ -128,7 +130,7 @@ if [ -n "$GLD" ]; then
   tool "$HERE/tools/host/cg-config.sh" edit || stopped "edit of the settings file"
 fi
 
-step "publish: accelerator, plug-in, revision, surface client (shapes refused); $what"
+step "publish: accelerator, plug-in, revision, surface client; $what"
 xbox "grep -c '' /var/log/system.log > /tmp/ws-surface.mark; grep -c '' /var/log/windowserver.log > /tmp/ws-surface.wsmark; exit 0" || stopped "mark"
 loaded=1
 tool "$HERE/tools/host/gpu-dev.sh" XenosAccel load $keys --wait 1 || stopped "load"
@@ -163,13 +165,15 @@ if [ $DRY = 0 ]; then
   echo "RESULT clients opened and closed: ${counted:-no line}"
   echo "RESULT opened by WindowServer $server: $opens; IDs: ${ids:-none}"
   echo "RESULT shapes asked by it: ${shapes:-no line}"
+  echo "RESULT all calls by it: $(sed -n "s/.*surface of process $server, \(method .*\)\$/\1/p" "$OUT/kernel.log" | tr '\n' ';')"
   echo "RESULT 'Accel caps' from it: ${caps:-none}"
   echo "RESULT WindowServer during the run: $(echo "$state" | tr '\n' ';')"
   if [ -n "$GLD" ]; then
     ls "$OUT" | grep '^xenos-gld' | while read f; do echo "GLD log $f: $(head -1 "$OUT/$f" | cut -d' ' -f3,5-), $(wc -l < "$OUT/$f") lines"; done
+    check=--compositor; [ $SHAPE = 0 ] || check=--refused
     ls "$OUT/xenos-gld.$server."*.log > /dev/null 2>&1 || echo "RESULT no GLD log of WindowServer $server"
     for f in "$OUT/xenos-gld.$server."*.log; do
-      [ -f "$f" ] && python3 "$HERE/tools/gpu/xenos-gld-log.py" --compositor "$server" "$f" 2>&1 | sed 's/^/RESULT GLD: /'
+      [ -f "$f" ] && python3 "$HERE/tools/gpu/xenos-gld-log.py" $check "$server" "$f" 2>&1 | sed 's/^/RESULT GLD: /'
     done
   fi
   set -- $counted

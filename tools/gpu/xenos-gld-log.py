@@ -4,6 +4,7 @@
   xenos-gld-log.py FILE...       check every line, print a summary
   xenos-gld-log.py --program NAME FILE...   also require a complete run by NAME (plan step 4.1b)
   xenos-gld-log.py --compositor PID FILE...   what WindowServer PID asked of the hybrid (plan step 4.4, s4)
+  xenos-gld-log.py --refused PID FILE...   the same for s4b: surface drawables asked, each one refused
   xenos-gld-log.py --selftest    parse made-up logs, right and wrong
 """
 import os, sys
@@ -99,7 +100,7 @@ def complete(program, entries, wanted):
     if any(e[3] == 'E' for e in entries): bad.append('an E line')
     return bad
 
-def compositor(pid, program, entries, server):
+def compositor(pid, program, entries, server, refused=False):
     """What WindowServer asked of the hybrid (plan step 4.4, s4): a list of facts, each (text, as in step 4.2b)."""
     facts, calls, results = [], {}, {}
     for e in entries:
@@ -120,8 +121,16 @@ def compositor(pid, program, entries, server):
     for e in entries:
         if e[3] == 'C' and e[4] == 'gldAttachDrawable': types[e[5][2]] = types.get(e[5][2], 0) + 1
     answers = sorted(set(results.get('gldAttachDrawable', [])))
+    hybrid = [e[5] for e in entries if e[3] == 'H' and e[4] == 'gldAttachDrawable']
+    given = results.get('gldAttachDrawable', [])
+    shown = sum(types.values())          # calls in full; more may only be counted
+    good = not calls.get('gldAttachDrawable', 0)
+    if refused:
+        good = (shown > 0 and set(types) == {0x50} and set(given) == {0x2715} and len(given) >= shown and
+                len(hybrid) == len(given) and all(w == [0x50, 0x36, 0x2715] for w in hybrid))
+        fact('hybrid refusals %d of %d answers, stock answers %s' % (len(hybrid), len(given), sorted(set('0x%x' % w[2] for w in hybrid))), good)
     fact('drawables asked %d%s' % (calls.get('gldAttachDrawable', 0), ''.join(', type 0x%x x%d' % t for t in sorted(types.items())) +
-         (', answers ' + ' '.join('0x%x' % a for a in answers) if answers else '')), not calls.get('gldAttachDrawable', 0))
+         (', answers ' + ' '.join('0x%x' % a for a in answers) if answers else '')), good)
     fact('E lines %d' % sum(e[3] == 'E' for e in entries), not any(e[3] == 'E' for e in entries))
     return facts
 
@@ -180,9 +189,9 @@ def selftest():
     made = ([c('gldInitializeLibrary'), c('gldGetVersion'), c('gldChoosePixelFormat'), c('gldChoosePixelFormat', 'H', '3 1 0'),
              c('gldGetRendererInfo'), c('gldGetRendererInfo', 'H', '0 2000000'), c('gldCreateShared'), c('gldCreateContext'),
              c('gldCreateContext', 'R', '0')] + [c('gldCreateTexture')] * 32 + [c('gldCreatePipelineProgram')] * 2 + [c('gldCreateVertexArray')])
-    def facts(lines, server=524, program=ws):
+    def facts(lines, server=524, program=ws, refused=False):
         log = parse('XGLD 1 524 20000 %s\n' % program + ''.join(' '.join([l.split(' ')[0], str(i + 1)] + l.split(' ')[2:]) + '\n' for i, l in enumerate(lines)), known)
-        return compositor(log[0], log[1], log[3], server)
+        return compositor(log[0], log[1], log[3], server, refused)
     expect(all(ok for _, ok in facts(made)), 'compositor: %s' % [t for t, ok in facts(made) if not ok])
     attach = lambda t: c('gldAttachDrawable', 'C', '0 1 %x 2 3 4 5 6 7' % t)
     for what, lines, text in (
@@ -198,6 +207,17 @@ def selftest():
         wrong = [t for t, ok in facts(lines) if not ok]
         expect(len(wrong) == 1 and text in wrong[0], 'compositor %s: %s' % (what, wrong))
     expect([ok for _, ok in facts(made, 525)].count(False) == 1 and [ok for _, ok in facts(made, 524, '/x/WindowServer')].count(False) == 1, 'compositor: other process')
+    one = [attach(0x50), c('gldAttachDrawable', 'H', '50 36 2715'), c('gldAttachDrawable', 'R', '2715')]
+    for count in (1, 3):
+        expect(all(ok for _, ok in facts(made + one * count, refused=True)), 'refused: %s' % facts(made + one * count, refused=True))
+    expect(all(ok for _, ok in facts(made + one * 2 + one[1:] + [c('gldAttachDrawable', 'L', '4')], refused=True)), 'refused: a counted call')
+    for what, lines in (('none', []), ('display', one + [attach(0x36)] + one[1:]), ('attached', one[:2] + [c('gldAttachDrawable', 'R', '2')]),
+                        ('no answer', one[:2]), ('the last one unanswered', one + [one[0]]), ('not by the hybrid', [one[0], one[2]]), ('one not by the hybrid', one + [one[0], one[2]]),
+                        ('stock attached', [one[0], c('gldAttachDrawable', 'H', '50 36 2'), one[2]]), ('surface passed on', [one[0], c('gldAttachDrawable', 'H', '50 50 2715'), one[2]]),
+                        ('other answer', one[:2] + [c('gldAttachDrawable', 'R', '271a')])):
+        wrong = [t for t, ok in facts(made + lines, refused=True) if not ok]
+        expect(len(wrong) == 2 and all('drawables' in t or 'refusals' in t for t in wrong), 'refused %s: %s' % (what, wrong))
+    expect([ok for _, ok in facts(made[:-1] + one, refused=True)].count(False) == 1, 'refused: the rest is checked')
     many = facts(made + [c('gldCreateTexture', 'L', '40')])
     expect(any('gldCreateTexture 64' in t for t, _ in many), 'compositor: counted calls %s' % many)
     print('FAIL' if failures else 'PASS', 'xenos-gld-log selftest')
@@ -211,14 +231,15 @@ if __name__ == '__main__':
     bad, paths, wanted = 0, sys.argv[1:], None
     if paths[0] == '--program':
         wanted, paths = paths[1], paths[2:]
-    if paths[0] == '--compositor':
+    if paths[0] in ('--compositor', '--refused'):
+        refused = paths[0] == '--refused'
         server, paths = int(paths[1]), paths[2:]
         for path in paths:
             try:
                 log = parse(open(path).read(), names())
-                facts = compositor(log[0], log[1], log[3], server)
-                for text, ok in facts: print(text + ('' if ok else '   <- not as in 4.2b'))
-                print('as in 4.2b' if all(ok for _, ok in facts) else 'NOT as in 4.2b')
+                facts = compositor(log[0], log[1], log[3], server, refused)
+                for text, ok in facts: print(text + ('' if ok else '   <- not as %s' % ('expected in s4b' if refused else 'in 4.2b')))
+                print(('as ' if all(ok for _, ok in facts) else 'NOT as ') + ('expected in s4b' if refused else 'in 4.2b'))
                 bad |= not all(ok for _, ok in facts)
             except (BadLog, OSError) as e: bad = 1; print('%s: BAD LOG: %s' % (path, e))
         sys.exit(bad)

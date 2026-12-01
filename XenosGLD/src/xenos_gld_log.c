@@ -280,7 +280,8 @@ static uint32_t wrapDrawable(ARGS) {
     words[2] = result;
     line('H', names[kGLD_gldAttachDrawable], words, 3);
     errno = saved;
-    return finish(kGLD_gldAttachDrawable, result > kXenosDrawableLastGood ? result : kXenosDrawableRefused);
+    /* always refused, whatever the stock renderer says (GLEngine takes 0 to 4 as attached, 0x2720 as "try another") */
+    return finish(kGLD_gldAttachDrawable, kXenosDrawableRefused);
   }
 #endif
   return finish(kGLD_gldAttachDrawable, stock[kGLD_gldAttachDrawable](PASS));
