@@ -10,6 +10,9 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/mman.h>
+#ifndef MAP_ANONYMOUS
+#define MAP_ANONYMOUS MAP_ANON            /* Mac OS X */
+#endif
 
 static unsigned checks, failures;
 static void expect(int ok, const char *what, long a, long b) {
