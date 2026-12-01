@@ -200,7 +200,10 @@ static void fadedTests(uint32_t seeds) {
         int dst, src;
         do xenos_2d_random_op(w.surface, &state, XENOS_2D_FADED, &op, &dst, &src); while (dst != 0 || src != 1);
         cpuApply(&w, &op, dst, src);
+        gPsConst = 0x000E0120;
         const char *problem = gpuApply(&w, &op, n & 1);
+        expect(gPsConst == 0x000E0120, "a faded copy leaves SQ_PS_CONST changed", seed, n);
+        gPsConst = 0;
         expect(problem == NULL && sameMemory(&w), problem ? problem : "a faded copy differs from the CPU", seed, n);
         if (problem || gFailures > 10) break;
       }

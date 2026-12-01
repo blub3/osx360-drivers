@@ -436,7 +436,7 @@ static int cmd2D(uint32_t seed, uint32_t operations, uint32_t which, int separat
   at += bytes[0] + k2DGuard;
   if (which >= XENOS_2D_FADED) {
     if (getenv("XENOS_FADE") == NULL || strcmp(getenv("XENOS_FADE"), "confirm")) {
-      printf("2d: faded copies hung the GPU (2026-12-01); XENOS_FADE=confirm runs them, a hang costs the boot\n");
+      printf("2d: faded copies have not passed on the Xbox; XENOS_FADE=confirm runs them, a hang costs the boot\n");
       return 2;
     }
     xenos_2d_allow_fade = 1;

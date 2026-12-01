@@ -163,16 +163,16 @@ static void texturePixelShader(XenosCmd *cmd) {
   xenos_edram_mode(cmd, XENOS_EDRAM_COLOR_DEPTH);
 }
 
-/* The texture times a constant. The pixel shader's constants begin at 288, as XenosGPU sets them at the start of the display
-   (SQ_PS_CONST 0x000E0120); the register is written again, so that a batch is complete in itself. */
+/* The texture times a constant. The way that works on the Xbox (xenos-test probe2d 7 and 9, 2026-12-01): SQ_PS_CONST
+   0x000FF100 and a whole group of 16 constants from 256. One constant at 288 with XenosGPU's 0x000E0120 hung the GPU (probe 2). */
 static void fadedPixelShader(XenosCmd *cmd, uint32_t fade) {
   xenos_type3(cmd, XENOS_OP_INVALIDATE_STATE, 1);
   xenos_put(cmd, 0x00000200);
   xenos_shader_load(cmd, &xenos_shader_faded_ps);
-  xenos_const(cmd, 0x2308, 0x000E0120);
-  xenos_type3(cmd, XENOS_OP_SET_CONSTANT, 5);
-  xenos_put(cmd, 288 * 4);
-  for (int i = 0; i < 4; i++) xenos_put(cmd, xenos_float((255 - fade) / 255.0f));
+  xenos_const(cmd, 0x2308, 0x000FF100);
+  xenos_type3(cmd, XENOS_OP_SET_CONSTANT, 1 + 4 * 16);
+  xenos_put(cmd, 256 * 4);
+  for (int i = 0; i < 4 * 16; i++) xenos_put(cmd, xenos_float((255 - fade) / 255.0f));
   xenos_edram_mode(cmd, XENOS_EDRAM_COLOR_DEPTH);
 }
 
@@ -267,6 +267,7 @@ int xenos_2d_record(XenosCmd *cmd, const Xenos2DOp *op, uint32_t chunk, const Xe
     else texturePixelShader(cmd);
     texture(cmd, &op->src);
     drawTextured(cmd, scratch, at + 128);
+    if (op->fade) xenos_const(cmd, 0x2308, 0x000E0120);    /* as XenosGPU sets it */
     if (xenos_2d_probe) xenos_2d_probe_end(cmd, xenos_2d_probe);
   }
   xenos_state_emit_changes(cmd, &base2, &state);
