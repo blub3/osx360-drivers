@@ -187,7 +187,7 @@ What sets and clears the flag of 3 also depends on display configuration changes
 
 **Seen on the Xbox (2026-11-30, d4b):** with the null plug-in and `IOAccelRevision` 2 published, WindowServer opened the accelerator with type 0 (`kIOAccelSurfaceClientType`) once, at the start of the session, and not again after the refusal; it wrote no "Accel caps" line, so GL was not tried. The order (surface first, GL later) is read from the code; that the surface is the only obstacle is not shown.
 
-## The display surface (read 2026-11-30 for step 4.4; points 1 to 3 and 6 seen on the Xbox in s3, 2026-12-01)
+## The display surface (read 2026-11-30 for step 4.4; points 1 to 6 up to the refusals seen on the Xbox in s3 to s4b, 2026-12-01)
 
 - **Creation** (`MPAccessSurfaceForDisplayDevice`): once per display, kept in the display driver's record (`+0x170` the ID, `+0x174` the connection). Needs the flag `0x8` and the byte `+0x178` (set when a number read at the display's start, not identified, is above 2; d4b shows that it is set on the Xbox). ID from `MPAcquireSurfaceID` (a bit table, first 1, at most 256); mode `0x20` (windowed) with `0x4` for 32 bits (`0x24`), `0x3` for 16 bits, `0x10` more for stereo. A refusal of the open **or** of the ID sets `+0x170` to -1 and clears flag `0x8`. `MPRebuildDevice` (display reconfiguration) and `MPResetSurfaceForDisplayDevice` destroy the surface and set the ID to 0, so it is made anew.
 - **One update** (`CGXAcquireDisplayDeviceSurface`, then drawing, then `CGXReleaseDisplayDeviceSurface`), for flags `0x80` and `0x8`, no recording, some debug bits off:
@@ -206,3 +206,5 @@ What sets and clears the flag of 3 also depends on display configuration changes
 **Seen on the Xbox (2026-12-01, s3):** with a surface client that takes the ID and refuses shapes, WindowServer opened it once (ID 1, mode `0x24`), wrote "Accel caps: 00000000" in the same second, and at each update sent the shape (options `0xd`) and then the empty shape (option 1), all refused; it drew in software and the picture kept changing. No lock and no flush were asked.
 
 **Seen on the Xbox (2026-12-01, s4a):** the same with `AccelCaps` 1, the hybrid GLD and 8 in the settings file: WindowServer made its GL context from the first screen update (the calls of 4.2b, without a transition request), state 7 went to 1 and `CGDisplayUsesOpenGLAcceleration` was on for the session; with the shapes refused no drawable was attached and everything was drawn in software. No second surface was opened.
+
+**Seen on the Xbox (2026-12-01, s4b):** with shapes accepted and the surface drawable refused by the hybrid (`0x2715`), WindowServer did the same four steps at each of 33 updates: shape, `gldAttachDrawable` (`0x50`), query lock (refused), empty shape; then it drew in software. The parameters of the drawable call are (context, `0x50`, pointer to three words, 0). No write lock and no flush were asked.

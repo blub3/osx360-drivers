@@ -52,7 +52,7 @@ States: `open`, `in progress`, `done`, `failed`, `skipped`. "By" is Claude or Ch
 | 4.1 GLD interface (logging GLD) | done | Claude | | 4.1a and 4.1b pass: the logging GLD (`XenosGLD/`) in a test program on the Xbox, through `GL_RESOURCES` and through an accelerator published by the hand-loaded kext `XenosAccel`, 21 of 21 runs each with pictures equal to Apple's renderer (4.1b marked done by the owner, 2026-11-30); 4.1c: WindowServer loads it at a transition request (A3, A4 pass, the screen confirmed normal by the owner); marked done by the owner ("Yes, plan 4.2", 2026-11-30) |
 | 4.2 Hybrid GLD, Quartz Extreme switch | open (planned) | Claude | | parts 4.2a to 4.2e below; 4.2a and 4.2b pass (a GL context in WindowServer, the screen confirmed normal by the owner); the 8 MiB framebuffer is the next obstacle |
 | 4.3 Compositor operations on the GPU | open | | | |
-| 4.4 IOAccelSurface for app GL windows | open (first part, WindowServer's own surface, planned: s1 to s4 below, s1 to s4a pass, the screen confirmed normal by the owner; moved before d5 and 4.2e) | Claude | | |
+| 4.4 IOAccelSurface for app GL windows | open (first part, WindowServer's own surface, planned: s1 to s4 below, s1 to s4a pass, the screen confirmed normal by the owner, s4b passes; moved before d5 and 4.2e) | Claude | | |
 | 4.5 Quartz Extreme pass (milestone 7) | open | | | |
 | 5.1 Fixed-function shaders | open | | | |
 | 5.2 Vertex data | open | | | |
@@ -69,6 +69,14 @@ States: `open`, `in progress`, `done`, `failed`, `skipped`. "By" is Claude or Ch
 
 Newest first.
 
+- 2026-12-01, Claude: step 4.4, part s4b (the owner's "Yes, run s4b", 18:12:47 to about 18:14:00, same boot, `XenosAccel` `46509d6a…`, hybrid `5a2d41b7…`, plug-in `9ebd1890…`, `window-check` `25f1c74b…`, kext XenosGPU `b4ce3dfc`): **pass. WindowServer asks our GLD for a surface drawable at every update; it is refused and the software path draws.** The owner's look at the screen is open.
+  - **Measured:** 33 updates, each with the same four steps: shape accepted (options `0xd`), `gldAttachDrawable` with `0x50`, query lock (method 11) refused, empty shape accepted; in numbers 66 shapes, 33 drawables, 33 query locks, 1 ID. All 33 drawables were passed on as `0x36`, the stock renderer answered `0x2715` each time, and so did we. Write lock, flush and everything else were never asked. Every other fact of the GLD's log is as in 4.2b.
+  - **Time:** a refusal takes 91 us (median of 33, the largest 274), its log lines included.
+  - **State during the run:** "[1945] Accel caps: 00000001", state 7 at 1, Quartz Extreme on (13 and 15 at 0). One client, opened 1, closed 1.
+  - **The picture keeps changing:** `window-check` as expected before and with the drawables being refused (7,344 of 7,344 pixels, 0 outside). WindowServer 1945 the same over the watch and the check, 7 crash logs as before, no panic log.
+  - **Way back:** GUI down 1.0 s, `kextunload` at once, plug-in and GLD removed, settings file restored and verified before the GUI start, state same (WindowServer's number left out), desktop after 8.2 s (WindowServer 2255); the restart with everything published 9.1 s.
+  - **Around it:** `run all` 31 of 31 and heap 120,768 KiB free with 0 allocations before and after, hang and stall lines 50 before and after, states 0 and Quartz Extreme off again, SSH and the Ethernet md5 of 8 MB both ways, nothing new in `/var/tmp`.
+  - **What this completes:** the first part of 4.4 (s1 to s4), and the order of the display surface is seen on the hardware up to the drawable. **Next: 4.2e, a drawable that is really attached.** It needs memory that the software renderer draws into, and a way onto the linear framebuffer (our client's flush, or the end of the GL update); not planned in detail yet.
 - 2026-12-01, Claude: step 4.4, part s4b prepared (the owner's "Yes, prepare s4b"), on this computer and the G5 only. **Nothing of it ran on the Xbox.**
   - **Read in GLEngine before (`gliAttachDrawableWithOptions`):** it takes the answers 0 to 4 as attached, `0x2720` as "try the other renderer", everything else as an error: it drops the drawable, marks the context as without one and hands the error back; the stock answer `0x2715` is such an error. **My hybrid took only 0 to 3 as good,** so a stock answer of 4 (or `0x2720`) would have passed. Now the refusal is unconditional (`0x2715`); the stock renderer's own answer is only logged.
   - **Hybrid `5a2d41b7…`** (was `fc4ea470…`, with which s4a ran; nothing asked for a drawable there); logging GLD unchanged (`81590257…`). Tests on the G5: 1,869 and 1,769 checks, the others as before, 14 of 14 deliberate faults caught, no AltiVec, 63 exports.
