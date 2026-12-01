@@ -22,3 +22,4 @@ Example and results: `docs/gpu-tiger-gl-stack.md`.
 - `blit-probe.c`: makes Tiger's 2D blit engine in its own process and checks that the null plug-in refuses everything (plan step 4.2d); `--dry` without the engine.
 - `surface-probe.c`: asks XenosAccel's surface client through Tiger's own calls, good and bad, and compares every answer (plan step 4.4, s2); `--selftest` needs no accelerator. `surface-probe-fake.c` stands in for the accelerator on the G5 (build both together; never install it).
 - `window-check.c`: opens one window, paints it twice and closes it, and compares four copies of the screen: does the picture keep changing (plan step 4.4, s3 and s4)? `test-window-check.c` tests its judgement (`window-check.h`) anywhere.
+- `gl-offscreen.c`: measures Apple's software renderer in off-screen memory the way WindowServer's compositor would use it: row order, alpha, sizes, texture rectangles, times (plan step 4.2e, e1).

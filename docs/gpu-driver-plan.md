@@ -52,7 +52,7 @@ States: `open`, `in progress`, `done`, `failed`, `skipped`. "By" is Claude or Ch
 | 4.1 GLD interface (logging GLD) | done | Claude | | 4.1a and 4.1b pass: the logging GLD (`XenosGLD/`) in a test program on the Xbox, through `GL_RESOURCES` and through an accelerator published by the hand-loaded kext `XenosAccel`, 21 of 21 runs each with pictures equal to Apple's renderer (4.1b marked done by the owner, 2026-11-30); 4.1c: WindowServer loads it at a transition request (A3, A4 pass, the screen confirmed normal by the owner); marked done by the owner ("Yes, plan 4.2", 2026-11-30) |
 | 4.2 Hybrid GLD, Quartz Extreme switch | open (planned) | Claude | | parts 4.2a to 4.2e below; 4.2a and 4.2b pass (a GL context in WindowServer, the screen confirmed normal by the owner); the 8 MiB framebuffer is the next obstacle |
 | 4.3 Compositor operations on the GPU | open | | | |
-| 4.4 IOAccelSurface for app GL windows | open (first part, WindowServer's own surface, planned: s1 to s4 below, s1 to s4b pass, the screen confirmed normal by the owner; 4.2e planned; moved before d5 and 4.2e) | Claude | | |
+| 4.4 IOAccelSurface for app GL windows | open (first part, WindowServer's own surface, planned: s1 to s4 below, s1 to s4b pass, the screen confirmed normal by the owner; 4.2e planned, stopped at e1 (no texture rectangles in the stock renderer); moved before d5 and 4.2e) | Claude | | |
 | 4.5 Quartz Extreme pass (milestone 7) | open | | | |
 | 5.1 Fixed-function shaders | open | | | |
 | 5.2 Vertex data | open | | | |
@@ -69,6 +69,16 @@ States: `open`, `in progress`, `done`, `failed`, `skipped`. "By" is Claude or Ch
 
 Newest first.
 
+- 2026-12-01, Claude: step 4.2e, block 1, part e1 (the owner's "Yes, all of block 1", 18:25:12 to about 18:26, program `gl-offscreen` `c6ca2322…`): **stopped by its criterion: Apple's renderer on Tiger ("Generic") has no texture rectangles, and CoreGraphics' compositor uses nothing else.** e2 to e4 were not begun; no kext was loaded, the GUI was not restarted.
+  - **Measured on the Xbox (the same text on two runs, no crash):** row order (first row is the top), byte order, alpha, 54 of 54 size and row-byte cases exact with guard pages, 300 drawables of changing size in one context: all right. Texture rectangles: not there (largest size 0); 8 of 8 textured cases and the textured times fail with GL error 0x501. Times of what works: clear 7 ms, one colour 18 ms for 1920 x 1080. Details in `docs/gpu-tiger-gl-stack.md` ("Renderers and texture rectangles").
+  - **On the G5 (Leopard's newer renderer, "Apple Software Renderer" 2.1):** everything works: textured 1920 x 1080 about 100 ms opaque, 124 ms blended with combiners, 213 ms for two layers; blended channels at most 1 off. That is another renderer and another processor, so no number for the Xbox.
+  - **A mistake of mine in the first version of the program:** the textured pictures were compared with either row order per pixel; corrected before the run on the Xbox (the measured order is used).
+  - **A hole in my plan:** 4.2 as a whole assumed that the stock renderer could draw the compositor's layers; the extension was listed for GL programs in 4.1 but not compared with what the compositor uses. s1 to s4b stay valid (they draw nothing).
+  - **Around it:** `run all` 31 of 31, heap 120,768 KiB free with 0 allocations, hang and stall lines 50, WindowServer, Finder and Dock the same (2255, 2291, 2293), 7 crash logs, no panic log, settings file original, only XenosGPU loaded.
+  - **Ways on, for the owner to choose:**
+    - **(A) Tiger's second software renderer, `GLRendererFloat`,** behind the hybrid instead of `GLDriver`. First only a measurement: `gl-offscreen` asking for that renderer (0x20400), one harmless program run. If it has texture rectangles and is fast enough, e2 to e6 go on as planned. Proposed first, because it costs little.
+    - **(B) Draw the compositor's layers with the GPU at once** (4.3 pulled forward): the hybrid takes the texture and drawing calls itself, `libxenos` draws. The real goal, but the biggest step without a working reference picture in between.
+    - **(C) Let the hybrid turn texture rectangles into ordinary textures for the stock renderer:** possible in principle (the stock GLD sees the target), much detail, thrown away later.
 - 2026-12-01, Claude: step 4.2e planned, the first real drawable (the owner's "Yes, plan 4.2e"; an earlier, interrupted message had also asked for building and running, this entry plans only). **Planning only; nothing was built or run.** What was read is in `docs/gpu-tiger-gl-stack.md` ("Drawing one update with GL").
   - **Goal:** WindowServer's updates go through GL, drawn by Apple's software renderer into memory of our GLD and copied to the screen by our GLD. The GPU comes with 4.3; speed is measured, not a criterion.
   - **Design:**
