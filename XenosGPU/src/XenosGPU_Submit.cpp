@@ -90,9 +90,15 @@ IOReturn XenosGPU::submitAction(OSObject *target, void *requestArg, void *, void
   }
 
   // 1. The command words, copied once. Also the caller's regions, as the check sees them.
-  IODeviceMemory *source = self->memoryForHandle(request->owner, request->handle);
+  bool cachedReadback = false;
+  IODeviceMemory *source = self->memoryForHandle(request->owner, request->handle, &cachedReadback);
   if (source == NULL) {
     return kIOReturnNotFound;
+  }
+  // Command submission maps its source uncached. Keep it off the cached readback allocation.
+  if (cachedReadback) {
+    source->release();
+    return kIOReturnNotPermitted;
   }
   UInt32 length = (UInt32)source->getLength();
   if (request->offset > length || request->words * 4 > length - request->offset) {

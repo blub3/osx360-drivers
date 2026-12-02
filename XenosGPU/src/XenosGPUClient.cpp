@@ -12,11 +12,13 @@ OSDefineMetaClassAndStructors(XenosGPUClient, IOUserClient);
 bool XenosGPUClient::initWithTask(task_t owningTask, void *securityToken, UInt32 type, OSDictionary *properties) {
   _gpu = NULL;
   _lastReason = _lastWord = _lastDetail = 0;
+  _allowCachedReadback = clientHasPrivilege(securityToken, kIOClientPrivilegeAdministrator) == kIOReturnSuccess;
   return super::initWithTask(owningTask, securityToken, type, properties);
 }
 
 bool XenosGPUClient::start(IOService *provider) {
   _gpu = OSDynamicCast(XenosGPU, provider);
+  _allowCachedReadback = _allowCachedReadback && _gpu != NULL && _gpu->getProperty("XenosGPUCachedReadback") == kOSBooleanTrue;
   return _gpu != NULL && super::start(provider);
 }
 
@@ -59,19 +61,34 @@ IOReturn XenosGPUClient::clientMemoryForType(UInt32 type, IOOptionBits *options,
     *options |= kIOMapReadOnly | kIOMapInhibitCache;
     return kIOReturnSuccess;
   }
-  *memory = _gpu->memoryForHandle(this, type);
+  bool cachedReadback = false;
+  *memory = _gpu->memoryForHandle(this, type, &cachedReadback);
   if (*memory == NULL) {
     return kIOReturnNotFound;
   }
-  *options |= kIOMapInhibitCache;
+  *options |= cachedReadback ? kIOMapCopybackCache | kIOMapReadOnly : kIOMapInhibitCache;
   return kIOReturnSuccess;
 }
 
+IOMemoryMap *XenosGPUClient::mapClientMemory(IOOptionBits type, task_t task, IOOptionBits flags, IOVirtualAddress address) {
+  IOOptionBits options = 0;
+  IOMemoryDescriptor *memory = NULL;
+  if (clientMemoryForType(type, &options, &memory) != kIOReturnSuccess) return NULL;
+  IOOptionBits userOptions = flags & kIOMapUserOptionsMask;
+  // Tiger normally takes cache flags from the caller. A G4b allocation must never acquire
+  // an uncached alias. Its read-only flag is already outside the user option mask.
+  if ((options & kIOMapCacheMask) == kIOMapCopybackCache)
+    userOptions = (userOptions & ~kIOMapCacheMask) | kIOMapCopybackCache;
+  IOMemoryMap *mapping = memory->map(task, address, (options & ~kIOMapUserOptionsMask) | userOptions);
+  memory->release();
+  return mapping;
+}
+
 IOReturn XenosGPUClient::allocate(void *bytes, void *flags, void *handle, void *gpuAddress, void *allocated, void *) {
-  if (flags != NULL) {
-    return kIOReturnBadArgument;
-  }
-  return _gpu->allocateMemory(this, (UInt32)(uintptr_t)bytes, (UInt32 *)handle, (UInt32 *)gpuAddress,
+  const UInt32 requested = (UInt32)(uintptr_t)flags;
+  if (requested != 0 && requested != kXenosGPUAllocateCachedReadback) return kIOReturnBadArgument;
+  if (requested && !_allowCachedReadback) return kIOReturnNotPermitted;
+  return _gpu->allocateMemory(this, (UInt32)(uintptr_t)bytes, requested != 0, (UInt32 *)handle, (UInt32 *)gpuAddress,
                               (UInt32 *)allocated);
 }
 

@@ -5,8 +5,8 @@
 //  Manages the GPU heap XenonPE publishes (XenosGPUHeapBase/Size, RAM Tiger does not manage,
 //  docs/gpu-memory-map.md), minus the first 64 KiB XenosGPU keeps for itself (ring, marker,
 //  vertices, fences, boot mark). 4 KiB pages, a bitmap, first fit. Every allocation has a handle, a
-//  GPU (physical) address, a size and an owning client; it is zeroed before use, mapped uncached into
-//  its owner on request, and freed when the owner frees it, closes, or exits.
+//  GPU (physical) address, a size and an owning client; it is zeroed before use and freed when the
+//  owner frees it, closes, or exits. Mappings are uncached unless allocated for G4b readback.
 //
 
 #include "XenosGPU.hpp"
@@ -81,7 +81,7 @@ static inline void markPages(UInt8 *map, UInt32 first, UInt32 count, bool used) 
   }
 }
 
-IOReturn XenosGPU::allocateMemory(void *owner, UInt32 bytes, UInt32 *handle, UInt32 *gpuAddress,
+IOReturn XenosGPU::allocateMemory(void *owner, UInt32 bytes, bool cachedReadback, UInt32 *handle, UInt32 *gpuAddress,
                                   UInt32 *allocated) {
   if (_allocations == NULL) {
     return kIOReturnNotReady;
@@ -134,6 +134,7 @@ IOReturn XenosGPU::allocateMemory(void *owner, UInt32 bytes, UInt32 *handle, UIn
   allocation->memory = NULL;
   allocation->lastUse = 0;
   allocation->zombie = false;
+  allocation->cachedReadback = cachedReadback;
   _allocationCount++;
   IOLockUnlock(_heapLock);
 
@@ -241,7 +242,7 @@ void XenosGPU::reapZombies(void) {
   }
 }
 
-IODeviceMemory *XenosGPU::memoryForHandle(void *owner, UInt32 handle) {
+IODeviceMemory *XenosGPU::memoryForHandle(void *owner, UInt32 handle, bool *cachedReadback) {
   IODeviceMemory *memory = NULL;
   if (_allocations == NULL || handle == 0) {
     return NULL;
@@ -251,6 +252,7 @@ IODeviceMemory *XenosGPU::memoryForHandle(void *owner, UInt32 handle) {
     if (_allocations[i].handle == handle && _allocations[i].owner == owner) {
       memory = _allocations[i].memory;
       if (memory != NULL) {
+        *cachedReadback = _allocations[i].cachedReadback;
         memory->retain();
       }
       break;

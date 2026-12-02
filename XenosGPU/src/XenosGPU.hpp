@@ -35,6 +35,7 @@ struct XenosGPUAllocation {
   IODeviceMemory    *memory;
   UInt32            lastUse;      // fence sequence of the last batch that referenced it (step 1.4)
   bool              zombie;       // owner gone; freed once the GPU and every mapping are done
+  bool              cachedReadback;
 };
 
 enum { kXenosSavedRegisters = 5 };
@@ -76,10 +77,10 @@ public:
   IOReturn debugGPUWrite(UInt32 address, UInt32 value);
 
   // GPU memory (XenosGPU_Memory.cpp, step 1.3).
-  IOReturn allocateMemory(void *owner, UInt32 bytes, UInt32 *handle, UInt32 *gpuAddress, UInt32 *allocated);
+  IOReturn allocateMemory(void *owner, UInt32 bytes, bool cachedReadback, UInt32 *handle, UInt32 *gpuAddress, UInt32 *allocated);
   IOReturn freeMemory(void *owner, UInt32 handle, bool force = false);
   UInt32 freeAllMemory(void *owner);
-  IODeviceMemory *memoryForHandle(void *owner, UInt32 handle);
+  IODeviceMemory *memoryForHandle(void *owner, UInt32 handle, bool *cachedReadback);
   void heapStatistics(UInt32 *heapBytes, UInt32 *freeBytes, UInt32 *allocations, UInt32 *largestFree);
 
   // Command submission (XenosGPU_Submit.cpp, step 1.4).

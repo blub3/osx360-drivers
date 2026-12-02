@@ -8,6 +8,9 @@
 //  Everything a client still holds is freed when it closes or its task exits, once the GPU and all
 //  mappings are done with it. Memory type 0 maps the fence page read-only (word 0: last completed
 //  sequence).
+//  G4b: the cached-readback flag requires an administrator client and the
+//  XenosGPUCachedReadback personality key. Such an allocation maps read-only and
+//  cacheable, and can be a GPU destination but cannot hold a command stream.
 //
 //  Submit: the client writes PM4 words into one of its allocations and passes handle, byte offset
 //  and word count (at most 4096). XenosGPU copies and checks them (XenosCommandCheck.h): every GPU
@@ -30,7 +33,7 @@ enum {
 };
 
 enum {
-  kXenosGPUAllocate             = 0,   // in: size in bytes, flags (0)  out: handle, GPU address, size
+  kXenosGPUAllocate             = 0,   // in: size in bytes, flags  out: handle, GPU address, size
   kXenosGPUFree                 = 1,   // in: handle
   kXenosGPUHeapStatistics       = 2,   // out: heap bytes, free bytes, allocations, largest free block
   kXenosGPUSubmit               = 3,   // in: handle, byte offset, words  out: sequence, reason, word
@@ -41,6 +44,7 @@ enum {
 };
 
 enum {
+  kXenosGPUAllocateCachedReadback = 1,
   kXenosGPUPageSize             = 4096,
   kXenosGPUMaxAllocations       = 1024,
   kXenosGPUFenceMemory          = 0    // IOConnectMapMemory type of the fence page

@@ -21,6 +21,7 @@ public:
   IOReturn clientClose(void);
   IOExternalMethod *getTargetAndMethodForIndex(IOService **target, UInt32 index);
   IOReturn clientMemoryForType(UInt32 type, IOOptionBits *options, IOMemoryDescriptor **memory);
+  IOMemoryMap *mapClientMemory(IOOptionBits type, task_t task, IOOptionBits flags, IOVirtualAddress address);
 
   IOReturn allocate(void *bytes, void *flags, void *handle, void *gpuAddress, void *allocated, void *);
   IOReturn release(void *handle, void *, void *, void *, void *, void *);
@@ -33,6 +34,7 @@ public:
 private:
   XenosGPU *_gpu;
   UInt32    _lastReason, _lastWord, _lastDetail;
+  bool      _allowCachedReadback;
 };
 
 #endif

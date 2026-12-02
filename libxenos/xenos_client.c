@@ -43,22 +43,31 @@ void xenos_close(XenosClient *client) {
   }
 }
 
-kern_return_t xenos_alloc(XenosClient *client, uint32_t bytes, XenosBuffer *buffer) {
+static kern_return_t allocate(XenosClient *client, uint32_t bytes, uint32_t flags, IOOptionBits cache, XenosBuffer *buffer) {
   memset(buffer, 0, sizeof(*buffer));
-  kern_return_t kr = IOConnectMethodScalarIScalarO(client->connection, kXenosGPUAllocate, 2, 3, bytes, 0,
+  kern_return_t kr = IOConnectMethodScalarIScalarO(client->connection, kXenosGPUAllocate, 2, 3, bytes, flags,
                                                    &buffer->handle, &buffer->gpu, &buffer->size);
   if (kr != KERN_SUCCESS) {
     return kr;
   }
   vm_address_t address = 0;
   vm_size_t size = 0;
-  kr = IOConnectMapMemory(client->connection, buffer->handle, mach_task_self(), &address, &size, kIOMapAnywhere);
+  kr = IOConnectMapMemory(client->connection, buffer->handle, mach_task_self(), &address, &size, kIOMapAnywhere | cache);
   if (kr != KERN_SUCCESS) {
     IOConnectMethodScalarIScalarO(client->connection, kXenosGPUFree, 1, 0, buffer->handle);
     return kr;
   }
   buffer->cpu = (volatile uint32_t *)address;
   return KERN_SUCCESS;
+}
+
+kern_return_t xenos_alloc(XenosClient *client, uint32_t bytes, XenosBuffer *buffer) {
+  return allocate(client, bytes, 0, kIOMapDefaultCache, buffer);
+}
+
+kern_return_t xenos_alloc_readback(XenosClient *client, uint32_t bytes, int cached, XenosBuffer *buffer) {
+  return allocate(client, bytes, cached ? kXenosGPUAllocateCachedReadback : 0,
+                  cached ? kIOMapCopybackCache : kIOMapInhibitCache, buffer);
 }
 
 kern_return_t xenos_unmap(XenosClient *client, XenosBuffer *buffer) {

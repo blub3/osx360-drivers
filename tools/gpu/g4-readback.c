@@ -1,10 +1,12 @@
 /*
- * G4a: measure readback of a GPU-resolved tiled surface into ordinary CPU memory.
+ * G4a and G4b: measure readback of a GPU-resolved tiled surface into ordinary CPU memory.
  * The G5 build runs --selftest without XenosGPU. --gpu uses the existing 2D copy
- * commands and an off-screen allocation, with no display or mapping changes.
+ * commands and an off-screen allocation. --cached compares a separate cached
+ * read-only destination with an uncached one.
  */
 #include "xenos_2d.h"
 #ifndef G4_HOST
+#include <mach/mach.h>
 #include <mach/mach_time.h>
 #include "xenos_client.h"
 #endif
@@ -131,6 +133,52 @@ static int selftest(void) {
 #ifndef G4_HOST
 enum { CommandBytes = 0x10000, GuardBytes = GuardWords * 4 };
 
+/* Cached targets are read-only, so dcbf has no dirty CPU data to write back.
+ * Step by 32 bytes to cover every line on both the G5 and Xbox. This cost is timed.
+ */
+static void invalidate(const volatile uint32_t *buffer, uint32_t bytes) {
+  const volatile uint8_t *base = (const volatile uint8_t *)buffer;
+  uint32_t offset;
+  __asm__ volatile("sync" ::: "memory");
+  for (offset = 0; offset < bytes; offset += 32)
+    __asm__ volatile("dcbf 0,%0" :: "r"(base + offset) : "memory");
+  __asm__ volatile("sync" ::: "memory");
+}
+
+static int cacheSelftest(void) {
+  Xenos2DSurface surface;
+  const uint32_t width = 65, height = 63;
+  const uint32_t bytes = xenos_2d_surface_init(&surface, 0, width, height);
+  vm_address_t address = 0;
+  uint32_t *linear = malloc((width * height + 2) * sizeof *linear), *tiled;
+  unsigned x, y, seed, method;
+  int ok = 0;
+  if (!linear) return 1;
+  if (vm_allocate(mach_task_self(), &address, bytes, 1) != KERN_SUCCESS) {
+    free(linear);
+    return 1;
+  }
+  tiled = (uint32_t *)address;
+  for (seed = 1; seed <= 2; seed++) {
+    if (vm_protect(mach_task_self(), address, bytes, 0, VM_PROT_READ | VM_PROT_WRITE) != KERN_SUCCESS) goto done;
+    for (y = 0; y < height; y++)
+      for (x = 0; x < width; x++) tiled[xenos_2d_word(&surface, x, y)] = pattern(x, y, width, seed);
+    if (vm_protect(mach_task_self(), address, bytes, 0, VM_PROT_READ) != KERN_SUCCESS) goto done;
+    for (method = 0; method < 2; method++) {
+      setGuard(linear, width * height + 2);
+      invalidate(tiled, bytes);
+      readers[method](&surface, tiled, linear + 1, width);
+      if (!checkPicture(names[method], linear + 1, width, width, height, seed)) goto done;
+    }
+  }
+  ok = 1;
+done:
+  vm_deallocate(mach_task_self(), address, bytes);
+  free(linear);
+  printf("g4-readback cached selftest %s (read-only CPU mapping, two generations)\n", ok ? "PASS" : "FAIL");
+  return !ok;
+}
+
 static double milliseconds(void) {
   static mach_timebase_info_data_t scale;
   if (!scale.denom) mach_timebase_info(&scale);
@@ -165,12 +213,62 @@ static int draw(XenosClient *client, XenosBuffer *buffer, const Xenos2DOp *op, c
   return 1;
 }
 
-static int measure(XenosClient *client, uint32_t width, uint32_t height) {
+typedef struct {
+  double gpu[Trials], read[2][Trials], invalidate[2][Trials], total[2][Trials];
+} ReadbackTimes;
+
+static int checkZero(const volatile uint32_t *words, uint32_t count) {
+  uint32_t i;
+  for (i = 0; i < count; i++) if (words[i] != 0) return 0;
+  return 1;
+}
+
+static int readTarget(const Xenos2DOp *op, const XenosBuffer *target, uint32_t *picture,
+                      uint32_t seed, int cached, ReadbackTimes *times) {
+  const uint32_t width = op->dst.width, height = op->dst.height;
+  const volatile uint32_t *tiled = target->cpu + GuardWords;
+  unsigned pass;
+  for (pass = 0; pass < 2; pass++) {
+    const unsigned method = (pass + seed) % 2;
+    double start, beforeInvalidate = 0, finished;
+    setGuard(picture, width * height + 2);
+    if (cached) {
+      start = milliseconds();
+      beforeInvalidate = start;
+      invalidate(target->cpu, target->size);
+      if (seed) times->invalidate[method][seed - 1] = milliseconds() - start;
+    }
+    start = milliseconds();
+    readers[method](&op->dst, tiled, picture + 1, width);
+    finished = milliseconds();
+    if (seed) {
+      times->read[method][seed - 1] = finished - start;
+      if (cached) times->total[method][seed - 1] = finished - beforeInvalidate;
+    }
+    if (!checkPicture(names[method], picture + 1, width, width, height, seed)) return 0;
+  }
+  if (!checkZero(target->cpu, GuardWords) || !checkZero(target->cpu + target->size / 4 - GuardWords, GuardWords)) {
+    fprintf(stderr, "%ux%u: %s GPU destination guard changed\n", width, height, cached ? "cached" : "uncached");
+    return 0;
+  }
+  return 1;
+}
+
+static double median(double *values) {
+  qsort(values, Trials, sizeof *values, order);
+  return values[Trials / 2];
+}
+
+static int measure(XenosClient *client, uint32_t width, uint32_t height, int compareCache) {
   Xenos2DOp op;
-  XenosBuffer memory;
+  XenosBuffer work, targets[2];
   Xenos2DScratch scratch;
-  uint32_t dst, src, dstBytes, srcBytes, seed, x, y, pass;
-  double times[4][Trials];
+  const unsigned targetCount = compareCache ? 2 : 1;
+  const uint32_t src = CommandBytes + XENOS_2D_SCRATCH + GuardBytes;
+  uint32_t dstBytes, srcBytes, seed, x, y, pass;
+  unsigned held = 0;
+  ReadbackTimes times[2];
+  double upload[Trials];
   uint32_t *picture;
   int ok = 0;
   memset(&op, 0, sizeof op);
@@ -180,64 +278,79 @@ static int measure(XenosClient *client, uint32_t width, uint32_t height) {
   op.rect.bottom = height;
   dstBytes = xenos_2d_surface_init(&op.dst, 0, width, height);
   srcBytes = xenos_2d_linear_init(&op.src, 0, width, height, (width + 63) & ~63u, XENOS_2D_ARGB);
-  dst = CommandBytes + XENOS_2D_SCRATCH + GuardBytes;
-  src = dst + dstBytes + GuardBytes;
   picture = malloc((width * height + 2) * sizeof *picture);
   if (!picture) return 0;
-  if (!dstBytes || !srcBytes || xenos_alloc(client, src + srcBytes + GuardBytes, &memory) != KERN_SUCCESS) {
-    fprintf(stderr, "could not allocate surfaces for %ux%u\n", width, height);
+  if (!dstBytes || !srcBytes || xenos_alloc(client, src + srcBytes + GuardBytes, &work) != KERN_SUCCESS) {
+    fprintf(stderr, "could not allocate upload and command memory for %ux%u\n", width, height);
     free(picture);
     return 0;
   }
-  scratch.gpu = memory.gpu + CommandBytes;
-  scratch.cpu = memory.cpu + CommandBytes / 4;
-  op.dst.gpu = memory.gpu + dst;
-  op.src.gpu = memory.gpu + src;
-  setGuard(memory.cpu + dst / 4 - GuardWords, GuardWords);
-  setGuard(memory.cpu + src / 4 - GuardWords, GuardWords);
-  setGuard(memory.cpu + (src + srcBytes) / 4, GuardWords);
-  for (seed = 0; seed <= Trials; seed++) {            /* warm-up, then nine measured trials */
-    volatile uint32_t *linear = memory.cpu + src / 4;
-    double start = milliseconds();
-    for (y = 0; y < height; y++)
-      for (x = 0; x < width; x++) linear[y * op.src.pitch + x] = pattern(x, y, width, seed);
-    if (seed) times[3][seed - 1] = milliseconds() - start;
-    start = milliseconds();
-    if (!draw(client, &memory, &op, &scratch)) {
-      fprintf(stderr, "%ux%u seed %u: tiled resolve failed\n", width, height, seed);
-      goto done;
-    }
-    if (seed) times[2][seed - 1] = milliseconds() - start;
-    for (pass = 0; pass < 2; pass++) {
-      const unsigned method = (pass + seed) % 2;
-      /* Fill before timing so both paths must write all pixels and see a warm destination. */
-      setGuard(picture, width * height + 2);
-      start = milliseconds();
-      readers[method](&op.dst, memory.cpu + dst / 4, picture + 1, width);
-      if (seed) times[method][seed - 1] = milliseconds() - start;
-      if (!checkPicture(names[method], picture + 1, width, width, height, seed)) goto done;
-    }
-    if (!checkGuard(memory.cpu + dst / 4 - GuardWords, GuardWords) ||
-        !checkGuard(memory.cpu + src / 4 - GuardWords, GuardWords) ||
-        !checkGuard(memory.cpu + (src + srcBytes) / 4, GuardWords)) {
-      fprintf(stderr, "%ux%u: GPU allocation guard changed\n", width, height);
+  for (; held < targetCount; held++) {
+    kern_return_t result = xenos_alloc_readback(client, dstBytes + 2 * GuardBytes, held != 0, &targets[held]);
+    if (result != KERN_SUCCESS) {
+      fprintf(stderr, "%ux%u: %s allocation or mapping failed: 0x%08x\n",
+              width, height, held ? "cached read-only" : "uncached", result);
       goto done;
     }
   }
-  for (pass = 0; pass < 4; pass++) qsort(times[pass], Trials, sizeof times[pass][0], order);
+  scratch.gpu = work.gpu + CommandBytes;
+  scratch.cpu = work.cpu + CommandBytes / 4;
+  op.src.gpu = work.gpu + src;
+  setGuard(work.cpu + src / 4 - GuardWords, GuardWords);
+  setGuard(work.cpu + (src + srcBytes) / 4, GuardWords);
+  for (seed = 0; seed <= Trials; seed++) {              /* warm-up, then nine measured trials */
+    volatile uint32_t *linear = work.cpu + src / 4;
+    double start = milliseconds();
+    for (y = 0; y < height; y++)
+      for (x = 0; x < width; x++) linear[y * op.src.pitch + x] = pattern(x, y, width, seed);
+    if (seed) upload[seed - 1] = milliseconds() - start;
+    /* Alternate which destination goes first. Commands and uploads stay in the normal mapping. */
+    for (pass = 0; pass < targetCount; pass++) {
+      const unsigned cache = (pass + seed) % targetCount;
+      op.dst.gpu = targets[cache].gpu + GuardBytes;
+      start = milliseconds();
+      if (!draw(client, &work, &op, &scratch)) {
+        fprintf(stderr, "%ux%u seed %u: tiled resolve failed\n", width, height, seed);
+        goto done;
+      }
+      if (seed) times[cache].gpu[seed - 1] = milliseconds() - start;
+      if (!readTarget(&op, &targets[cache], picture, seed, cache != 0, &times[cache])) goto done;
+    }
+    if (!checkGuard(work.cpu + src / 4 - GuardWords, GuardWords) ||
+        !checkGuard(work.cpu + (src + srcBytes) / 4, GuardWords)) {
+      fprintf(stderr, "%ux%u: GPU upload guard changed\n", width, height);
+      goto done;
+    }
+  }
   printf("%ux%u: %d trials, exact pixels and guards, median ms: upload %.3f, submit/wait %.3f, rows %.3f, tiles %.3f\n",
-         width, height, Trials, times[3][Trials / 2], times[2][Trials / 2], times[0][Trials / 2], times[1][Trials / 2]);
+         width, height, Trials, median(upload), median(times[0].gpu), median(times[0].read[0]), median(times[0].read[1]));
+  if (compareCache) {
+    const double rows = median(times[1].read[0]), tiles = median(times[1].read[1]);
+    const double flushRows = median(times[1].invalidate[0]), flushTiles = median(times[1].invalidate[1]);
+    printf("%ux%u: cached, median ms: submit/wait %.3f, rows %.3f (invalidate %.3f, total %.3f),"
+           " tiles %.3f (invalidate %.3f, total %.3f)\n",
+           width, height, median(times[1].gpu), rows, flushRows, median(times[1].total[0]),
+           tiles, flushTiles, median(times[1].total[1]));
+  }
   ok = 1;
 done:
-  if (xenos_free(client, &memory) != KERN_SUCCESS) {
-    fprintf(stderr, "%ux%u: GPU allocation could not be freed\n", width, height);
+  while (held != 0) {
+    XenosBuffer *target = &targets[--held];
+    if (held == 1) invalidate(target->cpu, target->size);
+    if (xenos_free(client, target) != KERN_SUCCESS) {
+      fprintf(stderr, "%ux%u: GPU destination could not be freed\n", width, height);
+      ok = 0;
+    }
+  }
+  if (xenos_free(client, &work) != KERN_SUCCESS) {
+    fprintf(stderr, "%ux%u: GPU upload allocation could not be freed\n", width, height);
     ok = 0;
   }
   free(picture);
   return ok;
 }
 
-static int gpu(void) {
+static int gpu(int cached) {
   XenosClient client;
   uint32_t lost, frames, completed, heap, available, allocations, largest, freeBefore, allocationsBefore;
   unsigned i;
@@ -252,7 +365,7 @@ static int gpu(void) {
     goto done;
   }
   for (i = 0; i < sizeof sizes / sizeof *sizes; i++)
-    if (!measure(&client, sizes[i][0], sizes[i][1])) goto done;
+    if (!measure(&client, sizes[i][0], sizes[i][1], cached)) goto done;
   if (xenos_heap(&client, &heap, &available, &allocations, &largest) != KERN_SUCCESS ||
       available != freeBefore || allocations != allocationsBefore ||
       xenos_status(&client, &lost, &frames, &completed) != KERN_SUCCESS || lost) {
@@ -271,11 +384,13 @@ int main(int argc, char **argv) {
   if (!initTile()) { fprintf(stderr, "tile layout is not a permutation\n"); return 1; }
   if (argc == 2 && !strcmp(argv[1], "--selftest")) return selftest();
 #ifndef G4_HOST
-  if (argc == 2 && !strcmp(argv[1], "--gpu")) return gpu();
+  if (argc == 2 && !strcmp(argv[1], "--gpu")) return gpu(0);
+  if (argc == 2 && !strcmp(argv[1], "--cached-selftest")) return cacheSelftest();
+  if (argc == 2 && !strcmp(argv[1], "--cached")) return gpu(1);
 #endif
   fprintf(stderr, "usage: g4-readback --selftest"
 #ifndef G4_HOST
-          " | --gpu"
+          " | --gpu | --cached-selftest | --cached"
 #endif
           "\n");
   return 2;
