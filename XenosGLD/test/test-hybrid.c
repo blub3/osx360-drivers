@@ -21,6 +21,13 @@ extern uint32_t gldAttachDrawable(uint32_t, uint32_t, uint32_t, uint32_t, uint32
 
 typedef struct { uint32_t index, sp, lr, pad, gpr[8]; } Record;   /* start of fake_record */
 
+#ifdef TEST_WS
+/* The WindowServer build on GLDriver (step 4.3, G3 "GPU alone"): the start guard of the limits file, a stand-in. */
+static int armAnswer;
+static unsigned armCalls;
+int xenos_gld_display_arm(void) { armCalls++; return armAnswer; }
+#endif
+
 static volatile Record *record;
 static volatile uint32_t *resultBase, *counts;
 static unsigned failures, checks;
@@ -201,9 +208,12 @@ static void run(int allowed) {
 
 int main(int argc, char **argv) {
   void *library = dlopen(XENOS_GLD_STOCK, RTLD_NOW);
-  int allowed;
+  int allowed, compositor;
   alarm(30);                             /* a list that never ends must not hang the test */
-  allowed = argc > 1 && !strcmp(argv[1], "allowed");
+  /* allowed: the compositor program, its format request answered; other: another program; ws-armed and ws-unarmed (built with
+     TEST_WS): the compositor program in the WindowServer build on GLDriver, with a start of the limits file or without one */
+  allowed = argc > 1 && (!strcmp(argv[1], "allowed") || !strcmp(argv[1], "ws-armed"));
+  compositor = argc > 1 && (allowed || !strcmp(argv[1], "ws-unarmed"));
   counts = library ? (volatile uint32_t *)dlsym(library, "fake_counts") : NULL;
   if (argc != 2 || library == NULL) {
     printf("usage, or the fake renderer cannot be opened: %s\n", dlerror());
@@ -212,8 +222,14 @@ int main(int argc, char **argv) {
   record = (volatile Record *)dlsym(library, "fake_record");
   resultBase = (volatile uint32_t *)dlsym(library, "fake_result");
   pure();
+#ifdef TEST_WS
+  armAnswer = allowed;
+#endif
   run(allowed);
-  drawables(allowed);
+  drawables(compositor);
+#ifdef TEST_WS
+  check(armCalls > 0, "the guard was asked", armCalls);
+#endif
   printf("%s hybrid %s: %u checks, %u failures\n", failures ? "FAIL" : "PASS", argv[1], checks, failures);
   return failures != 0;
 }

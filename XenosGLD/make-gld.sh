@@ -100,6 +100,22 @@ $cc -std=gnu99 -I "$src/src" -c -o "$ao/display.o" "$src/src/xenos_display.c"
 gcc $sdk -bundle -Wl,-exported_symbols_list,"$src/exports.txt" -framework IOKit -framework CoreFoundation -o "$out/GLDriverXenos-alone" "$out/stubs.o" "$ro/log.o" "$ro/paint.o" "$ro/cpu.o" "$ro/gldcpu.o" "$ao"/*.o "$dis"/xenos_gpu_exec.o "$dis"/xenos_compose.o "$dis"/xenos_gld_state.o "$dis"/xenos_present.o "$check"/xenos_2d.o "$check"/xenos_2d_probe.o "$check"/xenos_cmd.o "$check"/xenos_state.o "$check"/xenos_shader.o "$check"/xenos_vertex_tests.o "$check"/xenos_edram.o "$check"/xenos_client.o "$check"/XenosCommandCheck.o
 gcc $sdk -std=gnu99 -Wall -Wextra -framework OpenGL -o "$out/cpu-probe" "$1/tools/gpu/cpu-probe.c"
 
+# The WindowServer build for GPU alone (G3, g3-1): on GLDriver with the hybrid's list for it (as s4b), the start guard, the
+# rectangle limit for the armed compositor only, the CPU path; and the same made for pretend (g3-2: ~/g3/cpu-probe counts as
+# the compositor, its own limits file, a screen in memory).
+for variant in alonews alonepretend; do
+  vo="$out/$variant"; mkdir -p "$vo"
+  flags="-DXENOS_GLD_HYBRID -DXENOS_GLD_DRAW -DXENOS_GLD_DISPLAY -DXENOS_GLD_WINDOWSERVER -DXENOS_GLD_RECT -DXENOS_GLD_STOCK=\"$driver\""
+  [ $variant = alonepretend ] && flags="$flags -DXENOS_GLD_PRETEND -DXENOS_GLD_HYBRID_PROGRAM=\"/Users/bblankenhagen/g3/cpu-probe\" -DXENOS_GLD_LIMIT_FILE=\"/Users/bblankenhagen/g3/limit\""
+  $cc $flags -c -o "$vo/log.o" "$src/src/xenos_gld_log.c"
+  $cc $flags -DXENOS_GLD_GPU_ALONE -std=gnu99 -I "$1/libxenos" -I "$1/XenosGPU/src" -I "$src/src" -c -o "$vo/glue.o" "$src/src/xenos_gld_display.c"
+  gcc $sdk -bundle -Wl,-exported_symbols_list,"$src/exports.txt" -framework IOKit -framework CoreFoundation -o "$out/GLDriverXenos-$variant" "$out/stubs.o" "$vo/log.o" "$vo/glue.o" "$out/ws/limits.o" "$out/ws/display.o" "$out/hybrid.o" "$ro/paint.o" "$ro/cpu.o" "$ro/gldcpu.o" "$dis"/xenos_gpu_exec.o "$dis"/xenos_compose.o "$dis"/xenos_gld_state.o "$dis"/xenos_present.o "$check"/xenos_2d.o "$check"/xenos_2d_probe.o "$check"/xenos_cmd.o "$check"/xenos_state.o "$check"/xenos_shader.o "$check"/xenos_vertex_tests.o "$check"/xenos_edram.o "$check"/xenos_client.o "$check"/XenosCommandCheck.o
+done
+gcc $sdk -std=gnu99 -Wall -Wextra -Wno-deprecated-declarations -framework Carbon -framework ApplicationServices -o "$out/ws-scene" "$1/tools/gpu/ws-scene.c"
+# The guard and the display of that build, with stand-ins (as test-gld-ws, with the CPU path).
+gcc $sdk -std=gnu99 -Wall -Wextra -I "$1/include" -I "$1/libxenos" -I "$1/XenosGPU/src" -I "$src/src" -DXENOS_GLD_WINDOWSERVER -DXENOS_GLD_GPU_ALONE -framework IOKit -framework CoreFoundation -o "$out/t/test-gld-ws-alone" "$src/test/test-gld-ws.c" "$dis"/xenos_display.o "$dis"/xenos_compose.o "$dis"/xenos_present.o "$out/ws/limits.o" "$ro/cpu.o" "$ro/gldcpu.o" "$ro/paint.o" "$check"/xenos_2d.o "$check"/xenos_2d_probe.o "$check"/xenos_cmd.o "$check"/xenos_state.o "$check"/xenos_shader.o "$check"/xenos_vertex_tests.o "$check"/xenos_edram.o "$check"/XenosCommandCheck.o
+"$out/t/test-gld-ws-alone"
+
 # The same with a stock path that does not exist (step 4.1b: GLEngine must drop it).
 $cc -DXENOS_GLD_STOCK=\"/nonexistent/GLDriver\" -c -o "$out/refuse.o" "$src/src/xenos_gld_log.c"
 gcc $sdk -bundle -Wl,-exported_symbols_list,"$src/exports.txt" -o "$out/GLDriverXenosRefuse" "$out/stubs.o" "$out/refuse.o"
@@ -129,10 +145,17 @@ for who in allowed other; do
   $cc $define -c -o "$out/t/hlog-$who.o" "$src/src/xenos_gld_log.c"
   gcc $sdk -std=gnu99 -Wall -Wextra -O1 $define -o "$out/t/test-hybrid-$who" "$src/test/test-hybrid.c" "$out/t/hlog-$who.o" "$out/hybrid.o" "$out/stubs.o" "$out/t/trash.o"
 done
+# The WindowServer build on GLDriver (G3 "GPU alone"): the guard asked, GLDriver's list (never GLRendererFloat's) with a start.
+for who in ws-armed ws-unarmed; do
+  define="-DXENOS_GLD_TEST -DXENOS_GLD_HYBRID -DXENOS_GLD_WINDOWSERVER -DXENOS_GLD_RECT -DTEST_WS -DXENOS_GLD_STOCK=\"$out/t/fake\" -DXENOS_GLD_LOG_DIR=\"$out/log/hybrid\" -DXENOS_GLD_HYBRID_PROGRAM=\"$out/t/test-hybrid-$who\""
+  $cc $define -c -o "$out/t/hlog-$who.o" "$src/src/xenos_gld_log.c"
+  gcc $sdk -std=gnu99 -Wall -Wextra -O1 $define -o "$out/t/test-hybrid-$who" "$src/test/test-hybrid.c" "$out/t/hlog-$who.o" "$out/hybrid.o" "$out/stubs.o" "$out/t/trash.o"
+done
+for who in allowed other ws-armed ws-unarmed; do "$out/t/test-hybrid-$who" $who | tail -1; done
 echo "built $bundle and $hbundle"
 
 # Tiger on the Xbox has no AltiVec: none of its instructions in what goes there.
-for f in "$bundle/MacOS/$name" "$hbundle/MacOS/$hybrid" "$out/GLDriverXenosRefuse" "$out/gl-check" "$out/GLDriverXenosDraw" "$out/gl-draws" "$out/GLDriverXenosCheck" "$out/gl-compose" "$out/GLDriverXenosAttach" "$out/attach-probe" "$out/screen-write" "$out/GLDriverXenosDisplay" "$out/screen-draw" "$out/GLDriverXenos-ws" "$out/GLDriverXenos-pretend" "$out/pretend-program" "$out/GLDriverXenos-rect" "$out/rect-probe" "$out/GLDriverXenos-alone" "$out/cpu-probe"; do
+for f in "$bundle/MacOS/$name" "$hbundle/MacOS/$hybrid" "$out/GLDriverXenosRefuse" "$out/gl-check" "$out/GLDriverXenosDraw" "$out/gl-draws" "$out/GLDriverXenosCheck" "$out/gl-compose" "$out/GLDriverXenosAttach" "$out/attach-probe" "$out/screen-write" "$out/GLDriverXenosDisplay" "$out/screen-draw" "$out/GLDriverXenos-ws" "$out/GLDriverXenos-pretend" "$out/pretend-program" "$out/GLDriverXenos-rect" "$out/rect-probe" "$out/GLDriverXenos-alone" "$out/cpu-probe" "$out/GLDriverXenos-alonews" "$out/GLDriverXenos-alonepretend" "$out/ws-scene"; do
   otool -tV "$f" | grep -w -E 'stvewx|lvx|stvx|lvewx|lvsl|lvsr|mfvscr|mtvscr|vxor|vor|vand|vsplt[a-z]*|vperm|dst|dstst|dss' > "$out/altivec.txt" && { echo "AltiVec in $f"; exit 1; }
 done
 echo "no AltiVec"

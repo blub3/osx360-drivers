@@ -104,6 +104,44 @@ int main(void) {
     }
     expect(wrong == 0, "the picture at the right and top edges", wrong, 0);
   }
+#ifdef XENOS_GLD_GPU_ALONE
+  /* GPU alone (step 4.3, G3): a drawing the CPU path can draw is drawn; one it cannot (a fragment program) gives the update
+     up, it shows nothing, and every later attach is refused. GLEngine's state and vertices made by hand, big endian. */
+  {
+    static uint8_t state[0x8000], plugin[0x40], vertex[4 * XGS_VERTEX_BYTES];
+    static uint32_t pointers[4];                            /* slot 18 (XC_SLOT_POINTERS) takes the vertices' addresses */
+    static const float corner[4][2] = {{0, 0}, {8, 0}, {8, 4}, {0, 4}};
+    uint32_t place = (uint32_t)(uintptr_t)plugin, unchanged = 0;
+    unsigned k, c;
+    #define BE32(p, v) do { uint32_t w_ = (v); (p)[0] = (uint8_t)(w_ >> 24); (p)[1] = (uint8_t)(w_ >> 16); (p)[2] = (uint8_t)(w_ >> 8); (p)[3] = (uint8_t)w_; } while (0)
+    #define BEF(p, f) do { float f_ = (f); uint32_t bits_; memcpy(&bits_, &f_, 4); BE32(p, bits_); } while (0)
+    BE32(plugin + kFloatState, (uint32_t)(uintptr_t)state);
+    state[XGS_S_POLYGON_FRONT] = 0x1b; state[XGS_S_POLYGON_FRONT + 1] = 0x02;
+    state[XGS_S_POLYGON_BACK] = 0x1b; state[XGS_S_POLYGON_BACK + 1] = 0x02;
+    for (k = 0; k < 4; k++) state[XGS_S_COLOR_MASK + k] = 1;
+    for (k = 0; k < 4; k++) {
+      BEF(vertex + k * XGS_VERTEX_BYTES + XGS_V_WINDOW, corner[k][0]);
+      BEF(vertex + k * XGS_VERTEX_BYTES + XGS_V_WINDOW + 4, corner[k][1]);
+      for (c = 0; c < 4; c++) BEF(vertex + k * XGS_VERTEX_BYTES + XGS_V_COLOR + 4 * c, c == 1 ? 1.0f : c == 3 ? 1.0f : 0.0f);   /* opaque green */
+    }
+    for (k = 0; k < 4; k++) pointers[k] = (uint32_t)(uintptr_t)(vertex + k * XGS_VERTEX_BYTES);
+    fakeShape.bounds.x = 10; fakeShape.bounds.y = 20; fakeShape.bounds.w = 8; fakeShape.bounds.h = 4; fakeShape.rect[0] = fakeShape.bounds; fakeShape.sequence = 4;
+    expect(xenos_gld_display_attach(stock, place, parameters, 0) == 2 && owner == place, "taken for the CPU path", 0, 0);
+    shim18(place, (uint32_t)(uintptr_t)pointers, 4, 0, 0, 0, 0, 0);
+    for (k = 0; k < 32; k++) unchanged += display.picture[k] != 0xff00ff00u;
+    expect(!display.broken && cpuKinds[XCK_FILL].drawings == 1 && unchanged == 0, "a fill drawn by the CPU path", (long)display.broken, (long)unchanged);
+    state[XGC_FRAGMENT_PROGRAM] = XGC_FRAGMENT_PROGRAM_ON;
+    shim18(place, (uint32_t)(uintptr_t)pointers, 4, 0, 0, 0, 0, 0);
+    expect(display.broken == 1 && cpuKinds[XCK_FILL].drawings == 1, "a drawing with a fragment program not given up", (long)display.broken, 0);
+    state[XGC_FRAGMENT_PROGRAM] = 0;
+    shim22(place, 0, 0, 0, 0, 0, 0, 0);                     /* the flush: nothing shown, given up */
+    expect(display.givenUp == 1 && display.counts.shown[XD_SHOWN_NOTHING] >= 1, "the update after giving up", (long)display.givenUp, 0);
+    expect(xenos_gld_display_attach(stock, place, parameters, 0) == 0x2715, "an attach after giving up", 0, 0);
+    display.givenUp = 0;                                    /* for what follows */
+    #undef BE32
+    #undef BEF
+  }
+#endif
   /* the log: bounded, and the lines are there */
   {
     FILE *f = fopen(logPath, "r");

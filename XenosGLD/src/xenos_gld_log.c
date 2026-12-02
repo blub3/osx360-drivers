@@ -30,6 +30,7 @@
 #endif
 #ifdef XENOS_GLD_WINDOWSERVER
 #define XENOS_GLD_WS_ARM 1
+int xenos_gld_display_arm(void);         /* xenos_gld_display.c (or the test's) */
 #else
 #define XENOS_GLD_WS_ARM 0
 static inline int xenos_gld_display_arm(void) { return 1; }
@@ -251,9 +252,9 @@ static uint32_t wrapChoose(ARGS) {
 #endif
     XenosGLDPixelFormat **list = (XenosGLDPixelFormat **)a;
     uint32_t words[3] = {0, 0, 0};
-#ifdef XENOS_GLD_WINDOWSERVER
+#if defined(XENOS_GLD_WINDOWSERVER) && !defined(XENOS_GLD_RECT)
     result = stock[kGLD_gldChoosePixelFormat](a, (uint32_t)(uintptr_t)xenos_hybrid_float_list, c, d, e, f, g, h);
-#else
+#else                                    /* GLDriver: as s4a and s4b, also for GPU alone in WindowServer (step 4.3, G3) */
     result = stock[kGLD_gldChoosePixelFormat](a, (uint32_t)(uintptr_t)xenos_hybrid_stock_list, c, d, e, f, g, h);
 #endif
     saved = errno;
@@ -324,7 +325,12 @@ static uint32_t wrapContext(ARGS) {
   {
     uint32_t result = stock[kGLD_gldCreateContext](PASS);
     int saved = errno;
+#if XENOS_GLD_WS_ARM
+    /* in WindowServer only for the compositor, and only once its format request was answered with a start */
+    if (result == 0 && xenos_gld_is_compositor()) raiseRectangleLimit(e);
+#else
     if (result == 0) raiseRectangleLimit(e);
+#endif
     errno = saved;
     return finish(kGLD_gldCreateContext, result);
   }

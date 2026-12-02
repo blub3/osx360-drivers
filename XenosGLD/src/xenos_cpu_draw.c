@@ -11,6 +11,22 @@ const char *xenos_cpu_name(XenosCpuReason reason) {
   return (unsigned)reason < XCD_REASONS ? names[reason] : "?";
 }
 
+XenosCpuKind xenos_cpu_kind(const XenosCpuState *s) {
+  int u, units = 0;
+  for (u = 0; u < XCD_UNITS; u++) units += s->unit[u].enabled != 0;
+  if (units >= 3) return XCK_THREE;
+  if (units == 2) return XCK_TWO;
+  if (units == 0) return XCK_FILL;
+  for (u = 0; u < XCD_UNITS; u++)
+    if (s->unit[u].enabled) return s->unit[u].texture.minFilter == XCD_LINEAR || s->unit[u].texture.magFilter == XCD_LINEAR ? XCK_ONE_LINEAR : XCK_ONE_NEAREST;
+  return XCK_FILL;
+}
+
+const char *xenos_cpu_kind_name(XenosCpuKind kind) {
+  static const char *names[XCK_KINDS] = {"fill", "one unit, nearest", "one unit, linear", "two units", "three units"};
+  return (unsigned)kind < XCK_KINDS ? names[kind] : "?";
+}
+
 static int factorKnown(uint32_t f) { return f == XCD_ZERO || f == XCD_ONE || f == XCD_SRC_ALPHA || f == XCD_ONE_MINUS_SRC_ALPHA; }
 static int operandKnown(uint32_t o, int alpha) {
   return o == XCD_SRC_ALPHA || o == XCD_ONE_MINUS_SRC_ALPHA || (!alpha && (o == XCD_SRC_COLOR || o == XCD_ONE_MINUS_SRC_COLOR));

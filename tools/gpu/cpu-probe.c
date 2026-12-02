@@ -5,6 +5,7 @@
  * and scaled, nearest and linear, CoreGraphics' four combiner set-ups, the constant colour, blending, alpha test, scissor,
  * colours per vertex, now and then corners off the pixel grid. Everything in memory; the "screen" is a buffer here.
  *   cpu-probe compare UPDATES SEED    r3c: every pixel within its limit (see below)
+ *   (compare: exit 3 when our attach is refused, after a summary of the updates before it)
  *   cpu-probe refuse KIND             r3d: KIND decal, pixels, program (a fragment program bound and on): the update is given
  *                                     up, the next attach refused
  * The limit of a pixel: 0 under an opaque nearest 1:1 layer; 1 under an opaque scaled, filtered or several-unit layer; each
@@ -291,14 +292,23 @@ int main(int argc, char **argv) {
   setenv("XENOS_SCREEN", text, 1);
   setenv("XENOS_DISPLAY", "check,100000,100000", 1);
   setenv("XENOS_CPU", "1", 1);
+  setenv("XENOS_PRETEND", "1", 1);      /* the pretend build (g3-2): only our context's request counts as the compositor's */
   ours = context(0x20200);
+  unsetenv("XENOS_PRETEND");
   reference = context(0x20400);
   if (!ours || !reference) { printf("FAIL no context\n"); return 1; }
   setup(ours, 0);
   setup(reference, 1);
   if (!strcmp(argv[1], "compare")) {
     updates = (unsigned)atoi(argv[2]);
-    for (n = 0; n < updates; n++) if (update(ours, reference, n, NULL, &worst, &beyond, &compared)) return 1;
+    for (n = 0; n < updates; n++) {
+      const int r = update(ours, reference, n, NULL, &worst, &beyond, &compared);
+      if (r == 2) {                      /* refused: the limits of the WindowServer build (g3-2) */
+        printf("%u updates, %lu pixels compared, %u beyond their limit, worst difference %u, GL errors %u; stopped: our attach refused at update %u\n", n, compared, beyond, worst, errors, n);
+        return 3;
+      }
+      if (r) return 1;
+    }
     printf("%u updates, %lu pixels compared, %u beyond their limit, worst difference %u, GL errors %u\n", updates, compared, beyond, worst, errors);
     printf("%s\n", beyond || errors ? "NOT AS EXPECTED" : "AS EXPECTED");
     CGLSetCurrentContext(NULL); CGLDestroyContext(ours); CGLDestroyContext(reference);

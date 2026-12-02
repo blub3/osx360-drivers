@@ -62,6 +62,11 @@ typedef struct { uint32_t *pixels; uint32_t width, height; } XenosCpuTarget;  /*
 typedef enum { XCD_OK = 0, XCD_COUNT, XCD_MODE, XCD_SOURCE, XCD_OPERAND, XCD_FACTOR, XCD_FILTER, XCD_WRAP, XCD_BAD_TEXTURE, XCD_FUNCTION, XCD_STATE, XCD_PROGRAM, XCD_REASONS } XenosCpuReason;
 const char *xenos_cpu_name(XenosCpuReason reason);
 XenosCpuReason xenos_cpu_check(const XenosCpuState *s, uint32_t count);
+/* The kind of a drawing, for the log of what the compositor draws and the times (step 4.3, G3): no texture, one unit with
+   nearest or linear filtering, two units, three units. */
+typedef enum { XCK_FILL = 0, XCK_ONE_NEAREST, XCK_ONE_LINEAR, XCK_TWO, XCK_THREE, XCK_KINDS } XenosCpuKind;
+XenosCpuKind xenos_cpu_kind(const XenosCpuState *s);
+const char *xenos_cpu_kind_name(XenosCpuKind kind);
 /* Draws a quad or polygon (count 3 to XCD_MAX_VERTICES, a fan from vertex 0). The colour of a flat polygon is that of
    vertex `provoking`. Returns the pixels written; draws nothing if xenos_cpu_check refuses. */
 uint32_t xenos_cpu_draw(const XenosCpuTarget *target, const XenosCpuState *s, const XenosCpuVertex *v, uint32_t count, uint32_t provoking);

@@ -171,7 +171,7 @@ static int gpuHook(void *c, const XenosDisplayLayer *layers, uint32_t count, con
   return xenos_gpu_exec(layers, count, before, width, height, out);
 }
 
-#ifdef XENOS_GLD_WINDOWSERVER
+#if defined(XENOS_GLD_WINDOWSERVER) && !defined(XENOS_GLD_PRETEND)
 /* XenonFramebufferTest's window client, for WindowServer only (include/XenosWindowAperture.h): the linear framebuffer,
    uncached. Opened once. */
 static const XenosScreen *screenHook(void *c) {
@@ -200,7 +200,7 @@ static const XenosScreen *screenHook(void *c) {
   }
   return screen.base ? &screen : NULL;
 }
-#else
+#else                                    /* test programs, also the pretend build (step 4.3, g3-2): a screen in memory */
 static const XenosScreen *screenHook(void *c) {
   static XenosScreen screen;
   const char *text = getenv("XENOS_SCREEN");
@@ -273,6 +273,16 @@ uint32_t xenos_gld_display_attach(XenosGLDFunction stock, uint32_t plugin, const
 }
 
 #ifdef XENOS_GLD_GPU_ALONE
+#include <sys/time.h>
+/* What the CPU path drew, by kind (the log of what the compositor draws, and the times; step 4.3, G3). */
+static struct { uint32_t drawings, pixels; double seconds; } cpuKinds[XCK_KINDS];
+static double cpuUpdateSeconds;
+static double now(void) {
+  struct timeval t;
+  gettimeofday(&t, NULL);
+  return (double)t.tv_sec + (double)t.tv_usec * 1e-6;
+}
+
 /* The CPU path draws the drawing into our picture at once, in GL's order (the GPU part collects it as well). */
 static void cpuDraw(uint32_t slot, const uint32_t *args) {
   static XenosCpuVertex v[XCD_MAX_VERTICES];
@@ -293,6 +303,10 @@ static void cpuDraw(uint32_t slot, const uint32_t *args) {
     return;
   }
   quads = slot == XC_SLOT_QUADS ? count / 4 : 1;
+  {
+  const XenosCpuKind kind = xenos_cpu_kind(&cs);
+  const double begin = now();
+  uint32_t written = 0;
   for (q = 0; q < quads; q++) {
     const uint32_t n = slot == XC_SLOT_QUADS ? 4 : count;
     for (i = 0; i < n; i++)
@@ -300,8 +314,23 @@ static void cpuDraw(uint32_t slot, const uint32_t *args) {
                                                          : (const uint8_t *)(uintptr_t)(args[1] + (q * 4 + i) * XGS_VERTEX_BYTES), &v[i]);
     {
       const XenosCpuTarget target = {display.picture, display.width, display.height};
-      xenos_cpu_draw(&target, &cs, v, n, slot == XC_SLOT_QUADS ? 3 : 0);
+      written += xenos_cpu_draw(&target, &cs, v, n, slot == XC_SLOT_QUADS ? 3 : 0);
     }
+  }
+  {
+    const double spent = now() - begin;
+    cpuKinds[kind].drawings++;
+    cpuKinds[kind].pixels += written;
+    cpuKinds[kind].seconds += spent;
+    cpuUpdateSeconds += spent;
+#ifdef XENOS_GLD_WINDOWSERVER
+    SAY("display: cpu slot %u, %u vertices, %s, units %d%d%d, env %x/%x/%x %x/%x/%x, filter %x/%x, blend %d %x %x, alpha test %d %x %.3f, scissor %d, flat %d, "
+        "texture %ux%u, %u pixels, %.0f us\n", (unsigned)slot, (unsigned)count, xenos_cpu_kind_name(kind), cs.unit[0].enabled, cs.unit[1].enabled, cs.unit[2].enabled,
+        (unsigned)cs.unit[0].mode, (unsigned)cs.unit[1].mode, (unsigned)cs.unit[2].mode, (unsigned)cs.unit[0].combineRGB, (unsigned)cs.unit[1].combineRGB, (unsigned)cs.unit[2].combineRGB,
+        (unsigned)cs.unit[0].texture.minFilter, (unsigned)cs.unit[0].texture.magFilter, cs.blend, (unsigned)cs.srcRGB, (unsigned)cs.dstRGB, cs.alphaTest, (unsigned)cs.alphaFunc, cs.alphaRef,
+        cs.scissor, cs.flat, (unsigned)cs.unit[0].texture.width, (unsigned)cs.unit[0].texture.height, (unsigned)written, spent * 1e6);
+#endif
+  }
   }
 }
 #endif
@@ -370,6 +399,10 @@ static void shown(void) {
   const uint32_t *picture = what == XD_SHOWN_GPU ? display.gpuPicture : display.picture;
   char where[96];
   if (!drew) return;
+#ifdef XENOS_GLD_GPU_ALONE
+  SAY("display: update %u: CPU path %.1f ms\n", (unsigned)display.counts.taken, cpuUpdateSeconds * 1e3);
+  cpuUpdateSeconds = 0;
+#endif
   SAY("display: update %u: %s (%s%s%s)\n", (unsigned)display.counts.taken, what == XD_SHOWN_GPU ? "GPU shown" : what == XD_SHOWN_SOFTWARE ? "software shown" : "nothing shown", xenos_why_name(why),
           why == XD_WHY_COMPOSE ? ": " : "", why != XD_WHY_COMPOSE ? "" : display.compose.reason != XC_OK ? xenos_compose_name(display.compose.reason) : "no memory for the texels");
   snprintf(where, sizeof where, "%lx,%u,%u,%lx,%u,%u", (unsigned long)picture, (unsigned)display.width, (unsigned)display.height, (unsigned long)display.picture, (unsigned)what, (unsigned)why);
@@ -387,6 +420,12 @@ static void report(void) {
   for (i = 0; i < XD_LIMITS; i++)
     for (k = 0; k < XD_DIFFERENCES; k++) if (c->differences[i][k]) SAY("display: limit %u, difference %u: %u pixels\n", i, k, (unsigned)c->differences[i][k]);
   SAY("display: seconds: copy in %.3f, GPU %.3f, read back %.3f\n", xenos_gpu_exec_seconds[0], xenos_gpu_exec_seconds[1], xenos_gpu_exec_seconds[2]);
+#ifdef XENOS_GLD_GPU_ALONE
+  for (i = 0; i < XCK_KINDS; i++)
+    if (cpuKinds[i].drawings)
+      SAY("display: CPU path, %s: %u drawings, %u pixels, %.3f s, %.0f pixels per second\n", xenos_cpu_kind_name((XenosCpuKind)i), (unsigned)cpuKinds[i].drawings,
+          (unsigned)cpuKinds[i].pixels, cpuKinds[i].seconds, cpuKinds[i].seconds > 0 ? cpuKinds[i].pixels / cpuKinds[i].seconds : 0.0);
+#endif
 }
 
 static uint32_t drawn(uint32_t slot, const uint32_t *args) {

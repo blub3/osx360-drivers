@@ -27,6 +27,20 @@ int main(void) {
     expect((xenos_gld_read_cpu(state, none, &s) == XCD_PROGRAM) == ((v & 1) != 0), "fragment program bit among others", v);
   }
   expect(strcmp(xenos_cpu_name(XCD_PROGRAM), "a fragment program") == 0, "the reason's name", 0);
+  /* the kinds of the log (step 4.3, G3) */
+  memset(&s, 0, sizeof s);
+  expect(xenos_cpu_kind(&s) == XCK_FILL, "kind: no unit", 0);
+  s.unit[1].enabled = 1; s.unit[1].texture.minFilter = s.unit[1].texture.magFilter = XCD_NEAREST;
+  expect(xenos_cpu_kind(&s) == XCK_ONE_NEAREST, "kind: unit 1 alone, nearest", 0);
+  s.unit[1].texture.magFilter = XCD_LINEAR;
+  expect(xenos_cpu_kind(&s) == XCK_ONE_LINEAR, "kind: linear magnification", 0);
+  s.unit[1].texture.magFilter = XCD_NEAREST; s.unit[1].texture.minFilter = XCD_LINEAR;
+  expect(xenos_cpu_kind(&s) == XCK_ONE_LINEAR, "kind: linear minification", 0);
+  s.unit[0].enabled = 1;
+  expect(xenos_cpu_kind(&s) == XCK_TWO, "kind: two units", 0);
+  s.unit[2].enabled = 1;
+  expect(xenos_cpu_kind(&s) == XCK_THREE, "kind: three units", 0);
+  for (v = 0; v <= XCK_KINDS; v++) expect((xenos_cpu_kind_name((XenosCpuKind)v)[0] == '?') == (v == XCK_KINDS), "kind names", v);
   printf("test-gld-cpu: %s (%u checks, %u failures)\n", failures ? "FAIL" : "PASS", checks, failures);
   return failures != 0;
 }
