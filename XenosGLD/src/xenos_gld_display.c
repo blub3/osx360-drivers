@@ -283,22 +283,46 @@ static double now(void) {
   return (double)t.tv_sec + (double)t.tv_usec * 1e-6;
 }
 
+#ifdef XENOS_GLD_WINDOWSERVER
+/* Record the same metadata the two texture checks use, without reading any texels. */
+static void logCpuTextures(const uint8_t *state, const uint8_t *const containers[XCD_UNITS], const char *stage) {
+  unsigned unit;
+  for (unit = 0; unit < XCD_UNITS; unit++) {
+    const uint32_t target = xgs32(state + XGS_S_TARGETS + unit * XGS_S_UNIT);
+    const uint8_t *container = containers[unit];
+    if (target == XGS_TARGET_RECTANGLE && container) {
+      XenosGLDTexture texture;
+      xenos_gld_read_texture(container, &texture);
+      SAY("display: CPU texture rejection (%s), unit %u: target 0x%x, container present, name %u, internal 0x%x, format 0x%x, type 0x%x, %ux%u, row %u pixels, picture %s\n",
+          stage, unit, (unsigned)target, (unsigned)texture.name, (unsigned)texture.internal, (unsigned)texture.format, (unsigned)texture.type,
+          (unsigned)texture.width, (unsigned)texture.height, (unsigned)texture.row, texture.picture ? "present" : "missing");
+    } else {
+      SAY("display: CPU texture rejection (%s), unit %u: target 0x%x, container %s\n",
+          stage, unit, (unsigned)target, container ? "present" : "missing");
+    }
+  }
+}
+#endif
+
 /* The CPU path draws the drawing into our picture at once, in GL's order (the GPU part collects it as well). */
 static void cpuDraw(uint32_t slot, const uint32_t *args) {
   static XenosCpuVertex v[XCD_MAX_VERTICES];
   const uint8_t *plugin = (const uint8_t *)(uintptr_t)args[0], *state = (const uint8_t *)(uintptr_t)xgs32(plugin + kFloatState);
   const uint8_t *containers[XCD_UNITS];
   XenosCpuState cs;
-  XenosCpuReason reason;
+  XenosCpuReason decoded, reason;
   uint32_t count = args[2], i, q, quads;
   int u;
   if (!display.attached) return;
   for (u = 0; u < XCD_UNITS; u++) containers[u] = (const uint8_t *)(uintptr_t)xgs32(state + XGS_S_CONTAINER + u * XGS_S_CONTAINER_STEP);
-  reason = xenos_gld_read_cpu(state, containers, &cs);
-  if (reason == XCD_OK) reason = xenos_cpu_check(&cs, slot == XC_SLOT_QUADS ? 4 : count);
+  decoded = xenos_gld_read_cpu(state, containers, &cs);
+  reason = decoded == XCD_OK ? xenos_cpu_check(&cs, slot == XC_SLOT_QUADS ? 4 : count) : decoded;
   if (reason == XCD_OK && slot == XC_SLOT_QUADS && (count % 4 != 0 || count > XCD_MAX_VERTICES)) reason = XCD_COUNT;
   if (reason != XCD_OK) {
     SAY("display: given up: slot %u, %u vertices: %s\n", (unsigned)slot, (unsigned)count, xenos_cpu_name(reason));
+#ifdef XENOS_GLD_WINDOWSERVER
+    if (reason == XCD_BAD_TEXTURE) logCpuTextures(state, containers, decoded == XCD_OK ? "rasterizer validation" : "GLEngine state");
+#endif
     xenos_display_give_up(&display);
     return;
   }

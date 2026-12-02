@@ -128,7 +128,7 @@ int main(void) {
   /* GPU alone (step 4.3, G3): a drawing the CPU path can draw is drawn; one it cannot (a fragment program) gives the update
      up, it shows nothing, and every later attach is refused. GLEngine's state and vertices made by hand, big endian. */
   {
-    static uint8_t state[0x8000], plugin[0x40], vertex[4 * XGS_VERTEX_BYTES];
+    static uint8_t state[0x8000], plugin[0x40], vertex[4 * XGS_VERTEX_BYTES], texture[0xec];
     static uint32_t pointers[4];                            /* slot 18 (XC_SLOT_POINTERS) takes the vertices' addresses */
     static const float corner[4][2] = {{0, 0}, {8, 0}, {8, 4}, {0, 4}};
     uint32_t place = (uint32_t)(uintptr_t)plugin, unchanged = 0;
@@ -158,6 +158,25 @@ int main(void) {
     expect(display.givenUp == 1 && display.counts.shown[XD_SHOWN_NOTHING] >= 1, "the update after giving up", (long)display.givenUp, 0);
     expect(xenos_gld_display_attach(stock, place, parameters, 0) == 0x2715, "an attach after giving up", 0, 0);
     display.givenUp = 0;                                    /* for what follows */
+
+    expect(xenos_gld_display_attach(stock, place, parameters, 0) == 2, "taken for texture diagnostics", 0, 0);
+    BE32(state + XGS_S_TARGETS + XGS_S_UNIT, XGS_TARGET_RECTANGLE);
+    BE32(state + XGS_S_CONTAINER + XGS_S_CONTAINER_STEP, (uint32_t)(uintptr_t)texture);
+    BE32(state + XGS_S_TARGETS + 2 * XGS_S_UNIT, 2);
+    BE32(state + XGS_S_CONTAINER + 2 * XGS_S_CONTAINER_STEP, 1);          /* non-rectangle container must not be read */
+    BE32(texture + XGS_T_NAME, 42);
+    BE32(texture + XGS_T_INTERNAL, 0x19080000);
+    BE32(texture + XGS_T_WIDTH, 256u << 16 | 60u);
+    BE32(texture + XGS_T_ROW, 1920u << 16);
+    BE32(texture + XGS_T_FORMAT, 0x80e18367);
+    BE32(texture + XGS_T_PICTURE, 1);                                  /* diagnostics report presence, never read pixels */
+    shim18(place, (uint32_t)(uintptr_t)pointers, 4, 0, 0, 0, 0, 0);
+    BE32(state + XGS_S_TARGETS + 2 * XGS_S_UNIT, 0);
+    BE32(texture + XGS_T_INTERNAL, 0x80580000);
+    BE32(texture + XGS_T_PICTURE, 0);
+    shim18(place, (uint32_t)(uintptr_t)pointers, 4, 0, 0, 0, 0, 0);
+    BE32(state + XGS_S_CONTAINER + XGS_S_CONTAINER_STEP, 0);
+    shim18(place, (uint32_t)(uintptr_t)pointers, 4, 0, 0, 0, 0, 0);
     #undef BE32
     #undef BEF
   }
@@ -167,14 +186,30 @@ int main(void) {
     FILE *f = fopen(logPath, "r");
     char line[700];
     int limitsLine = 0, attachLine = 0, comparisonLine = 0;
+#ifdef XENOS_GLD_GPU_ALONE
+    static const char *const textures[] = {
+      "(GLEngine state), unit 1: target 0x4, container present, name 42, internal 0x1908, format 0x80e1, type 0x8367, 256x60, row 1920 pixels, picture present",
+      "(GLEngine state), unit 2: target 0x2, container present",
+      "(rasterizer validation), unit 1: target 0x4, container present, name 42, internal 0x8058, format 0x80e1, type 0x8367, 256x60, row 1920 pixels, picture missing",
+      "(GLEngine state), unit 1: target 0x4, container missing"
+    };
+    unsigned textureLines[sizeof textures / sizeof textures[0]] = {0};
+#endif
     while (f && fgets(line, sizeof line, f)) {
       limitsLine += strstr(line, "display: limits: ok, mode 1, 5 updates, 5000 pixels, 2 starts were left") != NULL;
       attachLine += strstr(line, "display: attach (0, 0, 1)") != NULL;
       comparisonLine += !strcmp(line, comparison);
+#ifdef XENOS_GLD_GPU_ALONE
+      if (strstr(line, "display: CPU texture rejection "))
+        for (i = 0; i < sizeof textures / sizeof textures[0]; i++) textureLines[i] += strstr(line, textures[i]) != NULL;
+#endif
     }
     if (f) fclose(f);
     expect(limitsLine == 1 && attachLine >= 2, "the log", limitsLine, attachLine);
     expect(comparisonLine == 1, "comparison logged at flush", comparisonLine, 1);
+#ifdef XENOS_GLD_GPU_ALONE
+    for (i = 0; i < sizeof textures / sizeof textures[0]; i++) expect(textureLines[i] == 1, "texture rejection logged", textureLines[i], i);
+#endif
     logged = (2u << 20) - 10;
     say("display: this line must not be written\n");             /* longer than the 10 bytes left */
     say("123456789\n");                                           /* exactly the 10 bytes left */
