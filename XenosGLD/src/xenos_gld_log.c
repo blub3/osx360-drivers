@@ -418,13 +418,20 @@ XenosGLDFunction xenos_gld_enter(uint32_t index, const uint32_t *args, uint32_t 
   int saved = errno;
   XenosGLDFunction target;
   uint32_t count;
+  int recordCall;
   pthread_once(&once, load);
 #ifdef XENOS_GLD_HYBRID
   if (index == kGLD_gldInitializeLibrary)
     displayMask = args[2];
 #endif
   count = (uint32_t)OSAtomicIncrement32(&counts[index]);
-  if (count <= XENOS_GLD_CALL_LINES) {
+  recordCall = count <= XENOS_GLD_CALL_LINES;
+#ifdef XENOS_GLD_FULL_SURFACE_LOG
+  /* The WindowServer run pairs every surface attach with its return, under the process log limit. */
+  if (index == kGLD_gldAttachDrawable && args[1] == kXenosDrawableSurface && xenos_gld_is_compositor())
+    recordCall = 1;
+#endif
+  if (recordCall) {
     uint32_t words[9];
     words[0] = caller;
     memcpy(words + 1, args, 32);

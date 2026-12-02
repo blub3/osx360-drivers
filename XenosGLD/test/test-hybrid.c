@@ -206,6 +206,32 @@ static void run(int allowed) {
   }
 }
 
+#ifdef TEST_WS
+static void checkSurfaceLog(int armed) {
+  char path[512], line[768];
+  unsigned i, ordinary = 0, surface = 0;
+  const unsigned marker = 0xaabbccdd;
+  FILE *log;
+  for (i = 0; i < 520; i++)
+    gldAttachDrawable(1, kXenosDrawableDisplay, 0, 0, 0, 0, 0, 0);
+  for (i = 0; i < 600; i++)
+    gldAttachDrawable(marker, kXenosDrawableSurface, 0, 0, 0, 0, 0, 0);
+  gldAttachDrawable(marker, kXenosDrawableDisplay, 0, 0, 0, 0, 0, 0);
+  snprintf(path, sizeof path, XENOS_GLD_LOG_DIR "/xenos-gld.%d.0.log", (int)getpid());
+  log = fopen(path, "r");
+  check(log != NULL, "attach log exists", 0);
+  while (log && fgets(line, sizeof line, log)) {
+    unsigned context, type;
+    if (sscanf(line, "C %*u %*u %*x gldAttachDrawable %*x %x %x", &context, &type) != 2 || context != marker) continue;
+    surface += type == kXenosDrawableSurface;
+    ordinary += type == kXenosDrawableDisplay;
+  }
+  if (log) fclose(log);
+  check(surface == (armed ? 600u : 0u), "surface calls past the normal cap", surface);
+  check(ordinary == 0, "ordinary attach still capped", ordinary);
+}
+#endif
+
 int main(int argc, char **argv) {
   void *library = dlopen(XENOS_GLD_STOCK, RTLD_NOW);
   int allowed, compositor;
@@ -229,6 +255,7 @@ int main(int argc, char **argv) {
   drawables(compositor);
 #ifdef TEST_WS
   check(armCalls > 0, "the guard was asked", armCalls);
+  checkSurfaceLog(allowed);
 #endif
   printf("%s hybrid %s: %u checks, %u failures\n", failures ? "FAIL" : "PASS", argv[1], checks, failures);
   return failures != 0;

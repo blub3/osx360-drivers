@@ -106,7 +106,7 @@ gcc $sdk -std=gnu99 -Wall -Wextra -framework OpenGL -o "$out/cpu-probe" "$1/tool
 for variant in alonews alonepretend; do
   vo="$out/$variant"; mkdir -p "$vo"
   flags="-DXENOS_GLD_HYBRID -DXENOS_GLD_DRAW -DXENOS_GLD_DISPLAY -DXENOS_GLD_WINDOWSERVER -DXENOS_GLD_RECT -DXENOS_GLD_STOCK=\"$driver\""
-  [ $variant = alonews ] && flags="$flags -DXENOS_GLD_LINES=200000"
+  [ $variant = alonews ] && flags="$flags -DXENOS_GLD_LINES=200000 -DXENOS_GLD_FULL_SURFACE_LOG"
   [ $variant = alonepretend ] && flags="$flags -DXENOS_GLD_PRETEND -DXENOS_GLD_HYBRID_PROGRAM=\"/Users/bblankenhagen/g3/cpu-probe\" -DXENOS_GLD_LIMIT_FILE=\"/Users/bblankenhagen/g3/limit\""
   $cc $flags -c -o "$vo/log.o" "$src/src/xenos_gld_log.c"
   $cc $flags -DXENOS_GLD_GPU_ALONE -std=gnu99 -I "$1/libxenos" -I "$1/XenosGPU/src" -I "$src/src" -c -o "$vo/glue.o" "$src/src/xenos_gld_display.c"
@@ -148,11 +148,14 @@ for who in allowed other; do
 done
 # The WindowServer build on GLDriver (G3 "GPU alone"): the guard asked, GLDriver's list (never GLRendererFloat's) with a start.
 for who in ws-armed ws-unarmed; do
-  define="-DXENOS_GLD_TEST -DXENOS_GLD_HYBRID -DXENOS_GLD_WINDOWSERVER -DXENOS_GLD_RECT -DTEST_WS -DXENOS_GLD_STOCK=\"$out/t/fake\" -DXENOS_GLD_LOG_DIR=\"$out/log/hybrid\" -DXENOS_GLD_HYBRID_PROGRAM=\"$out/t/test-hybrid-$who\""
+  define="-DXENOS_GLD_TEST -DXENOS_GLD_HYBRID -DXENOS_GLD_WINDOWSERVER -DXENOS_GLD_RECT -DTEST_WS -DXENOS_GLD_FULL_SURFACE_LOG -DXENOS_GLD_STOCK=\"$out/t/fake\" -DXENOS_GLD_LOG_DIR=\"$out/log/hybrid\" -DXENOS_GLD_HYBRID_PROGRAM=\"$out/t/test-hybrid-$who\""
   $cc $define -c -o "$out/t/hlog-$who.o" "$src/src/xenos_gld_log.c"
   gcc $sdk -std=gnu99 -Wall -Wextra -O1 $define -o "$out/t/test-hybrid-$who" "$src/test/test-hybrid.c" "$out/t/hlog-$who.o" "$out/hybrid.o" "$out/stubs.o" "$out/t/trash.o"
 done
-for who in allowed other ws-armed ws-unarmed; do "$out/t/test-hybrid-$who" $who | tail -1; done
+for who in allowed other ws-armed ws-unarmed; do
+  checks=$("$out/t/test-hybrid-$who" "$who") || { printf '%s\n' "$checks"; exit 1; }
+  printf '%s\n' "$checks" | tail -1
+done
 echo "built $bundle and $hbundle"
 
 # Tiger on the Xbox has no AltiVec: none of its instructions in what goes there.
