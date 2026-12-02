@@ -65,7 +65,7 @@ wayback() {
     fi
   fi
   if [ $limited = 1 ]; then              # before the GUI starts again: no start for a WindowServer started later
-    [ $DRY = 1 ] || xbox "echo \"limits file at the end: \$(cat $LIMITFILE 2>&1)\"" | tee "$OUT/limits-after.txt"
+    [ $DRY = 1 ] || xbox "echo \"limits file at the end: \$(sudo cat $LIMITFILE 2>&1)\"" | tee "$OUT/limits-after.txt"     # the GLD writes it 0600
     xbox "sudo rm -f $LIMITFILE $LIMITFILE.new; ls $LIMITFILE $LIMITFILE.new 2>/dev/null && { echo 'FAIL limits file still there'; exit 1; }; echo 'limits file removed'" || good=1
   fi
   if [ $gldin = 1 ] && [ $DRY = 0 ]; then

@@ -19,7 +19,8 @@
 #include <unistd.h>
 
 enum { WINW = 240, WINH = 160, MARGIN = 24, MENU = 22, STEPS = 4 };
-static const long places[STEPS][2] = {{300, 200}, {700, 260}, {520, 520}, {900, 600}};
+/* below the Finder window that opens by itself after every GUI restart (up to about y 470, g3a's first try) and above the Dock */
+static const long places[STEPS][2] = {{300, 540}, {700, 600}, {1100, 540}, {1400, 620}};
 static const uint8_t *base;
 static size_t rowBytes, sw, sh;
 
