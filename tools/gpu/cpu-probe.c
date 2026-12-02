@@ -8,6 +8,10 @@
  *   cpu-probe refuse KIND             r3d: KIND decal, pixels, program: the update is given up, the next attach refused
  * The limit of a pixel: 0 under an opaque nearest 1:1 layer; 1 under an opaque scaled, filtered or several-unit layer; each
  * blended layer adds 1 (a faded or scaled one 2) to what is below it.
+ * Nearest-filtered layers have all their texture coordinates moved by 1/64 texel (the owner's "Off the edges"): which texel a
+ * sample exactly on the edge between two gives is not said by GL, and GLRendererFloat (float) and the CPU path (double) round
+ * it differently. Without the move every coordinate at a pixel centre is a multiple of 1/32 (starts in halves, corners off the
+ * grid in eighths, scales in quarters), so with it none lies closer than 1/64 texel to an edge.
  */
 #include <OpenGL/CGLCurrent.h>
 #include <OpenGL/OpenGL.h>
@@ -89,6 +93,7 @@ static void unitOff(GLenum unit) { glActiveTexture(unit); glDisable(GL_TEXTURE_R
 static void draw(const Layer *l, int which, const char *extra) {
   static const float ones[4] = {0, 1, 1, 0}, downs[4] = {0, 0, 1, 1};
   const GLfloat k[4] = {l->k[0] / 255.0f, l->k[1] / 255.0f, l->k[2] / 255.0f, l->k[3] / 255.0f};
+  const float e = l->linear ? 0 : 1 / 64.0f;    /* off the texel edges (see the top) */
   int i;
   if (l->scissor) { glEnable(GL_SCISSOR_TEST); glScissor(l->sx, l->sy, l->sxw, l->syh); } else glDisable(GL_SCISSOR_TEST);
   if (l->blend) { glEnable(GL_BLEND); glBlendFunc(l->src ? GL_SRC_ALPHA : GL_ONE, GL_ONE_MINUS_SRC_ALPHA); } else glDisable(GL_BLEND);
@@ -123,9 +128,9 @@ static void draw(const Layer *l, int which, const char *extra) {
   glBegin(GL_QUADS);
   for (i = 0; i < 4; i++) {
     glColor4ub((GLubyte)l->c[i][0], (GLubyte)l->c[i][1], (GLubyte)l->c[i][2], (GLubyte)l->c[i][3]);
-    glTexCoord2f(l->s + ones[i] * l->sw, l->u + downs[i] * l->sh);
-    glMultiTexCoord2f(GL_TEXTURE1, l->s * 0.5f + 1 + l->nudge + ones[i] * l->sw, l->u * 0.5f + 1 + l->nudge + downs[i] * l->sh);
-    glMultiTexCoord2f(GL_TEXTURE2, 2 + ones[i] * l->sw, 3 + downs[i] * l->sh);
+    glTexCoord2f(l->s + e + ones[i] * l->sw, l->u + e + downs[i] * l->sh);
+    glMultiTexCoord2f(GL_TEXTURE1, l->s * 0.5f + 1 + e + l->nudge + ones[i] * l->sw, l->u * 0.5f + 1 + e + l->nudge + downs[i] * l->sh);
+    glMultiTexCoord2f(GL_TEXTURE2, 2 + e + ones[i] * l->sw, 3 + e + downs[i] * l->sh);
     glVertex2f(l->x + ones[i] * l->w, l->y + downs[i] * l->h);
   }
   glEnd();
