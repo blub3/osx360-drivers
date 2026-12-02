@@ -77,6 +77,15 @@ $cc -std=gnu99 -o "$out/t/test-limits" "$src/test/test-limits.c" "$out/ws/limits
 "$out/t/test-gld-ws"
 "$out/t/test-limits" /tmp
 
+# The rectangle build (r1): on GLDriver, the rectangle limit raised, drawings kept from GLDriver, a CPU painter.
+ro="$out/rect"; mkdir -p "$ro"
+driver=/System/Library/Frameworks/OpenGL.framework/Resources/GLDriver.bundle/GLDriver
+$cc -DXENOS_GLD_DRAW -DXENOS_GLD_DISPLAY -DXENOS_GLD_RECT -DXENOS_GLD_STOCK=\"$driver\" -c -o "$ro/log.o" "$src/src/xenos_gld_log.c"
+$cc -DXENOS_GLD_GPU_ALONE -std=gnu99 -I "$1/libxenos" -I "$1/XenosGPU/src" -I "$src/src" -c -o "$ro/glue.o" "$src/src/xenos_gld_display.c"
+$cc -std=gnu99 -I "$1/libxenos" -I "$src/src" -c -o "$ro/paint.o" "$src/src/xenos_cpu_paint.c"
+gcc $sdk -bundle -Wl,-exported_symbols_list,"$src/exports.txt" -framework IOKit -framework CoreFoundation -o "$out/GLDriverXenos-rect" "$out/stubs.o" "$ro"/*.o "$dis"/xenos_display.o "$dis"/xenos_gpu_exec.o "$dis"/xenos_compose.o "$dis"/xenos_gld_state.o "$dis"/xenos_present.o "$check"/xenos_2d.o "$check"/xenos_2d_probe.o "$check"/xenos_cmd.o "$check"/xenos_state.o "$check"/xenos_shader.o "$check"/xenos_vertex_tests.o "$check"/xenos_edram.o "$check"/xenos_client.o "$check"/XenosCommandCheck.o
+gcc $sdk -std=gnu99 -Wall -Wextra -framework OpenGL -o "$out/rect-probe" "$1/tools/gpu/rect-probe.c"
+
 # The same with a stock path that does not exist (step 4.1b: GLEngine must drop it).
 $cc -DXENOS_GLD_STOCK=\"/nonexistent/GLDriver\" -c -o "$out/refuse.o" "$src/src/xenos_gld_log.c"
 gcc $sdk -bundle -Wl,-exported_symbols_list,"$src/exports.txt" -o "$out/GLDriverXenosRefuse" "$out/stubs.o" "$out/refuse.o"
@@ -109,7 +118,7 @@ done
 echo "built $bundle and $hbundle"
 
 # Tiger on the Xbox has no AltiVec: none of its instructions in what goes there.
-for f in "$bundle/MacOS/$name" "$hbundle/MacOS/$hybrid" "$out/GLDriverXenosRefuse" "$out/gl-check" "$out/GLDriverXenosDraw" "$out/gl-draws" "$out/GLDriverXenosCheck" "$out/gl-compose" "$out/GLDriverXenosAttach" "$out/attach-probe" "$out/screen-write" "$out/GLDriverXenosDisplay" "$out/screen-draw" "$out/GLDriverXenos-ws" "$out/GLDriverXenos-pretend" "$out/pretend-program"; do
+for f in "$bundle/MacOS/$name" "$hbundle/MacOS/$hybrid" "$out/GLDriverXenosRefuse" "$out/gl-check" "$out/GLDriverXenosDraw" "$out/gl-draws" "$out/GLDriverXenosCheck" "$out/gl-compose" "$out/GLDriverXenosAttach" "$out/attach-probe" "$out/screen-write" "$out/GLDriverXenosDisplay" "$out/screen-draw" "$out/GLDriverXenos-ws" "$out/GLDriverXenos-pretend" "$out/pretend-program" "$out/GLDriverXenos-rect" "$out/rect-probe"; do
   otool -tV "$f" | grep -w -E 'stvewx|lvx|stvx|lvewx|lvsl|lvsr|mfvscr|mtvscr|vxor|vor|vand|vsplt[a-z]*|vperm|dst|dstst|dss' > "$out/altivec.txt" && { echo "AltiVec in $f"; exit 1; }
 done
 echo "no AltiVec"

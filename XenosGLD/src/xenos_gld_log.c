@@ -288,13 +288,49 @@ static uint32_t wrapChoose(ARGS) {
   return finish(kGLD_gldChoosePixelFormat, result);
 }
 
+#ifdef XENOS_GLD_RECT
+#include <mach/mach.h>
+/* Step 4.3, r1: GLEngine gives the renderer's gldCreateContext the limits of the renderer to fill (its fifth argument; a
+   16-bit field at +0xbc is the 2D limit, +0xc0 the rectangle limit, +0xc2 the cube limit). GLDriver leaves the rectangle
+   limit 0, so GLEngine refuses rectangle textures (0x501). This build sets it to the 2D limit, logs both, and takes nothing else. */
+static int readable(uint32_t address, void *to, uint32_t bytes) {
+  vm_size_t got = 0;
+  return address && vm_read_overwrite(mach_task_self(), address, bytes, (vm_address_t)to, &got) == KERN_SUCCESS && got == bytes;
+}
+static void raiseRectangleLimit(uint32_t limits) {
+  uint16_t sizes[4];
+  uint32_t words[6], flags = 0;
+  if (!readable(limits + 0xbc, sizes, sizeof sizes) || !readable(limits + 0x124, &flags, 4)) {
+    line('E', "rectangle-limits-unreadable", &limits, 1);
+    return;
+  }
+  words[0] = limits; words[1] = sizes[0]; words[2] = sizes[1]; words[3] = sizes[2]; words[4] = sizes[3]; words[5] = flags;
+  line('L', "limits-before", words, 6);
+  if (sizes[2] == 0 && sizes[0] >= 64 && sizes[0] <= 8192) {
+    *(volatile uint16_t *)(uintptr_t)(limits + 0xc0) = sizes[0];
+    words[3] = *(volatile uint16_t *)(uintptr_t)(limits + 0xc0);
+    line('L', "limits-after", words, 6);
+  }
+}
+#endif
+
 static uint32_t wrapContext(ARGS) {
   if (b) {
     int saved = errno;
     line('F', names[kGLD_gldCreateContext], (const uint32_t *)b, sizeof(XenosGLDPixelFormat) / 4);
     errno = saved;
   }
+#ifdef XENOS_GLD_RECT
+  {
+    uint32_t result = stock[kGLD_gldCreateContext](PASS);
+    int saved = errno;
+    if (result == 0) raiseRectangleLimit(e);
+    errno = saved;
+    return finish(kGLD_gldCreateContext, result);
+  }
+#else
   return finish(kGLD_gldCreateContext, stock[kGLD_gldCreateContext](PASS));
+#endif
 }
 
 static uint32_t wrapDrawable(ARGS) {

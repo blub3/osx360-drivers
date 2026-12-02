@@ -17,6 +17,9 @@
 #include "xenos_gld_display.h"
 #include "xenos_gld_draw.h"
 #include "xenos_gpu_exec.h"
+#ifdef XENOS_GLD_GPU_ALONE
+#include "xenos_cpu_paint.h"
+#endif
 #ifdef XENOS_GLD_WINDOWSERVER
 #include "xenos_gld_limits.h"
 #include "../../include/XenosWindowAperture.h"
@@ -35,7 +38,12 @@ int xenos_gld_is_compositor(void);       /* xenos_gld_log.c */
 #include <stdlib.h>
 #include <string.h>
 
+/* Where the renderer's context keeps GLEngine's state: GLRendererFloat +0xd8, GLDriver +0x0c (g1a). */
+#ifdef XENOS_GLD_GPU_ALONE
+enum { kSlots = 33, kContexts = 4, kFloatState = 0x0c };
+#else
 enum { kSlots = 33, kContexts = 4, kFloatState = 0xd8 };
+#endif
 static const uint8_t taken[kSlots] = {
   0, 1, 0, 0, 0, 0, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 0, 0, 0, 1, 0, 0, 0, 0};
 typedef struct { uint32_t plugin; XenosGLDFunction original[kSlots]; } Context;
@@ -150,6 +158,9 @@ static int gpuHook(void *c, const XenosDisplayLayer *layers, uint32_t count, con
   (void)c;
   if (fault && !strcmp(fault, "late")) return XD_GPU_LOST;
   if (fault && !strcmp(fault, "refused")) return XD_GPU_REFUSED;
+#ifdef XENOS_GLD_GPU_ALONE
+  if (getenv("XENOS_CPU")) return xenos_cpu_paint(layers, count, before, width, height, out);
+#endif
   return xenos_gpu_exec(layers, count, before, width, height, out);
 }
 
@@ -270,8 +281,14 @@ static void collect(uint32_t slot, const uint32_t *args) {
   state = (const uint8_t *)(uintptr_t)xgs32(plugin + kFloatState);
   xenos_gld_read_state(state, &s);
   if (s.targets[0]) {
+#ifdef XENOS_GLD_GPU_ALONE
+    /* GLEngine's container of the bound rectangle texture of unit 0, from its own state (not from the renderer) */
+    object = (const uint8_t *)(uintptr_t)xgs32(state + XGS_S_CONTAINER);
+    if (object) xenos_gld_read_texture(object, &t);
+#else
     object = (const uint8_t *)(uintptr_t)xgs32(plugin + XGS_C_TEXTURE0);
     if (object) xenos_gld_read_texture((const uint8_t *)(uintptr_t)xgs32(object) - XGS_T_STATE_OFFSET, &t);
+#endif
   }
   if (count == 4 || (slot == XC_SLOT_QUADS && count % 4 == 0 && count <= 64)) {
     for (q = 0; q < count / 4; q++) {
@@ -332,7 +349,12 @@ static uint32_t drawn(uint32_t slot, const uint32_t *args) {
   mine = owner != 0 && args[0] == owner && ready == 1;
   if (mine && slot != 22 && slot != 23 && slot != 24) collect(slot, args);
   pthread_mutex_unlock(&lock);
+#ifdef XENOS_GLD_GPU_ALONE
+  /* the stock renderer has no rectangle textures: our drawings never reach it (step 4.3, r1) */
+  result = mine && slot != 22 && slot != 23 && slot != 24 ? 0 : original ? original(args[0], args[1], args[2], args[3], args[4], args[5], args[6], args[7]) : 0;
+#else
   result = original ? original(args[0], args[1], args[2], args[3], args[4], args[5], args[6], args[7]) : 0;
+#endif
   if (mine && (slot == 22 || slot == 23 || slot == 24)) {
     pthread_mutex_lock(&lock);
     shown();
