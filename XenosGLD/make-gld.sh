@@ -79,6 +79,8 @@ $cc -std=gnu99 -o "$out/t/test-limits" "$src/test/test-limits.c" "$out/ws/limits
 "$out/t/test-limits" /tmp
 gcc $sdk -std=c99 -O2 -I "$src/src" -I "$1/libxenos" -I "$1/XenosGPU/src" -o "$out/t/test-cpu-draw" "$src/test/test-cpu-draw.c" "$src/src/xenos_cpu_draw.c" "$check"/xenos_2d.o "$check"/xenos_2d_probe.o "$check"/xenos_cmd.o "$check"/xenos_state.o "$check"/xenos_shader.o "$check"/xenos_vertex_tests.o "$check"/xenos_edram.o "$check"/XenosCommandCheck.o
 "$out/t/test-cpu-draw" 1000
+gcc $sdk -std=c99 -Wall -Wextra -O2 -I "$src/src" -o "$out/t/test-gld-cpu" "$src/test/test-gld-cpu.c" "$src/src/xenos_gld_cpu.c" "$src/src/xenos_gld_state.c" "$src/src/xenos_cpu_draw.c"
+"$out/t/test-gld-cpu"
 
 # The rectangle build (r1): on GLDriver, the rectangle limit raised, drawings kept from GLDriver, a CPU painter.
 ro="$out/rect"; mkdir -p "$ro"

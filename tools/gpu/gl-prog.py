@@ -10,7 +10,7 @@ import importlib.util, os, sys
 here = os.path.dirname(os.path.abspath(__file__))
 spec = importlib.util.spec_from_file_location('g', here + '/gl-draws.py'); g = importlib.util.module_from_spec(spec); spec.loader.exec_module(g)
 source = open(here + '/gl-units.py').read().replace('\nmain()\n', '\n')     # its helpers only
-u = {}
+u = {'__file__': here + '/gl-units.py'}
 exec(compile(source, 'gl-units.py', 'exec'), u)
 
 

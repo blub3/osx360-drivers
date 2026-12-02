@@ -59,7 +59,7 @@ typedef struct {
 typedef struct { uint32_t *pixels; uint32_t width, height; } XenosCpuTarget;  /* rows of `width` words, the first at the top */
 
 /* What a drawing needs that this path cannot do. 0: it can. */
-typedef enum { XCD_OK = 0, XCD_COUNT, XCD_MODE, XCD_SOURCE, XCD_OPERAND, XCD_FACTOR, XCD_FILTER, XCD_WRAP, XCD_BAD_TEXTURE, XCD_FUNCTION, XCD_STATE, XCD_REASONS } XenosCpuReason;
+typedef enum { XCD_OK = 0, XCD_COUNT, XCD_MODE, XCD_SOURCE, XCD_OPERAND, XCD_FACTOR, XCD_FILTER, XCD_WRAP, XCD_BAD_TEXTURE, XCD_FUNCTION, XCD_STATE, XCD_PROGRAM, XCD_REASONS } XenosCpuReason;
 const char *xenos_cpu_name(XenosCpuReason reason);
 XenosCpuReason xenos_cpu_check(const XenosCpuState *s, uint32_t count);
 /* Draws a quad or polygon (count 3 to XCD_MAX_VERTICES, a fan from vertex 0). The colour of a flat polygon is that of

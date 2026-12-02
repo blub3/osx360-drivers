@@ -5,7 +5,8 @@
  * and scaled, nearest and linear, CoreGraphics' four combiner set-ups, the constant colour, blending, alpha test, scissor,
  * colours per vertex, now and then corners off the pixel grid. Everything in memory; the "screen" is a buffer here.
  *   cpu-probe compare UPDATES SEED    r3c: every pixel within its limit (see below)
- *   cpu-probe refuse KIND             r3d: KIND decal, pixels, program: the update is given up, the next attach refused
+ *   cpu-probe refuse KIND             r3d: KIND decal, pixels, program (a fragment program bound and on): the update is given
+ *                                     up, the next attach refused
  * The limit of a pixel: 0 under an opaque nearest 1:1 layer; 1 under an opaque scaled, filtered or several-unit layer; each
  * blended layer adds 1 (a faded or scaled one 2) to what is below it.
  * Nearest-filtered layers have all their texture coordinates moved by 1/64 texel (the owner's "Off the edges"): which texel a
@@ -225,13 +226,19 @@ static int update(CGLContextObj ours, CGLContextObj reference, unsigned n, const
   glViewport(0, 0, w, h); glMatrixMode(GL_PROJECTION); glLoadIdentity(); glOrtho(0, w, h, 0, -1, 1); glMatrixMode(GL_MODELVIEW); glLoadIdentity();
   for (k = 0; k < layers; k++) {
     if (refuseKind && k == 1 && !strcmp(refuseKind, "pixels")) { glRasterPos2i(2, 10); glDrawPixels(4, 4, GL_BGRA, GL_UNSIGNED_INT_8_8_8_8_REV, image[0]); check("draw pixels", 0); }
-    if (refuseKind && k == 1 && !strcmp(refuseKind, "program")) {
+    if (refuseKind && k == 1 && !strcmp(refuseKind, "program")) {     /* a real program, bound and on while the layer is drawn */
+      static const char text[] = "!!ARBfp1.0\nMOV result.color, fragment.color;\nEND\n";
+      GLuint name = 0;
+      GLint at = -1;
+      glGenProgramsARB(1, &name);
+      glBindProgramARB(GL_FRAGMENT_PROGRAM_ARB, name);
+      glProgramStringARB(GL_FRAGMENT_PROGRAM_ARB, GL_PROGRAM_FORMAT_ASCII_ARB, (GLsizei)strlen(text), text);
+      glGetIntegerv(GL_PROGRAM_ERROR_POSITION_ARB, &at);
       glEnable(GL_FRAGMENT_PROGRAM_ARB);
-      printf("fragment program enable: GL error 0x%x\n", (unsigned)glGetError());
-      glDisable(GL_FRAGMENT_PROGRAM_ARB);
-      glGetError();
+      printf("fragment program %u bound and on (error position %d): GL error 0x%x\n", (unsigned)name, (int)at, (unsigned)glGetError());
     }
     draw(&list[k], 0, refuseKind && k == 1 ? refuseKind : NULL);
+    if (refuseKind && k == 1 && !strcmp(refuseKind, "program")) { glDisable(GL_FRAGMENT_PROGRAM_ARB); glBindProgramARB(GL_FRAGMENT_PROGRAM_ARB, 0); check("program off", 0); }
   }
   glFlush();
   if (refuseKind) return 0;

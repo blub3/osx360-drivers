@@ -71,5 +71,6 @@ XenosCpuReason xenos_gld_read_cpu(const uint8_t *s, const uint8_t *const contain
   out->colorMask = g.colorMask;
   out->flat = g.shade == 0x1d00;
   if ((g.depthTest || g.stencilTest || g.logicOp || g.fog || g.polygonFront != 0x1b02 || g.polygonBack != 0x1b02) && reason == XCD_OK) reason = XCD_STATE;
+  if (s[XGC_FRAGMENT_PROGRAM] & XGC_FRAGMENT_PROGRAM_ON) reason = XCD_PROGRAM;
   return reason;
 }
