@@ -51,7 +51,7 @@ States: `open`, `in progress`, `done`, `failed`, `skipped`. "By" is Claude or Ch
 | 3.2 2D pass: pixel-exact and faster than software | open | | | |
 | 4.1 GLD interface (logging GLD) | done | Claude | | 4.1a and 4.1b pass: the logging GLD (`XenosGLD/`) in a test program on the Xbox, through `GL_RESOURCES` and through an accelerator published by the hand-loaded kext `XenosAccel`, 21 of 21 runs each with pictures equal to Apple's renderer (4.1b marked done by the owner, 2026-11-30); 4.1c: WindowServer loads it at a transition request (A3, A4 pass, the screen confirmed normal by the owner); marked done by the owner ("Yes, plan 4.2", 2026-11-30) |
 | 4.2 Hybrid GLD, Quartz Extreme switch | open (planned) | Claude | | parts 4.2a to 4.2e below; 4.2a and 4.2b pass (a GL context in WindowServer, the screen confirmed normal by the owner); the 8 MiB framebuffer is the next obstacle |
-| 4.3 Compositor operations on the GPU | open (G1 done, with two limits changed by the owner; G2 done (g2a to g2d, with a stand-in attach), G3: "GPU alone" (owner), r1 passed, r2 read, r3a and r3b done, r3c passed (after two fixes: alpha test at 8 bits; samples off texel edges, the owner's choice), r3d passed (after recording "fragment program on"), g3-1 done, g3-2 passed (the CPU path is slow: 44,000 to 267,000 pixels per second), g3a passed (second try; the owner: "Yes, normal"), g3b prepared on Linux with the G5 build and Xbox run pending, g3c and g3d open; blocks G1 to G4 below; takes over 4.2e) | Claude | | |
+| 4.3 Compositor operations on the GPU | open (G1 done, with two limits changed by the owner; G2 done (g2a to g2d, with a stand-in attach), G3: "GPU alone" (owner), r1 passed, r2 read, r3a and r3b done, r3c passed (after two fixes: alpha test at 8 bits; samples off texel edges, the owner's choice), r3d passed (after recording "fragment program on"), g3-1 done, g3-2 passed (the CPU path is slow: 44,000 to 267,000 pixels per second), g3a passed (second try; the owner: "Yes, normal"), g3b built and tested on the G5 with the Xbox run pending, g3c and g3d open; blocks G1 to G4 below; takes over 4.2e) | Claude | | |
 | 4.4 IOAccelSurface for app GL windows | open (first part, WindowServer's own surface, planned: s1 to s4 below, s1 to s4b pass, the screen confirmed normal by the owner; 4.2e planned, stopped at e1 (no texture rectangles in the stock renderer; the second one is exact but takes 9 s or more per screen); moved before d5 and 4.2e) | Claude | | |
 | 4.5 Quartz Extreme pass (milestone 7) | open | | | |
 | 5.1 Fixed-function shaders | open | | | |
@@ -68,6 +68,16 @@ States: `open`, `in progress`, `done`, `failed`, `skipped`. "By" is Claude or Ch
 ## Log
 
 Newest first.
+
+- 2026-12-02, Codex: step 4.3, G3 "GPU alone", **g3b built and tested on the G5 with the owner's approval.** `make-gld.sh` passed, including 35 checks in `test-gld-ws` and 50 in its GPU-alone variant. The first build warned about two partial initializers in the new test. The final build passed with those warnings fixed and produced the same `GLDriverXenos-alonews` MD5 `35a1f33af8d3e07f46e908d5f3f65117` as the first build. The `ws-scene` MD5 `c489390a1d4e8b3bab0e9d1288661346` matches g3a. The following command passed with `--dry`. The Xbox run is pending the owner's approval and presence.
+
+  ```sh
+  tools/host/ws-g3.sh /Users/bblankenhagen/osx360-build/tools-out/g3b.duqyxI/GLDriverXenos-alonews \
+    35a1f33af8d3e07f46e908d5f3f65117 'check 20 32768 1' 2b786aec6763345e1e13cecca0a19d36 \
+    /Users/bblankenhagen/osx360-build/tools-out/null2d/XenosNull2D.plugin 9ebd189035ec3f384871720f9d1a2270 \
+    25f1c74b9cae89532968955d4363015a c489390a1d4e8b3bab0e9d1288661346 \
+    /home/bjorn/Documents/Development/osx360/gpu-work/g3b /home/bjorn/Documents/Development/osx360/gpu-work/g3a-2/scene
+  ```
 
 - 2026-12-02, Codex: step 4.3, G3 "GPU alone", **g3b prepared on Linux. The build and Xbox run are pending.**
   - The runner uses `check 20 32768 1` and compares the five scene copies against `gpu-work/g3a-2/scene`. The log checker requires exactly 20 successful surface attaches in both logs, all 20 CPU pictures shown, and zero pixels beyond the existing layer limits for each GPU comparison. The GLD logs each comparison at flush because WindowServer may exit before logging the final totals.

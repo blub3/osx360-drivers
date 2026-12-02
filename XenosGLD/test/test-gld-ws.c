@@ -106,8 +106,10 @@ int main(void) {
   }
   /* The GPU stand-in returns the original picture. One changed opaque pixel must be logged at flush time. */
   {
-    XenosGLDVertex quad[4] = {{0}};
-    XenosGLDState state = {0};
+    XenosGLDVertex quad[4];
+    XenosGLDState state;
+    memset(quad, 0, sizeof quad);
+    memset(&state, 0, sizeof state);
     state.shade = 0x1d01;
     state.polygonFront = state.polygonBack = 0x1b02;
     state.colorMask = 15;
