@@ -68,7 +68,8 @@ xbox() { if [ $DRY = 1 ]; then echo "DRY xbox: $1" | head -2; else $shield timeo
 step() { echo "== $*"; }
 tool() { if [ $DRY = 1 ]; then echo "DRY $*"; else $shield timeout 120 "$@"; fi; }
 [ $DRY = 1 ] || { [ ! -e "$OUT" ] || { echo "$OUT exists"; exit 2; }; mkdir -p "$OUT"; }
-ws() { xbox 'ps -axwwo pid,command | awk "\$2 ~ /\/CoreGraphics.framework\/Resources\/WindowServer\$/ {print \$1}" | tail -1'; }
+ws_command='ps -axwwo pid,command | awk "\$2 ~ /\/CoreGraphics.framework\/Resources\/WindowServer\$/ {print \$1}" | tail -1'
+ws() { xbox "$ws_command"; }
 crashlogs='ls -la ~/Library/Logs/CrashReporter /Library/Logs/CrashReporter | grep -c crash'
 paniclog='if [ -f /Library/Logs/panic.log ]; then md5 -q /Library/Logs/panic.log; else echo absent; fi'
 
@@ -163,6 +164,32 @@ back() {
 trap back EXIT
 trap 'exit 130' INT TERM
 stopped() { verdict="FAIL $1"; echo "$verdict"; exit 1; }
+
+g3d_desktop_probe() {
+  local command status
+  command="current=\$($ws_command)
+    if [ \"\$current\" != '$server' ]; then
+      echo \"expected WindowServer $server, found \$current\"
+      exit 3
+    fi
+    cd; ./xenos-test status || exit 4
+    log=/var/tmp/xenos-display.$server.log; test -r \"\$log\" || exit 5
+    grep -m 1 -E '^display: (given up|update [0-9]+: nothing shown|comparison [0-9]+: [0-9]+ pixels, ([1-9][0-9]* wrong|0 wrong, [1-9][0-9]* outside))' \"\$log\"
+    [ \"\$?\" = 1 ] || exit 5"
+  xbox "$command"; status=$?
+  if [ "$status" = 255 ] || [ "$status" = 124 ]; then
+    echo "SSH interrupted the read-only desktop check. Retrying once."
+    sleep 1
+    xbox "$command"; status=$?
+  fi
+  case "$status" in
+    0) return 0 ;;
+    3) stopped "WindowServer changed during desktop use" ;;
+    4) stopped "GPU status during desktop use" ;;
+    5) stopped "display log during desktop use" ;;
+    *) stopped "could not verify desktop state over SSH" ;;
+  esac
+}
 
 step "state before"
 scene_check="w=\$(md5 -q ./g3/ws-scene) && [ \"\$w\" = '$SCENE' ] && echo \"ws-scene \$w\" || exit 1"
@@ -265,11 +292,7 @@ if [ $G3D = 1 ]; then
     started=$SECONDS
     while [ $((SECONDS - started)) -lt 300 ]; do
       sleep 10
-      current=$(ws); [ "$current" = "$server" ] || stopped "WindowServer $server changed to $current during desktop use"
-      xbox 'cd; ./xenos-test status' || stopped "GPU status during desktop use"
-      xbox "log=/var/tmp/xenos-display.$server.log; test -r \"\$log\" || exit 2
-        grep -m 1 -E '^display: (given up|update [0-9]+: nothing shown|comparison [0-9]+: [0-9]+ pixels, ([1-9][0-9]* wrong|0 wrong, [1-9][0-9]* outside))' \"\$log\"
-        [ \"\$?\" = 1 ]" || stopped "display log during desktop use"
+      g3d_desktop_probe
     done
     echo "RESULT desktop use: $((SECONDS - started)) seconds"
   fi
