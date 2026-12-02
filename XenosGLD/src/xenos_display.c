@@ -99,6 +99,14 @@ XenosAttachReason xenos_display_attach(XenosDisplay *d, uint32_t id) {
   d->width = (uint32_t)d->shape.bounds.w;
   d->height = (uint32_t)d->shape.bounds.h;
   memset(d->picture, 0, (size_t)d->width * d->height * 4);
+  if (d->fromScreen) {                   /* what the software path would draw over: the screen as it is (uncached reads) */
+    const XenosScreen *screen = d->hooks.screen(d->hooks.context);
+    const XenosRect *b = &d->shape.bounds;
+    int32_t x, y;
+    for (y = b->y < 0 ? 0 : b->y; y < b->y + b->h && y < (int32_t)screen->height; y++)
+      for (x = b->x < 0 ? 0 : b->x; x < b->x + b->w && x < (int32_t)screen->width; x++)
+        d->picture[(uint32_t)(y - b->y) * d->width + (uint32_t)(x - b->x)] = screen->base[(uint32_t)y * (screen->rowBytes / 4) + (uint32_t)x];
+  }
   d->tooBig = d->stockFailed = 0;
   d->attached = 1;
   return XD_TAKEN;

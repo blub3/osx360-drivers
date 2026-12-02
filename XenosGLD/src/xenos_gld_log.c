@@ -28,6 +28,12 @@
 #ifdef XENOS_GLD_DISPLAY
 #include "xenos_gld_display.h"
 #endif
+#ifdef XENOS_GLD_WINDOWSERVER
+#define XENOS_GLD_WS_ARM 1
+#else
+#define XENOS_GLD_WS_ARM 0
+static inline int xenos_gld_display_arm(void) { return 1; }
+#endif
 #include <dlfcn.h>
 #include <errno.h>
 #include <fcntl.h>
@@ -124,6 +130,11 @@ static void openLog(void) {
   length = snprintf(text, sizeof text, "XGLD 1 %d %d %s\n", logPid, XENOS_GLD_LINES, program);
   (void)write(logFile, text, (size_t)length);
 }
+
+#ifdef XENOS_GLD_HYBRID
+/* For the display build in WindowServer: 1 if this program is the compositor and its format request was answered. */
+int xenos_gld_is_compositor(void) { return compositorProgram && armed; }
+#endif
 
 #ifdef XENOS_GLD_HYBRID
 static int isCompositorProgram(void) {
@@ -232,7 +243,12 @@ static uint32_t wrapChoose(ARGS) {
   }
   errno = saved;
 #ifdef XENOS_GLD_HYBRID
-  if (a && b && compositorProgram && xenos_hybrid_is_compositor_list((const uint32_t *)b)) {
+#ifdef XENOS_GLD_PRETEND
+  /* the test program that pretends to be the compositor (step 4.3, g3-0): every request is taken as CoreGraphics' */
+  if (a && b && compositorProgram && getenv("XENOS_PRETEND") && (!(XENOS_GLD_WS_ARM) || xenos_gld_display_arm())) {
+#else
+  if (a && b && compositorProgram && xenos_hybrid_is_compositor_list((const uint32_t *)b) && (!(XENOS_GLD_WS_ARM) || xenos_gld_display_arm())) {
+#endif
     XenosGLDPixelFormat **list = (XenosGLDPixelFormat **)a;
     uint32_t words[3] = {0, 0, 0};
     result = stock[kGLD_gldChoosePixelFormat](a, (uint32_t)(uintptr_t)xenos_hybrid_stock_list, c, d, e, f, g, h);

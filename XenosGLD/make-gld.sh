@@ -60,6 +60,23 @@ gcc $sdk -std=gnu99 -Wall -Wextra -I "$1/include" -I "$src/src" -DXENOS_DISPLAY_
 "$out/t/test-gld-display"
 "$out/t/test-display" 300
 
+# The WindowServer build (G3): hybrid, display and decision on GLRendererFloat; and the same made for pretend (g3-0).
+for variant in ws pretend; do
+  vo="$out/$variant"; mkdir -p "$vo"
+  flags="-DXENOS_GLD_HYBRID -DXENOS_GLD_DRAW -DXENOS_GLD_DISPLAY -DXENOS_GLD_WINDOWSERVER -DXENOS_GLD_STOCK=\"$float\""   # the quotes stay in the word (no spaces in the paths)
+  [ $variant = pretend ] && flags="$flags -DXENOS_GLD_PRETEND -DXENOS_GLD_HYBRID_PROGRAM=\"/Users/bblankenhagen/g3/pretend\" -DXENOS_GLD_LIMIT_FILE=\"/Users/bblankenhagen/g3/limit\""
+  $cc $flags -c -o "$vo/log.o" "$src/src/xenos_gld_log.c"
+  $cc $flags -std=gnu99 -I "$1/libxenos" -I "$1/XenosGPU/src" -I "$src/src" -c -o "$vo/glue.o" "$src/src/xenos_gld_display.c"
+  $cc -std=gnu99 -c -o "$vo/limits.o" "$src/src/xenos_gld_limits.c"
+  $cc -std=gnu99 -I "$src/src" -c -o "$vo/display.o" "$src/src/xenos_display.c"
+  gcc $sdk -bundle -Wl,-exported_symbols_list,"$src/exports.txt" -framework IOKit -framework CoreFoundation -o "$out/GLDriverXenos-$variant" "$out/stubs.o" "$vo"/*.o "$out/hybrid.o" "$dis"/xenos_gpu_exec.o "$dis"/xenos_compose.o "$dis"/xenos_gld_state.o "$dis"/xenos_present.o "$check"/xenos_2d.o "$check"/xenos_2d_probe.o "$check"/xenos_cmd.o "$check"/xenos_state.o "$check"/xenos_shader.o "$check"/xenos_vertex_tests.o "$check"/xenos_edram.o "$check"/xenos_client.o "$check"/XenosCommandCheck.o
+done
+gcc $sdk -std=gnu99 -Wall -Wextra -framework OpenGL -o "$out/pretend-program" "$1/tools/gpu/pretend.c"
+gcc $sdk -std=gnu99 -Wall -Wextra -I "$1/include" -I "$src/src" -DXENOS_GLD_WINDOWSERVER -framework IOKit -framework CoreFoundation -o "$out/t/test-gld-ws" "$src/test/test-gld-ws.c" "$dis"/xenos_display.o "$dis"/xenos_compose.o "$dis"/xenos_present.o "$out/ws/limits.o"
+$cc -std=gnu99 -o "$out/t/test-limits" "$src/test/test-limits.c" "$out/ws/limits.o" -I "$src/src"
+"$out/t/test-gld-ws"
+"$out/t/test-limits" /tmp
+
 # The same with a stock path that does not exist (step 4.1b: GLEngine must drop it).
 $cc -DXENOS_GLD_STOCK=\"/nonexistent/GLDriver\" -c -o "$out/refuse.o" "$src/src/xenos_gld_log.c"
 gcc $sdk -bundle -Wl,-exported_symbols_list,"$src/exports.txt" -o "$out/GLDriverXenosRefuse" "$out/stubs.o" "$out/refuse.o"
@@ -92,7 +109,7 @@ done
 echo "built $bundle and $hbundle"
 
 # Tiger on the Xbox has no AltiVec: none of its instructions in what goes there.
-for f in "$bundle/MacOS/$name" "$hbundle/MacOS/$hybrid" "$out/GLDriverXenosRefuse" "$out/gl-check" "$out/GLDriverXenosDraw" "$out/gl-draws" "$out/GLDriverXenosCheck" "$out/gl-compose" "$out/GLDriverXenosAttach" "$out/attach-probe" "$out/screen-write" "$out/GLDriverXenosDisplay" "$out/screen-draw"; do
+for f in "$bundle/MacOS/$name" "$hbundle/MacOS/$hybrid" "$out/GLDriverXenosRefuse" "$out/gl-check" "$out/GLDriverXenosDraw" "$out/gl-draws" "$out/GLDriverXenosCheck" "$out/gl-compose" "$out/GLDriverXenosAttach" "$out/attach-probe" "$out/screen-write" "$out/GLDriverXenosDisplay" "$out/screen-draw" "$out/GLDriverXenos-ws" "$out/GLDriverXenos-pretend" "$out/pretend-program"; do
   otool -tV "$f" | grep -w -E 'stvewx|lvx|stvx|lvewx|lvsl|lvsr|mfvscr|mtvscr|vxor|vor|vand|vsplt[a-z]*|vperm|dst|dstst|dss' > "$out/altivec.txt" && { echo "AltiVec in $f"; exit 1; }
 done
 echo "no AltiVec"

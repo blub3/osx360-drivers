@@ -59,6 +59,7 @@ typedef struct {
   uint32_t limitUpdates, limitPixels;      /* 0 updates: nothing is taken */
   uint32_t done;                           /* updates flushed */
   int latched;                             /* the GPU was lost: nothing more is taken */
+  int fromScreen;                          /* the picture begins as the screen's pixels in the bounds (else black) */
   /* The update. */
   int attached, drew;
   uint32_t id, tooBig, stockFailed;

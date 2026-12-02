@@ -1,0 +1,143 @@
+/*
+ * test-gld-ws: the WindowServer build of the display glue (xenos_gld_display.c with XENOS_GLD_WINDOWSERVER, included) with
+ * stand-ins (GPU plan step 4.3, g3-0). Runs on the G5. The guard: a start of the limits file is used before anything is taken,
+ * none is taken without one; only the compositor takes; the picture begins as the screen.
+ */
+#define XENOS_GLD_LIMIT_FILE "/tmp/xenos-gld-ws-test-limit"
+#include "../src/xenos_gld_display.c"
+#include "../src/xenos_gld_state.c"
+
+int xenos_gpu_exec(const XenosDisplayLayer *l, uint32_t n, const uint32_t *b, uint32_t w, uint32_t h, uint32_t *o) { (void)l; (void)n; memcpy(o, b, w * h * 4); return XD_GPU_OK; }
+void xenos_gpu_exec_end(void) {}
+double xenos_gpu_exec_seconds[3];
+static int compositor;
+int xenos_gld_is_compositor(void) { return compositor; }
+
+static unsigned checks, failures, calls;
+static void expect(int ok, const char *what, long a, long b) {
+  checks++;
+  if (!ok && failures++ < 20) printf("FAIL: %s (%ld, %ld)\n", what, a, b);
+}
+static uint32_t stock(uint32_t plugin, uint32_t type, uint32_t p, uint32_t d, uint32_t e, uint32_t f, uint32_t g, uint32_t h) {
+  (void)plugin; (void)p; (void)d; (void)e; (void)f; (void)g; (void)h;
+  calls++;
+  return type == 0x35 ? 2 : 0x2715;
+}
+static XenosShape fakeShape;
+static int fakeQuery(void *c, uint32_t id, XenosShape *s) { (void)c; if (id != 1) return 0; *s = fakeShape; return 1; }
+static uint32_t memory[1024 + 64 * 64 + 1024];          /* the screen with other memory before and after it */
+static uint32_t *const pixels = memory + 1024;
+static XenosScreen fakeScreen = {memory + 1024, 64 * 4, 64, 64};
+static const XenosScreen *fakeScreenHook(void *c) { (void)c; return &fakeScreen; }
+static void put(const char *text) { FILE *f = fopen(XENOS_GLD_LIMIT_FILE, "w"); if (text) fputs(text, f); fclose(f); }
+static void contents(char *out) { FILE *f = fopen(XENOS_GLD_LIMIT_FILE, "r"); size_t n = f ? fread(out, 1, 99, f) : 0; out[n] = 0; if (f) fclose(f); }
+static void fresh(void) {
+  ready = 0; limitsTaken = 0; owner = 0;
+  memset(&display, 0, sizeof display);
+}
+
+int main(void) {
+  static const uint32_t parameters[3] = {0, 0, 1};
+  char text[100], logPath[64];
+  unsigned i;
+  snprintf(logPath, sizeof logPath, "/var/tmp/xenos-display.%d.log", (int)getpid());
+  unlink(XENOS_GLD_LIMIT_FILE);
+  for (i = 0; i < sizeof memory / 4; i++) memory[i] = 0xeeeeeeeeu;
+  for (i = 0; i < 64 * 64; i++) pixels[i] = 0x11000000u + i;
+  /* no file: not armed, nothing taken, nothing written */
+  fresh();
+  compositor = 1;
+  expect(xenos_gld_display_arm() == 0, "armed without a file", 0, 0);
+  expect(xenos_gld_display_attach(stock, 7, parameters, 0) == 0x2715, "taken without a file", 0, 0);
+  expect(access(XENOS_GLD_LIMIT_FILE, F_OK) != 0, "a file was made", 0, 0);
+  /* no start left */
+  fresh();
+  put("check 5 5000 0\n");
+  expect(xenos_gld_display_arm() == 0 && xenos_gld_display_attach(stock, 7, parameters, 0) == 0x2715, "armed with no start", 0, 0);
+  contents(text);
+  expect(!strcmp(text, "check 5 5000 0\n"), "the file changed", 0, 0);
+  /* a start: used once, at the first arm */
+  fresh();
+  put("check 5 5000 2\n");
+  expect(xenos_gld_display_arm() == 1, "not armed with a start", 0, 0);
+  contents(text);
+  expect(!strcmp(text, "check 5 5000 1\n"), "the start was not used", 0, 0);
+  expect(xenos_gld_display_arm() == 1, "a second arm of the same process", 0, 0);
+  contents(text);
+  expect(!strcmp(text, "check 5 5000 1\n"), "a second arm used a start", 0, 0);
+  /* not the compositor: nothing taken although armed */
+  compositor = 0;
+  expect(xenos_gld_display_attach(stock, 7, parameters, 0) == 0x2715 && ready == 2, "taken by another program", ready, 0);
+  /* the compositor: taken, with the screen's pixels in the picture */
+  ready = 0;
+  compositor = 1;
+  calls = 0;
+  fakeShape.bounds.x = 10; fakeShape.bounds.y = 20; fakeShape.bounds.w = 8; fakeShape.bounds.h = 4; fakeShape.count = 1; fakeShape.rect[0] = fakeShape.bounds; fakeShape.sequence = 3;
+  expect(prepare() == 1 && display.mode == XD_CHECK && display.limitUpdates == 5 && display.limitPixels == 5000 && display.fromScreen == 1, "the limits", display.mode, display.limitUpdates);
+  display.hooks.query = fakeQuery;
+  display.hooks.screen = fakeScreenHook;
+  expect(xenos_gld_display_attach(stock, 7, parameters, 0) == 2 && owner == 7, "taken", (long)owner, 0);
+  {
+    unsigned x, y, wrong = 0;
+    for (y = 0; y < 4; y++) for (x = 0; x < 8; x++) wrong += display.picture[y * 8 + x] != pixels[(20 + y) * 64 + 10 + x];
+    expect(wrong == 0, "the picture begins as the screen", wrong, 0);
+  }
+  fakeShape.bounds.x = -3; fakeShape.bounds.y = 62; fakeShape.bounds.w = 6; fakeShape.bounds.h = 5; fakeShape.rect[0] = fakeShape.bounds;
+  expect(xenos_gld_display_attach(stock, 7, parameters, 0) == 2, "taken at the edge", 0, 0);
+  {
+    unsigned x, y, wrong = 0;
+    for (y = 0; y < 5; y++) for (x = 0; x < 6; x++) {
+      const int sx = -3 + (int)x, sy = 62 + (int)y;
+      const uint32_t want = sx >= 0 && sy < 64 ? pixels[sy * 64 + sx] : 0;
+      wrong += display.picture[y * 6 + x] != want;
+    }
+    expect(wrong == 0, "the picture at the edge: the screen where there is one, black elsewhere", wrong, 0);
+  }
+  fakeShape.bounds.x = 60; fakeShape.bounds.y = -2; fakeShape.bounds.w = 7; fakeShape.bounds.h = 5; fakeShape.rect[0] = fakeShape.bounds;
+  expect(xenos_gld_display_attach(stock, 7, parameters, 0) == 2, "taken at the other edge", 0, 0);
+  {
+    unsigned x, y, wrong = 0;
+    for (y = 0; y < 5; y++) for (x = 0; x < 7; x++) {
+      const int sx = 60 + (int)x, sy = -2 + (int)y;
+      const uint32_t want = sx < 64 && sy >= 0 ? pixels[sy * 64 + sx] : 0;
+      wrong += display.picture[y * 7 + x] != want;
+    }
+    expect(wrong == 0, "the picture at the right and top edges", wrong, 0);
+  }
+  /* the log: bounded, and the lines are there */
+  {
+    FILE *f = fopen(logPath, "r");
+    char line[700];
+    int limitsLine = 0, attachLine = 0;
+    while (f && fgets(line, sizeof line, f)) { limitsLine += strstr(line, "display: limits: ok, mode 1, 5 updates, 5000 pixels, 2 starts were left") != NULL; attachLine += strstr(line, "display: attach (0, 0, 1)") != NULL; }
+    if (f) fclose(f);
+    expect(limitsLine == 1 && attachLine >= 2, "the log", limitsLine, attachLine);
+    logged = (2u << 20) - 10;
+    say("display: this line must not be written\n");             /* longer than the 10 bytes left */
+    say("123456789\n");                                           /* exactly the 10 bytes left */
+    say("x");
+    f = fopen(logPath, "r");
+    {
+      int last = 0, more = 0;
+      while (f && fgets(line, sizeof line, f)) { expect(strstr(line, "must not") == NULL, "the log is not bounded", 0, 0); last += !strcmp(line, "123456789\n"); more += line[0] == 'x'; }
+      expect(last == 1 && more == 0 && logged == (2u << 20), "the log's last bytes", last, more);
+    }
+    if (f) fclose(f);
+  }
+  /* a WindowServer started again (a new process) finds 1, then 0 */
+  fresh();
+  displayLog = -1; logged = 0;
+  expect(xenos_gld_display_arm() == 1, "the last start", 0, 0);
+  fresh();
+  expect(xenos_gld_display_arm() == 0, "a start after the last", 0, 0);
+  contents(text);
+  expect(!strcmp(text, "check 5 5000 0\n"), "the file at the end", 0, 0);
+  /* a wrong line */
+  fresh();
+  put("check 5 5000\n");
+  expect(xenos_gld_display_arm() == 0, "armed with a wrong line", 0, 0);
+  unlink(XENOS_GLD_LIMIT_FILE);
+  unlink(logPath);
+  printf("test-gld-ws: %s (%u checks, %u failures)\n", failures ? "FAIL" : "PASS", checks, failures);
+  return failures != 0;
+}
