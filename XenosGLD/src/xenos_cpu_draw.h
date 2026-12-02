@@ -21,11 +21,13 @@ enum {
   XCD_NOTEQUAL = 0x205, XCD_GEQUAL = 0x206, XCD_ALWAYS = 0x207
 };
 
+typedef enum { XCD_TEX_RGBA, XCD_TEX_RGB, XCD_TEX_ALPHA } XenosCpuTextureFormat;
+
 typedef struct {
-  const uint32_t *pixels;             /* ARGB words (BGRA bytes as 8_8_8_8_REV), rows of `row` words */
-  uint32_t width, height, row;
+  const void *pixels;                 /* ARGB words for RGBA and RGB, one byte per texel for ALPHA */
+  uint32_t width, height, row;         /* row stride in texels, including padding */
   uint32_t magFilter, minFilter, wrapS, wrapT;
-  int rgbOnly;                        /* RGB8 has no stored alpha, even with a BGRA source */
+  XenosCpuTextureFormat format;
 } XenosCpuTexture;
 
 typedef struct {

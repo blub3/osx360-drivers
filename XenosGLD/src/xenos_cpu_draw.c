@@ -45,7 +45,8 @@ XenosCpuReason xenos_cpu_check(const XenosCpuState *s, uint32_t count) {
   for (u = 0; u < XCD_UNITS; u++) {
     const XenosCpuUnit *n = &s->unit[u];
     if (!n->enabled) continue;
-    if (!n->texture.pixels || n->texture.width == 0 || n->texture.height == 0 || n->texture.row < n->texture.width || n->texture.width > 16384 || n->texture.height > 16384)
+    if (!n->texture.pixels || (unsigned)n->texture.format > XCD_TEX_ALPHA || n->texture.width == 0 || n->texture.height == 0 ||
+        n->texture.row < n->texture.width || n->texture.width > 16384 || n->texture.height > 16384)
       return XCD_BAD_TEXTURE;
     if ((n->texture.magFilter != XCD_NEAREST && n->texture.magFilter != XCD_LINEAR) || (n->texture.minFilter != XCD_NEAREST && n->texture.minFilter != XCD_LINEAR)) return XCD_FILTER;
     if ((n->texture.wrapS != XCD_CLAMP && n->texture.wrapS != XCD_CLAMP_TO_EDGE && n->texture.wrapS != XCD_CLAMP_TO_BORDER) ||
@@ -71,9 +72,14 @@ static double clamp01(double v) { return v < 0 ? 0 : v > 1 ? 1 : v; }
 
 static void texel(const XenosCpuTexture *t, int64_t x, int64_t y, double out[4]) {
   /* outside the texture (only with CLAMP and CLAMP_TO_BORDER): the border colour, which is (0, 0, 0, 0) */
-  uint32_t w;
   if (x < 0 || y < 0 || x >= (int64_t)t->width || y >= (int64_t)t->height) { out[0] = out[1] = out[2] = out[3] = 0; return; }
-  w = t->pixels[(uint32_t)y * t->row + (uint32_t)x];
+  const uint32_t index = (uint32_t)y * t->row + (uint32_t)x;
+  if (t->format == XCD_TEX_ALPHA) {
+    out[0] = out[1] = out[2] = 0;
+    out[3] = ((const uint8_t *)t->pixels)[index] / 255.0;
+    return;
+  }
+  const uint32_t w = ((const uint32_t *)t->pixels)[index];
   out[0] = (w >> 16 & 255) / 255.0;
   out[1] = (w >> 8 & 255) / 255.0;
   out[2] = (w & 255) / 255.0;
@@ -118,7 +124,7 @@ static void sample(const XenosCpuTexture *t, double s, double tt, int linear, do
     for (k = 0; k < 4; k++) out[k] = (1 - a) * (1 - b) * c00[k] + a * (1 - b) * c10[k] + (1 - a) * b * c01[k] + a * b * c11[k];
   }
   /* The texture source alpha of RGB is 1, including samples that use a border colour. */
-  if (t->rgbOnly) out[3] = 1;
+  if (t->format == XCD_TEX_RGB) out[3] = 1;
 }
 
 static double factor(uint32_t f, double srcAlpha) {
@@ -231,11 +237,16 @@ static uint32_t triangle(const XenosCpuTarget *target, const XenosCpuState *s, c
         const XenosCpuUnit *n = &s->unit[u];
         double next[4];
         if (!n->enabled) continue;
-        if (n->mode == XCD_REPLACE) {
-          memcpy(next, tex[u], sizeof next);
-          if (n->texture.rgbOnly) next[3] = prev[3];
-        } else if (n->mode == XCD_MODULATE) { for (k = 0; k < 4; k++) next[k] = prev[k] * tex[u][k]; }
-        else {
+        if (n->mode != XCD_COMBINE) {
+          if (n->mode == XCD_REPLACE) {
+            memcpy(next, tex[u], sizeof next);
+            if (n->texture.format == XCD_TEX_RGB) next[3] = prev[3];
+          } else {
+            for (k = 0; k < 4; k++) next[k] = prev[k] * tex[u][k];
+          }
+          /* An alpha-only texture leaves the fragment RGB alone in REPLACE and MODULATE. */
+          if (n->texture.format == XCD_TEX_ALPHA) memcpy(next, prev, 3 * sizeof next[0]);
+        } else {
           const double *source[2][3];
           int part;
           for (part = 0; part < 2; part++)

@@ -68,7 +68,7 @@ static void rectangle(XenosCpuVertex v[4], double x0, double y0, double x1, doub
 static double c01(double v) { return v < 0 ? 0 : v > 1 ? 1 : v; }
 static void refTexel(const XenosCpuTexture *t, long x, long y, double o[4]) {
   if (x < 0 || y < 0 || x >= (long)t->width || y >= (long)t->height) { o[0] = o[1] = o[2] = o[3] = 0; return; }
-  const uint32_t w = t->pixels[y * t->row + x];
+  const uint32_t w = ((const uint32_t *)t->pixels)[y * t->row + x];
   o[0] = ((w >> 16) & 255) / 255.0; o[1] = ((w >> 8) & 255) / 255.0; o[2] = (w & 255) / 255.0; o[3] = (w >> 24) / 255.0;
 }
 static void refAxis(double c, unsigned size, unsigned wrap, int linear, long *i0, long *i1, double *f) {
@@ -415,7 +415,7 @@ static void rgb8(void) {
   texture->width = texture->height = 2;
   texture->row = 3;
   texture->wrapS = texture->wrapT = XCD_CLAMP_TO_BORDER;
-  texture->rgbOnly = 1;
+  texture->format = XCD_TEX_RGB;
   setA(&s.unit[0], XCD_TEXTURE);
   for (unsigned i = 0; i < sizeof cases / sizeof cases[0]; i++) {
     s.unit[0].mode = cases[i].mode;
@@ -424,11 +424,52 @@ static void rgb8(void) {
     const uint32_t written = xenos_cpu_draw(&target, &s, v, 4, 3);
     expect(written == 1 && pixel == cases[i].want, "RGB8 texture colour and alpha", (long)pixel, (long)cases[i].want);
   }
-  texture->rgbOnly = 0;
+  texture->format = XCD_TEX_RGBA;
   s.unit[0].mode = XCD_REPLACE;
   rectangle(v, 0, 0, 1, 1, 0.5, 1.5, 0.5, 1.5, color);
   const uint32_t written = xenos_cpu_draw(&target, &s, v, 4, 3);
   expect(written == 1 && pixel == pixels[3], "RGBA8 REPLACE still uses texture alpha", (long)pixel, (long)pixels[3]);
+}
+
+static void alphaTexture(void) {
+  static const uint8_t pixels[10] = {64, 192, 252, 253, 254, 128, 255, 252, 253, 254};
+  static const struct { uint32_t mode, filter; double s, t; uint32_t want; } cases[] = {
+    { XCD_REPLACE, XCD_NEAREST, 1.5, 1.5, 0xff204080u },       /* second row with padding */
+    { XCD_MODULATE, XCD_NEAREST, 1.5, 0.5, 0x60204080u },      /* multiply alpha, preserve RGB */
+    { XCD_COMBINE, XCD_LINEAR, 1.0, 0.5, 0x40000000u },        /* texture source has zero RGB */
+    { XCD_COMBINE, XCD_LINEAR, 0.25, 0.5, 0x18000000u },       /* filter with zero-alpha border */
+    { XCD_REPLACE, XCD_NEAREST, -0.5, 0.5, 0x00204080u }       /* only border colour */
+  };
+  const double color[4] = {32 / 255.0, 64 / 255.0, 128 / 255.0, 0.5};
+  const double black[4] = {0, 0, 0, 1};
+  XenosCpuState s;
+  XenosCpuVertex v[4];
+  uint32_t pixel = 0;
+  const XenosCpuTarget target = {&pixel, 1, 1};
+  plain(&s);
+  s.unit[0].enabled = 1;
+  XenosCpuTexture *texture = &s.unit[0].texture;
+  texture->pixels = pixels;
+  texture->width = texture->height = 2;
+  texture->row = 5;
+  texture->wrapS = texture->wrapT = XCD_CLAMP_TO_BORDER;
+  texture->format = XCD_TEX_ALPHA;
+  setA(&s.unit[0], XCD_TEXTURE);
+  for (unsigned i = 0; i < sizeof cases / sizeof cases[0]; i++) {
+    s.unit[0].mode = cases[i].mode;
+    texture->magFilter = texture->minFilter = cases[i].filter;
+    rectangle(v, 0, 0, 1, 1, cases[i].s, cases[i].t, cases[i].s, cases[i].t, color);
+    const uint32_t written = xenos_cpu_draw(&target, &s, v, 4, 3);
+    expect(written == 1 && pixel == cases[i].want, "alpha texture colour and alpha", (long)pixel, (long)cases[i].want);
+  }
+  s.unit[0].mode = XCD_MODULATE;
+  s.blend = 1;
+  s.srcRGB = s.srcAlpha = XCD_ONE;
+  s.dstRGB = s.dstAlpha = XCD_ONE_MINUS_SRC_ALPHA;
+  pixel = 0xffc08040u;
+  rectangle(v, 0, 0, 1, 1, 0.5, 1.5, 0.5, 1.5, black);
+  const uint32_t written = xenos_cpu_draw(&target, &s, v, 4, 3);
+  expect(written == 1 && pixel == 0xff604020u, "alpha texture shadow blended over the destination", (long)pixel, 0xff604020u);
 }
 
 static void refusals(void) {
@@ -437,7 +478,8 @@ static void refusals(void) {
   const double c[4] = {1, 1, 1, 1};
   rectangle(v, 1, 1, 9, 9, 0, 0, 8, 8, c);
   struct { int which; XenosCpuReason want; } cases[] = {{0, XCD_COUNT}, {1, XCD_COUNT}, {2, XCD_MODE}, {3, XCD_MODE}, {4, XCD_SOURCE}, {5, XCD_OPERAND}, {6, XCD_OPERAND},
-    {7, XCD_FACTOR}, {8, XCD_FILTER}, {9, XCD_WRAP}, {10, XCD_BAD_TEXTURE}, {11, XCD_BAD_TEXTURE}, {12, XCD_FUNCTION}, {13, XCD_SOURCE}, {14, XCD_MODE}, {15, XCD_BAD_TEXTURE}};
+    {7, XCD_FACTOR}, {8, XCD_FILTER}, {9, XCD_WRAP}, {10, XCD_BAD_TEXTURE}, {11, XCD_BAD_TEXTURE}, {12, XCD_FUNCTION}, {13, XCD_SOURCE}, {14, XCD_MODE},
+    {15, XCD_BAD_TEXTURE}, {16, XCD_BAD_TEXTURE}};
   for (unsigned i = 0; i < sizeof cases / sizeof *cases; i++) {
     plain(&s);
     s.unit[0].enabled = 1;
@@ -460,6 +502,7 @@ static void refusals(void) {
       case 13: s.unit[0].sourceAlpha[0] = 0x1234; break;
       case 14: s.unit[0].scaleRGB = 3; break;
       case 15: s.unit[0].texture.width = 16385; s.unit[0].texture.row = 16385; break;
+      case 16: s.unit[0].texture.format = (XenosCpuTextureFormat)3; break;
     }
     for (int k = 0; k < W * H; k++) picture[k] = 7;
     expect(xenos_cpu_check(&s, count) == cases[i].want, xenos_cpu_name(xenos_cpu_check(&s, count)), cases[i].which, cases[i].want);
@@ -484,6 +527,7 @@ int main(int argc, char **argv) {
   refusals();
   edges();
   rgb8();
+  alphaTexture();
   againstLibxenos(rounds);
   againstReference(rounds);
   coverage(rounds);
