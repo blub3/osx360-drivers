@@ -33,6 +33,7 @@ gcc $sdk -bundle -Wl,-exported_symbols_list,"$src/exports.txt" -o "$out/GLDriver
 $cc -c -o "$out/draw.o" "$src/src/xenos_gld_draw.c"
 gcc $sdk -bundle -Wl,-exported_symbols_list,"$src/exports.txt" -o "$out/GLDriverXenosDraw" "$out/stubs.o" "$out/dlog.o" "$out/draw.o"
 gcc $sdk -std=gnu99 -Wall -Wextra -framework OpenGL -o "$out/gl-draws" "$1/tools/gpu/gl-draws.c"
+gcc $sdk -std=gnu99 -Wall -Wextra -framework OpenGL -o "$out/gl-units" "$1/tools/gpu/gl-units.c"
 
 # The checking build (g1d): the same renderer, the drawings collected, compared with what the GPU draws.
 check="$out/check"; mkdir -p "$check"

@@ -69,6 +69,7 @@ States: `open`, `in progress`, `done`, `failed`, `skipped`. "By" is Claude or Ch
 
 Newest first.
 
+- 2026-12-02, Claude: step 4.3, G3 "GPU alone", **r3a done** (the owner's "Yes, r3a and r3b"; `gl-units` `fff2cc3c…`, the measuring build `GLDriverXenosDraw` `02549039…` now also records the containers of units 0 to 2 from GLEngine's state; on the Xbox through `GL_RESOURCES`, no WindowServer). **Against its criteria: every new field confirmed by two or more drawings with different values; the same text in two runs (64 drawings each); the same analysis of both recordings; no crash (the three-unit set and the unit-1 set ran on `GLRendererFloat` without trouble).** The fields are in `docs/gpu-tiger-gl-stack.md` ("More of the state, measured"). **Left open:** the minification filter is at two places that never differed; `+4a` is taken. The recordings are kept in `osx360/gpu-work/r3a`, outside the repository.
 - 2026-12-02, Claude: step 4.3, G3 "GPU alone", **r3 planned: the CPU path** (the owner's "Yes, plan r3"). **Planning only; nothing built or run, only read** (the GL calls of `CGXGLAccelCompositeLayer_` again, in order).
   - **What the compositor's drawing function does, in order (constants as GL names):** scissor on; blending (ONE, ONE_MINUS_SRC_ALPHA); colour mask all; `glColor4ub` with the layer's values; then one of four set-ups:
     - **set A** on unit 0: `COMBINE`, RGB and alpha `MODULATE`, source 0 `PREVIOUS`, source 1 `TEXTURE` (alpha: `TEXTURE` or another source, set per layer), operands colour and alpha (as measured in g1a);

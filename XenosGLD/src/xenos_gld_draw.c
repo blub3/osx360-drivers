@@ -123,13 +123,15 @@ static uint32_t drawn(uint32_t slot, const uint32_t *args) {
     container[k] = texture[k] ? word(texture[k]) : 0;
   }
   count = pointers ? (args[2] < 16 ? args[2] : 16) : 0;
-  record(1, slot, args, 6 + (vertices ? 1 : 0) + count);
+  record(1, slot, args, 9 + (vertices ? 1 : 0) + count);
   block("ctx ", args[0], kContextBytes);
   block("stat", state, kStateBytes);
   for (k = 0; k < 2; k++) {
     block(k ? "ptx1" : "ptx0", texture[k], 0xb2c);
     block(k ? "con1" : "con0", container[k] ? container[k] - 0x34 : 0, 0x800);
   }
+  for (k = 0; k < 3; k++)                /* GLEngine's containers of units 0 to 2, from its state (step 4.3, r3a) */
+    block(k == 0 ? "cs0 " : k == 1 ? "cs1 " : "cs2 ", state ? word(state + 0x4dfc + k * 0x14) : 0, 0x800);
   for (k = 0; k < count; k++)
     block("vert", word(pointers + k * 4), kVertexBytes);
   if (vertices)
