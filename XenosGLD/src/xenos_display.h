@@ -18,14 +18,14 @@ typedef enum { XD_REFUSE = 0, XD_CHECK = 1, XD_SHOW = 2 } XenosDisplayMode;
 
 /* Why an attach was refused. Every reason has a name. */
 typedef enum {
-  XD_TAKEN = 0, XD_MODE, XD_LIMIT, XD_PIXELS, XD_QUERY, XD_SCREEN, XD_OFFSCREEN, XD_LATCHED, XD_MEMORY, XD_STOCK, XD_ATTACH_REASONS
+  XD_TAKEN = 0, XD_MODE, XD_LIMIT, XD_PIXELS, XD_QUERY, XD_SCREEN, XD_OFFSCREEN, XD_LATCHED, XD_MEMORY, XD_STOCK, XD_GAVE_UP, XD_ATTACH_REASONS
 } XenosAttachReason;
 /* What was shown at the flush and why. */
 typedef enum {
   XD_SHOWN_NOTHING = 0, XD_SHOWN_SOFTWARE, XD_SHOWN_GPU
 } XenosShown;
 typedef enum {
-  XD_WHY_OK = 0, XD_WHY_NO_DRAWING, XD_WHY_QUERY, XD_WHY_CHANGED, XD_WHY_COMPOSE, XD_WHY_GPU_REFUSED, XD_WHY_GPU_LOST, XD_WHY_CHECK, XD_WHY_REASONS
+  XD_WHY_OK = 0, XD_WHY_NO_DRAWING, XD_WHY_QUERY, XD_WHY_CHANGED, XD_WHY_COMPOSE, XD_WHY_GPU_REFUSED, XD_WHY_GPU_LOST, XD_WHY_CHECK, XD_WHY_GAVE_UP, XD_WHY_REASONS
 } XenosShownWhy;
 const char *xenos_attach_name(XenosAttachReason reason);
 const char *xenos_why_name(XenosShownWhy why);
@@ -59,6 +59,8 @@ typedef struct {
   uint32_t limitUpdates, limitPixels;      /* 0 updates: nothing is taken */
   uint32_t done;                           /* updates flushed */
   int latched;                             /* the GPU was lost: nothing more is taken */
+  int broken;                              /* this update had a drawing nobody here can draw (GPU alone) */
+  int givenUp;                             /* then nothing more is taken */
   int fromScreen;                          /* the picture begins as the screen's pixels in the bounds (else black) */
   /* The update. */
   int attached, drew;
@@ -88,6 +90,8 @@ void xenos_display_draw(XenosDisplay *d, uint32_t slot, const XenosGLDVertex *v,
                         const XenosGLDTexture *t);
 /* Like it, for a drawing that is not even looked at (slot not collected, too many vertices). */
 void xenos_display_refuse(XenosDisplay *d, uint32_t slot);
+/* GPU alone: a drawing of this update cannot be drawn; nothing of it is shown, and nothing more is taken. */
+void xenos_display_give_up(XenosDisplay *d);
 /* The end of the update (the software renderer has drawn everything). */
 XenosShown xenos_display_flush(XenosDisplay *d, XenosShownWhy *why);
 #endif

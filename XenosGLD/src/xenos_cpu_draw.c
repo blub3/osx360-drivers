@@ -7,7 +7,7 @@
 
 const char *xenos_cpu_name(XenosCpuReason reason) {
   static const char *names[XCD_REASONS] = {"ok", "number of vertices", "texture environment", "combiner source", "combiner operand", "blend factor", "filter", "wrap mode",
-                                           "texture", "alpha function"};
+                                           "texture", "alpha function", "a test, fog, logic operation or polygon mode"};
   return (unsigned)reason < XCD_REASONS ? names[reason] : "?";
 }
 

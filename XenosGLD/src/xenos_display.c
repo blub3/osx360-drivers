@@ -12,12 +12,12 @@
 
 const char *xenos_attach_name(XenosAttachReason reason) {
   static const char *names[XD_ATTACH_REASONS] = {"taken", "mode", "limit of updates", "too many pixels", "no shape", "no screen", "off the screen",
-                                                 "the GPU was lost before", "no memory", "the stock renderer refused"};
+                                                 "the GPU was lost before", "no memory", "the stock renderer refused", "given up before"};
   return (unsigned)reason < XD_ATTACH_REASONS ? names[reason] : "?";
 }
 
 const char *xenos_why_name(XenosShownWhy why) {
-  static const char *names[XD_WHY_REASONS] = {"ok", "no drawing", "the shape is gone", "the shape has changed", "not understood", "the GPU refused", "the GPU was lost", "check mode"};
+  static const char *names[XD_WHY_REASONS] = {"ok", "no drawing", "the shape is gone", "the shape has changed", "not understood", "the GPU refused", "the GPU was lost", "check mode", "given up: a drawing nobody here can draw"};
   return (unsigned)why < XD_WHY_REASONS ? names[why] : "?";
 }
 
@@ -74,6 +74,7 @@ static XenosAttachReason decideAttach(XenosDisplay *d, uint32_t id) {
   uint64_t pixels;
   if (d->mode == XD_REFUSE) return XD_MODE;
   if (d->latched) return XD_LATCHED;
+  if (d->givenUp) return XD_GAVE_UP;
   if (d->done >= d->limitUpdates) return XD_LIMIT;
   if (!d->hooks.query(d->hooks.context, id, &d->shape)) return XD_QUERY;
   if (b->w < 1 || b->h < 1) return XD_QUERY;
@@ -89,7 +90,7 @@ static XenosAttachReason decideAttach(XenosDisplay *d, uint32_t id) {
 XenosAttachReason xenos_display_attach(XenosDisplay *d, uint32_t id) {
   XenosAttachReason reason;
   dropLayers(d);
-  d->attached = d->drew = 0;
+  d->attached = d->drew = d->broken = 0;
   reason = decideAttach(d, id);
   d->counts.attach[reason]++;
   d->counts.updates++;
@@ -157,6 +158,12 @@ void xenos_display_draw(XenosDisplay *d, uint32_t slot, const XenosGLDVertex *v,
   }
 }
 
+void xenos_display_give_up(XenosDisplay *d) {
+  if (!d->attached) return;
+  firstDrawing(d);
+  d->broken = 1;
+}
+
 void xenos_display_refuse(XenosDisplay *d, uint32_t slot) {
   if (!d->attached) return;
   firstDrawing(d);
@@ -198,6 +205,7 @@ static XenosShown decideFlush(XenosDisplay *d, XenosShownWhy *why, const uint32_
   int gpu;
   *show = NULL;
   if (!d->drew) { *why = XD_WHY_NO_DRAWING; return XD_SHOWN_NOTHING; }
+  if (d->broken) { d->givenUp = 1; *why = XD_WHY_GAVE_UP; return XD_SHOWN_NOTHING; }
   /* The shape must still be the one that was attached. */
   if (!d->hooks.query(d->hooks.context, d->id, &now)) { *why = XD_WHY_QUERY; return XD_SHOWN_NOTHING; }
   if (now.sequence != d->shape.sequence) { *why = XD_WHY_CHANGED; return XD_SHOWN_NOTHING; }

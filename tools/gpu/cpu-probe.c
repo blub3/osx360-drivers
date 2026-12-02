@@ -1,0 +1,276 @@
+/*
+ * cpu-probe.c
+ * GPU plan step 4.3, r3c and r3d: the CPU path of "GPU alone" inside the GLD (GLDriverXenos-alone on GLDriver, through
+ * GL_RESOURCES) against GLRendererFloat in the same program. Random updates of the compositor's kinds: fills, textures 1:1
+ * and scaled, nearest and linear, CoreGraphics' four combiner set-ups, the constant colour, blending, alpha test, scissor,
+ * colours per vertex, now and then corners off the pixel grid. Everything in memory; the "screen" is a buffer here.
+ *   cpu-probe compare UPDATES SEED    r3c: every pixel within its limit (see below)
+ *   cpu-probe refuse KIND             r3d: KIND decal, pixels, program: the update is given up, the next attach refused
+ * The limit of a pixel: 0 under an opaque nearest 1:1 layer; 1 under an opaque scaled, filtered or several-unit layer; each
+ * blended layer adds 1 (a faded or scaled one 2) to what is below it.
+ */
+#include <OpenGL/CGLCurrent.h>
+#include <OpenGL/OpenGL.h>
+#include <OpenGL/gl.h>
+#include <OpenGL/glext.h>
+#include <stdint.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <unistd.h>
+
+enum { SW = 300, SH = 200, TEXTURES = 3, MAXW = 150, MAXH = 110 };
+static uint32_t screen[SW * SH], ref[MAXW * MAXH], own[MAXW * MAXH];
+static uint32_t random32;
+static GLuint texture[2][TEXTURES];
+static uint32_t *image[TEXTURES];
+static const int sizes[TEXTURES][3] = {{120, 90, 120}, {64, 64, 64}, {100, 50, 128}};
+static unsigned errors;
+
+static uint32_t pick(uint32_t limit) { random32 = random32 * 1664525u + 1013904223u; return (random32 >> 8) % limit; }
+static void check(const char *what, int which) {
+  GLenum e = glGetError();
+  if (e) { errors++; if (errors < 20) printf("GL error 0x%x at %s (%s)\n", (unsigned)e, what, which ? "reference" : "ours"); }
+}
+
+static CGLContextObj context(GLint renderer) {
+  CGLPixelFormatAttribute list[] = {kCGLPFAOffScreen, kCGLPFAColorSize, 32, kCGLPFAAlphaSize, 8, kCGLPFARendererID, (CGLPixelFormatAttribute)renderer, 0};
+  CGLPixelFormatObj format = NULL;
+  CGLContextObj c = NULL;
+  long count = 0;
+  if (CGLChoosePixelFormat(list, &format, &count) || !format || CGLCreateContext(format, NULL, &c)) return NULL;
+  CGLDestroyPixelFormat(format);
+  return c;
+}
+
+static void setup(CGLContextObj c, int which) {
+  int i;
+  CGLSetCurrentContext(c);
+  glDisable(GL_DITHER);
+  glGenTextures(TEXTURES, texture[which]);
+  for (i = 0; i < TEXTURES; i++) {
+    glBindTexture(GL_TEXTURE_RECTANGLE_EXT, texture[which][i]);
+    glPixelStorei(GL_UNPACK_CLIENT_STORAGE_APPLE, i != 1);
+    glTexParameteri(GL_TEXTURE_RECTANGLE_EXT, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+    glTexParameteri(GL_TEXTURE_RECTANGLE_EXT, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+    glPixelStorei(GL_UNPACK_ROW_LENGTH, sizes[i][2]);
+    glTexImage2D(GL_TEXTURE_RECTANGLE_EXT, 0, GL_RGBA8, sizes[i][0], sizes[i][1], 0, GL_BGRA, GL_UNSIGNED_INT_8_8_8_8_REV, image[i]);
+    glPixelStorei(GL_UNPACK_ROW_LENGTH, 0);
+    check("texture", which);
+  }
+  glPixelStorei(GL_UNPACK_CLIENT_STORAGE_APPLE, 0);
+}
+
+typedef struct {
+  int kind;                            /* 0 fill, 1 set A, 2 set A with the constant alpha, 3 the unit-1 set, 4 the three-unit set, 5 MODULATE */
+  int t, t1, t2, blend, src, linear, scaled, alphaTest, scissor, smooth, fraction;
+  float x, y, w, h, s, u, sw, sh;      /* position and size; texture position and size (sw x sh texels over w x h pixels) */
+  unsigned c[4][4], k[4], ref;         /* colours of the corners, constant colour, alpha reference */
+  int sx, sy, sxw, syh;
+} Layer;
+
+static void env(GLenum n, GLint v) { glTexEnvi(GL_TEXTURE_ENV, n, v); }
+static void setA(GLint alphaSource) {
+  env(GL_TEXTURE_ENV_MODE, GL_COMBINE); env(GL_COMBINE_RGB, GL_MODULATE); env(GL_COMBINE_ALPHA, GL_MODULATE);
+  env(GL_SOURCE0_RGB, GL_PREVIOUS); env(GL_SOURCE0_ALPHA, GL_PREVIOUS); env(GL_SOURCE1_RGB, GL_TEXTURE); env(GL_SOURCE1_ALPHA, alphaSource);
+  env(GL_OPERAND0_RGB, GL_SRC_COLOR); env(GL_OPERAND0_ALPHA, GL_SRC_ALPHA); env(GL_OPERAND1_RGB, GL_SRC_COLOR); env(GL_OPERAND1_ALPHA, GL_SRC_ALPHA);
+}
+static void bindUnit(GLenum unit, int which, int t, int linear) {
+  glActiveTexture(unit);
+  glEnable(GL_TEXTURE_RECTANGLE_EXT);
+  glBindTexture(GL_TEXTURE_RECTANGLE_EXT, texture[which][t]);
+  glTexParameteri(GL_TEXTURE_RECTANGLE_EXT, GL_TEXTURE_MIN_FILTER, linear ? GL_LINEAR : GL_NEAREST);
+  glTexParameteri(GL_TEXTURE_RECTANGLE_EXT, GL_TEXTURE_MAG_FILTER, linear ? GL_LINEAR : GL_NEAREST);
+}
+static void unitOff(GLenum unit) { glActiveTexture(unit); glDisable(GL_TEXTURE_RECTANGLE_EXT); glTexEnvi(GL_TEXTURE_ENV, GL_TEXTURE_ENV_MODE, GL_MODULATE); }
+
+static void draw(const Layer *l, int which, const char *extra) {
+  static const float ones[4] = {0, 1, 1, 0}, downs[4] = {0, 0, 1, 1};
+  const GLfloat k[4] = {l->k[0] / 255.0f, l->k[1] / 255.0f, l->k[2] / 255.0f, l->k[3] / 255.0f};
+  int i;
+  if (l->scissor) { glEnable(GL_SCISSOR_TEST); glScissor(l->sx, l->sy, l->sxw, l->syh); } else glDisable(GL_SCISSOR_TEST);
+  if (l->blend) { glEnable(GL_BLEND); glBlendFunc(l->src ? GL_SRC_ALPHA : GL_ONE, GL_ONE_MINUS_SRC_ALPHA); } else glDisable(GL_BLEND);
+  if (l->alphaTest) { glEnable(GL_ALPHA_TEST); glAlphaFunc(GL_GREATER, l->ref / 255.0f); } else glDisable(GL_ALPHA_TEST);
+  unitOff(GL_TEXTURE2); unitOff(GL_TEXTURE1); unitOff(GL_TEXTURE0);
+  if (l->kind != 0) bindUnit(GL_TEXTURE0, which, l->t, l->linear);
+  if (l->kind == 1 || l->kind == 4) setA(GL_TEXTURE);
+  if (l->kind == 2) { setA(GL_CONSTANT); glTexEnvfv(GL_TEXTURE_ENV, GL_TEXTURE_ENV_COLOR, k); }
+  if (l->kind == 3) {
+    bindUnit(GL_TEXTURE1, which, l->t1, l->linear);
+    env(GL_TEXTURE_ENV_MODE, GL_COMBINE); env(GL_COMBINE_RGB, GL_MODULATE); env(GL_COMBINE_ALPHA, GL_MODULATE);
+    env(GL_SOURCE0_RGB, GL_CONSTANT); env(GL_SOURCE0_ALPHA, GL_CONSTANT); env(GL_SOURCE1_RGB, GL_CONSTANT); env(GL_SOURCE1_ALPHA, GL_CONSTANT);
+    env(GL_OPERAND0_RGB, GL_SRC_COLOR); env(GL_OPERAND0_ALPHA, GL_SRC_ALPHA); env(GL_OPERAND1_RGB, GL_SRC_ALPHA); env(GL_OPERAND1_ALPHA, GL_SRC_ALPHA);
+    glTexEnvfv(GL_TEXTURE_ENV, GL_TEXTURE_ENV_COLOR, k);
+  }
+  if (l->kind == 4) {
+    bindUnit(GL_TEXTURE1, which, l->t1, l->linear);
+    env(GL_TEXTURE_ENV_MODE, GL_COMBINE); env(GL_COMBINE_RGB, GL_SUBTRACT); env(GL_COMBINE_ALPHA, GL_REPLACE);
+    env(GL_SOURCE0_RGB, GL_TEXTURE); env(GL_SOURCE0_ALPHA, GL_PREVIOUS); env(GL_SOURCE1_RGB, GL_PREVIOUS); env(GL_SOURCE1_ALPHA, GL_PREVIOUS);
+    env(GL_OPERAND0_RGB, GL_SRC_COLOR); env(GL_OPERAND0_ALPHA, GL_SRC_ALPHA); env(GL_OPERAND1_RGB, GL_SRC_COLOR); env(GL_OPERAND1_ALPHA, GL_SRC_ALPHA);
+    bindUnit(GL_TEXTURE2, which, l->t2, l->linear);
+    env(GL_TEXTURE_ENV_MODE, GL_COMBINE); env(GL_COMBINE_RGB, GL_MODULATE); env(GL_COMBINE_ALPHA, GL_MODULATE);
+    env(GL_SOURCE0_RGB, GL_PREVIOUS); env(GL_SOURCE0_ALPHA, GL_PREVIOUS); env(GL_SOURCE1_RGB, GL_PRIMARY_COLOR); env(GL_SOURCE1_ALPHA, GL_PRIMARY_COLOR);
+    env(GL_OPERAND0_RGB, GL_SRC_COLOR); env(GL_OPERAND0_ALPHA, GL_SRC_ALPHA); env(GL_OPERAND1_RGB, GL_SRC_COLOR); env(GL_OPERAND1_ALPHA, GL_SRC_ALPHA);
+  }
+  glActiveTexture(GL_TEXTURE0);
+  if (l->kind == 5) env(GL_TEXTURE_ENV_MODE, GL_MODULATE);
+  if (extra && !strcmp(extra, "decal")) env(GL_TEXTURE_ENV_MODE, GL_DECAL);
+  check("state", which);
+  glBegin(GL_QUADS);
+  for (i = 0; i < 4; i++) {
+    glColor4ub((GLubyte)l->c[i][0], (GLubyte)l->c[i][1], (GLubyte)l->c[i][2], (GLubyte)l->c[i][3]);
+    glTexCoord2f(l->s + ones[i] * l->sw, l->u + downs[i] * l->sh);
+    glMultiTexCoord2f(GL_TEXTURE1, l->s * 0.5f + 1 + ones[i] * l->sw, l->u * 0.5f + 1 + downs[i] * l->sh);
+    glMultiTexCoord2f(GL_TEXTURE2, 2 + ones[i] * l->sw, 3 + downs[i] * l->sh);
+    glVertex2f(l->x + ones[i] * l->w, l->y + downs[i] * l->h);
+  }
+  glEnd();
+  check("drawing", which);
+}
+
+static void makeLayer(Layer *l, int w, int h, int first) {
+  int i, k;
+  memset(l, 0, sizeof *l);
+  l->kind = first ? 0 : (int)pick(6);
+  l->t = (int)pick(TEXTURES); l->t1 = (int)pick(TEXTURES); l->t2 = (int)pick(TEXTURES);
+  l->w = first ? (float)w : (float)(1 + pick((uint32_t)w)); l->h = first ? (float)h : (float)(1 + pick((uint32_t)h));
+  l->x = first ? 0 : (float)pick((uint32_t)w) - 8; l->y = first ? 0 : (float)pick((uint32_t)h) - 8;
+  l->fraction = !first && pick(5) == 0;
+  if (l->fraction) { l->x += 0.125f + 0.25f * (float)pick(3); l->y += 0.375f; l->w += 0.25f; }
+  l->scaled = !first && l->kind && pick(3) == 0;
+  l->linear = l->kind && pick(2);
+  l->sw = l->w * (l->scaled ? (0.25f + 0.25f * (float)pick(12)) : 1); l->sh = l->h * (l->scaled ? (0.25f + 0.25f * (float)pick(12)) : 1);
+  l->s = (float)pick(30); l->u = (float)pick(20);
+  l->smooth = !first && pick(4) == 0;
+  for (k = 0; k < 4; k++) l->c[0][k] = first ? 255 : pick(256);
+  if (l->kind == 0 && !first && pick(2)) l->c[0][3] = 255;
+  if (l->kind && pick(3)) l->c[0][0] = l->c[0][1] = l->c[0][2] = l->c[0][3] = pick(2) ? 255 : pick(256);
+  for (i = 1; i < 4; i++) for (k = 0; k < 4; k++) l->c[i][k] = l->smooth ? pick(256) : l->c[0][k];
+  for (k = 0; k < 4; k++) l->k[k] = pick(256);
+  l->blend = !first && pick(3) != 0;
+  l->src = l->blend && !l->kind && pick(2);
+  l->alphaTest = !first && pick(6) == 0; l->ref = pick(256);
+  l->scissor = !first && pick(4) == 0; l->sx = (int)pick((uint32_t)w); l->sy = (int)pick((uint32_t)h); l->sxw = (int)pick((uint32_t)w); l->syh = (int)pick((uint32_t)h);
+}
+
+/* the limit of a layer for a pixel it covers (see the top) */
+static unsigned layerLimit(const Layer *l, unsigned below) {
+  const int simple = (l->kind == 0 || l->kind == 1 || l->kind == 5) && !l->scaled && !l->linear && !l->smooth && !l->fraction;
+  const int faded = l->kind && l->c[0][3] != 255;
+  if (!l->blend) return simple ? 0 + (faded ? 1 : 0) : 1;
+  return below + 1 + (faded ? 1 : 0) + (simple ? 0 : 1);
+}
+
+static int update(CGLContextObj ours, CGLContextObj reference, unsigned n, const char *refuseKind, unsigned *worst, unsigned *beyond, unsigned long *compared) {
+  const int w = 16 + (int)pick(MAXW - 16), h = 16 + (int)pick(MAXH - 16), x = (int)pick((uint32_t)(SW - w)), y = (int)pick((uint32_t)(SH - h));
+  int layers = 1 + (int)pick(5);
+  Layer list[6];
+  char text[128];
+  int k, j;
+  CGLError e;
+  for (k = 0; k < layers; k++) makeLayer(&list[k], w, h, k == 0);
+  if (getenv("CPU_PROBE_SHOW") && (unsigned)atoi(getenv("CPU_PROBE_SHOW")) == n)    /* for diagnosis: the layers of one update */
+    for (k = 0; k < layers; k++) {
+      const Layer *l = &list[k];
+      printf("update %u layer %d: kind %d t %d t1 %d t2 %d at %.3f,%.3f %.3fx%.3f texels %.2f,%.2f %.2fx%.2f blend %d src %d linear %d scaled %d smooth %d alpha test %d ref %u scissor %d (%d,%d %dx%d) colour %u %u %u %u constant %u %u %u %u\n",
+             n, k, l->kind, l->t, l->t1, l->t2, l->x, l->y, l->w, l->h, l->s, l->u, l->sw, l->sh, l->blend, l->src, l->linear, l->scaled, l->smooth, l->alphaTest, l->ref,
+             l->scissor, l->sx, l->sy, l->sxw, l->syh, l->c[0][0], l->c[0][1], l->c[0][2], l->c[0][3], l->k[0], l->k[1], l->k[2], l->k[3]);
+    }
+  if (refuseKind) { layers = 2; list[1].kind = 1; list[1].blend = 0; list[1].scaled = 0; list[1].linear = 0; }
+  unsetenv("XENOS_STANDIN");
+  CGLSetCurrentContext(reference);
+  for (k = 0; k < h; k++) memcpy(ref + k * w, screen + (y + k) * SW + x, (size_t)w * 4);
+  if (CGLSetOffScreen(reference, w, h, w * 4, ref)) { printf("FAIL reference drawable\n"); return 1; }
+  glViewport(0, 0, w, h); glMatrixMode(GL_PROJECTION); glLoadIdentity(); glOrtho(0, w, h, 0, -1, 1); glMatrixMode(GL_MODELVIEW); glLoadIdentity();
+  for (k = 0; k < layers; k++) draw(&list[k], 1, NULL);
+  glFinish();
+  snprintf(text, sizeof text, "%u,5,%d,%d,%d,%d;%d,%d,%d,%d", n + 1, x, y, w, h, x, y, w, h);
+  setenv("XENOS_SHAPE", text, 1);
+  setenv("XENOS_STANDIN", "1", 1);
+  unsetenv("XENOS_SHOWN");
+  CGLSetCurrentContext(ours);
+  CGLClearDrawable(ours);
+  e = CGLSetOffScreen(ours, w, h, w * 4, own);
+  unsetenv("XENOS_STANDIN");
+  if (e) { printf("our attach refused (update %u): %d\n", n, (int)e); return 2; }
+  glViewport(0, 0, w, h); glMatrixMode(GL_PROJECTION); glLoadIdentity(); glOrtho(0, w, h, 0, -1, 1); glMatrixMode(GL_MODELVIEW); glLoadIdentity();
+  for (k = 0; k < layers; k++) {
+    if (refuseKind && k == 1 && !strcmp(refuseKind, "pixels")) { glRasterPos2i(2, 10); glDrawPixels(4, 4, GL_BGRA, GL_UNSIGNED_INT_8_8_8_8_REV, image[0]); check("draw pixels", 0); }
+    if (refuseKind && k == 1 && !strcmp(refuseKind, "program")) {
+      glEnable(GL_FRAGMENT_PROGRAM_ARB);
+      printf("fragment program enable: GL error 0x%x\n", (unsigned)glGetError());
+      glDisable(GL_FRAGMENT_PROGRAM_ARB);
+      glGetError();
+    }
+    draw(&list[k], 0, refuseKind && k == 1 ? refuseKind : NULL);
+  }
+  glFlush();
+  if (refuseKind) return 0;
+  for (k = 0; k < w * h; k++) {
+    const int px = k % w, py = k / w;
+    const uint32_t a = screen[(y + py) * SW + x + px], b = ref[k];
+    unsigned limit = 0, d = 0;
+    int c;
+    for (j = 0; j < layers; j++) {
+      const Layer *l = &list[j];
+      /* covered: the pixel's centre inside the layer, with one pixel of margin for corners off the grid */
+      const float m = l->fraction || l->scaled ? 1.0f : 0.0f;
+      if (px + 0.5f < l->x - m || px + 0.5f > l->x + l->w + m || py + 0.5f < l->y - m || py + 0.5f > l->y + l->h + m) continue;
+      limit = layerLimit(l, limit);
+    }
+    for (c = 0; c < 32; c += 8) { int v = (int)(a >> c & 255) - (int)(b >> c & 255); if (v < 0) v = -v; if ((unsigned)v > d) d = (unsigned)v; }
+    (*compared)++;
+    if (d > *worst) *worst = d;
+    if (d > limit) { if (*beyond < 10) printf("update %u (%d,%d): ours 0x%08x reference 0x%08x, limit %u\n", n, px, py, a, b, limit); (*beyond)++; }
+  }
+  return 0;
+}
+
+int main(int argc, char **argv) {
+  CGLContextObj ours, reference;
+  unsigned updates, n, worst = 0, beyond = 0;
+  unsigned long compared = 0;
+  char text[96];
+  int i, k;
+  if (argc < 3) return 2;
+  setvbuf(stdout, NULL, _IOLBF, 0);
+  alarm(600);
+  random32 = (uint32_t)(argc > 3 ? atoi(argv[3]) : 1) * 2654435761u + 3;
+  for (i = 0; i < TEXTURES; i++) {
+    image[i] = malloc((size_t)(sizes[i][2] * sizes[i][1] * 4));
+    for (k = 0; k < sizes[i][2] * sizes[i][1]; k++) { const uint32_t a = pick(3) ? 255 : pick(256); image[i][k] = a << 24 | pick(a + 1) << 16 | pick(a + 1) << 8 | pick(a + 1); }
+  }
+  for (k = 0; k < SW * SH; k++) screen[k] = 0xff000000u | pick(1u << 24);
+  snprintf(text, sizeof text, "%lx,%u,%u,%u", (unsigned long)screen, (unsigned)(SW * 4), (unsigned)SW, (unsigned)SH);
+  setenv("XENOS_SCREEN", text, 1);
+  setenv("XENOS_DISPLAY", "check,100000,100000", 1);
+  setenv("XENOS_CPU", "1", 1);
+  ours = context(0x20200);
+  reference = context(0x20400);
+  if (!ours || !reference) { printf("FAIL no context\n"); return 1; }
+  setup(ours, 0);
+  setup(reference, 1);
+  if (!strcmp(argv[1], "compare")) {
+    updates = (unsigned)atoi(argv[2]);
+    for (n = 0; n < updates; n++) if (update(ours, reference, n, NULL, &worst, &beyond, &compared)) return 1;
+    printf("%u updates, %lu pixels compared, %u beyond their limit, worst difference %u, GL errors %u\n", updates, compared, beyond, worst, errors);
+    printf("%s\n", beyond || errors ? "NOT AS EXPECTED" : "AS EXPECTED");
+    CGLSetCurrentContext(NULL); CGLDestroyContext(ours); CGLDestroyContext(reference);
+    return beyond || errors;
+  }
+  if (!strcmp(argv[1], "refuse")) {
+    uint32_t before[MAXW * MAXH];
+    int r1, r2, same;
+    errors = 0;
+    memcpy(before, screen, sizeof before);
+    r1 = update(ours, reference, 0, argv[2], &worst, &beyond, &compared);
+    same = memcmp(before, screen, sizeof before) == 0;
+    r2 = update(ours, reference, 1, NULL, &worst, &beyond, &compared);
+    printf("%s: the update %s; the screen %s; the next attach %s; GL errors %u\n", argv[2], r1 ? "was not drawn" : "was drawn", same ? "did not change" : "changed",
+           r2 == 2 ? "was refused" : "was taken", errors);
+    CGLSetCurrentContext(NULL); CGLDestroyContext(ours); CGLDestroyContext(reference);
+    printf("%s\n", r1 == 0 && same && r2 == 2 ? "AS EXPECTED" : "NOT AS EXPECTED");
+    return !(r1 == 0 && same && r2 == 2);
+  }
+  return 2;
+}

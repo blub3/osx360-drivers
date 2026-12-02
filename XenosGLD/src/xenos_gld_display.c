@@ -19,6 +19,7 @@
 #include "xenos_gpu_exec.h"
 #ifdef XENOS_GLD_GPU_ALONE
 #include "xenos_cpu_paint.h"
+#include "xenos_gld_cpu.h"
 #endif
 #ifdef XENOS_GLD_WINDOWSERVER
 #include "xenos_gld_limits.h"
@@ -44,8 +45,14 @@ enum { kSlots = 33, kContexts = 4, kFloatState = 0x0c };
 #else
 enum { kSlots = 33, kContexts = 4, kFloatState = 0xd8 };
 #endif
+#ifdef XENOS_GLD_GPU_ALONE
+/* also read, draw and copy pixels: with GPU alone a drawing nobody here draws must be seen (step 4.3, r3d) */
+static const uint8_t taken[kSlots] = {
+  0, 1, 1, 1, 1, 0, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 0, 0, 0, 1, 0, 0, 0, 0};
+#else
 static const uint8_t taken[kSlots] = {
   0, 1, 0, 0, 0, 0, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 0, 0, 0, 1, 0, 0, 0, 0};
+#endif
 typedef struct { uint32_t plugin; XenosGLDFunction original[kSlots]; } Context;
 static Context contexts[kContexts];
 static pthread_mutex_t lock = PTHREAD_MUTEX_INITIALIZER;
@@ -265,6 +272,40 @@ uint32_t xenos_gld_display_attach(XenosGLDFunction stock, uint32_t plugin, const
   return answer;
 }
 
+#ifdef XENOS_GLD_GPU_ALONE
+/* The CPU path draws the drawing into our picture at once, in GL's order (the GPU part collects it as well). */
+static void cpuDraw(uint32_t slot, const uint32_t *args) {
+  static XenosCpuVertex v[XCD_MAX_VERTICES];
+  const uint8_t *plugin = (const uint8_t *)(uintptr_t)args[0], *state = (const uint8_t *)(uintptr_t)xgs32(plugin + kFloatState);
+  const uint8_t *containers[XCD_UNITS];
+  XenosCpuState cs;
+  XenosCpuReason reason;
+  uint32_t count = args[2], i, q, quads;
+  int u;
+  if (!display.attached) return;
+  for (u = 0; u < XCD_UNITS; u++) containers[u] = (const uint8_t *)(uintptr_t)xgs32(state + XGS_S_CONTAINER + u * XGS_S_CONTAINER_STEP);
+  reason = xenos_gld_read_cpu(state, containers, &cs);
+  if (reason == XCD_OK) reason = xenos_cpu_check(&cs, slot == XC_SLOT_QUADS ? 4 : count);
+  if (reason == XCD_OK && slot == XC_SLOT_QUADS && (count % 4 != 0 || count > XCD_MAX_VERTICES)) reason = XCD_COUNT;
+  if (reason != XCD_OK) {
+    SAY("display: given up: slot %u, %u vertices: %s\n", (unsigned)slot, (unsigned)count, xenos_cpu_name(reason));
+    xenos_display_give_up(&display);
+    return;
+  }
+  quads = slot == XC_SLOT_QUADS ? count / 4 : 1;
+  for (q = 0; q < quads; q++) {
+    const uint32_t n = slot == XC_SLOT_QUADS ? 4 : count;
+    for (i = 0; i < n; i++)
+      xenos_gld_read_cpu_vertex(slot == XC_SLOT_POINTERS ? (const uint8_t *)(uintptr_t)((const uint32_t *)(uintptr_t)args[1])[i]
+                                                         : (const uint8_t *)(uintptr_t)(args[1] + (q * 4 + i) * XGS_VERTEX_BYTES), &v[i]);
+    {
+      const XenosCpuTarget target = {display.picture, display.width, display.height};
+      xenos_cpu_draw(&target, &cs, v, n, slot == XC_SLOT_QUADS ? 3 : 0);
+    }
+  }
+}
+#endif
+
 static void collect(uint32_t slot, const uint32_t *args) {
   XenosGLDVertex v[4];
   XenosGLDState s;
@@ -276,8 +317,15 @@ static void collect(uint32_t slot, const uint32_t *args) {
     SAY("display: drawing slot %u, not collected\n", (unsigned)slot);
 #endif
     xenos_display_refuse(&display, slot);
+#ifdef XENOS_GLD_GPU_ALONE
+    if (slot != 1 || args[1] != 0) {                 /* nobody else draws it (a clear of nothing excepted) */
+      SAY("display: given up: slot %u\n", (unsigned)slot);
+      xenos_display_give_up(&display);
+    }
+#endif
     return;
   }
+
   state = (const uint8_t *)(uintptr_t)xgs32(plugin + kFloatState);
   xenos_gld_read_state(state, &s);
   if (s.targets[0]) {
@@ -310,6 +358,9 @@ static void collect(uint32_t slot, const uint32_t *args) {
 #endif
     xenos_display_draw(&display, slot, v, 5, &s, NULL);
   }
+#ifdef XENOS_GLD_GPU_ALONE
+  cpuDraw(slot, args);                   /* after the decision, which keeps the picture as it was before the first drawing */
+#endif
 }
 
 static void shown(void) {
@@ -365,10 +416,10 @@ static uint32_t drawn(uint32_t slot, const uint32_t *args) {
 
 #define SHIM(n) static uint32_t shim##n(uint32_t a, uint32_t b, uint32_t c, uint32_t d, uint32_t e, uint32_t f, uint32_t g, uint32_t h) { \
   const uint32_t args[8] = {a, b, c, d, e, f, g, h}; return drawn(n, args); }
-SHIM(1) SHIM(6) SHIM(7) SHIM(8) SHIM(9) SHIM(10) SHIM(11) SHIM(12) SHIM(13) SHIM(14) SHIM(15) SHIM(16) SHIM(17)
+SHIM(1) SHIM(2) SHIM(3) SHIM(4) SHIM(6) SHIM(7) SHIM(8) SHIM(9) SHIM(10) SHIM(11) SHIM(12) SHIM(13) SHIM(14) SHIM(15) SHIM(16) SHIM(17)
 SHIM(18) SHIM(19) SHIM(20) SHIM(21) SHIM(22) SHIM(23) SHIM(24) SHIM(28)
 static const XenosGLDFunction shims[kSlots] = {
-  NULL, shim1, NULL, NULL, NULL, NULL, shim6, shim7, shim8, shim9, shim10, shim11, shim12, shim13, shim14, shim15,
+  NULL, shim1, shim2, shim3, shim4, NULL, shim6, shim7, shim8, shim9, shim10, shim11, shim12, shim13, shim14, shim15,
   shim16, shim17, shim18, shim19, shim20, shim21, shim22, shim23, shim24, NULL, NULL, NULL, shim28, NULL, NULL, NULL, NULL};
 
 void xenos_gld_draw_take(uint32_t plugin, uint32_t *table) {
