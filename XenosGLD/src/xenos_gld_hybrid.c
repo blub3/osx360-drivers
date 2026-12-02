@@ -6,6 +6,7 @@
 #include "xenos_gld_hybrid.h"
 
 const uint32_t xenos_hybrid_stock_list[9] = {53, 4, 8, 32, 11, 8, 7, 0, 0};
+const uint32_t xenos_hybrid_float_list[13] = {53, 4, 8, 32, 11, 8, 7, 0, 12, 0, 13, 0, 0};
 
 int xenos_hybrid_is_compositor_list(const uint32_t *attributes) {
   static const uint32_t wanted[12] = {80, 20, 8, 21, 8, 22, 8, 12, 0, 13, 0, 0};

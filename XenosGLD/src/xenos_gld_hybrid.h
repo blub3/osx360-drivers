@@ -23,6 +23,9 @@ enum { kXenosDrawableDisplay = 0x36, kXenosDrawableSurface = 0x50, kXenosDrawabl
    buffers (7 0: CoreGraphics wants 0 at +0x22, the stock renderer puts 4 there if nothing asks). Attribute
    4 is what its chooser insists on; CoreGraphics' list lacks it. */
 extern const uint32_t xenos_hybrid_stock_list[9];
+/* The same with depth 0 and stencil 0 (12 0, 13 0, as CoreGraphics asks), for GLRendererFloat, which gives both without
+   them (step 4.3, g3-0). */
+extern const uint32_t xenos_hybrid_float_list[13];
 
 /* 1 if the attributes are exactly CoreGraphics' request: 80, 20 8, 21 8, 22 8, 12 0, 13 0, 0. */
 int xenos_hybrid_is_compositor_list(const uint32_t *attributes);

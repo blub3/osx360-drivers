@@ -251,7 +251,11 @@ static uint32_t wrapChoose(ARGS) {
 #endif
     XenosGLDPixelFormat **list = (XenosGLDPixelFormat **)a;
     uint32_t words[3] = {0, 0, 0};
+#ifdef XENOS_GLD_WINDOWSERVER
+    result = stock[kGLD_gldChoosePixelFormat](a, (uint32_t)(uintptr_t)xenos_hybrid_float_list, c, d, e, f, g, h);
+#else
     result = stock[kGLD_gldChoosePixelFormat](a, (uint32_t)(uintptr_t)xenos_hybrid_stock_list, c, d, e, f, g, h);
+#endif
     saved = errno;
     if (result == 0)
       words[1] = xenos_hybrid_prepare(*list, displayMask, &words[0]);
