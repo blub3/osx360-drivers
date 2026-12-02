@@ -43,6 +43,12 @@ $cc -I "$1/XenosGPU/src" -c -o "$check/XenosCommandCheck.o" "$1/XenosGPU/src/Xen
 gcc $sdk -bundle -Wl,-exported_symbols_list,"$src/exports.txt" -framework IOKit -framework CoreFoundation -o "$out/GLDriverXenosCheck" "$out/stubs.o" "$out/dlog.o" "$check"/*.o
 gcc $sdk -std=gnu99 -Wall -Wextra -framework OpenGL -o "$out/gl-compose" "$1/tools/gpu/gl-compose.c"
 
+# G4a uses the existing 2D command recorder and client for a standalone readback benchmark.
+$cc -I "$1/libxenos" -I "$1/XenosGPU/src" -framework IOKit -framework CoreFoundation -o "$out/g4-readback" \
+  "$1/tools/gpu/g4-readback.c" "$check"/xenos_2d.o "$check"/xenos_2d_probe.o "$check"/xenos_cmd.o "$check"/xenos_state.o \
+  "$check"/xenos_shader.o "$check"/xenos_vertex_tests.o "$check"/xenos_edram.o "$check"/xenos_client.o "$check"/XenosCommandCheck.o
+"$out/g4-readback" --selftest
+
 # The looking build (g2a): a surface drawable is answered with memory of its own.
 $cc -DXENOS_GLD_DRAW -DXENOS_GLD_DISPLAY -DXENOS_GLD_STOCK=\"$float\" -c -o "$out/alog.o" "$src/src/xenos_gld_log.c"
 $cc -c -o "$out/attach.o" "$src/src/xenos_gld_attach.c"
@@ -159,7 +165,7 @@ done
 echo "built $bundle and $hbundle"
 
 # Tiger on the Xbox has no AltiVec: none of its instructions in what goes there.
-for f in "$bundle/MacOS/$name" "$hbundle/MacOS/$hybrid" "$out/GLDriverXenosRefuse" "$out/gl-check" "$out/GLDriverXenosDraw" "$out/gl-draws" "$out/GLDriverXenosCheck" "$out/gl-compose" "$out/GLDriverXenosAttach" "$out/attach-probe" "$out/screen-write" "$out/GLDriverXenosDisplay" "$out/screen-draw" "$out/GLDriverXenos-ws" "$out/GLDriverXenos-pretend" "$out/pretend-program" "$out/GLDriverXenos-rect" "$out/rect-probe" "$out/GLDriverXenos-alone" "$out/cpu-probe" "$out/GLDriverXenos-alonews" "$out/GLDriverXenos-alonepretend" "$out/ws-scene"; do
+for f in "$bundle/MacOS/$name" "$hbundle/MacOS/$hybrid" "$out/GLDriverXenosRefuse" "$out/gl-check" "$out/GLDriverXenosDraw" "$out/gl-draws" "$out/GLDriverXenosCheck" "$out/gl-compose" "$out/GLDriverXenosAttach" "$out/attach-probe" "$out/screen-write" "$out/GLDriverXenosDisplay" "$out/screen-draw" "$out/GLDriverXenos-ws" "$out/GLDriverXenos-pretend" "$out/pretend-program" "$out/GLDriverXenos-rect" "$out/rect-probe" "$out/GLDriverXenos-alone" "$out/cpu-probe" "$out/GLDriverXenos-alonews" "$out/GLDriverXenos-alonepretend" "$out/ws-scene" "$out/g4-readback"; do
   otool -tV "$f" | grep -w -E 'stvewx|lvx|stvx|lvewx|lvsl|lvsr|mfvscr|mtvscr|vxor|vor|vand|vsplt[a-z]*|vperm|dst|dstst|dss' > "$out/altivec.txt" && { echo "AltiVec in $f"; exit 1; }
 done
 echo "no AltiVec"
