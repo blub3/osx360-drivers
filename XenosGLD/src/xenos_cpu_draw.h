@@ -25,6 +25,7 @@ typedef struct {
   const uint32_t *pixels;             /* ARGB words (BGRA bytes as 8_8_8_8_REV), rows of `row` words */
   uint32_t width, height, row;
   uint32_t magFilter, minFilter, wrapS, wrapT;
+  int rgbOnly;                        /* RGB8 has no stored alpha, even with a BGRA source */
 } XenosCpuTexture;
 
 typedef struct {

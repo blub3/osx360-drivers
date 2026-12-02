@@ -394,6 +394,43 @@ static void edges(void) {
   }
 }
 
+static void rgb8(void) {
+  static const uint32_t pixels[6] = {0x00402010u, 0xc0c06030u, 0xdeadbeefu, 0x20a05020u, 0x40102040u, 0xdeadbeefu};
+  static const struct { uint32_t mode, filter; double s, t; uint32_t want; } cases[] = {
+    { XCD_REPLACE, XCD_NEAREST, 0.5, 1.5, 0x80a05020u },       /* padded second row, preserve fragment alpha */
+    { XCD_MODULATE, XCD_NEAREST, 0.5, 0.5, 0x80402010u },      /* stored high byte is zero */
+    { XCD_COMBINE, XCD_LINEAR, 1.0, 0.5, 0x80804020u },        /* blend between two texels */
+    { XCD_COMBINE, XCD_LINEAR, 0.25, 0.5, 0x8030180cu },       /* 3/4 texel and 1/4 border colour */
+    { XCD_COMBINE, XCD_NEAREST, -0.5, 0.5, 0x80000000u }       /* only border colour */
+  };
+  const double color[4] = {1, 1, 1, 0.5};
+  XenosCpuState s;
+  XenosCpuVertex v[4];
+  uint32_t pixel = 0;
+  const XenosCpuTarget target = {&pixel, 1, 1};
+  plain(&s);
+  s.unit[0].enabled = 1;
+  XenosCpuTexture *texture = &s.unit[0].texture;
+  texture->pixels = pixels;
+  texture->width = texture->height = 2;
+  texture->row = 3;
+  texture->wrapS = texture->wrapT = XCD_CLAMP_TO_BORDER;
+  texture->rgbOnly = 1;
+  setA(&s.unit[0], XCD_TEXTURE);
+  for (unsigned i = 0; i < sizeof cases / sizeof cases[0]; i++) {
+    s.unit[0].mode = cases[i].mode;
+    texture->magFilter = texture->minFilter = cases[i].filter;
+    rectangle(v, 0, 0, 1, 1, cases[i].s, cases[i].t, cases[i].s, cases[i].t, color);
+    const uint32_t written = xenos_cpu_draw(&target, &s, v, 4, 3);
+    expect(written == 1 && pixel == cases[i].want, "RGB8 texture colour and alpha", (long)pixel, (long)cases[i].want);
+  }
+  texture->rgbOnly = 0;
+  s.unit[0].mode = XCD_REPLACE;
+  rectangle(v, 0, 0, 1, 1, 0.5, 1.5, 0.5, 1.5, color);
+  const uint32_t written = xenos_cpu_draw(&target, &s, v, 4, 3);
+  expect(written == 1 && pixel == pixels[3], "RGBA8 REPLACE still uses texture alpha", (long)pixel, (long)pixels[3]);
+}
+
 static void refusals(void) {
   XenosCpuState s;
   XenosCpuVertex v[4];
@@ -446,6 +483,7 @@ int main(int argc, char **argv) {
   xenos_2d_allow_fade = 1;
   refusals();
   edges();
+  rgb8();
   againstLibxenos(rounds);
   againstReference(rounds);
   coverage(rounds);

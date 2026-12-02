@@ -129,6 +129,7 @@ int main(void) {
      up, it shows nothing, and every later attach is refused. GLEngine's state and vertices made by hand, big endian. */
   {
     static uint8_t state[0x8000], plugin[0x40], vertex[4 * XGS_VERTEX_BYTES], texture[0xec];
+    static const uint32_t rgbPixel = 0x00402010u;
     static uint32_t pointers[4];                            /* slot 18 (XC_SLOT_POINTERS) takes the vertices' addresses */
     static const float corner[4][2] = {{0, 0}, {8, 0}, {8, 4}, {0, 4}};
     uint32_t place = (uint32_t)(uintptr_t)plugin, unchanged = 0;
@@ -158,6 +159,22 @@ int main(void) {
     expect(display.givenUp == 1 && display.counts.shown[XD_SHOWN_NOTHING] >= 1, "the update after giving up", (long)display.givenUp, 0);
     expect(xenos_gld_display_attach(stock, place, parameters, 0) == 0x2715, "an attach after giving up", 0, 0);
     display.givenUp = 0;                                    /* for what follows */
+
+    expect(xenos_gld_display_attach(stock, place, parameters, 0) == 2, "taken for RGB8", 0, 0);
+    BE32(state + XGS_S_TARGETS, XGS_TARGET_RECTANGLE);
+    BE32(state + XGS_S_CONTAINER, (uint32_t)(uintptr_t)texture);
+    BE32(state + XGS_S_ENV, (uint32_t)XCD_MODULATE << 16);
+    BE32(texture + XGS_T_INTERNAL, 0x80510000u);
+    BE32(texture + XGS_T_WIDTH, 0x00010001u);
+    BE32(texture + XGS_T_ROW, 0x00010000u);
+    BE32(texture + XGS_T_FORMAT, 0x80e18367u);
+    BE32(texture + XGS_T_PICTURE, (uint32_t)(uintptr_t)&rgbPixel);
+    BE32(texture + XGC_T_WRAP_S, (uint32_t)XCD_CLAMP_TO_EDGE << 16 | XCD_CLAMP_TO_EDGE);
+    BE32(texture + XGC_T_MIN, (uint32_t)XCD_NEAREST << 16 | XCD_NEAREST);
+    shim18(place, (uint32_t)(uintptr_t)pointers, 4, 0, 0, 0, 0, 0);
+    shim22(place, 0, 0, 0, 0, 0, 0, 0);
+    expect(!display.givenUp && pixels[20 * 64 + 10] == 0xff002000u, "RGB8 modulated by green and shown", (long)pixels[20 * 64 + 10], 0);
+    BE32(state + XGS_S_TARGETS, 0);
 
     expect(xenos_gld_display_attach(stock, place, parameters, 0) == 2, "taken for texture diagnostics", 0, 0);
     BE32(state + XGS_S_TARGETS + XGS_S_UNIT, XGS_TARGET_RECTANGLE);

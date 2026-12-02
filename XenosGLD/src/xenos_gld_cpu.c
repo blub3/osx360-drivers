@@ -4,6 +4,8 @@
 #include "xenos_gld_cpu.h"
 #include <string.h>
 
+enum { kRGB8 = 0x8051, kRGBA8 = 0x8058, kBGRA = 0x80e1, k8888Rev = 0x8367 };
+
 static double real(const uint8_t *p) {
   const uint32_t word = xgs32(p);
   float value;
@@ -54,11 +56,13 @@ XenosCpuReason xenos_gld_read_cpu(const uint8_t *s, const uint8_t *const contain
       n->texture.width = t.width;
       n->texture.height = t.height;
       n->texture.row = t.row;
+      n->texture.rgbOnly = t.internal == kRGB8;
       n->texture.wrapS = xgs16(c + XGC_T_WRAP_S);
       n->texture.wrapT = xgs16(c + XGC_T_WRAP_T);
       n->texture.minFilter = xgs16(c + XGC_T_MIN);
       n->texture.magFilter = xgs16(c + XGC_T_MAG);
-      if ((t.internal != 0x8058 || t.format != 0x80e1 || t.type != 0x8367) && reason == XCD_OK) reason = XCD_BAD_TEXTURE;
+      if (reason == XCD_OK && ((!n->texture.rgbOnly && t.internal != kRGBA8) || t.format != kBGRA || t.type != k8888Rev))
+        reason = XCD_BAD_TEXTURE;
     }
   }
   out->blend = g.blendOn != 0;

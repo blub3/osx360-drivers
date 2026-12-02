@@ -107,11 +107,8 @@ static void linearIndices(double c, uint32_t size, uint32_t wrap, int64_t *i0, i
 static void sample(const XenosCpuTexture *t, double s, double tt, int linear, double out[4]) {
   if (!linear) {
     const int64_t x = wrapNearest(s, t->width, t->wrapS), y = wrapNearest(tt, t->height, t->wrapT);
-    if (x < 0 || y < 0) { out[0] = out[1] = out[2] = out[3] = 0; return; }
     texel(t, x, y, out);
-    return;
-  }
-  {
+  } else {
     int64_t x0, x1, y0, y1;
     double a, b, c00[4], c10[4], c01[4], c11[4];
     int k;
@@ -120,6 +117,8 @@ static void sample(const XenosCpuTexture *t, double s, double tt, int linear, do
     texel(t, x0, y0, c00); texel(t, x1, y0, c10); texel(t, x0, y1, c01); texel(t, x1, y1, c11);
     for (k = 0; k < 4; k++) out[k] = (1 - a) * (1 - b) * c00[k] + a * (1 - b) * c10[k] + (1 - a) * b * c01[k] + a * b * c11[k];
   }
+  /* The texture source alpha of RGB is 1, including samples that use a border colour. */
+  if (t->rgbOnly) out[3] = 1;
 }
 
 static double factor(uint32_t f, double srcAlpha) {
@@ -232,8 +231,10 @@ static uint32_t triangle(const XenosCpuTarget *target, const XenosCpuState *s, c
         const XenosCpuUnit *n = &s->unit[u];
         double next[4];
         if (!n->enabled) continue;
-        if (n->mode == XCD_REPLACE) { memcpy(next, tex[u], sizeof next); }
-        else if (n->mode == XCD_MODULATE) { for (k = 0; k < 4; k++) next[k] = prev[k] * tex[u][k]; }
+        if (n->mode == XCD_REPLACE) {
+          memcpy(next, tex[u], sizeof next);
+          if (n->texture.rgbOnly) next[3] = prev[3];
+        } else if (n->mode == XCD_MODULATE) { for (k = 0; k < 4; k++) next[k] = prev[k] * tex[u][k]; }
         else {
           const double *source[2][3];
           int part;
