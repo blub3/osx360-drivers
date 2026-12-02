@@ -51,6 +51,7 @@ typedef struct {
   uint32_t color;                    /* ARGB, for fills */
   uint32_t srcX, srcY;
   uint32_t fade;                     /* copies, not STRAIGHT: all four channels of the source times (255 - fade) / 255; 0 to 255 */
+  int alphaTest;                     /* accept alpha greater than zero; requires unfaded 32-bit sources */
 } Xenos2DOp;
 
 /* Off by default (0: an operation with fade has no chunks). Passed on the Xbox on 2026-12-01 with faded PREMULTIPLIED pixels at most 2 off; the first way of writing the constant had hung the GPU. 0: an operation with fade has no chunks. */

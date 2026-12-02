@@ -74,17 +74,16 @@ static int takeLayer(const XenosComposeLayer *l) {
   op->rect.left = l->left; op->rect.top = l->top; op->rect.right = l->right; op->rect.bottom = l->bottom;
   op->color = l->color;
   op->fade = l->fade;
+  op->alphaTest = l->alphaTest;
   if (l->kind == XC_COPY) {
     const uint32_t w = l->right - l->left, h = l->bottom - l->top, pitch = (w + 63) & ~63u;
     const uint32_t bytes = (pitch * 4 * h + 4095) & ~4095u;
-    const uint32_t *from = (const uint32_t *)(uintptr_t)l->texture.picture;
-    uint32_t x, y;
+    uint32_t y;
     volatile uint32_t *to;
     if (used + bytes > kArena) return 0;
     to = arena.cpu + used / 4;
     if (!xenos_2d_linear_init(&op->src, arena.gpu + used, w, h, pitch, XENOS_2D_ARGB)) return 0;
-    for (y = 0; y < h; y++)
-      for (x = 0; x < w; x++) to[y * pitch + x] = from[(l->srcY + y) * l->texture.row + l->srcX + x];
+    for (y = 0; y < h; y++) xenos_compose_copy_row(l, y, to + y * pitch);
     used += bytes;
   }
   opCount++;
@@ -157,6 +156,11 @@ static void compareUpdate(void) {
       for (i = 0; i < opCount; i++) {
         const Xenos2DOp *op = &ops[i];
         if (x < op->rect.left || x >= op->rect.right || y < op->rect.top || y >= op->rect.bottom) continue;
+        if (op->alphaTest) {
+          const uint32_t source = op->kind == XENOS_2D_FILL ? op->color :
+            arena.cpu[(op->src.gpu - arena.gpu) / 4 + (y - op->rect.top) * op->src.pitch + x - op->rect.left];
+          if (!(source >> 24)) continue;
+        }
         cover++;
         /* The owner's limit of 2026-12-01: the sum over the blended layers, 1 each, 2 for a faded one; an opaque layer
            starts anew (0, a faded one 1, as in g1b). */

@@ -121,10 +121,12 @@ static const char *gpuApply(World *w, const Xenos2DOp *op, int separate) {
     m.edram = edram;
     memcpy(m.dirty, w->dirty, sizeof m.dirty);
     m.regs[0x2308] = gPsConst;
+    if (op->alphaTest) m.regs[0x210e] = 0x3f800000u;       /* stale reference, the operation must write zero */
     runModel(&m, commands, cmd.count);
     if (gPsConst || xenos_2d_probe) gPsConst = m.regs[0x2308];
     memcpy(w->dirty, m.dirty, sizeof m.dirty);
     if (m.error) return m.error;
+    if (op->alphaTest && (m.regs[0x210e] != 0 || (m.regs[0x2202] & 8))) return "alpha test state was not reset";
     first = last;
   }
   return NULL;
@@ -404,9 +406,43 @@ static void refusals(void) {
   worldFree(&w);
 }
 
+static void alphaTests(void) {
+  World w;
+  Xenos2DOp op;
+  const char *problem;
+  worldInitFormat(&w, 32, 32, 32, 32, 17, XENOS_2D_ARGB, 0);
+  memset(&op, 0, sizeof op);
+  op.dst = w.surface[0];
+  op.src = w.surface[1];
+  op.rect.right = op.rect.bottom = 32;                  /* aligned REPLACE still needs the old destination */
+  op.alphaTest = 1;
+  op.color = 0x00a04010u;
+  problem = gpuApply(&w, &op, 0);
+  expect(problem == NULL && sameMemory(&w), problem ? problem : "zero-alpha fill leaves all pixels alone", 0, 0);
+  op.color = 0x01a04010u;
+  cpuApply(&w, &op, 0, 1);
+  problem = gpuApply(&w, &op, 0);
+  expect(problem == NULL && sameMemory(&w), problem ? problem : "alpha 1 passes", 0, 0);
+  for (uint32_t i = 0; i < w.count[1]; i++) {
+    const uint32_t texel = (i & 1 ? 0x01000000u : 0) | 0x00102030u;
+    w.memory[w.offset[1] / 4 + i] = w.pixels[1][i] = texel;
+  }
+  op.kind = XENOS_2D_COPY;
+  for (int blend = 0; blend <= 1; blend++) {
+    op.mode = blend ? XENOS_2D_PREMULTIPLIED : XENOS_2D_REPLACE;
+    cpuApply(&w, &op, 0, 1);
+    problem = gpuApply(&w, &op, 0);
+    expect(problem == NULL && sameMemory(&w), problem ? problem : "alpha-tested copy", blend, 0);
+  }
+  op.fade = 1;
+  expect(xenos_2d_chunks(&op) == 0, "alpha test rejects fractional source alpha", 0, 0);
+  worldFree(&w);
+}
+
 int main(int argc, char **argv) {
   uint32_t seeds = argc > 1 ? (uint32_t)atoi(argv[1]) : 300;
   refusals();
+  alphaTests();
   randomTests(seeds, 12);
   formatTests(seeds / 4 ? seeds / 4 : 1);
   fadedTests(seeds / 2 ? seeds / 2 : 1);

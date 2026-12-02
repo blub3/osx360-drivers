@@ -90,6 +90,7 @@ int xenos_2d_allow_fade = 0;
 
 uint32_t xenos_2d_chunks(const Xenos2DOp *op) {
   uint32_t count;
+  if (op->alphaTest && (op->fade || (op->kind == XENOS_2D_COPY && xenos_2d_pixel_bytes(op->src.format) != 4))) return 0;
   if (op->fade && (!xenos_2d_allow_fade || op->kind != XENOS_2D_COPY || op->mode == XENOS_2D_STRAIGHT || op->fade > 255)) return 0;
   if (op->dst.format != XENOS_2D_TILED || op->dst.pitch % kBlock || !inside(&op->dst, &op->rect)) return 0;
   if (op->kind == XENOS_2D_COPY) {
@@ -196,7 +197,7 @@ int xenos_2d_record(XenosCmd *cmd, const Xenos2DOp *op, uint32_t chunk, const Xe
   uint32_t at = chunk * XENOS_2D_SCRATCH_CHUNK, edramPitch = roundUp(viewWidth, XENOS_EDRAM_TILE_WIDTH);
   float left = (float)op->rect.left, right = (float)op->rect.right, yTop = (float)(top - base), yBottom = (float)(bottom - base);
   float w = (float)viewWidth, h = (float)viewHeight;
-  int opaque = op->mode == XENOS_2D_REPLACE;
+  int opaque = op->mode == XENOS_2D_REPLACE && !op->alphaTest;
   int load = !opaque || areaLeft != op->rect.left || areaRight != op->rect.right || areaTop != top || areaBottom != bottom;
   XenosState base2, state;
 
@@ -255,6 +256,7 @@ int xenos_2d_record(XenosCmd *cmd, const Xenos2DOp *op, uint32_t chunk, const Xe
   state.scissorTop = (uint16_t)(top - base);
   state.scissorRight = (uint16_t)op->rect.right;
   state.scissorBottom = (uint16_t)(bottom - base);
+  state.alphaTest = op->alphaTest != 0;
   xenos_state_emit_changes(cmd, &state, &base2);
   if (op->kind == XENOS_2D_FILL) {
     xenos_vertex_color_shaders(cmd);
@@ -290,6 +292,7 @@ int xenos_2d_record(XenosCmd *cmd, const Xenos2DOp *op, uint32_t chunk, const Xe
 
 uint32_t xenos_2d_reference(const Xenos2DOp *op, uint32_t source, uint32_t destination) {
   uint32_t s = op->kind == XENOS_2D_FILL ? op->color : source, alpha = s >> 24, result;
+  if (op->alphaTest && alpha == 0) return destination;
   if (op->fade) {                                        /* source and alpha times c / 255, one rounding at the end */
     const uint32_t c = 255 - op->fade;
     result = 0;

@@ -10,8 +10,8 @@
 
 /* Offsets of r3a (docs/gpu-tiger-gl-stack.md, "More of the state, measured"). */
 enum {
-  XGC_UNIT_COLOR = 0x31c4, XGC_UNIT_LOD = 0x3200, XGC_ALPHA_REF = 0x2d60, XGC_ALPHA_FUNC = 0x2d64,
-  XGC_T_WRAP_S = 0x44, XGC_T_WRAP_T = 0x46, XGC_T_MIN = 0x4a, XGC_T_MAG = 0x4c, XGC_V_TEX1 = 0x90, XGC_V_TEX2 = 0xa0,
+  XGC_UNIT_COLOR = 0x31c4, XGC_UNIT_LOD = 0x3200,
+  XGC_T_WRAP_S = 0x44, XGC_T_WRAP_T = 0x46, XGC_V_TEX1 = 0x90, XGC_V_TEX2 = 0xa0,
   /* r3d (gl-prog): GL_FRAGMENT_PROGRAM_ARB enabled, a bit of a byte */
   XGC_FRAGMENT_PROGRAM = 0x430c, XGC_FRAGMENT_PROGRAM_ON = 0x01
 };

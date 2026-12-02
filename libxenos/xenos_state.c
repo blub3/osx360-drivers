@@ -6,9 +6,9 @@
 #include "xenos_state.h"
 
 enum {
-  kRegColorMask = 0x2104, kRegStencilRefMask = 0x210d, kRegZScale = 0x2113, kRegZOffset = 0x2114,
+  kRegColorMask = 0x2104, kRegStencilRefMask = 0x210d, kRegAlphaRef = 0x210e, kRegZScale = 0x2113, kRegZOffset = 0x2114,
   kRegDepthControl = 0x2200, kRegBlendControl = 0x2201, kRegColorControl = 0x2202, kRegClipControl = 0x2204,
-  kRegVteControl = 0x2206
+  kRegVteControl = 0x2206, kAlphaTestEnable = 1 << 3
 };
 
 void xenos_state_default(XenosState *state, uint32_t width, uint32_t height) {
@@ -41,8 +41,7 @@ uint32_t xenos_state_blend_control(const XenosState *s) {
 }
 
 uint32_t xenos_state_color_control(const XenosState *s) {
-  (void)s;
-  return XENOS_FUNC_ALWAYS;          /* alpha test off; ChatGPT's tests leave BLEND_DISABLE clear */
+  return s->alphaTest ? kAlphaTestEnable | XENOS_FUNC_GREATER : XENOS_FUNC_ALWAYS;
 }
 
 uint32_t xenos_state_depth_control(const XenosState *s) {
@@ -68,6 +67,7 @@ uint32_t xenos_state_vte_control(const XenosState *s) {
 }
 
 static void emit(XenosCmd *cmd, const XenosState *s, const XenosState *p) {
+  if (s->alphaTest && (p == 0 || !p->alphaTest)) xenos_reg(cmd, kRegAlphaRef, xenos_float(0.0f));
   if (p == 0 || xenos_state_blend_control(s) != xenos_state_blend_control(p) ||
       xenos_state_color_control(s) != xenos_state_color_control(p)) {
     xenos_type0(cmd, kRegBlendControl, 2);

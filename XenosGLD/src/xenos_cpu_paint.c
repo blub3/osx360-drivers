@@ -14,6 +14,7 @@ int xenos_cpu_paint(const XenosDisplayLayer *layers, uint32_t count, const uint3
     op.mode = (Xenos2DMode)l->mode;
     op.color = l->color;
     op.fade = l->fade;
+    op.alphaTest = l->alphaTest;
     if (l->right > width || l->bottom > height) return XD_GPU_REFUSED;
     for (y = l->top; y < l->bottom; y++)
       for (x = l->left; x < l->right; x++) {

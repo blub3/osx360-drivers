@@ -5,15 +5,15 @@
 # ws-surface.sh (s3 to s4b). From the computer, on the owner's OK only, the owner at the Xbox. Two GUI restarts: open programs
 # close without saving.
 #
-#   ws-g3.sh [--dry] GLD GLD_MD5 LIMITS KEXT_MD5 PLUGIN_DIR PLUGIN_MD5 CHECK_MD5 SCENE_MD5 RESULT_DIR [REFERENCE_DIR]
+#   ws-g3.sh [--dry] [--small-scene G5_PATH] GLD GLD_MD5 LIMITS KEXT_MD5 PLUGIN_DIR PLUGIN_MD5 CHECK_MD5 SCENE_MD5 RESULT_DIR [REFERENCE_DIR]
 #     GLD          GLDriverXenos-alonews on the G5 (a path there); installed as GLDriverXenosLog, the name published
 #     LIMITS       the limits file's line, MODE UPDATES PIXELS STARTS (g3a: "refuse 0 0 1"); /var/tmp/xenos-gld-limit, owned
 #                  by windowserver, the user WindowServer runs as
 #     KEXT_MD5     of /Library/OSX360Dev/XenosAccel.kext on the Xbox
 #     PLUGIN_DIR   XenosNull2D.plugin on the G5 (a path there), PLUGIN_MD5 of its binary
-#     CHECK_MD5    of ~/window-check on the Xbox; SCENE_MD5 of ~/g3/ws-scene
+#     CHECK_MD5    of ~/window-check on the Xbox; SCENE_MD5 of the G5 scene with --small-scene, otherwise of ~/g3/ws-scene
 #     RESULT_DIR   new folder on this computer for the logs and ws-scene's copies (in RESULT_DIR/scene)
-#     REFERENCE_DIR  g3a's scene copies (required in check mode, which uses "check 20 32768 1")
+#     REFERENCE_DIR  g3a's scene copies. --small-scene captures its own reference before enabling the GLD.
 # Needs on the Xbox: accel-probe, qe-probe, window-check, g3/ws-scene (home folder); screen saver off; XenosGPU loaded unless
 # MODE is refuse; hands off mouse and keyboard and the pointer at the edge of the screen while the window check and
 # ws-scene run; the backups of cg-config.sh. The way back always runs (Ctrl-C lets it finish), puts Apple's settings file
@@ -23,18 +23,31 @@
 set -u
 S="-o IgnoreUnknown=UseKeychain -o BatchMode=yes -o ConnectTimeout=10"
 HERE=$(cd "$(dirname "$0")/../.." && pwd)
-DRY=0; [ "${1:-}" = --dry ] && { DRY=1; shift; }
-USAGE="usage: ws-g3.sh [--dry] GLD GLD_MD5 LIMITS KEXT_MD5 PLUGIN_DIR PLUGIN_MD5 CHECK_MD5 SCENE_MD5 RESULT_DIR [REFERENCE_DIR]"
+DRY=0; SMALL_SCENE=""
+while [[ ${1:-} == --* ]]; do
+  case "$1" in
+    --dry) DRY=1; shift ;;
+    --small-scene) SMALL_SCENE=${2:?G5 scene path required}; shift 2 ;;
+    *) echo "unknown option $1"; exit 2 ;;
+  esac
+done
+USAGE="usage: ws-g3.sh [--dry] [--small-scene G5_PATH] GLD GLD_MD5 LIMITS KEXT_MD5 PLUGIN_DIR PLUGIN_MD5 CHECK_MD5 SCENE_MD5 RESULT_DIR [REFERENCE_DIR]"
 GLD=${1:?$USAGE}; GLDMD5=${2:?$USAGE}; LIMITS=${3:?$USAGE}; KEXT=${4:?$USAGE}; PLUGIN=${5:?$USAGE}; PLUGINMD5=${6:?$USAGE}
 CHECK=${7:?$USAGE}; SCENE=${8:?$USAGE}; OUT=${9:?$USAGE}; REFERENCE=${10:-}
 LIMITFILE=/var/tmp/xenos-gld-limit
 MODE=${LIMITS%% *}
 echo "$LIMITS" | grep -Eq '^(refuse|check|show) [0-9]+ [0-9]+ 1$' || { echo "LIMITS must be MODE UPDATES PIXELS 1"; exit 2; }
+if [ -n "$SMALL_SCENE" ]; then
+  [ "$MODE" = check ] && [ -z "$REFERENCE" ] || { echo '--small-scene requires check mode and captures its own reference'; exit 2; }
+  REFERENCE="$OUT/reference-scene"
+fi
 if [ "$MODE" = check ]; then
-  [ "$LIMITS" = "check 20 32768 1" ] && [ -n "$REFERENCE" ] || { echo 'check mode needs "check 20 32768 1" and REFERENCE_DIR'; exit 2; }
-  for n in 0 1 2 3 4; do
-    [ -s "$REFERENCE/step$n" ] || { echo "missing reference copy $REFERENCE/step$n"; exit 2; }
-  done
+  [ "$LIMITS" = "check 20 32768 1" ] && [ -n "$REFERENCE" ] || { echo 'check mode needs "check 20 32768 1" and a scene reference'; exit 2; }
+  if [ -z "$SMALL_SCENE" ]; then
+    for n in 0 1 2 3 4; do
+      [ -s "$REFERENCE/step$n" ] || { echo "missing reference copy $REFERENCE/step$n"; exit 2; }
+    done
+  fi
 fi
 DIR=/Library/OSX360Dev/XenosAccel.kext
 ID=fish.goldfish64.osx360.XenosAccel
@@ -49,6 +62,25 @@ crashlogs='ls -la ~/Library/Logs/CrashReporter /Library/Logs/CrashReporter | gre
 paniclog='if [ -f /Library/Logs/panic.log ]; then md5 -q /Library/Logs/panic.log; else echo absent; fi'
 
 installed=0; gldin=0; edited=0; loaded=0; limited=0; ending=0; interrupted=0; shield=""; verdict="NOT FINISHED"; server=""
+scene_binary=""; scene_directory=""; scene_program='./g3/ws-scene'
+
+drop_scene_copies() {
+  [ -z "$scene_directory" ] || xbox "cd '$scene_directory' && for n in 0 1 2 3 4; do [ ! -e step\$n ] || rm step\$n || exit 1; done && cd / && rmdir '$scene_directory'" || return 1
+  scene_directory=""
+}
+
+capture_scene() {
+  local destination=$1 status n
+  if [ $DRY = 1 ]; then xbox "cd; $scene_program TEMP_DIR"; return; fi
+  scene_directory=$(xbox 'mktemp -d /tmp/ws-g3-copies.XXXXXX') || return 2
+  xbox "cd; $scene_program '$scene_directory'"; status=$?
+  if [ "$status" = 0 ]; then
+    mkdir -p "$destination" || return 2
+    for n in 0 1 2 3 4; do xbox "cat '$scene_directory/step$n'" > "$destination/step$n" || return 2; done
+  fi
+  drop_scene_copies || return 2
+  return "$status"
+}
 wayback() {
   local good=0
   trap 'interrupted=1' INT TERM         # not to be broken off half way: what it starts has its own session
@@ -101,21 +133,28 @@ wayback() {
   return $good
 }
 back() {
+  local status=$?
   ending=1
   trap - EXIT
   trap 'interrupted=1' INT TERM
   [ $loaded$installed$gldin$edited$limited = 00000 ] || wayback || verdict="$verdict, and the way back was not clean"
+  drop_scene_copies || { verdict="$verdict, temporary scene copies remain"; status=1; }
+  [ -z "$scene_binary" ] || xbox "rm '$scene_binary'" || { verdict="$verdict, temporary scene binary remains"; status=1; }
   xbox 'ls -la ~/Library/Logs/CrashReporter /Library/Logs/CrashReporter | grep crash; ls /Library/Logs/panic.log 2>&1; ls /var/tmp; rm -f /tmp/ws-g3.mark /tmp/ws-g3.wsmark'
   echo "VERDICT $verdict"
+  exit "$status"
 }
 trap back EXIT
 trap 'exit 130' INT TERM
 stopped() { verdict="FAIL $1"; echo "$verdict"; exit 1; }
 
 step "state before"
-xbox "date; cd; ls -d ./accel-probe ./qe-probe ./window-check ./g3/ws-scene || exit 1; kextstat | grep -i XenosAccel && exit 1
-  k=\$(md5 -q $DIR/Contents/MacOS/XenosAccel); c=\$(md5 -q ./window-check); w=\$(md5 -q ./g3/ws-scene); echo \"kext \$k, window-check \$c, ws-scene \$w\"
-  [ \$k = $KEXT ] && [ \$c = $CHECK ] && [ \$w = $SCENE ] || exit 1
+scene_check="w=\$(md5 -q ./g3/ws-scene) && [ \"\$w\" = '$SCENE' ] && echo \"ws-scene \$w\" || exit 1"
+[ -z "$SMALL_SCENE" ] || scene_check=:
+xbox "date; cd; ls -d ./accel-probe ./qe-probe ./window-check || exit 1; kextstat | grep -i XenosAccel && exit 1
+  k=\$(md5 -q $DIR/Contents/MacOS/XenosAccel); c=\$(md5 -q ./window-check); echo \"kext \$k, window-check \$c\"
+  [ \$k = $KEXT ] && [ \$c = $CHECK ] || exit 1
+  $scene_check
   kextstat | grep -q XenosGPU && echo 'XenosGPU loaded' || { echo 'XenosGPU not loaded'; [ $MODE = refuse ] || exit 1; }
   ls -d $TARGET $BUNDLE $LIMITFILE 2>/dev/null && exit 1
   ls /var/tmp | grep -q '^xenos-' && exit 1
@@ -132,6 +171,21 @@ fi
 
 step "window check without anything published (hands off)"
 xbox 'cd; ./window-check' || { verdict="NOT STARTED: the window check fails without anything published"; exit 1; }
+
+if [ -n "$SMALL_SCENE" ]; then
+  step "stage the small scene and capture its reference with GL off"
+  if [ $DRY = 1 ]; then
+    echo "DRY copy $SMALL_SCENE from the G5 and check its MD5"
+    scene_binary=/tmp/ws-g3-small-scene.DRY
+  else
+    baseline=$(xbox 'cd; ./qe-probe') && grep -q '^server states: GL compositor (7) 0,' <<< "$baseline" && grep -q 'Quartz Extreme off$' <<< "$baseline" || stopped "the reference needs GL off"
+    scene_binary=$(xbox 'mktemp /tmp/ws-g3-small-scene.XXXXXX') || stopped "reserve the scene binary"
+    printf -v scene_source '%q' "$SMALL_SCENE"
+    (set -o pipefail; timeout 60 ssh $S g5 "cat $scene_source" | xbox "cat > '$scene_binary' && chmod 700 '$scene_binary' && [ \"\$(md5 -q '$scene_binary')\" = '$SCENE' ]") || stopped "copy or checksum of the scene binary"
+  fi
+  scene_program="'$scene_binary' --small"
+  capture_scene "$REFERENCE" || { verdict="NOT STARTED: could not capture the small scene reference"; exit 1; }
+fi
 
 step "install the plug-in"
 if [ $DRY = 1 ]; then echo "DRY copy $PLUGIN from the G5"; else
@@ -188,14 +242,9 @@ if [ "$MODE" = check ]; then xbox 'cd; ./xenos-test status' || stopped "GPU stat
 xbox 'cd; ./window-check' || stopped "the picture does not change as it must"
 if [ "$MODE" = check ]; then xbox 'cd; ./xenos-test status' || stopped "GPU status after window-check"; fi
 step "ws-scene (hands off, the pointer at the edge of the screen)"
-xbox 'cd; rm -rf g3/scene; mkdir g3/scene && ./g3/ws-scene g3/scene'; scene_status=$?
+capture_scene "$OUT/scene"; scene_status=$?
 if [ $scene_status = 3 ]; then verdict="NOT STARTED: ws-scene window covered or pointer in the way"; exit 1; fi
 [ $scene_status = 0 ] || stopped "ws-scene"
-if [ $DRY = 0 ]; then
-  mkdir -p "$OUT/scene"
-  for n in 0 1 2 3 4; do xbox "cat g3/scene/step$n" > "$OUT/scene/step$n" || stopped "copy of step $n"; done
-  xbox 'rm -rf g3/scene'
-fi
 if [ $DRY = 0 ]; then
   four=$(ws); [ "$four" = "$server" ] || stopped "WindowServer $server became $four"
   now=$(xbox "$crashlogs"); [ "$now" = "$crashes" ] || stopped "crash logs: $crashes before, $now now"
@@ -222,7 +271,9 @@ if [ $DRY = 0 ]; then
   echo "RESULT WindowServer during the run: $(echo "$state" | tr '\n' ';')"
   ls "$OUT" | grep '^xenos-' | while read f; do echo "RESULT log $f: $(wc -l < "$OUT/$f") lines"; done
   ls "$OUT/xenos-gld.$server."*.log > /dev/null 2>&1 || stopped "no GLD log of WindowServer $server"
-  python3 "$HERE/tools/gpu/g3-log.py" "$MODE" "$OUT/xenos-gld.$server."*.log "$OUT/xenos-display.$server.log" | sed 's/^/RESULT /'
+  comparison_option=()
+  [ -z "$SMALL_SCENE" ] || comparison_option=(--require-comparison)
+  python3 "$HERE/tools/gpu/g3-log.py" "${comparison_option[@]}" "$MODE" "$OUT/xenos-gld.$server."*.log "$OUT/xenos-display.$server.log" | sed 's/^/RESULT /'
   [ "${PIPESTATUS[0]}" = 0 ] || stopped "the GLD's logs are not as $MODE must leave them"
   grep -q "limits file at the end: ${LIMITS% 1} 0\$" "$OUT/limits-after.txt" || stopped "the start was not used: $(cat "$OUT/limits-after.txt")"
   set -- $counted
@@ -230,7 +281,7 @@ if [ $DRY = 0 ]; then
   grep -q panic "$OUT/kernel.log" && stopped "panic in the kernel log"
 fi
 if [ "$MODE" = check ]; then
-  step "compare ws-scene with the five g3a reference copies"
+  step "compare ws-scene with the five GL-off reference copies"
   tool python3 "$HERE/tools/gpu/ws-scene.py" "$REFERENCE" "$OUT/scene" || stopped "ws-scene comparison"
   step "GPU status, heap and regression checks after restoring the desktop"
   if [ $DRY = 0 ]; then

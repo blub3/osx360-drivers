@@ -35,6 +35,9 @@ void xenos_gld_read_state(const uint8_t *s, XenosGLDState *out) {
   out->dstA = xgs16(s + XGS_S_BLEND_DST_A);
   out->colorMask = (s[XGS_S_COLOR_MASK] ? 8u : 0) | (s[XGS_S_COLOR_MASK + 1] ? 4u : 0) | (s[XGS_S_COLOR_MASK + 2] ? 2u : 0) | (s[XGS_S_COLOR_MASK + 3] ? 1u : 0);
   out->alphaTest = s[XGS_S_ALPHA_TEST];
+  out->alphaFunc = xgs16(s + XGS_S_ALPHA_FUNC);
+  out->alphaRef = real(s + XGS_S_ALPHA_REF);
+  out->envAlpha = real(s + XGS_S_ENV_ALPHA);
   out->depthTest = s[XGS_S_DEPTH_TEST];
   out->stencilTest = s[XGS_S_STENCIL_TEST];
   out->logicOp = s[XGS_S_LOGIC_OP];
@@ -42,7 +45,7 @@ void xenos_gld_read_state(const uint8_t *s, XenosGLDState *out) {
   out->shade = xgs16(s + XGS_S_SHADE);
   out->polygonFront = xgs16(s + XGS_S_POLYGON_FRONT);
   out->polygonBack = xgs16(s + XGS_S_POLYGON_BACK);
-  for (i = 0; i < 2; i++) out->targets[i] = xgs32(s + XGS_S_TARGETS + i * XGS_S_UNIT);
+  for (i = 0; i < 3; i++) out->targets[i] = xgs32(s + XGS_S_TARGETS + i * XGS_S_UNIT);
   for (i = 0; i < XGS_S_ENV_WORDS; i++) out->env[i] = xgs32(s + XGS_S_ENV + 4 * i);
 }
 
@@ -56,4 +59,6 @@ void xenos_gld_read_texture(const uint8_t *c, XenosGLDTexture *out) {
   out->format = xgs16(c + XGS_T_FORMAT);
   out->type = xgs16(c + XGS_T_TYPE);
   out->picture = xgs32(c + XGS_T_PICTURE);
+  out->minFilter = xgs16(c + XGS_T_MIN);
+  out->magFilter = xgs16(c + XGS_T_MAG);
 }

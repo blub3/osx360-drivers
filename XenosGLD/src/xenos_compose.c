@@ -5,15 +5,16 @@
 #include <math.h>
 #include <string.h>
 
-enum { GL_ONE_ = 1, GL_SRC_ALPHA_ = 0x302, GL_INV_SRC_ALPHA_ = 0x303, GL_SMOOTH_ = 0x1d01, GL_FLAT_ = 0x1d00, GL_FILL_ = 0x1b02, GL_MODULATE_ = 0x2100,
-       GL_RGBA8_ = 0x8058, GL_BGRA_ = 0x80e1, GL_8888_REV_ = 0x8367 };
+enum { GL_ONE_ = 1, GL_SRC_ALPHA_ = 0x302, GL_INV_SRC_ALPHA_ = 0x303, GL_GREATER_ = 0x204, GL_NEAREST_ = 0x2600,
+       GL_SMOOTH_ = 0x1d01, GL_FLAT_ = 0x1d00, GL_FILL_ = 0x1b02, GL_MODULATE_ = 0x2100,
+       GL_RGB8_ = 0x8051, GL_RGBA8_ = 0x8058, GL_BGRA_ = 0x80e1, GL_8888_REV_ = 0x8367, GL_ALPHA_ = 0x1906, GL_UNSIGNED_BYTE_ = 0x1401 };
 static const double kTolerance = 0.02;                   /* GLEngine moves edges by about 0.002 pixels */
 
 const char *xenos_compose_name(XenosComposeReason reason) {
   static const char *names[XC_REASONS] = {
     "ok", "dispatch slot", "number of vertices", "perspective", "not a rectangle", "not at whole pixels", "colour", "test or fog or logic operation",
     "colour mask", "shade model", "polygon mode", "blending", "second texture unit", "texture target", "texture environment", "texture not readable",
-    "texture format", "texture size", "texture coordinates", "too many layers", "outside the picture"
+    "texture format", "texture size", "texture coordinates", "too many layers", "outside the picture", "alpha test"
   };
   return reason < XC_REASONS ? names[reason] : "?";
 }
@@ -40,19 +41,27 @@ static int level(float value, uint32_t *out) {           /* a colour value that 
 }
 
 static XenosComposeReason tests(const XenosGLDState *s) {
-  if (s->alphaTest || s->depthTest || s->stencilTest || s->logicOp || s->fog) return XC_TESTS;
+  if (s->depthTest || s->stencilTest || s->logicOp || s->fog) return XC_TESTS;
+  if (s->alphaTest && (s->alphaFunc != GL_GREATER_ || s->alphaRef != 0.0f)) return XC_ALPHA_TEST;
   if ((s->colorMask & 14) != 14) return XC_MASK;
   if (s->shade != GL_SMOOTH_ && s->shade != GL_FLAT_) return XC_SHADE;
   if (s->polygonFront != GL_FILL_ || s->polygonBack != GL_FILL_) return XC_POLYGON;
-  if (s->targets[1] != 0) return XC_UNIT1;
+  if (s->targets[1] != 0 || s->targets[2] != 0) return XC_UNIT1;
   return XC_OK;
 }
 
 /* The environment multiplies the texture with the colour: GL_MODULATE, or CoreGraphics' set A. */
-static int modulates(const XenosGLDState *s) {
+static int modulates(const XenosGLDState *s, int *opaqueAlpha) {
   static const uint32_t setA[XGS_S_ENV_WORDS] = { 0x85700000, 0x21002100, 0x85781702, 0x85768578, 0x17028576, 0x03000300, 0x03020302,
                                                   0x03020302, 0x3f800000, 0x3f800000 };
-  return s->env[0] >> 16 == GL_MODULATE_ || memcmp(s->env, setA, sizeof setA) == 0;
+  if (s->env[0] >> 16 == GL_MODULATE_ || memcmp(s->env, setA, sizeof setA) == 0) return 1;
+  /* The unblended backing-store layers use a constant alpha of 1 in place of texture alpha. */
+  if (s->alphaTest && !s->blendOn && s->envAlpha == 1.0f && s->env[4] == 0x85768576 &&
+      memcmp(s->env, setA, 4 * sizeof setA[0]) == 0 && memcmp(s->env + 5, setA + 5, 5 * sizeof setA[0]) == 0) {
+    *opaqueAlpha = 1;
+    return 1;
+  }
+  return 0;
 }
 
 static XenosComposeReason decide(XenosCompose *c, uint32_t slot, const XenosGLDVertex *v, uint32_t count, const XenosGLDState *s,
@@ -93,12 +102,24 @@ static XenosComposeReason decide(XenosCompose *c, uint32_t slot, const XenosGLDV
   memset(&layer, 0, sizeof layer);
   layer.kind = textured ? XC_COPY : XC_FILL;
   layer.mode = (XenosComposeMode)mode;
+  layer.alphaTest = s->alphaTest != 0;
   if (textured) {
     int32_t s0, t0, sa, ta;
-    if (!modulates(s)) return XC_ENVIRONMENT;
-    if (color[0] != color[1] || color[0] != color[2] || color[0] != color[3]) return XC_COLOR;
+    int opaqueAlpha = 0;
+    if (!modulates(s, &opaqueAlpha)) return XC_ENVIRONMENT;
     if (t == NULL) return XC_TEXTURE_MISSING;
-    if (t->internal != GL_RGBA8_ || t->format != GL_BGRA_ || t->type != GL_8888_REV_) return XC_TEXTURE_FORMAT;
+    if (layer.alphaTest && t->internal == GL_ALPHA_ && t->format == GL_ALPHA_ && t->type == GL_UNSIGNED_BYTE_) {
+      if (s->env[0] >> 16 != GL_MODULATE_) return XC_ENVIRONMENT;
+      if (color[0] || color[1] || color[2] || color[3] != 255) return XC_COLOR;
+      layer.source = XC_SOURCE_ALPHA;
+    } else {
+      if (color[0] != color[1] || color[0] != color[2] || color[0] != color[3]) return XC_COLOR;
+      if ((t->internal != GL_RGBA8_ && !(layer.alphaTest && t->internal == GL_RGB8_)) || t->format != GL_BGRA_ || t->type != GL_8888_REV_)
+        return XC_TEXTURE_FORMAT;
+      if (opaqueAlpha || t->internal == GL_RGB8_) layer.source = XC_SOURCE_OPAQUE;
+    }
+    /* With point sampling and no vertex fade, alpha is already an exact UNORM8 value. */
+    if (layer.alphaTest && (color[3] != 255 || t->minFilter != GL_NEAREST_ || t->magFilter != GL_NEAREST_)) return XC_ALPHA_TEST;
     if (t->width == 0 || t->height == 0 || t->width > 8192 || t->height > 8192 || t->row < t->width || t->row > 8192 || t->picture == 0)
       return XC_TEXTURE_SIZE;
     /* One texel per pixel, the same way round: texture minus window position is the same at every corner. */
@@ -139,6 +160,20 @@ static XenosComposeReason decide(XenosCompose *c, uint32_t slot, const XenosGLDV
   layer.bottom = (uint32_t)y1;
   c->layer[c->count++] = layer;
   return XC_OK;
+}
+
+void xenos_compose_copy_row(const XenosComposeLayer *layer, uint32_t row, volatile uint32_t *out) {
+  const uint32_t width = layer->right - layer->left;
+  const uint32_t offset = (layer->srcY + row) * layer->texture.row + layer->srcX;
+  uint32_t x;
+  if (layer->source == XC_SOURCE_ALPHA) {
+    const uint8_t *from = (const uint8_t *)(uintptr_t)layer->texture.picture + offset;
+    for (x = 0; x < width; x++) out[x] = (uint32_t)from[x] << 24;
+  } else {
+    const uint32_t *from = (const uint32_t *)(uintptr_t)layer->texture.picture + offset;
+    const uint32_t alpha = layer->source == XC_SOURCE_OPAQUE ? 0xff000000u : 0;
+    for (x = 0; x < width; x++) out[x] = from[x] | alpha;
+  }
 }
 
 XenosComposeReason xenos_compose_draw(XenosCompose *c, uint32_t slot, const XenosGLDVertex *v, uint32_t count,

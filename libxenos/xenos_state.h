@@ -38,6 +38,7 @@ typedef struct {
   uint8_t colorMask;                 /* bits 0 to 3: R, G, B, A */
   uint8_t directXClip;               /* 1: depth clip range 0 to 1 (else -1 to 1), with depth viewport */
   uint16_t scissorLeft, scissorTop, scissorRight, scissorBottom;       /* right and bottom exclusive */
+  uint8_t alphaTest;                 /* 1: GREATER with reference zero */
 } XenosState;
 
 /* Opaque, no depth or stencil, all colour channels, scissor 0 to width by height. */

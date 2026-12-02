@@ -70,6 +70,7 @@ int xenos_gpu_exec(const XenosDisplayLayer *layers, uint32_t count, const uint32
     op.rect.left = l->left; op.rect.top = l->top; op.rect.right = l->right; op.rect.bottom = l->bottom;
     op.color = l->color;
     op.fade = l->fade;
+    op.alphaTest = l->alphaTest;
     if (l->kind == XC_COPY) {
       const uint32_t w = l->right - l->left, h = l->bottom - l->top, pitch = (w + 63) & ~63u, bytes = (pitch * 4 * h + 4095) & ~4095u;
       volatile uint32_t *to = arena.cpu + used / 4;

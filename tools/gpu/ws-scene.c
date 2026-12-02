@@ -4,7 +4,9 @@
  * to four places one after another, then closed. After each step, and once more after closing, the window's frame and 24
  * pixels around it (its shadow) are copied from the screen (CGDisplayBaseAddress, read only) into OUTDIR/stepN. Run once with
  * WindowServer's GL off (g3a, the reference) and once with it on; ws-scene.py compares the two.
- *   ws-scene OUTDIR
+ *   ws-scene [--small] OUTDIR
+ *   ws-scene --selftest
+ * --small uses nearby window positions and paced repaints for the 32,768-pixel g3b limit.
  * File stepN: one line "x y w h ix iy iw ih" (the copied rectangle on the screen, then the window's inside), then w * h
  * pixels as 32-bit words, big endian, rows from the top. The menu bar (the top 22 rows) is never copied.
  * Keep the pointer away from the middle of the screen and hands off the keyboard; the screen saver must be off.
@@ -18,15 +20,17 @@
 #include <string.h>
 #include <unistd.h>
 
-enum { WINW = 240, WINH = 160, MARGIN = 24, MENU = 22, STEPS = 4 };
+enum { WINW = 240, WINH = 160, SMALL_W = 112, SMALL_H = 72, MARGIN = 24, TITLE = 22, MENU = 22, STEPS = 4,
+       REPAINTS = 24, PIXEL_CAP = 32768 };
 /* below the Finder window that opens by itself after every GUI restart (up to about y 470, g3a's first try) and above the Dock */
 static const long places[STEPS][2] = {{300, 540}, {700, 600}, {1100, 540}, {1400, 620}};
+static const long smallPlaces[STEPS][2] = {{300, 540}, {328, 540}, {328, 560}, {300, 560}};
 static const uint8_t *base;
 static size_t rowBytes, sw, sh;
 
 static uint32_t screenAt(size_t x, size_t y) { return *(const volatile uint32_t *)(base + y * rowBytes + x * 4); }
 
-static void paint(WindowRef window) {
+static void paint(WindowRef window, int phase) {
   static const RGBColor fields[4] = {{0xffff, 0, 0}, {0, 0xffff, 0}, {0, 0, 0xffff}, {0x8000, 0x8000, 0x8000}};
   static const RGBColor black = {0, 0, 0};
   static const unsigned char text[] = {15, 'o', 's', 'x', '3', '6', '0', ' ', 'w', 's', '-', 's', 'c', 'e', 'n', 'e'};   /* a Pascal string */
@@ -34,9 +38,10 @@ static void paint(WindowRef window) {
   int i;
   SetPortWindowPort(window);
   GetWindowPortBounds(window, &all);
+  const int fieldWidth = (all.right - all.left) / 4;
   for (i = 0; i < 4; i++) {
-    SetRect(&r, (short)(all.left + i * (WINW / 4)), all.top, (short)(all.left + (i + 1) * (WINW / 4)), (short)(all.bottom - 30));
-    RGBForeColor(&fields[i]);
+    SetRect(&r, (short)(all.left + i * fieldWidth), all.top, (short)(all.left + (i + 1) * fieldWidth), (short)(all.bottom - 30));
+    RGBForeColor(&fields[(i + phase) % 4]);
     PaintRect(&r);
   }
   SetRect(&r, all.left, (short)(all.bottom - 30), all.right, all.bottom);
@@ -70,26 +75,49 @@ static int copy(const char *dir, int step, const Rect *frame, const Rect *inside
 }
 
 /* 1 if the window's four fields are seen where they must be (nothing over the window). */
-static int visible(const Rect *inside) {
+static int visible(const Rect *inside, int phase) {
   static const uint32_t want[4] = {0xff0000, 0x00ff00, 0x0000ff, 0x808080};
   int i;
   long x, y;
+  const int fieldWidth = (inside->right - inside->left) / 4;
+  if (inside->left < 0 || inside->top < 0 || inside->right > (long)sw || inside->bottom > (long)sh) return 0;
   for (i = 0; i < 4; i++)
     for (y = inside->top + 4; y < inside->bottom - 34; y += 7)
-      for (x = inside->left + i * (WINW / 4) + 4; x < inside->left + (i + 1) * (WINW / 4) - 4; x += 5)
-        if ((screenAt((size_t)x, (size_t)y) & 0xffffff) != want[i]) return 0;
+      for (x = inside->left + i * fieldWidth + 4; x < inside->left + (i + 1) * fieldWidth - 4; x += 5)
+        if ((screenAt((size_t)x, (size_t)y) & 0xffffff) != want[(i + phase) % 4]) return 0;
   return 1;
 }
 
+static int selftest(void) {
+  long largest = 0;
+  int i;
+  /* Include the capture margin on both windows, even though the compositor's shadow is smaller. */
+  for (i = 0; i < STEPS; i++) {
+    const int previous = i ? i - 1 : 0;
+    const long w = SMALL_W + 2 * MARGIN + labs(smallPlaces[i][0] - smallPlaces[previous][0]);
+    const long h = SMALL_H + TITLE + 2 * MARGIN + labs(smallPlaces[i][1] - smallPlaces[previous][1]);
+    if (w * h > largest) largest = w * h;
+  }
+  const int ok = largest <= PIXEL_CAP && REPAINTS >= 20 && REPAINTS % 2 == 0;
+  printf("ws-scene selftest %s: largest move bounds %ld pixels (cap %d), %d repaints\n", ok ? "PASS" : "FAIL", largest, PIXEL_CAP, REPAINTS);
+  return !ok;
+}
+
 int main(int argc, char **argv) {
-  const CGDirectDisplayID display = CGMainDisplayID();
+  CGDirectDisplayID display;
   WindowRef window = NULL;
   Rect bounds, frame, inside;
   Point mouse;
   int step;
-  if (argc != 2) { printf("usage: ws-scene OUTDIR\n"); return 2; }
+  if (argc == 2 && !strcmp(argv[1], "--selftest")) return selftest();
+  const int small = argc == 3 && !strcmp(argv[1], "--small");
+  if (argc != (small ? 3 : 2)) { printf("usage: ws-scene [--small] OUTDIR\n"); return 2; }
+  const char *directory = argv[small ? 2 : 1];
+  const long (*positions)[2] = small ? smallPlaces : places;
+  const int width = small ? SMALL_W : WINW, height = small ? SMALL_H : WINH;
   setvbuf(stdout, NULL, _IOLBF, 0);
   alarm(120);
+  display = CGMainDisplayID();
   base = (const uint8_t *)CGDisplayBaseAddress(display);
   rowBytes = CGDisplayBytesPerRow(display);
   sw = CGDisplayPixelsWide(display);
@@ -97,34 +125,47 @@ int main(int argc, char **argv) {
   if (base == NULL || CGDisplayBitsPerPixel(display) != 32) { printf("ERROR no 32 bit display\n"); return 2; }
   GetGlobalMouse(&mouse);
   for (step = 0; step < STEPS; step++)
-    if (mouse.h >= places[step][0] - 80 && mouse.h < places[step][0] + WINW + 80 && mouse.v >= places[step][1] - 100 && mouse.v < places[step][1] + WINH + 80) {
+    if (mouse.h >= positions[step][0] - 80 && mouse.h < positions[step][0] + width + 80 && mouse.v >= positions[step][1] - 100 && mouse.v < positions[step][1] + height + 80) {
       printf("NOT STARTED: the pointer at (%d, %d) is in the way\n", mouse.h, mouse.v);
       return 3;
     }
-  SetRect(&bounds, (short)places[0][0], (short)places[0][1], (short)(places[0][0] + WINW), (short)(places[0][1] + WINH));
+  SetRect(&bounds, (short)positions[0][0], (short)positions[0][1], (short)(positions[0][0] + width), (short)(positions[0][1] + height));
   if (CreateNewWindow(kDocumentWindowClass, kWindowStandardDocumentAttributes, &bounds, &window) || window == NULL) { printf("ERROR window\n"); return 2; }
   SetWindowTitleWithCFString(window, CFSTR("ws-scene"));
   ShowWindow(window);
   SelectWindow(window);
   for (step = 0; step < STEPS; step++) {
-    if (step) MoveWindow(window, (short)places[step][0], (short)places[step][1], false);
-    paint(window);
+    if (step) MoveWindow(window, (short)positions[step][0], (short)positions[step][1], false);
+    paint(window, 0);
     RunCurrentEventLoop(1.5);
     GetWindowBounds(window, kWindowStructureRgn, &frame);
     GetWindowBounds(window, kWindowContentRgn, &inside);
-    if (!visible(&inside)) {
+    if (!visible(&inside, 0)) {
       printf("NOT STARTED: the window is not all visible at step %d\n", step);
       DisposeWindow(window);
       return 3;
     }
-    if (!copy(argv[1], step, &frame, &inside)) { printf("ERROR copy %d\n", step); DisposeWindow(window); return 2; }
+    if (!copy(directory, step, &frame, &inside)) { printf("ERROR copy %d\n", step); DisposeWindow(window); return 2; }
     printf("step %d: frame (%d, %d) %d x %d, inside (%d, %d) %d x %d\n", step, frame.left, frame.top, frame.right - frame.left, frame.bottom - frame.top,
            inside.left, inside.top, inside.right - inside.left, inside.bottom - inside.top);
+  }
+  if (small) {
+    int i;
+    for (i = 1; i <= REPAINTS; i++) {
+      paint(window, i % 2);
+      RunCurrentEventLoop(0.30);
+      if (!visible(&inside, i % 2)) {
+        printf("ERROR repaint %d did not reach the screen\n", i);
+        DisposeWindow(window);
+        return 2;
+      }
+    }
+    printf("%d repaints visible at the last position\n", REPAINTS);
   }
   DisposeWindow(window);
   RunCurrentEventLoop(1.5);
   inside.left = inside.top = inside.right = inside.bottom = 0;      /* closed: no inside */
-  if (!copy(argv[1], STEPS, &frame, &inside)) { printf("ERROR copy %d\n", STEPS); return 2; }
+  if (!copy(directory, STEPS, &frame, &inside)) { printf("ERROR copy %d\n", STEPS); return 2; }
   printf("step %d: closed, the last place copied again\nDONE\n", STEPS);
   return 0;
 }

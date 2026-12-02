@@ -233,7 +233,7 @@ static void refusals(void) {
       case 7: d.v[1].y += 4; d.v[1].t -= 4; want = XC_SHAPE; break;
       case 8: d.v[2].color[rnd(4)] += 0.1f; want = XC_COLOR; break;
       case 9: for (i = 0; i < 4; i++) for (int k = 0; k < 4; k++) d.v[i].color[k] = 0.5f; want = XC_COLOR; break;
-      case 10: d.s.alphaTest = 1; want = XC_TESTS; break;
+      case 10: d.s.alphaTest = 1; d.s.alphaFunc = 0x204; d.s.alphaRef = 0.5f; want = XC_ALPHA_TEST; break;
       case 11: if (rnd(2)) d.s.depthTest = 1; else d.s.fog = 1; want = XC_TESTS; break;
       case 12: if (rnd(2)) d.s.stencilTest = 1; else d.s.logicOp = 1; want = XC_TESTS; break;
       case 13: d.s.colorMask = 7 + 2 * rnd(2); if (d.s.colorMask == 9) d.s.colorMask = 11; if ((d.s.colorMask & 14) == 14) d.s.colorMask = 12; want = XC_MASK; break;
@@ -303,11 +303,62 @@ static void refusals(void) {
   for (i = 0; i < XC_REASONS; i++) expect(xenos_compose_name((XenosComposeReason)i)[0] != '?', "a reason without a name", i, 0);
 }
 
+static void alphaTests(void) {
+  Draw d;
+  XenosCompose c;
+  memset(&d, 0, sizeof d);
+  plainState(&d.s);
+  d.s.targets[0] = 4;
+  d.s.alphaTest = 1;
+  d.s.alphaFunc = 0x204;
+  d.t.picture = 0x1000;
+  d.t.width = d.t.height = d.t.row = 8;
+  d.t.minFilter = d.t.magFilter = 0x2600;
+  d.t.internal = 0x8058;
+  d.t.format = 0x80e1;
+  d.t.type = 0x8367;
+  for (int i = 0; i < 4; i++) {
+    d.v[i].s = d.v[i].x = i == 0 || i == 3 ? 0 : 8;
+    d.v[i].t = i < 2 ? 0 : 8;
+    d.v[i].y = H - d.v[i].t;
+    d.v[i].w = 1;
+    for (int k = 0; k < 4; k++) d.v[i].color[k] = 1;
+  }
+  xenos_compose_begin(&c, W, H);
+  expect(xenos_compose_draw(&c, XC_SLOT_QUADS, d.v, 4, &d.s, &d.t) == XC_OK && c.count == 1 &&
+         c.layer[0].alphaTest && c.layer[0].source == XC_SOURCE_ARGB, "alpha-tested RGBA copy", 0, 0);
+  memcpy(d.s.env, kSetA, sizeof kSetA);
+  d.s.env[4] = 0x85768576;
+  d.s.envAlpha = 1.0f;
+  xenos_compose_begin(&c, W, H);
+  expect(xenos_compose_draw(&c, XC_SLOT_QUADS, d.v, 4, &d.s, &d.t) == XC_OK && c.count == 1 &&
+         c.layer[0].source == XC_SOURCE_OPAQUE, "window backing store uses constant alpha 1", 0, 0);
+  d.s.envAlpha = 0.5f;
+  xenos_compose_begin(&c, W, H);
+  expect(xenos_compose_draw(&c, XC_SLOT_QUADS, d.v, 4, &d.s, &d.t) == XC_ENVIRONMENT, "different constant alpha refused", 0, 0);
+  d.s.env[0] = 0x21000000;
+  d.t.internal = 0x8051;
+  xenos_compose_begin(&c, W, H);
+  expect(xenos_compose_draw(&c, XC_SLOT_QUADS, d.v, 4, &d.s, &d.t) == XC_OK && c.count == 1 &&
+         c.layer[0].source == XC_SOURCE_OPAQUE, "RGB8 with opaque source alpha", 0, 0);
+  d.t.internal = d.t.format = 0x1906;
+  d.t.type = 0x1401;
+  d.s.blendOn = 1;
+  for (int i = 0; i < 4; i++) d.v[i].color[0] = d.v[i].color[1] = d.v[i].color[2] = 0;
+  xenos_compose_begin(&c, W, H);
+  expect(xenos_compose_draw(&c, XC_SLOT_QUADS, d.v, 4, &d.s, &d.t) == XC_OK && c.count == 1 &&
+         c.layer[0].source == XC_SOURCE_ALPHA && c.layer[0].mode == XC_PREMULTIPLIED, "alpha-tested black shadow", 0, 0);
+  d.t.magFilter = 0x2601;
+  xenos_compose_begin(&c, W, H);
+  expect(xenos_compose_draw(&c, XC_SLOT_QUADS, d.v, 4, &d.s, &d.t) == XC_ALPHA_TEST, "filtered alpha is refused", 0, 0);
+}
+
 int main(int argc, char **argv) {
   unsigned seeds = argc > 1 ? (unsigned)atoi(argv[1]) : 3000, n;
   xenos_2d_allow_fade = 1;
   refusals();
   exact();
+  alphaTests();
   for (n = 0; n < seeds; n++) { state32 = n * 2654435761u + 5; update(n); }
   expect(compared * 2 > seeds, "too few updates compared", compared, seeds);
   printf("test-compose: %s (%u updates compared, %u checks, %u failures)\n", failures ? "FAIL" : "PASS", compared, checks, failures);

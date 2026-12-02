@@ -233,6 +233,13 @@ static void rasterize(Model *m, const Vertex v[3], int textured) {
         for (unsigned shift = 0; shift < 32; shift += 8) product |= (((source >> shift) & 0xff) * ((source >> shift) & 0xff) + 127) / 255 << shift;
         source = product;
       }
+      if (m->regs[0x2202] & 8) {
+        if ((m->regs[0x2202] & 7) != 4 || m->regs[0x210e] != 0 || (textured && m->faded)) {
+          fail(m, "unexpected alpha test");
+          return;
+        }
+        if (!(source >> 24)) continue;
+      }
       if (control & 2) {
         float z = (float)(w[0] * v[0].z + w[1] * v[1].z + w[2] * v[2].z);
         uint32_t zBits, func = control >> 4 & 7;

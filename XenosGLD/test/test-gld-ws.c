@@ -40,6 +40,26 @@ int main(void) {
   static const uint32_t parameters[3] = {0, 0, 1};
   char text[100], logPath[64], comparison[100];
   unsigned i;
+  {
+    static const uint8_t alpha[] = {7, 7, 7, 7, 7, 0, 1, 7};
+    static const uint32_t argb[] = {0x00102030u, 0x80405060u};
+    XenosComposeLayer layer;
+    uint32_t row[2];
+    memset(&layer, 0, sizeof layer);
+    layer.right = 2;
+    layer.srcX = layer.srcY = 1;
+    layer.texture.row = 4;
+    layer.texture.picture = (uint32_t)(uintptr_t)alpha;
+    layer.source = XC_SOURCE_ALPHA;
+    xenos_compose_copy_row(&layer, 0, row);
+    expect(row[0] == 0 && row[1] == 0x01000000u, "GPU shadow staging keeps alpha 0 and 1 across a padded row", row[0], row[1]);
+    layer.srcX = layer.srcY = 0;
+    layer.texture.row = 2;
+    layer.texture.picture = (uint32_t)(uintptr_t)argb;
+    layer.source = XC_SOURCE_OPAQUE;
+    xenos_compose_copy_row(&layer, 0, row);
+    expect(row[0] == 0xff102030u && row[1] == 0xff405060u, "GPU opaque staging keeps RGB and forces alpha 1", row[0], row[1]);
+  }
   snprintf(logPath, sizeof logPath, "/var/tmp/xenos-display.%d.log", (int)getpid());
   unlink(XENOS_GLD_LIMIT_FILE);
   for (i = 0; i < sizeof memory / 4; i++) memory[i] = 0xeeeeeeeeu;
@@ -171,7 +191,7 @@ int main(void) {
     BE32(texture + XGS_T_FORMAT, 0x80e18367u);
     BE32(texture + XGS_T_PICTURE, (uint32_t)(uintptr_t)&rgbPixel);
     BE32(texture + XGC_T_WRAP_S, (uint32_t)XCD_CLAMP_TO_EDGE << 16 | XCD_CLAMP_TO_EDGE);
-    BE32(texture + XGC_T_MIN, (uint32_t)XCD_NEAREST << 16 | XCD_NEAREST);
+    BE32(texture + XGS_T_MIN, (uint32_t)XCD_NEAREST << 16 | XCD_NEAREST);
     shim18(place, (uint32_t)(uintptr_t)pointers, 4, 0, 0, 0, 0, 0);
     shim22(place, 0, 0, 0, 0, 0, 0, 0);
     expect(!display.givenUp && pixels[20 * 64 + 10] == 0xff002000u, "RGB8 modulated by green and shown", (long)pixels[20 * 64 + 10], 0);

@@ -133,14 +133,13 @@ static void firstDrawing(XenosDisplay *d) {
 
 static int takeTexels(XenosDisplayLayer *to, const XenosComposeLayer *l) {
   const uint32_t w = l->right - l->left, h = l->bottom - l->top;
-  const uint32_t *from = (const uint32_t *)(uintptr_t)l->texture.picture;
   uint32_t y;
   to->layer = *l;
   to->texels = NULL;
   if (l->kind != XC_COPY) return 1;
   to->texels = malloc((size_t)w * h * 4);
   if (to->texels == NULL) return 0;
-  for (y = 0; y < h; y++) memcpy(to->texels + (size_t)y * w, from + (size_t)(l->srcY + y) * l->texture.row + l->srcX, (size_t)w * 4);
+  for (y = 0; y < h; y++) xenos_compose_copy_row(l, y, to->texels + (size_t)y * w);
   return 1;
 }
 
@@ -180,6 +179,10 @@ static void compare(XenosDisplay *d) {
       for (i = 0; i < d->layerCount; i++) {
         const XenosComposeLayer *l = &d->layers[i].layer;
         if (x < l->left || x >= l->right || y < l->top || y >= l->bottom) continue;
+        if (l->alphaTest) {
+          const uint32_t source = l->kind == XC_FILL ? l->color : d->layers[i].texels[(y - l->top) * (l->right - l->left) + x - l->left];
+          if (!(source >> 24)) continue;
+        }
         cover++;
         if (l->mode == XC_REPLACE) limit = l->fade ? 1 : 0;
         else limit += l->fade ? 2 : 1;

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """What WindowServer's GLD for GPU alone did in one run of ws-g3.sh (GPU plan step 4.3, g3a to g3d).
 
-  g3-log.py MODE GLD_LOG... DISPLAY_LOG     MODE refuse, check or show (the limits file's)
+  g3-log.py [--require-comparison] MODE GLD_LOG... DISPLAY_LOG     MODE refuse, check or show (the limits file's)
   g3-log.py --selftest
 Facts, one line each, "<- not as MODE must leave it" where one fails; exit 0 if all hold:
   the GLD log is WindowServer's; CoreGraphics' format request answered (a format that fits, result 0) and 32 MB reported;
@@ -34,7 +34,7 @@ CHECK_UPDATES = 20
 CHECK_PIXELS = 32768
 
 
-def facts(mode, gld_texts, display_text):
+def facts(mode, gld_texts, display_text, require_comparison=False):
     out = []
     def fact(text, ok): out.append((text, bool(ok)))
     entries, programs = [], set()
@@ -92,18 +92,25 @@ def facts(mode, gld_texts, display_text):
             r'^display: comparison (\d+): (\d+) pixels, (\d+) wrong, (\d+) outside$', display_text, re.M)]
         fact('GPU comparisons: %d updates, %d pixels, %d wrong, %d outside' %
              (len(comparisons), sum(c[1] for c in comparisons), sum(c[2] for c in comparisons), sum(c[3] for c in comparisons)),
-             [c[0] for c in comparisons] == checked and all(c[1] > 0 and c[2:] == (0, 0) for c in comparisons))
+             [c[0] for c in comparisons] == checked and all(c[2:] == (0, 0) for c in comparisons))
+        if require_comparison:
+            fact('at least one covered pixel compared on the GPU', any(c[1] > 0 for c in comparisons))
     return out
 
 
 def main(argv):
     if argv == ['--selftest']:
         return selftest()
+    require_comparison = argv[:1] == ['--require-comparison']
+    if require_comparison:
+        argv = argv[1:]
     if len(argv) < 3 or argv[0] not in MODES:
         print(__doc__); return 2
+    if require_comparison and argv[0] != 'check':
+        print('--require-comparison needs check mode'); return 2
     gld = [open(p).read() for p in argv[1:-1]]
     display = open(argv[-1]).read() if os.path.exists(argv[-1]) else ''
-    f = facts(argv[0], gld, display)
+    f = facts(argv[0], gld, display, require_comparison)
     for text, ok in f: print(text + ('' if ok else '   <- not as %s must leave it' % argv[0]))
     good = all(ok for _, ok in f)
     print(('as ' if good else 'NOT as ') + '%s must leave it' % argv[0])
@@ -161,13 +168,19 @@ def selftest():
         ('check, missing comparison', 'check', check_log, re.sub(r'^display: comparison .*\n', '', check, flags=re.M), False),
         ('check, wrong pixel', 'check', check_log, check.replace('0 wrong', '1 wrong'), False),
         ('check, changed pixel outside a layer', 'check', check_log, check.replace('0 outside', '1 outside'), False),
+        ('check, alpha rejected every pixel', 'check', check_log, check.replace('200 pixels', '0 pixels'), True),
     ]
+    cpu_only = re.sub(r'^display: comparison .*\n', '', check, flags=re.M).replace('(check mode)', '(not understood: texture)')
+    for name, display, want in [('compared pixels', check, True), ('CPU only', cpu_only, False),
+                                ('no covered pixels', check.replace('200 pixels', '0 pixels'), False)]:
+        cases.append(('check with required comparison, ' + name, 'check', check_log, display, want, True))
     failures = 0
-    for name, mode, gld, display, want in cases:
-        got = all(ok for _, ok in facts(mode, [gld], display))
+    for name, mode, gld, display, want, *options in cases:
+        result = facts(mode, [gld], display, *options)
+        got = all(ok for _, ok in result)
         if got != want:
             failures += 1
-            print('FAIL selftest: %s: %s' % (name, [t for t, ok in facts(mode, [gld], display) if not ok]))
+            print('FAIL selftest: %s: %s' % (name, [t for t, ok in result if not ok]))
     print('selftest %s (%d cases)' % ('PASS' if not failures else 'FAIL', len(cases)))
     return 1 if failures else 0
 

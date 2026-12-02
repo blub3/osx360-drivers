@@ -58,8 +58,8 @@ XenosCpuReason xenos_gld_read_cpu(const uint8_t *s, const uint8_t *const contain
       n->texture.row = t.row;
       n->texture.wrapS = xgs16(c + XGC_T_WRAP_S);
       n->texture.wrapT = xgs16(c + XGC_T_WRAP_T);
-      n->texture.minFilter = xgs16(c + XGC_T_MIN);
-      n->texture.magFilter = xgs16(c + XGC_T_MAG);
+      n->texture.minFilter = t.minFilter;
+      n->texture.magFilter = t.magFilter;
       if (t.internal == kAlpha && t.format == kAlpha && t.type == kUnsignedByte)
         n->texture.format = XCD_TEX_ALPHA;
       else if ((t.internal == kRGB8 || t.internal == kRGBA8) && t.format == kBGRA && t.type == k8888Rev)
@@ -71,8 +71,8 @@ XenosCpuReason xenos_gld_read_cpu(const uint8_t *s, const uint8_t *const contain
   out->blend = g.blendOn != 0;
   out->srcRGB = g.srcRGB; out->dstRGB = g.dstRGB; out->srcAlpha = g.srcA; out->dstAlpha = g.dstA;
   out->alphaTest = g.alphaTest != 0;
-  out->alphaFunc = xgs16(s + XGC_ALPHA_FUNC);
-  out->alphaRef = real(s + XGC_ALPHA_REF);
+  out->alphaFunc = g.alphaFunc;
+  out->alphaRef = g.alphaRef;
   out->scissor = g.scissorOn != 0;
   out->scissorX = (int32_t)g.scissorX; out->scissorY = (int32_t)g.scissorY; out->scissorW = (int32_t)g.scissorW; out->scissorH = (int32_t)g.scissorH;
   out->colorMask = g.colorMask;
