@@ -138,7 +138,7 @@ static void refRectangle(const XenosCpuState *s, double x0, double y0, double x1
         memcpy(prev, next, sizeof prev);
       }
       if (s->alphaTest) {
-        const double a = prev[3], r = c01(s->alphaRef);
+        const long a = lround(c01(prev[3]) * 255), r = lround(c01(s->alphaRef) * 255);    /* at 8 bits, as GLRendererFloat (r3c) */
         const unsigned f = s->alphaFunc;
         const int pass = f == XCD_NEVER ? 0 : f == XCD_LESS ? a < r : f == XCD_EQUAL ? a == r : f == XCD_LEQUAL ? a <= r : f == XCD_GREATER ? a > r : f == XCD_NOTEQUAL ? a != r : f == XCD_GEQUAL ? a >= r : 1;
         if (!pass) continue;
@@ -332,10 +332,10 @@ static void edges(void) {
   XenosCpuState s;
   XenosCpuVertex v[4];
   static const uint32_t funcs[8] = {XCD_NEVER, XCD_LESS, XCD_EQUAL, XCD_LEQUAL, XCD_GREATER, XCD_NOTEQUAL, XCD_GEQUAL, XCD_ALWAYS};
-  static const int passes[3][8] = {{0, 0, 1, 1, 0, 0, 1, 1}, {0, 1, 0, 1, 0, 1, 0, 1}, {0, 0, 0, 0, 1, 1, 1, 1}};  /* alpha = ref, below, above */
+  static const int passes[3][8] = {{0, 0, 1, 1, 0, 0, 1, 1}, {0, 1, 0, 1, 0, 1, 0, 1}, {0, 0, 0, 0, 1, 1, 1, 1}};  /* alpha = ref (at 8 bits), below, above */
   for (int f = 0; f < 8; f++)
     for (int rel = 0; rel < 3; rel++) {
-      const double ref = 100 / 255.0, alpha = rel == 0 ? ref : rel == 1 ? 99 / 255.0 : 101 / 255.0, c[4] = {1, 1, 1, alpha};
+      const double ref = 100 / 255.0, alpha = rel == 0 ? 100.3 / 255 : rel == 1 ? 99 / 255.0 : 101 / 255.0, c[4] = {1, 1, 1, alpha};   /* 100.3: equal at 8 bits */
       plain(&s);
       s.alphaTest = 1; s.alphaFunc = funcs[f]; s.alphaRef = ref;
       rectangle(v, 2, 2, 6, 6, 0, 0, 4, 4, c);

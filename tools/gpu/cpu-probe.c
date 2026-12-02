@@ -20,7 +20,7 @@
 #include <unistd.h>
 
 enum { SW = 300, SH = 200, TEXTURES = 3, MAXW = 150, MAXH = 110 };
-static uint32_t screen[SW * SH], ref[MAXW * MAXH], own[MAXW * MAXH];
+static uint32_t screen[SW * SH], ref[MAXW * MAXH], own[MAXW * MAXH], below[MAXW * MAXH];
 static uint32_t random32;
 static GLuint texture[2][TEXTURES];
 static uint32_t *image[TEXTURES];
@@ -67,6 +67,8 @@ typedef struct {
   float x, y, w, h, s, u, sw, sh;      /* position and size; texture position and size (sw x sh texels over w x h pixels) */
   unsigned c[4][4], k[4], ref;         /* colours of the corners, constant colour, alpha reference */
   int sx, sy, sxw, syh;
+  int noUnit2;                         /* diagnosis only: the three-unit set without its third unit */
+  float nudge;                         /* diagnosis only: added to unit 1's coordinates */
 } Layer;
 
 static void env(GLenum n, GLint v) { glTexEnvi(GL_TEXTURE_ENV, n, v); }
@@ -107,10 +109,12 @@ static void draw(const Layer *l, int which, const char *extra) {
     env(GL_TEXTURE_ENV_MODE, GL_COMBINE); env(GL_COMBINE_RGB, GL_SUBTRACT); env(GL_COMBINE_ALPHA, GL_REPLACE);
     env(GL_SOURCE0_RGB, GL_TEXTURE); env(GL_SOURCE0_ALPHA, GL_PREVIOUS); env(GL_SOURCE1_RGB, GL_PREVIOUS); env(GL_SOURCE1_ALPHA, GL_PREVIOUS);
     env(GL_OPERAND0_RGB, GL_SRC_COLOR); env(GL_OPERAND0_ALPHA, GL_SRC_ALPHA); env(GL_OPERAND1_RGB, GL_SRC_COLOR); env(GL_OPERAND1_ALPHA, GL_SRC_ALPHA);
+    if (!l->noUnit2) {
     bindUnit(GL_TEXTURE2, which, l->t2, l->linear);
     env(GL_TEXTURE_ENV_MODE, GL_COMBINE); env(GL_COMBINE_RGB, GL_MODULATE); env(GL_COMBINE_ALPHA, GL_MODULATE);
     env(GL_SOURCE0_RGB, GL_PREVIOUS); env(GL_SOURCE0_ALPHA, GL_PREVIOUS); env(GL_SOURCE1_RGB, GL_PRIMARY_COLOR); env(GL_SOURCE1_ALPHA, GL_PRIMARY_COLOR);
     env(GL_OPERAND0_RGB, GL_SRC_COLOR); env(GL_OPERAND0_ALPHA, GL_SRC_ALPHA); env(GL_OPERAND1_RGB, GL_SRC_COLOR); env(GL_OPERAND1_ALPHA, GL_SRC_ALPHA);
+    }
   }
   glActiveTexture(GL_TEXTURE0);
   if (l->kind == 5) env(GL_TEXTURE_ENV_MODE, GL_MODULATE);
@@ -120,7 +124,7 @@ static void draw(const Layer *l, int which, const char *extra) {
   for (i = 0; i < 4; i++) {
     glColor4ub((GLubyte)l->c[i][0], (GLubyte)l->c[i][1], (GLubyte)l->c[i][2], (GLubyte)l->c[i][3]);
     glTexCoord2f(l->s + ones[i] * l->sw, l->u + downs[i] * l->sh);
-    glMultiTexCoord2f(GL_TEXTURE1, l->s * 0.5f + 1 + ones[i] * l->sw, l->u * 0.5f + 1 + downs[i] * l->sh);
+    glMultiTexCoord2f(GL_TEXTURE1, l->s * 0.5f + 1 + l->nudge + ones[i] * l->sw, l->u * 0.5f + 1 + l->nudge + downs[i] * l->sh);
     glMultiTexCoord2f(GL_TEXTURE2, 2 + ones[i] * l->sw, 3 + downs[i] * l->sh);
     glVertex2f(l->x + ones[i] * l->w, l->y + downs[i] * l->h);
   }
@@ -168,8 +172,27 @@ static int update(CGLContextObj ours, CGLContextObj reference, unsigned n, const
   char text[128];
   int k, j;
   CGLError e;
+  const int shown = getenv("CPU_PROBE_SHOW") && (unsigned)atoi(getenv("CPU_PROBE_SHOW")) == n;
+  const char *off = shown ? getenv("CPU_PROBE_OFF") : NULL;
+  unsigned here = 0;
+  int bx0 = 1 << 30, by0 = 1 << 30, bx1 = -1, by1 = -1;
   for (k = 0; k < layers; k++) makeLayer(&list[k], w, h, k == 0);
-  if (getenv("CPU_PROBE_SHOW") && (unsigned)atoi(getenv("CPU_PROBE_SHOW")) == n)    /* for diagnosis: the layers of one update */
+  if (getenv("CPU_PROBE_NUDGE")) for (k = 0; k < layers; k++) list[k].nudge = 0.25f;   /* diagnosis: unit 1 off the texel edges everywhere */
+  /* for diagnosis: one feature after another turned off in the layers of the shown update (after all the random picks) */
+  for (k = 1; off && k < layers; k++) {
+    Layer *l = &list[k];
+    if (strstr(off, "alpha")) l->alphaTest = 0;
+    if (strstr(off, "linear")) l->linear = 0;
+    if (strstr(off, "smooth")) { l->smooth = 0; for (j = 1; j < 4; j++) memcpy(l->c[j], l->c[0], sizeof l->c[0]); }
+    if (strstr(off, "scaled")) { l->scaled = 0; l->sw = l->w; l->sh = l->h; }
+    if (strstr(off, "scissor")) l->scissor = 0;
+    if (strstr(off, "blend")) l->blend = 0;
+    if (strstr(off, "unit2") && l->kind == 4) l->noUnit2 = 1;
+    if (strstr(off, "unit1") && l->kind == 4) l->kind = 1;
+    if (strstr(off, "ref0")) l->ref = 0;
+    if (strstr(off, "nudge")) l->nudge = 0.25f;
+  }
+  if (shown)    /* for diagnosis: the layers of one update */
     for (k = 0; k < layers; k++) {
       const Layer *l = &list[k];
       printf("update %u layer %d: kind %d t %d t1 %d t2 %d at %.3f,%.3f %.3fx%.3f texels %.2f,%.2f %.2fx%.2f blend %d src %d linear %d scaled %d smooth %d alpha test %d ref %u scissor %d (%d,%d %dx%d) colour %u %u %u %u constant %u %u %u %u\n",
@@ -180,6 +203,7 @@ static int update(CGLContextObj ours, CGLContextObj reference, unsigned n, const
   unsetenv("XENOS_STANDIN");
   CGLSetCurrentContext(reference);
   for (k = 0; k < h; k++) memcpy(ref + k * w, screen + (y + k) * SW + x, (size_t)w * 4);
+  memcpy(below, ref, (size_t)(w * h) * 4);
   if (CGLSetOffScreen(reference, w, h, w * 4, ref)) { printf("FAIL reference drawable\n"); return 1; }
   glViewport(0, 0, w, h); glMatrixMode(GL_PROJECTION); glLoadIdentity(); glOrtho(0, w, h, 0, -1, 1); glMatrixMode(GL_MODELVIEW); glLoadIdentity();
   for (k = 0; k < layers; k++) draw(&list[k], 1, NULL);
@@ -221,8 +245,18 @@ static int update(CGLContextObj ours, CGLContextObj reference, unsigned n, const
     for (c = 0; c < 32; c += 8) { int v = (int)(a >> c & 255) - (int)(b >> c & 255); if (v < 0) v = -v; if ((unsigned)v > d) d = (unsigned)v; }
     (*compared)++;
     if (d > *worst) *worst = d;
+    if (shown && d > limit) {
+      here++;
+      if (px < bx0) bx0 = px;
+      if (py < by0) by0 = py;
+      if (px > bx1) bx1 = px;
+      if (py > by1) by1 = py;
+      if (getenv("CPU_PROBE_ALL") && here <= (unsigned)atoi(getenv("CPU_PROBE_ALL"))) printf("  (%d,%d) ours 0x%08x reference 0x%08x below 0x%08x\n", px, py, a, b, below[k]);
+    }
     if (d > limit) { if (*beyond < 10) printf("update %u (%d,%d): ours 0x%08x reference 0x%08x, limit %u\n", n, px, py, a, b, limit); (*beyond)++; }
   }
+  if (shown) printf("update %u: %u pixels beyond their limit%s", n, here, here ? "" : "\n");
+  if (shown && here) printf(", within x %d..%d, y %d..%d (from the top) of %dx%d\n", bx0, bx1, by0, by1, w, h);
   return 0;
 }
 

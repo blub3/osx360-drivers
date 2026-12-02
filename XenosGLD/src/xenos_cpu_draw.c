@@ -132,8 +132,10 @@ static double combine(uint32_t op, double a0, double a1, double a2) {
 
 static uint32_t channel8(double v) { return (uint32_t)floor(clamp01(v) * 255 + 0.5); }
 
-static int alphaPasses(uint32_t f, double a, double ref) {
-  ref = clamp01(ref);
+/* The alpha test compares at the framebuffer's 8 bits, as GLRendererFloat does (r3c, update 71: an alpha of 157.3/255 does not pass
+   GREATER 157/255 there). */
+static int alphaPasses(uint32_t f, double alpha, double reference) {
+  const uint32_t a = channel8(alpha), ref = channel8(reference);
   switch (f) {
     case XCD_NEVER: return 0;
     case XCD_LESS: return a < ref;
