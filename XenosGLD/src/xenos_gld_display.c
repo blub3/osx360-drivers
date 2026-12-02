@@ -433,8 +433,8 @@ static void shown(void) {
   SAY("display: update %u: %s (%s%s%s)\n", (unsigned)display.counts.taken, what == XD_SHOWN_GPU ? "GPU shown" : what == XD_SHOWN_SOFTWARE ? "software shown" : "nothing shown", xenos_why_name(why),
           why == XD_WHY_COMPOSE ? ": " : "", why != XD_WHY_COMPOSE ? "" : display.compose.reason != XC_OK ? xenos_compose_name(display.compose.reason) : "no memory for the texels");
 #ifdef XENOS_GLD_WINDOWSERVER
-  /* WindowServer can exit without destroying its last GL context, so log each check before the session ends. */
-  if (why == XD_WHY_CHECK)
+  /* WindowServer can exit without destroying its last GL context, so log each GPU comparison at flush. */
+  if (why == XD_WHY_CHECK || what == XD_SHOWN_GPU)
     SAY("display: comparison %u: %u pixels, %u wrong, %u outside\n", (unsigned)display.counts.taken,
         (unsigned)(display.counts.compared - compared), (unsigned)(display.counts.wrongPixels - wrong), (unsigned)(display.counts.outside - outside));
 #endif

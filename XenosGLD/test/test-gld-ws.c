@@ -36,6 +36,56 @@ static void fresh(void) {
   memset(&display, 0, sizeof display);
 }
 
+static void testShow(const char *logPath) {
+  static const uint32_t parameters[3] = {0, 0, 1};
+  XenosGLDVertex quad[4];
+  XenosGLDState state;
+  uint32_t *const pixel = &pixels[20 * 64 + 10];
+  char line[256];
+  FILE *log;
+  unsigned i, shownByGPU = 0, shownByCPU = 0, compared = 0;
+  fresh();
+  displayLog = -1; logged = 0;
+  put("show 20 32768 1\n");
+  expect(xenos_gld_display_arm() && prepare() == 1 && display.mode == XD_SHOW, "armed in show mode", display.mode, 0);
+  display.hooks.query = fakeQuery;
+  display.hooks.screen = fakeScreenHook;
+  fakeShape.bounds = (XenosRect){10, 20, 1, 1};
+  fakeShape.rect[0] = fakeShape.bounds;
+  memset(quad, 0, sizeof quad);
+  memset(&state, 0, sizeof state);
+  state.shade = 0x1d01;
+  state.polygonFront = state.polygonBack = 0x1b02;
+  state.colorMask = 15;
+  quad[1].x = quad[2].x = quad[2].y = quad[3].y = 1;
+  for (i = 0; i < 4; i++) quad[i].w = quad[i].color[1] = quad[i].color[3] = 1;
+
+  /* The GPU stand-in returns the screen's original alpha byte. The CPU picture has the same RGB. */
+  *pixel = 0x3000ff00u;
+  expect(xenos_gld_display_attach(stock, 7, parameters, 0) == 2, "taken for GPU presentation", 0, 0);
+  xenos_display_draw(&display, XC_SLOT_QUADS, quad, 4, &state, NULL);
+  display.picture[0] = 0xff00ff00u;
+  shown();
+  expect(*pixel == 0x3000ff00u, "GPU picture is presented", *pixel, 0);
+
+  expect(xenos_gld_display_attach(stock, 7, parameters, 0) == 2, "taken for CPU fallback in show mode", 0, 0);
+  xenos_display_refuse(&display, 0);
+  display.picture[0] = 0xff0000ffu;
+  shown();
+  expect(*pixel == 0xff0000ffu, "CPU picture is presented for an unsupported draw", *pixel, 0);
+
+  log = fopen(logPath, "r");
+  while (log && fgets(line, sizeof line, log)) {
+    shownByGPU += !strcmp(line, "display: update 1: GPU shown (ok)\n");
+    shownByCPU += !strcmp(line, "display: update 2: software shown (not understood: dispatch slot)\n");
+    compared += !strcmp(line, "display: comparison 1: 1 pixels, 0 wrong, 0 outside\n");
+  }
+  if (log) fclose(log);
+  expect(shownByGPU == 1 && shownByCPU == 1, "presentation paths logged", shownByGPU, shownByCPU);
+  expect(compared == 1, "GPU comparison logged in show mode", compared, 1);
+  xenos_display_end(&display);
+}
+
 int main(void) {
   static const uint32_t parameters[3] = {0, 0, 1};
   char text[100], logPath[64], comparison[100];
@@ -280,6 +330,8 @@ int main(void) {
   fresh();
   put("check 5 5000\n");
   expect(xenos_gld_display_arm() == 0, "armed with a wrong line", 0, 0);
+  unlink(logPath);
+  testShow(logPath);
   unlink(XENOS_GLD_LIMIT_FILE);
   unlink(logPath);
   printf("test-gld-ws: %s (%u checks, %u failures)\n", failures ? "FAIL" : "PASS", checks, failures);

@@ -1,14 +1,15 @@
 #!/usr/bin/env python3
 """What WindowServer's GLD for GPU alone did in one run of ws-g3.sh (GPU plan step 4.3, g3a to g3d).
 
-  g3-log.py [--require-comparison] MODE GLD_LOG... DISPLAY_LOG     MODE refuse, check or show (the limits file's)
+  g3-log.py [--require-comparison|--g3c] MODE GLD_LOG... DISPLAY_LOG     MODE refuse, check or show (the limits file's)
   g3-log.py --selftest
 Facts, one line each, "<- not as MODE must leave it" where one fails; exit 0 if all hold:
   the GLD log is WindowServer's; CoreGraphics' format request answered (a format that fits, result 0) and 32 MB reported;
   the rectangle limit raised (limits-after, rectangle 0 to the 2D limit); no E line; the surface attaches (0x50): refuse:
   every one answered 0x2715, at least one; check and show: answers 0 to 4 or 0x2715; the display log: the limits taken with
   one start left before; refuse: nothing taken; check (g3b): exactly 20 accepted, the CPU picture shown for each, and zero
-  wrong pixels for every GPU comparison; show: at most UPDATES taken, nothing given up.
+  wrong pixels for every GPU comparison; --g3c: exactly 20 accepted and shown, with at least one GPU presentation and
+  no differences beyond tolerance in any GPU comparison; other show runs: at most UPDATES taken, nothing given up.
 """
 import os, re, sys
 
@@ -30,11 +31,12 @@ def parse(text):
     return int(head[2]), head[4], sorted(entries)
 
 MODES = {'refuse': 0, 'check': 1, 'show': 2}
-CHECK_UPDATES = 20
-CHECK_PIXELS = 32768
+BOUNDED_UPDATES = 20
+BOUNDED_PIXELS = 32768
 
 
-def facts(mode, gld_texts, display_text, require_comparison=False):
+def facts(mode, gld_texts, display_text, require_comparison=False, g3c=False):
+    bounded = mode == 'check' or g3c
     out = []
     def fact(text, ok): out.append((text, bool(ok)))
     entries, programs = [], set()
@@ -65,8 +67,8 @@ def facts(mode, gld_texts, display_text, require_comparison=False):
                                                                   sorted(set('0x%x' % t for t, _ in answers if t != 0x50))), ok)
     m = re.search(r'display: limits: ok, mode (\d+), (\d+) updates, (\d+) pixels, (\d+) starts were left', display_text)
     limits_ok = m and int(m.group(1)) == MODES[mode] and m.group(4) == '1'
-    if mode == 'check':
-        limits_ok = limits_ok and tuple(map(int, m.group(2, 3))) == (CHECK_UPDATES, CHECK_PIXELS)
+    if bounded:
+        limits_ok = limits_ok and tuple(map(int, m.group(2, 3))) == (BOUNDED_UPDATES, BOUNDED_PIXELS)
     fact('limits taken: %s' % (m.group(0)[len('display: limits: '):] if m else 'no such line'), limits_ok)
     taken = len(re.findall(r'^display: attach .*: taken;', display_text, re.M))
     refused = re.findall(r'^display: refused: (.*)$', display_text, re.M)
@@ -74,27 +76,38 @@ def facts(mode, gld_texts, display_text, require_comparison=False):
     reasons = sorted(set(refused))
     if mode == 'refuse':
         ok = taken == 0 and refused and set(refused) == {'mode'}
-    elif mode == 'check':
+    elif bounded:
         accepted = sum(a <= 4 for a in surface)
-        fact('GLD accepted %d surface attaches, expected %d' % (accepted, CHECK_UPDATES), accepted == CHECK_UPDATES)
-        ok = taken == CHECK_UPDATES and given == 0
+        fact('GLD accepted %d surface attaches, expected %d' % (accepted, BOUNDED_UPDATES), accepted == BOUNDED_UPDATES)
+        ok = taken == BOUNDED_UPDATES and given == 0
     else:
         ok = m is not None and taken <= int(m.group(2)) and given == 0
     fact('display: %d taken, %d refused (%s), %d given up' % (taken, len(refused), ', '.join(reasons), given), ok)
-    if mode == 'check':
+    if bounded:
         updates = re.findall(r'^display: update (\d+): (software shown|GPU shown|nothing shown) \((.*)\)$', display_text, re.M)
-        shown = [int(n) for n, result, why in updates if result == 'software shown' and
-                 (why in ('ok', 'check mode') or why.startswith('not understood: '))]
-        fact('CPU picture shown for %d updates, expected %d' % (len(shown), CHECK_UPDATES),
-             len(updates) == CHECK_UPDATES and shown == list(range(1, CHECK_UPDATES + 1)))
-        checked = [int(n) for n, _, why in updates if why == 'check mode']
+        shown, checked, gpu_shown = [], [], 0
+        for n, result, why in updates:
+            if g3c and result == 'GPU shown' and why == 'ok':
+                gpu_shown += 1
+                shown.append(int(n))
+                checked.append(int(n))
+            elif result == 'software shown':
+                if why == 'check mode' and not g3c:
+                    checked.append(int(n))
+                    shown.append(int(n))
+                elif why == 'ok' or why.startswith('not understood: '):
+                    shown.append(int(n))
+        description = 'CPU picture shown' if not g3c else 'CPU or GPU picture shown (%d GPU)' % gpu_shown
+        fact('%s for %d updates, expected %d' % (description, len(shown), BOUNDED_UPDATES),
+             len(updates) == BOUNDED_UPDATES and shown == list(range(1, BOUNDED_UPDATES + 1)))
         comparisons = [tuple(map(int, row)) for row in re.findall(
             r'^display: comparison (\d+): (\d+) pixels, (\d+) wrong, (\d+) outside$', display_text, re.M)]
         fact('GPU comparisons: %d updates, %d pixels, %d wrong, %d outside' %
              (len(comparisons), sum(c[1] for c in comparisons), sum(c[2] for c in comparisons), sum(c[3] for c in comparisons)),
              [c[0] for c in comparisons] == checked and all(c[2:] == (0, 0) for c in comparisons))
-        if require_comparison:
-            fact('at least one covered pixel compared on the GPU', any(c[1] > 0 for c in comparisons))
+        if require_comparison or g3c:
+            fact('at least one covered pixel %s' % ('shown from the GPU' if g3c else 'compared on the GPU'),
+                 any(c[0] in checked and c[1] > 0 for c in comparisons))
     return out
 
 
@@ -102,15 +115,18 @@ def main(argv):
     if argv == ['--selftest']:
         return selftest()
     require_comparison = argv[:1] == ['--require-comparison']
-    if require_comparison:
+    g3c = argv[:1] == ['--g3c']
+    if require_comparison or g3c:
         argv = argv[1:]
     if len(argv) < 3 or argv[0] not in MODES:
         print(__doc__); return 2
     if require_comparison and argv[0] != 'check':
         print('--require-comparison needs check mode'); return 2
+    if g3c and argv[0] != 'show':
+        print('--g3c needs show mode'); return 2
     gld = [open(p).read() for p in argv[1:-1]]
     display = open(argv[-1]).read() if os.path.exists(argv[-1]) else ''
-    f = facts(argv[0], gld, display, require_comparison)
+    f = facts(argv[0], gld, display, require_comparison=require_comparison, g3c=g3c)
     for text, ok in f: print(text + ('' if ok else '   <- not as %s must leave it' % argv[0]))
     good = all(ok for _, ok in f)
     print(('as ' if good else 'NOT as ') + '%s must leave it' % argv[0])
@@ -174,6 +190,23 @@ def selftest():
     for name, display, want in [('compared pixels', check, True), ('CPU only', cpu_only, False),
                                 ('no covered pixels', check.replace('200 pixels', '0 pixels'), False)]:
         cases.append(('check with required comparison, ' + name, 'check', check_log, display, want, True))
+    g3c = check.replace('mode 1', 'mode 2').replace('software shown (check mode)', 'GPU shown (ok)')
+    g3c_cases = [
+        ('GPU and CPU output', check_log, g3c, True),
+        ('too few GLD accepts', log(attach_answer=2, attachments=19), g3c, False),
+        ('only CPU output', check_log, cpu_only.replace('mode 1', 'mode 2'), False),
+        ('check mode fallback', check_log, check.replace('mode 1', 'mode 2'), False),
+        ('GPU lost', check_log, g3c.replace('GPU shown (ok)', 'software shown (the GPU was lost)'), False),
+        ('nothing presented', check_log, g3c.replace('GPU shown (ok)', 'nothing shown (ok)'), False),
+        ('missing comparison', check_log, re.sub(r'^display: comparison .*\n', '', g3c, flags=re.M), False),
+        ('comparison attached to CPU update', check_log, g3c.replace('comparison 1', 'comparison 2'), False),
+        ('comparison with no coverage', check_log, g3c.replace('200 pixels', '0 pixels'), False),
+        ('wrong pixel', check_log, g3c.replace('0 wrong', '1 wrong'), False),
+        ('modified pixel outside the drawing', check_log, g3c.replace('0 outside', '1 outside'), False),
+        ('wrong pixel cap', check_log, g3c.replace('32768 pixels', '32769 pixels'), False),
+    ]
+    for name, gld, display, want in g3c_cases:
+        cases.append(('g3c, ' + name, 'show', gld, display, want, False, True))
     failures = 0
     for name, mode, gld, display, want, *options in cases:
         result = facts(mode, [gld], display, *options)
