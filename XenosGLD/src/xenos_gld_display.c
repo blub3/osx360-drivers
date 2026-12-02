@@ -74,7 +74,8 @@ static void say(const char *format, ...) {
   va_start(list, format);
   length = vsnprintf(text, sizeof text, format, list);
   va_end(list);
-  if (length <= 0 || length >= (int)sizeof text || logged + (uint32_t)length > (2u << 20)) return;      /* at most 2 MB */
+  const uint32_t limit = display.mode == XD_SHOW && display.limitUpdates == XD_UNLIMITED_UPDATES ? 16u << 20 : 2u << 20;
+  if (length <= 0 || length >= (int)sizeof text || logged + (uint32_t)length > limit) return;
   if (write(displayLog, text, (size_t)length) == length) logged += (uint32_t)length;
 }
 #define SAY(...) say(__VA_ARGS__)

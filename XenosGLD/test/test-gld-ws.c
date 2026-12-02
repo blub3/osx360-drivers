@@ -46,8 +46,9 @@ static void testShow(const char *logPath) {
   unsigned i, shownByGPU = 0, shownByCPU = 0, compared = 0;
   fresh();
   displayLog = -1; logged = 0;
-  put("show 20 32768 1\n");
-  expect(xenos_gld_display_arm() && prepare() == 1 && display.mode == XD_SHOW, "armed in show mode", display.mode, 0);
+  put("show 2147483647 4400 1\n");
+  expect(xenos_gld_display_arm() && prepare() == 1 && display.mode == XD_SHOW &&
+         display.limitUpdates == XD_UNLIMITED_UPDATES && display.limitPixels == 4400, "armed in unlimited show mode", display.mode, 0);
   display.hooks.query = fakeQuery;
   display.hooks.screen = fakeScreenHook;
   fakeShape.bounds = (XenosRect){10, 20, 1, 1};
@@ -59,6 +60,13 @@ static void testShow(const char *logPath) {
   state.colorMask = 15;
   quad[1].x = quad[2].x = quad[2].y = quad[3].y = 1;
   for (i = 0; i < 4; i++) quad[i].w = quad[i].color[1] = quad[i].color[3] = 1;
+
+  display.done = XD_UNLIMITED_UPDATES;
+  fakeShape.bounds.w = 65;
+  fakeShape.bounds.h = 68;
+  expect(xenos_display_attach(&display, 1) == XD_PIXELS, "unlimited show mode still has a pixel cap", 0, 0);
+  fakeShape.bounds.w = 1;
+  fakeShape.bounds.h = 1;
 
   /* The GPU stand-in returns the screen's original alpha byte. The CPU picture has the same RGB. */
   *pixel = 0x3000ff00u;

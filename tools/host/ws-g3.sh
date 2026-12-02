@@ -5,7 +5,8 @@
 # ws-surface.sh (s3 to s4b). From the computer, on the owner's OK only, the owner at the Xbox. Two GUI restarts: open programs
 # close without saving.
 #
-#   ws-g3.sh [--dry] [--small-scene G5_PATH] GLD GLD_MD5 LIMITS KEXT_MD5 PLUGIN_DIR PLUGIN_MD5 CHECK_MD5 SCENE_MD5 RESULT_DIR [REFERENCE_DIR]
+#   ws-g3.sh [--dry] [--g3d] [--small-scene G5_PATH] GLD GLD_MD5 LIMITS KEXT_MD5 PLUGIN_DIR PLUGIN_MD5 CHECK_MD5 SCENE_MD5 RESULT_DIR [REFERENCE_DIR]
+#     --g3d        five minutes of desktop use, then the tiny scene from --small-scene, with limits "show 2147483647 4400 1"
 #     GLD          GLDriverXenos-alonews on the G5 (a path there); installed as GLDriverXenosLog, the name published
 #     LIMITS       the limits file's line, MODE UPDATES PIXELS STARTS (g3a: "refuse 0 0 1"); /var/tmp/xenos-gld-limit, owned
 #                  by windowserver, the user WindowServer runs as
@@ -13,39 +14,45 @@
 #     PLUGIN_DIR   XenosNull2D.plugin on the G5 (a path there), PLUGIN_MD5 of its binary
 #     CHECK_MD5    of ~/window-check on the Xbox; SCENE_MD5 of the G5 scene with --small-scene, otherwise of ~/g3/ws-scene
 #     RESULT_DIR   new folder on this computer for the logs and ws-scene's copies (in RESULT_DIR/scene)
-#     REFERENCE_DIR  g3a's scene copies. --small-scene captures its own reference before enabling the GLD for g3b or g3c.
+#     REFERENCE_DIR  g3a's scene copies. --small-scene captures its own reference before enabling the GLD.
 # Needs on the Xbox: accel-probe, qe-probe, window-check, g3/ws-scene (home folder); screen saver off; XenosGPU loaded unless
 # MODE is refuse; hands off mouse and keyboard and the pointer at the edge of the screen while the window check and
 # ws-scene run; the backups of cg-config.sh. The way back always runs (Ctrl-C lets it finish), puts Apple's settings file
-# back while the GUI is down and removes the limits file. The bounded g3b and g3c runs need ~/xenos-test and ~/xenos-gpu for the GPU
+# back while the GUI is down and removes the limits file. Runs g3b to g3d need ~/xenos-test and ~/xenos-gpu for the GPU
 # status, regression suite and heap checks. Stops at the first failure.
 # Last lines: RESULT lines (what was seen), then VERDICT (whether what this script checks went as it must).
 set -u
 S="-o IgnoreUnknown=UseKeychain -o BatchMode=yes -o ConnectTimeout=10"
 HERE=$(cd "$(dirname "$0")/../.." && pwd)
-DRY=0; SMALL_SCENE=""
+DRY=0; G3D=0; SMALL_SCENE=""
 while [[ ${1:-} == --* ]]; do
   case "$1" in
     --dry) DRY=1; shift ;;
+    --g3d) G3D=1; shift ;;
     --small-scene) SMALL_SCENE=${2:?G5 scene path required}; shift 2 ;;
     *) echo "unknown option $1"; exit 2 ;;
   esac
 done
-USAGE="usage: ws-g3.sh [--dry] [--small-scene G5_PATH] GLD GLD_MD5 LIMITS KEXT_MD5 PLUGIN_DIR PLUGIN_MD5 CHECK_MD5 SCENE_MD5 RESULT_DIR [REFERENCE_DIR]"
+USAGE="usage: ws-g3.sh [--dry] [--g3d] [--small-scene G5_PATH] GLD GLD_MD5 LIMITS KEXT_MD5 PLUGIN_DIR PLUGIN_MD5 CHECK_MD5 SCENE_MD5 RESULT_DIR [REFERENCE_DIR]"
 GLD=${1:?$USAGE}; GLDMD5=${2:?$USAGE}; LIMITS=${3:?$USAGE}; KEXT=${4:?$USAGE}; PLUGIN=${5:?$USAGE}; PLUGINMD5=${6:?$USAGE}
 CHECK=${7:?$USAGE}; SCENE=${8:?$USAGE}; OUT=${9:?$USAGE}; REFERENCE=${10:-}
 LIMITFILE=/var/tmp/xenos-gld-limit
 MODE=${LIMITS%% *}
 echo "$LIMITS" | grep -Eq '^(refuse|check|show) [0-9]+ [0-9]+ 1$' || { echo "LIMITS must be MODE UPDATES PIXELS 1"; exit 2; }
-bounded=0; comparison_option=()
-[ "$MODE" != check ] || bounded=1
+full_checks=0; comparison_option=()
+[ "$MODE" != check ] || full_checks=1
 if [ -n "$SMALL_SCENE" ]; then
   [ "$MODE" != refuse ] && [ -z "$REFERENCE" ] || { echo '--small-scene requires check or show mode and captures its own reference'; exit 2; }
   REFERENCE="$OUT/reference-scene"
-  bounded=1
+  full_checks=1
   if [ "$MODE" = check ]; then comparison_option=(--require-comparison); else comparison_option=(--g3c); fi
 fi
-if [ $bounded = 1 ]; then
+if [ $G3D = 1 ]; then
+  [ -n "$SMALL_SCENE" ] && [ "$LIMITS" = 'show 2147483647 4400 1' ] || {
+    echo "--g3d needs --small-scene and 'show 2147483647 4400 1'"; exit 2;
+  }
+  comparison_option=(--g3d "$OUT/scene-steps.log" "$OUT/scene")
+elif [ $full_checks = 1 ]; then
   [ "$LIMITS" = "$MODE 20 32768 1" ] && [ -n "$REFERENCE" ] || { echo "$MODE mode needs '$MODE 20 32768 1' and a scene reference"; exit 2; }
   if [ -z "$SMALL_SCENE" ]; then
     for n in 0 1 2 3 4; do
@@ -74,10 +81,15 @@ drop_scene_copies() {
 }
 
 capture_scene() {
-  local destination=$1 status n
+  local destination=$1 display_log=${2:-} status n
   if [ $DRY = 1 ]; then xbox "cd; $scene_program TEMP_DIR"; return; fi
   scene_directory=$(xbox 'mktemp -d /tmp/ws-g3-copies.XXXXXX') || return 2
-  xbox "cd; $scene_program '$scene_directory'"; status=$?
+  if [ -n "$display_log" ]; then
+    xbox "cd; $scene_program '$scene_directory' '$display_log'"
+  else
+    xbox "cd; $scene_program '$scene_directory'"
+  fi
+  status=$?
   if [ "$status" = 0 ]; then
     mkdir -p "$destination" || return 2
     for n in 0 1 2 3 4; do xbox "cat '$scene_directory/step$n'" > "$destination/step$n" || return 2; done
@@ -167,7 +179,7 @@ xbox "date; cd; ls -d ./accel-probe ./qe-probe ./window-check || exit 1; kextsta
   ps -axww -o pid,lstart,command | grep -E '\.app/Contents|WindowServer -d' | grep -v grep | cut -c1-110; ls /var/tmp; exit 0" || { verdict="NOT STARTED: state not as expected"; exit 1; }
 tool "$HERE/tools/host/cg-config.sh" verify || { verdict="NOT STARTED: the settings file"; exit 1; }
 crashes=$(xbox "$crashlogs")
-if [ $bounded = 1 ]; then
+if [ $full_checks = 1 ]; then
   step "GPU and panic log before the run"
   xbox 'cd; md5 ./xenos-test ./xenos-gpu && ./xenos-test status && ./xenos-gpu mem stats' || { verdict="NOT STARTED: GPU or test tools unavailable"; exit 1; }
   panic_before=$(xbox "$paniclog") || { verdict="NOT STARTED: cannot read the panic log state"; exit 1; }
@@ -188,6 +200,7 @@ if [ -n "$SMALL_SCENE" ]; then
     (set -o pipefail; timeout 60 ssh $S g5 "cat $scene_source" | xbox "cat > '$scene_binary' && chmod 700 '$scene_binary' && [ \"\$(md5 -q '$scene_binary')\" = '$SCENE' ]") || stopped "copy or checksum of the scene binary"
   fi
   scene_program="'$scene_binary' --small"
+  [ $G3D = 0 ] || scene_program="'$scene_binary' --tiny"
   capture_scene "$REFERENCE" || { verdict="NOT STARTED: could not capture the small scene reference"; exit 1; }
 fi
 
@@ -230,7 +243,7 @@ step "GUI restart with the surface client published"
 restart=$(tool "$HERE/tools/host/xbox-gui.sh" restart); restart_status=$?
 echo "$restart"
 [ $restart_status = 0 ] || stopped "the desktop did not come up"
-if [ $DRY = 0 ] && [ $bounded = 1 ]; then
+if [ $DRY = 0 ] && [ $full_checks = 1 ]; then
   awk '/^desktop after / && $3 <= 60 { ok = 1 } END { exit !ok }' <<< "$restart" || stopped "desktop took more than 60 seconds or timing is missing"
 fi
 tool "$HERE/tools/host/xbox-gui.sh" status
@@ -242,11 +255,35 @@ if [ $DRY = 0 ]; then
   [ -n "$one" ] && [ "$one" = "$two" ] && [ "$two" = "$three" ] || stopped "WindowServer is not stable"
   server=$one
 fi
-if [ $bounded = 1 ]; then xbox 'cd; ./xenos-test status' || stopped "GPU status after the GUI restart"; fi
+if [ $full_checks = 1 ]; then xbox 'cd; ./xenos-test status' || stopped "GPU status after the GUI restart"; fi
 xbox 'cd; ./window-check' || stopped "the picture does not change as it must"
-if [ $bounded = 1 ]; then xbox 'cd; ./xenos-test status' || stopped "GPU status after window-check"; fi
+if [ $full_checks = 1 ]; then xbox 'cd; ./xenos-test status' || stopped "GPU status after window-check"; fi
+if [ $G3D = 1 ]; then
+  step "use the desktop for five minutes: open, move, scroll and close windows, use menus and the Dock"
+  xbox 'say "The five minute desktop test is starting now."' || stopped "desktop test start cue"
+  if [ $DRY = 0 ]; then
+    started=$SECONDS
+    while [ $((SECONDS - started)) -lt 300 ]; do
+      sleep 10
+      current=$(ws); [ "$current" = "$server" ] || stopped "WindowServer $server changed to $current during desktop use"
+      xbox 'cd; ./xenos-test status' || stopped "GPU status during desktop use"
+      xbox "log=/var/tmp/xenos-display.$server.log; test -r \"\$log\" || exit 2
+        grep -m 1 -E '^display: (given up|update [0-9]+: nothing shown|comparison [0-9]+: [0-9]+ pixels, ([1-9][0-9]* wrong|0 wrong, [1-9][0-9]* outside))' \"\$log\"
+        [ \"\$?\" = 1 ]" || stopped "display log during desktop use"
+    done
+    echo "RESULT desktop use: $((SECONDS - started)) seconds"
+  fi
+  step "close the test windows and put the pointer at the edge for the tiny scene (30 s)"
+  xbox 'say "Desktop use is complete. Close your test windows and move the pointer to the edge of the screen."' || stopped "desktop test end cue"
+  [ $DRY = 1 ] || sleep 30
+fi
 step "ws-scene (hands off, the pointer at the edge of the screen)"
-capture_scene "$OUT/scene"; scene_status=$?
+if [ $G3D = 1 ] && [ $DRY = 0 ]; then
+  capture_scene "$OUT/scene" "/var/tmp/xenos-display.$server.log" | tee "$OUT/scene-steps.log"
+  scene_status=${PIPESTATUS[0]}
+else
+  capture_scene "$OUT/scene"; scene_status=$?
+fi
 if [ $scene_status = 3 ]; then verdict="NOT STARTED: ws-scene window covered or pointer in the way"; exit 1; fi
 [ $scene_status = 0 ] || stopped "ws-scene"
 if [ $DRY = 0 ]; then
@@ -255,7 +292,7 @@ if [ $DRY = 0 ]; then
 fi
 state=$(xbox 'cd; ./qe-probe') || stopped "qe-probe"
 echo "$state"
-if [ $DRY = 0 ] && [ $bounded = 1 ]; then
+if [ $DRY = 0 ] && [ $full_checks = 1 ]; then
   grep -q '^server states: GL compositor (7) 1,' <<< "$state" && grep -q 'Quartz Extreme on$' <<< "$state" || stopped "GL compositor or Quartz Extreme is off"
 fi
 wayback || stopped "the way back"
@@ -270,7 +307,7 @@ if [ $DRY = 0 ]; then
   echo "RESULT clients opened and closed: ${counted:-no line}"
   echo "RESULT opened by WindowServer $server: $opens; IDs: ${ids:-none}"
   echo "RESULT shapes asked by it: ${shapes:-no line}"
-  echo "RESULT all calls by it: $(sed -n "s/.*surface of process $server, \(method .*\)\$/\1/p" "$OUT/kernel.log" | tr '\n' ';')"
+  echo "RESULT calls by method: $(sed -n "s/.*surface of process $server, \(method [0-9]*\):.*/\1/p" "$OUT/kernel.log" | sort | uniq -c | tr '\n' ';')"
   echo "RESULT 'Accel caps' from it: ${caps:-none}"
   echo "RESULT WindowServer during the run: $(echo "$state" | tr '\n' ';')"
   ls "$OUT" | grep '^xenos-' | while read f; do echo "RESULT log $f: $(wc -l < "$OUT/$f") lines"; done
@@ -284,7 +321,7 @@ if [ $DRY = 0 ]; then
 else
   echo "DRY log checker ${comparison_option[*]} $MODE"
 fi
-if [ $bounded = 1 ]; then
+if [ $full_checks = 1 ]; then
   step "compare ws-scene with the five GL-off reference copies"
   tool python3 "$HERE/tools/gpu/ws-scene.py" "$REFERENCE" "$OUT/scene" || stopped "ws-scene comparison"
   step "GPU status, heap and regression checks after restoring the desktop"

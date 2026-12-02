@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """What WindowServer's GLD for GPU alone did in one run of ws-g3.sh (GPU plan step 4.3, g3a to g3d).
 
-  g3-log.py [--require-comparison|--g3c] MODE GLD_LOG... DISPLAY_LOG     MODE refuse, check or show (the limits file's)
+  g3-log.py [--require-comparison|--g3c|--g3d SCENE_STEPS SCENE_DIR] MODE GLD_LOG... DISPLAY_LOG
   g3-log.py --selftest
 Facts, one line each, "<- not as MODE must leave it" where one fails; exit 0 if all hold:
   the GLD log is WindowServer's; CoreGraphics' format request answered (a format that fits, result 0) and 32 MB reported;
@@ -9,9 +9,11 @@ Facts, one line each, "<- not as MODE must leave it" where one fails; exit 0 if 
   every one answered 0x2715, at least one; check and show: answers 0 to 4 or 0x2715; the display log: the limits taken with
   one start left before; refuse: nothing taken; check (g3b): exactly 20 accepted, the CPU picture shown for each, and zero
   wrong pixels for every GPU comparison; --g3c: exactly 20 accepted and shown, with at least one GPU presentation and
-  no differences beyond tolerance in any GPU comparison; other show runs: at most UPDATES taken, nothing given up.
+  no differences beyond tolerance in any GPU comparison; --g3d: unlimited count, 4,400-pixel cap, all accepted updates
+  shown and timed, at least one GPU presentation, no differences beyond tolerance, and all tiny scene updates accepted.
 """
 import os, re, sys
+from pathlib import Path
 
 
 def parse(text):
@@ -33,17 +35,24 @@ def parse(text):
 MODES = {'refuse': 0, 'check': 1, 'show': 2}
 BOUNDED_UPDATES = 20
 BOUNDED_PIXELS = 32768
+UNLIMITED_UPDATES = 2147483647
+G3D_PIXELS = 4400
+SHAPE = r'^display: attach .*?: ([^;]+); shape \d+: \((-?\d+), (-?\d+)\) (\d+) x (\d+),'
 
 
-def facts(mode, gld_texts, display_text, require_comparison=False, g3c=False):
+def facts(mode, gld_texts, display_text, require_comparison=False, g3c=False, g3d=False):
     bounded = mode == 'check' or g3c
+    show = g3c or g3d
     out = []
     def fact(text, ok): out.append((text, bool(ok)))
     entries, programs = [], set()
+    reached_log_limit = False
     for t in gld_texts:
         pid, program, e = parse(t)
         programs.add(program)
         entries += e
+        if g3d:
+            reached_log_limit |= bool(e and e[-1][0] >= int(t.split(' ', 4)[3]))
     fact('GLD log of %s' % ', '.join(sorted(p.rsplit('/', 1)[-1] for p in programs)),
          programs and all(p.endswith('/CoreGraphics.framework/Resources/WindowServer') for p in programs))
     chosen = [e[5] for e in entries if e[3] == 'H' and e[4] == 'gldChoosePixelFormat']
@@ -69,6 +78,9 @@ def facts(mode, gld_texts, display_text, require_comparison=False, g3c=False):
     limits_ok = m and int(m.group(1)) == MODES[mode] and m.group(4) == '1'
     if bounded:
         limits_ok = limits_ok and tuple(map(int, m.group(2, 3))) == (BOUNDED_UPDATES, BOUNDED_PIXELS)
+    if g3d:
+        limits_ok = limits_ok and tuple(map(int, m.group(2, 3))) == (UNLIMITED_UPDATES, G3D_PIXELS)
+        fact('GLD log stayed within its recording budget', not reached_log_limit)
     fact('limits taken: %s' % (m.group(0)[len('display: limits: '):] if m else 'no such line'), limits_ok)
     taken = len(re.findall(r'^display: attach .*: taken;', display_text, re.M))
     refused = re.findall(r'^display: refused: (.*)$', display_text, re.M)
@@ -76,38 +88,74 @@ def facts(mode, gld_texts, display_text, require_comparison=False, g3c=False):
     reasons = sorted(set(refused))
     if mode == 'refuse':
         ok = taken == 0 and refused and set(refused) == {'mode'}
-    elif bounded:
+    elif bounded or g3d:
+        expected = taken if g3d else BOUNDED_UPDATES
         accepted = sum(a <= 4 for a in surface)
-        fact('GLD accepted %d surface attaches, expected %d' % (accepted, BOUNDED_UPDATES), accepted == BOUNDED_UPDATES)
-        ok = taken == BOUNDED_UPDATES and given == 0
+        fact('GLD accepted %d surface attaches, expected %d' % (accepted, expected), accepted == expected)
+        ok = taken == expected and given == 0
     else:
         ok = m is not None and taken <= int(m.group(2)) and given == 0
     fact('display: %d taken, %d refused (%s), %d given up' % (taken, len(refused), ', '.join(reasons), given), ok)
-    if bounded:
+    if g3d:
+        areas = [int(w) * int(h) for reason, _, _, w, h in re.findall(SHAPE, display_text, re.M) if reason == 'taken']
+        fact('largest accepted shape: %d pixels (cap %d)' % (max(areas, default=0), G3D_PIXELS),
+             len(areas) == taken and all(0 < area <= G3D_PIXELS for area in areas))
+        fact('oversize or off-screen updates use the stock path',
+             set(refused) <= {'too many pixels', 'no shape', 'off the screen'})
+        timings = [(int(n), float(ms)) for n, ms in re.findall(
+            r'^display: update (\d+): CPU path (\d+\.\d+) ms$', display_text, re.M)]
+        times = sorted(ms for _, ms in timings)
+        p95 = times[(95 * len(times) + 99) // 100 - 1] if times else 0
+        fact('CPU rasterizer: %d timings, p95 %.1f ms, max %.1f ms' % (len(times), p95, max(times, default=0)),
+             [n for n, _ in timings] == list(range(1, taken + 1)))
+    if bounded or g3d:
+        expected = taken if g3d else BOUNDED_UPDATES
         updates = re.findall(r'^display: update (\d+): (software shown|GPU shown|nothing shown) \((.*)\)$', display_text, re.M)
         shown, checked, gpu_shown = [], [], 0
         for n, result, why in updates:
-            if g3c and result == 'GPU shown' and why == 'ok':
+            if show and result == 'GPU shown' and why == 'ok':
                 gpu_shown += 1
                 shown.append(int(n))
                 checked.append(int(n))
             elif result == 'software shown':
-                if why == 'check mode' and not g3c:
+                if why == 'check mode' and not show:
                     checked.append(int(n))
                     shown.append(int(n))
                 elif why == 'ok' or why.startswith('not understood: '):
                     shown.append(int(n))
-        description = 'CPU picture shown' if not g3c else 'CPU or GPU picture shown (%d GPU)' % gpu_shown
-        fact('%s for %d updates, expected %d' % (description, len(shown), BOUNDED_UPDATES),
-             len(updates) == BOUNDED_UPDATES and shown == list(range(1, BOUNDED_UPDATES + 1)))
+        description = 'CPU or GPU picture shown (%d GPU)' % gpu_shown if show else 'CPU picture shown'
+        fact('%s for %d updates, expected %d' % (description, len(shown), expected),
+             len(updates) == expected and shown == list(range(1, expected + 1)))
         comparisons = [tuple(map(int, row)) for row in re.findall(
             r'^display: comparison (\d+): (\d+) pixels, (\d+) wrong, (\d+) outside$', display_text, re.M)]
         fact('GPU comparisons: %d updates, %d pixels, %d wrong, %d outside' %
              (len(comparisons), sum(c[1] for c in comparisons), sum(c[2] for c in comparisons), sum(c[3] for c in comparisons)),
              [c[0] for c in comparisons] == checked and all(c[2:] == (0, 0) for c in comparisons))
-        if require_comparison or g3c:
-            fact('at least one covered pixel %s' % ('shown from the GPU' if g3c else 'compared on the GPU'),
-                 any(c[0] in checked and c[1] > 0 for c in comparisons))
+        if require_comparison or show:
+            fact('at least one covered pixel %s' % ('shown from the GPU' if show else 'compared on the GPU'),
+                 any(c[1] > 0 for c in comparisons))
+    return out
+
+
+def scene_facts(display, steps, content):
+    """Each step must have an accepted attach, and no refusal affecting its old or new window."""
+    marks = [(int(step), int(at)) for step, at in re.findall(r'^display log after step (-?\d+): (\d+) bytes$', steps, re.M)]
+    if [step for step, _ in marks] != list(range(-1, 5)):
+        return [('five tiny scene steps marked in the display log', False)]
+    offsets = [at for _, at in marks]
+    if offsets != sorted(offsets) or not 0 < offsets[0] < offsets[-1] <= len(display):
+        return [('tiny scene byte positions are within the display log', False)]
+    out = []
+    for step, (start, end) in enumerate(zip(offsets, offsets[1:])):
+        windows = content[max(0, step - 1):step + 1]
+        relevant = []
+        for reason, x, y, w, h in re.findall(SHAPE, display[start:end].decode('ascii'), re.M):
+            x, y, w, h = map(int, (x, y, w, h))
+            if any(x < sx + sw and sx < x + w and y < sy + sh and sy < y + h for sx, sy, sw, sh in windows):
+                relevant.append(reason)
+        accepted = relevant.count('taken')
+        out.append(('tiny scene step %d: %d accepted and %d refused' % (step, accepted, len(relevant) - accepted),
+                    accepted > 0 and accepted == len(relevant)))
     return out
 
 
@@ -116,17 +164,30 @@ def main(argv):
         return selftest()
     require_comparison = argv[:1] == ['--require-comparison']
     g3c = argv[:1] == ['--g3c']
+    g3d = argv[:1] == ['--g3d']
+    if g3d:
+        if len(argv) < 6:
+            print(__doc__); return 2
+        steps, scene_dir = map(Path, argv[1:3])
+        argv = argv[3:]
     if require_comparison or g3c:
         argv = argv[1:]
     if len(argv) < 3 or argv[0] not in MODES:
         print(__doc__); return 2
     if require_comparison and argv[0] != 'check':
         print('--require-comparison needs check mode'); return 2
-    if g3c and argv[0] != 'show':
-        print('--g3c needs show mode'); return 2
+    if (g3c or g3d) and argv[0] != 'show':
+        print('g3c and g3d need show mode'); return 2
     gld = [open(p).read() for p in argv[1:-1]]
     display = open(argv[-1]).read() if os.path.exists(argv[-1]) else ''
-    f = facts(argv[0], gld, display, require_comparison=require_comparison, g3c=g3c)
+    f = facts(argv[0], gld, display, require_comparison=require_comparison, g3c=g3c, g3d=g3d)
+    if g3d:
+        raw_log = Path(argv[-1]).read_bytes()
+        content = []
+        for i in range(4):
+            with (scene_dir / ('step%d' % i)).open('rb') as frame:
+                content.append(tuple(map(int, frame.readline().split()[4:])))
+        f += scene_facts(raw_log, steps.read_text(), content)
     for text, ok in f: print(text + ('' if ok else '   <- not as %s must leave it' % argv[0]))
     good = all(ok for _, ok in f)
     print(('as ' if good else 'NOT as ') + '%s must leave it' % argv[0])
@@ -207,6 +268,22 @@ def selftest():
     ]
     for name, gld, display, want in g3c_cases:
         cases.append(('g3c, ' + name, 'show', gld, display, want, False, True))
+    attach = 'display: attach (0, 0, 1), screen 0x0: taken; shape 1: (300, 540) 48 x 40, 1 rectangles, options 0xd\n'
+    desktop = (check_display(24).replace('mode 1, 20 updates, 32768 pixels', 'mode 2, 2147483647 updates, 4400 pixels')
+               .replace('software shown (check mode)', 'GPU shown (ok)').replace('display: refused: limit of updates\n', '')
+               .replace('display: attach (0, 0, 1), screen 0x0: taken; shape\n', attach))
+    desktop = re.sub(r'^display: update (\d+): ', r'display: update \1: CPU path 12.0 ms\ndisplay: update \1: ', desktop, flags=re.M)
+    desktop_gld = log(attach_answer=2, attachments=24)
+    g3d_cases = [
+        ('24 accepted', desktop_gld, desktop, True),
+        ('finite count', desktop_gld, desktop.replace('2147483647 updates', '24 updates'), False),
+        ('accepted over the cap', desktop_gld, desktop.replace('48 x 40', '65 x 68', 1), False),
+        ('CPU timing absent', desktop_gld, desktop.replace('display: update 20: CPU path 12.0 ms\n', ''), False),
+        ('GLD log at the limit', desktop_gld.replace(' 20000 ', ' 53 ', 1), desktop, False),
+        ('given up', desktop_gld, desktop + 'display: given up: unsupported drawing\n', False),
+    ]
+    for name, gld, display, want in g3d_cases:
+        cases.append(('g3d, ' + name, 'show', gld, display, want, False, False, True))
     failures = 0
     for name, mode, gld, display, want, *options in cases:
         result = facts(mode, [gld], display, *options)
@@ -214,7 +291,23 @@ def selftest():
         if got != want:
             failures += 1
             print('FAIL selftest: %s: %s' % (name, [t for t, ok in result if not ok]))
-    print('selftest %s (%d cases)' % ('PASS' if not failures else 'FAIL', len(cases)))
+    content = [(300, 540, 48, 40)] * 4
+    scene_cases = [
+        ('five accepted phases', [attach] * 5, True),
+        ('unrelated refusal', [attach] * 4 + [attach.replace('(300, 540)', '(100, 100)').replace('taken', 'too many pixels') + attach], True),
+        ('refusal in scene', [attach] * 4 + [attach + attach.replace('taken', 'too many pixels')], False),
+        ('missing close', [attach] * 4 + [''], False),
+    ]
+    for name, pieces, want in scene_cases:
+        raw = b'header\n'
+        marks = ['display log after step -1: %d bytes' % len(raw)]
+        for i, piece in enumerate(pieces):
+            raw += piece.encode('ascii')
+            marks.append('display log after step %d: %d bytes' % (i, len(raw)))
+        if all(ok for _, ok in scene_facts(raw, '\n'.join(marks), content)) != want:
+            failures += 1
+            print('FAIL selftest: g3d scene %s' % name)
+    print('selftest %s (%d cases)' % ('PASS' if not failures else 'FAIL', len(cases) + len(scene_cases)))
     return 1 if failures else 0
 
 

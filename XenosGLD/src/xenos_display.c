@@ -75,7 +75,7 @@ static XenosAttachReason decideAttach(XenosDisplay *d, uint32_t id) {
   if (d->mode == XD_REFUSE) return XD_MODE;
   if (d->latched) return XD_LATCHED;
   if (d->givenUp) return XD_GAVE_UP;
-  if (d->done >= d->limitUpdates) return XD_LIMIT;
+  if (d->done >= d->limitUpdates && (d->mode != XD_SHOW || d->limitUpdates != XD_UNLIMITED_UPDATES)) return XD_LIMIT;
   if (!d->hooks.query(d->hooks.context, id, &d->shape)) return XD_QUERY;
   if (b->w < 1 || b->h < 1) return XD_QUERY;
   pixels = (uint64_t)(uint32_t)b->w * (uint32_t)b->h;

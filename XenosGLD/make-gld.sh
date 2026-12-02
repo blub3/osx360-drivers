@@ -106,6 +106,7 @@ gcc $sdk -std=gnu99 -Wall -Wextra -framework OpenGL -o "$out/cpu-probe" "$1/tool
 for variant in alonews alonepretend; do
   vo="$out/$variant"; mkdir -p "$vo"
   flags="-DXENOS_GLD_HYBRID -DXENOS_GLD_DRAW -DXENOS_GLD_DISPLAY -DXENOS_GLD_WINDOWSERVER -DXENOS_GLD_RECT -DXENOS_GLD_STOCK=\"$driver\""
+  [ $variant = alonews ] && flags="$flags -DXENOS_GLD_LINES=200000"
   [ $variant = alonepretend ] && flags="$flags -DXENOS_GLD_PRETEND -DXENOS_GLD_HYBRID_PROGRAM=\"/Users/bblankenhagen/g3/cpu-probe\" -DXENOS_GLD_LIMIT_FILE=\"/Users/bblankenhagen/g3/limit\""
   $cc $flags -c -o "$vo/log.o" "$src/src/xenos_gld_log.c"
   $cc $flags -DXENOS_GLD_GPU_ALONE -std=gnu99 -I "$1/libxenos" -I "$1/XenosGPU/src" -I "$src/src" -c -o "$vo/glue.o" "$src/src/xenos_gld_display.c"

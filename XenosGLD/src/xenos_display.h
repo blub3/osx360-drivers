@@ -15,6 +15,7 @@
 #include "xenos_present.h"
 
 typedef enum { XD_REFUSE = 0, XD_CHECK = 1, XD_SHOW = 2 } XenosDisplayMode;
+#define XD_UNLIMITED_UPDATES 2147483647u    /* reserved in show mode */
 
 /* Why an attach was refused. Every reason has a name. */
 typedef enum {
