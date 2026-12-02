@@ -5,7 +5,7 @@
 # ws-surface.sh (s3 to s4b). From the computer, on the owner's OK only, the owner at the Xbox. Two GUI restarts: open programs
 # close without saving.
 #
-#   ws-g3.sh [--dry] GLD GLD_MD5 LIMITS KEXT_MD5 PLUGIN_DIR PLUGIN_MD5 CHECK_MD5 SCENE_MD5 RESULT_DIR
+#   ws-g3.sh [--dry] GLD GLD_MD5 LIMITS KEXT_MD5 PLUGIN_DIR PLUGIN_MD5 CHECK_MD5 SCENE_MD5 RESULT_DIR [REFERENCE_DIR]
 #     GLD          GLDriverXenos-alonews on the G5 (a path there); installed as GLDriverXenosLog, the name published
 #     LIMITS       the limits file's line, MODE UPDATES PIXELS STARTS (g3a: "refuse 0 0 1"); /var/tmp/xenos-gld-limit, owned
 #                  by windowserver, the user WindowServer runs as
@@ -13,21 +13,29 @@
 #     PLUGIN_DIR   XenosNull2D.plugin on the G5 (a path there), PLUGIN_MD5 of its binary
 #     CHECK_MD5    of ~/window-check on the Xbox; SCENE_MD5 of ~/g3/ws-scene
 #     RESULT_DIR   new folder on this computer for the logs and ws-scene's copies (in RESULT_DIR/scene)
+#     REFERENCE_DIR  g3a's scene copies (required in check mode, which uses "check 20 32768 1")
 # Needs on the Xbox: accel-probe, qe-probe, window-check, g3/ws-scene (home folder); screen saver off; XenosGPU loaded unless
 # MODE is refuse; hands off mouse and keyboard and the pointer at the edge of the screen while the window check and
 # ws-scene run; the backups of cg-config.sh. The way back always runs (Ctrl-C lets it finish), puts Apple's settings file
-# back while the GUI is down and removes the limits file. Stops at the first failure.
+# back while the GUI is down and removes the limits file. Check mode also needs ~/xenos-test and ~/xenos-gpu for the GPU
+# status, regression suite and heap checks. Stops at the first failure.
 # Last lines: RESULT lines (what was seen), then VERDICT (whether what this script checks went as it must).
 set -u
 S="-o IgnoreUnknown=UseKeychain -o BatchMode=yes -o ConnectTimeout=10"
 HERE=$(cd "$(dirname "$0")/../.." && pwd)
 DRY=0; [ "${1:-}" = --dry ] && { DRY=1; shift; }
-USAGE="usage: ws-g3.sh [--dry] GLD GLD_MD5 LIMITS KEXT_MD5 PLUGIN_DIR PLUGIN_MD5 CHECK_MD5 SCENE_MD5 RESULT_DIR"
+USAGE="usage: ws-g3.sh [--dry] GLD GLD_MD5 LIMITS KEXT_MD5 PLUGIN_DIR PLUGIN_MD5 CHECK_MD5 SCENE_MD5 RESULT_DIR [REFERENCE_DIR]"
 GLD=${1:?$USAGE}; GLDMD5=${2:?$USAGE}; LIMITS=${3:?$USAGE}; KEXT=${4:?$USAGE}; PLUGIN=${5:?$USAGE}; PLUGINMD5=${6:?$USAGE}
-CHECK=${7:?$USAGE}; SCENE=${8:?$USAGE}; OUT=${9:?$USAGE}
+CHECK=${7:?$USAGE}; SCENE=${8:?$USAGE}; OUT=${9:?$USAGE}; REFERENCE=${10:-}
 LIMITFILE=/var/tmp/xenos-gld-limit
 MODE=${LIMITS%% *}
 echo "$LIMITS" | grep -Eq '^(refuse|check|show) [0-9]+ [0-9]+ 1$' || { echo "LIMITS must be MODE UPDATES PIXELS 1"; exit 2; }
+if [ "$MODE" = check ]; then
+  [ "$LIMITS" = "check 20 32768 1" ] && [ -n "$REFERENCE" ] || { echo 'check mode needs "check 20 32768 1" and REFERENCE_DIR'; exit 2; }
+  for n in 0 1 2 3 4; do
+    [ -s "$REFERENCE/step$n" ] || { echo "missing reference copy $REFERENCE/step$n"; exit 2; }
+  done
+fi
 DIR=/Library/OSX360Dev/XenosAccel.kext
 ID=fish.goldfish64.osx360.XenosAccel
 TARGET=/System/Library/Extensions/XenosNull2D.plugin
@@ -38,6 +46,7 @@ tool() { if [ $DRY = 1 ]; then echo "DRY $*"; else $shield timeout 120 "$@"; fi;
 [ $DRY = 1 ] || { [ ! -e "$OUT" ] || { echo "$OUT exists"; exit 2; }; mkdir -p "$OUT"; }
 ws() { xbox 'ps -axwwo pid,command | awk "\$2 ~ /\/CoreGraphics.framework\/Resources\/WindowServer\$/ {print \$1}" | tail -1'; }
 crashlogs='ls -la ~/Library/Logs/CrashReporter /Library/Logs/CrashReporter | grep -c crash'
+paniclog='if [ -f /Library/Logs/panic.log ]; then md5 -q /Library/Logs/panic.log; else echo absent; fi'
 
 installed=0; gldin=0; edited=0; loaded=0; limited=0; ending=0; interrupted=0; shield=""; verdict="NOT FINISHED"; server=""
 wayback() {
@@ -79,7 +88,7 @@ wayback() {
   if [ $loaded = 1 ]; then
     if [ $DRY = 0 ]; then
       sleep 3                           # syslogd
-      $shield ssh $S xbox "tail -n +\$((\$(cat /tmp/ws-g3.mark) + 1)) /var/log/system.log | grep -E 'kernel.*(XenosAccel|panic|kmod|kld)'" > "$OUT/kernel.log"
+      $shield ssh $S xbox "tail -n +\$((\$(cat /tmp/ws-g3.mark) + 1)) /var/log/system.log | grep -E 'kernel.*(XenosAccel|XenosGPU: (GPU hang|stall)|panic|kmod|kld)'" > "$OUT/kernel.log"
       $shield ssh $S xbox "n=\$(cat /tmp/ws-g3.wsmark); [ \$(grep -c '' /var/log/windowserver.log) -ge \$n ] || n=0; tail -n +\$((n + 1)) /var/log/windowserver.log" > "$OUT/windowserver.log"
       echo "kernel log $(wc -l < "$OUT/kernel.log") lines, windowserver.log $(wc -l < "$OUT/windowserver.log") lines, plug-in log $(wc -l < "$OUT/plugin.log" 2>/dev/null) lines"
     fi
@@ -115,6 +124,11 @@ xbox "date; cd; ls -d ./accel-probe ./qe-probe ./window-check ./g3/ws-scene || e
   ps -axww -o pid,lstart,command | grep -E '\.app/Contents|WindowServer -d' | grep -v grep | cut -c1-110; ls /var/tmp; exit 0" || { verdict="NOT STARTED: state not as expected"; exit 1; }
 tool "$HERE/tools/host/cg-config.sh" verify || { verdict="NOT STARTED: the settings file"; exit 1; }
 crashes=$(xbox "$crashlogs")
+if [ "$MODE" = check ]; then
+  step "GPU and panic log before the run"
+  xbox 'cd; md5 ./xenos-test ./xenos-gpu && ./xenos-test status && ./xenos-gpu mem stats' || { verdict="NOT STARTED: GPU or test tools unavailable"; exit 1; }
+  panic_before=$(xbox "$paniclog") || { verdict="NOT STARTED: cannot read the panic log state"; exit 1; }
+fi
 
 step "window check without anything published (hands off)"
 xbox 'cd; ./window-check' || { verdict="NOT STARTED: the window check fails without anything published"; exit 1; }
@@ -155,7 +169,12 @@ tool "$HERE/tools/host/gpu-dev.sh" XenosAccel load $keys --wait 1 || stopped "lo
 xbox 'kextstat | grep XenosAccel || exit 1; cd; ./accel-probe | head -8' || stopped "not loaded"
 
 step "GUI restart with the surface client published"
-tool "$HERE/tools/host/xbox-gui.sh" restart || stopped "the desktop did not come up"
+restart=$(tool "$HERE/tools/host/xbox-gui.sh" restart); restart_status=$?
+echo "$restart"
+[ $restart_status = 0 ] || stopped "the desktop did not come up"
+if [ $DRY = 0 ] && [ "$MODE" = check ]; then
+  awk '/^desktop after / && $3 <= 60 { ok = 1 } END { exit !ok }' <<< "$restart" || stopped "desktop took more than 60 seconds or timing is missing"
+fi
 tool "$HERE/tools/host/xbox-gui.sh" status
 
 step "watch (20 s), then a window check (hands off)"
@@ -165,9 +184,13 @@ if [ $DRY = 0 ]; then
   [ -n "$one" ] && [ "$one" = "$two" ] && [ "$two" = "$three" ] || stopped "WindowServer is not stable"
   server=$one
 fi
+if [ "$MODE" = check ]; then xbox 'cd; ./xenos-test status' || stopped "GPU status after the GUI restart"; fi
 xbox 'cd; ./window-check' || stopped "the picture does not change as it must"
+if [ "$MODE" = check ]; then xbox 'cd; ./xenos-test status' || stopped "GPU status after window-check"; fi
 step "ws-scene (hands off, the pointer at the edge of the screen)"
-xbox 'cd; rm -rf g3/scene; mkdir g3/scene && ./g3/ws-scene g3/scene' || stopped "ws-scene"
+xbox 'cd; rm -rf g3/scene; mkdir g3/scene && ./g3/ws-scene g3/scene'; scene_status=$?
+if [ $scene_status = 3 ]; then verdict="NOT STARTED: ws-scene window covered or pointer in the way"; exit 1; fi
+[ $scene_status = 0 ] || stopped "ws-scene"
 if [ $DRY = 0 ]; then
   mkdir -p "$OUT/scene"
   for n in 0 1 2 3 4; do xbox "cat g3/scene/step$n" > "$OUT/scene/step$n" || stopped "copy of step $n"; done
@@ -177,7 +200,11 @@ if [ $DRY = 0 ]; then
   four=$(ws); [ "$four" = "$server" ] || stopped "WindowServer $server became $four"
   now=$(xbox "$crashlogs"); [ "$now" = "$crashes" ] || stopped "crash logs: $crashes before, $now now"
 fi
-state=$(xbox 'cd; ./qe-probe'); echo "$state"
+state=$(xbox 'cd; ./qe-probe') || stopped "qe-probe"
+echo "$state"
+if [ $DRY = 0 ] && [ "$MODE" = check ]; then
+  grep -q '^server states: GL compositor (7) 1,' <<< "$state" && grep -q 'Quartz Extreme on$' <<< "$state" || stopped "GL compositor or Quartz Extreme is off"
+fi
 wayback || stopped "the way back"
 
 if [ $DRY = 0 ]; then
@@ -201,6 +228,35 @@ if [ $DRY = 0 ]; then
   set -- $counted
   [ $# = 2 ] && [ "$1" = "$2" ] || stopped "clients opened and closed differ"
   grep -q panic "$OUT/kernel.log" && stopped "panic in the kernel log"
+fi
+if [ "$MODE" = check ]; then
+  step "compare ws-scene with the five g3a reference copies"
+  tool python3 "$HERE/tools/gpu/ws-scene.py" "$REFERENCE" "$OUT/scene" || stopped "ws-scene comparison"
+  step "GPU status, heap and regression checks after restoring the desktop"
+  if [ $DRY = 0 ]; then
+    now=$(xbox "$crashlogs") && [ "$now" = "$crashes" ] || stopped "crash log count after restoring the desktop"
+    panic_after=$(xbox "$paniclog") && [ "$panic_after" = "$panic_before" ] || stopped "panic log state changed"
+    grep -Eq 'XenosGPU: (GPU hang|stall)' "$OUT/kernel.log" && stopped "GPU hang or stall in the kernel log"
+    xbox 'cd; ./xenos-test status && ./xenos-gpu mem stats' | tee "$OUT/gpu-after.log"
+    [ "${PIPESTATUS[0]}" = 0 ] && grep -q ', 0 allocations,' "$OUT/gpu-after.log" || stopped "GPU status or heap after restoring the desktop"
+    xbox 'cd; ./xenos-test run all' | tee "$OUT/run-all.log"
+    [ "${PIPESTATUS[0]}" = 0 ] && grep -Fxq 'run: 31 runs, 0 failed, fence went backwards 0 times' "$OUT/run-all.log" || stopped "GPU regression suite"
+  else
+    xbox 'cd; ./xenos-test status && ./xenos-gpu mem stats && ./xenos-test run all'
+  fi
+  step "Ethernet round trip (8 MiB, MD5) and audio"
+  if [ $DRY = 0 ]; then
+    probe=$(mktemp "$OUT/ethernet.XXXXXX") || stopped "cannot create Ethernet sample"
+    if dd if=/dev/urandom of="$probe" bs=1M count=8 status=none && expected=$(md5sum < "$probe"); then
+      received=$(set -o pipefail; xbox 'cat' < "$probe" | md5sum); net_status=$?
+    else
+      net_status=1
+    fi
+    rm -f "$probe"
+    [ $net_status = 0 ] && [ "$received" = "$expected" ] || stopped "Ethernet checksum"
+    echo "RESULT Ethernet round trip: ${received%% *}" | tee "$OUT/ethernet.log"
+  fi
+  xbox 'say "The graphics driver check has ended and the desktop is restored."' || stopped "audio playback command"
 fi
 [ $interrupted = 0 ] || { verdict="STOPPED by Ctrl-C, after the way back"; exit 130; }
 if [ $DRY = 1 ]; then verdict="DRY, nothing done"; else verdict="PASS of what this script checks"; fi

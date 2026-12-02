@@ -7,7 +7,8 @@ Facts, one line each, "<- not as MODE must leave it" where one fails; exit 0 if 
   the GLD log is WindowServer's; CoreGraphics' format request answered (a format that fits, result 0) and 32 MB reported;
   the rectangle limit raised (limits-after, rectangle 0 to the 2D limit); no E line; the surface attaches (0x50): refuse:
   every one answered 0x2715, at least one; check and show: answers 0 to 4 or 0x2715; the display log: the limits taken with
-  one start left before, refuse: nothing taken; check and show: at most UPDATES taken, nothing given up.
+  one start left before; refuse: nothing taken; check (g3b): exactly 20 accepted, the CPU picture shown for each, and zero
+  wrong pixels for every GPU comparison; show: at most UPDATES taken, nothing given up.
 """
 import os, re, sys
 
@@ -29,6 +30,8 @@ def parse(text):
     return int(head[2]), head[4], sorted(entries)
 
 MODES = {'refuse': 0, 'check': 1, 'show': 2}
+CHECK_UPDATES = 20
+CHECK_PIXELS = 32768
 
 
 def facts(mode, gld_texts, display_text):
@@ -61,16 +64,35 @@ def facts(mode, gld_texts, display_text):
     fact('surface attaches %d, answers %s; other attaches %s' % (len(surface), sorted(set('0x%x' % a for a in surface)),
                                                                   sorted(set('0x%x' % t for t, _ in answers if t != 0x50))), ok)
     m = re.search(r'display: limits: ok, mode (\d+), (\d+) updates, (\d+) pixels, (\d+) starts were left', display_text)
-    fact('limits taken: %s' % (m.group(0)[len('display: limits: '):] if m else 'no such line'), m and int(m.group(1)) == MODES[mode] and m.group(4) == '1')
+    limits_ok = m and int(m.group(1)) == MODES[mode] and m.group(4) == '1'
+    if mode == 'check':
+        limits_ok = limits_ok and tuple(map(int, m.group(2, 3))) == (CHECK_UPDATES, CHECK_PIXELS)
+    fact('limits taken: %s' % (m.group(0)[len('display: limits: '):] if m else 'no such line'), limits_ok)
     taken = len(re.findall(r'^display: attach .*: taken;', display_text, re.M))
     refused = re.findall(r'^display: refused: (.*)$', display_text, re.M)
     given = len(re.findall(r'^display: given up', display_text, re.M))
     reasons = sorted(set(refused))
     if mode == 'refuse':
         ok = taken == 0 and refused and set(refused) == {'mode'}
+    elif mode == 'check':
+        accepted = sum(a <= 4 for a in surface)
+        fact('GLD accepted %d surface attaches, expected %d' % (accepted, CHECK_UPDATES), accepted == CHECK_UPDATES)
+        ok = taken == CHECK_UPDATES and given == 0
     else:
         ok = m is not None and taken <= int(m.group(2)) and given == 0
     fact('display: %d taken, %d refused (%s), %d given up' % (taken, len(refused), ', '.join(reasons), given), ok)
+    if mode == 'check':
+        updates = re.findall(r'^display: update (\d+): (software shown|GPU shown|nothing shown) \((.*)\)$', display_text, re.M)
+        shown = [int(n) for n, result, why in updates if result == 'software shown' and
+                 (why in ('ok', 'check mode') or why.startswith('not understood: '))]
+        fact('CPU picture shown for %d updates, expected %d' % (len(shown), CHECK_UPDATES),
+             len(updates) == CHECK_UPDATES and shown == list(range(1, CHECK_UPDATES + 1)))
+        checked = [int(n) for n, _, why in updates if why == 'check mode']
+        comparisons = [tuple(map(int, row)) for row in re.findall(
+            r'^display: comparison (\d+): (\d+) pixels, (\d+) wrong, (\d+) outside$', display_text, re.M)]
+        fact('GPU comparisons: %d updates, %d pixels, %d wrong, %d outside' %
+             (len(comparisons), sum(c[1] for c in comparisons), sum(c[2] for c in comparisons), sum(c[3] for c in comparisons)),
+             [c[0] for c in comparisons] == checked and all(c[1] > 0 and c[2:] == (0, 0) for c in comparisons))
     return out
 
 
@@ -94,17 +116,27 @@ def selftest():
     def line(kind, name, *words):
         n[0] += 1
         return '%s %d %d a000 %s%s' % (kind, n[0], n[0] * 10, name, ''.join(' %x' % w for w in words))
-    def log(attach_answer=0x2715, fits=1, raised=True, extra=()):
+    def log(attach_answer=0x2715, fits=1, raised=True, extra=(), attachments=3):
         n[0] = 0
         lines = ['XGLD 1 77 20000 ' + ws, line('C', 'gldChoosePixelFormat', 1, 2, 3, 0, 0, 0, 0, 0, 0), line('H', 'gldChoosePixelFormat', 3, fits, 0),
                  line('H', 'gldGetRendererInfo', 0, 32 << 20), line('L', 'limits-before', 5, 0x1000, 0, 0, 0, 0)]
         if raised: lines.append(line('L', 'limits-after', 5, 0x1000, 0, 0x1000, 0, 0))
-        for _ in range(3):
+        for _ in range(attachments):
             lines += [line('C', 'gldAttachDrawable', 9, 1, 0x50, 0, 0, 0, 0, 0, 0), line('R', 'gldAttachDrawable', attach_answer)]
         lines += list(extra)
         return '\n'.join(lines) + '\n'
     refuse_display = 'display: limits: ok, mode 0, 0 updates, 0 pixels, 1 starts were left\n' + 'display: refused: mode\n' * 3
     show_display = 'display: limits: ok, mode 2, 20 updates, 32768 pixels, 1 starts were left\n' + 'display: attach (0, 0, 1), screen 0x0: taken; shape\n' * 3
+    def check_display(count):
+        text = 'display: limits: ok, mode 1, 20 updates, 32768 pixels, 1 starts were left\n'
+        for i in range(1, count + 1):
+            text += 'display: attach (0, 0, 1), screen 0x0: taken; shape\n'
+            text += 'display: update %d: software shown (%s)\n' % (i, 'check mode' if i == 1 else 'not understood: texture')
+            if i == 1:
+                text += 'display: comparison 1: 200 pixels, 0 wrong, 0 outside\n'
+        return text + 'display: refused: limit of updates\n'
+    check_log = log(attach_answer=2, attachments=20)
+    check = check_display(20)
     cases = [
         ('refuse as it must', 'refuse', log(), refuse_display, True),
         ('refuse, an attach answered 2', 'refuse', log(attach_answer=2), refuse_display, False),
@@ -118,6 +150,17 @@ def selftest():
         ('show, given up', 'show', log(attach_answer=2), show_display + 'display: given up: slot 3\n', False),
         ('show, more taken than allowed', 'show', log(attach_answer=2), show_display.replace('20 updates', '2 updates'), False),
         ('show with refuse\'s limits', 'show', log(attach_answer=2), refuse_display, False),
+        ('check, exactly 20 accepted', 'check', check_log, check, True),
+        ('check, 19 display accepts', 'check', check_log, check_display(19), False),
+        ('check, 21 display accepts', 'check', check_log, check_display(21), False),
+        ('check, 19 GLD accepts', 'check', log(attach_answer=2, attachments=19), check, False),
+        ('check, wrong configured cap', 'check', check_log, check.replace('20 updates', '21 updates'), False),
+        ('check, one given up', 'check', check_log, check + 'display: given up: slot 3\n', False),
+        ('check, GPU refused', 'check', check_log, check.replace('not understood: texture', 'the GPU refused'), False),
+        ('check, GPU shown', 'check', check_log, check.replace('software shown (check mode)', 'GPU shown (check mode)'), False),
+        ('check, missing comparison', 'check', check_log, re.sub(r'^display: comparison .*\n', '', check, flags=re.M), False),
+        ('check, wrong pixel', 'check', check_log, check.replace('0 wrong', '1 wrong'), False),
+        ('check, changed pixel outside a layer', 'check', check_log, check.replace('0 outside', '1 outside'), False),
     ]
     failures = 0
     for name, mode, gld, display, want in cases:

@@ -395,6 +395,9 @@ static void collect(uint32_t slot, const uint32_t *args) {
 static void shown(void) {
   XenosShownWhy why = XD_WHY_OK;
   const int drew = display.drew;
+#ifdef XENOS_GLD_WINDOWSERVER
+  const uint32_t compared = display.counts.compared, wrong = display.counts.wrongPixels, outside = display.counts.outside;
+#endif
   const XenosShown what = xenos_display_flush(&display, &why);
   const uint32_t *picture = what == XD_SHOWN_GPU ? display.gpuPicture : display.picture;
   char where[96];
@@ -405,6 +408,12 @@ static void shown(void) {
 #endif
   SAY("display: update %u: %s (%s%s%s)\n", (unsigned)display.counts.taken, what == XD_SHOWN_GPU ? "GPU shown" : what == XD_SHOWN_SOFTWARE ? "software shown" : "nothing shown", xenos_why_name(why),
           why == XD_WHY_COMPOSE ? ": " : "", why != XD_WHY_COMPOSE ? "" : display.compose.reason != XC_OK ? xenos_compose_name(display.compose.reason) : "no memory for the texels");
+#ifdef XENOS_GLD_WINDOWSERVER
+  /* WindowServer can exit without destroying its last GL context, so log each check before the session ends. */
+  if (why == XD_WHY_CHECK)
+    SAY("display: comparison %u: %u pixels, %u wrong, %u outside\n", (unsigned)display.counts.taken,
+        (unsigned)(display.counts.compared - compared), (unsigned)(display.counts.wrongPixels - wrong), (unsigned)(display.counts.outside - outside));
+#endif
   snprintf(where, sizeof where, "%lx,%u,%u,%lx,%u,%u", (unsigned long)picture, (unsigned)display.width, (unsigned)display.height, (unsigned long)display.picture, (unsigned)what, (unsigned)why);
   setenv("XENOS_SHOWN", where, 1);
 }

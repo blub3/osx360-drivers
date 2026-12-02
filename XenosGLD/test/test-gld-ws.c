@@ -38,7 +38,7 @@ static void fresh(void) {
 
 int main(void) {
   static const uint32_t parameters[3] = {0, 0, 1};
-  char text[100], logPath[64];
+  char text[100], logPath[64], comparison[100];
   unsigned i;
   snprintf(logPath, sizeof logPath, "/var/tmp/xenos-display.%d.log", (int)getpid());
   unlink(XENOS_GLD_LIMIT_FILE);
@@ -104,6 +104,24 @@ int main(void) {
     }
     expect(wrong == 0, "the picture at the right and top edges", wrong, 0);
   }
+  /* The GPU stand-in returns the original picture. One changed opaque pixel must be logged at flush time. */
+  {
+    XenosGLDVertex quad[4] = {{0}};
+    XenosGLDState state = {0};
+    state.shade = 0x1d01;
+    state.polygonFront = state.polygonBack = 0x1b02;
+    state.colorMask = 15;
+    quad[1].x = quad[2].x = 8;
+    quad[2].y = quad[3].y = 4;
+    for (i = 0; i < 4; i++) quad[i].w = quad[i].color[3] = 1;
+    fakeShape.bounds = (XenosRect){10, 20, 8, 4};
+    fakeShape.rect[0] = fakeShape.bounds;
+    expect(xenos_gld_display_attach(stock, 7, parameters, 0) == 2, "taken for comparison", 0, 0);
+    xenos_display_draw(&display, XC_SLOT_QUADS, quad, 4, &state, NULL);
+    display.picture[0] ^= 1;
+    shown();
+    snprintf(comparison, sizeof comparison, "display: comparison %u: 32 pixels, 1 wrong, 0 outside\n", (unsigned)display.counts.taken);
+  }
 #ifdef XENOS_GLD_GPU_ALONE
   /* GPU alone (step 4.3, G3): a drawing the CPU path can draw is drawn; one it cannot (a fragment program) gives the update
      up, it shows nothing, and every later attach is refused. GLEngine's state and vertices made by hand, big endian. */
@@ -146,10 +164,15 @@ int main(void) {
   {
     FILE *f = fopen(logPath, "r");
     char line[700];
-    int limitsLine = 0, attachLine = 0;
-    while (f && fgets(line, sizeof line, f)) { limitsLine += strstr(line, "display: limits: ok, mode 1, 5 updates, 5000 pixels, 2 starts were left") != NULL; attachLine += strstr(line, "display: attach (0, 0, 1)") != NULL; }
+    int limitsLine = 0, attachLine = 0, comparisonLine = 0;
+    while (f && fgets(line, sizeof line, f)) {
+      limitsLine += strstr(line, "display: limits: ok, mode 1, 5 updates, 5000 pixels, 2 starts were left") != NULL;
+      attachLine += strstr(line, "display: attach (0, 0, 1)") != NULL;
+      comparisonLine += !strcmp(line, comparison);
+    }
     if (f) fclose(f);
     expect(limitsLine == 1 && attachLine >= 2, "the log", limitsLine, attachLine);
+    expect(comparisonLine == 1, "comparison logged at flush", comparisonLine, 1);
     logged = (2u << 20) - 10;
     say("display: this line must not be written\n");             /* longer than the 10 bytes left */
     say("123456789\n");                                           /* exactly the 10 bytes left */
