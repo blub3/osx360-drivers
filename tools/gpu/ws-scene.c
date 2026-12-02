@@ -5,6 +5,7 @@
  * pixels around it (its shadow) are copied from the screen (CGDisplayBaseAddress, read only) into OUTDIR/stepN. Run once with
  * WindowServer's GL off (g3a, the reference) and once with it on; ws-scene.py compares the two.
  *   ws-scene [--small|--tiny] OUTDIR           --tiny may take a display-log path after OUTDIR
+ *   ws-scene --tiny-background               capture the tiny scene's background to stdout without opening a window
  *   ws-scene --selftest
  * --small uses nearby window positions and paced repaints for the 32,768-pixel g3b limit.
  * --tiny uses a borderless, shadowless window for the 4,400-pixel g3d limit.
@@ -58,17 +59,13 @@ static void paint(WindowRef window, int phase, int textHeight) {
 }
 
 /* The copy of one step; the inside is given in screen coordinates. */
-static int copy(const char *dir, int step, const Rect *frame, const Rect *inside) {
-  char path[512];
-  FILE *f;
+static int writePixels(FILE *f, const Rect *frame, const Rect *inside) {
   long x0 = frame->left - MARGIN, y0 = frame->top - MARGIN, x1 = frame->right + MARGIN, y1 = frame->bottom + MARGIN, x, y;
   if (x0 < 0) x0 = 0;
   if (y0 < MENU) y0 = MENU;
   if (x1 > (long)sw) x1 = (long)sw;
   if (y1 > (long)sh) y1 = (long)sh;
-  snprintf(path, sizeof path, "%s/step%d", dir, step);
-  f = fopen(path, "wb");
-  if (!f) return 0;
+  if (x1 <= x0 || y1 <= y0) return 0;
   fprintf(f, "%ld %ld %ld %ld %d %d %d %d\n", x0, y0, x1 - x0, y1 - y0, inside->left, inside->top, inside->right - inside->left, inside->bottom - inside->top);
   for (y = y0; y < y1; y++)
     for (x = x0; x < x1; x++) {
@@ -76,7 +73,32 @@ static int copy(const char *dir, int step, const Rect *frame, const Rect *inside
       const uint8_t b[4] = {(uint8_t)(w >> 24), (uint8_t)(w >> 16), (uint8_t)(w >> 8), (uint8_t)w};
       fwrite(b, 1, 4, f);
     }
-  return fclose(f) == 0;
+  return !ferror(f);
+}
+
+static int copy(const char *dir, int step, const Rect *frame, const Rect *inside) {
+  char path[512];
+  int ok;
+  FILE *f;
+  snprintf(path, sizeof path, "%s/step%d", dir, step);
+  f = fopen(path, "wb");
+  if (!f) return 0;
+  ok = writePixels(f, frame, inside);
+  return fclose(f) == 0 && ok;
+}
+
+static int tinyBackground(void) {
+  Rect area, frame, noWindow;
+  int i;
+  SetRect(&noWindow, 0, 0, 0, 0);
+  for (i = 0; i < STEPS; i++) {
+    const long x = tinyPlaces[i][0], y = tinyPlaces[i][1];
+    /* A plain Carbon window has a one-pixel frame around its content. */
+    SetRect(&frame, (short)(x - 1), (short)(y - 1), (short)(x + TINY_W + 1), (short)(y + TINY_H + 1));
+    if (i == 0) area = frame;
+    else UnionRect(&area, &frame, &area);
+  }
+  return writePixels(stdout, &area, &noWindow) && fflush(stdout) == 0 ? 0 : 2;
 }
 
 /* 1 if the window's four fields are seen where they must be (nothing over the window). */
@@ -132,20 +154,26 @@ int main(int argc, char **argv) {
   if (argc == 2 && !strcmp(argv[1], "--selftest")) return selftest();
   const int small = argc == 3 && !strcmp(argv[1], "--small");
   const int tiny = (argc == 3 || argc == 4) && !strcmp(argv[1], "--tiny");
-  if (!small && !tiny && argc != 2) { printf("usage: ws-scene [--small|--tiny] OUTDIR [TINY_DISPLAY_LOG]\n"); return 2; }
+  const int background = argc == 2 && !strcmp(argv[1], "--tiny-background");
+  if (!small && !tiny && (argc != 2 || (argv[1][0] == '-' && !background))) {
+    printf("usage: ws-scene [--small|--tiny] OUTDIR [TINY_DISPLAY_LOG]\n"
+           "       ws-scene --tiny-background\n");
+    return 2;
+  }
   const char *directory = argv[small || tiny ? 2 : 1];
   const char *log = argc == 4 ? argv[3] : NULL;
   const long (*positions)[2] = tiny ? tinyPlaces : small ? smallPlaces : places;
   const int width = tiny ? TINY_W : small ? SMALL_W : WINW, height = tiny ? TINY_H : small ? SMALL_H : WINH;
   const int textHeight = tiny ? 0 : 30;
-  setvbuf(stdout, NULL, _IOLBF, 0);
+  if (!background) setvbuf(stdout, NULL, _IOLBF, 0);
   alarm(120);
   display = CGMainDisplayID();
   base = (const uint8_t *)CGDisplayBaseAddress(display);
   rowBytes = CGDisplayBytesPerRow(display);
   sw = CGDisplayPixelsWide(display);
   sh = CGDisplayPixelsHigh(display);
-  if (base == NULL || CGDisplayBitsPerPixel(display) != 32) { printf("ERROR no 32 bit display\n"); return 2; }
+  if (base == NULL || CGDisplayBitsPerPixel(display) != 32) { fprintf(stderr, "ERROR no 32 bit display\n"); return 2; }
+  if (background) return tinyBackground();
   GetGlobalMouse(&mouse);
   for (step = 0; step < STEPS; step++)
     if (mouse.h >= positions[step][0] - 80 && mouse.h < positions[step][0] + width + 80 && mouse.v >= positions[step][1] - 100 && mouse.v < positions[step][1] + height + 80) {
@@ -165,6 +193,10 @@ int main(int argc, char **argv) {
     RunCurrentEventLoop(1.5);
     GetWindowBounds(window, kWindowStructureRgn, &frame);
     GetWindowBounds(window, kWindowContentRgn, &inside);
+    if (tiny && (frame.left != inside.left - 1 || frame.top != inside.top - 1 ||
+                 frame.right != inside.right + 1 || frame.bottom != inside.bottom + 1)) {
+      fprintf(stderr, "ERROR unexpected tiny window frame\n"); DisposeWindow(window); return 2;
+    }
     if (!visible(&inside, 0, textHeight)) {
       printf("NOT STARTED: the window is not all visible at step %d\n", step);
       DisposeWindow(window);

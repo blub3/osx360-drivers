@@ -5,6 +5,7 @@
 For each step: the copied rectangles must be the same; inside the window every pixel equal (top byte left out), everywhere
 else at most 2 off per channel (the criterion of g3b to g3d). Prints one line per step and the verdict; exit 0 as expected.
   ws-scene.py --selftest
+  ws-scene.py --background REFERENCE_FILE RUN_FILE
 """
 import os, struct, sys, tempfile
 
@@ -57,6 +58,19 @@ def run(ref_dir, run_dir):
     return 0 if good else 1
 
 
+def background(reference, captured):
+    try:
+        ref, run = load(reference), load(captured)
+        if ref[1] != (0, 0, 0, 0) or run[1] != (0, 0, 0, 0):
+            raise ValueError('background capture contains a scene window')
+        ok, text = compare(ref, run)
+    except (OSError, ValueError, struct.error) as error:
+        print('tiny scene background: %s' % error)
+        return 2
+    print('tiny scene background: %s' % text)
+    return 2 if ok is None else 0 if ok else 1
+
+
 def selftest():
     def write(d, name, box, inside, pixels):
         with open(os.path.join(d, name), 'wb') as f:
@@ -91,6 +105,8 @@ def selftest():
 if __name__ == '__main__':
     if sys.argv[1:] == ['--selftest']:
         sys.exit(selftest())
+    if len(sys.argv) == 4 and sys.argv[1] == '--background':
+        sys.exit(background(*sys.argv[2:]))
     if len(sys.argv) != 3:
         print(__doc__); sys.exit(2)
     sys.exit(run(sys.argv[1], sys.argv[2]))

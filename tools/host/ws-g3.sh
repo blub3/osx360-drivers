@@ -98,6 +98,10 @@ capture_scene() {
   drop_scene_copies || return 2
   return "$status"
 }
+capture_background() {
+  if [ $DRY = 1 ]; then xbox "cd; '$scene_binary' --tiny-background"; return; fi
+  xbox "cd; '$scene_binary' --tiny-background" > "$1"
+}
 wayback() {
   local good=0
   trap 'interrupted=1' INT TERM         # not to be broken off half way: what it starts has its own session
@@ -227,7 +231,11 @@ if [ -n "$SMALL_SCENE" ]; then
     (set -o pipefail; timeout 60 ssh $S g5 "cat $scene_source" | xbox "cat > '$scene_binary' && chmod 700 '$scene_binary' && [ \"\$(md5 -q '$scene_binary')\" = '$SCENE' ]") || stopped "copy or checksum of the scene binary"
   fi
   scene_program="'$scene_binary' --small"
-  [ $G3D = 0 ] || scene_program="'$scene_binary' --tiny"
+  if [ $G3D = 1 ]; then
+    scene_program="'$scene_binary' --tiny"
+    step "capture the tiny scene background with GL off"
+    capture_background "$OUT/reference-background" || stopped "capture of the GL-off background"
+  fi
   capture_scene "$REFERENCE" || { verdict="NOT STARTED: could not capture the small scene reference"; exit 1; }
 fi
 
@@ -297,8 +305,23 @@ if [ $G3D = 1 ]; then
     echo "RESULT desktop use: $((SECONDS - started)) seconds"
   fi
   step "close the test windows and put the pointer at the edge for the tiny scene (30 s)"
-  xbox 'say "Desktop use is complete. Close your test windows and move the pointer to the edge of the screen."' || stopped "desktop test end cue"
+  xbox 'say "Desktop use is complete. Clear windows from the middle of the left side of the screen, and park the pointer."' || stopped "desktop test end cue"
   [ $DRY = 1 ] || sleep 30
+  step "verify the tiny scene background before opening the window"
+  capture_background "$OUT/show-background" || stopped "capture of the show-mode background"
+  tool python3 "$HERE/tools/gpu/ws-scene.py" --background "$OUT/reference-background" "$OUT/show-background"
+  background_status=$?
+  if [ "$background_status" = 1 ]; then
+    step "background differs (30 s to put the desktop back as it was before the test)"
+    xbox 'say "A window or its shadow is in the tiny scene area. Please move it away from that area and park the pointer."' || stopped "tiny scene setup cue"
+    sleep 30
+    g3d_desktop_probe
+    capture_background "$OUT/show-background-retry" || stopped "recapture of the show-mode background"
+    tool python3 "$HERE/tools/gpu/ws-scene.py" --background "$OUT/reference-background" "$OUT/show-background-retry" ||
+      stopped "tiny scene background differs from the GL-off reference"
+  elif [ "$background_status" != 0 ]; then
+    stopped "invalid tiny scene background capture"
+  fi
 fi
 step "ws-scene (hands off, the pointer at the edge of the screen)"
 if [ $G3D = 1 ] && [ $DRY = 0 ]; then
