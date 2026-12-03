@@ -345,9 +345,10 @@ static void makeStretch(Draw *d, int linear) {
 
 /* Updates of one to three drawings, stretched and 1:1 mixed, as GL draws them and as the layers say. Limit per pixel: the
    owner's sum over the layers (1 each, 2 for a faded blended one); a single opaque nearest stretched copy: exact. Nearest
-   samples within 1e-4 of a texel edge are left out (float rounding picks the side, in GL as here). */
+   samples within 1e-4 of a texel edge are left out (float rounding picks the side, in GL as here). A linear stretched copy
+   refuses the update with its own reason (c2b: the owner chose nearest only). */
 static void stretched(unsigned updates) {
-  unsigned n, scaled[2] = { 0, 0 }, pixels = 0, edges = 0, hist[4] = { 0, 0, 0, 0 };
+  unsigned n, scaled[2] = { 0, 0 }, pixels = 0, edges = 0, hist[4] = { 0, 0, 0, 0 }, refusedLinear = 0;
   for (n = 0; n < updates; n++) {
     XenosCompose c;
     Draw d[3];
@@ -363,10 +364,15 @@ static void stretched(unsigned updates) {
       if (stretch) makeStretch(&d[i], linear); else makeDraw(&d[i]);
       r = xenos_compose_draw(&c, d[i].slot, d[i].v, 4, &d[i].s, d[i].textured ? &d[i].t : NULL);
       if (r == XC_TEXTURE_SIZE && !stretch) break;                    /* a 1:1 copy whose visible part left the texture */
+      if (stretch && linear && r != XC_OK) {
+        expect(r == XC_LINEAR_STRETCH && c.count == 0 && c.reason == r, "C2: a linear stretched copy refuses the update with its reason", n, r);
+        refusedLinear++;
+        break;
+      }
       expect(r == XC_OK, xenos_compose_name(r), n, i);
       if (r != XC_OK) break;
       if (stretch && c.count > had) {
-        expect(c.layer[had].scaled == 1 && c.layer[had].linear == linear, "C2: the stretched layer", n, i);
+        expect(c.layer[had].scaled == 1 && c.layer[had].linear == 0 && !linear, "C2: the stretched layer (nearest only)", n, i);
         scaled[linear]++;
       }
       glDraw(&d[i]);
@@ -387,21 +393,22 @@ static void stretched(unsigned updates) {
     expect(worst <= limit, "C2: a stretched update beyond the limit", n, worst);
     if (opaqueNearest) expect(worst == 0, "C2: an opaque nearest stretched copy is not exact", n, worst);
   }
-  expect(scaled[0] > updates / 3 && scaled[1] > updates / 3 && edges * 1000 < pixels, "C2: too few stretched layers", scaled[0], scaled[1]);
-  printf("stretched: %u nearest and %u linear layers; updates worst 0/1/2/3+: %u %u %u %u; %u edge samples left out of %u\n",
-         scaled[0], scaled[1], hist[0], hist[1], hist[2], hist[3], edges, pixels);
+  expect(scaled[0] > updates / 3 && scaled[1] == 0 && refusedLinear > updates / 3 && edges * 1000 < pixels, "C2: too few stretched layers",
+         scaled[0], refusedLinear);
+  printf("stretched: %u nearest layers, %u linear refused; updates worst 0/1/2/3+: %u %u %u %u; %u edge samples left out of %u\n",
+         scaled[0], refusedLinear, hist[0], hist[1], hist[2], hist[3], edges, pixels);
 }
 
 /* C2: what the stretched path must refuse, with its reason. */
 static void stretchRefusals(void) {
   static const char *names[] = { "wrap REPEAT", "wrap T CLAMP", "min and mag differ", "a mipmap filter", "s changes along y",
-                                 "t changes along x", "linear alpha test from RGBA", "alpha test with fade", "an alpha texture", "s too steep" };
+                                 "t changes along x", "linear filtering", "alpha test with fade", "an alpha texture", "s too steep" };
   for (unsigned which = 0; which < sizeof names / sizeof names[0]; which++)
     for (unsigned n = 0; n < 40; n++) {
       Draw d;
       XenosCompose c;
       XenosComposeReason want = XC_TEXTURE_COORDINATES, got;
-      makeStretch(&d, which == 6);
+      makeStretch(&d, 0);
       d.s.scissorOn = 0;
       d.s.alphaTest = 0;
       d.t.internal = 0x8058;
@@ -419,7 +426,7 @@ static void stretchRefusals(void) {
         case 3: d.t.minFilter = d.t.magFilter = 0x2703; break;
         case 4: d.v[2].s += 3; break;
         case 5: d.v[1].t += 0.5f; break;
-        case 6: d.s.alphaTest = 1; d.s.alphaFunc = 0x204; want = XC_ALPHA_TEST; break;
+        case 6: d.t.minFilter = d.t.magFilter = 0x2601; want = XC_LINEAR_STRETCH; break;
         case 7: d.s.alphaTest = 1; d.s.alphaFunc = 0x204; for (int i = 0; i < 4; i++) for (int k = 0; k < 4; k++) d.v[i].color[k] = 0.6f; want = XC_ALPHA_TEST; break;
         case 8: d.s.alphaTest = 1; d.s.alphaFunc = 0x204; d.s.env[0] = 0x21000000; d.t.internal = d.t.format = 0x1906; d.t.type = 0x1401;
                 for (int i = 0; i < 4; i++) { d.v[i].color[0] = d.v[i].color[1] = d.v[i].color[2] = 0; }
@@ -441,8 +448,8 @@ static void refusals(void) {
     XenosComposeReason want = XC_OK, got;
     const XenosGLDTexture *t;
     uint32_t count = 4;
-    const unsigned which = n % 38;
-    do makeDraw(&d); while (((which >= 15 && which <= 27) || (which >= 31 && which <= 34)) && !d.textured);
+    const unsigned which = n % 39;
+    do makeDraw(&d); while (((which >= 15 && which <= 27) || (which >= 31 && which <= 34) || which == 38) && !d.textured);
     d.s.scissorOn = 0;
     for (i = 0; i < 4; i++) if (d.textured) { d.v[i].color[0] = d.v[i].color[1] = d.v[i].color[2] = d.v[i].color[3] = 1; }
     if (d.textured) {                    /* fully visible and inside the texture */
@@ -492,6 +499,11 @@ static void refusals(void) {
       case 36: d.s.blendOn = 1; d.s.srcRGB = d.s.srcA = 1; d.s.dstRGB = 0x303; d.s.dstA = 0x301; want = XC_BLEND; break;
       case 37: d.s.blendOn = 1; d.s.srcRGB = d.s.srcA = 1; d.s.dstRGB = d.s.dstA = 1; want = XC_BLEND; break;
       case 30: d.s.shade = 0; want = XC_SHADE; break;
+      case 38:                                               /* stretched 2:1 in x, opaque BGRA, clamped, linear */
+        d.t.internal = 0x8058; d.t.format = 0x80e1; d.t.type = 0x8367; d.s.alphaTest = 0;
+        d.t.minFilter = d.t.magFilter = 0x2601; d.t.wrapS = d.t.wrapT = 0x812f;
+        for (i = 0; i < 4; i++) d.v[i].s = 3 + 2 * (d.v[i].x - 2);
+        want = XC_LINEAR_STRETCH; break;
     }
     if (which == 34 && d.textured == 0) continue;
     if (which == 28) { d.s.srcRGB = d.s.srcA = 1; d.s.dstRGB = 1; d.s.dstA = 0x303; }

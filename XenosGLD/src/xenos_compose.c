@@ -22,7 +22,8 @@ const char *xenos_compose_name(XenosComposeReason reason) {
   static const char *names[XC_REASONS] = {
     "ok", "dispatch slot", "number of vertices", "perspective", "not a rectangle", "not at whole pixels", "colour", "test or fog or logic operation",
     "colour mask", "shade model", "polygon mode", "blending", "second texture unit", "texture target", "texture environment", "texture not readable",
-    "texture format", "texture size", "texture coordinates", "too many layers", "outside the picture", "alpha test"
+    "texture format", "texture size", "texture coordinates", "too many layers", "outside the picture", "alpha test",
+    "linear filtering of a stretched copy"
   };
   return reason < XC_REASONS ? names[reason] : "?";
 }
@@ -178,8 +179,10 @@ static XenosComposeReason decide(XenosCompose *c, uint32_t slot, const XenosGLDV
       if (!(fabs(scaledDs) < 65536 && fabs(scaledDt) < 65536)) return XC_TEXTURE_COORDINATES;
       scaledSl = v[l].s - xl * scaledDs;               /* s at window x = 0, t at window row 0 (from the top) */
       scaledTt = v[tp].t - yt * scaledDt;
+      /* c2b: the GPU's bilinear filter weighs in steps of 1/64 texel, up to 7 off GL's; the owner chose to keep linear
+         stretched copies on the CPU path (2026-12-03). The sampling code below them stays for a later shader filter. */
+      if (t->minFilter == GL_LINEAR_) return XC_LINEAR_STRETCH;
       layer.scaled = 1;
-      layer.linear = t->minFilter == GL_LINEAR_;
     }
     layer.fade = 255 - color[3];
     layer.texture = *t;
