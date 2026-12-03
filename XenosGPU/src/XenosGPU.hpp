@@ -228,6 +228,7 @@ private:
   void armFlip(UInt32 seconds, bool tiledTest, UInt32 readyFence);
   void reapScanoutTest(void);
   static IOReturn scanoutTestAction(OSObject *owner, void *client, void *operation, void *argument, void *windowServerPID);
+  static IOReturn closeScanoutTestAction(OSObject *owner, void *client, void *, void *, void *);
   void flipOff(const char *why);
   static IOReturn flipAction(OSObject *owner, void *enable, void *seconds, void *, void *);
   void restoreDisplay(const char *why);

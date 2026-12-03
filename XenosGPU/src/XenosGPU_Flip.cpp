@@ -25,7 +25,6 @@ static const UInt32 kScanlineMask       = 0x1FFF;
 static const UInt32 kEarlyBlankLines    = 12;
 static const UInt32 kApplyPolls         = 32;
 static const UInt32 kFlipTimeoutTicks   = 100 * 50000;   // 100 ms of the 50 MHz time base
-static const UInt32 kScanoutTestClose   = 5;              // internal, never accepted from the user client
 static const UInt32 kLiveArmTicks       = 10000 * 50000;  // 10 s for the scene to reach WindowServer
 
 static inline UInt32 flipTimeBase(void) {
@@ -258,13 +257,6 @@ IOReturn XenosGPU::scanoutTestAction(OSObject *owner, void *client, void *operat
   XenosGPU *self = (XenosGPU *)owner;
   const UInt32 operation = (UInt32)(uintptr_t)operationArg, value = (UInt32)(uintptr_t)argument;
   const UInt32 pid = (UInt32)(uintptr_t)pidArg;
-  if (operation == kScanoutTestClose) {
-    if (self->_scanoutTestOwner == client) {
-      self->_scanoutTestOwner = NULL;
-      self->reapScanoutTest();
-    }
-    return kIOReturnSuccess;
-  }
   if ((operation == kXenosGPUScanoutShow || operation == kXenosGPUScanoutRelease) &&
       self->_scanoutTestOwner != client) return kIOReturnNotPermitted;
   if (self->_flipOn || self->_displayChanged) return kIOReturnBusy;
@@ -337,8 +329,17 @@ IOReturn XenosGPU::scanoutTest(void *client, UInt32 operation, UInt32 argument, 
                           (void *)(uintptr_t)argument, (void *)(uintptr_t)windowServerPID);
 }
 
+IOReturn XenosGPU::closeScanoutTestAction(OSObject *owner, void *client, void *, void *, void *) {
+  XenosGPU *self = (XenosGPU *)owner;
+  if (self->_scanoutTestOwner == client) {
+    self->_scanoutTestOwner = NULL;
+    self->reapScanoutTest();
+  }
+  return kIOReturnSuccess;
+}
+
 void XenosGPU::closeScanoutTest(void *client) {
-  if (_gate != NULL) _gate->runAction(&XenosGPU::scanoutTestAction, client, (void *)(uintptr_t)kScanoutTestClose);
+  if (_gate != NULL) _gate->runAction(&XenosGPU::closeScanoutTestAction, client);
 }
 
 IOReturn XenosGPU::flipAction(OSObject *owner, void *enableArg, void *secondsArg, void *, void *) {
