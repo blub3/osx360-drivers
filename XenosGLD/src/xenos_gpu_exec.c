@@ -166,10 +166,8 @@ int xenos_gpu_exec_scanout_release(void) {
   return 1;
 }
 
-int xenos_gpu_exec_live_prepare(const XenosDisplayLayer *layer, uint32_t *fence) {
-  Xenos2DSurface target;
+int xenos_gpu_exec_live_seed(void) {
   kern_return_t kr;
-  *fence = 0;
   if (scanoutLeased || !openOnce()) return XD_GPU_REFUSED;
   kr = xenos_scanout_test(&client, kXenosGPUScanoutAcquireLive, 0);
   if (kr != KERN_SUCCESS) {
@@ -177,9 +175,16 @@ int xenos_gpu_exec_live_prepare(const XenosDisplayLayer *layer, uint32_t *fence)
     return XD_GPU_REFUSED;
   }
   scanoutLeased = 1;
+  return XD_GPU_OK;
+}
+
+int xenos_gpu_exec_live_draw(const XenosDisplayLayer *layer, uint32_t x, uint32_t *fence) {
+  Xenos2DSurface target;
+  *fence = 0;
+  if (!scanoutLeased || (x != XD_LIVE_X && x != XD_LIVE_RIGHT_X)) return XD_GPU_REFUSED;
   xenos_2d_surface_init(&target, kXenosGPUTiledTestScanout, kXenosGPUTiledTestWidth, kXenosGPUTiledTestHeight);
   target.format = XENOS_2D_SCANOUT;
-  return drawLayers(layer, 1, &target, kCommands + XENOS_2D_SCRATCH, XD_LIVE_X, XD_LIVE_Y, fence);
+  return drawLayers(layer, 1, &target, kCommands + XENOS_2D_SCRATCH, x, XD_LIVE_Y, fence);
 }
 
 int xenos_gpu_exec_live_show(uint32_t fence) {

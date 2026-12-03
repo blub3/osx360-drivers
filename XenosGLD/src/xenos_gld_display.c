@@ -181,26 +181,32 @@ static int gpuHook(void *c, const XenosDisplayLayer *layers, uint32_t count, con
 static int liveScanoutHook(void *context, uint32_t id, const XenosShape *shape, const XenosDisplayLayer *layer) {
   XenosShape current;
   uint32_t fence;
+  const int x = shape->bounds.x;
   SAY("display: live scanout attempt surface %u, shape %u, (%d,%d) %d x %d\n", id, shape->sequence,
       shape->bounds.x, shape->bounds.y, shape->bounds.w, shape->bounds.h);
-  if (xenos_gpu_exec_live_prepare(layer, &fence) != XD_GPU_OK) {
+  if ((!display.liveDeferred && xenos_gpu_exec_live_seed() != XD_GPU_OK) ||
+      xenos_gpu_exec_live_draw(layer, (uint32_t)x, &fence) != XD_GPU_OK) {
     SAY("display: live scanout failed before show\n");
     xenos_gpu_exec_scanout_release();
-    return 0;
+    return XD_LIVE_DONE;
   }
   if (!queryHook(context, id, &current) || current.sequence != shape->sequence ||
-      !xenos_display_live_candidate(&current, layer, 1)) {
+      !xenos_display_live_candidate(&current, layer, 1, x)) {
     SAY("display: live scanout failed because the shape changed\n");
     xenos_gpu_exec_scanout_release();
-    return -1;
+    return XD_LIVE_STALE;
+  }
+  if (display.livePair && !display.liveDeferred) {
+    SAY("display: live scanout deferred fence %u for surface %u, shape %u\n", fence, id, shape->sequence);
+    return XD_LIVE_MORE;
   }
   if (!xenos_gpu_exec_live_show(fence)) {
     SAY("display: live scanout failed to arm the flip for fence %u\n", fence);
     xenos_gpu_exec_scanout_release();
-    return 0;
+    return XD_LIVE_DONE;
   }
   SAY("display: live scanout armed fence %u for surface %u, shape %u\n", fence, id, shape->sequence);
-  return 0;
+  return XD_LIVE_DONE;
 }
 #endif
 
@@ -254,6 +260,9 @@ static int prepare(void) {
   xenos_display_init(&display, &hooks, (XenosDisplayMode)takenLimits.mode, takenLimits.updates, takenLimits.pixels);
 #ifdef XENOS_GLD_LIVE_SCANOUT
   display.liveScanout = liveScanoutHook;
+#ifdef XENOS_GLD_LIVE_PAIR
+  display.livePair = 1;
+#endif
 #endif
   display.fromScreen = 1;
   ready = 1;

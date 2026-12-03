@@ -509,12 +509,12 @@ static int liveCalls, liveResult;
 static int liveHook(void *context, uint32_t id, const XenosShape *shape, const XenosDisplayLayer *layer) {
   (void)context;
   liveCalls++;
-  expect(id == 1 && xenos_display_live_candidate(shape, layer, 1), "live candidate passed to the hook", id, shape->sequence);
+  expect(id == 1 && xenos_display_live_candidate(shape, layer, 1, shape->bounds.x), "live candidate passed to the hook", id, shape->sequence);
   return liveResult;
 }
 
 static void liveScanout(void) {
-  enum { Width = XD_LIVE_X + XD_LIVE_W + 8, Height = XD_LIVE_Y + XD_LIVE_H + 8 };
+  enum { Width = XD_LIVE_RIGHT_X + XD_LIVE_W + 8, Height = XD_LIVE_Y + XD_LIVE_H + 8 };
   XenosScreen saved = theScreen;
   uint32_t *pixels = calloc(Width * Height, sizeof *pixels);
   unsigned i;
@@ -549,6 +549,43 @@ static void liveScanout(void) {
     expect(pixels[offset] == (i == 2 ? 0 : 0xffc04020u) && pixels[offset - 1] == 0, "backing pixel or stale shape", i, 0);
     setShape(XD_LIVE_X - 1, XD_LIVE_Y - 1, XD_LIVE_W + 10, XD_LIVE_H + 2, 6);
     expect(xenos_display_attach(&d, 1) == (attempted ? XD_MODE : XD_TAKEN), "move falls back only after a live attempt", i, 0);
+    xenos_display_end(&d);
+  }
+  {
+    static const struct {
+      int x;
+      uint32_t color;
+      int result;
+      int calls;
+    } steps[] = {
+      {XD_LIVE_X,       0xffff0000u, XD_LIVE_DONE, 0}, /* the initial window */
+      {XD_LIVE_RIGHT_X, 0xff0000ffu, XD_LIVE_DONE, 0}, /* right before left */
+      {XD_LIVE_X,       0xff00ff00u, XD_LIVE_MORE, 1},
+      {XD_LIVE_X,       0xff00ff00u, XD_LIVE_DONE, 1}, /* a duplicate first repaint */
+      {XD_LIVE_RIGHT_X, 0xffff0000u, XD_LIVE_DONE, 1}, /* the wrong right repaint */
+      {XD_LIVE_RIGHT_X, 0xff0000ffu, XD_LIVE_DONE, 2}
+    };
+    XenosDisplay d;
+    XenosShownWhy why = XD_WHY_OK;
+    xenos_display_init(&d, &hooks, XD_SHOW, 10, 4400);
+    d.liveScanout = liveHook;
+    d.livePair = 1;
+    liveCalls = 0;
+    for (i = 0; i < sizeof steps / sizeof *steps; i++) {
+      setShape(steps[i].x, XD_LIVE_Y, XD_LIVE_W, XD_LIVE_H, i + 1);
+      expect(xenos_display_attach(&d, 1) == XD_TAKEN, "pair accepts updates until the flip", i, 0);
+      d.drew = d.layerCount = 1;
+      d.layers[0].layer.kind = XC_COPY;
+      d.layers[0].layer.right = XD_LIVE_W;
+      d.layers[0].layer.bottom = XD_LIVE_H;
+      d.layers[0].texels = malloc(sizeof(uint32_t));
+      d.layers[0].texels[0] = steps[i].color;
+      d.picture[0] = steps[i].color;
+      liveResult = steps[i].result;
+      expect(xenos_display_flush(&d, &why) == XD_SHOWN_SOFTWARE, "pair keeps the software backing", i, 0);
+      expect(liveCalls == steps[i].calls, "only the ordered live repaints are taken", i, liveCalls);
+    }
+    expect(xenos_display_attach(&d, 1) == XD_MODE, "both windows go back to WindowServer after the flip", 0, 0);
     xenos_display_end(&d);
   }
   theScreen = saved;

@@ -72,7 +72,7 @@ static XenosAttachReason decideAttach(XenosDisplay *d, uint32_t id) {
   const XenosScreen *screen;
   const XenosRect *b = &d->shape.bounds;
   uint64_t pixels;
-  if (d->mode == XD_REFUSE || d->liveAttempted) return XD_MODE;
+  if (d->mode == XD_REFUSE || d->liveFinished) return XD_MODE;
   if (d->latched) return XD_LATCHED;
   if (d->givenUp) return XD_GAVE_UP;
   if (d->done >= d->limitUpdates && (d->mode != XD_SHOW || d->limitUpdates != XD_UNLIMITED_UPDATES)) return XD_LIMIT;
@@ -203,13 +203,20 @@ static void compare(XenosDisplay *d) {
   if (wrong) d->counts.wrongUpdates++;
 }
 
-int xenos_display_live_candidate(const XenosShape *shape, const XenosDisplayLayer *layers, uint32_t count) {
+int xenos_display_live_candidate(const XenosShape *shape, const XenosDisplayLayer *layers, uint32_t count, int x) {
   const XenosRect *b = &shape->bounds, *r = &shape->rect[0];
-  if (shape->count != 1 || b->x != XD_LIVE_X || b->y != XD_LIVE_Y || b->w != XD_LIVE_W || b->h != XD_LIVE_H ||
+  if (shape->count != 1 || b->x != x || b->y != XD_LIVE_Y || b->w != XD_LIVE_W || b->h != XD_LIVE_H ||
       r->x != b->x || r->y != b->y || r->w != b->w || r->h != b->h || count != 1 || !layers[0].texels) return 0;
   const XenosComposeLayer *l = &layers[0].layer;
   return l->kind == XC_COPY && l->mode == XC_REPLACE && l->fade == 0 && l->left == 0 && l->top == 0 &&
          l->right == XD_LIVE_W && l->bottom == XD_LIVE_H;
+}
+
+static int liveCandidate(const XenosDisplay *d, const XenosShape *now) {
+  const int x = d->liveDeferred ? XD_LIVE_RIGHT_X : XD_LIVE_X;
+  if (!xenos_display_live_candidate(now, d->layers, d->layerCount, x)) return 0;
+  /* Both G4f windows start red. Only their distinct repaints (green and blue) enter the tiled frame. */
+  return !d->livePair || (d->layers[0].texels[0] & 0xffffffu) == (d->liveDeferred ? 0x0000ffu : 0x00ff00u);
 }
 
 static XenosShown decideFlush(XenosDisplay *d, XenosShownWhy *why, const uint32_t **show) {
@@ -223,10 +230,12 @@ static XenosShown decideFlush(XenosDisplay *d, XenosShownWhy *why, const uint32_
   if (now.sequence != d->shape.sequence) { *why = XD_WHY_CHANGED; return XD_SHOWN_NOTHING; }
   if (d->compose.reason != XC_OK || d->tooBig) { *why = XD_WHY_COMPOSE; *show = d->picture; return XD_SHOWN_SOFTWARE; }
   if (d->layerCount == 0) { *why = XD_WHY_OK; *show = d->picture; return XD_SHOWN_SOFTWARE; }    /* nothing visible was drawn */
-  if (d->mode == XD_SHOW && d->liveScanout && xenos_display_live_candidate(&now, d->layers, d->layerCount)) {
-    /* Return later updates to WindowServer's software compositor. A move can omit the window border from its GL layers. */
-    d->liveAttempted = 1;
-    if (d->liveScanout(d->hooks.context, d->id, &now, d->layers) < 0) {
+  if (d->mode == XD_SHOW && d->liveScanout && liveCandidate(d, &now)) {
+    const int live = d->liveScanout(d->hooks.context, d->id, &now, d->layers);
+    d->liveDeferred = live == XD_LIVE_MORE;
+    /* Return later updates to WindowServer. A move can omit the window border from its GL layers. */
+    d->liveFinished = !d->liveDeferred;
+    if (live == XD_LIVE_STALE) {
       *why = XD_WHY_CHANGED;
       return XD_SHOWN_NOTHING;
     }

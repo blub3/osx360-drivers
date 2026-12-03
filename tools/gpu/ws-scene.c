@@ -6,6 +6,8 @@
  * WindowServer's GL off (g3a, the reference) and once with it on; ws-scene.py compares the two.
  *   ws-scene [--small|--tiny] OUTDIR           --tiny may take a display-log path after OUTDIR
  *   ws-scene --tiny-background               capture the tiny scene's background to stdout without opening a window
+ *   ws-scene --live-pair OUTDIR [LOG]        capture two live repaints for G4f
+ *   ws-scene --pair-background              capture the background of both G4f windows
  *   ws-scene --selftest
  * --small uses nearby window positions and paced repaints for the 32,768-pixel g3b limit.
  * --tiny uses a borderless, shadowless window for the 4,400-pixel g3d limit.
@@ -22,9 +24,10 @@
 #include <string.h>
 #include <sys/stat.h>
 #include <unistd.h>
+#include "../../XenosGLD/src/xenos_display.h"
 
 enum { WINW = 240, WINH = 160, SMALL_W = 112, SMALL_H = 72, MARGIN = 24, TITLE = 22, MENU = 22, STEPS = 4,
-       REPAINTS = 24, PIXEL_CAP = 32768, TINY_W = 48, TINY_H = 40, TINY_CAP = 4400 };
+       REPAINTS = 24, PIXEL_CAP = 32768, TINY_W = XD_LIVE_W, TINY_H = XD_LIVE_H, TINY_CAP = 4400 };
 /* below the Finder window that opens by itself after every GUI restart (up to about y 470, g3a's first try) and above the Dock */
 static const long places[STEPS][2] = {{300, 540}, {700, 600}, {1100, 540}, {1400, 620}};
 static const long smallPlaces[STEPS][2] = {{300, 540}, {328, 540}, {328, 560}, {300, 560}};
@@ -87,10 +90,14 @@ static int copy(const char *dir, int step, const Rect *frame, const Rect *inside
   return fclose(f) == 0 && ok;
 }
 
-static int tinyBackground(void) {
+static int tinyBackground(int pair) {
   Rect area, frame, noWindow;
   int i;
   SetRect(&noWindow, 0, 0, 0, 0);
+  if (pair) {
+    SetRect(&area, XD_LIVE_X - 1, XD_LIVE_Y - 1, XD_LIVE_RIGHT_X + TINY_W + 1, XD_LIVE_Y + TINY_H + 1);
+    return writePixels(stdout, &area, &noWindow) && fflush(stdout) == 0 ? 0 : 2;
+  }
   for (i = 0; i < STEPS; i++) {
     const long x = tinyPlaces[i][0], y = tinyPlaces[i][1];
     /* A plain Carbon window has a one-pixel frame around its content. */
@@ -131,9 +138,12 @@ static int selftest(void) {
   const long largest = moveBounds(smallPlaces, SMALL_W, SMALL_H + TITLE, MARGIN);
   /* The borderless window has no shadow. Allow four pixels per edge for the damage rectangle. */
   const long tiny = moveBounds(tinyPlaces, TINY_W, TINY_H, 4);
-  const int ok = largest <= PIXEL_CAP && tiny <= TINY_CAP && REPAINTS >= 20 && REPAINTS % 2 == 0;
+  const int pair = XD_LIVE_RIGHT_X - XD_LIVE_X > TINY_W + 2 && (TINY_W + 8) * (TINY_H + 8) <= TINY_CAP;
+  const int ok = largest <= PIXEL_CAP && tiny <= TINY_CAP && REPAINTS >= 20 && REPAINTS % 2 == 0 && pair;
   printf("ws-scene selftest %s: largest move bounds %ld pixels (cap %d), %d repaints\n", ok ? "PASS" : "FAIL", largest, PIXEL_CAP, REPAINTS);
   printf("ws-scene tiny: largest move bounds with margin %ld pixels (cap %d)\n", tiny, TINY_CAP);
+  printf("ws-scene pair: %d pixels between the two frames, each repaint within the cap: %s\n",
+         XD_LIVE_RIGHT_X - XD_LIVE_X - TINY_W - 2, pair ? "yes" : "no");
   return !ok;
 }
 
@@ -145,6 +155,63 @@ static int markDisplayLog(const char *log, int step) {
   return 1;
 }
 
+static int capturePair(const char *directory, const char *log, const Rect *frame, const Rect *inside, int step) {
+  if (!copy(directory, step, frame, inside) || !markDisplayLog(log, step)) return 0;
+  printf("step %d: captured pair scene at (%d, %d)\n", step, frame->left, frame->top);
+  return 1;
+}
+
+static int pairScene(const char *directory, const char *log) {
+  const int left[2] = {XD_LIVE_X, XD_LIVE_RIGHT_X};
+  WindowRef window[2] = {NULL, NULL};
+  Rect frame[2], inside[2], area, empty;
+  Point mouse;
+  int i, result = 2;
+  GetGlobalMouse(&mouse);
+  if (mouse.h >= XD_LIVE_X - 80 && mouse.h < XD_LIVE_RIGHT_X + TINY_W + 80 &&
+      mouse.v >= XD_LIVE_Y - 100 && mouse.v < XD_LIVE_Y + TINY_H + 80) {
+    printf("NOT STARTED: the pointer at (%d, %d) is in the way\n", mouse.h, mouse.v);
+    return 3;
+  }
+  if (!markDisplayLog(log, -1)) return 2;
+  for (i = 0; i < 2; i++) {
+    Rect bounds;
+    SetRect(&bounds, left[i], XD_LIVE_Y, left[i] + TINY_W, XD_LIVE_Y + TINY_H);
+    if (CreateNewWindow(kPlainWindowClass, kWindowNoShadowAttribute, &bounds, &window[i]) || !window[i]) goto done;
+    ShowWindow(window[i]);
+    paint(window[i], 0, 0);
+    GetWindowBounds(window[i], kWindowStructureRgn, &frame[i]);
+    GetWindowBounds(window[i], kWindowContentRgn, &inside[i]);
+    if (!EqualRect(&inside[i], &bounds)) goto done;
+  }
+  RunCurrentEventLoop(1.0);
+  for (i = 0; i < 2; i++) {
+    if (!visible(&inside[i], 0, 0)) { result = 3; goto done; }
+    if (!capturePair(directory, log, &frame[i], &inside[i], i)) goto done;
+  }
+  paint(window[0], 1, 0);
+  RunCurrentEventLoop(0.75);
+  if (!visible(&inside[0], 1, 0)) goto done;
+  paint(window[1], 2, 0);
+  RunCurrentEventLoop(4.0);
+  for (i = 0; i < 2; i++) {
+    if (!visible(&inside[i], i + 1, 0) || !capturePair(directory, log, &frame[i], &inside[i], i + 2)) goto done;
+  }
+  result = 0;
+done:
+  for (i = 0; i < 2; i++) if (window[i]) DisposeWindow(window[i]);
+  if (result != 0) {
+    fprintf(stderr, "%s: could not capture both live windows\n", result == 3 ? "NOT STARTED" : "ERROR");
+    return result;
+  }
+  RunCurrentEventLoop(1.5);
+  UnionRect(&frame[0], &frame[1], &area);
+  SetRect(&empty, 0, 0, 0, 0);
+  if (!capturePair(directory, log, &area, &empty, 4)) return 2;
+  puts("DONE");
+  return 0;
+}
+
 int main(int argc, char **argv) {
   CGDirectDisplayID display;
   WindowRef window = NULL;
@@ -154,14 +221,16 @@ int main(int argc, char **argv) {
   if (argc == 2 && !strcmp(argv[1], "--selftest")) return selftest();
   const int small = argc == 3 && !strcmp(argv[1], "--small");
   const int live = (argc == 3 || argc == 4) && !strcmp(argv[1], "--live-scanout");
+  const int pair = (argc == 3 || argc == 4) && !strcmp(argv[1], "--live-pair");
   const int tiny = live || ((argc == 3 || argc == 4) && !strcmp(argv[1], "--tiny"));
-  const int background = argc == 2 && !strcmp(argv[1], "--tiny-background");
-  if (!small && !tiny && (argc != 2 || (argv[1][0] == '-' && !background))) {
-    printf("usage: ws-scene [--small|--tiny|--live-scanout] OUTDIR [TINY_DISPLAY_LOG]\n"
-           "       ws-scene --tiny-background\n");
+  const int pairBackground = argc == 2 && !strcmp(argv[1], "--pair-background");
+  const int background = pairBackground || (argc == 2 && !strcmp(argv[1], "--tiny-background"));
+  if (!small && !tiny && !pair && (argc != 2 || (argv[1][0] == '-' && !background))) {
+    printf("usage: ws-scene [--small|--tiny|--live-scanout|--live-pair] OUTDIR [DISPLAY_LOG]\n"
+           "       ws-scene --tiny-background|--pair-background\n");
     return 2;
   }
-  const char *directory = argv[small || tiny ? 2 : 1];
+  const char *directory = argv[small || tiny || pair ? 2 : 1];
   const char *log = argc == 4 ? argv[3] : NULL;
   const long (*positions)[2] = tiny ? tinyPlaces : small ? smallPlaces : places;
   const int width = tiny ? TINY_W : small ? SMALL_W : WINW, height = tiny ? TINY_H : small ? SMALL_H : WINH;
@@ -174,7 +243,8 @@ int main(int argc, char **argv) {
   sw = CGDisplayPixelsWide(display);
   sh = CGDisplayPixelsHigh(display);
   if (base == NULL || CGDisplayBitsPerPixel(display) != 32) { fprintf(stderr, "ERROR no 32 bit display\n"); return 2; }
-  if (background) return tinyBackground();
+  if (background) return tinyBackground(pairBackground);
+  if (pair) return pairScene(directory, log);
   GetGlobalMouse(&mouse);
   for (step = 0; step < STEPS; step++)
     if (mouse.h >= positions[step][0] - 80 && mouse.h < positions[step][0] + width + 80 && mouse.v >= positions[step][1] - 100 && mouse.v < positions[step][1] + height + 80) {

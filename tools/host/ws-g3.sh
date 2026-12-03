@@ -8,6 +8,7 @@
 #   ws-g3.sh [--dry] [--g3d] [--small-scene G5_PATH] GLD GLD_MD5 LIMITS KEXT_MD5 PLUGIN_DIR PLUGIN_MD5 CHECK_MD5 SCENE_MD5 RESULT_DIR [REFERENCE_DIR]
 #     --g3d        five minutes of desktop use, then the tiny scene from --small-scene, with limits "show 2147483647 4400 1"
 #     --live-scanout G5_ARM ARM_MD5  G4e, one live WindowServer flip with the tiny scene and the same limits as g3d
+#     --live-pair G5_ARM ARM_MD5     G4f, two live repaints before one flip, with the same limits
 #     GLD          GLDriverXenos-alonews on the G5 (a path there); installed as GLDriverXenosLog, the name published
 #     LIMITS       the limits file's line, MODE UPDATES PIXELS STARTS (g3a: "refuse 0 0 1"); /var/tmp/xenos-gld-limit, owned
 #                  by windowserver, the user WindowServer runs as
@@ -26,16 +27,23 @@ set -u
 S="-o IgnoreUnknown=UseKeychain -o BatchMode=yes -o ConnectTimeout=10"
 HERE=$(cd "$(dirname "$0")/../.." && pwd)
 DRY=0; G3D=0; SMALL_SCENE=""; LIVE_ARM=""; LIVE_MD5=""
+LIVE_SCENE=--live-scanout; LIVE_BACKGROUND=--tiny-background; LIVE_TEST=G4e; LIVE_LOG_OPTIONS=()
 while [[ ${1:-} == --* ]]; do
   case "$1" in
     --dry) DRY=1; shift ;;
     --g3d) G3D=1; shift ;;
-    --live-scanout) LIVE_ARM=${2:?G5 g4e-arm path required}; LIVE_MD5=${3:?g4e-arm MD5 required}; shift 3 ;;
+    --live-scanout|--live-pair)
+      [ -z "$LIVE_ARM" ] || { echo "specify one live scene"; exit 2; }
+      LIVE_ARM=${2:?G5 g4e-arm path required}; LIVE_MD5=${3:?g4e-arm MD5 required}
+      if [ "$1" = --live-pair ]; then
+        LIVE_SCENE=--live-pair; LIVE_BACKGROUND=--pair-background; LIVE_TEST=G4f; LIVE_LOG_OPTIONS=(--pair)
+      fi
+      shift 3 ;;
     --small-scene) SMALL_SCENE=${2:?G5 scene path required}; shift 2 ;;
     *) echo "unknown option $1"; exit 2 ;;
   esac
 done
-USAGE="usage: ws-g3.sh [--dry] [--g3d | --live-scanout G5_ARM ARM_MD5] [--small-scene G5_PATH] GLD GLD_MD5 LIMITS KEXT_MD5 PLUGIN_DIR PLUGIN_MD5 CHECK_MD5 SCENE_MD5 RESULT_DIR [REFERENCE_DIR]"
+USAGE="usage: ws-g3.sh [--dry] [--g3d | {--live-scanout|--live-pair} G5_ARM ARM_MD5] [--small-scene G5_PATH] GLD GLD_MD5 LIMITS KEXT_MD5 PLUGIN_DIR PLUGIN_MD5 CHECK_MD5 SCENE_MD5 RESULT_DIR [REFERENCE_DIR]"
 GLD=${1:?$USAGE}; GLDMD5=${2:?$USAGE}; LIMITS=${3:?$USAGE}; KEXT=${4:?$USAGE}; PLUGIN=${5:?$USAGE}; PLUGINMD5=${6:?$USAGE}
 CHECK=${7:?$USAGE}; SCENE=${8:?$USAGE}; OUT=${9:?$USAGE}; REFERENCE=${10:-}
 LIMITFILE=/var/tmp/xenos-gld-limit
@@ -51,7 +59,7 @@ if [ -n "$SMALL_SCENE" ]; then
 fi
 if [ -n "$LIVE_ARM" ]; then
   [ $G3D = 0 ] && [ -n "$SMALL_SCENE" ] && [ "$LIMITS" = 'show 2147483647 4400 1' ] &&
-    [[ "$LIVE_MD5" =~ ^[0-9a-f]{32}$ ]] || { echo "invalid G4e arguments"; exit 2; }
+    [[ "$LIVE_MD5" =~ ^[0-9a-f]{32}$ ]] || { echo "invalid $LIVE_TEST arguments"; exit 2; }
 elif [ $G3D = 1 ]; then
   [ -n "$SMALL_SCENE" ] && [ "$LIMITS" = 'show 2147483647 4400 1' ] || {
     echo "--g3d needs --small-scene and 'show 2147483647 4400 1'"; exit 2;
@@ -109,8 +117,8 @@ capture_scene() {
   return "$status"
 }
 capture_background() {
-  if [ $DRY = 1 ]; then xbox "cd; '$scene_binary' --tiny-background"; return; fi
-  xbox "cd; '$scene_binary' --tiny-background" > "$1"
+  if [ $DRY = 1 ]; then xbox "cd; '$scene_binary' $LIVE_BACKGROUND"; return; fi
+  xbox "cd; '$scene_binary' $LIVE_BACKGROUND" > "$1"
 }
 wayback() {
   local good=0
@@ -246,7 +254,7 @@ if [ -n "$SMALL_SCENE" ]; then
   fi
   scene_program="'$scene_binary' --small"
   if [ -n "$LIVE_ARM" ]; then
-    scene_program="'$scene_binary' --live-scanout"
+    scene_program="'$scene_binary' $LIVE_SCENE"
     if [ $DRY = 1 ]; then
       echo "DRY copy $LIVE_ARM from the G5 and check its MD5"
     else
@@ -349,12 +357,12 @@ if [ $G3D = 1 ]; then
   fi
 fi
 if [ -n "$LIVE_ARM" ]; then
-  step "verify the G4e scene background and the 1080p scanout before arming"
+  step "verify the $LIVE_TEST scene background and the 1080p scanout before arming"
   capture_background "$OUT/show-background" || stopped "capture of the G4e background"
   tool python3 "$HERE/tools/gpu/ws-scene.py" --background "$OUT/reference-background" "$OUT/show-background" ||
-    stopped "G4e scene background differs from the GL-off reference"
+    stopped "$LIVE_TEST scene background differs from the GL-off reference"
   xbox 'cd; for pair in "2840 1f800000" "6110 1f800000" "6120 00000780" "6138 00000438"; do set -- $pair; sudo ./xenos-gpu read "$1" | grep -Fx "0x$1 = 0x$2" || exit 1; done' ||
-    stopped "G4e initial scanout addresses or mode"
+    stopped "$LIVE_TEST initial scanout addresses or mode"
 fi
 step "ws-scene (hands off, the pointer at the edge of the screen)"
 if { [ $G3D = 1 ] || [ -n "$LIVE_ARM" ]; } && [ $DRY = 0 ]; then
@@ -368,7 +376,7 @@ if [ $scene_status = 3 ]; then verdict="NOT STARTED: ws-scene window covered or 
 if [ -n "$LIVE_ARM" ]; then
   xbox 'cd; sudo ./xenos-gpu flip stats | grep -E "^flip: off, 1 flips, 0 late, [0-9]+ retries, 0 failed" &&
     for offset in 2840 6110; do sudo ./xenos-gpu read "$offset" | grep -Fx "0x$offset = 0x1f800000" || exit 1; done' ||
-    stopped "G4e flip or desktop scanout restoration"
+    stopped "$LIVE_TEST flip or desktop scanout restoration"
 fi
 if [ $DRY = 0 ]; then
   four=$(ws); [ "$four" = "$server" ] || stopped "WindowServer $server became $four"
@@ -397,7 +405,8 @@ if [ $DRY = 0 ]; then
   ls "$OUT" | grep '^xenos-' | while read f; do echo "RESULT log $f: $(wc -l < "$OUT/$f") lines"; done
   ls "$OUT/xenos-gld.$server."*.log > /dev/null 2>&1 || stopped "no GLD log of WindowServer $server"
   if [ -n "$LIVE_ARM" ]; then
-    python3 "$HERE/tools/gpu/g4e-log.py" "$server" "$OUT/xenos-display.$server.log" "$OUT/kernel.log" || stopped "G4e scanout logs"
+    python3 "$HERE/tools/gpu/g4e-log.py" "${LIVE_LOG_OPTIONS[@]}" "$server" "$OUT/xenos-display.$server.log" "$OUT/kernel.log" ||
+      stopped "$LIVE_TEST scanout logs"
   else
     python3 "$HERE/tools/gpu/g3-log.py" "${comparison_option[@]}" "$MODE" "$OUT/xenos-gld.$server."*.log "$OUT/xenos-display.$server.log" | sed 's/^/RESULT /'
     [ "${PIPESTATUS[0]}" = 0 ] || stopped "the GLD's logs are not as $MODE must leave them"
@@ -407,7 +416,7 @@ if [ $DRY = 0 ]; then
   [ $# = 2 ] && [ "$1" = "$2" ] || stopped "clients opened and closed differ"
   grep -q panic "$OUT/kernel.log" && stopped "panic in the kernel log"
 else
-  if [ -n "$LIVE_ARM" ]; then echo "DRY one g4e-arm, one live scene and g4e-log.py"; else echo "DRY log checker ${comparison_option[*]} $MODE"; fi
+  if [ -n "$LIVE_ARM" ]; then echo "DRY $LIVE_TEST: one g4e-arm, $LIVE_SCENE and g4e-log.py ${LIVE_LOG_OPTIONS[*]}"; else echo "DRY log checker ${comparison_option[*]} $MODE"; fi
 fi
 if [ $full_checks = 1 ]; then
   step "compare ws-scene with the five GL-off reference copies"

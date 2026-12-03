@@ -32,7 +32,8 @@ const char *xenos_attach_name(XenosAttachReason reason);
 const char *xenos_why_name(XenosShownWhy why);
 
 enum { XD_GPU_OK = 0, XD_GPU_REFUSED = 1, XD_GPU_LOST = 2 };
-enum { XD_LIVE_X = 300, XD_LIVE_Y = 540, XD_LIVE_W = 48, XD_LIVE_H = 40 };
+enum { XD_LIVE_X = 300, XD_LIVE_Y = 540, XD_LIVE_W = 48, XD_LIVE_H = 40, XD_LIVE_RIGHT_X = 388 };
+enum { XD_LIVE_STALE = -1, XD_LIVE_DONE, XD_LIVE_MORE };
 /* A layer with its texels taken out (copies), as the GPU gets it. texels is rows of (right - left) words, NULL for a fill. */
 typedef struct { XenosComposeLayer layer; uint32_t *texels; } XenosDisplayLayer;
 
@@ -57,9 +58,9 @@ typedef struct {
 
 typedef struct {
   XenosDisplayHooks hooks;
-  /* G4e, one selected update. Return -1 if the shape changed, otherwise keep the software backing. */
+  /* Keep the software backing unless the selected shape changed. G4f can defer the flip until the second update. */
   int (*liveScanout)(void *context, uint32_t id, const XenosShape *shape, const XenosDisplayLayer *layer);
-  int liveAttempted;
+  int livePair, liveDeferred, liveFinished;
   XenosDisplayMode mode;
   uint32_t limitUpdates, limitPixels;      /* 0 updates: nothing is taken */
   uint32_t done;                           /* updates flushed */
@@ -99,5 +100,5 @@ void xenos_display_refuse(XenosDisplay *d, uint32_t slot);
 void xenos_display_give_up(XenosDisplay *d);
 /* The end of the update (the software renderer has drawn everything). */
 XenosShown xenos_display_flush(XenosDisplay *d, XenosShownWhy *why);
-int xenos_display_live_candidate(const XenosShape *shape, const XenosDisplayLayer *layers, uint32_t count);
+int xenos_display_live_candidate(const XenosShape *shape, const XenosDisplayLayer *layers, uint32_t count, int x);
 #endif
