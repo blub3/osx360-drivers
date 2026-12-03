@@ -271,6 +271,10 @@ static int update(CGLContextObj ours, CGLContextObj reference, unsigned n, const
       /* covered: the pixel's centre inside the layer, with one pixel of margin for corners off the grid */
       const float m = l->fraction || l->scaled ? 1.0f : 0.0f;
       if (px + 0.5f < l->x - m || px + 0.5f > l->x + l->w + m || py + 0.5f < l->y - m || py + 0.5f > l->y + l->h + m) continue;
+      /* and inside its scissor (window coordinates, from the bottom; the picture's rows are from the top): a layer the scissor
+         keeps off this pixel neither draws it nor changes its limit (fixed after h8b-1, which tripped on an opaque fill whose
+         rectangle covered pixels its scissor kept it from drawing) */
+      if (l->scissor && (px < l->sx || px >= l->sx + l->sxw || h - 1 - py < l->sy || h - 1 - py >= l->sy + l->syh)) continue;
       limit = layerLimit(l, limit);
     }
     for (c = 0; c < 32; c += 8) { int v = (int)(a >> c & 255) - (int)(b >> c & 255); if (v < 0) v = -v; if ((unsigned)v > d) d = (unsigned)v; }
