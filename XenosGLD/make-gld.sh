@@ -115,12 +115,13 @@ gcc $sdk -std=gnu99 -Wall -Wextra -framework OpenGL -o "$out/cpu-probe" "$1/tool
 # The WindowServer build for GPU alone (G3, g3-1): on GLDriver with the hybrid's list for it (as s4b), the start guard, the
 # rectangle limit for the armed compositor only, the CPU path; and the same made for pretend (g3-2: ~/g3/cpu-probe counts as
 # the compositor, its own limits file, a screen in memory).
-for variant in alonews alonepretend live-scanout live-pair; do
+for variant in alonews alonepretend live-scanout live-pair live-repeat; do
   vo="$out/$variant"; mkdir -p "$vo"
   flags="-DXENOS_GLD_HYBRID -DXENOS_GLD_DRAW -DXENOS_GLD_DISPLAY -DXENOS_GLD_WINDOWSERVER -DXENOS_GLD_RECT -DXENOS_GLD_STOCK=\"$driver\""
   [ $variant != alonepretend ] && flags="$flags -DXENOS_GLD_LINES=200000 -DXENOS_GLD_FULL_SURFACE_LOG"
   [ $variant = live-scanout ] && flags="$flags -DXENOS_GLD_LIVE_SCANOUT"
   [ $variant = live-pair ] && flags="$flags -DXENOS_GLD_LIVE_SCANOUT -DXENOS_GLD_LIVE_PAIR"
+  [ $variant = live-repeat ] && flags="$flags -DXENOS_GLD_LIVE_SCANOUT -DXENOS_GLD_LIVE_PAIR -DXENOS_GLD_LIVE_REPEAT"
   [ $variant = alonepretend ] && flags="$flags -DXENOS_GLD_PRETEND -DXENOS_GLD_HYBRID_PROGRAM=\"/Users/bblankenhagen/g3/cpu-probe\" -DXENOS_GLD_LIMIT_FILE=\"/Users/bblankenhagen/g3/limit\""
   $cc $flags -c -o "$vo/log.o" "$src/src/xenos_gld_log.c"
   $cc $flags -DXENOS_GLD_GPU_ALONE -std=gnu99 -I "$1/libxenos" -I "$1/XenosGPU/src" -I "$src/src" -c -o "$vo/glue.o" "$src/src/xenos_gld_display.c"
@@ -178,7 +179,7 @@ done
 echo "built $bundle and $hbundle"
 
 # Tiger on the Xbox has no AltiVec: none of its instructions in what goes there.
-for f in "$bundle/MacOS/$name" "$hbundle/MacOS/$hybrid" "$out/GLDriverXenosRefuse" "$out/gl-check" "$out/GLDriverXenosDraw" "$out/gl-draws" "$out/GLDriverXenosCheck" "$out/gl-compose" "$out/GLDriverXenosAttach" "$out/attach-probe" "$out/screen-write" "$out/GLDriverXenosDisplay" "$out/screen-draw" "$out/GLDriverXenos-ws" "$out/GLDriverXenos-pretend" "$out/pretend-program" "$out/GLDriverXenos-rect" "$out/rect-probe" "$out/GLDriverXenos-alone" "$out/cpu-probe" "$out/GLDriverXenos-alonews" "$out/GLDriverXenos-alonepretend" "$out/ws-scene" "$out/g4-readback" "$out/g4-compositor-scanout" "$out/GLDriverXenos-live-scanout" "$out/GLDriverXenos-live-pair" "$out/g4e-arm"; do
+for f in "$bundle/MacOS/$name" "$hbundle/MacOS/$hybrid" "$out/GLDriverXenosRefuse" "$out/gl-check" "$out/GLDriverXenosDraw" "$out/gl-draws" "$out/GLDriverXenosCheck" "$out/gl-compose" "$out/GLDriverXenosAttach" "$out/attach-probe" "$out/screen-write" "$out/GLDriverXenosDisplay" "$out/screen-draw" "$out/GLDriverXenos-ws" "$out/GLDriverXenos-pretend" "$out/pretend-program" "$out/GLDriverXenos-rect" "$out/rect-probe" "$out/GLDriverXenos-alone" "$out/cpu-probe" "$out/GLDriverXenos-alonews" "$out/GLDriverXenos-alonepretend" "$out/ws-scene" "$out/g4-readback" "$out/g4-compositor-scanout" "$out/GLDriverXenos-live-scanout" "$out/GLDriverXenos-live-pair" "$out/GLDriverXenos-live-repeat" "$out/g4e-arm"; do
   otool -tV "$f" | grep -w -E 'stvewx|lvx|stvx|lvewx|lvsl|lvsr|mfvscr|mtvscr|vxor|vor|vand|vsplt[a-z]*|vperm|dst|dstst|dss' > "$out/altivec.txt" && { echo "AltiVec in $f"; exit 1; }
 done
 echo "no AltiVec"

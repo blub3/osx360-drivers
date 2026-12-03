@@ -23,6 +23,7 @@
 #include "XenosRegs.hpp"
 #include "XenosGPUDebugProtocol.h"
 #include "XenosGPUProtocol.h"
+#include "XenosLiveScanoutGrant.h"
 
 class IODeviceMemory;
 
@@ -213,8 +214,9 @@ private:
   void                      *_scanoutTestOwner;
   UInt32                    _scanoutTestFence;
   bool                      _scanoutTestLeased;
-  bool                      _scanoutLive, _scanoutLiveArmed;
-  UInt32                    _scanoutLivePID, _scanoutLiveStart, _scanoutSeedFence;
+  bool                      _scanoutLive;
+  XenosLiveScanoutGrant     _scanoutLiveGrant;
+  UInt32                    _scanoutSeedFence;
   UInt32 flipAddress(UInt32 index);
   bool flipScanoutAt(UInt32 address);
   bool flipDuringVBlank(UInt32 address, bool *failed);

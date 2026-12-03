@@ -213,10 +213,11 @@ int xenos_display_live_candidate(const XenosShape *shape, const XenosDisplayLaye
 }
 
 static int liveCandidate(const XenosDisplay *d, const XenosShape *now) {
+  static const uint32_t firstBar[2][2] = {{0x00ff00u, 0x0000ffu}, {0x0000ffu, 0x808080u}};
   const int x = d->liveDeferred ? XD_LIVE_RIGHT_X : XD_LIVE_X;
   if (!xenos_display_live_candidate(now, d->layers, d->layerCount, x)) return 0;
-  /* Both G4f windows start red. Only their distinct repaints (green and blue) enter the tiled frame. */
-  return !d->livePair || (d->layers[0].texels[0] & 0xffffffu) == (d->liveDeferred ? 0x0000ffu : 0x00ff00u);
+  /* Both windows start red. The first bar distinguishes each scene's two repaints from creation. */
+  return !d->livePair || (d->layers[0].texels[0] & 0xffffffu) == firstBar[d->liveNext][d->liveDeferred];
 }
 
 static XenosShown decideFlush(XenosDisplay *d, XenosShownWhy *why, const uint32_t **show) {

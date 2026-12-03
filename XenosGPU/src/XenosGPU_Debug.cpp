@@ -320,7 +320,10 @@ void XenosGPU::restoreDisplay(const char *why) {
 
 void XenosGPU::displayTimeout(IOTimerEventSource *sender) {
   if (_flipOn) {
+    const bool liveRestored = _flipTiledTest && _scanoutLive && _flipFront == 1 &&
+                              _flips == 1 && _flipLate == 0 && _flipFailed == 0;
     flipOff("after the set time");
+    if (liveRestored && !_scanoutTestLeased && flipScanoutAt((UInt32)_scanoutPhys)) _scanoutLiveGrant.restored();
     return;
   }
   restoreDisplay("after the test time");

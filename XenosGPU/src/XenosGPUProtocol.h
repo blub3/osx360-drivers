@@ -51,7 +51,8 @@ enum {
   kXenosGPUScanoutShow    = 1,
   kXenosGPUScanoutRelease = 2,
   kXenosGPUScanoutArmLive = 3,  // administrator, argument is the WindowServer PID
-  kXenosGPUScanoutAcquireLive = 4
+  kXenosGPUScanoutAcquireLive = 4,
+  kXenosGPUScanoutSecondArmed = 5  // WindowServer can check for its second grant without consuming it
 };
 
 enum {

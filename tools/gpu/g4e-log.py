@@ -63,17 +63,38 @@ def check(pid, display, kernel, pair=False):
             f"final draw fence {fence}, line {line}, desktop restored")
 
 
+def check_repeat(pid, display, kernel):
+    marker = "display: live scanout second grant ready\n"
+    if display.count(marker) != 1:
+        raise ValueError("expected one WindowServer handoff to the second grant")
+    first_display, second_display = display.split(marker)
+    grants = list(re.finditer(r"XenosGPU: live compositor scanout armed for PID \d+$", kernel, re.MULTILINE))
+    if len(grants) != 2:
+        raise ValueError("expected two grants for the same WindowServer")
+    second_grant = grants[1].start()
+    check(pid, first_display, kernel[:second_grant], pair=True)
+    check(pid, second_display, kernel[second_grant:], pair=True)
+    seeds = [int(fence) for fence in re.findall(r"live compositor scanout seeded for PID \d+, fence (\d+)$", kernel, re.MULTILINE)]
+    shapes = [int(seq) for seq in re.findall(r"^display: live scanout attempt surface \d+, shape (\d+),", display, re.MULTILINE)]
+    if seeds[1] != seeds[0] + 3 or any(a >= b for a, b in zip(shapes, shapes[1:])):
+        raise ValueError("expected consecutive fences and new shape sequences for the second frame")
+    return (f"G4g PASS: WindowServer {pid}, seed fences {seeds[0]} and {seeds[1]}, "
+            f"flip fences {seeds[0] + 2} and {seeds[1] + 2}, both desktops restored")
+
+
 def main(argv):
-    pair = argv[1:2] == ["--pair"]
-    args = argv[2:] if pair else argv[1:]
+    mode = argv[1] if argv[1:2] in (["--pair"], ["--repeat"]) else ""
+    args = argv[2:] if mode else argv[1:]
     if len(args) != 3:
-        print("usage: g4e-log.py [--pair] WINDOWSERVER_PID DISPLAY_LOG KERNEL_LOG", file=sys.stderr)
+        print("usage: g4e-log.py [--pair|--repeat] WINDOWSERVER_PID DISPLAY_LOG KERNEL_LOG", file=sys.stderr)
         return 2
     try:
-        pid, display, kernel = args
-        print(check(pid, Path(display).read_text(), Path(kernel).read_text(), pair))
+        pid, display_path, kernel_path = args
+        display, kernel = Path(display_path).read_text(), Path(kernel_path).read_text()
+        print(check_repeat(pid, display, kernel) if mode == "--repeat" else check(pid, display, kernel, mode == "--pair"))
     except (ValueError, OSError) as exc:
-        print(f"{'G4f' if pair else 'G4e'} FAIL: {exc}", file=sys.stderr)
+        test = {"": "G4e", "--pair": "G4f", "--repeat": "G4g"}[mode]
+        print(f"{test} FAIL: {exc}", file=sys.stderr)
         return 1
     return 0
 

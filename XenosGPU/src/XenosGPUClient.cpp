@@ -73,7 +73,7 @@ IOReturn XenosGPUClient::scanoutTest(void *operation, void *fence, void *, void 
     if (!_allowLiveArm) return kIOReturnNotPermitted;
   } else if (op == kXenosGPUScanoutAcquire) {
     if (!_allowScanoutTest) return kIOReturnNotPermitted;
-  } else if (op == kXenosGPUScanoutAcquireLive || !_allowScanoutTest) {
+  } else if (op == kXenosGPUScanoutAcquireLive || op == kXenosGPUScanoutSecondArmed || !_allowScanoutTest) {
     if (_windowServerPID == 0 || _windowServerPID != (UInt32)proc_selfpid()) return kIOReturnNotPermitted;
   }
   return _gpu->scanoutTest(this, op, (UInt32)(uintptr_t)fence, _windowServerPID);

@@ -166,6 +166,10 @@ int xenos_gpu_exec_scanout_release(void) {
   return 1;
 }
 
+int xenos_gpu_exec_live_second_armed(void) {
+  return state == 1 && !scanoutLeased && xenos_scanout_test(&client, kXenosGPUScanoutSecondArmed, 0) == KERN_SUCCESS;
+}
+
 int xenos_gpu_exec_live_seed(void) {
   kern_return_t kr;
   if (scanoutLeased || !openOnce()) return XD_GPU_REFUSED;

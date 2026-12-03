@@ -60,7 +60,7 @@ typedef struct {
   XenosDisplayHooks hooks;
   /* Keep the software backing unless the selected shape changed. G4f can defer the flip until the second update. */
   int (*liveScanout)(void *context, uint32_t id, const XenosShape *shape, const XenosDisplayLayer *layer);
-  int livePair, liveDeferred, liveFinished;
+  int livePair, liveDeferred, liveFinished, liveNext;
   XenosDisplayMode mode;
   uint32_t limitUpdates, limitPixels;      /* 0 updates: nothing is taken */
   uint32_t done;                           /* updates flushed */

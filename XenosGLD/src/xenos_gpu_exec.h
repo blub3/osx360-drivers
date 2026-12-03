@@ -11,6 +11,7 @@ int xenos_gpu_exec_scanout(const XenosDisplayLayer *layers, uint32_t count, uint
 int xenos_gpu_exec_scanout_release(void);
 /* Seed from the live desktop, then draw selected layers at their screen origins before show. */
 int xenos_gpu_exec_live_seed(void);
+int xenos_gpu_exec_live_second_armed(void);
 int xenos_gpu_exec_live_draw(const XenosDisplayLayer *layer, uint32_t x, uint32_t *fence);
 int xenos_gpu_exec_live_show(uint32_t fence);
 void xenos_gpu_exec_end(void);

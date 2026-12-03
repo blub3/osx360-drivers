@@ -7,6 +7,7 @@
  *   ws-scene [--small|--tiny] OUTDIR           --tiny may take a display-log path after OUTDIR
  *   ws-scene --tiny-background               capture the tiny scene's background to stdout without opening a window
  *   ws-scene --live-pair OUTDIR [LOG]        capture two live repaints for G4f
+ *   ws-scene --live-pair-next OUTDIR [LOG]   capture the different second pair for G4g
  *   ws-scene --pair-background              capture the background of both G4f windows
  *   ws-scene --selftest
  * --small uses nearby window positions and paced repaints for the 32,768-pixel g3b limit.
@@ -161,7 +162,7 @@ static int capturePair(const char *directory, const char *log, const Rect *frame
   return 1;
 }
 
-static int pairScene(const char *directory, const char *log) {
+static int pairScene(const char *directory, const char *log, int phase) {
   const int left[2] = {XD_LIVE_X, XD_LIVE_RIGHT_X};
   WindowRef window[2] = {NULL, NULL};
   Rect frame[2], inside[2], area, empty;
@@ -189,13 +190,13 @@ static int pairScene(const char *directory, const char *log) {
     if (!visible(&inside[i], 0, 0)) { result = 3; goto done; }
     if (!capturePair(directory, log, &frame[i], &inside[i], i)) goto done;
   }
-  paint(window[0], 1, 0);
+  paint(window[0], phase, 0);
   RunCurrentEventLoop(0.75);
-  if (!visible(&inside[0], 1, 0)) goto done;
-  paint(window[1], 2, 0);
+  if (!visible(&inside[0], phase, 0)) goto done;
+  paint(window[1], phase + 1, 0);
   RunCurrentEventLoop(4.0);
   for (i = 0; i < 2; i++) {
-    if (!visible(&inside[i], i + 1, 0) || !capturePair(directory, log, &frame[i], &inside[i], i + 2)) goto done;
+    if (!visible(&inside[i], i + phase, 0) || !capturePair(directory, log, &frame[i], &inside[i], i + 2)) goto done;
   }
   result = 0;
 done:
@@ -221,12 +222,13 @@ int main(int argc, char **argv) {
   if (argc == 2 && !strcmp(argv[1], "--selftest")) return selftest();
   const int small = argc == 3 && !strcmp(argv[1], "--small");
   const int live = (argc == 3 || argc == 4) && !strcmp(argv[1], "--live-scanout");
-  const int pair = (argc == 3 || argc == 4) && !strcmp(argv[1], "--live-pair");
+  const int nextPair = (argc == 3 || argc == 4) && !strcmp(argv[1], "--live-pair-next");
+  const int pair = nextPair || ((argc == 3 || argc == 4) && !strcmp(argv[1], "--live-pair"));
   const int tiny = live || ((argc == 3 || argc == 4) && !strcmp(argv[1], "--tiny"));
   const int pairBackground = argc == 2 && !strcmp(argv[1], "--pair-background");
   const int background = pairBackground || (argc == 2 && !strcmp(argv[1], "--tiny-background"));
   if (!small && !tiny && !pair && (argc != 2 || (argv[1][0] == '-' && !background))) {
-    printf("usage: ws-scene [--small|--tiny|--live-scanout|--live-pair] OUTDIR [DISPLAY_LOG]\n"
+    printf("usage: ws-scene [--small|--tiny|--live-scanout|--live-pair|--live-pair-next] OUTDIR [DISPLAY_LOG]\n"
            "       ws-scene --tiny-background|--pair-background\n");
     return 2;
   }
@@ -244,7 +246,7 @@ int main(int argc, char **argv) {
   sh = CGDisplayPixelsHigh(display);
   if (base == NULL || CGDisplayBitsPerPixel(display) != 32) { fprintf(stderr, "ERROR no 32 bit display\n"); return 2; }
   if (background) return tinyBackground(pairBackground);
-  if (pair) return pairScene(directory, log);
+  if (pair) return pairScene(directory, log, nextPair ? 2 : 1);
   GetGlobalMouse(&mouse);
   for (step = 0; step < STEPS; step++)
     if (mouse.h >= positions[step][0] - 80 && mouse.h < positions[step][0] + width + 80 && mouse.v >= positions[step][1] - 100 && mouse.v < positions[step][1] + height + 80) {

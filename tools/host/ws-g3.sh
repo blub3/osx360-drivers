@@ -9,6 +9,7 @@
 #     --g3d        five minutes of desktop use, then the tiny scene from --small-scene, with limits "show 2147483647 4400 1"
 #     --live-scanout G5_ARM ARM_MD5  G4e, one live WindowServer flip with the tiny scene and the same limits as g3d
 #     --live-pair G5_ARM ARM_MD5     G4f, two live repaints before one flip, with the same limits
+#     --live-repeat G5_ARM ARM_MD5   G4g, two checked and separately armed G4f-style frames
 #     GLD          GLDriverXenos-alonews on the G5 (a path there); installed as GLDriverXenosLog, the name published
 #     LIMITS       the limits file's line, MODE UPDATES PIXELS STARTS (g3a: "refuse 0 0 1"); /var/tmp/xenos-gld-limit, owned
 #                  by windowserver, the user WindowServer runs as
@@ -27,23 +28,24 @@ set -u
 S="-o IgnoreUnknown=UseKeychain -o BatchMode=yes -o ConnectTimeout=10"
 HERE=$(cd "$(dirname "$0")/../.." && pwd)
 DRY=0; G3D=0; SMALL_SCENE=""; LIVE_ARM=""; LIVE_MD5=""
-LIVE_SCENE=--live-scanout; LIVE_BACKGROUND=--tiny-background; LIVE_TEST=G4e; LIVE_LOG_OPTIONS=()
+LIVE_SCENE=--live-scanout; LIVE_BACKGROUND=--tiny-background; LIVE_TEST=G4e; LIVE_LOG_OPTIONS=(); LIVE_REPEAT=0
 while [[ ${1:-} == --* ]]; do
   case "$1" in
     --dry) DRY=1; shift ;;
     --g3d) G3D=1; shift ;;
-    --live-scanout|--live-pair)
+    --live-scanout|--live-pair|--live-repeat)
       [ -z "$LIVE_ARM" ] || { echo "specify one live scene"; exit 2; }
       LIVE_ARM=${2:?G5 g4e-arm path required}; LIVE_MD5=${3:?g4e-arm MD5 required}
-      if [ "$1" = --live-pair ]; then
+      if [ "$1" != --live-scanout ]; then
         LIVE_SCENE=--live-pair; LIVE_BACKGROUND=--pair-background; LIVE_TEST=G4f; LIVE_LOG_OPTIONS=(--pair)
       fi
+      if [ "$1" = --live-repeat ]; then LIVE_REPEAT=1; LIVE_TEST=G4g; LIVE_LOG_OPTIONS=(--repeat); fi
       shift 3 ;;
     --small-scene) SMALL_SCENE=${2:?G5 scene path required}; shift 2 ;;
     *) echo "unknown option $1"; exit 2 ;;
   esac
 done
-USAGE="usage: ws-g3.sh [--dry] [--g3d | {--live-scanout|--live-pair} G5_ARM ARM_MD5] [--small-scene G5_PATH] GLD GLD_MD5 LIMITS KEXT_MD5 PLUGIN_DIR PLUGIN_MD5 CHECK_MD5 SCENE_MD5 RESULT_DIR [REFERENCE_DIR]"
+USAGE="usage: ws-g3.sh [--dry] [--g3d | {--live-scanout|--live-pair|--live-repeat} G5_ARM ARM_MD5] [--small-scene G5_PATH] GLD GLD_MD5 LIMITS KEXT_MD5 PLUGIN_DIR PLUGIN_MD5 CHECK_MD5 SCENE_MD5 RESULT_DIR [REFERENCE_DIR]"
 GLD=${1:?$USAGE}; GLDMD5=${2:?$USAGE}; LIMITS=${3:?$USAGE}; KEXT=${4:?$USAGE}; PLUGIN=${5:?$USAGE}; PLUGINMD5=${6:?$USAGE}
 CHECK=${7:?$USAGE}; SCENE=${8:?$USAGE}; OUT=${9:?$USAGE}; REFERENCE=${10:-}
 LIMITFILE=/var/tmp/xenos-gld-limit
@@ -97,7 +99,7 @@ drop_scene_copies() {
 capture_scene() {
   local destination=$1 display_log=${2:-} status n prefix=""
   if [ $DRY = 1 ]; then
-    if [ -n "$LIVE_ARM" ] && [ "$destination" = "$OUT/scene" ]; then prefix="sudo G4E_ARM WINDOWSERVER_PID && "; fi
+    if [ -n "$LIVE_ARM" ] && [ -n "$display_log" ]; then prefix="sudo G4E_ARM WINDOWSERVER_PID && "; fi
     xbox "cd; $prefix$scene_program TEMP_DIR"
     return
   fi
@@ -120,6 +122,39 @@ capture_background() {
   if [ $DRY = 1 ]; then xbox "cd; '$scene_binary' $LIVE_BACKGROUND"; return; fi
   xbox "cd; '$scene_binary' $LIVE_BACKGROUND" > "$1"
 }
+run_scene() {
+  local suffix=$1 display_log="" scene_status
+  if [ $G3D = 1 ] || [ -n "$LIVE_ARM" ]; then display_log="/var/tmp/xenos-display.$server.log"; fi
+  if [ $DRY = 0 ] && [ -n "$display_log" ]; then
+    capture_scene "$OUT/scene$suffix" "$display_log" | tee "$OUT/scene-steps$suffix.log"
+    scene_status=${PIPESTATUS[0]}
+  else
+    capture_scene "$OUT/scene$suffix" "$display_log"; scene_status=$?
+  fi
+  if [ "$scene_status" = 3 ]; then
+    [ -z "$suffix" ] || stopped "the second scene was covered or the pointer was in the way"
+    verdict="NOT STARTED: ws-scene window covered or pointer in the way"; exit 1
+  fi
+  [ "$scene_status" = 0 ] || stopped "ws-scene$suffix"
+}
+verify_live_restoration() {
+  xbox 'cd; sudo ./xenos-gpu flip stats | grep -E "^flip: off, 1 flips, 0 late, [0-9]+ retries, 0 failed" &&
+    for offset in 2840 6110; do sudo ./xenos-gpu read "$offset" | grep -Fx "0x$offset = 0x1f800000" || exit 1; done' ||
+    stopped "$LIVE_TEST flip or desktop scanout restoration"
+}
+verify_scene_desktop() {
+  if [ $DRY = 0 ]; then
+    four=$(ws); [ "$four" = "$server" ] || stopped "WindowServer $server became $four"
+    now=$(xbox "$crashlogs"); [ "$now" = "$crashes" ] || stopped "crash logs: $crashes before, $now now"
+  fi
+  state=$(xbox 'cd; ./qe-probe') || stopped "qe-probe"
+  echo "$state"
+  if [ $DRY = 0 ] && [ $full_checks = 1 ]; then
+    grep -q '^server states: GL compositor (7) 1,' <<< "$state" && grep -q 'Quartz Extreme on$' <<< "$state" ||
+      stopped "GL compositor or Quartz Extreme is off"
+  fi
+}
+
 wayback() {
   local good=0
   trap 'interrupted=1' INT TERM         # not to be broken off half way: what it starts has its own session
@@ -270,6 +305,11 @@ if [ -n "$SMALL_SCENE" ]; then
     capture_background "$OUT/reference-background" || stopped "capture of the GL-off background"
   fi
   capture_scene "$REFERENCE" || { verdict="NOT STARTED: could not capture the small scene reference"; exit 1; }
+  if [ $LIVE_REPEAT = 1 ]; then
+    scene_program="'$scene_binary' --live-pair-next"
+    capture_scene "$OUT/reference-scene-2" || { verdict="NOT STARTED: could not capture the second scene reference"; exit 1; }
+    scene_program="'$scene_binary' $LIVE_SCENE"
+  fi
 fi
 
 step "install the plug-in"
@@ -358,34 +398,33 @@ if [ $G3D = 1 ]; then
 fi
 if [ -n "$LIVE_ARM" ]; then
   step "verify the $LIVE_TEST scene background and the 1080p scanout before arming"
-  capture_background "$OUT/show-background" || stopped "capture of the G4e background"
+  capture_background "$OUT/show-background" || stopped "capture of the $LIVE_TEST background"
   tool python3 "$HERE/tools/gpu/ws-scene.py" --background "$OUT/reference-background" "$OUT/show-background" ||
     stopped "$LIVE_TEST scene background differs from the GL-off reference"
   xbox 'cd; for pair in "2840 1f800000" "6110 1f800000" "6120 00000780" "6138 00000438"; do set -- $pair; sudo ./xenos-gpu read "$1" | grep -Fx "0x$1 = 0x$2" || exit 1; done' ||
     stopped "$LIVE_TEST initial scanout addresses or mode"
 fi
 step "ws-scene (hands off, the pointer at the edge of the screen)"
-if { [ $G3D = 1 ] || [ -n "$LIVE_ARM" ]; } && [ $DRY = 0 ]; then
-  capture_scene "$OUT/scene" "/var/tmp/xenos-display.$server.log" | tee "$OUT/scene-steps.log"
-  scene_status=${PIPESTATUS[0]}
-else
-  capture_scene "$OUT/scene"; scene_status=$?
-fi
-if [ $scene_status = 3 ]; then verdict="NOT STARTED: ws-scene window covered or pointer in the way"; exit 1; fi
-[ $scene_status = 0 ] || stopped "ws-scene"
-if [ -n "$LIVE_ARM" ]; then
-  xbox 'cd; sudo ./xenos-gpu flip stats | grep -E "^flip: off, 1 flips, 0 late, [0-9]+ retries, 0 failed" &&
-    for offset in 2840 6110; do sudo ./xenos-gpu read "$offset" | grep -Fx "0x$offset = 0x1f800000" || exit 1; done' ||
-    stopped "$LIVE_TEST flip or desktop scanout restoration"
-fi
-if [ $DRY = 0 ]; then
-  four=$(ws); [ "$four" = "$server" ] || stopped "WindowServer $server became $four"
-  now=$(xbox "$crashlogs"); [ "$now" = "$crashes" ] || stopped "crash logs: $crashes before, $now now"
-fi
-state=$(xbox 'cd; ./qe-probe') || stopped "qe-probe"
-echo "$state"
-if [ $DRY = 0 ] && [ $full_checks = 1 ]; then
-  grep -q '^server states: GL compositor (7) 1,' <<< "$state" && grep -q 'Quartz Extreme on$' <<< "$state" || stopped "GL compositor or Quartz Extreme is off"
+run_scene ""
+[ -z "$LIVE_ARM" ] || verify_live_restoration
+verify_scene_desktop
+if [ $LIVE_REPEAT = 1 ]; then
+  step "verify the first flip and captures before granting a second frame"
+  if [ $DRY = 0 ]; then
+    xbox "sudo cat '/var/tmp/xenos-display.$server.log'" > "$OUT/display-first.log" || stopped "G4g first display log"
+    xbox 'tail -n +$(( $(cat /tmp/ws-g3.mark) + 1 )) /var/log/system.log | grep "kernel.*XenosGPU:"' > "$OUT/kernel-first.log" ||
+      stopped "G4g first kernel log"
+    grep -Eq 'XenosGPU: (GPU hang|stall)' "$OUT/kernel-first.log" && stopped "G4g first frame GPU hang or stall"
+    [ "$(xbox "$paniclog")" = "$panic_before" ] || stopped "G4g first frame panic check"
+    python3 "$HERE/tools/gpu/g4e-log.py" --pair "$server" "$OUT/display-first.log" "$OUT/kernel-first.log" ||
+      stopped "G4g first scanout logs"
+  fi
+  tool python3 "$HERE/tools/gpu/ws-scene.py" "$REFERENCE" "$OUT/scene" || stopped "G4g first scene comparison"
+  step "second scene in the same WindowServer"
+  scene_program="'$scene_binary' --live-pair-next"
+  run_scene "-2"
+  verify_live_restoration
+  verify_scene_desktop
 fi
 wayback || stopped "the way back"
 
@@ -416,11 +455,14 @@ if [ $DRY = 0 ]; then
   [ $# = 2 ] && [ "$1" = "$2" ] || stopped "clients opened and closed differ"
   grep -q panic "$OUT/kernel.log" && stopped "panic in the kernel log"
 else
-  if [ -n "$LIVE_ARM" ]; then echo "DRY $LIVE_TEST: one g4e-arm, $LIVE_SCENE and g4e-log.py ${LIVE_LOG_OPTIONS[*]}"; else echo "DRY log checker ${comparison_option[*]} $MODE"; fi
+  if [ -n "$LIVE_ARM" ]; then echo "DRY $LIVE_TEST: g4e-log.py ${LIVE_LOG_OPTIONS[*]}"; else echo "DRY log checker ${comparison_option[*]} $MODE"; fi
 fi
 if [ $full_checks = 1 ]; then
   step "compare ws-scene with the five GL-off reference copies"
   tool python3 "$HERE/tools/gpu/ws-scene.py" "$REFERENCE" "$OUT/scene" || stopped "ws-scene comparison"
+  if [ $LIVE_REPEAT = 1 ]; then
+    tool python3 "$HERE/tools/gpu/ws-scene.py" "$OUT/reference-scene-2" "$OUT/scene-2" || stopped "G4g second scene comparison"
+  fi
   step "GPU status, heap and regression checks after restoring the desktop"
   if [ $DRY = 0 ]; then
     now=$(xbox "$crashlogs") && [ "$now" = "$crashes" ] || stopped "crash log count after restoring the desktop"

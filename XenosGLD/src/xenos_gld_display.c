@@ -290,6 +290,13 @@ uint32_t xenos_gld_display_attach(XenosGLDFunction stock, uint32_t plugin, const
     pthread_mutex_unlock(&lock);
     return 0x2715;
   }
+#ifdef XENOS_GLD_LIVE_REPEAT
+  if (display.liveFinished && !display.liveNext && xenos_gpu_exec_live_second_armed()) {
+    display.liveFinished = 0;
+    display.liveNext = 1;
+    SAY("display: live scanout second grant ready\n");
+  }
+#endif
   reason = xenos_display_attach(&display, parameters[2]);
 #ifdef XENOS_GLD_WINDOWSERVER
   SAY("display: attach (%u, %u, %u), screen 0x%x: %s; shape %u: (%d, %d) %d x %d, %u rectangles, options 0x%x\n", (unsigned)parameters[0], (unsigned)parameters[1], (unsigned)parameters[2], (unsigned)screen,

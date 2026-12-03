@@ -247,7 +247,7 @@ void XenosGPU::armFlip(UInt32 seconds, bool tiledTest, UInt32 readyFence) {
 
 // A closed client cannot submit again. Keep the reservation until the GPU and display are both done.
 void XenosGPU::reapScanoutTest(void) {
-  if (_scanoutLivePID != 0 && flipTimeBase() - _scanoutLiveStart >= kLiveArmTicks) _scanoutLivePID = 0;
+  _scanoutLiveGrant.expire(flipTimeBase(), kLiveArmTicks);
   if (_scanoutTestLeased && _scanoutTestOwner == NULL && !_flipOn && fenceCompleted(_scanoutTestFence) &&
       flipScanoutAt((UInt32)_scanoutPhys)) {
     _scanoutTestLeased = _scanoutLive = false;
@@ -290,18 +290,19 @@ IOReturn XenosGPU::scanoutTestAction(OSObject *owner, void *client, void *operat
   }
   self->reapScanoutTest();
   if (self->_scanoutTestLeased) return kIOReturnBusy;
+  if (operation == kXenosGPUScanoutSecondArmed) {
+    return self->_scanoutLiveGrant.secondArmed(pid) ? kIOReturnSuccess : kIOReturnNotReady;
+  }
   if (operation == kXenosGPUScanoutArmLive) {
-    if (self->_scanoutLiveArmed) return kIOReturnBusy;
-    self->_scanoutLiveArmed = true;
-    self->_scanoutLivePID = value;
-    self->_scanoutLiveStart = flipTimeBase();
+    const bool repeat = self->getProperty("XenosGPULiveScanoutRepeatTest") == kOSBooleanTrue;
+    if (!self->_scanoutLiveGrant.arm(value, flipTimeBase(), repeat)) return kIOReturnBusy;
     IOLog("XenosGPU: live compositor scanout armed for PID %lu\n", (unsigned long)value);
     return kIOReturnSuccess;
   }
   const bool live = operation == kXenosGPUScanoutAcquireLive;
   if (live) {
-    if (pid == 0 || pid != self->_scanoutLivePID) return kIOReturnNotPermitted;
-    self->_scanoutLivePID = 0;  // exactly one attempt, including a busy ring
+    // Consume this grant on the attempt, even if the ring is busy.
+    if (!self->_scanoutLiveGrant.consume(pid)) return kIOReturnNotPermitted;
     if (!self->waitForRingDrain()) return kIOReturnBusy;
   }
   self->_scanoutTestLeased = true;
@@ -327,7 +328,7 @@ IOReturn XenosGPU::scanoutTestAction(OSObject *owner, void *client, void *operat
 
 IOReturn XenosGPU::scanoutTest(void *client, UInt32 operation, UInt32 argument, UInt32 windowServerPID) {
   const bool needsValue = operation == kXenosGPUScanoutShow || operation == kXenosGPUScanoutArmLive;
-  if (operation > kXenosGPUScanoutAcquireLive || needsValue != (argument != 0) ||
+  if (operation > kXenosGPUScanoutSecondArmed || needsValue != (argument != 0) ||
       (operation == kXenosGPUScanoutArmLive && argument > 0x7fffffffu)) {
     return kIOReturnBadArgument;
   }
