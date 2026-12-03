@@ -75,6 +75,37 @@ static int checkGuard(const volatile uint32_t *words, size_t count) {
   return 1;
 }
 
+typedef struct {
+  uint32_t count, first, last, value;
+} GuardDamage;
+
+/* The driver zeroes these guards, including the ones mapped read-only. */
+static GuardDamage scanDestinationGuard(const volatile uint32_t *words) {
+  GuardDamage damage = {0, 0, 0, 0};
+  uint32_t i;
+  for (i = 0; i < GuardWords; i++) {
+    const uint32_t value = words[i];
+    if (value == 0) continue;
+    if (damage.count == 0) {
+      damage.first = i;
+      damage.value = value;
+    }
+    damage.last = i;
+    damage.count++;
+  }
+  return damage;
+}
+
+static int testDestinationGuard(void) {
+  uint32_t words[GuardWords] = {0};
+  GuardDamage damage = scanDestinationGuard(words);
+  if (damage.count != 0) return 0;
+  words[0] = 0x12345678u;
+  words[GuardWords - 1] = 0xabcdef01u;
+  damage = scanDestinationGuard(words);
+  return damage.count == 2 && damage.first == 0 && damage.last == GuardWords - 1 && damage.value == words[0];
+}
+
 static int checkPicture(const char *method, const uint32_t *out, uint32_t stride, uint32_t width, uint32_t height, uint32_t seed) {
   uint32_t x, y;
   for (y = 0; y < height; y++)
@@ -126,7 +157,12 @@ static int selftest(void) {
     if (!testMemory(edges[i][0], edges[i][1])) return 1;
   for (i = 0; i < sizeof sizes / sizeof *sizes; i++)
     if (!testMemory(sizes[i][0], sizes[i][1])) return 1;
+  if (!testDestinationGuard()) {
+    fprintf(stderr, "g4-readback selftest FAIL (GPU destination guard diagnostics)\n");
+    return 1;
+  }
   printf("g4-readback selftest PASS (both methods at nine sizes, exact pixels and output guards)\n");
+  printf("g4-readback GPU destination guard diagnostics selftest PASS\n");
   return 0;
 }
 
@@ -190,7 +226,8 @@ static int order(const void *p, const void *q) {
   return (a > b) - (a < b);
 }
 
-static int draw(XenosClient *client, XenosBuffer *buffer, const Xenos2DOp *op, const Xenos2DScratch *scratch) {
+static int draw(XenosClient *client, XenosBuffer *buffer, const Xenos2DOp *op, const Xenos2DScratch *scratch,
+                uint32_t *fence) {
   uint32_t i, chunks = xenos_2d_chunks(op);
   if (!chunks) return 0;
   for (i = 0; i < chunks; i++) {
@@ -209,6 +246,7 @@ static int draw(XenosClient *client, XenosBuffer *buffer, const Xenos2DOp *op, c
       fprintf(stderr, "copy fence %u failed: 0x%08x (completed %u)\n", sequence, result, completed);
       return 0;
     }
+    *fence = sequence;
   }
   return 1;
 }
@@ -217,14 +255,31 @@ typedef struct {
   double gpu[Trials], read[2][Trials], invalidate[2][Trials], total[2][Trials];
 } ReadbackTimes;
 
-static int checkZero(const volatile uint32_t *words, uint32_t count) {
-  uint32_t i;
-  for (i = 0; i < count; i++) if (words[i] != 0) return 0;
-  return 1;
+static int checkDestinationGuards(const Xenos2DSurface *surface, const XenosBuffer *target, uint32_t seed,
+                                  int cached, const char *stage, uint32_t fence) {
+  static const char *const sides[] = {"leading", "trailing"};
+  const uint32_t offsets[] = {0, target->size - GuardBytes};
+  const uint32_t payloadBytes = surface->pitch * surface->rows * 4;
+  unsigned side;
+  int ok = 1;
+  for (side = 0; side < 2; side++) {
+    const GuardDamage damage = scanDestinationGuard(target->cpu + offsets[side] / 4);
+    const uint32_t firstByte = offsets[side] + damage.first * 4;
+    if (damage.count == 0) continue;
+    fprintf(stderr, "%ux%u seed %u: %s GPU destination %s guard changed %s (fence %u)\n"
+                    "  allocation GPU 0x%08x size %u, surface GPU 0x%08x size %u, pitch %u rows %u\n"
+                    "  %u/%u nonzero words, first guard word %u at allocation byte +0x%08x (GPU 0x%08x),"
+                    " expected 00000000, got %08x, last guard word %u\n",
+            surface->width, surface->height, seed, cached ? "cached" : "uncached", sides[side], stage, fence,
+            target->gpu, target->size, target->gpu + GuardBytes, payloadBytes, surface->pitch, surface->rows,
+            damage.count, GuardWords, damage.first, firstByte, target->gpu + firstByte, damage.value, damage.last);
+    ok = 0;
+  }
+  return ok;
 }
 
 static int readTarget(const Xenos2DOp *op, const XenosBuffer *target, uint32_t *picture,
-                      uint32_t seed, int cached, ReadbackTimes *times) {
+                      uint32_t seed, int cached, uint32_t fence, ReadbackTimes *times) {
   const uint32_t width = op->dst.width, height = op->dst.height;
   const volatile uint32_t *tiled = target->cpu + GuardWords;
   unsigned pass;
@@ -247,11 +302,7 @@ static int readTarget(const Xenos2DOp *op, const XenosBuffer *target, uint32_t *
     }
     if (!checkPicture(names[method], picture + 1, width, width, height, seed)) return 0;
   }
-  if (!checkZero(target->cpu, GuardWords) || !checkZero(target->cpu + target->size / 4 - GuardWords, GuardWords)) {
-    fprintf(stderr, "%ux%u: %s GPU destination guard changed\n", width, height, cached ? "cached" : "uncached");
-    return 0;
-  }
-  return 1;
+  return checkDestinationGuards(&op->dst, target, seed, cached, "after CPU readback", fence);
 }
 
 static double median(double *values) {
@@ -266,6 +317,7 @@ static int measure(XenosClient *client, uint32_t width, uint32_t height, int com
   const unsigned targetCount = compareCache ? 2 : 1;
   const uint32_t src = CommandBytes + XENOS_2D_SCRATCH + GuardBytes;
   uint32_t dstBytes, srcBytes, seed, x, y, pass;
+  uint32_t fence = 0;
   unsigned held = 0;
   ReadbackTimes times[2];
   double upload[Trials];
@@ -285,13 +337,17 @@ static int measure(XenosClient *client, uint32_t width, uint32_t height, int com
     free(picture);
     return 0;
   }
-  for (; held < targetCount; held++) {
-    kern_return_t result = xenos_alloc_readback(client, dstBytes + 2 * GuardBytes, held != 0, &targets[held]);
+  while (held < targetCount) {
+    const int cached = held != 0;
+    XenosBuffer *target = &targets[held];
+    kern_return_t result = xenos_alloc_readback(client, dstBytes + 2 * GuardBytes, cached, target);
     if (result != KERN_SUCCESS) {
       fprintf(stderr, "%ux%u: %s allocation or mapping failed: 0x%08x\n",
-              width, height, held ? "cached read-only" : "uncached", result);
+              width, height, cached ? "cached read-only" : "uncached", result);
       goto done;
     }
+    held++;
+    if (!cached && !checkDestinationGuards(&op.dst, target, 0, cached, "after allocation", fence)) goto done;
   }
   scratch.gpu = work.gpu + CommandBytes;
   scratch.cpu = work.cpu + CommandBytes / 4;
@@ -307,14 +363,18 @@ static int measure(XenosClient *client, uint32_t width, uint32_t height, int com
     /* Alternate which destination goes first. Commands and uploads stay in the normal mapping. */
     for (pass = 0; pass < targetCount; pass++) {
       const unsigned cache = (pass + seed) % targetCount;
-      op.dst.gpu = targets[cache].gpu + GuardBytes;
+      const XenosBuffer *target = &targets[cache];
+      op.dst.gpu = target->gpu + GuardBytes;
+      /* Probe the uncached target outside the timed work. Cached probes stay after readback. */
+      if (!cache && !checkDestinationGuards(&op.dst, target, seed, cache, "before resolve", fence)) goto done;
       start = milliseconds();
-      if (!draw(client, &work, &op, &scratch)) {
+      if (!draw(client, &work, &op, &scratch, &fence)) {
         fprintf(stderr, "%ux%u seed %u: tiled resolve failed\n", width, height, seed);
         goto done;
       }
       if (seed) times[cache].gpu[seed - 1] = milliseconds() - start;
-      if (!readTarget(&op, &targets[cache], picture, seed, cache != 0, &times[cache])) goto done;
+      if (!cache && !checkDestinationGuards(&op.dst, target, seed, cache, "after resolve", fence)) goto done;
+      if (!readTarget(&op, target, picture, seed, cache, fence, &times[cache])) goto done;
     }
     if (!checkGuard(work.cpu + src / 4 - GuardWords, GuardWords) ||
         !checkGuard(work.cpu + (src + srcBytes) / 4, GuardWords)) {
