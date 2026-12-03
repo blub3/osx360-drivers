@@ -8,6 +8,7 @@
 
 #include <IOKit/IOUserClient.h>
 #include "XenosGPUProtocol.h"
+#include "XenosCachedReadbackPolicy.h"
 
 class XenosGPU;
 
@@ -39,6 +40,7 @@ private:
   bool      _allowScanoutTest;
   bool      _allowLiveArm;
   UInt32    _windowServerPID;
+  XenosCachedReadbackPolicy _cachedReadback;   /* who may allocate cached-readback memory (G4b, h5) */
 };
 
 #endif

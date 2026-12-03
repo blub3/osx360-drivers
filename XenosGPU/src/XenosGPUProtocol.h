@@ -11,6 +11,9 @@
 //  G4b: the cached-readback flag requires an administrator client and the
 //  XenosGPUCachedReadback personality key. Such an allocation maps read-only and
 //  cacheable, and can be a GPU destination but cannot hold a command stream.
+//  h5 (step 4.3): or the client opened by the WindowServer process, used from that PID, while the
+//  XenosGPUCachedReadbackWindowServer personality key is set (XenosCachedReadbackPolicy.h). The reader
+//  flushes the lines (dcbf) before each read; the GPU writes past the cache.
 //
 //  Submit: the client writes PM4 words into one of its allocations and passes handle, byte offset
 //  and word count (at most 4096). XenosGPU copies and checks them (XenosCommandCheck.h): every GPU

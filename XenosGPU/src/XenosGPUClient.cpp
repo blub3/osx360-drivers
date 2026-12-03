@@ -25,12 +25,17 @@ bool XenosGPUClient::initWithTask(task_t owningTask, void *securityToken, UInt32
     const int pid = proc_selfpid();
     if (pid > 0 && !strcmp(name, "WindowServer")) _windowServerPID = (UInt32)pid;
   }
+  _cachedReadback.administrator = _allowCachedReadback;
+  _cachedReadback.administratorKey = _cachedReadback.windowServerKey = false;
+  _cachedReadback.windowServerPID = _windowServerPID;   /* kept apart from the scanout grant, which start() may clear */
   return super::initWithTask(owningTask, securityToken, type, properties);
 }
 
 bool XenosGPUClient::start(IOService *provider) {
   _gpu = OSDynamicCast(XenosGPU, provider);
   _allowCachedReadback = _allowCachedReadback && _gpu != NULL && _gpu->getProperty("XenosGPUCachedReadback") == kOSBooleanTrue;
+  _cachedReadback.administratorKey = _gpu != NULL && _gpu->getProperty("XenosGPUCachedReadback") == kOSBooleanTrue;
+  _cachedReadback.windowServerKey = _gpu != NULL && _gpu->getProperty("XenosGPUCachedReadbackWindowServer") == kOSBooleanTrue;
   _allowScanoutTest = _allowScanoutTest && _gpu != NULL && _gpu->getProperty("XenosGPUCompositorScanoutTest") == kOSBooleanTrue;
   const bool live = _gpu != NULL && _gpu->getProperty("XenosGPULiveScanoutTest") == kOSBooleanTrue;
   _allowLiveArm = _allowLiveArm && live;
@@ -117,7 +122,7 @@ IOMemoryMap *XenosGPUClient::mapClientMemory(IOOptionBits type, task_t task, IOO
 IOReturn XenosGPUClient::allocate(void *bytes, void *flags, void *handle, void *gpuAddress, void *allocated, void *) {
   const UInt32 requested = (UInt32)(uintptr_t)flags;
   if (requested != 0 && requested != kXenosGPUAllocateCachedReadback) return kIOReturnBadArgument;
-  if (requested && !_allowCachedReadback) return kIOReturnNotPermitted;
+  if (requested && !_cachedReadback.allowed((UInt32)proc_selfpid())) return kIOReturnNotPermitted;   /* G4b and h5 */
   const bool logTail = requested == 0 && _allowCachedReadback && _gpu->getProperty("XenosGPULogAllocationTail") == kOSBooleanTrue;
   return _gpu->allocateMemory(this, (UInt32)(uintptr_t)bytes, requested != 0, logTail, (UInt32 *)handle,
                               (UInt32 *)gpuAddress, (UInt32 *)allocated);
