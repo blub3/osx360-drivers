@@ -12,7 +12,7 @@ want_gld=$1; want_probe=$2
 here=$(cd "$(dirname "$0")/../.." && pwd); work=$here/../gpu-work; tmp=$(mktemp -d)
 S="ssh -o IgnoreUnknown=UseKeychain -o BatchMode=yes"
 state() {
-  $S -n xbox 'date; ./xenos-test status | head -1; ./xenos-gpu mem | head -3; echo "crash logs: $(ls ~/Library/Logs/CrashReporter /Library/Logs/CrashReporter 2>/dev/null | grep -c crash)"; ls /Library/Logs/panic.log 2>&1; echo "WindowServer: $(ps -axo pid,comm | grep -w WindowServer | grep -v grep)"'
+  $S -n xbox 'date; ./xenos-test status | head -1; ./xenos-gpu mem | head -3; echo "crash logs: $(ls ~/Library/Logs/CrashReporter /Library/Logs/CrashReporter 2>/dev/null | grep -c crash)"; ls /Library/Logs/panic.log 2>&1; echo "WindowServer: $(ps -axc -o pid,command | grep -w WindowServer)"'
 }
 echo "== before"; state
 echo "== staging"
