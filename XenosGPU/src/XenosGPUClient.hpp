@@ -37,6 +37,8 @@ private:
   UInt32    _lastReason, _lastWord, _lastDetail;
   bool      _allowCachedReadback;
   bool      _allowScanoutTest;
+  bool      _allowLiveArm;
+  UInt32    _windowServerPID;
 };
 
 #endif

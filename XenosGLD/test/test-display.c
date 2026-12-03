@@ -504,10 +504,59 @@ static void rest(void) {
   xenos_display_end(&d);
 }
 
+static int liveCalls, liveResult;
+
+static int liveHook(void *context, uint32_t id, const XenosShape *shape, const XenosDisplayLayer *layer) {
+  (void)context;
+  liveCalls++;
+  expect(id == 1 && xenos_display_live_candidate(shape, layer, 1), "live candidate passed to the hook", id, shape->sequence);
+  return liveResult;
+}
+
+static void liveScanout(void) {
+  enum { Width = XD_LIVE_X + XD_LIVE_W + 8, Height = XD_LIVE_Y + XD_LIVE_H + 8 };
+  XenosScreen saved = theScreen;
+  uint32_t *pixels = calloc(Width * Height, sizeof *pixels);
+  unsigned i;
+  expect(pixels != NULL, "live scanout test screen", 0, 0);
+  if (!pixels) return;
+  theScreen = (XenosScreen){pixels, Width * 4, Width, Height};
+  queryWorks = screenWorks = 1;
+  gpuAnswer = XD_GPU_REFUSED;
+  for (i = 0; i < 4; i++) {
+    XenosDisplay d;
+    XenosShownWhy why = XD_WHY_OK;
+    const unsigned offset = XD_LIVE_Y * Width + XD_LIVE_X;
+    setShape(XD_LIVE_X, XD_LIVE_Y, XD_LIVE_W, XD_LIVE_H, 5);
+    if (i == 1) shapeNow.rect[0].w--;   /* a covered edge */
+    xenos_display_init(&d, &hooks, i == 3 ? XD_CHECK : XD_SHOW, 1, 4400);
+    d.liveScanout = liveHook;
+    expect(xenos_display_attach(&d, 1) == XD_TAKEN, "accepted live test shape", i, 0);
+    d.drew = d.layerCount = 1;
+    d.layers[0].layer.kind = XC_COPY;
+    d.layers[0].layer.right = XD_LIVE_W;
+    d.layers[0].layer.bottom = XD_LIVE_H;
+    d.layers[0].texels = calloc(XD_LIVE_W * XD_LIVE_H, sizeof(uint32_t));
+    expect(d.layers[0].texels != NULL, "live scanout test texels", 0, 0);
+    d.picture[0] = 0xffc04020u;
+    pixels[offset] = 0;
+    gpuCalls = liveCalls = 0;
+    liveResult = i == 2 ? -1 : 0;
+    expect(xenos_display_flush(&d, &why) == (i == 2 ? XD_SHOWN_NOTHING : XD_SHOWN_SOFTWARE),
+           "normal backing only for current shape", i, why);
+    expect(liveCalls == (i == 0 || i == 2) && gpuCalls == (i == 1 || i == 3), "live scanout routing", liveCalls, gpuCalls);
+    expect(pixels[offset] == (i == 2 ? 0 : 0xffc04020u) && pixels[offset - 1] == 0, "backing pixel or stale shape", i, 0);
+    xenos_display_end(&d);
+  }
+  theScreen = saved;
+  free(pixels);
+}
+
 int main(int argc, char **argv) {
   attachReasons();
   whole(argc > 1 ? (unsigned)atoi(argv[1]) : 4000);
   rest();
+  liveScanout();
   printf("test-display: %s (%u checks, %u failures)\n", failures ? "FAIL" : "PASS", checks, failures);
   return failures != 0;
 }

@@ -162,6 +162,10 @@ static int queryHook(void *c, uint32_t id, XenosShape *shape) {
 
 static int gpuHook(void *c, const XenosDisplayLayer *layers, uint32_t count, const uint32_t *before, uint32_t width, uint32_t height,
                    uint32_t *out) {
+#ifdef XENOS_GLD_LIVE_SCANOUT
+  (void)c; (void)layers; (void)count; (void)before; (void)width; (void)height; (void)out;
+  return XD_GPU_REFUSED;  /* the one scanout attempt is the only GPU work in this test build */
+#else
   const char *fault = getenv("XENOS_FAULT");
   (void)c;
   if (fault && !strcmp(fault, "late")) return XD_GPU_LOST;
@@ -170,7 +174,38 @@ static int gpuHook(void *c, const XenosDisplayLayer *layers, uint32_t count, con
   if (getenv("XENOS_CPU")) return xenos_cpu_paint(layers, count, before, width, height, out);
 #endif
   return xenos_gpu_exec(layers, count, before, width, height, out);
+#endif
 }
+
+#ifdef XENOS_GLD_LIVE_SCANOUT
+static int liveScanoutHook(void *context, uint32_t id, const XenosShape *shape, const XenosDisplayLayer *layer) {
+  static int attempted;
+  XenosShape current;
+  uint32_t fence;
+  if (attempted) return 0;
+  attempted = 1;
+  SAY("display: live scanout attempt surface %u, shape %u, (%d,%d) %d x %d\n", id, shape->sequence,
+      shape->bounds.x, shape->bounds.y, shape->bounds.w, shape->bounds.h);
+  if (xenos_gpu_exec_live_prepare(layer, &fence) != XD_GPU_OK) {
+    SAY("display: live scanout failed before show\n");
+    xenos_gpu_exec_scanout_release();
+    return 0;
+  }
+  if (!queryHook(context, id, &current) || current.sequence != shape->sequence ||
+      !xenos_display_live_candidate(&current, layer, 1)) {
+    SAY("display: live scanout failed because the shape changed\n");
+    xenos_gpu_exec_scanout_release();
+    return -1;
+  }
+  if (!xenos_gpu_exec_live_show(fence)) {
+    SAY("display: live scanout failed to arm the flip for fence %u\n", fence);
+    xenos_gpu_exec_scanout_release();
+    return 0;
+  }
+  SAY("display: live scanout armed fence %u for surface %u, shape %u\n", fence, id, shape->sequence);
+  return 0;
+}
+#endif
 
 #if defined(XENOS_GLD_WINDOWSERVER) && !defined(XENOS_GLD_PRETEND)
 /* XenonFramebufferTest's window client, for WindowServer only (include/XenosWindowAperture.h): the linear framebuffer,
@@ -220,6 +255,9 @@ static int prepare(void) {
   ready = 2;
   if (!xenos_gld_is_compositor() || !limitsTaken) return 0;
   xenos_display_init(&display, &hooks, (XenosDisplayMode)takenLimits.mode, takenLimits.updates, takenLimits.pixels);
+#ifdef XENOS_GLD_LIVE_SCANOUT
+  display.liveScanout = liveScanoutHook;
+#endif
   display.fromScreen = 1;
   ready = 1;
   return 1;

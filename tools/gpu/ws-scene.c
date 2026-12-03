@@ -153,10 +153,11 @@ int main(int argc, char **argv) {
   int step;
   if (argc == 2 && !strcmp(argv[1], "--selftest")) return selftest();
   const int small = argc == 3 && !strcmp(argv[1], "--small");
-  const int tiny = (argc == 3 || argc == 4) && !strcmp(argv[1], "--tiny");
+  const int live = (argc == 3 || argc == 4) && !strcmp(argv[1], "--live-scanout");
+  const int tiny = live || ((argc == 3 || argc == 4) && !strcmp(argv[1], "--tiny"));
   const int background = argc == 2 && !strcmp(argv[1], "--tiny-background");
   if (!small && !tiny && (argc != 2 || (argv[1][0] == '-' && !background))) {
-    printf("usage: ws-scene [--small|--tiny] OUTDIR [TINY_DISPLAY_LOG]\n"
+    printf("usage: ws-scene [--small|--tiny|--live-scanout] OUTDIR [TINY_DISPLAY_LOG]\n"
            "       ws-scene --tiny-background\n");
     return 2;
   }
@@ -190,7 +191,7 @@ int main(int argc, char **argv) {
   for (step = 0; step < STEPS; step++) {
     if (step) MoveWindow(window, (short)positions[step][0], (short)positions[step][1], false);
     paint(window, 0, textHeight);
-    RunCurrentEventLoop(1.5);
+    RunCurrentEventLoop(live && step == 0 ? 4.0 : 1.5);
     GetWindowBounds(window, kWindowStructureRgn, &frame);
     GetWindowBounds(window, kWindowContentRgn, &inside);
     if (tiny && (frame.left != inside.left - 1 || frame.top != inside.top - 1 ||

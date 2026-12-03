@@ -83,7 +83,7 @@ public:
   UInt32 freeAllMemory(void *owner);
   IODeviceMemory *memoryForHandle(void *owner, UInt32 handle, bool *cachedReadback);
   void heapStatistics(UInt32 *heapBytes, UInt32 *freeBytes, UInt32 *allocations, UInt32 *largestFree);
-  IOReturn scanoutTest(void *client, UInt32 operation, UInt32 fence);
+  IOReturn scanoutTest(void *client, UInt32 operation, UInt32 argument, UInt32 windowServerPID);
   void closeScanoutTest(void *client);
 
   // Command submission (XenosGPU_Submit.cpp, step 1.4).
@@ -213,6 +213,8 @@ private:
   void                      *_scanoutTestOwner;
   UInt32                    _scanoutTestFence;
   bool                      _scanoutTestLeased;
+  bool                      _scanoutLive, _scanoutLiveArmed;
+  UInt32                    _scanoutLivePID, _scanoutLiveStart, _scanoutSeedFence;
   UInt32 flipAddress(UInt32 index);
   bool flipScanoutAt(UInt32 address);
   bool flipDuringVBlank(UInt32 address, bool *failed);
@@ -223,7 +225,7 @@ private:
   const char *tiledTestName(void);
   void armFlip(UInt32 seconds, bool tiledTest, UInt32 readyFence);
   void reapScanoutTest(void);
-  static IOReturn scanoutTestAction(OSObject *owner, void *client, void *operation, void *fence, void *);
+  static IOReturn scanoutTestAction(OSObject *owner, void *client, void *operation, void *argument, void *windowServerPID);
   void flipOff(const char *why);
   static IOReturn flipAction(OSObject *owner, void *enable, void *seconds, void *, void *);
   void restoreDisplay(const char *why);

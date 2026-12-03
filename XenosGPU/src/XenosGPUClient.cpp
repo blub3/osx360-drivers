@@ -6,14 +6,25 @@
 
 #include "XenosGPUClient.hpp"
 #include "XenosGPU.hpp"
+#include <kern/task.h>
+
+extern "C" int proc_selfpid(void);
+extern "C" void proc_selfname(char *, int);
 
 OSDefineMetaClassAndStructors(XenosGPUClient, IOUserClient);
 
 bool XenosGPUClient::initWithTask(task_t owningTask, void *securityToken, UInt32 type, OSDictionary *properties) {
   _gpu = NULL;
   _lastReason = _lastWord = _lastDetail = 0;
-  _allowCachedReadback = _allowScanoutTest =
+  _allowCachedReadback = _allowScanoutTest = _allowLiveArm =
       clientHasPrivilege(securityToken, kIOClientPrivilegeAdministrator) == kIOReturnSuccess;
+  _windowServerPID = 0;
+  if (owningTask != NULL && owningTask == current_task()) {
+    char name[32] = {0};
+    proc_selfname(name, sizeof(name));
+    const int pid = proc_selfpid();
+    if (pid > 0 && !strcmp(name, "WindowServer")) _windowServerPID = (UInt32)pid;
+  }
   return super::initWithTask(owningTask, securityToken, type, properties);
 }
 
@@ -21,11 +32,14 @@ bool XenosGPUClient::start(IOService *provider) {
   _gpu = OSDynamicCast(XenosGPU, provider);
   _allowCachedReadback = _allowCachedReadback && _gpu != NULL && _gpu->getProperty("XenosGPUCachedReadback") == kOSBooleanTrue;
   _allowScanoutTest = _allowScanoutTest && _gpu != NULL && _gpu->getProperty("XenosGPUCompositorScanoutTest") == kOSBooleanTrue;
+  const bool live = _gpu != NULL && _gpu->getProperty("XenosGPULiveScanoutTest") == kOSBooleanTrue;
+  _allowLiveArm = _allowLiveArm && live;
+  if (!live) _windowServerPID = 0;
   return _gpu != NULL && super::start(provider);
 }
 
 IOReturn XenosGPUClient::clientClose(void) {
-  if (_allowScanoutTest && _gpu != NULL) _gpu->closeScanoutTest(this);
+  if ((_allowScanoutTest || _windowServerPID != 0) && _gpu != NULL) _gpu->closeScanoutTest(this);
   UInt32 freed = _gpu != NULL ? _gpu->freeAllMemory(this) : 0;
   if (freed != 0) {
     IOLog("XenosGPU: client closed holding %lu allocations; freed once idle and unmapped\n",
@@ -54,8 +68,15 @@ IOExternalMethod *XenosGPUClient::getTargetAndMethodForIndex(IOService **target,
 }
 
 IOReturn XenosGPUClient::scanoutTest(void *operation, void *fence, void *, void *, void *, void *) {
-  if (!_allowScanoutTest) return kIOReturnNotPermitted;
-  return _gpu->scanoutTest(this, (UInt32)(uintptr_t)operation, (UInt32)(uintptr_t)fence);
+  const UInt32 op = (UInt32)(uintptr_t)operation;
+  if (op == kXenosGPUScanoutArmLive) {
+    if (!_allowLiveArm) return kIOReturnNotPermitted;
+  } else if (op == kXenosGPUScanoutAcquire) {
+    if (!_allowScanoutTest) return kIOReturnNotPermitted;
+  } else if (op == kXenosGPUScanoutAcquireLive || !_allowScanoutTest) {
+    if (_windowServerPID == 0 || _windowServerPID != (UInt32)proc_selfpid()) return kIOReturnNotPermitted;
+  }
+  return _gpu->scanoutTest(this, op, (UInt32)(uintptr_t)fence, _windowServerPID);
 }
 
 IOReturn XenosGPUClient::clientMemoryForType(UInt32 type, IOOptionBits *options, IOMemoryDescriptor **memory) {

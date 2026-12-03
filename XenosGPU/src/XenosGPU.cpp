@@ -80,6 +80,8 @@ bool XenosGPU::start(IOService *provider) {
   _scanoutTestOwner = NULL;
   _scanoutTestFence = 0;
   _scanoutTestLeased = false;
+  _scanoutLive = _scanoutLiveArmed = false;
+  _scanoutLivePID = _scanoutLiveStart = _scanoutSeedFence = 0;
   _flips = _flipLate = _flipRetries = _flipFailed = _flipLine = 0;
   _lastReadPtr = 0xFFFFFFFF;
   _stillSince = 0;

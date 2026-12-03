@@ -40,7 +40,7 @@ enum {
   kXenosGPUWait                 = 4,   // in: sequence, timeout ms  out: completed sequence, elapsed us
   kXenosGPULastRefusal          = 5,   // out: reason, word, detail of this client's last refused batch
   kXenosGPUStatus               = 6,   // out: lost (1 after a GPU hang), frames presented, completed fence
-  kXenosGPUScanoutTest          = 7,   // in: operation, fence (0 except for show), no outputs
+  kXenosGPUScanoutTest          = 7,   // in: operation, fence or PID where required, no outputs
   kXenosGPUClientMethodCount    = 8
 };
 
@@ -49,7 +49,9 @@ enum {
 enum {
   kXenosGPUScanoutAcquire = 0,
   kXenosGPUScanoutShow    = 1,
-  kXenosGPUScanoutRelease = 2
+  kXenosGPUScanoutRelease = 2,
+  kXenosGPUScanoutArmLive = 3,  // administrator, argument is the WindowServer PID
+  kXenosGPUScanoutAcquireLive = 4
 };
 
 enum {

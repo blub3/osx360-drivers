@@ -203,6 +203,15 @@ static void compare(XenosDisplay *d) {
   if (wrong) d->counts.wrongUpdates++;
 }
 
+int xenos_display_live_candidate(const XenosShape *shape, const XenosDisplayLayer *layers, uint32_t count) {
+  const XenosRect *b = &shape->bounds, *r = &shape->rect[0];
+  if (shape->count != 1 || b->x != XD_LIVE_X || b->y != XD_LIVE_Y || b->w != XD_LIVE_W || b->h != XD_LIVE_H ||
+      r->x != b->x || r->y != b->y || r->w != b->w || r->h != b->h || count != 1 || !layers[0].texels) return 0;
+  const XenosComposeLayer *l = &layers[0].layer;
+  return l->kind == XC_COPY && l->mode == XC_REPLACE && l->fade == 0 && l->left == 0 && l->top == 0 &&
+         l->right == XD_LIVE_W && l->bottom == XD_LIVE_H;
+}
+
 static XenosShown decideFlush(XenosDisplay *d, XenosShownWhy *why, const uint32_t **show) {
   XenosShape now;
   int gpu;
@@ -214,6 +223,15 @@ static XenosShown decideFlush(XenosDisplay *d, XenosShownWhy *why, const uint32_
   if (now.sequence != d->shape.sequence) { *why = XD_WHY_CHANGED; return XD_SHOWN_NOTHING; }
   if (d->compose.reason != XC_OK || d->tooBig) { *why = XD_WHY_COMPOSE; *show = d->picture; return XD_SHOWN_SOFTWARE; }
   if (d->layerCount == 0) { *why = XD_WHY_OK; *show = d->picture; return XD_SHOWN_SOFTWARE; }    /* nothing visible was drawn */
+  if (d->mode == XD_SHOW && d->liveScanout && xenos_display_live_candidate(&now, d->layers, d->layerCount)) {
+    if (d->liveScanout(d->hooks.context, d->id, &now, d->layers) < 0) {
+      *why = XD_WHY_CHANGED;
+      return XD_SHOWN_NOTHING;
+    }
+    *why = XD_WHY_OK;
+    *show = d->picture;
+    return XD_SHOWN_SOFTWARE;
+  }
   gpu = d->hooks.gpu(d->hooks.context, d->layers, d->layerCount, d->before, d->width, d->height, d->gpuPicture);
   if (gpu != XD_GPU_OK) {
     if (gpu != XD_GPU_REFUSED) d->latched = 1;

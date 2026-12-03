@@ -7,6 +7,7 @@
 #
 #   ws-g3.sh [--dry] [--g3d] [--small-scene G5_PATH] GLD GLD_MD5 LIMITS KEXT_MD5 PLUGIN_DIR PLUGIN_MD5 CHECK_MD5 SCENE_MD5 RESULT_DIR [REFERENCE_DIR]
 #     --g3d        five minutes of desktop use, then the tiny scene from --small-scene, with limits "show 2147483647 4400 1"
+#     --live-scanout G5_ARM ARM_MD5  G4e, one live WindowServer flip with the tiny scene and the same limits as g3d
 #     GLD          GLDriverXenos-alonews on the G5 (a path there); installed as GLDriverXenosLog, the name published
 #     LIMITS       the limits file's line, MODE UPDATES PIXELS STARTS (g3a: "refuse 0 0 1"); /var/tmp/xenos-gld-limit, owned
 #                  by windowserver, the user WindowServer runs as
@@ -24,16 +25,17 @@
 set -u
 S="-o IgnoreUnknown=UseKeychain -o BatchMode=yes -o ConnectTimeout=10"
 HERE=$(cd "$(dirname "$0")/../.." && pwd)
-DRY=0; G3D=0; SMALL_SCENE=""
+DRY=0; G3D=0; SMALL_SCENE=""; LIVE_ARM=""; LIVE_MD5=""
 while [[ ${1:-} == --* ]]; do
   case "$1" in
     --dry) DRY=1; shift ;;
     --g3d) G3D=1; shift ;;
+    --live-scanout) LIVE_ARM=${2:?G5 g4e-arm path required}; LIVE_MD5=${3:?g4e-arm MD5 required}; shift 3 ;;
     --small-scene) SMALL_SCENE=${2:?G5 scene path required}; shift 2 ;;
     *) echo "unknown option $1"; exit 2 ;;
   esac
 done
-USAGE="usage: ws-g3.sh [--dry] [--g3d] [--small-scene G5_PATH] GLD GLD_MD5 LIMITS KEXT_MD5 PLUGIN_DIR PLUGIN_MD5 CHECK_MD5 SCENE_MD5 RESULT_DIR [REFERENCE_DIR]"
+USAGE="usage: ws-g3.sh [--dry] [--g3d | --live-scanout G5_ARM ARM_MD5] [--small-scene G5_PATH] GLD GLD_MD5 LIMITS KEXT_MD5 PLUGIN_DIR PLUGIN_MD5 CHECK_MD5 SCENE_MD5 RESULT_DIR [REFERENCE_DIR]"
 GLD=${1:?$USAGE}; GLDMD5=${2:?$USAGE}; LIMITS=${3:?$USAGE}; KEXT=${4:?$USAGE}; PLUGIN=${5:?$USAGE}; PLUGINMD5=${6:?$USAGE}
 CHECK=${7:?$USAGE}; SCENE=${8:?$USAGE}; OUT=${9:?$USAGE}; REFERENCE=${10:-}
 LIMITFILE=/var/tmp/xenos-gld-limit
@@ -47,7 +49,10 @@ if [ -n "$SMALL_SCENE" ]; then
   full_checks=1
   if [ "$MODE" = check ]; then comparison_option=(--require-comparison); else comparison_option=(--g3c); fi
 fi
-if [ $G3D = 1 ]; then
+if [ -n "$LIVE_ARM" ]; then
+  [ $G3D = 0 ] && [ -n "$SMALL_SCENE" ] && [ "$LIMITS" = 'show 2147483647 4400 1' ] &&
+    [[ "$LIVE_MD5" =~ ^[0-9a-f]{32}$ ]] || { echo "invalid G4e arguments"; exit 2; }
+elif [ $G3D = 1 ]; then
   [ -n "$SMALL_SCENE" ] && [ "$LIMITS" = 'show 2147483647 4400 1' ] || {
     echo "--g3d needs --small-scene and 'show 2147483647 4400 1'"; exit 2;
   }
@@ -74,7 +79,7 @@ crashlogs='ls -la ~/Library/Logs/CrashReporter /Library/Logs/CrashReporter | gre
 paniclog='if [ -f /Library/Logs/panic.log ]; then md5 -q /Library/Logs/panic.log; else echo absent; fi'
 
 installed=0; gldin=0; edited=0; loaded=0; limited=0; ending=0; interrupted=0; shield=""; verdict="NOT FINISHED"; server=""
-scene_binary=""; scene_directory=""; scene_program='./g3/ws-scene'
+scene_binary=""; scene_directory=""; scene_program='./g3/ws-scene'; live_binary=""
 
 drop_scene_copies() {
   [ -z "$scene_directory" ] || xbox "cd '$scene_directory' && for n in 0 1 2 3 4; do [ ! -e step\$n ] || rm step\$n || exit 1; done && cd / && rmdir '$scene_directory'" || return 1
@@ -82,11 +87,16 @@ drop_scene_copies() {
 }
 
 capture_scene() {
-  local destination=$1 display_log=${2:-} status n
-  if [ $DRY = 1 ]; then xbox "cd; $scene_program TEMP_DIR"; return; fi
+  local destination=$1 display_log=${2:-} status n prefix=""
+  if [ $DRY = 1 ]; then
+    if [ -n "$LIVE_ARM" ] && [ "$destination" = "$OUT/scene" ]; then prefix="sudo G4E_ARM WINDOWSERVER_PID && "; fi
+    xbox "cd; $prefix$scene_program TEMP_DIR"
+    return
+  fi
   scene_directory=$(xbox 'mktemp -d /tmp/ws-g3-copies.XXXXXX') || return 2
   if [ -n "$display_log" ]; then
-    xbox "cd; $scene_program '$scene_directory' '$display_log'"
+    if [ -n "$LIVE_ARM" ]; then prefix="sudo '$live_binary' '$server' && "; fi
+    xbox "cd; $prefix$scene_program '$scene_directory' '$display_log'"
   else
     xbox "cd; $scene_program '$scene_directory'"
   fi
@@ -141,7 +151,7 @@ wayback() {
   if [ $loaded = 1 ]; then
     if [ $DRY = 0 ]; then
       sleep 3                           # syslogd
-      $shield ssh $S xbox "tail -n +\$((\$(cat /tmp/ws-g3.mark) + 1)) /var/log/system.log | grep -E 'kernel.*(XenosAccel|XenosGPU: (GPU hang|stall)|panic|kmod|kld)'" > "$OUT/kernel.log"
+      $shield ssh $S xbox "tail -n +\$((\$(cat /tmp/ws-g3.mark) + 1)) /var/log/system.log | grep -E 'kernel.*(XenosAccel|XenosGPU: (GPU hang|stall|live compositor scanout)|panic|kmod|kld)'" > "$OUT/kernel.log"
       $shield ssh $S xbox "n=\$(cat /tmp/ws-g3.wsmark); [ \$(grep -c '' /var/log/windowserver.log) -ge \$n ] || n=0; tail -n +\$((n + 1)) /var/log/windowserver.log" > "$OUT/windowserver.log"
       echo "kernel log $(wc -l < "$OUT/kernel.log") lines, windowserver.log $(wc -l < "$OUT/windowserver.log") lines, plug-in log $(wc -l < "$OUT/plugin.log" 2>/dev/null) lines"
     fi
@@ -161,6 +171,7 @@ back() {
   [ $loaded$installed$gldin$edited$limited = 00000 ] || wayback || verdict="$verdict, and the way back was not clean"
   drop_scene_copies || { verdict="$verdict, temporary scene copies remain"; status=1; }
   [ -z "$scene_binary" ] || xbox "rm '$scene_binary'" || { verdict="$verdict, temporary scene binary remains"; status=1; }
+  [ -z "$live_binary" ] || xbox "sudo rm -f '$live_binary'" || { verdict="$verdict, temporary arm helper remains"; status=1; }
   xbox 'ls -la ~/Library/Logs/CrashReporter /Library/Logs/CrashReporter | grep crash; ls /Library/Logs/panic.log 2>&1; ls /var/tmp; rm -f /tmp/ws-g3.mark /tmp/ws-g3.wsmark'
   echo "VERDICT $verdict"
   exit "$status"
@@ -215,6 +226,9 @@ if [ $full_checks = 1 ]; then
   xbox 'cd; md5 ./xenos-test ./xenos-gpu && ./xenos-test status && ./xenos-gpu mem stats' || { verdict="NOT STARTED: GPU or test tools unavailable"; exit 1; }
   panic_before=$(xbox "$paniclog") || { verdict="NOT STARTED: cannot read the panic log state"; exit 1; }
 fi
+if [ -n "$LIVE_ARM" ] && [ $DRY = 0 ]; then
+  xbox 'cd; ./xenos-gpu mem stats' > "$OUT/g4e-heap-before.txt" || stopped "G4e initial heap"
+fi
 
 step "window check without anything published (hands off)"
 xbox 'cd; ./window-check' || { verdict="NOT STARTED: the window check fails without anything published"; exit 1; }
@@ -231,7 +245,18 @@ if [ -n "$SMALL_SCENE" ]; then
     (set -o pipefail; timeout 60 ssh $S g5 "cat $scene_source" | xbox "cat > '$scene_binary' && chmod 700 '$scene_binary' && [ \"\$(md5 -q '$scene_binary')\" = '$SCENE' ]") || stopped "copy or checksum of the scene binary"
   fi
   scene_program="'$scene_binary' --small"
-  if [ $G3D = 1 ]; then
+  if [ -n "$LIVE_ARM" ]; then
+    scene_program="'$scene_binary' --live-scanout"
+    if [ $DRY = 1 ]; then
+      echo "DRY copy $LIVE_ARM from the G5 and check its MD5"
+    else
+      live_binary=$(xbox 'mktemp /tmp/ws-g4e-arm.XXXXXX') || stopped "reserve the arm helper"
+      printf -v arm_source '%q' "$LIVE_ARM"
+      (set -o pipefail; timeout 60 ssh $S g5 "cat $arm_source" | xbox "cat > '$live_binary' && sudo chown root:wheel '$live_binary' && sudo chmod 755 '$live_binary' && [ \"\$(md5 -q '$live_binary')\" = '$LIVE_MD5' ]") ||
+        stopped "copy or checksum of the arm helper"
+    fi
+    capture_background "$OUT/reference-background" || stopped "capture of the GL-off background"
+  elif [ $G3D = 1 ]; then
     scene_program="'$scene_binary' --tiny"
     step "capture the tiny scene background with GL off"
     capture_background "$OUT/reference-background" || stopped "capture of the GL-off background"
@@ -323,8 +348,16 @@ if [ $G3D = 1 ]; then
     stopped "invalid tiny scene background capture"
   fi
 fi
+if [ -n "$LIVE_ARM" ]; then
+  step "verify the G4e scene background and the 1080p scanout before arming"
+  capture_background "$OUT/show-background" || stopped "capture of the G4e background"
+  tool python3 "$HERE/tools/gpu/ws-scene.py" --background "$OUT/reference-background" "$OUT/show-background" ||
+    stopped "G4e scene background differs from the GL-off reference"
+  xbox 'cd; for pair in "2840 1f800000" "6110 1f800000" "6120 00000780" "6138 00000438"; do set -- $pair; sudo ./xenos-gpu read "$1" | grep -Fx "0x$1 = 0x$2" || exit 1; done' ||
+    stopped "G4e initial scanout addresses or mode"
+fi
 step "ws-scene (hands off, the pointer at the edge of the screen)"
-if [ $G3D = 1 ] && [ $DRY = 0 ]; then
+if { [ $G3D = 1 ] || [ -n "$LIVE_ARM" ]; } && [ $DRY = 0 ]; then
   capture_scene "$OUT/scene" "/var/tmp/xenos-display.$server.log" | tee "$OUT/scene-steps.log"
   scene_status=${PIPESTATUS[0]}
 else
@@ -332,6 +365,11 @@ else
 fi
 if [ $scene_status = 3 ]; then verdict="NOT STARTED: ws-scene window covered or pointer in the way"; exit 1; fi
 [ $scene_status = 0 ] || stopped "ws-scene"
+if [ -n "$LIVE_ARM" ]; then
+  xbox 'cd; sudo ./xenos-gpu flip stats | grep -E "^flip: off, 1 flips, 0 late, [0-9]+ retries, 0 failed" &&
+    for offset in 2840 6110; do sudo ./xenos-gpu read "$offset" | grep -Fx "0x$offset = 0x1f800000" || exit 1; done' ||
+    stopped "G4e flip or desktop scanout restoration"
+fi
 if [ $DRY = 0 ]; then
   four=$(ws); [ "$four" = "$server" ] || stopped "WindowServer $server became $four"
   now=$(xbox "$crashlogs"); [ "$now" = "$crashes" ] || stopped "crash logs: $crashes before, $now now"
@@ -358,14 +396,18 @@ if [ $DRY = 0 ]; then
   echo "RESULT WindowServer during the run: $(echo "$state" | tr '\n' ';')"
   ls "$OUT" | grep '^xenos-' | while read f; do echo "RESULT log $f: $(wc -l < "$OUT/$f") lines"; done
   ls "$OUT/xenos-gld.$server."*.log > /dev/null 2>&1 || stopped "no GLD log of WindowServer $server"
-  python3 "$HERE/tools/gpu/g3-log.py" "${comparison_option[@]}" "$MODE" "$OUT/xenos-gld.$server."*.log "$OUT/xenos-display.$server.log" | sed 's/^/RESULT /'
-  [ "${PIPESTATUS[0]}" = 0 ] || stopped "the GLD's logs are not as $MODE must leave them"
+  if [ -n "$LIVE_ARM" ]; then
+    python3 "$HERE/tools/gpu/g4e-log.py" "$server" "$OUT/xenos-display.$server.log" "$OUT/kernel.log" || stopped "G4e scanout logs"
+  else
+    python3 "$HERE/tools/gpu/g3-log.py" "${comparison_option[@]}" "$MODE" "$OUT/xenos-gld.$server."*.log "$OUT/xenos-display.$server.log" | sed 's/^/RESULT /'
+    [ "${PIPESTATUS[0]}" = 0 ] || stopped "the GLD's logs are not as $MODE must leave them"
+  fi
   grep -q "limits file at the end: ${LIMITS% 1} 0\$" "$OUT/limits-after.txt" || stopped "the start was not used: $(cat "$OUT/limits-after.txt")"
   set -- $counted
   [ $# = 2 ] && [ "$1" = "$2" ] || stopped "clients opened and closed differ"
   grep -q panic "$OUT/kernel.log" && stopped "panic in the kernel log"
 else
-  echo "DRY log checker ${comparison_option[*]} $MODE"
+  if [ -n "$LIVE_ARM" ]; then echo "DRY one g4e-arm, one live scene and g4e-log.py"; else echo "DRY log checker ${comparison_option[*]} $MODE"; fi
 fi
 if [ $full_checks = 1 ]; then
   step "compare ws-scene with the five GL-off reference copies"
@@ -377,15 +419,22 @@ if [ $full_checks = 1 ]; then
     grep -Eq 'XenosGPU: (GPU hang|stall)' "$OUT/kernel.log" && stopped "GPU hang or stall in the kernel log"
     xbox 'cd; ./xenos-test status && ./xenos-gpu mem stats' | tee "$OUT/gpu-after.log"
     [ "${PIPESTATUS[0]}" = 0 ] && grep -q ', 0 allocations,' "$OUT/gpu-after.log" || stopped "GPU status or heap after restoring the desktop"
+    if [ -n "$LIVE_ARM" ]; then
+      xbox 'cd; ./xenos-gpu mem stats; ./qe-probe' > "$OUT/g4e-desktop-after.txt" || stopped "G4e restored desktop status"
+      grep '^heap:' "$OUT/g4e-desktop-after.txt" | cmp "$OUT/g4e-heap-before.txt" - || stopped "G4e heap baseline differs"
+      grep -q '^server states: GL compositor (7) 0,' "$OUT/g4e-desktop-after.txt" &&
+        grep -q '^display 0: 1920x1080, 32 bits, Quartz Extreme off$' "$OUT/g4e-desktop-after.txt" || stopped "G4e restored desktop mode"
+    fi
     xbox 'cd; ./xenos-test run all' | tee "$OUT/run-all.log"
     [ "${PIPESTATUS[0]}" = 0 ] && grep -Fxq 'run: 31 runs, 0 failed, fence went backwards 0 times' "$OUT/run-all.log" || stopped "GPU regression suite"
   else
     xbox 'cd; ./xenos-test status && ./xenos-gpu mem stats && ./xenos-test run all'
   fi
-  step "Ethernet round trip (8 MiB, MD5) and audio"
+  mib=8; [ -z "$LIVE_ARM" ] || mib=10
+  step "Ethernet round trip ($mib MiB, MD5) and audio"
   if [ $DRY = 0 ]; then
     probe=$(mktemp "$OUT/ethernet.XXXXXX") || stopped "cannot create Ethernet sample"
-    if dd if=/dev/urandom of="$probe" bs=1M count=8 status=none && expected=$(md5sum < "$probe"); then
+    if dd if=/dev/urandom of="$probe" bs=1M count="$mib" status=none && expected=$(md5sum < "$probe"); then
       received=$(set -o pipefail; xbox 'cat' < "$probe" | md5sum); net_status=$?
     else
       net_status=1

@@ -25,7 +25,8 @@ static const UInt32 kScanlineMask       = 0x1FFF;
 static const UInt32 kEarlyBlankLines    = 12;
 static const UInt32 kApplyPolls         = 32;
 static const UInt32 kFlipTimeoutTicks   = 100 * 50000;   // 100 ms of the 50 MHz time base
-static const UInt32 kScanoutTestClose   = 3;              // internal, never accepted from the user client
+static const UInt32 kScanoutTestClose   = 5;              // internal, never accepted from the user client
+static const UInt32 kLiveArmTicks       = 10000 * 50000;  // 10 s for the scene to reach WindowServer
 
 static inline UInt32 flipTimeBase(void) {
   UInt32 value;
@@ -152,6 +153,7 @@ bool XenosGPU::tiledTestMode(void) {
 }
 
 const char *XenosGPU::tiledTestName(void) {
+  if (_scanoutLive) return "live compositor scanout test";
   return _scanoutTestLeased ? "compositor scanout test" : "tiled scanout test";
 }
 
@@ -221,6 +223,10 @@ void XenosGPU::flipOff(const char *why) {
         tiledTest ? tiledTestName() : "page flips", why,
         (unsigned long)_flips, (unsigned long)_flipLate, (unsigned long)_flipFailed,
         (unsigned long)readReg(kRegSurface), (unsigned long)readReg(kRegDisplayBase));
+  if (tiledTest && _scanoutLive) {
+    _scanoutTestOwner = NULL;
+    reapScanoutTest();
+  }
 }
 
 void XenosGPU::armFlip(UInt32 seconds, bool tiledTest, UInt32 readyFence) {
@@ -241,15 +247,17 @@ void XenosGPU::armFlip(UInt32 seconds, bool tiledTest, UInt32 readyFence) {
 
 // A closed client cannot submit again. Keep the reservation until the GPU and display are both done.
 void XenosGPU::reapScanoutTest(void) {
+  if (_scanoutLivePID != 0 && flipTimeBase() - _scanoutLiveStart >= kLiveArmTicks) _scanoutLivePID = 0;
   if (_scanoutTestLeased && _scanoutTestOwner == NULL && !_flipOn && fenceCompleted(_scanoutTestFence) &&
       flipScanoutAt((UInt32)_scanoutPhys)) {
-    _scanoutTestLeased = false;
+    _scanoutTestLeased = _scanoutLive = false;
   }
 }
 
-IOReturn XenosGPU::scanoutTestAction(OSObject *owner, void *client, void *operationArg, void *fenceArg, void *) {
+IOReturn XenosGPU::scanoutTestAction(OSObject *owner, void *client, void *operationArg, void *argument, void *pidArg) {
   XenosGPU *self = (XenosGPU *)owner;
-  const UInt32 operation = (UInt32)(uintptr_t)operationArg, fence = (UInt32)(uintptr_t)fenceArg;
+  const UInt32 operation = (UInt32)(uintptr_t)operationArg, value = (UInt32)(uintptr_t)argument;
+  const UInt32 pid = (UInt32)(uintptr_t)pidArg;
   if (operation == kScanoutTestClose) {
     if (self->_scanoutTestOwner == client) {
       self->_scanoutTestOwner = NULL;
@@ -257,14 +265,15 @@ IOReturn XenosGPU::scanoutTestAction(OSObject *owner, void *client, void *operat
     }
     return kIOReturnSuccess;
   }
-  if (operation != kXenosGPUScanoutAcquire && self->_scanoutTestOwner != client) return kIOReturnNotPermitted;
+  if ((operation == kXenosGPUScanoutShow || operation == kXenosGPUScanoutRelease) &&
+      self->_scanoutTestOwner != client) return kIOReturnNotPermitted;
   if (self->_flipOn || self->_displayChanged) return kIOReturnBusy;
   if (operation == kXenosGPUScanoutRelease) {
     if (!self->fenceCompleted(self->_scanoutTestFence) || !self->flipScanoutAt((UInt32)self->_scanoutPhys)) {
       return kIOReturnBusy;
     }
     self->_scanoutTestOwner = NULL;
-    self->_scanoutTestLeased = false;
+    self->_scanoutTestLeased = self->_scanoutLive = false;
     return kIOReturnSuccess;
   }
   if (self->_gpuLost) return kIOReturnNotResponding;
@@ -273,25 +282,58 @@ IOReturn XenosGPU::scanoutTestAction(OSObject *owner, void *client, void *operat
       !self->flipScanoutAt((UInt32)self->_scanoutPhys)) {
     return kIOReturnNotReady;
   }
-  if (operation == kXenosGPUScanoutAcquire) {
-    self->reapScanoutTest();
-    if (self->_scanoutTestLeased) return kIOReturnBusy;
-    self->_scanoutTestLeased = true;
-    self->_scanoutTestOwner = client;
-    self->_scanoutTestFence = 0;
-  } else {
-    if (fence != self->_scanoutTestFence || !self->fenceCompleted(fence)) return kIOReturnNotReady;
-    self->armFlip(kXenosGPUTiledTestSeconds, true, fence);
+  if (operation == kXenosGPUScanoutShow) {
+    if (value != self->_scanoutTestFence || (self->_scanoutLive && value == self->_scanoutSeedFence) ||
+        !self->fenceCompleted(value)) return kIOReturnNotReady;
+    self->armFlip(kXenosGPUTiledTestSeconds, true, value);
+    return kIOReturnSuccess;
+  }
+  self->reapScanoutTest();
+  if (self->_scanoutTestLeased) return kIOReturnBusy;
+  if (operation == kXenosGPUScanoutArmLive) {
+    if (self->_scanoutLiveArmed) return kIOReturnBusy;
+    self->_scanoutLiveArmed = true;
+    self->_scanoutLivePID = value;
+    self->_scanoutLiveStart = flipTimeBase();
+    IOLog("XenosGPU: live compositor scanout armed for PID %lu\n", (unsigned long)value);
+    return kIOReturnSuccess;
+  }
+  const bool live = operation == kXenosGPUScanoutAcquireLive;
+  if (live) {
+    if (pid == 0 || pid != self->_scanoutLivePID) return kIOReturnNotPermitted;
+    self->_scanoutLivePID = 0;  // exactly one attempt, including a busy ring
+    if (!self->waitForRingDrain()) return kIOReturnBusy;
+  }
+  self->_scanoutTestLeased = true;
+  self->_scanoutLive = live;
+  self->_scanoutTestOwner = client;
+  self->_scanoutTestFence = self->_scanoutSeedFence = 0;
+  if (live) {
+    // Use the ordinary desktop present packet with the second buffer as its resolve target.
+    self->ringPacket0(0x05C8, 1);  // WAIT_UNTIL: 3D idle and clean
+    self->ring(1 << 17);
+    self->ringConstant(REG_A2XX_RB_COPY_DEST_BASE, self->_flipBuffer);
+    self->recordPresent();
+    self->ringPacket0(0x05C8, 1);
+    self->ring(1 << 17);
+    self->ringConstant(REG_A2XX_RB_COPY_DEST_BASE, self->_scanoutPhys);
+    self->_scanoutTestFence = self->_scanoutSeedFence = self->recordFence();
+    self->submit();
+    IOLog("XenosGPU: live compositor scanout seeded for PID %lu, fence %lu\n",
+          (unsigned long)pid, (unsigned long)self->_scanoutSeedFence);
   }
   return kIOReturnSuccess;
 }
 
-IOReturn XenosGPU::scanoutTest(void *client, UInt32 operation, UInt32 fence) {
-  if (operation > kXenosGPUScanoutRelease || (operation == kXenosGPUScanoutShow) != (fence != 0)) {
+IOReturn XenosGPU::scanoutTest(void *client, UInt32 operation, UInt32 argument, UInt32 windowServerPID) {
+  const bool needsValue = operation == kXenosGPUScanoutShow || operation == kXenosGPUScanoutArmLive;
+  if (operation > kXenosGPUScanoutAcquireLive || needsValue != (argument != 0) ||
+      (operation == kXenosGPUScanoutArmLive && argument > 0x7fffffffu)) {
     return kIOReturnBadArgument;
   }
   if (_gate == NULL) return kIOReturnNotReady;
-  return _gate->runAction(&XenosGPU::scanoutTestAction, client, (void *)(uintptr_t)operation, (void *)(uintptr_t)fence);
+  return _gate->runAction(&XenosGPU::scanoutTestAction, client, (void *)(uintptr_t)operation,
+                          (void *)(uintptr_t)argument, (void *)(uintptr_t)windowServerPID);
 }
 
 void XenosGPU::closeScanoutTest(void *client) {
