@@ -464,6 +464,24 @@ static int analyse(const char *dir, int quiet) {
     if (!quiet && (t.filterWrong[k] == 0 || t.filterWrong[k] * 1000 < t.linearPixels))
       printf("  %-62s %lu wrong, %lu ambiguous%s\n", text, t.filterWrong[k], t.filterLeftOut[k], t.filterWrong[k] == 0 && counts ? "  EXACT" : "");
   }
+  if (!quiet && !matching) {                /* for diagnosis: the five closest models */
+    unsigned best[5], n = 0, j, m;
+    printf("closest models:\n");
+    for (n = 0; n < 5 && n < filterCount; n++) {          /* the n-th smallest count of wrong pixels, not taken yet */
+      unsigned pick = filterCount;
+      for (k = 0; k < filterCount; k++) {
+        int taken = 0;
+        for (m = 0; m < n; m++) taken |= best[m] == k;
+        if (!taken && (pick == filterCount || t.filterWrong[k] < t.filterWrong[pick])) pick = k;
+      }
+      best[n] = pick;
+    }
+    for (j = 0; j < n; j++) {
+      char text[128];
+      describe(&filters[best[j]], text, sizeof text);
+      printf("  %-62s %lu wrong, %lu ambiguous\n", text, t.filterWrong[best[j]], t.filterLeftOut[best[j]]);
+    }
+  }
   if (!quiet) {
     printf("nearest: %lu pixels, %lu wrong, %lu ambiguous (another texel within 1/65536)\n", t.nearestPixels, t.nearestWrong, t.nearestLeftOut);
     printf("exact texel edges (nearest): %u samples; the texel at floor(s), floor(t): %u; before in s: %u; before in t: %u; before in both: %u;"
