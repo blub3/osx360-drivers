@@ -479,13 +479,18 @@ static void collect(uint32_t slot, const uint32_t *args) {
       for (i = 0; i < 4; i++)
         xenos_gld_read_vertex(slot == XC_SLOT_POINTERS ? (const uint8_t *)(uintptr_t)((const uint32_t *)(uintptr_t)args[1])[q * 4 + i]
                                                          : (const uint8_t *)(uintptr_t)(args[1] + (q * 4 + i) * XGS_VERTEX_BYTES), &v[i]);
+#ifdef XENOS_GLD_WINDOWSERVER
+      const uint32_t had = display.compose.count;
+#endif
       xenos_display_draw(&display, slot, v, 4, &s, object ? &t : NULL);
 #ifdef XENOS_GLD_WINDOWSERVER
-      SAY("display: drawing slot %u (%.3f,%.3f) (%.3f,%.3f) (%.3f,%.3f) (%.3f,%.3f) w %.3f colour %.3f %.3f %.3f %.3f st %.2f,%.2f target %u env %08x %08x %08x blend %u %x %x scissor %u %u,%u,%u,%u texture %u %ux%u row %u format %x %x: %s\n",
+      /* ", stretched": the drawing became a stretched layer (C2; c2c and c2d count them) */
+      SAY("display: drawing slot %u (%.3f,%.3f) (%.3f,%.3f) (%.3f,%.3f) (%.3f,%.3f) w %.3f colour %.3f %.3f %.3f %.3f st %.2f,%.2f target %u env %08x %08x %08x blend %u %x %x scissor %u %u,%u,%u,%u texture %u %ux%u row %u format %x %x: %s%s\n",
           (unsigned)slot, v[0].x, v[0].y, v[1].x, v[1].y, v[2].x, v[2].y, v[3].x, v[3].y, v[0].w, v[0].color[0], v[0].color[1], v[0].color[2], v[0].color[3], v[0].s, v[0].t,
           (unsigned)s.targets[0], (unsigned)s.env[0], (unsigned)s.env[2], (unsigned)s.env[4], (unsigned)s.blendOn, (unsigned)s.srcRGB, (unsigned)s.dstRGB, (unsigned)s.scissorOn,
           (unsigned)s.scissorX, (unsigned)s.scissorY, (unsigned)s.scissorW, (unsigned)s.scissorH, object ? (unsigned)t.name : 0, object ? (unsigned)t.width : 0, object ? (unsigned)t.height : 0,
-          object ? (unsigned)t.row : 0, object ? (unsigned)t.format : 0, object ? (unsigned)t.type : 0, xenos_compose_name(display.compose.reason));
+          object ? (unsigned)t.row : 0, object ? (unsigned)t.format : 0, object ? (unsigned)t.type : 0, xenos_compose_name(display.compose.reason),
+          display.compose.reason == XC_OK && display.compose.count > had && display.compose.layer[display.compose.count - 1].scaled ? ", stretched" : "");
 #endif
     }
   } else {

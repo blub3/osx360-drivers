@@ -8,6 +8,10 @@
  *   (compare: exit 3 when our attach is refused, after a summary of the updates before it)
  *   CPU_PROBE_LARGE: a 1024 x 768 screen and updates up to 512 x 512 (h7, the times of large updates)
  *   CPU_PROBE_NEAR: nearest layers with edges and texture coordinates up to 1/16 off whole numbers (h8b)
+ *   CPU_PROBE_STRETCH: about half the layers after the first become stretched copies as the compositor draws them (c2c):
+ *                      one unit (set A or MODULATE), nearest, clamped to the edge, 1/4 to 3 texels per pixel in each
+ *                      direction, now and then mirrored, an opaque or faded colour, alpha test only GREATER 0 with an
+ *                      opaque colour; at the end the number of stretched layers drawn
  *   cpu-probe refuse KIND             r3d: KIND decal, pixels, program (a fragment program bound and on): the update is given
  *                                     up, the next attach refused
  * The limit of a pixel: 0 under an opaque nearest 1:1 layer; 1 under an opaque scaled, filtered or several-unit layer; each
@@ -80,7 +84,9 @@ typedef struct {
   int sx, sy, sxw, syh;
   int noUnit2;                         /* diagnosis only: the three-unit set without its third unit */
   float nudge;                         /* diagnosis only: added to unit 1's coordinates */
+  int clamp;                           /* CPU_PROBE_STRETCH: wrap CLAMP_TO_EDGE set on unit 0 */
 } Layer;
+static unsigned stretchedLayers, stretchedUpdates;
 
 static void env(GLenum n, GLint v) { glTexEnvi(GL_TEXTURE_ENV, n, v); }
 static void setA(GLint alphaSource) {
@@ -88,12 +94,16 @@ static void setA(GLint alphaSource) {
   env(GL_SOURCE0_RGB, GL_PREVIOUS); env(GL_SOURCE0_ALPHA, GL_PREVIOUS); env(GL_SOURCE1_RGB, GL_TEXTURE); env(GL_SOURCE1_ALPHA, alphaSource);
   env(GL_OPERAND0_RGB, GL_SRC_COLOR); env(GL_OPERAND0_ALPHA, GL_SRC_ALPHA); env(GL_OPERAND1_RGB, GL_SRC_COLOR); env(GL_OPERAND1_ALPHA, GL_SRC_ALPHA);
 }
-static void bindUnit(GLenum unit, int which, int t, int linear) {
+static void bindUnit(GLenum unit, int which, int t, int linear, int clamp) {
   glActiveTexture(unit);
   glEnable(GL_TEXTURE_RECTANGLE_EXT);
   glBindTexture(GL_TEXTURE_RECTANGLE_EXT, texture[which][t]);
   glTexParameteri(GL_TEXTURE_RECTANGLE_EXT, GL_TEXTURE_MIN_FILTER, linear ? GL_LINEAR : GL_NEAREST);
   glTexParameteri(GL_TEXTURE_RECTANGLE_EXT, GL_TEXTURE_MAG_FILTER, linear ? GL_LINEAR : GL_NEAREST);
+  if (clamp) {        /* the default of a rectangle texture, said explicitly (c2c) */
+    glTexParameteri(GL_TEXTURE_RECTANGLE_EXT, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+    glTexParameteri(GL_TEXTURE_RECTANGLE_EXT, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+  }
 }
 static void unitOff(GLenum unit) { glActiveTexture(unit); glDisable(GL_TEXTURE_RECTANGLE_EXT); glTexEnvi(GL_TEXTURE_ENV, GL_TEXTURE_ENV_MODE, GL_MODULATE); }
 
@@ -106,23 +116,23 @@ static void draw(const Layer *l, int which, const char *extra) {
   if (l->blend) { glEnable(GL_BLEND); glBlendFunc(l->src ? GL_SRC_ALPHA : GL_ONE, GL_ONE_MINUS_SRC_ALPHA); } else glDisable(GL_BLEND);
   if (l->alphaTest) { glEnable(GL_ALPHA_TEST); glAlphaFunc(GL_GREATER, l->ref / 255.0f); } else glDisable(GL_ALPHA_TEST);
   unitOff(GL_TEXTURE2); unitOff(GL_TEXTURE1); unitOff(GL_TEXTURE0);
-  if (l->kind != 0) bindUnit(GL_TEXTURE0, which, l->t, l->linear);
+  if (l->kind != 0) bindUnit(GL_TEXTURE0, which, l->t, l->linear, l->clamp);
   if (l->kind == 1 || l->kind == 4) setA(GL_TEXTURE);
   if (l->kind == 2) { setA(GL_CONSTANT); glTexEnvfv(GL_TEXTURE_ENV, GL_TEXTURE_ENV_COLOR, k); }
   if (l->kind == 3) {
-    bindUnit(GL_TEXTURE1, which, l->t1, l->linear);
+    bindUnit(GL_TEXTURE1, which, l->t1, l->linear, 0);
     env(GL_TEXTURE_ENV_MODE, GL_COMBINE); env(GL_COMBINE_RGB, GL_MODULATE); env(GL_COMBINE_ALPHA, GL_MODULATE);
     env(GL_SOURCE0_RGB, GL_CONSTANT); env(GL_SOURCE0_ALPHA, GL_CONSTANT); env(GL_SOURCE1_RGB, GL_CONSTANT); env(GL_SOURCE1_ALPHA, GL_CONSTANT);
     env(GL_OPERAND0_RGB, GL_SRC_COLOR); env(GL_OPERAND0_ALPHA, GL_SRC_ALPHA); env(GL_OPERAND1_RGB, GL_SRC_ALPHA); env(GL_OPERAND1_ALPHA, GL_SRC_ALPHA);
     glTexEnvfv(GL_TEXTURE_ENV, GL_TEXTURE_ENV_COLOR, k);
   }
   if (l->kind == 4) {
-    bindUnit(GL_TEXTURE1, which, l->t1, l->linear);
+    bindUnit(GL_TEXTURE1, which, l->t1, l->linear, 0);
     env(GL_TEXTURE_ENV_MODE, GL_COMBINE); env(GL_COMBINE_RGB, GL_SUBTRACT); env(GL_COMBINE_ALPHA, GL_REPLACE);
     env(GL_SOURCE0_RGB, GL_TEXTURE); env(GL_SOURCE0_ALPHA, GL_PREVIOUS); env(GL_SOURCE1_RGB, GL_PREVIOUS); env(GL_SOURCE1_ALPHA, GL_PREVIOUS);
     env(GL_OPERAND0_RGB, GL_SRC_COLOR); env(GL_OPERAND0_ALPHA, GL_SRC_ALPHA); env(GL_OPERAND1_RGB, GL_SRC_COLOR); env(GL_OPERAND1_ALPHA, GL_SRC_ALPHA);
     if (!l->noUnit2) {
-    bindUnit(GL_TEXTURE2, which, l->t2, l->linear);
+    bindUnit(GL_TEXTURE2, which, l->t2, l->linear, 0);
     env(GL_TEXTURE_ENV_MODE, GL_COMBINE); env(GL_COMBINE_RGB, GL_MODULATE); env(GL_COMBINE_ALPHA, GL_MODULATE);
     env(GL_SOURCE0_RGB, GL_PREVIOUS); env(GL_SOURCE0_ALPHA, GL_PREVIOUS); env(GL_SOURCE1_RGB, GL_PRIMARY_COLOR); env(GL_SOURCE1_ALPHA, GL_PRIMARY_COLOR);
     env(GL_OPERAND0_RGB, GL_SRC_COLOR); env(GL_OPERAND0_ALPHA, GL_SRC_ALPHA); env(GL_OPERAND1_RGB, GL_SRC_COLOR); env(GL_OPERAND1_ALPHA, GL_SRC_ALPHA);
@@ -201,6 +211,29 @@ static int update(CGLContextObj ours, CGLContextObj reference, unsigned n, const
     l->s += ((float)pick(2001) - 1000.0f) / 1000.0f * (1.0f / 16 - 0.001f);
     l->u += ((float)pick(2001) - 1000.0f) / 1000.0f * (1.0f / 16 - 0.001f);
     l->sw = l->w; l->sh = l->h;        /* still one texel per pixel */
+  }
+  /* CPU_PROBE_STRETCH (c2c): stretched nearest copies as the compositor draws them (see the top). Every sample stays 1/64 texel
+     off a texel edge: the scales are quarters, so a pixel centre's coordinate is a multiple of 1/8, moved by 1/64 in draw(). */
+  {
+    int any = 0;
+    for (k = 1; getenv("CPU_PROBE_STRETCH") && k < layers; k++) {
+      Layer *l = &list[k];
+      const float a = 0.25f + 0.25f * (float)pick(12), b = 0.25f + 0.25f * (float)pick(12);
+      unsigned colour;
+      if (pick(2)) continue;
+      l->kind = pick(4) ? 1 : 5;
+      l->scaled = 1; l->linear = 0; l->fraction = 0; l->smooth = 0; l->clamp = 1;
+      l->sw = l->w * a; l->sh = l->h * b;
+      l->s = (float)pick(40) - 5; l->u = (float)pick(30) - 5;        /* now and then past the texture's edges: clamped */
+      if (pick(4) == 0) { l->s += l->sw; l->sw = -l->sw; }            /* mirrored in x */
+      if (pick(6) == 0) { l->u += l->sh; l->sh = -l->sh; }            /* or in y */
+      colour = pick(3) ? 255 : pick(256);
+      l->alphaTest = pick(4) == 0; l->ref = 0;
+      if (l->alphaTest) colour = 255;
+      for (j = 0; j < 4; j++) l->c[j][0] = l->c[j][1] = l->c[j][2] = l->c[j][3] = colour;
+      stretchedLayers++; any = 1;
+    }
+    stretchedUpdates += any;
   }
   if (getenv("CPU_PROBE_NUDGE")) for (k = 0; k < layers; k++) list[k].nudge = 0.25f;   /* diagnosis: unit 1 off the texel edges everywhere */
   /* for diagnosis: one feature after another turned off in the layers of the shown update (after all the random picks) */
@@ -340,6 +373,7 @@ int main(int argc, char **argv) {
     }
     printf("%u updates, %lu pixels compared, %u beyond their limit, worst difference %u, GL errors %u\n", updates, compared, beyond, worst, errors);
     printf("red, green and blue only: %u beyond their limit, worst difference %u\n", beyondRGB, worstRGB);
+    if (getenv("CPU_PROBE_STRETCH")) printf("stretched layers: %u in %u updates\n", stretchedLayers, stretchedUpdates);
     printf("%s\n", beyond || errors ? "NOT AS EXPECTED" : "AS EXPECTED");
     CGLSetCurrentContext(NULL); CGLDestroyContext(ours); CGLDestroyContext(reference);
     return beyond || errors;
