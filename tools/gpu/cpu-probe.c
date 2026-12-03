@@ -9,8 +9,8 @@
  *   CPU_PROBE_LARGE: a 1024 x 768 screen and updates up to 512 x 512 (h7, the times of large updates)
  *   CPU_PROBE_NEAR: nearest layers with edges and texture coordinates up to 1/16 off whole numbers (h8b)
  *   CPU_PROBE_STRETCH: about half the layers after the first become stretched copies as the compositor draws them (c2c):
- *                      one unit (set A or MODULATE), nearest, clamped to the edge, 1/4 to 3 texels per pixel in each
- *                      direction, now and then mirrored, an opaque or faded colour, alpha test only GREATER 0 with an
+ *                      one unit (set A or MODULATE), nearest, clamped to the edge, 1/4 to 1 texel per pixel in each
+ *                      direction (3 in 4) or 5/4 to 3 (shrinking, refused since c2c), now and then mirrored, an opaque or faded colour, alpha test only GREATER 0 with an
  *                      opaque colour; at the end the number of stretched layers drawn
  *   cpu-probe refuse KIND             r3d: KIND decal, pixels, program (a fragment program bound and on): the update is given
  *                                     up, the next attach refused
@@ -218,7 +218,9 @@ static int update(CGLContextObj ours, CGLContextObj reference, unsigned n, const
     int any = 0;
     for (k = 1; getenv("CPU_PROBE_STRETCH") && k < layers; k++) {
       Layer *l = &list[k];
-      const float a = 0.25f + 0.25f * (float)pick(12), b = 0.25f + 0.25f * (float)pick(12);
+      /* mostly not shrinking (what the GPU part takes since c2c), now and then shrinking (refused) */
+      const float a = pick(4) ? 0.25f * (float)(1 + pick(4)) : 1.25f + 0.25f * (float)pick(8);
+      const float b = pick(4) ? 0.25f * (float)(1 + pick(4)) : 1.25f + 0.25f * (float)pick(8);
       unsigned colour;
       if (pick(2)) continue;
       l->kind = pick(4) ? 1 : 5;

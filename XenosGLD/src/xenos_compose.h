@@ -13,7 +13,7 @@
 typedef enum {
   XC_OK = 0, XC_SLOT, XC_VERTICES, XC_W, XC_SHAPE, XC_PIXELS, XC_COLOR, XC_TESTS, XC_MASK, XC_SHADE, XC_POLYGON, XC_BLEND, XC_UNIT1, XC_TARGET,
   XC_ENVIRONMENT, XC_TEXTURE_MISSING, XC_TEXTURE_FORMAT, XC_TEXTURE_SIZE, XC_TEXTURE_COORDINATES, XC_TOO_MANY, XC_AREA, XC_ALPHA_TEST,
-  XC_LINEAR_STRETCH, XC_REASONS
+  XC_LINEAR_STRETCH, XC_SHRINKING_STRETCH, XC_REASONS
 } XenosComposeReason;
 const char *xenos_compose_name(XenosComposeReason reason);
 
@@ -33,7 +33,9 @@ typedef struct {
      top edges the texture coordinate is (s0, t0) in those texels, and it changes by ds per pixel to the right and dt per row
      down; linear: GL's bilinear filtering, else nearest; clamped to the texture's edges. xenos_compose_draw gives only
      nearest ones (c2b: the texture unit's bilinear weights are 6 bits, up to 7 off GL; the owner chose nearest only), so
-     linear is set only by callers that build layers themselves. */
+     linear is set only by callers that build layers themselves; and only ones that do not shrink, at most one texel per
+     pixel in each direction (c2c: shrinking by 2.75 the GPU's nearest sample lands at least 0.11 texel further along than
+     GL's; the owner chose non-shrinking only). */
   int scaled, linear;
   uint32_t srcW, srcH;
   float s0, t0, ds, dt;

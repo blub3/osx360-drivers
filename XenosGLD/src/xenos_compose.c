@@ -23,7 +23,7 @@ const char *xenos_compose_name(XenosComposeReason reason) {
     "ok", "dispatch slot", "number of vertices", "perspective", "not a rectangle", "not at whole pixels", "colour", "test or fog or logic operation",
     "colour mask", "shade model", "polygon mode", "blending", "second texture unit", "texture target", "texture environment", "texture not readable",
     "texture format", "texture size", "texture coordinates", "too many layers", "outside the picture", "alpha test",
-    "linear filtering of a stretched copy"
+    "linear filtering of a stretched copy", "a stretched copy that shrinks"
   };
   return reason < XC_REASONS ? names[reason] : "?";
 }
@@ -182,6 +182,9 @@ static XenosComposeReason decide(XenosCompose *c, uint32_t slot, const XenosGLDV
       /* c2b: the GPU's bilinear filter weighs in steps of 1/64 texel, up to 7 off GL's; the owner chose to keep linear
          stretched copies on the CPU path (2026-12-03). The sampling code below them stays for a later shader filter. */
       if (t->minFilter == GL_LINEAR_) return XC_LINEAR_STRETCH;
+      /* c2c: shrinking by 2.75 texels per pixel, the GPU's nearest sample lands at least 0.11 texel further along than GL's;
+         at most one texel per pixel (c2b and c2c found it exact there; 1e-4 for the float corners of a 1:1 mapping) */
+      if (fabs(scaledDs) > 1 + 1e-4 || fabs(scaledDt) > 1 + 1e-4) return XC_SHRINKING_STRETCH;
       layer.scaled = 1;
     }
     layer.fade = 255 - color[3];

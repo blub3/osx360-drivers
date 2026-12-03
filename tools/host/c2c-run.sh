@@ -1,14 +1,14 @@
 #!/bin/bash
 # c2c-run.sh: GPU plan step 4.3, c2c (only with the owner's OK; criteria in docs/gpu-driver-plan.md).
 # On the running Xbox boot with the opt-in XenosGPU loaded: stages the pretend build and cpu-probe from the G5's
-# ~/osx360-build/tools-out/c2c into ~/g3 (the old ones kept in ~/g3/old), then as root through the pretend build:
+# ~/osx360-build/tools-out/BUILD into ~/g3 (the ones from before c2c kept in ~/g3/old), then as root through the pretend build:
 #   (a) cpu-probe compare 300 1, limits "show 300 32768 1" (h7 (a) again with the new build)
 #   (b) the same with CPU_PROBE_STRETCH=1 (nearest stretched layers)
-# stopping after the first that is not as expected. Logs to gpu-work/c2c-a and c2c-b; our logs removed from the Xbox, the
+# stopping after the first that is not as expected. Logs to gpu-work/BUILD-a and BUILD-b; our logs removed from the Xbox, the
 # limits file back to "refuse 0 0 0". No GUI restart, no kext change.
-#   c2c-run.sh PRETEND_MD5 PROBE_MD5
+#   c2c-run.sh PRETEND_MD5 PROBE_MD5 [BUILD]   (BUILD: the G5's tools-out/BUILD, default c2c)
 set -u
-want_gld=$1; want_probe=$2
+want_gld=$1; want_probe=$2; build=${3:-c2c}
 here=$(cd "$(dirname "$0")/../.." && pwd); work=$here/../gpu-work; tmp=$(mktemp -d)
 S="ssh -o IgnoreUnknown=UseKeychain -o BatchMode=yes"
 state() {
@@ -16,8 +16,8 @@ state() {
 }
 echo "== before"; state
 echo "== staging"
-$S -n g5 'cat ~/osx360-build/tools-out/c2c/GLDriverXenos-alonepretend' > "$tmp/gld"
-$S -n g5 'cat ~/osx360-build/tools-out/c2c/cpu-probe' > "$tmp/probe"
+$S -n g5 "cat ~/osx360-build/tools-out/$build/GLDriverXenos-alonepretend" > "$tmp/gld"
+$S -n g5 "cat ~/osx360-build/tools-out/$build/cpu-probe" > "$tmp/probe"
 [ "$(md5sum < "$tmp/gld" | cut -c1-32)" = "$want_gld" ] && [ "$(md5sum < "$tmp/probe" | cut -c1-32)" = "$want_probe" ] || { echo "md5 differs on this computer; stopped"; exit 2; }
 $S -n xbox 'mkdir -p ~/g3/old; [ -f ~/g3/old/GLDriverXenosAlone-e8f60390 ] || cp ~/g3/a/GLDriverXenosAlone.bundle/GLDriverXenosAlone ~/g3/old/GLDriverXenosAlone-e8f60390; [ -f ~/g3/old/cpu-probe-40470d9b ] || cp ~/g3/cpu-probe ~/g3/old/cpu-probe-40470d9b'
 $S xbox 'cat > ~/g3/a/GLDriverXenosAlone.bundle/GLDriverXenosAlone' < "$tmp/gld"
@@ -45,8 +45,8 @@ run() {   # run NAME ENV MINIMUM_GPU MINIMUM_STRETCHED
   return $verdict
 }
 result=0
-run c2c-a "" 84 0 && run c2c-b "CPU_PROBE_STRETCH=1" 0 10 || result=1
+run "$build-a" "" 84 0 && run "$build-b" "CPU_PROBE_STRETCH=1" 0 10 || result=1
 echo "== after"; state
 rm -rf "$tmp"
-echo "c2c: $([ $result = 0 ] && echo 'AS EXPECTED' || echo 'NOT AS EXPECTED')"
+echo "$build: $([ $result = 0 ] && echo 'AS EXPECTED' || echo 'NOT AS EXPECTED')"
 exit $result

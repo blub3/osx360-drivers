@@ -320,6 +320,10 @@ static void makeStretch(Draw *d, int linear) {
   sl = (double)rnd((TW + 20) * 100) / 100 - 10; sr = (double)rnd((TW + 20) * 100) / 100 - 10;
   tt = (double)rnd((TH + 20) * 100) / 100 - 10; tb = (double)rnd((TH + 20) * 100) / 100 - 10;
   if (rnd(4) == 0) { sr = sl + w * (rnd(2) ? 2 : 0.5); tb = tt + h * (rnd(2) ? 3 : 1); }      /* simple ratios too */
+  if (rnd(2) == 0) {                     /* not shrinking (at most a texel per pixel), now and then mirrored, as the GPU takes them */
+    sr = sl + w * (double)(1 + rnd(8)) / 8 * (rnd(4) ? 1 : -1);
+    tb = tt + h * (double)(1 + rnd(8)) / 8 * (rnd(4) ? 1 : -1);
+  }
   for (i = 0; i < 4; i++) {
     const int left = i == 0 || i == 3, top = i < 2 ? !flip : flip;
     d->v[i].x = (float)((left ? x : x + w) + off[left ? 0 : 1]);
@@ -343,12 +347,20 @@ static void makeStretch(Draw *d, int linear) {
   }
 }
 
+/* Whether a stretched drawing of makeStretch shrinks: more than one texel per pixel in x or y, from its corners as GL has them
+   (the same rule as xenos_compose.c, worked out here independently from vertices 0, 1 and 2). */
+static int stretchShrinks(const Draw *d) {
+  const double ds = ((double)d->v[1].s - d->v[0].s) / ((double)d->v[1].x - d->v[0].x);
+  const double dt = ((double)d->v[2].t - d->v[1].t) / ((double)d->v[2].y - d->v[1].y);
+  return fabs(ds) > 1 + 1e-4 || fabs(dt) > 1 + 1e-4;
+}
+
 /* Updates of one to three drawings, stretched and 1:1 mixed, as GL draws them and as the layers say. Limit per pixel: the
    owner's sum over the layers (1 each, 2 for a faded blended one); a single opaque nearest stretched copy: exact. Nearest
    samples within 1e-4 of a texel edge are left out (float rounding picks the side, in GL as here). A linear stretched copy
    refuses the update with its own reason (c2b: the owner chose nearest only). */
 static void stretched(unsigned updates) {
-  unsigned n, scaled[2] = { 0, 0 }, pixels = 0, edges = 0, hist[4] = { 0, 0, 0, 0 }, refusedLinear = 0;
+  unsigned n, scaled[2] = { 0, 0 }, pixels = 0, edges = 0, hist[4] = { 0, 0, 0, 0 }, refusedLinear = 0, refusedShrinking = 0;
   for (n = 0; n < updates; n++) {
     XenosCompose c;
     Draw d[3];
@@ -368,6 +380,15 @@ static void stretched(unsigned updates) {
         expect(r == XC_LINEAR_STRETCH && c.count == 0 && c.reason == r, "C2: a linear stretched copy refuses the update with its reason", n, r);
         refusedLinear++;
         break;
+      }
+      if (stretch && !linear) {          /* c2c: shrinking ones refuse the update, the others are taken */
+        const int shrinks = stretchShrinks(&d[i]);
+        if (shrinks) {
+          expect(r == XC_SHRINKING_STRETCH && c.count == 0 && c.reason == r, "C2: a shrinking stretched copy refuses the update with its reason", n, r);
+          refusedShrinking++;
+          break;
+        }
+        expect(r != XC_SHRINKING_STRETCH, "C2: a stretched copy that does not shrink refused as shrinking", n, r);
       }
       expect(r == XC_OK, xenos_compose_name(r), n, i);
       if (r != XC_OK) break;
@@ -393,16 +414,16 @@ static void stretched(unsigned updates) {
     expect(worst <= limit, "C2: a stretched update beyond the limit", n, worst);
     if (opaqueNearest) expect(worst == 0, "C2: an opaque nearest stretched copy is not exact", n, worst);
   }
-  expect(scaled[0] > updates / 3 && scaled[1] == 0 && refusedLinear > updates / 3 && edges * 1000 < pixels, "C2: too few stretched layers",
-         scaled[0], refusedLinear);
-  printf("stretched: %u nearest layers, %u linear refused; updates worst 0/1/2/3+: %u %u %u %u; %u edge samples left out of %u\n",
-         scaled[0], refusedLinear, hist[0], hist[1], hist[2], hist[3], edges, pixels);
+  expect(scaled[0] > updates / 6 && scaled[1] == 0 && refusedLinear > updates / 3 && refusedShrinking > updates / 10 && edges * 1000 < pixels,
+         "C2: too few stretched layers", scaled[0], refusedShrinking);
+  printf("stretched: %u nearest layers, %u linear and %u shrinking refused; updates worst 0/1/2/3+: %u %u %u %u; %u edge samples left out of %u\n",
+         scaled[0], refusedLinear, refusedShrinking, hist[0], hist[1], hist[2], hist[3], edges, pixels);
 }
 
 /* C2: what the stretched path must refuse, with its reason. */
 static void stretchRefusals(void) {
   static const char *names[] = { "wrap REPEAT", "wrap T CLAMP", "min and mag differ", "a mipmap filter", "s changes along y",
-                                 "t changes along x", "linear filtering", "alpha test with fade", "an alpha texture", "s too steep" };
+                                 "t changes along x", "linear filtering", "alpha test with fade", "an alpha texture", "s too steep", "shrinks in x", "shrinks in y" };
   for (unsigned which = 0; which < sizeof names / sizeof names[0]; which++)
     for (unsigned n = 0; n < 40; n++) {
       Draw d;
@@ -414,7 +435,7 @@ static void stretchRefusals(void) {
       d.t.internal = 0x8058;
       for (int i = 0; i < 4; i++) {                          /* fully visible, 30 x 20, 2:1 */
         d.v[i].x = i == 0 || i == 3 ? 2.0f : 32.0f; d.v[i].y = (float)H - (i < 2 ? 5.0f : 25.0f);
-        d.v[i].s = i == 0 || i == 3 ? 1.0f : 61.0f; d.v[i].t = i < 2 ? 2.0f : 42.0f;
+        d.v[i].s = i == 0 || i == 3 ? 1.0f : 16.0f; d.v[i].t = i < 2 ? 2.0f : 12.0f;          /* 1/2 texel per pixel */
         for (int k = 0; k < 4; k++) d.v[i].color[k] = 1;
       }
       xenos_compose_begin(&c, W, H);
@@ -432,6 +453,8 @@ static void stretchRefusals(void) {
                 for (int i = 0; i < 4; i++) { d.v[i].color[0] = d.v[i].color[1] = d.v[i].color[2] = 0; }
                 break;
         case 9: d.v[1].s = d.v[2].s = 3e6f; break;
+        case 10: d.v[1].s = d.v[2].s = 31.1f; want = XC_SHRINKING_STRETCH; break;          /* 30.1 texels over 30 pixels */
+        case 11: d.v[2].t = d.v[3].t = -18.5f; want = XC_SHRINKING_STRETCH; break;         /* mirrored, 20.5 over 20 */
       }
       xenos_compose_begin(&c, W, H);
       got = xenos_compose_draw(&c, d.slot, d.v, 4, &d.s, &d.t);
@@ -448,8 +471,8 @@ static void refusals(void) {
     XenosComposeReason want = XC_OK, got;
     const XenosGLDTexture *t;
     uint32_t count = 4;
-    const unsigned which = n % 39;
-    do makeDraw(&d); while (((which >= 15 && which <= 27) || (which >= 31 && which <= 34) || which == 38) && !d.textured);
+    const unsigned which = n % 40;
+    do makeDraw(&d); while (((which >= 15 && which <= 27) || (which >= 31 && which <= 34) || which >= 38) && !d.textured);
     d.s.scissorOn = 0;
     for (i = 0; i < 4; i++) if (d.textured) { d.v[i].color[0] = d.v[i].color[1] = d.v[i].color[2] = d.v[i].color[3] = 1; }
     if (d.textured) {                    /* fully visible and inside the texture */
@@ -504,6 +527,11 @@ static void refusals(void) {
         d.t.minFilter = d.t.magFilter = 0x2601; d.t.wrapS = d.t.wrapT = 0x812f;
         for (i = 0; i < 4; i++) d.v[i].s = 3 + 2 * (d.v[i].x - 2);
         want = XC_LINEAR_STRETCH; break;
+      case 39:                                               /* the same, nearest: it shrinks */
+        d.t.internal = 0x8058; d.t.format = 0x80e1; d.t.type = 0x8367; d.s.alphaTest = 0;
+        d.t.minFilter = d.t.magFilter = 0x2600; d.t.wrapS = d.t.wrapT = 0x812f;
+        for (i = 0; i < 4; i++) d.v[i].s = 3 + 2 * (d.v[i].x - 2);
+        want = XC_SHRINKING_STRETCH; break;
     }
     if (which == 34 && d.textured == 0) continue;
     if (which == 28) { d.s.srcRGB = d.s.srcA = 1; d.s.dstRGB = 1; d.s.dstA = 0x303; }
