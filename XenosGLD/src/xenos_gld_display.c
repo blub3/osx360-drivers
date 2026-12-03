@@ -251,6 +251,15 @@ static const XenosScreen *screenHook(void *c) {
 }
 #endif
 
+/* The lazy CPU path (step 4.3, after G4g): in show mode the CPU path draws only what the GPU part does not hold. Not in the
+   G4 scanout test builds, whose one GPU attempt is not the display's GPU hook. */
+static void lazyCpu(void) {
+#if defined(XENOS_GLD_GPU_ALONE) && !defined(XENOS_GLD_LIVE_SCANOUT) && !defined(XENOS_GLD_EAGER_CPU)
+  display.cpuPaint = xenos_cpu_paint;
+  display.deferCpu = 1;
+#endif
+}
+
 static int prepare(void) {
   static const XenosDisplayHooks hooks = {NULL, queryHook, gpuHook, screenHook};
 #ifdef XENOS_GLD_WINDOWSERVER
@@ -265,6 +274,7 @@ static int prepare(void) {
 #endif
 #endif
   display.fromScreen = 1;
+  lazyCpu();
   ready = 1;
   return 1;
 #else
@@ -275,6 +285,7 @@ static int prepare(void) {
   ready = 2;
   if (!text || sscanf(text, "%15[a-z],%u,%u", mode, &updates, &pixels) != 3) return 0;
   xenos_display_init(&display, &hooks, !strcmp(mode, "show") ? XD_SHOW : !strcmp(mode, "check") ? XD_CHECK : XD_REFUSE, updates, pixels);
+  lazyCpu();
   ready = 1;
   return 1;
 #endif
@@ -357,7 +368,7 @@ static void logCpuTextures(const uint8_t *state, const uint8_t *const containers
 #endif
 
 /* The CPU path draws the drawing into our picture at once, in GL's order (the GPU part collects it as well). */
-static void cpuDraw(uint32_t slot, const uint32_t *args) {
+static void cpuDraw(uint32_t slot, const uint32_t *args, uint32_t layersBefore) {
   static XenosCpuVertex v[XCD_MAX_VERTICES];
   const uint8_t *plugin = (const uint8_t *)(uintptr_t)args[0], *state = (const uint8_t *)(uintptr_t)xgs32(plugin + kFloatState);
   const uint8_t *containers[XCD_UNITS];
@@ -378,6 +389,8 @@ static void cpuDraw(uint32_t slot, const uint32_t *args) {
     xenos_display_give_up(&display);
     return;
   }
+  if (!xenos_display_cpu_needed(&display, layersBefore)) return;      /* the lazy CPU path: the GPU part holds it */
+  if (display.broken) return;            /* the catch-up failed: given up */
   quads = slot == XC_SLOT_QUADS ? count / 4 : 1;
   {
   const XenosCpuKind kind = xenos_cpu_kind(&cs);
@@ -417,6 +430,9 @@ static void collect(uint32_t slot, const uint32_t *args) {
   XenosGLDTexture t;
   const uint8_t *plugin = (const uint8_t *)(uintptr_t)args[0], *state, *object = NULL;
   uint32_t count = args[2], i, q;
+#ifdef XENOS_GLD_GPU_ALONE
+  const uint32_t layersBefore = display.layerCount;     /* for the lazy CPU path */
+#endif
   if (slot != XC_SLOT_QUADS && slot != XC_SLOT_POLYGON && slot != XC_SLOT_POINTERS) {
 #ifdef XENOS_GLD_WINDOWSERVER
     SAY("display: drawing slot %u, not collected\n", (unsigned)slot);
@@ -464,7 +480,7 @@ static void collect(uint32_t slot, const uint32_t *args) {
     xenos_display_draw(&display, slot, v, 5, &s, NULL);
   }
 #ifdef XENOS_GLD_GPU_ALONE
-  cpuDraw(slot, args);                   /* after the decision, which keeps the picture as it was before the first drawing */
+  cpuDraw(slot, args, layersBefore);     /* after the decision, which keeps the picture as it was before the first drawing */
 #endif
 }
 
@@ -474,12 +490,20 @@ static void shown(void) {
 #ifdef XENOS_GLD_WINDOWSERVER
   const uint32_t compared = display.counts.compared, wrong = display.counts.wrongPixels, outside = display.counts.outside;
 #endif
+#ifdef XENOS_GLD_GPU_ALONE
+  const double gpuBefore = xenos_gpu_exec_seconds[0] + xenos_gpu_exec_seconds[1] + xenos_gpu_exec_seconds[2];
+  const uint32_t pixels = display.width * display.height, catchUps = display.counts.cpuCatchUps;
+#endif
   const XenosShown what = xenos_display_flush(&display, &why);
   const uint32_t *picture = what == XD_SHOWN_GPU ? display.gpuPicture : display.picture;
   char where[96];
   if (!drew) return;
 #ifdef XENOS_GLD_GPU_ALONE
   SAY("display: update %u: CPU path %.1f ms\n", (unsigned)display.counts.taken, cpuUpdateSeconds * 1e3);
+  /* the GPU path's own time (copy in, GPU, read back) and whether the lazy CPU path had to catch up; not with XENOS_CPU */
+  SAY("display: update %u: GPU path %.1f ms for %u pixels%s\n", (unsigned)display.counts.taken,
+      (xenos_gpu_exec_seconds[0] + xenos_gpu_exec_seconds[1] + xenos_gpu_exec_seconds[2] - gpuBefore) * 1e3, (unsigned)pixels,
+      display.counts.cpuCatchUps != catchUps ? ", CPU caught up" : "");
   cpuUpdateSeconds = 0;
 #endif
   SAY("display: update %u: %s (%s%s%s)\n", (unsigned)display.counts.taken, what == XD_SHOWN_GPU ? "GPU shown" : what == XD_SHOWN_SOFTWARE ? "software shown" : "nothing shown", xenos_why_name(why),
@@ -505,6 +529,8 @@ static void report(void) {
   for (i = 0; i < XD_LIMITS; i++)
     for (k = 0; k < XD_DIFFERENCES; k++) if (c->differences[i][k]) SAY("display: limit %u, difference %u: %u pixels\n", i, k, (unsigned)c->differences[i][k]);
   SAY("display: seconds: copy in %.3f, GPU %.3f, read back %.3f\n", xenos_gpu_exec_seconds[0], xenos_gpu_exec_seconds[1], xenos_gpu_exec_seconds[2]);
+  SAY("display: lazy CPU path: %u drawings left to the GPU, %u catch-ups, %u updates shown by the GPU alone\n", (unsigned)display.counts.cpuDeferred,
+      (unsigned)display.counts.cpuCatchUps, (unsigned)display.counts.gpuOnly);
 #ifdef XENOS_GLD_GPU_ALONE
   for (i = 0; i < XCK_KINDS; i++)
     if (cpuKinds[i].drawings)

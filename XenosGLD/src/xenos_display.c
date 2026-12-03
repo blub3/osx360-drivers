@@ -109,6 +109,7 @@ XenosAttachReason xenos_display_attach(XenosDisplay *d, uint32_t id) {
         d->picture[(uint32_t)(y - b->y) * d->width + (uint32_t)(x - b->x)] = screen->base[(uint32_t)y * (screen->rowBytes / 4) + (uint32_t)x];
   }
   d->tooBig = d->stockFailed = 0;
+  d->cpuBehind = d->deferCpu && d->mode == XD_SHOW && d->cpuPaint != NULL;
   d->attached = 1;
   return XD_TAKEN;
 }
@@ -129,6 +130,25 @@ static void firstDrawing(XenosDisplay *d) {
   memcpy(d->before, d->picture, (size_t)d->width * d->height * 4);
   xenos_compose_begin(&d->compose, d->width, d->height);
   d->drew = 1;
+}
+
+/* The lazy CPU path: the CPU picture made up to date from the GPU part's layers (all drawings so far are layers then). */
+static void catchUpTo(XenosDisplay *d, uint32_t layers) {
+  if (!d->cpuBehind) return;
+  d->cpuBehind = 0;
+  if (!d->drew) return;                  /* nothing drawn: the picture is as it was */
+  d->counts.cpuCatchUps++;
+  if (layers > d->layerCount) layers = d->layerCount;
+  if (!d->cpuPaint || d->cpuPaint(d->layers, layers, d->before, d->width, d->height, d->picture) != XD_GPU_OK) d->broken = 1;
+}
+static void catchUp(XenosDisplay *d) { catchUpTo(d, d->layerCount); }
+
+int xenos_display_cpu_needed(XenosDisplay *d, uint32_t layersBefore) {
+  if (!d->attached) return 0;
+  if (d->cpuBehind && d->compose.reason == XC_OK && !d->tooBig) { d->counts.cpuDeferred++; return 0; }
+  /* The CPU path draws the whole call; the layers this call may have added already are left to it, not painted twice. */
+  catchUpTo(d, layersBefore);
+  return 1;
 }
 
 static int takeTexels(XenosDisplayLayer *to, const XenosComposeLayer *l) {
@@ -229,7 +249,7 @@ static XenosShown decideFlush(XenosDisplay *d, XenosShownWhy *why, const uint32_
   /* The shape must still be the one that was attached. */
   if (!d->hooks.query(d->hooks.context, d->id, &now)) { *why = XD_WHY_QUERY; return XD_SHOWN_NOTHING; }
   if (now.sequence != d->shape.sequence) { *why = XD_WHY_CHANGED; return XD_SHOWN_NOTHING; }
-  if (d->compose.reason != XC_OK || d->tooBig) { *why = XD_WHY_COMPOSE; *show = d->picture; return XD_SHOWN_SOFTWARE; }
+  if (d->compose.reason != XC_OK || d->tooBig) { catchUp(d); if (d->broken) { d->givenUp = 1; *why = XD_WHY_GAVE_UP; return XD_SHOWN_NOTHING; } *why = XD_WHY_COMPOSE; *show = d->picture; return XD_SHOWN_SOFTWARE; }
   if (d->layerCount == 0) { *why = XD_WHY_OK; *show = d->picture; return XD_SHOWN_SOFTWARE; }    /* nothing visible was drawn */
   if (d->mode == XD_SHOW && d->liveScanout && liveCandidate(d, &now)) {
     const int live = d->liveScanout(d->hooks.context, d->id, &now, d->layers);
@@ -240,6 +260,8 @@ static XenosShown decideFlush(XenosDisplay *d, XenosShownWhy *why, const uint32_
       *why = XD_WHY_CHANGED;
       return XD_SHOWN_NOTHING;
     }
+    catchUp(d);
+    if (d->broken) { d->givenUp = 1; *why = XD_WHY_GAVE_UP; return XD_SHOWN_NOTHING; }
     *why = XD_WHY_OK;
     *show = d->picture;
     return XD_SHOWN_SOFTWARE;
@@ -247,11 +269,14 @@ static XenosShown decideFlush(XenosDisplay *d, XenosShownWhy *why, const uint32_
   gpu = d->hooks.gpu(d->hooks.context, d->layers, d->layerCount, d->before, d->width, d->height, d->gpuPicture);
   if (gpu != XD_GPU_OK) {
     if (gpu != XD_GPU_REFUSED) d->latched = 1;
+    catchUp(d);
+    if (d->broken) { d->givenUp = 1; *why = XD_WHY_GAVE_UP; return XD_SHOWN_NOTHING; }
     *why = gpu == XD_GPU_REFUSED ? XD_WHY_GPU_REFUSED : XD_WHY_GPU_LOST;
     *show = d->picture;
     return XD_SHOWN_SOFTWARE;
   }
-  compare(d);
+  if (d->cpuBehind) d->counts.gpuOnly++;  /* no CPU picture to compare with: the lazy CPU path left it to the GPU */
+  else compare(d);
   if (d->mode == XD_CHECK) { *why = XD_WHY_CHECK; *show = d->picture; return XD_SHOWN_SOFTWARE; }
   *why = XD_WHY_OK;
   *show = d->gpuPicture;
@@ -269,6 +294,7 @@ XenosShown xenos_display_flush(XenosDisplay *d, XenosShownWhy *why) {
     if (screen == NULL || screen->base == NULL || xenos_present(&d->shape, show, d->width, screen) == 0) shown = XD_SHOWN_NOTHING;
   }
   if (d->drew) d->done++;
+  d->cpuBehind = 0;
   d->counts.shown[shown]++;
   d->counts.why[*why]++;
   d->drew = 0;

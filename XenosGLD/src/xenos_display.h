@@ -53,6 +53,9 @@ typedef struct {
 enum { XD_LIMITS = 9, XD_DIFFERENCES = 8 };
 typedef struct {
   uint32_t updates, taken, shown[3], why[XD_WHY_REASONS], attach[XD_ATTACH_REASONS], wrongPixels, wrongUpdates, outside, compared;
+  uint32_t cpuDeferred;                    /* drawings the CPU path left to the GPU (lazy CPU path, show mode) */
+  uint32_t cpuCatchUps;                    /* updates whose CPU picture was painted afterwards from the GPU's layers */
+  uint32_t gpuOnly;                        /* updates shown by the GPU without any CPU picture (nothing compared) */
   uint32_t differences[XD_LIMITS][XD_DIFFERENCES];
 } XenosDisplayCounts;
 
@@ -61,6 +64,13 @@ typedef struct {
   /* Keep the software backing unless the selected shape changed. G4f can defer the flip until the second update. */
   int (*liveScanout)(void *context, uint32_t id, const XenosShape *shape, const XenosDisplayLayer *layer);
   int livePair, liveDeferred, liveFinished, liveNext;
+  /* Lazy CPU path (GPU alone, show mode; step 4.3, after G4g): while every drawing of the update is a layer the GPU part
+     holds, the CPU path need not draw. cpuPaint paints those layers over before (as the GPU would, xenos_cpu_paint) when a
+     CPU picture is needed after all: a drawing the GPU part does not understand, a GPU that refuses or is lost, a software
+     picture to show. deferCpu is set by the glue; cpuBehind is true while d->picture lacks the layers. */
+  int (*cpuPaint)(const XenosDisplayLayer *layers, uint32_t count, const uint32_t *before, uint32_t width, uint32_t height,
+                  uint32_t *out);
+  int deferCpu, cpuBehind;
   XenosDisplayMode mode;
   uint32_t limitUpdates, limitPixels;      /* 0 updates: nothing is taken */
   uint32_t done;                           /* updates flushed */
@@ -96,6 +106,10 @@ void xenos_display_draw(XenosDisplay *d, uint32_t slot, const XenosGLDVertex *v,
                         const XenosGLDTexture *t);
 /* Like it, for a drawing that is not even looked at (slot not collected, too many vertices). */
 void xenos_display_refuse(XenosDisplay *d, uint32_t slot);
+/* Lazy CPU path: called after the xenos_display_draw calls of one GL drawing call that the CPU path can draw; layersBefore is
+   d->layerCount before them. 0: the GPU part holds all of it as layers and the CPU path need not draw it now. 1: the CPU path
+   must draw the whole call (d->picture has been brought up to date with the layers before it first). */
+int xenos_display_cpu_needed(XenosDisplay *d, uint32_t layersBefore);
 /* GPU alone: a drawing of this update cannot be drawn; nothing of it is shown, and nothing more is taken. */
 void xenos_display_give_up(XenosDisplay *d);
 /* The end of the update (the software renderer has drawn everything). */

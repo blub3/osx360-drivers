@@ -49,6 +49,7 @@ static void testShow(const char *logPath) {
   put("show 2147483647 4400 1\n");
   expect(xenos_gld_display_arm() && prepare() == 1 && display.mode == XD_SHOW &&
          display.limitUpdates == XD_UNLIMITED_UPDATES && display.limitPixels == 4400, "armed in unlimited show mode", display.mode, 0);
+  display.deferCpu = 0;                  /* this test is about the eager CPU path (pictures set by hand); the lazy one is tested in main */
   display.hooks.query = fakeQuery;
   display.hooks.screen = fakeScreenHook;
   fakeShape.bounds = (XenosRect){10, 20, 1, 1};
@@ -238,6 +239,24 @@ int main(void) {
     expect(display.givenUp == 1 && display.counts.shown[XD_SHOWN_NOTHING] >= 1, "the update after giving up", (long)display.givenUp, 0);
     expect(xenos_gld_display_attach(stock, place, parameters, 0) == 0x2715, "an attach after giving up", 0, 0);
     display.givenUp = 0;                                    /* for what follows */
+
+    /* the lazy CPU path in show mode (after G4g): a fill the GPU part understands is not drawn by the CPU path, and the GPU's
+       picture is shown without a comparison */
+    {
+      const uint32_t fills = cpuKinds[XCK_FILL].drawings;
+      display.mode = XD_SHOW;
+      display.limitUpdates++;            /* this update is one more than the limits file allows */
+      state[XGS_S_SHADE] = 0x1d; state[XGS_S_SHADE + 1] = 0x01;            /* as the eager show-mode test: a fill the GPU part takes */
+      for (k = 0; k < 4; k++) BEF(vertex + k * XGS_VERTEX_BYTES + XGS_V_WINDOW + 12, 1.0f);   /* w 1: no perspective */
+      expect(display.deferCpu == 1 && display.cpuPaint == xenos_cpu_paint, "the lazy CPU path is set up", display.deferCpu, 0);
+      expect(xenos_gld_display_attach(stock, place, parameters, 0) == 2 && display.cpuBehind == 1, "taken, lazy", (long)display.cpuBehind, 0);
+      shim18(place, (uint32_t)(uintptr_t)pointers, 4, 0, 0, 0, 0, 0);
+      expect(cpuKinds[XCK_FILL].drawings == fills && display.counts.cpuDeferred == 1 && !display.broken, "the fill left to the GPU", (long)display.compose.reason, (long)display.counts.cpuDeferred);
+      shim22(place, 0, 0, 0, 0, 0, 0, 0);
+      expect(display.counts.gpuOnly == 1 && display.counts.shown[XD_SHOWN_GPU] == 1 && display.counts.cpuCatchUps == 0, "shown by the GPU alone", (long)display.counts.gpuOnly, (long)display.counts.shown[XD_SHOWN_GPU]);
+      display.mode = XD_CHECK;
+      state[XGS_S_SHADE] = state[XGS_S_SHADE + 1] = 0;
+    }
 
     expect(xenos_gld_display_attach(stock, place, parameters, 0) == 2, "taken for RGB8", 0, 0);
     BE32(state + XGS_S_TARGETS, XGS_TARGET_RECTANGLE);

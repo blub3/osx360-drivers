@@ -291,7 +291,7 @@ int main(int argc, char **argv) {
   snprintf(text, sizeof text, "%lx,%u,%u,%u", (unsigned long)screen, (unsigned)(SW * 4), (unsigned)SW, (unsigned)SH);
   setenv("XENOS_SCREEN", text, 1);
   setenv("XENOS_DISPLAY", "check,100000,100000", 1);
-  setenv("XENOS_CPU", "1", 1);
+  if (!getenv("CPU_PROBE_GPU")) setenv("XENOS_CPU", "1", 1);   /* CPU_PROBE_GPU: the real GPU draws what the GPU part understands */
   setenv("XENOS_PRETEND", "1", 1);      /* the pretend build (g3-2): only our context's request counts as the compositor's */
   ours = context(0x20200);
   unsetenv("XENOS_PRETEND");

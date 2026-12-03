@@ -603,11 +603,107 @@ static void liveScanout(void) {
   free(pixels);
 }
 
+/* The lazy CPU path (step 4.3, after G4g): in show mode the CPU path draws only what the GPU part does not hold. */
+static int paintCalls, paintCount, paintFail;
+static int cpuPaintStub(const XenosDisplayLayer *layers, uint32_t count, const uint32_t *before, uint32_t width, uint32_t height, uint32_t *out) {
+  paintCalls++;
+  paintCount = (int)count;
+  if (paintFail) return XD_GPU_REFUSED;
+  paint(layers, count, before, width, height, out);
+  return XD_GPU_OK;
+}
+
+static void lazyStart(XenosDisplay *d, XenosDisplayMode mode) {
+  xenos_display_init(d, &hooks, mode, 10, 10000);
+  d->cpuPaint = cpuPaintStub;
+  d->deferCpu = 1;
+  clearScreen();
+  paintCalls = 0; paintCount = -1; paintFail = 0;
+  expect(xenos_display_attach(d, 1) == XD_TAKEN && xenos_display_stock(d, 2), "lazy: taken", 0, 0);
+}
+
+static void lazy(void) {
+  XenosDisplay d;
+  XenosShownWhy why;
+  uint32_t had;
+  queryWorks = screenWorks = 1;
+  gpuAnswer = XD_GPU_OK;
+  gpuError = 0;
+  setShape(10, 10, 60, 40, 1);
+  /* every drawing understood: the CPU path never draws, the GPU's picture is shown, nothing compared */
+  lazyStart(&d, XD_SHOW);
+  expect(d.cpuBehind == 1, "lazy: behind after the attach", d.cpuBehind, 0);
+  drawFill(&d, 1, 1, 10, 10, 0xff203040u, XC_SLOT_QUADS);
+  expect(xenos_display_cpu_needed(&d, 0) == 0, "lazy: the first fill drawn by the CPU", 0, 0);
+  drawFill(&d, 5, 5, 10, 10, 0xff506070u, XC_SLOT_QUADS);
+  expect(xenos_display_cpu_needed(&d, 1) == 0, "lazy: the second fill drawn by the CPU", 0, 0);
+  expect(xenos_display_flush(&d, &why) == XD_SHOWN_GPU && why == XD_WHY_OK, "lazy: the GPU shown", why, 0);
+  expect(paintCalls == 0 && d.counts.cpuDeferred == 2 && d.counts.gpuOnly == 1 && d.counts.compared == 0 && d.counts.cpuCatchUps == 0,
+         "lazy: counts when all is understood", paintCalls, d.counts.compared);
+  expect(screenMemory[(10 + 1) * ROW + 10 + 1] == 0xff203040u && screenMemory[(10 + 6) * ROW + 10 + 6] == 0xff506070u, "lazy: the screen", 0, 0);
+  /* the next update is behind again */
+  expect(xenos_display_attach(&d, 1) == XD_TAKEN && xenos_display_stock(&d, 2) && d.cpuBehind == 1, "lazy: behind at the next attach", d.cpuBehind, 0);
+  xenos_display_end(&d);
+  /* the GPU refuses: the CPU picture is painted from the layers at the flush and shown */
+  lazyStart(&d, XD_SHOW);
+  drawFill(&d, 1, 1, 10, 10, 0xff203040u, XC_SLOT_QUADS);
+  xenos_display_cpu_needed(&d, 0);
+  drawFill(&d, 5, 5, 10, 10, 0xff506070u, XC_SLOT_QUADS);
+  xenos_display_cpu_needed(&d, 1);
+  gpuAnswer = XD_GPU_REFUSED;
+  expect(xenos_display_flush(&d, &why) == XD_SHOWN_SOFTWARE && why == XD_WHY_GPU_REFUSED, "lazy: refused GPU, software shown", why, 0);
+  expect(paintCalls == 1 && paintCount == 2 && d.counts.cpuCatchUps == 1, "lazy: one catch-up with both layers", paintCalls, paintCount);
+  expect(screenMemory[(10 + 1) * ROW + 10 + 1] == 0xff203040u && screenMemory[(10 + 6) * ROW + 10 + 6] == 0xff506070u, "lazy: the caught-up picture", 0, 0);
+  gpuAnswer = XD_GPU_OK;
+  xenos_display_end(&d);
+  /* a drawing the GPU part does not understand: the CPU picture is brought up to date with the layers before that call */
+  lazyStart(&d, XD_SHOW);
+  drawFill(&d, 1, 1, 10, 10, 0xff203040u, XC_SLOT_QUADS);
+  xenos_display_cpu_needed(&d, 0);
+  had = d.layerCount;
+  drawFill(&d, 5, 5, 10, 10, 0xff506070u, XC_SLOT_QUADS);    /* one call with two quads: the second is not understood */
+  drawFill(&d, 7, 7, 4, 4, 0xff112233u, 3);
+  expect(d.compose.reason != XC_OK, "lazy: slot 3 not understood", d.compose.reason, 0);
+  expect(xenos_display_cpu_needed(&d, had) == 1, "lazy: the CPU must draw that call", 0, 0);
+  expect(paintCalls == 1 && paintCount == 1 && d.cpuBehind == 0, "lazy: caught up with the layers before the call only", paintCalls, paintCount);
+  expect(d.picture[1 * d.width + 1] == 0xff203040u && d.picture[5 * d.width + 5] != 0xff506070u, "lazy: the call's own layer left to the CPU path", 0, 0);
+  softwareLast(&d, had);                 /* the CPU path draws the call (here: what the stand-in does) */
+  expect(xenos_display_cpu_needed(&d, d.layerCount) == 1 && paintCalls == 1, "lazy: later drawings drawn by the CPU, no second catch-up", paintCalls, 0);
+  expect(xenos_display_flush(&d, &why) == XD_SHOWN_SOFTWARE && why == XD_WHY_COMPOSE && paintCalls == 1, "lazy: software shown after it", why, paintCalls);
+  xenos_display_end(&d);
+  /* check mode is never lazy: the CPU path draws everything and the GPU is compared with it */
+  lazyStart(&d, XD_CHECK);
+  expect(d.cpuBehind == 0, "lazy: not in check mode", d.cpuBehind, 0);
+  drawFill(&d, 1, 1, 10, 10, 0xff203040u, XC_SLOT_QUADS);
+  expect(xenos_display_cpu_needed(&d, 0) == 1, "lazy: check mode draws", 0, 0);
+  software(&d);
+  expect(xenos_display_flush(&d, &why) == XD_SHOWN_SOFTWARE && d.counts.compared == 100 && paintCalls == 0 && d.counts.gpuOnly == 0, "lazy: check mode compares", d.counts.compared, paintCalls);
+  xenos_display_end(&d);
+  /* a catch-up that fails gives the update up: nothing shown, nothing more taken */
+  lazyStart(&d, XD_SHOW);
+  drawFill(&d, 1, 1, 10, 10, 0xff203040u, XC_SLOT_QUADS);
+  xenos_display_cpu_needed(&d, 0);
+  paintFail = 1;
+  gpuAnswer = XD_GPU_REFUSED;            /* refused, not lost: a lost GPU latches, which would refuse the next attach anyway */
+  expect(xenos_display_flush(&d, &why) == XD_SHOWN_NOTHING && why == XD_WHY_GAVE_UP && d.givenUp, "lazy: a failed catch-up", why, d.givenUp);
+  expect(screenMemory[(10 + 1) * ROW + 10 + 1] != 0xff203040u, "lazy: nothing written after a failed catch-up", 0, 0);
+  expect(xenos_display_attach(&d, 1) == XD_GAVE_UP, "lazy: nothing taken after it", 0, 0);
+  gpuAnswer = XD_GPU_OK;
+  paintFail = 0;
+  xenos_display_end(&d);
+  /* no painter: never lazy */
+  xenos_display_init(&d, &hooks, XD_SHOW, 10, 10000);
+  d.deferCpu = 1;
+  expect(xenos_display_attach(&d, 1) == XD_TAKEN && d.cpuBehind == 0, "lazy: not without a painter", d.cpuBehind, 0);
+  xenos_display_end(&d);
+}
+
 int main(int argc, char **argv) {
   attachReasons();
   whole(argc > 1 ? (unsigned)atoi(argv[1]) : 4000);
   rest();
   liveScanout();
+  lazy();
   printf("test-display: %s (%u checks, %u failures)\n", failures ? "FAIL" : "PASS", checks, failures);
   return failures != 0;
 }
