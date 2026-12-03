@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """What WindowServer's GLD for GPU alone did in one run of ws-g3.sh (GPU plan step 4.3, g3a to g3d).
 
-  g3-log.py [--require-comparison|--g3c|--g3d SCENE_STEPS SCENE_DIR] MODE GLD_LOG... DISPLAY_LOG
+  g3-log.py [--require-comparison|--g3c|--g3d SCENE_STEPS SCENE_DIR|--g3d-lazy CAP SCENE_STEPS SCENE_DIR] MODE GLD_LOG... DISPLAY_LOG
   g3-log.py --selftest
 Facts, one line each, "<- not as MODE must leave it" where one fails; exit 0 if all hold:
   the GLD log is WindowServer's; CoreGraphics' format request answered (a format that fits, result 0) and 32 MB reported;
@@ -11,6 +11,8 @@ Facts, one line each, "<- not as MODE must leave it" where one fails; exit 0 if 
   wrong pixels for every GPU comparison; --g3c: exactly 20 accepted and shown, with at least one GPU presentation and
   no differences beyond tolerance in any GPU comparison; --g3d: unlimited count, 4,400-pixel cap, all accepted updates
   shown and timed, at least one GPU presentation, no differences beyond tolerance, and all tiny scene updates accepted.
+  --g3d-lazy CAP (h4, the lazy CPU path): as --g3d with a CAP-pixel cap; an update the GPU shows has no CPU picture to compare
+  with, so instead of a covered pixel compared it must have a GPU path time, no CPU path time and no catch-up.
 """
 import os, re, sys
 from pathlib import Path
@@ -40,7 +42,9 @@ G3D_PIXELS = 4400
 SHAPE = r'^display: attach .*?: ([^;]+); shape \d+: \((-?\d+), (-?\d+)\) (\d+) x (\d+),'
 
 
-def facts(mode, gld_texts, display_text, require_comparison=False, g3c=False, g3d=False):
+def facts(mode, gld_texts, display_text, require_comparison=False, g3c=False, g3d=False, lazy_cap=None):
+    cap = lazy_cap if lazy_cap is not None else G3D_PIXELS
+    if lazy_cap is not None: g3d = True
     bounded = mode == 'check' or g3c
     show = g3c or g3d
     out = []
@@ -79,7 +83,7 @@ def facts(mode, gld_texts, display_text, require_comparison=False, g3c=False, g3
     if bounded:
         limits_ok = limits_ok and tuple(map(int, m.group(2, 3))) == (BOUNDED_UPDATES, BOUNDED_PIXELS)
     if g3d:
-        limits_ok = limits_ok and tuple(map(int, m.group(2, 3))) == (UNLIMITED_UPDATES, G3D_PIXELS)
+        limits_ok = limits_ok and tuple(map(int, m.group(2, 3))) == (UNLIMITED_UPDATES, cap)
         fact('GLD log stayed within its recording budget', not reached_log_limit)
     fact('limits taken: %s' % (m.group(0)[len('display: limits: '):] if m else 'no such line'), limits_ok)
     taken = len(re.findall(r'^display: attach .*: taken;', display_text, re.M))
@@ -98,8 +102,8 @@ def facts(mode, gld_texts, display_text, require_comparison=False, g3c=False, g3
     fact('display: %d taken, %d refused (%s), %d given up' % (taken, len(refused), ', '.join(reasons), given), ok)
     if g3d:
         areas = [int(w) * int(h) for reason, _, _, w, h in re.findall(SHAPE, display_text, re.M) if reason == 'taken']
-        fact('largest accepted shape: %d pixels (cap %d)' % (max(areas, default=0), G3D_PIXELS),
-             len(areas) == taken and all(0 < area <= G3D_PIXELS for area in areas))
+        fact('largest accepted shape: %d pixels (cap %d)' % (max(areas, default=0), cap),
+             len(areas) == taken and all(0 < area <= cap for area in areas))
         fact('oversize or off-screen updates use the stock path',
              set(refused) <= {'too many pixels', 'no shape', 'off the screen'})
         timings = [(int(n), float(ms)) for n, ms in re.findall(
@@ -131,7 +135,18 @@ def facts(mode, gld_texts, display_text, require_comparison=False, g3c=False, g3
         fact('GPU comparisons: %d updates, %d pixels, %d wrong, %d outside' %
              (len(comparisons), sum(c[1] for c in comparisons), sum(c[2] for c in comparisons), sum(c[3] for c in comparisons)),
              [c[0] for c in comparisons] == checked and all(c[2:] == (0, 0) for c in comparisons))
-        if require_comparison or show:
+        if lazy_cap is not None:
+            gpu_times = {int(k): (float(ms), int(px), bool(up)) for k, ms, px, up in re.findall(
+                r'^display: update (\d+): GPU path (\d+\.\d+) ms for (\d+) pixels(, CPU caught up)?$', display_text, re.M)}
+            cpu_times = {int(k): float(ms) for k, ms in re.findall(r'^display: update (\d+): CPU path (\d+\.\d+) ms$', display_text, re.M)}
+            gpu_updates = [int(n) for n, result, why in updates if result == 'GPU shown' and why == 'ok']
+            lazy_ok = all(k in gpu_times and not gpu_times[k][2] and cpu_times.get(k, -1) == 0.0 for k in gpu_updates)
+            ms = sorted(gpu_times[k][0] for k in gpu_updates if k in gpu_times)
+            p95 = ms[(95 * len(ms) + 99) // 100 - 1] if ms else 0
+            fact('lazy CPU path: %d updates shown by the GPU, each with a GPU time and no CPU work (GPU path p95 %.1f ms, max %.1f ms)'
+                 % (len(gpu_updates), p95, max(ms, default=0)), gpu_updates and lazy_ok)
+            fact('no comparison pixels in lazy show mode (there is no CPU picture)', all(c[1] == 0 for c in comparisons))
+        elif require_comparison or show:
             fact('at least one covered pixel %s' % ('shown from the GPU' if show else 'compared on the GPU'),
                  any(c[1] > 0 for c in comparisons))
     return out
@@ -165,6 +180,13 @@ def main(argv):
     require_comparison = argv[:1] == ['--require-comparison']
     g3c = argv[:1] == ['--g3c']
     g3d = argv[:1] == ['--g3d']
+    lazy_cap = None
+    if argv[:1] == ['--g3d-lazy']:
+        if len(argv) < 7 or not argv[1].isdigit():
+            print(__doc__); return 2
+        lazy_cap = int(argv[1])
+        argv = ['--g3d'] + argv[2:]
+        g3d = True
     if g3d:
         if len(argv) < 6:
             print(__doc__); return 2
@@ -180,7 +202,7 @@ def main(argv):
         print('g3c and g3d need show mode'); return 2
     gld = [open(p).read() for p in argv[1:-1]]
     display = open(argv[-1]).read() if os.path.exists(argv[-1]) else ''
-    f = facts(argv[0], gld, display, require_comparison=require_comparison, g3c=g3c, g3d=g3d)
+    f = facts(argv[0], gld, display, require_comparison=require_comparison, g3c=g3c, g3d=g3d, lazy_cap=lazy_cap)
     if g3d:
         raw_log = Path(argv[-1]).read_bytes()
         content = []
@@ -284,6 +306,22 @@ def selftest():
     ]
     for name, gld, display, want in g3d_cases:
         cases.append(('g3d, ' + name, 'show', gld, display, want, False, False, True))
+    # h4: the lazy CPU path with a 16,000-pixel cap; the GPU-shown update 1 has a GPU time, no CPU time, nothing compared
+    lazy = (desktop.replace('4400 pixels', '16000 pixels').replace('display: comparison 1: 200 pixels', 'display: comparison 1: 0 pixels')
+            .replace('display: update 1: CPU path 12.0 ms\n', 'display: update 1: CPU path 0.0 ms\ndisplay: update 1: GPU path 3.0 ms for 1920 pixels\n'))
+    lazy_cases = [
+        ('as it must be', desktop_gld, lazy, True),
+        ('an update of 10,000 pixels', desktop_gld, lazy.replace('48 x 40', '100 x 100', 1), True),
+        ('accepted over the cap', desktop_gld, lazy.replace('48 x 40', '130 x 130', 1), False),
+        ('the old cap in the limits', desktop_gld, lazy.replace('16000 pixels', '4400 pixels'), False),
+        ('pixels compared in lazy show mode', desktop_gld, lazy.replace('display: comparison 1: 0 pixels', 'display: comparison 1: 200 pixels'), False),
+        ('CPU work for a GPU-shown update', desktop_gld, lazy.replace('update 1: CPU path 0.0 ms', 'update 1: CPU path 12.0 ms'), False),
+        ('no GPU time for a GPU-shown update', desktop_gld, lazy.replace('display: update 1: GPU path 3.0 ms for 1920 pixels\n', ''), False),
+        ('a catch-up on a GPU-shown update', desktop_gld, lazy.replace('for 1920 pixels\n', 'for 1920 pixels, CPU caught up\n'), False),
+        ('given up', desktop_gld, lazy + 'display: given up: unsupported drawing\n', False),
+    ]
+    for name, gld, display, want in lazy_cases:
+        cases.append(('h4 lazy, ' + name, 'show', gld, display, want, False, False, True, 16000))
     failures = 0
     for name, mode, gld, display, want, *options in cases:
         result = facts(mode, [gld], display, *options)
