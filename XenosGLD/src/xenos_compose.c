@@ -9,6 +9,12 @@ enum { GL_ONE_ = 1, GL_SRC_ALPHA_ = 0x302, GL_INV_SRC_ALPHA_ = 0x303, GL_GREATER
        GL_SMOOTH_ = 0x1d01, GL_FLAT_ = 0x1d00, GL_FILL_ = 0x1b02, GL_MODULATE_ = 0x2100,
        GL_RGB8_ = 0x8051, GL_RGBA8_ = 0x8058, GL_BGRA_ = 0x80e1, GL_8888_REV_ = 0x8367, GL_ALPHA_ = 0x1906, GL_UNSIGNED_BYTE_ = 0x1401 };
 static const double kTolerance = 0.02;                   /* GLEngine moves edges by about 0.002 pixels */
+/* h8b: the Dock draws its tiles a few hundredths off whole pixels (h8: 0.022, 0.030). An edge less than half a pixel from a
+   whole position covers the same pixel centres, so for a fill any such offset gives GL's pixels. For a copy the texel sampled
+   at a pixel centre moves by the offsets of position and texture coordinate together (at most 2 x 1/16 here, plus the rounding
+   of the span, together well under half a texel), which leaves nearest filtering on the same texel; linear filtering would
+   blend in the neighbour, so a linear copy keeps kTolerance. */
+static const double kNearTolerance = 1.0 / 16;
 
 const char *xenos_compose_name(XenosComposeReason reason) {
   static const char *names[XC_REASONS] = {
@@ -25,13 +31,16 @@ void xenos_compose_begin(XenosCompose *c, uint32_t width, uint32_t height) {
   c->height = height;
 }
 
-/* A float that must be a whole number; 0 if it is not or is out of range. */
-static int whole(double value, int32_t *out) {
+/* A float that must be a whole number within tolerance; 0 if it is not or is out of range. *offset (if given) grows to the
+   largest distance seen. */
+static int wholeWithin(double value, double tolerance, int32_t *out, double *offset) {
   const double nearest = floor(value + 0.5);
-  if (!(fabs(value - nearest) <= kTolerance) || nearest < -100000 || nearest > 100000) return 0;
+  if (!(fabs(value - nearest) <= tolerance) || nearest < -100000 || nearest > 100000) return 0;
   *out = (int32_t)nearest;
+  if (offset && fabs(value - nearest) > *offset) *offset = fabs(value - nearest);
   return 1;
 }
+static int whole(double value, int32_t *out) { return wholeWithin(value, kTolerance, out, NULL); }
 
 static int level(float value, uint32_t *out) {           /* a colour value that is a multiple of 1/255 */
   int32_t n;
@@ -71,12 +80,14 @@ static XenosComposeReason decide(XenosCompose *c, uint32_t slot, const XenosGLDV
   int32_t x[4], y[4], x0, x1, y0, y1, sx0 = 0, sy0 = 0, i;
   int blended, textured, mode = XC_REPLACE;
   uint32_t color[4], k;
+  double offset = 0;                       /* the largest distance of a corner or texture coordinate from a whole number */
   if (slot != XC_SLOT_QUADS && slot != XC_SLOT_POLYGON && slot != XC_SLOT_POINTERS) return XC_SLOT;
   if (count != 4) return XC_VERTICES;
   if ((reason = tests(s)) != XC_OK) return reason;
   for (i = 0; i < 4; i++) {
     if (!(fabs((double)v[i].w - 1) < 1e-4)) return XC_W;
-    if (!whole(v[i].x, &x[i]) || !whole((double)c->height - v[i].y, &y[i])) return XC_PIXELS;
+    if (!wholeWithin(v[i].x, kNearTolerance, &x[i], &offset) || !wholeWithin((double)c->height - v[i].y, kNearTolerance, &y[i], &offset))
+      return XC_PIXELS;
   }
   /* A rectangle, with its corners in order around it. */
   x0 = x[0] < x[2] ? x[0] : x[2];
@@ -123,10 +134,13 @@ static XenosComposeReason decide(XenosCompose *c, uint32_t slot, const XenosGLDV
     if (t->width == 0 || t->height == 0 || t->width > 8192 || t->height > 8192 || t->row < t->width || t->row > 8192 || t->picture == 0)
       return XC_TEXTURE_SIZE;
     /* One texel per pixel, the same way round: texture minus window position is the same at every corner. */
-    if (!whole(v[0].s, &s0) || !whole(v[0].t, &t0)) return XC_TEXTURE_COORDINATES;
+    if (!wholeWithin(v[0].s, kNearTolerance, &s0, &offset) || !wholeWithin(v[0].t, kNearTolerance, &t0, &offset)) return XC_TEXTURE_COORDINATES;
     for (i = 1; i < 4; i++) {
-      if (!whole(v[i].s, &sa) || !whole(v[i].t, &ta) || sa - x[i] != s0 - x[0] || ta - y[i] != t0 - y[0]) return XC_TEXTURE_COORDINATES;
+      if (!wholeWithin(v[i].s, kNearTolerance, &sa, &offset) || !wholeWithin(v[i].t, kNearTolerance, &ta, &offset) ||
+          sa - x[i] != s0 - x[0] || ta - y[i] != t0 - y[0]) return XC_TEXTURE_COORDINATES;
     }
+    /* near-whole is enough only with nearest filtering (see kNearTolerance) */
+    if (offset > kTolerance && (t->minFilter != GL_NEAREST_ || t->magFilter != GL_NEAREST_)) return XC_PIXELS;
     sx0 = s0 - x[0];
     sy0 = t0 - y[0];
     layer.fade = 255 - color[3];

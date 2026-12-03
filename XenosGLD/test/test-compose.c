@@ -93,11 +93,12 @@ static void makeDraw(Draw *d) {
 /* As GL: every pixel whose centre is inside the corners; texel by the interpolated coordinate. */
 static void glDraw(const Draw *d) {
   double minX = 1e9, maxX = -1e9, minY = 1e9, maxY = -1e9;
-  int low = 0, i;
+  int low = 0, high = 0, i;
   for (i = 0; i < 4; i++) {
     minX = fmin(minX, d->v[i].x); maxX = fmax(maxX, d->v[i].x);
     minY = fmin(minY, d->v[i].y); maxY = fmax(maxY, d->v[i].y);
     if (d->v[i].x < d->v[low].x + 0.5 && d->v[i].y < d->v[low].y + 0.5) low = i;       /* the corner with the smallest x and y */
+    if (d->v[i].x > d->v[high].x - 0.5 && d->v[i].y > d->v[high].y - 0.5) high = i;    /* and the opposite one */
   }
   for (int py = 0; py < H; py++)
     for (int px = 0; px < W; px++) {
@@ -108,7 +109,10 @@ static void glDraw(const Draw *d) {
       if (d->s.scissorOn && (wx < d->s.scissorX || wx >= d->s.scissorX + d->s.scissorW || wy < d->s.scissorY || wy >= d->s.scissorY + d->s.scissorH)) continue;
       for (i = 0; i < 4; i++) src[i] = d->v[0].color[i];
       if (d->textured) {
-        const int s = (int)floor(d->v[low].s + (wx - d->v[low].x)), t = (int)floor(d->v[low].t - (wy - d->v[low].y));
+        /* the coordinate interpolated between opposite corners, as GL does for a rectangle (h8b: corners off whole pixels) */
+        const double ds = (double)d->v[high].s - d->v[low].s, dx = (double)d->v[high].x - d->v[low].x;
+        const double dt = (double)d->v[high].t - d->v[low].t, dy = (double)d->v[high].y - d->v[low].y;
+        const int s = (int)floor(d->v[low].s + (wx - d->v[low].x) * ds / dx), t = (int)floor(d->v[low].t + (wy - d->v[low].y) * dt / dy);
         const uint32_t texel = texels[t * ROW + s];
         const double m[4] = { (texel >> 16 & 255) / 255.0, (texel >> 8 & 255) / 255.0, (texel & 255) / 255.0, (texel >> 24) / 255.0 };
         for (i = 0; i < 4; i++) src[i] *= m[i];
@@ -199,6 +203,69 @@ static void exact(void) {
     for (unsigned i = 0; i < W * H; i++) if ((gl[i] ^ mine[i]) & 0xffffff) worst++;
     expect(worst == 0, "an opaque layer is not exact", n, worst);
   }
+}
+
+/* h8b: corners and texture coordinates up to 1/16 off whole numbers (each edge and each coordinate on its own, as the Dock's
+   tiles are), with nearest filtering: accepted, and the opaque picture exactly GL's. Beyond 1/16, or with linear filtering
+   beyond 0.02: refused. */
+static void nearWhole(void) {
+  unsigned n, accepted = 0, refusedFar = 0, refusedLinear = 0, acceptedLinearSmall = 0;
+  for (n = 0; n < 1500; n++) {
+    XenosCompose c;
+    Draw d;
+    unsigned worst = 0, i;
+    double off[8];
+    const int far = n % 5 == 4, linear = n % 7 == 6;
+    for (i = 0; i < ROW * TH; i++) texels[i] = 0xff000000u | (rnd(1 << 12) << 12 | rnd(1 << 12));
+    for (i = 0; i < W * H; i++) gl[i] = mine[i] = rnd(1 << 24);
+    makeDraw(&d);
+    d.s.blendOn = 0;
+    if (d.textured) {
+      for (i = 0; i < 4; i++) for (int k = 0; k < 4; k++) d.v[i].color[k] = 1;
+      d.t.minFilter = d.t.magFilter = linear ? 0x2601 : 0x2600;
+    }
+    /* left, right, bottom, top edges; s at left and right, t at bottom and top: each its own offset */
+    for (i = 0; i < 8; i++) off[i] = ((double)rnd(2001) - 1000) / 1000 * (1.0 / 16 - 0.0005);
+    if (far) off[rnd(d.textured ? 8 : 4)] = rnd(2) ? 0.07 : -0.07;
+    if (linear && !far) { for (i = 0; i < 8; i++) off[i] *= 0.3; off[0] = 0.03; }        /* one edge past 0.02 */
+    {
+      float lx = 1e9f, hx = -1e9f, ly = 1e9f, hy = -1e9f;
+      for (i = 0; i < 4; i++) { lx = fminf(lx, d.v[i].x); hx = fmaxf(hx, d.v[i].x); ly = fminf(ly, d.v[i].y); hy = fmaxf(hy, d.v[i].y); }
+      for (i = 0; i < 4; i++) {
+        const int left = d.v[i].x < lx + 0.5f, bottom = d.v[i].y < ly + 0.5f;
+        d.v[i].x = (float)(floor(d.v[i].x + 0.5) + off[left ? 0 : 1]);
+        d.v[i].y = (float)(floor(d.v[i].y + 0.5) + off[bottom ? 2 : 3]);
+        d.v[i].s = (float)(floor(d.v[i].s + 0.5) + off[left ? 4 : 5]);
+        d.v[i].t = (float)(floor(d.v[i].t + 0.5) + off[bottom ? 6 : 7]);
+      }
+      (void)hx; (void)hy;
+    }
+    xenos_compose_begin(&c, W, H);
+    {
+      const XenosComposeReason r = xenos_compose_draw(&c, d.slot, d.v, 4, &d.s, d.textured ? &d.t : NULL);
+      if (r == XC_TEXTURE_SIZE) continue;                                     /* rare: the visible part left the texture */
+      if (far) { refusedFar += r != XC_OK; expect(r == XC_PIXELS || r == XC_TEXTURE_COORDINATES, "near-whole: 0.07 off refused", n, r); continue; }
+      if (linear && d.textured) { refusedLinear += r != XC_OK; expect(r == XC_PIXELS, "near-whole: a linear copy 0.03 off refused", n, r); continue; }
+      expect(r == XC_OK, "near-whole: up to 1/16 off accepted", n, r);
+      if (r != XC_OK) continue;
+    }
+    accepted++;
+    glDraw(&d);
+    layersDraw(&c);
+    for (i = 0; i < W * H; i++) if ((gl[i] ^ mine[i]) & 0xffffff) worst++;
+    expect(worst == 0, "near-whole: an opaque layer is not exact", n, worst);
+  }
+  /* a linear copy only 0.015 off: still accepted, as before h8b */
+  for (n = 0; n < 50; n++) {
+    XenosCompose c;
+    Draw d;
+    do makeDraw(&d); while (!d.textured);
+    d.t.minFilter = d.t.magFilter = 0x2601;
+    for (int i = 0; i < 4; i++) d.v[i].x = (float)(floor(d.v[i].x + 0.5) + 0.015);
+    xenos_compose_begin(&c, W, H);
+    { const XenosComposeReason r = xenos_compose_draw(&c, d.slot, d.v, 4, &d.s, &d.t); if (r != XC_TEXTURE_SIZE) { acceptedLinearSmall += r == XC_OK; expect(r == XC_OK, "near-whole: a linear copy 0.015 off accepted", n, r); } }
+  }
+  expect(accepted > 800 && refusedFar > 200 && refusedLinear > 50 && acceptedLinearSmall > 30, "near-whole: too few of each", accepted, refusedFar);
 }
 
 static void refusals(void) {
@@ -358,6 +425,7 @@ int main(int argc, char **argv) {
   xenos_2d_allow_fade = 1;
   refusals();
   exact();
+  nearWhole();
   alphaTests();
   for (n = 0; n < seeds; n++) { state32 = n * 2654435761u + 5; update(n); }
   expect(compared * 2 > seeds, "too few updates compared", compared, seeds);

@@ -93,6 +93,9 @@ gcc $sdk -std=c99 -O2 -I "$src/src" -I "$1/libxenos" -I "$1/XenosGPU/src" -o "$o
 "$out/t/test-cpu-draw" 1000
 gcc $sdk -std=c99 -Wall -Wextra -O2 -I "$src/src" -o "$out/t/test-gld-cpu" "$src/test/test-gld-cpu.c" "$src/src/xenos_gld_cpu.c" "$src/src/xenos_gld_state.c" "$src/src/xenos_cpu_draw.c"
 "$out/t/test-gld-cpu"
+# g1c's compose decision against GL's own pixel loop, with h8b's near-whole positions.
+gcc $sdk -std=c99 -Wall -O2 -I "$src/src" -I "$1/libxenos" -I "$1/XenosGPU/src" -o "$out/t/test-compose" "$src/test/test-compose.c" "$src/src/xenos_compose.c" "$check"/xenos_2d.o "$check"/xenos_2d_probe.o "$check"/xenos_cmd.o "$check"/xenos_state.o "$check"/xenos_shader.o "$check"/xenos_vertex_tests.o "$check"/xenos_edram.o "$check"/XenosCommandCheck.o
+"$out/t/test-compose" 1000
 # h6: the tile-order read, and xenos_gpu_exec with a stand-in client whose every batch goes through the real address check.
 gcc $sdk -std=c99 -Wall -Wextra -O2 -I "$src/src" -I "$1/libxenos" -I "$1/XenosGPU/src" -o "$out/t/test-tile-read" "$src/test/test-tile-read.c" "$src/src/xenos_tile_read.c" "$check"/xenos_2d.o "$check"/xenos_2d_probe.o "$check"/xenos_cmd.o "$check"/xenos_state.o "$check"/xenos_shader.o "$check"/xenos_vertex_tests.o "$check"/xenos_edram.o "$check"/XenosCommandCheck.o
 "$out/t/test-tile-read"
