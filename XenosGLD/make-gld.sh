@@ -49,6 +49,10 @@ $cc -I "$1/libxenos" -I "$1/XenosGPU/src" -framework IOKit -framework CoreFounda
   "$check"/xenos_shader.o "$check"/xenos_vertex_tests.o "$check"/xenos_edram.o "$check"/xenos_client.o "$check"/XenosCommandCheck.o
 "$out/g4-readback" --selftest
 "$out/g4-readback" --cached-selftest
+# C2 part c2b: the GPU's filtering of stretched copies against the model and GLRendererFloat (run on the Xbox: --gpu DIR).
+$cc -std=gnu99 -Wall -I "$1/libxenos" -I "$1/XenosGPU/src" -framework IOKit -framework CoreFoundation -framework OpenGL -o "$out/c2b-filter" \
+  "$1/tools/gpu/c2b-filter.c" "$check"/xenos_2d.o "$check"/xenos_2d_probe.o "$check"/xenos_cmd.o "$check"/xenos_state.o \
+  "$check"/xenos_shader.o "$check"/xenos_vertex_tests.o "$check"/xenos_edram.o "$check"/xenos_client.o "$check"/XenosCommandCheck.o
 
 # The looking build (g2a): a surface drawable is answered with memory of its own.
 $cc -DXENOS_GLD_DRAW -DXENOS_GLD_DISPLAY -DXENOS_GLD_STOCK=\"$float\" -c -o "$out/alog.o" "$src/src/xenos_gld_log.c"
