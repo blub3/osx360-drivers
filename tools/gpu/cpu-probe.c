@@ -7,6 +7,7 @@
  *   cpu-probe compare UPDATES SEED    r3c: every pixel within its limit (see below)
  *   (compare: exit 3 when our attach is refused, after a summary of the updates before it)
  *   CPU_PROBE_LARGE: a 1024 x 768 screen and updates up to 512 x 512 (h7, the times of large updates)
+ *   CPU_PROBE_NEAR: nearest layers with edges and texture coordinates up to 1/16 off whole numbers (h8b)
  *   cpu-probe refuse KIND             r3d: KIND decal, pixels, program (a fragment program bound and on): the update is given
  *                                     up, the next attach refused
  * The limit of a pixel: 0 under an opaque nearest 1:1 layer; 1 under an opaque scaled, filtered or several-unit layer; each
@@ -188,6 +189,19 @@ static int update(CGLContextObj ours, CGLContextObj reference, unsigned n, const
   unsigned here = 0;
   int bx0 = 1 << 30, by0 = 1 << 30, bx1 = -1, by1 = -1;
   for (k = 0; k < layers; k++) makeLayer(&list[k], w, h, k == 0);
+  /* CPU_PROBE_NEAR (h8b): nearest-filtered layers not otherwise off the grid get each edge and each texture coordinate up to
+     1/16 off its whole number, as the Dock's tiles are; GL's picture must stay the whole-number one */
+  for (k = 1; getenv("CPU_PROBE_NEAR") && k < layers; k++) {
+    Layer *l = &list[k];
+    float e[4];
+    if (l->linear || l->fraction || l->scaled) continue;
+    for (j = 0; j < 4; j++) e[j] = ((float)pick(2001) - 1000.0f) / 1000.0f * (1.0f / 16 - 0.001f);
+    l->x += e[0]; l->w += e[1] - e[0];
+    l->y += e[2]; l->h += e[3] - e[2];
+    l->s += ((float)pick(2001) - 1000.0f) / 1000.0f * (1.0f / 16 - 0.001f);
+    l->u += ((float)pick(2001) - 1000.0f) / 1000.0f * (1.0f / 16 - 0.001f);
+    l->sw = l->w; l->sh = l->h;        /* still one texel per pixel */
+  }
   if (getenv("CPU_PROBE_NUDGE")) for (k = 0; k < layers; k++) list[k].nudge = 0.25f;   /* diagnosis: unit 1 off the texel edges everywhere */
   /* for diagnosis: one feature after another turned off in the layers of the shown update (after all the random picks) */
   for (k = 1; off && k < layers; k++) {
