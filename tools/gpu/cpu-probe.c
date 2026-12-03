@@ -28,6 +28,7 @@
 enum { SW = 300, SH = 200, TEXTURES = 3, MAXW = 150, MAXH = 110 };
 static uint32_t screen[SW * SH], ref[MAXW * MAXH], own[MAXW * MAXH], below[MAXW * MAXH];
 static uint32_t random32;
+static unsigned beyondRGB, worstRGB;       /* the same counted on red, green and blue only (the screen has no use for alpha) */
 static GLuint texture[2][TEXTURES];
 static uint32_t *image[TEXTURES];
 static const int sizes[TEXTURES][3] = {{120, 90, 120}, {64, 64, 64}, {100, 50, 128}};
@@ -256,6 +257,12 @@ static int update(CGLContextObj ours, CGLContextObj reference, unsigned n, const
       limit = layerLimit(l, limit);
     }
     for (c = 0; c < 32; c += 8) { int v = (int)(a >> c & 255) - (int)(b >> c & 255); if (v < 0) v = -v; if ((unsigned)v > d) d = (unsigned)v; }
+    {
+      unsigned rgb = 0;
+      for (c = 0; c < 24; c += 8) { int v = (int)(a >> c & 255) - (int)(b >> c & 255); if (v < 0) v = -v; if ((unsigned)v > rgb) rgb = (unsigned)v; }
+      if (rgb > worstRGB) worstRGB = rgb;
+      if (rgb > limit) { if (beyondRGB < 10) printf("update %u (%d,%d) in RGB: ours 0x%08x reference 0x%08x, limit %u\n", n, px, py, a, b, limit); beyondRGB++; }
+    }
     (*compared)++;
     if (d > *worst) *worst = d;
     if (shown && d > limit) {
@@ -310,6 +317,7 @@ int main(int argc, char **argv) {
       if (r) return 1;
     }
     printf("%u updates, %lu pixels compared, %u beyond their limit, worst difference %u, GL errors %u\n", updates, compared, beyond, worst, errors);
+    printf("red, green and blue only: %u beyond their limit, worst difference %u\n", beyondRGB, worstRGB);
     printf("%s\n", beyond || errors ? "NOT AS EXPECTED" : "AS EXPECTED");
     CGLSetCurrentContext(NULL); CGLDestroyContext(ours); CGLDestroyContext(reference);
     return beyond || errors;
