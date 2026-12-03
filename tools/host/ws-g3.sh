@@ -27,6 +27,7 @@
 # status, regression suite and heap checks. Stops at the first failure.
 # Last lines: RESULT lines (what was seen), then VERDICT (whether what this script checks went as it must).
 set -u
+export LC_ALL=C          # numbers with a point everywhere (h4's first try: this computer's LC_NUMERIC=de_DE made mawk compare "8.8" with 60 as text)
 S="-o IgnoreUnknown=UseKeychain -o BatchMode=yes -o ConnectTimeout=10"
 HERE=$(cd "$(dirname "$0")/../.." && pwd)
 DRY=0; G3D=0; LAZY_CAP=""; SMALL_SCENE=""; LIVE_ARM=""; LIVE_MD5=""
