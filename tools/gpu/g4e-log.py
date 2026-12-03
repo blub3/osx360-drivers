@@ -27,6 +27,10 @@ def check(pid, display, kernel):
                          display, "48 × 40 attempt")
     fence, shown_surface, shown_shape = one(r"^display: live scanout armed fence (\d+) for surface (\d+), shape (\d+)$",
                                             display, "WindowServer flip request")
+    after_request = display.partition("display: live scanout armed fence ")[2]
+    later_attaches = re.findall(r"^display: attach .*?: ([^;\n]+);", after_request, re.MULTILINE)
+    if not later_attaches or any(reason != "mode" for reason in later_attaches):
+        raise ValueError("expected later attaches to fall back to WindowServer software")
     arm_pid = one(r"XenosGPU: live compositor scanout armed for PID (\d+)$", kernel, "PID grant")
     seed_pid, seed = one(r"XenosGPU: live compositor scanout seeded for PID (\d+), fence (\d+)$", kernel, "desktop seed")
     shown_fence, line = one(r"XenosGPU: live compositor scanout test shown: fence (\d+), address 0x0f800000, line (\d+)$",

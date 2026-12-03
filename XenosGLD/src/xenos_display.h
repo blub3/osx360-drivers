@@ -59,6 +59,7 @@ typedef struct {
   XenosDisplayHooks hooks;
   /* G4e, one selected update. Return -1 if the shape changed, otherwise keep the software backing. */
   int (*liveScanout)(void *context, uint32_t id, const XenosShape *shape, const XenosDisplayLayer *layer);
+  int liveAttempted;
   XenosDisplayMode mode;
   uint32_t limitUpdates, limitPixels;      /* 0 updates: nothing is taken */
   uint32_t done;                           /* updates flushed */

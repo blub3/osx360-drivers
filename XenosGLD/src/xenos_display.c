@@ -72,7 +72,7 @@ static XenosAttachReason decideAttach(XenosDisplay *d, uint32_t id) {
   const XenosScreen *screen;
   const XenosRect *b = &d->shape.bounds;
   uint64_t pixels;
-  if (d->mode == XD_REFUSE) return XD_MODE;
+  if (d->mode == XD_REFUSE || d->liveAttempted) return XD_MODE;
   if (d->latched) return XD_LATCHED;
   if (d->givenUp) return XD_GAVE_UP;
   if (d->done >= d->limitUpdates && (d->mode != XD_SHOW || d->limitUpdates != XD_UNLIMITED_UPDATES)) return XD_LIMIT;
@@ -224,6 +224,8 @@ static XenosShown decideFlush(XenosDisplay *d, XenosShownWhy *why, const uint32_
   if (d->compose.reason != XC_OK || d->tooBig) { *why = XD_WHY_COMPOSE; *show = d->picture; return XD_SHOWN_SOFTWARE; }
   if (d->layerCount == 0) { *why = XD_WHY_OK; *show = d->picture; return XD_SHOWN_SOFTWARE; }    /* nothing visible was drawn */
   if (d->mode == XD_SHOW && d->liveScanout && xenos_display_live_candidate(&now, d->layers, d->layerCount)) {
+    /* Return later updates to WindowServer's software compositor. A move can omit the window border from its GL layers. */
+    d->liveAttempted = 1;
     if (d->liveScanout(d->hooks.context, d->id, &now, d->layers) < 0) {
       *why = XD_WHY_CHANGED;
       return XD_SHOWN_NOTHING;

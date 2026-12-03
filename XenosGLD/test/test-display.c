@@ -527,9 +527,10 @@ static void liveScanout(void) {
     XenosDisplay d;
     XenosShownWhy why = XD_WHY_OK;
     const unsigned offset = XD_LIVE_Y * Width + XD_LIVE_X;
+    const int attempted = i == 0 || i == 2;
     setShape(XD_LIVE_X, XD_LIVE_Y, XD_LIVE_W, XD_LIVE_H, 5);
     if (i == 1) shapeNow.rect[0].w--;   /* a covered edge */
-    xenos_display_init(&d, &hooks, i == 3 ? XD_CHECK : XD_SHOW, 1, 4400);
+    xenos_display_init(&d, &hooks, i == 3 ? XD_CHECK : XD_SHOW, 10, 4400);
     d.liveScanout = liveHook;
     expect(xenos_display_attach(&d, 1) == XD_TAKEN, "accepted live test shape", i, 0);
     d.drew = d.layerCount = 1;
@@ -544,8 +545,10 @@ static void liveScanout(void) {
     liveResult = i == 2 ? -1 : 0;
     expect(xenos_display_flush(&d, &why) == (i == 2 ? XD_SHOWN_NOTHING : XD_SHOWN_SOFTWARE),
            "normal backing only for current shape", i, why);
-    expect(liveCalls == (i == 0 || i == 2) && gpuCalls == (i == 1 || i == 3), "live scanout routing", liveCalls, gpuCalls);
+    expect(liveCalls == attempted && gpuCalls == !attempted, "live scanout routing", liveCalls, gpuCalls);
     expect(pixels[offset] == (i == 2 ? 0 : 0xffc04020u) && pixels[offset - 1] == 0, "backing pixel or stale shape", i, 0);
+    setShape(XD_LIVE_X - 1, XD_LIVE_Y - 1, XD_LIVE_W + 10, XD_LIVE_H + 2, 6);
+    expect(xenos_display_attach(&d, 1) == (attempted ? XD_MODE : XD_TAKEN), "move falls back only after a live attempt", i, 0);
     xenos_display_end(&d);
   }
   theScreen = saved;

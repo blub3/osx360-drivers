@@ -179,11 +179,8 @@ static int gpuHook(void *c, const XenosDisplayLayer *layers, uint32_t count, con
 
 #ifdef XENOS_GLD_LIVE_SCANOUT
 static int liveScanoutHook(void *context, uint32_t id, const XenosShape *shape, const XenosDisplayLayer *layer) {
-  static int attempted;
   XenosShape current;
   uint32_t fence;
-  if (attempted) return 0;
-  attempted = 1;
   SAY("display: live scanout attempt surface %u, shape %u, (%d,%d) %d x %d\n", id, shape->sequence,
       shape->bounds.x, shape->bounds.y, shape->bounds.w, shape->bounds.h);
   if (xenos_gpu_exec_live_prepare(layer, &fence) != XD_GPU_OK) {
