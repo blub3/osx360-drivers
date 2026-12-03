@@ -50,6 +50,14 @@ IOMemoryDescriptor *XenosGPU::fenceMemory(void) {
   return _fenceDesc;
 }
 
+UInt32 XenosGPU::recordFence(void) {
+  UInt32 sequence = ++_fenceSubmitted;
+  ringPacket3(CP_MEM_WRITE, 2);
+  ring((UInt32)_fencePhys | kFenceSwap8In32);
+  ring(sequence);
+  return sequence;
+}
+
 IOReturn XenosGPU::fenceAction(OSObject *owner, void *sequence, void *, void *, void *) {
   XenosGPU *self = (XenosGPU *)owner;
   if (self->_gpuLost) {
@@ -58,12 +66,8 @@ IOReturn XenosGPU::fenceAction(OSObject *owner, void *sequence, void *, void *, 
   if (!self->_presenting || self->_fence == NULL) {
     return kIOReturnNotReady;
   }
-  UInt32 seq = ++self->_fenceSubmitted;
-  self->ringPacket3(CP_MEM_WRITE, 2);
-  self->ring((UInt32)self->_fencePhys | kFenceSwap8In32);
-  self->ring(seq);
+  *(UInt32 *)sequence = self->recordFence();
   self->submit();
-  *(UInt32 *)sequence = seq;
   return kIOReturnSuccess;
 }
 

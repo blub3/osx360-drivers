@@ -142,6 +142,7 @@ private:
   volatile UInt32           _lastInterruptStatus;
   volatile UInt32           _lastInterruptRbbm;
   static IOReturn fenceAction(OSObject *owner, void *sequence, void *, void *, void *);
+  UInt32 recordFence(void);
   static IOReturn stopPresentingAction(OSObject *owner, void *, void *, void *, void *);
   static bool interruptFilter(OSObject *owner, IOFilterInterruptEventSource *source);
   static void interruptHandler(OSObject *owner, IOInterruptEventSource *source, int count);
@@ -203,14 +204,17 @@ private:
 
   // Page flips, off by default: the second buffer is the top 8 MiB of the GPU heap.
   UInt32                    _flipBuffer;
-  bool                      _flipOn, _flipFrameReady, _flipNeedActive, _flipTargetDirty;
+  bool                      _flipOn, _flipFrameReady, _flipNeedActive, _flipTargetDirty, _flipTiledTest;
   UInt32                    _flipFront, _flipLast;
   UInt32                    _flips, _flipLate, _flipRetries, _flipFailed, _flipLine;
+  UInt32                    _tiledTestFence;
   UInt32 flipAddress(UInt32 index);
   bool flipScanoutAt(UInt32 address);
   bool flipDuringVBlank(UInt32 address, bool *failed);
   UInt32 flipPollUS(void);
   void presentFlip(IOTimerEventSource *sender);
+  bool tiledTestMode(void);
+  void presentTiledTest(IOTimerEventSource *sender);
   void flipOff(const char *why);
   static IOReturn flipAction(OSObject *owner, void *enable, void *seconds, void *, void *);
   void restoreDisplay(const char *why);
@@ -253,13 +257,15 @@ private:
   bool runMarker(const char *phase);
   void initMicroEngine(void);
   void initDisplayState(void);
+  void setPresentTexture(IOPhysicalAddress address, UInt32 width, UInt32 height, bool smooth);
+  void recordTiledTest(void);
   const char *startCommandProcessor(void);
   IOReturn startGPU(void);
   bool claimBoot(void);
 
   // XenosGPU.cpp
   void present(IOTimerEventSource *sender);
-  void emitPresent(void);
+  void recordPresent(void);
   IOReturn callPlatform(const char *function);
 };
 

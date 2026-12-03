@@ -12,8 +12,10 @@
  *   xenos-gpu hang confirm               step 1.5 test: hang the command processor, then wait for the fence
  *                                        behind it. The GPU is lost until the next boot (CPU refresh).
  *   xenos-gpu status                     running or lost after a hang, frames, completed fence (any user)
- *   xenos-gpu flip on SECONDS | off | stats | rate
+ *   xenos-gpu flip on SECONDS | off | stats | rate | tiled-test
  *                                        step 1.6: page flips at VBlank; rate counts them over 10 s
+ *                                        G4c: show the GPU's tiled test frame for three seconds (opt-in)
+ *   xenos-gpu --tiled-test-selftest      check the pattern without connecting to a driver
  *   xenos-gpu display                    the display registers D1GRPH 0x6100-0x614C and D1MODE 0x6520-0x65EC
  *   xenos-gpu display-test <control> <surface> <pitch> <seconds> [swap]
  *                                        step 1.6: point the display at a framebuffer (hex control and surface);
@@ -41,6 +43,7 @@
 #include <unistd.h>
 #include "XenosGPUDebugProtocol.h"
 #include "XenosGPUProtocol.h"
+#include "XenosTiledTestPattern.h"
 
 static io_connect_t gConnection;
 
@@ -460,7 +463,76 @@ static int flip_stats(unsigned s[6]) {
                                        &s[4], &s[5]) == KERN_SUCCESS;
 }
 
+static int tiled_test_selftest(void) {
+  static const uint32_t colors[] = {0xffff0000u, 0xff00ff00u, 0xff0000ffu, 0xffffffffu, 0xffffff00u};
+  static const unsigned expected[] = {240, 256, 256, 256, 16};
+  unsigned counts[5] = {0}, x, y, i;
+  for (y = 0; y < kXenosTiledPatternHeight; y++) {
+    for (x = 0; x < kXenosTiledPatternWidth; x++) {
+      uint32_t pixel = xenos_tiled_test_pixel(x, y);
+      for (i = 0; i < 5 && pixel != colors[i]; i++) {}
+      if (i == 5) {
+        fprintf(stderr, "tiled-test pattern selftest FAIL (unexpected color at %u,%u)\n", x, y);
+        return 1;
+      }
+      counts[i]++;
+    }
+  }
+  if (memcmp(counts, expected, sizeof counts) || xenos_tiled_test_pixel(0, 0) != colors[0] ||
+      xenos_tiled_test_pixel(63, 0) != colors[1] || xenos_tiled_test_pixel(0, 15) != colors[2] ||
+      xenos_tiled_test_pixel(63, 15) != colors[3] || xenos_tiled_test_pixel(4, 2) != colors[4]) {
+    fprintf(stderr, "tiled-test pattern selftest FAIL\n");
+    return 1;
+  }
+  printf("tiled-test pattern selftest PASS (64x16, quadrants and yellow marker)\n");
+  return 0;
+}
+
+static int cmd_tiled_test(void) {
+  enum { DisplayBase = 0x2840, SurfaceBase = 0x6110 };
+  unsigned before, scaler, surface, stats[6] = {0}, poll;
+  int shown = 0;
+  if (!read_reg(SurfaceBase, &before) || !read_reg(DisplayBase, &scaler) || before != scaler) {
+    fprintf(stderr, "tiled-test: cannot verify the initial scanout address\n");
+    return 1;
+  }
+  printf("Look for red/green above blue/white, with a yellow marker inside red.\n");
+  fflush(stdout);
+  double started = now();
+  kern_return_t result = IOConnectMethodScalarIScalarO(gConnection, kXenosGPUDebugFlip, 3, 0, kXenosGPUFlipMagic,
+                                                       kXenosGPUFlipTiledTest, kXenosGPUTiledTestSeconds);
+  if (result != KERN_SUCCESS) {
+    fprintf(stderr, "tiled-test request failed: 0x%08x\n", result);
+    return 1;
+  }
+  for (poll = 0; poll < 80; poll++) {
+    usleep(50000);
+    if (!flip_stats(stats) || !stats[0]) break;
+    if (!shown && stats[1] == 1) {
+      if (!read_reg(SurfaceBase, &surface) || !read_reg(DisplayBase, &scaler)) break;
+      if (surface == kXenosGPUTiledTestScanout && scaler == surface) {
+        printf("tiled-test: both registers selected 0x%08x at scanline %u\n", surface, stats[5]);
+        shown = 1;
+      }
+    }
+  }
+  if (stats[0]) {
+    IOConnectMethodScalarIScalarO(gConnection, kXenosGPUDebugFlip, 3, 0, kXenosGPUFlipMagic, kXenosGPUFlipOff, 0);
+    fprintf(stderr, "tiled-test: ended early or timed out while active\n");
+    return 1;
+  }
+  const double elapsed = now() - started;
+  if (!read_reg(SurfaceBase, &surface) || !read_reg(DisplayBase, &scaler) || surface != before || scaler != before ||
+      !shown || stats[1] != 1 || stats[2] != 0 || stats[4] != 0 || elapsed < 2.5 || elapsed > 4.5) {
+    fprintf(stderr, "tiled-test FAIL (observed %d, flips %u, late %u, failed %u)\n", shown, stats[1], stats[2], stats[4]);
+    return 1;
+  }
+  printf("tiled-test PASS (one VBlank flip, %.2f s, both desktop addresses restored to 0x%08x)\n", elapsed, before);
+  return 0;
+}
+
 static int cmd_flip(int argc, char **argv) {
+  if (argc == 3 && !strcmp(argv[2], "tiled-test")) return cmd_tiled_test();
   unsigned a[6], b[6];
   if (!flip_stats(a)) return 1;
   if (argc > 2 && !strcmp(argv[2], "rate")) {
@@ -515,6 +587,7 @@ int main(int argc, char **argv) {
     fprintf(stderr, "usage: %s read|regs|write|fence|stats|vblank|irq|mem|status|hang ...\n", argv[0]);
     return 2;
   }
+  if (argc == 2 && !strcmp(argv[1], "--tiled-test-selftest")) return tiled_test_selftest();
   if (!strcmp(argv[1], "mem")) return cmd_mem(argc, argv);
   if (!strcmp(argv[1], "status")) return cmd_status();
   if (!strcmp(argv[1], "hang") && (argc < 3 || strcmp(argv[2], "confirm"))) {

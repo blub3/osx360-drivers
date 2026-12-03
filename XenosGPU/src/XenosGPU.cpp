@@ -75,7 +75,8 @@ bool XenosGPU::start(IOService *provider) {
   _displayChanged = _displaySecond = false;
   _savedControl = _savedSurface = _savedPitch = _savedSwap = 0;
   _flipBuffer = _flipFront = _flipLast = 0;
-  _flipOn = _flipFrameReady = _flipNeedActive = _flipTargetDirty = false;
+  _flipOn = _flipFrameReady = _flipNeedActive = _flipTargetDirty = _flipTiledTest = false;
+  _tiledTestFence = 0;
   _flips = _flipLate = _flipRetries = _flipFailed = _flipLine = 0;
   _lastReadPtr = 0xFFFFFFFF;
   _stillSince = 0;
@@ -306,7 +307,7 @@ void XenosGPU::declareHang(UInt32 stillMS) {
 //
 // One frame: draw the linear framebuffer into EDRAM, then resolve it into the tiled scanout buffer.
 //
-void XenosGPU::emitPresent(void) {
+void XenosGPU::recordPresent(void) {
   ringConstant(REG_A2XX_RB_MODECONTROL, A2XX_RB_MODECONTROL_EDRAM_MODE(COLOR_DEPTH));
   ringPacket3(CP_DRAW_INDX, 2);
   ring(0x00000000);
@@ -315,7 +316,6 @@ void XenosGPU::emitPresent(void) {
   ringPacket3(CP_DRAW_INDX, 2);
   ring(0x00000000);
   ring((3 << 16) | drawInitiator(DI_PT_RECTLIST, DI_SRC_SEL_AUTO_INDEX, INDEX_SIZE_IGN, IGNORE_VISIBILITY));
-  submit();
 }
 
 void XenosGPU::present(IOTimerEventSource *sender) {
@@ -323,15 +323,26 @@ void XenosGPU::present(IOTimerEventSource *sender) {
     return;
   }
   if (_flipOn) {
-    presentFlip(sender);
-    return;
+    if (!_flipTiledTest) {
+      presentFlip(sender);
+      return;
+    }
+    if (_flipFront == 0) {
+      presentTiledTest(sender);
+      return;
+    }
+    if (!tiledTestMode() || !flipScanoutAt(_flipBuffer)) {
+      flipOff("tiled scanout state changed");
+    }
+    // Keep resolving the live desktop into its original off-screen buffer during the test.
   }
   if (ringDrained()) {
     if (_flipTargetDirty) {
       ringConstant(REG_A2XX_RB_COPY_DEST_BASE, _scanoutPhys);
       _flipTargetDirty = false;
     }
-    emitPresent();
+    recordPresent();
+    submit();
     _frames++;
     if ((_frames & 31) == 0) {
       reapZombies();

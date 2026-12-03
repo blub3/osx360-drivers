@@ -9,6 +9,7 @@
 //
 
 #include "XenosGPU.hpp"
+#include "XenosTiledTestPattern.h"
 #include "../../XenonCoreGraphics/src/XenosFirmware.hpp"
 #include <IOKit/IOPlatformExpert.h>
 #include <IOKit/IODeviceMemory.h>
@@ -95,6 +96,7 @@ static const UInt32 kHeapMarker    = 0x8000;
 static const UInt32 kHeapTexCoords = 0x9000;
 static const UInt32 kHeapQuad      = 0xA000;
 static const UInt32 kHeapFence     = 0xB000;
+static const UInt32 kHeapTiledInput = 0xC000;
 static const UInt32 kHeapUsed      = 0x10000;
 
 static void copyWords(volatile UInt8 *dst, const void *src, UInt32 length) {
@@ -326,6 +328,42 @@ void XenosGPU::initMicroEngine(void) {
   ring(0x00000000);
 }
 
+void XenosGPU::setPresentTexture(IOPhysicalAddress address, UInt32 width, UInt32 height, bool smooth) {
+  const sq_tex_filter filter = smooth ? SQ_TEX_FILTER_BILINEAR : SQ_TEX_FILTER_POINT;
+  ringPacket3(CP_SET_CONSTANT, 7);
+  ring(0x00010000);
+  ring(A2XX_SQ_TEX_0_PITCH(ALIGN(width, 32)) | A2XX_SQ_TEX_0_CLAMP_X(SQ_TEX_WRAP) |
+       A2XX_SQ_TEX_0_CLAMP_Y(SQ_TEX_WRAP));
+  ring(address | FMT_8_8_8_8);
+  ring(A2XX_SQ_TEX_2_HEIGHT(height - 1) | A2XX_SQ_TEX_2_WIDTH(width - 1));
+  ring(A2XX_SQ_TEX_3_SWIZ_X(SQ_TEX_Y) | A2XX_SQ_TEX_3_SWIZ_Y(SQ_TEX_Z) | A2XX_SQ_TEX_3_SWIZ_Z(SQ_TEX_W) |
+       A2XX_SQ_TEX_3_SWIZ_W(SQ_TEX_X) | A2XX_SQ_TEX_3_XY_MAG_FILTER(filter) | A2XX_SQ_TEX_3_XY_MIN_FILTER(filter));
+  ring(0);
+  ring(0x00000200);
+}
+
+void XenosGPU::recordTiledTest(void) {
+  volatile uint32_t *pixels = (volatile uint32_t *)(_heapMap->getVirtualAddress() + kHeapTiledInput);
+  for (UInt32 y = 0; y < kXenosTiledPatternHeight; y++) {
+    for (UInt32 x = 0; x < kXenosTiledPatternWidth; x++) {
+      pixels[y * kXenosTiledPatternWidth + x] = xenos_tiled_test_pixel(x, y);
+    }
+  }
+  asm volatile("sync" ::: "memory");
+
+  const UInt16 waitUntil = 0x05C8;
+  const UInt32 wait3DIdleClean = 1 << 17;
+  ringPacket0(waitUntil, 1);
+  ring(wait3DIdleClean);
+  setPresentTexture(_ringPhys + kHeapTiledInput, kXenosTiledPatternWidth, kXenosTiledPatternHeight, false);
+  ringConstant(REG_A2XX_RB_COPY_DEST_BASE, _flipBuffer);
+  recordPresent();
+  ringPacket0(waitUntil, 1);
+  ring(wait3DIdleClean);
+  setPresentTexture(_linearPhys, _width, _height, true);
+  ringConstant(REG_A2XX_RB_COPY_DEST_BASE, _scanoutPhys);
+}
+
 //
 // Display state: draw the linear framebuffer as a texture over the whole EDRAM surface, then
 // resolve (convert and tile) into the scanout buffer. Same state as XenosController::initFramebuffer.
@@ -420,18 +458,7 @@ void XenosGPU::initDisplayState(void) {
   ring(0);
   ring(0);
 
-  // Texture 0: the linear framebuffer, bilinear.
-  ringPacket3(CP_SET_CONSTANT, 7);
-  ring(0x00010000);
-  ring(A2XX_SQ_TEX_0_PITCH(ALIGN(_width, 32)) | A2XX_SQ_TEX_0_CLAMP_X(SQ_TEX_WRAP) |
-       A2XX_SQ_TEX_0_CLAMP_Y(SQ_TEX_WRAP));
-  ring(_linearPhys | FMT_8_8_8_8);
-  ring(A2XX_SQ_TEX_2_HEIGHT(_height - 1) | A2XX_SQ_TEX_2_WIDTH(_width - 1));
-  ring(A2XX_SQ_TEX_3_SWIZ_X(SQ_TEX_Y) | A2XX_SQ_TEX_3_SWIZ_Y(SQ_TEX_Z) | A2XX_SQ_TEX_3_SWIZ_Z(SQ_TEX_W) |
-       A2XX_SQ_TEX_3_SWIZ_W(SQ_TEX_X) | A2XX_SQ_TEX_3_XY_MAG_FILTER(SQ_TEX_FILTER_BILINEAR) |
-       A2XX_SQ_TEX_3_XY_MIN_FILTER(SQ_TEX_FILTER_BILINEAR));
-  ring(0);
-  ring(0x00000200);
+  setPresentTexture(_linearPhys, _width, _height, true);
 
   // Resolve target: the tiled scanout buffer, with format conversion.
   ringPacket3(CP_SET_CONSTANT, 5);
