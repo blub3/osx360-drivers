@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """What WindowServer's GLD for GPU alone did in one run of ws-g3.sh (GPU plan step 4.3, g3a to g3d).
 
-  g3-log.py [--require-comparison|--g3c|--g3d SCENE_STEPS SCENE_DIR|--g3d-lazy CAP SCENE_STEPS SCENE_DIR] MODE GLD_LOG... DISPLAY_LOG
+  g3-log.py [--require-comparison|--g3c|--g3d SCENE_STEPS SCENE_DIR|--g3d-lazy CAP SCENE_STEPS SCENE_DIR|--g3d-cached CAP SCENE_STEPS SCENE_DIR] MODE GLD_LOG... DISPLAY_LOG
   g3-log.py --selftest
 Facts, one line each, "<- not as MODE must leave it" where one fails; exit 0 if all hold:
   the GLD log is WindowServer's; CoreGraphics' format request answered (a format that fits, result 0) and 32 MB reported;
@@ -13,6 +13,9 @@ Facts, one line each, "<- not as MODE must leave it" where one fails; exit 0 if 
   shown and timed, at least one GPU presentation, no differences beyond tolerance, and all tiny scene updates accepted.
   --g3d-lazy CAP (h4, the lazy CPU path): as --g3d with a CAP-pixel cap; an update the GPU shows has no CPU picture to compare
   with, so instead of a covered pixel compared it must have a GPU path time, no CPU path time and no catch-up.
+  --g3d-cached CAP (h8): as --g3d-lazy, and every update the GPU shows must have been read through the cached target
+  ("(cached)"); the slow-CPU latch may fire (then no update may be taken after it, its refusals are allowed, and the tiny
+  scene's attaches are written down instead of required).
 """
 import os, re, sys
 from pathlib import Path
@@ -42,7 +45,16 @@ G3D_PIXELS = 4400
 SHAPE = r'^display: attach .*?: ([^;]+); shape \d+: \((-?\d+), (-?\d+)\) (\d+) x (\d+),'
 
 
-def facts(mode, gld_texts, display_text, require_comparison=False, g3c=False, g3d=False, lazy_cap=None):
+SLOW = 'the CPU path was too slow before'
+LATCH = r'^display: update (\d+): CPU work (\d+\.\d+) ms, over \d+ ms: no more updates taken \(slow-CPU latch\)$'
+
+
+def latched_at(display_text):
+    m = re.search(LATCH, display_text, re.M)
+    return (int(m.group(1)), float(m.group(2)), m.start()) if m else None
+
+
+def facts(mode, gld_texts, display_text, require_comparison=False, g3c=False, g3d=False, lazy_cap=None, cached=False):
     cap = lazy_cap if lazy_cap is not None else G3D_PIXELS
     if lazy_cap is not None: g3d = True
     bounded = mode == 'check' or g3c
@@ -104,8 +116,17 @@ def facts(mode, gld_texts, display_text, require_comparison=False, g3c=False, g3
         areas = [int(w) * int(h) for reason, _, _, w, h in re.findall(SHAPE, display_text, re.M) if reason == 'taken']
         fact('largest accepted shape: %d pixels (cap %d)' % (max(areas, default=0), cap),
              len(areas) == taken and all(0 < area <= cap for area in areas))
+        allowed = {'too many pixels', 'no shape', 'off the screen'} | ({SLOW} if cached else set())
         fact('oversize or off-screen updates use the stock path',
-             set(refused) <= {'too many pixels', 'no shape', 'off the screen'})
+             set(refused) <= allowed)
+        if cached:
+            latch = latched_at(display_text)
+            if latch is None:
+                fact('slow-CPU latch: did not fire', True)
+            else:
+                later = re.findall(r'^display: attach .*: taken;', display_text[latch[2]:], re.M)
+                fact('slow-CPU latch: fired after update %d (CPU work %.1f ms); updates taken after it: %d' % (latch[0], latch[1], len(later)),
+                     latch[1] > 100.0 and not later)
         timings = [(int(n), float(ms)) for n, ms in re.findall(
             r'^display: update (\d+): CPU path (\d+\.\d+) ms$', display_text, re.M)]
         times = sorted(ms for _, ms in timings)
@@ -136,11 +157,15 @@ def facts(mode, gld_texts, display_text, require_comparison=False, g3c=False, g3
              (len(comparisons), sum(c[1] for c in comparisons), sum(c[2] for c in comparisons), sum(c[3] for c in comparisons)),
              [c[0] for c in comparisons] == checked and all(c[2:] == (0, 0) for c in comparisons))
         if lazy_cap is not None:
-            gpu_times = {int(k): (float(ms), int(px), bool(up)) for k, ms, px, up in re.findall(
-                r'^display: update (\d+): GPU path (\d+\.\d+) ms for (\d+) pixels(?: \(cached\))?(, CPU caught up)?$', display_text, re.M)}
+            gpu_times = {int(k): (float(ms), int(px), bool(up), bool(c)) for k, ms, px, c, up in re.findall(
+                r'^display: update (\d+): GPU path (\d+\.\d+) ms for (\d+) pixels( \(cached\))?(, CPU caught up)?$', display_text, re.M)}
             cpu_times = {int(k): float(ms) for k, ms in re.findall(r'^display: update (\d+): CPU path (\d+\.\d+) ms$', display_text, re.M)}
             gpu_updates = [int(n) for n, result, why in updates if result == 'GPU shown' and why == 'ok']
             lazy_ok = all(k in gpu_times and not gpu_times[k][2] and cpu_times.get(k, -1) == 0.0 for k in gpu_updates)
+            if cached:
+                fact('every update the GPU showed was read through the cached target (%d of %d)'
+                     % (sum(1 for k in gpu_updates if k in gpu_times and gpu_times[k][3]), len(gpu_updates)),
+                     gpu_updates and all(k in gpu_times and gpu_times[k][3] for k in gpu_updates))
             ms = sorted(gpu_times[k][0] for k in gpu_updates if k in gpu_times)
             p95 = ms[(95 * len(ms) + 99) // 100 - 1] if ms else 0
             fact('lazy CPU path: %d updates shown by the GPU, each with a GPU time and no CPU work (GPU path p95 %.1f ms, max %.1f ms)'
@@ -181,6 +206,9 @@ def main(argv):
     g3c = argv[:1] == ['--g3c']
     g3d = argv[:1] == ['--g3d']
     lazy_cap = None
+    cached = argv[:1] == ['--g3d-cached']
+    if cached:
+        argv = ['--g3d-lazy'] + argv[1:]
     if argv[:1] == ['--g3d-lazy']:
         if len(argv) < 7 or not argv[1].isdigit():
             print(__doc__); return 2
@@ -202,14 +230,18 @@ def main(argv):
         print('g3c and g3d need show mode'); return 2
     gld = [open(p).read() for p in argv[1:-1]]
     display = open(argv[-1]).read() if os.path.exists(argv[-1]) else ''
-    f = facts(argv[0], gld, display, require_comparison=require_comparison, g3c=g3c, g3d=g3d, lazy_cap=lazy_cap)
+    f = facts(argv[0], gld, display, require_comparison=require_comparison, g3c=g3c, g3d=g3d, lazy_cap=lazy_cap, cached=cached)
     if g3d:
         raw_log = Path(argv[-1]).read_bytes()
         content = []
         for i in range(4):
             with (scene_dir / ('step%d' % i)).open('rb') as frame:
                 content.append(tuple(map(int, frame.readline().split()[4:])))
-        f += scene_facts(raw_log, steps.read_text(), content)
+        scene = scene_facts(raw_log, steps.read_text(), content)
+        if cached and latched_at(display) is not None:
+            # h8: after the latch WindowServer draws the scene itself; its attaches are written down, not required
+            scene = [(text + ' (latched: written down only)', True) for text, _ in scene]
+        f += scene
     for text, ok in f: print(text + ('' if ok else '   <- not as %s must leave it' % argv[0]))
     good = all(ok for _, ok in f)
     print(('as ' if good else 'NOT as ') + '%s must leave it' % argv[0])
@@ -320,9 +352,23 @@ def selftest():
         ('a catch-up on a GPU-shown update', desktop_gld, lazy.replace('for 1920 pixels\n', 'for 1920 pixels, CPU caught up\n'), False),
         ('given up', desktop_gld, lazy + 'display: given up: unsupported drawing\n', False),
         ('the cached path marked (h6)', desktop_gld, lazy.replace('for 1920 pixels\n', 'for 1920 pixels (cached)\n'), True),
+        ('a slow-CPU refusal (not allowed in h4)', desktop_gld, lazy + 'display: refused: the CPU path was too slow before\n', False),
     ]
     for name, gld, display, want in lazy_cases:
         cases.append(('h4 lazy, ' + name, 'show', gld, display, want, False, False, True, 16000))
+    # h8: cached target required, the slow-CPU latch allowed
+    cached = lazy.replace('16000 pixels', '262144 pixels').replace('for 1920 pixels\n', 'for 1920 pixels (cached)\n')
+    latch = 'display: update 24: CPU work 150.0 ms, over 100 ms: no more updates taken (slow-CPU latch)\ndisplay: refused: the CPU path was too slow before\n'
+    cached_cases = [
+        ('as it must be', desktop_gld, cached, True),
+        ('a GPU-shown update not cached', desktop_gld, cached.replace('for 1920 pixels (cached)', 'for 1920 pixels'), False),
+        ('the latch fired at the end', desktop_gld, cached + latch, True),
+        ('a slow-CPU refusal (allowed in h8)', desktop_gld, cached + 'display: refused: the CPU path was too slow before\n', True),
+        ('an update taken after the latch', desktop_gld, cached + latch + 'display: attach (0, 0, 1), screen 0x0: taken; shape 99: (300, 540) 48 x 40, 1 rectangles, options 0x5\n', False),
+        ('a latch under its limit', desktop_gld, cached + latch.replace('150.0 ms', '50.0 ms'), False),
+    ]
+    for name, gld, display, want in cached_cases:
+        cases.append(('h8 cached, ' + name, 'show', gld, display, want, False, False, True, 262144, True))
     failures = 0
     for name, mode, gld, display, want, *options in cases:
         result = facts(mode, [gld], display, *options)

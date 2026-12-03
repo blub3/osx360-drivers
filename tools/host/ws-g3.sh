@@ -9,6 +9,8 @@
 #     --g3d        five minutes of desktop use, then the tiny scene from --small-scene, with limits "show 2147483647 4400 1"
 #     --lazy CAP   with --g3d (h4): the GLD with the lazy CPU path, limits "show 2147483647 CAP 1", logs judged by
 #                  g3-log.py --g3d-lazy CAP
+#     --cached     with --lazy (h8): every GPU-shown update must have been read through the cached target, and the
+#                  slow-CPU latch may fire (g3-log.py --g3d-cached CAP); needs the opt-in XenosGPU of h5 loaded
 #     --live-scanout G5_ARM ARM_MD5  G4e, one live WindowServer flip with the tiny scene and the same limits as g3d
 #     --live-pair G5_ARM ARM_MD5     G4f, two live repaints before one flip, with the same limits
 #     --live-repeat G5_ARM ARM_MD5   G4g, two checked and separately armed G4f-style frames
@@ -30,12 +32,13 @@ set -u
 export LC_ALL=C          # numbers with a point everywhere (h4's first try: this computer's LC_NUMERIC=de_DE made mawk compare "8.8" with 60 as text)
 S="-o IgnoreUnknown=UseKeychain -o BatchMode=yes -o ConnectTimeout=10"
 HERE=$(cd "$(dirname "$0")/../.." && pwd)
-DRY=0; G3D=0; LAZY_CAP=""; SMALL_SCENE=""; LIVE_ARM=""; LIVE_MD5=""
+DRY=0; G3D=0; LAZY_CAP=""; CACHED=0; SMALL_SCENE=""; LIVE_ARM=""; LIVE_MD5=""
 LIVE_SCENE=--live-scanout; LIVE_BACKGROUND=--tiny-background; LIVE_TEST=G4e; LIVE_LOG_OPTIONS=(); LIVE_REPEAT=0
 while [[ ${1:-} == --* ]]; do
   case "$1" in
     --dry) DRY=1; shift ;;
     --g3d) G3D=1; shift ;;
+    --cached) CACHED=1; shift ;;
     --lazy) LAZY_CAP=${2:?pixel cap required}; [[ "$LAZY_CAP" =~ ^[1-9][0-9]*$ ]] || { echo "--lazy needs a pixel cap"; exit 2; }; shift 2 ;;
     --live-scanout|--live-pair|--live-repeat)
       [ -z "$LIVE_ARM" ] || { echo "specify one live scene"; exit 2; }
@@ -49,7 +52,7 @@ while [[ ${1:-} == --* ]]; do
     *) echo "unknown option $1"; exit 2 ;;
   esac
 done
-USAGE="usage: ws-g3.sh [--dry] [--g3d [--lazy CAP] | {--live-scanout|--live-pair|--live-repeat} G5_ARM ARM_MD5] [--small-scene G5_PATH] GLD GLD_MD5 LIMITS KEXT_MD5 PLUGIN_DIR PLUGIN_MD5 CHECK_MD5 SCENE_MD5 RESULT_DIR [REFERENCE_DIR]"
+USAGE="usage: ws-g3.sh [--dry] [--g3d [--lazy CAP [--cached]] | {--live-scanout|--live-pair|--live-repeat} G5_ARM ARM_MD5] [--small-scene G5_PATH] GLD GLD_MD5 LIMITS KEXT_MD5 PLUGIN_DIR PLUGIN_MD5 CHECK_MD5 SCENE_MD5 RESULT_DIR [REFERENCE_DIR]"
 GLD=${1:?$USAGE}; GLDMD5=${2:?$USAGE}; LIMITS=${3:?$USAGE}; KEXT=${4:?$USAGE}; PLUGIN=${5:?$USAGE}; PLUGINMD5=${6:?$USAGE}
 CHECK=${7:?$USAGE}; SCENE=${8:?$USAGE}; OUT=${9:?$USAGE}; REFERENCE=${10:-}
 LIMITFILE=/var/tmp/xenos-gld-limit
@@ -64,6 +67,7 @@ if [ -n "$SMALL_SCENE" ]; then
   if [ "$MODE" = check ]; then comparison_option=(--require-comparison); else comparison_option=(--g3c); fi
 fi
 [ -z "$LAZY_CAP" ] || [ $G3D = 1 ] || { echo "--lazy needs --g3d"; exit 2; }
+[ $CACHED = 0 ] || [ -n "$LAZY_CAP" ] || { echo "--cached needs --lazy"; exit 2; }
 if [ -n "$LIVE_ARM" ]; then
   [ $G3D = 0 ] && [ -n "$SMALL_SCENE" ] && [ "$LIMITS" = 'show 2147483647 4400 1' ] &&
     [[ "$LIVE_MD5" =~ ^[0-9a-f]{32}$ ]] || { echo "invalid $LIVE_TEST arguments"; exit 2; }
@@ -72,7 +76,8 @@ elif [ $G3D = 1 ]; then
   [ -n "$SMALL_SCENE" ] && [ "$LIMITS" = "show 2147483647 $g3d_cap 1" ] || {
     echo "--g3d needs --small-scene and 'show 2147483647 $g3d_cap 1'"; exit 2;
   }
-  if [ -n "$LAZY_CAP" ]; then comparison_option=(--g3d-lazy "$LAZY_CAP" "$OUT/scene-steps.log" "$OUT/scene")
+  if [ -n "$LAZY_CAP" ] && [ $CACHED = 1 ]; then comparison_option=(--g3d-cached "$LAZY_CAP" "$OUT/scene-steps.log" "$OUT/scene")
+  elif [ -n "$LAZY_CAP" ]; then comparison_option=(--g3d-lazy "$LAZY_CAP" "$OUT/scene-steps.log" "$OUT/scene")
   else comparison_option=(--g3d "$OUT/scene-steps.log" "$OUT/scene"); fi
 elif [ $full_checks = 1 ]; then
   [ "$LIMITS" = "$MODE 20 32768 1" ] && [ -n "$REFERENCE" ] || { echo "$MODE mode needs '$MODE 20 32768 1' and a scene reference"; exit 2; }
