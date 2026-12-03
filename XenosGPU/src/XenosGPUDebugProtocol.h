@@ -30,6 +30,8 @@ enum {
   kXenosGPUFlipOn               = 1,          // 1 to 120 seconds
   kXenosGPUFlipTiledTest        = 2,          // XenosGPUTiledScanoutTest personality key required
   kXenosGPUTiledTestSeconds     = 3,
+  kXenosGPUTiledTestWidth       = 1920,
+  kXenosGPUTiledTestHeight      = 1080,
   kXenosGPUTiledTestScanout     = 0x0F800000  // Tested second scanout buffer on the gpudev profile
 };
 

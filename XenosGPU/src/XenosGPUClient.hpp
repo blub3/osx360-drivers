@@ -30,11 +30,13 @@ public:
   IOReturn wait(void *sequence, void *timeoutMS, void *completed, void *elapsedUS, void *, void *);
   IOReturn lastRefusal(void *reason, void *word, void *detail, void *, void *, void *);
   IOReturn status(void *lost, void *frames, void *completed, void *, void *, void *);
+  IOReturn scanoutTest(void *operation, void *fence, void *, void *, void *, void *);
 
 private:
   XenosGPU *_gpu;
   UInt32    _lastReason, _lastWord, _lastDetail;
   bool      _allowCachedReadback;
+  bool      _allowScanoutTest;
 };
 
 #endif

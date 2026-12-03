@@ -2,6 +2,8 @@
  * xenos_gpu_exec.c: see xenos_gpu_exec.h. As xenos_gld_check.c does it (GPU plan step 4.3, g1d), but for other sizes.
  */
 #include "xenos_gpu_exec.h"
+#include "XenosGPUDebugProtocol.h"
+#include "XenosGPUProtocol.h"
 #include "xenos_2d.h"
 #include "xenos_client.h"
 #include <stdio.h>
@@ -12,6 +14,7 @@ enum { kArena = 24 << 20, kCommands = 0x10000 };
 static XenosClient client;
 static XenosBuffer arena;
 static int state;                       /* 0 not tried, 1 open, 2 unusable */
+static int scanoutLeased;
 double xenos_gpu_exec_seconds[3];
 
 static double now(void) {
@@ -37,36 +40,23 @@ void xenos_gpu_exec_end(void) {
     xenos_free(&client, &arena);
     xenos_close(&client);
   }
+  scanoutLeased = 0;
   state = 2;
 }
 
-int xenos_gpu_exec(const XenosDisplayLayer *layers, uint32_t count, const uint32_t *before, uint32_t width, uint32_t height,
-                   uint32_t *out) {
-  Xenos2DSurface target;
+static int drawLayers(const XenosDisplayLayer *layers, uint32_t count, const Xenos2DSurface *target, uint32_t used,
+                       uint32_t *lastFence) {
   Xenos2DOp op;
-  Xenos2DScratch scratch;
-  volatile uint32_t *cpu;
-  uint32_t used, i, x, y, lost = 0, frames = 0, completed = 0;
-  double t0 = now(), t1;
-  if (!openOnce()) return XD_GPU_REFUSED;
-  if (xenos_status(&client, &lost, &frames, &completed) != KERN_SUCCESS || lost) return XD_GPU_LOST;
-  used = kCommands + XENOS_2D_SCRATCH;
-  i = xenos_2d_surface_init(&target, arena.gpu + used, width, height);
-  if (i == 0 || used + i > kArena) return XD_GPU_REFUSED;
-  cpu = arena.cpu + used / 4;
-  used += (i + 4095) & ~4095u;
-  for (y = 0; y < height; y++)
-    for (x = 0; x < width; x++) cpu[xenos_2d_word(&target, x, y)] = before[y * width + x];
-  scratch.gpu = arena.gpu + kCommands;
-  scratch.cpu = arena.cpu + kCommands / 4;
-  xenos_gpu_exec_seconds[0] += now() - t0;
+  const Xenos2DScratch scratch = {arena.gpu + kCommands, arena.cpu + kCommands / 4};
+  uint32_t i, x, y, completed;
+  double t0;
   for (i = 0; i < count; i++) {
     const XenosComposeLayer *l = &layers[i].layer;
     uint32_t chunk, chunks;
     memset(&op, 0, sizeof op);
     op.kind = l->kind == XC_FILL ? XENOS_2D_FILL : XENOS_2D_COPY;
     op.mode = (Xenos2DMode)l->mode;
-    op.dst = target;
+    op.dst = *target;
     op.rect.left = l->left; op.rect.top = l->top; op.rect.right = l->right; op.rect.bottom = l->bottom;
     op.color = l->color;
     op.fade = l->fade;
@@ -101,11 +91,76 @@ int xenos_gpu_exec(const XenosDisplayLayer *layers, uint32_t count, const uint32
         fprintf(stderr, "gpu: layer %u: 0x%08x\n", (unsigned)i, kr);
         return XD_GPU_LOST;
       }
+      *lastFence = sequence;
     }
   }
-  t1 = now();
+  return XD_GPU_OK;
+}
+
+int xenos_gpu_exec(const XenosDisplayLayer *layers, uint32_t count, const uint32_t *before, uint32_t width, uint32_t height,
+                   uint32_t *out) {
+  Xenos2DSurface target;
+  const uint32_t base = kCommands + XENOS_2D_SCRATCH;
+  volatile uint32_t *cpu;
+  uint32_t bytes, x, y, lost = 0, frames = 0, completed = 0, fence = 0;
+  double t0 = now();
+  int result;
+  if (!openOnce()) return XD_GPU_REFUSED;
+  if (xenos_status(&client, &lost, &frames, &completed) != KERN_SUCCESS || lost) return XD_GPU_LOST;
+  bytes = xenos_2d_surface_init(&target, arena.gpu + base, width, height);
+  if (bytes == 0 || base + bytes > kArena) return XD_GPU_REFUSED;
+  cpu = arena.cpu + base / 4;
+  for (y = 0; y < height; y++)
+    for (x = 0; x < width; x++) cpu[xenos_2d_word(&target, x, y)] = before[y * width + x];
+  xenos_gpu_exec_seconds[0] += now() - t0;
+  result = drawLayers(layers, count, &target, base + ((bytes + 4095) & ~4095u), &fence);
+  if (result != XD_GPU_OK) return result;
+  t0 = now();
   for (y = 0; y < height; y++)
     for (x = 0; x < width; x++) out[y * width + x] = cpu[xenos_2d_word(&target, x, y)];
-  xenos_gpu_exec_seconds[2] += now() - t1;
+  xenos_gpu_exec_seconds[2] += now() - t0;
   return XD_GPU_OK;
+}
+
+int xenos_gpu_exec_scanout(const XenosDisplayLayer *layers, uint32_t count, uint32_t *fence) {
+  Xenos2DSurface target;
+  uint32_t i;
+  int result;
+  kern_return_t kr;
+  *fence = 0;
+  if (!layers || count == 0 || count > XC_MAX_LAYERS || scanoutLeased) return XD_GPU_REFUSED;
+  /* The first layer initializes the whole visible surface on the GPU. */
+  const XenosComposeLayer *first = &layers[0].layer;
+  if (first->kind != XC_FILL || first->mode != XC_REPLACE || first->alphaTest || first->fade ||
+      first->left != 0 || first->top != 0 || first->right != kXenosGPUTiledTestWidth ||
+      first->bottom != kXenosGPUTiledTestHeight || (first->color >> 24) != 255) return XD_GPU_REFUSED;
+  for (i = 0; i < count; i++) {
+    const XenosComposeLayer *l = &layers[i].layer;
+    if ((unsigned)l->kind > XC_COPY || (unsigned)l->mode > XC_PREMULTIPLIED || l->right > kXenosGPUTiledTestWidth ||
+        l->bottom > kXenosGPUTiledTestHeight || l->left >= l->right || l->top >= l->bottom ||
+        (l->kind == XC_COPY && !layers[i].texels)) return XD_GPU_REFUSED;
+  }
+  if (!openOnce()) return XD_GPU_REFUSED;
+  kr = xenos_scanout_test(&client, kXenosGPUScanoutAcquire, 0);
+  if (kr != KERN_SUCCESS) {
+    fprintf(stderr, "gpu: scanout reservation failed: 0x%08x\n", kr);
+    return XD_GPU_REFUSED;
+  }
+  scanoutLeased = 1;
+  xenos_2d_surface_init(&target, kXenosGPUTiledTestScanout, kXenosGPUTiledTestWidth, kXenosGPUTiledTestHeight);
+  target.format = XENOS_2D_SCANOUT;
+  result = drawLayers(layers, count, &target, kCommands + XENOS_2D_SCRATCH, fence);
+  if (result != XD_GPU_OK) return result;
+  kr = xenos_scanout_test(&client, kXenosGPUScanoutShow, *fence);
+  if (kr != KERN_SUCCESS) {
+    fprintf(stderr, "gpu: scanout display request for fence %u failed: 0x%08x\n", *fence, kr);
+    return XD_GPU_REFUSED;
+  }
+  return XD_GPU_OK;
+}
+
+int xenos_gpu_exec_scanout_release(void) {
+  if (scanoutLeased && xenos_scanout_test(&client, kXenosGPUScanoutRelease, 0) != KERN_SUCCESS) return 0;
+  scanoutLeased = 0;
+  return 1;
 }

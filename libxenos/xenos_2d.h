@@ -22,7 +22,8 @@ typedef enum {
   XENOS_2D_ARGB,                     /* linear, 32-bit ARGB words */
   XENOS_2D_BGRA,                     /* linear, bytes B G R A */
   XENOS_2D_RGB565,                   /* linear, 16-bit words */
-  XENOS_2D_XRGB1555                  /* linear, 16-bit words, the top bit is ignored */
+  XENOS_2D_XRGB1555,                 /* linear, 16-bit words, the top bit is ignored */
+  XENOS_2D_SCANOUT                   /* tiled, with the scanout's native byte order */
 } Xenos2DFormat;
 
 /* A surface. Tiled: pitch in pixels a multiple of 32, rows up to whole blocks of 32. Linear (sources only): pitch in

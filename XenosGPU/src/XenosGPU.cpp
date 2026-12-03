@@ -77,6 +77,9 @@ bool XenosGPU::start(IOService *provider) {
   _flipBuffer = _flipFront = _flipLast = 0;
   _flipOn = _flipFrameReady = _flipNeedActive = _flipTargetDirty = _flipTiledTest = false;
   _tiledTestFence = 0;
+  _scanoutTestOwner = NULL;
+  _scanoutTestFence = 0;
+  _scanoutTestLeased = false;
   _flips = _flipLate = _flipRetries = _flipFailed = _flipLine = 0;
   _lastReadPtr = 0xFFFFFFFF;
   _stillSince = 0;
@@ -322,6 +325,7 @@ void XenosGPU::present(IOTimerEventSource *sender) {
   if (!_presenting) {
     return;
   }
+  reapScanoutTest();
   if (_flipOn) {
     if (!_flipTiledTest) {
       presentFlip(sender);

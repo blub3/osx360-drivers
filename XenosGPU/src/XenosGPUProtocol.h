@@ -40,7 +40,16 @@ enum {
   kXenosGPUWait                 = 4,   // in: sequence, timeout ms  out: completed sequence, elapsed us
   kXenosGPULastRefusal          = 5,   // out: reason, word, detail of this client's last refused batch
   kXenosGPUStatus               = 6,   // out: lost (1 after a GPU hang), frames presented, completed fence
-  kXenosGPUClientMethodCount    = 7
+  kXenosGPUScanoutTest          = 7,   // in: operation, fence (0 except for show), no outputs
+  kXenosGPUClientMethodCount    = 8
+};
+
+// G4d: an administrator client of the XenosGPUCompositorScanoutTest personality can reserve the
+// fixed second scanout buffer for checked GPU commands. It has no CPU mapping or memory handle.
+enum {
+  kXenosGPUScanoutAcquire = 0,
+  kXenosGPUScanoutShow    = 1,
+  kXenosGPUScanoutRelease = 2
 };
 
 enum {

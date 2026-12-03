@@ -236,7 +236,7 @@ IOReturn XenosGPU::displayTestAction(OSObject *owner, void *requestArg, void *, 
   if (self->_gpuLost) {
     return kIOReturnNotResponding;
   }
-  if (self->_displayChanged || self->_flipOn) {
+  if (self->_displayChanged || self->_flipOn || self->_scanoutTestLeased) {
     return kIOReturnBusy;               // one test at a time
   }
   if (self->_displayTimer == NULL || self->_mmio == NULL) {

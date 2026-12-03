@@ -12,17 +12,20 @@ OSDefineMetaClassAndStructors(XenosGPUClient, IOUserClient);
 bool XenosGPUClient::initWithTask(task_t owningTask, void *securityToken, UInt32 type, OSDictionary *properties) {
   _gpu = NULL;
   _lastReason = _lastWord = _lastDetail = 0;
-  _allowCachedReadback = clientHasPrivilege(securityToken, kIOClientPrivilegeAdministrator) == kIOReturnSuccess;
+  _allowCachedReadback = _allowScanoutTest =
+      clientHasPrivilege(securityToken, kIOClientPrivilegeAdministrator) == kIOReturnSuccess;
   return super::initWithTask(owningTask, securityToken, type, properties);
 }
 
 bool XenosGPUClient::start(IOService *provider) {
   _gpu = OSDynamicCast(XenosGPU, provider);
   _allowCachedReadback = _allowCachedReadback && _gpu != NULL && _gpu->getProperty("XenosGPUCachedReadback") == kOSBooleanTrue;
+  _allowScanoutTest = _allowScanoutTest && _gpu != NULL && _gpu->getProperty("XenosGPUCompositorScanoutTest") == kOSBooleanTrue;
   return _gpu != NULL && super::start(provider);
 }
 
 IOReturn XenosGPUClient::clientClose(void) {
+  if (_allowScanoutTest && _gpu != NULL) _gpu->closeScanoutTest(this);
   UInt32 freed = _gpu != NULL ? _gpu->freeAllMemory(this) : 0;
   if (freed != 0) {
     IOLog("XenosGPU: client closed holding %lu allocations; freed once idle and unmapped\n",
@@ -41,12 +44,18 @@ IOExternalMethod *XenosGPUClient::getTargetAndMethodForIndex(IOService **target,
     { NULL, (IOMethod)&XenosGPUClient::wait,           kIOUCScalarIScalarO, 2, 2 },
     { NULL, (IOMethod)&XenosGPUClient::lastRefusal,    kIOUCScalarIScalarO, 0, 3 },
     { NULL, (IOMethod)&XenosGPUClient::status,         kIOUCScalarIScalarO, 0, 3 },
+    { NULL, (IOMethod)&XenosGPUClient::scanoutTest,    kIOUCScalarIScalarO, 2, 0 },
   };
   if (index >= kXenosGPUClientMethodCount) {
     return NULL;
   }
   *target = this;
   return &methods[index];
+}
+
+IOReturn XenosGPUClient::scanoutTest(void *operation, void *fence, void *, void *, void *, void *) {
+  if (!_allowScanoutTest) return kIOReturnNotPermitted;
+  return _gpu->scanoutTest(this, (UInt32)(uintptr_t)operation, (UInt32)(uintptr_t)fence);
 }
 
 IOReturn XenosGPUClient::clientMemoryForType(UInt32 type, IOOptionBits *options, IOMemoryDescriptor **memory) {

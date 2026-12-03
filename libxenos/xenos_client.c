@@ -70,6 +70,10 @@ kern_return_t xenos_alloc_readback(XenosClient *client, uint32_t bytes, int cach
                   cached ? kIOMapCopybackCache : kIOMapInhibitCache, buffer);
 }
 
+kern_return_t xenos_scanout_test(XenosClient *client, uint32_t operation, uint32_t fence) {
+  return IOConnectMethodScalarIScalarO(client->connection, kXenosGPUScanoutTest, 2, 0, operation, fence);
+}
+
 kern_return_t xenos_unmap(XenosClient *client, XenosBuffer *buffer) {
   if (buffer->cpu == NULL) {
     return KERN_SUCCESS;

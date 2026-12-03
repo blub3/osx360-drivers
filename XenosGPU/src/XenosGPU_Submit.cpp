@@ -129,6 +129,12 @@ IOReturn XenosGPU::submitAction(OSObject *target, void *requestArg, void *, void
     }
   }
   IOLockUnlock(self->_heapLock);
+  if (self->_scanoutTestLeased && self->_scanoutTestOwner == request->owner && !self->_flipOn &&
+      regionCount < kXenosGPUMaxAllocations) {
+    regions[regionCount].base = self->_flipBuffer;
+    regions[regionCount].size = kXenosFramebufferLength;
+    self->_submitSlots[regionCount++] = kXenosGPUMaxAllocations;  // fixed scanout reservation, no heap slot
+  }
 
   // 2. The address check.
   XenosCheckContext context;
@@ -188,7 +194,9 @@ IOReturn XenosGPU::submitAction(OSObject *target, void *requestArg, void *, void
   IOLockLock(self->_heapLock);
   for (UInt32 i = 0; i < regionCount; i++) {
     if (self->_submitUsed[i]) {
-      self->_allocations[self->_submitSlots[i]].lastUse = sequence;
+      UInt16 slot = self->_submitSlots[i];
+      if (slot == kXenosGPUMaxAllocations) self->_scanoutTestFence = sequence;
+      else self->_allocations[slot].lastUse = sequence;
     }
   }
   IOLockUnlock(self->_heapLock);

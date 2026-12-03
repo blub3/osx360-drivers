@@ -25,6 +25,7 @@ static const UInt32 kScanlineMask       = 0x1FFF;
 static const UInt32 kEarlyBlankLines    = 12;
 static const UInt32 kApplyPolls         = 32;
 static const UInt32 kFlipTimeoutTicks   = 100 * 50000;   // 100 ms of the 50 MHz time base
+static const UInt32 kScanoutTestClose   = 3;              // internal, never accepted from the user client
 
 static inline UInt32 flipTimeBase(void) {
   UInt32 value;
@@ -146,10 +147,15 @@ void XenosGPU::presentFlip(IOTimerEventSource *sender) {
 
 //
 bool XenosGPU::tiledTestMode(void) {
-  return _width == 1920 && _height == 1080 && readReg(kRegActiveHeight) == 1080 && readReg(kRegScanoutPitch) == 1920;
+  return _width == kXenosGPUTiledTestWidth && _height == kXenosGPUTiledTestHeight &&
+         readReg(kRegActiveHeight) == kXenosGPUTiledTestHeight && readReg(kRegScanoutPitch) == kXenosGPUTiledTestWidth;
 }
 
-// Render one frame into the established second scanout buffer, then wait for its fence and VBlank.
+const char *XenosGPU::tiledTestName(void) {
+  return _scanoutTestLeased ? "compositor scanout test" : "tiled scanout test";
+}
+
+// For G4c, render the kernel pattern first. For G4d, the compositor's frame is already in the buffer.
 void XenosGPU::presentTiledTest(IOTimerEventSource *sender) {
   const char *failure = NULL;
   UInt32 delay = 1000;
@@ -168,7 +174,7 @@ void XenosGPU::presentTiledTest(IOTimerEventSource *sender) {
       if (flipDuringVBlank(_flipBuffer, &failed)) {
         if (_flipLate == 0) {
           _flipFront = 1;
-          IOLog("XenosGPU: tiled scanout test shown: fence %lu, address 0x%08lx, line %lu\n",
+          IOLog("XenosGPU: %s shown: fence %lu, address 0x%08lx, line %lu\n", tiledTestName(),
                 (unsigned long)_tiledTestFence, (unsigned long)_flipBuffer, (unsigned long)_flipLine);
           sender->setTimeoutMS(_presentMS);
           return;
@@ -212,9 +218,84 @@ void XenosGPU::flipOff(const char *why) {
   }
   _flipFront = 0;
   IOLog("XenosGPU: %s off (%s): %lu flips, %lu late, %lu failed, display at 0x%08lx/0x%08lx\n",
-        tiledTest ? "tiled scanout test" : "page flips", why,
+        tiledTest ? tiledTestName() : "page flips", why,
         (unsigned long)_flips, (unsigned long)_flipLate, (unsigned long)_flipFailed,
         (unsigned long)readReg(kRegSurface), (unsigned long)readReg(kRegDisplayBase));
+}
+
+void XenosGPU::armFlip(UInt32 seconds, bool tiledTest, UInt32 readyFence) {
+  _flips = _flipLate = _flipFailed = _flipRetries = _flipLine = 0;
+  _flipFront = 0;
+  _flipFrameReady = readyFence != 0;
+  _tiledTestFence = readyFence;
+  _flipNeedActive = true;
+  _flipLast = flipTimeBase();
+  _flipTiledTest = tiledTest;
+  _flipOn = true;
+  _displayTimer->setTimeoutMS(seconds * 1000);
+  if (tiledTest) _timer->setTimeoutUS(1);
+  IOLog("XenosGPU: %s on for %lu s, buffers 0x%08lx and 0x%08lx\n",
+        tiledTest ? tiledTestName() : "page flips", (unsigned long)seconds,
+        (unsigned long)_scanoutPhys, (unsigned long)_flipBuffer);
+}
+
+// A closed client cannot submit again. Keep the reservation until the GPU and display are both done.
+void XenosGPU::reapScanoutTest(void) {
+  if (_scanoutTestLeased && _scanoutTestOwner == NULL && !_flipOn && fenceCompleted(_scanoutTestFence) &&
+      flipScanoutAt((UInt32)_scanoutPhys)) {
+    _scanoutTestLeased = false;
+  }
+}
+
+IOReturn XenosGPU::scanoutTestAction(OSObject *owner, void *client, void *operationArg, void *fenceArg, void *) {
+  XenosGPU *self = (XenosGPU *)owner;
+  const UInt32 operation = (UInt32)(uintptr_t)operationArg, fence = (UInt32)(uintptr_t)fenceArg;
+  if (operation == kScanoutTestClose) {
+    if (self->_scanoutTestOwner == client) {
+      self->_scanoutTestOwner = NULL;
+      self->reapScanoutTest();
+    }
+    return kIOReturnSuccess;
+  }
+  if (operation != kXenosGPUScanoutAcquire && self->_scanoutTestOwner != client) return kIOReturnNotPermitted;
+  if (self->_flipOn || self->_displayChanged) return kIOReturnBusy;
+  if (operation == kXenosGPUScanoutRelease) {
+    if (!self->fenceCompleted(self->_scanoutTestFence) || !self->flipScanoutAt((UInt32)self->_scanoutPhys)) {
+      return kIOReturnBusy;
+    }
+    self->_scanoutTestOwner = NULL;
+    self->_scanoutTestLeased = false;
+    return kIOReturnSuccess;
+  }
+  if (self->_gpuLost) return kIOReturnNotResponding;
+  if (!self->_presenting || self->_timer == NULL || self->_displayTimer == NULL || self->_fence == NULL ||
+      self->_flipBuffer != kXenosGPUTiledTestScanout || !self->tiledTestMode() ||
+      !self->flipScanoutAt((UInt32)self->_scanoutPhys)) {
+    return kIOReturnNotReady;
+  }
+  if (operation == kXenosGPUScanoutAcquire) {
+    self->reapScanoutTest();
+    if (self->_scanoutTestLeased) return kIOReturnBusy;
+    self->_scanoutTestLeased = true;
+    self->_scanoutTestOwner = client;
+    self->_scanoutTestFence = 0;
+  } else {
+    if (fence != self->_scanoutTestFence || !self->fenceCompleted(fence)) return kIOReturnNotReady;
+    self->armFlip(kXenosGPUTiledTestSeconds, true, fence);
+  }
+  return kIOReturnSuccess;
+}
+
+IOReturn XenosGPU::scanoutTest(void *client, UInt32 operation, UInt32 fence) {
+  if (operation > kXenosGPUScanoutRelease || (operation == kXenosGPUScanoutShow) != (fence != 0)) {
+    return kIOReturnBadArgument;
+  }
+  if (_gate == NULL) return kIOReturnNotReady;
+  return _gate->runAction(&XenosGPU::scanoutTestAction, client, (void *)(uintptr_t)operation, (void *)(uintptr_t)fence);
+}
+
+void XenosGPU::closeScanoutTest(void *client) {
+  if (_gate != NULL) _gate->runAction(&XenosGPU::scanoutTestAction, client, (void *)(uintptr_t)kScanoutTestClose);
 }
 
 IOReturn XenosGPU::flipAction(OSObject *owner, void *enableArg, void *secondsArg, void *, void *) {
@@ -230,7 +311,7 @@ IOReturn XenosGPU::flipAction(OSObject *owner, void *enableArg, void *secondsArg
   if (!self->_presenting || self->_flipBuffer == 0 || self->_displayTimer == NULL) {
     return kIOReturnNotReady;
   }
-  if (self->_flipOn || self->_displayChanged) {
+  if (self->_flipOn || self->_displayChanged || self->_scanoutTestLeased) {
     return kIOReturnBusy;
   }
   UInt32 height = self->readReg(kRegActiveHeight);
@@ -251,20 +332,7 @@ IOReturn XenosGPU::flipAction(OSObject *owner, void *enableArg, void *secondsArg
       return kIOReturnNotReady;
     }
   }
-  self->_flips = self->_flipLate = self->_flipFailed = self->_flipRetries = self->_flipLine = 0;
-  self->_flipFront = 0;
-  self->_flipFrameReady = false;
-  self->_flipNeedActive = true;
-  self->_flipLast = flipTimeBase();
-  self->_flipTiledTest = tiledTest;
-  self->_flipOn = true;
-  self->_displayTimer->setTimeoutMS(seconds * 1000);
-  if (tiledTest) {
-    self->_timer->setTimeoutUS(1);
-  }
-  IOLog("XenosGPU: %s on for %lu s, buffers 0x%08lx and 0x%08lx\n",
-        tiledTest ? "tiled scanout test" : "page flips", (unsigned long)seconds,
-        (unsigned long)self->_scanoutPhys, (unsigned long)self->_flipBuffer);
+  self->armFlip(seconds, tiledTest, 0);
   return kIOReturnSuccess;
 }
 
