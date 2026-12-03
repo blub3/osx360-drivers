@@ -10,6 +10,7 @@
 //
 
 #include "XenosGPU.hpp"
+#include "XenosReadbackGuard.h"
 #include <IOKit/IOPlatformExpert.h>
 
 static const UInt32 kHeapReserved = 0x10000;
@@ -81,8 +82,8 @@ static inline void markPages(UInt8 *map, UInt32 first, UInt32 count, bool used) 
   }
 }
 
-IOReturn XenosGPU::allocateMemory(void *owner, UInt32 bytes, bool cachedReadback, UInt32 *handle, UInt32 *gpuAddress,
-                                  UInt32 *allocated) {
+IOReturn XenosGPU::allocateMemory(void *owner, UInt32 bytes, bool cachedReadback, bool logTail, UInt32 *handle,
+                                  UInt32 *gpuAddress, UInt32 *allocated) {
   if (_allocations == NULL) {
     return kIOReturnNotReady;
   }
@@ -139,7 +140,8 @@ IOReturn XenosGPU::allocateMemory(void *owner, UInt32 bytes, bool cachedReadback
   IOLockUnlock(_heapLock);
 
   // Describe and zero it (uncached mapping; plain word stores, no bzero: it uses dcbz).
-  IODeviceMemory *memory = IODeviceMemory::withRange(allocation->phys, pages * kXenosGPUPageSize);
+  const UInt32 allocationBytes = pages * kXenosGPUPageSize;
+  IODeviceMemory *memory = IODeviceMemory::withRange(allocation->phys, allocationBytes);
   IOMemoryMap *map = memory != NULL ? memory->map(kIOMapInhibitCache) : NULL;
   if (map == NULL) {
     if (memory != NULL) {
@@ -148,17 +150,28 @@ IOReturn XenosGPU::allocateMemory(void *owner, UInt32 bytes, bool cachedReadback
     freeMemory(owner, allocation->handle, true);
     return kIOReturnNoMemory;
   }
-  volatile UInt32 *words = (volatile UInt32 *)map->getVirtualAddress();
-  for (UInt32 i = 0; i < pages * kXenosGPUPageSize / 4; i++) {
+  volatile uint32_t *words = (volatile uint32_t *)map->getVirtualAddress();
+  for (UInt32 i = 0; i < allocationBytes / 4; i++) {
     words[i] = 0;
   }
   asm volatile("sync" ::: "memory");
+  if (logTail) {
+    // The allocation is still private to the kernel and this is the mapping used to zero it.
+    const UInt32 tailOffset = allocationBytes - kXenosGPUPageSize;
+    const UInt32 tailWords = kXenosGPUPageSize / 4;
+    const XenosReadbackGuardScan scan = xenos_scan_readback_guard(words + tailOffset / 4, tailWords);
+    IOLog("XenosGPU: kernel-after-zero handle=%lu allocation=0x%08lx bytes=%lu tail=0x%08lx"
+          " nonzero=%lu/%lu first-word=%lu first-value=0x%08lx\n",
+          (unsigned long)allocation->handle, (unsigned long)allocation->phys, (unsigned long)allocationBytes,
+          (unsigned long)(allocation->phys + tailOffset), (unsigned long)scan.count, (unsigned long)tailWords,
+          (unsigned long)scan.firstWord, (unsigned long)scan.firstValue);
+  }
   map->release();
   allocation->memory = memory;
 
   *handle = allocation->handle;
   *gpuAddress = allocation->phys;
-  *allocated = pages * kXenosGPUPageSize;
+  *allocated = allocationBytes;
   return kIOReturnSuccess;
 }
 

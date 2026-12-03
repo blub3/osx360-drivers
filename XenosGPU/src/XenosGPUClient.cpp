@@ -88,8 +88,9 @@ IOReturn XenosGPUClient::allocate(void *bytes, void *flags, void *handle, void *
   const UInt32 requested = (UInt32)(uintptr_t)flags;
   if (requested != 0 && requested != kXenosGPUAllocateCachedReadback) return kIOReturnBadArgument;
   if (requested && !_allowCachedReadback) return kIOReturnNotPermitted;
-  return _gpu->allocateMemory(this, (UInt32)(uintptr_t)bytes, requested != 0, (UInt32 *)handle, (UInt32 *)gpuAddress,
-                              (UInt32 *)allocated);
+  const bool logTail = requested == 0 && _allowCachedReadback && _gpu->getProperty("XenosGPULogAllocationTail") == kOSBooleanTrue;
+  return _gpu->allocateMemory(this, (UInt32)(uintptr_t)bytes, requested != 0, logTail, (UInt32 *)handle,
+                              (UInt32 *)gpuAddress, (UInt32 *)allocated);
 }
 
 IOReturn XenosGPUClient::release(void *handle, void *, void *, void *, void *, void *) {

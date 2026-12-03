@@ -77,7 +77,8 @@ public:
   IOReturn debugGPUWrite(UInt32 address, UInt32 value);
 
   // GPU memory (XenosGPU_Memory.cpp, step 1.3).
-  IOReturn allocateMemory(void *owner, UInt32 bytes, bool cachedReadback, UInt32 *handle, UInt32 *gpuAddress, UInt32 *allocated);
+  IOReturn allocateMemory(void *owner, UInt32 bytes, bool cachedReadback, bool logTail, UInt32 *handle, UInt32 *gpuAddress,
+                          UInt32 *allocated);
   IOReturn freeMemory(void *owner, UInt32 handle, bool force = false);
   UInt32 freeAllMemory(void *owner);
   IODeviceMemory *memoryForHandle(void *owner, UInt32 handle, bool *cachedReadback);
