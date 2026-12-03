@@ -137,7 +137,7 @@ static void run(int cached, uint32_t w, uint32_t h, int withFill) {
 
 /* A: many layers in one update: few submissions, one wait while the 64 scratch slots last, a second wait after them. */
 static void many(int cached, unsigned count) {
-  static XenosDisplayLayer layers[XC_MAX_LAYERS];
+  static XenosDisplayLayer layers[256];
   unsigned i;
   int r;
   const int waitsBefore = waits, submitsBefore = submits;
@@ -152,7 +152,7 @@ static void many(int cached, unsigned count) {
   expect(r == XD_GPU_OK, "many layers: the GPU path answered", r, (long)count);
   expect(refusedBatches == 0 && longBatches == 0, "many layers: every batch checked and at most 4,096 words", refusedBatches, longBatches);
   expect(scratchReused == 0, "many layers: no scratch slot written again before the GPU read it", scratchReused, (long)count);
-  expect(waits - waitsBefore == (count + (cached ? 1 : 0) > 64 ? 2 : 1), "many layers: one wait (two after 64 chunks)", waits - waitsBefore, (long)count);
+  expect(waits - waitsBefore == (int)((count + (cached ? 1 : 0) + 63) / 64), "many layers: one wait per 64 chunks", waits - waitsBefore, (long)count);
   expect(submits - submitsBefore < (int)count, "many layers: fewer submissions than layers", submits - submitsBefore, (long)count);
 }
 
@@ -193,6 +193,8 @@ int main(void) {
     many(giveCached, 40);
     refusedHalfway();
     many(giveCached, 64);
+    many(giveCached, 100);              /* C1: the magnified Dock drew up to 90 (h9) */
+    many(giveCached, 200);
     expect(cachedAsked == 1 + giveCached, "the cached buffer asked for once at the opening", cachedAsked, giveCached);
     if (giveCached) expect(resolvesInto[1] > 0 && resolvesInto[0] == 0, "every resolve into the cached buffer", (long)resolvesInto[0], (long)resolvesInto[1]);
     else expect(resolvesInto[1] == 0 && resolvesInto[0] > 0, "every resolve into the arena", (long)resolvesInto[0], (long)resolvesInto[1]);

@@ -350,13 +350,13 @@ static void rest(void) {
   setShape(10, 10, 60, 40, 1);
   xenos_display_init(&d, &hooks, XD_CHECK, 100, 10000);
   clearScreen();
-  for (i = 0; i < 65 && i < XC_MAX_LAYERS + 1; i++) {
+  for (i = 0; i < XC_MAX_LAYERS + 1; i++) {
     if (i == 0) xenos_display_attach(&d, 1);
     if (i == 0) xenos_display_stock(&d, 2);
     drawFill(&d, 1, 1, 5, 5, 0xff0000ffu, XC_SLOT_QUADS);
   }
   software(&d);
-  expect(xenos_display_flush(&d, &why) == XD_SHOWN_SOFTWARE && why == XD_WHY_COMPOSE, "more than 64 layers", why, 0);
+  expect(xenos_display_flush(&d, &why) == XD_SHOWN_SOFTWARE && why == XD_WHY_COMPOSE, "more than XC_MAX_LAYERS layers", why, 0);
   xenos_display_end(&d);
   /* the limit of updates: done counts only those that drew */
   xenos_display_init(&d, &hooks, XD_CHECK, 2, 10000);

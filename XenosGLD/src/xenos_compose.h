@@ -31,7 +31,8 @@ typedef struct {
   int alphaTest;                       /* GL_GREATER with reference zero */
 } XenosComposeLayer;
 
-enum { XC_MAX_LAYERS = 64, XC_SLOT_QUADS = 14, XC_SLOT_POLYGON = 10, XC_SLOT_POINTERS = 18 };
+/* C1 (after h9): 256 layers; the magnified Dock drew 72 to 90 (h9), and since A one update costs one GPU wait, not one per layer */
+enum { XC_MAX_LAYERS = 256, XC_SLOT_QUADS = 14, XC_SLOT_POLYGON = 10, XC_SLOT_POINTERS = 18 };
 typedef struct {
   uint32_t width, height;              /* of the picture */
   uint32_t drawn;                      /* drawings given */

@@ -344,7 +344,7 @@ static void refusals(void) {
     }
   }
   for (i = 1; i < XC_REASONS; i++) if (i != XC_TOO_MANY && i != XC_AREA) expect(hit[i] != 0, "a reason never happened", i, 0);
-  {                                      /* 65 layers */
+  {                                      /* the limit of layers, and one more */
     XenosCompose c;
     Draw d;
     int full = 0;
@@ -353,8 +353,9 @@ static void refusals(void) {
     plainState(&d.s);
     for (i = 0; i < 4; i++) { d.v[i].x = i == 0 || i == 3 ? 1.0f : 5.0f; d.v[i].y = i < 2 ? 5.0f : 1.0f; d.v[i].w = 1; }
     for (n = 0; n < XC_MAX_LAYERS; n++) full += xenos_compose_draw(&c, XC_SLOT_QUADS, d.v, 4, &d.s, NULL) == XC_OK;
-    expect(full == XC_MAX_LAYERS && c.count == XC_MAX_LAYERS, "64 layers", full, c.count);
-    expect(xenos_compose_draw(&c, XC_SLOT_QUADS, d.v, 4, &d.s, NULL) == XC_TOO_MANY && c.count == 0, "65 layers", 0, 0);
+    expect(full == XC_MAX_LAYERS && c.count == XC_MAX_LAYERS, "XC_MAX_LAYERS layers", full, c.count);
+    expect(full >= 100, "C1: at least 100 layers (the magnified Dock drew up to 90, h9)", full, 100);
+    expect(xenos_compose_draw(&c, XC_SLOT_QUADS, d.v, 4, &d.s, NULL) == XC_TOO_MANY && c.count == 0, "one layer more than the limit", 0, 0);
     xenos_compose_begin(&c, W, H);
     d.s.scissorOn = 1; d.s.scissorX = 70000; d.s.scissorW = 5;
     expect(xenos_compose_draw(&c, XC_SLOT_QUADS, d.v, 4, &d.s, NULL) == XC_AREA, "a scissor that is not one", 0, 0);
