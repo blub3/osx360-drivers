@@ -76,6 +76,16 @@ int xenos_2d_cpu(const Xenos2DOp *op, uint32_t *dst, const uint32_t *src) {
   uint32_t width = op->rect.right - op->rect.left, height = op->rect.bottom - op->rect.top;
   uint32_t *source = malloc(width * height * 4);
   if (source == NULL) return 0;
+  if (op->kind == XENOS_2D_COPY && op->scaled) {         /* C2: GL's sample from src's width x height texels */
+    uint32_t *texels = malloc((size_t)op->src.width * op->src.height * 4);
+    if (texels == NULL) { free(source); return 0; }
+    for (uint32_t y = 0; y < op->src.height; y++)
+      for (uint32_t x = 0; x < op->src.width; x++)
+        texels[y * op->src.width + x] = op->src.format == XENOS_2D_TILED ? src[xenos_2d_word(&op->src, x, y)] : xenos_2d_linear_pixel(&op->src, src, x, y);
+    for (uint32_t y = 0; y < height; y++)
+      for (uint32_t x = 0; x < width; x++) source[y * width + x] = xenos_2d_sample(op, texels, op->src.width, op->rect.left + x, op->rect.top + y);
+    free(texels);
+  } else
   for (uint32_t y = 0; y < height; y++)
     for (uint32_t x = 0; x < width; x++)
       source[y * width + x] = op->kind != XENOS_2D_COPY ? 0 : op->src.format == XENOS_2D_TILED

@@ -173,8 +173,8 @@ int xenos_display_cpu_needed(XenosDisplay *d, uint32_t layersBefore) {
 }
 
 static int takeTexels(XenosDisplayLayer *to, const XenosComposeLayer *l) {
-  const uint32_t w = l->right - l->left, h = l->bottom - l->top;
-  uint32_t y;
+  uint32_t w, h, y;
+  xenos_compose_source_size(l, &w, &h);
   to->layer = *l;
   to->texels = NULL;
   if (l->kind != XC_COPY) return 1;
@@ -221,7 +221,7 @@ static void compare(XenosDisplay *d) {
         const XenosComposeLayer *l = &d->layers[i].layer;
         if (x < l->left || x >= l->right || y < l->top || y >= l->bottom) continue;
         if (l->alphaTest) {
-          const uint32_t source = l->kind == XC_FILL ? l->color : d->layers[i].texels[(y - l->top) * (l->right - l->left) + x - l->left];
+          const uint32_t source = l->kind == XC_FILL ? l->color : xenos_compose_texel(l, d->layers[i].texels, x, y);
           if (!(source >> 24)) continue;
         }
         cover++;
@@ -249,7 +249,7 @@ int xenos_display_live_candidate(const XenosShape *shape, const XenosDisplayLaye
   if (shape->count != 1 || b->x != x || b->y != XD_LIVE_Y || b->w != XD_LIVE_W || b->h != XD_LIVE_H ||
       r->x != b->x || r->y != b->y || r->w != b->w || r->h != b->h || count != 1 || !layers[0].texels) return 0;
   const XenosComposeLayer *l = &layers[0].layer;
-  return l->kind == XC_COPY && l->mode == XC_REPLACE && l->fade == 0 && l->left == 0 && l->top == 0 &&
+  return l->kind == XC_COPY && !l->scaled && l->mode == XC_REPLACE && l->fade == 0 && l->left == 0 && l->top == 0 &&
          l->right == XD_LIVE_W && l->bottom == XD_LIVE_H;
 }
 

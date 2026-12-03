@@ -101,25 +101,12 @@ static uint32_t wide(uint32_t v, uint32_t max) {
   return (v * 255 + max / 2) / max;
 }
 
-/* The texel at (u, v), point sampled: tiled 8888, or linear 8888, 565 or 1555 with the settings the probe found (step 2.5
-   part 2): the fetch constant's format, byte order and component order. */
-static uint32_t sampleTexture(Model *m, double u, double v) {
-  uint32_t base = m->fetch[1] & 0xFFFFF000U, pitch = (m->fetch[0] >> 22 & 0x1FF) * 32, width = (m->fetch[2] & 0x1FFF) + 1;
-  uint32_t height = (m->fetch[2] >> 13 & 0x1FFF) + 1, tiled = m->fetch[0] >> 31, format = m->fetch[1] & 0x3F;
-  uint32_t endian = m->fetch[1] >> 6 & 3, swizzle = m->fetch[3] >> 1, component[6], value, address;
-  double x = u * width, y = v * height;
-  if (format != 6 && format != 4 && format != 3) fail(m, "texture format the model does not know");
-  if (format == 6 && endian != 0) fail(m, "8888 with a byte order other than 0");
-  if (format != 6 && endian != 1) fail(m, "a 16-bit format with a byte order other than 1");
-  if (tiled && format != 6) fail(m, "a tiled 16-bit texture");
-  if (!tiled && pitch * (format == 6 ? 4 : 2) % 256) fail(m, "a linear row that is not a multiple of 256 bytes");
-  if (pitch < width) fail(m, "texture pitch smaller than its width");
-  if (x < 0 || y < 0 || x >= width || y >= height) {
-    fail(m, "sample outside the texture");
-    return 0;
-  }
-  if (fabs(x - floor(x) - 0.5) > 0.45 || fabs(y - floor(y) - 0.5) > 0.45) fail(m, "sample near a texel edge");
-  uint32_t tx = (uint32_t)x, ty = (uint32_t)y;
+/* The texel (tx, ty): tiled 8888, or linear 8888, 565 or 1555 with the settings the probe found (step 2.5 part 2): the fetch
+   constant's format, byte order and component order. */
+static uint32_t texelAt(Model *m, uint32_t tx, uint32_t ty) {
+  uint32_t base = m->fetch[1] & 0xFFFFF000U, pitch = (m->fetch[0] >> 22 & 0x1FF) * 32;
+  uint32_t tiled = m->fetch[0] >> 31, format = m->fetch[1] & 0x3F;
+  uint32_t swizzle = m->fetch[3] >> 1 & 0xFFF, component[6], value, address;
   if (tiled) address = base + (((ty / 32) * (pitch / 32) + tx / 32) * 1024 + xenos_tile_word(tx % 32, ty % 32)) * 4;
   else address = base + (ty * pitch + tx) * (format == 6 ? 4 : 2);
   uint32_t *w = memoryWord(m, address & ~3U, "texture outside the memory");
@@ -141,6 +128,52 @@ static uint32_t sampleTexture(Model *m, double u, double v) {
   }
   uint32_t r = component[swizzle & 7], g = component[swizzle >> 3 & 7], b = component[swizzle >> 6 & 7], a = component[swizzle >> 9 & 7];
   return a << 24 | r << 16 | g << 8 | b;
+}
+
+static uint32_t clampTexel(double v, uint32_t size) {
+  const double f = floor(v);
+  return f < 0 ? 0 : f > (double)size - 1 ? size - 1 : (uint32_t)f;
+}
+
+/* The texel at (u, v). Without clamping or filtering: point sampled, and a sample must lie well inside a texel of the texture.
+   C2: clamp mode 2 (to the last texel) in x and y, with point (0) or bilinear (1) filtering for both magnification and
+   minification, by GL's rule (u - 1/2, the four texels around it, each channel rounded); how the hardware does it is c2b's. */
+static uint32_t sampleTexture(Model *m, double u, double v) {
+  uint32_t pitch = (m->fetch[0] >> 22 & 0x1FF) * 32, width = (m->fetch[2] & 0x1FFF) + 1;
+  uint32_t height = (m->fetch[2] >> 13 & 0x1FFF) + 1, tiled = m->fetch[0] >> 31, format = m->fetch[1] & 0x3F;
+  uint32_t endian = m->fetch[1] >> 6 & 3, clampX = m->fetch[0] >> 10 & 7, clampY = m->fetch[0] >> 13 & 7;
+  uint32_t mag = m->fetch[3] >> 19 & 3, min = m->fetch[3] >> 21 & 3;
+  double x = u * width, y = v * height;
+  if (format != 6 && format != 4 && format != 3) fail(m, "texture format the model does not know");
+  if (format == 6 && endian != 0) fail(m, "8888 with a byte order other than 0");
+  if (format != 6 && endian != 1) fail(m, "a 16-bit format with a byte order other than 1");
+  if (tiled && format != 6) fail(m, "a tiled 16-bit texture");
+  if (!tiled && pitch * (format == 6 ? 4 : 2) % 256) fail(m, "a linear row that is not a multiple of 256 bytes");
+  if (pitch < width) fail(m, "texture pitch smaller than its width");
+  if (m->fetch[3] & ~(0xFFFu << 1 | 3u << 19 | 3u << 21)) fail(m, "texture settings the model does not know");
+  if (clampX || clampY) {
+    if (clampX != 2 || clampY != 2 || mag != min || mag > 1) { fail(m, "a clamping or filter the model does not know"); return 0; }
+    if (!mag) return texelAt(m, clampTexel(x, width), clampTexel(y, height));
+    {
+      const double a = x - 0.5 - floor(x - 0.5), b = y - 0.5 - floor(y - 0.5);
+      const uint32_t i0 = clampTexel(x - 0.5, width), i1 = clampTexel(floor(x - 0.5) + 1, width);
+      const uint32_t j0 = clampTexel(y - 0.5, height), j1 = clampTexel(floor(y - 0.5) + 1, height);
+      const uint32_t c00 = texelAt(m, i0, j0), c10 = texelAt(m, i1, j0), c01 = texelAt(m, i0, j1), c11 = texelAt(m, i1, j1);
+      uint32_t out = 0;
+      for (unsigned shift = 0; shift < 32; shift += 8) {
+        const double c = (1 - a) * (1 - b) * (c00 >> shift & 255) + a * (1 - b) * (c10 >> shift & 255) + (1 - a) * b * (c01 >> shift & 255) + a * b * (c11 >> shift & 255);
+        out |= (uint32_t)floor(c + 0.5) << shift;
+      }
+      return out;
+    }
+  }
+  if (mag || min) fail(m, "filtering without clamping");
+  if (x < 0 || y < 0 || x >= width || y >= height) {
+    fail(m, "sample outside the texture");
+    return 0;
+  }
+  if (fabs(x - floor(x) - 0.5) > 0.45 || fabs(y - floor(y) - 0.5) > 0.45) fail(m, "sample near a texel edge");
+  return texelAt(m, (uint32_t)x, (uint32_t)y);
 }
 
 /* A faded source keeps its fraction until the blending is done: pixel times constant, channel values 0 to 255 as doubles. */

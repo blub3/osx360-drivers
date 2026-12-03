@@ -2,6 +2,7 @@
  * xenos_gpu_exec.c: see xenos_gpu_exec.h. As xenos_gld_check.c does it (GPU plan step 4.3, g1d), but for other sizes.
  */
 #include "xenos_gpu_exec.h"
+#include "xenos_compose_op.h"
 #include "XenosGPUDebugProtocol.h"
 #include "XenosGPUProtocol.h"
 #include "xenos_2d.h"
@@ -154,18 +155,16 @@ static int drawLayers(const XenosDisplayLayer *layers, uint32_t count, const Xen
   double t0;
   for (i = 0; i < count; i++) {
     const XenosComposeLayer *l = &layers[i].layer;
-    memset(&op, 0, sizeof op);
-    op.kind = l->kind == XC_FILL ? XENOS_2D_FILL : XENOS_2D_COPY;
-    op.mode = (Xenos2DMode)l->mode;
+    xenos_compose_op(l, &op);
     op.dst = *target;
-    op.rect.left = originX + l->left; op.rect.top = originY + l->top;
-    op.rect.right = originX + l->right; op.rect.bottom = originY + l->bottom;
-    op.color = l->color;
-    op.fade = l->fade;
-    op.alphaTest = l->alphaTest;
+    op.rect.left += originX; op.rect.top += originY;
+    op.rect.right += originX; op.rect.bottom += originY;
     if (l->kind == XC_COPY) {
-      const uint32_t w = l->right - l->left, h = l->bottom - l->top, pitch = (w + 63) & ~63u, bytes = (pitch * 4 * h + 4095) & ~4095u;
+      uint32_t w, h, pitch, bytes;
       volatile uint32_t *to = arena.cpu + used / 4;
+      xenos_compose_source_size(l, &w, &h);              /* C2: a stretched copy stages its source region */
+      pitch = (w + 63) & ~63u;
+      bytes = (pitch * 4 * h + 4095) & ~4095u;
       if (used + bytes > kArena || !xenos_2d_linear_init(&op.src, arena.gpu + used, w, h, pitch, XENOS_2D_ARGB)) return refuse();
       t0 = now();
       for (y = 0; y < h; y++)

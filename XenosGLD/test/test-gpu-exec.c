@@ -30,6 +30,8 @@ static uint32_t resolvesInto[2];         /* resolves seen with their target in t
 static XenosCheckRegion regions[2];
 static unsigned regionCount;
 static volatile uint32_t *arenaCPU, *readbackCPU;
+static uint32_t fetchSeen[16][4];        /* C2: texture fetch constants submitted (SET_CONSTANT 0x00010000), the last 16 */
+static unsigned fetchCount;
 
 kern_return_t xenos_open(XenosClient *client) { memset(client, 0, sizeof *client); return KERN_SUCCESS; }
 void xenos_close(XenosClient *client) { (void)client; }
@@ -82,6 +84,11 @@ kern_return_t xenos_submit(XenosClient *client, const XenosBuffer *buffer, uint3
   for (i = 0; i + 3 < words; i++)
     if ((commands[i] >> 30) == 3 && ((commands[i] >> 8) & 0x7f) == XENOS_OP_SET_CONSTANT && commands[i + 1] == ((4u << 16) | (XENOS_REG_RB_COPY_CONTROL - 0x2000)))
       resolvesInto[commands[i + 3] >= kReadbackGPU ? 1 : 0]++;
+  for (i = 0; i + 5 < words; i++)
+    if ((commands[i] >> 30) == 3 && ((commands[i] >> 8) & 0x7f) == XENOS_OP_SET_CONSTANT && commands[i + 1] == 0x00010000u) {
+      memcpy(fetchSeen[fetchCount % 16], &commands[i + 2], 16);
+      fetchCount++;
+    }
   /* xenos_vertices: SET_CONSTANT of fetch constant 0x78, then the positions' address | 3 */
   for (i = 0; i + 2 < words; i++)
     if ((commands[i] >> 30) == 3 && ((commands[i] >> 8) & 0x7f) == XENOS_OP_SET_CONSTANT && commands[i + 1] == ((1u << 16) | 0x78)) {
@@ -180,6 +187,42 @@ static void refusedHalfway(void) {
   expect(xenos_gpu_exec(layers, 40, before, 64, 48, out) == XD_GPU_OK && scratchReused == 0, "refused halfway: the next update is fine", scratchReused, 0);
 }
 
+/* C2: stretched copies go out through the address check with the sampler's size, clamping and filter set, and their source
+   region staged at its own size (7 x 5 texels for a 60 x 40 layer). */
+static void stretchedLayers(void) {
+  static XenosDisplayLayer layers[3];
+  static uint32_t texels[7 * 5];
+  unsigned i, found = 0;
+  int r;
+  for (i = 0; i < 35; i++) texels[i] = 0xff000000u | (i * 0x030507u);
+  for (i = 0; i < 3; i++) {
+    memset(&layers[i], 0, sizeof layers[i]);
+    layers[i].layer.kind = XC_COPY; layers[i].layer.mode = i == 0 ? XC_PREMULTIPLIED : XC_REPLACE;
+    layers[i].layer.left = 2; layers[i].layer.top = 3; layers[i].layer.right = 62; layers[i].layer.bottom = 43;
+    layers[i].layer.scaled = 1; layers[i].layer.linear = i != 1; layers[i].layer.alphaTest = i == 1; layers[i].layer.fade = i == 2 ? 40 : 0;
+    layers[i].layer.srcW = 7; layers[i].layer.srcH = 5;
+    layers[i].layer.s0 = 0.3f; layers[i].layer.t0 = 0.2f; layers[i].layer.ds = 7.0f / 60; layers[i].layer.dt = -5.0f / 40;
+    layers[i].texels = texels;
+  }
+  fetchCount = 0;
+  r = xenos_gpu_exec(layers, 3, before, 64, 48, out);
+  expect(r == XD_GPU_OK && refusedBatches == 0 && scratchReused == 0, "stretched: the GPU path answered, every batch checked", r, refusedBatches);
+  for (i = 0; i < (fetchCount < 16 ? fetchCount : 16u); i++) {
+    const uint32_t *f = fetchSeen[i];
+    if ((f[0] >> 10 & 63) != (2u | 2u << 3)) continue;                  /* the stretched ones: clamp mode 2 in x and y */
+    found++;
+    expect(f[2] == ((4u << 13) | 6u), "stretched: the sampler is 7 x 5", (long)f[2], (long)((4u << 13) | 6u));
+    expect((f[3] >> 19 & 3) == (f[3] >> 21 & 3) && (f[3] >> 19 & 3) <= 1, "stretched: one filter for both", (long)f[3], 0);
+    {
+      const uint32_t offset = ((f[1] & ~0xfffu) - kArenaGPU) / 4, pitch = (f[0] >> 22 & 0x1ff) * 32;
+      unsigned wrong = 0, x, y;
+      for (y = 0; y < 5; y++) for (x = 0; x < 7; x++) wrong += arenaCPU[offset + y * pitch + x] != texels[y * 7 + x];
+      expect(pitch == 64 && wrong == 0, "stretched: the 7 x 5 texels staged", (long)pitch, (long)wrong);
+    }
+  }
+  expect(found == 3, "stretched: three stretched samplers submitted", found, 3);
+}
+
 int main(void) {
   static const uint32_t sizes[][2] = {{1, 1}, {48, 40}, {113, 77}, {460, 461}, {1920, 1080}};
   unsigned i;
@@ -195,6 +238,7 @@ int main(void) {
     many(giveCached, 64);
     many(giveCached, 100);              /* C1: the magnified Dock drew up to 90 (h9) */
     many(giveCached, 200);
+    stretchedLayers();
     expect(cachedAsked == 1 + giveCached, "the cached buffer asked for once at the opening", cachedAsked, giveCached);
     if (giveCached) expect(resolvesInto[1] > 0 && resolvesInto[0] == 0, "every resolve into the cached buffer", (long)resolvesInto[0], (long)resolvesInto[1]);
     else expect(resolvesInto[1] == 0 && resolvesInto[0] > 0, "every resolve into the arena", (long)resolvesInto[0], (long)resolvesInto[1]);

@@ -1,13 +1,15 @@
 /*
  * xenos_compose.c: see xenos_compose.h.
  */
-#include "xenos_compose.h"
+#include "xenos_compose_op.h"
+#include "xenos_sample.h"
 #include <math.h>
 #include <string.h>
 
 enum { GL_ONE_ = 1, GL_SRC_ALPHA_ = 0x302, GL_INV_SRC_ALPHA_ = 0x303, GL_GREATER_ = 0x204, GL_NEAREST_ = 0x2600,
        GL_SMOOTH_ = 0x1d01, GL_FLAT_ = 0x1d00, GL_FILL_ = 0x1b02, GL_MODULATE_ = 0x2100,
-       GL_RGB8_ = 0x8051, GL_RGBA8_ = 0x8058, GL_BGRA_ = 0x80e1, GL_8888_REV_ = 0x8367, GL_ALPHA_ = 0x1906, GL_UNSIGNED_BYTE_ = 0x1401 };
+       GL_RGB8_ = 0x8051, GL_RGBA8_ = 0x8058, GL_BGRA_ = 0x80e1, GL_8888_REV_ = 0x8367, GL_ALPHA_ = 0x1906, GL_UNSIGNED_BYTE_ = 0x1401,
+       GL_LINEAR_ = 0x2601, GL_CLAMP_TO_EDGE_ = 0x812f };
 static const double kTolerance = 0.02;                   /* GLEngine moves edges by about 0.002 pixels */
 /* h8b: the Dock draws its tiles a few hundredths off whole pixels (h8: 0.022, 0.030). An edge less than half a pixel from a
    whole position covers the same pixel centres, so for a fill any such offset gives GL's pixels. For a copy the texel sampled
@@ -78,8 +80,9 @@ static XenosComposeReason decide(XenosCompose *c, uint32_t slot, const XenosGLDV
   XenosComposeReason reason;
   XenosComposeLayer layer;
   int32_t x[4], y[4], x0, x1, y0, y1, sx0 = 0, sy0 = 0, i;
-  int blended, textured, mode = XC_REPLACE;
+  int blended, textured, mode = XC_REPLACE, oneToOne = 1;
   uint32_t color[4], k;
+  double scaledDs = 0, scaledDt = 0, scaledSl = 0, scaledTt = 0;   /* C2: the mapping of a stretched copy */
   double offset = 0;                       /* the largest distance of a corner or texture coordinate from a whole number */
   if (slot != XC_SLOT_QUADS && slot != XC_SLOT_POLYGON && slot != XC_SLOT_POINTERS) return XC_SLOT;
   if (count != 4) return XC_VERTICES;
@@ -129,20 +132,55 @@ static XenosComposeReason decide(XenosCompose *c, uint32_t slot, const XenosGLDV
         return XC_TEXTURE_FORMAT;
       if (opaqueAlpha || t->internal == GL_RGB8_) layer.source = XC_SOURCE_OPAQUE;
     }
-    /* With point sampling and no vertex fade, alpha is already an exact UNORM8 value. */
-    if (layer.alphaTest && (color[3] != 255 || t->minFilter != GL_NEAREST_ || t->magFilter != GL_NEAREST_)) return XC_ALPHA_TEST;
     if (t->width == 0 || t->height == 0 || t->width > 8192 || t->height > 8192 || t->row < t->width || t->row > 8192 || t->picture == 0)
       return XC_TEXTURE_SIZE;
     /* One texel per pixel, the same way round: texture minus window position is the same at every corner. */
-    if (!wholeWithin(v[0].s, kNearTolerance, &s0, &offset) || !wholeWithin(v[0].t, kNearTolerance, &t0, &offset)) return XC_TEXTURE_COORDINATES;
-    for (i = 1; i < 4; i++) {
-      if (!wholeWithin(v[i].s, kNearTolerance, &sa, &offset) || !wholeWithin(v[i].t, kNearTolerance, &ta, &offset) ||
-          sa - x[i] != s0 - x[0] || ta - y[i] != t0 - y[0]) return XC_TEXTURE_COORDINATES;
+    {
+      double texOffset = offset;
+      oneToOne = wholeWithin(v[0].s, kNearTolerance, &s0, &texOffset) && wholeWithin(v[0].t, kNearTolerance, &t0, &texOffset);
+      for (i = 1; i < 4 && oneToOne; i++)
+        oneToOne = wholeWithin(v[i].s, kNearTolerance, &sa, &texOffset) && wholeWithin(v[i].t, kNearTolerance, &ta, &texOffset) &&
+                   sa - x[i] == s0 - x[0] && ta - y[i] == t0 - y[0];
+      if (oneToOne) offset = texOffset;
     }
-    /* near-whole is enough only with nearest filtering (see kNearTolerance) */
-    if (offset > kTolerance && (t->minFilter != GL_NEAREST_ || t->magFilter != GL_NEAREST_)) return XC_PIXELS;
-    sx0 = s0 - x[0];
-    sy0 = t0 - y[0];
+    if (oneToOne) {
+      /* With point sampling and no vertex fade, alpha is already an exact UNORM8 value. */
+      if (layer.alphaTest && (color[3] != 255 || t->minFilter != GL_NEAREST_ || t->magFilter != GL_NEAREST_)) return XC_ALPHA_TEST;
+      /* near-whole is enough only with nearest filtering (see kNearTolerance) */
+      if (offset > kTolerance && (t->minFilter != GL_NEAREST_ || t->magFilter != GL_NEAREST_)) return XC_PIXELS;
+      sx0 = s0 - x[0];
+      sy0 = t0 - y[0];
+    } else {
+      /* C2: a stretched copy. Axis-aligned (s follows x only, t follows y only), one filter for both directions, clamped to
+         the edge; the mapping from the corners as GL interpolates it (their float positions, not the rounded ones). */
+      int l = 0, r = 0, tp = 0, bt = 0;
+      double xl, xr, yt, yb;
+      if (layer.source == XC_SOURCE_ALPHA) return XC_TEXTURE_COORDINATES;
+      if (t->minFilter != t->magFilter || (t->minFilter != GL_NEAREST_ && t->minFilter != GL_LINEAR_)) return XC_TEXTURE_COORDINATES;
+      if (t->wrapS != GL_CLAMP_TO_EDGE_ || t->wrapT != GL_CLAMP_TO_EDGE_) return XC_TEXTURE_COORDINATES;
+      /* Alpha test with an opaque colour; filtered alpha is tested in GL unrounded (a sliver above 0 passes), so linear only
+         where the texture's alpha is 1 everywhere */
+      if (layer.alphaTest && (color[3] != 255 || (t->minFilter == GL_LINEAR_ && layer.source != XC_SOURCE_OPAQUE))) return XC_ALPHA_TEST;
+      for (i = 0; i < 4; i++) {
+        int k;
+        for (k = 0; k < 4; k++) {
+          if (x[i] == x[k] && fabs((double)v[i].s - v[k].s) > 1e-3) return XC_TEXTURE_COORDINATES;
+          if (y[i] == y[k] && fabs((double)v[i].t - v[k].t) > 1e-3) return XC_TEXTURE_COORDINATES;
+        }
+        if (x[i] < x[l]) l = i;
+        if (x[i] > x[r]) r = i;
+        if (y[i] < y[tp]) tp = i;
+        if (y[i] > y[bt]) bt = i;
+      }
+      xl = v[l].x; xr = v[r].x; yt = (double)c->height - v[tp].y; yb = (double)c->height - v[bt].y;
+      scaledDs = ((double)v[r].s - v[l].s) / (xr - xl);
+      scaledDt = ((double)v[bt].t - v[tp].t) / (yb - yt);
+      if (!(fabs(scaledDs) < 65536 && fabs(scaledDt) < 65536)) return XC_TEXTURE_COORDINATES;
+      scaledSl = v[l].s - xl * scaledDs;               /* s at window x = 0, t at window row 0 (from the top) */
+      scaledTt = v[tp].t - yt * scaledDt;
+      layer.scaled = 1;
+      layer.linear = t->minFilter == GL_LINEAR_;
+    }
     layer.fade = 255 - color[3];
     layer.texture = *t;
   } else {
@@ -162,7 +200,27 @@ static XenosComposeReason decide(XenosCompose *c, uint32_t slot, const XenosGLDV
   if (x1 > (int32_t)c->width) x1 = (int32_t)c->width;
   if (y1 > (int32_t)c->height) y1 = (int32_t)c->height;
   if (x0 >= x1 || y0 >= y1) return XC_OK;                /* nothing of it can be seen */
-  if (textured) {
+  if (textured && layer.scaled) {
+    /* C2: the texels the samples of the visible part can reach (one more on each side for linear filtering); clamping inside
+       them is the texture's clamping, since they reach its edge wherever a sample could go beyond it */
+    const double sa0 = scaledSl + x0 * scaledDs, sa1 = scaledSl + x1 * scaledDs, ta0 = scaledTt + y0 * scaledDt, ta1 = scaledTt + y1 * scaledDt;
+    int32_t ix0 = (int32_t)floor(fmin(sa0, sa1)) - 1, ix1 = (int32_t)floor(fmax(sa0, sa1)) + 2;
+    int32_t iy0 = (int32_t)floor(fmin(ta0, ta1)) - 1, iy1 = (int32_t)floor(fmax(ta0, ta1)) + 2;
+    if (ix0 < 0) ix0 = 0;
+    if (iy0 < 0) iy0 = 0;
+    if (ix1 > (int32_t)t->width) ix1 = (int32_t)t->width;
+    if (iy1 > (int32_t)t->height) iy1 = (int32_t)t->height;
+    if (ix0 >= ix1) { ix0 = ix0 >= (int32_t)t->width ? (int32_t)t->width - 1 : 0; ix1 = ix0 + 1; }     /* all beyond one edge */
+    if (iy0 >= iy1) { iy0 = iy0 >= (int32_t)t->height ? (int32_t)t->height - 1 : 0; iy1 = iy0 + 1; }
+    layer.srcX = (uint32_t)ix0;
+    layer.srcY = (uint32_t)iy0;
+    layer.srcW = (uint32_t)(ix1 - ix0);
+    layer.srcH = (uint32_t)(iy1 - iy0);
+    layer.s0 = (float)(sa0 - ix0);
+    layer.t0 = (float)(ta0 - iy0);
+    layer.ds = (float)scaledDs;
+    layer.dt = (float)scaledDt;
+  } else if (textured) {
     if (sx0 + x0 < 0 || sy0 + y0 < 0 || sx0 + x1 > (int32_t)t->width || sy0 + y1 > (int32_t)t->height) return XC_TEXTURE_SIZE;
     layer.srcX = (uint32_t)(sx0 + x0);
     layer.srcY = (uint32_t)(sy0 + y0);
@@ -176,8 +234,33 @@ static XenosComposeReason decide(XenosCompose *c, uint32_t slot, const XenosGLDV
   return XC_OK;
 }
 
+void xenos_compose_source_size(const XenosComposeLayer *layer, uint32_t *width, uint32_t *height) {
+  *width = layer->scaled ? layer->srcW : layer->right - layer->left;
+  *height = layer->scaled ? layer->srcH : layer->bottom - layer->top;
+}
+
+uint32_t xenos_compose_texel(const XenosComposeLayer *layer, const uint32_t *texels, uint32_t x, uint32_t y) {
+  if (!layer->scaled) return texels[(y - layer->top) * (layer->right - layer->left) + x - layer->left];
+  return xenos_sample(texels, layer->srcW, layer->srcW, layer->srcH, layer->linear,
+                      (double)layer->s0 + ((double)x + 0.5 - layer->left) * layer->ds,
+                      (double)layer->t0 + ((double)y + 0.5 - layer->top) * layer->dt);
+}
+
+void xenos_compose_op(const XenosComposeLayer *layer, Xenos2DOp *op) {
+  memset(op, 0, sizeof *op);
+  op->kind = layer->kind == XC_FILL ? XENOS_2D_FILL : XENOS_2D_COPY;
+  op->mode = (Xenos2DMode)layer->mode;
+  op->rect.left = layer->left; op->rect.top = layer->top; op->rect.right = layer->right; op->rect.bottom = layer->bottom;
+  op->color = layer->color;
+  op->fade = layer->fade;
+  op->alphaTest = layer->alphaTest;
+  op->scaled = layer->scaled;
+  op->linear = layer->linear;
+  op->s0 = layer->s0; op->t0 = layer->t0; op->ds = layer->ds; op->dt = layer->dt;
+}
+
 void xenos_compose_copy_row(const XenosComposeLayer *layer, uint32_t row, volatile uint32_t *out) {
-  const uint32_t width = layer->right - layer->left;
+  const uint32_t width = layer->scaled ? layer->srcW : layer->right - layer->left;
   const uint32_t offset = (layer->srcY + row) * layer->texture.row + layer->srcX;
   uint32_t x;
   if (layer->source == XC_SOURCE_ALPHA) {

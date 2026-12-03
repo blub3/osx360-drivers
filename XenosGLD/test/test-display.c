@@ -65,7 +65,7 @@ static void paint(const XenosDisplayLayer *layers, uint32_t count, const uint32_
     const XenosComposeLayer *l = &layers[i].layer;
     for (y = l->top; y < l->bottom; y++)
       for (x = l->left; x < l->right; x++)
-        out[y * width + x] = l->kind == XC_FILL ? l->color : layers[i].texels[(y - l->top) * (l->right - l->left) + x - l->left];
+        out[y * width + x] = l->kind == XC_FILL ? l->color : xenos_compose_texel(l, layers[i].texels, x, y);
   }
 }
 
@@ -123,7 +123,7 @@ static void softwareLast(XenosDisplay *d, uint32_t had) {
     const XenosComposeLayer *l = &q->layer;
     for (y = l->top; y < l->bottom; y++)
       for (x = l->left; x < l->right; x++)
-        d->picture[y * d->width + x] = l->kind == XC_FILL ? l->color : q->texels[(y - l->top) * (l->right - l->left) + x - l->left];
+        d->picture[y * d->width + x] = l->kind == XC_FILL ? l->color : xenos_compose_texel(l, q->texels, x, y);
   }
 }
 

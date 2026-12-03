@@ -53,6 +53,11 @@ typedef struct {
   uint32_t srcX, srcY;
   uint32_t fade;                     /* copies, not STRAIGHT: all four channels of the source times (255 - fade) / 255; 0 to 255 */
   int alphaTest;                     /* accept alpha greater than zero; requires unfaded 32-bit sources */
+  /* C2 (GPU plan step 4.3): a stretched copy. src then holds just the texels it needs (width x height), sampled at each pixel
+     centre at s = s0 + (x + 0.5 - rect.left) * ds, t = t0 + (y + 0.5 - rect.top) * dt (in texels, 0 at src's left and top
+     edges), clamped to src's edges; linear: GL's bilinear filtering (u = s - 0.5), else nearest. srcX, srcY are not used. */
+  int scaled, linear;
+  float s0, t0, ds, dt;
 } Xenos2DOp;
 
 /* Off by default (0: an operation with fade has no chunks). Passed on the Xbox on 2026-12-01 with faded PREMULTIPLIED pixels at most 2 off; the first way of writing the constant had hung the GPU. 0: an operation with fade has no chunks. */
@@ -79,6 +84,8 @@ uint32_t xenos_2d_chunks(const Xenos2DOp *op);
 int xenos_2d_record(XenosCmd *cmd, const Xenos2DOp *op, uint32_t chunk, const Xenos2DScratch *scratch);
 /* The CPU result of an operation on a destination pixel (the reference): source is the copy's source pixel before the operation. */
 uint32_t xenos_2d_reference(const Xenos2DOp *op, uint32_t source, uint32_t destination);
+/* C2: the source of a stretched copy at pixel (x, y), from texels (src's width x height, rows of `row` words), by GL's rule. */
+uint32_t xenos_2d_sample(const Xenos2DOp *op, const uint32_t *texels, uint32_t row, uint32_t x, uint32_t y);
 
 #ifdef __cplusplus
 }

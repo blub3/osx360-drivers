@@ -28,6 +28,12 @@ typedef struct {
   uint32_t fade;                       /* for a copy: 255 - alpha, 0 to 255 */
   XenosGLDTexture texture;             /* for a copy */
   XenosComposeSource source;
+  /* C2: a stretched copy (scaled): its source is the texture's srcW x srcH texels from (srcX, srcY); at the layer's left and
+     top edges the texture coordinate is (s0, t0) in those texels, and it changes by ds per pixel to the right and dt per row
+     down; linear: GL's bilinear filtering, else nearest; clamped to the texture's edges. */
+  int scaled, linear;
+  uint32_t srcW, srcH;
+  float s0, t0, ds, dt;
   int alphaTest;                       /* GL_GREATER with reference zero */
 } XenosComposeLayer;
 
@@ -48,4 +54,9 @@ XenosComposeReason xenos_compose_draw(XenosCompose *c, uint32_t slot, const Xeno
                                       const XenosGLDState *s, const XenosGLDTexture *t);
 /* Copy one clipped row into the 2D engine's ARGB staging layout. */
 void xenos_compose_copy_row(const XenosComposeLayer *layer, uint32_t row, volatile uint32_t *out);
+/* The texels a copy needs: the layer's size, or for a stretched copy srcW x srcH. */
+void xenos_compose_source_size(const XenosComposeLayer *layer, uint32_t *width, uint32_t *height);
+/* The layer's source at window pixel (x, y) from its texels as xenos_compose_copy_row gave them (rows of the source width):
+   the texel itself for a 1:1 copy, GL's sample for a stretched one (C2). */
+uint32_t xenos_compose_texel(const XenosComposeLayer *layer, const uint32_t *texels, uint32_t x, uint32_t y);
 #endif

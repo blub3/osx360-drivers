@@ -61,7 +61,7 @@ gcc $sdk -std=gnu99 -Wall -Wextra -framework Carbon -o "$out/screen-write" "$1/t
 dis="$out/display"; mkdir -p "$dis"
 for f in xenos_gld_display xenos_display xenos_gpu_exec xenos_tile_read xenos_compose xenos_gld_state xenos_present; do $cc -std=gnu99 -I "$1/libxenos" -I "$1/XenosGPU/src" -I "$src/src" -c -o "$dis/$f.o" "$src/src/$f.c"; done
 $cc -I "$1/libxenos" -I "$1/XenosGPU/src" -I "$src/src" -framework IOKit -framework CoreFoundation -o "$out/g4-compositor-scanout" \
-  "$1/tools/gpu/g4-compositor-scanout.c" "$dis/xenos_gpu_exec.o" "$dis/xenos_tile_read.o" "$check"/xenos_2d.o "$check"/xenos_2d_probe.o \
+  "$1/tools/gpu/g4-compositor-scanout.c" "$dis/xenos_gpu_exec.o" "$dis/xenos_tile_read.o" "$dis/xenos_compose.o" "$check"/xenos_2d.o "$check"/xenos_2d_probe.o \
   "$check"/xenos_cmd.o "$check"/xenos_state.o "$check"/xenos_shader.o "$check"/xenos_vertex_tests.o \
   "$check"/xenos_edram.o "$check"/xenos_client.o "$check"/XenosCommandCheck.o
 "$out/g4-compositor-scanout" --selftest
@@ -99,7 +99,7 @@ gcc $sdk -std=c99 -Wall -O2 -I "$src/src" -I "$1/libxenos" -I "$1/XenosGPU/src" 
 # h6: the tile-order read, and xenos_gpu_exec with a stand-in client whose every batch goes through the real address check.
 gcc $sdk -std=c99 -Wall -Wextra -O2 -I "$src/src" -I "$1/libxenos" -I "$1/XenosGPU/src" -o "$out/t/test-tile-read" "$src/test/test-tile-read.c" "$src/src/xenos_tile_read.c" "$check"/xenos_2d.o "$check"/xenos_2d_probe.o "$check"/xenos_cmd.o "$check"/xenos_state.o "$check"/xenos_shader.o "$check"/xenos_vertex_tests.o "$check"/xenos_edram.o "$check"/XenosCommandCheck.o
 "$out/t/test-tile-read"
-gcc $sdk -std=gnu99 -Wall -Wextra -O2 -I "$src/src" -I "$1/libxenos" -I "$1/XenosGPU/src" -I "$1/include" -framework IOKit -o "$out/t/test-gpu-exec" "$src/test/test-gpu-exec.c" "$src/src/xenos_tile_read.c" "$check"/xenos_2d.o "$check"/xenos_2d_probe.o "$check"/xenos_cmd.o "$check"/xenos_state.o "$check"/xenos_shader.o "$check"/xenos_vertex_tests.o "$check"/xenos_edram.o "$check"/XenosCommandCheck.o
+gcc $sdk -std=gnu99 -Wall -Wextra -O2 -I "$src/src" -I "$1/libxenos" -I "$1/XenosGPU/src" -I "$1/include" -framework IOKit -o "$out/t/test-gpu-exec" "$src/test/test-gpu-exec.c" "$src/src/xenos_tile_read.c" "$src/src/xenos_compose.c" "$check"/xenos_2d.o "$check"/xenos_2d_probe.o "$check"/xenos_cmd.o "$check"/xenos_state.o "$check"/xenos_shader.o "$check"/xenos_vertex_tests.o "$check"/xenos_edram.o "$check"/XenosCommandCheck.o
 "$out/t/test-gpu-exec"
 
 # The rectangle build (r1): on GLDriver, the rectangle limit raised, drawings kept from GLDriver, a CPU painter.

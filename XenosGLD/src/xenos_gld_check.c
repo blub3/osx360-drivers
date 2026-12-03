@@ -67,6 +67,7 @@ static int ready(void) {
 /* A copy of the texture's rectangle into the arena, taken when the drawing comes, because it may change afterwards. */
 static int takeLayer(const XenosComposeLayer *l) {
   Xenos2DOp *op = &ops[opCount];
+  if (l->scaled) return 0;                     /* C2: stretched copies are left to the display path; the update is not compared */
   memset(op, 0, sizeof *op);
   op->kind = l->kind == XC_FILL ? XENOS_2D_FILL : XENOS_2D_COPY;
   op->mode = (Xenos2DMode)l->mode;

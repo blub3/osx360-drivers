@@ -61,4 +61,6 @@ void xenos_gld_read_texture(const uint8_t *c, XenosGLDTexture *out) {
   out->picture = xgs32(c + XGS_T_PICTURE);
   out->minFilter = xgs16(c + XGS_T_MIN);
   out->magFilter = xgs16(c + XGS_T_MAG);
+  out->wrapS = xgs16(c + XGS_T_WRAP_S);        /* r3a */
+  out->wrapT = xgs16(c + XGS_T_WRAP_T);
 }

@@ -26,12 +26,12 @@ enum {
 enum { XGS_TARGET_RECTANGLE = 4 };
 /* GLEngine's texture container. */
 enum {
-  XGS_T_NAME = 0x04, XGS_T_OBJECT = 0x10, XGS_T_MIN = 0x4a, XGS_T_MAG = 0x4c, XGS_T_INTERNAL = 0x88, XGS_T_REVISION = 0xd4, XGS_T_WIDTH = 0xd8, XGS_T_HEIGHT = 0xda,
+  XGS_T_NAME = 0x04, XGS_T_OBJECT = 0x10, XGS_T_WRAP_S = 0x44, XGS_T_WRAP_T = 0x46, XGS_T_MIN = 0x4a, XGS_T_MAG = 0x4c, XGS_T_INTERNAL = 0x88, XGS_T_REVISION = 0xd4, XGS_T_WIDTH = 0xd8, XGS_T_HEIGHT = 0xda,
   XGS_T_ROW = 0xe0, XGS_T_FORMAT = 0xe4, XGS_T_TYPE = 0xe6, XGS_T_PICTURE = 0xe8, XGS_T_STATE_OFFSET = 0x34
 };
 
 typedef struct { float x, y, w, color[4], s, t; } XenosGLDVertex;
-typedef struct { uint32_t name, internal, revision, width, height, row, format, type, picture, minFilter, magFilter; } XenosGLDTexture;
+typedef struct { uint32_t name, internal, revision, width, height, row, format, type, picture, minFilter, magFilter, wrapS, wrapT; } XenosGLDTexture;
 typedef struct {
   uint32_t scissorX, scissorY, scissorW, scissorH, scissorOn;
   uint32_t blendOn, srcRGB, dstRGB, srcA, dstA, colorMask, alphaTest, depthTest, stencilTest, logicOp, fog, shade, polygonFront, polygonBack;

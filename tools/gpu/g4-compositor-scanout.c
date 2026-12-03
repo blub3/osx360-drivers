@@ -1,5 +1,6 @@
 /* G4d: draw one fixed scene with the compositor's GPU executor, directly into tiled scanout. */
 #include "XenosGPUDebugProtocol.h"
+#include "xenos_compose_op.h"
 #include "XenosGPUProtocol.h"
 #include "xenos_gpu_exec.h"
 #include "xenos_2d.h"
@@ -48,9 +49,11 @@ static int selftest(const XenosDisplayLayer layers[LayerCount]) {
     for (j = 0; j < LayerCount; j++) {
       const XenosComposeLayer *l = &layers[j].layer;
       if (x >= l->left && x < l->right && y >= l->top && y < l->bottom) {
-        Xenos2DOp op = {.kind=(Xenos2DKind)l->kind, .mode=(Xenos2DMode)l->mode, .color=l->color, .alphaTest=l->alphaTest};
+        Xenos2DOp op;
         uint32_t source = 0;
-        if (layers[j].texels) source = layers[j].texels[(y - l->top) * (l->right - l->left) + x - l->left];
+        xenos_compose_op(l, &op);
+        op.fade = 0;
+        if (layers[j].texels) source = xenos_compose_texel(l, layers[j].texels, x, y);
         pixel = xenos_2d_reference(&op, source, pixel);
       }
     }

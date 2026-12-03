@@ -4,6 +4,9 @@
  */
 
 #include "xenos_2d.h"
+#include "xenos_sample.h"
+#include <math.h>
+#include <stddef.h>
 #include "xenos_2d_probe.h"
 #include "xenos_shader.h"
 #include "xenos_bands.h"
@@ -101,7 +104,14 @@ uint32_t xenos_2d_chunks(const Xenos2DOp *op) {
   if (op->kind == XENOS_2D_COPY) {
     const Xenos2DRect source = { op->srcX, op->srcY, op->srcX + (op->rect.right - op->rect.left),
                                  op->srcY + (op->rect.bottom - op->rect.top) };
-    if ((unsigned)op->src.format > XENOS_2D_SCANOUT || op->src.pitch % kBlock || !inside(&op->src, &source)) return 0;
+    if ((unsigned)op->src.format > XENOS_2D_SCANOUT || op->src.pitch % kBlock) return 0;
+    if (op->scaled) {                    /* C2: the samples are clamped to src; its size and the mapping must be sane */
+      if (op->src.width == 0 || op->src.height == 0 || op->src.width > op->src.pitch || (op->alphaTest && op->fade) ||
+          !(op->ds > -65536 && op->ds < 65536 && op->dt > -65536 && op->dt < 65536 && op->s0 > -65536 && op->s0 < 65536 && op->t0 > -65536 && op->t0 < 65536))
+        return 0;
+    } else if (!inside(&op->src, &source)) {
+      return 0;
+    }
     /* A 16-bit source has no alpha of its own. */
     if (xenos_2d_pixel_bytes(op->src.format) == 2 && op->mode != XENOS_2D_REPLACE) return 0;
   }
@@ -144,7 +154,7 @@ static void putColorQuad(const Xenos2DScratch *scratch, uint32_t at, float left,
 
 /* A surface as a point sampled texture (XenosController::setGpuTexture), with its padding: the size is the
    pitch and the whole blocks, so that blocks at the edge keep what is in memory. */
-static void texture(XenosCmd *cmd, const Xenos2DSurface *s) {
+static void texture(XenosCmd *cmd, const Xenos2DSurface *s, const Xenos2DOp *scaled) {
   /* Format code, byte order and channel order of each format, as measured on the hardware (step 2.5 part 2). The rows of a
      linear source are not padded, but the pitch is a multiple of 32. */
   static const struct { uint32_t format, endian, swizzle; } layout[] = {
@@ -155,10 +165,20 @@ static void texture(XenosCmd *cmd, const Xenos2DSurface *s) {
   const uint32_t tiled = tiledFormat(s->format);
   xenos_type3(cmd, XENOS_OP_SET_CONSTANT, 7);
   xenos_put(cmd, 0x00010000);
-  xenos_put(cmd, (tiled << 31) | ((s->pitch >> 5) << 22));
-  xenos_put(cmd, s->gpu | layout[s->format].format | (layout[s->format].endian << 6));
-  xenos_put(cmd, ((s->rows - 1) << 13) | (s->pitch - 1));
-  xenos_put(cmd, layout[s->format].swizzle);
+  if (scaled) {
+    /* C2: the sampler sees just width x height and clamps to its last texel (clamp mode 2 in x and y); bilinear (1) or point
+       filtering for magnification and minification */
+    const uint32_t filter = scaled->linear ? 1u : 0u;
+    xenos_put(cmd, (tiled << 31) | ((s->pitch >> 5) << 22) | (2u << 10) | (2u << 13));
+    xenos_put(cmd, s->gpu | layout[s->format].format | (layout[s->format].endian << 6));
+    xenos_put(cmd, ((s->height - 1) << 13) | (s->width - 1));
+    xenos_put(cmd, layout[s->format].swizzle | (filter << 19) | (filter << 21));
+  } else {
+    xenos_put(cmd, (tiled << 31) | ((s->pitch >> 5) << 22));
+    xenos_put(cmd, s->gpu | layout[s->format].format | (layout[s->format].endian << 6));
+    xenos_put(cmd, ((s->rows - 1) << 13) | (s->pitch - 1));
+    xenos_put(cmd, layout[s->format].swizzle);
+  }
   xenos_put(cmd, 0);
   xenos_put(cmd, 0x00000200);
 }
@@ -218,6 +238,13 @@ int xenos_2d_record(XenosCmd *cmd, const Xenos2DOp *op, uint32_t chunk, const Xe
     float u0 = (float)op->srcX / op->src.pitch, u1 = (float)(op->srcX + op->rect.right - op->rect.left) / op->src.pitch;
     float v0 = (float)(op->srcY + top - op->rect.top) / op->src.rows;
     float v1 = (float)(op->srcY + bottom - op->rect.top) / op->src.rows;
+    if (op->scaled) {                    /* C2: the mapping at the quad's edges, over the sampler's width x height */
+      const float W = (float)op->src.width, H = (float)op->src.height;
+      u0 = op->s0 / W;
+      u1 = (op->s0 + op->ds * (float)(op->rect.right - op->rect.left)) / W;
+      v0 = (op->t0 + op->dt * (float)(top - op->rect.top)) / H;
+      v1 = (op->t0 + op->dt * (float)(bottom - op->rect.top)) / H;
+    }
     putQuad(scratch, at + 128, left, yTop, right, yBottom, w, h, u0, v0, u1, v1);
   }
   {
@@ -247,7 +274,7 @@ int xenos_2d_record(XenosCmd *cmd, const Xenos2DOp *op, uint32_t chunk, const Xe
   /* The destination blocks, whole. */
   if (load) {
     texturePixelShader(cmd);
-    texture(cmd, &op->dst);
+    texture(cmd, &op->dst, NULL);
     drawTextured(cmd, scratch, at);
   }
   /* The operation, clipped to the rectangle. */
@@ -273,7 +300,7 @@ int xenos_2d_record(XenosCmd *cmd, const Xenos2DOp *op, uint32_t chunk, const Xe
     if (xenos_2d_probe) xenos_2d_probe_shader(cmd, xenos_2d_probe);
     else if (op->fade) fadedPixelShader(cmd, op->fade);
     else texturePixelShader(cmd);
-    texture(cmd, &op->src);
+    texture(cmd, &op->src, op->scaled ? op : NULL);
     drawTextured(cmd, scratch, at + 128);
     if (op->fade) xenos_const(cmd, 0x2308, 0x000E0120);    /* as XenosGPU sets it */
     if (xenos_2d_probe) xenos_2d_probe_end(cmd, xenos_2d_probe);
@@ -294,6 +321,12 @@ int xenos_2d_record(XenosCmd *cmd, const Xenos2DOp *op, uint32_t chunk, const Xe
   xenos_sync_memory(cmd, op->dst.gpu + base * op->dst.pitch * 4, viewHeight * op->dst.pitch * 4, XENOS_COHER_RESOLVE);
   xenos_wait_idle(cmd);
   return 1;
+}
+
+uint32_t xenos_2d_sample(const Xenos2DOp *op, const uint32_t *texels, uint32_t row, uint32_t x, uint32_t y) {
+  const double s = (double)op->s0 + ((double)x + 0.5 - (double)op->rect.left) * (double)op->ds;
+  const double t = (double)op->t0 + ((double)y + 0.5 - (double)op->rect.top) * (double)op->dt;
+  return xenos_sample(texels, row, op->src.width, op->src.height, op->linear, s, t);
 }
 
 uint32_t xenos_2d_reference(const Xenos2DOp *op, uint32_t source, uint32_t destination) {

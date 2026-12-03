@@ -213,6 +213,96 @@ static void fadedTests(uint32_t seeds) {
     }
 }
 
+/* C2: stretched copies from a linear ARGB source, nearest and bilinear, clamped to src's width x height (which may be less than
+   its pitch), magnified, shrunk, mirrored, off the edges; blended, faded or alpha-tested. The model samples from the
+   interpolated texture coordinates as the hardware would (GL's rule, see gpu-model.h), the CPU reference by xenos_2d_sample
+   from the op's mapping. Everything outside the rectangle exactly as before; inside: nearest exact (pixels whose sample lies
+   within 1/1000 of a texel edge are left out: there float rounding picks a side), bilinear at most 1 off per channel. */
+static unsigned compared, skipped, linearOff;
+/* One stretched copy on the model and the CPU, compared as above; returns 0 when it could not be run. */
+static int scaledOne(World *w, Xenos2DOp *op, int separate, uint32_t seed, uint32_t n) {
+  const char *problem;
+  cpuApply(w, op, 0, 1);
+  problem = gpuApply(w, op, separate);
+  expect(problem == NULL, problem ? problem : "", seed, n);
+  if (problem) return 0;
+  for (uint32_t y = op->rect.top; y < op->rect.bottom; y++)
+    for (uint32_t x = op->rect.left; x < op->rect.right; x++) {
+      const uint32_t word = xenos_2d_word(&op->dst, x, y), a = w->memory[w->offset[0] / 4 + word], b = w->pixels[0][word];
+      const double s = op->s0 + (x + 0.5 - op->rect.left) * (double)op->ds, t = op->t0 + (y + 0.5 - op->rect.top) * (double)op->dt;
+      unsigned worst = 0;
+      for (unsigned shift = 0; shift < 32; shift += 8) {
+        const int d = (int)(a >> shift & 255) - (int)(b >> shift & 255);
+        if ((unsigned)abs(d) > worst) worst = (unsigned)abs(d);
+      }
+      w->pixels[0][word] = a;              /* go on from the GPU's picture */
+      if (!op->linear && (fabs(s - floor(s + 0.5)) < 1e-3 || fabs(t - floor(t + 0.5)) < 1e-3)) { skipped++; continue; }
+      compared++;
+      if (worst) linearOff++;
+      expect(worst <= (op->linear ? 1u : 0u), op->linear ? "a bilinear pixel more than 1 off" : "a nearest pixel differs", seed, worst);
+    }
+  expect(sameMemory(w), "a stretched copy changed memory outside its rectangle", seed, n);
+  return 1;
+}
+
+static void scaledTests(uint32_t seeds) {
+  xenos_2d_allow_fade = 1;
+  for (uint32_t seed = 1; seed <= seeds; seed++) {
+    World w;
+    uint32_t state = seed * 2654435761u + 0xC2;
+    worldInitFormat(&w, 8 + rnd(&state) % 400, 8 + rnd(&state) % 200, 1 + rnd(&state) % 120, 1 + rnd(&state) % 90, seed, XENOS_2D_ARGB, rnd(&state) % 2);
+    for (uint32_t n = 0; n < 8; n++) {
+      Xenos2DOp op;
+      memset(&op, 0, sizeof op);
+      op.kind = XENOS_2D_COPY;
+      op.dst = w.surface[0];
+      op.src = w.surface[1];
+      op.src.width = 1 + rnd(&state) % w.surface[1].width;
+      op.src.height = 1 + rnd(&state) % w.surface[1].height;
+      op.rect.left = rnd(&state) % w.surface[0].width;
+      op.rect.top = rnd(&state) % w.surface[0].height;
+      op.rect.right = op.rect.left + 1 + rnd(&state) % (w.surface[0].width - op.rect.left);
+      op.rect.bottom = op.rect.top + 1 + rnd(&state) % (w.surface[0].height - op.rect.top);
+      op.scaled = 1;
+      op.linear = rnd(&state) % 2;
+      op.mode = rnd(&state) % 2 ? XENOS_2D_PREMULTIPLIED : XENOS_2D_REPLACE;
+      {
+        const uint32_t how = rnd(&state) % 4;              /* stretched, shrunk, 1:1 at a fraction, mirrored */
+        const double scale = how == 0 ? 1 + (rnd(&state) % 1000) / 100.0 : how == 1 ? (1 + rnd(&state) % 1000) / 1000.0 : 1;
+        op.ds = (float)((how == 3 && rnd(&state) % 2 ? -1 : 1) * (how == 2 ? 1 : (double)op.src.width / (op.rect.right - op.rect.left) * scale));
+        op.dt = (float)((how == 3 ? -1 : 1) * (how == 2 ? 1 : (double)op.src.height / (op.rect.bottom - op.rect.top) * (rnd(&state) % 2 ? scale : 1)));
+        op.s0 = (float)(((double)(rnd(&state) % 2000) - 600) / 1000.0 * op.src.width);
+        op.t0 = (float)(((double)(rnd(&state) % 2000) - 600) / 1000.0 * op.src.height);
+        if (how == 2) { op.s0 = (float)(rnd(&state) % op.src.width) + 0.5f * (rnd(&state) % 2) + 0.25f; op.t0 = (float)(rnd(&state) % op.src.height) + 0.375f; }
+      }
+      if (rnd(&state) % 4 == 0) op.fade = 1 + rnd(&state) % 254;
+      else if (!op.linear && rnd(&state) % 3 == 0) op.alphaTest = 1;
+      if (!scaledOne(&w, &op, n & 1, seed, n) || gFailures > 10) break;
+    }
+    worldFree(&w);
+  }
+  {                                      /* big enough to need two chunks (1,260 rows, 2,042 wide: the EDRAM holds 1,248 such rows) */
+    World w;
+    Xenos2DOp op;
+    worldInitFormat(&w, 2048, 1400, 64, 48, 99, XENOS_2D_ARGB, 0);
+    memset(&op, 0, sizeof op);
+    op.kind = XENOS_2D_COPY;
+    op.dst = w.surface[0];
+    op.src = w.surface[1];
+    op.rect.left = 3; op.rect.top = 40; op.rect.right = 2045; op.rect.bottom = 1300;
+    op.scaled = 1;
+    op.s0 = 0.37f; op.ds = 64.0f / 2042 * 1.1f; op.t0 = -0.6f; op.dt = 48.0f / 1260 * 1.05f;
+    expect(xenos_2d_chunks(&op) == 2, "C2: the wide stretched copy takes two chunks", xenos_2d_chunks(&op), 2);
+    for (int k = 0; k < 4; k++) {
+      op.linear = k & 1;
+      if (!scaledOne(&w, &op, k >> 1, 0, k)) break;
+    }
+    worldFree(&w);
+  }
+  expect(compared > 100000 && skipped * 100 < compared, "C2: too few stretched pixels compared", compared, skipped);
+  printf("scaled: %u pixels compared, %u at texel edges left out, %u bilinear 1 off\n", compared, skipped, linearOff);
+}
+
 /* The probes for the hang: every batch passes the check and gives the result the probe says; afterwards the register is back. */
 static void probeTests(void) {
   for (uint32_t n = 0; n < XENOS_2D_PROBES; n++) {
@@ -446,6 +536,7 @@ int main(int argc, char **argv) {
   randomTests(seeds, 12);
   formatTests(seeds / 4 ? seeds / 4 : 1);
   fadedTests(seeds / 2 ? seeds / 2 : 1);
+  scaledTests(seeds / 2 ? seeds / 2 : 1);
   probeTests();
   catalogTests(200);
   if (argc <= 2) bigTests();
