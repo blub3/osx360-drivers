@@ -21,7 +21,11 @@ static void expect(int ok, const char *what, long a, long b) {
 }
 
 enum { kArenaGPU = 0x10000000, kReadbackGPU = 0x30000000 };
-static int giveCached, submits, refusedBatches, cachedAsked, readbackFreed;
+static int giveCached, submits, refusedBatches, cachedAsked, readbackFreed, waits, longBatches, scratchReused;
+/* vertex addresses of the batches since the last wait: the GPU reads them later, so none may be written for another chunk
+   before the wait (the scratch slot of a chunk is its own) */
+static uint32_t inFlight[8192];
+static unsigned inFlightCount;
 static uint32_t resolvesInto[2];         /* resolves seen with their target in the arena, in the readback buffer */
 static XenosCheckRegion regions[2];
 static unsigned regionCount;
@@ -70,17 +74,27 @@ kern_return_t xenos_submit(XenosClient *client, const XenosBuffer *buffer, uint3
   (void)client;
   context.displayWidth = 1920; context.displayHeight = 1080;
   context.regions = regions; context.regionCount = regionCount; context.used = used;
+  if (words > 4096) longBatches++;
+  if (buffer->gpu == kArenaGPU && offset + words * 4 > kCommands) longBatches++;    /* past the command area: the scratch */
   r = xenosCheckCommands(commands, words, &context, &result);
   if (r != kXenosCheckOK) { refusedBatches++; *reason = r; *word = result.word; return kIOReturnBadArgument; }
   /* which allocation the resolve wrote into: xenos_resolve_target's SET_CONSTANT of RB_COPY_CONTROL, then the destination */
   for (i = 0; i + 3 < words; i++)
     if ((commands[i] >> 30) == 3 && ((commands[i] >> 8) & 0x7f) == XENOS_OP_SET_CONSTANT && commands[i + 1] == ((4u << 16) | (XENOS_REG_RB_COPY_CONTROL - 0x2000)))
       resolvesInto[commands[i + 3] >= kReadbackGPU ? 1 : 0]++;
+  /* xenos_vertices: SET_CONSTANT of fetch constant 0x78, then the positions' address | 3 */
+  for (i = 0; i + 2 < words; i++)
+    if ((commands[i] >> 30) == 3 && ((commands[i] >> 8) & 0x7f) == XENOS_OP_SET_CONSTANT && commands[i + 1] == ((1u << 16) | 0x78)) {
+      const uint32_t at = commands[i + 2] & ~3u;
+      unsigned k;
+      for (k = 0; k < inFlightCount; k++) if (inFlight[k] == at) { scratchReused++; break; }
+      if (inFlightCount < sizeof inFlight / sizeof inFlight[0]) inFlight[inFlightCount++] = at;
+    }
   *sequence = (uint32_t)++submits;
   return KERN_SUCCESS;
 }
 kern_return_t xenos_wait(XenosClient *client, uint32_t sequence, uint32_t timeoutMS, uint32_t *completed, uint32_t *elapsedUS) {
-  (void)client; (void)timeoutMS; *completed = sequence; *elapsedUS = 1; return KERN_SUCCESS;
+  (void)client; (void)timeoutMS; waits++; inFlightCount = 0; *completed = sequence; *elapsedUS = 1; return KERN_SUCCESS;
 }
 
 static uint32_t before[1920 * 1080], out[1920 * 1080];
@@ -104,6 +118,7 @@ static void run(int cached, uint32_t w, uint32_t h, int withFill) {
   expect(r == XD_GPU_OK, "the GPU path answered", r, (long)w);
   expect(xenos_gpu_exec_cached == cached, "the path taken", xenos_gpu_exec_cached, cached);
   expect(refusedBatches == 0, "every batch passed the address check", refusedBatches, (long)w);
+  expect(scratchReused == 0, "no scratch slot written again before the GPU read it", scratchReused, (long)w);
   for (y = 0; y < h; y++)
     for (x = 0; x < w; x++)
       wrong += out[y * w + x] != (cached ? (0x5a000000u ^ (y << 12) ^ x) : before[y * w + x]);
@@ -120,6 +135,51 @@ static void run(int cached, uint32_t w, uint32_t h, int withFill) {
   }
 }
 
+/* A: many layers in one update: few submissions, one wait while the 64 scratch slots last, a second wait after them. */
+static void many(int cached, unsigned count) {
+  static XenosDisplayLayer layers[XC_MAX_LAYERS];
+  unsigned i;
+  int r;
+  const int waitsBefore = waits, submitsBefore = submits;
+  for (i = 0; i < count; i++) {
+    memset(&layers[i], 0, sizeof layers[i]);
+    layers[i].layer.kind = XC_FILL; layers[i].layer.mode = i % 2 ? XC_PREMULTIPLIED : XC_REPLACE;
+    layers[i].layer.left = i % 40; layers[i].layer.top = i % 30; layers[i].layer.right = layers[i].layer.left + 8; layers[i].layer.bottom = layers[i].layer.top + 6;
+    layers[i].layer.color = 0x80112233u + i;
+  }
+  for (i = 0; i < 64 * 48; i++) before[i] = i;
+  r = xenos_gpu_exec(layers, count, before, 64, 48, out);
+  expect(r == XD_GPU_OK, "many layers: the GPU path answered", r, (long)count);
+  expect(refusedBatches == 0 && longBatches == 0, "many layers: every batch checked and at most 4,096 words", refusedBatches, longBatches);
+  expect(scratchReused == 0, "many layers: no scratch slot written again before the GPU read it", scratchReused, (long)count);
+  expect(waits - waitsBefore == (count + (cached ? 1 : 0) > 64 ? 2 : 1), "many layers: one wait (two after 64 chunks)", waits - waitsBefore, (long)count);
+  expect(submits - submitsBefore < (int)count, "many layers: fewer submissions than layers", submits - submitsBefore, (long)count);
+}
+
+/* A refusal halfway (a layer the 2D path cannot do, after enough layers for a batch to have gone out): what was submitted is
+   waited for before the answer, so the next update cannot overwrite memory the GPU still reads. */
+static void refusedHalfway(void) {
+  static XenosDisplayLayer layers[XC_MAX_LAYERS];
+  static uint32_t texel[4];
+  unsigned i;
+  int r;
+  const int waitsBefore = waits, submitsBefore = submits;
+  for (i = 0; i < 40; i++) {
+    memset(&layers[i], 0, sizeof layers[i]);
+    layers[i].layer.kind = XC_FILL; layers[i].layer.mode = XC_PREMULTIPLIED;
+    layers[i].layer.left = i % 40; layers[i].layer.top = i % 30; layers[i].layer.right = layers[i].layer.left + 8; layers[i].layer.bottom = layers[i].layer.top + 6;
+    layers[i].layer.color = 0x80112233u;
+  }
+  memset(&layers[40], 0, sizeof layers[40]);
+  layers[40].layer.kind = XC_COPY; layers[40].layer.mode = XC_PREMULTIPLIED; layers[40].layer.right = 2; layers[40].layer.bottom = 2;
+  layers[40].layer.fade = 300;                          /* no 2D operation for it: refused there */
+  layers[40].texels = texel;
+  r = xenos_gpu_exec(layers, 41, before, 64, 48, out);
+  expect(r == XD_GPU_REFUSED, "refused halfway: refused", r, 0);
+  expect(submits > submitsBefore && waits == waitsBefore + 1, "refused halfway: what went out was waited for", waits - waitsBefore, submits - submitsBefore);
+  expect(xenos_gpu_exec(layers, 40, before, 64, 48, out) == XD_GPU_OK && scratchReused == 0, "refused halfway: the next update is fine", scratchReused, 0);
+}
+
 int main(void) {
   static const uint32_t sizes[][2] = {{1, 1}, {48, 40}, {113, 77}, {460, 461}, {1920, 1080}};
   unsigned i;
@@ -130,6 +190,9 @@ int main(void) {
       run(giveCached, sizes[i][0], sizes[i][1], 0);
       run(giveCached, sizes[i][0], sizes[i][1], 1);
     }
+    many(giveCached, 40);
+    refusedHalfway();
+    many(giveCached, 64);
     expect(cachedAsked == 1 + giveCached, "the cached buffer asked for once at the opening", cachedAsked, giveCached);
     if (giveCached) expect(resolvesInto[1] > 0 && resolvesInto[0] == 0, "every resolve into the cached buffer", (long)resolvesInto[0], (long)resolvesInto[1]);
     else expect(resolvesInto[1] == 0 && resolvesInto[0] > 0, "every resolve into the arena", (long)resolvesInto[0], (long)resolvesInto[1]);

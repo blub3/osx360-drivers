@@ -520,9 +520,17 @@ static void shown(void) {
   SAY("display: update %u: GPU path %.1f ms for %u pixels%s%s\n", (unsigned)display.counts.taken,
       (xenos_gpu_exec_seconds[0] + xenos_gpu_exec_seconds[1] + xenos_gpu_exec_seconds[2] - gpuBefore) * 1e3, (unsigned)pixels,
       xenos_gpu_exec_cached ? " (cached)" : "", display.counts.cpuCatchUps != catchUps ? ", CPU caught up" : "");
-  if (xenos_display_cpu_time(&display, cpuUpdateSeconds))
-    SAY("display: update %u: CPU work %.1f ms, over %.0f ms: no more updates taken (slow-CPU latch)\n", (unsigned)display.counts.taken,
-        cpuUpdateSeconds * 1e3, display.cpuLimitSeconds * 1e3);
+  switch (xenos_display_cpu_time(&display, cpuUpdateSeconds)) {
+    case 1:
+      SAY("display: update %u: CPU work %.1f ms, over %.0f ms: its region (%d, %d) %d x %d left to WindowServer (slow region %u of %u)\n",
+          (unsigned)display.counts.taken, cpuUpdateSeconds * 1e3, display.cpuLimitSeconds * 1e3, (int)display.shape.bounds.x, (int)display.shape.bounds.y,
+          (int)display.shape.bounds.w, (int)display.shape.bounds.h, (unsigned)display.slowRegions, (unsigned)XD_SLOW_REGIONS);
+      break;
+    case 2:
+      SAY("display: update %u: CPU work %.1f ms, over %.0f ms: no more updates taken (slow-CPU latch)\n", (unsigned)display.counts.taken,
+          cpuUpdateSeconds * 1e3, display.cpuLimitSeconds * 1e3);
+      break;
+  }
   cpuUpdateSeconds = 0;
 #endif
   SAY("display: update %u: %s (%s%s%s)\n", (unsigned)display.counts.taken, what == XD_SHOWN_GPU ? "GPU shown" : what == XD_SHOWN_SOFTWARE ? "software shown" : "nothing shown", xenos_why_name(why),

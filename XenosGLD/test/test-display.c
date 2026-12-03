@@ -625,7 +625,7 @@ static void lazyStart(XenosDisplay *d, XenosDisplayMode mode) {
 static void lazy(void) {
   XenosDisplay d;
   XenosShownWhy why;
-  uint32_t had;
+  uint32_t had, i;
   queryWorks = screenWorks = 1;
   gpuAnswer = XD_GPU_OK;
   gpuError = 0;
@@ -691,20 +691,53 @@ static void lazy(void) {
   gpuAnswer = XD_GPU_OK;
   paintFail = 0;
   xenos_display_end(&d);
-  /* the slow-CPU latch (h6): off at 0; above the limit it latches once, and every later attach is refused with its reason */
-  xenos_display_init(&d, &hooks, XD_SHOW, 10, 10000);
-  expect(!xenos_display_cpu_time(&d, 5.0) && !d.slowLatched, "slow latch: off by default", d.slowLatched, 0);
+  /* the slow-CPU limit (h6; B after h8b-2): off at 0; an update over it makes its bounds a slow region, and later updates
+     inside that region are refused; outside it they are taken; after 8 regions nothing more is taken */
+  xenos_display_init(&d, &hooks, XD_SHOW, 100, 10000);
+  setShape(10, 10, 60, 40, 1);
+  expect(!xenos_display_cpu_time(&d, 5.0) && !d.slowLatched && !d.slowRegions, "slow: off by default", d.slowRegions, 0);
   d.cpuLimitSeconds = 0.1;
-  expect(!xenos_display_cpu_time(&d, 0.05) && !xenos_display_cpu_time(&d, 0.1) && !d.slowLatched, "slow latch: not at or under the limit", d.slowLatched, 0);
-  expect(xenos_display_attach(&d, 1) == XD_TAKEN && xenos_display_stock(&d, 2), "slow latch: taken before", 0, 0);
+  expect(!xenos_display_cpu_time(&d, 0.05) && !xenos_display_cpu_time(&d, 0.1) && !d.slowRegions, "slow: not at or under the limit", d.slowRegions, 0);
+  expect(xenos_display_attach(&d, 1) == XD_TAKEN && xenos_display_stock(&d, 2), "slow: taken before", 0, 0);
   drawFill(&d, 1, 1, 10, 10, 0xff203040u, XC_SLOT_QUADS);
   software(&d);
   xenos_display_flush(&d, &why);
-  expect(xenos_display_cpu_time(&d, 0.25) == 1 && d.slowLatched, "slow latch: latched over the limit", d.slowLatched, 0);
-  expect(xenos_display_cpu_time(&d, 0.5) == 0, "slow latch: only once", 0, 0);
-  expect(xenos_display_attach(&d, 1) == XD_SLOW && d.counts.attach[XD_SLOW] == 1, "slow latch: the next attach refused", d.counts.attach[XD_SLOW], 0);
-  expect(strcmp(xenos_attach_name(XD_SLOW), "the CPU path was too slow before") == 0, "slow latch: its reason's name", 0, 0);
+  expect(xenos_display_cpu_time(&d, 0.25) == 1 && d.slowRegions == 1 && !d.slowLatched, "slow: a region over the limit", d.slowRegions, d.slowLatched);
+  expect(d.slowRegion[0].x == 10 && d.slowRegion[0].y == 10 && d.slowRegion[0].w == 60 && d.slowRegion[0].h == 40, "slow: the region is the update's bounds", d.slowRegion[0].x, d.slowRegion[0].w);
+  expect(xenos_display_attach(&d, 1) == XD_SLOW_REGION && d.counts.attach[XD_SLOW_REGION] == 1, "slow: the same bounds refused", d.counts.attach[XD_SLOW_REGION], 0);
+  setShape(20, 20, 5, 5, 2);
+  expect(xenos_display_attach(&d, 1) == XD_SLOW_REGION, "slow: bounds inside the region refused", 0, 0);
+  setShape(9, 10, 60, 40, 3);
+  expect(xenos_display_attach(&d, 1) == XD_TAKEN && xenos_display_stock(&d, 2), "slow: bounds partly outside taken", 0, 0);
+  drawFill(&d, 1, 1, 10, 10, 0xff203040u, XC_SLOT_QUADS);
+  software(&d);
+  xenos_display_flush(&d, &why);
+  setShape(100, 70, 20, 10, 4);
+  expect(xenos_display_attach(&d, 1) == XD_TAKEN && xenos_display_stock(&d, 2), "slow: elsewhere taken", 0, 0);
+  drawFill(&d, 1, 1, 10, 10, 0xff203040u, XC_SLOT_QUADS);
+  software(&d);
+  xenos_display_flush(&d, &why);
+  for (i = 1; i < XD_SLOW_REGIONS; i++) {          /* seven more regions, each its own update */
+    setShape(100 + (int)i, 70, 20, 10, 10 + i);
+    expect(xenos_display_attach(&d, 1) == XD_TAKEN && xenos_display_stock(&d, 2), "slow: taken before its region", i, 0);
+    drawFill(&d, 1, 1, 5, 5, 0xff203040u, XC_SLOT_QUADS);
+    software(&d);
+    xenos_display_flush(&d, &why);
+    expect(xenos_display_cpu_time(&d, 0.2) == 1 && d.slowRegions == i + 1, "slow: another region", i, d.slowRegions);
+  }
+  setShape(0, 70, 20, 10, 30);
+  expect(xenos_display_attach(&d, 1) == XD_TAKEN && xenos_display_stock(&d, 2), "slow: taken before the ninth", 0, 0);
+  drawFill(&d, 1, 1, 5, 5, 0xff203040u, XC_SLOT_QUADS);
+  software(&d);
+  xenos_display_flush(&d, &why);
+  expect(xenos_display_cpu_time(&d, 0.2) == 2 && d.slowLatched && d.slowRegions == XD_SLOW_REGIONS, "slow: one region too many latches", d.slowLatched, d.slowRegions);
+  expect(xenos_display_cpu_time(&d, 0.5) == 0, "slow: only once", 0, 0);
+  setShape(300, 100, 10, 10, 31);
+  expect(xenos_display_attach(&d, 1) == XD_SLOW, "slow: after the latch nothing is taken", 0, 0);
+  expect(strcmp(xenos_attach_name(XD_SLOW), "the CPU path was too slow before") == 0 &&
+         strcmp(xenos_attach_name(XD_SLOW_REGION), "a region the CPU path was too slow for before") == 0, "slow: the reasons' names", 0, 0);
   xenos_display_end(&d);
+  setShape(10, 10, 60, 40, 1);
   /* no painter: never lazy */
   xenos_display_init(&d, &hooks, XD_SHOW, 10, 10000);
   d.deferCpu = 1;

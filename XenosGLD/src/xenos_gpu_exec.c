@@ -55,32 +55,95 @@ void xenos_gpu_exec_end(void) {
   state = 2;
 }
 
-/* One 2D operation, chunk by chunk, each submitted and waited for (the loop drawLayers had; `what` names it in messages). */
-static int submitOp(const Xenos2DOp *op, uint32_t what, uint32_t *lastFence) {
-  const Xenos2DScratch scratch = {arena.gpu + kCommands, arena.cpu + kCommands / 4};
-  uint32_t chunk, chunks = xenos_2d_chunks(op), completed;
+/* Submitting (A, after h8b-2): an update's chunks are recorded one after another into the command area and submitted in
+   batches of at most 4,096 words, without waiting between them; the GPU runs batches in order. Only the end waits (finish),
+   and a full vertex scratch (64 chunks of 1 KiB, each read by the GPU later) or command area. Before, every chunk was
+   submitted and waited for on its own: the Dock's 40-layer updates took 85 to 94 ms that way (h8b-2). XenosGPU copies the
+   words of a submission at once, so the command area can be reused after it; the scratch cannot until the GPU is done. */
+enum { kBatchWords = 4096 };
+static uint32_t slotsUsed, cmdAt, batchFrom, pending;     /* scratch slots taken; command words: next, first not submitted; fence */
+static uint32_t batches;                                   /* submissions, for the tests */
+
+static void batchReset(void) { slotsUsed = cmdAt = batchFrom = pending = 0; }
+
+/* A refusal halfway: what is recorded but not submitted is dropped; what is submitted may still be running, so it is waited
+   for before the arena and the scratch are used again. */
+static int refuse(void) {
+  uint32_t completed = 0, elapsed = 0;
+  if (pending) xenos_wait(&client, pending, 1000, &completed, &elapsed);
+  batchReset();
+  return XD_GPU_REFUSED;
+}
+
+static int submitBatch(uint32_t what) {
+  uint32_t sequence = 0, reason = 0, word = 0;
+  kern_return_t kr;
   double t0;
-  if (chunks == 0) return XD_GPU_REFUSED;
-  for (chunk = 0; chunk < chunks; chunk++) {
-    XenosCmd cmd;
-    uint32_t sequence = 0, reason = 0, word = 0, elapsed = 0;
-    kern_return_t kr;
-    xenos_cmd_init(&cmd, (uint32_t *)arena.cpu, kCommands / 4);
-    if (!xenos_2d_record(&cmd, op, chunk, &scratch) || cmd.overflow || cmd.count > 4096) return XD_GPU_REFUSED;
+  if (cmdAt == batchFrom) return XD_GPU_OK;
+  t0 = now();
+  kr = xenos_submit(&client, &arena, batchFrom * 4, cmdAt - batchFrom, &sequence, &reason, &word);
+  xenos_gpu_exec_seconds[1] += now() - t0;
+  if (kr != KERN_SUCCESS) {
+    fprintf(stderr, "gpu: layer %u refused: 0x%08x (reason %u)\n", (unsigned)what, kr, (unsigned)reason);
+    batchReset();
+    return kr == kIOReturnBadArgument ? XD_GPU_REFUSED : XD_GPU_LOST;
+  }
+  batches++;
+  pending = sequence;
+  batchFrom = cmdAt;
+  return XD_GPU_OK;
+}
+
+/* Everything submitted, then one wait for the last fence. Afterwards the scratch and the command area are free again. */
+static int finish(uint32_t *lastFence) {
+  uint32_t completed = 0, elapsed = 0;
+  kern_return_t kr;
+  double t0;
+  int result = submitBatch(0xfffffffeu);
+  if (result != XD_GPU_OK) return result;
+  if (pending) {
     t0 = now();
-    kr = xenos_submit(&client, &arena, 0, cmd.count, &sequence, &reason, &word);
-    if (kr != KERN_SUCCESS) {
-      fprintf(stderr, "gpu: layer %u refused: 0x%08x (reason %u)\n", (unsigned)what, kr, (unsigned)reason);
-      return kr == kIOReturnBadArgument ? XD_GPU_REFUSED : XD_GPU_LOST;
-    }
-    kr = xenos_wait(&client, sequence, 1000, &completed, &elapsed);
+    kr = xenos_wait(&client, pending, 1000, &completed, &elapsed);
     xenos_gpu_exec_seconds[1] += now() - t0;
     if (kr != KERN_SUCCESS) {
-      fprintf(stderr, "gpu: layer %u: 0x%08x\n", (unsigned)what, kr);
+      fprintf(stderr, "gpu: fence %u: 0x%08x\n", (unsigned)pending, kr);
+      batchReset();
       return XD_GPU_LOST;
     }
-    *lastFence = sequence;
+    *lastFence = pending;
   }
+  batchReset();
+  return XD_GPU_OK;
+}
+
+/* One 2D operation, chunk by chunk, recorded into the batch (`what` names it in messages). */
+static int submitOp(const Xenos2DOp *op, uint32_t what, uint32_t *lastFence) {
+  uint32_t chunk, chunks = xenos_2d_chunks(op);
+  Xenos2DScratch scratch;
+  if (chunks == 0 || chunks > XENOS_2D_MAX_CHUNKS) return refuse();
+  if (slotsUsed + chunks > XENOS_2D_MAX_CHUNKS) {     /* the scratch is full: wait until the GPU has read it */
+    const int r = finish(lastFence);
+    if (r != XD_GPU_OK) return r;
+  }
+  /* chunk c of this operation uses scratch slot slotsUsed + c */
+  scratch.gpu = arena.gpu + kCommands + slotsUsed * XENOS_2D_SCRATCH_CHUNK;
+  scratch.cpu = arena.cpu + (kCommands + slotsUsed * XENOS_2D_SCRATCH_CHUNK) / 4;
+  for (chunk = 0; chunk < chunks; chunk++) {
+    XenosCmd cmd;
+    if (cmdAt + kBatchWords > kCommands / 4) {        /* no room for a whole chunk: submit what is there, start at 0 */
+      const int r = submitBatch(what);
+      if (r != XD_GPU_OK) return r;
+      cmdAt = batchFrom = 0;
+    }
+    xenos_cmd_init(&cmd, (uint32_t *)arena.cpu + cmdAt, kBatchWords);
+    if (!xenos_2d_record(&cmd, op, chunk, &scratch) || cmd.overflow || cmd.count > kBatchWords) return refuse();
+    if (cmdAt + cmd.count - batchFrom > kBatchWords) { /* this chunk would make the batch too long: submit the ones before */
+      const int r = submitBatch(what);
+      if (r != XD_GPU_OK) return r;
+    }
+    cmdAt += cmd.count;
+  }
+  slotsUsed += chunks;
   return XD_GPU_OK;
 }
 
@@ -103,7 +166,7 @@ static int drawLayers(const XenosDisplayLayer *layers, uint32_t count, const Xen
     if (l->kind == XC_COPY) {
       const uint32_t w = l->right - l->left, h = l->bottom - l->top, pitch = (w + 63) & ~63u, bytes = (pitch * 4 * h + 4095) & ~4095u;
       volatile uint32_t *to = arena.cpu + used / 4;
-      if (used + bytes > kArena || !xenos_2d_linear_init(&op.src, arena.gpu + used, w, h, pitch, XENOS_2D_ARGB)) return XD_GPU_REFUSED;
+      if (used + bytes > kArena || !xenos_2d_linear_init(&op.src, arena.gpu + used, w, h, pitch, XENOS_2D_ARGB)) return refuse();
       t0 = now();
       for (y = 0; y < h; y++)
         for (x = 0; x < w; x++) to[y * pitch + x] = layers[i].texels[y * w + x];
@@ -115,7 +178,7 @@ static int drawLayers(const XenosDisplayLayer *layers, uint32_t count, const Xen
       if (r != XD_GPU_OK) return r;
     }
   }
-  return XD_GPU_OK;
+  return finish(lastFence);              /* everything drawn when this returns, as before */
 }
 
 /* The cache lines of the cached target, flushed before reading: the GPU writes past the CPU's cache, and a line that is

@@ -13,7 +13,7 @@
 const char *xenos_attach_name(XenosAttachReason reason) {
   static const char *names[XD_ATTACH_REASONS] = {"taken", "mode", "limit of updates", "too many pixels", "no shape", "no screen", "off the screen",
                                                  "the GPU was lost before", "no memory", "the stock renderer refused", "given up before",
-                                                 "the CPU path was too slow before"};
+                                                 "the CPU path was too slow before", "a region the CPU path was too slow for before"};
   return (unsigned)reason < XD_ATTACH_REASONS ? names[reason] : "?";
 }
 
@@ -69,6 +69,8 @@ static int makeRoom(XenosDisplay *d, uint32_t pixels) {
   return 1;
 }
 
+static int insideSlowRegion(const XenosDisplay *d, const XenosRect *b);
+
 static XenosAttachReason decideAttach(XenosDisplay *d, uint32_t id) {
   const XenosScreen *screen;
   const XenosRect *b = &d->shape.bounds;
@@ -80,6 +82,7 @@ static XenosAttachReason decideAttach(XenosDisplay *d, uint32_t id) {
   if (d->done >= d->limitUpdates && (d->mode != XD_SHOW || d->limitUpdates != XD_UNLIMITED_UPDATES)) return XD_LIMIT;
   if (!d->hooks.query(d->hooks.context, id, &d->shape)) return XD_QUERY;
   if (b->w < 1 || b->h < 1) return XD_QUERY;
+  if (insideSlowRegion(d, b)) return XD_SLOW_REGION;
   pixels = (uint64_t)(uint32_t)b->w * (uint32_t)b->h;
   if (pixels > d->limitPixels || b->w > 2048 || b->h > 2048) return XD_PIXELS;
   screen = d->hooks.screen(d->hooks.context);
@@ -147,8 +150,18 @@ static void catchUp(XenosDisplay *d) { catchUpTo(d, d->layerCount); }
 
 int xenos_display_cpu_time(XenosDisplay *d, double seconds) {
   if (d->cpuLimitSeconds <= 0 || d->slowLatched || !(seconds > d->cpuLimitSeconds)) return 0;
-  d->slowLatched = 1;
+  if (d->slowRegions == XD_SLOW_REGIONS) { d->slowLatched = 1; return 2; }
+  d->slowRegion[d->slowRegions++] = d->shape.bounds;
   return 1;
+}
+
+static int insideSlowRegion(const XenosDisplay *d, const XenosRect *b) {
+  uint32_t i;
+  for (i = 0; i < d->slowRegions; i++) {
+    const XenosRect *r = &d->slowRegion[i];
+    if (b->x >= r->x && b->y >= r->y && b->x + b->w <= r->x + r->w && b->y + b->h <= r->y + r->h) return 1;
+  }
+  return 0;
 }
 
 int xenos_display_cpu_needed(XenosDisplay *d, uint32_t layersBefore) {

@@ -46,6 +46,8 @@ SHAPE = r'^display: attach .*?: ([^;]+); shape \d+: \((-?\d+), (-?\d+)\) (\d+) x
 
 
 SLOW = 'the CPU path was too slow before'
+SLOW_REGION = 'a region the CPU path was too slow for before'
+REGION = r'^display: update (\d+): CPU work (\d+\.\d+) ms, over \d+ ms: its region \((-?\d+), (-?\d+)\) (\d+) x (\d+) left to WindowServer \(slow region (\d+) of (\d+)\)$'
 LATCH = r'^display: update (\d+): CPU work (\d+\.\d+) ms, over \d+ ms: no more updates taken \(slow-CPU latch\)$'
 
 
@@ -116,10 +118,18 @@ def facts(mode, gld_texts, display_text, require_comparison=False, g3c=False, g3
         areas = [int(w) * int(h) for reason, _, _, w, h in re.findall(SHAPE, display_text, re.M) if reason == 'taken']
         fact('largest accepted shape: %d pixels (cap %d)' % (max(areas, default=0), cap),
              len(areas) == taken and all(0 < area <= cap for area in areas))
-        allowed = {'too many pixels', 'no shape', 'off the screen'} | ({SLOW} if cached else set())
+        allowed = {'too many pixels', 'no shape', 'off the screen'} | ({SLOW, SLOW_REGION} if cached else set())
         fact('oversize or off-screen updates use the stock path',
              set(refused) <= allowed)
         if cached:
+            # slow regions (B): each over 100 ms, and no update taken inside one after it was recorded
+            for m in re.finditer(REGION, display_text, re.M):
+                rx, ry, rw, rh = (int(m.group(k)) for k in (3, 4, 5, 6))
+                inside = [1 for x, y, w, h in re.findall(r'^display: attach .*: taken; shape \d+: \((-?\d+), (-?\d+)\) (\d+) x (\d+),',
+                                                       display_text[m.end():], re.M)
+                          if int(x) >= rx and int(y) >= ry and int(x) + int(w) <= rx + rw and int(y) + int(h) <= ry + rh]
+                fact('slow region %s after update %s: (%d, %d) %d x %d, CPU work %s ms; updates taken inside it afterwards: %d'
+                     % (m.group(7), m.group(1), rx, ry, rw, rh, m.group(2), len(inside)), float(m.group(2)) > 100.0 and not inside)
             latch = latched_at(display_text)
             if latch is None:
                 fact('slow-CPU latch: did not fire', True)
@@ -359,6 +369,10 @@ def selftest():
     # h8: cached target required, the slow-CPU latch allowed
     cached = lazy.replace('16000 pixels', '262144 pixels').replace('for 1920 pixels\n', 'for 1920 pixels (cached)\n')
     latch = 'display: update 24: CPU work 150.0 ms, over 100 ms: no more updates taken (slow-CPU latch)\ndisplay: refused: the CPU path was too slow before\n'
+    def region_after_first(text, where):
+        # a slow region recorded right after update 1; the 23 later updates are taken at (300, 540) 48 x 40
+        mark = text.index('\n', text.index('display: update 1: GPU shown')) + 1
+        return text[:mark] + 'display: update 1: CPU work 150.0 ms, over 100 ms: its region %s left to WindowServer (slow region 1 of 8)\n' % where + text[mark:]
     cached_cases = [
         ('as it must be', desktop_gld, cached, True),
         ('a GPU-shown update not cached', desktop_gld, cached.replace('for 1920 pixels (cached)', 'for 1920 pixels'), False),
@@ -366,6 +380,10 @@ def selftest():
         ('a slow-CPU refusal (allowed in h8)', desktop_gld, cached + 'display: refused: the CPU path was too slow before\n', True),
         ('an update taken after the latch', desktop_gld, cached + latch + 'display: attach (0, 0, 1), screen 0x0: taken; shape 99: (300, 540) 48 x 40, 1 rectangles, options 0x5\n', False),
         ('a latch under its limit', desktop_gld, cached + latch.replace('150.0 ms', '50.0 ms'), False),
+        ('a slow region', desktop_gld, cached + 'display: update 24: CPU work 270.9 ms, over 100 ms: its region (0, 0) 1920 x 58 left to WindowServer (slow region 1 of 8)\ndisplay: refused: a region the CPU path was too slow for before\n', True),
+        ('updates taken inside a slow region later', desktop_gld, region_after_first(cached, '(300, 540) 48 x 40'), False),
+        ('updates taken outside a slow region later', desktop_gld, region_after_first(cached, '(0, 0) 1920 x 58'), True),
+        ('a slow region under the limit', desktop_gld, cached + 'display: update 24: CPU work 70.9 ms, over 100 ms: its region (0, 0) 1920 x 58 left to WindowServer (slow region 1 of 8)\n', False),
     ]
     for name, gld, display, want in cached_cases:
         cases.append(('h8 cached, ' + name, 'show', gld, display, want, False, False, True, 262144, True))
