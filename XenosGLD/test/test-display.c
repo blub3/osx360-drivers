@@ -691,6 +691,20 @@ static void lazy(void) {
   gpuAnswer = XD_GPU_OK;
   paintFail = 0;
   xenos_display_end(&d);
+  /* the slow-CPU latch (h6): off at 0; above the limit it latches once, and every later attach is refused with its reason */
+  xenos_display_init(&d, &hooks, XD_SHOW, 10, 10000);
+  expect(!xenos_display_cpu_time(&d, 5.0) && !d.slowLatched, "slow latch: off by default", d.slowLatched, 0);
+  d.cpuLimitSeconds = 0.1;
+  expect(!xenos_display_cpu_time(&d, 0.05) && !xenos_display_cpu_time(&d, 0.1) && !d.slowLatched, "slow latch: not at or under the limit", d.slowLatched, 0);
+  expect(xenos_display_attach(&d, 1) == XD_TAKEN && xenos_display_stock(&d, 2), "slow latch: taken before", 0, 0);
+  drawFill(&d, 1, 1, 10, 10, 0xff203040u, XC_SLOT_QUADS);
+  software(&d);
+  xenos_display_flush(&d, &why);
+  expect(xenos_display_cpu_time(&d, 0.25) == 1 && d.slowLatched, "slow latch: latched over the limit", d.slowLatched, 0);
+  expect(xenos_display_cpu_time(&d, 0.5) == 0, "slow latch: only once", 0, 0);
+  expect(xenos_display_attach(&d, 1) == XD_SLOW && d.counts.attach[XD_SLOW] == 1, "slow latch: the next attach refused", d.counts.attach[XD_SLOW], 0);
+  expect(strcmp(xenos_attach_name(XD_SLOW), "the CPU path was too slow before") == 0, "slow latch: its reason's name", 0, 0);
+  xenos_display_end(&d);
   /* no painter: never lazy */
   xenos_display_init(&d, &hooks, XD_SHOW, 10, 10000);
   d.deferCpu = 1;

@@ -19,7 +19,7 @@ typedef enum { XD_REFUSE = 0, XD_CHECK = 1, XD_SHOW = 2 } XenosDisplayMode;
 
 /* Why an attach was refused. Every reason has a name. */
 typedef enum {
-  XD_TAKEN = 0, XD_MODE, XD_LIMIT, XD_PIXELS, XD_QUERY, XD_SCREEN, XD_OFFSCREEN, XD_LATCHED, XD_MEMORY, XD_STOCK, XD_GAVE_UP, XD_ATTACH_REASONS
+  XD_TAKEN = 0, XD_MODE, XD_LIMIT, XD_PIXELS, XD_QUERY, XD_SCREEN, XD_OFFSCREEN, XD_LATCHED, XD_MEMORY, XD_STOCK, XD_GAVE_UP, XD_SLOW, XD_ATTACH_REASONS
 } XenosAttachReason;
 /* What was shown at the flush and why. */
 typedef enum {
@@ -71,6 +71,10 @@ typedef struct {
   int (*cpuPaint)(const XenosDisplayLayer *layers, uint32_t count, const uint32_t *before, uint32_t width, uint32_t height,
                   uint32_t *out);
   int deferCpu, cpuBehind;
+  /* The slow-CPU latch (h6): if one update's CPU work (the CPU path and any catch-up) took longer than cpuLimitSeconds, no
+     later attach is taken (XD_SLOW), so WindowServer's own software path draws from then on. 0: off. */
+  double cpuLimitSeconds;
+  int slowLatched;
   XenosDisplayMode mode;
   uint32_t limitUpdates, limitPixels;      /* 0 updates: nothing is taken */
   uint32_t done;                           /* updates flushed */
@@ -110,6 +114,8 @@ void xenos_display_refuse(XenosDisplay *d, uint32_t slot);
    d->layerCount before them. 0: the GPU part holds all of it as layers and the CPU path need not draw it now. 1: the CPU path
    must draw the whole call (d->picture has been brought up to date with the layers before it first). */
 int xenos_display_cpu_needed(XenosDisplay *d, uint32_t layersBefore);
+/* The slow-CPU latch: the CPU time of the update just flushed. 1 if it latched now. */
+int xenos_display_cpu_time(XenosDisplay *d, double seconds);
 /* GPU alone: a drawing of this update cannot be drawn; nothing of it is shown, and nothing more is taken. */
 void xenos_display_give_up(XenosDisplay *d);
 /* The end of the update (the software renderer has drawn everything). */

@@ -16,4 +16,5 @@ int xenos_gpu_exec_live_draw(const XenosDisplayLayer *layer, uint32_t x, uint32_
 int xenos_gpu_exec_live_show(uint32_t fence);
 void xenos_gpu_exec_end(void);
 extern double xenos_gpu_exec_seconds[3];   /* copying in, the GPU, reading back: the sum of all calls */
+extern int xenos_gpu_exec_cached;          /* h6: 1 if the last xenos_gpu_exec read back through the cached target */
 #endif

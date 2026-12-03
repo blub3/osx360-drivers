@@ -6,6 +6,7 @@
  * colours per vertex, now and then corners off the pixel grid. Everything in memory; the "screen" is a buffer here.
  *   cpu-probe compare UPDATES SEED    r3c: every pixel within its limit (see below)
  *   (compare: exit 3 when our attach is refused, after a summary of the updates before it)
+ *   CPU_PROBE_LARGE: a 1024 x 768 screen and updates up to 512 x 512 (h7, the times of large updates)
  *   cpu-probe refuse KIND             r3d: KIND decal, pixels, program (a fragment program bound and on): the update is given
  *                                     up, the next attach refused
  * The limit of a pixel: 0 under an opaque nearest 1:1 layer; 1 under an opaque scaled, filtered or several-unit layer; each
@@ -25,8 +26,10 @@
 #include <string.h>
 #include <unistd.h>
 
-enum { SW = 300, SH = 200, TEXTURES = 3, MAXW = 150, MAXH = 110 };
-static uint32_t screen[SW * SH], ref[MAXW * MAXH], own[MAXW * MAXH], below[MAXW * MAXH];
+/* The screen and the largest update: 300 x 200 and 150 x 110, or with CPU_PROBE_LARGE (h7) 1024 x 768 and 512 x 512. */
+enum { TEXTURES = 3, MAX_SW = 1024, MAX_SH = 768, MAX_W = 512, MAX_H = 512 };
+static int SW = 300, SH = 200, MAXW = 150, MAXH = 110;
+static uint32_t screen[MAX_SW * MAX_SH], ref[MAX_W * MAX_H], own[MAX_W * MAX_H], below[MAX_W * MAX_H];
 static uint32_t random32;
 static unsigned beyondRGB, worstRGB;       /* the same counted on red, green and blue only (the screen has no use for alpha) */
 static GLuint texture[2][TEXTURES];
@@ -294,6 +297,7 @@ int main(int argc, char **argv) {
     image[i] = malloc((size_t)(sizes[i][2] * sizes[i][1] * 4));
     for (k = 0; k < sizes[i][2] * sizes[i][1]; k++) { const uint32_t a = pick(3) ? 255 : pick(256); image[i][k] = a << 24 | pick(a + 1) << 16 | pick(a + 1) << 8 | pick(a + 1); }
   }
+  if (getenv("CPU_PROBE_LARGE")) { SW = MAX_SW; SH = MAX_SH; MAXW = MAX_W; MAXH = MAX_H; }
   for (k = 0; k < SW * SH; k++) screen[k] = 0xff000000u | pick(1u << 24);
   snprintf(text, sizeof text, "%lx,%u,%u,%u", (unsigned long)screen, (unsigned)(SW * 4), (unsigned)SW, (unsigned)SH);
   setenv("XENOS_SCREEN", text, 1);
@@ -323,7 +327,7 @@ int main(int argc, char **argv) {
     return beyond || errors;
   }
   if (!strcmp(argv[1], "refuse")) {
-    uint32_t before[MAXW * MAXH];
+    static uint32_t before[MAX_W * MAX_H];
     int r1, r2, same;
     errors = 0;
     memcpy(before, screen, sizeof before);

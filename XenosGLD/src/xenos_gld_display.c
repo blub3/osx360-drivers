@@ -253,10 +253,25 @@ static const XenosScreen *screenHook(void *c) {
 
 /* The lazy CPU path (step 4.3, after G4g): in show mode the CPU path draws only what the GPU part does not hold. Not in the
    G4 scanout test builds, whose one GPU attempt is not the display's GPU hook. */
+#if defined(XENOS_GLD_GPU_ALONE) && !defined(XENOS_GLD_LIVE_SCANOUT) && !defined(XENOS_GLD_EAGER_CPU)
+static double cpuUpdateSeconds;
+static double now(void);
+/* The catch-up counts as CPU work of the update, for the slow-CPU latch. */
+static int timedPaint(const XenosDisplayLayer *layers, uint32_t count, const uint32_t *before, uint32_t width, uint32_t height, uint32_t *out) {
+  const double begin = now();
+  const int result = xenos_cpu_paint(layers, count, before, width, height, out);
+  cpuUpdateSeconds += now() - begin;
+  return result;
+}
+#endif
+
 static void lazyCpu(void) {
 #if defined(XENOS_GLD_GPU_ALONE) && !defined(XENOS_GLD_LIVE_SCANOUT) && !defined(XENOS_GLD_EAGER_CPU)
-  display.cpuPaint = xenos_cpu_paint;
+  display.cpuPaint = timedPaint;
   display.deferCpu = 1;
+#if defined(XENOS_GLD_WINDOWSERVER) && !defined(XENOS_GLD_PRETEND)
+  display.cpuLimitSeconds = 0.1;         /* h6: one update of more CPU work than this, and WindowServer draws by itself */
+#endif
 #endif
 }
 
@@ -493,6 +508,7 @@ static void shown(void) {
 #ifdef XENOS_GLD_GPU_ALONE
   const double gpuBefore = xenos_gpu_exec_seconds[0] + xenos_gpu_exec_seconds[1] + xenos_gpu_exec_seconds[2];
   const uint32_t pixels = display.width * display.height, catchUps = display.counts.cpuCatchUps;
+  xenos_gpu_exec_cached = 0;
 #endif
   const XenosShown what = xenos_display_flush(&display, &why);
   const uint32_t *picture = what == XD_SHOWN_GPU ? display.gpuPicture : display.picture;
@@ -501,9 +517,12 @@ static void shown(void) {
 #ifdef XENOS_GLD_GPU_ALONE
   SAY("display: update %u: CPU path %.1f ms\n", (unsigned)display.counts.taken, cpuUpdateSeconds * 1e3);
   /* the GPU path's own time (copy in, GPU, read back) and whether the lazy CPU path had to catch up; not with XENOS_CPU */
-  SAY("display: update %u: GPU path %.1f ms for %u pixels%s\n", (unsigned)display.counts.taken,
+  SAY("display: update %u: GPU path %.1f ms for %u pixels%s%s\n", (unsigned)display.counts.taken,
       (xenos_gpu_exec_seconds[0] + xenos_gpu_exec_seconds[1] + xenos_gpu_exec_seconds[2] - gpuBefore) * 1e3, (unsigned)pixels,
-      display.counts.cpuCatchUps != catchUps ? ", CPU caught up" : "");
+      xenos_gpu_exec_cached ? " (cached)" : "", display.counts.cpuCatchUps != catchUps ? ", CPU caught up" : "");
+  if (xenos_display_cpu_time(&display, cpuUpdateSeconds))
+    SAY("display: update %u: CPU work %.1f ms, over %.0f ms: no more updates taken (slow-CPU latch)\n", (unsigned)display.counts.taken,
+        cpuUpdateSeconds * 1e3, display.cpuLimitSeconds * 1e3);
   cpuUpdateSeconds = 0;
 #endif
   SAY("display: update %u: %s (%s%s%s)\n", (unsigned)display.counts.taken, what == XD_SHOWN_GPU ? "GPU shown" : what == XD_SHOWN_SOFTWARE ? "software shown" : "nothing shown", xenos_why_name(why),

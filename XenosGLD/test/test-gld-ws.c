@@ -10,6 +10,7 @@
 int xenos_gpu_exec(const XenosDisplayLayer *l, uint32_t n, const uint32_t *b, uint32_t w, uint32_t h, uint32_t *o) { (void)l; (void)n; memcpy(o, b, w * h * 4); return XD_GPU_OK; }
 void xenos_gpu_exec_end(void) {}
 double xenos_gpu_exec_seconds[3];
+int xenos_gpu_exec_cached;
 static int compositor;
 int xenos_gld_is_compositor(void) { return compositor; }
 
@@ -248,7 +249,7 @@ int main(void) {
       display.limitUpdates++;            /* this update is one more than the limits file allows */
       state[XGS_S_SHADE] = 0x1d; state[XGS_S_SHADE + 1] = 0x01;            /* as the eager show-mode test: a fill the GPU part takes */
       for (k = 0; k < 4; k++) BEF(vertex + k * XGS_VERTEX_BYTES + XGS_V_WINDOW + 12, 1.0f);   /* w 1: no perspective */
-      expect(display.deferCpu == 1 && display.cpuPaint == xenos_cpu_paint, "the lazy CPU path is set up", display.deferCpu, 0);
+      expect(display.deferCpu == 1 && display.cpuPaint == timedPaint && display.cpuLimitSeconds == 0.1, "the lazy CPU path and the slow-CPU latch are set up", display.deferCpu, 0);
       expect(xenos_gld_display_attach(stock, place, parameters, 0) == 2 && display.cpuBehind == 1, "taken, lazy", (long)display.cpuBehind, 0);
       shim18(place, (uint32_t)(uintptr_t)pointers, 4, 0, 0, 0, 0, 0);
       expect(cpuKinds[XCK_FILL].drawings == fills && display.counts.cpuDeferred == 1 && !display.broken, "the fill left to the GPU", (long)display.compose.reason, (long)display.counts.cpuDeferred);

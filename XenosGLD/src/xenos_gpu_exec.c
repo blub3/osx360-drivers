@@ -6,13 +6,17 @@
 #include "XenosGPUProtocol.h"
 #include "xenos_2d.h"
 #include "xenos_client.h"
+#include "xenos_tile_read.h"
 #include <stdio.h>
 #include <string.h>
 #include <sys/time.h>
 
-enum { kArena = 24 << 20, kCommands = 0x10000 };
+enum { kArena = 24 << 20, kCommands = 0x10000, kReadback = 9 << 20 };   /* kReadback: a tiled 1920 x 1088 picture */
 static XenosClient client;
 static XenosBuffer arena;
+static XenosBuffer readback;            /* h6: the cached-readback target (read-only for us), if XenosGPU gives it */
+static int readbackState;               /* 0 not tried, 1 ours, 2 refused: the uncached path as before */
+int xenos_gpu_exec_cached;              /* 1 if the last xenos_gpu_exec read back through the cached target */
 static int state;                       /* 0 not tried, 1 open, 2 unusable */
 static int scanoutLeased;
 double xenos_gpu_exec_seconds[3];
@@ -27,8 +31,13 @@ static int openOnce(void) {
   if (state == 0) {
     state = 2;
     if (xenos_open(&client) == KERN_SUCCESS) {
-      if (xenos_alloc(&client, kArena, &arena) == KERN_SUCCESS) state = 1;
-      else xenos_close(&client);
+      if (xenos_alloc(&client, kArena, &arena) == KERN_SUCCESS) {
+        state = 1;
+        /* h6: XenosGPU gives it only with its opt-in key (h5); refused, everything stays as before */
+        readbackState = xenos_alloc_readback(&client, kReadback, 1, &readback) == KERN_SUCCESS ? 1 : 2;
+      } else {
+        xenos_close(&client);
+      }
     }
     xenos_2d_allow_fade = 1;
   }
@@ -37,22 +46,51 @@ static int openOnce(void) {
 
 void xenos_gpu_exec_end(void) {
   if (state == 1) {
+    if (readbackState == 1) xenos_free(&client, &readback);
     xenos_free(&client, &arena);
     xenos_close(&client);
   }
+  readbackState = 0;
   scanoutLeased = 0;
   state = 2;
+}
+
+/* One 2D operation, chunk by chunk, each submitted and waited for (the loop drawLayers had; `what` names it in messages). */
+static int submitOp(const Xenos2DOp *op, uint32_t what, uint32_t *lastFence) {
+  const Xenos2DScratch scratch = {arena.gpu + kCommands, arena.cpu + kCommands / 4};
+  uint32_t chunk, chunks = xenos_2d_chunks(op), completed;
+  double t0;
+  if (chunks == 0) return XD_GPU_REFUSED;
+  for (chunk = 0; chunk < chunks; chunk++) {
+    XenosCmd cmd;
+    uint32_t sequence = 0, reason = 0, word = 0, elapsed = 0;
+    kern_return_t kr;
+    xenos_cmd_init(&cmd, (uint32_t *)arena.cpu, kCommands / 4);
+    if (!xenos_2d_record(&cmd, op, chunk, &scratch) || cmd.overflow || cmd.count > 4096) return XD_GPU_REFUSED;
+    t0 = now();
+    kr = xenos_submit(&client, &arena, 0, cmd.count, &sequence, &reason, &word);
+    if (kr != KERN_SUCCESS) {
+      fprintf(stderr, "gpu: layer %u refused: 0x%08x (reason %u)\n", (unsigned)what, kr, (unsigned)reason);
+      return kr == kIOReturnBadArgument ? XD_GPU_REFUSED : XD_GPU_LOST;
+    }
+    kr = xenos_wait(&client, sequence, 1000, &completed, &elapsed);
+    xenos_gpu_exec_seconds[1] += now() - t0;
+    if (kr != KERN_SUCCESS) {
+      fprintf(stderr, "gpu: layer %u: 0x%08x\n", (unsigned)what, kr);
+      return XD_GPU_LOST;
+    }
+    *lastFence = sequence;
+  }
+  return XD_GPU_OK;
 }
 
 static int drawLayers(const XenosDisplayLayer *layers, uint32_t count, const Xenos2DSurface *target, uint32_t used,
                        uint32_t originX, uint32_t originY, uint32_t *lastFence) {
   Xenos2DOp op;
-  const Xenos2DScratch scratch = {arena.gpu + kCommands, arena.cpu + kCommands / 4};
-  uint32_t i, x, y, completed;
+  uint32_t i, x, y;
   double t0;
   for (i = 0; i < count; i++) {
     const XenosComposeLayer *l = &layers[i].layer;
-    uint32_t chunk, chunks;
     memset(&op, 0, sizeof op);
     op.kind = l->kind == XC_FILL ? XENOS_2D_FILL : XENOS_2D_COPY;
     op.mode = (Xenos2DMode)l->mode;
@@ -72,29 +110,62 @@ static int drawLayers(const XenosDisplayLayer *layers, uint32_t count, const Xen
       xenos_gpu_exec_seconds[0] += now() - t0;
       used += bytes;
     }
-    chunks = xenos_2d_chunks(&op);
-    if (chunks == 0) return XD_GPU_REFUSED;
-    for (chunk = 0; chunk < chunks; chunk++) {
-      XenosCmd cmd;
-      uint32_t sequence = 0, reason = 0, word = 0, elapsed = 0;
-      kern_return_t kr;
-      xenos_cmd_init(&cmd, (uint32_t *)arena.cpu, kCommands / 4);
-      if (!xenos_2d_record(&cmd, &op, chunk, &scratch) || cmd.overflow || cmd.count > 4096) return XD_GPU_REFUSED;
-      t0 = now();
-      kr = xenos_submit(&client, &arena, 0, cmd.count, &sequence, &reason, &word);
-      if (kr != KERN_SUCCESS) {
-        fprintf(stderr, "gpu: layer %u refused: 0x%08x (reason %u)\n", (unsigned)i, kr, (unsigned)reason);
-        return kr == kIOReturnBadArgument ? XD_GPU_REFUSED : XD_GPU_LOST;
-      }
-      kr = xenos_wait(&client, sequence, 1000, &completed, &elapsed);
-      xenos_gpu_exec_seconds[1] += now() - t0;
-      if (kr != KERN_SUCCESS) {
-        fprintf(stderr, "gpu: layer %u: 0x%08x\n", (unsigned)i, kr);
-        return XD_GPU_LOST;
-      }
-      *lastFence = sequence;
+    {
+      const int r = submitOp(&op, i, lastFence);
+      if (r != XD_GPU_OK) return r;
     }
   }
+  return XD_GPU_OK;
+}
+
+/* The cache lines of the cached target, flushed before reading: the GPU writes past the CPU's cache, and a line that is
+   still there would give old pixels. The target is read-only for us, so nothing dirty is written back. (G4b.) */
+static void invalidate(const volatile uint32_t *buffer, uint32_t bytes) {
+#if defined(__ppc__) || defined(__POWERPC__)
+  const volatile uint8_t *base = (const volatile uint8_t *)buffer;
+  uint32_t offset;
+  __asm__ volatile("sync" ::: "memory");
+  for (offset = 0; offset < bytes; offset += 32) __asm__ volatile("dcbf 0,%0" :: "r"(base + offset) : "memory");
+  __asm__ volatile("sync" ::: "memory");
+#else
+  (void)buffer; (void)bytes;
+#endif
+}
+
+/* h6: before goes in as plain rows (linear staging in the arena), the GPU copies it into the cached tiled target, draws the
+   layers there, and we read the target back in the GPU's own order after flushing its lines. */
+static int execCached(const XenosDisplayLayer *layers, uint32_t count, const uint32_t *before, uint32_t width, uint32_t height,
+                      uint32_t *out) {
+  Xenos2DSurface target, staging;
+  Xenos2DOp op;
+  const uint32_t base = kCommands + XENOS_2D_SCRATCH, pitch = (width + 63) & ~63u, stagingBytes = (pitch * 4 * height + 4095) & ~4095u;
+  uint32_t targetBytes, x, y, fence = 0;
+  volatile uint32_t *to;
+  double t0 = now();
+  int result;
+  targetBytes = xenos_2d_surface_init(&target, readback.gpu, width, height);
+  if (targetBytes == 0 || targetBytes > kReadback || base + stagingBytes > kArena ||
+      !xenos_2d_linear_init(&staging, arena.gpu + base, width, height, pitch, XENOS_2D_ARGB)) return XD_GPU_REFUSED;
+  to = arena.cpu + base / 4;
+  for (y = 0; y < height; y++, to += pitch)
+    for (x = 0; x < width; x++) to[x] = before[y * width + x];
+  xenos_gpu_exec_seconds[0] += now() - t0;
+  memset(&op, 0, sizeof op);
+  op.kind = XENOS_2D_COPY;
+  op.mode = XENOS_2D_REPLACE;
+  op.dst = target;
+  op.src = staging;
+  op.rect.right = width;
+  op.rect.bottom = height;
+  result = submitOp(&op, 0xffffffffu, &fence);
+  if (result != XD_GPU_OK) return result;
+  result = drawLayers(layers, count, &target, base + stagingBytes, 0, 0, &fence);
+  if (result != XD_GPU_OK) return result;
+  t0 = now();
+  invalidate(readback.cpu, targetBytes);
+  xenos_tile_read(&target, readback.cpu, out, width);
+  xenos_gpu_exec_seconds[2] += now() - t0;
+  xenos_gpu_exec_cached = 1;
   return XD_GPU_OK;
 }
 
@@ -106,8 +177,10 @@ int xenos_gpu_exec(const XenosDisplayLayer *layers, uint32_t count, const uint32
   uint32_t bytes, x, y, lost = 0, frames = 0, completed = 0, fence = 0;
   double t0 = now();
   int result;
+  xenos_gpu_exec_cached = 0;
   if (!openOnce()) return XD_GPU_REFUSED;
   if (xenos_status(&client, &lost, &frames, &completed) != KERN_SUCCESS || lost) return XD_GPU_LOST;
+  if (readbackState == 1) return execCached(layers, count, before, width, height, out);
   bytes = xenos_2d_surface_init(&target, arena.gpu + base, width, height);
   if (bytes == 0 || base + bytes > kArena) return XD_GPU_REFUSED;
   cpu = arena.cpu + base / 4;

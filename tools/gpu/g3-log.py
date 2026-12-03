@@ -137,7 +137,7 @@ def facts(mode, gld_texts, display_text, require_comparison=False, g3c=False, g3
              [c[0] for c in comparisons] == checked and all(c[2:] == (0, 0) for c in comparisons))
         if lazy_cap is not None:
             gpu_times = {int(k): (float(ms), int(px), bool(up)) for k, ms, px, up in re.findall(
-                r'^display: update (\d+): GPU path (\d+\.\d+) ms for (\d+) pixels(, CPU caught up)?$', display_text, re.M)}
+                r'^display: update (\d+): GPU path (\d+\.\d+) ms for (\d+) pixels(?: \(cached\))?(, CPU caught up)?$', display_text, re.M)}
             cpu_times = {int(k): float(ms) for k, ms in re.findall(r'^display: update (\d+): CPU path (\d+\.\d+) ms$', display_text, re.M)}
             gpu_updates = [int(n) for n, result, why in updates if result == 'GPU shown' and why == 'ok']
             lazy_ok = all(k in gpu_times and not gpu_times[k][2] and cpu_times.get(k, -1) == 0.0 for k in gpu_updates)
@@ -319,6 +319,7 @@ def selftest():
         ('no GPU time for a GPU-shown update', desktop_gld, lazy.replace('display: update 1: GPU path 3.0 ms for 1920 pixels\n', ''), False),
         ('a catch-up on a GPU-shown update', desktop_gld, lazy.replace('for 1920 pixels\n', 'for 1920 pixels, CPU caught up\n'), False),
         ('given up', desktop_gld, lazy + 'display: given up: unsupported drawing\n', False),
+        ('the cached path marked (h6)', desktop_gld, lazy.replace('for 1920 pixels\n', 'for 1920 pixels (cached)\n'), True),
     ]
     for name, gld, display, want in lazy_cases:
         cases.append(('h4 lazy, ' + name, 'show', gld, display, want, False, False, True, 16000))

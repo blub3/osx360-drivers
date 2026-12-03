@@ -12,7 +12,8 @@
 
 const char *xenos_attach_name(XenosAttachReason reason) {
   static const char *names[XD_ATTACH_REASONS] = {"taken", "mode", "limit of updates", "too many pixels", "no shape", "no screen", "off the screen",
-                                                 "the GPU was lost before", "no memory", "the stock renderer refused", "given up before"};
+                                                 "the GPU was lost before", "no memory", "the stock renderer refused", "given up before",
+                                                 "the CPU path was too slow before"};
   return (unsigned)reason < XD_ATTACH_REASONS ? names[reason] : "?";
 }
 
@@ -75,6 +76,7 @@ static XenosAttachReason decideAttach(XenosDisplay *d, uint32_t id) {
   if (d->mode == XD_REFUSE || d->liveFinished) return XD_MODE;
   if (d->latched) return XD_LATCHED;
   if (d->givenUp) return XD_GAVE_UP;
+  if (d->slowLatched) return XD_SLOW;
   if (d->done >= d->limitUpdates && (d->mode != XD_SHOW || d->limitUpdates != XD_UNLIMITED_UPDATES)) return XD_LIMIT;
   if (!d->hooks.query(d->hooks.context, id, &d->shape)) return XD_QUERY;
   if (b->w < 1 || b->h < 1) return XD_QUERY;
@@ -142,6 +144,12 @@ static void catchUpTo(XenosDisplay *d, uint32_t layers) {
   if (!d->cpuPaint || d->cpuPaint(d->layers, layers, d->before, d->width, d->height, d->picture) != XD_GPU_OK) d->broken = 1;
 }
 static void catchUp(XenosDisplay *d) { catchUpTo(d, d->layerCount); }
+
+int xenos_display_cpu_time(XenosDisplay *d, double seconds) {
+  if (d->cpuLimitSeconds <= 0 || d->slowLatched || !(seconds > d->cpuLimitSeconds)) return 0;
+  d->slowLatched = 1;
+  return 1;
+}
 
 int xenos_display_cpu_needed(XenosDisplay *d, uint32_t layersBefore) {
   if (!d->attached) return 0;
