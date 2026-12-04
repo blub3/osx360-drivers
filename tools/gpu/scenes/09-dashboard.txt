@@ -1,0 +1,7 @@
+# scene 9: Dashboard in and out (F12)
+move 960 540 200
+key f12
+sleep 3000
+key f12
+sleep 2500
+move 1915 700 200

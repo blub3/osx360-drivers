@@ -14,6 +14,9 @@
 #                  checks (the screen surface read back by the GLD and compared with Tiger's framebuffer, criteria in the
 #                  plan log "B-03 run prepared"): every minute of desktop use (taken if an update comes), and once with
 #                  a second tiny scene after the compared one (must be taken).
+#     --drive G5_PATH MD5  with --g3d (2026-12-04, runs without the owner): the five minutes of desktop use are played by
+#                  desk-drive (the G5 binary at G5_PATH, its MD5) with tools/gpu/desk-use.txt, as the console user; it
+#                  closes what it opens and parks the pointer at the right edge; its exit status must be 0
 #     --cached     with --lazy (h8): every GPU-shown update must have been read through the cached target, and the
 #                  slow-CPU latch may fire (g3-log.py --g3d-cached CAP); needs the opt-in XenosGPU of h5 loaded
 #     --live-scanout G5_ARM ARM_MD5  G4e, one live WindowServer flip with the tiny scene and the same limits as g3d
@@ -37,6 +40,7 @@ set -u
 export LC_ALL=C          # numbers with a point everywhere (h4's first try: this computer's LC_NUMERIC=de_DE made mawk compare "8.8" with 60 as text)
 S="-o IgnoreUnknown=UseKeychain -o BatchMode=yes -o ConnectTimeout=10"
 HERE=$(cd "$(dirname "$0")/../.." && pwd)
+DRIVE=""; DRIVE_MD5=""; drive_binary=""; drive_script=""
 DRY=0; G3D=0; LAZY_CAP=""; DIRECT_CAP=""; CACHED=0; SMALL_SCENE=""; LIVE_ARM=""; LIVE_MD5=""
 LIVE_SCENE=--live-scanout; LIVE_BACKGROUND=--tiny-background; LIVE_TEST=G4e; LIVE_LOG_OPTIONS=(); LIVE_REPEAT=0
 while [[ ${1:-} == --* ]]; do
@@ -55,10 +59,11 @@ while [[ ${1:-} == --* ]]; do
       if [ "$1" = --live-repeat ]; then LIVE_REPEAT=1; LIVE_TEST=G4g; LIVE_LOG_OPTIONS=(--repeat); fi
       shift 3 ;;
     --small-scene) SMALL_SCENE=${2:?G5 scene path required}; shift 2 ;;
+    --drive) DRIVE=${2:?G5 desk-drive path required}; DRIVE_MD5=${3:?desk-drive MD5 required}; shift 3 ;;
     *) echo "unknown option $1"; exit 2 ;;
   esac
 done
-USAGE="usage: ws-g3.sh [--dry] [--g3d [--lazy CAP [--cached] | --direct CAP] | {--live-scanout|--live-pair|--live-repeat} G5_ARM ARM_MD5] [--small-scene G5_PATH] GLD GLD_MD5 LIMITS KEXT_MD5 PLUGIN_DIR PLUGIN_MD5 CHECK_MD5 SCENE_MD5 RESULT_DIR [REFERENCE_DIR]"
+USAGE="usage: ws-g3.sh [--dry] [--g3d [--lazy CAP [--cached] | --direct CAP] [--drive G5_PATH MD5] | {--live-scanout|--live-pair|--live-repeat} G5_ARM ARM_MD5] [--small-scene G5_PATH] GLD GLD_MD5 LIMITS KEXT_MD5 PLUGIN_DIR PLUGIN_MD5 CHECK_MD5 SCENE_MD5 RESULT_DIR [REFERENCE_DIR]"
 GLD=${1:?$USAGE}; GLDMD5=${2:?$USAGE}; LIMITS=${3:?$USAGE}; KEXT=${4:?$USAGE}; PLUGIN=${5:?$USAGE}; PLUGINMD5=${6:?$USAGE}
 CHECK=${7:?$USAGE}; SCENE=${8:?$USAGE}; OUT=${9:?$USAGE}; REFERENCE=${10:-}
 LIMITFILE=/var/tmp/xenos-gld-limit
@@ -75,6 +80,7 @@ fi
 [ -z "$LAZY_CAP" ] || [ $G3D = 1 ] || { echo "--lazy needs --g3d"; exit 2; }
 [ $CACHED = 0 ] || [ -n "$LAZY_CAP" ] || { echo "--cached needs --lazy"; exit 2; }
 [ -z "$DIRECT_CAP" ] || { [ $G3D = 1 ] && [ -z "$LAZY_CAP" ]; } || { echo "--direct needs --g3d and no --lazy"; exit 2; }
+[ -z "$DRIVE" ] || [ $G3D = 1 ] || { echo "--drive needs --g3d"; exit 2; }
 [ "$MODE" != direct ] || [ -n "$DIRECT_CAP" ] || { echo "direct mode needs --direct"; exit 2; }
 if [ -n "$LIVE_ARM" ]; then
   [ $G3D = 0 ] && [ -n "$SMALL_SCENE" ] && [ "$LIMITS" = 'show 2147483647 4400 1' ] &&
@@ -236,6 +242,7 @@ back() {
   drop_scene_copies || { verdict="$verdict, temporary scene copies remain"; status=1; }
   [ -z "$scene_binary" ] || xbox "rm '$scene_binary'" || { verdict="$verdict, temporary scene binary remains"; status=1; }
   [ -z "$live_binary" ] || xbox "sudo rm -f '$live_binary'" || { verdict="$verdict, temporary arm helper remains"; status=1; }
+  [ -z "$drive_binary" ] || xbox "rm -f '$drive_binary' '$drive_script'" || { verdict="$verdict, temporary desk-drive remains"; status=1; }
   xbox 'ls -la ~/Library/Logs/CrashReporter /Library/Logs/CrashReporter | grep crash; ls /Library/Logs/panic.log 2>&1; ls /var/tmp; rm -f /tmp/ws-g3.mark /tmp/ws-g3.wsmark'
   echo "VERDICT $verdict"
   exit "$status"
@@ -308,6 +315,17 @@ fi
 
 step "window check without anything published (hands off)"
 xbox 'cd; ./window-check' || { verdict="NOT STARTED: the window check fails without anything published"; exit 1; }
+
+if [ -n "$DRIVE" ] && [ $DRY = 0 ]; then
+  step "stage desk-drive and its script"
+  drive_binary=$(xbox 'mktemp /tmp/ws-g3-desk-drive.XXXXXX') && drive_script=$(xbox 'mktemp /tmp/ws-g3-desk-use.XXXXXX') ||
+    stopped "reserve the desk-drive files"
+  printf -v drive_source '%q' "$DRIVE"
+  (set -o pipefail; timeout 60 ssh $S g5 "cat $drive_source" | xbox "cat > '$drive_binary' && chmod 700 '$drive_binary' && [ \"\$(md5 -q '$drive_binary')\" = '$DRIVE_MD5' ]") ||
+    stopped "copy or checksum of desk-drive"
+  xbox "cat > '$drive_script'" < "$HERE/tools/gpu/desk-use.txt" || stopped "copy of desk-use.txt"
+  echo "desk-drive $DRIVE_MD5, desk-use.txt $(md5sum < "$HERE/tools/gpu/desk-use.txt" | cut -c1-32)"
+fi
 
 if [ -n "$SMALL_SCENE" ]; then
   step "stage the small scene and capture its reference with GL off"
@@ -403,6 +421,11 @@ if [ $G3D = 1 ]; then
   step "use the desktop for five minutes: open, move, scroll and close windows, use menus and the Dock"
   xbox 'say "The five minute desktop test is starting now."' || stopped "desktop test start cue"
   if [ $DRY = 0 ]; then
+    if [ -n "$DRIVE" ]; then
+      xbox "rm -f /tmp/ws-g3-drive.status; (sh -c \"cd; '$drive_binary' < '$drive_script' > /tmp/ws-g3-drive.out 2>&1; echo \\\$? > /tmp/ws-g3-drive.status\" &) > /dev/null 2>&1 < /dev/null" ||
+        stopped "desk-drive start"
+      echo "desk-drive started"
+    fi
     started=$SECONDS
     minute=0
     while [ $((SECONDS - started)) -lt 300 ]; do
@@ -411,6 +434,11 @@ if [ $G3D = 1 ]; then
       if [ $(( (SECONDS - started) / 60 )) -gt $minute ]; then minute=$(( (SECONDS - started) / 60 )); direct_check; fi
     done
     echo "RESULT desktop use: $((SECONDS - started)) seconds"
+    if [ -n "$DRIVE" ]; then
+      xbox 'for i in $(jot 60); do [ -e /tmp/ws-g3-drive.status ] && break; sleep 1; done; cat /tmp/ws-g3-drive.out; echo "desk-drive exit $(cat /tmp/ws-g3-drive.status 2>/dev/null || echo none)"' |
+        tee "$OUT/desk-drive.out"
+      grep -qx 'desk-drive exit 0' "$OUT/desk-drive.out" || stopped "desk-drive did not finish cleanly"
+    fi
   fi
   step "close the test windows and put the pointer at the edge for the tiny scene (30 s)"
   xbox 'say "Desktop use is complete. Clear windows from the middle of the left side of the screen, and park the pointer."' || stopped "desktop test end cue"
