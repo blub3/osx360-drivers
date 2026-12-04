@@ -89,7 +89,7 @@ The tasks of `docs/GPU-DRIVER-ROADMAP.md`. Update a row exactly as the rows abov
 | D-03 Close C3 and the failed run c3d | done | owner | this commit | C3 stopped, filter in the tree and off, no more runs; c3d kept as scene 10 |
 | E-01 Cursor: hardware block, and how the cursor is drawn today | open | | | |
 | E-02 Upload speed | in progress (first boot measured; repeat after the next restart) | Claude | this commit | 118 MB/s (32-bit stores), 237 MB/s (64-bit); 1080p window 66 ms (64-bit, median), 256 x 256 2.1 ms |
-| E-03 Frame cost of direct composition | open | | | |
+| E-03 Frame cost of direct composition | done (present by a stand-in copy; the kernel present comes with B-01) | Claude | this commit | Without uploads: menu 5.0 ms, window move 5.3 ms, full screen 9.0 ms (median); check mode 27, 116, 460 ms; pictures equal in every pixel |
 | E-04 GPU interrupt (at most 2 reboots) | open | | | |
 | E-05 Second-start stall (at most 3 reboots) | open | | | |
 | E-06 Memory export (optional, after B-10) | open | | | |
@@ -131,6 +131,19 @@ The tasks of `docs/GPU-DRIVER-ROADMAP.md`. Update a row exactly as the rows abov
 ## Log
 
 Newest first.
+
+- 2026-12-04, Claude. **E-03 measured: without uploads a composed update on the direct path costs 5.0 ms (menu), 5.3 ms (window move) and 9.0 ms (full screen) at the median, against 27, 116 and 460 ms in check mode; uploads dominate both paths. Criteria met.** `sudo nice -n -20 ./frame-cost` (`2e2140d5…`), 100 runs each, the boot of 05:02 with h7. Transcript `gpu-work/e03/run.txt`, health `gpu-work/e03/health-after.txt`.
+  - **Around it:** DONE, exit 0; GPU running before and after (fence 1085 to 1994); heap afterwards 120,768 KiB free with 0 allocations; `xbox-health.sh --crashes 9`: **HEALTH PASS**. No hang.
+  - **Pictures:** for all three updates **the direct picture equals check mode's in every pixel** (122,265, 489,600 and 2,073,600 pixels), the stand-in's copy equals the composite surface in every pixel, and the worst difference against the CPU reference is 1 (4,096 samples each).
+  - **Times, median / 95th percentile in ms:**
+
+    | Update | Check: upload | GPU | readback | total | Direct: upload | GPU | present (stand-in) | total | total without upload |
+    | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+    | menu 247 x 495, 3 layers | 21.2 / 41.2 | 2.9 / 12.1 | 2.5 / 2.7 | 26.8 / 46.8 | 17.9 / 58.0 | 2.9 / 12.1 | 2.2 / 2.4 | 23.9 / 69.0 | **5.0 / 14.6** |
+    | window move 816 x 600, 3 layers | 102.2 / 163.9 | 3.2 / 12.5 | 9.6 / 16.5 | 116.0 / 176.9 | 68.1 / 106.1 | 3.1 / 12.3 | 2.2 / 2.4 | 80.5 / 118.3 | **5.3 / 14.7** |
+    | full screen 1920 x 1080, 6 layers | 371.7 / 465.4 | 6.7 / 14.0 | 77.8 / 137.4 | 460.2 / 556.8 | 241.0 / 319.5 | 5.8 / 13.2 | 3.2 / 11.5 | 252.6 / 334.5 | **9.0 / 24.5** |
+
+  - **What it means:** the roadmap expected the window move under 10 ms without uploads: **5.3 ms** at the median. Direct composition without uploads is **22 times** faster than check mode for the window move and 51 times for the full screen; with today's uploads it is only 1.4 to 1.8 times faster. So the texture cache (B-06) decides the gain, as E-02 already suggested; the GPU's own work (3 to 7 ms) and the present (2 to 3 ms) are small. The 95th percentiles of about 12 ms in the GPU part come from fence waits that poll in 1 ms sleeps and from the present timer [P]. The present here is a stand-in by the client; the kernel's present (B-01) is the same GPU operation. Risk R-05 updated.
 
 - 2026-12-04, Claude. **E-03 prepared; criteria fixed before the run.** The boot's XenosGPU (h7) has no scanout test keys, so the direct path is measured up to the present and the present is stood in for: `xenos_gpu_exec.c` gets a kept composite surface (`xenos_gpu_exec_screen_open`, `_screen_compose`: an update's layers drawn at its place, no picture from before, no readback; the start of B-03) and `_screen_present_standin` (the damaged rectangle grown to 8 x 8 blocks and copied by the GPU into a second 1080p surface in the scanout's byte order: the same operation the kernel's present will do). New `tools/gpu/frame-cost.c` (built by `make-gld.sh`): three updates shaped like recorded ones, menu 247 x 495 (3 layers), window move 816 x 600 (3 layers, an 800 x 600 window moved 16 px), full screen 1920 x 1080 (6 layers), each 100 times through check mode (`xenos_gpu_exec` with the cached readback) and the direct path; texels uploaded each time as today, and the time without the upload reported. Full `make-gld.sh` on the G5 (`tools-out/e03`): exit 0, every group PASS, the same 12 warnings, no AltiVec; `frame-cost --selftest` PASS, **3 deliberate faults caught** (present rectangle not grown at the right edge; the first layer blended instead of opaque; texels not premultiplied). `frame-cost` `2e2140d53f85f719b69a7f5a4af86f75`.
   - **E-03 criteria:** run as root (the cached readback needs an administrator client and the h7 key); ends with DONE, exit 0; for each update: the direct picture equal to check mode's in every pixel, the stand-in's copy equal to the composite surface, worst difference against the CPU reference at most 2 (two blended layers at most overlap); the heap afterwards 120,768 KiB free with 0 allocations; `xbox-health.sh --crashes 9` PASS. Recorded: median and 95th percentile of upload, GPU, readback or present, total, and the direct total without uploads. **No stop rule** (cancelled by the owner). Risk: only operations already run on this hardware (fills, unscaled copies opaque and premultiplied, copies from a tiled surface, a resolve in the scanout's format into a heap allocation as in G4d); a hang would lose the GPU until a restart.

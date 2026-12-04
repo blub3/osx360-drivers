@@ -10,7 +10,7 @@ Risks to finishing the driver, as of 2026-12-04 (`gpu/xenos-driver` at `5c7d777`
 | R-02 | The second-start stall is never understood | high | medium | new lead | E-05 |
 | R-03 | No cursor solution in composite mode | medium | high | new | E-01, B-02 |
 | R-04 | Uploads are too slow for a smooth desktop | high | high | measured (E-02): 1080p window 66 ms | E-02, B-06 |
-| R-05 | Direct composition is not much faster in practice | low | high | unmeasured | E-03 |
+| R-05 | Direct composition is not much faster in practice | low without uploads, high with them | high | measured (E-03) | E-03, B-06 |
 | R-06 | The compositor uses operations the GPU path cannot do | medium | medium | partly known | B-04, B-05 |
 | R-07 | WindowServer draws outside GL while composited | low | high | unknown | B-07 |
 | R-08 | The GPU heap fills | medium | medium | no eviction today | B-06, G-05 |
@@ -65,7 +65,8 @@ Risks to finishing the driver, as of 2026-12-04 (`gpu/xenos-driver` at `5c7d777`
 ### R-05 Direct composition is not much faster in practice
 
 - **Evidence:** [V] GPU composition takes milliseconds; the readback path's 95th percentile is about 43 ms. [P] the remainder after removing readback is uploads and submissions.
-- **Mitigation:** E-03 measures before phase B is built. Stop rule: less than twice as fast means review.
+- **Measured (E-03, 2026-12-04) [V]:** without uploads the direct path takes 5.3 ms for a window move and 9.0 ms for a full screen (median), 22 and 51 times faster than check mode; with today's per-update uploads only 1.4 to 1.8 times. The gain depends on B-06 (keep texture copies, upload changed rows only).
+- **Mitigation:** B-06 is needed for function. The owner cancelled the stop rule (measure, record, continue).
 
 ### R-06 The compositor uses operations the GPU path cannot do
 
