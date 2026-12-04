@@ -15,6 +15,7 @@ int xenos_gpu_exec_screen_compose_clipped(const XenosDisplayLayer *l, uint32_t n
 }
 int xenos_gpu_exec_screen_present(uint32_t fence) { (void)fence; return XD_GPU_REFUSED; }
 void xenos_gpu_exec_screen_detach(void) {}
+int xenos_gpu_exec_screen_read_back(uint32_t *out) { (void)out; return 1; }
 double xenos_gpu_exec_seconds[3];
 
 static unsigned checks, failures, calls, types[16], drawCalls[kSlots];

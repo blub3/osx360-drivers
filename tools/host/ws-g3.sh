@@ -9,6 +9,11 @@
 #     --g3d        five minutes of desktop use, then the tiny scene from --small-scene, with limits "show 2147483647 4400 1"
 #     --lazy CAP   with --g3d (h4): the GLD with the lazy CPU path, limits "show 2147483647 CAP 1", logs judged by
 #                  g3-log.py --g3d-lazy CAP
+#     --direct CAP with --g3d (B-03): GLDriverXenos-direct, limits "direct 2147483647 CAP 1", logs judged by g3-log.py
+#                  --g3d-direct CAP; needs the kernel build b01 loaded (~/b01/xenos-test screen-status answers 0). Direct
+#                  checks (the screen surface read back by the GLD and compared with Tiger's framebuffer, criteria in the
+#                  plan log "B-03 run prepared"): every minute of desktop use (taken if an update comes), and once with
+#                  a second tiny scene after the compared one (must be taken).
 #     --cached     with --lazy (h8): every GPU-shown update must have been read through the cached target, and the
 #                  slow-CPU latch may fire (g3-log.py --g3d-cached CAP); needs the opt-in XenosGPU of h5 loaded
 #     --live-scanout G5_ARM ARM_MD5  G4e, one live WindowServer flip with the tiny scene and the same limits as g3d
@@ -32,13 +37,14 @@ set -u
 export LC_ALL=C          # numbers with a point everywhere (h4's first try: this computer's LC_NUMERIC=de_DE made mawk compare "8.8" with 60 as text)
 S="-o IgnoreUnknown=UseKeychain -o BatchMode=yes -o ConnectTimeout=10"
 HERE=$(cd "$(dirname "$0")/../.." && pwd)
-DRY=0; G3D=0; LAZY_CAP=""; CACHED=0; SMALL_SCENE=""; LIVE_ARM=""; LIVE_MD5=""
+DRY=0; G3D=0; LAZY_CAP=""; DIRECT_CAP=""; CACHED=0; SMALL_SCENE=""; LIVE_ARM=""; LIVE_MD5=""
 LIVE_SCENE=--live-scanout; LIVE_BACKGROUND=--tiny-background; LIVE_TEST=G4e; LIVE_LOG_OPTIONS=(); LIVE_REPEAT=0
 while [[ ${1:-} == --* ]]; do
   case "$1" in
     --dry) DRY=1; shift ;;
     --g3d) G3D=1; shift ;;
     --cached) CACHED=1; shift ;;
+    --direct) DIRECT_CAP=${2:?pixel cap required}; [[ "$DIRECT_CAP" =~ ^[1-9][0-9]*$ ]] || { echo "--direct needs a pixel cap"; exit 2; }; shift 2 ;;
     --lazy) LAZY_CAP=${2:?pixel cap required}; [[ "$LAZY_CAP" =~ ^[1-9][0-9]*$ ]] || { echo "--lazy needs a pixel cap"; exit 2; }; shift 2 ;;
     --live-scanout|--live-pair|--live-repeat)
       [ -z "$LIVE_ARM" ] || { echo "specify one live scene"; exit 2; }
@@ -52,12 +58,12 @@ while [[ ${1:-} == --* ]]; do
     *) echo "unknown option $1"; exit 2 ;;
   esac
 done
-USAGE="usage: ws-g3.sh [--dry] [--g3d [--lazy CAP [--cached]] | {--live-scanout|--live-pair|--live-repeat} G5_ARM ARM_MD5] [--small-scene G5_PATH] GLD GLD_MD5 LIMITS KEXT_MD5 PLUGIN_DIR PLUGIN_MD5 CHECK_MD5 SCENE_MD5 RESULT_DIR [REFERENCE_DIR]"
+USAGE="usage: ws-g3.sh [--dry] [--g3d [--lazy CAP [--cached] | --direct CAP] | {--live-scanout|--live-pair|--live-repeat} G5_ARM ARM_MD5] [--small-scene G5_PATH] GLD GLD_MD5 LIMITS KEXT_MD5 PLUGIN_DIR PLUGIN_MD5 CHECK_MD5 SCENE_MD5 RESULT_DIR [REFERENCE_DIR]"
 GLD=${1:?$USAGE}; GLDMD5=${2:?$USAGE}; LIMITS=${3:?$USAGE}; KEXT=${4:?$USAGE}; PLUGIN=${5:?$USAGE}; PLUGINMD5=${6:?$USAGE}
 CHECK=${7:?$USAGE}; SCENE=${8:?$USAGE}; OUT=${9:?$USAGE}; REFERENCE=${10:-}
 LIMITFILE=/var/tmp/xenos-gld-limit
 MODE=${LIMITS%% *}
-echo "$LIMITS" | grep -Eq '^(refuse|check|show) [0-9]+ [0-9]+ 1$' || { echo "LIMITS must be MODE UPDATES PIXELS 1"; exit 2; }
+echo "$LIMITS" | grep -Eq '^(refuse|check|show|direct) [0-9]+ [0-9]+ 1$' || { echo "LIMITS must be MODE UPDATES PIXELS 1"; exit 2; }
 full_checks=0; comparison_option=()
 [ "$MODE" != check ] || full_checks=1
 if [ -n "$SMALL_SCENE" ]; then
@@ -68,15 +74,18 @@ if [ -n "$SMALL_SCENE" ]; then
 fi
 [ -z "$LAZY_CAP" ] || [ $G3D = 1 ] || { echo "--lazy needs --g3d"; exit 2; }
 [ $CACHED = 0 ] || [ -n "$LAZY_CAP" ] || { echo "--cached needs --lazy"; exit 2; }
+[ -z "$DIRECT_CAP" ] || { [ $G3D = 1 ] && [ -z "$LAZY_CAP" ]; } || { echo "--direct needs --g3d and no --lazy"; exit 2; }
+[ "$MODE" != direct ] || [ -n "$DIRECT_CAP" ] || { echo "direct mode needs --direct"; exit 2; }
 if [ -n "$LIVE_ARM" ]; then
   [ $G3D = 0 ] && [ -n "$SMALL_SCENE" ] && [ "$LIMITS" = 'show 2147483647 4400 1' ] &&
     [[ "$LIVE_MD5" =~ ^[0-9a-f]{32}$ ]] || { echo "invalid $LIVE_TEST arguments"; exit 2; }
 elif [ $G3D = 1 ]; then
-  g3d_cap=${LAZY_CAP:-4400}
-  [ -n "$SMALL_SCENE" ] && [ "$LIMITS" = "show 2147483647 $g3d_cap 1" ] || {
-    echo "--g3d needs --small-scene and 'show 2147483647 $g3d_cap 1'"; exit 2;
+  g3d_cap=${LAZY_CAP:-${DIRECT_CAP:-4400}}; g3d_mode=show; [ -z "$DIRECT_CAP" ] || g3d_mode=direct
+  [ -n "$SMALL_SCENE" ] && [ "$LIMITS" = "$g3d_mode 2147483647 $g3d_cap 1" ] || {
+    echo "--g3d needs --small-scene and '$g3d_mode 2147483647 $g3d_cap 1'"; exit 2;
   }
-  if [ -n "$LAZY_CAP" ] && [ $CACHED = 1 ]; then comparison_option=(--g3d-cached "$LAZY_CAP" "$OUT/scene-steps.log" "$OUT/scene")
+  if [ -n "$DIRECT_CAP" ]; then comparison_option=(--g3d-direct "$DIRECT_CAP" "$OUT/scene-steps.log" "$OUT/scene")
+  elif [ -n "$LAZY_CAP" ] && [ $CACHED = 1 ]; then comparison_option=(--g3d-cached "$LAZY_CAP" "$OUT/scene-steps.log" "$OUT/scene")
   elif [ -n "$LAZY_CAP" ]; then comparison_option=(--g3d-lazy "$LAZY_CAP" "$OUT/scene-steps.log" "$OUT/scene")
   else comparison_option=(--g3d "$OUT/scene-steps.log" "$OUT/scene"); fi
 elif [ $full_checks = 1 ]; then
@@ -193,7 +202,7 @@ wayback() {
   fi
   if [ $limited = 1 ]; then              # before the GUI starts again: no start for a WindowServer started later
     [ $DRY = 1 ] || xbox "echo \"limits file at the end: \$(sudo cat $LIMITFILE 2>&1)\"" | tee "$OUT/limits-after.txt"     # the GLD writes it 0600
-    xbox "sudo rm -f $LIMITFILE $LIMITFILE.new; ls $LIMITFILE $LIMITFILE.new 2>/dev/null && { echo 'FAIL limits file still there'; exit 1; }; echo 'limits file removed'" || good=1
+    xbox "sudo rm -f $LIMITFILE $LIMITFILE.new /var/tmp/xenos-direct-check; ls $LIMITFILE $LIMITFILE.new 2>/dev/null && { echo 'FAIL limits file still there'; exit 1; }; echo 'limits file removed'" || good=1
   fi
   if [ $gldin = 1 ] && [ $DRY = 0 ]; then
     for f in $(xbox 'cd /var/tmp && ls xenos-display.*.log 2>/dev/null'); do xbox "sudo cat /var/tmp/$f" > "$OUT/$f"; done
@@ -234,6 +243,17 @@ back() {
 trap back EXIT
 trap 'exit 130' INT TERM
 stopped() { verdict="FAIL $1"; echo "$verdict"; exit 1; }
+DIRECT_CHECK=/var/tmp/xenos-direct-check
+# B-03: asks the GLD to compare the screen surface with the framebuffer at its next update (the GLD, as windowserver, removes
+# the file in the sticky /var/tmp, so the file is that user's)
+direct_check() {
+  [ -n "$DIRECT_CAP" ] || return 0
+  xbox "sudo touch $DIRECT_CHECK && sudo chown windowserver:windowserver $DIRECT_CHECK" || stopped "direct check request"
+}
+direct_check_taken() {
+  [ -n "$DIRECT_CAP" ] && [ $DRY = 0 ] || return 0
+  xbox "for i in 1 2 3 4 5 6 7 8 9 10; do [ -e $DIRECT_CHECK ] || exit 0; sleep 1; done; exit 1" || stopped "no update took the direct check ($1)"
+}
 
 g3d_desktop_probe() {
   local command status
@@ -269,6 +289,7 @@ xbox "date; cd; ls -d ./accel-probe ./qe-probe ./window-check || exit 1; kextsta
   [ \$k = $KEXT ] && [ \$c = $CHECK ] || exit 1
   $scene_check
   kextstat | grep -q XenosGPU && echo 'XenosGPU loaded' || { echo 'XenosGPU not loaded'; [ $MODE = refuse ] || exit 1; }
+  if [ $MODE = direct ]; then ./b01/xenos-test screen-status | grep '^screen-status: 0 after' || exit 1; fi
   ls -d $TARGET $BUNDLE $LIMITFILE 2>/dev/null && exit 1
   ls /var/tmp | grep -q '^xenos-' && exit 1
   ps -axco command | grep '^ScreenSaverEngine' && exit 1
@@ -383,9 +404,11 @@ if [ $G3D = 1 ]; then
   xbox 'say "The five minute desktop test is starting now."' || stopped "desktop test start cue"
   if [ $DRY = 0 ]; then
     started=$SECONDS
+    minute=0
     while [ $((SECONDS - started)) -lt 300 ]; do
       sleep 10
       g3d_desktop_probe
+      if [ $(( (SECONDS - started) / 60 )) -gt $minute ]; then minute=$(( (SECONDS - started) / 60 )); direct_check; fi
     done
     echo "RESULT desktop use: $((SECONDS - started)) seconds"
   fi
@@ -417,6 +440,7 @@ if [ -n "$LIVE_ARM" ]; then
     stopped "$LIVE_TEST initial scanout addresses or mode"
 fi
 step "ws-scene (hands off, the pointer at the edge of the screen)"
+[ -z "$DIRECT_CAP" ] || xbox "sudo rm -f $DIRECT_CHECK"     # a request left from desktop use would stall the scene
 run_scene ""
 [ -z "$LIVE_ARM" ] || verify_live_restoration
 verify_scene_desktop
@@ -437,6 +461,12 @@ if [ $LIVE_REPEAT = 1 ]; then
   run_scene "-2"
   verify_live_restoration
   verify_scene_desktop
+fi
+if [ -n "$DIRECT_CAP" ]; then
+  step "direct check with the tiny scene once more (hands off; its pictures are not compared)"
+  direct_check
+  capture_scene "$OUT/scene-direct-check" || echo "the tiny scene for the direct check ended with $?"
+  direct_check_taken "the second tiny scene"
 fi
 wayback || stopped "the way back"
 
@@ -466,6 +496,10 @@ if [ $DRY = 0 ]; then
   set -- $counted
   [ $# = 2 ] && [ "$1" = "$2" ] || stopped "clients opened and closed differ"
   grep -q panic "$OUT/kernel.log" && stopped "panic in the kernel log"
+  if [ -n "$DIRECT_CAP" ]; then
+    xbox 'cd; ./b01/xenos-test screen-status 1000' | tee "$OUT/screen-after.txt"
+    grep -q '^screen-status: 0 after' "$OUT/screen-after.txt" || stopped "the screen surface was not given up after WindowServer ended"
+  fi
 else
   if [ -n "$LIVE_ARM" ]; then echo "DRY $LIVE_TEST: g4e-log.py ${LIVE_LOG_OPTIONS[*]}"; else echo "DRY log checker ${comparison_option[*]} $MODE"; fi
 fi

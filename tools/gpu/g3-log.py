@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """What WindowServer's GLD for GPU alone did in one run of ws-g3.sh (GPU plan step 4.3, g3a to g3d).
 
-  g3-log.py [--require-comparison|--g3c|--g3d SCENE_STEPS SCENE_DIR|--g3d-lazy CAP SCENE_STEPS SCENE_DIR|--g3d-cached CAP SCENE_STEPS SCENE_DIR] MODE GLD_LOG... DISPLAY_LOG
+  g3-log.py [--require-comparison|--g3c|--g3d SCENE_STEPS SCENE_DIR|--g3d-lazy CAP SCENE_STEPS SCENE_DIR|--g3d-cached CAP SCENE_STEPS SCENE_DIR|
+             --g3d-direct CAP SCENE_STEPS SCENE_DIR] MODE GLD_LOG... DISPLAY_LOG
   g3-log.py --selftest
 Facts, one line each, "<- not as MODE must leave it" where one fails; exit 0 if all hold:
   the GLD log is WindowServer's; CoreGraphics' format request answered (a format that fits, result 0) and 32 MB reported;
@@ -16,6 +17,12 @@ Facts, one line each, "<- not as MODE must leave it" where one fails; exit 0 if 
   --g3d-cached CAP (h8): as --g3d-lazy, and every update the GPU shows must have been read through the cached target
   ("(cached)"); the slow-CPU latch may fire (then no update may be taken after it, its refusals are allowed, and the tiny
   scene's attaches are written down instead of required).
+  --g3d-direct CAP (B-03, mode direct): as --g3d with a CAP-pixel cap; the CPU picture of every update goes to Tiger's
+  framebuffer and the GPU draws into the screen surface, so there are no comparison lines; instead: the surface attached at
+  least once and no attach failed, at least one update drawn by the GPU, an update the GPU refused shown from the CPU picture
+  (uploaded), and the direct checks (the whole surface read back against the framebuffer): at least one, none that failed to
+  read back, and in each the pixels differing by more than 2 (D-01: faded within 2) either none or inside one 64 x 64 box
+  (the pointer, which only the framebuffer has before B-02).
 """
 import os, re, sys
 from pathlib import Path
@@ -37,7 +44,9 @@ def parse(text):
         entries.append((int(f[1]), int(f[2]), int(f[3], 16), f[0], f[4], [int(w, 16) for w in f[5:]]))
     return int(head[2]), head[4], sorted(entries)
 
-MODES = {'refuse': 0, 'check': 1, 'show': 2}
+MODES = {'refuse': 0, 'check': 1, 'show': 2, 'direct': 3}
+DIRECT_CHECK = r'^display: direct check: (\d+) pixels differ, (\d+) by more than 2, worst (\d+), box \((\d+), (\d+)\) (\d+) x (\d+)$'
+POINTER_BOX = 64
 BOUNDED_UPDATES = 20
 BOUNDED_PIXELS = 32768
 UNLIMITED_UPDATES = 2147483647
@@ -56,9 +65,10 @@ def latched_at(display_text):
     return (int(m.group(1)), float(m.group(2)), m.start()) if m else None
 
 
-def facts(mode, gld_texts, display_text, require_comparison=False, g3c=False, g3d=False, lazy_cap=None, cached=False):
-    cap = lazy_cap if lazy_cap is not None else G3D_PIXELS
-    if lazy_cap is not None: g3d = True
+def facts(mode, gld_texts, display_text, require_comparison=False, g3c=False, g3d=False, lazy_cap=None, cached=False, direct_cap=None):
+    cap = lazy_cap if lazy_cap is not None else direct_cap if direct_cap is not None else G3D_PIXELS
+    if lazy_cap is not None or direct_cap is not None: g3d = True
+    direct = direct_cap is not None
     bounded = mode == 'check' or g3c
     show = g3c or g3d
     out = []
@@ -151,7 +161,9 @@ def facts(mode, gld_texts, display_text, require_comparison=False, g3c=False, g3
             if show and result == 'GPU shown' and why == 'ok':
                 gpu_shown += 1
                 shown.append(int(n))
-                checked.append(int(n))
+                if not direct: checked.append(int(n))
+            elif direct and result == 'software shown' and why == 'the GPU refused':
+                shown.append(int(n))                # uploaded into the surface as one copy
             elif result == 'software shown':
                 if why == 'check mode' and not show:
                     checked.append(int(n))
@@ -166,7 +178,24 @@ def facts(mode, gld_texts, display_text, require_comparison=False, g3c=False, g3
         fact('GPU comparisons: %d updates, %d pixels, %d wrong, %d outside' %
              (len(comparisons), sum(c[1] for c in comparisons), sum(c[2] for c in comparisons), sum(c[3] for c in comparisons)),
              [c[0] for c in comparisons] == checked and all(c[2:] == (0, 0) for c in comparisons))
-        if lazy_cap is not None:
+        if direct:
+            attached = len(re.findall(r'^display: direct: screen surface attached$', display_text, re.M))
+            failed = len(re.findall(r'^display: direct: screen surface attach failed', display_text, re.M))
+            given = len(re.findall(r'^display: direct: screen surface given up$', display_text, re.M))
+            fact('direct: screen surface attached %d times, given up %d times, attach failures %d' % (attached, given, failed),
+                 attached > 0 and failed == 0 and given <= attached)
+            fact('direct: %d updates drawn by the GPU' % gpu_shown, gpu_shown > 0)
+            checks = [tuple(map(int, row)) for row in re.findall(DIRECT_CHECK, display_text, re.M)]
+            unread = len(re.findall(r'^display: direct check: read back failed', display_text, re.M))
+            missed = len(re.findall(r'^display: direct check: not possible', display_text, re.M))
+            bad = [c for c in checks if c[1] and (c[5] > POINTER_BOX or c[6] > POINTER_BOX)]
+            fact('direct checks: %d read back (%d not possible while detached, %d failed); pixels differing: %s; by more than 2: %s; worst %d'
+                 % (len(checks), missed, unread, [c[0] for c in checks], [c[1] for c in checks], max((c[2] for c in checks), default=0)),
+                 checks and not unread)
+            fact('direct checks: differences over 2 only inside a %d x %d box (the pointer): %s' % (POINTER_BOX, POINTER_BOX,
+                 ', '.join('(%d, %d) %d x %d' % c[3:] for c in checks if c[1]) or 'none'), not bad)
+            fact('no comparison lines in direct mode', not comparisons)
+        elif lazy_cap is not None:
             gpu_times = {int(k): (float(ms), int(px), bool(up), bool(c)) for k, ms, px, c, up in re.findall(
                 r'^display: update (\d+): GPU path (\d+\.\d+) ms for (\d+) pixels( \(cached\))?(, CPU caught up)?$', display_text, re.M)}
             cpu_times = {int(k): float(ms) for k, ms in re.findall(r'^display: update (\d+): CPU path (\d+\.\d+) ms$', display_text, re.M)}
@@ -217,6 +246,12 @@ def main(argv):
     g3d = argv[:1] == ['--g3d']
     lazy_cap = None
     cached = argv[:1] == ['--g3d-cached']
+    direct_cap = None
+    if argv[:1] == ['--g3d-direct']:
+        if len(argv) < 7 or not argv[1].isdigit():
+            print(__doc__); return 2
+        direct_cap = int(argv[1])
+        argv = ['--g3d'] + argv[2:]
     if cached:
         argv = ['--g3d-lazy'] + argv[1:]
     if argv[:1] == ['--g3d-lazy']:
@@ -236,11 +271,14 @@ def main(argv):
         print(__doc__); return 2
     if require_comparison and argv[0] != 'check':
         print('--require-comparison needs check mode'); return 2
-    if (g3c or g3d) and argv[0] != 'show':
+    if direct_cap is not None and argv[0] != 'direct':
+        print('--g3d-direct needs direct mode'); return 2
+    if (g3c or (g3d and direct_cap is None)) and argv[0] != 'show':
         print('g3c and g3d need show mode'); return 2
     gld = [open(p).read() for p in argv[1:-1]]
     display = open(argv[-1]).read() if os.path.exists(argv[-1]) else ''
-    f = facts(argv[0], gld, display, require_comparison=require_comparison, g3c=g3c, g3d=g3d, lazy_cap=lazy_cap, cached=cached)
+    f = facts(argv[0], gld, display, require_comparison=require_comparison, g3c=g3c, g3d=g3d, lazy_cap=lazy_cap, cached=cached,
+              direct_cap=direct_cap)
     if g3d:
         raw_log = Path(argv[-1]).read_bytes()
         content = []
@@ -387,6 +425,30 @@ def selftest():
     ]
     for name, gld, display, want in cached_cases:
         cases.append(('h8 cached, ' + name, 'show', gld, display, want, False, False, True, 262144, True))
+    # B-03: direct mode, a 4,400-pixel cap; GPU-drawn updates have no comparison line, the checks read the surface back
+    direct = (desktop.replace('mode 2,', 'mode 3,').replace('display: comparison 1: 200 pixels, 0 wrong, 0 outside\n', '')
+              .replace('display: update 2: software shown (not understood: texture)', 'display: update 2: GPU shown (ok)')
+              .replace('display: update 3: software shown (not understood: texture)', 'display: update 3: software shown (the GPU refused)'))
+    direct = direct.replace(attach, 'display: direct: screen surface attached\n' + attach, 1)
+    direct += 'display: direct check: 0 pixels differ, 0 by more than 2, worst 0, box (0, 0) 0 x 0\n'
+    pointer = 'display: direct check: 300 pixels differ, 280 by more than 2, worst 255, box (1900, 1060) 20 x 20\n'
+    direct_cases = [
+        ('as it must be', desktop_gld, direct, True),
+        ('the pointer box', desktop_gld, direct + pointer, True),
+        ('differences over 2 in a big box', desktop_gld, direct + pointer.replace('20 x 20', '400 x 20'), False),
+        ('differences of 1 or 2 anywhere', desktop_gld, direct + pointer.replace('280 by', '0 by').replace('20 x 20', '1920 x 1080'), True),
+        ('no check', desktop_gld, re.sub(r'^display: direct check: .*\n', '', direct, flags=re.M), False),
+        ('a read back failed', desktop_gld, direct + 'display: direct check: read back failed (1)\n', False),
+        ('a check while detached', desktop_gld, direct + 'display: direct check: not possible (attached 0)\n', True),
+        ('never attached', desktop_gld, direct.replace('display: direct: screen surface attached\n', ''), False),
+        ('an attach failed', desktop_gld, direct + 'display: direct: screen surface attach failed (1)\n', False),
+        ('nothing drawn by the GPU', desktop_gld, direct.replace('GPU shown (ok)', 'software shown (the GPU refused)'), False),
+        ('a comparison line', desktop_gld, direct + 'display: comparison 2: 10 pixels, 0 wrong, 0 outside\n', False),
+        ('show mode limits', desktop_gld, direct.replace('mode 3,', 'mode 2,'), False),
+        ('the GPU lost', desktop_gld, direct.replace('(the GPU refused)', '(the GPU was lost)'), False),
+    ]
+    for name, gld, display, want in direct_cases:
+        cases.append(('B-03 direct, ' + name, 'direct', gld, display, want, False, False, True, None, False, 4400))
     failures = 0
     for name, mode, gld, display, want, *options in cases:
         result = facts(mode, [gld], display, *options)

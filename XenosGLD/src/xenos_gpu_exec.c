@@ -497,6 +497,49 @@ int xenos_gpu_exec_screen_compose_clipped(const XenosDisplayLayer *layers, uint3
   return drawLayersClipped(layers, count, &screenSurface, kCommands + XENOS_2D_SCRATCH, originX, originY, clips, clipCount, fence);
 }
 
+int xenos_gpu_exec_screen_read_back(uint32_t *out) {
+  static const uint32_t known = 0x11223344u;
+  const uint32_t base = kCommands + XENOS_2D_SCRATCH;
+  Xenos2DSurface calib, calibRead, target;
+  Xenos2DOp op;
+  uint32_t fence = 0, word, x, y, k, j, shift[4];
+  int r;
+  if (!screenKernel) return XD_GPU_REFUSED;
+  xenos_2d_surface_init(&calib, arena.gpu + base, 32, 32);
+  calib.format = XENOS_2D_SCANOUT;
+  xenos_2d_surface_init(&calibRead, arena.gpu + base + 4096, 32, 32);
+  if (xenos_2d_surface_init(&target, arena.gpu + base + 8192, screenSurface.width, screenSurface.height) == 0 ||
+      base + 8192 + target.pitch * target.rows * 4 > kArena) return XD_GPU_REFUSED;
+  /* the calibration: known bytes filled in the scanout's format, copied as the surface will be */
+  memset(&op, 0, sizeof op);
+  op.kind = XENOS_2D_FILL; op.mode = XENOS_2D_REPLACE; op.dst = calib; op.color = known;
+  op.rect.right = 32; op.rect.bottom = 32;
+  if ((r = submitOp(&op, 0xfffffffcu, &fence)) != XD_GPU_OK) return r;
+  memset(&op, 0, sizeof op);
+  op.kind = XENOS_2D_COPY; op.mode = XENOS_2D_REPLACE; op.dst = calibRead; op.src = calib;
+  op.rect.right = 32; op.rect.bottom = 32;
+  if ((r = submitOp(&op, 0xfffffffbu, &fence)) != XD_GPU_OK) return r;
+  op.dst = target; op.src = screenSurface;
+  op.rect.right = screenSurface.width; op.rect.bottom = screenSurface.height;
+  if ((r = submitOp(&op, 0xfffffffau, &fence)) != XD_GPU_OK) return r;
+  if ((r = finish(&fence)) != XD_GPU_OK) return r;
+  word = arena.cpu[(base + 4096) / 4 + xenos_2d_word(&calibRead, 5, 7)];
+  for (k = 0; k < 4; k++) {                     /* where byte k of the known value went */
+    const uint32_t b = known >> (8 * k) & 0xff;
+    for (j = 0; j < 4 && (word >> (8 * j) & 0xff) != b; j++) {}
+    if (j == 4) { fprintf(stderr, "gpu: screen read back: calibration 0x%08x\n", (unsigned)word); return XD_GPU_REFUSED; }
+    shift[k] = j;
+  }
+  for (y = 0; y < screenSurface.height; y++)
+    for (x = 0; x < screenSurface.width; x++) {
+      const uint32_t v = arena.cpu[(base + 8192) / 4 + xenos_2d_word(&target, x, y)];
+      uint32_t a = 0;
+      for (k = 0; k < 4; k++) a |= (v >> (8 * shift[k]) & 0xff) << (8 * k);
+      out[y * screenSurface.width + x] = a;
+    }
+  return XD_GPU_OK;
+}
+
 void xenos_gpu_exec_screen_detach(void) {
   if (!screenKernel) return;
   if (xenos_screen(&client, kXenosGPUScreenDetach, 0, NULL) != KERN_SUCCESS) fprintf(stderr, "gpu: screen surface detach refused\n");

@@ -38,6 +38,7 @@ int xenos_gld_is_compositor(void);       /* xenos_gld_log.c */
 #include <pthread.h>
 #include <stdio.h>
 #include <stdlib.h>
+#include <unistd.h>
 #include <string.h>
 
 /* Where the renderer's context keeps GLEngine's state: GLRendererFloat +0xd8, GLDriver +0x0c (g1a). */
@@ -244,6 +245,53 @@ static int directHook(void *c, int operation, const XenosDisplayLayer *layers, u
   r = xenos_gpu_exec_screen_compose_clipped(layers, count, shape->bounds.x, shape->bounds.y, clips, (uint32_t)n, &fence);
   if (r != XD_GPU_OK) return r;
   return fence ? xenos_gpu_exec_screen_present(fence) : XD_GPU_OK;
+}
+
+/* B-03's check (the referee in direct mode): when the file XENOS_DIRECT_CHECK exists after an update, the whole screen surface
+   is read back and compared with Tiger's framebuffer, which holds the CPU pictures; the file is removed. Logged: pixels that
+   differ (RGB) by more than 0 and by more than 2, the worst difference and the box around the differing pixels (the
+   software cursor is only in the framebuffer). */
+#ifndef XENOS_DIRECT_CHECK
+#define XENOS_DIRECT_CHECK "/var/tmp/xenos-direct-check"
+#endif
+static void directCheck(void) {
+  const XenosScreen *screen = screenHook(NULL);
+  uint32_t *surface, x, y, over0 = 0, over2 = 0, worst = 0, left = 0xffffffffu, top = 0xffffffffu, right = 0, bottom = 0;
+  int r;
+  if (access(XENOS_DIRECT_CHECK, F_OK) != 0) return;
+  unlink(XENOS_DIRECT_CHECK);
+  if (!directAttached || screen == NULL || screen->width != 1920 || screen->height != 1080) {
+    SAY("display: direct check: not possible (attached %d)\n", directAttached);
+    return;
+  }
+  surface = malloc(1920u * 1080u * 4u);
+  if (surface == NULL) return;
+  r = xenos_gpu_exec_screen_read_back(surface);
+  if (r != XD_GPU_OK) {
+    SAY("display: direct check: read back failed (%d)\n", r);
+    free(surface);
+    return;
+  }
+  for (y = 0; y < 1080; y++)
+    for (x = 0; x < 1920; x++) {
+      const uint32_t a = surface[y * 1920 + x], b = screen->base[y * (screen->rowBytes / 4) + x];
+      uint32_t d = 0, k;
+      for (k = 0; k < 24; k += 8) {
+        const uint32_t p = a >> k & 255, q = b >> k & 255, e = p > q ? p - q : q - p;
+        if (e > d) d = e;
+      }
+      if (d == 0) continue;
+      over0++;
+      if (d > 2) over2++;
+      if (d > worst) worst = d;
+      if (x < left) left = x;
+      if (y < top) top = y;
+      if (x + 1 > right) right = x + 1;
+      if (y + 1 > bottom) bottom = y + 1;
+    }
+  SAY("display: direct check: %u pixels differ, %u by more than 2, worst %u, box (%u, %u) %u x %u\n", (unsigned)over0, (unsigned)over2,
+      (unsigned)worst, over0 ? (unsigned)left : 0, over0 ? (unsigned)top : 0, over0 ? (unsigned)(right - left) : 0, over0 ? (unsigned)(bottom - top) : 0);
+  free(surface);
 }
 
 #if defined(XENOS_GLD_WINDOWSERVER) && !defined(XENOS_GLD_PRETEND)
@@ -600,6 +648,7 @@ static void shown(void) {
     SAY("display: comparison %u: %u pixels, %u wrong, %u outside\n", (unsigned)display.counts.taken,
         (unsigned)(display.counts.compared - compared), (unsigned)(display.counts.wrongPixels - wrong), (unsigned)(display.counts.outside - outside));
 #endif
+  if (display.mode == XD_DIRECT) directCheck();
   snprintf(where, sizeof where, "%lx,%u,%u,%lx,%u,%u", (unsigned long)picture, (unsigned)display.width, (unsigned)display.height, (unsigned long)display.picture, (unsigned)what, (unsigned)why);
   setenv("XENOS_SHOWN", where, 1);
 }

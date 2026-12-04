@@ -288,7 +288,7 @@ flowchart LR
 
 #### B-03 GLD: compose into the screen surface
 
-- **Status:** IN PROGRESS (host part done 2026-12-04: direct mode, see the plan log; the hardware run after B-01's). **Complexity:** M. **Risk:** medium. **Cost:** R1.
+- **Status:** IN PROGRESS (host part and first run script done 2026-12-04: direct mode, the surface read back and compared with the framebuffer by the GLD at chosen updates, `ws-g3.sh --direct`; see the plan log; the hardware run after B-01's; A-02's ten scenes still to come). **Complexity:** M. **Risk:** medium. **Cost:** R1.
 - **Description:** In composite mode the GLD draws the update's layers into the screen surface and asks for a present. No readback, no write into the linear framebuffer.
 - **Reason:** Audit 7.1.
 - **Prerequisites:** A-01, B-01.

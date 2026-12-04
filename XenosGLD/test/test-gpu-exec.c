@@ -253,6 +253,32 @@ static void stretchedLayers(int filter) {
 }
 
 /* B-03: the update's layers drawn into the screen surface inside the clip rectangles, through the real address check. */
+/* B-03's check: the surface copied into the arena and read back. No GPU runs here, so the bytes the GPU would write are
+   planted: the calibration in the scanout's byte order as the hardware might give it (bytes reversed), the surface's words. */
+static uint32_t swapped(uint32_t v) { return v >> 24 | (v >> 8 & 0xff00u) | (v << 8 & 0xff0000u) | v << 24; }
+static void screenReadBack(void) {
+  const uint32_t base = kCommands + XENOS_2D_SCRATCH;
+  Xenos2DSurface target;
+  uint32_t i, x, y, into[3], wrong = 0;
+  int r;
+  xenos_2d_surface_init(&target, 0, 1920, 1080);
+  for (i = 0; i < 1024; i++) arena.cpu[(base + 4096) / 4 + i] = 0;
+  memcpy(into, resolvesInto, sizeof into);
+  refusedBatches = 0;
+  r = xenos_gpu_exec_screen_read_back(out);
+  expect(r == XD_GPU_REFUSED && refusedBatches == 0, "screen read back: no calibration, refused", r, refusedBatches);
+  expect(resolvesInto[0] - into[0] == 3 && resolvesInto[2] == into[2], "screen read back: three resolves, all into the arena",
+         (long)(resolvesInto[0] - into[0]), (long)(resolvesInto[2] - into[2]));
+  for (i = 0; i < 1024; i++) arena.cpu[(base + 4096) / 4 + i] = swapped(0x11223344u);
+  for (y = 0; y < 1080; y++)
+    for (x = 0; x < 1920; x++) arena.cpu[(base + 8192) / 4 + xenos_2d_word(&target, x, y)] = swapped(0xff000000u | y << 12 | x);
+  r = xenos_gpu_exec_screen_read_back(out);
+  for (y = 0; y < 1080; y++)
+    for (x = 0; x < 1920; x++) wrong += out[y * 1920 + x] != (0xff000000u | y << 12 | x);
+  expect(r == XD_GPU_OK && wrong == 0 && refusedBatches == 0, "screen read back: every pixel in ARGB", r, (long)wrong);
+  resolvesInto[0] = into[0];          /* the read back always resolves into the arena; main counts the composition's resolves */
+}
+
 static void screenDirect(void) {
   static uint32_t texels[90 * 50];
   XenosDisplayLayer layers[3];
@@ -286,7 +312,9 @@ static void screenDirect(void) {
   expect(screenDetaches == 1 && xenos_gpu_exec_screen_compose_clipped(layers, 3, -30, 100, clips, 2, &fence) == XD_GPU_REFUSED,
          "screen: detached", screenDetaches, 0);
   expect(xenos_gpu_exec_screen_attach() == XD_GPU_OK && screenAttaches == 2, "screen: attached again", screenAttaches, 0);
+  screenReadBack();
   xenos_gpu_exec_screen_detach();
+  expect(xenos_gpu_exec_screen_read_back(out) == XD_GPU_REFUSED, "screen read back: refused when detached", 0, 0);
   giveScreen = 0;
 }
 
