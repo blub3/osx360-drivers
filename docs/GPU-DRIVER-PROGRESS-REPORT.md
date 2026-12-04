@@ -2,13 +2,22 @@
 
 ## Waiting for the owner
 
-Kept current by the agent with every commit. Newest state: 2026-12-04 about 11:45. The owner is away; I work on alone (no restart, no one at the screen).
+Kept current by the agent with every commit. Newest state: 2026-12-04 about 11:50. The owner is away; I work on alone (no restart, no one at the screen).
 
-**Xbox now:** b04 loaded on the boot of about 11:12 and working; GUI up, normal software desktop (the kernel's present shows Tiger's framebuffer), health PASS at 11:40. No stall, no hang.
+**Xbox now:** b04 loaded on the boot of about 11:12 and working. Run b03-4 (B-03 repeated, desktop used by program) is running; after it the normal software desktop comes back by ws-g3's way back. Health PASS at 11:47. No stall, no hang.
 
-**Done since you left:** b04's kernel checks all passed (pointer watch on). B-02's first form verified by program: `pointer-sweep` moved the pointer 1,000 times while the GPU's screen surface was shown and read back the surface around it each time: 0 pixels different, every time.
+**Done since you left:**
 
-**Run sheet for your return:** being written as the session goes (next: B-03 rerun by program, the next kernel build). For now: nothing needs you; no restart is needed for what is staged.
+- b04's kernel checks all passed (pointer watch on).
+- B-02's first form verified by program: `pointer-sweep` moved the pointer 1,000 times while the GPU's screen surface was shown, 0 pixels different every time.
+- B-03 rerun b03-3 with the desktop used by program: GPU side held (1,682 updates shown, direct check 0 pixels, 6,020 pointer re-presents, no hang). Marked FAIL only because my driving script's AppleScripts failed when started detached; fixed, repeated as b03-4.
+- B-04 work-ahead (fractional 1:1 offsets, faded alpha tests) took every update of those two kinds in b03-3: 0 refusals for them (b03-2: 23 and 19).
+
+**Run sheet for your return** (draft; final form when the session ends):
+
+1. No restart is needed for what is done so far: b04 stays the loaded build unless a b05 is staged (then: restart, about 3 min, nothing for you to do but start XeLL and Tiger; I run b05's checks by program).
+2. Your eyes, about 10 minutes, after I start one GL-composited desktop (I say when on the Xbox's speaker): move the mouse over text (I-beam), a busy app (wait cursor) and drag a file (drag image); say whether the pointer looks right and leaves no trail. Programs cannot see these shapes.
+3. Optional, at the very end: E-05 (unload `XenosGPU` once, about 5 min, your call).
 
 **Your decision, if you want it:** the cursor block at `0x6400` keeps nothing (E-01 (c), four watched runs, registers read 0 while enabled). Probing it further would mean writing register bits no source names; I have not done that and plan the pointer without it (drawn with verified GPU operations). Tell me only if you want the probing.
 
