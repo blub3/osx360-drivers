@@ -2,13 +2,14 @@
 
 ## Waiting for the owner
 
-Kept current by the agent at the end of each session. Newest state: 2026-12-04, after B-01 was prepared.
+Kept current by the agent at the end of each session. Newest state: 2026-12-04, end of the session (B-01 prepared, B-03 host part done).
 
 **Needs a restart (with what is tested after it):** one restart, whenever it suits you; please stay at the console for the first ten minutes after it.
 
 - What is ready: the kernel build b01 (`a9f3849f…`), staged as `/Library/OSX360Dev/xenos-b01` with its tools in `~/b01`. Nothing is installed at boot; the standard XenosGPU is untouched.
 - After the restart, start XeLL and Tiger as usual and tell me it is up. I then run `tools/host/b01-run.sh load health dumps cursor short keep kill long` (about 20 minutes) and E-02's repeat. The pass criteria are in the plan log (2026-12-04, "B-01 prepared").
 - It tests: B-01, the screen surface (shown, 10 kills that must bring the desktop back within one second, 11 minutes of presents); E-01 (c), the cursor block; E-05, register dumps; and that software mode is unchanged (31 regression runs, health checks).
+- On the same boot, if B-01 passes: B-03, WindowServer drawing straight into the screen surface (direct mode). The kernel side is already in the staged build; its run script is the next thing I write. It needs two GUI restarts (open programs close without saving), and I will ask you to use the desktop for a few minutes and say whether it looks and feels normal.
 
 **Please look at the screen** (during that run; I announce each step with `say`):
 
