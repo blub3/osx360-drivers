@@ -132,6 +132,7 @@ The tasks of `docs/GPU-DRIVER-ROADMAP.md`. Update a row exactly as the rows abov
 
 Newest first.
 
+- 2026-12-04, Claude. **Owner on b03-2's desktop use (10:33 to 10:38): "Yes, normal".** Written down as the criteria said (not judged); B-03 stays open for its pixel check (the pointer in the seed), to be rerun after B-02.
 - 2026-12-04, Claude. **E-01 (c) done, with a negative result: the cursor block at `0x6400` keeps nothing. Every register read back `0x00000000` while "enabled" (right after the writes and after 4 s), without a read error; the kernel log shows each write reaching the hardware (`0x6400 = 0x00000201`, `0x6408 = 0x08210000`, `0x6410 = 0x003f003f`, `0x6414 = 0x03a001fc`, the lock and unlock of `0x6424`); the owner saw nothing (fourth watched run). Safety: no read error, every register as before, HEALTH PASS.** Transcript `gpu-work/b02/cursor-hold.out`.
   - **What it says:** the six offsets are decoded (no RDERR) but hold no value [V]: as far as named sources go, this GPU has no usable cursor block there (it may be absent, or need an enable no source names [P]). Further probing would write unnamed bits or registers: the owner's decision, not taken.
   - **Consequence (risk R-03, architecture 4.3, roadmap B-02 updated):** the pointer in composite mode comes from the second way: drawn by our code with verified GPU operations. B-02 is designed next on that basis.
