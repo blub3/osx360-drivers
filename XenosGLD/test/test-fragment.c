@@ -1,0 +1,215 @@
+/*
+ * test-fragment: host test of XenosGLD's generated pixel shaders for GL's texture environment (xenos_fragment.c, roadmap G-04
+ * first form). For each mode (REPLACE, MODULATE, DECAL, BLEND, ADD) and texture base format (RGBA, RGB), 500 seeds: a 32 x 32
+ * quad drawn 1:1 from a random texture (alpha random also for RGB, which must ignore it), its colour an affine gradient (now and
+ * then exactly 0 or 1, for ADD's clamping), a random environment colour; through XenosGPU's command check and the GPU model,
+ * which runs the shader's microcode; every pixel against GL 1.5's tables 3.22 and 3.23 computed here in doubles, each channel
+ * within 1 (G-04's acceptance: every mode within 1 of the model over 1,000 seeds). Then the shaders' shape and the base format
+ * table. A result of the model is not proof for hardware; the vertex shader is not run by the model at all.
+ *
+ *   gcc -std=c99 -Wall -Wextra -O2 -I XenosGLD/src -I libxenos -I XenosGPU/src -I tools/gpu -o test-fragment XenosGLD/test/test-fragment.c \
+ *     XenosGLD/src/xenos_fragment.c libxenos/xenos_bands.c libxenos/xenos_band_tests.c libxenos/xenos_cmd.c libxenos/xenos_state.c \
+ *     libxenos/xenos_shader.c libxenos/xenos_vertex_tests.c libxenos/xenos_edram.c XenosGPU/src/XenosCommandCheck.c -lm
+ */
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include "xenos_fragment.h"
+#include "xenos_bands.h"
+#include "xenos_band_tests.h"
+#include "xenos_edram.h"
+#include "xenos_state.h"
+#include "xenos_vertex_tests.h"
+#include "XenosCommandCheck.h"
+
+static unsigned gChecks, gFailures;
+static void expect(int ok, const char *what, uint32_t a, uint32_t b) {
+  gChecks++;
+  if (!ok) {
+    if (gFailures < 25) printf("FAIL: %s (%u, %u)\n", what, a, b);
+    gFailures++;
+  }
+}
+
+#include "gpu-model.h"
+
+static uint32_t seedState;
+static uint32_t rnd(uint32_t n) { seedState = seedState * 1664525u + 1013904223u; return (seedState >> 8) % n; }
+
+enum { S = 32, kGpu = 0x08210000, kVertex = 0x1000, kUV = 0x2000, kRect = 0x3000, kTexture = 0x4000, kPicture = 0x10000,
+       kCommand = 0x20000, kMaxWords = 1 << 15, kWords = (kCommand + kMaxWords * 4) / 4 };
+static uint32_t gMemory[kWords];
+static uint32_t (*gEdram)[kTilePixels];
+static Model gModel;
+static unsigned gPixels, gOff1;
+
+static double clamp01(double v) { return v < 0 ? 0 : v > 1 ? 1 : v; }
+
+/* GL's result for one pixel: f the fragment's colour, t the texel (0 to 1), c the environment colour. */
+static void reference(uint32_t mode, XenosFragmentBase base, const double f[4], const double t[4], const double c[4], double out[4]) {
+  const int rgb = base == XF_BASE_RGB;
+  for (int k = 0; k < 3; k++) {
+    switch (mode) {
+      case XF_REPLACE: out[k] = t[k]; break;
+      case XF_MODULATE: out[k] = f[k] * t[k]; break;
+      case XF_DECAL: out[k] = rgb ? t[k] : f[k] * (1 - t[3]) + t[k] * t[3]; break;
+      case XF_BLEND: out[k] = f[k] * (1 - t[k]) + c[k] * t[k]; break;
+      default: out[k] = clamp01(f[k] + t[k]); break;
+    }
+  }
+  if (rgb || mode == XF_DECAL) out[3] = f[3];
+  else out[3] = mode == XF_REPLACE ? t[3] : f[3] * t[3];
+}
+
+static void putFloat(uint32_t offset, float v) { gMemory[offset / 4] = xenos_float(v); }
+
+static const char *frame(XenosFragmentKey key, uint32_t seed) {
+  double a[4], bx[4], by[4], env[4];
+  float envf[4];
+  seedState = seed * 2654435761u + key.mode * 7 + key.base;
+  memset(gMemory, 0, sizeof gMemory);
+  for (int k = 0; k < 4; k++) {
+    const uint32_t kind = rnd(6);
+    if (kind == 0) { a[k] = 0; bx[k] = by[k] = 0; }
+    else if (kind == 1) { a[k] = 1; bx[k] = by[k] = 0; }
+    else { a[k] = 0.2 + rnd(601) / 1000.0; bx[k] = ((double)rnd(601) - 300) / 1000 / S; by[k] = ((double)rnd(601) - 300) / 1000 / S; }
+    env[k] = rnd(256) / 255.0;
+    envf[k] = (float)env[k];
+  }
+  /* The texture: 32 x 32 ARGB in rows of 64 (256 bytes, as the model wants a linear texture). */
+  for (uint32_t y = 0; y < S; y++)
+    for (uint32_t x = 0; x < S; x++) gMemory[kTexture / 4 + y * 64 + x] = rnd(65536) << 16 | rnd(65536);
+  /* Six vertices (two triangles), clip coordinates of a 32 x 32 viewport, colours of the gradient, coordinates 0 to 1. */
+  {
+    const float xs[6] = {0, S, 0, S, S, 0}, ys[6] = {0, 0, S, 0, S, S};
+    for (int i = 0; i < 6; i++) {
+      const uint32_t at = kVertex + 32 * i;
+      putFloat(at, 2 * xs[i] / S - 1); putFloat(at + 4, 1 - 2 * ys[i] / S); putFloat(at + 8, 0); putFloat(at + 12, 1);
+      for (int k = 0; k < 4; k++) putFloat(at + 16 + 4 * k, (float)(a[k] + bx[k] * xs[i] + by[k] * ys[i]));
+      putFloat(kUV + 8 * i, xs[i] / S); putFloat(kUV + 8 * i + 4, ys[i] / S);
+    }
+  }
+  {
+    static const float quad[] = {-1, -1, 0, 1, -1, 0, -1, 1, 0, 1, 1, 0}, uv[] = {0, 1, 1, 1, 0, 0, 1, 0};
+    for (int i = 0; i < 12; i++) putFloat(kRect + 4 * i, quad[i]);
+    for (int i = 0; i < 8; i++) putFloat(kRect + 0x40 + 4 * i, uv[i]);
+  }
+  XenosBands plan;
+  XenosState state;
+  XenosCmd cmd;
+  xenos_bands_plan(&plan, S, S, 0);
+  xenos_cmd_init(&cmd, gMemory + kCommand / 4, kMaxWords);
+  xenos_wait_idle(&cmd);
+  xenos_sync_memory(&cmd, kGpu + kVertex, 0x2000, XENOS_COHER_VERTEX_CACHE);
+  xenos_sync_memory(&cmd, kGpu + kRect, 4096, XENOS_COHER_VERTEX_CACHE);
+  if (!xenos_fragment_load(&cmd, key, envf)) return "load";
+  xenos_reg(&cmd, XENOS_REG_RB_COPY_CONTROL, 0);
+  xenos_state_default(&state, S, S);
+  xenos_state_emit(&cmd, &state);
+  xenos_band_begin(&cmd, &plan, 0);
+  /* Texture fetch constant 0: linear 8888, pitch 64, clamped to the last texel in x and y, point sampled, swizzle Y Z W X. */
+  xenos_type3(&cmd, XENOS_OP_SET_CONSTANT, 7);
+  xenos_put(&cmd, 0x00010000);
+  xenos_put(&cmd, (64u >> 5) << 22 | 2u << 10 | 2u << 13);
+  xenos_put(&cmd, (kGpu + kTexture) | 6);
+  xenos_put(&cmd, (S - 1u) << 13 | (S - 1u));
+  xenos_put(&cmd, 1u << 1 | 2u << 4 | 3u << 7 | 0u << 10);
+  xenos_put(&cmd, 0);
+  xenos_put(&cmd, 0x00000200);
+  xenos_vertices(&cmd, kGpu + kVertex, 6 * 32, kGpu + kUV, 6 * 8);
+  xenos_draw(&cmd, XENOS_PRIM_TRILIST, 6);
+  xenos_wait_idle(&cmd);
+  xenos_vertices(&cmd, kGpu + kRect, 48, kGpu + kRect + 0x40, 32);
+  xenos_display_shaders(&cmd);
+  xenos_band_resolve(&cmd, &plan, 0, kGpu + kPicture);
+  xenos_type3(&cmd, XENOS_OP_EVENT_WRITE, 1);
+  xenos_put(&cmd, 6);
+  xenos_reg(&cmd, XENOS_REG_COHER_DEST_BASE_1, 0);
+  xenos_sync_memory(&cmd, kGpu + kPicture, plan.destBytes, XENOS_COHER_RESOLVE);
+  xenos_wait_idle(&cmd);
+  if (cmd.overflow) return "overflow";
+  {
+    XenosCheckRegion region = {kGpu, sizeof gMemory};
+    XenosCheckContext context = {1920, 1080, &region, 1, NULL};
+    XenosCheckResult check;
+    if (xenosCheckCommands(gMemory + kCommand / 4, cmd.count, &context, &check) != kXenosCheckOK) {
+      printf("  check reason %d at word %u\n", (int)check.reason, (unsigned)check.word);
+      return "command check";
+    }
+  }
+  memset(&gModel, 0, sizeof gModel);
+  memset(gEdram, 0xA5, XENOS_EDRAM_TILES * sizeof *gEdram);
+  gModel.memory = gMemory;
+  gModel.gpu = kGpu;
+  gModel.words = kWords;
+  gModel.edram = gEdram;
+  gModel.colorAndUV = 1;
+  runModel(&gModel, gMemory + kCommand / 4, cmd.count);
+  if (gModel.error) return gModel.error;
+  if (gModel.textures != 2) return "not two textured triangles";
+  for (uint32_t y = 0; y < S; y++)
+    for (uint32_t x = 0; x < S; x++) {
+      const uint32_t texel = gMemory[kTexture / 4 + y * 64 + x], got = gMemory[kPicture / 4 + xenos_band_word(&plan, x, y)];
+      double f[4], t[4] = {(texel >> 16 & 255) / 255.0, (texel >> 8 & 255) / 255.0, (texel & 255) / 255.0, (texel >> 24) / 255.0}, out[4];
+      for (int k = 0; k < 4; k++) f[k] = a[k] + bx[k] * (x + 0.5) + by[k] * (y + 0.5);
+      reference(key.mode, key.base, f, t, env, out);
+      gPixels++;
+      for (int k = 0; k < 4; k++) {
+        const unsigned shift = k == 3 ? 24 : 16 - 8 * k;
+        const int want = (int)floor(clamp01(out[k]) * 255 + 0.5), have = (int)(got >> shift & 255);
+        if (abs(want - have) > 1) {
+          printf("  mode 0x%x base %d seed %u pixel %u,%u channel %d: model %d, GL %d\n", key.mode, key.base, seed, x, y, k, have, want);
+          return "pixel";
+        }
+        if (want != have) gOff1++;
+      }
+    }
+  return NULL;
+}
+
+int main(void) {
+  static const uint32_t modes[5] = {XF_REPLACE, XF_MODULATE, XF_DECAL, XF_BLEND, XF_ADD};
+  gEdram = malloc(XENOS_EDRAM_TILES * sizeof *gEdram);
+  /* The shaders: valid for XenosGPU's check, built once, different for each key, the vertex shader as its parts. */
+  for (int m = 0; m < 5; m++)
+    for (int b = 0; b < 2; b++) {
+      const XenosFragmentKey key = {modes[m], (XenosFragmentBase)b};
+      const XenosShader *s = xenos_fragment_shader(key);
+      expect(s && s->kind == XENOS_SHADER_PIXEL && xenos_shader_valid(s) && s == xenos_fragment_shader(key), "a valid shader, kept", (uint32_t)m, (uint32_t)b);
+      for (int m2 = 0; m2 < 5; m2++)
+        for (int b2 = 0; b2 < 2; b2++) {
+          const XenosFragmentKey other = {modes[m2], (XenosFragmentBase)b2};
+          const XenosShader *o = xenos_fragment_shader(other);
+          if (m != m2 || b != b2)
+            expect(o->count != s->count || memcmp(o->words, s->words, s->count * 4) != 0 ||
+                   (modes[m] == XF_REPLACE && modes[m2] == XF_DECAL && b == 1 && b2 == 1) || (modes[m2] == XF_REPLACE && modes[m] == XF_DECAL && b == 1 && b2 == 1),
+                   "shaders differ (but RGB's REPLACE and DECAL, which GL makes equal)", (uint32_t)(m * 2 + b), (uint32_t)(m2 * 2 + b2));
+        }
+    }
+  expect(xenos_shader_valid(xenos_fragment_vertex_shader()) && xenos_fragment_vertex_shader()->count == 27, "the vertex shader", 0, 0);
+  {
+    const uint32_t *v = xenos_fragment_vertex_shader()->words;
+    expect(v[9] == 0x01481000 && v[12] == 0x01482000 && v[14] == 0x00000408, "its position and colour fetches as the vertex-colour shader's", v[9], v[12]);
+    expect(v[15] == 0x0B483000 && v[16] == 0x00253B48 && v[17] == 0x00000002, "its coordinate fetch as the display shader's, into r3", v[15], v[16]);
+  }
+  {
+    const XenosFragmentKey bad = {0x8570, XF_BASE_RGBA}, bad2 = {XF_MODULATE, (XenosFragmentBase)2};
+    expect(!xenos_fragment_known(bad) && !xenos_fragment_shader(bad) && !xenos_fragment_known(bad2), "COMBINE and other bases are not made", 0, 0);
+  }
+  expect(xenos_fragment_base(0x8058) == XF_BASE_RGBA && xenos_fragment_base(0x1908) == XF_BASE_RGBA && xenos_fragment_base(0x8051) == XF_BASE_RGB &&
+         xenos_fragment_base(0x1907) == XF_BASE_RGB && xenos_fragment_base(0x1906) == -1 && xenos_fragment_base(0x1909) == -1 &&
+         xenos_fragment_base(0x190a) == -1 && xenos_fragment_base(0x8049) == -1, "base formats (ALPHA, LUMINANCE, LUMINANCE_ALPHA, INTENSITY not taken)", 0, 0);
+  for (int m = 0; m < 5; m++)
+    for (int b = 0; b < 2; b++) {
+      const XenosFragmentKey key = {modes[m], (XenosFragmentBase)b};
+      unsigned bad = 0;
+      for (uint32_t seed = 1; seed <= 500; seed++) {
+        const char *problem = frame(key, seed);
+        if (problem && bad++ < 3) printf("  mode 0x%x base %d seed %u: %s\n", key.mode, b, seed, problem);
+        expect(problem == NULL, "a frame", key.mode, seed);
+      }
+    }
+  printf("frames 5000, pixels %u, channels 1 off %u\n", gPixels, gOff1);
+  printf("test-fragment: %s (%u checks, %u failures)\n", gFailures ? "FAIL" : "PASS", gChecks, gFailures);
+  return gFailures != 0;
+}

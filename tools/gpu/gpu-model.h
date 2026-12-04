@@ -34,6 +34,10 @@ typedef struct {
   uint32_t programWords[96], steps, step[32][2];       /* [0] word offset or ~0 for ALLOC, [1] 1 fetch */
   uint32_t fetches;                                    /* texture fetches the program made */
   int exactPositions;  /* c3b: every vertex must land on the 1/16-pixel grid exactly (the hardware truncates, c3b's second run) */
+  /* G-04: the vertex shader hands the pixel program the colour as interpolator 0 and (s, t, 1, 1) as interpolator 1 (the model
+     does not run vertex shaders; the test says what the one it loads delivers). A triangle list with 32-byte vertices and
+     coordinates then goes through the loaded program. */
+  int colorAndUV;
 } Model;
 
 static void fail(Model *m, const char *what) {
@@ -241,16 +245,23 @@ static float modelProduct(float a, float b) {
 
 static uint32_t sampleTexture(Model *m, double u, double v);
 
-/* C3: runs the program for one pixel with r0 = (u, v, 1, 1); returns the colour export (red, green, blue, alpha, 0 to 1). */
-static int runProgram(Model *m, double u, double v, float colour[4]) {
+/* C3: runs the program for one pixel with r0 = (u, v, 1, 1); returns the colour export (red, green, blue, alpha, 0 to 1).
+   G-04: with colorAndUV, r0 is the interpolated colour and r1 (u, v, 1, 1). */
+static int runProgram(Model *m, double u, double v, const double *vertexColor, float colour[4]) {
   float r[64][4];
   int allocated = 0, exported = 0;
   const uint32_t registers = (m->regs[0x2180] >> 8 & 0x3F) + 1;
   for (int i = 0; i < 64; i++) for (int k = 0; k < 4; k++) r[i][k] = NAN;    /* read before written: NaN reaches the colour */
-  r[0][0] = (float)u; r[0][1] = (float)v; r[0][2] = 1; r[0][3] = 1;
+  if (m->colorAndUV) {
+    if (registers < 2 || vertexColor == NULL) { fail(m, "interpolators the program has no registers for"); return 0; }
+    for (int k = 0; k < 4; k++) r[0][k] = (float)vertexColor[k];
+    r[1][0] = (float)u; r[1][1] = (float)v; r[1][2] = 1; r[1][3] = 1;
+  } else {
+    r[0][0] = (float)u; r[0][1] = (float)v; r[0][2] = 1; r[0][3] = 1;
+  }
   for (uint32_t n = 0; n < m->steps && !m->error; n++) {
+    if (m->step[n][0] == ~0u) { allocated = 1; continue; }     /* (checked before the marker is used as an index) */
     const uint32_t *w = &m->programWords[m->step[n][0]];
-    if (m->step[n][0] == ~0u) { allocated = 1; continue; }
     if (m->step[n][1]) {                                 /* texture fetch: point sampled at a texel centre */
       const uint32_t src = w[0] >> 5 & 0x3F, dst = w[0] >> 12 & 0x3F, swizzle = w[0] >> 26;
       const uint32_t width = (m->fetch[2] & 0x1FFF) + 1, height = (m->fetch[2] >> 13 & 0x1FFF) + 1;
@@ -390,7 +401,9 @@ static void rasterize(Model *m, const Vertex v[3], int textured) {
       if (textured && m->program) {                      /* C3: the colour from the program, alpha tested unrounded */
         float colour[4];
         const double u = w[0] * v[0].u + w[1] * v[1].u + w[2] * v[2].u, t = w[0] * v[0].v + w[1] * v[1].v + w[2] * v[2].v;
-        if (!runProgram(m, u, t, colour)) return;
+        double interpolated[4];
+        for (int k = 0; k < 4; k++) interpolated[k] = w[0] * v[0].color[k] + w[1] * v[1].color[k] + w[2] * v[2].color[k];
+        if (!runProgram(m, u, t, interpolated, colour)) return;
         if (m->regs[0x2202] & 8) {
           if ((m->regs[0x2202] & 7) != 4 || m->regs[0x210e] != 0) { fail(m, "unexpected alpha test"); return; }
           if (!(colour[3] > 0)) continue;
@@ -494,6 +507,13 @@ static void drawModel(Model *m, uint32_t prim, uint32_t count) {
     m->textures++;
     if (!m->error) rasterize(m, one, 1);
     if (!m->error) rasterize(m, two, 1);
+  } else if (prim == XENOS_PRIM_TRILIST && m->program && m->colorAndUV) {     /* G-04: colour and coordinates into the program */
+    for (uint32_t i = 0; i + 3 <= count && !m->error; i += 3) {
+      Vertex v[3];
+      for (int k = 0; k < 3; k++) v[k] = vertexAt(m, 32, i + k, 1);
+      m->textures++;
+      if (!m->error) rasterize(m, v, 1);
+    }
   } else {
     fail(m, "a draw the model does not know");
   }

@@ -1,0 +1,139 @@
+/*
+ * xenos_fragment.c: see xenos_fragment.h (roadmap G-04, first form).
+ */
+#include "xenos_fragment.h"
+#include <string.h>
+
+enum { kModes = 5, kBases = 2, kMaxWords = 16 * 3 };
+static const uint32_t modes[kModes] = {XF_REPLACE, XF_MODULATE, XF_DECAL, XF_BLEND, XF_ADD};
+static uint32_t gWords[kModes][kBases][kMaxWords];
+static XenosShader gShader[kModes][kBases];
+
+static int modeIndex(uint32_t mode) {
+  int i;
+  for (i = 0; i < kModes; i++) if (modes[i] == mode) return i;
+  return -1;
+}
+
+int xenos_fragment_known(XenosFragmentKey key) {
+  return modeIndex(key.mode) >= 0 && (key.base == XF_BASE_RGBA || key.base == XF_BASE_RGB);
+}
+
+int xenos_fragment_base(uint32_t f) {
+  switch (f) {
+    case 0x1908: case 0x8058: case 4: case 0x8056: case 0x8057: case 0x8059: case 0x805a: return XF_BASE_RGBA;   /* RGBA, RGBA8, 4, RGBA4, RGB5_A1, RGB10_A2, RGBA12 */
+    case 0x1907: case 0x8051: case 3: case 0x8050: case 0x8052: case 0x8053: case 0x8054: case 0x8055: return XF_BASE_RGB;  /* RGB, RGB8, 3, ... */
+    default: return -1;
+  }
+}
+
+/* The ALU instructions of a key into w (3 words each), the result in r3; returns how many. T = r2 (texel), F = r0 (colour),
+   C = c0 (environment colour). */
+static uint32_t body(uint32_t *w, int mode, XenosFragmentBase base) {
+  const uint32_t id = XENOS_XYZW, wwww = XENOS_SWIZZLE(3, 3, 3, 3);
+  const XenosOperand F = xenos_operand_reg(0, id, 0), T = xenos_operand_reg(2, id, 0), C = xenos_operand_const(0, id);
+  const XenosOperand notF = xenos_operand_reg(0, id, 1), At = xenos_operand_reg(2, wwww, 0), r4 = xenos_operand_reg(4, id, 0);
+  const XenosOperand r0 = F;
+  const uint32_t rgb = 0x7, alpha = 0x8, all = 0xF;
+  uint32_t n = 0;
+  const int rgbBase = base == XF_BASE_RGB;
+  switch (modes[mode]) {
+    case XF_REPLACE:                                   /* C = Ct; A = At (RGBA) or Af (RGB) */
+      xenos_alu(w + 3 * n++, XENOS_ALU_MAX, 3, rgbBase ? rgb : all, 0, T, T, r0);
+      if (rgbBase) xenos_alu(w + 3 * n++, XENOS_ALU_MAX, 3, alpha, 0, F, F, r0);
+      break;
+    case XF_MODULATE:                                  /* C = Cf Ct; A = Af At or Af */
+      xenos_alu(w + 3 * n++, XENOS_ALU_MUL, 3, rgbBase ? rgb : all, 0, F, T, r0);
+      if (rgbBase) xenos_alu(w + 3 * n++, XENOS_ALU_MAX, 3, alpha, 0, F, F, r0);
+      break;
+    case XF_DECAL:                                     /* C = Cf (1 - At) + Ct At = Cf + (Ct - Cf) At, or Ct (RGB); A = Af */
+      if (rgbBase) {
+        xenos_alu(w + 3 * n++, XENOS_ALU_MAX, 3, rgb, 0, T, T, r0);
+      } else {
+        xenos_alu(w + 3 * n++, XENOS_ALU_ADD, 4, rgb, 0, T, notF, r0);
+        xenos_alu(w + 3 * n++, XENOS_ALU_MULADD, 3, rgb, 0, r4, At, F);
+      }
+      xenos_alu(w + 3 * n++, XENOS_ALU_MAX, 3, alpha, 0, F, F, r0);
+      break;
+    case XF_BLEND:                                     /* C = Cf (1 - Ct) + Cc Ct = Cf + (Cc - Cf) Ct; A = Af At or Af */
+      xenos_alu(w + 3 * n++, XENOS_ALU_ADD, 4, rgb, 0, C, notF, r0);
+      xenos_alu(w + 3 * n++, XENOS_ALU_MULADD, 3, rgb, 0, r4, T, F);
+      if (rgbBase) xenos_alu(w + 3 * n++, XENOS_ALU_MAX, 3, alpha, 0, F, F, r0);
+      else xenos_alu(w + 3 * n++, XENOS_ALU_MUL, 3, alpha, 0, F, T, r0);
+      break;
+    default:                                           /* ADD: C = Cf + Ct (clamped by the export); A = Af At or Af */
+      xenos_alu(w + 3 * n++, XENOS_ALU_ADD, 3, rgb, 0, F, T, r0);
+      if (rgbBase) xenos_alu(w + 3 * n++, XENOS_ALU_MAX, 3, alpha, 0, F, F, r0);
+      else xenos_alu(w + 3 * n++, XENOS_ALU_MUL, 3, alpha, 0, F, T, r0);
+      break;
+  }
+  return n;
+}
+
+/* Control flow in slots 0 and 1; the fetch in slot 2; the ALU instructions from slot 3; the export after them. Every
+   instruction waits for the ones before it (serialize), as the filter shader: slower, but no hazard to know. */
+static void build(uint32_t *w, int mode, XenosFragmentBase base, uint32_t *count) {
+  uint32_t alu[6 * 3], n = body(alu, mode, base);
+  const XenosOperand r3 = xenos_operand_reg(3, XENOS_XYZW, 0), r0 = xenos_operand_reg(0, XENOS_XYZW, 0);
+  xenos_cf_pair(w, xenos_cf_exec(2, 1, 1, 1, 0), xenos_cf_exec(3, n, 0, (1u << n) - 1, 0));
+  xenos_cf_pair(w + 3, xenos_cf_alloc(XENOS_ALLOC_COLORS), xenos_cf_exec(3 + n, 1, 0, 1, 1));
+  xenos_tfetch(w + 6, 2, 1, XENOS_SWIZZLE(0, 1, 0, 0), 0, 1);
+  memcpy(w + 9, alu, n * 3 * 4);
+  xenos_alu(w + 9 + 3 * n, XENOS_ALU_MAX, XENOS_EXPORT_COLOR, 0xF, 1, r3, r3, r0);
+  *count = (3 + n + 1) * 3;
+}
+
+const XenosShader *xenos_fragment_shader(XenosFragmentKey key) {
+  const int m = modeIndex(key.mode);
+  if (!xenos_fragment_known(key)) return 0;
+  if (gShader[m][key.base].words == 0) {
+    uint32_t count;
+    build(gWords[m][key.base], m, key.base, &count);
+    gShader[m][key.base].kind = XENOS_SHADER_PIXEL;
+    gShader[m][key.base].count = count;
+    gShader[m][key.base].words = gWords[m][key.base];
+  }
+  return &gShader[m][key.base];
+}
+
+/* The vertex shader: control flow in slots 0 to 2 (as the display shader's), fetches in 3 to 5, the position export in 6,
+   the two interpolators in 7 and 8. The fetch words: position and colour as libxenos' vertex-colour shader (constant 60,
+   FMT_32_32_32_32_FLOAT, stride 8, the colour at offset 4), the coordinates as the display shader (constant 61, FMT_32_32_FLOAT,
+   stride 2, (s, t, 1, 1)). */
+static uint32_t gVertex[27];
+static XenosShader gVertexShader;
+const XenosShader *xenos_fragment_vertex_shader(void) {
+  if (gVertexShader.words == 0) {
+    const XenosOperand r0 = xenos_operand_reg(0, XENOS_XYZW, 0), r1 = xenos_operand_reg(1, XENOS_XYZW, 0);
+    const XenosOperand r2 = xenos_operand_reg(2, XENOS_XYZW, 0), r3 = xenos_operand_reg(3, XENOS_XYZW, 0);
+    uint32_t *w = gVertex;
+    xenos_cf_pair(w, xenos_cf_exec(3, 3, 7, 7, 0), xenos_cf_alloc(XENOS_ALLOC_POSITION));
+    xenos_cf_pair(w + 3, xenos_cf_exec(6, 1, 0, 0, 0), xenos_cf_alloc(XENOS_ALLOC_COLORS));
+    xenos_cf_pair(w + 6, xenos_cf_exec(7, 2, 0, 0, 1), xenos_cf_nop());
+    w[9] = 0x01481000; w[10] = 0x00262688; w[11] = 0x00000008;       /* r1 = position (vertex-colour shader's first fetch) */
+    w[12] = 0x01482000; w[13] = 0x00262688; w[14] = 0x00000408;      /* r2 = colour (its second, offset 4) */
+    xenos_vfetch(w + 15, 3, 61, 0xB48, 37, 2, 1, 0);                  /* r3 = (s, t, 1, 1) (the display shader's) */
+    xenos_alu(w + 18, XENOS_ALU_MAX, XENOS_EXPORT_POSITION, 0xF, 1, r1, r1, r0);
+    xenos_alu(w + 21, XENOS_ALU_MAX, 0, 0xF, 1, r2, r2, r0);          /* interpolator 0: colour */
+    xenos_alu(w + 24, XENOS_ALU_MAX, 1, 0xF, 1, r3, r3, r0);          /* interpolator 1: coordinates */
+    gVertexShader.kind = XENOS_SHADER_VERTEX;
+    gVertexShader.count = 27;
+    gVertexShader.words = gVertex;
+  }
+  return &gVertexShader;
+}
+
+int xenos_fragment_load(XenosCmd *cmd, XenosFragmentKey key, const float environment[4]) {
+  const XenosShader *ps = xenos_fragment_shader(key);
+  uint32_t i;
+  if (!ps) return 0;
+  xenos_type3(cmd, XENOS_OP_INVALIDATE_STATE, 1);
+  xenos_put(cmd, 0x00000300);
+  if (!xenos_shader_load(cmd, ps) || !xenos_shader_load(cmd, xenos_fragment_vertex_shader())) return 0;
+  xenos_shader_program(cmd, XF_PROGRAM);
+  xenos_const(cmd, 0x2308, 0x000FF100);
+  xenos_type3(cmd, XENOS_OP_SET_CONSTANT, 1 + 4 * 16);
+  xenos_put(cmd, XF_CONSTANT_BASE * 4);
+  for (i = 0; i < 4 * 16; i++) xenos_put(cmd, xenos_float(i < 4 ? environment[i] : 0.0f));
+  return 1;
+}

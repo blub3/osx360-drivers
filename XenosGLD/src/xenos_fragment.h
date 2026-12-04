@@ -1,0 +1,44 @@
+/*
+ * xenos_fragment.h
+ * XenosGLD, roadmap G-04 (fragment pipeline as generated shaders), first form (2026-12-04, work-ahead: G-04 waits for G-03,
+ * which waits for the owner's word on G-01; built and tested on the host against the GPU model only). GL's texture
+ * environment of unit 0 as a Xenos pixel shader made by libxenos' encoder (xenos_shader.h), one per key, built on first use.
+ *
+ * Taken: the modes REPLACE, MODULATE, DECAL, BLEND and ADD (GL 1.5, tables 3.22 and 3.23) for textures whose base format is
+ * RGBA or RGB. Not yet (the caller refuses them by name): COMBINE, the other base formats (ALPHA, LUMINANCE, LUMINANCE_ALPHA,
+ * INTENSITY), more than one unit, fog, colour sum.
+ *
+ * The pair: a vertex shader that fetches position (x, y, z, w) and colour (r, g, b, a) from vertex fetch constant 60 (8 floats
+ * a vertex, as libxenos' vertex-colour shader) and the texture coordinates (s, t) from constant 61 (2 floats, as the display
+ * shader), and hands colour and coordinates to the pixel shader as interpolators 0 and 1. Pixel shader registers: r0 colour,
+ * r1 (s, t, 1, 1), r2 the texel (fetch slot 0), r3 and r4 work (five registers). Pixel shader constant 0 (from 256, as the 2D path's): the
+ * environment colour.
+ *
+ * Guesses, each one constant: the vertex shader's words are composed from the two proven shaders' fetches and exports, and the
+ * program control word's fields (VS_EXPORT_COUNT 1 for two interpolators, both resources) are the published a2xx layout;
+ * neither ran on hardware, and the model does not run vertex shaders. The GPU clamps the exported colour to [0, 1] as GL clamps
+ * ADD's sum.
+ *
+ * Portable C99.
+ */
+#ifndef xenos_fragment_h
+#define xenos_fragment_h
+#include "xenos_shader.h"
+
+enum { XF_REPLACE = 0x1e01, XF_MODULATE = 0x2100, XF_DECAL = 0x2101, XF_BLEND = 0x0be2, XF_ADD = 0x0104 };
+typedef enum { XF_BASE_RGBA = 0, XF_BASE_RGB = 1 } XenosFragmentBase;
+typedef struct { uint32_t mode; XenosFragmentBase base; } XenosFragmentKey;
+
+enum { XF_PROGRAM = 0x10130403 };          /* 4 VS registers, 5 PS registers, both resources, two interpolators */
+enum { XF_CONSTANT_BASE = 256 };
+
+/* 1 if the key is one this form makes. */
+int xenos_fragment_known(XenosFragmentKey key);
+/* The base format class of a GL internal format: 0 RGBA, 1 RGB, -1 not taken. */
+int xenos_fragment_base(uint32_t internalFormat);
+/* The pixel shader for the key (NULL if not known); built once, kept. */
+const XenosShader *xenos_fragment_shader(XenosFragmentKey key);
+const XenosShader *xenos_fragment_vertex_shader(void);
+/* Loads the pair, the program control word and the constants (the environment colour, 0 to 1). */
+int xenos_fragment_load(XenosCmd *cmd, XenosFragmentKey key, const float environment[4]);
+#endif
