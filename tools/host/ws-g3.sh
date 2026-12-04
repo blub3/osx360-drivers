@@ -40,7 +40,7 @@ set -u
 export LC_ALL=C          # numbers with a point everywhere (h4's first try: this computer's LC_NUMERIC=de_DE made mawk compare "8.8" with 60 as text)
 S="-o IgnoreUnknown=UseKeychain -o BatchMode=yes -o ConnectTimeout=10"
 HERE=$(cd "$(dirname "$0")/../.." && pwd)
-DRIVE=""; DRIVE_MD5=""; drive_binary=""; drive_script=""
+DRIVE=""; DRIVE_MD5=""; drive_binary=""; drive_script=""; drive_pid=""
 DRY=0; G3D=0; LAZY_CAP=""; DIRECT_CAP=""; CACHED=0; SMALL_SCENE=""; LIVE_ARM=""; LIVE_MD5=""
 LIVE_SCENE=--live-scanout; LIVE_BACKGROUND=--tiny-background; LIVE_TEST=G4e; LIVE_LOG_OPTIONS=(); LIVE_REPEAT=0
 while [[ ${1:-} == --* ]]; do
@@ -242,6 +242,7 @@ back() {
   drop_scene_copies || { verdict="$verdict, temporary scene copies remain"; status=1; }
   [ -z "$scene_binary" ] || xbox "rm '$scene_binary'" || { verdict="$verdict, temporary scene binary remains"; status=1; }
   [ -z "$live_binary" ] || xbox "sudo rm -f '$live_binary'" || { verdict="$verdict, temporary arm helper remains"; status=1; }
+  [ -z "${drive_pid:-}" ] || { kill $drive_pid 2>/dev/null; xbox "kill \$(ps -axwwo pid,command | awk '/ws-g3-desk-drive/ && !/awk/ {print \$1}') 2>/dev/null"; }
   [ -z "$drive_binary" ] || xbox "rm -f '$drive_binary' '$drive_script'" || { verdict="$verdict, temporary desk-drive remains"; status=1; }
   xbox 'ls -la ~/Library/Logs/CrashReporter /Library/Logs/CrashReporter | grep crash; ls /Library/Logs/panic.log 2>&1; ls /var/tmp; rm -f /tmp/ws-g3.mark /tmp/ws-g3.wsmark'
   echo "VERDICT $verdict"
@@ -422,8 +423,10 @@ if [ $G3D = 1 ]; then
   xbox 'say "The five minute desktop test is starting now."' || stopped "desktop test start cue"
   if [ $DRY = 0 ]; then
     if [ -n "$DRIVE" ]; then
-      xbox "rm -f /tmp/ws-g3-drive.status; (sh -c \"cd; '$drive_binary' < '$drive_script' > /tmp/ws-g3-drive.out 2>&1; echo \\\$? > /tmp/ws-g3-drive.status\" &) > /dev/null 2>&1 < /dev/null" ||
-        stopped "desk-drive start"
+      # From the host, in an SSH session that stays open: a process detached from its SSH session on Tiger loses the login's
+      # bootstrap context, and every osascript it starts fails (b03-3: bootstrap_register failed 1100, 279 failures).
+      timeout 420 ssh $S xbox "cd; '$drive_binary' < '$drive_script'; echo \"desk-drive exit \$?\"" > "$OUT/desk-drive.out" 2>&1 < /dev/null &
+      drive_pid=$!
       echo "desk-drive started"
     fi
     started=$SECONDS
@@ -435,8 +438,11 @@ if [ $G3D = 1 ]; then
     done
     echo "RESULT desktop use: $((SECONDS - started)) seconds"
     if [ -n "$DRIVE" ]; then
-      xbox 'for i in $(jot 60); do [ -e /tmp/ws-g3-drive.status ] && break; sleep 1; done; cat /tmp/ws-g3-drive.out; echo "desk-drive exit $(cat /tmp/ws-g3-drive.status 2>/dev/null || echo none)"' |
-        tee "$OUT/desk-drive.out"
+      for i in $(seq 60); do kill -0 $drive_pid 2>/dev/null || break; sleep 1; done
+      kill -0 $drive_pid 2>/dev/null && { kill $drive_pid; echo "desk-drive still running after 60 s more: stopped" >> "$OUT/desk-drive.out"; }
+      wait $drive_pid
+      drive_pid=""
+      grep -v 'CFMessagePort\|bootstrap_defs\|CFLog' "$OUT/desk-drive.out" | tail -5
       grep -qx 'desk-drive exit 0' "$OUT/desk-drive.out" || stopped "desk-drive did not finish cleanly"
     fi
   fi

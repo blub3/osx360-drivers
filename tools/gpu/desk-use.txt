@@ -19,12 +19,15 @@ drag 1300 181 900 131 1500
 move 900 350 300
 scroll -8
 scroll 8
+sleep 300
+probe after-scrolling-under-it
 # section: menus of the menu bar, each closed with escape
 click 18 11
 sleep 600
 key escape
 click 98 11
 sleep 600
+probe on-an-open-menu-title
 key escape
 click 175 11
 sleep 600

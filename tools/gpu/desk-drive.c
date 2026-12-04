@@ -16,10 +16,15 @@
  *   osa SCRIPT           osascript -e SCRIPT (the rest of the line); its failure is counted, not fatal
  *   until SECONDS        go back to the line after "loop" while fewer than SECONDS have passed since the start
  *   loop                 marks where "until" goes back to
+ *   probe NAME           is the pointer in Tiger's framebuffer where it stands? The 40 x 40 pixels around it are read
+ *                        (CGDisplayBaseAddress, read only), the pointer moved 200 pixels away, the same pixels read again
+ *                        after 150 ms, the pointer moved back: if nothing changed there, the pointer was missing (a drawing
+ *                        that did not hide the software pointer wrote over it). Prints one line; counted in the summary.
  * Exit: 0 done; 1 a line not understood (nothing posted after it); 2 the pointer cannot be moved by program.
  * Prints one line per section ("# " lines are echoed with the time) and a summary.
  */
 #include <ApplicationServices/ApplicationServices.h>
+#include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -27,6 +32,7 @@
 #include <unistd.h>
 
 static CGPoint at;
+static unsigned long probes, probesMissing;
 static int buttonDown;
 static unsigned long events, osaFailed, osaRun;
 static struct timeval start;
@@ -94,6 +100,34 @@ static void osa(const char *script) {
   if (system(command) != 0) osaFailed++;
 }
 
+static void probe(const char *name) {
+  static uint32_t before[40 * 40];
+  const CGDirectDisplayID display = CGMainDisplayID();
+  volatile const uint32_t *fb = (volatile const uint32_t *)CGDisplayBaseAddress(display);
+  const long rowWords = (long)CGDisplayBytesPerRow(display) / 4, w = (long)CGDisplayPixelsWide(display), h = (long)CGDisplayPixelsHigh(display);
+  const CGPoint home = at;
+  long x0 = (long)home.x - 20, y0 = (long)home.y - 20, x, y, changed = 0;
+  CGPoint away;
+  if (fb == NULL) { printf("probe %s: no framebuffer\n", name); return; }
+  if (x0 < 0) x0 = 0;
+  if (y0 < 0) y0 = 0;
+  if (x0 > w - 40) x0 = w - 40;
+  if (y0 > h - 40) y0 = h - 40;
+  for (y = 0; y < 40; y++) for (x = 0; x < 40; x++) before[y * 40 + x] = fb[(y0 + y) * rowWords + x0 + x];
+  away.x = home.x > 960 ? home.x - 200 : home.x + 200;
+  away.y = home.y;
+  post(away, 0);
+  usleep(150000);
+  for (y = 0; y < 40; y++) for (x = 0; x < 40; x++) changed += (before[y * 40 + x] ^ fb[(y0 + y) * rowWords + x0 + x]) & 0xffffffu ? 1 : 0;
+  post(home, 0);
+  usleep(50000);
+  probes++;
+  if (changed == 0) probesMissing++;
+  printf("%6.1f s probe %s at %d, %d: pointer %s in the framebuffer (%ld pixels changed when it left)\n", seconds(), name,
+         (int)home.x, (int)home.y, changed ? "present" : "MISSING", changed);
+  fflush(stdout);
+}
+
 int main(void) {
   static char lines[4096][256];
   unsigned n = 0, i, loopLine = 0;
@@ -155,6 +189,7 @@ int main(void) {
     } else if (!strcmp(word, "sleep") && sscanf(l + used, "%lf", &a) == 1) usleep((useconds_t)(a * 1000));
     else if (!strcmp(word, "osa")) osa(l + used);
     else if (!strcmp(word, "loop")) loopLine = i;
+    else if (!strcmp(word, "probe")) probe(l + used);
     else if (!strcmp(word, "until") && sscanf(l + used, "%lf", &a) == 1) { if (seconds() < a) i = loopLine; }
     else {
       fprintf(stderr, "desk-drive: line %u not understood: %s\n", i + 1, lines[i]);
@@ -163,6 +198,7 @@ int main(void) {
     }
   }
   if (buttonDown) post(at, 0);
-  printf("desk-drive: %.1f s, %lu events, %lu AppleScripts (%lu failed)\n", seconds(), events, osaRun, osaFailed);
+  printf("desk-drive: %.1f s, %lu events, %lu AppleScripts (%lu failed), %lu probes (%lu with the pointer missing)\n", seconds(),
+         events, osaRun, osaFailed, probes, probesMissing);
   return 0;
 }
