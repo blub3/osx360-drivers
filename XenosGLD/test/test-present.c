@@ -109,7 +109,7 @@ static void copies(unsigned rounds) {
     const int atEnd = (int)rnd(2);
     uint8_t *screenMemory = guarded(screenBytes, atEnd), *pictureMemory = guarded(pictureBytes, (int)rnd(2));
     uint32_t *want = malloc(screenBytes), *pic = (uint32_t *)(void *)pictureMemory, *scr = (uint32_t *)(void *)screenMemory;
-    XenosScreen screen = { scr, rowBytes, sw, sh };
+    XenosScreen screen = { scr, rowBytes, sw, sh, NULL };
     XenosShape shape;
     uint32_t i, expected = 0;
     memset(&shape, 0, sizeof shape);
@@ -145,7 +145,7 @@ static void copies(unsigned rounds) {
 
 static void refusedSizes(void) {
   static uint32_t screenMemory[100], picture[100];
-  XenosScreen screen = { screenMemory, 40, 10, 10 };
+  XenosScreen screen = { screenMemory, 40, 10, 10, NULL };
   XenosShape shape;
   unsigned i;
   for (i = 0; i < 15; i++) {

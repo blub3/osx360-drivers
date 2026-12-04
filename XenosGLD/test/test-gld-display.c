@@ -51,7 +51,7 @@ static uint32_t slotStock(uint32_t a, uint32_t b, uint32_t c, uint32_t d, uint32
 static XenosShape fakeShape;
 static int fakeQuery(void *c, uint32_t id, XenosShape *s) { (void)c; if (id != 1) return 0; *s = fakeShape; return 1; }
 static uint32_t pixels[64 * 64];
-static XenosScreen fakeScreen = {pixels, 64 * 4, 64, 64};
+static XenosScreen fakeScreen = {pixels, 64 * 4, 64, 64, NULL};
 static const XenosScreen *fakeScreenHook(void *c) { (void)c; return &fakeScreen; }
 
 int main(void) {

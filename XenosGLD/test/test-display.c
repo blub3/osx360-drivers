@@ -40,7 +40,7 @@ static uint32_t rnd(uint32_t limit) {
 
 enum { SW = 200, SH = 150, ROW = 210 };
 static uint32_t screenMemory[ROW * SH], screenWant[ROW * SH];
-static XenosScreen theScreen = { screenMemory, ROW * 4, SW, SH };
+static XenosScreen theScreen = { screenMemory, ROW * 4, SW, SH, NULL };
 static XenosShape shapeNow;              /* what the query says */
 static int queryWorks, screenWorks, gpuAnswer, gpuError, queries, gpuCalls;
 static uint32_t gpuOffset;               /* added to the picture's blue by a GPU that is wrong */
@@ -298,17 +298,17 @@ static void whole(unsigned rounds) {
       case SCREEN_GONE: screenWorks = 0; want = XD_SHOWN_NOTHING; break;
       case NOTHING_VISIBLE: want = XD_SHOWN_SOFTWARE; expected = soft; break;
     }
-    if (want != XD_SHOWN_NOTHING) xenos_present(&shapeNow, expected, (uint32_t)w, &(XenosScreen){ screenWant, ROW * 4, SW, SH });
+    if (want != XD_SHOWN_NOTHING) xenos_present(&shapeNow, expected, (uint32_t)w, &(XenosScreen){ screenWant, ROW * 4, SW, SH, NULL });
     shown = xenos_display_flush(&d, &why);
     {
       const int anything = memcmp(screenMemory, screenWant, sizeof screenMemory) == 0;
-      XenosScreen probe = { NULL, 0, 0, 0 };
+      XenosScreen probe = { NULL, 0, 0, 0, NULL };
       (void)probe;
       /* A shape of which nothing is on the screen shows nothing: what xenos_present copied then is 0 pixels. */
       if (want != XD_SHOWN_NOTHING && shown == XD_SHOWN_NOTHING) {
         uint32_t *z = malloc(sizeof screenMemory);
         memcpy(z, screenWant, sizeof screenMemory);
-        expect(xenos_present(&shapeNow, expected, (uint32_t)w, &(XenosScreen){ z, ROW * 4, SW, SH }) == 0, "nothing was shown although there was something", kind, shown);
+        expect(xenos_present(&shapeNow, expected, (uint32_t)w, &(XenosScreen){ z, ROW * 4, SW, SH, NULL }) == 0, "nothing was shown although there was something", kind, shown);
         free(z);
       } else {
         expect(shown == want, "what is shown", kind, shown);
@@ -521,7 +521,7 @@ static void liveScanout(void) {
   unsigned i;
   expect(pixels != NULL, "live scanout test screen", 0, 0);
   if (!pixels) return;
-  theScreen = (XenosScreen){pixels, Width * 4, Width, Height};
+  theScreen = (XenosScreen){pixels, Width * 4, Width, Height, NULL};
   queryWorks = screenWorks = 1;
   gpuAnswer = XD_GPU_REFUSED;
   for (i = 0; i < 4; i++) {
@@ -1198,7 +1198,7 @@ static void pictures(unsigned rounds) {
       memcpy(soft, d.picture, (size_t)d.width * d.height * 4);
     }
     memcpy(screenWant, screenMemory, sizeof screenMemory);
-    xenos_present(&shapeNow, soft, d.width, &(XenosScreen){ screenWant, ROW * 4, SW, SH });
+    xenos_present(&shapeNow, soft, d.width, &(XenosScreen){ screenWant, ROW * 4, SW, SH, NULL });
     const uint32_t layersAtFlush = d.layerCount;
     shown = xenos_display_flush(&d, &why);
     if ((on || unknowns == 0) && layersAtFlush == 0) {

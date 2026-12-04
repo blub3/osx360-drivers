@@ -45,7 +45,7 @@ static XenosShape fakeShape;
 static int fakeQuery(void *c, uint32_t id, XenosShape *s) { (void)c; if (id != 1) return 0; *s = fakeShape; return 1; }
 static uint32_t memory[1024 + 64 * 64 + 1024];          /* the screen with other memory before and after it */
 static uint32_t *const pixels = memory + 1024;
-static XenosScreen fakeScreen = {memory + 1024, 64 * 4, 64, 64};
+static XenosScreen fakeScreen = {memory + 1024, 64 * 4, 64, 64, NULL};
 static const XenosScreen *fakeScreenHook(void *c) { (void)c; return &fakeScreen; }
 static void put(const char *text) { FILE *f = fopen(XENOS_GLD_LIMIT_FILE, "w"); if (text) fputs(text, f); fclose(f); }
 static void contents(char *out) { FILE *f = fopen(XENOS_GLD_LIMIT_FILE, "r"); size_t n = f ? fread(out, 1, 99, f) : 0; out[n] = 0; if (f) fclose(f); }

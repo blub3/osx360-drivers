@@ -141,9 +141,12 @@ XenosAttachReason xenos_display_attach(XenosDisplay *d, uint32_t id) {
     const XenosScreen *screen = d->hooks.screen(d->hooks.context);
     const XenosRect *b = &d->shape.bounds;
     int32_t x, y;
+    /* b06-4's fix: IOFramebuffer's drawn pointer taken out first, so its image is not read into the picture */
+    const int held = screen->pointer != NULL && screen->pointer(b, 1);
     for (y = b->y < 0 ? 0 : b->y; y < b->y + b->h && y < (int32_t)screen->height; y++)
       for (x = b->x < 0 ? 0 : b->x; x < b->x + b->w && x < (int32_t)screen->width; x++)
         d->picture[(uint32_t)(y - b->y) * d->width + (uint32_t)(x - b->x)] = screen->base[(uint32_t)y * (screen->rowBytes / 4) + (uint32_t)x];
+    if (held) screen->pointer(NULL, 0);
   }
   d->tooBig = d->stockFailed = 0;
   d->cpuBehind = d->deferCpu && d->cpuPaint != NULL && (d->mode == XD_SHOW || (d->mode == XD_DIRECT && d->directLazy));

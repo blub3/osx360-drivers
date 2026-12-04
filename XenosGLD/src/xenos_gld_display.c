@@ -35,6 +35,12 @@ int xenos_gld_is_compositor(void);       /* xenos_gld_log.c */
 #endif
 #include "../../include/XenosSurfaceQuery.h"
 #include <IOKit/IOKitLib.h>
+#ifdef XENOS_GLD_WINDOWSERVER                    /* the shared cursor memory (b06-4's fix); after IOKitLib (MacTypes' Point) */
+#include <mach/mach.h>
+#include <IOKit/IOSharedLock.h>
+#include <IOKit/graphics/IOGraphicsTypes.h>
+#include <IOKit/graphics/IOFramebufferShared.h>
+#endif
 #include <pthread.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -353,6 +359,75 @@ static void directCheck(void) {
 }
 
 #if defined(XENOS_GLD_WINDOWSERVER) && !defined(XENOS_GLD_PRETEND)
+/* b06-4's fix (2026-12-04): IOFramebuffer's software pointer kept out of what the GLD reads and writes in the framebuffer
+   (xenos_pointer_take_out). The shared cursor memory of XenonFramebufferTest (as WindowServer has it), its lock taken with
+   ev_try_lock (IOKit's user library; the kernel only tries it too and does its cursor work later when it is busy), at most
+   about 2 ms of tries, else the screen is used without it (counted). IOFramebuffer of 10.4 keeps the pixels under the pointer
+   in the last 16 KiB of that memory (after the cursor images; 64 x 64 x 4 bytes); used only if the memory is exactly the size
+   measured on the Xbox (278,764 bytes, version 3), not a hardware cursor, and mapped writable. **As of 2026-12-04 it is
+   not:** IOFramebuffer maps the cursor memory writable only through its server connection (WindowServer's own, exclusive);
+   the shared connection the GLD can open gets it read-only (pointer-under guard: SIGBUS on the lock), so the hook stays off
+   and the GLD behaves as before. Kept for a writable way in (the kernel's, b07). */
+static volatile StdFBShmem_t *cursorMemory;
+static uint32_t pointerTakenOut, pointerBusy, pointerOdd, pointerHolds;
+enum { kCursorMemoryBytes = 278764, kCursorSaveBytes = 64 * 64 * 4 };
+
+static int pointerHook(const XenosRect *area, int hold) {
+  static XenosScreen plain;
+  volatile StdFBShmem_t *m = cursorMemory;
+  int32_t show, obscured, tries, r;
+  XenosBounds saved;
+  if (m == NULL) return 0;
+  if (!hold) { ev_unlock((ev_lock_t)&m->cursorSema); return 0; }
+  for (tries = 0; !ev_try_lock((ev_lock_t)&m->cursorSema); tries++) {
+    if (tries >= 200) { pointerBusy++; return 0; }
+    usleep(10);
+  }
+  pointerHolds++;
+  if (plain.base == NULL) { plain.base = screenHook(NULL)->base; plain.rowBytes = 1920 * 4; plain.width = 1920; plain.height = 1080; }
+  show = m->cursorShow;
+  obscured = m->cursorObscured;
+  saved.minx = m->saveRect.minx; saved.maxx = m->saveRect.maxx; saved.miny = m->saveRect.miny; saved.maxy = m->saveRect.maxy;
+  r = xenos_pointer_take_out(&show, &obscured, m->hardwareCursorActive != 0, saved,
+                             (const volatile uint32_t *)((volatile uint8_t *)m + kCursorMemoryBytes - kCursorSaveBytes), area, &plain);
+  if (r == 1) {
+    m->cursorShow = (char)show;
+    m->cursorObscured = (char)obscured;
+    if (++pointerTakenOut % 100 == 1)
+      SAY("display: pointer taken out of the framebuffer %u times (lock busy %u, not plausible %u, %u holds)\n",
+          (unsigned)pointerTakenOut, (unsigned)pointerBusy, (unsigned)pointerOdd, (unsigned)pointerHolds);
+  } else if (r < 0) {
+    pointerOdd++;
+  }
+  return 1;
+}
+
+static void openCursorMemory(io_service_t framebuffer) {
+  io_connect_t port = MACH_PORT_NULL;
+  vm_address_t address = 0;
+  vm_size_t size = 0;
+  kern_return_t kr = IOServiceOpen(framebuffer, mach_task_self(), kIOFBSharedConnectType, &port);
+  volatile StdFBShmem_t *m;
+  if (kr == KERN_SUCCESS) kr = IOConnectMapMemory(port, kIOFBCursorMemory, mach_task_self(), &address, &size, kIOMapAnywhere);
+  int writable = 0;
+  m = (volatile StdFBShmem_t *)address;
+  if (kr == KERN_SUCCESS) {              /* the shared connection maps it read-only (pointer-under guard, 18:36: SIGBUS on the lock) */
+    vm_address_t at = address;
+    vm_size_t bytes = 0;
+    vm_region_basic_info_data_t info;
+    mach_msg_type_number_t count = VM_REGION_BASIC_INFO_COUNT;
+    mach_port_t object = MACH_PORT_NULL;
+    writable = vm_region(mach_task_self(), &at, &bytes, VM_REGION_BASIC_INFO, (vm_region_info_t)&info, &count, &object) == KERN_SUCCESS &&
+               at <= address && (info.protection & VM_PROT_WRITE) != 0;
+  }
+  if (kr == KERN_SUCCESS && writable && size >= kCursorMemoryBytes && m->version == 3 && m->structSize == kCursorMemoryBytes &&
+      !m->hardwareCursorActive)
+    cursorMemory = m;
+  SAY("display: pointer kept out of framebuffer reads and writes: %s (0x%08x, %lu bytes, %s, version %d, size %d)\n",
+      cursorMemory ? "on" : "off", (unsigned)kr, (unsigned long)size, writable ? "writable" : "read-only",
+      kr == KERN_SUCCESS ? (int)m->version : 0, kr == KERN_SUCCESS ? (int)m->structSize : 0);
+}
+
 /* XenonFramebufferTest's window client, for WindowServer only (include/XenosWindowAperture.h): the linear framebuffer,
    uncached. Opened once. */
 static const XenosScreen *screenHook(void *c) {
@@ -369,7 +444,6 @@ static const XenosScreen *screenHook(void *c) {
     if (framebuffer) {
       kr = IOServiceOpen(framebuffer, mach_task_self(), kXenosWindowApertureClient, &port);
       if (kr == KERN_SUCCESS) kr = IOConnectMapMemory(port, kXenosWindowApertureMemory, mach_task_self(), &address, &size, kIOMapAnywhere);
-      IOObjectRelease(framebuffer);
     }
     SAY("display: window client 0x%08x, %lu bytes\n", (unsigned)kr, (unsigned long)size);
     if (kr == KERN_SUCCESS && size >= 1920u * 1080u * 4u) {
@@ -377,7 +451,10 @@ static const XenosScreen *screenHook(void *c) {
       screen.rowBytes = 1920 * 4;
       screen.width = 1920;
       screen.height = 1080;
+      openCursorMemory(framebuffer);
+      if (cursorMemory) screen.pointer = pointerHook;
     }
+    if (framebuffer) IOObjectRelease(framebuffer);
   }
   return screen.base ? &screen : NULL;
 }

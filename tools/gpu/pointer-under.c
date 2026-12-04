@@ -9,7 +9,13 @@
  * the pointer moved away, and both sides read. Run on the Xbox as root with XenosGPU (XenosGPUScreenTest), nothing attached,
  * nobody at the mouse (the pointer is moved by program).
  *
- *   pointer-under
+ *   pointer-under [guard]
+ *
+ * guard (the fix, 2026-12-04): every write into the framebuffer is done as the fixed GLD does it: the shared cursor lock taken
+ * (ev_try_lock), the pointer taken out first (xenos_pointer_take_out: its saved pixels back, hidden until it moves), then
+ * the write, then the lock let go. Then the framebuffer and the surface must equal the block after the move, and the pointer
+ * must be drawn again at its new place. Also checked before each take-out: the saved pixels IOFramebuffer keeps (the last
+ * 16 KiB of the shared cursor memory) are the desktop's pixels under the saved rectangle (what this program wrote there).
  *
  * Trials:
  *   still     the pointer at P for 100 ms; the block (120 x 120 around P) written; 100 ms; the pointer to Q (far); 150 ms
@@ -28,6 +34,7 @@
 #include <IOKit/IOKitLib.h>
 #include <IOKit/graphics/IOGraphicsTypes.h>
 #include <IOKit/graphics/IOFramebufferShared.h>
+#include <IOKit/IOSharedLock.h>
 #include <mach/mach.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -38,8 +45,13 @@ enum { W = 1920, H = 1080, Block = 120, Region = 320 };
 
 static volatile uint32_t *fb;
 static uint32_t rowWords;
-static const volatile StdFBShmem_t *shmem;
+static volatile StdFBShmem_t *shmem;
 static uint32_t lfb[W * H], saved[Region * Region], fbNow[Region * Region], surf[Region * Region], want[Region * Region];
+static uint32_t truth[Region * Region];        /* guard: what the region holds without the pointer (desktop, then the blocks) */
+static XenosRect truthRect;
+static int guard;
+static uint32_t guardTaken, guardBusy, guardOdd, saveChecked, saveWrong, notRedrawn;
+enum { kCursorMemoryBytes = 278764, kCursorSaveBytes = 64 * 64 * 4 };
 
 static int mapShared(void) {
   io_service_t service = IOServiceGetMatchingService(kIOMasterPortDefault, IOServiceMatching("XenonFramebufferTest"));
@@ -49,7 +61,24 @@ static int mapShared(void) {
   if (service == 0 || IOServiceOpen(service, mach_task_self(), kIOFBSharedConnectType, &connect) != KERN_SUCCESS ||
       IOConnectMapMemory(connect, kIOFBCursorMemory, mach_task_self(), &address, &size, kIOMapAnywhere) != KERN_SUCCESS)
     return 0;
-  shmem = (const volatile StdFBShmem_t *)address;
+  shmem = (volatile StdFBShmem_t *)address;
+  if (guard) {                                 /* the shared connection maps it read-only: the lock would fault (18:36) */
+    vm_address_t at = address;
+    vm_size_t bytes = 0;
+    vm_region_basic_info_data_t info;
+    mach_msg_type_number_t count = VM_REGION_BASIC_INFO_COUNT;
+    mach_port_t object = MACH_PORT_NULL;
+    if (vm_region(mach_task_self(), &at, &bytes, VM_REGION_BASIC_INFO, (vm_region_info_t)&info, &count, &object) != KERN_SUCCESS ||
+        at > address || !(info.protection & VM_PROT_WRITE)) {
+      fprintf(stderr, "pointer-under: guard: the shared cursor memory is mapped read-only here\n");
+      return 0;
+    }
+  }
+  if (size < kCursorMemoryBytes || shmem->version != 3 || shmem->structSize != kCursorMemoryBytes || shmem->hardwareCursorActive) {
+    fprintf(stderr, "pointer-under: shared cursor memory not as measured (%lu bytes, version %d, size %d, hardware %d)\n",
+            (unsigned long)size, (int)shmem->version, (int)shmem->structSize, (int)shmem->hardwareCursorActive);
+    return 0;
+  }
   return 1;
 }
 
@@ -57,9 +86,39 @@ static void readFb(const XenosRect *r, uint32_t *out) {
   int32_t x, y;
   for (y = 0; y < r->h; y++) for (x = 0; x < r->w; x++) out[y * r->w + x] = fb[(r->y + y) * rowWords + r->x + x];
 }
-static void writeFb(const XenosRect *r, const uint32_t *in) {          /* plain stores, as xenos_present */
+static void plainWrite(const XenosRect *r, const uint32_t *in) {       /* plain stores, as xenos_present */
   int32_t x, y;
   for (y = 0; y < r->h; y++) for (x = 0; x < r->w; x++) fb[(r->y + y) * rowWords + r->x + x] = in[y * r->w + x];
+}
+/* guard: as the fixed GLD (pointerHook in xenos_gld_display.c): lock, take the pointer out, write, unlock */
+static void writeFb(const XenosRect *r, const uint32_t *in) {
+  static XenosScreen screen;
+  int32_t tries, show, obscured, x, y, w;
+  XenosBounds b;
+  const volatile uint32_t *save = (const volatile uint32_t *)((volatile uint8_t *)shmem + kCursorMemoryBytes - kCursorSaveBytes);
+  if (!guard) { plainWrite(r, in); return; }
+  screen.base = fb; screen.rowBytes = rowWords * 4; screen.width = W; screen.height = H;
+  for (tries = 0; !ev_try_lock((ev_lock_t)&shmem->cursorSema); tries++) {
+    if (tries >= 200) { guardBusy++; plainWrite(r, in); return; }
+    usleep(10);
+  }
+  show = shmem->cursorShow; obscured = shmem->cursorObscured;
+  b.minx = shmem->saveRect.minx; b.maxx = shmem->saveRect.maxx; b.miny = shmem->saveRect.miny; b.maxy = shmem->saveRect.maxy;
+  w = b.maxx - b.minx;
+  if (show == 0 && b.minx >= truthRect.x && b.miny >= truthRect.y && b.maxx <= truthRect.x + truthRect.w &&
+      b.maxy <= truthRect.y + truthRect.h && w > 0) {
+    uint32_t wrong = 0;
+    for (y = b.miny; y < b.maxy; y++)
+      for (x = b.minx; x < b.maxx; x++)
+        wrong += (save[(y - b.miny) * w + (x - b.minx)] & 0xffffff) != (truth[(y - truthRect.y) * truthRect.w + (x - truthRect.x)] & 0xffffff);
+    saveChecked++;
+    if (wrong) { saveWrong++; printf("    the saved pixels differ from the desktop's in %u of %d\n", (unsigned)wrong, w * (b.maxy - b.miny)); }
+  }
+  tries = xenos_pointer_take_out(&show, &obscured, shmem->hardwareCursorActive != 0, b, save, r, &screen);
+  if (tries == 1) { shmem->cursorShow = (char)show; shmem->cursorObscured = (char)obscured; guardTaken++; }
+  else if (tries < 0) guardOdd++;
+  plainWrite(r, in);
+  ev_unlock((ev_lock_t)&shmem->cursorSema);
 }
 
 /* RGB differences of a against b over r: count, worst, box (screen coordinates) */
@@ -88,7 +147,7 @@ static uint32_t compare(const char *what, const XenosRect *r, const uint32_t *a,
 static int writeBlock(const XenosRect *block, uint32_t colour) {
   XenosDisplayLayer layer;
   uint32_t fence = 0, i;
-  for (i = 0; i < (uint32_t)(block->w * block->h); i++) want[i] = colour;
+  for (i = 0; i < (uint32_t)(block->w * block->h); i++) want[i] = truth[i] = colour;   /* block is the whole region */
   writeFb(block, want);
   memset(&layer, 0, sizeof layer);
   layer.layer.kind = XC_FILL; layer.layer.mode = XC_REPLACE; layer.layer.right = W; layer.layer.bottom = H; layer.layer.color = colour;
@@ -129,6 +188,8 @@ static int trial(int tracking, CGPoint p, CGPoint far, uint32_t number) {
   CGWarpMouseCursorPosition(far);
   usleep(150000);
   readFb(&region, saved);                      /* the desktop's pixels there, the pointer far away */
+  memcpy(truth, saved, sizeof(uint32_t) * (size_t)(region.w * region.h));
+  truthRect = region;
   CGWarpMouseCursorPosition(p);
   usleep(100000);
   printf("  pointer's rectangle at P: (%d, %d) to (%d, %d)\n", (int)shmem->cursorRect.minx, (int)shmem->cursorRect.miny,
@@ -152,7 +213,9 @@ static int trial(int tracking, CGPoint p, CGPoint far, uint32_t number) {
   CGWarpMouseCursorPosition(far);
   usleep(150000);
   if (!look("after the move", &block, colour, 1)) return 0;
+  if (shmem->cursorShow != 0) { notRedrawn++; printf("    the pointer is not drawn after the move (show %d, obscured %d)\n", (int)shmem->cursorShow, (int)shmem->cursorObscured); }
   /* the desktop's pixels back, the pointer far away; the surface the same */
+  memcpy(truth, saved, sizeof(uint32_t) * (size_t)(region.w * region.h));
   writeFb(&region, saved);
   memset(&layer, 0, sizeof layer);
   layer.layer.kind = XC_COPY; layer.layer.mode = XC_REPLACE; layer.layer.right = region.w; layer.layer.bottom = region.h;
@@ -173,8 +236,9 @@ int main(int argc, char **argv) {
   CGPoint home, p, far;
   uint32_t fence = 0, x, y, i, n = 0;
   int r, ok = 1;
-  (void)argv;
-  if (argc != 1) { fprintf(stderr, "usage: pointer-under\n"); return 2; }
+  setvbuf(stdout, NULL, _IOLBF, 0);            /* lines out at once, also into a pipe */
+  guard = argc == 2 && !strcmp(argv[1], "guard");
+  if (argc > 2 || (argc == 2 && !guard)) { fprintf(stderr, "usage: pointer-under [guard]\n"); return 2; }
   fb = (volatile uint32_t *)CGDisplayBaseAddress(display);
   rowWords = (uint32_t)CGDisplayBytesPerRow(display) / 4;
   if (fb == NULL || CGDisplayPixelsWide(display) != W || CGDisplayPixelsHigh(display) != H) { fprintf(stderr, "pointer-under: display\n"); return 2; }
@@ -208,6 +272,10 @@ int main(int argc, char **argv) {
          (unsigned)totals[0][0], (unsigned)totals[0][1], (unsigned)totals[0][2]);
   printf("pointer-under: after the moves:  framebuffer %u, surface %u, surface against framebuffer %u pixels unlike\n",
          (unsigned)totals[1][0], (unsigned)totals[1][1], (unsigned)totals[1][2]);
-  printf("pointer-under: %s\n", ok ? "every trial ran" : "STOPPED on an error");
+  if (guard)
+    printf("pointer-under: guard: pointer taken out %u times, lock busy %u, not plausible %u; saved pixels checked %u times, "
+           "unlike the desktop %u; not drawn after a move %u\n", (unsigned)guardTaken, (unsigned)guardBusy, (unsigned)guardOdd,
+           (unsigned)saveChecked, (unsigned)saveWrong, (unsigned)notRedrawn);
+  printf("pointer-under: %s%s\n", guard ? "guard: " : "", ok ? "every trial ran" : "STOPPED on an error");
   return ok ? 0 : 1;
 }
