@@ -68,9 +68,10 @@ GLD=${1:?$USAGE}; GLDMD5=${2:?$USAGE}; LIMITS=${3:?$USAGE}; KEXT=${4:?$USAGE}; P
 CHECK=${7:?$USAGE}; SCENE=${8:?$USAGE}; OUT=${9:?$USAGE}; REFERENCE=${10:-}
 LIMITFILE=/var/tmp/xenos-gld-limit
 MODE=${LIMITS%% *}
-# B-09 (b05): "direct UPDATES PIXELS 1 paced" makes the GLD wait for the scanout before each direct update; the checks below
-# use the line without the word.
-PACED=""; [[ "$LIMITS" == direct\ *\ paced ]] && PACED=" paced"
+# After a direct limits line, optional words: "paced" (B-09, b05: the GLD waits for the scanout before each direct update) and
+# "cache" (B-06: GPU copies of the copy sources kept between updates), in this order; the checks below use the line without.
+PACED=""
+case "$LIMITS" in direct\ *\ paced\ cache) PACED=" paced cache" ;; direct\ *\ paced) PACED=" paced" ;; direct\ *\ cache) PACED=" cache" ;; esac
 LIMITS_BASE=${LIMITS%$PACED}
 echo "$LIMITS_BASE" | grep -Eq '^(refuse|check|show|direct) [0-9]+ [0-9]+ 1$' || { echo "LIMITS must be MODE UPDATES PIXELS 1 [paced]"; exit 2; }
 full_checks=0; comparison_option=()

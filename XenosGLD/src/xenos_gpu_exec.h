@@ -2,6 +2,7 @@
 #ifndef xenos_gpu_exec_h
 #define xenos_gpu_exec_h
 #include "xenos_display.h"
+#include "xenos_texture_cache.h"
 /* Draws the layers over before into out (both width x height). XD_GPU_*; refused: nothing was lost, the software picture is
    right; lost: the GPU does not answer. Opens the client and its memory at the first call. */
 int xenos_gpu_exec(const XenosDisplayLayer *layers, uint32_t count, const uint32_t *before, uint32_t width, uint32_t height,
@@ -47,6 +48,11 @@ typedef struct {
   uint32_t laterBatches;      /* batches of the update submitted after the first (staging went on meanwhile) */
 } XenosPaceReport;
 extern XenosPaceReport xenos_gpu_exec_pace;   /* of the last xenos_gpu_exec_screen_compose_clipped */
+/* B-06, first form (2026-12-04, work-ahead): 1 keeps GPU copies of the direct path's copy sources between updates, at most
+   budgetBytes of heap allocations (xenos_texture_cache.h: every use hashed in bands of 16 rows, changed bands written). 0 by
+   default; turning it off or on again drops every copy. */
+void xenos_gpu_exec_screen_cache(int on, uint32_t budgetBytes);
+const XtcCounts *xenos_gpu_exec_cache_counts(void);       /* NULL while off */
 /* Checks only (B-03's validation): the whole attached screen surface (1920 x 1080) as ARGB into out, through a GPU copy into
    this client's memory and uncached reads (slow: for checks, never per update). The scanout's byte order is learnt first from
    a fill of known bytes in a surface of the same format. XD_GPU_*. */

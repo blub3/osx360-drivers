@@ -221,6 +221,17 @@ static int directAttached, directAttachFailures;
    drawn before the scanout could reach its top row again (a frame of 1,125 lines of 14.8 us, as 1080p at 60 Hz, less the
    update's rows and the 16-line window; the time includes the fence wait's own delay, so it errs towards late). */
 static struct { uint32_t n, done, timeouts, refused, late, split, waitUS, maxWaitUS, maxDrawnUS; } paced;
+
+/* B-06, first form: the cache's counts every 200 direct updates and at the end (final != 0). */
+static void cacheReport(int final) {
+  static uint32_t composes;
+  const XtcCounts *k = xenos_gpu_exec_cache_counts();
+  if (!k) return;
+  if (!final && ++composes % 200 != 0) return;
+  SAY("display: texture cache%s: %u hits, %u misses, %u refused, %u evictions; bands %u written, %u kept; %.1f MiB written, %.1f MiB kept\n",
+      final ? " at the end" : "", (unsigned)k->hits, (unsigned)k->misses, (unsigned)k->refused, (unsigned)k->evictions,
+      (unsigned)k->bandsWritten, (unsigned)k->bandsKept, k->bytesWritten / 1048576.0, k->bytesKept / 1048576.0);
+}
 static void pacedReport(void) {
   const XenosPaceReport *p = &xenos_gpu_exec_pace;
   uint32_t rows, budgetUS;
@@ -271,6 +282,7 @@ static int directHook(void *c, int operation, const XenosDisplayLayer *layers, u
   }
   r = xenos_gpu_exec_screen_compose_clipped(layers, count, shape->bounds.x, shape->bounds.y, clips, (uint32_t)n, &fence);
   pacedReport();
+  cacheReport(0);
   if (r != XD_GPU_OK) return r;
   return fence ? xenos_gpu_exec_screen_present(fence) : XD_GPU_OK;
 }
@@ -404,6 +416,11 @@ static int prepare(void) {
   if (takenLimits.paced) {
     xenos_gpu_exec_screen_pace(1);
     SAY("display: paced (B-09): each direct update waits until the scanout has passed its rows\n");
+  }
+  if (takenLimits.cache) {
+    /* B-06, first form [guess: 48 MiB of the heap's 120 leaves room for the arena (24), the readback target (9) and others] */
+    xenos_gpu_exec_screen_cache(1, 48u << 20);
+    SAY("display: texture cache (B-06): GPU copies kept between updates, 48 MiB, every use hashed in bands of 16 rows\n");
   }
   lazyCpu();
 #if defined(XENOS_GLD_GPU_ALONE) && (defined(XENOS_GLD_PRETEND) || defined(XENOS_GLD_SHADER_FILTER_ON))
@@ -696,6 +713,7 @@ static void report(void) {
   for (i = 0; i < XD_LIMITS; i++)
     for (k = 0; k < XD_DIFFERENCES; k++) if (c->differences[i][k]) SAY("display: limit %u, difference %u: %u pixels\n", i, k, (unsigned)c->differences[i][k]);
   SAY("display: seconds: copy in %.3f, GPU %.3f, read back %.3f\n", xenos_gpu_exec_seconds[0], xenos_gpu_exec_seconds[1], xenos_gpu_exec_seconds[2]);
+  cacheReport(1);
   if (display.mode == XD_DIRECT)
     SAY("display: direct: %u updates drawn by the GPU, %u CPU pictures uploaded, screen surface given up %u times\n", (unsigned)c->direct,
         (unsigned)c->directUploads, (unsigned)c->directDetaches);

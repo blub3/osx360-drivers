@@ -8,9 +8,9 @@
 #define xenos_gld_limits_h
 #include <stdint.h>
 
-/* B-09 (b05): "direct UPDATES PIXELS STARTS paced" sets paced (the screen compose waits for the scanout, xenos_gpu_exec.h);
-   only after direct. */
-typedef struct { int mode; uint32_t updates, pixels, starts; int paced; } XenosLimits;     /* mode as XenosDisplayMode */
+/* After direct, optional words, each at most once, in this order: "paced" (B-09, b05: the screen compose waits for the
+   scanout) and "cache" (B-06: GPU copies of the copy sources kept between updates); xenos_gpu_exec.h. */
+typedef struct { int mode; uint32_t updates, pixels, starts; int paced, cache; } XenosLimits;     /* mode as XenosDisplayMode */
 typedef enum { XL_OK = 0, XL_NO_FILE, XL_FORM, XL_NO_STARTS, XL_WRITE, XL_REASONS } XenosLimitsReason;
 const char *xenos_limits_name(XenosLimitsReason reason);
 /* Parses a line; 1 if it is right (a mode, three numbers, nothing else, numbers below 2^31). */

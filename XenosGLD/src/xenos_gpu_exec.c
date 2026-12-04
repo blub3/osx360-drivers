@@ -8,6 +8,8 @@
 #include "xenos_2d.h"
 #include "xenos_client.h"
 #include "xenos_tile_read.h"
+#include "xenos_texture_cache.h"
+#include <stdlib.h>
 #include <stdio.h>
 #include <string.h>
 #include <sys/time.h>
@@ -45,6 +47,36 @@ static int openOnce(void) {
   return state == 1;
 }
 
+/* B-06, first form (2026-12-04, work-ahead): the direct path's copies come from GPU copies kept between updates
+   (xenos_texture_cache.h), each a heap allocation of this client; off unless xenos_gpu_exec_screen_cache turns it on. */
+static XenosTextureCache texCache;
+static int texCacheOn;
+static int cacheAlloc(void *context, uint32_t bytes, XtcStorage *out) {
+  XenosBuffer *b = malloc(sizeof *b);
+  (void)context;
+  if (!b) return 0;
+  if (xenos_alloc(&client, bytes, b) != KERN_SUCCESS) { free(b); return 0; }
+  out->gpu = b->gpu;
+  out->cpu = b->cpu;
+  out->bytes = bytes;
+  out->handle = b;
+  return 1;
+}
+static void cacheRelease(void *context, XtcStorage *storage) {
+  XenosBuffer *b = storage->handle;
+  (void)context;
+  xenos_free(&client, b);
+  free(b);
+}
+
+void xenos_gpu_exec_screen_cache(int on, uint32_t budgetBytes) {
+  static const XtcHooks hooks = {cacheAlloc, cacheRelease, NULL};
+  if (texCacheOn) xtc_drop_all(&texCache);
+  texCacheOn = on != 0;
+  if (texCacheOn) xtc_init(&texCache, &hooks, budgetBytes);
+}
+const XtcCounts *xenos_gpu_exec_cache_counts(void) { return texCacheOn ? &texCache.counts : NULL; }
+
 static XenosBuffer screenBuf, standInBuf;     /* E-03 / B-03: the kept composite surface, and the present's stand-in */
 static Xenos2DSurface screenSurface, standInSurface;
 static int screenOpen, standInOpen;
@@ -52,6 +84,8 @@ static int screenKernel;                      /* B-03: screenSurface is XenosGPU
 
 void xenos_gpu_exec_end(void) {
   if (state == 1) {
+    if (texCacheOn) xtc_drop_all(&texCache);
+    texCacheOn = 0;
     if (screenKernel) xenos_screen(&client, kXenosGPUScreenDetach, 0, NULL);
     if (standInOpen) xenos_free(&client, &standInBuf);
     if (screenOpen && !screenKernel) xenos_free(&client, &screenBuf);
@@ -224,6 +258,19 @@ static int drawLayersClipped(const XenosDisplayLayer *layers, uint32_t count, co
                                     clips[c].y + clips[c].h, &op)) continue;
       if (op.rect.right > target->width || op.rect.bottom > target->height) return refuse();
       op.dst = *target;
+      if (l->kind == XC_COPY && !staged && texCacheOn) {
+        uint32_t w, h, gpu = 0, pitch = 0;
+        XtcKey key;
+        memset(&key, 0, sizeof key);
+        key.word[0] = l->texture.name; key.word[1] = l->texture.picture; key.word[2] = l->texture.row;
+        key.word[3] = l->srcX; key.word[4] = l->srcY; key.word[5] = (uint32_t)l->source; key.word[6] = (uint32_t)l->scaled;
+        key.word[7] = l->srcW; key.word[8] = l->srcH; key.word[9] = l->texture.format; key.word[10] = l->texture.type;
+        xenos_compose_source_size(l, &w, &h);
+        t0 = now();
+        if (xtc_use(&texCache, &key, layers[i].texels, w, h, &gpu, &pitch) && xenos_2d_linear_init(&src, gpu, w, h, pitch, XENOS_2D_ARGB))
+          staged = 1;
+        xenos_gpu_exec_seconds[0] += now() - t0;
+      }
       if (l->kind == XC_COPY && !staged) {
         uint32_t w, h, pitch, bytes;
         volatile uint32_t *to = arena.cpu + used / 4;
@@ -516,6 +563,7 @@ int xenos_gpu_exec_screen_compose_clipped(const XenosDisplayLayer *layers, uint3
     int r;
     paceSpan = 0;
     memset(&xenos_gpu_exec_pace, 0, sizeof xenos_gpu_exec_pace);
+    if (texCacheOn) xtc_next_update(&texCache);
     if (screenPaced && screenKernel && clipCount > 0) {
       uint32_t top = 0xffffu, bottom = 0;
       for (i = 0; i < clipCount; i++) {

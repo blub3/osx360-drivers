@@ -78,26 +78,26 @@ gcc $sdk -std=gnu99 -Wall -Wextra -framework Carbon -o "$out/screen-write" "$1/t
 
 # The display build (g2c): a surface drawable is taken as xenos_display.c says.
 dis="$out/display"; mkdir -p "$dis"
-for f in xenos_gld_display xenos_display xenos_gpu_exec xenos_tile_read xenos_compose xenos_gld_state xenos_present; do $cc -std=gnu99 -I "$1/libxenos" -I "$1/XenosGPU/src" -I "$src/src" -c -o "$dis/$f.o" "$src/src/$f.c"; done
+for f in xenos_gld_display xenos_display xenos_gpu_exec xenos_texture_cache xenos_tile_read xenos_compose xenos_gld_state xenos_present; do $cc -std=gnu99 -I "$1/libxenos" -I "$1/XenosGPU/src" -I "$src/src" -c -o "$dis/$f.o" "$src/src/$f.c"; done
 $cc -I "$1/libxenos" -I "$1/XenosGPU/src" -I "$src/src" -framework IOKit -framework CoreFoundation -o "$out/g4-compositor-scanout" \
-  "$1/tools/gpu/g4-compositor-scanout.c" "$dis/xenos_gpu_exec.o" "$dis/xenos_tile_read.o" "$dis/xenos_compose.o" "$check"/xenos_2d.o "$check"/xenos_2d_probe.o \
+  "$1/tools/gpu/g4-compositor-scanout.c" "$dis/xenos_gpu_exec.o" "$dis/xenos_texture_cache.o" "$dis/xenos_tile_read.o" "$dis/xenos_compose.o" "$check"/xenos_2d.o "$check"/xenos_2d_probe.o \
   "$check"/xenos_cmd.o "$check"/xenos_state.o "$check"/xenos_shader.o "$check"/xenos_vertex_tests.o \
   "$check"/xenos_edram.o "$check"/xenos_client.o "$check"/XenosCommandCheck.o
 "$out/g4-compositor-scanout" --selftest
 # Roadmap E-03: the cost of a composed update on the direct path against check mode (run on the Xbox as root).
 $cc -I "$1/libxenos" -I "$1/XenosGPU/src" -I "$src/src" -framework IOKit -framework CoreFoundation -o "$out/frame-cost" \
-  "$1/tools/gpu/frame-cost.c" "$dis/xenos_gpu_exec.o" "$dis/xenos_tile_read.o" "$dis/xenos_compose.o" "$check"/xenos_2d.o "$check"/xenos_2d_probe.o \
+  "$1/tools/gpu/frame-cost.c" "$dis/xenos_gpu_exec.o" "$dis/xenos_texture_cache.o" "$dis/xenos_tile_read.o" "$dis/xenos_compose.o" "$check"/xenos_2d.o "$check"/xenos_2d_probe.o \
   "$check"/xenos_cmd.o "$check"/xenos_state.o "$check"/xenos_shader.o "$check"/xenos_vertex_tests.o \
   "$check"/xenos_edram.o "$check"/xenos_client.o "$check"/XenosCommandCheck.o
 "$out/frame-cost" --selftest
 # B-03's diagnosis: the screen surface (seed and an exact upload) read back against Tiger's framebuffer (run on the Xbox as root).
 $cc -I "$1/libxenos" -I "$1/XenosGPU/src" -I "$src/src" -framework IOKit -framework CoreFoundation -framework ApplicationServices \
-  -o "$out/screen-compare" "$1/tools/gpu/screen-compare.c" "$dis/xenos_gpu_exec.o" "$dis/xenos_tile_read.o" "$dis/xenos_compose.o" \
+  -o "$out/screen-compare" "$1/tools/gpu/screen-compare.c" "$dis/xenos_gpu_exec.o" "$dis/xenos_texture_cache.o" "$dis/xenos_tile_read.o" "$dis/xenos_compose.o" \
   "$check"/xenos_2d.o "$check"/xenos_2d_probe.o "$check"/xenos_cmd.o "$check"/xenos_state.o "$check"/xenos_shader.o \
   "$check"/xenos_vertex_tests.o "$check"/xenos_edram.o "$check"/xenos_client.o "$check"/XenosCommandCheck.o
 # B-02's validation: the pointer moved by program, the shown surface around it read back against the framebuffer (Xbox, root).
 $cc -I "$1/libxenos" -I "$1/XenosGPU/src" -I "$src/src" -framework IOKit -framework CoreFoundation -framework ApplicationServices \
-  -o "$out/pointer-sweep" "$1/tools/gpu/pointer-sweep.c" "$dis/xenos_gpu_exec.o" "$dis/xenos_tile_read.o" "$dis/xenos_compose.o" \
+  -o "$out/pointer-sweep" "$1/tools/gpu/pointer-sweep.c" "$dis/xenos_gpu_exec.o" "$dis/xenos_texture_cache.o" "$dis/xenos_tile_read.o" "$dis/xenos_compose.o" \
   "$check"/xenos_2d.o "$check"/xenos_2d_probe.o "$check"/xenos_cmd.o "$check"/xenos_state.o "$check"/xenos_shader.o \
   "$check"/xenos_vertex_tests.o "$check"/xenos_edram.o "$check"/xenos_client.o "$check"/XenosCommandCheck.o
 # Desktop use by program (runs without the owner; A-02, C-07): posts mouse and key events from a script.
@@ -121,7 +121,7 @@ for variant in ws pretend; do
   $cc $flags -std=gnu99 -I "$1/libxenos" -I "$1/XenosGPU/src" -I "$src/src" -c -o "$vo/glue.o" "$src/src/xenos_gld_display.c"
   $cc -std=gnu99 -c -o "$vo/limits.o" "$src/src/xenos_gld_limits.c"
   $cc -std=gnu99 -I "$src/src" -c -o "$vo/display.o" "$src/src/xenos_display.c"
-  gcc $sdk -bundle -Wl,-exported_symbols_list,"$src/exports.txt" -framework IOKit -framework CoreFoundation -o "$out/GLDriverXenos-$variant" "$out/stubs.o" "$vo"/*.o "$out/hybrid.o" "$dis"/xenos_gpu_exec.o "$dis"/xenos_tile_read.o "$dis"/xenos_compose.o "$dis"/xenos_gld_state.o "$dis"/xenos_present.o "$check"/xenos_2d.o "$check"/xenos_2d_probe.o "$check"/xenos_cmd.o "$check"/xenos_state.o "$check"/xenos_shader.o "$check"/xenos_vertex_tests.o "$check"/xenos_edram.o "$check"/xenos_client.o "$check"/XenosCommandCheck.o
+  gcc $sdk -bundle -Wl,-exported_symbols_list,"$src/exports.txt" -framework IOKit -framework CoreFoundation -o "$out/GLDriverXenos-$variant" "$out/stubs.o" "$vo"/*.o "$out/hybrid.o" "$dis"/xenos_gpu_exec.o "$dis"/xenos_texture_cache.o "$dis"/xenos_tile_read.o "$dis"/xenos_compose.o "$dis"/xenos_gld_state.o "$dis"/xenos_present.o "$check"/xenos_2d.o "$check"/xenos_2d_probe.o "$check"/xenos_cmd.o "$check"/xenos_state.o "$check"/xenos_shader.o "$check"/xenos_vertex_tests.o "$check"/xenos_edram.o "$check"/xenos_client.o "$check"/XenosCommandCheck.o
 done
 gcc $sdk -std=gnu99 -Wall -Wextra -framework OpenGL -o "$out/pretend-program" "$1/tools/gpu/pretend.c"
 gcc $sdk -std=gnu99 -Wall -Wextra -I "$1/include" -I "$src/src" -DXENOS_GLD_WINDOWSERVER -framework IOKit -framework CoreFoundation -o "$out/t/test-gld-ws" "$src/test/test-gld-ws.c" "$dis"/xenos_display.o "$dis"/xenos_compose.o "$dis"/xenos_present.o "$out/ws/limits.o"
@@ -138,8 +138,13 @@ gcc $sdk -std=c99 -Wall -O2 -I "$src/src" -I "$1/libxenos" -I "$1/XenosGPU/src" 
 # h6: the tile-order read, and xenos_gpu_exec with a stand-in client whose every batch goes through the real address check.
 gcc $sdk -std=c99 -Wall -Wextra -O2 -I "$src/src" -I "$1/libxenos" -I "$1/XenosGPU/src" -o "$out/t/test-tile-read" "$src/test/test-tile-read.c" "$src/src/xenos_tile_read.c" "$check"/xenos_2d.o "$check"/xenos_2d_probe.o "$check"/xenos_cmd.o "$check"/xenos_state.o "$check"/xenos_shader.o "$check"/xenos_vertex_tests.o "$check"/xenos_edram.o "$check"/XenosCommandCheck.o
 "$out/t/test-tile-read"
-gcc $sdk -std=gnu99 -Wall -Wextra -O2 -I "$src/src" -I "$1/libxenos" -I "$1/XenosGPU/src" -I "$1/include" -framework IOKit -o "$out/t/test-gpu-exec" "$src/test/test-gpu-exec.c" "$src/src/xenos_tile_read.c" "$src/src/xenos_compose.c" "$check"/xenos_2d.o "$check"/xenos_2d_probe.o "$check"/xenos_cmd.o "$check"/xenos_state.o "$check"/xenos_shader.o "$check"/xenos_vertex_tests.o "$check"/xenos_edram.o "$check"/XenosCommandCheck.o
+gcc $sdk -std=gnu99 -Wall -Wextra -O2 -I "$src/src" -I "$1/libxenos" -I "$1/XenosGPU/src" -I "$1/include" -framework IOKit -o "$out/t/test-gpu-exec" "$src/test/test-gpu-exec.c" "$src/src/xenos_texture_cache.c" "$src/src/xenos_tile_read.c" "$src/src/xenos_compose.c" "$check"/xenos_2d.o "$check"/xenos_2d_probe.o "$check"/xenos_cmd.o "$check"/xenos_state.o "$check"/xenos_shader.o "$check"/xenos_vertex_tests.o "$check"/xenos_edram.o "$check"/XenosCommandCheck.o
 "$out/t/test-gpu-exec"
+# G-01 and B-08's question: a windowed OpenGL program that checks its window reaches the screen (tools/gpu/gl-cube.c)
+gcc $sdk -std=c99 -Wall -framework GLUT -framework OpenGL -framework ApplicationServices -o "$out/gl-cube" "$1/tools/gpu/gl-cube.c"
+# B-06, first form: the texture cache on its own (GPU copies in plain memory, every use compared word for word)
+gcc $sdk -std=gnu99 -Wall -Wextra -O2 -I "$src/src" -o "$out/t/test-texture-cache" "$src/test/test-texture-cache.c" "$src/src/xenos_texture_cache.c"
+"$out/t/test-texture-cache"
 
 # The rectangle build (r1): on GLDriver, the rectangle limit raised, drawings kept from GLDriver, a CPU painter.
 ro="$out/rect"; mkdir -p "$ro"
@@ -149,14 +154,14 @@ $cc -DXENOS_GLD_GPU_ALONE -std=gnu99 -I "$1/libxenos" -I "$1/XenosGPU/src" -I "$
 $cc -std=gnu99 -I "$1/libxenos" -I "$src/src" -c -o "$ro/paint.o" "$src/src/xenos_cpu_paint.c"
 $cc -std=gnu99 -I "$src/src" -c -o "$ro/cpu.o" "$src/src/xenos_cpu_draw.c"
 $cc -std=gnu99 -I "$src/src" -c -o "$ro/gldcpu.o" "$src/src/xenos_gld_cpu.c"
-gcc $sdk -bundle -Wl,-exported_symbols_list,"$src/exports.txt" -framework IOKit -framework CoreFoundation -o "$out/GLDriverXenos-rect" "$out/stubs.o" "$ro"/*.o "$dis"/xenos_display.o "$dis"/xenos_gpu_exec.o "$dis"/xenos_tile_read.o "$dis"/xenos_compose.o "$dis"/xenos_gld_state.o "$dis"/xenos_present.o "$check"/xenos_2d.o "$check"/xenos_2d_probe.o "$check"/xenos_cmd.o "$check"/xenos_state.o "$check"/xenos_shader.o "$check"/xenos_vertex_tests.o "$check"/xenos_edram.o "$check"/xenos_client.o "$check"/XenosCommandCheck.o
+gcc $sdk -bundle -Wl,-exported_symbols_list,"$src/exports.txt" -framework IOKit -framework CoreFoundation -o "$out/GLDriverXenos-rect" "$out/stubs.o" "$ro"/*.o "$dis"/xenos_display.o "$dis"/xenos_gpu_exec.o "$dis"/xenos_texture_cache.o "$dis"/xenos_tile_read.o "$dis"/xenos_compose.o "$dis"/xenos_gld_state.o "$dis"/xenos_present.o "$check"/xenos_2d.o "$check"/xenos_2d_probe.o "$check"/xenos_cmd.o "$check"/xenos_state.o "$check"/xenos_shader.o "$check"/xenos_vertex_tests.o "$check"/xenos_edram.o "$check"/xenos_client.o "$check"/XenosCommandCheck.o
 gcc $sdk -std=gnu99 -Wall -Wextra -framework OpenGL -o "$out/rect-probe" "$1/tools/gpu/rect-probe.c"
 
 # The GPU-alone build (r3c): as the rectangle build, with the CPU path drawing every drawing.
 ao="$out/alone"; mkdir -p "$ao"
 $cc -DXENOS_GLD_GPU_ALONE -std=gnu99 -I "$1/libxenos" -I "$1/XenosGPU/src" -I "$src/src" -c -o "$ao/glue.o" "$src/src/xenos_gld_display.c"
 $cc -std=gnu99 -I "$src/src" -c -o "$ao/display.o" "$src/src/xenos_display.c"
-gcc $sdk -bundle -Wl,-exported_symbols_list,"$src/exports.txt" -framework IOKit -framework CoreFoundation -o "$out/GLDriverXenos-alone" "$out/stubs.o" "$ro/log.o" "$ro/paint.o" "$ro/cpu.o" "$ro/gldcpu.o" "$ao"/*.o "$dis"/xenos_gpu_exec.o "$dis"/xenos_tile_read.o "$dis"/xenos_compose.o "$dis"/xenos_gld_state.o "$dis"/xenos_present.o "$check"/xenos_2d.o "$check"/xenos_2d_probe.o "$check"/xenos_cmd.o "$check"/xenos_state.o "$check"/xenos_shader.o "$check"/xenos_vertex_tests.o "$check"/xenos_edram.o "$check"/xenos_client.o "$check"/XenosCommandCheck.o
+gcc $sdk -bundle -Wl,-exported_symbols_list,"$src/exports.txt" -framework IOKit -framework CoreFoundation -o "$out/GLDriverXenos-alone" "$out/stubs.o" "$ro/log.o" "$ro/paint.o" "$ro/cpu.o" "$ro/gldcpu.o" "$ao"/*.o "$dis"/xenos_gpu_exec.o "$dis"/xenos_texture_cache.o "$dis"/xenos_tile_read.o "$dis"/xenos_compose.o "$dis"/xenos_gld_state.o "$dis"/xenos_present.o "$check"/xenos_2d.o "$check"/xenos_2d_probe.o "$check"/xenos_cmd.o "$check"/xenos_state.o "$check"/xenos_shader.o "$check"/xenos_vertex_tests.o "$check"/xenos_edram.o "$check"/xenos_client.o "$check"/XenosCommandCheck.o
 gcc $sdk -std=gnu99 -Wall -Wextra -framework OpenGL -o "$out/cpu-probe" "$1/tools/gpu/cpu-probe.c"
 
 # The WindowServer build for GPU alone (G3, g3-1): on GLDriver with the hybrid's list for it (as s4b), the start guard, the
@@ -174,7 +179,7 @@ for variant in alonews alonewsfilter alonepretend live-scanout live-pair live-re
   [ $variant = alonepretend ] && flags="$flags -DXENOS_GLD_PRETEND -DXENOS_GLD_HYBRID_PROGRAM=\"/Users/bblankenhagen/g3/cpu-probe\" -DXENOS_GLD_LIMIT_FILE=\"/Users/bblankenhagen/g3/limit\""
   $cc $flags -c -o "$vo/log.o" "$src/src/xenos_gld_log.c"
   $cc $flags -DXENOS_GLD_GPU_ALONE -std=gnu99 -I "$1/libxenos" -I "$1/XenosGPU/src" -I "$src/src" -c -o "$vo/glue.o" "$src/src/xenos_gld_display.c"
-  gcc $sdk -bundle -Wl,-exported_symbols_list,"$src/exports.txt" -framework IOKit -framework CoreFoundation -o "$out/GLDriverXenos-$variant" "$out/stubs.o" "$vo/log.o" "$vo/glue.o" "$out/ws/limits.o" "$out/ws/display.o" "$out/hybrid.o" "$ro/paint.o" "$ro/cpu.o" "$ro/gldcpu.o" "$dis"/xenos_gpu_exec.o "$dis"/xenos_tile_read.o "$dis"/xenos_compose.o "$dis"/xenos_gld_state.o "$dis"/xenos_present.o "$check"/xenos_2d.o "$check"/xenos_2d_probe.o "$check"/xenos_cmd.o "$check"/xenos_state.o "$check"/xenos_shader.o "$check"/xenos_vertex_tests.o "$check"/xenos_edram.o "$check"/xenos_client.o "$check"/XenosCommandCheck.o
+  gcc $sdk -bundle -Wl,-exported_symbols_list,"$src/exports.txt" -framework IOKit -framework CoreFoundation -o "$out/GLDriverXenos-$variant" "$out/stubs.o" "$vo/log.o" "$vo/glue.o" "$out/ws/limits.o" "$out/ws/display.o" "$out/hybrid.o" "$ro/paint.o" "$ro/cpu.o" "$ro/gldcpu.o" "$dis"/xenos_gpu_exec.o "$dis"/xenos_texture_cache.o "$dis"/xenos_tile_read.o "$dis"/xenos_compose.o "$dis"/xenos_gld_state.o "$dis"/xenos_present.o "$check"/xenos_2d.o "$check"/xenos_2d_probe.o "$check"/xenos_cmd.o "$check"/xenos_state.o "$check"/xenos_shader.o "$check"/xenos_vertex_tests.o "$check"/xenos_edram.o "$check"/xenos_client.o "$check"/XenosCommandCheck.o
 done
 # A-01: check mode is the alonews build under its own name (see the table above); the two must stay identical.
 cp "$out/GLDriverXenos-alonews" "$out/GLDriverXenos-check"

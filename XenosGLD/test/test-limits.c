@@ -44,10 +44,14 @@ int main(int argc, char **argv) {
   expect(xenos_limits_parse("refuse 1 2 3", &l) && l.mode == 0 && xenos_limits_parse("show 4 5 6\n", &l) && l.mode == 2 && l.starts == 6, "modes", "");
   /* B-09: " paced" after direct only */
   expect(xenos_limits_parse("direct 1 2 3 paced\n", &l) && l.mode == 3 && l.starts == 3 && l.paced == 1, "direct paced", "");
-  expect(xenos_limits_parse("direct 1 2 3", &l) && l.mode == 3 && l.paced == 0, "direct without pace", "");
+  expect(xenos_limits_parse("direct 1 2 3", &l) && l.mode == 3 && l.paced == 0 && l.cache == 0, "direct without pace", "");
+  expect(xenos_limits_parse("direct 1 2 3 cache", &l) && l.paced == 0 && l.cache == 1, "direct cache", "");
+  expect(xenos_limits_parse("direct 1 2 3 paced cache\n", &l) && l.paced == 1 && l.cache == 1, "direct paced cache", "");
   {
     static const char *badPace[] = {"check 1 2 3 paced", "show 1 2 3 paced", "direct 1 2 3 paced ", "direct 1 2 3 pace", "direct 1 2 3  paced",
-                                    "direct 1 2 3 pacedx", "direct 1 2 paced", "direct 1 2 3 paced\n\n"};
+                                    "direct 1 2 3 pacedx", "direct 1 2 paced", "direct 1 2 3 paced\n\n",
+                                    "direct 1 2 3 cache paced", "direct 1 2 3 cache cache", "direct 1 2 3 paced paced", "check 1 2 3 cache",
+                                    "show 1 2 3 cache", "direct 1 2 3 cachex", "direct 1 2 3 paced  cache"};
     for (i = 0; i < sizeof badPace / sizeof *badPace; i++) expect(!xenos_limits_parse(badPace[i], &l), "a wrong paced line is taken", badPace[i]);
   }
   for (i = 0; i < sizeof bad / sizeof *bad; i++) {
@@ -55,6 +59,14 @@ int main(int argc, char **argv) {
   expect(xenos_limits_take(path, &l) == XL_OK && l.mode == 3 && l.paced == 1 && l.starts == 2, "paced start", "");
   contents(text, sizeof text);
   expect(!strcmp(text, "direct 9 8 1 paced\n"), "the paced file after it", text);
+  put("direct 9 8 2 paced cache\n");
+  expect(xenos_limits_take(path, &l) == XL_OK && l.paced == 1 && l.cache == 1 && l.starts == 2, "paced cache start", "");
+  contents(text, sizeof text);
+  expect(!strcmp(text, "direct 9 8 1 paced cache\n"), "the paced cache file after it", text);
+  put("direct 9 8 2 cache\n");
+  expect(xenos_limits_take(path, &l) == XL_OK && l.paced == 0 && l.cache == 1, "cache start", "");
+  contents(text, sizeof text);
+  expect(!strcmp(text, "direct 9 8 1 cache\n"), "the cache file after it", text);
   memset(&l, 0x5a, sizeof l);
     marker = l;
     expect(!xenos_limits_parse(bad[i], &l) && !memcmp(&l, &marker, sizeof l), "a wrong line is taken", bad[i]);

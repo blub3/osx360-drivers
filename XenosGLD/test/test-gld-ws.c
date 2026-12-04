@@ -18,6 +18,8 @@ int xenos_gpu_exec_screen_present(uint32_t fence) { (void)fence; return XD_GPU_R
 void xenos_gpu_exec_screen_detach(void) {}
 XenosPaceReport xenos_gpu_exec_pace;                     /* B-09: never waited here */
 void xenos_gpu_exec_screen_pace(int on) { (void)on; }
+void xenos_gpu_exec_screen_cache(int on, uint32_t budget) { (void)on; (void)budget; }
+const XtcCounts *xenos_gpu_exec_cache_counts(void) { return NULL; }
 int xenos_gpu_exec_screen_read_back(uint32_t *out) { (void)out; return 1; }
 double xenos_gpu_exec_seconds[3];
 int xenos_gpu_exec_cached;

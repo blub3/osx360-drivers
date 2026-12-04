@@ -27,7 +27,7 @@ static int giveCached, submits, refusedBatches, cachedAsked, readbackFreed, wait
 static uint32_t inFlight[8192];
 static unsigned inFlightCount;
 static uint32_t resolvesInto[3];         /* resolves seen with their target in the arena, the readback buffer, the screen surface */
-static XenosCheckRegion regions[3];
+static XenosCheckRegion regions[64];
 static unsigned regionCount;
 static volatile uint32_t *arenaCPU, *readbackCPU;
 static uint32_t fetchSeen[16][4];        /* C2: texture fetch constants submitted (SET_CONSTANT 0x00010000), the last 16 */
@@ -36,9 +36,25 @@ static unsigned filterLoads;             /* C3: loads of the 57-word filter pixe
 
 kern_return_t xenos_open(XenosClient *client) { memset(client, 0, sizeof *client); return KERN_SUCCESS; }
 void xenos_close(XenosClient *client) { (void)client; }
+/* B-06: allocations other than the arena (24 MiB) are the texture cache's: more regions of this client, at kHeapGPU on. */
+enum { kHeapGPU = 0x20000000 };
+static uint32_t heapNext = kHeapGPU;
+static long heapAllocs, heapFrees;
+static unsigned regionsBeforeScreen;
 kern_return_t xenos_alloc(XenosClient *client, uint32_t bytes, XenosBuffer *buffer) {
   (void)client;
   memset(buffer, 0, sizeof *buffer);
+  if (bytes != (24u << 20)) {
+    if (regionCount >= 64) return KERN_FAILURE;
+    buffer->cpu = calloc(bytes / 4, 4);
+    if (!buffer->cpu) return KERN_FAILURE;
+    buffer->gpu = heapNext;
+    buffer->size = bytes;
+    heapNext += (bytes + 4095) & ~4095u;
+    regions[regionCount].base = buffer->gpu; regions[regionCount].size = bytes; regionCount++;
+    heapAllocs++;
+    return KERN_SUCCESS;
+  }
   buffer->cpu = arenaCPU = calloc(bytes / 4, 4);
   buffer->gpu = kArenaGPU;
   buffer->size = bytes;
@@ -57,8 +73,18 @@ kern_return_t xenos_alloc_readback(XenosClient *client, uint32_t bytes, int cach
   return readbackCPU ? KERN_SUCCESS : KERN_FAILURE;
 }
 kern_return_t xenos_free(XenosClient *client, XenosBuffer *buffer) {
+  unsigned i;
   (void)client;
   if (buffer->gpu == kReadbackGPU) readbackFreed++;
+  if (buffer->gpu >= kHeapGPU && buffer->gpu < kReadbackGPU)
+    for (i = 0; i < regionCount; i++)
+      if (regions[i].base == buffer->gpu) {
+        memmove(&regions[i], &regions[i + 1], (regionCount - i - 1) * sizeof regions[0]);
+        regionCount--;
+        if (i < regionsBeforeScreen) regionsBeforeScreen--;
+        heapFrees++;
+        break;
+      }
   free((void *)buffer->cpu);
   buffer->cpu = NULL;
   return KERN_SUCCESS;
@@ -69,7 +95,6 @@ static int giveScreen, screenAttaches, screenPresents, screenDetaches;
 static int screenWaits, screenWaitRefuse;
 static uint32_t screenWaitSpan;
 static int screenWaitSubmits;
-static unsigned regionsBeforeScreen;
 kern_return_t xenos_screen(XenosClient *client, uint32_t operation, uint32_t argument, uint32_t *value) {
   (void)client;
   if (value) *value = 0;
@@ -82,7 +107,17 @@ kern_return_t xenos_screen(XenosClient *client, uint32_t operation, uint32_t arg
     return KERN_SUCCESS;
   }
   if (operation == kXenosGPUScreenPresent) { if (argument == 0) return kIOReturnNotReady; screenPresents++; return KERN_SUCCESS; }
-  if (operation == kXenosGPUScreenDetach) { screenDetaches++; regionCount = regionsBeforeScreen; return KERN_SUCCESS; }
+  if (operation == kXenosGPUScreenDetach) {          /* the screen's region goes, the cache's allocations stay */
+    unsigned i;
+    screenDetaches++;
+    for (i = 0; i < regionCount; i++)
+      if (regions[i].base == kXenosGPUScreenAddress) {
+        memmove(&regions[i], &regions[i + 1], (regionCount - i - 1) * sizeof regions[0]);
+        regionCount--;
+        break;
+      }
+    return KERN_SUCCESS;
+  }
   if (operation == kXenosGPUScreenWait) {        /* B-09: answered as b05 would, or refused as b04 does */
     screenWaits++;
     screenWaitSpan = argument;
@@ -353,6 +388,42 @@ static void screenDirect(void) {
     xenos_gpu_exec_screen_pace(0);
     r = xenos_gpu_exec_screen_compose_clipped(layers, 3, -30, 100, clips, 2, &fence);
     expect(r == XD_GPU_OK && screenWaits == 2 && !xenos_gpu_exec_pace.waited, "pace: off, no wait", screenWaits, 0);
+  }
+  /* B-06: with the texture cache, the copies read from heap allocations the checker knows; an unchanged update writes
+     nothing, one changed texel one band; the cache's copy holds the texels */
+  {
+    const XtcCounts *k;
+    uint32_t written;
+    long allocsBefore = heapAllocs;
+    expect(xenos_gpu_exec_cache_counts() == NULL, "cache: off by default", 0, 0);
+    xenos_gpu_exec_screen_cache(1, 8u << 20);
+    refusedBatches = 0;
+    r = xenos_gpu_exec_screen_compose_clipped(layers, 3, -30, 100, clips, 2, &fence);
+    k = xenos_gpu_exec_cache_counts();
+    expect(r == XD_GPU_OK && refusedBatches == 0 && k && k->misses == 1 && k->hits == 1 && heapAllocs == allocsBefore + 1,
+           "cache: two copies of one source, one copy made, the batches pass the check", k ? (long)k->misses : -1, refusedBatches);
+    written = k ? k->bandsWritten : 0;
+    r = xenos_gpu_exec_screen_compose_clipped(layers, 3, -30, 100, clips, 2, &fence);
+    expect(r == XD_GPU_OK && refusedBatches == 0 && k->bandsWritten == written && k->misses == 1, "cache: unchanged, nothing written",
+           (long)(k->bandsWritten - written), 0);
+    texels[17 * 90 + 3] ^= 0x00010203u;
+    r = xenos_gpu_exec_screen_compose_clipped(layers, 3, -30, 100, clips, 2, &fence);
+    expect(r == XD_GPU_OK && refusedBatches == 0 && k->bandsWritten == written + 1, "cache: one texel changed, one band written",
+           (long)(k->bandsWritten - written), 0);
+    {
+      unsigned e, x, y, equal = 0;
+      for (e = 0; e < XTC_MAX_ENTRIES; e++) {
+        const XtcEntry *t = &texCache.entry[e];
+        if (!t->used) continue;
+        equal = t->width == 90 && t->height == 50;
+        for (y = 0; equal && y < 50; y++)
+          for (x = 0; x < 90; x++)
+            if (t->storage.cpu[y * t->pitch + x] != texels[y * 90 + x]) { equal = 0; break; }
+      }
+      expect(equal, "cache: the copy holds the texels", 0, 0);
+    }
+    xenos_gpu_exec_screen_cache(0, 0);
+    expect(heapFrees == heapAllocs && xenos_gpu_exec_cache_counts() == NULL, "cache: off again, every copy freed", heapFrees, heapAllocs);
   }
   xenos_gpu_exec_screen_detach();
   expect(screenDetaches == 1 && xenos_gpu_exec_screen_compose_clipped(layers, 3, -30, 100, clips, 2, &fence) == XD_GPU_REFUSED,
