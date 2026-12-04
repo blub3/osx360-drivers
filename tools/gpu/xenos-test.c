@@ -13,6 +13,14 @@
  *   xenos-test bands WIDTH HEIGHT DEPTH SEED [BANDS]   a scene of rectangles drawn in bands, every pixel compared
  *   xenos-test 2d SEED OPERATIONS WHICH [SEPARATE [W H]]   random 2D operations compared with the CPU
  *   xenos-test probe2d N confirm            probe N (1 to 9) for the hang of the faded copy, one thing more than a copy
+ *   xenos-test stretchprobe                 B-04 (2026-12-04): which texel the GPU's nearest stretched copy takes per pixel, for
+ *                                            shrinking and enlarging factors (C2's proven operation, one small batch each); per case
+ *                                            the pixels unlike GL's floor(s0 + (x + 0.5) ds) and the range of d for which every
+ *                                            pixel is floor(s + d)
+ *   xenos-test stretchprobe sweep           B-04 b04s-2: the same copies with s0 moved in steps of 1/1024 texel, to find how close
+ *                                            to a texel edge the GPU's nearest choice stays GL's (along x and along y)
+ *   xenos-test stretchprobe random SEED N   B-04 b04s-3: N random nearest stretched copies (1/4 to 6 texels a pixel, x and y at once)
+ *                                            against GL's rule, samples within 1/1024 texel of an edge left out
  *   xenos-test formats 8888|565|1555 [ORDER]            how the GPU reads a pixel format
  *                                            batched tests that have not run on hardware through this code yet
  *                                            (step 2.2): only with the owner present, a hang costs the boot
@@ -54,6 +62,7 @@
 #include <string.h>
 #include <unistd.h>
 #include <sys/time.h>
+#include <math.h>
 #include "xenos_client.h"
 #include "xenos_tests.h"
 #include "xenos_driver_tests.h"
@@ -434,6 +443,269 @@ static int cmdBands(uint32_t width, uint32_t height, int depth, uint32_t seed, u
    one, if given), SEPARATE 1 one batch per chunk. After each operation every pixel, the padding and the guard pages around the surfaces are compared
    with the CPU result; blended pixels may be 1 off, and the reference continues from what the GPU wrote. */
 enum { k2DGuard = 4096, k2DCommands = 0, k2DCommandBytes = 0x10000, k2DScratch = 0x10000 };
+
+/* B-04: the measurement of nearest stretched copies. Source: srcW x 8 texels, texel x has green x (and alpha 255, blue 0x5A); target
+   dstW x 8. Row 4 of the target is read; every row samples the same texels in x. */
+/* One nearest stretched copy through xenos_2d (C2's operation): source texel n has green n (255 beyond); along x (vertical 0,
+   8 rows) or along y (vertical 1, 8 columns), with s = s0 + (i + 1/2) ds at target pixel i. Reads row 4 (column 4) back into
+   got[] (green, or -1 for a word that is not the copy's). Returns the kernel's answer. */
+static kern_return_t stretchOnce(XenosBuffer *buffer, uint32_t srcAt, uint32_t dstAt, uint32_t total, uint32_t srcN, uint32_t dstN,
+                                 float s0, float ds, int vertical, int *got) {
+  Xenos2DScratch scratch = { buffer->gpu + k2DScratch, buffer->cpu + k2DScratch / 4 };
+  Xenos2DSurface src, dst;
+  xenos_2d_surface_init(&src, buffer->gpu + srcAt, vertical ? 8 : srcN, vertical ? srcN : 8);
+  xenos_2d_surface_init(&dst, buffer->gpu + dstAt, vertical ? 8 : dstN, vertical ? dstN : 8);
+  for (uint32_t i = 0; i < total / 4; i++) buffer->cpu[i] = 0xD0D0D0D0u ^ i;
+  for (uint32_t y = 0; y < src.rows; y++)
+    for (uint32_t x = 0; x < src.pitch; x++) {
+      const uint32_t n = vertical ? y : x;
+      buffer->cpu[srcAt / 4 + xenos_2d_word(&src, x, y)] = 0xFF00005Au | (n < 256 ? n : 255) << 8;
+    }
+  Xenos2DOp op;
+  memset(&op, 0, sizeof op);
+  op.kind = XENOS_2D_COPY;
+  op.mode = XENOS_2D_REPLACE;
+  op.dst = dst;
+  op.src = src;
+  op.rect.right = vertical ? 8 : dstN;
+  op.rect.bottom = vertical ? dstN : 8;
+  op.scaled = 1;
+  op.s0 = vertical ? 0 : s0;
+  op.ds = vertical ? 1 : ds;
+  op.t0 = vertical ? s0 : 0;
+  op.dt = vertical ? ds : 1;
+  uint32_t sequence = 0, reason = 0, word = 0, completed = 0, elapsed = 0;
+  XenosCmd cmd;
+  xenos_cmd_init(&cmd, (uint32_t *)buffer->cpu + k2DCommands / 4, 4096);
+  for (uint32_t k = 0; k < xenos_2d_chunks(&op); k++) xenos_2d_record(&cmd, &op, k, &scratch);
+  kern_return_t kr = cmd.overflow || xenos_2d_chunks(&op) == 0 ? KERN_FAILURE : xenos_submit(&gClient, buffer, k2DCommands, cmd.count, &sequence, &reason, &word);
+  if (kr == KERN_SUCCESS) kr = xenos_wait(&gClient, sequence, 4000, &completed, &elapsed);
+  noteFence();
+  if (kr != KERN_SUCCESS) {
+    uint32_t detail = 0;
+    if (kr == kIOReturnBadArgument) xenos_last_refusal(&gClient, &reason, &word, &detail);
+    printf("stretchprobe: %u -> %u s0 %.6f ds %.6f%s: submit or wait 0x%08x (reason %u %s, word %u, detail 0x%08x, chunks %u)\n", srcN,
+           dstN, s0, ds, vertical ? " down" : "", kr, reason, reasonName(reason), word, detail, xenos_2d_chunks(&op));
+    return kr;
+  }
+  for (uint32_t i = 0; i < dstN; i++) {
+    const uint32_t w = buffer->cpu[dstAt / 4 + xenos_2d_word(&dst, vertical ? 4 : i, vertical ? i : 4)];
+    got[i] = (w & 0xFF0000FFu) != 0xFF00005Au || (w >> 16 & 255) != 0 ? -1 : (int)(w >> 8 & 255);
+  }
+  return KERN_SUCCESS;
+}
+
+static int cmdStretchProbe(void) {
+  static const struct { uint32_t srcW, dstW; float s0, ds; } cases[] = {
+    {96, 88, 0, 96.0f / 88}, {96, 84, 0, 96.0f / 84}, {96, 80, 0, 96.0f / 80}, {96, 77, 0, 96.0f / 77}, {88, 32, 0, 2.75f},
+    {96, 48, 0, 2.0f}, {96, 64, 0, 1.5f}, {96, 76, 0, 1.25f}, {96, 90, 0, 1.0625f}, {96, 96, 0, 1.0f}, {72, 96, 0, 0.75f},
+    {96, 32, 0, 3.0f}, {128, 32, 0, 4.0f}, {96, 88, 0.25f, 96.0f / 88}, {88, 31, 0.25f, 2.75f}, {96, 47, 0.5f, 2.0f},
+    {200, 160, 0, 1.25f}, {250, 91, 0, 2.75f}};
+  const uint32_t nCases = sizeof cases / sizeof cases[0];
+  const uint32_t srcAt = k2DScratch + XENOS_2D_SCRATCH + k2DGuard, dstAt = srcAt + 0x40000, total = dstAt + 0x40000;
+  XenosBuffer buffer;
+  kern_return_t kr = xenos_alloc(&gClient, total, &buffer);
+  int failed = 0;
+  if (kr != KERN_SUCCESS) {
+    printf("stretchprobe: allocate %u bytes: 0x%08x\n", total, kr);
+    return 1;
+  }
+  for (uint32_t c = 0; c < nCases && !failed; c++) {
+    int got[256];
+    if (stretchOnce(&buffer, srcAt, dstAt, total, cases[c].srcW, cases[c].dstW, cases[c].s0, cases[c].ds, 0, got) != KERN_SUCCESS) {
+      failed = 1;
+      break;
+    }
+    double lo = -1e9, hi = 1e9;
+    uint32_t unlike = 0, odd = 0, firstUnlike = 0;
+    char row[512];
+    int at = 0;
+    for (uint32_t x = 0; x < cases[c].dstW; x++) {
+      const double sPos = (double)cases[c].s0 + (x + 0.5) * (double)cases[c].ds;
+      int64_t gl = (int64_t)floor(sPos);
+      const int k = got[x];
+      if (gl > (int64_t)cases[c].srcW - 1) gl = cases[c].srcW - 1;
+      if (k < 0) { odd++; continue; }
+      if ((int64_t)k != gl && unlike++ == 0) firstUnlike = x;
+      if (k > 0 && (uint32_t)k < cases[c].srcW - 1) {    /* inside: the clamp says nothing about d */
+        if (k - sPos > lo) lo = k - sPos;
+        if (k + 1 - sPos < hi) hi = k + 1 - sPos;
+      }
+      if (at < (int)sizeof row - 8) at += snprintf(row + at, sizeof row - at, "%s%d", x ? "," : "", k - (int)gl);
+    }
+    printf("stretchprobe: %u -> %u s0 %.4f ds %.6f: %u of %u unlike GL (first at x %u), %u odd words; floor(s + d) fits for d in "
+           "[%.4f, %.4f)%s\n", cases[c].srcW, cases[c].dstW, cases[c].s0, cases[c].ds, unlike, cases[c].dstW, firstUnlike, odd, lo, hi,
+           lo < hi ? "" : " (no constant d)");
+    printf("stretchprobe:   GPU minus GL per pixel: %s\n", row);
+  }
+  printf("stretchprobe: %s\n", failed ? "FAIL (stopped)" : "done");
+  xenos_free(&gClient, &buffer);
+  return failed;
+}
+
+/* B-04 b04s-2 (2026-12-04): how close to a texel edge GL's sample may lie before the GPU's nearest choice can differ. Per
+   factor, the copy is repeated with s0 moved by j/1024 texel (j from -24 to 24), so that the samples which land on edges at
+   s0 0 come at every distance up to 24/1024 on both sides. Per factor it prints: the pixels below GL (the GPU took floor(s) - 1)
+   with the largest s - floor(s) among them, the pixels above GL (floor(s) + 1) with the largest ceil(s) - s, and the closest
+   samples on each side where the GPU still agreed. */
+static int cmdStretchSweep(void) {
+  static const struct { uint32_t srcN, dstN; double ds; int vertical; } cases[] = {
+    {96, 88, 96.0 / 88, 0}, {96, 77, 96.0 / 77, 0}, {88, 32, 2.75, 0}, {200, 160, 1.25, 0}, {128, 32, 4, 0}, {96, 48, 2, 0},
+    {250, 225, 250.0 / 225, 0}, {240, 180, 4.0 / 3, 0}, {72, 96, 0.75, 0}, {96, 96, 1, 0}, {96, 88, 96.0 / 88, 1}, {96, 48, 2, 1}};
+  const uint32_t nCases = sizeof cases / sizeof cases[0];
+  const uint32_t srcAt = k2DScratch + XENOS_2D_SCRATCH + k2DGuard, dstAt = srcAt + 0x40000, total = dstAt + 0x40000;
+  XenosBuffer buffer;
+  kern_return_t kr = xenos_alloc(&gClient, total, &buffer);
+  int failed = 0;
+  if (kr != KERN_SUCCESS) {
+    printf("stretchprobe: allocate %u bytes: 0x%08x\n", total, kr);
+    return 1;
+  }
+  for (uint32_t c = 0; c < nCases && !failed; c++) {
+    uint32_t pixels = 0, below = 0, above = 0, odd = 0, xBelow = 0, xAbove = 0;
+    double worstBelow = 0, worstAbove = 0, closeUp = 1, closeDown = 1;   /* closest agreeing: just above an edge, just below one */
+    char perOffset[256];
+    int at = 0;
+    for (int j = -24; j <= 24 && !failed; j++) {
+      const float s0 = (float)(j / 1024.0), ds = (float)cases[c].ds;
+      int got[256];
+      uint32_t here = 0;
+      if (stretchOnce(&buffer, srcAt, dstAt, total, cases[c].srcN, cases[c].dstN, s0, ds, cases[c].vertical, got) != KERN_SUCCESS) {
+        failed = 1;
+        break;
+      }
+      for (uint32_t i = 0; i < cases[c].dstN; i++) {
+        const double s = (double)s0 + (i + 0.5) * (double)ds, f = s - floor(s);
+        const int64_t gl = (int64_t)floor(s);
+        if (got[i] < 0) { odd++; continue; }
+        if (gl < 1 || gl > (int64_t)cases[c].srcN - 2) continue;             /* the clamp at either end says nothing */
+        pixels++;
+        if (got[i] == gl - 1) {
+          below++, here++;
+          if (f > worstBelow) worstBelow = f, xBelow = i;
+        } else if (got[i] == gl + 1) {
+          above++, here++;
+          if (1 - f > worstAbove) worstAbove = 1 - f, xAbove = i;
+        } else if (got[i] == gl) {
+          if (f < closeUp) closeUp = f;
+          if (1 - f < closeDown) closeDown = 1 - f;
+        } else {
+          odd++;
+        }
+      }
+      if (at < (int)sizeof perOffset - 8) at += snprintf(perOffset + at, sizeof perOffset - at, "%s%u", j > -24 ? "," : "", here);
+    }
+    if (failed) break;
+    printf("stretchsweep: %u -> %u%s ds %.6f: %u pixels, %u odd; GPU below GL %u (largest s - floor(s) %.5f at %u), above GL %u "
+           "(largest ceil(s) - s %.5f at %u); agreed down to %.5f above and %.5f below an edge\n", cases[c].srcN, cases[c].dstN,
+           cases[c].vertical ? " down" : "", cases[c].ds, pixels, odd, below, worstBelow, xBelow, above, worstAbove, xAbove, closeUp,
+           closeDown);
+    printf("stretchsweep:   unlike GL per offset j/1024 from -24: %s\n", perOffset);
+  }
+  printf("stretchsweep: %s\n", failed ? "FAIL (stopped)" : "done");
+  xenos_free(&gClient, &buffer);
+  return failed;
+}
+
+/* B-04 b04s-3 (2026-12-04): random nearest stretched copies, shrinking and enlarging along x and y at once (ds and dt from 1/4
+   to 6 texels a pixel, any s0 and t0), each against GL's rule: texel (floor(s), floor(t)) clamped to the source, with
+   s = s0 + (x + 1/2) ds, t = t0 + (y + 1/2) dt. The source's texel (x, y) holds green x and red y. Samples within 1/1024 texel
+   of an edge are left out and counted (b04s-2: the GPU agreed at every sample 1/1024 or more from an edge). */
+static int cmdStretchRandom(uint32_t seed, uint32_t runs) {
+  const uint32_t srcAt = k2DScratch + XENOS_2D_SCRATCH + k2DGuard, dstAt = srcAt + 0x40000, total = dstAt + 0x40000;
+  const double margin = 1.0 / 1024;
+  XenosBuffer buffer;
+  kern_return_t kr = xenos_alloc(&gClient, total, &buffer);
+  uint32_t state = seed * 2654435761u + 17, failedRuns = 0, shrinking = 0, pixels = 0, edges = 0, unlike = 0, odd = 0, stopped = 0;
+  if (kr != KERN_SUCCESS) {
+    printf("stretchrandom: allocate %u bytes: 0x%08x\n", total, kr);
+    return 1;
+  }
+  Xenos2DScratch scratch = { buffer.gpu + k2DScratch, buffer.cpu + k2DScratch / 4 };
+  for (uint32_t run = 0; run < runs; run++) {
+    #define NEXT() (state = state * 1664525u + 1013904223u, state >> 8)
+    const uint32_t dstW = 8 + NEXT() % 193, dstH = 8 + NEXT() % 57;
+    const float ds = 0.25f + (float)(NEXT() % 5751) / 1000.0f, dt = 0.25f + (float)(NEXT() % 5751) / 1000.0f;
+    const float s0 = (float)(NEXT() % 4000) / 997.0f, t0 = (float)(NEXT() % 4000) / 991.0f;
+    uint32_t srcW = (uint32_t)ceil(s0 + dstW * (double)ds) + 1 - NEXT() % 3, srcH = (uint32_t)ceil(t0 + dstH * (double)dt) + 1 - NEXT() % 3;
+    #undef NEXT
+    if (srcW > 250) srcW = 250;                       /* beyond: the clamp to the last texel */
+    if (srcH > 250) srcH = 250;
+    Xenos2DSurface src, dst;
+    xenos_2d_surface_init(&src, buffer.gpu + srcAt, srcW, srcH);
+    xenos_2d_surface_init(&dst, buffer.gpu + dstAt, dstW, dstH);
+    if (src.pitch * src.rows * 4 > 0x40000 || dst.pitch * dst.rows * 4 > 0x40000) continue;
+    for (uint32_t i = 0; i < total / 4; i++) buffer.cpu[i] = 0xD0D0D0D0u ^ i;
+    for (uint32_t y = 0; y < src.rows; y++)
+      for (uint32_t x = 0; x < src.pitch; x++)
+        buffer.cpu[srcAt / 4 + xenos_2d_word(&src, x, y)] = 0xFF00005Au | (y < 256 ? y : 255) << 16 | (x < 256 ? x : 255) << 8;
+    Xenos2DOp op;
+    memset(&op, 0, sizeof op);
+    op.kind = XENOS_2D_COPY;
+    op.mode = XENOS_2D_REPLACE;
+    op.dst = dst;
+    op.src = src;
+    op.rect.right = dstW;
+    op.rect.bottom = dstH;
+    op.scaled = 1;
+    op.s0 = s0;
+    op.t0 = t0;
+    op.ds = ds;
+    op.dt = dt;
+    uint32_t sequence = 0, reason = 0, word = 0, completed = 0, elapsed = 0;
+    XenosCmd cmd;
+    xenos_cmd_init(&cmd, (uint32_t *)buffer.cpu + k2DCommands / 4, 4096);
+    for (uint32_t k = 0; k < xenos_2d_chunks(&op); k++) xenos_2d_record(&cmd, &op, k, &scratch);
+    kr = cmd.overflow || xenos_2d_chunks(&op) == 0 ? KERN_FAILURE : xenos_submit(&gClient, &buffer, k2DCommands, cmd.count, &sequence, &reason, &word);
+    if (kr == KERN_SUCCESS) kr = xenos_wait(&gClient, sequence, 4000, &completed, &elapsed);
+    noteFence();
+    if (kr != KERN_SUCCESS) {
+      uint32_t detail = 0;
+      if (kr == kIOReturnBadArgument) xenos_last_refusal(&gClient, &reason, &word, &detail);
+      printf("stretchrandom: run %u (%u x %u from %u x %u, ds %.4f dt %.4f): submit or wait 0x%08x (reason %u %s, word %u, detail 0x%08x, "
+             "chunks %u, overflow %d)\n", run, dstW, dstH, srcW, srcH, ds, dt, kr, reason, reasonName(reason), word, detail,
+             xenos_2d_chunks(&op), cmd.overflow);
+      stopped = 1;
+      break;
+    }
+    uint32_t runUnlike = 0, runOdd = 0, fx = 0, fy = 0;
+    int64_t fgot = 0;
+    shrinking += ds > 1 || dt > 1;
+    for (uint32_t y = 0; y < dstH; y++) {
+      const double tv = (double)t0 + (y + 0.5) * (double)dt;
+      const double ft = tv - floor(tv);
+      int64_t gy = (int64_t)floor(tv);
+      if (gy > (int64_t)srcH - 1) gy = srcH - 1;
+      for (uint32_t x = 0; x < dstW; x++) {
+        const double sv = (double)s0 + (x + 0.5) * (double)ds, fs = sv - floor(sv);
+        int64_t gx = (int64_t)floor(sv);
+        const uint32_t w = buffer.cpu[dstAt / 4 + xenos_2d_word(&dst, x, y)];
+        if (gx > (int64_t)srcW - 1) gx = srcW - 1;
+        if ((w & 0xFF0000FFu) != 0xFF00005Au) { runOdd++; continue; }
+        if ((fs < margin || fs > 1 - margin) && gx < (int64_t)srcW - 1) { edges++; continue; }
+        if ((ft < margin || ft > 1 - margin) && gy < (int64_t)srcH - 1) { edges++; continue; }
+        pixels++;
+        if ((int64_t)(w >> 8 & 255) != gx || (int64_t)(w >> 16 & 255) != gy) {
+          if (runUnlike++ == 0) fx = x, fy = y, fgot = (int64_t)(w >> 8 & 255) - gx + 1000 * ((int64_t)(w >> 16 & 255) - gy);
+        }
+      }
+    }
+    unlike += runUnlike;
+    odd += runOdd;
+    if (runUnlike || runOdd) {
+      failedRuns++;
+      if (failedRuns <= 20)
+        printf("stretchrandom: run %u: %u x %u from %u x %u, s0 %.5f t0 %.5f ds %.4f dt %.4f: %u unlike GL (first at %u, %u: "
+               "GPU minus GL %lld + 1000 x rows), %u odd words\n", run, dstW, dstH, srcW, srcH, s0, t0, ds, dt, runUnlike, fx, fy,
+               (long long)fgot, runOdd);
+    }
+  }
+  printf("stretchrandom: seed %u, %u runs (%u shrinking in x or y): %u pixels compared, %u within 1/1024 of an edge left out, "
+         "%u unlike GL, %u odd words; %u runs unlike; %s\n", seed, runs, shrinking, pixels, edges, unlike, odd, failedRuns,
+         stopped ? "FAIL (stopped)" : failedRuns ? "done, NOT as GL" : "done, as GL");
+  xenos_free(&gClient, &buffer);
+  return stopped || failedRuns;
+}
 
 static int cmd2D(uint32_t seed, uint32_t operations, uint32_t which, int separate, uint32_t width, uint32_t height) {
   Xenos2DSurface surface[2];
@@ -952,6 +1224,12 @@ int main(int argc, char **argv) {
   else if (!strcmp(argv[1], "2d") && (argc == 5 || argc == 6 || argc == 8))
     result = cmd2D(strtoul(argv[2], NULL, 0), strtoul(argv[3], NULL, 0), strtoul(argv[4], NULL, 0), argc >= 6 && atoi(argv[5]),
                    argc == 8 ? strtoul(argv[6], NULL, 0) : 0, argc == 8 ? strtoul(argv[7], NULL, 0) : 0);
+  else if (!strcmp(argv[1], "stretchprobe") && argc == 2)
+    result = cmdStretchProbe();
+  else if (!strcmp(argv[1], "stretchprobe") && argc == 3 && !strcmp(argv[2], "sweep"))
+    result = cmdStretchSweep();
+  else if (!strcmp(argv[1], "stretchprobe") && argc == 5 && !strcmp(argv[2], "random"))
+    result = cmdStretchRandom(strtoul(argv[3], NULL, 0), strtoul(argv[4], NULL, 0));
   else if (!strcmp(argv[1], "probe2d") && argc == 4 && !strcmp(argv[3], "confirm") && atoi(argv[2]) >= 1 && atoi(argv[2]) <= XENOS_2D_PROBES)
     result = cmdProbe2D(atoi(argv[2]));
   else if (!strcmp(argv[1], "formats") && (argc == 3 || argc == 4))

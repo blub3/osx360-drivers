@@ -2,9 +2,9 @@
 
 ## Waiting for the owner
 
-Kept current by the agent with every commit. Newest state: 2026-12-04 about 15:41. The owner is away; I work on alone (no restart, no one at the screen).
+Kept current by the agent with every commit. Newest state: 2026-12-04 about 15:49. The owner is away; I work on alone (no restart, no one at the screen).
 
-**Xbox now:** b04 loaded on the boot of about 11:12 and working; normal software desktop (GUI up, acceleration off). Health PASS at 12:48 after run b03-6 and at 13:25, 13:41 and 13:59 after runs g03r, g03p and g05r (programs only, no GPU). No stall, no hang on this boot. No more hardware runs are planned before your return: what is left needs b06 (a restart) or your eyes. **Staged for the restart: kernel build b06** (`/Library/OSX360Dev/xenos-b06`; b05 is inside it and its directory renamed `old-xenos-b05`).
+**Xbox now:** b04 loaded on the boot of about 11:12 and working; normal software desktop (GUI up, acceleration off). Health PASS at 12:48 after run b03-6, at 13:25, 13:41 and 13:59 after runs g03r, g03p and g05r (programs only, no GPU), at 15:07 after c07-1, and at 15:39, 15:44 and 15:47 after the B-04 measurements b04s-1 to b04s-3 (proven 2D copies only). No stall, no hang on this boot. No more hardware runs are planned before your return beyond small proven-kind measurements: what is left needs b06 (a restart) or your eyes. **Staged for the restart: kernel build b06** (`/Library/OSX360Dev/xenos-b06`; b05 is inside it and its directory renamed `old-xenos-b05`).
 
 **Done since you left:**
 
@@ -32,6 +32,7 @@ Kept current by the agent with every commit. Newest state: 2026-12-04 about 15:4
 - **G-03 perspective (work-ahead, host only):** coloured 3D drawings under a perspective projection are no longer refused. The GPU gets each vertex times w and divides itself, so colours are interpolated with perspective correction, as Tiger's renderer does (g03p). No new register value. Two guesses are written in the log (the division by the register's field names, and perspective-correct interpolators). Textured perspective is still refused.
 - **G-03/G-04 alpha test (work-ahead, host only):** GL's alpha test is no longer refused (all functions but EQUAL and NOTEQUAL). The GPU compares floats, Apple's renderer 8 bits; the GLD sets the GPU's reference half a step to the side, so both decide alike. libxenos' command words for all proven tests are unchanged (hash over 58 tests × 64 seeds).
 - **G-05 textured perspective (work-ahead, host only):** textured drawings under a perspective projection are taken where one mip level and one filter are GL's over the whole triangle (shown by a bound on GL's rho), else refused and drawn by Apple's renderer. In the random frames about half of the textured perspective drawings are taken (97 of 182), every pixel within 1 of GL through the model; here and on the G5.
+- **B-04, shrinking stretched copies measured on the Xbox (b04s-1 to b04s-3, all passed their criteria, health PASS after each):** the GPU's nearest stretched copy takes GL's texel at every sample 1/1024 texel or more from a texel edge, shrinking included: 1,000 random copies (981 shrinking, up to 6 texels a pixel), 3.77 million pixels, 0 unlike GL. Only exact ties differ, as GL's own rounding there. c2c's failure (0.11 texel off) most likely came from the quad edge error fixed in c3b. Your c2c rule ("no shrinking") stays the default; a switch to take them (limits word "shrink") is being built.
 - Found: a Finder crash at 11:45:58 (QuickDraw `EraseRect` while the GUI stop took WindowServer away during b03-3's way back). Not the GPU; health passed after it.
 
 **Run sheet for your return** (one restart, one sitting; about 50 minutes, of which about 15 need you):

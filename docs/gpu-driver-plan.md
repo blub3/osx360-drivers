@@ -132,6 +132,63 @@ The tasks of `docs/GPU-DRIVER-ROADMAP.md`. Update a row exactly as the rows abov
 
 Newest first.
 
+- 2026-12-04, Claude. **B-04 check b04s-3 PASSED its criteria (15:46:42 to 15:47:33): random nearest stretched copies, shrinking included, take GL's texel.**
+  - **Criteria:**
+    1. Before: GPU running (fence 20717).
+    2. `random 1 500` and `random 2 500` both "done, as GL", 0 odd words.
+    3. After: GPU running (fence 21717), and health PASS at 15:47:37.
+  - **Results:** 1,000 copies, 981 of them shrinking in x or y (up to 6 texels a pixel), 3,774,600 pixels compared, **0 unlike GL**. 11,074 samples within 1/1024 texel of an edge were left out.
+  - **What it decides:** B-04's rule becomes "a nearest stretched copy may shrink". It is built as work-ahead behind the limits word "shrink", off by default (entry above this one, once committed). The owner's c2c choice ("non-shrinking only") stays the default until the owner has seen this; switching it on in WindowServer is in the run sheet.
+- 2026-12-04, Claude. **B-04 measurement b04s-2 PASSED its criteria (15:43:31 to 15:43:46): the GPU's nearest choice is GL's at every sample 1/1024 texel or more from an edge.**
+  - **Criteria:**
+    1. Before: GPU running (fence 20078).
+    2. "stretchsweep: done", 0 odd pixels in all 12 factors.
+    3. After: GPU running (fence 20666), and health PASS at 15:44:11.
+  - **Findings:**
+    - All 12 factors, 588 copies: the GPU differed from GL only at offset j = 0, where samples lie exactly on edges. The differences were 4, 27, 13, 36, 5 and 27 pixels in the factors with ties, all one texel below, with s − floor(s) at most 0.00001.
+    - At j = ±1 (1/1024 texel off the edge) and beyond, the GPU agreed everywhere, along x and along y.
+    - Factors without ties (2.75, 1.25, 0.75, 1) agreed at every offset.
+  - **The margin:** 1/1024 texel suffices on b04's 2D path. The compositor's tests already leave samples within 1e-4 of an edge out, for GL's own float rounding; ties stay "either neighbour", as for the copies that do not shrink.
+- 2026-12-04, Claude. **B-04 check b04s-3, criteria before the run: random nearest stretched copies, shrinking included, against GL's rule.** b04s-2 (entry below) found the GPU agreeing with GL at every sample 1/1024 texel or more from an edge. b04s-3 tests that on random copies of the compositor's kind, in both directions at once.
+  - **New:** `xenos-test stretchprobe random SEED N` (G5 build `1145aea9cf9775f0c79db8968c529a4b`, in `~/b04s3`; the installed `~/xenos-test` is not touched). The same operation as b04s-1 and -2 (one small batch per copy).
+    - Each copy: target 8 to 200 × 8 to 64 pixels; ds and dt from 1/4 to 6 texels a pixel (in thousandths), any s0 and t0 from 0 to 4; the source as large as the samples need, or one or two texels short, so that the clamp is also used. Source texel (x, y) holds green x and red y.
+    - Every pixel is compared with GL's texel (floor(s), floor(t)), clamped to the source. Samples within 1/1024 texel of an edge are left out and counted.
+    - Host check: the probe's own reference agrees with libxenos' CPU model on 600 copies (0 unlike); with s0 planted 0.02 off, 214 of 300 copies are caught.
+  - **Criteria:**
+    1. Before: `xenos-test status` reports GPU running.
+    2. `stretchprobe random 1 500` and `random 2 500` complete ("done"), with 0 odd words.
+    3. After: GPU running, and `BUILD=b04 tools/host/b01-run.sh health` PASSES.
+    4. On a failed wait: no further GPU work; the last evidence goes to the top of "Waiting for the owner".
+  - **What it decides:** "done, as GL" in both makes B-04's rule "a nearest stretched copy may shrink" (built next, behind a limits word, off by default). Any pixel unlike GL keeps the refusal, and the numbers go to the owner.
+- 2026-12-04, Claude. **B-04 measurement b04s-2, criteria before the run: how close to a texel edge the GPU's nearest choice stays GL's.** b04s-1 (entry below) leaves one open number: the GPU's sample error near a texel edge. b04s-1 only bounds it by the samples that happened to lie near an edge (0.013 texel).
+  - **New:** `xenos-test stretchprobe sweep` (G5 build `de44d8f2381c3c945064d6ae17779d99`, in `~/b04s2` on the Xbox; the installed `~/xenos-test` is not touched).
+    - 12 factors, each copied 49 times with s0 moved by j/1024 texel, j from −24 to 24: 588 small batches of the same operation as b04s-1.
+    - Factors 96/88, 96/77, 2.75, 1.25, 4, 2, 250/225, 4/3, 0.75 and 1 along x; 96/88 and 2 along y (the first measurement of t).
+  - **Written down per factor:**
+    - the pixels where the GPU took the texel below GL's, and the largest distance above an edge among them;
+    - the same for the texel above;
+    - the closest distance to an edge, on each side, at which the GPU still agreed.
+  - **Criteria (a measurement):**
+    1. Before: `xenos-test status` reports GPU running.
+    2. "stretchsweep: done", with 0 odd pixels in every factor.
+    3. After: GPU running, and `BUILD=b04 tools/host/b01-run.sh health` PASSES.
+    4. On a failed wait: no further GPU work; the last evidence goes to the top of "Waiting for the owner".
+  - **What it decides:** the margin the compositor must keep between a sample and a texel edge before it may hand a shrinking nearest copy to the GPU (B-04's model extension). A margin above 1/64 texel would make that rule refuse most of the window frames, and I would write that down instead of building it.
+- 2026-12-04, Claude. **B-04 measurement b04s-1 PASSED its criteria (15:37:56 to 15:37:58): the GPU's nearest stretched copy takes GL's texel except where GL's sample lies exactly on a texel edge.**
+  - **Criteria:**
+    1. Before: GPU running (fence 20009).
+    2. All 18 cases completed, "done", 0 odd words in each.
+    3. After: GPU running (fence 20027), and health PASS at 15:39.
+  - **Findings:**
+    - 14 of 18 cases equal GL's floor(s0 + (x + ½)·ds) at every pixel. Among them the shrinks by 2.75 (88 → 32, 250 → 91, and 88 → 31 at s0 ¼), by 3, by 4 (where every sample lies exactly on an edge and the GPU took GL's texel), by 1.5, 1.25 and 1.0625, and 96 → 77.
+    - The other 4 differ only at pixels whose sample is an exact integer, and there by one texel below GL's: 96 → 88 at x 5, 16, 27, 38; 96 → 84 at 7 pixels; 96 → 80 at 9 pixels; 96 → 48 (ds 2) at x 0 to 26 and 47. The same factors at later ties, and 96 → 88 at s0 ¼ (no ties), agree.
+    - So at an exact tie the GPU's sample lands a hair below or above the edge, depending on the pixel. Away from ties, the closest sample in an agreeing case was 0.013 texel from an edge (96 → 77).
+  - **c2c's failure, re-read:** a shrink by 2.75 "sampled at least 0.11 texel further along" there. Here 2.75 agrees exactly.
+    - c2c ran before c3b's fix of the quad's edges (the viewport a power of two, so no corner is 1/16 pixel short). A quad 1/16 pixel short stretches u over a shorter span, which moves samples further along by up to 2.75/16 = 0.17 texel. That is inside c2c's measured 0.11 to 0.36.
+    - **Guess:** c2c's shift was that edge error, fixed since. Not proven: c2c's exact case (a quad clipped by GL at x = 70.002) was not repeated.
+  - **What it means for B-04:** the GPU's choice is GL's floor, with a small error that matters only at or very near an edge. A shrinking copy whose visible samples all keep a margin from texel edges would be safe.
+    - The window frames shrink 96 texels into 77 to 88 pixels, mostly at factors that put some samples exactly on edges. Those would need a nudge: the GPU sampling a fixed, small amount to the right of GL's s, so that GL's ties go GL's way.
+    - b04s-2 measures the margin that needs.
 - 2026-12-04, Claude. **G-05 textured drawings under perspective (work-ahead: built, host-tested against the GPU model only, waits for G-01's decision and hardware; not "done").** gl-cube, the G scene with a textured, lit cube, draws textured quads, almost certainly under a perspective projection, and xenos_raster refused all of those. Under perspective GL's lambda changes across a triangle, but G-05 chooses one level and one filter per triangle. **Decision (mine):** a perspective triangle is taken only where that one choice is GL's everywhere:
   1. magnification everywhere, shown by an upper bound of rho over the whole triangle; or
   2. a non-mipmapped minification filter equal to the magnification filter (lambda then changes nothing).
