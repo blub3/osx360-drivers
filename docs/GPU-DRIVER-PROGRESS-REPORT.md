@@ -2,7 +2,7 @@
 
 ## Waiting for the owner
 
-Kept current by the agent with every commit. Newest state: 2026-12-04 about 15:31. The owner is away; I work on alone (no restart, no one at the screen).
+Kept current by the agent with every commit. Newest state: 2026-12-04 about 15:41. The owner is away; I work on alone (no restart, no one at the screen).
 
 **Xbox now:** b04 loaded on the boot of about 11:12 and working; normal software desktop (GUI up, acceleration off). Health PASS at 12:48 after run b03-6 and at 13:25, 13:41 and 13:59 after runs g03r, g03p and g05r (programs only, no GPU). No stall, no hang on this boot. No more hardware runs are planned before your return: what is left needs b06 (a restart) or your eyes. **Staged for the restart: kernel build b06** (`/Library/OSX360Dev/xenos-b06`; b05 is inside it and its directory renamed `old-xenos-b05`).
 
@@ -31,6 +31,7 @@ Kept current by the agent with every commit. Newest state: 2026-12-04 about 15:3
 - **C-07, Compositor group: run c07-1 PASSED on the Xbox (15:04 to 15:07).** Six seeded bench tests (fill, blended fill, blended copy, faded copy, stretched copy, source formats), 1,000 seeds each, 0 failed; health PASS before and after. The three bench entries without a run function now say what they wait for (B-09, G-02). The app's pictures are for your look later; the app is built, not installed.
 - **G-03 perspective (work-ahead, host only):** coloured 3D drawings under a perspective projection are no longer refused. The GPU gets each vertex times w and divides itself, so colours are interpolated with perspective correction, as Tiger's renderer does (g03p). No new register value. Two guesses are written in the log (the division by the register's field names, and perspective-correct interpolators). Textured perspective is still refused.
 - **G-03/G-04 alpha test (work-ahead, host only):** GL's alpha test is no longer refused (all functions but EQUAL and NOTEQUAL). The GPU compares floats, Apple's renderer 8 bits; the GLD sets the GPU's reference half a step to the side, so both decide alike. libxenos' command words for all proven tests are unchanged (hash over 58 tests × 64 seeds).
+- **G-05 textured perspective (work-ahead, host only):** textured drawings under a perspective projection are taken where one mip level and one filter are GL's over the whole triangle (shown by a bound on GL's rho), else refused and drawn by Apple's renderer. In the random frames about half of the textured perspective drawings are taken (97 of 182), every pixel within 1 of GL through the model; here and on the G5.
 - Found: a Finder crash at 11:45:58 (QuickDraw `EraseRect` while the GUI stop took WindowServer away during b03-3's way back). Not the GPU; health passed after it.
 
 **Run sheet for your return** (one restart, one sitting; about 50 minutes, of which about 15 need you):
@@ -43,13 +44,18 @@ Kept current by the agent with every commit. Newest state: 2026-12-04 about 15:3
 | 4 | when I say "mouse" | On the GL-composited desktop I start: move over text (I-beam), drag a file (drag image), open a slow app (wait cursor). Say: pointer right? any trail? | 5 min | `ws-g3.sh --g3d --direct 4400 … 'direct 2147483647 4400 1 paced cache'` | B-02's open shapes (your check), B-09 and B-06 with WindowServer |
 | 5 | when I say "hands off" | Hands off until I say "done". | about 10 min | the same run's tiny scene and way back; health | B-03, B-06 and B-09 together on b06 |
 | 6 | only if step 2's `drawn` passed; when I say "mouse" | Use the desktop normally for 5 minutes (windows, Dock, typing); say whether anything looks wrong, above all old pixels left where the pointer was. | 10 min | the WindowServer run with the cap lifted and "lazy" (B-03's next form: no CPU picture for GPU-drawn updates, the pointer drawn by XenosGPU); criteria written before it | whether B-03's next form holds on hardware (the step b03-5 failed) |
-| 7 | optional, at the end | Your call: E-05 (unload `XenosGPU` once). | 5 min | `b01-run.sh` E-05 step | the second-start stall's dump "at stop" |
+| 7 | optional, before 8 | Open `~/c07/XenosTestBench.app` (the new bench; the installed one is untouched), select the group "Compositor", press Run all. Look at the six pictures: do they look like the explanations say? | 3 min | nothing (the same tests passed 1,000 seeds each by program, c07-1) | C-07's validation: your look at the pictures |
+| 8 | optional, at the end | Your call: E-05 (unload `XenosGPU` once). | 5 min | `b01-run.sh` E-05 step | the second-start stall's dump "at stop" |
 
 At the end I leave the normal software desktop (GUI up, acceleration off, health PASS).
 
 **Your decision, if you want it:** the cursor block at `0x6400` keeps nothing (E-01 (c), four watched runs, registers read 0 while enabled). Probing it further would mean writing register bits no source names; I have not done that and plan the pointer without it (drawn with verified GPU operations). Tell me only if you want the probing.
 
+**Waiting for your OK (no hurry, nothing stops):** G-01's proposal: applications' OpenGL by interception on Apple's `GLDriver` (take the drawing slots the GPU path can do, pass the rest to the stock renderer). All of phase G (G-03 raster, G-04 shaders, G-05 textures, perspective, alpha test) is built as work-ahead on that proposal and tested only against the model; nothing of it has run on the GPU.
+
 **Decisions taken alone:**
+
+- (afternoon, phase G and C-07) The bench's stretched copies only enlarge (your c2c choice for the compositor). A textured perspective triangle is drawn by the GPU only where one level and filter are GL's over all of it (otherwise Apple's renderer draws the frame). The alpha test's reference goes half a step to the side (GL compares 8 bits, the GPU floats); EQUAL and NOTEQUAL stay refused. Two coverage guards of my own tests changed, each with its reason in the log: "textured pixels too close to call" from 2 % to 3 %, then per frame.
 
 - B-02 tested by program instead of by the owner's eye: the pointer is moved with `CGWarpMouseCursorPosition` and the shown surface is read back around it (the roadmap's camera-free sweep). The owner's look at other pointer shapes stays on the list.
 - b04 loaded and tested while the owner is away (the staged build; its load and checks are the proven b01-run steps).

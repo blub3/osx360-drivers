@@ -16,7 +16,8 @@
  * NEAREST and LINEAR within a level and the four mipmap filters; *_MIPMAP_LINEAR between two levels as two levels and GL's
  * weight, blended by the caller's shader (trilinear, 2026-12-04; XT_TRILINEAR is no longer given). Refused (the caller lets
  * Apple's renderer draw): GL_CLAMP with linear filtering (it blends the border colour), float textures, other targets,
- * coordinates with q other than 1, a minimum LOD above the maximum.
+ * coordinates with q other than 1, a minimum LOD above the maximum; under perspective, a triangle whose level or filter would change
+ * across it (xenos_texture_choose_w).
  *
  * Guesses, each one constant or function: the clamp field's values (SQ_TEX_WRAP 0, SQ_TEX_MIRROR 1, SQ_TEX_CLAMP_LAST_TEXEL 2:
  * named in published a2xx sources; 0 and 2 ran on the hardware, 0 only inside the texture); that the GPU wraps at the size in the
@@ -34,7 +35,7 @@ enum { XT_MAX_LEVELS = 12, XT_MAX_SIZE = 2048 };
 
 typedef enum {
   XT_OK = 0, XT_TARGET, XT_FORMAT, XT_SIZE, XT_LEVELS, XT_WRAP, XT_BORDER, XT_FILTER, XT_TRILINEAR, XT_PROJECTIVE, XT_LOD,
-  XT_REASONS
+  XT_PERSPECTIVE, XT_REASONS
 } XenosTextureReason;
 const char *xenos_texture_name(XenosTextureReason reason);
 
@@ -76,6 +77,14 @@ typedef struct { uint32_t level, filter, clampS, clampT; float lambda; uint32_t 
    LOD bias (state 3200). */
 XenosTextureReason xenos_texture_choose(const XenosTextureInfo *t, float unitBias, const float x[3], const float y[3],
                                         const float s[3], const float tc[3], XenosTextureChoice *out);
+/* The same with each corner's 1/w (rw; all 1: exactly xenos_texture_choose). Under a perspective projection lambda changes over
+   the triangle, and one level and filter for the triangle are GL's choice only where that does not matter (2026-12-04,
+   work-ahead): magnification everywhere, shown by an upper bound of rho over the whole triangle (s = S/Q with S, T, Q affine in
+   the window, Q = 1/w > 0: |ds/dx| = |S_x - s Q_x| / Q, at most the larger of its values at the smallest and largest s, over the
+   smallest Q), or a non-mipmapped minification filter equal to the magnification filter. Otherwise XT_PERSPECTIVE. The GPU
+   interpolates s and t with perspective correction [guess, as G-03's colours]. */
+XenosTextureReason xenos_texture_choose_w(const XenosTextureInfo *t, float unitBias, const float x[3], const float y[3],
+                                          const float s[3], const float tc[3], const float rw[3], XenosTextureChoice *out);
 /* The six words of the fetch constant: a tiled ARGB surface at gpu (4 KiB aligned), width x height texels, as chosen. */
 void xenos_texture_fetch(uint32_t gpu, uint32_t width, uint32_t height, const XenosTextureChoice *choice, uint32_t out[6]);
 #endif

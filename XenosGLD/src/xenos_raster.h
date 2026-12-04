@@ -20,8 +20,9 @@
  * Perspective (run g03p): a vertex's +0x0c is 1/w, and Apple's renderer interpolates colours with perspective correction. A
  * coloured drawing with +0x0c other than 1 is taken (2026-12-04, work-ahead): the GPU gets (x, y, z, 1) times w and divides
  * itself, 1/64 pixel right of and below the grid point so that its cut to 1/16 lands on it. Guesses: the division by the
- * register's names (PA_CL_VTE_CNTL 0x40F), and that the GPU's interpolators correct for perspective. A textured one is refused
- * (XR_PERSPECTIVE): GL's level would change across the triangle.
+ * register's names (PA_CL_VTE_CNTL 0x40F), and that the GPU's interpolators correct for perspective. A textured one is taken
+ * only where one level and filter are GL's choice over the whole triangle (xenos_texture_choose_w: magnification everywhere, or one
+ * non-mipmapped filter); else XT_PERSPECTIVE.
  *
  * Alpha test (2026-12-04, work-ahead): GL's functions NEVER, LESS, LEQUAL, GREATER, GEQUAL and ALWAYS, compared as Apple's
  * renderer does at 8 bits; the GPU's float compare gets a reference half a step to the side (stateOf). EQUAL and NOTEQUAL are

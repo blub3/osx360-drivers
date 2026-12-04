@@ -117,7 +117,7 @@ The tasks of `docs/GPU-DRIVER-ROADMAP.md`. Update a row exactly as the rows abov
 | G-02 Application surfaces | open | | | |
 | G-03 Rasterization core | in progress (work-ahead; G-01's decision waits for the owner): reading part done (run g03r PASS); first form (coloured triangles, depth, blending, scissor, flat, offset) built, host-tested against the model, waits for hardware; perspective (w other than 1) for coloured drawings and the alpha test (all but EQUAL and NOTEQUAL) built the same way (guesses in the log) | Claude | this commit | `xenos_raster.[ch]`, `test-raster` |
 | G-04 Fragment pipeline as generated shaders | in progress (work-ahead): first form (five environment modes, RGBA and RGB) built, host-tested against the model, waits for G-03 and hardware | Claude | this commit | `xenos_fragment.[ch]`, `test-fragment` |
-| G-05 Textures | in progress (work-ahead): reading part done (run g05r); first form built and joined to G-03's frames, trilinear as two levels blended by the shader; host-tested against the model, waits for G-01's decision and hardware | Claude | this commit | test-texture 262,506, test-raster 869, test-fragment 14,781 checks PASS; levels chosen per triangle, no GPU mip chain |
+| G-05 Textures | in progress (work-ahead): reading part done (run g05r); first form built and joined to G-03's frames, trilinear as two levels blended by the shader, perspective triangles taken where one level and filter are GL's over all of it; host-tested against the model, waits for G-01's decision and hardware | Claude | this commit | test-texture 903,379, test-raster 962, test-fragment 14,781 checks PASS; levels chosen per triangle, no GPU mip chain |
 | G-06 Pixel paths | open | | | |
 | G-07 Fallback policy | open | | | |
 | G-08 Framebuffer objects and off-screen buffers | open | | | |
@@ -132,6 +132,40 @@ The tasks of `docs/GPU-DRIVER-ROADMAP.md`. Update a row exactly as the rows abov
 
 Newest first.
 
+- 2026-12-04, Claude. **G-05 textured drawings under perspective (work-ahead: built, host-tested against the GPU model only, waits for G-01's decision and hardware; not "done").** gl-cube, the G scene with a textured, lit cube, draws textured quads, almost certainly under a perspective projection, and xenos_raster refused all of those. Under perspective GL's lambda changes across a triangle, but G-05 chooses one level and one filter per triangle. **Decision (mine):** a perspective triangle is taken only where that one choice is GL's everywhere:
+  1. magnification everywhere, shown by an upper bound of rho over the whole triangle; or
+  2. a non-mipmapped minification filter equal to the magnification filter (lambda then changes nothing).
+  - Everything else is refused with a new reason, XT_PERSPECTIVE ("level changes under perspective"). The GPU's own LOD arithmetic is still neither used nor guessed: its fetch constant keeps one filter for both cases.
+  - **The bound (`xenos_texture_choose_w`):** S = s/w, T = t/w and Q = 1/w are planes over the window, and Q > 0.
+    - ds/dx = (S_x − s·Q_x)/Q.
+    - s takes its extremes at the corners (a ratio of affine functions), so |S_x − s·Q_x| is at most the larger of its values at the smallest and the largest s. The same holds for t.
+    - Q is at least its smallest corner value.
+    - The bound on the norm divided by that Q is at least rho everywhere on the triangle.
+    - With all 1/w equal to 1 the function is `xenos_texture_choose` exactly.
+  - **Guesses:** GL's exact derivatives as the rule (the spec allows approximations; Apple's renderer's own was not read). The GPU interpolates s and t with perspective correction, as G-03's colours (guess 2 there).
+  - **Tests:**
+    - **test-texture:** 20,000 random perspective triangles. Where magnification was promised (3,005 triangles), GL's exact lambda at 200 random points of each (601,000 points) never exceeded 0; the largest was −0.026. 11,947 refused (NEAREST minification with LINEAR magnification). With all 1/w = 1 the answer always equals `xenos_texture_choose`. PASS, 903,379 checks; ASan PASS.
+    - **Planted faults in the bound:** 3 of 3 caught (no division by the smallest Q, no Q_x term, s at the middle of its range).
+    - **test-raster:**
+      - The reference samples at s = S/Q with rho from the exact derivatives, and interpolates the colour of textured pixels with perspective correction.
+      - Found on the way: the reference's colour for textured pixels was still affine. The test failed on it (1 to 3 steps); fixed in the reference.
+      - Textured drawings get perspective in one of eight, with w from 1/2 to 2. A refused drawing sends its whole frame to Apple's renderer, so more would leave too few frames to compare.
+      - PASS, 962 checks. 182 textured perspective drawings: 97 taken and compared pixel for pixel, 85 refused.
+    - **Planted faults in G-05's perspective:** 3 of 4 caught (1/w not passed to the choice, the filter rule dropped, the program's coordinates affine in the model). Not caught: affine coordinates on the model's 2D texture path, which G-03 does not use.
+    - **Guard changed:** "few textured pixels too close to call" is now judged per frame: at most 1 in 20 textured frames may have more than 10 % not compared. Before, it was 3 % of all textured frames' pixels. Nearest samples within four float steps of a texel edge (|u|·4.8 × 10⁻⁷) are too close to call. In 1080p frames at 16 texels a pixel that is a few per cent of a large drawing, and a few such drawings made the share swing between 0.5 % and 5.7 % with the random sequence. Now 1 of 292 frames; the share is still printed.
+    - test-fragment and test-bands unchanged, PASS.
+    - G5: the full GLD build and tests on the G5 (`make-gld.sh`) exit 0, 27 PASS lines: test-texture 903,379 checks, test-raster 962 (182 textured perspective drawings: 97 taken, 85 refused), the same numbers as here.
+- 2026-12-04, Claude. **B-04 measurement b04s-1 prepared (criteria before the run): which texel the GPU's nearest stretched copy takes, shrinking and enlarging.** In b03-5, 133 of the compose refusals were "texture coordinates": window-frame pieces and the Dock shelf, 96-texel textures shrunk into 77 to 88 pixels. Since c2c (a shrink by 2.75 sampled at least 0.11 texel further than GL), the owner's rule is "no shrinking stretched copies". The roadmap's way for B-04 is to extend the model from measurements, then allow.
+  - **New:** `xenos-test stretchprobe` (G5 build `43bccc3271131e1e0392aaf54e2f9b82`, in `~/b04s` on the Xbox; the installed `~/xenos-test` is not touched). It runs 18 cases, each one nearest stretched copy through `xenos_2d` (C2's operation, which ran on hardware in c2c without a hang, shrinking included), one small batch each.
+    - The cases: from 96, 88 and 200 texels into narrower or wider targets, factors 4 down to 0.75, s0 0, 1/4 or 1/2.
+    - The source's texel x has green x. Row 4 of the target is read back.
+    - Per case the program reports the pixels unlike GL's floor(s0 + (x + ½)·ds), and the range of d for which every pixel inside is floor(s + d), or "no constant d".
+  - **Criteria (a measurement: GL agreement is not a criterion):**
+    1. Before: `xenos-test status` reports GPU running.
+    2. Every case submits and completes ("done"), with 0 odd words in each case (alpha 255, red 0, blue 0x5A: the copy itself is exact).
+    3. After: GPU running, and `BUILD=b04 tools/host/b01-run.sh health` PASSES.
+    4. On a failed wait: no further GPU work; the last evidence goes to the top of "Waiting for the owner".
+  - **What it decides:** whether the GPU's choice is GL's floor with a constant offset (then the model learns the offset, and shrinking copies can be allowed where every pixel stays clear of it), or something else (then the refusal stays and the numbers go to the owner).
 - 2026-12-04, Claude. **G-03/G-04 alpha test (work-ahead: built, host-tested against the GPU model only, waits for G-01's decision and hardware; not "done").** Until now xenos_raster refused every drawing with GL's alpha test (XR_ALPHA_TEST). It now takes GL_NEVER, LESS, LEQUAL, GREATER, GEQUAL and ALWAYS, with any reference, for coloured and textured drawings. EQUAL and NOTEQUAL stay refused.
   - **GL's side (known, r3c):** Apple's renderer compares at the framebuffer's 8 bits: round(alpha × 255) against round(ref × 255), as the CPU path's `alphaPasses` does.
   - **The GPU's side (guess, as C3 found for GREATER 0):** the GPU compares the shader's float alpha with `RB_ALPHA_REF`. So the GLD moves the reference half a step, to where rounding (half up) changes GL's answer, and picks the function to match:

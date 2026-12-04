@@ -263,9 +263,9 @@ XenosRasterReason xenos_raster_draw(XenosRaster *r, uint32_t slot, const uint8_t
   }
   for (i = 0; i < count; i++) {
     xenos_raster_read_vertex(vertices[i], &v[i]);
-    /* +0x0c is 1/w (g03p). w other than 1: coloured drawings only (perspective-correct colours, work-ahead); a textured one
-       would need GL's level per pixel, not per triangle (G-05 chooses it per triangle), so it stays refused. */
-    if (v[i].w != 1.0f && (textured || !(v[i].w > 1e-6f) || !(v[i].w < 1e6f))) return refuse(r, XR_PERSPECTIVE);
+    /* +0x0c is 1/w (g03p). w other than 1 (work-ahead): colours and texture coordinates perspective-correct; a textured
+       triangle only where one level and filter are GL's choice over all of it (xenos_texture_choose_w, else XT_PERSPECTIVE). */
+    if (v[i].w != 1.0f && (!(v[i].w > 1e-6f) || !(v[i].w < 1e6f))) return refuse(r, XR_PERSPECTIVE);
     if (textured && v[i].q != 1.0f) return refuseTexture(r, XT_PROJECTIVE);
   }
   for (t = 0; t < triangles; t++) {
@@ -312,8 +312,8 @@ XenosRasterReason xenos_raster_draw(XenosRaster *r, uint32_t slot, const uint8_t
       /* GL's level and filter for this triangle, from the positions the GPU draws (the y flip leaves rho as it is). */
       const XenosRasterVertex *o = &r->vertex[r->vertices + t * 3];
       const float xs[3] = {o[0].x, o[1].x, o[2].x}, ys[3] = {o[0].y, o[1].y, o[2].y};
-      const float ss[3] = {o[0].s, o[1].s, o[2].s}, ts[3] = {o[0].t, o[1].t, o[2].t};
-      XenosTextureReason tr = xenos_texture_choose(&info, unit->unitBias, xs, ys, ss, ts, &batch.choice);
+      const float ss[3] = {o[0].s, o[1].s, o[2].s}, ts[3] = {o[0].t, o[1].t, o[2].t}, rws[3] = {o[0].w, o[1].w, o[2].w};
+      XenosTextureReason tr = xenos_texture_choose_w(&info, unit->unitBias, xs, ys, ss, ts, rws, &batch.choice);
       int entry;
       if (tr != XT_OK) return refuseTexture(r, tr);
       if ((entry = textureEntry(r, unit->id, &info, batch.choice.level, textureBase)) < 0) return refuseTexture(r, XT_LEVELS);

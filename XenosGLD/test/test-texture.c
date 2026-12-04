@@ -344,10 +344,77 @@ static const char *frame(uint32_t seed) {
   return NULL;
 }
 
+/* Perspective (xenos_texture_choose_w, 2026-12-04): where it promises magnification everywhere, GL's exact rho at random points
+   of the triangle (s = S/Q, ds/dx = (S_x - s Q_x) / Q, in texels) must not exceed 1; with all 1/w equal to 1 it must answer as
+   xenos_texture_choose; a non-mipmapped filter equal for both cases is taken whatever lambda is. */
+static void partPerspective(void) {
+  unsigned promised = 0, refused = 0, same = 0, points = 0, closest = 0;
+  double worst = -1e30;
+  for (uint32_t n = 0; n < 20000; n++) {
+    XenosTextureInfo t;
+    XenosTextureChoice c, c1;
+    float x[3], y[3], s[3], tc[3], rw[3];
+    const float ones[3] = {1, 1, 1};
+    memset(&t, 0, sizeof t);
+    t.internal = 0x1908; t.wrapS = t.wrapT = 0x2901; t.base = 0; t.maxLevel = 1000; t.minLod = -1000; t.maxLod = 1000;
+    t.magFilter = 0x2601; t.minFilter = n % 4 ? 0x2600 : 0x2601;             /* NEAREST minification: lambda matters */
+    t.level[0].width = t.level[0].row = 16u << rnd(4); t.level[0].height = 16u << rnd(4);
+    t.level[0].format = 0x1908; t.level[0].type = 0x1401; t.level[0].picture = 1;
+    for (int i = 0; i < 3; i++) {
+      x[i] = (float)rnd(300 * 16) / 16; y[i] = (float)rnd(300 * 16) / 16;
+      s[i] = (float)(unit() * 4 - 2) * (rnd(3) ? 0.2f : 1); tc[i] = (float)(unit() * 4 - 2) * (rnd(3) ? 0.2f : 1);
+      rw[i] = (float)(0.05 + unit() * 1.95);
+    }
+    const double area = ((double)x[1] - x[0]) * ((double)y[2] - y[0]) - ((double)x[2] - x[0]) * ((double)y[1] - y[0]);
+    if (fabs(area) < 50) continue;
+    {
+      const XenosTextureReason a = xenos_texture_choose_w(&t, 0, x, y, s, tc, ones, &c), b = xenos_texture_choose(&t, 0, x, y, s, tc, &c1);
+      expect(a == b && (a != XT_OK || !memcmp(&c, &c1, sizeof c)), "choose_w with all 1/w as choose", (uint32_t)a, (uint32_t)b);
+      same++;
+    }
+    const XenosTextureReason r = xenos_texture_choose_w(&t, 0, x, y, s, tc, rw, &c);
+    if (r == XT_PERSPECTIVE) { refused++; expect(t.minFilter == 0x2600, "a perspective refusal with one filter", t.minFilter, 0); continue; }
+    expect(r == XT_OK && c.level == 0 && c.filter == (t.minFilter == 0x2601 || c.lambda <= 0), "a perspective choice", (uint32_t)r, c.filter);
+    if (t.minFilter == 0x2601) continue;
+    promised++;
+    {
+      double S[3], T[3], gS[2], gT[2], gQ[2];
+      for (int i = 0; i < 3; i++) { S[i] = (double)s[i] * rw[i]; T[i] = (double)tc[i] * rw[i]; }
+      const double *v[3] = {S, T, NULL}, Q[3] = {rw[0], rw[1], rw[2]};
+      double *g[3] = {gS, gT, gQ};
+      v[2] = Q;
+      for (int i = 0; i < 3; i++) {
+        g[i][0] = ((v[i][1] - v[i][0]) * ((double)y[2] - y[0]) - (v[i][2] - v[i][0]) * ((double)y[1] - y[0])) / area;
+        g[i][1] = (((double)x[1] - x[0]) * (v[i][2] - v[i][0]) - ((double)x[2] - x[0]) * (v[i][1] - v[i][0])) / area;
+      }
+      for (int k = 0; k < 200; k++) {
+        double b0 = unit(), b1 = unit();
+        if (b0 + b1 > 1) { b0 = 1 - b0; b1 = 1 - b1; }
+        const double bb[3] = {b0, b1, 1 - b0 - b1};
+        double q = 0, ss = 0, tt = 0;
+        for (int i = 0; i < 3; i++) { q += bb[i] * Q[i]; ss += bb[i] * S[i]; tt += bb[i] * T[i]; }
+        ss /= q; tt /= q;
+        const double W = t.level[0].width, H = t.level[0].height;
+        const double sx = (gS[0] - ss * gQ[0]) / q * W, tx = (gT[0] - tt * gQ[0]) / q * H;
+        const double sy = (gS[1] - ss * gQ[1]) / q * W, ty = (gT[1] - tt * gQ[1]) / q * H;
+        const double rho = fmax(sqrt(sx * sx + tx * tx), sqrt(sy * sy + ty * ty)), lambda = log2(rho);
+        points++;
+        if (lambda > worst) worst = lambda;
+        if (lambda > -0.05) closest++;
+        expect(lambda <= 1e-9, "magnification promised, exact lambda above 0 inside the triangle", n, (uint32_t)k);
+      }
+    }
+  }
+  printf("perspective choice: %u triangles also without w, %u promised magnification (%u points checked, %u within 0.05 of the limit, "
+         "largest exact lambda %.4f), %u refused\n", same, promised, points, closest, worst, refused);
+  expect(promised >= 2000 && refused >= 2000, "both answers often", promised, refused);
+}
+
 int main(void) {
   gEdram = malloc(XENOS_EDRAM_TILES * sizeof *gEdram);
   partTexels();
   partReader();
+  partPerspective();
   for (uint32_t seed = 1; seed <= 3000; seed++) {
     const char *e = frame(seed);
     expect(e == NULL, e ? e : "", seed, 0);

@@ -18,7 +18,8 @@ enum {
 enum { kWrap = 0, kMirror = 1, kClampLastTexel = 2 };      /* the fetch constant's clamp field [guess: a2xx names] */
 
 static const char *const names[XT_REASONS] = {
-  "ok", "not a 2D texture", "format", "size", "levels", "wrap mode", "border colour", "filter", "trilinear", "projective", "LOD range"};
+  "ok", "not a 2D texture", "format", "size", "levels", "wrap mode", "border colour", "filter", "trilinear", "projective", "LOD range",
+  "level changes under perspective"};
 const char *xenos_texture_name(XenosTextureReason r) { return r < XT_REASONS ? names[r] : "?"; }
 
 int xenos_texture_base(uint32_t f) {
@@ -196,12 +197,58 @@ static XenosTextureReason clampMode(uint32_t wrap, uint32_t filter, uint32_t *ou
 
 XenosTextureReason xenos_texture_choose(const XenosTextureInfo *t, float unitBias, const float x[3], const float y[3],
                                         const float s[3], const float tc[3], XenosTextureChoice *out) {
+  static const float one[3] = {1, 1, 1};
+  return xenos_texture_choose_w(t, unitBias, x, y, s, tc, one, out);
+}
+
+/* An upper bound of |(W (S_x - s Q_x), H (T_x - t Q_x))| / Q over the triangle for one direction (gS = S_x, gT = T_x, gQ = Q_x):
+   s and t take their extremes at the corners (each a ratio of affine functions with Q > 0), the numerators are linear in s
+   and t, and Q is at least its smallest corner value. */
+static double perspectiveScale(double gS, double gT, double gQ, const double sr[2], const double tr[2], double w, double h,
+                               double qMin) {
+  const double a = fmax(fabs(gS - sr[0] * gQ), fabs(gS - sr[1] * gQ)), b = fmax(fabs(gT - tr[0] * gQ), fabs(gT - tr[1] * gQ));
+  return sqrt(a * w * a * w + b * h * b * h) / qMin;
+}
+
+XenosTextureReason xenos_texture_choose_w(const XenosTextureInfo *t, float unitBias, const float x[3], const float y[3],
+                                          const float s[3], const float tc[3], const float rw[3], XenosTextureChoice *out) {
   uint32_t q, b = t->base, level, filter;
+  const int perspective = rw[0] != 1.0f || rw[1] != 1.0f || rw[2] != 1.0f;
   XenosTextureReason r = xenos_texture_check(t, &q);
   double area, lambda = -1e30, c, fraction = 0;
   if (r != XT_OK) return r;
   area = ((double)x[1] - x[0]) * ((double)y[2] - y[0]) - ((double)x[2] - x[0]) * ((double)y[1] - y[0]);
-  if (area != 0) {
+  if (area != 0 && perspective) {
+    /* S = s/w, T = t/w and Q = 1/w are planes over the window; rho's upper bound over the triangle (perspectiveScale). */
+    const double w = t->level[b].width, h = t->level[b].height;
+    double S[3], T[3], g[3][2], sr[2] = {s[0], s[0]}, tr[2] = {tc[0], tc[0]}, qMin = rw[0];
+    int i;
+    for (i = 0; i < 3; i++) {
+      if (!(rw[i] > 0)) return XT_PERSPECTIVE;
+      S[i] = (double)s[i] * rw[i];
+      T[i] = (double)tc[i] * rw[i];
+      if (s[i] < sr[0]) sr[0] = s[i];
+      if (s[i] > sr[1]) sr[1] = s[i];
+      if (tc[i] < tr[0]) tr[0] = tc[i];
+      if (tc[i] > tr[1]) tr[1] = tc[i];
+      if (rw[i] < qMin) qMin = rw[i];
+    }
+    {
+      const double *v[3] = {S, T, NULL};
+      const double Q[3] = {rw[0], rw[1], rw[2]};
+      v[2] = Q;
+      for (i = 0; i < 3; i++) {                                  /* d/dx and d/dy of the plane through the corners' values */
+        g[i][0] = ((v[i][1] - v[i][0]) * ((double)y[2] - y[0]) - (v[i][2] - v[i][0]) * ((double)y[1] - y[0])) / area;
+        g[i][1] = (((double)x[1] - x[0]) * (v[i][2] - v[i][0]) - ((double)x[2] - x[0]) * (v[i][1] - v[i][0])) / area;
+      }
+    }
+    {
+      const double ax = perspectiveScale(g[0][0], g[1][0], g[2][0], sr, tr, w, h, qMin);
+      const double ay = perspectiveScale(g[0][1], g[1][1], g[2][1], sr, tr, w, h, qMin);
+      const double rho = ax > ay ? ax : ay;               /* at least rho anywhere on the triangle */
+      if (rho > 0) lambda = log2(rho);
+    }
+  } else if (area != 0) {
     /* The texture coordinates are a plane over the window (w is 1): their constant derivatives, in texels of the base level. */
     const double w = t->level[b].width, h = t->level[b].height;
     const double dsdx = (((double)s[1] - s[0]) * ((double)y[2] - y[0]) - ((double)s[2] - s[0]) * ((double)y[1] - y[0])) / area;
@@ -216,9 +263,11 @@ XenosTextureReason xenos_texture_choose(const XenosTextureInfo *t, float unitBia
   if (lambda > t->maxLod) lambda = t->maxLod;
   if (lambda < t->minLod) lambda = t->minLod;
   c = t->magFilter == GL_LINEAR_ && (t->minFilter == GL_NEAREST_MIPMAP_NEAREST_ || t->minFilter == GL_NEAREST_MIPMAP_LINEAR_) ? 0.5 : 0;
-  if (lambda <= c) {                                            /* magnification */
+  if (lambda <= c) {                                            /* magnification (under perspective: everywhere) */
     level = b;
     filter = t->magFilter == GL_LINEAR_;
+  } else if (perspective && !(!mipmapped(t->minFilter) && (t->minFilter == GL_LINEAR_) == (t->magFilter == GL_LINEAR_))) {
+    return XT_PERSPECTIVE;                                      /* the level or the filter could change across the triangle */
   } else if (!mipmapped(t->minFilter)) {
     level = b;
     filter = t->minFilter == GL_LINEAR_;
