@@ -53,8 +53,16 @@ typedef struct {
      (the kernel seeds it with the desktop). XD_GPU_*. XD_DIRECT_DETACH: give the surface up (the desktop is shown from
      Tiger's framebuffer again; a later draw attaches anew); XD_GPU_OK if it was attached. */
   int (*direct)(void *context, int operation, const XenosDisplayLayer *layers, uint32_t count, const XenosShape *shape);
+  /* XD_DIRECT with directLazy (B-03's next form): the screen surface's pixels inside bounds (clipped to the screen; the rest
+     of out, bounds.w x bounds.h words, left as it is). XD_GPU_*. */
+  int (*surfaceRead)(void *context, const XenosRect *bounds, uint32_t *out);
+  /* XD_DIRECT with directLazy: the whole screen surface written into Tiger's framebuffer (B-07's write-back). XD_GPU_*. */
+  int (*writeBack)(void *context);
 } XenosDisplayHooks;
-enum { XD_DIRECT_DRAW = 0, XD_DIRECT_DETACH = 1 };
+/* XD_DIRECT_STALE (directLazy): asked once the surface is attached and before an update leaves Tiger's framebuffer behind:
+   XD_GPU_OK if XenosGPU agrees to show the surface without the framebuffer (it then stops re-presenting the framebuffer and
+   draws the pointer itself); anything else keeps the framebuffer current as before (the CPU picture of every update). */
+enum { XD_DIRECT_DRAW = 0, XD_DIRECT_DETACH = 1, XD_DIRECT_STALE = 2 };
 
 /* The differences of the GPU's picture from the software's, by the allowed limit of the pixel (the owner's rule: 1 for each
    blended layer, 2 for a faded one, 0 for opaque ones, a faded REPLACE 1). */
@@ -65,6 +73,7 @@ typedef struct {
   uint32_t cpuCatchUps;                    /* updates whose CPU picture was painted afterwards from the GPU's layers */
   uint32_t gpuOnly;                        /* updates shown by the GPU without any CPU picture (nothing compared) */
   uint32_t direct, directUploads, directDetaches;   /* XD_DIRECT: drawn by the GPU, CPU pictures uploaded, surface given up */
+  uint32_t directGpuOnly, staleRefused, surfaceReads, surfaceReadFailures, writeBacks, writeBackFailures;   /* directLazy */
   uint32_t differences[XD_LIMITS][XD_DIFFERENCES];
 } XenosDisplayCounts;
 
@@ -94,6 +103,18 @@ typedef struct {
   int broken;                              /* this update had a drawing nobody here can draw (GPU alone) */
   int givenUp;                             /* then nothing more is taken */
   int fromScreen;                          /* the picture begins as the screen's pixels in the bounds (else black) */
+  /* B-03's next form (2026-12-04, work-ahead): in XD_DIRECT with deferCpu and cpuPaint, an update the GPU draws is not drawn
+     by the CPU at all; Tiger's framebuffer then lacks it (stale). A CPU picture that is needed after all starts from the
+     surface's pixels (hooks.surfaceRead); before the surface is given up it is written back (hooks.writeBack). Only once
+     XenosGPU has agreed (XD_DIRECT_STALE); until then, and if it refuses, every update keeps the framebuffer current. */
+  int directLazy;
+  int stale;                               /* Tiger's framebuffer lacks updates the GPU drew */
+  int staleAgreed;                         /* XenosGPU said yes to XD_DIRECT_STALE for this attach of the surface */
+  int pictureUnread;                       /* this update's picture has not been read from the surface yet */
+  /* The referee while the framebuffer is stale (set by the glue before the attach): this update's CPU picture is made after
+     all and, after the GPU has drawn the update, compared with the surface inside the bounds. Result in lastCheck*. */
+  int checkNext, lastCheckDone;
+  uint32_t lastCheckPixels, lastCheckOver2, lastCheckWorst;
   /* The update. */
   int attached, drew;
   uint32_t id, tooBig, stockFailed;

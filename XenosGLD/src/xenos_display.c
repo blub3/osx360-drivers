@@ -96,8 +96,27 @@ static XenosAttachReason decideAttach(XenosDisplay *d, uint32_t id) {
    miss it. So the surface is given up (the kernel shows the framebuffer's desktop at once), and the next update drawn here
    attaches it anew, seeded from that desktop. Not for a shape that is off the screen. */
 static void directDetach(XenosDisplay *d) {
+  if (d->mode == XD_DIRECT && d->stale) {
+    /* directLazy: the framebuffer lacks what the GPU drew; WindowServer is about to draw into it, and it is shown next */
+    if (d->hooks.writeBack && d->hooks.writeBack(d->hooks.context) == XD_GPU_OK) { d->counts.writeBacks++; d->stale = 0; }
+    else d->counts.writeBackFailures++;
+  }
   if (d->mode == XD_DIRECT && d->hooks.direct &&
       d->hooks.direct(d->hooks.context, XD_DIRECT_DETACH, NULL, 0, &d->shape) == XD_GPU_OK) d->counts.directDetaches++;
+  d->staleAgreed = 0;
+}
+
+/* directLazy: the surface's pixels in this update's bounds, if the picture has not been read yet (into is d->picture or
+   d->before). On failure nothing of the update can be drawn by the CPU (broken). */
+static void readUnread(XenosDisplay *d, uint32_t *into) {
+  if (!d->pictureUnread) return;
+  d->pictureUnread = 0;
+  d->counts.surfaceReads++;
+  memset(into, 0, (size_t)d->width * d->height * 4);
+  if (!d->hooks.surfaceRead || d->hooks.surfaceRead(d->hooks.context, &d->shape.bounds, into) != XD_GPU_OK) {
+    d->counts.surfaceReadFailures++;
+    d->broken = 1;
+  }
 }
 
 XenosAttachReason xenos_display_attach(XenosDisplay *d, uint32_t id) {
@@ -114,7 +133,10 @@ XenosAttachReason xenos_display_attach(XenosDisplay *d, uint32_t id) {
   d->width = (uint32_t)d->shape.bounds.w;
   d->height = (uint32_t)d->shape.bounds.h;
   memset(d->picture, 0, (size_t)d->width * d->height * 4);
-  if (d->fromScreen) {                   /* what the software path would draw over: the screen as it is (uncached reads) */
+  d->pictureUnread = 0;
+  if (d->fromScreen && d->mode == XD_DIRECT && d->stale) {
+    d->pictureUnread = 1;                /* directLazy: the framebuffer is behind; read the surface only if the CPU draws */
+  } else if (d->fromScreen) {                   /* what the software path would draw over: the screen as it is (uncached reads) */
     const XenosScreen *screen = d->hooks.screen(d->hooks.context);
     const XenosRect *b = &d->shape.bounds;
     int32_t x, y;
@@ -123,7 +145,7 @@ XenosAttachReason xenos_display_attach(XenosDisplay *d, uint32_t id) {
         d->picture[(uint32_t)(y - b->y) * d->width + (uint32_t)(x - b->x)] = screen->base[(uint32_t)y * (screen->rowBytes / 4) + (uint32_t)x];
   }
   d->tooBig = d->stockFailed = 0;
-  d->cpuBehind = d->deferCpu && d->mode == XD_SHOW && d->cpuPaint != NULL;
+  d->cpuBehind = d->deferCpu && d->cpuPaint != NULL && (d->mode == XD_SHOW || (d->mode == XD_DIRECT && d->directLazy));
   d->attached = 1;
   return XD_TAKEN;
 }
@@ -142,7 +164,7 @@ int xenos_display_stock(XenosDisplay *d, uint32_t answer) {
 /* The picture as it was before the first drawing of the update: what the software renderer starts from. */
 static void firstDrawing(XenosDisplay *d) {
   if (d->drew) return;
-  memcpy(d->before, d->picture, (size_t)d->width * d->height * 4);
+  if (!d->pictureUnread) memcpy(d->before, d->picture, (size_t)d->width * d->height * 4);   /* else read when needed */
   xenos_compose_begin(&d->compose, d->width, d->height);
   d->drew = 1;
 }
@@ -151,7 +173,9 @@ static void firstDrawing(XenosDisplay *d) {
 static void catchUpTo(XenosDisplay *d, uint32_t layers) {
   if (!d->cpuBehind) return;
   d->cpuBehind = 0;
-  if (!d->drew) return;                  /* nothing drawn: the picture is as it was */
+  if (!d->drew) { readUnread(d, d->picture); return; }   /* nothing drawn: the picture is as it was */
+  readUnread(d, d->before);
+  if (d->broken) return;
   d->counts.cpuCatchUps++;
   if (layers > d->layerCount) layers = d->layerCount;
   if (!d->cpuPaint || d->cpuPaint(d->layers, layers, d->before, d->width, d->height, d->picture) != XD_GPU_OK) d->broken = 1;
@@ -318,33 +342,98 @@ static XenosShown decideFlush(XenosDisplay *d, XenosShownWhy *why, const uint32_
 
 /* XD_DIRECT (B-03): the CPU picture is whole here (the lazy CPU path is for XD_SHOW only) and always goes to Tiger's
    framebuffer. The GPU draws the update's layers into the screen surface; if it cannot (not understood, refused), the CPU
-   picture goes there instead as one copy; if that fails too, the surface is given up. */
+   picture goes there instead as one copy; if that fails too, the surface is given up.
+   directLazy (B-03's next form): once XenosGPU has agreed to show the surface without the framebuffer (XD_DIRECT_STALE,
+   asked after the first update drawn into a newly attached surface), an update the GPU draws whole has no CPU picture at
+   all and leaves the framebuffer behind (stale); an update that needs the CPU picture after all paints it from the
+   surface's pixels and uploads it, and writes the framebuffer only while it is not stale. */
+static int toFramebuffer(XenosDisplay *d) {
+  const XenosScreen *screen;
+  if (d->stale) return 1;                /* behind anyway: written back whole when the surface is given up */
+  screen = d->hooks.screen(d->hooks.context);
+  return screen != NULL && screen->base != NULL && xenos_present(&d->shape, d->picture, d->width, screen) != 0;
+}
+
+/* The referee while the framebuffer is stale: the surface inside the bounds against this update's CPU picture (RGB). */
+static void lazyCheck(XenosDisplay *d) {
+  uint32_t i, n = d->width * d->height, k;
+  const XenosScreen *screen = d->hooks.screen(d->hooks.context);
+  const XenosRect *b = &d->shape.bounds;
+  d->lastCheckDone = 1;
+  d->lastCheckPixels = d->lastCheckOver2 = d->lastCheckWorst = 0;
+  memset(d->gpuPicture, 0, (size_t)n * 4);
+  if (!d->hooks.surfaceRead || d->hooks.surfaceRead(d->hooks.context, b, d->gpuPicture) != XD_GPU_OK) { d->lastCheckDone = -1; return; }
+  for (i = 0; i < n; i++) {
+    const int32_t x = b->x + (int32_t)(i % d->width), y = b->y + (int32_t)(i / d->width);
+    uint32_t worst = 0, r, inside = 0;
+    if (x < 0 || y < 0 || (screen && (x >= (int32_t)screen->width || y >= (int32_t)screen->height))) continue;
+    for (r = 0; r < d->shape.count && r < XP_MAX_RECTS && !inside; r++) {   /* only what the update may change */
+      const XenosRect *q = &d->shape.rect[r];
+      inside = x >= q->x && y >= q->y && x < q->x + q->w && y < q->y + q->h;
+    }
+    if (!inside) continue;
+    for (k = 0; k < 24; k += 8) {
+      const uint32_t p = d->picture[i] >> k & 255, q = d->gpuPicture[i] >> k & 255, e = p > q ? p - q : q - p;
+      if (e > worst) worst = e;
+    }
+    if (worst == 0) continue;
+    d->lastCheckPixels++;
+    if (worst > 2) d->lastCheckOver2++;
+    if (worst > d->lastCheckWorst) d->lastCheckWorst = worst;
+  }
+}
+
+/* The surface given up after this update was drawn by the CPU (its picture is whole, or catchUp makes it so): while the
+   framebuffer was stale the picture did not go there, so after the write-back it goes on top. */
+static void directGiveUp(XenosDisplay *d) {
+  const int wasStale = d->stale;
+  catchUp(d);
+  directDetach(d);
+  if (wasStale && !d->stale && !d->broken) toFramebuffer(d);
+}
+
 static XenosShown decideDirect(XenosDisplay *d, XenosShownWhy *why, const uint32_t **show) {
   XenosShape now;
   XenosDisplayLayer whole;
-  const XenosScreen *screen;
-  int r;
+  int r, gpuOnly;
   *show = NULL;
   if (!d->drew) { *why = XD_WHY_NO_DRAWING; return XD_SHOWN_NOTHING; }
   if (d->broken) { d->givenUp = 1; directDetach(d); *why = XD_WHY_GAVE_UP; return XD_SHOWN_NOTHING; }
   if (!d->hooks.query(d->hooks.context, d->id, &now)) { *why = XD_WHY_QUERY; return XD_SHOWN_NOTHING; }
   if (now.sequence != d->shape.sequence) { *why = XD_WHY_CHANGED; return XD_SHOWN_NOTHING; }
-  /* The CPU picture goes to Tiger's framebuffer first, before the GPU draws (B-02, b03): XenosGPU re-presents the framebuffer
-     into the surface when the pointer moves, and a re-present the GPU runs after this point then reads the new picture,
-     whatever the order of the GPU's work. The flush does not write it again (*show stays NULL). */
-  screen = d->hooks.screen(d->hooks.context);
-  if (screen == NULL || screen->base == NULL || xenos_present(&d->shape, d->picture, d->width, screen) == 0) {
-    *why = XD_WHY_OK;
-    return XD_SHOWN_NOTHING;
+  gpuOnly = d->cpuBehind && d->staleAgreed == 1 && d->compose.reason == XC_OK && !d->tooBig && !d->checkNext;
+  if (!gpuOnly) {
+    catchUp(d);                          /* directLazy: the CPU picture after all (nothing to do otherwise) */
+    if (d->broken) { d->givenUp = 1; directDetach(d); *why = XD_WHY_GAVE_UP; return XD_SHOWN_NOTHING; }
+    /* The CPU picture goes to Tiger's framebuffer first, before the GPU draws (B-02, b03): XenosGPU re-presents the
+       framebuffer into the surface when the pointer moves, and a re-present the GPU runs after this point then reads the
+       new picture, whatever the order of the GPU's work. The flush does not write it again (*show stays NULL). */
+    if (!toFramebuffer(d)) { *why = XD_WHY_OK; return XD_SHOWN_NOTHING; }
   }
   if (d->compose.reason == XC_OK && !d->tooBig && d->layerCount == 0) { *why = XD_WHY_OK; return XD_SHOWN_SOFTWARE; }
   if (d->compose.reason == XC_OK && !d->tooBig) {
     r = d->hooks.direct(d->hooks.context, XD_DIRECT_DRAW, d->layers, d->layerCount, &now);
-    if (r == XD_GPU_OK) { d->counts.direct++; *why = XD_WHY_OK; return XD_SHOWN_GPU; }
-    if (r == XD_GPU_LOST) { d->latched = 1; directDetach(d); *why = XD_WHY_GPU_LOST; return XD_SHOWN_SOFTWARE; }
+    if (r == XD_GPU_OK) {
+      d->counts.direct++;
+      if (d->checkNext && d->stale) lazyCheck(d);
+      if (gpuOnly) { d->counts.directGpuOnly++; d->stale = 1; }
+      else if (d->directLazy && d->deferCpu && d->cpuPaint && d->staleAgreed == 0) {
+        /* the surface is attached now: may the framebuffer fall behind from the next update on? */
+        d->staleAgreed = d->hooks.direct(d->hooks.context, XD_DIRECT_STALE, NULL, 0, &now) == XD_GPU_OK ? 1 : -1;
+        if (d->staleAgreed < 0) d->counts.staleRefused++;
+      }
+      *why = XD_WHY_OK;
+      return XD_SHOWN_GPU;
+    }
+    if (r == XD_GPU_LOST) { d->latched = 1; directGiveUp(d); *why = XD_WHY_GPU_LOST; return XD_SHOWN_SOFTWARE; }
     *why = XD_WHY_GPU_REFUSED;
   } else {
     *why = XD_WHY_COMPOSE;
+  }
+  if (gpuOnly) {                         /* the GPU refused what it was to draw alone: the CPU picture after all */
+    catchUp(d);
+    if (d->broken) { d->givenUp = 1; directDetach(d); *why = XD_WHY_GAVE_UP; return XD_SHOWN_NOTHING; }
+    if (!toFramebuffer(d)) return XD_SHOWN_NOTHING;
   }
   memset(&whole, 0, sizeof whole);
   whole.layer.kind = XC_COPY;
@@ -356,7 +445,7 @@ static XenosShown decideDirect(XenosDisplay *d, XenosShownWhy *why, const uint32
   r = d->hooks.direct(d->hooks.context, XD_DIRECT_DRAW, &whole, 1, &now);
   if (r == XD_GPU_OK) { d->counts.directUploads++; return XD_SHOWN_SOFTWARE; }
   if (r == XD_GPU_LOST) d->latched = 1;
-  directDetach(d);
+  directGiveUp(d);
   return XD_SHOWN_SOFTWARE;
 }
 

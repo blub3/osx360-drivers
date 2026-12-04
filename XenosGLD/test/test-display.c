@@ -79,7 +79,7 @@ static int gpu(void *c, const XenosDisplayLayer *layers, uint32_t count, const u
   if (gpuError) for (i = 0; i < width * height; i++) out[i] ^= gpuOffset;
   return XD_GPU_OK;
 }
-static const XenosDisplayHooks hooks = { NULL, query, gpu, screenHook, NULL };
+static const XenosDisplayHooks hooks = { NULL, query, gpu, screenHook, NULL, NULL, NULL };
 
 static void plainState(XenosGLDState *s) {
   memset(s, 0, sizeof *s);
@@ -789,7 +789,202 @@ static int directHook(void *c, int operation, const XenosDisplayLayer *layers, u
   }
   return XD_GPU_OK;
 }
-static const XenosDisplayHooks directHooks = { NULL, query, gpu, screenHook, directHook };
+static const XenosDisplayHooks directHooks = { NULL, query, gpu, screenHook, directHook, NULL, NULL };
+
+/* B-03's next form (directLazy): the model also answers "stale" (agreeStale), reads the surface and writes it back. */
+static int sameAsScreen(void);
+static void randomUpdate(XenosDisplay *d, uint32_t seed, XenosShownWhy *why, XenosShown *shown);
+static int agreeStale = 1, staleAsked, readFails, writeBackFails, wrongPixelOnce;
+static int lazyDirectHook(void *c, int operation, const XenosDisplayLayer *layers, uint32_t count, const XenosShape *shape) {
+  if (operation == XD_DIRECT_STALE) { staleAsked++; return surfaceAttached && agreeStale ? XD_GPU_OK : XD_GPU_REFUSED; }
+  {
+    const int r = directHook(c, operation, layers, count, shape);
+    if (r == XD_GPU_OK && operation == XD_DIRECT_DRAW && wrongPixelOnce && shape->count > 0) {
+      const XenosRect *q = &shape->rect[0];         /* the model's GPU gets one pixel wrong, inside the first rectangle */
+      if (q->x >= 0 && q->y >= 0 && q->x < SW && q->y < SH && q->w > 0 && q->h > 0 && q->x >= shape->bounds.x &&
+          q->y >= shape->bounds.y && q->x < shape->bounds.x + shape->bounds.w && q->y < shape->bounds.y + shape->bounds.h) {
+        surfaceMemory[q->y * SW + q->x] ^= 0x00808080u;
+        wrongPixelOnce = 0;
+      }
+    }
+    return r;
+  }
+}
+static int surfaceReadHook(void *c, const XenosRect *b, uint32_t *out) {
+  int32_t x, y;
+  (void)c;
+  if (readFails || !surfaceAttached) return XD_GPU_REFUSED;
+  for (y = b->y < 0 ? 0 : b->y; y < b->y + b->h && y < SH; y++)
+    for (x = b->x < 0 ? 0 : b->x; x < b->x + b->w && x < SW; x++)
+      out[(uint32_t)(y - b->y) * (uint32_t)b->w + (uint32_t)(x - b->x)] = surfaceMemory[y * SW + x];
+  return XD_GPU_OK;
+}
+static int writeBackHook(void *c) {
+  uint32_t x, y;
+  (void)c;
+  if (writeBackFails || !surfaceAttached) return XD_GPU_REFUSED;
+  for (y = 0; y < SH; y++) for (x = 0; x < SW; x++) screenMemory[y * ROW + x] = surfaceMemory[y * SW + x];
+  return XD_GPU_OK;
+}
+static const XenosDisplayHooks lazyDirectHooks = { NULL, query, gpu, screenHook, lazyDirectHook, surfaceReadHook, writeBackHook };
+
+static void lazyDirectStart(XenosDisplay *d) {
+  clearScreen();
+  surfaceAttached = surfaceAttaches = surfaceDetaches = directCalls = staleAsked = 0;
+  directAnswer = directAnswerOnce = XD_GPU_OK;
+  xenos_display_init(d, &lazyDirectHooks, XD_DIRECT, 1000000, 100000);
+  d->fromScreen = 1;
+  d->directLazy = 1;
+  d->deferCpu = 1;
+  d->cpuPaint = cpuPaintStub;
+  paintCalls = 0; paintFail = 0;
+}
+
+static long surfaceDiffers(const uint32_t *picture) {
+  uint32_t x, y;
+  long n = 0;
+  for (y = 0; y < SH; y++) for (x = 0; x < SW; x++) if (surfaceMemory[y * SW + x] != picture[y * ROW + x]) {
+    if (n++ == 0) fprintf(stderr, "lazy direct: first difference at %u,%u: surface %08x, reference %08x\n", (unsigned)x, (unsigned)y,
+                          (unsigned)surfaceMemory[y * SW + x], (unsigned)picture[y * ROW + x]);
+  }
+  return n;
+}
+/* The desktop as the owner sees it: the surface while it is attached, else the framebuffer; a hash of it after each round. */
+static uint32_t desktopHash(void) {
+  uint32_t x, y, h = 2166136261u;
+  for (y = 0; y < SH; y++)
+    for (x = 0; x < SW; x++) h = (h ^ (surfaceAttached ? surfaceMemory[y * SW + x] : screenMemory[y * ROW + x])) * 16777619u;
+  return h;
+}
+static int framebufferIs(const uint32_t *picture) { return memcmp(picture, screenMemory, sizeof screenMemory) == 0; }
+static int surfaceIs(const uint32_t *picture) {
+  uint32_t x, y;
+  for (y = 0; y < SH; y++) for (x = 0; x < SW; x++) if (surfaceMemory[y * SW + x] != picture[y * ROW + x]) return 0;
+  return 1;
+}
+
+static void lazyDirect(unsigned rounds) {
+  static uint32_t checkScreen[ROW * SH], checkHash[1000];
+  XenosDisplay d;
+  XenosShownWhy why;
+  XenosShown shown;
+  unsigned round, cpuPictures, firstWrong = ~0u;
+  if (rounds > 1000) rounds = 1000;
+  queryWorks = screenWorks = 1;
+  gpuAnswer = XD_GPU_OK; gpuError = 0;
+  /* the reference: the same updates in check mode */
+  clearScreen();
+  xenos_display_init(&d, &hooks, XD_CHECK, 1000000, 100000);
+  d.fromScreen = 1;
+  for (round = 0; round < rounds; round++) {
+    randomUpdate(&d, 3000 + round, &why, &shown);
+    checkHash[round] = desktopHash();               /* (no surface in check mode: the framebuffer) */
+  }
+  xenos_display_end(&d);
+  memcpy(checkScreen, screenMemory, sizeof checkScreen);
+
+  /* 1. XenosGPU agrees: after the first update no CPU picture unless needed; the surface is the desktop all along, the
+     framebuffer falls behind, and the write-back at the give-up makes it whole again. */
+  lazyDirectStart(&d);
+  agreeStale = 1;
+  for (round = 0; round < rounds; round++) {
+    if (round % 97 == 50) directAnswerOnce = XD_GPU_REFUSED;    /* the GPU refuses a GPU-only update: CPU picture after all */
+    randomUpdate(&d, 3000 + round, &why, &shown);
+    if (firstWrong == ~0u && desktopHash() != checkHash[round]) {
+      firstWrong = round;
+      fprintf(stderr, "lazy direct: round %u differs from check mode: shown %d why %d, attached %d stale %d agreed %d, "
+              "%u layers, compose %d, cpuBehind %d\n", round, (int)shown, (int)why, surfaceAttached, d.stale, d.staleAgreed,
+              (unsigned)d.layerCount, (int)d.compose.reason, d.cpuBehind);
+    }
+  }
+  expect(firstWrong == ~0u, "lazy direct: the desktop as in check mode after every update", (long)firstWrong, 0);
+  cpuPictures = (unsigned)paintCalls;
+  expect(surfaceAttached && surfaceIs(checkScreen), "lazy direct: the surface is the desktop", surfaceAttached, surfaceDiffers(checkScreen));
+  expect(d.stale == 1 && !framebufferIs(checkScreen), "lazy direct: the framebuffer behind", d.stale, 0);
+  /* asked at most once per attach (a shape the model cannot clip gives the surface up, as in direct mode) */
+  expect(staleAsked >= 1 && staleAsked <= surfaceAttaches && d.staleAgreed == 1 && d.counts.directGpuOnly > rounds / 4,
+         "lazy direct: asked once per attach, GPU only", staleAsked, (long)d.counts.directGpuOnly);
+  expect(d.counts.surfaceReads > 0 && d.counts.surfaceReadFailures == 0 && cpuPictures < rounds / 3 && cpuPictures > 0,
+         "lazy direct: CPU pictures only when needed, from the surface", (long)d.counts.surfaceReads, cpuPictures);
+  /* a check while stale: the CPU picture made and compared with the surface in the rectangles */
+  d.checkNext = 1;
+  for (round = 0; round < 20 && !d.lastCheckDone; round++) randomUpdate(&d, 9000 + round, &why, &shown);
+  d.checkNext = 0;
+  expect(d.lastCheckDone == 1 && d.lastCheckPixels == 0 && surfaceIs(screenMemory) == 0, "lazy direct: a check, 0 pixels",
+         d.lastCheckDone, (long)d.lastCheckPixels);
+  /* the model's GPU gets a pixel wrong: the check sees it */
+  d.lastCheckDone = 0;
+  d.checkNext = 1;
+  wrongPixelOnce = 1;
+  for (round = 0; round < 40 && (!d.lastCheckDone || wrongPixelOnce); round++) { d.lastCheckDone = 0; randomUpdate(&d, 9100 + round, &why, &shown); }
+  d.checkNext = 0;
+  expect(d.lastCheckDone == 1 && d.lastCheckOver2 >= 1 && d.lastCheckWorst == 0x80, "lazy direct: the check sees a wrong pixel",
+         (long)d.lastCheckOver2, (long)d.lastCheckWorst);
+  /* the give-up: written back first, then detached; the framebuffer is the surface */
+  {
+    static uint32_t surfaceThen[SW * SH];
+    uint32_t x, y, same = 1, writeBacksThen = d.counts.writeBacks;
+    int askedThen;
+    memcpy(surfaceThen, surfaceMemory, sizeof surfaceThen);
+    d.limitPixels = 1;
+    randomUpdate(&d, 9500, &why, &shown);
+    for (y = 0; y < SH; y++) for (x = 0; x < SW; x++) if (screenMemory[y * ROW + x] != surfaceThen[y * SW + x]) same = 0;
+    expect(surfaceAttached == 0 && d.stale == 0 && d.counts.writeBacks == writeBacksThen + 1 && same,
+           "lazy direct: written back at the give-up", (long)(d.counts.writeBacks - writeBacksThen), (long)same);
+    d.limitPixels = 100000;
+    askedThen = staleAsked;
+    for (round = 0; round < 20 && staleAsked == askedThen; round++) randomUpdate(&d, 9501 + round, &why, &shown);
+    expect(surfaceAttached == 1 && staleAsked == askedThen + 1 && d.staleAgreed == 1 && d.stale == 0,
+           "lazy direct: attached again, asked again", staleAsked - askedThen, d.stale);
+  }
+  xenos_display_end(&d);
+
+  /* 2. XenosGPU refuses (b04, b05): every update keeps the framebuffer current, as without directLazy */
+  lazyDirectStart(&d);
+  agreeStale = 0;
+  for (round = 0; round < rounds; round++) {
+    randomUpdate(&d, 3000 + round, &why, &shown);
+    if (surfaceAttached && !sameAsScreen()) { expect(0, "lazy direct refused: the surface as the framebuffer", (long)round, 0); break; }
+  }
+  expect(d.stale == 0 && d.counts.directGpuOnly == 0 && d.counts.staleRefused == 1 && staleAsked == 1,
+         "lazy direct refused: never stale, asked once", (long)d.counts.directGpuOnly, staleAsked);
+  agreeStale = 1;
+  xenos_display_end(&d);
+
+  /* 3. Failures: a surface read that fails gives the update up (written back, detached); a failed write-back is counted */
+  lazyDirectStart(&d);
+  for (round = 0; round < 30; round++) randomUpdate(&d, 4000 + round, &why, &shown);
+  expect(d.stale == 1, "lazy direct: stale before the failures", d.stale, 0);
+  readFails = 1;
+  for (round = 0; round < 60 && surfaceAttached; round++) randomUpdate(&d, 4100 + round, &why, &shown);
+  readFails = 0;
+  expect(surfaceAttached == 0 && d.counts.surfaceReadFailures >= 1 && d.counts.writeBacks == 1 && d.stale == 0,
+         "lazy direct: a failed read gives up, written back", (long)d.counts.surfaceReadFailures, (long)d.counts.writeBacks);
+  xenos_display_end(&d);
+  lazyDirectStart(&d);
+  for (round = 0; round < 30; round++) randomUpdate(&d, 5000 + round, &why, &shown);
+  writeBackFails = 1;
+  d.limitPixels = 1;
+  randomUpdate(&d, 5100, &why, &shown);
+  writeBackFails = 0;
+  expect(surfaceAttached == 0 && d.counts.writeBackFailures == 1 && d.stale == 1, "lazy direct: a failed write-back counted",
+         (long)d.counts.writeBackFailures, d.stale);
+  xenos_display_end(&d);
+  /* the GPU lost while stale: the update's CPU picture is made from the surface and lands on the written-back framebuffer */
+  clearScreen();
+  xenos_display_init(&d, &hooks, XD_CHECK, 1000000, 100000);
+  d.fromScreen = 1;
+  for (round = 0; round < 60; round++) { randomUpdate(&d, 6000 + round, &why, &shown); checkHash[round] = desktopHash(); }
+  xenos_display_end(&d);
+  lazyDirectStart(&d);
+  for (round = 0; round < 30; round++) randomUpdate(&d, 6000 + round, &why, &shown);
+  directAnswerOnce = XD_GPU_LOST;
+  for (; round < 60 && !d.latched; round++) randomUpdate(&d, 6000 + round, &why, &shown);
+  directAnswerOnce = XD_GPU_OK;
+  expect(d.latched && surfaceAttached == 0 && d.stale == 0 && desktopHash() == checkHash[round - 1],
+         "lazy direct: the GPU lost while stale, the update on the framebuffer", (long)round, d.stale);
+  xenos_display_end(&d);
+}
 
 static int sameAsScreen(void) {
   uint32_t x, y;
@@ -819,7 +1014,7 @@ static void randomUpdate(XenosDisplay *d, uint32_t seed, XenosShownWhy *why, Xen
     const uint32_t had = d->layerCount;
     drawFill(d, (int)rnd((uint32_t)w), (int)rnd((uint32_t)h), 1 + (int)rnd((uint32_t)w), 1 + (int)rnd((uint32_t)h),
              (rnd(4) ? 0xff000000u : 0x80000000u) | rnd(1 << 24), XC_SLOT_QUADS);
-    softwareLast(d, had);
+    if (xenos_display_cpu_needed(d, had)) softwareLast(d, had);   /* as the glue: the CPU draws only when asked to */
   }
   if (rnd(8) == 0) xenos_display_refuse(d, 12);     /* not understood: the CPU picture must go to the surface */
   *shown = xenos_display_flush(d, why);
@@ -931,6 +1126,7 @@ int main(int argc, char **argv) {
   liveScanout();
   lazy();
   direct(argc > 2 ? (unsigned)atoi(argv[2]) : 600);
+  lazyDirect(argc > 2 ? (unsigned)atoi(argv[2]) : 600);
   printf("test-display: %s (%u checks, %u failures)\n", failures ? "FAIL" : "PASS", checks, failures);
   return failures != 0;
 }

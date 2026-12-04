@@ -405,7 +405,7 @@ static void lazyCpu(void) {
 }
 
 static int prepare(void) {
-  static const XenosDisplayHooks hooks = {NULL, queryHook, gpuHook, screenHook, directHook};
+  static const XenosDisplayHooks hooks = {NULL, queryHook, gpuHook, screenHook, directHook, NULL, NULL};   /* directLazy off: no surface read or write-back yet */
 #ifdef XENOS_GLD_WINDOWSERVER
   if (ready) return ready == 1;
   ready = 2;
