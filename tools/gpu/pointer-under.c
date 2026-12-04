@@ -14,10 +14,13 @@
  * hold (b07's fix, 2026-12-04): every write into the framebuffer is done as the fixed GLD does it: XenosGPU asked to hold the
  * pointer out of the area (xenos_gpu_exec_pointer_hold: the pointer taken out if near, its saved pixels back), the write, and
  * the release (the pointer drawn again over the new pixels). Then the framebuffer and the surface must equal the block after
- * the move, the pointer must be drawn before the move (over the block) and after it. Also checked before each hold: the saved
- * pixels IOFramebuffer keeps (the last 16 KiB of the shared cursor memory, read only) are the desktop's pixels under the
- * saved rectangle (what this program wrote there). (b06's "guard" took the pointer out from here through the shared cursor
- * memory: that mapping is read-only for this client, SIGBUS at 18:36.)
+ * the move, the pointer must be drawn before the move (over the block) and after it. The saved pixels IOFramebuffer keeps
+ * under its pointer are judged through its own removal: after the move, the framebuffer inside the rectangle the pointer
+ * was drawn in before it (saveRect) is those saved pixels put back, and must be the block. (Until b07-1 this read them at
+ * the last 16 KiB of the shared cursor memory: wrong, the memory is the 236-byte header and 17 image slots of 16 KiB,
+ * exactly its 278,764 bytes; IOFramebuffer keeps them in its own memory, where XenosGPU reads them, 2026-12-04.) (b06's
+ * "guard" took the pointer out from here through the shared cursor memory: that mapping is read-only for this client,
+ * SIGBUS at 18:36.)
  *
  * Trials:
  *   still     the pointer at P for 100 ms; the block (120 x 120 around P) written; 100 ms; the pointer to Q (far); 150 ms
@@ -52,7 +55,7 @@ static uint32_t truth[Region * Region];        /* hold: what the region holds wi
 static XenosRect truthRect;
 static int hold;
 static uint32_t holdRefused, saveChecked, saveWrong, notRedrawn, notDrawnBefore;
-enum { kCursorMemoryBytes = 278764, kCursorSaveBytes = 64 * 64 * 4 };
+enum { kCursorMemoryBytes = 278764 };
 
 static int mapShared(void) {
   io_service_t service = IOServiceGetMatchingService(kIOMasterPortDefault, IOServiceMatching("XenonFramebufferTest"));
@@ -81,23 +84,8 @@ static void plainWrite(const XenosRect *r, const uint32_t *in) {       /* plain 
 }
 /* hold: as the fixed GLD (pointerHook in xenos_gld_display.c): XenosGPU holds the pointer out, the write, the release */
 static void writeFb(const XenosRect *r, const uint32_t *in) {
-  int32_t x, y, w;
   int taken = 0;
-  const volatile uint32_t *save = (const volatile uint32_t *)((const volatile uint8_t *)shmem + kCursorMemoryBytes - kCursorSaveBytes);
   if (!hold) { plainWrite(r, in); return; }
-  {
-    const int32_t minx = shmem->saveRect.minx, maxx = shmem->saveRect.maxx, miny = shmem->saveRect.miny, maxy = shmem->saveRect.maxy;
-    w = maxx - minx;
-    if (shmem->cursorShow == 0 && minx >= truthRect.x && miny >= truthRect.y && maxx <= truthRect.x + truthRect.w &&
-        maxy <= truthRect.y + truthRect.h && w > 0) {
-      uint32_t wrong = 0;
-      for (y = miny; y < maxy; y++)
-        for (x = minx; x < maxx; x++)
-          wrong += (save[(y - miny) * w + (x - minx)] & 0xffffff) != (truth[(y - truthRect.y) * truthRect.w + (x - truthRect.x)] & 0xffffff);
-      saveChecked++;
-      if (wrong) { saveWrong++; printf("    the saved pixels differ from the desktop's in %u of %d\n", (unsigned)wrong, w * (maxy - miny)); }
-    }
-  }
   if (xenos_gpu_exec_pointer_hold(r, &taken) != XD_GPU_OK) {
     holdRefused++;
     plainWrite(r, in);
@@ -142,6 +130,7 @@ static int writeBlock(const XenosRect *block, uint32_t colour) {
 }
 
 static uint32_t totals[2][3];
+static XenosRect drawnAt;                     /* where IOFramebuffer had drawn the pointer before the move (saveRect) */
 
 static int look(const char *when, const XenosRect *block, uint32_t colour, int after) {
   uint32_t i;
@@ -197,9 +186,22 @@ static int trial(int tracking, CGPoint p, CGPoint far, uint32_t number) {
   }
   if (!look("before the move", &block, colour, 0)) return 0;
   if (hold && shmem->cursorShow != 0) { notDrawnBefore++; printf("    the pointer is not drawn before the move (show %d, obscured %d)\n", (int)shmem->cursorShow, (int)shmem->cursorObscured); }
+  drawnAt.x = shmem->saveRect.minx; drawnAt.y = shmem->saveRect.miny;
+  drawnAt.w = shmem->saveRect.maxx - shmem->saveRect.minx; drawnAt.h = shmem->saveRect.maxy - shmem->saveRect.miny;
   CGWarpMouseCursorPosition(far);
   usleep(150000);
   if (!look("after the move", &block, colour, 1)) return 0;
+  if (hold && shmem->cursorShow == 0 && drawnAt.w > 0 && drawnAt.h > 0 && drawnAt.x >= block.x && drawnAt.y >= block.y &&
+      drawnAt.x + drawnAt.w <= block.x + block.w && drawnAt.y + drawnAt.h <= block.y + block.h) {
+    uint32_t wrong = 0;
+    int32_t x, y;
+    for (y = drawnAt.y; y < drawnAt.y + drawnAt.h; y++)
+      for (x = drawnAt.x; x < drawnAt.x + drawnAt.w; x++) wrong += ((fb[y * rowWords + x] ^ colour) & 0xffffff) != 0;
+    saveChecked++;
+    printf("    the saved pixels, put back by IOFramebuffer's removal in (%d, %d) %d x %d: %u of %d unlike the block\n",
+           (int)drawnAt.x, (int)drawnAt.y, (int)drawnAt.w, (int)drawnAt.h, (unsigned)wrong, (int)(drawnAt.w * drawnAt.h));
+    if (wrong) saveWrong++;
+  }
   if (shmem->cursorShow != 0) { notRedrawn++; printf("    the pointer is not drawn after the move (show %d, obscured %d)\n", (int)shmem->cursorShow, (int)shmem->cursorObscured); }
   /* the desktop's pixels back, the pointer far away; the surface the same */
   memcpy(truth, saved, sizeof(uint32_t) * (size_t)(region.w * region.h));
@@ -265,7 +267,7 @@ int main(int argc, char **argv) {
                      c->odd == 0 && c->raced == 0 && c->releaseFailed == 0 && saveChecked >= 10 && saveWrong == 0 &&
                      notRedrawn == 0 && notDrawnBefore == 0;
     printf("pointer-under: hold: %u holds, %u taken, %u drawn again, %u at the next move, %u still hidden, %u not taken, %u odd, "
-           "%u raced, %u release failures; refused %u (last 0x%08x); saved pixels checked %u times, unlike the desktop %u; "
+           "%u raced, %u release failures; refused %u (last 0x%08x); saved pixels checked %u times (through the removal), unlike %u; "
            "not drawn before a move %u, after a move %u\n", (unsigned)c->holds, (unsigned)c->taken, (unsigned)c->drawn,
            (unsigned)c->nextMove, (unsigned)c->stillHidden, (unsigned)c->notTaken, (unsigned)c->odd, (unsigned)c->raced,
            (unsigned)c->releaseFailed, (unsigned)holdRefused, (unsigned)c->lastRefusal, (unsigned)saveChecked, (unsigned)saveWrong,
