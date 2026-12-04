@@ -2,13 +2,25 @@
 
 Plan for a complete Xenos graphics driver on Mac OS X 10.4.11 (Xbox 360 Slim), written 2026-11-25 from `main` at `9f0c40b`. Goal: Quartz Extreme, then OpenGL for applications, with as few reboots as possible.
 
+**Revised 2026-12-04 after an audit of the whole project.** The task list is now `docs/GPU-DRIVER-ROADMAP.md`; it is the authoritative plan. This file keeps the handover rules, the status of every step, the log and the test catalog. The plan as it was before the audit is kept unchanged at `docs/history/gpu-driver-plan-2026-12-04.md` (and in version control at `5c7d777`).
+
+| Document | Content |
+| --- | --- |
+| `GPU-DRIVER-ROADMAP.md` | Every remaining task with prerequisites, files, approach, tests and acceptance criteria; phases, milestones, dependency graph |
+| `GPU-DRIVER-TECHNICAL-AUDIT.md` | What was tried and what came of it, the audit of every step, findings from outside sources |
+| `GPU-DRIVER-ARCHITECTURE.md` | The design as built and the target design |
+| `GPU-DRIVER-TEST-STRATEGY.md` | Test levels, tolerances, scenes, tests for each milestone |
+| `GPU-DRIVER-RISK-REGISTER.md` | Risks with evidence and mitigation |
+| `GPU-DRIVER-PROGRESS-REPORT.md` | State, the next ten tasks, the four levels of "finished" |
+| `GPU-DRIVER-PLAN-CHANGELOG.md` | What the audit changed and why |
+
 The plan is shared: Claude and ChatGPT/Codex take turns on branch `gpu/xenos-driver`, never at the same time. The owner decides whose turn it is.
 
 ## Taking over
 
 1. Fetch `blub3/osx360-drivers`, check out `gpu/xenos-driver`, and merge `main` into it if `main` has moved.
-2. Read the status table and the newest log entry below, then `docs/handoff-gpu.md` (rules and boot stick) and `docs/platform-log.md` (platform state).
-3. Continue at the first step that is not done. A step marked `in progress` was interrupted: its log entry says what is left.
+2. Read `docs/GPU-DRIVER-ROADMAP.md` (the task list), sections 4.2 and 4.3 of `docs/GPU-DRIVER-TECHNICAL-AUDIT.md` (what was tried and what must not be repeated), the status tables and the newest log entry below, then `docs/handoff-gpu.md` (rules and boot stick) and `docs/platform-log.md` (platform state).
+3. Continue at the first roadmap task that is ready, in the order of "the next ten tasks" in `docs/GPU-DRIVER-PROGRESS-REPORT.md`. A step marked `in progress` was interrupted: its log entry says what is left.
 4. Work on one step at a time. When it is finished or you stop:
    - update its row;
    - add a log entry (newest first) with the hardware result in numbers, or the reason it stopped;
@@ -21,6 +33,7 @@ The plan is shared: Claude and ChatGPT/Codex take turns on branch `gpu/xenos-dri
    - Never write all ones to `RBBM_SOFT_RESET` (`0x00F0`): it hangs the whole console without a panic screen. Reset only blocks whose bits are known.
    - Never add a kernel import that no booting kext already has. No 64-bit division in kernel code (the kernel exports no `__udivdi3`; `kextload -n -t` does not catch it).
    - Merge into `main` only after a passing hardware test and the owner's OK, with a merge commit named "Merge the tested …".
+   - Since the audit: a read of a register never read before is an experiment (one at a time, check `RBBM_INT_STATUS` after it); a result from the host, the model or an emulator is never proof for hardware; every change to composition must still pass in check mode; copy no code from a source whose licence is not established. Details: `docs/GPU-DRIVER-ROADMAP.md`, section 1.
 
 ## Status
 
@@ -36,7 +49,7 @@ States: `open`, `in progress`, `done`, `failed`, `skipped`. "By" is Claude or Ch
 | 0.6 Development loop script `tools/host/gpu-dev.sh` | done | Claude | `663e46a` | Build, import check, install, load, log, unload in about 13 s; `--key`, `--gui-down`, `--strict` tested |
 | 1.1 Load once per boot, present, display handback | done | Claude | `c89ef99` (code), `d5c1614` | 10 min 21 s without a stall (41,452 frames), Ethernet and audio clean while loaded, clean unload, second load declines |
 | 1.2 Debug client, fence page, GPU interrupt | done (1.2a) | Claude | `d59841c`, `c92e50c` | Debug client, 105/105 fences by polling, 60 Hz VBlank bit, clean unload |
-| 1.2b GPU interrupt routing | deferred | | | Research topic: interrupt target register unknown, experiments can freeze the console; polling fences suffice for now |
+| 1.2b GPU interrupt routing | deferred; continues as E-04 and C-04 | | | Research topic: interrupt target register unknown, experiments can freeze the console; polling fences suffice for now |
 | 1.3 GPU memory manager | done | Claude | `964c708` | `mem test` 0 failures, `mem exhaust` PASS, leak freed on exit, counters back at start; presenting, fences, Ethernet and audio clean |
 | 1.4 Command submission with address check | done | Claude | `5830d3d`, `05dbd9c`, this commit | Clear, triangle, texture, scissor 40/40 back to back (texture cache invalidate); 17/17 refusals with reasons; 3 processes × 200 all tests in order; 1.3 regressions, Ethernet, presenting clean |
 | 1.4b Test window (`XenosTestBench`) | done | Claude | `e0bc1b0`, `ee04709`, `a377864`, `cacb4c0`, this commit | Test library app: every 2D and 3D test with an explanation, run or rerun any of them, history of past runs with their pictures |
@@ -47,28 +60,79 @@ States: `open`, `in progress`, `done`, `failed`, `skipped`. "By" is Claude or Ch
 | 2.3 Host tools: PM4 decoder, shader tools, replay | done | Claude | this commit | `pm4-decode.py`, `xenos-shader.py` (assembler, disassembler, extract) and `xenos_capture` (files, relocation) pass their host tests; capture and replay on the Xbox 78 of 78 and 24 of 24 at other addresses. Marked done by the owner ("Yes, mark done", 2026-11-30). |
 | 2.4 EDRAM manager, 1080p with depth | done | Claude | this commit | 1080p with depth in two bands, about 4 ms, every pixel equal to the rectangles; 881 band runs and 0 failures since the boot after one GPU hang (100 x 90, a resolve not in blocks of 8 x 8, likely cause, rounded since); marked done by the owner ("Yes, mark done", 2026-11-30) |
 | 2.5 2D operations | done | Claude | this commit | Fill, copy (overlapping, in pieces), straight and premultiplied blending, sources in ARGB, BGRA, 565 and 1555 pass on the Xbox (7,115 operations in the random, whole-surface and format runs; opaque exact, blending at most 1 off); Copy, Overlapping copy and Copy in tiles in the app, confirmed by the owner; fill, blending and formats are in the test tool only; marked done by the owner ("Yes, mark done", 2026-11-30). Out of scope: 32 to 16 bit, the alpha bit of 1555 |
-| 3.1 Copy and fill plug-in on `libxenos` | open | | | |
-| 3.2 2D pass: pixel-exact and faster than software | open | | | |
+| 3.1 Copy and fill plug-in on `libxenos` | skipped | | | Obsolete: measured on 2026-11-30 (a window move takes 24 ms, 22 ms of it WindowServer's own CPU time); removed by the audit of 2026-12-04. The null plug-in of 4.2d stays, as a Quartz Extreme condition |
+| 3.2 2D pass: pixel-exact and faster than software | skipped | | | Obsolete, as 3.1 |
 | 4.1 GLD interface (logging GLD) | done | Claude | | 4.1a and 4.1b pass: the logging GLD (`XenosGLD/`) in a test program on the Xbox, through `GL_RESOURCES` and through an accelerator published by the hand-loaded kext `XenosAccel`, 21 of 21 runs each with pictures equal to Apple's renderer (4.1b marked done by the owner, 2026-11-30); 4.1c: WindowServer loads it at a transition request (A3, A4 pass, the screen confirmed normal by the owner); marked done by the owner ("Yes, plan 4.2", 2026-11-30) |
-| 4.2 Hybrid GLD, Quartz Extreme switch | open (planned) | Claude | | parts 4.2a to 4.2e below; 4.2a and 4.2b pass (a GL context in WindowServer, the screen confirmed normal by the owner); the 8 MiB framebuffer is the next obstacle |
-| 4.3 Compositor operations on the GPU | open (G1 done, with two limits changed by the owner; G2 done (g2a to g2d, with a stand-in attach), G3: "GPU alone" (owner), r1 passed, r2 read, r3a and r3b done, r3c passed (after two fixes: alpha test at 8 bits; samples off texel edges, the owner's choice), r3d passed (after recording "fragment program on"), g3-1 done, g3-2 passed (the CPU path is slow: 44,000 to 267,000 pixels per second), g3a passed (second try; the owner: "Yes, normal"), g3b passed on the Xbox with 20 accepted updates, 15 GPU comparisons, and the owner's visual confirmation. g3c passed on the Xbox with 15 GPU presentations, five CPU fallbacks, and the owner's visual confirmation. g3d passed on the Xbox after 303 seconds of desktop use, with the owner's usability and visual confirmation. G4a passed on the Xbox. Tile-order readback took 424.586 ms at 1080p, down from 506.755 ms. G4b passed all three sizes on the Xbox and the owner confirmed the desktop looked normal. Cached tile readback including invalidation was 6.346 ms at 800 × 600 and 27.889 ms at 1080p. Both 800 × 600 guard reads were clean, leaving the earlier failure unexplained. G4c passed on the Xbox with one VBlank flip, desktop restoration after 3.00 s, and the owner's visual confirmation. G4d passed on the Xbox with seven completed fences, one VBlank flip, and the owner's visual confirmation. G4e passed on the Xbox with one live WindowServer VBlank flip, five exact RGB captures, desktop restoration and the owner's visual confirmation. G4f passed on the Xbox with two live WindowServer repaints in one VBlank flip, five exact RGB captures and the owner's visual confirmation. G4g passed on the Xbox with two live WindowServer VBlank flips in one session, two desktop restorations, ten exact RGB captures and the owner's visual confirmation. Lazy CPU path (show mode) built and tested on the G5; h2 passed on the Xbox judged on RGB (the owner's choice; the alpha byte is the GPU model's, not GL's): no CPU work for GPU-shown updates, the GPU path 2.1 to 3.3 ms + 0.32 to 0.71 ms per 1,000 pixels. h4 (g3d with the lazy path and a 16,000-pixel cap) passed (the owner: usable and normal); the larger cap carried almost nothing more (22.9% of updates fit; most are about 212,000 pixels), so the GPU path's copy in and read back are the next lever. h5 and h6 done on the G5 (cached readback for WindowServer's client, opt-in; cached-target GPU path; slow-CPU latch); h7 passed on the Xbox (the GPU path 4.7 ms + 0.06 to 0.12 ms per 1,000 pixels with the cached target; 262,144 pixels in about 20 ms); h8b (near-whole positions for fills and nearest copies) built and tested, (A) one GPU wait per update and (B) slow regions built, C1 (256 layers) built, C2 (stretched copies on the GPU) planned, c2a built and tested on the G5, c2b failed (the GPU's bilinear filter has 6-bit weights: linear pixels up to 7 off GLRendererFloat; nearest exact); the owner chose nearest only: linear stretched copies stay on the CPU path (built and tested on the G5); c2c (a) passed, (b) failed (one GPU-drawn stretched layer, shrinking by 2.75, sampled at least 0.11 texel further along than GL: 88 pixels took the next texel); diagnosis: the shrinking, not GL's clipping; the owner chose non-shrinking only: shrinking stretched copies refused (built and tested on the G5); c2c again passed (23 GPU-shown updates with 28 nearest, non-shrinking stretched layers, red, green and blue within their limits); c2d passed (the owner: usable and normal; 45 of 55 taken updates shown by the GPU, h9: 28; no stretched layer reached the GPU, the desktop's are linear), C3 (linear stretched copies through a pixel-shader filter): c3a built and tested on the G5 and this computer (encoder, filter shaders, model; off by default), c3b first run stopped at the single drawing on the model criterion (54 of 3,072 pixels 1 off `xenos_2d_filtered`, all at exact halves); the owner allowed ties; c3b second run FAILED (a) in four of 39 cases (3 x 3 worst 5, 1/2.75 x 1/2 worst 34; every other case within GL, no hang): the quad's bottom or right edge lands 1/16 pixel short where its clip-space position is not exact in float (the GPU cuts positions to 1/16 pixel); with that edge 1/16 short the model matches; fixed in `libxenos` (the viewport a power of two, so every quad position is exact; the owner's "(i) Fix, then rerun"), c3b third run: (a) PASSED (every case within GL, the four from before included; no hang), (b) FAILED (73 opaque pixels 1 off the model up to 0.0065 from a half; blended pixels up to 2 off it: the blend unit's rounding is not modelled, as already for nearest); **c3b PASSED as the owner judged it (on GL and nearest; (b) written down)**; c3c prepared (linear stretched copies in compose behind the pretend build's `XENOS_SHADER_FILTER=1`, alpha-tested ones from premultiplied texels with blending included, the owner's choice); c3c run: (a) and (b) passed, (c) FAILED on 2 pixels 2 off where the probe's limit said 1 (127 updates shown by the GPU, 49 of them with 74 linear stretched layers; no hang): the probe gave the pixels an unblended stretched layer's limit through its one-pixel margin, though that layer does not cover them; the owner chose to fix the probe's rule (the larger limit in a layer's margin); **c3c PASSED** (second run: all three parts; with the filter shader 127 updates shown by the GPU, 49 of them with 74 linear stretched layers, red, green and blue within their limits, no hang); c3d failed (WindowServer with the filter on: the desktop clean, 72 updates GPU-shown, 5 with stretched layers; but the scene's step 1 missed the window frame, which WindowServer did not draw in that update; not the filter; owner to choose), h9 passed (the owner: usable and normal; 39 of 1,104 updates taken, 28 by the GPU; stretched copies and more than 64 layers still on the CPU); and h8b-2 passed (the owner: usable and normal; the Dock now on the GPU, slowly; the menu bar still on the CPU path, so the latch fired after update 5); h8 (WindowServer, cap 262,144, cached, slow-CPU latch) failed its log check: the Dock's tiles are a few hundredths off whole pixels, the CPU path took 312.6 ms, the latch fired after the second update and the GPU showed nothing. Blocks G1 to G4 below and takes over 4.2e) | Claude | | |
-| 4.4 IOAccelSurface for app GL windows | open (first part, WindowServer's own surface, planned: s1 to s4 below, s1 to s4b pass, the screen confirmed normal by the owner; 4.2e planned, stopped at e1 (no texture rectangles in the stock renderer; the second one is exact but takes 9 s or more per screen); moved before d5 and 4.2e) | Claude | | |
-| 4.5 Quartz Extreme pass (milestone 7) | open | | | |
-| 5.1 Fixed-function shaders | open | | | |
-| 5.2 Vertex data | open | | | |
-| 5.3 Textures and framebuffer objects | open | | | |
-| 5.4 Raster state, queries, readback | open | | | |
-| 5.5 ARB programs, GLSL | open | | | |
-| 5.6 Software fallback per draw call | open | | | |
-| 5.7 Conformance, multiple contexts, Core Image | open | | | |
-| 6.1 `XenosGPU` in the mkext, plists in the repository | open | | | |
-| 6.2 Desktop smoke test (milestone 8) | open | | | |
-| 6.3 Merge into `main` | open | | | |
+| 4.2 Hybrid GLD, Quartz Extreme switch | closed by the audit of 2026-12-04: a dead end as a design (neither of Apple's software renderers can serve the compositor); its conditions continue in B-08. Before: open (planned) | Claude | | parts 4.2a to 4.2e below; 4.2a and 4.2b pass (a GL context in WindowServer, the screen confirmed normal by the owner); the 8 MiB framebuffer is the next obstacle |
+| 4.3 Compositor operations on the GPU | open; continues as A-01 (this path frozen as check mode) and B-03 to B-06 (direct composition) since the audit of 2026-12-04 (G1 done, with two limits changed by the owner; G2 done (g2a to g2d, with a stand-in attach), G3: "GPU alone" (owner), r1 passed, r2 read, r3a and r3b done, r3c passed (after two fixes: alpha test at 8 bits; samples off texel edges, the owner's choice), r3d passed (after recording "fragment program on"), g3-1 done, g3-2 passed (the CPU path is slow: 44,000 to 267,000 pixels per second), g3a passed (second try; the owner: "Yes, normal"), g3b passed on the Xbox with 20 accepted updates, 15 GPU comparisons, and the owner's visual confirmation. g3c passed on the Xbox with 15 GPU presentations, five CPU fallbacks, and the owner's visual confirmation. g3d passed on the Xbox after 303 seconds of desktop use, with the owner's usability and visual confirmation. G4a passed on the Xbox. Tile-order readback took 424.586 ms at 1080p, down from 506.755 ms. G4b passed all three sizes on the Xbox and the owner confirmed the desktop looked normal. Cached tile readback including invalidation was 6.346 ms at 800 × 600 and 27.889 ms at 1080p. Both 800 × 600 guard reads were clean, leaving the earlier failure unexplained. G4c passed on the Xbox with one VBlank flip, desktop restoration after 3.00 s, and the owner's visual confirmation. G4d passed on the Xbox with seven completed fences, one VBlank flip, and the owner's visual confirmation. G4e passed on the Xbox with one live WindowServer VBlank flip, five exact RGB captures, desktop restoration and the owner's visual confirmation. G4f passed on the Xbox with two live WindowServer repaints in one VBlank flip, five exact RGB captures and the owner's visual confirmation. G4g passed on the Xbox with two live WindowServer VBlank flips in one session, two desktop restorations, ten exact RGB captures and the owner's visual confirmation. Lazy CPU path (show mode) built and tested on the G5; h2 passed on the Xbox judged on RGB (the owner's choice; the alpha byte is the GPU model's, not GL's): no CPU work for GPU-shown updates, the GPU path 2.1 to 3.3 ms + 0.32 to 0.71 ms per 1,000 pixels. h4 (g3d with the lazy path and a 16,000-pixel cap) passed (the owner: usable and normal); the larger cap carried almost nothing more (22.9% of updates fit; most are about 212,000 pixels), so the GPU path's copy in and read back are the next lever. h5 and h6 done on the G5 (cached readback for WindowServer's client, opt-in; cached-target GPU path; slow-CPU latch); h7 passed on the Xbox (the GPU path 4.7 ms + 0.06 to 0.12 ms per 1,000 pixels with the cached target; 262,144 pixels in about 20 ms); h8b (near-whole positions for fills and nearest copies) built and tested, (A) one GPU wait per update and (B) slow regions built, C1 (256 layers) built, C2 (stretched copies on the GPU) planned, c2a built and tested on the G5, c2b failed (the GPU's bilinear filter has 6-bit weights: linear pixels up to 7 off GLRendererFloat; nearest exact); the owner chose nearest only: linear stretched copies stay on the CPU path (built and tested on the G5); c2c (a) passed, (b) failed (one GPU-drawn stretched layer, shrinking by 2.75, sampled at least 0.11 texel further along than GL: 88 pixels took the next texel); diagnosis: the shrinking, not GL's clipping; the owner chose non-shrinking only: shrinking stretched copies refused (built and tested on the G5); c2c again passed (23 GPU-shown updates with 28 nearest, non-shrinking stretched layers, red, green and blue within their limits); c2d passed (the owner: usable and normal; 45 of 55 taken updates shown by the GPU, h9: 28; no stretched layer reached the GPU, the desktop's are linear), C3 (linear stretched copies through a pixel-shader filter): c3a built and tested on the G5 and this computer (encoder, filter shaders, model; off by default), c3b first run stopped at the single drawing on the model criterion (54 of 3,072 pixels 1 off `xenos_2d_filtered`, all at exact halves); the owner allowed ties; c3b second run FAILED (a) in four of 39 cases (3 x 3 worst 5, 1/2.75 x 1/2 worst 34; every other case within GL, no hang): the quad's bottom or right edge lands 1/16 pixel short where its clip-space position is not exact in float (the GPU cuts positions to 1/16 pixel); with that edge 1/16 short the model matches; fixed in `libxenos` (the viewport a power of two, so every quad position is exact; the owner's "(i) Fix, then rerun"), c3b third run: (a) PASSED (every case within GL, the four from before included; no hang), (b) FAILED (73 opaque pixels 1 off the model up to 0.0065 from a half; blended pixels up to 2 off it: the blend unit's rounding is not modelled, as already for nearest); **c3b PASSED as the owner judged it (on GL and nearest; (b) written down)**; c3c prepared (linear stretched copies in compose behind the pretend build's `XENOS_SHADER_FILTER=1`, alpha-tested ones from premultiplied texels with blending included, the owner's choice); c3c run: (a) and (b) passed, (c) FAILED on 2 pixels 2 off where the probe's limit said 1 (127 updates shown by the GPU, 49 of them with 74 linear stretched layers; no hang): the probe gave the pixels an unblended stretched layer's limit through its one-pixel margin, though that layer does not cover them; the owner chose to fix the probe's rule (the larger limit in a layer's margin); **c3c PASSED** (second run: all three parts; with the filter shader 127 updates shown by the GPU, 49 of them with 74 linear stretched layers, red, green and blue within their limits, no hang); c3d failed (WindowServer with the filter on: the desktop clean, 72 updates GPU-shown, 5 with stretched layers; but the scene's step 1 missed the window frame, which WindowServer did not draw in that update; not the filter; owner to choose), h9 passed (the owner: usable and normal; 39 of 1,104 updates taken, 28 by the GPU; stretched copies and more than 64 layers still on the CPU); and h8b-2 passed (the owner: usable and normal; the Dock now on the GPU, slowly; the menu bar still on the CPU path, so the latch fired after update 5); h8 (WindowServer, cap 262,144, cached, slow-CPU latch) failed its log check: the Dock's tiles are a few hundredths off whole pixels, the CPU path took 312.6 ms, the latch fired after the second update and the GPU showed nothing. Blocks G1 to G4 below and takes over 4.2e) | Claude | | |
+| 4.4 IOAccelSurface for app GL windows | open; applications' surfaces continue as G-02 (first part, WindowServer's own surface, planned: s1 to s4 below, s1 to s4b pass, the screen confirmed normal by the owner; 4.2e planned, stopped at e1 (no texture rectangles in the stock renderer; the second one is exact but takes 9 s or more per screen); moved before d5 and 4.2e) | Claude | | |
+| 4.5 Quartz Extreme pass (milestone 7) | open; replaced by A-02 (criteria) and B-10 (run) | | | |
+| 5.1 Fixed-function shaders | open; replaced by G-04 (fragment side); G-10, optional (vertex side) | | | |
+| 5.2 Vertex data | open; replaced by G-03 | | | |
+| 5.3 Textures and framebuffer objects | open; replaced by G-05 and G-08 | | | |
+| 5.4 Raster state, queries, readback | open; replaced by G-03 and G-06 | | | |
+| 5.5 ARB programs, GLSL | open; replaced by G-09 | | | |
+| 5.6 Software fallback per draw call | open; replaced by G-07 (per context or render target, not per draw) | | | |
+| 5.7 Conformance, multiple contexts, Core Image | open; replaced by G-11 | | | |
+| 6.1 `XenosGPU` in the mkext, plists in the repository | open; replaced by C-05 | | | |
+| 6.2 Desktop smoke test (milestone 8) | open; replaced by C-06 and C-08 | | | |
+| 6.3 Merge into `main` | open; replaced by C-08 | | | |
+
+### Roadmap tasks (from 2026-12-04)
+
+The tasks of `docs/GPU-DRIVER-ROADMAP.md`. Update a row exactly as the rows above: state, who, commit, result in numbers.
+
+| Task | State | By | Commit | Result |
+| --- | --- | --- | --- | --- |
+| D-01 Tolerance policy for composition | open (owner) | | | |
+| D-02 Adopt direct composition | open (owner) | | | |
+| D-03 Close C3 and the failed run c3d | open (owner) | | | |
+| E-01 Cursor: hardware block, and how the cursor is drawn today | open | | | |
+| E-02 Upload speed | open | | | |
+| E-03 Frame cost of direct composition | open | | | |
+| E-04 GPU interrupt (at most 2 reboots) | open | | | |
+| E-05 Second-start stall (at most 3 reboots) | open | | | |
+| E-06 Memory export (optional, after B-10) | open | | | |
+| A-01 Freeze check mode | open | | | |
+| A-02 Acceptance scenes and targets | open | | | |
+| B-01 Kernel: screen surface interface | open | | | |
+| B-02 Cursor in composite mode | open | | | |
+| B-03 GLD: compose into the screen surface | open | | | |
+| B-04 GLD: every compositor operation on the GPU | open | | | |
+| B-05 GLD: unknown drawings as uploaded layers | open | | | |
+| B-06 Texture cache | open | | | |
+| B-07 Mode handover | open | | | |
+| B-08 Quartz Extreme gate set as one configuration | open | | | |
+| B-09 Frame pacing | open | | | |
+| B-10 Milestone 7: level 1 acceptance | open | | | |
+| C-01 GPU loss in composite mode | open | | | |
+| C-02 Display modes in composite mode | open | | | |
+| C-03 Submission throughput | open | | | |
+| C-04 Waits by interrupt (only if E-04 succeeds) | open | | | |
+| C-05 Boot integration | open | | | |
+| C-06 Endurance: six threads and memory pressure | open | | | |
+| C-07 Test bench groups | open | | | |
+| C-08 Milestone 8: level 2 acceptance and merge | open | | | |
+| G-01 Interface spike: what an application context needs from the GLD | open | | | |
+| G-02 Application surfaces | open | | | |
+| G-03 Rasterization core | open | | | |
+| G-04 Fragment pipeline as generated shaders | open | | | |
+| G-05 Textures | open | | | |
+| G-06 Pixel paths | open | | | |
+| G-07 Fallback policy | open | | | |
+| G-08 Framebuffer objects and off-screen buffers | open | | | |
+| G-09 Fragment programs | open | | | |
+| G-10 Vertex processing on the GPU (optional) | open | | | |
+| G-11 Milestone 9: level 3 acceptance | open | | | |
+| P-01 Endurance qualification | open | | | |
+| P-02 Performance tuning | open | | | |
+| P-03 Milestone 10: release | open | | | |
 
 ## Log
 
 Newest first.
 
+- 2026-12-04, Claude. **Audit of the whole GPU project; the roadmap is revised. No hardware run, no source change.** The owner asked for an independent audit of both repositories, the plan, the log, the sources, the tests and outside references, and for a corrected roadmap. **Read:** all branches of `osx360-drivers` (only `gpu/xenos-driver` at `5c7d777` is ahead of `main`; one stash, "gpu trial checkout" on `claude/merge-prep`, kept untouched) and of `openbios`; this plan and its 249 log entries; `XenosGPU` in full; `libxenos`, `XenosGLD`, `XenosAccel`, the test bench and the tools by their interfaces and structure; libxenon (`xe.c`, `edram.c`, `xenos.c`), XeLL (`main.c`), Xenia (`command_processor.cc`, `graphics_system.cc`, `xenos.h`, `register_table.inc`), the Free60 Linux patch (`interrupt.c`, the DRM driver), Linux `r500_reg.h`, VMsvga2's GLD entry list, Apple's `IOAccelSurfaceConnect.h`. Mesa's a2xx driver could not be reached. **Main findings:** (1) The live path of step 4.3 is a round trip (compose on the GPU, read back, write the linear framebuffer, present the whole framebuffer again every 15 ms), so it cannot be faster than software; G4c to G4g already showed the direct path works. The roadmap makes the GPU surface the thing that is shown and keeps the readback path as check mode. (2) The plan never dealt with the cursor, the handover between software and composited display, a texture cache, frame pacing or acceptance scenes; all are tasks now. (3) The ±1 rule against `GLRendererFloat` should become "exact against the hardware model, with a visual tolerance for filtered operations"; that is the owner's decision (D-01). With it C3 is not needed on the live path; the open decision after c3d becomes D-03 (proposal: stop C3, keep the filter off, keep the c3d recording as a scene). (4) Phase 3 is obsolete (measured on 2026-11-30); step 4.2's hybrid is a dead end as a design; step 1.5 is detection and containment, not recovery; step 5.6 (fallback per draw) is restated per context. (5) **A correction of fact:** XeLL's `main.c` calls only `xenos_init` and `console_init`, not libxenon's 3D init, and libxenon's `Xe_pReset` (the `0x8064` and `0x11800` writes) is never called in `xe.c`. So the comment in `XenosGPU_Ring.cpp` and the log entry of 2026-11-25 that say a first session starts from XeLL's libxenon values are wrong: it starts from what the Xbox 360 system software left. libxenon's `edram_init` (EDRAM calibration with a CRC self test) has not been tried here. To be corrected in the source with the next kernel build (E-05). (6) New leads for the GPU interrupt: Xenia's interrupt packet carries a CPU mask, and its VBlank interrupt goes to CPU 2; the Free60 Linux handler silences graphics interrupts by writing 0 to `0x0ED0` and `0x6540`; `r500_reg.h` names the mask bit (`0x6540` bit 0) and the acknowledge bit (`0x6534` bit 4). Emulator and other systems' behaviour, not proof (E-04, at most two reboots). (7) `r500_reg.h` names `D1GRPH_CONTROL` bit 16 as red-blue swap and bits 20 and 21 as tiling, exactly the bits that do and do not hold here, and a cursor block at `0x6400` to `0x6424` that no Xenos source uses; whether the Xenos has it is unknown (E-01). **Written:** `docs/GPU-DRIVER-TECHNICAL-AUDIT.md`, `-ARCHITECTURE.md`, `-ROADMAP.md`, `-TEST-STRATEGY.md`, `-RISK-REGISTER.md`, `-PROGRESS-REPORT.md`, `-PLAN-CHANGELOG.md`; the plan before the audit copied to `docs/history/gpu-driver-plan-2026-12-04.md`; in this file the notice at the top, the handover steps, the states of the replaced steps, the table of roadmap tasks, and the design and phase sections. **Next:** the owner's decisions D-02, D-01, D-03; then E-03 (the frame cost of the direct path against check mode, with the existing test keys), E-01 (cursor) and E-02 (upload speed). If E-03 shows less than a factor of two, stop and review phase B.
 - 2026-12-04, Claude. **c3d failed: one of the five scene captures was wrong (step 1, the window's frame missing); not the filter.** The owner's "Yes, run c3d". A first attempt at 07:40 stopped at once with "VERDICT NOT STARTED: state not as expected" because the screen saver was running; nothing was changed (`gpu-work/c3d-not-started.out`). After the owner dismissed it: the command of the c3d entry below, 07:40:43 to about 07:50, transcript `gpu-work/c3d.out`, logs `gpu-work/c3d`. **VERDICT FAIL ws-scene comparison**, exit 1.
   - **Around it:** WindowServer 1396 with `alonewsfilter`; the display log says "display: shader filter on (C3)". The GPU running throughout (fence 786 to 972); the way back clean (XenosAccel unloaded, plug-in and GLD removed, files verified original, the desktop back: WindowServer 2113). Read afterwards (07:51): the GPU running, the heap 120,768 KiB free with 0 allocations, 9 crash logs as before, no panic log, XenosGPU of h7 still loaded. **The stop skipped the GPU regression tests, Ethernet and audio checks.**
   - **Desktop use (309 s, the owner at the Xbox):** 217 surface attaches, 78 taken, 139 refused (132 a region the CPU path was too slow for before, 7 too many pixels), 0 given up; **72 shown by the GPU**, all through the cached target, 0 wrong (GPU path p95 43.1 ms, max 45.1 ms); 6 slow regions recorded (the Dock 692–1426 x 149–154 at y 926, 177–237 ms of CPU work; a menu 247 x 495, 734 ms; 325 x 328, 652 ms), nothing taken inside them afterwards; **the latch did not fire** (it fired in h8b-2, h9 and c2d). `c2c-log.py`: **5 GPU-shown updates with 5 stretched layers**: all one 16 x 20 texture (73) stretched with linear filtering and blend ONE/ONE_MINUS_SRC_ALPHA into 14-pixel strips — across the screen under the menu bar (update of shape 9), under menus (247 and 325 wide) and in a 105 x 8 strip at the top right; 2 updates with a stretched layer not shown by the GPU (by `c2c-log.py`'s reasons: the alpha test 4 drawings, colour 2). The Dock's icons (alpha-tested) still went to the CPU path for the alpha test. `g3-log.py --g3d-cached 262144`: "as show must leave it".
@@ -2101,6 +2165,8 @@ Newest first.
 
 ## Where the GPU work stands
 
+This section describes the state on 2026-11-25, before the work of this plan. Today's state: `docs/GPU-DRIVER-PROGRESS-REPORT.md`.
+
 What works on hardware (details: `docs/gpu-milestones.md`):
 
 - Command ring, fences, clears, triangles, textures and their filtering, blending, depth, stencil, scissor, render-to-texture, VBlank flips.
@@ -2140,140 +2206,33 @@ The plan below replaces the test selectors with a small, generic kernel driver a
 
 ## Target design
 
-Kernel driver `XenosGPU` (new bundle ID; it replaces XenonCoreGraphics in phase 6). **It starts the GPU once per boot** (decided 2026-11-26): after a session, or after the 3D block reset, a second start in the same boot stalls the GPU's 3D pipeline after about 72 resolves, and only a reboot clears it (step 1.1 log). So `XenosGPU` stays loaded for the whole boot, keeps its kernel interface small and stable, and the development loop runs in user space (debug client, tests, GLD, 2D plug-in), which can be restarted freely. A change to `XenosGPU`'s core costs a reboot.
+Revised 2026-12-04. The full design, with diagrams, is in `docs/GPU-DRIVER-ARCHITECTURE.md`; the text of 2026-11-25 is in `docs/history/gpu-driver-plan-2026-12-04.md`. In short:
 
-- **GPU memory:** a contiguous heap (64–128 MiB; candidate: the 127 MiB at `0x08100000`–`0x0FFFFFFF` that Tiger does not manage, `docs/gpu-memory-map.md`), allocations as handles and owned by a client, mapped cacheable into the client's task with explicit cache flushes, and freed when the client exits. No cache-inhibited user mappings: Tiger's `memcpy` and `bzero` use `dcbz`.
-- **Command submission:** clients build PM4 command buffers in their own GPU memory. The kernel ring holds only `CP_INDIRECT_BUFFER` packets and fence writes. The kernel checks that every address in a buffer belongs to the client. A root-only development mode skips the check.
-- **Fences:** a timestamp written by the GPU into a page mapped read-only into every client, and a wait call that uses the GPU interrupt.
-- **Hang recovery:** a watchdog on ring progress, an error returned to the client, and the display back on the CPU refresh. The 3D pipeline cannot be recovered without a reboot with the resets known so far (step 1.1 log), so the address check that keeps bad command buffers away from the GPU matters more than the recovery.
-- **Display:** scanout address and format, page flip at VBlank, 720p/1080p switching together with XenonFramebufferTest, and handing the display back to XenonPE on unload (`kXenonFuncPlatformStartFB`, which already exists).
-- **IOAccelerator:** the surface client WindowServer uses (`IOAccelSurfaceConnect.h`: create, shape, lock, read, flush), plus a private client for the GLD and the 2D plug-in.
-- **Debug client (root only):** reads and writes registers and GPU memory, so most hardware questions are answered by a program, not a new kext.
-- **SMP:** all state behind one lock or command gate. Interrupts arrive on CPU 0. Test with six CPUs.
+- **Kernel driver `XenosGPU`:** starts the GPU once per boot and stays loaded. GPU memory as handles owned by a client. Commands are written by clients, copied and checked by the kernel against an allowlist, and run in submission order. Fences are polled. A watchdog detects a hang and contains it; the GPU cannot be recovered without a reboot.
+- **Two display modes.** Software mode, as today: Tiger's linear framebuffer is presented by the GPU every 15 ms. Composite mode, new: WindowServer's GLD draws into a tiled screen surface in GPU memory, and the kernel shows it without a readback. Entered by an explicit call of the WindowServer client, left when that client closes.
+- **Cursor in composite mode:** through `IOFramebuffer`'s hardware cursor hooks in `XenonFramebufferTest`, either with the display controller's cursor block (if E-01 finds it) or drawn by `XenosGPU` in its present pass.
+- **GLD:** on Apple's `GLDriver` with the dispatch slots intercepted, as built. In composite mode every compositor operation runs on the GPU; a drawing that is not understood is drawn by the CPU for its own rectangle and placed by the GPU. The readback path of step 4.3 stays as check mode, the referee for correctness.
+- **Texture cache:** GPU copies of WindowServer's textures, updated by changed rows, evicted by age under a budget.
+- **Quartz Extreme conditions:** as measured in `docs/gpu-tiger-gl-stack.md`, switched on and off together by one script.
+- **OpenGL for applications:** rasterization on the GPU from the transformed vertices GLEngine delivers; pixel shaders generated from the texture environment; a surface for each GL window that the compositor uses as a texture. Fragment programs later.
 
-User space:
+What was planned on 2026-11-25 and built differently: mappings are uncached (cached only for the read-only readback target); words are copied into the ring (no indirect buffers); fences are polled (no interrupt); hangs are contained, not recovered.
 
-- `libxenos`: GPU memory, a PM4 command builder, state blocks, loading shader binaries, fences, an EDRAM manager. The tests, the GLD and the 2D plug-in all use it.
-- **GLD bundle:** starts as a wrapper around Apple's software renderer (`GLDriver.bundle`; `gpu/lab/gpu-compositor-retry` already forwards every call to it) and takes over operations one at a time.
-- **2D plug-in:** the WindowServer copy and fill plug-in, rebuilt on `libxenos`.
+## Phases
 
-Host tools (`tools/gpu/`):
+Phases 0 to 2 are done; their steps are in the status table and the log, their original text in the history file. Phase 3 was dropped after measuring. Phases 4 to 6 are replaced by the roadmap's phases:
 
-- a PM4 decoder built from the register headers already in the tree (`a2xx.xml.h`, `adreno_pm4.xml.h`);
-- a shader assembler and disassembler built on `instr-a2xx.h`;
-- a record-and-replay format for command streams captured on Tiger.
+| Phase | Content | Ends with |
+| --- | --- | --- |
+| D | Three decisions of the owner | answered |
+| E | Bounded experiments: cursor, upload speed, frame cost; beside them interrupt, second start, memory export | E-01 to E-03 done |
+| A | Freeze the step 4.3 path as check mode; acceptance scenes | tag |
+| B | Direct composition and Quartz Extreme | milestone 7, level 1: a hand-loaded preview |
+| C | Robustness and boot integration | milestone 8, level 2: in the mkext, merged into `main` |
+| G | OpenGL for applications | milestone 9, level 3 |
+| P | Production quality | milestone 10, level 4 |
 
-## Phase 0: check the unknowns, build the development boot
-
-All checks are R0 over SSH unless marked.
-
-1. **Tiger's GL stack:**
-   - List the GLDs installed on the Xbox; the ATI R300 GLD is a reference for a similar GPU.
-   - List the exports of GLEngine and the GLDs.
-   - Find what WindowServer checks before enabling Quartz Extreme: accelerated flag, video memory size, texture rectangle, `AccelCaps`.
-
-   Result: a short requirements note.
-2. **Restart WindowServer without rebooting.** Find a reliable way over SSH, for example `killall loginwindow`, or keeping the GUI down through the console line in `/etc/ttys`. Check that WindowServer reads `IOGLBundleName`, `IOCFPlugInTypes` and `IOAccelTypes` again when it starts. Time one restart.
-3. **Runtime loading:**
-   - Load a probe kext that matches the Xenos PCI device while WindowServer runs.
-   - Unload it with the GUI down.
-   - Allocate 64 MiB of physically contiguous memory after a long uptime.
-
-   If the allocation fails, OpenBIOS reserves the heap instead (that is then part of the boot change in step 5).
-4. **Panic and hang path:**
-   - Find in the 10.4.11 kernel which platform call a panic ends in. XenonPE overrides no halt or restart function today.
-   - Plan a way to keep the panic text: on screen instead of the grey panic screen, or sent over Ethernet. A RAM area kept across a reboot probably does not survive the Aurora dashboard, and every reboot needs the owner to start XeLL anyway.
-   - Find the Xenos interrupt line. Free60 Linux and the interrupt controller in `XenonPlatform/src/Interrupts` are the sources.
-5. **Development boot profile `gpudev` (R4, once).** The `main6` kexts without XenonCoreGraphics, plus the platform changes from steps 3 and 4: the `XenonPE::savePanicInfo` panic-text hook and the routing of GPU vector `0x58` (`docs/gpu-panic-and-interrupts.md`). Step 0.3 found the heap in RAM Tiger does not manage; the firmware should mark it reserved in the device tree, so it is not claimed by anything else. The desktop then runs on XenonPE's CPU refresh until `XenosGPU` is loaded. `main6` stays the stick default until `gpudev` passes the usual checks (SSH, desktop, Ethernet, audio).
-6. **Development loop:**
-   - sync the source to the G5 and build there;
-   - copy the kext to the Xbox and load it;
-   - run the tests;
-   - collect `system.log`.
-
-   One script, `tools/host/gpu-dev.sh`, does all of it, including the import check against the booting kexts (the import rule applies from the first build, so phase 6 has no surprises).
-
-## Phase 1: kernel core (`XenosGPU` once per boot; its user-space clients without reboot)
-
-1. Load once per boot: take the GPU from XenonPE, bring the ring up with the checked reset from 0.0.5d46, present the desktop with the GPU (stop XenonPE's CPU refresh with `PlatformStopFB`), and give the display back on unload (`PlatformStartFB`). A second load in the same boot declines and keeps the CPU refresh. Pass: one session of at least 10 minutes with no stall, a clean `say` while `XenosGPU` is loaded (on `gpudev` the CPU refresh makes audio glitchy), a clean unload, and a second load that declines. (The first pass criterion, 20 load and unload cycles, is not reachable; see the log.)
-2. Debug client, fence page and the GPU interrupt, in two parts.
-   - **1.2a:** root-only debug client (register reads, writes to the interrupt registers only), fence page mapped into the client, fences by polling, the VBlank status bit. Pass: fences complete, and the VBlank bit toggles at 60 Hz.
-   - **1.2b:** find which register targets the GPU interrupt at a CPU thread and which source holds it asserted, acknowledge it, then route it to thread 0. Pass: a fence wait by interrupt.
-3. GPU memory manager. Pass: allocate, map, free and exit with memory still held, without leaks (heap counters back at their start values).
-4. Command submission with the address check, and the FIFO queue across clients. Pass: the existing clear, triangle and texture tests as user programs, run from several processes at once, fences in order.
-   - **1.4b, test window (`XenosTestBench`, owner's request):** a Tiger Cocoa app, the library of all 2D and 3D tests. The owner can watch them run, pick any of them again later, and learn from each one what it checks and why.
-     - **Window:**
-       - On the left, the test library, grouped into 2D and 3D, then by topic (clears, triangles, textures, blending, depth and so on). Each test shows its last result (pass, fail or never run) and the date.
-       - In the middle, the picture the GPU is drawing, live while a test runs. Next to it, the reference picture and, on a failure, a difference picture that marks the wrong pixels.
-       - On the right, the explanation: a few sentences on what the GPU does in this test, why a driver needs it (which part of the desktop, Quartz Extreme or OpenGL depends on it), and what a typical failure looks like. Below it, the current step, timings and the fence sequence.
-       - Buttons: run the selected test, run a whole group, run everything. A history list shows the test's previous runs; selecting one shows its saved picture, result and the driver version it ran on, so an old picture can be compared with today's.
-     - **Tests and explanations:** each test is one entry with its name, group, explanation text, reference PNG and run function. New tests from later steps (2.2, 2.5, phase 4 and 5) appear in the library automatically. The explanation is written together with the test, in plain language. That is a small extra cost per test and also helps whoever takes over.
-     - **Rendering:** the app allocates a render target in the GPU heap through client type 1 (step 1.3), maps it, submits the test's commands, waits for the fence, and copies the target into the window several times a second. Start with 512 × 512 at 32 bits per pixel, about 1 MiB per copy, uncached.
-     - **Results:** every run is kept in `~/Library/Application Support/XenosTestBench/` as a PNG and a small plist: test, date, result, timings, and the `XenosGPU` and app versions. The host can fetch the folder and compare the PNGs pixel by pixel with their references. A test passes only when its picture matches, not only when no error is reported.
-     - User space only: change and restart it without a reboot. Build it on the G5 with the 10.4 SDK, like `xenos-gpu`. Cocoa on Tiger has everything needed (split view, outline view, image view, text view); no Cocoa bindings, no newer APIs.
-     - **Effort:** the window and the history are a few days of work on top of 1.4's tests; the explanations are a few sentences per test. Build it in two parts: first the library, live picture, PNG and explanation for the clear, triangle and texture tests, then the history, the comparison view and "run everything".
-     - **Pass:** the clear, triangle and texture tests are in the library with their explanations, run and rerun from the window, and the owner confirms what they see. Their saved PNGs match the references, a previous run can be selected and shows its picture, and the desktop and audio stay clean while it runs.
-     - Tests with nothing to show (memory, fences, errors) stay in the log and `xenos-gpu`.
-     - **All of ChatGPT's drawing tests are in the library:** 33 to start with, with their sources and the step each one arrives in, in the [test catalog](#xenostestbench-test-catalog).
-5. Hang recovery. Pass: a deliberately bad command buffer is rejected by the address check; a stall is detected, the client gets an error, and the desktop keeps running on the CPU refresh. Recovering the GPU itself needs a reboot until a working reset is found (side topic: study XeLL's GPU and EDRAM initialization in its source, without trial runs).
-6. Display: check whether the display controller can scan out a linear surface (debug client, no rebuild).
-   - If it can, the desktop needs no copy at all.
-   - If not, copy only the changed areas instead of the whole screen every 15 ms.
-
-   Then page flips at VBlank and 720p/1080p switching. Pass: lower CPU and GPU load on an idle desktop, both modes work.
-
-## Phase 2: user-space library and tests (R0)
-
-1. `libxenos`.
-2. Port every earlier GPU milestone to a user-space test: clears, triangles, textures, filtering, blending, depth, stencil, scissor, render-to-texture, flips. All of them in one regression run of a few minutes, instead of one cold boot each. Every visual test is added to the test library from 1.4b, with its explanation and reference PNG, and runs there; the [test catalog](#xenostestbench-test-catalog) lists them with ChatGPT's sources.
-3. Host tools: PM4 decoder, shader assembler and disassembler, capture and replay.
-4. EDRAM manager: full-screen 1080p render targets with depth, through tiling (10 MiB EDRAM; 1080p colour alone is about 8 MiB).
-5. 2D operations: fill, copy, blit with format conversion, alpha compositing. These also run as visual tests in the test window (1.4b).
-
-## Phase 3: 2D acceleration in WindowServer (R1)
-
-1. Rebuild the copy and fill plug-in on `libxenos`. Copies and fills run entirely on the GPU in the framebuffer: no 32 × 32 tiles, no CPU copy of the result. Implement every plug-in slot (the beam-position slot crashed WindowServer before). Set `IOCFPlugInTypes` from the driver at runtime.
-2. Pass: window moves and fills match the software result pixel for pixel, and are faster than software. Measure it.
-
-This gives a faster desktop even before Quartz Extreme, and is the fallback if phase 4 takes long.
-
-## Phase 4: Quartz Extreme (R0 for test programs, R1 for WindowServer; milestone 7)
-
-1. **GLD interface.** A logging GLD forwards every call to the software renderer and logs it, with its arguments, first in test programs and then in WindowServer. Compare with the installed ATI GLD. Result: a header with the GLD calls and structures WindowServer actually uses.
-2. **Hybrid GLD.**
-   - Still forward all drawing to the software renderer, but report an accelerated renderer with its video memory: at least 16 MB at record offset `+0x30` (`docs/gpu-tiger-gl-stack.md`).
-   - The driver sets `IOGLBundleName` at runtime.
-   - Find out whether WindowServer turns Quartz Extreme on and which GL operations its compositor uses.
-
-   Everything stays correct, because the software renderer still draws.
-3. **Take over the compositor's operations, one at a time:** rectangle textures and their upload (client storage), textured quads with blending, scissor, clears, then presenting the frame (resolve into the scanout buffer, flip at VBlank). In a check mode the GLD draws each frame both ways and logs differences.
-4. **App GL windows:** complete the IOAccelSurface client so WindowServer can composite them.
-5. **Pass:**
-   - System Profiler reports Quartz Extreme.
-   - Moving, overlapping and resizing windows works, as do the Dock effects and Exposé.
-   - Frame times are measured.
-   - No differences in check mode.
-
-## Phase 5: OpenGL for applications (mostly R0)
-
-1. Fixed-function pipeline as generated shaders (transform, lighting, texture generation, texture combine, fog, alpha test), with a shader cache.
-2. Vertex data: immediate mode, vertex arrays, VBOs, index buffers, format and byte-order conversion.
-3. Textures: formats and tiling, mipmaps, cube maps, DXT compression (native on Xenos), rectangle textures, render-to-texture, framebuffer objects.
-4. Raster state: depth, stencil, blending, polygon offset, lines and points, occlusion queries, `glReadPixels`, `glCopyTexImage`.
-5. Programmable shaders: ARB vertex and fragment programs translated to Xenos shaders. GLSL depends on what GLEngine passes to the GLD (found out in 4.1).
-6. Everything unsupported goes to the software renderer for that draw call, so applications keep working.
-7. Conformance: GL demos, Apple's OpenGL samples and a test subset that builds on Tiger, compared image by image with the software renderer. Then several contexts, shared objects, multi-threaded apps with six CPUs, and Core Image and Core Video.
-
-## Phase 6: integration (R4, once or twice; milestone 8)
-
-1. `XenosGPU` replaces XenonCoreGraphics in the mkext. Install the GLD and plug-ins in `/System/Library/Extensions`. Put all properties into the repository plists (no more pack-time plist changes). Remove the old test selectors.
-2. Desktop smoke test with acceleration on:
-   - windows: move, overlap, resize;
-   - 720p and 1080p switching;
-   - six CPUs;
-   - a two-hour uptime test with GL load;
-   - Ethernet and audio regression checks.
-3. Merge into `main` after a passing test and the owner's OK.
+Every task, with its prerequisites, files, tests and acceptance criteria: `docs/GPU-DRIVER-ROADMAP.md`. The four levels: `docs/GPU-DRIVER-PROGRESS-REPORT.md`, section 8.
 
 ## XenosTestBench test catalog
 
@@ -2340,7 +2299,11 @@ That is 24 3D tests, 3 presentation tests, 3 driver tests and 3 2D tests to star
 
 ## Risks
 
-- The GLD interface is undocumented; phase 4.1 may take longer than planned. The 2D plug-in from phase 3 gives a faster desktop either way.
-- WindowServer may require something Xenos does not offer in the way Tiger expects. Phase 0.1 should find this before the larger work starts.
-- The EDRAM size makes full-screen depth buffers need tiling. That costs time in phase 2.4, but the WindowServer compositor needs no depth.
-- Every crash needs the owner (power cycle, then XeLL from Aurora). Phases 1 and 3 need the most care: bad command buffers are caught by the address check and the hang recovery.
+Revised 2026-12-04: `docs/GPU-DRIVER-RISK-REGISTER.md` holds the risks with their evidence and mitigation. The largest:
+
+- A GPU hang is final until the next reboot, and every reboot needs the owner. The checker keeps bad commands away; in composite mode a hang must end in the software desktop (C-01).
+- The cursor in composite mode is unsolved until E-01 and B-02.
+- Upload speed is unmeasured (E-02) and decides how smooth large windows can be.
+- The application side of Tiger's GLD interface is unknown (G-01); it is the largest risk of level 3.
+
+Of the four risks written on 2026-11-25, three are closed (the GLD interface for the compositor is measured, WindowServer's conditions are all met one by one, EDRAM bands work), and one statement was wrong: the 2D plug-in does not give a faster desktop.

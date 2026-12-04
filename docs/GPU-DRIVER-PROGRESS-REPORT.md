@@ -1,0 +1,195 @@
+# Xenos GPU driver: progress report
+
+State of the project on 2026-12-04, from `gpu/xenos-driver` at `5c7d777`. Evidence marks as in `GPU-DRIVER-TECHNICAL-AUDIT.md`, section 1. Every "verified" below is the project's own hardware result from the plan log; this report adds no new measurement.
+
+## 1. State in brief
+
+- **The foundations are finished and verified on hardware:** a generic kernel driver, GPU memory, checked command submission from user space, fences, hang detection, a user-space library, 22 drawing tests, large render targets, and 2D operations.
+- **Quartz Extreme is understood:** every condition WindowServer checks is known, and each has passed on the Xbox on its own.
+- **The compositor draws on the GPU, correctly, but through a detour:** results are read back and written into Tiger's linear framebuffer, so the desktop is not faster than software. Only a small share of updates is shown by the GPU (28 of 1,104 in run h9, 72 in c3d).
+- **The way out has been demonstrated but not adopted:** the GPU has drawn live WindowServer frames straight to the screen in test runs (G4c to G4g).
+- **OpenGL for applications and boot integration have not started.**
+- **The last run (c3d) failed** on a scene step, for a reason outside the feature under test. A decision of the owner is open.
+
+## 2. What was accomplished
+
+| Period | Result |
+| --- | --- |
+| Before the plan | 28 kernel tests proved the GPU's features one by one on hardware (milestones 1 to 6) |
+| 2026-11-25 | Tiger's GL stack and the Quartz Extreme conditions written down from disassembly and measurement |
+| 2026-11-25 to 28 | `XenosGPU`: start, present, memory manager, checker, submission, fences, watchdog, modes, flips. Test bench app |
+| 2026-11-28 to 30 | `libxenos`, host tools, the software GPU model, EDRAM bands, 2D operations |
+| 2026-11-30 | Phase 3 measured and dropped (the saving of two weeks of work with no gain) |
+| 2026-11-30 to 12-02 | Logging GLD, `XenosAccel`, null 2D plug-in, surface client, the gates one by one, the "GPU alone" GLD |
+| 2026-12-02 to 03 | Cached readback (15 times faster), direct tiled scanout in tests |
+| 2026-12-03 to 04 | Speed work, 256 layers, stretched copies, shader filter |
+
+In numbers: 396 commits in ten days, about 43,000 lines, 249 log entries, a development loop of 13 seconds, and three GPU hangs in total, each understood well enough to avoid.
+
+## 3. What is verified on hardware
+
+| Function | Evidence |
+| --- | --- |
+| GPU start, 10 min 21 s of presenting, 41,452 frames, clean network and audio | step 1.1 |
+| 105 of 105 fences by polling; VBlank bit at 60 Hz | step 1.2a |
+| Memory: allocate, map, free, leak on exit freed, counters back at start | step 1.3 |
+| Submission: 40 of 40 tests, 17 of 17 refusals, three processes × 200 in order | step 1.4 |
+| Hang detected in about 3 s and contained | step 1.5 |
+| 720p and 1080p switching; 60 flips a second | step 1.6 |
+| 22 catalog tests over 1,000 to 1,504 seeds each | step 2.2 |
+| 1080p with depth in two bands, about 4 ms | step 2.4 |
+| 7,115 2D operations; opaque exact, blended within 1; full 1080p copy 2.7 ms | step 2.5 |
+| GLD loaded by Tiger through our accelerator; GL context inside WindowServer | steps 4.1, 4.2a, 4.2b |
+| Null 2D plug-in accepted; surface client answers as Tiger expects | steps 4.2d, 4.4 s1 to s4b |
+| Compositor updates composed on the GPU within the owner's limits; desktop "usable and normal" | step 4.3, h9 |
+| Readback of 1080p in 27.9 ms through a cached mapping | G4b |
+| Compositor and live WindowServer frames drawn straight into the scanout | G4d to G4g |
+| Filter shader within limits; 127 updates shown by the GPU | c3c |
+
+**Implemented but not verified as a whole:** all Quartz Extreme gates on at once as a lasting configuration; direct composition as the normal path; anything about the cursor outside the linear framebuffer.
+
+**Known not to work:** a second GPU start in one boot; recovery of a stalled GPU; linear scanout; Apple's software renderers as the compositor's renderer.
+
+## 4. What remains
+
+| For | Work | Roadmap |
+| --- | --- | --- |
+| Level 1 | Decisions; three measurements; a kernel interface for the screen surface; cursor; GLD composing directly; all compositor operations on the GPU; unknown drawings as layers; texture cache; mode handover; the gate set as one switch; frame pacing; acceptance | D, E-01 to E-03, A, B |
+| Level 2 | GPU loss handling in composite mode; modes; submission cost; boot integration; endurance; test bench groups; merge | C |
+| Level 3 | Application surfaces; rasterization; fragment shaders; textures; pixel paths; fallback; framebuffer objects; fragment programs; conformance | G |
+| Level 4 | 72 hours without an event; tuning; release | P |
+
+## 5. Progress assessment
+
+Two views are given, because they differ and both are honest.
+
+**By function** (which of the needed parts exist and are verified):
+
+| Area | Built | Verified on hardware | Basis |
+| --- | --- | --- | --- |
+| Firmware and platform support for GPU work | about 90 % | about 90 % | Missing: heap reserved in the device tree, cursor hooks in the framebuffer kext |
+| Kernel driver | about 80 % of what level 2 needs | about 75 % | Missing: screen surface interface, cursor, pacing, loss handling in composite mode, boot loading |
+| Library, 2D operations, EDRAM | about 85 % | about 85 % | Missing: operations still refused, texture cache |
+| Test tools | about 70 % | about 70 % | Missing: scenes, baselines, endurance, new bench groups |
+| Quartz Extreme conditions | all known | each alone: yes; together as one configuration: partly | Section 3 |
+| Compositor on the GPU | operations about 60 %; data path about 30 % | the direct path only in test runs | Audit 7.1 |
+| OpenGL for applications | under 5 % | 0 % on the new stack | Only loading and logging |
+| Integration at boot | 0 % | 0 % | |
+
+**By effort** (work done against work left). About ten working days went into the new driver, on top of the earlier kernel tests. The remaining estimate for level 1 is 17 to 25 working days (section 6). The parts left are the hard ones: integration, and replacing the live path.
+
+| Level | By function | By effort | Confidence |
+| --- | --- | --- | --- |
+| 1 Minimum viable | about two thirds | 40 to 50 % | medium |
+| 2 Usable accelerated desktop | about half | 30 to 40 % | medium |
+| 3 Feature-complete OpenGL | about a fifth | 15 to 20 % | low |
+| 4 Production quality | about a sixth | 10 to 15 % | low |
+
+These figures are judgements, not measurements. They rest on the task list in the roadmap; if a task is missing there, the figure is too high.
+
+## 6. Estimates
+
+Working days of an agent with the owner available for hardware runs. "Optimistic" assumes the pace of phases 1 and 2 (about two steps a day, few failed runs). "Realistic" assumes the pace of step 4.3 (a hardware run every half day, one run in three failing). "Pessimistic" assumes one large surprise in each level.
+
+| To reach | Optimistic | Realistic | Pessimistic | What decides it |
+| --- | --- | --- | --- | --- |
+| Level 1 from today | 10 | 17 to 25 | 40 | Cursor form (E-01), upload speed (E-02), how many compositor operations are still refused (B-04) |
+| Level 2 from level 1 | 6 | 12 to 15 | 30 | Boot integration (one or two stick changes), loss handling tests (each a power cycle) |
+| Level 3 from level 2 | 25 | 50 to 70 | 120 or not at all for fragment programs | The application side of the GLD interface (G-01), the shader compiler (G-09) |
+| Level 4 from level 3 | 10 | 20 to 30 | 60 | Endurance results; 72 hours of test time are calendar time on top |
+
+The owner's time is the real limit: every reboot, every boot-stick change and every acceptance run needs the owner at the console.
+
+## 7. Blockers
+
+| Blocker | Kind | Unblocked by |
+| --- | --- | --- |
+| The open decision after c3d | Owner | D-03 |
+| No written rule for "correct" in filtered operations | Owner | D-01 |
+| The live data path cannot be fast | Design | D-02, then phase B |
+| No cursor outside the linear framebuffer | Unknown hardware and missing code | E-01, B-02 |
+| GPU interrupt target unknown | Knowledge | E-04 (not needed for level 1) |
+| Second start stalls | Knowledge | E-05 (not needed for levels 1 to 3) |
+| Application side of the GLD unknown | Knowledge | G-01 |
+
+Nothing blocks the next ten tasks except the three decisions.
+
+## 8. What "finished" means: four levels
+
+### Level 1: minimum viable driver (milestone 7)
+
+- `XenosGPU` and `XenosAccel` loaded by hand after boot; Quartz Extreme switched on and off by one script.
+- System Profiler reports Quartz Extreme as supported.
+- WindowServer composes through `XenosGLD`; the result is shown without readback.
+- The cursor is correct.
+- The eleven scenes of the test strategy pass at 1920 by 1080; at least 95 % of their updates run fully on the GPU; a window move has a median frame time under 33 ms.
+- Drawings the GPU path does not know are still correct.
+- A windowed OpenGL program still shows its content (drawn by Apple's software renderer).
+- Two hours of the scene loop without a stall; a killed WindowServer or "off" returns the software desktop every time.
+- Check mode shows no differences beyond the stated tolerances.
+
+### Level 2: usable accelerated desktop (milestone 8)
+
+- Everything in the mkext; acceleration from the first login; one file switches it off over SSH.
+- Window moves at a median under 17 ms; no tearing.
+- 720p and 1080p; six threads.
+- A GPU hang ends in a working software desktop without a reboot.
+- Eight hours of the scene loop, the window storm and the memory-pressure run pass.
+- The test bench has groups for compositor, screen, speed and endurance.
+- Merged into `main` with the owner's OK.
+
+### Level 3: feature-complete (milestone 9)
+
+- Applications' OpenGL is drawn by the GPU: fixed-function rasterization, multitexturing, textures in the common formats including compressed and cube maps, rendering to textures, pixel reads and writes, several contexts.
+- Unsupported state falls back to software without a wrong frame.
+- ARB fragment programs run on the GPU; Core Image uses them.
+- The agreed application list runs for ten minutes each; the conformance subset passes.
+
+### Level 4: production quality (milestone 10)
+
+- 72 hours of the scene loop with zero watchdog events and zero leaks.
+- The speed targets are met or the reason is written down.
+- No test key is needed in a shipped configuration.
+- A clean build and install from the written steps alone.
+- All documents current; the licence list complete.
+- Known limits stated plainly (at least: one GPU start for each boot; no recovery of a stalled GPU without reboot, unless E-05 changed that).
+
+## 9. The next ten tasks
+
+In this order. The first three are the owner's and take minutes.
+
+| # | Task | What it is | Cost |
+| --- | --- | --- | --- |
+| 1 | D-02 | Decide: the compositor draws to a GPU surface that is shown directly; readback becomes check mode | none |
+| 2 | D-01 | Decide the tolerance for filtered operations (proposal in the test strategy, section 4) | none |
+| 3 | D-03 | Close C3 and the c3d decision (proposal: stop, keep the filter off, keep the recording as a scene) | none |
+| 4 | E-03 | Measure a composed frame end to end on the direct path against check mode | one session, existing test keys |
+| 5 | E-01 (a), (b) | Find out how the cursor is drawn today; read the six cursor registers | an hour, R0 |
+| 6 | E-02 | Measure upload speed | an hour, R0 |
+| 7 | A-01 | Freeze and tag check mode | R0 |
+| 8 | A-02 | Script the scenes and record the software-desktop baseline | host work, one session |
+| 9 | B-01 | Kernel screen-surface interface. Put into the **same** kernel build: the debug-client change for E-01 (c), the corrected comment and the register dumps of E-05 | one reboot |
+| 10 | B-03, with B-07 | The GLD composes directly; mode handover | R1 |
+
+If E-03 shows less than a factor of two, stop after task 6 and review phase B with the owner.
+
+## 10. Expected breakthroughs
+
+| Moment | After | Why it matters |
+| --- | --- | --- |
+| A live desktop composed on the GPU and shown without readback, as the normal path | B-03, B-07 | The first time acceleration is real for the user |
+| The cursor works in composite mode | B-02 | Removes the last reason the linear framebuffer had to be the meeting point |
+| Quartz Extreme reported with everything on from one switch | B-08 | Milestone 7 in sight |
+| Window moves at the display's frame rate | B-06, B-09 | Level 2's main target |
+| First application triangle drawn by the GPU through Tiger's OpenGL | G-03 | Opens level 3 |
+| A Core Image filter on the GPU | G-09 | The hardest single item of the whole project |
+
+## 11. Path to finish
+
+1. **This week:** the three decisions and the three measurements. They cost almost nothing and decide the shape of everything else.
+2. **Level 1:** build direct composition on what exists. No new GPU technique is needed: every operation it uses is already verified. The new work is the kernel interface, the cursor, the cache and the handover.
+3. **Level 2:** make it dependable and load it at boot. This is the first point where `main` should carry the driver.
+4. **Level 3:** start with measurement again (G-01), exactly as phase 4 started with the logging GLD. Expect this level to take longer than all the others together.
+5. **Level 4:** endurance decides. A driver that cannot recover from a hang must show that it does not hang.
+
+The research tasks (interrupt, second start, memory export) run beside this path and must never hold it up.
