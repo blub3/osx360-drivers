@@ -10,6 +10,7 @@ Kept current by the agent at the end of each session. Newest state: 2026-12-04, 
 
 **Decisions taken alone:**
 
+- B-02, first form: no mkext change. While the screen surface is shown, XenosGPU watches the pointer (IOFramebuffer's shared cursor memory) and re-presents Tiger's framebuffer, which holds the pointer, into the surface when it moves. The drawn pointer with the framebuffer hooks comes later, when the CPU stops drawing every update.
 - B-02 (the pointer) moved before B-03's completion: B-03's last failure is the software pointer that the seed copies; B-03 is rerun unchanged after B-02.
 - b02 replaces b01 as the kernel build for the following runs (its seed is exact).
 - B-03's first run counted as failed (its pixel check), although the cause is the kernel's present and the GLD's composition held; the criteria stay unchanged for the rerun.
@@ -25,6 +26,7 @@ Kept current by the agent at the end of each session. Newest state: 2026-12-04, 
 
 **To optimize later** (speed numbers missed; they hold no task open):
 
+- B-02, first form: one full present per pointer move (a few ms of GPU time each); present only the old and new pointer rectangles.
 - E-03: with today's per-update uploads the direct path is 24 ms (menu), 81 ms (window move), 253 ms (full screen) at the median; without uploads 5.0, 5.3 and 9.0 ms. The texture cache (B-06) removes most of it; the rest is upload speed.
 - B-03's direct check costs one file test per update in direct mode, and a check itself stalls WindowServer for a few seconds (a whole-screen read through uncached memory); checks only.
 - B-03: in direct mode the CPU still draws every update (needed for the framebuffer fallback); the lazy CPU path of show mode could skip it. With the 4,400-pixel cap, 721 of 862 updates went to WindowServer and each gave the surface up (42 attach and give-up cycles in five minutes).
