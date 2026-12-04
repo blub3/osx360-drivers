@@ -34,8 +34,12 @@
  * fraction); each (texture, level) used in a frame is converted once into the texture memory at build, and the
  * batches break where the binding changes. A texture whose level changes (its revision) inside the frame gives the frame back
  * (XR_TEXTURE); one that changes between the drawing and the build makes the build give up (0). Other units, other targets,
- * coordinates with q other than 1: XR_TEXTURE. A frame whose batch does not fit the caller's command buffer (one submission:
- * 4,096 words) makes the build give up too [decision: not split across submissions for now].
+ * coordinates with q other than 1: XR_TEXTURE. A frame whose batch does not fit one submission (4,096 words) is built in parts
+ * between bands (xenos_raster_build_part); a band longer than one submission makes the build give up.
+ *
+ * Rectangle textures (2026-12-04, run g05t, work-ahead): unit 0's GL_TEXTURE_RECTANGLE_EXT (target word 4; the caller hands the
+ * container at state 4dfc, the 2D one's layout) as the 2D path's texture of its one level, its coordinates (in texels) divided by
+ * its size.
  *
  * Pure C99 and libxenos' command builders; nothing here touches the GPU or GL.
  */
@@ -66,7 +70,8 @@ enum { XR_CLEAR_COLOR = 0x4000, XR_CLEAR_DEPTH = 0x100, XR_CLEAR_STENCIL = 0x400
 typedef struct { float x, y, z, w, color[4], s, t, q; } XenosRasterVertex;    /* w: the vertex's +0x0c, which is 1/w (g03p) */
 void xenos_raster_read_vertex(const uint8_t *vertex, XenosRasterVertex *out);
 
-/* What the caller hands with a drawing while unit 0's GL_TEXTURE_2D is on (NULL otherwise). */
+/* What the caller hands with a drawing while unit 0's GL_TEXTURE_2D (container at state 4e00) or GL_TEXTURE_RECTANGLE_EXT
+   (container at 4dfc) is on (NULL otherwise). */
 typedef struct {
   uint32_t id;                       /* the container's address: names the texture */
   const uint8_t *container;          /* GLEngine's container (at least 0x200 bytes) */

@@ -71,6 +71,8 @@ typedef struct {
 } TexSlot;
 static TexSlot gTex[3];
 static uint32_t gTexCount;
+static int gRectangles;                      /* the rectangle phase: GL_TEXTURE_RECTANGLE_EXT textures (run g05t) */
+static unsigned gRectDrawings, gRectTaken, gRectOdd, gRectLinear, gRectClamp;
 typedef struct { const TexSlot *tex; uint32_t mode; float env[4], unitBias; } TexUse;
 static uint32_t gSharedMode;                 /* a frame's mode and environment colour some drawings share (batches alike but */
 static float gSharedEnv[4];                  /* for their texture) */
@@ -83,6 +85,26 @@ static void makeTexture(TexSlot *x, uint32_t index, int risky, int base) {
   XenosTextureInfo info;
   uint32_t p = 0;
   memset(t, 0, sizeof *t);
+  if (gRectangles) {
+    /* A rectangle (ARB_texture_rectangle, as gl-rect made them in run g05t): any size, one level, NEAREST or LINEAR, the clamp
+       modes; GL's defaults for the rest (base 0, LOD limits wide, no bias) as GLEngine keeps them. CLAMP_TO_BORDER is not
+       taken (xenos_texture_check: XT_WRAP), so it comes seldom. */
+    static const uint32_t clamps[3] = {0x812f, 0x812f, 0x812d};
+    t->rectangle = 1;
+    t->width = 1 + rnd(64); t->height = 1 + rnd(64);
+    t->minFilter = 0x2600 + rnd(2);
+    t->magFilter = 0x2600 + rnd(2);
+    t->levels = 1;
+    t->source = &kSources[rnd(kSourceCount)];
+    x->base = base >= 0 ? base : (int)rnd(XT_BASES);
+    t->internal = kInternal[x->base];
+    t->client = (int)rnd(3) == 0 && t->source->bytes != 3;
+    t->maxLevel = 1000;
+    t->wrapS = risky && rnd(3) == 0 ? 0x2900 : rnd(8) == 0 ? clamps[2] : clamps[rnd(2)];
+    t->wrapT = risky && rnd(3) == 0 ? 0x2900 : rnd(8) == 0 ? clamps[2] : clamps[rnd(2)];
+    t->minLod = -1000;
+    t->maxLod = 1000;
+  } else {
   t->width = 1u << rnd(7); t->height = 1u << rnd(7);
   while ((t->width > t->height ? t->width : t->height) >> (p + 1)) p++;
   t->minFilter = mins[rnd(6)];
@@ -99,6 +121,7 @@ static void makeTexture(TexSlot *x, uint32_t index, int risky, int base) {
   t->minLod = rnd(4) ? -1000 : (float)((int)rnd(9) - 4) / 2;
   t->maxLod = rnd(4) ? 1000 : t->minLod + (float)rnd(9) / 2;
   t->bias = rnd(2) ? 0 : (float)((int)rnd(9) - 4) / 4;
+  }
   for (int k = 0; k < 4; k++) t->border[k] = (float)rnd(256) / 255;
   t->pictureBase = 0x10000 * (index + 1);
   x->id = 0x100000 * (index + 1);
@@ -428,7 +451,7 @@ static void randomDrawing(Drawing *d, uint32_t width, uint32_t height, int depth
     d->use.mode = modes[mode];
     for (int k = 0; k < 4; k++) d->use.env[k] = shared ? gSharedEnv[k] : colorValue();
     d->use.unitBias = rnd(3) ? 0 : (float)((int)rnd(5) - 2) / 4;
-    d->s.targets[0] = XGS_TARGET_2D;
+    d->s.targets[0] = gRectangles ? XGS_TARGET_RECTANGLE : XGS_TARGET_2D;
     d->s.env[0] = modes[mode] << 16;
     {
       /* Coordinates: mostly a rotation and scale over the window (1/8 to 16 texels of the base level per pixel, each axis) and an
@@ -437,11 +460,12 @@ static void randomDrawing(Drawing *d, uint32_t width, uint32_t height, int depth
       const double bw = x->t.width >> x->t.base ? x->t.width >> x->t.base : 1, bh = x->t.height >> x->t.base ? x->t.height >> x->t.base : 1;
       const double s0 = unit() * 4 - 2, t0 = unit() * 4 - 2;
       const int own = rnd(4) == 0;
+      const double us = gRectangles ? bw : 1, ut = gRectangles ? bh : 1;      /* a rectangle's coordinates: in texels */
       for (uint32_t i = 0; i < d->n; i++) {
         In *v = &d->v[i];
-        if (own) { v->s = (float)(unit() * 4 - 2); v->t = (float)(unit() * 4 - 2); continue; }
-        v->s = (float)(s0 + kx * (cos(angle) * v->x - sin(angle) * v->y) / bw);
-        v->t = (float)(t0 + ky * (sin(angle) * v->x + cos(angle) * v->y) / bh);
+        if (own) { v->s = (float)((unit() * 4 - 2) * us); v->t = (float)((unit() * 4 - 2) * ut); continue; }
+        v->s = (float)((s0 + kx * (cos(angle) * v->x - sin(angle) * v->y) / bw) * us);
+        v->t = (float)((t0 + ky * (sin(angle) * v->x + cos(angle) * v->y) / bh) * ut);
       }
     }
   }
@@ -507,6 +531,13 @@ static const char *frame(uint32_t width, uint32_t height, uint32_t seed) {
       tu.unitBias = d->use.unitBias;
       memcpy(tu.envColor, d->use.env, sizeof tu.envColor);
       gTexDrawings++;
+      if (gRectangles) {
+        const Texture *t = &d->use.tex->t;
+        gRectDrawings++;
+        gRectOdd += (t->width & (t->width - 1)) || (t->height & (t->height - 1));
+        gRectLinear += t->minFilter == 0x2601 || t->magFilter == 0x2601;
+        gRectClamp += t->wrapS == 0x2900 || t->wrapT == 0x2900;
+      }
     }
     XenosRasterReason why = xenos_raster_draw(&gRaster, d->slot, pointers, d->n, &d->s, &d->rs, d->textured ? &tu : NULL);
     if (why == XR_DEPTH_RANGE && d->rs.offsetFill) return "offset left the depth range";   /* rare; reported, not hidden */
@@ -524,6 +555,7 @@ static const char *frame(uint32_t width, uint32_t height, uint32_t seed) {
     }
     if (why != XR_OK) { printf("  reason %s at %u\n", xenos_raster_name(why), i); return "drawing refused"; }
     if (d->textured) for (uint32_t k = 0; k < d->n; k++) if (d->v[k].w != 1.0f) { gTexPerspectiveTaken++; break; }
+    if (d->textured && gRectangles) gRectTaken++;
     refDraw(width, height, d->slot, d->v, d->n, &d->s, &d->rs, d->textured ? &d->use : NULL);
   }
   if (xenos_raster_end(&gRaster) != XR_OK) return "frame refused";
@@ -940,6 +972,28 @@ int main(void) {
     expect(gTexFramesMostlyUnsure * 20 < gFrames - untexturedFrames, "few textured frames mostly too close to call", gTexFramesMostlyUnsure, 0);
     for (int k = 0; k < 5; k++) expect(gTexModes[k] > 50, "every mode", (uint32_t)k, gTexModes[k]);
     for (int b = 0; b < XT_BASES; b++) expect(gTexBases[b] > 50, "every base", (uint32_t)b, gTexBases[b]);
+  }
+  /* Rectangle textures (run g05t): their own seeds, after the 2D ones. */
+  {
+    const unsigned framesBefore = gFrames, splitBefore = gTexSplit, bandBefore = gTexBandTooLong;
+    unsigned refusedBefore[XT_REASONS];
+    memcpy(refusedBefore, gTexRefused, sizeof refusedBefore);
+    gTexturing = gRectangles = 1;
+    for (uint32_t i = 0; i < 5; i++)
+      for (uint32_t seed = 1; seed <= 40; seed++) {
+        const char *problem = frame(sizes[i][0], sizes[i][1], 7000 + seed);
+        if (problem) printf("  rectangle %ux%u seed %u: %s\n", sizes[i][0], sizes[i][1], 7000 + seed, problem);
+        expect(problem == NULL, "a frame with rectangle textures", seed, i);
+      }
+    gTexturing = gRectangles = 0;
+    printf("rectangle textures: frames compared %u, drawings %u (sizes not powers of two %u, a linear filter %u, GL_CLAMP %u), "
+           "taken %u; frames split %u, with a band too long %u; refused:", gFrames - framesBefore, gRectDrawings, gRectOdd, gRectLinear,
+           gRectClamp, gRectTaken, gTexSplit - splitBefore, gTexBandTooLong - bandBefore);
+    for (int r = 1; r < XT_REASONS; r++)
+      if (gTexRefused[r] != refusedBefore[r]) printf(" %s %u", xenos_texture_name((XenosTextureReason)r), gTexRefused[r] - refusedBefore[r]);
+    printf("\n");
+    expect(gRectTaken >= 200 && gRectOdd * 2 > gRectDrawings && gRectLinear * 3 > gRectDrawings, "enough rectangle drawings",
+           gRectTaken, gRectOdd);
   }
   printf("test-raster: %s (%u checks, %u failures)\n", gFailures ? "FAIL" : "PASS", gChecks, gFailures);
   return gFailures != 0;

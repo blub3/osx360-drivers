@@ -2,7 +2,7 @@
  * texture-ref.h: GL's texturing, written for XenosGLD's host tests from the specifications (GL 1.5 tables 3.5, 3.8 to 3.13, 3.15,
  * 3.22 and 3.23; GL 2.0 section 3.8.8), not from xenos_texture.c or xenos_fragment.c: the texels of each format, type and base,
  * GLEngine's container (run g05r), the wrap modes with GL_CLAMP's border, GL's level and filter per pixel, nearest and linear
- * sampling, the texture environment. Included by test-texture.c and test-raster.c after their rnd().
+ * sampling, the texture environment; rectangle textures by ARB_texture_rectangle (coordinates in texels). Included by test-texture.c and test-raster.c after their rnd().
  */
 #ifndef texture_ref_h
 #define texture_ref_h
@@ -66,6 +66,7 @@ typedef struct {
   uint8_t *picture[XT_MAX_LEVELS];
   uint32_t pictureBase;                    /* the container gives level k's picture as the address pictureBase + k + 1 */
   uint32_t row[XT_MAX_LEVELS];
+  int rectangle;                           /* GL_TEXTURE_RECTANGLE_EXT: coordinates in texels (ARB_texture_rectangle), one level */
 } Texture;
 
 static void put16(uint8_t *p, uint32_t v) { p[0] = (uint8_t)(v >> 8); p[1] = (uint8_t)v; }
@@ -138,7 +139,8 @@ static uint32_t sampleLevel(const Level *l, double u, double v, int linear, uint
 /* GL's texel for one pixel; returns 0 if GL samples two levels (trilinear: referenceTexel), *edge on a boundary. */
 static int reference(const Texture *t, const Level *levels, uint32_t q, float unitBias, double s, double tc, double dsdx, double dsdy,
                      double dtdx, double dtdy, uint32_t *out, int *edge) {
-  const double w = levels[t->base].width, h = levels[t->base].height;
+  /* a rectangle's u and v are s and t themselves, and so is rho's (ARB_texture_rectangle) */
+  const double w = t->rectangle ? 1 : levels[t->base].width, h = t->rectangle ? 1 : levels[t->base].height;
   const double rho = fmax(hypot(dsdx * w, dtdx * h), hypot(dsdy * w, dtdy * h));
   double lambda = (rho > 0 ? log2(rho) : -1e30) + t->bias + unitBias;
   int level, linear;
@@ -160,7 +162,8 @@ static int reference(const Texture *t, const Level *levels, uint32_t q, float un
   }
   {
     const Level *l = &levels[level];
-    *out = sampleLevel(l, s * l->width, tc * l->height, linear, t->wrapS, t->wrapT, edge);
+    *out = t->rectangle ? sampleLevel(l, s, tc, linear, t->wrapS, t->wrapT, edge)
+                        : sampleLevel(l, s * l->width, tc * l->height, linear, t->wrapS, t->wrapT, edge);
   }
   return 1;
 }
@@ -169,7 +172,7 @@ static int reference(const Texture *t, const Level *levels, uint32_t q, float un
    (1 - frac(lambda)) tau1 + frac(lambda) tau2, each level's sample rounded to 8 bits as the model's); *edge on a boundary. */
 static void referenceTexel(const Texture *t, const Level *levels, uint32_t q, float unitBias, double s, double tc, double dsdx,
                            double dsdy, double dtdx, double dtdy, double out[4], int *edge) {
-  const double w = levels[t->base].width, h = levels[t->base].height;
+  const double w = t->rectangle ? 1 : levels[t->base].width, h = t->rectangle ? 1 : levels[t->base].height;
   const double rho = fmax(hypot(dsdx * w, dtdx * h), hypot(dsdy * w, dtdy * h));
   double lambda = (rho > 0 ? log2(rho) : -1e30) + t->bias + unitBias;
   const int mipLinear = t->minFilter == 0x2702 || t->minFilter == 0x2703;

@@ -124,7 +124,8 @@ XenosRasterReason xenos_raster_clear(XenosRaster *r, uint32_t mask, const XenosG
 /* The state of a drawing, or a reason. */
 static XenosRasterReason stateOf(XenosRaster *r, const XenosGLDState *s, const XenosGLDRaster *rs, XenosState *out) {
   uint32_t left, top, right, bottom;
-  if (s->targets[1] || s->targets[2] || (s->targets[0] && s->targets[0] != XGS_TARGET_2D)) return XR_TEXTURE;
+  if (s->targets[1] || s->targets[2] || (s->targets[0] && s->targets[0] != XGS_TARGET_2D && s->targets[0] != XGS_TARGET_RECTANGLE))
+    return XR_TEXTURE;
   if (s->fog) return XR_FOG;
   if (s->logicOp) return XR_LOGIC_OP;
   if (s->stencilTest) return XR_STENCIL;
@@ -229,7 +230,9 @@ XenosRasterReason xenos_raster_draw(XenosRaster *r, uint32_t slot, const uint8_t
   XenosTextureInfo info;
   XenosTextureBase textureBase = XT_RGBA;
   uint32_t triangles, t, i, first = r->vertices;
-  const int flat = s->shade == 0x1d00, textured = s->targets[0] == XGS_TARGET_2D;
+  const int flat = s->shade == 0x1d00, rectangle = s->targets[0] == XGS_TARGET_RECTANGLE;
+  const int textured = s->targets[0] == XGS_TARGET_2D || rectangle;
+  double scaleS = 1, scaleT = 1;             /* a rectangle's coordinates are in texels: divided by its size for the GPU */
   r->drawn++;
   if (r->reason != XR_OK) return r->reason;
   if (!r->cleared) return refuse(r, XR_NO_CLEAR);
@@ -254,6 +257,15 @@ XenosRasterReason xenos_raster_draw(XenosRaster *r, uint32_t slot, const uint8_t
     int b;
     if (unit == NULL) return refuseTexture(r, XT_TARGET);
     xenos_texture_read(unit->container, &info);
+    /* A rectangle (run g05t: the 2D container's layout, at state 4dfc, target word 4): one level, GL's NEAREST or LINEAR only,
+       its coordinates in texels. It is the 2D path's texture of that one level with s and t divided by its size; GL's lambda
+       for it (rho from the coordinates in texels) is the 2D rule's for the divided ones. */
+    if (rectangle) {
+      if (info.base != 0 || (info.minFilter != 0x2600 && info.minFilter != 0x2601)) return refuseTexture(r, XT_FILTER);
+      if (info.level[0].width == 0 || info.level[0].height == 0) return refuseTexture(r, XT_LEVELS);
+      scaleS = 1.0 / info.level[0].width;
+      scaleT = 1.0 / info.level[0].height;
+    }
     if ((tr = xenos_texture_check(&info, &top)) != XT_OK) return refuseTexture(r, tr);
     if ((b = xenos_texture_base(info.internal)) < 0 || !xenos_fragment_key(s->env[0] >> 16, info.internal, &batch.key))
       return refuseTexture(r, XT_FORMAT);
@@ -304,8 +316,8 @@ XenosRasterReason xenos_raster_draw(XenosRaster *r, uint32_t slot, const uint8_t
       out->z = z < 0 ? 0.0f : z > 1 ? 1.0f : (float)z;
       out->w = in->w;
       memcpy(out->color, (flat ? &v[provoking] : in)->color, sizeof out->color);
-      out->s = in->s;
-      out->t = in->t;
+      out->s = rectangle ? (float)(in->s * scaleS) : in->s;
+      out->t = rectangle ? (float)(in->t * scaleT) : in->t;
       out->q = 1;
     }
     if (textured) {
