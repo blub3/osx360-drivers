@@ -4,7 +4,9 @@
  * Checks: the tile order against libxenos's xenos_2d_word for a whole 1920 x 1088 surface; the byte map learnt for all 24
  * byte orders and refused for pairs without variety; draw and restore leave the surface as it was, word for word; the
  * drawn pixels are the blend of a reference computed without tiling; clipping at the four edges; the rows test; the
- * adoption of a framebuffer pointer (check and put back) with the right and a wrong saved layout.
+ * adoption of a framebuffer pointer (check and put back) with the right and a wrong saved layout. b08: learning within a
+ * tolerance (the 24 numbered maps; pairs off by 1 taken, off by 3, too many off by 1 and grey pairs refused; the first unlike
+ * pair reported) and the saved pixels checked within it.
  */
 #include "../src/XenosDrawnPointer.h"
 #include "xenos_2d.h"
@@ -70,6 +72,81 @@ static void learning(void) {
   sw[123] ^= 0x10;
   expect(!xdp_learn(fb, sw, 500, &m), "a pair that does not fit refused", 0, 0);
   expect(!xdp_learn(fb, sw, 0, &m), "no pairs refused", 0, 0);
+}
+
+/* b08: learning within D-01's 2 per channel (blended pixels drawn twice may differ by 1), with planted faults */
+static uint32_t nudge(uint32_t v, uint32_t channel, int by) {
+  const int c = (int)(v >> (8 * channel) & 0xff) + by;
+  const uint32_t clamped = c < 0 ? 0u : c > 255 ? 255u : (uint32_t)c;
+  return (v & ~(0xffu << (8 * channel))) | clamped << (8 * channel);
+}
+static void learningNear(void) {
+  static const uint8_t perms[24][4] = {
+    {0,1,2,3},{0,1,3,2},{0,2,1,3},{0,2,3,1},{0,3,1,2},{0,3,2,1},{1,0,2,3},{1,0,3,2},{1,2,0,3},{1,2,3,0},{1,3,0,2},{1,3,2,0},
+    {2,0,1,3},{2,0,3,1},{2,1,0,3},{2,1,3,0},{2,3,0,1},{2,3,1,0},{3,0,1,2},{3,0,2,1},{3,1,0,2},{3,1,2,0},{3,2,0,1},{3,2,1,0}};
+  uint32_t fb[1024], sw[1024], p, i, k, codes = 0, seen[24], firstPlanted, planted;
+  XdpByteMap m = {{0, 0, 0}, 0}, best = {{0, 0, 0}, 0};
+  XdpFit fit;
+  /* the 24 numbered maps: all different, each a permutation */
+  for (p = 0; p < 24; p++) {
+    xdp_map_number(p, &m);
+    seen[p] = xdp_map_code(&m);
+    k = 1u << m.rgb[0] | 1u << m.rgb[1] | 1u << m.rgb[2] | 1u << m.other;
+    expect(k == 15, "numbered map is a permutation", (long)p, (long)k);
+    for (i = 0; i < p; i++) if (seen[i] == seen[p]) codes++;
+  }
+  expect(codes == 0, "24 different numbered maps", (long)codes, 0);
+  m.rgb[0] = 3; m.rgb[1] = 2; m.rgb[2] = 1; m.other = 0;
+  expect(xdp_map_code(&m) == 0x0123, "map code as XenosGPU reports it (b07-6d's 0x0123)", (long)xdp_map_code(&m), 0);
+  for (p = 0; p < 24; p++) {
+    /* a tenth of the pairs off by 1 in one channel: exact learning refuses, near learning finds the map */
+    firstPlanted = 1024; planted = 0;
+    for (i = 0; i < 1024; i++) {
+      uint32_t drawn;
+      fb[i] = rnd() & 0xffffff;
+      drawn = fb[i];
+      if (rnd() % 10 == 0) {
+        drawn = nudge(fb[i], rnd() % 3, (rnd() & 1) ? 1 : -1);
+        if (drawn != fb[i]) { planted++; if (firstPlanted == 1024) firstPlanted = i; }
+      }
+      sw[i] = permute(perms[p], drawn | 0xff000000u);
+    }
+    expect(!xdp_learn(fb, sw, 1024, &m), "off by 1: exact learning refuses", (long)p, (long)planted);
+    {
+      const int ok = xdp_learn_near(fb, sw, 1024, 2, &m, &fit, &best);
+      int right = ok && m.other == perms[p][3];
+      for (k = 0; k < 3; k++) right = right && m.rgb[k] == perms[p][k];
+      expect(right, "off by 1: near learning finds the map", (long)p, ok);
+      expect(fit.exact == 1024 - planted && fit.near == planted && fit.far == 0 && fit.first == firstPlanted,
+             "off by 1: the fit counted, the first unlike found", (long)fit.exact, (long)fit.first);
+    }
+    /* one pair off by 3 (beyond D-01): refused, and the best map's report names it */
+    for (i = 0; i < 1024; i++) sw[i] = permute(perms[p], fb[i] | 0xff000000u);
+    sw[700] = permute(perms[p], nudge(fb[700], 1, (fb[700] >> 8 & 0xff) > 128 ? -3 : 3) | 0xff000000u);
+    expect(!xdp_learn_near(fb, sw, 1024, 2, &m, &fit, &best), "off by 3: refused", (long)p, 0);
+    {
+      int right = best.other == perms[p][3];
+      for (k = 0; k < 3; k++) right = right && best.rgb[k] == perms[p][k];
+      expect(right && fit.far == 1 && fit.first == 700 && fit.exact == 1023, "off by 3: the report names the pair",
+             (long)fit.far, (long)fit.first);
+    }
+    /* more than a quarter off by 1: refused (that is no longer a few blended pixels) */
+    for (i = 0; i < 1024; i++) sw[i] = permute(perms[p], (i % 3 == 0 ? nudge(fb[i], 0, (fb[i] & 0xff) ? -1 : 1) : fb[i]) | 0xff000000u);
+    expect(!xdp_learn_near(fb, sw, 1024, 2, &m, &fit, &best), "a third off by 1: refused", (long)p, (long)fit.exact);
+    /* grey pairs (every map fits): refused, never a guess */
+    for (i = 0; i < 1024; i++) { fb[i] = 0x404040; sw[i] = permute(perms[p], (i % 7 ? 0x404040u : 0x404140u) | 0x40000000u); }
+    expect(!xdp_learn_near(fb, sw, 1024, 2, &m, &fit, &best), "grey pairs refused (near)", (long)p, 0);
+    /* the kernel's second chance: a map learnt before, checked with xdp_fit and xdp_fits */
+    for (i = 0; i < 1024; i++) { fb[i] = 0x404040; sw[i] = permute(perms[p], (i % 7 ? 0x404040u : 0x404140u) | 0x40000000u); }
+    for (k = 0; k < 3; k++) m.rgb[k] = perms[p][k];
+    m.other = perms[p][3];
+    xdp_fit(fb, sw, 1024, &m, 2, &fit);
+    expect(xdp_fits(&fit, 1024), "grey pairs fit the map learnt before", (long)fit.exact, (long)fit.far);
+    sw[5] = permute(perms[p], 0x404440u | 0x40000000u);
+    xdp_fit(fb, sw, 1024, &m, 2, &fit);
+    expect(!xdp_fits(&fit, 1024) && fit.far == 1, "the map learnt before: a pair off by 4 refuses it", (long)fit.far, 0);
+  }
+  expect(!xdp_learn_near(fb, sw, 0, 2, &m, &fit, &best), "no pairs refused (near)", 0, 0);
 }
 
 static void blend(void) {
@@ -155,7 +232,7 @@ static void drawRestore(void) {
 static void adopt(void) {
   static const uint8_t perm[4] = {1, 2, 3, 0};
   XdpByteMap m = {{0, 0, 0}, 0};
-  uint32_t fb[64], sw[64], i, x, y, compared, wrong, saved[16 * 16], shifted[16 * 16];
+  uint32_t fb[64], sw[64], i, x, y, compared, wrong, saved[16 * 16], shifted[16 * 16], nearSaved[16 * 16];
   const int32_t ix = 100, iy = 50;
   for (i = 0; i < 64; i++) { fb[i] = rnd() & 0xffffff; sw[i] = permute(perm, fb[i]); }
   expect(xdp_learn(fb, sw, 64, &m), "byte map (adopt)", 0, 0);
@@ -170,10 +247,19 @@ static void adopt(void) {
       shifted[y * 16 + x] = linear[(iy + y) * W + ix + x + 1];
       if (image[y * 16 + x]) surface[at] = permute(perm, xdp_blend(linear[(iy + y) * W + ix + x], image[y * 16 + x]));
     }
-  wrong = xdp_check_saved(surface, PITCH, saved, ix, iy, 16, 16, image, 16, 16, ix, iy, &m, &compared);
+  wrong = xdp_check_saved(surface, PITCH, saved, ix, iy, 16, 16, image, 16, 16, ix, iy, &m, 0, &compared);
   expect(wrong == 0 && compared == 136, "adopt: the saved pixels fit", (long)wrong, (long)compared);
-  wrong = xdp_check_saved(surface, PITCH, shifted, ix, iy, 16, 16, image, 16, 16, ix, iy, &m, &compared);
-  expect(wrong > 100, "adopt: a wrong layout is seen", (long)wrong, (long)compared);
+  wrong = xdp_check_saved(surface, PITCH, shifted, ix, iy, 16, 16, image, 16, 16, ix, iy, &m, 2, &compared);
+  expect(wrong > 100, "adopt: a wrong layout is seen (also within 2)", (long)wrong, (long)compared);
+  /* b08: saved pixels off by 1 (a blended desktop drawn by Quartz, the surface by the GPU): within 2 they fit */
+  for (i = 0; i < 256; i++) nearSaved[i] = nudge(saved[i], i % 3, (saved[i] >> (8 * (i % 3)) & 0xff) ? -1 : 1);
+  wrong = xdp_check_saved(surface, PITCH, nearSaved, ix, iy, 16, 16, image, 16, 16, ix, iy, &m, 0, &compared);
+  expect(wrong == 136, "adopt: off by 1 differs exactly", (long)wrong, (long)compared);
+  wrong = xdp_check_saved(surface, PITCH, nearSaved, ix, iy, 16, 16, image, 16, 16, ix, iy, &m, 2, &compared);
+  expect(wrong == 0 && compared == 136, "adopt: off by 1 fits within 2", (long)wrong, (long)compared);
+  nearSaved[200] = nudge(saved[200], 2, (saved[200] >> 16 & 0xff) > 128 ? -3 : 3);
+  wrong = xdp_check_saved(surface, PITCH, nearSaved, ix, iy, 16, 16, image, 16, 16, ix, iy, &m, 2, &compared);
+  expect(wrong == (image[200] == 0 ? 1u : 0u), "adopt: off by 3 is seen within 2", (long)wrong, (long)image[200]);
   xdp_put_saved(surface, PITCH, saved, ix, iy, 16, 16, &m);
   expect(memcmp(surface, copy, sizeof surface) == 0, "adopt: put back, the pointer gone", 0, 0);
 }
@@ -181,6 +267,7 @@ static void adopt(void) {
 int main(void) {
   tileOrder();
   learning();
+  learningNear();
   blend();
   drawRestore();
   adopt();

@@ -244,6 +244,7 @@ IOReturn XenosGPU::screenStale(void *client, UInt32 on, UInt32 *value) {
   if (!waitForRingDrain()) return kIOReturnBusy;   // nothing writes the surface while it is read and drawn into here
   // The byte order: pixels on a sparse grid, away from the pointer, as the framebuffer and the surface hold them.
   static uint32_t framebufferPairs[1024], surfacePairs[1024];
+  static uint16_t pairX[1024], pairY[1024];
   UInt32 pairs = 0;
   const SInt32 px = shmem->cursorLoc.x, py = shmem->cursorLoc.y;
   for (UInt32 y = 7; y < _height && pairs < 1024; y += 37)
@@ -251,13 +252,35 @@ IOReturn XenosGPU::screenStale(void *client, UInt32 on, UInt32 *value) {
       if ((SInt32)x > px - 80 && (SInt32)x < px + 80 && (SInt32)y > py - 80 && (SInt32)y < py + 80) continue;
       framebufferPairs[pairs] = fb.pixels[y * fb.rowWords + x];
       surfacePairs[pairs] = surface[xdp_word(kSurfacePitch, x, y)];
+      pairX[pairs] = (uint16_t)x;
+      pairY[pairs] = (uint16_t)y;
       pairs++;
     }
+  // b08: exact first (as b06); else within D-01's 2 per channel with three quarters exact: the one map of the 24 that
+  // fits so, or the map learnt earlier in this load if it fits so (blended pixels drawn by Quartz and by the GPU may
+  // differ by 1; b07-6d's refusals were all with the pointer in the menu bar or the Dock). The first pair that is not
+  // exact is logged, so that the cause is seen rather than guessed.
   if (!xdp_learn(framebufferPairs, surfacePairs, pairs, &_drawnMap)) {
-    IOLog("XenosGPU: drawn pointer refused: no single byte order fits %lu pixels of the framebuffer and the surface\n",
-          (unsigned long)pairs);
-    return kIOReturnUnsupported;
+    XdpFit fit;
+    XdpByteMap best = {{0, 1, 2}, 3};
+    const char *how = NULL;
+    if (xdp_learn_near(framebufferPairs, surfacePairs, pairs, kDrawnTolerance, &_drawnMap, &fit, &best)) {
+      how = "the one map";
+    } else if (_drawnKnownSet) {
+      xdp_fit(framebufferPairs, surfacePairs, pairs, &_drawnKnown, kDrawnTolerance, &fit);
+      best = _drawnKnown;
+      if (xdp_fits(&fit, pairs)) { _drawnMap = _drawnKnown; how = "the map learnt before"; }
+    }
+    const UInt32 first = fit.first < pairs ? fit.first : 0;
+    IOLog("XenosGPU: drawn pointer %s %lu pixels of the framebuffer and the surface (%s; map 0x%04lx: %lu exact, %lu "
+          "within %lu, %lu beyond; first unlike at (%lu, %lu): framebuffer 0x%08lx, surface 0x%08lx)\n",
+          how ? "byte order within the tolerance from" : "refused: no single byte order fits", (unsigned long)pairs,
+          how ? how : "none taken", (unsigned long)xdp_map_code(&best), (unsigned long)fit.exact, (unsigned long)fit.near,
+          (unsigned long)kDrawnTolerance, (unsigned long)fit.far, (unsigned long)pairX[first], (unsigned long)pairY[first],
+          (unsigned long)framebufferPairs[first], (unsigned long)surfacePairs[first]);
+    if (how == NULL) return kIOReturnUnsupported;
   }
+  if (!_drawnKnownSet) { _drawnKnown = _drawnMap; _drawnKnownSet = true; }
   // IOFramebuffer's pointer is in the surface (the seed and the re-presents copied it): checked against the pixels it saved
   // under it and put back, so that the surface holds the desktop alone.
   DrawnPointer now, after;
@@ -275,7 +298,7 @@ IOReturn XenosGPU::screenStale(void *client, UInt32 on, UInt32 *value) {
       return kIOReturnUnsupported;
     }
     wrong = xdp_check_saved(surface, kSurfacePitch, fb.saved, sx, sy, (UInt32)sw, (UInt32)sh, now.image, now.w, now.h,
-                            now.x, now.y, &_drawnMap, &compared);
+                            now.x, now.y, &_drawnMap, kDrawnTolerance, &compared);
     if (wrong != 0 || compared < 8) {
       IOLog("XenosGPU: drawn pointer refused: the saved pixels do not fit (%lu of %lu differ)\n", (unsigned long)wrong,
             (unsigned long)compared);

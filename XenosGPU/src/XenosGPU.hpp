@@ -242,12 +242,14 @@ private:
   void pointerTick(void);
   // B-02, second form (b06): the pointer drawn into the screen surface while the framebuffer is stale (B-03's next form;
   // only when the owner asks, kXenosGPUScreenStale). XenosDrawnPointer.h does the pixels.
-  enum { kDrawnWords = 11 };
+  enum { kDrawnWords = 11, kDrawnTolerance = 2 };   // b08: D-01's largest (faded 2) for the byte-order learning
   IOMemoryMap              *_surfaceMap;             // the screen surface, uncached, mapped at the first stale request
   bool                      _screenStale;
   bool                      _drawnInFlight;          // the owner is drawing: the pointer stays as it is until the drop
   UInt32                    _drawnFence, _drawnFlightStart;
   XdpByteMap                _drawnMap;
+  XdpByteMap                _drawnKnown;             // b08: the first map learnt in this load, kept (it never changed)
+  bool                      _drawnKnownSet;
   XdpSaved                  _drawnSaved;
   UInt32                    _drawnLast[kDrawnWords];
   UInt32                    _drawnDraws, _drawnLifts, _drawnDrops, _drawnLate, _drawnUnknown;

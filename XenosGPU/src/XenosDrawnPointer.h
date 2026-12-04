@@ -65,6 +65,80 @@ static inline int xdp_learn(const uint32_t *framebuffer, const uint32_t *surface
   return 1;
 }
 
+/* The largest difference of one colour channel between a framebuffer pixel and a surface word read with map m. */
+static inline uint32_t xdp_off(const XdpByteMap *m, uint32_t pixel, uint32_t word) {
+  uint32_t k, worst = 0;
+  for (k = 0; k < 3; k++) {
+    const uint32_t a = xdp_byte(pixel, k), b = xdp_byte(word, m->rgb[k]), d = a > b ? a - b : b - a;
+    if (d > worst) worst = d;
+  }
+  return worst;
+}
+
+/* How n pairs fit map m: exact, within the tolerance per channel (not exact), beyond it, and the first pair that is not
+   exact (n if every pair is). */
+typedef struct {
+  uint32_t exact, near, far, first;
+} XdpFit;
+static inline void xdp_fit(const uint32_t *framebuffer, const uint32_t *surface, uint32_t n, const XdpByteMap *m,
+                           uint32_t tolerance, XdpFit *f) {
+  uint32_t i;
+  f->exact = f->near = f->far = 0;
+  f->first = n;
+  for (i = 0; i < n; i++) {
+    const uint32_t off = xdp_off(m, framebuffer[i], surface[i]);
+    if (off == 0) { f->exact++; continue; }
+    if (f->first == n) f->first = i;
+    if (off <= tolerance) f->near++; else f->far++;
+  }
+}
+
+/* Does map m fit the pairs closely enough to be taken: every pair within the tolerance and at least three quarters of
+   them exact (blended pixels drawn twice, once by Quartz and once by the GPU, may differ by D-01's 1 or 2; a changed
+   desktop shows as pairs beyond it). */
+static inline int xdp_fits(const XdpFit *f, uint32_t n) { return n != 0 && f->far == 0 && f->exact >= n - n / 4; }
+
+/* The 24 maps in a fixed order (three distinct colour bytes, the fourth the one left). */
+static inline void xdp_map_number(uint32_t number, XdpByteMap *m) {
+  uint32_t left = 15, k, j, pick = number;
+  for (k = 0; k < 3; k++) {
+    uint32_t count = 4 - k, choice = pick % count, seen = 0;
+    pick /= count;
+    for (j = 0; j < 4; j++) {
+      if (!(left >> j & 1)) continue;
+      if (seen++ == choice) break;
+    }
+    m->rgb[k] = (uint8_t)j;
+    left &= ~(1u << j);
+  }
+  for (j = 0; j < 4 && !(left >> j & 1); j++) {}
+  m->other = (uint8_t)j;
+}
+
+/* As xdp_learn, but within a tolerance: the one map of the 24 that xdp_fits; 1 found (fit filled for it), 0 none or more
+   than one (then fit holds the map with the most exact pairs, best its map, for a report). */
+static inline int xdp_learn_near(const uint32_t *framebuffer, const uint32_t *surface, uint32_t n, uint32_t tolerance,
+                                 XdpByteMap *map, XdpFit *fit, XdpByteMap *best) {
+  uint32_t number, found = 0;
+  XdpByteMap m, taken = {{0, 1, 2}, 3};
+  XdpFit f, takenFit = {0, 0, 0, 0}, bestFit = {0, 0, 0, 0};
+  int haveBest = 0;
+  for (number = 0; number < 24; number++) {
+    xdp_map_number(number, &m);
+    xdp_fit(framebuffer, surface, n, &m, tolerance, &f);
+    if (!haveBest || f.exact > bestFit.exact) { bestFit = f; *best = m; haveBest = 1; }
+    if (xdp_fits(&f, n)) { found++; taken = m; takenFit = f; }
+  }
+  if (found == 1) { *map = taken; *fit = takenFit; *best = taken; return 1; }
+  *fit = bestFit;
+  return 0;
+}
+
+/* A map as one number, as XenosGPU reports it: the byte of blue in bits 0-3, green 4-7, red 8-11, the fourth 12-15. */
+static inline uint32_t xdp_map_code(const XdpByteMap *m) {
+  return (uint32_t)m->rgb[0] | (uint32_t)m->rgb[1] << 4 | (uint32_t)m->rgb[2] << 8 | (uint32_t)m->other << 12;
+}
+
 /* A surface word as a framebuffer pixel's RGB (the fourth byte 0), and back (the fourth byte taken from keep). */
 static inline uint32_t xdp_rgb(const XdpByteMap *m, uint32_t word) {
   return xdp_byte(word, m->rgb[2]) << 16 | xdp_byte(word, m->rgb[1]) << 8 | xdp_byte(word, m->rgb[0]);
@@ -129,11 +203,11 @@ static inline void xdp_draw(XdpSaved *s, volatile uint32_t *surface, uint32_t pi
 /* Adopting the framebuffer's own pointer (at the start of a stale period the surface holds IOFramebuffer's software cursor,
    copied from the framebuffer): the pixels IOFramebuffer saved under it (cursorSave, rows of the clipped saveRect's width,
    framebuffer pixels) are compared with the surface where the image left the pixels alone (pixel 0); returns how many of
-   those differ in RGB and counts the compared ones. A layout guessed wrong shows as differences. */
+   those differ in a colour channel by more than the tolerance and counts the compared ones. A layout guessed wrong shows as differences. */
 static inline uint32_t xdp_check_saved(const volatile uint32_t *surface, uint32_t pitch, const volatile uint32_t *saved,
                                        int32_t sx, int32_t sy, uint32_t sw, uint32_t sh, const volatile uint32_t *image,
                                        uint32_t iw, uint32_t ih, int32_t ix, int32_t iy, const XdpByteMap *m,
-                                       uint32_t *compared) {
+                                       uint32_t tolerance, uint32_t *compared) {
   uint32_t x, y, wrong = 0;
   *compared = 0;
   for (y = 0; y < sh; y++)
@@ -142,7 +216,7 @@ static inline uint32_t xdp_check_saved(const volatile uint32_t *surface, uint32_
       if (px < ix || py < iy || px >= ix + (int32_t)iw || py >= iy + (int32_t)ih) continue;
       if (image[(uint32_t)(py - iy) * iw + (uint32_t)(px - ix)] != 0) continue;
       (*compared)++;
-      if (xdp_rgb(m, surface[xdp_word(pitch, (uint32_t)px, (uint32_t)py)]) != (saved[y * sw + x] & 0xffffff)) wrong++;
+      if (xdp_off(m, saved[y * sw + x], surface[xdp_word(pitch, (uint32_t)px, (uint32_t)py)]) > tolerance) wrong++;
     }
   return wrong;
 }
