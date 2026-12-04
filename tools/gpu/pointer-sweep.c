@@ -18,7 +18,10 @@
  * to places from a fixed sequence (every 25th a corner or an edge), each checked; a burst of 100 moves 2 ms apart, checked
  * once after it; a whole-screen check; the pointer back where it was; the surface given up.
  * A check reads the framebuffer's rectangle before and after the surface's; if those two differ, the desktop was drawing
- * there meanwhile and the check is counted as "moving", not judged.
+ * there meanwhile and the check is counted as "moving", not judged. Nothing copies the desktop's own drawing into the
+ * surface during the sweep, so outside the old and the new pointer (each grown by 2) a pixel the desktop changed since the
+ * upload is counted and named, not judged (b06's one failure, 2026-12-04: move 850's check covered the menu bar clock after
+ * its minute had turned; replayed and measured on the host, see the plan log). The pointer's own pixels are always judged.
  * Exit: 0 every judged check equal; 1 a difference or an error; 2 usage; 3 the pointer cannot be moved by program.
  */
 #include "xenos_gpu_exec.h"
@@ -101,18 +104,43 @@ static uint32_t differ(const uint32_t *a, const uint32_t *b, uint32_t n, uint32_
   return count;
 }
 
-static uint32_t checks, moving, failed, worstAll, nearly;
+static uint32_t checks, moving, failed, worstAll, nearly, changedPixels, changedChecks;
+static XenosRect startPointer;        /* the pointer in the upload: its place is judged always (no trail of it) */
 static int staleMode;                 /* XenosGPU draws the pointer: differences up to 2 are the blend's rounding */
 
-/* 1 equal, 0 different, -1 moving, -2 error */
-static int checkRect(XenosRect r, const char *what, int report) {
-  uint32_t worst, n;
+static int inside(XenosRect q, int32_t x, int32_t y) {
+  return q.w > 0 && q.h > 0 && x >= q.x - 2 && y >= q.y - 2 && x < q.x + q.w + 2 && y < q.y + q.h + 2;
+}
+
+/* 1 equal, 0 different, -1 moving, -2 error. a, b: the old and the new pointer rectangle (judged always). */
+static int checkRect(XenosRect r, XenosRect a, XenosRect b, const char *what, int report) {
+  uint32_t worst, n, changed = 0;
+  int32_t x, y, l = W, t = H, rr = 0, bb = 0;
   if (r.w == 0 || r.h == 0) return 1;
   copyFramebuffer(&r, before);
   if (xenos_gpu_exec_screen_read_rect(&r, got) != XD_GPU_OK) { fprintf(stderr, "pointer-sweep: read back failed\n"); return -2; }
   copyFramebuffer(&r, after);
   if (differ(before, after, (uint32_t)(r.w * r.h), &worst) != 0) { moving++; return -1; }
   checks++;
+  for (y = 0; y < r.h; y++)
+    for (x = 0; x < r.w; x++) {
+      const int32_t px = r.x + x, py = r.y + y;
+      const uint32_t i = (uint32_t)(y * r.w + x);
+      if (inside(a, px, py) || inside(b, px, py) || inside(startPointer, px, py) || ((before[i] ^ lfb[py * W + px]) & 0xffffff) == 0)
+        continue;
+      got[i] = before[i];             /* the desktop's own change: not the sweep's business */
+      changed++;
+      if (px < l) l = px;
+      if (py < t) t = py;
+      if (px + 1 > rr) rr = px + 1;
+      if (py + 1 > bb) bb = py + 1;
+    }
+  if (changed) {
+    changedPixels += changed;
+    if (changedChecks++ < 20)
+      printf("pointer-sweep: %s: %u pixels the desktop changed since the upload, in (%d, %d) %d x %d, outside the pointer: not judged\n",
+             what, (unsigned)changed, (int)l, (int)t, (int)(rr - l), (int)(bb - t));
+  }
   n = differ(got, before, (uint32_t)(r.w * r.h), &worst);
   if (n == 0) return 1;
   if (staleMode && worst <= 2) { nearly++; return 1; }
@@ -259,7 +287,7 @@ int main(int argc, char **argv) {
     xenos_gpu_exec_screen_lazy(1);
     usleep(100000);
   }
-  old = pointerRect();
+  old = startPointer = pointerRect();
   for (i = 0; i < moves && !bad; i++) {
     char what[64];
     place(i, &p);
@@ -268,14 +296,14 @@ int main(int argc, char **argv) {
     if (shmem->cursorLoc.x != (int16_t)p.x || shmem->cursorLoc.y != (int16_t)p.y) missed++;
     now = pointerRect();
     snprintf(what, sizeof what, "move %u to %d, %d", (unsigned)i, (int)p.x, (int)p.y);
-    if (checkRect(unite(old, now, 2), what, failed < 20) == -2) bad = 1;
+    if (checkRect(unite(old, now, 2), old, now, what, failed < 20) == -2) bad = 1;
     old = now;
   }
   if (!bad) {                         /* a burst: only the end is checked */
     for (i = 0; i < 100; i++) { place(i, &p); CGWarpMouseCursorPosition(p); usleep(2000); }
     usleep(pause * 1000);
     now = pointerRect();
-    if (checkRect(unite(now, now, 2), "after a burst of 100 moves 2 ms apart", 1) == -2) bad = 1;
+    if (checkRect(unite(now, now, 2), now, now, "after a burst of 100 moves 2 ms apart", 1) == -2) bad = 1;
     usleep(100000);
     if (!staleMode && wholeScreen("at the end") < 0) bad = 1;
   }
@@ -289,6 +317,8 @@ int main(int argc, char **argv) {
   printf("pointer-sweep: %u checks judged, %u failed (worst %u), %u moving (not judged), %u moves not where asked%s\n",
          (unsigned)checks, (unsigned)failed, (unsigned)worstAll, (unsigned)moving, (unsigned)missed, bad ? "; STOPPED on an error" : "");
   if (staleMode) printf("pointer-sweep: stale: %u checks passed with differences of 1 or 2 (the blend's rounding)\n", (unsigned)nearly);
+  printf("pointer-sweep: %u pixels in %u checks changed by the desktop since the upload, outside the pointer (not judged)\n",
+         (unsigned)changedPixels, (unsigned)changedChecks);
   printf("pointer-sweep: %s\n", !bad && failed == 0 ? "PASS" : "FAIL");
   return !bad && failed == 0 ? 0 : 1;
 }
