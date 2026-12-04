@@ -18,6 +18,11 @@ static const double kTolerance = 0.02;                   /* GLEngine moves edges
    blend in the neighbour, so a linear copy keeps kTolerance. */
 static const double kNearTolerance = 1.0 / 16;
 
+/* C3 (c3c): linear stretched copies through the 2D path's filter shader (xenos_2d_shader_filter). Off by default; the caller
+   switches both on together (the pretend build only, with XENOS_SHADER_FILTER=1). */
+int xenos_compose_shader_filter = 0;
+
+
 const char *xenos_compose_name(XenosComposeReason reason) {
   static const char *names[XC_REASONS] = {
     "ok", "dispatch slot", "number of vertices", "perspective", "not a rectangle", "not at whole pixels", "colour", "test or fog or logic operation",
@@ -161,7 +166,9 @@ static XenosComposeReason decide(XenosCompose *c, uint32_t slot, const XenosGLDV
       if (t->wrapS != GL_CLAMP_TO_EDGE_ || t->wrapT != GL_CLAMP_TO_EDGE_) return XC_TEXTURE_COORDINATES;
       /* Alpha test with an opaque colour; filtered alpha is tested in GL unrounded (a sliver above 0 passes), so linear only
          where the texture's alpha is 1 everywhere */
-      if (layer.alphaTest && (color[3] != 255 || (t->minFilter == GL_LINEAR_ && layer.source != XC_SOURCE_OPAQUE))) return XC_ALPHA_TEST;
+      if (layer.alphaTest && (color[3] != 255 || (t->minFilter == GL_LINEAR_ && layer.source != XC_SOURCE_OPAQUE &&
+                                                  !(xenos_compose_shader_filter && mode == XC_PREMULTIPLIED))))
+        return XC_ALPHA_TEST;
       for (i = 0; i < 4; i++) {
         int k;
         for (k = 0; k < 4; k++) {
@@ -181,11 +188,14 @@ static XenosComposeReason decide(XenosCompose *c, uint32_t slot, const XenosGLDV
       scaledTt = v[tp].t - yt * scaledDt;
       /* c2b: the GPU's bilinear filter weighs in steps of 1/64 texel, up to 7 off GL's; the owner chose to keep linear
          stretched copies on the CPU path (2026-12-03). The sampling code below them stays for a later shader filter. */
-      if (t->minFilter == GL_LINEAR_) return XC_LINEAR_STRETCH;
+      /* C3 (c3b passed as the owner judged it): with the filter shader they are taken, shrinking ones too, since its four
+         point fetches sit on texel centres */
+      if (t->minFilter == GL_LINEAR_ && !xenos_compose_shader_filter) return XC_LINEAR_STRETCH;
       /* c2c: shrinking by 2.75 texels per pixel, the GPU's nearest sample lands at least 0.11 texel further along than GL's;
          at most one texel per pixel (c2b and c2c found it exact there; 1e-4 for the float corners of a 1:1 mapping) */
-      if (fabs(scaledDs) > 1 + 1e-4 || fabs(scaledDt) > 1 + 1e-4) return XC_SHRINKING_STRETCH;
+      if (t->minFilter != GL_LINEAR_ && (fabs(scaledDs) > 1 + 1e-4 || fabs(scaledDt) > 1 + 1e-4)) return XC_SHRINKING_STRETCH;
       layer.scaled = 1;
+      layer.linear = t->minFilter == GL_LINEAR_;
     }
     layer.fade = 255 - color[3];
     layer.texture = *t;
@@ -277,6 +287,24 @@ void xenos_compose_copy_row(const XenosComposeLayer *layer, uint32_t row, volati
     const uint32_t alpha = layer->source == XC_SOURCE_OPAQUE ? 0xff000000u : 0;
     for (x = 0; x < width; x++) out[x] = from[x] | alpha;
   }
+}
+
+int xenos_compose_texels_taken(XenosCompose *c, const uint32_t *texels) {
+  const XenosComposeLayer *l;
+  uint32_t i;
+  if (c->reason != XC_OK || c->count == 0) return 1;
+  l = &c->layer[c->count - 1];
+  if (!(l->kind == XC_COPY && l->scaled && l->linear && l->alphaTest && l->source == XC_SOURCE_ARGB)) return 1;
+  for (i = 0; i < l->srcW * l->srcH; i++) {
+    const uint32_t p = texels[i], a = p >> 24;
+    if ((p >> 16 & 255) > a || (p >> 8 & 255) > a || (p & 255) > a) {
+      c->reason = XC_ALPHA_TEST;
+      c->refusedAt = c->drawn;
+      c->count = 0;
+      return 0;
+    }
+  }
+  return 1;
 }
 
 XenosComposeReason xenos_compose_draw(XenosCompose *c, uint32_t slot, const XenosGLDVertex *v, uint32_t count,

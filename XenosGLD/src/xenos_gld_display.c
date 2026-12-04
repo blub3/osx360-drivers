@@ -20,6 +20,7 @@
 #ifdef XENOS_GLD_GPU_ALONE
 #include "xenos_cpu_paint.h"
 #include "xenos_gld_cpu.h"
+#include "xenos_2d.h"
 #endif
 #ifdef XENOS_GLD_WINDOWSERVER
 #include "xenos_gld_limits.h"
@@ -290,6 +291,17 @@ static int prepare(void) {
 #endif
   display.fromScreen = 1;
   lazyCpu();
+#if defined(XENOS_GLD_PRETEND) && defined(XENOS_GLD_GPU_ALONE)
+  /* C3 (c3c): linear stretched copies through the filter shader, only in the pretend build (cpu-probe) and only when asked;
+     the 2D path and the compose decision are switched together */
+  {
+    const char *filter = getenv("XENOS_SHADER_FILTER");
+    if (filter && !strcmp(filter, "1")) {
+      xenos_2d_shader_filter = xenos_compose_shader_filter = 1;
+      SAY("display: shader filter on (C3)\n");
+    }
+  }
+#endif
   ready = 1;
   return 1;
 #else

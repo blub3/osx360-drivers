@@ -193,8 +193,10 @@ void xenos_display_draw(XenosDisplay *d, uint32_t slot, const XenosGLDVertex *v,
   had = d->compose.count;
   xenos_compose_draw(&d->compose, slot, v, count, s, t);
   if (d->compose.reason == XC_OK && d->compose.count == had + 1) {
-    if (d->layerCount < XC_MAX_LAYERS && takeTexels(&d->layers[d->layerCount], &d->compose.layer[had])) d->layerCount++;
-    else d->tooBig = 1;
+    if (d->layerCount < XC_MAX_LAYERS && takeTexels(&d->layers[d->layerCount], &d->compose.layer[had])) {
+      if (xenos_compose_texels_taken(&d->compose, d->layers[d->layerCount].texels)) d->layerCount++;
+      else { free(d->layers[d->layerCount].texels); d->layers[d->layerCount].texels = NULL; }   /* C3: the update refused */
+    } else d->tooBig = 1;
   }
 }
 

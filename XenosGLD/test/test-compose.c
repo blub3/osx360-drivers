@@ -20,6 +20,7 @@ static uint8_t edge[W * H];              /* C2: a nearest sample within 1e-4 of 
 static unsigned checks, failures;
 static uint32_t state32 = 77;
 static unsigned compared;
+static int gFilter;                     /* C3: xenos_compose_shader_filter in this part of the test */
 
 static uint32_t rnd(uint32_t limit) {
   state32 = state32 * 1664525u + 1013904223u;
@@ -336,7 +337,7 @@ static void makeStretch(Draw *d, int linear) {
     uint32_t alpha = rnd(3) ? 255 : rnd(256);
     if (rnd(4) == 0) {                   /* alpha-tested: opaque colour; linear only from an opaque (RGB8) texture */
       d->s.alphaTest = 1; d->s.alphaFunc = 0x204; alpha = 255;
-      if (linear) d->t.internal = 0x8051;
+      if (linear && !(gFilter && rnd(2))) d->t.internal = 0x8051;     /* C3: with the filter also RGBA (premultiplied texels) */
     }
     for (i = 0; i < 4; i++) for (int k = 0; k < 4; k++) d->v[i].color[k] = alpha / 255.0f;
   }
@@ -359,8 +360,10 @@ static int stretchShrinks(const Draw *d) {
    owner's sum over the layers (1 each, 2 for a faded blended one); a single opaque nearest stretched copy: exact. Nearest
    samples within 1e-4 of a texel edge are left out (float rounding picks the side, in GL as here). A linear stretched copy
    refuses the update with its own reason (c2b: the owner chose nearest only). */
-static void stretched(unsigned updates) {
+static void stretched(unsigned updates, int filter) {
   unsigned n, scaled[2] = { 0, 0 }, pixels = 0, edges = 0, hist[4] = { 0, 0, 0, 0 }, refusedLinear = 0, refusedShrinking = 0;
+  unsigned shrinkingLinear = 0, testedLinear = 0;
+  gFilter = xenos_compose_shader_filter = filter;
   for (n = 0; n < updates; n++) {
     XenosCompose c;
     Draw d[3];
@@ -376,8 +379,14 @@ static void stretched(unsigned updates) {
       if (stretch) makeStretch(&d[i], linear); else makeDraw(&d[i]);
       r = xenos_compose_draw(&c, d[i].slot, d[i].v, 4, &d[i].s, d[i].textured ? &d[i].t : NULL);
       if (r == XC_TEXTURE_SIZE && !stretch) break;                    /* a 1:1 copy whose visible part left the texture */
-      if (stretch && linear && r != XC_OK) {
+      if (stretch && linear && !filter && r != XC_OK) {
         expect(r == XC_LINEAR_STRETCH && c.count == 0 && c.reason == r, "C2: a linear stretched copy refuses the update with its reason", n, r);
+        refusedLinear++;
+        break;
+      }
+      if (stretch && linear && filter && d[i].s.alphaTest && d[i].t.internal == 0x8058 && !d[i].s.blendOn) {
+        /* C3: alpha-tested from RGBA unblended: a sliver of alpha would show the whole colour, so refused */
+        expect(r == XC_ALPHA_TEST && c.count == 0, "C3: an unblended alpha-tested linear copy from RGBA refuses the update", n, r);
         refusedLinear++;
         break;
       }
@@ -393,7 +402,16 @@ static void stretched(unsigned updates) {
       expect(r == XC_OK, xenos_compose_name(r), n, i);
       if (r != XC_OK) break;
       if (stretch && c.count > had) {
-        expect(c.layer[had].scaled == 1 && c.layer[had].linear == 0 && !linear, "C2: the stretched layer (nearest only)", n, i);
+        expect(c.layer[had].scaled == 1 && c.layer[had].linear == linear && (filter || !linear), "C2/C3: the stretched layer", n, i);
+        if (filter && linear) {
+          static uint32_t region[ROW * TH];
+          uint32_t sw, sh;
+          xenos_compose_source_size(&c.layer[had], &sw, &sh);
+          for (uint32_t y = 0; y < sh; y++) for (uint32_t x = 0; x < sw; x++) region[y * sw + x] = texels[(c.layer[had].srcY + y) * ROW + c.layer[had].srcX + x];
+          expect(xenos_compose_texels_taken(&c, region) && c.reason == XC_OK, "C3: premultiplied texels refused", n, i);
+          shrinkingLinear += stretchShrinks(&d[i]);
+          testedLinear += d[i].s.alphaTest && d[i].t.internal == 0x8058;
+        }
         scaled[linear]++;
       }
       glDraw(&d[i]);
@@ -414,10 +432,66 @@ static void stretched(unsigned updates) {
     expect(worst <= limit, "C2: a stretched update beyond the limit", n, worst);
     if (opaqueNearest) expect(worst == 0, "C2: an opaque nearest stretched copy is not exact", n, worst);
   }
-  expect(scaled[0] > updates / 6 && scaled[1] == 0 && refusedLinear > updates / 3 && refusedShrinking > updates / 10 && edges * 1000 < pixels,
-         "C2: too few stretched layers", scaled[0], refusedShrinking);
-  printf("stretched: %u nearest layers, %u linear and %u shrinking refused; updates worst 0/1/2/3+: %u %u %u %u; %u edge samples left out of %u\n",
-         scaled[0], refusedLinear, refusedShrinking, hist[0], hist[1], hist[2], hist[3], edges, pixels);
+  if (!filter)
+    expect(scaled[0] > updates / 6 && scaled[1] == 0 && refusedLinear > updates / 3 && refusedShrinking > updates / 10 && edges * 1000 < pixels,
+           "C2: too few stretched layers", scaled[0], refusedShrinking);
+  else
+    expect(scaled[0] > updates / 6 && scaled[1] > updates / 4 && shrinkingLinear > updates / 20 && testedLinear > updates / 100 &&
+           refusedShrinking > updates / 10 && edges * 1000 < pixels, "C3: too few linear stretched layers", scaled[1], shrinkingLinear);
+  printf("stretched%s: %u nearest layers, %u linear (%u shrinking, %u alpha-tested from RGBA); %u linear and %u shrinking refused; updates worst 0/1/2/3+: %u %u %u %u; %u edge samples left out of %u\n",
+         filter ? " (C3 filter)" : "", scaled[0], scaled[1], shrinkingLinear, testedLinear, refusedLinear, refusedShrinking, hist[0], hist[1], hist[2], hist[3], edges, pixels);
+  gFilter = xenos_compose_shader_filter = 0;
+}
+
+/* C3: with the filter, what is taken now and what still refused; and xenos_compose_texels_taken. */
+static void filterRefusals(void) {
+  Draw d;
+  XenosCompose c;
+  static uint32_t region[ROW * TH];
+  uint32_t sw, sh;
+  xenos_compose_shader_filter = 1;
+  for (unsigned n = 0; n < 40; n++) {
+    makeStretch(&d, 1);
+    d.s.scissorOn = 0; d.s.alphaTest = 0; d.t.internal = 0x8058; d.s.blendOn = 1;
+    for (int i = 0; i < 4; i++) {                            /* fully visible, 30 x 20, 2.75 texels per pixel in x */
+      d.v[i].x = i == 0 || i == 3 ? 2.0f : 32.0f; d.v[i].y = (float)H - (i < 2 ? 5.0f : 25.0f);
+      d.v[i].s = i == 0 || i == 3 ? 1.0f : 1.0f + 30 * 2.75f; d.v[i].t = i < 2 ? 2.0f : 12.0f;
+      for (int k = 0; k < 4; k++) d.v[i].color[k] = 1;
+    }
+    xenos_compose_begin(&c, W, H);
+    expect(xenos_compose_draw(&c, d.slot, d.v, 4, &d.s, &d.t) == XC_OK && c.count == 1 && c.layer[0].linear, "C3: a shrinking linear copy taken", n, 0);
+    d.s.alphaTest = 1; d.s.alphaFunc = 0x204;
+    xenos_compose_begin(&c, W, H);
+    {
+      const int taken = xenos_compose_draw(&c, d.slot, d.v, 4, &d.s, &d.t) == XC_OK && c.count == 1 && c.layer[0].alphaTest;
+      expect(taken, "C3: alpha-tested blended linear RGBA taken", n, 0);
+      if (!taken) continue;
+    }
+    xenos_compose_source_size(&c.layer[0], &sw, &sh);
+    for (uint32_t i = 0; i < sw * sh; i++) { const uint32_t a = rnd(256); region[i] = a << 24 | rnd(a + 1) << 16 | rnd(a + 1) << 8 | rnd(a + 1); }
+    expect(xenos_compose_texels_taken(&c, region) && c.reason == XC_OK && c.count == 1, "C3: premultiplied texels kept", n, 0);
+    region[rnd(sw * sh)] = 0x10ff0000u >> (8 * rnd(3));    /* one texel with a colour above its alpha */
+    expect(!xenos_compose_texels_taken(&c, region) && c.reason == XC_ALPHA_TEST && c.count == 0, "C3: a texel not premultiplied refuses the update", n, 0);
+    d.s.blendOn = 0;
+    xenos_compose_begin(&c, W, H);
+    expect(xenos_compose_draw(&c, d.slot, d.v, 4, &d.s, &d.t) == XC_ALPHA_TEST && c.count == 0, "C3: alpha-tested unblended linear RGBA refused", n, 0);
+    d.s.alphaTest = 0; d.s.blendOn = 1; d.t.minFilter = d.t.magFilter = 0x2600;
+    xenos_compose_begin(&c, W, H);
+    expect(xenos_compose_draw(&c, d.slot, d.v, 4, &d.s, &d.t) == XC_SHRINKING_STRETCH, "C3: a shrinking nearest copy still refused", n, 0);
+    d.t.minFilter = d.t.magFilter = 0x2601;
+    xenos_compose_shader_filter = 0;
+    xenos_compose_begin(&c, W, H);
+    expect(xenos_compose_draw(&c, d.slot, d.v, 4, &d.s, &d.t) == XC_LINEAR_STRETCH, "C3: without the filter linear still refused", n, 0);
+    xenos_compose_shader_filter = 1;
+  }
+  /* a nearest alpha-tested layer: its texels are not looked at */
+  d.s.alphaTest = 1; d.s.alphaFunc = 0x204; d.t.minFilter = d.t.magFilter = 0x2600;
+  for (int i = 0; i < 4; i++) d.v[i].s = i == 0 || i == 3 ? 1.0f : 16.0f;                  /* 1/2 texel per pixel */
+  xenos_compose_begin(&c, W, H);
+  expect(xenos_compose_draw(&c, d.slot, d.v, 4, &d.s, &d.t) == XC_OK && c.count == 1 && !c.layer[0].linear, "C3: the nearest alpha-tested copy", 0, 0);
+  region[0] = 0x00ffffffu;
+  expect(xenos_compose_texels_taken(&c, region) && c.count == 1, "C3: a nearest layer's texels looked at", 0, 0);
+  xenos_compose_shader_filter = 0;
 }
 
 /* C2: what the stretched path must refuse, with its reason. */
@@ -633,7 +707,9 @@ int main(int argc, char **argv) {
   nearWhole();
   alphaTests();
   stretchRefusals();
-  stretched(seeds);
+  stretched(seeds, 0);
+  stretched(seeds, 1);
+  filterRefusals();
   for (n = 0; n < seeds; n++) { state32 = n * 2654435761u + 5; update(n); }
   expect(compared * 2 > seeds, "too few updates compared", compared, seeds);
   printf("test-compose: %s (%u updates compared, %u checks, %u failures)\n", failures ? "FAIL" : "PASS", compared, checks, failures);

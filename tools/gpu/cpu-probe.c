@@ -12,6 +12,8 @@
  *                      one unit (set A or MODULATE), nearest, clamped to the edge, 1/4 to 1 texel per pixel in each
  *                      direction (3 in 4) or 5/4 to 3 (shrinking, refused since c2c), now and then mirrored, an opaque or faded colour, alpha test only GREATER 0 with an
  *                      opaque colour; at the end the number of stretched layers drawn
+ *   CPU_PROBE_STRETCH=linear (c3c): the same, linear filtered (the textures are premultiplied, so an alpha-tested blended
+ *                      one may go to the GPU's filter shader, which the pretend build uses only with XENOS_SHADER_FILTER=1)
  *   cpu-probe refuse KIND             r3d: KIND decal, pixels, program (a fragment program bound and on): the update is given
  *                                     up, the next attach refused
  * The limit of a pixel: 0 under an opaque nearest 1:1 layer; 1 under an opaque scaled, filtered or several-unit layer; each
@@ -213,7 +215,8 @@ static int update(CGLContextObj ours, CGLContextObj reference, unsigned n, const
     l->sw = l->w; l->sh = l->h;        /* still one texel per pixel */
   }
   /* CPU_PROBE_STRETCH (c2c): stretched nearest copies as the compositor draws them (see the top). Every sample stays 1/64 texel
-     off a texel edge: the scales are quarters, so a pixel centre's coordinate is a multiple of 1/8, moved by 1/64 in draw(). */
+     off a texel edge: the scales are quarters, so a pixel centre's coordinate is a multiple of 1/8, moved by 1/64 in draw().
+     CPU_PROBE_STRETCH=linear (c3c): linear ones, not moved. The random picks are the same in both. */
   {
     int any = 0;
     for (k = 1; getenv("CPU_PROBE_STRETCH") && k < layers; k++) {
@@ -224,7 +227,7 @@ static int update(CGLContextObj ours, CGLContextObj reference, unsigned n, const
       unsigned colour;
       if (pick(2)) continue;
       l->kind = pick(4) ? 1 : 5;
-      l->scaled = 1; l->linear = 0; l->fraction = 0; l->smooth = 0; l->clamp = 1;
+      l->scaled = 1; l->linear = !strcmp(getenv("CPU_PROBE_STRETCH"), "linear"); l->fraction = 0; l->smooth = 0; l->clamp = 1;
       l->sw = l->w * a; l->sh = l->h * b;
       l->s = (float)pick(40) - 5; l->u = (float)pick(30) - 5;        /* now and then past the texture's edges: clamped */
       if (pick(4) == 0) { l->s += l->sw; l->sw = -l->sw; }            /* mirrored in x */

@@ -31,11 +31,11 @@ typedef struct {
   XenosComposeSource source;
   /* C2: a stretched copy (scaled): its source is the texture's srcW x srcH texels from (srcX, srcY); at the layer's left and
      top edges the texture coordinate is (s0, t0) in those texels, and it changes by ds per pixel to the right and dt per row
-     down; linear: GL's bilinear filtering, else nearest; clamped to the texture's edges. xenos_compose_draw gives only
-     nearest ones (c2b: the texture unit's bilinear weights are 6 bits, up to 7 off GL; the owner chose nearest only), so
-     linear is set only by callers that build layers themselves; and only ones that do not shrink, at most one texel per
-     pixel in each direction (c2c: shrinking by 2.75 the GPU's nearest sample lands at least 0.11 texel further along than
-     GL's; the owner chose non-shrinking only). */
+     down; linear: GL's bilinear filtering, else nearest; clamped to the texture's edges. xenos_compose_draw gives nearest
+     ones only if they do not shrink, at most one texel per pixel in each direction (c2c: shrinking by 2.75 the GPU's nearest
+     sample lands at least 0.11 texel further along than GL's; the owner chose non-shrinking only), and linear ones only
+     with xenos_compose_shader_filter (c2b: the texture unit's bilinear weights are 6 bits, up to 7 off GL; C3: the filter
+     shader). */
   int scaled, linear;
   uint32_t srcW, srcH;
   float s0, t0, ds, dt;
@@ -53,10 +53,19 @@ typedef struct {
   XenosComposeLayer layer[XC_MAX_LAYERS];
 } XenosCompose;
 
+/* C3 (c3c): 1 takes linear stretched copies (shrinking ones and alpha-tested blended ones from premultiplied texels included)
+   for the 2D path's filter shader; set it only together with xenos_2d_shader_filter. 0 by default. */
+extern int xenos_compose_shader_filter;
 void xenos_compose_begin(XenosCompose *c, uint32_t width, uint32_t height);
 /* One drawing: the slot, its vertices, the state, the rectangle texture of unit 0 (NULL: none is readable). */
 XenosComposeReason xenos_compose_draw(XenosCompose *c, uint32_t slot, const XenosGLDVertex *v, uint32_t count,
                                       const XenosGLDState *s, const XenosGLDTexture *t);
+/* C3: after the last drawing gave a layer, its texels as xenos_compose_copy_row gave them. An alpha-tested linear stretched
+   copy from RGBA is kept only if they are premultiplied (red, green and blue at most alpha): where its filtered alpha is a
+   sliver above 0, the GPU's and GL's tests may decide differently (c3b: 44 of the alpha-tested pixels), and blended ONE /
+   ONE_MINUS_SRC_ALPHA such a pixel then adds at most its alpha. Otherwise the update is refused (XC_ALPHA_TEST) and 0 is
+   returned. Every caller that takes layers from xenos_compose_draw calls it. */
+int xenos_compose_texels_taken(XenosCompose *c, const uint32_t *texels);
 /* Copy one clipped row into the 2D engine's ARGB staging layout. */
 void xenos_compose_copy_row(const XenosComposeLayer *layer, uint32_t row, volatile uint32_t *out);
 /* The texels a copy needs: the layer's size, or for a stretched copy srcW x srcH. */
