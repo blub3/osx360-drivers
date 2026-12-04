@@ -60,6 +60,21 @@ REGION = r'^display: update (\d+): CPU work (\d+\.\d+) ms, over \d+ ms: its regi
 LATCH = r'^display: update (\d+): CPU work (\d+\.\d+) ms, over \d+ ms: no more updates taken \(slow-CPU latch\)$'
 
 
+CUT = r'^display: log cut at (\d+) bytes$'
+CUT_LIMITS = (2 << 20, 16 << 20)
+
+
+def log_cut(display_text):
+    """Where the display log was cut: (description, position) or None. From b07 the GLD writes one line at the cut; an older
+    log that ends within a line's length (600 bytes) of a limit was cut without a mark (b06-4: 2,097,142 bytes)."""
+    m = re.search(CUT, display_text, re.M)
+    if m: return 'at %s bytes' % m.group(1), m.start()
+    size = len(display_text.encode('utf-8', 'replace'))
+    if any(limit - 600 < size <= limit for limit in CUT_LIMITS):
+        return 'at %d bytes (no mark: a build before b07)' % size, len(display_text)
+    return None
+
+
 def latched_at(display_text):
     m = re.search(LATCH, display_text, re.M)
     return (int(m.group(1)), float(m.group(2)), m.start()) if m else None
@@ -73,6 +88,13 @@ def facts(mode, gld_texts, display_text, require_comparison=False, g3c=False, g3
     show = g3c or g3d
     out = []
     def fact(text, ok): out.append((text, bool(ok)))
+    cut = log_cut(display_text)
+    if cut:
+        # the evidence after the cut is missing: one failing fact says so, and the counts below compare only what is there
+        # (the GLD's own log goes on past the cut, so it may have accepted more attaches than the display log shows)
+        display_text = display_text[:cut[1]]
+        last = re.findall(r'^display: update (\d+): (?:software shown|GPU shown|nothing shown) ', display_text, re.M)
+        fact('display log complete: no, cut %s after update %s; the counts below stop there' % (cut[0], last[-1] if last else 'none'), False)
     entries, programs = [], set()
     reached_log_limit = False
     for t in gld_texts:
@@ -119,7 +141,8 @@ def facts(mode, gld_texts, display_text, require_comparison=False, g3c=False, g3
     elif bounded or g3d:
         expected = taken if g3d else BOUNDED_UPDATES
         accepted = sum(a <= 4 for a in surface)
-        fact('GLD accepted %d surface attaches, expected %d' % (accepted, expected), accepted == expected)
+        fact('GLD accepted %d surface attaches, expected %d%s' % (accepted, expected, ' or more (log cut)' if cut and g3d else ''),
+             accepted == expected or (cut and g3d and accepted > expected))
         ok = taken == expected and given == 0
     else:
         ok = m is not None and taken <= int(m.group(2)) and given == 0
@@ -151,8 +174,9 @@ def facts(mode, gld_texts, display_text, require_comparison=False, g3c=False, g3
             r'^display: update (\d+): CPU path (\d+\.\d+) ms$', display_text, re.M)]
         times = sorted(ms for _, ms in timings)
         p95 = times[(95 * len(times) + 99) // 100 - 1] if times else 0
+        timed = taken - 1 <= len(timings) <= taken if cut else len(timings) == taken
         fact('CPU rasterizer: %d timings, p95 %.1f ms, max %.1f ms' % (len(times), p95, max(times, default=0)),
-             [n for n, _ in timings] == list(range(1, taken + 1)))
+             timed and [n for n, _ in timings] == list(range(1, len(timings) + 1)))
     if bounded or g3d:
         expected = taken if g3d else BOUNDED_UPDATES
         updates = re.findall(r'^display: update (\d+): (software shown|GPU shown|nothing shown) \((.*)\)$', display_text, re.M)
@@ -171,6 +195,8 @@ def facts(mode, gld_texts, display_text, require_comparison=False, g3c=False, g3
                 elif why == 'ok' or why.startswith('not understood: '):
                     shown.append(int(n))
         description = 'CPU or GPU picture shown (%d GPU)' % gpu_shown if show else 'CPU picture shown'
+        if cut and g3d and len(updates) == expected - 1:
+            expected -= 1                           # the last update taken has no result line before the cut
         fact('%s for %d updates, expected %d' % (description, len(shown), expected),
              len(updates) == expected and shown == list(range(1, expected + 1)))
         comparisons = [tuple(map(int, row)) for row in re.findall(
@@ -216,12 +242,17 @@ def facts(mode, gld_texts, display_text, require_comparison=False, g3c=False, g3
     return out
 
 
-def scene_facts(display, steps, content):
-    """Each step must have an accepted attach, and no refusal affecting its old or new window."""
+def scene_facts(display, steps, content, cut_byte=None):
+    """Each step must have an accepted attach, and no refusal affecting its old or new window. cut_byte: where the display
+    log was cut (log_cut), if it was: steps that end after it cannot be judged."""
     marks = [(int(step), int(at)) for step, at in re.findall(r'^display log after step (-?\d+): (\d+) bytes$', steps, re.M)]
     if [step for step, _ in marks] != list(range(-1, 5)):
         return [('five tiny scene steps marked in the display log', False)]
     offsets = [at for _, at in marks]
+    if cut_byte is not None and offsets[-1] >= cut_byte:
+        step = next(step for step, at in marks if at >= cut_byte)
+        return [('tiny scene not judged: the display log was cut at %d bytes, %s' % (cut_byte, 'before the scene began' if step < 0
+                 else 'before its step %d ended' % step), False)]
     if offsets != sorted(offsets) or not 0 < offsets[0] < offsets[-1] <= len(display):
         return [('tiny scene byte positions are within the display log', False)]
     out = []
@@ -286,7 +317,8 @@ def main(argv):
         for i in range(4):
             with (scene_dir / ('step%d' % i)).open('rb') as frame:
                 content.append(tuple(map(int, frame.readline().split()[4:])))
-        scene = scene_facts(raw_log, steps.read_text(), content)
+        cut = log_cut(display)
+        scene = scene_facts(raw_log, steps.read_text(), content, len(display[:cut[1]].encode('utf-8', 'replace')) if cut else None)
         if cached and latched_at(display) is not None:
             # h8: after the latch WindowServer draws the scene itself; its attaches are written down, not required
             scene = [(text + ' (latched: written down only)', True) for text, _ in scene]
@@ -468,6 +500,34 @@ def selftest():
             if code == 2 or 'must leave it' not in out.getvalue():
                 failures += 1
                 print('FAIL selftest: the command line %s was not judged (exit %d)' % (argv[0], code))
+    # the display log's cut (b06-4: cut at 2 MiB inside update 957; the counts failed instead of the cut being named)
+    check_line = 'display: direct check: 0 pixels differ, 0 by more than 2, worst 0, box (0, 0) 0 x 0\n'
+    early = direct.replace(check_line, '')
+    early = early.replace('display: update 2: CPU path', check_line + 'display: update 2: CPU path', 1)
+    def cut_at(text, update, mark=True):
+        at = text.index('display: update %d: CPU path' % update)
+        return text[:at] + ('display: log cut at %d bytes\n' % at if mark else '') + text[at:]
+    unmarked = cut_at(early, 24, False)
+    unmarked = unmarked[:unmarked.index('display: update 24: CPU path')]
+    unmarked += '#' * ((2 << 20) - 100 - len(unmarked.encode()))
+    cut_cases = [
+        ('marked, inside update 24', desktop_gld, cut_at(early, 24), {'display log complete'}),
+        ('marked, inside update 10', desktop_gld, cut_at(early, 10), {'display log complete'}),
+        ('marked, GLD accepted fewer than taken', log(attach_answer=2, attachments=8), cut_at(early, 10),
+         {'display log complete', 'GLD accepted'}),
+        ('marked, an update missing before the cut', desktop_gld,
+         cut_at(early, 24).replace('display: update 5: GPU shown (ok)\n', '').replace('display: update 5: software shown (not understood: texture)\n', ''),
+         {'display log complete', 'CPU or GPU picture'}),
+        ('marked, a failure before the cut', desktop_gld, cut_at(early.replace('0 by more than 2, worst 0, box (0, 0) 0 x 0',
+         '30 by more than 2, worst 9, box (0, 0) 400 x 400'), 24), {'display log complete', 'direct checks: differences'}),
+        ('old build, at 2 MiB without a mark', desktop_gld, unmarked, {'display log complete'}),
+    ]
+    for name, gld, display, want in cut_cases:
+        result = facts('direct', [gld], display, False, False, True, None, False, 4400)
+        failed = {t for t, ok in result if not ok}
+        if {w for w in want if any(t.startswith(w) for t in failed)} != want or any(not any(t.startswith(w) for w in want) for t in failed):
+            failures += 1
+            print('FAIL selftest: cut, %s: %s' % (name, sorted(failed)))
     for name, mode, gld, display, want, *options in cases:
         result = facts(mode, [gld], display, *options)
         got = all(ok for _, ok in result)
@@ -490,7 +550,10 @@ def selftest():
         if all(ok for _, ok in scene_facts(raw, '\n'.join(marks), content)) != want:
             failures += 1
             print('FAIL selftest: g3d scene %s' % name)
-    print('selftest %s (%d cases)' % ('PASS' if not failures else 'FAIL', len(cases) + len(scene_cases)))
+        if want and all(ok for _, ok in scene_facts(raw, '\n'.join(marks), content, len(raw) - 1)):
+            failures += 1
+            print('FAIL selftest: g3d scene %s judged although the log was cut inside it' % name)
+    print('selftest %s (%d cases)' % ('PASS' if not failures else 'FAIL', len(cases) + len(scene_cases) + len(cut_cases)))
     return 1 if failures else 0
 
 

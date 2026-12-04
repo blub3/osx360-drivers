@@ -381,15 +381,32 @@ int main(void) {
 #ifdef XENOS_GLD_GPU_ALONE
     for (i = 0; i < sizeof textures / sizeof textures[0]; i++) expect(textureLines[i] == 1, "texture rejection logged", textureLines[i], i);
 #endif
-    logged = (2u << 20) - 10;
-    say("display: this line must not be written\n");             /* longer than the 10 bytes left */
-    say("123456789\n");                                           /* exactly the 10 bytes left */
+    {
+      /* direct composition has 16 MiB (b07: b06-4's direct log was cut at 2 MiB); check mode keeps 2 MiB */
+      const int mode = display.mode;
+      display.mode = XD_DIRECT;
+      logged = 2u << 20;
+      say("direct: past 2 MiB\n");
+      display.mode = mode;
+    }
+    logged = (2u << 20) - 128 - 10;
+    say("123456789\n");                                           /* exactly the 10 bytes left before the reserve */
+    say("display: this line must not be written\n");             /* over: the mark instead */
     say("x");
+    say("display: nor this one\n");
     f = fopen(logPath, "r");
     {
-      int last = 0, more = 0;
-      while (f && fgets(line, sizeof line, f)) { expect(strstr(line, "must not") == NULL, "the log is not bounded", 0, 0); last += !strcmp(line, "123456789\n"); more += line[0] == 'x'; }
-      expect(last == 1 && more == 0 && logged == (2u << 20), "the log's last bytes", last, more);
+      int last = 0, more = 0, direct = 0, marks = 0;
+      char mark[64];
+      snprintf(mark, sizeof mark, "display: log cut at %u bytes\n", (2u << 20) - 128);
+      while (f && fgets(line, sizeof line, f)) {
+        expect(strstr(line, "must not") == NULL && strstr(line, "nor this") == NULL, "the log is not bounded", 0, 0);
+        last += !strcmp(line, "123456789\n"); more += line[0] == 'x'; direct += !strcmp(line, "direct: past 2 MiB\n");
+        marks += !strncmp(line, "display: log cut", 16);
+        expect(strncmp(line, "display: log cut", 16) || !strcmp(line, mark), "the cut's mark says where", 0, 0);
+      }
+      expect(direct == 1, "direct mode logs past 2 MiB", direct, 0);
+      expect(last == 1 && more == 0 && marks == 1 && logged == (2u << 20), "the log's last bytes", last, marks);
     }
     if (f) fclose(f);
   }

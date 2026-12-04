@@ -76,8 +76,18 @@ static void say(const char *format, ...) {
   va_start(list, format);
   length = vsnprintf(text, sizeof text, format, list);
   va_end(list);
-  const uint32_t limit = display.mode == XD_SHOW && display.limitUpdates == XD_UNLIMITED_UPDATES ? 16u << 20 : 2u << 20;
-  if (length <= 0 || length >= (int)sizeof text || logged + (uint32_t)length > limit) return;
+  /* 16 MiB for the long modes (an unlimited show, direct composition: b06-4's direct log was cut at 2 MiB inside update 957,
+     and the analysis then counted the cut as missing updates); 2 MiB otherwise. 128 bytes stay for one line that says where
+     the log was cut, so the analysis knows the counts after it are not there (g3-log.py: "display log cut"). */
+  const uint32_t limit = display.mode == XD_DIRECT || (display.mode == XD_SHOW && display.limitUpdates == XD_UNLIMITED_UPDATES)
+                             ? 16u << 20 : 2u << 20;
+  if (length <= 0 || length >= (int)sizeof text || logged > limit - 128u) return;     /* over: cut already */
+  if (logged + (uint32_t)length > limit - 128u) {
+    length = snprintf(text, sizeof text, "display: log cut at %u bytes\n", (unsigned)logged);
+    if (length > 0) (void)write(displayLog, text, (size_t)length);
+    logged = limit;                                    /* nothing more, and no second mark */
+    return;
+  }
   if (write(displayLog, text, (size_t)length) == length) logged += (uint32_t)length;
 }
 #define SAY(...) say(__VA_ARGS__)
