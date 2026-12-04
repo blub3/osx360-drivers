@@ -84,6 +84,10 @@ bool XenosGPU::start(IOService *provider) {
   _scanoutLiveGrant.reset();
   _scanoutSeedFence = 0;
   _screenAttached = false;
+  _pointerFramebuffer = NULL;
+  _pointerPending = _pointerRepresents = 0;
+  _pointerOff = true;
+  _pointerWatching = false;
   _cursorTestOn = false;
   _screenPresents = 0;
   _flips = _flipLate = _flipRetries = _flipFailed = _flipLine = 0;
@@ -168,6 +172,7 @@ bool XenosGPU::start(IOService *provider) {
   } else if (initSubmit() != kIOReturnSuccess) {
     IOLog("XenosGPU: no command submission (no memory)\n");
   }
+  pointerFind();                     // B-02: the framebuffer whose shared cursor memory the pointer watch reads
   registerService();
   return true;
 }
@@ -188,6 +193,8 @@ void XenosGPU::stop(IOService *provider) {
     _gate->runAction(&XenosGPU::restoreDisplayAction);
     _gate->runAction(&XenosGPU::stopPresentingAction);
   }
+  pointerWatchStop();                        // B-02
+  pointerRelease();
   if (_mmio != NULL) {
     cursorTestOff();
     dumpRegisters("at stop");                // roadmap E-05
@@ -356,6 +363,7 @@ void XenosGPU::present(IOTimerEventSource *sender) {
       _flipTargetDirty = false;
     }
     recordPresent();
+    if (_screenAttached || _pointerWatching) pointerTick();   // B-02: the pointer into the screen surface
     submit();
     _frames++;
     if ((_frames & 31) == 0) {

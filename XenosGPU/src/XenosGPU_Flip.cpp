@@ -483,6 +483,7 @@ IOReturn XenosGPU::screenAction(OSObject *owner, void *client, void *operationAr
   self->submit();
   *value = self->_scanoutSeedFence;
   IOLog("XenosGPU: screen surface attached, seeded at fence %lu\n", (unsigned long)self->_scanoutSeedFence);
+  self->pointerWatchStart();
   return kIOReturnSuccess;
 }
 

@@ -2,9 +2,9 @@
 
 ## Waiting for the owner
 
-Kept current by the agent at the end of each session. Newest state: 2026-12-04, after the b02 boot (b02 confirmed: the seed exact; B-03 five of six checks exact, one failed on the pointer; B-02 next).
+Kept current by the agent at the end of each session. Newest state: 2026-12-04, b03 staged (B-02 first form: the pointer while the screen surface is shown).
 
-**Needs a restart:** none now. The next kernel build (B-02, the pointer through the cursor block) will need one; I will say so when it is staged.
+**Needs a restart:** yes, one. b03 is staged in `/Library/OSX360Dev/xenos-b03` and not loaded (b02 is loaded on this boot, and XenosGPU starts once per boot). After the restart, tell me when Tiger is up and you are at the console. I run the kernel checks first (please do not touch the mouse during them; I will say when), then B-03 again, where you use the desktop and move the mouse as before.
 
 **Your decision, if you want it:** the cursor block at `0x6400` keeps nothing (E-01 (c), four watched runs, registers read 0 while enabled). Probing it further would mean writing register bits no source names; I have not done that and plan the pointer without it (drawn with verified GPU operations). Tell me only if you want the probing.
 

@@ -322,13 +322,21 @@ static XenosShown decideFlush(XenosDisplay *d, XenosShownWhy *why, const uint32_
 static XenosShown decideDirect(XenosDisplay *d, XenosShownWhy *why, const uint32_t **show) {
   XenosShape now;
   XenosDisplayLayer whole;
+  const XenosScreen *screen;
   int r;
   *show = NULL;
   if (!d->drew) { *why = XD_WHY_NO_DRAWING; return XD_SHOWN_NOTHING; }
   if (d->broken) { d->givenUp = 1; directDetach(d); *why = XD_WHY_GAVE_UP; return XD_SHOWN_NOTHING; }
   if (!d->hooks.query(d->hooks.context, d->id, &now)) { *why = XD_WHY_QUERY; return XD_SHOWN_NOTHING; }
   if (now.sequence != d->shape.sequence) { *why = XD_WHY_CHANGED; return XD_SHOWN_NOTHING; }
-  *show = d->picture;
+  /* The CPU picture goes to Tiger's framebuffer first, before the GPU draws (B-02, b03): XenosGPU re-presents the framebuffer
+     into the surface when the pointer moves, and a re-present the GPU runs after this point then reads the new picture,
+     whatever the order of the GPU's work. The flush does not write it again (*show stays NULL). */
+  screen = d->hooks.screen(d->hooks.context);
+  if (screen == NULL || screen->base == NULL || xenos_present(&d->shape, d->picture, d->width, screen) == 0) {
+    *why = XD_WHY_OK;
+    return XD_SHOWN_NOTHING;
+  }
   if (d->compose.reason == XC_OK && !d->tooBig && d->layerCount == 0) { *why = XD_WHY_OK; return XD_SHOWN_SOFTWARE; }
   if (d->compose.reason == XC_OK && !d->tooBig) {
     r = d->hooks.direct(d->hooks.context, XD_DIRECT_DRAW, d->layers, d->layerCount, &now);

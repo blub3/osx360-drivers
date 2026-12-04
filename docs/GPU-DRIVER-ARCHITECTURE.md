@@ -146,6 +146,7 @@ Rules:
 
 - Today: the kernel's software cursor draws into the linear framebuffer [P; nothing in the log says otherwise].
 - Target: `XenonFramebufferTest` implements `IOFramebuffer`'s hardware cursor hooks (`setCursorImage`, `setCursorState`) [S, 10.4u SDK]. It passes image and position to `XenosGPU`, which draws the cursor. The display controller's cursor block at `0x6400` keeps no value on this GPU (E-01 (c), 2026-12-04: reads 0 while enabled, nothing shown), so it is not an option.
+- Interim (B-02 first form, build b03, 2026-12-04, not yet run on hardware): while the CPU still draws every update into the linear framebuffer, that framebuffer holds the software cursor. `XenosGPU` reads IOFramebuffer's shared cursor memory (`StdFBShmem_t`, data only) on each present tick and, when the pointer changed, presents the framebuffer into the screen surface again [P]. The target above replaces it once the CPU stops drawing every update.
 - The framebuffer kext is in the mkext, so this is a boot-stick change (R4). In software mode it must keep behaving exactly as today: the hooks answer "unsupported" unless composite mode is on.
 
 ### 4.4 The compositor's operations

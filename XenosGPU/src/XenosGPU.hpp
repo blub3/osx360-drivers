@@ -222,6 +222,21 @@ private:
   bool                      _cursorTestOn;           // E-01 (c): a cursor test enabled the cursor
   bool                      _screenAttached;         // B-01: the lease above is the screen surface
   UInt32                    _screenPresents;
+  // B-02, first form (b03): the pointer watch while the screen surface is attached (XenosGPU_Pointer.cpp)
+  enum { kPointerWords = 9 };
+  IOService                *_pointerFramebuffer;     // XenonFramebufferTest, found at start, retained until stop
+  bool                      _pointerWatching;
+  UInt32                    _pointerLast[kPointerWords];
+  UInt32                    _pointerPending;
+  UInt32                    _pointerRepresents;
+  bool                      _pointerOff;
+  bool pointerMemoryPlausible(const void *memory) const;
+  void pointerFind(void);
+  void pointerRelease(void);
+  void pointerWatchStart(void);
+  void pointerWatchStop(void);
+  bool pointerChanged(void);
+  void pointerTick(void);
   UInt32 flipAddress(UInt32 index);
   bool flipScanoutAt(UInt32 address);
   bool flipDuringVBlank(UInt32 address, bool *failed);
