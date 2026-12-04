@@ -68,12 +68,13 @@ GLD=${1:?$USAGE}; GLDMD5=${2:?$USAGE}; LIMITS=${3:?$USAGE}; KEXT=${4:?$USAGE}; P
 CHECK=${7:?$USAGE}; SCENE=${8:?$USAGE}; OUT=${9:?$USAGE}; REFERENCE=${10:-}
 LIMITFILE=/var/tmp/xenos-gld-limit
 MODE=${LIMITS%% *}
-# After a direct limits line, optional words: "paced" (B-09, b05: the GLD waits for the scanout before each direct update) and
-# "cache" (B-06: GPU copies of the copy sources kept between updates), in this order; the checks below use the line without.
-PACED=""
-case "$LIMITS" in direct\ *\ paced\ cache) PACED=" paced cache" ;; direct\ *\ paced) PACED=" paced" ;; direct\ *\ cache) PACED=" cache" ;; esac
-LIMITS_BASE=${LIMITS%$PACED}
-echo "$LIMITS_BASE" | grep -Eq '^(refuse|check|show|direct) [0-9]+ [0-9]+ 1$' || { echo "LIMITS must be MODE UPDATES PIXELS 1 [paced]"; exit 2; }
+# After a direct limits line, optional words in this order: "paced" (B-09, b05: the GLD waits for the scanout before each
+# direct update), "cache" (B-06: GPU copies of the copy sources kept between updates), "lazy" (b06) and "shrink" (B-04:
+# shrinking nearest stretched copies taken; also after check or show); the checks below use the line without them.
+PACED=$(printf '%s\n' "$LIMITS" | sed -nE 's/^(refuse|check|show|direct) [0-9]+ [0-9]+ 1(( paced)?( cache)?( lazy)?( shrink)?)$/\2/p')
+case "$MODE:$PACED" in direct:*|*:|check:\ shrink|show:\ shrink) ;; *) echo "LIMITS: \"$PACED\" only after direct"; exit 2 ;; esac
+LIMITS_BASE=${LIMITS%"$PACED"}
+echo "$LIMITS_BASE" | grep -Eq '^(refuse|check|show|direct) [0-9]+ [0-9]+ 1$' || { echo "LIMITS must be MODE UPDATES PIXELS 1 [paced] [cache] [lazy] [shrink]"; exit 2; }
 full_checks=0; comparison_option=()
 [ "$MODE" != check ] || full_checks=1
 if [ -n "$SMALL_SCENE" ]; then

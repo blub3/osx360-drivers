@@ -485,6 +485,10 @@ static int prepare(void) {
     xenos_gpu_exec_screen_cache(1, 48u << 20);
     SAY("display: texture cache (B-06): GPU copies kept between updates, 48 MiB, every use hashed in bands of 16 rows\n");
   }
+  if (takenLimits.shrink) {
+    xenos_compose_shrink_nearest = 1;
+    SAY("display: shrink (B-04): nearest stretched copies that shrink are taken\n");
+  }
   lazyCpu();
   if (takenLimits.lazy && display.mode == XD_DIRECT && display.deferCpu && display.cpuPaint) {
     display.directLazy = 1;
@@ -521,6 +525,13 @@ static int prepare(void) {
   if (!text || sscanf(text, "%15[a-z],%u,%u", mode, &updates, &pixels) != 3) return 0;
   xenos_display_init(&display, &hooks, !strcmp(mode, "show") ? XD_SHOW : !strcmp(mode, "check") ? XD_CHECK : !strcmp(mode, "direct") ? XD_DIRECT : XD_REFUSE,
                      updates, pixels);
+  {
+    const char *shrink = getenv("XENOS_SHRINK");      /* B-04: as the limits word "shrink" (the pretend build, cpu-probe) */
+    if (shrink && !strcmp(shrink, "1")) {
+      xenos_compose_shrink_nearest = 1;
+      SAY("display: shrink (B-04): nearest stretched copies that shrink are taken\n");
+    }
+  }
   lazyCpu();
   ready = 1;
   return 1;

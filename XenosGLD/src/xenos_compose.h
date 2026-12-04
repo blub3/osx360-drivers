@@ -60,6 +60,9 @@ typedef struct {
 /* C3 (c3c): 1 takes linear stretched copies (shrinking ones and alpha-tested blended ones from premultiplied texels included)
    for the 2D path's filter shader; set it only together with xenos_2d_shader_filter. 0 by default. */
 extern int xenos_compose_shader_filter;
+/* B-04 (b04s-3): 1 takes nearest stretched copies that shrink (more than one texel per pixel); 0 (the default) refuses them
+   with XC_SHRINKING_STRETCH, the owner's c2c choice. Set from the limits word "shrink". */
+extern int xenos_compose_shrink_nearest;
 void xenos_compose_begin(XenosCompose *c, uint32_t width, uint32_t height);
 /* One drawing: the slot, its vertices, the state, the rectangle texture of unit 0 (NULL: none is readable). */
 XenosComposeReason xenos_compose_draw(XenosCompose *c, uint32_t slot, const XenosGLDVertex *v, uint32_t count,

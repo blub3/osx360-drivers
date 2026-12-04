@@ -360,10 +360,11 @@ static int stretchShrinks(const Draw *d) {
    owner's sum over the layers (1 each, 2 for a faded blended one); a single opaque nearest stretched copy: exact. Nearest
    samples within 1e-4 of a texel edge are left out (float rounding picks the side, in GL as here). A linear stretched copy
    refuses the update with its own reason (c2b: the owner chose nearest only). */
-static void stretched(unsigned updates, int filter) {
+static void stretched(unsigned updates, int filter, int shrink) {
   unsigned n, scaled[2] = { 0, 0 }, pixels = 0, edges = 0, hist[4] = { 0, 0, 0, 0 }, refusedLinear = 0, refusedShrinking = 0;
-  unsigned shrinkingLinear = 0, testedLinear = 0;
+  unsigned shrinkingLinear = 0, testedLinear = 0, shrinkingNearest = 0, exactShrinking = 0;
   gFilter = xenos_compose_shader_filter = filter;
+  xenos_compose_shrink_nearest = shrink;
   for (n = 0; n < updates; n++) {
     XenosCompose c;
     Draw d[3];
@@ -373,7 +374,7 @@ static void stretched(unsigned updates, int filter) {
     memset(edge, 0, sizeof edge);
     xenos_compose_begin(&c, W, H);
     for (i = 0; i < count; i++) {
-      const int stretch = i == 0 || rnd(2), linear = (int)rnd(2);
+      const int stretch = i == 0 || rnd(2), linear = shrink ? rnd(4) == 0 : (int)rnd(2);   /* B-04: mostly nearest */
       XenosComposeReason r;
       uint32_t had = c.count;
       if (stretch) makeStretch(&d[i], linear); else makeDraw(&d[i]);
@@ -390,9 +391,10 @@ static void stretched(unsigned updates, int filter) {
         refusedLinear++;
         break;
       }
-      if (stretch && !linear) {          /* c2c: shrinking ones refuse the update, the others are taken */
+      if (stretch && !linear) {          /* c2c: shrinking ones refuse the update, the others are taken; B-04: with shrink all */
         const int shrinks = stretchShrinks(&d[i]);
-        if (shrinks) {
+        if (shrinks && shrink) shrinkingNearest += r == XC_OK;
+        else if (shrinks) {
           expect(r == XC_SHRINKING_STRETCH && c.count == 0 && c.reason == r, "C2: a shrinking stretched copy refuses the update with its reason", n, r);
           refusedShrinking++;
           break;
@@ -431,16 +433,23 @@ static void stretched(unsigned updates, int filter) {
     hist[worst > 3 ? 3 : worst]++;
     expect(worst <= limit, "C2: a stretched update beyond the limit", n, worst);
     if (opaqueNearest) expect(worst == 0, "C2: an opaque nearest stretched copy is not exact", n, worst);
+    if (opaqueNearest && shrink && (fabs(c.layer[0].ds) > 1 + 1e-4 || fabs(c.layer[0].dt) > 1 + 1e-4)) exactShrinking++;
   }
-  if (!filter)
+  if (shrink) {
+    expect(refusedShrinking == 0 && shrinkingNearest > updates / 4 && exactShrinking > updates / 50, "B-04: too few shrinking nearest layers",
+           shrinkingNearest, exactShrinking);
+    printf("stretched (B-04 shrink): %u shrinking nearest layers taken, %u alone and opaque (exact)\n", shrinkingNearest, exactShrinking);
+  }
+  if (!filter && !shrink)
     expect(scaled[0] > updates / 6 && scaled[1] == 0 && refusedLinear > updates / 3 && refusedShrinking > updates / 10 && edges * 1000 < pixels,
            "C2: too few stretched layers", scaled[0], refusedShrinking);
-  else
+  else if (filter)
     expect(scaled[0] > updates / 6 && scaled[1] > updates / 4 && shrinkingLinear > updates / 20 && testedLinear > updates / 100 &&
            refusedShrinking > updates / 10 && edges * 1000 < pixels, "C3: too few linear stretched layers", scaled[1], shrinkingLinear);
   printf("stretched%s: %u nearest layers, %u linear (%u shrinking, %u alpha-tested from RGBA); %u linear and %u shrinking refused; updates worst 0/1/2/3+: %u %u %u %u; %u edge samples left out of %u\n",
          filter ? " (C3 filter)" : "", scaled[0], scaled[1], shrinkingLinear, testedLinear, refusedLinear, refusedShrinking, hist[0], hist[1], hist[2], hist[3], edges, pixels);
   gFilter = xenos_compose_shader_filter = 0;
+  xenos_compose_shrink_nearest = 0;
 }
 
 /* C3: with the filter, what is taken now and what still refused; and xenos_compose_texels_taken. */
@@ -843,8 +852,9 @@ int main(int argc, char **argv) {
   nearWhole();
   alphaTests();
   stretchRefusals();
-  stretched(seeds, 0);
-  stretched(seeds, 1);
+  stretched(seeds, 0, 0);
+  stretched(seeds, 1, 0);
+  stretched(seeds, 0, 1);
   filterRefusals();
   for (n = 0; n < seeds; n++) { state32 = n * 2654435761u + 5; update(n); }
   expect(compared * 2 > seeds, "too few updates compared", compared, seeds);

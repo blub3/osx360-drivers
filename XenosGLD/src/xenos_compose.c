@@ -22,6 +22,13 @@ static const double kNearTolerance = 1.0 / 16;
    switches both on together (the pretend build only, with XENOS_SHADER_FILTER=1). */
 int xenos_compose_shader_filter = 0;
 
+/* B-04 (2026-12-04, work-ahead): nearest stretched copies that shrink. b04s-1 to b04s-3 measured the GPU's nearest choice on
+   b04: GL's texel at every sample 1/1024 texel or more from an edge (1,000 random copies, 981 shrinking, 3.77 million pixels,
+   0 unlike GL); at an exact edge either neighbour, as GL's own float rounding (the tests leave those samples out, as for the
+   copies that do not shrink). c2c's shift of 0.11 texel came before c3b's fix of the quad's edges [guess: that was its
+   cause]. Off by default; the limits word "shrink" switches it on. */
+int xenos_compose_shrink_nearest = 0;
+
 
 const char *xenos_compose_name(XenosComposeReason reason) {
   static const char *names[XC_REASONS] = {
@@ -222,7 +229,8 @@ static XenosComposeReason decide(XenosCompose *c, uint32_t slot, const XenosGLDV
       if (t->minFilter == GL_LINEAR_ && !xenos_compose_shader_filter) return XC_LINEAR_STRETCH;
       /* c2c: shrinking by 2.75 texels per pixel, the GPU's nearest sample lands at least 0.11 texel further along than GL's;
          at most one texel per pixel (c2b and c2c found it exact there; 1e-4 for the float corners of a 1:1 mapping) */
-      if (t->minFilter != GL_LINEAR_ && (fabs(scaledDs) > 1 + 1e-4 || fabs(scaledDt) > 1 + 1e-4)) return XC_SHRINKING_STRETCH;
+      if (t->minFilter != GL_LINEAR_ && !xenos_compose_shrink_nearest && (fabs(scaledDs) > 1 + 1e-4 || fabs(scaledDt) > 1 + 1e-4))
+        return XC_SHRINKING_STRETCH;
       layer.scaled = 1;
       layer.linear = t->minFilter == GL_LINEAR_;
     }

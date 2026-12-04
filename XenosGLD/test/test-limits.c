@@ -51,6 +51,16 @@ int main(int argc, char **argv) {
   expect(xenos_limits_parse("direct 1 2 3 paced cache lazy\n", &l) && l.paced == 1 && l.cache == 1 && l.lazy == 1, "direct paced cache lazy", "");
   expect(xenos_limits_parse("direct 1 2 3 lazy", &l) && l.paced == 0 && l.cache == 0 && l.lazy == 1, "direct lazy", "");
   expect(xenos_limits_parse("direct 1 2 3 paced cache", &l) && l.lazy == 0, "direct without lazy", "");
+  /* B-04: " shrink" last, after check, show or direct */
+  expect(xenos_limits_parse("direct 1 2 3 paced cache lazy shrink\n", &l) && l.lazy == 1 && l.shrink == 1, "direct paced cache lazy shrink", "");
+  expect(xenos_limits_parse("check 1 2 3 shrink", &l) && l.mode == 1 && l.shrink == 1, "check shrink", "");
+  expect(xenos_limits_parse("show 1 2 3 shrink\n", &l) && l.mode == 2 && l.shrink == 1, "show shrink", "");
+  expect(xenos_limits_parse("direct 1 2 3 cache", &l) && l.shrink == 0, "direct without shrink", "");
+  {
+    static const char *badShrink[] = {"refuse 1 2 3 shrink", "direct 1 2 3 shrink lazy", "direct 1 2 3 shrink paced", "direct 1 2 3 shrink shrink",
+                                      "direct 1 2 3 shrinkx", "direct 1 2 3 shrink ", "check 1 2 3  shrink", "check 1 2 3 shrink cache"};
+    for (i = 0; i < sizeof badShrink / sizeof *badShrink; i++) expect(!xenos_limits_parse(badShrink[i], &l), "a wrong shrink line is taken", badShrink[i]);
+  }
   {
     static const char *badLazy[] = {"check 1 2 3 lazy", "show 1 2 3 lazy", "direct 1 2 3 lazy paced", "direct 1 2 3 lazy cache",
                                     "direct 1 2 3 lazy lazy", "direct 1 2 3 lazyx", "direct 1 2 3 lazy ", "direct 1 2 3  lazy"};
@@ -80,6 +90,10 @@ int main(int argc, char **argv) {
   expect(xenos_limits_take(path, &l) == XL_OK && l.paced == 0 && l.cache == 1 && l.lazy == 1, "cache lazy start", "");
   contents(text, sizeof text);
   expect(!strcmp(text, "direct 9 8 1 cache lazy\n"), "the cache lazy file after it", text);
+  put("check 9 8 2 shrink\n");
+  expect(xenos_limits_take(path, &l) == XL_OK && l.mode == 1 && l.shrink == 1 && l.lazy == 0, "check shrink start", "");
+  contents(text, sizeof text);
+  expect(!strcmp(text, "check 9 8 1 shrink\n"), "the check shrink file after it", text);
   memset(&l, 0x5a, sizeof l);
     marker = l;
     expect(!xenos_limits_parse(bad[i], &l) && !memcmp(&l, &marker, sizeof l), "a wrong line is taken", bad[i]);
