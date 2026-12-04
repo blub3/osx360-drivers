@@ -48,57 +48,7 @@ static uint32_t rnd(uint32_t n) { seedState = seedState * 1664525u + 1013904223u
 static double unit(void) { return rnd(1u << 20) / (double)(1u << 20); }
 
 /* ---- Part 1: the texels, decoded again here. ---- */
-typedef struct { uint32_t format, type, bytes; } Source;
-static const Source kSources[] = {
-  {0x1906, 0x1401, 1}, {0x1909, 0x1401, 1}, {0x190a, 0x1401, 2}, {0x1907, 0x1401, 3}, {0x1908, 0x1401, 4}, {0x80e1, 0x1401, 4},
-  {0x1907, 0x8363, 2}, {0x1907, 0x8364, 2}, {0x1908, 0x8033, 2}, {0x1908, 0x8034, 2}, {0x1908, 0x8035, 4}, {0x1908, 0x8365, 2},
-  {0x1908, 0x8366, 2}, {0x1908, 0x8367, 4}, {0x80e1, 0x8033, 2}, {0x80e1, 0x8034, 2}, {0x80e1, 0x8035, 4}, {0x80e1, 0x8365, 2},
-  {0x80e1, 0x8366, 2}, {0x80e1, 0x8367, 4}};
-enum { kSourceCount = sizeof kSources / sizeof kSources[0] };
-static const uint32_t kInternal[XT_BASES] = {0x803c, 0x8040, 0x8045, 0x804b, 0x8051, 0x8058};   /* one internal format per base */
-
-static uint32_t to8(uint32_t v, uint32_t max) { return (uint32_t)floor(v * 255.0 / max + 0.5); }
-
-/* R, G, B, A (0 to 255) of a pixel, by GL's tables for each type. */
-static void decode(const Source *src, const uint8_t *p, uint32_t c[4]) {
-  const uint32_t h = (uint32_t)p[0] << 8 | p[1], w = (uint32_t)p[0] << 24 | (uint32_t)p[1] << 16 | (uint32_t)p[2] << 8 | p[3];
-  uint32_t f[4] = {0, 0, 0, 0};          /* the fields in the format's order */
-  c[0] = c[1] = c[2] = 0; c[3] = 255;
-  switch (src->type) {
-    case 0x1401: f[0] = p[0]; f[1] = p[1]; f[2] = p[2]; f[3] = p[3]; break;
-    case 0x8363: f[0] = to8(h >> 11, 31); f[1] = to8(h >> 5 & 63, 63); f[2] = to8(h & 31, 31); break;          /* 5_6_5 */
-    case 0x8364: f[0] = to8(h & 31, 31); f[1] = to8(h >> 5 & 63, 63); f[2] = to8(h >> 11, 31); break;          /* 5_6_5_REV */
-    case 0x8033: f[0] = (h >> 12) * 17; f[1] = (h >> 8 & 15) * 17; f[2] = (h >> 4 & 15) * 17; f[3] = (h & 15) * 17; break;
-    case 0x8365: f[0] = (h & 15) * 17; f[1] = (h >> 4 & 15) * 17; f[2] = (h >> 8 & 15) * 17; f[3] = (h >> 12) * 17; break;
-    case 0x8034: f[0] = to8(h >> 11, 31); f[1] = to8(h >> 6 & 31, 31); f[2] = to8(h >> 1 & 31, 31); f[3] = (h & 1) * 255; break;
-    case 0x8366: f[0] = to8(h & 31, 31); f[1] = to8(h >> 5 & 31, 31); f[2] = to8(h >> 10 & 31, 31); f[3] = (h >> 15) * 255; break;
-    case 0x8035: f[0] = w >> 24; f[1] = w >> 16 & 255; f[2] = w >> 8 & 255; f[3] = w & 255; break;
-    case 0x8367: f[0] = w & 255; f[1] = w >> 8 & 255; f[2] = w >> 16 & 255; f[3] = w >> 24; break;
-  }
-  switch (src->format) {
-    case 0x1906: c[3] = f[0]; break;
-    case 0x1909: c[0] = f[0]; break;
-    case 0x190a: c[0] = f[0]; c[3] = f[1]; break;
-    case 0x1907: c[0] = f[0]; c[1] = f[1]; c[2] = f[2]; break;
-    case 0x1908: c[0] = f[0]; c[1] = f[1]; c[2] = f[2]; c[3] = f[3]; break;
-    case 0x80e1: c[2] = f[0]; c[1] = f[1]; c[0] = f[2]; c[3] = f[3]; break;
-  }
-}
-
-/* The texel (R, G, B, A) GL's texture holds for a base (table 3.15), packed ARGB. */
-static uint32_t texel(const Source *src, int base, const uint8_t *p) {
-  uint32_t c[4], r, g, b, a;
-  decode(src, p, c);
-  switch (base) {
-    case XT_ALPHA: r = g = b = 0; a = c[3]; break;
-    case XT_LUMINANCE: r = g = b = c[0]; a = 255; break;
-    case XT_LUMINANCE_ALPHA: r = g = b = c[0]; a = c[3]; break;
-    case XT_INTENSITY: r = g = b = a = c[0]; break;
-    case XT_RGB: r = c[0]; g = c[1]; b = c[2]; a = 255; break;
-    default: r = c[0]; g = c[1]; b = c[2]; a = c[3]; break;
-  }
-  return a << 24 | r << 16 | g << 8 | b;
-}
+#include "texture-ref.h"
 
 static void partTexels(void) {
   seedState = 11;
@@ -122,39 +72,6 @@ static void partTexels(void) {
 }
 
 /* ---- Part 2: containers as GLEngine lays them out. ---- */
-typedef struct {
-  uint32_t width, height, levels, base, maxLevel, minFilter, magFilter, wrapS, wrapT, internal;
-  const Source *source;
-  int client;
-  float minLod, maxLod, bias, border[4];
-  uint8_t *picture[XT_MAX_LEVELS];
-  uint32_t row[XT_MAX_LEVELS];
-} Texture;
-
-static void put16(uint8_t *p, uint32_t v) { p[0] = (uint8_t)(v >> 8); p[1] = (uint8_t)v; }
-static void put32(uint8_t *p, uint32_t v) { put16(p, v >> 16); put16(p + 2, v); }
-static void putReal(uint8_t *p, float v) { uint32_t w; memcpy(&w, &v, 4); put32(p, w); }
-
-/* The container; picture addresses are the index of the level plus one (the reader keeps them as words). */
-static void container(const Texture *t, uint8_t c[0x800]) {
-  memset(c, 0xEE, 0x800);
-  put16(c + 0x44, t->wrapS); put16(c + 0x46, t->wrapT); put16(c + 0x4a, t->minFilter); put16(c + 0x4c, t->magFilter);
-  for (int k = 0; k < 4; k++) putReal(c + 0x50 + 4 * k, t->border[k]);
-  putReal(c + 0x64, t->minLod); putReal(c + 0x68, t->maxLod); putReal(c + 0x6c, t->bias);
-  put16(c + 0x70, t->base); put16(c + 0x72, t->maxLevel); put16(c + 0x88, t->internal);
-  for (uint32_t k = 0; k < XT_MAX_LEVELS; k++) {
-    uint8_t *l = c + 0xd4 + 0x18 * k;
-    memset(l, 0, 0x18);
-    if (k >= t->levels) continue;
-    put32(l, 1000 + k);
-    put16(l + 4, t->width >> k ? t->width >> k : 1); put16(l + 6, t->height >> k ? t->height >> k : 1);
-    put32(l + 8, (uint32_t)t->client);
-    put16(l + 0xc, t->row[k]); put16(l + 0xe, t->height >> k ? t->height >> k : 1);
-    put16(l + 0x10, t->source->format); put16(l + 0x12, t->source->type);
-    put32(l + 0x14, k + 1);
-  }
-}
-
 static void partReader(void) {
   static const uint32_t wraps[4] = {0x2901, 0x2900, 0x812f, 0x8370}, mins[6] = {0x2600, 0x2601, 0x2700, 0x2701, 0x2702, 0x2703};
   seedState = 22;
@@ -218,79 +135,6 @@ static Model gModel;
 static unsigned gPixels, gOff1, gBoundary, gFrames, gReasons[XT_REASONS], gLevels[XT_MAX_LEVELS], gFilters[2], gClamps[3], gBases[XT_BASES];
 
 static void putFloat(uint32_t offset, float v) { gMemory[offset / 4] = xenos_float(v); }
-
-/* GL 2.0's wrap of a texel index (section 3.8.8). */
-static int wrapIndex(int i, int size, uint32_t wrap) {
-  if (wrap == 0x2901) return ((i % size) + size) % size;
-  if (wrap == 0x8370) {
-    const int m = ((i % (2 * size)) + 2 * size) % (2 * size) - size;
-    return size - 1 - (m >= 0 ? m : -(1 + m));
-  }
-  return i < 0 ? 0 : i >= size ? size - 1 : i;      /* CLAMP_TO_EDGE (and CLAMP with nearest) */
-}
-
-typedef struct { int width, height; uint32_t *texels; uint32_t border; } Level;     /* ARGB by row; the border colour */
-
-/* A texel of a level, or the border colour for GL_CLAMP's indices outside the image (GL 2.0 section 3.8.8, linear). */
-static uint32_t texelOf(const Level *l, int i, int j, uint32_t wrapS, uint32_t wrapT) {
-  if ((wrapS == 0x2900 && (i < 0 || i >= l->width)) || (wrapT == 0x2900 && (j < 0 || j >= l->height))) return l->border;
-  return l->texels[wrapIndex(j, l->height, wrapT) * l->width + wrapIndex(i, l->width, wrapS)];
-}
-
-/* GL's sample of a level at (u, v) in texels; *edge set when a choice lies within 1e-6 of a boundary. */
-static uint32_t sampleLevel(const Level *l, double u, double v, int linear, uint32_t wrapS, uint32_t wrapT, int *edge) {
-  if (!linear) {
-    /* the model, as the GPU, hands the coordinates on as 32-bit floats: a boundary is one within four of their steps */
-    if (fabs(u - floor(u + 0.5)) < 1e-6 + fabs(u) * 4.8e-7 || fabs(v - floor(v + 0.5)) < 1e-6 + fabs(v) * 4.8e-7) *edge = 1;
-    return l->texels[wrapIndex((int)floor(v), l->height, wrapT) * l->width + wrapIndex((int)floor(u), l->width, wrapS)];
-  }
-  {
-    /* GL_CLAMP clamps the coordinate to [0, 1] first; its indices outside the image take the border colour. */
-    if (wrapS == 0x2900) u = u < 0 ? 0 : u > l->width ? l->width : u;
-    if (wrapT == 0x2900) v = v < 0 ? 0 : v > l->height ? l->height : v;
-    const double a = u - 0.5 - floor(u - 0.5), b = v - 0.5 - floor(v - 0.5);
-    const int i0 = (int)floor(u - 0.5), j0 = (int)floor(v - 0.5);
-    const uint32_t t00 = texelOf(l, i0, j0, wrapS, wrapT), t10 = texelOf(l, i0 + 1, j0, wrapS, wrapT);
-    const uint32_t t01 = texelOf(l, i0, j0 + 1, wrapS, wrapT), t11 = texelOf(l, i0 + 1, j0 + 1, wrapS, wrapT);
-    uint32_t out = 0;
-    for (unsigned shift = 0; shift < 32; shift += 8) {
-      const double c = (1 - a) * (1 - b) * (t00 >> shift & 255) + a * (1 - b) * (t10 >> shift & 255) + (1 - a) * b * (t01 >> shift & 255) + a * b * (t11 >> shift & 255);
-      if (fabs(c - floor(c) - 0.5) < 1e-4) *edge = 1;            /* rounding of exactly one half: either way */
-      out |= (uint32_t)floor(c + 0.5) << shift;
-    }
-    return out;
-  }
-}
-
-/* GL's texel for one pixel; returns 0 if GL samples two levels (trilinear), *edge on a boundary. */
-static int reference(const Texture *t, const Level *levels, uint32_t q, float unitBias, double s, double tc, double dsdx, double dsdy,
-                     double dtdx, double dtdy, uint32_t *out, int *edge) {
-  const double w = levels[t->base].width, h = levels[t->base].height;
-  const double rho = fmax(hypot(dsdx * w, dtdx * h), hypot(dsdy * w, dtdy * h));
-  double lambda = (rho > 0 ? log2(rho) : -1e30) + t->bias + unitBias;
-  int level, linear;
-  const int mipNearest = t->minFilter == 0x2700 || t->minFilter == 0x2701, mipLinear = t->minFilter == 0x2702 || t->minFilter == 0x2703;
-  const double c = t->magFilter == 0x2601 && (t->minFilter == 0x2700 || t->minFilter == 0x2702) ? 0.5 : 0;
-  lambda = lambda > t->maxLod ? t->maxLod : lambda < t->minLod ? t->minLod : lambda;
-  if (fabs(lambda - c) < 1e-6) *edge = 1;
-  if (lambda <= c) { level = (int)t->base; linear = t->magFilter == 0x2601; }
-  else if (!mipNearest && !mipLinear) { level = (int)t->base; linear = t->minFilter == 0x2601; }
-  else if (mipNearest) {
-    if (fabs(lambda - 0.5) < 1e-6 || fabs(t->base + lambda + 0.5 - floor(t->base + lambda + 0.5)) < 1e-6) *edge = 1;
-    level = lambda <= 0.5 ? (int)t->base : t->base + lambda <= q + 0.5 ? (int)ceil(t->base + lambda + 0.5) - 1 : (int)q;
-    linear = t->minFilter == 0x2701;
-  } else {
-    if (t->base + lambda >= q) level = (int)q;
-    else if (lambda == floor(lambda)) level = (int)(t->base + lambda);
-    else return 0;
-    linear = t->minFilter == 0x2703;
-  }
-  {
-    const Level *l = &levels[level];
-    *out = sampleLevel(l, s * l->width, tc * l->height, linear, t->wrapS, t->wrapT, edge);
-  }
-  return 1;
-}
 
 static const char *frame(uint32_t seed) {
   static const uint32_t wraps[4] = {0x2901, 0x2900, 0x812f, 0x8370}, mins[6] = {0x2600, 0x2601, 0x2700, 0x2701, 0x2702, 0x2703};

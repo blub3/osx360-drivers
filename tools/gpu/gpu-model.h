@@ -41,6 +41,7 @@ typedef struct {
   /* G-05: textures as GL samples them (sampleGL): tiled 8888, wrap, mirror or clamp, point or bilinear, at any coordinate; a
      program's fetch uses the fetch constant its instruction names. */
   int glTextures;
+  int drawPending;               /* G-05: a draw since the last wait for idle (with glTextures, texture constant 0 must not change then) */
 } Model;
 
 static void fail(Model *m, const char *what) {
@@ -447,8 +448,17 @@ static void rasterize(Model *m, const Vertex v[3], int textured) {
         }
       }
       if (!inside) continue;
-      uint32_t source;
-      if (textured && m->program) {                      /* C3: the colour from the program, alpha tested unrounded */
+      uint32_t source = 0;
+      int fromProgram = 0;
+      if (textured && m->program && m->glTextures) {     /* G-05: the program's export, as 8 bits, into the depth test and blending */
+        float colour[4];
+        const double u = w[0] * v[0].u + w[1] * v[1].u + w[2] * v[2].u, t = w[0] * v[0].v + w[1] * v[1].v + w[2] * v[2].v;
+        double interpolated[4];
+        for (int k = 0; k < 4; k++) interpolated[k] = w[0] * v[0].color[k] + w[1] * v[1].color[k] + w[2] * v[2].color[k];
+        if (!runProgram(m, u, t, interpolated, colour)) return;
+        for (int i = 0; i < 4; i++) source |= (uint32_t)(fmin(fmax((double)colour[i], 0), 1) * 255.0 + 0.5) << (i == 3 ? 24 : 16 - 8 * i);
+        fromProgram = 1;
+      } else if (textured && m->program) {               /* C3: the colour from the program, alpha tested unrounded */
         float colour[4];
         const double u = w[0] * v[0].u + w[1] * v[1].u + w[2] * v[2].u, t = w[0] * v[0].v + w[1] * v[1].v + w[2] * v[2].v;
         double interpolated[4];
@@ -465,7 +475,8 @@ static void rasterize(Model *m, const Vertex v[3], int textured) {
         else fail(m, "colour mask");
         continue;
       }
-      if (constant) {
+      if (fromProgram) {
+      } else if (constant) {
         source = solid;
       } else if (textured) {
         source = sampleTexture(m, m->fetch, w[0] * v[0].u + w[1] * v[1].u + w[2] * v[2].u, w[0] * v[0].v + w[1] * v[1].v + w[2] * v[2].v);
@@ -577,6 +588,7 @@ static void runModel(Model *m, const uint32_t *w, uint32_t count) {
       for (uint32_t k = 0; k < n; k++) {
         uint32_t reg = (header & 0x7FFF) + ((header & 0x8000) ? 0 : k);
         if (reg < 0x4000) m->regs[reg] = body[k];
+        if (reg == XENOS_REG_WAIT_UNTIL && (body[k] & (1u << 17))) m->drawPending = 0;
         /* Texture cache invalidate after a synchronised range: that memory may be read as a texture. */
         if (reg == 0x0E00 && body[k] == 1)
           for (uint32_t page = 0; page < sizeof m->dirty; page++) {
@@ -588,8 +600,10 @@ static void runModel(Model *m, const uint32_t *w, uint32_t count) {
       uint32_t op = header >> 8 & 0xFF;
       if (op == XENOS_OP_SET_CONSTANT && body[0] >> 16 == 4)
         for (uint32_t k = 1; k < n; k++) m->regs[0x2000 + (body[0] & 0xFFFF) + k - 1] = body[k];
-      else if (op == XENOS_OP_SET_CONSTANT && body[0] >> 16 == 1)
+      else if (op == XENOS_OP_SET_CONSTANT && body[0] >> 16 == 1) {
+        if (m->glTextures && m->drawPending && (body[0] & 0xFFFF) < 6) fail(m, "a texture constant changed under a draw in flight");
         for (uint32_t k = 1; k < n; k++) m->fetch[(body[0] & 0xFFFF) + k - 1] = body[k];
+      }
       else if (op == XENOS_OP_SET_CONSTANT && body[0] >> 16 == 0) {
         for (uint32_t k = 1; k < n && (body[0] & 0x7FF) + k <= 2048; k++) m->alu[(body[0] & 0x7FF) + k - 1] = body[k];
       } else if (op == XENOS_OP_IM_LOAD_IMMEDIATE && body[0] == 1 && n > 14) {
@@ -607,8 +621,10 @@ static void runModel(Model *m, const uint32_t *w, uint32_t count) {
       } else if (op == XENOS_OP_WAIT_REG_MEM && body[1] == XENOS_REG_COHER_STATUS_HOST) {
         m->pendingBase = m->regs[0x0A30];
         m->pendingBytes = m->regs[0x0A2F];
-      } else if (op == XENOS_OP_DRAW_INDX)
+      } else if (op == XENOS_OP_DRAW_INDX) {
         drawModel(m, body[1] & 0x3F, body[1] >> 16);
+        m->drawPending = 1;
+      }
     }
     i += header >> 30 == 2 ? 1 : 1 + n;
   }

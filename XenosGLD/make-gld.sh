@@ -153,7 +153,8 @@ $cc -I "$1/libxenos" -I "$1/XenosGPU/src" -framework IOKit -framework CoreFounda
 "$out/t/test-drawn-pointer"
 # G-03, first form (2026-12-04): the rasterization core against the GPU model and GL's rules (frames of coloured triangles)
 gcc $sdk -std=c99 -O2 -I "$src/src" -I "$1/libxenos" -I "$1/XenosGPU/src" -I "$1/tools/gpu" -o "$out/t/test-raster" "$src/test/test-raster.c" \
-  "$src/src/xenos_raster.c" "$src/src/xenos_gld_state.c" "$1/libxenos/xenos_bands.c" "$1/libxenos/xenos_band_tests.c" "$check"/xenos_cmd.o \
+  "$src/src/xenos_raster.c" "$src/src/xenos_texture.c" "$src/src/xenos_fragment.c" "$src/src/xenos_gld_state.c" "$1/libxenos/xenos_bands.c" \
+  "$1/libxenos/xenos_band_tests.c" "$check"/xenos_cmd.o \
   "$check"/xenos_state.o "$check"/xenos_shader.o "$check"/xenos_vertex_tests.o "$check"/xenos_edram.o "$check"/XenosCommandCheck.o
 "$out/t/test-raster"
 # G-04, first form (2026-12-04): GL's texture environment as generated pixel shaders, run by the model

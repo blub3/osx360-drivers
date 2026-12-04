@@ -21,6 +21,14 @@
  * vertex with +0x0c other than 1 is refused (XR_PERSPECTIVE) until the GPU path hands the GPU (x, y, z, 1) times w and the model
  * can check it.
  *
+ * Textures (2026-12-04, G-05 joined, work-ahead as the rest): unit 0 with GL_TEXTURE_2D on, given by the caller as GLEngine's
+ * container (xenos_texture.h); its environment by G-04's shaders (xenos_fragment.h). GL's level and filter are chosen per
+ * triangle (exact while w is 1); each (texture, level) used in a frame is converted once into the texture memory at build, and the
+ * batches break where the binding changes. A texture whose level changes (its revision) inside the frame gives the frame back
+ * (XR_TEXTURE); one that changes between the drawing and the build makes the build give up (0). Other units, other targets,
+ * coordinates with q other than 1: XR_TEXTURE. A frame whose batch does not fit the caller's command buffer (one submission:
+ * 4,096 words) makes the build give up too [decision: not split across submissions for now].
+ *
  * Pure C99 and libxenos' command builders; nothing here touches the GPU or GL.
  */
 #ifndef xenos_raster_h
@@ -28,6 +36,8 @@
 #include "xenos_gld_state.h"
 #include "xenos_cmd.h"
 #include "xenos_state.h"
+#include "xenos_texture.h"
+#include "xenos_fragment.h"
 
 typedef enum {
   XR_OK = 0, XR_SLOT, XR_VERTICES, XR_PERSPECTIVE, XR_TEXTURE, XR_ALPHA_TEST, XR_FOG, XR_LOGIC_OP, XR_STENCIL, XR_POLYGON_MODE,
@@ -40,15 +50,32 @@ enum {
   XR_SLOT_CLEAR = 1, XR_SLOT_POLYGON = 10, XR_SLOT_TRIANGLES = 11, XR_SLOT_FAN = 12, XR_SLOT_STRIP = 13, XR_SLOT_QUADS = 14,
   XR_SLOT_QUAD_STRIP = 15, XR_SLOT_POINTERS = 18
 };
-enum { XR_MAX_VERTICES = 3 * 8192, XR_MAX_BATCHES = 512, XR_VERTEX_BYTES = 32 };
+enum { XR_MAX_VERTICES = 3 * 8192, XR_MAX_BATCHES = 512, XR_VERTEX_BYTES = 32, XR_UV_BYTES = 8, XR_MAX_TEXTURES = 32 };
 /* GL's clear mask bits. */
 enum { XR_CLEAR_COLOR = 0x4000, XR_CLEAR_DEPTH = 0x100, XR_CLEAR_STENCIL = 0x400 };
 
-/* One window vertex: x and y from the bottom left of the drawable, z window depth, colour 0 to 1. */
-typedef struct { float x, y, z, w, color[4]; } XenosRasterVertex;    /* w: the vertex's +0x0c, which is 1/w (g03p) */
+/* One window vertex: x and y from the bottom left of the drawable, z window depth, colour 0 to 1, unit 0's coordinates. */
+typedef struct { float x, y, z, w, color[4], s, t, q; } XenosRasterVertex;    /* w: the vertex's +0x0c, which is 1/w (g03p) */
 void xenos_raster_read_vertex(const uint8_t *vertex, XenosRasterVertex *out);
 
-typedef struct { XenosState state; uint32_t first, count; } XenosRasterBatch;   /* scissor in picture rows from the top */
+/* What the caller hands with a drawing while unit 0's GL_TEXTURE_2D is on (NULL otherwise). */
+typedef struct {
+  uint32_t id;                       /* the container's address: names the texture */
+  const uint8_t *container;          /* GLEngine's container (at least 0x200 bytes) */
+  float unitBias;                    /* the unit's LOD bias (state 3200) */
+  float envColor[4];                 /* GL_TEXTURE_ENV_COLOR of unit 0 (state 31c4) */
+} XenosRasterUnit;
+/* A level of a texture the frame uses: converted at build to texture memory + offset. */
+typedef struct { uint32_t id, levelNumber, revision, offset; XenosTextureLevel level; XenosTextureBase base; } XenosRasterTexture;
+
+typedef struct {
+  XenosState state;                  /* scissor in picture rows from the top */
+  uint32_t first, count;
+  uint32_t textured, texture;        /* texture: the index into the frame's table */
+  XenosTextureChoice choice;
+  XenosFragmentKey key;
+  float env[4];
+} XenosRasterBatch;
 typedef struct {
   uint32_t width, height;
   XenosRasterReason reason;          /* XR_OK while everything so far is taken */
@@ -59,6 +86,9 @@ typedef struct {
   uint32_t vertices, batches;
   XenosRasterVertex vertex[XR_MAX_VERTICES];   /* x, y in picture coordinates from the top left, on the 1/16 grid */
   XenosRasterBatch batch[XR_MAX_BATCHES];
+  uint32_t textures, textureBytes;
+  XenosRasterTexture texture[XR_MAX_TEXTURES];
+  XenosTextureReason textureReason;              /* why a texture was refused (XT_OK if none was) */
 } XenosRaster;
 
 /* GL's polygon offset unit for the GPU's depth buffer [guess: 24 bits]. */
@@ -67,9 +97,9 @@ extern const float xenos_raster_depth_unit;
 void xenos_raster_begin(XenosRaster *r, uint32_t width, uint32_t height);
 /* The clear slot: mask as GL's; colour, depth and the scissor from the state. Only a clear that begins the frame is taken. */
 XenosRasterReason xenos_raster_clear(XenosRaster *r, uint32_t mask, const XenosGLDState *s, const XenosGLDRaster *rs);
-/* A drawing slot with count vertices (each a 256-byte GLEngine vertex; vertices[i] points to vertex i). */
+/* A drawing slot with count vertices (each a 256-byte GLEngine vertex; vertices[i] points to vertex i); unit as above. */
 XenosRasterReason xenos_raster_draw(XenosRaster *r, uint32_t slot, const uint8_t *const *vertices, uint32_t count,
-                                    const XenosGLDState *s, const XenosGLDRaster *rs);
+                                    const XenosGLDState *s, const XenosGLDRaster *rs, const XenosRasterUnit *unit);
 /* The frame's end: XR_OK if the whole frame is taken (then build it), else its reason. */
 XenosRasterReason xenos_raster_end(XenosRaster *r);
 
@@ -79,9 +109,16 @@ typedef struct {
   uint32_t vertexGpu, pictureGpu;
   volatile uint32_t *vertexCpu;
   uint32_t vertexBytes;              /* room at vertexGpu */
+  /* Textures (frames with a texture only): where the levels go (4 KiB aligned), and how to read GLEngine's memory: the bytes at
+     an address GLEngine gave (a level's picture, a container); in the GLD the address itself. */
+  uint32_t textureGpu, textureBytes;
+  volatile uint32_t *textureCpu;
+  const uint8_t *(*memory)(void *context, uint32_t address);
+  void *context;
 } XenosRasterMemory;
-/* Bytes of vertex memory the frame needs. */
+/* Bytes of vertex memory and of texture memory the frame needs. */
 uint32_t xenos_raster_vertex_bytes(const XenosRaster *r);
+uint32_t xenos_raster_texture_bytes(const XenosRaster *r);
 /* Writes the vertices and the whole batch (every band: clear, the batches, resolve; then the picture made visible to the CPU).
    Returns the number of words, 0 on overflow, too little vertex memory or a frame not taken. */
 uint32_t xenos_raster_build(const XenosRaster *r, const XenosRasterMemory *m, XenosCmd *cmd);
