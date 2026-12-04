@@ -123,6 +123,7 @@ static const char *gpuApply(World *w, const Xenos2DOp *op, int separate) {
     m.edram = edram;
     memcpy(m.dirty, w->dirty, sizeof m.dirty);
     m.regs[0x2308] = gPsConst;
+    m.exactPositions = 1;
     if (op->alphaTest) m.regs[0x210e] = 0x3f800000u;       /* stale reference, the operation must write zero */
     runModel(&m, commands, cmd.count);
     if (gPsConst || xenos_2d_probe) gPsConst = m.regs[0x2308];

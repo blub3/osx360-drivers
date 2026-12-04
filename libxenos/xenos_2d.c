@@ -127,6 +127,12 @@ uint32_t xenos_2d_chunks(const Xenos2DOp *op) {
   return count <= XENOS_2D_MAX_CHUNKS ? count : 0;
 }
 
+static uint32_t powerOfTwo(uint32_t v) {
+  uint32_t p = 1;
+  while (p < v) p <<= 1;
+  return p;
+}
+
 static void putFloat(const Xenos2DScratch *scratch, uint32_t at, float value) {
   scratch->cpu[at / 4] = xenos_float(value);
 }
@@ -245,7 +251,11 @@ int xenos_2d_record(XenosCmd *cmd, const Xenos2DOp *op, uint32_t chunk, const Xe
   uint32_t viewWidth = areaRight, viewHeight = roundUp(areaBottom - base, kBlock);
   uint32_t at = chunk * XENOS_2D_SCRATCH_CHUNK, edramPitch = roundUp(viewWidth, XENOS_EDRAM_TILE_WIDTH);
   float left = (float)op->rect.left, right = (float)op->rect.right, yTop = (float)(top - base), yBottom = (float)(bottom - base);
-  float w = (float)viewWidth, h = (float)viewHeight;
+  /* The viewport (the clip space) a power of two wide and high, larger than the view if need be: then 2x/w - 1 is exact in
+     float for every whole x, and so is the GPU's way back, which cuts down to 1/16 pixel (c3b's second run: 144 of 160 rows
+     came out 1/16 short). The scissor stays the view. */
+  uint32_t clipWidth = powerOfTwo(viewWidth), clipHeight = powerOfTwo(viewHeight);
+  float w = (float)clipWidth, h = (float)clipHeight;
   int opaque = op->mode == XENOS_2D_REPLACE && !op->alphaTest;
   const int filtered = shaderFiltered(op);
   int load = !opaque || areaLeft != op->rect.left || areaRight != op->rect.right || areaTop != top || areaBottom != bottom;
@@ -291,7 +301,7 @@ int xenos_2d_record(XenosCmd *cmd, const Xenos2DOp *op, uint32_t chunk, const Xe
   xenos_put(cmd, edramPitch);
   xenos_put(cmd, 0);
   xenos_reg(cmd, XENOS_REG_RB_COPY_CONTROL, 0);
-  xenos_viewport(cmd, viewWidth, viewHeight);
+  xenos_viewport(cmd, clipWidth, clipHeight);
   xenos_scissors(cmd, viewWidth, viewHeight);
   xenos_state_default(&base2, viewWidth, viewHeight);
   xenos_state_emit(cmd, &base2);

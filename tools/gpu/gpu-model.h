@@ -33,6 +33,7 @@ typedef struct {
   int program;
   uint32_t programWords[96], steps, step[32][2];       /* [0] word offset or ~0 for ALLOC, [1] 1 fetch */
   uint32_t fetches;                                    /* texture fetches the program made */
+  int exactPositions;  /* c3b: every vertex must land on the 1/16-pixel grid exactly (the hardware truncates, c3b's second run) */
 } Model;
 
 static void fail(Model *m, const char *what) {
@@ -94,7 +95,10 @@ static Vertex vertexAt(Model *m, uint32_t stride, uint32_t index, int uvs) {
   }
   v.x = (double)asFloat(m->regs[0x2110]) + (double)asFloat(m->regs[0x210f]) * p[0];
   v.y = (double)asFloat(m->regs[0x2112]) + (double)asFloat(m->regs[0x2111]) * p[1];
-  /* The rasterizer works in 1/16 of a pixel. */
+  /* The rasterizer works in 1/16 of a pixel. The hardware cuts down to it (PA_SU_VTX_CNTL round mode TRUNCATE) after its own
+     float arithmetic, so a position a hair below the grid loses 1/16 (c3b's second run); with exactPositions only positions
+     exactly on the grid are accepted (the product of two floats and the sum are exact in double). */
+  if (m->exactPositions && (v.x * 16 != floor(v.x * 16) || v.y * 16 != floor(v.y * 16))) fail(m, "a vertex position off the 1/16-pixel grid");
   v.x = floor(v.x * 16 + 0.5) / 16;
   v.y = floor(v.y * 16 + 0.5) / 16;
   v.z = p[2];
