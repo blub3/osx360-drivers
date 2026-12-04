@@ -484,6 +484,15 @@ if [ -n "$LIVE_ARM" ]; then
 fi
 step "ws-scene (hands off, the pointer at the edge of the screen)"
 [ -z "$DIRECT_CAP" ] || xbox "sudo rm -f $DIRECT_CHECK"     # a request left from desktop use would stall the scene
+# b07-4b: the menu bar clock's minute update fell into step 1 and WindowServer merged both into one update over the cap.
+# The scene (a few seconds) starts early in a minute, by the Xbox's clock.
+early_in_minute() {
+  local sec; sec=$(xbox 'date +%S')
+  [[ "$sec" =~ ^[0-9]+$ ]] || return 0
+  sec=$((10#$sec))
+  if [ "$sec" -gt 5 ]; then echo "waiting $((61 - sec)) s for the start of a minute (the clock's update)"; sleep $((61 - sec)); fi
+}
+early_in_minute
 run_scene ""
 [ -z "$LIVE_ARM" ] || verify_live_restoration
 verify_scene_desktop
@@ -507,6 +516,7 @@ if [ $LIVE_REPEAT = 1 ]; then
 fi
 if [ -n "$DIRECT_CAP" ]; then
   step "direct check with the tiny scene once more (hands off; its pictures are not compared)"
+  early_in_minute
   direct_check
   capture_scene "$OUT/scene-direct-check" || echo "the tiny scene for the direct check ended with $?"
   direct_check_taken "the second tiny scene"

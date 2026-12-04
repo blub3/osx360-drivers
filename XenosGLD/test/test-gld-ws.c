@@ -23,7 +23,24 @@ int xenos_gpu_exec_screen_stale(void) { return XD_GPU_REFUSED; }
 int xenos_gpu_exec_screen_lift(uint32_t top, uint32_t bottom) { (void)top; (void)bottom; return XD_GPU_REFUSED; }
 int xenos_gpu_exec_screen_read_rect(const XenosRect *rect, uint32_t *out) { (void)rect; (void)out; return XD_GPU_REFUSED; }
 int xenos_gpu_exec_screen_pointer_rect(XenosRect *r) { r->x = r->y = r->w = r->h = 0; return XD_GPU_REFUSED; }
-static XenosPointerCounts stubPointerCounts;   /* b07's pointer hold: never held here */
+static XenosPointerCounts stubPointerCounts;
+/* b07-4b's band check: a stand-in snapshot of the surface model, with a pixel off in the first snapshot only (transient), a
+   framebuffer pixel changed during the snapshot (move), or a failure */
+static uint32_t *checkTestFb, *checkTestSurface;
+static int checkTestTransient = -1, checkTestMove = -1, checkTestFail, checkTestCalls;
+static int checkTestSnapshot(const XenosRect *r, uint32_t *out) {
+  int32_t x, y;
+  if (checkTestFail) return XD_GPU_REFUSED;
+  for (y = 0; y < r->h; y++)
+    for (x = 0; x < r->w; x++) {
+      const int i = (r->y + y) * 64 + r->x + x;
+      out[y * r->w + x] = checkTestSurface[i] ^ (i == checkTestTransient && checkTestCalls == 0 ? 0xff : 0);
+      if (i == checkTestMove) { checkTestFb[i] ^= 0x4040; checkTestSurface[i] = checkTestFb[i]; }
+    }
+  if (checkTestTransient >= 0 && r->y <= checkTestTransient / 64 && checkTestTransient / 64 < r->y + r->h) checkTestCalls++;
+  return XD_GPU_OK;
+}
+static void checkTestPause(void) {}   /* b07's pointer hold: never held here */
 int xenos_gpu_exec_pointer_hold(const XenosRect *area, int *taken) { (void)area; *taken = 0; stubPointerCounts.refused++; return XD_GPU_REFUSED; }
 void xenos_gpu_exec_pointer_release(void) { stubPointerCounts.releaseFailed++; }
 const XenosPointerCounts *xenos_gpu_exec_pointer_counts(void) { return &stubPointerCounts; }
@@ -381,6 +398,32 @@ int main(void) {
 #ifdef XENOS_GLD_GPU_ALONE
     for (i = 0; i < sizeof textures / sizeof textures[0]; i++) expect(textureLines[i] == 1, "texture rejection logged", textureLines[i], i);
 #endif
+    {
+      /* b07-4b: the direct check in bands; each band from one moment, moving pixels not judged, a band over 2 measured again */
+      static uint32_t fbModel[64 * 64], surfaceModel[64 * 64], bufs[3 * 64 * 16];
+      XenosCheckCounts k;
+      uint32_t i;
+      for (i = 0; i < 64 * 64; i++) fbModel[i] = surfaceModel[i] = 0xff000000u | (i * 2654435761u >> 8);
+      checkTestFb = fbModel; checkTestSurface = surfaceModel; checkTestCalls = 0; checkTestTransient = checkTestMove = -1;
+      expect(checkBands(fbModel, 64, 64, 64, 16, checkTestSnapshot, checkTestPause, bufs, &k) == XD_GPU_OK && k.bands == 4 && k.over0 == 0 &&
+             k.moving == 0 && k.rereads == 0, "direct check bands: equal", (long)k.over0, (long)k.bands);
+      surfaceModel[20 * 64 + 30] ^= 0x80;                                   /* a real difference: stays, judged */
+      surfaceModel[21 * 64 + 31] ^= 0x01;                                   /* 1 off: counted, not over 2 */
+      expect(checkBands(fbModel, 64, 64, 64, 16, checkTestSnapshot, checkTestPause, bufs, &k) == XD_GPU_OK && k.over0 == 2 && k.over2 == 1 &&
+             k.worst == 0x80 && k.left2 == 30 && k.top2 == 20 && k.right2 == 31 && k.bottom2 == 21 && k.rereads == 2,
+             "direct check bands: a real difference judged, in its own box, after two more tries", (long)k.over2, (long)k.rereads);
+      surfaceModel[20 * 64 + 30] ^= 0x80; surfaceModel[21 * 64 + 31] ^= 0x01;
+      checkTestTransient = 40 * 64 + 5;                                     /* off in the first snapshot only (the re-present lagging) */
+      expect(checkBands(fbModel, 64, 64, 64, 16, checkTestSnapshot, checkTestPause, bufs, &k) == XD_GPU_OK && k.over0 == 0 && k.rereads == 1,
+             "direct check bands: a lagging copy measured again and equal", (long)k.over0, (long)k.rereads);
+      checkTestTransient = -1; checkTestMove = 50 * 64 + 7;                 /* the desktop changes it while the snapshot is taken */
+      expect(checkBands(fbModel, 64, 64, 64, 16, checkTestSnapshot, checkTestPause, bufs, &k) == XD_GPU_OK && k.over0 == 0 && k.moving == 1,
+             "direct check bands: a moving pixel not judged, counted", (long)k.over0, (long)k.moving);
+      checkTestMove = -1;
+      checkTestFail = 1;
+      expect(checkBands(fbModel, 64, 64, 64, 16, checkTestSnapshot, checkTestPause, bufs, &k) == XD_GPU_REFUSED, "direct check bands: a failed read", 0, 0);
+      checkTestFail = 0;
+    }
     {
       /* B-03's next form: the lazy direct and pointer-hold counts at each give-up of the surface, once per change (report() is
          not reached when the GUI stop takes WindowServer away, as b03-6 showed for the cache's counts) */

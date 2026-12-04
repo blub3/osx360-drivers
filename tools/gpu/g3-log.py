@@ -64,6 +64,7 @@ SHAPE = r'^display: attach .*?: ([^;]+); shape \d+: \((-?\d+), (-?\d+)\) (\d+) x
 SLOW = 'the CPU path was too slow before'
 SLOW_REGION = 'a region the CPU path was too slow for before'
 REGION = r'^display: update (\d+): CPU work (\d+\.\d+) ms, over \d+ ms: its region \((-?\d+), (-?\d+)\) (\d+) x (\d+) left to WindowServer \(slow region (\d+) of (\d+)\)$'
+CHECK_BANDS = r'^display: direct check bands: (\d+) of (\d+) rows each, (\d+) pixels moving \(not judged\), (\d+) bands measured again$'
 STALE_CHECK = r"^display: direct check \(stale framebuffer: the update's CPU picture against the surface\): (read failed; )?(\d+) pixels differ, (\d+) by more than 2, worst (\d+)$"
 STALE_ASKED = r'^display: direct check: the framebuffer is stale; the next update drawn by the GPU is checked against its CPU picture$'
 WRITE_BACK = r'^display: direct: framebuffer written back from the surface \((pointer held|pointer not held); pointer box \((-?\d+), (-?\d+)\) (\d+) x (\d+) left alone\)$'
@@ -264,6 +265,12 @@ def facts(mode, gld_texts, display_text, require_comparison=False, g3c=False, g3
             fact('direct checks: differences over 2 only inside a %d x %d box (the pointer): %s' % (POINTER_BOX, POINTER_BOX,
                  ', '.join(('(%d, %d) %d x %d' % over2box(c)) + ('' if c[7] is not None else ' (all differing pixels: no over-2 box in this log)')
                            for c in checks if c[1]) or 'none'), not bad)
+            # b07-4b on: each check in bands from one moment; pixels moving during it are not judged, so a check that judged
+            # less than half the screen proves too little
+            bands = [tuple(map(int, row)) for row in re.findall(CHECK_BANDS, display_text, re.M)]
+            if bands:
+                fact('direct check bands: pixels moving (not judged) %s, bands measured again %s' % ([b[2] for b in bands], [b[3] for b in bands]),
+                     len(bands) == len(checks) and all(b[2] < 1920 * 1080 // 2 for b in bands))
             fact('no comparison lines in direct mode', not comparisons)
         elif lazy_cap is not None:
             gpu_times = {int(k): (float(ms), int(px), bool(up), bool(c)) for k, ms, px, c, up in re.findall(
@@ -519,6 +526,10 @@ def selftest():
         ('b07-4 form: over 2 in the pointer box, 1 or 2 across the screen', desktop_gld,
          direct + pointer.replace('20 x 20\n', '1920 x 1080; over 2 in (1900, 1060) 20 x 20\n'), True),
         ('b07-4 form: over 2 in a big box', desktop_gld, direct + pointer.replace('20 x 20\n', '1920 x 1080; over 2 in (575, 765) 201 x 239\n'), False),
+        ('b07-4b form: bands, a few moving', desktop_gld,
+         direct.replace('box (0, 0) 0 x 0\n', 'box (0, 0) 0 x 0; over 2 in (0, 0) 0 x 0\ndisplay: direct check bands: 17 of 64 rows each, 120 pixels moving (not judged), 1 bands measured again\n'), True),
+        ('b07-4b form: half the screen moving', desktop_gld,
+         direct.replace('box (0, 0) 0 x 0\n', 'box (0, 0) 0 x 0; over 2 in (0, 0) 0 x 0\ndisplay: direct check bands: 17 of 64 rows each, 1036800 pixels moving (not judged), 0 bands measured again\n'), False),
         ('b07-4 form: nothing over 2', desktop_gld,
          direct + pointer.replace('280 by', '0 by').replace('20 x 20\n', '1920 x 1080; over 2 in (0, 0) 0 x 0\n'), True),
         ('no check', desktop_gld, re.sub(r'^display: direct check: .*\n', '', direct, flags=re.M), False),

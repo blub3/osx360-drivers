@@ -338,10 +338,78 @@ static int directHook(void *c, int operation, const XenosDisplayLayer *layers, u
 #ifndef XENOS_DIRECT_CHECK
 #define XENOS_DIRECT_CHECK "/var/tmp/xenos-direct-check"
 #endif
+/* b07-4b: the direct check in bands of rows. b07-4 and b07-4b compared a whole-surface read (seconds, through uncached
+   memory) with the framebuffer read at another moment while the owner moved the mouse: the pointer showed in two places
+   (194 and 195 pixels over 2, twice the arrow; b07-4b's 400 rows apart). Now each band is one moment: the framebuffer rows
+   read (a), the surface's rows taken by one GPU copy (s), the framebuffer rows read again (b); a pixel that changed between
+   a and b is moving and not judged (counted). A band with pixels over 2 is measured again after a pause, up to twice, so the
+   kernel's re-present of the pointer (on its 15 ms timer) can catch up; a real difference stays and is judged. */
+typedef struct {
+  uint32_t over0, over2, worst, moving, rereads, bands;
+  uint32_t left, top, right, bottom, left2, top2, right2, bottom2;
+} XenosCheckCounts;
+enum { kCheckBandRows = 64, kCheckTries = 3 };
+static uint32_t checkBandCompare(const uint32_t *a, const uint32_t *b, const uint32_t *s, uint32_t width, uint32_t y0, uint32_t rows,
+                                 XenosCheckCounts *c, int count) {
+  uint32_t x, y, over2 = 0;
+  for (y = 0; y < rows; y++)
+    for (x = 0; x < width; x++) {
+      const uint32_t i = y * width + x, p = s[i], q = b[i];
+      uint32_t d = 0, k;
+      if (((a[i] ^ b[i]) & 0xffffff) != 0) { if (count) c->moving++; continue; }
+      for (k = 0; k < 24; k += 8) {
+        const uint32_t u = p >> k & 255, v = q >> k & 255, e = u > v ? u - v : v - u;
+        if (e > d) d = e;
+      }
+      if (d == 0) continue;
+      if (d > 2) over2++;
+      if (!count) continue;
+      c->over0++;
+      if (d > c->worst) c->worst = d;
+      if (x < c->left) c->left = x;
+      if (y0 + y < c->top) c->top = y0 + y;
+      if (x + 1 > c->right) c->right = x + 1;
+      if (y0 + y + 1 > c->bottom) c->bottom = y0 + y + 1;
+      if (d > 2) {
+        c->over2++;
+        if (x < c->left2) c->left2 = x;
+        if (y0 + y < c->top2) c->top2 = y0 + y;
+        if (x + 1 > c->right2) c->right2 = x + 1;
+        if (y0 + y + 1 > c->bottom2) c->bottom2 = y0 + y + 1;
+      }
+    }
+  return over2;
+}
+/* All bands; buffers: 3 x width x bandRows words. XD_GPU_OK, or the snapshot's failure. */
+static int checkBands(const volatile uint32_t *fb, uint32_t rowWords, uint32_t width, uint32_t height, uint32_t bandRows,
+                      int (*snapshot)(const XenosRect *, uint32_t *), void (*pause)(void), uint32_t *buffers, XenosCheckCounts *c) {
+  uint32_t *a = buffers, *b = buffers + width * bandRows, *s = buffers + 2 * width * bandRows, y0, x, y;
+  memset(c, 0, sizeof *c);
+  c->left = c->top = c->left2 = c->top2 = 0xffffffffu;
+  for (y0 = 0; y0 < height; y0 += bandRows) {
+    const uint32_t rows = height - y0 < bandRows ? height - y0 : bandRows;
+    XenosRect band;
+    int tries, r;
+    band.x = 0; band.y = (int32_t)y0; band.w = (int32_t)width; band.h = (int32_t)rows;
+    for (tries = 1; ; tries++) {
+      for (y = 0; y < rows; y++) for (x = 0; x < width; x++) a[y * width + x] = fb[(y0 + y) * rowWords + x];
+      if ((r = snapshot(&band, s)) != XD_GPU_OK) return r;
+      for (y = 0; y < rows; y++) for (x = 0; x < width; x++) b[y * width + x] = fb[(y0 + y) * rowWords + x];
+      if (tries == kCheckTries || checkBandCompare(a, b, s, width, y0, rows, c, 0) == 0) break;
+      c->rereads++;
+      pause();
+    }
+    (void)checkBandCompare(a, b, s, width, y0, rows, c, 1);
+    c->bands++;
+  }
+  return XD_GPU_OK;
+}
+static void checkPause(void) { usleep(30000); }
+
 static void directCheck(void) {
   const XenosScreen *screen = screenHook(NULL);
-  uint32_t *surface, x, y, over0 = 0, over2 = 0, worst = 0, left = 0xffffffffu, top = 0xffffffffu, right = 0, bottom = 0;
-  uint32_t left2 = 0xffffffffu, top2 = 0xffffffffu, right2 = 0, bottom2 = 0;
+  XenosCheckCounts c;
+  uint32_t *buffers;
   int r;
   if (display.lastCheckDone) {          /* b06: the lazy check asked for below ran with this update */
     SAY("display: direct check (stale framebuffer: the update's CPU picture against the surface): %s%u pixels differ, %u by more than 2, worst %u\n",
@@ -361,42 +429,21 @@ static void directCheck(void) {
     SAY("display: direct check: not possible (attached %d)\n", directAttached);
     return;
   }
-  surface = malloc(1920u * 1080u * 4u);
-  if (surface == NULL) return;
-  r = xenos_gpu_exec_screen_read_back(surface);
+  buffers = malloc(3u * 1920u * kCheckBandRows * 4u);
+  if (buffers == NULL) return;
+  r = checkBands((const volatile uint32_t *)screen->base, screen->rowBytes / 4, 1920, 1080, kCheckBandRows, xenos_gpu_exec_screen_read_rect,
+                 checkPause, buffers, &c);
+  free(buffers);
   if (r != XD_GPU_OK) {
     SAY("display: direct check: read back failed (%d)\n", r);
-    free(surface);
     return;
   }
-  for (y = 0; y < 1080; y++)
-    for (x = 0; x < 1920; x++) {
-      const uint32_t a = surface[y * 1920 + x], b = screen->base[y * (screen->rowBytes / 4) + x];
-      uint32_t d = 0, k;
-      for (k = 0; k < 24; k += 8) {
-        const uint32_t p = a >> k & 255, q = b >> k & 255, e = p > q ? p - q : q - p;
-        if (e > d) d = e;
-      }
-      if (d == 0) continue;
-      over0++;
-      if (d > 2) {
-        over2++;
-        if (x < left2) left2 = x;
-        if (y < top2) top2 = y;
-        if (x + 1 > right2) right2 = x + 1;
-        if (y + 1 > bottom2) bottom2 = y + 1;
-      }
-      if (d > worst) worst = d;
-      if (x < left) left = x;
-      if (y < top) top = y;
-      if (x + 1 > right) right = x + 1;
-      if (y + 1 > bottom) bottom = y + 1;
-    }
   SAY("display: direct check: %u pixels differ, %u by more than 2, worst %u, box (%u, %u) %u x %u; over 2 in (%u, %u) %u x %u\n",
-      (unsigned)over0, (unsigned)over2, (unsigned)worst, over0 ? (unsigned)left : 0, over0 ? (unsigned)top : 0,
-      over0 ? (unsigned)(right - left) : 0, over0 ? (unsigned)(bottom - top) : 0, over2 ? (unsigned)left2 : 0, over2 ? (unsigned)top2 : 0,
-      over2 ? (unsigned)(right2 - left2) : 0, over2 ? (unsigned)(bottom2 - top2) : 0);
-  free(surface);
+      (unsigned)c.over0, (unsigned)c.over2, (unsigned)c.worst, c.over0 ? (unsigned)c.left : 0, c.over0 ? (unsigned)c.top : 0,
+      c.over0 ? (unsigned)(c.right - c.left) : 0, c.over0 ? (unsigned)(c.bottom - c.top) : 0, c.over2 ? (unsigned)c.left2 : 0,
+      c.over2 ? (unsigned)c.top2 : 0, c.over2 ? (unsigned)(c.right2 - c.left2) : 0, c.over2 ? (unsigned)(c.bottom2 - c.top2) : 0);
+  SAY("display: direct check bands: %u of %u rows each, %u pixels moving (not judged), %u bands measured again\n", (unsigned)c.bands,
+      (unsigned)kCheckBandRows, (unsigned)c.moving, (unsigned)c.rereads);
 }
 
 #if defined(XENOS_GLD_WINDOWSERVER) && !defined(XENOS_GLD_PRETEND)
