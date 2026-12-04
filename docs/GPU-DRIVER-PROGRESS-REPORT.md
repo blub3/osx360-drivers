@@ -2,21 +2,22 @@
 
 ## Waiting for the owner
 
-Kept current by the agent with every commit. Newest state: 2026-12-04 about 11:50. The owner is away; I work on alone (no restart, no one at the screen).
+Kept current by the agent with every commit. Newest state: 2026-12-04 about 12:05. The owner is away; I work on alone (no restart, no one at the screen).
 
-**Xbox now:** b04 loaded on the boot of about 11:12 and working. Run b03-4 (B-03 repeated, desktop used by program) is running; after it the normal software desktop comes back by ws-g3's way back. Health PASS at 11:47. No stall, no hang.
+**Xbox now:** b04 loaded on the boot of about 11:12 and working. Run b03-5 (B-03 with the pixel cap lifted to 300,000) is running; ws-g3's way back restores the normal software desktop after it. Health PASS at 11:57. No stall, no hang on this boot.
 
 **Done since you left:**
 
 - b04's kernel checks all passed (pointer watch on).
-- B-02's first form verified by program: `pointer-sweep` moved the pointer 1,000 times while the GPU's screen surface was shown, 0 pixels different every time.
-- B-03 rerun b03-3 with the desktop used by program: GPU side held (1,682 updates shown, direct check 0 pixels, 6,020 pointer re-presents, no hang). Marked FAIL only because my driving script's AppleScripts failed when started detached; fixed, repeated as b03-4.
-- B-04 work-ahead (fractional 1:1 offsets, faded alpha tests) took every update of those two kinds in b03-3: 0 refusals for them (b03-2: 23 and 19).
+- B-02's first form verified by program: `pointer-sweep`, 1,000 pointer moves with the surface shown, 0 pixels different.
+- **B-03 rerun b03-4 PASSED** with the desktop used by program (desk-drive: windows, menus, typing, Dock; 5 direct checks all 0 pixels; 226 updates drawn by the GPU; pointer present in Tiger's framebuffer at all 10 probes). b03-3 before it failed only on my driving script (fixed).
+- B-04 work-ahead (fractional 1:1 offsets, faded alpha tests): 0 refusals of those two kinds in b03-3 (b03-2: 23 and 19).
+- **B-09 work-ahead, kernel build b05 prepared** (not staged yet, not loaded): a read-only "wait until the scanout has passed these rows" call; the GLD uses it only when its limits file says "paced". Built, host-tested, waits for hardware.
 
 **Run sheet for your return** (draft; final form when the session ends):
 
-1. No restart is needed for what is done so far: b04 stays the loaded build unless a b05 is staged (then: restart, about 3 min, nothing for you to do but start XeLL and Tiger; I run b05's checks by program).
-2. Your eyes, about 10 minutes, after I start one GL-composited desktop (I say when on the Xbox's speaker): move the mouse over text (I-beam), a busy app (wait cursor) and drag a file (drag image); say whether the pointer looks right and leaves no trail. Programs cannot see these shapes.
+1. Restart (about 3 min of your time: start XeLL and Tiger, nothing else). Then hands off; I run b05's checks by program (`b01-run.sh load health dumps short seed paced`, about 15 min). They decide whether b05 replaces b04.
+2. Your eyes, about 10 minutes, on a GL-composited desktop I start (the Xbox says when): move the mouse over text (I-beam), a busy app (wait cursor) and drag a file (drag image); say whether the pointer looks right and leaves no trail. Then the paced test's moving square for 20 s: say whether you see a tear line across it (with "paced" there should be none). Programs cannot see these.
 3. Optional, at the very end: E-05 (unload `XenosGPU` once, about 5 min, your call).
 
 **Your decision, if you want it:** the cursor block at `0x6400` keeps nothing (E-01 (c), four watched runs, registers read 0 while enabled). Probing it further would mean writing register bits no source names; I have not done that and plan the pointer without it (drawn with verified GPU operations). Tell me only if you want the probing.
