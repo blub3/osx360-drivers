@@ -49,6 +49,10 @@ $cc -I "$1/libxenos" -I "$1/XenosGPU/src" -framework IOKit -framework CoreFounda
   "$check"/xenos_shader.o "$check"/xenos_vertex_tests.o "$check"/xenos_edram.o "$check"/xenos_client.o "$check"/XenosCommandCheck.o
 "$out/g4-readback" --selftest
 "$out/g4-readback" --cached-selftest
+# Roadmap E-02: upload speed through the uncached client mapping (run on the Xbox with XenosGPU loaded, any user).
+$cc -I "$1/libxenos" -I "$1/XenosGPU/src" -framework IOKit -framework CoreFoundation -o "$out/upload-speed" \
+  "$1/tools/gpu/upload-speed.c" "$check"/xenos_client.o
+"$out/upload-speed" --selftest | tail -1
 # C2 part c2b: the GPU's filtering of stretched copies against the model and GLRendererFloat (run on the Xbox: --gpu DIR).
 $cc -std=gnu99 -Wall -I "$1/libxenos" -I "$1/XenosGPU/src" -framework IOKit -framework CoreFoundation -framework OpenGL -o "$out/c2b-filter" \
   "$1/tools/gpu/c2b-filter.c" "$check"/xenos_2d.o "$check"/xenos_2d_probe.o "$check"/xenos_cmd.o "$check"/xenos_state.o \
@@ -196,7 +200,7 @@ done
 echo "built $bundle and $hbundle"
 
 # Tiger on the Xbox has no AltiVec: none of its instructions in what goes there.
-for f in "$bundle/MacOS/$name" "$hbundle/MacOS/$hybrid" "$out/GLDriverXenosRefuse" "$out/gl-check" "$out/GLDriverXenosDraw" "$out/gl-draws" "$out/GLDriverXenosCheck" "$out/gl-compose" "$out/GLDriverXenosAttach" "$out/attach-probe" "$out/screen-write" "$out/GLDriverXenosDisplay" "$out/screen-draw" "$out/GLDriverXenos-ws" "$out/GLDriverXenos-pretend" "$out/pretend-program" "$out/GLDriverXenos-rect" "$out/rect-probe" "$out/GLDriverXenos-alone" "$out/cpu-probe" "$out/GLDriverXenos-alonews" "$out/GLDriverXenos-alonepretend" "$out/ws-scene" "$out/g4-readback" "$out/g4-compositor-scanout" "$out/GLDriverXenos-live-scanout" "$out/GLDriverXenos-live-pair" "$out/GLDriverXenos-live-repeat" "$out/g4e-arm"; do
+for f in "$bundle/MacOS/$name" "$hbundle/MacOS/$hybrid" "$out/GLDriverXenosRefuse" "$out/gl-check" "$out/GLDriverXenosDraw" "$out/gl-draws" "$out/GLDriverXenosCheck" "$out/gl-compose" "$out/GLDriverXenosAttach" "$out/attach-probe" "$out/screen-write" "$out/GLDriverXenosDisplay" "$out/screen-draw" "$out/GLDriverXenos-ws" "$out/GLDriverXenos-pretend" "$out/pretend-program" "$out/GLDriverXenos-rect" "$out/rect-probe" "$out/GLDriverXenos-alone" "$out/cpu-probe" "$out/GLDriverXenos-alonews" "$out/GLDriverXenos-alonepretend" "$out/ws-scene" "$out/g4-readback" "$out/upload-speed" "$out/g4-compositor-scanout" "$out/GLDriverXenos-live-scanout" "$out/GLDriverXenos-live-pair" "$out/GLDriverXenos-live-repeat" "$out/g4e-arm"; do
   otool -tV "$f" | grep -w -E 'stvewx|lvx|stvx|lvewx|lvsl|lvsr|mfvscr|mtvscr|vxor|vor|vand|vsplt[a-z]*|vperm|dst|dstst|dss' > "$out/altivec.txt" && { echo "AltiVec in $f"; exit 1; }
 done
 echo "no AltiVec"
