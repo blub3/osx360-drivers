@@ -1,0 +1,85 @@
+/*
+ * xenos_raster.h
+ * XenosGLD, roadmap G-03 (rasterization core), first form (2026-12-04, work-ahead: G-03 waits for the owner's word on G-01;
+ * built and tested on the host against the GPU model only). What an application's GL context hands the drawing slots, as one
+ * GPU batch: triangles with colours from GLEngine's transformed vertices, depth test and mask, blending, scissor, flat shading
+ * and polygon offset, drawn in EDRAM bands into a tiled 32-bit picture.
+ *
+ * A frame is taken whole or not at all, as the compositor's updates are (xenos_compose.h): it begins with a clear of the
+ * whole colour buffer (and of the depth buffer, if anything in it tests depth) and ends at finish, flush or swap. The first
+ * drawing the GPU path cannot do gives the frame its reason, and the caller lets Apple's renderer draw the frame instead.
+ *
+ * What run g03r found decides three things (docs/gpu-tiger-gl-stack.md, "What a rasterizer needs"): GLEngine has culled
+ * already, so nothing is culled here; flat shading is done here (the provoking vertex's colour, GL's table); polygon offset is
+ * done here (added to the triangle's z, GL's formula, r a guess: one step of a 24-bit depth buffer). The vertex's z is window
+ * depth already.
+ *
+ * Guesses, each one constant or function: GL_FILL is the only polygon mode taken; a vertex with w other than 1 (a perspective
+ * projection) is refused until its meaning is measured (XR_PERSPECTIVE); positions are put on the GPU's 1/16-pixel grid by
+ * rounding to the nearest (the software renderer's own grid is not known: edge pixels may differ).
+ *
+ * Pure C99 and libxenos' command builders; nothing here touches the GPU or GL.
+ */
+#ifndef xenos_raster_h
+#define xenos_raster_h
+#include "xenos_gld_state.h"
+#include "xenos_cmd.h"
+#include "xenos_state.h"
+
+typedef enum {
+  XR_OK = 0, XR_SLOT, XR_VERTICES, XR_PERSPECTIVE, XR_TEXTURE, XR_ALPHA_TEST, XR_FOG, XR_LOGIC_OP, XR_STENCIL, XR_POLYGON_MODE,
+  XR_MASK, XR_BLEND, XR_DEPTH_RANGE, XR_NO_CLEAR, XR_CLEAR, XR_TOO_MANY, XR_SIZE, XR_REASONS
+} XenosRasterReason;
+const char *xenos_raster_name(XenosRasterReason reason);
+
+/* GLEngine's slot numbers (dispatch table offset / 4). */
+enum {
+  XR_SLOT_CLEAR = 1, XR_SLOT_POLYGON = 10, XR_SLOT_TRIANGLES = 11, XR_SLOT_FAN = 12, XR_SLOT_STRIP = 13, XR_SLOT_QUADS = 14,
+  XR_SLOT_QUAD_STRIP = 15, XR_SLOT_POINTERS = 18
+};
+enum { XR_MAX_VERTICES = 3 * 8192, XR_MAX_BATCHES = 512, XR_VERTEX_BYTES = 32 };
+/* GL's clear mask bits. */
+enum { XR_CLEAR_COLOR = 0x4000, XR_CLEAR_DEPTH = 0x100, XR_CLEAR_STENCIL = 0x400 };
+
+/* One window vertex: x and y from the bottom left of the drawable, z window depth, colour 0 to 1. */
+typedef struct { float x, y, z, w, color[4]; } XenosRasterVertex;
+void xenos_raster_read_vertex(const uint8_t *vertex, XenosRasterVertex *out);
+
+typedef struct { XenosState state; uint32_t first, count; } XenosRasterBatch;   /* scissor in picture rows from the top */
+typedef struct {
+  uint32_t width, height;
+  XenosRasterReason reason;          /* XR_OK while everything so far is taken */
+  uint32_t drawn, refusedAt;         /* drawings given; the one that gave the reason, from 1 */
+  int cleared, clearedDepth, usesDepth;
+  uint32_t clearColor;               /* ARGB */
+  float clearDepth;
+  uint32_t vertices, batches;
+  XenosRasterVertex vertex[XR_MAX_VERTICES];   /* x, y in picture coordinates from the top left, on the 1/16 grid */
+  XenosRasterBatch batch[XR_MAX_BATCHES];
+} XenosRaster;
+
+/* GL's polygon offset unit for the GPU's depth buffer [guess: 24 bits]. */
+extern const float xenos_raster_depth_unit;
+
+void xenos_raster_begin(XenosRaster *r, uint32_t width, uint32_t height);
+/* The clear slot: mask as GL's; colour, depth and the scissor from the state. Only a clear that begins the frame is taken. */
+XenosRasterReason xenos_raster_clear(XenosRaster *r, uint32_t mask, const XenosGLDState *s, const XenosGLDRaster *rs);
+/* A drawing slot with count vertices (each a 256-byte GLEngine vertex; vertices[i] points to vertex i). */
+XenosRasterReason xenos_raster_draw(XenosRaster *r, uint32_t slot, const uint8_t *const *vertices, uint32_t count,
+                                    const XenosGLDState *s, const XenosGLDRaster *rs);
+/* The frame's end: XR_OK if the whole frame is taken (then build it), else its reason. */
+XenosRasterReason xenos_raster_end(XenosRaster *r);
+
+/* Where the batch puts things: vertices (XR_VERTEX_BYTES each, then the 4 KiB resolve rectangle), the picture (tiled, rows
+   of destPitch pixels, as xenos_bands plans it). The CPU addresses are for writing the vertices. */
+typedef struct {
+  uint32_t vertexGpu, pictureGpu;
+  volatile uint32_t *vertexCpu;
+  uint32_t vertexBytes;              /* room at vertexGpu */
+} XenosRasterMemory;
+/* Bytes of vertex memory the frame needs. */
+uint32_t xenos_raster_vertex_bytes(const XenosRaster *r);
+/* Writes the vertices and the whole batch (every band: clear, the batches, resolve; then the picture made visible to the CPU).
+   Returns the number of words, 0 on overflow, too little vertex memory or a frame not taken. */
+uint32_t xenos_raster_build(const XenosRaster *r, const XenosRasterMemory *m, XenosCmd *cmd);
+#endif

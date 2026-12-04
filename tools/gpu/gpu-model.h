@@ -431,7 +431,12 @@ static void rasterize(Model *m, const Vertex v[3], int textured) {
         uint32_t *depth = tilePixel(m, depthBase, pitch, x, y, 2);
         memcpy(&zBits, &z, 4);
         if (depth == NULL) return;
-        if (!(func == 7 || (func == 1 && z < asFloat(*depth)))) continue;
+        {                                                /* G-03: every function, as GL's (the stored value is the float written) */
+          const float stored = asFloat(*depth);
+          const int pass = func == 7 || (func == 1 && z < stored) || (func == 2 && z == stored) || (func == 3 && z <= stored) ||
+                           (func == 4 && z > stored) || (func == 5 && z != stored) || (func == 6 && z >= stored);
+          if (!pass) continue;
+        }
         if (control & 4) *depth = zBits;
       }
       uint32_t *pixel = tilePixel(m, colorBase, pitch, x, y, 1);

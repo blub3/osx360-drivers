@@ -1,0 +1,504 @@
+/*
+ * test-raster: host test of XenosGLD's rasterization core (xenos_raster.c, roadmap G-03 first form). Random frames of
+ * GLEngine-like drawings (triangles, strips, fans, quads, quad strips, polygons, polygons by pointers; smooth and flat; depth
+ * with every function and mask; blending; scissor; polygon offset) go through xenos_raster, XenosGPU's command check and the
+ * GPU model (tools/gpu/gpu-model.h); the model's picture is compared with a rasterizer written here from GL's rules (pixel
+ * centres, the top-left rule the model uses, colour and depth interpolated across the window, GL's provoking vertices, GL's
+ * polygon offset, GL's blending). Then every refusal by its reason. A result of the model is not proof for hardware.
+ *
+ *   gcc -std=c99 -Wall -Wextra -O2 -I XenosGLD/src -I libxenos -I XenosGPU/src -I tools/gpu -o test-raster XenosGLD/test/test-raster.c \
+ *     XenosGLD/src/xenos_raster.c XenosGLD/src/xenos_gld_state.c libxenos/xenos_bands.c libxenos/xenos_cmd.c libxenos/xenos_state.c \
+ *     libxenos/xenos_shader.c libxenos/xenos_vertex_tests.c libxenos/xenos_edram.c XenosGPU/src/XenosCommandCheck.c -lm
+ */
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include "xenos_raster.h"
+#include "xenos_bands.h"
+#include "xenos_edram.h"
+#include "xenos_band_tests.h"
+#include "XenosCommandCheck.h"
+
+static unsigned gChecks, gFailures;
+static void expect(int ok, const char *what, uint32_t a, uint32_t b) {
+  gChecks++;
+  if (!ok) {
+    if (gFailures < 25) printf("FAIL: %s (%u, %u)\n", what, a, b);
+    gFailures++;
+  }
+}
+
+#include "gpu-model.h"
+
+static uint32_t seedState;
+static uint32_t rnd(uint32_t n) { seedState = seedState * 1664525u + 1013904223u; return (seedState >> 8) % n; }
+
+/* ---- GLEngine-like input ---- */
+
+static void putBig(uint8_t *p, float f) {
+  uint32_t w;
+  memcpy(&w, &f, 4);
+  p[0] = (uint8_t)(w >> 24); p[1] = (uint8_t)(w >> 16); p[2] = (uint8_t)(w >> 8); p[3] = (uint8_t)w;
+}
+
+typedef struct { float x, y, z, w, c[4]; } In;            /* window x, y from the bottom left */
+static void vertexBytes(uint8_t *out, const In *v) {
+  memset(out, 0, 256);
+  putBig(out, v->x); putBig(out + 4, v->y); putBig(out + 8, v->z); putBig(out + 12, v->w);
+  for (int i = 0; i < 4; i++) putBig(out + 0x30 + 4 * i, v->c[i]);
+}
+
+static void plainState(XenosGLDState *s, XenosGLDRaster *rs) {
+  memset(s, 0, sizeof *s);
+  memset(rs, 0, sizeof *rs);
+  s->colorMask = 0xF;
+  s->polygonFront = s->polygonBack = 0x1b02;
+  s->shade = 0x1d01;
+  s->srcRGB = s->srcA = 1;
+  rs->depthFunc = 0x201;
+  rs->depthMask = 1;
+  rs->equationRGB = rs->equationAlpha = 0x8006;
+  rs->depthFar = 1;
+}
+
+/* ---- The reference: GL's rules ---- */
+
+typedef struct { double x, y, z; float c[4]; } Corner;   /* picture coordinates from the top left */
+static uint32_t *refColor;
+static float *refDepth;
+static uint8_t *refUnsure;                                 /* a depth decision too close to call: not compared */
+
+static int64_t snap16(double v) { return (int64_t)floor(v * 16 + 0.5); }
+
+static uint32_t blendRef(uint32_t src, uint32_t dst, const XenosGLDState *s) {
+  if (!s->blendOn) return src;
+  uint32_t out = 0;
+  const double as = (src >> 24) / 255.0;
+  for (int k = 0; k < 4; k++) {
+    const unsigned shift = k == 3 ? 24 : 16 - 8 * k;
+    const double sc = (src >> shift & 255) / 255.0, dc = (dst >> shift & 255) / 255.0;
+    const uint32_t sf = k == 3 ? s->srcA : s->srcRGB, df = k == 3 ? s->dstA : s->dstRGB;
+    const double fs = sf == 0 ? 0 : sf == 1 ? 1 : as, fd = df == 0 ? 0 : df == 1 ? 1 : 1 - as;   /* the model's set */
+    double v = sc * fs + dc * fd;
+    if (v > 1) v = 1;
+    out |= (uint32_t)floor(v * 255 + 0.5) << shift;
+  }
+  return out;
+}
+
+static void refTriangle(uint32_t width, uint32_t height, const Corner c[3], const XenosGLDState *s, const XenosGLDRaster *rs) {
+  int64_t X[3], Y[3];
+  for (int i = 0; i < 3; i++) { X[i] = snap16(c[i].x); Y[i] = snap16(c[i].y); }
+  const int64_t area = (X[1] - X[0]) * (Y[2] - Y[0]) - (X[2] - X[0]) * (Y[1] - Y[0]);
+  if (area == 0) return;
+  uint32_t left = 0, top = 0, right = width, bottom = height;
+  if (s->scissorOn) {
+    int64_t x0 = (int32_t)s->scissorX, y0 = (int32_t)s->scissorY, x1 = x0 + s->scissorW, y1 = y0 + s->scissorH;
+    int64_t t = (int64_t)height - y1, b = (int64_t)height - y0;
+    left = x0 < 0 ? 0 : (uint32_t)(x0 > width ? width : x0);
+    right = x1 < (int64_t)left ? left : (uint32_t)(x1 > width ? width : x1);
+    top = t < 0 ? 0 : (uint32_t)(t > height ? height : t);
+    bottom = b < (int64_t)top ? top : (uint32_t)(b > height ? height : b);
+  }
+  for (uint32_t y = top; y < bottom; y++)
+    for (uint32_t x = left; x < right; x++) {
+      const int64_t px = 16 * (int64_t)x + 8, py = 16 * (int64_t)y + 8;
+      double w[3];
+      int inside = 1;
+      for (int i = 0; i < 3 && inside; i++) {
+        const int j = (i + 1) % 3, k = (i + 2) % 3;
+        const int64_t e = (X[j] - px) * (Y[k] - py) - (X[k] - px) * (Y[j] - py);
+        w[i] = (double)e / (double)area;
+        if ((e > 0) == (area > 0) && e != 0) continue;
+        if (e != 0) { inside = 0; break; }
+        /* exactly on the edge from j to k: a top or a left edge only (the model's rule, y down) */
+        const int64_t ex = area > 0 ? X[k] - X[j] : X[j] - X[k], ey = area > 0 ? Y[k] - Y[j] : Y[j] - Y[k];
+        inside = (ey == 0 && ex > 0) || ey < 0;
+      }
+      if (!inside) continue;
+      const uint32_t at = y * width + x;
+      if (s->depthTest) {
+        const float z = (float)(w[0] * c[0].z + w[1] * c[1].z + w[2] * c[2].z), stored = refDepth[at];
+        const uint32_t f = rs->depthFunc - 0x200;
+        if (fabsf(z - stored) < 2e-6f) refUnsure[at] = 1;
+        const int pass = f == 7 || (f == 1 && z < stored) || (f == 2 && z == stored) || (f == 3 && z <= stored) ||
+                         (f == 4 && z > stored) || (f == 5 && z != stored) || (f == 6 && z >= stored);
+        if (!pass) continue;
+        if (rs->depthMask) refDepth[at] = z;
+      }
+      uint32_t src = 0;
+      for (int k = 0; k < 4; k++) {
+        const double v = w[0] * c[0].c[k] + w[1] * c[1].c[k] + w[2] * c[2].c[k];
+        src |= (uint32_t)(v * 255.0 + 0.5) << (k == 3 ? 24 : 16 - 8 * k);
+      }
+      refColor[at] = blendRef(src, refColor[at], s);
+    }
+}
+
+/* GL's assembly, written from the spec's table (not from xenos_raster.c): the triangles of a primitive and the vertex whose
+   colour a flat primitive takes. */
+static uint32_t assemble(uint32_t slot, uint32_t n, uint32_t list[][3], uint32_t *prov) {
+  uint32_t count = 0;
+  if (slot == XR_SLOT_TRIANGLES) for (uint32_t i = 0; i + 2 < n; i += 3) { list[count][0] = i; list[count][1] = i + 1; list[count][2] = i + 2; prov[count++] = i + 2; }
+  if (slot == XR_SLOT_STRIP) for (uint32_t i = 0; i + 2 < n; i++) { list[count][0] = i; list[count][1] = i + 1; list[count][2] = i + 2; prov[count++] = i + 2; }
+  if (slot == XR_SLOT_FAN) for (uint32_t i = 1; i + 1 < n; i++) { list[count][0] = 0; list[count][1] = i; list[count][2] = i + 1; prov[count++] = i + 1; }
+  if (slot == XR_SLOT_POLYGON || slot == XR_SLOT_POINTERS) for (uint32_t i = 1; i + 1 < n; i++) { list[count][0] = 0; list[count][1] = i; list[count][2] = i + 1; prov[count++] = 0; }
+  if (slot == XR_SLOT_QUADS) for (uint32_t i = 0; i + 3 < n; i += 4) {
+    list[count][0] = i; list[count][1] = i + 1; list[count][2] = i + 2; prov[count++] = i + 3;
+    list[count][0] = i; list[count][1] = i + 2; list[count][2] = i + 3; prov[count++] = i + 3;
+  }
+  if (slot == XR_SLOT_QUAD_STRIP) for (uint32_t i = 0; i + 3 < n; i += 2) {
+    list[count][0] = i; list[count][1] = i + 1; list[count][2] = i + 3; prov[count++] = i + 3;
+    list[count][0] = i; list[count][1] = i + 3; list[count][2] = i + 2; prov[count++] = i + 3;
+  }
+  return count;
+}
+
+/* GL 1.5, 3.5.5: o = m * factor + r * units, m the larger depth slope of the triangle in window space. */
+static double offsetOf(const In *a, const In *b, const In *d, const XenosGLDRaster *rs) {
+  const double det = ((double)b->x - a->x) * ((double)d->y - a->y) - ((double)d->x - a->x) * ((double)b->y - a->y);
+  if (!rs->offsetFill || det == 0) return 0;
+  const double zx = (((double)b->z - a->z) * ((double)d->y - a->y) - ((double)d->z - a->z) * ((double)b->y - a->y)) / det;
+  const double zy = (((double)b->x - a->x) * ((double)d->z - a->z) - ((double)d->x - a->x) * ((double)b->z - a->z)) / det;
+  return rs->offsetFactor * fmax(fabs(zx), fabs(zy)) + rs->offsetUnits / 16777216.0;
+}
+
+static void refDraw(uint32_t width, uint32_t height, uint32_t slot, const In *v, uint32_t n, const XenosGLDState *s,
+                    const XenosGLDRaster *rs) {
+  const int flat = s->shade == 0x1d00;
+  uint32_t list[3 * 64][3], prov[3 * 64], count = assemble(slot, n, list, prov);
+  for (uint32_t t = 0; t < count; t++) {
+    Corner c[3];
+    double o;
+    for (int k = 0; k < 3; k++) {
+      const In *a = &v[list[t][k]];
+      c[k].x = a->x; c[k].y = (double)height - a->y; c[k].z = a->z;
+      memcpy(c[k].c, flat ? v[prov[t]].c : a->c, sizeof c[k].c);
+    }
+    o = offsetOf(&v[list[t][0]], &v[list[t][1]], &v[list[t][2]], rs);
+    for (int k = 0; k < 3; k++) c[k].z = (float)(c[k].z + o);
+    refTriangle(width, height, c, s, rs);
+  }
+}
+
+/* ---- One frame through xenos_raster, the check and the model ---- */
+
+enum { kVertexOffset = 0x10000, kCommandOffset = 0x10000 + (3 * 8192 + 64) * 32 + 0x2000, kMaxWords = 1 << 18 };
+static uint32_t *gMemory, gMemoryWords, gPictureOffset;
+static XenosRaster gRaster;
+static Model gModel;
+static uint32_t (*gEdram)[kTilePixels];
+static unsigned gFrames, gPixels, gUnsure, gTriangles, gTaken, gDepthFrames, gBands2, gOffsets;
+
+typedef struct { uint32_t slot, n; In v[16]; XenosGLDState s; XenosGLDRaster rs; } Drawing;
+
+static float colorValue(void) { return rnd(4) == 0 ? (float)rnd(256) / 255 : (float)rnd(100001) / 100000; }
+
+static void randomDrawing(Drawing *d, uint32_t width, uint32_t height, int depthFrame) {
+  static const uint32_t slots[7] = {XR_SLOT_TRIANGLES, XR_SLOT_STRIP, XR_SLOT_FAN, XR_SLOT_QUADS, XR_SLOT_QUAD_STRIP, XR_SLOT_POLYGON, XR_SLOT_POINTERS};
+  static const uint32_t srcs[3] = {0, 1, 0x302}, dsts[3] = {0, 1, 0x303};
+  plainState(&d->s, &d->rs);
+  d->slot = slots[rnd(7)];
+  d->n = d->slot == XR_SLOT_TRIANGLES ? 3 * (1 + rnd(4)) : d->slot == XR_SLOT_QUADS ? 4 * (1 + rnd(3)) :
+         d->slot == XR_SLOT_QUAD_STRIP ? 4 + 2 * rnd(4) : 3 + rnd(6);
+  const float cx = (float)rnd(width), cy = (float)rnd(height), size = (float)(4 + rnd(width / 2 + 4)), z0 = (float)rnd(1001) / 1000;
+  for (uint32_t i = 0; i < d->n; i++) {
+    In *v = &d->v[i];
+    float x = cx + ((float)rnd(2001) / 1000 - 1) * size, y = cy + ((float)rnd(2001) / 1000 - 1) * size;
+    if (rnd(3) == 0) { x = floorf(x) + (float)rnd(16) / 16; y = floorf(y) + (float)rnd(16) / 16; }   /* sometimes on the grid */
+    v->x = x < 0 ? 0 : x > (float)width ? (float)width : x;          /* GLEngine has clipped to the viewport */
+    v->y = y < 0 ? 0 : y > (float)height ? (float)height : y;
+    v->z = z0 + ((float)rnd(201) / 1000 - 0.1f);
+    v->z = v->z < 0 ? 0 : v->z > 1 ? 1 : v->z;
+    v->w = 1;
+    for (int k = 0; k < 4; k++) v->c[k] = colorValue();
+  }
+  if (d->slot == XR_SLOT_POINTERS) d->s.shade = 0x1d01; else if (rnd(3) == 0) d->s.shade = 0x1d00;
+  if (rnd(3) == 0) {
+    d->s.blendOn = 1;
+    d->s.srcRGB = srcs[rnd(3)]; d->s.dstRGB = dsts[rnd(3)]; d->s.srcA = srcs[rnd(3)]; d->s.dstA = dsts[rnd(3)];
+  }
+  if (depthFrame && rnd(4) != 0) {
+    d->s.depthTest = 1;
+    d->rs.depthFunc = 0x200 + rnd(8);
+    d->rs.depthMask = rnd(4) != 0;
+  }
+  if (rnd(4) == 0) {
+    d->s.scissorOn = 1;
+    d->s.scissorX = rnd(width); d->s.scissorY = rnd(height); d->s.scissorW = rnd(width); d->s.scissorH = rnd(height);
+  }
+  if (rnd(5) == 0) {
+    d->rs.offsetFill = 1;
+    d->rs.offsetFactor = ((float)rnd(9) - 4) / 2;
+    d->rs.offsetUnits = ((float)rnd(2001) - 1000) * 200;
+  }
+}
+
+/* GL's clipping keeps z inside [0, 1]; an offset may leave it (refused by xenos_raster): such a drawing is made without it. */
+static int offsetLeaves(const Drawing *d) {
+  uint32_t list[3 * 64][3], prov[3 * 64], count = assemble(d->slot, d->n, list, prov);
+  for (uint32_t t = 0; t < count; t++) {
+    const double o = offsetOf(&d->v[list[t][0]], &d->v[list[t][1]], &d->v[list[t][2]], &d->rs);
+    for (int k = 0; k < 3; k++) {
+      const double z = d->v[list[t][k]].z + o;
+      if (z < 0 || z > 1) return 1;
+    }
+  }
+  return 0;
+}
+
+static const char *frame(uint32_t width, uint32_t height, uint32_t seed) {
+  static Drawing drawings[48];
+  static uint8_t bytes[16][256];
+  const uint8_t *pointers[16];
+  XenosGLDState s;
+  XenosGLDRaster rs;
+  seedState = seed * 2654435761u + 7;
+  const int depthFrame = rnd(3) != 0;
+  const uint32_t count = 1 + rnd(seed % 5 == 0 ? 48 : 12);
+  xenos_raster_begin(&gRaster, width, height);
+  plainState(&s, &rs);
+  rs.clearColor[0] = colorValue(); rs.clearColor[1] = colorValue(); rs.clearColor[2] = colorValue(); rs.clearColor[3] = colorValue();
+  rs.clearDepth = depthFrame ? 1.0 - rnd(3) * 0.25 : 1.0;
+  if (xenos_raster_clear(&gRaster, XR_CLEAR_COLOR | (depthFrame ? XR_CLEAR_DEPTH : 0), &s, &rs) != XR_OK) return "clear refused";
+  const uint32_t clear = (uint32_t)floor(rs.clearColor[3] * 255.0f + 0.5f) << 24 | (uint32_t)floor(rs.clearColor[0] * 255.0f + 0.5f) << 16 |
+                         (uint32_t)floor(rs.clearColor[1] * 255.0f + 0.5f) << 8 | (uint32_t)floor(rs.clearColor[2] * 255.0f + 0.5f);
+  for (uint32_t i = 0; i < width * height; i++) { refColor[i] = clear; refDepth[i] = (float)rs.clearDepth; refUnsure[i] = 0; }
+  for (uint32_t i = 0; i < count; i++) {
+    Drawing *d = &drawings[i];
+    randomDrawing(d, width, height, depthFrame);
+    if (offsetLeaves(d)) d->rs.offsetFill = 0;
+    if (d->rs.offsetFill && d->s.depthTest) gOffsets++;
+    for (uint32_t k = 0; k < d->n; k++) { vertexBytes(bytes[k], &d->v[k]); pointers[k] = bytes[k]; }
+    XenosRasterReason why = xenos_raster_draw(&gRaster, d->slot, pointers, d->n, &d->s, &d->rs);
+    if (why == XR_DEPTH_RANGE && d->rs.offsetFill) return "offset left the depth range";   /* rare; reported, not hidden */
+    if (why != XR_OK) { printf("  reason %s at %u\n", xenos_raster_name(why), i); return "drawing refused"; }
+    refDraw(width, height, d->slot, d->v, d->n, &d->s, &d->rs);
+  }
+  if (xenos_raster_end(&gRaster) != XR_OK) return "frame refused";
+  gTaken++;
+  gTriangles += gRaster.vertices / 3;
+  if (depthFrame) gDepthFrames++;
+
+  XenosBands plan;
+  xenos_bands_plan(&plan, width, height, gRaster.usesDepth || gRaster.clearedDepth);
+  if (plan.bands > 1) gBands2++;
+  memset(gMemory, 0, gMemoryWords * 4);
+  XenosRasterMemory m = {0x08210000 + kVertexOffset, 0x08210000 + gPictureOffset, gMemory + kVertexOffset / 4, kCommandOffset - kVertexOffset};
+  XenosCmd cmd;
+  xenos_cmd_init(&cmd, gMemory + kCommandOffset / 4, kMaxWords);
+  const uint32_t words = xenos_raster_build(&gRaster, &m, &cmd);
+  if (words == 0) return "build";
+  XenosCheckRegion region = {0x08210000, gMemoryWords * 4};
+  XenosCheckContext context = {1920, 1080, &region, 1, NULL};
+  XenosCheckResult check;
+  if (xenosCheckCommands(gMemory + kCommandOffset / 4, words, &context, &check) != kXenosCheckOK) {
+    printf("  check reason %d at word %u\n", (int)check.reason, (unsigned)check.word);
+    return "command check";
+  }
+  if (check.resolves != plan.bands) return "resolves";
+  memset(&gModel, 0, sizeof gModel);
+  memset(gEdram, 0xA5, XENOS_EDRAM_TILES * sizeof *gEdram);
+  gModel.memory = gMemory;
+  gModel.gpu = 0x08210000;
+  gModel.words = gMemoryWords;
+  gModel.edram = gEdram;
+  gModel.exactPositions = 1;                 /* every vertex on the 1/16 grid exactly, as the hardware needs (c3b) */
+  runModel(&gModel, gMemory + kCommandOffset / 4, words);
+  if (gModel.error) return gModel.error;
+  gFrames++;
+  uint32_t wrong = 0, first = 0;
+  for (uint32_t y = 0; y < height; y++)
+    for (uint32_t x = 0; x < width; x++) {
+      const uint32_t at = y * width + x, got = gMemory[gPictureOffset / 4 + xenos_band_word(&plan, x, y)], want = refColor[at];
+      gPixels++;
+      if (refUnsure[at]) { gUnsure++; continue; }
+      int bad = 0;
+      for (unsigned shift = 0; shift < 32; shift += 8) {
+        const int a = (int)(got >> shift & 255), b = (int)(want >> shift & 255);
+        if (abs(a - b) > 1) bad = 1;
+      }
+      if (bad && wrong++ == 0) first = at;
+    }
+  if (wrong) {
+    printf("  %ux%u seed %u: %u pixels wrong, first at %u,%u: model %08x reference %08x\n", width, height, seed, wrong, first % width,
+           first / width, gMemory[gPictureOffset / 4 + xenos_band_word(&plan, first % width, first / width)], refColor[first]);
+    return "picture";
+  }
+  return NULL;
+}
+
+/* ---- Refusals ---- */
+
+static void reasons(void) {
+  XenosGLDState s;
+  XenosGLDRaster rs;
+  uint8_t bytes[4][256];
+  const uint8_t *p[4] = {bytes[0], bytes[1], bytes[2], bytes[3]};
+  In v[4] = {{1, 1, 0.5f, 1, {1, 0, 0, 1}}, {50, 1, 0.5f, 1, {0, 1, 0, 1}}, {1, 40, 0.5f, 1, {0, 0, 1, 1}}, {50, 40, 0.5f, 1, {1, 1, 1, 1}}};
+  for (int i = 0; i < 4; i++) vertexBytes(bytes[i], &v[i]);
+#define CASE(name, change, slot, n, want)                                                    \
+  do {                                                                                        \
+    plainState(&s, &rs);                                                                      \
+    xenos_raster_begin(&gRaster, 64, 64);                                                     \
+    xenos_raster_clear(&gRaster, XR_CLEAR_COLOR | XR_CLEAR_DEPTH, &s, &rs);                   \
+    change;                                                                                   \
+    XenosRasterReason got = xenos_raster_draw(&gRaster, slot, p, n, &s, &rs);                 \
+    expect(got == want && xenos_raster_end(&gRaster) == want, name, got, want);               \
+  } while (0)
+  CASE("plain is taken", (void)0, XR_SLOT_TRIANGLES, 3, XR_OK);
+  CASE("lines refused", (void)0, 7, 2, XR_SLOT);
+  CASE("points refused", (void)0, 6, 1, XR_SLOT);
+  CASE("texture", s.targets[0] = 4, XR_SLOT_QUADS, 4, XR_TEXTURE);
+  CASE("texture unit 2", s.targets[2] = 1, XR_SLOT_QUADS, 4, XR_TEXTURE);
+  CASE("alpha test", s.alphaTest = 1, XR_SLOT_QUADS, 4, XR_ALPHA_TEST);
+  CASE("fog", s.fog = 1, XR_SLOT_QUADS, 4, XR_FOG);
+  CASE("logic op", s.logicOp = 1, XR_SLOT_QUADS, 4, XR_LOGIC_OP);
+  CASE("stencil", s.stencilTest = 1, XR_SLOT_QUADS, 4, XR_STENCIL);
+  CASE("polygon mode line", s.polygonFront = 0x1b01, XR_SLOT_QUADS, 4, XR_POLYGON_MODE);
+  CASE("back polygon mode point", s.polygonBack = 0x1b00, XR_SLOT_QUADS, 4, XR_POLYGON_MODE);
+  CASE("colour mask", s.colorMask = 0xE, XR_SLOT_QUADS, 4, XR_MASK);
+  CASE("constant colour factor", (s.blendOn = 1, s.srcRGB = 0x8001), XR_SLOT_QUADS, 4, XR_BLEND);
+  CASE("saturate", (s.blendOn = 1, s.srcRGB = 0x308), XR_SLOT_QUADS, 4, XR_BLEND);
+  CASE("unknown equation", (s.blendOn = 1, rs.equationAlpha = 0x1234), XR_SLOT_QUADS, 4, XR_BLEND);
+  CASE("every GL factor the GPU has", (s.blendOn = 1, s.srcRGB = 0x306, s.dstRGB = 0x305, s.srcA = 0x301, s.dstA = 0x307, rs.equationRGB = 0x800b, rs.equationAlpha = 0x8008), XR_SLOT_QUADS, 4, XR_OK);
+  CASE("flat polygon by pointers", s.shade = 0x1d00, XR_SLOT_POINTERS, 4, XR_SLOT);
+  CASE("too few", (void)0, XR_SLOT_TRIANGLES, 2, XR_VERTICES);
+  CASE("strip of 2", (void)0, XR_SLOT_STRIP, 2, XR_VERTICES);
+  CASE("empty is fine", (void)0, XR_SLOT_TRIANGLES, 0, XR_OK);
+  CASE("offset out of range", (rs.offsetFill = 1, rs.offsetUnits = 16777216.0f), XR_SLOT_TRIANGLES, 3, XR_DEPTH_RANGE);
+  CASE("bad depth function", (s.depthTest = 1, rs.depthFunc = 0x208), XR_SLOT_TRIANGLES, 3, XR_DEPTH_RANGE);
+  {                                                       /* perspective: a vertex with w other than 1 */
+    In q = v[1];
+    q.w = 0.5f;
+    vertexBytes(bytes[1], &q);
+    CASE("perspective", (void)0, XR_SLOT_TRIANGLES, 3, XR_PERSPECTIVE);
+    vertexBytes(bytes[1], &v[1]);
+  }
+  /* Frames: no clear first; a clear after a drawing; a scissored clear; depth used without a depth clear; clears combined. */
+  plainState(&s, &rs);
+  xenos_raster_begin(&gRaster, 64, 64);
+  expect(xenos_raster_draw(&gRaster, XR_SLOT_TRIANGLES, p, 3, &s, &rs) == XR_NO_CLEAR && gRaster.refusedAt == 1, "no clear first", gRaster.reason, 0);
+  xenos_raster_begin(&gRaster, 64, 64);
+  expect(xenos_raster_end(&gRaster) == XR_NO_CLEAR, "nothing at all", gRaster.reason, 0);
+  xenos_raster_begin(&gRaster, 64, 64);
+  xenos_raster_clear(&gRaster, XR_CLEAR_COLOR, &s, &rs);
+  xenos_raster_draw(&gRaster, XR_SLOT_TRIANGLES, p, 3, &s, &rs);
+  expect(xenos_raster_clear(&gRaster, XR_CLEAR_COLOR, &s, &rs) == XR_CLEAR && gRaster.refusedAt == 3, "clear after a drawing", gRaster.reason, gRaster.refusedAt);
+  xenos_raster_begin(&gRaster, 64, 64);
+  s.scissorOn = 1; s.scissorX = 0; s.scissorY = 0; s.scissorW = 32; s.scissorH = 64;
+  expect(xenos_raster_clear(&gRaster, XR_CLEAR_COLOR, &s, &rs) == XR_CLEAR, "scissored clear", gRaster.reason, 0);
+  s.scissorW = 64;
+  xenos_raster_begin(&gRaster, 64, 64);
+  expect(xenos_raster_clear(&gRaster, XR_CLEAR_COLOR, &s, &rs) == XR_OK, "a scissor as large as the picture", gRaster.reason, 0);
+  s.scissorOn = 0;
+  xenos_raster_begin(&gRaster, 64, 64);
+  xenos_raster_clear(&gRaster, XR_CLEAR_COLOR, &s, &rs);
+  s.depthTest = 1;
+  expect(xenos_raster_draw(&gRaster, XR_SLOT_TRIANGLES, p, 3, &s, &rs) == XR_NO_CLEAR, "depth without a depth clear", gRaster.reason, 0);
+  xenos_raster_begin(&gRaster, 64, 64);
+  xenos_raster_clear(&gRaster, XR_CLEAR_COLOR, &s, &rs);
+  expect(xenos_raster_clear(&gRaster, XR_CLEAR_DEPTH, &s, &rs) == XR_OK && xenos_raster_draw(&gRaster, XR_SLOT_TRIANGLES, p, 3, &s, &rs) == XR_OK,
+         "colour, then depth, then a depth-tested drawing", gRaster.reason, 0);
+  rs.depthMask = 0;
+  xenos_raster_begin(&gRaster, 64, 64);
+  expect(xenos_raster_clear(&gRaster, XR_CLEAR_COLOR | XR_CLEAR_DEPTH, &s, &rs) == XR_CLEAR, "depth clear with the depth mask off", gRaster.reason, 0);
+  rs.depthMask = 1;
+  s.depthTest = 0;
+  xenos_raster_begin(&gRaster, 0, 64);
+  expect(xenos_raster_clear(&gRaster, XR_CLEAR_COLOR, &s, &rs) == XR_SIZE, "size 0", gRaster.reason, 0);
+  /* Batches: the same state continues one, a change begins another. */
+  xenos_raster_begin(&gRaster, 64, 64);
+  xenos_raster_clear(&gRaster, XR_CLEAR_COLOR, &s, &rs);
+  xenos_raster_draw(&gRaster, XR_SLOT_TRIANGLES, p, 3, &s, &rs);
+  xenos_raster_draw(&gRaster, XR_SLOT_QUADS, p, 4, &s, &rs);
+  s.blendOn = 1;
+  xenos_raster_draw(&gRaster, XR_SLOT_QUADS, p, 4, &s, &rs);
+  expect(gRaster.batches == 2 && gRaster.batch[0].count == 9 && gRaster.batch[1].count == 6 && gRaster.vertices == 15, "batches", gRaster.batches, gRaster.vertices);
+  /* Too many vertices. */
+  xenos_raster_begin(&gRaster, 64, 64);
+  s.blendOn = 0;
+  xenos_raster_clear(&gRaster, XR_CLEAR_COLOR, &s, &rs);
+  XenosRasterReason last = XR_OK;
+  for (uint32_t i = 0; i <= XR_MAX_VERTICES / 6 && last == XR_OK; i++) last = xenos_raster_draw(&gRaster, XR_SLOT_QUADS, p, 4, &s, &rs);
+  expect(last == XR_TOO_MANY, "too many vertices", last, gRaster.vertices);
+  /* Every reason has a name. */
+  for (int i = 0; i < XR_REASONS; i++) expect(strcmp(xenos_raster_name((XenosRasterReason)i), "?") != 0, "a name", (uint32_t)i, 0);
+#undef CASE
+}
+
+/* Flat shading and polygon offset of single drawings, against values worked out by hand. */
+static void handChecks(void) {
+  XenosGLDState s;
+  XenosGLDRaster rs;
+  uint8_t bytes[4][256];
+  const uint8_t *p[4] = {bytes[0], bytes[1], bytes[2], bytes[3]};
+  In v[4] = {{0, 0, 0.25f, 1, {1, 0, 0, 1}}, {64, 0, 0.5f, 1, {0, 1, 0, 1}}, {64, 32, 0.75f, 1, {0, 0, 1, 1}}, {0, 32, 0.5f, 1, {1, 1, 0, 1}}};
+  for (int i = 0; i < 4; i++) vertexBytes(bytes[i], &v[i]);
+  plainState(&s, &rs);
+  s.shade = 0x1d00;
+  xenos_raster_begin(&gRaster, 64, 64);
+  xenos_raster_clear(&gRaster, XR_CLEAR_COLOR, &s, &rs);
+  xenos_raster_draw(&gRaster, XR_SLOT_QUADS, p, 4, &s, &rs);         /* flat quad: the fourth vertex's colour (yellow) */
+  int yellow = gRaster.vertices == 6;
+  for (uint32_t i = 0; i < gRaster.vertices; i++) yellow = yellow && gRaster.vertex[i].color[0] == 1 && gRaster.vertex[i].color[1] == 1 && gRaster.vertex[i].color[2] == 0;
+  expect(yellow, "flat quad takes the fourth vertex", gRaster.vertices, 0);
+  xenos_raster_begin(&gRaster, 64, 64);
+  xenos_raster_clear(&gRaster, XR_CLEAR_COLOR, &s, &rs);
+  xenos_raster_draw(&gRaster, XR_SLOT_POLYGON, p, 4, &s, &rs);       /* flat polygon: the first vertex's colour (red) */
+  int red = gRaster.vertices == 6;
+  for (uint32_t i = 0; i < gRaster.vertices; i++) red = red && gRaster.vertex[i].color[0] == 1 && gRaster.vertex[i].color[1] == 0;
+  expect(red, "flat polygon takes the first vertex", gRaster.vertices, 0);
+  xenos_raster_begin(&gRaster, 64, 64);
+  xenos_raster_clear(&gRaster, XR_CLEAR_COLOR, &s, &rs);
+  xenos_raster_draw(&gRaster, XR_SLOT_TRIANGLES, p, 3, &s, &rs);     /* flat triangle: the third vertex (blue) */
+  expect(gRaster.vertex[0].color[2] == 1 && gRaster.vertex[1].color[2] == 1 && gRaster.vertex[0].color[0] == 0, "flat triangle takes the third vertex", 0, 0);
+  /* Offset: dz/dx = 0.25/64, dz/dy = 0.25/32 on the triangle (0,0), (64,0), (64,32); factor 2: + 2 * 0.25/32; units 4: + 4/2^24. */
+  s.shade = 0x1d01;
+  rs.offsetFill = 1; rs.offsetFactor = 2; rs.offsetUnits = 4;
+  xenos_raster_begin(&gRaster, 64, 64);
+  xenos_raster_clear(&gRaster, XR_CLEAR_COLOR, &s, &rs);
+  xenos_raster_draw(&gRaster, XR_SLOT_TRIANGLES, p, 3, &s, &rs);
+  const double o = 2 * 0.25 / 32 + 4.0 / 16777216.0;
+  expect(fabs(gRaster.vertex[0].z - (0.25 + o)) < 1e-7 && fabs(gRaster.vertex[2].z - (0.75 + o)) < 1e-7, "polygon offset", 0, 0);
+  /* Positions: y flipped into picture rows, on the 1/16 grid. */
+  expect(gRaster.vertex[0].y == 64 && gRaster.vertex[2].y == 32 && gRaster.vertex[1].x == 64, "picture coordinates", 0, 0);
+  v[0].x = 10.03f; v[0].y = 20.97f;
+  vertexBytes(bytes[0], &v[0]);
+  rs.offsetFill = 0;
+  xenos_raster_begin(&gRaster, 64, 64);
+  xenos_raster_clear(&gRaster, XR_CLEAR_COLOR, &s, &rs);
+  xenos_raster_draw(&gRaster, XR_SLOT_TRIANGLES, p, 3, &s, &rs);
+  expect(gRaster.vertex[0].x == 10.0f && gRaster.vertex[0].y == 43.0f, "the 1/16 grid", 0, 0);
+}
+
+int main(void) {
+  static const uint32_t sizes[][2] = {{64, 64}, {100, 90}, {160, 200}, {320, 240}, {333, 271}, {640, 480}};
+  gPictureOffset = kCommandOffset + kMaxWords * 4;
+  gPictureOffset = (gPictureOffset + 4095) / 4096 * 4096;
+  gMemoryWords = (gPictureOffset + 4 * 1920 * 1088) / 4;
+  gMemory = malloc(gMemoryWords * 4);
+  gEdram = malloc(XENOS_EDRAM_TILES * sizeof *gEdram);
+  refColor = malloc(1920 * 1088 * 4);
+  refDepth = malloc(1920 * 1088 * 4);
+  refUnsure = malloc(1920 * 1088);
+  reasons();
+  handChecks();
+  for (uint32_t i = 0; i < sizeof sizes / sizeof sizes[0]; i++)
+    for (uint32_t seed = 1; seed <= 60; seed++) {
+      const char *problem = frame(sizes[i][0], sizes[i][1], seed);
+      if (problem) printf("  %ux%u seed %u: %s\n", sizes[i][0], sizes[i][1], seed, problem);
+      expect(problem == NULL, "a frame", seed, i);
+    }
+  for (uint32_t seed = 1; seed <= 4; seed++) {                     /* the real sizes: with depth, two bands */
+    const char *problem = frame(1920, 1080, 1000 + seed);
+    if (problem) printf("  1920x1080 seed %u: %s\n", 1000 + seed, problem);
+    expect(problem == NULL, "a 1080p frame", seed, 0);
+  }
+  printf("frames %u (taken %u, with depth %u, in two bands or more %u), triangles %u, depth-tested drawings with an offset %u, pixels %u, "
+         "not compared (depth too close) %u\n", gFrames, gTaken, gDepthFrames, gBands2, gTriangles, gOffsets, gPixels, gUnsure);
+  expect(gOffsets >= 100, "enough offsets", gOffsets, 0);
+  expect(gUnsure * 1000 < gPixels, "few pixels too close to call", gUnsure, gPixels);
+  printf("test-raster: %s (%u checks, %u failures)\n", gFailures ? "FAIL" : "PASS", gChecks, gFailures);
+  return gFailures != 0;
+}
