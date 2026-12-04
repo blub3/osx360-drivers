@@ -53,9 +53,9 @@ The reference for a pixel is, in this order: (1) the model of the hardware's rul
 | Unscaled blended copy (straight, premultiplied) | Arithmetic in doubles, one rounding | ±1 | [V] step 2.5 |
 | Faded premultiplied copy | Arithmetic | ±2 | [V] 2026-12-01 |
 | Stretched nearest copy, not shrinking | Model of the sample position | 0 | [V] C2 |
-| Stretched linear copy, texture unit's filter | **Hardware model: 6-bit weights** | 0 against the model; and ±8 against GL's bilinear rule on synthetic scenes | Model [V] c2b; tolerance **proposed, owner decides in D-01** |
+| Stretched linear copy, texture unit's filter | **Hardware model: 6-bit weights** | 0 against the model; and ±8 against GL's bilinear rule on synthetic scenes | Model [V] c2b; tolerance **decided by the owner (D-01, 2026-12-04)** |
 | Shrinking copy | Hardware model, to be extended by measurement | 0 against the extended model | [V] that today's model is off by up to 0.11 texel |
-| Shader filter (off by default) | The shader's float arithmetic | ±1 | [V] c3b, c3c |
+| Shader filter (off; C3 stopped by the owner, D-03) | The shader's float arithmetic | ±1 | [V] c3b, c3c; no more runs |
 | Depth, stencil, scissor | Arithmetic | 0 | [V] step 2.2 |
 | Mip levels, trilinear, anisotropic | As the catalog tests state (±3 for bilinear magnification) | as stated | [V] step 2.2 |
 | Application OpenGL scenes | Apple's software renderer | Stated for each scene before its first run | G-03 |
@@ -126,7 +126,7 @@ Each scene is started over SSH where possible, at 1920 by 1080 and at 1280 by 72
 | 7 | Minimise and restore (genie) | AppleScript | Refusals | Completes; no stale picture |
 | 8 | Exposé, all windows | Key event | Refusals, frame times | Completes; correct end picture |
 | 9 | Dashboard in and out | Key event | Refusals | Completes; correct end picture |
-| 10 | Part-window update (the c3d case) | `window-check` | The update's area | Only that area changes; the frame stays |
+| 10 | Part-window update (the c3d case; recording `gpu-work/c3d`, update 71: the window moved 8 px, only its inside drawn) | `window-check`, `ws-scene` | The update's area | Only that area changes; the frame stays |
 | 11 | Cursor sweep | Scripted mouse | Readback around cursor | No trail in 1,000 moves |
 
 "Correct" means: the end picture, read back from the screen surface, matches check mode's picture of the same scene within section 4. Scenes with animation are judged on their end picture and on completing; their middle frames are judged by eye by the owner at milestone runs.

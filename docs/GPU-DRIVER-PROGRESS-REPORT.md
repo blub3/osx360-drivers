@@ -1,5 +1,19 @@
 # Xenos GPU driver: progress report
 
+## Waiting for the owner
+
+Kept current by the agent at the end of each session. Newest state: 2026-12-04, session start.
+
+**Needs a restart (with what is tested after it):** nothing yet.
+
+**Please look at the screen:** nothing yet.
+
+**Decisions taken alone:** none yet.
+
+**Questions only the owner can answer:** none.
+
+**To optimize later** (speed numbers missed; they hold no task open): none yet.
+
 State of the project on 2026-12-04, from `gpu/xenos-driver` at `5c7d777`. Evidence marks as in `GPU-DRIVER-TECHNICAL-AUDIT.md`, section 1. Every "verified" below is the project's own hardware result from the plan log; this report adds no new measurement.
 
 ## 1. State in brief
@@ -9,7 +23,7 @@ State of the project on 2026-12-04, from `gpu/xenos-driver` at `5c7d777`. Eviden
 - **The compositor draws on the GPU, correctly, but through a detour:** results are read back and written into Tiger's linear framebuffer, so the desktop is not faster than software. Only a small share of updates is shown by the GPU (28 of 1,104 in run h9, 72 in c3d).
 - **The way out has been demonstrated but not adopted:** the GPU has drawn live WindowServer frames straight to the screen in test runs (G4c to G4g).
 - **OpenGL for applications and boot integration have not started.**
-- **The last run (c3d) failed** on a scene step, for a reason outside the feature under test. A decision of the owner is open.
+- **The last run (c3d) failed** on a scene step, for a reason outside the feature under test. The owner stopped C3 and adopted direct composition (D-01 to D-03, 2026-12-04).
 
 ## 2. What was accomplished
 

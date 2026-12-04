@@ -113,7 +113,7 @@ flowchart LR
 
 #### D-01 Tolerance policy for composition
 
-- **Status:** READY (owner). **Complexity:** S. **Risk:** low. **Repository:** `osx360-drivers`. **Cost:** none.
+- **Status:** DONE (owner, 2026-12-04: as proposed). **Complexity:** S. **Risk:** low. **Repository:** `osx360-drivers`. **Cost:** none.
 - **Description:** Decide what "correct" means for each class of compositor operation.
 - **Reason:** The rule "±1 against `GLRendererFloat`" is the owner's, is written nowhere as policy, and made the hardware's 6-bit filter weights a blocker (audit 7.2).
 - **Prerequisites:** none.
@@ -126,7 +126,7 @@ flowchart LR
 
 #### D-02 Adopt direct composition
 
-- **Status:** READY (owner). **Complexity:** S. **Risk:** low. **Cost:** none.
+- **Status:** DONE (owner, 2026-12-04: yes). **Complexity:** S. **Risk:** low. **Cost:** none.
 - **Description:** Confirm that the compositor's target becomes a GPU surface shown without readback, and that the readback path becomes check mode.
 - **Reason:** Audit 7.1: the current live path cannot be faster than software.
 - **Prerequisites:** none.
@@ -139,7 +139,7 @@ flowchart LR
 
 #### D-03 Close C3 and the failed run c3d
 
-- **Status:** READY (owner). **Complexity:** S. **Risk:** low. **Cost:** none.
+- **Status:** DONE (owner, 2026-12-04: C3 stopped). **Complexity:** S. **Risk:** low. **Cost:** none.
 - **Description:** Choose what happens to the open decision of 2026-12-04 (investigate c3d offline, rerun, or stop C3).
 - **Reason:** c3d failed because WindowServer drew only the inside of a window in one update, not because of the filter. With D-01 as recommended the filter is not needed on the live path.
 - **Prerequisites:** D-01.
@@ -189,7 +189,7 @@ flowchart LR
 - **Validation:** Pictures equal to check mode's within the D-01 limits.
 - **Expected results:** [P] under 10 ms for a window move at 1080p without uploads; the check-mode figure for the same update is about 43 ms at the 95th percentile.
 - **Acceptance criteria:** Numbers for all three updates on both paths.
-- **Done when:** the result is in the log. If direct composition is **not** at least twice as fast, stop and review phase B before building it.
+- **Done when:** the result is in the log. ~~If direct composition is not at least twice as fast, stop and review phase B.~~ The owner cancelled this stop rule (2026-12-04): measure, record, continue.
 
 #### E-04 GPU interrupt
 
@@ -234,7 +234,7 @@ flowchart LR
 
 #### A-01 Freeze check mode
 
-- **Status:** BLOCKED on D-02, D-03. **Complexity:** S. **Risk:** low. **Cost:** R0.
+- **Status:** READY (D-02, D-03 done). **Complexity:** S. **Risk:** low. **Cost:** R0.
 - **Description:** Declare the readback path ("GPU alone" as of `5c7d777`) the reference, give it a name in the build (`check`), and tag the commit.
 - **Reason:** Phase B changes the live path; the referee must not move.
 - **Prerequisites:** D-02, D-03.
