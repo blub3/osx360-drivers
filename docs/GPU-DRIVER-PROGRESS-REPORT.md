@@ -10,10 +10,10 @@ Kept current by the agent at the end of each session. Newest state: 2026-12-04, 
 - After the restart, start XeLL and Tiger and tell me it is up. I run `BUILD=b02 tools/host/b01-run.sh load health dumps seed cursor short kill`, then B-03 again (`ws-g3.sh --g3d --direct 4400`, folder `b03-2`). Criteria in the plan log ("b02 prepared").
 - Why: b02 presents the desktop with point sampling. The old present blended in 1/64 of neighbouring pixels (invisible, up to 7 levels at edges), and the screen surface starts as a copy of that present, so B-03's pixel check could not pass. b02 also stops the register dump from reading two registers that set a read-error flag.
 
-**Please tell me** (from today's run):
+**Please look at the screen** (during the run after the next restart; each step is announced with `say`; nobody watched on the b01 boot):
 
-- Cursor test (the 8 s at about 09:49): was there a 64 x 64 square in the middle of the screen, moving left to right? Which colour was its top-left quarter (magenta or cyan)?
-- B-03 desktop use (about 10:05 to 10:10): did the desktop look and behave normally? Was the mouse pointer missing at times (expected while the GPU's surface is shown)?
+- Cursor test (8 s, right after the seed step): is there a 64 x 64 square in the middle of the screen, moving left to right? Which colour is its top-left quarter (magenta or cyan)?
+- B-03 desktop use (five minutes, announced): does the desktop look and behave normally? Is the mouse pointer missing at times (expected while the GPU's surface is shown)?
 
 **Decisions taken alone:**
 
@@ -26,7 +26,7 @@ Kept current by the agent at the end of each session. Newest state: 2026-12-04, 
 - B-03's first form: the CPU still draws every update into Tiger's framebuffer, and the GPU draws the same update into the shown surface; any update the GLD cannot draw makes it give the surface up until the next one.
 - B-01's form: the second scanout buffer is the screen surface, shown directly, single-buffered. Consequences: no mouse pointer while it is shown until B-02; tearing possible until B-09.
 
-**Questions only the owner can answer:** the two "please tell me" items above.
+**Questions only the owner can answer:** the two "please look" items above, at the next run.
 
 **To optimize later** (speed numbers missed; they hold no task open):
 
