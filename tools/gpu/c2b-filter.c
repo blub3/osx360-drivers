@@ -23,6 +23,16 @@
  *    the sample);
  *  - written down: where a ramp crosses half way (GL: at s = 1), the levels a ramp takes and the width of its steps, the
  *    side the GPU takes at exact texel edges with nearest filtering, the alpha byte (reported only).
+ *
+ * C3 part c3b: `--shader` before the mode draws the linear copies through the filter pixel shader (xenos_2d_shader_filter);
+ * the case files then start with "c3b" and the analysis judges them by c3b's criteria in docs/gpu-driver-plan.md:
+ *  - against GLRendererFloat: linear copies without blending at most 1 off, blended or faded ones 2, nearest as in c2b;
+ *  - against four models of the shader (libxenos's xenos_2d_filtered: the colour rounded, blended unrounded; and the colour cut,
+ *    and / or blended from the 8-bit colour): one of them within 1 of every linear pixel and equal to at least 99 % of them;
+ *  - for a case beyond its GL limit, the shift of the sample position (in 1/64 texel, s and t apart) that makes xenos_2d_filtered
+ *    fit the GPU best (as c2c found the nearest sample shifted when shrinking);
+ *  - for alpha-tested cases, the pixels left as the background by the GPU and not by GL, and the other way round (reported).
+ * A case number after DIR draws only that case (c3b's single drawing first).
  */
 #include "xenos_2d.h"
 #include <math.h>
@@ -45,6 +55,7 @@ typedef struct {
   uint32_t W, H, pattern, w, h;
   float s0, t0, ds, dt;          /* s, t at the rectangle's left and top edges; per pixel to the right and down */
   int linear, mode, fade, alphaTest;
+  int shader;                    /* c3b: linear copies through the filter shader */
 } Case;
 
 #define N_CASES 40
@@ -69,8 +80,9 @@ static void scaled(const char *name, double sx, double sy, double s0, double t0,
   add(name, 64, 48, P_PREMULTIPLIED, w, h, s0, t0, 1 / sx, 1 / sy, linear, XENOS_2D_REPLACE, 0, 0);
 }
 
-static void makeCases(void) {
+static void makeCases(int shader) {
   int linear;
+  unsigned i;
   caseCount = 0;
   for (linear = 1; linear >= 0; linear--) {
     add(linear ? "ramp-x linear" : "ramp-x nearest", 2, 1, P_RAMP_X, 1920, 2, 0, 0.5, 2.0 / 1920, 0, linear, XENOS_2D_REPLACE, 0, 0);
@@ -97,6 +109,12 @@ static void makeCases(void) {
   add("2 x 2 alpha-tested nearest", 64, 48, P_PREMULTIPLIED, 128, 96, 0.3, 0.3, 0.5, 0.5, 0, XENOS_2D_REPLACE, 0, 1);
   add("2 x 2 alpha-tested opaque linear", 64, 48, P_OPAQUE, 128, 96, 0.3, 0.3, 0.5, 0.5, 1, XENOS_2D_REPLACE, 0, 1);
   add("edges nearest (1/2 x 1/2 from 0)", 64, 48, P_OPAQUE, 32, 24, 0, 0, 2, 2, 0, XENOS_2D_REPLACE, 0, 0);
+  /* c3b: the menu bar as the desktop draws it (linear, alpha test GREATER 0, premultiplied blending), another alpha-tested
+     blended copy, and a copy shrinking by 2.75 (c2c's) */
+  add("menu bar alpha-tested blended linear", 16, 20, P_PREMULTIPLIED, 1920, 20, 0, 0, 16.0 / 1920, 1, 1, XENOS_2D_PREMULTIPLIED, 0, 1);
+  add("3 x 3 alpha-tested blended linear", 64, 48, P_PREMULTIPLIED, 192, 144, 1.1, 2.3, 1 / 3.0, 1 / 3.0, 1, XENOS_2D_PREMULTIPLIED, 0, 1);
+  scaled("1/2.75 x 1/2 linear", 1 / 2.75, 0.5, 0.27, 0.6, 1);
+  for (i = 0; i < caseCount; i++) cases[i].shader = shader;
 }
 
 static uint32_t seed32;
@@ -134,14 +152,48 @@ static void makeOp(const Case *c, Xenos2DOp *op) {
   op->src.height = c->H;
 }
 
-/* The model of c2a (xenos_2d_sample, then the 2D path's own blending). */
+/* The model of c2a (xenos_2d_sample, then the 2D path's own blending); c3b's linear copies: the filter shader's
+   (xenos_2d_filtered). */
 static void model(const Case *c, const uint32_t *src, const uint32_t *before, uint32_t *out) {
   Xenos2DOp op;
   uint32_t x, y;
   makeOp(c, &op);
   for (y = 0; y < c->h; y++)
     for (x = 0; x < c->w; x++)
-      out[y * c->w + x] = xenos_2d_reference(&op, xenos_2d_sample(&op, src, c->W, x, y), before[y * c->w + x]);
+      out[y * c->w + x] = c->shader && c->linear ? xenos_2d_filtered(&op, src, c->W, x, y, before[y * c->w + x])
+                                                 : xenos_2d_reference(&op, xenos_2d_sample(&op, src, c->W, x, y), before[y * c->w + x]);
+}
+
+/* c3b: the shader models. variant bit 0: the colour cut to 8 bits instead of rounded; bit 1: blended from the 8-bit colour (the
+   2D path's integer blending) instead of unrounded. (shiftS, shiftT): the sample position moved, in texels. Variant 0 without a
+   shift is xenos_2d_filtered. */
+static uint32_t shaderPixel(const Case *c, const uint32_t *src, uint32_t x, uint32_t y, uint32_t before, unsigned variant,
+                            double shiftS, double shiftT) {
+  const float s = (float)((double)c->s0 + ((double)x + 0.5) * (double)c->ds + shiftS);
+  const float t = (float)((double)c->t0 + ((double)y + 0.5) * (double)c->dt + shiftT);
+  float ch[4];
+  uint32_t out = 0, k;
+  xenos_2d_filter_texels(src, c->W, c->W, c->H, s, t, ch);
+  if (c->fade)
+    for (k = 0; k < 4; k++) {
+      volatile float p = ch[k] * ((float)(255 - c->fade) / 255.0f);
+      ch[k] = p;
+    }
+  if (c->alphaTest && !(ch[3] > 0)) return before;
+  for (k = 0; k < 4; k++) {
+    double v = (double)ch[k] * 255;
+    if (!(variant & 2) && c->mode != XENOS_2D_REPLACE) v += (255 - (double)ch[3] * 255) * (before >> (8 * k) & 255) / 255;
+    v = v < 0 ? 0 : v > 255 ? 255 : v;
+    out |= (uint32_t)(variant & 1 ? floor(v) : floor(v + 0.5)) << (8 * k);
+  }
+  if (variant & 2) {
+    Xenos2DOp op;
+    makeOp(c, &op);
+    op.fade = 0;
+    op.alphaTest = 0;
+    out = xenos_2d_reference(&op, out, before);
+  }
+  return out;
 }
 
 /* ---- files: a text line, then source, background, GPU, GL and model pictures as big-endian words ---- */
@@ -173,7 +225,7 @@ static int writeCase(const char *dir, unsigned index, const Case *c, const uint3
   snprintf(path, sizeof path, "%s/case%02u.bin", dir, index);
   f = fopen(path, "wb");
   if (!f) { fprintf(stderr, "cannot write %s\n", path); return 0; }
-  fprintf(f, "c2b 1 %u %u %u %u %u %a %a %a %a %d %d %d %d %s\n", c->W, c->H, c->pattern, c->w, c->h, (double)c->s0, (double)c->t0,
+  fprintf(f, "%s 1 %u %u %u %u %u %a %a %a %a %d %d %d %d %s\n", c->shader ? "c3b" : "c2b", c->W, c->H, c->pattern, c->w, c->h, (double)c->s0, (double)c->t0,
           (double)c->ds, (double)c->dt, c->linear, c->mode, c->fade, c->alphaTest, c->name);
   ok = putWords(f, src, c->W * c->H) && putWords(f, before, c->w * c->h) && putWords(f, gpu, c->w * c->h) && putWords(f, gl, c->w * c->h) &&
        putWords(f, mine, c->w * c->h);
@@ -182,7 +234,7 @@ static int writeCase(const char *dir, unsigned index, const Case *c, const uint3
 
 static char nameBuffer[N_CASES][64];
 static int readCase(const char *dir, unsigned index, Case *c, uint32_t *src, uint32_t *before, uint32_t *gpu, uint32_t *gl, uint32_t *mine) {
-  char path[512], line[256], *p;
+  char path[512], line[256], tag[4], *p;
   double s0, t0, ds, dt;
   int used = 0;
   FILE *f;
@@ -190,11 +242,13 @@ static int readCase(const char *dir, unsigned index, Case *c, uint32_t *src, uin
   f = fopen(path, "rb");
   if (!f) return 0;
   if (!fgets(line, sizeof line, f) ||
-      sscanf(line, "c2b 1 %u %u %u %u %u %la %la %la %la %d %d %d %d %n", &c->W, &c->H, &c->pattern, &c->w, &c->h, &s0, &t0, &ds, &dt,
-             &c->linear, &c->mode, &c->fade, &c->alphaTest, &used) != 13 || c->W * c->H > MAX_SRC || c->w > MAX_W || c->h > MAX_H) {
+      sscanf(line, "%3s 1 %u %u %u %u %u %la %la %la %la %d %d %d %d %n", tag, &c->W, &c->H, &c->pattern, &c->w, &c->h, &s0, &t0, &ds, &dt,
+             &c->linear, &c->mode, &c->fade, &c->alphaTest, &used) != 14 || (strcmp(tag, "c2b") && strcmp(tag, "c3b")) ||
+      c->W * c->H > MAX_SRC || c->w > MAX_W || c->h > MAX_H) {
     fclose(f); fprintf(stderr, "%s: not a c2b case\n", path); return -1;
   }
   c->s0 = (float)s0; c->t0 = (float)t0; c->ds = (float)ds; c->dt = (float)dt;
+  c->shader = !strcmp(tag, "c3b");
   p = line + used;
   p[strcspn(p, "\n")] = 0;
   snprintf(nameBuffer[index], sizeof nameBuffer[index], "%s", p);
@@ -320,10 +374,10 @@ static unsigned rgbDifference(uint32_t a, uint32_t b) {
   return worst;
 }
 
-/* The pixel the GPU gave is one of the five. */
-static int oneOf(uint32_t hw, const uint32_t out[5]) {
+/* The pixel the GPU gave is one of the five (within tolerance). */
+static int oneOf(uint32_t hw, const uint32_t out[5], unsigned tolerance) {
   unsigned k;
-  for (k = 0; k < 5; k++) if (rgbDifference(hw, out[k]) == 0) return 1;
+  for (k = 0; k < 5; k++) if (rgbDifference(hw, out[k]) <= tolerance) return 1;
   return 0;
 }
 
@@ -337,18 +391,39 @@ typedef struct {
   unsigned long linearPixels, nearestPixels, glCompared, glBeyond, glLeftOut, modelWrong, nearestWrong, nearestLeftOut, alphaDiffers;
   unsigned long filterWrong[200], filterLeftOut[200];
   unsigned glWorst, edge[5], edgeTotal, cases;    /* edge: right/below, left/below, right/above, left/above, neither */
+  unsigned shaderCases;                            /* c3b */
+  unsigned long shaderPixels, shaderExact[4], shaderBeyond1[4], keptOnlyGPU, keptOnlyGL;
 } Totals;
+static int bestShift[N_CASES][2];
+static int shaderMatch = 4;                        /* c3b: after analyse(), the first shader model that matches (4: none) */                  /* c3b: per case beyond GL, the best shift of s and t in 1/64 texel (else 0) */
 
 /* The limit against GLRendererFloat (red, green and blue) of a case. */
 static unsigned glLimit(const Case *c) {
   if (c->fade && c->mode != XENOS_2D_REPLACE) return 2;
+  if (c->shader && c->linear && c->mode != XENOS_2D_REPLACE) return 2;     /* c3b: a blended scaled layer */
   if (!c->linear && c->mode == XENOS_2D_REPLACE) return 0;
   return 1;
 }
 
 static int isEdgeCase(const Case *c) { return strncmp(c->name, "edges", 5) == 0; }
 
-static void analyseCase(const Case *c, Totals *t, int verbose) {
+/* c3b: the shift of s (axis 0) or t (axis 1) in 1/64 texel, -32 to 32, under which xenos_2d_filtered gives most of the case's
+   pixels exactly. */
+static int fitShift(const Case *c, int axis) {
+  int k, best = 0;
+  unsigned long bestCount = 0;
+  for (k = -32; k <= 32; k++) {
+    unsigned long count = 0;
+    uint32_t x, y;
+    for (y = 0; y < c->h; y++)
+      for (x = 0; x < c->w; x++)
+        count += rgbDifference(gpu_[y * c->w + x], shaderPixel(c, src_, x, y, before_[y * c->w + x], 0, axis ? 0 : k / 64.0, axis ? k / 64.0 : 0)) == 0;
+    if (count > bestCount || (count == bestCount && abs(k) < abs(best))) { bestCount = count; best = k; }
+  }
+  return best;
+}
+
+static void analyseCase(unsigned index, const Case *c, Totals *t, int verbose) {
   Xenos2DOp op;
   uint32_t x, y, k;
   unsigned long wrong = 0, beyond = 0, compared = 0, leftOut = 0, modelWrong = 0;
@@ -374,6 +449,20 @@ static void analyseCase(const Case *c, Totals *t, int verbose) {
       d = rgbDifference(hw, mine_[i]);
       if (d) modelWrong++;
       if (d > worstModel) worstModel = d;
+      if (c->shader && c->linear) {      /* c3b: the shader models */
+        unsigned v;
+        t->shaderPixels++;
+        for (v = 0; v < 4; v++) {
+          const unsigned e = rgbDifference(hw, shaderPixel(c, src_, x, y, before_[i], v, 0, 0));
+          t->shaderExact[v] += e == 0;
+          t->shaderBeyond1[v] += e > 1;
+        }
+        if (c->alphaTest) {
+          t->keptOnlyGPU += hw == before_[i] && gl_[i] != before_[i];
+          t->keptOnlyGL += hw != before_[i] && gl_[i] == before_[i];
+        }
+        continue;
+      }
       if (isEdgeCase(c)) {               /* exact texel edges: which texel the GPU took (floor(s) or the one before; t the same) */
         unsigned side;
         t->edgeTotal++;
@@ -388,21 +477,32 @@ static void analyseCase(const Case *c, Totals *t, int verbose) {
         uint32_t out[5];
         t->nearestPixels++;
         if (pixels(NULL, &op, src_, c->W, c->H, s, tt, before_[i], out)) t->nearestLeftOut++;
-        if (!oneOf(hw, out)) { t->nearestWrong++; wrong++; }
+        /* c3b: a blended nearest copy within 1 (c2b found the blend's rounding 1 off c2a's model; the texel was right) */
+        if (!oneOf(hw, out, c->shader && c->mode != XENOS_2D_REPLACE ? 1u : 0u)) { t->nearestWrong++; wrong++; }
         continue;
       }
       t->linearPixels++;
       for (k = 0; k < filterCount; k++) {
         uint32_t out[5];
         if (pixels(&filters[k], &op, src_, c->W, c->H, s, tt, before_[i], out)) t->filterLeftOut[k]++;
-        if (!oneOf(hw, out)) t->filterWrong[k]++;
+        if (!oneOf(hw, out, 0)) t->filterWrong[k]++;
       }
     }
   t->modelWrong += modelWrong;
   if (worst > t->glWorst) t->glWorst = worst;
+  bestShift[index][0] = bestShift[index][1] = 0;
+  if (c->shader && c->linear) {
+    t->shaderCases++;
+    if (beyond) {
+      bestShift[index][0] = fitShift(c, 0);
+      bestShift[index][1] = fitShift(c, 1);
+      if (verbose) printf("  %-34s beyond GL: xenos_2d_filtered fits best with s shifted by %d/64 texel, t by %d/64\n", c->name,
+                          bestShift[index][0], bestShift[index][1]);
+    }
+  }
   if (verbose)
-    printf("  %-34s %4u x %-4u against GL: worst %u (limit %u), %lu beyond, %lu left out; c2a's model: %lu pixels differ (worst %u)%s\n",
-           c->name, c->w, c->h, worst, glLimit(c), beyond, leftOut, modelWrong, worstModel,
+    printf("  %-34s %4u x %-4u against GL: worst %u (limit %u), %lu beyond, %lu left out; %s: %lu pixels differ (worst %u)%s\n",
+           c->name, c->w, c->h, worst, glLimit(c), beyond, leftOut, c->shader && c->linear ? "xenos_2d_filtered" : "c2a's model", modelWrong, worstModel,
            !c->linear && !isEdgeCase(c) ? (wrong ? ", nearest texel WRONG" : ", nearest texel right") : "");
 }
 
@@ -441,18 +541,41 @@ static int analyse(const char *dir, int quiet) {
   for (i = 0; i < N_CASES; i++) {
     Case c;
     r = readCase(dir, i, &c, src_, before_, gpu_, gl_, mine_);
-    if (r == 0) break;
+    if (r == 0) continue;                  /* c3b's single drawing: one case only */
     if (r < 0) return 2;
-    analyseCase(&c, &t, !quiet);
+    analyseCase(i, &c, &t, !quiet);
   }
   if (!t.cases) { fprintf(stderr, "no cases in %s\n", dir); return 2; }
   if (!quiet) {
     printf("ramps:\n");
     for (i = 0; i < N_CASES; i++) {
       Case c;
-      if (readCase(dir, i, &c, src_, before_, gpu_, gl_, mine_) != 1) break;
+      if (readCase(dir, i, &c, src_, before_, gpu_, gl_, mine_) != 1) continue;
       if (c.linear && (c.pattern == P_RAMP_X || c.pattern == P_RAMP_Y)) ramp(&c);
     }
+  }
+  if (t.shaderCases) {                       /* c3b */
+    static const char *names[4] = { "colour rounded, blended unrounded (xenos_2d_filtered)", "colour cut, blended unrounded",
+                                     "colour rounded, blended from 8 bits", "colour cut, blended from 8 bits" };
+    unsigned v, match = 4;
+    for (v = 0; v < 4 && match == 4; v++)
+      if (t.shaderPixels && t.shaderBeyond1[v] == 0 && t.shaderExact[v] * 100 >= t.shaderPixels * 99) match = v;
+    if (!quiet) {
+      printf("shader models against the GPU's %lu linear pixels (within 1 everywhere and exact in at least 99 %% wanted):\n", t.shaderPixels);
+      for (v = 0; v < 4; v++)
+        printf("  %-56s %lu exact (%.3f %%), %lu more than 1 off%s\n", names[v], t.shaderExact[v],
+               t.shaderPixels ? 100.0 * t.shaderExact[v] / t.shaderPixels : 0.0, t.shaderBeyond1[v], v == match ? "  MATCHES" : "");
+      printf("alpha-tested: %lu pixels left as the background by the GPU and not by GL, %lu the other way round (reported only)\n",
+             t.keptOnlyGPU, t.keptOnlyGL);
+      printf("nearest: %lu pixels, %lu wrong, %lu ambiguous (another texel within 1/65536)\n", t.nearestPixels, t.nearestWrong, t.nearestLeftOut);
+      printf("against GLRendererFloat (red, green, blue): %lu compared, %lu beyond their limit, worst %u, %lu nearest samples within 1/64 of an edge left out\n",
+             t.glCompared, t.glBeyond, t.glWorst, t.glLeftOut);
+      printf("the alpha byte differs from GL in %lu pixels (reported only)\n", t.alphaDiffers);
+      printf("verdict (c3b): GL %s; a shader model %s; nearest %s: %s\n", t.glBeyond ? "BEYOND" : "within", match < 4 ? "matches" : "does NOT match",
+             t.nearestWrong ? "WRONG" : "right", !t.glBeyond && match < 4 && !t.nearestWrong ? "AS EXPECTED" : "NOT AS EXPECTED");
+    }
+    shaderMatch = (int)match;
+    return (t.glBeyond ? 1 : 0) | (match < 4 ? 0 : 2) | (t.nearestWrong ? 4 : 0);
   }
   if (!quiet) printf("filter models giving the GPU's linear pixels exactly (%lu linear pixels):\n", t.linearPixels);
   for (k = 0; k < filterCount; k++) {
@@ -597,14 +720,15 @@ static int gpuDraw(const Case *c, const uint32_t *src, const uint32_t *before, u
 /* ---- the runs ---- */
 
 #ifndef C2B_HOST
-static int run(const char *dir, int useGpu) {
+static int run(const char *dir, int useGpu, int shader, int only) {
   CGLContextObj gl = floatContext();
   uint32_t lost = 0, frames = 0, completed = 0, heap = 0, freeBefore = 0, allocationsBefore = 0, largest = 0, available = 0, allocations = 0;
   unsigned i, glErrors = 0, failed = 0;
   int result = 1;
   if (!gl) { fprintf(stderr, "no GLRendererFloat context\n"); return 1; }
-  makeCases();
+  makeCases(shader);
   xenos_2d_allow_fade = 1;
+  xenos_2d_shader_filter = shader;
   if (useGpu) {
     Xenos2DSurface big;
     if (xenos_open(&client) != KERN_SUCCESS) { fprintf(stderr, "could not open XenosGPU\n"); return 1; }
@@ -622,6 +746,7 @@ static int run(const char *dir, int useGpu) {
   }
   for (i = 0; i < caseCount; i++) {
     const Case *c = &cases[i];
+    if (only >= 0 && i != (unsigned)only) continue;
     makePictures(i, c, src_, before_);
     model(c, src_, before_, mine_);
     if (!glDraw(gl, c, src_, before_, gl_)) { glErrors++; fprintf(stderr, "%s: GL error\n", c->name); }
@@ -632,14 +757,15 @@ static int run(const char *dir, int useGpu) {
     }
     if (!writeCase(dir, i, c, src_, before_, gpu_, gl_, mine_)) { failed = 1; break; }
     {
-      uint32_t k, worstGL = 0, differ = 0;
+      uint32_t k, worstGL = 0, differ = 0, worstModel = 0;
       for (k = 0; k < c->w * c->h; k++) {
-        const unsigned d = rgbDifference(gpu_[k], gl_[k]);
+        const unsigned d = rgbDifference(gpu_[k], gl_[k]), e = rgbDifference(gpu_[k], mine_[k]);
         if (d > worstGL) worstGL = d;
-        differ += rgbDifference(gpu_[k], mine_[k]) != 0;
+        if (e > worstModel) worstModel = e;
+        differ += e != 0;
       }
-      printf("%2u %-34s %4u x %-4u %s against GL worst %u; against the model %u pixels differ\n", i, c->name, c->w, c->h,
-             useGpu ? "GPU" : "model", worstGL, differ);
+      printf("%2u %-34s %4u x %-4u %s against GL worst %u (limit %u); against the model %u pixels differ, worst %u\n", i, c->name, c->w, c->h,
+             useGpu ? "GPU" : "model", worstGL, glLimit(c), differ, worstModel);
     }
   }
   CGLSetCurrentContext(NULL);
@@ -655,7 +781,8 @@ static int run(const char *dir, int useGpu) {
     xenos_close(&client);
   }
   if (!failed && !glErrors) result = 0;
-  printf("c2b-filter %s: %u cases written to %s, GL errors %u%s\n", useGpu ? "--gpu" : "--selftest", i, dir, glErrors, failed ? ", STOPPED" : "");
+  printf("c2b-filter %s%s: %u cases written to %s, GL errors %u%s\n", shader ? "--shader " : "", useGpu ? "--gpu" : "--selftest",
+         only >= 0 ? (failed ? 0u : 1u) : i, dir, glErrors, failed ? ", STOPPED" : "");
   return result;
 }
 #endif
@@ -668,7 +795,7 @@ static int analyseSelftest(const char *dir) {
   char command[128];
   snprintf(command, sizeof command, "rm -rf %s && mkdir -p %s", dir, dir);
   if (system(command)) return 1;
-  makeCases();
+  makeCases(0);
   makeFilters();
   for (int round = 0; round < 6; round++) {
     const Filter *truth = round == 1 ? &cut8 : round == 5 ? &unrounded : &exact;
@@ -714,17 +841,87 @@ static int analyseSelftest(const char *dir) {
   return failures != 0;
 }
 
+/* c3b: the analysis on made-up pictures from the shader models: a GPU that computes as xenos_2d_filtered passes and its model is
+   found (and the variant equals xenos_2d_filtered on every pixel); one that cuts the colour is found as such; one whose samples
+   lie 8/64 texel further along s goes beyond GL and the shift is found; one linear pixel 2 off is seen. */
+static int shaderSelftest(const char *dir) {
+  unsigned i, failures = 0, notSame = 0;
+  char command[128];
+  snprintf(command, sizeof command, "rm -rf %s && mkdir -p %s", dir, dir);
+  if (system(command)) return 1;
+  makeCases(1);
+  for (int round = 0; round < 5; round++) {
+    int r;
+    for (i = 0; i < N_CASES; i++) {                   /* remove the previous round's files */
+      char path[512];
+      snprintf(path, sizeof path, "%s/case%02u.bin", dir, i);
+      remove(path);
+    }
+    for (i = 0; i < caseCount; i++) {
+      const Case *c = &cases[i];
+      Xenos2DOp op;
+      uint32_t x, y;
+      makePictures(i, c, src_, before_);
+      makeOp(c, &op);
+      model(c, src_, before_, mine_);
+      {                                               /* GL: c2a's model (the 8-bit sample blended), as in the other self-test */
+        Case old = *c;
+        old.shader = 0;
+        model(&old, src_, before_, gl_);
+      }
+      for (y = 0; y < c->h; y++)
+        for (x = 0; x < c->w; x++) {
+          const uint32_t k = y * c->w + x;
+          if (!c->linear) {                           /* round 0: blended nearest pixels 1 off in red here and there (allowed) */
+            gpu_[k] = mine_[k];
+            if (round == 0 && c->mode != XENOS_2D_REPLACE && k % 7 == 0) gpu_[k] ^= 0x00010000u;   /* red one up or down */
+            continue;
+          }
+          gpu_[k] = shaderPixel(c, src_, x, y, before_[k], round == 1 ? 1u : 0u, round == 2 ? 8 / 64.0 : 0, 0);
+          if (round == 0) notSame += gpu_[k] != mine_[k];
+        }
+      if (round == 3 && i == 5) gpu_[40] ^= 0x00020000u;            /* "1:1 at fractions linear": one pixel 2 off in red */
+      if (round == 4 && i == 20) gpu_[40] ^= 0x00010000u;           /* "1:1 at fractions nearest": one pixel 1 off */
+      if (!writeCase(dir, i, c, src_, before_, gpu_, gl_, mine_)) return 1;
+    }
+    r = analyse(dir, 1);
+    if ((round == 0 && (r != 0 || shaderMatch != 0)) || (round == 1 && (r != 0 || shaderMatch != 1)) ||
+        (round == 2 && (!(r & 1) || bestShift[7][0] != 8 || bestShift[7][1] != 0)) || (round == 3 && !(r & 2)) ||
+        (round == 4 && !(r & 4))) {
+      failures++;
+      printf("FAIL shader self-test round %d: %d, model %d, shift of case 7 %d %d\n", round, r, shaderMatch, bestShift[7][0], bestShift[7][1]);
+    }
+  }
+  if (notSame) { failures++; printf("FAIL shader self-test: variant 0 differs from xenos_2d_filtered in %u pixels\n", notSame); }
+  snprintf(command, sizeof command, "rm -rf %s", dir);
+  if (system(command)) printf("could not remove %s\n", dir);
+  printf("c2b-filter shader selftest %s (a GPU computing as xenos_2d_filtered passes, one cutting the colour is found as such, one"
+         " sampling 8/64 texel further along s is caught and its shift found, one linear pixel 2 off caught; blended nearest pixels 1 off allowed, an unblended one 1 off caught)\n", failures ? "FAIL" : "PASS");
+  return failures != 0;
+}
+
 int main(int argc, char **argv) {
+  int shader = 0;
   setvbuf(stdout, NULL, _IOLBF, 0);
-  if ((argc == 2 || argc == 3) && !strcmp(argv[1], "--analyse-selftest")) return analyseSelftest(argc == 3 ? argv[2] : "/tmp/c2b-selftest");
+  if ((argc == 2 || argc == 3) && !strcmp(argv[1], "--analyse-selftest")) {
+    const char *dir = argc == 3 ? argv[2] : "/tmp/c2b-selftest";
+    const int r = analyseSelftest(dir);
+    return r | shaderSelftest(dir);
+  }
   if (argc == 3 && !strcmp(argv[1], "--analyse")) return analyse(argv[2], 0);
+  if (argc > 1 && !strcmp(argv[1], "--shader")) { shader = 1; argc--; argv++; }
 #ifndef C2B_HOST
-  if (argc == 3 && !strcmp(argv[1], "--selftest")) return run(argv[2], 0);
-  if (argc == 3 && !strcmp(argv[1], "--gpu")) return run(argv[2], 1);
+  if ((argc == 3 || argc == 4) && (!strcmp(argv[1], "--selftest") || !strcmp(argv[1], "--gpu"))) {
+    const int only = argc == 4 ? atoi(argv[3]) : -1;
+    makeCases(shader);
+    if (argc == 4 && (only < 0 || (unsigned)only >= caseCount)) { fprintf(stderr, "no case %s\n", argv[3]); return 2; }
+    return run(argv[2], !strcmp(argv[1], "--gpu"), shader, only);
+  }
 #endif
+  (void)shader;
   fprintf(stderr, "usage: c2b-filter --analyse DIR | --analyse-selftest [DIR]"
 #ifndef C2B_HOST
-          " | --selftest DIR | --gpu DIR"
+          " | [--shader] --selftest DIR [CASE] | [--shader] --gpu DIR [CASE]"
 #endif
           "\n");
   return 2;
