@@ -52,7 +52,7 @@ def parse(text):
     return int(head[2]), head[4], sorted(entries)
 
 MODES = {'refuse': 0, 'check': 1, 'show': 2, 'direct': 3}
-DIRECT_CHECK = r'^display: direct check: (\d+) pixels differ, (\d+) by more than 2, worst (\d+), box \((\d+), (\d+)\) (\d+) x (\d+)$'
+DIRECT_CHECK = r'^display: direct check: (\d+) pixels differ, (\d+) by more than 2, worst (\d+), box \((\d+), (\d+)\) (\d+) x (\d+)(?:; over 2 in \((\d+), (\d+)\) (\d+) x (\d+))?$'
 POINTER_BOX = 64
 BOUNDED_UPDATES = 20
 BOUNDED_PIXELS = 32768
@@ -226,10 +226,15 @@ def facts(mode, gld_texts, display_text, require_comparison=False, g3c=False, g3
             fact('direct: screen surface attached %d times, given up %d times, attach failures %d' % (attached, given, failed),
                  attached > 0 and failed == 0 and given <= attached)
             fact('direct: %d updates drawn by the GPU' % gpu_shown, gpu_shown > 0)
-            checks = [tuple(map(int, row)) for row in re.findall(DIRECT_CHECK, display_text, re.M)]
+            # (over0, over2, worst, box of all differing pixels, and from b07-4 on the box of those over 2 alone, else None)
+            checks = [tuple(map(int, row[:7])) + ((tuple(map(int, row[7:])),) if row[7] else (None,))
+                      for row in re.findall(DIRECT_CHECK, display_text, re.M)]
             unread = len(re.findall(r'^display: direct check: read back failed', display_text, re.M))
             missed = len(re.findall(r'^display: direct check: not possible', display_text, re.M))
-            bad = [c for c in checks if c[1] and (c[5] > POINTER_BOX or c[6] > POINTER_BOX)]
+            # the criterion: pixels over 2 only inside one 64 x 64 box; judged on their own box where the log has it (b07-4 on),
+            # else on the box of all differing pixels (stricter: it also holds those off by 1 or 2)
+            over2box = lambda c: c[7] if c[7] is not None else c[3:7]
+            bad = [c for c in checks if c[1] and (over2box(c)[2] > POINTER_BOX or over2box(c)[3] > POINTER_BOX)]
             stale = [(bool(f), int(n), int(o), int(w)) for f, n, o, w in re.findall(STALE_CHECK, display_text, re.M)]
             fact('direct checks: %d read back (%d not possible while detached, %d failed); pixels differing: %s; by more than 2: %s; worst %d'
                  % (len(checks), missed, unread, [c[0] for c in checks], [c[1] for c in checks], max((c[2] for c in checks), default=0)),
@@ -257,7 +262,8 @@ def facts(mode, gld_texts, display_text, require_comparison=False, g3c=False, g3
                                                   '%s refused (%s busy, last 0x%s)%s' % h if h else 'no such line'),
                      h and h[5] == '0' and not h[10])
             fact('direct checks: differences over 2 only inside a %d x %d box (the pointer): %s' % (POINTER_BOX, POINTER_BOX,
-                 ', '.join('(%d, %d) %d x %d' % c[3:] for c in checks if c[1]) or 'none'), not bad)
+                 ', '.join(('(%d, %d) %d x %d' % over2box(c)) + ('' if c[7] is not None else ' (all differing pixels: no over-2 box in this log)')
+                           for c in checks if c[1]) or 'none'), not bad)
             fact('no comparison lines in direct mode', not comparisons)
         elif lazy_cap is not None:
             gpu_times = {int(k): (float(ms), int(px), bool(up), bool(c)) for k, ms, px, c, up in re.findall(
@@ -510,6 +516,11 @@ def selftest():
         ('the pointer box', desktop_gld, direct + pointer, True),
         ('differences over 2 in a big box', desktop_gld, direct + pointer.replace('20 x 20', '400 x 20'), False),
         ('differences of 1 or 2 anywhere', desktop_gld, direct + pointer.replace('280 by', '0 by').replace('20 x 20', '1920 x 1080'), True),
+        ('b07-4 form: over 2 in the pointer box, 1 or 2 across the screen', desktop_gld,
+         direct + pointer.replace('20 x 20\n', '1920 x 1080; over 2 in (1900, 1060) 20 x 20\n'), True),
+        ('b07-4 form: over 2 in a big box', desktop_gld, direct + pointer.replace('20 x 20\n', '1920 x 1080; over 2 in (575, 765) 201 x 239\n'), False),
+        ('b07-4 form: nothing over 2', desktop_gld,
+         direct + pointer.replace('280 by', '0 by').replace('20 x 20\n', '1920 x 1080; over 2 in (0, 0) 0 x 0\n'), True),
         ('no check', desktop_gld, re.sub(r'^display: direct check: .*\n', '', direct, flags=re.M), False),
         ('a read back failed', desktop_gld, direct + 'display: direct check: read back failed (1)\n', False),
         ('a check while detached', desktop_gld, direct + 'display: direct check: not possible (attached 0)\n', True),

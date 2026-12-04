@@ -333,13 +333,15 @@ static int directHook(void *c, int operation, const XenosDisplayLayer *layers, u
 /* B-03's check (the referee in direct mode): when the file XENOS_DIRECT_CHECK exists after an update, the whole screen surface
    is read back and compared with Tiger's framebuffer, which holds the CPU pictures; the file is removed. Logged: pixels that
    differ (RGB) by more than 0 and by more than 2, the worst difference and the box around the differing pixels (the
-   software cursor is only in the framebuffer). */
+   software cursor is only in the framebuffer); from b07-4 on also the box around those off by more than 2 alone (b07-4's
+   box held 1,127 pixels off by 1 or 2, which D-01 allows anywhere, so it could not say where the 194 over 2 lay). */
 #ifndef XENOS_DIRECT_CHECK
 #define XENOS_DIRECT_CHECK "/var/tmp/xenos-direct-check"
 #endif
 static void directCheck(void) {
   const XenosScreen *screen = screenHook(NULL);
   uint32_t *surface, x, y, over0 = 0, over2 = 0, worst = 0, left = 0xffffffffu, top = 0xffffffffu, right = 0, bottom = 0;
+  uint32_t left2 = 0xffffffffu, top2 = 0xffffffffu, right2 = 0, bottom2 = 0;
   int r;
   if (display.lastCheckDone) {          /* b06: the lazy check asked for below ran with this update */
     SAY("display: direct check (stale framebuffer: the update's CPU picture against the surface): %s%u pixels differ, %u by more than 2, worst %u\n",
@@ -377,15 +379,23 @@ static void directCheck(void) {
       }
       if (d == 0) continue;
       over0++;
-      if (d > 2) over2++;
+      if (d > 2) {
+        over2++;
+        if (x < left2) left2 = x;
+        if (y < top2) top2 = y;
+        if (x + 1 > right2) right2 = x + 1;
+        if (y + 1 > bottom2) bottom2 = y + 1;
+      }
       if (d > worst) worst = d;
       if (x < left) left = x;
       if (y < top) top = y;
       if (x + 1 > right) right = x + 1;
       if (y + 1 > bottom) bottom = y + 1;
     }
-  SAY("display: direct check: %u pixels differ, %u by more than 2, worst %u, box (%u, %u) %u x %u\n", (unsigned)over0, (unsigned)over2,
-      (unsigned)worst, over0 ? (unsigned)left : 0, over0 ? (unsigned)top : 0, over0 ? (unsigned)(right - left) : 0, over0 ? (unsigned)(bottom - top) : 0);
+  SAY("display: direct check: %u pixels differ, %u by more than 2, worst %u, box (%u, %u) %u x %u; over 2 in (%u, %u) %u x %u\n",
+      (unsigned)over0, (unsigned)over2, (unsigned)worst, over0 ? (unsigned)left : 0, over0 ? (unsigned)top : 0,
+      over0 ? (unsigned)(right - left) : 0, over0 ? (unsigned)(bottom - top) : 0, over2 ? (unsigned)left2 : 0, over2 ? (unsigned)top2 : 0,
+      over2 ? (unsigned)(right2 - left2) : 0, over2 ? (unsigned)(bottom2 - top2) : 0);
   free(surface);
 }
 
