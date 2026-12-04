@@ -14,6 +14,7 @@
  *                      opaque colour; at the end the number of stretched layers drawn
  *   CPU_PROBE_STRETCH=linear (c3c): the same, linear filtered (the textures are premultiplied, so an alpha-tested blended
  *                      one may go to the GPU's filter shader, which the pretend build uses only with XENOS_SHADER_FILTER=1)
+ *   cpu-probe selftest                the per-pixel limit rule on fixed layers (no GL)
  *   cpu-probe refuse KIND             r3d: KIND decal, pixels, program (a fragment program bound and on): the update is given
  *                                     up, the next attach refused
  * The limit of a pixel: 0 under an opaque nearest 1:1 layer; 1 under an opaque scaled, filtered or several-unit layer; each
@@ -189,6 +190,61 @@ static unsigned layerLimit(const Layer *l, unsigned below) {
   return below + 1 + (faded ? 1 : 0) + (simple ? 0 : 1);
 }
 
+/* The limit of the pixel (px, py) (from the top) of an update of height h under its layers. A pixel whose centre lies in a
+   layer, more than 1/1000 from its edges, gets that layer's limit; one in the layer's margin (the edge band, and for layers
+   off the grid or stretched one pixel more around them: corners off the grid) may or may not be drawn by it, so it gets the
+   larger of the two limits (c3c: an unblended stretched layer's margin set the limit to 1 over pixels it does not cover, where
+   a blended stretched layer showed, limit 2). A layer whose scissor keeps it off the pixel does not count. */
+static unsigned pixelLimit(const Layer *list, int layers, int px, int py, int h) {
+  unsigned limit = 0;
+  int j;
+  for (j = 0; j < layers; j++) {
+    const Layer *l = &list[j];
+    const float m = l->fraction || l->scaled ? 1.0f : 0.0f, cx = px + 0.5f, cy = py + 0.5f, e = 0.001f;
+    unsigned with;
+    if (cx < l->x - m || cx > l->x + l->w + m || cy < l->y - m || cy > l->y + l->h + m) continue;
+    /* and inside its scissor (window coordinates, from the bottom; the picture's rows are from the top): a layer the scissor
+       keeps off this pixel neither draws it nor changes its limit (fixed after h8b-1, which tripped on an opaque fill whose
+       rectangle covered pixels its scissor kept it from drawing) */
+    if (l->scissor && (px < l->sx || px >= l->sx + l->sxw || h - 1 - py < l->sy || h - 1 - py >= l->sy + l->syh)) continue;
+    with = layerLimit(l, limit);
+    if (cx > l->x + e && cx < l->x + l->w - e && cy > l->y + e && cy < l->y + l->h - e) limit = with;
+    else if (with > limit) limit = with;
+  }
+  return limit;
+}
+
+/* cpu-probe selftest: pixelLimit on c3c's update 133 (the probe's numbering) and a few more; no GL. */
+static int selftest(void) {
+  Layer list[3];
+  unsigned bad = 0;
+  memset(list, 0, sizeof list);
+  list[0].w = 119; list[0].h = 109;                                                   /* the opaque fill: limit 0 */
+  list[1].kind = 1; list[1].scaled = 1; list[1].blend = 1; list[1].c[0][3] = 255;
+  list[1].x = 0; list[1].y = 44; list[1].w = 94; list[1].h = 65;                      /* blended stretched: + 2 */
+  list[2].kind = 1; list[2].scaled = 1; list[2].c[0][3] = 255;
+  list[2].x = 45; list[2].y = 25; list[2].w = 74; list[2].h = 84;                     /* unblended stretched: 1 */
+#define EXPECT(n, px, py, want) do { unsigned got = pixelLimit(list, n, px, py, 109); if (got != (want)) { bad++; printf("selftest: %d layers (%d,%d): limit %u, %u wanted\n", n, px, py, got, (unsigned)(want)); } } while (0)
+  EXPECT(3, 44, 61, 2);      /* c3c: in the unblended layer's margin over the blended one: the larger */
+  EXPECT(3, 44, 107, 2);
+  EXPECT(3, 46, 61, 1);      /* inside the unblended layer */
+  EXPECT(3, 45, 61, 1);      /* centre 45.5: inside */
+  EXPECT(3, 30, 61, 2);      /* the blended layer only */
+  EXPECT(3, 30, 20, 0);      /* the fill only */
+  EXPECT(3, 100, 30, 1);     /* inside the unblended layer only (above the blended one) */
+  EXPECT(3, 44, 30, 1);      /* the unblended layer's margin over the fill: the larger of 0 and 1 */
+  EXPECT(2, 44, 61, 2);
+  list[2].x = 45.25f;        /* corners off the grid: centre 45.5 is inside by 1/4 */
+  EXPECT(3, 45, 61, 1);
+  list[2].x = 45.5f;         /* centre on the edge: either */
+  EXPECT(3, 45, 61, 2);
+  list[2].scissor = 1; list[2].sx = 0; list[2].sy = 0; list[2].sxw = 40; list[2].syh = 109;   /* its scissor keeps it off */
+  EXPECT(3, 100, 30, 0);
+#undef EXPECT
+  printf("cpu-probe selftest: %s (%u wrong)\n", bad ? "FAIL" : "PASS", bad);
+  return bad != 0;
+}
+
 static int update(CGLContextObj ours, CGLContextObj reference, unsigned n, const char *refuseKind, unsigned *worst, unsigned *beyond, unsigned long *compared) {
   const int w = 16 + (int)pick(MAXW - 16), h = 16 + (int)pick(MAXH - 16), x = (int)pick((uint32_t)(SW - w)), y = (int)pick((uint32_t)(SH - h));
   int layers = 1 + (int)pick(5);
@@ -302,19 +358,9 @@ static int update(CGLContextObj ours, CGLContextObj reference, unsigned n, const
   for (k = 0; k < w * h; k++) {
     const int px = k % w, py = k / w;
     const uint32_t a = screen[(y + py) * SW + x + px], b = ref[k];
-    unsigned limit = 0, d = 0;
+    const unsigned limit = pixelLimit(list, layers, px, py, h);
+    unsigned d = 0;
     int c;
-    for (j = 0; j < layers; j++) {
-      const Layer *l = &list[j];
-      /* covered: the pixel's centre inside the layer, with one pixel of margin for corners off the grid */
-      const float m = l->fraction || l->scaled ? 1.0f : 0.0f;
-      if (px + 0.5f < l->x - m || px + 0.5f > l->x + l->w + m || py + 0.5f < l->y - m || py + 0.5f > l->y + l->h + m) continue;
-      /* and inside its scissor (window coordinates, from the bottom; the picture's rows are from the top): a layer the scissor
-         keeps off this pixel neither draws it nor changes its limit (fixed after h8b-1, which tripped on an opaque fill whose
-         rectangle covered pixels its scissor kept it from drawing) */
-      if (l->scissor && (px < l->sx || px >= l->sx + l->sxw || h - 1 - py < l->sy || h - 1 - py >= l->sy + l->syh)) continue;
-      limit = layerLimit(l, limit);
-    }
     for (c = 0; c < 32; c += 8) { int v = (int)(a >> c & 255) - (int)(b >> c & 255); if (v < 0) v = -v; if ((unsigned)v > d) d = (unsigned)v; }
     {
       unsigned rgb = 0;
@@ -345,6 +391,7 @@ int main(int argc, char **argv) {
   unsigned long compared = 0;
   char text[96];
   int i, k;
+  if (argc == 2 && !strcmp(argv[1], "selftest")) return selftest();
   if (argc < 3) return 2;
   setvbuf(stdout, NULL, _IOLBF, 0);
   alarm(600);

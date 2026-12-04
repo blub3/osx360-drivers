@@ -6,7 +6,7 @@
 #   (a) cpu-probe compare 300 1                                               (c2c (a) again: the exact positions, aa5dcb2)
 #   (b) the same with CPU_PROBE_STRETCH=1                                     (c2c (b) again: nearest stretched layers)
 #   (c) the same with CPU_PROBE_STRETCH=linear XENOS_SHADER_FILTER=1          (C3: linear ones through the filter shader)
-# stopping after the first that is not as expected. Logs to gpu-work/BUILD-a, -b, -c; our logs removed from the Xbox, the
+# after cpu-probe selftest (its per-pixel limit rule, no GL; since c3c's first run), stopping after the first that is not as expected. Logs to gpu-work/BUILD-a, -b, -c; our logs removed from the Xbox, the
 # limits file back to "refuse 0 0 0". No GUI restart, no kext change, nothing in WindowServer.
 #   c3c-run.sh PRETEND_MD5 PROBE_MD5 [BUILD]   (BUILD: the G5's tools-out/BUILD, default c3c)
 set -u
@@ -27,6 +27,9 @@ $S xbox 'cat > ~/g3/cpu-probe' < "$tmp/probe"
 staged=$($S -n xbox 'md5 ~/g3/a/GLDriverXenosAlone.bundle/GLDriverXenosAlone ~/g3/cpu-probe' | sed 's/.* = //' | tr '\n' ' ')
 echo "staged: $staged"
 [ "$staged" = "$want_gld $want_probe " ] || { echo "md5 differs on the Xbox; stopped"; exit 2; }
+echo "== the probe's limit rule (cpu-probe selftest, no GL)"
+$S -n xbox 'cd ~/g3 && ./cpu-probe selftest' | tee "$work/$build-selftest.txt" | tail -3
+grep -q '^cpu-probe selftest: PASS' "$work/$build-selftest.txt" || { echo "the probe's selftest did not pass; stopped"; exit 2; }
 run() {   # run NAME ENV MINIMUM_GPU MINIMUM_STRETCHED FILTER (1: the log must say the shader filter is on, 0: must not)
   local name=$1 envs=$2 w=$work/$1 f g verdict=0
   mkdir -p "$w"
