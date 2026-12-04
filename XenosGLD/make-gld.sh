@@ -145,6 +145,15 @@ gcc $sdk -std=c99 -Wall -framework GLUT -framework OpenGL -framework Application
 # B-06, first form: the texture cache on its own (GPU copies in plain memory, every use compared word for word)
 gcc $sdk -std=gnu99 -Wall -Wextra -O2 -I "$src/src" -o "$out/t/test-texture-cache" "$src/test/test-texture-cache.c" "$src/src/xenos_texture_cache.c"
 "$out/t/test-texture-cache"
+# G-01 (the reading part): the logging GLD on Apple's GLDriver with the dispatch slots counted (GLDriverXenosSlots, for
+# programs only), and the stubs' test
+sh "$src/src/gld_slot_stubs.sh" 8 64 > "$out/slot_stubs.s"
+gcc $sdk -x assembler -force_cpusubtype_ALL -c -o "$out/slot_stubs.o" "$out/slot_stubs.s"
+$cc -c -o "$out/slots.o" "$src/src/xenos_gld_slots.c"
+$cc -DXENOS_GLD_SLOTS -c -o "$out/slog.o" "$src/src/xenos_gld_log.c"
+gcc $sdk -bundle -Wl,-exported_symbols_list,"$src/exports.txt" -o "$out/GLDriverXenosSlots" "$out/stubs.o" "$out/slog.o" "$out/slots.o" "$out/slot_stubs.o"
+gcc $sdk -std=gnu99 -Wall -Wextra -O2 -I "$src/src" -o "$out/t/test-gld-slots" "$src/test/test-gld-slots.c" "$out/slots.o" "$out/slot_stubs.o"
+"$out/t/test-gld-slots"
 
 # The rectangle build (r1): on GLDriver, the rectangle limit raised, drawings kept from GLDriver, a CPU painter.
 ro="$out/rect"; mkdir -p "$ro"
@@ -242,7 +251,7 @@ done
 echo "built $bundle and $hbundle"
 
 # Tiger on the Xbox has no AltiVec: none of its instructions in what goes there.
-for f in "$bundle/MacOS/$name" "$hbundle/MacOS/$hybrid" "$out/GLDriverXenosRefuse" "$out/gl-check" "$out/GLDriverXenosDraw" "$out/gl-draws" "$out/GLDriverXenosCheck" "$out/gl-compose" "$out/GLDriverXenosAttach" "$out/attach-probe" "$out/screen-write" "$out/GLDriverXenosDisplay" "$out/screen-draw" "$out/GLDriverXenos-ws" "$out/GLDriverXenos-pretend" "$out/pretend-program" "$out/GLDriverXenos-rect" "$out/rect-probe" "$out/GLDriverXenos-alone" "$out/cpu-probe" "$out/GLDriverXenos-alonews" "$out/GLDriverXenos-check" "$out/GLDriverXenos-alonepretend" "$out/ws-scene" "$out/g4-readback" "$out/upload-speed" "$out/frame-cost" "$out/g4-compositor-scanout" "$out/GLDriverXenos-live-scanout" "$out/GLDriverXenos-live-pair" "$out/GLDriverXenos-live-repeat" "$out/g4e-arm"; do
+for f in "$bundle/MacOS/$name" "$hbundle/MacOS/$hybrid" "$out/GLDriverXenosRefuse" "$out/gl-check" "$out/GLDriverXenosDraw" "$out/gl-draws" "$out/GLDriverXenosCheck" "$out/gl-compose" "$out/GLDriverXenosAttach" "$out/attach-probe" "$out/screen-write" "$out/GLDriverXenosDisplay" "$out/screen-draw" "$out/GLDriverXenos-ws" "$out/GLDriverXenos-pretend" "$out/pretend-program" "$out/GLDriverXenos-rect" "$out/rect-probe" "$out/GLDriverXenos-alone" "$out/cpu-probe" "$out/GLDriverXenos-alonews" "$out/GLDriverXenos-check" "$out/GLDriverXenos-alonepretend" "$out/ws-scene" "$out/g4-readback" "$out/upload-speed" "$out/frame-cost" "$out/g4-compositor-scanout" "$out/GLDriverXenos-live-scanout" "$out/GLDriverXenos-live-pair" "$out/GLDriverXenos-live-repeat" "$out/g4e-arm" "$out/GLDriverXenosSlots"; do
   otool -tV "$f" | grep -w -E 'stvewx|lvx|stvx|lvewx|lvsl|lvsr|mfvscr|mtvscr|vxor|vor|vand|vsplt[a-z]*|vperm|dst|dstst|dss' > "$out/altivec.txt" && { echo "AltiVec in $f"; exit 1; }
 done
 echo "no AltiVec"
@@ -255,6 +264,8 @@ sed -n 's/^GLD_EXPORT(\(.*\))$/_\1/p' "$src/src/gld_exports.def" | sort > "$out/
 cmp "$out/exports-built.txt" "$out/exports-def.txt"
 defined "$hbundle/MacOS/$hybrid" > "$out/exports-hybrid.txt"
 cmp "$out/exports-hybrid.txt" "$out/exports-def.txt"
+defined "$out/GLDriverXenosSlots" > "$out/exports-slots.txt"
+cmp "$out/exports-slots.txt" "$out/exports-def.txt"
 echo "exports: $(wc -l < "$out/exports-built.txt" | tr -d ' '), the names GLEngine looks up"
 if [ -n "$stockfile" ]; then
   defined "$stockfile" | grep '^_gld' > "$out/exports-stock.txt"

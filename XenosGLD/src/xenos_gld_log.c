@@ -13,6 +13,8 @@
  *   N <seq> <us> <thread> <name> <count>                calls in total, at gldTerminateLibrary
  *   H <seq> <us> <thread> <name> <words>                a call the hybrid answered differently (XENOS_GLD_HYBRID)
  *   E <seq> <us> <thread> <text>                        stock renderer not usable
+ *   D, S                                                dispatch slots taken and their calls (XENOS_GLD_SLOTS, G-01;
+ *                                                       xenos_gld_slots.h)
  */
 
 #include "xenos_gld.h"
@@ -24,6 +26,13 @@
 
 #ifdef XENOS_GLD_DRAW
 #include "xenos_gld_draw.h"
+#endif
+#ifdef XENOS_GLD_SLOTS
+#if defined(XENOS_GLD_DRAW) || defined(XENOS_GLD_HYBRID)
+#error "XENOS_GLD_SLOTS is a build of its own (G-01), for programs on the software renderer"
+#endif
+#include "xenos_gld_slots.h"
+#include <mach-o/loader.h>
 #endif
 #ifdef XENOS_GLD_DISPLAY
 #include "xenos_gld_display.h"
@@ -146,6 +155,44 @@ static int isCompositorProgram(void) {
 }
 #endif
 
+#ifdef XENOS_GLD_SLOTS
+/* G-01: a dispatch slot is taken only if it points into the stock renderer's code (its __TEXT segment). */
+static uintptr_t stockLow, stockHigh;
+static int isStockCode(uint32_t address) { return address >= stockLow && address < stockHigh; }
+static void slotLine(char kind, const char *name, const uint32_t *words, unsigned count) { line(kind, name, words, count); }
+static void slotsSetup(void) {
+  Dl_info info;
+  const struct mach_header *header;
+  const struct load_command *command;
+  uint32_t i;
+  XgsHooks hooks;
+  if (!dladdr((const void *)(uintptr_t)stock[0], &info) || info.dli_fbase == NULL) {
+    line('E', "slots-no-image", NULL, 0);
+    return;
+  }
+  header = (const struct mach_header *)info.dli_fbase;
+  command = (const struct load_command *)(header + 1);
+  for (i = 0; i < header->ncmds; i++) {
+    if (command->cmd == LC_SEGMENT) {
+      const struct segment_command *segment = (const struct segment_command *)command;
+      if (strncmp(segment->segname, "__TEXT", 16) == 0) {
+        stockLow = (uintptr_t)header;
+        stockHigh = stockLow + segment->vmsize;
+      }
+    }
+    command = (const struct load_command *)((const char *)command + command->cmdsize);
+  }
+  if (stockHigh == 0) {
+    line('E', "slots-no-text", NULL, 0);
+    return;
+  }
+  hooks.isStock = isStockCode;
+  hooks.line = slotLine;
+  hooks.microseconds = microseconds;
+  xenos_gld_slots_setup(&hooks);
+}
+#endif
+
 static void load(void) {
   void *library;
   unsigned i;
@@ -166,6 +213,9 @@ static void load(void) {
     }
   }
   usable = 1;
+#ifdef XENOS_GLD_SLOTS
+  slotsSetup();
+#endif
 }
 
 /* Wrappers: the stock functions behind them take at most seven integer arguments (disassembly). */
@@ -391,9 +441,37 @@ static uint32_t wrapDestroyContext(ARGS) {
 }
 #endif
 
+#ifdef XENOS_GLD_SLOTS
+static uint32_t wrapInitDispatch(ARGS) {
+  uint32_t result = stock[kGLD_gldInitDispatch](PASS);
+  int saved = errno;
+  xenos_gld_slots_take(a, (uint32_t *)(uintptr_t)b);
+  errno = saved;
+  return result;
+}
+
+static uint32_t wrapUpdateDispatch(ARGS) {
+  uint32_t result = stock[kGLD_gldUpdateDispatch](PASS);
+  int saved = errno;
+  xenos_gld_slots_take(a, (uint32_t *)(uintptr_t)b);
+  errno = saved;
+  return result;
+}
+
+static uint32_t wrapDestroyContext(ARGS) {
+  int saved = errno;
+  xenos_gld_slots_forget(a);
+  errno = saved;
+  return stock[kGLD_gldDestroyContext](PASS);
+}
+#endif
+
 static uint32_t wrapTerminate(ARGS) {
   uint32_t i, result = stock[kGLD_gldTerminateLibrary](PASS);
   int saved = errno;
+#ifdef XENOS_GLD_SLOTS
+  xenos_gld_slots_report();
+#endif
   for (i = 0; i < kGLDExports; i++) {
     uint32_t count = (uint32_t)counts[i];
     if (count)
@@ -452,7 +530,7 @@ XenosGLDFunction xenos_gld_enter(uint32_t index, const uint32_t *args, uint32_t 
       case kGLD_gldChoosePixelFormat: target = wrapChoose; break;
       case kGLD_gldCreateContext: target = wrapContext; break;
       case kGLD_gldAttachDrawable: target = wrapDrawable; break;
-#ifdef XENOS_GLD_DRAW
+#if defined(XENOS_GLD_DRAW) || defined(XENOS_GLD_SLOTS)
       case kGLD_gldInitDispatch: target = wrapInitDispatch; break;
       case kGLD_gldUpdateDispatch: target = wrapUpdateDispatch; break;
       case kGLD_gldDestroyContext: target = wrapDestroyContext; break;

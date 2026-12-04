@@ -9,7 +9,15 @@
 """
 import os, sys
 
-WORDS = {'C': 9, 'R': 1, 'V': 4, 'I': 14, 'A': None, 'F': 13, 'L': 1, 'N': 1, 'E': 0, 'H': None}
+WORDS = {'C': 9, 'R': 1, 'V': 4, 'I': 14, 'A': None, 'F': 13, 'L': 1, 'N': 1, 'E': 0, 'H': None, 'D': None, 'S': 2}
+# D and S: the dispatch slots of the G-01 build (XenosGLD/src/xenos_gld_slots.h); their names are not functions
+SLOT_NAMES = {'D': ('table', 'taken', 'full'), 'S': ('slot',)}
+SLOT_DISPATCH = {0x00: 'accum', 0x04: 'clear', 0x08: 'read pixels', 0x0c: 'draw pixels', 0x10: 'copy pixels', 0x14: 'bitmap',
+                 0x18: 'points', 0x1c: 'lines', 0x20: 'line strip', 0x24: 'line loop', 0x28: 'polygon', 0x2c: 'triangles',
+                 0x30: 'triangle fan', 0x34: 'triangle strip', 0x38: 'quads', 0x3c: 'quad strip', 0x40: 'points by pointers',
+                 0x44: 'lines by pointers', 0x48: 'polygon by pointers', 0x4c: 'vertex buffer', 0x50: 'primitive buffer begin',
+                 0x54: 'primitive buffer end', 0x58: 'finish', 0x5c: 'flush', 0x60: 'swap', 0x64: 'nothing', 0x70: 'vertex array',
+                 0x74: 'copy into a texture', 0x78: 'change part of a texture', 0x7c: 'mipmaps', 0x80: 'buffer data'}
 HERE = os.path.dirname(os.path.abspath(__file__))
 
 def names():
@@ -40,8 +48,13 @@ def parse(text, known):
             words = [int(x, 16) for x in f[5:]]
         except ValueError:
             raise BadLog('line %d: not a number: %s' % (n, l))
-        if f[0] == 'E':
-            if f[4] not in known and f[4] != 'stock-not-loaded':
+        if f[0] in SLOT_NAMES:
+            if f[4] not in SLOT_NAMES[f[0]]:
+                raise BadLog('line %d: unknown %s line %s' % (n, f[0], f[4]))
+            if f[0] == 'D' and len(words) != {'table': len(words) if 2 <= len(words) <= 65 else -1, 'taken': 3, 'full': 1}[f[4]]:
+                raise BadLog('line %d: %d words' % (n, len(words)))
+        elif f[0] == 'E':
+            if f[4] not in known and f[4] not in ('stock-not-loaded', 'slots-no-image', 'slots-no-text'):
                 raise BadLog('line %d: unknown error %s' % (n, f[4]))
         elif f[4] not in known:
             raise BadLog('line %d: unknown function %s' % (n, f[4]))
@@ -75,11 +88,35 @@ def summary(pid, program, limit, entries):
         elif kind == 'F': out.append('%s: format renderer 0x%x flags 0x%x colour 0x%x depth 0x%x stencil 0x%x '
                                      'display mask 0x%x' % (name, w[1], w[2], w[4], w[6], w[7], w[12]))
         elif kind == 'H': out.append('HYBRID ' + (name + ': %d formats, %d fit, stock result 0x%x' % tuple(w) if name == 'gldChoosePixelFormat' else name + ': type 0x%x passed on as 0x%x, stock result 0x%x' % tuple(w) if name == 'gldAttachDrawable' else name + ': video memory %d, now %d bytes' % tuple(w)))
-        elif kind == 'E': out.append('STOCK RENDERER NOT USABLE: ' + name)
+        elif kind == 'E': out.append(('SLOTS NOT COUNTED: ' if name.startswith('slots-') else 'STOCK RENDERER NOT USABLE: ') + name)
     for name in sorted(set(calls) | set(counted)):
         out.append('%6d %s%s' % (max(calls.get(name, 0), counted.get(name, 0)), name, ''.join(
             ', result 0x%x x%d' % r for r in sorted(results.get(name, {}).items()))))
+    out.extend(slot_summary(entries))
     return '\n'.join(out)
+
+def slots(entries):
+    """G-01: (calls per slot, the slots ever taken, tables, contexts beyond the stubs, lost calls)."""
+    total, taken, tables, full, lost = {}, set(), [], 0, 0
+    for seq, us, thread, kind, name, w in entries:
+        if kind == 'S':
+            if w[0] == 0xffffffff: lost = max(lost, w[1])
+            else: total[w[0]] = max(total.get(w[0], 0), w[1])
+        elif kind == 'D' and name == 'taken':
+            taken |= {i for i in range(32) if w[1] >> i & 1} | {32 + i for i in range(32) if w[2] >> i & 1}
+        elif kind == 'D' and name == 'table': tables.append(w)
+        elif kind == 'D' and name == 'full': full += 1
+    return total, taken, tables, full, lost
+
+def slot_summary(entries):
+    total, taken, tables, full, lost = slots(entries)
+    if not (total or taken or tables or full or lost): return []
+    out = ['dispatch slots: %d tables, %d taken, %d called%s%s' % (len(tables), len(taken), len(total),
+           ', CONTEXTS NOT COUNTED %d' % full if full else '', ', LOST CALLS %d' % lost if lost else '')]
+    for slot in sorted(taken | set(total)):
+        out.append('%8d slot %2d (+0x%02x) %s%s' % (total.get(slot, 0), slot, slot * 4, SLOT_DISPATCH.get(slot * 4, '?'),
+                                                    '' if slot in taken else ' (CALLED, NEVER TAKEN)'))
+    return out
 
 def complete(program, entries, wanted):
     """What a full off-screen run must show (step 4.1b); returns the list of what is missing."""
@@ -153,6 +190,18 @@ def selftest():
     hybrid = parse(good.replace('N 7 12 a0 gldFlush 900', 'H 7 12 a0 gldAttachDrawable 50 36 2715'), known)
     expect('HYBRID gldAttachDrawable: type 0x50 passed on as 0x36, stock result 0x2715' in summary(*hybrid), 'hybrid drawable line')
     expect('version 2.4.11, renderer 0x200' in text and '  2304 gldFlush' in text and 'result 0x1 x1' in text, text)
+    # G-01's slot lines: totals are the last (largest) S line of a slot; a slot called but never taken is marked
+    sl = good.replace('N 7 12 a0 gldFlush 900\n', 'N 7 12 a0 gldFlush 900\nD 5 1 a0 table 5000 1 2 3\nD 6 1 a0 taken 5000 4000 80000000\n'
+                      'S 8 1 a0 slot e 10\nS 9 1 a0 slot e 25\nS 10 1 a0 slot 3f 2\nS 11 1 a0 slot 1 7\nS 12 1 a0 slot ffffffff 3\nD 13 1 a0 full 6000\n')
+    sl = sl.replace('XGLD 1 77 4', 'XGLD 1 77 40')
+    t = summary(*parse(sl, known))
+    expect('dispatch slots: 1 tables, 2 taken, 3 called, CONTEXTS NOT COUNTED 1, LOST CALLS 3' in t and
+           '      37 slot 14 (+0x38) quads' in t and '       2 slot 63 (+0xfc) ?' in t and 'slot  1 (+0x04) clear (CALLED, NEVER TAKEN)' in t, t)
+    for what, old2, new2 in (('slot name', 'S 8 1 a0 slot', 'S 8 1 a0 slots'), ('slot words', 'S 8 1 a0 slot e 10', 'S 8 1 a0 slot e'),
+                             ('taken words', 'taken 5000 4000 80000000', 'taken 5000 4000'), ('D name', 'D 6 1 a0 taken', 'D 6 1 a0 took'),
+                             ('table words', 'table 5000 1 2 3', 'table')):
+        try: parse(sl.replace(old2, new2, 1), known); expect(False, 'accepted: ' + what)
+        except BadLog: pass
     for what, old, new in (
             ('cut off', good, good[:-1]), ('empty', good, ''), ('header', 'XGLD 1', 'XGLD 2'),
             ('limit', '77 4', '77 x'), ('kind', 'C 1', 'Q 1'), ('function', 'C 1 5 a0 gldGetVersion', 'C 1 5 a0 gldFoo'),
