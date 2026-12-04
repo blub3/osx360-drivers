@@ -276,6 +276,20 @@ static void screenReadBack(void) {
   for (y = 0; y < 1080; y++)
     for (x = 0; x < 1920; x++) wrong += out[y * 1920 + x] != (0xff000000u | y << 12 | x);
   expect(r == XD_GPU_OK && wrong == 0 && refusedBatches == 0, "screen read back: every pixel in ARGB", r, (long)wrong);
+  {                                    /* a rectangle: the GPU copies it to the target's origin; planted there */
+    static const XenosRect inside = {1880, 1050, 40, 30}, bad[4] = {{1900, 0, 40, 10}, {0, 1075, 10, 10}, {-1, 0, 4, 4}, {0, 0, 0, 4}};
+    Xenos2DSurface small;
+    xenos_2d_surface_init(&small, 0, 40, 30);
+    for (y = 0; y < 30; y++)
+      for (x = 0; x < 40; x++) arena.cpu[(base + 8192) / 4 + xenos_2d_word(&small, x, y)] = swapped(0xff000000u | (y + 1050) << 12 | (x + 1880));
+    wrong = 0;
+    r = xenos_gpu_exec_screen_read_rect(&inside, out);
+    for (y = 0; y < 30; y++)
+      for (x = 0; x < 40; x++) wrong += out[y * 40 + x] != (0xff000000u | (y + 1050) << 12 | (x + 1880));
+    expect(r == XD_GPU_OK && wrong == 0 && refusedBatches == 0, "screen read rect: the corner rectangle in ARGB", r, (long)wrong);
+    for (i = 0; i < 4; i++)
+      expect(xenos_gpu_exec_screen_read_rect(&bad[i], out) == XD_GPU_REFUSED, "screen read rect: outside or empty refused", (long)i, 0);
+  }
   resolvesInto[0] = into[0];          /* the read back always resolves into the arena; main counts the composition's resolves */
 }
 

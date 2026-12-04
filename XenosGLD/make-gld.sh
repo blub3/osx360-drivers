@@ -95,6 +95,11 @@ $cc -I "$1/libxenos" -I "$1/XenosGPU/src" -I "$src/src" -framework IOKit -framew
   -o "$out/screen-compare" "$1/tools/gpu/screen-compare.c" "$dis/xenos_gpu_exec.o" "$dis/xenos_tile_read.o" "$dis/xenos_compose.o" \
   "$check"/xenos_2d.o "$check"/xenos_2d_probe.o "$check"/xenos_cmd.o "$check"/xenos_state.o "$check"/xenos_shader.o \
   "$check"/xenos_vertex_tests.o "$check"/xenos_edram.o "$check"/xenos_client.o "$check"/XenosCommandCheck.o
+# B-02's validation: the pointer moved by program, the shown surface around it read back against the framebuffer (Xbox, root).
+$cc -I "$1/libxenos" -I "$1/XenosGPU/src" -I "$src/src" -framework IOKit -framework CoreFoundation -framework ApplicationServices \
+  -o "$out/pointer-sweep" "$1/tools/gpu/pointer-sweep.c" "$dis/xenos_gpu_exec.o" "$dis/xenos_tile_read.o" "$dis/xenos_compose.o" \
+  "$check"/xenos_2d.o "$check"/xenos_2d_probe.o "$check"/xenos_cmd.o "$check"/xenos_state.o "$check"/xenos_shader.o \
+  "$check"/xenos_vertex_tests.o "$check"/xenos_edram.o "$check"/xenos_client.o "$check"/XenosCommandCheck.o
 # B-02's diagnosis: IOFramebuffer's shared cursor memory, read-only from user space (run on the Xbox).
 $cc -framework IOKit -o "$out/cursor-shmem" "$1/tools/gpu/cursor-shmem.c"
 gcc $sdk -bundle -Wl,-exported_symbols_list,"$src/exports.txt" -framework IOKit -framework CoreFoundation -o "$out/GLDriverXenosDisplay" "$out/stubs.o" "$out/alog.o" "$dis"/*.o "$check"/xenos_2d.o "$check"/xenos_2d_probe.o "$check"/xenos_cmd.o "$check"/xenos_state.o "$check"/xenos_shader.o "$check"/xenos_vertex_tests.o "$check"/xenos_edram.o "$check"/xenos_client.o "$check"/XenosCommandCheck.o

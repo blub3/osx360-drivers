@@ -37,6 +37,8 @@ int xenos_gpu_exec_screen_present(uint32_t fence);
    this client's memory and uncached reads (slow: for checks, never per update). The scanout's byte order is learnt first from
    a fill of known bytes in a surface of the same format. XD_GPU_*. */
 int xenos_gpu_exec_screen_read_back(uint32_t *out);
+/* A rectangle of it (inside the surface), rect->w * rect->h words in ARGB into out. */
+int xenos_gpu_exec_screen_read_rect(const XenosRect *rect, uint32_t *out);
 /* Gives the screen surface up (the kernel shows the desktop's own buffer again); a later attach seeds it anew. */
 void xenos_gpu_exec_screen_detach(void);
 void xenos_gpu_exec_end(void);
