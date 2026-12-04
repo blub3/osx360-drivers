@@ -41,7 +41,7 @@ typedef struct {
   /* G-05: textures as GL samples them (sampleGL): tiled 8888, wrap, mirror or clamp, point or bilinear, at any coordinate; a
      program's fetch uses the fetch constant its instruction names. */
   int glTextures;
-  int drawPending;               /* G-05: a draw since the last wait for idle (with glTextures, texture constant 0 must not change then) */
+  int drawPending;               /* G-05: a draw since the last wait for idle (with glTextures, texture constants 0 and 1 must not change then) */
 } Model;
 
 static void fail(Model *m, const char *what) {
@@ -601,7 +601,7 @@ static void runModel(Model *m, const uint32_t *w, uint32_t count) {
       if (op == XENOS_OP_SET_CONSTANT && body[0] >> 16 == 4)
         for (uint32_t k = 1; k < n; k++) m->regs[0x2000 + (body[0] & 0xFFFF) + k - 1] = body[k];
       else if (op == XENOS_OP_SET_CONSTANT && body[0] >> 16 == 1) {
-        if (m->glTextures && m->drawPending && (body[0] & 0xFFFF) < 6) fail(m, "a texture constant changed under a draw in flight");
+        if (m->glTextures && m->drawPending && (body[0] & 0xFFFF) < 12) fail(m, "a texture constant changed under a draw in flight");
         for (uint32_t k = 1; k < n; k++) m->fetch[(body[0] & 0xFFFF) + k - 1] = body[k];
       }
       else if (op == XENOS_OP_SET_CONSTANT && body[0] >> 16 == 0) {

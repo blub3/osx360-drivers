@@ -10,7 +10,9 @@
  * section 3.8.8 computed here per pixel (lambda from the coordinates of the neighbouring pixels, level, wrap, nearest or
  * linear), each channel within 1. Pixels where GL's choice sits on a boundary (a level threshold within 1e-6, a texel edge
  * within 1e-6 plus four steps of a 32-bit float at that coordinate: the model, as the GPU, interpolates in floats) are left out
- * and counted. The refusals are counted by reason and each one checked for its cause.
+ * and counted. The refusals are counted by reason and each one checked for its cause. Trilinear (2026-12-04): where GL blends two
+ * levels, both are converted (texture constants 0 and 1) and G-04's trilinear REPLACE shader blends them with the triangle's
+ * fraction; GL's texel is the blend of the two levels' samples (a blend of exactly one half after it is left out as well).
  *
  * A result of the model is not proof for hardware; the model samples by GL's rule, the hardware's bilinear filter has 6-bit
  * weights (c2b).
@@ -127,11 +129,12 @@ static void partReader(void) {
 }
 
 /* ---- Part 3: frames through the model. ---- */
-enum { S = 64, kGpu = 0x08210000, kVertex = 0x1000, kUV = 0x2000, kRect = 0x3000, kTexture = 0x10000, kPicture = 0x30000,
+enum { S = 64, kGpu = 0x08210000, kVertex = 0x1000, kUV = 0x2000, kRect = 0x3000, kTexture = 0x10000, kTexture2 = 0x20000, kPicture = 0x30000,
        kCommand = 0x40000, kMaxWords = 1 << 15, kWords = (kCommand + kMaxWords * 4) / 4 };
 static uint32_t gMemory[kWords];
 static uint32_t (*gEdram)[kTilePixels];
 static Model gModel;
+static unsigned gTrilinear;
 static unsigned gPixels, gOff1, gBoundary, gFrames, gReasons[XT_REASONS], gLevels[XT_MAX_LEVELS], gFilters[2], gClamps[3], gBases[XT_BASES];
 
 static void putFloat(uint32_t offset, float v) { gMemory[offset / 4] = xenos_float(v); }
@@ -220,6 +223,12 @@ static const char *frame(uint32_t seed) {
     XenosTextureLevel copy = *l;
     xenos_texture_convert(&copy, (XenosTextureBase)base, pictures[choice.level], gMemory + kTexture / 4, xenos_texture_pitch(l->width));
   }
+  if (choice.fraction > 0) {                   /* trilinear: the next level as texture constant 1 */
+    const XenosTextureLevel *l = &info.level[choice.level2];
+    XenosTextureLevel copy = *l;
+    xenos_texture_convert(&copy, (XenosTextureBase)base, pictures[choice.level2], gMemory + kTexture2 / 4, xenos_texture_pitch(l->width));
+    gTrilinear++;
+  }
   for (int i = 0; i < 3; i++) {
     const uint32_t at = kVertex + 32 * i;
     putFloat(at, 2 * x[i] / S - 1); putFloat(at + 4, 1 - 2 * y[i] / S); putFloat(at + 8, 0); putFloat(at + 12, 1);
@@ -234,23 +243,25 @@ static const char *frame(uint32_t seed) {
   XenosBands plan;
   XenosState state;
   XenosCmd cmd;
-  uint32_t fetch[6];
-  const XenosFragmentKey key = {XF_REPLACE, XF_BASE_RGBA};
+  uint32_t fetch[12];
+  const XenosFragmentKey key = {XF_REPLACE, XF_BASE_RGBA, choice.fraction > 0};
   const float env[4] = {0, 0, 0, 0};
   xenos_bands_plan(&plan, S, S, 0);
   xenos_cmd_init(&cmd, gMemory + kCommand / 4, kMaxWords);
   xenos_wait_idle(&cmd);
   xenos_sync_memory(&cmd, kGpu + kVertex, 0x2000, XENOS_COHER_VERTEX_CACHE);
   xenos_sync_memory(&cmd, kGpu + kRect, 4096, XENOS_COHER_VERTEX_CACHE);
-  if (!xenos_fragment_load(&cmd, key, env)) return "load";
+  if (!xenos_fragment_load_shaders(&cmd, key)) return "load";
+  xenos_fragment_constants(&cmd, env, choice.fraction);
   xenos_reg(&cmd, XENOS_REG_RB_COPY_CONTROL, 0);
   xenos_state_default(&state, S, S);
   xenos_state_emit(&cmd, &state);
   xenos_band_begin(&cmd, &plan, 0);
   xenos_texture_fetch(kGpu + kTexture, info.level[choice.level].width, info.level[choice.level].height, &choice, fetch);
-  xenos_type3(&cmd, XENOS_OP_SET_CONSTANT, 7);
+  xenos_texture_fetch(kGpu + kTexture2, info.level[choice.level2].width, info.level[choice.level2].height, &choice, fetch + 6);
+  xenos_type3(&cmd, XENOS_OP_SET_CONSTANT, choice.fraction > 0 ? 13 : 7);
   xenos_put(&cmd, 0x00010000);
-  for (int i = 0; i < 6; i++) xenos_put(&cmd, fetch[i]);
+  for (int i = 0; i < (choice.fraction > 0 ? 12 : 6); i++) xenos_put(&cmd, fetch[i]);
   xenos_vertices(&cmd, kGpu + kVertex, 3 * 32, kGpu + kUV, 3 * 8);
   xenos_draw(&cmd, XENOS_PRIM_TRILIST, 3);
   xenos_wait_idle(&cmd);
@@ -307,10 +318,13 @@ static const char *frame(uint32_t seed) {
           sv[d] = bb[0] * s[0] + bb[1] * s[1] + bb[2] * s[2];
           tv[d] = bb[0] * tc[0] + bb[1] * tc[1] + bb[2] * tc[2];
         }
-        uint32_t want;
-        if (!reference(&t, levels, q, unitBias, sv[0], tv[0], sv[1] - sv[0], sv[2] - sv[0], tv[1] - tv[0], tv[2] - tv[0], &want, &edge)) {
-          printf("  seed %u pixel %u,%u: GL samples two levels where the module took one\n", seed, px, py);
-          return "trilinear";
+        uint32_t want = 0;
+        double texelD[4];
+        referenceTexel(&t, levels, q, unitBias, sv[0], tv[0], sv[1] - sv[0], sv[2] - sv[0], tv[1] - tv[0], tv[2] - tv[0], texelD, &edge);
+        for (int k = 0; k < 4; k++) want |= (uint32_t)floor(texelD[k] + 0.5) << (k == 3 ? 24 : 16 - 8 * k);
+        {
+          /* exactly one half after the blend: either way */
+          for (int k = 0; k < 4; k++) if (fabs(texelD[k] - floor(texelD[k]) - 0.5) < 1e-4) edge = 1;
         }
         if (edge) { gBoundary++; continue; }
         const uint32_t got = gMemory[kPicture / 4 + xenos_band_word(&plan, px, py)];
@@ -346,6 +360,8 @@ int main(void) {
   for (int b = 0; b < XT_BASES; b++) printf(" %u", gBases[b]);
   printf("\npixels compared %u (channels 1 off: %u), left out on a boundary %u\n", gPixels, gOff1, gBoundary);
   expect(gFrames >= 1500, "at least 1,500 frames drawn", gFrames, 0);
+  printf("frames with two levels (trilinear) %u\n", gTrilinear);
+  expect(gTrilinear >= 200, "trilinear drawn often", gTrilinear, 0);
   expect(gFilters[0] >= 300 && gFilters[1] >= 300 && gClamps[0] >= 300 && gClamps[1] >= 300 && gClamps[2] >= 300, "every filter and clamp mode drawn often", 0, 0);
   {
     unsigned deeper = 0;

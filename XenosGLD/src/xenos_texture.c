@@ -198,7 +198,7 @@ XenosTextureReason xenos_texture_choose(const XenosTextureInfo *t, float unitBia
                                         const float s[3], const float tc[3], XenosTextureChoice *out) {
   uint32_t q, b = t->base, level, filter;
   XenosTextureReason r = xenos_texture_check(t, &q);
-  double area, lambda = -1e30, c;
+  double area, lambda = -1e30, c, fraction = 0;
   if (r != XT_OK) return r;
   area = ((double)x[1] - x[0]) * ((double)y[2] - y[0]) - ((double)x[2] - x[0]) * ((double)y[1] - y[0]);
   if (area != 0) {
@@ -229,11 +229,15 @@ XenosTextureReason xenos_texture_choose(const XenosTextureInfo *t, float unitBia
     filter = t->minFilter == GL_LINEAR_MIPMAP_NEAREST_;
   } else {
     if (b + lambda >= q) level = q;
-    else if (lambda == floor(lambda)) level = b + (uint32_t)lambda;   /* the second level's weight is 0 */
-    else return XT_TRILINEAR;
+    else {                                                    /* GL's d1 = floor(base + lambda), d2 = d1 + 1, frac(lambda) */
+      level = b + (uint32_t)floor(lambda);
+      fraction = lambda - floor(lambda);
+    }
     filter = t->minFilter == GL_LINEAR_MIPMAP_LINEAR_;
   }
   out->level = level;
+  out->level2 = fraction > 0 ? level + 1 : level;
+  out->fraction = (float)fraction;
   out->filter = filter;
   out->lambda = (float)lambda;
   if ((r = clampMode(t->wrapS, filter, &out->clampS)) != XT_OK || (r = clampMode(t->wrapT, filter, &out->clampT)) != XT_OK) return r;

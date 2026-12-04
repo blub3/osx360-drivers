@@ -16,6 +16,10 @@
  * r1 (s, t, 1, 1), r2 the texel (fetch slot 0), r3 and r4 work (five registers). Pixel shader constant 0 (from 256, as the 2D path's): the
  * environment colour.
  *
+ * Trilinear (G-05, 2026-12-04, work-ahead): the same shaders with a second fetch (slot 1, the next level, into r3) and GL's blend
+ * r2 + f (r3 - r2) before the environment, f in pixel shader constant 1; G-05 chooses both levels and f per triangle (exact
+ * while w is 1: lambda is constant over the triangle). Same registers, same program control word.
+ *
  * Guesses, each one constant: the vertex shader's words are composed from the two proven shaders' fetches and exports, and the
  * program control word's fields (VS_EXPORT_COUNT 1 for two interpolators, both resources) are the published a2xx layout;
  * neither ran on hardware, and the model does not run vertex shaders. The GPU clamps the exported colour to [0, 1] as GL clamps
@@ -29,7 +33,9 @@
 
 enum { XF_REPLACE = 0x1e01, XF_MODULATE = 0x2100, XF_DECAL = 0x2101, XF_BLEND = 0x0be2, XF_ADD = 0x0104 };
 typedef enum { XF_BASE_RGBA = 0, XF_BASE_RGB = 1, XF_BASE_ALPHA = 2, XF_BASE_INTENSITY = 3 } XenosFragmentBase;
-typedef struct { uint32_t mode; XenosFragmentBase base; } XenosFragmentKey;
+/* trilinear: the texel is GL's blend of two levels (G-05): texture constant 0 the nearer level, 1 the next, pixel shader constant
+   1 (x) the fraction of the next one. */
+typedef struct { uint32_t mode; XenosFragmentBase base; uint32_t trilinear; } XenosFragmentKey;
 
 enum { XF_PROGRAM = 0x10130403 };          /* 4 VS registers, 5 PS registers, both resources, two interpolators */
 enum { XF_CONSTANT_BASE = 256 };
@@ -43,6 +49,9 @@ int xenos_fragment_key(uint32_t mode, uint32_t internalFormat, XenosFragmentKey 
 /* The pixel shader for the key (NULL if not known); built once, kept. */
 const XenosShader *xenos_fragment_shader(XenosFragmentKey key);
 const XenosShader *xenos_fragment_vertex_shader(void);
-/* Loads the pair, the program control word and the constants (the environment colour, 0 to 1). */
+/* Loads the pair, the program control word and the constants (the environment colour, 0 to 1; the fraction 0). */
 int xenos_fragment_load(XenosCmd *cmd, XenosFragmentKey key, const float environment[4]);
+/* The two halves of it: the pair and the program control word; the group of constants (environment colour, trilinear fraction). */
+int xenos_fragment_load_shaders(XenosCmd *cmd, XenosFragmentKey key);
+void xenos_fragment_constants(XenosCmd *cmd, const float environment[4], float fraction);
 #endif

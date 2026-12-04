@@ -294,6 +294,9 @@ XenosRasterReason xenos_raster_draw(XenosRaster *r, uint32_t slot, const uint8_t
       if (tr != XT_OK) return refuseTexture(r, tr);
       if ((entry = textureEntry(r, unit->id, &info, batch.choice.level, textureBase)) < 0) return refuseTexture(r, XT_LEVELS);
       batch.texture = (uint32_t)entry;
+      batch.key.trilinear = batch.choice.fraction > 0;
+      if (batch.key.trilinear && (entry = textureEntry(r, unit->id, &info, batch.choice.level2, textureBase)) < 0) return refuseTexture(r, XT_LEVELS);
+      batch.texture2 = (uint32_t)entry;
       batch.choice.lambda = 0;                 /* not part of the binding */
     }
     if ((why = addBatch(r, &batch, first + t * 3, 3)) != XR_OK) return why;
@@ -401,8 +404,8 @@ uint32_t xenos_raster_build(const XenosRaster *r, const XenosRasterMemory *m, Xe
     xenos_vertices(cmd, m->vertexGpu, 6 * XR_VERTEX_BYTES, rect + 0x40, 32);
     xenos_draw(cmd, XENOS_PRIM_TRILIST, 6);
     const XenosRasterBatch *loaded = NULL;   /* the shaders loaded: NULL the vertex-colour pair, else the batch whose key and env */
-    uint32_t fetchSet[6];                    /* texture constant 0 as last set in this band */
-    int haveFetch = 0, idle;
+    uint32_t fetchSet[12], setWords = 0;     /* texture constants 0 and 1 as set in this band: the first setWords words */
+    int idle;
     for (b = 0; b < r->batches; b++) {
       const XenosRasterBatch *batch = &r->batch[b];
       XenosState s = batch->state;
@@ -412,34 +415,41 @@ uint32_t xenos_raster_build(const XenosRaster *r, const XenosRasterMemory *m, Xe
       s.scissorBottom = (uint16_t)(e - top);
       /* The shaders, switched only between batches that need others; the GPU idle first [to optimize later: the wait]. */
       idle = 0;
-      if (batch->textured ? loaded == NULL || memcmp(&loaded->key, &batch->key, sizeof batch->key) || memcmp(loaded->env, batch->env, sizeof batch->env)
-                          : loaded != NULL) {
+      if (batch->textured ? loaded == NULL || memcmp(&loaded->key, &batch->key, sizeof batch->key) : loaded != NULL) {
         xenos_wait_idle(cmd);
         idle = 1;
         if (batch->textured) {
-          if (!xenos_fragment_load(cmd, batch->key, batch->env)) return 0;
+          if (!xenos_fragment_load_shaders(cmd, batch->key)) return 0;
+          xenos_fragment_constants(cmd, batch->env, batch->choice.fraction);
           loaded = batch;
         } else {
           xenos_vertex_color_shaders(cmd);
           loaded = NULL;
         }
+      } else if (batch->textured && (memcmp(loaded->env, batch->env, sizeof batch->env) || loaded->choice.fraction != batch->choice.fraction)) {
+        xenos_wait_idle(cmd);                /* the same shaders, other constants: the GPU idle first, as for a switch */
+        idle = 1;
+        xenos_fragment_constants(cmd, batch->env, batch->choice.fraction);
+        loaded = batch;
       }
       xenos_state_emit_changes(cmd, &s, &previous);
       previous = s;
       if (batch->textured) {
-        uint32_t fetch[6], k;
-        const XenosRasterTexture *x = &r->texture[batch->texture];
+        uint32_t fetch[12], k;
+        const uint32_t words = batch->key.trilinear ? 12 : 6;
+        const XenosRasterTexture *x = &r->texture[batch->texture], *x2 = &r->texture[batch->texture2];
         xenos_texture_fetch(m->textureGpu + x->offset, x->level.width, x->level.height, &batch->choice, fetch);
-        if (!haveFetch || memcmp(fetch, fetchSet, sizeof fetch)) {
+        xenos_texture_fetch(m->textureGpu + x2->offset, x2->level.width, x2->level.height, &batch->choice, fetch + 6);
+        if (setWords < words || memcmp(fetch, fetchSet, words * 4)) {
           /* Never a texture constant changed under a draw in flight: the 2D path waits for the GPU after every textured draw,
              and only vertex constants and state have been changed between draws without a wait on the hardware (the band
              tests); whether the GPU keeps the old texture constant for a draw in flight is not known [to optimize later]. */
-          if (!idle && haveFetch) xenos_wait_idle(cmd);
-          xenos_type3(cmd, XENOS_OP_SET_CONSTANT, 7);
+          if (!idle && setWords) xenos_wait_idle(cmd);
+          xenos_type3(cmd, XENOS_OP_SET_CONSTANT, 1 + words);
           xenos_put(cmd, 0x00010000);
-          for (k = 0; k < 6; k++) xenos_put(cmd, fetch[k]);
-          memcpy(fetchSet, fetch, sizeof fetch);
-          haveFetch = 1;
+          for (k = 0; k < words; k++) xenos_put(cmd, fetch[k]);
+          memcpy(fetchSet, fetch, words * 4);       /* constant 1 stays as it was when only 0 is set */
+          if (setWords < words) setWords = words;
         }
         xenos_vertices(cmd, m->vertexGpu + (6 + batch->first) * XR_VERTEX_BYTES, batch->count * XR_VERTEX_BYTES,
                        uvGpu + batch->first * XR_UV_BYTES, batch->count * XR_UV_BYTES);

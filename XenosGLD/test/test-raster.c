@@ -10,7 +10,8 @@
  * (texture-ref.h: random formats, types, bases, sizes, levels, filters, wrap modes, LOD clamps and biases), half the drawings
  * textured with one of them in a random environment mode and colour; the reference adds GL's texel per pixel (GL's lambda from
  * the neighbouring pixels' coordinates) and GL's texture environment (tables 3.22, 3.23). Drawings xenos_raster refuses
- * (GL_CLAMP with linear filtering, trilinear filtering) leave their frame out, counted by reason.
+ * (GL_CLAMP with linear filtering) leave their frame out, counted by reason. Trilinear filtering (2026-12-04): two levels blended
+ * by G-04's shader, against GL's blend of the two levels' samples.
  *
  *   gcc -std=c99 -Wall -Wextra -O2 -I XenosGLD/src -I libxenos -I XenosGPU/src -I tools/gpu -o test-raster XenosGLD/test/test-raster.c \
  *     XenosGLD/src/xenos_raster.c XenosGLD/src/xenos_texture.c XenosGLD/src/xenos_fragment.c XenosGLD/src/xenos_gld_state.c libxenos/xenos_bands.c libxenos/xenos_band_tests.c libxenos/xenos_cmd.c libxenos/xenos_state.c \
@@ -74,17 +75,17 @@ typedef struct { const TexSlot *tex; uint32_t mode; float env[4], unitBias; } Te
 static uint32_t gSharedMode;                 /* a frame's mode and environment colour some drawings share (batches alike but */
 static float gSharedEnv[4];                  /* for their texture) */
 
-/* A random texture of GLEngine's (as test-texture.c's); risky: GL_CLAMP and the *_MIPMAP_LINEAR filters, which xenos_raster may
-   refuse, are taken only then. */
+/* A random texture of GLEngine's (as test-texture.c's); risky: GL_CLAMP, which xenos_raster refuses with linear filtering, is
+   taken only then. */
 static void makeTexture(TexSlot *x, uint32_t index, int risky, int base) {
-  static const uint32_t wraps[3] = {0x2901, 0x812f, 0x8370}, mins[4] = {0x2600, 0x2601, 0x2700, 0x2701};
+  static const uint32_t wraps[3] = {0x2901, 0x812f, 0x8370}, mins[6] = {0x2600, 0x2601, 0x2700, 0x2701, 0x2702, 0x2703};
   Texture *t = &x->t;
   XenosTextureInfo info;
   uint32_t p = 0;
   memset(t, 0, sizeof *t);
   t->width = 1u << rnd(7); t->height = 1u << rnd(7);
   while ((t->width > t->height ? t->width : t->height) >> (p + 1)) p++;
-  t->minFilter = risky && rnd(2) ? 0x2702 + rnd(2) : mins[rnd(4)];
+  t->minFilter = mins[rnd(6)];
   t->magFilter = 0x2600 + rnd(2);
   t->levels = t->minFilter >= 0x2700 || rnd(2) ? p + 1 : 1;
   t->source = &kSources[rnd(kSourceCount)];
@@ -144,7 +145,7 @@ static void plainState(XenosGLDState *s, XenosGLDRaster *rs) {
 /* ---- The reference: GL's rules ---- */
 
 typedef struct { double x, y, z, s, t; float c[4]; } Corner;   /* picture coordinates from the top left */
-static unsigned gTwoLevels, gTexturedPixels, gTexelEdges;
+static unsigned gTexturedPixels, gTexelEdges;
 static uint32_t *refColor;
 static float *refDepth;
 static uint8_t *refUnsure;                                 /* a depth decision too close to call: not compared */
@@ -172,7 +173,7 @@ static uint32_t blendRef(uint32_t src, uint32_t dst, const XenosGLDState *s) {
 static uint32_t texturedRef(const TexUse *use, const int64_t X[3], const int64_t Y[3], int64_t area, const Corner c[3], int64_t px,
                             int64_t py, const double f[4], int *edge) {
   double sv[3], tv[3], tt[4], cc[4], out[4];
-  uint32_t texel, colour = 0;
+  uint32_t colour = 0;
   for (int d = 0; d < 3; d++) {
     const int64_t ox = px + 16 * (d == 1), oy = py + 16 * (d == 2);
     sv[d] = tv[d] = 0;
@@ -183,13 +184,12 @@ static uint32_t texturedRef(const TexUse *use, const int64_t X[3], const int64_t
       tv[d] += b * c[i].t;
     }
   }
-  if (!reference(&use->tex->t, use->tex->levels, use->tex->q, use->unitBias, sv[0], tv[0], sv[1] - sv[0], sv[2] - sv[0], tv[1] - tv[0],
-                 tv[2] - tv[0], &texel, edge)) {
-    gTwoLevels++;
-    *edge = 1;
-    texel = 0;
+  {
+    double texel[4];                        /* R, G, B, A, 0 to 255; trilinear: GL's blend of the two levels */
+    referenceTexel(&use->tex->t, use->tex->levels, use->tex->q, use->unitBias, sv[0], tv[0], sv[1] - sv[0], sv[2] - sv[0], tv[1] - tv[0],
+                   tv[2] - tv[0], texel, edge);
+    for (int k = 0; k < 4; k++) tt[k] = texel[k] / 255.0;
   }
-  tt[0] = (texel >> 16 & 255) / 255.0; tt[1] = (texel >> 8 & 255) / 255.0; tt[2] = (texel & 255) / 255.0; tt[3] = (texel >> 24) / 255.0;
   for (int k = 0; k < 4; k++) cc[k] = use->env[k];
   environment(use->mode, use->tex->base, f, tt, cc, out);
   for (int k = 0; k < 4; k++) colour |= (uint32_t)floor(clampUnit(out[k]) * 255.0 + 0.5) << (k == 3 ? 24 : 16 - 8 * k);
@@ -308,7 +308,7 @@ enum { kVertexOffset = 0x10000, kCommandOffset = 0x10000 + (3 * 8192 + 64) * 40 
 static uint32_t *gMemory, gMemoryWords, gPictureOffset, gTextureOffset;
 static int gTexturing;                     /* frames with textures */
 static unsigned gTexFrames, gTexDrawings, gTexRefused[XT_REASONS], gTexBatches, gTexModes[5], gTexBases[XT_BASES], gTexFilters[2],
-    gTexLevels[XT_MAX_LEVELS], gTexClamps[3], gTexMixed, gTexUnusable, gTexTooLong, gTexWords;
+    gTexLevels[XT_MAX_LEVELS], gTexClamps[3], gTexMixed, gTexUnusable, gTexTooLong, gTexWords, gTexTrilinear;
 static XenosRaster gRaster;
 static Model gModel;
 static uint32_t (*gEdram)[kTilePixels];
@@ -447,12 +447,11 @@ static const char *frame(uint32_t width, uint32_t height, uint32_t seed) {
     XenosRasterReason why = xenos_raster_draw(&gRaster, d->slot, pointers, d->n, &d->s, &d->rs, d->textured ? &tu : NULL);
     if (why == XR_DEPTH_RANGE && d->rs.offsetFill) return "offset left the depth range";   /* rare; reported, not hidden */
     if (why == XR_TEXTURE && d->textured) {
-      /* Refused for a reason G-05 names: the frame goes to Apple's renderer. Only GL_CLAMP with linear filtering and two levels. */
+      /* Refused for a reason G-05 names: the frame goes to Apple's renderer. Only GL_CLAMP with linear filtering. */
       const XenosTextureReason tr = gRaster.textureReason;
       const Texture *t = &d->use.tex->t;
       gTexRefused[tr]++;
       if (tr == XT_BORDER) expect(t->wrapS == 0x2900 || t->wrapT == 0x2900, "a border refusal without GL_CLAMP", t->wrapS, t->wrapT);
-      else if (tr == XT_TRILINEAR) expect(t->minFilter >= 0x2702, "a trilinear refusal without *_MIPMAP_LINEAR", t->minFilter, 0);
       else expect(0, "a texture refusal of another kind", (uint32_t)tr, 0);
       return NULL;
     }
@@ -500,6 +499,7 @@ static const char *frame(uint32_t width, uint32_t height, uint32_t seed) {
       textured = 1;
       gTexBatches++;
       gTexFilters[x->choice.filter]++;
+      gTexTrilinear += x->key.trilinear;
       gTexLevels[gRaster.texture[x->texture].levelNumber]++;
       gTexClamps[x->choice.clampS]++;
       gTexBases[gRaster.texture[x->texture].base]++;
@@ -768,7 +768,8 @@ int main(void) {
     printf("; nearest %u linear %u; levels", gTexFilters[0], gTexFilters[1]);
     for (int k = 0; k < XT_MAX_LEVELS; k++) if (gTexLevels[k]) printf(" %d:%u", k, gTexLevels[k]);
     printf("; clamp S wrap %u mirror %u last texel %u; textures not usable %u\n", gTexClamps[0], gTexClamps[1], gTexClamps[2], gTexUnusable);
-    expect(gTwoLevels == 0, "GL samples two levels where xenos_raster took one", gTwoLevels, 0);
+    printf("  trilinear batches %u\n", gTexTrilinear);
+    expect(gTexTrilinear >= 100, "enough trilinear batches", gTexTrilinear, 0);
     expect(gTexFrames >= 250, "enough textured frames", gTexFrames, 0);
     expect(gTexTooLong * 10 < gTexFrames, "few frames longer than one submission", gTexTooLong, gTexFrames);
     expect(gTexMixed >= 100, "enough frames switching shaders", gTexMixed, 0);

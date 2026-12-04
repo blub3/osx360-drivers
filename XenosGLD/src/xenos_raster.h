@@ -23,7 +23,8 @@
  *
  * Textures (2026-12-04, G-05 joined, work-ahead as the rest): unit 0 with GL_TEXTURE_2D on, given by the caller as GLEngine's
  * container (xenos_texture.h); its environment by G-04's shaders (xenos_fragment.h). GL's level and filter are chosen per
- * triangle (exact while w is 1); each (texture, level) used in a frame is converted once into the texture memory at build, and the
+ * triangle (exact while w is 1; trilinear as two levels, texture constants 0 and 1, blended by G-04's shader with the triangle's
+ * fraction); each (texture, level) used in a frame is converted once into the texture memory at build, and the
  * batches break where the binding changes. A texture whose level changes (its revision) inside the frame gives the frame back
  * (XR_TEXTURE); one that changes between the drawing and the build makes the build give up (0). Other units, other targets,
  * coordinates with q other than 1: XR_TEXTURE. A frame whose batch does not fit the caller's command buffer (one submission:
@@ -71,7 +72,7 @@ typedef struct { uint32_t id, levelNumber, revision, offset; XenosTextureLevel l
 typedef struct {
   XenosState state;                  /* scissor in picture rows from the top */
   uint32_t first, count;
-  uint32_t textured, texture;        /* texture: the index into the frame's table */
+  uint32_t textured, texture, texture2;   /* the indices into the frame's table: the level, and (trilinear) the next level */
   XenosTextureChoice choice;
   XenosFragmentKey key;
   float env[4];

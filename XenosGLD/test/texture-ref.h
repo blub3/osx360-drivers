@@ -135,7 +135,7 @@ static uint32_t sampleLevel(const Level *l, double u, double v, int linear, uint
   }
 }
 
-/* GL's texel for one pixel; returns 0 if GL samples two levels (trilinear), *edge on a boundary. */
+/* GL's texel for one pixel; returns 0 if GL samples two levels (trilinear: referenceTexel), *edge on a boundary. */
 static int reference(const Texture *t, const Level *levels, uint32_t q, float unitBias, double s, double tc, double dsdx, double dsdy,
                      double dtdx, double dtdy, uint32_t *out, int *edge) {
   const double w = levels[t->base].width, h = levels[t->base].height;
@@ -163,6 +163,35 @@ static int reference(const Texture *t, const Level *levels, uint32_t q, float un
     *out = sampleLevel(l, s * l->width, tc * l->height, linear, t->wrapS, t->wrapT, edge);
   }
   return 1;
+}
+
+/* GL's texel for one pixel, R, G, B, A from 0 to 255 (not rounded: trilinear's blend of two levels, GL 2.0 3.8.8,
+   (1 - frac(lambda)) tau1 + frac(lambda) tau2, each level's sample rounded to 8 bits as the model's); *edge on a boundary. */
+static void referenceTexel(const Texture *t, const Level *levels, uint32_t q, float unitBias, double s, double tc, double dsdx,
+                           double dsdy, double dtdx, double dtdy, double out[4], int *edge) {
+  const double w = levels[t->base].width, h = levels[t->base].height;
+  const double rho = fmax(hypot(dsdx * w, dtdx * h), hypot(dsdy * w, dtdy * h));
+  double lambda = (rho > 0 ? log2(rho) : -1e30) + t->bias + unitBias;
+  const int mipLinear = t->minFilter == 0x2702 || t->minFilter == 0x2703;
+  const double c = t->magFilter == 0x2601 && (t->minFilter == 0x2700 || t->minFilter == 0x2702) ? 0.5 : 0;
+  lambda = lambda > t->maxLod ? t->maxLod : lambda < t->minLod ? t->minLod : lambda;
+  if (mipLinear && lambda > c && t->base + lambda < q) {
+    const int d1 = (int)t->base + (int)floor(lambda), linear = t->minFilter == 0x2703;
+    const double f = lambda - floor(lambda);
+    const uint32_t a = sampleLevel(&levels[d1], s * levels[d1].width, tc * levels[d1].height, linear, t->wrapS, t->wrapT, edge);
+    const uint32_t b = sampleLevel(&levels[d1 + 1], s * levels[d1 + 1].width, tc * levels[d1 + 1].height, linear, t->wrapS, t->wrapT, edge);
+    if (fabs(lambda - c) < 1e-6) *edge = 1;
+    for (int k = 0; k < 4; k++) {
+      const unsigned shift = k == 3 ? 24 : 16 - 8 * k;
+      out[k] = (1 - f) * (a >> shift & 255) + f * (b >> shift & 255);
+    }
+    return;
+  }
+  {
+    uint32_t texel = 0;
+    reference(t, levels, q, unitBias, s, tc, dsdx, dsdy, dtdx, dtdy, &texel, edge);
+    for (int k = 0; k < 4; k++) out[k] = texel >> (k == 3 ? 24 : 16 - 8 * k) & 255;
+  }
 }
 
 /* GL's texture environment for unit 0 (tables 3.22 and 3.23) by GL's base: f the fragment's colour, t the texel as the base makes

@@ -13,9 +13,10 @@
  *
  * Taken: the 2D target; the formats GLEngine keeps (13 seen in run g05r) and the same formats with client storage; levels up to
  * 2048 texels; GL_REPEAT, GL_MIRRORED_REPEAT, GL_CLAMP_TO_EDGE, and GL_CLAMP where it is GL_CLAMP_TO_EDGE (nearest filtering);
- * NEAREST and LINEAR within a level and the four mipmap filters, *_MIPMAP_LINEAR only where GL takes one level alone. Refused
- * (the caller lets Apple's renderer draw): GL_CLAMP with linear filtering (it blends the border colour), trilinear filtering
- * between two levels, float textures, other targets, coordinates with q other than 1, a minimum LOD above the maximum.
+ * NEAREST and LINEAR within a level and the four mipmap filters; *_MIPMAP_LINEAR between two levels as two levels and GL's
+ * weight, blended by the caller's shader (trilinear, 2026-12-04; XT_TRILINEAR is no longer given). Refused (the caller lets
+ * Apple's renderer draw): GL_CLAMP with linear filtering (it blends the border colour), float textures, other targets,
+ * coordinates with q other than 1, a minimum LOD above the maximum.
  *
  * Guesses, each one constant or function: the clamp field's values (SQ_TEX_WRAP 0, SQ_TEX_MIRROR 1, SQ_TEX_CLAMP_LAST_TEXEL 2:
  * named in published a2xx sources; 0 and 2 ran on the hardware, 0 only inside the texture); that the GPU wraps at the size in the
@@ -67,8 +68,10 @@ uint32_t xenos_texture_texel(uint32_t format, uint32_t type, XenosTextureBase ba
 /* The level's picture (rows of level->row pixels) into the tiled surface of pitch texels. */
 void xenos_texture_convert(const XenosTextureLevel *level, XenosTextureBase base, const uint8_t *pixels, uint32_t *tiled, uint32_t pitch);
 
-/* GL's choice for one triangle: the level and the filter within it (0 nearest, 1 linear), and the clamp modes per axis. */
-typedef struct { uint32_t level, filter, clampS, clampT; float lambda; } XenosTextureChoice;
+/* GL's choice for one triangle: the level and the filter within it (0 nearest, 1 linear), and the clamp modes per axis;
+   with *_MIPMAP_LINEAR between two levels (trilinear, 2026-12-04) also the next level and its weight, GL's frac(lambda), in
+   fraction (0: level alone, level2 = level). */
+typedef struct { uint32_t level, filter, clampS, clampT; float lambda; uint32_t level2; float fraction; } XenosTextureChoice;
 /* x, y window positions, s, t texture coordinates (after the texture matrix, q 1) of the three corners; unitBias the unit's
    LOD bias (state 3200). */
 XenosTextureReason xenos_texture_choose(const XenosTextureInfo *t, float unitBias, const float x[3], const float y[3],

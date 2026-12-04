@@ -2,7 +2,7 @@
 
 ## Waiting for the owner
 
-Kept current by the agent with every commit. Newest state: 2026-12-04 about 14:49. The owner is away; I work on alone (no restart, no one at the screen).
+Kept current by the agent with every commit. Newest state: 2026-12-04 about 15:40. The owner is away; I work on alone (no restart, no one at the screen).
 
 **Xbox now:** b04 loaded on the boot of about 11:12 and working; normal software desktop (GUI up, acceleration off). Health PASS at 12:48 after run b03-6 and at 13:25, 13:41 and 13:59 after runs g03r, g03p and g05r (programs only, no GPU). No stall, no hang on this boot. No more hardware runs are planned before your return: what is left needs b06 (a restart) or your eyes. **Staged for the restart: kernel build b06** (`/Library/OSX360Dev/xenos-b06`; b05 is inside it and its directory renamed `old-xenos-b05`).
 
@@ -27,6 +27,7 @@ Kept current by the agent with every commit. Newest state: 2026-12-04 about 14:4
 - **G-05's reading part (run g05r, programs only, PASSED on the third try):** where GLEngine keeps a 2D texture (container, parameters, one record per mip level with size, row, format, type and address) and which formats it converts to; the texture coordinates come after the texture matrix. The first two tries crashed the **test program** inside Apple's software renderer (mirrored repeat; my first explanation, client storage, was wrong and is corrected in the log); WindowServer and XenosGPU untouched, one crash log file added (`gl-tex.crash.log`).
 - **G-05, first form (work-ahead, host only):** an application's 2D textures for the GPU: GLEngine's container read, every kept format converted to the GPU's proven tiled layout, and GL's mip level chosen per triangle (exact while w is 1, so the GPU's own mip chain is not needed). 3,000 frames through the command check and the model, every pixel within 1 of GL's rules; 12 planted faults caught. Not joined to G-03's batches yet; trilinear filtering and the border colour are refused for now. G-04 now also covers the texture formats ALPHA, LUMINANCE, LUMINANCE_ALPHA and INTENSITY (9,000 frames through the model).
 - **G-05 joined to G-03 (work-ahead, host only):** applications' textured drawings now go into the same GPU frames as the coloured ones (texture levels converted once per frame from GLEngine's memory, G-04's shaders switched in where needed); 339 textured random frames through the command check and the model match GL's rules within 1 per channel; 8 planted faults caught. A frame needing more than one 16 KiB submission is not taken (about 4 % of the test's textured frames).
+- **G-05 trilinear filtering (work-ahead, host only):** GL's blend of two mip levels is no longer refused: both levels go to the GPU and the generated shader blends them with the triangle's weight (exact while w is 1). Through the model within 1 of GL in all three tests; 13 planted faults caught. G-04's shader load now also sets the EDRAM mode again, as every shader load proven on the hardware does (found by reading).
 - Found: a Finder crash at 11:45:58 (QuickDraw `EraseRect` while the GUI stop took WindowServer away during b03-3's way back). Not the GPU; health passed after it.
 
 **Run sheet for your return** (one restart, one sitting; about 50 minutes, of which about 15 need you):
