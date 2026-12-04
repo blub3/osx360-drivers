@@ -4,7 +4,7 @@
 
 Kept current by the agent with every commit. Newest state: 2026-12-04 about 20:30. **b07 is staged for your next restart: the pointer fix as a kernel op (your choice) and B-09's two kernel fixes, in one build.** b06 is still loaded (your restart at 17:05); the WindowServer runs stay stopped until your go. Until the restart I work on what needs none: the 2 MiB log limit (done), the failed `drawn` check (done), the host side of B-03's next form (done).
 
-**Xbox now:** b07 loaded on your restart (boot about 20:08) and working; normal software desktop (GUI up, acceleration off). **The b07 sheet passed every step** (hold on its second run, after a fix to the test); eye runs `vblank` and `paced` passed by program at 20:29; health PASS at 20:30.
+**Xbox now:** b07 loaded on your restart (boot about 20:08) and working; normal software desktop (GUI up, acceleration off). **The b07 sheet passed every step** (hold on its second run, after a fix to the test); eye runs `vblank` and `paced` passed by program at 20:29 and by your eye ("No tear in either"); health PASS at 20:30.
 
 **Done since you left:**
 
