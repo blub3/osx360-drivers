@@ -2,7 +2,7 @@
 
 ## Waiting for the owner
 
-Kept current by the agent with every commit. Newest state: 2026-12-04 about 00:00. **b09-6 ran (your go): it passed its written criteria; the analysis tool marks it FAIL on a stricter rule (one "stale" refusal).** Your view of it is asked.
+Kept current by the agent with every commit. Newest state: 2026-12-04 about 00:00. **b09-6 ran (your go): it passed its written criteria; the analysis tool marks it FAIL on a stricter rule (one "stale" refusal).** Your view: slow for the first moment, fast again after one or two seconds.
 
 **Xbox now:** b09 loaded (boot about 23:33), its sheet PASSED; after b09-6 the normal software desktop again, health PASS, GPU running, heap empty, no new crash log.
 
