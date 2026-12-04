@@ -23,6 +23,11 @@
 #     sweep     (b04 on, B-02's first form) pointer-sweep 1000 60: every check 0 pixels; then health
 #     drawn     (b06, B-02's second form) pointer-sweep 1000 60 stale: XenosGPU agrees, every sweep check within 2, the 20
 #               fills under the pointer within 2; kernel: "pointer drawn by XenosGPU" and its end with 0 late; then health
+#     vblank    (b07, B-09) xenos-test screen 20 vblank: the wait for the blank no longer keeps the first present from its
+#               flip (b06: "did not flip within 100 ms" after 7 frames): PASS, no such kernel line; then health
+#     hold      (b07, b06-4's fault) pointer-under hold: every framebuffer write held by XenosGPU; after the moves 0 pixels
+#               unlike, the pointer drawn before and after every move; kernel "pointer holds" line; then health. Moves
+#               the pointer and writes into the visible framebuffer for about 15 s: nobody at the mouse.
 # G5OUT=osx360-build/tools-out/b05 (b05 on): where stage takes xenos-test and xenos-gpu from (default tools-out/b01), and
 # pointer-sweep if it is there. CACHED=1 (b06): the stage also sets XenosGPUCachedReadbackWindowServer (h5's opt-in: the
 # WindowServer GLD may have a cached readback target; the GLD uses it for surface reads in "lazy" mode only).
@@ -43,7 +48,7 @@ health() {
 stage() {
   local tmp; tmp=$(mktemp -d)
   $S -n g5 "cd ~/osx360-build/gpu-build/XenosGPU/build_kext_tiger && tar cf - XenosGPU.kext" > "$tmp/kext.tar" || stop "kext from the G5"
-  $S -n g5 "cd ~/$G5OUT && tar cf - xenos-test xenos-gpu \$(ls pointer-sweep 2>/dev/null) && cd ~/osx360-build/tools-out/gld && tar cf - screen-compare" > "$tmp/tools.tar" || stop "tools from the G5"
+  $S -n g5 "cd ~/$G5OUT && tar cf - xenos-test xenos-gpu \$(ls pointer-sweep pointer-under 2>/dev/null) && cd ~/osx360-build/tools-out/gld && tar cf - screen-compare" > "$tmp/tools.tar" || stop "tools from the G5"
   (cd "$tmp" && tar xf kext.tar && tar xif tools.tar)
   perl -0pi -e 's|(<key>IOMatchCategory</key>)|<key>XenosGPUCursorTest</key>\n\t\t\t<true/>\n\t\t\t<key>XenosGPUScreen</key>\n\t\t\t<true/>\n\t\t\t<key>XenosGPUScreenTest</key>\n\t\t\t<true/>\n\t\t\t$1|' \
     "$tmp/XenosGPU.kext/Contents/Info.plist"
@@ -54,11 +59,12 @@ stage() {
     grep -c 'XenosGPUCachedReadbackWindowServer' "$tmp/XenosGPU.kext/Contents/Info.plist" | grep -qx 1 || stop "plist key CACHED"
   fi
   local extra=; [ -f "$tmp/pointer-sweep" ] && extra=pointer-sweep
+  [ -f "$tmp/pointer-under" ] && extra="$extra pointer-under"
   local want; want=$(cd "$tmp" && md5sum XenosGPU.kext/Contents/MacOS/XenosGPU XenosGPU.kext/Contents/Info.plist xenos-test xenos-gpu screen-compare $extra | cut -c1-32 | tr '\n' ' ')
   (cd "$tmp" && tar cf - XenosGPU.kext) | $S xbox "sudo mkdir -p /Library/OSX360Dev/xenos-$BUILD && cd /Library/OSX360Dev/xenos-$BUILD &&
     sudo rm -rf XenosGPU.kext && sudo tar xmf - && sudo chown -R root:wheel XenosGPU.kext && sudo chmod -R go-w XenosGPU.kext" || stop "kext to the Xbox"
   (cd "$tmp" && tar cf - xenos-test xenos-gpu screen-compare $extra) | $S xbox "mkdir -p ~/b01 && cd ~/b01 && tar xf -" || stop "tools to the Xbox"
-  local got; got=$($S -n xbox "md5 -q $K/Contents/MacOS/XenosGPU $K/Contents/Info.plist ~/b01/xenos-test ~/b01/xenos-gpu ~/b01/screen-compare ${extra:+~/b01/$extra}" | tr '\n' ' ')
+  local got; got=$($S -n xbox "md5 -q $K/Contents/MacOS/XenosGPU $K/Contents/Info.plist ~/b01/xenos-test ~/b01/xenos-gpu ~/b01/screen-compare $(for e in $extra; do printf '~/b01/%s ' $e; done)" | tr '\n' ' ')
   rm -rf "$tmp"
   echo "staged: binary, plist, xenos-test, xenos-gpu, screen-compare${extra:+, $extra} = $got"
   [ "$got" = "$want" ] || stop "MD5 on the Xbox ($want)"
@@ -151,6 +157,24 @@ drawn() {
   health drawn
 }
 
+screen_vblank() {
+  $S -n xbox 'say "Screen surface test, waiting for the blank, 20 seconds."'
+  $S -n xbox 'n=$(sudo wc -l < /var/log/system.log); cd ~/b01 && sudo ./xenos-test screen 20 vblank; sleep 2;
+    sudo tail -n +$((n + 1)) /var/log/system.log | grep "XenosGPU" | grep -v "regs "' > "$work/vblank.out" 2>&1
+  grep 'screen:\|did not flip\|shown' "$work/vblank.out" | tail -6
+  grep -q 'screen: PASS' "$work/vblank.out" && ! grep -q 'did not flip' "$work/vblank.out" || stop "vblank"
+  health vblank
+}
+
+hold() {
+  $S -n xbox 'n=$(sudo wc -l < /var/log/system.log); cd ~/b01 && sudo ./pointer-under hold; ./xenos-test screen-status 1000; sleep 2;
+    sudo tail -n +$((n + 1)) /var/log/system.log | grep "XenosGPU" | grep -v "regs "' > "$work/hold.out" 2>&1
+  grep 'pointer-under:\|pointer holds' "$work/hold.out" | tail -8
+  grep -q '^pointer-under: hold: PASS' "$work/hold.out" && grep -q 'screen-status: 0 after' "$work/hold.out" &&
+    grep -q 'pointer holds (its client closed)' "$work/hold.out" || stop "hold"
+  health hold
+}
+
 screen_long() {
   $S -n xbox 'say "Screen surface endurance, eleven minutes."'
   $S -n xbox 'cd ~/b01 && sudo ./xenos-test screen 660' > "$work/long.out" 2>&1
@@ -161,14 +185,14 @@ screen_long() {
   health long
 }
 
-[ $# -ge 1 ] || { sed -n 2,31p "$0"; exit 2; }
+[ $# -ge 1 ] || { sed -n 2,36p "$0"; exit 2; }
 crashes=$($S -n xbox 'ls ~/Library/Logs/CrashReporter /Library/Logs/CrashReporter 2>/dev/null | grep -c crash')
 for step in "$@"; do
   echo "== $step ($(date +%H:%M:%S))"
   case $step in
     stage) stage ;; load) load ;; health) health health ;; dumps) dumps ;; cursor) cursor ;;
     short) screen_short ;; keep) screen_keep ;; kill) screen_kill ;; long) screen_long ;; seed) seed ;; paced) screen_paced ;;
-    sweep) sweep ;; drawn) drawn ;;
+    sweep) sweep ;; drawn) drawn ;; vblank) screen_vblank ;; hold) hold ;;
     *) echo "unknown step $step"; exit 2 ;;
   esac
 done

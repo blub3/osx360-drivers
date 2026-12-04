@@ -1083,6 +1083,8 @@ static int cmdScreen(uint32_t seconds, int keep, int paced) {
   XenosBuffer buffer;
   uint32_t status = 9, seed = 0, completed = 0, elapsed = 0, frames = 0, refused = 0, slow = 0, x = 0, shownAt = 0;
   uint32_t waitsDone = 0, waitTimeouts = 0, waitOther = 0, outsideWindow = 0, late = 0, lineMin = 0xffff, lineMax = 0;
+  uint32_t waitsNotShown = 0, waitsStill = 0;
+  int waitedNotShown = 0;
   double t0, worst = 0, waitSum = 0, drawnWorst = 0;
   kern_return_t kr;
   if (seconds < 1 || seconds > 3600) { fprintf(stderr, "screen: 1 to 3600 seconds\n"); return 2; }
@@ -1090,7 +1092,9 @@ static int cmdScreen(uint32_t seconds, int keep, int paced) {
      2: after the start of the vertical blank (drawn before row 444: 45 blank lines and 444 rows, less the 16-line window);
      3: after row 540, inside the square: drawn while the scanout is there (a tear by design; the timing is not judged) */
   const uint32_t waitTop = paced == 2 ? 0 : BandY, waitBottom = paced == 2 ? 1080 : paced == 3 ? BandY + 96 : BandY + BandH;
-  const double budget = paced == 2 ? (45 - 16 + BandY) * 14.8e-6 : (1125 - BandH - 16) * 14.8e-6;
+  /* b07: the window is wider for the band (XENOS_GPU_WAIT_WINDOW: 64 lines), so its budget is smaller (16 before) */
+  const double budget = paced == 2 ? (45 - XENOS_GPU_WAIT_WINDOW(1080u, 0u, 1080u) + BandY) * 14.8e-6
+                                   : (1125 - BandH - XENOS_GPU_WAIT_WINDOW(1080u, (uint32_t)BandY, (uint32_t)(BandY + BandH))) * 14.8e-6;
   xenos_2d_surface_init(&screen, kXenosGPUScreenAddress, 1920, 1080);
   screen.format = XENOS_2D_SCANOUT;
   kr = xenos_screen(&gClient, kXenosGPUScreenStatus, 0, &status);
@@ -1137,10 +1141,17 @@ static int cmdScreen(uint32_t seconds, int keep, int paced) {
       kern_return_t wr = xenos_screen(&gClient, kXenosGPUScreenWait, waitTop << 16 | waitBottom, &line);
       waited = now();
       waitSum += waited - w0;
+      /* b07: before the surface is shown the wait returns at once (flag); a still scan line ends it early (flag); the window
+         after the rows is XENOS_GPU_WAIT_WINDOW lines (16 in b05 and b06; a kernel before b07 returns no flags) */
+      const uint32_t flags = line & ~kXenosGPUWaitLineMask, window = XENOS_GPU_WAIT_WINDOW(1080u, waitTop, waitBottom);
+      line &= kXenosGPUWaitLineMask;
+      waitedNotShown = (flags & kXenosGPUWaitNotShown) != 0;
+      if (waitedNotShown) waitsNotShown++;
+      if (flags & kXenosGPUWaitStill) waitsStill++;
       if (wr == KERN_SUCCESS) waitsDone++; else if (wr == kIOReturnTimeout) waitTimeouts++; else waitOther++;
-      if (wr == KERN_SUCCESS && (line < waitBottom || line >= waitBottom + 16)) outsideWindow++;
-      if (line < lineMin) lineMin = line;
-      if (line > lineMax) lineMax = line;
+      if (wr == KERN_SUCCESS && !(flags & kXenosGPUWaitNotShown) && (line < waitBottom || line >= waitBottom + window)) outsideWindow++;
+      if (!(flags & kXenosGPUWaitNotShown) && line < lineMin) lineMin = line;
+      if (!(flags & kXenosGPUWaitNotShown) && line > lineMax) lineMax = line;
       if (wr != KERN_SUCCESS && waitTimeouts + waitOther <= 3) printf("screen: frame %u wait 0x%08x at line %u\n", frames, wr, line);
     }
     kr = cmd.overflow ? KERN_FAILURE : xenos_submit(&gClient, &buffer, k2DCommands, cmd.count, &sequence, &reason, &word);
@@ -1156,7 +1167,7 @@ static int cmdScreen(uint32_t seconds, int keep, int paced) {
       /* the band again after (1125 - 192 - 16) lines of 14.8 us (1080p, 60 Hz); the time includes the fence wait's own delay */
       const double drawn = now() - waited;
       if (drawn > drawnWorst) drawnWorst = drawn;
-      if (paced != 3 && drawn > budget) late++;
+      if (paced != 3 && drawn > budget && !waitedNotShown) late++;
     }
     if (kr == KERN_SUCCESS) kr = xenos_screen(&gClient, kXenosGPUScreenPresent, sequence, NULL);
     if (kr != KERN_SUCCESS) { printf("screen: frame %u wait or present 0x%08x\n", frames, kr); refused++; break; }
@@ -1172,8 +1183,9 @@ static int cmdScreen(uint32_t seconds, int keep, int paced) {
     if (!paced && dt < 1.0 / 60) usleep((useconds_t)((1.0 / 60 - dt) * 1e6));
   }
   if (paced) {
-    printf("screen: paced: %u waits done, %u timeouts, %u other; lines %u to %u, %u outside the window; wait %.2f ms on average; "
-           "drawn at most %.2f ms after the wait, %u late\n", waitsDone, waitTimeouts, waitOther, lineMin, lineMax, outsideWindow,
+    printf("screen: paced: %u waits done (%u before the surface was shown), %u timeouts (%u scan line still), %u other; lines %u "
+           "to %u, %u outside the window; wait %.2f ms on average; drawn at most %.2f ms after the wait, %u late\n", waitsDone,
+           waitsNotShown, waitTimeouts, waitsStill, waitOther, lineMin, lineMax, outsideWindow,
            frames ? waitSum * 1e3 / frames : 0.0, drawnWorst * 1e3, late);
     if (waitTimeouts || waitOther || outsideWindow || late || waitsDone != frames) refused++;
   }

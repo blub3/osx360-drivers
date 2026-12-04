@@ -25,6 +25,7 @@ kern_return_t xenos_alloc_readback(XenosClient *client, uint32_t bytes, int cach
 kern_return_t xenos_scanout_test(XenosClient *client, uint32_t operation, uint32_t fence);
 /* B-01: the screen surface (kXenosGPUScreen*: attach, present, detach, status). value may be NULL. */
 kern_return_t xenos_screen(XenosClient *client, uint32_t operation, uint32_t argument, uint32_t *value);
+kern_return_t xenos_pointer(XenosClient *client, uint32_t operation, uint32_t xy, uint32_t wh, uint32_t *value);
 kern_return_t xenos_unmap(XenosClient *client, XenosBuffer *buffer);
 kern_return_t xenos_free(XenosClient *client, XenosBuffer *buffer);      /* unmaps first */
 /* Submits words already written at byte offset in buffer. reason and word explain a refusal. */

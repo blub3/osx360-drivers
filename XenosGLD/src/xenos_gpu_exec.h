@@ -44,6 +44,8 @@ typedef struct {
   int result;                 /* its kern_return_t: 0 done, kIOReturnTimeout, or a refusal */
   uint32_t top, bottom;       /* the rows asked for */
   uint32_t line;              /* the scan line when the wait returned */
+  uint32_t window;            /* b07: the lines after the rows that count as passed (XENOS_GPU_WAIT_WINDOW; 16 before) */
+  int notShown, still;        /* b07: returned at once, the surface not shown yet; ended early, the scan line stood still */
   uint32_t waitUS, drawnUS;   /* the wait; from its return until the update's fence completed */
   uint32_t laterBatches;      /* batches of the update submitted after the first (staging went on meanwhile) */
 } XenosPaceReport;
@@ -70,6 +72,18 @@ void xenos_gpu_exec_screen_lazy(int on);
 int xenos_gpu_exec_screen_stale(void);
 int xenos_gpu_exec_screen_lift(uint32_t top, uint32_t bottom);
 int xenos_gpu_exec_screen_pointer_rect(XenosRect *r);
+/* b07 (2026-12-04, b06-4's fault): XenosGPU holds IOFramebuffer's software pointer out of area of Tiger's framebuffer
+   (screen coordinates; kXenosGPUPointer, XenosPointerHold.h) until _release: taken out if it is near, drawn again after.
+   _hold: XD_GPU_OK held (*taken 1 if the pointer was taken out), then _release must follow; XD_GPU_REFUSED not held (the lock
+   busy, a hold running, a kernel before b07 or no software pointer: after two refusals of that last kind in a row it is not
+   asked again in this process). Counted in xenos_gpu_exec_pointer_counts. */
+typedef struct {
+  uint32_t holds, taken, drawn, nextMove, stillHidden, odd, raced, notTaken, refused, busy, releaseFailed, lastRefusal;
+  int off;
+} XenosPointerCounts;
+int xenos_gpu_exec_pointer_hold(const XenosRect *area, int *taken);
+void xenos_gpu_exec_pointer_release(void);
+const XenosPointerCounts *xenos_gpu_exec_pointer_counts(void);
 /* Gives the screen surface up (the kernel shows the desktop's own buffer again); a later attach seeds it anew. */
 void xenos_gpu_exec_screen_detach(void);
 void xenos_gpu_exec_end(void);

@@ -3,7 +3,7 @@
  */
 #include "xenos_present.h"
 #include "../../include/XenosSurfaceQuery.h"
-#include <stddef.h>
+#include <stddef.h>                          /* NULL */
 
 static uint32_t word(const uint8_t *p) {
   return (uint32_t)p[0] << 24 | (uint32_t)p[1] << 16 | (uint32_t)p[2] << 8 | p[3];
@@ -72,26 +72,6 @@ uint32_t xenos_present(const XenosShape *shape, const uint32_t *picture, uint32_
   }
   if (held) screen->pointer(NULL, 0);
   return done;
-}
-
-int xenos_pointer_take_out(int32_t *show, int32_t *obscured, int hardware, XenosBounds saveRect, const volatile uint32_t *save,
-                           const XenosRect *area, const XenosScreen *screen) {
-  const int32_t w = saveRect.maxx - saveRect.minx, h = saveRect.maxy - saveRect.miny;
-  int32_t x, y;
-  if (*show != 0 || hardware) return 0;                 /* not drawn into the screen now */
-  if (area->w < 1 || area->h < 1 || w < 1 || h < 1) return 0;   /* nothing of it on the screen, or nothing to read or write */
-  if (!(saveRect.minx < area->x + area->w && area->x < saveRect.maxx && saveRect.miny < area->y + area->h && area->y < saveRect.maxy))
-    return 0;                                           /* touches, as IOFramebuffer's own test (strict) */
-  if (save == NULL || screen == NULL || screen->base == NULL || screen->rowBytes % 4 || w < 1 || h < 1 || w > 64 || h > 64 ||
-      saveRect.minx < 0 || saveRect.miny < 0 || saveRect.maxx > (int32_t)screen->width || saveRect.maxy > (int32_t)screen->height)
-    return -1;
-  for (y = 0; y < h; y++) {
-    volatile uint32_t *to = screen->base + (uint32_t)(saveRect.miny + y) * (screen->rowBytes / 4) + (uint32_t)saveRect.minx;
-    for (x = 0; x < w; x++) to[x] = save[y * w + x];
-  }
-  *show = 1;
-  *obscured = 1;
-  return 1;
 }
 
 int xenos_shape_clips(const XenosShape *shape, uint32_t width, uint32_t height, XenosRect *out, int *overlap) {

@@ -137,7 +137,10 @@ static int submitBatch(uint32_t what) {
     xenos_gpu_exec_pace.result = (int)xenos_screen(&client, kXenosGPUScreenWait, paceSpan, &line);
     paceReturned = now();
     xenos_gpu_exec_pace.waitUS = (uint32_t)((paceReturned - t0) * 1e6);
-    xenos_gpu_exec_pace.line = line;
+    xenos_gpu_exec_pace.line = line & kXenosGPUWaitLineMask;
+    xenos_gpu_exec_pace.notShown = (line & kXenosGPUWaitNotShown) != 0;
+    xenos_gpu_exec_pace.still = (line & kXenosGPUWaitStill) != 0;
+    xenos_gpu_exec_pace.window = XENOS_GPU_WAIT_WINDOW(1080u, paceSpan >> 16, paceSpan & 0xffffu);
     xenos_gpu_exec_pace.waited = 1;
     paceSpan = 0;
   } else if (xenos_gpu_exec_pace.waited) {
@@ -608,6 +611,56 @@ int xenos_gpu_exec_screen_lift(uint32_t top, uint32_t bottom) {
   if (!screenKernel || top >= bottom || bottom > 0xffffu) return XD_GPU_REFUSED;
   return xenos_screen(&client, kXenosGPUScreenLift, top << 16 | bottom, &lifted) == KERN_SUCCESS ? XD_GPU_OK : XD_GPU_REFUSED;
 }
+
+static XenosPointerCounts pointerCounts;
+static int pointerUnsupported;
+
+int xenos_gpu_exec_pointer_hold(const XenosRect *area, int *taken) {
+  uint32_t value = 0;
+  int32_t x, y, w, h;
+  kern_return_t kr;
+  *taken = 0;
+  if (pointerCounts.off || area == NULL || !openOnce()) return XD_GPU_REFUSED;
+  x = area->x < -32768 ? -32768 : area->x > 32767 ? 32767 : area->x;
+  y = area->y < -32768 ? -32768 : area->y > 32767 ? 32767 : area->y;
+  w = area->w > 65535 ? 65535 : area->w;
+  h = area->h > 65535 ? 65535 : area->h;
+  if (w < 1 || h < 1) return XD_GPU_REFUSED;
+  kr = xenos_pointer(&client, kXenosGPUPointerHold, (uint32_t)(uint16_t)x << 16 | (uint32_t)(uint16_t)y, (uint32_t)w << 16 | (uint32_t)h, &value);
+  if (kr != KERN_SUCCESS) {
+    pointerCounts.refused++;
+    pointerCounts.lastRefusal = (uint32_t)kr;
+    if (kr == kIOReturnBusy) pointerCounts.busy++;
+    if (kr == kIOReturnUnsupported || kr == kIOReturnNotPermitted || kr == kIOReturnBadArgument) {
+      if (++pointerUnsupported >= 2) {
+        pointerCounts.off = 1;
+        fprintf(stderr, "gpu: pointer hold refused 0x%08x twice: not asked again\n", kr);
+      }
+    } else {
+      pointerUnsupported = 0;
+    }
+    return XD_GPU_REFUSED;
+  }
+  pointerUnsupported = 0;
+  pointerCounts.holds++;
+  if (value == 1) { pointerCounts.taken++; *taken = 1; }
+  return XD_GPU_OK;
+}
+
+void xenos_gpu_exec_pointer_release(void) {
+  uint32_t value = 0;
+  if (xenos_pointer(&client, kXenosGPUPointerRelease, 0, 0, &value) != KERN_SUCCESS) { pointerCounts.releaseFailed++; return; }
+  if (value & kXenosGPUPointerRaced) pointerCounts.raced++;
+  switch (value & 0xff) {
+    case kXenosGPUPointerDrawn: pointerCounts.drawn++; break;
+    case kXenosGPUPointerNextMove: pointerCounts.nextMove++; break;
+    case kXenosGPUPointerStillHidden: pointerCounts.stillHidden++; break;
+    case kXenosGPUPointerOdd: pointerCounts.odd++; break;
+    default: pointerCounts.notTaken++; break;
+  }
+}
+
+const XenosPointerCounts *xenos_gpu_exec_pointer_counts(void) { return &pointerCounts; }
 
 int xenos_gpu_exec_screen_pointer_rect(XenosRect *r) {
   uint32_t a = 0, b = 0;

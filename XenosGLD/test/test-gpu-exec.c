@@ -98,6 +98,20 @@ static int screenWaitSubmits;
 static int screenStales, screenLifts, screenLiftSubmits, screenLiftWaits, pointerShown;
 static kern_return_t staleAnswer = KERN_SUCCESS;
 static uint32_t screenLiftSpan;
+/* b07's pointer hold, as XenosGPU answers it (or refuses: busy, unsupported) */
+static int pointerCalls;
+static uint32_t pointerOp, pointerXY, pointerWH, pointerTakenAnswer = 1, pointerReleaseAnswer = kXenosGPUPointerDrawn;
+static kern_return_t pointerAnswer = KERN_SUCCESS;
+kern_return_t xenos_pointer(XenosClient *client, uint32_t operation, uint32_t xy, uint32_t wh, uint32_t *value) {
+  (void)client;
+  pointerCalls++;
+  pointerOp = operation; pointerXY = xy; pointerWH = wh;
+  if (value) *value = 0;
+  if (pointerAnswer != KERN_SUCCESS) return pointerAnswer;
+  if (value) *value = operation == kXenosGPUPointerHold ? pointerTakenAnswer : pointerReleaseAnswer;
+  return KERN_SUCCESS;
+}
+
 kern_return_t xenos_screen(XenosClient *client, uint32_t operation, uint32_t argument, uint32_t *value) {
   (void)client;
   if (value) *value = 0;
@@ -453,6 +467,35 @@ static void screenDirect(void) {
            "pointer rect: (10, 20) 16 x 16", p.x, p.w);
     pointerShown = 0;
     expect(xenos_gpu_exec_screen_pointer_rect(&p) == XD_GPU_OK && p.w == 0 && p.h == 0, "pointer rect: none shown", p.w, 0);
+    /* b07: the hold packs the area (x and y as signed 16 bits), counts its answers, and stops asking after two refusals of
+       the "not there" kind in a row; busy is only counted. Once: screenDirect runs for both cached settings. */
+    static int pointerTested;
+    if (!pointerTested++) {
+      const XenosRect area = {-5, 30, 100, 2000}, empty = {0, 0, 0, 5};
+      const XenosPointerCounts *c = xenos_gpu_exec_pointer_counts();
+      int taken = 0, calls;
+      expect(xenos_gpu_exec_pointer_hold(&area, &taken) == XD_GPU_OK && taken == 1 && pointerOp == kXenosGPUPointerHold &&
+             pointerXY == (0xfffbu << 16 | 30u) && pointerWH == (100u << 16 | 2000u) && c->holds == 1 && c->taken == 1,
+             "pointer hold: area packed, taken", (long)pointerXY, (long)pointerWH);
+      xenos_gpu_exec_pointer_release();
+      expect(pointerOp == kXenosGPUPointerRelease && c->drawn == 1, "pointer release: drawn again counted", c->drawn, 0);
+      pointerTakenAnswer = 0; pointerReleaseAnswer = kXenosGPUPointerNotTaken | kXenosGPUPointerRaced;
+      expect(xenos_gpu_exec_pointer_hold(&area, &taken) == XD_GPU_OK && taken == 0 && c->holds == 2 && c->taken == 1,
+             "pointer hold: far away, held but not taken", c->holds, c->taken);
+      xenos_gpu_exec_pointer_release();
+      expect(c->notTaken == 1 && c->raced == 1, "pointer release: not taken and raced counted", c->notTaken, c->raced);
+      calls = pointerCalls;
+      expect(xenos_gpu_exec_pointer_hold(&empty, &taken) == XD_GPU_REFUSED && pointerCalls == calls, "pointer hold: an empty area not asked", pointerCalls, calls);
+      pointerAnswer = kIOReturnBusy;
+      expect(xenos_gpu_exec_pointer_hold(&area, &taken) == XD_GPU_REFUSED && xenos_gpu_exec_pointer_hold(&area, &taken) == XD_GPU_REFUSED &&
+             xenos_gpu_exec_pointer_hold(&area, &taken) == XD_GPU_REFUSED && c->busy == 3 && !c->off, "pointer hold: busy refused, asked again", c->busy, c->off);
+      pointerAnswer = kIOReturnUnsupported;          /* a kernel before b07: no method 9 */
+      expect(xenos_gpu_exec_pointer_hold(&area, &taken) == XD_GPU_REFUSED && !c->off, "pointer hold: one unsupported, asked again", c->off, 0);
+      expect(xenos_gpu_exec_pointer_hold(&area, &taken) == XD_GPU_REFUSED && c->off, "pointer hold: two unsupported in a row, off", c->off, 0);
+      calls = pointerCalls;
+      pointerAnswer = KERN_SUCCESS;
+      expect(xenos_gpu_exec_pointer_hold(&area, &taken) == XD_GPU_REFUSED && pointerCalls == calls, "pointer hold: off, not asked again", pointerCalls, calls);
+    }
   }
   /* B-06: with the texture cache, the copies read from heap allocations the checker knows; an unchanged update writes
      nothing, one changed texel one band; the cache's copy holds the texels */

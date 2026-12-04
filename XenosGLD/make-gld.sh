@@ -102,7 +102,7 @@ $cc -I "$1/libxenos" -I "$1/XenosGPU/src" -I "$src/src" -framework IOKit -framew
   "$check"/xenos_vertex_tests.o "$check"/xenos_edram.o "$check"/xenos_client.o "$check"/XenosCommandCheck.o
 # b06-4's diagnosis: a block written under the software pointer as the GLD writes an update, the pointer moved away, both sides read.
 $cc -I "$1/libxenos" -I "$1/XenosGPU/src" -I "$src/src" -framework IOKit -framework CoreFoundation -framework ApplicationServices \
-  -o "$out/pointer-under" "$1/tools/gpu/pointer-under.c" "$dis/xenos_present.o" "$dis/xenos_gpu_exec.o" "$dis/xenos_texture_cache.o" "$dis/xenos_tile_read.o" "$dis/xenos_compose.o" \
+  -o "$out/pointer-under" "$1/tools/gpu/pointer-under.c" "$dis/xenos_gpu_exec.o" "$dis/xenos_texture_cache.o" "$dis/xenos_tile_read.o" "$dis/xenos_compose.o" \
   "$check"/xenos_2d.o "$check"/xenos_2d_probe.o "$check"/xenos_cmd.o "$check"/xenos_state.o "$check"/xenos_shader.o \
   "$check"/xenos_vertex_tests.o "$check"/xenos_edram.o "$check"/xenos_client.o "$check"/XenosCommandCheck.o
 # Step 3's diagnosis (2026-12-04): the square test's frames through the GLD's direct path, the surface read back after each.
@@ -122,7 +122,7 @@ gcc $sdk -std=gnu99 -Wall -Wextra -I "$1/include" -I "$src/src" -I "$1/libxenos"
 "$out/t/test-gld-display"
 "$out/t/test-display" 300
 # b06-4's fix: the software pointer taken out before the GLD reads or writes the framebuffer, against a model of the cursor.
-gcc $sdk -std=c99 -Wall -Wextra -O2 -I "$src/src" -I "$1/include" -o "$out/t/test-pointer-guard" "$src/test/test-pointer-guard.c" "$src/src/xenos_present.c"
+gcc $sdk -std=c99 -Wall -Wextra -O2 -I "$src/src" -I "$1/XenosGPU/src" -I "$1/include" -o "$out/t/test-pointer-guard" "$src/test/test-pointer-guard.c" "$src/src/xenos_present.c"
 "$out/t/test-pointer-guard"
 
 # The WindowServer build (G3): hybrid, display and decision on GLRendererFloat; and the same made for pretend (g3-0).

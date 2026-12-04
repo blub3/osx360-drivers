@@ -23,6 +23,10 @@ int xenos_gpu_exec_screen_stale(void) { return XD_GPU_REFUSED; }
 int xenos_gpu_exec_screen_lift(uint32_t top, uint32_t bottom) { (void)top; (void)bottom; return XD_GPU_REFUSED; }
 int xenos_gpu_exec_screen_read_rect(const XenosRect *rect, uint32_t *out) { (void)rect; (void)out; return XD_GPU_REFUSED; }
 int xenos_gpu_exec_screen_pointer_rect(XenosRect *r) { r->x = r->y = r->w = r->h = 0; return XD_GPU_REFUSED; }
+static XenosPointerCounts stubPointerCounts;   /* b07's pointer hold: never held here */
+int xenos_gpu_exec_pointer_hold(const XenosRect *area, int *taken) { (void)area; *taken = 0; stubPointerCounts.refused++; return XD_GPU_REFUSED; }
+void xenos_gpu_exec_pointer_release(void) { stubPointerCounts.releaseFailed++; }
+const XenosPointerCounts *xenos_gpu_exec_pointer_counts(void) { return &stubPointerCounts; }
 void xenos_gpu_exec_screen_cache(int on, uint32_t budget) { (void)on; (void)budget; }
 const XtcCounts *xenos_gpu_exec_cache_counts(void) { return NULL; }
 int xenos_gpu_exec_screen_read_back(uint32_t *out) { (void)out; return 1; }

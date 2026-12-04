@@ -35,12 +35,6 @@ int xenos_gld_is_compositor(void);       /* xenos_gld_log.c */
 #endif
 #include "../../include/XenosSurfaceQuery.h"
 #include <IOKit/IOKitLib.h>
-#ifdef XENOS_GLD_WINDOWSERVER                    /* the shared cursor memory (b06-4's fix); after IOKitLib (MacTypes' Point) */
-#include <mach/mach.h>
-#include <IOKit/IOSharedLock.h>
-#include <IOKit/graphics/IOGraphicsTypes.h>
-#include <IOKit/graphics/IOFramebufferShared.h>
-#endif
 #include <pthread.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -226,7 +220,7 @@ static int directAttached, directAttachFailures;
 /* B-09, simplest form (b05): what the waits did, the first five one by one, then one line per 100. "late": the update was not
    drawn before the scanout could reach its top row again (a frame of 1,125 lines of 14.8 us, as 1080p at 60 Hz, less the
    update's rows and the 16-line window; the time includes the fence wait's own delay, so it errs towards late). */
-static struct { uint32_t n, done, timeouts, refused, late, split, waitUS, maxWaitUS, maxDrawnUS; } paced;
+static struct { uint32_t n, done, timeouts, refused, late, split, waitUS, maxWaitUS, maxDrawnUS, notShown, still; } paced;
 
 /* B-06, first form: the cache's counts every 200 direct updates (when = 0), at a give-up of the screen surface when they
    changed since the last line (when = 2; b03-6 ended with 191 updates and no line, since report() is not reached when
@@ -247,10 +241,12 @@ static void pacedReport(void) {
   uint32_t rows, budgetUS;
   if (!p->waited) return;
   rows = p->bottom > p->top ? p->bottom - p->top : 0;
-  budgetUS = rows + 16 < 1125 ? (1125 - rows - 16) * 148 / 10 : 0;
+  budgetUS = rows + p->window < 1125 ? (1125 - rows - p->window) * 148 / 10 : 0;
   paced.n++;
   if (p->result == 0) paced.done++; else if (p->result == (int)kIOReturnTimeout) paced.timeouts++; else paced.refused++;
-  if (p->drawnUS > budgetUS) paced.late++;
+  if (p->notShown) paced.notShown++;
+  if (p->still) paced.still++;
+  if (p->drawnUS > budgetUS && !p->notShown) paced.late++;
   if (p->laterBatches) paced.split++;
   paced.waitUS += p->waitUS;
   if (p->waitUS > paced.maxWaitUS) paced.maxWaitUS = p->waitUS;
@@ -260,8 +256,8 @@ static void pacedReport(void) {
         (unsigned)p->top, (unsigned)p->bottom, (unsigned)p->result, (unsigned)p->waitUS, (unsigned)p->line, (unsigned)p->drawnUS,
         (unsigned)budgetUS, (unsigned)p->laterBatches);
   if (paced.n % 100 == 0)
-    SAY("display: paced %u: %u waited, %u timeouts, %u refused, %u late, %u split; wait %u us on average, at most %u; drawn at most %u us\n",
-        (unsigned)paced.n, (unsigned)paced.done, (unsigned)paced.timeouts, (unsigned)paced.refused, (unsigned)paced.late,
+    SAY("display: paced %u: %u waited (%u before the surface was shown), %u timeouts (%u scan line still), %u refused, %u late, %u split; wait %u us on average, at most %u; drawn at most %u us\n",
+        (unsigned)paced.n, (unsigned)paced.done, (unsigned)paced.notShown, (unsigned)paced.timeouts, (unsigned)paced.still, (unsigned)paced.refused, (unsigned)paced.late,
         (unsigned)paced.split, (unsigned)(paced.waitUS / paced.n), (unsigned)paced.maxWaitUS, (unsigned)paced.maxDrawnUS);
 }
 static int directHook(void *c, int operation, const XenosDisplayLayer *layers, uint32_t count, const XenosShape *shape) {
@@ -359,73 +355,20 @@ static void directCheck(void) {
 }
 
 #if defined(XENOS_GLD_WINDOWSERVER) && !defined(XENOS_GLD_PRETEND)
-/* b06-4's fix (2026-12-04): IOFramebuffer's software pointer kept out of what the GLD reads and writes in the framebuffer
-   (xenos_pointer_take_out). The shared cursor memory of XenonFramebufferTest (as WindowServer has it), its lock taken with
-   ev_try_lock (IOKit's user library; the kernel only tries it too and does its cursor work later when it is busy), at most
-   about 2 ms of tries, else the screen is used without it (counted). IOFramebuffer of 10.4 keeps the pixels under the pointer
-   in the last 16 KiB of that memory (after the cursor images; 64 x 64 x 4 bytes); used only if the memory is exactly the size
-   measured on the Xbox (278,764 bytes, version 3), not a hardware cursor, and mapped writable. **As of 2026-12-04 it is
-   not:** IOFramebuffer maps the cursor memory writable only through its server connection (WindowServer's own, exclusive);
-   the shared connection the GLD can open gets it read-only (pointer-under guard: SIGBUS on the lock), so the hook stays off
-   and the GLD behaves as before. Kept for a writable way in (the kernel's, b07). */
-static volatile StdFBShmem_t *cursorMemory;
-static uint32_t pointerTakenOut, pointerBusy, pointerOdd, pointerHolds;
-enum { kCursorMemoryBytes = 278764, kCursorSaveBytes = 64 * 64 * 4 };
-
+/* b06-4's fault (2026-12-04): IOFramebuffer's software pointer kept out of what the GLD reads and writes in the framebuffer.
+   The shared cursor memory is read-only for the GLD (pointer-under guard, 18:36: SIGBUS on its lock), so XenosGPU does it
+   (b07, xenos_gpu_exec_pointer_hold): held out before, drawn again after. Refused (a kernel before b07, the lock busy, a
+   hold running) and the screen is used as before; the counts are in the report. */
 static int pointerHook(const XenosRect *area, int hold) {
-  static XenosScreen plain;
-  volatile StdFBShmem_t *m = cursorMemory;
-  int32_t show, obscured, tries, r;
-  XenosBounds saved;
-  if (m == NULL) return 0;
-  if (!hold) { ev_unlock((ev_lock_t)&m->cursorSema); return 0; }
-  for (tries = 0; !ev_try_lock((ev_lock_t)&m->cursorSema); tries++) {
-    if (tries >= 200) { pointerBusy++; return 0; }
-    usleep(10);
-  }
-  pointerHolds++;
-  if (plain.base == NULL) { plain.base = screenHook(NULL)->base; plain.rowBytes = 1920 * 4; plain.width = 1920; plain.height = 1080; }
-  show = m->cursorShow;
-  obscured = m->cursorObscured;
-  saved.minx = m->saveRect.minx; saved.maxx = m->saveRect.maxx; saved.miny = m->saveRect.miny; saved.maxy = m->saveRect.maxy;
-  r = xenos_pointer_take_out(&show, &obscured, m->hardwareCursorActive != 0, saved,
-                             (const volatile uint32_t *)((volatile uint8_t *)m + kCursorMemoryBytes - kCursorSaveBytes), area, &plain);
-  if (r == 1) {
-    m->cursorShow = (char)show;
-    m->cursorObscured = (char)obscured;
-    if (++pointerTakenOut % 100 == 1)
-      SAY("display: pointer taken out of the framebuffer %u times (lock busy %u, not plausible %u, %u holds)\n",
-          (unsigned)pointerTakenOut, (unsigned)pointerBusy, (unsigned)pointerOdd, (unsigned)pointerHolds);
-  } else if (r < 0) {
-    pointerOdd++;
+  int taken = 0;
+  if (!hold) { xenos_gpu_exec_pointer_release(); return 0; }
+  if (xenos_gpu_exec_pointer_hold(area, &taken) != XD_GPU_OK) return 0;
+  if (taken && xenos_gpu_exec_pointer_counts()->taken % 100 == 1) {
+    const XenosPointerCounts *p = xenos_gpu_exec_pointer_counts();
+    SAY("display: pointer held out by XenosGPU %u times (%u holds, %u refused, %u drawn again, %u at its next move)\n",
+        (unsigned)p->taken, (unsigned)p->holds, (unsigned)p->refused, (unsigned)p->drawn, (unsigned)p->nextMove);
   }
   return 1;
-}
-
-static void openCursorMemory(io_service_t framebuffer) {
-  io_connect_t port = MACH_PORT_NULL;
-  vm_address_t address = 0;
-  vm_size_t size = 0;
-  kern_return_t kr = IOServiceOpen(framebuffer, mach_task_self(), kIOFBSharedConnectType, &port);
-  volatile StdFBShmem_t *m;
-  if (kr == KERN_SUCCESS) kr = IOConnectMapMemory(port, kIOFBCursorMemory, mach_task_self(), &address, &size, kIOMapAnywhere);
-  int writable = 0;
-  m = (volatile StdFBShmem_t *)address;
-  if (kr == KERN_SUCCESS) {              /* the shared connection maps it read-only (pointer-under guard, 18:36: SIGBUS on the lock) */
-    vm_address_t at = address;
-    vm_size_t bytes = 0;
-    vm_region_basic_info_data_t info;
-    mach_msg_type_number_t count = VM_REGION_BASIC_INFO_COUNT;
-    mach_port_t object = MACH_PORT_NULL;
-    writable = vm_region(mach_task_self(), &at, &bytes, VM_REGION_BASIC_INFO, (vm_region_info_t)&info, &count, &object) == KERN_SUCCESS &&
-               at <= address && (info.protection & VM_PROT_WRITE) != 0;
-  }
-  if (kr == KERN_SUCCESS && writable && size >= kCursorMemoryBytes && m->version == 3 && m->structSize == kCursorMemoryBytes &&
-      !m->hardwareCursorActive)
-    cursorMemory = m;
-  SAY("display: pointer kept out of framebuffer reads and writes: %s (0x%08x, %lu bytes, %s, version %d, size %d)\n",
-      cursorMemory ? "on" : "off", (unsigned)kr, (unsigned long)size, writable ? "writable" : "read-only",
-      kr == KERN_SUCCESS ? (int)m->version : 0, kr == KERN_SUCCESS ? (int)m->structSize : 0);
 }
 
 /* XenonFramebufferTest's window client, for WindowServer only (include/XenosWindowAperture.h): the linear framebuffer,
@@ -451,8 +394,7 @@ static const XenosScreen *screenHook(void *c) {
       screen.rowBytes = 1920 * 4;
       screen.width = 1920;
       screen.height = 1080;
-      openCursorMemory(framebuffer);
-      if (cursorMemory) screen.pointer = pointerHook;
+      screen.pointer = pointerHook;
     }
     if (framebuffer) IOObjectRelease(framebuffer);
   }
@@ -521,21 +463,28 @@ static int surfaceReadHook(void *c, const XenosRect *b, uint32_t *out) {
    million uncached reads (to optimize later: the cached readback of h5). */
 static int writeBackHook(void *c) {
   static uint32_t *whole;
+  static const XenosRect all = {0, 0, 1920, 1080};
   const XenosScreen *screen = screenHook(c);
   XenosRect skip;
   uint32_t x, y;
+  int held;
   if (screen == NULL || screen->base == NULL || screen->width != 1920 || screen->height != 1080) return XD_GPU_REFUSED;
   if (whole == NULL && (whole = malloc(1920u * 1080u * 4u)) == NULL) return XD_GPU_REFUSED;
   if (xenos_gpu_exec_screen_lift(0, screen->height) != XD_GPU_OK || xenos_gpu_exec_screen_read_back(whole) != XD_GPU_OK) return XD_GPU_REFUSED;
-  if (xenos_gpu_exec_screen_pointer_rect(&skip) != XD_GPU_OK) skip.w = skip.h = 0;
+  /* b07: the whole screen held, so IOFramebuffer's pointer is taken out and drawn again over the written pixels, saving them
+     (closes b06's known limitation: its saved pixels were those of the moment it last drew). Without the hold its box is left
+     alone, as in b06. */
+  held = screen->pointer != NULL && screen->pointer(&all, 1);
+  if (held || xenos_gpu_exec_screen_pointer_rect(&skip) != XD_GPU_OK) skip.w = skip.h = 0;
   for (y = 0; y < screen->height; y++) {
     volatile uint32_t *row = (volatile uint32_t *)screen->base + (size_t)y * (screen->rowBytes / 4);
     const int inSkip = skip.w > 0 && (int32_t)y >= skip.y && (int32_t)y < skip.y + skip.h;
     for (x = 0; x < screen->width; x++)
       if (!inSkip || (int32_t)x < skip.x || (int32_t)x >= skip.x + skip.w) row[x] = whole[y * 1920u + x];
   }
-  SAY("display: direct: framebuffer written back from the surface (pointer box (%d, %d) %d x %d left alone)\n", (int)skip.x,
-      (int)skip.y, (int)skip.w, (int)skip.h);
+  if (held) screen->pointer(NULL, 0);
+  SAY("display: direct: framebuffer written back from the surface (%s; pointer box (%d, %d) %d x %d left alone)\n",
+      held ? "pointer held" : "pointer not held", (int)skip.x, (int)skip.y, (int)skip.w, (int)skip.h);
   return XD_GPU_OK;
 }
 
@@ -893,6 +842,14 @@ static void report(void) {
   if (display.mode == XD_DIRECT)
     SAY("display: direct: %u updates drawn by the GPU, %u CPU pictures uploaded, screen surface given up %u times\n", (unsigned)c->direct,
         (unsigned)c->directUploads, (unsigned)c->directDetaches);
+  {
+    const XenosPointerCounts *p = xenos_gpu_exec_pointer_counts();
+    if (p->holds || p->refused)
+      SAY("display: pointer holds (b07): %u holds, %u taken, %u drawn again, %u at its next move, %u still hidden, %u odd, %u raced; "
+          "%u refused (%u busy, last 0x%08x)%s\n", (unsigned)p->holds, (unsigned)p->taken, (unsigned)p->drawn, (unsigned)p->nextMove,
+          (unsigned)p->stillHidden, (unsigned)p->odd, (unsigned)p->raced, (unsigned)p->refused, (unsigned)p->busy,
+          (unsigned)p->lastRefusal, p->off ? ", no longer asked" : "");
+  }
   if (display.directLazy)
     SAY("display: lazy direct: %u updates without a CPU picture, stale refused %u, later %u; %u surface reads (%u failed), %u write-backs (%u failed)\n",
         (unsigned)c->directGpuOnly, (unsigned)c->staleRefused, (unsigned)c->staleLater, (unsigned)c->surfaceReads,

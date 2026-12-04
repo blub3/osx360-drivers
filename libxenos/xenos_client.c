@@ -81,6 +81,14 @@ kern_return_t xenos_screen(XenosClient *client, uint32_t operation, uint32_t arg
   return kr;
 }
 
+/* b07: the pointer hold (XenosGPUProtocol.h); area as x << 16 | y (signed 16 bits each) and w << 16 | h. */
+kern_return_t xenos_pointer(XenosClient *client, uint32_t operation, uint32_t xy, uint32_t wh, uint32_t *value) {
+  uint32_t out = 0;
+  kern_return_t kr = IOConnectMethodScalarIScalarO(client->connection, kXenosGPUPointer, 3, 1, operation, xy, wh, &out);
+  if (value != NULL) *value = out;
+  return kr;
+}
+
 kern_return_t xenos_unmap(XenosClient *client, XenosBuffer *buffer) {
   if (buffer->cpu == NULL) {
     return KERN_SUCCESS;
