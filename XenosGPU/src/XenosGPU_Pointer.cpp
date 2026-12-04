@@ -60,6 +60,7 @@ void XenosGPU::pointerWatchStart(void) {
   _pointerWatching = true;
   _pointerPending = 0;
   _pointerRepresents = 0;
+  _staleNotShown = _staleBusy = _staleLockBusy = _staleMoved = _staleRepresents = 0;
   const StdFBShmem_t *shmem = sharedCursor(_pointerFramebuffer);
   if (!pointerMemoryPlausible(shmem)) {
     _pointerOff = true;
@@ -75,7 +76,10 @@ void XenosGPU::pointerWatchStart(void) {
 
 void XenosGPU::pointerWatchStop(void) {
   if (_pointerWatching) {
-    IOLog("XenosGPU: pointer watch ended after %lu re-presents\n", (unsigned long)_pointerRepresents);
+    IOLog("XenosGPU: pointer watch ended after %lu re-presents; stale asked later: %lu not shown, %lu ring busy, %lu pointer "
+          "lock busy, %lu moved meanwhile; %lu re-presented at the request (b10)\n", (unsigned long)_pointerRepresents,
+          (unsigned long)_staleNotShown, (unsigned long)_staleBusy, (unsigned long)_staleLockBusy, (unsigned long)_staleMoved,
+          (unsigned long)_staleRepresents);
     _pointerWatching = false;
   }
 }
@@ -201,6 +205,8 @@ static bool framebufferFields(IOService *service, UInt32 width, FramebufferField
   return true;
 }
 
+static bool cursorLock(StdFBShmem_t *shmem);   // b07's, below
+
 IOReturn XenosGPU::screenStale(void *client, UInt32 on, UInt32 *value) {
   if (!_screenAttached || _scanoutTestOwner != client) return kIOReturnNotPermitted;
   if (on == 0) {
@@ -221,16 +227,10 @@ IOReturn XenosGPU::screenStale(void *client, UInt32 on, UInt32 *value) {
   if (_pointerOff || !pointerMemoryPlausible(shmem) || !framebufferFields(_pointerFramebuffer, _width, &fb)) {
     return kIOReturnUnsupported;
   }
-  // Not yet: the surface not shown, or the watch has not yet re-presented the pointer's last change (the surface would
-  // hold it at an older place). The owner asks again after a later update.
-  if (!_flipOn || _flipFront != 1 || _pointerPending != 0) return kIOReturnNotReady;
-  {
-    const UInt32 words[kPointerWords] = {
-      (UInt32)shmem->frame, (UInt32)shmem->cursorShow, (UInt32)shmem->cursorObscured, (UInt32)shmem->cursorLoc.x,
-      (UInt32)shmem->cursorLoc.y, (UInt32)shmem->cursorRect.minx, (UInt32)shmem->cursorRect.miny,
-      (UInt32)shmem->cursorRect.maxx, (UInt32)shmem->cursorRect.maxy
-    };
-    for (UInt32 i = 0; i < kPointerWords; i++) if (words[i] != _pointerLast[i]) return kIOReturnNotReady;
+  // Not yet: the surface not shown (the owner asks again after a later update).
+  if (!_flipOn || _flipFront != 1) {
+    _staleNotShown++;
+    return kIOReturnNotReady;
   }
   if (_surfaceMap == NULL) {
     IODeviceMemory *memory = IODeviceMemory::withRange(_flipBuffer, kSurfacePitch * kSurfaceRows * 4);
@@ -241,7 +241,55 @@ IOReturn XenosGPU::screenStale(void *client, UInt32 on, UInt32 *value) {
     if (_surfaceMap == NULL) return kIOReturnNoMemory;
   }
   volatile uint32_t *surface = (volatile uint32_t *)_surfaceMap->getVirtualAddress();
-  if (!waitForRingDrain()) return kIOReturnBusy;   // nothing writes the surface while it is read and drawn into here
+  if (!waitForRingDrain()) {           // nothing writes the surface while it is read and drawn into here
+    _staleBusy++;
+    return kIOReturnBusy;
+  }
+  // b10: the rest with IOFramebuffer's pointer held still by its shared lock (as b07's hold takes it), so that a pointer
+  // that moved since the last re-present no longer means "later" (b09-6: 35 times "later", most while the mouse moved
+  // [guess; the counts below decide]): it is re-presented here at once and cannot move until the end.
+  StdFBShmem_t *held = const_cast<StdFBShmem_t *>(shmem);
+  if (!cursorLock(held)) {
+    _staleLockBusy++;
+    return kIOReturnNotReady;
+  }
+  const IOReturn result = screenStaleHeld(shmem, &fb, surface, value);
+  ev_unlock(&held->cursorSema);
+  return result;
+}
+
+IOReturn XenosGPU::screenStaleHeld(const void *shmemArg, const void *fields, volatile uint32_t *surface, UInt32 *value) {
+  const StdFBShmem_t *shmem = (const StdFBShmem_t *)shmemArg;
+  const FramebufferFields &fb = *(const FramebufferFields *)fields;
+  {
+    const UInt32 words[kPointerWords] = {
+      (UInt32)shmem->frame, (UInt32)shmem->cursorShow, (UInt32)shmem->cursorObscured, (UInt32)shmem->cursorLoc.x,
+      (UInt32)shmem->cursorLoc.y, (UInt32)shmem->cursorRect.minx, (UInt32)shmem->cursorRect.miny,
+      (UInt32)shmem->cursorRect.maxx, (UInt32)shmem->cursorRect.maxy
+    };
+    bool same = _pointerPending == 0;
+    for (UInt32 i = 0; i < kPointerWords; i++) if (words[i] != _pointerLast[i]) same = false;
+    if (!same) {
+      // The watch's re-present (pointerTick's words), now: the framebuffer with the pointer where it is into the surface.
+      // The ring is drained, and every batch ends with the display state restored, as before each tick.
+      ringPacket0(0x05C8, 1);         // WAIT_UNTIL: 3D idle and clean (as the seed)
+      ring(1 << 17);
+      ringConstant(REG_A2XX_RB_COPY_DEST_BASE, _flipBuffer);
+      recordPresent();
+      ringPacket0(0x05C8, 1);
+      ring(1 << 17);
+      ringConstant(REG_A2XX_RB_COPY_DEST_BASE, _scanoutPhys);
+      submit();
+      _pointerRepresents++;
+      _staleRepresents++;
+      if (!waitForRingDrain()) {
+        _staleBusy++;
+        return kIOReturnBusy;
+      }
+      for (UInt32 i = 0; i < kPointerWords; i++) _pointerLast[i] = words[i];
+      _pointerPending = 0;
+    }
+  }
   // The byte order: pixels on a sparse grid, away from the pointer, as the framebuffer and the surface hold them.
   static uint32_t framebufferPairs[1024], surfacePairs[1024];
   static uint16_t pairX[1024], pairY[1024];
@@ -314,6 +362,7 @@ IOReturn XenosGPU::screenStale(void *client, UInt32 on, UInt32 *value) {
     if (after.words[i] == now.words[i]) continue;
     for (SInt32 y = 0; shown && y < sh; y++)
       for (SInt32 x = 0; x < sw; x++) surface[xdp_word(kSurfacePitch, (UInt32)(sx + x), (UInt32)(sy + y))] = backup[y * sw + x];
+    _staleMoved++;
     return kIOReturnNotReady;
   }
   _drawnSaved.drawn = 0;

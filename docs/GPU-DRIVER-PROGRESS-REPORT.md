@@ -2,9 +2,9 @@
 
 ## Waiting for the owner
 
-Kept current by the agent with every commit. Newest state: 2026-12-04 about 00:00. **b09-6 ran (your go): it passed its written criteria; the analysis tool marks it FAIL on a stricter rule (one "stale" refusal).** Your view: slow for the first moment, fast again after one or two seconds.
+Kept current by the agent with every commit. Newest state: 2026-12-05 about 00:45. **b10 is staged for your next restart:** the kernel no longer says "later" just because the pointer moved, and the GLD asks before an update instead of after it, so lazy mode should actually come on. Your view of b09-6: slow for a moment, then fast.
 
-**Xbox now:** b09 loaded (boot about 23:33), its sheet PASSED; after b09-6 the normal software desktop again, health PASS, GPU running, heap empty, no new crash log.
+**Xbox now:** b09 loaded (boot about 23:33), normal software desktop, health PASS after b09-6. **b10 staged** in `/Library/OSX360Dev/xenos-b10` (not loaded).
 
 **Done since you left:**
 
@@ -62,19 +62,20 @@ Kept current by the agent with every commit. Newest state: 2026-12-04 about 00:0
 - **b08 was my mistake, b09 replaces it:** after your restart every b08 step passed its own test, but the kernel did not write its pointer-hold summary at the end. Cause: the kernel makefile does not notice changed headers, so my two new members in `XenosGPU.hpp` reached only the file I had edited; the other files kept the old layout. Proven by clean builds: b08's source gives `7cefb0a4…` (not the staged `d122aa04…`), while b07's source gives exactly the b07 you ran all evening (so b07 was sound). The kernel build now always starts clean. b09 = b08's source, built clean, staged; its sheet is b08's.
 - **b09 loaded and PASSED its whole sheet** (23:34 to 23:41): load, health, dumps, short, seed, paced, vblank, sweep, drawn and hold, health PASS after each; this time with the kernel's hold summary line. On the plain desktop the byte order is learnt exactly, so the new tolerance has not been needed yet; b09-6 (menu bar and Dock) is where it matters.
 - **Run b09-6 (your "Yes, run b09-6"):** the display held (all 50 taken updates drawn by the GPU, direct check 0 pixels, every scene step accepted, no latch, health PASS). The Dock was slow for 10 frames (100 to 180 ms each), then WindowServer drew it (b07-6d: about 60 slow frames). The kernel's new line answered my guess: the one refusal was not 1 off but 9 to 17 per channel in the Dock, so framebuffer and surface really held different Dock pictures then, and refusing was right. **Lazy mode was hardly on** (1 update without a CPU picture): the kernel said "not ready yet" 35 times, because the surface is given up and attached again so often. That is the next thing to fix.
+- **b10 staged (kernel and GLD, host-tested here and on the G5):** in b09-6 lazy mode was hardly on because XenosGPU said "not yet" for about 30 ms after every pointer move (nearly always while you use the mouse) and the GLD asked only after an update. Now the kernel holds IOFramebuffer's pointer still for a moment, re-presents it at once and agrees; it also logs why it says "later". The GLD asks before an update, so the yes spares that update's CPU work. Test with a model kernel that says "later" 7 times in 10: the desktop exact after every update, 4 planted faults caught. After your restart: b10's sheet (25 min, hands off), then b10-6 with your go.
 - Found: a Finder crash at 11:45:58 (QuickDraw `EraseRect` while the GUI stop took WindowServer away during b03-3's way back). Not the GPU; health passed after it.
 
-**Run sheet for your next restart** (b09; one restart, about 45 minutes, of which about 10 need you):
+**Run sheet for your next restart** (b10; one restart, about 45 minutes, of which about 10 need you):
 
 | # | When | What you do | Time | What I run (by program) | What it decides |
 | --- | --- | --- | --- | --- | --- |
 | 1 | at once | Restart the Xbox, start XeLL and Tiger, log in as usual. Then hands off the mouse. | 3 min yours | — | — |
-| 2 | after login | Nothing (do not touch the mouse: the sweeps and the pointer test move it). | about 25 min | `BUILD=b09 G5OUT=osx360-build/tools-out/b07 tools/host/b01-run.sh load health dumps short seed paced vblank sweep drawn hold` (b09 is staged already) | whether b09 replaces b07: every step as b07's sheet passed it, the kernel's hold line included (b09 changes only the pointer's byte-order check). |
-| 3 | only with your go, you at the mouse | Use the desktop for five minutes as in b07-6d (menus, menu bar, Dock, windows). Tell me afterwards: slow at the start or not, and anything that looked wrong. | 15 min | b09-6: b07-6d's command with `../gpu-work/b09-6` | whether lazy mode now stays on (stale refused at most 1; b07-6d had 7) and what the first unlike samples are |
+| 2 | after login | Nothing (do not touch the mouse: the sweeps and the pointer test move it). | about 25 min | `BUILD=b10 G5OUT=osx360-build/tools-out/b07 tools/host/b01-run.sh load health dumps short seed paced vblank sweep drawn hold` (b10 is staged already) | whether b10 replaces b09: every step as b09's sheet passed it, the kernel's hold line included. |
+| 3 | only with your go, you at the mouse | Use the desktop for five minutes as in b07-6d (menus, menu bar, Dock, windows). Tell me afterwards: slow at the start or not, and anything that looked wrong. | 15 min | b10-6: b09-6's command with the b10 GLD and `../gpu-work/b10-6` | whether lazy mode now comes on (at least a quarter of the taken updates without a CPU picture; b09-6: 1 of 50) |
 | 4 | optional | `~/c07/XenosTestBench.app`, group "Compositor", Run all; look at the six pictures. | 3 min | nothing | C-07's validation by your look |
 | 5 | optional, at the end | Your call: E-05 (unload `XenosGPU` once). | 5 min | `b01-run.sh` E-05 step | the second-start stall's dump "at stop" |
 
-(b07's eye runs `vblank` and `paced` passed by your eye; b09 does not touch them, so they are not repeated.)
+(b07's eye runs `vblank` and `paced` passed by your eye; b10 does not touch them, so they are not repeated.)
 
 At the end I leave the normal software desktop (GUI up, acceleration off, health PASS).
 

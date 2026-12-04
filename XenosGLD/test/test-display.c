@@ -795,8 +795,20 @@ static const XenosDisplayHooks directHooks = { NULL, query, gpu, screenHook, dir
 static int sameAsScreen(void);
 static void randomUpdate(XenosDisplay *d, uint32_t seed, XenosShownWhy *why, XenosShown *shown);
 static int agreeStale = 1, staleAsked, readFails, writeBackFails, wrongPixelOnce;
+/* b10: the model may answer "later" (laterOdds in 100: the kernel's "not shown yet" or "pointer moved"); drawsThisRound counts
+   the round's draws, so that an agreement given before the round's own draw is seen (earlyYes) */
+static int laterOdds, drawsThisRound, earlyYes;
+static uint32_t laterState = 5;                 /* its own dice: the updates' generator must not move */
+static uint32_t laterDice(void) { laterState = laterState * 1664525u + 1013904223u; return (laterState >> 8) % 100; }
 static int lazyDirectHook(void *c, int operation, const XenosDisplayLayer *layers, uint32_t count, const XenosShape *shape) {
-  if (operation == XD_DIRECT_STALE) { staleAsked++; return surfaceAttached && agreeStale ? XD_GPU_OK : XD_GPU_REFUSED; }
+  if (operation == XD_DIRECT_STALE) {
+    staleAsked++;
+    if (!surfaceAttached) return XD_GPU_REFUSED;              /* as XenosGPU: not permitted without the surface */
+    if (laterOdds && (int)laterDice() < laterOdds) return XD_GPU_AGAIN;
+    if (agreeStale && drawsThisRound == 0) earlyYes = 1;
+    return agreeStale ? XD_GPU_OK : XD_GPU_REFUSED;
+  }
+  if (operation == XD_DIRECT_DRAW) drawsThisRound++;
   {
     const int r = directHook(c, operation, layers, count, shape);
     if (r == XD_GPU_OK && operation == XD_DIRECT_DRAW && wrongPixelOnce && shape->count > 0) {
@@ -934,7 +946,8 @@ static void lazyDirect(unsigned rounds) {
     d.limitPixels = 100000;
     askedThen = staleAsked;
     for (round = 0; round < 20 && staleAsked == askedThen; round++) randomUpdate(&d, 9501 + round, &why, &shown);
-    expect(surfaceAttached == 1 && staleAsked == askedThen + 1 && d.staleAgreed == 1 && d.stale == 0,
+    /* (b10: the yes may come before an update's own work, which is then already GPU-only: stale may be 1) */
+    expect(surfaceAttached == 1 && staleAsked == askedThen + 1 && d.staleAgreed == 1,
            "lazy direct: attached again, asked again", staleAsked - askedThen, d.stale);
   }
   xenos_display_end(&d);
@@ -1282,6 +1295,64 @@ static void pictures(unsigned rounds) {
    mode without picture layers (the reference: every such update drawn by the CPU) and through lazy direct mode with them: the
    desktop the same after every update; after a picture layer the CPU path falls behind again, so the later drawings the GPU
    part understands cost it nothing. */
+/* b10: XenosGPU answers "later" often (b09-6: 35 of 37 asks). The GLD asks again before an update's own work once the surface
+   is up; an agreement given then spares that very update's CPU picture. The desktop stays as in check mode throughout. */
+static void lazyDirectLater(unsigned rounds) {
+  static uint32_t checkHash[1000];
+  XenosDisplay d;
+  XenosShownWhy why;
+  XenosShown shown;
+  unsigned round, firstWrong = ~0u, earlyRounds = 0, earlySpared = 0, earlyNotSpared = 0;
+  const int picturesThen = xenos_display_picture_layers;
+  if (rounds > 1000) rounds = 1000;
+  xenos_display_picture_layers = 0;                            /* as lazyDirect (the pictures test leaves it on) */
+  queryWorks = screenWorks = 1;
+  gpuAnswer = XD_GPU_OK; gpuError = 0;
+  surfaceAttached = 0;                                         /* the reference hashes the framebuffer (desktopHash) */
+  clearScreen();
+  xenos_display_init(&d, &hooks, XD_CHECK, 1000000, 100000);
+  d.fromScreen = 1;
+  for (round = 0; round < rounds; round++) {     /* the same refusals as below (refused updates are not modelled here) */
+    if (round % 17 == 8) d.limitPixels = 1;
+    randomUpdate(&d, 7000 + round, &why, &shown);
+    d.limitPixels = 100000;
+    checkHash[round] = desktopHash();
+  }
+  xenos_display_end(&d);
+  lazyDirectStart(&d);
+  agreeStale = 1;
+  laterOdds = 70;
+  for (round = 0; round < rounds; round++) {
+    const uint32_t gpuOnlyBefore = d.counts.directGpuOnly;
+    const int agreedBefore = d.staleAgreed;
+    if (round % 17 == 8) d.limitPixels = 1;                    /* a give-up now and then: attached anew, asked anew */
+    drawsThisRound = 0; earlyYes = 0;
+    randomUpdate(&d, 7000 + round, &why, &shown);
+    d.limitPixels = 100000;
+    if (firstWrong == ~0u && desktopHash() != checkHash[round]) {
+      firstWrong = round;
+      fprintf(stderr, "lazy later: round %u differs from check mode (shown %d why %d, stale %d agreed %d)\n", round, (int)shown,
+              (int)why, d.stale, d.staleAgreed);
+    }
+    if (earlyYes && agreedBefore == 0) {
+      earlyRounds++;
+      if (d.counts.directGpuOnly == gpuOnlyBefore + 1) earlySpared++;
+      else if (d.compose.reason == XC_OK && !d.tooBig) earlyNotSpared++;   /* taken GPU-only, it should have been */
+    }
+  }
+  laterOdds = 0;
+  expect(firstWrong == ~0u, "lazy later: the desktop as in check mode after every update", (long)firstWrong, 0);
+  expect(d.counts.staleLater > rounds / 20 && d.counts.staleEarly > 0 && earlyRounds > 0 && earlySpared > 0,
+         "lazy later: later answers, early asks, agreements before the update's work", (long)d.counts.staleLater, (long)earlySpared);
+  expect(earlyNotSpared == 0, "lazy later: an early yes spares that update's CPU picture", (long)earlyNotSpared, (long)earlyRounds);
+  expect(d.counts.staleRefused == 0, "lazy later: never refused", (long)d.counts.staleRefused, 0);
+  fprintf(stderr, "lazy later: %u rounds, %u later, %u asked early, %u agreed early (%u spared), %u GPU only, %u attaches\n", rounds,
+          (unsigned)d.counts.staleLater, (unsigned)d.counts.staleEarly, earlyRounds, earlySpared, (unsigned)d.counts.directGpuOnly,
+          (unsigned)surfaceAttaches);
+  xenos_display_end(&d);
+  xenos_display_picture_layers = picturesThen;
+}
+
 static void lazyDirectPictures(unsigned rounds) {
   static uint32_t checkHash[1000];
   XenosDisplay d;
@@ -1335,6 +1406,7 @@ int main(int argc, char **argv) {
   direct(argc > 2 ? (unsigned)atoi(argv[2]) : 600);
   lazyDirect(argc > 2 ? (unsigned)atoi(argv[2]) : 600);
   lazyDirectPictures(argc > 2 ? (unsigned)atoi(argv[2]) : 600);
+  lazyDirectLater(argc > 2 ? (unsigned)atoi(argv[2]) : 600);
   printf("test-display: %s (%u checks, %u failures)\n", failures ? "FAIL" : "PASS", checks, failures);
   return failures != 0;
 }

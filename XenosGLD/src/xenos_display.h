@@ -77,6 +77,7 @@ typedef struct {
   uint32_t pictureLayers, picturePixels;   /* B-05: drawings taken as copies of the CPU picture, and their pixels */
   uint32_t direct, directUploads, directDetaches;   /* XD_DIRECT: drawn by the GPU, CPU pictures uploaded, surface given up */
   uint32_t directGpuOnly, staleRefused, staleLater, surfaceReads, surfaceReadFailures, writeBacks, writeBackFailures;   /* directLazy */
+  uint32_t staleEarly;                     /* b10: XD_DIRECT_STALE asked before an update's own work */
   uint32_t differences[XD_LIMITS][XD_DIFFERENCES];
   /* the last comparison's wrong pixels (b04t, for diagnosis: b05-1 (b) had 75 not explained): their box (x0, y0, x1, y1,
      rows from the top), and the first: x, y, GPU's and CPU's pixel, its limit and how many layers cover it */
@@ -122,6 +123,7 @@ typedef struct {
   int directLazy;
   int stale;                               /* Tiger's framebuffer lacks updates the GPU drew */
   int staleAgreed;                         /* XenosGPU said yes to XD_DIRECT_STALE for this attach of the surface */
+  int surfaceUp;                           /* b10: a draw reached the surface since its last give-up (asked early then) */
   int pictureUnread;                       /* this update's picture has not been read from the surface yet */
   /* The referee while the framebuffer is stale (set by the glue before the attach): this update's CPU picture is made after
      all and, after the GPU has drawn the update, compared with the surface inside the bounds. Result in lastCheck*. */

@@ -110,6 +110,7 @@ static void directDetach(XenosDisplay *d) {
   if (d->mode == XD_DIRECT && d->hooks.direct &&
       d->hooks.direct(d->hooks.context, XD_DIRECT_DETACH, NULL, 0, &d->shape) == XD_GPU_OK) d->counts.directDetaches++;
   d->staleAgreed = 0;
+  d->surfaceUp = 0;
 }
 
 /* directLazy: the surface's pixels in this update's bounds, if the picture has not been read yet (into is d->picture or
@@ -504,6 +505,14 @@ static void directGiveUp(XenosDisplay *d) {
   if (wasStale && !d->stale && !d->broken) toFramebuffer(d);
 }
 
+/* directLazy: may the framebuffer fall behind from now on? (XenosGPU: yes, later, or no for this attach) */
+static void askStale(XenosDisplay *d, XenosShape *now) {
+  const int answer = d->hooks.direct(d->hooks.context, XD_DIRECT_STALE, NULL, 0, now);
+  d->staleAgreed = answer == XD_GPU_OK ? 1 : answer == XD_GPU_AGAIN ? 0 : -1;
+  if (d->staleAgreed < 0) d->counts.staleRefused++;
+  if (answer == XD_GPU_AGAIN) d->counts.staleLater++;
+}
+
 static XenosShown decideDirect(XenosDisplay *d, XenosShownWhy *why, const uint32_t **show) {
   XenosShape now;
   XenosDisplayLayer whole;
@@ -513,6 +522,14 @@ static XenosShown decideDirect(XenosDisplay *d, XenosShownWhy *why, const uint32
   if (d->broken) { d->givenUp = 1; directDetach(d); *why = XD_WHY_GAVE_UP; return XD_SHOWN_NOTHING; }
   if (!d->hooks.query(d->hooks.context, d->id, &now)) { *why = XD_WHY_QUERY; return XD_SHOWN_NOTHING; }
   if (now.sequence != d->shape.sequence) { *why = XD_WHY_CHANGED; return XD_SHOWN_NOTHING; }
+  /* b10: asked again before this update's own work once the surface is up (b09-6: 35 "later" answers, each asked after an
+     update, so the agreement came one update late in attaches that lasted about three updates): a yes now spares this
+     update's CPU picture. Both pictures are whole up to the last update here, as after the last update's draw. */
+  if (d->directLazy && d->deferCpu && d->cpuPaint && d->staleAgreed == 0 && d->surfaceUp && d->cpuBehind &&
+      d->compose.reason == XC_OK && !d->tooBig && !d->checkNext) {
+    askStale(d, &now);
+    d->counts.staleEarly++;
+  }
   gpuOnly = d->cpuBehind && d->staleAgreed == 1 && d->compose.reason == XC_OK && !d->tooBig && !d->checkNext;
   if (!gpuOnly) {
     catchUp(d);                          /* directLazy: the CPU picture after all (nothing to do otherwise) */
@@ -527,14 +544,11 @@ static XenosShown decideDirect(XenosDisplay *d, XenosShownWhy *why, const uint32
     r = d->hooks.direct(d->hooks.context, XD_DIRECT_DRAW, d->layers, d->layerCount, &now);
     if (r == XD_GPU_OK) {
       d->counts.direct++;
+      d->surfaceUp = 1;
       if (d->checkNext && d->stale) lazyCheck(d);
       if (gpuOnly) { d->counts.directGpuOnly++; d->stale = 1; }
       else if (d->directLazy && d->deferCpu && d->cpuPaint && d->staleAgreed == 0) {
-        /* the surface is attached now: may the framebuffer fall behind from the next update on? */
-        const int answer = d->hooks.direct(d->hooks.context, XD_DIRECT_STALE, NULL, 0, &now);
-        d->staleAgreed = answer == XD_GPU_OK ? 1 : answer == XD_GPU_AGAIN ? 0 : -1;
-        if (d->staleAgreed < 0) d->counts.staleRefused++;
-        if (answer == XD_GPU_AGAIN) d->counts.staleLater++;
+        askStale(d, &now);               /* the surface is attached now: may the framebuffer fall behind from the next update on? */
       }
       *why = XD_WHY_OK;
       return XD_SHOWN_GPU;
@@ -557,7 +571,7 @@ static XenosShown decideDirect(XenosDisplay *d, XenosShownWhy *why, const uint32
   whole.layer.source = XC_SOURCE_ARGB;
   whole.texels = d->picture;
   r = d->hooks.direct(d->hooks.context, XD_DIRECT_DRAW, &whole, 1, &now);
-  if (r == XD_GPU_OK) { d->counts.directUploads++; return XD_SHOWN_SOFTWARE; }
+  if (r == XD_GPU_OK) { d->counts.directUploads++; d->surfaceUp = 1; return XD_SHOWN_SOFTWARE; }
   if (r == XD_GPU_LOST) d->latched = 1;
   directGiveUp(d);
   return XD_SHOWN_SOFTWARE;

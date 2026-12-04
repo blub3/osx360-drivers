@@ -254,6 +254,8 @@ private:
   UInt32                    _drawnLast[kDrawnWords];
   UInt32                    _drawnDraws, _drawnLifts, _drawnDrops, _drawnLate, _drawnUnknown;
   IOReturn screenStale(void *client, UInt32 on, UInt32 *value);
+  IOReturn screenStaleHeld(const void *shmem, const void *fields, volatile uint32_t *surface, UInt32 *value);   // b10
+  UInt32                    _staleNotShown, _staleBusy, _staleLockBusy, _staleMoved, _staleRepresents;   // b10: why "later"
   IOReturn screenLift(void *client, UInt32 span, UInt32 *value);
   IOReturn screenPointerRect(UInt32 which, UInt32 *value);
   void drawnPresent(UInt32 fence);

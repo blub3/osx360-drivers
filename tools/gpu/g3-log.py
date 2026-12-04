@@ -71,7 +71,7 @@ WRITE_BACK_TIME = r'^display: direct: write-back took ([\d.]+) ms \(surface read
 WRITE_BACK = r'^display: direct: framebuffer written back from the surface \((pointer held|pointer not held); pointer box \((-?\d+), (-?\d+)\) (\d+) x (\d+) left alone\)$'
 LAZY_ON = r"^display: lazy \(B-03's next form, b06\): no CPU picture for GPU-drawn updates once XenosGPU agrees; pointer drawn by XenosGPU$"
 LAZY_OFF = r'^display: lazy asked, but this build has no lazy CPU path: off$'
-LAZY_COUNTS = r'^display: lazy direct(?: at a give-up)?: (\d+) updates without a CPU picture, stale refused (\d+), later (\d+); (\d+) surface reads \((\d+) failed\), (\d+) write-backs \((\d+) failed\)$'
+LAZY_COUNTS = r'^display: lazy direct(?: at a give-up)?: (\d+) updates without a CPU picture, stale refused (\d+), later (\d+); (\d+) surface reads \((\d+) failed\), (\d+) write-backs \((\d+) failed\)(?:; (\d+) asked early)?$'
 HOLDS = r'^display: pointer holds \(b07\)(?: at a give-up)?: (\d+) holds, (\d+) taken, (\d+) drawn again, (\d+) at its next move, (\d+) still hidden, (\d+) odd, (\d+) raced; (\d+) refused \((\d+) busy, last 0x([0-9a-f]{8})\)(, no longer asked)?$'
 LATCH = r'^display: update (\d+): CPU work (\d+\.\d+) ms, over \d+ ms: no more updates taken \(slow-CPU latch\)$'
 
@@ -260,9 +260,9 @@ def facts(mode, gld_texts, display_text, require_comparison=False, g3c=False, g3
                 if times:                  # written down, not judged (b07-6b: to measure the write-back's cost)
                     fact('write-back times: %d, median %.1f ms, max %.1f ms' % (len(times), times[len(times) // 2], times[-1]), True)
                 counts = re.findall(LAZY_COUNTS, display_text, re.M)
-                last = tuple(map(int, counts[-1])) if counts else None
+                last = tuple(int(v) if v else 0 for v in counts[-1]) if counts else None   # b10: '; N asked early' (0 before)
                 fact('lazy direct counts: %s' % ('%d updates without a CPU picture, stale refused %d, later %d; %d surface reads (%d failed), '
-                                                 '%d write-backs (%d failed)' % last if last else 'no such line'),
+                                                 '%d write-backs (%d failed); %d asked early' % last if last else 'no such line'),
                      last and last[0] > 0 and last[1] == 0 and last[4] == 0 and last[6] == 0)
                 holds = re.findall(HOLDS, display_text, re.M)
                 h = holds[-1] if holds else None
@@ -575,6 +575,8 @@ def selftest():
         ('no lazy counts', re.sub(r'^display: lazy direct at.*\n', '', lazy_direct, flags=re.M), False),
         ('no update without a CPU picture', lazy_direct.replace('20 updates without', '0 updates without'), False),
         ('stale refused', lazy_direct.replace('stale refused 0', 'stale refused 1'), False),
+        ('b10: asked early counted', lazy_direct.replace('write-backs (0 failed)\n', 'write-backs (0 failed); 4 asked early\n', 1), True),
+        ('b10: asked early, stale refused', lazy_direct.replace('stale refused 0', 'stale refused 1').replace('write-backs (0 failed)\n', 'write-backs (0 failed); 4 asked early\n', 1), False),
         ('a surface read failed', lazy_direct.replace('(0 failed), 1 write', '(1 failed), 1 write'), False),
         ('a write-back failed', lazy_direct.replace('write-backs (0 failed)', 'write-backs (1 failed)'), False),
         ('later counts at the end win', lazy_direct + 'display: lazy direct: 30 updates without a CPU picture, stale refused 0, later 0; 2 surface reads (1 failed), 1 write-backs (0 failed)\n', False),

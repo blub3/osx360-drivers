@@ -263,12 +263,14 @@ static void pointerReport(int when) {
 static void lazyReport(int when) {
   static uint32_t lastSeen = 0xffffffffu;
   const XenosDisplayCounts *c = &display.counts;
-  const uint32_t seen = c->directGpuOnly + c->staleRefused + c->staleLater + c->surfaceReads + c->writeBacks + c->writeBackFailures;
+  const uint32_t seen = c->directGpuOnly + c->staleRefused + c->staleLater + c->surfaceReads + c->writeBacks + c->writeBackFailures +
+                        c->staleEarly;
   if (!display.directLazy || (when == 2 && seen == lastSeen)) return;
   lastSeen = seen;
-  SAY("display: lazy direct%s: %u updates without a CPU picture, stale refused %u, later %u; %u surface reads (%u failed), %u write-backs (%u failed)\n",
+  SAY("display: lazy direct%s: %u updates without a CPU picture, stale refused %u, later %u; %u surface reads (%u failed), %u write-backs (%u failed); %u asked early\n",
       when == 2 ? " at a give-up" : "", (unsigned)c->directGpuOnly, (unsigned)c->staleRefused, (unsigned)c->staleLater,
-      (unsigned)c->surfaceReads, (unsigned)c->surfaceReadFailures, (unsigned)c->writeBacks, (unsigned)c->writeBackFailures);
+      (unsigned)c->surfaceReads, (unsigned)c->surfaceReadFailures, (unsigned)c->writeBacks, (unsigned)c->writeBackFailures,
+      (unsigned)c->staleEarly);
 }
 static void pacedReport(void) {
   const XenosPaceReport *p = &xenos_gpu_exec_pace;

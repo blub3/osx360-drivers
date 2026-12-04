@@ -440,8 +440,8 @@ int main(void) {
       directAttached = 1; (void)directHook(NULL, XD_DIRECT_DETACH, NULL, 0, &display.shape);
       f = fopen(logPath, "r");
       while (f && fgets(line, sizeof line, f)) {
-        lazy3 += !strcmp(line, "display: lazy direct at a give-up: 40 updates without a CPU picture, stale refused 0, later 0; 0 surface reads (0 failed), 3 write-backs (0 failed)\n");
-        lazy4 += !strcmp(line, "display: lazy direct at a give-up: 40 updates without a CPU picture, stale refused 0, later 0; 0 surface reads (0 failed), 4 write-backs (0 failed)\n");
+        lazy3 += !strcmp(line, "display: lazy direct at a give-up: 40 updates without a CPU picture, stale refused 0, later 0; 0 surface reads (0 failed), 3 write-backs (0 failed); 0 asked early\n");
+        lazy4 += !strcmp(line, "display: lazy direct at a give-up: 40 updates without a CPU picture, stale refused 0, later 0; 0 surface reads (0 failed), 4 write-backs (0 failed); 0 asked early\n");
         holds += !strncmp(line, "display: pointer holds (b07) at a give-up: 5 holds, 4 taken,", 60);
         given += !strcmp(line, "display: direct: screen surface given up\n");
       }
