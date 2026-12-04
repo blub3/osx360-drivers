@@ -178,7 +178,7 @@ XenosRasterReason xenos_raster_draw(XenosRaster *r, uint32_t slot, const uint8_t
   if (r->vertices + triangles * 3 > XR_MAX_VERTICES) return refuse(r, XR_TOO_MANY);
   for (i = 0; i < count; i++) {
     xenos_raster_read_vertex(vertices[i], &v[i]);
-    if (v[i].w != 1.0f) return refuse(r, XR_PERSPECTIVE);
+    if (v[i].w != 1.0f) return refuse(r, XR_PERSPECTIVE);     /* +0x0c is 1/w (g03p); w = 1 only, for now */
   }
   for (t = 0; t < triangles; t++) {
     uint32_t k[3], provoking, j;

@@ -2,9 +2,9 @@
 
 ## Waiting for the owner
 
-Kept current by the agent with every commit. Newest state: 2026-12-04 about 13:40. The owner is away; I work on alone (no restart, no one at the screen).
+Kept current by the agent with every commit. Newest state: 2026-12-04 about 13:42. The owner is away; I work on alone (no restart, no one at the screen).
 
-**Xbox now:** b04 loaded on the boot of about 11:12 and working; normal software desktop (GUI up, acceleration off). Health PASS at 12:48 after run b03-6 and at 13:25 after run g03r (programs only, no GPU). No stall, no hang on this boot. No more hardware runs are planned before your return: what is left needs b06 (a restart) or your eyes. **Staged for the restart: kernel build b06** (`/Library/OSX360Dev/xenos-b06`; b05 is inside it and its directory renamed `old-xenos-b05`).
+**Xbox now:** b04 loaded on the boot of about 11:12 and working; normal software desktop (GUI up, acceleration off). Health PASS at 12:48 after run b03-6 and at 13:25 and 13:41 after runs g03r and g03p (programs only, no GPU). No stall, no hang on this boot. No more hardware runs are planned before your return: what is left needs b06 (a restart) or your eyes. **Staged for the restart: kernel build b06** (`/Library/OSX360Dev/xenos-b06`; b05 is inside it and its directory renamed `old-xenos-b05`).
 
 **Done since you left:**
 
@@ -22,6 +22,7 @@ Kept current by the agent with every commit. Newest state: 2026-12-04 about 13:4
 - **Kernel build b06 prepared and staged (work-ahead: built, host-tested, waits for the restart):** b05's screen wait plus B-02's second form, the pointer drawn by XenosGPU into the surface while the GLD has said "the framebuffer is stale" (learns the surface's byte order from the screen itself, takes over IOFramebuffer's pointer, lifts it out of the rows the GLD is about to draw). Its new parts sleep unless asked; 2,571 host checks for the drawing code, here and on the G5. The GLD's "lazy" mode uses it (limits word "lazy", off by default). Guesses and one known limitation are in the log.
 - **G-03's reading part (run g03r, programs only on Apple's software renderer, PASSED):** where GLEngine keeps depth, stencil, culling, polygon offset, blend equation and colour, line and point sizes and the clear values (table in `docs/gpu-tiger-gl-stack.md`). GLEngine culls itself; flat shading and polygon offset it leaves to the renderer, so the GPU path must do those.
 - **G-03, first form (work-ahead, host only):** the rasterization core for applications' OpenGL (coloured triangles with depth, blending, scissor, flat shading, polygon offset; one GPU batch per frame, in bands), checked against the GPU model and GL's rules over 364 random frames (39.5 million pixels, PASS here and on the G5). Textures, stencil, lines and points are named refusals for now. It waits for your word on G-01 and for hardware.
+- **Run g03p (programs only):** under a perspective projection a vertex carries 1/w, and Tiger's renderer interpolates colours with perspective correction; so the GPU path must too (next step, not built). One criterion of mine failed by its own too-tight number (window position 0.0022 pixel against the 0.001 I wrote; GLEngine's known edge shift); the findings stand.
 - Found: a Finder crash at 11:45:58 (QuickDraw `EraseRect` while the GUI stop took WindowServer away during b03-3's way back). Not the GPU; health passed after it.
 
 **Run sheet for your return** (one restart, one sitting; about 50 minutes, of which about 15 need you):

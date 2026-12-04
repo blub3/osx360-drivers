@@ -340,6 +340,7 @@ Found by looking for known random values in a recording of 124 drawings; the sam
 - **Polygon offset: left to the renderer.** The same sloped triangle without and with `glPolygonOffset(factor, 0)` on has the same vertex z (6 pairs, z moved by 0 where GL's factor term was 0.0085 to 1.15): the GPU path applies it (the rasterizer's polygon offset registers, or z in the vertices).
 - **Depth range: applied.** A vertex's z (`+08`) is its window depth, near + (far - near)(z + 1) / 2, within 6.4e-7 over 180 vertices.
 - **Slots:** triangles `+0x2c`, lines `+0x1c`, points `+0x18`; a clear calls `+0x04` with (context, mask, a third word that stayed the same).
+- **Under a perspective projection (run g03p, `gl-persp`):** a vertex's `+0x0c` is 1/w (48 of 48 vertices within 1.7e-8), `+0x10` to `+0x1c` the clip coordinates, `+08` the window depth; the window position is GL's within 0.0022 pixel (the edge shift of step 4.3). Tiger's software renderer interpolates colour with perspective correction (a floor quad's middle pixel: red 218; perspective-correct 218.6, affine 127.5). An off-screen picture's first row in memory is the top row.
 
 ### Proposal for G-01's decision: interception on `GLDriver` first (work-ahead, 2026-12-04, Claude; not yet decided by the owner)
 

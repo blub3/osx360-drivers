@@ -14,9 +14,12 @@
  * done here (added to the triangle's z, GL's formula, r a guess: one step of a 24-bit depth buffer). The vertex's z is window
  * depth already.
  *
- * Guesses, each one constant or function: GL_FILL is the only polygon mode taken; a vertex with w other than 1 (a perspective
- * projection) is refused until its meaning is measured (XR_PERSPECTIVE); positions are put on the GPU's 1/16-pixel grid by
+ * Guesses, each one constant or function: GL_FILL is the only polygon mode taken; positions are put on the GPU's 1/16-pixel grid by
  * rounding to the nearest (the software renderer's own grid is not known: edge pixels may differ).
+ *
+ * Perspective (run g03p): a vertex's +0x0c is 1/w, and Apple's renderer interpolates colours with perspective correction. A
+ * vertex with +0x0c other than 1 is refused (XR_PERSPECTIVE) until the GPU path hands the GPU (x, y, z, 1) times w and the model
+ * can check it.
  *
  * Pure C99 and libxenos' command builders; nothing here touches the GPU or GL.
  */
@@ -42,7 +45,7 @@ enum { XR_MAX_VERTICES = 3 * 8192, XR_MAX_BATCHES = 512, XR_VERTEX_BYTES = 32 };
 enum { XR_CLEAR_COLOR = 0x4000, XR_CLEAR_DEPTH = 0x100, XR_CLEAR_STENCIL = 0x400 };
 
 /* One window vertex: x and y from the bottom left of the drawable, z window depth, colour 0 to 1. */
-typedef struct { float x, y, z, w, color[4]; } XenosRasterVertex;
+typedef struct { float x, y, z, w, color[4]; } XenosRasterVertex;    /* w: the vertex's +0x0c, which is 1/w (g03p) */
 void xenos_raster_read_vertex(const uint8_t *vertex, XenosRasterVertex *out);
 
 typedef struct { XenosState state; uint32_t first, count; } XenosRasterBatch;   /* scissor in picture rows from the top */
