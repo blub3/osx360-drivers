@@ -168,10 +168,11 @@ def facts(mode, gld_texts, display_text, require_comparison=False, g3c=False, g3
         areas = [int(w) * int(h) for reason, _, _, w, h in re.findall(SHAPE, display_text, re.M) if reason == 'taken']
         fact('largest accepted shape: %d pixels (cap %d)' % (max(areas, default=0), cap),
              len(areas) == taken and all(0 < area <= cap for area in areas))
-        allowed = {'too many pixels', 'no shape', 'off the screen'} | ({SLOW, SLOW_REGION} if cached else set())
+        # b07-6d: in lazy direct runs a slow region is allowed (WindowServer draws it, correctly), the latch is not
+        allowed = {'too many pixels', 'no shape', 'off the screen'} | ({SLOW, SLOW_REGION} if cached else {SLOW_REGION} if direct_lazy else set())
         fact('oversize or off-screen updates use the stock path',
              set(refused) <= allowed)
-        if cached:
+        if cached or direct_lazy:
             # slow regions (B): each over 100 ms, and no update taken inside one after it was recorded
             for m in re.finditer(REGION, display_text, re.M):
                 rx, ry, rw, rh = (int(m.group(k)) for k in (3, 4, 5, 6))
@@ -183,6 +184,8 @@ def facts(mode, gld_texts, display_text, require_comparison=False, g3c=False, g3
             latch = latched_at(display_text)
             if latch is None:
                 fact('slow-CPU latch: did not fire', True)
+            elif direct_lazy:
+                fact('slow-CPU latch: fired after update %d (CPU work %.1f ms); in a lazy direct run it must not' % (latch[0], latch[1]), False)
             else:
                 later = re.findall(r'^display: attach .*: taken;', display_text[latch[2]:], re.M)
                 fact('slow-CPU latch: fired after update %d (CPU work %.1f ms); updates taken after it: %d' % (latch[0], latch[1], len(later)),
@@ -557,6 +560,9 @@ def selftest():
                    + 'display: direct: screen surface given up\n'
                    + 'display: lazy direct at a give-up: 20 updates without a CPU picture, stale refused 0, later 0; 2 surface reads (0 failed), 1 write-backs (0 failed)\n'
                    + 'display: pointer holds (b07) at a give-up: 9 holds, 7 taken, 6 drawn again, 1 at its next move, 0 still hidden, 0 odd, 0 raced; 0 refused (0 busy, last 0x00000000)\n')
+    slow_region = ('display: update 9: CPU work 129.9 ms, over 100 ms: its region (0, 0) 1920 x 58 left to WindowServer (slow region 1 of 8)\n'
+                   'display: attach (0, 0, 1), screen 0x0: a region the CPU path was too slow for before; shape 97: (1785, 0) 85 x 22, 1 rectangles, options 0xd\n'
+                   'display: refused: a region the CPU path was too slow for before\n')
     lazy_direct_cases = [
         ('as it must be', lazy_direct, True),
         ('no direct check of the plain kind', re.sub(r'^display: direct check: \d+ pixels.*\n', '', lazy_direct, flags=re.M), True),
@@ -576,6 +582,12 @@ def selftest():
         ('a hold odd', lazy_direct.replace('0 odd', '1 odd'), False),
         ('holds no longer asked', lazy_direct.replace('last 0x00000000)', 'last 0x00000000), no longer asked'), False),
         ('the plain direct pointer box still applies', lazy_direct + pointer.replace('20 x 20', '400 x 20'), False),
+        ('a slow region (b07-6d: allowed)', lazy_direct + slow_region, True),
+        ('a slow region with an update taken inside it later', lazy_direct + slow_region
+         + 'display: attach (0, 0, 1), screen 0x0: taken; shape 99: (10, 10) 5 x 5, 1 rectangles, options 0xd\n', False),
+        ('the slow-CPU latch fired', lazy_direct + 'display: update 9: CPU work 702.2 ms, over 100 ms: no more updates taken (slow-CPU latch)\n'
+         'display: attach (0, 0, 1), screen 0x0: the CPU path was too slow before; shape 101: (0, 0) 325 x 342, 2 rectangles, options 0xd\n'
+         'display: refused: the CPU path was too slow before\n', False),
         ('a slow write-back is written down, not judged', lazy_direct.replace('left alone)\n', 'left alone)\n'
          'display: direct: write-back took 2410.5 ms (surface read 2300.1 ms, framebuffer written 110.4 ms)\n', 1), True),
     ]
