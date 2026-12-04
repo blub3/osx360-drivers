@@ -40,6 +40,10 @@ typedef struct {
   uint32_t srcW, srcH;
   float s0, t0, ds, dt;
   int alphaTest;                       /* GL_GREATER with reference zero */
+  /* B-04 (2026-12-04): GL's alpha test of a faded premultiplied copy, dropped: valid premultiplied texels (no colour above
+     alpha, checked when the texels are taken) then give alpha 0 only with colour 0, which source-over leaves unchanged; a
+     texel GL's fade takes to alpha 0 and the GPU's to 1/255 differs by at most 2 (D-01, faded). */
+  int droppedTest;
 } XenosComposeLayer;
 
 /* C1 (after h9): 256 layers; the magnified Dock drew 72 to 90 (h9), and since A one update costs one GPU wait, not one per layer */

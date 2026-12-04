@@ -57,6 +57,25 @@ static int level(float value, uint32_t *out) {           /* a colour value that 
   return 1;
 }
 
+/* B-04 (2026-12-04): one texel per pixel at a fractional offset, nearest. GL takes texel floor(s) at each pixel centre; with
+   s - x and t - row the same at every corner (the scale exactly 1, the same way round) that is one whole offset for all
+   pixels, kept when the centres stay kShiftMargin from a texel edge (GLEngine's float error is far below it). In b03-2 the
+   Dock's labels came this way (t 31.44 at a whole row): 23 updates refused as "texture coordinates". */
+static const double kShiftMargin = 1.0 / 64;
+static int nearestShift(const XenosGLDVertex *v, double height, int32_t *sx, int32_t *sy) {
+  const double ds = (double)v[0].s - v[0].x, dt = (double)v[0].t - (height - v[0].y);
+  double fs, ft;
+  int i;
+  for (i = 1; i < 4; i++)
+    if (fabs((double)v[i].s - v[i].x - ds) > 1e-3 || fabs((double)v[i].t - (height - v[i].y) - dt) > 1e-3) return 0;
+  fs = 0.5 + ds - floor(0.5 + ds);
+  ft = 0.5 + dt - floor(0.5 + dt);
+  if (fs < kShiftMargin || fs > 1 - kShiftMargin || ft < kShiftMargin || ft > 1 - kShiftMargin) return 0;
+  *sx = (int32_t)floor(0.5 + ds);
+  *sy = (int32_t)floor(0.5 + dt);
+  return 1;
+}
+
 static XenosComposeReason tests(const XenosGLDState *s) {
   if (s->depthTest || s->stencilTest || s->logicOp || s->fog) return XC_TESTS;
   if (s->alphaTest && (s->alphaFunc != GL_GREATER_ || s->alphaRef != 0.0f)) return XC_ALPHA_TEST;
@@ -86,7 +105,7 @@ static XenosComposeReason decide(XenosCompose *c, uint32_t slot, const XenosGLDV
   XenosComposeReason reason;
   XenosComposeLayer layer;
   int32_t x[4], y[4], x0, x1, y0, y1, sx0 = 0, sy0 = 0, i;
-  int blended, textured, mode = XC_REPLACE, oneToOne = 1;
+  int blended, textured, mode = XC_REPLACE, oneToOne = 1, shifted = 0;
   uint32_t color[4], k;
   double scaledDs = 0, scaledDt = 0, scaledSl = 0, scaledTt = 0;   /* C2: the mapping of a stretched copy */
   double offset = 0;                       /* the largest distance of a corner or texture coordinate from a whole number */
@@ -149,13 +168,23 @@ static XenosComposeReason decide(XenosCompose *c, uint32_t slot, const XenosGLDV
                    sa - x[i] == s0 - x[0] && ta - y[i] == t0 - y[0];
       if (oneToOne) offset = texOffset;
     }
+    if (!oneToOne && t->minFilter == GL_NEAREST_ && t->magFilter == GL_NEAREST_ && nearestShift(v, (double)c->height, &sx0, &sy0))
+      oneToOne = shifted = 1;
     if (oneToOne) {
-      /* With point sampling and no vertex fade, alpha is already an exact UNORM8 value. */
-      if (layer.alphaTest && (color[3] != 255 || t->minFilter != GL_NEAREST_ || t->magFilter != GL_NEAREST_)) return XC_ALPHA_TEST;
+      /* With point sampling and no vertex fade, alpha is already an exact UNORM8 value. Faded, the test is dropped for valid
+         premultiplied texels (B-04, see droppedTest). */
+      if (layer.alphaTest && (t->minFilter != GL_NEAREST_ || t->magFilter != GL_NEAREST_)) return XC_ALPHA_TEST;
+      if (layer.alphaTest && color[3] != 255) {
+        if (mode != XC_PREMULTIPLIED || layer.source != XC_SOURCE_ARGB) return XC_ALPHA_TEST;
+        layer.alphaTest = 0;
+        layer.droppedTest = 1;
+      }
       /* near-whole is enough only with nearest filtering (see kNearTolerance) */
       if (offset > kTolerance && (t->minFilter != GL_NEAREST_ || t->magFilter != GL_NEAREST_)) return XC_PIXELS;
-      sx0 = s0 - x[0];
-      sy0 = t0 - y[0];
+      if (!shifted) {
+        sx0 = s0 - x[0];
+        sy0 = t0 - y[0];
+      }
     } else {
       /* C2: a stretched copy. Axis-aligned (s follows x only, t follows y only), one filter for both directions, clamped to
          the edge; the mapping from the corners as GL interpolates it (their float positions, not the rounded ones). */
@@ -312,8 +341,8 @@ int xenos_compose_texels_taken(XenosCompose *c, const uint32_t *texels) {
   uint32_t i;
   if (c->reason != XC_OK || c->count == 0) return 1;
   l = &c->layer[c->count - 1];
-  if (!(l->kind == XC_COPY && l->scaled && l->linear && l->alphaTest && l->source == XC_SOURCE_ARGB)) return 1;
-  for (i = 0; i < l->srcW * l->srcH; i++) {
+  if (!(l->kind == XC_COPY && ((l->scaled && l->linear && l->alphaTest) || l->droppedTest) && l->source == XC_SOURCE_ARGB)) return 1;
+  for (i = 0; i < (l->scaled ? l->srcW * l->srcH : (l->right - l->left) * (l->bottom - l->top)); i++) {
     const uint32_t p = texels[i], a = p >> 24;
     if ((p >> 16 & 255) > a || (p >> 8 & 255) > a || (p & 255) > a) {
       c->reason = XC_ALPHA_TEST;

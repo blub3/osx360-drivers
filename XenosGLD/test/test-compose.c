@@ -699,6 +699,142 @@ static void alphaTests(void) {
   expect(xenos_compose_draw(&c, XC_SLOT_QUADS, d.v, 4, &d.s, &d.t) == XC_ALPHA_TEST, "filtered alpha is refused", 0, 0);
 }
 
+/* B-04 (2026-12-04): a 1:1 nearest quad at a fractional texture offset (the Dock's labels, b03-2) and a faded alpha-tested
+   premultiplied copy (the Dock's fading labels). Both one layer over a random picture, judged against GL's picture. */
+static void quad(Draw *d, int x, int y, int w, int h, double ds, double dt) {
+  memset(d, 0, sizeof *d);
+  plainState(&d->s);
+  d->textured = 1;
+  d->slot = XC_SLOT_QUADS;
+  d->s.targets[0] = 4;
+  d->t.picture = 0x1000;
+  d->t.width = TW; d->t.height = TH; d->t.row = ROW;
+  d->t.minFilter = d->t.magFilter = 0x2600;
+  d->t.wrapS = d->t.wrapT = 0x812f;
+  d->t.internal = 0x8058; d->t.format = 0x80e1; d->t.type = 0x8367;
+  for (int i = 0; i < 4; i++) {
+    const int right = i == 1 || i == 2, bottom = i >= 2;
+    d->v[i].x = (float)(x + (right ? w : 0));
+    d->v[i].y = (float)(H - (y + (bottom ? h : 0)));
+    d->v[i].s = (float)(d->v[i].x + ds);
+    d->v[i].t = (float)(y + (bottom ? h : 0) + dt);
+    d->v[i].w = 1;
+    for (int k = 0; k < 4; k++) d->v[i].color[k] = 1;
+  }
+}
+
+static unsigned pictureDiff(void) {
+  unsigned worst = 0;
+  for (unsigned i = 0; i < W * H; i++)
+    for (unsigned shift = 0; shift < 24; shift += 8) {
+      const unsigned delta = (unsigned)abs((int)(gl[i] >> shift & 255) - (int)(mine[i] >> shift & 255));
+      if (delta > worst) worst = delta;
+    }
+  return worst;
+}
+
+static int takenTexels(XenosCompose *c) {
+  static uint32_t region[ROW * TH];
+  const XenosComposeLayer *l = &c->layer[c->count - 1];
+  const uint32_t sw = l->right - l->left, sh = l->bottom - l->top;
+  for (uint32_t y = 0; y < sh; y++)
+    for (uint32_t x = 0; x < sw; x++) region[y * sw + x] = texels[(l->srcY + y) * ROW + l->srcX + x];
+  return xenos_compose_texels_taken(c, region);
+}
+
+static void b04Shift(void) {
+  unsigned n, taken = 0, nearEdge = 0;
+  for (n = 0; n < 1000; n++) {
+    XenosCompose c;
+    Draw d;
+    const int w = 1 + (int)rnd(40), h = 1 + (int)rnd(30), x = (int)rnd(TW - w - 9), y = (int)rnd(TH - h - 9);
+    const double fs = rnd(1000) / 1000.0, ft = rnd(1000) / 1000.0;
+    const double ds = (double)rnd(8) + fs - 0.5, dt = (double)rnd(8) + ft - 0.5;   /* centre samples at frac fs, ft */
+    const int alphaSource = (int)rnd(2), nearBoundary = fs < 1.0 / 64 || fs > 63.0 / 64 || ft < 1.0 / 64 || ft > 63.0 / 64;
+    XenosComposeReason r;
+    for (unsigned i = 0; i < ROW * TH; i++) {
+      const uint32_t a = rnd(4) ? 255 : rnd(256);
+      texels[i] = alphaSource ? a << 24 : (a << 24 | rnd(a + 1) << 16 | rnd(a + 1) << 8 | rnd(a + 1));
+    }
+    for (unsigned i = 0; i < W * H; i++) gl[i] = mine[i] = rnd(1 << 24);
+    quad(&d, x, y, w, h, ds, dt);
+    if (x + w + ds + 1 > TW || y + h + dt + 1 > TH) continue;
+    d.s.blendOn = 1;
+    if (alphaSource) {                   /* the labels' shadow: black, alpha-tested GL_ALPHA texture, premultiplied */
+      d.t.internal = d.t.format = 0x1906; d.t.type = 0x1401;
+      d.s.alphaTest = 1; d.s.alphaFunc = 0x204;
+      for (int i = 0; i < 4; i++) d.v[i].color[0] = d.v[i].color[1] = d.v[i].color[2] = 0;
+    }
+    memset(edge, 0, sizeof edge);
+    xenos_compose_begin(&c, W, H);
+    r = xenos_compose_draw(&c, d.slot, d.v, 4, &d.s, &d.t);
+    if (nearBoundary) {
+      nearEdge++;
+      if (alphaSource) expect(r == XC_TEXTURE_COORDINATES, "B-04 shift: a centre near a texel edge stays refused", n, r);
+      else expect(r == XC_OK && c.count == 1 && c.layer[0].scaled, "B-04 shift: near an edge it stays a stretched copy", n, r);
+      continue;
+    }
+    expect(r == XC_OK && c.count == 1 && !c.layer[0].scaled, "B-04 shift: a fractional 1:1 offset is a whole-texel copy", n, r);
+    if (r != XC_OK || c.count != 1) continue;
+    taken++;
+    glDraw(&d);
+    layersDraw(&c);
+    expect(pictureDiff() <= 1, "B-04 shift: the picture differs from GL's", n, pictureDiff());
+  }
+  expect(taken > 700 && nearEdge > 5, "B-04 shift: cases of both kinds", taken, nearEdge);
+}
+
+static void b04Fade(void) {
+  unsigned n, taken = 0, refused = 0;
+  for (n = 0; n < 1000; n++) {
+    XenosCompose c;
+    Draw d;
+    const int w = 1 + (int)rnd(40), h = 1 + (int)rnd(30), x = (int)rnd(TW - w), y = (int)rnd(TH - h);
+    const unsigned level = rnd(255), bad = rnd(5) == 0;   /* level 0 to 254: a fade */
+    XenosComposeReason r;
+    for (unsigned i = 0; i < ROW * TH; i++) {
+      const uint32_t a = rnd(3) ? rnd(256) : 0;
+      texels[i] = a << 24 | rnd(a + 1) << 16 | rnd(a + 1) << 8 | rnd(a + 1);
+    }
+    if (bad) texels[(y + rnd(h)) * ROW + x + rnd(w)] = 0x00010000u;      /* colour above alpha: not premultiplied */
+    for (unsigned i = 0; i < W * H; i++) gl[i] = mine[i] = rnd(1 << 24);
+    quad(&d, x, y, w, h, 0, 0);
+    d.s.blendOn = 1;
+    d.s.alphaTest = 1; d.s.alphaFunc = 0x204;
+    for (int i = 0; i < 4; i++) for (int k = 0; k < 4; k++) d.v[i].color[k] = level / 255.0f;
+    xenos_compose_begin(&c, W, H);
+    r = xenos_compose_draw(&c, d.slot, d.v, 4, &d.s, &d.t);
+    expect(r == XC_OK && c.count == 1 && c.layer[0].droppedTest && !c.layer[0].alphaTest && c.layer[0].fade == 255 - level,
+           "B-04 fade: a faded alpha-tested premultiplied copy is taken without the test", n, r);
+    if (r != XC_OK || c.count != 1) continue;
+    if (!takenTexels(&c)) {
+      expect(bad && c.reason == XC_ALPHA_TEST, "B-04 fade: refused only for texels not premultiplied", n, c.reason);
+      refused++;
+      continue;
+    }
+    expect(!bad, "B-04 fade: texels not premultiplied were taken", n, 0);
+    taken++;
+    glDraw(&d);
+    layersDraw(&c);
+    expect(pictureDiff() <= 2, "B-04 fade: the picture differs from GL's by more than 2 (D-01, faded)", n, pictureDiff());
+  }
+  expect(taken > 600 && refused > 100, "B-04 fade: cases of both kinds", taken, refused);
+  {                                      /* still refused: a faded straight blend, a faded linear filter */
+    XenosCompose c;
+    Draw d;
+    quad(&d, 10, 10, 8, 8, 0, 0);
+    d.s.blendOn = 1; d.s.alphaTest = 1; d.s.alphaFunc = 0x204;
+    for (int i = 0; i < 4; i++) for (int k = 0; k < 4; k++) d.v[i].color[k] = 128 / 255.0f;
+    d.t.magFilter = d.t.minFilter = 0x2601;
+    xenos_compose_begin(&c, W, H);
+    expect(xenos_compose_draw(&c, d.slot, d.v, 4, &d.s, &d.t) == XC_ALPHA_TEST, "B-04 fade: filtered and faded stays refused", 0, 0);
+    d.t.magFilter = d.t.minFilter = 0x2600;
+    d.s.blendOn = 0;
+    xenos_compose_begin(&c, W, H);
+    expect(xenos_compose_draw(&c, d.slot, d.v, 4, &d.s, &d.t) == XC_ALPHA_TEST, "B-04 fade: unblended and faded stays refused", 0, 0);
+  }
+}
+
 int main(int argc, char **argv) {
   unsigned seeds = argc > 1 ? (unsigned)atoi(argv[1]) : 3000, n;
   xenos_2d_allow_fade = 1;
@@ -712,6 +848,8 @@ int main(int argc, char **argv) {
   filterRefusals();
   for (n = 0; n < seeds; n++) { state32 = n * 2654435761u + 5; update(n); }
   expect(compared * 2 > seeds, "too few updates compared", compared, seeds);
+  b04Shift();                            /* last, so the tests above keep their random sequences */
+  b04Fade();
   printf("test-compose: %s (%u updates compared, %u checks, %u failures)\n", failures ? "FAIL" : "PASS", compared, checks, failures);
   return failures != 0;
 }
