@@ -38,6 +38,9 @@ typedef struct {
      does not run vertex shaders; the test says what the one it loads delivers). A triangle list with 32-byte vertices and
      coordinates then goes through the loaded program. */
   int colorAndUV;
+  /* G-05: textures as GL samples them (sampleGL): tiled 8888, wrap, mirror or clamp, point or bilinear, at any coordinate; a
+     program's fetch uses the fetch constant its instruction names. */
+  int glTextures;
 } Model;
 
 static void fail(Model *m, const char *what) {
@@ -116,10 +119,10 @@ static uint32_t wide(uint32_t v, uint32_t max) {
 
 /* The texel (tx, ty): tiled 8888, or linear 8888, 565 or 1555 with the settings the probe found (step 2.5 part 2): the fetch
    constant's format, byte order and component order. */
-static uint32_t texelAt(Model *m, uint32_t tx, uint32_t ty) {
-  uint32_t base = m->fetch[1] & 0xFFFFF000U, pitch = (m->fetch[0] >> 22 & 0x1FF) * 32;
-  uint32_t tiled = m->fetch[0] >> 31, format = m->fetch[1] & 0x3F;
-  uint32_t swizzle = m->fetch[3] >> 1 & 0xFFF, component[6], value, address;
+static uint32_t texelAt(Model *m, const uint32_t *f, uint32_t tx, uint32_t ty) {
+  uint32_t base = f[1] & 0xFFFFF000U, pitch = (f[0] >> 22 & 0x1FF) * 32;
+  uint32_t tiled = f[0] >> 31, format = f[1] & 0x3F;
+  uint32_t swizzle = f[3] >> 1 & 0xFFF, component[6], value, address;
   if (tiled) address = base + (((ty / 32) * (pitch / 32) + tx / 32) * 1024 + xenos_tile_word(tx % 32, ty % 32)) * 4;
   else address = base + (ty * pitch + tx) * (format == 6 ? 4 : 2);
   uint32_t *w = memoryWord(m, address & ~3U, "texture outside the memory");
@@ -148,30 +151,69 @@ static uint32_t clampTexel(double v, uint32_t size) {
   return f < 0 ? 0 : f > (double)size - 1 ? size - 1 : (uint32_t)f;
 }
 
+/* G-05: GL's texture sampling of a tiled 8888 texture at (x, y) in texels: per axis the clamp field's mode 0 (SQ_TEX_WRAP: GL_REPEAT),
+   1 (SQ_TEX_MIRROR: GL_MIRRORED_REPEAT) or 2 (SQ_TEX_CLAMP_LAST_TEXEL: GL_CLAMP_TO_EDGE), point or bilinear filtering by GL's
+   rule (GL 2.0 section 3.8.8: the index i of nearest, i0 and i1 of linear, each wrapped; each channel rounded). The modes' values
+   are named in published a2xx sources and wrapping at the size, not the pitch, is a guess; mode 0 ran on the hardware only inside
+   the texture, mode 1 never; the hardware's bilinear filter has 6-bit weights (c2b), so this is GL's rule, not the hardware's. */
+static uint32_t wrapTexel(double i, uint32_t size, uint32_t mode) {
+  const double n = size;
+  if (mode == 2) return i < 0 ? 0 : i > n - 1 ? size - 1 : (uint32_t)i;
+  if (mode == 0) return (uint32_t)(i - n * floor(i / n));
+  {
+    const double k = i - 2 * n * floor(i / (2 * n)) - n;     /* (i mod 2n) - n */
+    return (uint32_t)(n - 1 - (k >= 0 ? k : -(1 + k)));
+  }
+}
+
+static uint32_t sampleGL(Model *m, const uint32_t *f, double x, double y) {
+  const uint32_t pitch = (f[0] >> 22 & 0x1FF) * 32, width = (f[2] & 0x1FFF) + 1, height = (f[2] >> 13 & 0x1FFF) + 1;
+  const uint32_t clampX = f[0] >> 10 & 7, clampY = f[0] >> 13 & 7, mag = f[3] >> 19 & 3, min = f[3] >> 21 & 3;
+  if (!(f[0] >> 31) || (f[1] & 0x3F) != 6 || (f[1] >> 6 & 3) != 0) { fail(m, "a GL texture that is not tiled 8888"); return 0; }
+  if (clampX > 2 || clampY > 2 || (f[0] & 0x3FF) || (f[0] >> 16 & 0x3F)) { fail(m, "a clamp mode the model does not know"); return 0; }
+  if (mag != min || mag > 1) { fail(m, "a filter the model does not know"); return 0; }
+  if (f[3] & ~(0xFFFu << 1 | 3u << 19 | 3u << 21) || f[4] || f[5] != 0x200) { fail(m, "texture settings the model does not know"); return 0; }
+  if (pitch < width) { fail(m, "texture pitch smaller than its width"); return 0; }
+  if (!mag) return texelAt(m, f, wrapTexel(floor(x), width, clampX), wrapTexel(floor(y), height, clampY));
+  {
+    const double a = x - 0.5 - floor(x - 0.5), b = y - 0.5 - floor(y - 0.5);
+    const uint32_t i0 = wrapTexel(floor(x - 0.5), width, clampX), i1 = wrapTexel(floor(x - 0.5) + 1, width, clampX);
+    const uint32_t j0 = wrapTexel(floor(y - 0.5), height, clampY), j1 = wrapTexel(floor(y - 0.5) + 1, height, clampY);
+    const uint32_t c00 = texelAt(m, f, i0, j0), c10 = texelAt(m, f, i1, j0), c01 = texelAt(m, f, i0, j1), c11 = texelAt(m, f, i1, j1);
+    uint32_t out = 0;
+    for (unsigned shift = 0; shift < 32; shift += 8) {
+      const double c = (1 - a) * (1 - b) * (c00 >> shift & 255) + a * (1 - b) * (c10 >> shift & 255) + (1 - a) * b * (c01 >> shift & 255) + a * b * (c11 >> shift & 255);
+      out |= (uint32_t)floor(c + 0.5) << shift;
+    }
+    return out;
+  }
+}
+
 /* The texel at (u, v). Without clamping or filtering: point sampled, and a sample must lie well inside a texel of the texture.
    C2: clamp mode 2 (to the last texel) in x and y, with point (0) or bilinear (1) filtering for both magnification and
    minification, by GL's rule (u - 1/2, the four texels around it, each channel rounded); how the hardware does it is c2b's. */
-static uint32_t sampleTexture(Model *m, double u, double v) {
-  uint32_t pitch = (m->fetch[0] >> 22 & 0x1FF) * 32, width = (m->fetch[2] & 0x1FFF) + 1;
-  uint32_t height = (m->fetch[2] >> 13 & 0x1FFF) + 1, tiled = m->fetch[0] >> 31, format = m->fetch[1] & 0x3F;
-  uint32_t endian = m->fetch[1] >> 6 & 3, clampX = m->fetch[0] >> 10 & 7, clampY = m->fetch[0] >> 13 & 7;
-  uint32_t mag = m->fetch[3] >> 19 & 3, min = m->fetch[3] >> 21 & 3;
+static uint32_t sampleTexture(Model *m, const uint32_t *f, double u, double v) {
+  uint32_t pitch = (f[0] >> 22 & 0x1FF) * 32, width = (f[2] & 0x1FFF) + 1;
+  uint32_t height = (f[2] >> 13 & 0x1FFF) + 1, tiled = f[0] >> 31, format = f[1] & 0x3F;
+  uint32_t endian = f[1] >> 6 & 3, clampX = f[0] >> 10 & 7, clampY = f[0] >> 13 & 7;
+  uint32_t mag = f[3] >> 19 & 3, min = f[3] >> 21 & 3;
   double x = u * width, y = v * height;
+  if (m->glTextures) return sampleGL(m, f, x, y);
   if (format != 6 && format != 4 && format != 3) fail(m, "texture format the model does not know");
   if (format == 6 && endian != 0) fail(m, "8888 with a byte order other than 0");
   if (format != 6 && endian != 1) fail(m, "a 16-bit format with a byte order other than 1");
   if (tiled && format != 6) fail(m, "a tiled 16-bit texture");
   if (!tiled && pitch * (format == 6 ? 4 : 2) % 256) fail(m, "a linear row that is not a multiple of 256 bytes");
   if (pitch < width) fail(m, "texture pitch smaller than its width");
-  if (m->fetch[3] & ~(0xFFFu << 1 | 3u << 19 | 3u << 21)) fail(m, "texture settings the model does not know");
+  if (f[3] & ~(0xFFFu << 1 | 3u << 19 | 3u << 21)) fail(m, "texture settings the model does not know");
   if (clampX || clampY) {
     if (clampX != 2 || clampY != 2 || mag != min || mag > 1) { fail(m, "a clamping or filter the model does not know"); return 0; }
-    if (!mag) return texelAt(m, clampTexel(x, width), clampTexel(y, height));
+    if (!mag) return texelAt(m, f, clampTexel(x, width), clampTexel(y, height));
     {
       const double a = x - 0.5 - floor(x - 0.5), b = y - 0.5 - floor(y - 0.5);
       const uint32_t i0 = clampTexel(x - 0.5, width), i1 = clampTexel(floor(x - 0.5) + 1, width);
       const uint32_t j0 = clampTexel(y - 0.5, height), j1 = clampTexel(floor(y - 0.5) + 1, height);
-      const uint32_t c00 = texelAt(m, i0, j0), c10 = texelAt(m, i1, j0), c01 = texelAt(m, i0, j1), c11 = texelAt(m, i1, j1);
+      const uint32_t c00 = texelAt(m, f, i0, j0), c10 = texelAt(m, f, i1, j0), c01 = texelAt(m, f, i0, j1), c11 = texelAt(m, f, i1, j1);
       uint32_t out = 0;
       for (unsigned shift = 0; shift < 32; shift += 8) {
         const double c = (1 - a) * (1 - b) * (c00 >> shift & 255) + a * (1 - b) * (c10 >> shift & 255) + (1 - a) * b * (c01 >> shift & 255) + a * b * (c11 >> shift & 255);
@@ -186,7 +228,7 @@ static uint32_t sampleTexture(Model *m, double u, double v) {
     return 0;
   }
   if (fabs(x - floor(x) - 0.5) > 0.45 || fabs(y - floor(y) - 0.5) > 0.45) fail(m, "sample near a texel edge");
-  return texelAt(m, (uint32_t)x, (uint32_t)y);
+  return texelAt(m, f, (uint32_t)x, (uint32_t)y);
 }
 
 /* C3: reads a pixel shader's control flow (exec clauses, ALLOC of the colours, NOP, ending in EXEC_END) into steps; anything
@@ -243,7 +285,7 @@ static float modelProduct(float a, float b) {
   return p;
 }
 
-static uint32_t sampleTexture(Model *m, double u, double v);
+static uint32_t sampleTexture(Model *m, const uint32_t *f, double u, double v);
 
 /* C3: runs the program for one pixel with r0 = (u, v, 1, 1); returns the colour export (red, green, blue, alpha, 0 to 1).
    G-04: with colorAndUV, r0 is the interpolated colour and r1 (u, v, 1, 1). */
@@ -265,17 +307,25 @@ static int runProgram(Model *m, double u, double v, const double *vertexColor, f
     if (m->step[n][1]) {                                 /* texture fetch: point sampled at a texel centre */
       const uint32_t src = w[0] >> 5 & 0x3F, dst = w[0] >> 12 & 0x3F, swizzle = w[0] >> 26;
       const uint32_t width = (m->fetch[2] & 0x1FFF) + 1, height = (m->fetch[2] >> 13 & 0x1FFF) + 1;
-      if ((w[0] & 0x1F) != 1 || (w[0] & (1u << 11 | 1u << 18 | 1u << 19 | 0x1Fu << 20 | 1u << 25)) || w[1] != 0x1FFFF688u || w[2] != 1u << 14) {
+      const uint32_t slotMask = m->glTextures ? 0 : 0x1Fu << 20;     /* G-05: the fetch constant from the instruction */
+      if ((w[0] & 0x1F) != 1 || (w[0] & (1u << 11 | 1u << 18 | 1u << 19 | slotMask | 1u << 25)) || w[1] != 0x1FFFF688u || w[2] != 1u << 14) {
         fail(m, "a texture fetch the model does not know"); return 0;
       }
       if (src >= registers || dst >= registers) { fail(m, "a fetch with a register SQ_PROGRAM_CNTL does not give it"); return 0; }
+      if (m->glTextures) {
+        const uint32_t texel = sampleTexture(m, m->fetch + 6 * (w[0] >> 20 & 0x1F), r[src][swizzle & 3], r[src][swizzle >> 2 & 3]);
+        r[dst][0] = (float)(texel >> 16 & 255) / 255.0f; r[dst][1] = (float)(texel >> 8 & 255) / 255.0f;
+        r[dst][2] = (float)(texel & 255) / 255.0f; r[dst][3] = (float)(texel >> 24) / 255.0f;
+        m->fetches++;
+        continue;
+      }
       if ((m->fetch[3] >> 19 & 3) || (m->fetch[3] >> 21 & 3) || (m->fetch[0] >> 10 & 7) != 2 || (m->fetch[0] >> 13 & 7) != 2) {
         fail(m, "the filter shader needs a point sampled, clamped texture"); return 0;
       }
       {
         const double x = (double)r[src][swizzle & 3] * width, y = (double)r[src][swizzle >> 2 & 3] * height;
         if (!(fabs(x - floor(x) - 0.5) < 0.25 && fabs(y - floor(y) - 0.5) < 0.25)) { fail(m, "a filter fetch away from a texel centre"); return 0; }
-        const uint32_t texel = sampleTexture(m, x / width, y / height);
+        const uint32_t texel = sampleTexture(m, m->fetch, x / width, y / height);
         r[dst][0] = (float)(texel >> 16 & 255) / 255.0f; r[dst][1] = (float)(texel >> 8 & 255) / 255.0f;
         r[dst][2] = (float)(texel & 255) / 255.0f; r[dst][3] = (float)(texel >> 24) / 255.0f;
       }
@@ -418,7 +468,7 @@ static void rasterize(Model *m, const Vertex v[3], int textured) {
       if (constant) {
         source = solid;
       } else if (textured) {
-        source = sampleTexture(m, w[0] * v[0].u + w[1] * v[1].u + w[2] * v[2].u, w[0] * v[0].v + w[1] * v[1].v + w[2] * v[2].v);
+        source = sampleTexture(m, m->fetch, w[0] * v[0].u + w[1] * v[1].u + w[2] * v[2].u, w[0] * v[0].v + w[1] * v[1].v + w[2] * v[2].v);
       } else {
         source = 0;
         for (int i = 0; i < 4; i++) {

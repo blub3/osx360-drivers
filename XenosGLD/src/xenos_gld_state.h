@@ -24,10 +24,19 @@ enum {
   XGS_S_CONTAINER = 0x4dfc, XGS_S_CONTAINER_STEP = 0x14
 };
 enum { XGS_TARGET_RECTANGLE = 4 };
+/* 2D textures (roadmap G-05, the reading part, run g05r 2026-12-04: gl-tex on GLRendererFloat, two recordings, the same analysis;
+   docs/gpu-tiger-gl-stack.md, "2D textures"): unit 0's container at 4e00 (the rectangle's at 4dfc; units 1 and 2 at + 0x14 a
+   guess), the target word 8; the unit's LOD bias (step 4.3) at 3200. */
+enum { XGS_TARGET_2D = 8, XGS_S_CONTAINER_2D = 0x4e00, XGS_S_UNIT_BIAS = 0x3200 };
 /* GLEngine's texture container. */
 enum {
   XGS_T_NAME = 0x04, XGS_T_OBJECT = 0x10, XGS_T_WRAP_S = 0x44, XGS_T_WRAP_T = 0x46, XGS_T_MIN = 0x4a, XGS_T_MAG = 0x4c, XGS_T_INTERNAL = 0x88, XGS_T_REVISION = 0xd4, XGS_T_WIDTH = 0xd8, XGS_T_HEIGHT = 0xda,
-  XGS_T_ROW = 0xe0, XGS_T_FORMAT = 0xe4, XGS_T_TYPE = 0xe6, XGS_T_PICTURE = 0xe8, XGS_T_STATE_OFFSET = 0x34
+  XGS_T_ROW = 0xe0, XGS_T_FORMAT = 0xe4, XGS_T_TYPE = 0xe6, XGS_T_PICTURE = 0xe8, XGS_T_STATE_OFFSET = 0x34,
+  /* run g05r: the border colour (4 floats), LOD limits and bias (floats), base and maximum level (16 bits); level k's record
+     (revision, width, height, client storage bit 0 of the word at +8, row in pixels with the alignment's padding, format, type,
+     picture) at XGS_T_REVISION + k * XGS_T_LEVEL_STEP, with the offsets above. */
+  XGS_T_BORDER = 0x50, XGS_T_MIN_LOD = 0x64, XGS_T_MAX_LOD = 0x68, XGS_T_BIAS = 0x6c, XGS_T_BASE = 0x70, XGS_T_MAX_LEVEL = 0x72,
+  XGS_T_CLIENT = 0xdc, XGS_T_LEVEL_STEP = 0x18
 };
 
 /* What a rasterizer needs beyond that (roadmap G-03, the reading part, run g03r 2026-12-04: gl-raster on GLRendererFloat, two
