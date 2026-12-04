@@ -7,6 +7,7 @@
 #                  at the tag gpu-check-mode-1. The same flags and objects as alonews; every change to composition must
 #                  still pass with it. Never changed except to keep it building.
 #   alonews        the same as check (kept under its old name for the scripts and the log)
+#   direct         the same as check; B-03's direct mode when the limits file says "direct" (XenosGPU b01, XenosGPUScreen)
 #   alonewsfilter  alonews with the C3 shader filter on (C3 stopped by the owner, D-03; kept, not run)
 #   alonepretend   the pretend build of step 4.3 (a program instead of WindowServer, cpu-probe)
 #   live-scanout, live-pair, live-repeat   G4e to G4g, behind XenosGPU test keys
@@ -93,7 +94,7 @@ gcc $sdk -bundle -Wl,-exported_symbols_list,"$src/exports.txt" -framework IOKit 
 gcc $sdk -std=gnu99 -Wall -Wextra -framework IOKit -framework ApplicationServices -o "$out/query-probe" "$1/tools/gpu/query-probe.c"
 gcc $sdk -std=gnu99 -Wall -Wextra -framework OpenGL -framework Carbon -framework ApplicationServices -framework IOKit -o "$out/screen-draw" "$1/tools/gpu/screen-draw.c"
 gcc $sdk -std=gnu99 -Wall -Wextra -framework IOKit -framework CoreFoundation -o "$out/t/test-gld-display" "$src/test/test-gld-display.c" "$dis"/xenos_display.o "$dis"/xenos_compose.o "$dis"/xenos_present.o
-gcc $sdk -std=gnu99 -Wall -Wextra -I "$1/include" -I "$src/src" -DXENOS_DISPLAY_C='"../src/xenos_display.c"' -o "$out/t/test-display" "$src/test/test-display.c" "$dis"/xenos_compose.o "$dis"/xenos_present.o
+gcc $sdk -std=gnu99 -Wall -Wextra -I "$1/include" -I "$src/src" -I "$1/libxenos" -DXENOS_DISPLAY_C='"../src/xenos_display.c"' -o "$out/t/test-display" "$src/test/test-display.c" "$dis"/xenos_compose.o "$dis"/xenos_present.o
 "$out/t/test-gld-display"
 "$out/t/test-display" 300
 
@@ -164,6 +165,9 @@ done
 # A-01: check mode is the alonews build under its own name (see the table above); the two must stay identical.
 cp "$out/GLDriverXenos-alonews" "$out/GLDriverXenos-check"
 cmp "$out/GLDriverXenos-alonews" "$out/GLDriverXenos-check"
+# B-03: direct mode is the same build too; the limits file chooses it ("direct UPDATES PIXELS STARTS"). It needs XenosGPU b01 or
+# later with the XenosGPUScreen key; without them the screen surface is refused and the update goes to the framebuffer only.
+cp "$out/GLDriverXenos-alonews" "$out/GLDriverXenos-direct"
 gcc $sdk -std=gnu99 -Wall -Wextra -Wno-deprecated-declarations -framework Carbon -framework ApplicationServices -o "$out/ws-scene" "$1/tools/gpu/ws-scene.c"
 $cc -I "$1/XenosGPU/src" -framework IOKit -framework CoreFoundation -o "$out/g4e-arm" "$1/tools/gpu/g4e-arm.c"
 for invalid in 0 42x 2147483648; do

@@ -26,8 +26,8 @@ static int giveCached, submits, refusedBatches, cachedAsked, readbackFreed, wait
    before the wait (the scratch slot of a chunk is its own) */
 static uint32_t inFlight[8192];
 static unsigned inFlightCount;
-static uint32_t resolvesInto[2];         /* resolves seen with their target in the arena, in the readback buffer */
-static XenosCheckRegion regions[2];
+static uint32_t resolvesInto[3];         /* resolves seen with their target in the arena, the readback buffer, the screen surface */
+static XenosCheckRegion regions[3];
 static unsigned regionCount;
 static volatile uint32_t *arenaCPU, *readbackCPU;
 static uint32_t fetchSeen[16][4];        /* C2: texture fetch constants submitted (SET_CONSTANT 0x00010000), the last 16 */
@@ -64,7 +64,24 @@ kern_return_t xenos_free(XenosClient *client, XenosBuffer *buffer) {
   return KERN_SUCCESS;
 }
 kern_return_t xenos_scanout_test(XenosClient *client, uint32_t operation, uint32_t fence) { (void)client; (void)operation; (void)fence; return KERN_FAILURE; }
-kern_return_t xenos_screen(XenosClient *client, uint32_t operation, uint32_t argument, uint32_t *value) { (void)client; (void)operation; (void)argument; if (value) *value = 0; return KERN_FAILURE; }
+/* B-03: the screen surface as XenosGPU grants it (B-01): attached, it is one more region of this client. */
+static int giveScreen, screenAttaches, screenPresents, screenDetaches;
+static unsigned regionsBeforeScreen;
+kern_return_t xenos_screen(XenosClient *client, uint32_t operation, uint32_t argument, uint32_t *value) {
+  (void)client;
+  if (value) *value = 0;
+  if (operation == kXenosGPUScreenAttach) {
+    if (!giveScreen) return kIOReturnNotPermitted;
+    screenAttaches++;
+    regionsBeforeScreen = regionCount;
+    regions[regionCount].base = kXenosGPUScreenAddress; regions[regionCount].size = 0x800000; regionCount++;
+    if (value) *value = (uint32_t)++submits;
+    return KERN_SUCCESS;
+  }
+  if (operation == kXenosGPUScreenPresent) { if (argument == 0) return kIOReturnNotReady; screenPresents++; return KERN_SUCCESS; }
+  if (operation == kXenosGPUScreenDetach) { screenDetaches++; regionCount = regionsBeforeScreen; return KERN_SUCCESS; }
+  return KERN_FAILURE;
+}
 kern_return_t xenos_status(XenosClient *client, uint32_t *lost, uint32_t *frames, uint32_t *completed) {
   (void)client; *lost = 0; *frames = 1; *completed = (uint32_t)submits; return KERN_SUCCESS;
 }
@@ -85,7 +102,7 @@ kern_return_t xenos_submit(XenosClient *client, const XenosBuffer *buffer, uint3
   /* which allocation the resolve wrote into: xenos_resolve_target's SET_CONSTANT of RB_COPY_CONTROL, then the destination */
   for (i = 0; i + 3 < words; i++)
     if ((commands[i] >> 30) == 3 && ((commands[i] >> 8) & 0x7f) == XENOS_OP_SET_CONSTANT && commands[i + 1] == ((4u << 16) | (XENOS_REG_RB_COPY_CONTROL - 0x2000)))
-      resolvesInto[commands[i + 3] >= kReadbackGPU ? 1 : 0]++;
+      resolvesInto[commands[i + 3] >= kReadbackGPU ? 1 : commands[i + 3] >= kArenaGPU ? 0 : 2]++;
   for (i = 0; i + 5 < words; i++)
     if ((commands[i] >> 30) == 3 && ((commands[i] >> 8) & 0x7f) == XENOS_OP_SET_CONSTANT && commands[i + 1] == 0x00010000u) {
       memcpy(fetchSeen[fetchCount % 16], &commands[i + 2], 16);
@@ -235,11 +252,49 @@ static void stretchedLayers(int filter) {
   xenos_2d_shader_filter = 0;
 }
 
+/* B-03: the update's layers drawn into the screen surface inside the clip rectangles, through the real address check. */
+static void screenDirect(void) {
+  static uint32_t texels[90 * 50];
+  XenosDisplayLayer layers[3];
+  XenosRect clips[2] = {{0, 100, 40, 30}, {50, 120, 300, 20}}, outside = {1900, 1070, 30, 20};
+  uint32_t i, fence = 0, into[3];
+  int r;
+  for (i = 0; i < 90 * 50; i++) texels[i] = 0x80000000u | (i * 2654435761u >> 8);
+  memset(layers, 0, sizeof layers);
+  layers[0].layer.kind = XC_FILL; layers[0].layer.mode = XC_REPLACE; layers[0].layer.right = 400; layers[0].layer.bottom = 60;
+  layers[0].layer.color = 0xff203040u;
+  layers[1].layer.kind = XC_COPY; layers[1].layer.mode = XC_STRAIGHT; layers[1].layer.left = 10; layers[1].layer.top = 5;
+  layers[1].layer.right = 100; layers[1].layer.bottom = 55; layers[1].texels = texels;
+  layers[2] = layers[1]; layers[2].layer.mode = XC_REPLACE; layers[2].layer.left = 300; layers[2].layer.right = 390;
+  giveScreen = screenAttaches = screenPresents = screenDetaches = 0;
+  expect(xenos_gpu_exec_screen_attach() == XD_GPU_REFUSED && screenAttaches == 0, "screen: attach refused without the grant", 0, 0);
+  expect(xenos_gpu_exec_screen_compose_clipped(layers, 3, -30, 100, clips, 2, &fence) == XD_GPU_REFUSED, "screen: nothing to draw into", 0, 0);
+  giveScreen = 1;
+  expect(xenos_gpu_exec_screen_attach() == XD_GPU_OK && screenAttaches == 1, "screen: attached", screenAttaches, 0);
+  expect(xenos_gpu_exec_screen_attach() == XD_GPU_OK && screenAttaches == 1, "screen: attached once", screenAttaches, 0);
+  memcpy(into, resolvesInto, sizeof into);
+  refusedBatches = 0;
+  r = xenos_gpu_exec_screen_compose_clipped(layers, 3, -30, 100, clips, 2, &fence);
+  expect(r == XD_GPU_OK && fence != 0 && refusedBatches == 0, "screen: three layers in two rectangles pass the check", r, refusedBatches);
+  expect(resolvesInto[2] > into[2] && resolvesInto[0] == into[0] && resolvesInto[1] == into[1], "screen: every resolve into the surface",
+         (long)(resolvesInto[2] - into[2]), (long)(resolvesInto[0] - into[0]));
+  expect(xenos_gpu_exec_screen_present(fence) == XD_GPU_OK && screenPresents == 1, "screen: presented", screenPresents, 0);
+  expect(xenos_gpu_exec_screen_compose_clipped(layers, 3, 0, 0, &outside, 1, &fence) == XD_GPU_REFUSED, "screen: a clip off the surface", 0, 0);
+  expect(xenos_gpu_exec_screen_compose_clipped(layers, 3, 5000, 0, clips, 2, &fence) == XD_GPU_OK && fence == 0,
+         "screen: layers outside every clip draw nothing", (long)fence, 0);
+  xenos_gpu_exec_screen_detach();
+  expect(screenDetaches == 1 && xenos_gpu_exec_screen_compose_clipped(layers, 3, -30, 100, clips, 2, &fence) == XD_GPU_REFUSED,
+         "screen: detached", screenDetaches, 0);
+  expect(xenos_gpu_exec_screen_attach() == XD_GPU_OK && screenAttaches == 2, "screen: attached again", screenAttaches, 0);
+  xenos_gpu_exec_screen_detach();
+  giveScreen = 0;
+}
+
 int main(void) {
   static const uint32_t sizes[][2] = {{1, 1}, {48, 40}, {113, 77}, {460, 461}, {1920, 1080}};
   unsigned i;
   for (giveCached = 0; giveCached <= 1; giveCached++) {
-    resolvesInto[0] = resolvesInto[1] = 0;
+    resolvesInto[0] = resolvesInto[1] = resolvesInto[2] = 0;
     expect(openOnce() && (readbackCPU != NULL) == giveCached, "opened, with the cached buffer if given", (long)(readbackCPU != NULL), giveCached);
     for (i = 0; i < sizeof sizes / sizeof sizes[0]; i++) {
       run(giveCached, sizes[i][0], sizes[i][1], 0);
@@ -252,9 +307,11 @@ int main(void) {
     many(giveCached, 200);
     stretchedLayers(0);
     stretchedLayers(1);
+    screenDirect();
     expect(cachedAsked == 1 + giveCached, "the cached buffer asked for once at the opening", cachedAsked, giveCached);
     if (giveCached) expect(resolvesInto[1] > 0 && resolvesInto[0] == 0, "every resolve into the cached buffer", (long)resolvesInto[0], (long)resolvesInto[1]);
     else expect(resolvesInto[1] == 0 && resolvesInto[0] > 0, "every resolve into the arena", (long)resolvesInto[0], (long)resolvesInto[1]);
+    expect(screenDetaches == 2, "screen: detached each time", screenDetaches, giveCached);
     xenos_gpu_exec_end();
     expect(readbackFreed == giveCached, "the cached buffer freed at the end", readbackFreed, giveCached);
     readbackCPU = NULL; regionCount = 1;

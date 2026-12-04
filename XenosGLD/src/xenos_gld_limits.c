@@ -35,12 +35,12 @@ static int number(const char **at, uint32_t *value) {
 }
 
 int xenos_limits_parse(const char *text, XenosLimits *limits) {
-  static const char *modes[3] = {"refuse", "check", "show"};
+  static const char *modes[4] = {"refuse", "check", "show", "direct"};   /* direct: B-03 */
   XenosLimits l;
   const char *at = text;
   int i;
   l.mode = -1;
-  for (i = 0; i < 3; i++)
+  for (i = 0; i < 4; i++)
     if (!strncmp(at, modes[i], strlen(modes[i])) && at[strlen(modes[i])] == ' ') { l.mode = i; at += strlen(modes[i]); }
   if (l.mode < 0) return 0;
   if (!number(&at, &l.updates) || !number(&at, &l.pixels) || !number(&at, &l.starts)) return 0;
@@ -51,7 +51,7 @@ int xenos_limits_parse(const char *text, XenosLimits *limits) {
 }
 
 XenosLimitsReason xenos_limits_take(const char *path, XenosLimits *limits) {
-  static const char *modes[3] = {"refuse", "check", "show"};
+  static const char *modes[4] = {"refuse", "check", "show", "direct"};
   char text[128], next[160], fresh[1100];
   XenosLimits l;
   ssize_t got;

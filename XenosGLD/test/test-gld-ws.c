@@ -9,6 +9,13 @@
 
 int xenos_gpu_exec(const XenosDisplayLayer *l, uint32_t n, const uint32_t *b, uint32_t w, uint32_t h, uint32_t *o) { (void)l; (void)n; memcpy(o, b, w * h * 4); return XD_GPU_OK; }
 void xenos_gpu_exec_end(void) {}
+/* B-03: the screen surface is not there in this test (direct mode is tested in test-display and test-gpu-exec). */
+int xenos_gpu_exec_screen_attach(void) { return XD_GPU_REFUSED; }
+int xenos_gpu_exec_screen_compose_clipped(const XenosDisplayLayer *l, uint32_t n, int32_t x, int32_t y, const XenosRect *c, uint32_t k, uint32_t *f) {
+  (void)l; (void)n; (void)x; (void)y; (void)c; (void)k; *f = 0; return XD_GPU_REFUSED;
+}
+int xenos_gpu_exec_screen_present(uint32_t fence) { (void)fence; return XD_GPU_REFUSED; }
+void xenos_gpu_exec_screen_detach(void) {}
 double xenos_gpu_exec_seconds[3];
 int xenos_gpu_exec_cached;
 static int compositor;

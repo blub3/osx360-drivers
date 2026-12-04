@@ -48,18 +48,20 @@ static int openOnce(void) {
 static XenosBuffer screenBuf, standInBuf;     /* E-03 / B-03: the kept composite surface, and the present's stand-in */
 static Xenos2DSurface screenSurface, standInSurface;
 static int screenOpen, standInOpen;
+static int screenKernel;                      /* B-03: screenSurface is XenosGPU's screen surface (B-01), attached */
 
 void xenos_gpu_exec_end(void) {
   if (state == 1) {
+    if (screenKernel) xenos_screen(&client, kXenosGPUScreenDetach, 0, NULL);
     if (standInOpen) xenos_free(&client, &standInBuf);
-    if (screenOpen) xenos_free(&client, &screenBuf);
+    if (screenOpen && !screenKernel) xenos_free(&client, &screenBuf);
     if (readbackState == 1) xenos_free(&client, &readback);
     xenos_free(&client, &arena);
     xenos_close(&client);
   }
   readbackState = 0;
   scanoutLeased = 0;
-  screenOpen = standInOpen = 0;
+  screenOpen = standInOpen = screenKernel = 0;
   state = 2;
 }
 
@@ -185,6 +187,47 @@ static int drawLayers(const XenosDisplayLayer *layers, uint32_t count, const Xen
     }
   }
   return finish(lastFence);              /* everything drawn when this returns, as before */
+}
+
+/* B-03: as drawLayers, but every layer at (originX, originY) on the screen and only inside the clip rectangles (screen
+   coordinates, disjoint, inside the target): a copy's texels are staged once and drawn once per rectangle. */
+static int drawLayersClipped(const XenosDisplayLayer *layers, uint32_t count, const Xenos2DSurface *target, uint32_t used,
+                             int32_t originX, int32_t originY, const XenosRect *clips, uint32_t clipCount, uint32_t *lastFence) {
+  Xenos2DOp op;
+  Xenos2DSurface src;
+  uint32_t i, c, x, y;
+  double t0;
+  memset(&src, 0, sizeof src);
+  for (i = 0; i < count; i++) {
+    const XenosComposeLayer *l = &layers[i].layer;
+    int staged = 0;
+    for (c = 0; c < clipCount; c++) {
+      if (!xenos_compose_op_clipped(l, originX, originY, clips[c].x, clips[c].y, clips[c].x + clips[c].w,
+                                    clips[c].y + clips[c].h, &op)) continue;
+      if (op.rect.right > target->width || op.rect.bottom > target->height) return refuse();
+      op.dst = *target;
+      if (l->kind == XC_COPY && !staged) {
+        uint32_t w, h, pitch, bytes;
+        volatile uint32_t *to = arena.cpu + used / 4;
+        xenos_compose_source_size(l, &w, &h);
+        pitch = (w + 63) & ~63u;
+        bytes = (pitch * 4 * h + 4095) & ~4095u;
+        if (used + bytes > kArena || !xenos_2d_linear_init(&src, arena.gpu + used, w, h, pitch, XENOS_2D_ARGB)) return refuse();
+        t0 = now();
+        for (y = 0; y < h; y++)
+          for (x = 0; x < w; x++) to[y * pitch + x] = layers[i].texels[y * w + x];
+        xenos_gpu_exec_seconds[0] += now() - t0;
+        used += bytes;
+        staged = 1;
+      }
+      if (l->kind == XC_COPY) op.src = src;
+      {
+        const int r = submitOp(&op, i, lastFence);
+        if (r != XD_GPU_OK) return r;
+      }
+    }
+  }
+  return finish(lastFence);
 }
 
 /* The cache lines of the cached target, flushed before reading: the GPU writes past the CPU's cache, and a line that is
@@ -413,4 +456,61 @@ int xenos_gpu_exec_screen_read(int standIn, uint32_t x, uint32_t y, uint32_t wid
   for (j = 0; j < height; j++)
     for (i = 0; i < width; i++) out[j * width + i] = cpu[xenos_2d_word(surface, x + i, y + j)];
   return 1;
+}
+
+/* B-03: XenosGPU's screen surface (B-01). Attach: the kernel seeds it with the desktop; this waits for that. */
+int xenos_gpu_exec_screen_attach(void) {
+  uint32_t seed = 0, completed = 0, elapsed = 0;
+  kern_return_t kr;
+  if (screenKernel) return XD_GPU_OK;
+  if (screenOpen || scanoutLeased || !openOnce()) return XD_GPU_REFUSED;
+  kr = xenos_screen(&client, kXenosGPUScreenAttach, 0, &seed);
+  if (kr != KERN_SUCCESS) {
+    fprintf(stderr, "gpu: screen surface attach: 0x%08x\n", kr);
+    return XD_GPU_REFUSED;
+  }
+  screenKernel = screenOpen = 1;
+  xenos_2d_surface_init(&screenSurface, kXenosGPUScreenAddress, kXenosGPUTiledTestWidth, kXenosGPUTiledTestHeight);
+  screenSurface.format = XENOS_2D_SCANOUT;
+  kr = xenos_wait(&client, seed, 1000, &completed, &elapsed);
+  if (kr != KERN_SUCCESS) {
+    fprintf(stderr, "gpu: screen surface seed fence %u: 0x%08x\n", (unsigned)seed, kr);
+    return XD_GPU_LOST;
+  }
+  return XD_GPU_OK;
+}
+
+int xenos_gpu_exec_screen_compose_clipped(const XenosDisplayLayer *layers, uint32_t count, int32_t originX, int32_t originY,
+                                          const XenosRect *clips, uint32_t clipCount, uint32_t *fence) {
+  uint32_t i, lost = 0, frames = 0, completed = 0;
+  *fence = 0;
+  if (!screenOpen || !layers || count == 0 || count > XC_MAX_LAYERS || clipCount > XP_MAX_RECTS) return XD_GPU_REFUSED;
+  for (i = 0; i < count; i++) {
+    const XenosComposeLayer *l = &layers[i].layer;
+    if (l->left >= l->right || l->top >= l->bottom || (l->kind == XC_COPY && !layers[i].texels)) return XD_GPU_REFUSED;
+  }
+  for (i = 0; i < clipCount; i++)
+    if (clips[i].x < 0 || clips[i].y < 0 || clips[i].w < 1 || clips[i].h < 1 ||
+        (uint32_t)(clips[i].x + clips[i].w) > screenSurface.width || (uint32_t)(clips[i].y + clips[i].h) > screenSurface.height)
+      return XD_GPU_REFUSED;
+  if (xenos_status(&client, &lost, &frames, &completed) != KERN_SUCCESS || lost) return XD_GPU_LOST;
+  return drawLayersClipped(layers, count, &screenSurface, kCommands + XENOS_2D_SCRATCH, originX, originY, clips, clipCount, fence);
+}
+
+void xenos_gpu_exec_screen_detach(void) {
+  if (!screenKernel) return;
+  if (xenos_screen(&client, kXenosGPUScreenDetach, 0, NULL) != KERN_SUCCESS) fprintf(stderr, "gpu: screen surface detach refused\n");
+  screenKernel = screenOpen = 0;
+}
+
+/* B-03: the fence of an update drawn into the screen surface; the first one shows the surface (B-01). */
+int xenos_gpu_exec_screen_present(uint32_t fence) {
+  kern_return_t kr;
+  if (!screenKernel) return XD_GPU_REFUSED;
+  kr = xenos_screen(&client, kXenosGPUScreenPresent, fence, NULL);
+  if (kr != KERN_SUCCESS) {
+    fprintf(stderr, "gpu: screen surface present of fence %u: 0x%08x\n", (unsigned)fence, kr);
+    return kr == kIOReturnNotResponding ? XD_GPU_LOST : XD_GPU_REFUSED;
+  }
+  return XD_GPU_OK;
 }

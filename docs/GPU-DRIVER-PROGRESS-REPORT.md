@@ -19,6 +19,7 @@ Kept current by the agent at the end of each session. Newest state: 2026-12-04, 
 
 - E-01 (b): the abort rule changed after the first try (acknowledge the old read error first, then abort only if it is set again). Logged 2026-12-04.
 - E-01 (c) placed in the next kernel build instead of a separate restart, so that one restart serves B-01, E-01 (c) and E-05.
+- B-03's first form: the CPU still draws every update into Tiger's framebuffer (so it is always a correct desktop to fall back to), and the GPU draws the same update into the shown surface; any update the GLD cannot draw makes it give the surface up until the next one. Simple and safe; the CPU's drawing time stays (on the list below).
 - B-01's form: the second scanout buffer is the screen surface, shown directly, single-buffered (the roadmap had a separate surface and a kernel copy pass). Reason: no copy and no new kernel drawing code, reusing the path proven by G4e to G4g. Consequences: no mouse pointer while it is shown until E-01 (c) or B-02 provides one; tearing possible until B-09.
 
 **Questions only the owner can answer:** none.
@@ -26,6 +27,7 @@ Kept current by the agent at the end of each session. Newest state: 2026-12-04, 
 **To optimize later** (speed numbers missed; they hold no task open):
 
 - E-03: with today's per-update uploads the direct path is 24 ms (menu), 81 ms (window move), 253 ms (full screen) at the median; without uploads 5.0, 5.3 and 9.0 ms. The texture cache (B-06, function) removes most of it; the rest is upload speed (below).
+- B-03: in direct mode the CPU still draws every update (needed for the framebuffer fallback); the lazy CPU path of show mode could skip it once the surface can be read back.
 - E-02: a full 1080p upload costs 66 ms (64-bit stores) or 132 ms (word stores), above the roadmap's 16 ms. Ideas: 64-bit stores in the GLD's upload loop (half the time, measured); cached upload mapping with explicit flushes (kernel change); 16-byte vector stores (untested on uncached memory).
 
 State of the project on 2026-12-04, from `gpu/xenos-driver` at `5c7d777`. Evidence marks as in `GPU-DRIVER-TECHNICAL-AUDIT.md`, section 1. Every "verified" below is the project's own hardware result from the plan log; this report adds no new measurement.

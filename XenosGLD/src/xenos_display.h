@@ -14,7 +14,9 @@
 #include "xenos_compose.h"
 #include "xenos_present.h"
 
-typedef enum { XD_REFUSE = 0, XD_CHECK = 1, XD_SHOW = 2 } XenosDisplayMode;
+/* XD_DIRECT (roadmap B-03): the CPU picture goes to the screen as in check mode (Tiger's framebuffer stays right), and the
+   GPU draws the same update into the shown screen surface (hooks.direct), with no readback and nothing compared. */
+typedef enum { XD_REFUSE = 0, XD_CHECK = 1, XD_SHOW = 2, XD_DIRECT = 3 } XenosDisplayMode;
 #define XD_UNLIMITED_UPDATES 2147483647u    /* reserved in show mode */
 
 /* Why an attach was refused. Every reason has a name. */
@@ -46,7 +48,13 @@ typedef struct {
              uint32_t height, uint32_t *out);
   /* The screen, NULL if it cannot be mapped. */
   const XenosScreen *(*screen)(void *context);
+  /* XD_DIRECT only. XD_DIRECT_DRAW: the layers of an update (in the picture, whose top left is at shape->bounds' top left)
+     drawn into the screen surface only inside the shape's rectangles, then presented; the first call attaches the surface
+     (the kernel seeds it with the desktop). XD_GPU_*. XD_DIRECT_DETACH: give the surface up (the desktop is shown from
+     Tiger's framebuffer again; a later draw attaches anew); XD_GPU_OK if it was attached. */
+  int (*direct)(void *context, int operation, const XenosDisplayLayer *layers, uint32_t count, const XenosShape *shape);
 } XenosDisplayHooks;
+enum { XD_DIRECT_DRAW = 0, XD_DIRECT_DETACH = 1 };
 
 /* The differences of the GPU's picture from the software's, by the allowed limit of the pixel (the owner's rule: 1 for each
    blended layer, 2 for a faded one, 0 for opaque ones, a faded REPLACE 1). */
@@ -56,6 +64,7 @@ typedef struct {
   uint32_t cpuDeferred;                    /* drawings the CPU path left to the GPU (lazy CPU path, show mode) */
   uint32_t cpuCatchUps;                    /* updates whose CPU picture was painted afterwards from the GPU's layers */
   uint32_t gpuOnly;                        /* updates shown by the GPU without any CPU picture (nothing compared) */
+  uint32_t direct, directUploads, directDetaches;   /* XD_DIRECT: drawn by the GPU, CPU pictures uploaded, surface given up */
   uint32_t differences[XD_LIMITS][XD_DIFFERENCES];
 } XenosDisplayCounts;
 

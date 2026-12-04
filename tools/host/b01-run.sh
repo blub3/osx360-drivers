@@ -3,7 +3,8 @@
 # criteria in docs/gpu-driver-plan.md (log entry "B-01 prepared"). Never reboots, never restarts the GUI, never unloads.
 #
 #   b01-run.sh stage            any time: copies the G5's build into /Library/OSX360Dev/xenos-b01 (its Info.plist with
-#                               XenosGPUScreenTest and XenosGPUCursorTest added), xenos-test and xenos-gpu into ~/b01;
+#                               XenosGPUScreenTest, XenosGPUCursorTest and XenosGPUScreen added; the last lets B-03's
+#                               direct GLD attach from WindowServer), xenos-test and xenos-gpu into ~/b01;
 #                               checks every MD5. Touches nothing that is loaded.
 #   b01-run.sh STEP...          after a fresh boot, in this order (each stops the run at its first failure):
 #     load      no XenosGPU loaded yet: load xenos-b01 once; markers PASS, GPU running, heap empty, "dump at load"
@@ -32,9 +33,9 @@ stage() {
   $S -n g5 "cd ~/osx360-build/gpu-build/XenosGPU/build_kext_tiger && tar cf - XenosGPU.kext" > "$tmp/kext.tar" || stop "kext from the G5"
   $S -n g5 "cd ~/$G5OUT && tar cf - xenos-test xenos-gpu" > "$tmp/tools.tar" || stop "tools from the G5"
   (cd "$tmp" && tar xf kext.tar && tar xf tools.tar)
-  perl -0pi -e 's|(<key>IOMatchCategory</key>)|<key>XenosGPUCursorTest</key>\n\t\t\t<true/>\n\t\t\t<key>XenosGPUScreenTest</key>\n\t\t\t<true/>\n\t\t\t$1|' \
+  perl -0pi -e 's|(<key>IOMatchCategory</key>)|<key>XenosGPUCursorTest</key>\n\t\t\t<true/>\n\t\t\t<key>XenosGPUScreen</key>\n\t\t\t<true/>\n\t\t\t<key>XenosGPUScreenTest</key>\n\t\t\t<true/>\n\t\t\t$1|' \
     "$tmp/XenosGPU.kext/Contents/Info.plist"
-  grep -c 'XenosGPUCursorTest\|XenosGPUScreenTest' "$tmp/XenosGPU.kext/Contents/Info.plist" | grep -qx 2 || stop "plist keys"
+  grep -c 'XenosGPUCursorTest\|XenosGPUScreen' "$tmp/XenosGPU.kext/Contents/Info.plist" | grep -qx 3 || stop "plist keys"
   local want; want=$(cd "$tmp" && md5sum XenosGPU.kext/Contents/MacOS/XenosGPU XenosGPU.kext/Contents/Info.plist xenos-test xenos-gpu | cut -c1-32 | tr '\n' ' ')
   (cd "$tmp" && tar cf - XenosGPU.kext) | $S xbox "sudo mkdir -p /Library/OSX360Dev/xenos-b01 && cd /Library/OSX360Dev/xenos-b01 &&
     sudo rm -rf XenosGPU.kext && sudo tar xmf - && sudo chown -R root:wheel XenosGPU.kext && sudo chmod -R go-w XenosGPU.kext" || stop "kext to the Xbox"

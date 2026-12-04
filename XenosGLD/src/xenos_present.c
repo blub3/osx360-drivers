@@ -69,3 +69,23 @@ uint32_t xenos_present(const XenosShape *shape, const uint32_t *picture, uint32_
   }
   return done;
 }
+
+int xenos_shape_clips(const XenosShape *shape, uint32_t width, uint32_t height, XenosRect *out, int *overlap) {
+  const XenosRect *b = &shape->bounds;
+  uint32_t i, j, n = 0;
+  *overlap = 0;
+  if (b->w < 1 || b->h < 1 || b->x < -32768 || b->y < -32768 || b->x > 32767 || b->y > 32767 || b->w > 32767 || b->h > 32767 ||
+      width > 32767 || height > 32767 || shape->count > XP_MAX_RECTS) return -1;
+  for (i = 0; i < shape->count; i++) {
+    const XenosRect *r = &shape->rect[i];
+    const int32_t left = larger(larger(r->x, b->x), 0), top = larger(larger(r->y, b->y), 0);
+    const int32_t right = smaller(smaller(r->x + r->w, b->x + b->w), (int32_t)width);
+    const int32_t bottom = smaller(smaller(r->y + r->h, b->y + b->h), (int32_t)height);
+    if (left >= right || top >= bottom) continue;
+    for (j = 0; j < n; j++)
+      if (left < out[j].x + out[j].w && out[j].x < right && top < out[j].y + out[j].h && out[j].y < bottom) *overlap = 1;
+    out[n].x = left; out[n].y = top; out[n].w = right - left; out[n].h = bottom - top;
+    n++;
+  }
+  return (int)n;
+}

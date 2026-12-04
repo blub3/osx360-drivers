@@ -75,7 +75,7 @@ static XenosAttachReason decideAttach(XenosDisplay *d, uint32_t id) {
   const XenosScreen *screen;
   const XenosRect *b = &d->shape.bounds;
   uint64_t pixels;
-  if (d->mode == XD_REFUSE || d->liveFinished) return XD_MODE;
+  if (d->mode == XD_REFUSE || d->liveFinished || (d->mode == XD_DIRECT && !d->hooks.direct)) return XD_MODE;
   if (d->latched) return XD_LATCHED;
   if (d->givenUp) return XD_GAVE_UP;
   if (d->slowLatched) return XD_SLOW;
@@ -92,6 +92,14 @@ static XenosAttachReason decideAttach(XenosDisplay *d, uint32_t id) {
   return XD_TAKEN;
 }
 
+/* XD_DIRECT: an update this GLD does not draw is drawn by WindowServer into Tiger's framebuffer only; the screen surface would
+   miss it. So the surface is given up (the kernel shows the framebuffer's desktop at once), and the next update drawn here
+   attaches it anew, seeded from that desktop. Not for a shape that is off the screen. */
+static void directDetach(XenosDisplay *d) {
+  if (d->mode == XD_DIRECT && d->hooks.direct &&
+      d->hooks.direct(d->hooks.context, XD_DIRECT_DETACH, NULL, 0, &d->shape) == XD_GPU_OK) d->counts.directDetaches++;
+}
+
 XenosAttachReason xenos_display_attach(XenosDisplay *d, uint32_t id) {
   XenosAttachReason reason;
   dropLayers(d);
@@ -99,6 +107,7 @@ XenosAttachReason xenos_display_attach(XenosDisplay *d, uint32_t id) {
   reason = decideAttach(d, id);
   d->counts.attach[reason]++;
   d->counts.updates++;
+  if (reason != XD_TAKEN && reason != XD_OFFSCREEN) directDetach(d);
   if (reason != XD_TAKEN) return reason;
   d->counts.taken++;
   d->id = id;
@@ -124,6 +133,7 @@ int xenos_display_stock(XenosDisplay *d, uint32_t answer) {
   if (answer > 4) {
     d->attached = 0;
     d->counts.attach[XD_STOCK]++;
+    directDetach(d);
     return 0;
   }
   return 1;
@@ -306,12 +316,48 @@ static XenosShown decideFlush(XenosDisplay *d, XenosShownWhy *why, const uint32_
   return XD_SHOWN_GPU;
 }
 
+/* XD_DIRECT (B-03): the CPU picture is whole here (the lazy CPU path is for XD_SHOW only) and always goes to Tiger's
+   framebuffer. The GPU draws the update's layers into the screen surface; if it cannot (not understood, refused), the CPU
+   picture goes there instead as one copy; if that fails too, the surface is given up. */
+static XenosShown decideDirect(XenosDisplay *d, XenosShownWhy *why, const uint32_t **show) {
+  XenosShape now;
+  XenosDisplayLayer whole;
+  int r;
+  *show = NULL;
+  if (!d->drew) { *why = XD_WHY_NO_DRAWING; return XD_SHOWN_NOTHING; }
+  if (d->broken) { d->givenUp = 1; directDetach(d); *why = XD_WHY_GAVE_UP; return XD_SHOWN_NOTHING; }
+  if (!d->hooks.query(d->hooks.context, d->id, &now)) { *why = XD_WHY_QUERY; return XD_SHOWN_NOTHING; }
+  if (now.sequence != d->shape.sequence) { *why = XD_WHY_CHANGED; return XD_SHOWN_NOTHING; }
+  *show = d->picture;
+  if (d->compose.reason == XC_OK && !d->tooBig && d->layerCount == 0) { *why = XD_WHY_OK; return XD_SHOWN_SOFTWARE; }
+  if (d->compose.reason == XC_OK && !d->tooBig) {
+    r = d->hooks.direct(d->hooks.context, XD_DIRECT_DRAW, d->layers, d->layerCount, &now);
+    if (r == XD_GPU_OK) { d->counts.direct++; *why = XD_WHY_OK; return XD_SHOWN_GPU; }
+    if (r == XD_GPU_LOST) { d->latched = 1; directDetach(d); *why = XD_WHY_GPU_LOST; return XD_SHOWN_SOFTWARE; }
+    *why = XD_WHY_GPU_REFUSED;
+  } else {
+    *why = XD_WHY_COMPOSE;
+  }
+  memset(&whole, 0, sizeof whole);
+  whole.layer.kind = XC_COPY;
+  whole.layer.mode = XC_REPLACE;
+  whole.layer.right = d->width;
+  whole.layer.bottom = d->height;
+  whole.layer.source = XC_SOURCE_ARGB;
+  whole.texels = d->picture;
+  r = d->hooks.direct(d->hooks.context, XD_DIRECT_DRAW, &whole, 1, &now);
+  if (r == XD_GPU_OK) { d->counts.directUploads++; return XD_SHOWN_SOFTWARE; }
+  if (r == XD_GPU_LOST) d->latched = 1;
+  directDetach(d);
+  return XD_SHOWN_SOFTWARE;
+}
+
 XenosShown xenos_display_flush(XenosDisplay *d, XenosShownWhy *why) {
   const uint32_t *show = NULL;
   const XenosScreen *screen;
   XenosShown shown;
   if (!d->attached) { *why = XD_WHY_NO_DRAWING; return XD_SHOWN_NOTHING; }
-  shown = decideFlush(d, why, &show);
+  shown = d->mode == XD_DIRECT ? decideDirect(d, why, &show) : decideFlush(d, why, &show);
   if (show) {
     screen = d->hooks.screen(d->hooks.context);
     if (screen == NULL || screen->base == NULL || xenos_present(&d->shape, show, d->width, screen) == 0) shown = XD_SHOWN_NOTHING;

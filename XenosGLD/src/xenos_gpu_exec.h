@@ -24,6 +24,17 @@ int xenos_gpu_exec_screen_compose(const XenosDisplayLayer *layers, uint32_t coun
 void xenos_gpu_exec_present_rect(uint32_t r[4], uint32_t width, uint32_t height);
 int xenos_gpu_exec_screen_present_standin(const uint32_t damage[4], uint32_t *fence);
 int xenos_gpu_exec_screen_read(int standIn, uint32_t x, uint32_t y, uint32_t width, uint32_t height, uint32_t *out);
+/* B-03 (roadmap): XenosGPU's screen surface (B-01, the second scanout buffer, 1920 x 1080). attach: XD_GPU_OK once the kernel has
+   seeded it with the desktop (needs the WindowServer process and the XenosGPUScreen key, or an administrator and
+   XenosGPUScreenTest). compose_clipped: the layers of an update whose picture's top left is at (originX, originY) on the
+   screen, drawn only inside clips (screen coordinates, disjoint: xenos_shape_clips); also into a surface of screen_open.
+   present: the update's fence; the first present shows the surface. xenos_gpu_exec_end detaches. */
+int xenos_gpu_exec_screen_attach(void);
+int xenos_gpu_exec_screen_compose_clipped(const XenosDisplayLayer *layers, uint32_t count, int32_t originX, int32_t originY,
+                                          const XenosRect *clips, uint32_t clipCount, uint32_t *fence);
+int xenos_gpu_exec_screen_present(uint32_t fence);
+/* Gives the screen surface up (the kernel shows the desktop's own buffer again); a later attach seeds it anew. */
+void xenos_gpu_exec_screen_detach(void);
 void xenos_gpu_exec_end(void);
 extern double xenos_gpu_exec_seconds[3];   /* copying in, the GPU, reading back: the sum of all calls */
 extern int xenos_gpu_exec_cached;          /* h6: 1 if the last xenos_gpu_exec read back through the cached target */

@@ -25,6 +25,7 @@ static void *testMalloc(size_t n) { return failMalloc ? NULL : malloc(n); }
 #include <stdlib.h>
 #include <string.h>
 #include <unistd.h>
+#include "xenos_compose_op.h"
 
 static unsigned checks, failures;
 static void expect(int ok, const char *what, long a, long b) {
@@ -78,7 +79,7 @@ static int gpu(void *c, const XenosDisplayLayer *layers, uint32_t count, const u
   if (gpuError) for (i = 0; i < width * height; i++) out[i] ^= gpuOffset;
   return XD_GPU_OK;
 }
-static const XenosDisplayHooks hooks = { NULL, query, gpu, screenHook };
+static const XenosDisplayHooks hooks = { NULL, query, gpu, screenHook, NULL };
 
 static void plainState(XenosGLDState *s) {
   memset(s, 0, sizeof *s);
@@ -745,12 +746,191 @@ static void lazy(void) {
   xenos_display_end(&d);
 }
 
+/* B-03: XD_DIRECT against a model of the screen surface. The model attaches at the first draw (seeded from the framebuffer
+   model, as the kernel seeds from the desktop), draws layers only inside the shape's clipped rectangles, and refuses blended
+   layers over overlapping rectangles as the GLD's hook does. */
+static uint32_t surfaceMemory[SW * SH];
+static int surfaceAttached, surfaceAttaches, surfaceDetaches, directAnswer, directAnswerOnce, directCalls;
+static int directHook(void *c, int operation, const XenosDisplayLayer *layers, uint32_t count, const XenosShape *shape) {
+  XenosRect clips[XP_MAX_RECTS];
+  int n, overlap, k;
+  uint32_t i, x, y;
+  (void)c;
+  if (operation == XD_DIRECT_DETACH) {
+    if (!surfaceAttached) return XD_GPU_REFUSED;
+    surfaceAttached = 0;
+    surfaceDetaches++;
+    return XD_GPU_OK;
+  }
+  directCalls++;
+  if (directAnswerOnce != XD_GPU_OK) { k = directAnswerOnce; directAnswerOnce = XD_GPU_OK; return k; }
+  if (directAnswer != XD_GPU_OK) return directAnswer;
+  n = xenos_shape_clips(shape, SW, SH, clips, &overlap);
+  if (n < 0) return XD_GPU_REFUSED;
+  for (i = 0; i < count; i++) if (overlap && layers[i].layer.mode != XC_REPLACE) return XD_GPU_REFUSED;
+  if (!surfaceAttached) {
+    for (y = 0; y < SH; y++) for (x = 0; x < SW; x++) surfaceMemory[y * SW + x] = screenMemory[y * ROW + x];
+    surfaceAttached = 1;
+    surfaceAttaches++;
+  }
+  for (i = 0; i < count; i++) {
+    const XenosComposeLayer *l = &layers[i].layer;
+    for (k = 0; k < n; k++) {
+      Xenos2DOp op;
+      if (!xenos_compose_op_clipped(l, shape->bounds.x, shape->bounds.y, clips[k].x, clips[k].y, clips[k].x + clips[k].w,
+                                    clips[k].y + clips[k].h, &op)) continue;
+      /* as the GPU reads it: an unscaled copy's source at (srcX, srcY) of the clipped operation, in the staged texels */
+      for (y = op.rect.top; y < op.rect.bottom; y++)
+        for (x = op.rect.left; x < op.rect.right; x++)
+          surfaceMemory[y * SW + x] = l->kind == XC_FILL ? l->color
+              : !l->scaled ? layers[i].texels[(op.srcY + y - op.rect.top) * (l->right - l->left) + op.srcX + x - op.rect.left]
+              : xenos_compose_texel(l, layers[i].texels, x - (uint32_t)shape->bounds.x, y - (uint32_t)shape->bounds.y);
+    }
+  }
+  return XD_GPU_OK;
+}
+static const XenosDisplayHooks directHooks = { NULL, query, gpu, screenHook, directHook };
+
+static int sameAsScreen(void) {
+  uint32_t x, y;
+  for (y = 0; y < SH; y++) for (x = 0; x < SW; x++) if (surfaceMemory[y * SW + x] != screenMemory[y * ROW + x]) return 0;
+  return 1;
+}
+
+/* One random update, the same for a given seed: shape (one rectangle, or up to five that may overlap and stick out), fills,
+   sometimes a drawing the compose step does not take. */
+static void randomUpdate(XenosDisplay *d, uint32_t seed, XenosShownWhy *why, XenosShown *shown) {
+  const uint32_t keep = state;
+  int bx, by, w, h, drawings, i;
+  state = seed;
+  bx = (int)rnd(SW) - 20; by = (int)rnd(SH) - 20; w = 8 + (int)rnd(60); h = 8 + (int)rnd(40); drawings = 1 + (int)rnd(5);
+  setShape(bx, by, w, h, seed);
+  if (rnd(3) == 0) {
+    shapeNow.count = 1 + rnd(5);
+    for (uint32_t k = 0; k < shapeNow.count; k++) {
+      shapeNow.rect[k].x = bx + (int)rnd((uint32_t)w); shapeNow.rect[k].y = by + (int)rnd((uint32_t)h);
+      shapeNow.rect[k].w = 1 + (int)rnd((uint32_t)w); shapeNow.rect[k].h = 1 + (int)rnd((uint32_t)h);
+    }
+  }
+  *shown = XD_SHOWN_NOTHING;
+  if (xenos_display_attach(d, 1) != XD_TAKEN) { state = keep; return; }
+  xenos_display_stock(d, 2);
+  for (i = 0; i < drawings; i++) {
+    const uint32_t had = d->layerCount;
+    drawFill(d, (int)rnd((uint32_t)w), (int)rnd((uint32_t)h), 1 + (int)rnd((uint32_t)w), 1 + (int)rnd((uint32_t)h),
+             (rnd(4) ? 0xff000000u : 0x80000000u) | rnd(1 << 24), XC_SLOT_QUADS);
+    softwareLast(d, had);
+  }
+  if (rnd(8) == 0) xenos_display_refuse(d, 12);     /* not understood: the CPU picture must go to the surface */
+  *shown = xenos_display_flush(d, why);
+  state = keep;
+}
+
+static void direct(unsigned rounds) {
+  static uint32_t checkScreen[ROW * SH];
+  XenosDisplay d;
+  XenosShownWhy why;
+  XenosShown shown;
+  unsigned round, gpuShown = 0, uploads = 0, detaches = 0;
+  /* 1. The same updates through check mode and direct mode: the framebuffers equal, and the surface equals them. */
+  queryWorks = screenWorks = 1;
+  gpuAnswer = XD_GPU_OK; gpuError = 0;
+  clearScreen();
+  xenos_display_init(&d, &hooks, XD_CHECK, 1000000, 100000);
+  d.fromScreen = 1;
+  for (round = 0; round < rounds; round++) randomUpdate(&d, 1000 + round, &why, &shown);
+  xenos_display_end(&d);
+  memcpy(checkScreen, screenMemory, sizeof checkScreen);
+  clearScreen();
+  surfaceAttached = surfaceAttaches = surfaceDetaches = directCalls = 0;
+  directAnswer = directAnswerOnce = XD_GPU_OK;
+  xenos_display_init(&d, &directHooks, XD_DIRECT, 1000000, 100000);
+  d.fromScreen = 1;
+  for (round = 0; round < rounds; round++) {
+    if (round % 97 == 50) directAnswerOnce = XD_GPU_REFUSED;     /* the GPU refuses: the CPU picture goes up instead */
+    randomUpdate(&d, 1000 + round, &why, &shown);
+    if (shown == XD_SHOWN_GPU) gpuShown++;
+    if (surfaceAttached && !sameAsScreen()) { expect(0, "direct: the surface after an update", (long)round, shown); break; }
+  }
+  uploads = d.counts.directUploads;
+  expect(memcmp(checkScreen, screenMemory, sizeof checkScreen) == 0, "direct: the framebuffer as in check mode", 0, 0);
+  expect(surfaceAttached && sameAsScreen(), "direct: the surface as the framebuffer", surfaceAttached, 0);
+  /* shown counts only updates with a pixel on the screen; an injected refusal that hits an upload gives the surface up, and
+     the next drawn update attaches it again */
+  expect(gpuShown > rounds / 4 && uploads > 0 && d.counts.direct >= gpuShown, "direct: drawn by the GPU, and uploads", gpuShown, uploads);
+  expect(surfaceAttaches == surfaceDetaches + 1 && (unsigned)surfaceDetaches == d.counts.directDetaches && surfaceAttaches <= 1 + (int)rounds / 97 + 1,
+         "direct: attached again only after a detach", surfaceAttaches, surfaceDetaches);
+  xenos_display_end(&d);
+  /* 2. Refusals that leave the surface behind give it up; the next drawn update attaches again, seeded. */
+  clearScreen();
+  surfaceAttached = surfaceAttaches = surfaceDetaches = 0;
+  xenos_display_init(&d, &directHooks, XD_DIRECT, 1000000, 100000);
+  d.fromScreen = 1;
+  randomUpdate(&d, 7, &why, &shown);
+  expect(surfaceAttached == 1, "direct: attached by the first update", shown, why);
+  d.limitPixels = 1;                                   /* the next update is too big: WindowServer draws it */
+  randomUpdate(&d, 8, &why, &shown);
+  expect(surfaceAttached == 0 && d.counts.directDetaches == 1, "direct: refused attach gives the surface up", surfaceAttached, (long)d.counts.directDetaches);
+  for (uint32_t i = 0; i < ROW * SH; i++) screenMemory[i] ^= 0x00010101u;   /* WindowServer drew into the framebuffer */
+  d.limitPixels = 100000;
+  randomUpdate(&d, 9, &why, &shown);
+  expect(surfaceAttached == 1 && surfaceAttaches == 2 && sameAsScreen(), "direct: attached again, seeded", surfaceAttaches, 0);
+  setShape(SW + 5, 0, 10, 10, 77);                     /* off the screen: nothing to miss, the surface stays */
+  expect(xenos_display_attach(&d, 1) == XD_OFFSCREEN && surfaceAttached == 1, "direct: off the screen keeps it", 0, 0);
+  setShape(10, 10, 20, 20, 78);
+  expect(xenos_display_attach(&d, 1) == XD_TAKEN && xenos_display_stock(&d, 7) == 0 && surfaceAttached == 0,
+         "direct: a stock failure gives it up", surfaceAttached, 0);
+  randomUpdate(&d, 10, &why, &shown);
+  directAnswer = XD_GPU_LOST;
+  randomUpdate(&d, 11, &why, &shown);
+  expect(d.latched == 1 && surfaceAttached == 0 && why == XD_WHY_GPU_LOST && shown == XD_SHOWN_SOFTWARE, "direct: a lost GPU", d.latched, surfaceAttached);
+  directAnswer = XD_GPU_OK;
+  randomUpdate(&d, 12, &why, &shown);
+  expect(shown == XD_SHOWN_NOTHING && surfaceAttached == 0, "direct: latched, nothing more", shown, 0);
+  detaches = d.counts.directDetaches;
+  expect(detaches >= 2, "direct: detaches counted", detaches, 0);
+  xenos_display_end(&d);
+  /* 3. Both the draw and the upload refused: given up, and the framebuffer still gets the CPU picture. */
+  clearScreen();
+  surfaceAttached = 0;
+  xenos_display_init(&d, &directHooks, XD_DIRECT, 1000000, 100000);
+  d.fromScreen = 1;
+  randomUpdate(&d, 20, &why, &shown);
+  directAnswer = XD_GPU_REFUSED;
+  randomUpdate(&d, 21, &why, &shown);
+  expect(shown == XD_SHOWN_SOFTWARE && surfaceAttached == 0 && d.latched == 0, "direct: upload refused gives it up", shown, surfaceAttached);
+  directAnswer = XD_GPU_OK;
+  xenos_display_end(&d);
+  /* 4. No direct hook: direct mode takes nothing. */
+  xenos_display_init(&d, &hooks, XD_DIRECT, 10, 10000);
+  setShape(10, 10, 20, 20, 1);
+  expect(xenos_display_attach(&d, 1) == XD_MODE, "direct: not without a hook", 0, 0);
+  xenos_display_end(&d);
+  /* 5. Clipping: blended layers over overlapping rectangles are refused; the shape clips are right. */
+  {
+    XenosRect out[XP_MAX_RECTS];
+    int overlap = 0;
+    setShape(-5, -5, 30, 30, 1);
+    shapeNow.count = 3;
+    shapeNow.rect[0] = (XenosRect){ -10, -10, 12, 12 };
+    shapeNow.rect[1] = (XenosRect){ 5, 5, 100, 3 };
+    shapeNow.rect[2] = (XenosRect){ 40, 40, 5, 5 };
+    expect(xenos_shape_clips(&shapeNow, SW, SH, out, &overlap) == 2 && !overlap && out[0].x == 0 && out[0].w == 2 &&
+           out[1].x == 5 && out[1].w == 20 && out[1].h == 3, "clips: bounds, screen, empty left out", out[1].w, overlap);
+    shapeNow.rect[2] = (XenosRect){ 1, 1, 5, 5 };
+    expect(xenos_shape_clips(&shapeNow, SW, SH, out, &overlap) == 3 && overlap, "clips: an overlap is seen", 0, overlap);
+    shapeNow.bounds.w = 0;
+    expect(xenos_shape_clips(&shapeNow, SW, SH, out, &overlap) == -1, "clips: no bounds", 0, 0);
+  }
+}
+
 int main(int argc, char **argv) {
   attachReasons();
   whole(argc > 1 ? (unsigned)atoi(argv[1]) : 4000);
   rest();
   liveScanout();
   lazy();
+  direct(argc > 2 ? (unsigned)atoi(argv[2]) : 600);
   printf("test-display: %s (%u checks, %u failures)\n", failures ? "FAIL" : "PASS", checks, failures);
   return failures != 0;
 }

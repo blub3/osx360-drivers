@@ -275,6 +275,24 @@ void xenos_compose_op(const XenosComposeLayer *layer, Xenos2DOp *op) {
   op->s0 = layer->s0; op->t0 = layer->t0; op->ds = layer->ds; op->dt = layer->dt;
 }
 
+int xenos_compose_op_clipped(const XenosComposeLayer *layer, int32_t originX, int32_t originY, int32_t left, int32_t top,
+                             int32_t right, int32_t bottom, Xenos2DOp *op) {
+  const int32_t l = (int32_t)layer->left + originX, t = (int32_t)layer->top + originY;
+  const int32_t r = (int32_t)layer->right + originX, b = (int32_t)layer->bottom + originY;
+  const int32_t cl = l > left ? l : left, ct = t > top ? t : top, cr = r < right ? r : right, cb = b < bottom ? b : bottom;
+  if (left < 0 || top < 0 || cl >= cr || ct >= cb) return 0;
+  xenos_compose_op(layer, op);
+  op->rect.left = (uint32_t)cl; op->rect.top = (uint32_t)ct; op->rect.right = (uint32_t)cr; op->rect.bottom = (uint32_t)cb;
+  if (layer->kind == XC_COPY && !layer->scaled) {
+    op->srcX += (uint32_t)(cl - l);
+    op->srcY += (uint32_t)(ct - t);
+  } else if (layer->kind == XC_COPY) {
+    op->s0 = (float)((double)layer->s0 + (double)(cl - l) * layer->ds);
+    op->t0 = (float)((double)layer->t0 + (double)(ct - t) * layer->dt);
+  }
+  return 1;
+}
+
 void xenos_compose_copy_row(const XenosComposeLayer *layer, uint32_t row, volatile uint32_t *out) {
   const uint32_t width = layer->scaled ? layer->srcW : layer->right - layer->left;
   const uint32_t offset = (layer->srcY + row) * layer->texture.row + layer->srcX;

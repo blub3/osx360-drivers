@@ -288,7 +288,7 @@ flowchart LR
 
 #### B-03 GLD: compose into the screen surface
 
-- **Status:** BLOCKED on A-01, B-01. **Complexity:** M. **Risk:** medium. **Cost:** R1.
+- **Status:** IN PROGRESS (host part done 2026-12-04: direct mode, see the plan log; the hardware run after B-01's). **Complexity:** M. **Risk:** medium. **Cost:** R1.
 - **Description:** In composite mode the GLD draws the update's layers into the screen surface and asks for a present. No readback, no write into the linear framebuffer.
 - **Reason:** Audit 7.1.
 - **Prerequisites:** A-01, B-01.

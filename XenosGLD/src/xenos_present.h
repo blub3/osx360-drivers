@@ -26,4 +26,9 @@ typedef struct { volatile uint32_t *base; uint32_t rowBytes, width, height; } Xe
    first pixel is the top left of the bounds), rows of pictureRow pixels. Returns the pixels copied; nothing else is
    written. 0 if bounds or screen are not plausible. */
 uint32_t xenos_present(const XenosShape *shape, const uint32_t *picture, uint32_t pictureRow, const XenosScreen *screen);
+
+/* B-03 (roadmap): the shape's rectangles clipped to its bounds and to a width x height screen, the empty ones left out, into
+   out (XP_MAX_RECTS). The count, or -1 if the bounds are not plausible (as xenos_present). *overlap is 1 if two of them
+   overlap: a layer that blends must then not be drawn rectangle by rectangle (it would be blended twice there). */
+int xenos_shape_clips(const XenosShape *shape, uint32_t width, uint32_t height, XenosRect *out, int *overlap);
 #endif

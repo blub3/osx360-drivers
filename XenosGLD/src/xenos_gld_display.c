@@ -211,6 +211,41 @@ static int liveScanoutHook(void *context, uint32_t id, const XenosShape *shape, 
 }
 #endif
 
+/* B-03 (roadmap): direct mode. The update's layers go into XenosGPU's screen surface, only inside the shape's rectangles; the
+   first draw attaches it (the kernel seeds it with the desktop), a detach gives it up until the next draw. */
+static const XenosScreen *screenHook(void *c);
+static int directAttached, directAttachFailures;
+static int directHook(void *c, int operation, const XenosDisplayLayer *layers, uint32_t count, const XenosShape *shape) {
+  XenosRect clips[XP_MAX_RECTS];
+  const XenosScreen *screen = screenHook(c);
+  uint32_t i, fence = 0;
+  int n, overlap = 0, r;
+  if (operation == XD_DIRECT_DETACH) {
+    if (!directAttached) return XD_GPU_REFUSED;
+    xenos_gpu_exec_screen_detach();
+    directAttached = 0;
+    SAY("display: direct: screen surface given up\n");
+    return XD_GPU_OK;
+  }
+  if (screen == NULL) return XD_GPU_REFUSED;
+  n = xenos_shape_clips(shape, screen->width, screen->height, clips, &overlap);
+  if (n < 0) return XD_GPU_REFUSED;
+  for (i = 0; overlap && i < count; i++) if (layers[i].layer.mode != XC_REPLACE) return XD_GPU_REFUSED;
+  if (n == 0) return XD_GPU_OK;
+  if (!directAttached) {
+    r = xenos_gpu_exec_screen_attach();
+    if (r != XD_GPU_OK) {
+      if (directAttachFailures++ < 3) SAY("display: direct: screen surface attach failed (%d)\n", r);
+      return r;
+    }
+    directAttached = 1;
+    SAY("display: direct: screen surface attached\n");
+  }
+  r = xenos_gpu_exec_screen_compose_clipped(layers, count, shape->bounds.x, shape->bounds.y, clips, (uint32_t)n, &fence);
+  if (r != XD_GPU_OK) return r;
+  return fence ? xenos_gpu_exec_screen_present(fence) : XD_GPU_OK;
+}
+
 #if defined(XENOS_GLD_WINDOWSERVER) && !defined(XENOS_GLD_PRETEND)
 /* XenonFramebufferTest's window client, for WindowServer only (include/XenosWindowAperture.h): the linear framebuffer,
    uncached. Opened once. */
@@ -277,7 +312,7 @@ static void lazyCpu(void) {
 }
 
 static int prepare(void) {
-  static const XenosDisplayHooks hooks = {NULL, queryHook, gpuHook, screenHook};
+  static const XenosDisplayHooks hooks = {NULL, queryHook, gpuHook, screenHook, directHook};
 #ifdef XENOS_GLD_WINDOWSERVER
   if (ready) return ready == 1;
   ready = 2;
@@ -317,7 +352,8 @@ static int prepare(void) {
   if (ready) return ready == 1;
   ready = 2;
   if (!text || sscanf(text, "%15[a-z],%u,%u", mode, &updates, &pixels) != 3) return 0;
-  xenos_display_init(&display, &hooks, !strcmp(mode, "show") ? XD_SHOW : !strcmp(mode, "check") ? XD_CHECK : XD_REFUSE, updates, pixels);
+  xenos_display_init(&display, &hooks, !strcmp(mode, "show") ? XD_SHOW : !strcmp(mode, "check") ? XD_CHECK : !strcmp(mode, "direct") ? XD_DIRECT : XD_REFUSE,
+                     updates, pixels);
   lazyCpu();
   ready = 1;
   return 1;
@@ -534,7 +570,7 @@ static void shown(void) {
   xenos_gpu_exec_cached = 0;
 #endif
   const XenosShown what = xenos_display_flush(&display, &why);
-  const uint32_t *picture = what == XD_SHOWN_GPU ? display.gpuPicture : display.picture;
+  const uint32_t *picture = what == XD_SHOWN_GPU && display.mode != XD_DIRECT ? display.gpuPicture : display.picture;
   char where[96];
   if (!drew) return;
 #ifdef XENOS_GLD_GPU_ALONE
@@ -560,7 +596,7 @@ static void shown(void) {
           why == XD_WHY_COMPOSE ? ": " : "", why != XD_WHY_COMPOSE ? "" : display.compose.reason != XC_OK ? xenos_compose_name(display.compose.reason) : "no memory for the texels");
 #ifdef XENOS_GLD_WINDOWSERVER
   /* WindowServer can exit without destroying its last GL context, so log each GPU comparison at flush. */
-  if (why == XD_WHY_CHECK || what == XD_SHOWN_GPU)
+  if (why == XD_WHY_CHECK || (what == XD_SHOWN_GPU && display.mode != XD_DIRECT))
     SAY("display: comparison %u: %u pixels, %u wrong, %u outside\n", (unsigned)display.counts.taken,
         (unsigned)(display.counts.compared - compared), (unsigned)(display.counts.wrongPixels - wrong), (unsigned)(display.counts.outside - outside));
 #endif
@@ -579,6 +615,9 @@ static void report(void) {
   for (i = 0; i < XD_LIMITS; i++)
     for (k = 0; k < XD_DIFFERENCES; k++) if (c->differences[i][k]) SAY("display: limit %u, difference %u: %u pixels\n", i, k, (unsigned)c->differences[i][k]);
   SAY("display: seconds: copy in %.3f, GPU %.3f, read back %.3f\n", xenos_gpu_exec_seconds[0], xenos_gpu_exec_seconds[1], xenos_gpu_exec_seconds[2]);
+  if (display.mode == XD_DIRECT)
+    SAY("display: direct: %u updates drawn by the GPU, %u CPU pictures uploaded, screen surface given up %u times\n", (unsigned)c->direct,
+        (unsigned)c->directUploads, (unsigned)c->directDetaches);
   SAY("display: lazy CPU path: %u drawings left to the GPU, %u catch-ups, %u updates shown by the GPU alone\n", (unsigned)display.counts.cpuDeferred,
       (unsigned)display.counts.cpuCatchUps, (unsigned)display.counts.gpuOnly);
 #ifdef XENOS_GLD_GPU_ALONE
