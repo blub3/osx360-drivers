@@ -50,6 +50,14 @@ static void testShow(const char *logPath) {
   put("show 2147483647 4400 1\n");
   expect(xenos_gld_display_arm() && prepare() == 1 && display.mode == XD_SHOW &&
          display.limitUpdates == XD_UNLIMITED_UPDATES && display.limitPixels == 4400, "armed in unlimited show mode", display.mode, 0);
+  /* C3: the filter shader only in the build made for c3d (GLDriverXenos-alonewsfilter) */
+#if defined(XENOS_GLD_GPU_ALONE) && defined(XENOS_GLD_SHADER_FILTER_ON)
+  expect(xenos_2d_shader_filter == 1 && xenos_compose_shader_filter == 1, "c3d: the filter switched on", xenos_2d_shader_filter, xenos_compose_shader_filter);
+#elif defined(XENOS_GLD_GPU_ALONE)
+  expect(xenos_2d_shader_filter == 0 && xenos_compose_shader_filter == 0, "the filter left off", xenos_2d_shader_filter, xenos_compose_shader_filter);
+#else
+  expect(xenos_compose_shader_filter == 0, "the filter left off", xenos_compose_shader_filter, 0);
+#endif
   display.deferCpu = 0;                  /* this test is about the eager CPU path (pictures set by hand); the lazy one is tested in main */
   display.hooks.query = fakeQuery;
   display.hooks.screen = fakeScreenHook;

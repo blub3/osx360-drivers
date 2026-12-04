@@ -291,12 +291,18 @@ static int prepare(void) {
 #endif
   display.fromScreen = 1;
   lazyCpu();
-#if defined(XENOS_GLD_PRETEND) && defined(XENOS_GLD_GPU_ALONE)
-  /* C3 (c3c): linear stretched copies through the filter shader, only in the pretend build (cpu-probe) and only when asked;
-     the 2D path and the compose decision are switched together */
+#if defined(XENOS_GLD_GPU_ALONE) && (defined(XENOS_GLD_PRETEND) || defined(XENOS_GLD_SHADER_FILTER_ON))
+  /* C3: linear stretched copies through the filter shader; the 2D path and the compose decision are switched together.
+     c3c: in the pretend build (cpu-probe) only when asked (XENOS_SHADER_FILTER=1). c3d: always in the WindowServer variant
+     built for it (GLDriverXenos-alonewsfilter); the other WindowServer builds never switch it on. */
   {
+#ifdef XENOS_GLD_SHADER_FILTER_ON
+    const int on = 1;
+#else
     const char *filter = getenv("XENOS_SHADER_FILTER");
-    if (filter && !strcmp(filter, "1")) {
+    const int on = filter && !strcmp(filter, "1");
+#endif
+    if (on) {
       xenos_2d_shader_filter = xenos_compose_shader_filter = 1;
       SAY("display: shader filter on (C3)\n");
     }

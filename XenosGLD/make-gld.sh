@@ -127,10 +127,12 @@ gcc $sdk -std=gnu99 -Wall -Wextra -framework OpenGL -o "$out/cpu-probe" "$1/tool
 # The WindowServer build for GPU alone (G3, g3-1): on GLDriver with the hybrid's list for it (as s4b), the start guard, the
 # rectangle limit for the armed compositor only, the CPU path; and the same made for pretend (g3-2: ~/g3/cpu-probe counts as
 # the compositor, its own limits file, a screen in memory).
-for variant in alonews alonepretend live-scanout live-pair live-repeat; do
+# c3d: alonewsfilter is alonews with the filter shader for linear stretched copies switched on (XENOS_GLD_SHADER_FILTER_ON).
+for variant in alonews alonewsfilter alonepretend live-scanout live-pair live-repeat; do
   vo="$out/$variant"; mkdir -p "$vo"
   flags="-DXENOS_GLD_HYBRID -DXENOS_GLD_DRAW -DXENOS_GLD_DISPLAY -DXENOS_GLD_WINDOWSERVER -DXENOS_GLD_RECT -DXENOS_GLD_STOCK=\"$driver\""
   [ $variant != alonepretend ] && flags="$flags -DXENOS_GLD_LINES=200000 -DXENOS_GLD_FULL_SURFACE_LOG"
+  [ $variant = alonewsfilter ] && flags="$flags -DXENOS_GLD_SHADER_FILTER_ON"
   [ $variant = live-scanout ] && flags="$flags -DXENOS_GLD_LIVE_SCANOUT"
   [ $variant = live-pair ] && flags="$flags -DXENOS_GLD_LIVE_SCANOUT -DXENOS_GLD_LIVE_PAIR"
   [ $variant = live-repeat ] && flags="$flags -DXENOS_GLD_LIVE_SCANOUT -DXENOS_GLD_LIVE_PAIR -DXENOS_GLD_LIVE_REPEAT"
@@ -148,6 +150,9 @@ done
 # The guard and the display of that build, with stand-ins (as test-gld-ws, with the CPU path).
 gcc $sdk -std=gnu99 -Wall -Wextra -I "$1/include" -I "$1/libxenos" -I "$1/XenosGPU/src" -I "$src/src" -DXENOS_GLD_WINDOWSERVER -DXENOS_GLD_GPU_ALONE -framework IOKit -framework CoreFoundation -o "$out/t/test-gld-ws-alone" "$src/test/test-gld-ws.c" "$dis"/xenos_display.o "$dis"/xenos_compose.o "$dis"/xenos_present.o "$out/ws/limits.o" "$ro/cpu.o" "$ro/gldcpu.o" "$ro/paint.o" "$check"/xenos_2d.o "$check"/xenos_2d_probe.o "$check"/xenos_cmd.o "$check"/xenos_state.o "$check"/xenos_shader.o "$check"/xenos_vertex_tests.o "$check"/xenos_edram.o "$check"/XenosCommandCheck.o
 "$out/t/test-gld-ws-alone"
+# c3d: the same with the filter switched on as in GLDriverXenos-alonewsfilter
+gcc $sdk -std=gnu99 -Wall -Wextra -I "$1/include" -I "$1/libxenos" -I "$1/XenosGPU/src" -I "$src/src" -DXENOS_GLD_WINDOWSERVER -DXENOS_GLD_GPU_ALONE -DXENOS_GLD_SHADER_FILTER_ON -framework IOKit -framework CoreFoundation -o "$out/t/test-gld-ws-alonefilter" "$src/test/test-gld-ws.c" "$dis"/xenos_display.o "$dis"/xenos_compose.o "$dis"/xenos_present.o "$out/ws/limits.o" "$ro/cpu.o" "$ro/gldcpu.o" "$ro/paint.o" "$check"/xenos_2d.o "$check"/xenos_2d_probe.o "$check"/xenos_cmd.o "$check"/xenos_state.o "$check"/xenos_shader.o "$check"/xenos_vertex_tests.o "$check"/xenos_edram.o "$check"/XenosCommandCheck.o
+"$out/t/test-gld-ws-alonefilter"
 
 # The same with a stock path that does not exist (step 4.1b: GLEngine must drop it).
 $cc -DXENOS_GLD_STOCK=\"/nonexistent/GLDriver\" -c -o "$out/refuse.o" "$src/src/xenos_gld_log.c"
