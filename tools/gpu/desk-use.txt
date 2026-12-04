@@ -2,6 +2,16 @@
 # Ends with every window it opened closed, TextEdit quit, the pointer parked at the right edge.
 # Finder windows go to the upper half (above y 500): the tiny scene's area near 300, 540 stays clear.
 osa tell application "Finder" to activate
+# section: the menu bar clock under a still pointer (B-02's open question: does a GPU update drawn under a pointer that does
+# not move lose the pointer from the screen surface?). The pointer rests on the clock's minutes (1835, 10 at 1920 x 1080);
+# the check is requested from second 57 on, so the update checked is the clock's minute change (about 90 x 22 pixels, under
+# the cap). A box near 1835, 10 in the GLD's log: the pointer is missing from the screen surface. Before "loop": the
+# wait (up to 60 s) does not lengthen the run, "until" counts from the start.
+move 1835 10 600
+sh n=0; while [ $(date +%S) -lt 57 ] && [ $n -lt 62 ]; do sleep 1; n=$((n+1)); done
+sh sudo touch /var/tmp/xenos-direct-check && sudo chown windowserver:windowserver /var/tmp/xenos-direct-check
+sleep 5000
+probe clock-under-it
 loop
 # section: pointer paths
 move 400 300 600

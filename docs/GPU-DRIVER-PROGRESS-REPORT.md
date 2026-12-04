@@ -2,9 +2,9 @@
 
 ## Waiting for the owner
 
-Kept current by the agent with every commit. Newest state: 2026-12-04 about 12:55. The owner is away; I work on alone (no restart, no one at the screen).
+Kept current by the agent with every commit. Newest state: 2026-12-04 about 12:40. The owner is away; I work on alone (no restart, no one at the screen).
 
-**Xbox now:** b04 loaded on the boot of about 11:12 and working; normal software desktop (GUI up, acceleration off). Health PASS at 12:50. No stall, no hang on this boot.
+**Xbox now:** b04 loaded on the boot of about 11:12 and working; normal software desktop (GUI up, acceleration off). Health PASS at 12:35. Run b03-6 (cap 4,400 with the new texture cache) is next; ws-g3's way back restores the software desktop after it. No stall, no hang on this boot.
 
 **Done since you left:**
 
@@ -16,6 +16,7 @@ Kept current by the agent with every commit. Newest state: 2026-12-04 about 12:5
 - **B-09 work-ahead, kernel build b05 prepared** (not staged yet, not loaded): a read-only "wait until the scanout has passed these rows" call; the GLD uses it only when its limits file says "paced". On b04 the GLD's fallback held on hardware (every wait refused, every update drawn).
 - **B-06 work-ahead:** a texture cache for the direct path (GPU copies kept between updates, every use verified by band hashes); limits word "cache", off by default. Built, host-tested, waits for hardware.
 - **A-02:** scenes 1 to 9 scripted and played by program; software baseline A1 recorded (27 of 27 runs). Dashboard needs one unrecorded opening first (now built into `scenes.sh`).
+- **G-01's reading part done** (run G1 PASS, no GPU involved): the dispatch slots that gl-check, gl-cube and the Flurry screen saver use, counted by a new measuring GLD; 14 slots in all, table in `docs/gpu-tiger-gl-stack.md`. **Proposed for your OK:** OpenGL for applications by interception on Apple's software renderer first (take the drawing slots the GPU can do, the stock renderer draws the rest into the same memory), the native GLD only where interception cannot go.
 - Found: a Finder crash at 11:45:58 (QuickDraw `EraseRect` while the GUI stop took WindowServer away during b03-3's way back). Not the GPU; health passed after it.
 
 **Run sheet for your return** (draft; final form when the session ends):
