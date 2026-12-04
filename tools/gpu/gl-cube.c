@@ -2,14 +2,14 @@
  * gl-cube.c
  * G-01 (roadmap, the measuring part) and B-08's question "do applications' OpenGL windows still show": a GLUT window of
  * 320 x 320 with a textured cube turning for SECONDS, double-buffered, at most 60 frames a second. At the end the cube stops,
- * one still frame is drawn and swapped, and after 500 ms the pixel at the window's centre is read twice: from the renderer
- * (glReadPixels of the front buffer) and from Tiger's framebuffer (CGDisplayBaseAddress, read only). With Quartz Extreme off
- * the window server copies the window into the framebuffer; in composite mode the compositor's CPU picture lands there too
- * (B-03's first form), so both must agree on a shown window.
+ * one still frame is drawn and swapped, and after 500 ms the 64 x 64 block at the window's centre is read from the renderer
+ * (glReadPixels of the front buffer) and looked for in Tiger's framebuffer (CGDisplayBaseAddress, read only) near the
+ * window's position. With Quartz Extreme off the window server copies the window into the framebuffer; in composite mode the
+ * compositor's CPU picture lands there too (B-03's first form), so a shown window is found there.
  *
  *   gl-cube SECONDS          (1 to 600; run as the console user, it opens a window)
- * Prints the renderer, vendor and version strings, the frames drawn, both centre pixels and one verdict line:
- *   "gl-cube: window shown" (the two pixels within 8 per channel) or "gl-cube: window NOT shown".
+ * Prints the renderer, vendor and version strings, the frames drawn, the offset where the block was found and one verdict
+ * line: "gl-cube: window shown" (95 % of the block within 8 per channel) or "gl-cube: window NOT shown".
  * Exit: 0 shown, 1 not shown or a GL error, 2 usage.
  *
  * Build (G5): gcc -std=c99 -Wall -arch ppc -mmacosx-version-min=10.4 -isysroot /Developer/SDKs/MacOSX10.4u.sdk
@@ -67,31 +67,51 @@ static void draw(void) {
   frames++;
 }
 
-/* The pixel at the window's centre in Tiger's framebuffer, as 0xRRGGBB; -1 if it cannot be read. */
-static long screenCentre(void) {
+/* Is the renderer's picture in Tiger's framebuffer? The 64 x 64 block at the window's centre, read from the renderer's
+   front buffer, is looked for in the framebuffer around where GLUT says the window is (up to 48 rows and 8 columns off:
+   GLUT's window position may or may not count the title bar; run G1 found the single centre pixel 70 apart in both the
+   control and the measured run). Shown: at the best offset at least 95 % of the block's pixels within 8 per channel. */
+enum { BLOCK = 64, ROWS_OFF = 48, COLUMNS_OFF = 8 };
+static void finish(void) {
+  static unsigned char p[BLOCK * BLOCK * 4];
   const CGDirectDisplayID display = CGMainDisplayID();
   volatile const uint32_t *fb = (volatile const uint32_t *)CGDisplayBaseAddress(display);
-  const long x = glutGet(GLUT_WINDOW_X) + SIDE / 2, y = glutGet(GLUT_WINDOW_Y) + SIDE / 2;
-  if (!fb || x < 0 || y < 0 || x >= (long)CGDisplayPixelsWide(display) || y >= (long)CGDisplayPixelsHigh(display)) return -1;
-  return (long)(fb[y * (long)(CGDisplayBytesPerRow(display) / 4) + x] & 0xffffffu);
-}
-
-static void finish(void) {
-  unsigned char p[4] = {0, 0, 0, 0};
-  long s, r, d = 0;
-  int k;
+  const long wx = glutGet(GLUT_WINDOW_X), wy = glutGet(GLUT_WINDOW_Y), width = (long)CGDisplayPixelsWide(display),
+             height = (long)CGDisplayPixelsHigh(display), pitch = (long)(CGDisplayBytesPerRow(display) / 4);
+  long best = -1, bestX = 0, bestY = 0, dx, dy, centre;
+  const long origin = (SIDE - BLOCK) / 2;
   glReadBuffer(GL_FRONT);
-  glReadPixels(SIDE / 2, SIDE / 2, 1, 1, GL_RGBA, GL_UNSIGNED_BYTE, p);
-  r = (long)p[0] << 16 | (long)p[1] << 8 | p[2];
-  s = screenCentre();
-  for (k = 0; k < 24 && s >= 0; k += 8) {
-    const long e = labs((s >> k & 255) - (r >> k & 255));
-    if (e > d) d = e;
-  }
-  printf("gl-cube: %u frames in %.1f s; centre from the renderer 0x%06lx, from the framebuffer 0x%06lx (%ld apart); GL error 0x%x\n",
-         frames, now() - started, r, s, d, (unsigned)glGetError());
-  printf("gl-cube: window %s\n", s >= 0 && d <= 8 ? "shown" : "NOT shown");
-  exit(s >= 0 && d <= 8 ? 0 : 1);
+  glReadPixels(origin, origin, BLOCK, BLOCK, GL_RGBA, GL_UNSIGNED_BYTE, p);
+  centre = (long)p[(BLOCK / 2 * BLOCK + BLOCK / 2) * 4] << 16 | (long)p[(BLOCK / 2 * BLOCK + BLOCK / 2) * 4 + 1] << 8 |
+           p[(BLOCK / 2 * BLOCK + BLOCK / 2) * 4 + 2];
+  for (dy = -ROWS_OFF; fb && dy <= ROWS_OFF; dy++)
+    for (dx = -COLUMNS_OFF; dx <= COLUMNS_OFF; dx++) {
+      long match = 0, r, c;
+      for (r = 0; r < BLOCK; r++) {
+        /* row r of the block counts from the bottom; the framebuffer's rows from the top */
+        const long y = wy + (SIDE - 1 - origin - r) + dy;
+        if (y < 0 || y >= height) continue;
+        for (c = 0; c < BLOCK; c++) {
+          const long x = wx + origin + c + dx;
+          const unsigned char *q = p + (r * BLOCK + c) * 4;
+          uint32_t v;
+          long k, worst = 0;
+          if (x < 0 || x >= width) continue;
+          v = fb[y * pitch + x];
+          for (k = 0; k < 3; k++) {
+            const long e = labs((long)(v >> (16 - 8 * k) & 255) - (long)q[k]);
+            if (e > worst) worst = e;
+          }
+          if (worst <= 8) match++;
+        }
+      }
+      if (match > best) { best = match; bestX = dx; bestY = dy; }
+    }
+  printf("gl-cube: %u frames in %.1f s; centre from the renderer 0x%06lx; window at %ld, %ld; block found at offset %ld, %ld "
+         "with %ld of %d pixels within 8; GL error 0x%x\n", frames, now() - started, centre, wx, wy, bestX, bestY, best,
+         BLOCK * BLOCK, (unsigned)glGetError());
+  printf("gl-cube: window %s\n", best * 100 >= 95L * BLOCK * BLOCK ? "shown" : "NOT shown");
+  exit(best * 100 >= 95L * BLOCK * BLOCK ? 0 : 1);
 }
 
 static void tick(int value) {

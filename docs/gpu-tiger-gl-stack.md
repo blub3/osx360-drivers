@@ -279,3 +279,38 @@ Found by looking for known random values in a recording of 124 drawings; the sam
   - **GLEngine's texture container:** `+04` name, `+10` renderer's object, `+88` internal format (16 bits, 0x8058; first written down as `+80`, found wrong by `test-gld-state`), level 0: `+d4` a counter that changes with every change of the texture, `+d8` width, `+da` height (16 bits), `+dc` bit 0 of the word: client storage, `+e0` row length in pixels (16 bits, the width if none is set), `+e2` height, `+e4` format and `+e6` type (16 bits: 0x80e1 BGRA, 0x8367), `+e8` the picture's address.
 - **GLRendererFloat can crash:** `PPEmulatorProgramConvertFromPPStream` (libGLProgrammability), called from `gldLoadFragmentProgram` in `gldUpdateDispatch`, reads address 0x0c for some combiner set-ups that name the texture of a certain unit (`GL_TEXTURE0`, `GL_TEXTURE1`). Seen five times in a test program, once or more with Apple's renderer alone (unit 1 named while off) and twice with our build on top (unit 0 named by unit 0). **In WindowServer such a crash would end WindowServer.** Plain combiner set-ups (texture and primary colour) worked 8 of 8 times (`gl-offscreen`). **Looked into (2026-12-01):** the program GLEngine makes of the set-up leads to `PPStreamChunkListChunkAtIndex` with a garbage index (0x6820), whose NULL answer is read; Apple alone and our plain build pass 5 of 5 times with the drawings with which a build that only puts one more C function in between crashes in every run (at least 8), so it looks like uninitialised memory (not proved). With the compositor's own set-ups (set A, with a constant alpha, with a second unit): no crash in 5 runs.
 
+
+## What three applications ask of the GLD (measured 2026-12-04, G-01 reading part, run G1, Apple's GLDriver on the Xbox)
+
+`GLDriverXenosSlots` (the logging GLD on `GLDriver`, the renderer applications get, with every stock function of the dispatch table behind a counting stub) under `gl-check` (14 off-screen scenes), `gl-cube` (a textured, lit cube turning in a 320 x 320 GLUT window, 10 s) and Flurry (`ScreenSaverEngine -module Flurry`, 20 s). Pictures and text of `gl-check` byte-identical to a run without it; `gl-cube` found in the framebuffer with and without it. Logs in `gpu-work/g01-2/` (not in the repository).
+
+- **The dispatch table** has 33 slots, `+0x00` to `+0x80`; after it come numbers (`0x140`, `1.0` four times), so the list in "Where a GLD gets the drawing" is the whole table. 31 slots hold stock functions. `+0x68` and `+0x6c` hold the same function outside the stock renderer (`0x63708c`, GLEngine's or libGL's) and are not counted. `gldUpdateDispatch` rewrites only finish, flush and swap (`+0x58` to `+0x60`) after the first time.
+- **Slots called** (calls in the run):
+
+| Slot | Kind | gl-check | gl-cube | Flurry | Data layout |
+| --- | --- | --- | --- | --- | --- |
+| `+0x04` | clear | 15 | 291 | 2 | arguments not read |
+| `+0x08` | read pixels | 15 | | | not read |
+| `+0x0c` | draw pixels | 1 | | | not read |
+| `+0x10` | copy pixels | 1 | | | not read |
+| `+0x20` | line strip | 1 | | | guess: as quads (context, vertices, number) |
+| `+0x2c` | triangles | 10 | | | guess: as quads |
+| `+0x38` | quads | 19 | 291 | 4 | known: context, 256-byte vertices, number, flags (step 4.3 g1a) |
+| `+0x48` | polygon by pointers | | | 277 | known: context, array of vertex pointers, number (clipped polygons) |
+| `+0x58` | finish | 14 | | | context |
+| `+0x5c` | flush | 1 | | 37 | context |
+| `+0x60` | swap | | 291 | | context |
+| `+0x64` | "nothing" | 1 | | | not read |
+| `+0x74` | copy into a texture | 1 | | | not read |
+| `+0x78` | change part of a texture | 1 | | | not read |
+
+- **gld functions called** (besides the start: initialize, version, renderer info, pixel format, context, shared, attach): textures (`gldCreateTexture` 33 to 68, `gldCreateTextureLevel`, `gldModifyTexture`, `gldModifyTextureLevel`, `gldDeleteTexture`, `gldGetTextureLevelInfo`), pipeline programs (2 to 4 created, none modified), vertex arrays (1 or 2 created), one fence (gl-check), `gldGetError`, `gldGetString`, `gldSetInteger` (gl-cube), `gldUpdateDispatch` about once per frame (296 for 296 frames of gl-cube). No buffer objects, no queries, no framebuffer objects, no memory plug-in calls.
+- **Drawables:** one `gldAttachDrawable` per context, answered 2 (attached) by the stock renderer; window programs ask display mask 1.
+- **Speed on the software renderer:** gl-cube 291 frames in 10 s at 320 x 320 (about 29 a second); Flurry full screen 37 frames in 20 s (about 2 a second).
+- **Not covered by these three:** fragment programs, buffer objects, framebuffer objects, multitexture combiners beyond what gl-check uses, line and point drawing beyond one line strip. G-03 to G-09 measure them with their own programs.
+
+### Proposal for G-01's decision: interception on `GLDriver` first (work-ahead, 2026-12-04, Claude; not yet decided by the owner)
+
+- **Interception:** keep `GLDriver` beneath; take the drawing slots and draw on the GPU what the GPU path can do, calling the stock function for everything else, per call. Applications' drawing arrives in very few slots (clear, quads, triangles, polygon by pointers, the strips; finish, flush and swap), all with vertices GLEngine has already transformed, and the stock renderer draws into any memory it is given as an off-screen drawable (`0x35`: width, height, row bytes, address). So a GPU colour buffer in the heap, mapped for the CPU, can be shared: the stock renderer draws the calls we do not take into the same memory after the GPU's work is fenced, and the GPU draws the calls we take after the CPU's writes. Each slot can be moved to the GPU on its own, with check-mode comparison against the stock renderer as the referee, as for the compositor.
+- **Native GLD** (all 63 functions without `GLDriver`): would need every texture, program and vertex-array structure of GLEngine in its Tiger form, and gives nothing before all of it works.
+- **Reasons for interception first:** it works from the first slot taken; the data the GPU path needs for the slots seen (vertex layout, state words, texture containers) is already measured (step 4.3); the gld object functions keep their stock answers. **What interception cannot do** is decided when G-03 meets it (for example a slot whose arguments cannot be read, or a state the stock renderer keeps privately): then that part moves to a native function. [guess: the colour buffer sharing costs one fence wait per switch between a GPU and a stock call; measured in G-03]
