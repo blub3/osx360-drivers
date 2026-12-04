@@ -309,6 +309,38 @@ Found by looking for known random values in a recording of 124 drawings; the sam
 - **Speed on the software renderer:** gl-cube 291 frames in 10 s at 320 x 320 (about 29 a second); Flurry full screen 37 frames in 20 s (about 2 a second).
 - **Not covered by these three:** fragment programs, buffer objects, framebuffer objects, multitexture combiners beyond what gl-check uses, line and point drawing beyond one line strip. G-03 to G-09 measure them with their own programs.
 
+## What a rasterizer needs (measured 2026-12-04, roadmap G-03 reading part, run g03r, GLRendererFloat on the Xbox)
+
+`gl-raster` (129 known drawings, every field random) under the measuring build `GLDriverXenosDraw`, twice: the same text, the same analysis (`gl-raster.py`). Offsets in GLEngine's state, hexadecimal; GL values. Recordings in `gpu-work/g03r/` (not in the repository). The reader is `xenos_gld_read_raster` (`xenos_gld_state.c`), checked against both recordings by `test-gld-raster.py` (83 states, 2,344 checks).
+
+| Field | Offset | Kind | Note |
+| --- | --- | --- | --- |
+| depth function | `2dc4` | 16 bits | depth test on `2dc8` (byte, step 4.3) |
+| depth mask | `2e44` | bit 0 | next to the colour mask `2e40` |
+| depth range near, far | `1850`, `1854` | floats | also as doubles at `1830`, `1838` |
+| front face | `3174` | 16 bits | |
+| cull mode | `3176` | 16 bits | |
+| culling on | `317a` | bit 0 | ambiguous: `317e` bit 0, `4c80` bit 0 and `4c83` bit 1 (clear when on) always agreed; `317a` taken by its place |
+| polygon offset factor, units | `3168`, `316c` | floats | |
+| polygon offset point, line, fill on | `317b`, `317c`, `317d` | bit 0 each | |
+| stencil function, fail, depth fail, pass | `31a0`, `31a2`, `31a4`, `31a6` | 16 bits | the same four again at `31b8` to `31be` (guess: the back faces' set) |
+| stencil reference, value mask | `319c`, `3198` | words | |
+| stencil write mask | `2e38` | word | |
+| blend equation | `2d80`, `2d82` | 16 bits | guess: RGB, then alpha |
+| blend colour r, g, b, a | `2d70` to `2d7c` | floats | |
+| line width, point size | `2e20`, `30bc` | floats | |
+| dither | `2ddc` | bit 0 | |
+| clear colour r, g, b, a | `2da0` to `2dac` | floats | |
+| clear depth | `2d88` | double | |
+| clear stencil | `2db4` | word | |
+
+**What GLEngine does before a slot is called:**
+- **Culling: GLEngine culls.** With culling on, none of the 13 triangles culled by GL's rule reached a slot, and all 11 others did (slot `+0x2c`). A GPU path never sees a culled triangle; it must not cull again.
+- **Flat shading: left to the renderer.** With `GL_FLAT` the three vertices keep their own colours (8 of 8): the GPU path must give the triangle the provoking vertex's colour itself (the shade model is at `3196`).
+- **Polygon offset: left to the renderer.** The same sloped triangle without and with `glPolygonOffset(factor, 0)` on has the same vertex z (6 pairs, z moved by 0 where GL's factor term was 0.0085 to 1.15): the GPU path applies it (the rasterizer's polygon offset registers, or z in the vertices).
+- **Depth range: applied.** A vertex's z (`+08`) is its window depth, near + (far - near)(z + 1) / 2, within 6.4e-7 over 180 vertices.
+- **Slots:** triangles `+0x2c`, lines `+0x1c`, points `+0x18`; a clear calls `+0x04` with (context, mask, a third word that stayed the same).
+
 ### Proposal for G-01's decision: interception on `GLDriver` first (work-ahead, 2026-12-04, Claude; not yet decided by the owner)
 
 - **Interception:** keep `GLDriver` beneath; take the drawing slots and draw on the GPU what the GPU path can do, calling the stock function for everything else, per call. Applications' drawing arrives in very few slots (clear, quads, triangles, polygon by pointers, the strips; finish, flush and swap), all with vertices GLEngine has already transformed, and the stock renderer draws into any memory it is given as an off-screen drawable (`0x35`: width, height, row bytes, address). So a GPU colour buffer in the heap, mapped for the CPU, can be shared: the stock renderer draws the calls we do not take into the same memory after the GPU's work is fenced, and the GPU draws the calls we take after the CPU's writes. Each slot can be moved to the GPU on its own, with check-mode comparison against the stock renderer as the referee, as for the compositor.

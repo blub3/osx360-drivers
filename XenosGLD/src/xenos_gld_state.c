@@ -49,6 +49,46 @@ void xenos_gld_read_state(const uint8_t *s, XenosGLDState *out) {
   for (i = 0; i < XGS_S_ENV_WORDS; i++) out->env[i] = xgs32(s + XGS_S_ENV + 4 * i);
 }
 
+void xenos_gld_read_raster(const uint8_t *s, XenosGLDRaster *out) {
+  unsigned i;
+  uint64_t bits;
+  out->depthFunc = xgs16(s + XGS_S_DEPTH_FUNC);
+  out->depthMask = s[XGS_S_DEPTH_MASK] & 1;
+  out->depthNear = real(s + XGS_S_DEPTH_NEAR);
+  out->depthFar = real(s + XGS_S_DEPTH_FAR);
+  out->frontFace = xgs16(s + XGS_S_FRONT_FACE);
+  out->cullMode = xgs16(s + XGS_S_CULL_MODE);
+  out->cullOn = s[XGS_S_CULL_ON] & 1;
+  out->offsetFactor = real(s + XGS_S_OFFSET_FACTOR);
+  out->offsetUnits = real(s + XGS_S_OFFSET_UNITS);
+  out->offsetFill = s[XGS_S_OFFSET_FILL] & 1;
+  out->offsetLine = s[XGS_S_OFFSET_LINE] & 1;
+  out->offsetPoint = s[XGS_S_OFFSET_POINT] & 1;
+  out->stencilFunc = xgs16(s + XGS_S_STENCIL_FUNC);
+  out->stencilFail = xgs16(s + XGS_S_STENCIL_FAIL);
+  out->stencilDepthFail = xgs16(s + XGS_S_STENCIL_DEPTH_FAIL);
+  out->stencilPass = xgs16(s + XGS_S_STENCIL_PASS);
+  out->backStencilFunc = xgs16(s + XGS_S_STENCIL_FUNC + XGS_S_STENCIL_BACK);
+  out->backStencilFail = xgs16(s + XGS_S_STENCIL_FAIL + XGS_S_STENCIL_BACK);
+  out->backStencilDepthFail = xgs16(s + XGS_S_STENCIL_DEPTH_FAIL + XGS_S_STENCIL_BACK);
+  out->backStencilPass = xgs16(s + XGS_S_STENCIL_PASS + XGS_S_STENCIL_BACK);
+  out->stencilRef = xgs32(s + XGS_S_STENCIL_REF);
+  out->stencilValueMask = xgs32(s + XGS_S_STENCIL_VALUE_MASK);
+  out->stencilWriteMask = xgs32(s + XGS_S_STENCIL_WRITE_MASK);
+  out->equationRGB = xgs16(s + XGS_S_BLEND_EQUATION_RGB);
+  out->equationAlpha = xgs16(s + XGS_S_BLEND_EQUATION_ALPHA);
+  for (i = 0; i < 4; i++) {
+    out->blendColor[i] = real(s + XGS_S_BLEND_COLOR + 4 * i);
+    out->clearColor[i] = real(s + XGS_S_CLEAR_COLOR + 4 * i);
+  }
+  out->lineWidth = real(s + XGS_S_LINE_WIDTH);
+  out->pointSize = real(s + XGS_S_POINT_SIZE);
+  out->dither = s[XGS_S_DITHER] & 1;
+  bits = (uint64_t)xgs32(s + XGS_S_CLEAR_DEPTH) << 32 | xgs32(s + XGS_S_CLEAR_DEPTH + 4);
+  memcpy(&out->clearDepth, &bits, 8);
+  out->clearStencil = xgs32(s + XGS_S_CLEAR_STENCIL);
+}
+
 void xenos_gld_read_texture(const uint8_t *c, XenosGLDTexture *out) {
   out->name = xgs32(c + XGS_T_NAME);
   out->internal = xgs16(c + XGS_T_INTERNAL);

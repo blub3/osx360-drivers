@@ -2,9 +2,9 @@
 
 ## Waiting for the owner
 
-Kept current by the agent with every commit. Newest state: 2026-12-04 about 13:18. The owner is away; I work on alone (no restart, no one at the screen).
+Kept current by the agent with every commit. Newest state: 2026-12-04 about 13:27. The owner is away; I work on alone (no restart, no one at the screen).
 
-**Xbox now:** b04 loaded on the boot of about 11:12 and working; normal software desktop (GUI up, acceleration off). Health PASS at 12:48 after run b03-6. No stall, no hang on this boot. No more hardware runs are planned before your return: what is left needs b06 (a restart) or your eyes. **Staged for the restart: kernel build b06** (`/Library/OSX360Dev/xenos-b06`; b05 is inside it and its directory renamed `old-xenos-b05`).
+**Xbox now:** b04 loaded on the boot of about 11:12 and working; normal software desktop (GUI up, acceleration off). Health PASS at 12:48 after run b03-6 and at 13:25 after run g03r (programs only, no GPU). No stall, no hang on this boot. No more hardware runs are planned before your return: what is left needs b06 (a restart) or your eyes. **Staged for the restart: kernel build b06** (`/Library/OSX360Dev/xenos-b06`; b05 is inside it and its directory renamed `old-xenos-b05`).
 
 **Done since you left:**
 
@@ -20,6 +20,7 @@ Kept current by the agent with every commit. Newest state: 2026-12-04 about 13:1
 - **b03-6 (cap 4,400 with the texture cache on): every update drawn by the GPU (191, all "GPU shown (ok)"), 11 direct checks 0 pixels, the pointer kept under the menu bar clock's update, heap back, health PASS; but FAILED one written criterion:** the cache's counts never reached the log (fewer than 200 updates, and the GLD's final report is not reached when the GUI stops). Fixed: the counts are now also written at each give-up of the surface. So the cache did no harm on hardware, but its hits are not yet shown.
 - **B-03's next form decided (alone; the roadmap's own approach) and its GLD side built as work-ahead:** updates the GPU draws get no CPU picture (that is what made b03-5 slow); the framebuffer is written back from the surface when the GLD gives it up; the kernel will draw the pointer. Off by default and not in any WindowServer build yet; 2,778 host checks PASS (here and on the G5). The kernel's side comes in the build after b05.
 - **Kernel build b06 prepared and staged (work-ahead: built, host-tested, waits for the restart):** b05's screen wait plus B-02's second form, the pointer drawn by XenosGPU into the surface while the GLD has said "the framebuffer is stale" (learns the surface's byte order from the screen itself, takes over IOFramebuffer's pointer, lifts it out of the rows the GLD is about to draw). Its new parts sleep unless asked; 2,571 host checks for the drawing code, here and on the G5. The GLD's "lazy" mode uses it (limits word "lazy", off by default). Guesses and one known limitation are in the log.
+- **G-03's reading part (run g03r, programs only on Apple's software renderer, PASSED):** where GLEngine keeps depth, stencil, culling, polygon offset, blend equation and colour, line and point sizes and the clear values (table in `docs/gpu-tiger-gl-stack.md`). GLEngine culls itself; flat shading and polygon offset it leaves to the renderer, so the GPU path must do those.
 - Found: a Finder crash at 11:45:58 (QuickDraw `EraseRect` while the GUI stop took WindowServer away during b03-3's way back). Not the GPU; health passed after it.
 
 **Run sheet for your return** (one restart, one sitting; about 50 minutes, of which about 15 need you):

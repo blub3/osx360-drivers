@@ -30,6 +30,22 @@ enum {
   XGS_T_ROW = 0xe0, XGS_T_FORMAT = 0xe4, XGS_T_TYPE = 0xe6, XGS_T_PICTURE = 0xe8, XGS_T_STATE_OFFSET = 0x34
 };
 
+/* What a rasterizer needs beyond that (roadmap G-03, the reading part, run g03r 2026-12-04: gl-raster on GLRendererFloat, two
+   recordings, the same analysis; docs/gpu-tiger-gl-stack.md, "What a rasterizer needs"). Offsets found at one place unless said:
+   the stencil words are also at 0x18 further on (31b8 to 31be: the back faces' set, a guess from the order; glStencilFunc sets
+   both); the blend equation at 2d80 and 2d82 (RGB and alpha, a guess from the order); the depth range also as doubles at 1830
+   and 1838; "culling on" at four places that always agreed, 317a taken (next to front face and cull mode; a guess). */
+enum {
+  XGS_S_DEPTH_FUNC = 0x2dc4, XGS_S_DEPTH_MASK = 0x2e44, XGS_S_DEPTH_NEAR = 0x1850, XGS_S_DEPTH_FAR = 0x1854,
+  XGS_S_FRONT_FACE = 0x3174, XGS_S_CULL_MODE = 0x3176, XGS_S_CULL_ON = 0x317a,
+  XGS_S_OFFSET_FACTOR = 0x3168, XGS_S_OFFSET_UNITS = 0x316c, XGS_S_OFFSET_POINT = 0x317b, XGS_S_OFFSET_LINE = 0x317c, XGS_S_OFFSET_FILL = 0x317d,
+  XGS_S_STENCIL_FUNC = 0x31a0, XGS_S_STENCIL_FAIL = 0x31a2, XGS_S_STENCIL_DEPTH_FAIL = 0x31a4, XGS_S_STENCIL_PASS = 0x31a6,
+  XGS_S_STENCIL_BACK = 0x18, XGS_S_STENCIL_REF = 0x319c, XGS_S_STENCIL_VALUE_MASK = 0x3198, XGS_S_STENCIL_WRITE_MASK = 0x2e38,
+  XGS_S_BLEND_EQUATION_RGB = 0x2d80, XGS_S_BLEND_EQUATION_ALPHA = 0x2d82, XGS_S_BLEND_COLOR = 0x2d70,
+  XGS_S_LINE_WIDTH = 0x2e20, XGS_S_POINT_SIZE = 0x30bc, XGS_S_DITHER = 0x2ddc,
+  XGS_S_CLEAR_COLOR = 0x2da0, XGS_S_CLEAR_DEPTH = 0x2d88, XGS_S_CLEAR_STENCIL = 0x2db4
+};
+
 typedef struct { float x, y, w, color[4], s, t; } XenosGLDVertex;
 typedef struct { uint32_t name, internal, revision, width, height, row, format, type, picture, minFilter, magFilter, wrapS, wrapT; } XenosGLDTexture;
 typedef struct {
@@ -40,10 +56,24 @@ typedef struct {
   float alphaRef, envAlpha;
 } XenosGLDState;
 
+/* Found in g03r besides: GLEngine culls before a slot is called (no culled triangle reached one, every kept one did); flat
+   shading and polygon offset are left to the renderer (the vertices keep their own colours and their z); a vertex's z is its
+   window depth, the depth range applied (within 6.4e-7). GL values throughout (functions 0x200 to 0x207, faces 0x404, 0x405,
+   0x408, 0x900, 0x901, stencil operations, blend equations 0x8006 to 0x800b). */
+typedef struct {
+  uint32_t depthFunc, depthMask, frontFace, cullOn, cullMode, offsetFill, offsetLine, offsetPoint;
+  uint32_t stencilFunc, stencilRef, stencilValueMask, stencilWriteMask, stencilFail, stencilDepthFail, stencilPass;
+  uint32_t backStencilFunc, backStencilFail, backStencilDepthFail, backStencilPass;
+  uint32_t equationRGB, equationAlpha, dither, clearStencil;
+  float depthNear, depthFar, offsetFactor, offsetUnits, blendColor[4], lineWidth, pointSize, clearColor[4];
+  double clearDepth;
+} XenosGLDRaster;
+
 static inline uint32_t xgs16(const uint8_t *p) { return (uint32_t)p[0] << 8 | p[1]; }
 static inline uint32_t xgs32(const uint8_t *p) { return xgs16(p) << 16 | xgs16(p + 2); }
 
 void xenos_gld_read_vertex(const uint8_t *vertex, XenosGLDVertex *out);
 void xenos_gld_read_state(const uint8_t *state, XenosGLDState *out);
+void xenos_gld_read_raster(const uint8_t *state, XenosGLDRaster *out);
 void xenos_gld_read_texture(const uint8_t *container, XenosGLDTexture *out);
 #endif
