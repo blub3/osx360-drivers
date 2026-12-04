@@ -76,7 +76,7 @@ PACED=$(printf '%s\n' "$LIMITS" | sed -nE 's/^(refuse|check|show|direct) [0-9]+ 
 case "$MODE:$PACED" in direct:*|*:|check:\ shrink|show:\ shrink|check:\ pictures|show:\ pictures|check:\ shrink\ pictures|show:\ shrink\ pictures) ;; *) echo "LIMITS: \"$PACED\" only after direct"; exit 2 ;; esac
 LIMITS_BASE=${LIMITS%"$PACED"}
 echo "$LIMITS_BASE" | grep -Eq '^(refuse|check|show|direct) [0-9]+ [0-9]+ 1$' || { echo "LIMITS must be MODE UPDATES PIXELS 1 [paced] [cache] [lazy] [shrink] [pictures]"; exit 2; }
-full_checks=0; comparison_option=()
+full_checks=0; comparison_option=(); window_check_args=
 [ "$MODE" != check ] || full_checks=1
 if [ -n "$SMALL_SCENE" ]; then
   [ "$MODE" != refuse ] && [ -z "$REFERENCE" ] || { echo '--small-scene requires check or show mode and captures its own reference'; exit 2; }
@@ -99,6 +99,9 @@ elif [ $G3D = 1 ]; then
   }
   if [ -n "$DIRECT_CAP" ] && [[ " $PACED " == *" lazy "* ]]; then
     comparison_option=(--g3d-direct-lazy "$DIRECT_CAP" "$OUT/scene-steps.log" "$OUT/scene")   # B-03's next form (b07)
+    # Tiger's framebuffer is stale on purpose: the window check settles it with a band window the GLD must refuse (b07-6)
+    window_check_args=" settle"
+    [ "$DIRECT_CAP" -lt 460800 ] || { echo "--direct with lazy needs a cap under 460800 (window-check settle's band)"; exit 2; }
   elif [ -n "$DIRECT_CAP" ]; then comparison_option=(--g3d-direct "$DIRECT_CAP" "$OUT/scene-steps.log" "$OUT/scene")
   elif [ -n "$LAZY_CAP" ] && [ $CACHED = 1 ]; then comparison_option=(--g3d-cached "$LAZY_CAP" "$OUT/scene-steps.log" "$OUT/scene")
   elif [ -n "$LAZY_CAP" ]; then comparison_option=(--g3d-lazy "$LAZY_CAP" "$OUT/scene-steps.log" "$OUT/scene")
@@ -425,7 +428,7 @@ if [ $DRY = 0 ]; then
   server=$one
 fi
 if [ $full_checks = 1 ]; then xbox 'cd; ./xenos-test status' || stopped "GPU status after the GUI restart"; fi
-xbox 'cd; ./window-check' || stopped "the picture does not change as it must"
+xbox "cd; ./window-check$window_check_args" || stopped "the picture does not change as it must"
 if [ $full_checks = 1 ]; then xbox 'cd; ./xenos-test status' || stopped "GPU status after window-check"; fi
 if [ $G3D = 1 ]; then
   step "use the desktop for five minutes: open, move, scroll and close windows, use menus and the Dock"

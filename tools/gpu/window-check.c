@@ -5,7 +5,13 @@
  * besides its own window, 112 x 72, without a shadow, at (240, 180), or at (240, 380) if the mouse pointer is near.
  *   window-check    AS EXPECTED: the window's inside became one colour, then another, then the old picture again, and
  *                   nothing else changed except in the menu bar (clock) at the top
- * Do not move the mouse or touch the keyboard meanwhile (about 4 s); the screen saver must be off.
+ *   window-check settle
+ *                   the same, judged on the picture that is shown when the GLD's lazy direct mode (B-03's next form)
+ *                   leaves Tiger's framebuffer stale on purpose: before each copy a band window over every cap
+ *                   (1920 x 240 at (0, 700), 460,800 pixels, away from the test window and the Dock) is shown and closed.
+ *                   The GLD refuses its update, writes the surface back into the framebuffer and gives the surface up, so
+ *                   the kernel shows the framebuffer again and the copy reads what is on the screen (b07-6, 2026-12-04).
+ * Do not move the mouse or touch the keyboard meanwhile (about 4 s, about 14 s with settle); the screen saver must be off.
  *
  * Build (G5): gcc -std=c99 -Wall -Wextra -arch ppc -mmacosx-version-min=10.4 -isysroot
  *   /Developer/SDKs/MacOSX10.4u.sdk -framework Carbon -o window-check tools/gpu/window-check.c
@@ -45,6 +51,26 @@ static void paint(WindowRef window, unsigned short red, unsigned short green, un
   RunCurrentEventLoop(0.7);
 }
 
+enum { kBandTop = 700, kBandHeight = 240 };
+static int settleMode;
+
+/* settle: a window too big for the GLD shown and closed, so a stale framebuffer is written back and shown (see above) */
+static void settle(void) {
+  Rect band;
+  WindowRef window = NULL;
+  if (!settleMode)
+    return;
+  SetRect(&band, 0, kBandTop, 1920, kBandTop + kBandHeight);
+  if (CreateNewWindow(kPlainWindowClass, kWindowNoShadowAttribute, &band, &window) || window == NULL) {
+    printf("ERROR CreateNewWindow for the band\n");
+    exit(2);
+  }
+  ShowWindow(window);
+  paint(window, 0x4000, 0x4000, 0x4000);
+  DisposeWindow(window);
+  RunCurrentEventLoop(1.5);
+}
+
 int main(int argc, char **argv) {
   CGDirectDisplayID display = CGMainDisplayID();
   Rect bounds;
@@ -54,11 +80,12 @@ int main(int argc, char **argv) {
   Screen s;
   OSStatus error;
   int bad;
-  (void)argv;
-  if (argc != 1)
+  if (argc == 2 && !strcmp(argv[1], "settle"))
+    settleMode = 1;
+  else if (argc != 1)
     return 2;
   setvbuf(stdout, NULL, _IOLBF, 0);
-  alarm(20);
+  alarm(settleMode ? 40 : 20);
   s.base = (const uint8_t *)CGDisplayBaseAddress(display);
   s.rowBytes = CGDisplayBytesPerRow(display);
   s.width = CGDisplayPixelsWide(display);
@@ -72,7 +99,10 @@ int main(int argc, char **argv) {
   GetGlobalMouse(&mouse);
   choose(mouse.h, mouse.v);
   printf("mouse at (%d, %d), window at (%ld, %ld)\n", mouse.h, mouse.v, kLeft, kTop);
+  if (settleMode)
+    printf("settle: a band window (0, %d) 1920 x %d shown and closed before each copy\n", kBandTop, kBandHeight);
   SetRect(&bounds, (short)kLeft, (short)kTop, (short)(kLeft + kWidth), (short)(kTop + kHeight));
+  settle();
   before = copyScreen(&s);
   error = CreateNewWindow(kPlainWindowClass, kWindowNoShadowAttribute, &bounds, &window);
   if (error || window == NULL) {
@@ -81,11 +111,14 @@ int main(int argc, char **argv) {
   }
   ShowWindow(window);
   paint(window, 0xffff, 0, 0xffff);
+  settle();
   first = copyScreen(&s);
   paint(window, 0, 0xffff, 0);
+  settle();
   second = copyScreen(&s);
   DisposeWindow(window);
   RunCurrentEventLoop(1.0);
+  settle();
   after = copyScreen(&s);
   bad = judge(&s, before, first, second, after);
   GetGlobalMouse(&mouseAfter);
