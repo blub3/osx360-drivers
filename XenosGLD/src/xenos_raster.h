@@ -130,4 +130,9 @@ uint32_t xenos_raster_texture_bytes(const XenosRaster *r);
 /* Writes the vertices and the whole batch (every band: clear, the batches, resolve; then the picture made visible to the CPU).
    Returns the number of words, 0 on overflow, too little vertex memory or a frame not taken. */
 uint32_t xenos_raster_build(const XenosRaster *r, const XenosRasterMemory *m, XenosCmd *cmd);
+/* The same over several submissions, split between bands: call with *band 0 for the first part (it writes the vertices and the
+   textures), then with the *band it left, each part in its own command buffer submitted after the one before, until *band is the
+   plan's band count (the last part makes the picture visible). Returns the part's words; 0 if not even one band fits, or as above.
+   [guess, not seen on hardware: memory written and synced in an earlier submission stays valid for the later ones] */
+uint32_t xenos_raster_build_part(const XenosRaster *r, const XenosRasterMemory *m, XenosCmd *cmd, uint32_t *band);
 #endif

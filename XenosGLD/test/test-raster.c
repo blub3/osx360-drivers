@@ -359,7 +359,7 @@ enum { kVertexOffset = 0x10000, kCommandOffset = 0x10000 + (3 * 8192 + 64) * 40 
 static uint32_t *gMemory, gMemoryWords, gPictureOffset, gTextureOffset;
 static int gTexturing;                     /* frames with textures */
 static unsigned gTexFrames, gTexDrawings, gTexRefused[XT_REASONS], gTexBatches, gTexModes[5], gTexBases[XT_BASES], gTexFilters[2],
-    gTexLevels[XT_MAX_LEVELS], gTexClamps[3], gTexMixed, gTexUnusable, gTexTooLong, gTexWords, gTexTrilinear;
+    gTexLevels[XT_MAX_LEVELS], gTexClamps[3], gTexMixed, gTexUnusable, gTexSplit, gTexBandTooLong, gTexWords, gTexTrilinear, gForcedSplit, gMostParts;
 static XenosRaster gRaster;
 static Model gModel;
 static uint32_t (*gEdram)[kTilePixels];
@@ -539,18 +539,41 @@ static const char *frame(uint32_t width, uint32_t height, uint32_t seed) {
                          0x08210000 + gTextureOffset, kTextureBytes, gMemory + gTextureOffset / 4, textureMemory, NULL};
   XenosCmd cmd;
   xenos_cmd_init(&cmd, gMemory + kCommandOffset / 4, kXenosCheckMaxWords);   /* one submission, as the GLD's buffers */
-  const uint32_t words = xenos_raster_build(&gRaster, &m, &cmd);
-  if (words == 0 && cmd.overflow && gTexturing) { gTexTooLong++; return NULL; }  /* more than one submission: not taken */
-  if (words == 0) return "build";
+  uint32_t words = xenos_raster_build(&gRaster, &m, &cmd);
+  if (words == 0 && !(cmd.overflow && gTexturing)) return "build";
+  /* Several submissions (xenos_raster_build_part): a frame longer than one, and every second frame of two bands or more cut
+     on purpose, its first part given the least room it builds in (so it holds one band), the split tested on plain frames too. */
+  int split = words == 0;
+  uint32_t firstCapacity = kXenosCheckMaxWords;
+  if (split) gTexSplit++;
+  else if (plan.bands > 1 && seed % 2 == 0) {
+    /* The first part's room: halfway between the least that holds one band and the least that holds them all, so it holds
+       fewer bands than all and the band that does not fit is cut off partway (both found by search with build_part). */
+    uint32_t least[2];
+    for (int all = 0; all < 2; all++) {
+      uint32_t low = 1, high = words + 1;               /* high holds, low - 1 does not */
+      while (low < high) {
+        const uint32_t mid = (low + high) / 2;
+        uint32_t b0 = 0;
+        xenos_cmd_init(&cmd, gMemory + kCommandOffset / 4, mid);
+        if (xenos_raster_build_part(&gRaster, &m, &cmd, &b0) && (!all || b0 == plan.bands)) high = mid; else low = mid + 1;
+      }
+      least[all] = low;
+    }
+    if (least[1] <= least[0] + 1) return "a band of no length";
+    split = 1;
+    firstCapacity = (least[0] + least[1] - 1) / 2;
+    gForcedSplit++;
+  }
+  if (split) {
+    /* What the first part writes: none of it left from the builds before. */
+    memset(gMemory + kVertexOffset / 4, 0, kCommandOffset - kVertexOffset);
+    memset(gMemory + gTextureOffset / 4, 0, kTextureBytes);
+  }
   if (gTexturing && words > gTexWords) gTexWords = words;
   XenosCheckRegion region = {0x08210000, gMemoryWords * 4};
   XenosCheckContext context = {1920, 1080, &region, 1, NULL};
   XenosCheckResult check;
-  if (xenosCheckCommands(gMemory + kCommandOffset / 4, words, &context, &check) != kXenosCheckOK) {
-    printf("  check reason %d at word %u\n", (int)check.reason, (unsigned)check.word);
-    return "command check";
-  }
-  if (check.resolves != plan.bands) return "resolves";
   memset(&gModel, 0, sizeof gModel);
   memset(gEdram, 0xA5, XENOS_EDRAM_TILES * sizeof *gEdram);
   gModel.memory = gMemory;
@@ -574,8 +597,39 @@ static const char *frame(uint32_t width, uint32_t height, uint32_t seed) {
     }
     gTexMixed += textured && plain;
   }
-  runModel(&gModel, gMemory + kCommandOffset / 4, words);
-  if (gModel.error) return gModel.error;
+  uint32_t band = 0, parts = 0, resolves = 0;
+  while (band < plan.bands) {
+    const uint32_t from = band;
+    if (split) {
+      xenos_cmd_init(&cmd, gMemory + kCommandOffset / 4, parts ? kXenosCheckMaxWords : firstCapacity);
+      words = xenos_raster_build_part(&gRaster, &m, &cmd, &band);
+      if (words == 0 && cmd.overflow && gTexturing) { gTexBandTooLong++; return NULL; }  /* one band longer than a submission */
+      if (words == 0 || band <= from) return "build part";
+      if (gTexturing && words > gTexWords) gTexWords = words;
+    } else {
+      band = plan.bands;
+    }
+    if (xenosCheckCommands(gMemory + kCommandOffset / 4, words, &context, &check) != kXenosCheckOK) {
+      printf("  check reason %d at word %u (part %u)\n", (int)check.reason, (unsigned)check.word, parts);
+      return "command check";
+    }
+    if (check.resolves != band - from) return "resolves";
+    resolves += check.resolves;
+    if (parts) {
+      /* A later part inherits nothing but memory: the registers, texture constants and EDRAM as another client may leave them. */
+      memset(gModel.regs, 0, sizeof gModel.regs);
+      memset(gModel.fetch, 0, sizeof gModel.fetch);
+      memset(gEdram, 0x5A, XENOS_EDRAM_TILES * sizeof *gEdram);
+    }
+    runModel(&gModel, gMemory + kCommandOffset / 4, words);
+    if (gModel.error) return gModel.error;
+    parts++;
+  }
+  if (resolves != plan.bands) return "resolves";
+  for (uint32_t at = gPictureOffset / 4096; at < (gPictureOffset + plan.destBytes + 4095) / 4096 && at < sizeof gModel.dirty; at++)
+    if (gModel.dirty[at]) return "the picture not made visible to the CPU";
+  if (firstCapacity < kXenosCheckMaxWords && parts != plan.bands) return "a part on purpose with more than one band";
+  if (parts > gMostParts) gMostParts = parts;
   gFrames++;
   gTexFrames += gTexturing;
   uint32_t wrong = 0, first = 0, unsureBefore = gUnsure;
@@ -821,7 +875,7 @@ int main(void) {
       if (problem) printf("  %ux%u seed %u: %s\n", sizes[i][0], sizes[i][1], seed, problem);
       expect(problem == NULL, "a frame", seed, i);
     }
-  for (uint32_t seed = 1; seed <= 4; seed++) {                     /* the real sizes: with depth, two bands */
+  for (uint32_t seed = 1; seed <= 8; seed++) {                     /* the real sizes: with depth, two bands */
     const char *problem = frame(1920, 1080, 1000 + seed);
     if (problem) printf("  1920x1080 seed %u: %s\n", 1000 + seed, problem);
     expect(problem == NULL, "a 1080p frame", seed, 0);
@@ -829,6 +883,8 @@ int main(void) {
   printf("frames %u (taken %u, with depth %u, in two bands or more %u), triangles %u, depth-tested drawings with an offset %u, pixels %u, "
          "not compared (depth too close) %u\n", gFrames, gTaken, gDepthFrames, gBands2, gTriangles, gOffsets, gPixels, gUnsure);
   expect(gOffsets >= 100, "enough offsets", gOffsets, 0);
+  printf("frames built in parts on purpose %u (most parts in one frame %u)\n", gForcedSplit, gMostParts);
+  expect(gForcedSplit >= 3 && gMostParts == 2, "frames built in two parts", gForcedSplit, gMostParts);
   expect(gUnsure * 1000 < gPixels, "few pixels too close to call", gUnsure, gPixels);
   printf("alpha test: drawings %u, pixels tested %u, of them failing it %u, ties not compared %u\n", gAlphaDrawings, gAlphaPixels,
          gAlphaKilled, gAlphaTies);
@@ -850,7 +906,7 @@ int main(void) {
         if (problem) printf("  textured %ux%u seed %u: %s\n", sizes[i][0], sizes[i][1], 5000 + seed, problem);
         expect(problem == NULL, "a textured frame", seed, i);
       }
-    for (uint32_t seed = 1; seed <= 2; seed++) {
+    for (uint32_t seed = 1; seed <= 4; seed++) {
       const char *problem = frame(1920, 1080, 6000 + seed);
       if (problem) printf("  textured 1920x1080 seed %u: %s\n", 6000 + seed, problem);
       expect(problem == NULL, "a textured 1080p frame", seed, 0);
@@ -859,7 +915,8 @@ int main(void) {
     printf("textured frames %u compared (drawings textured %u, batches %u, frames mixing textured and plain batches %u), pixels %u, "
            "textured pixels %u, not compared %u (of them a texel choice too close to call %u)\n", gFrames - untexturedFrames, gTexDrawings,
            gTexBatches, gTexMixed, gPixels - untexturedPixels, gTexturedPixels, gUnsure - untexturedUnsure, gTexelEdges);
-    printf("  frames longer than one submission (not taken) %u, largest taken %u words\n  frames refused:", gTexTooLong, gTexWords);
+    printf("  frames longer than one submission (split between bands) %u, with one band longer than a submission (not taken) %u, "
+           "largest submission %u words\n  frames refused:", gTexSplit, gTexBandTooLong, gTexWords);
     for (int r = 1; r < XT_REASONS; r++) if (gTexRefused[r]) printf(" %s %u", xenos_texture_name((XenosTextureReason)r), gTexRefused[r]);
     printf("; modes replace %u modulate %u decal %u blend %u add %u; bases", gTexModes[0], gTexModes[1], gTexModes[2], gTexModes[3], gTexModes[4]);
     for (int b = 0; b < XT_BASES; b++) printf(" %u", gTexBases[b]);
@@ -873,7 +930,7 @@ int main(void) {
            gTexPerspectiveRefused);
     expect(gTexTrilinear >= 100, "enough trilinear batches", gTexTrilinear, 0);
     expect(gTexFrames >= 250, "enough textured frames", gTexFrames, 0);
-    expect(gTexTooLong * 10 < gTexFrames, "few frames longer than one submission", gTexTooLong, gTexFrames);
+    expect(gTexBandTooLong * 10 < gTexFrames, "few frames with a band longer than one submission", gTexBandTooLong, gTexFrames);
     expect(gTexMixed >= 100, "enough frames switching shaders", gTexMixed, 0);
     /* Per frame (2026-12-04; before: 2 %, then 3 % of all textured frames' pixels). Nearest samples are too close to call within
        four float steps of a texel edge, |u| 4.8e-7: in 1080p frames with 16 texels a pixel that is a few per cent of a large
