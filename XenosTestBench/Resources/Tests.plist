@@ -591,6 +591,10 @@ ChatGPT's version moved the squares over the desktop itself and read the screen 
 					<string>1.6</string>
 					<key>Source</key>
 					<string>gpu-vblank-flips, gpu-vblank-retry</string>
+					<key>WaitsForTask</key>
+					<string>B-09</string>
+					<key>WaitsFor</key>
+					<string>This test needs flips paced by the screen's vertical blank. XenosGPU has no flips yet: roadmap task B-09 (frame pacing) brings the wait for the vertical blank first, then the flips. The test becomes runnable with them.</string>
 				</dict>
 				<dict>
 					<key>Title</key>
@@ -601,6 +605,10 @@ ChatGPT's version moved the squares over the desktop itself and read the screen 
 					<string>1.6</string>
 					<key>Source</key>
 					<string>gpu-vblank-queue</string>
+					<key>WaitsForTask</key>
+					<string>B-09</string>
+					<key>WaitsFor</key>
+					<string>This test needs a queue of flips paced by the vertical blank. It comes with roadmap task B-09 (frame pacing), after the double-buffered flips.</string>
 				</dict>
 			</array>
 		</dict>
@@ -660,6 +668,10 @@ ChatGPT's version moved the squares over the desktop itself and read the screen 
 					<string>4.4</string>
 					<key>Source</key>
 					<string>gpu-shared-drawable</string>
+					<key>WaitsForTask</key>
+					<string>G-02</string>
+					<key>WaitsFor</key>
+					<string>This test needs memory that two clients of XenosGPU share. The driver keeps every client's memory to itself today. Roadmap task G-02 (application surfaces) brings shared window surfaces, and with them this test.</string>
 				</dict>
 				<dict>
 					<key>Title</key>
@@ -749,6 +761,135 @@ ChatGPT's version moved the squares over the desktop itself and read the screen 
 					<string>Wrong pixels along the lines between the pieces: the jobs did not run in order, or a later job did not see the result of an earlier one. Pieces missing: a job was lost or refused.</string>
 					<key>Seed</key>
 					<string>Each seed gives other pictures. The pieces stay the same.</string>
+				</dict>
+			</array>
+		</dict>
+		<dict>
+			<key>Group</key>
+			<string>Compositor</string>
+			<key>About</key>
+			<string>The operations a compositing window system uses, each on random rectangles, colours and pictures: fills, see-through fills and copies, fades, stretches and source formats. Roadmap task C-07.</string>
+			<key>Tests</key>
+			<array>
+				<dict>
+					<key>Title</key>
+					<string>Fill</string>
+					<key>Checks</key>
+					<string>A rectangle filled with one colour, pixel for pixel</string>
+					<key>Step</key>
+					<string>C-07</string>
+					<key>Source</key>
+					<string>xenos_2d (step 2.5)</string>
+					<key>Name</key>
+					<string>fill2d</string>
+					<key>What</key>
+					<string>The GPU fills a rectangle of the target with one colour, as a desktop does for a window's background. The target is a picture of small coloured blocks; everything outside the rectangle must stay as it was.</string>
+					<key>Why</key>
+					<string>Filling is the commonest operation of a window system after copying. Every new or resized window starts with one.</string>
+					<key>Failure</key>
+					<string>Wrong colour inside the rectangle: the colour reached the GPU in the wrong order of channels. Changed pixels outside it: the GPU wrote more than it should. Every pixel must be exactly right.</string>
+					<key>Seed</key>
+					<string>Every seed gives another operation: other rectangles, colours and pictures. The tool test-2d runs 1,000 seeds of each on the host model.</string>
+				</dict>
+				<dict>
+					<key>Title</key>
+					<string>Blended fill</string>
+					<key>Checks</key>
+					<string>A see-through colour laid over a picture; one step of difference allowed</string>
+					<key>Step</key>
+					<string>C-07</string>
+					<key>Source</key>
+					<string>xenos_2d (step 2.5)</string>
+					<key>Name</key>
+					<string>blendfill2d</string>
+					<key>What</key>
+					<string>A colour that is partly see-through is laid over a rectangle of the target, as for a selection or a shadow. The GPU mixes it with the pixels underneath.</string>
+					<key>Why</key>
+					<string>Selections, highlights and shadows are see-through fills. The mix has to match what the processor would compute, or the desktop looks different with the GPU on.</string>
+					<key>Failure</key>
+					<string>Yellow pixels differ by one step and are allowed. Red pixels differ by more: the mix uses the wrong factor or the wrong order of channels.</string>
+					<key>Seed</key>
+					<string>Every seed gives another operation: other rectangles, colours and pictures. The tool test-2d runs 1,000 seeds of each on the host model.</string>
+				</dict>
+				<dict>
+					<key>Title</key>
+					<string>Blended copy</string>
+					<key>Checks</key>
+					<string>A picture with its own transparency copied over another; one step allowed</string>
+					<key>Step</key>
+					<string>C-07</string>
+					<key>Source</key>
+					<string>xenos_2d (step 2.5)</string>
+					<key>Name</key>
+					<string>blendcopy2d</string>
+					<key>What</key>
+					<string>A picture that carries its own transparency in every pixel is copied over the target and mixed with it, as for a window with a soft shadow or an icon.</string>
+					<key>Why</key>
+					<string>Icons, rounded window corners and shadows are pictures with transparency. They are drawn many times per frame.</string>
+					<key>Failure</key>
+					<string>Yellow pixels differ by one step and are allowed. Red pixels differ by more: the transparency was read from the wrong channel, or the mix is wrong. The source picture must stay unchanged.</string>
+					<key>Seed</key>
+					<string>Every seed gives another operation: other rectangles, colours and pictures. The tool test-2d runs 1,000 seeds of each on the host model.</string>
+				</dict>
+				<dict>
+					<key>Title</key>
+					<string>Faded copy</string>
+					<key>Checks</key>
+					<string>A picture copied at partial strength; two steps allowed</string>
+					<key>Step</key>
+					<string>C-07</string>
+					<key>Source</key>
+					<string>xenos_2d (step 4.3)</string>
+					<key>Name</key>
+					<string>fade2d</string>
+					<key>What</key>
+					<string>A picture is copied over the target at a partial strength that is the same for the whole rectangle, as when a window fades in or out.</string>
+					<key>Why</key>
+					<string>The Dock, menus and sheets fade. A fade is a blended copy with one more factor, and rounding twice may differ by up to two steps.</string>
+					<key>Failure</key>
+					<string>Yellow pixels differ by up to two steps and are allowed. Red pixels differ by more: the strength reached the GPU wrongly.</string>
+					<key>Seed</key>
+					<string>Every seed gives another operation: other rectangles, colours and pictures. The tool test-2d runs 1,000 seeds of each on the host model.</string>
+				</dict>
+				<dict>
+					<key>Title</key>
+					<string>Stretched copy</string>
+					<key>Checks</key>
+					<string>A picture copied to a larger or smaller size, nearest or filtered; eight steps allowed when filtered</string>
+					<key>Step</key>
+					<string>C-07</string>
+					<key>Source</key>
+					<string>xenos_2d C2 (step 4.3)</string>
+					<key>Name</key>
+					<string>stretch2d</string>
+					<key>What</key>
+					<string>A picture is copied to a rectangle of another size, either with the nearest pixel or smoothed by mixing four neighbours. The sizes are chosen so that no sample falls exactly between two pixels, where the GPU and the processor may round differently.</string>
+					<key>Why</key>
+					<string>The Dock's magnification, window miniaturising and scaled pictures are stretched copies.</string>
+					<key>Failure</key>
+					<string>Nearest copies must be exact. Smoothed ones may differ by eight steps, the tolerance agreed for filtering. Blocks at the wrong place: the scale or the start of the sampling is wrong.</string>
+					<key>Seed</key>
+					<string>Every seed gives another operation: other rectangles, colours and pictures. The tool test-2d runs 1,000 seeds of each on the host model.</string>
+				</dict>
+				<dict>
+					<key>Title</key>
+					<string>Source formats</string>
+					<key>Checks</key>
+					<string>Copies from pictures in four pixel formats, pixel for pixel</string>
+					<key>Step</key>
+					<string>C-07</string>
+					<key>Source</key>
+					<string>xenos_2d (step 2.5)</string>
+					<key>Name</key>
+					<string>formats2d</string>
+					<key>What</key>
+					<string>A picture stored in a plain (not tiled) layout in one of four formats, ARGB 8888, BGRA 8888, 565 or 1555, is copied into the target. The GPU must convert every format to the target's format.</string>
+					<key>Why</key>
+					<string>Programs hand the window system pictures in many formats. Converting them on the GPU saves the processor a pass over every pixel.</string>
+					<key>Failure</key>
+					<string>Wrong colours: the format was read with the wrong order or size of channels. Shifted rows: the row length of the plain layout is wrong. Every pixel must be exactly right.</string>
+					<key>Seed</key>
+					<string>Every seed gives another operation: other rectangles, colours and pictures. The tool test-2d runs 1,000 seeds of each on the host model.</string>
 				</dict>
 			</array>
 		</dict>

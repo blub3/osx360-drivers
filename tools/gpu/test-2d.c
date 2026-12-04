@@ -508,18 +508,28 @@ static void probeTests(void) {
   }
 }
 
-/* The catalog tests copy and scroll: build, address check, model, verification; wrong pictures are rejected. */
+/* The catalog tests copy and scroll, and (C-07) the compositor group: build, address check, model, verification; wrong
+   pictures are rejected. */
+static unsigned gCompositor, gCompositorEither, gCompositorSame;
 static void catalogTests(uint32_t seeds) {
+  static const struct {
+    uint32_t (*build)(const XenosTestMemory *, uint32_t, XenosCmd *);
+    int (*verify)(const XenosTestMemory *, uint32_t, XenosTestReport *);
+  } tests[] = { { xenos_build_Copy2D, xenos_verify_Copy2D }, { xenos_build_Scroll2D, xenos_verify_Scroll2D },
+                { xenos_build_Fill2D, xenos_verify_Fill2D }, { xenos_build_BlendFill2D, xenos_verify_BlendFill2D },
+                { xenos_build_BlendCopy2D, xenos_verify_BlendCopy2D }, { xenos_build_Fade2D, xenos_verify_Fade2D },
+                { xenos_build_Stretch2D, xenos_verify_Stretch2D }, { xenos_build_Formats2D, xenos_verify_Formats2D } };
   static uint32_t memory[XENOS_TEST_MEMORY / 4], saved[XENOS_TEST_MEMORY / 4];
   static Model model;
   static uint32_t (*edram)[kTilePixels];
   static XenosTestReport r;
   if (edram == NULL) edram = malloc(XENOS_EDRAM_TILES * sizeof *edram);
-  for (int scroll = 0; scroll < 2; scroll++)
-    for (uint32_t seed = 0; seed < seeds; seed++) {
+  for (int which = 0; which < (int)(sizeof tests / sizeof tests[0]); which++)
+    for (uint32_t seed = 0; seed < (which < 2 ? seeds : 1000); seed++) {   /* C-07: 1,000 seeds a test */
+      const int scroll = which == 1;
       XenosTestMemory m = { kGpu, memory };
-      uint32_t (*build)(const XenosTestMemory *, uint32_t, XenosCmd *) = scroll ? xenos_build_Scroll2D : xenos_build_Copy2D;
-      int (*verify)(const XenosTestMemory *, uint32_t, XenosTestReport *) = scroll ? xenos_verify_Scroll2D : xenos_verify_Copy2D;
+      uint32_t (*build)(const XenosTestMemory *, uint32_t, XenosCmd *) = tests[which].build;
+      int (*verify)(const XenosTestMemory *, uint32_t, XenosTestReport *) = tests[which].verify;
       XenosCmd cmd;
       memset(memory, 0xA5, sizeof memory);
       xenos_cmd_init(&cmd, memory + XENOS_TEST_COMMANDS / 4, XENOS_TEST_COMMAND_WORDS);
@@ -530,7 +540,9 @@ static void catalogTests(uint32_t seeds) {
       expect(count != 0 && xenosCheckCommands(memory + XENOS_TEST_COMMANDS / 4, count, &context, &check) == kXenosCheckOK, "catalog batch", scroll, seed);
       /* Before the GPU ran: the destination unchanged must not pass. */
       memcpy(saved, memory, sizeof memory);
-      expect(!verify(&m, seed, &r), "the picture without the copy passes", scroll, seed);
+      /* (the compositor group: an operation may leave the picture within its tolerance, a fill of alpha 0 for one: counted) */
+      if (which < 2) expect(!verify(&m, seed, &r), "the picture without the copy passes", scroll, seed);
+      else if (verify(&m, seed, &r)) gCompositorSame++;
       memset(&model, 0, sizeof model);
       model.memory = memory;
       model.gpu = kGpu;
@@ -539,10 +551,16 @@ static void catalogTests(uint32_t seeds) {
       runModel(&model, memory + XENOS_TEST_COMMANDS / 4, count);
       expect(model.error == NULL && verify(&m, seed, &r), model.error ? model.error : "the model's picture is rejected", scroll, seed);
       for (int area = 0; area < (scroll ? 1 : 2); area++) {
+        /* one step of red off (more than a tolerance for the compositor group: 16) */
+        const uint32_t flip = which < 2 ? 0x00010000u : 0x00100000u;
         uint32_t at = (area ? 0x5000 : XENOS_TEST_READBACK) / 4 + xenos_tile_word((seed * 7) % 32, (seed * 11) % 32);
-        memory[at] ^= 0x00010000u;
+        memory[at] ^= flip;
         expect(!verify(&m, seed, &r), "a wrong pixel passes", area, seed);
-        memory[at] ^= 0x00010000u;
+        memory[at] ^= flip;
+      }
+      if (which >= 2) {
+        for (uint32_t i = 0; i < XENOS_TEST_PIXELS; i++) gCompositorEither += r.mask[i] == XENOS_PIXEL_EITHER;
+        gCompositor++;
       }
       expect(verify(&m, seed, &r), "restored", scroll, seed);
     }
@@ -709,6 +727,9 @@ int main(int argc, char **argv) {
   filterTests(seeds / 2 ? seeds / 2 : 1);
   probeTests();
   catalogTests(200);
+  printf("compositor group (C-07): %u runs, %u pixels within the tolerance but not equal, %u operations that change nothing beyond it\n",
+         gCompositor, gCompositorEither, gCompositorSame);
+  expect(gCompositor == 6000 && gCompositorSame * 20 < gCompositor, "the compositor group ran, and mostly changes its picture", gCompositor, gCompositorSame);
   if (argc <= 2) bigTests();
   printf("test-2d: %s (%u checks, %u failures)\n", gFailures ? "FAIL" : "PASS", gChecks, gFailures);
   return gFailures != 0;

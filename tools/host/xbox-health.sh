@@ -30,7 +30,9 @@ if [ $suite = 1 ]; then
   grep -q ', 0 allocations,' "$out" || fail "GPU heap not empty"
   $S -n xbox 'cd; ./xenos-test run all' > "$out.run-all" 2>&1
   tail -1 "$out.run-all" >> "$out"
-  grep -Fxq 'run: 31 runs, 0 failed, fence went backwards 0 times' "$out.run-all" || fail "GPU regression suite"
+  # 31 runs: the installed xenos-test; 37: a xenos-test with C-07's Compositor group. Each exactly.
+  grep -Fxq -e 'run: 31 runs, 0 failed, fence went backwards 0 times' -e 'run: 37 runs, 0 failed, fence went backwards 0 times' \
+    "$out.run-all" || fail "GPU regression suite"
 fi
 probe=$(mktemp) || fail "temp file"
 dd if=/dev/urandom of="$probe" bs=1M count=8 status=none

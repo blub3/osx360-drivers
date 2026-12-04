@@ -341,6 +341,13 @@ const XenosTest xenos_tests[] = {
   { "indexedquad", "Composition", "Indexed quad", "gpu-indexed-quad", xenos_build_Indexed, xenos_verify_Indexed },
   { "copy", "2D", "Copy", "gpu-fb-blit-surface", xenos_build_Copy2D, xenos_verify_Copy2D },
   { "scroll", "2D", "Overlapping copy (scroll)", "gpu-window-batched-overlap", xenos_build_Scroll2D, xenos_verify_Scroll2D },
+  /* C-07 (2026-12-04): the compositor's operation classes, against libxenos' CPU reference with D-01's tolerances */
+  { "fill2d", "Compositor", "Fill", "xenos_2d (step 2.5)", xenos_build_Fill2D, xenos_verify_Fill2D },
+  { "blendfill2d", "Compositor", "Blended fill", "xenos_2d (step 2.5)", xenos_build_BlendFill2D, xenos_verify_BlendFill2D },
+  { "blendcopy2d", "Compositor", "Blended copy", "xenos_2d (step 2.5)", xenos_build_BlendCopy2D, xenos_verify_BlendCopy2D },
+  { "fade2d", "Compositor", "Faded copy", "xenos_2d (step 4.3)", xenos_build_Fade2D, xenos_verify_Fade2D },
+  { "stretch2d", "Compositor", "Stretched copy", "xenos_2d C2 (step 4.3)", xenos_build_Stretch2D, xenos_verify_Stretch2D },
+  { "formats2d", "Compositor", "Source formats", "xenos_2d (step 2.5)", xenos_build_Formats2D, xenos_verify_Formats2D },
 };
 const uint32_t xenos_test_count = sizeof(xenos_tests) / sizeof(xenos_tests[0]);
 

@@ -111,7 +111,7 @@ The tasks of `docs/GPU-DRIVER-ROADMAP.md`. Update a row exactly as the rows abov
 | C-04 Waits by interrupt (only if E-04 succeeds) | open | | | |
 | C-05 Boot integration | open | | | |
 | C-06 Endurance: six threads and memory pressure | open | | | |
-| C-07 Test bench groups | open | | | |
+| C-07 Test bench groups | in progress: Compositor group built, its six tests PASSED on the Xbox over 1,000 seeds each (c07-1); waiting entries name B-09 and G-02; Screen, Speed, Endurance open; pictures wait for the owner's look | Claude | this commit | c07-1 in the log |
 | C-08 Milestone 8: level 2 acceptance and merge | open | | | |
 | G-01 Interface spike: what an application context needs from the GLD | in progress: reading part done (run G1 PASS); decision proposed (interception first), the owner's to confirm | Claude | this commit | 33 slots, 14 called by gl-check, gl-cube and Flurry; table in `gpu-tiger-gl-stack.md` |
 | G-02 Application surfaces | open | | | |
@@ -132,6 +132,31 @@ The tasks of `docs/GPU-DRIVER-ROADMAP.md`. Update a row exactly as the rows abov
 
 Newest first.
 
+- 2026-12-04, Claude. **C-07 test bench groups, first part: the "Compositor" group and the waiting entries. c07-1 PASSED on the Xbox: each of the six tests over 1,000 seeds, 0 failed.** The app's pictures still wait for your look (the roadmap's validation). The owner's order for this sitting puts C-07 third. The Compositor group, which needs no other task, is built. The Screen, Speed and Endurance groups wait: Screen needs B-01's next forms, and Speed and Endurance need the benchmark history.
+  - **libxenos (`xenos_2d_catalog.c`):** six seeded tests, one per 2D operation class the compositor uses: `fill2d`, `blendfill2d`, `blendcopy2d`, `fade2d`, `stretch2d` and `formats2d`. Each draws one random operation of its class from `xenos_2d_random_op` into the 32 × 32 bench target. It compares every pixel with the CPU reference, using D-01's tolerances: fills and the formats exact, blended 1, faded 2, filtered 8. It also checks that the source is unchanged.
+    - The faded test switches `xenos_2d_allow_fade` on only for its own build and puts it back afterwards.
+    - Stretched copies sample on a 1/32-texel grid, so no pixel centre lands on a texel edge.
+    - **Decision (mine, from the owner's c2c choice):** stretched copies only enlarge or copy 1:1 (1/4 to 1 texel a pixel). The compositor refuses shrinking stretched copies, so the bench does not test them.
+    - The formats test reads a plain (linear) source in ARGB 8888, BGRA 8888, 565 or 1555.
+  - **XenosTestBench:**
+    - `Tests.plist` gains the "Compositor" group, whose six entries have explanations, failures and seeds.
+    - The three entries without a run function name the task they wait for (`WaitsForTask`, `WaitsFor`): "Double-buffered flips" and "Triple-buffer queue" wait for B-09, and "Shared drawable" for G-02 (memory shared between clients). `XTBController.m` shows these as "waits for B-09" in the status column and the picture, with a "Waiting for …" section.
+    - The app builds on the G5 without warnings.
+  - **Tests:** `test-2d` on the host PASS: 26,259,367 checks. The compositor group's 6,000 runs (1,000 seeds per class, the roadmap's acceptance count): 251 pixels within the tolerance but not equal, and 22 operations that change nothing beyond it. Each class's command words were flipped once (0x00100000) to show that the check fails without the operation. On the G5 (big-endian): `test-2d` PASS, 25,439,520 checks, 290 pixels within the tolerance.
+  - **`xbox-health.sh`:** the GPU suite line now accepts 31 runs (the installed `xenos-test`) or 37 runs (a `xenos-test` with the Compositor group), each exactly. Nothing else in the check changed.
+  - **c07-1 on the Xbox, criteria fixed now.** These are the proven kinds of 2D commands: `xenos-test 2d` WHICH 1 to 13 and the c2c stretched copies. They run through a new `xenos-test` copied to `~/c07` (md5 `9f335787b43aa2355abb38e71d01827a`, built on the G5 from this tree). The installed `~/xenos-test` is not touched.
+    1. Before: `xenos-test status` reports running, and the health check PASSES.
+    2. Each of the six tests runs with 10 seeds first, then 1,000 seeds (seeds 0 to 999): every run reports `run: N runs, 0 failed, fence went backwards 0 times`. The script stops at the first run that does not report this.
+    3. `~/c07/xenos-test run all` reports 37 runs, 0 failed.
+    4. After: `xenos-test status` reports running, and `BUILD=b04 tools/host/b01-run.sh health` PASSES (SSH, WindowServer, Finder, Dock, network, audio and the GPU suite).
+    5. On a stall or a failure: no further GPU work; the last evidence goes to the top of "Waiting for the owner".
+  - **c07-1 result (15:04 to 15:07, b04 of the boot of about 11:12, `~/c07/xenos-test` `9f335787…`): PASSED, all five criteria.**
+    1. Before: GPU running; health PASS at 15:04.
+    2. All six tests reported `run: 10 runs, 0 failed, fence went backwards 0 times`, then `run: 1000 runs, 0 failed, …`. Each run compared all 1,024 pixels; every line read "0 mismatches" (beyond the tolerance). 263 to 341 command words a run; 0.3 to 10.7 ms. The 1,000 seeds of a test took about 20 s.
+    3. `run all`: 37 runs, 0 failed, fence went backwards 0 times.
+    4. After: GPU running, fence 19958; health PASS at 15:07 (installed `xenos-test`, 31 runs).
+    5. No stall, no failure.
+  - **Not yet:** the bench app shows the six pictures, but nobody has looked at them; that waits for your look (the roadmap's validation). The app was built on the G5 (`~/osx360-build/c07`) and not installed on the Xbox. The Screen, Speed and Endurance groups are still open.
 - 2026-12-04, Claude. **G-05 trilinear filtering (work-ahead: built, host-tested against the GPU model only, waits for G-01's decision and hardware; not "done").** GL's *_MIPMAP_LINEAR between two levels (GL 2.0 3.8.8: d1 = floor(base + lambda), d2 = d1 + 1, (1 - frac(lambda)) tau1 + frac(lambda) tau2) is no longer refused: while w is 1, lambda and so the fraction are constant over a triangle, so the two levels go to texture constants 0 and 1 and G-04's shader blends them with the triangle's fraction (pixel shader constant 1) before the environment. Still no GPU mip chain and no GPU LOD arithmetic.
   - **xenos_texture:** `XenosTextureChoice` gains `level2` and `fraction` (0: one level); XT_TRILINEAR is no longer given.
   - **xenos_fragment:** a key field `trilinear`; the shaders with a second fetch (slot 1 into r3) and two ALU instructions (r3 - r2, then r2 + f (r3 - r2)); same registers, same program control word. The load is split into the shaders and the constants (`xenos_fragment_load_shaders`, `xenos_fragment_constants`; `xenos_fragment_load` does both, the words as before), so G-03 changes only the constants where only the environment colour or the fraction differs (after a wait for idle, as for a switch). **And a correction to G-04:** its load now sets the EDRAM mode again after INVALIDATE_STATE, as every shader load proven on the hardware does (the vertex-colour shaders, the 2D path); G-03 loads it in the middle of a band, where that was missing. [The model does not model INVALIDATE_STATE; found by reading, not by a test.]

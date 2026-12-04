@@ -441,7 +441,10 @@ static NSString *shortMD5(NSString *md5) {
               to:story];
     [self append:[NSString stringWithFormat:@"%@\n\n", [item objectForKey:@"Checks"]]
             font:[NSFont systemFontOfSize:11] to:story];
-    if (![self isRunnable:item]) {
+    if (![self isRunnable:item] && [item objectForKey:@"WaitsFor"] != nil) {          /* C-07: the task it waits for */
+      [self section:[NSString stringWithFormat:@"Waiting for %@", [item objectForKey:@"WaitsForTask"]]
+               text:[item objectForKey:@"WaitsFor"] to:story];
+    } else if (![self isRunnable:item]) {
       [self section:@"Not yet runnable"
                text:[NSString stringWithFormat:@"This test is one of ChatGPT's earlier GPU milestones. It moves into "
                                                @"the bench in plan step %@.", [item objectForKey:@"Step"]] to:story];
@@ -1075,6 +1078,9 @@ static NSString *shortMD5(NSString *md5) {
   if (title) {
     return [item objectForKey:@"Title"];
   }
+  if (![self isRunnable:item] && [item objectForKey:@"WaitsForTask"] != nil) {
+    return [NSString stringWithFormat:@"waits for %@", [item objectForKey:@"WaitsForTask"]];
+  }
   if (![self isRunnable:item]) {
     return [NSString stringWithFormat:@"step %@", [item objectForKey:@"Step"]];
   }
@@ -1123,7 +1129,9 @@ static NSString *shortMD5(NSString *md5) {
     } else {
       [self clearPictures];
       if (item != nil && ![self isGroup:item] && ![self isRunnable:item]) {
-        [pictureView clearWithText:[NSString stringWithFormat:@"arrives in step %@", [item objectForKey:@"Step"]]];
+        [pictureView clearWithText:[item objectForKey:@"WaitsForTask"] != nil
+                                       ? [NSString stringWithFormat:@"waits for %@", [item objectForKey:@"WaitsForTask"]]
+                                       : [NSString stringWithFormat:@"arrives in step %@", [item objectForKey:@"Step"]]];
       }
     }
   }
