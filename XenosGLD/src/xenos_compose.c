@@ -115,6 +115,7 @@ static XenosComposeReason decide(XenosCompose *c, uint32_t slot, const XenosGLDV
   int blended, textured, mode = XC_REPLACE, oneToOne = 1, shifted = 0;
   uint32_t color[4], k;
   double scaledDs = 0, scaledDt = 0, scaledSl = 0, scaledTt = 0;   /* C2: the mapping of a stretched copy */
+  int wrapsInside = 0;                   /* B-04: a wrap mode other than CLAMP_TO_EDGE, taken if every sample stays inside */
   double offset = 0;                       /* the largest distance of a corner or texture coordinate from a whole number */
   if (slot != XC_SLOT_QUADS && slot != XC_SLOT_POLYGON && slot != XC_SLOT_POINTERS) return XC_SLOT;
   if (count != 4) return XC_VERTICES;
@@ -197,9 +198,16 @@ static XenosComposeReason decide(XenosCompose *c, uint32_t slot, const XenosGLDV
          the edge; the mapping from the corners as GL interpolates it (their float positions, not the rounded ones). */
       int l = 0, r = 0, tp = 0, bt = 0;
       double xl, xr, yt, yb;
-      if (layer.source == XC_SOURCE_ALPHA) return XC_TEXTURE_COORDINATES;
+      /* B-04 (2026-12-04, b03-5's window shadows): an ALPHA source is uploaded as (A, 0, 0, 0) texels, so its nearest stretched
+         copy is that of those texels; filtered it stays refused. */
+      if (layer.source == XC_SOURCE_ALPHA && t->minFilter != GL_NEAREST_) return XC_TEXTURE_COORDINATES;
       if (t->minFilter != t->magFilter || (t->minFilter != GL_NEAREST_ && t->minFilter != GL_LINEAR_)) return XC_TEXTURE_COORDINATES;
-      if (t->wrapS != GL_CLAMP_TO_EDGE_ || t->wrapT != GL_CLAMP_TO_EDGE_) return XC_TEXTURE_COORDINATES;
+      /* Other wrap modes than CLAMP_TO_EDGE (B-04): nearest only, and only where no visible sample leaves the texture (checked
+         below, once the visible part is known): there every wrap mode picks the same texel. */
+      if (t->wrapS != GL_CLAMP_TO_EDGE_ || t->wrapT != GL_CLAMP_TO_EDGE_) {
+        if (t->minFilter != GL_NEAREST_) return XC_TEXTURE_COORDINATES;
+        wrapsInside = 1;
+      }
       /* Alpha test with an opaque colour; filtered alpha is tested in GL unrounded (a sliver above 0 passes), so linear only
          where the texture's alpha is 1 everywhere */
       if (layer.alphaTest && (color[3] != 255 || (t->minFilter == GL_LINEAR_ && layer.source != XC_SOURCE_OPAQUE &&
@@ -257,6 +265,15 @@ static XenosComposeReason decide(XenosCompose *c, uint32_t slot, const XenosGLDV
     /* C2: the texels the samples of the visible part can reach (one more on each side for linear filtering); clamping inside
        them is the texture's clamping, since they reach its edge wherever a sample could go beyond it */
     const double sa0 = scaledSl + x0 * scaledDs, sa1 = scaledSl + x1 * scaledDs, ta0 = scaledTt + y0 * scaledDt, ta1 = scaledTt + y1 * scaledDt;
+    if (wrapsInside) {
+      /* GL's samples at the first and last visible pixel centres, at least 1/1024 texel inside the texture (b04s: the GPU picks
+         GL's texel at that distance from an edge); the GPU clamps to the edge, GL's mode then has nothing to wrap */
+      const double u0 = scaledSl + (x0 + 0.5) * scaledDs, u1 = scaledSl + (x1 - 0.5) * scaledDs;
+      const double v0 = scaledTt + (y0 + 0.5) * scaledDt, v1 = scaledTt + (y1 - 0.5) * scaledDt, in = 1.0 / 1024;
+      if ((t->wrapS != GL_CLAMP_TO_EDGE_ && (fmin(u0, u1) < in || fmax(u0, u1) > t->width - in)) ||
+          (t->wrapT != GL_CLAMP_TO_EDGE_ && (fmin(v0, v1) < in || fmax(v0, v1) > t->height - in)))
+        return XC_TEXTURE_COORDINATES;
+    }
     int32_t ix0 = (int32_t)floor(fmin(sa0, sa1)) - 1, ix1 = (int32_t)floor(fmax(sa0, sa1)) + 2;
     int32_t iy0 = (int32_t)floor(fmin(ta0, ta1)) - 1, iy1 = (int32_t)floor(fmax(ta0, ta1)) + 2;
     if (ix0 < 0) ix0 = 0;

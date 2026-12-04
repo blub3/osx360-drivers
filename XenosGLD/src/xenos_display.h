@@ -78,6 +78,10 @@ typedef struct {
   uint32_t direct, directUploads, directDetaches;   /* XD_DIRECT: drawn by the GPU, CPU pictures uploaded, surface given up */
   uint32_t directGpuOnly, staleRefused, staleLater, surfaceReads, surfaceReadFailures, writeBacks, writeBackFailures;   /* directLazy */
   uint32_t differences[XD_LIMITS][XD_DIFFERENCES];
+  /* the last comparison's wrong pixels (b04t, for diagnosis: b05-1 (b) had 75 not explained): their box (x0, y0, x1, y1,
+     rows from the top), and the first: x, y, GPU's and CPU's pixel, its limit and how many layers cover it */
+  int32_t wrongBox[4];
+  uint32_t wrongFirst[6];
 } XenosDisplayCounts;
 
 typedef struct {

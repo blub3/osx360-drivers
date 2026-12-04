@@ -722,12 +722,14 @@ static void collect(uint32_t slot, const uint32_t *args) {
 #endif
       xenos_display_draw(&display, slot, v, 4, &s, object ? &t : NULL);
 #ifdef XENOS_GLD_WINDOWSERVER
-      /* ", stretched": the drawing became a stretched layer (C2; c2c and c2d count them) */
-      SAY("display: drawing slot %u (%.3f,%.3f) (%.3f,%.3f) (%.3f,%.3f) (%.3f,%.3f) w %.3f colour %.3f %.3f %.3f %.3f st %.2f,%.2f target %u env %08x %08x %08x blend %u %x %x scissor %u %u,%u,%u,%u texture %u %ux%u row %u format %x %x: %s%s%s\n",
+      /* ", stretched": the drawing became a stretched layer (C2; c2c and c2d count them); wrap and filter since B-04's shadows
+         (b03-5's log could not say which wrap modes its refused stretched pieces had) */
+      SAY("display: drawing slot %u (%.3f,%.3f) (%.3f,%.3f) (%.3f,%.3f) (%.3f,%.3f) w %.3f colour %.3f %.3f %.3f %.3f st %.2f,%.2f target %u env %08x %08x %08x blend %u %x %x scissor %u %u,%u,%u,%u texture %u %ux%u row %u format %x %x wrap %x %x filter %x %x: %s%s%s\n",
           (unsigned)slot, v[0].x, v[0].y, v[1].x, v[1].y, v[2].x, v[2].y, v[3].x, v[3].y, v[0].w, v[0].color[0], v[0].color[1], v[0].color[2], v[0].color[3], v[0].s, v[0].t,
           (unsigned)s.targets[0], (unsigned)s.env[0], (unsigned)s.env[2], (unsigned)s.env[4], (unsigned)s.blendOn, (unsigned)s.srcRGB, (unsigned)s.dstRGB, (unsigned)s.scissorOn,
           (unsigned)s.scissorX, (unsigned)s.scissorY, (unsigned)s.scissorW, (unsigned)s.scissorH, object ? (unsigned)t.name : 0, object ? (unsigned)t.width : 0, object ? (unsigned)t.height : 0,
           object ? (unsigned)t.row : 0, object ? (unsigned)t.format : 0, object ? (unsigned)t.type : 0,
+          object ? (unsigned)t.wrapS : 0, object ? (unsigned)t.wrapT : 0, object ? (unsigned)t.minFilter : 0, object ? (unsigned)t.magFilter : 0,
           display.pendingDrawings != pendingHad ? "picture layer for " : "",
           xenos_compose_name(display.pendingDrawings != pendingHad ? display.lastPendingReason : display.compose.reason),
           display.compose.reason == XC_OK && display.compose.count > had && display.compose.layer[display.compose.count - 1].scaled ? ", stretched" : "");
@@ -786,6 +788,13 @@ static void shown(void) {
   if (why == XD_WHY_CHECK || (what == XD_SHOWN_GPU && display.mode != XD_DIRECT))
     SAY("display: comparison %u: %u pixels, %u wrong, %u outside\n", (unsigned)display.counts.taken,
         (unsigned)(display.counts.compared - compared), (unsigned)(display.counts.wrongPixels - wrong), (unsigned)(display.counts.outside - outside));
+  if ((why == XD_WHY_CHECK || (what == XD_SHOWN_GPU && display.mode != XD_DIRECT)) && display.counts.wrongPixels != wrong) {
+    const int32_t *b = display.counts.wrongBox;
+    const uint32_t *f = display.counts.wrongFirst;
+    SAY("display: comparison %u: wrong within x %d..%d, y %d..%d (from the top); the first (%u,%u): GPU 0x%08x CPU 0x%08x, limit %u, under %u layers\n",
+        (unsigned)display.counts.taken, (int)b[0], (int)b[2], (int)b[1], (int)b[3], (unsigned)f[0], (unsigned)f[1], (unsigned)f[2], (unsigned)f[3],
+        (unsigned)f[4], (unsigned)f[5]);
+  }
 #endif
   if (display.mode == XD_DIRECT) directCheck();
   snprintf(where, sizeof where, "%lx,%u,%u,%lx,%u,%u", (unsigned long)picture, (unsigned)display.width, (unsigned)display.height, (unsigned long)display.picture, (unsigned)what, (unsigned)why);

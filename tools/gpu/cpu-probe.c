@@ -14,6 +14,13 @@
  *                      opaque colour; at the end the number of stretched layers drawn
  *   CPU_PROBE_STRETCH=linear (c3c): the same, linear filtered (the textures are premultiplied, so an alpha-tested blended
  *                      one may go to the GPU's filter shader, which the pretend build uses only with XENOS_SHADER_FILTER=1)
+ *   CPU_PROBE_SHADOW (b04t, B-04's shadows and wraps): about half the layers after the first become magnified nearest copies
+ *                      as WindowServer draws its window shadows and frame pieces: half of them shadows (a 75 x 87 GL_ALPHA
+ *                      texture, MODULATE with opaque black, alpha test GREATER 0, blend ONE, ONE_MINUS_SRC_ALPHA), half
+ *                      copies of the RGBA textures; wrap GL_CLAMP on all copies and half the shadows (CLAMP_TO_EDGE on the
+ *                      rest); 3 in 4 with every sample inside the texture (taken since B-04), 1 in 4 starting up to 3 texels
+ *                      before it (a GL_CLAMP one then refused); at the end the counts. Wraps are put back to CLAMP_TO_EDGE after
+ *                      each such layer (the texture objects are shared with the other layers and units).
  *   cpu-probe selftest                the per-pixel limit rule on fixed layers (no GL)
  *   cpu-probe refuse KIND             r3d: KIND decal, pixels, program (a fragment program bound and on): the update is given
  *                                     up, the next attach refused
@@ -41,6 +48,10 @@ static uint32_t screen[MAX_SW * MAX_SH], ref[MAX_W * MAX_H], own[MAX_W * MAX_H],
 static uint32_t random32;
 static unsigned beyondRGB, worstRGB;       /* the same counted on red, green and blue only (the screen has no use for alpha) */
 static GLuint texture[2][TEXTURES];
+enum { SHADOW_W = 75, SHADOW_H = 87 };      /* b03-5's shadow texture */
+static GLuint shadowTexture[2];
+static uint8_t shadowImage[SHADOW_W * SHADOW_H];
+static unsigned shadowLayers, clampLayers, outsideLayers;
 static uint32_t *image[TEXTURES];
 static const int sizes[TEXTURES][3] = {{120, 90, 120}, {64, 64, 64}, {100, 50, 128}};
 static unsigned errors;
@@ -77,6 +88,14 @@ static void setup(CGLContextObj c, int which) {
     check("texture", which);
   }
   glPixelStorei(GL_UNPACK_CLIENT_STORAGE_APPLE, 0);
+  if (getenv("CPU_PROBE_SHADOW")) {       /* the shadow texture (b04t): GL_ALPHA, bytes, rows of 75 */
+    glGenTextures(1, &shadowTexture[which]);
+    glBindTexture(GL_TEXTURE_RECTANGLE_EXT, shadowTexture[which]);
+    glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
+    glTexImage2D(GL_TEXTURE_RECTANGLE_EXT, 0, GL_ALPHA, SHADOW_W, SHADOW_H, 0, GL_ALPHA, GL_UNSIGNED_BYTE, shadowImage);
+    glPixelStorei(GL_UNPACK_ALIGNMENT, 4);
+    check("shadow texture", which);
+  }
 }
 
 typedef struct {
@@ -88,6 +107,8 @@ typedef struct {
   int noUnit2;                         /* diagnosis only: the three-unit set without its third unit */
   float nudge;                         /* diagnosis only: added to unit 1's coordinates */
   int clamp;                           /* CPU_PROBE_STRETCH: wrap CLAMP_TO_EDGE set on unit 0 */
+  int shadow;                          /* CPU_PROBE_SHADOW: unit 0 the shadow texture */
+  GLenum wrap;                         /* CPU_PROBE_SHADOW: this wrap on unit 0 (both directions), put back after the layer */
 } Layer;
 static unsigned stretchedLayers, stretchedUpdates;
 
@@ -97,10 +118,10 @@ static void setA(GLint alphaSource) {
   env(GL_SOURCE0_RGB, GL_PREVIOUS); env(GL_SOURCE0_ALPHA, GL_PREVIOUS); env(GL_SOURCE1_RGB, GL_TEXTURE); env(GL_SOURCE1_ALPHA, alphaSource);
   env(GL_OPERAND0_RGB, GL_SRC_COLOR); env(GL_OPERAND0_ALPHA, GL_SRC_ALPHA); env(GL_OPERAND1_RGB, GL_SRC_COLOR); env(GL_OPERAND1_ALPHA, GL_SRC_ALPHA);
 }
-static void bindUnit(GLenum unit, int which, int t, int linear, int clamp) {
+static void bindUnit(GLenum unit, GLuint name, int linear, int clamp) {
   glActiveTexture(unit);
   glEnable(GL_TEXTURE_RECTANGLE_EXT);
-  glBindTexture(GL_TEXTURE_RECTANGLE_EXT, texture[which][t]);
+  glBindTexture(GL_TEXTURE_RECTANGLE_EXT, name);
   glTexParameteri(GL_TEXTURE_RECTANGLE_EXT, GL_TEXTURE_MIN_FILTER, linear ? GL_LINEAR : GL_NEAREST);
   glTexParameteri(GL_TEXTURE_RECTANGLE_EXT, GL_TEXTURE_MAG_FILTER, linear ? GL_LINEAR : GL_NEAREST);
   if (clamp) {        /* the default of a rectangle texture, said explicitly (c2c) */
@@ -119,23 +140,27 @@ static void draw(const Layer *l, int which, const char *extra) {
   if (l->blend) { glEnable(GL_BLEND); glBlendFunc(l->src ? GL_SRC_ALPHA : GL_ONE, GL_ONE_MINUS_SRC_ALPHA); } else glDisable(GL_BLEND);
   if (l->alphaTest) { glEnable(GL_ALPHA_TEST); glAlphaFunc(GL_GREATER, l->ref / 255.0f); } else glDisable(GL_ALPHA_TEST);
   unitOff(GL_TEXTURE2); unitOff(GL_TEXTURE1); unitOff(GL_TEXTURE0);
-  if (l->kind != 0) bindUnit(GL_TEXTURE0, which, l->t, l->linear, l->clamp);
+  if (l->kind != 0) bindUnit(GL_TEXTURE0, l->shadow ? shadowTexture[which] : texture[which][l->t], l->linear, l->clamp);
+  if (l->kind != 0 && l->wrap) {
+    glTexParameteri(GL_TEXTURE_RECTANGLE_EXT, GL_TEXTURE_WRAP_S, (GLint)l->wrap);
+    glTexParameteri(GL_TEXTURE_RECTANGLE_EXT, GL_TEXTURE_WRAP_T, (GLint)l->wrap);
+  }
   if (l->kind == 1 || l->kind == 4) setA(GL_TEXTURE);
   if (l->kind == 2) { setA(GL_CONSTANT); glTexEnvfv(GL_TEXTURE_ENV, GL_TEXTURE_ENV_COLOR, k); }
   if (l->kind == 3) {
-    bindUnit(GL_TEXTURE1, which, l->t1, l->linear, 0);
+    bindUnit(GL_TEXTURE1, texture[which][l->t1], l->linear, 0);
     env(GL_TEXTURE_ENV_MODE, GL_COMBINE); env(GL_COMBINE_RGB, GL_MODULATE); env(GL_COMBINE_ALPHA, GL_MODULATE);
     env(GL_SOURCE0_RGB, GL_CONSTANT); env(GL_SOURCE0_ALPHA, GL_CONSTANT); env(GL_SOURCE1_RGB, GL_CONSTANT); env(GL_SOURCE1_ALPHA, GL_CONSTANT);
     env(GL_OPERAND0_RGB, GL_SRC_COLOR); env(GL_OPERAND0_ALPHA, GL_SRC_ALPHA); env(GL_OPERAND1_RGB, GL_SRC_ALPHA); env(GL_OPERAND1_ALPHA, GL_SRC_ALPHA);
     glTexEnvfv(GL_TEXTURE_ENV, GL_TEXTURE_ENV_COLOR, k);
   }
   if (l->kind == 4) {
-    bindUnit(GL_TEXTURE1, which, l->t1, l->linear, 0);
+    bindUnit(GL_TEXTURE1, texture[which][l->t1], l->linear, 0);
     env(GL_TEXTURE_ENV_MODE, GL_COMBINE); env(GL_COMBINE_RGB, GL_SUBTRACT); env(GL_COMBINE_ALPHA, GL_REPLACE);
     env(GL_SOURCE0_RGB, GL_TEXTURE); env(GL_SOURCE0_ALPHA, GL_PREVIOUS); env(GL_SOURCE1_RGB, GL_PREVIOUS); env(GL_SOURCE1_ALPHA, GL_PREVIOUS);
     env(GL_OPERAND0_RGB, GL_SRC_COLOR); env(GL_OPERAND0_ALPHA, GL_SRC_ALPHA); env(GL_OPERAND1_RGB, GL_SRC_COLOR); env(GL_OPERAND1_ALPHA, GL_SRC_ALPHA);
     if (!l->noUnit2) {
-    bindUnit(GL_TEXTURE2, which, l->t2, l->linear, 0);
+    bindUnit(GL_TEXTURE2, texture[which][l->t2], l->linear, 0);
     env(GL_TEXTURE_ENV_MODE, GL_COMBINE); env(GL_COMBINE_RGB, GL_MODULATE); env(GL_COMBINE_ALPHA, GL_MODULATE);
     env(GL_SOURCE0_RGB, GL_PREVIOUS); env(GL_SOURCE0_ALPHA, GL_PREVIOUS); env(GL_SOURCE1_RGB, GL_PRIMARY_COLOR); env(GL_SOURCE1_ALPHA, GL_PRIMARY_COLOR);
     env(GL_OPERAND0_RGB, GL_SRC_COLOR); env(GL_OPERAND0_ALPHA, GL_SRC_ALPHA); env(GL_OPERAND1_RGB, GL_SRC_COLOR); env(GL_OPERAND1_ALPHA, GL_SRC_ALPHA);
@@ -155,6 +180,12 @@ static void draw(const Layer *l, int which, const char *extra) {
   }
   glEnd();
   check("drawing", which);
+  if (l->kind != 0 && l->wrap) {          /* back to the rectangle texture's default (b04t) */
+    glActiveTexture(GL_TEXTURE0);
+    glTexParameteri(GL_TEXTURE_RECTANGLE_EXT, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+    glTexParameteri(GL_TEXTURE_RECTANGLE_EXT, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+    check("wrap back", which);
+  }
 }
 
 static void makeLayer(Layer *l, int w, int h, int first) {
@@ -296,6 +327,41 @@ static int update(CGLContextObj ours, CGLContextObj reference, unsigned n, const
     }
     stretchedUpdates += any;
   }
+  /* CPU_PROBE_SHADOW (b04t): shadows and GL_CLAMP copies (see the top). Magnified only (1/4 to 1 texel per pixel), the
+     layer made narrower or lower where its texels would not fit in the texture. */
+  for (k = 1; getenv("CPU_PROBE_SHADOW") && k < layers; k++) {
+    Layer *l = &list[k];
+    const float a = 0.25f * (float)(1 + pick(4)), b = 0.25f * (float)(1 + pick(4));
+    int tw, th;
+    unsigned colour;
+    if (pick(2)) continue;
+    l->shadow = pick(2) == 0;
+    l->scaled = 1; l->linear = 0; l->fraction = 0; l->smooth = 0; l->clamp = 0;
+    l->x = (float)(int)l->x; l->y = (float)(int)l->y; l->w = (float)(int)l->w; l->h = (float)(int)l->h;   /* on the grid */
+    if (l->w < 1) l->w = 1;
+    if (l->h < 1) l->h = 1;
+    l->wrap = !l->shadow || pick(2) ? GL_CLAMP : GL_CLAMP_TO_EDGE;
+    tw = l->shadow ? SHADOW_W : sizes[l->t][0]; th = l->shadow ? SHADOW_H : sizes[l->t][1];
+    if (l->w * a > (float)tw - 1) l->w = (float)(int)(((float)tw - 1) / a);
+    if (l->h * b > (float)th - 1) l->h = (float)(int)(((float)th - 1) / b);
+    l->sw = l->w * a; l->sh = l->h * b;
+    l->s = (float)pick((uint32_t)((float)tw - l->sw)); l->u = (float)pick((uint32_t)((float)th - l->sh));
+    if (pick(4) == 0) { l->s -= (float)(1 + pick(3)); outsideLayers++; }      /* samples before the texture's left edge */
+    if (pick(4) == 0) { l->s += l->sw; l->sw = -l->sw; }                     /* mirrored in x */
+    if (pick(6) == 0) { l->u += l->sh; l->sh = -l->sh; }                     /* or in y */
+    if (l->shadow) {
+      l->kind = 5; l->blend = 1; l->src = 0; l->alphaTest = 1; l->ref = 0;
+      for (j = 0; j < 4; j++) { l->c[j][0] = l->c[j][1] = l->c[j][2] = 0; l->c[j][3] = 255; }
+      shadowLayers++;
+    } else {
+      l->kind = pick(4) ? 1 : 5;
+      colour = pick(3) ? 255 : pick(256);
+      l->alphaTest = pick(4) == 0; l->ref = 0;
+      if (l->alphaTest) colour = 255;
+      for (j = 0; j < 4; j++) l->c[j][0] = l->c[j][1] = l->c[j][2] = l->c[j][3] = colour;
+    }
+    clampLayers += l->wrap == GL_CLAMP;
+  }
   if (getenv("CPU_PROBE_NUDGE")) for (k = 0; k < layers; k++) list[k].nudge = 0.25f;   /* diagnosis: unit 1 off the texel edges everywhere */
   /* for diagnosis: one feature after another turned off in the layers of the shown update (after all the random picks) */
   for (k = 1; off && k < layers; k++) {
@@ -314,9 +380,9 @@ static int update(CGLContextObj ours, CGLContextObj reference, unsigned n, const
   if (shown)    /* for diagnosis: the layers of one update */
     for (k = 0; k < layers; k++) {
       const Layer *l = &list[k];
-      printf("update %u layer %d: kind %d t %d t1 %d t2 %d at %.3f,%.3f %.3fx%.3f texels %.2f,%.2f %.2fx%.2f blend %d src %d linear %d scaled %d smooth %d alpha test %d ref %u scissor %d (%d,%d %dx%d) colour %u %u %u %u constant %u %u %u %u\n",
+      printf("update %u layer %d: kind %d t %d t1 %d t2 %d at %.3f,%.3f %.3fx%.3f texels %.2f,%.2f %.2fx%.2f blend %d src %d linear %d scaled %d smooth %d alpha test %d ref %u scissor %d (%d,%d %dx%d) colour %u %u %u %u constant %u %u %u %u shadow %d wrap 0x%x\n",
              n, k, l->kind, l->t, l->t1, l->t2, l->x, l->y, l->w, l->h, l->s, l->u, l->sw, l->sh, l->blend, l->src, l->linear, l->scaled, l->smooth, l->alphaTest, l->ref,
-             l->scissor, l->sx, l->sy, l->sxw, l->syh, l->c[0][0], l->c[0][1], l->c[0][2], l->c[0][3], l->k[0], l->k[1], l->k[2], l->k[3]);
+             l->scissor, l->sx, l->sy, l->sxw, l->syh, l->c[0][0], l->c[0][1], l->c[0][2], l->c[0][3], l->k[0], l->k[1], l->k[2], l->k[3], l->shadow, (unsigned)l->wrap);
     }
   if (refuseKind) { layers = 2; list[1].kind = 1; list[1].blend = 0; list[1].scaled = 0; list[1].linear = 0; }
   unsetenv("XENOS_STANDIN");
@@ -400,6 +466,12 @@ int main(int argc, char **argv) {
     image[i] = malloc((size_t)(sizes[i][2] * sizes[i][1] * 4));
     for (k = 0; k < sizes[i][2] * sizes[i][1]; k++) { const uint32_t a = pick(3) ? 255 : pick(256); image[i][k] = a << 24 | pick(a + 1) << 16 | pick(a + 1) << 8 | pick(a + 1); }
   }
+  /* the shadow texture: a border of 0 (discarded by the alpha test), inside a smooth ramp with now and then a hole of 0
+     (no random picks: the other modes keep their flow) */
+  for (k = 0; k < SHADOW_W * SHADOW_H; k++) {
+    const int sx = k % SHADOW_W, sy = k / SHADOW_W;
+    shadowImage[k] = sx < 2 || sy < 2 || sx >= SHADOW_W - 2 || sy >= SHADOW_H - 2 || (sx * 7 + sy * 13) % 29 == 0 ? 0 : (uint8_t)(1 + (sx * 3 + sy * 5) % 255);
+  }
   if (getenv("CPU_PROBE_LARGE")) { SW = MAX_SW; SH = MAX_SH; MAXW = MAX_W; MAXH = MAX_H; }
   for (k = 0; k < SW * SH; k++) screen[k] = 0xff000000u | pick(1u << 24);
   snprintf(text, sizeof text, "%lx,%u,%u,%u", (unsigned long)screen, (unsigned)(SW * 4), (unsigned)SW, (unsigned)SH);
@@ -426,6 +498,7 @@ int main(int argc, char **argv) {
     printf("%u updates, %lu pixels compared, %u beyond their limit, worst difference %u, GL errors %u\n", updates, compared, beyond, worst, errors);
     printf("red, green and blue only: %u beyond their limit, worst difference %u\n", beyondRGB, worstRGB);
     if (getenv("CPU_PROBE_STRETCH")) printf("stretched layers: %u in %u updates\n", stretchedLayers, stretchedUpdates);
+    if (getenv("CPU_PROBE_SHADOW")) printf("shadow mode: %u shadows, %u copies with GL_CLAMP, %u starting before the texture\n", shadowLayers, clampLayers, outsideLayers);
     printf("%s\n", beyond || errors ? "NOT AS EXPECTED" : "AS EXPECTED");
     CGLSetCurrentContext(NULL); CGLDestroyContext(ours); CGLDestroyContext(reference);
     return beyond || errors;

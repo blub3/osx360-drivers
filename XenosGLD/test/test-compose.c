@@ -93,6 +93,16 @@ static void makeDraw(Draw *d) {
   }
 }
 
+/* GL 2.0's wrap of a nearest texel index (section 3.8.8): REPEAT, MIRRORED_REPEAT, else clamped to the edge. */
+static int glWrap(int i, int size, uint32_t wrap) {
+  if (wrap == 0x2901) return ((i % size) + size) % size;
+  if (wrap == 0x8370) {
+    const int m = ((i % (2 * size)) + 2 * size) % (2 * size);
+    return m < size ? m : 2 * size - 1 - m;
+  }
+  return i < 0 ? 0 : i >= size ? size - 1 : i;
+}
+
 /* As GL: every pixel whose centre is inside the corners; texel by the interpolated coordinate. */
 static void glDraw(const Draw *d) {
   double minX = 1e9, maxX = -1e9, minY = 1e9, maxY = -1e9;
@@ -130,8 +140,8 @@ static void glDraw(const Draw *d) {
             m[0] += weight[q] * (c[q] >> 16 & 255) / 255.0; m[1] += weight[q] * (c[q] >> 8 & 255) / 255.0;
             m[2] += weight[q] * (c[q] & 255) / 255.0; m[3] += weight[q] * (opaque ? 255 : c[q] >> 24) / 255.0;
           }
-        } else {                         /* nearest, clamped to the edge */
-          const int si = (int)fmin(fmax(floor(s), 0), d->t.width - 1), ti = (int)fmin(fmax(floor(t), 0), d->t.height - 1);
+        } else {                         /* nearest: GL's wrap modes (GL_CLAMP and CLAMP_TO_EDGE alike for nearest) */
+          const int si = glWrap((int)floor(s), (int)d->t.width, d->t.wrapS), ti = glWrap((int)floor(t), (int)d->t.height, d->t.wrapT);
           const uint32_t texel = texels[ti * ROW + si];
           m[0] = (texel >> 16 & 255) / 255.0; m[1] = (texel >> 8 & 255) / 255.0; m[2] = (texel & 255) / 255.0;
           m[3] = (opaque ? 255 : texel >> 24) / 255.0;
@@ -169,7 +179,8 @@ static void layersDraw(const XenosCompose *c) {
       if (l->srcX + sw > TW || l->srcY + sh > TH) continue;
       for (uint32_t y = 0; y < sh; y++)
         for (uint32_t x = 0; x < sw; x++)
-          region[y * sw + x] = texels[(l->srcY + y) * ROW + l->srcX + x] | (l->source == XC_SOURCE_OPAQUE ? 0xff000000u : 0);
+          region[y * sw + x] = l->source == XC_SOURCE_ALPHA ? texels[(l->srcY + y) * ROW + l->srcX + x] & 0xff000000u
+                                                             : texels[(l->srcY + y) * ROW + l->srcX + x] | (l->source == XC_SOURCE_OPAQUE ? 0xff000000u : 0);
     }
     for (uint32_t y = l->top; y < l->bottom; y++)
       for (uint32_t x = l->left; x < l->right; x++) {
@@ -241,7 +252,7 @@ static void exact(void) {
    tiles are), with nearest filtering: accepted, and the opaque picture exactly GL's. Beyond 1/16, or with linear filtering
    beyond 0.02: refused. */
 static void nearWhole(void) {
-  unsigned n, accepted = 0, refusedFar = 0, refusedLinear = 0, acceptedLinearSmall = 0;
+  unsigned n, accepted = 0, refusedFar = 0, refusedLinear = 0, acceptedLinearSmall = 0, farStretched = 0;
   for (n = 0; n < 1500; n++) {
     XenosCompose c;
     Draw d;
@@ -276,7 +287,15 @@ static void nearWhole(void) {
     {
       const XenosComposeReason r = xenos_compose_draw(&c, d.slot, d.v, 4, &d.s, d.textured ? &d.t : NULL);
       if (r == XC_TEXTURE_SIZE) continue;                                     /* rare: the visible part left the texture */
-      if (far) { refusedFar += r != XC_OK; expect(r == XC_PIXELS || r == XC_TEXTURE_COORDINATES, "near-whole: 0.07 off refused", n, r); continue; }
+      /* 0.07 off: refused; or (B-04, nearest, textured) taken as the nearest stretched copy it is, then GL's picture exactly
+         (the test's wrap modes are 0, which only a sample outside the texture would have made matter) */
+      if (far && r == XC_OK && c.count == 0) continue;                         /* nothing of it visible */
+      if (far && r == XC_OK && d.textured && !linear && c.count == 1 && c.layer[0].scaled) farStretched++;
+      else if (far) {
+        refusedFar += r != XC_OK;
+        expect(r == XC_PIXELS || r == XC_TEXTURE_COORDINATES || r == XC_SHRINKING_STRETCH, "near-whole: 0.07 off refused", n, r);
+        continue;
+      }
       if (linear && d.textured) { refusedLinear += r != XC_OK; expect(r == XC_PIXELS, "near-whole: a linear copy 0.03 off refused", n, r); continue; }
       expect(r == XC_OK, "near-whole: up to 1/16 off accepted", n, r);
       if (r != XC_OK) continue;
@@ -297,7 +316,8 @@ static void nearWhole(void) {
     xenos_compose_begin(&c, W, H);
     { const XenosComposeReason r = xenos_compose_draw(&c, d.slot, d.v, 4, &d.s, &d.t); if (r != XC_TEXTURE_SIZE) { acceptedLinearSmall += r == XC_OK; expect(r == XC_OK, "near-whole: a linear copy 0.015 off accepted", n, r); } }
   }
-  expect(accepted > 800 && refusedFar > 200 && refusedLinear > 50 && acceptedLinearSmall > 30, "near-whole: too few of each", accepted, refusedFar);
+  expect(accepted > 800 && refusedFar > 150 && refusedLinear > 50 && acceptedLinearSmall > 30, "near-whole: too few of each", accepted, refusedFar);
+  printf("near-whole: %u accepted (%u of them 0.07 off, taken as nearest stretched copies), %u 0.07 off refused\n", accepted, farStretched, refusedFar);
 }
 
 /* C2: a stretched copy as the compositor draws menus and the magnified Dock: the rectangle's edges up to 1/16 off whole
@@ -452,6 +472,110 @@ static void stretched(unsigned updates, int filter, int shrink) {
   xenos_compose_shrink_nearest = 0;
 }
 
+/* B-04 (2026-12-04, b03-5's refusals "texture coordinates"): window shadows, nearest stretched copies of an ALPHA texture (black,
+   alpha-tested, premultiplied); and nearest stretched copies with REPEAT, MIRRORED_REPEAT or GL_CLAMP, taken only where no
+   visible sample leaves the texture. Judged against GL's picture with GL's wrap modes; none shrinks (c2c's rule stays). */
+static void b04Stretch(unsigned updates) {
+  static const uint32_t wraps[4] = {0x812f, 0x2901, 0x8370, 0x2900};
+  unsigned n, shadows = 0, wrapped = 0, outside = 0, hist[4] = {0, 0, 0, 0}, edges = 0, pixels = 0, exactOnes = 0;
+  for (n = 0; n < updates; n++) {
+    XenosCompose c;
+    Draw d[3];
+    unsigned count = 1 + rnd(3), i, worst = 0, limit = 0;
+    for (i = 0; i < ROW * TH; i++) { const uint32_t a = rnd(4) ? 255 : rnd(256); texels[i] = a << 24 | rnd(a + 1) << 16 | rnd(a + 1) << 8 | rnd(a + 1); }
+    for (i = 0; i < W * H; i++) gl[i] = mine[i] = rnd(1 << 24);
+    memset(edge, 0, sizeof edge);
+    xenos_compose_begin(&c, W, H);
+    for (i = 0; i < count; i++) {
+      const int shadow = rnd(2) == 0;
+      XenosComposeReason r;
+      uint32_t had = c.count;
+      do makeStretch(&d[i], 0); while (stretchShrinks(&d[i]));
+      if (shadow) {                      /* as b03-5's: ALPHA bytes, MODULATE with opaque black, alpha test > 0, premultiplied */
+        d[i].t.internal = d[i].t.format = 0x1906;
+        d[i].t.type = 0x1401;
+        memset(d[i].s.env, 0, sizeof d[i].s.env);
+        d[i].s.env[0] = 0x21000000;
+        d[i].s.alphaTest = 1;
+        d[i].s.alphaFunc = 0x204;
+        d[i].s.blendOn = 1;
+        d[i].s.srcRGB = d[i].s.srcA = 1;
+        for (int k = 0; k < 4; k++) for (int q = 0; q < 4; q++) d[i].v[k].color[q] = q == 3 ? 1.0f : 0.0f;
+      }
+      if (rnd(2)) { d[i].t.wrapS = wraps[rnd(4)]; d[i].t.wrapT = wraps[rnd(4)]; }
+      r = xenos_compose_draw(&c, d[i].slot, d[i].v, 4, &d[i].s, &d[i].t);
+      if (r == XC_TEXTURE_COORDINATES && (d[i].t.wrapS != 0x812f || d[i].t.wrapT != 0x812f)) { outside++; break; }
+      expect(r == XC_OK, xenos_compose_name(r), n, i);
+      if (r != XC_OK) break;
+      if (c.count > had) {
+        expect(c.layer[had].scaled == 1 && c.layer[had].linear == 0, "B-04: a nearest stretched layer", n, i);
+        expect((c.layer[had].source == XC_SOURCE_ALPHA) == shadow, "B-04: the shadow's ALPHA source", n, i);
+        shadows += shadow;
+        wrapped += d[i].t.wrapS != 0x812f || d[i].t.wrapT != 0x812f;
+      }
+      glDraw(&d[i]);
+    }
+    if (c.reason != XC_OK || i < count) continue;
+    layersDraw(&c);
+    for (i = 0; i < c.count; i++) limit += c.layer[i].fade && c.layer[i].mode != XC_REPLACE ? 2 : 1;
+    for (i = 0; i < W * H; i++) {
+      if (edge[i]) { edges++; continue; }
+      for (unsigned shift = 0; shift < 24; shift += 8) {
+        const unsigned delta = (unsigned)abs((int)(gl[i] >> shift & 255) - (int)(mine[i] >> shift & 255));
+        if (delta > worst) worst = delta;
+      }
+      pixels++;
+    }
+    hist[worst > 3 ? 3 : worst]++;
+    compared++;
+    expect(worst <= limit, "B-04: a shadow or wrapped stretched update beyond the limit", n, worst);
+    if (c.count == 1 && !c.layer[0].fade) { expect(worst == 0, "B-04: one unfaded nearest stretched layer not exact", n, worst); exactOnes++; }
+  }
+  expect(shadows > updates / 3 && wrapped > updates / 5 && outside > updates / 20 && exactOnes > updates / 10 && edges * 1000 < pixels,
+         "B-04: too few shadows or wrapped copies", shadows, wrapped);
+  {                                      /* MIRRORED_REPEAT in t, one texel a pixel, the last 5 rows beyond the texture: refused */
+    Draw d;
+    XenosCompose c;
+    XenosComposeReason r;
+    makeStretch(&d, 0);
+    d.s.scissorOn = 0;
+    d.s.alphaTest = 0;
+    d.t.internal = 0x8058;
+    d.t.wrapT = 0x8370;
+    for (int i = 0; i < 4; i++) {
+      d.v[i].x = i == 0 || i == 3 ? 2.0f : 32.0f; d.v[i].y = (float)H - (i < 2 ? 5.0f : 25.0f);
+      d.v[i].s = i == 0 || i == 3 ? 1.0f : 16.0f; d.v[i].t = i < 2 ? (float)TH - 15 : (float)TH + 5;
+      for (int k = 0; k < 4; k++) d.v[i].color[k] = 1;
+    }
+    xenos_compose_begin(&c, W, H);
+    r = xenos_compose_draw(&c, d.slot, d.v, 4, &d.s, &d.t);
+    expect(r == XC_TEXTURE_COORDINATES && c.count == 0, "B-04: wrap T MIRRORED with samples outside refused", r, 0);
+    for (int i = 2; i < 4; i++) d.v[i].t = (float)TH;                                /* 15 rows over 20: inside, taken */
+    xenos_compose_begin(&c, W, H);
+    r = xenos_compose_draw(&c, d.slot, d.v, 4, &d.s, &d.t);
+    expect(r == XC_OK && c.count == 1 && c.layer[0].scaled, "B-04: wrap T MIRRORED with every sample inside taken", r, 0);
+    /* REPEAT in s, one texel a pixel over the texture's width, shifted 0.6 texel: only the last column samples beyond it
+       (TW + 0.1: GL wraps it to texel 0) */
+    d.t.wrapT = 0x812f;
+    d.t.wrapS = 0x2901;
+    for (int i = 0; i < 4; i++) {
+      d.v[i].x = i == 0 || i == 3 ? 5.0f : 5.0f + TW;
+      d.v[i].s = i == 0 || i == 3 ? 0.6f : 0.6f + TW;
+      d.v[i].t = i < 2 ? 2.0f : 12.0f;
+    }
+    xenos_compose_begin(&c, W, H);
+    r = xenos_compose_draw(&c, d.slot, d.v, 4, &d.s, &d.t);
+    expect(r == XC_TEXTURE_COORDINATES && c.count == 0, "B-04: wrap S REPEAT with only the last column outside refused", r, 0);
+    for (int i = 0; i < 4; i++) d.v[i].s -= 0.2f;                                    /* the last column at TW - 0.1: taken */
+    xenos_compose_begin(&c, W, H);
+    r = xenos_compose_draw(&c, d.slot, d.v, 4, &d.s, &d.t);
+    expect(r == XC_OK && c.count == 1 && c.layer[0].scaled, "B-04: wrap S REPEAT with the last column inside taken", r, 0);
+  }
+  printf("stretched (B-04 shadows and wraps): %u ALPHA shadows, %u copies with other wrap modes taken, %u refused (a sample outside); "
+         "updates worst 0/1/2/3+: %u %u %u %u (%u single layers exact); %u edge samples left out of %u\n", shadows, wrapped, outside,
+         hist[0], hist[1], hist[2], hist[3], exactOnes, edges, pixels);
+}
+
 /* C3: with the filter, what is taken now and what still refused; and xenos_compose_texels_taken. */
 static void filterRefusals(void) {
   Draw d;
@@ -505,8 +629,9 @@ static void filterRefusals(void) {
 
 /* C2: what the stretched path must refuse, with its reason. */
 static void stretchRefusals(void) {
-  static const char *names[] = { "wrap REPEAT", "wrap T CLAMP", "min and mag differ", "a mipmap filter", "s changes along y",
-                                 "t changes along x", "linear filtering", "alpha test with fade", "an alpha texture", "s too steep", "shrinks in x", "shrinks in y" };
+  static const char *names[] = { "wrap REPEAT with a sample outside", "wrap T CLAMP filtered", "min and mag differ", "a mipmap filter",
+                                 "s changes along y", "t changes along x", "linear filtering", "alpha test with fade", "an alpha texture filtered",
+                                 "s too steep", "shrinks in x", "shrinks in y" };
   for (unsigned which = 0; which < sizeof names / sizeof names[0]; which++)
     for (unsigned n = 0; n < 40; n++) {
       Draw d;
@@ -524,8 +649,8 @@ static void stretchRefusals(void) {
       xenos_compose_begin(&c, W, H);
       expect(xenos_compose_draw(&c, d.slot, d.v, 4, &d.s, &d.t) == XC_OK && c.count == 1 && c.layer[0].scaled, "C2: the plain stretched copy", which, n);
       switch (which) {
-        case 0: d.t.wrapS = 0x2901; break;
-        case 1: d.t.wrapT = 0x2900; break;
+        case 0: d.t.wrapS = 0x2901; d.v[0].s = d.v[3].s = -0.5f; break;                  /* B-04: inside is taken */
+        case 1: d.t.wrapT = 0x2900; d.t.minFilter = d.t.magFilter = 0x2601; break;
         case 2: d.t.magFilter = d.t.minFilter == 0x2600 ? 0x2601 : 0x2600; break;
         case 3: d.t.minFilter = d.t.magFilter = 0x2703; break;
         case 4: d.v[2].s += 3; break;
@@ -534,6 +659,7 @@ static void stretchRefusals(void) {
         case 7: d.s.alphaTest = 1; d.s.alphaFunc = 0x204; for (int i = 0; i < 4; i++) for (int k = 0; k < 4; k++) d.v[i].color[k] = 0.6f; want = XC_ALPHA_TEST; break;
         case 8: d.s.alphaTest = 1; d.s.alphaFunc = 0x204; d.s.env[0] = 0x21000000; d.t.internal = d.t.format = 0x1906; d.t.type = 0x1401;
                 for (int i = 0; i < 4; i++) { d.v[i].color[0] = d.v[i].color[1] = d.v[i].color[2] = 0; }
+                d.t.minFilter = d.t.magFilter = 0x2601;                                    /* B-04: nearest is taken */
                 break;
         case 9: d.v[1].s = d.v[2].s = 3e6f; break;
         case 10: d.v[1].s = d.v[2].s = 31.1f; want = XC_SHRINKING_STRETCH; break;          /* 30.1 texels over 30 pixels */
@@ -779,8 +905,8 @@ static void b04Shift(void) {
     r = xenos_compose_draw(&c, d.slot, d.v, 4, &d.s, &d.t);
     if (nearBoundary) {
       nearEdge++;
-      if (alphaSource) expect(r == XC_TEXTURE_COORDINATES, "B-04 shift: a centre near a texel edge stays refused", n, r);
-      else expect(r == XC_OK && c.count == 1 && c.layer[0].scaled, "B-04 shift: near an edge it stays a stretched copy", n, r);
+      /* near an edge it stays a stretched copy; since b04Stretch also from an ALPHA source (before: refused) */
+      expect(r == XC_OK && c.count == 1 && c.layer[0].scaled, "B-04 shift: near an edge it stays a stretched copy", n, r);
       continue;
     }
     expect(r == XC_OK && c.count == 1 && !c.layer[0].scaled, "B-04 shift: a fractional 1:1 offset is a whole-texel copy", n, r);
@@ -860,6 +986,7 @@ int main(int argc, char **argv) {
   expect(compared * 2 > seeds, "too few updates compared", compared, seeds);
   b04Shift();                            /* last, so the tests above keep their random sequences */
   b04Fade();
+  b04Stretch(seeds);
   printf("test-compose: %s (%u updates compared, %u checks, %u failures)\n", failures ? "FAIL" : "PASS", compared, checks, failures);
   return failures != 0;
 }

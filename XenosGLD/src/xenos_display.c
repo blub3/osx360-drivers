@@ -323,6 +323,7 @@ void xenos_display_refuse(XenosDisplay *d, uint32_t slot) {
 
 static void compare(XenosDisplay *d) {
   uint32_t x, y, i, wrong = 0;
+  d->counts.wrongBox[0] = d->counts.wrongBox[1] = INT32_MAX; d->counts.wrongBox[2] = d->counts.wrongBox[3] = -1;
   for (y = 0; y < d->height; y++)
     for (x = 0; x < d->width; x++) {
       const uint32_t a = d->gpuPicture[y * d->width + x], b = d->picture[y * d->width + x];
@@ -350,7 +351,18 @@ static void compare(XenosDisplay *d) {
       }
       d->counts.compared++;
       d->counts.differences[limit > XD_LIMITS - 1 ? XD_LIMITS - 1 : limit][worst > XD_DIFFERENCES - 1 ? XD_DIFFERENCES - 1 : worst]++;
-      if (worst > limit) { d->counts.wrongPixels++; wrong++; }
+      if (worst > limit) {
+        int32_t *box = d->counts.wrongBox;
+        if (!wrong) {
+          uint32_t *f = d->counts.wrongFirst;
+          f[0] = x; f[1] = y; f[2] = a; f[3] = b; f[4] = limit; f[5] = cover;
+        }
+        if ((int32_t)x < box[0]) box[0] = (int32_t)x;
+        if ((int32_t)y < box[1]) box[1] = (int32_t)y;
+        if ((int32_t)x > box[2]) box[2] = (int32_t)x;
+        if ((int32_t)y > box[3]) box[3] = (int32_t)y;
+        d->counts.wrongPixels++; wrong++;
+      }
     }
   if (wrong) d->counts.wrongUpdates++;
 }
