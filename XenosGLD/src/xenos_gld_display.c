@@ -576,7 +576,7 @@ static int writeBackHook(void *c) {
      (closes b06's known limitation: its saved pixels were those of the moment it last drew). Without the hold its box is left
      alone, as in b06. */
   held = screen->pointer != NULL && screen->pointer(&all, 1);
-  if (held || xenos_gpu_exec_screen_pointer_rect(&skip) != XD_GPU_OK) skip.w = skip.h = 0;
+  if (held || xenos_gpu_exec_screen_pointer_rect(&skip) != XD_GPU_OK) skip.x = skip.y = skip.w = skip.h = 0;   /* b07-6c: x, y were unset */
   for (y = 0; y < screen->height; y++) {
     volatile uint32_t *row = (volatile uint32_t *)screen->base + (size_t)y * (screen->rowBytes / 4);
     const int inSkip = skip.w > 0 && (int32_t)y >= skip.y && (int32_t)y < skip.y + skip.h;

@@ -12,6 +12,11 @@
  *   ws-scene --selftest
  * --small uses nearby window positions and paced repaints for the 32,768-pixel g3b limit.
  * --tiny uses a borderless, shadowless window for the 4,400-pixel g3d limit.
+ * --tiny-settle and --tiny-background-settle: the same, for the GLD's lazy direct mode (B-03's next form), which leaves
+ *   Tiger's framebuffer stale on purpose: before each look at the screen a band window too big for any cap (1920 x 240 at
+ *   (0, 700), away from the scene and the Dock) is shown and closed, so the GLD writes the surface back and gives it up and
+ *   the framebuffer is the shown picture (b07-6c, 2026-12-04; as window-check settle). The band's shapes never overlap the
+ *   scene's windows, so the display log's step counts are not touched.
  * File stepN: one line "x y w h ix iy iw ih" (the copied rectangle on the screen, then the window's inside), then w * h
  * pixels as 32-bit words, big endian, rows from the top. The menu bar (the top 22 rows) is never copied.
  * Keep the pointer away from the middle of the screen and hands off the keyboard; the screen saver must be off.
@@ -148,6 +153,29 @@ static int selftest(void) {
   return !ok;
 }
 
+enum { kBandTop = 700, kBandHeight = 240 };
+static int settleMode;
+static void settle(void) {
+  static const RGBColor grey = {0x4000, 0x4000, 0x4000};
+  Rect band, all;
+  WindowRef window = NULL;
+  if (!settleMode) return;
+  SetRect(&band, 0, kBandTop, 1920, kBandTop + kBandHeight);
+  if (CreateNewWindow(kPlainWindowClass, kWindowNoShadowAttribute, &band, &window) || window == NULL) {
+    fprintf(stderr, "ERROR band window\n");
+    exit(2);
+  }
+  ShowWindow(window);
+  SetPortWindowPort(window);
+  GetWindowPortBounds(window, &all);
+  RGBForeColor(&grey);
+  PaintRect(&all);
+  QDFlushPortBuffer(GetWindowPort(window), NULL);
+  RunCurrentEventLoop(0.7);
+  DisposeWindow(window);
+  RunCurrentEventLoop(1.5);
+}
+
 static int markDisplayLog(const char *log, int step) {
   struct stat info;
   if (!log) return 1;
@@ -224,9 +252,11 @@ int main(int argc, char **argv) {
   const int live = (argc == 3 || argc == 4) && !strcmp(argv[1], "--live-scanout");
   const int nextPair = (argc == 3 || argc == 4) && !strcmp(argv[1], "--live-pair-next");
   const int pair = nextPair || ((argc == 3 || argc == 4) && !strcmp(argv[1], "--live-pair"));
-  const int tiny = live || ((argc == 3 || argc == 4) && !strcmp(argv[1], "--tiny"));
+  const int tinySettle = (argc == 3 || argc == 4) && !strcmp(argv[1], "--tiny-settle");
+  const int tiny = live || tinySettle || ((argc == 3 || argc == 4) && !strcmp(argv[1], "--tiny"));
   const int pairBackground = argc == 2 && !strcmp(argv[1], "--pair-background");
-  const int background = pairBackground || (argc == 2 && !strcmp(argv[1], "--tiny-background"));
+  const int backgroundSettle = argc == 2 && !strcmp(argv[1], "--tiny-background-settle");
+  const int background = pairBackground || backgroundSettle || (argc == 2 && !strcmp(argv[1], "--tiny-background"));
   if (!small && !tiny && !pair && (argc != 2 || (argv[1][0] == '-' && !background))) {
     printf("usage: ws-scene [--small|--tiny|--live-scanout|--live-pair|--live-pair-next] OUTDIR [DISPLAY_LOG]\n"
            "       ws-scene --tiny-background|--pair-background\n");
@@ -245,7 +275,8 @@ int main(int argc, char **argv) {
   sw = CGDisplayPixelsWide(display);
   sh = CGDisplayPixelsHigh(display);
   if (base == NULL || CGDisplayBitsPerPixel(display) != 32) { fprintf(stderr, "ERROR no 32 bit display\n"); return 2; }
-  if (background) return tinyBackground(pairBackground);
+  settleMode = tinySettle || backgroundSettle;
+  if (background) { settle(); return tinyBackground(pairBackground); }
   if (pair) return pairScene(directory, log, nextPair ? 2 : 1);
   GetGlobalMouse(&mouse);
   for (step = 0; step < STEPS; step++)
@@ -264,6 +295,7 @@ int main(int argc, char **argv) {
     if (step) MoveWindow(window, (short)positions[step][0], (short)positions[step][1], false);
     paint(window, 0, textHeight);
     RunCurrentEventLoop(live && step == 0 ? 4.0 : 1.5);
+    settle();
     GetWindowBounds(window, kWindowStructureRgn, &frame);
     GetWindowBounds(window, kWindowContentRgn, &inside);
     if (tiny && (frame.left != inside.left - 1 || frame.top != inside.top - 1 ||
@@ -296,6 +328,7 @@ int main(int argc, char **argv) {
   }
   DisposeWindow(window);
   RunCurrentEventLoop(1.5);
+  settle();
   inside.left = inside.top = inside.right = inside.bottom = 0;      /* closed: no inside */
   if (!copy(directory, STEPS, &frame, &inside) || !markDisplayLog(log, STEPS)) { printf("ERROR copy %d\n", STEPS); return 2; }
   printf("step %d: closed, the last place copied again\nDONE\n", STEPS);

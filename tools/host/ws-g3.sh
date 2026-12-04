@@ -374,6 +374,11 @@ if [ -n "$SMALL_SCENE" ]; then
     capture_scene "$OUT/reference-scene-2" || { verdict="NOT STARTED: could not capture the second scene reference"; exit 1; }
     scene_program="'$scene_binary' $LIVE_SCENE"
   fi
+  # lazy direct (b07-6c): the scene and its background read the shown picture through the band window (the reference is
+  # captured above as always)
+  if [ -n "$window_check_args" ] && [ $G3D = 1 ] && [ -z "$LIVE_ARM" ]; then
+    scene_program="'$scene_binary' --tiny-settle"; LIVE_BACKGROUND=--tiny-background-settle
+  fi
 fi
 
 step "install the plug-in"
