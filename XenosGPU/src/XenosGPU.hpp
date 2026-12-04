@@ -87,6 +87,7 @@ public:
   void heapStatistics(UInt32 *heapBytes, UInt32 *freeBytes, UInt32 *allocations, UInt32 *largestFree);
   IOReturn scanoutTest(void *client, UInt32 operation, UInt32 argument, UInt32 windowServerPID);
   IOReturn screen(void *client, UInt32 operation, UInt32 argument, UInt32 *value, bool allowed);
+  IOReturn screenWait(void *client, UInt32 span, UInt32 *value);
   void closeScanoutTest(void *client);
 
   // Command submission (XenosGPU_Submit.cpp, step 1.4).

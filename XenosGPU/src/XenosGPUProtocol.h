@@ -62,6 +62,12 @@ enum {
   kXenosGPUScreenPresent  = 1,  // in: a fence of this client; the first present flips when it has completed
   kXenosGPUScreenDetach   = 2,
   kXenosGPUScreenStatus   = 3,  // out: 0 not attached, 1 attached, 2 shown (any client may ask)
+  // B-09, simplest form (b05; used only when the GLD's limits file says "paced"): the owner of the attached surface waits
+  // until the scanout has just passed the rows it is about to draw, so that the drawing has nearly a whole frame before
+  // the scanout reaches them again. in: top << 16 | bottom (rows, bottom exclusive, bottom at most the active height; a
+  // bottom equal to the height means the start of the vertical blank). out: the scan line on return. kIOReturnTimeout
+  // after 40 ms. Reads only the scan line, scan status and active height registers (as the flips do); no gate, no write.
+  kXenosGPUScreenWait     = 4,
   kXenosGPUScreenAddress  = kXenosGPUTiledTestScanoutAddress
 };
 

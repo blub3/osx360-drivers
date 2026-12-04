@@ -33,6 +33,20 @@ int xenos_gpu_exec_screen_attach(void);
 int xenos_gpu_exec_screen_compose_clipped(const XenosDisplayLayer *layers, uint32_t count, int32_t originX, int32_t originY,
                                           const XenosRect *clips, uint32_t clipCount, uint32_t *fence);
 int xenos_gpu_exec_screen_present(uint32_t fence);
+/* B-09, simplest form (b05, roadmap B-09 "with polling"): 1 makes every compose into the kernel's screen surface wait, just
+   before its first batch, until the scanout has just passed the rows the update draws (XenosGPU's kXenosGPUScreenWait), so the
+   drawing has nearly a whole frame before the scanout reaches those rows again. 0 by default. A kernel without the wait
+   (b04 and older) refuses it: the update is drawn anyway and the refusal is in the report. */
+void xenos_gpu_exec_screen_pace(int on);
+typedef struct {
+  int waited;                 /* a wait was asked for this update */
+  int result;                 /* its kern_return_t: 0 done, kIOReturnTimeout, or a refusal */
+  uint32_t top, bottom;       /* the rows asked for */
+  uint32_t line;              /* the scan line when the wait returned */
+  uint32_t waitUS, drawnUS;   /* the wait; from its return until the update's fence completed */
+  uint32_t laterBatches;      /* batches of the update submitted after the first (staging went on meanwhile) */
+} XenosPaceReport;
+extern XenosPaceReport xenos_gpu_exec_pace;   /* of the last xenos_gpu_exec_screen_compose_clipped */
 /* Checks only (B-03's validation): the whole attached screen surface (1920 x 1080) as ARGB into out, through a GPU copy into
    this client's memory and uncached reads (slow: for checks, never per update). The scanout's byte order is learnt first from
    a fill of known bytes in a surface of the same format. XD_GPU_*. */

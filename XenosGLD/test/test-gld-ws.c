@@ -16,6 +16,8 @@ int xenos_gpu_exec_screen_compose_clipped(const XenosDisplayLayer *l, uint32_t n
 }
 int xenos_gpu_exec_screen_present(uint32_t fence) { (void)fence; return XD_GPU_REFUSED; }
 void xenos_gpu_exec_screen_detach(void) {}
+XenosPaceReport xenos_gpu_exec_pace;                     /* B-09: never waited here */
+void xenos_gpu_exec_screen_pace(int on) { (void)on; }
 int xenos_gpu_exec_screen_read_back(uint32_t *out) { (void)out; return 1; }
 double xenos_gpu_exec_seconds[3];
 int xenos_gpu_exec_cached;

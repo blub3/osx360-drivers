@@ -42,8 +42,20 @@ int main(int argc, char **argv) {
   for (i = 0; i < sizeof good / sizeof *good; i++) expect(xenos_limits_parse(good[i], &l), "a good line is refused", good[i]);
   expect(xenos_limits_parse("check 20 32768 3", &l) && l.mode == 1 && l.updates == 20 && l.pixels == 32768 && l.starts == 3, "the values", "check");
   expect(xenos_limits_parse("refuse 1 2 3", &l) && l.mode == 0 && xenos_limits_parse("show 4 5 6\n", &l) && l.mode == 2 && l.starts == 6, "modes", "");
+  /* B-09: " paced" after direct only */
+  expect(xenos_limits_parse("direct 1 2 3 paced\n", &l) && l.mode == 3 && l.starts == 3 && l.paced == 1, "direct paced", "");
+  expect(xenos_limits_parse("direct 1 2 3", &l) && l.mode == 3 && l.paced == 0, "direct without pace", "");
+  {
+    static const char *badPace[] = {"check 1 2 3 paced", "show 1 2 3 paced", "direct 1 2 3 paced ", "direct 1 2 3 pace", "direct 1 2 3  paced",
+                                    "direct 1 2 3 pacedx", "direct 1 2 paced", "direct 1 2 3 paced\n\n"};
+    for (i = 0; i < sizeof badPace / sizeof *badPace; i++) expect(!xenos_limits_parse(badPace[i], &l), "a wrong paced line is taken", badPace[i]);
+  }
   for (i = 0; i < sizeof bad / sizeof *bad; i++) {
-    memset(&l, 0x5a, sizeof l);
+    put("direct 9 8 2 paced\n");
+  expect(xenos_limits_take(path, &l) == XL_OK && l.mode == 3 && l.paced == 1 && l.starts == 2, "paced start", "");
+  contents(text, sizeof text);
+  expect(!strcmp(text, "direct 9 8 1 paced\n"), "the paced file after it", text);
+  memset(&l, 0x5a, sizeof l);
     marker = l;
     expect(!xenos_limits_parse(bad[i], &l) && !memcmp(&l, &marker, sizeof l), "a wrong line is taken", bad[i]);
   }

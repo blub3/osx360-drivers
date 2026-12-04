@@ -66,6 +66,9 @@ kern_return_t xenos_free(XenosClient *client, XenosBuffer *buffer) {
 kern_return_t xenos_scanout_test(XenosClient *client, uint32_t operation, uint32_t fence) { (void)client; (void)operation; (void)fence; return KERN_FAILURE; }
 /* B-03: the screen surface as XenosGPU grants it (B-01): attached, it is one more region of this client. */
 static int giveScreen, screenAttaches, screenPresents, screenDetaches;
+static int screenWaits, screenWaitRefuse;
+static uint32_t screenWaitSpan;
+static int screenWaitSubmits;
 static unsigned regionsBeforeScreen;
 kern_return_t xenos_screen(XenosClient *client, uint32_t operation, uint32_t argument, uint32_t *value) {
   (void)client;
@@ -80,6 +83,13 @@ kern_return_t xenos_screen(XenosClient *client, uint32_t operation, uint32_t arg
   }
   if (operation == kXenosGPUScreenPresent) { if (argument == 0) return kIOReturnNotReady; screenPresents++; return KERN_SUCCESS; }
   if (operation == kXenosGPUScreenDetach) { screenDetaches++; regionCount = regionsBeforeScreen; return KERN_SUCCESS; }
+  if (operation == kXenosGPUScreenWait) {        /* B-09: answered as b05 would, or refused as b04 does */
+    screenWaits++;
+    screenWaitSpan = argument;
+    screenWaitSubmits = submits;
+    if (value) *value = (argument & 0xffff) + 3;
+    return screenWaitRefuse ? kIOReturnBadArgument : KERN_SUCCESS;
+  }
   return KERN_FAILURE;
 }
 kern_return_t xenos_status(XenosClient *client, uint32_t *lost, uint32_t *frames, uint32_t *completed) {
@@ -322,6 +332,28 @@ static void screenDirect(void) {
   expect(xenos_gpu_exec_screen_compose_clipped(layers, 3, 0, 0, &outside, 1, &fence) == XD_GPU_REFUSED, "screen: a clip off the surface", 0, 0);
   expect(xenos_gpu_exec_screen_compose_clipped(layers, 3, 5000, 0, clips, 2, &fence) == XD_GPU_OK && fence == 0,
          "screen: layers outside every clip draw nothing", (long)fence, 0);
+  /* B-09: paced, one wait for the clips' rows (100 to 140) before the first batch; refused, drawn all the same */
+  {
+    const int before = submits;
+    xenos_gpu_exec_screen_pace(1);
+    screenWaits = 0;
+    r = xenos_gpu_exec_screen_compose_clipped(layers, 3, -30, 100, clips, 2, &fence);
+    expect(r == XD_GPU_OK && screenWaits == 1 && screenWaitSpan == (100u << 16 | 140u) && screenWaitSubmits == before && submits > before,
+           "pace: one wait for rows 100 to 140 before the first batch", screenWaits, (long)screenWaitSpan);
+    expect(xenos_gpu_exec_pace.waited && xenos_gpu_exec_pace.result == 0 && xenos_gpu_exec_pace.line == 143 &&
+           xenos_gpu_exec_pace.top == 100 && xenos_gpu_exec_pace.bottom == 140, "pace: the report", xenos_gpu_exec_pace.result,
+           (long)xenos_gpu_exec_pace.line);
+    screenWaitRefuse = 1;
+    r = xenos_gpu_exec_screen_compose_clipped(layers, 3, -30, 100, clips, 2, &fence);
+    expect(r == XD_GPU_OK && fence != 0 && screenWaits == 2 && xenos_gpu_exec_pace.result == (int)kIOReturnBadArgument,
+           "pace: a kernel without the wait (b04) refuses it, the update is drawn", r, xenos_gpu_exec_pace.result);
+    screenWaitRefuse = 0;
+    expect(xenos_gpu_exec_screen_compose_clipped(layers, 3, 5000, 0, clips, 2, &fence) == XD_GPU_OK && screenWaits == 2,
+           "pace: nothing drawn, no wait", screenWaits, 0);
+    xenos_gpu_exec_screen_pace(0);
+    r = xenos_gpu_exec_screen_compose_clipped(layers, 3, -30, 100, clips, 2, &fence);
+    expect(r == XD_GPU_OK && screenWaits == 2 && !xenos_gpu_exec_pace.waited, "pace: off, no wait", screenWaits, 0);
+  }
   xenos_gpu_exec_screen_detach();
   expect(screenDetaches == 1 && xenos_gpu_exec_screen_compose_clipped(layers, 3, -30, 100, clips, 2, &fence) == XD_GPU_REFUSED,
          "screen: detached", screenDetaches, 0);

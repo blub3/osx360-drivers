@@ -487,8 +487,47 @@ IOReturn XenosGPU::screenAction(OSObject *owner, void *client, void *operationAr
   return kIOReturnSuccess;
 }
 
+//
+// B-09, simplest form (b05): wait until the scanout has just passed the rows [top, bottom) (XenosGPUProtocol.h). Not on the
+// work loop: it only reads the three display registers the flips read, sleeps and spins with interrupts on. The owner
+// check reads two fields without the gate; a wrong answer there costs one wait, nothing else. The line time (14.8 us at
+// 1080p and 60 Hz) only shortens the sleep; the decision is always the register's.
+//
+static const UInt32 kWaitWindowLines = 16;     // "just passed": within 16 lines (237 us at 1080p) after the bottom row
+static const UInt32 kWaitTimeoutTicks = 40 * 50000;
+IOReturn XenosGPU::screenWait(void *client, UInt32 span, UInt32 *value) {
+  const UInt32 top = span >> 16, bottom = span & 0xFFFF;
+  if (!_screenAttached || _scanoutTestOwner != client) return kIOReturnNotPermitted;
+  if (_gpuLost || !_presenting) return kIOReturnNotResponding;
+  const UInt32 height = readReg(kRegActiveHeight) & kScanlineMask;
+  if (height == 0 || top >= bottom || bottom > height) return kIOReturnBadArgument;
+  const UInt32 started = flipTimeBase();
+  for (;;) {
+    const UInt32 line = readReg(kRegScanline) & kScanlineMask;
+    const bool blank = (readReg(kRegScanStatus) & kVBlankActive) != 0;
+    if (bottom == height ? blank && line >= height && line < height + kWaitWindowLines
+                         : line >= bottom && line < bottom + kWaitWindowLines) {
+      *value = line;
+      return kIOReturnSuccess;
+    }
+    if (flipTimeBase() - started > kWaitTimeoutTicks) {
+      *value = line;
+      return kIOReturnTimeout;
+    }
+    // Lines to go before the window, as far as the active area tells (past the bottom: the blank's 45 lines are a guess
+    // that only sets the sleep).
+    const UInt32 ahead = line < bottom ? bottom - line : (line < height ? height - line : 0) + 45 + bottom;
+    if (ahead >= 200) {
+      IOSleep((ahead - 100) * 15 / 1000);     // to about 100 lines before (1.5 ms); at least 1 ms
+    } else {
+      IODelay(20);
+    }
+  }
+}
+
 IOReturn XenosGPU::screen(void *client, UInt32 operation, UInt32 argument, UInt32 *value, bool allowed) {
   if (operation == kXenosGPUScreenAttach && !allowed) return kIOReturnNotPermitted;
+  if (operation == kXenosGPUScreenWait) return screenWait(client, argument, value);
   if (_gate == NULL) return kIOReturnNotReady;
   return _gate->runAction(&XenosGPU::screenAction, client, (void *)(uintptr_t)operation, (void *)(uintptr_t)argument, value);
 }

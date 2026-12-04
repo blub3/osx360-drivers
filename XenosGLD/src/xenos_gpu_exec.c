@@ -73,6 +73,7 @@ void xenos_gpu_exec_end(void) {
 enum { kBatchWords = 4096 };
 static uint32_t slotsUsed, cmdAt, batchFrom, pending;     /* scratch slots taken; command words: next, first not submitted; fence */
 static uint32_t batches;                                   /* submissions, for the tests */
+static int screenPaced;                                    /* B-09: xenos_gpu_exec_screen_pace */
 
 static void batchReset(void) { slotsUsed = cmdAt = batchFrom = pending = 0; }
 
@@ -85,11 +86,28 @@ static int refuse(void) {
   return XD_GPU_REFUSED;
 }
 
+/* B-09, simplest form (b05): an armed wait goes before the update's first batch (xenos_gpu_exec_screen_pace). */
+static uint32_t paceSpan;
+static double paceReturned;
+XenosPaceReport xenos_gpu_exec_pace;
+
 static int submitBatch(uint32_t what) {
   uint32_t sequence = 0, reason = 0, word = 0;
   kern_return_t kr;
   double t0;
   if (cmdAt == batchFrom) return XD_GPU_OK;
+  if (paceSpan) {
+    uint32_t line = 0;
+    t0 = now();
+    xenos_gpu_exec_pace.result = (int)xenos_screen(&client, kXenosGPUScreenWait, paceSpan, &line);
+    paceReturned = now();
+    xenos_gpu_exec_pace.waitUS = (uint32_t)((paceReturned - t0) * 1e6);
+    xenos_gpu_exec_pace.line = line;
+    xenos_gpu_exec_pace.waited = 1;
+    paceSpan = 0;
+  } else if (xenos_gpu_exec_pace.waited) {
+    xenos_gpu_exec_pace.laterBatches++;
+  }
   t0 = now();
   kr = xenos_submit(&client, &arena, batchFrom * 4, cmdAt - batchFrom, &sequence, &reason, &word);
   xenos_gpu_exec_seconds[1] += now() - t0;
@@ -494,8 +512,28 @@ int xenos_gpu_exec_screen_compose_clipped(const XenosDisplayLayer *layers, uint3
         (uint32_t)(clips[i].x + clips[i].w) > screenSurface.width || (uint32_t)(clips[i].y + clips[i].h) > screenSurface.height)
       return XD_GPU_REFUSED;
   if (xenos_status(&client, &lost, &frames, &completed) != KERN_SUCCESS || lost) return XD_GPU_LOST;
-  return drawLayersClipped(layers, count, &screenSurface, kCommands + XENOS_2D_SCRATCH, originX, originY, clips, clipCount, fence);
+  {
+    int r;
+    paceSpan = 0;
+    memset(&xenos_gpu_exec_pace, 0, sizeof xenos_gpu_exec_pace);
+    if (screenPaced && screenKernel && clipCount > 0) {
+      uint32_t top = 0xffffu, bottom = 0;
+      for (i = 0; i < clipCount; i++) {
+        if ((uint32_t)clips[i].y < top) top = (uint32_t)clips[i].y;
+        if ((uint32_t)(clips[i].y + clips[i].h) > bottom) bottom = (uint32_t)(clips[i].y + clips[i].h);
+      }
+      xenos_gpu_exec_pace.top = top;
+      xenos_gpu_exec_pace.bottom = bottom;
+      paceSpan = top << 16 | bottom;
+    }
+    r = drawLayersClipped(layers, count, &screenSurface, kCommands + XENOS_2D_SCRATCH, originX, originY, clips, clipCount, fence);
+    if (xenos_gpu_exec_pace.waited) xenos_gpu_exec_pace.drawnUS = (uint32_t)((now() - paceReturned) * 1e6);
+    paceSpan = 0;
+    return r;
+  }
 }
+
+void xenos_gpu_exec_screen_pace(int on) { screenPaced = on != 0; }
 
 /* B-02 (2026-12-04): a rectangle of the screen surface, read back as the whole one (pointer checks need only its area). */
 int xenos_gpu_exec_screen_read_rect(const XenosRect *rect, uint32_t *out) {

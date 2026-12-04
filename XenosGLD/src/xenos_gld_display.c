@@ -216,6 +216,33 @@ static int liveScanoutHook(void *context, uint32_t id, const XenosShape *shape, 
    first draw attaches it (the kernel seeds it with the desktop), a detach gives it up until the next draw. */
 static const XenosScreen *screenHook(void *c);
 static int directAttached, directAttachFailures;
+
+/* B-09, simplest form (b05): what the waits did, the first five one by one, then one line per 100. "late": the update was not
+   drawn before the scanout could reach its top row again (a frame of 1,125 lines of 14.8 us, as 1080p at 60 Hz, less the
+   update's rows and the 16-line window; the time includes the fence wait's own delay, so it errs towards late). */
+static struct { uint32_t n, done, timeouts, refused, late, split, waitUS, maxWaitUS, maxDrawnUS; } paced;
+static void pacedReport(void) {
+  const XenosPaceReport *p = &xenos_gpu_exec_pace;
+  uint32_t rows, budgetUS;
+  if (!p->waited) return;
+  rows = p->bottom > p->top ? p->bottom - p->top : 0;
+  budgetUS = rows + 16 < 1125 ? (1125 - rows - 16) * 148 / 10 : 0;
+  paced.n++;
+  if (p->result == 0) paced.done++; else if (p->result == (int)kIOReturnTimeout) paced.timeouts++; else paced.refused++;
+  if (p->drawnUS > budgetUS) paced.late++;
+  if (p->laterBatches) paced.split++;
+  paced.waitUS += p->waitUS;
+  if (p->waitUS > paced.maxWaitUS) paced.maxWaitUS = p->waitUS;
+  if (p->drawnUS > paced.maxDrawnUS) paced.maxDrawnUS = p->drawnUS;
+  if (paced.n <= 5)
+    SAY("display: paced: rows %u to %u, wait 0x%x after %u us at line %u, drawn %u us later (budget %u), %u more batches\n",
+        (unsigned)p->top, (unsigned)p->bottom, (unsigned)p->result, (unsigned)p->waitUS, (unsigned)p->line, (unsigned)p->drawnUS,
+        (unsigned)budgetUS, (unsigned)p->laterBatches);
+  if (paced.n % 100 == 0)
+    SAY("display: paced %u: %u waited, %u timeouts, %u refused, %u late, %u split; wait %u us on average, at most %u; drawn at most %u us\n",
+        (unsigned)paced.n, (unsigned)paced.done, (unsigned)paced.timeouts, (unsigned)paced.refused, (unsigned)paced.late,
+        (unsigned)paced.split, (unsigned)(paced.waitUS / paced.n), (unsigned)paced.maxWaitUS, (unsigned)paced.maxDrawnUS);
+}
 static int directHook(void *c, int operation, const XenosDisplayLayer *layers, uint32_t count, const XenosShape *shape) {
   XenosRect clips[XP_MAX_RECTS];
   const XenosScreen *screen = screenHook(c);
@@ -243,6 +270,7 @@ static int directHook(void *c, int operation, const XenosDisplayLayer *layers, u
     SAY("display: direct: screen surface attached\n");
   }
   r = xenos_gpu_exec_screen_compose_clipped(layers, count, shape->bounds.x, shape->bounds.y, clips, (uint32_t)n, &fence);
+  pacedReport();
   if (r != XD_GPU_OK) return r;
   return fence ? xenos_gpu_exec_screen_present(fence) : XD_GPU_OK;
 }
@@ -373,6 +401,10 @@ static int prepare(void) {
 #endif
 #endif
   display.fromScreen = 1;
+  if (takenLimits.paced) {
+    xenos_gpu_exec_screen_pace(1);
+    SAY("display: paced (B-09): each direct update waits until the scanout has passed its rows\n");
+  }
   lazyCpu();
 #if defined(XENOS_GLD_GPU_ALONE) && (defined(XENOS_GLD_PRETEND) || defined(XENOS_GLD_SHADER_FILTER_ON))
   /* C3: linear stretched copies through the filter shader; the 2D path and the compose decision are switched together.

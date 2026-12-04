@@ -24,6 +24,10 @@
  *                                            with checked commands, then detach; "keep" exits without detaching (the
  *                                            kernel must show the desktop again when the client closes). Kill it at
  *                                            any time: the desktop must come back.
+ *   xenos-test screen SECONDS paced          B-09 (b05): the same, each frame submitted after XenosGPU's screen wait for
+ *                                            the band's rows (444 to 636); PASS also needs every wait done in its window
+ *                                            (lines 636 to 651), no timeout, and the frame drawn before the scanout could
+ *                                            reach the band again
  *   xenos-test screen-status [WAIT_MS]      the screen surface: 0 not attached, 1 attached, 2 shown; with WAIT_MS,
  *                                            polls every 10 ms until it is 0 and prints how long that took
  *   xenos-test stress <rounds> [name...]     the tests (all or the named), rounds times, with fence and latency checks;
@@ -796,12 +800,13 @@ static int cmdStress(uint32_t rounds, int argc, char **argv) {
 }
 
 /* B-01: the screen surface. The band is 768 x 192 at (576, 444); the square 128 x 128 moves 8 pixels a frame. */
-static int cmdScreen(uint32_t seconds, int keep) {
+static int cmdScreen(uint32_t seconds, int keep, int paced) {
   enum { BandX = 576, BandY = 444, BandW = 768, BandH = 192, Square = 128 };
   Xenos2DSurface screen;
   XenosBuffer buffer;
   uint32_t status = 9, seed = 0, completed = 0, elapsed = 0, frames = 0, refused = 0, slow = 0, x = 0, shownAt = 0;
-  double t0, worst = 0;
+  uint32_t waitsDone = 0, waitTimeouts = 0, waitOther = 0, outsideWindow = 0, late = 0, lineMin = 0xffff, lineMax = 0;
+  double t0, worst = 0, waitSum = 0, drawnWorst = 0;
   kern_return_t kr;
   if (seconds < 1 || seconds > 3600) { fprintf(stderr, "screen: 1 to 3600 seconds\n"); return 2; }
   xenos_2d_surface_init(&screen, kXenosGPUScreenAddress, 1920, 1080);
@@ -835,6 +840,19 @@ static int cmdScreen(uint32_t seconds, int keep) {
     xenos_cmd_init(&cmd, (uint32_t *)buffer.cpu + k2DCommands / 4, 4096);
     for (int o = 0; o < 2; o++)
       for (c = 0; c < xenos_2d_chunks(&op[o]); c++) xenos_2d_record(&cmd, &op[o], c, &scratch);
+    double waited = 0;
+    if (paced && !cmd.overflow) {
+      uint32_t line = 0;
+      const double w0 = now();
+      kern_return_t wr = xenos_screen(&gClient, kXenosGPUScreenWait, (uint32_t)BandY << 16 | (BandY + BandH), &line);
+      waited = now();
+      waitSum += waited - w0;
+      if (wr == KERN_SUCCESS) waitsDone++; else if (wr == kIOReturnTimeout) waitTimeouts++; else waitOther++;
+      if (wr == KERN_SUCCESS && (line < BandY + BandH || line >= BandY + BandH + 16)) outsideWindow++;
+      if (line < lineMin) lineMin = line;
+      if (line > lineMax) lineMax = line;
+      if (wr != KERN_SUCCESS && waitTimeouts + waitOther <= 3) printf("screen: frame %u wait 0x%08x at line %u\n", frames, wr, line);
+    }
     kr = cmd.overflow ? KERN_FAILURE : xenos_submit(&gClient, &buffer, k2DCommands, cmd.count, &sequence, &reason, &word);
     if (kr != KERN_SUCCESS) {
       if (kr == kIOReturnBadArgument) xenos_last_refusal(&gClient, &reason, &word, &detail);
@@ -844,6 +862,12 @@ static int cmdScreen(uint32_t seconds, int keep) {
       break;
     }
     kr = xenos_wait(&gClient, sequence, 2000, &completed, &elapsed);
+    if (paced && waited > 0) {
+      /* the band again after (1125 - 192 - 16) lines of 14.8 us (1080p, 60 Hz); the time includes the fence wait's own delay */
+      const double drawn = now() - waited;
+      if (drawn > drawnWorst) drawnWorst = drawn;
+      if (drawn > (1125 - BandH - 16) * 14.8e-6) late++;
+    }
     if (kr == KERN_SUCCESS) kr = xenos_screen(&gClient, kXenosGPUScreenPresent, sequence, NULL);
     if (kr != KERN_SUCCESS) { printf("screen: frame %u wait or present 0x%08x\n", frames, kr); refused++; break; }
     frames++;
@@ -855,7 +879,13 @@ static int cmdScreen(uint32_t seconds, int keep) {
     dt = now() - f0;
     if (dt > worst) worst = dt;
     if (dt > 0.1) slow++;
-    if (dt < 1.0 / 60) usleep((useconds_t)((1.0 / 60 - dt) * 1e6));
+    if (!paced && dt < 1.0 / 60) usleep((useconds_t)((1.0 / 60 - dt) * 1e6));
+  }
+  if (paced) {
+    printf("screen: paced: %u waits done, %u timeouts, %u other; lines %u to %u, %u outside the window; wait %.2f ms on average; "
+           "drawn at most %.2f ms after the wait, %u late\n", waitsDone, waitTimeouts, waitOther, lineMin, lineMax, outsideWindow,
+           frames ? waitSum * 1e3 / frames : 0.0, drawnWorst * 1e3, late);
+    if (waitTimeouts || waitOther || outsideWindow || late || waitsDone != frames) refused++;
   }
   xenos_screen(&gClient, kXenosGPUScreenStatus, 0, &status);
   printf("screen: %u frames in %.1f s, worst frame %.1f ms, %u over 100 ms, status %u before %s\n", frames, now() - t0,
@@ -938,8 +968,8 @@ int main(int argc, char **argv) {
     printf("screen-status: %u after %.0f ms (0x%08x)\n", status, (now() - t0) * 1e3, kr);
     result = kr != KERN_SUCCESS || (limit != 0 && status != 0);
   }
-  else if (!strcmp(argv[1], "screen") && (argc == 3 || (argc == 4 && !strcmp(argv[3], "keep"))))
-    result = cmdScreen(strtoul(argv[2], NULL, 0), argc == 4);
+  else if (!strcmp(argv[1], "screen") && (argc == 3 || (argc == 4 && (!strcmp(argv[3], "keep") || !strcmp(argv[3], "paced")))))
+    result = cmdScreen(strtoul(argv[2], NULL, 0), argc == 4 && !strcmp(argv[3], "keep"), argc == 4 && !strcmp(argv[3], "paced"));
   else if (!strcmp(argv[1], "status")) {
     uint32_t lost = 0, frames = 0, completed = 0;
     kr = xenos_status(&gClient, &lost, &frames, &completed);

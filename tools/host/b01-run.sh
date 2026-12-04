@@ -18,13 +18,16 @@
 #     kill      10 times: screen 60 in the background, shown, kill -9, status 0 within 1,000 ms; then health
 #     long      xenos-test screen 660: at least 36,000 presents, no refusal, no frame over 1 s; then health
 #     seed      (b02) screen-compare: the surface's seed and an exact upload read back equal to Tiger's framebuffer
+#     paced     (b05, B-09) xenos-test screen 20 paced: every frame after XenosGPU's screen wait, each wait done in its
+#               window, none late, no timeout; then health
+# G5OUT=osx360-build/tools-out/b05 (b05 on): where stage takes xenos-test and xenos-gpu from (default tools-out/b01).
 # Every step's output goes to ../gpu-work/b01/STEP.out.
 set -u
 BUILD=${BUILD:-b01}; [[ "$BUILD" =~ ^b[0-9][0-9]$ ]] || { echo "BUILD must look like b02"; exit 2; }
 here=$(cd "$(dirname "$0")/../.." && pwd); work=$here/../gpu-work/$BUILD; mkdir -p "$work"
 S="ssh -o IgnoreUnknown=UseKeychain -o BatchMode=yes -o ConnectTimeout=15"
 K=/Library/OSX360Dev/xenos-$BUILD/XenosGPU.kext
-G5OUT=osx360-build/tools-out/b01
+G5OUT=${G5OUT:-osx360-build/tools-out/b01}
 crashes=
 stop() { echo "$BUILD: STOPPED at $1"; exit 1; }
 health() {
@@ -82,6 +85,14 @@ screen_short() {
   health short
 }
 
+screen_paced() {
+  $S -n xbox 'say "Paced screen surface test, 20 seconds."'
+  $S -n xbox 'cd ~/b01 && sudo ./xenos-test screen 20 paced' > "$work/paced.out" 2>&1
+  cat "$work/paced.out"
+  grep -q 'screen: PASS' "$work/paced.out" || stop "paced"
+  health paced
+}
+
 screen_keep() {
   $S -n xbox 'cd ~/b01 && sudo ./xenos-test screen 10 keep; ./xenos-test screen-status 1000' > "$work/keep.out" 2>&1
   cat "$work/keep.out"
@@ -123,13 +134,13 @@ screen_long() {
   health long
 }
 
-[ $# -ge 1 ] || { sed -n 2,19p "$0"; exit 2; }
+[ $# -ge 1 ] || { sed -n 2,24p "$0"; exit 2; }
 crashes=$($S -n xbox 'ls ~/Library/Logs/CrashReporter /Library/Logs/CrashReporter 2>/dev/null | grep -c crash')
 for step in "$@"; do
   echo "== $step ($(date +%H:%M:%S))"
   case $step in
     stage) stage ;; load) load ;; health) health health ;; dumps) dumps ;; cursor) cursor ;;
-    short) screen_short ;; keep) screen_keep ;; kill) screen_kill ;; long) screen_long ;; seed) seed ;;
+    short) screen_short ;; keep) screen_keep ;; kill) screen_kill ;; long) screen_long ;; seed) seed ;; paced) screen_paced ;;
     *) echo "unknown step $step"; exit 2 ;;
   esac
 done
