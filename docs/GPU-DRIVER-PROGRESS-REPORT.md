@@ -2,9 +2,9 @@
 
 ## Waiting for the owner
 
-Kept current by the agent with every commit. Newest state: 2026-12-04 about 12:40. The owner is away; I work on alone (no restart, no one at the screen).
+Kept current by the agent with every commit. Newest state: 2026-12-04 about 12:55. The owner is away; I work on alone (no restart, no one at the screen).
 
-**Xbox now:** b04 loaded on the boot of about 11:12 and working; normal software desktop (GUI up, acceleration off). Health PASS at 12:35. Run b03-6 (cap 4,400 with the new texture cache) is next; ws-g3's way back restores the software desktop after it. No stall, no hang on this boot.
+**Xbox now:** b04 loaded on the boot of about 11:12 and working; normal software desktop (GUI up, acceleration off). Health PASS at 12:48 after run b03-6. No stall, no hang on this boot. No more hardware runs are planned before your return: what is left needs b05 (a restart) or your eyes.
 
 **Done since you left:**
 
@@ -17,6 +17,7 @@ Kept current by the agent with every commit. Newest state: 2026-12-04 about 12:4
 - **B-06 work-ahead:** a texture cache for the direct path (GPU copies kept between updates, every use verified by band hashes); limits word "cache", off by default. Built, host-tested, waits for hardware.
 - **A-02:** scenes 1 to 9 scripted and played by program; software baseline A1 recorded (27 of 27 runs). Dashboard needs one unrecorded opening first (now built into `scenes.sh`).
 - **G-01's reading part done** (run G1 PASS, no GPU involved): the dispatch slots that gl-check, gl-cube and the Flurry screen saver use, counted by a new measuring GLD; 14 slots in all, table in `docs/gpu-tiger-gl-stack.md`. **Proposed for your OK:** OpenGL for applications by interception on Apple's software renderer first (take the drawing slots the GPU can do, the stock renderer draws the rest into the same memory), the native GLD only where interception cannot go.
+- **b03-6 (cap 4,400 with the texture cache on): every update drawn by the GPU (191, all "GPU shown (ok)"), 11 direct checks 0 pixels, the pointer kept under the menu bar clock's update, heap back, health PASS; but FAILED one written criterion:** the cache's counts never reached the log (fewer than 200 updates, and the GLD's final report is not reached when the GUI stops). Fixed: the counts are now also written at each give-up of the surface. So the cache did no harm on hardware, but its hits are not yet shown.
 - Found: a Finder crash at 11:45:58 (QuickDraw `EraseRect` while the GUI stop took WindowServer away during b03-3's way back). Not the GPU; health passed after it.
 
 **Run sheet for your return** (draft; final form when the session ends):

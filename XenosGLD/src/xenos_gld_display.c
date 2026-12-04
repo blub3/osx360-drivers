@@ -222,14 +222,18 @@ static int directAttached, directAttachFailures;
    update's rows and the 16-line window; the time includes the fence wait's own delay, so it errs towards late). */
 static struct { uint32_t n, done, timeouts, refused, late, split, waitUS, maxWaitUS, maxDrawnUS; } paced;
 
-/* B-06, first form: the cache's counts every 200 direct updates and at the end (final != 0). */
-static void cacheReport(int final) {
-  static uint32_t composes;
+/* B-06, first form: the cache's counts every 200 direct updates (when = 0), at a give-up of the screen surface when they
+   changed since the last line (when = 2; b03-6 ended with 191 updates and no line, since report() is not reached when
+   WindowServer is stopped) and at the end (when = 1). */
+static void cacheReport(int when) {
+  static uint32_t composes, lastSeen = 0xffffffff;
   const XtcCounts *k = xenos_gpu_exec_cache_counts();
   if (!k) return;
-  if (!final && ++composes % 200 != 0) return;
+  if (when == 0 && ++composes % 200 != 0) return;
+  if (when == 2 && k->hits + k->misses + k->refused == lastSeen) return;
+  lastSeen = k->hits + k->misses + k->refused;
   SAY("display: texture cache%s: %u hits, %u misses, %u refused, %u evictions; bands %u written, %u kept; %.1f MiB written, %.1f MiB kept\n",
-      final ? " at the end" : "", (unsigned)k->hits, (unsigned)k->misses, (unsigned)k->refused, (unsigned)k->evictions,
+      when == 1 ? " at the end" : when == 2 ? " at a give-up" : "", (unsigned)k->hits, (unsigned)k->misses, (unsigned)k->refused, (unsigned)k->evictions,
       (unsigned)k->bandsWritten, (unsigned)k->bandsKept, k->bytesWritten / 1048576.0, k->bytesKept / 1048576.0);
 }
 static void pacedReport(void) {
@@ -264,6 +268,7 @@ static int directHook(void *c, int operation, const XenosDisplayLayer *layers, u
     xenos_gpu_exec_screen_detach();
     directAttached = 0;
     SAY("display: direct: screen surface given up\n");
+    cacheReport(2);
     return XD_GPU_OK;
   }
   if (screen == NULL) return XD_GPU_REFUSED;
