@@ -2,35 +2,38 @@
 
 ## Waiting for the owner
 
-Kept current by the agent at the end of each session. Newest state: 2026-12-04, end of the session (B-01 prepared, B-03 ready to run).
+Kept current by the agent at the end of each session. Newest state: 2026-12-04, after the b01 boot (B-01 done, B-03's first run failed because of the kernel's present, b02 staged).
 
-**Needs a restart (with what is tested after it):** one restart, whenever it suits you; please stay at the console for the first ten minutes after it.
+**Needs a restart (with what is tested after it):** one more restart, whenever it suits you; please stay at the console for about 30 minutes after it (cursor test, then the B-03 run with five minutes of desktop use and two GUI restarts).
 
-- What is ready: the kernel build b01 (`a9f3849f…`), staged as `/Library/OSX360Dev/xenos-b01` with its tools in `~/b01`. Nothing is installed at boot; the standard XenosGPU is untouched.
-- After the restart, start XeLL and Tiger as usual and tell me it is up. I then run `tools/host/b01-run.sh load health dumps cursor short keep kill long` (about 20 minutes) and E-02's repeat. The pass criteria are in the plan log (2026-12-04, "B-01 prepared").
-- It tests: B-01, the screen surface (shown, 10 kills that must bring the desktop back within one second, 11 minutes of presents); E-01 (c), the cursor block; E-05, register dumps; and that software mode is unchanged (31 regression runs, health checks).
-- On the same boot, if B-01 passes: B-03, WindowServer drawing straight into the screen surface (direct mode), with `tools/host/ws-g3.sh --g3d --direct 4400 …` (criteria in the plan log, "B-03 run prepared"). It needs two GUI restarts (open programs close without saving), and I will ask you to use the desktop for five minutes and say whether it looks and feels normal. The mouse pointer is expected to be missing while the GPU's surface is shown (B-02 brings it back).
+- What is ready: kernel build b02 (`8e746b83…`), staged as `/Library/OSX360Dev/xenos-b02`; nothing is installed at boot.
+- After the restart, start XeLL and Tiger and tell me it is up. I run `BUILD=b02 tools/host/b01-run.sh load health dumps seed cursor short kill`, then B-03 again (`ws-g3.sh --g3d --direct 4400`, folder `b03-2`). Criteria in the plan log ("b02 prepared").
+- Why: b02 presents the desktop with point sampling. The old present blended in 1/64 of neighbouring pixels (invisible, up to 7 levels at edges), and the screen surface starts as a copy of that present, so B-03's pixel check could not pass. b02 also stops the register dump from reading two registers that set a read-error flag.
 
-**Please look at the screen** (during that run; I announce each step with `say`):
+**Please tell me** (from today's run):
 
-- Cursor test (8 s): is there a 64 x 64 square in the middle of the screen, moving left to right? Which colour is its top-left quarter (magenta or cyan)?
-- Screen surface steps: the desktop freezes without the mouse pointer, a dark band with a moving coloured square appears in the middle, and the live desktop comes back after each step. Please tell me if anything else appears (stripes, wrong colours, a black screen) or if the desktop does not come back.
+- Cursor test (the 8 s at about 09:49): was there a 64 x 64 square in the middle of the screen, moving left to right? Which colour was its top-left quarter (magenta or cyan)?
+- B-03 desktop use (about 10:05 to 10:10): did the desktop look and behave normally? Was the mouse pointer missing at times (expected while the GPU's surface is shown)?
 
 **Decisions taken alone:**
 
-- E-01 (b): the abort rule changed after the first try (acknowledge the old read error first, then abort only if it is set again). Logged 2026-12-04.
-- E-01 (c) placed in the next kernel build instead of a separate restart, so that one restart serves B-01, E-01 (c) and E-05.
-- B-03's first form: the CPU still draws every update into Tiger's framebuffer (so it is always a correct desktop to fall back to), and the GPU draws the same update into the shown surface; any update the GLD cannot draw makes it give the surface up until the next one. Simple and safe; the CPU's drawing time stays (on the list below).
-- B-01's form: the second scanout buffer is the screen surface, shown directly, single-buffered (the roadmap had a separate surface and a kernel copy pass). Reason: no copy and no new kernel drawing code, reusing the path proven by G4e to G4g. Consequences: no mouse pointer while it is shown until E-01 (c) or B-02 provides one; tearing possible until B-09.
+- B-03's first run counted as failed (its pixel check), although the cause is the kernel's present and the GLD's composition held; the criteria stay unchanged for the rerun.
+- The desktop present switched from bilinear to point sampling (b02). It changes what is shown whenever XenosGPU runs, towards exact; at 1:1 there is nothing to smooth.
+- `0x3C08` and `0x3C10` dropped from the register dump (their reads set the read-error flag; both read 0).
+- The cursor test's guard tripped on the old read error at load; handled by E-01 (b)'s rule (acknowledge, check it stays clear, run again).
+- E-01 (b): the abort rule changed after the first try (acknowledge the old read error first, then abort only if it is set again).
+- E-01 (c) placed in the b01 build so that one restart served B-01, E-01 (c) and E-05.
+- B-03's first form: the CPU still draws every update into Tiger's framebuffer, and the GPU draws the same update into the shown surface; any update the GLD cannot draw makes it give the surface up until the next one.
+- B-01's form: the second scanout buffer is the screen surface, shown directly, single-buffered. Consequences: no mouse pointer while it is shown until B-02; tearing possible until B-09.
 
-**Questions only the owner can answer:** none.
+**Questions only the owner can answer:** the two "please tell me" items above.
 
 **To optimize later** (speed numbers missed; they hold no task open):
 
-- E-03: with today's per-update uploads the direct path is 24 ms (menu), 81 ms (window move), 253 ms (full screen) at the median; without uploads 5.0, 5.3 and 9.0 ms. The texture cache (B-06, function) removes most of it; the rest is upload speed (below).
-- B-03's direct check costs one file test per update in direct mode, and a check itself stalls WindowServer for a few seconds (a whole-screen read through uncached memory); checks only, never per update.
-- B-03: in direct mode the CPU still draws every update (needed for the framebuffer fallback); the lazy CPU path of show mode could skip it once the surface can be read back.
-- E-02: a full 1080p upload costs 66 ms (64-bit stores) or 132 ms (word stores), above the roadmap's 16 ms. Ideas: 64-bit stores in the GLD's upload loop (half the time, measured); cached upload mapping with explicit flushes (kernel change); 16-byte vector stores (untested on uncached memory).
+- E-03: with today's per-update uploads the direct path is 24 ms (menu), 81 ms (window move), 253 ms (full screen) at the median; without uploads 5.0, 5.3 and 9.0 ms. The texture cache (B-06) removes most of it; the rest is upload speed.
+- B-03's direct check costs one file test per update in direct mode, and a check itself stalls WindowServer for a few seconds (a whole-screen read through uncached memory); checks only.
+- B-03: in direct mode the CPU still draws every update (needed for the framebuffer fallback); the lazy CPU path of show mode could skip it. With the 4,400-pixel cap, 721 of 862 updates went to WindowServer and each gave the surface up (42 attach and give-up cycles in five minutes).
+- E-02: a 1080p upload costs 36 ms with 64-bit stores (72 ms with words), above the roadmap's 16 ms. Ideas: 64-bit stores in the GLD's upload loop (half the time, measured); cached upload mapping with explicit flushes (kernel change); 16-byte vector stores (untested on uncached memory).
 
 State of the project on 2026-12-04, from `gpu/xenos-driver` at `5c7d777`. Evidence marks as in `GPU-DRIVER-TECHNICAL-AUDIT.md`, section 1. Every "verified" below is the project's own hardware result from the plan log; this report adds no new measurement.
 

@@ -154,7 +154,7 @@ flowchart LR
 
 #### E-01 Cursor: the hardware block, and how the cursor is drawn today
 
-- **Status:** IN PROGRESS ((a), (b) done 2026-12-04; (c) in the b01 kernel build, after the next restart). **Complexity:** S. **Risk:** medium (register reads). **Cost:** R0, one session.
+- **Status:** IN PROGRESS ((a), (b) done 2026-12-04; (c) passed its machine criteria on the b01 boot, the owner's view pending). **Complexity:** S. **Risk:** medium (register reads). **Cost:** R0, one session.
 - **Description:** (a) Find out how the cursor reaches the screen today and under Quartz Extreme. (b) Read `0x6400`, `0x6408`, `0x6410`, `0x6414`, `0x6418`, `0x6424` with the debug client. (c) Only if (b) looks like the documented block: one guarded write test.
 - **Reason:** The plan has no cursor. Direct composition needs one (audit 5 "missing", 6.4).
 - **Prerequisites:** none.
@@ -167,7 +167,7 @@ flowchart LR
 
 #### E-02 Upload speed
 
-- **Status:** IN PROGRESS (first boot measured 2026-12-04; the repeat on the next boot). **Complexity:** S. **Risk:** low. **Cost:** R0.
+- **Status:** DONE (2026-12-04, two boots; 64-bit stores 237 MB/s, a 1080p upload 36 ms). **Complexity:** S. **Risk:** low. **Cost:** R0.
 - **Description:** Measure how fast pixels get from a process into GPU memory: word stores through the uncached mapping, for 64 KiB to 8 MiB.
 - **Reason:** After the round trip is gone, uploads are the main cost. The speed was never measured as a design input (audit 7.6).
 - **Prerequisites:** none.
@@ -206,7 +206,7 @@ flowchart LR
 
 #### E-05 Second-start stall
 
-- **Status:** IN PROGRESS (comment corrected; the dumps at four moments are in the b01 build). Hardware part OPTIONAL. **Complexity:** M. **Risk:** medium. **Cost:** at most 3 reboots in total, then stop and record.
+- **Status:** IN PROGRESS (comment corrected; b01's dumps at load and after 100 presents seen on hardware; at stop and at a stall still to see). Hardware part OPTIONAL. **Complexity:** M. **Risk:** medium. **Cost:** at most 3 reboots in total, then stop and record.
 - **Description:** Find why a second start stalls after 71 to 73 resolves, or record precisely what is known.
 - **Reason:** It costs a reboot for every kernel change and makes a GPU hang final (audit 6.1). It does **not** block levels 1 to 3.
 - **Prerequisites:** none.
@@ -262,7 +262,7 @@ flowchart LR
 
 #### B-01 Kernel: screen surface interface
 
-- **Status:** IN PROGRESS (b01 built and host-tested 2026-12-04; the hardware run after the next restart). Form: the second scanout buffer as the screen surface, shown directly; see the plan log of 2026-12-04. **Complexity:** M. **Risk:** medium. **Cost:** R3 for each kernel build.
+- **Status:** DONE (2026-12-04: every hardware criterion met on the b01 boot). Form: the second scanout buffer as the screen surface, shown directly; see the plan log of 2026-12-04. **Complexity:** M. **Risk:** medium. **Cost:** R3 for each kernel build.
 - **Description:** Turn the scanout test operations into a product interface: attach a screen surface, present damaged rectangles after a fence, detach. Only the WindowServer process may attach; detach happens by itself when the client closes.
 - **Reason:** Architecture 4.2 and 4.7.
 - **Prerequisites:** E-03; E-01's result for the form (flip, or present pass with cursor).
@@ -288,7 +288,7 @@ flowchart LR
 
 #### B-03 GLD: compose into the screen surface
 
-- **Status:** IN PROGRESS (host part and first run script done 2026-12-04: direct mode, the surface read back and compared with the framebuffer by the GLD at chosen updates, `ws-g3.sh --direct`; see the plan log; the hardware run after B-01's; A-02's ten scenes still to come). **Complexity:** M. **Risk:** medium. **Cost:** R1.
+- **Status:** IN PROGRESS (first hardware run 2026-12-04 on b01: 78 updates drawn by the GPU into the shown surface, the scene exact, but the pixel check failed because the kernel's desktop present, the surface's seed, sampled bilinearly; fixed in b02; rerun after the next restart; A-02's ten scenes still to come). **Complexity:** M. **Risk:** medium. **Cost:** R1.
 - **Description:** In composite mode the GLD draws the update's layers into the screen surface and asks for a present. No readback, no write into the linear framebuffer.
 - **Reason:** Audit 7.1.
 - **Prerequisites:** A-01, B-01.

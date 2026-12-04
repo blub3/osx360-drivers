@@ -360,7 +360,7 @@ void XenosGPU::recordTiledTest(void) {
   recordPresent();
   ringPacket0(waitUntil, 1);
   ring(wait3DIdleClean);
-  setPresentTexture(_linearPhys, _width, _height, true);
+  setPresentTexture(_linearPhys, _width, _height, false);   // 1:1: point sampling (B-03, b02: bilinear read 1/64 of the neighbours)
   ringConstant(REG_A2XX_RB_COPY_DEST_BASE, _scanoutPhys);
 }
 
@@ -458,7 +458,7 @@ void XenosGPU::initDisplayState(void) {
   ring(0);
   ring(0);
 
-  setPresentTexture(_linearPhys, _width, _height, true);
+  setPresentTexture(_linearPhys, _width, _height, false);   // 1:1: point sampling (B-03, b02: bilinear read 1/64 of the neighbours)
 
   // Resolve target: the tiled scanout buffer, with format conversion.
   ringPacket3(CP_SET_CONSTANT, 5);
@@ -617,7 +617,8 @@ void XenosGPU::libxenonMasterInit(void) {
 // XeLL and libxenon set, and five EDRAM registers libxenon uses; no data ports or write-only
 // registers (PFP/ME RAM data, state debug data, INT_ACK, MMU invalidate, and 0x87E4 and 0x2908
 // (MH_INTERRUPT_MASK), whose reads set RBBM_INT_STATUS RDERR with RBBM_READ_ERROR 0x400087E4 (2026-11-26)
-// and 0xc0002908 (2026-12-04, roadmap E-01)). Dumped at load, after 100 presents and at stop (roadmap E-05).
+// and 0xc0002908 (2026-12-04, roadmap E-01)), and 0x3C08 and 0x3C10, whose reads set it too (0xc0003c08, b01 boot of
+// 2026-12-04; both read 0). Dumped at load, after 100 presents and at stop (roadmap E-05).
 //
 static const UInt16 kDumpRegisters[] = {
   0x0004, 0x00E0, 0x00E4, 0x00E8, 0x00EC, 0x00F0, 0x00F4, 0x0100, 0x0104, 0x0108,
@@ -630,7 +631,7 @@ static const UInt16 kDumpRegisters[] = {
   0x1804, 0x1808, 0x180C, 0x1810, 0x1814, 0x1818, 0x181C, 0x1820, 0x1824, 0x1828,
   0x182C, 0x1830, 0x1834, 0x1838, 0x1848, 0x184C, 0x1850, 0x2054, 0x2154, 0x28A4,
   0x28A8, 0x28AC, 0x2900, 0x3214, 0x3294, 0x3300, 0x3400, 0x3408, 0x340C,
-  0x3C08, 0x3C10, 0x3C40, 0x3C44, 0x3C48, 0x3C4C, 0x6110, 0x8018
+  0x3C40, 0x3C44, 0x3C48, 0x3C4C, 0x6110, 0x8018
 };
 
 void XenosGPU::dumpRegisters(const char *when) {

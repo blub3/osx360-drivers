@@ -252,6 +252,7 @@ def main(argv):
             print(__doc__); return 2
         direct_cap = int(argv[1])
         argv = ['--g3d'] + argv[2:]
+        g3d = True
     if cached:
         argv = ['--g3d-lazy'] + argv[1:]
     if argv[:1] == ['--g3d-lazy']:
@@ -450,6 +451,23 @@ def selftest():
     for name, gld, display, want in direct_cases:
         cases.append(('B-03 direct, ' + name, 'direct', gld, display, want, False, False, True, None, False, 4400))
     failures = 0
+    # the command line itself (b03-1 printed the usage instead of judging: --g3d-direct did not set g3d in main)
+    import tempfile, io, contextlib
+    with tempfile.TemporaryDirectory() as folder:
+        folder = Path(folder)
+        (folder / 'scene').mkdir()
+        for i in range(4): (folder / 'scene' / ('step%d' % i)).write_text('P 1 2 3 300 540 48 40\n')
+        (folder / 'steps.log').write_text('')
+        (folder / 'gld.log').write_text(desktop_gld)
+        (folder / 'display.log').write_text(direct)
+        for argv in (['--g3d-direct', '4400', str(folder / 'steps.log'), str(folder / 'scene'), 'direct'],
+                     ['--g3d-lazy', '16000', str(folder / 'steps.log'), str(folder / 'scene'), 'show']):
+            out = io.StringIO()
+            with contextlib.redirect_stdout(out):
+                code = main(argv + [str(folder / 'gld.log'), str(folder / 'display.log')])
+            if code == 2 or 'must leave it' not in out.getvalue():
+                failures += 1
+                print('FAIL selftest: the command line %s was not judged (exit %d)' % (argv[0], code))
     for name, mode, gld, display, want, *options in cases:
         result = facts(mode, [gld], display, *options)
         got = all(ok for _, ok in result)

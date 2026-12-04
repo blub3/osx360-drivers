@@ -59,7 +59,7 @@ flowchart TB
 | --- | --- | --- |
 | `XenosGPU` | Owns the GPU for the boot. Client type 0: root debug. Client type 1: allocate, free, statistics, submit, wait, last refusal, status, scanout test | [V] |
 | Checker (`XenosCommandCheck`) | Allowlist: no-op, draws, immediate shader load, set constant, invalidate, bounded waits, event write. Every GPU write must land in the caller's allocations. Refuses memory export, memory writes, indirect buffers, shader jumps and calls | [V], 17 of 17 refusals |
-| Present | Every 15 ms: the whole linear framebuffer as a texture into EDRAM, resolve into the scanout | [V] |
+| Present | Every 15 ms: the whole linear framebuffer as a texture into EDRAM, resolve into the scanout. Up to b01 sampled bilinearly, which at 1:1 let 1/64 of the upper and left neighbours in (up to 7 levels at edges, measured 2026-12-04); point sampling from b02 | [V] |
 | Watchdog | Read pointer still for 2 s: halt, CPU refresh back on, clients get `kIOReturnNotResponding` | [V] |
 | `XenosAccel` | Publishes `IOAccelTypes`, `IOGLBundleName`, `AccelCaps`, `IOAccelRevision`, the plug-in name; surface client methods 0 to 17; a query client for the surface shape | [V] |
 | `XenosGLD` | Variants built from one source: logging, hybrid, alone, alone for WindowServer, with and without the shader filter | [V] for the runs in the log |
