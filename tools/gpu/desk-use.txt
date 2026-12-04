@@ -21,6 +21,12 @@ scroll -8
 scroll 8
 sleep 300
 probe after-scrolling-under-it
+# a direct check of the update drawn next, under the still pointer (a box at 900, 350 in the GLD's log: the pointer is
+# missing from the screen surface or the framebuffer; the probe above says which is in the framebuffer)
+sh sudo touch /var/tmp/xenos-direct-check && sudo chown windowserver:windowserver /var/tmp/xenos-direct-check
+scroll -1
+sleep 4000
+scroll 1
 # section: menus of the menu bar, each closed with escape
 click 18 11
 sleep 600

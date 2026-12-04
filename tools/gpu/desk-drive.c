@@ -14,6 +14,8 @@
  *   type TEXT            the rest of the line as key presses (a to z, space; other characters skipped)
  *   sleep MS
  *   osa SCRIPT           osascript -e SCRIPT (the rest of the line); its failure is counted, not fatal
+ *   sh COMMAND           sh -c COMMAND (the rest of the line, as is); its failure is counted with the AppleScripts' (used
+ *                        to ask the GLD for a direct check at a chosen moment)
  *   until SECONDS        go back to the line after "loop" while fewer than SECONDS have passed since the start
  *   loop                 marks where "until" goes back to
  *   probe NAME           is the pointer in Tiger's framebuffer where it stands? The 40 x 40 pixels around it are read
@@ -96,6 +98,11 @@ static void osa(const char *script) {
     if (*s == '\'') { memcpy(o, "'\\''", 4); o += 4; } else *o++ = *s;
   }
   strcpy(o, "' >/dev/null");
+  osaRun++;
+  if (system(command) != 0) osaFailed++;
+}
+
+static void shell(const char *command) {
   osaRun++;
   if (system(command) != 0) osaFailed++;
 }
@@ -188,6 +195,7 @@ int main(void) {
       }
     } else if (!strcmp(word, "sleep") && sscanf(l + used, "%lf", &a) == 1) usleep((useconds_t)(a * 1000));
     else if (!strcmp(word, "osa")) osa(l + used);
+    else if (!strcmp(word, "sh")) shell(l + used);
     else if (!strcmp(word, "loop")) loopLine = i;
     else if (!strcmp(word, "probe")) probe(l + used);
     else if (!strcmp(word, "until") && sscanf(l + used, "%lf", &a) == 1) { if (seconds() < a) i = loopLine; }
