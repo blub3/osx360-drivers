@@ -68,7 +68,11 @@ GLD=${1:?$USAGE}; GLDMD5=${2:?$USAGE}; LIMITS=${3:?$USAGE}; KEXT=${4:?$USAGE}; P
 CHECK=${7:?$USAGE}; SCENE=${8:?$USAGE}; OUT=${9:?$USAGE}; REFERENCE=${10:-}
 LIMITFILE=/var/tmp/xenos-gld-limit
 MODE=${LIMITS%% *}
-echo "$LIMITS" | grep -Eq '^(refuse|check|show|direct) [0-9]+ [0-9]+ 1$' || { echo "LIMITS must be MODE UPDATES PIXELS 1"; exit 2; }
+# B-09 (b05): "direct UPDATES PIXELS 1 paced" makes the GLD wait for the scanout before each direct update; the checks below
+# use the line without the word.
+PACED=""; [[ "$LIMITS" == direct\ *\ paced ]] && PACED=" paced"
+LIMITS_BASE=${LIMITS%$PACED}
+echo "$LIMITS_BASE" | grep -Eq '^(refuse|check|show|direct) [0-9]+ [0-9]+ 1$' || { echo "LIMITS must be MODE UPDATES PIXELS 1 [paced]"; exit 2; }
 full_checks=0; comparison_option=()
 [ "$MODE" != check ] || full_checks=1
 if [ -n "$SMALL_SCENE" ]; then
@@ -87,7 +91,7 @@ if [ -n "$LIVE_ARM" ]; then
     [[ "$LIVE_MD5" =~ ^[0-9a-f]{32}$ ]] || { echo "invalid $LIVE_TEST arguments"; exit 2; }
 elif [ $G3D = 1 ]; then
   g3d_cap=${LAZY_CAP:-${DIRECT_CAP:-4400}}; g3d_mode=show; [ -z "$DIRECT_CAP" ] || g3d_mode=direct
-  [ -n "$SMALL_SCENE" ] && [ "$LIMITS" = "$g3d_mode 2147483647 $g3d_cap 1" ] || {
+  [ -n "$SMALL_SCENE" ] && [ "$LIMITS_BASE" = "$g3d_mode 2147483647 $g3d_cap 1" ] || {
     echo "--g3d needs --small-scene and '$g3d_mode 2147483647 $g3d_cap 1'"; exit 2;
   }
   if [ -n "$DIRECT_CAP" ]; then comparison_option=(--g3d-direct "$DIRECT_CAP" "$OUT/scene-steps.log" "$OUT/scene")
@@ -526,7 +530,7 @@ if [ $DRY = 0 ]; then
     python3 "$HERE/tools/gpu/g3-log.py" "${comparison_option[@]}" "$MODE" "$OUT/xenos-gld.$server."*.log "$OUT/xenos-display.$server.log" | sed 's/^/RESULT /'
     [ "${PIPESTATUS[0]}" = 0 ] || stopped "the GLD's logs are not as $MODE must leave them"
   fi
-  grep -q "limits file at the end: ${LIMITS% 1} 0\$" "$OUT/limits-after.txt" || stopped "the start was not used: $(cat "$OUT/limits-after.txt")"
+  grep -q "limits file at the end: ${LIMITS_BASE% 1} 0$PACED\$" "$OUT/limits-after.txt" || stopped "the start was not used: $(cat "$OUT/limits-after.txt")"
   set -- $counted
   [ $# = 2 ] && [ "$1" = "$2" ] || stopped "clients opened and closed differ"
   grep -q panic "$OUT/kernel.log" && stopped "panic in the kernel log"
