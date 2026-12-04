@@ -8,8 +8,9 @@ Kept current by the agent at the end of each session. Newest state: 2026-12-04, 
 
 **Please tell me** (from the run at about 10:26 to 10:45):
 
-- Cursor test (8 s at about 10:27): was there a 64 x 64 square in the middle of the screen, moving left to right? Which colour was its top-left quarter (magenta or cyan)?
 - B-03 desktop use (about 10:33 to 10:38): did the desktop look and behave normally? Did the pointer go missing at times, or did you see a stale copy of the pointer left behind somewhere (one check found one)?
+
+**Your decision, if you want it:** the cursor block at `0x6400` keeps nothing (E-01 (c), four watched runs, registers read 0 while enabled). Probing it further would mean writing register bits no source names; I have not done that and plan the pointer without it (drawn with verified GPU operations). Tell me only if you want the probing.
 
 **Decisions taken alone:**
 
@@ -24,7 +25,7 @@ Kept current by the agent at the end of each session. Newest state: 2026-12-04, 
 - B-03's first form: the CPU still draws every update into Tiger's framebuffer, and the GPU draws the same update into the shown surface; any update the GLD cannot draw makes it give the surface up until the next one.
 - B-01's form: the second scanout buffer is the screen surface, shown directly, single-buffered. Consequences: no mouse pointer while it is shown until B-02; tearing possible until B-09.
 
-**Questions only the owner can answer:** the two "please tell me" items above.
+**Questions only the owner can answer:** the "please tell me" item above.
 
 **To optimize later** (speed numbers missed; they hold no task open):
 

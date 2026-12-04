@@ -24,6 +24,9 @@
  *                                        block (D1CUR, 0x6400-0x6424) at a 64 x 64 picture in the heap, enable it,
  *                                        move it for 8 s, then restore every register as read; checks RBBM_INT_STATUS
  *                                        after each step. Only with the owner watching the screen.
+ *   xenos-gpu cursor-test confirm hold    the same writes, then the picture held still at (928, 508) for 8 s, and the six
+ *                                        registers read back (one at a time, RBBM_INT_STATUS after each) right after
+ *                                        enabling and after 4 s: whether the block keeps what was written
  *   xenos-gpu display-series scanout|linear
  *                                        step 1.6: numbered variants, 6 s each, announced with say and read back
  *
@@ -603,7 +606,19 @@ static int write_reg(unsigned offset, unsigned value) {
   return 1;
 }
 
-static int cmd_cursor_test(void) {
+static int cursor_read_back(const unsigned regs[6], const char *when) {
+  unsigned i, value, status;
+  for (i = 0; i < 6; i++) {
+    if (!read_reg(regs[i], &value) || !read_reg(0x0ED4, &status) || (status & 1)) {
+      printf("cursor: read back 0x%04x %s: read error (RBBM_INT_STATUS 0x%08x)\n", regs[i], when, status);
+      return 0;
+    }
+    printf("cursor: %s 0x%04x = 0x%08x\n", when, regs[i], value);
+  }
+  return 1;
+}
+
+static int cmd_cursor_test(int hold) {
   static const unsigned regs[6] = { 0x6400, 0x6408, 0x6410, 0x6414, 0x6418, 0x6424 };
   unsigned before[6], after[6], status = 0, handle = 0, gpu = 0, size = 0, mapped = 0, ok = 1, i;
   io_connect_t c;
@@ -634,7 +649,12 @@ static int cmd_cursor_test(void) {
   ok = write_reg(0x6424, 0x00010000) && write_reg(0x6408, gpu) && write_reg(0x6410, (63u << 16) | 63) &&
        write_reg(0x6418, 0) && write_reg(0x6414, (928u << 16) | 508) && write_reg(0x6400, 0x201) &&
        write_reg(0x6424, 0);
-  if (ok) {
+  if (ok && hold) {
+    ok = cursor_read_back(regs, "enabled");
+    if (ok) { sleep(4); ok = cursor_read_back(regs, "after 4 s"); }
+    if (ok) sleep(4);
+    printf("cursor: held 8 s, %s\n", ok ? "no read error" : "stopped");
+  } else if (ok) {
     double t0 = now();
     unsigned step = 0;
     while (ok && now() - t0 < 8.0) {
@@ -721,7 +741,7 @@ int main(int argc, char **argv) {
     printf("display test: 0x%08x (was control 0x%08x surface 0x%08x)\n", kr, oldControl, oldSurface);
     result = kr != KERN_SUCCESS;
   } else if (!strcmp(argv[1], "cursor-test") && argc > 2 && !strcmp(argv[2], "confirm")) {
-    result = cmd_cursor_test();
+    result = cmd_cursor_test(argc > 3 && !strcmp(argv[3], "hold"));
   } else if (!strcmp(argv[1], "irq") && argc > 2) {
     unsigned enable = !strcmp(argv[2], "on");
     kern_return_t kr = IOConnectMethodScalarIScalarO(gConnection, kXenosGPUDebugInterrupt, 1, 0, enable);

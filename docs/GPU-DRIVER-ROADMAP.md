@@ -154,7 +154,7 @@ flowchart LR
 
 #### E-01 Cursor: the hardware block, and how the cursor is drawn today
 
-- **Status:** IN PROGRESS ((a), (b) done 2026-12-04; (c) passed its machine criteria on the b01 boot, the owner's view pending). **Complexity:** S. **Risk:** medium (register reads). **Cost:** R0, one session.
+- **Status:** DONE (2026-12-04: (a) software cursor in the framebuffer, not drawn by the GL compositor; (b) the registers decoded and zero; (c) the block keeps no value, nothing shown: the pointer must be drawn). **Complexity:** S. **Risk:** medium (register reads). **Cost:** R0, one session.
 - **Description:** (a) Find out how the cursor reaches the screen today and under Quartz Extreme. (b) Read `0x6400`, `0x6408`, `0x6410`, `0x6414`, `0x6418`, `0x6424` with the debug client. (c) Only if (b) looks like the documented block: one guarded write test.
 - **Reason:** The plan has no cursor. Direct composition needs one (audit 5 "missing", 6.4).
 - **Prerequisites:** none.
@@ -275,7 +275,7 @@ flowchart LR
 
 #### B-02 Cursor in composite mode
 
-- **Status:** BLOCKED on E-01, B-07. **Complexity:** M. **Risk:** medium. **Cost:** R4 (framebuffer kext is in the mkext).
+- **Status:** NEXT (E-01 closed the hardware cursor block; the pointer is drawn; B-03's last failure is the software pointer copied into the seed). **Complexity:** M. **Risk:** medium. **Cost:** R4 (framebuffer kext is in the mkext).
 - **Description:** The cursor is visible and follows the mouse in composite mode, and behaves exactly as today in software mode.
 - **Reason:** Audit 5 "missing".
 - **Prerequisites:** E-01, B-01, B-07.
