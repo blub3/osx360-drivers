@@ -1110,8 +1110,16 @@ static int cmdScreen(uint32_t seconds, int keep, int paced) {
     op[1].rect = (Xenos2DRect){ BandX + x, BandY + 32, BandX + x + Square, BandY + 32 + Square };
     op[1].color = 0xFF000000 | ((frames * 3) & 0xFF) << 16 | 0x80 << 8 | (255 - ((frames * 3) & 0xFF));
     xenos_cmd_init(&cmd, (uint32_t *)buffer.cpu + k2DCommands / 4, 4096);
-    for (int o = 0; o < 2; o++)
-      for (c = 0; c < xenos_2d_chunks(&op[o]); c++) xenos_2d_record(&cmd, &op[o], c, &scratch);
+    /* each operation its own scratch slots: chunk c of an operation writes its vertices (and a fill's colour) at slot c of the
+       scratch it is given, and nothing is drawn before the submit. With one scratch for both, the square's chunks overwrote the
+       band's and the band's commands drew the square's quads (run sheet step 3 on 2026-12-04: no band, a trail of squares). */
+    for (int o = 0, slot = 0; o < 2; o++) {
+      const uint32_t chunks = xenos_2d_chunks(&op[o]);
+      const Xenos2DScratch mine = { scratch.gpu + slot * XENOS_2D_SCRATCH_CHUNK, scratch.cpu + slot * XENOS_2D_SCRATCH_CHUNK / 4 };
+      if (chunks == 0 || slot + chunks > XENOS_2D_MAX_CHUNKS) { cmd.overflow = 1; break; }
+      for (c = 0; c < chunks; c++) xenos_2d_record(&cmd, &op[o], c, &mine);
+      slot += chunks;
+    }
     double waited = 0;
     if (paced && !cmd.overflow) {
       uint32_t line = 0;
