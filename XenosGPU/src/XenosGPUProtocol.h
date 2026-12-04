@@ -47,7 +47,32 @@ enum {
   kXenosGPUStatus               = 6,   // out: lost (1 after a GPU hang), frames presented, completed fence
   kXenosGPUScanoutTest          = 7,   // in: operation, fence or PID where required, no outputs
   kXenosGPUScreen               = 8,   // in: operation, argument  out: value (B-01, below)
-  kXenosGPUClientMethodCount    = 9
+  kXenosGPUPointer              = 9,   // in: operation, x << 16 | y, w << 16 | h  out: value (b07, below)
+  kXenosGPUClientMethodCount    = 10
+};
+
+// b07 (2026-12-04): the pointer held out of an area of Tiger's framebuffer while a client writes there (b06-4's fault:
+// a write under IOFramebuffer's software pointer is undone by its next move). XenosPointerHold.h has the rules. Who may:
+// the clients that may attach the screen surface (WindowServer with XenosGPUScreen, an administrator with
+// XenosGPUScreenTest); one hold at a time. Nothing happens unless a client asks. A kernel before b07 has no method 9.
+//   Hold (in: the area, x and y as signed 16 bits, w and h from 1): if the pointer is near the area, XenosGPU takes IOFramebuffer's
+//     shared lock, writes its saved pixels back if it is drawn and counts one more reason to hide it. out: 1 taken, 0 the
+//     pointer is far away (nothing done). Either way the hold is the caller's until Release, at most 100 ms (then XenosGPU
+//     ends it itself; also when the client closes). kIOReturnBusy: the lock stayed busy (1 ms) or a hold is running;
+//     kIOReturnUnsupported: no software pointer here as XenosGPU knows it. The caller then writes as before.
+//   Release: the hold ended; if the pointer was taken and nobody else hides it, IOFramebuffer is asked to move it where it
+//     is, which draws it over the new pixels. out: kXenosGPUPointerDrawn, kXenosGPUPointerNextMove (it comes back at its
+//     next move), kXenosGPUPointerStillHidden (others hide it), kXenosGPUPointerNotTaken, with kXenosGPUPointerRaced set if
+//     a pointer not taken was drawn into the area meanwhile (its saved pixels may be old; counted, not repaired).
+enum {
+  kXenosGPUPointerHold        = 0,
+  kXenosGPUPointerRelease     = 1,
+  kXenosGPUPointerNotTaken    = 0,
+  kXenosGPUPointerDrawn       = 1,
+  kXenosGPUPointerNextMove    = 2,
+  kXenosGPUPointerStillHidden = 3,
+  kXenosGPUPointerOdd         = 4,  // not as a take leaves it: left as it was
+  kXenosGPUPointerRaced       = 0x100
 };
 
 // B-01 (roadmap): the screen surface. One client at a time shows its own picture: the fixed second scanout buffer
@@ -67,6 +92,9 @@ enum {
   // the scanout reaches them again. in: top << 16 | bottom (rows, bottom exclusive, bottom at most the active height; a
   // bottom equal to the height means the start of the vertical blank). out: the scan line on return. kIOReturnTimeout
   // after 40 ms. Reads only the scan line, scan status and active height registers (as the flips do); no gate, no write.
+  // b07: the window after the rows is XENOS_GPU_WAIT_WINDOW lines (16 in b05 and b06); before the surface is shown the wait
+  // returns at once (the line with kXenosGPUWaitNotShown); a scan line standing still for 2 ms ends it early with
+  // kIOReturnTimeout (the line with kXenosGPUWaitStill). Lines are the low 13 bits.
   kXenosGPUScreenWait     = 4,
   // B-03's next form with B-02's second form (b06, 2026-12-04; used only when the GLD's limits file says "lazy"):
   // Stale (in: 1 or 0): the owner of the shown surface says the framebuffer will fall behind it. XenosGPU then stops
@@ -85,6 +113,14 @@ enum {
   kXenosGPUScreenPointerRect = 7,
   kXenosGPUScreenAddress  = kXenosGPUTiledTestScanoutAddress
 };
+#define kXenosGPUWaitLineMask 0x1FFFu
+#define kXenosGPUWaitNotShown 0x40000000u
+#define kXenosGPUWaitStill    0x80000000u
+// The lines after the bottom row that count as "just passed": an eighth of the lines the drawing may use before the scanout
+// reaches the top row again (the active height, about 45 blank lines, less the rows), at least 16, at most 64.
+#define XENOS_GPU_WAIT_WINDOW(height, top, bottom) \
+  ((((height) + 45u - ((bottom) - (top))) >> 3) < 16u ? 16u : (((height) + 45u - ((bottom) - (top))) >> 3) > 64u ? 64u : \
+   (((height) + 45u - ((bottom) - (top))) >> 3))
 
 // G4d: an administrator client of the XenosGPUCompositorScanoutTest personality can reserve the
 // fixed second scanout buffer for checked GPU commands. It has no CPU mapping or memory handle.

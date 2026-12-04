@@ -32,6 +32,7 @@ public:
   IOReturn lastRefusal(void *reason, void *word, void *detail, void *, void *, void *);
   IOReturn status(void *lost, void *frames, void *completed, void *, void *, void *);
   IOReturn screen(void *operation, void *argument, void *value, void *, void *, void *);
+  IOReturn pointer(void *operation, void *xy, void *wh, void *value, void *, void *);   // b07
   IOReturn scanoutTest(void *operation, void *fence, void *, void *, void *, void *);
 
 private:

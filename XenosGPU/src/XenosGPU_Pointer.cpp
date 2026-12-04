@@ -9,12 +9,13 @@
 // shared memory says so).
 //
 // The pointer's state is read from IOFramebuffer's shared cursor memory (StdFBShmem_t, the protected member priv of the
-// 10.4 SDK's IOFramebuffer) of XenonFramebufferTest, found by class name. Only data is read: no IOFramebuffer function is
-// called and no IOGraphics symbol is imported. If the memory does not look like this screen's, the watch switches itself
+// 10.4 SDK's IOFramebuffer) of XenonFramebufferTest, found by class name. Only data is read here: no IOFramebuffer function is
+// called and no IOGraphics symbol is imported (b07's pointer hold, at the end of this file, calls one through the object). If the memory does not look like this screen's, the watch switches itself
 // off for this attach (one log line) and nothing else changes.
 //
 #include "XenosGPU.hpp"
-#define protected public          // priv only; nothing else of IOFramebuffer is used here
+#include "XenosPointerHold.h"
+#define protected public          // priv and the framebuffer fields; the only function called is moveCursor (b07, below)
 #include <IOKit/graphics/IOFramebuffer.h>
 #undef protected
 
@@ -395,4 +396,183 @@ void XenosGPU::drawnStop(const char *why) {
   _drawnFence = 0;
   _drawnSaved.drawn = 0;
   _drawnDraws = _drawnLifts = _drawnDrops = _drawnLate = _drawnUnknown = 0;
+}
+
+//
+// b07 (2026-12-04): the pointer held out of an area of Tiger's framebuffer while a client (the GLD) writes there; b06-4's
+// fault (XenosPointerHold.h has the rules and why). IOFramebuffer's own hideCursor and showCursor (IOGraphics-179.2, read
+// for behaviour) do not fit: both only try the shared lock and return without a word when it is busy, so a hide that did not
+// happen cannot be told from one that did, and an unpaired show would draw the pointer while another reason still hides it;
+// and hideCursor hides it wherever it is (a blink at every write). So the take-out is done here under the same lock
+// (ev_try_lock and ev_unlock, which IOGraphicsFamily and IOHIDFamily import too), and the pointer is drawn again by
+// IOFramebuffer itself: the reason given back leaves it obscured, and moveCursor (a virtual function of IOGraphicsDevice,
+// called through the object: no import) to where it is draws it. If moveCursor finds the lock busy it does nothing, and the
+// obscured pointer comes back at the next real move, as IOFramebuffer's own obscure does. On the work loop (the gate): the
+// hold, the release, the 100 ms safety net (the present timer) and a closing client.
+//
+static const UInt32 kHoldTicks = 100 * 50000;              // 100 ms of the 50 MHz time base
+static const UInt32 kHoldLockTries = 100;                  // with 10 us between: about 1 ms
+
+static inline UInt32 holdTimeBase(void) {
+  UInt32 value;
+  __asm__ volatile ("mftb %0" : "=r" (value));
+  return value;
+}
+
+static bool cursorLock(StdFBShmem_t *shmem) {
+  for (UInt32 i = 0; i < kHoldLockTries; i++) {
+    if (ev_try_lock(&shmem->cursorSema)) return true;
+    IODelay(10);
+  }
+  return false;
+}
+
+static XphBounds holdBounds(const IOGBounds &b) {
+  XphBounds r;
+  r.minx = b.minx; r.maxx = b.maxx; r.miny = b.miny; r.maxy = b.maxy;
+  return r;
+}
+
+static XphBounds pointerAt(const StdFBShmem_t *s) {
+  const int index = s->frame == 0 ? 0 : 1;
+  return xph_pointer_bounds(s->cursorLoc.x, s->cursorLoc.y, s->hotSpot[index].x, s->hotSpot[index].y,
+                            s->cursorSize[index].width, s->cursorSize[index].height);
+}
+
+IOReturn XenosGPU::pointerHold(void *client, UInt32 operation, UInt32 xy, UInt32 wh, UInt32 *value) {
+  if (_gate == NULL) return kIOReturnNotReady;
+  const UInt32 area[2] = {xy, wh};
+  return _gate->runAction(&XenosGPU::pointerHoldAction, client, (void *)(uintptr_t)operation, (void *)area, value);
+}
+
+IOReturn XenosGPU::pointerHoldAction(OSObject *owner, void *client, void *operationArg, void *areaArg, void *valueArg) {
+  XenosGPU *self = (XenosGPU *)owner;
+  const UInt32 operation = (UInt32)(uintptr_t)operationArg, *area = (const UInt32 *)areaArg;
+  UInt32 *value = (UInt32 *)valueArg;
+  *value = 0;
+  if (operation == kXenosGPUPointerRelease) {
+    if (self->_holdOwner != client || self->_holdGiving) return kIOReturnNotPermitted;   // ended by the safety net already
+    *value = self->holdEnd(NULL);
+    return kIOReturnSuccess;
+  }
+  if (operation != kXenosGPUPointerHold) return kIOReturnBadArgument;
+  const SInt32 x = (SInt16)(area[0] >> 16), y = (SInt16)(area[0] & 0xFFFF), w = (SInt32)(area[1] >> 16), h = (SInt32)(area[1] & 0xFFFF);
+  if (w < 1 || h < 1) return kIOReturnBadArgument;
+  if (self->_holdOwner != NULL) {
+    self->_holdBusy++;
+    return kIOReturnBusy;
+  }
+  if (!self->_presenting) return kIOReturnNotReady;       // the safety net runs on the present timer
+  StdFBShmem_t *shmem = self->_pointerFramebuffer ? static_cast<IOFramebuffer *>(self->_pointerFramebuffer)->priv : NULL;
+  FramebufferFields fb;
+  if (!self->pointerMemoryPlausible(shmem) || !framebufferFields(self->_pointerFramebuffer, self->_width, &fb) ||
+      shmem->hardwareCursorActive != 0) {
+    return kIOReturnUnsupported;
+  }
+  XphArea a;
+  a.x = x; a.y = y; a.w = w; a.h = h;
+  bool taken = false;
+  if (xph_near(shmem->cursorShow, holdBounds(shmem->saveRect), pointerAt(shmem), a)) {
+    if (!cursorLock(shmem)) {
+      self->_holdBusy++;
+      return kIOReturnBusy;
+    }
+    // Looked at again under the lock: IOFramebuffer may have moved or drawn it meanwhile.
+    int result = 0;
+    if (shmem->hardwareCursorActive == 0 && xph_near(shmem->cursorShow, holdBounds(shmem->saveRect), pointerAt(shmem), a)) {
+      int32_t show = shmem->cursorShow;     // a byte in Tiger's header
+      result = xph_take(&show, holdBounds(shmem->saveRect), fb.saved, (volatile uint32_t *)fb.pixels, fb.rowWords,
+                        self->_width, self->_height);
+      if (result == 1) shmem->cursorShow = (char)show;
+    }
+    ev_unlock(&shmem->cursorSema);
+    if (result < 0) {
+      self->_holdOdd++;
+      return kIOReturnUnsupported;
+    }
+    taken = result == 1;
+  }
+  self->_holdOwner = self->_holdLastClient = client;
+  self->_holdTaken = taken;
+  self->_holdGiving = false;
+  self->_holdX = x; self->_holdY = y; self->_holdW = w; self->_holdH = h;
+  self->_holdStart = holdTimeBase();
+  self->_holds++;
+  if (taken) self->_holdTakes++;
+  *value = taken ? 1 : 0;
+  return kIOReturnSuccess;
+}
+
+// The hold ended (by its client, the safety net or a closing client). Returns the release's answer (XenosGPUProtocol.h).
+UInt32 XenosGPU::holdEnd(const char *why) {
+  StdFBShmem_t *shmem = _pointerFramebuffer ? static_cast<IOFramebuffer *>(_pointerFramebuffer)->priv : NULL;
+  UInt32 answer = kXenosGPUPointerNotTaken;
+  if (shmem == NULL) {                 // cannot happen while a hold runs (the framebuffer is kept until stop)
+    _holdOwner = NULL;
+    return answer;
+  }
+  if (_holdTaken) {
+    if (!cursorLock(shmem)) {          // tried again on the next ticks; the pointer stays hidden until then
+      _holdGiving = true;
+      _holdGiveRetries++;
+      return kXenosGPUPointerNextMove;
+    }
+    int32_t show = shmem->cursorShow, obscured = shmem->cursorObscured;   // bytes in Tiger's header
+    const int given = xph_give(&show, &obscured);
+    if (given >= 0) {
+      shmem->cursorShow = (char)show;
+      shmem->cursorObscured = (char)obscured;
+    }
+    ev_unlock(&shmem->cursorSema);
+    if (given == 1) {
+      Point at = shmem->cursorLoc;
+      static_cast<IOFramebuffer *>(_pointerFramebuffer)->moveCursor(&at, shmem->frame);
+      if (shmem->cursorShow == 0) {
+        answer = kXenosGPUPointerDrawn;
+        _holdDrawn++;
+      } else {
+        answer = kXenosGPUPointerNextMove;
+        _holdNextMove++;
+      }
+    } else if (given == 0) {
+      answer = kXenosGPUPointerStillHidden;
+      _holdStillHidden++;
+    } else {
+      answer = kXenosGPUPointerOdd;
+      _holdOdd++;
+    }
+  } else {
+    XphArea a;
+    a.x = _holdX; a.y = _holdY; a.w = _holdW; a.h = _holdH;
+    if (shmem->cursorShow == 0 && xph_touch(holdBounds(shmem->saveRect), a, 0)) {
+      answer |= kXenosGPUPointerRaced;
+      _holdRaced++;
+    }
+  }
+  _holdOwner = NULL;
+  _holdTaken = _holdGiving = false;
+  if (why != NULL || (_holds % 1000) == 0) holdLog(why != NULL ? why : "every 1,000");
+  return answer;
+}
+
+// On the present timer: a hold older than 100 ms ends here, and a give-back that found the lock busy is tried again.
+void XenosGPU::holdTick(void) {
+  if (_holdOwner == NULL) return;
+  if (_holdGiving) {
+    _holdGiving = false;
+    holdEnd(NULL);
+    return;
+  }
+  if (holdTimeBase() - _holdStart > kHoldTicks) {
+    _holdLate++;
+    holdEnd("100 ms passed");
+  }
+}
+
+void XenosGPU::holdLog(const char *why) {
+  IOLog("XenosGPU: pointer holds (%s): %lu holds, %lu taken, %lu drawn again, %lu at the next move, %lu still hidden, "
+        "%lu busy, %lu ended late, %lu raced, %lu odd, %lu give retries\n", why, (unsigned long)_holds,
+        (unsigned long)_holdTakes, (unsigned long)_holdDrawn, (unsigned long)_holdNextMove, (unsigned long)_holdStillHidden,
+        (unsigned long)_holdBusy, (unsigned long)_holdLate, (unsigned long)_holdRaced, (unsigned long)_holdOdd,
+        (unsigned long)_holdGiveRetries);
 }

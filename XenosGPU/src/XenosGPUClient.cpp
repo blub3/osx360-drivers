@@ -67,6 +67,7 @@ IOExternalMethod *XenosGPUClient::getTargetAndMethodForIndex(IOService **target,
     { NULL, (IOMethod)&XenosGPUClient::status,         kIOUCScalarIScalarO, 0, 3 },
     { NULL, (IOMethod)&XenosGPUClient::scanoutTest,    kIOUCScalarIScalarO, 2, 0 },
     { NULL, (IOMethod)&XenosGPUClient::screen,         kIOUCScalarIScalarO, 2, 1 },
+    { NULL, (IOMethod)&XenosGPUClient::pointer,        kIOUCScalarIScalarO, 3, 1 },
   };
   if (index >= kXenosGPUClientMethodCount) {
     return NULL;
@@ -100,6 +101,16 @@ IOReturn XenosGPUClient::screen(void *operation, void *argument, void *value, vo
   }
   *(UInt32 *)value = 0;
   return _gpu->screen(this, op, (UInt32)(uintptr_t)argument, (UInt32 *)value, allowed);
+}
+
+// b07: the pointer hold, for the clients that may attach the screen surface (XenosGPUProtocol.h, XenosPointerHold.h).
+IOReturn XenosGPUClient::pointer(void *operation, void *xy, void *wh, void *value, void *, void *) {
+  const bool windowServer = _screenWindowServerPID != 0 && _screenWindowServerPID == (UInt32)proc_selfpid() &&
+                            _gpu->getProperty("XenosGPUScreen") == kOSBooleanTrue;
+  const bool test = _screenAdministrator && _gpu->getProperty("XenosGPUScreenTest") == kOSBooleanTrue;
+  *(UInt32 *)value = 0;
+  if (!windowServer && !test) return kIOReturnNotPermitted;
+  return _gpu->pointerHold(this, (UInt32)(uintptr_t)operation, (UInt32)(uintptr_t)xy, (UInt32)(uintptr_t)wh, (UInt32 *)value);
 }
 
 IOReturn XenosGPUClient::clientMemoryForType(UInt32 type, IOOptionBits *options, IOMemoryDescriptor **memory) {

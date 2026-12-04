@@ -93,6 +93,12 @@ bool XenosGPU::start(IOService *provider) {
   _drawnFence = _drawnFlightStart = 0;
   _drawnSaved.drawn = 0;
   _drawnDraws = _drawnLifts = _drawnDrops = _drawnLate = _drawnUnknown = 0;
+  _holdOwner = _holdLastClient = NULL;        // b07: the pointer hold
+  _holdTaken = _holdGiving = false;
+  _holdX = _holdY = _holdW = _holdH = 0;
+  _holdStart = 0;
+  _holds = _holdTakes = _holdDrawn = _holdNextMove = _holdStillHidden = _holdBusy = _holdLate = _holdRaced = _holdOdd =
+      _holdGiveRetries = 0;
   _cursorTestOn = false;
   _screenPresents = 0;
   _flips = _flipLate = _flipRetries = _flipFailed = _flipLine = 0;
@@ -352,6 +358,7 @@ void XenosGPU::present(IOTimerEventSource *sender) {
     return;
   }
   reapScanoutTest();
+  holdTick();                       // b07: a pointer hold never outlives 100 ms
   if (_flipOn) {
     if (!_flipTiledTest) {
       presentFlip(sender);

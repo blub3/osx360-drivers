@@ -165,13 +165,12 @@ void XenosGPU::presentTiledTest(IOTimerEventSource *sender) {
     failure = "tiled scanout state changed before flip";
   } else if (flipTimeBase() - _flipLast >= kFlipTimeoutTicks) {
     failure = "tiled scanout did not flip within 100 ms";
-  } else if (ringDrained()) {
-    if (!_flipFrameReady) {
-      recordTiledTest();
-      _tiledTestFence = recordFence();
-      submit();
-      _flipFrameReady = true;
-    } else if (fenceCompleted(_tiledTestFence)) {
+  } else if (_flipFrameReady) {
+    // b07 (B-09): the frame to show is ready once its fence has completed; the flip no longer waits for the whole ring to
+    // drain. Before, a client drawing at the start of every blank (a screen wait for the blank) kept the ring busy through
+    // the flip's lines, and the timer, polling once a millisecond while busy, never flipped ("did not flip within 100 ms",
+    // b06-4 and the vblank eye run of 2026-12-04).
+    if (fenceCompleted(_tiledTestFence)) {
       bool failed = false;
       if (flipDuringVBlank(_flipBuffer, &failed)) {
         if (_flipLate == 0) {
@@ -185,8 +184,13 @@ void XenosGPU::presentTiledTest(IOTimerEventSource *sender) {
       } else if (failed) {
         failure = "tiled scanout address was refused";
       }
-      delay = flipPollUS();
     }
+    delay = flipPollUS();
+  } else if (ringDrained()) {
+    recordTiledTest();
+    _tiledTestFence = recordFence();
+    submit();
+    _flipFrameReady = true;
   }
   if (failure != NULL) {
     flipOff(failure);
@@ -337,6 +341,12 @@ IOReturn XenosGPU::scanoutTest(void *client, UInt32 operation, UInt32 argument, 
 
 IOReturn XenosGPU::closeScanoutTestAction(OSObject *owner, void *client, void *, void *, void *) {
   XenosGPU *self = (XenosGPU *)owner;
+  if (self->_holdOwner == client) {               // b07: the pointer back, and the counts in the log
+    self->holdEnd("its client closed");
+  } else if (self->_holdLastClient == client) {
+    self->holdLog("its client closed");
+  }
+  if (self->_holdLastClient == client) self->_holdLastClient = NULL;
   if (self->_scanoutTestOwner == client) {
     if (self->_screenAttached) {
       if (self->_flipOn) {
@@ -497,24 +507,43 @@ IOReturn XenosGPU::screenAction(OSObject *owner, void *client, void *operationAr
 // check reads two fields without the gate; a wrong answer there costs one wait, nothing else. The line time (14.8 us at
 // 1080p and 60 Hz) only shortens the sleep; the decision is always the register's.
 //
-static const UInt32 kWaitWindowLines = 16;     // "just passed": within 16 lines (237 us at 1080p) after the bottom row
+// b07: the window after the rows is XENOS_GPU_WAIT_WINDOW lines (16 before: b06's 60 s watch had 5 waits time out, each at
+// line 0); a scan line that stands still for 2 ms ends the wait at once (kXenosGPUWaitStill) instead of after 40 ms [guess,
+// not verified: the timed-out waits of b06 read a counter that stood at 0]; and before the surface is shown the wait
+// returns at once (kXenosGPUWaitNotShown): nothing of the client's drawing is on the screen yet, and a wait spinning in the
+// blank lines then only competes with the first flip.
 static const UInt32 kWaitTimeoutTicks = 40 * 50000;
+static const UInt32 kWaitStillTicks = 2 * 50000;
 IOReturn XenosGPU::screenWait(void *client, UInt32 span, UInt32 *value) {
   const UInt32 top = span >> 16, bottom = span & 0xFFFF;
   if (!_screenAttached || _scanoutTestOwner != client) return kIOReturnNotPermitted;
   if (_gpuLost || !_presenting) return kIOReturnNotResponding;
   const UInt32 height = readReg(kRegActiveHeight) & kScanlineMask;
   if (height == 0 || top >= bottom || bottom > height) return kIOReturnBadArgument;
+  if (!_flipOn || _flipFront != 1) {
+    *value = (readReg(kRegScanline) & kScanlineMask) | kXenosGPUWaitNotShown;
+    return kIOReturnSuccess;
+  }
+  const UInt32 window = XENOS_GPU_WAIT_WINDOW(height, top, bottom);
   const UInt32 started = flipTimeBase();
+  UInt32 lastLine = 0xFFFFFFFF, lastChange = started;
   for (;;) {
     const UInt32 line = readReg(kRegScanline) & kScanlineMask;
     const bool blank = (readReg(kRegScanStatus) & kVBlankActive) != 0;
-    if (bottom == height ? blank && line >= height && line < height + kWaitWindowLines
-                         : line >= bottom && line < bottom + kWaitWindowLines) {
+    const UInt32 now = flipTimeBase();
+    if (bottom == height ? blank && line >= height && line < height + window
+                         : line >= bottom && line < bottom + window) {
       *value = line;
       return kIOReturnSuccess;
     }
-    if (flipTimeBase() - started > kWaitTimeoutTicks) {
+    if (line != lastLine) {
+      lastLine = line;
+      lastChange = now;
+    } else if (now - lastChange > kWaitStillTicks) {
+      *value = line | kXenosGPUWaitStill;
+      return kIOReturnTimeout;
+    }
+    if (now - started > kWaitTimeoutTicks) {
       *value = line;
       return kIOReturnTimeout;
     }

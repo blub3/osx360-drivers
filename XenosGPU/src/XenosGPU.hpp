@@ -89,6 +89,7 @@ public:
   IOReturn scanoutTest(void *client, UInt32 operation, UInt32 argument, UInt32 windowServerPID);
   IOReturn screen(void *client, UInt32 operation, UInt32 argument, UInt32 *value, bool allowed);
   IOReturn screenWait(void *client, UInt32 span, UInt32 *value);
+  IOReturn pointerHold(void *client, UInt32 operation, UInt32 xy, UInt32 wh, UInt32 *value);   // b07
   void closeScanoutTest(void *client);
 
   // Command submission (XenosGPU_Submit.cpp, step 1.4).
@@ -257,6 +258,19 @@ private:
   void drawnDrop(void);
   void drawnTick(bool force);
   void drawnStop(const char *why);
+  // b07: the pointer held out of an area of the framebuffer while a client writes there (XenosPointerHold.h).
+  void                     *_holdOwner;              // the client holding, NULL: none
+  void                     *_holdLastClient;         // the last client that held: its close logs the counts
+  bool                      _holdTaken;              // a reason to hide counted in IOFramebuffer's cursorShow
+  bool                      _holdGiving;             // ended, but the shared lock was busy: given back on the next tick
+  SInt32                    _holdX, _holdY, _holdW, _holdH;
+  UInt32                    _holdStart;
+  UInt32                    _holds, _holdTakes, _holdDrawn, _holdNextMove, _holdStillHidden, _holdBusy, _holdLate,
+                            _holdRaced, _holdOdd, _holdGiveRetries;
+  static IOReturn pointerHoldAction(OSObject *owner, void *client, void *operation, void *area, void *value);
+  UInt32 holdEnd(const char *why);
+  void holdTick(void);
+  void holdLog(const char *why);
   UInt32 flipAddress(UInt32 index);
   bool flipScanoutAt(UInt32 address);
   bool flipDuringVBlank(UInt32 address, bool *failed);
