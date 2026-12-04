@@ -95,6 +95,9 @@ static int giveScreen, screenAttaches, screenPresents, screenDetaches;
 static int screenWaits, screenWaitRefuse;
 static uint32_t screenWaitSpan;
 static int screenWaitSubmits;
+static int screenStales, screenLifts, screenLiftSubmits, screenLiftWaits, pointerShown;
+static kern_return_t staleAnswer = KERN_SUCCESS;
+static uint32_t screenLiftSpan;
 kern_return_t xenos_screen(XenosClient *client, uint32_t operation, uint32_t argument, uint32_t *value) {
   (void)client;
   if (value) *value = 0;
@@ -116,6 +119,22 @@ kern_return_t xenos_screen(XenosClient *client, uint32_t operation, uint32_t arg
         regionCount--;
         break;
       }
+    return KERN_SUCCESS;
+  }
+  if (operation == kXenosGPUScreenStale) {       /* b06: answered as asked; b05 says "bad argument" */
+    screenStales++;
+    if (value) *value = 0x2103;
+    return staleAnswer;
+  }
+  if (operation == kXenosGPUScreenLift) {
+    screenLifts++;
+    screenLiftSpan = argument;
+    screenLiftSubmits = submits;
+    screenLiftWaits = screenWaits;
+    return KERN_SUCCESS;
+  }
+  if (operation == kXenosGPUScreenPointerRect) {
+    if (value) *value = pointerShown ? (argument == 0 ? 10u << 16 | 20u : 26u << 16 | 36u) : 0;
     return KERN_SUCCESS;
   }
   if (operation == kXenosGPUScreenWait) {        /* B-09: answered as b05 would, or refused as b04 does */
@@ -301,7 +320,7 @@ static void stretchedLayers(int filter) {
 /* B-03's check: the surface copied into the arena and read back. No GPU runs here, so the bytes the GPU would write are
    planted: the calibration in the scanout's byte order as the hardware might give it (bytes reversed), the surface's words. */
 static uint32_t swapped(uint32_t v) { return v >> 24 | (v >> 8 & 0xff00u) | (v << 8 & 0xff0000u) | v << 24; }
-static void screenReadBack(void) {
+static void screenReadBack(int lazy) {
   const uint32_t base = kCommands + XENOS_2D_SCRATCH;
   Xenos2DSurface target;
   uint32_t i, x, y, into[3], wrong = 0;
@@ -310,13 +329,18 @@ static void screenReadBack(void) {
   for (i = 0; i < 1024; i++) arena.cpu[(base + 4096) / 4 + i] = 0;
   memcpy(into, resolvesInto, sizeof into);
   refusedBatches = 0;
+  /* b06: lazy with the cached target, the surface is copied there (h6) and read in the GPU's order; else into the arena */
+  volatile uint32_t *planted = lazy && readbackCPU != NULL ? (volatile uint32_t *)readbackCPU : arena.cpu + (base + 8192) / 4;
+  const uint32_t cachedResolves = lazy && readbackCPU != NULL ? 1 : 0;
+  xenos_gpu_exec_screen_lazy(lazy);
   r = xenos_gpu_exec_screen_read_back(out);
   expect(r == XD_GPU_REFUSED && refusedBatches == 0, "screen read back: no calibration, refused", r, refusedBatches);
-  expect(resolvesInto[0] - into[0] == 3 && resolvesInto[2] == into[2], "screen read back: three resolves, all into the arena",
-         (long)(resolvesInto[0] - into[0]), (long)(resolvesInto[2] - into[2]));
+  expect(resolvesInto[0] - into[0] == 3 - cachedResolves && resolvesInto[1] - into[1] == cachedResolves && resolvesInto[2] == into[2],
+         "screen read back: three resolves, into the arena (the last into the cached target if given)",
+         (long)(resolvesInto[0] - into[0]), (long)(resolvesInto[1] - into[1]));
   for (i = 0; i < 1024; i++) arena.cpu[(base + 4096) / 4 + i] = swapped(0x11223344u);
   for (y = 0; y < 1080; y++)
-    for (x = 0; x < 1920; x++) arena.cpu[(base + 8192) / 4 + xenos_2d_word(&target, x, y)] = swapped(0xff000000u | y << 12 | x);
+    for (x = 0; x < 1920; x++) planted[xenos_2d_word(&target, x, y)] = swapped(0xff000000u | y << 12 | x);
   r = xenos_gpu_exec_screen_read_back(out);
   for (y = 0; y < 1080; y++)
     for (x = 0; x < 1920; x++) wrong += out[y * 1920 + x] != (0xff000000u | y << 12 | x);
@@ -326,7 +350,7 @@ static void screenReadBack(void) {
     Xenos2DSurface small;
     xenos_2d_surface_init(&small, 0, 40, 30);
     for (y = 0; y < 30; y++)
-      for (x = 0; x < 40; x++) arena.cpu[(base + 8192) / 4 + xenos_2d_word(&small, x, y)] = swapped(0xff000000u | (y + 1050) << 12 | (x + 1880));
+      for (x = 0; x < 40; x++) planted[xenos_2d_word(&small, x, y)] = swapped(0xff000000u | (y + 1050) << 12 | (x + 1880));
     wrong = 0;
     r = xenos_gpu_exec_screen_read_rect(&inside, out);
     for (y = 0; y < 30; y++)
@@ -336,6 +360,7 @@ static void screenReadBack(void) {
       expect(xenos_gpu_exec_screen_read_rect(&bad[i], out) == XD_GPU_REFUSED, "screen read rect: outside or empty refused", (long)i, 0);
   }
   resolvesInto[0] = into[0];          /* the read back always resolves into the arena; main counts the composition's resolves */
+  xenos_gpu_exec_screen_lazy(0);
 }
 
 static void screenDirect(void) {
@@ -389,6 +414,46 @@ static void screenDirect(void) {
     r = xenos_gpu_exec_screen_compose_clipped(layers, 3, -30, 100, clips, 2, &fence);
     expect(r == XD_GPU_OK && screenWaits == 2 && !xenos_gpu_exec_pace.waited, "pace: off, no wait", screenWaits, 0);
   }
+  /* b06 (lazy): one lift of the clips' rows before the first batch, before the pace wait; stale answered as the kernel says */
+  {
+    int before = submits;
+    XenosRect p;
+    screenLifts = screenStales = 0;
+    xenos_gpu_exec_screen_lazy(1);
+    r = xenos_gpu_exec_screen_compose_clipped(layers, 3, -30, 100, clips, 2, &fence);
+    expect(r == XD_GPU_OK && screenLifts == 1 && screenLiftSpan == (100u << 16 | 140u) && screenLiftSubmits == before && submits > before,
+           "lazy: one lift of rows 100 to 140 before the first batch", screenLifts, (long)screenLiftSpan);
+    xenos_gpu_exec_screen_pace(1);
+    screenWaits = 0;
+    before = submits;
+    r = xenos_gpu_exec_screen_compose_clipped(layers, 3, -30, 100, clips, 2, &fence);
+    expect(r == XD_GPU_OK && screenLifts == 2 && screenLiftWaits == 0 && screenWaits == 1 && screenLiftSubmits == before,
+           "lazy and paced: the lift, then the wait, then the batches", screenLifts, screenWaits);
+    xenos_gpu_exec_screen_pace(0);
+    expect(xenos_gpu_exec_screen_compose_clipped(layers, 3, 5000, 0, clips, 2, &fence) == XD_GPU_OK && screenLifts == 3,
+           "lazy: lifted even when nothing is drawn (the rows are asked for)", screenLifts, 0);
+    xenos_gpu_exec_screen_lazy(0);
+    r = xenos_gpu_exec_screen_compose_clipped(layers, 3, -30, 100, clips, 2, &fence);
+    expect(r == XD_GPU_OK && screenLifts == 3, "lazy: off, no lift", screenLifts, 0);
+    staleAnswer = KERN_SUCCESS;
+    expect(xenos_gpu_exec_screen_stale() == XD_GPU_OK, "stale: agreed", screenStales, 0);
+    staleAnswer = kIOReturnNotReady;
+    expect(xenos_gpu_exec_screen_stale() == XD_GPU_AGAIN, "stale: not ready, asked again later", screenStales, 0);
+    staleAnswer = kIOReturnBusy;
+    expect(xenos_gpu_exec_screen_stale() == XD_GPU_AGAIN, "stale: busy, asked again later", screenStales, 0);
+    staleAnswer = kIOReturnBadArgument;
+    expect(xenos_gpu_exec_screen_stale() == XD_GPU_REFUSED, "stale: a kernel without it (b05) refuses", screenStales, 0);
+    staleAnswer = kIOReturnUnsupported;
+    expect(xenos_gpu_exec_screen_stale() == XD_GPU_REFUSED && screenStales == 5, "stale: unsupported refuses", screenStales, 0);
+    staleAnswer = KERN_SUCCESS;
+    expect(xenos_gpu_exec_screen_lift(50, 40) == XD_GPU_REFUSED && xenos_gpu_exec_screen_lift(0, 1080) == XD_GPU_OK && screenLifts == 4,
+           "lift: an empty span refused, a good one asked", screenLifts, 0);
+    pointerShown = 1;
+    expect(xenos_gpu_exec_screen_pointer_rect(&p) == XD_GPU_OK && p.x == 10 && p.y == 20 && p.w == 16 && p.h == 16,
+           "pointer rect: (10, 20) 16 x 16", p.x, p.w);
+    pointerShown = 0;
+    expect(xenos_gpu_exec_screen_pointer_rect(&p) == XD_GPU_OK && p.w == 0 && p.h == 0, "pointer rect: none shown", p.w, 0);
+  }
   /* B-06: with the texture cache, the copies read from heap allocations the checker knows; an unchanged update writes
      nothing, one changed texel one band; the cache's copy holds the texels */
   {
@@ -429,7 +494,8 @@ static void screenDirect(void) {
   expect(screenDetaches == 1 && xenos_gpu_exec_screen_compose_clipped(layers, 3, -30, 100, clips, 2, &fence) == XD_GPU_REFUSED,
          "screen: detached", screenDetaches, 0);
   expect(xenos_gpu_exec_screen_attach() == XD_GPU_OK && screenAttaches == 2, "screen: attached again", screenAttaches, 0);
-  screenReadBack();
+  screenReadBack(0);
+  screenReadBack(1);
   xenos_gpu_exec_screen_detach();
   expect(xenos_gpu_exec_screen_read_back(out) == XD_GPU_REFUSED, "screen read back: refused when detached", 0, 0);
   giveScreen = 0;

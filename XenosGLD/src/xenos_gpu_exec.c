@@ -108,6 +108,7 @@ enum { kBatchWords = 4096 };
 static uint32_t slotsUsed, cmdAt, batchFrom, pending;     /* scratch slots taken; command words: next, first not submitted; fence */
 static uint32_t batches;                                   /* submissions, for the tests */
 static int screenPaced;                                    /* B-09: xenos_gpu_exec_screen_pace */
+static int screenLazy;                                     /* b06: xenos_gpu_exec_screen_lazy */
 
 static void batchReset(void) { slotsUsed = cmdAt = batchFrom = pending = 0; }
 
@@ -564,15 +565,18 @@ int xenos_gpu_exec_screen_compose_clipped(const XenosDisplayLayer *layers, uint3
     paceSpan = 0;
     memset(&xenos_gpu_exec_pace, 0, sizeof xenos_gpu_exec_pace);
     if (texCacheOn) xtc_next_update(&texCache);
-    if (screenPaced && screenKernel && clipCount > 0) {
+    if ((screenPaced || screenLazy) && screenKernel && clipCount > 0) {
       uint32_t top = 0xffffu, bottom = 0;
       for (i = 0; i < clipCount; i++) {
         if ((uint32_t)clips[i].y < top) top = (uint32_t)clips[i].y;
         if ((uint32_t)(clips[i].y + clips[i].h) > bottom) bottom = (uint32_t)(clips[i].y + clips[i].h);
       }
-      xenos_gpu_exec_pace.top = top;
-      xenos_gpu_exec_pace.bottom = bottom;
-      paceSpan = top << 16 | bottom;
+      if (screenLazy) xenos_gpu_exec_screen_lift(top, bottom);   /* b06: the drawn pointer out of these rows first */
+      if (screenPaced) {
+        xenos_gpu_exec_pace.top = top;
+        xenos_gpu_exec_pace.bottom = bottom;
+        paceSpan = top << 16 | bottom;
+      }
     }
     r = drawLayersClipped(layers, count, &screenSurface, kCommands + XENOS_2D_SCRATCH, originX, originY, clips, clipCount, fence);
     if (xenos_gpu_exec_pace.waited) xenos_gpu_exec_pace.drawnUS = (uint32_t)((now() - paceReturned) * 1e6);
@@ -582,6 +586,40 @@ int xenos_gpu_exec_screen_compose_clipped(const XenosDisplayLayer *layers, uint3
 }
 
 void xenos_gpu_exec_screen_pace(int on) { screenPaced = on != 0; }
+
+void xenos_gpu_exec_screen_lazy(int on) { screenLazy = on != 0; }
+
+int xenos_gpu_exec_screen_stale(void) {
+  uint32_t map = 0;
+  kern_return_t kr;
+  if (!screenKernel) return XD_GPU_REFUSED;
+  kr = xenos_screen(&client, kXenosGPUScreenStale, 1, &map);
+  if (kr == KERN_SUCCESS) {
+    fprintf(stderr, "gpu: framebuffer stale, pointer drawn by XenosGPU (byte map 0x%04x)\n", (unsigned)map);
+    return XD_GPU_OK;
+  }
+  if (kr == kIOReturnNotReady || kr == kIOReturnBusy) return XD_GPU_AGAIN;
+  fprintf(stderr, "gpu: framebuffer stale refused: 0x%08x\n", kr);
+  return XD_GPU_REFUSED;
+}
+
+int xenos_gpu_exec_screen_lift(uint32_t top, uint32_t bottom) {
+  uint32_t lifted = 0;
+  if (!screenKernel || top >= bottom || bottom > 0xffffu) return XD_GPU_REFUSED;
+  return xenos_screen(&client, kXenosGPUScreenLift, top << 16 | bottom, &lifted) == KERN_SUCCESS ? XD_GPU_OK : XD_GPU_REFUSED;
+}
+
+int xenos_gpu_exec_screen_pointer_rect(XenosRect *r) {
+  uint32_t a = 0, b = 0;
+  r->x = r->y = r->w = r->h = 0;
+  if (!openOnce() || xenos_screen(&client, kXenosGPUScreenPointerRect, 0, &a) != KERN_SUCCESS ||
+      xenos_screen(&client, kXenosGPUScreenPointerRect, 1, &b) != KERN_SUCCESS) return XD_GPU_REFUSED;
+  if (a == 0 && b == 0) return XD_GPU_OK;
+  r->x = (int32_t)(a >> 16); r->y = (int32_t)(a & 0xffff);
+  r->w = (int32_t)(b >> 16) - r->x; r->h = (int32_t)(b & 0xffff) - r->y;
+  if (r->w <= 0 || r->h <= 0) r->x = r->y = r->w = r->h = 0;
+  return XD_GPU_OK;
+}
 
 /* B-02 (2026-12-04): a rectangle of the screen surface, read back as the whole one (pointer checks need only its area). */
 int xenos_gpu_exec_screen_read_rect(const XenosRect *rect, uint32_t *out) {
@@ -594,11 +632,14 @@ int xenos_gpu_exec_screen_read_rect(const XenosRect *rect, uint32_t *out) {
   if (!screenKernel || rect == NULL || rect->x < 0 || rect->y < 0 || rect->w <= 0 || rect->h <= 0 ||
       (uint32_t)rect->x + (uint32_t)rect->w > screenSurface.width || (uint32_t)rect->y + (uint32_t)rect->h > screenSurface.height)
     return XD_GPU_REFUSED;
+  uint32_t targetBytes;
+  /* b06, lazy only: h6's cached target when XenosGPU gives it (27.9 ms a screen, not seconds); otherwise the arena as before */
+  const int cached = readbackState == 1 && screenLazy;
   xenos_2d_surface_init(&calib, arena.gpu + base, 32, 32);
   calib.format = XENOS_2D_SCANOUT;
   xenos_2d_surface_init(&calibRead, arena.gpu + base + 4096, 32, 32);
-  if (xenos_2d_surface_init(&target, arena.gpu + base + 8192, (uint32_t)rect->w, (uint32_t)rect->h) == 0 ||
-      base + 8192 + target.pitch * target.rows * 4 > kArena) return XD_GPU_REFUSED;
+  targetBytes = xenos_2d_surface_init(&target, cached ? readback.gpu : arena.gpu + base + 8192, (uint32_t)rect->w, (uint32_t)rect->h);
+  if (targetBytes == 0 || (cached ? targetBytes > kReadback : base + 8192 + target.pitch * target.rows * 4 > kArena)) return XD_GPU_REFUSED;
   /* the calibration: known bytes filled in the scanout's format, copied as the surface will be */
   memset(&op, 0, sizeof op);
   op.kind = XENOS_2D_FILL; op.mode = XENOS_2D_REPLACE; op.dst = calib; op.color = known;
@@ -619,6 +660,18 @@ int xenos_gpu_exec_screen_read_rect(const XenosRect *rect, uint32_t *out) {
     for (j = 0; j < 4 && (word >> (8 * j) & 0xff) != b; j++) {}
     if (j == 4) { fprintf(stderr, "gpu: screen read back: calibration 0x%08x\n", (unsigned)word); return XD_GPU_REFUSED; }
     shift[k] = j;
+  }
+  if (cached) {                          /* in the GPU's own order after flushing the lines, then the bytes put right */
+    const uint32_t n = (uint32_t)rect->w * (uint32_t)rect->h;
+    invalidate(readback.cpu, targetBytes);
+    xenos_tile_read(&target, readback.cpu, out, (uint32_t)rect->w);
+    for (x = 0; x < n; x++) {
+      const uint32_t v = out[x];
+      uint32_t a = 0;
+      for (k = 0; k < 4; k++) a |= (v >> (8 * shift[k]) & 0xff) << (8 * k);
+      out[x] = a;
+    }
+    return XD_GPU_OK;
   }
   for (y = 0; y < (uint32_t)rect->h; y++)
     for (x = 0; x < (uint32_t)rect->w; x++) {

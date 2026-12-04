@@ -263,6 +263,7 @@ static int directHook(void *c, int operation, const XenosDisplayLayer *layers, u
   const XenosScreen *screen = screenHook(c);
   uint32_t i, fence = 0;
   int n, overlap = 0, r;
+  if (operation == XD_DIRECT_STALE) return directAttached ? xenos_gpu_exec_screen_stale() : XD_GPU_REFUSED;   /* b06 */
   if (operation == XD_DIRECT_DETACH) {
     if (!directAttached) return XD_GPU_REFUSED;
     xenos_gpu_exec_screen_detach();
@@ -303,8 +304,20 @@ static void directCheck(void) {
   const XenosScreen *screen = screenHook(NULL);
   uint32_t *surface, x, y, over0 = 0, over2 = 0, worst = 0, left = 0xffffffffu, top = 0xffffffffu, right = 0, bottom = 0;
   int r;
+  if (display.lastCheckDone) {          /* b06: the lazy check asked for below ran with this update */
+    SAY("display: direct check (stale framebuffer: the update's CPU picture against the surface): %s%u pixels differ, %u by more than 2, worst %u\n",
+        display.lastCheckDone < 0 ? "read failed; " : "", (unsigned)display.lastCheckPixels, (unsigned)display.lastCheckOver2,
+        (unsigned)display.lastCheckWorst);
+    display.lastCheckDone = 0;
+    display.checkNext = 0;
+  }
   if (access(XENOS_DIRECT_CHECK, F_OK) != 0) return;
   unlink(XENOS_DIRECT_CHECK);
+  if (display.stale) {                  /* surface and framebuffer differ by design: the next GPU-drawn update is checked */
+    display.checkNext = 1;
+    SAY("display: direct check: the framebuffer is stale; the next update drawn by the GPU is checked against its CPU picture\n");
+    return;
+  }
   if (!directAttached || screen == NULL || screen->width != 1920 || screen->height != 1080) {
     SAY("display: direct check: not possible (attached %d)\n", directAttached);
     return;
@@ -404,8 +417,53 @@ static void lazyCpu(void) {
 #endif
 }
 
+/* B-03's next form (b06, limits word "lazy"): the surface's old pixels for a catch-up while the framebuffer is stale (the
+   drawn pointer lifted out of those rows first), clipped to the surface; outside it the picture stays as readUnread left it. */
+static int surfaceReadHook(void *c, const XenosRect *b, uint32_t *out) {
+  const XenosScreen *screen = screenHook(c);
+  XenosRect r;
+  uint32_t *part, y;
+  int result;
+  if (screen == NULL) return XD_GPU_REFUSED;
+  r.x = b->x < 0 ? 0 : b->x; r.y = b->y < 0 ? 0 : b->y;
+  r.w = (b->x + b->w > (int32_t)screen->width ? (int32_t)screen->width : b->x + b->w) - r.x;
+  r.h = (b->y + b->h > (int32_t)screen->height ? (int32_t)screen->height : b->y + b->h) - r.y;
+  if (r.w <= 0 || r.h <= 0) return XD_GPU_OK;
+  if (xenos_gpu_exec_screen_lift((uint32_t)r.y, (uint32_t)(r.y + r.h)) != XD_GPU_OK) return XD_GPU_REFUSED;
+  part = malloc((size_t)r.w * (size_t)r.h * 4);
+  if (part == NULL) return XD_GPU_REFUSED;
+  result = xenos_gpu_exec_screen_read_rect(&r, part);
+  if (result == XD_GPU_OK)
+    for (y = 0; y < (uint32_t)r.h; y++)
+      memcpy(out + (size_t)(r.y - b->y + (int32_t)y) * (size_t)b->w + (size_t)(r.x - b->x), part + (size_t)y * (size_t)r.w, (size_t)r.w * 4);
+  free(part);
+  return result;
+}
+/* ... and the write-back before the surface is given up: the whole surface into Tiger's framebuffer, the pointer lifted, the
+   rectangle of IOFramebuffer's own pointer left alone (its pixels are IOFramebuffer's). Slow for now: a GPU copy and two
+   million uncached reads (to optimize later: the cached readback of h5). */
+static int writeBackHook(void *c) {
+  static uint32_t *whole;
+  const XenosScreen *screen = screenHook(c);
+  XenosRect skip;
+  uint32_t x, y;
+  if (screen == NULL || screen->base == NULL || screen->width != 1920 || screen->height != 1080) return XD_GPU_REFUSED;
+  if (whole == NULL && (whole = malloc(1920u * 1080u * 4u)) == NULL) return XD_GPU_REFUSED;
+  if (xenos_gpu_exec_screen_lift(0, screen->height) != XD_GPU_OK || xenos_gpu_exec_screen_read_back(whole) != XD_GPU_OK) return XD_GPU_REFUSED;
+  if (xenos_gpu_exec_screen_pointer_rect(&skip) != XD_GPU_OK) skip.w = skip.h = 0;
+  for (y = 0; y < screen->height; y++) {
+    volatile uint32_t *row = (volatile uint32_t *)screen->base + (size_t)y * (screen->rowBytes / 4);
+    const int inSkip = skip.w > 0 && (int32_t)y >= skip.y && (int32_t)y < skip.y + skip.h;
+    for (x = 0; x < screen->width; x++)
+      if (!inSkip || (int32_t)x < skip.x || (int32_t)x >= skip.x + skip.w) row[x] = whole[y * 1920u + x];
+  }
+  SAY("display: direct: framebuffer written back from the surface (pointer box (%d, %d) %d x %d left alone)\n", (int)skip.x,
+      (int)skip.y, (int)skip.w, (int)skip.h);
+  return XD_GPU_OK;
+}
+
 static int prepare(void) {
-  static const XenosDisplayHooks hooks = {NULL, queryHook, gpuHook, screenHook, directHook, NULL, NULL};   /* directLazy off: no surface read or write-back yet */
+  static const XenosDisplayHooks hooks = {NULL, queryHook, gpuHook, screenHook, directHook, surfaceReadHook, writeBackHook};
 #ifdef XENOS_GLD_WINDOWSERVER
   if (ready) return ready == 1;
   ready = 2;
@@ -428,6 +486,13 @@ static int prepare(void) {
     SAY("display: texture cache (B-06): GPU copies kept between updates, 48 MiB, every use hashed in bands of 16 rows\n");
   }
   lazyCpu();
+  if (takenLimits.lazy && display.mode == XD_DIRECT && display.deferCpu && display.cpuPaint) {
+    display.directLazy = 1;
+    xenos_gpu_exec_screen_lazy(1);
+    SAY("display: lazy (B-03's next form, b06): no CPU picture for GPU-drawn updates once XenosGPU agrees; pointer drawn by XenosGPU\n");
+  } else if (takenLimits.lazy) {
+    SAY("display: lazy asked, but this build has no lazy CPU path: off\n");
+  }
 #if defined(XENOS_GLD_GPU_ALONE) && (defined(XENOS_GLD_PRETEND) || defined(XENOS_GLD_SHADER_FILTER_ON))
   /* C3: linear stretched copies through the filter shader; the 2D path and the compose decision are switched together.
      c3c: in the pretend build (cpu-probe) only when asked (XENOS_SHADER_FILTER=1). c3d: always in the WindowServer variant
@@ -722,6 +787,10 @@ static void report(void) {
   if (display.mode == XD_DIRECT)
     SAY("display: direct: %u updates drawn by the GPU, %u CPU pictures uploaded, screen surface given up %u times\n", (unsigned)c->direct,
         (unsigned)c->directUploads, (unsigned)c->directDetaches);
+  if (display.directLazy)
+    SAY("display: lazy direct: %u updates without a CPU picture, stale refused %u, later %u; %u surface reads (%u failed), %u write-backs (%u failed)\n",
+        (unsigned)c->directGpuOnly, (unsigned)c->staleRefused, (unsigned)c->staleLater, (unsigned)c->surfaceReads,
+        (unsigned)c->surfaceReadFailures, (unsigned)c->writeBacks, (unsigned)c->writeBackFailures);
   SAY("display: lazy CPU path: %u drawings left to the GPU, %u catch-ups, %u updates shown by the GPU alone\n", (unsigned)display.counts.cpuDeferred,
       (unsigned)display.counts.cpuCatchUps, (unsigned)display.counts.gpuOnly);
 #ifdef XENOS_GLD_GPU_ALONE

@@ -47,6 +47,15 @@ int main(int argc, char **argv) {
   expect(xenos_limits_parse("direct 1 2 3", &l) && l.mode == 3 && l.paced == 0 && l.cache == 0, "direct without pace", "");
   expect(xenos_limits_parse("direct 1 2 3 cache", &l) && l.paced == 0 && l.cache == 1, "direct cache", "");
   expect(xenos_limits_parse("direct 1 2 3 paced cache\n", &l) && l.paced == 1 && l.cache == 1, "direct paced cache", "");
+  /* b06: " lazy" last, after direct only */
+  expect(xenos_limits_parse("direct 1 2 3 paced cache lazy\n", &l) && l.paced == 1 && l.cache == 1 && l.lazy == 1, "direct paced cache lazy", "");
+  expect(xenos_limits_parse("direct 1 2 3 lazy", &l) && l.paced == 0 && l.cache == 0 && l.lazy == 1, "direct lazy", "");
+  expect(xenos_limits_parse("direct 1 2 3 paced cache", &l) && l.lazy == 0, "direct without lazy", "");
+  {
+    static const char *badLazy[] = {"check 1 2 3 lazy", "show 1 2 3 lazy", "direct 1 2 3 lazy paced", "direct 1 2 3 lazy cache",
+                                    "direct 1 2 3 lazy lazy", "direct 1 2 3 lazyx", "direct 1 2 3 lazy ", "direct 1 2 3  lazy"};
+    for (i = 0; i < sizeof badLazy / sizeof *badLazy; i++) expect(!xenos_limits_parse(badLazy[i], &l), "a wrong lazy line is taken", badLazy[i]);
+  }
   {
     static const char *badPace[] = {"check 1 2 3 paced", "show 1 2 3 paced", "direct 1 2 3 paced ", "direct 1 2 3 pace", "direct 1 2 3  paced",
                                     "direct 1 2 3 pacedx", "direct 1 2 paced", "direct 1 2 3 paced\n\n",
@@ -67,6 +76,10 @@ int main(int argc, char **argv) {
   expect(xenos_limits_take(path, &l) == XL_OK && l.paced == 0 && l.cache == 1, "cache start", "");
   contents(text, sizeof text);
   expect(!strcmp(text, "direct 9 8 1 cache\n"), "the cache file after it", text);
+  put("direct 9 8 2 cache lazy\n");
+  expect(xenos_limits_take(path, &l) == XL_OK && l.paced == 0 && l.cache == 1 && l.lazy == 1, "cache lazy start", "");
+  contents(text, sizeof text);
+  expect(!strcmp(text, "direct 9 8 1 cache lazy\n"), "the cache lazy file after it", text);
   memset(&l, 0x5a, sizeof l);
     marker = l;
     expect(!xenos_limits_parse(bad[i], &l) && !memcmp(&l, &marker, sizeof l), "a wrong line is taken", bad[i]);

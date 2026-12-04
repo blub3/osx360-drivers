@@ -63,6 +63,8 @@ typedef struct {
    XD_GPU_OK if XenosGPU agrees to show the surface without the framebuffer (it then stops re-presenting the framebuffer and
    draws the pointer itself); anything else keeps the framebuffer current as before (the CPU picture of every update). */
 enum { XD_DIRECT_DRAW = 0, XD_DIRECT_DETACH = 1, XD_DIRECT_STALE = 2 };
+/* An answer to XD_DIRECT_STALE only: not now (the pointer is still moving, the GPU busy); asked again after a later update. */
+enum { XD_GPU_AGAIN = 3 };
 
 /* The differences of the GPU's picture from the software's, by the allowed limit of the pixel (the owner's rule: 1 for each
    blended layer, 2 for a faded one, 0 for opaque ones, a faded REPLACE 1). */
@@ -73,7 +75,7 @@ typedef struct {
   uint32_t cpuCatchUps;                    /* updates whose CPU picture was painted afterwards from the GPU's layers */
   uint32_t gpuOnly;                        /* updates shown by the GPU without any CPU picture (nothing compared) */
   uint32_t direct, directUploads, directDetaches;   /* XD_DIRECT: drawn by the GPU, CPU pictures uploaded, surface given up */
-  uint32_t directGpuOnly, staleRefused, surfaceReads, surfaceReadFailures, writeBacks, writeBackFailures;   /* directLazy */
+  uint32_t directGpuOnly, staleRefused, staleLater, surfaceReads, surfaceReadFailures, writeBacks, writeBackFailures;   /* directLazy */
   uint32_t differences[XD_LIMITS][XD_DIFFERENCES];
 } XenosDisplayCounts;
 

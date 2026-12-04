@@ -59,6 +59,17 @@ const XtcCounts *xenos_gpu_exec_cache_counts(void);       /* NULL while off */
 int xenos_gpu_exec_screen_read_back(uint32_t *out);
 /* A rectangle of it (inside the surface), rect->w * rect->h words in ARGB into out. */
 int xenos_gpu_exec_screen_read_rect(const XenosRect *rect, uint32_t *out);
+/* B-03's next form with B-02's second form (b06, work-ahead; used only when the limits file says "lazy"):
+   _lazy(1): every compose into the screen surface first asks XenosGPU to lift its drawn pointer out of the rows it draws
+   (kXenosGPUScreenLift; nothing happens before the framebuffer is stale). 0 by default.
+   _stale(): asks XenosGPU to let Tiger's framebuffer fall behind and draw the pointer itself (kXenosGPUScreenStale):
+   XD_GPU_OK yes; XD_GPU_AGAIN not now (asked again later); XD_GPU_REFUSED no (b05 and older: "bad argument").
+   _lift(top, bottom): the pointer out of rows [top, bottom) until the next present has completed. XD_GPU_*.
+   _pointer_rect(r): the rectangle IOFramebuffer's pointer occupies in Tiger's framebuffer (w = 0: none shown). XD_GPU_*. */
+void xenos_gpu_exec_screen_lazy(int on);
+int xenos_gpu_exec_screen_stale(void);
+int xenos_gpu_exec_screen_lift(uint32_t top, uint32_t bottom);
+int xenos_gpu_exec_screen_pointer_rect(XenosRect *r);
 /* Gives the screen surface up (the kernel shows the desktop's own buffer again); a later attach seeds it anew. */
 void xenos_gpu_exec_screen_detach(void);
 void xenos_gpu_exec_end(void);

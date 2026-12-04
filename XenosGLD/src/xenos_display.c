@@ -419,8 +419,10 @@ static XenosShown decideDirect(XenosDisplay *d, XenosShownWhy *why, const uint32
       if (gpuOnly) { d->counts.directGpuOnly++; d->stale = 1; }
       else if (d->directLazy && d->deferCpu && d->cpuPaint && d->staleAgreed == 0) {
         /* the surface is attached now: may the framebuffer fall behind from the next update on? */
-        d->staleAgreed = d->hooks.direct(d->hooks.context, XD_DIRECT_STALE, NULL, 0, &now) == XD_GPU_OK ? 1 : -1;
+        const int answer = d->hooks.direct(d->hooks.context, XD_DIRECT_STALE, NULL, 0, &now);
+        d->staleAgreed = answer == XD_GPU_OK ? 1 : answer == XD_GPU_AGAIN ? 0 : -1;
         if (d->staleAgreed < 0) d->counts.staleRefused++;
+        if (answer == XD_GPU_AGAIN) d->counts.staleLater++;
       }
       *why = XD_WHY_OK;
       return XD_SHOWN_GPU;

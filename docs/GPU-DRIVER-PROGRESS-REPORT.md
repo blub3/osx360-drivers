@@ -2,9 +2,9 @@
 
 ## Waiting for the owner
 
-Kept current by the agent with every commit. Newest state: 2026-12-04 about 12:55. The owner is away; I work on alone (no restart, no one at the screen).
+Kept current by the agent with every commit. Newest state: 2026-12-04 about 13:18. The owner is away; I work on alone (no restart, no one at the screen).
 
-**Xbox now:** b04 loaded on the boot of about 11:12 and working; normal software desktop (GUI up, acceleration off). Health PASS at 12:48 after run b03-6. No stall, no hang on this boot. No more hardware runs are planned before your return: what is left needs b05 (a restart) or your eyes.
+**Xbox now:** b04 loaded on the boot of about 11:12 and working; normal software desktop (GUI up, acceleration off). Health PASS at 12:48 after run b03-6. No stall, no hang on this boot. No more hardware runs are planned before your return: what is left needs b06 (a restart) or your eyes. **Staged for the restart: kernel build b06** (`/Library/OSX360Dev/xenos-b06`; b05 is inside it and its directory renamed `old-xenos-b05`).
 
 **Done since you left:**
 
@@ -19,13 +19,22 @@ Kept current by the agent with every commit. Newest state: 2026-12-04 about 12:5
 - **G-01's reading part done** (run G1 PASS, no GPU involved): the dispatch slots that gl-check, gl-cube and the Flurry screen saver use, counted by a new measuring GLD; 14 slots in all, table in `docs/gpu-tiger-gl-stack.md`. **Proposed for your OK:** OpenGL for applications by interception on Apple's software renderer first (take the drawing slots the GPU can do, the stock renderer draws the rest into the same memory), the native GLD only where interception cannot go.
 - **b03-6 (cap 4,400 with the texture cache on): every update drawn by the GPU (191, all "GPU shown (ok)"), 11 direct checks 0 pixels, the pointer kept under the menu bar clock's update, heap back, health PASS; but FAILED one written criterion:** the cache's counts never reached the log (fewer than 200 updates, and the GLD's final report is not reached when the GUI stops). Fixed: the counts are now also written at each give-up of the surface. So the cache did no harm on hardware, but its hits are not yet shown.
 - **B-03's next form decided (alone; the roadmap's own approach) and its GLD side built as work-ahead:** updates the GPU draws get no CPU picture (that is what made b03-5 slow); the framebuffer is written back from the surface when the GLD gives it up; the kernel will draw the pointer. Off by default and not in any WindowServer build yet; 2,778 host checks PASS (here and on the G5). The kernel's side comes in the build after b05.
+- **Kernel build b06 prepared and staged (work-ahead: built, host-tested, waits for the restart):** b05's screen wait plus B-02's second form, the pointer drawn by XenosGPU into the surface while the GLD has said "the framebuffer is stale" (learns the surface's byte order from the screen itself, takes over IOFramebuffer's pointer, lifts it out of the rows the GLD is about to draw). Its new parts sleep unless asked; 2,571 host checks for the drawing code, here and on the G5. The GLD's "lazy" mode uses it (limits word "lazy", off by default). Guesses and one known limitation are in the log.
 - Found: a Finder crash at 11:45:58 (QuickDraw `EraseRect` while the GUI stop took WindowServer away during b03-3's way back). Not the GPU; health passed after it.
 
-**Run sheet for your return** (draft; final form when the session ends):
+**Run sheet for your return** (one restart, one sitting; about 50 minutes, of which about 15 need you):
 
-1. Restart (about 3 min of your time: start XeLL and Tiger, nothing else). Then hands off; I run b05's checks by program (`b01-run.sh load health dumps short seed paced`, about 15 min). They decide whether b05 replaces b04.
-2. Your eyes, about 10 minutes, on a GL-composited desktop I start (the Xbox says when): move the mouse over text (I-beam), a busy app (wait cursor) and drag a file (drag image); say whether the pointer looks right and leaves no trail. Then the paced test's moving square for 20 s: say whether you see a tear line across it (with "paced" there should be none). Programs cannot see these.
-3. Optional, at the very end: E-05 (unload `XenosGPU` once, about 5 min, your call).
+| # | When | What you do | Time | What I run (by program) | What it decides |
+| --- | --- | --- | --- | --- | --- |
+| 1 | at once | Restart the Xbox, start XeLL and Tiger, log in as usual. Then hands off the mouse. | 3 min yours | — | — |
+| 2 | after login | Nothing (do not touch the mouse: the sweeps move it). | about 20 min | `BUILD=b06 G5OUT=osx360-build/tools-out/b06 tools/host/b01-run.sh load health dumps short seed paced sweep drawn` (b06 is staged already) | whether b06 replaces b04: B-09's screen wait on hardware (paced: 1,100 to 1,250 frames in 20 s, 0 late); B-02's first form again (sweep, 0 pixels); B-02's second form, the pointer drawn by XenosGPU (drawn: within 2, 0 late). If only `drawn` fails, b06 still stands for the rest. |
+| 3 | when I say "eyes" | Watch the moving square of `screen 20 paced` (20 s): is there a tear line across it? Then the same without "paced". | 1 min | `xenos-test screen 20 paced`, then without "paced" | B-09 acceptance by eye (programs cannot see tearing) |
+| 4 | when I say "mouse" | On the GL-composited desktop I start: move over text (I-beam), drag a file (drag image), open a slow app (wait cursor). Say: pointer right? any trail? | 5 min | `ws-g3.sh --g3d --direct 4400 … 'direct 2147483647 4400 1 paced cache'` | B-02's open shapes (your check), B-09 and B-06 with WindowServer |
+| 5 | when I say "hands off" | Hands off until I say "done". | about 10 min | the same run's tiny scene and way back; health | B-03, B-06 and B-09 together on b06 |
+| 6 | only if step 2's `drawn` passed; when I say "mouse" | Use the desktop normally for 5 minutes (windows, Dock, typing); say whether anything looks wrong, above all old pixels left where the pointer was. | 10 min | the WindowServer run with the cap lifted and "lazy" (B-03's next form: no CPU picture for GPU-drawn updates, the pointer drawn by XenosGPU); criteria written before it | whether B-03's next form holds on hardware (the step b03-5 failed) |
+| 7 | optional, at the end | Your call: E-05 (unload `XenosGPU` once). | 5 min | `b01-run.sh` E-05 step | the second-start stall's dump "at stop" |
+
+At the end I leave the normal software desktop (GUI up, acceleration off, health PASS).
 
 **Your decision, if you want it:** the cursor block at `0x6400` keeps nothing (E-01 (c), four watched runs, registers read 0 while enabled). Probing it further would mean writing register bits no source names; I have not done that and plan the pointer without it (drawn with verified GPU operations). Tell me only if you want the probing.
 
