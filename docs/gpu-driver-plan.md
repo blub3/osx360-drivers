@@ -93,7 +93,7 @@ The tasks of `docs/GPU-DRIVER-ROADMAP.md`. Update a row exactly as the rows abov
 | E-04 GPU interrupt (at most 2 reboots) | open | | | |
 | E-05 Second-start stall (at most 3 reboots) | open | | | |
 | E-06 Memory export (optional, after B-10) | open | | | |
-| A-01 Freeze check mode | open | | | |
+| A-01 Freeze check mode | done | Claude | this commit (tag `gpu-check-mode-1`) | `GLDriverXenos-check` = `alonews` `b86d41d4…`; variant table in `make-gld.sh`; G5 host tests all PASS |
 | A-02 Acceptance scenes and targets | open | | | |
 | B-01 Kernel: screen surface interface | open | | | |
 | B-02 Cursor in composite mode | open | | | |
@@ -131,6 +131,8 @@ The tasks of `docs/GPU-DRIVER-ROADMAP.md`. Update a row exactly as the rows abov
 ## Log
 
 Newest first.
+
+- 2026-12-04, Claude. **A-01 done: check mode frozen and tagged `gpu-check-mode-1`.** The readback path of step 4.3 ("GPU alone": lazy CPU path, cached readback) is the referee from now on. `make-gld.sh` builds it as **`GLDriverXenos-check`** (a copy of `GLDriverXenos-alonews`, compared byte for byte in the script) and its header has a table of all WindowServer GLD variants and what each is. Full `make-gld.sh` on the G5 (`tools-out/a01`): exit 0, every group PASS, the same 12 warnings, no AltiVec. `GLDriverXenos-check` = `alonews` = **`b86d41d4393e9ec5522473d3fdf1c70b`** (before E-03 `ee83d746…`; the only change is the executor's new direct-path calls, which the WindowServer build does not call); `ws-scene` unchanged `eb504fcd…`. No hardware run (no behaviour change; E-03 ran the same executor with the cached readback on the Xbox, pictures equal). The tag points at this commit.
 
 - 2026-12-04, Claude. **E-03 measured: without uploads a composed update on the direct path costs 5.0 ms (menu), 5.3 ms (window move) and 9.0 ms (full screen) at the median, against 27, 116 and 460 ms in check mode; uploads dominate both paths. Criteria met.** `sudo nice -n -20 ./frame-cost` (`2e2140d5…`), 100 runs each, the boot of 05:02 with h7. Transcript `gpu-work/e03/run.txt`, health `gpu-work/e03/health-after.txt`.
   - **Around it:** DONE, exit 0; GPU running before and after (fence 1085 to 1994); heap afterwards 120,768 KiB free with 0 allocations; `xbox-health.sh --crashes 9`: **HEALTH PASS**. No hang.

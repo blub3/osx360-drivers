@@ -1,6 +1,16 @@
 #!/bin/sh
 # Build the logging GLD and its tests with the G5's gcc.   make-gld.sh SOURCE_DIR OUTPUT_DIR [STOCK_GLDRIVER]
 # Nothing is installed or loaded into OpenGL: the tests link the GLD's objects and use a fake renderer.
+#
+# The WindowServer GLD builds (GLDriverXenos-*), roadmap A-01 (2026-12-04):
+#   check          CHECK MODE, the referee: the readback path of step 4.3 ("GPU alone", lazy CPU path, cached readback), frozen
+#                  at the tag gpu-check-mode-1. The same flags and objects as alonews; every change to composition must
+#                  still pass with it. Never changed except to keep it building.
+#   alonews        the same as check (kept under its old name for the scripts and the log)
+#   alonewsfilter  alonews with the C3 shader filter on (C3 stopped by the owner, D-03; kept, not run)
+#   alonepretend   the pretend build of step 4.3 (a program instead of WindowServer, cpu-probe)
+#   live-scanout, live-pair, live-repeat   G4e to G4g, behind XenosGPU test keys
+#   ws, pretend    the hybrid builds of step 4.2 (a dead end, kept for its tests)
 set -e
 src=$1/XenosGLD; out=$2; stockfile=$3
 [ -f "$src/exports.txt" ] && [ -n "$out" ] || { echo "usage: make-gld.sh SOURCE_DIR OUTPUT_DIR [STOCK_GLDRIVER]"; exit 2; }
@@ -151,6 +161,9 @@ for variant in alonews alonewsfilter alonepretend live-scanout live-pair live-re
   $cc $flags -DXENOS_GLD_GPU_ALONE -std=gnu99 -I "$1/libxenos" -I "$1/XenosGPU/src" -I "$src/src" -c -o "$vo/glue.o" "$src/src/xenos_gld_display.c"
   gcc $sdk -bundle -Wl,-exported_symbols_list,"$src/exports.txt" -framework IOKit -framework CoreFoundation -o "$out/GLDriverXenos-$variant" "$out/stubs.o" "$vo/log.o" "$vo/glue.o" "$out/ws/limits.o" "$out/ws/display.o" "$out/hybrid.o" "$ro/paint.o" "$ro/cpu.o" "$ro/gldcpu.o" "$dis"/xenos_gpu_exec.o "$dis"/xenos_tile_read.o "$dis"/xenos_compose.o "$dis"/xenos_gld_state.o "$dis"/xenos_present.o "$check"/xenos_2d.o "$check"/xenos_2d_probe.o "$check"/xenos_cmd.o "$check"/xenos_state.o "$check"/xenos_shader.o "$check"/xenos_vertex_tests.o "$check"/xenos_edram.o "$check"/xenos_client.o "$check"/XenosCommandCheck.o
 done
+# A-01: check mode is the alonews build under its own name (see the table above); the two must stay identical.
+cp "$out/GLDriverXenos-alonews" "$out/GLDriverXenos-check"
+cmp "$out/GLDriverXenos-alonews" "$out/GLDriverXenos-check"
 gcc $sdk -std=gnu99 -Wall -Wextra -Wno-deprecated-declarations -framework Carbon -framework ApplicationServices -o "$out/ws-scene" "$1/tools/gpu/ws-scene.c"
 $cc -I "$1/XenosGPU/src" -framework IOKit -framework CoreFoundation -o "$out/g4e-arm" "$1/tools/gpu/g4e-arm.c"
 for invalid in 0 42x 2147483648; do
@@ -206,7 +219,7 @@ done
 echo "built $bundle and $hbundle"
 
 # Tiger on the Xbox has no AltiVec: none of its instructions in what goes there.
-for f in "$bundle/MacOS/$name" "$hbundle/MacOS/$hybrid" "$out/GLDriverXenosRefuse" "$out/gl-check" "$out/GLDriverXenosDraw" "$out/gl-draws" "$out/GLDriverXenosCheck" "$out/gl-compose" "$out/GLDriverXenosAttach" "$out/attach-probe" "$out/screen-write" "$out/GLDriverXenosDisplay" "$out/screen-draw" "$out/GLDriverXenos-ws" "$out/GLDriverXenos-pretend" "$out/pretend-program" "$out/GLDriverXenos-rect" "$out/rect-probe" "$out/GLDriverXenos-alone" "$out/cpu-probe" "$out/GLDriverXenos-alonews" "$out/GLDriverXenos-alonepretend" "$out/ws-scene" "$out/g4-readback" "$out/upload-speed" "$out/frame-cost" "$out/g4-compositor-scanout" "$out/GLDriverXenos-live-scanout" "$out/GLDriverXenos-live-pair" "$out/GLDriverXenos-live-repeat" "$out/g4e-arm"; do
+for f in "$bundle/MacOS/$name" "$hbundle/MacOS/$hybrid" "$out/GLDriverXenosRefuse" "$out/gl-check" "$out/GLDriverXenosDraw" "$out/gl-draws" "$out/GLDriverXenosCheck" "$out/gl-compose" "$out/GLDriverXenosAttach" "$out/attach-probe" "$out/screen-write" "$out/GLDriverXenosDisplay" "$out/screen-draw" "$out/GLDriverXenos-ws" "$out/GLDriverXenos-pretend" "$out/pretend-program" "$out/GLDriverXenos-rect" "$out/rect-probe" "$out/GLDriverXenos-alone" "$out/cpu-probe" "$out/GLDriverXenos-alonews" "$out/GLDriverXenos-check" "$out/GLDriverXenos-alonepretend" "$out/ws-scene" "$out/g4-readback" "$out/upload-speed" "$out/frame-cost" "$out/g4-compositor-scanout" "$out/GLDriverXenos-live-scanout" "$out/GLDriverXenos-live-pair" "$out/GLDriverXenos-live-repeat" "$out/g4e-arm"; do
   otool -tV "$f" | grep -w -E 'stvewx|lvx|stvx|lvewx|lvsl|lvsr|mfvscr|mtvscr|vxor|vor|vand|vsplt[a-z]*|vperm|dst|dstst|dss' > "$out/altivec.txt" && { echo "AltiVec in $f"; exit 1; }
 done
 echo "no AltiVec"
