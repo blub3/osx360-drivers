@@ -139,6 +139,7 @@ Rules:
 
 1. **Composite mode is entered only by an explicit call** from the one WindowServer client, and left automatically when that client closes. The kernel already knows the WindowServer process and has `closeScanoutTest` [S]; the test keys become a real interface.
 2. **Seeding:** on entry the GPU copies the linear framebuffer into the composite surface (exists as `xenos_gpu_exec_live_seed` [V]). On exit the GLD or the kernel writes the last composite back once, so the software desktop continues from a correct picture.
+   **B-03's first form (2026-12-04, host-tested):** the GLD keeps writing its CPU picture into the linear framebuffer, so the framebuffer is a correct desktop at every moment and no write-back is needed on exit; the kernel seeds from it at every attach. The GLD gives the surface up whenever WindowServer would draw something itself, and attaches again (seeded) at the next update it draws. The price is the CPU's drawing time, which stays until the surface can be read back cheaply.
 3. **GPU lost in composite mode:** the linear framebuffer does not hold the desktop. The safe reaction is: CPU refresh on, `XenosAccel` takes its keys away, the GUI restarts (9 s [V]) and comes back as the software desktop. Applications survive a WindowServer restart only if they have no windows, so this is a contained failure, not a recovery.
 
 ### 4.3 Cursor

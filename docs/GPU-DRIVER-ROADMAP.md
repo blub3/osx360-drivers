@@ -345,7 +345,7 @@ flowchart LR
 - **Reason:** Architecture 4.2.
 - **Prerequisites:** B-01.
 - **Files:** `XenosGPU/src/XenosGPU_Flip.cpp`, `XenosGLD/src/xenos_gpu_exec.c` (`live_seed` exists), `XenosAccel/src/XenosAccel.cpp`.
-- **Approach:** The write-back on a clean leave is done by the GLD (cached readback of the whole surface, 27.9 ms, once). On a kill there is no write-back: the kernel switches to the linear framebuffer as it is, and the restarting WindowServer repaints.
+- **Approach:** (2026-12-04: with B-03's first form the framebuffer is always current, so the write-back below is not needed; what remains is testing the transitions.) The write-back on a clean leave is done by the GLD (cached readback of the whole surface, 27.9 ms, once). On a kill there is no write-back: the kernel switches to the linear framebuffer as it is, and the restarting WindowServer repaints.
 - **Validation:** 20 cycles of GUI stop and start; 10 kills; a check with the query client's shape that WindowServer draws nothing into the linear framebuffer while composite mode is on.
 - **Expected results:** No black or stale frame longer than the GUI restart itself.
 - **Acceptance criteria:** 30 of 30 transitions end in a correct desktop; the "nothing outside GL" check holds over all ten scenes, or the exceptions are listed and handled.
