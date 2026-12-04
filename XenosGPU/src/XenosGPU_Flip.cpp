@@ -444,6 +444,7 @@ IOReturn XenosGPU::screenAction(OSObject *owner, void *client, void *operationAr
     if (self->_gpuLost) return kIOReturnNotResponding;
     if (self->_flipOn) {                       // shown already, or the flip is pending: the client draws into it
       self->_screenPresents++;
+      if (self->_screenStale) self->drawnPresent(fence);   // b06: the pointer back once this update has completed
       return kIOReturnSuccess;
     }
     if (fence == 0 || fence < self->_scanoutSeedFence || !self->fenceCompleted(fence)) return kIOReturnNotReady;
@@ -455,6 +456,9 @@ IOReturn XenosGPU::screenAction(OSObject *owner, void *client, void *operationAr
     IOLog("XenosGPU: screen surface shown from fence %lu\n", (unsigned long)fence);
     return kIOReturnSuccess;
   }
+  if (operation == kXenosGPUScreenStale) return self->screenStale(client, fence, value);      // b06 (fence: the argument)
+  if (operation == kXenosGPUScreenLift) return self->screenLift(client, fence, value);
+  if (operation == kXenosGPUScreenPointerRect) return self->screenPointerRect(fence, value);
   if (operation != kXenosGPUScreenAttach) return kIOReturnBadArgument;
   if (self->_gpuLost) return kIOReturnNotResponding;
   if (self->_flipOn || self->_displayChanged) return kIOReturnBusy;

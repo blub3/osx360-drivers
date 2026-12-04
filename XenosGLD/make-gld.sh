@@ -145,6 +145,12 @@ gcc $sdk -std=c99 -Wall -framework GLUT -framework OpenGL -framework Application
 # B-06, first form: the texture cache on its own (GPU copies in plain memory, every use compared word for word)
 gcc $sdk -std=gnu99 -Wall -Wextra -O2 -I "$src/src" -o "$out/t/test-texture-cache" "$src/test/test-texture-cache.c" "$src/src/xenos_texture_cache.c"
 "$out/t/test-texture-cache"
+# B-02, second form (b06): the pointer XenosGPU draws into the screen surface (XenosDrawnPointer.h, the kernel's pure part)
+$cc -I "$1/libxenos" -I "$1/XenosGPU/src" -framework IOKit -framework CoreFoundation -o "$out/t/test-drawn-pointer" \
+  "$1/XenosGPU/test/test-drawn-pointer.c" "$check"/xenos_2d.o "$check"/xenos_2d_probe.o "$check"/xenos_cmd.o \
+  "$check"/xenos_state.o "$check"/xenos_shader.o "$check"/xenos_vertex_tests.o "$check"/xenos_edram.o "$check"/xenos_client.o \
+  "$check"/XenosCommandCheck.o
+"$out/t/test-drawn-pointer"
 # G-01 (the reading part): the logging GLD on Apple's GLDriver with the dispatch slots counted (GLDriverXenosSlots, for
 # programs only), and the stubs' test
 sh "$src/src/gld_slot_stubs.sh" 8 64 > "$out/slot_stubs.s"

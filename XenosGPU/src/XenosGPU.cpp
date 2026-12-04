@@ -88,6 +88,11 @@ bool XenosGPU::start(IOService *provider) {
   _pointerPending = _pointerRepresents = 0;
   _pointerOff = true;
   _pointerWatching = false;
+  _surfaceMap = NULL;                         // B-02, second form (b06)
+  _screenStale = _drawnInFlight = false;
+  _drawnFence = _drawnFlightStart = 0;
+  _drawnSaved.drawn = 0;
+  _drawnDraws = _drawnLifts = _drawnDrops = _drawnLate = _drawnUnknown = 0;
   _cursorTestOn = false;
   _screenPresents = 0;
   _flips = _flipLate = _flipRetries = _flipFailed = _flipLine = 0;
@@ -195,6 +200,10 @@ void XenosGPU::stop(IOService *provider) {
   }
   pointerWatchStop();                        // B-02
   pointerRelease();
+  if (_surfaceMap != NULL) {                 // b06
+    _surfaceMap->release();
+    _surfaceMap = NULL;
+  }
   if (_mmio != NULL) {
     cursorTestOff();
     dumpRegisters("at stop");                // roadmap E-05

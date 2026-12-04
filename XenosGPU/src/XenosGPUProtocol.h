@@ -68,6 +68,21 @@ enum {
   // bottom equal to the height means the start of the vertical blank). out: the scan line on return. kIOReturnTimeout
   // after 40 ms. Reads only the scan line, scan status and active height registers (as the flips do); no gate, no write.
   kXenosGPUScreenWait     = 4,
+  // B-03's next form with B-02's second form (b06, 2026-12-04; used only when the GLD's limits file says "lazy"):
+  // Stale (in: 1 or 0): the owner of the shown surface says the framebuffer will fall behind it. XenosGPU then stops
+  // re-presenting the framebuffer when the pointer moves and draws the pointer into the surface itself (the CPU, at most
+  // 64 x 64 pixels, saving the pixels under it), from IOFramebuffer's shared cursor memory. It learns the surface's byte
+  // order from pixels both hold alike and adopts IOFramebuffer's pointer already in the surface; if either fails it
+  // answers kIOReturnUnsupported and nothing changes. out: the byte map (4 bits per byte). 0 ends it (the re-present
+  // comes back). Detach, the client closing or a GPU hang end it too. A kernel before b06 answers "bad argument".
+  // Lift (in: top << 16 | bottom, as Wait): before the owner draws rows [top, bottom), the pointer is taken out of the
+  // surface if it shares a 32-row band with them; the pointer then stays as it is until the owner's next present has
+  // completed (or 250 ms), when it is saved and drawn again. out: 1 taken out, 0 not. Not stale: 0, nothing done.
+  // PointerRect (in: 0 or 1; any client): the rectangle IOFramebuffer's pointer occupies in the framebuffer (its
+  // saveRect), out: left << 16 | top (in: 0) or right << 16 | bottom (in: 1); 0 and 0 when no pointer is shown.
+  kXenosGPUScreenStale    = 5,
+  kXenosGPUScreenLift     = 6,
+  kXenosGPUScreenPointerRect = 7,
   kXenosGPUScreenAddress  = kXenosGPUTiledTestScanoutAddress
 };
 

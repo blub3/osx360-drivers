@@ -24,6 +24,7 @@
 #include "XenosGPUDebugProtocol.h"
 #include "XenosGPUProtocol.h"
 #include "XenosLiveScanoutGrant.h"
+#include "XenosDrawnPointer.h"
 
 class IODeviceMemory;
 
@@ -238,6 +239,24 @@ private:
   void pointerWatchStop(void);
   bool pointerChanged(void);
   void pointerTick(void);
+  // B-02, second form (b06): the pointer drawn into the screen surface while the framebuffer is stale (B-03's next form;
+  // only when the owner asks, kXenosGPUScreenStale). XenosDrawnPointer.h does the pixels.
+  enum { kDrawnWords = 11 };
+  IOMemoryMap              *_surfaceMap;             // the screen surface, uncached, mapped at the first stale request
+  bool                      _screenStale;
+  bool                      _drawnInFlight;          // the owner is drawing: the pointer stays as it is until the drop
+  UInt32                    _drawnFence, _drawnFlightStart;
+  XdpByteMap                _drawnMap;
+  XdpSaved                  _drawnSaved;
+  UInt32                    _drawnLast[kDrawnWords];
+  UInt32                    _drawnDraws, _drawnLifts, _drawnDrops, _drawnLate, _drawnUnknown;
+  IOReturn screenStale(void *client, UInt32 on, UInt32 *value);
+  IOReturn screenLift(void *client, UInt32 span, UInt32 *value);
+  IOReturn screenPointerRect(UInt32 which, UInt32 *value);
+  void drawnPresent(UInt32 fence);
+  void drawnDrop(void);
+  void drawnTick(bool force);
+  void drawnStop(const char *why);
   UInt32 flipAddress(UInt32 index);
   bool flipScanoutAt(UInt32 address);
   bool flipDuringVBlank(UInt32 address, bool *failed);

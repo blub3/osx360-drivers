@@ -54,6 +54,7 @@ void XenosGPU::pointerRelease(void) {
 }
 
 void XenosGPU::pointerWatchStart(void) {
+  drawnStop("new attach");          // b06: a stale period never outlives its surface
   _pointerOff = false;
   _pointerWatching = true;
   _pointerPending = 0;
@@ -103,6 +104,11 @@ bool XenosGPU::pointerChanged(void) {
 void XenosGPU::pointerTick(void) {
   if (!_screenAttached) {
     pointerWatchStop();
+    drawnStop("surface detached");
+    return;
+  }
+  if (_screenStale) {               // b06: the framebuffer is behind; the pointer is drawn, never re-presented
+    drawnTick(false);
     return;
   }
   if (!pointerChanged()) return;
@@ -114,4 +120,279 @@ void XenosGPU::pointerTick(void) {
   ring(1 << 17);
   ringConstant(REG_A2XX_RB_COPY_DEST_BASE, _scanoutPhys);
   _pointerRepresents++;
+}
+
+//
+// B-02, second form (b06, 2026-12-04): the pointer drawn into the screen surface while the framebuffer is stale (B-03's
+// next form), only after the surface's owner asked for it (kXenosGPUScreenStale). The CPU draws it as the classic software
+// cursor does (XenosDrawnPointer.h): save the pixels under it, blend the image on top, put them back before the owner draws
+// there (Lift) or when it moves. Everything runs on the work loop: the stale request and Lift through the gate, the
+// redraws on the present timer with the ring drained, after the owner's update has completed. Read from IOFramebuffer: the
+// shared cursor memory (as the watch), and, at the start only, its framebuffer and the pixels it saved under its own pointer
+// (fields of the 10.4u SDK's IOFramebuffer, read only; used only if the fields next to them hold this screen's values).
+//
+static const UInt32 kSurfacePitch = 1920, kSurfaceRows = 1088;
+static const UInt32 kDrawnFlightTicks = 250 * 50000;       // 250 ms of the 50 MHz time base
+static const UInt32 kCursorSlotBytes = kXdpMaxSide * kXdpMaxSide * 4;
+static const UInt32 kCursorFrames = 17;                    // read on the software desktop: 17 image slots of 64 x 64 x 4
+
+static inline UInt32 drawnTimeBase(void) {
+  UInt32 value;
+  __asm__ volatile ("mftb %0" : "=r" (value));
+  return value;
+}
+
+// The pointer as IOFramebuffer shows it now: the image (premultiplied ARGB rows of w words) and its top left corner.
+// Frame 0 uses the sizes of index 0, any other frame those of index 1 (kIOFBWaitCursorIndex) [guess: the 10.4u header's
+// cursor indices; the animated wait cursor will show it]. False: not shown, or not drawable (counted as unknown).
+struct DrawnPointer {
+  const volatile uint32_t *image;
+  UInt32 w, h;
+  SInt32 x, y;
+  UInt32 words[11];                 // as XenosGPU::kDrawnWords
+};
+static bool drawnPointer(const StdFBShmem_t *s, DrawnPointer *p, bool *unknown) {
+  *unknown = false;
+  const int frame = s->frame, index = frame == 0 ? 0 : 1;
+  const UInt32 w = (UInt32)s->cursorSize[index].width, h = (UInt32)s->cursorSize[index].height;
+  const UInt32 offset = (UInt32)offsetof(StdFBShmem_t, cursor) + (UInt32)frame * kCursorSlotBytes;
+  p->words[0] = (UInt32)frame; p->words[1] = (UInt32)s->cursorShow; p->words[2] = (UInt32)s->cursorObscured;
+  p->words[3] = (UInt32)s->shielded; p->words[4] = (UInt32)s->cursorLoc.x; p->words[5] = (UInt32)s->cursorLoc.y;
+  p->words[6] = w; p->words[7] = h; p->words[8] = (UInt32)s->hotSpot[index].x; p->words[9] = (UInt32)s->hotSpot[index].y;
+  p->words[10] = 0;
+  if (s->cursorShow != 0 || s->cursorObscured || s->shielded) return false;
+  if (frame < 0 || (UInt32)frame >= kCursorFrames || w == 0 || h == 0 || w > kXdpMaxSide || h > kXdpMaxSide ||
+      s->structSize < 0 || offset + w * h * 4 > (UInt32)s->structSize) {
+    *unknown = true;
+    return false;
+  }
+  p->image = (const volatile uint32_t *)((const volatile UInt8 *)s + offset);
+  p->w = w; p->h = h;
+  p->x = s->cursorLoc.x - s->hotSpot[index].x;
+  p->y = s->cursorLoc.y - s->hotSpot[index].y;
+  UInt32 hash = 2166136261u;        // the image itself: a new shape may keep frame, size and hot spot
+  for (UInt32 i = 0; i < w * h; i++) hash = (hash ^ p->image[i]) * 16777619u;
+  p->words[10] = hash;
+  return true;
+}
+
+// IOFramebuffer's framebuffer and saved pixels, if the fields around them are this screen's (rows of 7,680 bytes, 4 bytes a
+// pixel, a plausible width and pointer size): otherwise the SDK's layout is not the running one and nothing is read.
+struct FramebufferFields {
+  const volatile uint32_t *pixels, *saved;
+  UInt32 rowWords;
+};
+static bool framebufferFields(IOService *service, UInt32 width, FramebufferFields *f) {
+  IOFramebuffer *fb = static_cast<IOFramebuffer *>(service);
+  if (fb == NULL) return false;
+  const UInt32 rowBytes = fb->rowBytes, bytes = fb->bytesPerPixel, total = fb->totalWidth;
+  const SInt32 maxW = fb->maxCursorSize.width, maxH = fb->maxCursorSize.height;
+  if (bytes != 4 || rowBytes != width * 4 || total < width || total > 4096 || maxW < 16 || maxW > 256 || maxH < 16 ||
+      maxH > 256 || fb->frameBuffer == NULL || ((uintptr_t)fb->frameBuffer & 3) != 0 || fb->cursorSave == NULL ||
+      ((uintptr_t)fb->cursorSave & 3) != 0) {
+    IOLog("XenosGPU: drawn pointer: IOFramebuffer's fields do not look like this screen's (row %lu, pixel %lu, width %lu, "
+          "pointer %ld x %ld)\n", (unsigned long)rowBytes, (unsigned long)bytes, (unsigned long)total, (long)maxW, (long)maxH);
+    return false;
+  }
+  f->pixels = (const volatile uint32_t *)fb->frameBuffer;
+  f->saved = (const volatile uint32_t *)fb->cursorSave;
+  f->rowWords = rowBytes / 4;
+  return true;
+}
+
+IOReturn XenosGPU::screenStale(void *client, UInt32 on, UInt32 *value) {
+  if (!_screenAttached || _scanoutTestOwner != client) return kIOReturnNotPermitted;
+  if (on == 0) {
+    drawnStop("asked by its owner");
+    _pointerPending = 2;            // the framebuffer is re-presented again from the next tick
+    return kIOReturnSuccess;
+  }
+  if (on != 1) return kIOReturnBadArgument;
+  if (_screenStale) {
+    *value = (UInt32)_drawnMap.rgb[0] | (UInt32)_drawnMap.rgb[1] << 4 | (UInt32)_drawnMap.rgb[2] << 8 |
+             (UInt32)_drawnMap.other << 12;
+    return kIOReturnSuccess;
+  }
+  if (_gpuLost) return kIOReturnNotResponding;
+  if (_width != kSurfacePitch || _height > kSurfaceRows || offsetof(StdFBShmem_t, cursor) != 236) return kIOReturnUnsupported;
+  const StdFBShmem_t *shmem = _pointerFramebuffer ? static_cast<IOFramebuffer *>(_pointerFramebuffer)->priv : NULL;
+  FramebufferFields fb;
+  if (_pointerOff || !pointerMemoryPlausible(shmem) || !framebufferFields(_pointerFramebuffer, _width, &fb)) {
+    return kIOReturnUnsupported;
+  }
+  // Not yet: the surface not shown, or the watch has not yet re-presented the pointer's last change (the surface would
+  // hold it at an older place). The owner asks again after a later update.
+  if (!_flipOn || _flipFront != 1 || _pointerPending != 0) return kIOReturnNotReady;
+  {
+    const UInt32 words[kPointerWords] = {
+      (UInt32)shmem->frame, (UInt32)shmem->cursorShow, (UInt32)shmem->cursorObscured, (UInt32)shmem->cursorLoc.x,
+      (UInt32)shmem->cursorLoc.y, (UInt32)shmem->cursorRect.minx, (UInt32)shmem->cursorRect.miny,
+      (UInt32)shmem->cursorRect.maxx, (UInt32)shmem->cursorRect.maxy
+    };
+    for (UInt32 i = 0; i < kPointerWords; i++) if (words[i] != _pointerLast[i]) return kIOReturnNotReady;
+  }
+  if (_surfaceMap == NULL) {
+    IODeviceMemory *memory = IODeviceMemory::withRange(_flipBuffer, kSurfacePitch * kSurfaceRows * 4);
+    if (memory != NULL) {
+      _surfaceMap = memory->map(kIOMapInhibitCache);
+      memory->release();
+    }
+    if (_surfaceMap == NULL) return kIOReturnNoMemory;
+  }
+  volatile uint32_t *surface = (volatile uint32_t *)_surfaceMap->getVirtualAddress();
+  if (!waitForRingDrain()) return kIOReturnBusy;   // nothing writes the surface while it is read and drawn into here
+  // The byte order: pixels on a sparse grid, away from the pointer, as the framebuffer and the surface hold them.
+  static uint32_t framebufferPairs[1024], surfacePairs[1024];
+  UInt32 pairs = 0;
+  const SInt32 px = shmem->cursorLoc.x, py = shmem->cursorLoc.y;
+  for (UInt32 y = 7; y < _height && pairs < 1024; y += 37)
+    for (UInt32 x = 11; x < _width && pairs < 1024; x += 53) {
+      if ((SInt32)x > px - 80 && (SInt32)x < px + 80 && (SInt32)y > py - 80 && (SInt32)y < py + 80) continue;
+      framebufferPairs[pairs] = fb.pixels[y * fb.rowWords + x];
+      surfacePairs[pairs] = surface[xdp_word(kSurfacePitch, x, y)];
+      pairs++;
+    }
+  if (!xdp_learn(framebufferPairs, surfacePairs, pairs, &_drawnMap)) {
+    IOLog("XenosGPU: drawn pointer refused: no single byte order fits %lu pixels of the framebuffer and the surface\n",
+          (unsigned long)pairs);
+    return kIOReturnUnsupported;
+  }
+  // IOFramebuffer's pointer is in the surface (the seed and the re-presents copied it): checked against the pixels it saved
+  // under it and put back, so that the surface holds the desktop alone.
+  DrawnPointer now, after;
+  bool unknown, unknownAfter;
+  static uint32_t backup[kXdpMaxSide * kXdpMaxSide];
+  const bool shown = drawnPointer(shmem, &now, &unknown);
+  SInt32 sx = 0, sy = 0, sw = 0, sh = 0;
+  if (shown) {
+    sx = shmem->saveRect.minx; sy = shmem->saveRect.miny;
+    sw = shmem->saveRect.maxx - sx; sh = shmem->saveRect.maxy - sy;
+    uint32_t compared = 0, wrong;
+    if (sx < 0 || sy < 0 || sw <= 0 || sh <= 0 || sw > kXdpMaxSide || sh > kXdpMaxSide || sx + sw > (SInt32)_width ||
+        sy + sh > (SInt32)_height) {
+      IOLog("XenosGPU: drawn pointer refused: saveRect (%ld, %ld) %ld x %ld\n", (long)sx, (long)sy, (long)sw, (long)sh);
+      return kIOReturnUnsupported;
+    }
+    wrong = xdp_check_saved(surface, kSurfacePitch, fb.saved, sx, sy, (UInt32)sw, (UInt32)sh, now.image, now.w, now.h,
+                            now.x, now.y, &_drawnMap, &compared);
+    if (wrong != 0 || compared < 8) {
+      IOLog("XenosGPU: drawn pointer refused: the saved pixels do not fit (%lu of %lu differ)\n", (unsigned long)wrong,
+            (unsigned long)compared);
+      return kIOReturnUnsupported;
+    }
+    for (SInt32 y = 0; y < sh; y++)
+      for (SInt32 x = 0; x < sw; x++) backup[y * sw + x] = surface[xdp_word(kSurfacePitch, (UInt32)(sx + x), (UInt32)(sy + y))];
+    xdp_put_saved(surface, kSurfacePitch, fb.saved, sx, sy, (UInt32)sw, (UInt32)sh, &_drawnMap);
+  }
+  // IOFramebuffer may have moved its pointer meanwhile (its saved pixels then changed under us): undone, asked again later.
+  drawnPointer(shmem, &after, &unknownAfter);
+  for (UInt32 i = 0; i < kDrawnWords; i++) {
+    if (after.words[i] == now.words[i]) continue;
+    for (SInt32 y = 0; shown && y < sh; y++)
+      for (SInt32 x = 0; x < sw; x++) surface[xdp_word(kSurfacePitch, (UInt32)(sx + x), (UInt32)(sy + y))] = backup[y * sw + x];
+    return kIOReturnNotReady;
+  }
+  _drawnSaved.drawn = 0;
+  if (shown) {
+    xdp_draw(&_drawnSaved, surface, kSurfacePitch, _width, _height, now.image, now.w, now.h, now.x, now.y, &_drawnMap);
+    _drawnDraws++;
+  }
+  for (UInt32 i = 0; i < kDrawnWords; i++) _drawnLast[i] = now.words[i];
+  _screenStale = true;
+  _drawnInFlight = false;
+  _drawnFence = 0;
+  *value = (UInt32)_drawnMap.rgb[0] | (UInt32)_drawnMap.rgb[1] << 4 | (UInt32)_drawnMap.rgb[2] << 8 | (UInt32)_drawnMap.other << 12;
+  IOLog("XenosGPU: framebuffer stale, pointer drawn by XenosGPU (byte map 0x%04lx from %lu pixels; pointer %s)\n",
+        (unsigned long)*value, (unsigned long)pairs, shown ? "adopted" : unknown ? "not drawable" : "hidden");
+  return kIOReturnSuccess;
+}
+
+IOReturn XenosGPU::screenLift(void *client, UInt32 span, UInt32 *value) {
+  const UInt32 top = span >> 16, bottom = span & 0xFFFF;
+  if (!_screenAttached || _scanoutTestOwner != client) return kIOReturnNotPermitted;
+  if (top >= bottom || bottom > _height) return kIOReturnBadArgument;
+  *value = 0;
+  if (!_screenStale || _surfaceMap == NULL) return kIOReturnSuccess;
+  _drawnInFlight = true;
+  _drawnFence = 0;
+  _drawnFlightStart = drawnTimeBase();
+  if (xdp_meets_rows(&_drawnSaved, top, bottom)) {
+    xdp_restore(&_drawnSaved, (volatile uint32_t *)_surfaceMap->getVirtualAddress(), kSurfacePitch);
+    _drawnLifts++;
+    *value = 1;
+  }
+  return kIOReturnSuccess;
+}
+
+IOReturn XenosGPU::screenPointerRect(UInt32 which, UInt32 *value) {
+  const StdFBShmem_t *shmem = _pointerFramebuffer ? static_cast<IOFramebuffer *>(_pointerFramebuffer)->priv : NULL;
+  if (which > 1) return kIOReturnBadArgument;
+  *value = 0;
+  if (_pointerOff || !pointerMemoryPlausible(shmem) || shmem->cursorShow != 0 || shmem->cursorObscured || shmem->shielded) {
+    return kIOReturnSuccess;
+  }
+  const IOGBounds r = shmem->saveRect;
+  if (r.minx < 0 || r.miny < 0 || r.maxx <= r.minx || r.maxy <= r.miny || r.maxx > (SInt32)_width || r.maxy > (SInt32)_height) {
+    return kIOReturnSuccess;
+  }
+  *value = which == 0 ? (UInt32)r.minx << 16 | (UInt32)r.miny : (UInt32)r.maxx << 16 | (UInt32)r.maxy;
+  return kIOReturnSuccess;
+}
+
+// The owner's present: the pointer comes back when that update has completed (at once if it has).
+void XenosGPU::drawnPresent(UInt32 fence) {
+  if (!_drawnInFlight) return;
+  _drawnFence = fence;
+  if (fence != 0 && fenceCompleted(fence)) drawnDrop();
+}
+
+void XenosGPU::drawnDrop(void) {
+  _drawnInFlight = false;
+  _drawnFence = 0;
+  _drawnDrops++;
+  drawnTick(true);
+}
+
+// On the present timer (ring drained) and at a drop: redraw if the pointer changed or was taken out.
+void XenosGPU::drawnTick(bool force) {
+  if (!_screenStale || _surfaceMap == NULL) return;
+  if (_drawnInFlight) {
+    if (_drawnFence != 0 && fenceCompleted(_drawnFence)) {
+      drawnDrop();
+    } else if (drawnTimeBase() - _drawnFlightStart > kDrawnFlightTicks) {
+      _drawnLate++;                 // no present came (or it did not complete): the pointer back anyway
+      drawnDrop();
+    }
+    return;
+  }
+  const StdFBShmem_t *shmem = _pointerFramebuffer ? static_cast<IOFramebuffer *>(_pointerFramebuffer)->priv : NULL;
+  if (!pointerMemoryPlausible(shmem)) return;
+  DrawnPointer now;
+  bool unknown;
+  const bool shown = drawnPointer(shmem, &now, &unknown);
+  bool same = true;
+  for (UInt32 i = 0; i < kDrawnWords; i++) same = same && _drawnLast[i] == now.words[i];
+  if (same && !force && (_drawnSaved.drawn || !shown)) return;
+  volatile uint32_t *surface = (volatile uint32_t *)_surfaceMap->getVirtualAddress();
+  xdp_restore(&_drawnSaved, surface, kSurfacePitch);
+  if (shown) {
+    xdp_draw(&_drawnSaved, surface, kSurfacePitch, _width, _height, now.image, now.w, now.h, now.x, now.y, &_drawnMap);
+    _drawnDraws++;
+  } else if (unknown && !same) {
+    _drawnUnknown++;
+  }
+  for (UInt32 i = 0; i < kDrawnWords; i++) _drawnLast[i] = now.words[i];
+}
+
+void XenosGPU::drawnStop(const char *why) {
+  if (_screenStale) {
+    IOLog("XenosGPU: drawn pointer ended (%s): %lu draws, %lu lifts, %lu drops, %lu late, %lu not drawable\n", why,
+          (unsigned long)_drawnDraws, (unsigned long)_drawnLifts, (unsigned long)_drawnDrops, (unsigned long)_drawnLate,
+          (unsigned long)_drawnUnknown);
+  }
+  _screenStale = false;
+  _drawnInFlight = false;
+  _drawnFence = 0;
+  _drawnSaved.drawn = 0;
+  _drawnDraws = _drawnLifts = _drawnDrops = _drawnLate = _drawnUnknown = 0;
 }
