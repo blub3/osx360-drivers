@@ -4,7 +4,7 @@
 #include "xenos_fragment.h"
 #include <string.h>
 
-enum { kModes = 5, kBases = 2, kMaxWords = 16 * 3 };
+enum { kModes = 5, kBases = 4, kMaxWords = 16 * 3 };
 static const uint32_t modes[kModes] = {XF_REPLACE, XF_MODULATE, XF_DECAL, XF_BLEND, XF_ADD};
 static uint32_t gWords[kModes][kBases][kMaxWords];
 static XenosShader gShader[kModes][kBases];
@@ -16,15 +16,34 @@ static int modeIndex(uint32_t mode) {
 }
 
 int xenos_fragment_known(XenosFragmentKey key) {
-  return modeIndex(key.mode) >= 0 && (key.base == XF_BASE_RGBA || key.base == XF_BASE_RGB);
+  return modeIndex(key.mode) >= 0 && (unsigned)key.base < kBases && !(key.mode == XF_DECAL && key.base >= XF_BASE_ALPHA);
+}
+
+/* GL's base of an internal format: 0 RGBA, 1 RGB, 2 ALPHA, 3 INTENSITY, 4 LUMINANCE, 5 LUMINANCE_ALPHA, -1 not taken. */
+static int glBase(uint32_t f) {
+  switch (f) {
+    case 0x1908: case 0x8058: case 4: case 0x8055: case 0x8056: case 0x8057: case 0x8059: case 0x805a: case 0x805b: return 0;
+    case 0x1907: case 0x8051: case 3: case 0x2a10: case 0x804f: case 0x8050: case 0x8052: case 0x8053: case 0x8054: return 1;
+    case 0x1906: case 0x803b: case 0x803c: case 0x803d: case 0x803e: return 2;
+    case 0x8049: case 0x804a: case 0x804b: case 0x804c: case 0x804d: return 3;
+    case 0x1909: case 1: case 0x803f: case 0x8040: case 0x8041: case 0x8042: return 4;
+    case 0x190a: case 2: case 0x8043: case 0x8044: case 0x8045: case 0x8046: case 0x8047: case 0x8048: return 5;
+    default: return -1;
+  }
 }
 
 int xenos_fragment_base(uint32_t f) {
-  switch (f) {
-    case 0x1908: case 0x8058: case 4: case 0x8056: case 0x8057: case 0x8059: case 0x805a: return XF_BASE_RGBA;   /* RGBA, RGBA8, 4, RGBA4, RGB5_A1, RGB10_A2, RGBA12 */
-    case 0x1907: case 0x8051: case 3: case 0x8050: case 0x8052: case 0x8053: case 0x8054: case 0x8055: return XF_BASE_RGB;  /* RGB, RGB8, 3, ... */
-    default: return -1;
-  }
+  static const int shaderBase[6] = {XF_BASE_RGBA, XF_BASE_RGB, XF_BASE_ALPHA, XF_BASE_INTENSITY, XF_BASE_RGB, XF_BASE_RGBA};
+  const int b = glBase(f);
+  return b < 0 ? -1 : shaderBase[b];
+}
+
+int xenos_fragment_key(uint32_t mode, uint32_t internalFormat, XenosFragmentKey *out) {
+  const int b = glBase(internalFormat);
+  if (b < 0 || (mode == XF_DECAL && b > 1)) return 0;
+  out->mode = mode;
+  out->base = (XenosFragmentBase)xenos_fragment_base(internalFormat);
+  return xenos_fragment_known(*out);
 }
 
 /* The ALU instructions of a key into w (3 words each), the result in r3; returns how many. T = r2 (texel), F = r0 (colour),
@@ -37,6 +56,24 @@ static uint32_t body(uint32_t *w, int mode, XenosFragmentBase base) {
   const uint32_t rgb = 0x7, alpha = 0x8, all = 0xF;
   uint32_t n = 0;
   const int rgbBase = base == XF_BASE_RGB;
+  if (base == XF_BASE_ALPHA) {                          /* C = Cf; A = At (REPLACE) or Af At */
+    xenos_alu(w + 3 * n++, XENOS_ALU_MAX, 3, rgb, 0, F, F, r0);
+    if (modes[mode] == XF_REPLACE) xenos_alu(w + 3 * n++, XENOS_ALU_MAX, 3, alpha, 0, T, T, r0);
+    else xenos_alu(w + 3 * n++, XENOS_ALU_MUL, 3, alpha, 0, F, T, r0);
+    return n;
+  }
+  if (base == XF_BASE_INTENSITY) {                      /* every channel by the colour's formula, with I in all four */
+    switch (modes[mode]) {
+      case XF_REPLACE: xenos_alu(w + 3 * n++, XENOS_ALU_MAX, 3, all, 0, T, T, r0); break;
+      case XF_MODULATE: xenos_alu(w + 3 * n++, XENOS_ALU_MUL, 3, all, 0, F, T, r0); break;
+      case XF_BLEND:
+        xenos_alu(w + 3 * n++, XENOS_ALU_ADD, 4, all, 0, C, notF, r0);
+        xenos_alu(w + 3 * n++, XENOS_ALU_MULADD, 3, all, 0, r4, T, F);
+        break;
+      default: xenos_alu(w + 3 * n++, XENOS_ALU_ADD, 3, all, 0, F, T, r0); break;
+    }
+    return n;
+  }
   switch (modes[mode]) {
     case XF_REPLACE:                                   /* C = Ct; A = At (RGBA) or Af (RGB) */
       xenos_alu(w + 3 * n++, XENOS_ALU_MAX, 3, rgbBase ? rgb : all, 0, T, T, r0);

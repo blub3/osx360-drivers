@@ -1,6 +1,7 @@
 /*
  * test-fragment: host test of XenosGLD's generated pixel shaders for GL's texture environment (xenos_fragment.c, roadmap G-04
- * first form). For each mode (REPLACE, MODULATE, DECAL, BLEND, ADD) and texture base format (RGBA, RGB), 500 seeds: a 32 x 32
+ * first form; ALPHA and INTENSITY added with G-05). For each mode (REPLACE, MODULATE, DECAL, BLEND, ADD) and shader base (RGBA,
+ * RGB, ALPHA, INTENSITY; DECAL only for the first two, as GL defines it), 500 seeds: a 32 x 32
  * quad drawn 1:1 from a random texture (alpha random also for RGB, which must ignore it), its colour an affine gradient (now and
  * then exactly 0 or 1, for ADD's clamping), a random environment colour; through XenosGPU's command check and the GPU model,
  * which runs the shader's microcode; every pixel against GL 1.5's tables 3.22 and 3.23 computed here in doubles, each channel
@@ -48,6 +49,23 @@ static double clamp01(double v) { return v < 0 ? 0 : v > 1 ? 1 : v; }
 /* GL's result for one pixel: f the fragment's colour, t the texel (0 to 1), c the environment colour. */
 static void reference(uint32_t mode, XenosFragmentBase base, const double f[4], const double t[4], const double c[4], double out[4]) {
   const int rgb = base == XF_BASE_RGB;
+  if (base == XF_BASE_ALPHA) {            /* table 3.22/3.23, ALPHA: C = Cf in every mode; A = At (REPLACE) or Af At */
+    for (int k = 0; k < 3; k++) out[k] = f[k];
+    out[3] = mode == XF_REPLACE ? t[3] : f[3] * t[3];
+    return;
+  }
+  if (base == XF_BASE_INTENSITY) {        /* INTENSITY: It in place of Ct and At, and alpha by the colour's formula with Ac */
+    const double i = t[0];
+    for (int k = 0; k < 4; k++) {
+      switch (mode) {
+        case XF_REPLACE: out[k] = i; break;
+        case XF_MODULATE: out[k] = f[k] * i; break;
+        case XF_BLEND: out[k] = f[k] * (1 - i) + c[k] * i; break;
+        default: out[k] = clamp01(f[k] + i); break;
+      }
+    }
+    return;
+  }
   for (int k = 0; k < 3; k++) {
     switch (mode) {
       case XF_REPLACE: out[k] = t[k]; break;
@@ -78,7 +96,11 @@ static const char *frame(XenosFragmentKey key, uint32_t seed) {
   }
   /* The texture: 32 x 32 ARGB in rows of 64 (256 bytes, as the model wants a linear texture). */
   for (uint32_t y = 0; y < S; y++)
-    for (uint32_t x = 0; x < S; x++) gMemory[kTexture / 4 + y * 64 + x] = rnd(65536) << 16 | rnd(65536);
+    for (uint32_t x = 0; x < S; x++) {
+      uint32_t texel = rnd(65536) << 16 | rnd(65536);
+      if (key.base == XF_BASE_INTENSITY) texel = (texel & 255) * 0x01010101u;     /* (I, I, I, I), as xenos_texture makes it */
+      gMemory[kTexture / 4 + y * 64 + x] = texel;           /* ALPHA keeps random colour channels, which it must ignore */
+    }
   /* Six vertices (two triangles), clip coordinates of a 32 x 32 viewport, colours of the gradient, coordinates 0 to 1. */
   {
     const float xs[6] = {0, S, 0, S, S, 0}, ys[6] = {0, 0, S, 0, S, S};
@@ -172,18 +194,25 @@ int main(void) {
   gEdram = malloc(XENOS_EDRAM_TILES * sizeof *gEdram);
   /* The shaders: valid for XenosGPU's check, built once, different for each key, the vertex shader as its parts. */
   for (int m = 0; m < 5; m++)
-    for (int b = 0; b < 2; b++) {
+    for (int b = 0; b < 4; b++) {
       const XenosFragmentKey key = {modes[m], (XenosFragmentBase)b};
       const XenosShader *s = xenos_fragment_shader(key);
+      if (modes[m] == XF_DECAL && b >= 2) { expect(s == NULL && !xenos_fragment_known(key), "DECAL of ALPHA or INTENSITY not made", (uint32_t)m, (uint32_t)b); continue; }
       expect(s && s->kind == XENOS_SHADER_PIXEL && xenos_shader_valid(s) && s == xenos_fragment_shader(key), "a valid shader, kept", (uint32_t)m, (uint32_t)b);
       for (int m2 = 0; m2 < 5; m2++)
-        for (int b2 = 0; b2 < 2; b2++) {
+        for (int b2 = 0; b2 < 4; b2++) {
           const XenosFragmentKey other = {modes[m2], (XenosFragmentBase)b2};
           const XenosShader *o = xenos_fragment_shader(other);
-          if (m != m2 || b != b2)
-            expect(o->count != s->count || memcmp(o->words, s->words, s->count * 4) != 0 ||
-                   (modes[m] == XF_REPLACE && modes[m2] == XF_DECAL && b == 1 && b2 == 1) || (modes[m2] == XF_REPLACE && modes[m] == XF_DECAL && b == 1 && b2 == 1),
-                   "shaders differ (but RGB's REPLACE and DECAL, which GL makes equal)", (uint32_t)(m * 2 + b), (uint32_t)(m2 * 2 + b2));
+          /* Equal where GL makes the results equal: RGB's REPLACE and DECAL; INTENSITY's REPLACE and MODULATE and RGBA's (texel
+             (I, I, I, I)); ALPHA's MODULATE, BLEND and ADD (all Cf, Af At). */
+          const int rgbPair = b == 1 && b2 == 1 && ((modes[m] == XF_REPLACE && modes[m2] == XF_DECAL) || (modes[m2] == XF_REPLACE && modes[m] == XF_DECAL));
+          const int intensityPair = m == m2 && (modes[m] == XF_REPLACE || modes[m] == XF_MODULATE) && ((b == 3 && b2 == 0) || (b == 0 && b2 == 3));
+          const int alphaPair = b == 2 && b2 == 2 && modes[m] != XF_REPLACE && modes[m2] != XF_REPLACE;
+          if (o == NULL || (m == m2 && b == b2)) continue;
+          expect(o->count != s->count || memcmp(o->words, s->words, s->count * 4) != 0 || rgbPair || intensityPair || alphaPair,
+                 "shaders differ (but where GL makes them equal)", (uint32_t)(m * 4 + b), (uint32_t)(m2 * 4 + b2));
+          if (intensityPair || alphaPair)
+            expect(o->count == s->count && memcmp(o->words, s->words, s->count * 4) == 0, "shaders GL makes equal are equal", (uint32_t)(m * 4 + b), (uint32_t)(m2 * 4 + b2));
         }
     }
   expect(xenos_shader_valid(xenos_fragment_vertex_shader()) && xenos_fragment_vertex_shader()->count == 27, "the vertex shader", 0, 0);
@@ -193,15 +222,22 @@ int main(void) {
     expect(v[15] == 0x0B483000 && v[16] == 0x00253B48 && v[17] == 0x00000002, "its coordinate fetch as the display shader's, into r3", v[15], v[16]);
   }
   {
-    const XenosFragmentKey bad = {0x8570, XF_BASE_RGBA}, bad2 = {XF_MODULATE, (XenosFragmentBase)2};
-    expect(!xenos_fragment_known(bad) && !xenos_fragment_shader(bad) && !xenos_fragment_known(bad2), "COMBINE and other bases are not made", 0, 0);
+    const XenosFragmentKey bad = {0x8570, XF_BASE_RGBA}, bad2 = {XF_MODULATE, (XenosFragmentBase)4};
+    XenosFragmentKey k;
+    expect(!xenos_fragment_known(bad) && !xenos_fragment_shader(bad) && !xenos_fragment_known(bad2), "COMBINE and unknown bases are not made", 0, 0);
+    expect(xenos_fragment_key(XF_DECAL, 0x8058, &k) && k.base == XF_BASE_RGBA && xenos_fragment_key(XF_DECAL, 0x8051, &k) && k.base == XF_BASE_RGB &&
+           !xenos_fragment_key(XF_DECAL, 0x8040, &k) && !xenos_fragment_key(XF_DECAL, 0x8045, &k) && !xenos_fragment_key(XF_DECAL, 0x803c, &k) &&
+           !xenos_fragment_key(XF_DECAL, 0x804b, &k) && xenos_fragment_key(XF_BLEND, 0x8045, &k) && k.base == XF_BASE_RGBA && k.mode == XF_BLEND &&
+           !xenos_fragment_key(0x8570, 0x8058, &k) && !xenos_fragment_key(XF_REPLACE, 0x8c40, &k), "keys: DECAL only for RGB and RGBA", 0, 0);
   }
   expect(xenos_fragment_base(0x8058) == XF_BASE_RGBA && xenos_fragment_base(0x1908) == XF_BASE_RGBA && xenos_fragment_base(0x8051) == XF_BASE_RGB &&
-         xenos_fragment_base(0x1907) == XF_BASE_RGB && xenos_fragment_base(0x1906) == -1 && xenos_fragment_base(0x1909) == -1 &&
-         xenos_fragment_base(0x190a) == -1 && xenos_fragment_base(0x8049) == -1, "base formats (ALPHA, LUMINANCE, LUMINANCE_ALPHA, INTENSITY not taken)", 0, 0);
+         xenos_fragment_base(0x1907) == XF_BASE_RGB && xenos_fragment_base(0x1906) == XF_BASE_ALPHA && xenos_fragment_base(0x1909) == XF_BASE_RGB &&
+         xenos_fragment_base(0x190a) == XF_BASE_RGBA && xenos_fragment_base(0x804b) == XF_BASE_INTENSITY && xenos_fragment_base(0x8c40) == -1,
+         "base formats (LUMINANCE as RGB, LUMINANCE_ALPHA as RGBA)", 0, 0);
   for (int m = 0; m < 5; m++)
-    for (int b = 0; b < 2; b++) {
+    for (int b = 0; b < 4; b++) {
       const XenosFragmentKey key = {modes[m], (XenosFragmentBase)b};
+      if (modes[m] == XF_DECAL && b >= 2) continue;
       unsigned bad = 0;
       for (uint32_t seed = 1; seed <= 500; seed++) {
         const char *problem = frame(key, seed);
@@ -209,7 +245,7 @@ int main(void) {
         expect(problem == NULL, "a frame", key.mode, seed);
       }
     }
-  printf("frames 5000, pixels %u, channels 1 off %u\n", gPixels, gOff1);
+  printf("frames 9000, pixels %u, channels 1 off %u\n", gPixels, gOff1);
   printf("test-fragment: %s (%u checks, %u failures)\n", gFailures ? "FAIL" : "PASS", gChecks, gFailures);
   return gFailures != 0;
 }

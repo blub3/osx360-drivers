@@ -5,8 +5,10 @@
  * environment of unit 0 as a Xenos pixel shader made by libxenos' encoder (xenos_shader.h), one per key, built on first use.
  *
  * Taken: the modes REPLACE, MODULATE, DECAL, BLEND and ADD (GL 1.5, tables 3.22 and 3.23) for textures whose base format is
- * RGBA or RGB. Not yet (the caller refuses them by name): COMBINE, the other base formats (ALPHA, LUMINANCE, LUMINANCE_ALPHA,
- * INTENSITY), more than one unit, fog, colour sum.
+ * RGBA or RGB, and (G-05, 2026-12-04) the other base formats as xenos_texture converts them: LUMINANCE (L, L, L, 1) and
+ * LUMINANCE_ALPHA (L, L, L, A) give GL's tables exactly the RGB and RGBA shaders; ALPHA (the colour stays the fragment's) and
+ * INTENSITY (I, I, I, I; its alpha follows the colour's formula in BLEND and ADD) have shaders of their own. DECAL is undefined
+ * in GL for those four and not made. Not yet (the caller refuses them by name): COMBINE, more than one unit, fog, colour sum.
  *
  * The pair: a vertex shader that fetches position (x, y, z, w) and colour (r, g, b, a) from vertex fetch constant 60 (8 floats
  * a vertex, as libxenos' vertex-colour shader) and the texture coordinates (s, t) from constant 61 (2 floats, as the display
@@ -26,7 +28,7 @@
 #include "xenos_shader.h"
 
 enum { XF_REPLACE = 0x1e01, XF_MODULATE = 0x2100, XF_DECAL = 0x2101, XF_BLEND = 0x0be2, XF_ADD = 0x0104 };
-typedef enum { XF_BASE_RGBA = 0, XF_BASE_RGB = 1 } XenosFragmentBase;
+typedef enum { XF_BASE_RGBA = 0, XF_BASE_RGB = 1, XF_BASE_ALPHA = 2, XF_BASE_INTENSITY = 3 } XenosFragmentBase;
 typedef struct { uint32_t mode; XenosFragmentBase base; } XenosFragmentKey;
 
 enum { XF_PROGRAM = 0x10130403 };          /* 4 VS registers, 5 PS registers, both resources, two interpolators */
@@ -34,8 +36,10 @@ enum { XF_CONSTANT_BASE = 256 };
 
 /* 1 if the key is one this form makes. */
 int xenos_fragment_known(XenosFragmentKey key);
-/* The base format class of a GL internal format: 0 RGBA, 1 RGB, -1 not taken. */
+/* The shader's base of a GL internal format (LUMINANCE_ALPHA as RGBA, LUMINANCE as RGB), -1 not taken. */
 int xenos_fragment_base(uint32_t internalFormat);
+/* The key for a mode and a texture's internal format; 0 if not made (DECAL of a base GL leaves it undefined for). */
+int xenos_fragment_key(uint32_t mode, uint32_t internalFormat, XenosFragmentKey *out);
 /* The pixel shader for the key (NULL if not known); built once, kept. */
 const XenosShader *xenos_fragment_shader(XenosFragmentKey key);
 const XenosShader *xenos_fragment_vertex_shader(void);
