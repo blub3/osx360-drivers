@@ -1,10 +1,11 @@
 #!/usr/bin/env python3
 """Reads the pretend build's display log of a cpu-probe run (GPU plan step 4.3, c2c).
 
-  c2c-log.py DISPLAY_LOG [MINIMUM]
+  c2c-log.py [--uncached-ok] DISPLAY_LOG [MINIMUM]
 For each update: whether the GPU showed it, through the cached target or not, and whether one of its drawings became a
 stretched layer (the log's ", stretched"). Prints the counts and exits 0 when nothing was given up, every GPU-shown update
-went through the cached target and at least MINIMUM (default 0) GPU-shown updates had a stretched layer.
+went through the cached target and at least MINIMUM (default 0) GPU-shown updates had a stretched layer. --uncached-ok
+(b04s-4): the cached target is not required (a boot whose XenosGPU was loaded without the h5 opt-in).
   c2c-log.py --selftest
 """
 import re, sys
@@ -31,7 +32,7 @@ def read(text):
     return updates, cached, given_up, reasons
 
 
-def judge(text, minimum):
+def judge(text, minimum, uncached_ok=False):
     updates, cached, given_up, reasons = read(text)
     gpu = [n for n, (how, _) in updates.items() if how == 'GPU shown']
     uncached = [n for n in gpu if not cached.get(n)]
@@ -41,7 +42,7 @@ def judge(text, minimum):
              'shown by the GPU with a stretched layer: %d updates, %d stretched layers (at least %d wanted)' % (len(with_stretch), layers, minimum),
              'with a stretched layer but not shown by the GPU: %d' % sum(1 for n, (how, k) in updates.items() if k and how != 'GPU shown')]
     lines += ['  not shown by the GPU %d: %s' % (k, r) for r, k in sorted(reasons.items(), key=lambda x: -x[1])]
-    ok = bool(updates) and not given_up and not uncached and len(with_stretch) >= minimum
+    ok = bool(updates) and not given_up and (uncached_ok or not uncached) and len(with_stretch) >= minimum
     lines.append('AS EXPECTED' if ok else 'NOT AS EXPECTED')
     return ok, '\n'.join(lines)
 
@@ -66,6 +67,8 @@ def selftest():
     for name, text, minimum, want in cases:
         ok, _ = judge(text, minimum)
         if ok != want: failures += 1; print('FAIL selftest: %s' % name)
+    if not judge(update(1, stretch=1, cached=False), 1, True)[0]: failures += 1; print('FAIL selftest: uncached allowed')
+    if judge(update(1, stretch=1, cached=False) + 'display: given up: slot 18\n', 1, True)[0]: failures += 1; print('FAIL selftest: uncached allowed, given up')
     _, text = judge(good, 2)
     if 'shown by the GPU with a stretched layer: 2 updates, 3 stretched layers' not in text: failures += 1; print('FAIL selftest: the counts')
     print('selftest %s' % ('PASS' if not failures else 'FAIL'))
@@ -75,8 +78,11 @@ def selftest():
 if __name__ == '__main__':
     if sys.argv[1:] == ['--selftest']:
         sys.exit(selftest())
-    if len(sys.argv) not in (2, 3):
+    args = sys.argv[1:]
+    uncached_ok = bool(args) and args[0] == '--uncached-ok'
+    if uncached_ok: args = args[1:]
+    if len(args) not in (1, 2):
         print(__doc__); sys.exit(2)
-    ok, text = judge(open(sys.argv[1]).read(), int(sys.argv[2]) if len(sys.argv) == 3 else 0)
+    ok, text = judge(open(args[0]).read(), int(args[1]) if len(args) == 2 else 0, uncached_ok)
     print(text)
     sys.exit(0 if ok else 1)

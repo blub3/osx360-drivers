@@ -34,16 +34,19 @@ run() {   # run NAME ENV MINIMUM_GPU MINIMUM_STRETCHED SHRINK (1: limits word "s
   [ "$5" = 1 ] && limit="show 300 32768 1 shrink"
   mkdir -p "$w"
   echo "== $name ($envs)"
+  $S -n xbox "ls /var/tmp > /tmp/$name.before; echo >> /tmp/$name.before"
   $S -n xbox "cd ~/g3; sudo sh -c 'echo \"$limit\" > limit'; date; sudo env GL_RESOURCES=\$HOME/g3/a/ CPU_PROBE_GPU=1 $envs ./cpu-probe compare 300 1 > /tmp/$name.txt 2>&1; echo \"exit \$?\"; date"
-  f=$($S -n xbox 'ls /var/tmp | grep "^xenos-display"'); g=$($S -n xbox 'ls /var/tmp | grep "^xenos-gld"')
+  # only the logs this run made (WindowServer's GLD leaves its own xenos-gld.*.log there; they are not ours)
+  f=$($S -n xbox "ls /var/tmp | grep '^xenos-display' | grep -vxF -f /tmp/$name.before"); g=$($S -n xbox "ls /var/tmp | grep '^xenos-gld' | grep -vxF -f /tmp/$name.before")
+  [ "$(printf '%s\n' "$f" | grep -c .)" -le 1 ] && [ "$(printf '%s\n' "$g" | grep -c .)" -le 1 ] || { echo "$name: more than one new log"; verdict=1; }
   $S -n xbox "cat /tmp/$name.txt" > "$w/probe.txt"
   [ -n "$f" ] && $S -n xbox "sudo cat /var/tmp/$f" > "$w/display.log"
   [ -n "$g" ] && $S -n xbox "sudo cat /var/tmp/$g" > "$w/gld.log"
-  $S -n xbox "sudo rm -f /tmp/$name.txt${f:+ /var/tmp/$f}${g:+ /var/tmp/$g}; sudo sh -c 'echo \"refuse 0 0 0\" > ~/g3/limit'; sudo chown bblankenhagen ~/g3/limit; echo \"limits: \$(cat ~/g3/limit)\"; echo \"/var/tmp: \$(ls /var/tmp | tr '\n' ' ')\""
+  $S -n xbox "sudo rm -f /tmp/$name.txt /tmp/$name.before${f:+ /var/tmp/$f}${g:+ /var/tmp/$g}; sudo sh -c 'echo \"refuse 0 0 0\" > ~/g3/limit'; sudo chown bblankenhagen ~/g3/limit; echo \"limits: \$(cat ~/g3/limit)\"; echo \"/var/tmp: \$(ls /var/tmp | tr '\n' ' ')\""
   grep -v '^update' "$w/probe.txt" | grep -v '^display' | tail -6
   grep -q '^red, green and blue only: 0 beyond their limit' "$w/probe.txt" || { echo "$name: red, green or blue beyond their limit"; verdict=1; }
   grep -q 'GL errors 0$' "$w/probe.txt" || { echo "$name: GL errors"; verdict=1; }
-  python3 "$here/tools/gpu/c2c-log.py" "$w/display.log" "$4" || verdict=1
+  python3 "$here/tools/gpu/c2c-log.py" --uncached-ok "$w/display.log" "$4" || verdict=1     # b04: no cached target on this boot
   grep -q 'shader filter on' "$w/display.log" && { echo "$name: the shader filter was on"; verdict=1; }
   local shrunk; shrunk=$(grep -c 'a stretched copy that shrinks' "$w/display.log")
   if [ "$5" = 1 ]; then
