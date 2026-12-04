@@ -88,7 +88,7 @@ The tasks of `docs/GPU-DRIVER-ROADMAP.md`. Update a row exactly as the rows abov
 | D-02 Adopt direct composition | done | owner | this commit | Yes: compose into a GPU surface shown without readback; readback path = check mode |
 | D-03 Close C3 and the failed run c3d | done | owner | this commit | C3 stopped, filter in the tree and off, no more runs; c3d kept as scene 10 |
 | E-01 Cursor: hardware block, and how the cursor is drawn today | open | | | |
-| E-02 Upload speed | open | | | |
+| E-02 Upload speed | in progress (first boot measured; repeat after the next restart) | Claude | this commit | 118 MB/s (32-bit stores), 237 MB/s (64-bit); 1080p window 66 ms (64-bit, median), 256 x 256 2.1 ms |
 | E-03 Frame cost of direct composition | open | | | |
 | E-04 GPU interrupt (at most 2 reboots) | open | | | |
 | E-05 Second-start stall (at most 3 reboots) | open | | | |
@@ -131,6 +131,20 @@ The tasks of `docs/GPU-DRIVER-ROADMAP.md`. Update a row exactly as the rows abov
 ## Log
 
 Newest first.
+
+- 2026-12-04, Claude. **E-02 measured on the first boot (boot of 05:02, XenosGPU h7): uploads through the uncached mapping are store-bound at about 118 MB/s for 32-bit stores and 237 MB/s for 64-bit stores; a whole 1080p window costs 66 ms at best (median, 64-bit), 132 ms with today's word loop. Criteria met.** `upload-speed` (`15d05b85…`) as a normal user, then as root with `nice -n -20`. Transcripts `gpu-work/e02/run1.txt`, `run2-nice.txt`; health before and after `gpu-work/e02/health-*.txt`.
+  - **Around it:** ScreenSaverEngine was running and took 78.6 % of the one CPU (`top`), so the first run (normal priority) is disturbed; the second at the highest priority is the result. Both ended with DONE, exit 0, every read-back right; the heap afterwards 120,768 KiB free with 0 allocations. `xbox-health.sh --crashes 9` before and after: **HEALTH PASS** (31/31 GPU runs, Ethernet MD5, `say`, 9 crash logs, no panic log).
+  - **Second run (priority -20), median / 95th percentile / minimum in ms, MB/s of the median:**
+
+    | Loop | 64 KiB | 256 KiB | 1 MiB | 4 MiB | 8 MiB |
+    | --- | --- | --- | --- | --- | --- |
+    | word | 0.553 / 0.589 / 0.553, 118.5 | 2.241 / 12.4 / 2.212, 117.0 | 19.0 / 31.6 / 8.9, 55.3 | 66.8 / 110.4 / 36.0, 62.8 | 133.6 / 190.0 / 72.4, 62.8 |
+    | word8 | 0.553 / 0.675 / 0.553, 118.5 | 2.212 / 12.4 / 2.211, 118.5 | 10.0 / 47.7 / 8.9, 104.7 | 66.8 / 117.4 / 36.0, 62.8 | 133.7 / 197.9 / 72.7, 62.8 |
+    | double | 0.276 / 0.314 / 0.276, 237.1 | 1.106 / 11.2 / 1.106, 237.0 | 4.59 / 14.9 / 4.42, 228.7 | 35.6 / 53.1 / 17.9, 117.7 | 66.9 / 89.8 / 36.0, 125.3 |
+
+  - **Costs (median):** a full 1080p window (8,294,400 bytes): word 132.1 ms, double 66.2 ms; a 256 x 256 change: word 4.2 ms, double 2.1 ms. First run (screen saver competing): double 108.5 ms and 3.4 ms.
+  - **What it means:** the time per store is about the same for 4 and 8 bytes (about 34 ns), so wider stores are faster; the minimum of the large sizes equals the small sizes' speed, and the medians of 4 and 8 MiB are about half of it (a source larger than the 1 MiB L2 cache, and the present timer's own memory traffic every 15 ms, are the likely reasons [P]). **A full-screen upload costs more than 16 ms**, so, by the roadmap's rule, a cached upload mapping would be planned; the owner postponed cached upload mappings, so it goes on the list "to optimize later", with two cheaper ideas: 64-bit stores in the GLD's upload loop (half the time, measured here) and 16-byte vector stores (untested on uncached memory). **For the design:** uploading whole windows per update is far too slow; B-06 (upload changed rows only, keep copies) is needed for function, not only speed. Risk R-04 and architecture 4.5 updated.
+  - **Left open:** the roadmap's repeat on another boot (spread under 10 %), after the next restart.
 
 - 2026-12-04, Claude. **E-02 prepared; criteria fixed before the run.** New `tools/gpu/upload-speed.c` (built by `make-gld.sh`; G5 build `~/osx360-build/tools-out/e02/upload-speed` `15d05b85c38adb31fa7b36efb9254712`): one 8 MiB GPU allocation through the client (type 1, any user), uploads from `malloc` memory with three loops (32-bit words; eight words loaded then stored; 64-bit `lfd`/`stfd`), sizes 64 KiB, 256 KiB, 1, 4 and 8 MiB, 100 uploads each; median, 95th percentile, minimum, MB/s; 4,096 words spread over the destination read back and compared after each size and loop; nothing submitted to the GPU. Host `--selftest` PASS; **4 deliberate faults caught** (tail of the eight-word loop, the odd last word of the double loop, the percentile index, the read-back check skipping word 0). New `tools/host/xbox-health.sh` (the after-run checks of `ws-g3.sh` in one script: SSH, desktop processes, crash and panic logs, GPU status and heap, `xenos-test run all` 31/31, 8 MiB Ethernet MD5, `say`); before E-02: **HEALTH PASS** (crash logs 9, heap 120,768 KiB free, 0 allocations).
   - **E-02 criteria:** `upload-speed` ends with DONE and exit 0 (every read-back right); the heap afterwards 120,768 KiB free with 0 allocations; `xbox-health.sh --crashes 9` PASS. Recorded: the table, and the cost of a 1080p window (8,294,400 bytes) and a 256 x 256 change. The roadmap's second measurement on another boot (spread under 10 %) waits for the next restart. Rule from the roadmap: if a full-screen upload costs more than 16 ms, a cached upload mapping goes on the list "to optimize later" (the owner postponed cached upload mappings).

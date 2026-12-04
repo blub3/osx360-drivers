@@ -166,7 +166,7 @@ Measured in Tiger's WindowServer [V, `gpu-tiger-gl-stack.md`]: rectangle texture
 - Upload only the rows WindowServer marked changed (GLEngine's texture-modify calls say which [V for the logged calls]).
 - Linear sources work as textures when a row is a multiple of 256 bytes [V]; otherwise upload into a padded copy.
 - Budget: a fixed share of the heap. Least recently used copies are freed and uploaded again on next use. Never evict a texture of the frame being drawn.
-- Upload speed is the main cost left after the round trip is gone. E-02 measures it before the design is fixed.
+- Upload speed is the main cost left after the round trip is gone. **Measured (E-02 [V]):** 237 MB/s with 64-bit stores, 118 MB/s with 32-bit stores; a whole 1080p window 66 ms. So a layer is uploaded only when its texture changed, and then only the changed rows; whole-window uploads per update are not an option. Cached upload mappings and wider stores are on the list "to optimize later".
 
 ### 4.6 Quartz Extreme gates
 

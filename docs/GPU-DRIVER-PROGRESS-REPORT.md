@@ -12,7 +12,9 @@ Kept current by the agent at the end of each session. Newest state: 2026-12-04, 
 
 **Questions only the owner can answer:** none.
 
-**To optimize later** (speed numbers missed; they hold no task open): none yet.
+**To optimize later** (speed numbers missed; they hold no task open):
+
+- E-02: a full 1080p upload costs 66 ms (64-bit stores) or 132 ms (word stores), above the roadmap's 16 ms. Ideas: 64-bit stores in the GLD's upload loop (half the time, measured); cached upload mapping with explicit flushes (kernel change); 16-byte vector stores (untested on uncached memory).
 
 State of the project on 2026-12-04, from `gpu/xenos-driver` at `5c7d777`. Evidence marks as in `GPU-DRIVER-TECHNICAL-AUDIT.md`, section 1. Every "verified" below is the project's own hardware result from the plan log; this report adds no new measurement.
 

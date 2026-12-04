@@ -9,7 +9,7 @@ Risks to finishing the driver, as of 2026-12-04 (`gpu/xenos-driver` at `5c7d777`
 | R-01 | A GPU hang is final until reboot | certain when a hang happens | high | unchanged | Checker, C-01, P-01 |
 | R-02 | The second-start stall is never understood | high | medium | new lead | E-05 |
 | R-03 | No cursor solution in composite mode | medium | high | new | E-01, B-02 |
-| R-04 | Uploads are too slow for a smooth desktop | medium | high | unmeasured | E-02, B-06 |
+| R-04 | Uploads are too slow for a smooth desktop | high | high | measured (E-02): 1080p window 66 ms | E-02, B-06 |
 | R-05 | Direct composition is not much faster in practice | low | high | unmeasured | E-03 |
 | R-06 | The compositor uses operations the GPU path cannot do | medium | medium | partly known | B-04, B-05 |
 | R-07 | WindowServer draws outside GL while composited | low | high | unknown | B-07 |
@@ -57,7 +57,7 @@ Risks to finishing the driver, as of 2026-12-04 (`gpu/xenos-driver` at `5c7d777`
 
 ### R-04 Uploads are too slow
 
-- **Evidence:** [V] uncached reads 38.7 MB/s (framebuffer); writes unmeasured. A full-screen window is 8.3 MiB.
+- **Evidence:** [V] uncached reads 38.7 MB/s (framebuffer). [V] E-02 (2026-12-04): uncached writes 118 MB/s with 32-bit stores, 237 MB/s with 64-bit stores (store-bound, about 34 ns per store); a full 1080p window 66 ms at the median with 64-bit stores, 132 ms with the GLD's word loop; a 256 x 256 change 2.1 ms. A full-screen window is 8.3 MiB.
 - **Effect:** Resizing and scrolling large windows would stutter even with a fast compositor.
 - **Mitigation:** E-02 measures. B-06 uploads changed rows only. If needed, cached upload mappings with explicit flushes (the plan's original design).
 - **Residual:** Applications that repaint whole large windows every frame are bounded by the upload speed.
