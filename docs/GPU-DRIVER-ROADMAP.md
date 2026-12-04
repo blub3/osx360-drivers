@@ -288,7 +288,7 @@ flowchart LR
 
 #### B-03 GLD: compose into the screen surface
 
-- **Status:** IN PROGRESS (first hardware run 2026-12-04 on b01: 78 updates drawn by the GPU into the shown surface, the scene exact, but the pixel check failed because the kernel's desktop present, the surface's seed, sampled bilinearly; fixed in b02; rerun after the next restart; A-02's ten scenes still to come). **Complexity:** M. **Risk:** medium. **Cost:** R1.
+- **Status:** IN PROGRESS (b03-2 on b02, 2026-12-04: 88 updates drawn by the GPU, five of six whole-screen checks exact; one failed on the kernel's software pointer, which the seed copies from the framebuffer; rerun after B-02; A-02's ten scenes still to come). **Complexity:** M. **Risk:** medium. **Cost:** R1.
 - **Description:** In composite mode the GLD draws the update's layers into the screen surface and asks for a present. No readback, no write into the linear framebuffer.
 - **Reason:** Audit 7.1.
 - **Prerequisites:** A-01, B-01.
