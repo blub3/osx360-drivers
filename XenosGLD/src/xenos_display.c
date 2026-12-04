@@ -93,6 +93,11 @@ static XenosAttachReason decideAttach(XenosDisplay *d, uint32_t id) {
   return XD_TAKEN;
 }
 
+/* The lazy CPU path applies (see cpuBehind in xenos_display.h). */
+static int lazyCpu(const XenosDisplay *d) {
+  return d->deferCpu && d->cpuPaint != NULL && (d->mode == XD_SHOW || (d->mode == XD_DIRECT && d->directLazy));
+}
+
 /* XD_DIRECT: an update this GLD does not draw is drawn by WindowServer into Tiger's framebuffer only; the screen surface would
    miss it. So the surface is given up (the kernel shows the framebuffer's desktop at once), and the next update drawn here
    attaches it anew, seeded from that desktop. Not for a shape that is off the screen. */
@@ -149,7 +154,8 @@ XenosAttachReason xenos_display_attach(XenosDisplay *d, uint32_t id) {
     if (held) screen->pointer(NULL, 0);
   }
   d->tooBig = d->stockFailed = 0;
-  d->cpuBehind = d->deferCpu && d->cpuPaint != NULL && (d->mode == XD_SHOW || (d->mode == XD_DIRECT && d->directLazy));
+  d->cpuBehind = lazyCpu(d);
+  d->paintedLayers = 0;
   d->attached = 1;
   return XD_TAKEN;
 }
@@ -183,7 +189,12 @@ static void catchUpTo(XenosDisplay *d, uint32_t layers) {
   if (d->broken) return;
   d->counts.cpuCatchUps++;
   if (layers > d->layerCount) layers = d->layerCount;
-  if (!d->cpuPaint || d->cpuPaint(d->layers, layers, d->before, d->width, d->height, d->picture) != XD_GPU_OK) d->broken = 1;
+  if (d->paintedLayers > 0 && layers >= d->paintedLayers) {     /* B-05: the picture holds the first paintedLayers already */
+    if (!d->cpuPaint || d->cpuPaint(d->layers + d->paintedLayers, layers - d->paintedLayers, d->picture, d->width, d->height,
+                                    d->picture) != XD_GPU_OK) d->broken = 1;
+  } else if (!d->cpuPaint || d->cpuPaint(d->layers, layers, d->before, d->width, d->height, d->picture) != XD_GPU_OK) {
+    d->broken = 1;
+  }
 }
 static void catchUp(XenosDisplay *d) { catchUpTo(d, d->layerCount); }
 
@@ -263,13 +274,23 @@ static void joinPending(XenosDisplay *d, XenosRect r, XenosComposeReason reason)
   }
 }
 
+/* b07-6b: the picture is whole (caught up, and the CPU path drew the call) and equals before plus the layers (a picture layer
+   holds the call's own pixels): the CPU path falls behind again, and the later drawings the GPU part understands cost it
+   nothing. */
+static void behindAgain(XenosDisplay *d) {
+  if (d->cpuBehind || !lazyCpu(d)) return;
+  d->cpuBehind = 1;
+  d->paintedLayers = d->layerCount;
+}
+
 void xenos_display_drawn(XenosDisplay *d) {
   XenosDisplayLayer *to;
   const XenosRect b = d->pendingBounds;
   uint32_t y;
   if (!d->attached || !d->pending) return;
   d->pending = 0;
-  if (d->broken || d->compose.reason != XC_OK || b.w <= 0 || b.h <= 0) return;
+  if (d->broken || d->compose.reason != XC_OK) return;
+  if (b.w <= 0 || b.h <= 0) { behindAgain(d); return; }   /* nothing of it in the picture: whole, and before plus layers */
   if (d->cpuBehind) {                    /* the CPU path did not draw it: cannot happen while pending; refuse to be safe */
     d->compose.reason = d->pendingReason;
     d->compose.count = 0;
@@ -286,6 +307,7 @@ void xenos_display_drawn(XenosDisplay *d) {
   d->layerCount++;
   d->counts.pictureLayers++;
   d->counts.picturePixels += (uint32_t)b.w * (uint32_t)b.h;
+  behindAgain(d);
 }
 
 void xenos_display_draw(XenosDisplay *d, uint32_t slot, const XenosGLDVertex *v, uint32_t count, const XenosGLDState *s,
@@ -557,6 +579,7 @@ XenosShown xenos_display_flush(XenosDisplay *d, XenosShownWhy *why) {
   }
   if (d->drew) d->done++;
   d->cpuBehind = 0;
+  d->paintedLayers = 0;
   d->counts.shown[shown]++;
   d->counts.why[*why]++;
   d->drew = 0;

@@ -6,7 +6,7 @@
 
 int xenos_cpu_paint(const XenosDisplayLayer *layers, uint32_t count, const uint32_t *before, uint32_t width, uint32_t height, uint32_t *out) {
   uint32_t i, x, y;
-  memcpy(out, before, (size_t)width * height * 4);
+  if (out != before) memcpy(out, before, (size_t)width * height * 4);   /* in place: each pixel read only where it is written */
   for (i = 0; i < count; i++) {
     const XenosComposeLayer *l = &layers[i].layer;
     Xenos2DOp op;

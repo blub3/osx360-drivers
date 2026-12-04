@@ -61,7 +61,7 @@ static const XenosScreen *screenHook(void *c) {
 /* A GPU that draws fills and copies exactly: the test's software picture is made by the same code. */
 static void paint(const XenosDisplayLayer *layers, uint32_t count, const uint32_t *before, uint32_t width, uint32_t height, uint32_t *out) {
   uint32_t i, x, y;
-  memcpy(out, before, (size_t)width * height * 4);
+  if (out != before) memcpy(out, before, (size_t)width * height * 4);   /* in place too, as xenos_cpu_paint (b07-6b) */
   for (i = 0; i < count; i++) {
     const XenosComposeLayer *l = &layers[i].layer;
     for (y = l->top; y < l->bottom; y++)
@@ -1152,6 +1152,55 @@ static void pictureCall(XenosDisplay *d, int quads, const int unknown[2], int re
   xenos_display_drawn(d);
 }
 
+/* The same call on a plain picture, as the CPU path draws it alone (the reference of b07-6b's tests). */
+static void applyCall(uint32_t *picture, uint32_t width, uint32_t height, int quads, const int unknown[2], int rect[2][4],
+                      const uint32_t color[2]) {
+  int q, x, y;
+  for (q = 0; q < quads; q++)
+    for (y = rect[q][1]; y < rect[q][1] + rect[q][3]; y++)
+      for (x = rect[q][0]; x < rect[q][0] + rect[q][2]; x++) {
+        uint32_t *p;
+        if (x < 0 || y < 0 || x >= (int)width || y >= (int)height) continue;
+        p = &picture[(uint32_t)y * width + (uint32_t)x];
+        *p = unknown[q] ? *p ^ 0x00ffffffu : color[q];
+      }
+}
+
+/* An update of one to six calls, a third of their quads not understood (b07-6b: B-05 with the lazy CPU path). Counts a call
+   the GPU part understands, after a picture layer of the same update, that the CPU path had to draw (cpuAfterPicture). */
+static unsigned cpuAfterPicture, cpuAfterRefused, picturesSeen;
+static void randomPictureUpdate(XenosDisplay *d, uint32_t seed, XenosShownWhy *why, XenosShown *shown) {
+  const uint32_t keep = state;
+  int bx, by, w, h, calls, c, sawPicture = 0;
+  state = seed;
+  bx = (int)rnd(SW) - 20; by = (int)rnd(SH) - 20; w = 8 + (int)rnd(60); h = 8 + (int)rnd(40); calls = 1 + (int)rnd(6);
+  setShape(bx, by, w, h, seed);
+  *shown = XD_SHOWN_NOTHING;
+  if (xenos_display_attach(d, 1) != XD_TAKEN) { state = keep; return; }
+  xenos_display_stock(d, 2);
+  for (c = 0; c < calls; c++) {
+    const int quads = 1 + (rnd(4) == 0);
+    const uint32_t picturesThen = d->counts.pictureLayers, deferredThen = d->counts.cpuDeferred;
+    int unknown[2], rect[2][4], q;
+    uint32_t color[2];
+    for (q = 0; q < 2; q++) {
+      unknown[q] = rnd(3) == 0;
+      rect[q][0] = (int)rnd((uint32_t)w + 4) - 2; rect[q][1] = (int)rnd((uint32_t)h + 4) - 2;
+      rect[q][2] = 1 + (int)rnd((uint32_t)w); rect[q][3] = 1 + (int)rnd((uint32_t)h);
+      color[q] = 0xff000000u | rnd(1 << 24);
+    }
+    if (quads == 1) unknown[1] = 0;
+    pictureCall(d, quads, unknown, rect, color);
+    if (sawPicture && !unknown[0] && !unknown[1] && d->counts.cpuDeferred == deferredThen) {
+      if (d->compose.reason == XC_OK && !d->tooBig) cpuAfterPicture++;   /* a refused update is the CPU's whole: not counted */
+      else cpuAfterRefused++;
+    }
+    if (d->counts.pictureLayers > picturesThen) { sawPicture = 1; picturesSeen++; }
+  }
+  *shown = xenos_display_flush(d, why);
+  state = keep;
+}
+
 static void pictures(unsigned rounds) {
   unsigned round, gpuShown = 0, refused = 0, withUnknown = 0, lazyRounds = 0, twoInOne = 0;
   uint32_t layers = 0;
@@ -1164,13 +1213,16 @@ static void pictures(unsigned rounds) {
     int c, unknowns = 0;
     XenosShownWhy why = XD_WHY_OK;
     XenosShown shown;
-    uint32_t *soft;
+    uint32_t *soft, *ref;
     clearScreen();
     setShape(10 + (int)rnd(SW - 80), 10 + (int)rnd(SH - 60), w, h, 5);
     xenos_display_picture_layers = on;
     xenos_display_init(&d, &hooks, XD_SHOW, 3, 100000);
     if (lazyPath) { d.cpuPaint = cpuPaintStub; d.deferCpu = 1; paintFail = 0; }
     expect(xenos_display_attach(&d, 1) == XD_TAKEN && xenos_display_stock(&d, 2), "B-05: taken", round, 0);
+    /* b07-6b: the reference, independent of the layers: the same calls applied in order to the starting picture */
+    ref = malloc((size_t)d.width * d.height * 4);
+    memcpy(ref, d.picture, (size_t)d.width * d.height * 4);
     for (c = 0; c < calls; c++) {
       const int quads = 1 + (rnd(4) == 0);
       int unknown[2], rect[2][4], q;
@@ -1185,6 +1237,7 @@ static void pictures(unsigned rounds) {
       unknowns += unknown[0] + unknown[1];
       twoInOne += quads == 2 && unknown[0] != unknown[1];
       pictureCall(&d, quads, unknown, rect, color);
+      applyCall(ref, d.width, d.height, quads, unknown, rect, color);
     }
     withUnknown += unknowns > 0;
     lazyRounds += lazyPath;
@@ -1197,6 +1250,8 @@ static void pictures(unsigned rounds) {
       soft = malloc((size_t)d.width * d.height * 4);
       memcpy(soft, d.picture, (size_t)d.width * d.height * 4);
     }
+    expect(memcmp(soft, ref, (size_t)d.width * d.height * 4) == 0, "B-05: the CPU picture as the calls in order", round, lazyPath);
+    free(ref);
     memcpy(screenWant, screenMemory, sizeof screenMemory);
     xenos_present(&shapeNow, soft, d.width, &(XenosScreen){ screenWant, ROW * 4, SW, SH, NULL });
     const uint32_t layersAtFlush = d.layerCount;
@@ -1223,6 +1278,53 @@ static void pictures(unsigned rounds) {
          rounds, lazyRounds, withUnknown, gpuShown, refused, (unsigned)layers, twoInOne);
 }
 
+/* b07-6b: B-05's picture layers with B-03's next form. The same updates (a third of their quads not understood) through check
+   mode without picture layers (the reference: every such update drawn by the CPU) and through lazy direct mode with them: the
+   desktop the same after every update; after a picture layer the CPU path falls behind again, so the later drawings the GPU
+   part understands cost it nothing. */
+static void lazyDirectPictures(unsigned rounds) {
+  static uint32_t checkHash[1000];
+  XenosDisplay d;
+  XenosShownWhy why;
+  XenosShown shown;
+  unsigned round, firstWrong = ~0u, gpuShown = 0;
+  if (rounds > 1000) rounds = 1000;
+  queryWorks = screenWorks = 1;
+  gpuAnswer = XD_GPU_OK; gpuError = 0;
+  xenos_display_picture_layers = 0;
+  clearScreen();
+  xenos_display_init(&d, &hooks, XD_CHECK, 1000000, 100000);
+  d.fromScreen = 1;
+  for (round = 0; round < rounds; round++) {
+    randomPictureUpdate(&d, 7000 + round, &why, &shown);
+    checkHash[round] = desktopHash();
+  }
+  xenos_display_end(&d);
+  xenos_display_picture_layers = 1;
+  lazyDirectStart(&d);
+  agreeStale = 1;
+  cpuAfterPicture = cpuAfterRefused = picturesSeen = 0;
+  for (round = 0; round < rounds; round++) {
+    if (round % 97 == 50) directAnswerOnce = XD_GPU_REFUSED;
+    randomPictureUpdate(&d, 7000 + round, &why, &shown);
+    gpuShown += shown == XD_SHOWN_GPU;
+    if (firstWrong == ~0u && desktopHash() != checkHash[round]) {
+      firstWrong = round;
+      fprintf(stderr, "lazy direct pictures: round %u differs from check mode: shown %d why %d, attached %d stale %d\n", round,
+              (int)shown, (int)why, surfaceAttached, d.stale);
+    }
+  }
+  expect(firstWrong == ~0u, "lazy direct pictures: the desktop as in check mode after every update", (long)firstWrong, 0);
+  expect(picturesSeen > rounds / 4 && gpuShown > rounds / 2 && d.counts.directGpuOnly > rounds / 10,
+         "lazy direct pictures: picture layers, shown by the GPU, GPU only", (long)picturesSeen, (long)d.counts.directGpuOnly);
+  expect(cpuAfterPicture == 0, "lazy direct pictures: after a picture layer the CPU path is behind again", (long)cpuAfterPicture, 0);
+  xenos_display_end(&d);
+  xenos_display_picture_layers = 0;
+  printf("lazy direct pictures (b07-6b): %u updates, %u picture layers, %u shown by the GPU, %u GPU only, %u catch-ups; %u calls "
+         "after a picture in refused updates (drawn by the CPU, rightly)\n", rounds, picturesSeen, gpuShown,
+         (unsigned)d.counts.directGpuOnly, (unsigned)d.counts.cpuCatchUps, cpuAfterRefused);
+}
+
 int main(int argc, char **argv) {
   attachReasons();
   pictures(2000);
@@ -1232,6 +1334,7 @@ int main(int argc, char **argv) {
   lazy();
   direct(argc > 2 ? (unsigned)atoi(argv[2]) : 600);
   lazyDirect(argc > 2 ? (unsigned)atoi(argv[2]) : 600);
+  lazyDirectPictures(argc > 2 ? (unsigned)atoi(argv[2]) : 600);
   printf("test-display: %s (%u checks, %u failures)\n", failures ? "FAIL" : "PASS", checks, failures);
   return failures != 0;
 }

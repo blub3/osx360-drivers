@@ -96,6 +96,11 @@ typedef struct {
   int (*cpuPaint)(const XenosDisplayLayer *layers, uint32_t count, const uint32_t *before, uint32_t width, uint32_t height,
                   uint32_t *out);
   int deferCpu, cpuBehind;
+  /* B-05 with the lazy CPU path (b07-6b, 2026-12-04): after a drawing the GPU part does not understand, the CPU picture is
+     whole, and its rectangle becomes a picture layer. The CPU path then falls behind again (later drawings it understands
+     are left to the GPU part); the picture holds before and the first paintedLayers layers, so a later catch-up paints only
+     the layers after them. 0: the picture is painted from before. */
+  uint32_t paintedLayers;
   /* The slow-CPU limit (h6, B after h8b-2): if one update's CPU work (the CPU path and any catch-up) took longer than
      cpuLimitSeconds, its bounds become a slow region: a later update whose bounds lie inside one is refused (XD_SLOW_REGION),
      so WindowServer draws it. After XD_SLOW_REGIONS of them, nothing more is taken at all (XD_SLOW). 0: off. */

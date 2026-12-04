@@ -67,6 +67,7 @@ REGION = r'^display: update (\d+): CPU work (\d+\.\d+) ms, over \d+ ms: its regi
 CHECK_BANDS = r'^display: direct check bands: (\d+) of (\d+) rows each, (\d+) pixels moving \(not judged\), (\d+) bands measured again$'
 STALE_CHECK = r"^display: direct check \(stale framebuffer: the update's CPU picture against the surface\): (read failed; )?(\d+) pixels differ, (\d+) by more than 2, worst (\d+)$"
 STALE_ASKED = r'^display: direct check: the framebuffer is stale; the next update drawn by the GPU is checked against its CPU picture$'
+WRITE_BACK_TIME = r'^display: direct: write-back took ([\d.]+) ms \(surface read ([\d.]+) ms, framebuffer written ([\d.]+) ms\)$'
 WRITE_BACK = r'^display: direct: framebuffer written back from the surface \((pointer held|pointer not held); pointer box \((-?\d+), (-?\d+)\) (\d+) x (\d+) left alone\)$'
 LAZY_ON = r"^display: lazy \(B-03's next form, b06\): no CPU picture for GPU-drawn updates once XenosGPU agrees; pointer drawn by XenosGPU$"
 LAZY_OFF = r'^display: lazy asked, but this build has no lazy CPU path: off$'
@@ -252,6 +253,9 @@ def facts(mode, gld_texts, display_text, require_comparison=False, g3c=False, g3
                 backs = re.findall(WRITE_BACK, display_text, re.M)
                 fact('write-backs at a give-up: %d, the pointer held in %d' % (len(backs), sum(b[0] == 'pointer held' for b in backs)),
                      all(b[0] == 'pointer held' for b in backs))
+                times = sorted(float(t[0]) for t in re.findall(WRITE_BACK_TIME, display_text, re.M))
+                if times:                  # written down, not judged (b07-6b: to measure the write-back's cost)
+                    fact('write-back times: %d, median %.1f ms, max %.1f ms' % (len(times), times[len(times) // 2], times[-1]), True)
                 counts = re.findall(LAZY_COUNTS, display_text, re.M)
                 last = tuple(map(int, counts[-1])) if counts else None
                 fact('lazy direct counts: %s' % ('%d updates without a CPU picture, stale refused %d, later %d; %d surface reads (%d failed), '
@@ -572,6 +576,8 @@ def selftest():
         ('a hold odd', lazy_direct.replace('0 odd', '1 odd'), False),
         ('holds no longer asked', lazy_direct.replace('last 0x00000000)', 'last 0x00000000), no longer asked'), False),
         ('the plain direct pointer box still applies', lazy_direct + pointer.replace('20 x 20', '400 x 20'), False),
+        ('a slow write-back is written down, not judged', lazy_direct.replace('left alone)\n', 'left alone)\n'
+         'display: direct: write-back took 2410.5 ms (surface read 2300.1 ms, framebuffer written 110.4 ms)\n', 1), True),
     ]
     for name, display, want in lazy_direct_cases:
         cases.append(('B-03 lazy direct, ' + name, 'direct', desktop_gld, display, want, False, False, True, None, False, 4400, True))

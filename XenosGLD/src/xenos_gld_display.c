@@ -27,6 +27,7 @@
 #include "../../include/XenosWindowAperture.h"
 #include <fcntl.h>
 #include <stdarg.h>
+#include <sys/time.h>
 #include <unistd.h>
 #ifndef XENOS_GLD_LIMIT_FILE
 #define XENOS_GLD_LIMIT_FILE "/var/tmp/xenos-gld-limit"
@@ -553,8 +554,14 @@ static int surfaceReadHook(void *c, const XenosRect *b, uint32_t *out) {
 /* ... and the write-back before the surface is given up: the whole surface into Tiger's framebuffer, the pointer lifted, the
    rectangle of IOFramebuffer's own pointer left alone (its pixels are IOFramebuffer's). Slow for now: a GPU copy and two
    million uncached reads (to optimize later: the cached readback of h5). */
+static double writeBackClock(void) {     /* seconds; the write-back's own time (b07-6b: "super slow" at the start) */
+  struct timeval t;
+  gettimeofday(&t, NULL);
+  return (double)t.tv_sec + (double)t.tv_usec * 1e-6;
+}
 static int writeBackHook(void *c) {
   static uint32_t *whole;
+  double begin, read, written;
   static const XenosRect all = {0, 0, 1920, 1080};
   const XenosScreen *screen = screenHook(c);
   XenosRect skip;
@@ -562,7 +569,9 @@ static int writeBackHook(void *c) {
   int held;
   if (screen == NULL || screen->base == NULL || screen->width != 1920 || screen->height != 1080) return XD_GPU_REFUSED;
   if (whole == NULL && (whole = malloc(1920u * 1080u * 4u)) == NULL) return XD_GPU_REFUSED;
+  begin = writeBackClock();
   if (xenos_gpu_exec_screen_lift(0, screen->height) != XD_GPU_OK || xenos_gpu_exec_screen_read_back(whole) != XD_GPU_OK) return XD_GPU_REFUSED;
+  read = writeBackClock();
   /* b07: the whole screen held, so IOFramebuffer's pointer is taken out and drawn again over the written pixels, saving them
      (closes b06's known limitation: its saved pixels were those of the moment it last drew). Without the hold its box is left
      alone, as in b06. */
@@ -575,8 +584,11 @@ static int writeBackHook(void *c) {
       if (!inSkip || (int32_t)x < skip.x || (int32_t)x >= skip.x + skip.w) row[x] = whole[y * 1920u + x];
   }
   if (held) screen->pointer(NULL, 0);
+  written = writeBackClock();
   SAY("display: direct: framebuffer written back from the surface (%s; pointer box (%d, %d) %d x %d left alone)\n",
       held ? "pointer held" : "pointer not held", (int)skip.x, (int)skip.y, (int)skip.w, (int)skip.h);
+  SAY("display: direct: write-back took %.1f ms (surface read %.1f ms, framebuffer written %.1f ms)\n", (written - begin) * 1000.0,
+      (read - begin) * 1000.0, (written - read) * 1000.0);
   return XD_GPU_OK;
 }
 
