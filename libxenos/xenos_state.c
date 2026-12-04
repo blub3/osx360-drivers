@@ -41,6 +41,7 @@ uint32_t xenos_state_blend_control(const XenosState *s) {
 }
 
 uint32_t xenos_state_color_control(const XenosState *s) {
+  if (s->alphaTest == 2) return kAlphaTestEnable | (s->alphaFunc & 7u);    /* RB_COLORCONTROL: ALPHA_FUNC, ALPHA_TEST_ENABLE */
   return s->alphaTest ? kAlphaTestEnable | XENOS_FUNC_GREATER : XENOS_FUNC_ALWAYS;
 }
 
@@ -67,7 +68,8 @@ uint32_t xenos_state_vte_control(const XenosState *s) {
 }
 
 static void emit(XenosCmd *cmd, const XenosState *s, const XenosState *p) {
-  if (s->alphaTest && (p == 0 || !p->alphaTest)) xenos_reg(cmd, kRegAlphaRef, xenos_float(0.0f));
+  if (s->alphaTest == 1 && (p == 0 || p->alphaTest != 1)) xenos_reg(cmd, kRegAlphaRef, xenos_float(0.0f));
+  if (s->alphaTest == 2 && (p == 0 || p->alphaTest != 2 || p->alphaRef != s->alphaRef)) xenos_reg(cmd, kRegAlphaRef, xenos_float(s->alphaRef));
   if (p == 0 || xenos_state_blend_control(s) != xenos_state_blend_control(p) ||
       xenos_state_color_control(s) != xenos_state_color_control(p)) {
     xenos_type0(cmd, kRegBlendControl, 2);

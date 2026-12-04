@@ -115,7 +115,7 @@ The tasks of `docs/GPU-DRIVER-ROADMAP.md`. Update a row exactly as the rows abov
 | C-08 Milestone 8: level 2 acceptance and merge | open | | | |
 | G-01 Interface spike: what an application context needs from the GLD | in progress: reading part done (run G1 PASS); decision proposed (interception first), the owner's to confirm | Claude | this commit | 33 slots, 14 called by gl-check, gl-cube and Flurry; table in `gpu-tiger-gl-stack.md` |
 | G-02 Application surfaces | open | | | |
-| G-03 Rasterization core | in progress (work-ahead; G-01's decision waits for the owner): reading part done (run g03r PASS); first form (coloured triangles, depth, blending, scissor, flat, offset) built, host-tested against the model, waits for hardware; perspective (w other than 1) for coloured drawings built the same way (guesses in the log) | Claude | this commit | `xenos_raster.[ch]`, `test-raster` |
+| G-03 Rasterization core | in progress (work-ahead; G-01's decision waits for the owner): reading part done (run g03r PASS); first form (coloured triangles, depth, blending, scissor, flat, offset) built, host-tested against the model, waits for hardware; perspective (w other than 1) for coloured drawings and the alpha test (all but EQUAL and NOTEQUAL) built the same way (guesses in the log) | Claude | this commit | `xenos_raster.[ch]`, `test-raster` |
 | G-04 Fragment pipeline as generated shaders | in progress (work-ahead): first form (five environment modes, RGBA and RGB) built, host-tested against the model, waits for G-03 and hardware | Claude | this commit | `xenos_fragment.[ch]`, `test-fragment` |
 | G-05 Textures | in progress (work-ahead): reading part done (run g05r); first form built and joined to G-03's frames, trilinear as two levels blended by the shader; host-tested against the model, waits for G-01's decision and hardware | Claude | this commit | test-texture 262,506, test-raster 869, test-fragment 14,781 checks PASS; levels chosen per triangle, no GPU mip chain |
 | G-06 Pixel paths | open | | | |
@@ -132,6 +132,27 @@ The tasks of `docs/GPU-DRIVER-ROADMAP.md`. Update a row exactly as the rows abov
 
 Newest first.
 
+- 2026-12-04, Claude. **G-03/G-04 alpha test (work-ahead: built, host-tested against the GPU model only, waits for G-01's decision and hardware; not "done").** Until now xenos_raster refused every drawing with GL's alpha test (XR_ALPHA_TEST). It now takes GL_NEVER, LESS, LEQUAL, GREATER, GEQUAL and ALWAYS, with any reference, for coloured and textured drawings. EQUAL and NOTEQUAL stay refused.
+  - **GL's side (known, r3c):** Apple's renderer compares at the framebuffer's 8 bits: round(alpha × 255) against round(ref × 255), as the CPU path's `alphaPasses` does.
+  - **The GPU's side (guess, as C3 found for GREATER 0):** the GPU compares the shader's float alpha with `RB_ALPHA_REF`. So the GLD moves the reference half a step, to where rounding (half up) changes GL's answer, and picks the function to match:
+    - LESS r becomes LESS (r − ½)/255.
+    - LEQUAL r becomes LESS (r + ½)/255.
+    - GREATER r becomes GEQUAL (r + ½)/255.
+    - GEQUAL r becomes GEQUAL (r − ½)/255.
+    - The answers then agree except where alpha × 255 falls exactly on a half.
+  - EQUAL and NOTEQUAL would need two compares, so they are refused.
+  - At the ends the answer is fixed (GREATER 255 and LESS 0 never pass; LEQUAL 255 and GEQUAL 0 always do), so those go to NEVER or to no test. That keeps the answer independent of whether the GPU clamps its export. A defence only: GL 1.x's environments cannot export alpha outside [0, 1] except by float error, so no test can show it.
+  - **Registers:** `RB_COLORCONTROL`'s ALPHA_FUNC (bits 0 to 2) and ALPHA_TEST_ENABLE (bit 3), and `RB_ALPHA_REF` (0x210E). All are named in Xenia and already written by the proven paths, but only with GREATER and 0 so far. **Other values were never seen on hardware.**
+  - **libxenos (`xenos_state`):** `alphaTest` 2 means "`alphaFunc` with `alphaRef`"; 1 keeps its meaning (GREATER 0). **The command words of all 58 bench and staged tests over 64 seeds each are identical before and after** (a hash of every word). test-libxenos, test-staged, test-state-values, test-command-check and test-formats PASS.
+  - **The model:** RB_COLORCONTROL's function against RB_ALPHA_REF, on the float alpha: interpolated, constant, the texel's 8 bits, or the program's unclamped export. Before, it accepted only GREATER 0.
+  - **The reference (`test-raster.c`):** GL's 8-bit test before the depth test. An alpha within 10⁻³ of a rounding tie is not compared (about 0.2 % of the tested pixels, by the size of the window).
+    - Fixed on the way: texel-edge and perspective-tie marks now apply only to fragments that survive the alpha and depth tests. Before, the depth test came first, so this did not matter.
+    - **Guard changed:** "few textured pixels too close to call" goes from 2 % to 3 %. Shifting the random sequence alone, with no alpha test drawn, gave 2.09 %: the texel choices of magnified nearest textures. Not loosened because of a failure of the alpha test.
+  - **Tests:**
+    - test-raster PASS, 886 checks: 838 alpha-tested drawings, 8,544,192 pixels tested, 4,041,747 of them failing the test, 11,659 ties not compared. Hand cases: EQUAL, NOTEQUAL and an unknown function refused; GREATER and ALWAYS taken.
+    - test-fragment, test-texture, test-2d and test-bands unchanged, PASS; ASan PASS.
+    - **Planted faults: 7 of 8 caught:** GREATER without the half step, LESS with the wrong half, GEQUAL as GREATER, NEVER as ALWAYS, the test dropped, the reference not written again when it changes (libxenos), the function ignored (libxenos). **Not caught:** the reference not clamped to [0, 1]. It differs only at an alpha of exactly 0 or 1 together with a reference outside [0, 1], which random scenes almost never draw; GL clamps the reference when glAlphaFunc is called anyway.
+    - G5 (`make-gld.sh`, big-endian): exit 0, 27 PASS lines; test-raster gives the same numbers as the host (838 drawings, 4,041,747 pixels failing the test).
 - 2026-12-04, Claude. **G-03 perspective, coloured drawings (work-ahead: built, host-tested against the GPU model only, waits for G-01's decision and hardware; not "done").** g03p found that a vertex's +0x0c is 1/w and that Tiger's renderer interpolates colours with perspective correction. Until now xenos_raster refused every vertex with w other than 1 (XR_PERSPECTIVE). It now takes coloured drawings with any w, but only w > 0, since GLEngine has already clipped.
   - **How:** the GPU gets (x_clip, y_clip, z, 1) times w and divides by w itself, then interpolates colours with perspective correction. The vertex shader already passes all four position components on (fetch format 32_32_32_32_FLOAT, swizzle xyzw), and every path already sets `PA_CL_VTE_CNTL` to 0x40F. **No new register value, no new register bits.**
   - **Guess 1 (from the register's field names in Xenia, not seen on hardware):** with VTX_XY_FMT and VTX_Z_FMT 0 the GPU divides x, y and z by w, and VTX_W0_FMT 1 means "w is w, not 1/w". Every proven draw had w = 1, so the division was never visible. *If wrong:* the GLD divides itself and sends w = 1, which makes the colours affine (a refusal again); this is a change in one function (`putVertex`).

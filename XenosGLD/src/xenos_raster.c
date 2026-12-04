@@ -125,7 +125,6 @@ XenosRasterReason xenos_raster_clear(XenosRaster *r, uint32_t mask, const XenosG
 static XenosRasterReason stateOf(XenosRaster *r, const XenosGLDState *s, const XenosGLDRaster *rs, XenosState *out) {
   uint32_t left, top, right, bottom;
   if (s->targets[1] || s->targets[2] || (s->targets[0] && s->targets[0] != XGS_TARGET_2D)) return XR_TEXTURE;
-  if (s->alphaTest) return XR_ALPHA_TEST;
   if (s->fog) return XR_FOG;
   if (s->logicOp) return XR_LOGIC_OP;
   if (s->stencilTest) return XR_STENCIL;
@@ -141,6 +140,29 @@ static XenosRasterReason stateOf(XenosRaster *r, const XenosGLDState *s, const X
     out->blend = 1;
     out->colorSrc = (uint8_t)cs; out->colorDst = (uint8_t)cd; out->colorOp = (uint8_t)ce;
     out->alphaSrc = (uint8_t)as; out->alphaDst = (uint8_t)ad; out->alphaOp = (uint8_t)ae;
+  }
+  if (s->alphaTest && s->alphaFunc != 0x207) {
+    /* GL's alpha test as Apple's renderer does it: at the framebuffer's 8 bits, round(a * 255) against round(ref * 255) (r3c;
+       the CPU path's alphaPasses). The GPU compares the shader's alpha as a float with RB_ALPHA_REF, so the reference goes
+       half a step to the side where rounding (half up) changes the answer, and the function is chosen to match:
+       LESS r -> LESS r - 1/2, LEQUAL r -> LESS r + 1/2, GREATER r -> GEQUAL r + 1/2, GEQUAL r -> GEQUAL r - 1/2, NEVER -> NEVER.
+       EQUAL and NOTEQUAL would need two compares: refused. [guess, not seen on hardware: the GPU tests the float alpha the
+       shader exports before it is converted to 8 bits, as C3's r3c found for GREATER 0] */
+    const double ref = s->alphaRef < 0 ? 0 : s->alphaRef > 1 ? 1 : (double)s->alphaRef, r8 = floor(ref * 255 + 0.5);
+    out->alphaTest = 2;
+    switch (s->alphaFunc) {
+      case 0x200: out->alphaFunc = XENOS_FUNC_NEVER; out->alphaRef = 0; break;
+      case 0x201: out->alphaFunc = XENOS_FUNC_LESS; out->alphaRef = (float)((r8 - 0.5) / 255); break;
+      case 0x203: out->alphaFunc = XENOS_FUNC_LESS; out->alphaRef = (float)((r8 + 0.5) / 255); break;
+      case 0x204: out->alphaFunc = XENOS_FUNC_GEQUAL; out->alphaRef = (float)((r8 + 0.5) / 255); break;
+      case 0x206: out->alphaFunc = XENOS_FUNC_GEQUAL; out->alphaRef = (float)((r8 - 0.5) / 255); break;
+      default: return XR_ALPHA_TEST;
+    }
+    /* GL clamps the fragment's alpha to [0, 1] before the test; the GPU's export may not be clamped (GL_ADD can pass 1). At
+       the ends the answer is fixed, so it does not depend on that: GREATER 255 and LESS 0 never pass, LEQUAL 255 and GEQUAL 0
+       always do. */
+    if ((s->alphaFunc == 0x204 && r8 == 255) || (s->alphaFunc == 0x201 && r8 == 0)) { out->alphaFunc = XENOS_FUNC_NEVER; out->alphaRef = 0; }
+    if ((s->alphaFunc == 0x203 && r8 == 255) || (s->alphaFunc == 0x206 && r8 == 0)) out->alphaTest = 0, out->alphaFunc = 0, out->alphaRef = 0;
   }
   if (s->depthTest) {
     if (rs->depthFunc < 0x200 || rs->depthFunc > 0x207) return XR_DEPTH_RANGE;

@@ -23,6 +23,10 @@
  * register's names (PA_CL_VTE_CNTL 0x40F), and that the GPU's interpolators correct for perspective. A textured one is refused
  * (XR_PERSPECTIVE): GL's level would change across the triangle.
  *
+ * Alpha test (2026-12-04, work-ahead): GL's functions NEVER, LESS, LEQUAL, GREATER, GEQUAL and ALWAYS, compared as Apple's
+ * renderer does at 8 bits; the GPU's float compare gets a reference half a step to the side (stateOf). EQUAL and NOTEQUAL are
+ * refused (XR_ALPHA_TEST). Guess: the GPU tests the shader's float alpha.
+ *
  * Textures (2026-12-04, G-05 joined, work-ahead as the rest): unit 0 with GL_TEXTURE_2D on, given by the caller as GLEngine's
  * container (xenos_texture.h); its environment by G-04's shaders (xenos_fragment.h). GL's level and filter are chosen per
  * triangle (exact while w is 1; trilinear as two levels, texture constants 0 and 1, blended by G-04's shader with the triangle's

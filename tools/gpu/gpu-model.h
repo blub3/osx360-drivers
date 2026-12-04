@@ -477,6 +477,7 @@ static void rasterize(Model *m, const Vertex v[3], int textured) {
         for (int i = 0; i < 3; i++) cw[i] = w[i] * v[i].rw / sum;
       }
       uint32_t source = 0;
+      double alphaF = 0;                 /* the alpha the alpha test sees: the float before 8 bits */
       int fromProgram = 0;
       if (textured && m->program && m->glTextures) {     /* G-05: the program's export, as 8 bits, into the depth test and blending */
         float colour[4];
@@ -485,6 +486,7 @@ static void rasterize(Model *m, const Vertex v[3], int textured) {
         for (int k = 0; k < 4; k++) interpolated[k] = cw[0] * v[0].color[k] + cw[1] * v[1].color[k] + cw[2] * v[2].color[k];
         if (!runProgram(m, u, t, interpolated, colour)) return;
         for (int i = 0; i < 4; i++) source |= (uint32_t)(fmin(fmax((double)colour[i], 0), 1) * 255.0 + 0.5) << (i == 3 ? 24 : 16 - 8 * i);
+        alphaF = colour[3];                  /* unclamped: whether the GPU clamps the export before its alpha test is not known */
         fromProgram = 1;
       } else if (textured && m->program) {               /* C3: the colour from the program, alpha tested unrounded */
         float colour[4];
@@ -506,13 +508,16 @@ static void rasterize(Model *m, const Vertex v[3], int textured) {
       if (fromProgram) {
       } else if (constant) {
         source = solid;
+        alphaF = v[0].color[3];
       } else if (textured) {
         source = sampleTexture(m, m->fetch, cw[0] * v[0].u + cw[1] * v[1].u + cw[2] * v[2].u, cw[0] * v[0].v + cw[1] * v[1].v + cw[2] * v[2].v);
+        alphaF = (source >> 24) / 255.0;
       } else {
         source = 0;
         for (int i = 0; i < 4; i++) {
           double value = cw[0] * v[0].color[i] + cw[1] * v[1].color[i] + cw[2] * v[2].color[i];
           source |= (uint32_t)(value * 255.0 + 0.5) << (i == 3 ? 24 : 16 - 8 * i);
+          if (i == 3) alphaF = value;
         }
       }
       if (textured && m->squared) {
@@ -521,11 +526,14 @@ static void rasterize(Model *m, const Vertex v[3], int textured) {
         source = product;
       }
       if (m->regs[0x2202] & 8) {
-        if ((m->regs[0x2202] & 7) != 4 || m->regs[0x210e] != 0 || (textured && m->faded)) {
-          fail(m, "unexpected alpha test");
-          return;
-        }
-        if (!(source >> 24)) continue;
+        /* RB_COLORCONTROL's ALPHA_FUNC against RB_ALPHA_REF, on the float alpha (G-03; before: GREATER 0 only, where the float
+           and the 8 bits agree for textures). [guess for any other function and reference: not seen on hardware] */
+        const uint32_t func = m->regs[0x2202] & 7;
+        const double ref = asFloat(m->regs[0x210e]);
+        if (textured && m->faded) { fail(m, "unexpected alpha test"); return; }
+        const int pass = func == 7 || (func == 1 && alphaF < ref) || (func == 2 && alphaF == ref) || (func == 3 && alphaF <= ref) ||
+                         (func == 4 && alphaF > ref) || (func == 5 && alphaF != ref) || (func == 6 && alphaF >= ref);
+        if (!pass) continue;
       }
       if (control & 2) {
         float z = (float)(w[0] * v[0].z + w[1] * v[1].z + w[2] * v[2].z);
