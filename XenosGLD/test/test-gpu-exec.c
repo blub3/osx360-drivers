@@ -32,6 +32,7 @@ static unsigned regionCount;
 static volatile uint32_t *arenaCPU, *readbackCPU;
 static uint32_t fetchSeen[16][4];        /* C2: texture fetch constants submitted (SET_CONSTANT 0x00010000), the last 16 */
 static unsigned fetchCount;
+static unsigned filterLoads;             /* C3: loads of the 57-word filter pixel shader */
 
 kern_return_t xenos_open(XenosClient *client) { memset(client, 0, sizeof *client); return KERN_SUCCESS; }
 void xenos_close(XenosClient *client) { (void)client; }
@@ -89,6 +90,9 @@ kern_return_t xenos_submit(XenosClient *client, const XenosBuffer *buffer, uint3
       memcpy(fetchSeen[fetchCount % 16], &commands[i + 2], 16);
       fetchCount++;
     }
+  for (i = 0; i + 2 < words; i++)
+    if ((commands[i] >> 30) == 3 && ((commands[i] >> 8) & 0x7f) == XENOS_OP_IM_LOAD_IMMEDIATE && commands[i + 1] == 1 && commands[i + 2] == 57)
+      filterLoads++;
   /* xenos_vertices: SET_CONSTANT of fetch constant 0x78, then the positions' address | 3 */
   for (i = 0; i + 2 < words; i++)
     if ((commands[i] >> 30) == 3 && ((commands[i] >> 8) & 0x7f) == XENOS_OP_SET_CONSTANT && commands[i + 1] == ((1u << 16) | 0x78)) {
@@ -188,12 +192,15 @@ static void refusedHalfway(void) {
 }
 
 /* C2: stretched copies go out through the address check with the sampler's size, clamping and filter set, and their source
-   region staged at its own size (7 x 5 texels for a 60 x 40 layer). */
-static void stretchedLayers(void) {
+   region staged at its own size (7 x 5 texels for a 60 x 40 layer). C3, filter: with xenos_2d_shader_filter the two linear ones
+   through the filter shader, with a point sampling sampler. */
+static void stretchedLayers(int filter) {
   static XenosDisplayLayer layers[3];
   static uint32_t texels[7 * 5];
-  unsigned i, found = 0;
+  unsigned i, found = 0, bilinear = 0;
   int r;
+  xenos_2d_shader_filter = filter;
+  filterLoads = 0;
   for (i = 0; i < 35; i++) texels[i] = 0xff000000u | (i * 0x030507u);
   for (i = 0; i < 3; i++) {
     memset(&layers[i], 0, sizeof layers[i]);
@@ -213,6 +220,7 @@ static void stretchedLayers(void) {
     found++;
     expect(f[2] == ((4u << 13) | 6u), "stretched: the sampler is 7 x 5", (long)f[2], (long)((4u << 13) | 6u));
     expect((f[3] >> 19 & 3) == (f[3] >> 21 & 3) && (f[3] >> 19 & 3) <= 1, "stretched: one filter for both", (long)f[3], 0);
+    bilinear += (f[3] >> 19 & 3) == 1;
     {
       const uint32_t offset = ((f[1] & ~0xfffu) - kArenaGPU) / 4, pitch = (f[0] >> 22 & 0x1ff) * 32;
       unsigned wrong = 0, x, y;
@@ -221,6 +229,9 @@ static void stretchedLayers(void) {
     }
   }
   expect(found == 3, "stretched: three stretched samplers submitted", found, 3);
+  expect(bilinear == (filter ? 0u : 2u) && filterLoads == (filter ? 2u : 0u), "C3: the linear ones through the filter shader if on, else bilinear",
+         (long)bilinear, (long)filterLoads);
+  xenos_2d_shader_filter = 0;
 }
 
 int main(void) {
@@ -238,7 +249,8 @@ int main(void) {
     many(giveCached, 64);
     many(giveCached, 100);              /* C1: the magnified Dock drew up to 90 (h9) */
     many(giveCached, 200);
-    stretchedLayers();
+    stretchedLayers(0);
+    stretchedLayers(1);
     expect(cachedAsked == 1 + giveCached, "the cached buffer asked for once at the opening", cachedAsked, giveCached);
     if (giveCached) expect(resolvesInto[1] > 0 && resolvesInto[0] == 0, "every resolve into the cached buffer", (long)resolvesInto[0], (long)resolvesInto[1]);
     else expect(resolvesInto[1] == 0 && resolvesInto[0] > 0, "every resolve into the arena", (long)resolvesInto[0], (long)resolvesInto[1]);

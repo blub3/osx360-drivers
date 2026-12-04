@@ -28,6 +28,11 @@ typedef struct {
   int squared;                       /* the pixel shader multiplies the texture by itself */
   uint8_t dirty[8192];               /* per 4 KiB page: 2 resolved and not flushed, 1 flushed and not synchronised, 0 clean */
   uint32_t pendingBase, pendingBytes;
+  /* C3: a pixel shader other than XenosGPU's 12-word ones, run instruction by instruction (step: its words, a fetch or not, or
+     the ALLOC of the colours) */
+  int program;
+  uint32_t programWords[96], steps, step[32][2];       /* [0] word offset or ~0 for ALLOC, [1] 1 fetch */
+  uint32_t fetches;                                    /* texture fetches the program made */
 } Model;
 
 static void fail(Model *m, const char *what) {
@@ -176,6 +181,134 @@ static uint32_t sampleTexture(Model *m, double u, double v) {
   return texelAt(m, (uint32_t)x, (uint32_t)y);
 }
 
+/* C3: reads a pixel shader's control flow (exec clauses, ALLOC of the colours, NOP, ending in EXEC_END) into steps; anything
+   else fails. Field layout as published for Xenos / Adreno 2xx, decoded here without the encoder in xenos_shader.c. */
+static void loadProgram(Model *m, const uint32_t *w, uint32_t count) {
+  uint32_t slots = count / 3, slot, half, end = 0;
+  m->program = 1;
+  m->steps = 0;
+  if (count % 3 || count > sizeof m->programWords / 4) { fail(m, "a pixel shader the model does not know"); return; }
+  memcpy(m->programWords, w, count * 4);
+  for (slot = 0; slot < slots && !end; slot++)
+    for (half = 0; half < 2 && !end; half++) {
+      const uint32_t *x = &w[slot * 3];
+      const uint32_t lo = half ? (x[1] >> 16 | x[2] << 16) : x[0], hi = half ? x[2] >> 16 : x[1] & 0xFFFF, op = hi >> 12;
+      if (op == 0 && lo == 0 && hi == 0) continue;
+      if (op == 12) {
+        if (lo != 0 || (hi & 0x0FFF) != 2u << 9) { fail(m, "an ALLOC the model does not know"); return; }
+        m->step[m->steps][0] = ~0u; m->step[m->steps++][1] = 0;
+        continue;
+      }
+      if ((op != 1 && op != 2) || (hi & 0x0FFF) || (lo >> 28)) { fail(m, "control flow the model does not know"); return; }
+      {
+        const uint32_t address = lo & 0xFFF, n = lo >> 12 & 7, sequence = lo >> 16 & 0xFFF;
+        if (address + n > slots || n == 0 || n > 6 || m->steps + n > 32) { fail(m, "an exec clause outside the shader"); return; }
+        for (uint32_t i = 0; i < n; i++) {
+          m->step[m->steps][0] = (address + i) * 3;
+          m->step[m->steps++][1] = sequence >> (2 * i) & 1;
+        }
+      }
+      end = op == 2;
+    }
+  if (!end) fail(m, "a pixel shader without an end");
+}
+
+/* One ALU operand: register or constant (from SQ_PS_CONST's base), swizzled (each component an offset from itself), negated. */
+static void aluOperand(Model *m, float r[][4], uint32_t sel, uint32_t reg, uint32_t swizzle, uint32_t negate, float out[4]) {
+  const uint32_t base = m->regs[0x2308] & 0x1FF, registers = (m->regs[0x2180] >> 8 & 0x3F) + 1;
+  float v[4];
+  if (sel) {
+    if (reg >= registers) { fail(m, "the shader reads a register SQ_PROGRAM_CNTL does not give it"); return; }
+    memcpy(v, r[reg], sizeof v);
+  } else {
+    if ((m->regs[0x2308] >> 12 & 0x1FF) == 0 || base + reg >= 512) { fail(m, "no pixel shader constants"); return; }
+    for (int i = 0; i < 4; i++) v[i] = asFloat(m->alu[(base + reg) * 4 + i]);
+  }
+  for (int i = 0; i < 4; i++) {
+    out[i] = v[(i + (swizzle >> (2 * i) & 3)) & 3];
+    if (negate) out[i] = -out[i];
+  }
+}
+
+static float modelProduct(float a, float b) {
+  volatile float p = a * b;
+  return p;
+}
+
+static uint32_t sampleTexture(Model *m, double u, double v);
+
+/* C3: runs the program for one pixel with r0 = (u, v, 1, 1); returns the colour export (red, green, blue, alpha, 0 to 1). */
+static int runProgram(Model *m, double u, double v, float colour[4]) {
+  float r[64][4];
+  int allocated = 0, exported = 0;
+  const uint32_t registers = (m->regs[0x2180] >> 8 & 0x3F) + 1;
+  for (int i = 0; i < 64; i++) for (int k = 0; k < 4; k++) r[i][k] = NAN;    /* read before written: NaN reaches the colour */
+  r[0][0] = (float)u; r[0][1] = (float)v; r[0][2] = 1; r[0][3] = 1;
+  for (uint32_t n = 0; n < m->steps && !m->error; n++) {
+    const uint32_t *w = &m->programWords[m->step[n][0]];
+    if (m->step[n][0] == ~0u) { allocated = 1; continue; }
+    if (m->step[n][1]) {                                 /* texture fetch: point sampled at a texel centre */
+      const uint32_t src = w[0] >> 5 & 0x3F, dst = w[0] >> 12 & 0x3F, swizzle = w[0] >> 26;
+      const uint32_t width = (m->fetch[2] & 0x1FFF) + 1, height = (m->fetch[2] >> 13 & 0x1FFF) + 1;
+      if ((w[0] & 0x1F) != 1 || (w[0] & (1u << 11 | 1u << 18 | 1u << 19 | 0x1Fu << 20 | 1u << 25)) || w[1] != 0x1FFFF688u || w[2] != 1u << 14) {
+        fail(m, "a texture fetch the model does not know"); return 0;
+      }
+      if (src >= registers || dst >= registers) { fail(m, "a fetch with a register SQ_PROGRAM_CNTL does not give it"); return 0; }
+      if ((m->fetch[3] >> 19 & 3) || (m->fetch[3] >> 21 & 3) || (m->fetch[0] >> 10 & 7) != 2 || (m->fetch[0] >> 13 & 7) != 2) {
+        fail(m, "the filter shader needs a point sampled, clamped texture"); return 0;
+      }
+      {
+        const double x = (double)r[src][swizzle & 3] * width, y = (double)r[src][swizzle >> 2 & 3] * height;
+        if (!(fabs(x - floor(x) - 0.5) < 0.25 && fabs(y - floor(y) - 0.5) < 0.25)) { fail(m, "a filter fetch away from a texel centre"); return 0; }
+        const uint32_t texel = sampleTexture(m, x / width, y / height);
+        r[dst][0] = (float)(texel >> 16 & 255) / 255.0f; r[dst][1] = (float)(texel >> 8 & 255) / 255.0f;
+        r[dst][2] = (float)(texel & 255) / 255.0f; r[dst][3] = (float)(texel >> 24) / 255.0f;
+      }
+      m->fetches++;
+      continue;
+    }
+    {                                                    /* vector ALU operation, the scalar half writing nothing */
+      const uint32_t dest = w[0] & 0x3F, exportData = w[0] >> 15 & 1, mask = w[0] >> 16 & 0xF, op = w[2] >> 24 & 0x1F;
+      float a[4], b[4], c[4], out[4];
+      if ((w[0] & (1u << 6 | 1u << 7 | 1u << 14 | 0xFu << 20 | 3u << 24)) || (w[1] >> 27)) { fail(m, "an ALU instruction the model does not know"); return 0; }
+      aluOperand(m, r, w[2] >> 31, w[2] >> 16 & 0xFF, w[1] >> 16 & 0xFF, w[1] >> 26 & 1, a);
+      aluOperand(m, r, w[2] >> 30 & 1, w[2] >> 8 & 0xFF, w[1] >> 8 & 0xFF, w[1] >> 25 & 1, b);
+      aluOperand(m, r, w[2] >> 29 & 1, w[2] & 0xFF, w[1] & 0xFF, w[1] >> 24 & 1, c);
+      for (int i = 0; i < 4; i++) {
+        if (op == 0) out[i] = a[i] + b[i];
+        else if (op == 1) out[i] = modelProduct(a[i], b[i]);
+        else if (op == 2) out[i] = a[i] >= b[i] ? a[i] : b[i];
+        else if (op == 8) out[i] = a[i] - floorf(a[i]);
+        else if (op == 11) out[i] = modelProduct(a[i], b[i]) + c[i];
+        else { fail(m, "an ALU operation the model does not know"); return 0; }
+      }
+      if (exportData) {
+        if (dest != 0 || mask != 0xF || !allocated) { fail(m, "an export the model does not know"); return 0; }
+        memcpy(colour, out, sizeof out);
+        exported = 1;
+      } else {
+        if (dest >= registers) { fail(m, "the shader writes a register SQ_PROGRAM_CNTL does not give it"); return 0; }
+        for (int i = 0; i < 4; i++) if (mask >> i & 1) r[dest][i] = out[i];
+      }
+    }
+  }
+  if (!exported) fail(m, "the shader exported no colour");
+  for (int i = 0; i < 4 && exported; i++) if (colour[i] != colour[i]) fail(m, "the shader's colour is not a number");
+  return !m->error;
+}
+
+/* C3: the program's colour (0 to 1, unrounded) blended as the faded source is: one rounding at the end. */
+static uint32_t programPixel(Model *m, const float colour[4], uint32_t destination, int replace) {
+  uint32_t result = 0;
+  if (!replace && m->regs[0x2201] != 0x07010701) fail(m, "a blending the model does not know with the filter shader");
+  for (unsigned shift = 0, i = 2; shift < 32; shift += 8, i--) {
+    const double s = (double)colour[shift == 24 ? 3 : i] * 255, d = (destination >> shift) & 0xff;
+    const double value = replace ? s : s + (255 - (double)colour[3] * 255) * d / 255;
+    result |= (uint32_t)(fmax(fmin(value, 255), 0) + 0.5) << shift;
+  }
+  return result;
+}
+
 /* A faded source keeps its fraction until the blending is done: pixel times constant, channel values 0 to 255 as doubles. */
 static uint32_t fadedPixel(Model *m, uint32_t source, uint32_t destination, int replace) {
   uint32_t base = m->regs[0x2308] & 0x1FF, control = m->regs[0x2201], result = 0;
@@ -250,6 +383,21 @@ static void rasterize(Model *m, const Vertex v[3], int textured) {
       }
       if (!inside) continue;
       uint32_t source;
+      if (textured && m->program) {                      /* C3: the colour from the program, alpha tested unrounded */
+        float colour[4];
+        const double u = w[0] * v[0].u + w[1] * v[1].u + w[2] * v[2].u, t = w[0] * v[0].v + w[1] * v[1].v + w[2] * v[2].v;
+        if (!runProgram(m, u, t, colour)) return;
+        if (m->regs[0x2202] & 8) {
+          if ((m->regs[0x2202] & 7) != 4 || m->regs[0x210e] != 0) { fail(m, "unexpected alpha test"); return; }
+          if (!(colour[3] > 0)) continue;
+        }
+        if (control & 2) { fail(m, "depth with the filter shader"); return; }
+        uint32_t *pixel = tilePixel(m, colorBase, pitch, x, y, 1);
+        if (pixel == NULL || m->error) return;
+        if (colorMask == 0xF) *pixel = programPixel(m, colour, *pixel, replace);
+        else fail(m, "colour mask");
+        continue;
+      }
       if (constant) {
         source = solid;
       } else if (textured) {
@@ -365,7 +513,11 @@ static void runModel(Model *m, const uint32_t *w, uint32_t count) {
         for (uint32_t k = 1; k < n; k++) m->fetch[(body[0] & 0xFFFF) + k - 1] = body[k];
       else if (op == XENOS_OP_SET_CONSTANT && body[0] >> 16 == 0) {
         for (uint32_t k = 1; k < n && (body[0] & 0x7FF) + k <= 2048; k++) m->alu[(body[0] & 0x7FF) + k - 1] = body[k];
+      } else if (op == XENOS_OP_IM_LOAD_IMMEDIATE && body[0] == 1 && n > 14) {
+        m->vertexColor = m->faded = m->squared = 0;
+        loadProgram(m, &body[2], n - 2);
       } else if (op == XENOS_OP_IM_LOAD_IMMEDIATE && body[0] == 1) {
+        m->program = 0;
         m->vertexColor = n == 8;
         m->faded = n == 14 && body[13] == 0xA1000000u;
         m->squared = n == 14 && body[13] == 0xE1000000u;

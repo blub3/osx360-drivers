@@ -13,6 +13,8 @@
 #include "xenos_2d_tests.h"
 #include "xenos_2d_catalog.h"
 #include "XenosCommandCheck.h"
+#include "xenos_shader.h"
+#include "xenos_sample.h"
 
 static unsigned gChecks, gFailures;
 
@@ -303,6 +305,171 @@ static void scaledTests(uint32_t seeds) {
   printf("scaled: %u pixels compared, %u at texel edges left out, %u bilinear 1 off\n", compared, skipped, linearOff);
 }
 
+/* C3: the encoder rebuilds XenosGPU's four shaders word for word from their instructions; the filter shaders pass the check. */
+static int sameWords(const uint32_t *a, const XenosShader *b, uint32_t count) {
+  return b->count == count && memcmp(a, b->words, count * 4) == 0;
+}
+
+static void ucodeTests(void) {
+  const uint32_t id = XENOS_XYZW;
+  const XenosOperand r0 = xenos_operand_reg(0, id, 0), r1 = xenos_operand_reg(1, id, 0), r2 = xenos_operand_reg(2, id, 0);
+  uint32_t w[21];
+  xenos_cf_pair(w, xenos_cf_exec(3, 2, 3, 2, 0), xenos_cf_alloc(XENOS_ALLOC_POSITION));
+  xenos_cf_pair(w + 3, xenos_cf_exec(5, 1, 0, 0, 0), xenos_cf_alloc(XENOS_ALLOC_COLORS));
+  xenos_cf_pair(w + 6, xenos_cf_exec(6, 1, 0, 0, 1), xenos_cf_nop());
+  xenos_vfetch(w + 9, 2, 61, 0xB48, 37, 2, 1, 0);
+  xenos_vfetch(w + 12, 1, 60, 0xA88, 57, 3, 0, 1);
+  xenos_alu(w + 15, XENOS_ALU_MAX, XENOS_EXPORT_POSITION, 0xF, 1, r1, r1, r0);
+  xenos_alu(w + 18, XENOS_ALU_MAX, XENOS_EXPORT_COLOR, 0xF, 1, r2, r2, r0);
+  expect(sameWords(w, &xenos_shader_display_vs, 21), "C3: the encoder rebuilds the display vertex shader", w[0], w[20]);
+  for (int k = 0; k < 3; k++) {
+    const XenosShader *want = k == 0 ? &xenos_shader_texture_ps : k == 1 ? &xenos_shader_texture_explicit_ps : &xenos_shader_faded_ps;
+    xenos_cf_pair(w, xenos_cf_exec(2, 1, 1, 1, 0), xenos_cf_alloc(XENOS_ALLOC_COLORS));
+    xenos_cf_pair(w + 3, xenos_cf_exec(3, 1, 0, 0, 1), xenos_cf_nop());
+    xenos_tfetch(w + 6, 0, 0, XENOS_SWIZZLE(0, 1, 0, 0), 0, k != 0);
+    if (k == 2) xenos_alu(w + 9, XENOS_ALU_MUL, XENOS_EXPORT_COLOR, 0xF, 1, r0, xenos_operand_const(0, id), r0);
+    else xenos_alu(w + 9, XENOS_ALU_MAX, XENOS_EXPORT_COLOR, 0xF, 1, r0, r0, r0);
+    expect(sameWords(w, want, 12), "C3: the encoder rebuilds a pixel shader", (uint32_t)k, w[11]);
+  }
+  for (int faded = 0; faded <= 1; faded++) {
+    const XenosShader *f = xenos_shader_filter_ps(faded);
+    expect(f->kind == XENOS_SHADER_PIXEL && f->count == 57 && xenos_shader_valid(f), "C3: the filter shader passes XenosGPU's check", (uint32_t)faded, f->count);
+  }
+  expect(memcmp(xenos_shader_filter_ps(0)->words, xenos_shader_filter_ps(1)->words, 54 * 4) == 0 &&
+         memcmp(xenos_shader_filter_ps(0)->words + 54, xenos_shader_filter_ps(1)->words + 54, 12) != 0,
+         "C3: the faded filter differs only in its export", 0, 0);
+}
+
+/* C3: linear stretched copies through the filter shader, on the model (which runs the shader's microcode), against GL in doubles
+   (the unrounded bilinear colour, alpha tested unrounded, faded and blended, one rounding: GLRendererFloat's way) within the
+   owner's limits (1 for an opaque unfaded copy, 2 for a faded or blended one), and against xenos_2d_filtered (the shader's
+   arithmetic in C) within 1. Alpha-tested pixels whose sample lies within 1/1000 of a texel centre are left out: a weight of 0
+   in GL can be a sliver above 0 in the interpolated sample, which passes the test with a colour of alpha 0. */
+static unsigned filterCompared, filterLeftOut, filterOffGL[2][3], filterOffModel;   /* [opaque unfaded or not][by 0, 1, 2+] */
+
+static uint32_t glFiltered(const Xenos2DOp *op, const uint32_t *texels, uint32_t row, uint32_t x, uint32_t y, uint32_t d, int *nearCentre) {
+  const double s = op->s0 + (x + 0.5 - op->rect.left) * (double)op->ds, t = op->t0 + (y + 0.5 - op->rect.top) * (double)op->dt;
+  const double u = s - 0.5, v = t - 0.5, a = u - floor(u), b = v - floor(v);
+  const uint32_t i0 = (uint32_t)xenos_sample_index(u, op->src.width), i1 = (uint32_t)xenos_sample_index(floor(u) + 1, op->src.width);
+  const uint32_t j0 = (uint32_t)xenos_sample_index(v, op->src.height), j1 = (uint32_t)xenos_sample_index(floor(v) + 1, op->src.height);
+  const uint32_t c00 = texels[j0 * row + i0], c10 = texels[j0 * row + i1], c01 = texels[j1 * row + i0], c11 = texels[j1 * row + i1];
+  double c[4];
+  uint32_t out = 0;
+  *nearCentre = a < 1e-3 || a > 1 - 1e-3 || b < 1e-3 || b > 1 - 1e-3;
+  for (unsigned k = 0; k < 4; k++) {
+    c[k] = (1 - a) * (1 - b) * (c00 >> (8 * k) & 255) + a * (1 - b) * (c10 >> (8 * k) & 255) + (1 - a) * b * (c01 >> (8 * k) & 255) + a * b * (c11 >> (8 * k) & 255);
+    c[k] *= (255.0 - op->fade) / 255;
+  }
+  if (op->alphaTest && !(c[3] > 0)) return d;
+  for (unsigned k = 0; k < 4; k++) {
+    const double value = op->mode == XENOS_2D_REPLACE ? c[k] : c[k] + (255 - c[3]) * (d >> (8 * k) & 255) / 255;
+    out |= (uint32_t)floor(fmin(value, 255) + 0.5) << (8 * k);
+  }
+  return out;
+}
+
+static unsigned channelsOff(uint32_t a, uint32_t b) {
+  unsigned worst = 0;
+  for (unsigned shift = 0; shift < 32; shift += 8) {
+    const int d = (int)(a >> shift & 255) - (int)(b >> shift & 255);
+    if ((unsigned)abs(d) > worst) worst = (unsigned)abs(d);
+  }
+  return worst;
+}
+
+static int filterOne(World *w, Xenos2DOp *op, int separate, uint32_t seed, uint32_t n) {
+  uint32_t *before = malloc(w->count[0] * 4);
+  const char *problem;
+  memcpy(before, w->pixels[0], w->count[0] * 4);
+  gPsConst = 0x000E0120;
+  problem = gpuApply(w, op, separate);
+  expect(problem != NULL || gPsConst == 0x000E0120, "C3: a filtered copy leaves SQ_PS_CONST changed", seed, n);
+  gPsConst = 0;
+  expect(problem == NULL, problem ? problem : "", seed, n);
+  if (problem) { free(before); return 0; }
+  for (uint32_t y = op->rect.top; y < op->rect.bottom; y++)
+    for (uint32_t x = op->rect.left; x < op->rect.right; x++) {
+      const uint32_t word = xenos_2d_word(&op->dst, x, y), a = w->memory[w->offset[0] / 4 + word];
+      int near;
+      const uint32_t gl = glFiltered(op, w->pixels[1], op->src.pitch, x, y, before[word], &near);
+      const uint32_t mine = xenos_2d_filtered(op, w->pixels[1], op->src.pitch, x, y, before[word]);
+      const unsigned offGL = channelsOff(a, gl), offModel = channelsOff(a, mine), limit = op->mode == XENOS_2D_REPLACE && !op->fade ? 1 : 2;
+      w->pixels[0][word] = a;
+      if (op->alphaTest && near) { filterLeftOut++; continue; }
+      filterCompared++;
+      filterOffGL[limit == 1 ? 0 : 1][offGL < 2 ? offGL : 2]++;
+      filterOffModel += offModel != 0;
+      expect(offGL <= limit, "C3: a filtered pixel beyond its limit against GL", seed, offGL);
+      expect(offModel <= 1, "C3: the model's shader and xenos_2d_filtered more than 1 apart", seed, offModel);
+    }
+  expect(sameMemory(w), "C3: a filtered copy changed memory outside its rectangle", seed, n);
+  free(before);
+  return 1;
+}
+
+static void filterTests(uint32_t seeds) {
+  xenos_2d_allow_fade = 1;
+  xenos_2d_shader_filter = 1;
+  for (uint32_t seed = 1; seed <= seeds; seed++) {
+    World w;
+    uint32_t state = seed * 2654435761u + 0xC3;
+    worldInitFormat(&w, 8 + rnd(&state) % 400, 8 + rnd(&state) % 200, 1 + rnd(&state) % 120, 1 + rnd(&state) % 90, seed, XENOS_2D_ARGB, rnd(&state) % 2);
+    for (uint32_t n = 0; n < 8; n++) {
+      Xenos2DOp op;
+      memset(&op, 0, sizeof op);
+      op.kind = XENOS_2D_COPY;
+      op.dst = w.surface[0];
+      op.src = w.surface[1];
+      op.src.width = 1 + rnd(&state) % w.surface[1].width;
+      op.src.height = 1 + rnd(&state) % w.surface[1].height;
+      op.rect.left = rnd(&state) % w.surface[0].width;
+      op.rect.top = rnd(&state) % w.surface[0].height;
+      op.rect.right = op.rect.left + 1 + rnd(&state) % (w.surface[0].width - op.rect.left);
+      op.rect.bottom = op.rect.top + 1 + rnd(&state) % (w.surface[0].height - op.rect.top);
+      op.scaled = op.linear = 1;
+      op.mode = rnd(&state) % 2 ? XENOS_2D_PREMULTIPLIED : XENOS_2D_REPLACE;
+      {
+        const uint32_t how = rnd(&state) % 4;              /* stretched, shrunk, 1:1 at a fraction, mirrored */
+        const double scale = how == 0 ? 1 + (rnd(&state) % 1000) / 100.0 : how == 1 ? (1 + rnd(&state) % 1000) / 1000.0 : 1;
+        op.ds = (float)((how == 3 && rnd(&state) % 2 ? -1 : 1) * (how == 2 ? 1 : (double)op.src.width / (op.rect.right - op.rect.left) * scale));
+        op.dt = (float)((how == 3 ? -1 : 1) * (how == 2 ? 1 : (double)op.src.height / (op.rect.bottom - op.rect.top) * (rnd(&state) % 2 ? scale : 1)));
+        op.s0 = (float)(((double)(rnd(&state) % 2000) - 600) / 1000.0 * op.src.width);
+        op.t0 = (float)(((double)(rnd(&state) % 2000) - 600) / 1000.0 * op.src.height);
+        if (how == 2) { op.s0 = (float)(rnd(&state) % op.src.width) + 0.5f * (rnd(&state) % 2) + 0.25f; op.t0 = (float)(rnd(&state) % op.src.height) + 0.375f; }
+      }
+      if (rnd(&state) % 4 == 0) op.fade = 1 + rnd(&state) % 254;
+      else if (rnd(&state) % 3 == 0) op.alphaTest = 1;
+      if (!filterOne(&w, &op, n & 1, seed, n) || gFailures > 10) break;
+    }
+    worldFree(&w);
+  }
+  {                                      /* two chunks, as in scaledTests */
+    World w;
+    Xenos2DOp op;
+    worldInitFormat(&w, 2048, 1400, 64, 48, 98, XENOS_2D_ARGB, 0);
+    memset(&op, 0, sizeof op);
+    op.kind = XENOS_2D_COPY;
+    op.dst = w.surface[0];
+    op.src = w.surface[1];
+    op.rect.left = 3; op.rect.top = 40; op.rect.right = 2045; op.rect.bottom = 1300;
+    op.scaled = op.linear = 1;
+    op.s0 = 0.37f; op.ds = 64.0f / 2042 * 1.1f; op.t0 = -0.6f; op.dt = 48.0f / 1260 * 1.05f;
+    expect(xenos_2d_chunks(&op) == 2, "C3: the wide filtered copy takes two chunks", xenos_2d_chunks(&op), 2);
+    for (int k = 0; k < 2; k++) if (!filterOne(&w, &op, k, 0, (uint32_t)k)) break;
+    op.mode = XENOS_2D_STRAIGHT;
+    expect(xenos_2d_chunks(&op) == 0, "C3: no filtered copy in STRAIGHT mode", 0, 0);
+    xenos_2d_shader_filter = 0;
+    expect(xenos_2d_chunks(&op) == 2, "C3: off, STRAIGHT as before", 0, 0);
+    worldFree(&w);
+  }
+  xenos_2d_shader_filter = 0;
+  expect(filterCompared > 100000 && filterLeftOut * 100 < filterCompared, "C3: too few filtered pixels compared", filterCompared, filterLeftOut);
+  printf("filtered: %u pixels compared, %u alpha-tested near texel centres left out; against GL: opaque unfaded %u exact, %u by 1, "
+         "%u by 2 or more; faded or blended %u exact, %u by 1, %u by 2 or more; %u off xenos_2d_filtered (by 1)\n",
+         filterCompared, filterLeftOut, filterOffGL[0][0], filterOffGL[0][1], filterOffGL[0][2], filterOffGL[1][0], filterOffGL[1][1],
+         filterOffGL[1][2], filterOffModel);
+}
+
 /* The probes for the hang: every batch passes the check and gives the result the probe says; afterwards the register is back. */
 static void probeTests(void) {
   for (uint32_t n = 0; n < XENOS_2D_PROBES; n++) {
@@ -537,6 +704,8 @@ int main(int argc, char **argv) {
   formatTests(seeds / 4 ? seeds / 4 : 1);
   fadedTests(seeds / 2 ? seeds / 2 : 1);
   scaledTests(seeds / 2 ? seeds / 2 : 1);
+  ucodeTests();
+  filterTests(seeds / 2 ? seeds / 2 : 1);
   probeTests();
   catalogTests(200);
   if (argc <= 2) bigTests();

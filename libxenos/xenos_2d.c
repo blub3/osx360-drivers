@@ -95,10 +95,17 @@ static void chunkSpan(const Xenos2DOp *op, uint32_t n, uint32_t *top, uint32_t *
 }
 
 int xenos_2d_allow_fade = 0;
+int xenos_2d_shader_filter = 0;
+
+/* C3: the copy is filtered by the filter shader. */
+static int shaderFiltered(const Xenos2DOp *op) {
+  return op->kind == XENOS_2D_COPY && op->scaled && op->linear && xenos_2d_shader_filter;
+}
 
 uint32_t xenos_2d_chunks(const Xenos2DOp *op) {
   uint32_t count;
   if (op->alphaTest && (op->fade || (op->kind == XENOS_2D_COPY && xenos_2d_pixel_bytes(op->src.format) != 4))) return 0;
+  if (shaderFiltered(op) && op->mode == XENOS_2D_STRAIGHT) return 0;
   if (op->fade && (!xenos_2d_allow_fade || op->kind != XENOS_2D_COPY || op->mode == XENOS_2D_STRAIGHT || op->fade > 255)) return 0;
   if (!tiledFormat(op->dst.format) || op->dst.pitch % kBlock || !inside(&op->dst, &op->rect)) return 0;
   if (op->kind == XENOS_2D_COPY) {
@@ -154,7 +161,7 @@ static void putColorQuad(const Xenos2DScratch *scratch, uint32_t at, float left,
 
 /* A surface as a point sampled texture (XenosController::setGpuTexture), with its padding: the size is the
    pitch and the whole blocks, so that blocks at the edge keep what is in memory. */
-static void texture(XenosCmd *cmd, const Xenos2DSurface *s, const Xenos2DOp *scaled) {
+static void texture(XenosCmd *cmd, const Xenos2DSurface *s, const Xenos2DOp *scaled, int pointOnly) {
   /* Format code, byte order and channel order of each format, as measured on the hardware (step 2.5 part 2). The rows of a
      linear source are not padded, but the pitch is a multiple of 32. */
   static const struct { uint32_t format, endian, swizzle; } layout[] = {
@@ -168,7 +175,7 @@ static void texture(XenosCmd *cmd, const Xenos2DSurface *s, const Xenos2DOp *sca
   if (scaled) {
     /* C2: the sampler sees just width x height and clamps to its last texel (clamp mode 2 in x and y); bilinear (1) or point
        filtering for magnification and minification */
-    const uint32_t filter = scaled->linear ? 1u : 0u;
+    const uint32_t filter = scaled->linear && !pointOnly ? 1u : 0u;
     xenos_put(cmd, (tiled << 31) | ((s->pitch >> 5) << 22) | (2u << 10) | (2u << 13));
     xenos_put(cmd, s->gpu | layout[s->format].format | (layout[s->format].endian << 6));
     xenos_put(cmd, ((s->height - 1) << 13) | (s->width - 1));
@@ -203,6 +210,22 @@ static void fadedPixelShader(XenosCmd *cmd, uint32_t fade) {
   xenos_edram_mode(cmd, XENOS_EDRAM_COLOR_DEPTH);
 }
 
+/* C3: the filter shader (xenos_shader.h) with its constants, uploaded the way the faded shader's are (a whole group of 16
+   from 256); the program needs 7 pixel shader registers. */
+static void filterPixelShader(XenosCmd *cmd, const Xenos2DOp *op) {
+  const float W = 1.0f / (float)op->src.width, H = 1.0f / (float)op->src.height, f = (float)(255 - op->fade) / 255.0f;
+  const float c[16] = { -0.5f, -0.5f, -0.5f, -0.5f, 0.5f, 0.5f, 1.5f, 1.5f, W, H, W, H, f, f, f, f };
+  xenos_type3(cmd, XENOS_OP_INVALIDATE_STATE, 1);
+  xenos_put(cmd, 0x00000200);
+  xenos_shader_load(cmd, xenos_shader_filter_ps(op->fade != 0));
+  xenos_shader_program(cmd, XENOS_PROGRAM_FILTER);
+  xenos_const(cmd, 0x2308, 0x000FF100);
+  xenos_type3(cmd, XENOS_OP_SET_CONSTANT, 1 + 4 * 16);
+  xenos_put(cmd, 256 * 4);
+  for (int i = 0; i < 4 * 16; i++) xenos_put(cmd, xenos_float(i < 16 ? c[i] : 0.0f));
+  xenos_edram_mode(cmd, XENOS_EDRAM_COLOR_DEPTH);
+}
+
 /* Draws the quad at scratch offset at from the texture. */
 static void drawTextured(XenosCmd *cmd, const Xenos2DScratch *scratch, uint32_t at) {
   xenos_vertices(cmd, scratch->gpu + at, 48, scratch->gpu + at + 64, 32);
@@ -224,6 +247,7 @@ int xenos_2d_record(XenosCmd *cmd, const Xenos2DOp *op, uint32_t chunk, const Xe
   float left = (float)op->rect.left, right = (float)op->rect.right, yTop = (float)(top - base), yBottom = (float)(bottom - base);
   float w = (float)viewWidth, h = (float)viewHeight;
   int opaque = op->mode == XENOS_2D_REPLACE && !op->alphaTest;
+  const int filtered = shaderFiltered(op);
   int load = !opaque || areaLeft != op->rect.left || areaRight != op->rect.right || areaTop != top || areaBottom != bottom;
   XenosState base2, state;
 
@@ -239,7 +263,7 @@ int xenos_2d_record(XenosCmd *cmd, const Xenos2DOp *op, uint32_t chunk, const Xe
     float v0 = (float)(op->srcY + top - op->rect.top) / op->src.rows;
     float v1 = (float)(op->srcY + bottom - op->rect.top) / op->src.rows;
     if (op->scaled) {                    /* C2: the mapping at the quad's edges, over the sampler's width x height */
-      const float W = (float)op->src.width, H = (float)op->src.height;
+      const float W = filtered ? 1.0f : (float)op->src.width, H = filtered ? 1.0f : (float)op->src.height;   /* C3: in texels */
       u0 = op->s0 / W;
       u1 = (op->s0 + op->ds * (float)(op->rect.right - op->rect.left)) / W;
       v0 = (op->t0 + op->dt * (float)(top - op->rect.top)) / H;
@@ -274,7 +298,7 @@ int xenos_2d_record(XenosCmd *cmd, const Xenos2DOp *op, uint32_t chunk, const Xe
   /* The destination blocks, whole. */
   if (load) {
     texturePixelShader(cmd);
-    texture(cmd, &op->dst, NULL);
+    texture(cmd, &op->dst, NULL, 0);
     drawTextured(cmd, scratch, at);
   }
   /* The operation, clipped to the rectangle. */
@@ -298,11 +322,12 @@ int xenos_2d_record(XenosCmd *cmd, const Xenos2DOp *op, uint32_t chunk, const Xe
     xenos_wait_idle(cmd);
   } else {
     if (xenos_2d_probe) xenos_2d_probe_shader(cmd, xenos_2d_probe);
+    else if (filtered) filterPixelShader(cmd, op);
     else if (op->fade) fadedPixelShader(cmd, op->fade);
     else texturePixelShader(cmd);
-    texture(cmd, &op->src, op->scaled ? op : NULL);
+    texture(cmd, &op->src, op->scaled ? op : NULL, filtered);
     drawTextured(cmd, scratch, at + 128);
-    if (op->fade) xenos_const(cmd, 0x2308, 0x000E0120);    /* as XenosGPU sets it */
+    if (op->fade || filtered) xenos_const(cmd, 0x2308, 0x000E0120);    /* as XenosGPU sets it */
     if (xenos_2d_probe) xenos_2d_probe_end(cmd, xenos_2d_probe);
   }
   xenos_state_emit_changes(cmd, &base2, &state);
@@ -327,6 +352,47 @@ uint32_t xenos_2d_sample(const Xenos2DOp *op, const uint32_t *texels, uint32_t r
   const double s = (double)op->s0 + ((double)x + 0.5 - (double)op->rect.left) * (double)op->ds;
   const double t = (double)op->t0 + ((double)y + 0.5 - (double)op->rect.top) * (double)op->dt;
   return xenos_sample(texels, row, op->src.width, op->src.height, op->linear, s, t);
+}
+
+/* Products and sums one at a time, each rounded to a float (no fused multiply-add on the G5 either). */
+static float product(float a, float b) {
+  volatile float p = a * b;
+  return p;
+}
+
+void xenos_2d_filter_texels(const uint32_t *texels, uint32_t row, uint32_t width, uint32_t height, float s, float t, float out[4]) {
+  /* as the filter shader: x = (s, t) - 1/2, f = frac(x), i = x - f, centres (i + 1/2) / size and (i + 3/2) / size; the sampler
+     takes the texel under each (clamped to the edge) */
+  const float x = s - 0.5f, y = t - 0.5f, fx = x - floorf(x), fy = y - floorf(y), ix = x - fx, iy = y - fy;
+  const float u0 = product(ix + 0.5f, 1.0f / (float)width), u1 = product(ix + 1.5f, 1.0f / (float)width);
+  const float v0 = product(iy + 0.5f, 1.0f / (float)height), v1 = product(iy + 1.5f, 1.0f / (float)height);
+  const int32_t i0 = xenos_sample_index((double)u0 * width, width), i1 = xenos_sample_index((double)u1 * width, width);
+  const int32_t j0 = xenos_sample_index((double)v0 * height, height), j1 = xenos_sample_index((double)v1 * height, height);
+  const uint32_t c00 = texels[(uint32_t)j0 * row + (uint32_t)i0], c10 = texels[(uint32_t)j0 * row + (uint32_t)i1];
+  const uint32_t c01 = texels[(uint32_t)j1 * row + (uint32_t)i0], c11 = texels[(uint32_t)j1 * row + (uint32_t)i1];
+  for (unsigned k = 0; k < 4; k++) {
+    const float a = (float)(c00 >> (8 * k) & 255) / 255.0f, b = (float)(c10 >> (8 * k) & 255) / 255.0f;
+    const float c = (float)(c01 >> (8 * k) & 255) / 255.0f, d = (float)(c11 >> (8 * k) & 255) / 255.0f;
+    const float top = product(b - a, fx) + a, bottom = product(d - c, fx) + c;
+    out[k] = product(bottom - top, fy) + top;
+  }
+}
+
+uint32_t xenos_2d_filtered(const Xenos2DOp *op, const uint32_t *texels, uint32_t row, uint32_t x, uint32_t y, uint32_t destination) {
+  const float s = (float)((double)op->s0 + ((double)x + 0.5 - (double)op->rect.left) * (double)op->ds);
+  const float t = (float)((double)op->t0 + ((double)y + 0.5 - (double)op->rect.top) * (double)op->dt);
+  float c[4];
+  uint32_t result = 0;
+  xenos_2d_filter_texels(texels, row, op->src.width, op->src.height, s, t, c);
+  if (op->fade)
+    for (unsigned k = 0; k < 4; k++) c[k] = product(c[k], (float)(255 - op->fade) / 255.0f);
+  if (op->alphaTest && !(c[3] > 0)) return destination;
+  for (unsigned k = 0; k < 4; k++) {
+    double value = (double)c[k] * 255;
+    if (op->mode != XENOS_2D_REPLACE) value += (255 - (double)c[3] * 255) * (destination >> (8 * k) & 255) / 255;
+    result |= (uint32_t)(fmax(fmin(value, 255), 0) + 0.5) << (8 * k);
+  }
+  return result;
 }
 
 uint32_t xenos_2d_reference(const Xenos2DOp *op, uint32_t source, uint32_t destination) {

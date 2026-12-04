@@ -63,6 +63,11 @@ typedef struct {
 /* Off by default (0: an operation with fade has no chunks). Passed on the Xbox on 2026-12-01 with faded PREMULTIPLIED pixels at most 2 off; the first way of writing the constant had hung the GPU. 0: an operation with fade has no chunks. */
 extern int xenos_2d_allow_fade;
 
+/* C3 (GPU plan step 4.3): off by default. 1: linear stretched copies are filtered by the filter pixel shader (four point
+   fetches weighted in the shader's floats, xenos_shader_filter_ps) instead of the texture unit's bilinear filter (6-bit weights,
+   c2b); then not in STRAIGHT mode (no chunks). Not yet measured on the Xbox (c3b). */
+extern int xenos_2d_shader_filter;
+
 /* Where the vertices go: one allocation, 4 KiB aligned, at least XENOS_2D_SCRATCH bytes; chunk n uses its own part. */
 typedef struct { uint32_t gpu; volatile uint32_t *cpu; } Xenos2DScratch;
 enum { XENOS_2D_SCRATCH_CHUNK = 1024, XENOS_2D_MAX_CHUNKS = 64, XENOS_2D_SCRATCH = XENOS_2D_SCRATCH_CHUNK * XENOS_2D_MAX_CHUNKS };
@@ -86,6 +91,12 @@ int xenos_2d_record(XenosCmd *cmd, const Xenos2DOp *op, uint32_t chunk, const Xe
 uint32_t xenos_2d_reference(const Xenos2DOp *op, uint32_t source, uint32_t destination);
 /* C2: the source of a stretched copy at pixel (x, y), from texels (src's width x height, rows of `row` words), by GL's rule. */
 uint32_t xenos_2d_sample(const Xenos2DOp *op, const uint32_t *texels, uint32_t row, uint32_t x, uint32_t y);
+/* C3: what the filter shader gives for a linear stretched copy at pixel (x, y) over destination: the shader's arithmetic in
+   floats in its order (texels as k / 255, the sample position s0 + (x + 1/2 - rect.left) * ds as a float), the fade, the alpha
+   test of the unrounded alpha, the blending in doubles and one rounding at the end. */
+uint32_t xenos_2d_filtered(const Xenos2DOp *op, const uint32_t *texels, uint32_t row, uint32_t x, uint32_t y, uint32_t destination);
+/* C3: the filter itself: channels (by byte: 0 blue, 1 green, 2 red, 3 alpha) 0 to 1 at (s, t), as the filter shader computes. */
+void xenos_2d_filter_texels(const uint32_t *texels, uint32_t row, uint32_t width, uint32_t height, float s, float t, float out[4]);
 
 #ifdef __cplusplus
 }
