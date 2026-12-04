@@ -2,7 +2,7 @@
 
 ## Waiting for the owner
 
-Kept current by the agent with every commit. Newest state: 2026-12-04 about 16:03. The owner is away; I work on alone (no restart, no one at the screen).
+Kept current by the agent with every commit. Newest state: 2026-12-04 about 16:12. The owner is away; I work on alone (no restart, no one at the screen).
 
 **Xbox now:** b04 loaded on the boot of about 11:12 and working; normal software desktop (GUI up, acceleration off). Health PASS at 12:48 after run b03-6, at 13:25, 13:41 and 13:59 after runs g03r, g03p and g05r (programs only, no GPU), at 15:07 after c07-1, and at 15:39, 15:44 and 15:47 after the B-04 measurements b04s-1 to b04s-3 (proven 2D copies only), and at 16:02 after b04s-4 (the pretend build through cpu-probe, as c2c). No stall, no hang on this boot. No more hardware runs are planned before your return beyond small proven-kind measurements: what is left needs b06 (a restart) or your eyes. **Staged for the restart: kernel build b06** (`/Library/OSX360Dev/xenos-b06`; b05 is inside it and its directory renamed `old-xenos-b05`).
 
@@ -33,9 +33,10 @@ Kept current by the agent with every commit. Newest state: 2026-12-04 about 16:0
 - **G-03/G-04 alpha test (work-ahead, host only):** GL's alpha test is no longer refused (all functions but EQUAL and NOTEQUAL). The GPU compares floats, Apple's renderer 8 bits; the GLD sets the GPU's reference half a step to the side, so both decide alike. libxenos' command words for all proven tests are unchanged (hash over 58 tests × 64 seeds).
 - **G-05 textured perspective (work-ahead, host only):** textured drawings under a perspective projection are taken where one mip level and one filter are GL's over the whole triangle (shown by a bound on GL's rho), else refused and drawn by Apple's renderer. In the random frames about half of the textured perspective drawings are taken (97 of 182), every pixel within 1 of GL through the model; here and on the G5.
 - **B-04, shrinking stretched copies measured on the Xbox (b04s-1 to b04s-3, all passed their criteria, health PASS after each):** the GPU's nearest stretched copy takes GL's texel at every sample 1/1024 texel or more from a texel edge, shrinking included: 1,000 random copies (981 shrinking, up to 6 texels a pixel), 3.77 million pixels, 0 unlike GL. Only exact ties differ, as GL's own rounding there. c2c's failure (0.11 texel off) most likely came from the quad edge error fixed in c3b. b04s-4 then ran c2c's own check through the compositor with the switch on: 52 GPU-shown updates with 78 stretched layers, 0 refused for shrinking, colours within your limits, Apple's GL as referee (the first try stopped on a criterion of mine this boot cannot meet, the cached readback target; changed and logged). Your c2c rule ("no shrinking") stays the default; the switch is the limits word "shrink", and `ws-g3.sh` accepts it.
+- **B-05 first form (work-ahead, host-tested):** a drawing the compositor does not understand no longer refuses its whole update. The CPU path draws it, and its rectangle is copied from the CPU picture as one more layer, so the GPU still shows the update (in direct mode: no give-up of the surface for it). Limits word "pictures", off by default. 2,000 random updates in test-display, every one equal to the CPU picture; 5 planted faults caught; the whole suite on the G5 PASS. A program-only check on the Xbox (b05-1, as b04s-4) is next; its build is staged on the G5 in `tools-out/b05gld`.
 - Found: a Finder crash at 11:45:58 (QuickDraw `EraseRect` while the GUI stop took WindowServer away during b03-3's way back). Not the GPU; health passed after it.
 
-**Run sheet for your return** (one restart, one sitting; about 50 minutes, of which about 15 need you):
+**Run sheet for your return** (one restart, one sitting; about 60 minutes, of which about 15 need you, the rest hands off):
 
 | # | When | What you do | Time | What I run (by program) | What it decides |
 | --- | --- | --- | --- | --- | --- |
@@ -45,6 +46,7 @@ Kept current by the agent with every commit. Newest state: 2026-12-04 about 16:0
 | 4 | when I say "mouse" | On the GL-composited desktop I start: move over text (I-beam), drag a file (drag image), open a slow app (wait cursor). Say: pointer right? any trail? | 5 min | `ws-g3.sh --g3d --direct 4400 … 'direct 2147483647 4400 1 paced cache'` | B-02's open shapes (your check), B-09 and B-06 with WindowServer |
 | 5 | when I say "hands off" | Hands off until I say "done". | about 10 min | the same run's tiny scene and way back; health | B-03, B-06 and B-09 together on b06 |
 | 6 | only if step 2's `drawn` passed; when I say "mouse" | Use the desktop normally for 5 minutes (windows, Dock, typing); say whether anything looks wrong, above all old pixels left where the pointer was. | 10 min | the WindowServer run with the cap lifted and "lazy" (B-03's next form: no CPU picture for GPU-drawn updates, the pointer drawn by XenosGPU); criteria written before it | whether B-03's next form holds on hardware (the step b03-5 failed) |
+| 6b | when I say "hands off" | Hands off until I say "done". | about 10 min | step 5's run once more with the GLD of `tools-out/b05gld` (`GLDriverXenos-direct` 034cf807…) and the limits word "pictures" added, and "shrink" too if you said yes to it (criteria written before it) | B-05 (and B-04's shrinking copies) with WindowServer: drawings not understood and shrinking window-frame pieces on the GPU, the direct checks still 0 pixels |
 | 7 | optional, before 8 | Open `~/c07/XenosTestBench.app` (the new bench; the installed one is untouched), select the group "Compositor", press Run all. Look at the six pictures: do they look like the explanations say? | 3 min | nothing (the same tests passed 1,000 seeds each by program, c07-1) | C-07's validation: your look at the pictures |
 | 8 | optional, at the end | Your call: E-05 (unload `XenosGPU` once). | 5 min | `b01-run.sh` E-05 step | the second-start stall's dump "at stop" |
 
@@ -52,7 +54,7 @@ At the end I leave the normal software desktop (GUI up, acceleration off, health
 
 **Your decision, if you want it:** the cursor block at `0x6400` keeps nothing (E-01 (c), four watched runs, registers read 0 while enabled). Probing it further would mean writing register bits no source names; I have not done that and plan the pointer without it (drawn with verified GPU operations). Tell me only if you want the probing.
 
-**Waiting for your OK (no hurry, nothing stops):** G-01's proposal: applications' OpenGL by interception on Apple's `GLDriver` (take the drawing slots the GPU path can do, pass the rest to the stock renderer). All of phase G (G-03 raster, G-04 shaders, G-05 textures, perspective, alpha test) is built as work-ahead on that proposal and tested only against the model; nothing of it has run on the GPU.
+**Waiting for your OK (no hurry, nothing stops):** (1) B-04, "shrink": shrinking nearest stretched copies on the GPU, which reverses your c2c rule. The Xbox measurements say the GPU takes GL's texel (b04s-1 to b04s-4, log of 2026-12-04 afternoon); the switch is built and off. Your yes adds "shrink" to run-sheet step 6b. (2) G-01's proposal: applications' OpenGL by interception on Apple's `GLDriver` (take the drawing slots the GPU path can do, pass the rest to the stock renderer). All of phase G (G-03 raster, G-04 shaders, G-05 textures, perspective, alpha test) is built as work-ahead on that proposal and tested only against the model; nothing of it has run on the GPU.
 
 **Decisions taken alone:**
 

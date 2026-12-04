@@ -74,6 +74,7 @@ typedef struct {
   uint32_t cpuDeferred;                    /* drawings the CPU path left to the GPU (lazy CPU path, show mode) */
   uint32_t cpuCatchUps;                    /* updates whose CPU picture was painted afterwards from the GPU's layers */
   uint32_t gpuOnly;                        /* updates shown by the GPU without any CPU picture (nothing compared) */
+  uint32_t pictureLayers, picturePixels;   /* B-05: drawings taken as copies of the CPU picture, and their pixels */
   uint32_t direct, directUploads, directDetaches;   /* XD_DIRECT: drawn by the GPU, CPU pictures uploaded, surface given up */
   uint32_t directGpuOnly, staleRefused, staleLater, surfaceReads, surfaceReadFailures, writeBacks, writeBackFailures;   /* directLazy */
   uint32_t differences[XD_LIMITS][XD_DIFFERENCES];
@@ -129,8 +130,22 @@ typedef struct {
   XenosCompose compose;
   XenosDisplayLayer layers[XC_MAX_LAYERS];
   uint32_t layerCount;
+  /* B-05: the drawings of the current GL call that the compose step did not understand, waiting for the CPU path to draw them
+     (their bounds joined, in the picture, y from the top), and the first one's reason. */
+  int pending;
+  XenosRect pendingBounds;
+  XenosComposeReason pendingReason, lastPendingReason;
+  uint32_t pendingDrawings;                /* drawings made pending so far (for the glue's log) */
   XenosDisplayCounts counts;
 } XenosDisplay;
+
+/* B-05 (2026-12-04, work-ahead; GPU alone builds, where the CPU path draws every drawing into d->picture itself): 1 turns a
+   drawing the compose step does not understand into a layer instead of refusing the update. The CPU path draws it (the
+   picture brought up to date first, as for any drawing the GPU part does not hold), and xenos_display_drawn then copies the
+   drawing's bounds (from its vertices, one pixel more on each side) out of the picture as an opaque layer, in its place among
+   the others. Too many layers, and any drawing the CPU path cannot draw, still refuse the update. 0 by default; the limits
+   word "pictures" sets it. */
+extern int xenos_display_picture_layers;
 
 void xenos_display_init(XenosDisplay *d, const XenosDisplayHooks *hooks, XenosDisplayMode mode, uint32_t limitUpdates,
                         uint32_t limitPixels);
@@ -149,6 +164,9 @@ void xenos_display_refuse(XenosDisplay *d, uint32_t slot);
    d->layerCount before them. 0: the GPU part holds all of it as layers and the CPU path need not draw it now. 1: the CPU path
    must draw the whole call (d->picture has been brought up to date with the layers before it first). */
 int xenos_display_cpu_needed(XenosDisplay *d, uint32_t layersBefore);
+/* B-05: called after the CPU path has drawn a GL call (or decided it need not). Drawings of the call that wait as pending
+   become a layer copied from d->picture now. */
+void xenos_display_drawn(XenosDisplay *d);
 /* The slow-CPU limit: the CPU time of the update just flushed (its bounds are still d->shape.bounds). 0: under the limit (or
    off); 1: its bounds became a slow region; 2: that was one too many, nothing more is taken. */
 enum { XD_SLOW_REGIONS = 8 };

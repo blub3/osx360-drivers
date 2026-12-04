@@ -284,6 +284,24 @@ int main(void) {
       state[XGS_S_SHADE] = state[XGS_S_SHADE + 1] = 0;
     }
 
+    /* B-05: with "pictures", the same fill with a shade the compose step does not take (0) is drawn by the CPU path (after the
+       lazy path's catch-up) and taken as a copy of the CPU picture; the GPU shows the update */
+    {
+      const uint32_t shownGpu = display.counts.shown[XD_SHOWN_GPU], layers = display.counts.pictureLayers, fills = cpuKinds[XCK_FILL].drawings;
+      display.mode = XD_SHOW;
+      display.limitUpdates++;
+      xenos_display_picture_layers = 1;
+      expect(xenos_gld_display_attach(stock, place, parameters, 0) == 2 && display.cpuBehind == 1, "B-05: taken, lazy", (long)display.cpuBehind, 0);
+      shim18(place, (uint32_t)(uintptr_t)pointers, 4, 0, 0, 0, 0, 0);
+      expect(display.counts.pictureLayers == layers + 1 && !display.broken && display.compose.reason == XC_OK && display.pending == 0 &&
+             cpuKinds[XCK_FILL].drawings == fills + 1, "B-05: drawn by the CPU path and taken as a picture layer", (long)display.counts.pictureLayers,
+             (long)display.compose.reason);
+      shim22(place, 0, 0, 0, 0, 0, 0, 0);
+      expect(display.counts.shown[XD_SHOWN_GPU] == shownGpu + 1, "B-05: shown by the GPU", (long)display.counts.shown[XD_SHOWN_GPU], (long)shownGpu);
+      xenos_display_picture_layers = 0;
+      display.mode = XD_CHECK;
+    }
+
     expect(xenos_gld_display_attach(stock, place, parameters, 0) == 2, "taken for RGB8", 0, 0);
     BE32(state + XGS_S_TARGETS, XGS_TARGET_RECTANGLE);
     BE32(state + XGS_S_CONTAINER, (uint32_t)(uintptr_t)texture);

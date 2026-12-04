@@ -1119,8 +1119,113 @@ static void direct(unsigned rounds) {
   }
 }
 
+/* B-05: updates of GL calls with one or two quads each, known fills and drawings the compose step does not understand (a colour
+   mask), the latter drawn by this test's CPU path as a function of what is under them (like a blend: each pixel inverted)
+   and taken as copies of the picture. Eager (the CPU path draws every call) and lazy (only when xenos_display_cpu_needed
+   says so; the catch-up paints the layers before). With the switch every update is shown by the GPU and equals the CPU
+   picture everywhere; without it an update with an unknown drawing is refused (software shown). */
+static void pictureCall(XenosDisplay *d, int quads, const int unknown[2], int rect[2][4], const uint32_t color[2]) {
+  const uint32_t layersBefore = d->layerCount;
+  XenosGLDVertex v[4];
+  XenosGLDState s;
+  int q, i, k, x, y;
+  for (q = 0; q < quads; q++) {
+    plainState(&s);
+    if (unknown[q]) s.colorMask = 7;   /* XC_MASK: not understood */
+    for (i = 0; i < 4; i++) {
+      v[i].x = (float)(rect[q][0] + ((i == 1 || i == 2) ? rect[q][2] : 0));
+      v[i].y = (float)((int)d->height - (rect[q][1] + (i >= 2 ? rect[q][3] : 0)));
+      v[i].w = 1; v[i].s = v[i].t = 0;
+      for (k = 0; k < 4; k++) v[i].color[k] = (float)(color[q] >> (k == 3 ? 24 : 16 - 8 * k) & 255) / 255.0f;
+    }
+    xenos_display_draw(d, XC_SLOT_QUADS, v, 4, &s, NULL);
+  }
+  if (xenos_display_cpu_needed(d, layersBefore))
+    for (q = 0; q < quads; q++)
+      for (y = rect[q][1]; y < rect[q][1] + rect[q][3]; y++)
+        for (x = rect[q][0]; x < rect[q][0] + rect[q][2]; x++) {
+          uint32_t *p;
+          if (x < 0 || y < 0 || x >= (int)d->width || y >= (int)d->height) continue;
+          p = &d->picture[(uint32_t)y * d->width + (uint32_t)x];
+          *p = unknown[q] ? *p ^ 0x00ffffffu : color[q];
+        }
+  xenos_display_drawn(d);
+}
+
+static void pictures(unsigned rounds) {
+  unsigned round, gpuShown = 0, refused = 0, withUnknown = 0, lazyRounds = 0, twoInOne = 0;
+  uint32_t layers = 0;
+  queryWorks = screenWorks = 1;
+  gpuAnswer = XD_GPU_OK;
+  gpuError = 0;
+  for (round = 0; round < rounds; round++) {
+    XenosDisplay d;
+    const int on = round % 5 != 4, lazyPath = (int)rnd(2), w = 8 + (int)rnd(60), h = 8 + (int)rnd(40), calls = 1 + (int)rnd(6);
+    int c, unknowns = 0;
+    XenosShownWhy why = XD_WHY_OK;
+    XenosShown shown;
+    uint32_t *soft;
+    clearScreen();
+    setShape(10 + (int)rnd(SW - 80), 10 + (int)rnd(SH - 60), w, h, 5);
+    xenos_display_picture_layers = on;
+    xenos_display_init(&d, &hooks, XD_SHOW, 3, 100000);
+    if (lazyPath) { d.cpuPaint = cpuPaintStub; d.deferCpu = 1; paintFail = 0; }
+    expect(xenos_display_attach(&d, 1) == XD_TAKEN && xenos_display_stock(&d, 2), "B-05: taken", round, 0);
+    for (c = 0; c < calls; c++) {
+      const int quads = 1 + (rnd(4) == 0);
+      int unknown[2], rect[2][4], q;
+      uint32_t color[2];
+      for (q = 0; q < 2; q++) {
+        unknown[q] = rnd(3) == 0;
+        rect[q][0] = (int)rnd((uint32_t)w + 4) - 2; rect[q][1] = (int)rnd((uint32_t)h + 4) - 2;
+        rect[q][2] = 1 + (int)rnd((uint32_t)w); rect[q][3] = 1 + (int)rnd((uint32_t)h);
+        color[q] = 0xff000000u | rnd(1 << 24);
+      }
+      if (quads == 1) unknown[1] = 0;
+      unknowns += unknown[0] + unknown[1];
+      twoInOne += quads == 2 && unknown[0] != unknown[1];
+      pictureCall(&d, quads, unknown, rect, color);
+    }
+    withUnknown += unknowns > 0;
+    lazyRounds += lazyPath;
+    layers += d.counts.pictureLayers;
+    if (lazyPath && d.cpuBehind) {       /* nothing made the CPU draw: its picture is painted from the layers, as at a flush */
+      uint32_t *copy = malloc((size_t)d.width * d.height * 4);
+      paint(d.layers, d.layerCount, d.before, d.width, d.height, copy);
+      soft = copy;
+    } else {
+      soft = malloc((size_t)d.width * d.height * 4);
+      memcpy(soft, d.picture, (size_t)d.width * d.height * 4);
+    }
+    memcpy(screenWant, screenMemory, sizeof screenMemory);
+    xenos_present(&shapeNow, soft, d.width, &(XenosScreen){ screenWant, ROW * 4, SW, SH });
+    const uint32_t layersAtFlush = d.layerCount;
+    shown = xenos_display_flush(&d, &why);
+    if ((on || unknowns == 0) && layersAtFlush == 0) {
+      expect(shown == XD_SHOWN_SOFTWARE && why == XD_WHY_OK, "B-05: nothing visible drawn, the picture shown", round, why);
+    } else if (on || unknowns == 0) {
+      expect(shown == XD_SHOWN_GPU && why == XD_WHY_OK, "B-05: shown by the GPU", round, why);
+      gpuShown += shown == XD_SHOWN_GPU;
+    } else {
+      expect(shown == XD_SHOWN_SOFTWARE && why == XD_WHY_COMPOSE, "B-05 off: an unknown drawing refuses the update", round, why);
+      refused += shown == XD_SHOWN_SOFTWARE;
+    }
+    expect(memcmp(screenMemory, screenWant, sizeof screenMemory) == 0, "B-05: the screen is the CPU picture", round, unknowns);
+    expect(on || d.counts.pictureLayers == 0, "B-05 off: no picture layers", round, (long)d.counts.pictureLayers);
+    expect(d.pending == 0 && d.layerCount == 0, "B-05: the update is over", round, d.pending);
+    xenos_display_end(&d);
+    free(soft);
+  }
+  xenos_display_picture_layers = 0;
+  expect(withUnknown > rounds / 3 && refused > rounds / 20 && layers > rounds / 2 && lazyRounds > rounds / 3 && twoInOne > rounds / 20,
+         "B-05: too few of each", (long)withUnknown, (long)layers);
+  printf("pictures (B-05): %u updates (%u lazy), %u with drawings not understood; %u shown by the GPU, %u refused with the switch off; %u picture layers; %u calls mixing both\n",
+         rounds, lazyRounds, withUnknown, gpuShown, refused, (unsigned)layers, twoInOne);
+}
+
 int main(int argc, char **argv) {
   attachReasons();
+  pictures(2000);
   whole(argc > 1 ? (unsigned)atoi(argv[1]) : 4000);
   rest();
   liveScanout();

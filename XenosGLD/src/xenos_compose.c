@@ -362,6 +362,33 @@ int xenos_compose_texels_taken(XenosCompose *c, const uint32_t *texels) {
   return 1;
 }
 
+XenosComposeReason xenos_compose_add_picture(XenosCompose *c, uint32_t left, uint32_t top, uint32_t right, uint32_t bottom) {
+  XenosComposeLayer layer;
+  if (c->reason != XC_OK) return c->reason;
+  if (right > c->width) right = c->width;
+  if (bottom > c->height) bottom = c->height;
+  if (left >= right || top >= bottom) return XC_OK;
+  if (c->count == XC_MAX_LAYERS) {
+    c->reason = XC_TOO_MANY;
+    c->refusedAt = c->drawn;
+    c->count = 0;
+    return XC_TOO_MANY;
+  }
+  memset(&layer, 0, sizeof layer);
+  layer.kind = XC_COPY;
+  layer.mode = XC_REPLACE;
+  layer.source = XC_SOURCE_ARGB;
+  layer.fromPicture = 1;
+  layer.texture.width = layer.texture.row = c->width;
+  layer.texture.height = c->height;
+  layer.left = layer.srcX = left;
+  layer.top = layer.srcY = top;
+  layer.right = right;
+  layer.bottom = bottom;
+  c->layer[c->count++] = layer;
+  return XC_OK;
+}
+
 XenosComposeReason xenos_compose_draw(XenosCompose *c, uint32_t slot, const XenosGLDVertex *v, uint32_t count,
                                       const XenosGLDState *s, const XenosGLDTexture *t) {
   XenosComposeReason reason;

@@ -44,6 +44,9 @@ typedef struct {
      alpha, checked when the texels are taken) then give alpha 0 only with colour 0, which source-over leaves unchanged; a
      texel GL's fade takes to alpha 0 and the GPU's to 1/255 differs by at most 2 (D-01, faded). */
   int droppedTest;
+  /* B-05 (2026-12-04, work-ahead): a copy of the CPU picture's own pixels (xenos_compose_add_picture); its texels come from the
+     display, never from texture.picture. */
+  int fromPicture;
 } XenosComposeLayer;
 
 /* C1 (after h9): 256 layers; the magnified Dock drew 72 to 90 (h9), and since A one update costs one GPU wait, not one per layer */
@@ -64,6 +67,11 @@ extern int xenos_compose_shader_filter;
    with XC_SHRINKING_STRETCH, the owner's c2c choice. Set from the limits word "shrink". */
 extern int xenos_compose_shrink_nearest;
 void xenos_compose_begin(XenosCompose *c, uint32_t width, uint32_t height);
+/* B-05 (work-ahead): a drawing this step did not understand, drawn by the CPU path instead, comes back as an opaque copy of
+   the CPU picture's rectangle [left, right) x [top, bottom) (clipped to the picture) as the CPU path left it right after that
+   drawing; the caller takes its texels from the picture at once. XC_OK (also for an empty rectangle: no layer), or the
+   update's reason when it is refused already, or XC_TOO_MANY when the layers are full (the update is then refused). */
+XenosComposeReason xenos_compose_add_picture(XenosCompose *c, uint32_t left, uint32_t top, uint32_t right, uint32_t bottom);
 /* One drawing: the slot, its vertices, the state, the rectangle texture of unit 0 (NULL: none is readable). */
 XenosComposeReason xenos_compose_draw(XenosCompose *c, uint32_t slot, const XenosGLDVertex *v, uint32_t count,
                                       const XenosGLDState *s, const XenosGLDTexture *t);

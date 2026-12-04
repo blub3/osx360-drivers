@@ -2,6 +2,7 @@
  * xenos_display.c: see xenos_display.h.
  */
 #include "xenos_display.h"
+#include <math.h>
 #include <stdlib.h>
 #include <string.h>
 #include <sys/mman.h>
@@ -166,6 +167,7 @@ static void firstDrawing(XenosDisplay *d) {
   if (d->drew) return;
   if (!d->pictureUnread) memcpy(d->before, d->picture, (size_t)d->width * d->height * 4);   /* else read when needed */
   xenos_compose_begin(&d->compose, d->width, d->height);
+  d->pending = 0;
   d->drew = 1;
 }
 
@@ -200,7 +202,7 @@ static int insideSlowRegion(const XenosDisplay *d, const XenosRect *b) {
 
 int xenos_display_cpu_needed(XenosDisplay *d, uint32_t layersBefore) {
   if (!d->attached) return 0;
-  if (d->cpuBehind && d->compose.reason == XC_OK && !d->tooBig) { d->counts.cpuDeferred++; return 0; }
+  if (d->cpuBehind && d->compose.reason == XC_OK && !d->tooBig && !d->pending) { d->counts.cpuDeferred++; return 0; }
   /* The CPU path draws the whole call; the layers this call may have added already are left to it, not painted twice. */
   catchUpTo(d, layersBefore);
   return 1;
@@ -218,6 +220,71 @@ static int takeTexels(XenosDisplayLayer *to, const XenosComposeLayer *l) {
   return 1;
 }
 
+int xenos_display_picture_layers = 0;
+
+/* B-05: a drawing's bounds in the picture (y from the top), one pixel more on each side, clipped; the whole picture if its
+   vertices say nothing usable. */
+static XenosRect drawingBounds(const XenosDisplay *d, const XenosGLDVertex *v, uint32_t count) {
+  XenosRect r = { 0, 0, (int32_t)d->width, (int32_t)d->height };
+  double x0 = 1e30, x1 = -1e30, y0 = 1e30, y1 = -1e30;
+  uint32_t i;
+  if (v == NULL || count != 4) return r;
+  for (i = 0; i < 4; i++) {
+    const double x = v[i].x, y = (double)d->height - v[i].y;
+    if (!(x > -1e6 && x < 1e6 && y > -1e6 && y < 1e6)) return r;
+    if (x < x0) x0 = x;
+    if (x > x1) x1 = x;
+    if (y < y0) y0 = y;
+    if (y > y1) y1 = y;
+  }
+  x0 = floor(x0) - 1; y0 = floor(y0) - 1; x1 = ceil(x1) + 1; y1 = ceil(y1) + 1;
+  if (x0 < 0) x0 = 0;
+  if (y0 < 0) y0 = 0;
+  if (x1 > d->width) x1 = d->width;
+  if (y1 > d->height) y1 = d->height;
+  r.x = (int32_t)x0; r.y = (int32_t)y0;
+  r.w = x1 > x0 ? (int32_t)(x1 - x0) : 0;
+  r.h = y1 > y0 ? (int32_t)(y1 - y0) : 0;
+  return r;
+}
+
+static void joinPending(XenosDisplay *d, XenosRect r, XenosComposeReason reason) {
+  d->pendingDrawings++;
+  d->lastPendingReason = reason;
+  if (!d->pending) { d->pending = 1; d->pendingBounds = r; d->pendingReason = reason; return; }
+  {
+    XenosRect *b = &d->pendingBounds;
+    const int32_t l = r.x < b->x ? r.x : b->x, t = r.y < b->y ? r.y : b->y;
+    const int32_t rr = r.x + r.w > b->x + b->w ? r.x + r.w : b->x + b->w, bb = r.y + r.h > b->y + b->h ? r.y + r.h : b->y + b->h;
+    b->x = l; b->y = t; b->w = rr - l; b->h = bb - t;
+  }
+}
+
+void xenos_display_drawn(XenosDisplay *d) {
+  XenosDisplayLayer *to;
+  const XenosRect b = d->pendingBounds;
+  uint32_t y;
+  if (!d->attached || !d->pending) return;
+  d->pending = 0;
+  if (d->broken || d->compose.reason != XC_OK || b.w <= 0 || b.h <= 0) return;
+  if (d->cpuBehind) {                    /* the CPU path did not draw it: cannot happen while pending; refuse to be safe */
+    d->compose.reason = d->pendingReason;
+    d->compose.count = 0;
+    return;
+  }
+  if (xenos_compose_add_picture(&d->compose, (uint32_t)b.x, (uint32_t)b.y, (uint32_t)(b.x + b.w), (uint32_t)(b.y + b.h)) != XC_OK) return;
+  if (d->layerCount >= XC_MAX_LAYERS) { d->tooBig = 1; return; }
+  to = &d->layers[d->layerCount];
+  to->layer = d->compose.layer[d->compose.count - 1];
+  to->texels = malloc((size_t)b.w * (size_t)b.h * 4);
+  if (to->texels == NULL) { d->tooBig = 1; return; }
+  for (y = 0; y < (uint32_t)b.h; y++)
+    memcpy(to->texels + (size_t)y * (size_t)b.w, d->picture + (size_t)(b.y + (int32_t)y) * d->width + (size_t)b.x, (size_t)b.w * 4);
+  d->layerCount++;
+  d->counts.pictureLayers++;
+  d->counts.picturePixels += (uint32_t)b.w * (uint32_t)b.h;
+}
+
 void xenos_display_draw(XenosDisplay *d, uint32_t slot, const XenosGLDVertex *v, uint32_t count, const XenosGLDState *s,
                         const XenosGLDTexture *t) {
   uint32_t had;
@@ -226,6 +293,14 @@ void xenos_display_draw(XenosDisplay *d, uint32_t slot, const XenosGLDVertex *v,
   if (d->compose.reason != XC_OK) return;
   had = d->compose.count;
   xenos_compose_draw(&d->compose, slot, v, count, s, t);
+  if (d->compose.reason != XC_OK && d->compose.reason != XC_TOO_MANY && xenos_display_picture_layers && v != NULL) {
+    /* B-05: not understood: the CPU path draws it, and xenos_display_drawn takes its bounds from the picture */
+    joinPending(d, drawingBounds(d, v, count), d->compose.reason);
+    d->compose.reason = XC_OK;
+    d->compose.refusedAt = 0;
+    d->compose.count = had;
+    return;
+  }
   if (d->compose.reason == XC_OK && d->compose.count == had + 1) {
     if (d->layerCount < XC_MAX_LAYERS && takeTexels(&d->layers[d->layerCount], &d->compose.layer[had])) {
       if (xenos_compose_texels_taken(&d->compose, d->layers[d->layerCount].texels)) d->layerCount++;
@@ -456,6 +531,10 @@ XenosShown xenos_display_flush(XenosDisplay *d, XenosShownWhy *why) {
   const XenosScreen *screen;
   XenosShown shown;
   if (!d->attached) { *why = XD_WHY_NO_DRAWING; return XD_SHOWN_NOTHING; }
+  if (d->pending) {                      /* B-05: a drawing never drawn by the CPU path afterwards: the update refused */
+    d->pending = 0;
+    if (d->compose.reason == XC_OK) { d->compose.reason = d->pendingReason; d->compose.count = 0; }
+  }
   shown = d->mode == XD_DIRECT ? decideDirect(d, why, &show) : decideFlush(d, why, &show);
   if (show) {
     screen = d->hooks.screen(d->hooks.context);

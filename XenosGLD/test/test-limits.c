@@ -55,7 +55,15 @@ int main(int argc, char **argv) {
   expect(xenos_limits_parse("direct 1 2 3 paced cache lazy shrink\n", &l) && l.lazy == 1 && l.shrink == 1, "direct paced cache lazy shrink", "");
   expect(xenos_limits_parse("check 1 2 3 shrink", &l) && l.mode == 1 && l.shrink == 1, "check shrink", "");
   expect(xenos_limits_parse("show 1 2 3 shrink\n", &l) && l.mode == 2 && l.shrink == 1, "show shrink", "");
-  expect(xenos_limits_parse("direct 1 2 3 cache", &l) && l.shrink == 0, "direct without shrink", "");
+  expect(xenos_limits_parse("direct 1 2 3 cache", &l) && l.shrink == 0 && l.pictures == 0, "direct without shrink", "");
+  /* B-05: " pictures" last, after check, show or direct */
+  expect(xenos_limits_parse("direct 1 2 3 paced cache lazy shrink pictures\n", &l) && l.shrink == 1 && l.pictures == 1, "everything", "");
+  expect(xenos_limits_parse("show 1 2 3 pictures", &l) && l.mode == 2 && l.pictures == 1 && l.shrink == 0, "show pictures", "");
+  {
+    static const char *badPictures[] = {"refuse 1 2 3 pictures", "direct 1 2 3 pictures shrink", "direct 1 2 3 pictures lazy", "show 1 2 3 picture",
+                                        "show 1 2 3 pictures pictures", "show 1 2 3 picturesx", "show 1 2 3 pictures "};
+    for (i = 0; i < sizeof badPictures / sizeof *badPictures; i++) expect(!xenos_limits_parse(badPictures[i], &l), "a wrong pictures line is taken", badPictures[i]);
+  }
   {
     static const char *badShrink[] = {"refuse 1 2 3 shrink", "direct 1 2 3 shrink lazy", "direct 1 2 3 shrink paced", "direct 1 2 3 shrink shrink",
                                       "direct 1 2 3 shrinkx", "direct 1 2 3 shrink ", "check 1 2 3  shrink", "check 1 2 3 shrink cache"};
@@ -90,6 +98,10 @@ int main(int argc, char **argv) {
   expect(xenos_limits_take(path, &l) == XL_OK && l.paced == 0 && l.cache == 1 && l.lazy == 1, "cache lazy start", "");
   contents(text, sizeof text);
   expect(!strcmp(text, "direct 9 8 1 cache lazy\n"), "the cache lazy file after it", text);
+  put("direct 9 8 2 lazy shrink pictures\n");
+  expect(xenos_limits_take(path, &l) == XL_OK && l.lazy == 1 && l.shrink == 1 && l.pictures == 1, "lazy shrink pictures start", "");
+  contents(text, sizeof text);
+  expect(!strcmp(text, "direct 9 8 1 lazy shrink pictures\n"), "the lazy shrink pictures file after it", text);
   put("check 9 8 2 shrink\n");
   expect(xenos_limits_take(path, &l) == XL_OK && l.mode == 1 && l.shrink == 1 && l.lazy == 0, "check shrink start", "");
   contents(text, sizeof text);

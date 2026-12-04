@@ -11,8 +11,9 @@
 /* After direct, optional words, each at most once, in this order: "paced" (B-09, b05: the screen compose waits for the
    scanout), "cache" (B-06: GPU copies of the copy sources kept between updates) and "lazy" (B-03's next form, b06: no CPU
    picture for updates the GPU draws once XenosGPU agrees; the pointer drawn by XenosGPU); xenos_gpu_exec.h. Last, after check,
-   show or direct: "shrink" (B-04: nearest stretched copies that shrink are taken, xenos_compose_shrink_nearest). */
-typedef struct { int mode; uint32_t updates, pixels, starts; int paced, cache, lazy, shrink; } XenosLimits;     /* mode as XenosDisplayMode */
+   show or direct: "shrink" (B-04: nearest stretched copies that shrink are taken, xenos_compose_shrink_nearest), then
+   "pictures" (B-05: drawings not understood become copies of the CPU picture, xenos_display_picture_layers). */
+typedef struct { int mode; uint32_t updates, pixels, starts; int paced, cache, lazy, shrink, pictures; } XenosLimits;     /* mode as XenosDisplayMode */
 typedef enum { XL_OK = 0, XL_NO_FILE, XL_FORM, XL_NO_STARTS, XL_WRITE, XL_REASONS } XenosLimitsReason;
 const char *xenos_limits_name(XenosLimitsReason reason);
 /* Parses a line; 1 if it is right (a mode, three numbers, nothing else, numbers below 2^31). */
