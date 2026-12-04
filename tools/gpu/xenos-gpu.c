@@ -20,6 +20,10 @@
  *   xenos-gpu display-test <control> <surface> <pitch> <seconds> [swap]
  *                                        step 1.6: point the display at a framebuffer (hex control and surface);
  *                                        the kernel restores it after the seconds (at most 10)
+ *   xenos-gpu cursor-test confirm         roadmap E-01 (c): with the XenosGPUCursorTest key, point the display's cursor
+ *                                        block (D1CUR, 0x6400-0x6424) at a 64 x 64 picture in the heap, enable it,
+ *                                        move it for 8 s, then restore every register as read; checks RBBM_INT_STATUS
+ *                                        after each step. Only with the owner watching the screen.
  *   xenos-gpu display-series scanout|linear
  *                                        step 1.6: numbered variants, 6 s each, announced with say and read back
  *
@@ -582,6 +586,83 @@ static int cmd_hang(void) {
   return kr != kIOReturnNotResponding;
 }
 
+/* E-01 (c). The picture: four 32 x 32 quadrants whose words are opaque in either byte order, so the colour the owner
+   sees tells the order: top left 0xFFFF00FF (magenta; cyan if the block reads the bytes swapped), top right white,
+   bottom left 0xFF0000FF (blue either way), bottom right 0xFF00FFFF (cyan; magenta if swapped). */
+static int write_reg(unsigned offset, unsigned value) {
+  unsigned status = 0;
+  kern_return_t kr = IOConnectMethodScalarIScalarO(gConnection, kXenosGPUDebugWriteRegister, 2, 0, offset, value);
+  if (kr != KERN_SUCCESS) {
+    printf("cursor: write 0x%04x = 0x%08x refused: 0x%08x\n", offset, value, kr);
+    return 0;
+  }
+  if (!read_reg(0x0ED4, &status) || (status & 1)) {
+    printf("cursor: write 0x%04x = 0x%08x: RBBM_INT_STATUS 0x%08x (read error)\n", offset, value, status);
+    return 0;
+  }
+  return 1;
+}
+
+static int cmd_cursor_test(void) {
+  static const unsigned regs[6] = { 0x6400, 0x6408, 0x6410, 0x6414, 0x6418, 0x6424 };
+  unsigned before[6], after[6], status = 0, handle = 0, gpu = 0, size = 0, mapped = 0, ok = 1, i;
+  io_connect_t c;
+  kern_return_t kr;
+  volatile unsigned *picture;
+  if (!read_reg(0x0ED4, &status)) return 1;
+  if (status & 1) {
+    printf("cursor: RBBM_INT_STATUS 0x%08x before the test: acknowledge the old read error first\n", status);
+    return 1;
+  }
+  for (i = 0; i < 6; i++) {
+    if (!read_reg(regs[i], &before[i])) return 1;
+    printf("cursor: before 0x%04x = 0x%08x\n", regs[i], before[i]);
+  }
+  if (!open_client(kXenosGPUClientType, &c, 0)) return 1;
+  kr = mem_alloc(c, 4 * 64 * 64, &handle, &gpu, &size);
+  picture = kr == KERN_SUCCESS ? mem_map(c, handle, &mapped, &kr) : NULL;
+  if (picture == NULL) {
+    printf("cursor: allocation or mapping 0x%08x\n", kr);
+    IOServiceClose(c);
+    return 1;
+  }
+  for (i = 0; i < 64 * 64; i++) {
+    unsigned x = i % 64, y = i / 64;
+    picture[i] = y < 32 ? (x < 32 ? 0xFFFF00FF : 0xFFFFFFFF) : (x < 32 ? 0xFF0000FF : 0xFF00FFFF);
+  }
+  printf("cursor: picture at 0x%08x (%u bytes); enabling at (928, 508)\n", gpu, size);
+  ok = write_reg(0x6424, 0x00010000) && write_reg(0x6408, gpu) && write_reg(0x6410, (63u << 16) | 63) &&
+       write_reg(0x6418, 0) && write_reg(0x6414, (928u << 16) | 508) && write_reg(0x6400, 0x201) &&
+       write_reg(0x6424, 0);
+  if (ok) {
+    double t0 = now();
+    unsigned step = 0;
+    while (ok && now() - t0 < 8.0) {
+      unsigned x = 928 + (step % 80) * 8 - 320, y = 508 + ((step / 80) % 2) * 128 - 64;
+      ok = write_reg(0x6424, 0x00010000) && write_reg(0x6414, (x << 16) | y) && write_reg(0x6424, 0);
+      step++;
+      usleep(50000);
+    }
+    printf("cursor: %u moves, %s\n", step, ok ? "no read error" : "stopped");
+  }
+  /* Restore in any case: locked, the control first (off), then the rest, then the update register as it was. */
+  write_reg(0x6424, 0x00010000);
+  for (i = 0; i < 5; i++) write_reg(regs[i], before[i]);
+  write_reg(0x6424, before[5]);
+  for (i = 0; i < 6; i++) {
+    read_reg(regs[i], &after[i]);
+    if (after[i] != before[i]) {
+      printf("cursor: 0x%04x is 0x%08x after the test, was 0x%08x\n", regs[i], after[i], before[i]);
+      ok = 0;
+    }
+  }
+  mem_free(c, handle);
+  IOServiceClose(c);
+  read_reg(0x0ED4, &status);
+  printf("cursor: restored, RBBM_INT_STATUS 0x%08x: %s\n", status, ok && !(status & 1) ? "PASS (the owner reports what was seen)" : "FAIL");
+  return !(ok && !(status & 1));
+}
+
 int main(int argc, char **argv) {
   if (argc < 2) {
     fprintf(stderr, "usage: %s read|regs|write|fence|stats|vblank|irq|mem|status|hang ...\n", argv[0]);
@@ -639,6 +720,8 @@ int main(int argc, char **argv) {
                                     0, &oldControl, &oldSurface);
     printf("display test: 0x%08x (was control 0x%08x surface 0x%08x)\n", kr, oldControl, oldSurface);
     result = kr != KERN_SUCCESS;
+  } else if (!strcmp(argv[1], "cursor-test") && argc > 2 && !strcmp(argv[2], "confirm")) {
+    result = cmd_cursor_test();
   } else if (!strcmp(argv[1], "irq") && argc > 2) {
     unsigned enable = !strcmp(argv[2], "on");
     kern_return_t kr = IOConnectMethodScalarIScalarO(gConnection, kXenosGPUDebugInterrupt, 1, 0, enable);

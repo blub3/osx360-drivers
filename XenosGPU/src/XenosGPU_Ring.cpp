@@ -559,11 +559,12 @@ bool XenosGPU::resetGraphicsBlocks(const char *when) {
 
 //
 // Registers libxenon's Xe_pSetup, Xe_pResetCP and Xe_pMasterInit (drivers/xenos/xe.c) write around the
-// CP start, and which XenonCoreGraphics never wrote. XeLL runs them at every boot, so a first session
-// starts with XeLL's values; if the CP reset clears some of them, a second session does not, and it
-// stalled at frame 71 (2026-11-25). Tested 2026-11-25: they do not fix that, and XeLL's own values
-// differ (0x3214 = 3, 0x3408 = 0x10800, 0x2054/0x2154 = 0xFF00, 0x3C10 = 0, 0x3C40 = 0x1A), so they
-// are off unless the personality key XenosGPULibxenonInit is set.
+// CP start, and which XenonCoreGraphics never wrote. XeLL does NOT run them: its main.c calls only
+// xenos_init and console_init, never Xe_Init (audit of 2026-12-04, section 6.1; an earlier version of this
+// comment said it did). The values a first session inherits are most likely those of the Xbox 360 system
+// software before XeLL, and they differ from libxenon's (0x3214 = 3, 0x3408 = 0x10800, 0x2054/0x2154 =
+// 0xFF00, 0x3C10 = 0, 0x3C40 = 0x1A). A second session stalled at frame 71 (2026-11-25); these writes do
+// not fix that (tested 2026-11-25), so they are off unless the personality key XenosGPULibxenonInit is set.
 //
 static const UInt32 kEdramPolls = 1000;
 
@@ -614,8 +615,9 @@ void XenosGPU::libxenonMasterInit(void) {
 // Register dump for comparing the GPU state a session starts from (2026-11-25: a first session after
 // boot runs, every later one stalls at frame 71). Only registers named in the a2xx headers, the ones
 // XeLL and libxenon set, and five EDRAM registers libxenon uses; no data ports or write-only
-// registers (PFP/ME RAM data, state debug data, INT_ACK, MMU invalidate, and 0x87E4, whose read sets
-// RBBM_INT_STATUS RDERR with RBBM_READ_ERROR 0x400087E4, 2026-11-26).
+// registers (PFP/ME RAM data, state debug data, INT_ACK, MMU invalidate, and 0x87E4 and 0x2908
+// (MH_INTERRUPT_MASK), whose reads set RBBM_INT_STATUS RDERR with RBBM_READ_ERROR 0x400087E4 (2026-11-26)
+// and 0xc0002908 (2026-12-04, roadmap E-01)). Dumped at load, after 100 presents and at stop (roadmap E-05).
 //
 static const UInt16 kDumpRegisters[] = {
   0x0004, 0x00E0, 0x00E4, 0x00E8, 0x00EC, 0x00F0, 0x00F4, 0x0100, 0x0104, 0x0108,
@@ -627,7 +629,7 @@ static const UInt16 kDumpRegisters[] = {
   0x15E0, 0x15E4, 0x15E8, 0x15EC, 0x15F0, 0x15F4, 0x15F8, 0x15FC, 0x1740, 0x1800,
   0x1804, 0x1808, 0x180C, 0x1810, 0x1814, 0x1818, 0x181C, 0x1820, 0x1824, 0x1828,
   0x182C, 0x1830, 0x1834, 0x1838, 0x1848, 0x184C, 0x1850, 0x2054, 0x2154, 0x28A4,
-  0x28A8, 0x28AC, 0x2900, 0x2908, 0x3214, 0x3294, 0x3300, 0x3400, 0x3408, 0x340C,
+  0x28A8, 0x28AC, 0x2900, 0x3214, 0x3294, 0x3300, 0x3400, 0x3408, 0x340C,
   0x3C08, 0x3C10, 0x3C40, 0x3C44, 0x3C48, 0x3C4C, 0x6110, 0x8018
 };
 
@@ -753,7 +755,8 @@ const char *XenosGPU::startCommandProcessor(void) {
 
 //
 // Once per boot. After a XenosGPU session (or the libxenon 3D reset) the GPU's 3D pipeline stalls
-// after about 72 resolves in any later session, and only a reboot (XeLL's initialization) clears it
+// after about 72 resolves in any later session, and only a reboot clears it (not XeLL's initialization: XeLL
+// does not initialize the 3D pipeline, audit 6.1)
 // (2026-11-25/26, docs/gpu-driver-plan.md, step 1.1). So the first start in a boot leaves a mark in
 // the GPU heap (magic and time base); a later load in the same boot sees it and keeps the CPU refresh
 // instead of stalling the GPU. A power-off clears the RAM, and after a restart the time base starts

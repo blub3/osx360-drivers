@@ -2,13 +2,24 @@
 
 ## Waiting for the owner
 
-Kept current by the agent at the end of each session. Newest state: 2026-12-04, session start.
+Kept current by the agent at the end of each session. Newest state: 2026-12-04, after B-01 was prepared.
 
-**Needs a restart (with what is tested after it):** nothing yet.
+**Needs a restart (with what is tested after it):** one restart, whenever it suits you; please stay at the console for the first ten minutes after it.
 
-**Please look at the screen:** nothing yet.
+- What is ready: the kernel build b01 (`a9f3849f…`), staged as `/Library/OSX360Dev/xenos-b01` with its tools in `~/b01`. Nothing is installed at boot; the standard XenosGPU is untouched.
+- After the restart, start XeLL and Tiger as usual and tell me it is up. I then run `tools/host/b01-run.sh load health dumps cursor short keep kill long` (about 20 minutes) and E-02's repeat. The pass criteria are in the plan log (2026-12-04, "B-01 prepared").
+- It tests: B-01, the screen surface (shown, 10 kills that must bring the desktop back within one second, 11 minutes of presents); E-01 (c), the cursor block; E-05, register dumps; and that software mode is unchanged (31 regression runs, health checks).
 
-**Decisions taken alone:** none yet.
+**Please look at the screen** (during that run; I announce each step with `say`):
+
+- Cursor test (8 s): is there a 64 x 64 square in the middle of the screen, moving left to right? Which colour is its top-left quarter (magenta or cyan)?
+- Screen surface steps: the desktop freezes without the mouse pointer, a dark band with a moving coloured square appears in the middle, and the live desktop comes back after each step. Please tell me if anything else appears (stripes, wrong colours, a black screen) or if the desktop does not come back.
+
+**Decisions taken alone:**
+
+- E-01 (b): the abort rule changed after the first try (acknowledge the old read error first, then abort only if it is set again). Logged 2026-12-04.
+- E-01 (c) placed in the next kernel build instead of a separate restart, so that one restart serves B-01, E-01 (c) and E-05.
+- B-01's form: the second scanout buffer is the screen surface, shown directly, single-buffered (the roadmap had a separate surface and a kernel copy pass). Reason: no copy and no new kernel drawing code, reusing the path proven by G4e to G4g. Consequences: no mouse pointer while it is shown until E-01 (c) or B-02 provides one; tearing possible until B-09.
 
 **Questions only the owner can answer:** none.
 

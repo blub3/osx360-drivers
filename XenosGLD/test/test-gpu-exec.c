@@ -64,6 +64,7 @@ kern_return_t xenos_free(XenosClient *client, XenosBuffer *buffer) {
   return KERN_SUCCESS;
 }
 kern_return_t xenos_scanout_test(XenosClient *client, uint32_t operation, uint32_t fence) { (void)client; (void)operation; (void)fence; return KERN_FAILURE; }
+kern_return_t xenos_screen(XenosClient *client, uint32_t operation, uint32_t argument, uint32_t *value) { (void)client; (void)operation; (void)argument; if (value) *value = 0; return KERN_FAILURE; }
 kern_return_t xenos_status(XenosClient *client, uint32_t *lost, uint32_t *frames, uint32_t *completed) {
   (void)client; *lost = 0; *frames = 1; *completed = (uint32_t)submits; return KERN_SUCCESS;
 }

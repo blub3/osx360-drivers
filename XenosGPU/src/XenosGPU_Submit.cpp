@@ -129,7 +129,9 @@ IOReturn XenosGPU::submitAction(OSObject *target, void *requestArg, void *, void
     }
   }
   IOLockUnlock(self->_heapLock);
-  if (self->_scanoutTestLeased && self->_scanoutTestOwner == request->owner && !self->_flipOn &&
+  // The scanout tests may draw into the second buffer only while it is not shown; the screen surface (B-01) is drawn
+  // into while it is shown.
+  if (self->_scanoutTestLeased && self->_scanoutTestOwner == request->owner && (!self->_flipOn || self->_screenAttached) &&
       regionCount < kXenosGPUMaxAllocations) {
     regions[regionCount].base = self->_flipBuffer;
     regions[regionCount].size = kXenosFramebufferLength;

@@ -1,0 +1,122 @@
+#!/bin/bash
+# b01-run.sh: the checks of the kernel build "b01" (roadmap B-01 screen surface, E-01 (c) cursor test, E-05 dumps),
+# criteria in docs/gpu-driver-plan.md (log entry "B-01 prepared"). Never reboots, never restarts the GUI, never unloads.
+#
+#   b01-run.sh stage            any time: copies the G5's build into /Library/OSX360Dev/xenos-b01 (its Info.plist with
+#                               XenosGPUScreenTest and XenosGPUCursorTest added), xenos-test and xenos-gpu into ~/b01;
+#                               checks every MD5. Touches nothing that is loaded.
+#   b01-run.sh STEP...          after a fresh boot, in this order (each stops the run at its first failure):
+#     load      no XenosGPU loaded yet: load xenos-b01 once; markers PASS, GPU running, heap empty, "dump at load"
+#     health    tools/host/xbox-health.sh (31 runs of the regression suite: software mode unchanged)
+#     dumps     the E-05 dumps "at load" and "after 100 presents" are in the kernel log (copied to gpu-work/b01)
+#     cursor    E-01 (c): xenos-gpu cursor-test confirm (the owner watches the screen centre for 8 s), then health
+#     short     xenos-test screen 20: shown, no refusal, detached, status 0; then health
+#     keep      xenos-test screen 10 keep: the client exits attached; status 0 within 1 s; then health
+#     kill      10 times: screen 60 in the background, shown, kill -9, status 0 within 1,000 ms; then health
+#     long      xenos-test screen 660: at least 36,000 presents, no refusal, no frame over 1 s; then health
+# Every step's output goes to ../gpu-work/b01/STEP.out.
+set -u
+here=$(cd "$(dirname "$0")/../.." && pwd); work=$here/../gpu-work/b01; mkdir -p "$work"
+S="ssh -o IgnoreUnknown=UseKeychain -o BatchMode=yes -o ConnectTimeout=15"
+K=/Library/OSX360Dev/xenos-b01/XenosGPU.kext
+G5OUT=osx360-build/tools-out/b01
+crashes=
+stop() { echo "b01: STOPPED at $1"; exit 1; }
+health() {
+  "$here/tools/host/xbox-health.sh" ${crashes:+--crashes $crashes} "$work/health-$1.out" | tail -1
+  grep -q 'HEALTH PASS' "$work/health-$1.out" || stop "health after $1"
+}
+
+stage() {
+  local tmp; tmp=$(mktemp -d)
+  $S -n g5 "cd ~/osx360-build/gpu-build/XenosGPU/build_kext_tiger && tar cf - XenosGPU.kext" > "$tmp/kext.tar" || stop "kext from the G5"
+  $S -n g5 "cd ~/$G5OUT && tar cf - xenos-test xenos-gpu" > "$tmp/tools.tar" || stop "tools from the G5"
+  (cd "$tmp" && tar xf kext.tar && tar xf tools.tar)
+  perl -0pi -e 's|(<key>IOMatchCategory</key>)|<key>XenosGPUCursorTest</key>\n\t\t\t<true/>\n\t\t\t<key>XenosGPUScreenTest</key>\n\t\t\t<true/>\n\t\t\t$1|' \
+    "$tmp/XenosGPU.kext/Contents/Info.plist"
+  grep -c 'XenosGPUCursorTest\|XenosGPUScreenTest' "$tmp/XenosGPU.kext/Contents/Info.plist" | grep -qx 2 || stop "plist keys"
+  local want; want=$(cd "$tmp" && md5sum XenosGPU.kext/Contents/MacOS/XenosGPU XenosGPU.kext/Contents/Info.plist xenos-test xenos-gpu | cut -c1-32 | tr '\n' ' ')
+  (cd "$tmp" && tar cf - XenosGPU.kext) | $S xbox "sudo mkdir -p /Library/OSX360Dev/xenos-b01 && cd /Library/OSX360Dev/xenos-b01 &&
+    sudo rm -rf XenosGPU.kext && sudo tar xmf - && sudo chown -R root:wheel XenosGPU.kext && sudo chmod -R go-w XenosGPU.kext" || stop "kext to the Xbox"
+  (cd "$tmp" && tar cf - xenos-test xenos-gpu) | $S xbox "mkdir -p ~/b01 && cd ~/b01 && tar xf -" || stop "tools to the Xbox"
+  local got; got=$($S -n xbox "md5 -q $K/Contents/MacOS/XenosGPU $K/Contents/Info.plist ~/b01/xenos-test ~/b01/xenos-gpu" | tr '\n' ' ')
+  rm -rf "$tmp"
+  echo "staged: binary, plist, xenos-test, xenos-gpu = $got"
+  [ "$got" = "$want" ] || stop "MD5 on the Xbox ($want)"
+}
+
+load() {
+  $S -n xbox 'kextstat | grep -q XenosGPU' && stop "load: a XenosGPU is already loaded on this boot (one start per boot)"
+  $S -n xbox "n=\$(sudo wc -l < /var/log/system.log); echo \$n > /tmp/b01-log-start; sudo kextload $K 2>&1 | tail -2; sleep 5;
+    sudo tail -n +\$((n + 1)) /var/log/system.log | grep 'XenosGPU' | grep -v 'XenosGPU: regs ' | tail -12; ./xenos-test status | head -1; ./xenos-gpu mem | head -3" > "$work/load.out" 2>&1
+  cat "$work/load.out"
+  [ "$(grep -c 'PASS' "$work/load.out")" -ge 4 ] && grep -q 'GPU running' "$work/load.out" && grep -q ', 0 allocations' "$work/load.out" ||
+    stop "load (markers, GPU running, heap)"
+}
+
+dumps() {
+  $S -n xbox 'sudo tail -n +$(( $(cat /tmp/b01-log-start) + 1 )) /var/log/system.log | grep "XenosGPU: regs "' > "$work/dumps.out"
+  grep -q 'regs at load' "$work/dumps.out" && grep -q 'regs after 100 presents' "$work/dumps.out" || stop "dumps (at load, after 100 presents)"
+  echo "dumps: at load and after 100 presents ($(wc -l < "$work/dumps.out") lines)"
+}
+
+cursor() {
+  $S -n xbox 'say "Cursor test. Please watch the middle of the screen."'
+  $S -n xbox 'cd ~/b01 && sudo ./xenos-gpu cursor-test confirm' > "$work/cursor.out" 2>&1
+  cat "$work/cursor.out"
+  grep -q 'PASS' "$work/cursor.out" || stop "cursor"
+  health cursor
+}
+
+screen_short() {
+  $S -n xbox 'say "Screen surface test, 20 seconds."'
+  $S -n xbox 'cd ~/b01 && sudo ./xenos-test screen 20' > "$work/short.out" 2>&1
+  cat "$work/short.out"
+  grep -q 'screen: PASS' "$work/short.out" || stop "short"
+  health short
+}
+
+screen_keep() {
+  $S -n xbox 'cd ~/b01 && sudo ./xenos-test screen 10 keep; ./xenos-test screen-status 1000' > "$work/keep.out" 2>&1
+  cat "$work/keep.out"
+  grep -q 'shown after' "$work/keep.out" && grep -q 'screen-status: 0 after' "$work/keep.out" || stop "keep"
+  health keep
+}
+
+screen_kill() {
+  local i ms worst=0
+  : > "$work/kill.out"
+  for i in 1 2 3 4 5 6 7 8 9 10; do
+    $S -n xbox 'cd ~/b01 && (sudo ./xenos-test screen 60 > /tmp/b01-kill.out 2>&1 &) ; sleep 4; ./xenos-test screen-status;
+      sudo killall -9 xenos-test; ./xenos-test screen-status 1000; cat /tmp/b01-kill.out | head -4' >> "$work/kill.out" 2>&1
+    ms=$(grep 'screen-status: 0 after' "$work/kill.out" | tail -1 | sed 's/.* after \([0-9]*\) ms.*/\1/')
+    [ -n "$ms" ] && [ "$ms" -le 1000 ] || { tail -8 "$work/kill.out"; stop "kill $i"; }
+    [ "$ms" -gt "$worst" ] && worst=$ms
+    echo "kill $i: desktop back after $ms ms"
+  done
+  [ "$(grep -c 'screen-status: 2 after' "$work/kill.out")" = 10 ] || stop "kill: not shown before every kill"
+  echo "kill: 10 of 10, worst $worst ms"
+  health kill
+}
+
+screen_long() {
+  $S -n xbox 'say "Screen surface endurance, eleven minutes."'
+  $S -n xbox 'cd ~/b01 && sudo ./xenos-test screen 660' > "$work/long.out" 2>&1
+  tail -4 "$work/long.out"
+  local frames; frames=$(grep -o 'screen: [0-9]* frames in' "$work/long.out" | grep -o '[0-9]*')
+  grep -q 'screen: PASS' "$work/long.out" && [ "${frames:-0}" -ge 36000 ] || stop "long ($frames presents)"
+  grep -q 'worst frame [0-9]\{4,\}' "$work/long.out" && stop "long (a frame over 1 s)"
+  health long
+}
+
+[ $# -ge 1 ] || { sed -n 2,19p "$0"; exit 2; }
+crashes=$($S -n xbox 'ls ~/Library/Logs/CrashReporter /Library/Logs/CrashReporter 2>/dev/null | grep -c crash')
+for step in "$@"; do
+  echo "== $step ($(date +%H:%M:%S))"
+  case $step in
+    stage) stage ;; load) load ;; health) health health ;; dumps) dumps ;; cursor) cursor ;;
+    short) screen_short ;; keep) screen_keep ;; kill) screen_kill ;; long) screen_long ;;
+    *) echo "unknown step $step"; exit 2 ;;
+  esac
+done
+echo "b01: all steps passed ($*)"

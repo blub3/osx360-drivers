@@ -23,6 +23,8 @@ kern_return_t xenos_alloc(XenosClient *client, uint32_t bytes, XenosBuffer *buff
 /* G4b only. The cached mapping is read-only; the baseline explicitly requests uncached memory. */
 kern_return_t xenos_alloc_readback(XenosClient *client, uint32_t bytes, int cached, XenosBuffer *buffer);
 kern_return_t xenos_scanout_test(XenosClient *client, uint32_t operation, uint32_t fence);
+/* B-01: the screen surface (kXenosGPUScreen*: attach, present, detach, status). value may be NULL. */
+kern_return_t xenos_screen(XenosClient *client, uint32_t operation, uint32_t argument, uint32_t *value);
 kern_return_t xenos_unmap(XenosClient *client, XenosBuffer *buffer);
 kern_return_t xenos_free(XenosClient *client, XenosBuffer *buffer);      /* unmaps first */
 /* Submits words already written at byte offset in buffer. reason and word explain a refusal. */

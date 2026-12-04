@@ -69,6 +69,7 @@ public:
   // Debug client (XenosGPU_Debug.cpp, step 1.2).
   IOReturn debugRead(UInt32 offset, UInt32 *value);
   IOReturn debugWrite(UInt32 offset, UInt32 value);
+  void cursorTestOff(void);                         // E-01 (c): at stop
   IOReturn submitFence(UInt32 *sequence);
   IOReturn waitFence(UInt32 sequence, UInt32 timeoutMS, UInt32 *elapsedUS, UInt32 *completed);
   void debugStatistics(UInt32 *frames, UInt32 *busyTicks, UInt32 *fencesSubmitted, UInt32 *fenceCompleted,
@@ -85,6 +86,7 @@ public:
   IODeviceMemory *memoryForHandle(void *owner, UInt32 handle, bool *cachedReadback);
   void heapStatistics(UInt32 *heapBytes, UInt32 *freeBytes, UInt32 *allocations, UInt32 *largestFree);
   IOReturn scanoutTest(void *client, UInt32 operation, UInt32 argument, UInt32 windowServerPID);
+  IOReturn screen(void *client, UInt32 operation, UInt32 argument, UInt32 *value, bool allowed);
   void closeScanoutTest(void *client);
 
   // Command submission (XenosGPU_Submit.cpp, step 1.4).
@@ -217,6 +219,9 @@ private:
   bool                      _scanoutLive;
   XenosLiveScanoutGrant     _scanoutLiveGrant;
   UInt32                    _scanoutSeedFence;
+  bool                      _cursorTestOn;           // E-01 (c): a cursor test enabled the cursor
+  bool                      _screenAttached;         // B-01: the lease above is the screen surface
+  UInt32                    _screenPresents;
   UInt32 flipAddress(UInt32 index);
   bool flipScanoutAt(UInt32 address);
   bool flipDuringVBlank(UInt32 address, bool *failed);
@@ -228,6 +233,7 @@ private:
   void armFlip(UInt32 seconds, bool tiledTest, UInt32 readyFence);
   void reapScanoutTest(void);
   static IOReturn scanoutTestAction(OSObject *owner, void *client, void *operation, void *argument, void *windowServerPID);
+  static IOReturn screenAction(OSObject *owner, void *client, void *operation, void *argument, void *value);
   static IOReturn closeScanoutTestAction(OSObject *owner, void *client, void *, void *, void *);
   void flipOff(const char *why);
   static IOReturn flipAction(OSObject *owner, void *enable, void *seconds, void *, void *);

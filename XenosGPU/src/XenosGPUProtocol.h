@@ -30,6 +30,8 @@
 #ifndef XenosGPUProtocol_h
 #define XenosGPUProtocol_h
 
+enum { kXenosGPUTiledTestScanoutAddress = 0x0F800000 };   /* as kXenosGPUTiledTestScanout in XenosGPUDebugProtocol.h */
+
 enum {
   kXenosGPUDebugClientType      = 0,
   kXenosGPUClientType           = 1
@@ -44,7 +46,23 @@ enum {
   kXenosGPULastRefusal          = 5,   // out: reason, word, detail of this client's last refused batch
   kXenosGPUStatus               = 6,   // out: lost (1 after a GPU hang), frames presented, completed fence
   kXenosGPUScanoutTest          = 7,   // in: operation, fence or PID where required, no outputs
-  kXenosGPUClientMethodCount    = 8
+  kXenosGPUScreen               = 8,   // in: operation, argument  out: value (B-01, below)
+  kXenosGPUClientMethodCount    = 9
+};
+
+// B-01 (roadmap): the screen surface. One client at a time shows its own picture: the fixed second scanout buffer
+// (kXenosGPUTiledTestScanout, 1920 x 1080, tiled, the scanout's byte order) becomes a resolve destination of that
+// client only, is seeded from the desktop by the kernel, and is shown at a VBlank after the first present. The client
+// then draws straight into what is shown (single-buffered; pacing is B-09). Detach, the client closing, a display
+// mode change or a GPU hang shows the desktop's own scanout buffer again at once.
+// Who may attach: the WindowServer process with the XenosGPUScreen personality key, or an administrator client with
+// XenosGPUScreenTest (xenos-test). Both keys are off by default. Not with a scanout test or flips running.
+enum {
+  kXenosGPUScreenAttach   = 0,  // out: the seed fence (the surface holds the desktop once it completes)
+  kXenosGPUScreenPresent  = 1,  // in: a fence of this client; the first present flips when it has completed
+  kXenosGPUScreenDetach   = 2,
+  kXenosGPUScreenStatus   = 3,  // out: 0 not attached, 1 attached, 2 shown (any client may ask)
+  kXenosGPUScreenAddress  = kXenosGPUTiledTestScanoutAddress
 };
 
 // G4d: an administrator client of the XenosGPUCompositorScanoutTest personality can reserve the

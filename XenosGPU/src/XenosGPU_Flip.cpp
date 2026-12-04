@@ -152,6 +152,7 @@ bool XenosGPU::tiledTestMode(void) {
 }
 
 const char *XenosGPU::tiledTestName(void) {
+  if (_screenAttached) return "screen surface";
   if (_scanoutLive) return "live compositor scanout test";
   return _scanoutTestLeased ? "compositor scanout test" : "tiled scanout test";
 }
@@ -223,6 +224,10 @@ void XenosGPU::flipOff(const char *why) {
         (unsigned long)_flips, (unsigned long)_flipLate, (unsigned long)_flipFailed,
         (unsigned long)readReg(kRegSurface), (unsigned long)readReg(kRegDisplayBase));
   if (tiledTest && _scanoutLive) {
+    if (_screenAttached) {
+      IOLog("XenosGPU: screen surface detached (%s) after %lu presents\n", why, (unsigned long)_screenPresents);
+      _screenAttached = false;
+    }
     _scanoutTestOwner = NULL;
     reapScanoutTest();
   }
@@ -237,7 +242,7 @@ void XenosGPU::armFlip(UInt32 seconds, bool tiledTest, UInt32 readyFence) {
   _flipLast = flipTimeBase();
   _flipTiledTest = tiledTest;
   _flipOn = true;
-  _displayTimer->setTimeoutMS(seconds * 1000);
+  if (seconds != 0) _displayTimer->setTimeoutMS(seconds * 1000);   // 0: the screen surface (B-01), no time limit
   if (tiledTest) _timer->setTimeoutUS(1);
   IOLog("XenosGPU: %s on for %lu s, buffers 0x%08lx and 0x%08lx\n",
         tiledTest ? tiledTestName() : "page flips", (unsigned long)seconds,
@@ -257,6 +262,7 @@ IOReturn XenosGPU::scanoutTestAction(OSObject *owner, void *client, void *operat
   XenosGPU *self = (XenosGPU *)owner;
   const UInt32 operation = (UInt32)(uintptr_t)operationArg, value = (UInt32)(uintptr_t)argument;
   const UInt32 pid = (UInt32)(uintptr_t)pidArg;
+  if (self->_screenAttached) return kIOReturnBusy;     // B-01 holds the second buffer
   if ((operation == kXenosGPUScanoutShow || operation == kXenosGPUScanoutRelease) &&
       self->_scanoutTestOwner != client) return kIOReturnNotPermitted;
   if (self->_flipOn || self->_displayChanged) return kIOReturnBusy;
@@ -332,6 +338,14 @@ IOReturn XenosGPU::scanoutTest(void *client, UInt32 operation, UInt32 argument, 
 IOReturn XenosGPU::closeScanoutTestAction(OSObject *owner, void *client, void *, void *, void *) {
   XenosGPU *self = (XenosGPU *)owner;
   if (self->_scanoutTestOwner == client) {
+    if (self->_screenAttached) {
+      if (self->_flipOn) {
+        self->flipOff("screen client closed");        // shows the desktop's buffer at once, clears the owner
+      } else {
+        IOLog("XenosGPU: screen surface detached (client closed before its first present)\n");
+        self->_screenAttached = false;
+      }
+    }
     self->_scanoutTestOwner = NULL;
     self->reapScanoutTest();
   }
@@ -398,4 +412,82 @@ void XenosGPU::flipStatistics(UInt32 *on, UInt32 *flips, UInt32 *late, UInt32 *r
   *retries = _flipRetries;
   *failed = _flipFailed;
   *line = _flipLine;
+}
+
+//
+// B-01 (roadmap): the screen surface, on the work loop. The mechanism of the live compositor scanout test (G4e to G4g:
+// seed the second buffer with the desktop's present, grant it to one client, flip at a VBlank) without its time limit
+// and its one-time grant. Nothing here writes a register the flips and the scanout tests do not already write.
+//
+IOReturn XenosGPU::screenAction(OSObject *owner, void *client, void *operationArg, void *argument, void *valueArg) {
+  XenosGPU *self = (XenosGPU *)owner;
+  const UInt32 operation = (UInt32)(uintptr_t)operationArg, fence = (UInt32)(uintptr_t)argument;
+  UInt32 *value = (UInt32 *)valueArg;
+  if (operation == kXenosGPUScreenStatus) {
+    *value = !self->_screenAttached ? 0 : (self->_flipOn && self->_flipFront == 1 ? 2 : 1);
+    return kIOReturnSuccess;
+  }
+  if (operation == kXenosGPUScreenDetach) {
+    if (!self->_screenAttached || self->_scanoutTestOwner != client) return kIOReturnNotPermitted;
+    if (self->_flipOn) {
+      self->flipOff("detached by its client");
+    } else {
+      self->_screenAttached = false;
+      self->_scanoutTestOwner = NULL;
+      self->reapScanoutTest();
+      IOLog("XenosGPU: screen surface detached by its client before its first present\n");
+    }
+    return kIOReturnSuccess;
+  }
+  if (operation == kXenosGPUScreenPresent) {
+    if (!self->_screenAttached || self->_scanoutTestOwner != client) return kIOReturnNotPermitted;
+    if (self->_gpuLost) return kIOReturnNotResponding;
+    if (self->_flipOn) {                       // shown already, or the flip is pending: the client draws into it
+      self->_screenPresents++;
+      return kIOReturnSuccess;
+    }
+    if (fence == 0 || fence < self->_scanoutSeedFence || !self->fenceCompleted(fence)) return kIOReturnNotReady;
+    if (!self->tiledTestMode() || !self->flipScanoutAt((UInt32)self->_scanoutPhys) || self->_displayChanged) {
+      return kIOReturnNotReady;
+    }
+    self->_screenPresents = 1;
+    self->armFlip(0, true, fence);
+    IOLog("XenosGPU: screen surface shown from fence %lu\n", (unsigned long)fence);
+    return kIOReturnSuccess;
+  }
+  if (operation != kXenosGPUScreenAttach) return kIOReturnBadArgument;
+  if (self->_gpuLost) return kIOReturnNotResponding;
+  if (self->_flipOn || self->_displayChanged) return kIOReturnBusy;
+  self->reapScanoutTest();
+  if (self->_scanoutTestLeased) return kIOReturnBusy;
+  if (!self->_presenting || self->_timer == NULL || self->_displayTimer == NULL || self->_fence == NULL ||
+      self->_flipBuffer != kXenosGPUScreenAddress || !self->tiledTestMode() ||
+      !self->flipScanoutAt((UInt32)self->_scanoutPhys)) {
+    return kIOReturnNotReady;
+  }
+  if (!self->waitForRingDrain()) return kIOReturnBusy;
+  self->_scanoutTestLeased = true;
+  self->_scanoutLive = true;                  // flipOff then clears the owner and reaps, as for the live test
+  self->_screenAttached = true;
+  self->_screenPresents = 0;
+  self->_scanoutTestOwner = client;
+  // The desktop's own present, resolved into the second buffer (as the live test's seed).
+  self->ringPacket0(0x05C8, 1);  // WAIT_UNTIL: 3D idle and clean
+  self->ring(1 << 17);
+  self->ringConstant(REG_A2XX_RB_COPY_DEST_BASE, self->_flipBuffer);
+  self->recordPresent();
+  self->ringPacket0(0x05C8, 1);
+  self->ring(1 << 17);
+  self->ringConstant(REG_A2XX_RB_COPY_DEST_BASE, self->_scanoutPhys);
+  self->_scanoutTestFence = self->_scanoutSeedFence = self->recordFence();
+  self->submit();
+  *value = self->_scanoutSeedFence;
+  IOLog("XenosGPU: screen surface attached, seeded at fence %lu\n", (unsigned long)self->_scanoutSeedFence);
+  return kIOReturnSuccess;
+}
+
+IOReturn XenosGPU::screen(void *client, UInt32 operation, UInt32 argument, UInt32 *value, bool allowed) {
+  if (operation == kXenosGPUScreenAttach && !allowed) return kIOReturnNotPermitted;
+  if (_gate == NULL) return kIOReturnNotReady;
+  return _gate->runAction(&XenosGPU::screenAction, client, (void *)(uintptr_t)operation, (void *)(uintptr_t)argument, value);
 }

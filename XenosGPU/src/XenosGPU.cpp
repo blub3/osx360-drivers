@@ -83,6 +83,9 @@ bool XenosGPU::start(IOService *provider) {
   _scanoutLive = false;
   _scanoutLiveGrant.reset();
   _scanoutSeedFence = 0;
+  _screenAttached = false;
+  _cursorTestOn = false;
+  _screenPresents = 0;
   _flips = _flipLate = _flipRetries = _flipFailed = _flipLine = 0;
   _lastReadPtr = 0xFFFFFFFF;
   _stillSince = 0;
@@ -184,6 +187,10 @@ void XenosGPU::stop(IOService *provider) {
   if (_gate != NULL) {
     _gate->runAction(&XenosGPU::restoreDisplayAction);
     _gate->runAction(&XenosGPU::stopPresentingAction);
+  }
+  if (_mmio != NULL) {
+    cursorTestOff();
+    dumpRegisters("at stop");                // roadmap E-05
   }
   if (_displayTimer != NULL) {
     _displayTimer->cancelTimeout();
@@ -354,6 +361,9 @@ void XenosGPU::present(IOTimerEventSource *sender) {
     if ((_frames & 31) == 0) {
       reapZombies();
     }
+    if (_frames == 100) {
+      dumpRegisters("after 100 presents");   // roadmap E-05: the state at four moments
+    }
     _stallLogged = false;
     _lastReadPtr = 0xFFFFFFFF;   // the next busy tick starts a new standstill measurement
   } else {
@@ -369,6 +379,7 @@ void XenosGPU::present(IOTimerEventSource *sender) {
     // Log the first stall of each run: ring pointers and status after 10 busy ticks (150 ms).
     if (++_busyRun == 10 && !_stallLogged) {
       _stallLogged = true;
+      dumpRegisters("at a stall");             // roadmap E-05: the second start's stall
       IOLog("XenosGPU: stall after %lu frames: rptr=0x%04lx wptr=0x%04lx sw=0x%04lx RBBM_STATUS=0x%08lx "
             "CP_ME_STATUS=0x%08lx CP_STAT=0x%08lx\n", (unsigned long)_frames,
             (unsigned long)readReg(kXenosRegCpRbReadPtr), (unsigned long)readReg(kXenosRegCpRbWritePtr),

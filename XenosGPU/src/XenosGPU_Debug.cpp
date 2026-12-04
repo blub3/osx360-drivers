@@ -36,9 +36,48 @@ IOReturn XenosGPU::debugRead(UInt32 offset, UInt32 *value) {
   return kIOReturnSuccess;
 }
 
+// Roadmap E-01 (c): the display's cursor block (D1CUR_*, named in Linux's r500_reg.h; read as all zero at this
+// boot's start, E-01 (b)). Writable only while the XenosGPUCursorTest personality key is set, only the bits named
+// there, and the surface only inside the managed GPU heap (a 64 x 64 x 4 picture). XenosGPU disables the cursor
+// again at stop if a test left it on.
+static const UInt32 kRegCursorControl  = 0x6400;   // D1CUR_CONTROL: bit 0 enable, bits 8-9 mode
+static const UInt32 kRegCursorSurface  = 0x6408;   // D1CUR_SURFACE_ADDRESS
+static const UInt32 kRegCursorSize     = 0x6410;   // D1CUR_SIZE: width - 1 << 16 | height - 1 (6 bits each)
+static const UInt32 kRegCursorPosition = 0x6414;   // D1CUR_POSITION: x << 16 | y (13 bits each)
+static const UInt32 kRegCursorHotSpot  = 0x6418;   // D1CUR_HOT_SPOT: x << 16 | y (6 bits each)
+static const UInt32 kRegCursorUpdate   = 0x6424;   // D1CUR_UPDATE: bit 16 update lock
+
+static bool cursorBitsNamed(UInt32 offset, UInt32 value, bool *known) {
+  *known = true;
+  switch (offset) {
+  case kRegCursorControl:  return (value & ~0x00000301u) == 0;
+  case kRegCursorSurface:  return (value & 0xFFFu) == 0;
+  case kRegCursorSize:     return (value & ~0x003F003Fu) == 0;
+  case kRegCursorPosition: return (value & ~0x1FFF1FFFu) == 0;
+  case kRegCursorHotSpot:  return (value & ~0x003F003Fu) == 0;
+  case kRegCursorUpdate:   return (value & ~0x00010000u) == 0;
+  default: *known = false; return false;
+  }
+}
+
 IOReturn XenosGPU::debugWrite(UInt32 offset, UInt32 value) {
-  if (offset != kRegCpIntCntl && offset != kRegCpIntAck && offset != kRegRbbmIntCntl &&
-      offset != kRegRbbmIntAck) {
+  bool cursor = false;
+  if (!cursorBitsNamed(offset, value, &cursor) && cursor) {
+    return kIOReturnBadArgument;
+  }
+  if (cursor) {
+    if (getProperty("XenosGPUCursorTest") != kOSBooleanTrue) {
+      return kIOReturnNotPermitted;
+    }
+    if (offset == kRegCursorSurface && value != 0 &&
+        (_heapPages == 0 || value < _heapBase || value - _heapBase > _heapPages * kXenosGPUPageSize - 64 * 64 * 4)) {
+      return kIOReturnBadArgument;
+    }
+    if (offset == kRegCursorControl && (value & 1) != 0) {
+      _cursorTestOn = true;
+    }
+  } else if (offset != kRegCpIntCntl && offset != kRegCpIntAck && offset != kRegRbbmIntCntl &&
+             offset != kRegRbbmIntAck) {
     return kIOReturnNotPermitted;
   }
   writeReg(offset, value);
@@ -333,4 +372,16 @@ IOReturn XenosGPU::restoreDisplayAction(OSObject *owner, void *, void *, void *,
   ((XenosGPU *)owner)->flipOff("stop");
   ((XenosGPU *)owner)->restoreDisplay("stop");
   return kIOReturnSuccess;
+}
+
+// At stop: a cursor test that did not finish leaves no cursor reading a heap that is about to be freed.
+void XenosGPU::cursorTestOff(void) {
+  if (_cursorTestOn && _mmio != NULL) {
+    writeReg(kRegCursorUpdate, 0x00010000);
+    writeReg(kRegCursorControl, 0);
+    writeReg(kRegCursorSurface, 0);
+    writeReg(kRegCursorUpdate, 0);
+    IOLog("XenosGPU: cursor test left on; cursor disabled at stop\n");
+  }
+  _cursorTestOn = false;
 }

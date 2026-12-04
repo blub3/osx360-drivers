@@ -19,11 +19,13 @@ bool XenosGPUClient::initWithTask(task_t owningTask, void *securityToken, UInt32
   _allowCachedReadback = _allowScanoutTest = _allowLiveArm =
       clientHasPrivilege(securityToken, kIOClientPrivilegeAdministrator) == kIOReturnSuccess;
   _windowServerPID = 0;
+  _screenWindowServerPID = 0;
+  _screenAdministrator = clientHasPrivilege(securityToken, kIOClientPrivilegeAdministrator) == kIOReturnSuccess;
   if (owningTask != NULL && owningTask == current_task()) {
     char name[32] = {0};
     proc_selfname(name, sizeof(name));
     const int pid = proc_selfpid();
-    if (pid > 0 && !strcmp(name, "WindowServer")) _windowServerPID = (UInt32)pid;
+    if (pid > 0 && !strcmp(name, "WindowServer")) _windowServerPID = _screenWindowServerPID = (UInt32)pid;
   }
   _cachedReadback.administrator = _allowCachedReadback;
   _cachedReadback.administratorKey = _cachedReadback.windowServerKey = false;
@@ -44,7 +46,7 @@ bool XenosGPUClient::start(IOService *provider) {
 }
 
 IOReturn XenosGPUClient::clientClose(void) {
-  if ((_allowScanoutTest || _windowServerPID != 0) && _gpu != NULL) _gpu->closeScanoutTest(this);
+  if (_gpu != NULL) _gpu->closeScanoutTest(this);    /* a scanout test or the screen surface (B-01) of this client */
   UInt32 freed = _gpu != NULL ? _gpu->freeAllMemory(this) : 0;
   if (freed != 0) {
     IOLog("XenosGPU: client closed holding %lu allocations; freed once idle and unmapped\n",
@@ -64,6 +66,7 @@ IOExternalMethod *XenosGPUClient::getTargetAndMethodForIndex(IOService **target,
     { NULL, (IOMethod)&XenosGPUClient::lastRefusal,    kIOUCScalarIScalarO, 0, 3 },
     { NULL, (IOMethod)&XenosGPUClient::status,         kIOUCScalarIScalarO, 0, 3 },
     { NULL, (IOMethod)&XenosGPUClient::scanoutTest,    kIOUCScalarIScalarO, 2, 0 },
+    { NULL, (IOMethod)&XenosGPUClient::screen,         kIOUCScalarIScalarO, 2, 1 },
   };
   if (index >= kXenosGPUClientMethodCount) {
     return NULL;
@@ -82,6 +85,21 @@ IOReturn XenosGPUClient::scanoutTest(void *operation, void *fence, void *, void 
     if (_windowServerPID == 0 || _windowServerPID != (UInt32)proc_selfpid()) return kIOReturnNotPermitted;
   }
   return _gpu->scanoutTest(this, op, (UInt32)(uintptr_t)fence, _windowServerPID);
+}
+
+// B-01: attach only from the WindowServer process with XenosGPUScreen, or from an administrator client with
+// XenosGPUScreenTest; the other operations are checked against the owner in the kernel.
+IOReturn XenosGPUClient::screen(void *operation, void *argument, void *value, void *, void *, void *) {
+  const UInt32 op = (UInt32)(uintptr_t)operation;
+  bool allowed = false;
+  if (op == kXenosGPUScreenAttach) {
+    const bool windowServer = _screenWindowServerPID != 0 && _screenWindowServerPID == (UInt32)proc_selfpid() &&
+                              _gpu->getProperty("XenosGPUScreen") == kOSBooleanTrue;
+    const bool test = _screenAdministrator && _gpu->getProperty("XenosGPUScreenTest") == kOSBooleanTrue;
+    allowed = windowServer || test;
+  }
+  *(UInt32 *)value = 0;
+  return _gpu->screen(this, op, (UInt32)(uintptr_t)argument, (UInt32 *)value, allowed);
 }
 
 IOReturn XenosGPUClient::clientMemoryForType(UInt32 type, IOOptionBits *options, IOMemoryDescriptor **memory) {

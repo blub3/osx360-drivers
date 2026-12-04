@@ -74,6 +74,13 @@ kern_return_t xenos_scanout_test(XenosClient *client, uint32_t operation, uint32
   return IOConnectMethodScalarIScalarO(client->connection, kXenosGPUScanoutTest, 2, 0, operation, fence);
 }
 
+kern_return_t xenos_screen(XenosClient *client, uint32_t operation, uint32_t argument, uint32_t *value) {
+  uint32_t out = 0;
+  kern_return_t kr = IOConnectMethodScalarIScalarO(client->connection, kXenosGPUScreen, 2, 1, operation, argument, &out);
+  if (value != NULL) *value = out;
+  return kr;
+}
+
 kern_return_t xenos_unmap(XenosClient *client, XenosBuffer *buffer) {
   if (buffer->cpu == NULL) {
     return KERN_SUCCESS;

@@ -120,6 +120,8 @@ Two forms of the last step are possible. E-01 decides between them:
 
 Both forms use only operations already verified: textured draws from tiled memory, scissored resolves of 8 by 8 blocks, and the copy speed of 2.7 ms for a full 1080p screen [V].
 
+**Chosen for B-01 (2026-12-04, build b01, not yet run on hardware):** the left column's target. The screen surface is the second scanout buffer (`0x0F800000`) itself, seeded by the kernel, granted to one client as a resolve destination, shown by one flip at VBlank after the first present, single-buffered. The cursor then comes from the cursor block if E-01 (c) works, else from B-02 (drawn by the GLD, or the present pass of the right column). Pacing or a second buffer against tearing: B-09.
+
 ### 4.2 Display modes
 
 ```mermaid
@@ -190,7 +192,7 @@ The aperture gate is met today by editing a settings file (`cg-config.sh`). The 
 
 | Today | Target | Why |
 | --- | --- | --- |
-| `kXenosGPUScanoutTest` with six test operations behind personality keys | A "screen surface" call set: attach, damage and present with a fence, detach | The same mechanism as G4d to G4g, as a product interface |
+| `kXenosGPUScanoutTest` with six test operations behind personality keys | A "screen surface" call set: attach, damage and present with a fence, detach. Built in b01 (method 8 `kXenosGPUScreen`: attach, present, detach, status; no damage list, since the surface is what is shown) | The same mechanism as G4d to G4g, as a product interface |
 | Submit: 4,096 words, drained ring, full state re-emit | Larger batches or chained batches in one call; state re-emit only when another client ran in between | Fewer system calls per frame |
 | Fence wait by polling | The same, then by interrupt if E-04 succeeds | Not needed for the first level |
 | Allocate flags: plain, cached readback | Add: cached upload (if E-02 shows a gain) | Upload speed |

@@ -154,7 +154,7 @@ flowchart LR
 
 #### E-01 Cursor: the hardware block, and how the cursor is drawn today
 
-- **Status:** READY. **Complexity:** S. **Risk:** medium (register reads). **Cost:** R0, one session.
+- **Status:** IN PROGRESS ((a), (b) done 2026-12-04; (c) in the b01 kernel build, after the next restart). **Complexity:** S. **Risk:** medium (register reads). **Cost:** R0, one session.
 - **Description:** (a) Find out how the cursor reaches the screen today and under Quartz Extreme. (b) Read `0x6400`, `0x6408`, `0x6410`, `0x6414`, `0x6418`, `0x6424` with the debug client. (c) Only if (b) looks like the documented block: one guarded write test.
 - **Reason:** The plan has no cursor. Direct composition needs one (audit 5 "missing", 6.4).
 - **Prerequisites:** none.
@@ -167,7 +167,7 @@ flowchart LR
 
 #### E-02 Upload speed
 
-- **Status:** READY. **Complexity:** S. **Risk:** low. **Cost:** R0.
+- **Status:** IN PROGRESS (first boot measured 2026-12-04; the repeat on the next boot). **Complexity:** S. **Risk:** low. **Cost:** R0.
 - **Description:** Measure how fast pixels get from a process into GPU memory: word stores through the uncached mapping, for 64 KiB to 8 MiB.
 - **Reason:** After the round trip is gone, uploads are the main cost. The speed was never measured as a design input (audit 7.6).
 - **Prerequisites:** none.
@@ -180,7 +180,7 @@ flowchart LR
 
 #### E-03 Frame cost of direct composition
 
-- **Status:** READY. **Complexity:** S. **Risk:** low. **Cost:** R0/R1 with the existing test keys.
+- **Status:** DONE (2026-12-04). **Complexity:** S. **Risk:** low. **Cost:** R0/R1 with the existing test keys.
 - **Description:** With the G4d to G4g paths as they are, measure a composed frame end to end without readback: upload, GPU time, show.
 - **Reason:** It is the number that justifies phase B, and it sizes B-01.
 - **Prerequisites:** none (uses `XenosGPUCompositorScanoutTest`, `XenosGPULiveScanoutTest`).
@@ -206,7 +206,7 @@ flowchart LR
 
 #### E-05 Second-start stall
 
-- **Status:** READY for reading; hardware part OPTIONAL. **Complexity:** M. **Risk:** medium. **Cost:** at most 3 reboots in total, then stop and record.
+- **Status:** IN PROGRESS (comment corrected; the dumps at four moments are in the b01 build). Hardware part OPTIONAL. **Complexity:** M. **Risk:** medium. **Cost:** at most 3 reboots in total, then stop and record.
 - **Description:** Find why a second start stalls after 71 to 73 resolves, or record precisely what is known.
 - **Reason:** It costs a reboot for every kernel change and makes a GPU hang final (audit 6.1). It does **not** block levels 1 to 3.
 - **Prerequisites:** none.
@@ -262,7 +262,7 @@ flowchart LR
 
 #### B-01 Kernel: screen surface interface
 
-- **Status:** BLOCKED on E-03. **Complexity:** M. **Risk:** medium. **Cost:** R3 for each kernel build.
+- **Status:** IN PROGRESS (b01 built and host-tested 2026-12-04; the hardware run after the next restart). Form: the second scanout buffer as the screen surface, shown directly; see the plan log of 2026-12-04. **Complexity:** M. **Risk:** medium. **Cost:** R3 for each kernel build.
 - **Description:** Turn the scanout test operations into a product interface: attach a screen surface, present damaged rectangles after a fence, detach. Only the WindowServer process may attach; detach happens by itself when the client closes.
 - **Reason:** Architecture 4.2 and 4.7.
 - **Prerequisites:** E-03; E-01's result for the form (flip, or present pass with cursor).

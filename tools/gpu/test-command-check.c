@@ -14,6 +14,7 @@
 #include "XenosCommandCheck.h"
 #include "xenos_cmd.h"
 #include "xenos_tests.h"
+#include "xenos_2d.h"
 
 static unsigned gFailures;
 
@@ -185,6 +186,69 @@ int main(void) {
     idleWait[3] = 0x00000001;
     reason = xenosCheckCommands(idleWait, 5, &context, &result);
     expect(reason == kXenosCheckPacketForm, "WAIT_REG_EQ on a bit outside the idle mask", reason, &result);
+  }
+
+  /* B-01 (roadmap): the screen surface. Its owner's submissions get the second scanout buffer as one more region
+     (XenosGPU_Submit.cpp: base 0x0F800000, 8 MiB); every other client's do not. A fill of the whole 1920 x 1080
+     surface in the scanout's byte order, chunk by chunk, with the scratch in the client's own memory. */
+  printf("screen surface (B-01):\n");
+  {
+    static uint32_t scratchWords[XENOS_2D_SCRATCH / 4];
+    XenosCheckRegion owner[2] = { { 0x09000000, XENOS_TEST_MEMORY }, { 0x0F800000, 0x800000 } };
+    uint8_t ownerUsed[2];
+    XenosCheckContext ownerContext = { 1920, 1080, owner, 2, ownerUsed };
+    XenosCheckContext otherContext = { 1920, 1080, owner, 1, ownerUsed };
+    Xenos2DScratch scratch = { 0x09000000, scratchWords };
+    Xenos2DOp op;
+    uint32_t chunks, c, bad = 0, reason = 0;
+    memset(&op, 0, sizeof op);
+    op.kind = XENOS_2D_FILL;
+    op.color = 0xFF336699;
+    expect(xenos_2d_surface_init(&op.dst, 0x0F800000, 1920, 1080) <= 0x800000, "the 1080p surface fits in 8 MiB", 0, &result);
+    op.dst.format = XENOS_2D_SCANOUT;
+    op.rect.right = 1920;
+    op.rect.bottom = 1080;
+    chunks = xenos_2d_chunks(&op);
+    for (c = 0; c < chunks; c++) {
+      XenosCmd cmd;
+      xenos_cmd_init(&cmd, commands, XENOS_TEST_COMMAND_WORDS);
+      xenos_2d_record(&cmd, &op, c, &scratch);
+      reason = xenosCheckCommands(commands, cmd.count, &ownerContext, &result);
+      if (cmd.overflow || reason != kXenosCheckOK || !ownerUsed[1]) bad++;
+    }
+    expect(chunks > 0 && bad == 0, "the owner fills the whole surface", reason, &result);
+    for (c = 0, bad = 0; c < chunks; c++) {
+      XenosCmd cmd;
+      xenos_cmd_init(&cmd, commands, XENOS_TEST_COMMAND_WORDS);
+      xenos_2d_record(&cmd, &op, c, &scratch);
+      reason = xenosCheckCommands(commands, cmd.count, &otherContext, &result);
+      if (reason != kXenosCheckResolveTarget) bad++;
+    }
+    expect(bad == 0, "another client: every chunk refused", reason, &result);
+    /* A surface that claims more rows than the 8 MiB hold: the last chunks reach past the region. */
+    xenos_2d_surface_init(&op.dst, 0x0F800000, 1920, 1120);
+    op.dst.format = XENOS_2D_SCANOUT;
+    op.rect.bottom = 1120;
+    chunks = xenos_2d_chunks(&op);
+    for (c = 0, bad = 0; c < chunks; c++) {
+      XenosCmd cmd;
+      xenos_cmd_init(&cmd, commands, XENOS_TEST_COMMAND_WORDS);
+      xenos_2d_record(&cmd, &op, c, &scratch);
+      reason = xenosCheckCommands(commands, cmd.count, &ownerContext, &result);
+      if (reason == kXenosCheckResolveTarget || reason == kXenosCheckResolveBounds) bad++;
+    }
+    expect(chunks > 0 && bad > 0, "the owner: 1,120 rows reach past the buffer", reason, &result);
+    /* The desktop's own buffer just below the surface is no region of anybody's. */
+    xenos_2d_surface_init(&op.dst, 0x0F800000 - 0x800000, 1920, 1080);
+    op.dst.format = XENOS_2D_SCANOUT;
+    op.rect.bottom = 1080;
+    {
+      XenosCmd cmd;
+      xenos_cmd_init(&cmd, commands, XENOS_TEST_COMMAND_WORDS);
+      xenos_2d_record(&cmd, &op, 0, &scratch);
+      reason = xenosCheckCommands(commands, cmd.count, &ownerContext, &result);
+      expect(reason == kXenosCheckResolveTarget, "the owner: the buffer below the surface", reason, &result);
+    }
   }
 
   printf("test-command-check: %s (%u failures)\n", gFailures ? "FAIL" : "PASS", gFailures);

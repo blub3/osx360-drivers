@@ -53,6 +53,7 @@ Risks to finishing the driver, as of 2026-12-04 (`gpu/xenos-driver` at `5c7d777`
 - **Evidence:** [S] the display controller family has a cursor block at `0x6400`; no Xenos source uses it. [P] the cursor today is the kernel's software cursor in the linear framebuffer.
 - **Effect:** Without a cursor, direct composition is unusable.
 - **Mitigation:** Two independent ways: hardware block (E-01) or the cursor drawn in the kernel's present pass. The second needs only verified GPU operations, so the risk is effort, not feasibility.
+- **2026-12-04:** E-01 (b): the six registers are decoded and zero. B-01 is built in the form that shows the screen surface directly, so the software cursor is not visible while it is shown: until E-01 (c) or B-02 succeeds, composite mode has no cursor. The guarded write test is in the b01 build.
 - **Residual:** Cursor latency of one frame in the emulated form.
 
 ### R-04 Uploads are too slow

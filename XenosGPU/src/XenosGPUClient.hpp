@@ -31,6 +31,7 @@ public:
   IOReturn wait(void *sequence, void *timeoutMS, void *completed, void *elapsedUS, void *, void *);
   IOReturn lastRefusal(void *reason, void *word, void *detail, void *, void *, void *);
   IOReturn status(void *lost, void *frames, void *completed, void *, void *, void *);
+  IOReturn screen(void *operation, void *argument, void *value, void *, void *, void *);
   IOReturn scanoutTest(void *operation, void *fence, void *, void *, void *, void *);
 
 private:
@@ -40,6 +41,8 @@ private:
   bool      _allowScanoutTest;
   bool      _allowLiveArm;
   UInt32    _windowServerPID;
+  UInt32    _screenWindowServerPID;   // B-01: set for the WindowServer process whatever the test keys say
+  bool      _screenAdministrator;
   XenosCachedReadbackPolicy _cachedReadback;   /* who may allocate cached-readback memory (G4b, h5) */
 };
 
