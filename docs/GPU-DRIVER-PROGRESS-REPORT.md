@@ -2,9 +2,9 @@
 
 ## Waiting for the owner
 
-Kept current by the agent with every commit. Newest state: 2026-12-04 about 23:45. **b09 is loaded and its sheet PASSED every step** (the kernel's hold line included). Next: b09-6, the lazy WindowServer run with you at the mouse (the Dock early), only with your go.
+Kept current by the agent with every commit. Newest state: 2026-12-04 about 00:00. **b09-6 ran (your go): it passed its written criteria; the analysis tool marks it FAIL on a stricter rule (one "stale" refusal).** Your view of it is asked.
 
-**Xbox now:** b09 loaded on your restart (boot about 23:33) and working; normal software desktop (GUI up, acceleration off); b09's sheet PASSED 23:34 to 23:41, health PASS at the end. b09-6's command is checked (`--dry`) and waits for your go.
+**Xbox now:** b09 loaded (boot about 23:33), its sheet PASSED; after b09-6 the normal software desktop again, health PASS, GPU running, heap empty, no new crash log.
 
 **Done since you left:**
 
@@ -61,6 +61,7 @@ Kept current by the agent with every commit. Newest state: 2026-12-04 about 23:4
 - **Your "buggy" (the Dock at the start, odd proportions, super slow) in the log:** the magnified Dock took 100 to 200 ms per frame (our CPU picture and the GPU path both, because the kernel refused "stale"; each Dock icon stretched with the linear filter costs the CPU about 63 ms), so about 5 to 10 frames a second, until the Dock became a slow region and WindowServer drew it itself. The odd proportions are probably the magnification lagging the pointer at that rate [guess]; no check looked at those frames, so in b08-6 I ask you to hover the Dock early and tell me whether the sizes follow the pointer.
 - **b08 was my mistake, b09 replaces it:** after your restart every b08 step passed its own test, but the kernel did not write its pointer-hold summary at the end. Cause: the kernel makefile does not notice changed headers, so my two new members in `XenosGPU.hpp` reached only the file I had edited; the other files kept the old layout. Proven by clean builds: b08's source gives `7cefb0a4…` (not the staged `d122aa04…`), while b07's source gives exactly the b07 you ran all evening (so b07 was sound). The kernel build now always starts clean. b09 = b08's source, built clean, staged; its sheet is b08's.
 - **b09 loaded and PASSED its whole sheet** (23:34 to 23:41): load, health, dumps, short, seed, paced, vblank, sweep, drawn and hold, health PASS after each; this time with the kernel's hold summary line. On the plain desktop the byte order is learnt exactly, so the new tolerance has not been needed yet; b09-6 (menu bar and Dock) is where it matters.
+- **Run b09-6 (your "Yes, run b09-6"):** the display held (all 50 taken updates drawn by the GPU, direct check 0 pixels, every scene step accepted, no latch, health PASS). The Dock was slow for 10 frames (100 to 180 ms each), then WindowServer drew it (b07-6d: about 60 slow frames). The kernel's new line answered my guess: the one refusal was not 1 off but 9 to 17 per channel in the Dock, so framebuffer and surface really held different Dock pictures then, and refusing was right. **Lazy mode was hardly on** (1 update without a CPU picture): the kernel said "not ready yet" 35 times, because the surface is given up and attached again so often. That is the next thing to fix.
 - Found: a Finder crash at 11:45:58 (QuickDraw `EraseRect` while the GUI stop took WindowServer away during b03-3's way back). Not the GPU; health passed after it.
 
 **Run sheet for your next restart** (b09; one restart, about 45 minutes, of which about 10 need you):
