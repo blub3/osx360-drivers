@@ -28,7 +28,9 @@
  * the case files then start with "c3b" and the analysis judges them by c3b's criteria in docs/gpu-driver-plan.md:
  *  - against GLRendererFloat: linear copies without blending at most 1 off, blended or faded ones 2, nearest as in c2b;
  *  - against four models of the shader (libxenos's xenos_2d_filtered: the colour rounded, blended unrounded; and the colour cut,
- *    and / or blended from the 8-bit colour): one of them within 1 of every linear pixel and equal to at least 99 % of them;
+ *    and / or blended from the 8-bit colour): one of them within 1 of every linear pixel, and 1 off only where the value it
+ *    rounds lies within 1/1000 of a half (a tie: the GPU's last float bits; the owner's rule after c3b's first run, which had
+ *    wanted 99 % exact);
  *  - for a case beyond its GL limit, the shift of the sample position (in 1/64 texel, s and t apart) that makes xenos_2d_filtered
  *    fit the GPU best (as c2c found the nearest sample shifted when shrinking);
  *  - for alpha-tested cases, the pixels left as the background by the GPU and not by GL, and the other way round (reported).
@@ -166,9 +168,10 @@ static void model(const Case *c, const uint32_t *src, const uint32_t *before, ui
 
 /* c3b: the shader models. variant bit 0: the colour cut to 8 bits instead of rounded; bit 1: blended from the 8-bit colour (the
    2D path's integer blending) instead of unrounded. (shiftS, shiftT): the sample position moved, in texels. Variant 0 without a
-   shift is xenos_2d_filtered. */
+   shift is xenos_2d_filtered. edge (may be NULL): per channel how far the value that is rounded (or cut) lies from where the
+   result would change (a half, or a whole number when cut); 1 for a pixel the alpha test leaves. */
 static uint32_t shaderPixel(const Case *c, const uint32_t *src, uint32_t x, uint32_t y, uint32_t before, unsigned variant,
-                            double shiftS, double shiftT) {
+                            double shiftS, double shiftT, double edge[4]) {
   const float s = (float)((double)c->s0 + ((double)x + 0.5) * (double)c->ds + shiftS);
   const float t = (float)((double)c->t0 + ((double)y + 0.5) * (double)c->dt + shiftT);
   float ch[4];
@@ -179,11 +182,14 @@ static uint32_t shaderPixel(const Case *c, const uint32_t *src, uint32_t x, uint
       volatile float p = ch[k] * ((float)(255 - c->fade) / 255.0f);
       ch[k] = p;
     }
+  if (edge) for (k = 0; k < 4; k++) edge[k] = 1;
   if (c->alphaTest && !(ch[3] > 0)) return before;
   for (k = 0; k < 4; k++) {
-    double v = (double)ch[k] * 255;
+    double v = (double)ch[k] * 255, fraction;
     if (!(variant & 2) && c->mode != XENOS_2D_REPLACE) v += (255 - (double)ch[3] * 255) * (before >> (8 * k) & 255) / 255;
     v = v < 0 ? 0 : v > 255 ? 255 : v;
+    fraction = v - floor(v);
+    if (edge) edge[k] = variant & 1 ? (fraction < 1 - fraction ? fraction : 1 - fraction) : fabs(fraction - 0.5);
     out |= (uint32_t)(variant & 1 ? floor(v) : floor(v + 0.5)) << (8 * k);
   }
   if (variant & 2) {
@@ -392,9 +398,10 @@ typedef struct {
   unsigned long filterWrong[200], filterLeftOut[200];
   unsigned glWorst, edge[5], edgeTotal, cases;    /* edge: right/below, left/below, right/above, left/above, neither */
   unsigned shaderCases;                            /* c3b */
-  unsigned long shaderPixels, shaderExact[4], shaderBeyond1[4], keptOnlyGPU, keptOnlyGL;
+  unsigned long shaderPixels, shaderExact[4], shaderBeyond1[4], shaderTies[4], shaderNotTies[4], keptOnlyGPU, keptOnlyGL;
 } Totals;
 static int bestShift[N_CASES][2];
+static const double kTie = 1.0 / 1000;             /* c3b (b), the owner's choice after the first run: ties within 1/1000 of a half */
 static int shaderMatch = 4;                        /* c3b: after analyse(), the first shader model that matches (4: none) */                  /* c3b: per case beyond GL, the best shift of s and t in 1/64 texel (else 0) */
 
 /* The limit against GLRendererFloat (red, green and blue) of a case. */
@@ -417,7 +424,7 @@ static int fitShift(const Case *c, int axis) {
     uint32_t x, y;
     for (y = 0; y < c->h; y++)
       for (x = 0; x < c->w; x++)
-        count += rgbDifference(gpu_[y * c->w + x], shaderPixel(c, src_, x, y, before_[y * c->w + x], 0, axis ? 0 : k / 64.0, axis ? k / 64.0 : 0)) == 0;
+        count += rgbDifference(gpu_[y * c->w + x], shaderPixel(c, src_, x, y, before_[y * c->w + x], 0, axis ? 0 : k / 64.0, axis ? k / 64.0 : 0, NULL)) == 0;
     if (count > bestCount || (count == bestCount && abs(k) < abs(best))) { bestCount = count; best = k; }
   }
   return best;
@@ -453,9 +460,17 @@ static void analyseCase(unsigned index, const Case *c, Totals *t, int verbose) {
         unsigned v;
         t->shaderPixels++;
         for (v = 0; v < 4; v++) {
-          const unsigned e = rgbDifference(hw, shaderPixel(c, src_, x, y, before_[i], v, 0, 0));
+          double edge[4];
+          const uint32_t want = shaderPixel(c, src_, x, y, before_[i], v, 0, 0, edge);
+          const unsigned e = rgbDifference(hw, want);
           t->shaderExact[v] += e == 0;
           t->shaderBeyond1[v] += e > 1;
+          if (e == 1) {                    /* the owner's rule after c3b's first run: 1 off only at a tie (within 1/1000) */
+            unsigned k2, tie = 1;
+            for (k2 = 0; k2 < 3; k2++)
+              if ((hw >> (8 * k2) & 255) != (want >> (8 * k2) & 255) && !(edge[k2] < kTie)) tie = 0;
+            if (tie) t->shaderTies[v]++; else t->shaderNotTies[v]++;
+          }
         }
         if (c->alphaTest) {
           t->keptOnlyGPU += hw == before_[i] && gl_[i] != before_[i];
@@ -559,12 +574,14 @@ static int analyse(const char *dir, int quiet) {
                                      "colour rounded, blended from 8 bits", "colour cut, blended from 8 bits" };
     unsigned v, match = 4;
     for (v = 0; v < 4 && match == 4; v++)
-      if (t.shaderPixels && t.shaderBeyond1[v] == 0 && t.shaderExact[v] * 100 >= t.shaderPixels * 99) match = v;
+      if (t.shaderPixels && t.shaderBeyond1[v] == 0 && t.shaderNotTies[v] == 0) match = v;
     if (!quiet) {
-      printf("shader models against the GPU's %lu linear pixels (within 1 everywhere and exact in at least 99 %% wanted):\n", t.shaderPixels);
+      printf("shader models against the GPU's %lu linear pixels (wanted: within 1 everywhere, 1 off only where the rounded value lies within"
+             " 1/1000 of a half):\n", t.shaderPixels);
       for (v = 0; v < 4; v++)
-        printf("  %-56s %lu exact (%.3f %%), %lu more than 1 off%s\n", names[v], t.shaderExact[v],
-               t.shaderPixels ? 100.0 * t.shaderExact[v] / t.shaderPixels : 0.0, t.shaderBeyond1[v], v == match ? "  MATCHES" : "");
+        printf("  %-56s %lu exact (%.3f %%), %lu 1 off at a tie, %lu 1 off elsewhere, %lu more than 1 off%s\n", names[v], t.shaderExact[v],
+               t.shaderPixels ? 100.0 * t.shaderExact[v] / t.shaderPixels : 0.0, t.shaderTies[v], t.shaderNotTies[v], t.shaderBeyond1[v],
+               v == match ? "  MATCHES" : "");
       printf("alpha-tested: %lu pixels left as the background by the GPU and not by GL, %lu the other way round (reported only)\n",
              t.keptOnlyGPU, t.keptOnlyGL);
       printf("nearest: %lu pixels, %lu wrong, %lu ambiguous (another texel within 1/65536)\n", t.nearestPixels, t.nearestWrong, t.nearestLeftOut);
@@ -850,7 +867,7 @@ static int shaderSelftest(const char *dir) {
   snprintf(command, sizeof command, "rm -rf %s && mkdir -p %s", dir, dir);
   if (system(command)) return 1;
   makeCases(1);
-  for (int round = 0; round < 5; round++) {
+  for (int round = 0; round < 7; round++) {
     int r;
     for (i = 0; i < N_CASES; i++) {                   /* remove the previous round's files */
       char path[512];
@@ -877,17 +894,28 @@ static int shaderSelftest(const char *dir) {
             if (round == 0 && c->mode != XENOS_2D_REPLACE && k % 7 == 0) gpu_[k] ^= 0x00010000u;   /* red one up or down */
             continue;
           }
-          gpu_[k] = shaderPixel(c, src_, x, y, before_[k], round == 1 ? 1u : 0u, round == 2 ? 8 / 64.0 : 0, 0);
+          gpu_[k] = shaderPixel(c, src_, x, y, before_[k], round == 1 ? 1u : 0u, round == 2 ? 8 / 64.0 : 0, 0, NULL);
           if (round == 0) notSame += gpu_[k] != mine_[k];
         }
       if (round == 3 && i == 5) gpu_[40] ^= 0x00020000u;            /* "1:1 at fractions linear": one pixel 2 off in red */
       if (round == 4 && i == 20) gpu_[40] ^= 0x00010000u;           /* "1:1 at fractions nearest": one pixel 1 off */
+      if ((round == 5 || round == 6) && i == 5) {                     /* "1:1 at fractions linear": one pixel 1 off at a tie (5) or not (6) */
+        uint32_t k;
+        for (k = 0; k < c->w * c->h; k++) {
+          double edge[4];
+          shaderPixel(c, src_, k % c->w, k / c->w, before_[k], 0, 0, 0, edge);
+          if (round == 5 ? edge[2] < kTie : edge[2] > 0.1) break;
+        }
+        if (k == c->w * c->h) { printf("FAIL shader self-test: no pixel for round %d\n", round); failures++; k = 0; }
+        if (round == 5) gpu_[k] += (gl_[k] >> 16 & 255) > (gpu_[k] >> 16 & 255) ? 0x00010000u : 0xFFFF0000u;   /* to the tie's other side */
+        else gpu_[k] += (gpu_[k] >> 16 & 255) == 255 ? 0xFFFF0000u : 0x00010000u;      /* red one up (or down at 255) */
+      }
       if (!writeCase(dir, i, c, src_, before_, gpu_, gl_, mine_)) return 1;
     }
     r = analyse(dir, 1);
     if ((round == 0 && (r != 0 || shaderMatch != 0)) || (round == 1 && (r != 0 || shaderMatch != 1)) ||
         (round == 2 && (!(r & 1) || bestShift[7][0] != 8 || bestShift[7][1] != 0)) || (round == 3 && !(r & 2)) ||
-        (round == 4 && !(r & 4))) {
+        (round == 4 && !(r & 4)) || (round == 5 && (r != 0 || shaderMatch != 0)) || (round == 6 && !(r & 2))) {
       failures++;
       printf("FAIL shader self-test round %d: %d, model %d, shift of case 7 %d %d\n", round, r, shaderMatch, bestShift[7][0], bestShift[7][1]);
     }
@@ -896,7 +924,8 @@ static int shaderSelftest(const char *dir) {
   snprintf(command, sizeof command, "rm -rf %s", dir);
   if (system(command)) printf("could not remove %s\n", dir);
   printf("c2b-filter shader selftest %s (a GPU computing as xenos_2d_filtered passes, one cutting the colour is found as such, one"
-         " sampling 8/64 texel further along s is caught and its shift found, one linear pixel 2 off caught; blended nearest pixels 1 off allowed, an unblended one 1 off caught)\n", failures ? "FAIL" : "PASS");
+         " sampling 8/64 texel further along s is caught and its shift found, one linear pixel 2 off caught; blended nearest pixels 1 off allowed, an unblended one 1 off caught; a linear pixel 1 off at a tie"
+         " allowed, one 1 off elsewhere caught)\n", failures ? "FAIL" : "PASS");
   return failures != 0;
 }
 
