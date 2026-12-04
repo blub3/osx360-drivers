@@ -47,7 +47,10 @@ build() {
   echo "== build $KEXT on the G5"
   rsync -a --delete --exclude .git --exclude 'build_*' --exclude 'gpu/lab' --exclude MacPPCKernelSDK \
     -e "ssh $S" "$HERE/" "g5:$BUILD_DIR/"
+  # Always from clean: the makefile (common/kext.mk) does not track headers, so a changed header left the other objects
+  # on its old layout (b08's first build, d122aa04, was such a mix; found 2026-12-04 by its missing hold line).
   timeout 900 ssh $S g5 "cd ~/$BUILD_DIR && ln -sfn ~/osx360-build/osx360-drivers/MacPPCKernelSDK MacPPCKernelSDK &&
+    rm -rf $KEXT/build_tiger $KEXT/build_kext_tiger &&
     make -C $KEXT OSX_VERSION=tiger DARLING_SHELL= AS=/usr/bin/as CC=\$HOME/osx360-build/bin/g5-cc \
       CXX=/usr/bin/powerpc-apple-darwin9-g++-4.2.1 LD=/usr/bin/ld_classic > /tmp/osx360-gpu-dev-build.log 2>&1 \
       || { tail -30 /tmp/osx360-gpu-dev-build.log; exit 1; }

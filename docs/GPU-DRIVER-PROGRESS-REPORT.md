@@ -2,9 +2,9 @@
 
 ## Waiting for the owner
 
-Kept current by the agent with every commit. Newest state: 2026-12-04 about 23:10. **b08 is staged for your next restart: the kernel's pointer byte-order check, which refused "stale" 7 times in b07-6d, now accepts D-01's 2 per channel and keeps the map it learnt, and it logs the first sample that does not match.** b07 stays loaded until then; WindowServer runs only with your go.
+Kept current by the agent with every commit. Newest state: 2026-12-04 about 23:45. **b09 is staged and needs one more restart from you. My b08 was a mixed build:** the G5's make rebuilt only the file I changed, so the rest of the kernel used the old layout of the class. b09 is the same source built clean. WindowServer runs only with your go.
 
-**Xbox now:** b07 loaded (your restart about 20:08), normal software desktop (GUI up, acceleration off), health PASS after b07-6d. The b07 sheet passed every step; b07-4c PASSED; the lazy runs b07-6 to b07-6d each fixed one more test or GLD fault. In b07-6d the display held (every taken update drawn by the GPU, direct check 0 pixels, scene accepted), and your view was "in the beginning slow and buggy but then it was fine". **b08 staged** in `/Library/OSX360Dev/xenos-b08` (not loaded). Your "buggy": the Dock at the start, drawn in odd proportions and very slowly (see below).
+**Xbox now:** the mixed b08 loaded on your restart (23:15) and idle (GPU running, heap empty, nothing attached); normal software desktop; health PASS after every step of its sheet. Every sheet step passed its own test, but the results do not count (mixed build). **b09 staged** in `/Library/OSX360Dev/xenos-b09` (not loaded). Nothing more runs on b08.
 
 **Done since you left:**
 
@@ -59,19 +59,20 @@ Kept current by the agent with every commit. Newest state: 2026-12-04 about 23:1
 - **Run b07-6d (your "Fine, run b07-6d"): the display held and the scene passed; FAILED two facts as judged.** Every one of 159 taken updates drawn by the GPU, the direct check 0 pixels, every scene step accepted, no latch, health PASS. Failed: (a) the analysis did not allow slow regions in lazy runs (now allowed as in the cached runs, the latch still not; decided alone, for the next runs); (b) XenosGPU refused "stale" 7 times, so lazy mode was mostly off and the CPU still drew most pictures. (b) needs a kernel change (its byte-order check wants 1,024 exact samples; probably blended pixels off by 1 trip it), so it waits for your next restart; I will build and host-test it first.
 - **Kernel build b08 staged for your next restart (host-tested here and on the G5, not loaded):** all 7 of b07-6d's "stale" refusals came with the pointer in the menu bar or the Dock, and every accepted request learnt the same byte order (0x0123). So the check now (a) still tries exact first, (b) else accepts the one byte order under which every sample is within 2 per channel (your D-01) and at least three quarters exact, (c) else accepts the order learnt earlier in this load if it fits the same way, and (d) logs the first sample that does not match (place, framebuffer and surface values), so the cause is seen, not guessed. The adoption of IOFramebuffer's pointer uses the same tolerance. 2,821 host checks (5 planted faults caught); build clean, no new import, no compiler helper. After the restart: b07's sheet with b08, then b07-6d again (b08-6) with your go.
 - **Your "buggy" (the Dock at the start, odd proportions, super slow) in the log:** the magnified Dock took 100 to 200 ms per frame (our CPU picture and the GPU path both, because the kernel refused "stale"; each Dock icon stretched with the linear filter costs the CPU about 63 ms), so about 5 to 10 frames a second, until the Dock became a slow region and WindowServer drew it itself. The odd proportions are probably the magnification lagging the pointer at that rate [guess]; no check looked at those frames, so in b08-6 I ask you to hover the Dock early and tell me whether the sizes follow the pointer.
+- **b08 was my mistake, b09 replaces it:** after your restart every b08 step passed its own test, but the kernel did not write its pointer-hold summary at the end. Cause: the kernel makefile does not notice changed headers, so my two new members in `XenosGPU.hpp` reached only the file I had edited; the other files kept the old layout. Proven by clean builds: b08's source gives `7cefb0a4…` (not the staged `d122aa04…`), while b07's source gives exactly the b07 you ran all evening (so b07 was sound). The kernel build now always starts clean. b09 = b08's source, built clean, staged; its sheet is b08's.
 - Found: a Finder crash at 11:45:58 (QuickDraw `EraseRect` while the GUI stop took WindowServer away during b03-3's way back). Not the GPU; health passed after it.
 
-**Run sheet for your next restart** (b08; one restart, about 45 minutes, of which about 10 need you):
+**Run sheet for your next restart** (b09; one restart, about 45 minutes, of which about 10 need you):
 
 | # | When | What you do | Time | What I run (by program) | What it decides |
 | --- | --- | --- | --- | --- | --- |
 | 1 | at once | Restart the Xbox, start XeLL and Tiger, log in as usual. Then hands off the mouse. | 3 min yours | — | — |
-| 2 | after login | Nothing (do not touch the mouse: the sweeps and the pointer test move it). | about 25 min | `BUILD=b08 G5OUT=osx360-build/tools-out/b07 tools/host/b01-run.sh load health dumps short seed paced vblank sweep drawn hold` (b08 is staged already) | whether b08 replaces b07: every step as b07's sheet passed it (b08 changes only the pointer's byte-order check). |
-| 3 | only with your go, you at the mouse | Use the desktop for five minutes as in b07-6d (menus, menu bar, Dock, windows). Tell me afterwards: slow at the start or not, and anything that looked wrong. | 15 min | b08-6: b07-6d's command with `../gpu-work/b08-6` | whether lazy mode now stays on (stale refused at most 1; b07-6d had 7) and what the first unlike samples are |
+| 2 | after login | Nothing (do not touch the mouse: the sweeps and the pointer test move it). | about 25 min | `BUILD=b09 G5OUT=osx360-build/tools-out/b07 tools/host/b01-run.sh load health dumps short seed paced vblank sweep drawn hold` (b09 is staged already) | whether b09 replaces b07: every step as b07's sheet passed it, the kernel's hold line included (b09 changes only the pointer's byte-order check). |
+| 3 | only with your go, you at the mouse | Use the desktop for five minutes as in b07-6d (menus, menu bar, Dock, windows). Tell me afterwards: slow at the start or not, and anything that looked wrong. | 15 min | b09-6: b07-6d's command with `../gpu-work/b09-6` | whether lazy mode now stays on (stale refused at most 1; b07-6d had 7) and what the first unlike samples are |
 | 4 | optional | `~/c07/XenosTestBench.app`, group "Compositor", Run all; look at the six pictures. | 3 min | nothing | C-07's validation by your look |
 | 5 | optional, at the end | Your call: E-05 (unload `XenosGPU` once). | 5 min | `b01-run.sh` E-05 step | the second-start stall's dump "at stop" |
 
-(b07's eye runs `vblank` and `paced` passed by your eye; b08 does not touch them, so they are not repeated.)
+(b07's eye runs `vblank` and `paced` passed by your eye; b09 does not touch them, so they are not repeated.)
 
 At the end I leave the normal software desktop (GUI up, acceleration off, health PASS).
 
