@@ -382,6 +382,32 @@ int main(void) {
     for (i = 0; i < sizeof textures / sizeof textures[0]; i++) expect(textureLines[i] == 1, "texture rejection logged", textureLines[i], i);
 #endif
     {
+      /* B-03's next form: the lazy direct and pointer-hold counts at each give-up of the surface, once per change (report() is
+         not reached when the GUI stop takes WindowServer away, as b03-6 showed for the cache's counts) */
+      const XenosDisplayCounts countsThen = display.counts;
+      const XenosPointerCounts pointerThen = stubPointerCounts;
+      const int lazyThen = display.directLazy;
+      int lazy3 = 0, lazy4 = 0, holds = 0, given = 0;
+      display.directLazy = 1;
+      display.counts.directGpuOnly = 40; display.counts.writeBacks = 3;
+      stubPointerCounts.holds = 5; stubPointerCounts.taken = 4;
+      directAttached = 1; expect(directHook(NULL, XD_DIRECT_DETACH, NULL, 0, &display.shape) == XD_GPU_OK, "a give-up", 0, 0);
+      directAttached = 1; (void)directHook(NULL, XD_DIRECT_DETACH, NULL, 0, &display.shape);       /* nothing changed: no lines */
+      display.counts.writeBacks = 4;
+      directAttached = 1; (void)directHook(NULL, XD_DIRECT_DETACH, NULL, 0, &display.shape);
+      f = fopen(logPath, "r");
+      while (f && fgets(line, sizeof line, f)) {
+        lazy3 += !strcmp(line, "display: lazy direct at a give-up: 40 updates without a CPU picture, stale refused 0, later 0; 0 surface reads (0 failed), 3 write-backs (0 failed)\n");
+        lazy4 += !strcmp(line, "display: lazy direct at a give-up: 40 updates without a CPU picture, stale refused 0, later 0; 0 surface reads (0 failed), 4 write-backs (0 failed)\n");
+        holds += !strncmp(line, "display: pointer holds (b07) at a give-up: 5 holds, 4 taken,", 60);
+        given += !strcmp(line, "display: direct: screen surface given up\n");
+      }
+      if (f) fclose(f);
+      expect(given == 3 && lazy3 == 1 && lazy4 == 1, "the lazy direct counts at each give-up, once per change", lazy3, lazy4);
+      expect(holds == 1, "the pointer holds at a give-up, once per change", holds, given);
+      display.counts = countsThen; stubPointerCounts = pointerThen; display.directLazy = lazyThen; directAttached = 0;
+    }
+    {
       /* direct composition has 16 MiB (b07: b06-4's direct log was cut at 2 MiB); check mode keeps 2 MiB */
       const int mode = display.mode;
       display.mode = XD_DIRECT;

@@ -246,6 +246,29 @@ static void cacheReport(int when) {
       when == 1 ? " at the end" : when == 2 ? " at a give-up" : "", (unsigned)k->hits, (unsigned)k->misses, (unsigned)k->refused, (unsigned)k->evictions,
       (unsigned)k->bandsWritten, (unsigned)k->bandsKept, k->bytesWritten / 1048576.0, k->bytesKept / 1048576.0);
 }
+/* B-03's next form: the pointer holds (b07) and the lazy direct counts, at the end (when = 1) and at a give-up of the screen
+   surface when they changed since the last line (when = 2; for the same reason as the cache's). g3-log.py reads the last. */
+static void pointerReport(int when) {
+  static uint32_t lastSeen = 0xffffffffu;
+  const XenosPointerCounts *p = xenos_gpu_exec_pointer_counts();
+  if (!p->holds && !p->refused) return;
+  if (when == 2 && p->holds + p->refused == lastSeen) return;
+  lastSeen = p->holds + p->refused;
+  SAY("display: pointer holds (b07)%s: %u holds, %u taken, %u drawn again, %u at its next move, %u still hidden, %u odd, %u raced; "
+      "%u refused (%u busy, last 0x%08x)%s\n", when == 2 ? " at a give-up" : "", (unsigned)p->holds, (unsigned)p->taken, (unsigned)p->drawn,
+      (unsigned)p->nextMove, (unsigned)p->stillHidden, (unsigned)p->odd, (unsigned)p->raced, (unsigned)p->refused, (unsigned)p->busy,
+      (unsigned)p->lastRefusal, p->off ? ", no longer asked" : "");
+}
+static void lazyReport(int when) {
+  static uint32_t lastSeen = 0xffffffffu;
+  const XenosDisplayCounts *c = &display.counts;
+  const uint32_t seen = c->directGpuOnly + c->staleRefused + c->staleLater + c->surfaceReads + c->writeBacks + c->writeBackFailures;
+  if (!display.directLazy || (when == 2 && seen == lastSeen)) return;
+  lastSeen = seen;
+  SAY("display: lazy direct%s: %u updates without a CPU picture, stale refused %u, later %u; %u surface reads (%u failed), %u write-backs (%u failed)\n",
+      when == 2 ? " at a give-up" : "", (unsigned)c->directGpuOnly, (unsigned)c->staleRefused, (unsigned)c->staleLater,
+      (unsigned)c->surfaceReads, (unsigned)c->surfaceReadFailures, (unsigned)c->writeBacks, (unsigned)c->writeBackFailures);
+}
 static void pacedReport(void) {
   const XenosPaceReport *p = &xenos_gpu_exec_pace;
   uint32_t rows, budgetUS;
@@ -282,6 +305,8 @@ static int directHook(void *c, int operation, const XenosDisplayLayer *layers, u
     directAttached = 0;
     SAY("display: direct: screen surface given up\n");
     cacheReport(2);
+    lazyReport(2);
+    pointerReport(2);
     return XD_GPU_OK;
   }
   if (screen == NULL) return XD_GPU_REFUSED;
@@ -852,18 +877,8 @@ static void report(void) {
   if (display.mode == XD_DIRECT)
     SAY("display: direct: %u updates drawn by the GPU, %u CPU pictures uploaded, screen surface given up %u times\n", (unsigned)c->direct,
         (unsigned)c->directUploads, (unsigned)c->directDetaches);
-  {
-    const XenosPointerCounts *p = xenos_gpu_exec_pointer_counts();
-    if (p->holds || p->refused)
-      SAY("display: pointer holds (b07): %u holds, %u taken, %u drawn again, %u at its next move, %u still hidden, %u odd, %u raced; "
-          "%u refused (%u busy, last 0x%08x)%s\n", (unsigned)p->holds, (unsigned)p->taken, (unsigned)p->drawn, (unsigned)p->nextMove,
-          (unsigned)p->stillHidden, (unsigned)p->odd, (unsigned)p->raced, (unsigned)p->refused, (unsigned)p->busy,
-          (unsigned)p->lastRefusal, p->off ? ", no longer asked" : "");
-  }
-  if (display.directLazy)
-    SAY("display: lazy direct: %u updates without a CPU picture, stale refused %u, later %u; %u surface reads (%u failed), %u write-backs (%u failed)\n",
-        (unsigned)c->directGpuOnly, (unsigned)c->staleRefused, (unsigned)c->staleLater, (unsigned)c->surfaceReads,
-        (unsigned)c->surfaceReadFailures, (unsigned)c->writeBacks, (unsigned)c->writeBackFailures);
+  pointerReport(1);
+  lazyReport(1);
   SAY("display: lazy CPU path: %u drawings left to the GPU, %u catch-ups, %u updates shown by the GPU alone\n", (unsigned)display.counts.cpuDeferred,
       (unsigned)display.counts.cpuCatchUps, (unsigned)display.counts.gpuOnly);
   if (xenos_display_picture_layers)

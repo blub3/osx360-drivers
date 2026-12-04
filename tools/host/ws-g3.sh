@@ -97,7 +97,9 @@ elif [ $G3D = 1 ]; then
   [ -n "$SMALL_SCENE" ] && [ "$LIMITS_BASE" = "$g3d_mode 2147483647 $g3d_cap 1" ] || {
     echo "--g3d needs --small-scene and '$g3d_mode 2147483647 $g3d_cap 1'"; exit 2;
   }
-  if [ -n "$DIRECT_CAP" ]; then comparison_option=(--g3d-direct "$DIRECT_CAP" "$OUT/scene-steps.log" "$OUT/scene")
+  if [ -n "$DIRECT_CAP" ] && [[ " $PACED " == *" lazy "* ]]; then
+    comparison_option=(--g3d-direct-lazy "$DIRECT_CAP" "$OUT/scene-steps.log" "$OUT/scene")   # B-03's next form (b07)
+  elif [ -n "$DIRECT_CAP" ]; then comparison_option=(--g3d-direct "$DIRECT_CAP" "$OUT/scene-steps.log" "$OUT/scene")
   elif [ -n "$LAZY_CAP" ] && [ $CACHED = 1 ]; then comparison_option=(--g3d-cached "$LAZY_CAP" "$OUT/scene-steps.log" "$OUT/scene")
   elif [ -n "$LAZY_CAP" ]; then comparison_option=(--g3d-lazy "$LAZY_CAP" "$OUT/scene-steps.log" "$OUT/scene")
   else comparison_option=(--g3d "$OUT/scene-steps.log" "$OUT/scene"); fi

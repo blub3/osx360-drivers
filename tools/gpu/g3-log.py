@@ -2,7 +2,7 @@
 """What WindowServer's GLD for GPU alone did in one run of ws-g3.sh (GPU plan step 4.3, g3a to g3d).
 
   g3-log.py [--require-comparison|--g3c|--g3d SCENE_STEPS SCENE_DIR|--g3d-lazy CAP SCENE_STEPS SCENE_DIR|--g3d-cached CAP SCENE_STEPS SCENE_DIR|
-             --g3d-direct CAP SCENE_STEPS SCENE_DIR] MODE GLD_LOG... DISPLAY_LOG
+             --g3d-direct CAP SCENE_STEPS SCENE_DIR|--g3d-direct-lazy CAP SCENE_STEPS SCENE_DIR] MODE GLD_LOG... DISPLAY_LOG
   g3-log.py --selftest
 Facts, one line each, "<- not as MODE must leave it" where one fails; exit 0 if all hold:
   the GLD log is WindowServer's; CoreGraphics' format request answered (a format that fits, result 0) and 32 MB reported;
@@ -23,6 +23,13 @@ Facts, one line each, "<- not as MODE must leave it" where one fails; exit 0 if 
   (uploaded), and the direct checks (the whole surface read back against the framebuffer): at least one, none that failed to
   read back, and in each the pixels differing by more than 2 (D-01: faded within 2) either none or inside one 64 x 64 box
   (the pointer, which only the framebuffer has before B-02).
+  --g3d-direct-lazy CAP (B-03's next form, limits word "lazy"; b07 loaded): as --g3d-direct, and: lazy switched on (and not
+  "no lazy CPU path"); a direct check asked while the framebuffer is stale compares the next GPU-drawn update's CPU picture
+  with the surface inside its rectangles, with XenosGPU's pointer lifted out first, so no pixel may differ by more than 2 at
+  all and none may fail to read (at least one direct check of either kind); every write-back at a give-up held the pointer
+  (b07); the lazy direct counts (the last line, at a give-up or at the end): at least one update without a CPU picture, the
+  kernel never refused "stale", no surface read and no write-back failed; the pointer holds' counts: there, 0 odd, still asked.
+  A display log cut at its limit fails on its own fact, and the counts compare only what is in it.
 """
 import os, re, sys
 from pathlib import Path
@@ -57,6 +64,13 @@ SHAPE = r'^display: attach .*?: ([^;]+); shape \d+: \((-?\d+), (-?\d+)\) (\d+) x
 SLOW = 'the CPU path was too slow before'
 SLOW_REGION = 'a region the CPU path was too slow for before'
 REGION = r'^display: update (\d+): CPU work (\d+\.\d+) ms, over \d+ ms: its region \((-?\d+), (-?\d+)\) (\d+) x (\d+) left to WindowServer \(slow region (\d+) of (\d+)\)$'
+STALE_CHECK = r"^display: direct check \(stale framebuffer: the update's CPU picture against the surface\): (read failed; )?(\d+) pixels differ, (\d+) by more than 2, worst (\d+)$"
+STALE_ASKED = r'^display: direct check: the framebuffer is stale; the next update drawn by the GPU is checked against its CPU picture$'
+WRITE_BACK = r'^display: direct: framebuffer written back from the surface \((pointer held|pointer not held); pointer box \((-?\d+), (-?\d+)\) (\d+) x (\d+) left alone\)$'
+LAZY_ON = r"^display: lazy \(B-03's next form, b06\): no CPU picture for GPU-drawn updates once XenosGPU agrees; pointer drawn by XenosGPU$"
+LAZY_OFF = r'^display: lazy asked, but this build has no lazy CPU path: off$'
+LAZY_COUNTS = r'^display: lazy direct(?: at a give-up)?: (\d+) updates without a CPU picture, stale refused (\d+), later (\d+); (\d+) surface reads \((\d+) failed\), (\d+) write-backs \((\d+) failed\)$'
+HOLDS = r'^display: pointer holds \(b07\)(?: at a give-up)?: (\d+) holds, (\d+) taken, (\d+) drawn again, (\d+) at its next move, (\d+) still hidden, (\d+) odd, (\d+) raced; (\d+) refused \((\d+) busy, last 0x([0-9a-f]{8})\)(, no longer asked)?$'
 LATCH = r'^display: update (\d+): CPU work (\d+\.\d+) ms, over \d+ ms: no more updates taken \(slow-CPU latch\)$'
 
 
@@ -80,7 +94,8 @@ def latched_at(display_text):
     return (int(m.group(1)), float(m.group(2)), m.start()) if m else None
 
 
-def facts(mode, gld_texts, display_text, require_comparison=False, g3c=False, g3d=False, lazy_cap=None, cached=False, direct_cap=None):
+def facts(mode, gld_texts, display_text, require_comparison=False, g3c=False, g3d=False, lazy_cap=None, cached=False, direct_cap=None,
+          direct_lazy=False):
     cap = lazy_cap if lazy_cap is not None else direct_cap if direct_cap is not None else G3D_PIXELS
     if lazy_cap is not None or direct_cap is not None: g3d = True
     direct = direct_cap is not None
@@ -215,9 +230,32 @@ def facts(mode, gld_texts, display_text, require_comparison=False, g3c=False, g3
             unread = len(re.findall(r'^display: direct check: read back failed', display_text, re.M))
             missed = len(re.findall(r'^display: direct check: not possible', display_text, re.M))
             bad = [c for c in checks if c[1] and (c[5] > POINTER_BOX or c[6] > POINTER_BOX)]
+            stale = [(bool(f), int(n), int(o), int(w)) for f, n, o, w in re.findall(STALE_CHECK, display_text, re.M)]
             fact('direct checks: %d read back (%d not possible while detached, %d failed); pixels differing: %s; by more than 2: %s; worst %d'
                  % (len(checks), missed, unread, [c[0] for c in checks], [c[1] for c in checks], max((c[2] for c in checks), default=0)),
-                 checks and not unread)
+                 (checks or (direct_lazy and stale)) and not unread)
+            if direct_lazy:
+                asked = len(re.findall(STALE_ASKED, display_text, re.M))
+                fact('lazy direct switched on: %s' % ('yes' if re.search(LAZY_ON, display_text, re.M) else 'no') +
+                     (', but "no lazy CPU path"' if re.search(LAZY_OFF, display_text, re.M) else ''),
+                     re.search(LAZY_ON, display_text, re.M) and not re.search(LAZY_OFF, display_text, re.M))
+                fact('stale checks (CPU picture against the surface, pointer lifted): %d asked, %d done, %d failed to read; pixels differing: %s; '
+                     'by more than 2: %s; worst %d' % (asked, len(stale), sum(c[0] for c in stale), [c[1] for c in stale], [c[2] for c in stale],
+                                                       max((c[3] for c in stale), default=0)),
+                     not any(c[0] or c[2] for c in stale) and (asked == 0 or stale))
+                backs = re.findall(WRITE_BACK, display_text, re.M)
+                fact('write-backs at a give-up: %d, the pointer held in %d' % (len(backs), sum(b[0] == 'pointer held' for b in backs)),
+                     all(b[0] == 'pointer held' for b in backs))
+                counts = re.findall(LAZY_COUNTS, display_text, re.M)
+                last = tuple(map(int, counts[-1])) if counts else None
+                fact('lazy direct counts: %s' % ('%d updates without a CPU picture, stale refused %d, later %d; %d surface reads (%d failed), '
+                                                 '%d write-backs (%d failed)' % last if last else 'no such line'),
+                     last and last[0] > 0 and last[1] == 0 and last[4] == 0 and last[6] == 0)
+                holds = re.findall(HOLDS, display_text, re.M)
+                h = holds[-1] if holds else None
+                fact('pointer holds (b07): %s' % ('%s holds, %s taken, %s drawn again, %s at its next move, %s still hidden, %s odd, %s raced; '
+                                                  '%s refused (%s busy, last 0x%s)%s' % h if h else 'no such line'),
+                     h and h[5] == '0' and not h[10])
             fact('direct checks: differences over 2 only inside a %d x %d box (the pointer): %s' % (POINTER_BOX, POINTER_BOX,
                  ', '.join('(%d, %d) %d x %d' % c[3:] for c in checks if c[1]) or 'none'), not bad)
             fact('no comparison lines in direct mode', not comparisons)
@@ -278,6 +316,8 @@ def main(argv):
     lazy_cap = None
     cached = argv[:1] == ['--g3d-cached']
     direct_cap = None
+    direct_lazy = argv[:1] == ['--g3d-direct-lazy']
+    if direct_lazy: argv = ['--g3d-direct'] + argv[1:]
     if argv[:1] == ['--g3d-direct']:
         if len(argv) < 7 or not argv[1].isdigit():
             print(__doc__); return 2
@@ -310,7 +350,7 @@ def main(argv):
     gld = [open(p).read() for p in argv[1:-1]]
     display = open(argv[-1]).read() if os.path.exists(argv[-1]) else ''
     f = facts(argv[0], gld, display, require_comparison=require_comparison, g3c=g3c, g3d=g3d, lazy_cap=lazy_cap, cached=cached,
-              direct_cap=direct_cap)
+              direct_cap=direct_cap, direct_lazy=direct_lazy)
     if g3d:
         raw_log = Path(argv[-1]).read_bytes()
         content = []
@@ -482,6 +522,40 @@ def selftest():
     ]
     for name, gld, display, want in direct_cases:
         cases.append(('B-03 direct, ' + name, 'direct', gld, display, want, False, False, True, None, False, 4400))
+    # B-03's next form (lazy): a stale check, a write-back holding the pointer, the counts at a give-up and at the end
+    lazy_direct = (direct.replace('display: direct: screen surface attached\n', 'display: direct: screen surface attached\n'
+                                  "display: lazy (B-03's next form, b06): no CPU picture for GPU-drawn updates once XenosGPU agrees; pointer drawn by XenosGPU\n", 1)
+                   + 'display: direct check: the framebuffer is stale; the next update drawn by the GPU is checked against its CPU picture\n'
+                   + "display: direct check (stale framebuffer: the update's CPU picture against the surface): 3 pixels differ, 0 by more than 2, worst 1\n"
+                   + 'display: direct: framebuffer written back from the surface (pointer held; pointer box (0, 0) 0 x 0 left alone)\n'
+                   + 'display: direct: screen surface given up\n'
+                   + 'display: lazy direct at a give-up: 20 updates without a CPU picture, stale refused 0, later 0; 2 surface reads (0 failed), 1 write-backs (0 failed)\n'
+                   + 'display: pointer holds (b07) at a give-up: 9 holds, 7 taken, 6 drawn again, 1 at its next move, 0 still hidden, 0 odd, 0 raced; 0 refused (0 busy, last 0x00000000)\n')
+    lazy_direct_cases = [
+        ('as it must be', lazy_direct, True),
+        ('no direct check of the plain kind', re.sub(r'^display: direct check: \d+ pixels.*\n', '', lazy_direct, flags=re.M), True),
+        ('lazy not switched on', lazy_direct.replace("display: lazy (B-03's next form", "display: lazy (B-03's other form"), False),
+        ('no lazy CPU path', lazy_direct + 'display: lazy asked, but this build has no lazy CPU path: off\n', False),
+        ('a stale check over 2', lazy_direct.replace('0 by more than 2, worst 1', '4 by more than 2, worst 9'), False),
+        ('a stale check failed to read', lazy_direct.replace('surface): 3 pixels', 'surface): read failed; 0 pixels'), False),
+        ('a stale check asked, none done', re.sub(r'^display: direct check \(stale.*\n', '', lazy_direct, flags=re.M), False),
+        ('a write-back without the pointer held', lazy_direct.replace('(pointer held;', '(pointer not held;'), False),
+        ('no lazy counts', re.sub(r'^display: lazy direct at.*\n', '', lazy_direct, flags=re.M), False),
+        ('no update without a CPU picture', lazy_direct.replace('20 updates without', '0 updates without'), False),
+        ('stale refused', lazy_direct.replace('stale refused 0', 'stale refused 1'), False),
+        ('a surface read failed', lazy_direct.replace('(0 failed), 1 write', '(1 failed), 1 write'), False),
+        ('a write-back failed', lazy_direct.replace('write-backs (0 failed)', 'write-backs (1 failed)'), False),
+        ('later counts at the end win', lazy_direct + 'display: lazy direct: 30 updates without a CPU picture, stale refused 0, later 0; 2 surface reads (1 failed), 1 write-backs (0 failed)\n', False),
+        ('no pointer holds line', re.sub(r'^display: pointer holds.*\n', '', lazy_direct, flags=re.M), False),
+        ('a hold odd', lazy_direct.replace('0 odd', '1 odd'), False),
+        ('holds no longer asked', lazy_direct.replace('last 0x00000000)', 'last 0x00000000), no longer asked'), False),
+        ('the plain direct pointer box still applies', lazy_direct + pointer.replace('20 x 20', '400 x 20'), False),
+    ]
+    for name, display, want in lazy_direct_cases:
+        cases.append(('B-03 lazy direct, ' + name, 'direct', desktop_gld, display, want, False, False, True, None, False, 4400, True))
+    # the plain direct mode is not judged on lazy lines (they are not asked for there)
+    cases.append(('B-03 direct, lazy lines ignored', 'direct', desktop_gld, lazy_direct.replace('(pointer held;', '(pointer not held;'), True,
+                  False, False, True, None, False, 4400))
     failures = 0
     # the command line itself (b03-1 printed the usage instead of judging: --g3d-direct did not set g3d in main)
     import tempfile, io, contextlib
@@ -493,6 +567,7 @@ def selftest():
         (folder / 'gld.log').write_text(desktop_gld)
         (folder / 'display.log').write_text(direct)
         for argv in (['--g3d-direct', '4400', str(folder / 'steps.log'), str(folder / 'scene'), 'direct'],
+                     ['--g3d-direct-lazy', '4400', str(folder / 'steps.log'), str(folder / 'scene'), 'direct'],
                      ['--g3d-lazy', '16000', str(folder / 'steps.log'), str(folder / 'scene'), 'show']):
             out = io.StringIO()
             with contextlib.redirect_stdout(out):
