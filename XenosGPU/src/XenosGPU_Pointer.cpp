@@ -1,6 +1,6 @@
 //
 // XenosGPU_Pointer.cpp
-// Roadmap B-02, first form (build b03, 2026-12-04): the mouse pointer while the screen surface (B-01) is attached.
+// Roadmap B-02, first form (build b03, 2026-12-04; b04: shared memory version 3 accepted): the mouse pointer while the screen surface (B-01) is attached.
 //
 // Tiger's pointer is IOFramebuffer's software cursor, drawn into the linear framebuffer (E-01 (a)); the display's cursor
 // block keeps no value (E-01 (c)). In B-03's form the linear framebuffer always holds the whole desktop with the pointer, so
@@ -25,7 +25,10 @@ static const StdFBShmem_t *sharedCursor(IOService *framebuffer) {
 bool XenosGPU::pointerMemoryPlausible(const void *memory) const {
   const StdFBShmem_t *shmem = (const StdFBShmem_t *)memory;
   return shmem != NULL && ((uintptr_t)shmem & 3) == 0 &&
-         (shmem->version & kIOFBShmemVersionMask) == kIOFBCurrentShmemVersion &&   // the layout this file was built against
+         // The 10.4u SDK's header says version 2; Tiger 10.4.11's IOGraphics writes 3 (read with tools/gpu/cursor-shmem on
+         // the b03 boot, 2026-12-04, where the fields this file reads sat at the header's offsets). b03 accepted 2 only and
+         // switched the watch off on every attach.
+         ((shmem->version & kIOFBShmemVersionMask) == kIOFBCurrentShmemVersion || (shmem->version & kIOFBShmemVersionMask) == 3) &&
          shmem->screenBounds.minx == 0 && shmem->screenBounds.miny == 0 &&
          shmem->screenBounds.maxx == (SInt32)_width && shmem->screenBounds.maxy == (SInt32)_height &&
          shmem->structSize >= (int)offsetof(StdFBShmem_t, hardwareCursorCapable) && shmem->structSize <= 1 << 20;

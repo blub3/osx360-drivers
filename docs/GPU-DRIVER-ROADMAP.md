@@ -275,7 +275,7 @@ flowchart LR
 
 #### B-02 Cursor in composite mode
 
-- **Status:** IN PROGRESS (first form built as b03, 2026-12-04: while the screen surface is shown, `XenosGPU` re-presents Tiger's framebuffer, which holds the software pointer, when IOFramebuffer's shared cursor memory says the pointer changed; staged, waits for a restart. E-01 closed the hardware cursor block. The drawn pointer through the framebuffer hooks stays the second form, for when the CPU stops drawing every update). **Complexity:** M. **Risk:** medium. **Cost:** R4 (framebuffer kext is in the mkext).
+- **Status:** IN PROGRESS (first form built as b03, 2026-12-04: while the screen surface is shown, `XenosGPU` re-presents Tiger's framebuffer, which holds the software pointer, when IOFramebuffer's shared cursor memory says the pointer changed; b03 on hardware switched the watch off (Tiger writes shared memory version 3, the header says 2); fixed in b04, staged, waits for a restart. E-01 closed the hardware cursor block. The drawn pointer through the framebuffer hooks stays the second form, for when the CPU stops drawing every update). **Complexity:** M. **Risk:** medium. **Cost:** R4 (framebuffer kext is in the mkext).
 - **Description:** The cursor is visible and follows the mouse in composite mode, and behaves exactly as today in software mode.
 - **Reason:** Audit 5 "missing".
 - **Prerequisites:** E-01, B-01, B-07.

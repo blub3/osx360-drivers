@@ -95,6 +95,8 @@ $cc -I "$1/libxenos" -I "$1/XenosGPU/src" -I "$src/src" -framework IOKit -framew
   -o "$out/screen-compare" "$1/tools/gpu/screen-compare.c" "$dis/xenos_gpu_exec.o" "$dis/xenos_tile_read.o" "$dis/xenos_compose.o" \
   "$check"/xenos_2d.o "$check"/xenos_2d_probe.o "$check"/xenos_cmd.o "$check"/xenos_state.o "$check"/xenos_shader.o \
   "$check"/xenos_vertex_tests.o "$check"/xenos_edram.o "$check"/xenos_client.o "$check"/XenosCommandCheck.o
+# B-02's diagnosis: IOFramebuffer's shared cursor memory, read-only from user space (run on the Xbox).
+$cc -framework IOKit -o "$out/cursor-shmem" "$1/tools/gpu/cursor-shmem.c"
 gcc $sdk -bundle -Wl,-exported_symbols_list,"$src/exports.txt" -framework IOKit -framework CoreFoundation -o "$out/GLDriverXenosDisplay" "$out/stubs.o" "$out/alog.o" "$dis"/*.o "$check"/xenos_2d.o "$check"/xenos_2d_probe.o "$check"/xenos_cmd.o "$check"/xenos_state.o "$check"/xenos_shader.o "$check"/xenos_vertex_tests.o "$check"/xenos_edram.o "$check"/xenos_client.o "$check"/XenosCommandCheck.o
 gcc $sdk -std=gnu99 -Wall -Wextra -framework IOKit -framework ApplicationServices -o "$out/query-probe" "$1/tools/gpu/query-probe.c"
 gcc $sdk -std=gnu99 -Wall -Wextra -framework OpenGL -framework Carbon -framework ApplicationServices -framework IOKit -o "$out/screen-draw" "$1/tools/gpu/screen-draw.c"
