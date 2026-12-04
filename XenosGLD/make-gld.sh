@@ -73,6 +73,12 @@ $cc -I "$1/libxenos" -I "$1/XenosGPU/src" -I "$src/src" -framework IOKit -framew
   "$check"/xenos_cmd.o "$check"/xenos_state.o "$check"/xenos_shader.o "$check"/xenos_vertex_tests.o \
   "$check"/xenos_edram.o "$check"/xenos_client.o "$check"/XenosCommandCheck.o
 "$out/g4-compositor-scanout" --selftest
+# Roadmap E-03: the cost of a composed update on the direct path against check mode (run on the Xbox as root).
+$cc -I "$1/libxenos" -I "$1/XenosGPU/src" -I "$src/src" -framework IOKit -framework CoreFoundation -o "$out/frame-cost" \
+  "$1/tools/gpu/frame-cost.c" "$dis/xenos_gpu_exec.o" "$dis/xenos_tile_read.o" "$dis/xenos_compose.o" "$check"/xenos_2d.o "$check"/xenos_2d_probe.o \
+  "$check"/xenos_cmd.o "$check"/xenos_state.o "$check"/xenos_shader.o "$check"/xenos_vertex_tests.o \
+  "$check"/xenos_edram.o "$check"/xenos_client.o "$check"/XenosCommandCheck.o
+"$out/frame-cost" --selftest
 gcc $sdk -bundle -Wl,-exported_symbols_list,"$src/exports.txt" -framework IOKit -framework CoreFoundation -o "$out/GLDriverXenosDisplay" "$out/stubs.o" "$out/alog.o" "$dis"/*.o "$check"/xenos_2d.o "$check"/xenos_2d_probe.o "$check"/xenos_cmd.o "$check"/xenos_state.o "$check"/xenos_shader.o "$check"/xenos_vertex_tests.o "$check"/xenos_edram.o "$check"/xenos_client.o "$check"/XenosCommandCheck.o
 gcc $sdk -std=gnu99 -Wall -Wextra -framework IOKit -framework ApplicationServices -o "$out/query-probe" "$1/tools/gpu/query-probe.c"
 gcc $sdk -std=gnu99 -Wall -Wextra -framework OpenGL -framework Carbon -framework ApplicationServices -framework IOKit -o "$out/screen-draw" "$1/tools/gpu/screen-draw.c"
@@ -200,7 +206,7 @@ done
 echo "built $bundle and $hbundle"
 
 # Tiger on the Xbox has no AltiVec: none of its instructions in what goes there.
-for f in "$bundle/MacOS/$name" "$hbundle/MacOS/$hybrid" "$out/GLDriverXenosRefuse" "$out/gl-check" "$out/GLDriverXenosDraw" "$out/gl-draws" "$out/GLDriverXenosCheck" "$out/gl-compose" "$out/GLDriverXenosAttach" "$out/attach-probe" "$out/screen-write" "$out/GLDriverXenosDisplay" "$out/screen-draw" "$out/GLDriverXenos-ws" "$out/GLDriverXenos-pretend" "$out/pretend-program" "$out/GLDriverXenos-rect" "$out/rect-probe" "$out/GLDriverXenos-alone" "$out/cpu-probe" "$out/GLDriverXenos-alonews" "$out/GLDriverXenos-alonepretend" "$out/ws-scene" "$out/g4-readback" "$out/upload-speed" "$out/g4-compositor-scanout" "$out/GLDriverXenos-live-scanout" "$out/GLDriverXenos-live-pair" "$out/GLDriverXenos-live-repeat" "$out/g4e-arm"; do
+for f in "$bundle/MacOS/$name" "$hbundle/MacOS/$hybrid" "$out/GLDriverXenosRefuse" "$out/gl-check" "$out/GLDriverXenosDraw" "$out/gl-draws" "$out/GLDriverXenosCheck" "$out/gl-compose" "$out/GLDriverXenosAttach" "$out/attach-probe" "$out/screen-write" "$out/GLDriverXenosDisplay" "$out/screen-draw" "$out/GLDriverXenos-ws" "$out/GLDriverXenos-pretend" "$out/pretend-program" "$out/GLDriverXenos-rect" "$out/rect-probe" "$out/GLDriverXenos-alone" "$out/cpu-probe" "$out/GLDriverXenos-alonews" "$out/GLDriverXenos-alonepretend" "$out/ws-scene" "$out/g4-readback" "$out/upload-speed" "$out/frame-cost" "$out/g4-compositor-scanout" "$out/GLDriverXenos-live-scanout" "$out/GLDriverXenos-live-pair" "$out/GLDriverXenos-live-repeat" "$out/g4e-arm"; do
   otool -tV "$f" | grep -w -E 'stvewx|lvx|stvx|lvewx|lvsl|lvsr|mfvscr|mtvscr|vxor|vor|vand|vsplt[a-z]*|vperm|dst|dstst|dss' > "$out/altivec.txt" && { echo "AltiVec in $f"; exit 1; }
 done
 echo "no AltiVec"

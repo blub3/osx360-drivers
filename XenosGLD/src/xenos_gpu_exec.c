@@ -45,14 +45,21 @@ static int openOnce(void) {
   return state == 1;
 }
 
+static XenosBuffer screenBuf, standInBuf;     /* E-03 / B-03: the kept composite surface, and the present's stand-in */
+static Xenos2DSurface screenSurface, standInSurface;
+static int screenOpen, standInOpen;
+
 void xenos_gpu_exec_end(void) {
   if (state == 1) {
+    if (standInOpen) xenos_free(&client, &standInBuf);
+    if (screenOpen) xenos_free(&client, &screenBuf);
     if (readbackState == 1) xenos_free(&client, &readback);
     xenos_free(&client, &arena);
     xenos_close(&client);
   }
   readbackState = 0;
   scanoutLeased = 0;
+  screenOpen = standInOpen = 0;
   state = 2;
 }
 
@@ -329,5 +336,81 @@ int xenos_gpu_exec_live_draw(const XenosDisplayLayer *layer, uint32_t x, uint32_
 int xenos_gpu_exec_live_show(uint32_t fence) {
   if (!scanoutLeased || xenos_scanout_test(&client, kXenosGPUScanoutShow, fence) != KERN_SUCCESS) return 0;
   scanoutLeased = 0;  /* the kernel timer now owns restoration and release */
+  return 1;
+}
+
+/* E-03 and B-03 (roadmap): direct composition into a kept surface. The surface keeps what earlier updates drew; an update
+   draws only its own layers at its place (originX, originY), with no picture from before and no readback. */
+int xenos_gpu_exec_screen_open(uint32_t width, uint32_t height, int standIn) {
+  uint32_t bytes;
+  if (screenOpen) return XD_GPU_OK;
+  if (!openOnce()) return XD_GPU_REFUSED;
+  bytes = xenos_2d_surface_init(&screenSurface, 0, width, height);
+  if (bytes == 0 || xenos_alloc(&client, bytes, &screenBuf) != KERN_SUCCESS) return XD_GPU_REFUSED;
+  screenSurface.gpu = screenBuf.gpu;
+  screenOpen = 1;
+  if (standIn) {
+    if (xenos_alloc(&client, bytes, &standInBuf) != KERN_SUCCESS) return XD_GPU_REFUSED;
+    xenos_2d_surface_init(&standInSurface, standInBuf.gpu, width, height);
+    standInSurface.format = XENOS_2D_SCANOUT;
+    standInOpen = 1;
+  }
+  return XD_GPU_OK;
+}
+
+int xenos_gpu_exec_screen_compose(const XenosDisplayLayer *layers, uint32_t count, uint32_t originX, uint32_t originY,
+                                  uint32_t *fence) {
+  uint32_t i;
+  *fence = 0;
+  if (!screenOpen || !layers || count == 0 || count > XC_MAX_LAYERS) return XD_GPU_REFUSED;
+  for (i = 0; i < count; i++) {
+    const XenosComposeLayer *l = &layers[i].layer;
+    if (l->left >= l->right || l->top >= l->bottom || originX + l->right > screenSurface.width ||
+        originY + l->bottom > screenSurface.height || (l->kind == XC_COPY && !layers[i].texels)) return XD_GPU_REFUSED;
+  }
+  return drawLayers(layers, count, &screenSurface, kCommands + XENOS_2D_SCRATCH, originX, originY, fence);
+}
+
+/* The rectangle grown to whole blocks of 8 x 8 and clipped to the surface, as a present copies it (resolves are 8 x 8). */
+void xenos_gpu_exec_present_rect(uint32_t r[4], uint32_t width, uint32_t height) {
+  r[0] &= ~7u; r[1] &= ~7u;
+  r[2] = (r[2] + 7) & ~7u; r[3] = (r[3] + 7) & ~7u;
+  if (r[2] > width) r[2] = width;
+  if (r[3] > height) r[3] = height;
+}
+
+/* E-03: what the kernel's present will do, done by this client: copy the damaged rectangle (grown to 8 x 8 blocks) from the
+   composite surface into a second surface in the scanout's byte order. */
+int xenos_gpu_exec_screen_present_standin(const uint32_t rect[4], uint32_t *fence) {
+  Xenos2DOp op;
+  Xenos2DRect damage;
+  uint32_t r[4];
+  int result;
+  *fence = 0;
+  if (!screenOpen || !standInOpen) return XD_GPU_REFUSED;
+  memcpy(r, rect, sizeof r);
+  xenos_gpu_exec_present_rect(r, screenSurface.width, screenSurface.height);
+  if (r[0] >= r[2] || r[1] >= r[3]) return XD_GPU_REFUSED;
+  damage.left = r[0]; damage.top = r[1]; damage.right = r[2]; damage.bottom = r[3];
+  memset(&op, 0, sizeof op);
+  op.kind = XENOS_2D_COPY;
+  op.mode = XENOS_2D_REPLACE;
+  op.dst = standInSurface;
+  op.src = screenSurface;
+  op.rect = damage;
+  op.srcX = damage.left;
+  op.srcY = damage.top;
+  result = submitOp(&op, 0xfffffffdu, fence);
+  return result == XD_GPU_OK ? finish(fence) : result;
+}
+
+/* Checks only: reads a rectangle of the composite surface (or the stand-in) back through the uncached mapping. */
+int xenos_gpu_exec_screen_read(int standIn, uint32_t x, uint32_t y, uint32_t width, uint32_t height, uint32_t *out) {
+  const Xenos2DSurface *surface = standIn ? &standInSurface : &screenSurface;
+  const volatile uint32_t *cpu = standIn ? standInBuf.cpu : screenBuf.cpu;
+  uint32_t i, j;
+  if (!screenOpen || (standIn && !standInOpen) || x + width > surface->width || y + height > surface->height) return 0;
+  for (j = 0; j < height; j++)
+    for (i = 0; i < width; i++) out[j * width + i] = cpu[xenos_2d_word(surface, x + i, y + j)];
   return 1;
 }
