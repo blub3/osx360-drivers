@@ -2,7 +2,7 @@
 
 ## Waiting for the owner
 
-Kept current by the agent with every commit. Newest state: 2026-12-04 about 15:10. The owner is away; I work on alone (no restart, no one at the screen).
+Kept current by the agent with every commit. Newest state: 2026-12-04 about 15:25. The owner is away; I work on alone (no restart, no one at the screen).
 
 **Xbox now:** b04 loaded on the boot of about 11:12 and working; normal software desktop (GUI up, acceleration off). Health PASS at 12:48 after run b03-6 and at 13:25, 13:41 and 13:59 after runs g03r, g03p and g05r (programs only, no GPU). No stall, no hang on this boot. No more hardware runs are planned before your return: what is left needs b06 (a restart) or your eyes. **Staged for the restart: kernel build b06** (`/Library/OSX360Dev/xenos-b06`; b05 is inside it and its directory renamed `old-xenos-b05`).
 
@@ -29,6 +29,7 @@ Kept current by the agent with every commit. Newest state: 2026-12-04 about 15:1
 - **G-05 joined to G-03 (work-ahead, host only):** applications' textured drawings now go into the same GPU frames as the coloured ones (texture levels converted once per frame from GLEngine's memory, G-04's shaders switched in where needed); 339 textured random frames through the command check and the model match GL's rules within 1 per channel; 8 planted faults caught. A frame needing more than one 16 KiB submission is not taken (about 4 % of the test's textured frames).
 - **G-05 trilinear filtering (work-ahead, host only):** GL's blend of two mip levels is no longer refused: both levels go to the GPU and the generated shader blends them with the triangle's weight (exact while w is 1). Through the model within 1 of GL in all three tests; 13 planted faults caught. G-04's shader load now also sets the EDRAM mode again, as every shader load proven on the hardware does (found by reading).
 - **C-07, Compositor group: run c07-1 PASSED on the Xbox (15:04 to 15:07).** Six seeded bench tests (fill, blended fill, blended copy, faded copy, stretched copy, source formats), 1,000 seeds each, 0 failed; health PASS before and after. The three bench entries without a run function now say what they wait for (B-09, G-02). The app's pictures are for your look later; the app is built, not installed.
+- **G-03 perspective (work-ahead, host only):** coloured 3D drawings under a perspective projection are no longer refused. The GPU gets each vertex times w and divides itself, so colours are interpolated with perspective correction, as Tiger's renderer does (g03p). No new register value. Two guesses are written in the log (the division by the register's field names, and perspective-correct interpolators). Textured perspective is still refused.
 - Found: a Finder crash at 11:45:58 (QuickDraw `EraseRect` while the GUI stop took WindowServer away during b03-3's way back). Not the GPU; health passed after it.
 
 **Run sheet for your return** (one restart, one sitting; about 50 minutes, of which about 15 need you):

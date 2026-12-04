@@ -115,7 +115,7 @@ The tasks of `docs/GPU-DRIVER-ROADMAP.md`. Update a row exactly as the rows abov
 | C-08 Milestone 8: level 2 acceptance and merge | open | | | |
 | G-01 Interface spike: what an application context needs from the GLD | in progress: reading part done (run G1 PASS); decision proposed (interception first), the owner's to confirm | Claude | this commit | 33 slots, 14 called by gl-check, gl-cube and Flurry; table in `gpu-tiger-gl-stack.md` |
 | G-02 Application surfaces | open | | | |
-| G-03 Rasterization core | in progress (work-ahead; G-01's decision waits for the owner): reading part done (run g03r PASS); first form (coloured triangles, depth, blending, scissor, flat, offset) built, host-tested against the model, waits for hardware | Claude | this commit | `xenos_raster.[ch]`, `test-raster` |
+| G-03 Rasterization core | in progress (work-ahead; G-01's decision waits for the owner): reading part done (run g03r PASS); first form (coloured triangles, depth, blending, scissor, flat, offset) built, host-tested against the model, waits for hardware; perspective (w other than 1) for coloured drawings built the same way (guesses in the log) | Claude | this commit | `xenos_raster.[ch]`, `test-raster` |
 | G-04 Fragment pipeline as generated shaders | in progress (work-ahead): first form (five environment modes, RGBA and RGB) built, host-tested against the model, waits for G-03 and hardware | Claude | this commit | `xenos_fragment.[ch]`, `test-fragment` |
 | G-05 Textures | in progress (work-ahead): reading part done (run g05r); first form built and joined to G-03's frames, trilinear as two levels blended by the shader; host-tested against the model, waits for G-01's decision and hardware | Claude | this commit | test-texture 262,506, test-raster 869, test-fragment 14,781 checks PASS; levels chosen per triangle, no GPU mip chain |
 | G-06 Pixel paths | open | | | |
@@ -132,6 +132,27 @@ The tasks of `docs/GPU-DRIVER-ROADMAP.md`. Update a row exactly as the rows abov
 
 Newest first.
 
+- 2026-12-04, Claude. **G-03 perspective, coloured drawings (work-ahead: built, host-tested against the GPU model only, waits for G-01's decision and hardware; not "done").** g03p found that a vertex's +0x0c is 1/w and that Tiger's renderer interpolates colours with perspective correction. Until now xenos_raster refused every vertex with w other than 1 (XR_PERSPECTIVE). It now takes coloured drawings with any w, but only w > 0, since GLEngine has already clipped.
+  - **How:** the GPU gets (x_clip, y_clip, z, 1) times w and divides by w itself, then interpolates colours with perspective correction. The vertex shader already passes all four position components on (fetch format 32_32_32_32_FLOAT, swizzle xyzw), and every path already sets `PA_CL_VTE_CNTL` to 0x40F. **No new register value, no new register bits.**
+  - **Guess 1 (from the register's field names in Xenia, not seen on hardware):** with VTX_XY_FMT and VTX_Z_FMT 0 the GPU divides x, y and z by w, and VTX_W0_FMT 1 means "w is w, not 1/w". Every proven draw had w = 1, so the division was never visible. *If wrong:* the GLD divides itself and sends w = 1, which makes the colours affine (a refusal again); this is a change in one function (`putVertex`).
+  - **Guess 2:** the GPU's interpolators correct for perspective when w is given (D3D9's rule). *If wrong:* the GLD sends colour times 1/w plus 1/w as an extra interpolator, and the pixel shader divides. That is a new shader form, so it would wait for G-04's hardware run.
+  - **Guess 3 (a design choice against c3b's lesson):** the GPU's division is not exact, and it cuts positions down to 1/16 pixel (TRUNCATE, c3b). So a vertex with w other than 1 is placed 1/64 pixel right of and below its grid point: the quotient stays above the grid point and is cut down to it. This needs the division's error to stay below 1/64 pixel; at 1920 pixels that is about 8 × 10⁻⁶ relative. *If wrong* (the hardware rounds to nearest), 1/64 still rounds to the same point. Vertices with w exactly 1 are sent as before, with the same command words.
+  - **A textured drawing with w other than 1 stays refused (XR_PERSPECTIVE):** GL's mip level would change across the triangle, but G-05 chooses it once per triangle. The next step there would be the GPU's own level choice, checked against GL in the model.
+  - **The model (`gpu-model.h`):**
+    - A vertex with w other than 1 needs `PA_CL_VTE_CNTL` bits 8 to 10 = 0b100; otherwise the model fails. w must be above 0.
+    - x, y and z are divided in float, and the position is cut down to 1/16 (truncated). `exactPositions` is checked only for w = 1.
+    - Colours and texture coordinates use perspective-correct weights; depth keeps the screen-space weights (GL: window z is affine on the screen).
+    - Only when a vertex has w other than 1, so every other path computes exactly as before.
+  - **The reference (`test-raster.c`):**
+    - GL 2.0 3.5.1's perspective-correct colour, written from the spec.
+    - A channel within 10⁻⁴ of a rounding tie is not compared, because the GPU's 1/w and the GLD's differ in the last bits.
+    - Random coloured drawings get w from 1/2 to 20 at three of four vertices, with the rest exactly 1, in one drawing of three.
+  - **Tests:**
+    - test-raster PASS, 880 checks. 1,268 perspective drawings, 7,826,406 pixels; 5,641,642 of them would be wrong under affine interpolation, so the test can tell the two apart. 4,540 rounding ties were not compared.
+    - The hand cases: w = 2 taken, 1/w = 0 and negative refused, a textured one refused.
+    - test-fragment, test-texture, test-2d and test-bands: unchanged, PASS. ASan PASS.
+    - 9 of 9 planted faults caught: no nudge, a 1/16 nudge, w not sent, w sent as 1/w, z not multiplied, w dropped in the batch, the model affine, a textured one taken, 1/w = 0 taken.
+    - G5 (`make-gld.sh`, big-endian): exit 0, 27 PASS lines; test-raster gives the same numbers as the host (1,268 perspective drawings, 5,641,642 pixels that affine would get wrong).
 - 2026-12-04, Claude. **C-07 test bench groups, first part: the "Compositor" group and the waiting entries. c07-1 PASSED on the Xbox: each of the six tests over 1,000 seeds, 0 failed.** The app's pictures still wait for your look (the roadmap's validation). The owner's order for this sitting puts C-07 third. The Compositor group, which needs no other task, is built. The Screen, Speed and Endurance groups wait: Screen needs B-01's next forms, and Speed and Endurance need the benchmark history.
   - **libxenos (`xenos_2d_catalog.c`):** six seeded tests, one per 2D operation class the compositor uses: `fill2d`, `blendfill2d`, `blendcopy2d`, `fade2d`, `stretch2d` and `formats2d`. Each draws one random operation of its class from `xenos_2d_random_op` into the 32 × 32 bench target. It compares every pixel with the CPU reference, using D-01's tolerances: fills and the formats exact, blended 1, faded 2, filtered 8. It also checks that the source is unchanged.
     - The faded test switches `xenos_2d_allow_fade` on only for its own build and puts it back afterwards.

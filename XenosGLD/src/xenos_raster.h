@@ -18,8 +18,10 @@
  * rounding to the nearest (the software renderer's own grid is not known: edge pixels may differ).
  *
  * Perspective (run g03p): a vertex's +0x0c is 1/w, and Apple's renderer interpolates colours with perspective correction. A
- * vertex with +0x0c other than 1 is refused (XR_PERSPECTIVE) until the GPU path hands the GPU (x, y, z, 1) times w and the model
- * can check it.
+ * coloured drawing with +0x0c other than 1 is taken (2026-12-04, work-ahead): the GPU gets (x, y, z, 1) times w and divides
+ * itself, 1/64 pixel right of and below the grid point so that its cut to 1/16 lands on it. Guesses: the division by the
+ * register's names (PA_CL_VTE_CNTL 0x40F), and that the GPU's interpolators correct for perspective. A textured one is refused
+ * (XR_PERSPECTIVE): GL's level would change across the triangle.
  *
  * Textures (2026-12-04, G-05 joined, work-ahead as the rest): unit 0 with GL_TEXTURE_2D on, given by the caller as GLEngine's
  * container (xenos_texture.h); its environment by G-04's shaders (xenos_fragment.h). GL's level and filter are chosen per

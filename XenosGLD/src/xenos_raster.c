@@ -241,7 +241,9 @@ XenosRasterReason xenos_raster_draw(XenosRaster *r, uint32_t slot, const uint8_t
   }
   for (i = 0; i < count; i++) {
     xenos_raster_read_vertex(vertices[i], &v[i]);
-    if (v[i].w != 1.0f) return refuse(r, XR_PERSPECTIVE);     /* +0x0c is 1/w (g03p); w = 1 only, for now */
+    /* +0x0c is 1/w (g03p). w other than 1: coloured drawings only (perspective-correct colours, work-ahead); a textured one
+       would need GL's level per pixel, not per triangle (G-05 chooses it per triangle), so it stays refused. */
+    if (v[i].w != 1.0f && (textured || !(v[i].w > 1e-6f) || !(v[i].w < 1e6f))) return refuse(r, XR_PERSPECTIVE);
     if (textured && v[i].q != 1.0f) return refuseTexture(r, XT_PROJECTIVE);
   }
   for (t = 0; t < triangles; t++) {
@@ -278,7 +280,7 @@ XenosRasterReason xenos_raster_draw(XenosRaster *r, uint32_t slot, const uint8_t
       out->x = grid(in->x);
       out->y = grid((double)r->height - in->y);
       out->z = z < 0 ? 0.0f : z > 1 ? 1.0f : (float)z;
-      out->w = 1;
+      out->w = in->w;
       memcpy(out->color, (flat ? &v[provoking] : in)->color, sizeof out->color);
       out->s = in->s;
       out->t = in->t;
@@ -327,8 +329,14 @@ static uint32_t uvBytes(const XenosRaster *r) { return (r->vertices * XR_UV_BYTE
 uint32_t xenos_raster_vertex_bytes(const XenosRaster *r) { return positionBytes(r) + uvBytes(r) + kRectBytes; }
 uint32_t xenos_raster_texture_bytes(const XenosRaster *r) { return r->textureBytes; }
 
-static void putVertex(const XenosRasterMemory *m, uint32_t index, float p, float x, float y, float z, const float color[4]) {
-  const float values[8] = {(2 * x - p) / p, (p - 2 * y) / p, z, 1.0f, color[0], color[1], color[2], color[3]};
+/* rw: the vertex's 1/w. Other than 1, the GPU gets (x, y, z, 1) times w and divides by w itself (PA_CL_VTE_CNTL 0x40F, as every
+   path: VTX_XY_FMT and VTX_Z_FMT 0, W0 is w), and interpolates the colour with perspective correction [guess, not seen on
+   hardware]. Its division is not exact, and the hardware cuts positions down to 1/16 pixel, so such a vertex goes 1/64 pixel
+   right of and below its grid position: the quotient stays above the grid point and is cut down to it. */
+static void putVertex(const XenosRasterMemory *m, uint32_t index, float p, float x, float y, float z, float rw, const float color[4]) {
+  const double w = rw == 1.0f ? 1.0 : 1.0 / rw, nudge = rw == 1.0f ? 0 : 1.0 / 64;
+  const float values[8] = {(float)((2 * (x + nudge) - p) / p * w), (float)((p - 2 * (y + nudge)) / p * w), (float)(z * w), (float)w,
+                           color[0], color[1], color[2], color[3]};
   uint32_t i;
   for (i = 0; i < 8; i++) m->vertexCpu[index * 8 + i] = xenos_float(values[i]);
 }
@@ -374,9 +382,9 @@ uint32_t xenos_raster_build(const XenosRaster *r, const XenosRasterMemory *m, Xe
         xgs32(container + XGS_T_PICTURE + XGS_T_LEVEL_STEP * x->levelNumber) != x->level.picture) return 0;
     xenos_texture_convert(&x->level, x->base, pixels, (uint32_t *)(uintptr_t)(m->textureCpu + x->offset / 4), xenos_texture_pitch(x->level.width));
   }
-  for (i = 0; i < 6; i++) putVertex(m, i, p, xs[i] * r->width, ys[i] * r->height, r->clearDepth, clear);
+  for (i = 0; i < 6; i++) putVertex(m, i, p, xs[i] * r->width, ys[i] * r->height, r->clearDepth, 1.0f, clear);
   for (i = 0; i < r->vertices; i++) {
-    putVertex(m, 6 + i, p, r->vertex[i].x, r->vertex[i].y, r->vertex[i].z, r->vertex[i].color);
+    putVertex(m, 6 + i, p, r->vertex[i].x, r->vertex[i].y, r->vertex[i].z, r->vertex[i].w, r->vertex[i].color);
     m->vertexCpu[uvOffset / 4 + 2 * i] = xenos_float(r->vertex[i].s);
     m->vertexCpu[uvOffset / 4 + 2 * i + 1] = xenos_float(r->vertex[i].t);
   }

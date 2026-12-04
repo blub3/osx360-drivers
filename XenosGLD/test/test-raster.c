@@ -144,8 +144,8 @@ static void plainState(XenosGLDState *s, XenosGLDRaster *rs) {
 
 /* ---- The reference: GL's rules ---- */
 
-typedef struct { double x, y, z, s, t; float c[4]; } Corner;   /* picture coordinates from the top left */
-static unsigned gTexturedPixels, gTexelEdges;
+typedef struct { double x, y, z, s, t; float c[4]; double rw; } Corner;   /* picture coordinates from the top left; rw 1/w */
+static unsigned gTexturedPixels, gTexelEdges, gPerspectiveDrawings, gPerspectivePixels, gPerspectiveHalves, gPerspectiveAffine;
 static uint32_t *refColor;
 static float *refDepth;
 static uint8_t *refUnsure;                                 /* a depth decision too close to call: not compared */
@@ -245,6 +245,19 @@ static void refTriangle(uint32_t width, uint32_t height, const Corner c[3], cons
         src = texturedRef(use, X, Y, area, c, px, py, f, &edge);
         gTexturedPixels++;
         if (edge) { refUnsure[at] = 1; gTexelEdges++; }
+      } else if (c[0].rw != 1 || c[1].rw != 1 || c[2].rw != 1) {
+        /* GL 2.0 3.5.1: perspective-correct, the weights divided by each vertex's w (Tiger's renderer does it, g03p). */
+        const double sum = w[0] * c[0].rw + w[1] * c[1].rw + w[2] * c[2].rw;
+        int affineDiffers = 0;
+        for (int k = 0; k < 4; k++) {
+          const double v = (w[0] * c[0].rw * c[0].c[k] + w[1] * c[1].rw * c[1].c[k] + w[2] * c[2].rw * c[2].c[k]) / sum;
+          const double affine = w[0] * c[0].c[k] + w[1] * c[1].c[k] + w[2] * c[2].c[k];
+          if (fabs(v * 255.0 - floor(v * 255.0) - 0.5) < 1e-4) { refUnsure[at] = 1; gPerspectiveHalves++; }  /* a rounding tie */
+          if ((uint32_t)(v * 255.0 + 0.5) != (uint32_t)(affine * 255.0 + 0.5)) affineDiffers = 1;
+          src |= (uint32_t)(v * 255.0 + 0.5) << (k == 3 ? 24 : 16 - 8 * k);
+        }
+        gPerspectivePixels++;
+        gPerspectiveAffine += (unsigned)affineDiffers;
       } else {
         for (int k = 0; k < 4; k++) {
           const double v = w[0] * c[0].c[k] + w[1] * c[1].c[k] + w[2] * c[2].c[k];
@@ -294,6 +307,7 @@ static void refDraw(uint32_t width, uint32_t height, uint32_t slot, const In *v,
       const In *a = &v[list[t][k]];
       c[k].x = a->x; c[k].y = (double)height - a->y; c[k].z = a->z;
       c[k].s = a->s; c[k].t = a->t;                  /* the coordinates of each vertex, flat or smooth */
+      c[k].rw = a->w;
       memcpy(c[k].c, flat ? v[prov[t]].c : a->c, sizeof c[k].c);
     }
     o = offsetOf(&v[list[t][0]], &v[list[t][1]], &v[list[t][2]], rs);
@@ -433,6 +447,10 @@ static const char *frame(uint32_t width, uint32_t height, uint32_t seed) {
   for (uint32_t i = 0; i < count; i++) {
     Drawing *d = &drawings[i];
     randomDrawing(d, width, height, depthFrame);
+    if (!d->textured && rnd(3) == 0) {          /* perspective: w from 1/2 to 20 at most vertices, exactly 1 at some */
+      for (uint32_t k = 0; k < d->n; k++) if (rnd(4) != 0) d->v[k].w = (float)(50 + rnd(1951)) / 1000;
+      gPerspectiveDrawings++;
+    }
     if (offsetLeaves(d)) d->rs.offsetFill = 0;
     if (d->rs.offsetFill && d->s.depthTest) gOffsets++;
     for (uint32_t k = 0; k < d->n; k++) { vertexBytes(bytes[k], &d->v[k]); pointers[k] = bytes[k]; }
@@ -571,11 +589,17 @@ static void reasons(void) {
   CASE("empty is fine", (void)0, XR_SLOT_TRIANGLES, 0, XR_OK);
   CASE("offset out of range", (rs.offsetFill = 1, rs.offsetUnits = 16777216.0f), XR_SLOT_TRIANGLES, 3, XR_DEPTH_RANGE);
   CASE("bad depth function", (s.depthTest = 1, rs.depthFunc = 0x208), XR_SLOT_TRIANGLES, 3, XR_DEPTH_RANGE);
-  {                                                       /* perspective: a vertex with w other than 1 */
+  {                                     /* perspective: a coloured vertex with w other than 1 is taken; 1/w not above 0 is not */
     In q = v[1];
     q.w = 0.5f;
     vertexBytes(bytes[1], &q);
-    CASE("perspective", (void)0, XR_SLOT_TRIANGLES, 3, XR_PERSPECTIVE);
+    CASE("perspective", (void)0, XR_SLOT_TRIANGLES, 3, XR_OK);
+    q.w = 0;
+    vertexBytes(bytes[1], &q);
+    CASE("1/w of 0", (void)0, XR_SLOT_TRIANGLES, 3, XR_PERSPECTIVE);
+    q.w = -0.5f;
+    vertexBytes(bytes[1], &q);
+    CASE("negative w", (void)0, XR_SLOT_TRIANGLES, 3, XR_PERSPECTIVE);
     vertexBytes(bytes[1], &v[1]);
   }
   /* Frames: no clear first; a clear after a drawing; a scissored clear; depth used without a depth clear; clears combined. */
@@ -710,6 +734,14 @@ static void handTextures(void) {
   expect(gRaster.batches == 2 && gRaster.batch[0].texture != gRaster.batch[1].texture, "one batch per texture", gRaster.batches, 0);
   expect(gRaster.batches == 2 && !memcmp(&gRaster.batch[0].choice, &gRaster.batch[1].choice, sizeof gRaster.batch[0].choice),
          "the two batches alike but for their texture", gRaster.batches, 0);
+  {                                      /* a textured drawing with w other than 1: refused (GL's level changes across it) */
+    In q = v[2];
+    q.w = 0.5f;
+    vertexBytes(bytes[2], &q);
+    const XenosRasterReason c = xenos_raster_draw(&gRaster, XR_SLOT_TRIANGLES, p, 3, &s, &rs, &u[0]);
+    expect(c == XR_PERSPECTIVE, "a textured perspective drawing refused", (uint32_t)c, 0);
+    vertexBytes(bytes[2], &v[2]);
+  }
   gTexCount = 0;
 }
 
@@ -742,6 +774,11 @@ int main(void) {
          "not compared (depth too close) %u\n", gFrames, gTaken, gDepthFrames, gBands2, gTriangles, gOffsets, gPixels, gUnsure);
   expect(gOffsets >= 100, "enough offsets", gOffsets, 0);
   expect(gUnsure * 1000 < gPixels, "few pixels too close to call", gUnsure, gPixels);
+  printf("perspective: drawings %u, pixels %u, of them differing from affine interpolation %u, rounding ties not compared %u\n",
+         gPerspectiveDrawings, gPerspectivePixels, gPerspectiveAffine, gPerspectiveHalves);
+  expect(gPerspectiveDrawings >= 300, "enough perspective drawings", gPerspectiveDrawings, 0);
+  expect(gPerspectiveAffine * 20 >= gPerspectivePixels, "perspective that an affine GPU would get wrong", gPerspectiveAffine, gPerspectivePixels);
+  expect(gPerspectiveHalves * 1000 < gPerspectivePixels, "few perspective ties", gPerspectiveHalves, gPerspectivePixels);
   /* Frames with textures: their own seeds, so the frames above stay as they were. */
   {
     const unsigned untexturedFrames = gFrames, untexturedPixels = gPixels, untexturedUnsure = gUnsure;

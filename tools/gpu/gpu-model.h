@@ -73,12 +73,13 @@ static uint32_t *memoryWord(Model *m, uint32_t address, const char *what) {
   return &m->memory[(address - m->gpu) / 4];
 }
 
-typedef struct { double x, y, z, u, v; float color[4]; } Vertex;
+/* rw: 1/w of the vertex (G-03 perspective; 1 for every other path). */
+typedef struct { double x, y, z, u, v; float color[4]; double rw; } Vertex;
 
 /* Vertex pair 60: positions (12 bytes) or position and colour (32 bytes); pair 61: texture coordinates. */
 static Vertex vertexAt(Model *m, uint32_t stride, uint32_t index, int uvs) {
-  Vertex v = { 0, 0, 0, 0, 0, { 0, 0, 0, 0 } };
-  float p[8] = { 0 };
+  Vertex v = { 0, 0, 0, 0, 0, { 0, 0, 0, 0 }, 1 };
+  float p[8] = { 0, 0, 0, 1, 0, 0, 0, 0 };
   uint32_t values = stride == 12 ? 3 : 8, bytes = (m->fetch[121] >> 2 & 0xFFFFFF) * 4, base = m->fetch[120] & ~3U;
   if (index * stride + values * 4 > bytes) {
     fail(m, "vertex fetch outside its buffer");
@@ -101,8 +102,27 @@ static Vertex vertexAt(Model *m, uint32_t stride, uint32_t index, int uvs) {
       if (i == 0) v.u = asFloat(*w); else v.v = asFloat(*w);
     }
   }
+  if (p[3] != 1.0f) {
+    /* G-03 perspective (a guess from the register's names in Xenia, not seen on hardware): with PA_CL_VTE_CNTL's VTX_XY_FMT and
+       VTX_Z_FMT 0 the GPU divides x, y and z by w; VTX_W0_FMT 1 says w is w, not 1/w. Every path sets 0x40F; w was always 1. */
+    if ((m->regs[0x2206] & 0x700) != 0x400) { fail(m, "a vertex with w other than 1 without the division by w"); return v; }
+    if (!(p[3] > 0)) { fail(m, "a vertex with w not above 0"); return v; }
+    v.rw = 1.0 / p[3];
+    p[0] = (float)(p[0] / p[3]);                 /* the division in float, as a GPU would do it [guess: its precision] */
+    p[1] = (float)(p[1] / p[3]);
+    p[2] = (float)(p[2] / p[3]);
+  }
   v.x = (double)asFloat(m->regs[0x2110]) + (double)asFloat(m->regs[0x210f]) * p[0];
   v.y = (double)asFloat(m->regs[0x2112]) + (double)asFloat(m->regs[0x2111]) * p[1];
+  if (v.rw != 1) {
+    /* Not on the grid after the division: cut down to 1/16 as the hardware does (TRUNCATE), so a position a hair below the
+       grid loses 1/16. The GLD puts such vertices 1/64 above the grid for that. */
+    v.x = floor(v.x * 16) / 16;
+    v.y = floor(v.y * 16) / 16;
+    v.z = p[2];
+    if (values == 8) for (int i = 0; i < 4; i++) v.color[i] = p[4 + i];
+    return v;
+  }
   /* The rasterizer works in 1/16 of a pixel. The hardware cuts down to it (PA_SU_VTX_CNTL round mode TRUNCATE) after its own
      float arithmetic, so a position a hair below the grid loses 1/16 (c3b's second run); with exactPositions only positions
      exactly on the grid are accepted (the product of two floats and the sum are exact in double). */
@@ -448,21 +468,29 @@ static void rasterize(Model *m, const Vertex v[3], int textured) {
         }
       }
       if (!inside) continue;
+      /* The depth goes with the screen-space weights w; colours and coordinates with perspective-correct ones (G-03, a guess
+         for the hardware: D3D9's rule, which the GPU's interpolators are expected to follow when w is given). Only when a
+         vertex has w other than 1, so every other path computes exactly as before. */
+      double cw[3] = { w[0], w[1], w[2] };
+      if (v[0].rw != 1 || v[1].rw != 1 || v[2].rw != 1) {
+        const double sum = w[0] * v[0].rw + w[1] * v[1].rw + w[2] * v[2].rw;
+        for (int i = 0; i < 3; i++) cw[i] = w[i] * v[i].rw / sum;
+      }
       uint32_t source = 0;
       int fromProgram = 0;
       if (textured && m->program && m->glTextures) {     /* G-05: the program's export, as 8 bits, into the depth test and blending */
         float colour[4];
-        const double u = w[0] * v[0].u + w[1] * v[1].u + w[2] * v[2].u, t = w[0] * v[0].v + w[1] * v[1].v + w[2] * v[2].v;
+        const double u = cw[0] * v[0].u + cw[1] * v[1].u + cw[2] * v[2].u, t = cw[0] * v[0].v + cw[1] * v[1].v + cw[2] * v[2].v;
         double interpolated[4];
-        for (int k = 0; k < 4; k++) interpolated[k] = w[0] * v[0].color[k] + w[1] * v[1].color[k] + w[2] * v[2].color[k];
+        for (int k = 0; k < 4; k++) interpolated[k] = cw[0] * v[0].color[k] + cw[1] * v[1].color[k] + cw[2] * v[2].color[k];
         if (!runProgram(m, u, t, interpolated, colour)) return;
         for (int i = 0; i < 4; i++) source |= (uint32_t)(fmin(fmax((double)colour[i], 0), 1) * 255.0 + 0.5) << (i == 3 ? 24 : 16 - 8 * i);
         fromProgram = 1;
       } else if (textured && m->program) {               /* C3: the colour from the program, alpha tested unrounded */
         float colour[4];
-        const double u = w[0] * v[0].u + w[1] * v[1].u + w[2] * v[2].u, t = w[0] * v[0].v + w[1] * v[1].v + w[2] * v[2].v;
+        const double u = cw[0] * v[0].u + cw[1] * v[1].u + cw[2] * v[2].u, t = cw[0] * v[0].v + cw[1] * v[1].v + cw[2] * v[2].v;
         double interpolated[4];
-        for (int k = 0; k < 4; k++) interpolated[k] = w[0] * v[0].color[k] + w[1] * v[1].color[k] + w[2] * v[2].color[k];
+        for (int k = 0; k < 4; k++) interpolated[k] = cw[0] * v[0].color[k] + cw[1] * v[1].color[k] + cw[2] * v[2].color[k];
         if (!runProgram(m, u, t, interpolated, colour)) return;
         if (m->regs[0x2202] & 8) {
           if ((m->regs[0x2202] & 7) != 4 || m->regs[0x210e] != 0) { fail(m, "unexpected alpha test"); return; }
@@ -479,11 +507,11 @@ static void rasterize(Model *m, const Vertex v[3], int textured) {
       } else if (constant) {
         source = solid;
       } else if (textured) {
-        source = sampleTexture(m, m->fetch, w[0] * v[0].u + w[1] * v[1].u + w[2] * v[2].u, w[0] * v[0].v + w[1] * v[1].v + w[2] * v[2].v);
+        source = sampleTexture(m, m->fetch, cw[0] * v[0].u + cw[1] * v[1].u + cw[2] * v[2].u, cw[0] * v[0].v + cw[1] * v[1].v + cw[2] * v[2].v);
       } else {
         source = 0;
         for (int i = 0; i < 4; i++) {
-          double value = w[0] * v[0].color[i] + w[1] * v[1].color[i] + w[2] * v[2].color[i];
+          double value = cw[0] * v[0].color[i] + cw[1] * v[1].color[i] + cw[2] * v[2].color[i];
           source |= (uint32_t)(value * 255.0 + 0.5) << (i == 3 ? 24 : 16 - 8 * i);
         }
       }
