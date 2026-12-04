@@ -2,17 +2,21 @@
 
 ## Waiting for the owner
 
-Kept current by the agent with every commit. Newest state: 2026-12-04 about 12:05. The owner is away; I work on alone (no restart, no one at the screen).
+Kept current by the agent with every commit. Newest state: 2026-12-04 about 12:55. The owner is away; I work on alone (no restart, no one at the screen).
 
-**Xbox now:** b04 loaded on the boot of about 11:12 and working. Run b03-5 (B-03 with the pixel cap lifted to 300,000) is running; ws-g3's way back restores the normal software desktop after it. Health PASS at 11:57. No stall, no hang on this boot.
+**Xbox now:** b04 loaded on the boot of about 11:12 and working; normal software desktop (GUI up, acceleration off). Health PASS at 12:50. No stall, no hang on this boot.
 
 **Done since you left:**
 
 - b04's kernel checks all passed (pointer watch on).
 - B-02's first form verified by program: `pointer-sweep`, 1,000 pointer moves with the surface shown, 0 pixels different.
 - **B-03 rerun b03-4 PASSED** with the desktop used by program (desk-drive: windows, menus, typing, Dock; 5 direct checks all 0 pixels; 226 updates drawn by the GPU; pointer present in Tiger's framebuffer at all 10 probes). b03-3 before it failed only on my driving script (fixed).
-- B-04 work-ahead (fractional 1:1 offsets, faded alpha tests): 0 refusals of those two kinds in b03-3 (b03-2: 23 and 19).
-- **B-09 work-ahead, kernel build b05 prepared** (not staged yet, not loaded): a read-only "wait until the scanout has passed these rows" call; the GLD uses it only when its limits file says "paced". Built, host-tested, waits for hardware.
+- **b03-5 (cap lifted to 300,000) FAILED, and taught the next step:** our CPU picture (which B-03's first form still draws for every update) took 632 ms for a Dock update the GPU drew in 14 ms, so the GLD's safety latch stopped taking updates. The 4,400-pixel cap is what keeps the first form usable; lifting it needs the CPU picture gone for GPU-drawn updates (B-03's next form, recorded as the next decision).
+- B-04 work-ahead (fractional 1:1 offsets, faded alpha tests): 0 refusals of those two kinds in b03-3. b03-5 found what is left: 133 "texture coordinates" refusals (stretched window-frame and Dock-shelf pieces) and 2 "alpha test".
+- **B-09 work-ahead, kernel build b05 prepared** (not staged yet, not loaded): a read-only "wait until the scanout has passed these rows" call; the GLD uses it only when its limits file says "paced". On b04 the GLD's fallback held on hardware (every wait refused, every update drawn).
+- **B-06 work-ahead:** a texture cache for the direct path (GPU copies kept between updates, every use verified by band hashes); limits word "cache", off by default. Built, host-tested, waits for hardware.
+- **A-02:** scenes 1 to 9 scripted and played by program; software baseline A1 recorded (27 of 27 runs). Dashboard needs one unrecorded opening first (now built into `scenes.sh`).
+- Found: a Finder crash at 11:45:58 (QuickDraw `EraseRect` while the GUI stop took WindowServer away during b03-3's way back). Not the GPU; health passed after it.
 
 **Run sheet for your return** (draft; final form when the session ends):
 

@@ -94,16 +94,16 @@ The tasks of `docs/GPU-DRIVER-ROADMAP.md`. Update a row exactly as the rows abov
 | E-05 Second-start stall (at most 3 reboots) | in progress: comment corrected; b01 dumps at load and after 100 presents seen; "at stop" at the next unload | Claude | this commit | |
 | E-06 Memory export (optional, after B-10) | open | | | |
 | A-01 Freeze check mode | done | Claude | this commit (tag `gpu-check-mode-1`) | `GLDriverXenos-check` = `alonews` `b86d41d4…`; variant table in `make-gld.sh`; G5 host tests all PASS |
-| A-02 Acceptance scenes and targets | open | | | |
+| A-02 Acceptance scenes and targets | in progress: scenes 1 to 9 scripted (`tools/gpu/scenes/`), software baseline A1 recorded (27 of 27 runs; scene 9 needs one unrecorded opening first) | Claude | this commit | Medians in the log (A1); composite runs with B-10 |
 | B-01 Kernel: screen surface interface | done: all hardware criteria met on the b01 boot (39,555 presents in 11 min, 10 kills back in 0 ms) | Claude | this commit | The second scanout buffer as the screen surface, shown directly (decision in the log) |
 | B-02 Cursor in composite mode | in progress: b04 loaded; pointer sweep by program PASS (1,000 moves, 0 pixels); other shapes still to check | Claude | this commit | Kernel watches IOFramebuffer's shared cursor memory; no mkext change |
 | B-03 GLD: compose into the screen surface | in progress: b03-2 on b02: 5 of 6 checks exact; one failed on the software pointer captured by the seed; rerun after B-02 | Claude | this commit | CPU picture still to the framebuffer; GPU draws into the shown surface; refusals give the surface up |
 | B-04 GLD: every compositor operation on the GPU | open | | | |
 | B-05 GLD: unknown drawings as uploaded layers | open | | | |
-| B-06 Texture cache | open | | | |
+| B-06 Texture cache | built, host-tested, waits for hardware (work-ahead): first form in the direct path, limits word "cache" | Claude | `65b30ab` | test-texture-cache 79,586 checks, test-gpu-exec 296 PASS |
 | B-07 Mode handover | open | | | |
 | B-08 Quartz Extreme gate set as one configuration | open | | | |
-| B-09 Frame pacing | open | | | |
+| B-09 Frame pacing | built, host-tested, waits for hardware (work-ahead): kernel b05 screen wait, limits word "paced" | Claude | `be77560` | b05 built, not staged; b04 answers "bad argument" and the GLD draws anyway (b03-5) |
 | B-10 Milestone 7: level 1 acceptance | open | | | |
 | C-01 GPU loss in composite mode | open | | | |
 | C-02 Display modes in composite mode | open | | | |
@@ -132,6 +132,10 @@ The tasks of `docs/GPU-DRIVER-ROADMAP.md`. Update a row exactly as the rows abov
 
 Newest first.
 
+- 2026-12-04, Claude. **Run A1 (A-02's baseline on the software desktop): 27 of 27 runs exit 0, Finder windows back every time; repeatable in 8 of 9 scenes. Scene 9 (Dashboard) FAILED the repeatability criterion in A1 and is stable once Dashboard has been opened in the session.** Out `gpu-work/a02/baseline.txt`, `a1.out`, `a1-dashboard.txt`; health after: PASS (`gpu-work/health-a1.txt`).
+  - Medians, wall s / WindowServer CPU s: 1 idle 60.46 / 0.02; 2 menu 8.70 / 0.43; 3 move 16.57 / 7.84; 4 resize 17.78 / 4.48 (spread 11 % and 13 %, inside the limits); 5 overlap 8.17 / 0.85; 6 Dock 18.91 / 14.49; 7 genie 8.92 / 1.00; 8 Exposé 10.03 / 1.58 (one CPU time 18 % low, inside); 9 Dashboard 7.58 / 1.60 with 6.38 to 9.48 s and 1.58 to 2.97 s (outside both limits).
+  - Dashboard, five more runs right after: 9.37 to 9.56 s, 2.81 to 3.00 s (within 2 % and 7 %). So the first two openings of a session differ (Dashboard loads its widgets) [guess: from the numbers; not traced]. **Change (applies from now):** scene 9 is played once unrecorded before its recorded runs; its baseline is the five-run set (median 9.53 s, 2.96 s). Nothing else of A1 changes.
+  - So the targets of A-02 have a software baseline to be compared with; the composite-mode runs of the same scenes come with B-10.
 - 2026-12-04, Claude. **B-06 work-ahead, first form: the texture cache in the GLD's direct path; built, host-tested, waits for hardware.** Its own commit, so it can be taken out again.
   - **What:** `XenosGLD/src/xenos_texture_cache.[ch]` keeps GPU copies of the direct path's copy sources between updates, each a heap allocation of the GLD's client (budget 48 MiB [guess: of the heap's 120 MiB, the arena has 24 and the readback target 9]; at most 256 copies; the least recently used copy not used in this update is evicted). A copy is found by a key (texture name, picture address, row length, source origin and kind, stretch source size, format), but it is **never trusted by its key**: every use hashes the layer's texels in bands of 16 rows (two independent 32-bit lanes, no 64-bit arithmetic) and writes only the bands whose hash changed. A copy used earlier in the same update is not rewritten (the GPU may not have read it yet); changed texels then go through the arena staging as before. Copies are sized as the command checker counts textures (rows rounded up to 32): the first version was 4 KiB short for 50-row sources, and the checker refused its batch in the host test (reason 10, texture outside the caller's memory).
   - **Switch:** the limits file word "cache" after direct (and after "paced", if both); off by default; `ws-g3.sh` accepts it. The display log gives the cache's counts every 200 direct updates and at the end. Check mode does not use the clipped path, so it is unchanged.

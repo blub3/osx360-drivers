@@ -1,4 +1,5 @@
 # scene 9: Dashboard in and out (F12)
+# warm-up
 move 960 540 200
 key f12
 sleep 3000

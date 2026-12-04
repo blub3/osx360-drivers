@@ -6,7 +6,8 @@
 #   scenes.sh [--times N] [--only LIST] DESK_DRIVE_G5_PATH DESK_DRIVE_MD5 OUT_FILE
 #     --times N   runs of each scene (default 3)
 #     --only LIST scene numbers, comma-separated (default all of tools/gpu/scenes)
-# Needs on the Xbox: the GUI up, the console user logged in. Leaves the pointer at the right edge.
+# A scene whose script has the line "# warm-up" is played once unrecorded first (scene 9: Dashboard's first openings in a
+# session take longer, run A1). Needs on the Xbox: the GUI up, the console user logged in. Leaves the pointer at the right edge.
 set -u
 HERE=$(cd "$(dirname "$0")/../.." && pwd)
 S="-o IgnoreUnknown=UseKeychain -o BatchMode=yes -o ConnectTimeout=10"
@@ -34,6 +35,9 @@ failed=0
 for file in "$HERE"/tools/gpu/scenes/[0-9][0-9]-*.txt; do
   name=$(basename "$file" .txt); number=$((10#${name%%-*}))
   if [ -n "$ONLY" ] && ! [[ ",$ONLY," == *",$number,"* ]]; then continue; fi
+  if grep -qx '# warm-up' "$file"; then
+    xbox "cd $remote && ./desk-drive < $name.txt > $name.warm-up.log 2>&1" || echo "$name warm-up: desk-drive not 0 (not counted)" | tee -a "$OUT"
+  fi
   for run in $(seq 1 "$TIMES"); do
     line=$(xbox "cd $remote
       cpu() { ps -axwwo time,command | awk '\$2 ~ /WindowServer\$/ {print \$1}' | tail -1 | awk -F: '{ if (NF == 3) print \$1 * 3600 + \$2 * 60 + \$3; else print \$1 * 60 + \$2 }'; }
