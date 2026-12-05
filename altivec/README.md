@@ -21,7 +21,8 @@ Owner of this folder: the `altivec` thread. Log: `LOG.md`.
 | `tools/prove.py` | Plants errors and checks that the comparison reports them |
 | `tools/g5-run.sh` | All of it in one command: build, run three times, fetch, check |
 | `tools/pdftext.py`, `tools/extract_list.py` | How the list was read from the manual |
-| `VMX128-SOURCES.md` | What is published about VMX128 against AltiVec |
+| `VMX128-SOURCES.md` | The source study: what is published about VMX128 against AltiVec, each line marked as read, computed or guess |
+| `tools/vmx128_overlap.py` | For the study: checks the list against the published VMX128 encodings |
 
 ## The instruction list
 
@@ -128,8 +129,8 @@ Three things are not compared exactly, each for a reason the manual gives:
   loaded element. The line shows the other bytes as `..`; a `#raw` comment
   under it holds what the G5 left there (the whole quadword).
 - **`vsl` and `vsr`** with different shift counts in the bytes of vB: the
-  manual leaves the result undefined. 32 such runs are in the output as
-  `#undef` comments.
+  manual leaves the result undefined. 32 such runs of each are in the output
+  as `#undef` comments (64 lines).
 
 ### Options
 

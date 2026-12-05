@@ -213,8 +213,48 @@ Recorded in the reference as comments or marked lines, for task AV-4:
   bits were measured.
 - Not covered by the test: see "What the test does not cover" in `README.md`.
 
+## 2026-12-05: the source study (`VMX128-SOURCES.md`)
+
+Done after AV-1, as the brief asks. Ten public sources read, nothing saved to
+disk, nothing measured on a console. Every line of the study is marked read,
+computed or guess.
+
+- **Said to be missing: 22 instructions,** all named by one source, a post on
+  the GCC list of 2007 that gives no source of its own: the eight multiplies
+  even and odd, the five sums across, `vmhaddshs`, `vmhraddshs`, `vmladduhm`
+  and the six `vmsum`. The emulator Xenia does not implement these 22; in its
+  fork Canary of today they are the only AltiVec instructions left without an
+  implementation. Its tracker gives the GCC post as the reason.
+- **Computed:** the 22 are every line of the list with form VX and opcode
+  number 8 plus a multiple of 64, and with form VA and opcode number 32 to
+  41; no other line is in these groups. They have 3,586 of the reference's
+  33,119 result lines.
+- **Computed:** no line of the list overlaps a published VMX128 encoding
+  (`tools/vmx128_overlap.py instructions.tsv`: 159 lines, 26 patterns, 0
+  overlaps). Xenia's opcode table has the manual's opcode word for 156 of the
+  159 lines; `dst`, `dstst` and `dss` are not in it.
+- **Not known:** what the console does with one of the 22 (a trap is a
+  guess), whether each of the other 137 works, the data stream instructions,
+  the estimates' bits, the reserved bits of VSCR. The list is in section 5 of
+  the study; AV-3 answers the first six points.
+- **Not read:** two IBM pages and the old Free60 page (only in the Internet
+  Archive, which needs the owner's word), two Microsoft archives (downloads),
+  the second version of the binutils patch (a binary attachment).
+
+Small correction in `README.md`: the `#undef` comments are 32 for `vsl` and 32
+for `vsr`, 64 lines, not 32.
+
 ## Next step
 
-The source study of the brief (`VMX128-SOURCES.md`): what is published about
-VMX128 against AltiVec. Then stop and report to the lead. AV-2 and AV-3 need
-the console and are not this thread's to start.
+This thread stops here, as its task says. AV-2 (switching the vector unit on)
+and AV-3 (the census on the console) need the Xbox and the `platform`
+thread's files and are not this thread's to start.
+
+For whoever runs AV-3: build `avtest` as the README says, run it on the
+console as `./avtest -s > file`, read the `pre` lines first, then
+`tools/avcompare.py --table reference/g5.txt file`. The expectation to test
+is in section 6 of `VMX128-SOURCES.md`: "traps" for the 22, "works" or
+"estimate differs" for the rest.
+
+Open for the owner, not blocking: whether the Internet Archive copies and the
+two Microsoft archives may be read (section 7 of the study).
