@@ -4,7 +4,7 @@
 
 Kept current by the agent with every commit. Newest state: 2026-12-05 about 10:50. **b10-6 ran on your go and FAILED one criterion: in the small window scene's step 1, the window's 1-pixel frame (96 pixels) was missing on screen.** Everything else passed. Lazy mode came on: 12 of 33 updates needed no CPU picture (b09-6: 1 of 50). The menu bar, slow once (132 ms), was tried again and given back to the GPU. WindowServer sent no drawing for the frame in that step, the same as in b09-6, which passed. [guess] The frame reached the framebuffer by WindowServer's own copy, and the GPU's picture did not get it: the same family as b09-6's old Dock, which b11 addresses. **Please tell me what you saw** (slow at the start, the Dock, anything wrong).
 
-**Xbox now:** booted 10:26; b10 loaded by hand at 10:29 (health PASS); b10-6 done and its way back clean (normal software desktop, acceleration off, health PASS 10:41). Nothing running, hand-over ready. **b11 staged** in `/Library/OSX360Dev/xenos-b11` (not loaded; needs a restart, since one XenosGPU start per boot).
+**Xbox now:** booted 10:26; b10 loaded by hand at 10:29 (health PASS); b10-6 done and its way back clean (normal software desktop, acceleration off, health PASS 10:41). Nothing running, hand-over ready. **b11 staged** in `/Library/OSX360Dev/xenos-b11` (not loaded; needs a restart, since one XenosGPU start per boot). You said "Not today" to the restart (10:55): b11 waits for a later day.
 
 **Done since you left:**
 
