@@ -3,7 +3,9 @@
 The source study of the thread brief. It prepares the census on the console
 (task AV-3) and decides nothing: **nothing in this file was measured on an
 Xbox 360.** All sources were opened on 2026-12-05. Nothing was saved to disk;
-the pages were read in the browser or printed from GitHub's API.
+the pages were read in the browser or printed from GitHub's API. Three of
+them (S11, S12, S13) exist only as copies in the Internet Archive and were
+opened after the owner's word in this thread ("Yes, read them", 2026-12-05).
 
 Every statement carries one of three marks:
 
@@ -16,23 +18,29 @@ Every statement carries one of three marks:
 
 ## In short
 
-1. One public source names AltiVec instructions that the Xbox 360 processor
-   is said not to have: a post on the GCC list of 2007 with 22 names. It does
-   not say where its list comes from. (read)
-2. The 22 are not a scattered selection. They are every instruction of two
+1. IBM itself says that VMX128 is binary compatible only with a subset of
+   VMX: a few vector floating-point and vector integer instructions are not
+   supported, and executing one ends in the system's illegal instruction
+   handler. It names none of them. (read, S11)
+2. One public source names instructions: a post on the GCC list of 2007 with
+   22 names, all integer. It does not say where its list comes from. (read,
+   S1)
+3. No source names a floating-point instruction that is not supported. Which
+   ones IBM means is not known. So the list of the 22 is probably not the
+   whole answer. (guess)
+4. The 22 are not a scattered selection. They are every instruction of two
    blocks of the opcode map, and together every integer multiply,
    multiply-add and sum-across instruction of AltiVec. (computed)
-3. The Xbox 360 emulator Xenia does not implement these 22. In its
+5. The Xbox 360 emulator Xenia does not implement these 22. In its
    maintained fork they are today the only AltiVec instructions without an
    implementation. Its tracker gives the GCC post as the reason, so this is
    not a second independent source for what the hardware does. (read)
-4. No source says what the processor does with one of the 22: an illegal
-   instruction trap is the expectation, and it is a guess.
-5. For the other 137 instructions of the list no source claims a difference
-   in the defined results. A few statements exist about results the manual
-   leaves open (section 4).
-6. The reference of AV-1 holds 3,586 result lines of the 22 and 29,533 of the
-   other forms, so AV-3 answers all of it in one run. (computed)
+6. For the other instructions no source claims a difference in a defined
+   result. A few statements exist about results the manual leaves open
+   (section 4).
+7. The reference of AV-1 holds 3,586 result lines of the 22 and 12,566 of the
+   22 floating-point instructions, so AV-3 answers all of it in one run.
+   (computed)
 
 ## 1. Sources
 
@@ -46,39 +54,44 @@ Every statement carries one of three marks:
 | S4 | Xenia, `github.com/xenia-project/xenia`, `master` at `95a5c3ee25` (2026-02-18): `src/xenia/cpu/ppc/ppc_opcode_table_gen.cc`, `ppc_emit_altivec.cc` and the other `ppc_emit_*.cc` | An Xbox 360 emulator: its opcode table (456 entries) and its translation of each instruction |
 | S5 | Xenia Canary, `github.com/xenia-canary/xenia-canary` at `f60fa20311` (2026-12-05): `src/xenia/cpu/ppc/ppc_emit_altivec.cc` | The maintained fork of S4. Read: which instructions it does not implement, and its comments found by a word search; the code around them was not studied |
 | S6 | Xenia issue 391, "Altivec tests", opened 2015-08-16, with the comment of 2015-08-20. <https://github.com/xenia-project/xenia/issues/391> | The emulator's list of instructions without tests or without an implementation |
-| S7 | Wikipedia, "AltiVec", section "VMX128", as last edited 2026-04-06. <https://en.wikipedia.org/wiki/AltiVec> | One paragraph, with two sources of its own (S8 and N2) |
+| S7 | Wikipedia, "AltiVec", section "VMX128", as last edited 2026-04-06. <https://en.wikipedia.org/wiki/AltiVec> | One paragraph. Its sources are S11 for what VMX128 is for, and S12 and S8 for the removed operations |
 | S8 | US patent 7,421,566 B2, "Implementing instruction set architectures with non-contiguous register file specifiers" (Gschwind, Montoye, Olsson, Wellman; IBM). <https://patents.google.com/patent/US7421566> | How 7-bit register numbers are packed into the instruction word. Searched for the words VMX128, removed, omitted, subset, compatible, integer, multiply and others; not read from end to end |
 | S9 | debian-powerpc list, "Remote access to VSX and VMX128 capable machines?", 2014-06-03 and 2014-06-04 (Konstantinos Margaritis, Hiroyuki Yamamoto, Lennart Sorensen). <https://lists.debian.org/debian-powerpc/2014/06/msg00007.html>, msg00009, msg00011 | Three developers asking each other what VMX128 is |
 | S10 | Free60 wiki as it is today, `github.com/Free60Project/wiki`, `docs/Hardware/Console/Xenon_(CPU).md` | The console hackers' wiki. Its present form has no page about VMX128 |
+| S11 | Jeffrey Brown (IBM, chief engineer of the Xbox 360 processor), "Application-customized CPU design: The Microsoft Xbox 360 CPU story", IBM developerWorks, 2005-12-06; adapted by Peter Seebach from Brown's talk at the Fall Processor Forum 2005 and reviewed by Brown. Internet Archive copy of 2008-01-20: <https://web.archive.org/web/20080120000613/http://www-128.ibm.com/developerworks/power/library/pa-fpfxbox/> | IBM's own public description of the processor. Read whole. **The only source from the maker** |
+| S12 | IBM Research, "Using data-parallel SIMD architecture in video games and supercomputers" (team: Gschwind, Wellman, Olsson, Hofstee). Internet Archive copy of 2012-02-08: <https://web.archive.org/web/20120208052530/http://domino.research.ibm.com/comm/research.nsf/pages/r.arch.simd.html> | How IBM Research came to 128 registers. Read whole |
+| S13 | The old Free60 page `wiki.free60.org/Xenon/VMX128`, last edited 2006-08-08, that S2 names as its documentation. Internet Archive copy of 2007-06-25: <https://web.archive.org/web/20070625101309/http://wiki.free60.org/Xenon/VMX128> | The text of S3, pasted whole, after a mail of its author to the list free60-devel of 2006-01-09. Nothing else is on the page |
 | L | `instructions.tsv` and `reference/g5.txt` of this folder | The AltiVec list from the manual and the G5's results (task AV-1) |
 
 ### Not read
 
 | Id | Source | Why not |
 | --- | --- | --- |
-| N1 | IBM developerWorks, "The Microsoft Xbox 360 CPU story" (Wikipedia's source for the purpose of VMX128) | The page is gone from IBM's site. Wikipedia links a copy in the Internet Archive, which this thread did not open: the browser tool asks for the owner's word first |
-| N2 | IBM Research, "Using data-parallel SIMD architecture in video games and supercomputers" (Wikipedia's first source for "integer operations were removed") | As N1 |
-| N3 | The old Free60 page `wiki.free60.org/Xenon/VMX128` that S2 names as its documentation | The address is dead and the present wiki has no such page. S3 has the same author and the same subject; that it is the same text is a guess |
 | N4 | Microsoft, "Case Studies in VMX128 Optimization" and "Using VMX and SSE Instructions for Performance" (two zip archives, named in S9) | A download; needs the owner's OK |
-| N5 | Microsoft's Xbox 360 development kit documentation and IBM's processor documentation | Not public (S2: "official documentation" is behind an agreement, in the author's own guess) |
+| N5 | Microsoft's Xbox 360 development kit documentation and IBM's processor documentation | Not public (S2: the official documentation is behind an agreement, in the author's own guess) |
 | N6 | The second version of the patch in S2 (`vmx128.patch`, 2007-03-26) | A binary attachment; opening it would be a download. The first version was read |
+| N7 | Jeffrey Brown's slides of the Fall Processor Forum 2005, and "Xbox 360 System Architecture" (Andrews and Baker, IEEE Micro, March 2006), which S12 lists | Not searched for; the second is a paid journal article |
 
 ## 2. Said to be missing
 
 | Mark | Statement | Source |
 | --- | --- | --- |
+| read | VMX128 is related to the VMX of the G4 and G5 and only partially compatible with it. It is binary compatible with a subset of VMX. "A few vector floating point and vector integer instructions are no longer supported" (Brown), and an attempt to execute one invokes the system's illegal instruction handler. No instruction is named | S11 |
+| read | The original 32 registers are the first 32 of the 128 and in this are compatible with the original instruction set | S11 |
 | read | The Xenon's VMX128 is VMX with some instructions missing, and that is why code built with `-maltivec` does not run. The missing ones are named: the 22 below | S1 |
-| read | S1 gives no source and no measurement for its list | S1 |
-| read | "These instructions are unsupported on the Xenon CPU", followed by the same 22 names, with a copy of S1 as its source | S6, comment of 2015-08-20 |
+| read | S1 gives no source and no measurement for its list. All 22 are integer instructions | S1 |
+| read | The emulator's tracker calls the same 22 unsupported on the Xenon and gives a copy of S1 as its source | S6, comment of 2015-08-20 |
 | read | The issue's list, as it stands today, marks 32 instructions as not implemented: the 22, and `dss`, `dst`, `dstst`, `mfvscr`, `mtvscr`, `vaddcuw`, `vsubcuw`, `vpkpx`, `vupkhpx`, `vupklpx` | S6 |
 | read | In S4 (2026-02) the translation of 27 instructions consists only of "not implemented": the 22, and `mfvscr`, `mtvscr`, `vpkpx`, `vupkhpx`, `vupklpx` | S4 |
 | read | In S5 (2026-12-05) the same is true of exactly the 22 and of nothing else (one branch of `vrlimi128` aside) | S5 |
+| read | No floating-point instruction is named as missing anywhere. All 22 floating-point instructions of the list have a `128` form in S2 and an implementation in S4 and S5 | S1, S2, S4, S5, L |
 | read | VMX128 lacks some VMX instructions and has some that VMX lacks. No names, no source | S9, msg00011 |
 | read | A number of integer operations were removed to make room for the larger register file and for new operations. No names | S7 |
-| read | S8, which S7 gives as a source for that sentence, says that VMX128 keeps the operation repertoire "substantially" and adds operations. In the passages found by the word search it names no removed instruction | S8 |
+| read | Neither of the two sources that S7 gives for that sentence says it. S12 says nothing about removed operations. S8 says that VMX128 keeps the operation repertoire "substantially" and adds operations, and names no removed instruction in the passages found by the word search | S12, S8 |
 | computed | All 22 are in the list of AV-1. They are exactly the list's lines with form VX and an opcode number of 8 plus a multiple of 64 (13 lines), and with form VA and an opcode number from 32 to 41 (9 lines). No other line of the list is in these two groups | L |
-| guess | The Xbox 360 processor does not have the 22. Reason for the mark: one author's unsourced list (S1); S6 repeats it; S4 and S5 show only that the emulator never needed them to run the console's games, which says what Microsoft's compiler emits and not what the processor decodes | - |
-| guess | Executing one of the 22 on the console raises an illegal instruction trap. No source says what happens | - |
+| guess | The 22 of S1 are the integer instructions that IBM means. For it: they are all integer, and they are one whole class and not a selection. Against it: S1 is one author's unsourced list; S6 repeats it; S4 and S5 show only that the emulator never needed them to run the console's games, which says what Microsoft's compiler emits and not what the processor decodes | - |
+| guess | S1's list is not complete: IBM speaks of floating-point instructions too, and S1 has none | - |
+| guess | On the console under Mac OS X the illegal instruction reaches the program as a signal, and the output line says `TRAP ILL at=insn`. What Tiger's handler does with such an instruction was not read | - |
 
 The 22, with their lines in the reference (`reference/g5.txt`); every one has
 test kind `int`:
@@ -91,6 +104,18 @@ test kind `int`:
 | Multiply and sum | `vmsumubm` `vmsummbm` `vmsumuhm` `vmsumuhs` `vmsumshm` `vmsumshs` | VA: 36, 37, 38, 39, 40, 41 | 6 × 163 = 978 |
 | | 22 instructions | | 3,586 of 33,119 |
 
+The floating-point instructions of the list, of which IBM says a few are not
+supported and no source says which. 22 instructions, 26 forms with the record
+forms, 12,566 result lines:
+
+| Group | Instructions | Result lines |
+| --- | --- | --- |
+| Arithmetic | `vaddfp` `vsubfp` `vmaddfp` `vnmsubfp` `vmaxfp` `vminfp` | 6 × 577 = 3,462 |
+| Compare | `vcmpbfp` `vcmpeqfp` `vcmpgefp` `vcmpgtfp`, each also with `.` | 8 × 577 = 4,616 |
+| Round | `vrfim` `vrfin` `vrfip` `vrfiz` | 4 × 97 = 388 |
+| Convert | `vcfsx` `vcfux` `vctsxs` `vctuxs` | 2 × 800 + 2 × 1,056 = 3,712 |
+| Estimate | `vrefp` `vrsqrtefp` `vexptefp` `vlogefp` | 4 × 97 = 388 |
+
 ## 3. What VMX128 adds
 
 This is the better documented half, and it matters here only where it could
@@ -98,7 +123,10 @@ touch an AltiVec instruction.
 
 | Mark | Statement | Source |
 | --- | --- | --- |
-| read | 128 vector registers instead of 32. Only the new instructions (names ending in `128`) reach registers 32 to 127 | S1, S2 (mail of 2007-03-09), S10 |
+| read | 128 vector registers instead of 32, all directly addressable. Only the new instructions (names ending in `128`) reach registers 32 to 127 | S11, S1, S2 (mail of 2007-03-09), S10 |
+| read | Each register field grew from five to seven bits. The five old bits stayed where they were, and the two new ones went into bits of the instruction word that were unused | S12, S8 |
+| read | Added: dot products of vectors of three or four floating-point values; rotate and insert; pack and unpack for Direct3D data types; loads and stores for misaligned data. The purpose is 3D graphics and game physics | S11 |
+| guess | These four classes are `vmsum3fp128` and `vmsum4fp128`; `vrlimi128`; `vpkd3d128` and `vupkd3d128`; the loads and stores "left" and "right" of S2. The names and titles in S3 fit; no source puts the two lists side by side | - |
 | read | The old and the new instructions are not exclusive: a program can mix them | S2, mail of 2007-03-09 |
 | read | The new instructions have primary opcode 4 (17: the loads and stores, `lvsl128`, `lvsr128` and `vsldoi128`), 5 or 6 (all others) | S2, S3 |
 | read | A `128` form exists for: the floating-point arithmetic, compares, rounding, estimates and conversions (the conversions under other names); `vand`, `vandc`, `vnor`, `vor`, `vxor`, `vsel`, `vperm`, `vsldoi`, `vslo`, `vsro`; the eight packs without `vpkpx`; of the integer instructions only those on words (`vrlw`, `vslw`, `vsrw`, `vsraw`, `vcmpequw`, `vmrghw`, `vmrglw`, `vspltw`, `vspltisw`) and `vupkhsb`, `vupklsb`; `lvsl`, `lvsr`, `lvewx`, `lvx`, `lvxl`, `stvewx`, `stvx`, `stvxl` | S2 |
@@ -107,10 +135,11 @@ touch an AltiVec instruction.
 | read | The author of S2 and S3 worked from disassembler output that somebody else made for him, without the official documentation. He calls his list exhaustive and says it matches that output; S3 itself warns of errors and missing instructions | S2 (mail of 2007-03-09), S3 |
 | read | VMX128 is not part of the PowerPC architecture | S2, mails of Segher Boessenkool |
 | read | None of the 22 has a `128` form | S2, S3, S4 |
+| read | Vector operations take 4 or 14 cycles, depending on the operation. Difficult instructions are done in microcode | S11 |
 | computed | No AltiVec line of the list overlaps a published VMX128 pattern: 159 lines against 26 patterns with primary opcode 4 or 31 (17 from S2, 9 from S4), 0 overlaps. The list uses no other primary opcode. `tools/vmx128_overlap.py instructions.tsv` | L, S2, S4 |
 | computed | The emulator's table has the same opcode word as the manual for 156 of the 159 list lines. The other three are not in it at all: `dst`, `dstst`, `dss` | L, S4 |
 | read | The GNU assembler: S1 (2007) says binutils has a `-mvmx128` flag; S9 (2014) says the opcodes are not in the binutils of that day. The thread of S2 ends with the second version of the patch and no word that it went in | S1, S2, S9 |
-| guess | So if an AltiVec instruction is missing on the console, no published table says that its word now means something else. A missing instruction that runs silently as another one is not expected, and would show in AV-3 as "wrong result" | - |
+| guess | An unsupported AltiVec instruction does not run silently as a VMX128 instruction: IBM says it traps (S11), and no published VMX128 pattern overlaps one (above). If it happened, AV-3 would show it as "wrong result" | - |
 
 ## 4. Said to be different, or left open by the manual
 
@@ -133,43 +162,50 @@ changed over time.
 
 ## 5. Not known
 
-No source read here answers any of these. AV-3 answers the first six.
+No source read here answers any of these. AV-3 answers the first seven.
 
-1. Whether the 22 are missing on the console at all, and what happens when
-   one is executed: a trap, and which signal Mac OS X makes of it; or no trap
-   and some result.
-2. Whether every one of the other 137 instructions gives the G5's result on
-   registers 0 to 31. No source lists them as present one by one.
-3. What the console does with the data stream instructions (`dst` and
+1. Which integer instructions are not supported. The 22 of S1 are the only
+   names, and they are unverified.
+2. Which floating-point instructions are not supported. IBM says a few are;
+   nobody names one.
+3. Whether the illegal instruction reaches a program under Mac OS X as a
+   signal, and as which one.
+4. Whether every other instruction gives the G5's result on registers 0 to
+   31. No source lists them as present one by one.
+5. What the console does with the data stream instructions (`dst` and
    friends).
-4. The bits of the four estimates, and the cases of section 4.
-5. Whether `mfvscr` and `mtvscr` work. The harness needs both for every run;
-   the `pre` lines of the output test them first and alone.
-6. Whether NJ and SAT of VSCR behave as on the G5, and what the reserved bits
-   do.
-7. Where S1 has its list from.
-8. What IBM's and Microsoft's own documents say (N1, N2, N4, N5).
-9. Whether the two patterns of section 2 (VX with 8 plus a multiple of 64, VA
-   32 to 41) are decoded as illegal as a whole, including the opcode numbers
-   in them that AltiVec does not use. The test covers only the manual's
-   encodings.
-10. Whether all cores and hardware threads behave alike. The census runs on
+6. The bits of the four estimates, and the cases of section 4.
+7. Whether `mfvscr` and `mtvscr` work, whether NJ and SAT of VSCR behave as
+   on the G5, and what the reserved bits do. The harness needs both
+   instructions for every run; the `pre` lines of the output test them first
+   and alone.
+8. Where S1 has its list from.
+9. What Microsoft's documents say (N4, N5), and IBM's talk itself (N7).
+10. Whether the two patterns of section 2 (VX with 8 plus a multiple of 64,
+    VA 32 to 41) are decoded as illegal as a whole, including the opcode
+    numbers in them that AltiVec does not use. The test covers only the
+    manual's encodings.
+11. Whether all cores and hardware threads behave alike. The census runs on
     one processor.
-11. Anything about speed.
+12. Anything about speed, beyond the two latencies of S11.
 
 ## 6. What this means for the census (AV-3)
 
 - **One run decides.** `avcompare.py --table reference/g5.txt <console run>`
-  gives one verdict per instruction. If S1 is right, the table shows "traps"
-  for the 22 (3,586 lines, each `TRAP ILL at=insn`) and "works" or "estimate
-  differs" for everything else. Every other outcome is a finding: one of the
-  22 that works, a 23rd instruction that traps, or a wrong result.
+  gives one verdict per instruction. The expectation to test, from S11 and
+  S1: "traps" (`TRAP ILL at=insn`) for the 22 integer instructions of S1
+  (3,586 lines) and for a few of the 22 floating-point instructions, which
+  nobody has named; "works" or "estimate differs" for everything else. Every
+  outcome is a result: which floating-point instructions trap is new
+  knowledge, and so is one of the 22 that works, another integer instruction
+  that traps, or a wrong result.
 - **Before the instruction lines, read the `pre` lines.** If `mfvscr`,
   `mtvscr`, `lvx`, `stvx` or the access to VRSAVE fail there, every later
   line fails for that reason and says `at=harness+0x..`, not `at=insn`.
 - **Run it as `./avtest -s > file`.** If one instruction stops the machine
   instead of trapping, the file's last line names it, and the next run leaves
-  it out with `-skip NAME`. The 22 are the first candidates.
+  it out with `-skip NAME`. The 22 of S1 and the floating-point instructions
+  are the first candidates.
 - **The cases of section 4** are already in the reference: the `#undef` lines
   of `vsl` and `vsr`, the `mtvscr` lines with reserved bits, the denormal and
   NaN inputs of `vmaddfp` and `vnmsubfp`. `#undef` lines are comments and are
@@ -182,8 +218,7 @@ No source read here answers any of these. AV-3 answers the first six.
 
 ## 7. Open, for the owner
 
-- N1, N2 and N3 exist only in the Internet Archive. Reading them needs the
-  owner's word that the archive may be used. N2 is the one that could name
-  the removed operations.
 - N4 is two downloads from Microsoft's server. They need the owner's OK, and
   the addresses of 2014 may be dead.
+- N7: IBM's slides and the IEEE Micro article were not searched for. They are
+  the sources most likely to name the unsupported instructions.

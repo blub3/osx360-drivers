@@ -215,9 +215,9 @@ Recorded in the reference as comments or marked lines, for task AV-4:
 
 ## 2026-12-05: the source study (`VMX128-SOURCES.md`)
 
-Done after AV-1, as the brief asks. Ten public sources read, nothing saved to
-disk, nothing measured on a console. Every line of the study is marked read,
-computed or guess.
+Done after AV-1, as the brief asks. Ten public sources read at first, thirteen
+after the addition below; nothing saved to disk, nothing measured on a
+console. Every line of the study is marked read, computed or guess.
 
 - **Said to be missing: 22 instructions,** all named by one source, a post on
   the GCC list of 2007 that gives no source of its own: the eight multiplies
@@ -233,13 +233,38 @@ computed or guess.
   (`tools/vmx128_overlap.py instructions.tsv`: 159 lines, 26 patterns, 0
   overlaps). Xenia's opcode table has the manual's opcode word for 156 of the
   159 lines; `dst`, `dstst` and `dss` are not in it.
-- **Not known:** what the console does with one of the 22 (a trap is a
-  guess), whether each of the other 137 works, the data stream instructions,
-  the estimates' bits, the reserved bits of VSCR. The list is in section 5 of
-  the study; AV-3 answers the first six points.
-- **Not read:** two IBM pages and the old Free60 page (only in the Internet
-  Archive, which needs the owner's word), two Microsoft archives (downloads),
-  the second version of the binutils patch (a binary attachment).
+- **Not known:** which instructions are unsupported (the 22 are unverified),
+  whether each of the others works, the data stream instructions, the
+  estimates' bits, the reserved bits of VSCR. The list is in section 5 of the
+  study; AV-3 answers the first seven points.
+- **Not read:** two Microsoft archives (downloads), the second version of the
+  binutils patch (a binary attachment), IBM's slides of 2005 and an IEEE
+  Micro article (not searched for).
+
+### The three Internet Archive copies (added 21:45)
+
+The owner's word in this thread, 2026-12-05 about 21:40: "Yes, read them", to
+the question whether the three Internet Archive copies may be read. Read in
+the browser, nothing saved. The study is rewritten with them (S11, S12, S13).
+
+- **IBM's own article** (Jeffrey Brown, chief engineer of the processor,
+  developerWorks, 2005-12-06) says that VMX128 is binary compatible with a
+  subset of VMX only: a few vector floating-point and vector integer
+  instructions are not supported, and executing one ends in the system's
+  illegal instruction handler. It names none. This is the only statement from
+  the maker, and it changes two things: the trap is now read in a source and
+  no longer a guess, and floating-point instructions are affected too, which
+  the GCC post with its 22 integer names does not cover. No source names a
+  floating-point instruction.
+- **The IBM Research page** that Wikipedia gives as its source for "integer
+  operations were removed" does not say it. It is about the 128 registers
+  only.
+- **The old Free60 page** is the Biallas text that was already read, and
+  nothing else.
+
+So the expectation for AV-3 is: "traps" for the 22 integer instructions of
+the GCC post (3,586 lines) and for a few of the 22 floating-point
+instructions (12,566 lines in all), unknown which.
 
 Small correction in `README.md`: the `#undef` comments are 32 for `vsl` and 32
 for `vsr`, 64 lines, not 32.
@@ -253,8 +278,9 @@ thread's files and are not this thread's to start.
 For whoever runs AV-3: build `avtest` as the README says, run it on the
 console as `./avtest -s > file`, read the `pre` lines first, then
 `tools/avcompare.py --table reference/g5.txt file`. The expectation to test
-is in section 6 of `VMX128-SOURCES.md`: "traps" for the 22, "works" or
-"estimate differs" for the rest.
+is in section 6 of `VMX128-SOURCES.md`: "traps" for the 22 integer
+instructions and for a few floating-point instructions that nobody has named,
+"works" or "estimate differs" for the rest.
 
-Open for the owner, not blocking: whether the Internet Archive copies and the
-two Microsoft archives may be read (section 7 of the study).
+Open for the owner, not blocking: whether the two Microsoft archives may be
+downloaded, and IBM's slides of 2005 looked for (section 7 of the study).
