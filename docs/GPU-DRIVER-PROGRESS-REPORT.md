@@ -2,9 +2,9 @@
 
 ## Waiting for the owner
 
-Kept current by the agent with every commit. Newest state: 2026-12-05 about 00:45. **b10 is staged for your next restart:** the kernel no longer says "later" just because the pointer moved, and the GLD asks before an update instead of after it, so lazy mode should actually come on. Your view of b09-6: slow for a moment, then fast.
+Kept current by the agent with every commit. Newest state: 2026-12-05 about 09:10. **b10's sheet passed in full today and b10 is loaded; b11 is staged for your next restart.** b11 fixes what I found in b09-6's logs: WindowServer's own drawing of an update the GLD gave back (the Dock) reached the screen memory just after the GPU had copied it, so the GPU kept an older Dock. b11 copies again for 300 ms after every take-over and once more before the screen memory goes stale. Your view of b09-6: slow for a moment, then fast.
 
-**Xbox now:** b09 loaded (boot about 23:33), normal software desktop, health PASS after b09-6. **b10 staged** in `/Library/OSX360Dev/xenos-b10` (not loaded).
+**Xbox now:** b10 loaded by hand (boot about 08:51, loaded 09:00), normal software desktop, nothing running, health PASS after every step (09:03). Hand-over ready; b10 is gone after the firmware test's restarts. **b11 staged** in `/Library/OSX360Dev/xenos-b11` (not loaded). If the Xbox is still on this boot when you are back, b10-6 can run without a restart (with your go).
 
 **Done since you left:**
 
@@ -63,19 +63,20 @@ Kept current by the agent with every commit. Newest state: 2026-12-05 about 00:4
 - **b09 loaded and PASSED its whole sheet** (23:34 to 23:41): load, health, dumps, short, seed, paced, vblank, sweep, drawn and hold, health PASS after each; this time with the kernel's hold summary line. On the plain desktop the byte order is learnt exactly, so the new tolerance has not been needed yet; b09-6 (menu bar and Dock) is where it matters.
 - **Run b09-6 (your "Yes, run b09-6"):** the display held (all 50 taken updates drawn by the GPU, direct check 0 pixels, every scene step accepted, no latch, health PASS). The Dock was slow for 10 frames (100 to 180 ms each), then WindowServer drew it (b07-6d: about 60 slow frames). The kernel's new line answered my guess: the one refusal was not 1 off but 9 to 17 per channel in the Dock, so framebuffer and surface really held different Dock pictures then, and refusing was right. **Lazy mode was hardly on** (1 update without a CPU picture): the kernel said "not ready yet" 35 times, because the surface is given up and attached again so often. That is the next thing to fix.
 - **b10 staged (kernel and GLD, host-tested here and on the G5):** in b09-6 lazy mode was hardly on because XenosGPU said "not yet" for about 30 ms after every pointer move (nearly always while you use the mouse) and the GLD asked only after an update. Now the kernel holds IOFramebuffer's pointer still for a moment, re-presents it at once and agrees; it also logs why it says "later". The GLD asks before an update, so the yes spares that update's CPU work. Test with a model kernel that says "later" 7 times in 10: the desktop exact after every update, 4 planted faults caught. After your restart: b10's sheet (25 min, hands off), then b10-6 with your go.
+- **2026-12-05 (you away): b10's sheet PASSED in full** (08:55 to 09:03, run in two parts with the proven steps first; health PASS after each). The pointer drawn by XenosGPU agreed at the first ask, 1,022 checks 0 failed, holds 0 odd. b10's new re-present at the request was not needed in it (the pointer stood still); b10-6 is its first real use. **b11 built clean and staged** for the next restart (the old-Dock fix above).
 - Found: a Finder crash at 11:45:58 (QuickDraw `EraseRect` while the GUI stop took WindowServer away during b03-3's way back). Not the GPU; health passed after it.
 
-**Run sheet for your next restart** (b10; one restart, about 45 minutes, of which about 10 need you):
+**Run sheet for your next restart** (b11; one restart, about 45 minutes, of which about 10 need you):
 
 | # | When | What you do | Time | What I run (by program) | What it decides |
 | --- | --- | --- | --- | --- | --- |
 | 1 | at once | Restart the Xbox, start XeLL and Tiger, log in as usual. Then hands off the mouse. | 3 min yours | — | — |
-| 2 | after login | Nothing (do not touch the mouse: the sweeps and the pointer test move it). | about 25 min | `BUILD=b10 G5OUT=osx360-build/tools-out/b07 tools/host/b01-run.sh load health dumps short seed paced vblank sweep drawn hold` (b10 is staged already) | whether b10 replaces b09: every step as b09's sheet passed it, the kernel's hold line included. |
-| 3 | only with your go, you at the mouse | Use the desktop for five minutes as in b07-6d (menus, menu bar, Dock, windows). Tell me afterwards: slow at the start or not, and anything that looked wrong. | 15 min | b10-6: b09-6's command with the b10 GLD and `../gpu-work/b10-6` | whether lazy mode now comes on (at least a quarter of the taken updates without a CPU picture; b09-6: 1 of 50) |
+| 2 | after login | Nothing (do not touch the mouse: the sweeps and the pointer test move it). | about 25 min | `BUILD=b11 G5OUT=osx360-build/tools-out/b07 tools/host/b01-run.sh load health dumps short seed paced vblank sweep drawn hold` (b11 is staged already) | whether b11 replaces b10: every step as b10's sheet passed it today. |
+| 3 | only with your go, you at the mouse | Use the desktop for five minutes as in b07-6d (menus, menu bar, Dock, windows). Tell me afterwards: slow at the start or not, and anything that looked wrong. | 15 min | b11-6: b10-6's command (the b10 GLD) with `../gpu-work/b11-6` | whether lazy mode now comes on (at least a quarter of the taken updates without a CPU picture; b09-6: 1 of 50), and where the kernel found the screen behind (the old Dock) |
 | 4 | optional | `~/c07/XenosTestBench.app`, group "Compositor", Run all; look at the six pictures. | 3 min | nothing | C-07's validation by your look |
 | 5 | optional, at the end | Your call: E-05 (unload `XenosGPU` once). | 5 min | `b01-run.sh` E-05 step | the second-start stall's dump "at stop" |
 
-(b07's eye runs `vblank` and `paced` passed by your eye; b10 does not touch them, so they are not repeated.)
+(b07's eye runs `vblank` and `paced` passed by your eye; b10 and b11 do not touch them, so they are not repeated.)
 
 At the end I leave the normal software desktop (GUI up, acceleration off, health PASS).
 
