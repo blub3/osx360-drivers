@@ -54,13 +54,15 @@ void XenosGPU::pointerRelease(void) {
   }
 }
 
+static const UInt32 kSeedTicks = 20;   // b11: re-presents after an attach (300 ms of 15 ms ticks)
+
 void XenosGPU::pointerWatchStart(void) {
   drawnStop("new attach");          // b06: a stale period never outlives its surface
   _pointerOff = false;
   _pointerWatching = true;
   _pointerPending = 0;
   _pointerRepresents = 0;
-  _staleNotShown = _staleBusy = _staleLockBusy = _staleMoved = _staleRepresents = 0;
+  _staleNotShown = _staleBusy = _staleLockBusy = _staleMoved = _staleRepresents = _staleBehind = 0;
   const StdFBShmem_t *shmem = sharedCursor(_pointerFramebuffer);
   if (!pointerMemoryPlausible(shmem)) {
     _pointerOff = true;
@@ -69,7 +71,10 @@ void XenosGPU::pointerWatchStart(void) {
     return;
   }
   pointerChanged();                 // the state at the attach (the seed has it)
-  _pointerPending = 0;
+  // b11: re-presented on each of the first ticks after the attach as after a pointer move: WindowServer's own drawing of
+  // the update it was refused just before can reach the framebuffer after the seed (b09-6: the Dock at (382, 1006), 9 to
+  // 17 per channel apart; Tiger flushes its updates at most 60 times a second [guess, not verified: the cause]).
+  _pointerPending = kSeedTicks;
   IOLog("XenosGPU: pointer watch on (shared cursor memory version %d, %d bytes, pointer at %d, %d)\n", shmem->version,
         shmem->structSize, shmem->cursorLoc.x, shmem->cursorLoc.y);
 }
@@ -77,9 +82,10 @@ void XenosGPU::pointerWatchStart(void) {
 void XenosGPU::pointerWatchStop(void) {
   if (_pointerWatching) {
     IOLog("XenosGPU: pointer watch ended after %lu re-presents; stale asked later: %lu not shown, %lu ring busy, %lu pointer "
-          "lock busy, %lu moved meanwhile; %lu re-presented at the request (b10)\n", (unsigned long)_pointerRepresents,
-          (unsigned long)_staleNotShown, (unsigned long)_staleBusy, (unsigned long)_staleLockBusy, (unsigned long)_staleMoved,
-          (unsigned long)_staleRepresents);
+          "lock busy, %lu moved meanwhile; %lu re-presented at the request (b10), %lu found behind (b11)\n",
+          (unsigned long)_pointerRepresents, (unsigned long)_staleNotShown, (unsigned long)_staleBusy,
+          (unsigned long)_staleLockBusy, (unsigned long)_staleMoved, (unsigned long)_staleRepresents,
+          (unsigned long)_staleBehind);
     _pointerWatching = false;
   }
 }
@@ -99,7 +105,7 @@ bool XenosGPU::pointerChanged(void) {
     if (_pointerLast[i] != now[i]) same = false;
     _pointerLast[i] = now[i];
   }
-  if (!same) _pointerPending = 2;
+  if (!same && _pointerPending < 2) _pointerPending = 2;   // (b11: not shortening the re-presents after an attach)
   if (_pointerPending == 0) return false;
   _pointerPending--;
   return true;
@@ -207,6 +213,24 @@ static bool framebufferFields(IOService *service, UInt32 width, FramebufferField
 
 static bool cursorLock(StdFBShmem_t *shmem);   // b07's, below
 
+// The pairs for the byte order: pixels on a sparse grid (1,024 at most), away from the pointer at (px, py), as the
+// framebuffer and the surface hold them; returns how many.
+static UInt32 drawnSample(const volatile uint32_t *pixels, UInt32 rowWords, const volatile uint32_t *surface, UInt32 width,
+                          UInt32 height, SInt32 px, SInt32 py, uint32_t *framebufferPairs, uint32_t *surfacePairs,
+                          uint16_t *pairX, uint16_t *pairY) {
+  UInt32 pairs = 0;
+  for (UInt32 y = 7; y < height && pairs < 1024; y += 37)
+    for (UInt32 x = 11; x < width && pairs < 1024; x += 53) {
+      if ((SInt32)x > px - 80 && (SInt32)x < px + 80 && (SInt32)y > py - 80 && (SInt32)y < py + 80) continue;
+      framebufferPairs[pairs] = pixels[y * rowWords + x];
+      surfacePairs[pairs] = surface[xdp_word(kSurfacePitch, x, y)];
+      pairX[pairs] = (uint16_t)x;
+      pairY[pairs] = (uint16_t)y;
+      pairs++;
+    }
+  return pairs;
+}
+
 IOReturn XenosGPU::screenStale(void *client, UInt32 on, UInt32 *value) {
   if (!_screenAttached || _scanoutTestOwner != client) return kIOReturnNotPermitted;
   if (on == 0) {
@@ -261,53 +285,58 @@ IOReturn XenosGPU::screenStale(void *client, UInt32 on, UInt32 *value) {
 IOReturn XenosGPU::screenStaleHeld(const void *shmemArg, const void *fields, volatile uint32_t *surface, UInt32 *value) {
   const StdFBShmem_t *shmem = (const StdFBShmem_t *)shmemArg;
   const FramebufferFields &fb = *(const FramebufferFields *)fields;
+  // The byte order: pixels on a sparse grid, away from the pointer, as the framebuffer and the surface hold them.
+  static uint32_t framebufferPairs[1024], surfacePairs[1024];
+  static uint16_t pairX[1024], pairY[1024];
+  const SInt32 px = shmem->cursorLoc.x, py = shmem->cursorLoc.y;
+  UInt32 pairs = drawnSample(fb.pixels, fb.rowWords, surface, _width, _height, px, py, framebufferPairs, surfacePairs, pairX, pairY);
+  // b11: how far the surface is behind the framebuffer now (WindowServer's late own drawing, b09-6), logged; then the
+  // framebuffer is re-presented into it in any case, so that the stale period starts from WindowServer's whole picture.
+  {
+    XdpFit before;
+    XdpByteMap map = _drawnKnown, best;
+    if (!_drawnKnownSet) xdp_learn_near(framebufferPairs, surfacePairs, pairs, kDrawnTolerance, &map, &before, &best);
+    else xdp_fit(framebufferPairs, surfacePairs, pairs, &map, kDrawnTolerance, &before);
+    if (!_drawnKnownSet) map = best;
+    if (before.exact != pairs && pairs != 0) {
+      const UInt32 first = before.first < pairs ? before.first : 0;
+      _staleBehind++;
+      IOLog("XenosGPU: stale request: the surface was behind the framebuffer in %lu of %lu pixels (%lu by more than %lu; "
+            "map 0x%04lx; first at (%lu, %lu): framebuffer 0x%08lx, surface 0x%08lx); re-presented first\n",
+            (unsigned long)(pairs - before.exact), (unsigned long)pairs, (unsigned long)before.far,
+            (unsigned long)kDrawnTolerance, (unsigned long)xdp_map_code(&map), (unsigned long)pairX[first],
+            (unsigned long)pairY[first], (unsigned long)framebufferPairs[first], (unsigned long)surfacePairs[first]);
+    }
+  }
   {
     const UInt32 words[kPointerWords] = {
       (UInt32)shmem->frame, (UInt32)shmem->cursorShow, (UInt32)shmem->cursorObscured, (UInt32)shmem->cursorLoc.x,
       (UInt32)shmem->cursorLoc.y, (UInt32)shmem->cursorRect.minx, (UInt32)shmem->cursorRect.miny,
       (UInt32)shmem->cursorRect.maxx, (UInt32)shmem->cursorRect.maxy
     };
-    bool same = _pointerPending == 0;
-    for (UInt32 i = 0; i < kPointerWords; i++) if (words[i] != _pointerLast[i]) same = false;
-    if (!same) {
-      // The watch's re-present (pointerTick's words), now: the framebuffer with the pointer where it is into the surface.
-      // The ring is drained, and every batch ends with the display state restored, as before each tick.
-      ringPacket0(0x05C8, 1);         // WAIT_UNTIL: 3D idle and clean (as the seed)
-      ring(1 << 17);
-      ringConstant(REG_A2XX_RB_COPY_DEST_BASE, _flipBuffer);
-      recordPresent();
-      ringPacket0(0x05C8, 1);
-      ring(1 << 17);
-      ringConstant(REG_A2XX_RB_COPY_DEST_BASE, _scanoutPhys);
-      submit();
-      _pointerRepresents++;
-      _staleRepresents++;
-      if (!waitForRingDrain()) {
-        _staleBusy++;
-        return kIOReturnBusy;
-      }
-      for (UInt32 i = 0; i < kPointerWords; i++) _pointerLast[i] = words[i];
-      _pointerPending = 0;
+    // The watch's re-present (pointerTick's words), now: the framebuffer with the pointer where it is into the surface.
+    // The ring is drained, and every batch ends with the display state restored, as before each tick.
+    ringPacket0(0x05C8, 1);           // WAIT_UNTIL: 3D idle and clean (as the seed)
+    ring(1 << 17);
+    ringConstant(REG_A2XX_RB_COPY_DEST_BASE, _flipBuffer);
+    recordPresent();
+    ringPacket0(0x05C8, 1);
+    ring(1 << 17);
+    ringConstant(REG_A2XX_RB_COPY_DEST_BASE, _scanoutPhys);
+    submit();
+    _pointerRepresents++;
+    _staleRepresents++;
+    if (!waitForRingDrain()) {
+      _staleBusy++;
+      return kIOReturnBusy;
     }
+    for (UInt32 i = 0; i < kPointerWords; i++) _pointerLast[i] = words[i];
+    _pointerPending = 0;
   }
-  // The byte order: pixels on a sparse grid, away from the pointer, as the framebuffer and the surface hold them.
-  static uint32_t framebufferPairs[1024], surfacePairs[1024];
-  static uint16_t pairX[1024], pairY[1024];
-  UInt32 pairs = 0;
-  const SInt32 px = shmem->cursorLoc.x, py = shmem->cursorLoc.y;
-  for (UInt32 y = 7; y < _height && pairs < 1024; y += 37)
-    for (UInt32 x = 11; x < _width && pairs < 1024; x += 53) {
-      if ((SInt32)x > px - 80 && (SInt32)x < px + 80 && (SInt32)y > py - 80 && (SInt32)y < py + 80) continue;
-      framebufferPairs[pairs] = fb.pixels[y * fb.rowWords + x];
-      surfacePairs[pairs] = surface[xdp_word(kSurfacePitch, x, y)];
-      pairX[pairs] = (uint16_t)x;
-      pairY[pairs] = (uint16_t)y;
-      pairs++;
-    }
+  pairs = drawnSample(fb.pixels, fb.rowWords, surface, _width, _height, px, py, framebufferPairs, surfacePairs, pairX, pairY);
   // b08: exact first (as b06); else within D-01's 2 per channel with three quarters exact: the one map of the 24 that
-  // fits so, or the map learnt earlier in this load if it fits so (blended pixels drawn by Quartz and by the GPU may
-  // differ by 1; b07-6d's refusals were all with the pointer in the menu bar or the Dock). The first pair that is not
-  // exact is logged, so that the cause is seen rather than guessed.
+  // fits so, or the map learnt earlier in this load if it fits so. The first pair that is not exact is logged. (b11: after
+  // the re-present above the pairs should be exact.)
   if (!xdp_learn(framebufferPairs, surfacePairs, pairs, &_drawnMap)) {
     XdpFit fit;
     XdpByteMap best = {{0, 1, 2}, 3};

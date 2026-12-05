@@ -256,6 +256,7 @@ private:
   IOReturn screenStale(void *client, UInt32 on, UInt32 *value);
   IOReturn screenStaleHeld(const void *shmem, const void *fields, volatile uint32_t *surface, UInt32 *value);   // b10
   UInt32                    _staleNotShown, _staleBusy, _staleLockBusy, _staleMoved, _staleRepresents;   // b10: why "later"
+  UInt32                    _staleBehind;            // b11: stale requests that found the surface behind the framebuffer
   IOReturn screenLift(void *client, UInt32 span, UInt32 *value);
   IOReturn screenPointerRect(UInt32 which, UInt32 *value);
   void drawnPresent(UInt32 fence);
