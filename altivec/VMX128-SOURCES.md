@@ -70,7 +70,7 @@ Every statement carries one of three marks:
 | N4 | Microsoft, "Case Studies in VMX128 Optimization" and "Using VMX and SSE Instructions for Performance" (two zip archives, named in S9) | A download; needs the owner's OK |
 | N5 | Microsoft's Xbox 360 development kit documentation and IBM's processor documentation | Not public (S2: the official documentation is behind an agreement, in the author's own guess) |
 | N6 | The second version of the patch in S2 (`vmx128.patch`, 2007-03-26) | A binary attachment; opening it would be a download. The first version was read |
-| N7 | Jeffrey Brown's slides of the Fall Processor Forum 2005, and "Xbox 360 System Architecture" (Andrews and Baker, IEEE Micro, March 2006), which S12 lists | Not searched for; the second is a paid journal article |
+| N7 | Jeffrey Brown's slides of the Fall Processor Forum 2005, and "Xbox 360 System Architecture" (Andrews and Baker, IEEE Micro, March 2006), which S12 lists | One web search found neither as a readable page; the second is a paid journal article |
 
 ## 2. Said to be missing
 
@@ -220,5 +220,5 @@ No source read here answers any of these. AV-3 answers the first seven.
 
 - N4 is two downloads from Microsoft's server. They need the owner's OK, and
   the addresses of 2014 may be dead.
-- N7: IBM's slides and the IEEE Micro article were not searched for. They are
-  the sources most likely to name the unsupported instructions.
+- N7: one web search found neither IBM's slides nor the IEEE Micro article.
+  They are the sources most likely to name the unsupported instructions.

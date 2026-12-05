@@ -239,7 +239,7 @@ console. Every line of the study is marked read, computed or guess.
   study; AV-3 answers the first seven points.
 - **Not read:** two Microsoft archives (downloads), the second version of the
   binutils patch (a binary attachment), IBM's slides of 2005 and an IEEE
-  Micro article (not searched for).
+  Micro article (one web search found neither).
 
 ### The three Internet Archive copies (added 21:45)
 
@@ -283,4 +283,4 @@ instructions and for a few floating-point instructions that nobody has named,
 "works" or "estimate differs" for the rest.
 
 Open for the owner, not blocking: whether the two Microsoft archives may be
-downloaded, and IBM's slides of 2005 looked for (section 7 of the study).
+downloaded (section 7 of the study).
