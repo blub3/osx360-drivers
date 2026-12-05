@@ -74,6 +74,9 @@ LAZY_OFF = r'^display: lazy asked, but this build has no lazy CPU path: off$'
 LAZY_COUNTS = r'^display: lazy direct(?: at a give-up)?: (\d+) updates without a CPU picture, stale refused (\d+), later (\d+); (\d+) surface reads \((\d+) failed\), (\d+) write-backs \((\d+) failed\)(?:; (\d+) asked early)?$'
 HOLDS = r'^display: pointer holds \(b07\)(?: at a give-up)?: (\d+) holds, (\d+) taken, (\d+) drawn again, (\d+) at its next move, (\d+) still hidden, (\d+) odd, (\d+) raced; (\d+) refused \((\d+) busy, last 0x([0-9a-f]{8})\)(, no longer asked)?$'
 LATCH = r'^display: update (\d+): CPU work (\d+\.\d+) ms, over \d+ ms: no more updates taken \(slow-CPU latch\)$'
+# 2026-12-05 (after b09-6), lazy direct only: a slow region tried again after its wait; dropped if under the limit
+RETRY = (r'^display: update (\d+): slow region \((-?\d+), (-?\d+)\) (\d+) x (\d+) tried again after (\d+) refusals: '
+         r'CPU work (\d+\.\d+) ms, (under|over) \d+ ms: region (dropped|kept)(?: \(next try after (\d+)\))?$')
 
 
 CUT = r'^display: log cut at (\d+) bytes$'
@@ -173,14 +176,30 @@ def facts(mode, gld_texts, display_text, require_comparison=False, g3c=False, g3
         fact('oversize or off-screen updates use the stock path',
              set(refused) <= allowed)
         if cached or direct_lazy:
-            # slow regions (B): each over 100 ms, and no update taken inside one after it was recorded
+            # slow regions (B): each over 100 ms, and no update taken inside one after it was recorded; in lazy direct runs
+            # (2026-12-05) except its tries: each update taken inside it is a try with its own line, until one drops it, a
+            # kept try over 100 ms, the dropping one at most 100 ms
             for m in re.finditer(REGION, display_text, re.M):
                 rx, ry, rw, rh = (int(m.group(k)) for k in (3, 4, 5, 6))
+                end = len(display_text)
+                tries = []
+                for t in re.finditer(RETRY, display_text[m.end():], re.M):
+                    if direct_lazy and tuple(int(t.group(k)) for k in (2, 3, 4, 5)) == (rx, ry, rw, rh):
+                        tries.append(t)
+                        if t.group(9) == 'dropped':
+                            end = m.end() + t.end()
+                            break
                 inside = [1 for x, y, w, h in re.findall(r'^display: attach .*: taken; shape \d+: \((-?\d+), (-?\d+)\) (\d+) x (\d+),',
-                                                       display_text[m.end():], re.M)
+                                                       display_text[m.end():end], re.M)
                           if int(x) >= rx and int(y) >= ry and int(x) + int(w) <= rx + rw and int(y) + int(h) <= ry + rh]
-                fact('slow region %s after update %s: (%d, %d) %d x %d, CPU work %s ms; updates taken inside it afterwards: %d'
-                     % (m.group(7), m.group(1), rx, ry, rw, rh, m.group(2), len(inside)), float(m.group(2)) > 100.0 and not inside)
+                right = all((float(t.group(7)) > 100.0) == (t.group(9) == 'kept') and (t.group(8) == 'over') == (t.group(9) == 'kept')
+                            for t in tries)
+                dropped = [t.group(1) for t in tries if t.group(9) == 'dropped']
+                fact('slow region %s after update %s: (%d, %d) %d x %d, CPU work %s ms; updates taken inside it afterwards: %d%s'
+                     % (m.group(7), m.group(1), rx, ry, rw, rh, m.group(2), len(inside),
+                        ('; tried again %d times, %s' % (len(tries), 'dropped after update ' + dropped[0] if dropped else 'kept'))
+                        if tries else ''),
+                     float(m.group(2)) > 100.0 and len(inside) == len(tries) and right)
             latch = latched_at(display_text)
             if latch is None:
                 fact('slow-CPU latch: did not fire', True)
@@ -563,6 +582,20 @@ def selftest():
     slow_region = ('display: update 9: CPU work 129.9 ms, over 100 ms: its region (0, 0) 1920 x 58 left to WindowServer (slow region 1 of 8)\n'
                    'display: attach (0, 0, 1), screen 0x0: a region the CPU path was too slow for before; shape 97: (1785, 0) 85 x 22, 1 rectangles, options 0xd\n'
                    'display: refused: a region the CPU path was too slow for before\n')
+    retry_kept = ('display: attach (0, 0, 1), screen 0x0: taken; shape 99: (10, 0) 300 x 22, 1 rectangles, options 0xd\n'
+                  'display: update 10: slow region (0, 0) 1920 x 58 tried again after 16 refusals: CPU work 130.2 ms, over 100 ms: region kept (next try after 32)\n')
+    retry_dropped = ('display: attach (0, 0, 1), screen 0x0: taken; shape 101: (10, 0) 300 x 22, 1 rectangles, options 0xd\n'
+                     'display: update 11: slow region (0, 0) 1920 x 58 tried again after 32 refusals: CPU work 40.5 ms, under 100 ms: region dropped\n')
+    def retried(text, drop=True):
+        # the sample's updates are taken at (300, 540) 48 x 40: a slow region there after update 21, update 22 a try kept,
+        # update 23 a try that drops it, update 24 taken inside afterwards
+        def after(text, update, line):
+            mark = text.index('\n', text.index('display: update %d: software shown' % update)) + 1
+            return text[:mark] + line + text[mark:]
+        text = after(text, 21, 'display: update 21: CPU work 150.0 ms, over 100 ms: its region (300, 540) 48 x 40 left to WindowServer (slow region 1 of 8)\n')
+        text = after(text, 22, 'display: update 22: slow region (300, 540) 48 x 40 tried again after 16 refusals: CPU work 120.0 ms, over 100 ms: region kept (next try after 32)\n')
+        return after(text, 23, 'display: update 23: slow region (300, 540) 48 x 40 tried again after 32 refusals: CPU work 12.0 ms, '
+                     + ('under 100 ms: region dropped\n' if drop else 'over 100 ms: region kept (next try after 64)\n'))
     lazy_direct_cases = [
         ('as it must be', lazy_direct, True),
         ('no direct check of the plain kind', re.sub(r'^display: direct check: \d+ pixels.*\n', '', lazy_direct, flags=re.M), True),
@@ -587,6 +620,15 @@ def selftest():
         ('a slow region (b07-6d: allowed)', lazy_direct + slow_region, True),
         ('a slow region with an update taken inside it later', lazy_direct + slow_region
          + 'display: attach (0, 0, 1), screen 0x0: taken; shape 99: (10, 10) 5 x 5, 1 rectangles, options 0xd\n', False),
+        ('2026-12-05: a slow region tried again, kept, then dropped', retried(lazy_direct), True),
+        ('2026-12-05: the same, without the drop (update 24 taken inside)', retried(lazy_direct, drop=False), False),
+        ('2026-12-05: tries in a run that is not lazy do not count', retried(lazy_direct).replace("display: lazy (B-03's next form", "display: lazy (B-03's other form"), False),
+        ('2026-12-05: a try without its line', lazy_direct + slow_region + retry_kept
+         + 'display: attach (0, 0, 1), screen 0x0: taken; shape 103: (10, 10) 5 x 5, 1 rectangles, options 0xd\n', False),
+        ('2026-12-05: a kept try under the limit', lazy_direct + slow_region + retry_kept.replace('130.2 ms, over', '30.2 ms, over'), False),
+        ('2026-12-05: a dropped try over the limit', lazy_direct + slow_region + retry_dropped.replace('40.5 ms, under', '140.5 ms, under'), False),
+        ('2026-12-05: a try of another region does not count', lazy_direct + slow_region
+         + retry_kept.replace('(0, 0) 1920 x 58 tried', '(0, 0) 1920 x 22 tried'), False),
         ('the slow-CPU latch fired', lazy_direct + 'display: update 9: CPU work 702.2 ms, over 100 ms: no more updates taken (slow-CPU latch)\n'
          'display: attach (0, 0, 1), screen 0x0: the CPU path was too slow before; shape 101: (0, 0) 325 x 342, 2 rectangles, options 0xd\n'
          'display: refused: the CPU path was too slow before\n', False),

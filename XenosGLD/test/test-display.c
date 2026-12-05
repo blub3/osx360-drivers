@@ -738,6 +738,95 @@ static void lazy(void) {
   expect(strcmp(xenos_attach_name(XD_SLOW), "the CPU path was too slow before") == 0 &&
          strcmp(xenos_attach_name(XD_SLOW_REGION), "a region the CPU path was too slow for before") == 0, "slow: the reasons' names", 0, 0);
   xenos_display_end(&d);
+  /* directLazy (2026-12-05, after b09-6): a slow region is tried again after 16 refusals inside it; slow again: kept, the wait
+     doubled up to 1,024; under the limit: dropped. Without directLazy a region refuses for good (as above). */
+  {
+    uint32_t k, seq = 200, waits[8], n;
+    xenos_display_init(&d, &hooks, XD_SHOW, 1000000, 10000);
+    d.cpuLimitSeconds = 0.1;
+#define SLOW_TAKE(X, Y, W, H) (setShape((X), (Y), (W), (H), seq++), xenos_display_attach(&d, 1))
+#define SLOW_DRAW() (expect(xenos_display_stock(&d, 2), "slow retry: stock", 0, 0), drawFill(&d, 1, 1, 5, 5, 0xff203040u, XC_SLOT_QUADS), \
+                     software(&d), xenos_display_flush(&d, &why))
+    expect(SLOW_TAKE(10, 10, 60, 40) == XD_TAKEN, "slow retry: plain, taken before", 0, 0);
+    SLOW_DRAW();
+    expect(xenos_display_cpu_time(&d, 0.25) == 1 && d.slowRegions == 1, "slow retry: plain, a region", d.slowRegions, 0);
+    for (k = 0; k < 100; k++) {
+      const XenosAttachReason r = SLOW_TAKE(20, 20, 5, 5);
+      if (r != XD_SLOW_REGION) { expect(0, "slow retry: plain, refused for good", k, r); break; }
+    }
+    expect(d.slowTrying == 0, "slow retry: plain, never tried again", d.slowTrying, 0);
+    xenos_display_end(&d);
+
+    xenos_display_init(&d, &hooks, XD_SHOW, 1000000, 10000);
+    d.cpuLimitSeconds = 0.1;
+    d.directLazy = 1;
+    expect(SLOW_TAKE(10, 10, 60, 40) == XD_TAKEN, "slow retry: taken before", 0, 0);
+    SLOW_DRAW();
+    expect(xenos_display_cpu_time(&d, 0.25) == 1 && d.slowRegions == 1 && d.slowWait[0] == XD_SLOW_WAIT_FIRST,
+           "slow retry: a region, first wait", d.slowRegions, d.slowWait[0]);
+    /* slow again, each time: the waits 16, 32, ..., 1024, 1024 */
+    for (n = 0; n < 8; n++) {
+      const uint32_t wait = d.slowWait[0];
+      waits[n] = wait;
+      for (k = 0; k < wait; k++)
+        if (SLOW_TAKE(20 + (int)(k % 7), 20, 5, 5) != XD_SLOW_REGION) { expect(0, "slow retry: refused while waiting", n, k); break; }
+      expect(SLOW_TAKE(20, 20, 5, 5) == XD_TAKEN && d.slowTrying == 1, "slow retry: taken after the wait", n, d.slowTrying);
+      SLOW_DRAW();
+      expect(xenos_display_cpu_time(&d, 0.3) == 4 && d.slowRegions == 1 && d.slowTriedAfter == wait &&
+             d.slowTried.x == 10 && d.slowTried.w == 60 && d.slowTrying == 0, "slow retry: slow again, kept", n, d.slowTriedAfter);
+    }
+    expect(waits[0] == 16 && waits[1] == 32 && waits[5] == 512 && waits[6] == 1024 && waits[7] == 1024 && d.slowWait[0] == 1024,
+           "slow retry: waits double up to 1,024", waits[1], waits[7]);
+    /* fast this time: dropped; the next update inside is taken without a try */
+    d.slowLeft[0] = 0;
+    expect(SLOW_TAKE(30, 30, 5, 5) == XD_TAKEN && d.slowTrying == 1, "slow retry: tried", 0, d.slowTrying);
+    SLOW_DRAW();
+    expect(xenos_display_cpu_time(&d, 0.05) == 3 && d.slowRegions == 0, "slow retry: under the limit, dropped", d.slowRegions, 0);
+    expect(SLOW_TAKE(30, 30, 5, 5) == XD_TAKEN && d.slowTrying == 0, "slow retry: taken plainly after the drop", 0, d.slowTrying);
+    SLOW_DRAW();
+    expect(xenos_display_cpu_time(&d, 0.05) == 0, "slow retry: nothing after the drop", 0, 0);
+    /* three regions; the middle one dropped: the others keep their places, waits and counts */
+    for (k = 0; k < 3; k++) {
+      expect(SLOW_TAKE(40 * (int)k, 100, 30, 30) == XD_TAKEN, "slow retry: three regions", k, 0);
+      SLOW_DRAW();
+      expect(xenos_display_cpu_time(&d, 0.2) == 1, "slow retry: three regions", k, d.slowRegions);
+    }
+    expect(SLOW_TAKE(5, 105, 5, 5) == XD_SLOW_REGION && d.slowLeft[0] == 15, "slow retry: the first counts down", d.slowLeft[0], 0);
+    d.slowLeft[1] = 0;
+    expect(SLOW_TAKE(45, 105, 5, 5) == XD_TAKEN && d.slowTrying == 2, "slow retry: the middle one tried", d.slowTrying, 0);
+    SLOW_DRAW();
+    expect(xenos_display_cpu_time(&d, 0.01) == 3 && d.slowRegions == 2 && d.slowRegion[0].x == 0 && d.slowRegion[1].x == 80 &&
+           d.slowLeft[0] == 15 && d.slowLeft[1] == XD_SLOW_WAIT_FIRST, "slow retry: the middle one dropped, the others kept",
+           d.slowRegions, d.slowRegion[1].x);
+    /* a try whose update is not drawn: the next attach forgets it, and a slow update elsewhere is a new region */
+    d.slowLeft[0] = 0;
+    expect(SLOW_TAKE(5, 105, 5, 5) == XD_TAKEN && d.slowTrying == 1, "slow retry: tried, not drawn", d.slowTrying, 0);
+    expect(SLOW_TAKE(150, 20, 5, 5) == XD_TAKEN && d.slowTrying == 0, "slow retry: forgotten at the next attach", d.slowTrying, 0);
+    SLOW_DRAW();
+    expect(xenos_display_cpu_time(&d, 0.2) == 1 && d.slowRegions == 3 && d.slowRegion[2].x == 150 && d.slowLeft[0] == 0,
+           "slow retry: a new region, the old one still due", d.slowRegions, d.slowLeft[0]);
+    /* inside two regions: refused while either waits (the waiting one counted down, the due one not); taken when both are due,
+       trying the first */
+    expect(SLOW_TAKE(0, 90, 120, 60) == XD_TAKEN, "slow retry: a big one", 0, 0);
+    SLOW_DRAW();
+    expect(xenos_display_cpu_time(&d, 0.2) == 1 && d.slowRegions == 4, "slow retry: a big region", d.slowRegions, 0);
+    d.slowLeft[0] = 3;                      /* (0, 100) 30 x 30 waits, (0, 90) 120 x 60 is due */
+    d.slowLeft[3] = 0;
+    expect(SLOW_TAKE(10, 105, 5, 5) == XD_SLOW_REGION && d.slowLeft[0] == 2 && d.slowLeft[3] == 0 && d.slowTrying == 0,
+           "slow retry: inside two, one waiting", d.slowLeft[0], d.slowLeft[3]);
+    d.slowLeft[0] = 0;
+    expect(SLOW_TAKE(10, 105, 5, 5) == XD_TAKEN && d.slowTrying == 1, "slow retry: inside two, both due", d.slowTrying, 0);
+    SLOW_DRAW();
+    expect(xenos_display_cpu_time(&d, 0.01) == 3 && d.slowRegions == 3 && d.slowRegion[2].x == 0 && d.slowRegion[2].w == 120,
+           "slow retry: the first dropped, the big one kept", d.slowRegions, d.slowRegion[2].w);
+    expect(SLOW_TAKE(10, 105, 5, 5) == XD_TAKEN && d.slowTrying == 3, "slow retry: then the big one tried", d.slowTrying, 0);
+    SLOW_DRAW();
+    expect(xenos_display_cpu_time(&d, 0.3) == 4 && d.slowRegions == 3 && d.slowLeft[2] == 32, "slow retry: the big one kept",
+           d.slowRegions, d.slowLeft[2]);
+    xenos_display_end(&d);
+#undef SLOW_TAKE
+#undef SLOW_DRAW
+  }
   setShape(10, 10, 60, 40, 1);
   /* no painter: never lazy */
   xenos_display_init(&d, &hooks, XD_SHOW, 10, 10000);

@@ -900,7 +900,8 @@ static void shown(void) {
   SAY("display: update %u: GPU path %.1f ms for %u pixels%s%s\n", (unsigned)display.counts.taken,
       (xenos_gpu_exec_seconds[0] + xenos_gpu_exec_seconds[1] + xenos_gpu_exec_seconds[2] - gpuBefore) * 1e3, (unsigned)pixels,
       xenos_gpu_exec_cached ? " (cached)" : "", display.counts.cpuCatchUps != catchUps ? ", CPU caught up" : "");
-  switch (xenos_display_cpu_time(&display, cpuUpdateSeconds)) {
+  const int slow = xenos_display_cpu_time(&display, cpuUpdateSeconds);
+  switch (slow) {
     case 1:
       SAY("display: update %u: CPU work %.1f ms, over %.0f ms: its region (%d, %d) %d x %d left to WindowServer (slow region %u of %u)\n",
           (unsigned)display.counts.taken, cpuUpdateSeconds * 1e3, display.cpuLimitSeconds * 1e3, (int)display.shape.bounds.x, (int)display.shape.bounds.y,
@@ -910,6 +911,20 @@ static void shown(void) {
       SAY("display: update %u: CPU work %.1f ms, over %.0f ms: no more updates taken (slow-CPU latch)\n", (unsigned)display.counts.taken,
           cpuUpdateSeconds * 1e3, display.cpuLimitSeconds * 1e3);
       break;
+    case 3:
+    case 4: {                              /* directLazy: a slow region tried again */
+      const unsigned after = (unsigned)display.slowTriedAfter;
+      const unsigned next = 2 * after > XD_SLOW_WAIT_MOST ? (unsigned)XD_SLOW_WAIT_MOST : 2 * after;
+      if (slow == 3)
+        SAY("display: update %u: slow region (%d, %d) %d x %d tried again after %u refusals: CPU work %.1f ms, under %.0f ms: region dropped\n",
+            (unsigned)display.counts.taken, (int)display.slowTried.x, (int)display.slowTried.y, (int)display.slowTried.w,
+            (int)display.slowTried.h, after, cpuUpdateSeconds * 1e3, display.cpuLimitSeconds * 1e3);
+      else
+        SAY("display: update %u: slow region (%d, %d) %d x %d tried again after %u refusals: CPU work %.1f ms, over %.0f ms: region kept (next try after %u)\n",
+            (unsigned)display.counts.taken, (int)display.slowTried.x, (int)display.slowTried.y, (int)display.slowTried.w,
+            (int)display.slowTried.h, after, cpuUpdateSeconds * 1e3, display.cpuLimitSeconds * 1e3, next);
+      break;
+    }
   }
   cpuUpdateSeconds = 0;
 #endif

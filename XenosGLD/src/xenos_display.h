@@ -109,6 +109,14 @@ typedef struct {
   int slowLatched;
   XenosRect slowRegion[8];
   uint32_t slowRegions;
+  /* directLazy (2026-12-05, after b09-6): a slow region is not for good. After slowWait[i] updates refused inside it
+     (slowLeft[i] counts them down) one is taken and timed again: under the limit, the region is dropped; over it, kept with
+     the wait doubled (XD_SLOW_WAIT_FIRST up to XD_SLOW_WAIT_MOST). Once the framebuffer may be stale, an update's CPU work is
+     only its picture layers, so the first full CPU picture after an attach is no measure for later ones (b09-6: update 1,
+     the whole menu bar, 134 ms; the 152 later menu bar updates were all refused). slowTrying: 1 + the region the update
+     being taken tries again, else 0; slowTried and slowTriedAfter: the region and its wait, for the log. */
+  uint32_t slowWait[8], slowLeft[8], slowTrying, slowTriedAfter;
+  XenosRect slowTried;
   XenosDisplayMode mode;
   uint32_t limitUpdates, limitPixels;      /* 0 updates: nothing is taken */
   uint32_t done;                           /* updates flushed */
@@ -179,8 +187,10 @@ int xenos_display_cpu_needed(XenosDisplay *d, uint32_t layersBefore);
    become a layer copied from d->picture now. */
 void xenos_display_drawn(XenosDisplay *d);
 /* The slow-CPU limit: the CPU time of the update just flushed (its bounds are still d->shape.bounds). 0: under the limit (or
-   off); 1: its bounds became a slow region; 2: that was one too many, nothing more is taken. */
-enum { XD_SLOW_REGIONS = 8 };
+   off); 1: its bounds became a slow region; 2: that was one too many, nothing more is taken; directLazy, an update taken
+   inside a slow region to try it again: 3: under the limit, the region dropped; 4: over it, the region kept, its wait
+   doubled (d->slowTried, d->slowTriedAfter say which and after how many refusals). */
+enum { XD_SLOW_REGIONS = 8, XD_SLOW_WAIT_FIRST = 16, XD_SLOW_WAIT_MOST = 1024 };
 int xenos_display_cpu_time(XenosDisplay *d, double seconds);
 /* GPU alone: a drawing of this update cannot be drawn; nothing of it is shown, and nothing more is taken. */
 void xenos_display_give_up(XenosDisplay *d);

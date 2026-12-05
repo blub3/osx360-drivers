@@ -70,7 +70,7 @@ static int makeRoom(XenosDisplay *d, uint32_t pixels) {
   return 1;
 }
 
-static int insideSlowRegion(const XenosDisplay *d, const XenosRect *b);
+static int insideSlowRegion(XenosDisplay *d, const XenosRect *b);
 
 static XenosAttachReason decideAttach(XenosDisplay *d, uint32_t id) {
   const XenosScreen *screen;
@@ -79,6 +79,7 @@ static XenosAttachReason decideAttach(XenosDisplay *d, uint32_t id) {
   if (d->mode == XD_REFUSE || d->liveFinished || (d->mode == XD_DIRECT && !d->hooks.direct)) return XD_MODE;
   if (d->latched) return XD_LATCHED;
   if (d->givenUp) return XD_GAVE_UP;
+  d->slowTrying = 0;
   if (d->slowLatched) return XD_SLOW;
   if (d->done >= d->limitUpdates && (d->mode != XD_SHOW || d->limitUpdates != XD_UNLIMITED_UPDATES)) return XD_LIMIT;
   if (!d->hooks.query(d->hooks.context, id, &d->shape)) return XD_QUERY;
@@ -200,18 +201,47 @@ static void catchUpTo(XenosDisplay *d, uint32_t layers) {
 static void catchUp(XenosDisplay *d) { catchUpTo(d, d->layerCount); }
 
 int xenos_display_cpu_time(XenosDisplay *d, double seconds) {
-  if (d->cpuLimitSeconds <= 0 || d->slowLatched || !(seconds > d->cpuLimitSeconds)) return 0;
+  const uint32_t trying = d->slowTrying;
+  uint32_t i;
+  d->slowTrying = 0;
+  if (d->cpuLimitSeconds <= 0 || d->slowLatched) return 0;
+  if (trying != 0 && trying <= d->slowRegions) {          /* directLazy: a slow region tried again */
+    i = trying - 1;
+    d->slowTried = d->slowRegion[i];
+    d->slowTriedAfter = d->slowWait[i];
+    if (seconds > d->cpuLimitSeconds) {
+      d->slowWait[i] = d->slowWait[i] >= XD_SLOW_WAIT_MOST / 2 ? XD_SLOW_WAIT_MOST : 2 * d->slowWait[i];
+      d->slowLeft[i] = d->slowWait[i];
+      return 4;
+    }
+    for (d->slowRegions--; i < d->slowRegions; i++) {
+      d->slowRegion[i] = d->slowRegion[i + 1];
+      d->slowWait[i] = d->slowWait[i + 1];
+      d->slowLeft[i] = d->slowLeft[i + 1];
+    }
+    return 3;
+  }
+  if (!(seconds > d->cpuLimitSeconds)) return 0;
   if (d->slowRegions == XD_SLOW_REGIONS) { d->slowLatched = 1; return 2; }
-  d->slowRegion[d->slowRegions++] = d->shape.bounds;
+  i = d->slowRegions++;
+  d->slowRegion[i] = d->shape.bounds;
+  d->slowWait[i] = d->slowLeft[i] = XD_SLOW_WAIT_FIRST;
   return 1;
 }
 
-static int insideSlowRegion(const XenosDisplay *d, const XenosRect *b) {
-  uint32_t i;
+/* Refused if inside a slow region; directLazy: inside regions whose wait is over only, the update tries one again. */
+static int insideSlowRegion(XenosDisplay *d, const XenosRect *b) {
+  uint32_t i, trying = 0;
+  int refused = 0;
   for (i = 0; i < d->slowRegions; i++) {
     const XenosRect *r = &d->slowRegion[i];
-    if (b->x >= r->x && b->y >= r->y && b->x + b->w <= r->x + r->w && b->y + b->h <= r->y + r->h) return 1;
+    if (!(b->x >= r->x && b->y >= r->y && b->x + b->w <= r->x + r->w && b->y + b->h <= r->y + r->h)) continue;
+    if (!d->directLazy) return 1;
+    if (d->slowLeft[i] > 0) { d->slowLeft[i]--; refused = 1; }
+    else if (trying == 0) trying = i + 1;
   }
+  if (refused) return 1;
+  d->slowTrying = trying;
   return 0;
 }
 
