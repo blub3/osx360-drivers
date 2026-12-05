@@ -2,9 +2,9 @@
 
 ## Waiting for the owner
 
-Kept current by the agent with every commit. Newest state: 2026-12-05 about 20:55. **b11's sheet passed in full on the boot of 20:40, and b11 is loaded.** The start failure at 20:34 on the boot of 20:27 did not repeat (cause not known; [guess] an occasional stall at start). b11's new re-presents ran on hardware: 21 after the attach, and the stale request found the surface current. **b11-6 waits for your go** (you at the mouse for five minutes). After it, the Xbox goes to the firmware starts.
+Kept current by the agent with every commit. Newest state: 2026-12-05 about 21:30. **b11-6 ran on your go and FAILED on two things.** The moved window's frame (96 pixels) is still missing in step 1, as in b10-6. b11's extra copies did not help, so my guess about the cause was wrong. And the run analysis's rule for slow areas did not expect overlapping Dock areas. Lazy mode worked well: 217 of 260 updates needed no CPU picture. The Dock's area was slow on the CPU (100 to 122 ms) again and again; the retry gave it back to the GPU each time. Both problems go to host work first. **Please tell me what you saw** (slow at the start, the Dock, anything wrong).
 
-**Xbox now:** booted 20:40:39; b11 loaded by hand 20:43; normal software desktop, nothing running, health PASS (20:49). The desk names the gpu thread (quiet).
+**Xbox now:** released to the lead for the firmware starts after b11-6 (b11 was loaded by hand and is gone after the first restart). Health PASS with the GPU suite at 21:25.
 
 **Done since you left:**
 
