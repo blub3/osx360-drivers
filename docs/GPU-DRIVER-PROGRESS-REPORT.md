@@ -2,9 +2,9 @@
 
 ## Waiting for the owner
 
-Kept current by the agent with every commit. Newest state: 2026-12-05 about 20:45. **Your restart at 20:27 did not get b11 running: XenosGPU's start failed at its first command (the GPU stalled and stayed busy).** This is the first failed start on a fresh boot in the log. b11's changes are not in the start path, so [guess] it is an intermittent GPU stall at start. I did not try a second start on this boot. b10-6 this morning failed one criterion (the moved window's frame, 96 pixels); lazy mode came on. **Please tell me what you saw in b10-6** if you remember.
+Kept current by the agent with every commit. Newest state: 2026-12-05 about 20:55. **b11's sheet passed in full on the boot of 20:40, and b11 is loaded.** The start failure at 20:34 on the boot of 20:27 did not repeat (cause not known; [guess] an occasional stall at start). b11's new re-presents ran on hardware: 21 after the attach, and the stale request found the surface current. **b11-6 waits for your go** (you at the mouse for five minutes). After it, the Xbox goes to the firmware starts.
 
-**Xbox now:** booted 20:27; XenosGPU not loaded (start failed 20:34); normal software desktop on the CPU refresh, health PASS without the GPU suite (20:36). Nothing running, hand-over ready. **b11 staged** in `/Library/OSX360Dev/xenos-b11`; its sheet needs another restart.
+**Xbox now:** booted 20:40:39; b11 loaded by hand 20:43; normal software desktop, nothing running, health PASS (20:49). The desk names the gpu thread (quiet).
 
 **Done since you left:**
 
