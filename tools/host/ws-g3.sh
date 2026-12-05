@@ -304,6 +304,7 @@ g3d_desktop_probe() {
 step "state before"
 scene_check="w=\$(md5 -q ./g3/ws-scene) && [ \"\$w\" = '$SCENE' ] && echo \"ws-scene \$w\" || exit 1"
 [ -z "$SMALL_SCENE" ] || scene_check=:
+xbox 'ioreg -p IODeviceTree -w0 -n chosen | grep -o "BootXCacheHits\" = <[0-9a-f]*>" | sed "s/^/boot: /"'   # the kind of boot (CLAUDE.md s12)
 xbox "date; cd; ls -d ./accel-probe ./qe-probe ./window-check || exit 1; kextstat | grep -i XenosAccel && exit 1
   k=\$(md5 -q $DIR/Contents/MacOS/XenosAccel); c=\$(md5 -q ./window-check); echo \"kext \$k, window-check \$c\"
   [ \$k = $KEXT ] && [ \$c = $CHECK ] || exit 1
