@@ -160,8 +160,8 @@ static int npool;
 struct tri { short a, b, c; };
 static struct tri ipair[200], fpair[320];
 static int nipair, nfpair, irand0, frand0;
-static short fun[64], fcvt[16], fxun[12], small[8], shA[4], shB[24];
-static int nfun, nfcvt, nfxun;
+static short fp1_in[64], fp2fx_in[16], fx2fp_in[12], small[8], shA[4], shB[24];
+static int nfp1, nfp2fx, nfx2fp;
 static int v_pat;
 
 /* xorshift32 (shifts 13, 17, 5), seed 0x0A17EC01. */
@@ -254,6 +254,10 @@ static int vec_random_float(void)
 
 static void ipair_add(int a, int b)
 {
+    int i;
+    for (i = 0; i < nipair; i++)
+        if (ipair[i].a == a && ipair[i].b == b)
+            return;         /* a line's key must be unique */
     ipair[nipair].a = (short)a;
     ipair[nipair].b = (short)b;
     nipair++;
@@ -351,27 +355,27 @@ static void build_inputs(void)
 
     /* One-operand floating-point inputs. */
     for (j = 0; j < 8; j++)
-        fun[nfun++] = (short)vec_w(FE + 4 * j);
+        fp1_in[nfp1++] = (short)vec_w(FE + 4 * j);
     for (j = 0; j < 4; j++)
-        fun[nfun++] = (short)vec_w(RV + 4 * j);
+        fp1_in[nfp1++] = (short)vec_w(RV + 4 * j);
     for (j = 0; j < 4; j++)
-        fun[nfun++] = (short)vec_w(EX + 4 * j);
+        fp1_in[nfp1++] = (short)vec_w(EX + 4 * j);
     for (i = 0; i < 32; i++)
-        fun[nfun++] = fpair[frand0 + i].b;
+        fp1_in[nfp1++] = fpair[frand0 + i].b;
     /* Floating point to fixed point. */
     for (j = 0; j < 8; j++)
-        fcvt[nfcvt++] = (short)vec_w(FE + 4 * j);
+        fp2fx_in[nfp2fx++] = (short)vec_w(FE + 4 * j);
     for (j = 0; j < 4; j++)
-        fcvt[nfcvt++] = (short)vec_w(RV + 4 * j);
+        fp2fx_in[nfp2fx++] = (short)vec_w(RV + 4 * j);
     for (i = 0; i < 4; i++)
-        fcvt[nfcvt++] = fpair[frand0 + 16 + i].a;
+        fp2fx_in[nfp2fx++] = fpair[frand0 + 16 + i].a;
     /* Fixed point to floating point. */
     for (j = 0; j < 4; j++)
-        fxun[nfxun++] = (short)vec_w(E32 + 4 * j);
+        fx2fp_in[nfx2fp++] = (short)vec_w(E32 + 4 * j);
     for (j = 0; j < 2; j++)
-        fxun[nfxun++] = (short)vec_w(RI + 4 * j);
+        fx2fp_in[nfx2fp++] = (short)vec_w(RI + 4 * j);
     for (i = 0; i < 6; i++)
-        fxun[nfxun++] = ipair[irand0 + i].a;
+        fx2fp_in[nfx2fp++] = ipair[irand0 + i].a;
     /* A short list for the instructions with many immediates. */
     small[0] = (short)s1;
     small[1] = (short)s3;
@@ -782,19 +786,26 @@ static void run_form(int fi)
                     vcase(fi, nj, 0, -1, small[j], -1, "");
             } else if (f->test == T_INT && f->kind == K_NONE) {
                 vcase(fi, nj, 0, -1, -1, -1, "");
+            } else if (f->test == T_INT && f->kind == K_B) {
+                for (i = 0; i < nipair; i++) {      /* each vB once */
+                    for (j = 0; j < i; j++)
+                        if (ipair[j].b == ipair[i].b)
+                            break;
+                    if (j == i)
+                        vcase(fi, nj, 0, -1, ipair[i].b, -1, "");
+                }
             } else if (f->test == T_INT) {
                 for (i = 0; i < nipair; i++)
-                    vcase(fi, nj, 0, f->kind == K_B ? -1 : ipair[i].a, ipair[i].b,
-                          f->kind == K_ABC ? ipair[i].c : -1, "");
+                    vcase(fi, nj, 0, ipair[i].a, ipair[i].b, f->kind == K_ABC ? ipair[i].c : -1, "");
             } else if (f->test == T_FX2FP) {
-                for (i = 0; i < nfxun; i++)
-                    vcase(fi, nj, 0, -1, fxun[i], -1, "");
+                for (i = 0; i < nfx2fp; i++)
+                    vcase(fi, nj, 0, -1, fx2fp_in[i], -1, "");
             } else if (f->test == T_FP2FX) {
-                for (i = 0; i < nfcvt; i++)
-                    vcase(fi, nj, 0, -1, fcvt[i], -1, "");
+                for (i = 0; i < nfp2fx; i++)
+                    vcase(fi, nj, 0, -1, fp2fx_in[i], -1, "");
             } else if (f->kind == K_B) {
-                for (i = 0; i < nfun; i++)
-                    vcase(fi, nj, 0, -1, fun[i], -1, "");
+                for (i = 0; i < nfp1; i++)
+                    vcase(fi, nj, 0, -1, fp1_in[i], -1, "");
             } else {
                 for (i = 0; i < nfpair; i++)
                     vcase(fi, nj, 0, fpair[i].a, fpair[i].b, f->kind == K_ABC ? fpair[i].c : -1, "");
@@ -834,9 +845,9 @@ static void run_form(int fi)
         vcase(fi, nj0, 1, f->kind == K_B ? -1 : ipair[0].a, f->test == T_BITSHIFT ? shB[0] : ipair[0].b,
               f->kind == K_ABC ? ipair[0].c : -1, "");
     else if (f->test == T_FX2FP)
-        vcase(fi, nj0, 1, -1, fxun[0], -1, "");
+        vcase(fi, nj0, 1, -1, fx2fp_in[0], -1, "");
     else if (f->kind == K_B)
-        vcase(fi, nj0, 1, -1, fun[2], -1, "");
+        vcase(fi, nj0, 1, -1, fp1_in[2], -1, "");
     else
         vcase(fi, nj0, 1, fpair[8].a, fpair[8].b, f->kind == K_ABC ? fpair[8].c : -1, "");
 }
@@ -872,7 +883,7 @@ static void pre_tests(void)
     GUARDED(vrsave = av_pre_mfvrsave());
     if (pre_ok("mfspr-vrsave", av_pre_mfvrsave))
         printf("# vrsave at start %08x\n", (unsigned int)vrsave);
-    /* All ones: the kernel keeps every vector register across a switch. */
+    /* The harness sets VRSAVE itself for every run (harness.s). */
     GUARDED(av_pre_mtvrsave(0xFFFFFFFFu));
     pre_ok("mtspr-vrsave", av_pre_mtvrsave);
 

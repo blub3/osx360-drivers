@@ -128,7 +128,93 @@ Not covered by these criteria, and not claimed: that the program runs on Mac
 OS X 10.4.11 or on the console. It is built for 10.4 (B3) and was run only on
 the G5 (10.5.8).
 
+### Results
+
+Branch `altivec/reference`. Build host and test machine: the G5 (Power Mac G5
+`PowerMac11,2`, "PowerPC G5 (1.0)", 2 processors, `hw.cpusubtype` 100, Mac OS
+X 10.5.8), `gcc-4.0` (4.0.1, build 5493), `MacOSX10.4u.sdk`, assembler
+`cctools-698.1`. The Xbox was not used. Everything below is the output of
+`tools/g5-run.sh`, last run at 21:11.
+
+**A fault found by criterion P1, and fixed before the reference was taken.**
+The first three runs gave three different files. One line showed v4, v5 and
+v6 as `7fffdead7fffdead...` after the run: the registers were lost at a
+context switch. Cause, measured on the G5 with a probe: Mac OS X keeps a
+vector register across a context switch only if its bit in VRSAVE is set, and
+after a `siglongjmp` out of a signal handler VRSAVE is `0x00000FFF` (v20 to
+v31 only), whatever it was before. The program had set VRSAVE once at its
+start, and the two self-test traps at the start of every run cleared it. Fix:
+`av_run` sets VRSAVE to all ones for each run and restores it after. Since
+then 27 of 27 runs are identical: 3 in a row, and 24 run four at a time beside
+two busy loops. This matters for tasks AV-2 and AV-5 as well: a kernel path
+that drops VRSAVE loses registers silently.
+
+A second fault, found by the comparison tool: two result lines of the
+one-operand forms had the same key. Each vB is now used once per form.
+
+| Criterion | Result |
+| --- | --- |
+| B1 stub words against the assembler | pass: 459 of 459 equal |
+| B2 stub words named by `otool -tv` | pass: 459 of 459 named with the list's mnemonic |
+| B3 Mach-O header and libraries | pass: cputype 18, cpusubtype 0; only `/usr/lib/libSystem.B.dylib` |
+| B4 no AltiVec in the C code | pass: 0 of 115 distinct mnemonics of `avtest.o` are in the list; in the linked program they are only in `_av_run`, `_av_pre_*` and `_av_stubs` |
+| R1 end line | pass: `end lines=33422 traps=2`, 33,422 non-comment lines |
+| R2 coverage | pass: 175 of 175 forms have result lines (33,119 lines); 16 of 16 forms with an immediate have every value; 26 of 26 floating-point forms have `nj=0` and `nj=1`; 13 of 13 record forms have `cr6=` on every line; 0 forms lack `sat=` |
+| R3 stubs unchanged | pass: `changed=0` |
+| R4 traps and side effects | pass: 2 `TRAP` lines, `selftest illegal > TRAP ILL at=insn` and `selftest badaddr > TRAP MEM at=insn`; 0 lines with a side effect |
+| R5 checksums | pass: SHA-1 `8f2e6b09a4bdcaa3b1916aa0068c7e59b8e6e1f5` on the G5 and here; SHA-256 `1750a1d82d79efb191b3425771228f2be51791abed2bea0b8caec180e090d59e`; MD5 `68d5b49c41ce5de07bbe8e478a8e0a4e` on both |
+| P1 repeatable | pass: 3 of 3 runs have the same SHA-256 (and the 27 above) |
+| P2 equal files | pass: 0 differences, exit status 0 |
+| P3.1 one hex digit of `d=` | pass: 1 difference, "wrong result", `vmsumshs a=v035 b=v034 c=v032` (line 21710), exit status 1 |
+| P3.2 `sat=0` to `sat=1` | pass: 1 difference, "wrong result", `vaddsws a=v000 b=v001` (line 2158) |
+| P3.3 `cr6=2` to `cr6=0` | pass: 1 difference, "wrong result", `vcmpgtub. a=v000 b=v000` (line 12975) |
+| P3.4 result to `TRAP ILL at=insn` | pass: 1 difference, "traps", `vperm a=v000 b=v006 c=v028` (line 24491) |
+| P3.5 one line removed | pass: 1 difference, "missing", `lvsr ea=r6+r7 off=2` (line 679). The tool also notes that the file is one line short of its end line's count |
+| P4 a wrong instruction | pass: `vaddubm` run with the stub of `vaddubs` gives 147 differences, all "wrong result", all for `vaddubm`; the other 174 forms, the `pre` lines and the self-tests are equal |
+| P5 the program goes on after a trap | pass: the two self-test traps are lines 305 and 307 of 33,811 |
+
+P3.1 to P3.4 were run both ways: the planted copy as the candidate, and the
+planted copy as the reference with a real run against it (the brief's
+wording). Each way reported the one planted line and nothing else. With the
+planted copy as the reference, P3.4 is reported as "wrong result", because
+then the real run holds a result where the reference holds a trap.
+
+One check beyond the criteria: `tools/avmodel.py` holds a second description
+of 76 forms, written in Python after the manual's pseudocode, and compares it
+with the output: **13,524 lines, 0 mismatches**. It shows that `a=`, `b=` and
+`c=` on a line are vA, vB and vC, that the immediates, `sat=` and `cr6=` are
+the right ones, and that loads and stores see the memory the program says.
+The swapped run of P4 gives 147 mismatches there too.
+
+### What the G5 does where the manual leaves it open
+
+Recorded in the reference as comments or marked lines, for task AV-4:
+
+- `lvebx`, `lvehx`, `lvewx` load the whole aligned quadword (the `#raw`
+  lines), not only the element.
+- `mtvscr` with all ones leaves `0x00010001`; the upper 96 bits of `mfvscr`'s
+  result are zero.
+- The estimates gave the same bits in all 27 runs. `vrefp` of 1.0 is
+  `0x3F7FF800`, not 1.0.
+
+### Stored
+
+- `instructions.tsv`: 159 instructions, 175 mnemonic forms, each with manual
+  page and opcode numbers.
+- `src/`, `Makefile`, `tools/`: the program and its checks.
+- `reference/g5.txt` (2,274,488 bytes) with `.sha256`, `.sha1`, `.md5`.
+
+### Not done, not known
+
+- The program has not run on Mac OS X 10.4.11 or on the console.
+- What the kernel's own `grade_binary` accepts on a processor reported as a
+  G3 was not read.
+- The definition of VSCR in the manual (its chapter 2) was not read; the two
+  bits were measured.
+- Not covered by the test: see "What the test does not cover" in `README.md`.
+
 ## Next step
 
-Build and check on the G5, run, store the reference, run the proof. Then the
-source study of the brief.
+The source study of the brief (`VMX128-SOURCES.md`): what is published about
+VMX128 against AltiVec. Then stop and report to the lead. AV-2 and AV-3 need
+the console and are not this thread's to start.

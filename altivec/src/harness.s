@@ -16,6 +16,12 @@
 ;   out: ctx.cr_out, ctx.ra_out, ctx.rb_out, ctx.vscr_out,
 ;        ctx.d_out = v3, ctx.a_out = v4, ctx.b_out = v5, ctx.c_out = v6
 ;   then VSCR = ctx.vscr_restore
+;
+; VRSAVE is all ones from the first load to the last store. Mac OS X keeps a
+; vector register across a context switch only if its VRSAVE bit is set; a
+; register without the bit comes back as 0x7FFFDEAD (seen on the G5,
+; LOG.md). The caller's VRSAVE cannot be relied on: after a siglongjmp out of
+; a signal handler it is 0x00000FFF (measured on the G5).
 	.globl _av_run
 _av_run:
 	mflr	r0
@@ -23,7 +29,11 @@ _av_run:
 	mfcr	r12
 	stw	r12,4(r1)
 	stw	r31,-4(r1)
+	mfspr	r11,256
+	stw	r11,-8(r1)
 	stwu	r1,-80(r1)
+	li	r5,-1
+	mtspr	256,r5
 	mr	r31,r3
 	li	r5,0x40
 	lvx	v10,r5,r31
@@ -62,6 +72,8 @@ _av_run:
 	lvx	v10,r5,r31
 	mtvscr	v10
 	addi	r1,r1,80
+	lwz	r11,-8(r1)
+	mtspr	256,r11
 	lwz	r31,-4(r1)
 	lwz	r12,4(r1)
 	mtcrf	0xFF,r12
