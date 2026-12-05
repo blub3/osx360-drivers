@@ -81,9 +81,9 @@ Kept current by the agent with every commit. Newest state: 2026-12-05 about 20:5
 
 At the end I leave the normal software desktop (GUI up, acceleration off, health PASS).
 
-**Your decision, if you want it:** the cursor block at `0x6400` keeps nothing (E-01 (c), four watched runs, registers read 0 while enabled). Probing it further would mean writing register bits no source names; I have not done that and plan the pointer without it (drawn with verified GPU operations). Tell me only if you want the probing.
+**Decided by the lead for you (2026-12-05, your "Yes, take them"; you can overrule it): no probing of the cursor block at `0x6400`** (`osx360/coordination/decisions.md`, entry 1). The pointer stays the one XenosGPU draws.
 
-**Waiting for your OK (no hurry, nothing stops):** (1) B-04, "shrink": shrinking nearest stretched copies on the GPU, which reverses your c2c rule. The Xbox measurements say the GPU takes GL's texel (b04s-1 to b04s-4, log of 2026-12-04 afternoon); the switch is built and off. Your yes adds "shrink" to run-sheet step 6b. (2) G-01's proposal: applications' OpenGL by interception on Apple's `GLDriver` (take the drawing slots the GPU path can do, pass the rest to the stock renderer). All of phase G (G-03 raster, G-04 shaders, G-05 textures, perspective, alpha test) is built as work-ahead on that proposal and tested only against the model; nothing of it has run on the GPU.
+**Now with the lead, by your delegation (you can overrule it):**  (1) B-04, "shrink": shrinking nearest stretched copies on the GPU, which reverses your c2c rule. The Xbox measurements say the GPU takes GL's texel (b04s-1 to b04s-4, log of 2026-12-04 afternoon); the switch is built and off. Your yes adds "shrink" to run-sheet step 6b. (2) G-01's proposal: applications' OpenGL by interception on Apple's `GLDriver` (take the drawing slots the GPU path can do, pass the rest to the stock renderer). All of phase G (G-03 raster, G-04 shaders, G-05 textures, perspective, alpha test) is built as work-ahead on that proposal and tested only against the model; nothing of it has run on the GPU.
 
 **Decisions taken alone:**
 
