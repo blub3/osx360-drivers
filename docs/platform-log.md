@@ -69,6 +69,107 @@ make -C XenonPlatform OSX_VERSION=tiger DARLING_SHELL= AS=/usr/bin/as \
 
 - Firmware passes no boot-args and the console has no working NVRAM. Test builds enable a feature with a personality property in the test mkext, for example `XenonPmapStats`.
 
+## 2026-12-06: Where the time goes on the default desktop: a measurement plan (written before any run)
+
+The owner asked at 13:17: "Could it be that some kind of loaded driver is missing and therefore the xbox is so super slow?" The lead asked at 13:20 for a plan to answer it. The aim is one table that says, measured, how much of the slowness comes from each suspect:
+- one processor of six;
+- no drawing by the GPU;
+- no AltiVec;
+- the USB disk;
+- 285 MB of memory;
+- plus three suspects of mine: the core's own speed, the emulated `dcbz` in CoreGraphics' fills, and background work.
+
+Written at 13:30, before any run. Nothing ran for it yet.
+
+### What is already known (records, not new runs)
+
+- **The software desktop's baseline:** the `gpu` thread's run A1 (`gpu-work/a02/baseline.txt`, 2026-12-04, its `scenes.sh` with `desk-drive`, 3 runs per scene). Medians of wall time and WindowServer CPU time:
+
+  | Scene | Wall | WindowServer CPU |
+  | --- | --- | --- |
+  | 2, menu | 8.70 s | 0.43 s |
+  | 3, move a window | 16.57 s | 7.84 s |
+  | 4, resize | 17.78 s | 4.48 s |
+  | 6, Dock magnification | 18.91 s | 14.49 s |
+  | 7, genie | 8.92 s | 1.00 s |
+
+  So in the Dock scene WindowServer alone takes 77% of the wall time, and in the window move 47%.
+- **App launches** (entry 2026-11-23, fast scan on), warm medians: Terminal 1.11 s, TextEdit 1.36 s, Safari 1.85 s, Calculator 1.64 s.
+- **An emulated `dcbz`** costs about 1.4 µs (entry 2026-11-23: 1,365.9 ns against 6.0 ns on the G5).
+  - All 41 patched words are in CoreGraphics' fill routines (`CGSFillDRAM64` 34, `vec128CGSFill8by1` 4, `vec128CGSFillDRAM64` 2, `CGSFillDRAM8by1` 1).
+  - A TextEdit launch had up to 191,094 traps (about 0.27 s).
+  - Arithmetic, not measured: a full 1280 × 720 fill through `CGSFillDRAM64` would be 115,200 traps, about 0.16 s.
+- **Memory:** `hw.memsize` 285,212,672 (272 MiB) on `gdvfix` (the `firmware` thread's sheet).
+- **The G5,** the reference: 2 × 2.0 GHz, AltiVec, 9.5 GiB (13:25).
+
+### The suspects, and how each one's share is measured
+
+**The fixed work.** Every share below is a share of the wall time of the fixed work (W4 and W5, defined in the next section).
+- A suspect **explains** the slowness at 20% or more, **contributes** at 5% to 20%, and does **not** matter below 5%.
+- The work is **CPU-bound** if `iostat` shows less than 5% idle during it.
+- It is **I/O-bound** if more than 30% is idle while the disk transfers.
+
+| # | Suspect | Measured by | The share |
+| --- | --- | --- | --- |
+| 1 | The core's own speed (not a driver) | W1: the same CPU-only programs on the Xbox and on the G5 | The time ratio. It scales everything else. |
+| 2 | One processor of six | `iostat` idle during W4/W5, and per-process CPU times (`ps` before and after); later W7 on `smp6c` | Upper bound: CPU time of everything but the busiest process / wall. Measured: W7's wall time against W4/W5's. |
+| 3 | No drawing by the GPU (no Quartz Extreme; L0.5 checks) | WindowServer's CPU time in W4 | Upper bound: WindowServer CPU / wall |
+| 4 | The emulated `dcbz` in CoreGraphics' fills (platform) | `sample` (W6): share of samples in `CGSFill*` and `vec128CGSFill*`. The kernel's emulation is counted at the user's address. Then W8's trap count × 1.4 µs, if the counter is on (L0.5) | traps × 1.4 µs / wall, or the sample share |
+| 5 | No AltiVec (`hw.vectorunit` 0; the code takes its scalar paths) | `sample` (W6): share of samples in routines with vector versions (`bcopy`/`memcpy`/`memset`/`bzero`, `CGSBlt*`, `CGSFill*`, `CGSConvert*`, `vImage*`, other `vec128*` names). The G5 shows which ones it runs with vectors. | Upper bound: that share × (1 − 1/k). k is the vector speedup, unknown on the Xenon, so k = 2 and k = 4 are given as a range. |
+| 6 | The USB disk | W2: raw read rate against the G5's disk. `iostat` during W4/W5: seconds idle while the disk transfers. Cold minus warm launch (W5) | idle-with-transfer seconds / wall; cold − warm / cold |
+| 7 | 285 MB of memory | `vm_stat` pageins and pageouts during W4/W5; swap files | pageouts > 0 means paging. Share: pageins × W2's time per 4 KiB / wall |
+| 8 | Background work (Spotlight's `mds`, `kextcache`, crash reports, …) | L0.2 and L0.6 at rest; CPU time of processes that are not part of the work, during W4/W5 | their CPU time / wall |
+
+**Whether a driver is missing** is answered by L0.4 and L0.5 alongside the table:
+- the USB disk at high speed or not (480 or 12 Mbit/s);
+- Quartz Extreme reported;
+- the trap counter and the fast scan on;
+- the kext list against `gdvfix`'s.
+
+### The runs, in stages
+
+**Stage 0: looks only.** Allowed whenever no claim says `quiet=yes`, about 2 minutes. To keep its clock looks undisturbed, not within a minute of an SC-4 look: SC-4 looks at :22:31 plus multiples of 10 minutes.
+- L0.1: `desk.sh state` names the boot: kind, uptime, profile.
+- L0.2 at rest, 60 s, nobody at the console:
+  - `iostat -w 5 -c 13` (CPU user/sys/idle and the disk);
+  - `top -l 2 -s 30 -n 12 -o cpu`;
+  - `ps -axo pid,time,command` at both ends.
+- L0.3 memory: `vm_stat` at both ends of L0.2; `sysctl hw.memsize vm.swapusage`; `ls -l /private/var/vm`.
+- L0.4 disk and USB: `df -k /`; `diskutil list`; `ioreg -p IOUSB -w0 -l` (product names and device speeds).
+- L0.5 configuration:
+  - `sysctl hw.ncpu hw.availcpu hw.vectorunit hw.cpufrequency hw.cachelinesize`;
+  - `kextstat` (count, non-Apple list);
+  - `ioreg -l -w0 -c XenonPE` (the pmap properties: trap counter, fast scan);
+  - `system_profiler SPDisplaysDataType` (Quartz Extreme);
+  - whether Tiger's `ps` has `utime` and `stime`.
+- L0.6: the processes that took the most CPU time since the boot (`ps -axo time,command`, sorted).
+
+**Stage 1: the claim, no drawing, no restart,** about 10 minutes, on `gdvfix`.
+- W1, CPU only, 3 runs each on the Xbox and on the G5 (its load checked first):
+  - `perl -e '$s=0; for $i (1..3000000) { $s += ($i*$i) % 7 } print $s'`;
+  - `gzip -9 -c` of a fixed 16 MiB file made by `perl` in `/tmp` (read once before, so it is cached), to `/dev/null`.
+  - Pass: the three runs within 5% of each other; the reported number is the median ratio.
+- W2, disk: `sudo dd if=/dev/rdiskN of=/dev/null bs=1048576 count=256` (read only, the system SSD's whole-disk node from L0.4), 3 runs. The same on the G5's system disk.
+
+**Stage 2: the claim, and the `gpu` thread's word (it is drawing),** about 8 minutes, the same boot as stage 1.
+- W4: scenes 2, 3 and 6 of the `gpu` thread's `scenes.sh` (its tool and its `desk-drive`, unchanged), 3 runs each. Alongside: `iostat -w 1`, `vm_stat` and `ps -axo pid,time,command` before and after each run (nothing heavy runs during it). Pass: the walls within 10% of A1's medians above, or the difference named.
+- W5: launches of TextEdit, Safari and Calculator. The first launch since the boot is the cold one, then 3 warm ones. Time to the first window by `osascript`, as on 2026-11-23, with the same recording.
+- W6, apart from the timed runs because `sample` slows what it watches:
+  - `sudo sample WindowServer 10` during scene 3 and during scene 6;
+  - `sample` of TextEdit during a launch;
+  - on the G5, `sample` of its WindowServer during a comparable window move only if its console is logged in. Otherwise the names of its vector routines come from `nm` on its CoreGraphics.
+
+**Stage 3: a sitting, only on the lead's and the owner's word (restarts).**
+- W7: stages 1 and 2 on `smp6c`, six processors (never more processors on `gdvfix`/`gpudev`). This gives suspect 2 measured.
+- W8: if L0.5 shows the trap counter off on `gdvfix`, the same scenes on a profile with `XenonPmapStats` on, to count traps per scene. That profile is composed by the rule, from `gdvfix`'s mkext with one key changed. If the counter is on already, W8 is part of stage 2.
+
+**What it cannot show:**
+- what a GPU-drawn desktop would do: suspect 3 gives an upper bound only; the `gpu` thread's composite runs give the rest;
+- the vector speedup on the Xenon (k is a range);
+- six processors' contention inside a core (only W7 shows the sum).
+
+The results go into this log, with one table, and a note to the lead.
+
 ## 2026-12-06: Time base study (SC-4): where Tiger's rate comes from, what it changes, why `IODelay(10000)` took 65.7 ms; SC-4's method
 
 Host lane only, 12:58 to 13:15. Nothing ran on the Xbox: `network` held the desk with `quiet=yes`, and the lead asked for nothing on the console until it sends word. My gated clock run of 12:44 was stopped at 12:58. It had two looks, in two different boots, so it gives no rate.
