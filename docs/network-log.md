@@ -480,6 +480,8 @@ kick ran last.
 1. The `nw1u` sitting, when the lead queues it (proposed in
    `coordination/notes/lead.md`, 13:38): everything for it is built and
    checked; the files are on the Xbox.
-2. NW-3's test change (Q4) and NW-3 rebuilt on 0.0.6d7; NW-2 and NW-4
-   rebuilt on the fixed code; the build for `platform` (decision 4) once a
-   version has passed.
+2. Done 13:37 to 13:47: NW-3 rebuilt on 0.0.6d7 with Q4 rewritten
+   (`network/nw3-filters` `09d5e27`); the panic sender on the fix
+   (`network/nw4-panic-on-nw1` `2978a67`, built, kext for `platform` after
+   `nw1u` passed). Still to do: NW-2 on the fixed code; NW-3's BPF try in
+   a claim.
