@@ -12,18 +12,20 @@ Done:
 - What the sink needs is in `coordination/notes/network.md` (11:52).
 - The platform side is on `platform/cp6-panic-record` (own worktree `worktrees/drivers-platform-cp6`):
   - `5b5af81` (`shared:`, `include/XenonPanicSink.h`);
-  - `de3e68d`: XenonPlatform 0.0.5d6, panic sinks behind `XenonPanicSinks`. Built from clean on the G5 (`~/osx360-build/platform/cp6`): 0 warnings, MD5 `98fa8f34…`, kernel imports identical to the booting XenonPlatform (501). A rebuild of `de8093b` gives the booting `9b71124e` byte for byte.
+  - `de3e68d`: XenonPlatform 0.0.5d6, panic sinks behind `XenonPanicSinks`. Built from clean on the G5 (`~/osx360-build/platform/cp6`): 0 warnings, MD5 `98fa8f34…` on two clean builds, kernel imports identical to the booting XenonPlatform (501). A rebuild of `de8093b` gives the booting `9b71124e` byte for byte.
+- Test profile `psink` (`XPSK.MKE` `fe9b63c3…`, `PSINK.ELF` `11d4e983…`):
+  - composed by the rule;
+  - Tiger's `mkextunpack` shows only XenonPlatform changed;
+  - Tiger's link checks pass (12:10).
 
-Next:
-1. A second clean build for the MD5.
-2. Tiger's link check on the Xbox (a look, while no claim says `quiet=yes`).
-3. A test mkext from `XGDV.MKE` with only XenonPlatform replaced and `XenonPanicSinks` true, plus a profile ELF, checked with `mkextunpack`.
-4. The criteria for the sitting.
-5. The answer to the altivec note of 10:08.
+  It is not staged. Its criteria were written before any run (entry "CP-6 candidate" below); stage 1 is proposed to the lead as a queue entry.
+- The altivec note of 10:08 is answered in `coordination/notes/altivec.md` (12:03).
 
-First, block P of the sitting (below).
+Next for CP-6:
+1. The `network` thread's answer about the sink.
+2. Stage 1 of `psink` when the lead puts it in a sitting.
 
-**SC-1 and SC-2 (2026-12-06, branch `platform/sc1-sensors`):** XenonSMC 0.0.5d2 with a read-only temperature poll is built, link-checked on Tiger and composed into the test profile `smcsen` (`SMCSEN.ELF` + `XSMS.MKE`, entry below). The lead staged it on the stick at 11:39 on the owner's word. The run is block P of the sitting (`session-baseline/2026-12-06-threads-sitting/RUN-SHEET.md`). The lead starts `smcsen` and messages this thread; then `platform` claims with `quiet`, runs criteria 1 to 6, releases and writes its note. Criterion 7 was amended at about 11:50, before the run: the next boot is `au1`. After a pass: the change of `xbox-health.sh` (proposed to the lead), then SC-1's second half (temperatures under six threads and the GPU, never under `gdvfix`/`gpudev`). Public sources read at about 10:10 (entry below): the `0x07` layout matches the driver, the fan byte is the controller's own fan target (0 to 100), and XeLL's `main.c` sends no fan message. Open: the scale of the fraction byte.
+**SC-1 and SC-2 (2026-12-06, branch `platform/sc1-sensors`):** XenonSMC 0.0.5d2 with a read-only temperature poll is built, link-checked on Tiger and composed into the test profile `smcsen` (`SMCSEN.ELF` + `XSMS.MKE`, entry below). The lead staged it on the stick at 11:39 on the owner's word. In block P of the sitting (`session-baseline/2026-12-06-threads-sitting/RUN-SHEET.md`), **criteria 1 to 6 passed (11:57 to 12:08, entry below). Criterion 7 waits for the lead's report of the shutdown.** After a pass: the change of `xbox-health.sh` (proposed to the lead), then SC-1's second half (temperatures under six threads and the GPU, never under `gdvfix`/`gpudev`). Public sources read at about 10:10 (entry below): the `0x07` layout matches the driver, the fan byte is the controller's own fan target (0 to 100), and XeLL's `main.c` sends no fan message. Open: the scale of the fraction byte.
 
 Task 1 (pmap dcbz patcher) is merged into `main` (`ae01a6d`). Open follow-ups: a faster path for the CoreGraphics fill routines, and a Finder launch measurement.
 
@@ -82,7 +84,13 @@ make -C XenonPlatform OSX_VERSION=tiger DARLING_SHELL= AS=/usr/bin/as \
 | XenonPlatform plist in it | `42000ae25d5edf625cd50cd8f160ba4d` | the booting plist (`e5dbfadb…`): version `0.0.5` → `0.0.5d6` (2 lines) and `XenonPanicSinks` `true` added after `XenonPanicScreen` (2 lines) |
 | `PSINK.ELF` | `11d4e98392874277ff231bde2f36ce58` | `GDVFIX.ELF` (`18949a37…`) with the mkext name `XGDV.MKE` → `XPSK.MKE` (3 bytes differ) |
 
-Not yet done: Tiger's `mkextunpack` and the no-load link check on the Xbox, after block P of the sitting.
+**Tiger's checks on the Xbox.** Done at 12:09 to 12:10, a look while the desk was free, under `smcsen`, nothing loaded. The files are in `~/osx360-platform/cp6/`.
+- **`mkextunpack` of `XPSK.MKE`:** 8 kexts.
+  - Executables and plists of IOGraphicsFamily, XenonAudio, XenonEthernet, XenonFramebufferTest, XenonPCI, XenonSATA and XenonSMC are identical to `XGDV.MKE`'s (unpacked in `~/osx360-platform/sc1/xgdv`).
+  - Only XenonPlatform differs: executable `98fa8f34…` against `9b71124e…`, plist `42000ae2…` against `e5dbfadb…`.
+- **`kextload -n -t -z`:** exit 0, "appears to be valid".
+- **`kextload -n -z -s sym -a fish.goldfish64.osx360.XenonPlatform@0x1e4bd000`:** exit 0, 0 undefined symbols, symbol file 81,700 bytes. The booting XenonPlatform linked the same way as a control: exit 0, 77,400 bytes.
+- **`kextstat` afterwards:** the same seven project drivers.
 
 ### Pass criteria (written 2026-12-06 at about 12:05, before any run)
 
