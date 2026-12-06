@@ -246,57 +246,77 @@ static int drawLayers(const XenosDisplayLayer *layers, uint32_t count, const Xen
 }
 
 /* B-03: as drawLayers, but every layer at (originX, originY) on the screen and only inside the clip rectangles (screen
-   coordinates, disjoint, inside the target): a copy's texels are staged once and drawn once per rectangle. */
+   coordinates, disjoint, inside the target): a copy's texels are staged once and drawn once per rectangle.
+   b12 (the Dock seen half drawn, b11-6): two passes. First every copy source the update needs is staged (texture cache or
+   arena), with nothing submitted; then the operations are recorded and their batches submitted one after another. So the
+   paced wait (submitBatch) comes after all the CPU's copying, and the shown surface gets the update in one burst of batches
+   instead of batches with uploads between them (b11-6: Dock updates 35 to 126 ms). Same memory and cache use as before:
+   the arena's staging grew over the whole update already, and copies used in this update are not evicted (xtc). */
+static Xenos2DSurface stagedSrc[XC_MAX_LAYERS];
 static int drawLayersClipped(const XenosDisplayLayer *layers, uint32_t count, const Xenos2DSurface *target, uint32_t used,
                              int32_t originX, int32_t originY, const XenosRect *clips, uint32_t clipCount, uint32_t *lastFence) {
   Xenos2DOp op;
-  Xenos2DSurface src;
   uint32_t i, c, x, y;
-  double t0;
-  memset(&src, 0, sizeof src);
-  for (i = 0; i < count; i++) {
+  double t0, stageStart = now();
+  if (count > XC_MAX_LAYERS) return refuse();
+  for (i = 0; i < count; i++) {                     /* pass 1: stage */
     const XenosComposeLayer *l = &layers[i].layer;
-    int staged = 0;
+    Xenos2DSurface *src = &stagedSrc[i];
+    int needed = 0, staged = 0;
+    memset(src, 0, sizeof *src);
+    if (l->kind != XC_COPY) continue;
+    for (c = 0; c < clipCount && !needed; c++)
+      needed = xenos_compose_op_clipped(l, originX, originY, clips[c].x, clips[c].y, clips[c].x + clips[c].w,
+                                        clips[c].y + clips[c].h, &op);
+    if (!needed) continue;
+    if (texCacheOn) {
+      uint32_t w, h, gpu = 0, pitch = 0;
+      XtcKey key;
+      memset(&key, 0, sizeof key);
+      key.word[0] = l->texture.name; key.word[1] = l->texture.picture; key.word[2] = l->texture.row;
+      key.word[3] = l->srcX; key.word[4] = l->srcY; key.word[5] = (uint32_t)l->source; key.word[6] = (uint32_t)l->scaled;
+      key.word[7] = l->srcW; key.word[8] = l->srcH; key.word[9] = l->texture.format; key.word[10] = l->texture.type;
+      xenos_compose_source_size(l, &w, &h);
+      t0 = now();
+      if (xtc_use(&texCache, &key, layers[i].texels, w, h, &gpu, &pitch) && xenos_2d_linear_init(src, gpu, w, h, pitch, XENOS_2D_ARGB))
+        staged = 1;
+      xenos_gpu_exec_seconds[0] += now() - t0;
+    }
+    if (!staged) {
+      uint32_t w, h, pitch, bytes;
+      volatile uint32_t *to = arena.cpu + used / 4;
+      xenos_compose_source_size(l, &w, &h);
+      pitch = (w + 63) & ~63u;
+      bytes = (pitch * 4 * h + 4095) & ~4095u;
+      if (used + bytes > kArena || !xenos_2d_linear_init(src, arena.gpu + used, w, h, pitch, XENOS_2D_ARGB)) return refuse();
+      t0 = now();
+      for (y = 0; y < h; y++)
+        for (x = 0; x < w; x++) to[y * pitch + x] = layers[i].texels[y * w + x];
+      xenos_gpu_exec_seconds[0] += now() - t0;
+      used += bytes;
+    }
+  }
+  xenos_gpu_exec_pace.stagedUS = (uint32_t)((now() - stageStart) * 1e6);
+  xenos_gpu_exec_pace.batches = batches;
+  for (i = 0; i < count; i++) {                     /* pass 2: record and submit */
+    const XenosComposeLayer *l = &layers[i].layer;
     for (c = 0; c < clipCount; c++) {
       if (!xenos_compose_op_clipped(l, originX, originY, clips[c].x, clips[c].y, clips[c].x + clips[c].w,
                                     clips[c].y + clips[c].h, &op)) continue;
       if (op.rect.right > target->width || op.rect.bottom > target->height) return refuse();
       op.dst = *target;
-      if (l->kind == XC_COPY && !staged && texCacheOn) {
-        uint32_t w, h, gpu = 0, pitch = 0;
-        XtcKey key;
-        memset(&key, 0, sizeof key);
-        key.word[0] = l->texture.name; key.word[1] = l->texture.picture; key.word[2] = l->texture.row;
-        key.word[3] = l->srcX; key.word[4] = l->srcY; key.word[5] = (uint32_t)l->source; key.word[6] = (uint32_t)l->scaled;
-        key.word[7] = l->srcW; key.word[8] = l->srcH; key.word[9] = l->texture.format; key.word[10] = l->texture.type;
-        xenos_compose_source_size(l, &w, &h);
-        t0 = now();
-        if (xtc_use(&texCache, &key, layers[i].texels, w, h, &gpu, &pitch) && xenos_2d_linear_init(&src, gpu, w, h, pitch, XENOS_2D_ARGB))
-          staged = 1;
-        xenos_gpu_exec_seconds[0] += now() - t0;
-      }
-      if (l->kind == XC_COPY && !staged) {
-        uint32_t w, h, pitch, bytes;
-        volatile uint32_t *to = arena.cpu + used / 4;
-        xenos_compose_source_size(l, &w, &h);
-        pitch = (w + 63) & ~63u;
-        bytes = (pitch * 4 * h + 4095) & ~4095u;
-        if (used + bytes > kArena || !xenos_2d_linear_init(&src, arena.gpu + used, w, h, pitch, XENOS_2D_ARGB)) return refuse();
-        t0 = now();
-        for (y = 0; y < h; y++)
-          for (x = 0; x < w; x++) to[y * pitch + x] = layers[i].texels[y * w + x];
-        xenos_gpu_exec_seconds[0] += now() - t0;
-        used += bytes;
-        staged = 1;
-      }
-      if (l->kind == XC_COPY) op.src = src;
+      if (l->kind == XC_COPY) op.src = stagedSrc[i];
       {
         const int r = submitOp(&op, i, lastFence);
         if (r != XD_GPU_OK) return r;
       }
     }
   }
-  return finish(lastFence);
+  {
+    const int r = finish(lastFence);
+    xenos_gpu_exec_pace.batches = batches - xenos_gpu_exec_pace.batches;
+    return r;
+  }
 }
 
 /* The cache lines of the cached target, flushed before reading: the GPU writes past the CPU's cache, and a line that is

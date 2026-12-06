@@ -231,7 +231,7 @@ static int directAttached, directAttachFailures;
 /* B-09, simplest form (b05): what the waits did, the first five one by one, then one line per 100. "late": the update was not
    drawn before the scanout could reach its top row again (a frame of 1,125 lines of 14.8 us, as 1080p at 60 Hz, less the
    update's rows and the 16-line window; the time includes the fence wait's own delay, so it errs towards late). */
-static struct { uint32_t n, done, timeouts, refused, late, split, waitUS, maxWaitUS, maxDrawnUS, notShown, still; } paced;
+static struct { uint32_t n, done, timeouts, refused, late, split, waitUS, maxWaitUS, maxDrawnUS, notShown, still, overRefresh; } paced;
 
 /* B-06, first form: the cache's counts every 200 direct updates (when = 0), at a give-up of the screen surface when they
    changed since the last line (when = 2; b03-6 ended with 191 updates and no line, since report() is not reached when
@@ -287,14 +287,21 @@ static void pacedReport(void) {
   paced.waitUS += p->waitUS;
   if (p->waitUS > paced.maxWaitUS) paced.maxWaitUS = p->waitUS;
   if (p->drawnUS > paced.maxDrawnUS) paced.maxDrawnUS = p->drawnUS;
+  /* b12: one line per update, for g3-log's criterion: a shown surface gets an update within one refresh (16,700 us) from the
+     wait's return to its fence, or it can be seen half drawn (b11-6's Dock). Staging comes before the wait since b12. */
+  if (!p->notShown && p->drawnUS > 16700) paced.overRefresh++;
+  SAY("display: paced update: rows %u to %u, drawn %u us after the wait, staged %u us before it, %u batches%s\n",
+      (unsigned)p->top, (unsigned)p->bottom, (unsigned)p->drawnUS, (unsigned)p->stagedUS, (unsigned)p->batches,
+      p->notShown ? " (surface not shown yet)" : "");
   if (paced.n <= 5)
     SAY("display: paced: rows %u to %u, wait 0x%x after %u us at line %u, drawn %u us later (budget %u), %u more batches\n",
         (unsigned)p->top, (unsigned)p->bottom, (unsigned)p->result, (unsigned)p->waitUS, (unsigned)p->line, (unsigned)p->drawnUS,
         (unsigned)budgetUS, (unsigned)p->laterBatches);
   if (paced.n % 100 == 0)
-    SAY("display: paced %u: %u waited (%u before the surface was shown), %u timeouts (%u scan line still), %u refused, %u late, %u split; wait %u us on average, at most %u; drawn at most %u us\n",
+    SAY("display: paced %u: %u waited (%u before the surface was shown), %u timeouts (%u scan line still), %u refused, %u late, %u split; wait %u us on average, at most %u; drawn at most %u us, %u shown ones over one refresh\n",
         (unsigned)paced.n, (unsigned)paced.done, (unsigned)paced.notShown, (unsigned)paced.timeouts, (unsigned)paced.still, (unsigned)paced.refused, (unsigned)paced.late,
-        (unsigned)paced.split, (unsigned)(paced.waitUS / paced.n), (unsigned)paced.maxWaitUS, (unsigned)paced.maxDrawnUS);
+        (unsigned)paced.split, (unsigned)(paced.waitUS / paced.n), (unsigned)paced.maxWaitUS, (unsigned)paced.maxDrawnUS,
+        (unsigned)paced.overRefresh);
 }
 static int directHook(void *c, int operation, const XenosDisplayLayer *layers, uint32_t count, const XenosShape *shape) {
   XenosRect clips[XP_MAX_RECTS];

@@ -47,7 +47,9 @@ typedef struct {
   uint32_t window;            /* b07: the lines after the rows that count as passed (XENOS_GPU_WAIT_WINDOW; 16 before) */
   int notShown, still;        /* b07: returned at once, the surface not shown yet; ended early, the scan line stood still */
   uint32_t waitUS, drawnUS;   /* the wait; from its return until the update's fence completed */
-  uint32_t laterBatches;      /* batches of the update submitted after the first (staging went on meanwhile) */
+  uint32_t laterBatches;      /* batches of the update submitted after the first (b12: back to back, all staging before) */
+  uint32_t stagedUS;          /* b12: staging every copy source of the update, before the wait (also when not paced) */
+  uint32_t batches;           /* b12: all submissions of the update */
 } XenosPaceReport;
 extern XenosPaceReport xenos_gpu_exec_pace;   /* of the last xenos_gpu_exec_screen_compose_clipped */
 /* B-06, first form (2026-12-04, work-ahead): 1 keeps GPU copies of the direct path's copy sources between updates, at most

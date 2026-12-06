@@ -95,6 +95,10 @@ static int giveScreen, screenAttaches, screenPresents, screenDetaches;
 static int screenWaits, screenWaitRefuse;
 static uint32_t screenWaitSpan;
 static int screenWaitSubmits;
+static long screenWaitAllocs;             /* b12: the heap allocations when the wait came */
+static uint32_t screenWaitArenaHash;      /* b12: the arena past the command area and the scratch then (if asked) */
+static int hashArenaAtWait;
+static uint32_t arenaHash(void);
 static int screenStales, screenLifts, screenLiftSubmits, screenLiftWaits, pointerShown;
 static kern_return_t staleAnswer = KERN_SUCCESS;
 static uint32_t screenLiftSpan;
@@ -155,6 +159,8 @@ kern_return_t xenos_screen(XenosClient *client, uint32_t operation, uint32_t arg
     screenWaits++;
     screenWaitSpan = argument;
     screenWaitSubmits = submits;
+    screenWaitAllocs = heapAllocs;
+    if (hashArenaAtWait) screenWaitArenaHash = arenaHash();
     if (value) *value = (argument & 0xffff) + 3;
     return screenWaitRefuse ? kIOReturnBadArgument : KERN_SUCCESS;
   }
@@ -167,11 +173,12 @@ kern_return_t xenos_submit(XenosClient *client, const XenosBuffer *buffer, uint3
                            uint32_t *reason, uint32_t *word) {
   XenosCheckContext context;
   XenosCheckResult result;
-  uint8_t used[2] = {0, 0};
+  uint8_t used[sizeof regions / sizeof regions[0]];     /* one per region: the checker marks each one referenced (b12: was 2) */
   const uint32_t *commands = (const uint32_t *)buffer->cpu + offset / 4;
   uint32_t i, r;
   (void)client;
   context.displayWidth = 1920; context.displayHeight = 1080;
+  memset(used, 0, sizeof used);
   context.regions = regions; context.regionCount = regionCount; context.used = used;
   if (words > 4096) longBatches++;
   if (buffer->gpu == kArenaGPU && offset + words * 4 > kCommands) longBatches++;    /* past the command area: the scratch */
@@ -377,6 +384,52 @@ static void screenReadBack(int lazy) {
   xenos_gpu_exec_screen_lazy(0);
 }
 
+static uint32_t arenaHash(void) {
+  uint32_t i, h = 2166136261u;
+  for (i = (kCommands + XENOS_2D_SCRATCH) / 4; i < kArena / 4; i++) h = (h ^ arenaCPU[i]) * 16777619u;
+  return h;
+}
+
+/* b12 (b11-6: the Dock seen half drawn): every copy source of an update is staged before the paced wait, and only batches
+   follow it. 40 copy layers of their own textures, each drawn in 6 rectangles: several batches and a full scratch on the way.
+   With the cache, no copy is made after the wait; without it, the arena's staging is not written after the wait. */
+static void stagedFirst(int cached, const XenosDisplayLayer *copy) {
+  static uint32_t many[40][64 * 64];
+  static XenosDisplayLayer dock[40];
+  XenosRect strips[6];
+  unsigned j, i;
+  uint32_t fence = 0;
+  long allocs = heapAllocs;
+  int before = submits, r;
+  for (j = 0; j < 40; j++) {
+    for (i = 0; i < 64 * 64; i++) many[j][i] = 0xff000000u | ((j * 64 * 64 + i) * 2654435761u >> 8) | (unsigned)cached;
+    dock[j] = *copy;
+    dock[j].texels = many[j];
+    dock[j].layer.texture.name = 1000 + j;
+    dock[j].layer.left = 10 + j * 46; dock[j].layer.right = dock[j].layer.left + 64;
+    dock[j].layer.top = 0; dock[j].layer.bottom = 64;
+  }
+  for (i = 0; i < 6; i++) { strips[i].x = (int32_t)(i * 320); strips[i].y = 900 + (int32_t)i * 10; strips[i].w = 320; strips[i].h = 10; }
+  xenos_gpu_exec_screen_pace(1);
+  screenWaits = 0;
+  hashArenaAtWait = !cached;
+  refusedBatches = 0;
+  r = xenos_gpu_exec_screen_compose_clipped(dock, 40, 0, 896, strips, 6, &fence);
+  hashArenaAtWait = 0;
+  xenos_gpu_exec_screen_pace(0);
+  expect(r == XD_GPU_OK && refusedBatches == 0 && screenWaits == 1 && screenWaitSubmits == before,
+         cached ? "b12, cached: drawn, one wait before the first batch" : "b12: drawn, one wait before the first batch", r, screenWaits);
+  expect(xenos_gpu_exec_pace.batches >= 3 && (int)xenos_gpu_exec_pace.batches == submits - before &&
+         xenos_gpu_exec_pace.laterBatches == xenos_gpu_exec_pace.batches - 1,
+         cached ? "b12, cached: several batches, all after the wait" : "b12: several batches, all after the wait",
+         (long)xenos_gpu_exec_pace.batches, (long)(submits - before));
+  if (cached)
+    expect(heapAllocs == allocs + 40 && screenWaitAllocs == heapAllocs, "b12, cached: all 40 copies made before the wait",
+           heapAllocs - allocs, screenWaitAllocs - allocs);
+  else
+    expect(screenWaitArenaHash == arenaHash(), "b12: the arena's staging not written after the wait", 0, 0);
+}
+
 static void screenDirect(void) {
   static uint32_t texels[90 * 50];
   XenosDisplayLayer layers[3];
@@ -530,9 +583,11 @@ static void screenDirect(void) {
       }
       expect(equal, "cache: the copy holds the texels", 0, 0);
     }
+    stagedFirst(1, &layers[1]);
     xenos_gpu_exec_screen_cache(0, 0);
     expect(heapFrees == heapAllocs && xenos_gpu_exec_cache_counts() == NULL, "cache: off again, every copy freed", heapFrees, heapAllocs);
   }
+  stagedFirst(0, &layers[1]);
   xenos_gpu_exec_screen_detach();
   expect(screenDetaches == 1 && xenos_gpu_exec_screen_compose_clipped(layers, 3, -30, 100, clips, 2, &fence) == XD_GPU_REFUSED,
          "screen: detached", screenDetaches, 0);

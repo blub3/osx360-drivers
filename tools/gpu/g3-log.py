@@ -71,6 +71,10 @@ WRITE_BACK_TIME = r'^display: direct: write-back took ([\d.]+) ms \(surface read
 WRITE_BACK = r'^display: direct: framebuffer written back from the surface \((pointer held|pointer not held); pointer box \((-?\d+), (-?\d+)\) (\d+) x (\d+) left alone\)$'
 LAZY_ON = r"^display: lazy \(B-03's next form, b06\): no CPU picture for GPU-drawn updates once XenosGPU agrees; pointer drawn by XenosGPU$"
 LAZY_OFF = r'^display: lazy asked, but this build has no lazy CPU path: off$'
+# b12: one line per paced direct update; a shown surface must get the whole update within one refresh after the wait
+PACED_UPDATE = (r'^display: paced update: rows \d+ to \d+, drawn (\d+) us after the wait, staged (\d+) us before it, (\d+) batches'
+                r'( \(surface not shown yet\))?$')
+REFRESH_US = 16700
 LAZY_COUNTS = r'^display: lazy direct(?: at a give-up)?: (\d+) updates without a CPU picture, stale refused (\d+), later (\d+); (\d+) surface reads \((\d+) failed\), (\d+) write-backs \((\d+) failed\)(?:; (\d+) asked early)?$'
 HOLDS = r'^display: pointer holds \(b07\)(?: at a give-up)?: (\d+) holds, (\d+) taken, (\d+) drawn again, (\d+) at its next move, (\d+) still hidden, (\d+) odd, (\d+) raced; (\d+) refused \((\d+) busy, last 0x([0-9a-f]{8})\)(, no longer asked)?$'
 LATCH = r'^display: update (\d+): CPU work (\d+\.\d+) ms, over \d+ ms: no more updates taken \(slow-CPU latch\)$'
@@ -250,6 +254,17 @@ def facts(mode, gld_texts, display_text, require_comparison=False, g3c=False, g3
             fact('direct: screen surface attached %d times, given up %d times, attach failures %d' % (attached, given, failed),
                  attached > 0 and failed == 0 and given <= attached)
             fact('direct: %d updates drawn by the GPU' % gpu_shown, gpu_shown > 0)
+            # b12 (b11-6: the Dock seen half drawn): every paced update the shown surface gets is drawn within one refresh from the
+            # wait's return to its fence. Builds before b12 write no such lines and are not judged on it.
+            paced = re.findall(PACED_UPDATE, display_text, re.M)
+            if paced:
+                drawn = sorted(int(d) for d, staged, batches, hidden in paced if not hidden)
+                staged = sorted(int(t[1]) for t in paced)
+                over = [d for d in drawn if d > REFRESH_US]
+                fact('paced updates (b12): %d on the shown surface, %d drawn over one refresh (%d us) after the wait, median %d us, max %d us; '
+                     'staged before the wait: median %d us, max %d us' % (len(drawn), len(over), REFRESH_US, drawn[len(drawn) // 2] if drawn else 0,
+                                                                         drawn[-1] if drawn else 0, staged[len(staged) // 2], staged[-1]),
+                     not over)
             # (over0, over2, worst, box of all differing pixels, and from b07-4 on the box of those over 2 alone, else None)
             checks = [tuple(map(int, row[:7])) + ((tuple(map(int, row[7:])),) if row[7] else (None,))
                       for row in re.findall(DIRECT_CHECK, display_text, re.M)]
@@ -632,6 +647,13 @@ def selftest():
         ('the slow-CPU latch fired', lazy_direct + 'display: update 9: CPU work 702.2 ms, over 100 ms: no more updates taken (slow-CPU latch)\n'
          'display: attach (0, 0, 1), screen 0x0: the CPU path was too slow before; shape 101: (0, 0) 325 x 342, 2 rectangles, options 0xd\n'
          'display: refused: the CPU path was too slow before\n', False),
+        ('b12: paced updates within one refresh', lazy_direct + 'display: paced update: rows 926 to 1080, drawn 4100 us after the wait, '
+         'staged 41000 us before it, 3 batches\n' * 3, True),
+        ('b12: a paced update over one refresh', lazy_direct + 'display: paced update: rows 926 to 1080, drawn 4100 us after the wait, '
+         'staged 41000 us before it, 3 batches\ndisplay: paced update: rows 926 to 1080, drawn 31682 us after the wait, staged 900 us before it, '
+         '2 batches\n', False),
+        ('b12: over one refresh before the surface was shown is not judged', lazy_direct + 'display: paced update: rows 0 to 4, drawn 31682 us '
+         'after the wait, staged 900 us before it, 1 batches (surface not shown yet)\n', True),
         ('a slow write-back is written down, not judged', lazy_direct.replace('left alone)\n', 'left alone)\n'
          'display: direct: write-back took 2410.5 ms (surface read 2300.1 ms, framebuffer written 110.4 ms)\n', 1), True),
     ]
