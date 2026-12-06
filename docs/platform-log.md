@@ -40,7 +40,7 @@ After that, the platform track has nothing left in the host lane that is worth d
 - The valid hour runs on the day's last `gdvfix` boot, on the lead's word: `clock-rate.sh -n 7 -i 600` (`platform/sc3-smc-watch` `4a9a487`), looks only, at least 5 minutes after SSH answers, never under a `quiet` claim. The decision rules (A, B, C) were written before it.
 - Tiger's checks of `XSMW.MKE` (SC-3) and `XenonPanicTest` (CP-6) passed at 13:34 (entries below).
 
-**Desktop slowness (2026-12-06, 13:30; cut down at 17:10):** the plan is in the entry "Where the time goes on the default desktop" below. The cut-down version is in the entry "The screen copy with interrupts off" (lead 16:44). That entry also covers why the copy runs under `gdvfix` but not under `smp6c`, and the six-processor panic path.
+**Desktop slowness (2026-12-06, 13:30; cut down at 16:55):** the plan is in the entry "Where the time goes on the default desktop" below. The cut-down version is in the entry "The screen copy with interrupts off" (lead 16:44). That entry also covers why the copy runs under `gdvfix` but not under `smp6c`, and the six-processor panic path.
 - The G5 half of W1 is done.
 - Stages 0 to 2 wait for the `gpu` thread's fix of the copy and its passing test. Before it, every CPU-bound number is inflated 1.7 to 2.4 times.
 - After it, stage 0 runs on a boot that has been up for at least 5 minutes, with no claim on the desk. Stages 1 and 2 need the lead's word; stage 2 also needs the `gpu` thread's word.
@@ -80,7 +80,7 @@ make -C XenonPlatform OSX_VERSION=tiger DARLING_SHELL= AS=/usr/bin/as \
 
 ## 2026-12-06: The screen copy with interrupts off, read against xnu-792; the desktop plan cut down; every place that turns interrupts off (lead 16:44)
 
-Host lane, 16:45 to 17:15. Nothing ran on the Xbox for it. The finding being checked is the lead's: `session-baseline/2026-12-06-threads-sitting/FINDING-framebuffer-refresh.md`.
+Host lane, 16:45 to 16:56. Nothing ran on the Xbox for it. The finding being checked is the lead's: `session-baseline/2026-12-06-threads-sitting/FINDING-framebuffer-refresh.md`.
 
 **Sources.**
 - xnu-792.24.17, read on the web on the owner's terms of 12:24 (public source, nothing saved). The functions read:
