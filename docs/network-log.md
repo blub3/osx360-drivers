@@ -475,6 +475,24 @@ part about 30 min. Recovery as for `nw1t`; after a lost link the trace on
 the Xbox (`~/osx360-network/nw1/trace-*.log`) and `system.log` tell which
 kick ran last.
 
+## 2026-12-06 16:45: the screen copy's deaf window (lead's finding of 16:40), prediction before measuring
+
+The lead's finding (`session-baseline/2026-12-06-threads-sitting/FINDING-framebuffer-refresh.md`):
+`XenonPE::refreshFramebuffer()` converts the whole screen with interrupts
+off, then rests 500 ms. A ping every 20 ms on the 720p boot of 16:37:32
+shows the Xbox deaf for about 290 ms every 0.8 s; at 1080p the copy is
+about 0.7 s of every 1.2 s (the `audio` thread's timer count: interrupts
+on about 41% of the time).
+
+**Prediction, written before the 720p baseline runs.** If the deaf window
+bounds TCP (the PC's sender stops once the Xbox's receive window, about
+45 full frames, is unacknowledged, and resumes when the window ends), the
+throughput scales with the share of time the Xbox is not deaf: 4.9 MiB/s
+at 1080p with about 41% gives **7 to 9 MiB/s at 720p** (64% from the ping
+pattern, 73% from `kernel_task`'s 26.6%). Near 4.9 MiB/s would mean
+something else bounds it. The 20 ms ping beside the transfers should show
+the same gaps as at rest.
+
 ## Next step
 
 1. The `nw1u` sitting, when the lead queues it (proposed in
