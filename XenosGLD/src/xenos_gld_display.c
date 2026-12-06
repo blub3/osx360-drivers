@@ -624,6 +624,10 @@ static int prepare(void) {
     xenos_gpu_exec_screen_cache(1, 48u << 20);
     SAY("display: texture cache (B-06): GPU copies kept between updates, 48 MiB, every use hashed in bands of 16 rows\n");
   }
+  if (takenLimits.priv) {
+    xenos_gpu_exec_screen_private(1);
+    SAY("display: private (b14): each direct update drawn into a private surface, then copied to the screen after the wait\n");
+  }
   if (takenLimits.shrink) {
     xenos_compose_shrink_nearest = 1;
     SAY("display: shrink (B-04): nearest stretched copies that shrink are taken\n");

@@ -57,7 +57,17 @@ int main(int argc, char **argv) {
   expect(xenos_limits_parse("show 1 2 3 shrink\n", &l) && l.mode == 2 && l.shrink == 1, "show shrink", "");
   expect(xenos_limits_parse("direct 1 2 3 cache", &l) && l.shrink == 0 && l.pictures == 0, "direct without shrink", "");
   /* B-05: " pictures" last, after check, show or direct */
-  expect(xenos_limits_parse("direct 1 2 3 paced cache lazy shrink pictures\n", &l) && l.shrink == 1 && l.pictures == 1, "everything", "");
+  expect(xenos_limits_parse("direct 1 2 3 paced cache lazy shrink pictures\n", &l) && l.shrink == 1 && l.pictures == 1 && l.priv == 0, "everything", "");
+  /* b14: " private" after lazy, before shrink, after direct only */
+  expect(xenos_limits_parse("direct 1 2 3 paced cache lazy private shrink pictures\n", &l) && l.lazy == 1 && l.priv == 1 && l.shrink == 1,
+         "everything with private", "");
+  expect(xenos_limits_parse("direct 1 2 3 paced private", &l) && l.priv == 1 && l.lazy == 0, "direct paced private", "");
+  {
+    static const char *badPrivate[] = {"check 1 2 3 private", "show 1 2 3 private", "direct 1 2 3 private lazy", "direct 1 2 3 private paced",
+                                       "direct 1 2 3 shrink private", "direct 1 2 3 private private", "direct 1 2 3 privatex"};
+    unsigned k;
+    for (k = 0; k < sizeof badPrivate / sizeof *badPrivate; k++) expect(!xenos_limits_parse(badPrivate[k], &l), "a wrong private line is taken", badPrivate[k]);
+  }
   expect(xenos_limits_parse("show 1 2 3 pictures", &l) && l.mode == 2 && l.pictures == 1 && l.shrink == 0, "show pictures", "");
   {
     static const char *badPictures[] = {"refuse 1 2 3 pictures", "direct 1 2 3 pictures shrink", "direct 1 2 3 pictures lazy", "show 1 2 3 picture",
@@ -98,6 +108,10 @@ int main(int argc, char **argv) {
   expect(xenos_limits_take(path, &l) == XL_OK && l.paced == 0 && l.cache == 1 && l.lazy == 1, "cache lazy start", "");
   contents(text, sizeof text);
   expect(!strcmp(text, "direct 9 8 1 cache lazy\n"), "the cache lazy file after it", text);
+  put("direct 9 8 2 paced lazy private\n");
+  expect(xenos_limits_take(path, &l) == XL_OK && l.paced == 1 && l.lazy == 1 && l.priv == 1, "paced lazy private start", "");
+  contents(text, sizeof text);
+  expect(!strcmp(text, "direct 9 8 1 paced lazy private\n"), "the private file after it", text);
   put("direct 9 8 2 lazy shrink pictures\n");
   expect(xenos_limits_take(path, &l) == XL_OK && l.lazy == 1 && l.shrink == 1 && l.pictures == 1, "lazy shrink pictures start", "");
   contents(text, sizeof text);

@@ -19,6 +19,7 @@ void xenos_gpu_exec_screen_detach(void) {}
 XenosPaceReport xenos_gpu_exec_pace;                     /* B-09: never waited here */
 void xenos_gpu_exec_screen_pace(int on) { (void)on; }
 void xenos_gpu_exec_screen_lazy(int on) { (void)on; }                                         /* b06 */
+void xenos_gpu_exec_screen_private(int on) { (void)on; }                                      /* b14 */
 int xenos_gpu_exec_screen_stale(void) { return XD_GPU_REFUSED; }
 int xenos_gpu_exec_screen_lift(uint32_t top, uint32_t bottom) { (void)top; (void)bottom; return XD_GPU_REFUSED; }
 int xenos_gpu_exec_screen_read_rect(const XenosRect *rect, uint32_t *out) { (void)rect; (void)out; return XD_GPU_REFUSED; }
