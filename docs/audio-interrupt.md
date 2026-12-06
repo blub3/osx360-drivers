@@ -574,3 +574,157 @@ gain. Then, on the lead's word: (a) after the fix, `audio-au1.sh timer` and
 `runs C0 5` on the fixed profile with the expectations of point 3 above
 (+4,000 ticks/s or more, no clip error); (b) the AU-3 listening on `tw1` as
 above; (c) AU-1's baseline at the owner's gain after the fix.
+
+## 2026-12-06 17:00: the screen copy's candidate from the audio side, and the archive for the first audible listening
+
+The `gpu` thread's candidate for the screen copy: `XRF1.MKE`
+(`a19b45b8b67320bc16ec1e0145db928e`; only XenonPlatform differs from
+`XGDV.MKE`, binary `b8b590fa…`, keys `XenonFBRefreshInterrupts`, `Band16`,
+`FastLoop`, `Timing` on) with `RFSH1.ELF`; the control `XRF0.MKE`
+(`e92723eb…`, same binary, fix keys off). Not staged; the start is the owner's.
+
+### A. The audio part on a boot of `XRF1.MKE`, written before the run
+
+The default sound driver (`XGDV.MKE`'s XenonAudio 0.0.5), nobody listens.
+About 5 minutes with the desk, claim with `quiet`, after the `gpu` thread's
+own steps:
+
+```
+tools/host/audio-au1.sh check
+tools/host/audio-au1.sh timer
+tools/host/audio-au1.sh runs C0-rfsh1 5
+```
+
+Record the screen size of the boot (720p or 1080p: `system.log`'s
+`xbox360-inherited-scanout` and XenonFramebufferTest's probe line) and compare
+only with the base of the same size (16:43 section):
+
+| | Base 1080p (`gdvfix`, 13:27 to 13:30) | Base 720p (`gdvfix`, 16:43 to 16:46) | Pass on `rfsh1` |
+| --- | --- | --- | --- |
+| R1, the timer's added ticks/s while playing | +1,927 | +2,957 | **4,000 or more** (4,630 is its rate with interrupts always on) |
+| R2, clip errors: timer step / `runs` 5 | 6 / 8 | 0 / 0 | **0 / 0** |
+| R3, `say`'s median in `runs` 5 | 7.7 s | 6.8 s | **at most the base's median of the same size** |
+| R4, external interrupts/s, idle / playing | not counted | 44 / 77 | **at most 100 / 150** (more means a storm with the copy's interrupts on) |
+| R0 | | | no panic, `kextstat` unchanged by these steps, screen saver off, load recorded |
+
+At 720p R2 tests nothing (the base already has 0) and R1 carries the
+result; at 1080p both do.
+
+What the outcomes mean:
+
+- **R1 to R4 pass:** from the audio side the copy no longer starves the
+  driver's timer. Next is the listening in B.
+- **R2 and R4 pass, R1 between 1,000 and 4,000:** interrupts come in, but the
+  driver's handler still waits. The driver's timer is an
+  `IOTimerEventSource` (`XenonAudioDevice.cpp:112`), so its handler runs as a
+  thread call, like the copy's own timer (the `gpu` thread's reading of
+  xnu-792.24.17: callout threads at priority 94). Whether it gets the
+  processor between two bands decides R1. The gaps may then be near one
+  scheduler quantum (10 ms), close to T2's 10.67 ms: B's listening is still
+  worth it, and its `timer` and `runs` tell more.
+- **R1 below the base of the same size, or R2 fails at 1080p:** the copy
+  still starves the audio path. No listening on B's archive; a note to the
+  `gpu` thread with the numbers.
+
+### B. The archive for the first listening the owner can hear: `XAU5.MKE`
+
+Composed by decision 4 (`coordination/decisions.md`, 2026-12-06 12:41), from
+the active archive, one `repack_kext.py` step per driver:
+
+1. `XGDV.MKE` (`cdddf867bda5b42c39323edec16f4363`) + XRF1's XenonPlatform
+   (taken from the `gpu` thread's Tiger `mkextunpack` of `XRF1.MKE` on the
+   Xbox, `~/osx360-gpu/refresh/u-rf1`; binary
+   `b8b590fae1aa9e36719e1cf762cd703f`, plist
+   `61534ef018e41cc581f14c1e7a2ad5ba`): the result is **byte for byte
+   `XRF1.MKE`** (`a19b45b8…`).
+2. That + `XAU2.MKE`'s XenonAudio (`au3.kext`: binary
+   `feba53c89903fca52654ba24bdf601e1`, plist
+   `5ce1beef46b6d94f43fe1d0ff77ee8b3`) = **`XAU5.MKE`
+   `4abcbd4eb2a90133e5d5eb285867759c`, 421,728 bytes**.
+
+Checks (17:01 to 17:02, looks and no-load checks, desk free, nothing loaded,
+desk note written): Tiger's `mkextunpack -d` of `XAU5.MKE` on the Xbox: six
+executables and plists byte-identical to `XRF1.MKE` and `XGDV.MKE`
+(IOGraphicsFamily, XenonEthernet, XenonFramebufferTest, XenonPCI, XenonSATA,
+XenonSMC); XenonPlatform and its plist identical to `XRF1.MKE`'s; XenonAudio
+`feba53c8…` with plist `5ce1beef…`. Tiger's no-load link check:
+XenonAudio "appears to be valid", symbols written with the loaded
+IOAudioFamily `0x1e590000`, IOPCIFamily `0x1925b000`, IOUSBFamily
+`0x1e0c0000`; XenonPlatform "appears to be valid", symbols written (its
+libraries are only the kernel's). `kextstat` 49 lines before and after.
+Files: `~/osx360-audio/xau5/XAU5.MKE` on the Xbox (with `u-xau5`, `symA`,
+`symP`), `~/osx360-build/audio/mkext/XAU5.MKE` on the G5, both
+`4abcbd4e…`. Not on the stick.
+
+**Why XAU2's XenonAudio and not XAU4's** (the lead asked for XAU4's):
+decision 4, term 3 asks that each driver differ from a version that has
+passed its own sitting only by the one feature. `XAU2.MKE`'s XenonAudio is
+`XAU1.MKE`'s (booted as `au1` on 2026-12-06 12:19, health PASS before and
+after, no panic) plus AU-3's gain behind `XenonAudioGainTop`, nothing else
+(`edadc20`). `XAU4.MKE`'s carries three more things, two of them always on:
+the mute fix (`b797d23`, the muted clip path), the timer counters in the
+timer's path (`89de3bf`), the time base change (`125b612`); and it has not
+booted. If XAU4's is wanted, `tw1` (XAU4 alone) has to pass first; then it
+is one repack step. What XAU5 lacks: G11 (mute and unmute; the mute path is
+today's) and the counters (longest gap, lost wraps).
+
+**Profile.** An ELF that is `GDVFIX.ELF` with the archive name `XAU5.MKE`
+(3 bytes, as `AU1.ELF` and `RFSH1.ELF`), a XeLL entry of its own, by the
+boot safety protocol; the default stays `gdvfix`. New stick names for my
+row of `THREADS.md`, section 6: `XAU5.MKE` and the ELF (the lead names it).
+Only after `rfsh1` has passed on its own.
+
+### C. The listening on `XAU5.MKE`, written before the run
+
+From the PC, claim with `quiet`; the owner at the console; before each sound
+it is announced and 5 s pass. `S` is
+`say "The quick brown fox jumps over the lazy dog."`. Tool:
+`~/osx360-audio/xenon-audio-set-au3` (`8722230e…`, already on the Xbox).
+
+**The television first.** The owner's normal setting for television
+programmes, set before L2 and left alone, a hand on the remote. Not turned
+up to find today's sound: at that setting today's level is not heard at all
+(13:46), and step 0 is 50 dB above it.
+
+| Step | Command | Listener | Expected |
+| --- | --- | --- | --- |
+| L0 | `xbox-health.sh --no-gpu-suite`; `audio-au1.sh check` | no | health PASS; AU-1 keys 0/0/Yes, volume 99; the refresh keys on in XenonPlatform's `ioreg` |
+| L1 | `audio-au1.sh timer`; `runs C0-xau5 5` | no | R1 to R4 as on `rfsh1` |
+| L2 | `xenon-audio-set-au3 gain 255` | no | `system.log` `gain top 255` (the AU-3 driver runs) |
+| L3 | `gain 30`, then `gain 0` (no sound) | no | both refused |
+| L4 | `gain 50`; S | yes | as today: nothing or barely |
+| L5 | `gain 40`; S | yes | 10 dB louder; likely still nothing |
+| L6 | `gain 30`; S | yes | faint (speech about −44 dBFS RMS) |
+| L7 | `gain 20`; S | yes | quiet |
+| L8 | `gain 10`; S | yes | about broadcast speech (−24 dBFS RMS) |
+| L9 | `gain 0`; S | yes | about 10 dB above broadcast speech (peaks −1.4 dBFS) |
+| L10 | at the owner's T: S three times, 10 s apart | yes | each heard whole |
+| L11 | at the owner's T: `audio-au1.sh runs R6-hdmi 10` | yes | AU-1's baseline: the owner notes which runs lost the start |
+| L12 | `gain 255`; S; health | yes | today's level again: nothing at this setting |
+
+The owner says "stop" at the first step of L4 to L9 that is loud enough;
+the steps after it are not played and that T is the owner's T.
+
+**Pass criteria:**
+
+- I0: no panic; health PASS at L0 and L12; screen saver off and load below
+  0.5 before each `runs`.
+- I1: L3 refuses 2 of 2; L4 is at today's level.
+- I2: every step played is louder than the one before it; none crackles,
+  buzzes or distorts; no clip error in `system.log` from L4 to L10.
+- I3: L10: 3 of 3 sentences heard whole, from "The quick" to "dog" (the
+  first sound from the driver that the owner can hear whole; it shows the
+  copy's fix by ear).
+- I4: L12 back to today's level.
+- AU-3's candidate passes with I0 to I4. Then a profile with
+  `XenonAudioGainTop` at the owner's T as a plain key, on its own, before
+  anything goes to `main`.
+- L11 is a measurement for AU-1: 10 of 10 heard from the first sound means
+  AU-1 is done on HDMI without a candidate (the rear connector stays); 3 or
+  more lost brings the AU-1 candidates back, on a later archive.
+
+### Next step
+
+Wait for `rfsh1`'s start (the owner's). Then A's three commands with the
+desk, and the note with R1 to R4. If they pass: the lead stages `XAU5.MKE`
+with its ELF on the owner's word, and C.
