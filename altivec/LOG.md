@@ -269,6 +269,64 @@ instructions (12,566 lines in all), unknown which.
 Small correction in `README.md`: the `#undef` comments are 32 for `vsl` and 32
 for `vsr`, 64 lines, not 32.
 
+## 2026-12-06: AV-4, the emulator (branch `altivec/emulator`)
+
+The owner's word for this window, in `coordination/xbox/log.md` (09:46),
+quoted there from the lead: work on anything of the grand plan that does not
+need the owner and can be tested when the owner is back. The task is section
+"Task 2" of the brief. Host lane only: nothing on the Xbox, no download.
+
+**The set (32 instruction pages, 35 forms).** Every instruction that a source
+of `VMX128-SOURCES.md` names as missing or not implemented: the 22 integer
+instructions of the GCC post, the seven in doubt (`mfvscr`, `mtvscr`,
+`vaddcuw`, `vsubcuw`, `vpkpx`, `vupkhpx`, `vupklpx`), and the data stream
+instructions (`dst`, `dstt`, `dstst`, `dststt`, `dss`, `dssall`), which change
+no register. No source names a floating-point instruction, so none is in the
+set (see "Not in the set" below).
+
+**What is written** (folder `emu/`):
+
+- `av_emu.h`, `av_emu.c`: the emulator. `av_emu(word, state)` decodes the
+  word (opcode, extended opcode, register fields, reserved fields) and
+  changes a state of 32 registers of four words and the VSCR word; it returns
+  "not mine" for every other word and for a set word with a reserved field
+  that is not zero. Every result follows the pseudocode of the manual page
+  named in the source. One behaviour is measured and not read: `mtvscr`
+  keeps only NJ and SAT (AV-1). Plain C, no include, no vector type, no
+  floating point, no division.
+- `harness.s`: runs one word on the processor with all 32 vector registers,
+  VSCR, r6 and r7 loaded from memory, and stores all of them back.
+- `emutest.c`: for each instruction 1,048,576 random cases, 262,144 from the
+  edge values of AV-1 and 262,144 mixed; new random register numbers every
+  256 cases, so `vD` is sometimes also a source; VSCR in one of its four
+  states. Compared: all 32 registers (4,096 bits) and the VSCR word.
+- `Makefile`: builds the emulator with `-mkernel` (gcc-4.2 and gcc-4.0) and
+  the kernel checks.
+
+### Pass criteria, written before the first run
+
+- **K1** Built with `gcc-4.2 -mkernel` and with `gcc-4.0 -mkernel`, without a
+  warning (`-Werror`), the emulator object has no undefined symbol (`nm -u`
+  is empty: no library call, no helper for 64-bit division, no `memcpy`).
+- **K2** Its disassembly has no vector and no floating-point instruction.
+- **E3** The base word of each of the 32 test lines equals the word computed
+  from `instructions.tsv` (the manual).
+- **E8** Of the 175 forms of the list, the emulator takes exactly the 35 set
+  forms, names each by its base mnemonic, and refuses the other 140. It
+  refuses the 12 words with a reserved field set that `emutest` tries.
+- **E4** Every instruction of the set: 1,572,864 cases (1,048,576 random,
+  262,144 edge, 262,144 mixed), 6,144 blocks of random register numbers.
+- **E5** 0 mismatches in all 50,331,648 cases (32 x 1,572,864).
+- **E5b** Saturation is exercised: for each of the 11 saturating
+  instructions, `sat_set` (cases where the real instruction set SAT from 0)
+  is above 0. `mtvscr` also changes SAT; its count is reported, not required.
+- **E6** Two full runs give the same file (SHA-1 equal).
+- **E7** The test can fail. With `-scale 64`:
+  `-plant-bit vmsumshs 1000` gives exactly 1 mismatch, on vmsumshs case 1000;
+  `-plant-sat vsum4ubs 2000` exactly 1, on vsum4ubs case 2000;
+  `-swap vmhraddshs vmhaddshs` more than 0, all on vmhraddshs;
+  `-swap vmsumuhs vmsumuhm` more than 0, all on vmsumuhs.
+
 ## Next step
 
 This thread stops here, as its task says. AV-2 (switching the vector unit on)
