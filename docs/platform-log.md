@@ -663,7 +663,7 @@ The fits:
 - **In Hz:** 50,000,000 × (1 − 0.0025133) = **49,874,334 Hz ± about 65 Hz**. That is 13 ppm below libxenon's 49,875,000.
 - **`ntpd`'s first poll** came 28.6 s after the boot, +2.965 ms. The end fit gives −0.011 s there, 8 ms from `ntpd`'s value.
 - From that zero point, the seven looks give −2,514.3 to −2,517.6 ppm.
-- **`ntpd`'s second poll** (about 18:51:52 on the PC) measured the Xbox **10.326 s behind** the stratum 1 server. The end fit gives −10.339 s there.
+- **`ntpd`'s second poll** (19:05:12 on the PC, 4,128 s after the boot: one `minpoll` of 4,096 s after the first) measured the Xbox **10.326 s behind** the stratum 1 server. The end fit gives −10.339 s there.
 - **`ntpd` alone,** from its two polls with no SSH involved: (−10.326 + 0.003) s / 4,109 s = **−2,512.1 ppm**.
 - Reach 3 and still no tally: `ntpd` chose no system peer and corrected nothing. A step at its second poll would show as a jump between looks 5 and 6. The residuals show none.
 
