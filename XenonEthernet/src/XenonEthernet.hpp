@@ -17,6 +17,7 @@
 #include <IOKit/pci/IOPCIDevice.h>
 
 #include "XenonCommon.hpp"
+#include "XenonPanicSink.h"
 #include "XenonEthernet_Regs.hpp"
 
 //
@@ -59,8 +60,17 @@ enum {
   kXenonEthEventTestStall,      // Test knob: receive work held back to fill the ring
   kXenonEthEventTestNoBuffer,   // Test knob: a frame sent down the no-mbuf path
   kXenonEthEventTestSetFailed,  // Test knob: a replaced buffer sent down the failed-set path
+  kXenonEthEventPanicCall,      // Panic sink called (key XenonEthernetPanicSink)
+  kXenonEthEventPanicNotSent,   // Panic sink called while the controller was not enabled: nothing sent
+  kXenonEthEventPanicFrameSent, // Panic text frame sent
+  kXenonEthEventPanicFrameLost, // Panic text frame not sent in time (no free slot, or not sent within 100 ms)
   kXenonEthEventCount
 };
+
+//
+// Panic sink (key XenonEthernetPanicSink): frames for a panic's text, 1400 bytes of text each.
+//
+#define kXenonEthPanicFramesMax     4
 
 //
 // Test knobs (key XenonEthernetTestKnobs). Powers of two, so no division is needed.
@@ -88,6 +98,7 @@ class XenonEthernet : public IOEthernetController {
 public:
   // IOService overrides.
   bool start(IOService *provider);
+  void stop(IOService *provider);
   void free(void);
 
   // IONetworkController overrides.
@@ -142,6 +153,13 @@ private:
   // Keys from the personality (Info.plist in the mkext), all off by default.
   bool                        _rxRestartEnabled;    // XenonEthernetRxRestart
   bool                        _testKnobsEnabled;    // XenonEthernetTestKnobs
+  bool                        _panicSinkEnabled;    // XenonEthernetPanicSink
+
+  // Panic sink (key XenonEthernetPanicSink): frame buffers, physically contiguous.
+  bool                        _panicSinkRegistered;
+  IOBufferMemoryDescriptor    *_panicBufferDesc;
+  UInt8                       *_panicBuffer;
+  IOPhysicalAddress           _panicBufferPhys;
 
   // Test knob state.
   UInt32                      _testRxFrames;
@@ -200,6 +218,17 @@ private:
   bool allocateTxRxBuffers(void);
   bool setRxDescriptorPacket(XenonEthernetDescriptor *desc, mbuf_t packet);
   bool initTransmitReceiveBuffers(void);
+
+  // Panic sink.
+  static void panicSinkEntry(void *refcon, const char *text, UInt32 length, UInt32 ticksPerMs, UInt32 flags);
+  bool panicSinkStart(void);
+  void panicSinkStop(void);
+  static IOReturn panicSinkTestAction(void *target, void *text, void *length, void *ticksPerMs, void *sent);
+  void panicSinkTest(const char *text, UInt32 length, UInt32 ticksPerMs);
+  UInt32 panicBuildFrame(UInt8 *frame, UInt32 part, UInt32 parts, UInt32 tbUpper, UInt32 tbLower,
+                         const char *text, UInt32 textLength);
+  bool panicSendFrame(UInt32 bufferIndex, UInt32 frameLength, UInt32 ticksPerMs, UInt32 start);
+  UInt32 panicSend(const char *text, UInt32 length, UInt32 ticksPerMs);
   UInt32 sendTxPacket(mbuf_t packet);
   void handleTxInterrupt(void);
   void handleRxInterrupt(void);
