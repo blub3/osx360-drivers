@@ -667,12 +667,89 @@ only the kernel's line.
   recovery. A candidate default would be `rfsh1`'s XenonPlatform together
   with 0.0.6d7.
 
+## 2026-12-06 19:55 to 20:10: `nw1u` composed again on `rfsh1`: profile `nw1r`
+
+The stick's default is `rfsh1` since 18:42 (the owner, 18:40: "Yes, make
+it default"), so the base state is a fresh `rfsh1` boot. `XNWU.MKE` was
+composed on `XGDV.MKE` (the old screen copy) and was never staged; it and
+`NW1U.ELF` are withdrawn (copies on the G5 and in `~/osx360-network/nw1/`
+on the Xbox stay, not for the stick).
+
+**Archive** (host only; scratch and G5 `~/osx360-build/network/nw1/`):
+- `XNWR.MKE` (414,080 bytes, MD5 `912eba0faddb266ef76192a337e903df`):
+  `XRF1.MKE` (`a19b45b8b67320bc16ec1e0145db928e`, from `gpu-work/refresh/`)
+  with only XenonEthernet replaced by the same test kext as before:
+  executable `9ac095c2fa6c9c2cc1068882405d43f2` (commit `5274f52`, 0.0.6d7),
+  plist `fc1cd7ca9fd32e31049da53fd4015095` (keys `XenonEthernetRxRestart`
+  and `XenonEthernetTestKnobs` true). `repack_kext.py`: the 7 others
+  byte-identical.
+- `NW1R.ELF` (MD5 `22bd1c3c0c4103a2d0ad5aa556a4f36a`): `RFSH1.ELF`
+  (`45f8849d…`) with the archive name changed, 3 bytes differ; made from
+  `GDVFIX.ELF` instead it is byte for byte the same.
+- `XenonEthernet/tools/mkext-diff.py XRF1.MKE XNWR.MKE XNWU.MKE`
+  (`LC_ALL=C`; it reads each kext's plist and executable and the Mach-O
+  symbol table itself):
+
+| Kext | plist `XRF1` / `XNWR` | executable `XRF1` / `XNWR` | |
+| --- | --- | --- | --- |
+| IOGraphicsFamily | `7243f037` / `7243f037` | `79b73d0c` / `79b73d0c` | identical |
+| XenonAudio | `dad0817c` / `dad0817c` | `1b5beed2` / `1b5beed2` | identical |
+| XenonEthernet | `9a1324e1` / `fc1cd7ca` | `7b58cbf1` / `9ac095c2` | differs |
+| XenonFramebufferTest | `ae5d2634` / `ae5d2634` | `4cd97a61` / `4cd97a61` | identical |
+| XenonPCI | `56c74543` / `56c74543` | `8fdc57f9` / `8fdc57f9` | identical |
+| XenonPlatform | `61534ef0` / `61534ef0` | `b8b590fa` / `b8b590fa` | identical |
+| XenonSATA | `a6a84782` / `a6a84782` | `34385a84` / `34385a84` | identical |
+| XenonSMC | `54c1c4c5` / `54c1c4c5` | `27d3948f` / `27d3948f` | identical |
+
+- XenonEthernet's kernel imports: 492 (the default's 490); added
+  `IOTimerEventSource::timerEventSource` and `kOSBooleanTrue`, both
+  imported by kexts of `XRF1.MKE` (1516 distinct imports in all); none
+  dropped. Plist, executable and imports identical to the earlier `nw1u`
+  archive's XenonEthernet. The script's symbol reader gives the same 492
+  names as the G5's `nm -u` of the build.
+
+**Open for the next start, as looks (nothing loaded):** copy `XNWR.MKE`
+and `NW1R.ELF` to `~/osx360-network/nw1/`; Tiger's `mkextunpack` of
+`XNWR.MKE` and of the stick's `XRF1.MKE`, the 7 others byte-identical;
+`kextload -n -t -z` and `kextload -n -z -s` at that boot's addresses on the
+unpacked XenonEthernet. (The same kext passed both on 13:37's `gdvfix`
+boot; its dependencies are Apple's and unchanged, so they are expected to
+pass.)
+
+**Names on the stick** (all free in `osx360boot.rfdef.md5`): `NW1R.ELF`,
+`XNWR.MKE`, the entry `nw1r="uda0:/NW1R.ELF"`, the backup
+`kboot.conf.before-nw1r.bak`.
+
+**Criteria on the base `rfsh1`.** The table of 13:30 to 13:40 stands, with
+these changes (written before any run):
+- **P0, new and judged** (`nw1-test.sh`, `fc16baf` recorded it; now
+  judged): XenonPE's kernel line "refresh candidates: …" is in
+  `system.log`, and the 20 ms ping at rest (750 pings) has its longest
+  reply at most 30 ms (`rfsh1`'s base, 17:49: 9 ms). It checks that the
+  base is `rfsh1`'s copy, so the floods fill the ring only where the test
+  means to.
+- **P1a:** `nw1r` in place of `nw1u`; the rest as written.
+- **P3:** unchanged (`RxFull` at least 1 over the floods). Expected now:
+  `RxFull` about the number of `TestStall` holds during the large floods
+  (a 100 ms hold lets about 850 frames arrive into 256 descriptors), plus
+  the small flood's own bursts; no longer one per deaf window.
+- **Recorded, not judged:** the 20 ms ping beside the run (`rfsh1`'s base
+  under load: longest 23 ms); P2's rates (the knobs drop frames and hold
+  the receive work on purpose, so they are not compared with `rfsh1`'s
+  `nc` 9.45 / 9.63 MiB/s). A comparison without the knobs needs a profile
+  with `XenonEthernetRxRestart` alone (not built).
+- **Run sheet:** as for `nw1t`, with `nw1r`'s names; step 4 puts
+  `kboot.conf.before-nw1r.bak` back at once, so the default is `rfsh1`
+  again before the first flood, and a lost link costs one start by hand
+  into the base state.
+
 ## Next step
 
-1. N6 (the flood on `rfsh1`) only if the lead and the owner want the
-   direct proof; otherwise the combined profile (`rfsh1`'s XenonPlatform
-   with 0.0.6d7) answers it with the counts.
-2. The `nw1u` sitting (entry proposed to the lead at 13:38); its start is
-   the owner's. If it passes: the kext of `network/nw4-panic-on-nw1` for
-   `platform` (decision 4).
-3. NW-2 on the fixed code; NW-3's sitting after `nw1u`.
+1. At the next start, as looks: Tiger's `mkextunpack` and `kextload -n`
+   checks of `XNWR.MKE` (above); then the `nw1r` sitting (queue entry 28,
+   renamed from `nw1u`); its start is the owner's. If it passes: the kext
+   of `network/nw4-panic-on-nw1` for `platform` (decision 4), composed on
+   `XRF1.MKE`.
+2. N6 (the flood on `rfsh1`) only if the lead and the owner want it.
+3. NW-2 on the fixed code; NW-3's archive composed again on `XRF1.MKE`
+   (`XN3U.MKE` was composed on `XGDV.MKE`) and its sitting after `nw1r`.

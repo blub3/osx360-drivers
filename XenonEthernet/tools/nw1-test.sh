@@ -1,12 +1,13 @@
 #!/bin/bash
 # NW-1 sitting test: force each receive case of XenonEthernet and check that the link survives.
 #
-# Runs on the Linux host, after the Xbox booted a test profile: the gdvfix drivers with only
+# Runs on the Linux host, after the Xbox booted a test profile: the default's drivers with only
 # XenonEthernet replaced, keys XenonEthernetRxRestart and XenonEthernetTestKnobs on. Since
-# 2026-12-06 13:35 that is nw1u (NW1U.ELF + XNWU.MKE, XenonEthernet 0.0.6d7: full-ring kick
-# and receive watchdog); before it nw1t (0.0.6d2, WANT_VER=0.0.6d2). The desk is claimed and
-# the stick's default is already back on gdvfix (so that a restart after a lost link boots
-# the default).
+# 2026-12-06 19:55 that is nw1r (NW1R.ELF + XNWR.MKE: rfsh1's drivers, the default since 18:42,
+# with XenonEthernet 0.0.6d7: full-ring kick and receive watchdog). Before it nw1u (the same
+# kext on gdvfix's drivers, never run) and nw1t (0.0.6d2, WANT_VER=0.0.6d2). The desk is
+# claimed and the stick's default is already back on the default profile (so that a restart
+# after a lost link boots it). BASE=gdvfix gives the old judgment of P0 (recorded only).
 #
 # Usage: nw1-test.sh [floods] [flood-seconds]      (defaults: 3 floods of 30 s)
 # Log: $XBOX_TEST_OUT/nw1-test.log (default ~/xbox-test-logs). Pass criteria: docs/network-log.md.
@@ -138,14 +139,23 @@ log "desktop: $(desktop); panic.log: $(panicked && echo present || echo none)"
 C0=$(clusters)
 log "mbuf clusters in use at start: $C0"
 
-# ---- The screen copy's deaf window (the lead's finding, 2026-12-06 16:40): XenonPE copies the
-# whole screen with interrupts off, then rests 500 ms; about 290 ms of every 0.8 s at 720p,
-# 0.7 s of every 1.2 s at 1080p. At 8500 frames/s the ring fills in 30 ms, so every window
-# fills it. Recorded: the boot's screen mode, a 20 ms ping at rest, and one beside the run.
+# ---- P0: the base. The old screen copy (gdvfix) held interrupts off for 0.3 to 0.7 s and filled
+# the ring at the flood's rate in every window (the lead's finding, 2026-12-06 16:40). rfsh1's
+# copy (bands with interrupts on) is the base since 18:42: on its boot of 17:32:14 the 20 ms ping
+# had a longest reply of 9 ms at rest. So P0 checks that the base is rfsh1's: the kernel's
+# refresh line, and the longest reply at rest at most 30 ms (the ring at 8500 frames/s).
+# Then the floods fill the ring only on the test knob's holds (and the small flood's bursts).
 GAPS="python3 -I $(dirname "$0")/ping-gaps.py 20"
 log "screen mode of this boot: $(x "grep -h 'XenonFramebufferTest: \(attached to\|probe rejected\|probe score\)' /var/log/system.log | tail -2 | cut -c1-160" | tr '\n' ' ')"
+REFRESH=$(x "grep -h 'kernel\\[0\\]:.*refresh candidates' /var/log/system.log | tail -1 | sed 's/^.*kernel\\[0\\]: //' | cut -c1-160")
+log "XenonPE: ${REFRESH:-no refresh line}"
 ping -i 0.02 -c 750 -W 1 "$XBOX_IP" > "$D/nw1-ping20-rest.txt" 2>&1
-log "20 ms ping at rest: $($GAPS < "$D/nw1-ping20-rest.txt")"
+g=$($GAPS < "$D/nw1-ping20-rest.txt"); log "20 ms ping at rest: $g"
+if [ "${BASE:-rfsh1}" = rfsh1 ]; then
+  m=$(echo "$g" | sed -n 's/.*replies at most \([0-9]*\) ms.*/\1/p')
+  [ -n "$REFRESH" ] || fail "P0 no refresh line of XenonPE in system.log: not rfsh1's copy"
+  [ "${m:-999}" -le 30 ] || fail "P0 longest reply at rest ${m:-?} ms (at most 30 wanted; rfsh1's base 9 ms)"
+fi
 ping -i 0.02 -W 1 "$XBOX_IP" > "$D/nw1-ping20-run.txt" 2>&1 &
 PING20=$!
 ping20_end() {
