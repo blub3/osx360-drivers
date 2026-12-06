@@ -56,6 +56,67 @@ make -C XenonPlatform OSX_VERSION=tiger DARLING_SHELL= AS=/usr/bin/as \
 
 - Firmware passes no boot-args and the console has no working NVRAM. Test builds enable a feature with a personality property in the test mkext, for example `XenonPmapStats`.
 
+## 2026-12-06: CP-6 candidate, XenonPlatform 0.0.5d6 with panic sinks (built, not loaded)
+
+**Branch and base.** `platform/cp6-panic-record`, from `de8093b`, as the lead decided at 11:33. Its own worktree is `worktrees/drivers-platform-cp6`.
+- `5b5af81`, a `shared:` commit: `include/XenonPanicSink.h`, the interface. It holds the three platform functions, the test flag, 4 slots, the 50 MHz time base and the function type.
+- `de3e68d`: the change in XenonPlatform.
+
+**The change.**
+- **Registration.** Drivers register and remove a sink through `callPlatformFunction` (`XenonPanicSinkRegister`, `XenonPanicSinkUnregister`). The writers take an `IOSimpleLock`. At a panic the list is read without a lock: a slot's function is set last and cleared first.
+- **At a panic.** `savePanicInfo` writes the RAM record and draws the screen exactly as before, then calls each sink once. A flag makes sure no sink is called twice, even if a sink panics.
+- **The test call.** `XenonPanicSinkTest` calls the sinks with a sample text and the test flag, without a panic.
+- **The key.** All of this is behind `XenonPanicSinks`, which is off by default. Without the key, nothing changes. With `XenonPanicScreen` alone, the path is the same as before.
+- `ioreg` shows `XenonPanicSinkCount`.
+
+**Build.** G5, `~/osx360-build/platform/cp6` (rsync of the worktree), from clean, the command line of the build notes:
+- **Reference first.** `de8093b` built the same way gives XenonPlatform `9b71124e6f00dde001ca378363d16a85`, byte-identical to the booting one in `XGDV.MKE`.
+- **The candidate.** 0 warnings, `98fa8f34d6a24c6b0626ec88172c17b7` (145,412 bytes). A second clean build gives the same MD5.
+- **Kernel imports** (`nm -u`): 501, the same list as the booting XenonPlatform (`diff` empty). The rule that XenonPlatform takes no new import is kept.
+
+**Test profile `psink` (built, not staged, not loaded).** The files are on the G5 in `~/osx360-build/platform/cp6-out/`, with `MD5SUMS`.
+
+| File | MD5 | Made from |
+| --- | --- | --- |
+| `XPSK.MKE` (386,048 bytes) | `fe9b63c3e96fc1b8ba61fcc5cdb93407` | `XGDV.MKE` (`cdddf867…`) with only XenonPlatform replaced (`repack_kext.py`: the other seven byte-identical) |
+| XenonPlatform plist in it | `42000ae25d5edf625cd50cd8f160ba4d` | the booting plist (`e5dbfadb…`): version `0.0.5` → `0.0.5d6` (2 lines) and `XenonPanicSinks` `true` added after `XenonPanicScreen` (2 lines) |
+| `PSINK.ELF` | `11d4e98392874277ff231bde2f36ce58` | `GDVFIX.ELF` (`18949a37…`) with the mkext name `XGDV.MKE` → `XPSK.MKE` (3 bytes differ) |
+
+Not yet done: Tiger's `mkextunpack` and the no-load link check on the Xbox, after block P of the sitting.
+
+### Pass criteria (written 2026-12-06 at about 12:05, before any run)
+
+**Stage 1: one start of `psink`.** One processor and no panic; a sitting with one start from the eject button.
+1. **Boot.**
+   - The desktop appears.
+   - `desk.sh state` shows the seven project drivers with XenonPlatform **0.0.5d6**, one processor and no `panic.log`.
+   - The kind of boot is written down.
+2. **Armed.** In this boot's `system.log` (counted in a copy, without the `sudo:` lines):
+   - exactly 1 line `Panic sinks on (4 slots)`;
+   - the line `Panic screen armed: … record mapped …` and "No panic record from before this boot", as under `gdvfix`.
+
+   In `ioreg`, XenonPE shows `XenonPanicSinkCount = 0`: no sink exists without the network side.
+3. **As `gdvfix` otherwise.** The health check with 0 failures: SSH, WindowServer, Finder, Dock, loginwindow, crash logs unchanged, no panic log, an 8 MiB Ethernet round trip, audio.
+4. **Power-off.** `sudo shutdown -h now` switches the console off within 60 s.
+
+**Stage 2: with the `network` thread's sink.** This comes later. It needs:
+- its branch;
+- a small test kext that calls `XenonPanicSinkTest`, and later `panic()`;
+- the owner at the console.
+
+Criteria:
+
+5. **Without a panic.**
+   - After XenonEthernet starts, `XenonPanicSinkCount` is 1.
+   - `XenonPanicSinkTest` gives frames on the PC's listener within 1 s: 1 of 1 for the sample text, which is under 1,400 bytes.
+   - The text is byte-identical.
+   - SSH works afterwards.
+6. **A provoked panic.**
+   - The panic screen shows the text as today, and the console hangs without a restart.
+   - The listener receives all frames within 2 s of the panic.
+   - The reassembled text equals the text on the screen, compared by the first line and the backtrace line.
+   - After the restart through Aurora, the next boot passes the health check.
+
 ## 2026-12-06: CP-6 study, why a panic leaves nothing and what could survive
 
 This entry is a study. Nothing was built, loaded or changed on the Xbox or the stick.
