@@ -10,6 +10,38 @@
 OSDefineMetaClassAndStructors(XenonEthernet, super);
 
 //
+// Registry property names of the event counts, in the order of the event enum.
+//
+static const char *kXenonEthEventNames[kXenonEthEventCount] = {
+  "XenonEthRxHalt",
+  "XenonEthTxHalt"
+};
+
+//
+// Publishes the current count of an event as a registry property.
+//
+void XenonEthernet::publishEvent(UInt32 event) {
+  setProperty(kXenonEthEventNames[event], (unsigned long long) _events[event], 32);
+}
+
+//
+// Counts an event. The count is published on every event, except TxHalt, which may
+// come with every transmit and is published at powers of two only. Every event is
+// logged when its count reaches a power of two, so a storm of events stays readable.
+//
+void XenonEthernet::noteEvent(UInt32 event) {
+  UInt32  count       = ++_events[event];
+  bool    powerOfTwo  = (count & (count - 1)) == 0;
+
+  if (powerOfTwo || (event != kXenonEthEventTxHalt)) {
+    publishEvent(event);
+  }
+  if (powerOfTwo) {
+    XESYSLOG("%s %u", kXenonEthEventNames[event] + 8, count);
+  }
+}
+
+//
 // Performs driver startup.
 // Overrides IOService::start().
 //
@@ -75,6 +107,11 @@ bool XenonEthernet::start(IOService *provider) {
   XEDBGLOG("Current MAC address: %02X:%02X:%02X:%02X:%02X:%02X",
     _macAddress.bytes[0], _macAddress.bytes[1], _macAddress.bytes[2],
     _macAddress.bytes[3], _macAddress.bytes[4], _macAddress.bytes[5]);
+
+  // Publish the event counts, all zero at start.
+  for (UInt32 i = 0; i < kXenonEthEventCount; i++) {
+    publishEvent(i);
+  }
 
   // Configure the Ethernet interface.
   if (!attachInterface((IONetworkInterface **) &_ethInterface, false)) {

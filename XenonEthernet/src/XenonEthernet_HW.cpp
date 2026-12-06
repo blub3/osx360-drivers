@@ -18,6 +18,15 @@ void XenonEthernet::handleInterrupt(IOInterruptEventSource *intEventSource, int 
     phyUpdateLinkStatus();
   }
 
+  // Both halt interrupts are unmasked in initHardware(). They are counted; nothing
+  // else is done on them by default.
+  if (intStatus & kXenonEthernetIntRxHalt) {
+    noteEvent(kXenonEthEventRxHalt);
+  }
+  if (intStatus & kXenonEthernetIntTxHalt) {
+    noteEvent(kXenonEthEventTxHalt);
+  }
+
   if (intStatus & kXenonEthernetIntRxDone) {
     handleRxInterrupt();
   }

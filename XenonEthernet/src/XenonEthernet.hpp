@@ -32,6 +32,16 @@ enum {
 };
 
 //
+// Events counted for tests. Each count is published as a registry property
+// named "XenonEth<name>" and logged when it reaches a power of two.
+//
+enum {
+  kXenonEthEventRxHalt = 0,     // Interrupt status bit RxHalt (BIT1) seen
+  kXenonEthEventTxHalt,         // Interrupt status bit TxHalt (BIT0) seen; published at powers of two only
+  kXenonEthEventCount
+};
+
+//
 // Descriptor transmit state.
 //
 typedef struct {
@@ -98,6 +108,9 @@ private:
   UInt32                      _rxIndex;
   IOMbufLittleMemoryCursor   *_rxCursor;
 
+  // Event counts for tests.
+  UInt32                      _events[kXenonEthEventCount];
+
   // Register read/writes.
   inline void writeReg8(UInt32 offset, UInt8 data) {
     *((volatile UInt8*)_mmioMem + offset) = data;
@@ -117,6 +130,10 @@ private:
   inline UInt32 readReg32(UInt32 offset) {
     return OSReadLittleInt32(_mmioMem, offset);
   }
+
+  // Event counts.
+  void publishEvent(UInt32 event);
+  void noteEvent(UInt32 event);
 
   // Hardware functions.
   void handleInterrupt(IOInterruptEventSource *intEventSource, int count);
