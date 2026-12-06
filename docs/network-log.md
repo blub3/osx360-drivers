@@ -437,8 +437,15 @@ no statistics before NW-2).
   byte-identical); 358400 bytes, MD5 `93ed86476a885639ba5344e42b50ed67`.
 - `NW1U.ELF`: `GDVFIX.ELF` (MD5 `18949a37f161c22a9f6a4205d05b3a6a`) pointed at
   `XNWU.MKE`, 3 bytes differ; MD5 `988dd2e9bdd871834c2e68f5646bd4ec`.
-- Still to do with the desk: Tiger's `mkextunpack` (every other executable
-  byte-identical) and the no-load link check of the 0.0.6d7 kext.
+- Tiger's checks on the Xbox, 13:36:49 to 13:37:55 (the `gdvfix` boot of
+  13:15:57, inside the `audio` thread's claim while it was not quiet,
+  noted in the desk log; nothing loaded, `kextstat` showed XenonEthernet
+  0.0.6d1 as booted before and after): `mkextunpack` gives 8 kexts, the 7
+  others byte-identical to `XGDV.MKE`, XenonEthernet `9ac095c2…` with
+  version 0.0.6d7; `kextload -n -t -z` "appears to be valid";
+  `kextload -n -z -s` at this boot's addresses: exit 0, 0 undefined
+  symbols. `XNWU.MKE` and `NW1U.ELF` are in `~/osx360-network/nw1/` on the
+  Xbox (MD5s as above).
 
 ### The test for the sitting (profile `nw1u`): pass criteria, written before the run
 
@@ -470,10 +477,9 @@ kick ran last.
 
 ## Next step
 
-1. With the desk (a claim, not quiet-sensitive work of another thread):
-   copy `XNWU.MKE` and `NW1U.ELF` to `~/osx360-network/nw1/` on the Xbox;
-   Tiger's `mkextunpack` comparison and `kextload -n -t` of the 0.0.6d7
-   kext; then the queue entry for the `nw1u` sitting (a note to the lead).
+1. The `nw1u` sitting, when the lead queues it (proposed in
+   `coordination/notes/lead.md`, 13:40): everything for it is built and
+   checked; the files are on the Xbox.
 2. NW-3's test change (Q4) and NW-3 rebuilt on 0.0.6d7; NW-2 and NW-4
    rebuilt on the fixed code; the build for `platform` (decision 4) once a
    version has passed.
