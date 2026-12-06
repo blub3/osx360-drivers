@@ -8,11 +8,11 @@
 //  personality has XenonPanicSinks = true; the default boot does not call any sink.
 //
 //  Register from start(), when everything the sink uses is ready; unregister from stop(), before
-//  anything it uses is freed:
-//    getPlatform()->callPlatformFunction(kXenonFuncPanicSinkRegister, false,
-//                                        (void *) function, refcon, NULL, NULL);
-//    getPlatform()->callPlatformFunction(kXenonFuncPanicSinkUnregister, false,
-//                                        (void *) function, refcon, NULL, NULL);
+//  anything it uses is freed. Call through an IOService pointer: IOPlatformExpert overrides only the
+//  OSSymbol form of callPlatformFunction, which hides the C string form.
+//    IOService *platform = getPlatform();
+//    platform->callPlatformFunction(kXenonFuncPanicSinkRegister, false, (void *) function, refcon, NULL, NULL);
+//    platform->callPlatformFunction(kXenonFuncPanicSinkUnregister, false, (void *) function, refcon, NULL, NULL);
 //  Registration returns kIOReturnSuccess, kIOReturnNotReady (XenonPanicSinks is off) or
 //  kIOReturnNoResources (no free slot).
 //
