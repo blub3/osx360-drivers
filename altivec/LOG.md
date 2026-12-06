@@ -335,8 +335,9 @@ set (see "Not in the set" below).
 
 `altivec/tools/g5-emu.sh` (build from clean, two full runs, four self-tests,
 fetch, `tools/emucheck.py`). Machine: the Power Mac G5 of AV-1, Mac OS X
-10.5.8; the `platform` thread was building there at the same time (load 1.0
-to 1.7), so the runs were made with `nice`; no time is part of a criterion.
+10.5.8; another thread's compiler was running there at the same time (load
+1.0 to 1.7), so the runs were made with `nice`; no time is part of a
+criterion.
 The outputs are kept in `emu/results/` (`run1.txt` with its SHA-256).
 
 | Criterion | Result |
