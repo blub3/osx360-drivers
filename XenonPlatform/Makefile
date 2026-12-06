@@ -6,5 +6,5 @@ SOURCES			:= src/Interrupts src/PE
 
 include ../common/kext.mk
 
-KEXT_VERSION := 0.0.5d6
+KEXT_VERSION := 0.0.5d7
 $(KMOD_CFILE) $(KEXT_PLIST): Makefile
