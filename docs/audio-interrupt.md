@@ -1020,3 +1020,82 @@ What that leaves of AU-1's explanations:
 
 Waiting for the lead's queue and the owner's start of `au6`; then B0 to L10
 above. Nothing loaded; `swap` and `gain` are run-time switches only.
+
+## 2026-12-06 21:47: the listening on `au6` (the byte-order candidate)
+
+State: profile `au6` (`AU6.ELF` `de58db0e…`, `XAU6.MKE` `8d8ef4bc…`, staged by the
+lead on the owner's "Yes, do it" of 21:42), the owner's eject start 21:45,
+1920x1080, cache boot (64675 free pages), one processor, nothing loaded by
+hand; no "Byte-order candidate" line at boot (the key absent: swap 0).
+XenonAudio `d1f8c507…` (`audio/au3-byteorder` `b0d6248`), XenonPlatform as
+`XRF1.MKE` (the copy in bands). Claim 21:47 to 22:07 (`quiet`). Criteria:
+section "2026-12-06 18:22".
+
+**Without the owner.** B0 health PASS (12 crash logs, no panic, 8 MiB,
+`say` 0); keys 0/0/Yes, volume 99; tool `0b00d7c4…`. B1 `timer`: idle
+268.7/s, playing 3,582.7/s, **+3,314/s**, external interrupts 57/83 per s,
+**0 clip errors**; `runs C0-xau6 5` after 5 minutes of waiting (the load
+stayed at 0.55, not below 0.5): **0 clip errors**, `say` 6.9, 6.2, 6.2,
+6.2, 6.2 s. B2: **exactly as written, 3 refused** (gain 40 "without the
+sample swap", gain 30 "more than 10 dB louder than 50", swap 0 "at gain top
+40 (below 50)") **and 7 accepted**.
+
+**With the owner** (TV at the normal setting; the owner's words in desk
+notes; no clip error in any play):
+
+| Time | Step | The owner |
+| --- | --- | --- |
+| 21:55:34 | L1: swap 1, gain 255 | "It was super super super silent. I heard just something whispering" |
+| 21:56:26 | L2: gain 40 | "It was a little bit louder. You can go to 30" |
+| 21:57:01 | L3: gain 30 | "Louder again, go to 20" |
+| 21:57:29 | L4: gain 20 | "Louder and clean, go to 10" |
+| 21:57:52 | L5: gain 10 | "Was louder, but not clean we have to go back to 20" |
+| 21:59:03 to 21:59:40 | L7: gain 20, three sentences 10 s apart | "I only heard one and the sound was bad" |
+| 22:00:06 | gain 20, one sentence (for a recording) | |
+| 22:01:42, :56, 22:02:11 | gain 20, three sentences, recorded | (recording 3, 35.9 s) |
+| 22:05 | | "Yes, stop here" |
+
+**Recording 3** (phone, 48 kHz AAC): all three sentences are there, 15 s
+apart as played, at the same level; each lasts **2.33, 1.80 and 2.19 s**
+against 2.87 s for Tiger's rendering: **0.6 to 1.1 s of each is missing**.
+Where in the sentence cannot be told from the phone's envelope (alignment
+correlations 0.36 to 0.48, contradictory). The voiced parts show clean
+harmonics without the broadband haze of the afternoon's gain 40; short
+broadband stripes fall at the same places in each sentence (the consonants),
+not at regular intervals (no dropout pattern).
+
+**Against the criteria:** J0 pass except the load before `runs` (0.55);
+**J1 pass** (3 refused, 7 accepted); **J2 pass**: the old table with the
+swap is a whisper, 48 dB below the afternoon: **the hardware reads the
+samples little-endian, the byte-order explanation holds**; J3 **pass for 40,
+30, 20** (each louder, 20 "clean"), **fail at 10** ("louder, but not clean");
+gain 0 not played; J4 (L8) not run; **J5 fail** (pieces missing: one of
+three heard at 21:59, 0.6 to 1.1 s short in the recording); L9 not run (the
+owner stopped). End: gain 255, swap 0 as booted, health PASS (22:06).
+
+**What it means.**
+
+- The byte-order fix is right and needed: without it no gain below 50 can
+  play clean; with it 40 to 20 are clean and in steps. It does not yet pass
+  as a whole (J3 at 10, J5).
+- **Gain 10 not clean** (peaks about −11 dBFS, speech about −24 dBFS RMS,
+  the level of broadcast speech) is not explained. The afternoon's sound at
+  gain 50 without the swap played at about −2 dB and was "heard very well".
+  To tell the TV from the Xbox: the same step on the rear connector, or the
+  TV 10 dB lower, or a recording of gain 20 against 10.
+- **The missing 0.6 to 1.1 s per sentence**, now with the copy fixed and
+  the samples right, at a level 18 dB below the afternoon: S1 (the
+  television mutes on silence and opens late) fits best; a quieter signal
+  may take longer to open it. The AU-1 candidates are in this XenonAudio and
+  switch at run time with `xenon-audio-set-bo` (`keep 1|2`, `idle N`); with
+  the swap on, the idle signal plays at its true level (±N LSB). **They can be
+  tried on this boot without a restart**, with the owner listening.
+
+### Next step
+
+With the lead and the owner: on the `au6` boot, the swap on at gain 20, AU-1
+candidate A (`keep 1`) and then B (`idle 4`), each with `runs R7-hdmi 5`
+(the owner counts sentences heard whole), against the same without them;
+criteria to be written before the run. And the gain 10 question (rear
+connector or the TV lower). Until then: the boot as booted (gain 255,
+swap 0).
