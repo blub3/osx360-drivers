@@ -122,6 +122,24 @@ typedef struct {
 #define kXenonSMCAsyncSoftResetAck      0x31
 #define kXenonSMCAsyncAVChange          0x40
 #define kXenonSMCAsyncEject             0x61
+// "Thermal shutdown triggered" (Trinity and later, public source W1 in docs/platform-log.md): the
+// system controller has started its own thermal shutdown; the CPU goes off within about 5 s.
+#define kXenonSMCAsyncThermalShutdown   0x70
+
+//
+// SC-3, read only: the controller's own 0x83 messages in system.log, and temperature limits for the
+// sensor poll. Both off unless a test profile's mkext sets the keys; nothing is sent for either.
+//
+#define kXenonSMCLogAsyncKey            "XenonSMCLogAsync"
+#define kXenonSMCAsyncRingSize          8         // a power of two
+#define kXenonSMCTempLimitCPUKey        "XenonSMCTempLimitCPU"
+#define kXenonSMCTempLimitGPUKey        "XenonSMCTempLimitGPU"
+#define kXenonSMCTempLimitEDRAMKey      "XenonSMCTempLimitEDRAM"
+#define kXenonSMCTempLimitChassisKey    "XenonSMCTempLimitChassis"
+#define kXenonSMCTempLimitMin           30        // whole degrees Celsius; other values mean no limit
+#define kXenonSMCTempLimitMax           110
+#define kXenonSMCTempLimitBack          300       // hundredths of a degree below the limit to count as back
+#define kXenonSMCTempSensors            4
 
 //
 // SMC combined message.

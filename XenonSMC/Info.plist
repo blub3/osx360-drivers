@@ -34,6 +34,16 @@
 			<false/>
 			<key>XenonSMCSensorSeconds</key>
 			<integer>10</integer>
+			<key>XenonSMCLogAsync</key>
+			<false/>
+			<key>XenonSMCTempLimitCPU</key>
+			<integer>0</integer>
+			<key>XenonSMCTempLimitGPU</key>
+			<integer>0</integer>
+			<key>XenonSMCTempLimitEDRAM</key>
+			<integer>0</integer>
+			<key>XenonSMCTempLimitChassis</key>
+			<integer>0</integer>
 		</dict>
 	</dict>
 	<key>OSBundleLibraries</key>

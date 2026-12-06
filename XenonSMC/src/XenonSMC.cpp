@@ -64,6 +64,18 @@ bool XenonSMC::start(IOService *provider) {
     return false;
 
   //
+  // SC-3: the controller's own messages in system.log, off by default: only a test profile's
+  // mkext sets the key. Set before the interrupt is enabled; nothing is sent for it.
+  //
+  _logAsync     = (getProperty(kXenonSMCLogAsyncKey) == kOSBooleanTrue);
+  _asyncWritten = 0;
+  _asyncLogged  = 0;
+  if (_logAsync) {
+    setProperty("SMCAsyncMessages", (unsigned long long) 0, 32);
+    XESYSLOG("Logging the system controller's own messages (0x83)");
+  }
+
+  //
   // Configure interrupt.
   //
   _intEventSource = IOFilterInterruptEventSource::filterInterruptEventSource(this,

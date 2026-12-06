@@ -62,6 +62,19 @@ private:
   UInt32              _tempReplies;
   XenonSMCMessage     _tempReply;
 
+  // SC-3, the controller's own messages (off unless kXenonSMCLogAsyncKey). The interrupt filter
+  // copies each 0x83 message into the ring under _lock; handleInterrupt logs them on the work loop.
+  bool                _logAsync;
+  XenonSMCMessage     _asyncRing[kXenonSMCAsyncRingSize];
+  UInt32              _asyncWritten;
+  UInt32              _asyncLogged;
+
+  // SC-3, temperature limits for the sensor poll, in hundredths of a degree (0: none), and
+  // whether each sensor is above its limit. Used only on the work loop.
+  UInt32              _tempLimit[kXenonSMCTempSensors];
+  bool                _tempOver[kXenonSMCTempSensors];
+  UInt32              _tempLimitCrossings;
+
   IOLock           *_hdmiI2CLock;
   bool              _hdmiI2CPending;
   bool              _hdmiI2CReady;
@@ -101,6 +114,9 @@ private:
   void startSensorPoll(void);
   void pollSensors(IOTimerEventSource *sender);
   void publishSensors(const XenonSMCMessage &reply);
+  void readTempLimits(void);
+  void checkTempLimits(const UInt32 centiCelsius[kXenonSMCTempSensors]);
+  void logAsyncMessages(void);
 
   // Platform functions.
   static int peHaltRestart(unsigned int type);

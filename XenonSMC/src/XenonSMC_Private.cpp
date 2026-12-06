@@ -30,6 +30,14 @@ bool XenonSMC::filterInterrupt(IOFilterInterruptEventSource *intEventSource) {
   switch (message.command) {
     // Async events.
     case kXenonSMCCommandAsync:
+      // SC-3: a copy for handleInterrupt to log (no logging in the filter).
+      if (_logAsync) {
+        ints = IOSimpleLockLockDisableInterrupt(_lock);
+        _asyncRing[_asyncWritten & (kXenonSMCAsyncRingSize - 1)] = message;
+        _asyncWritten++;
+        IOSimpleLockUnlockEnableInterrupt(_lock, ints);
+        needSecondary = true;
+      }
       switch (message.data[0]) {
         case kXenonSMCAsyncPowerButton:
           cancelPowerOff();
@@ -109,6 +117,69 @@ void XenonSMC::handleInterrupt(IOInterruptEventSource *intEventSource, int count
   if (_tiltStatePresent) {
     XEDBGLOG("New tilt state: %u", _tiltState);
     _tiltStatePresent = false;
+  }
+
+  if (_logAsync) {
+    logAsyncMessages();
+  }
+}
+
+//
+// SC-3: names of the controller's own messages (second byte of an 0x83 message).
+//
+static const char *XenonSMCAsyncName(UInt8 code) {
+  switch (code) {
+    case kXenonSMCAsyncPowerButton:     return "power button";
+    case kXenonSMCAsyncSyncButton:      return "sync button";
+    case kXenonSMCAsyncTiltSwitch:      return "tilt switch";
+    case kXenonSMCAsyncInfraredButton:  return "infrared button";
+    case kXenonSMCAsyncSoftResetAck:    return "soft reset acknowledged";
+    case kXenonSMCAsyncAVChange:        return "AV cable change";
+    case kXenonSMCAsyncEject:           return "eject button";
+    case kXenonSMCAsyncThermalShutdown: return "THERMAL SHUTDOWN TRIGGERED: the system controller switches the console off within about 5 s";
+    default:                            return "not known";
+  }
+}
+
+//
+// SC-3: logs the 0x83 messages the interrupt filter copied, on the work loop. If more came at once
+// than the ring holds, the oldest are counted as lost.
+//
+void XenonSMC::logAsyncMessages(void) {
+  XenonSMCMessage   message;
+  IOInterruptState  ints;
+  UInt32            written;
+  UInt32            lost;
+  bool              any = false;
+
+  for (;;) {
+    ints    = IOSimpleLockLockDisableInterrupt(_lock);
+    written = _asyncWritten;
+    if (_asyncLogged == written) {
+      IOSimpleLockUnlockEnableInterrupt(_lock, ints);
+      break;
+    }
+    lost = 0;
+    if (written - _asyncLogged > kXenonSMCAsyncRingSize) {
+      lost = written - _asyncLogged - kXenonSMCAsyncRingSize;
+      _asyncLogged = written - kXenonSMCAsyncRingSize;
+    }
+    message = _asyncRing[_asyncLogged & (kXenonSMCAsyncRingSize - 1)];
+    _asyncLogged++;
+    IOSimpleLockUnlockEnableInterrupt(_lock, ints);
+
+    if (lost != 0) {
+      XESYSLOG("%u messages of the system controller lost (more than %u at once)", (unsigned int) lost,
+               (unsigned int) kXenonSMCAsyncRingSize);
+    }
+    XESYSLOG("System controller message %02X %02X %02X %02X %02X: %s", message.command, message.data[0],
+             message.data[1], message.data[2], message.data[3], XenonSMCAsyncName(message.data[0]));
+    any = true;
+  }
+
+  if (any) {
+    setProperty("SMCAsyncMessages", written, 32);
+    setProperty("SMCAsyncLast", (void *) &message, sizeof(message));
   }
 }
 
@@ -398,8 +469,79 @@ void XenonSMC::startSensorPoll(void) {
   }
 
   setProperty("SMCSensorSeconds", seconds, 32);
+  readTempLimits();
   _sensorTimer->setTimeoutMS(kXenonSMCSensorFirstMS);
   XESYSLOG("Sensor poll every %u s (get temperature only)", (unsigned int) seconds);
+}
+
+static const char *const kXenonSMCSensorNames[kXenonSMCTempSensors] = { "CPU", "GPU", "eDRAM", "chassis" };
+
+//
+// SC-3: reads the temperature limits (whole degrees Celsius) from the personality. A missing key,
+// or a value outside kXenonSMCTempLimitMin to kXenonSMCTempLimitMax, means no limit for that sensor.
+//
+void XenonSMC::readTempLimits(void) {
+  static const char *const keys[kXenonSMCTempSensors] = {
+    kXenonSMCTempLimitCPUKey, kXenonSMCTempLimitGPUKey, kXenonSMCTempLimitEDRAMKey, kXenonSMCTempLimitChassisKey
+  };
+  UInt32  whole[kXenonSMCTempSensors];
+  bool    any = false;
+
+  for (UInt32 i = 0; i < kXenonSMCTempSensors; i++) {
+    OSNumber *number = OSDynamicCast(OSNumber, getProperty(keys[i]));
+    whole[i] = (number != NULL) ? number->unsigned32BitValue() : 0;
+    if ((whole[i] < kXenonSMCTempLimitMin) || (whole[i] > kXenonSMCTempLimitMax)) {
+      whole[i] = 0;
+    }
+    _tempLimit[i] = whole[i] * 100;
+    _tempOver[i]  = false;
+    any = any || (whole[i] != 0);
+  }
+  _tempLimitCrossings = 0;
+
+  if (any) {
+    setProperty("SMCTempLimitCrossings", (unsigned long long) 0, 32);
+    setProperty("SMCTempOverLimit", (unsigned long long) 0, 32);
+    XESYSLOG("Temperature limits: CPU %u, GPU %u, eDRAM %u, chassis %u C (0: none); logged only, nothing sent",
+             (unsigned int) whole[0], (unsigned int) whole[1], (unsigned int) whole[2], (unsigned int) whole[3]);
+  }
+}
+
+//
+// SC-3: logs when a temperature reaches its limit, and when it is back more than 3.00 C below it.
+// On the work loop, from publishSensors. Nothing is sent to the controller.
+//
+void XenonSMC::checkTempLimits(const UInt32 centiCelsius[kXenonSMCTempSensors]) {
+  UInt32  overMask = 0;
+  bool    changed  = false;
+
+  for (UInt32 i = 0; i < kXenonSMCTempSensors; i++) {
+    UInt32 limit = _tempLimit[i];
+    UInt32 value = centiCelsius[i];
+    if (limit == 0) {
+      continue;
+    }
+    if (!_tempOver[i] && (value >= limit)) {
+      _tempOver[i] = true;
+      _tempLimitCrossings++;
+      changed = true;
+      XESYSLOG("%s temperature %u.%02u C reached its limit of %u C", kXenonSMCSensorNames[i],
+               (unsigned int) (value / 100), (unsigned int) (value % 100), (unsigned int) (limit / 100));
+    } else if (_tempOver[i] && (value + kXenonSMCTempLimitBack < limit)) {
+      _tempOver[i] = false;
+      changed = true;
+      XESYSLOG("%s temperature %u.%02u C is back below its limit of %u C", kXenonSMCSensorNames[i],
+               (unsigned int) (value / 100), (unsigned int) (value % 100), (unsigned int) (limit / 100));
+    }
+    if (_tempOver[i]) {
+      overMask |= (1U << i);
+    }
+  }
+
+  if (changed) {
+    setProperty("SMCTempLimitCrossings", _tempLimitCrossings, 32);
+    setProperty("SMCTempOverLimit", overMask, 32);
+  }
 }
 
 //
@@ -457,11 +599,19 @@ static inline UInt32 XenonSMCCentiCelsius(UInt8 whole, UInt8 fraction) {
 //
 void XenonSMC::publishSensors(const XenonSMCMessage &reply) {
   const XenonSMCTempStatus &temp = reply.temp;
+  UInt32 centiCelsius[kXenonSMCTempSensors];
 
-  setProperty("SMCTempCPU",     XenonSMCCentiCelsius(temp.cpuTemp, temp.cpuTempFraction), 32);
-  setProperty("SMCTempGPU",     XenonSMCCentiCelsius(temp.gpuTemp, temp.gpuTempFraction), 32);
-  setProperty("SMCTempEDRAM",   XenonSMCCentiCelsius(temp.edramTemp, temp.edramTempFraction), 32);
-  setProperty("SMCTempChassis", XenonSMCCentiCelsius(temp.chassisTemp, temp.chassisTempFraction), 32);
+  centiCelsius[0] = XenonSMCCentiCelsius(temp.cpuTemp, temp.cpuTempFraction);
+  centiCelsius[1] = XenonSMCCentiCelsius(temp.gpuTemp, temp.gpuTempFraction);
+  centiCelsius[2] = XenonSMCCentiCelsius(temp.edramTemp, temp.edramTempFraction);
+  centiCelsius[3] = XenonSMCCentiCelsius(temp.chassisTemp, temp.chassisTempFraction);
+
+  setProperty("SMCTempCPU",     centiCelsius[0], 32);
+  setProperty("SMCTempGPU",     centiCelsius[1], 32);
+  setProperty("SMCTempEDRAM",   centiCelsius[2], 32);
+  setProperty("SMCTempChassis", centiCelsius[3], 32);
   setProperty("SMCFanTargetRaw", temp.fanTargetSpeed, 8);
   setProperty("SMCTempReply", (void *) &reply, sizeof(reply));
+
+  checkTempLimits(centiCelsius);
 }
