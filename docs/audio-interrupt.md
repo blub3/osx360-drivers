@@ -771,3 +771,108 @@ The listening on `au5` (`AU5.ELF` `32ebe811…` with `XAU5.MKE` `4abcbd4e…`,
 staged by the lead after `network`'s slot), by C's L0 to L12, when the lead
 hands over the claim after the eject start, the owner at the console and the
 television at the owner's normal setting for television programmes.
+
+## 2026-12-06 17:58: the listening on `au5`, and the samples' byte order
+
+State: profile `au5` (`AU5.ELF` `32ebe811…`, made and staged by the lead,
+with `XAU5.MKE` `4abcbd4e…`), the owner's shutdown 17:55:04 and eject start,
+SSH 17:56:45, **1920x1080**, cache boot (64676 free pages), one processor,
+nothing loaded by hand. XenonPE: "refresh candidates: interrupts on, band 16
+rows (10 ms apart), fast loop on, timing on"; copy 549 ms per screen in 68
+bursts, longest 8.3 ms (the lead). XenonAudio is `XAU2.MKE`'s (`feba53c8…`,
+AU-1 + AU-3, keys off). Its boot line: `measureTimeBase(): Time base
+247822600 ticks/s out of range, not used` (the one `IODelay(10000)` took
+about 49.6 ms at boot; the time base is used only by the AU-1 switches,
+which stayed 0; `XAU4.MKE`'s shortest-of-eight measurement is the cure).
+Claim 17:58 to 18:19 (`quiet`). Criteria: section "2026-12-06 17:00", C.
+
+**Without the owner (L0 to L3).** Health PASS (17:58; WindowServer, Finder,
+Dock, loginwindow; 12 crash logs; no panic log; 8 MiB Ethernet; `say` 0).
+`check`: keys 0/0/Yes, volume 99, tool `8722230e…`. `timer`: idle 265/s
+(2,783 in 10.50 s), playing 3,607/s (38,020 in 10.54 s), **+3,342/s**,
+external interrupts 56/s idle and 72/s playing, **0 clip errors**.
+`runs C0-xau5 5`: **0 clip errors**, `say` 6.3, 6.2, 6.2, 6.3, 6.2 s (load
+0.64 at the start: above I0's 0.5; my wait loop failed on Tiger's missing
+`seq`). `gain 255`: `gain top 255` in `system.log`. `gain 30` and `gain 0`:
+**refused 2 of 2** ("more than 10 dB louder than 50").
+
+**With the owner** (the owner's words in the audio session; desk notes):
+
+| Time | Step | The owner |
+| --- | --- | --- |
+| 18:03:01 | gain 50 (L4, today's level, bit for bit) | "I heard it very well, but play 40 to see if it gets louder" |
+| 18:04:10 | gain 40 (L5) | "Stop it, it is in the same volume but the sound is broken, like it is too loud. you can play it again at 40 and I record it." |
+| 18:07:16 | gain 40 again, recorded | "Same broken" (recording 1, 3.2 s) |
+| 18:14:51, 18:15:02 | TV turned down; gain 50, then gain 40 | (asked to play again) |
+| 18:15:45, 18:15:55 | gain 50, then gain 40, recorded | recording 2, 13.4 s |
+
+No clip error in any of them. Gain back to 255 at 18:05, 18:07, 18:16.
+Health after (18:19): PASS, 12 crash logs, no panic log.
+
+**The recordings** (phone, AAC 48 kHz mono; analysed with `ffmpeg` and
+Python, no file run; the reference is Tiger's own `say -o` of the sentence,
+rendered on the Xbox without playing):
+
+- Recording 2: the gain 50 sentence at RMS −23.1 dBFS, the gain 40 sentence
+  at **−25.7 dBFS**: 2.6 dB quieter, although the driver sends it 10 dB
+  louder.
+- Recording 1 (gain 40): a broadband haze up to 8 kHz over the whole
+  sentence, which the reference has only at the fricatives; the sentence
+  lasts about 2.2 s against the reference's 2.9 s and starts abruptly after
+  0.6 s of room noise: about 0.6 s is missing, most likely the start (AU-1's
+  lost start, still there with the copy fixed) [inference: the phone's level
+  control flattens the envelope, so the pieces cannot be aligned word by
+  word].
+
+**The cause, from the code.** `XenonAudioEngine::initHardware` declares the
+stream `kIOAudioStreamByteOrderLittleEndian` (`XenonAudioEngine.cpp:49`,
+since the first commit `f78a3f3`), and the descriptors are written with
+`OSSwapHostToLittleInt32` (`XenonAudioDevice.cpp:786`): the hardware reads
+little-endian. But `clipOutputSamples` stores each sample with
+`ConvertFloatToSInt16` in the processor's own big-endian order. A sample
+written big-endian and read little-endian:
+
+| Written (LSB) | Read | |
+| --- | --- | --- |
+| 50, 87, 100, 127 | 12,800, 22,272, 25,600, 32,512 | ×256 exactly, **+48.2 dB, clean** |
+| −50, −87, −128 | −12,545, −22,017, −32,513 | ×256 within 1 LSB |
+| 128, 200, 277 | −32,768, −14,336, 5,377 | **wrapped: broken** |
+
+So the old table's "−50 dB at full volume" plays at about −2 dB: a normal,
+clean level as long as no sample passes ±127 (the sentence's peaks at gain
+50 are about ±87). That is why the driver was set to −50 dB, why gain 50
+was "heard very well" on a television at its normal setting, and why gain
+40 (peaks about ±277) is "broken" and no louder. It also corrects my answer
+of 13:46: today's level is not 40 dB under television speech; "nothing" at
+13:39 was the copy's windows. [The hardware's byte order is inferred from
+the driver's declaration, the descriptors and the two recordings; it fits
+every observation of the day.]
+
+**Against the criteria:** I0 pass except the load before `runs` (0.64); I1
+pass (2 of 2 refused; gain 50 as today); **I2 fails** (gain 40 broken, no
+louder) for the cause above; I3 and L6 to L11 not reached (the owner said
+stop); I4 the gain back to 255 and health PASS. **AU-3's candidate as built
+fails**; its tables are right, the samples' byte order is wrong.
+
+### The next candidate (not built yet)
+
+- In `clipOutputSamples` store `OSSwapHostToLittleInt16(...)` of each sample
+  (an inline of `libkern/OSByteOrder.h`, as the driver's descriptors already
+  use: no new kernel import), and the same for the AU-1 idle signal's
+  `XenonAudioFillIdle`. Zeros are the same in both orders.
+- Behind a key, off by default: with the swap on and the old table, the
+  sound drops by 48 dB (true −50 dB: inaudible), so the default must stay
+  as it is until the gain is set with it. A run-time switch only while the
+  gain top is 50 or more (or off): turning the swap off at a high gain would
+  play the wrapped noise loudly, so the driver refuses it.
+- With the swap, today's loudness is about T = 2. The listening steps T 50,
+  40, 30, 20, 10, 0 then start inaudible and reach today's loudness at about
+  T 0 to 2; the owner's television setting of today is the right one.
+
+### Next step
+
+Build the byte-order candidate on the G5 from clean (new 8.3 archive name,
+link check, `mkextunpack`), on top of `XAU2.MKE`'s XenonAudio (one new
+thing), with its listening test written before the run; then the lead's
+queue. Until then the default driver stays as it is: its level is right by
+accident and only samples above ±127 break.
