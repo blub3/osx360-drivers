@@ -77,11 +77,14 @@ set)
 runs)
   label=$2; n=${3:-10}; gap=${4:-10}
   log "== runs $label: $n runs, $gap s without sound before each"
+  # A busy processor makes the sound skip (the screen saver did, 2026-12-06 10:19): say so first.
+  log "  load: $(x 'uptime | sed "s/.*averages: //"'); screen saver running: $(x 'ps -axco command | grep -c "^ScreenSaverEngine$"')"
   first=$(x 'wc -l < /var/log/system.log' | tr -d ' ')
   for i in $(seq 1 "$n"); do
     sleep "$gap"
+    before=$(x 'wc -l < /var/log/system.log' | tr -d ' ')
     t0=$(now); x "say \"$SENTENCE $i.\"" >/dev/null 2>&1; t1=$(now)
-    log "  run $i: say $(secs "$t0" "$t1") s"
+    log "  run $i: say $(secs "$t0" "$t1") s, clip errors $(x "tail -n +$((before + 1)) /var/log/system.log | grep -c 'clipIfNecessary() - Error'")"
   done
   sleep 2
   log "  engine: $(engine); clip errors in these runs: $(x "tail -n +$((first + 1)) /var/log/system.log | grep -c 'clipIfNecessary() - Error'")"

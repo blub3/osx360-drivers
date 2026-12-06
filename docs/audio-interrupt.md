@@ -155,7 +155,22 @@ Two smaller findings for AU-3, not changed here: the volume control announces âˆ
 | S3 | Something in the console mutes on silence (the video/audio chip's output stage, or a converter with zero detection) | none | none | The rear connector loses the start too, and A+B fixes it there as well | The rear connector plays the whole start |
 | S4 | Timing at the start: the first samples go where the hardware does not play them | K10 (samples are skipped at times) | K9: the loss is not a fixed time after the start; F's second sentence was complete | The timeline shows the engine starting with the speech, not with `[[slnc]]`; clip errors in the runs that lost their start | The engine runs from the start of each `say`, and no clip errors in failed runs |
 
-Round E's argument against S2 and S4 rests on one premise not yet measured on the Xbox: that the engine runs during `[[slnc 2000]]`. The render (K7) shows the synthesizer produces the zeros as samples; `audio-au1.sh timeline` measures the engine state while it plays (needs the desk's claim, asked for at 10:14).
+Round E's argument against S2 and S4 rests on one premise: that the engine runs during `[[slnc 2000]]`. The render (K7) shows the synthesizer produces the zeros as samples, and the timeline below shows the engine running without a break from shortly after `say` starts until it ends; under the load of that run the support is weaker than it looks (below).
+
+### Timeline on the base state (claim 10:18 to 10:20, by the lead's console order of 10:18)
+
+State: boot of 09:28:15 on `gdvfix`, driver cache used, one processor, nothing loaded, no switch set (`desk.sh state`; `audio-au1.sh check`: no AU-1 keys, engine stopped, volume 99). `audio-au1.sh timeline` played three sentences, nobody listening, while a loop on the Xbox read `IOAudioEngineState` from `ioreg` (32 samples, 1.0 to 2.1 s apart; each `ioreg` took about 1.2 s).
+
+| Sentence | Rendered length | `say` took | Engine | Clip errors (time after `say` started, loop count) |
+| --- | --- | --- | --- | --- |
+| E: `[[slnc 2000]] The quick brown fox jumps over the lazy dog.` | 4.79 s | 24.18 s | stopped at +3.36 s, running from +4.59 s to +24.20 s without a break seen, stopped at +24.56 s (0.38 s after `say` ended) | 2: +12 s (loop 9), +21 s (loop 16) |
+| D: `The quick brown fox jumps over the lazy dog.` | 2.79 s | 8.95 s | sampler ended 1.1 s after the start | 3: +5.2, +6.2, +8.2 s (loops 3, 5, 8) |
+| F: `Hello. The quick brown fox jumps over the lazy dog.` | 3.88 s | 9.25 s | not sampled | 3: +5.7, +6.7, +8.7 s (loops 3, 5, 8) |
+
+Right after, a look found the **screen saver running**: `ScreenSaverEngine` 30.7% CPU, `kernel_task` 58.4%, load averages 1.85 1.58 1.09 (10:20; the owner was away, so the screen saver had started). With the sampler on top, the one processor was saturated.
+
+- K11 (measured): the engine stops 0.38 s after `say` ends, as K4 says (one buffer plus at most one erase period). In E it ran from 4.6 s after `say` started to its end without a stop seen, so `[[slnc 2000]]`'s zeros were played on a running engine. The sampling (about 1.2 s) could miss a stop shorter than that; under this load the start of output came 4.6 s late.
+- K12 (measured): on a busy processor the sound skips. Each sentence got 2 or 3 clip errors, about 1, 1.7 and 2.7 s after its engine start (loops 3, 5 and 8 in both D and F); each one skips more than a buffer (341 ms). `say` took 2 to 5 times the sentence's length. This is a cause of lost sound of its own, separate from AU-1's symptom (the rounds of 2026-11-25 ran on three processors with the owner at the console, so no screen saver), and it supports S4 under load. The `runs` step now records the load, whether the screen saver runs, and the clip errors of each run.
 
 ### Measured by looks on 2026-12-06 (no claim, nothing loaded or played)
 
@@ -197,7 +212,7 @@ Each sentence is "The quick brown fox jumps over the lazy dog, run *n*." The lis
 
 **Pass criteria.**
 
-- P0 (every round): no panic; SSH answers; `xbox-health.sh` passes before the first and after the last round (SSH, WindowServer, Finder and Dock, a 10 MiB Ethernet round trip with matching checksums, audio playback); `check` shows the three keys and the boot line `AU-1 candidates: keep running 0, idle signal 0 LSB, time base T ticks/s` with T between 1,000,000 and 200,000,000.
+- P0 (every round): no panic; SSH answers; `xbox-health.sh` passes before the first and after the last round (SSH, WindowServer, Finder and Dock, a 10 MiB Ethernet round trip with matching checksums, audio playback); `check` shows the three keys and the boot line `AU-1 candidates: keep running 0, idle signal 0 LSB, time base T ticks/s` with T between 1,000,000 and 200,000,000. Before each `runs`: the screen saver not running and the one-minute load average below 0.5 (K12); a run with a clip error is recorded but does not count, and is repeated at the end of its round.
 - AU-1 passes for a setting when **10 of 10** runs are heard from "The quick" **on HDMI** and **10 of 10 on the rear connector**, with nothing else heard: no repeated end, no crackle, nothing audible in the 10 s gaps. 9 of 10 or less fails that setting.
 - The baseline R0 is expected to fail on HDMI (at least 5 of 10 runs lose the start). If it loses no start, AU-1 did not reproduce in this sitting: the rounds are still run and recorded, and nothing is called fixed.
 
@@ -216,6 +231,7 @@ About 35 minutes in one boot, plus the restart into `au1` and the way back to `g
 
 ### Next step
 
-1. Before the sitting, if the desk allows (asked the lead at 10:14): `tools/host/audio-au1.sh timeline` on the base state, three sentences, nobody needs to listen. It settles round E's premise (does the engine run during `[[slnc 2000]]`?) and counts clip errors.
+1. Done 10:18 to 10:20: the timeline (above). Round E's premise holds as far as 1.2 s sampling can show; the run found the sound skipping under the screen saver's load (K12).
 2. The sitting (an entry in the queue, kept by the lead): stage profile `au1` (`XAU1.MKE` from `~/osx360-build/audio/mkext/` and `GDVFIX.ELF` pointed at it) by the boot safety protocol, boot it with one processor, run the listening test above, set the switches back to 0, restore the default `gdvfix`.
 3. After it: the passing setting becomes a personality key of a test profile without test switches, tested on its own before anything goes to `main`. The AU-3 findings (volume range, muted path) wait for AU-3.
+4. K12 (skips on a busy processor) is a lead for AU-5 and for the screen saver's cost on this machine (`kernel_task` 58%): not studied here.
