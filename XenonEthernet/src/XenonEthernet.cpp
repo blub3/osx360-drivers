@@ -75,6 +75,10 @@ bool XenonEthernet::start(IOService *provider) {
   if (_multicastEnabled) {
     XESYSLOG("Multicast filter is on: the hash table follows the family's multicast list");
   }
+  _promiscuousEnabled = (getProperty("XenonEthernetPromiscuous") == kOSBooleanTrue);
+  if (_promiscuousEnabled) {
+    XESYSLOG("Promiscuous mode is possible: the family may ask for every frame");
+  }
 
   if (!super::start(provider)) {
     XESYSLOG("super::start() returned false");

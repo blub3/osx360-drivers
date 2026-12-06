@@ -104,6 +104,7 @@ public:
   IOReturn getHardwareAddress(IOEthernetAddress *addrP);
   IOReturn setMulticastMode(bool active);
   IOReturn setMulticastList(IOEthernetAddress *addrs, UInt32 count);
+  IOReturn setPromiscuousMode(bool active);
 
 private:
   IOPCIDevice         *_pciParent;
@@ -145,11 +146,13 @@ private:
   bool                        _rxRestartEnabled;    // XenonEthernetRxRestart
   bool                        _testKnobsEnabled;    // XenonEthernetTestKnobs
   bool                        _multicastEnabled;    // XenonEthernetMulticast
+  bool                        _promiscuousEnabled;  // XenonEthernetPromiscuous
 
   // Receive filter state, as the family last set it (XenonEthernet_Filter.cpp).
   bool                        _multicastActive;
   UInt32                      _multicastCount;
   UInt32                      _multicastHash[2];
+  bool                        _promiscuousActive;
 
   // Test knob state.
   UInt32                      _testRxFrames;
