@@ -728,3 +728,46 @@ the steps after it are not played and that T is the owner's T.
 Wait for `rfsh1`'s start (the owner's). Then A's three commands with the
 desk, and the note with R1 to R4. If they pass: the lead stages `XAU5.MKE`
 with its ELF on the owner's word, and C.
+
+## 2026-12-06 17:43: R1 to R4 on `rfsh1` (claim 17:43 to 17:46, nobody listened)
+
+State: profile `rfsh1` (`XRF1.MKE` `a19b45b8…`, `RFSH1.ELF`), the owner's
+eject start, boot of 17:32:14, **1920x1080** (`XenonFramebufferTest: attached
+to inherited 1920x1080 framebuffer`), driver cache used, one processor,
+nothing loaded by hand; XenonAudio 0.0.5 from `XGDV.MKE` (the default sound
+driver), volume 99, keys absent. XenonPE, by the lead: copy 548 to 550 ms
+per screen in 68 bursts 10 ms apart, longest burst 8.3 ms. Load 0.60 to
+0.73, screen saver off, `kernel_task` 35.6% (one 3 s `top` sample). Commands
+with `LC_ALL=C`. Criteria: section "2026-12-06 17:00", A.
+
+| | Base 1080p (`gdvfix`, 13:27 to 13:30) | `rfsh1` 1080p (17:43 to 17:46) | Criterion | Result |
+| --- | --- | --- | --- | --- |
+| R1, the timer's added ticks/s while playing | +1,927 | **+3,340** (idle 269.0/s: 2,784 in 10.35 s; playing 3,609.1/s: 37,751 in 10.46 s) | 4,000 or more | **not met** |
+| R2, clip errors: timer step / `runs` 5 | 6 / 8 | **0 / 0** (0, 0, 0, 0, 0) | 0 / 0 | pass |
+| R3, `say`'s median in `runs` 5 | 7.7 s (6.6 to 10.1) | **6.1 s** (6.1, 6.1, 6.2, 6.4, 6.0) | at most 7.7 s | pass |
+| R4, external interrupts/s, idle / playing | not counted | **55 / 78** | at most 100 / 150 | pass |
+| R0 | | no panic; `kextstat` the seven drivers before and after; nothing loaded | | pass |
+
+**Reading (the meaning written at 17:00 for this case).** R1 between 1,000
+and 4,000 with R2 and R4 passing: interrupts come in, but the driver's
+handler still waits part of the time. The kernel's own timers now run at
+96% of their full rate (idle 269/s against 280/s), the audio timer's thread
+call at 72% (3,340 of 4,630/s): it waits behind the copy's bursts, which run
+as a thread call too. The longest wait is bounded by the longest burst,
+8.3 ms (the lead's number), under T2's 10.67 ms (a lost wrap) and far under
+T3's 43 ms (the hardware running dry). So no wrap should be lost and the
+hardware should not run dry [inference; the default driver has no counters
+for the longest gap]. What is measured fits it: no clip error in about 40 s
+of playing (base: 14), and `say`'s times close together and 1.6 s shorter on
+the median. The margin to T2 is about 2.4 ms. R1's threshold was a proxy for
+"keeps its rate"; the bound that matters is the longest gap, and the bursts
+keep it under 10.67 ms. **The listening on `au5` (C) is worth running as
+planned.** If it skips, the next step is a band that yields after each
+burst (the `gpu` thread's file), not an audio change.
+
+### Next step
+
+The listening on `au5` (`AU5.ELF` `32ebe811…` with `XAU5.MKE` `4abcbd4e…`,
+staged by the lead after `network`'s slot), by C's L0 to L12, when the lead
+hands over the claim after the eject start, the owner at the console and the
+television at the owner's normal setting for television programmes.
