@@ -1,7 +1,7 @@
 #!/bin/bash
 # The network thread's 5 minutes on the gpu thread's profile rfsh1 (the screen copy in bands of
 # 16 rows with interrupts on; XenonEthernet is the default's). Criteria N1 to N6:
-# docs/network-log.md, "2026-12-06 17:15". Runs on the Linux host while `network` holds the desk.
+# docs/network-log.md, "2026-12-06 17:12". Runs on the Linux host while `network` holds the desk.
 #
 # Usage: [FLOOD=yes] rfsh1-net.sh
 #   FLOOD=yes adds N6, a paced UDP stream that can stop the default driver's receiver for good:

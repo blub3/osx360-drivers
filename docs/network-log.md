@@ -567,7 +567,7 @@ at rest and during the transfers).
   The boot's screen size changes the numbers: compare `nw1u` with boots of
   the same size only.
 
-## 2026-12-06 17:15: criteria for the `network` slot on `rfsh1` (written before the run)
+## 2026-12-06 17:12: criteria for the `network` slot on `rfsh1` (written before the run)
 
 `rfsh1` (queue entry 24; the run sheet's "Addition (17:07)"): `XRF1.MKE`
 differs from `XGDV.MKE` only in XenonPlatform (the `gpu` thread's
