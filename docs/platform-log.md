@@ -31,6 +31,8 @@ Next for CP-6:
 2. The `network` thread's answer about the sink.
 3. Stage 1 of `psink` when the lead puts it in a sitting.
 
+**Since 21:49 (lead):** `psink` is replaced by **`psinkr`**, CP-6 on the default `rfsh1` (`platform/cp6-rfsh1`, XenonPlatform 0.0.5d7 `dc24fd67…`, `XPSR.MKE` `57b4152c…`). `smcwat` is replaced by **`smcwr`** (`XSWR.MKE` `02eac81d…`). Both are composed and checked on the PC and the G5, and Tiger's checks wait for a desk without a quiet claim. The sensor poll merges cleanly into `main`, with the poll off by default. Entry "My test archives composed again on `XRF1.MKE`" below.
+
 After that, the platform track has nothing left in the host lane that is worth doing before the network sink exists. SC-1's second half needs a six-processor profile and the owner.
 
 **SC-4, the clock (2026-12-06, 13:15):** the time base study and the method are in the entry "2026-12-06: Time base study (SC-4)" below.
@@ -87,6 +89,83 @@ make -C XenonPlatform OSX_VERSION=tiger DARLING_SHELL= AS=/usr/bin/as \
 ```
 
 - Firmware passes no boot-args and the console has no working NVRAM. Test builds enable a feature with a personality property in the test mkext, for example `XenonPmapStats`.
+
+## 2026-12-06: My test archives composed again on `XRF1.MKE`; the sensor poll's merge into `main` checked (lead 21:49)
+
+The lead at 21:49, after the owner's 21:48: "Can you bring every thread back to live who is currently waiting for something?" Host lane only. Nothing was loaded, staged or restarted.
+
+### What `rfsh1` means for `psink`
+
+`XRF1.MKE` (`a19b45b8…`) is `XGDV.MKE` with only XenonPlatform replaced. Read from the archive at 21:51:
+- the executable is `b8b590fa…`, built from `bdee019` (`gpu/xenos-driver`);
+- its plist has four keys on that `XGDV.MKE`'s lacks: `XenonFBRefreshInterrupts`, `XenonFBRefreshBand16`, `XenonFBRefreshFastLoop`, `XenonFBRefreshTiming`.
+
+`psink` replaces that same kext. Its XenonPlatform 0.0.5d6 (`98fa8f34…`) was built from `de8093b` plus the panic sinks, so it carries the old copy: the whole screen with interrupts off. Put into `XRF1.MKE` as it is, it would bring `gdvfix`'s slow copy back. The drivers would then be the same as `XPSK.MKE`'s, which is not a test on the default.
+
+So the panic sinks need a new build that also has `rfsh1`'s copy. It is branch `platform/cp6-rfsh1`, from `platform/cp6-panic-record` (`ca82ca1`):
+- `c62c342`, a `shared:` commit: `XenonPE_GPU.cpp` byte for byte from `bdee019`. It is the only XenonPlatform file that changes between `de8093b` and `bdee019`. The panic sinks change other files (`XenonPE.cpp`, `XenonPE.hpp`, `XenonPE_Panic.cpp`, the Makefile), so the two changes meet only in the build.
+- `119121c`: version 0.0.5d7, so that `kextstat` tells it apart from 0.0.5d6.
+
+**Build** (G5, `~/osx360-build/platform/`, trees from `git archive`, from clean, the command line above):
+- **Reference:** `bdee019` gives XenonPlatform `b8b590fae1aa9e36719e1cf762cd703f` (146,872 bytes), byte-identical to the one in `XRF1.MKE`. 0 warnings.
+- **The candidate** 0.0.5d7 (`119121c`): `dc24fd670a610ca1dd25cc6a716c047b` (152,764 bytes), the same MD5 on two clean builds. 0 warnings.
+- **Kernel imports:** 501. The list is the same as `rfsh1`'s XenonPlatform and as 0.0.5d6's (`diff` empty), and none is outside the boot union.
+
+### The profiles (composed, not staged)
+
+The files are on the G5 in `~/osx360-build/platform/rf-out/`, with `MD5SUMS`.
+
+| Profile | File | MD5 | Made from |
+| --- | --- | --- | --- |
+| `psinkr` | `XPSR.MKE` (444,832 bytes) | `57b4152cac03eab6ac6f30e5fa3aa467` | `XRF1.MKE` with only XenonPlatform replaced (`repack_kext.py`: the other seven byte-identical) |
+| | its XenonPlatform plist | `e4d14d68dbabf8d93ed19386fb117dd5` | `XRF1.MKE`'s plist (`61534ef0…`): version `0.0.5` → `0.0.5d7` (2 lines), `XenonPanicSinks` `true` after `XenonPanicScreen` (2 lines) |
+| | `PSINKR.ELF` | `1935d913b4f827fad88ec613bb54aaf6` | `GDVFIX.ELF` (`18949a37…`) with `XGDV.MKE` → `XPSR.MKE` (3 bytes differ); the same file comes from `RFSH1.ELF` (`45f8849d…`) with `XRF1.MKE` → `XPSR.MKE` |
+| `smcwr` | `XSWR.MKE` (409,952 bytes) | `02eac81d8fe6361c2cfea98a1409c392` | `XRF1.MKE` with only XenonSMC replaced by `smcwat`'s 0.0.5d3, unchanged (executable `e8f5e94f…`, plist `a0be9392…`); the other seven byte-identical |
+| | `SMCWR.ELF` | `6575154002d2ab8ca08644dd6b463215` | `GDVFIX.ELF` with `XGDV.MKE` → `XSWR.MKE` (3 bytes); the same file from `RFSH1.ELF` |
+
+- **Size.** The archives grow because `repack_kext.py` appends the new kext and leaves the old bytes unreferenced. `XRF1.MKE` already carries `XGDV.MKE`'s XenonPlatform that way. `XPSR.MKE` takes 109 pages, as many as `pmappad`'s 444,352 bytes, which booted on 2026-11-24 (with an older firmware). No size limit is known.
+- **Not composed again:** `smcsen` (`XSMS.MKE`). It passed in block P, and its next step is the merge, not another run.
+- **Withdrawn, never staged:** `XPSK.MKE`/`PSINK.ELF` and `XSMW.MKE`/`SMCWAT.ELF`. They stay on the G5.
+- **Names:** `PSINKR.ELF`, `XPSR.MKE`, `kboot.conf.before-psinkr.bak`, `SMCWR.ELF`, `XSWR.MKE`, `kboot.conf.before-smcwr.bak`. None is on the stick (its list after the `au6` start, 343 files) or reserved in `THREADS.md`.
+- **Tiger's checks** (`mkextunpack`, `kextload -n -t -z`, the link at addresses) wait for a desk without a quiet claim. At 21:53 `audio` held it with `quiet=yes`.
+
+**Criteria, amended before any run:**
+- **`psinkr`:** stage 1's criteria (entry "CP-6 candidate" below) hold with three changes:
+  - XenonPlatform **0.0.5d7** instead of 0.0.5d6;
+  - "as `rfsh1` otherwise" instead of "as `gdvfix` otherwise";
+  - a new **3b, the copy in bands runs**: the lead's ping, 600 at 20 ms with nothing loaded, gives 600 of 600 with the longest at most 40 ms (the `au6` sheet's figure; `rfsh1` gave 8.4 ms, `gdvfix` 290 ms).
+- **`smcwr`:** `smcwat`'s criteria 1 to 7 hold unchanged. The limits (CPU 66 °C and the others) were set just above block P's idle values. Those were measured on `gdvfix`, where the copy kept the processor about 59% busy. On `rfsh1` the idle temperatures may be lower, so the load may need longer to reach 66 °C. Criterion 4 already covers that: it is then open, not failed.
+
+### The sensor poll's merge into `main` (checked 21:54 to 21:58)
+
+- **Range:** `main` `94e63e8` up to the tip of `platform/sc1-sensors` (the commit that carries this entry). `main` is the merge base, so there is nothing to reconcile.
+- **Code:** one commit, `c595497`: XenonSMC 0.0.5d2, in `Info.plist`, `Makefile`, `XenonSMC.cpp`/`.hpp`, `XenonSMCRegs.hpp`, `XenonSMC_Private.cpp` and `tools/smc-sensors.sh`. The other 29 commits, this entry's included, touch only `docs/platform-log.md`.
+- **Clean** (`git merge-tree`):
+  - `main` with the branch: no conflict, and the result is the branch's own tree.
+  - The branch with `bdee019`: no conflict. XenonSMC comes from the branch and XenonPlatform from `bdee019`. Since `main`'s base `9f0c40b`, the `gpu` line up to `bdee019` has touched neither XenonSMC nor this log.
+  - The branch with the tip of `gpu/xenos-driver` (`72d99f5`): no conflict.
+- **What `main` would build:** the merged tree's XenonSMC, built on the G5 from clean, gives `ee7fc9cc54d8005adac73ccb8e7d0691` (55,016 bytes, 0 warnings). That is byte-identical to the 0.0.5d2 that passed all seven criteria of block P.
+- **The poll after the merge: off.** The plist has `XenonSMCSensorPoll` `false` (and `XenonSMCSensorSeconds` 10), and `start()` polls only when the key is the boolean true. So a build of `main` with its own plist sends nothing new to the system controller. Only a test profile's archive turns the poll on.
+- **The stick does not change:** `XRF1.MKE`'s XenonSMC stays 0.0.5d1 (`27d3948f…`) until an archive is composed from `main`.
+- **Not in it:** SC-3 (0.0.5d3, `platform/sc3-smc-watch`) and CP-6.
+- The keys `stats` reads (its note of 18:41) are as in `c595497`.
+
+### The next sitting (for the owner)
+
+Both profiles can go in one sitting, `psinkr` first, then `smcwr`, each a start from the eject button with one processor.
+
+What you do:
+- say go for the stick and for each shutdown;
+- press eject twice, each time when the light is off, with the television on;
+- in the second boot, press the controller sync button once when asked.
+
+It takes about 40 minutes, about 5 of them with your hands.
+
+The risk is low:
+- Each profile changes one driver of the default and adds nothing to the kernel's imports.
+- `psinkr`'s panic sinks have no sink to call yet (that needs the `network` side).
+- `smcwr` reads the temperatures every 10 s as in block P, which passed. It writes log lines, never sends `0x88`, `0x89`, `0x94` or `0x9A`, and its 3 minutes of load warm the processor by a few degrees.
+- If a start gives no SSH after 5 minutes, you switch off, and the `.bak` file goes back with the stick in the PC, as in every sitting today.
 
 ## 2026-12-06: The screen copy with interrupts off, read against xnu-792; the desktop plan cut down; every place that turns interrupts off (lead 16:44)
 
