@@ -856,3 +856,93 @@ Wait for the lead's next task. Ready: the Xbox slot (`xbox-slot.sh`, S0 to
 S13 above), about 66 minutes under the claim, not quiet, no restart; the
 owner's one click for S12 during the hour. After it: the `smc` values path
 on a boot with the poll on.
+
+## 2026-12-06 22:36 to 23:39, the Xbox slot (queue entry 30): `xbox-slot.sh` on Tiger
+
+The lead's go of 22:36 (`coordination/notes/stats.md`); the criteria S0 to
+S13 above (19:39, amended before any run). State: the **T1 boot of
+22:33:11**, an eject start of `RF1TBR.ELF`, **not the base state** (the
+firmware declares a time base of 49,875,000 Hz, `hw.tbfrequency 49875000`);
+drivers as the default `rfsh1` (`XRF1.MKE`; XenonSMC 0.0.5d1, sensor poll
+off); nothing loaded by hand; one processor; the driver cache used
+(`BootXCacheHits 0xc2`); 64684 free pages (the lead). During the hour:
+the lead's clock looks, one SSH look every 10 minutes (date, ps, ntpq). The
+owner at the console from 22:41 to at least 22:44.
+
+- **Claim** 22:36 (`desk.sh claim stats`, not quiet). `start` 22:36:17.
+- **S1 PASS** (health before 22:36:26, crash logs 12). **S2** recorded
+  (booted 22:33:11, `kboot.conf` `e3929a85…` default `rfsh1`, the seven
+  project drivers, 1 processor running, no panic log). **S3 PASS**
+  (`0cf39db24ab3fe15fd6b06aed1421cb9` in `~/osx360-stats`).
+- **S4 PASS:** busy 35.2 against `top` 36.5; 500 ticks in 5 s, 1 running;
+  wired 41/41.4, active 47/46.4, inactive 146/145.7, free 38/38.5 MB.
+- **S5 PASS:** load 0.82, 0.70, 0.32 equal to `vm.loadavg`; up 3 min against
+  3 min.
+- **S6 PASS:** `en3`, the interface of the SSH address; counters equal to
+  `netstat -ib` (in 18538002, out 18308456); 20 MB sent in 3.6 s: 1471240
+  B/s x 15 s = 22068600 bytes against `netstat`'s 22080816 (0.06 %).
+- **S7 PASS:** `disk2s10`, total 114334 MB and free 95409 MB against `df`'s
+  114334 and 95408.
+- **S8 and S9: FAIL at 22:37 by a fault of the script, then PASS at 22:39.**
+  Tiger's `ioreg` has no `-r`, and its `-l` stops with "can't obtain
+  properties" long before the disks and XenonSMC; the trials on 10.5 could
+  not show it. Fixed in the script: one class at a time (`ioreg -c
+  XenonSMC`; `-c IOMedia` and `-c IOBlockStorageDriver` paired by their
+  place in the tree, a whole disk's media being the object right after its
+  driver). `xbox-slot.sh recheck` (new: S5, S7 to S10 again, the running
+  program untouched) at 22:39:03: S5, S7, S10 PASS again;
+  **S9 PASS:** the XenonSMC node without `SMCTempCPU`, the program says
+  "no sensor data (XenonSMC's sensor poll is off)", no temperature in the
+  menu bar; **S8 (a) PASS: the USB disk's driver publishes `Statistics`**:
+  counters read 111462400/111462400, write 32231936/32240128
+  (program/`ioreg`); the 32 MB write with `sync`: 3415034 B/s x 10 s =
+  34150340 bytes against `ioreg`'s 34628608 (1.4 %).
+- **S10 PASS:** no preference file before the click; six "(default)"; 30
+  lines from "Preferences" to Quit (one interface listed, `en3`).
+- **S11:** the end time printed first (23:37:25); `open` 22:37:20, pid 1367;
+  the capture shows `CPU 41%  MEM 89M` left of the volume and the clock
+  (crop of the menu bar, outside git). **PASS:** 13 readings over 3602 s;
+  resident 3392 KB at the start, 6120 KB at 5 min (after the menu was
+  opened), at most 6228 KB, 4468 KB from 23:07, 4472 KB at the end; own
+  time 1.21 s = **0.034 %** of the processor (limit 0.20 %).
+- **S12, the open menu: seen.** The owner, in the lead's thread at 22:41:
+  "I clicked the stats text, the menu is open". The picture at 22:41:49
+  (`build/xbox-slot-20261206-223617-xbox/s12-shot-224144-menu.png`, the
+  menu only, 638 x 366, `952386d5c29a33e626a121d0c623ddf4`, outside git)
+  shows under `CPU 38%  MEM 106M` every line as designed: Processor 35 %
+  (user 1 %, system 34 %); "1 of 6 processors running; load 0.21, 0.54,
+  0.36"; Memory 105 MB in use of 272 MB; Network (en3); Disk (/) 18.2 GB
+  used of 111.7 GB; "Disk disk2s10: read 0 B/s, write 1.5 KB/s"; Up 7 min;
+  "Temperatures: no sensor data (XenonSMC's sensor poll is off)"; "Fan
+  target: --"; "XenonStats itself: 0.14% of a processor (0.3 s in 4 min;
+  120 samples, 105 text changes)"; the three settings items; Quit. No
+  crash. **A choice by hand:** the owner at 22:44, "I chose Update every
+  5 s". Seen at 22:44:40: the program wrote
+  `~/Library/Preferences/io.github.blub3.osx360.XenonStats.plist` at 22:43,
+  `{Interval = 5; }`. The pace followed: its own time grew 0.29 s in the
+  first 5 minutes (2 s pace, the menu opened), then 0.05 to 0.07 s per 5
+  minutes from 22:47.
+- **S13 PASS** (`finish` 23:37:56): XenonStats quit, no process after 5 s,
+  no crash log of it; health after with `--crashes 12`: HEALTH PASS (crash
+  logs 12); `/tmp/osx360-stats-slot` removed; the preference file stays
+  (the owner's choice). `finish` exits 1 only because `results.txt` still
+  holds the first S8 and S9 lines.
+- **Released** 23:38. Left on the Xbox: `~/osx360-stats/XenonStats.app` and
+  the preference file `{Interval = 5}`. Nothing loaded, no restart; the T1
+  boot stays up.
+
+### Findings
+
+- The menu bar text changes almost every tick (105 changes in 120 samples
+  at 2 s): the CPU figure moves. Its cost is within the measured
+  0.034 %; no change needed.
+- The resident size rises by about 2.7 MB when the menu is first opened
+  (AppKit draws it) and falls back by 1.7 MB about 20 minutes later; no
+  growth over the hour.
+
+### Next step
+
+Wait for the lead's next task. Open: the `smc` values path on a boot with
+the poll on (the first boot that has it). The script's `ioreg` reads on
+Tiger are now tested; its class pairing would need a look if a disk ever
+had more than one driver above its media.

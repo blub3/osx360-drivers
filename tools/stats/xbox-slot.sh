@@ -7,6 +7,7 @@
 #                                first, starts XenonStats with `open`, and leaves a recorder on the
 #                                Xbox that writes `ps` of it every 5 minutes. Then it returns.
 #   xbox-slot.sh shot            S12: a screen capture, after the owner has clicked the status item.
+#   xbox-slot.sh recheck         S5, S7 to S10 once more, inside the hour.
 #   xbox-slot.sh finish [--early]  S13, at or after the end time (--early: before it; S11 then fails):
 #                                the hour's readings judged, XenonStats quit, health after.
 #
@@ -157,12 +158,13 @@ check_menu() {
 
   remote "$X" "$R_TMP" "$DOMAIN" > "$OUT/s5.txt" 2>&1 <<'EOF'
 cd || exit 1
-ioreg -r -c XenonSMC -w0 -l > "$2/s9-ioreg1.txt" 2>&1
+smc() { ioreg -c XenonSMC -w0 | awk '/\+-o XenonSMC/ { p = 1; print; next } p && /\+-o / { exit } p'; }   # Tiger: no -r
+smc > "$2/s9-ioreg1.txt" 2>&1
 "$1" --menu --interval 2 > "$2/s5-menu.txt" 2>&1; echo "menu exit $?" >> "$2/s5-menu.txt"
 echo "loadavg $(sysctl -n vm.loadavg)"
 echo "boottime $(sysctl -n kern.boottime | tr '\n' ' ')"
 echo "now $(date +%s)"
-ioreg -r -c XenonSMC -w0 -l > "$2/s9-ioreg2.txt" 2>&1
+smc > "$2/s9-ioreg2.txt" 2>&1
 if [ -e "Library/Preferences/$3.plist" ]; then echo "preference file: yes"; defaults read "$3"; else echo "preference file: no"; fi
 echo "== menu"; cat "$2/s5-menu.txt"
 echo "== ioreg1"; cat "$2/s9-ioreg1.txt"; echo "== ioreg2"; cat "$2/s9-ioreg2.txt"
@@ -293,7 +295,14 @@ check_disk() {
   remote "$X" "$R_TMP" > "$OUT/s7.txt" 2>&1 <<'EOF'
 cd || exit 1
 "$1" --sample --interval 2 --count 1 > "$2/s7-sample.txt" 2>&1
-ioreg -r -c IOBlockStorageDriver -w0 -l > "$2/s8-ioreg.txt" 2>&1
+# Tiger's ioreg has no -r, and -l stops at an object whose properties it cannot read: one class at a
+# time. A whole disk's media is the object right after its driver; out come blocks for the parser.
+drivers() {
+  ioreg -c IOMedia -w0 | awk '/\+-o / { k++ } /"BSD Name" = "disk[0-9]+"/ { s = $0; sub(/.*"BSD Name" = "/, "", s); sub(/".*/, "", s); print k, s }' > "$1/s8-media.txt"
+  ioreg -c IOBlockStorageDriver -w0 | awk '/\+-o / { k++ } /"Statistics" = / { print k, $0 }' > "$1/s8-stat.txt"
+  awk 'NR == FNR { st[$1] = $0; next } { print "+-o IOBlockStorageDriver "; if (($1 - 1) in st) { x = st[$1 - 1]; sub(/^[0-9]+ /, "", x); print x } print "\"BSD Name\" = \"" $2 "\"" }' "$1/s8-stat.txt" "$1/s8-media.txt"
+}
+drivers "$2" > "$2/s8-ioreg.txt" 2>&1
 df -k / > "$2/s7-df.txt"
 cat "$2/s7-sample.txt"; echo "== df"; cat "$2/s7-df.txt"; echo "== ioreg"; cat "$2/s8-ioreg.txt"
 EOF
@@ -335,9 +344,14 @@ EOF
 
   remote "$X" "$R_TMP" "$whole" > "$OUT/s8-write.txt" 2>&1 <<'EOF'
 cd || exit 1
-stats() { ioreg -r -c IOBlockStorageDriver -w0 -l | awk -v w="$1" '/\+-o IO[A-Za-z]*BlockStorageDriver / { n = 1; bsd = ""; st = ""; next }
-  n && bsd == "" && /"BSD Name" = "/ { s = $0; sub(/.*"BSD Name" = "/, "", s); sub(/".*/, "", s); bsd = s; if (bsd == w && st != "") { print st; exit } }
-  n && st == "" && /"Statistics" = / { st = $0 }'; }
+# Tiger's ioreg has no -r, and -l stops at an object whose properties it cannot read: one class at a
+# time. A whole disk's media is the object right after its driver; out come blocks for the parser.
+drivers() {
+  ioreg -c IOMedia -w0 | awk '/\+-o / { k++ } /"BSD Name" = "disk[0-9]+"/ { s = $0; sub(/.*"BSD Name" = "/, "", s); sub(/".*/, "", s); print k, s }' > "$1/s8-media.txt"
+  ioreg -c IOBlockStorageDriver -w0 | awk '/\+-o / { k++ } /"Statistics" = / { print k, $0 }' > "$1/s8-stat.txt"
+  awk 'NR == FNR { st[$1] = $0; next } { print "+-o IOBlockStorageDriver "; if (($1 - 1) in st) { x = st[$1 - 1]; sub(/^[0-9]+ /, "", x); print x } print "\"BSD Name\" = \"" $2 "\"" }' "$1/s8-stat.txt" "$1/s8-media.txt"
+}
+stats() { drivers "$2" | awk -v w="$1" '/\+-o / { st = "" } /"Statistics" = / { st = $0 } /"BSD Name" = / { if (index($0, "\"" w "\"")) { print st; exit } }'; }
 echo "before $(stats "$3" | sed -n 's/.*"Bytes (Write)"=\([0-9]*\).*/\1/p')"
 "$1" --sample --interval 10 --count 1 > "$2/s8-sample.txt" 2>&1 &
 sleep 2
@@ -465,8 +479,18 @@ cmd_finish() {
   ! grep -q ' FAIL: ' "$OUT/results.txt"   # exit 0 only when no criterion failed
 }
 
+# The checks S5, S7 to S10 once more, inside the hour (the running program is not touched).
+cmd_recheck() {
+  need_claim
+  load_slot
+  say "recheck at $(clock)"
+  check_menu
+  check_disk
+}
+
 case ${1:-} in
   start)  cmd_start ;;
+  recheck) cmd_recheck ;;
   shot)   cmd_shot ;;
   finish) cmd_finish "${2:-}" ;;
   *)      sed -n '2,22p' "$0" | sed 's/^# \{0,1\}//'; exit 2 ;;
