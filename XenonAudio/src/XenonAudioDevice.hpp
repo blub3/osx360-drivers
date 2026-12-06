@@ -46,6 +46,11 @@ public:
   IOReturn stopAudio(XenonAudioEngine *audioEngine);
   UInt32 getAudioPosition(XenonAudioEngine *audioEngine);
 
+  // AU-1 candidate B: the idle signal in LSB (0 = off), read by the engine's clip and erase code.
+  inline UInt32 getIdleSignal(void) {
+    return _idleSignal;
+  }
+
 private:
   IOPCIDevice                   *_pciParent;
   IOMemoryMap                   *_mmioMap;
@@ -70,6 +75,15 @@ private:
   volatile bool                 _positionFix;
   volatile UInt32               _ackMask;
   volatile bool                 _resetOnStart;
+
+  // AU-1 candidates (XenonAudioKeepRunning, XenonAudioIdleSignal personality keys, both 0 by
+  // default; see XenonAudio_Regs.hpp). _idleRunning: the engine is stopped and the idle timer keeps
+  // the channel running. _idleFilled: the idle signal the buffer was last filled with.
+  volatile UInt32               _keepRunning;
+  volatile UInt32               _idleSignal;
+  bool                          _idleRunning;
+  UInt32                        _idleFilled;
+  UInt32                        _alignCount;
 
   // Descriptor and sample buffers.
   UInt32                      *_descBuffer;
@@ -98,6 +112,11 @@ private:
   void updatePosition(bool keepAllValid);
   bool setupInterrupt(IOService *provider);
   void startTimer(void);
+  void startIdle(void);
+  void keepIdleSupplied(void);
+  void alignToHardware(void);
+  void measureTimeBase(void);
+  UInt32 readKeyNumber(const char *key, UInt32 max);
   bool setAudioMute(bool mute);
   bool allocateSampleDescriptors(void);
   void setupSampleDescriptors(void);

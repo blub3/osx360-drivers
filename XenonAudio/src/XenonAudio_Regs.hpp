@@ -49,4 +49,37 @@
 // Interrupt mode: more interrupts than this per second (about 94 are expected) count as a storm.
 #define kXenonAudioIntStormPerSecond        1000
 
+//
+// AU-1 candidates (docs/audio-interrupt.md, "AU-1"). Both are off unless their personality key
+// is set, so the default behaves as before.
+//
+// XenonAudioKeepRunning: 0 = stop the DMA channel when the engine stops (as before);
+// 1 = keep it running between sounds on a silent buffer, restart it at descriptor 0 at the next
+// engine start (as before); 2 = keep it running and never restart it: the first time stamp is
+// taken from the hardware position instead.
+#define kXenonAudioKeepRunningMax           2
+// While the engine is stopped, the idle timer keeps every descriptor but one valid. 31 descriptors
+// are 330 ms of runway; the timer runs every 50 ms.
+#define kXenonAudioIdleUpdateUS             50000
+// XenonAudioIdleSignal: 0 = off; N = add +N and -N LSB to alternate frames (a 24 kHz square wave
+// at the hardware's 48 kHz), so the output never carries exact digital silence.
+#define kXenonAudioIdleSignalMax            256
+
+//
+// Fills frames of the 16-bit stereo sample buffer with the idle signal (zero when idle is 0).
+// Frame parity decides the sign, so the pattern is continuous across calls and buffer wraps.
+// Native stores, as clipOutputSamples writes the samples the hardware plays.
+//
+static inline void XenonAudioFillIdle(void *sampleBuf, UInt32 firstFrame, UInt32 numFrames, UInt32 idle) {
+  volatile UInt32 *word = ((volatile UInt32 *) sampleBuf) + firstFrame;
+  UInt16          plus  = (UInt16) idle;
+  UInt16          minus = (UInt16) (0 - idle);
+  UInt32          even  = ((UInt32) plus << 16) | plus;
+  UInt32          odd   = ((UInt32) minus << 16) | minus;
+
+  for (UInt32 i = 0; i < numFrames; i++) {
+    word[i] = ((firstFrame + i) & 1) ? odd : even;
+  }
+}
+
 #endif

@@ -39,6 +39,8 @@ public:
   IOReturn performAudioEngineStop(void);
   IOReturn clipOutputSamples(const void *mixBuf, void *sampleBuf, UInt32 firstSampleFrame, UInt32 numSampleFrames,
                              const IOAudioStreamFormat *streamFormat, IOAudioStream *audioStream);
+  IOReturn eraseOutputSamples(const void *mixBuf, void *sampleBuf, UInt32 firstSampleFrame, UInt32 numSampleFrames,
+                              const IOAudioStreamFormat *streamFormat, IOAudioStream *audioStream);
 
 private:
   XenonAudioDevice  *_audioDevice;

@@ -30,6 +30,13 @@ bool XenonAudioDevice::start(IOService *provider) {
 // Overrides IOService::free().
 //
 void XenonAudioDevice::free(void) {
+  // AU-1 candidate A: never leave the channel reading buffers that are about to be freed.
+  if (_idleRunning && (_mmioMem != NULL)) {
+    _timerEventSource->cancelTimeout();
+    writeReg32(kXenonAudioRegControl, readReg32(kXenonAudioRegControl) & ~(kXenonAudioRegControlRun));
+    _idleRunning = false;
+  }
+
   OSSafeReleaseNULL(_descBufferDesc);
   OSSafeReleaseNULL(_sampleBufferDesc);
   OSSafeReleaseNULL(_mmioMap);
@@ -101,6 +108,16 @@ bool XenonAudioDevice::initHardware(IOService *provider) {
   _positionFix   = true;
   _resetOnStart  = true;
 
+  // AU-1 candidates, both 0 (off) unless the profile's mkext sets the key; the test switches can
+  // change them at run time. Mode 2 of KeepRunning needs the time base frequency.
+  _keepRunning   = readKeyNumber("XenonAudioKeepRunning", kXenonAudioKeepRunningMax);
+  _idleSignal    = readKeyNumber("XenonAudioIdleSignal", kXenonAudioIdleSignalMax);
+  if ((_keepRunning != 0) || (_idleSignal != 0) || _testKnobs) {
+    measureTimeBase();
+    XESYSLOG("AU-1 candidates: keep running %u, idle signal %u LSB, time base %u ticks/s",
+             _keepRunning, _idleSignal, _ticksPerSecond);
+  }
+
   // Create audio engines for outputs.
   _audioOutputEngine = createAudioEngine(_sampleBuffer, kXenonSampleBufferLength, "Xbox 360 A/V");
   if (_audioOutputEngine == NULL) {
@@ -135,6 +152,22 @@ IOReturn XenonAudioDevice::startAudio(XenonAudioEngine *audioEngine) {
   XEDBGLOG("Start register 0x%X", reg);
 
   //
+  // AU-1 candidate A: if the idle timer kept the channel running since the last stop, stop the idle
+  // timer. In mode 2 the channel is not restarted: the engine's first time stamp is moved back to
+  // the moment the hardware was at frame 0 of the buffer, so the engine writes where the hardware
+  // plays. Mode 1 (and mode 2 without a time base) restarts the channel as below.
+  //
+  if (_idleRunning) {
+    _timerEventSource->cancelTimeout();
+    _idleRunning = false;
+    if ((_keepRunning == 2) && (_ticksPerSecond != 0)) {
+      alignToHardware();
+      startTimer();
+      return kIOReturnSuccess;
+    }
+  }
+
+  //
   // IOAudioEngine assumes playback starts at frame 0 (performAudioEngineStart takes the first time
   // stamp just before this). Without a reset, the hardware continues at whatever descriptor it
   // stopped on, so the start of a sound is written behind the play head and lost, and after the
@@ -144,6 +177,10 @@ IOReturn XenonAudioDevice::startAudio(XenonAudioEngine *audioEngine) {
   //
   if (_resetOnStart) {
     setupSampleDescriptors();
+    if (_idleSignal != 0) {
+      // AU-1 candidate B: start from the idle signal instead of digital silence.
+      XenonAudioFillIdle(_sampleBuffer, 0, kXenonSampleBufferLength / kXenonAudioBytesPerFrame, _idleSignal);
+    }
     _lastReadPtr = 0;
   }
 
@@ -182,7 +219,12 @@ IOReturn XenonAudioDevice::stopAudio(XenonAudioEngine *audioEngine) {
   }
   _timerEventSource->disable();
   _timerEventSource->cancelTimeout();
-  writeReg32(reg, readReg32(reg) & ~(kXenonAudioRegControlRun));
+  if ((_keepRunning != 0) && !_useInterrupt) {
+    // AU-1 candidate A: keep the channel running on a silent buffer until the next start.
+    startIdle();
+  } else {
+    writeReg32(reg, readReg32(reg) & ~(kXenonAudioRegControlRun));
+  }
 
   return kIOReturnSuccess;
 }
@@ -218,8 +260,27 @@ UInt32 XenonAudioDevice::getAudioPosition(XenonAudioEngine *audioEngine) {
 // docs/audio-interrupt.md.
 //
 void XenonAudioDevice::handleTimer(IOTimerEventSource *sender) {
+  UInt32 readPtr;
+
+  // AU-1 candidate A: the engine is stopped and the channel kept running (every 50 ms).
+  if (_idleRunning) {
+    if (_keepRunning == 0) {
+      // Switched off by the test switch: stop the channel as without the candidate.
+      writeReg32(kXenonAudioRegControl, readReg32(kXenonAudioRegControl) & ~(kXenonAudioRegControlRun));
+      _idleRunning = false;
+      return;
+    }
+    if (_idleFilled != _idleSignal) {
+      _idleFilled = _idleSignal;
+      XenonAudioFillIdle(_sampleBuffer, 0, kXenonSampleBufferLength / kXenonAudioBytesPerFrame, _idleFilled);
+    }
+    keepIdleSupplied();
+    _timerEventSource->setTimeoutUS(kXenonAudioIdleUpdateUS);
+    return;
+  }
+
   // Get new timestamp if the buffer has looped around.
-  UInt32 readPtr = readReg32(kXenonAudioRegState) & kXenonAudioRegStateReadPtrMask;
+  readPtr = readReg32(kXenonAudioRegState) & kXenonAudioRegStateReadPtrMask;
   if (readPtr == 0 && _lastReadPtr != 0) {
     _audioOutputEngine->takeTimeStamp();
   }
@@ -247,6 +308,108 @@ static inline UInt32 readTimeBaseLower(void) {
   UInt32 tb;
   __asm__ volatile ("mftb %0" : "=r" (tb));
   return tb;
+}
+
+// The whole time base, which is what AbsoluteTime counts on PowerPC.
+static inline UInt64 readTimeBase(void) {
+  UInt32 hi, lo, hi2;
+  do {
+    __asm__ volatile ("mftbu %0" : "=r" (hi));
+    __asm__ volatile ("mftb %0" : "=r" (lo));
+    __asm__ volatile ("mftbu %0" : "=r" (hi2));
+  } while (hi != hi2);
+  return ((UInt64) hi << 32) | lo;
+}
+
+//
+// Reads a number from a personality key, 0 if it is missing, at most max.
+//
+UInt32 XenonAudioDevice::readKeyNumber(const char *key, UInt32 max) {
+  OSNumber  *number = OSDynamicCast(OSNumber, getProperty(key));
+  UInt32    value;
+
+  if (number == NULL) {
+    return 0;
+  }
+  value = number->unsigned32BitValue();
+  return (value > max) ? max : value;
+}
+
+//
+// Measures the time base frequency over 10 ms (no extra kernel imports). Values outside
+// 1 to 200 MHz are not used: mode 2 of KeepRunning then falls back to mode 1.
+//
+void XenonAudioDevice::measureTimeBase(void) {
+  UInt32 tb0;
+
+  if (_ticksPerSecond != 0) {
+    return;
+  }
+  tb0 = readTimeBaseLower();
+  IODelay(10000);
+  _ticksPerSecond = (readTimeBaseLower() - tb0) * 100;
+  if ((_ticksPerSecond < 1000000) || (_ticksPerSecond > 200000000)) {
+    XESYSLOG("Time base %u ticks/s out of range, not used", _ticksPerSecond);
+    _ticksPerSecond = 0;
+  }
+}
+
+//
+// AU-1 candidate A: called when the engine stops. Fills the whole buffer with silence (or the idle
+// signal), keeps every descriptor but one valid and starts the idle timer, so the channel keeps
+// running until the next engine start. The engine stops about one buffer after its last client,
+// so nothing in the buffer is still to be played.
+//
+void XenonAudioDevice::startIdle(void) {
+  _idleFilled = _idleSignal;
+  XenonAudioFillIdle(_sampleBuffer, 0, kXenonSampleBufferLength / kXenonAudioBytesPerFrame, _idleFilled);
+  keepIdleSupplied();
+  _idleRunning = true;
+  _timerEventSource->enable();
+  _timerEventSource->setTimeoutUS(kXenonAudioIdleUpdateUS);
+}
+
+//
+// Sets the write pointer ("last valid descriptor") to the descriptor before the read pointer.
+//
+void XenonAudioDevice::keepIdleSupplied(void) {
+  UInt32 readPtr = readReg32(kXenonAudioRegState) & kXenonAudioRegStateReadPtrMask;
+  writeReg32(kXenonAudioRegState, ((readPtr - 1) & kXenonAudioDescMask) << kXenonAudioRegStateWritePtrShift);
+}
+
+//
+// AU-1 candidate A, mode 2: the channel is running at some frame of the buffer. Take the engine's
+// first time stamp at the moment the hardware was at frame 0 (now minus the frames played since),
+// so the engine's idea of the play position matches the hardware without restarting the channel.
+// The position has the hardware's 16-frame steps (0.33 ms), less than the 64-frame sample offset.
+//
+void XenonAudioDevice::alignToHardware(void) {
+  union {
+    UInt64        ticks;
+    AbsoluteTime  time;
+  } stamp;
+  UInt32 state;
+  UInt32 readPtr;
+  UInt32 left;
+  UInt32 frame;
+
+  state       = readReg32(kXenonAudioRegState);
+  stamp.ticks = readTimeBase();
+
+  readPtr = state & kXenonAudioRegStateReadPtrMask;
+  left    = (state >> kXenonAudioRegStateLengthShift) & 0xFFFF;
+  if (left > (kXenonSampleBufferLength / kXenonAudioDescCount)) {
+    left = kXenonSampleBufferLength / kXenonAudioDescCount;
+  }
+  frame = ((readPtr * (kXenonSampleBufferLength / kXenonAudioDescCount)) +
+           ((kXenonSampleBufferLength / kXenonAudioDescCount) - left)) / kXenonAudioBytesPerFrame;
+
+  // Frames to time base ticks at 48 kHz, in 32 bits: at most 16383 * 200000 / 48.
+  stamp.ticks -= (frame * (_ticksPerSecond / 1000)) / 48;
+
+  _lastReadPtr = readPtr;
+  _alignCount++;
+  _audioOutputEngine->takeTimeStamp(false, &stamp.time);
 }
 
 //
@@ -344,6 +507,8 @@ void XenonAudioDevice::updatePosition(bool keepAllValid) {
 //   XenonAudioPositionFix  1 = report the position from the state register, 0 = original code
 //   XenonAudioResetOnStart 1 = restart the DMA channel at descriptor 0 on every engine start
 //   XenonAudioUseInterrupt 1 = interrupt mode, 0 = polling timer; applies at the next engine start
+//   XenonAudioKeepRunning  AU-1 candidate A, 0 to 2 (XenonAudio_Regs.hpp)
+//   XenonAudioIdleSignal   AU-1 candidate B, 0 to 256 LSB (XenonAudio_Regs.hpp)
 // Overrides IORegistryEntry::setProperties().
 //
 IOReturn XenonAudioDevice::setProperties(OSObject *properties) {
@@ -382,12 +547,32 @@ IOReturn XenonAudioDevice::setProperties(OSObject *properties) {
     _wantInterrupt = _useInterrupt && (number->unsigned32BitValue() != 0);
     changed = true;
   }
+  // AU-1 candidates. KeepRunning applies at the next engine stop (switched off, it also stops a
+  // channel the idle timer keeps running); IdleSignal applies to the next samples and refills an
+  // idle buffer at the next idle tick.
+  number = OSDynamicCast(OSNumber, dict->getObject("XenonAudioKeepRunning"));
+  if (number != NULL) {
+    if (number->unsigned32BitValue() > kXenonAudioKeepRunningMax) {
+      return kIOReturnBadArgument;
+    }
+    _keepRunning = number->unsigned32BitValue();
+    changed = true;
+  }
+  number = OSDynamicCast(OSNumber, dict->getObject("XenonAudioIdleSignal"));
+  if (number != NULL) {
+    if (number->unsigned32BitValue() > kXenonAudioIdleSignalMax) {
+      return kIOReturnBadArgument;
+    }
+    _idleSignal = number->unsigned32BitValue();
+    changed = true;
+  }
   if (!changed) {
     return kIOReturnUnsupported;
   }
 
-  XESYSLOG("Test switches: ack %02X, position fix %u, reset on start %u, interrupt mode %u (now %s)", _ackMask,
-           _positionFix, _resetOnStart, _wantInterrupt, _intEnabled ? "interrupt" : "timer");
+  XESYSLOG("Test switches: ack %02X, position fix %u, reset on start %u, interrupt mode %u (now %s), keep running %u, idle signal %u, aligned starts %u",
+           _ackMask, _positionFix, _resetOnStart, _wantInterrupt, _intEnabled ? "interrupt" : "timer", _keepRunning,
+           _idleSignal, _alignCount);
   return kIOReturnSuccess;
 }
 
