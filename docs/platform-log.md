@@ -375,6 +375,15 @@ The amended rules:
 - so −2.403 s / 952 s = −2,523 ppm, ±55 ppm if the end offset is good to 0.05 s (a guess).
 - That is inside decision A's band and 300 ppm from the morning's −2,210 ppm. The valid hour decides.
 
+**The first run's record** (ended 14:22:57; `sc4-gdvfix-1315.txt` in my scratchpad):
+- Look 1 was skipped under a quiet claim.
+- Looks 2 and 3 fell on the boot of 13:15:57, 602 s apart: end offsets −2.403 s and −3.914 s.
+- Looks 4 to 7 got no answer: the Xbox was restarting into `tw1`, or was off.
+- End fit over the two looks: **−2,509 ppm**. The midpoint fit gives −1,752 ppm, because look 3's round trip was 2.1 s.
+- From `ntpd`'s zero point, look 3 gives −3.914 s / 1,555 s = −2,518 ppm.
+- The tool's "ntpd ran" line comes from the old code, which this instance still ran. The amended rule replaces it: no system peer was seen.
+- Not the valid measurement, which needs 5 looks over at least 3,000 s.
+
 ## 2026-12-06: SC-3, first part: XenonSMC logs the controller's own messages and temperature limits (built, not loaded)
 
 **Branch.** `platform/sc3-smc-watch`, from `platform/sc1-sensors` `6d2109a`, so that the tested branch stays as it passed. Its own worktree is `worktrees/drivers-platform-sc3`. The change is commit `75111c5`, XenonSMC 0.0.5d3.
