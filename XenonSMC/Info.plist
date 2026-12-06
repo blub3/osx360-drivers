@@ -30,6 +30,10 @@
 			<integer>1000</integer>
 			<key>IOProviderClass</key>
 			<string>IOPCIDevice</string>
+			<key>XenonSMCSensorPoll</key>
+			<false/>
+			<key>XenonSMCSensorSeconds</key>
+			<integer>10</integer>
 		</dict>
 	</dict>
 	<key>OSBundleLibraries</key>
