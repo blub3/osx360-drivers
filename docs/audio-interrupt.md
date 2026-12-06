@@ -315,7 +315,20 @@ How it is told from the running driver: the AU-1 boot line (as with `XAU1.MKE`),
 
 About 15 minutes in one boot plus the restart. Queue entry: in the note to the lead of 2026-12-06 11:53 (`coordination/notes/lead.md`).
 
+### AU-3: formats and controls, from the code (2026-12-06, host lane)
+
+| # | Finding | Kind | Source |
+| --- | --- | --- | --- |
+| C1 | The engine offers one format: 48,000 Hz, 16-bit signed integer, 2 channels, mixable, 16,384 frames per buffer, sample offset 64, latency 32. Clients at other rates (a CD track at 44.1 kHz in iTunes or QuickTime) need Core Audio's rate conversion above the driver | Known (code); that the conversion happens and the speed is right is **suspected**, shown by the sitting's G10 | `XenonAudioEngine::initHardware` |
+| C2 | The format says little-endian, but the clip writes native (big-endian) samples, and the hardware plays them right (speech is heard correctly). It matters only to a client that writes integers itself instead of the float mix; none is known on this machine | Known (code, ears) | `initHardware`, `clipOutputSamples` |
+| C3 | Mute is a toggle on the master channel; muted, the clip writes zeros. Bug: it cleared from one sample before its range to one short of its end, so at frame 0 it wrote 2 bytes before the 64 KiB sample buffer (a page-aligned allocation), every buffer loop while muted and playing. **Fixed in `b797d23`** (clears exactly the range; muted path only); clean build `cc4bb260ff0cda11ecbbaad837f5069f`, 562 imports as the base. Not in `XAU1.MKE` or `XAU2.MKE`. Tiger's link check not run (the sitting held the Xbox) | Known (code) | `clipOutputSamples` |
+| C4 | Volume (C1's control, V1) and mute are created on the master channel (`kIOAudioControlChannelIDAll`) and added as default controls, which is what the menu bar's volume and the keyboard's volume keys act on. Whether the console's USB keyboard sends volume keys is not known | Known (code); the keys **unknown** | `createAudioControls` |
+| C5 | The alert sound goes to the device chosen in System Preferences, Sound ("Play alerts and sound effects through"); there is one device, so it gets the same gain: with the corrected scale it is loud too | Known (code: one device) | `XenonAudioDevice::initHardware` |
+
+Added to the AU-3 sitting (after G9, at the owner's T): **G10** a 44.1 kHz track in QuickTime Player plays at the same pitch and length as on the G5 (the length measured with a stop watch over 60 s, within 1 s); **G11** mute and unmute from the menu bar while it plays: silence while muted, sound back after, no click heard; **G12** the keyboard's volume keys, if it has them, move the menu bar's volume. For G11 the sitting's mkext must contain `b797d23`: it is recomposed from the branch head when the sitting is queued (a new 8.3 name, link check and `mkextunpack` as for `XAU2.MKE`); `XAU2.MKE` stays the checked state of `edadc20`.
+
 ### Next step (AU-3)
 
 1. The AU-3 sitting (its own, later; the lead orders the queue): stage `au3`, run the steps above with the owner.
-2. Today, after AU-1's block: nothing for AU-3 on the Xbox.
+2. Today, after AU-1's block: nothing for AU-3 on the Xbox, except Tiger's no-load link check of `b797d23` when the desk is free.
+3. When the AU-3 sitting is queued: compose its mkext from the branch head (C3), check it, and give the lead the ELF to make.
