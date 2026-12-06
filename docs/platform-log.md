@@ -4,6 +4,8 @@ Non-GPU platform work on Mac OS X 10.4.11 for the Xbox 360 Slim. GPU results sta
 
 ## Next step
 
+**SC-1 and SC-2 (2026-12-06, branch `platform/sc1-sensors`):** XenonSMC 0.0.5d2 with a read-only temperature poll is built, link-checked on Tiger and composed into the test profile `smcsen` (`SMCSEN.ELF` + `XSMS.MKE`, entry below), not on the stick and not loaded. Next: the sitting with the owner (one restart through Aurora, one eject start back to `gdvfix`, about 25 minutes) by the pass criteria in the entry below; the lead has the queue entry (`coordination/notes/lead.md`). After a pass: the change of `xbox-health.sh` (proposed to the lead), then SC-1's second half (temperatures under six threads and the GPU, never under `gdvfix`/`gpudev`). Open in the sources: what XeLL sends to the system controller, and the unit of the byte the code calls the fan's target speed.
+
 Task 1 (pmap dcbz patcher) is merged into `main` (`ae01a6d`). Open follow-ups: a faster path for the CoreGraphics fill routines, and a Finder launch measurement.
 
 Task 2: SMP, branches `claude/smp` in both repos (OpenBIOS from `codex/usb2-ssd-boot`). Design: `docs/smp-design.md`.
@@ -34,6 +36,95 @@ make -C XenonPlatform OSX_VERSION=tiger DARLING_SHELL= AS=/usr/bin/as \
 ```
 
 - Firmware passes no boot-args and the console has no working NVRAM. Test builds enable a feature with a personality property in the test mkext, for example `XenonPmapStats`.
+
+## 2026-12-06: SC-1 and SC-2, what XenonSMC asks and shows; a read-only temperature poll (built, not loaded)
+
+Branch `platform/sc1-sensors` (from `main`, `94e63e8`). Host lane while the owner was away (09:45 to about 11:45): looks on the Xbox and no-load checks only; nothing loaded, the stick not changed.
+
+State of every look below (`desk.sh state`, 09:48): booted 2026-12-06 09:28:15 on `gdvfix` (firmware handle `07e69a14`), `kboot.conf` `4a2b53e8…` with `default=gdvfix`, the seven project drivers with XenonSMC 0.0.5d1, one processor, no `panic.log`, driver cache used. The desk was free.
+
+### What XenonSMC sends to the system controller today
+
+Source: the code on `main` (`94e63e8`), `XenonSMC/src/*.cpp`.
+
+| Message | Bytes | When |
+| --- | --- | --- |
+| `0x99` ring light | `99 00 00` (override off) | once, in `start` (`startLEDBootAnimation` → `setLEDState(false, 0)`) |
+| `0x8C` power light | `8C 01`, then `8C 01 01` | once each, in `start` (same function: "disable power LED overrides", "start animation") |
+| `0x04` get RTC | `04` | when the kernel reads the time of day (`peReadWriteTimeDay`, `kPEReadTOD`); the reply is milliseconds since 2001-11-15 (`kXenonSMCRTCBase`). Writing the time (`kPEWriteTOD`) sends nothing (SC-4) |
+| `0x82` power | `82 04 31` restart, `82 01` power off | `PE_halt_restart` |
+| `0x82` power | `82 04 33` cancel | in the interrupt filter when the power button's message (`83 11`) arrives; the secondary handler then restarts (`rebootPowerOff(true)`) |
+| `0x8B` tray | `8B 60` | `XenonDVDDevice` eject (`kXenonFuncSMCEject`) |
+| `0x8D` audio | `8D 01` | `muteAudio(false)`, called by `XenonAudioDevice.cpp:406` |
+| `0x11` HDMI I2C | `11 …` to devices `0xbd`/`0xf0` only | `callPlatformFunction("XenonSMCTestHDMII2C")`, used by `XenonFramebufferTest` |
+
+**Never sent:** `0x07` get temperature, `0x0A` tray status, `0x0F` AV status, `0x12` version, `0x16` IR address, `0x17` tilt, `0x85` set RTC. No fan message is defined in `XenonSMCRegs.hpp` at all.
+
+The firmware of the default entry, OpenBIOS `b0d742c` (`GDVFIX.ELF`), sends only `0x82` (restart, power off) and `0x11` (HDMI I2C at start) (`arch/ppc/xbox360/init.c`, every use of `XBOX360_SMC_BASE`).
+
+### What it keeps
+
+- `_tempStatus` and `_tempStatusPresent`: the interrupt filter fills them if a `0x07` reply arrives, and nothing reads them (`grep` over the tree). Nothing asks, so they stay empty (code).
+- `_rtcValue` for `getRTC`; the power, sync and tilt flags, which only lead to debug lines; the HDMI I2C reply (code).
+
+### What it shows
+
+- **Device registry:** the `XenonSMC` node (under `pci1414,580d@A`) has only its personality: `IOClass`, `IOPCIMatch` `0x580D1414`, `IOProviderClass`, `CFBundleIdentifier`, `IOProbeScore` 1000, `IOMatchCategory`. `IOResources` has `IORTC` = XenonSMC (`publishResource`). Measured 09:49 (`ioreg -w 0 -c XenonSMC`, `-c IOResources`).
+- **Logs:** 0 lines with "smc" in `system.log` and in `dmesg` (09:49). `XEDBGLOG` prints only with the boot argument `-xesmcdbg` (`XenonCommon.hpp`, `checkKernelArgument("-xe" a "dbg")`), which this machine cannot pass; `XESYSLOG` is used only for errors in `start` (code).
+- **sysctl:** no key with smc, temp, fan or therm (09:49).
+- **So no temperature and no fan value can be read today.** `XenonSMC/tools/smc-sensors.sh` against the running driver: no values, exit 1 (09:56:05).
+
+### Who controls the fans while Tiger runs (SC-1, first part)
+
+- None of the project's software sends a fan or thermal message: not XenonSMC, not OpenBIOS `b0d742c` (both above, code). So while Tiger runs, the fans are under the system controller's own control, with whatever XeLL and the stages before it left set.
+- **Missing in the sources:** what XeLL sends to the system controller. There is no XeLL or libxenon source in the repositories or on the owner's PC (searched 2026-12-06); reading one would be a download and needs the owner's OK.
+- **Fan speed:** the only fan value in the sources is the ninth byte of the `0x07` reply, which `XenonSMCTempStatus` calls `fanTargetSpeed`, with no unit. No message for the measured fan speed is in the sources.
+- The layout of the `0x07` reply (four temperatures as whole degree and 1/256 degree, then the fan byte) is `XenonSMCTempStatus` in `XenonSMCRegs.hpp`, whose header names smc360's `docs/ipc.md` as its source. That document was not read in this window (a download).
+
+### The change: XenonSMC 0.0.5d2
+
+- **Off by default:** a new personality key `XenonSMCSensorPoll` (`false` in the repository's `Info.plist`). Without it the driver sends exactly what it sent before.
+- **With the key:** an `IOTimerEventSource` on the driver's work loop fires 1 s after `start`, then every `XenonSMCSensorSeconds` (default 10, clamped to 2–300). Each tick publishes the reply to the previous request and sends the next `0x07`, **and nothing else**. The write waits at most about 10 ms for the FIFO (as the HDMI exchange does), so the work loop, which also carries the power button's handler, is never held for long. A failed write is counted, not retried.
+- **The interrupt filter** now copies a `0x07` reply under `_lock` (it already took the lock to read the FIFO), so the poll on another processor never reads half a reply.
+- **Published on the `XenonSMC` node:** `SMCTempCPU`, `SMCTempGPU`, `SMCTempEDRAM`, `SMCTempChassis` in hundredths of a degree Celsius (`(whole × 256 + fraction) × 100 >> 8`, no division), `SMCFanTargetRaw` (the byte as it is), `SMCTempReply` (the 16 bytes), and the counters `SMCSensorRequests`, `SMCSensorReplies`, `SMCSensorWriteFailures`, `SMCSensorSeconds`.
+- **Host tool:** `XenonSMC/tools/smc-sensors.sh [-n COUNT] [-i SECONDS]`, one line per read from `ioreg` over SSH (a look; it sends nothing to the system controller). Tested against fake `ioreg` output (values and the "nothing shown" case) and against the running driver (no values, exit 1). Tiger's `ioreg` has no `-r`; the tool uses `-c XenonSMC`.
+
+### Build and checks
+
+- **G5,** `~/osx360-build/platform/src` (rsync of the worktree), `MacPPCKernelSDK` linked from `~/osx360-build/osx360-drivers/`, the command line of the build notes, `make clean` first, with `nice`: 0 warnings. XenonSMC `ee7fc9cc54d8005adac73ccb8e7d0691` (55,016 bytes), the same MD5 on a second clean build.
+- **Reference:** `main`'s XenonSMC built the same way (`~/osx360-build/platform/src-main`) gives `27d3948f97e9e7b2ebe6eb9a293b1648` and plist `54c1c4c5…`, byte-identical to the XenonSMC in the booting `XGDV.MKE`. The toolchain reproduces the booting driver.
+- **Kernel imports** (`nm -u`): 377 before, 380 after. Added: `IOTimerEventSource::timerEventSource`, `OSNumber::metaClass`, `kOSBooleanTrue`. Each is already imported by XenonAudio and XenonPlatform (and IOGraphicsFamily) in `XGDV.MKE`. None removed; no compiler helper (`___*`).
+- **Tiger's link check on the Xbox** (in `~/osx360-platform/sc1`, nothing loaded, 10:00): `kextload -n -t -z` exit 0, "appears to be valid". `kextload -n -z -s` with `IOPCIFamily@0x1925b000` and `XenonSMC@0x1e4bd000` (links and writes symbol files) exit 0, 0 undefined symbols; the same for the booting XenonSMC as control. `kextstat` afterwards: XenonSMC 0.0.5d1 only.
+
+### Test profile `smcsen` (built, not staged)
+
+| File | MD5 | Made from |
+| --- | --- | --- |
+| `XSMS.MKE` (351,360 bytes) | `efe30f0c81a93933ac55d5c949e8452e` | `XGDV.MKE` (`cdddf867…`, read from the stick) with only XenonSMC replaced (`tools/host/repack_kext.py`) |
+| XenonSMC binary in it | `ee7fc9cc54d8005adac73ccb8e7d0691` | the build above |
+| XenonSMC plist in it | `de241ceda6e4da06ebf04ab78c847e71` | the built plist with `XenonSMCSensorPoll` `true` (one line differs) |
+| `SMCSEN.ELF` | `e7324caea1632e5bbdd486a0a27f980a` | `GDVFIX.ELF` (`18949a37…`, read from the stick) with the mkext name `XGDV.MKE` → `XSMS.MKE` (3 bytes differ; `utils/xbox360-profile-elf.py`, openbios `560f603`) |
+
+- `repack_kext.py`: the other seven kexts byte-identical. **Tiger's `mkextunpack`** of both archives on the Xbox: 8 kexts each; executables and plists of IOGraphicsFamily, XenonAudio, XenonEthernet, XenonFramebufferTest, XenonPCI, XenonPlatform and XenonSATA identical; only XenonSMC differs.
+- The files: G5 `~/osx360-build/platform/sc1/` (with `MD5SUMS`), and on the Xbox `~/osx360-platform/sc1/` (`XSMS.MKE`, `SMCSEN.ELF`), ready to copy to the stick in the sitting. Neither name is on the stick yet (checked 09:58).
+
+### Pass criteria for the sitting (written 2026-12-06 before any run)
+
+The sitting: the boot safety protocol (new entry `smcsen="uda0:/SMCSEN.ELF"`, `kboot.conf.before-smcsen.bak`, checksums before and after), default `smcsen`, one restart (Aurora, XeLL by hand), the checks, then the default back to `gdvfix`, `sudo shutdown -h now` and the eject button. One processor throughout. Every criterion must pass.
+
+1. **Boot:** the desktop on `smcsen`; `desk.sh state` shows the seven project drivers with XenonSMC **0.0.5d2**, one processor, no `panic.log`; the kind of boot (cache or one by one) is written down.
+2. **Poll on:** this boot's `system.log` has exactly 1 line `XenonSMC: Sensor poll every 10 s (get temperature only)` and 0 lines `Sensor poll not started`; `ioreg` shows `XenonSMCSensorPoll = Yes` and `SMCSensorSeconds = 10`.
+3. **Pace and answers:** two reads 60 s apart (`smc-sensors.sh -n 2 -i 60`): `SMCSensorRequests` grows by 5 to 7, `SMCSensorReplies` by 5 to 7, `SMCSensorWriteFailures` is 0 in both, and in each read replies ≥ requests − 1.
+4. **Values at idle:** 10 reads 10 s apart (`smc-sensors.sh -n 10 -i 10`), at least 10 minutes after the desktop appeared, nothing else started: each read has all four temperatures; each between 20.00 and 95.00 °C; no temperature changes by more than 5.00 °C between two reads; the reply's first byte is `07`. (A wrong byte order would put a value outside the range.) The fan byte is recorded, without a criterion.
+5. **Clock:** the Xbox's `date` within 5 s of the PC's (the base boot: 2 s, 09:48). The RTC's reply takes the same interrupt path.
+6. **Regressions:** the health check as the lead ran it on the base state at 09:30 (0 failures): SSH, WindowServer, Finder, Dock, loginwindow, crash logs unchanged, no panic log, 8 MiB Ethernet round trip, audio.
+7. **Power-off with the poll running:** after the default is back to `gdvfix` (from the `.bak`, checksums), `sudo shutdown -h now` switches the console off within 60 s (the owner sees the light go out); the eject button then boots `gdvfix`: the base state again.
+
+**If 1 fails** (no SSH within 5 minutes of XeLL's start): the owner puts `kboot.conf.before-smcsen.bak` back (stick in the PC) and cold boots `gdvfix`. **If 2 to 5 fail:** write down the values, then the end as in 7. Keep every `smc-sensors.sh` line in this log.
+
+### Next step
+
+The sitting by the criteria above (queue entry with the lead). After a pass: `xbox-health.sh` prints the temperatures (proposed to the lead; the file is on `gpu/xenos-driver`, not on `main`), then SC-1's second half under six threads and the GPU on a profile that allows six processors (never `gdvfix`/`gpudev`). Open: what XeLL sends to the system controller, and the fan byte's unit (both need a source the owner allows).
 
 ## 2026-11-25: SMP two-hour uptime test with six CPUs
 
