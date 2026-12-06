@@ -65,6 +65,8 @@ enum {
   kXenonEthEventLinkUp,         // Link reported up to the networking family
   kXenonEthEventLinkWatchFound, // A link change found by the link watch, not by the interrupt (key XenonEthernetLinkWatch)
   kXenonEthEventTxKick,         // Transmitter told to look at its ring again after the link came up (same key)
+  kXenonEthEventEnable,         // enable() succeeded
+  kXenonEthEventStop,           // disable() stopped the controller and freed the rings (key XenonEthernetStopOnDisable)
   kXenonEthEventCount
 };
 
@@ -165,6 +167,7 @@ private:
   bool                        _rxRestartEnabled;    // XenonEthernetRxRestart
   bool                        _testKnobsEnabled;    // XenonEthernetTestKnobs
   bool                        _linkWatchEnabled;    // XenonEthernetLinkWatch
+  bool                        _stopOnDisable;       // XenonEthernetStopOnDisable
 
   // Link watch timer (key XenonEthernetLinkWatch), NULL without the key.
   IOTimerEventSource          *_linkTimer;
@@ -206,6 +209,7 @@ private:
   void readMacAddress(IOEthernetAddress *macAddress);
   void writeMacAddress(IOEthernetAddress *macAddress);
   void softReset(void);
+  void stopHardware(void);
   bool initHardware(void);
 
   // PHY functions.
@@ -230,6 +234,7 @@ private:
   bool allocateTxRxBuffers(void);
   bool setRxDescriptorPacket(XenonEthernetDescriptor *desc, mbuf_t packet);
   bool initTransmitReceiveBuffers(void);
+  void freeRingPackets(UInt32 *rxFreed, UInt32 *txFreed);
   UInt32 sendTxPacket(mbuf_t packet);
   void handleTxInterrupt(void);
   void handleRxInterrupt(void);

@@ -69,6 +69,34 @@ bool XenonEthernet::setRxDescriptorPacket(XenonEthernetDescriptor *desc, mbuf_t 
   return true;
 }
 
+//
+// Frees every buffer the rings hold: the receive buffers, and the packets the controller
+// had not finished sending. Only with the controller stopped (stopHardware()).
+//
+void XenonEthernet::freeRingPackets(UInt32 *rxFreed, UInt32 *txFreed) {
+  *rxFreed = 0;
+  *txFreed = 0;
+
+  for (UInt32 i = 0; i < kXenonEthernetRxDescCount; i++) {
+    if (_rxPackets[i] != NULL) {
+      freePacket(_rxPackets[i]);
+      _rxPackets[i] = NULL;
+      (*rxFreed)++;
+    }
+  }
+  for (UInt32 i = 0; i < kXenonEthernetTxDescCount; i++) {
+    if (_txDescStates[i].packet != NULL) {
+      freePacket(_txDescStates[i].packet);
+      _txDescStates[i].packet = NULL;
+      (*txFreed)++;
+    }
+    _txDescStates[i].segmentCount = 0;
+  }
+  _txReadIndex  = 0;
+  _txWriteIndex = 0;
+  _rxIndex      = 0;
+}
+
 bool XenonEthernet::initTransmitReceiveBuffers(void) {
   bzero(_txDesc, kXenonEthernetTxBufferLength);
   bzero(_rxDesc, kXenonEthernetRxBufferLength);

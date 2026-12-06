@@ -25,7 +25,9 @@ static const char *kXenonEthEventNames[kXenonEthEventCount] = {
   "XenonEthLinkDown",
   "XenonEthLinkUp",
   "XenonEthLinkWatchFound",
-  "XenonEthTxKick"
+  "XenonEthTxKick",
+  "XenonEthEnable",
+  "XenonEthStop"
 };
 
 //
@@ -83,6 +85,10 @@ bool XenonEthernet::start(IOService *provider) {
   if (_linkWatchEnabled) {
     XESYSLOG("Link watch is on: the PHY status is read every %u ms, the transmitter is restarted when the link comes up",
       kXenonEthLinkWatchMS);
+  }
+  _stopOnDisable = (getProperty("XenonEthernetStopOnDisable") == kOSBooleanTrue);
+  if (_stopOnDisable) {
+    XESYSLOG("Stop on disable is on: disable() stops the controller and frees its buffers, enable() starts it again");
   }
   _testKnobsEnabled = (getProperty("XenonEthernetTestKnobs") == kOSBooleanTrue);
   if (_testKnobsEnabled) {
@@ -187,11 +193,24 @@ IOReturn XenonEthernet::enable(IONetworkInterface *interface) {
     return kIOReturnIOError;
   }
 
+  // With the key XenonEthernetStopOnDisable, disable() closed the PCI device, so a
+  // second open succeeds. Without it, a second enable() fails here (IOService admits one
+  // open client), as it always did.
   if (!_pciParent->open(this)) {
+    XESYSLOG("Enable: the PCI device did not open");
     return kIOReturnIOError;
   }
 
   if (!initHardware()) {
+    if (_stopOnDisable) {
+      UInt32 rxFreed;
+      UInt32 txFreed;
+
+      stopHardware();
+      freeRingPackets(&rxFreed, &txFreed);
+      _pciParent->close(this);
+    }
+    XESYSLOG("Enable: the controller did not start");
     return kIOReturnIOError;
   }
 
@@ -199,6 +218,8 @@ IOReturn XenonEthernet::enable(IONetworkInterface *interface) {
   phyUpdateLinkStatus();
 
   _isEnabled = true;
+  countEvent(kXenonEthEventEnable);
+  XESYSLOG("Enabled (%u)", _events[kXenonEthEventEnable]);
 
   if (_linkTimer != NULL) {
     _linkTimer->setTimeoutMS(kXenonEthLinkWatchMS);
@@ -219,6 +240,33 @@ IOReturn XenonEthernet::disable(IONetworkInterface *interface) {
 
   if (_linkTimer != NULL) {
     _linkTimer->cancelTimeout();
+  }
+
+  // Without the key XenonEthernetStopOnDisable, as always: the controller keeps running
+  // and the PCI device stays open, so a later enable() fails.
+  if (_stopOnDisable) {
+    UInt32 rxFreed;
+    UInt32 txFreed;
+
+    // Nothing more is handed to the controller: packets still queued are freed.
+    _txQueue->stop();
+    _txQueue->setCapacity(0);
+    _txQueue->flush();
+
+    // Stop the controller, then give back every buffer the rings hold.
+    stopHardware();
+    freeRingPackets(&rxFreed, &txFreed);
+
+    // The link is down for the system until enable() reports it again (not counted as
+    // a link event: the cable did not move).
+    _linkReported = true;
+    _linkUp       = false;
+    setLinkStatus(kIONetworkLinkValid, NULL);
+
+    _pciParent->close(this);
+    countEvent(kXenonEthEventStop);
+    XESYSLOG("Disabled (%u): controller stopped, %u receive and %u transmit buffers freed",
+      _events[kXenonEthEventStop], rxFreed, txFreed);
   }
 
   return kIOReturnSuccess;

@@ -14,6 +14,12 @@ void XenonEthernet::handleInterrupt(IOInterruptEventSource *intEventSource, int 
   UInt32 intStatus = readReg32(kXenonEthernetRegIntStatus);
   writeReg32(kXenonEthernetRegIntStatus, intStatus);
 
+  // With the key XenonEthernetStopOnDisable a disabled controller has no rings: an
+  // interrupt already on its way when disable() stopped it finds nothing to do.
+  if (_stopOnDisable && !_isEnabled) {
+    return;
+  }
+
   if (intStatus & kXenonEthernetIntLink) {
     countEvent(kXenonEthEventLinkIrq);
     phyUpdateLinkStatus();
@@ -132,6 +138,19 @@ void XenonEthernet::softReset(void) {
 
 //
 // Initialize the hardware.
+//
+// Stops the controller for disable() (key XenonEthernetStopOnDisable): the reset of
+// softReset() masks and acknowledges its interrupts and stops sending and receiving.
+// Then a wait of 250 us, twice what a full frame takes at 100 Mbit/s (123 us), so that
+// a transfer the controller had begun is over before its buffer is freed. Whether the
+// reset ends a transfer at once is not known.
+//
+void XenonEthernet::stopHardware(void) {
+  softReset();
+  readReg32(kXenonEthernetRegRxControl);
+  IODelay(250);
+}
+
 //
 bool XenonEthernet::initHardware(void) {
   // Soft reset.
