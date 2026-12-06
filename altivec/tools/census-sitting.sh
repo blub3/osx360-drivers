@@ -6,6 +6,7 @@
 #   tools/census-sitting.sh stage        copy the bundles to the Xbox, check them, Tiger's
 #                                        no-load link check (kextload -n only). Needs no claim;
 #                                        stops while another thread's claim says quiet=yes
+#   tools/census-sitting.sh linkcheck [g12 ...]   the link check again without the copy (default: all)
 #   tools/census-sitting.sh pre          P1 to P3 before the first load: the desk's look, AltiVec
 #                                        off, one processor, the copies equal to the build, no
 #                                        AVCensus loaded. Needs the claim
@@ -44,36 +45,41 @@ gate_look() {
 load_line() { awk -v g="$1" '$1 == g' "$OUT/run/loads.txt"; }
 
 case "${1:-}" in
-stage)
+stage|linkcheck)
   [ -f "$OUT/run/loads.txt" ] || die "no build: run tools/g5-census.sh first"
   gate_look
   X 20 true || die "the Xbox does not answer"
-  (cd "$OUT/run" && tar cf - loads.txt g*) | X 60 "rm -rf $RDIR && mkdir -p $RDIR && cd $RDIR && tar xf - && echo copied" || die "copy failed"
+  if [ "$1" = stage ]; then
+    (cd "$OUT/run" && tar cf - loads.txt g*) | X 60 "rm -rf $RDIR && mkdir -p $RDIR && cd $RDIR && tar xf - && echo copied" || die "copy failed"
+    list=$(cd "$OUT/run" && ls -d g*)
+  else
+    shift
+    list=${*:-$(cd "$OUT/run" && ls -d g*)}
+  fi
   {
-    echo "--- $(date '+%Y-%m-%d %H:%M:%S') stage"
+    echo "--- $(date '+%Y-%m-%d %H:%M:%S') link check of: $(echo $list)"
     (cd "$OUT/run" && md5sum g*/AVCensus.kext/Contents/MacOS/AVCensus g*/AVCensus.kext/Contents/Info.plist | awk '{ print $2, $1 }' | sort) > "$SIT.md5.pc"
     X 30 "cd $RDIR && for f in g*/AVCensus.kext/Contents/MacOS/AVCensus g*/AVCensus.kext/Contents/Info.plist; do echo \$f \$(md5 -q \$f); done | sort" > "$SIT.md5.xbox"
     if cmp -s "$SIT.md5.pc" "$SIT.md5.xbox"; then echo "copy: $(wc -l < "$SIT.md5.pc") files, MD5 equal to the G5 build"; else echo "copy: MD5 DIFFERS"; diff "$SIT.md5.pc" "$SIT.md5.xbox"; exit 1; fi
     X 20 "uname -v; md5 -q /mach_kernel; kextstat | grep -c AVCensus"
-    for d in $(cd "$OUT/run" && ls -d g*); do
+    for d in $list; do
       gate_look
-      echo "--- $d: kextload -n -t -z"
+      echo "--- $(date '+%H:%M:%S') $d: kextload -n -t -z"
       X 60 "cd $RDIR/$d && kextload -n -t -z AVCensus.kext 2>&1; echo exit \$?" || exit 4
     done
     for d in g00 g12; do
       gate_look
-      echo "--- $d: kextload -n -z -s sym -a $ID@0x1e4bd000"
+      echo "--- $(date '+%H:%M:%S') $d: kextload -n -z -s sym -a $ID@0x1e4bd000"
       X 60 "cd $RDIR/$d && rm -rf sym && mkdir sym && kextload -n -z -s sym -a $ID@0x1e4bd000 AVCensus.kext 2>&1; echo exit \$?; ls -l sym | tail -n +2" || exit 4
     done
     echo "--- kextstat afterwards: AVCensus lines"
     X 20 "kextstat | grep -c AVCensus"
     echo "--- $(date '+%Y-%m-%d %H:%M:%S') end"
-  } 2>&1 | tee "$OUT/xbox-link-check.txt"
+  } 2>&1 | tee -a "$OUT/xbox-link-check.txt"
   rc=${PIPESTATUS[0]}
   rm -f "$SIT.md5.pc" "$SIT.md5.xbox"
-  [ "$rc" = 0 ] || die "stage stopped (exit $rc)"
-  n=$(grep -c 'appears to be valid' "$OUT/xbox-link-check.txt")
-  echo "census-sitting: $n of $(ls -d "$OUT"/run/g* | wc -l) bundles valid; see out/census/xbox-link-check.txt"
+  [ "$rc" = 0 ] || die "$1 stopped (exit $rc)"
+  echo "census-sitting: $1 done; see out/census/xbox-link-check.txt"
   ;;
 run)
   g=${2:-}
@@ -128,7 +134,7 @@ merge)
   tail -1 "$SIT/table.md"
   ;;
 *)
-  sed -n '2,20p' "$0"
+  sed -n '2,21p' "$0"
   exit 2
   ;;
 esac
