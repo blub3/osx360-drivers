@@ -40,10 +40,10 @@ After that, the platform track has nothing left in the host lane that is worth d
 - The valid hour runs on the day's last `gdvfix` boot, on the lead's word: `clock-rate.sh -n 7 -i 600` (`platform/sc3-smc-watch` `4a9a487`), looks only, at least 5 minutes after SSH answers, never under a `quiet` claim. The decision rules (A, B, C) were written before it.
 - Tiger's checks of `XSMW.MKE` (SC-3) and `XenonPanicTest` (CP-6) passed at 13:34 (entries below).
 
-**Desktop slowness (2026-12-06, 13:30):** the plan is in the entry "Where the time goes on the default desktop" below.
+**Desktop slowness (2026-12-06, 13:30; cut down at 17:10):** the plan is in the entry "Where the time goes on the default desktop" below. The cut-down version is in the entry "The screen copy with interrupts off" (lead 16:44). That entry also covers why the copy runs under `gdvfix` but not under `smp6c`, and the six-processor panic path.
 - The G5 half of W1 is done.
-- Stage 0 (looks) runs on a `gdvfix` boot that has been up for at least 5 minutes, with no claim on the desk.
-- Stages 1 and 2 wait for the lead's word; stage 2 also needs the `gpu` thread's word.
+- Stages 0 to 2 wait for the `gpu` thread's fix of the copy and its passing test. Before it, every CPU-bound number is inflated 1.7 to 2.4 times.
+- After it, stage 0 runs on a boot that has been up for at least 5 minutes, with no claim on the desk. Stages 1 and 2 need the lead's word; stage 2 also needs the `gpu` thread's word.
 
 **SC-1 and SC-2 (2026-12-06, branch `platform/sc1-sensors`):** XenonSMC 0.0.5d2 with a read-only temperature poll is built, link-checked on Tiger and composed into the test profile `smcsen` (`SMCSEN.ELF` + `XSMS.MKE`, entry below). The lead staged it on the stick at 11:39 on the owner's word. In block P of the sitting (`session-baseline/2026-12-06-threads-sitting/RUN-SHEET.md`), **all seven criteria passed** (1 to 6 at 11:57 to 12:08; 7, the power-off, at 12:17 by the lead's report; entry below). Next: the change of `xbox-health.sh` (proposed to the lead), then SC-1's second half (temperatures under six threads and the GPU, never under `gdvfix`/`gpudev`). Public sources read at about 10:10 (entry below): the `0x07` layout matches the driver, the fan byte is the controller's own fan target (0 to 100), and XeLL's `main.c` sends no fan message. Open: the scale of the fraction byte.
 
@@ -77,6 +77,172 @@ make -C XenonPlatform OSX_VERSION=tiger DARLING_SHELL= AS=/usr/bin/as \
 ```
 
 - Firmware passes no boot-args and the console has no working NVRAM. Test builds enable a feature with a personality property in the test mkext, for example `XenonPmapStats`.
+
+## 2026-12-06: The screen copy with interrupts off, read against xnu-792; the desktop plan cut down; every place that turns interrupts off (lead 16:44)
+
+Host lane, 16:45 to 17:15. Nothing ran on the Xbox for it. The finding being checked is the lead's: `session-baseline/2026-12-06-threads-sitting/FINDING-framebuffer-refresh.md`.
+
+**Sources.**
+- xnu-792.24.17, read on the web on the owner's terms of 12:24 (public source, nothing saved). The functions read:
+  - `rtclock_intr`;
+  - `ml_init_lock_timeout`;
+  - the simple lock's spin and `hw_lock_lock`;
+  - `pmap_unnest`;
+  - `cpu_signal` and `cpu_signal_handler`;
+  - `mapping_free` and `mapping_adjust`;
+  - the quantum timer (`processor->quantum_timer`);
+  - `clock_delay_until`.
+- Not read:
+  - `clock_deadline_for_periodic_event`;
+  - the quantum timer's callback;
+  - the `tlbie` broadcast in `hw_vm.s`;
+  - which simple lock variant the release kernel uses;
+  - `pmap_switch` (what processor 0's user pmap pointer holds while a kernel thread runs);
+  - `IOTimerEventSource`;
+  - `IOUSBHIDDriver`.
+- Our own sources: `main` `94e63e8`.
+
+### Who runs the copy, and how long (read, then arithmetic)
+
+Read:
+- `XenonPE::start()` starts the copy unconditionally (`XenonPE.cpp:36`, the first timer in 20 ms).
+- `handleFramebufferTimer()` copies first, then arms the next copy for 500 ms (`XenonPE_GPU.cpp:15-16`). So one cycle is the copy W plus 500 ms.
+- Only one caller stops the copy: `XenosController::start()` in XenonCoreGraphics (`XenosController.cpp:312-313`, "Discontinue platform expert framebuffer services"). Its own refresh turns no interrupts off (list (c) below).
+- `XGDV.MKE`, the mkext of `gdvfix`, holds 8 kexts (Tiger's `mkextunpack`, 13:34). None of them is XenonCoreGraphics:
+  - IOGraphicsFamily, XenonAudio, XenonEthernet, XenonFramebufferTest;
+  - XenonPCI, XenonPlatform, XenonSATA, XenonSMC.
+- So under `gdvfix` nothing ever stops the copy.
+- The copy with interrupts off is in the initial commit (`67d9566`, `git log -S`), so `smp6c` had the same code.
+
+Arithmetic, from the finding's numbers:
+- **The copy's share.** The sheet's loop takes 2.41 s under `smp6c`. If the copy takes the share f of the processor, the loop takes 2.41 s / (1 − f):
+  - 41% at 720p (4.08 s);
+  - 59% at 1080p (5.94 s);
+  - 58% on 12-05 (5.72 s).
+
+  For comparison: `kernel_task` showed 59% at 1080p, and the ping's cycle at 720p (0.29 s of about 0.79 s) gives 37%. `top`'s 27% at 720p is lower; I did not read how `top` counts.
+- **The copy's length W.** With the cycle W + 500 ms, a share of 59% gives W ≈ 0.72 s at 1080p, and 37% to 41% gives W ≈ 0.29 to 0.35 s at 720p. That is about 0.32 to 0.35 µs per pixel.
+- **`smp6c`.** Its loop took 2.42 s with one processor (entry 2026-11-25), so the copy did not take the processor there.
+
+Guessed: the finding's open question ("why the loop is 2.41 s under `smp6c`") has this answer: `smp6c`'s mkext had XenonCoreGraphics, and XenosController stopped the copy when it started. Not checked. A look at `smp6c`'s mkext on the stick, its kext list, would settle it.
+
+### (a) What one window with interrupts off does (W = 0.29 s at 720p, about 0.7 s at 1080p)
+
+| Kernel part | Read | What a window does (guessed from the read, unless marked) |
+| --- | --- | --- |
+| The time base and the decrementer | The time base counts in hardware. `rtclock_intr` takes "now" at entry, runs what is due, and arms the next deadline from "now". The 100 Hz tick runs once per interrupt; missed ticks are not replayed. | The decrementer's exception waits while EE is off (PowerPC architecture, not read in a Xenon manual; the decrementer would need 2^31 ticks, 43 s, to lose it). One interrupt at the window's end serves everything that came due. **The clock loses nothing:** `mach_absolute_time` and the calendar come from the time base. So the copy does not cause the 0.25% (as the finding says). |
+| Timer calls (thread wait deadlines, `thread_call`, `IOTimerEventSource`, the quantum) | Served from the decrementer interrupt of the processor they are queued on | Each one due inside the window runs at its end, late by up to W. A periodic timer that arms the next firing from "now" loses the firings inside the window and does not catch up. Example: the `audio` thread's 200 µs timer got 39% of its ticks at 1080p, where interrupts were on about 41% of the time. **Device interrupts:** all of them go to processor 0 only, also with six processors (`XenonSMP.cpp:279`, read), so every device waits for the window. |
+| The quantum (10 ms) | A timer call per processor (`processor->quantum_timer`), armed when a thread takes the processor; its expiry asks for preemption on the way out of the interrupt | It cannot expire inside the window. Nothing preempts the copy, whatever its priority: real-time threads (Core Audio, HID events) included. At the window's end the quantum is overdue, so the copy's thread is preempted at once if anything is runnable. And everything that woke during the window is runnable at that moment, each at the tail of its priority's queue, in the order of its deadline. |
+| `IODelay` | As in section 3 of the SC-4 entry: a wait of 8 × `sched_cswtime` or more blocks until a wait deadline; it spins only with preemption or interrupts off. | A blocked `IODelay` whose deadline falls inside a window returns only after the window. |
+
+**Does it fit the 65.7 ms? No, not directly.** Arithmetic and guessed:
+- **A window inside the wait makes it at least W long.** With one processor, the thread that calls `IODelay(10000)` is running when its wait starts, so no window is open then. A window can start only during the wait, while the processor is free. Its deadline then lies inside the window, and the timer fires at the window's end. So the call lasts at least W:
+  - 0.29 s at 720p;
+  - about 0.72 s at 1080p;
+  - about 0.1 s even for a 640 × 480 screen, at 0.33 µs per pixel.
+
+  65.7 ms is shorter than all of these.
+- **The chance for one `IODelay(10000)`.** A window starts within the 10 ms only if the wait began in the last 10 ms of the 500 ms rest: about 2%. So about 98% of such calls are untouched, and about 2% last W or longer. The copy predicts two groups, never 55.7 ms extra.
+- **Section 3's guess stands:** 5 to 6 quanta of other runnable threads at the same priority. The copy can add to it only indirectly: after each window, everything that woke during it is runnable at once, and a wait that ends just after a window queues behind that crowd. Not measured.
+- **A test, for the `audio` thread, not mine.** Many `IODelay(10000)` calls in a row, with the copy on. The copy predicts about 2% at W or longer and the rest near 10 ms. A spread over 10 to 70 ms points to the run queue. The same again after the fix.
+
+**With six processors: the window outlasts the kernel's lock time-out (a likely cause of the 12-05 panics).**
+
+Read:
+- `LockTimeOut` is 0.25 s (`ml_init_lock_timeout`: `NSEC_PER_SEC >> 2` in absolute time). `MutexSpin` is 10 µs.
+- `pmap_unnest()` works through the other processors whose `ppUserPmapVirt` is the pmap being unnested. For each it calls `cpu_signal(i, SIGPcpureq, CPRQsegload, 0)`, then waits with `hw_cpu_wcng(&…ruptStamp[1], tstamp, LockTimeOut)` for that processor's next interrupt. If none comes within 0.25 s: `panic("pmap_unnest: Other processor (%d) did not see interruption request\n", i)`.
+- `cpu_signal()`: the sender gives up after about 0.5 ms and returns `KERN_FAILURE`. That is no panic.
+- Other panics on a time-out:
+  - a simple lock spun on longer than `LockTimeOut` panics with "simple lock (0x…) deadlock detection, pc=0x…";
+  - `hw_lock_lock` panics with "timeout on attempt to acquire lock";
+  - `mapping_free` and `mapping_adjust` panic on a `hw_lock_to` time-out.
+
+Guessed:
+- **The path.** The copy holds no spin lock (`XenonPE_GPU.cpp:59-73` takes none), so the lock time-outs would need another holder. The direct path is `pmap_unnest`:
+  - processor 0 takes no interrupt for 0.3 to 0.7 s, so its `ruptStamp` does not move;
+  - a second processor that unnests a pmap processor 0 last used waits 0.25 s and panics.
+
+  Not read: whether processor 0's `ppUserPmapVirt` still names a user pmap while a kernel thread runs the copy (`pmap_switch`), and how often `pmap_unnest` runs on a desktop.
+- **It fits the record of 12-05,** but it is not proven: no panic text was photographed.
+  - Six processors under `gpudev` panicked within 20 to 55 s, twice. The copy was running there: the same 8 kexts without XenonCoreGraphics.
+  - `smp6c` ran two hours with six processors, and its copy was not on the processor (loop 2.42 s).
+- **Prediction:** the panic text reads "pmap_unnest: Other processor (0) did not see interruption request".
+- **A test that would decide it** (a sitting, the lead's and the owner's call; never `gpudev`/`gdvfix` as they stand): six processors on a profile that differs from a passing one only by the copy cut into bands of under 0.1 s each. Until then the rule of section 12 stands.
+
+**Keystrokes** (guessed; `IOUSBHIDDriver` not read):
+- A USB keyboard answers the host's polls with its current state. The controller polls in hardware, but the next read is queued only after Tiger has handled the last one.
+- So during a window, a key pressed and released after the first completed read is never seen.
+- At five keystrokes a second and a window of 0.3 to 0.7 s, most windows hold such a key. That fits the owner's "not even all keystrokes are registered".
+
+### (b) The desktop plan, cut down to what is left once the copy is fixed
+
+**Nothing of stages 1 and 2 runs before the fix.**
+- Every CPU-bound number is now inflated by 1 / (1 − f): 1.7 times at 720p, 2.4 times at 1080p.
+- The A1 baseline of 2026-12-04 has the copy in it as well.
+- The "before" is the lead's record: the loop, `kernel_task` and the ping.
+
+**The precondition** comes from the fix's own test (the `gpu` thread's criteria, not set here). In L0.2 at rest, `kernel_task` must be under 5%. Otherwise suspect 8 stays open and the rest waits.
+
+Dropped or changed:
+- **Suspect 8 (background work):** it was mostly the copy. Kept as one check in L0.2 (`kernel_task` and the top three at rest); no run of its own.
+- **A1 is no longer the reference.** W4's pass "within 10% of A1" becomes "the three runs within 10% of each other". The difference to A1 is then the copy's share of each scene: a direct answer to the owner.
+- **Scene 2 is dropped:** WindowServer used 0.43 s of 8.70 s there, so it is waiting, not work. Scenes 3 and 6 stay.
+- **W5:** TextEdit and Safari only (Calculator dropped); the cold launch and 3 warm ones.
+- **W2:** on the Xbox only (the G5's `sudo` needs a password), compared with what USB 2.0 can carry.
+- **W1 stays on the Xbox.** The finding's loop (2,500,000 additions, 2.41 s under `smp6c`) is not W1's program, so it gives no ratio to the G5's 2.19 s.
+
+What is left, about 16 minutes on the console instead of about 20, plus one sitting:
+- **Stage 0, looks, about 2 minutes:** L0.1 to L0.6 as written. L0.3 and L0.6 stay because they are cheap.
+- **Stage 1, the claim, about 8 minutes:** W1 on the Xbox, 3 runs of each program; W2, 3 runs.
+- **Stage 2, the claim and the `gpu` thread's word, about 6 minutes:**
+  - W4: scenes 3 and 6, 3 runs each, with `iostat`, `vm_stat` and `ps`;
+  - W5;
+  - W6: `sample`, for suspects 4 and 5.
+- **Stage 3, a sitting:** W7 on `smp6c`, which gives suspect 2. Its loop also checks the fix: the fixed `gdvfix` boot should run the sheet's loop within 5% of `smp6c`'s 2.41 s, so 2.53 s or less. Proposed to the `gpu` thread as one of its numbers.
+- **W8:** only if L0.5 shows the trap counter off.
+
+### (c) Every place in our drivers that turns interrupts off (`main` `94e63e8`)
+
+Found by `git grep` for:
+- `ml_set_interrupts_enabled(false|FALSE)`;
+- `IOSimpleLockLockDisableInterrupt`;
+- `mtmsr`/`mtmsrd`;
+- `disableInterrupt`;
+- `IOInterruptState`.
+
+The lengths are read from the code, or measured where marked.
+
+**XenonPlatform:**
+
+| Where | What | How long | When |
+| --- | --- | --- | --- |
+| `XenonPE_GPU.cpp:59-73` `refreshFramebuffer` | The whole screen, pixel by pixel | **0.29 s at 720p, about 0.7 s at 1080p** (measured by the lead) | Every W + 500 ms, from the boot to the shutdown, unless XenonCoreGraphics stops it |
+| `XenonPE_Patcher.cpp:82-94` `_xenonPageHasDcbz` (asm) | The fast scan of one page: EE, FP, DR and VEC off, 1,024 loads | About 10 µs per page (entry 2026-11-23) | Each new executable user page, with the fast scan on |
+| `XenonPE_Patcher.cpp:609-627` (via `ml_phys_read`) | The slow scan and the patch: interrupts off inside each `ml_phys_read` for one word | One load each (on for the rest; about 405 µs per page in all) | Pages with a hit, and 1 in 16 clean pages in statistics builds |
+| `XenonPE_Patcher.cpp:193-195` `flushPatchCount` | One increment under `sFlushPatchLock` | Nanoseconds | Each flush machine call |
+| `XenonPE_Patcher.cpp:217` | The machine call enters with interrupts off and turns them on as its first step | A few instructions | Each flush machine call |
+| `XenonPE_Patcher.cpp:288-305`, under the lock of `:316-323` | Installs the flush patch: the stub words, one `ppcCalls` entry, one branch, the icache | Microseconds | Once per boot |
+| `XenonPE_Patcher.cpp:373-378` | Installs the emulation counter: 3 words | Microseconds | Once per boot |
+| `XenonPE_Patcher.cpp:384` `recordPatchedWord` | One log entry under `sPmapStatsLock` | Nanoseconds | Statistics builds, at most 128 entries |
+| `XenonPE_Patcher.cpp:423-425` `serializeProperties` | A copy of the statistics struct | Nanoseconds | Each `ioreg` read, statistics builds |
+| `XenonPE_Patcher.cpp:645` | The statistics of one page | Nanoseconds | Each scanned page, statistics builds |
+| `XenonPE_Patcher.cpp:740-748` `routeFunction` | 4 words and the icache | Microseconds | Once per routed function, at start |
+| `XenonSMP.cpp:267` | Parks a secondary processor: its own interrupts stay off until it is started again | As long as it is parked | Only with the SMP keys, never on processor 0 |
+| `XenonSMP.cpp:289-296` `XenonSMPIdle` | The idle spin | 10 µs (500 ticks) | Only with `XenonSMPIdleLow` |
+
+**The other kexts of `gdvfix`:**
+- XenonSMC:
+  - `XenonSMC_Private.cpp:133-147` `writeMessage`: the lock is held only to check the FIFO again and write 4 words. The wait is outside the lock since `smp6c`.
+  - `:152-159`, `:168-182`, `:185-203`, the HDMI I²C exchange: the lock is dropped around each `IOSleep(1)`.
+  - `:214-` `readMessage`: 4 reads.
+- XenonPCI (`XenonPCI.cpp:82, 101, 117, 136, 152, 171`): one configuration access under `_lock` each (`:82-85` read; the others have the same form).
+- XenonAudio (`XenonAudioDevice.cpp:301`): `disableInterrupt(0)` masks its own interrupt source, not the processor.
+
+**Not in `gdvfix`:**
+- `XenonAudioProbe` and `XenonSMPProbe`: probe kexts.
+- XenonCoreGraphics: no interrupts-off site at all.
+
+**Result:** only `refreshFramebuffer` holds interrupts off for long. It is longer than the next one, a page scan of about 10 µs, by a factor of about 30,000 to 70,000.
 
 ## 2026-12-06: Where the time goes on the default desktop: a measurement plan (written before any run)
 
