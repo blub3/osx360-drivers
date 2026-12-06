@@ -55,8 +55,9 @@ esac
 claim "b17 first try (queue entry 29, owner's go): load b17 by hand with $KEY, health, dock-burst 300 private, dock-burst 300, health; a strip at the bottom of the screen ~20 s twice; no restart; XenosGPU stays loaded"
 "$desk" state gpu > "$work/state-before.txt" 2>&1; tail -1 "$work/state-before.txt"
 $S -n xbox 'kextstat | grep -q XenosGPU' && stop "a XenosGPU is already loaded on this boot"
-res=$($S -n xbox 'system_profiler SPDisplaysDataType 2>/dev/null | grep -i resolution'); echo "screen:$res"
-echo "$res" | grep -q '1920 x 1080' || stop "the screen is not 1920x1080 (dock-burst is 1080p only)"
+# The screen size from XenonPE's last timing line of this boot (system_profiler shows none on this machine).
+res=$($S -n xbox 'sudo grep -a "kernel\[0\]: XenonPE.*refresh: 16 screens" /var/log/system.log | tail -1' | grep -v 'sudo:' | grep -o 'screens [0-9]*x[0-9]*'); echo "screen: $res"
+[ "$res" = "screens 1920x1080" ] || stop "the screen is not 1920x1080 (dock-burst is 1080p only)"
 $S -n g5 'cat osx360-build/tools-out/b14gld/dock-burst' > "$work/dock-burst" && [ "$(md5sum < "$work/dock-burst" | cut -c1-32)" = $BURST_MD5 ] || stop "dock-burst from the G5"
 $S xbox 'cat > ~/b01/dock-burst && chmod 755 ~/b01/dock-burst' < "$work/dock-burst" || stop "dock-burst to the Xbox"
 md5s=$($S -n xbox "md5 -q ~/b01/dock-burst $K/Contents/MacOS/XenosGPU" | tr '\n' ' '); echo "md5: $md5s"
