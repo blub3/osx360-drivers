@@ -256,6 +256,17 @@ So on this boot the sound does not play as sound: no sentence was heard, and iTu
 
 **Decision (12:43).** No further listening round and no switch on `au1`: the switches stayed at 0 throughout (`ioreg` 12:43: `XenonAudioKeepRunning` 0, `XenonAudioIdleSignal` 0). Health after (12:42:49): PASS, 12 crash logs as before, no panic log, the seven drivers loaded. Next: the lead's control on the fresh `gdvfix` boot (the old XenonAudio): first by program (clip errors and `say` time at low load, no listener), then the owner hears three sentences. If the old driver skips the same way, it is the system on one processor, and AU-1 waits until sound plays; if it plays, the candidate's differences at keys 0 (the `eraseOutputSamples` override, the `+ 0.0f`) are suspect.
 
+### Block E, part 1: the control on the old driver (`gdvfix`, 2026-12-06 13:26 to 13:31)
+
+State: `gdvfix` (the old XenonAudio `1b5beed2…`, no keys), kernel 13:15:57, cache boot, one processor, health PASS 13:18 (the lead). Desk claimed 13:26 with `quiet`. No listener.
+
+- `XAU4.MKE` first (the lead stages only after it): Tiger's `mkextunpack` of `XGDV.MKE` and `XAU4.MKE` in `/tmp/osx360-audio-tw1`, the other seven executables and plists the same, only XenonAudio differs (`10e159e0…`, plist `5ce1beef…`); `kextload -n -t -z -s` with IOAudioFamily `0x1e44b000`, IOPCIFamily `0x1925b000`, IOUSBFamily `0x1e0c4000`: "appears to be valid"; `kextstat` unchanged. `xenon-audio-set-tw1` (`4b4935e8…`) copied to `~/osx360-audio/`.
+- `check` (13:27): no keys, engine stopped, volume 99; `hw.tbfrequency` 50,000,000. (The "boot line" it showed is the `au1` boot's: `system.log` keeps earlier boots, and `check` takes the last such line; on `gdvfix` the driver writes none.)
+- `timer` (13:27:23, load 0.63 0.79 0.42, screen saver off): CPU 0 decrementer ticks **118 per second idle** (1,212 in 10.28 s) and **2,045 per second while playing** (20,940 in 10.24 s): **+1,927 per second**, about 40% of the +5,000 the 200 µs timer would give (on 2026-11-25, three processors: +5,750). 6 clip errors in the long sentence (three repetitions). On average the timer ticks about every 0.5 ms, far inside 10.67 ms: if gaps cause the skips, they are occasional, not the average.
+- `runs C0 5` (13:28:37, load 0.68 0.78 0.44, screen saver off): `say` 10.1, 7.7, 6.6, 6.6, 7.8 s; clip errors 2, 2, 1, 1, 2 (8), at 13:28:58, 13:29:01, 13:29:21, 13:29:25, 13:29:45, 13:30:04, 13:30:26, 13:30:29.
+
+**Reading.** The old driver skips exactly like the candidate on `au1`: R0's first five runs had `say` 10.1, 7.8, 6.6, 6.6, 7.8 s and clip errors 2, 2, 1, 1, 2. So the skips are not the AU-1 candidate's doing; they are the system's or the old driver's (both run the same timer path). The two boots give the same sequence run for run, and the 10:18 timeline had its errors at the same loops (3, 5, 8) in two sentences: the effect is **regular**, which fits a systematic cause (the stamps' spacing, the hardware's real rate against 48,000 Hz, how the HAL settles on a rate) better than random scheduling gaps. The `tw1` test measures both: the longest gap, and wraps against time (criterion V: a loop of 341.3 ms means 48,000 Hz).
+
 ### Next step
 
 1. Done 10:18 to 10:20: the timeline (above). Round E's premise holds as far as 1.2 s sampling can show; the run found the sound skipping under the screen saver's load (K12).
