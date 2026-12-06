@@ -425,13 +425,41 @@ and the saturation paths.
   some, their emulation needs floating point in the kernel or an exact
   software version, and the NJ mode; that is a task of its own.
 
+### Read after the run: Tiger's kernel source (2026-12-06, 10:00 to 10:14)
+
+To make the note for the `platform` thread concrete, Tiger's kernel source
+was read on GitHub (`apple-oss-distributions/xnu`, tag `xnu-792.24.17`, the
+version `osx360-drivers/docs/gpu-panic-and-interrupts.md` names), a public
+page under the owner's "Yes to both" of 09:49. Nothing saved, nothing run.
+The note (`coordination/notes/platform.md`, entry of 10:14) has every line
+number; its 10:05 version is replaced, and a guess in it is withdrawn. In
+short:
+
+- `trap()` calls `perfTrapHook` before it turns an illegal instruction into
+  `SIGILL` (`trap.c:138-139`, `509-523`): a place for the emulator that a
+  kext can find at run time. CHUD uses the same pointer.
+- VSCR of the trapping thread is in the trap's savearea, word 3 of
+  `save_vscr` (`lowmem_vectors.s:2045-2064`, `status.c:379`); the 32
+  registers are live or in the thread's `savearea_vec`, and the kernel's own
+  read and write of them (`status.c`) show how to reach them. A register the
+  program did not mark in VRSAVE is not saved.
+- **Found for AV-2:** with `featAltivec` set, the kernel itself runs four
+  instructions of the set in supervisor mode: `mfvscr` and `mtvscr` on every
+  exception entry and exit, `vpkpx` when a thread is given the vector unit,
+  `dssall` in several places. If one of them traps on the Xenon, the kernel
+  fails before any emulator could act. Whether one does is not known.
+
 ## Next step
 
 AV-4 is done on the host: the emulator matches the G5 on every instruction of
 the set (table above). What comes next needs the console or another thread:
 
 - AV-3 (the census on the console) says which of the 32 really trap; the
-  emulator then serves those. It needs the Xbox and the desk.
+  emulator then serves those. It needs the Xbox and the desk. Four of them
+  (`mfvscr`, `mtvscr`, `vpkpx`, `dssall`) the kernel runs itself once AltiVec
+  is switched on, so their answer is needed before AV-2 switches it on
+  (section above); how to get it without a panic is for the `platform`
+  thread and the lead.
 - AV-5 (the emulator in the kernel, on the illegal instruction trap) needs
   the `platform` thread's `XenonPlatform` files; what it needs is in
   `coordination/notes/platform.md`. This thread does not change them.
