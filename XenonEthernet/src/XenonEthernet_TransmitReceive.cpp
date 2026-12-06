@@ -188,9 +188,12 @@ UInt32 XenonEthernet::sendTxPacket(mbuf_t packet) {
 
   _txWriteIndex = TX_NEXT(index);
 
-  // Hand off ownership and signal the hardware of the new packet.
-  descStart->flags  = OSSwapHostToLittleInt32(flags);
-  descStart->flags |= OSSwapHostToLittleInt32(kXenonEthernetTxFlagsOwner | kXenonEthernetTxFlagsInterrupt);
+  // Hand off ownership and signal the hardware of the new packet. Every descriptor
+  // word must be in memory before the first descriptor's owner bit, and all of them
+  // before the doorbell (docs/smp-driver-audit.md, finding 6).
+  XenonEthernetEieio();
+  descStart->flags = OSSwapHostToLittleInt32(flags | kXenonEthernetTxFlagsOwner | kXenonEthernetTxFlagsInterrupt);
+  XenonEthernetSync();
   writeReg32(kXenonEthernetRegTxControl, readReg32(kXenonEthernetRegTxControl) | kXenonEthernetRegTxControlPoll);
 
   return kIOReturnOutputSuccess;

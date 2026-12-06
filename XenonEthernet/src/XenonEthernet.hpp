@@ -20,6 +20,21 @@
 #include "XenonEthernet_Regs.hpp"
 
 //
+// Memory barriers for the descriptor rings (docs/smp-driver-audit.md, finding 6).
+// The descriptors are in cacheable memory that the controller reads and writes by DMA.
+// eieio orders stores to cacheable memory among themselves: descriptor words before
+// the owner bit. sync orders all earlier storage accesses before all later ones: the
+// descriptors in memory before an MMIO register write. The "memory" clobber also keeps
+// the compiler from moving memory accesses across them.
+//
+static inline void XenonEthernetEieio(void) {
+  __asm__ volatile("eieio" : : : "memory");
+}
+static inline void XenonEthernetSync(void) {
+  __asm__ volatile("sync" : : : "memory");
+}
+
+//
 // Medium types.
 //
 enum {
