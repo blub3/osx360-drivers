@@ -408,6 +408,96 @@ Recovery:
   (Terminal on the Xbox, or the stick on the PC), cold boot into `gdvfix`.
 - **A panic:** restart; `test-state.log`'s last line says the step.
 
+## 2026-12-06: NW-4 prepared (a panic's text over the network)
+
+Branch `network/nw4-panic-sink`, from `network/nw2-link` `9a554e9` (so the
+kext also carries NW-2's code, its keys off). Asked for by the lead at
+11:49; the `platform` thread's needs in `coordination/notes/network.md`
+(11:52), my answer in `coordination/notes/platform.md` (12:30).
+
+### The design
+
+- **The interface** is the `platform` thread's: `include/XenonPanicSink.h`
+  (their `shared:` commit `5b5af81`, cherry-picked here as `54bdd56`).
+  XenonPE (key `XenonPanicSinks`) calls each registered sink once at a
+  panic, after the RAM record and the panic screen, on the panicking
+  processor with interrupts off; and from `XenonPanicSinkTest` with the
+  flag `kXenonPanicSinkFlagTest`, from a thread, without a panic.
+- **The key** `XenonEthernetPanicSink` (off by default). With it on,
+  `start()` makes four 2048-byte frame buffers (one physically contiguous
+  `IOBufferMemoryDescriptor`) and registers after `registerService()`;
+  `stop()` unregisters first.
+- **Sending (way (a) of the note):** the next slot of the driver's own
+  transmit ring, the way `sendTxPacket()` fills one: wait for the slot's
+  owner bit to clear (at most 50 ms), fill it, book it as a finished packet
+  without an mbuf so the ring's bookkeeping stays consistent, `sync`, owner
+  bit, `sync`, `TxControl | Poll`, wait for the owner bit to clear (at most
+  100 ms). At most 500 ms in all, by `mftb`. No lock, no allocation, no
+  logging, no call outside the driver. Nothing is sent if the controller is
+  not enabled.
+- **The frame:** Ethernet broadcast from the console's MAC; IPv4 from
+  `0.0.0.0` to `255.255.255.255`, TTL 64, identification = part number,
+  header checksum computed; UDP 6666 to 6666, checksum 0; payload
+  `XPNC <part>/<parts> <mftbu mftb, 16 hex digits>\n` and at most 1400 bytes
+  of text; at most 4 frames.
+- **The test mode:** with the test flag the same sending runs inside
+  `executeCommand()` (the work loop's gate closed, so neither the driver's
+  sends nor its interrupt handler touch the ring), then the counts are
+  published (`XenonEthPanicCall`, `...PanicNotSent`, `...PanicFrameSent`,
+  `...PanicFrameLost`) and one line is logged. At a real panic the counts
+  go into the event array only.
+- **Not covered:** under an SMP profile another processor may be in the
+  driver's send path at the moment of the panic; a frame may then be lost
+  (bounded by the limits). The same for a panic inside XenonEthernet's own
+  transmit path.
+
+### The commits
+
+| Commit | What |
+| --- | --- |
+| `54bdd56` | `shared:` the interface header (cherry-pick of `platform`'s `5b5af81`) |
+| `3f876d7` | the panic sink behind `XenonEthernetPanicSink`, 0.0.6d4 |
+| `ada6cad` | `XenonEthernet/tools/nw4-listen.py`, the listener on the PC |
+
+### Build and checks
+
+- G5, clean build (GCC 4.2.1, `ld_classic`): XenonEthernet 88,388 bytes,
+  md5 `69ae964ddd6b18af75c1fc5d41bd7220`; test copy with the key on at
+  `~/osx360-build/network/nw4/t/XenonEthernet.kext` (version `0.0.6d4`).
+- Imports, 492: new against the booting XenonEthernet are
+  `IOService::getPlatform()`, `IOTimerEventSource::timerEventSource`,
+  `kOSBooleanTrue` (all in the union of `XGDV.MKE`'s imports) and
+  `IONetworkInterface::getParameter` (IONetworkingFamily, not a kernel
+  symbol). No 64-bit division.
+- Two compile problems found and solved: `IOPlatformExpert` hides
+  `IOService`'s `callPlatformFunction(const char *, ...)` (the call goes
+  through `IOService *`), and `IOWorkLoop::closeGate()` is protected in
+  Tiger (the test runs through `executeCommand()`).
+- On the PC, `panicBuildFrame()` compiled for x86 with a 4096-byte text:
+  3 frames of 1468, 1468 and 1364 bytes; IP checksums valid, IP and UDP
+  lengths right; `tcpdump -v` reads them as
+  `0.0.0.0.6666 > 255.255.255.255.6666: UDP` without complaint.
+  `nw4-listen.py`, given the 3 payloads out of order over the loopback,
+  wrote the 4096 bytes back byte for byte.
+- Still to do: Tiger's no-load checks (`kextload -n -t -z`, and `-n -z -s`
+  with this boot's addresses), when no claim says `quiet=yes`.
+
+### The test (draft; the `platform` thread makes it final)
+
+The profile needs two changed kexts: XenonPlatform 0.0.5d6 with
+`XenonPanicSinks`, XenonEthernet 0.0.6d4 with `XenonEthernetPanicSink`.
+Who composes that mkext is asked of the lead (the composition rule speaks
+of one kext under test).
+
+- **Stage one (no panic, no restart beyond the boot into the profile):**
+  `python3 -I XenonEthernet/tools/nw4-listen.py OUT 120` on the PC, then
+  `platform`'s `XenonPanicTest` calls `XenonPanicSinkTest`. Pass: 3 of 3
+  frames within 1 s; the text equals the sample byte for byte;
+  `XenonEthPanicFrameSent` +3, `XenonEthPanicFrameLost` 0; SSH works
+  afterwards; `eth-measure.sh` shows no new loss.
+- **Stage two (a real panic, the owner at the console):** all frames within
+  2 s of the panic; the text equals the panic screen's.
+
 ## Next step
 
 1. The sitting for `nw1t` (third block of today's sitting, run sheet in the
@@ -420,6 +510,7 @@ Recovery:
    become the default (`XenonEthernetRxRestart`; `XenonEthernetLinkWatch`
    if `XenonEthLinkIrq` stayed 0 in Q3; `XenonEthernetStopOnDisable` if
    Q4 passed).
-3. Host lane meanwhile: NW-4 (a panic's text over the network) on its own
-   branch, behind a key, taking no lock; the `platform` thread writes its
-   side's needs into `coordination/notes/network.md`.
+3. NW-4 (branch `network/nw4-panic-sink`, section above): Tiger's no-load
+   checks of 0.0.6d4 when the desk allows; then wait for the `platform`
+   thread's answer and the lead's word on who composes the two-kext test
+   mkext; the stage-one test runs in a sitting with that profile.
