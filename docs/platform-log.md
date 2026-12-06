@@ -24,7 +24,10 @@ Done:
 - Stage 2 tools are built on the host: the test kext `XenonPanicTest` (`8c98c34`) and the listener `panic-listen.py` (`ca82ca1`, self-test PASS).
 
 Next for CP-6:
-1. Tiger's link check of `XenonPanicTest`, as a look once no claim says `quiet=yes`.
+1. Tiger's link check of `XenonPanicTest`: **done, pass** (13:34, a no-load check while `audio`'s claim was not quiet).
+   - `kextload -n -t -z`: exit 0, "appears to be valid".
+   - `kextload -n -z -s` at `0x1e4bd000`: exit 0, 0 undefined symbols.
+   - Binary `9da80b7c…` as built; `kextstat` afterwards: not loaded.
 2. The `network` thread's answer about the sink.
 3. Stage 1 of `psink` when the lead puts it in a sitting.
 
@@ -35,7 +38,7 @@ After that, the platform track has nothing left in the host lane that is worth d
 - libxenon declares 3,192,000,000/64 = 49,875,000 Hz.
 - A first run started at 13:22:31 on the `gdvfix` boot of 13:15:57. That boot ends early for the `audio` thread's `tw1` start (the owner at 13:22: "We can do this."), so that run only records what it gets.
 - The valid hour runs on the day's last `gdvfix` boot, on the lead's word: `clock-rate.sh -n 7 -i 600` (`platform/sc3-smc-watch` `4a9a487`), looks only, at least 5 minutes after SSH answers, never under a `quiet` claim. The decision rules (A, B, C) were written before it.
-- Also waiting for a desk with no quiet claim: Tiger's link checks of `XSMW.MKE` (SC-3) and of `XenonPanicTest` (CP-6). A gated script is ready.
+- Tiger's checks of `XSMW.MKE` (SC-3) and `XenonPanicTest` (CP-6) passed at 13:34 (entries below).
 
 **Desktop slowness (2026-12-06, 13:30):** the plan is in the entry "Where the time goes on the default desktop" below.
 - The G5 half of W1 is done.
@@ -372,7 +375,14 @@ The second way in the earlier plan (a tool that prints `mftb`) is dropped. The c
 | XenonSMC plist in it | `a0be93922330f71188140b560624c415` | the built plist (`f8b33135…`) with the poll on, logging on, and the limits CPU 66, GPU 62, eDRAM 58, chassis 40 °C (6 lines) |
 | `SMCWAT.ELF` | `ee46f90365fe77774c1b1b32288bbe19` | `GDVFIX.ELF` with the mkext name `XSMW.MKE` (3 bytes differ) |
 
-The limits sit just above the idle values of block P (CPU 65.0, GPU 61.2, eDRAM 56.7, chassis 37.8 °C), so that a short load crosses at least the CPU's. Still to do: Tiger's `mkextunpack` and no-load link check, when the desk allows.
+The limits sit just above the idle values of block P (CPU 65.0, GPU 61.2, eDRAM 56.7, chassis 37.8 °C), so that a short load crosses at least the CPU's. **Tiger's checks: pass** (2026-12-06, 13:34 to 13:35, on the `gdvfix` boot of 13:15:57, no-load checks while `audio`'s claim was not quiet; files in `~/osx360-platform/sc3/`).
+- `XSMW.MKE` `325dcbe6…`: `mkextunpack` exit 0, 8 kexts.
+  - IOGraphicsFamily, XenonAudio, XenonEthernet, XenonFramebufferTest, XenonPCI, XenonPlatform and XenonSATA have their executables and plists identical to `XGDV.MKE`'s.
+  - Only XenonSMC differs: executable `e8f5e94f…`, plist `a0be9392…`, both as built.
+- `kextload -n -t -z`: exit 0, "appears to be valid".
+- `kextload -n -z -s` with IOPCIFamily at `0x1925b000` and XenonSMC at `0x1e4bd000`: exit 0, 0 undefined symbols, symbol file 27,224 bytes. The booting XenonSMC as control: exit 0, 18,804 bytes.
+- Nothing loaded: `kextstat` shows only the booting XenonSMC 0.0.5d1.
+- The first attempt at 13:34:04 failed only because Tiger's `mkextunpack -d` needs its folder to exist.
 
 ### Pass criteria for `smcwat` (written 2026-12-06 at about 12:50, before any run)
 
