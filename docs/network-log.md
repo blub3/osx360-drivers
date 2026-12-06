@@ -236,6 +236,47 @@ module (NW-8) has no open base to start from.** What could change that: the
 configuration descriptor (interfaces and endpoints) and a comparison with
 `mwifiex`'s USB protocol, at the start of any NW-8.
 
+## 2026-12-06 10:24 to 11:56: the baseline that did not run, and `nc`
+
+With the desk claimed at 10:24 (`gdvfix` boot of 09:28, nothing loaded, the
+screen saver running), `tools/host/eth-measure.sh now 64 3` failed every
+`nc` transfer: "nc up: Xbox received nothing of 67108864 bytes" (the PC's
+`nc` ran about 127 s, until the listener's 120 s limit ended it) and "nc
+down: received 0 of 67108864 bytes" (about 7 s). SSH worked in the same
+minutes: 1.23 MiB/s up, 1.17 down (4.66 / 4.64 on 2026-11-25 with two
+processors; 3.78 / 3.87 with one). The same commands moved 64 MiB at
+11.2 MiB/s on 2026-11-25 (`platform-log.md`). The session then stopped at
+the usage limit; the lead removed the claim at 11:31 after checking that
+nothing was left. **No result; not a finding about the driver yet.**
+
+Checked since, without the desk (looks only): the PC's `nc` is OpenBSD
+netcat 1.226-1ubuntu2, installed 2024-04-08 and unchanged since; `-N` and
+`-d` are as the script expects. The Xbox's is Hobbit `nc` 1.10 (Apple's
+build of 2005), with `-l -p`. The Xbox's firewall passes everything
+(`ipfw`: only rule 65535 allow). An SSH login takes 0.8 to 1.1 s, inside
+the script's fixed 2 s wait, but not by much under load. The Xbox's
+`system.log` of those minutes could not be read: the lead shut the Xbox
+down at 11:53 for the sitting; it survives on the SSD for a later look.
+
+Changed (both scripts are this thread's):
+- `nw1-test.sh` waits until the Xbox listens (`netstat`, up to about
+  30 s) instead of 2 s; counts the bytes that arrived; keeps `nc`'s
+  messages in `$D/nw1-nc.err`; and checks 1 MiB up and down over `nc`
+  first. If that check fails, P2 runs over SSH instead (the same TCP path
+  through the driver, at a lower rate; the injection counts need received
+  frames, not speed) and the log says so. P2's criteria are unchanged;
+  "over `nc`" in P2 now reads "over `nc`, or SSH if `nc` fails its check".
+- `eth-measure.sh`: the same listener wait, and on a failure the time
+  `nc` ran and what it said.
+- Tried on the PC against a local stand-in for the Xbox (a local listener
+  and shell): both ways over `nc` and the fall-back to SSH give the right
+  byte counts and checksums. Not tried against the Xbox (it is off for the
+  sitting).
+
+During the sitting block, with the claim: if `nw1-test.sh` falls back to
+SSH, one `nc -v` transfer of 1 MiB with the Xbox's side watched
+(`netstat -an`) tells the cause, before the baseline at the end.
+
 ## Next step
 
 The sitting for `nw1t` (run sheet above), when the owner is back and the

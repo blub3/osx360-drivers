@@ -30,6 +30,73 @@ clusters() { x 'netstat -m' | sed -n 's#^\([0-9]*\)/[0-9]* mbuf clusters in use#
 state() { x "echo \"\$(date '+%F %T') nw1-test: $*\" >> ~/osx360-network/nw1/test-state.log" 2>/dev/null; log "state: $*"; }
 alive() { ping -c 1 -W 1 "$XBOX_IP" >/dev/null 2>&1; }
 
+# ---- TCP transfers. nc ran at 11.2 MiB/s on 2026-11-25, but on 2026-12-06 10:25 (gdvfix, screen
+# saver) the same commands moved nothing while SSH worked; the cause is not found yet. So the
+# script waits until the Xbox listens, counts what arrived, and falls back to SSH ($VIA) when a
+# 1 MiB check over nc fails. nc's messages go to $NCERR.
+NCERR=$D/nw1-nc.err
+VIA=nc
+# True when the Xbox listens on TCP port $1 (tries for about 30 s).
+listening() {
+  local i
+  for i in $(seq 1 15); do
+    x "netstat -an -p tcp | grep -q '[.]$1 .*LISTEN'" 2>/dev/null && return 0
+    sleep 1
+  done
+  return 1
+}
+# Upload the local file $1 to the Xbox path $2. Prints "bytes-arrived seconds".
+up() {
+  local t0 t1 srv
+  x "killall nc 2>/dev/null; rm -f $2; true" >/dev/null 2>&1
+  if [ "$VIA" = nc ]; then
+    timeout 300 ssh $S xbox "nc -l -p $PUP > $2" < /dev/null &
+    srv=$!
+    if ! listening $PUP; then
+      log "nc up: the Xbox does not listen on $PUP"; kill $srv 2>/dev/null; wait $srv 2>/dev/null; echo "0 0"; return
+    fi
+    t0=$(now); timeout 300 nc -N -w 30 "$XBOX_IP" "$PUP" < "$1" 2>>"$NCERR"; t1=$(now)
+    sleep 1; x 'killall nc 2>/dev/null; true' >/dev/null 2>&1; wait $srv 2>/dev/null
+  else
+    t0=$(now); XT=300 x "cat > $2" < "$1"; t1=$(now)
+  fi
+  echo "$(x "wc -c < $2" | tr -d ' ') $(secs $t0 $t1)"
+}
+# Download the Xbox file $1 ($3 bytes) to the local file $2. Prints "bytes-arrived seconds".
+down() {
+  local t0 t1 srv
+  rm -f "$2"
+  x 'killall nc 2>/dev/null; true' >/dev/null 2>&1
+  if [ "$VIA" = nc ]; then
+    timeout 300 ssh $S xbox "nc -l -p $PDOWN < $1" < /dev/null > /dev/null &
+    srv=$!
+    if ! listening $PDOWN; then
+      log "nc down: the Xbox does not listen on $PDOWN"; kill $srv 2>/dev/null; wait $srv 2>/dev/null; echo "0 0"; return
+    fi
+    t0=$(now); timeout 300 nc -d -w 30 "$XBOX_IP" "$PDOWN" 2>>"$NCERR" | head -c "$3" > "$2"; t1=$(now)
+    sleep 1; x 'killall nc 2>/dev/null; true' >/dev/null 2>&1; wait $srv 2>/dev/null
+  else
+    t0=$(now); XT=300 x "cat $1" > "$2"; t1=$(now)
+  fi
+  echo "$(stat -c %s "$2" 2>/dev/null || echo 0) $(secs $t0 $t1)"
+}
+# Keeps nc when 1 MiB goes up and down intact over it, else switches $VIA to ssh.
+pick_via() {
+  local f=$D/nw1-1m.bin s u d
+  [ -f "$f" ] || head -c 1048576 /dev/urandom > "$f"
+  s=$(md5sum < "$f" | cut -d' ' -f1)
+  VIA=nc
+  u=$(up "$f" /tmp/osx360-network-1m.bin)
+  d=$(down /tmp/osx360-network-1m.bin "$D/nw1-1m.down" 1048576)
+  if [ "$(x 'md5 -q /tmp/osx360-network-1m.bin')" = "$s" ] && [ "$(md5sum < "$D/nw1-1m.down" | cut -d' ' -f1)" = "$s" ]; then
+    log "transport: nc (1 MiB check: up $u, down $d as bytes and seconds)"
+  else
+    VIA=ssh
+    log "transport: ssh, because nc failed the 1 MiB check (up $u, down $d as bytes and seconds; nc said: $(tail -3 "$NCERR" 2>/dev/null | tr '\n' ' '))"
+  fi
+  x 'rm -f /tmp/osx360-network-1m.bin' >/dev/null 2>&1
+}
+
 # UDP sender: host port seconds payload-bytes datagrams-per-second (0 = as fast as possible).
 flood() {
   python3 -I -c '
@@ -71,21 +138,17 @@ state "P2 start: $MIB MiB up and down with injections"
 F=$D/nw1-$MIB.bin
 [ -f "$F" ] || head -c "$BYTES" /dev/urandom > "$F"
 SUM=$(md5sum < "$F" | cut -d' ' -f1)
+pick_via
 a=$(events)
-x 'killall nc 2>/dev/null; rm -f /tmp/osx360-network-up.bin; true' >/dev/null 2>&1
-timeout 180 ssh $S xbox "nc -l -p $PUP > /tmp/osx360-network-up.bin" &
-srv=$!; sleep 2
-t0=$(now); nc -N -w 30 "$XBOX_IP" "$PUP" < "$F"; t1=$(now)
-wait $srv
+U=$(up "$F" /tmp/osx360-network-up.bin)
 UPSUM=$(x 'md5 -q /tmp/osx360-network-up.bin')
-timeout 180 ssh $S xbox "nc -l -p $PDOWN < /tmp/osx360-network-up.bin" &
-srv=$!; sleep 2
-t2=$(now); DOWNSUM=$(nc -d -w 30 "$XBOX_IP" "$PDOWN" | head -c "$BYTES" | md5sum | cut -d' ' -f1); t3=$(now)
-sleep 1; x 'killall nc 2>/dev/null; rm -f /tmp/osx360-network-up.bin; true' >/dev/null 2>&1; wait $srv 2>/dev/null
+DN=$(down /tmp/osx360-network-up.bin "$D/nw1-down.bin" "$BYTES")
+DOWNSUM=$(md5sum < "$D/nw1-down.bin" | cut -d' ' -f1)
+x 'rm -f /tmp/osx360-network-up.bin' >/dev/null 2>&1; rm -f "$D/nw1-down.bin"
 b=$(events)
 INJ_NB=$(evd "$a" "$b" TestNoBuffer); INJ_SF=$(evd "$a" "$b" TestSetFailed)
 RX_NB=$(evd "$a" "$b" RxNoBuffer); RX_SF=$(evd "$a" "$b" RxSetFailed)
-log "P2: up $(secs $t0 $t1) s md5 ${UPSUM:-none}, down $(secs $t2 $t3) s md5 ${DOWNSUM:-none}, expected $SUM"
+log "P2 over $VIA: up ${U% *} bytes in ${U#* } s md5 ${UPSUM:-none}, down ${DN% *} bytes in ${DN#* } s md5 ${DOWNSUM:-none}, expected $SUM"
 log "P2: injected no-mbuf $INJ_NB, failed-set $INJ_SF; handled RxNoBuffer +$RX_NB, RxSetFailed +$RX_SF; events: $b"
 [ "$UPSUM" = "$SUM" ] || fail "P2 upload checksum"
 [ "$DOWNSUM" = "$SUM" ] || fail "P2 download checksum"

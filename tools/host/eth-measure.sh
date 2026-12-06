@@ -18,17 +18,28 @@ PUP=5001; PDOWN=5002
 mibs() { python3 -c "import sys; print('%.2f' % ($1 / 1048576.0 / ($3 - $2)))"; }
 
 cleanup_nc() { x 'killall nc 2>/dev/null; rm -f /tmp/osx360-test-nc-up.txt; true' >/dev/null 2>&1; }
+NCERR=$D/eth-measure-nc.err
+# True when the Xbox listens on TCP port $1 (tries for about 30 s). A fixed wait of 2 s was used
+# before; on 2026-12-06 10:25 every nc transfer failed while SSH worked (cause not found yet).
+listening() {
+  local i
+  for i in $(seq 1 15); do
+    x "netstat -an -p tcp | grep -q '[.]$1 .*LISTEN'" 2>/dev/null && return 0
+    sleep 1
+  done
+  log "nc: the Xbox does not listen on $1"; return 1
+}
 
 # Linux -> Xbox, unencrypted. The Xbox counts the bytes with dd.
 nc_up() {
   cleanup_nc
   timeout 120 ssh $S xbox "nc -l -p $PUP | dd of=/dev/null bs=65536 2> /tmp/osx360-test-nc-up.txt" &
   local srv=$! t0 t1 got
-  sleep 2
-  t0=$(now); head -c "$BYTES" /dev/zero | nc -N -w 30 "$XBOX_IP" "$PUP"; t1=$(now)
+  listening $PUP
+  t0=$(now); head -c "$BYTES" /dev/zero | nc -N -w 30 "$XBOX_IP" "$PUP" 2>>"$NCERR"; t1=$(now)
   wait $srv
   got=$(x 'sed -n "s/^\([0-9]*\) bytes.*/\1/p" /tmp/osx360-test-nc-up.txt')
-  [ "$got" = "$BYTES" ] || { fail "nc up: Xbox received ${got:-nothing} of $BYTES bytes"; echo "nc_up=?"; return; }
+  [ "$got" = "$BYTES" ] || { fail "nc up: Xbox received ${got:-nothing} of $BYTES bytes (nc ran $(secs $t0 $t1) s; nc said: $(tail -2 "$NCERR" 2>/dev/null | tr '\n' ' '))"; echo "nc_up=?"; return; }
   echo "nc_up=$(mibs $BYTES $t0 $t1)"
 }
 
@@ -37,10 +48,10 @@ nc_down() {
   cleanup_nc
   timeout 120 ssh $S xbox "dd if=/dev/zero bs=65536 count=$((BYTES / 65536)) 2>/dev/null | nc -l -p $PDOWN" &
   local srv=$! t0 t1 got
-  sleep 2
-  t0=$(now); got=$(nc -d -w 30 "$XBOX_IP" "$PDOWN" | head -c "$BYTES" | wc -c); t1=$(now)
+  listening $PDOWN
+  t0=$(now); got=$(nc -d -w 30 "$XBOX_IP" "$PDOWN" 2>>"$NCERR" | head -c "$BYTES" | wc -c); t1=$(now)
   sleep 1; cleanup_nc; wait $srv 2>/dev/null
-  [ "$got" = "$BYTES" ] || { fail "nc down: received $got of $BYTES bytes"; echo "nc_down=?"; return; }
+  [ "$got" = "$BYTES" ] || { fail "nc down: received $got of $BYTES bytes (nc ran $(secs $t0 $t1) s; nc said: $(tail -2 "$NCERR" 2>/dev/null | tr '\n' ' '))"; echo "nc_down=?"; return; }
   echo "nc_down=$(mibs $BYTES $t0 $t1)"
 }
 
