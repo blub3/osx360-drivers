@@ -31,6 +31,10 @@ Owner of this folder: the `altivec` thread. Log: `LOG.md`.
 | `census/` (kext `AVCensus`, `twin.c`, `words.awk`, `harness.s`, `census_core.c`) | The census kext, loaded by hand only in a sitting, and its twin for the G5 |
 | `census/results/` | The G5 build checks and the twin's output, the reference for the census (with its MD5) |
 | `tools/g5-census.sh`, `tools/census-decode.py` | The census build on the G5 in one command, and the decoder and comparison of the kext's `ioreg` output |
+| `avtest -trap NAME`, `-trap-emu`, `-trap-nowrite`, `-list-emu` | Task AV-5, host part: chosen forms forced to trap, emulated by AV-4's emulator in the SIGILL handler |
+| `tools/g5-trap.sh`, `tools/trapcheck.py`, `emu/results/g5-trap.txt` | That test on the G5 in one command, its check (criteria T1 to T4 of the log) and the passing run |
+| `emu/emubench.c`, `emu/benchsub.s`, `tools/g5-bench.sh`, `emu/results/g5-bench.txt` | The speed of one instruction on the G5: real, emulated, and a trap round trip |
+| `emu/KERNEL-DESIGN.md` | Task AV-5: the design of the emulator in Tiger's kernel, and what the census must answer first |
 
 ## The instruction list
 
