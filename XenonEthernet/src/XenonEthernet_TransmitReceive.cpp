@@ -245,6 +245,16 @@ void XenonEthernet::handleRxInterrupt(void) {
   mbuf_t  packet;
   mbuf_t  packetReceived;
   bool    replaced;
+  bool    injectNoBuffer;
+  bool    injectSetFailed;
+
+  // Test knob: hold the receive work back now and then, so that a flood fills the ring.
+  if (_testKnobsEnabled && ((++_testRxHandlings & (kXenonEthTestStallEvery - 1)) == 0)) {
+    noteEvent(kXenonEthEventTestStall);
+    for (UInt32 i = 0; i < kXenonEthTestStallMS; i++) {
+      IODelay(1000);
+    }
+  }
 
   while (true) {
     // Process any descriptors up until the first untouched one.
@@ -260,7 +270,23 @@ void XenonEthernet::handleRxInterrupt(void) {
 
     packet = _rxPackets[_rxIndex];
     packetLength = OSSwapLittleToHostInt32(desc->packetLength) & kXenonEthernetRxLengthMask;
-    packetReceived = replaceOrCopyPacket(&packet, packetLength, &replaced);
+    // Test knobs: every 1024th frame goes down the no-mbuf path, and the first
+    // replaced frame after every 1024th + 512th down the failed-set path.
+    injectNoBuffer = false;
+    if (_testKnobsEnabled) {
+      _testRxFrames++;
+      injectNoBuffer = (_testRxFrames & (kXenonEthTestFrameEvery - 1)) == 0;
+      if ((_testRxFrames & (kXenonEthTestFrameEvery - 1)) == (kXenonEthTestFrameEvery / 2)) {
+        _testSetFailPending = true;
+      }
+    }
+
+    if (injectNoBuffer) {
+      packetReceived = NULL;
+      noteEvent(kXenonEthEventTestNoBuffer);
+    } else {
+      packetReceived = replaceOrCopyPacket(&packet, packetLength, &replaced);
+    }
     if (packetReceived == NULL) {
       // No mbuf for the frame. Drop it and give the descriptor back the buffer it
       // already has, which nobody else holds.
@@ -269,7 +295,13 @@ void XenonEthernet::handleRxInterrupt(void) {
       noteEvent(kXenonEthEventRxNoBuffer);
     }
 
-    if (setRxDescriptorPacket(desc, packet)) {
+    injectSetFailed = _testSetFailPending && replaced;
+    if (injectSetFailed) {
+      _testSetFailPending = false;
+      noteEvent(kXenonEthEventTestSetFailed);
+    }
+
+    if (!injectSetFailed && setRxDescriptorPacket(desc, packet)) {
       _rxPackets[_rxIndex] = packet;
     } else {
       // The descriptor was not changed: it still points at the buffer the frame

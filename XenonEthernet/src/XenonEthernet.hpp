@@ -56,8 +56,18 @@ enum {
   kXenonEthEventRxNoBuffer,     // No mbuf for a received frame: frame dropped, buffer kept in the ring
   kXenonEthEventRxSetFailed,    // A receive buffer could not be described: old buffer kept in the ring
   kXenonEthEventRxRestart,      // Receiver restarted after RxHalt (key XenonEthernetRxRestart)
+  kXenonEthEventTestStall,      // Test knob: receive work held back to fill the ring
+  kXenonEthEventTestNoBuffer,   // Test knob: a frame sent down the no-mbuf path
+  kXenonEthEventTestSetFailed,  // Test knob: a replaced buffer sent down the failed-set path
   kXenonEthEventCount
 };
+
+//
+// Test knobs (key XenonEthernetTestKnobs). Powers of two, so no division is needed.
+//
+#define kXenonEthTestFrameEvery     1024  // every 1024th received frame: no-mbuf path
+#define kXenonEthTestStallEvery     4096  // every 4096th receive handling: hold it back...
+#define kXenonEthTestStallMS        100   // ...for 100 ms
 
 //
 // Descriptor transmit state.
@@ -131,6 +141,12 @@ private:
 
   // Keys from the personality (Info.plist in the mkext), all off by default.
   bool                        _rxRestartEnabled;    // XenonEthernetRxRestart
+  bool                        _testKnobsEnabled;    // XenonEthernetTestKnobs
+
+  // Test knob state.
+  UInt32                      _testRxFrames;
+  UInt32                      _testRxHandlings;
+  bool                        _testSetFailPending;
 
   // Register read/writes.
   inline void writeReg8(UInt32 offset, UInt8 data) {

@@ -17,7 +17,10 @@ static const char *kXenonEthEventNames[kXenonEthEventCount] = {
   "XenonEthTxHalt",
   "XenonEthRxNoBuffer",
   "XenonEthRxSetFailed",
-  "XenonEthRxRestart"
+  "XenonEthRxRestart",
+  "XenonEthTestStall",
+  "XenonEthTestNoBuffer",
+  "XenonEthTestSetFailed"
 };
 
 //
@@ -62,6 +65,11 @@ bool XenonEthernet::start(IOService *provider) {
   _rxRestartEnabled = (getProperty("XenonEthernetRxRestart") == kOSBooleanTrue);
   if (_rxRestartEnabled) {
     XESYSLOG("Receiver restart after RxHalt is on");
+  }
+  _testKnobsEnabled = (getProperty("XenonEthernetTestKnobs") == kOSBooleanTrue);
+  if (_testKnobsEnabled) {
+    XESYSLOG("Test knobs are on: every %u frames one no-mbuf drop and one failed set; every %u receive handlings a %u ms hold",
+      kXenonEthTestFrameEvery, kXenonEthTestStallEvery, kXenonEthTestStallMS);
   }
 
   if (!super::start(provider)) {
