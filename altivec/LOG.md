@@ -425,13 +425,13 @@ and the saturation paths.
   some, their emulation needs floating point in the kernel or an exact
   software version, and the NJ mode; that is a task of its own.
 
-### Read after the run: Tiger's kernel source (2026-12-06, 10:00 to 10:14)
+### Read after the run: Tiger's kernel source (2026-12-06, 10:00 to 10:08)
 
 To make the note for the `platform` thread concrete, Tiger's kernel source
 was read on GitHub (`apple-oss-distributions/xnu`, tag `xnu-792.24.17`, the
 version `osx360-drivers/docs/gpu-panic-and-interrupts.md` names), a public
 page under the owner's "Yes to both" of 09:49. Nothing saved, nothing run.
-The note (`coordination/notes/platform.md`, entry of 10:14) has every line
+The note (`coordination/notes/platform.md`, entry of 10:08) has every line
 number; its 10:05 version is replaced, and a guess in it is withdrawn. In
 short:
 
