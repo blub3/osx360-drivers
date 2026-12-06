@@ -50,13 +50,13 @@ timer)
     p=$(rd $((0x365000 + 0x0C)))
     n=$(wc -l < /var/log/system.log)
     echo "load: $(uptime | sed "s/.*averages: //")"
-    t0=$(t); a=$(rd $((p + 0x824))); sleep 10; b=$(rd $((p + 0x824))); t1=$(t)
-    echo "idle: $(( b - a )) ticks in $(echo "$t1 - $t0" | bc) s"
+    t0=$(t); a=$(rd $((p + 0x824))); e=$(rd $((p + 0x814))); sleep 10; b=$(rd $((p + 0x824))); f=$(rd $((p + 0x814))); t1=$(t)
+    echo "idle: $(( b - a )) decrementer ticks, $(( f - e )) external interrupts in $(echo "$t1 - $t0" | bc) s"
     s="This is a long audio test sentence for the Xbox three sixty running Mac OS X Tiger, repeated to keep the engine busy."
     say "$s $s $s" &
     sleep 5
-    t0=$(t); a=$(rd $((p + 0x824))); sleep 10; b=$(rd $((p + 0x824))); t1=$(t)
-    echo "playing: $(( b - a )) ticks in $(echo "$t1 - $t0" | bc) s, say running: $(ps -axco command | grep -c "^say$")"
+    t0=$(t); a=$(rd $((p + 0x824))); e=$(rd $((p + 0x814))); sleep 10; b=$(rd $((p + 0x824))); f=$(rd $((p + 0x814))); t1=$(t)
+    echo "playing: $(( b - a )) decrementer ticks, $(( f - e )) external interrupts in $(echo "$t1 - $t0" | bc) s, say running: $(ps -axco command | grep -c "^say$")"
     wait
     echo "clip errors: $(tail -n +$((n + 1)) /var/log/system.log | grep -c "clipIfNecessary() - Error")"
     tail -n +$((n + 1)) /var/log/system.log | grep "XenonAudioDevice::logTimerDiag" | sed "s/^.*XenonAudioDevice:://"')
