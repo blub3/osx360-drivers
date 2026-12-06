@@ -26,7 +26,7 @@ check)
   log "keys: $(x 'ioreg -w0 -c XenonAudioDevice | grep -E "\"XenonAudio(KeepRunning|IdleSignal|TestKnobs|Interrupt)\"" | sed "s/^[ |]*//" | tr "\n" " "')"
   log "engine: $(engine)"
   log "volume: $(x 'ioreg -w0 -c IOAudioLevelControl | grep "\"IOAudioControlValue\"" | sed "s/^[ |]*//" | head -1')"
-  log "boot line: $(x 'grep -h "AU-1 candidates\|Test switches" /var/log/system.log | tail -2 | sed "s/^.*XenonAudioDevice:://" | tr "\n" " "')"
+  log "boot line (XAU1.MKE only): $(x 'grep -h "AU-1 candidates" /var/log/system.log | tail -1 | sed "s/^.*XenonAudioDevice:://"')"
   log "tool: $(x "md5 -q $TOOL 2>&1")"
   ;;
 timeline)

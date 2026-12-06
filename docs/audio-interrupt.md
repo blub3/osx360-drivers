@@ -124,3 +124,98 @@ Pass criteria: the regression checks (SSH, WindowServer/Finder/Dock, Ethernet ch
 | Panic log | None, before and after |
 
 Open: the start lost after silence (suspected HDMI sink muting on digital silence; checks above), and interrupt mode.
+
+## AU-1: the lost start after silence (2026-12-06, host lane)
+
+Grand plan task AU-1: "Ten `say` runs after ten seconds of silence each are heard from the first sound, on HDMI and on the rear connector." Branch `audio/au1-silence-start` (from `main`, `94e63e8`). Done while the owner was away (09:45 to about 11:45): nothing was loaded, unloaded or played on the Xbox, the stick was not changed, one processor, base state of 09:28 on `gdvfix`.
+
+### What is known, with its source
+
+| # | Fact | Source |
+| --- | --- | --- |
+| K1 | The first 0.5 to 1 s of the first sound after silence is not heard; once sound plays, everything after it is complete. The output used in rounds D to F is not written down (most likely HDMI to the TV) | Rounds D, E, F (the owner's ears, 2026-11-25), this log |
+| K2 | Between sounds the engine is stopped: `IOAudioEngineState` 0, `IOAudioEngineNumActiveUserClients` 0, two engine user clients attached; volume control at 99 (its maximum), mute 0 | `ioreg`, 2026-12-06 09:55 and 10:00, base state |
+| K3 | When the engine stops, the driver clears the channel's Run bit, so the DMA stands still between sounds. What the HDMI transmitter and the analog output send while it stands still is not known | `stopAudio` (code) |
+| K4 | The engine stops about one buffer (341 ms) plus at most one erase period (85 ms) after its last client: `decrementActiveUserClients` sets a stop position one loop ahead, `performFlush` stops the engine once the position passes it. So in AU-1's test the channel stands still for about 9.6 of the 10 s | IOAudioFamily-155.2.2 source (`IOAudioEngine.cpp`), the closest public release to Tiger's 1.5.5b2; not proven to be the same build |
+| K5 | At every engine start the driver restarts the channel: clears the buffer, rewrites the descriptors, writes control `0`, `0x2000000`, the descriptor address, `0x1C08001C`, format `0x1C`, then sets Run | `startAudio`, `setupSampleDescriptors` (code; `XenonAudioResetOnStart` since `audfix`) |
+| K6 | The running driver is the `audfix` build: XenonAudio in `XGDV.MKE` (the default profile's mkext, `cdddf867bda5b42c39323edec16f4363` on the stick and on the G5) is `1b5beed26cd550f414b1e2cb61ea1d32`, and a clean build of `94e63e8` reproduces it byte for byte | Build and `mkextunpack`, 2026-12-06 10:05 |
+| K7 | Silence is exact digital zero. `[[slnc 2000]]` renders as 2.000 s of zero samples before the first sound (first non-zero sample at 2005 ms); the pause after "Hello." is 503 ms of zeros, the comma of the test sentence 249 ms; the voice's own lead-in is 5 ms | `say -v Victoria -o` on the G5 (Leopard's synthesizer, not Tiger's), analysed sample by sample |
+| K8 | The output is quiet: at volume 99 the driver's gain is 0.0031622776 (−50 dB), so full scale comes out as ±103 LSB; the test sentences peak at ±88 to ±103 LSB. The conversion truncates toward zero, so everything quieter than about −40 dBFS in the source becomes exact zero: 18 to 28% of the samples between the first and last sound of the rendered sentences | Volume table (`createVolumeLogTable`, code), K2, the renders of K7 times the driver's gain |
+| K9 | The lost span is not a fixed time after the engine start: in round D about "The quick" (about 0.5 s), in round F "Hello." (0.59 s), the 0.50 s pause of zeros and "The quick" (more than 1.1 s); in round E it came 2 s after the start of the sound | This log and the render durations of K7 |
+| K10 | After each of the last three boots, while the health check played sentences, `system.log` has 1 or 2 lines `IOAudioStream::clipIfNecessary() - Error: attempting to clip to a position more than one buffer ahead of last clip position` (08:32:33, 08:32:36, 09:05:18, 09:30:22). It means the mixed position was more than one buffer (341 ms) ahead of the last clipped one; the family fixes the loop count and goes on, so samples are skipped. Not known whether it happens in AU-1's runs | `system.log` (look); IOAudioFamily-155.2.2 `IOAudioStream.cpp` |
+
+Two smaller findings for AU-3, not changed here: the volume control announces −39.5 to 0 dB, but the table applies −120 to −50 dB (amplitude), so the console is about 50 dB quieter than a Mac at full volume; and the muted path of `clipOutputSamples` clears from one sample before its range (the pointer is already decremented).
+
+### What is only suspected, and what would show or refute it
+
+| # | Suspicion | For | Against | Shown by | Refuted by |
+| --- | --- | --- | --- | --- | --- |
+| S1 | The HDMI sink (TV or receiver) mutes on digital silence and unmutes late (this log's suspicion) | K7, K8: the output is exact zero in every pause and in quiet speech; round E lost the start after 2 s of zeros; round F's loss runs across a 0.5 s pause of zeros (K9) | Nothing measured | The rear connector plays the whole start in the baseline; candidate B (with A) passes on HDMI | The rear connector loses the start too; A+B changes nothing on HDMI |
+| S2 | The transmitter or the sink loses the audio stream while the channel stands still (K3, K4) and needs time to lock after the restart | The channel does stand still between sounds | Round E, if the engine ran during the 2 s of zeros; K9 | Candidate A alone passes | A alone changes nothing |
+| S3 | Something in the console mutes on silence (the video/audio chip's output stage, or a converter with zero detection) | none | none | The rear connector loses the start too, and A+B fixes it there as well | The rear connector plays the whole start |
+| S4 | Timing at the start: the first samples go where the hardware does not play them | K10 (samples are skipped at times) | K9: the loss is not a fixed time after the start; F's second sentence was complete | The timeline shows the engine starting with the speech, not with `[[slnc]]`; clip errors in the runs that lost their start | The engine runs from the start of each `say`, and no clip errors in failed runs |
+
+Round E's argument against S2 and S4 rests on one premise not yet measured on the Xbox: that the engine runs during `[[slnc 2000]]`. The render (K7) shows the synthesizer produces the zeros as samples; `audio-au1.sh timeline` measures the engine state while it plays (needs the desk's claim, asked for at 10:14).
+
+### Measured by looks on 2026-12-06 (no claim, nothing loaded or played)
+
+`kextstat` (XenonAudio 0.0.5 at index 39, IOAudioFamily 1.5.5b2, AudioIPCDriver 1.0.3), `ioreg` of the engine, its controls and the device (K2), `system.log` (K10), MD5 of `XGDV.MKE` on the stick (read only), Tiger's `mkextunpack` and `kextload -n -t -z -s` in `/tmp/osx360-audio-au1` (below). `kextstat` unchanged after each. Entries in `coordination/xbox/log.md` at 10:11.
+
+Public pages read (the owner's "Yes to both", 09:49), no file saved: `https://raw.githubusercontent.com/apple-oss-distributions/IOAudioFamily/IOAudioFamily-155.2.2/` `IOAudioEngine.cpp`, `IOAudioEngine.h`, `IOAudioDevice.cpp`, `IOAudioStream.cpp`, `IOAudioTypes.h`, `IOAudioDefines.h`, and the tag list of that repository.
+
+### The two candidates (commits `919f579`, `cc6c197`)
+
+Both are off unless their key is set, so the default behaves as before: without the keys the old code paths run, the clipped samples are bit for bit the old ones (`+ 0.0f`), and the new `eraseOutputSamples` is the family's own code. With `XenonAudioTestKnobs`, `xenon-audio-set keep|idle` switches them at run time, so both are told apart in one boot.
+
+| Candidate | Key | What it does | Assumes |
+| --- | --- | --- | --- |
+| A | `XenonAudioKeepRunning` 0, 1, 2 | When the engine stops, the channel keeps running on a silent buffer; a 50 ms idle timer keeps 31 of the 32 descriptors valid (330 ms of runway). Mode 1 restarts the channel at descriptor 0 at the next start, as today (a few microseconds of stop). Mode 2 never restarts it: the engine's first time stamp is moved back to the moment the hardware was at frame 0 (state register and time base, 16-frame steps), and the erase head starts at the hardware frame | S2: the output stream must never stop. Mode 1 against mode 2 also tells whether the short restart at the start matters |
+| B | `XenonAudioIdleSignal` 0 to 256 | Adds +N and −N LSB to alternate frames (a 24 kHz square wave, above hearing) in the clipped samples, the erased frames and the idle buffer, so the output never carries exact digital zero | S1 or S3: something mutes on digital silence. N = 1 covers a sink that looks for exact zero; a larger N one that uses a level threshold. B alone covers only the time the engine runs (round E's 2 s of zeros); for AU-1's gaps it needs A |
+
+Build (G5, from clean, `~/osx360-build/audio/`): base `1b5beed26cd550f414b1e2cb61ea1d32` (= `audfix`), candidate `4d1628fcb99fb4f3ca8c77b91a27ecba`; both import the same 562 symbols, none new. Tiger's no-load link check (`kextload -n -t -z -s` with the loaded addresses of IOAudioFamily, IOPCIFamily and IOUSBFamily) passed for both: "appears to be valid", symbol file written, no undefined symbol.
+
+Test mkext `XAU1.MKE` (`847270437d932e966b2578c4434596e7`, 364,640 bytes): `XGDV.MKE` with only XenonAudio replaced (`tools/host/repack_kext.py`); its plist is the one of `XGDV.MKE` plus `XenonAudioIdleSignal` 0, `XenonAudioKeepRunning` 0, `XenonAudioTestKnobs` true (`5ce1beef46b6d94f43fe1d0ff77ee8b3`). Tiger's `mkextunpack` on the Xbox: the other seven executables and plists byte-identical to `XGDV.MKE`. Kept on the G5 in `~/osx360-build/audio/mkext/`. `xenon-audio-set` with `keep` and `idle` (`5675de9feedf6af95bf0bda6034d5b0a`, built on the G5 with the 10.4u SDK) is in `~/osx360-audio/` on the Xbox; it does nothing on the default boot (no test switches there). `XAU1.MKE` is not on the stick (the name is free there).
+
+### Listening test for the sitting (written before the run)
+
+**State.** Profile `au1`: a new XeLL entry with `XAU1.MKE` and a profile ELF that is `GDVFIX.ELF` pointed at `XAU1.MKE` (made at staging), by the boot safety protocol. One processor (never more on this profile). The boot kind (cache or one by one) is named from `desk.sh state`. The rear connector is the AV port's analog audio (the AV cable's red and white plugs); if another output is used, the record names it.
+
+**Commands** (on the PC, from `worktrees/drivers-audio`; each `runs` takes about 2.5 minutes):
+
+    tools/host/audio-au1.sh check                 # keys 0/0/Yes, the boot line, time base
+    tools/host/audio-au1.sh timeline              # no ears needed: round E's premise, clip errors
+    tools/host/audio-au1.sh runs R0-hdmi          # baseline, HDMI
+    tools/host/audio-au1.sh runs R0-rear          # baseline, rear connector (TV muted)
+    tools/host/audio-au1.sh set 2 0; tools/host/audio-au1.sh runs R1-hdmi     # A, mode 2
+    tools/host/audio-au1.sh set 2 1; tools/host/audio-au1.sh runs R2-hdmi     # A + B (1 LSB)
+    tools/host/audio-au1.sh set 2 16; tools/host/audio-au1.sh runs R3-hdmi    # A + B (16 LSB), only if R2 fails
+    tools/host/audio-au1.sh set 1 <B of the passing round>; tools/host/audio-au1.sh runs R4-hdmi   # mode 1, only if R1 or R2 passed
+    tools/host/audio-au1.sh set <A> <B> of the passing round; tools/host/audio-au1.sh runs R5-rear  # the same on the rear connector
+    tools/host/audio-au1.sh set 0 0               # back to today's behaviour
+
+Each sentence is "The quick brown fox jumps over the lazy dog, run *n*." The listener writes down, for each run number, whether "The quick" was heard from its first sound, and anything else heard (a repeated end, crackles, a hum or whine in the gaps).
+
+**Pass criteria.**
+
+- P0 (every round): no panic; SSH answers; `xbox-health.sh` passes before the first and after the last round (SSH, WindowServer, Finder and Dock, a 10 MiB Ethernet round trip with matching checksums, audio playback); `check` shows the three keys and the boot line `AU-1 candidates: keep running 0, idle signal 0 LSB, time base T ticks/s` with T between 1,000,000 and 200,000,000.
+- AU-1 passes for a setting when **10 of 10** runs are heard from "The quick" **on HDMI** and **10 of 10 on the rear connector**, with nothing else heard: no repeated end, no crackle, nothing audible in the 10 s gaps. 9 of 10 or less fails that setting.
+- The baseline R0 is expected to fail on HDMI (at least 5 of 10 runs lose the start). If it loses no start, AU-1 did not reproduce in this sitting: the rounds are still run and recorded, and nothing is called fixed.
+
+**What each outcome means.**
+
+| Outcome | Meaning | Next |
+| --- | --- | --- |
+| R0-rear 10/10 while R0-hdmi fails | The loss is in the HDMI path (S1 or S2); S3 refuted | Rounds R1 to R3 on HDMI |
+| R0-rear fails too | The console's side (S3 or S4); S1 alone refuted | R1 and R2 on the rear connector as well; read `timeline` and the clip errors |
+| R1 passes | S2: the stopped channel was the cause; A is the fix. R4 tells whether mode 1 (simpler, proven start) is enough | The passing mode becomes the next default candidate |
+| R1 fails, R2 passes | S1: exact digital silence; A and B together are the fix | R2' (`set 0 1`) shows whether B is needed only while the engine runs |
+| R2 fails, R3 passes | S1 with a level threshold; the amplitude matters | Look for the smallest N that passes |
+| R1 to R3 fail | Neither candidate's assumption holds; S4 or something unknown | `timeline` and the clip errors decide the next study; no candidate is kept |
+
+About 35 minutes in one boot, plus the restart into `au1` and the way back to `gdvfix` (the stick's default is not changed for good).
+
+### Next step
+
+1. Before the sitting, if the desk allows (asked the lead at 10:14): `tools/host/audio-au1.sh timeline` on the base state, three sentences, nobody needs to listen. It settles round E's premise (does the engine run during `[[slnc 2000]]`?) and counts clip errors.
+2. The sitting (an entry in the queue, kept by the lead): stage profile `au1` (`XAU1.MKE` from `~/osx360-build/audio/mkext/` and `GDVFIX.ELF` pointed at it) by the boot safety protocol, boot it with one processor, run the listening test above, set the switches back to 0, restore the default `gdvfix`.
+3. After it: the passing setting becomes a personality key of a test profile without test switches, tested on its own before anything goes to `main`. The AU-3 findings (volume range, muted path) wait for AU-3.
