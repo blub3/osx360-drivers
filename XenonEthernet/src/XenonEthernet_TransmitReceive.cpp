@@ -94,7 +94,8 @@ bool XenonEthernet::initTransmitReceiveBuffers(void) {
   }
   _rxDesc[kXenonEthernetRxDescCount - 1].length |= OSSwapHostToLittleInt32(kXenonEthernetDescLengthEnd);
 
-  // Set descriptor physical locations.
+  // Set descriptor physical locations, after the descriptors are in memory.
+  XenonEthernetSync();
   writeReg32(kXenonEthernetRegTxDescAddr, _txDescPhysAddr);
   writeReg32(kXenonEthernetRegRxDescAddr, _rxDescPhysAddr);
 
@@ -248,9 +249,11 @@ void XenonEthernet::handleRxInterrupt(void) {
   while (true) {
     // Process any descriptors up until the first untouched one.
     desc = &_rxDesc[_rxIndex];
-    if (desc->flags & OSSwapHostToLittleInt32(kXenonEthernetTxFlagsOwner)) {
+    if (desc->flags & OSSwapHostToLittleInt32(kXenonEthernetRxFlagsOwner)) {
       break;
     }
+    // Read the rest of the descriptor only after its owner bit.
+    XenonEthernetSync();
 
     // XEDBGLOG("Received packet %u stat 0x%X flags 0x%X length 0x%X", _rxIndex,
     //   OSSwapLittleToHostInt32(desc->status), OSSwapLittleToHostInt32(desc->flags), OSSwapLittleToHostInt32(desc->length));
@@ -283,7 +286,9 @@ void XenonEthernet::handleRxInterrupt(void) {
     if (_rxIndex == (kXenonEthernetRxDescCount - 1)) {
       desc->length |= OSSwapHostToLittleInt32(kXenonEthernetDescLengthEnd);
     }
-    desc->flags = OSSwapHostToLittleInt32(kXenonEthernetTxFlagsInterrupt | kXenonEthernetTxFlagsOwner);
+    // Address and length before the owner bit.
+    XenonEthernetEieio();
+    desc->flags = OSSwapHostToLittleInt32(kXenonEthernetRxFlagsInterrupt | kXenonEthernetRxFlagsOwner);
 
     // A dropped frame has no packet; never pass NULL to inputPacket().
     if (packetReceived != NULL) {
