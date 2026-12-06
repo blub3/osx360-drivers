@@ -318,7 +318,7 @@ XenonSMC/tools/clock-rate.sh -n 7 -i 600 OUT   # platform/sc3-smc-watch, 4a9a487
 
 **Valid only if:**
 - at least 5 looks fall in one boot (the same `boot` field) and span at least 3,000 s;
-- `ntpd` is 0 in every look;
+- `ntpd` is 0 in every look (amended at 13:47: no look shows a system peer; see the amendment below);
 - the PC is synchronized at the start and the end;
 - the largest residual of the end fit is at most 0.2 s;
 - the end and midpoint slopes agree within 300 ppm.
@@ -350,6 +350,30 @@ Otherwise the numbers are reported and nothing is decided. If a `quiet` claim ta
 - Which value is then declared is the `firmware` thread's, the lead's and the owner's call.
 
 The second way in the earlier plan (a tool that prints `mftb`) is dropped. The calendar read to the millisecond carries the same information through the declared rate.
+
+**Amendment, 13:47, before the valid run: `ntpd` runs on the Xbox.**
+
+A look at 13:41:39 on the `gdvfix` boot of 13:15:57, after the first clock run's one look reported `ntpd 1`:
+- `ntpd -c /private/etc/ntp-restrict.conf -f /var/run/ntp.drift -p /var/run/ntpd.pid`, started 13:16:37 (`TIMESYNC=-YES-`).
+- Server `time.euro.apple.com minpoll 12 maxpoll 17`, which means one poll every 4,096 s at the most.
+- `ntpq -pn`: one peer, `17.253.14.37`, stratum 1, reach 1, last poll 1,499 s before, offset 0.107 ms, no system peer.
+- No drift file.
+- So `ntpd` has polled once since its start and does not adjust the clock.
+
+Read (general `ntpd` behaviour, not read in Tiger's source): `ntpd` slews or steps the clock only once it has chosen a system peer, which takes several polls. At 4,096 s per poll, that is hours. The morning's 19 s loss in 2 h 23 min fits: the clock was not corrected then.
+
+The amended rules:
+- **Validity:** the rule "`ntpd` is 0 in every look" becomes "no look shows a system peer (tally `*` or `o`)". The tool records `ntpd`'s peer line at every look (`325d348`: tally, reach, offset, seconds since the poll) and warns if a system peer appears.
+- **A second witness, better than the SMC's:**
+  - `ntpd`'s first poll after the boot measures the Xbox's offset against a stratum 1 server, to about a millisecond.
+  - On this boot that was +0.107 ms at about 13:16:40, so the clock was within 0.1 ms of NTP time 43 s after the boot. Who set it so exactly is not read: the SMC gives whole seconds only, so something synchronized it at the start.
+  - The end fit's intercept at that poll must agree with `ntpd`'s offset within 0.1 s. Otherwise the run is reported, not decided.
+- **The SMC's witness above is withdrawn:** the clock is set early in each boot to better than the SMC's whole second, so the intercepts of +0.05 and +0.07 s say nothing about the SMC.
+
+**Evidence from this boot** (not the measurement: one look against `ntpd`'s zero point):
+- end offset −2.403 s at PC time 1796560352.4, 952 s after the poll;
+- so −2.403 s / 952 s = −2,523 ppm, ±55 ppm if the end offset is good to 0.05 s (a guess).
+- That is inside decision A's band and 300 ppm from the morning's −2,210 ppm. The valid hour decides.
 
 ## 2026-12-06: SC-3, first part: XenonSMC logs the controller's own messages and temperature limits (built, not loaded)
 
