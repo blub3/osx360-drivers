@@ -193,7 +193,9 @@ Test mkext `XAU1.MKE` (`847270437d932e966b2578c4434596e7`, 364,640 bytes): `XGDV
 
 ### Listening test for the sitting (written before the run)
 
-**State.** Profile `au1`: a new XeLL entry with `XAU1.MKE` and a profile ELF that is `GDVFIX.ELF` pointed at `XAU1.MKE` (made at staging), by the boot safety protocol. One processor (never more on this profile). The boot kind (cache or one by one) is named from `desk.sh state`. The rear connector is the AV port's analog audio (the AV cable's red and white plugs); if another output is used, the record names it.
+**State.** Profile `au1`: a new XeLL entry with `XAU1.MKE` and a profile ELF that is `GDVFIX.ELF` pointed at `XAU1.MKE`, by the boot safety protocol. Staged by the lead at 11:39: `XAU1.MKE` (`847270437d932e966b2578c4434596e7`) and `AU1.ELF` (`93647062f1d5b17afcbd941fa9484d2f`, the lead's rebuild of `GDVFIX.ELF` with the archive name `XAU1.MKE`, 3 bytes changed). One processor (never more on this profile). The boot kind (cache or one by one) is named from `desk.sh state`. The rear connector is the AV port's analog audio (the AV cable's red and white plugs); if another output is used, the record names it.
+
+**How the candidate is told from the running driver.** XenonAudio's version string is unchanged (0.0.5), so `kextstat` cannot tell them apart. The candidate's boot line can: with `XAU1.MKE` (`XenonAudioTestKnobs` in its plist) `system.log` has `AU-1 candidates: keep running 0, idle signal 0 LSB, time base T ticks/s` after the boot, and `ioreg -w0 -c XenonAudioDevice` shows the keys `XenonAudioKeepRunning`, `XenonAudioIdleSignal` and `XenonAudioTestKnobs`; the `gdvfix` driver has neither. `audio-au1.sh check` reads both.
 
 **Commands** (on the PC, from `worktrees/drivers-audio`; each `runs` takes about 2.5 minutes):
 
@@ -232,6 +234,88 @@ About 35 minutes in one boot, plus the restart into `au1` and the way back to `g
 ### Next step
 
 1. Done 10:18 to 10:20: the timeline (above). Round E's premise holds as far as 1.2 s sampling can show; the run found the sound skipping under the screen saver's load (K12).
-2. The sitting (an entry in the queue, kept by the lead): stage profile `au1` (`XAU1.MKE` from `~/osx360-build/audio/mkext/` and `GDVFIX.ELF` pointed at it) by the boot safety protocol, boot it with one processor, run the listening test above, set the switches back to 0, restore the default `gdvfix`.
-3. After it: the passing setting becomes a personality key of a test profile without test switches, tested on its own before anything goes to `main`. The AU-3 findings (volume range, muted path) wait for AU-3.
+2. The sitting of 2026-12-06 (queue entry 13, block A, the second boot of the lead's run sheet): the lead staged `XAU1.MKE` and `AU1.ELF` at 11:39, boots `au1` and sets the default back to `gdvfix` right after. When `au1` is up and the lead says so: claim with `quiet`, `check`, the listening test above with the owner, the switches back to 0, release, a note to the lead.
+3. After it: the passing setting becomes a personality key of a test profile without test switches, tested on its own before anything goes to `main`. The volume finding is AU-3 (below); the muted path waits.
 4. K12 (skips on a busy processor) is a lead for AU-5 and for the screen saver's cost on this machine (`kernel_task` 58%): not studied here.
+
+## AU-3: the volume scale (2026-12-06, host lane)
+
+Grand plan task AU-3, the volume finding of AU-1 (K8). Branch `audio/au1-silence-start`, commit `edadc20`. Nothing loaded or played for it; the stick not changed.
+
+### Where the gain comes from
+
+| # | Fact | Source |
+| --- | --- | --- |
+| V1 | The volume control is `IOAudioLevelControl::createVolumeControl(99, 0, 99, (-40 << 16) + 32768, 0, …)`: values 0 to 99, announced to Core Audio as −39.5 dB at 0 and 0 dB at 99 (16.16 fixed point; `(-40 << 16) + 32768` is −39.5, not −40) | `XenonAudioEngine.cpp`, `createAudioControls` |
+| V2 | The gain applied is `_logTable[volume]`, multiplied into every float sample in `clipOutputSamples` before the conversion to 16 bits. The table runs from 1.0E-6 at 0 to 0.0031622776 at 99: as an amplitude factor −120 dB to −50 dB. Its comment says "−60 dB … −25 dB", which is the same numbers read as power (10·log10); the samples are amplitudes, so 20·log10 applies. Entry 98 is 0.002801046 (−51.05 dB), a step of 1.05 dB where the others are about 0.71 dB | `XenonAudioEngine.cpp`, `createVolumeLogTable`; `XenonAudioEngine_Clip.cpp` |
+| V3 | So at full volume full scale comes out as ±103 LSB, −50 dBFS: 50 dB below what the control announces (0 dB). At volume 0 the output is 120 dB down, where the control announces −39.5 dB. The control's range (39.5 dB) and the table's (70 dB) do not match either | V1, V2 |
+| V4 | IOAudioFamily: `minDB` and `maxDB` are the dB values of `minValue` and `maxValue`; the family states no formula between them and does not apply the volume itself: a driver without hardware volume applies it in its own clip routine | IOAudioFamily-155.2.2 `IOAudioLevelControl.h`, `IOAudioLevelControl.cpp` |
+| V5 | Apple's two example drivers use `createVolumeControl(65535, 0, 65535, (-22 << 16) + 32768, 0, …)` (−21.5 dB to 0 dB; SamplePCI's comment says −22.5) and apply **no** software gain: their clip routines clamp the float mix to −1.0 … +1.0 and multiply by 32767 (positive) or 32768 (negative), PhantomAudio's PowerPC blitter by 2^31 with rounding and a shift by 16 (32768 per unit). The mix's range is −1.0 to 1.0 (Phantom's comment). So for the family and Core Audio a float of 1.0 is the converter's full scale, and 0 dB on the volume control means gain 1.0 | IOAudioFamily-155.2.2 `Examples/PhantomAudioDriver/` (`PhantomAudioDevice.cpp`, `PhantomAudioEngine.cpp`, `PhantomAudioClip.cpp`, `PCMBlitterLibPPC.c`, `PCMBlitterLibPPC.h`), `Examples/Templates/SamplePCIAudioDriver/` (`SamplePCIAudioDevice.cpp`, `SamplePCIAudioEngine.cpp`, `SampleAudioClip.cpp`) |
+
+**The correct full scale.** At volume 99 (0 dB announced) the gain is 1.0, so a full-scale sample of the mix becomes ±32767; in between, the gain is the dB the control announces for the value: 10^(dB(v)/20) with dB(v) = −39.5 + 39.5·v/99 (equal dB steps, the plain reading of V1 and V4; the HAL's own mapping between the ends was not read). At 0 that is 0.0106 (−39.5 dB), not 1.0E-6.
+
+**What it means for AU-1.** The renders of K7 multiplied by the driver's gain, with the clip's truncation toward zero (share of samples between the first and last sound that come out as exact zero; peak of the result):
+
+| Gain | d (D's sentence) | e (E, after `[[slnc 2000]]`) | f (F, with "Hello.") | t (health check) | Peak |
+| --- | --- | --- | --- | --- | --- |
+| old table at 99 (−50 dB) | 21.7% | 18.4% | 28.4% | 18.1% | 88 to 103 LSB, −51 to −50 dBFS |
+| −40 dB | 12.1% | 8.8% | 20.2% | 8.5% | 280 to 327 LSB |
+| −30 dB | 6.9% | 3.3% | 15.6% | 2.8% | 885 to 1036 LSB |
+| −20 dB | 4.8% | 0.9% | 13.8% | 0.9% | 2800 to 3276 LSB |
+| −10 dB | 4.2% | 0.3% | 13.3% | 0.3% | 8856 to 10361 LSB |
+| 0 dB (correct at 99) | 4.0% | 0.1% | 13.1% | 0.0% | 28007 to 32767 LSB, −1.4 to 0 dBFS |
+
+At the correct scale the zeros left are the synthesizer's own pauses (F's 0.5 s after "Hello.", the commas); at today's scale a fifth to a quarter of the speech itself is exact digital silence, and the rest peaks 50 dB below full scale. For S1 this matters: a sink that mutes on silence by a level threshold sees today's speech near or below such a threshold, so AU-1's results on the old scale may not carry over to the corrected one, and the corrected scale alone may change what is heard. AU-1's sitting runs on the old scale as planned; the AU-3 sitting repeats AU-1's baseline on the corrected scale (G5 below).
+
+Computed on the PC from the renders of K7 (`~/osx360-build/audio/render/`, copied to the session's scratch folder; the script reads the AIFF sound chunk and applies the gain and the truncation). Simplification as in K8: the HAL's rate conversion to 48 kHz is left out.
+
+Public pages read (the owner's "Yes to both", 09:49), no file saved: the IOAudioFamily-155.2.2 files named in V4 and V5, at `https://raw.githubusercontent.com/apple-oss-distributions/IOAudioFamily/IOAudioFamily-155.2.2/`, and the folder lists `https://github.com/apple-oss-distributions/IOAudioFamily/tree/IOAudioFamily-155.2.2/Examples` (with `PhantomAudioDriver`, `Templates` and `Templates/SamplePCIAudioDriver`).
+
+### The candidate (commit `edadc20`)
+
+Personality key `XenonAudioGainTop` = T, from 0 to 60: the gain becomes 10^(dB(v)/20) · 10^(−T/20), the correct curve lowered by T dB. T = 0 is the correct full scale. T = 50 gives at volume 99 exactly the old gain (the same float, 0.0031622776, so bit for bit the old samples), and at every other volume it is at most as loud as the old table at 99: T = 50 never plays louder than today's loudest. The key absent, above 60, or not a number: the old table, so the default behaves as before. The tables are two constant arrays (100 and 61 floats); no new call.
+
+With `XenonAudioTestKnobs`, `xenon-audio-set-au3 gain T` switches it at run time (255 = back to the old table). For the listener's ears and speakers the driver **refuses a step more than 10 dB louder** than the setting in force (the old table counts as 50): `gain 30` after `gain 50` is refused with `Test switches: gain top 30 refused, more than 10 dB louder than 50` in `system.log`, and the tool fails. Lower is always allowed.
+
+Built from clean on the G5 (`~/osx360-build/audio/au3/`): XenonAudio `feba53c89903fca52654ba24bdf601e1`, the same 562 imports as the base, none new; the one compiler warning (`unused variable 'control'`) is the base's. Tiger's no-load link check on the Xbox (11:50, no claim, desk free; `kextload -n -t -z -s` with the loaded addresses of IOAudioFamily, IOPCIFamily and IOUSBFamily, in `/tmp/osx360-audio-au3`): "appears to be valid", symbol files written; `kextstat` unchanged.
+
+Test mkext `XAU2.MKE` (`f251eb3f0bb7cae8d8403de076a6a8ec`, 366,048 bytes, in `~/osx360-build/audio/mkext/` with `au3.kext`): `XGDV.MKE` with only XenonAudio replaced (`tools/host/repack_kext.py`), its plist the one of `XAU1.MKE` (`5ce1beef46b6d94f43fe1d0ff77ee8b3`: AU-1 keys at 0, `XenonAudioTestKnobs`, **no** `XenonAudioGainTop`). Tiger's `mkextunpack` on the Xbox: the other seven executables and plists byte-identical to `XGDV.MKE`. The AU-1 and AU-3 keys are independent and all off, so `XAU2.MKE` also serves a later AU-1 round; it is not on the stick (not staged today). The tool with `gain` is `~/osx360-audio/xenon-audio-set-au3` (`8722230ed584aa17f5e4fe5027e7b574`), beside the unchanged `xenon-audio-set` of AU-1's sitting.
+
+How it is told from the running driver: the AU-1 boot line (as with `XAU1.MKE`), and `xenon-audio-set-au3 gain 255` (harmless: the old table) logs `Test switches: … gain top 255` with `XAU2.MKE`, while the `XAU1.MKE` driver refuses the unknown key.
+
+### Listening test for its own sitting (written before the run)
+
+**State.** Profile `au3`: `XAU2.MKE` and an ELF that is `GDVFIX.ELF` with the archive name `XAU2.MKE` (made like `AU1.ELF`), by the boot safety protocol; one processor; default back to `gdvfix` after the boot. Screen saver off and one-minute load below 0.5 before each step (K12).
+
+**For the ears and the speakers.** The first corrected sound can be up to 50 dB louder than anything played so far. Before G2: the owner turns the TV (and any amplifier on the rear connector) down to the lowest setting at which today's sound was still heard, and keeps a hand on the remote. Each step is at most 10 dB louder (the driver enforces it), one short sentence per step, and the owner says "stop" at the first step that is loud enough; the steps after it are not played. The Mac volume stays at 99 (`check`), so the steps are the only change. System alerts get the same gain while T is set.
+
+**Steps** (on the Xbox over `ssh xbox`; `gain T` = `sudo ~/osx360-audio/xenon-audio-set-au3 gain T`; `S` = `say "The quick brown fox jumps over the lazy dog."`; `audio-au1.sh` runs on the PC):
+
+| Step | Command | Expected |
+| --- | --- | --- |
+| G0 | `audio-au1.sh check`; `xenon-audio-set-au3 gain 255` | AU-1 boot line, keys 0/0/Yes, volume 99; `system.log` `gain top 255` (proves the AU-3 driver runs) |
+| G1 | `gain 30`, then `gain 0` (no sound) | both refused: tool fails, two `refused` lines in `system.log` |
+| G2 | `gain 50`; S | as loud as today (bit for bit the old samples) |
+| G3 | `gain 40`; S | louder by 10 dB |
+| G4 | `gain 30`; S | louder by 10 dB |
+| G5 | `gain 20`; S | louder by 10 dB |
+| G6 | `gain 10`; S | louder by 10 dB |
+| G7 | `gain 0`; S | correct full scale (peak −1.4 dBFS for this sentence) |
+| G8 | at the owner's T: `audio-au1.sh runs R6-hdmi` (10 runs, 10 s gaps, switches A and B at 0) | AU-1's baseline on the corrected scale |
+| G9 | `gain 255`; S | back to today's level |
+
+**Pass criteria.**
+
+- I0: P0 of AU-1 (no panic, `xbox-health.sh` before G0 and after G9, screen saver off, load below 0.5).
+- I1: G1 refuses 2 of 2, and the next sound (G2) is at today's level.
+- I2: every step played is louder than the one before it and none crackles, buzzes or distorts (the owner's ears); no clip-position error in `system.log` during G2 to G7. A step not played because the owner said "stop" counts as passed; the owner's T is recorded.
+- I3: G9 is at today's level again.
+- AU-3's candidate passes with I0 to I3. Then a test profile with `XenonAudioGainTop` = 0 (or the owner's T) as a plain key, tested on its own, before anything goes to `main`; the curve's own shape (equal dB steps) is judged by ear on the Mac's volume slider at that sitting.
+- G8 is a measurement, not a criterion: if R6 loses fewer starts than AU-1's R0-hdmi on the old scale (counts of 10), the lost start depends on the level (S1 with a threshold).
+
+About 15 minutes in one boot plus the restart. Queue entry: in the note to the lead of 2026-12-06 11:52 (`coordination/notes/lead.md`).
+
+### Next step (AU-3)
+
+1. The AU-3 sitting (its own, later; the lead orders the queue): stage `au3`, run the steps above with the owner.
+2. Today, after AU-1's block: nothing for AU-3 on the Xbox.
