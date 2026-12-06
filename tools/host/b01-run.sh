@@ -31,6 +31,7 @@
 # G5OUT=osx360-build/tools-out/b05 (b05 on): where stage takes xenos-test and xenos-gpu from (default tools-out/b01), and
 # pointer-sweep if it is there. CACHED=1 (b06): the stage also sets XenosGPUCachedReadbackWindowServer (h5's opt-in: the
 # WindowServer GLD may have a cached readback target; the GLD uses it for surface reads in "lazy" mode only).
+# KEYS="XenosGPUXeGInitFirst ..." (b17): the stage also sets these personality keys to true.
 # Every step's output goes to ../gpu-work/b01/STEP.out.
 set -u
 BUILD=${BUILD:-b01}; [[ "$BUILD" =~ ^b[0-9][0-9]$ ]] || { echo "BUILD must look like b02"; exit 2; }
@@ -58,6 +59,11 @@ stage() {
       "$tmp/XenosGPU.kext/Contents/Info.plist"
     grep -c 'XenosGPUCachedReadbackWindowServer' "$tmp/XenosGPU.kext/Contents/Info.plist" | grep -qx 1 || stop "plist key CACHED"
   fi
+  for key in ${KEYS:-}; do   # KEYS="NAME ..." (b17 on): more XenosGPU personality keys, each set to true
+    [[ "$key" =~ ^XenosGPU[A-Za-z0-9]+$ ]] || stop "key name $key"
+    perl -0pi -e "s|(<key>IOMatchCategory</key>)|<key>$key</key>\n\t\t\t<true/>\n\t\t\t\$1|" "$tmp/XenosGPU.kext/Contents/Info.plist"
+    grep -c "<key>$key</key>" "$tmp/XenosGPU.kext/Contents/Info.plist" | grep -qx 1 || stop "plist key $key"
+  done
   local extra=; [ -f "$tmp/pointer-sweep" ] && extra=pointer-sweep
   [ -f "$tmp/pointer-under" ] && extra="$extra pointer-under"
   local want; want=$(cd "$tmp" && md5sum XenosGPU.kext/Contents/MacOS/XenosGPU XenosGPU.kext/Contents/Info.plist xenos-test xenos-gpu screen-compare $extra | cut -c1-32 | tr '\n' ' ')
