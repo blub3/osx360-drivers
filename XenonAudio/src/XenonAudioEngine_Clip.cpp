@@ -48,6 +48,12 @@ do {                                     \
 #define ConvertFloatToSInt16(x)          \
   ((SInt16)((x) * kMaxSInt16ValueInFloat))
 
+// Byte-order candidate (XenonAudio_Regs.hpp): the sample as the hardware reads it, little-endian,
+// when swap is on; otherwise unchanged, as before.
+static inline SInt16 XenonAudioSample(SInt16 value, bool swap) {
+  return swap ? (SInt16) OSSwapInt16((UInt16) value) : value;
+}
+
 //
 // AU-3 candidate (XenonAudioGainTop): the gain the volume control announces to Core Audio,
 // 10^(dB/20) with dB from -39.5 at 0 to 0 at 99 in equal steps, and the attenuation 10^(-T/20) for
@@ -99,6 +105,7 @@ IOReturn XenonAudioEngine::clipOutputSamples(const void *mixBuf, void *sampleBuf
   float   adjustment;
   UInt32  idle;
   UInt32  gainTop;
+  bool    swap;
   float   idleFirst;
   float   idleSecond;
 
@@ -114,7 +121,7 @@ IOReturn XenonAudioEngine::clipOutputSamples(const void *mixBuf, void *sampleBuf
   // If we are muted, just zero out the sample buffer (or write the idle signal).
   if (_currentMute) {
     if (idle != 0) {
-      XenonAudioFillIdle(sampleBuf, firstSampleFrame, numSampleFrames, idle);
+      XenonAudioFillIdle(sampleBuf, firstSampleFrame, numSampleFrames, idle, _audioDevice->getSampleSwap());
     } else {
       // The original code cleared from one sample before the range; kept as it was.
       bzero(outSInt16BufferPtr, numSamples * sizeof (SInt16));
@@ -132,6 +139,7 @@ IOReturn XenonAudioEngine::clipOutputSamples(const void *mixBuf, void *sampleBuf
 
   // Clip/convert samples with volume adjustment: the old table unless the AU-3 candidate is on.
   gainTop = _audioDevice->getGainTop();
+  swap    = _audioDevice->getSampleSwap();
   if (gainTop <= kXenonAudioGainTopMax) {
     adjustment = kXenonAudioGainCurve[_currentVolume] * kXenonAudioGainAtten[gainTop];
   } else {
@@ -148,17 +156,17 @@ IOReturn XenonAudioEngine::clipOutputSamples(const void *mixBuf, void *sampleBuf
     ClipFloatValue(tempFloat3);
     ClipFloatValue(tempFloat4);
 
-    *(++outSInt16BufferPtr) = ConvertFloatToSInt16(tempFloat1);
-    *(++outSInt16BufferPtr) = ConvertFloatToSInt16(tempFloat2);
-    *(++outSInt16BufferPtr) = ConvertFloatToSInt16(tempFloat3);
-    *(++outSInt16BufferPtr) = ConvertFloatToSInt16(tempFloat4);
+    *(++outSInt16BufferPtr) = XenonAudioSample(ConvertFloatToSInt16(tempFloat1), swap);
+    *(++outSInt16BufferPtr) = XenonAudioSample(ConvertFloatToSInt16(tempFloat2), swap);
+    *(++outSInt16BufferPtr) = XenonAudioSample(ConvertFloatToSInt16(tempFloat3), swap);
+    *(++outSInt16BufferPtr) = XenonAudioSample(ConvertFloatToSInt16(tempFloat4), swap);
   }
 
   // Clip/convert any remaining samples (one stereo frame, with the first frame's parity).
   for (UInt32 i = 0; i < (numSamples % 4); i++) {
     float tempFloat = *(++inFloatBufferPtr) * adjustment + idleFirst;
     ClipFloatValue(tempFloat);
-    *(++outSInt16BufferPtr) = ConvertFloatToSInt16(tempFloat);
+    *(++outSInt16BufferPtr) = XenonAudioSample(ConvertFloatToSInt16(tempFloat), swap);
   }
 
   return kIOReturnSuccess;
@@ -182,7 +190,7 @@ IOReturn XenonAudioEngine::eraseOutputSamples(const void *mixBuf, void *sampleBu
     idle = ((streamFormat->fNumChannels == kXenonAudioNumChannels) && (streamFormat->fBitWidth == kXenonAudioBitWidth))
       ? _audioDevice->getIdleSignal() : 0;
     if (idle != 0) {
-      XenonAudioFillIdle(sampleBuf, firstSampleFrame, numSampleFrames, idle);
+      XenonAudioFillIdle(sampleBuf, firstSampleFrame, numSampleFrames, idle, _audioDevice->getSampleSwap());
     } else {
       int csize = streamFormat->fNumChannels * streamFormat->fBitWidth / 8;
       bzero((UInt8 *) sampleBuf + (firstSampleFrame * csize), numSampleFrames * csize);

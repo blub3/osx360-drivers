@@ -6,7 +6,10 @@
 //
 
 #ifndef XenonAudioRegs_hpp
+
 #define XenonAudioRegs_hpp
+
+#include <libkern/OSByteOrder.h>
 
 // 16-bit PCM in stereo.
 #define kXenonAudioNumChannels        2
@@ -77,14 +80,27 @@
 #define kXenonAudioGainStepMax              10
 
 //
+// Byte-order candidate (docs/audio-interrupt.md, "2026-12-06 17:58"), off unless its key is set.
+// The hardware reads the samples little-endian (the stream is declared so in XenonAudioEngine.cpp,
+// and the descriptors are written so), but clipOutputSamples stores them in the processor's
+// big-endian order: a sample of +-127 LSB or less then plays 256 times larger (+48.2 dB, which the
+// old table's -50 dB hides), a larger one wraps around. XenonAudioSampleSwap: 0 (absent) = as
+// before; 1 = store the samples (and the idle signal) little-endian. With it the old table plays at
+// its true level, 48 dB quieter than before, so it is meant with XenonAudioGainTop. The test switch
+// changes it only while the level is at most the old table's (gain top 50 to 60, or the old table),
+// and refuses a gain top below 50 while it is 0 (that would play the wrapped samples loudly).
+#define kXenonAudioSampleSwapMax            1
+
+//
 // Fills frames of the 16-bit stereo sample buffer with the idle signal (zero when idle is 0).
 // Frame parity decides the sign, so the pattern is continuous across calls and buffer wraps.
-// Native stores, as clipOutputSamples writes the samples the hardware plays.
+// Native stores, as clipOutputSamples writes the samples the hardware plays; with swap, little-endian
+// (the byte-order candidate above).
 //
-static inline void XenonAudioFillIdle(void *sampleBuf, UInt32 firstFrame, UInt32 numFrames, UInt32 idle) {
+static inline void XenonAudioFillIdle(void *sampleBuf, UInt32 firstFrame, UInt32 numFrames, UInt32 idle, bool swap) {
   volatile UInt32 *word = ((volatile UInt32 *) sampleBuf) + firstFrame;
-  UInt16          plus  = (UInt16) idle;
-  UInt16          minus = (UInt16) (0 - idle);
+  UInt16          plus  = swap ? OSSwapInt16((UInt16) idle) : (UInt16) idle;
+  UInt16          minus = swap ? OSSwapInt16((UInt16) (0 - idle)) : (UInt16) (0 - idle);
   UInt32          even  = ((UInt32) plus << 16) | plus;
   UInt32          odd   = ((UInt32) minus << 16) | minus;
 

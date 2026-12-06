@@ -130,6 +130,12 @@ bool XenonAudioDevice::initHardware(IOService *provider) {
     XESYSLOG("AU-3 candidate: volume table with full volume at -%u dB", _gainTop);
   }
 
+  // Byte-order candidate: the samples in the processor's order (as before) unless the key is 1.
+  _sampleSwap = readKeyNumber("XenonAudioSampleSwap", kXenonAudioSampleSwapMax);
+  if (_sampleSwap != 0) {
+    XESYSLOG("Byte-order candidate: samples stored little-endian");
+  }
+
   // Create audio engines for outputs.
   _audioOutputEngine = createAudioEngine(_sampleBuffer, kXenonSampleBufferLength, "Xbox 360 A/V");
   if (_audioOutputEngine == NULL) {
@@ -191,7 +197,7 @@ IOReturn XenonAudioDevice::startAudio(XenonAudioEngine *audioEngine) {
     setupSampleDescriptors();
     if (_idleSignal != 0) {
       // AU-1 candidate B: start from the idle signal instead of digital silence.
-      XenonAudioFillIdle(_sampleBuffer, 0, kXenonSampleBufferLength / kXenonAudioBytesPerFrame, _idleSignal);
+      XenonAudioFillIdle(_sampleBuffer, 0, kXenonSampleBufferLength / kXenonAudioBytesPerFrame, _idleSignal, _sampleSwap != 0);
     }
     _lastReadPtr = 0;
   }
@@ -282,9 +288,10 @@ void XenonAudioDevice::handleTimer(IOTimerEventSource *sender) {
       _idleRunning = false;
       return;
     }
-    if (_idleFilled != _idleSignal) {
-      _idleFilled = _idleSignal;
-      XenonAudioFillIdle(_sampleBuffer, 0, kXenonSampleBufferLength / kXenonAudioBytesPerFrame, _idleFilled);
+    if ((_idleFilled != _idleSignal) || (_idleFilledSwap != _sampleSwap)) {
+      _idleFilled     = _idleSignal;
+      _idleFilledSwap = _sampleSwap;
+      XenonAudioFillIdle(_sampleBuffer, 0, kXenonSampleBufferLength / kXenonAudioBytesPerFrame, _idleFilled, _idleFilledSwap != 0);
     }
     keepIdleSupplied();
     _timerEventSource->setTimeoutUS(kXenonAudioIdleUpdateUS);
@@ -373,8 +380,9 @@ void XenonAudioDevice::measureTimeBase(void) {
 // so nothing in the buffer is still to be played.
 //
 void XenonAudioDevice::startIdle(void) {
-  _idleFilled = _idleSignal;
-  XenonAudioFillIdle(_sampleBuffer, 0, kXenonSampleBufferLength / kXenonAudioBytesPerFrame, _idleFilled);
+  _idleFilled     = _idleSignal;
+  _idleFilledSwap = _sampleSwap;
+  XenonAudioFillIdle(_sampleBuffer, 0, kXenonSampleBufferLength / kXenonAudioBytesPerFrame, _idleFilled, _idleFilledSwap != 0);
   keepIdleSupplied();
   _idleRunning = true;
   _timerEventSource->enable();
@@ -523,7 +531,9 @@ void XenonAudioDevice::updatePosition(bool keepAllValid) {
 //   XenonAudioKeepRunning  AU-1 candidate A, 0 to 2 (XenonAudio_Regs.hpp)
 //   XenonAudioIdleSignal   AU-1 candidate B, 0 to 256 LSB (XenonAudio_Regs.hpp)
 //   XenonAudioGainTop      AU-3 candidate, 0 to 60 dB below full scale, 255 = old table; at most
-//                          10 dB louder per step (XenonAudio_Regs.hpp)
+//                          10 dB louder per step, below 50 only with the sample swap on
+//   XenonAudioSampleSwap   byte-order candidate, 0 or 1; only while the gain top is 50 or more (or
+//                          the old table) (XenonAudio_Regs.hpp)
 // Overrides IORegistryEntry::setProperties().
 //
 IOReturn XenonAudioDevice::setProperties(OSObject *properties) {
@@ -581,8 +591,26 @@ IOReturn XenonAudioDevice::setProperties(OSObject *properties) {
     _idleSignal = number->unsigned32BitValue();
     changed = true;
   }
+  // Byte-order candidate, before the gain, checked against the gain in force. Either way it changes
+  // the level by 48 dB (and 0 at a gain top below 50 plays wrapped samples), so only while the
+  // level is at most the old table's.
+  number = OSDynamicCast(OSNumber, dict->getObject("XenonAudioSampleSwap"));
+  if (number != NULL) {
+    UInt32 swap    = number->unsigned32BitValue();
+    UInt32 current = (_gainTop > kXenonAudioGainTopMax) ? kXenonAudioGainTopOldEquivalent : _gainTop;
+    if (swap > kXenonAudioSampleSwapMax) {
+      return kIOReturnBadArgument;
+    }
+    if (current < kXenonAudioGainTopOldEquivalent) {
+      XESYSLOG("Test switches: sample swap %u refused at gain top %u (below %u)", swap, current, kXenonAudioGainTopOldEquivalent);
+      return kIOReturnBadArgument;
+    }
+    _sampleSwap = swap;
+    changed = true;
+  }
   // AU-3 candidate. 0 to 60: the corrected table lowered by that many dB; 255: the old table.
-  // For the listener's ears and speakers, at most 10 dB louder than the setting in force.
+  // For the listener's ears and speakers, at most 10 dB louder than the setting in force, and below
+  // 50 only with the sample swap on (without it those samples wrap around: loud and broken).
   number = OSDynamicCast(OSNumber, dict->getObject("XenonAudioGainTop"));
   if (number != NULL) {
     UInt32 top     = number->unsigned32BitValue();
@@ -594,6 +622,10 @@ IOReturn XenonAudioDevice::setProperties(OSObject *properties) {
       XESYSLOG("Test switches: gain top %u refused, more than %u dB louder than %u", top, kXenonAudioGainStepMax, current);
       return kIOReturnBadArgument;
     }
+    if ((top != kXenonAudioGainTopOff) && (top < kXenonAudioGainTopOldEquivalent) && (_sampleSwap == 0)) {
+      XESYSLOG("Test switches: gain top %u refused without the sample swap", top);
+      return kIOReturnBadArgument;
+    }
     _gainTop = top;
     changed = true;
   }
@@ -601,9 +633,9 @@ IOReturn XenonAudioDevice::setProperties(OSObject *properties) {
     return kIOReturnUnsupported;
   }
 
-  XESYSLOG("Test switches: ack %02X, position fix %u, reset on start %u, interrupt mode %u (now %s), keep running %u, idle signal %u, aligned starts %u, gain top %u",
+  XESYSLOG("Test switches: ack %02X, position fix %u, reset on start %u, interrupt mode %u (now %s), keep running %u, idle signal %u, aligned starts %u, gain top %u, sample swap %u",
            _ackMask, _positionFix, _resetOnStart, _wantInterrupt, _intEnabled ? "interrupt" : "timer", _keepRunning,
-           _idleSignal, _alignCount, _gainTop);
+           _idleSignal, _alignCount, _gainTop, _sampleSwap);
   return kIOReturnSuccess;
 }
 

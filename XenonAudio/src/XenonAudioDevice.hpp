@@ -56,6 +56,11 @@ public:
     return _gainTop;
   }
 
+  // Byte-order candidate: true = store the samples little-endian, as the hardware reads them.
+  inline bool getSampleSwap(void) {
+    return _sampleSwap != 0;
+  }
+
 private:
   IOPCIDevice                   *_pciParent;
   IOMemoryMap                   *_mmioMap;
@@ -92,6 +97,11 @@ private:
 
   // AU-3 candidate (XenonAudioGainTop personality key, absent by default; XenonAudio_Regs.hpp).
   volatile UInt32               _gainTop;
+
+  // Byte-order candidate (XenonAudioSampleSwap personality key, 0 by default; XenonAudio_Regs.hpp).
+  // _idleFilledSwap: the byte order the idle buffer was last filled in.
+  volatile UInt32               _sampleSwap;
+  UInt32                        _idleFilledSwap;
 
   // Descriptor and sample buffers.
   UInt32                      *_descBuffer;
