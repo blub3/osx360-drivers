@@ -44,6 +44,11 @@ After that, the platform track has nothing left in the host lane that is worth d
   - Five of the six rules pass. The first fails: 5 looks over 3,000 s were needed. Look 1 fell under a quiet claim, and the boot ended before 17:32 for `rfsh1`.
   - So it decides nothing. The two boots agree within 10 ppm, and both lie in decision A's band.
   - **Next:** the lead decides whether A stands on the two boots or the hour is repeated, as the rule says, on a boot that runs an hour without a restart. Either way the value goes to `firmware`.
+- **The third run, valid: decision A** (18:22:33 to 19:22:51, on the lead's 18:22, on the `au5` boot of 17:56:14, under the amendment of 18:22):
+  - 7 looks over 3,617 s; end fit **−2,513.3 ppm**, largest residual 0.005 s, standard error 1.3 ppm; **49,874,334 Hz**. All six rules pass.
+  - `ntpd`'s own two polls, without SSH, give −2,512.1 ppm.
+  - The value goes to `firmware`: `XBOX360_TIMEBASE_FREQ` 49875000. That is their change and their console test. Afterwards the same run should give about −13 ppm (the rule: |slope| ≤ 100 ppm).
+  - The record is in the SC-4 entry below, "The third run's record".
 
 **Desktop slowness (2026-12-06, 13:30; cut down at 16:55):** the plan is in the entry "Where the time goes on the default desktop" below. The cut-down version is in the entry "The screen copy with interrupts off" (lead 16:44). That entry also covers why the copy runs under `gdvfix` but not under `smp6c`, and the six-processor panic path.
 - The G5 half of W1 is done.
@@ -635,6 +640,72 @@ So the profile does not matter for the rate: read for 1 and 3, guessed for 2.
 - **Midpoint fit scatter:** smaller. The round trip (the SSH login) was lengthened by the windows: 1.28 to 2.29 s in run 2, residual 0.280 s. Without them, I expect round trips within about 0.3 s of each other, and a midpoint residual under 0.15 s.
 
 The run: `clock-rate.sh -n 7 -i 600` (`325d348`), started 18:22:33, output `sc4-au5-1756.txt` in my scratchpad.
+
+**The third run's record** (18:22:33 to 19:22:51; output MD5 `f9ae614a…`):
+- Looks only. No look was skipped: the `stats` thread's claim of 18:52 to 19:14 was not quiet.
+- The owner waited for the hour's end before the shutdown (desk note of 18:47: "Wait until 19:25").
+
+| Look | PC time (end) | Round trip | End offset | Residual (end fit) | `ntpd` peer line |
+| --- | --- | --- | --- | --- | --- |
+| 1 | 18:22:34 | 1.007 s | −3.910 s | +1.5 ms | no tally, reach 1, +2.965 ms, 1,548 s ago |
+| 2 | 18:32:35 | 1.306 s | −5.422 s | +0.8 ms | the same poll |
+| 3 | 18:42:39 | 3.542 s | −6.937 s | +2.7 ms | the same poll |
+| 4 | 18:52:44 | 4.877 s | −8.465 s | −5.1 ms | the same poll |
+| 5 | 19:02:45 | 1.046 s | −9.976 s | −5.4 ms | the same poll |
+| 6 | 19:12:47 | 1.867 s | −11.481 s | +2.3 ms | no tally, **reach 3**, **+10,326.4 ms**, 454 s ago |
+| 7 | 19:22:51 | 3.951 s | −12.998 s | +3.2 ms | the same second poll, 1,057 s ago |
+
+The fits:
+- **End fit:** −2,513.3 ppm over 3,617 s.
+  - Largest residual 0.005 s; residual standard deviation 4.0 ms.
+  - Standard error of the slope 1.3 ppm (Σ(t − t̄)² = 1.017 × 10⁷ s²).
+- **Midpoint fit:** −2,292.8 ppm, largest residual 1.174 s.
+- **In Hz:** 50,000,000 × (1 − 0.0025133) = **49,874,334 Hz ± about 65 Hz**. That is 13 ppm below libxenon's 49,875,000.
+- **`ntpd`'s first poll** came 28.6 s after the boot, +2.965 ms. The end fit gives −0.011 s there, 8 ms from `ntpd`'s value.
+- From that zero point, the seven looks give −2,514.3 to −2,517.6 ppm.
+- **`ntpd`'s second poll** (about 18:51:52 on the PC) measured the Xbox **10.326 s behind** the stratum 1 server. The end fit gives −10.339 s there.
+- **`ntpd` alone,** from its two polls with no SSH involved: (−10.326 + 0.003) s / 4,109 s = **−2,512.1 ppm**.
+- Reach 3 and still no tally: `ntpd` chose no system peer and corrected nothing. A step at its second poll would show as a jump between looks 5 and 6. The residuals show none.
+
+The rules (the amendment of 18:22 and the six written before the first run):
+
+| Rule | Result |
+| --- | --- |
+| A boot whose firmware declares 50,000,000 Hz and whose drivers write neither the time base nor the calendar | Pass (the amendment above) |
+| At least 5 looks in one boot over at least 3,000 s | Pass: 7 over 3,617 s |
+| No system peer in any look | Pass |
+| The PC synchronized at the start and the end | Pass |
+| The end fit's largest residual at most 0.2 s | Pass: 0.005 s |
+| The end and midpoint fits within 300 ppm | Pass: 220 ppm apart |
+| The end fit at `ntpd`'s first poll within 0.1 s of `ntpd`'s offset | Pass: 8 ms apart |
+
+**Valid. Decision A:** the end slope −2,513.3 ppm lies in −2,500 ± 200 ppm.
+- **The time base runs at 49,874,334 Hz,** inside 49,875,000 ± 10,000.
+- **The finding goes to `firmware`:** `XBOX360_TIMEBASE_FREQ` 49875000, their change and their console test.
+- **After the change:** the same run should give |slope| ≤ 100 ppm; expected about −13 ppm, 1.1 s a day, which `ntpd` takes over once it has a system peer.
+- **Declaring the measured 49,874,334 instead** is a choice for `firmware`, the lead and the owner. It would be this console's value, not the design's.
+
+**The expectations of 18:22 against the result:**
+- **Rate, −2,513 ± 10 ppm:** met, −2,513.3 ppm.
+- **End fit scatter, about 1 to 2 ms:** not met as written. The residuals are up to 5.4 ms, standard deviation 4.0 ms. That is still 40 times inside the rule, and it does not follow the round trip (look 5: 1.046 s, −5.4 ms; look 4: 4.877 s, −5.1 ms). The cause is not known.
+- **Midpoint fit scatter, round trips within 0.3 s and a residual under 0.15 s:** failed. The round trips ran from 1.007 to 4.877 s, with a residual of 1.174 s.
+  - Guessed cause: load, not the screen copy.
+  - The `stats` thread saw at 18:53 to 18:54: ScreenSaverEngine at 53 to 57% CPU, `kernel_task` at 31 to 34%, the machine 98 to 99% busy, load about 2. XenonStats also ran from 18:52 to 19:14.
+  - The slow looks are 3, 4 and 7 (18:42, 18:52, 19:22).
+
+**The three runs side by side:**
+
+| Run | Boot | Time with interrupts off | Looks, span | End fit | From `ntpd`'s zero point | Largest end residual |
+| --- | --- | --- | --- | --- | --- | --- |
+| 1 | `gdvfix` 13:15:57, 1080p | about 59%, windows about 0.7 s | 2, 602 s | −2,509 ppm | −2,518 ppm | (2 points) |
+| 2 | `gdvfix` 16:37:32, 720p | about 40%, windows about 0.29 s | 4, 1,806 s | −2,512.9 ppm | −2,514.7 ppm | 0.001 s |
+| 3 | `au5` 17:56:14, 1080p | the copy in bands, longest burst 8.3 ms | 7, 3,617 s | −2,513.3 ppm | −2,514.3 to −2,517.6 ppm | 0.005 s |
+
+- **The rate:** the same within 4 ppm across 59%, 40% and no long windows. Measured: the screen copy does not change the clock's rate, as the source says.
+- **The scatter:** not smaller without the windows.
+  - The end offset never depended on them: the reading cannot fall inside a window.
+  - The round trip depends on the load, which was higher in run 3.
+- **The morning's −2,210 ppm** (the lead's −19 s over 8,583 s) is 300 ppm off. It was read in whole seconds, and its start was not measured to a second. Guessed: the readings, not the clock.
 
 ## 2026-12-06: SC-3, first part: XenonSMC logs the controller's own messages and temperature limits (built, not loaded)
 
