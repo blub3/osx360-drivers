@@ -29,6 +29,8 @@
 #include <ucontext.h>
 #include <sys/types.h>
 #include <sys/sysctl.h>
+#include <sys/mman.h>
+#include "av_emu.h"
 
 #define AV_FORMAT 1
 
@@ -408,9 +410,75 @@ static volatile sig_atomic_t in_test;
 static volatile int t_sig, t_code;
 static volatile unsigned int t_pc;
 
+/*
+ * Task AV-5, host part (LOG.md, 2026-12-06): forms made to trap, and AV-4's
+ * emulator on the trap. A chosen form runs from a copy of its stub in a page
+ * of its own (tpage) whose word has primary opcode 1 in place of 4 or 31; all
+ * other bits stay. (Not opcode 0: on the 970, opcode 0 with extended opcode
+ * 256 is attn, and 4 -> 0 would turn vaddubs into it. Whether attn is
+ * enabled on this G5 is not known, so it is not tried.) The SIGILL handler
+ * takes a trap only at such a word in tpage: it puts the primary opcode back
+ * from the table (the word's other 26 bits come from the trapping word), runs
+ * av_emu on the vector state of the signal context (32 registers and VSCR),
+ * writes them back, steps SRR0 over the word and returns; the kernel's
+ * sigreturn loads the state. Every other signal goes on as before.
+ */
+#define TPAGE_BYTES 8192
+#define TRAP_OPCD 1u
+static unsigned int *tpage;
+static char *trapl[64];
+static int ntrap, trap_emu_all, trap_nowrite;
+static volatile unsigned int n_emulated, n_notvalid, n_refused;
+
+static unsigned int force_word(unsigned int w)
+{
+    return (w & 0x03FFFFFFu) | (TRAP_OPCD << 26);
+}
+
+/* 1 if the signal was an emulated trap and the thread goes on after the word. */
+static int emulate_trap(ucontext_t *uc)
+{
+    unsigned int pc, w, r, k, fi;
+    struct av_vstate st;
+
+    if (tpage == NULL || uc == NULL)
+        return 0;
+    pc = (unsigned int)uc->uc_mcontext->ss.srr0;
+    if (pc < (unsigned int)tpage || pc >= (unsigned int)tpage + TPAGE_BYTES || (pc & 7) != 0)
+        return 0;
+    fi = (pc - (unsigned int)tpage) / 8;
+    w = *(unsigned int *)pc;
+    if ((w >> 26) != TRAP_OPCD || fi >= (unsigned int)NFORMS || tpage[2 * fi] != w)
+        return 0;
+    w = (w & 0x03FFFFFFu) | (av_stubs[2 * fi] & 0xFC000000u);
+    if (uc->uc_mcontext->vs.save_vrvalid != 0xFFFFFFFFu) {
+        n_notvalid++;   /* a register is not in the context: do not guess */
+        return 0;
+    }
+    for (r = 0; r < 32; r++)
+        for (k = 0; k < 4; k++)
+            st.vr[r][k] = uc->uc_mcontext->vs.save_vr[r][k];
+    st.vscr = uc->uc_mcontext->vs.save_vscr[3];
+    if (av_emu(w, &st) != AV_EMU_DONE) {
+        n_refused++;
+        return 0;
+    }
+    if (!trap_nowrite) {
+        for (r = 0; r < 32; r++)
+            for (k = 0; k < 4; k++)
+                uc->uc_mcontext->vs.save_vr[r][k] = st.vr[r][k];
+        uc->uc_mcontext->vs.save_vscr[3] = st.vscr;
+    }
+    uc->uc_mcontext->ss.srr0 = pc + 4;
+    n_emulated++;
+    return 1;
+}
+
 static void on_signal(int sig, siginfo_t *si, void *uv)
 {
     ucontext_t *uc = (ucontext_t *)uv;
+    if (sig == SIGILL && emulate_trap(uc))
+        return;
     if (!in_test) {
         static const char msg[] = "avtest: signal outside a test, stopping\n";
         if (sig == SIGALRM)
@@ -484,6 +552,8 @@ static const unsigned int *stub_of(int fi)
 {
     if (fi == swap_from)
         fi = swap_to;
+    if (tpage != NULL && tpage[2 * fi] != 0)
+        return tpage + 2 * fi;
     return av_stubs + 2 * fi;
 }
 
@@ -1015,6 +1085,53 @@ static int name_in(const struct form *f, char **list, int n)
     return 0;
 }
 
+/* 1 if av_emu takes the form's word (only primary opcodes 4 and 31 are forced). */
+static int emu_takes(int fi)
+{
+    unsigned int op = forms[fi].word >> 26;
+    return (op == 4 || op == 31) && av_emu_name(forms[fi].word) != 0;
+}
+
+static void list_emu(void)
+{
+    const char *last = "";
+    int i;
+    for (i = 0; i < NFORMS; i++)
+        if (emu_takes(i) && strcmp(last, forms[i].name) != 0) {
+            last = forms[i].name;
+            printf("%s\n", last);
+        }
+}
+
+/* Copies the stubs of the chosen forms into tpage with the forced word. */
+static void trap_setup(void)
+{
+    int i, n = 0;
+    if ((int)sizeof(unsigned int) * 2 * NFORMS > TPAGE_BYTES) {
+        fprintf(stderr, "avtest: %d stubs do not fit in the trap page\n", NFORMS);
+        exit(2);
+    }
+    tpage = mmap(0, TPAGE_BYTES, PROT_READ | PROT_WRITE | PROT_EXEC, MAP_ANON | MAP_PRIVATE, -1, 0);
+    if (tpage == (unsigned int *)MAP_FAILED) {
+        perror("avtest: mmap");
+        exit(2);
+    }
+    for (i = 0; i < NFORMS; i++) {
+        unsigned int *p = tpage + 2 * i;
+        if (!(trap_emu_all || name_in(&forms[i], trapl, ntrap)) || !emu_takes(i))
+            continue;
+        p[0] = force_word(av_stubs[2 * i]);
+        p[1] = 0x4E800020u;     /* blr */
+        __asm__ volatile("dcbst 0,%0\n\tsync\n\ticbi 0,%0\n\tsync\n\tisync" : : "r"(p) : "memory");
+        n++;
+    }
+    if (n == 0) {
+        fprintf(stderr, "avtest: no form to trap (see -list-emu)\n");
+        exit(2);
+    }
+    fprintf(stderr, "avtest: %d stubs forced to trap\n", n);
+}
+
 static int find_form(const char *name)
 {
     int i;
@@ -1035,6 +1152,11 @@ static void usage(void)
         "  -skip NAME  leave this instruction out (may be given several times)\n"
         "  -swap NAME OTHER  self-test: run NAME's tests with OTHER's stub\n"
         "  -list       print every stub and its instruction word, run nothing\n"
+        "  -trap NAME  AV-5 test: NAME's stubs run with an illegal opcode and the\n"
+        "              SIGILL handler emulates them with av_emu (may be given several times)\n"
+        "  -trap-emu   the same for every form av_emu takes\n"
+        "  -trap-nowrite  self-test: the handler steps over the word but writes nothing back\n"
+        "  -list-emu   print the names of the forms av_emu takes, run nothing\n"
         "The results go to standard output.\n");
     exit(2);
 }
@@ -1060,9 +1182,22 @@ int main(int argc, char **argv)
             swap_from = find_form(argv[i + 1]);
             swap_to = find_form(argv[i + 2]);
             i += 2;
+        } else if (strcmp(argv[i], "-trap") == 0 && i + 1 < argc && ntrap < 64)
+            trapl[ntrap++] = argv[++i];
+        else if (strcmp(argv[i], "-trap-emu") == 0)
+            trap_emu_all = 1;
+        else if (strcmp(argv[i], "-trap-nowrite") == 0)
+            trap_nowrite = 1;
+        else if (strcmp(argv[i], "-list-emu") == 0) {
+            list_emu();
+            return 0;
         } else
             usage();
     }
+    if (trap_nowrite && !(ntrap || trap_emu_all))
+        usage();
+    if (ntrap || trap_emu_all)
+        trap_setup();
     if (do_list) {
         for (i = 0; i < NFORMS; i++) {
             printf("%d %s", i, forms[i].name);
@@ -1112,5 +1247,8 @@ int main(int argc, char **argv)
     alarm(0);
     printf("end lines=%d traps=%d\n", n_lines + 1, n_traps);
     fflush(stdout);
+    if (tpage != NULL)
+        fprintf(stderr, "avtest: emulated %u traps (context without all registers %u, refused %u)\n",
+                n_emulated, n_notvalid, n_refused);
     return 0;
 }

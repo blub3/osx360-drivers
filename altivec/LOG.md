@@ -558,6 +558,58 @@ If it panics: the owner power-cycles; nothing loads the kext at boot (it is
 only in `~/osx360-altivec/`). Record what was seen; no second try in the same
 sitting.
 
+## 2026-12-06: AV-5, host part: the emulator on a trap, in user mode on the G5
+
+Task 4 of `docs/threads/altivec.md` (the lead, 12:23). Branch
+`altivec/av5-host`, cut from `altivec/census` (65eeee3). Nothing on the Xbox.
+
+### The harness (written 12:10 to 12:29)
+
+`src/avtest.c` (AV-1's program) has four new options; without them it runs
+as before.
+- `-trap NAME` (may be given several times), `-trap-emu` (every form AV-4's
+  emulator takes): the chosen forms run from a copy of their stub in a page of
+  their own (`mmap`, 8 KB). In the copy the word's primary opcode 4 or 31 is
+  replaced by 1, the other 26 bits stay; the copy is flushed to the
+  instruction cache (`dcbst`, `sync`, `icbi`, `isync`). Opcode 0 is not used:
+  on the 970, opcode 0 with extended opcode 256 is `attn`, and 4 -> 0 would
+  turn `vaddubs` into that word. Whether `attn` is enabled on this G5 is not
+  known.
+- The SIGILL handler acts only on such a word in that page. It takes the
+  primary opcode back from the table and the other 26 bits from the trapping
+  word, copies the 32 vector registers and VSCR out of the signal context
+  (`uc_mcontext->vs.save_vr`, `save_vscr[3]`), calls `av_emu`, writes them
+  back, sets `ss.srr0` to the next word and returns; sigreturn loads the
+  context. It refuses (and the signal goes on as an ordinary trap) when
+  `vs.save_vrvalid` is not 0xFFFFFFFF (the kernel did not put every register
+  in the context; AV-1's harness sets VRSAVE to all ones during a run) or
+  when `av_emu` does not take the word.
+- `-trap-nowrite`: a self-test; the handler steps over the word but writes
+  nothing back.
+- `-list-emu`: the names of the forms that `-trap-emu` forces.
+- The counts go to standard error: `emulated N traps (context without all
+  registers X, refused Y)`. Standard output is unchanged, so a run is
+  compared with `reference/g5.txt` byte for byte.
+- `Makefile`: `build/av_emu.o` from `emu/av_emu.c` as `emu/Makefile` builds it
+  for the kernel (`gcc-4.2 -mkernel`), linked into `avtest`.
+
+### Pass criteria (written 12:29, before the first run)
+
+- **T0** `make clean all` on the G5 passes B1 to B4 (`tools/check-build.sh`).
+- **T1** A run without options: its SHA-1 equals `reference/g5.txt.sha1`
+  (8f2e6b09…). If not, the difference is reported and T2 to T3 are judged
+  against this run instead.
+- **T2** For each name of `-list-emu`, `avtest -trap NAME`: standard output
+  byte-identical to the reference; standard error `emulated` > 0, `context
+  without all registers 0`, `refused 0`; exit status 0.
+- **T3** `avtest -trap-emu`, twice: both byte-identical to the reference;
+  `emulated` equals the sum of the T2 counts; 0 and 0; exit status 0.
+- **T4** The control `avtest -trap-emu -trap-nowrite`: it must differ.
+  `avcompare.py --table` reports `wrong result` for every forced form that
+  writes a register (all but `dst`, `dstt`, `dstst`, `dststt`, `dss`,
+  `dssall`), and nothing for any other form. This shows the traps really
+  happened and the write-back is what makes T2 and T3 right.
+
 ## Next step
 
 - **The sitting** (owner at the console): P1 to P6 (P4, the link check,
