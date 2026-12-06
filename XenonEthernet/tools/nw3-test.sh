@@ -2,15 +2,18 @@
 # NW-3 test: the receive filter (multicast for Bonjour, promiscuous mode for tcpdump).
 #
 # Runs on the Linux host with the desk claimed. MODE=test (default) checks the criteria of
-# docs/network-log.md (NW-3) on the test profile nw3t (XenonEthernet 0.0.6d5, keys
-# XenonEthernetMulticast and XenonEthernetPromiscuous on). MODE=before runs the same steps
+# docs/network-log.md (NW-3) on the test profile nw3u (XenonEthernet 0.0.6d8: NW-3 on NW-1's
+# fixed receive code; keys XenonEthernetMulticast, XenonEthernetPromiscuous and
+# XenonEthernetRxRestart on; WANT_VER for another version). MODE=before runs the same steps
 # on any other driver and only records the numbers (what the console does without NW-3).
 #
 # Usage: [MODE=before] nw3-test.sh [pre|mcast|promisc|after|all]     (default all)
 # Needs: the G5 (alias g5, Leopard's dns-sd) as the other Mac; avahi-browse on this host.
-# Changes on the Xbox, all undone at the end of the part: a tcpdump in the background, and
-# for promisc one published ARP entry (arp -s ADDR 02:00:00:4e:33:01 pub) for an unused
-# address, so that this host's pings to it go to a MAC nobody has and the switch floods them.
+# Changes on the Xbox, all undone at the end of the part: a tcpdump in the background. For
+# promisc the Xbox also sends, through BPF, ARP replies "ADDR is at 02:00:00:4e:33:01" for an
+# unused address to this host (nw3-arp.pl, copied to ~/osx360-network/nw3/): this host's
+# neighbour entry and the switch then send frames for that MAC to the Xbox's port.
+# promisc also sends 20 UDP datagrams to a multicast group the Xbox has not joined.
 # Log: $XBOX_TEST_OUT/nw3-test.log (default ~/xbox-test-logs).
 . "$(dirname "$0")/../../tools/host/xbox-common.sh"
 LOG=$D/nw3-test.log
@@ -18,6 +21,7 @@ MODE=${MODE:-test}
 PART=${1:-all}
 G5_IP=192.168.178.71
 FAKE_MAC=02:00:00:4e:33:01
+WANT=${WANT_VER:-0.0.6d8}
 CHECK="python3 -I $(dirname "$0")/nw3-check.py"
 echo "==== $(date '+%F %T') nw3-test $PART mode=$MODE" >> "$LOG"
 
@@ -51,7 +55,7 @@ part_pre() {
   r=$(reg); list=$(mcastlist); n=$(echo "$list" | grep -c .)
   log "pre: XenonEthernet $ver; key lines in system.log: $lines; registry: $r"
   log "pre: en3 multicast addresses ($n): $(echo $list)"
-  [ "$ver" = 0.0.6d5 ] && [ "$lines" -ge 2 ]; judge Q1a $? "driver $ver, key lines $lines"
+  [ "$ver" = "$WANT" ] && [ "$lines" -ge 2 ]; judge Q1a $? "driver $ver (want $WANT), key lines $lines"
   local out st
   out=$(echo "$list" | $CHECK hash "$r" 2>&1); st=$?; echo "$out" | tee -a "$LOG" | sed 's/^/  /' >&2
   judge Q1b $st "hash table and address count against netstat -ian"
@@ -89,37 +93,71 @@ part_mcast() {
   echo "$out" | grep -q '^mdns: answer ok'; judge Q3c $? "the Xbox answered a query of another host within 1 s"
 }
 
+# The Xbox tells this host, through BPF, that address $1 is at $FAKE_MAC. Prints this
+# host's neighbour entry for $1 afterwards.
+fake_arp() {
+  x "sudo perl osx360-network/nw3/nw3-arp.pl en3 $FAKE_MAC $1 $PCMAC $PCIP" >&2
+  sleep 0.5
+  ip neigh show "$1"
+}
+# 20 UDP datagrams from this host to multicast group $1, port 5004, 0.2 s apart.
+mcast20() {
+  python3 -I -c '
+import socket, sys, time
+s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+s.setsockopt(socket.IPPROTO_IP, socket.IP_MULTICAST_TTL, 1)
+s.setsockopt(socket.IPPROTO_IP, socket.IP_MULTICAST_IF, socket.inet_aton(sys.argv[2]))
+for i in range(20):
+    s.sendto(b"nw3 %d" % i, (sys.argv[1], 5004))
+    time.sleep(0.2)' "$1" "$PCIP"
+}
+
 part_promisc() {
-  local a="" c n np pr npr after
+  local a="" c n r grp gmac gbit filter round cap pr after nm nu
+  local -A m u
+  # Way 1: a multicast group the Xbox has not joined, whose hash bit is not set.
+  r=$(reg)
+  read -r grp gmac gbit <<< "$($CHECK group "$r")"
+  [ -n "$gbit" ] || { fail "Q4 no multicast group with a free hash bit (registry: $r)"; return; }
+  log "promisc: way 1: group $grp ($gmac, hash bit $gbit, not set in the driver's table)"
+  # Way 2: unicast to a MAC nobody has, for an unused address of this network.
   for c in 250 249 248 247; do
     if ! ping -c 2 -W 1 192.168.178.$c >/dev/null 2>&1 && ! ip neigh show 192.168.178.$c | grep -q lladdr; then
       a=192.168.178.$c; break
     fi
   done
   [ -n "$a" ] || { fail "Q4 no free address found among .247 to .250"; return; }
-  log "promisc: $a is unused; the Xbox publishes it as $FAKE_MAC"
-  x "sudo arp -s $a $FAKE_MAC pub" >&2
-  ping -c 2 -W 1 "$a" >/dev/null 2>&1
-  n=$(ip neigh show "$a"); log "promisc: this host's neighbour entry: ${n:-none}"
-  echo "$n" | grep -qi "$FAKE_MAC"; judge Q4a $? "the published ARP entry answers"
-  # Round 1: without promiscuous mode (-p): the controller's filter must drop the frames.
-  tcpstart np -p ether dst $FAKE_MAC
-  ping -c 20 -i 0.2 -W 1 "$a" >/dev/null 2>&1; sleep 2
-  np=$(tcpstop np | grep -c 'ICMP echo request')
-  # Round 2: tcpdump without -p asks for promiscuous mode.
-  tcpstart pr ether dst $FAKE_MAC
-  pr=$(reg)
-  ping -c 20 -i 0.2 -W 1 "$a" >/dev/null 2>&1; sleep 2
-  npr=$(tcpstop pr | grep -c 'ICMP echo request')
+  PCDEV=$(ip route get "$XBOX_IP" | sed -n 's/.* dev \([^ ]*\).*/\1/p')
+  PCIP=$(ip route get "$XBOX_IP" | sed -n 's/.* src \([^ ]*\).*/\1/p')
+  PCMAC=$(cat /sys/class/net/"$PCDEV"/address)
+  log "promisc: way 2: $a is unused; the Xbox says it is at $FAKE_MAC (to $PCIP, $PCMAC on $PCDEV)"
+  x "mkdir -p osx360-network/nw3; cat > osx360-network/nw3/nw3-arp.pl" < "$(dirname "$0")/nw3-arp.pl"
+  filter="ether dst $gmac or ether dst $FAKE_MAC"
+  # Round p: tcpdump -p, the controller's filter must drop both. Round pr: tcpdump without
+  # -p asks for promiscuous mode, both must arrive.
+  for round in p pr; do
+    n=$(fake_arp "$a"); log "promisc: round $round: this host's neighbour entry: ${n:-none}"
+    [ $round = p ] && { echo "$n" | grep -qi "lladdr $FAKE_MAC"; judge Q4a $? "the BPF reply set this host's entry to $FAKE_MAC"; }
+    if [ $round = p ]; then tcpstart $round -p "$filter"; else tcpstart $round "$filter"; pr=$(reg); fi
+    mcast20 "$grp" &
+    ping -c 20 -i 0.2 -W 1 "$a" >/dev/null 2>&1
+    wait; sleep 2
+    cap=$(tcpstop $round)
+    m[$round]=$(echo "$cap" | grep -c "> $grp\.5004: UDP")
+    u[$round]=$(echo "$cap" | grep -c 'ICMP echo request')
+  done
   after=$(reg)
-  x "sudo arp -d $a" >&2
-  log "promisc: echo requests to $FAKE_MAC seen: $np of 20 with -p, $npr of 20 without -p"
-  log "promisc: registry during round 2: $pr; after: $after"
-  [ "$np" -eq 0 ]; judge Q4b $? "with -p: $np of 20 (0 wanted)"
-  [ "$npr" -ge 19 ]; judge Q4c $? "without -p: $npr of 20 (19 wanted)"
+  log "promisc: with -p: multicast ${m[p]} of 20, unicast ${u[p]} of 20; without -p: multicast ${m[pr]} of 20, unicast ${u[pr]} of 20"
+  log "promisc: registry during round pr: $pr; after: $after"
+  [ "${m[p]}" -eq 0 ] && [ "${u[p]}" -eq 0 ]; judge Q4b $? "with -p: multicast ${m[p]}, unicast ${u[p]} of 20 (0 and 0 wanted)"
+  # A switch that drops multicast for groups nobody joined delivers 0 in both rounds: way 1
+  # then says nothing, and way 2 decides alone.
+  [ "${u[pr]}" -ge 19 ] && { [ "${m[pr]}" -ge 19 ] || [ "${m[pr]}" -eq 0 ]; }
+  judge Q4c $? "without -p: unicast ${u[pr]} of 20 (19 wanted), multicast ${m[pr]} of 20 (19 wanted, or 0 if the network does not deliver it)"
+  [ "${m[pr]}" -eq 0 ] && log "promisc: way 1 delivered nothing without -p: the network drops multicast for groups nobody joined; way 2 decides"
   echo "$pr" | grep -q 'Promiscuous=Yes' && echo "$after" | grep -q 'Promiscuous=No'
-  judge Q4d $? "XenonEthPromiscuous Yes during round 2, No after"
-  x "arp -an | grep -c '$a'" | grep -qx 0; judge Q4e $? "the published entry is removed again"
+  judge Q4d $? "XenonEthPromiscuous Yes during round pr, No after"
+  x "arp -an | grep -c '($a)'" | grep -qx 0; judge Q4e $? "the Xbox keeps no ARP entry for $a"
 }
 
 part_after() {

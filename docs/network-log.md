@@ -611,11 +611,57 @@ tcpdumps and the published ARP entry were removed again, checked):
    Then 20 pings; wanted as above. Needs a small Perl tool on the Xbox
    (no binary); to be written and tried in a claim first.
 
+### NW-3 on 0.0.6d7's code, and Q4 written (13:39 to 13:50)
+
+- Merge of `network/nw1-rx-hardening` (`cb9d139`) into this branch,
+  `447b2f8`: the code merged without conflicts (in `enable()`,
+  `resetRxFilter()` after `initHardware()`, then the watchdog armed).
+- G5 clean build of `447b2f8`, load 0.00: 0 warnings, 80,952 bytes, MD5
+  `ae7ac066e7ba5d64ec413d90b2cbe0ee`. Imports: 2 new against the booting
+  driver (`kOSBooleanTrue`, `IOTimerEventSource::timerEventSource`), none
+  outside the union, the same 3 dropped as before.
+- Test kext `~/osx360-build/network/nw3/u/`: version 0.0.6d8 (also
+  `OSBundleCompatibleVersion`), keys `XenonEthernetMulticast`,
+  `XenonEthernetPromiscuous` and `XenonEthernetRxRestart` true (the last
+  one so that the receive fix runs under NW-3; no test knobs).
+- `XN3U.MKE` (360,192 bytes, MD5 `1ed95fc32d195a418b3a7c8d0fa4487d`) from
+  `XGDV.MKE` (`cdddf867…`), the 7 other kexts byte-identical; `NW3U.ELF`
+  (MD5 `2a673d9b596cdaa9925d41c1aaeab0db`) from `GDVFIX.ELF`, 3 bytes
+  differ. Copies: G5 `~/osx360-build/network/nw3/`, Xbox
+  `~/osx360-network/nw3/`.
+- Tiger's checks, 13:39:45 to 13:40:07 on the `gdvfix` boot of 13:15:57
+  (inside the `audio` thread's claim while it was not quiet; desk log):
+  `mkextunpack` 8 kexts, 7 identical; `kextload -n -t -z` valid;
+  `kextload -n -z -s` at this boot's addresses exit 0, 0 undefined;
+  nothing loaded. `XN3T.MKE`/`NW3T.ELF` (0.0.6d5) are not to be used any
+  more.
+- `nw3-test.sh` now expects 0.0.6d8 (`WANT_VER` for another) and has Q4's
+  two ways (part `promisc`); `nw3-check.py group` picks the group;
+  `XenonEthernet/tools/nw3-arp.pl` (Perl, no binary) sends the ARP reply
+  through `/dev/bpfN` with `BIOCSETIF` and `BIOCSHDRCMPLT`. Its frame,
+  dumped with `NW3_ARP_DUMP=1` and decoded here: 60 bytes, Ethernet type
+  0x0806, ARP reply (1, 0x0800, 6, 4, 2) with the sender and target as
+  given, zero padding. Not yet sent on the Xbox: that needs a claim.
+
+Q4, replacing the row in the table above (written before any run of it):
+
+| No. | Criterion |
+| --- | --- |
+| Q4a | After the Xbox's BPF reply, this host's neighbour entry for the unused address has `lladdr 02:00:00:4e:33:01` |
+| Q4b | `tcpdump -p` on the Xbox, filter "ether dst GROUP-MAC or ether dst 02:00:00:4e:33:01": of 20 datagrams to the unjoined group (way 1) and 20 pings to the unused address (way 2) it sees 0 and 0 |
+| Q4c | `tcpdump` without `-p`, the same: way 2 at least 19 of 20; way 1 at least 19 of 20, or 0 (then the network drops multicast for groups nobody joined, which is logged, and way 2 decides alone); 1 to 18 fails |
+| Q4d | `XenonEthPromiscuous` `Yes` during the round without `-p`, `No` after |
+| Q4e | The Xbox keeps no ARP entry for the unused address |
+
+Profile and run sheet as written above, with `nw3u`, `NW3U.ELF` and
+`XN3U.MKE` in place of `nw3t`; it waits for `nw1u` to pass. Before that,
+in a claim without the owner: `MODE=before nw3-test.sh promisc` on the
+default driver tries `nw3-arp.pl` for real (expected: Q4a's entry set,
+0 of 20 in both rounds, `BIOCPROMISC` refused).
+
 ## Next step
 
-1. This branch now has NW-1's fix (merge of `network/nw1-rx-hardening` at
-   `cb9d139`): NW-3 rebuilt on 0.0.6d7's code, a new test archive, Tiger's
-   checks.
-2. Q4's two new ways in `nw3-test.sh` (the multicast group now; the BPF
-   ARP tool, tried in a claim), then NW-3's sitting after `nw1u` passed.
-
+1. In a claim (no owner, nothing loaded): `MODE=before nw3-test.sh promisc`
+   on the default driver, to try the BPF reply.
+2. The `nw1u` sitting (queued through the lead); after it passed, NW-3's
+   sitting on `nw3u`.

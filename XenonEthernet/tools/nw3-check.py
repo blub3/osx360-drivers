@@ -9,6 +9,11 @@
     nw3-test.sh reads from the driver (MulticastHash=..., MulticastAddresses=...).
     Exit 0 when both match.
 
+  nw3-check.py group "REGISTRY"
+    Prints "GROUP MAC BIT" for the first group 239.255.78.N whose hash bit is not set in
+    REGISTRY's MulticastHash (0 when the driver publishes none): a group the controller's
+    filter must drop unless it is in promiscuous mode. Exit 1 when every candidate is set.
+
   nw3-check.py mdns XBOX-IP G5-IP PC-IP    stdin: tcpdump -n -tt lines of UDP port 5353
     Counts mDNS frames by sender and looks for queries of other hosts (a "?" in the line)
     that the Xbox answered (a line from the Xbox without "?") within 1 s.
@@ -57,6 +62,18 @@ def check_hash(registry):
     return 0 if (have == want and count == len(addrs)) else 1
 
 
+def pick_group(registry):
+    words = dict(w.split('=', 1) for w in registry.split() if '=' in w)
+    have = number(words['MulticastHash']) if 'MulticastHash' in words else 0
+    for n in range(1, 255):
+        mac = bytes([0x01, 0x00, 0x5e, 0x7f, 0x4e, n])
+        bit = crc_bit(mac)
+        if not (have >> bit) & 1:
+            print(f'239.255.78.{n} {mac.hex(":")} {bit}')
+            return 0
+    return 1
+
+
 def check_mdns(xbox, g5, pc):
     line_re = re.compile(r'^(\d+\.\d+) IP (\d+\.\d+\.\d+\.\d+)\.5353 > ')
     frames = []
@@ -90,6 +107,8 @@ def check_mdns(xbox, g5, pc):
 if __name__ == '__main__':
     if len(sys.argv) == 3 and sys.argv[1] == 'hash':
         sys.exit(check_hash(sys.argv[2]))
+    if len(sys.argv) == 3 and sys.argv[1] == 'group':
+        sys.exit(pick_group(sys.argv[2]))
     if len(sys.argv) == 5 and sys.argv[1] == 'mdns':
         sys.exit(check_mdns(*sys.argv[2:5]))
     print(__doc__, file=sys.stderr)
