@@ -112,5 +112,6 @@ must expect a panic.
   (`coordination/notes/altivec.md`); passed at 12:22 for the one-load build
   (`LOG.md`).
 - One load per group (13:16): built and checked on the G5 at 13:11 (`LOG.md`,
-  "The census in groups"); its link check waits for the Xbox.
+  "The census in groups"); Tiger's link check passed at 13:31 for all 13
+  bundles.
 - The census itself: only in a sitting with the owner at the console.

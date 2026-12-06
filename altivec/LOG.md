@@ -622,10 +622,27 @@ The loads (`run/loads.txt`):
 | Against the 11:58 reference | by word: phase A 175 of 175 records equal, phase B 700 of 700 (the order changed, the results did not) |
 | The merge can fail | planted: a record that ran outside its load's range, a word in two A loads: both found (exit 1); a changed outcome in the B load's repeat: "different for 1: 10 lvsl"; a stop after G04: notrun 153, ran 22 |
 
-**Tiger's link check of this build**: not yet. 13:14:33, `census-sitting.sh
-stage`: "No route to host" (the Xbox is off the network since the network
-thread's flood at 12:53, desk log 12:58 and 13:00). It runs, by the 11:33
-terms, as soon as the Xbox answers and no other claim says `quiet=yes`.
+**Tiger's link check of this build: passed** (P4), by the 11:33 terms
+(`kextload -n` only, never while another thread's claim says `quiet=yes`),
+on the `gdvfix` boot of 13:15:57 (base state, the lead's release of 13:19).
+Record: `census/results/xbox-link-check-groups.txt`.
+- 13:14:33: "No route to host" (the Xbox was off the network from 12:53 to
+  13:16).
+- 13:17:06 to 13:19:41, `stage`: the 13 bundles copied to
+  `~/osx360-altivec/census-r/`, all 26 files equal to the G5 build by MD5;
+  `uname`: xnu-792.24.17; `/mach_kernel` MD5 `def99c6e…`; `kextload -n -t
+  -z` "appears to be valid", exit 0, for `g00` to `g11`. Then it stopped by
+  itself: the network thread had claimed the desk with `quiet=yes` at 13:19.
+  It ran inside the lead's claim of 13:17 (`quiet=no`, the lead's health
+  check at 13:18), and its last step (`g11`, about 10 s) may have run into
+  the first seconds of the network thread's claim (desk log, 13:20).
+- 13:26:32: refused at once (the audio thread's claim, `quiet=yes`).
+- 13:31:28 to 13:31:45, `linkcheck g12`, inside the audio thread's claim
+  after it set `quiet=no` (13:31): MD5s again equal; `g12` valid, exit 0;
+  `kextload -n -z -s sym -a fish.goldfish64.osx360.AVCensus@0x1e4bd000` exit
+  0 for `g00` and `g12`, symbol files written (`AVCensus.sym` 91,464 bytes,
+  `com.apple.kernel.6.0.sym` 184,532), so every import resolved, the two
+  reserved vtable slots included; `kextstat`: no `AVCensus`.
 
 ### Criteria for the sitting in groups (written 13:16, before any run)
 
@@ -674,13 +691,15 @@ stop.
 
 ## Next step
 
-- **Tiger's link check of the group build** (`tools/census-sitting.sh
-  stage`): as soon as the Xbox answers and no claim says `quiet=yes`.
-- **The sitting** (owner at the console): the criteria of "The census in
+- **Tiger's link check of the group build passed** (13:31:45). The copies
+  are in `~/osx360-altivec/census-r/g00` to `g12`.
+- **The sitting** (owner at the console; the lead asks the owner whether the
+  census may run at the end of today's sitting, nothing is loaded before the
+  owner's word): the criteria of "The census in
   groups": P1 to P6, G00 to G12 one load each, C1 to C7, the health check,
   then `census-sitting.sh merge` and the table in this log. The queue entry
   is with the lead (`coordination/notes/lead.md`). The copies on the Xbox
-  will be `~/osx360-altivec/census-r/g00` to `g12`; the old one-load copy in
+  are `~/osx360-altivec/census-r/g00` to `g12`; the old one-load copy in
   `~/osx360-altivec/census/` is not to be loaded. Nothing else for this
   thread on the host until the census has run.
 - After it: AV-2 depends on the four supervisor instructions; AV-5 (the

@@ -49,7 +49,8 @@ stage|linkcheck)
   [ -f "$OUT/run/loads.txt" ] || die "no build: run tools/g5-census.sh first"
   gate_look
   X 20 true || die "the Xbox does not answer"
-  if [ "$1" = stage ]; then
+  cmd=$1
+  if [ "$cmd" = stage ]; then
     (cd "$OUT/run" && tar cf - loads.txt g*) | X 60 "rm -rf $RDIR && mkdir -p $RDIR && cd $RDIR && tar xf - && echo copied" || die "copy failed"
     list=$(cd "$OUT/run" && ls -d g*)
   else
@@ -78,8 +79,8 @@ stage|linkcheck)
   } 2>&1 | tee -a "$OUT/xbox-link-check.txt"
   rc=${PIPESTATUS[0]}
   rm -f "$SIT.md5.pc" "$SIT.md5.xbox"
-  [ "$rc" = 0 ] || die "$1 stopped (exit $rc)"
-  echo "census-sitting: $1 done; see out/census/xbox-link-check.txt"
+  [ "$rc" = 0 ] || die "$cmd stopped (exit $rc)"
+  echo "census-sitting: $cmd done; see out/census/xbox-link-check.txt"
   ;;
 run)
   g=${2:-}
