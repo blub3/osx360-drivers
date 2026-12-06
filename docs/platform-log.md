@@ -136,7 +136,7 @@ The files are on the G5 in `~/osx360-build/platform/rf-out/`, with `MD5SUMS`.
   - a new **3b, the copy in bands runs**: the lead's ping, 600 at 20 ms with nothing loaded, gives 600 of 600 with the longest at most 40 ms (the `au6` sheet's figure; `rfsh1` gave 8.4 ms, `gdvfix` 290 ms).
 - **`smcwr`:** `smcwat`'s criteria 1 to 7 hold unchanged. The limits (CPU 66 °C and the others) were set just above block P's idle values. Those were measured on `gdvfix`, where the copy kept the processor about 59% busy. On `rfsh1` the idle temperatures may be lower, so the load may need longer to reach 66 °C. Criterion 4 already covers that: it is then open, not failed.
 
-### The sensor poll's merge into `main` (checked 21:54 to 21:58)
+### The sensor poll's merge into `main` (checked 21:53 to 21:55)
 
 - **Range:** `main` `94e63e8` up to the tip of `platform/sc1-sensors` (the commit that carries this entry). `main` is the merge base, so there is nothing to reconcile.
 - **Code:** one commit, `c595497`: XenonSMC 0.0.5d2, in `Info.plist`, `Makefile`, `XenonSMC.cpp`/`.hpp`, `XenonSMCRegs.hpp`, `XenonSMC_Private.cpp` and `tools/smc-sensors.sh`. The other 29 commits, this entry's included, touch only `docs/platform-log.md`.
