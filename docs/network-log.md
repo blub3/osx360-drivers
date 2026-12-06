@@ -376,12 +376,47 @@ The order: NW-3 stands on NW-1's code, which failed its sitting (section
 above on `network/nw1-rx-hardening`). `nw3t` runs no flood, but it should
 wait for NW-1's fix, then be rebuilt on it.
 
+### Before-run on today's driver (13:24 to 13:26, `gdvfix` base state, XenonEthernet 0.0.6d1)
+
+`MODE=before nw3-test.sh mcast`, then `promisc` (nothing loaded; the
+tcpdumps and the published ARP entry were removed again, checked):
+
+- **Q2:** in 30 s `tcpdump -p` on the Xbox saw 145 frames in all, of them
+  1 mDNS frame: the Xbox's own. **0 from the G5, 0 from this host**, while
+  both browsed and resolved. The controller passes no multicast.
+- **Q3:** the G5 listed the Xbox's SSH service and both hosts resolved its
+  address, but only from their caches of the Xbox's announcements at boot
+  (the Xbox heard none of their queries); `dns-sd -L` (an SRV answer
+  needed) got nothing, `avahi-browse -r` resolved nothing. **Q3c: 0
+  queries answered.** So Q3a and the listing part of Q3b do not prove
+  anything by themselves; Q2, Q3c and `dns-sd -L` do.
+- **Q4:** `tcpdump` without `-p`: "WARNING: BIOCPROMISC: Operation not
+  supported on socket", as the source said. **The published ARP entry did
+  not work as designed:** Tiger answered this host's ARP request for the
+  unused address with the Xbox's own MAC, not with `02:00:00:4e:33:01`, so
+  the 20 pings went to the Xbox's own address and the counts (0 and 0 for
+  the fake MAC) say nothing. Q4 needs frames to a foreign MAC by another
+  way (below).
+
+### Q4, changed after the before-run
+
+1. **Multicast to a group the Xbox has not joined** (no privileges
+   needed): this host sends 20 UDP datagrams to a group whose hash bit is
+   not set in the Xbox's table (the script picks one from
+   `XenonEthMulticastHash`); the switch floods multicast. Wanted: 0 with
+   `-p`, at least 19 without `-p`.
+2. **Unicast to a foreign MAC:** the Xbox itself sends, through BPF with
+   the header complete, one ARP reply "unused address is at
+   `02:00:00:4e:33:01`" from that MAC to this host, after this host has
+   an entry for the address; Linux overrides an existing entry after its
+   lock time (1 s), and the switch learns the fake MAC on the Xbox's port.
+   Then 20 pings; wanted as above. Needs a small Perl tool on the Xbox
+   (no binary); to be written and tried in a claim first.
+
 ## Next step
 
-1. NW-1's link loss in the `nw1t` flood (log on
-   `network/nw1-rx-hardening`): read the boot's `system.log` after the
-   restart, find the cause, fix, a new test profile.
-2. With the throughput baseline on the fresh `gdvfix` boot:
-   `MODE=before nw3-test.sh mcast` and `promisc` (about 2 minutes).
-3. NW-3's sitting (`nw3t`, criteria above), rebuilt on NW-1's fixed code;
-   Tiger's no-load checks of `XN3T.MKE` before staging.
+1. NW-1's fix first (log on `network/nw1-rx-hardening`): NW-3 stands on
+   that code.
+2. Q4's two new ways in `nw3-test.sh` (the multicast group now; the BPF
+   ARP tool, tried in a claim), then NW-3 rebuilt on the fixed NW-1 code,
+   Tiger's checks, and its sitting.
