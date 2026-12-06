@@ -28,6 +28,7 @@ must expect a panic.
 | `trap()` calls `perfTrapHook(trapno, ssp, dsisr, dar)` first. If the hook returns `KERN_SUCCESS`, trap() returns `ssp` and nothing else runs | `trap.c:138-139`. Binary: `_trap` at 0xa7d18 is `lis r2,0x36; lwz r12,0x39cc(r2)`, then `bctrl` at 0xa7d40 and `beq` to the return |
 | `_perfTrapHook` is a data word at 0x003639cc | `nm mach_kernel.tiger` |
 | Savearea: `save_srr0` at 0x180, `save_srr1` at 0x188, `save_exception` at 0x1B8 (64-bit fields, so the low word is +4) | `savearea.h`, struct `savearea`; the binary reads 0x188/0x18C at 0xa7d4c |
+| After `trap()` returns, `thandler` turns off VEC, FP and EE; for a return to supervisor state `thread_return` goes straight to `chkfac`, with no AST check and no thread switch (read 12:02) | `hw_exception.s:207-235` |
 | On the way out, `chkfac` sets MSR[VEC] in the returning SRR1 only for the owner of the vector unit (`VMXowner`). After a trap the probe comes back with VEC off. No vector instruction runs there | `hw_exception.s:1065`, `:1243-1380` |
 | With `featAltivec` off, the exception entry and exit skip all vector code (`bf featAltivec,noavec`) | `lowmem_vectors.s:2047`, `:3457` |
 
