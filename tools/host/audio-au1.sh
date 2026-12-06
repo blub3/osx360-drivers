@@ -1,0 +1,92 @@
+#!/bin/bash
+# AU-1, the lost start after silence (docs/audio-interrupt.md, "AU-1"). Log: $D/audio-au1.log
+#
+#   audio-au1.sh check                   looks only: the driver's AU-1 keys, the engine state, the tool
+#   audio-au1.sh timeline                plays three sentences (no listener needed): the engine state
+#                                        from ioreg every few tenths of a second, clip errors. Claim first
+#   audio-au1.sh set <keep> <idle>       test switches (XAU1.MKE only), then one warm-up sentence and
+#                                        12 s, so the next run starts from the new idle state. Claim first
+#   audio-au1.sh runs <label> [n] [gap]  n runs (10) of: gap seconds (10) without sound, then one
+#                                        sentence that ends with its run number. Claim first
+#
+# The listener writes down, for each run number, whether "The quick" was heard from its first sound.
+. "$(dirname "$0")/xbox-common.sh"
+LOG=$D/audio-au1.log
+TOOL='~/osx360-audio/xenon-audio-set'
+SENTENCE='The quick brown fox jumps over the lazy dog, run'
+
+# Engine state (0 stopped, 1 running) and active clients, from one ioreg look.
+engine() {
+  x 'ioreg -w0 -c XenonAudioEngine | awk -F"= " "/IOAudioEngineState/{s=\$2} /IOAudioEngineNumActiveUserClients/{c=\$2} END{print \"state=\" s \" clients=\" c}"'
+}
+
+case "$1" in
+check)
+  log "== check"
+  log "keys: $(x 'ioreg -w0 -c XenonAudioDevice | grep -E "\"XenonAudio(KeepRunning|IdleSignal|TestKnobs|Interrupt)\"" | sed "s/^[ |]*//" | tr "\n" " "')"
+  log "engine: $(engine)"
+  log "volume: $(x 'ioreg -w0 -c IOAudioLevelControl | grep "\"IOAudioControlValue\"" | sed "s/^[ |]*//" | head -1')"
+  log "boot line: $(x 'grep -h "AU-1 candidates\|Test switches" /var/log/system.log | tail -2 | sed "s/^.*XenonAudioDevice:://" | tr "\n" " "')"
+  log "tool: $(x "md5 -q $TOOL 2>&1")"
+  ;;
+timeline)
+  log "== timeline (three sentences, engine state sampled on the Xbox)"
+  out=$(XT=120 x 'n=$(wc -l < /var/log/system.log)
+    t() { perl -MTime::HiRes=time -e "printf \"%.2f\", time"; }
+    ( e=$(( $(date +%s) + 40 )); while [ $(date +%s) -lt $e ]; do
+        echo "$(t) $(ioreg -w0 -c XenonAudioEngine | awk -F"= " "/IOAudioEngineState/{print \$2}")"; done ) > /tmp/osx360-audio-tl.txt &
+    sleep 3
+    echo "$(t) mark E start"; say "[[slnc 2000]] The quick brown fox jumps over the lazy dog."; echo "$(t) mark E end"
+    sleep 10
+    echo "$(t) mark D start"; say "The quick brown fox jumps over the lazy dog."; echo "$(t) mark D end"
+    sleep 10
+    echo "$(t) mark F start"; say "Hello. The quick brown fox jumps over the lazy dog."; echo "$(t) mark F end"
+    wait
+    cat /tmp/osx360-audio-tl.txt; rm -f /tmp/osx360-audio-tl.txt
+    echo "clip errors: $(tail -n +$((n + 1)) /var/log/system.log | grep -c "clipIfNecessary() - Error")"')
+  echo "$out" >> "$LOG"
+  # Engine state changes relative to each sentence's start.
+  echo "$out" | python3 -c '
+import sys
+marks, samples = [], []
+for line in sys.stdin:
+    f = line.split()
+    if len(f) >= 4 and f[1] == "mark": marks.append((float(f[0]), f[2] + " " + f[3]))
+    elif len(f) == 2:
+        try: samples.append((float(f[0]), f[1]))
+        except ValueError: pass
+    elif line.startswith("clip errors"): print(line.strip())
+prev = None
+for t, s in samples:
+    if s != prev:
+        ref = [m for m in marks if m[0] <= t and m[1].endswith("start")]
+        rel = "%s %+.2f s" % (ref[-1][1].split()[0], t - ref[-1][0]) if ref else "before"
+        print("state %s from %s" % (s, rel)); prev = s
+for t, m in marks: print("%s at %.2f" % (m, t - marks[0][0]))
+print("samples: %d, mean spacing %.2f s" % (len(samples), (samples[-1][0] - samples[0][0]) / max(1, len(samples) - 1)) if samples else "no samples")
+' | while read -r l; do log "  $l"; done
+  ;;
+set)
+  keep=$2; idle=$3
+  log "== set keep $keep idle $idle"
+  log "  $(x "sudo $TOOL keep $keep; sudo $TOOL idle $idle" 2>&1 | tr '\n' ' ')"
+  x 'say "Warm up."' >/dev/null 2>&1
+  sleep 12
+  log "  engine after warm-up: $(engine); driver: $(x 'grep -h "Test switches" /var/log/system.log | tail -1 | sed "s/^.*XenonAudioDevice:://"')"
+  ;;
+runs)
+  label=$2; n=${3:-10}; gap=${4:-10}
+  log "== runs $label: $n runs, $gap s without sound before each"
+  first=$(x 'wc -l < /var/log/system.log' | tr -d ' ')
+  for i in $(seq 1 "$n"); do
+    sleep "$gap"
+    t0=$(now); x "say \"$SENTENCE $i.\"" >/dev/null 2>&1; t1=$(now)
+    log "  run $i: say $(secs "$t0" "$t1") s"
+  done
+  sleep 2
+  log "  engine: $(engine); clip errors in these runs: $(x "tail -n +$((first + 1)) /var/log/system.log | grep -c 'clipIfNecessary() - Error'")"
+  log "  ask the listener: which run numbers lost the start (\"The quick\" not heard from its first sound)?"
+  ;;
+*)
+  sed -n 2,13p "$0"; exit 2 ;;
+esac

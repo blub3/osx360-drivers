@@ -410,6 +410,7 @@ void XenonAudioDevice::alignToHardware(void) {
   _lastReadPtr = readPtr;
   _alignCount++;
   _audioOutputEngine->takeTimeStamp(false, &stamp.time);
+  _audioOutputEngine->setEraseHead(frame);
 }
 
 //

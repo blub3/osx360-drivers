@@ -42,6 +42,15 @@ public:
   IOReturn eraseOutputSamples(const void *mixBuf, void *sampleBuf, UInt32 firstSampleFrame, UInt32 numSampleFrames,
                               const IOAudioStreamFormat *streamFormat, IOAudioStream *audioStream);
 
+  // AU-1 candidate A, mode 2: the family resets the erase head to frame 0 at every engine start.
+  // When the hardware starts elsewhere, erasing must start there, or the frames from there to the
+  // end of the buffer stay in the mix buffer and the next loop is mixed on top of them.
+  inline void setEraseHead(UInt32 frame) {
+    if (status != NULL) {
+      status->fEraseHeadSampleFrame = frame;
+    }
+  }
+
 private:
   XenonAudioDevice  *_audioDevice;
   void              *_sampleBuffer;
