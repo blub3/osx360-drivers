@@ -154,7 +154,9 @@ part_promisc() {
   # then says nothing, and way 2 decides alone.
   [ "${u[pr]}" -ge 19 ] && { [ "${m[pr]}" -ge 19 ] || [ "${m[pr]}" -eq 0 ]; }
   judge Q4c $? "without -p: unicast ${u[pr]} of 20 (19 wanted), multicast ${m[pr]} of 20 (19 wanted, or 0 if the network does not deliver it)"
-  [ "${m[pr]}" -eq 0 ] && log "promisc: way 1 delivered nothing without -p: the network drops multicast for groups nobody joined; way 2 decides"
+  # Only meaningful when the driver was in promiscuous mode (not on a driver without NW-3).
+  [ "${m[pr]}" -eq 0 ] && [ "${u[pr]}" -ge 19 ] && echo "$pr" | grep -q 'Promiscuous=Yes' \
+    && log "promisc: way 1 delivered nothing without -p while unicast arrived: the network drops multicast for groups nobody joined; way 2 decides"
   echo "$pr" | grep -q 'Promiscuous=Yes' && echo "$after" | grep -q 'Promiscuous=No'
   judge Q4d $? "XenonEthPromiscuous Yes during round pr, No after"
   x "arp -an | grep -c '($a)'" | grep -qx 0; judge Q4e $? "the Xbox keeps no ARP entry for $a"

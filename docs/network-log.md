@@ -659,9 +659,25 @@ in a claim without the owner: `MODE=before nw3-test.sh promisc` on the
 default driver tries `nw3-arp.pl` for real (expected: Q4a's entry set,
 0 of 20 in both rounds, `BIOCPROMISC` refused).
 
+### The BPF reply tried (16:49, `MODE=before nw3-test.sh promisc`)
+
+On the 720p `gdvfix` boot of 16:37:32 (not the base state), XenonEthernet
+0.0.6d1, inside the `network` claim of 16:46 to 16:50; nothing loaded.
+
+- `nw3-arp.pl` works on Tiger (Perl, `/dev/bpf`, `BIOCSETIF`,
+  `BIOCSHDRCMPLT`): "sent 60 bytes on en3" twice, and this host's
+  neighbour entry for the unused address .249 was `lladdr
+  02:00:00:4e:33:01 REACHABLE` before both rounds (Q4a's step works).
+- Group 239.255.78.1 (`01:00:5e:7f:4e:01`, hash bit 23). With `-p`:
+  multicast 0, unicast 0 of 20; without `-p`: 0 and 0, "BIOCPROMISC:
+  Operation not supported on socket". As expected for a driver without
+  NW-3. The Xbox kept no ARP entry for .249; no `tcpdump` left.
+- Whether the switch delivers multicast for an unjoined group is still
+  unknown (it can only show under `nw3u`). The script said otherwise in
+  this run: its "the network drops multicast" line is now written only
+  when the driver was promiscuous and unicast arrived.
+
 ## Next step
 
-1. In a claim (no owner, nothing loaded): `MODE=before nw3-test.sh promisc`
-   on the default driver, to try the BPF reply.
-2. The `nw1u` sitting (queued through the lead); after it passed, NW-3's
-   sitting on `nw3u`.
+1. NW-3's sitting on `nw3u` after `nw1u` has passed (its start is the
+   owner's); everything for it is built, checked and tried.
