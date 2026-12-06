@@ -234,8 +234,10 @@ No preferences window (it would cost code and memory for four switches).
   `-faltivec` (so a scan that finds nothing has shown that it can find).
 - **Git:** sources only. The build folder (`build/`) is ignored by the
   repository's `.gitignore` (`build*`).
-- **CI:** GitHub's run builds the drivers with Darling and does not build
-  this folder. Whether it should is the lead's (it owns `.github/`).
+- **CI:** the workflow builds the drivers with Darling and does not build
+  this folder. Whether it should is the lead's (it owns `.github/`). On
+  2026-12-06 the fork `blub3/osx360-drivers` had no workflow run at all
+  (`LOG.md`, "Commit, push, CI").
 
 ## 7. Its own cost
 

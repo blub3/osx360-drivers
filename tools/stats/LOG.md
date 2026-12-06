@@ -4,7 +4,7 @@ The thread's brief is `docs/threads/stats.md` in the `osx360` folder, the
 design `DESIGN.md` next to this file. Newest block last. Every block ends with
 "Next step".
 
-## 2026-12-06 18:28 to 18:5x, task 1: the design and a skeleton that builds
+## 2026-12-06 18:28 to 18:50, task 1: the design and a skeleton that builds
 
 Branch `stats/menu-tool`, from `main` `94e63e8`. Host lane only: no run on the
 Xbox, looks only. Nothing outside `tools/stats/` in the repository changed.
@@ -205,7 +205,21 @@ nothing started by me in the 300 s; G5 load 0.38 / 0.20 / 0.12 at the start
 
 ### Commit, push, CI
 
-Written after the push (the commits and the CI run cannot be named before).
+- **Commit `1db2117`** ("stats: the design of XenonStats and a skeleton that
+  builds on the G5"), as the project (`blub3`), only `tools/stats/` (15 new
+  files). Pushed at 18:46:47 to `github.com/blub3/osx360-drivers`, new branch
+  `stats/menu-tool` (upstream `origin/stats/menu-tool`).
+- **CI: no run.** Read from 18:46:52 to 18:47:53 and again after this log
+  was written: `actions/runs?branch=stats/menu-tool` total 0; the whole
+  repository's runs total 0 (no branch has ever had a run, the other threads'
+  pushes of today too); commit `1db2117`: 0 check runs, status `pending` with
+  0 statuses. Actions are enabled (`actions/permissions`: enabled, all
+  actions) and the workflow `CI` (`.github/workflows/main.yml`, on every push)
+  is `active`, but the repository is a fork of `osx360/osx360-drivers`, and
+  GitHub does not run a fork's workflows until its owner turns them on in the
+  Actions tab. Told to the lead (`coordination/notes/lead.md`, 18:49); not
+  mine to change. This folder is not in the CI build anyway (the top
+  `Makefile` builds the kexts only).
 
 ### Next step
 
