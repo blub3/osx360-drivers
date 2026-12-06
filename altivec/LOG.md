@@ -752,7 +752,7 @@ eject button, or through Aurora and XeLL, as the lead asks). No second try
 that evening.
 
 **Ready for a stop: a group in halves** (the one host step of this block,
-21:51 to 21:53). `HALVE="G05" tools/g5-census.sh` builds that group as two
+21:51 to 21:52). `HALVE="G05" tools/g5-census.sh` builds that group as two
 loads, `G05a` and `G05b` (plist group numbers 501 and 502), the other loads
 unchanged; `CENSUS_OUT` puts a test build elsewhere than the staged one.
 `census-sitting.sh run G12` now accepts any set of A loads that `merge`
