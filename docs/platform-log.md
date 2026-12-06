@@ -25,7 +25,7 @@ Next for CP-6:
 1. The `network` thread's answer about the sink.
 2. Stage 1 of `psink` when the lead puts it in a sitting.
 
-**SC-1 and SC-2 (2026-12-06, branch `platform/sc1-sensors`):** XenonSMC 0.0.5d2 with a read-only temperature poll is built, link-checked on Tiger and composed into the test profile `smcsen` (`SMCSEN.ELF` + `XSMS.MKE`, entry below). The lead staged it on the stick at 11:39 on the owner's word. In block P of the sitting (`session-baseline/2026-12-06-threads-sitting/RUN-SHEET.md`), **criteria 1 to 6 passed (11:57 to 12:08, entry below). Criterion 7 waits for the lead's report of the shutdown.** After a pass: the change of `xbox-health.sh` (proposed to the lead), then SC-1's second half (temperatures under six threads and the GPU, never under `gdvfix`/`gpudev`). Public sources read at about 10:10 (entry below): the `0x07` layout matches the driver, the fan byte is the controller's own fan target (0 to 100), and XeLL's `main.c` sends no fan message. Open: the scale of the fraction byte.
+**SC-1 and SC-2 (2026-12-06, branch `platform/sc1-sensors`):** XenonSMC 0.0.5d2 with a read-only temperature poll is built, link-checked on Tiger and composed into the test profile `smcsen` (`SMCSEN.ELF` + `XSMS.MKE`, entry below). The lead staged it on the stick at 11:39 on the owner's word. In block P of the sitting (`session-baseline/2026-12-06-threads-sitting/RUN-SHEET.md`), **all seven criteria passed** (1 to 6 at 11:57 to 12:08; 7, the power-off, at 12:17 by the lead's report; entry below). Next: the change of `xbox-health.sh` (proposed to the lead), then SC-1's second half (temperatures under six threads and the GPU, never under `gdvfix`/`gpudev`). Public sources read at about 10:10 (entry below): the `0x07` layout matches the driver, the fan byte is the controller's own fan target (0 to 100), and XeLL's `main.c` sends no fan message. Open: the scale of the fraction byte.
 
 Task 1 (pmap dcbz patcher) is merged into `main` (`ae01a6d`). Open follow-ups: a faster path for the CoreGraphics fill routines, and a Finder launch measurement.
 
@@ -279,7 +279,7 @@ The sitting: the boot safety protocol (new entry `smcsen="uda0:/SMCSEN.ELF"`, `k
 
 **If 1 fails** (no SSH within 5 minutes of XeLL's start): the owner puts `kboot.conf.before-smcsen.bak` back (stick in the PC) and cold boots `gdvfix`. **If 2 to 5 fail:** write down the values, then the end as in 7. Keep every `smc-sensors.sh` line in this log.
 
-### Result of block P of the sitting, 2026-12-06: criteria 1 to 6 pass, 7 open
+### Result of block P of the sitting, 2026-12-06: all seven criteria pass
 
 **The run.**
 - **Profile:** `smcsen`, one processor, a cache boot.
@@ -336,11 +336,16 @@ The sitting: the boot safety protocol (new entry `smcsen="uda0:/SMCSEN.ELF"`, `k
    - Ethernet 8 MiB round trip MD5 `6030fd5c850a7e58928603dafc8599cd`.
    - `say` returned 0.
    - The GPU suite was skipped: XenosGPU is not loaded after the restart.
-7. **Open.** The lead reports the shutdown's time and the owner's word about the light after block P.
+7. **Power-off with the poll running: pass** (judged at about 12:22 from the lead's report of 12:21).
+   - The owner said "Yes, shut down" at 12:16. `sudo shutdown -h now` was sent after a 5 s lead, with the poll on.
+   - The Xbox's `system.log` has `shutdown: halt by …` at 12:17:30, and SSH stopped answering at 12:17:48 (18 s later).
+   - The owner at 12:20: "Light went out within a minute, desktop is up". So the console switched off within 60 s. The minute is the owner's observation; no second was measured.
+   - The next start from the eject button (`au1`): kernel 12:19:02, SSH 12:19:48. The lead gave no time for the button press. The press came after the halt at 12:17:30, so SSH answered at most 2 min 18 s after it, well within 5 minutes.
+   - The poll running at shutdown did not keep the console from switching off or from starting again from off.
 
 ### Next step
 
-Criterion 7 from the lead's report. After a pass: `xbox-health.sh` prints the temperatures (proposed to the lead; the file is on `gpu/xenos-driver`, not on `main`), then SC-1's second half under six threads and the GPU on a profile that allows six processors (never `gdvfix`/`gpudev`). For SC-3: log the unsolicited `83 70` (thermal shutdown triggered). Open: the scale of the fraction byte (no source gives it), and XeLL's files other than `main.c` (not read).
+SC-1 and SC-2 passed on the hardware: the first temperatures read under Mac OS X on this console. Next: `xbox-health.sh` prints the temperatures (proposed to the lead; the file is on `gpu/xenos-driver`), then SC-1's second half under six threads and the GPU on a profile that allows six processors (never `gdvfix`/`gpudev`). A merge of `platform/sc1-sensors` into `main` is the lead's and the owner's decision. Open: the scale of the fraction byte, and the clock that loses about 8 s per hour (SC-4). After a pass: `xbox-health.sh` prints the temperatures (proposed to the lead; the file is on `gpu/xenos-driver`, not on `main`), then SC-1's second half under six threads and the GPU on a profile that allows six processors (never `gdvfix`/`gpudev`). For SC-3: log the unsolicited `83 70` (thermal shutdown triggered). Open: the scale of the fraction byte (no source gives it), and XeLL's files other than `main.c` (not read).
 
 ## 2026-11-25: SMP two-hour uptime test with six CPUs
 
