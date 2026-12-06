@@ -313,7 +313,7 @@ How it is told from the running driver: the AU-1 boot line (as with `XAU1.MKE`),
 - AU-3's candidate passes with I0 to I3. Then a test profile with `XenonAudioGainTop` = 0 (or the owner's T) as a plain key, tested on its own, before anything goes to `main`; the curve's own shape (equal dB steps) is judged by ear on the Mac's volume slider at that sitting.
 - G8 is a measurement, not a criterion: if R6 loses fewer starts than AU-1's R0-hdmi on the old scale (counts of 10), the lost start depends on the level (S1 with a threshold).
 
-About 15 minutes in one boot plus the restart. Queue entry: in the note to the lead of 2026-12-06 11:52 (`coordination/notes/lead.md`).
+About 15 minutes in one boot plus the restart. Queue entry: in the note to the lead of 2026-12-06 11:53 (`coordination/notes/lead.md`).
 
 ### Next step (AU-3)
 
