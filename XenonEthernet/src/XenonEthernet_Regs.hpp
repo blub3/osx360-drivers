@@ -84,9 +84,15 @@
 #define kXenonEthernetRegRxMacControlAcceptSelfPhys   BIT9
 #define kXenonEthernetRegRxMacControlAcceptMulticast  BIT10
 #define kXenonEthernetRegRxMacControlAcceptBroadcast  BIT11
+// Value initHardware() writes: the bits 3 to 5 as libxenon writes them (meaning not
+// known), the console's own address, multicast (with the hash table below) and broadcast.
+#define kXenonEthernetRegRxMacControlStart            0x0E38
 // MAC address.
 #define kXenonEthernetRegRxMacAddress           0x62
 
+// Multicast hash table, 64 bits: bit n of the pair (0x68 holds 0 to 31, 0x6C 32 to 63)
+// passes multicast frames whose destination's Ethernet CRC ends in n (the layout of
+// SiS 190, whose registers these are: Linux drivers/net/ethernet/sis/sis190.c).
 #define kXenonEthernetRegRxHashTable1     0x68
 #define kXenonEthernetRegRxHashTable2     0x6C
 #define kXenonEthernetRegRxWakeOnLan      0x70

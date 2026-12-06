@@ -71,6 +71,10 @@ bool XenonEthernet::start(IOService *provider) {
     XESYSLOG("Test knobs are on: every %u frames one no-mbuf drop and one failed set; every %u receive handlings a %u ms hold",
       kXenonEthTestFrameEvery, kXenonEthTestStallEvery, kXenonEthTestStallMS);
   }
+  _multicastEnabled = (getProperty("XenonEthernetMulticast") == kOSBooleanTrue);
+  if (_multicastEnabled) {
+    XESYSLOG("Multicast filter is on: the hash table follows the family's multicast list");
+  }
 
   if (!super::start(provider)) {
     XESYSLOG("super::start() returned false");
@@ -167,6 +171,9 @@ IOReturn XenonEthernet::enable(IONetworkInterface *interface) {
   if (!initHardware()) {
     return kIOReturnIOError;
   }
+  // initHardware() left the receive filter in its start state; the family sends its
+  // filters again after every enable.
+  resetRxFilter();
 
   // Report the current link status.
   phyUpdateLinkStatus();

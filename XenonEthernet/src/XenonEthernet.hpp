@@ -102,6 +102,8 @@ public:
 
   // IOEthernetController overrides.
   IOReturn getHardwareAddress(IOEthernetAddress *addrP);
+  IOReturn setMulticastMode(bool active);
+  IOReturn setMulticastList(IOEthernetAddress *addrs, UInt32 count);
 
 private:
   IOPCIDevice         *_pciParent;
@@ -142,6 +144,12 @@ private:
   // Keys from the personality (Info.plist in the mkext), all off by default.
   bool                        _rxRestartEnabled;    // XenonEthernetRxRestart
   bool                        _testKnobsEnabled;    // XenonEthernetTestKnobs
+  bool                        _multicastEnabled;    // XenonEthernetMulticast
+
+  // Receive filter state, as the family last set it (XenonEthernet_Filter.cpp).
+  bool                        _multicastActive;
+  UInt32                      _multicastCount;
+  UInt32                      _multicastHash[2];
 
   // Test knob state.
   UInt32                      _testRxFrames;
@@ -171,6 +179,10 @@ private:
   // Event counts.
   void publishEvent(UInt32 event);
   void noteEvent(UInt32 event);
+
+  // Receive filter functions.
+  void resetRxFilter(void);
+  void writeRxFilter(void);
 
   // Hardware functions.
   void handleInterrupt(IOInterruptEventSource *intEventSource, int count);

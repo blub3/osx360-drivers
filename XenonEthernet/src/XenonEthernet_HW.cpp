@@ -135,7 +135,7 @@ bool XenonEthernet::initHardware(void) {
 
 
   writeReg16(kXenonEthernetRegRxMpsControl, 0x05F2);
-  writeReg16(kXenonEthernetRegRxMacControl, 0x0E38);
+  writeReg16(kXenonEthernetRegRxMacControl, kXenonEthernetRegRxMacControlStart);
 
 
   writeReg32(kXenonEthernetRegStationControl, 0x04001001);
