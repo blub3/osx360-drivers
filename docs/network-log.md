@@ -618,11 +618,60 @@ PC's `de_DE` locale makes `mawk` read "6.96" as 6 and compare "12.3" and
 "5" as strings, so a check like "ping back within 5 s" could pass at
 12.3 s. `nw1-test.sh` had not run since its time checks were written.
 
+## 2026-12-06 17:49 to 17:52: the `network` slot on `rfsh1`: N1 to N5 pass
+
+The `rfsh1` boot of 17:32:14 (the owner's eject start, 1920x1080, cache
+boot, one processor, XenonEthernet 0.0.6d1, nothing loaded by hand; the
+stick's default already back on `gdvfix`). Claimed with `quiet` 17:49:50,
+released 17:52:23; `rfsh1-net.sh` without N6 (the lead, 17:48: the owner
+not asked, and a lost link would cost the sound start that follows). The
+lead's numbers for this boot: copy 548 to 551 ms per screen in 68 bursts,
+longest burst 8.65 ms.
+
+| No. | Result | Base 1080p (13:15:57 boot) | Verdict |
+| --- | --- | --- | --- |
+| N1 | 1920x1080; "XenonPE::mapGPU(): refresh candidates: interrupts on, band 16 rows (10 ms apart), fast loop on, timing on" | | pass (see below) |
+| N2 | 20 ms ping at rest: 1500 of 1500, no reply over 50 ms, longest 9 ms (about 76 of 256 descriptors at 8500 frames/s) | about 0.7 s of every 1.2 s deaf (arithmetic) | pass |
+| N3a | `nc` up 9.50, 9.45, 9.40; down 9.59, 9.63, 9.66 MiB/s; means 9.45 and 9.63 | 4.94 and 4.78 | pass (1.91 and 2.01 times) |
+| N3b | at least 6.5 both ways predicted (6.5 to 8.5) | | holds, above the range |
+| N4 | 20 ms ping beside the transfers: 5141 of 5141, none over 50 ms, longest 23 ms (about 195 of 256) | | pass |
+| N5 | SSH works; SSH up 5.12, down 5.22 MiB/s | 3.40 / 3.42 | pass |
+| N6 | not run | | |
+
+Also: external interrupts 7214 to 8729/s (base 5355 to 5968); `top`
+during the upload 90% system, 6% idle; during the download 76% system,
+23% idle. The upload is now bound by the processor.
+
+N1's check in the script matched a `sudo` log line of another thread's
+grep for the same words, not the kernel's line; the kernel's line was then
+read by hand at 17:52 (quoted above), so N1 passes. The script now reads
+only the kernel's line.
+
+**What follows**
+- **The ring:** the longest wait a frame had was 9 ms at rest and 23 ms
+  while the processor was busy with the transfers. At the flood's rate
+  that is 76 and 195 of the 256 descriptors: below the point where this
+  driver's receiver stops, but under load with a margin of only 1.3 (256 /
+  195), not the 2 I wanted (15 ms). Not proven by a flood (N6 not run).
+- **Throughput:** twice the 1080p base and above my prediction (6.5 to
+  8.5). I had scaled by the processor share the copy keeps (about a third);
+  the gain is larger, so the deaf windows cost more than their share of
+  time: the TCP restart after each window (inference, consistent with the
+  720p result being just under its prediction). The driver is not the
+  bound at these rates: the upload ran with 6% idle.
+- **For `nw1u`: nothing in its criteria changes.** With `rfsh1`'s copy the
+  floods would rarely fill the ring by themselves, but the margin under
+  load is small, and the knob's 100 ms hold and any other long stretch
+  still fill it; so the kick and the watchdog stay needed, and `nw1u` (old
+  XenonPlatform, a full ring in every window) remains the right test of
+  recovery. A candidate default would be `rfsh1`'s XenonPlatform together
+  with 0.0.6d7.
+
 ## Next step
 
-1. The `network` slot on `rfsh1` (5 minutes after `gpu` and `audio`):
-   claim, `XenonEthernet/tools/rfsh1-net.sh` (N6 only with `FLOOD=yes` on
-   the owner's word), release; results against N1 to N6 here.
+1. N6 (the flood on `rfsh1`) only if the lead and the owner want the
+   direct proof; otherwise the combined profile (`rfsh1`'s XenonPlatform
+   with 0.0.6d7) answers it with the counts.
 2. The `nw1u` sitting (entry proposed to the lead at 13:38); its start is
    the owner's. If it passes: the kext of `network/nw4-panic-on-nw1` for
    `platform` (decision 4).

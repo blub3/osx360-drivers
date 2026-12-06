@@ -25,7 +25,8 @@ gap_win()  { sed -n 's/.*lost), \([0-9]*\) deaf windows.*/\1/p'; }
 
 # ---- N1: what booted.
 MODE=$(x "grep -h 'XenonFramebufferTest: \\(attached to\\|probe score\\)' /var/log/system.log | tail -1" | grep -o '[0-9]\{3,4\}x[0-9]\{3,4\}' | head -1)
-REFRESH=$(x "grep -h 'refresh candidates' /var/log/system.log | tail -1 | cut -c1-200")
+# The kernel's own line only: other threads' greps for it are logged by sudo with the same words.
+REFRESH=$(x "grep -h 'kernel\\[0\\]:.*refresh candidates' /var/log/system.log | tail -1 | sed 's/^.*kernel\\[0\\]: //' | cut -c1-160")
 VER=$(x 'kextstat' | sed -n 's/.*osx360\.XenonEthernet (\([^)]*\)).*/\1/p')
 log "N1: screen $MODE; XenonPE: ${REFRESH:-no refresh line}; XenonEthernet $VER; uptime: $(x uptime)"
 case $MODE in
