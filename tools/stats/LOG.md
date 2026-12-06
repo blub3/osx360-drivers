@@ -570,3 +570,289 @@ whether the USB disk's driver publishes `Statistics`; the open menu seen
 once; the memory after one hour; the `smc` "poll off" path on the default
 boot); the values path of `smc` only on a boot with the poll on. Then the
 settings in the menu (interval, what the menu bar shows, the interface).
+
+## 2026-12-06 19:33 to 20:08, task 4: the settings, the README, the Xbox's next slot prepared (host lane)
+
+The lead's task of 19:31 (`coordination/notes/stats.md`): the settings in
+the menu (interval, what the menu bar shows, the network interface), kept in
+the preferences, a wrong or missing value falling back to the default,
+tested by the unit test and the text mode; `README.md` for the owner; the
+Xbox's next slot as one script, prepared and not run, refusing without the
+desk's claim, with its criteria here now; a clean build on the G5. The Xbox
+is off since 19:26; nothing runs on it in this task.
+
+### Pass criteria for the host part (written 19:38, before the code)
+
+1. **Build:** `make rebuild` from clean on the G5: 0 warnings (`-Werror`),
+   exit 0; the AltiVec scan 0 in the program, at least 1 in the control.
+   `nm -u`: still no `IOServiceOpen` and no `IOConnect*`; the preferences
+   only through `CFPreferencesCopyAppValue`, `CFPreferencesSetAppValue` and
+   `CFPreferencesAppSynchronize` of the program's own domain.
+2. **Unit test:** every case passes, task 3's 46 and new ones: the defaults
+   (2 s; CPU, memory, temperature on; network off; interface automatic);
+   each key's right values used; wrong values back to the default and named
+   (`Interval` 7, 0, -2, 2.5, "abc", an array; `ShowCPU` 2 and "maybe";
+   `NetworkInterface` "en 0", "EN0", 16 characters, a number); the
+   conversion of a number, a boolean, a text, an array and a date as the
+   preferences give them; the menu bar text with each switch, and
+   "XenonStats" when nothing is left to show; the settings' items, their
+   check marks, and choosing one changes exactly that setting.
+3. **Text mode, no preference file** (G5, `CFFIXED_USER_HOME` pointing into
+   `~/osx360-build/stats/`): the "Preferences" line says "default" for all
+   six keys; the menu shows "Update every 2 s" with 2 s checked, CPU,
+   memory and temperature checked, network not, the interface automatic;
+   exit 0.
+4. **Text mode, right values** written there by `defaults` (`Interval` 5,
+   `ShowCPU` no, `ShowNetwork` yes, `NetworkInterface` en1): all four used
+   ("set"), the menu bar text without `CPU` and with `NET`, 5 s checked,
+   en1 checked. **Wrong values** (`Interval` 7, `ShowMemory` "maybe",
+   `NetworkInterface` "en 1"): each back to its default and named "wrong";
+   exit 0. No preference file of XenonStats in the G5's
+   `~/Library/Preferences` before or after.
+5. **The program on the G5:** `open` over SSH starts it; at the start it
+   builds the whole menu, settings included (the code a click would run,
+   without the click); the status item is seen in a capture with the
+   default text; no crash log; quit afterwards. Choosing a setting with a
+   click is not tested by hand here (no hands at a console); its logic is
+   in the unit test (2).
+6. **README.md:** what it shows, how to build, how to start and quit it on
+   the Xbox by hand, what each "missing" line means, what it never does;
+   short and plain.
+7. **The slot script** (`xbox-slot.sh`): `bash -n` clean; with the desk
+   free it refuses (exit 1) before it contacts any machine (tested now);
+   a trial against the G5 (`XS_SLOT_HOST=g5`, the hour shortened to
+   120 s, no claim and no health check, which are for the Xbox) runs every
+   other step and its comparisons say PASS.
+
+### Pass criteria for the Xbox's next slot (written 19:39; the slot is not run in this task)
+
+The script is `tools/stats/xbox-slot.sh` (`start`, `shot`, `finish`); it
+writes everything into `tools/stats/build/xbox-slot-<time>/` on this PC.
+The slot takes about 66 minutes: about 5 minutes of checks, the hour
+(the claim held, not quiet: other threads may look), 1 minute to finish.
+It needs no restart and does not touch the boot stick.
+
+- **S0, the claim:** `start`, `shot` and `finish` refuse (exit 1) unless
+  `desk.sh check stats` passes, before they contact the Xbox.
+- **S1, health before:** `xbox-health.sh --no-gpu-suite`: HEALTH PASS; the
+  crash-log count N kept for S13.
+- **S2, the state:** `desk.sh state stats` in the output (the boot, the
+  profile's mkext, whether the driver cache was used).
+- **S3, the build:** no XenonStats running; the G5's bundle copied to
+  `~/osx360-stats/XenonStats.app`; the executable's MD5 on the Xbox equals
+  the G5's.
+- **S4, `cpu` and `mem`:** `--sample --interval 5 --count 1` beside
+  `top -l 2 -s 5`: the busy share within 3 points of `top`'s second
+  sample; 450 to 550 ticks (one processor at 100 Hz); wired, active,
+  inactive and free each within 2 MB of `vm_stat` read right after.
+- **S5, `load`:** the three load averages of `--menu` within 0.05 of
+  `sysctl vm.loadavg` read right after; the uptime within 1 minute of
+  `kern.boottime`.
+- **S6, `net`:** the interface chosen by itself is the one with the Xbox's
+  address; its counters within 64 KB of `netstat -ib` read right after;
+  with 20 MB sent from this PC inside a 15 s interval, the receive rate
+  times 15 s within 10 % of `netstat -ib`'s difference around it.
+- **S7, `disk` space:** total and free within 0.1 GB of `df -k /`.
+- **S8, `Statistics` on the USB disk** (a finding either way): (a) the
+  driver of the disk under `/` publishes it: the program's counters within
+  1 MB of that driver's in `ioreg`, and a 32 MB write with `sync` inside a
+  10 s interval shows between 32 and 40 MB written (rate times 10 s); or
+  (b) it does not: the line says "no throughput (its driver publishes no
+  statistics)" and `ioreg` shows no `Statistics` for that disk. Pass when
+  the program and `ioreg` agree.
+- **S9, `smc`:** `ioreg -r -c XenonSMC` (a read of the registry; nothing
+  goes to the controller). On the default boot expected: the node without
+  `SMCTempCPU`, and the program says "no sensor data (XenonSMC's sensor
+  poll is off)" with no temperature in the menu bar. On a boot with the
+  poll on: the four temperatures equal the keys' hundredths rounded, the
+  fan target equal to `SMCFanTargetRaw`. Without the node: "no XenonSMC
+  driver". Pass when the program's path and values match the registry.
+- **S10, text mode on Tiger:** `--menu` exits 0; no preference file of
+  XenonStats on the Xbox, and the "Preferences" line says "default" for
+  all six keys; the menu bar text, 13 lines, the three settings items with
+  their choices, "Quit XenonStats".
+- **S11, the hour:** the end time printed before the program starts;
+  `open` starts it; a capture shows the status item; a recorder on the
+  Xbox (`/tmp/osx360-stats-slot/`) writes `ps` of the program every
+  5 minutes, 13 readings. Pass: resident at most 8192 KB; at most 256 KB
+  more at 60 minutes than at 5 minutes; its own time over the hour at most
+  7.2 s (0.20 % of the processor).
+- **S12, the open menu (for the owner's click, not run by the script):**
+  the owner clicks the status item once while the hour runs;
+  `xbox-slot.sh shot` takes the picture. Recorded as seen or not seen; a
+  crash fails.
+- **S13, finish** (`finish`, at or after the end time): XenonStats quit with
+  `kill -TERM`, no XenonStats process after 5 s, no crash log of it;
+  `xbox-health.sh --no-gpu-suite --crashes N`: HEALTH PASS; the temporary
+  folder on the Xbox removed; `~/osx360-stats/XenonStats.app` stays; no
+  preference file unless the owner chose a setting in S12.
+
+**Amendment (decided while writing the script, before its first trial at 19:51):** S8 (a)'s write check
+becomes: the write rate times 10 s within 10 % of the driver's
+`Bytes (Write)` difference in `ioreg` read around the interval, and that
+difference at least 32 MB. The fixed band "32 to 40 MB" could fail for no
+fault: the interval runs a little longer than 10 s, so rate times 10 s
+understates what was written.
+
+### What was built
+
+- **The settings** (`src/xs_settings.c`, `src/xs_settings.h`): six keys in
+  the program's own domain (`Interval` 2, 5 or 10; `ShowCPU`,
+  `ShowMemory`, `ShowTemperature`, `ShowNetwork`; `NetworkInterface`). The
+  rules are plain C on text: a missing key is the default; a value the
+  menu does not offer is the default too and is kept as "wrong" for the
+  report. `src/xs_prefs.c` reads and writes them through CoreFoundation
+  (`CFPreferencesCopyAppValue`, `CFPreferencesSetAppValue`,
+  `CFPreferencesAppSynchronize`, the program's domain only) and turns each
+  value into text first (a number as digits, a boolean as 1 or 0, any other
+  type as `<CFArray>` and so on), so the program and the text mode share
+  one set of rules.
+- **The menu bar text** takes the switches: `CPU 12%  MEM 96M  NET
+  1.2K/350B  65°`, the parts in that order; `XenonStats` when nothing is
+  left to show, so the item can still be clicked.
+- **The menu:** after the 13 lines a separator, three items with submenus
+  ("Update every 2 s", "Show in the menu bar", "Network interface:
+  automatic (en1)") built from `xs_format_settings`, a separator, Quit. A
+  choice writes its one key; an interval change restarts the timer and the
+  paces; an interface change starts the network rate again. The program
+  builds the whole menu once at the start (what a click runs) and again
+  each time it opens. A wrong preference at the start goes once to the
+  console log.
+- **The text mode** `--menu` reads the preferences as the program does,
+  prints a "Preferences:" line (each key, its value, set, default or
+  wrong), the menu bar text, the 13 lines, the settings' items (a submenu's
+  title ends in ` >`, its choices follow indented, `*` = checked) and Quit.
+  `--interval` and `--interface` replace the settings for that run only;
+  `--sample` reads no preferences (a fixed measuring tool).
+- **`README.md`** for the owner.
+- **`xbox-slot.sh`**: the next Xbox slot, S0 to S13 (`start`, `shot`,
+  `finish`), refusing without the desk's claim before it contacts any
+  machine; output into `build/xbox-slot-<time>-<host>/` (outside git).
+
+### Results (G5, Mac OS X 10.5.8, 19:43 to 20:02)
+
+- **1, build: pass.** `g5-build.sh rebuild` at 19:43: 0 warnings
+  (`-Werror`; the first try at 19:43 stopped on one, a `char (*)[16]`
+  passed as `const`, fixed), exit 0. Executable
+  `0cf39db24ab3fe15fd6b06aed1421cb9`, Mach-O `ppc750`; `otool -L` as in
+  task 3. AltiVec scan: **6035 instructions, 0 AltiVec**; the control 2.
+  `nm -u`: `CFPreferencesAppSynchronize`, `CFPreferencesCopyAppValue`,
+  `CFPreferencesSetAppValue`, and from IOKit the same seven reads as in
+  task 3: no `IOServiceOpen`, no `IOConnect*`. Built again from clean at
+  20:02 after the write test was added (below): the same executable,
+  `0cf39db24ab3fe15fd6b06aed1421cb9`, 6035 instructions, 0 AltiVec.
+- **2, unit test: pass, 151 cases, 0 failed** (20:02; task 3's 46 and 105
+  new):
+  the defaults; right values (`Interval` "5", "10"; `ShowCPU` "0", "YES";
+  `ShowMemory` "false"; `ShowNetwork` "1"; `NetworkInterface` "en1",
+  "bridge0", "", 15 characters); wrong ones back to the default (`Interval`
+  "7", "0", "-2", "2.5", "abc", "<CFArray>", "0010"; `ShowCPU` "2";
+  `ShowNetwork` "maybe"; `NetworkInterface` "en 0", "EN0", 16 characters,
+  "5", "en"); the report line; the CoreFoundation values 5, -2, 2.5, true,
+  false, "en3", an array (`<CFArray>`), a date (`<CFDate>`), a text too
+  long; the menu bar text with each switch, `XenonStats` with none and with
+  only a missing temperature, `NET ..` and `NET --`; the short rates; the
+  settings' 13 items with two interfaces and their check marks, 14 with an
+  interface not up; each choice changes exactly its own setting, a second
+  choice of the same interval nothing, an item with a submenu nothing.
+  Added at 20:00, after the criteria: **the writing of the preferences**
+  (8 cases), by the program's own `xs_settings_write`, into
+  `build/test-home` (`make test` sets `CFFIXED_USER_HOME` there; without
+  it the test writes nothing and fails): six keys written, the file in
+  that home, all read back as set (10 s, memory and network, en3),
+  "automatic" removes its key, everything removed at the end. XenonStats
+  files in the G5's `~/Library/Preferences`: 0 before and after.
+- **3, text mode, no preference file: pass** (19:44:29,
+  `CFFIXED_USER_HOME=~/osx360-build/stats/prefhome`; checked first that
+  `defaults` then writes there and not into `~/Library/Preferences`):
+  `Preferences: Interval 2 (default), ShowCPU yes (default), ShowMemory yes
+  (default), ShowTemperature yes (default), ShowNetwork no (default),
+  NetworkInterface automatic (default)`; `Menu bar: CPU 4%  MEM 596M`;
+  `Update every 2 s >` with `* 2 s`; CPU, Memory, Temperature checked,
+  Network not; `Network interface: automatic (en1) >` with `* Automatic`,
+  then en0, en1, fw0; exit 0.
+- **4, text mode, right and wrong values: pass.** Right (19:44:32; `defaults
+  write` `Interval -int 5`, `ShowCPU -bool NO`, `ShowNetwork -bool YES`,
+  `NetworkInterface en1`): all four "(set)", `Menu bar: MEM 595M  NET
+  317B/195B`, `* 5 s`, CPU unchecked, Network checked, `Network interface:
+  en1 >` with `* en1`; the two samples 5 s apart. Wrong (19:44:37;
+  `Interval -int 7`, `ShowMemory maybe`, `NetworkInterface "en 1"`):
+  `Interval 2 (wrong: "7")`, `ShowMemory yes (wrong: "maybe")`,
+  `NetworkInterface automatic (wrong: "en 1")`, the others as set; `* 2 s`,
+  Memory checked, `* Automatic`; exit 0 each time. XenonStats files in the
+  G5's `~/Library/Preferences`: 0 before and after; the test file is in
+  `~/osx360-build/stats/prefhome/` only.
+- **5, the program on the G5: pass.** `open` over SSH at 19:44:52 (pid
+  2317, 3120 KB), the start built the whole menu, settings included; the
+  window server lists its item at x 458, 146 x 22 pixels; the capture at
+  19:45:00 shows `CPU 6%  MEM 597M` (crop outside git: shared notes folder,
+  `stats-g5-menubar-task4.png`, `0dbe7707e883f152b6a53adf0038438d`). Quit
+  at 19:45:21 (`kill -TERM`, 0:00.12, 3124 KB): no process after 3 s, no
+  crash log, no preference file. **Not tested:** a choice made with a
+  click (no hands at the G5). What a choice runs is tested in parts: its
+  logic and the writing of its key in the unit test (2), the timer's
+  restart only by reading the code.
+- **6, README.md: written** (what it shows, build, start and quit on the
+  Xbox, a table of the "missing" lines, what it never does).
+- **7, the slot script:** `bash -n` clean (no `shellcheck` on this PC).
+  **S0 before the trials, the desk free: pass**: `start`, `shot` and `finish` each
+  print "refused: the stats thread does not hold the Xbox" and exit 1, with
+  fake `ssh` and `scp` first in `PATH` recording 0 calls, and no output
+  folder made. **Trials against the G5** (`XS_SLOT_HOST=g5`, the hour
+  120 s with readings every 30 s):
+  - Trial 1 (19:51:53): the copy to the G5 failed (the new `scp` speaks
+    SFTP, and the G5's old server cannot resolve a folder not yet there):
+    the bundle now goes by `tar` over SSH.
+  - Trial 1 again (19:52:02): S3, S4, S6 counters, S7, S8, S9, S10, S11,
+    S13 PASS; two faults of the script, not of the program: S5 read the
+    boot time from `usec = 0` (a greedy pattern), and S6's rate check
+    compared "0,9" as text (this PC's locale prints decimal commas; the
+    rate itself was within 0.03 % of `netstat`). Fixed: an anchored
+    pattern and `LC_ALL=C`. `finish` also exited 1 on its last line; fixed.
+  - Trial 2 (19:55:24): S5 PASS; S6's rate empty: on 10.5 `nohup` refused
+    ("can't migrate to background session"). The background jobs now run
+    without `nohup` and ignore SIGHUP themselves.
+  - Trial 3 (19:58:42), every step: see below.
+  - **Trial 3 (19:58:42 to 20:01:52): every step PASS.** S3 the copy
+    (`0cf39db2…`); S4 busy 5.1 against `top` 5.27, 1017 ticks in 5 s on 2
+    processors, wired 392/391.6, active 204/202.5, inactive 52/52.0, free
+    9067/9068.2 MB; S5 load equal to `vm.loadavg`, up 200 min against 200;
+    S6 `en1`, the interface of the SSH address (IPv6), counters equal to
+    `netstat`, 20 MB in 0.9 s: 1491057 B/s x 15 s = 22365855 bytes against
+    `netstat`'s 22373214 (0.03 %); S7 space equal to `df` to the MB; S8 (a)
+    `disk0` publishes `Statistics`, counters equal to `ioreg` (write 4 KB
+    apart), the 32 MB write 33702800 bytes against `ioreg`'s 33708032;
+    S9 "no XenonSMC driver"; S10 32 lines, six "(default)"; S11 5 readings
+    over 120 s, resident 3116 to 3124 KB, 0.11 s = 0.092 %; S13 no process
+    after quit, no crash log, no preference file, the temporary folder
+    removed. Not run in a trial (the Xbox's alone): the claim's pass, S1,
+    S2, the health after, the captures S11 and S12.
+
+  On the G5 the trials leave `~/osx360-build/stats/slot-trial/XenonStats.app`
+  only; this PC keeps their output in `tools/stats/build/` (outside git).
+
+### Summary of task 4
+
+| Criterion | Result |
+| --- | --- |
+| 1 build from clean, checks | pass: 0 warnings, 0 AltiVec in 6035 instructions; preferences only by the three CoreFoundation calls |
+| 2 unit test | pass: 151 cases, 0 failed (the writing of the preferences added at 20:00) |
+| 3 text mode, no preference file | pass: all six default |
+| 4 text mode, right and wrong values | pass: right ones set, wrong ones back to the default and named |
+| 5 the program on the G5 | pass: `CPU 6%  MEM 597M`, the menu built at the start; a choice with a click not tested |
+| 6 README.md | written |
+| 7 the slot script | pass: refuses without the claim (0 calls); trial 3 against the G5 PASS in every step |
+
+The slot is ready, not run: `tools/stats/xbox-slot.sh start` under the
+desk's claim (about 3 minutes of checks, then the hour; the end time is
+printed first), `shot` after the owner's click, `finish` after the end
+time, then the release. It needs the Xbox up, nothing else; a sitting only
+if the owner is to click the menu (S12), which is the one part that needs
+hands.
+
+### Next step
+
+Wait for the lead's next task. Ready: the Xbox slot (`xbox-slot.sh`, S0 to
+S13 above), about 66 minutes under the claim, not quiet, no restart; the
+owner's one click for S12 during the hour. After it: the `smc` values path
+on a boot with the poll on.

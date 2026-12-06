@@ -20,6 +20,7 @@
 #include <net/if.h>
 
 #include "xs_sources.h"
+#include "xs_settings.h"
 
 int xs_net_open(xs_net *n, const char *name) {
   memset(n, 0, sizeof(*n));
@@ -146,4 +147,34 @@ xs_status xs_net_update(xs_net *n, int present, const char *name,
 
 void xs_net_close(xs_net *n) {
   (void) n;
+}
+
+/* For the menu's interface choices: each interface that is up and not
+   loopback, once, by its link entry, in the system's order. */
+int xs_net_list(char names[][XS_IFNAME], int max) {
+  struct ifaddrs  *list;
+  struct ifaddrs  *ifa;
+  int             count = 0;
+  int             seen;
+  int             i;
+
+  if (getifaddrs(&list) != 0) {
+    return 0;
+  }
+  for (ifa = list; (ifa != NULL) && (count < max); ifa = ifa->ifa_next) {
+    if ((ifa->ifa_addr == NULL) || (ifa->ifa_addr->sa_family != AF_LINK) ||
+        ((ifa->ifa_flags & IFF_UP) == 0) || ((ifa->ifa_flags & IFF_LOOPBACK) != 0)) {
+      continue;
+    }
+    seen = 0;
+    for (i = 0; i < count; i++) {
+      seen |= (strcmp(names[i], ifa->ifa_name) == 0);
+    }
+    if (!seen) {
+      strlcpy(names[count], ifa->ifa_name, XS_IFNAME);
+      count++;
+    }
+  }
+  freeifaddrs(list);
+  return count;
 }

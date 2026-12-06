@@ -103,8 +103,10 @@ last four lines are real menu items. The menu is filled when it opens, from
 the latest sample, so an open menu costs nothing more than a closed one.
 
 **As built (task 3, 2026-12-06):** 13 lines, two of them separators, then
-a separator and "Quit XenonStats"; the two settings items come with the
-settings, later. `XenonStats --menu` prints exactly these lines (the same
+a separator and "Quit XenonStats"; since task 4 the three settings items
+(section 5) and a separator come before "Quit XenonStats", and `--menu`
+first prints a "Preferences:" line (each key, its value, and whether it was
+set, default or wrong). `XenonStats --menu` prints exactly these lines (the same
 function, `xs_format_menu`, fills the menu). On the G5:
 
 ```
@@ -230,18 +232,60 @@ node and never opens a connection to the driver.
 
 ## 5. Settings
 
-In the user's defaults (`~/Library/Preferences/<bundle identifier>.plist`),
-changed from the menu, never by hand needed:
+In the program's own preferences domain
+(`~/Library/Preferences/io.github.blub3.osx360.XenonStats.plist`), changed
+from the menu, never needed by hand:
 
-| Key | Values | Default |
+| Key | Values taken | Default |
 | --- | --- | --- |
-| `Interval` | 2, 5, 10 (seconds; values below 2 are raised to 2) | 2 |
-| `ShowCPU`, `ShowMemory` | yes/no | yes |
+| `Interval` | 2, 5 or 10 (seconds), as a number or as those digits | 2 |
+| `ShowCPU`, `ShowMemory` | yes/no: a boolean, 0 or 1, or the text YES, NO, true, false | yes |
 | `ShowTemperature` | yes/no; shown only while the values exist | yes |
-| `ShowNetwork` | yes/no | no |
-| `NetworkInterface` | a BSD name (`en3`), or empty for the first interface that is up, not loopback, with an address | empty |
+| `ShowNetwork` | yes/no; `NET 1.2K/350B` (in/out per second) in the menu bar | no |
+| `NetworkInterface` | a BSD name (lower-case letters, then digits, at most 15 characters), or empty for automatic | automatic |
 
-No preferences window (it would cost code and memory for four switches).
+**As built (task 4, 2026-12-06):**
+
+- One set of rules in plain C (`xs_settings.c`): a missing key means the
+  default; a value the menu does not offer (7 s, "maybe", "en 0", an array)
+  also means the default and is kept as "wrong" for the report. The
+  program and the text mode read the preferences the same way
+  (`xs_prefs.c`: `CFPreferencesCopyAppValue` of the program's domain only;
+  each value turned into text first, so the unit test checks the rules and
+  the conversion of each type).
+- The program reads them once at the start and writes one key when a choice
+  changes it (`CFPreferencesSetAppValue`, `CFPreferencesAppSynchronize`;
+  "Automatic" removes the interface key). A wrong value at the start is
+  written once to the console log.
+- With nothing left to show (all off, or only the temperature and it is
+  missing) the menu bar shows `XenonStats`, so the item can still be
+  clicked.
+- The menu's settings part: three items with submenus, built from
+  `xs_format_settings` (the program's menu and `--menu` alike):
+
+  ```
+  Update every 2 s >
+    * 2 s
+      5 s
+      10 s
+  Show in the menu bar >
+    * CPU
+    * Memory
+    * Temperature (while the sensors report)
+      Network
+  Network interface: automatic (en1) >
+    * Automatic (the first one up)
+      en0
+      en1
+      fw0
+  ```
+
+  The interfaces listed are those up and not loopback when the menu opens;
+  a chosen one that is not up is listed as `en9 (not up)`.
+- An interval change restarts the timer and the disk's and sensors' paces;
+  an interface change starts the network rate again (`..` for one tick).
+
+No preferences window (it would cost code and memory for six keys).
 
 ## 6. Build: one binary for 10.4 and 10.5
 
@@ -318,6 +362,10 @@ processors are faster, so they say nothing about the Xbox's share.
 | Own cost (7.1 to 7.3) | method check | the test that counts |
 | The menu's lines without hands at a console: `XenonStats --menu` | yes (task 3) | yes |
 | The pure parts with fixed values (`make test`: wraps, rates, all three `smc` paths, staleness, units) | yes (task 3; runs on the G5) | — |
+| The settings' rules, the preference types and their writing (into `build/test-home`), the menu bar text with each switch, the settings' items and choices (`make test`) | yes (task 4) | — |
+| The settings through the real preferences: none, right, wrong (`--menu` with `CFFIXED_USER_HOME` in `~/osx360-build/stats/`) | yes (task 4) | the defaults only (no file is written there) |
+| A choice in the menu with a click | — (no hands at the G5) | the owner's click (`xbox-slot.sh`, S12) |
+| The whole Xbox slot: every source against Tiger's tools, `Statistics`, `smc`, an hour's memory (`xbox-slot.sh`) | a trial of the script | the next slot (criteria S0 to S13 in `LOG.md`) |
 | `smc` missing path ("no XenonSMC driver") | yes | — |
 | `smc` path "poll off" (node without keys) | — | yes, every default boot |
 | `smc` path with values | — | only on a boot with the poll on (`smcsen`, an owner's restart; or once the poll is in the default set) |
@@ -364,7 +412,9 @@ Pass criteria with numbers are written in `LOG.md` before each run.
    whole degrees, and the fan byte as it is.
 6. **Disk throughput** (bytes read and written per second): the block storage
    driver's `Statistics` property is public, but I have not looked whether
-   the USB SSD's driver publishes it under Tiger. Not in the first version.
+   the USB SSD's driver publishes it under Tiger. Built in task 3 (the G5's
+   drivers publish it; the program says "no throughput" where it is
+   absent); on the Xbox it is S8 of the next slot.
 7. **The Xbox's clock** loses about 8 s per hour (`platform` thread, SC-4).
    The uptime is computed from the clock and is off by as much.
 8. **64-bit interface counters** (`NET_RT_IFLIST2`) on 10.4: not checked; the
@@ -379,20 +429,25 @@ Pass criteria with numbers are written in `LOG.md` before each run.
    item or a place in `/Applications` only on the owner's word.
 3. CI for `tools/stats/`: not now.
 
-## 12. Steps after task 1 (proposed)
+## 12. Steps
 
-1. **Task 2, the Xbox:** the skeleton on Tiger, run by hand under the desk's
-   claim: starts, figures against `top` and `vm_stat`, the processor share
-   question (10.1), its own cost (7.1 to 7.3), regressions.
-2. Then `load`, `net`, `disk`, the menu's settings.
-3. Then `smc`, with its three paths, and its test on a boot with the poll on.
+Done: the skeleton (task 1), on the Xbox (task 2), the sources `load`,
+`net`, `disk`, `smc` and the text mode (task 3), the settings, the README
+and the Xbox slot's script (task 4).
+
+1. **The next Xbox slot** (`xbox-slot.sh`, `LOG.md` S0 to S13): every
+   source against Tiger's tools, `Statistics` on the USB disk, `smc` "poll
+   off", an hour's memory, the open menu with the owner's click.
+2. `smc` with values on a boot with the poll on.
 
 ## 13. Files
 
 | File | What |
 | --- | --- |
+| `README.md` | for the owner: what it shows, build, start and quit on the Xbox, the "missing" lines, what it never does |
 | `DESIGN.md` | this design |
 | `LOG.md` | the thread's log: work, evidence, numbers, "Next step" |
+| `xbox-slot.sh` | the Xbox slot of task 4's criteria S0 to S13 (`start`, `shot`, `finish`); refuses without the desk's claim |
 | `Makefile` | the build on the G5: `make`, `make rebuild`, `make check`, `make test`, `make menu`, `make clean` |
 | `g5-build.sh` | from the PC: copy this folder to the G5 and run `make` there |
 | `check-altivec.sh` | the AltiVec scan of a Mach-O file (run by `make check` on the G5) |
@@ -403,6 +458,8 @@ Pass criteria with numbers are written in `LOG.md` before each run.
 | `src/xs_smc.c` | the system controller's values, read from the `XenonSMC` node |
 | `src/xs_self.c` | the program's own share, the clock, all sources together |
 | `src/xs_format.c`, `src/xs_format.h` | text for the menu bar and the menu (`xs_format_menu`) |
+| `src/xs_settings.h`, `src/xs_settings.c` | the settings' rules, their report, the settings part of the menu (`xs_format_settings`) |
+| `src/xs_prefs.c` | the preferences through CoreFoundation (the program's own domain only) |
 | `src/XSController.h`, `src/XSController.m` | status item, menu, timer |
 | `src/main.m` | the start; `--menu` and `--sample` modes |
 | `test/xs_test.c` | the unit test (`make test`; a separate program, fixed values only there) |

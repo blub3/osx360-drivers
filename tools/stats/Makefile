@@ -34,7 +34,7 @@ LIBS      := -framework Cocoa -framework IOKit
 export MACOSX_DEPLOYMENT_TARGET := 10.4
 
 SOURCES_C := src/xs_cpu.c src/xs_mem.c src/xs_load.c src/xs_net.c src/xs_disk.c \
-             src/xs_smc.c src/xs_self.c src/xs_format.c
+             src/xs_smc.c src/xs_self.c src/xs_format.c src/xs_settings.c src/xs_prefs.c
 SOURCES_M := src/main.m src/XSController.m
 HEADERS   := $(wildcard src/*.h)
 OBJECTS_C := $(patsubst src/%.c,$(BUILD)/obj/%.o,$(SOURCES_C))
@@ -82,8 +82,11 @@ $(TEST): test/xs_test.c $(OBJECTS_C) $(HEADERS) Makefile
 	$(CC) $(CFLAGS) -c test/xs_test.c -o $(BUILD)/obj/xs_test.o
 	$(CC) $(LDFLAGS) -o $@ $(BUILD)/obj/xs_test.o $(OBJECTS_C) -framework IOKit -framework CoreFoundation
 
+# The test writes preferences only into build/test-home (CFFIXED_USER_HOME), never ~/Library.
 test: $(TEST)
-	$(TEST)
+	rm -rf $(BUILD)/test-home && mkdir -p $(BUILD)/test-home
+	CFFIXED_USER_HOME=$(CURDIR)/$(BUILD)/test-home $(TEST)
+	rm -rf $(BUILD)/test-home
 
 rebuild:
 	$(MAKE) clean

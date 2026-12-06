@@ -4,6 +4,7 @@
  */
 
 #include <stdio.h>
+#include <string.h>
 
 #include "xs_format.h"
 
@@ -60,32 +61,90 @@ void xs_format_uptime(char *buf, size_t size, unsigned long seconds) {
   }
 }
 
-void xs_format_title(char *buf, size_t size, const xs_all *a) {
-  char cpu_part[16];
-  char mem_part[16];
-  char temp_part[24];
+void xs_format_rate_short(char *buf, size_t size, unsigned int bps) {
+  unsigned int tenths;
 
-  switch (a->cpu.status) {
-    case XS_OK:      snprintf(cpu_part, sizeof(cpu_part), "%u%%", xs_percent(a->cpu.busy_permille)); break;
-    case XS_STALE:   snprintf(cpu_part, sizeof(cpu_part), "[%u%%]", xs_percent(a->cpu.busy_permille)); break;
-    case XS_WARMING: snprintf(cpu_part, sizeof(cpu_part), ".."); break;
-    default:         snprintf(cpu_part, sizeof(cpu_part), "--"); break;
+  if (bps < 1024u) {
+    snprintf(buf, size, "%uB", bps);
+    return;
+  }
+  if (bps < 1048576u) {
+    tenths = (unsigned int) ((((double) bps * 10.0) / 1024.0) + 0.5);
+    if (tenths < 100u) {
+      snprintf(buf, size, "%u.%uK", tenths / 10u, tenths % 10u);
+    } else {
+      snprintf(buf, size, "%uK", (tenths + 5u) / 10u);
+    }
+    return;
+  }
+  tenths = (unsigned int) ((((double) bps * 10.0) / 1048576.0) + 0.5);
+  if (tenths < 100u) {
+    snprintf(buf, size, "%u.%uM", tenths / 10u, tenths % 10u);
+  } else {
+    snprintf(buf, size, "%uM", (tenths + 5u) / 10u);
+  }
+}
+
+/* One part of the menu bar text, after two spaces when it is not the first. */
+static void xs_title_add(char *buf, size_t size, const char *part) {
+  size_t used = strlen(buf);
+
+  snprintf(buf + used, size - used, "%s%s", (used == 0) ? "" : "  ", part);
+}
+
+void xs_format_title(char *buf, size_t size, const xs_all *a, unsigned int show) {
+  char part[40];
+  char in[16];
+  char out[16];
+
+  buf[0] = '\0';
+
+  if ((show & XS_SHOW_CPU) != 0) {
+    switch (a->cpu.status) {
+      case XS_OK:      snprintf(part, sizeof(part), "CPU %u%%", xs_percent(a->cpu.busy_permille)); break;
+      case XS_STALE:   snprintf(part, sizeof(part), "CPU [%u%%]", xs_percent(a->cpu.busy_permille)); break;
+      case XS_WARMING: snprintf(part, sizeof(part), "CPU .."); break;
+      default:         snprintf(part, sizeof(part), "CPU --"); break;
+    }
+    xs_title_add(buf, size, part);
   }
 
-  switch (a->mem.status) {
-    case XS_OK:      snprintf(mem_part, sizeof(mem_part), "%uM", a->mem.used_mb); break;
-    case XS_WARMING: snprintf(mem_part, sizeof(mem_part), ".."); break;
-    default:         snprintf(mem_part, sizeof(mem_part), "--"); break;
+  if ((show & XS_SHOW_MEM) != 0) {
+    switch (a->mem.status) {
+      case XS_OK:      snprintf(part, sizeof(part), "MEM %uM", a->mem.used_mb); break;
+      case XS_WARMING: snprintf(part, sizeof(part), "MEM .."); break;
+      default:         snprintf(part, sizeof(part), "MEM --"); break;
+    }
+    xs_title_add(buf, size, part);
+  }
+
+  if ((show & XS_SHOW_NET) != 0) {
+    switch (a->net.status) {
+      case XS_OK:
+        xs_format_rate_short(in, sizeof(in), a->net.in_bps);
+        xs_format_rate_short(out, sizeof(out), a->net.out_bps);
+        snprintf(part, sizeof(part), "NET %s/%s", in, out);
+        break;
+      case XS_WARMING: snprintf(part, sizeof(part), "NET .."); break;
+      default:         snprintf(part, sizeof(part), "NET --"); break;
+    }
+    xs_title_add(buf, size, part);
   }
 
   // The temperature only while it exists; nothing at all when it is missing.
-  switch (a->smc.status) {
-    case XS_OK:    snprintf(temp_part, sizeof(temp_part), "  %d" XS_DEGREE, a->smc.celsius[XS_SMC_CPU]); break;
-    case XS_STALE: snprintf(temp_part, sizeof(temp_part), "  [%d" XS_DEGREE "]", a->smc.celsius[XS_SMC_CPU]); break;
-    default:       temp_part[0] = '\0'; break;
+  if ((show & XS_SHOW_TEMP) != 0) {
+    if (a->smc.status == XS_OK) {
+      snprintf(part, sizeof(part), "%d" XS_DEGREE, a->smc.celsius[XS_SMC_CPU]);
+      xs_title_add(buf, size, part);
+    } else if (a->smc.status == XS_STALE) {
+      snprintf(part, sizeof(part), "[%d" XS_DEGREE "]", a->smc.celsius[XS_SMC_CPU]);
+      xs_title_add(buf, size, part);
+    }
   }
 
-  snprintf(buf, size, "CPU %s  MEM %s%s", cpu_part, mem_part, temp_part);
+  if (buf[0] == '\0') {
+    snprintf(buf, size, "%s", XS_TITLE_EMPTY);
+  }
 }
 
 static void xs_line_cpu(char *buf, size_t size, const xs_cpu *cpu) {
@@ -288,7 +347,7 @@ static const char *xs_status_name(xs_status status) {
 void xs_format_sample_line(char *buf, size_t size, const xs_all *a) {
   char title[64];
 
-  xs_format_title(title, sizeof(title), a);
+  xs_format_title(title, sizeof(title), a, XS_SHOW_DEFAULT);
   snprintf(buf, size,
            "cpu %s %u.%u%% (user %u.%u%%, system %u.%u%%; %u ticks; %u of %u running); "
            "mem %s %u MB in use of %u MB (wired %u, active %u, inactive %u, free %u); "
