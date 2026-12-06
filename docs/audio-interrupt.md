@@ -231,6 +231,17 @@ Each sentence is "The quick brown fox jumps over the lazy dog, run *n*." The lis
 
 About 35 minutes in one boot, plus the restart into `au1` and the way back to `gdvfix` (the stick's default is not changed for good).
 
+### Sitting of 2026-12-06, block A (profile `au1`)
+
+State (the lead, 12:21): `au1` up by the eject button, kernel 12:19:02, SSH 12:19:48, the seven project drivers, one processor, driver cache used, 64689 free pages, no `panic.log`; the stick's default back to `gdvfix`.
+
+**Before the first round (12:22): the time base reads 0.** `system.log` at 12:19:32: `measureTimeBase(): Time base 328584600 ticks/s out of range, not used`, then the boot line `AU-1 candidates: keep running 0, idle signal 0 LSB, time base 0 ticks/s`. The kernel's `hw.tbfrequency` is 50,000,000, so the measurement's `IODelay(10000)` lasted about 65.7 ms instead of 10 ms at that point of the boot (6.6 times too long); the range check (1,000,000 to 200,000,000) caught it and set 0, as written. P0's criterion for the boot line is not met; what it means, from the code (`b97b1be`, the same as `XAU1.MKE`'s `cc6c197` here):
+
+- The time base is used only in `alignToHardware` (`stamp.ticks -= (frame * (_ticksPerSecond / 1000)) / 48`: divided by constants, never by the time base), and its only caller in `startAudio` is guarded by `(_keepRunning == 2) && (_ticksPerSecond != 0)`. With 0, mode 2 is never aligned: it takes mode 1's path (restart at descriptor 0). Nothing divides by the time base; the multiplication is not reached.
+- Mode 1 and candidate B do not read the time base at all. The interrupt mode's storm guard compares with it, but interrupt mode is off and sets its own value when switched on (not used here).
+
+**Decision.** Candidate A is run in **mode 1** (`set 1 …`); mode 2 cannot be told from mode 1 in this boot and is not run (R1 becomes mode 1, R4 falls away). Candidate B as written. The baseline R0 first, on HDMI and on the rear connector. Mode 2 waits for a time base taken from the kernel or measured later than `initHardware` (a fix after the sitting).
+
 ### Next step
 
 1. Done 10:18 to 10:20: the timeline (above). Round E's premise holds as far as 1.2 s sampling can show; the run found the sound skipping under the screen saver's load (K12).
