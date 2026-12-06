@@ -4,11 +4,24 @@ Non-GPU platform work on Mac OS X 10.4.11 for the Xbox 360 Slim. GPU results sta
 
 ## Next step
 
-**CP-6, panic records (2026-12-06, 10:35, study only, no candidate built yet):** the study is in the entry "2026-12-06: CP-6 study" below. The recommended order is: network send at panic first, then serial if PD-4 says yes. The screen stays as it is, and there is no work on RAM or disk. Two questions are open for the lead before a candidate is built:
-1. The base branch. The panic code exists only in `gpu/xenos-driver` `de8093b`, which builds the booting XenonPlatform. A candidate must contain it, so the branch should start from `de8093b`, not from `main`.
-2. The network thread's agreement. The Ethernet sink would sit in its driver.
+**CP-6, panic records (2026-12-06, 11:58):** the study is in the entry "2026-12-06: CP-6 study" below. The lead's answers of 11:33 (`coordination/notes/platform.md`):
+- the candidate's branch starts from `de8093b`;
+- the Ethernet sink is the `network` thread's (NW-4).
 
-Next: build the candidate after those answers, then write the criteria for the sitting and answer the altivec note of 10:08 (not answered yet).
+Done:
+- What the sink needs is in `coordination/notes/network.md` (11:52).
+- The platform side is on `platform/cp6-panic-record` (own worktree `worktrees/drivers-platform-cp6`):
+  - `5b5af81` (`shared:`, `include/XenonPanicSink.h`);
+  - `de3e68d`: XenonPlatform 0.0.5d6, panic sinks behind `XenonPanicSinks`. Built from clean on the G5 (`~/osx360-build/platform/cp6`): 0 warnings, MD5 `98fa8f34…`, kernel imports identical to the booting XenonPlatform (501). A rebuild of `de8093b` gives the booting `9b71124e` byte for byte.
+
+Next:
+1. A second clean build for the MD5.
+2. Tiger's link check on the Xbox (a look, while no claim says `quiet=yes`).
+3. A test mkext from `XGDV.MKE` with only XenonPlatform replaced and `XenonPanicSinks` true, plus a profile ELF, checked with `mkextunpack`.
+4. The criteria for the sitting.
+5. The answer to the altivec note of 10:08.
+
+First, block P of the sitting (below).
 
 **SC-1 and SC-2 (2026-12-06, branch `platform/sc1-sensors`):** XenonSMC 0.0.5d2 with a read-only temperature poll is built, link-checked on Tiger and composed into the test profile `smcsen` (`SMCSEN.ELF` + `XSMS.MKE`, entry below). The lead staged it on the stick at 11:39 on the owner's word. The run is block P of the sitting (`session-baseline/2026-12-06-threads-sitting/RUN-SHEET.md`). The lead starts `smcsen` and messages this thread; then `platform` claims with `quiet`, runs criteria 1 to 6, releases and writes its note. Criterion 7 was amended at about 11:50, before the run: the next boot is `au1`. After a pass: the change of `xbox-health.sh` (proposed to the lead), then SC-1's second half (temperatures under six threads and the GPU, never under `gdvfix`/`gpudev`). Public sources read at about 10:10 (entry below): the `0x07` layout matches the driver, the fan byte is the controller's own fan target (0 to 100), and XeLL's `main.c` sends no fan message. Open: the scale of the fraction byte.
 
