@@ -298,7 +298,34 @@ The time base now comes from the kernel's own conversion (`clock_get_uptime`, `c
 
 Built from clean on the G5 (`~/osx360-build/audio/tw1/`): `f67c314282b5ada9285e3f09f37a1810`. Test mkext `XAU3.MKE` (`2bdda65c43156466c19cb57317144267`, 367,200 bytes, `~/osx360-build/audio/mkext/` with `tw1.kext`): `XGDV.MKE` with only XenonAudio replaced (the other seven byte-identical, `repack_kext.py`), plist as `XAU1.MKE`'s (`5ce1beef…`: AU-1 keys 0, test switches on; no AU-3 or timer key). It holds every candidate of the branch (AU-1, AU-3, the mute fix, the timer study), all off. Tool `xenon-audio-set-tw1` (`4b4935e82309f6a66f5552cd7da6e1a4`, G5 `~/osx360-build/audio/tool/`). Not yet: Tiger's link check and `mkextunpack` on the Xbox (the desk was held), staging.
 
-**Measurement on a boot of `XAU3.MKE`** (for a later sitting; no listener needed for the first part): `audio-au1.sh check` (the AU-1 line now with the kernel's time base, about 50,000,000), `audio-au1.sh timer` in wrap mode 0 (the old code: ticks, longest gap, lost wraps per sentence), then `xenon-audio-set-tw1 timer 1` and `timer` again; then 5 runs in each mode (`runs`). If mode 0 shows lost wraps or gaps over 10 ms and mode 1 removes the clip errors, the hypothesis holds and mode 1 is the fix candidate; then the owner listens.
+### Test on profile `tw1` (`XAU3.MKE`), written before the run (2026-12-06)
+
+**State.** Profile `tw1`: `XAU3.MKE` (`2bdda65c…`) and `TW1.ELF`, which is `GDVFIX.ELF` with the archive name `XAU3.MKE` (made by the lead, as `AU1.ELF`), by the boot safety protocol; one processor; the default back to `gdvfix` right after the boot. Before staging: Tiger's no-load link check and `mkextunpack` of `XAU3.MKE` on the Xbox (about 3 minutes with the desk, no sound). On the Xbox: `~/osx360-audio/xenon-audio-set-tw1` (`4b4935e8…`). The AU-3 gain stays off (today's level); AU-1's switches stay 0.
+
+**Steps** (from the PC, `tools/host/audio-au1.sh`; claim with `quiet`):
+
+| Step | Command | Listener |
+| --- | --- | --- |
+| W0 | `xbox-health.sh --no-gpu-suite`; `check` | no |
+| W1 | `timer` (wrap mode 0, the old code: decrementer ticks idle and playing, one `Timer:` line) | no |
+| W2 | `runs M0 5` (5 sentences, 10 s gaps; `Timer:` line per run) | no |
+| W3 | `wrap 1`; `timer`; `runs M1 5` | no |
+| W4 | on the owner's go: `runs M1-hdmi 3` (mode 1), and if the owner wants a comparison `wrap 0`; `runs M0-hdmi 3` | yes |
+| W5 | `wrap 0`; `xbox-health.sh --no-gpu-suite` | no |
+
+About 15 minutes after the boot.
+
+**Pass criteria** (per run: the `Timer:` line's longest gap and lost wraps, the clip errors, `say`'s time; a loop is 341.3 ms):
+
+- P0: no panic; health PASS at W0 and W5; screen saver off and load below 0.5 before each `runs`. `check`: the AU-1 line's time base between 49,000,000 and 51,000,000 (the kernel's value); keys 0/0/Yes.
+- V (the counters are sound): in every run, wraps stamped plus lost equals the run's milliseconds divided by 341.3, give or take 1.
+- **The hypothesis holds** when all three hold: H1, in mode 0 at least 3 of 5 runs have a longest gap over 10,670 µs **and** at least 3 of 5 runs have 1 or more lost wraps; H2, in mode 0 the clip errors fall only in runs with a lost wrap or a gap over 10,670 µs (one run excepted at most); H3, in mode 1 at least 4 of 5 runs have no clip error (1 in all at most) and the median `say` time is at least 25% below mode 0's.
+- **The hypothesis is refuted** when in mode 0 all 5 runs have a longest gap of at most 10,670 µs and no lost wrap, while at least 3 runs have clip errors: the skips then come from elsewhere (the HAL's side, the stamps' spacing, the clock).
+- **In between** (H1 holds, H3 fails): the gaps are real but mode 1 does not cure them; the longest gap says why (over 330 ms the runway of mode 1 runs dry too). Next is why the timer is late on one processor (the `platform` thread's area).
+- The decrementer ticks while playing minus idle (W1): 4,000 per second or more means the timer keeps its rate on average and the gaps are occasional; under 1,000 means it runs far below its rate.
+- W4, the owner: mode 1 passes by ear when 3 of 3 sentences are heard whole (from "The quick" to the run number). Only then does mode 1 become the fix candidate: a profile of its own with the key set and no test switches, tested on its own before anything goes to `main`.
+
+**A hand load instead of a start** (the lead's question of 12:56): it would need `kextunload` of the running XenonAudio first (the same bundle identifier), while `coreaudiod` holds two user clients on its engine. XenonAudio has never been unloaded on this machine; its termination path (stop the DMA, remove the timer, free the buffers the DMA reads) is untested, and the hand-loaded audio probe of 2026-11-25 ended in a stopped processor. A panic there ends the sitting and leaves no record; a hang of `coreaudiod` leaves no sound until a restart. The start uses the path that booted `au1` cleanly at 12:19. The new imports are allowed at boot (IOGraphicsFamily in the same mkext imports both), and the link check comes first. **Recommendation: the start, not the hand load.**
 
 ## AU-3: the volume scale (2026-12-06, host lane)
 
