@@ -55,6 +55,7 @@ enum {
   kXenonEthEventTxHalt,         // Interrupt status bit TxHalt (BIT0) seen; published at powers of two only
   kXenonEthEventRxNoBuffer,     // No mbuf for a received frame: frame dropped, buffer kept in the ring
   kXenonEthEventRxSetFailed,    // A receive buffer could not be described: old buffer kept in the ring
+  kXenonEthEventRxRestart,      // Receiver restarted after RxHalt (key XenonEthernetRxRestart)
   kXenonEthEventCount
 };
 
@@ -128,6 +129,9 @@ private:
   // Event counts for tests.
   UInt32                      _events[kXenonEthEventCount];
 
+  // Keys from the personality (Info.plist in the mkext), all off by default.
+  bool                        _rxRestartEnabled;    // XenonEthernetRxRestart
+
   // Register read/writes.
   inline void writeReg8(UInt32 offset, UInt8 data) {
     *((volatile UInt8*)_mmioMem + offset) = data;
@@ -154,6 +158,7 @@ private:
 
   // Hardware functions.
   void handleInterrupt(IOInterruptEventSource *intEventSource, int count);
+  void restartReceiver(void);
   void readMacAddress(IOEthernetAddress *macAddress);
   void writeMacAddress(IOEthernetAddress *macAddress);
   void softReset(void);

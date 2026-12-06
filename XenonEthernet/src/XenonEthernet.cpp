@@ -16,7 +16,8 @@ static const char *kXenonEthEventNames[kXenonEthEventCount] = {
   "XenonEthRxHalt",
   "XenonEthTxHalt",
   "XenonEthRxNoBuffer",
-  "XenonEthRxSetFailed"
+  "XenonEthRxSetFailed",
+  "XenonEthRxRestart"
 };
 
 //
@@ -56,6 +57,12 @@ bool XenonEthernet::start(IOService *provider) {
     return false;
   }
   _pciParent->retain();
+
+  // Keys of the test profile's mkext; all off by default.
+  _rxRestartEnabled = (getProperty("XenonEthernetRxRestart") == kOSBooleanTrue);
+  if (_rxRestartEnabled) {
+    XESYSLOG("Receiver restart after RxHalt is on");
+  }
 
   if (!super::start(provider)) {
     XESYSLOG("super::start() returned false");

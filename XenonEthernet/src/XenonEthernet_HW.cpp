@@ -30,9 +30,43 @@ void XenonEthernet::handleInterrupt(IOInterruptEventSource *intEventSource, int 
   if (intStatus & kXenonEthernetIntRxDone) {
     handleRxInterrupt();
   }
+  if ((intStatus & kXenonEthernetIntRxHalt) && _rxRestartEnabled) {
+    restartReceiver();
+  }
 
   if (intStatus & kXenonEthernetIntTxDone) {
     handleTxInterrupt();
+  }
+}
+
+//
+// Restarts the receiver after a receive halt. Only with the key XenonEthernetRxRestart.
+//
+// What the halt means is not in the project's sources. Taken here: the receiver met a
+// descriptor it does not own, which happens when all of the ring holds frames the
+// driver has not taken yet. So every finished descriptor is given back first, and then
+// the value that starts the receiver in initHardware() is written again. libxenon's
+// driver writes the same value after every frame it sends, while it receives
+// (libxenon/drivers/lwip/xenon/netif/enet.c). Register 0x1C (RxNext) is read before and
+// after and logged with the driver's own position, to learn what the restart does.
+//
+void XenonEthernet::restartReceiver(void) {
+  UInt32 rxNextBefore;
+  UInt32 rxNextAfter;
+  UInt32 count;
+
+  handleRxInterrupt();
+
+  rxNextBefore = readReg32(kXenonEthernetRegRxNext);
+  XenonEthernetSync();
+  writeReg32(kXenonEthernetRegRxControl, kXenonEthernetRegRxControlStart);
+  rxNextAfter = readReg32(kXenonEthernetRegRxNext);
+
+  noteEvent(kXenonEthEventRxRestart);
+  count = _events[kXenonEthEventRxRestart];
+  if ((count & (count - 1)) == 0) {
+    XESYSLOG("RX restart %u: RxNext 0x%X before, 0x%X after; driver at 0x%X (index %u)",
+      count, rxNextBefore, rxNextAfter, _rxDescPhysAddr + (_rxIndex * sizeof (XenonEthernetDescriptor)), _rxIndex);
   }
 }
 
@@ -112,7 +146,7 @@ bool XenonEthernet::initHardware(void) {
 
   // Start transmit.
   writeReg32(kXenonEthernetRegTxControl, 0x1A00 | kXenonEthernetRegTxControlEnable);
-  writeReg32(kXenonEthernetRegRxControl, 0x00101c11);
+  writeReg32(kXenonEthernetRegRxControl, kXenonEthernetRegRxControlStart);
 
   // Begin servicing packets.
   _txQueue->setCapacity(kXenonEthernetTxQueueLength);

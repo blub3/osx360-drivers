@@ -34,6 +34,9 @@
 #define kXenonEthernetRegRxControl        0x10
 #define kXenonEthernetRegRxControlEnable  BIT0
 #define kXenonEthernetRegRxControlPoll    BIT4
+// Value that starts the receiver (written by initHardware(); it holds Enable and Poll).
+// The other bits are not known.
+#define kXenonEthernetRegRxControlStart   0x00101C11
 // Receive descriptors physical address.
 #define kXenonEthernetRegRxDescAddr       0x14
 #define kXenonEthernetRegRxNext           0x1C
