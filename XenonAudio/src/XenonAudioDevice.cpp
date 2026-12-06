@@ -10,7 +10,6 @@
 #include "XenonAudio_Regs.hpp"
 
 #include <IOKit/IOUserClient.h>
-#include <kern/clock.h>
 
 static inline UInt32 readTimeBaseLower(void) {
   UInt32 tb;
@@ -398,21 +397,26 @@ UInt32 XenonAudioDevice::readKeyNumber(const char *key, UInt32 max) {
 // 1 to 200 MHz are not used: mode 2 of KeepRunning then falls back to mode 1.
 //
 void XenonAudioDevice::measureTimeBase(void) {
-  union {
-    UInt64        ticks;
-    AbsoluteTime  time;
-  } now, second;
+  UInt32 tb0;
+  UInt32 ticks;
+  UInt32 best = 0xFFFFFFFF;
 
   if (_ticksPerSecond != 0) {
     return;
   }
-  // The kernel's own conversion: one second from now as a deadline, minus now. Until 2026-12-06 this
-  // timed IODelay(10000) by the time base, which on the au1 boot gave 6.6 times the kernel's value
-  // (docs/audio-interrupt.md, block A). clock_get_uptime and clock_interval_to_deadline are imported
-  // by IOGraphicsFamily in the same mkext.
-  clock_get_uptime(&now.time);
-  clock_interval_to_deadline(1, kSecondScale, &second.time);
-  _ticksPerSecond = (UInt32) (second.ticks - now.ticks);
+  // Time base ticks during IODelay(1000), eight times; the shortest counts. A thread that loses the
+  // processor during the spin only makes it longer: on the au1 boot one IODelay(10000) gave 6.6 times
+  // the kernel's 50 MHz (docs/audio-interrupt.md, block A). No new kernel import (the kernel's clock
+  // functions are not imported by this kext's libraries; osx360/CLAUDE.md, section 12).
+  for (UInt32 i = 0; i < 8; i++) {
+    tb0   = readTimeBaseLower();
+    IODelay(1000);
+    ticks = readTimeBaseLower() - tb0;
+    if (ticks < best) {
+      best = ticks;
+    }
+  }
+  _ticksPerSecond = best * 1000;
   if ((_ticksPerSecond < 1000000) || (_ticksPerSecond > 200000000)) {
     XESYSLOG("Time base %u ticks/s out of range, not used", _ticksPerSecond);
     _ticksPerSecond = 0;

@@ -8,11 +8,11 @@
 #                                        12 s, so the next run starts from the new idle state. Claim first
 #   audio-au1.sh runs <label> [n] [gap]  n runs (10) of: gap seconds (10) without sound, then one
 #                                        sentence that ends with its run number. Claim first
-#   audio-au1.sh wrap <0|1>              timer study switch (XAU3.MKE only, xenon-audio-set-tw1), at
+#   audio-au1.sh wrap <0|1>              timer study switch (XAU4.MKE only, xenon-audio-set-tw1), at
 #                                        the next tick; set it between sentences. Claim first
 #   audio-au1.sh timer                   decrementer ticks/s of CPU 0, 10 s idle and 10 s while a long
 #                                        sentence plays (kernel counters, read only), clip errors, and
-#                                        the driver's "Timer:" lines (XAU3.MKE). Claim first
+#                                        the driver's "Timer:" lines (XAU4.MKE). Claim first
 #
 # The listener writes down, for each run number, whether "The quick" was heard from its first sound.
 . "$(dirname "$0")/xbox-common.sh"
@@ -34,7 +34,7 @@ check)
   log "volume: $(x 'ioreg -w0 -c IOAudioLevelControl | grep "\"IOAudioControlValue\"" | sed "s/^[ |]*//" | head -1')"
   log "boot line (XAU1.MKE only): $(x 'grep -h "AU-1 candidates" /var/log/system.log | tail -1 | sed "s/^.*XenonAudioDevice:://"')"
   log "tool: $(x "md5 -q $TOOL 2>&1")"
-  log "last timer line (XAU3.MKE only): $(x 'grep -h "XenonAudioDevice::logTimerDiag" /var/log/system.log | tail -1 | sed "s/^.*XenonAudioDevice:://"')"
+  log "last timer line (XAU4.MKE only): $(x 'grep -h "XenonAudioDevice::logTimerDiag" /var/log/system.log | tail -1 | sed "s/^.*XenonAudioDevice:://"')"
   ;;
 wrap)
   log "== wrap $2"
@@ -122,7 +122,7 @@ runs)
   done
   sleep 2
   log "  engine: $(engine); clip errors in these runs: $(x "tail -n +$((first + 1)) /var/log/system.log | grep -c 'clipIfNecessary() - Error'")"
-  # XAU3.MKE: one line per engine run (ticks, longest gap, wraps stamped and lost).
+  # XAU4.MKE: one line per engine run (ticks, longest gap, wraps stamped and lost).
   x "tail -n +$((firstline + 1)) /var/log/system.log | grep 'XenonAudioDevice::logTimerDiag' | sed 's/^.*logTimerDiag(): //'" 2>/dev/null | while read -r l; do log "  $l"; done
   log "  ask the listener: which run numbers lost the start (\"The quick\" not heard from its first sound)?"
   ;;
