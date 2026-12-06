@@ -132,7 +132,7 @@ The tasks of `docs/GPU-DRIVER-ROADMAP.md`. Update a row exactly as the rows abov
 
 Newest first.
 
-- 2026-12-06 22:25, Claude. **b18's host test (decision 7, term 3) PASS, text only, on the lead's route (22:10): nothing of libxenon is compiled or run. With the build and the 22:10 entry, b18 is ready to be put to the owner. Not staged, not loaded. A try also needs the owner's word, because of the unnamed registers and the EDRAM reset.** The 22:10 entry's "host test, not run" is replaced by this one; the version that compiled edram.c is gone.
+- 2026-12-06 22:10, Claude. **b18's host test (decision 7, term 3) PASS, text only, on the lead's route (22:10): nothing of libxenon is compiled or run. With the build and the 22:10 entry, b18 is ready to be put to the owner. Not staged, not loaded. A try also needs the owner's word, because of the unnamed registers and the EDRAM reset.** The 22:10 entry's "host test, not run" is replaced by this one; the version that compiled edram.c is gone.
   - **`tools/gpu/test-libxenon-edram.py` (`python3 -I`, arguments: libxenon's `edram.c`, `xe.c`, and our own `XenosEdram.o` from the G5 build `8ba11408`, read as bytes):**
     - **Compared word for word, as text or bytes:**
       1. XenosEdram.c's region is edram.c lines 18 to 1472, 43,724 bytes, byte for byte. Everything below about edram.c therefore holds for the port's text.
