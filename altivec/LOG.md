@@ -777,16 +777,32 @@ What the numbers say:
   the VRSAVE of the C code, and was not live again. The saved state follows
   the VRSAVE of the moment it was saved. This matters for the kernel design.
 
+### The kernel design and the note (12:44 to 12:48)
+
+- `emu/KERNEL-DESIGN.md` (0df0f77): where the trap arrives (`perfTrapHook`,
+  `trap.c:138-139`), where the registers are (live or in the savearea; two
+  ways to reach them, the one in the unit proposed), VSCR and VRSAVE through
+  the trap's savearea, cost, six processors, what the census must answer
+  (section 7), pages to read (section 8).
+- `coordination/notes/platform.md`, entry of 12:48: what `XenonPlatform`
+  would need. Information only, nothing to do before the census.
+
 ## Next step
 
-- **The sitting** (owner at the console): P1 to P6 (P4, the link check,
-  passed at 12:22), the load, C1 to C6, then `tools/census-decode.py compare`
-  and the table in this log. The queue entry is with the lead
-  (`coordination/notes/lead.md`, 11:59 and 12:23). The copy on the Xbox is
-  `~/osx360-altivec/census/AVCensus.kext`. Nothing else for this thread on
-  the host until the census has run.
-- After it: AV-2 depends on the four supervisor instructions; AV-5 (the
-  emulator in the kernel) needs the `platform` thread's files
-  (`coordination/notes/platform.md`). This thread does not change them.
-- If the census finds floating-point instructions that trap, an emulator for
-  those is a new task.
+- **Task 4 (AV-5, host part) is done**: items 1 to 4 above, branch
+  `altivec/av5-host`. Not merged; it is cut from `altivec/census`.
+- **The sitting** (owner at the console): the census, P1 to P6 (P4, the link
+  check, passed at 12:22), the load, C1 to C6, then
+  `tools/census-decode.py compare` and the table in this log. The queue
+  entry is with the lead (`coordination/notes/lead.md`, 11:59 and 12:23).
+  The copy on the Xbox is `~/osx360-altivec/census/AVCensus.kext`.
+- **Waiting for the lead**: the reading of `emu/KERNEL-DESIGN.md`, section 8
+  (public xnu and Libc source; web reading is paused). It would close the
+  "not known" points of sections 2 to 4.
+- After the census: AV-2 (the `platform` thread's decision); then the
+  emulator in the kernel by the design, in `XenonPlatform` (the `platform`
+  thread's files) or wherever the lead decides; then AV-7 measures its cost
+  on the Xbox. If the census finds forms outside the emulator's 32 that
+  trap, adding them is a new task for this thread.
+- Nothing else for this thread on the host that needs neither the owner nor
+  the Xbox.
