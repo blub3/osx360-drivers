@@ -10,6 +10,24 @@
 #include "XenonAudio_Regs.hpp"
 
 #include <IOKit/IOUserClient.h>
+#include <kern/clock.h>
+
+static inline UInt32 readTimeBaseLower(void) {
+  UInt32 tb;
+  __asm__ volatile ("mftb %0" : "=r" (tb));
+  return tb;
+}
+
+// The whole time base, which is what AbsoluteTime counts on PowerPC.
+static inline UInt64 readTimeBase(void) {
+  UInt32 hi, lo, hi2;
+  do {
+    __asm__ volatile ("mftbu %0" : "=r" (hi));
+    __asm__ volatile ("mftb %0" : "=r" (lo));
+    __asm__ volatile ("mftbu %0" : "=r" (hi2));
+  } while (hi != hi2);
+  return ((UInt64) hi << 32) | lo;
+}
 
 OSDefineMetaClassAndStructors(XenonAudioDevice, super);
 
@@ -116,6 +134,13 @@ bool XenonAudioDevice::initHardware(IOService *provider) {
     measureTimeBase();
     XESYSLOG("AU-1 candidates: keep running %u, idle signal %u LSB, time base %u ticks/s",
              _keepRunning, _idleSignal, _ticksPerSecond);
+  }
+
+  // Timer study, 0 (as before) unless the profile's mkext sets the key.
+  _timerWrap = readKeyNumber("XenonAudioTimerWrap", kXenonAudioTimerWrapMax);
+  if (_timerWrap != 0) {
+    measureTimeBase();
+    XESYSLOG("Timer study: wrap mode %u, time base %u ticks/s", _timerWrap, _ticksPerSecond);
   }
 
   // AU-3 candidate: the old volume table unless the key is a number from 0 to 60 (a missing key or
@@ -225,6 +250,9 @@ IOReturn XenonAudioDevice::stopAudio(XenonAudioEngine *audioEngine) {
   }
   XEDBGLOG("Stop register 0x%X", reg);
 
+  if (_testKnobs) {
+    logTimerDiag();
+  }
   if (_intEnabled) {
     _intEventSource->disable();
     _intEnabled = false;
@@ -273,6 +301,8 @@ UInt32 XenonAudioDevice::getAudioPosition(XenonAudioEngine *audioEngine) {
 //
 void XenonAudioDevice::handleTimer(IOTimerEventSource *sender) {
   UInt32 readPtr;
+  UInt32 now;
+  UInt32 gap;
 
   // AU-1 candidate A: the engine is stopped and the channel kept running (every 50 ms).
   if (_idleRunning) {
@@ -291,10 +321,37 @@ void XenonAudioDevice::handleTimer(IOTimerEventSource *sender) {
     return;
   }
 
-  // Get new timestamp if the buffer has looped around.
+  // Timer study counters: ticks and the longest gap between two, the first from startTimer (time
+  // base ticks, 32 bits).
+  now = readTimeBaseLower();
+  gap = now - _diagLastTick;
+  if (gap > _diagMaxGap) {
+    _diagMaxGap = gap;
+  }
+  _diagLastTick = now;
+  _diagTicks++;
+
   readPtr = readReg32(kXenonAudioRegState) & kXenonAudioRegStateReadPtrMask;
+
+  // Timer study, wrap mode 1: as interrupt mode (any wrap is stamped, every descriptor but one valid).
+  if (_timerWrap != 0) {
+    if (readPtr < _lastReadPtr) {
+      stampWrap();
+      _diagWraps++;
+    }
+    _lastReadPtr = readPtr;
+    writeReg32(kXenonAudioRegState, ((readPtr - 1) & kXenonAudioDescMask) << kXenonAudioRegStateWritePtrShift);
+    _timerEventSource->setTimeoutUS(kXenonAudioTimerUpdateUS);
+    return;
+  }
+
+  // Get new timestamp if the buffer has looped around.
   if (readPtr == 0 && _lastReadPtr != 0) {
     _audioOutputEngine->takeTimeStamp();
+    _diagWraps++;
+  } else if (readPtr < _lastReadPtr) {
+    // A wrap that no tick saw at descriptor 0: no stamp in this mode, only counted.
+    _diagLost++;
   }
   _lastReadPtr = readPtr;
 
@@ -312,25 +369,14 @@ void XenonAudioDevice::handleTimer(IOTimerEventSource *sender) {
 // Starts the polling timer (default mode, and the fallback after an interrupt storm).
 //
 void XenonAudioDevice::startTimer(void) {
+  _diagTicks    = 0;
+  _diagMaxGap   = 0;
+  _diagWraps    = 0;
+  _diagLost     = 0;
+  _diagLastTick = readTimeBaseLower();
+  _diagStart    = _diagLastTick;
   _timerEventSource->enable();
   _timerEventSource->setTimeoutUS(kXenonAudioTimerUpdateUS);
-}
-
-static inline UInt32 readTimeBaseLower(void) {
-  UInt32 tb;
-  __asm__ volatile ("mftb %0" : "=r" (tb));
-  return tb;
-}
-
-// The whole time base, which is what AbsoluteTime counts on PowerPC.
-static inline UInt64 readTimeBase(void) {
-  UInt32 hi, lo, hi2;
-  do {
-    __asm__ volatile ("mftbu %0" : "=r" (hi));
-    __asm__ volatile ("mftb %0" : "=r" (lo));
-    __asm__ volatile ("mftbu %0" : "=r" (hi2));
-  } while (hi != hi2);
-  return ((UInt64) hi << 32) | lo;
 }
 
 //
@@ -352,14 +398,21 @@ UInt32 XenonAudioDevice::readKeyNumber(const char *key, UInt32 max) {
 // 1 to 200 MHz are not used: mode 2 of KeepRunning then falls back to mode 1.
 //
 void XenonAudioDevice::measureTimeBase(void) {
-  UInt32 tb0;
+  union {
+    UInt64        ticks;
+    AbsoluteTime  time;
+  } now, second;
 
   if (_ticksPerSecond != 0) {
     return;
   }
-  tb0 = readTimeBaseLower();
-  IODelay(10000);
-  _ticksPerSecond = (readTimeBaseLower() - tb0) * 100;
+  // The kernel's own conversion: one second from now as a deadline, minus now. Until 2026-12-06 this
+  // timed IODelay(10000) by the time base, which on the au1 boot gave 6.6 times the kernel's value
+  // (docs/audio-interrupt.md, block A). clock_get_uptime and clock_interval_to_deadline are imported
+  // by IOGraphicsFamily in the same mkext.
+  clock_get_uptime(&now.time);
+  clock_interval_to_deadline(1, kSecondScale, &second.time);
+  _ticksPerSecond = (UInt32) (second.ticks - now.ticks);
   if ((_ticksPerSecond < 1000000) || (_ticksPerSecond > 200000000)) {
     XESYSLOG("Time base %u ticks/s out of range, not used", _ticksPerSecond);
     _ticksPerSecond = 0;
@@ -423,6 +476,52 @@ void XenonAudioDevice::alignToHardware(void) {
   _alignCount++;
   _audioOutputEngine->takeTimeStamp(false, &stamp.time);
   _audioOutputEngine->setEraseHead(frame);
+}
+
+//
+// Timer study, wrap mode 1: stamps a wrap the timer saw late. The stamp is moved back by the frames
+// played since frame 0 (16-frame steps), so a late tick does not make a late stamp; without a time
+// base it is the time of the tick, as before.
+//
+void XenonAudioDevice::stampWrap(void) {
+  union {
+    UInt64        ticks;
+    AbsoluteTime  time;
+  } stamp;
+  UInt32 state;
+  UInt32 left;
+  UInt32 frame;
+
+  if (_ticksPerSecond == 0) {
+    _audioOutputEngine->takeTimeStamp();
+    return;
+  }
+
+  state       = readReg32(kXenonAudioRegState);
+  stamp.ticks = readTimeBase();
+  left        = (state >> kXenonAudioRegStateLengthShift) & 0xFFFF;
+  if (left > (kXenonSampleBufferLength / kXenonAudioDescCount)) {
+    left = kXenonSampleBufferLength / kXenonAudioDescCount;
+  }
+  frame = (((state & kXenonAudioRegStateReadPtrMask) * (kXenonSampleBufferLength / kXenonAudioDescCount)) +
+           ((kXenonSampleBufferLength / kXenonAudioDescCount) - left)) / kXenonAudioBytesPerFrame;
+
+  // Frames to time base ticks at 48 kHz, in 32 bits: at most 16383 * 200000 / 48.
+  stamp.ticks -= (frame * (_ticksPerSecond / 1000)) / 48;
+  _audioOutputEngine->takeTimeStamp(true, &stamp.time);
+}
+
+//
+// Timer study: one line per engine run with the test switches. Ticks, the longest gap between two
+// ticks, wraps stamped and wraps no tick saw at descriptor 0 (wrap mode 0 only).
+//
+void XenonAudioDevice::logTimerDiag(void) {
+  UInt32 perMS   = _ticksPerSecond / 1000;
+  UInt32 elapsed = _diagLastTick - _diagStart;
+
+  XESYSLOG("Timer: %u ticks in %u ms, longest gap %u time base ticks (%u us), wraps stamped %u, lost %u, wrap mode %u",
+           _diagTicks, (perMS != 0) ? (elapsed / perMS) : 0, _diagMaxGap,
+           (perMS >= 1000) ? (_diagMaxGap / (perMS / 1000)) : 0, _diagWraps, _diagLost, _timerWrap);
 }
 
 //
@@ -524,6 +623,7 @@ void XenonAudioDevice::updatePosition(bool keepAllValid) {
 //   XenonAudioIdleSignal   AU-1 candidate B, 0 to 256 LSB (XenonAudio_Regs.hpp)
 //   XenonAudioGainTop      AU-3 candidate, 0 to 60 dB below full scale, 255 = old table; at most
 //                          10 dB louder per step (XenonAudio_Regs.hpp)
+//   XenonAudioTimerWrap    timer study, 0 or 1 (XenonAudio_Regs.hpp); at the next tick
 // Overrides IORegistryEntry::setProperties().
 //
 IOReturn XenonAudioDevice::setProperties(OSObject *properties) {
@@ -597,13 +697,22 @@ IOReturn XenonAudioDevice::setProperties(OSObject *properties) {
     _gainTop = top;
     changed = true;
   }
+  // Timer study: 0 = as before, 1 = any wrap stamped, every descriptor but one valid.
+  number = OSDynamicCast(OSNumber, dict->getObject("XenonAudioTimerWrap"));
+  if (number != NULL) {
+    if (number->unsigned32BitValue() > kXenonAudioTimerWrapMax) {
+      return kIOReturnBadArgument;
+    }
+    _timerWrap = number->unsigned32BitValue();
+    changed = true;
+  }
   if (!changed) {
     return kIOReturnUnsupported;
   }
 
-  XESYSLOG("Test switches: ack %02X, position fix %u, reset on start %u, interrupt mode %u (now %s), keep running %u, idle signal %u, aligned starts %u, gain top %u",
+  XESYSLOG("Test switches: ack %02X, position fix %u, reset on start %u, interrupt mode %u (now %s), keep running %u, idle signal %u, aligned starts %u, gain top %u, timer wrap %u",
            _ackMask, _positionFix, _resetOnStart, _wantInterrupt, _intEnabled ? "interrupt" : "timer", _keepRunning,
-           _idleSignal, _alignCount, _gainTop);
+           _idleSignal, _alignCount, _gainTop, _timerWrap);
   return kIOReturnSuccess;
 }
 

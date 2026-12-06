@@ -93,6 +93,16 @@ private:
   // AU-3 candidate (XenonAudioGainTop personality key, absent by default; XenonAudio_Regs.hpp).
   volatile UInt32               _gainTop;
 
+  // Timer study (XenonAudioTimerWrap personality key, 0 by default; XenonAudio_Regs.hpp) and its
+  // counters for one engine run, written to the log at the engine stop with the test switches.
+  volatile UInt32               _timerWrap;
+  UInt32                        _diagTicks;
+  UInt32                        _diagLastTick;
+  UInt32                        _diagStart;
+  UInt32                        _diagMaxGap;
+  UInt32                        _diagWraps;
+  UInt32                        _diagLost;
+
   // Descriptor and sample buffers.
   UInt32                      *_descBuffer;
   IOBufferMemoryDescriptor    *_descBufferDesc;
@@ -123,6 +133,8 @@ private:
   void startIdle(void);
   void keepIdleSupplied(void);
   void alignToHardware(void);
+  void stampWrap(void);
+  void logTimerDiag(void);
   void measureTimeBase(void);
   UInt32 readKeyNumber(const char *key, UInt32 max);
   bool setAudioMute(bool mute);
