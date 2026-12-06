@@ -142,7 +142,7 @@ log "mbuf clusters in use at start: $C0"
 # 0.7 s of every 1.2 s at 1080p. At 8500 frames/s the ring fills in 30 ms, so every window
 # fills it. Recorded: the boot's screen mode, a 20 ms ping at rest, and one beside the run.
 GAPS="python3 -I $(dirname "$0")/ping-gaps.py 20"
-log "screen mode of this boot: $(x "grep -h 'xbox360-inherited-scanout\|xbox360-mode-test' /var/log/system.log | tail -2 | cut -c1-200" | tr '\n' ' ')"
+log "screen mode of this boot: $(x "grep -h 'XenonFramebufferTest: \(attached to\|probe rejected\|probe score\)' /var/log/system.log | tail -2 | cut -c1-160" | tr '\n' ' ')"
 ping -i 0.02 -c 750 -W 1 "$XBOX_IP" > "$D/nw1-ping20-rest.txt" 2>&1
 log "20 ms ping at rest: $($GAPS < "$D/nw1-ping20-rest.txt")"
 ping -i 0.02 -W 1 "$XBOX_IP" > "$D/nw1-ping20-run.txt" 2>&1 &

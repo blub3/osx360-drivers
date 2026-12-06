@@ -493,13 +493,84 @@ pattern, 73% from `kernel_task`'s 26.6%). Near 4.9 MiB/s would mean
 something else bounds it. The 20 ms ping beside the transfers should show
 the same gaps as at rest.
 
+## 2026-12-06 16:46 to 16:50: the 720p boot, measured (not the base state)
+
+The `gdvfix` boot of 16:37:32 came up with the console at 1280x720 and
+XenonFramebufferTest rejected ("probe rejected (mode=mismatch)" at
+16:37:54), so XenonPE's screen copy works on 1280x720. Not the base state;
+compared with the 1080p base-state boot of 13:15:57 only for the screen
+size. Claimed with `quiet` 16:46:33, released 16:50; nothing loaded, no
+restart, stick untouched. XenonEthernet 0.0.6d1 as booted.
+
+| What | 1080p (13:21 to 13:24) | 720p (16:46 to 16:49) |
+| --- | --- | --- |
+| 20 ms ping at rest | not measured | 20 deaf windows in 15.7 s: median 302 ms, longest 311 ms, period 760 ms, deaf 38%; 0 of 750 lost |
+| 20 ms ping beside the transfers | not measured | 165 windows in 131 s: median 304 ms, longest 317 ms, period 760 ms, deaf 38%; 0 of 6281 lost |
+| `nc` up, MiB/s | 4.94, 4.94, 4.93 | 6.96, 6.43, 7.19 |
+| `nc` down, MiB/s | 4.70, 4.69, 4.94 | 6.95, 6.71, 6.97 |
+| SSH up / down, MiB/s | 3.40 / 3.42 | 4.92 / 4.95 |
+| External interrupts/s | 5355 to 5968 | 7434 to 7972 |
+| `top` during up / down | 52 to 55% system, 19 to 26% idle | 79% system, 12% idle / 60% system, 37% idle |
+
+**Against the prediction (16:45, before the run):** 7 to 9 MiB/s
+predicted, 6.4 to 7.2 measured: at the low edge, just under. The ratio
+720p to 1080p is 1.41 for `nc` (means 6.87 and 4.86) and 1.45 for SSH,
+against 1.51 from the time the Xbox is not deaf (62% and 41%). So the deaf
+window accounts for most of the 1080p rate, not all of it. Divided by the
+share of time not deaf, both boots give the same rate: 11.1 MiB/s (720p)
+and 11.8 MiB/s (1080p), close to the 11.2 MiB/s of 2026-11-25 (another
+profile). [arithmetic] The rest of the gap fits a cost of TCP per window
+(Linux's smallest retransmission timeout, 200 ms, is shorter than the
+window, so the sender may time out and start slowly again in every cycle).
+[inference, not measured] The window does not grow under network load (38%
+at rest and during the transfers).
+
+### Read with the finding: the `nw1t` stop, 4.9 MiB/s, and 0.0.6d7
+
+- **The `nw1t` boot (12:47:31) was at 1920x1080** (`system.log` 12:48:03:
+  "attached to inherited 1920x1080 framebuffer"), so deaf about 0.7 s of
+  every 1.2 s. At 8500 frames/s the 256 descriptors are full 30 ms into
+  any window. The flood's first ping answered after 191 ms (inside a
+  window), `TestStall` stayed 16 and no 1024th frame was handled: the ring
+  filled in the flood's first window, without the knob.
+- **So the window explains why the ring filled, not why reception stayed
+  dead.** That part is the hardware (it stops at a descriptor it does not
+  own, raises no `RxHalt` and does not look again) and 0.0.6d2 (it never
+  wrote the start value again). Both were needed for the loss.
+- **Why normal use survives:** TCP never has more than its window (about
+  45 full frames) unacknowledged, so a deaf window holds the sender instead
+  of filling the ring; at 1080p only traffic above about 365 frames/s
+  (256 per 0.7 s) without such feedback fills it. The flood does.
+- **4.9 MiB/s at 1080p:** mostly the window (TCP stalls in every cycle),
+  as measured above; the driver itself moves about 11 to 12 MiB/s while it
+  may run.
+- **0.0.6d7 when the ring fills in every cycle (a flood at 1080p):** the
+  ring fills 30 ms into each window and the frames after that are lost
+  (about 5,700 per window at 1080p, 2,300 at 720p). When interrupts come
+  back, the pending interrupt hands up the 256 waiting frames, the
+  handling counts 256 and kicks the receiver (`RxFull`). So `RxFull` rises
+  about once per window: about 25 in a 30 s flood at 1080p, 39 at 720p,
+  and at most 41% (62%) of the flood's frames arrive. Nothing in the driver
+  can act earlier: nothing runs while interrupts are off. If the hardware
+  stops one descriptor early (255), `RxFull` misses it and the watchdog
+  kicks after a second without frames: reception would then be mostly
+  dead during a flood but come back after it; `RxFull` per flood tells
+  which. A bigger ring would not help (0.3 to 0.7 s at 8500 frames/s is
+  2,500 to 6,000 descriptors); the cure is the screen copy (the `gpu`
+  thread's file): with interrupts on, or in bands of at most about 20 ms.
+- **For the `nw1u` test** (`fc16baf`, and the screen-mode lookup fixed
+  here): it logs the boot's screen mode, a 20 ms ping at rest, and a 20 ms
+  ping beside the whole run, summed up by `XenonEthernet/tools/ping-gaps.py`.
+  Recorded, not judged: `RxFull` per large flood, expected about the number
+  of deaf windows in it (30 s / period). The pass criteria stay as written
+  (13:30 to 13:40); a window of at most 0.7 s fits P3's 5 s for the ping.
+  The boot's screen size changes the numbers: compare `nw1u` with boots of
+  the same size only.
+
 ## Next step
 
-1. The `nw1u` sitting, when the lead queues it (proposed in
-   `coordination/notes/lead.md`, 13:38): everything for it is built and
-   checked; the files are on the Xbox.
-2. Done 13:37 to 13:47: NW-3 rebuilt on 0.0.6d7 with Q4 rewritten
-   (`network/nw3-filters` `09d5e27`); the panic sender on the fix
-   (`network/nw4-panic-on-nw1` `2978a67`, built, kext for `platform` after
-   `nw1u` passed). Still to do: NW-2 on the fixed code; NW-3's BPF try in
-   a claim.
+1. The `nw1u` sitting (entry proposed to the lead at 13:38), with the deaf
+   window recorded; its start is the owner's. If it passes: the kext of
+   `network/nw4-panic-on-nw1` for `platform` (decision 4).
+2. NW-2 on the fixed code; NW-3's sitting after `nw1u` (its BPF reply was
+   tried at 16:49 and works).
