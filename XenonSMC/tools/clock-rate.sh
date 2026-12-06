@@ -1,7 +1,8 @@
 #!/bin/bash
 # clock-rate.sh: how fast the Xbox's clock runs against the PC's (SC-4). A look only: each sample is
-# one SSH command that reads the boot time, counts ntpd processes and then reads the time (perl's
-# Time::HiRes, in Tiger's base system), last, so the reply leaves right after the reading.
+# one SSH session that reads the boot time, counts ntpd processes, reads ntpd's first peer line
+# (ntpq -pn: tally code, reach, offset in ms, seconds since its last poll) and then reads the time
+# (perl's Time::HiRes, in Tiger's base system), last, so the reply leaves right after the reading.
 # Never while another thread's claim says quiet=yes: the desk is checked right before each sample,
 # and a sample under such a claim is skipped, not delayed.
 #   clock-rate.sh [-n SAMPLES] [-i SECONDS] [-t THREAD] [-f] OUT_FILE
@@ -11,14 +12,15 @@
 #     -f          fit only: take no sample, fit the samples already in OUT_FILE
 # Each sample line: PC time before, Xbox time, PC time after (seconds since 1970, 3 decimals), the
 # round trip, the offset (Xbox time minus the PC's midpoint), the Xbox's boot time, the end offset
-# (Xbox time minus the PC's time after; the reading is the last step before the reply) and the
-# number of ntpd processes. At the end, for each boot with two samples or more, two least-squares
-# fits of the offset over PC time, "midpoint" and "end": the slope in ppm and percent (negative:
-# the Xbox's clock runs slow) and the largest residual. With ntpd running the slope is ntpd's work,
-# not the time base's: the fit says so.
+# (Xbox time minus the PC's time after; the reading is the last step before the reply), the number
+# of ntpd processes and ntpd's peer line. At the end, for each boot with two samples or more, two
+# least-squares fits of the offset over PC time, "midpoint" and "end": the slope in ppm and percent
+# (negative: the Xbox's clock runs slow) and the largest residual. ntpd adjusts the clock only with
+# a system peer (tally '*' or 'o'): if any look of a boot shows one, the fit says the slope may be
+# ntpd's work.
 # The PC's own clock is the reference; it should be kept by NTP (timedatectl shows it).
 # Exit 0 with a rate, 1 without (fewer than two samples in one boot), 2 on a bad option.
-set -u
+set -u -f   # -f: no file globs (ntpq's tally code can be "*")
 export LC_ALL=C   # decimal points, not the PC's decimal commas
 DESK=$(cd "$(dirname "$0")/../../../.." 2>/dev/null && pwd)/coordination/xbox
 [ -f "$DESK/desk.sh" ] || DESK=/home/bjorn/Documents/Development/osx360/coordination/xbox
@@ -37,15 +39,21 @@ if [ $fitonly -eq 0 ]; then
       echo "# sample $k skipped at $(date '+%T'): '$(field thread)' holds the Xbox with quiet=yes" | tee -a "$out"
     else
       t0=$(date +%s.%N)
-      reply=$($S -n xbox 'b=$(sysctl -n kern.boottime | sed "s/.*sec = \([0-9]*\).*/\1/"); n=$(ps -ax | grep -c "[n]tpd"); echo "$b $n $(perl -MTime::HiRes=time -e "printf q(%.3f), time")"' 2>/dev/null)
+      reply=$($S xbox 'bash -s' 2>/dev/null <<'LOOK'
+b=$(sysctl -n kern.boottime | sed "s/.*sec = \([0-9]*\).*/\1/")
+n=$(ps -ax | grep -c "[n]tpd")
+p=$(ntpq -pn 2>/dev/null | awk 'NR > 2 && !d { t = substr($0, 1, 1); if (t == " ") t = "-"; print t, $7, $9, $5; d = 1 } END { if (!d) print "none 0 0 -" }')
+echo "$b $n $p $(perl -MTime::HiRes=time -e 'printf "%.3f", time')"
+LOOK
+)
       t1=$(date +%s.%N)
       set -- $reply
-      if [ $# -ne 3 ]; then
-        echo "# sample $k at $(date '+%T'): no answer over SSH (or not three words: '$reply')" | tee -a "$out"
+      if [ $# -ne 7 ]; then
+        echo "# sample $k at $(date '+%T'): no answer over SSH (or not seven words: '$reply')" | tee -a "$out"
       else
-        awk -v k=$k -v a="$t0" -v x="$3" -v b="$t1" -v boot="$1" -v ntpd="$2" 'BEGIN {
-          printf "sample %d pc0 %.3f xbox %.3f pc1 %.3f rtt %.3f offset %+.3f boot %s end %+.3f ntpd %s\n",
-                 k, a, x, b, b - a, x - (a + b) / 2, boot, x - b, ntpd }' | tee -a "$out"
+        awk -v k=$k -v a="$t0" -v x="$7" -v b="$t1" -v boot="$1" -v ntpd="$2" -v peer="$3" -v reach="$4" -v poff="$5" -v when="$6" 'BEGIN {
+          printf "sample %d pc0 %.3f xbox %.3f pc1 %.3f rtt %.3f offset %+.3f boot %s end %+.3f ntpd %s peer %s reach %s peeroff_ms %s when %s\n",
+                 k, a, x, b, b - a, x - (a + b) / 2, boot, x - b, ntpd, peer, reach, poff, when }' | tee -a "$out"
       fi
     fi
     [ $k -lt $samples ] && sleep "$interval"
@@ -65,12 +73,12 @@ awk 'function fit(T, O, b, m, label,   i, st, so, mt, mo, stt, sto, s, r, w) {
      /^sample / { b = $14; i = ++n[b]
                   Tm[b, i] = ($4 + $8) / 2; Om[b, i] = $12
                   if ($15 == "end") { Te[b, i] = $8; Oe[b, i] = $16; ne[b]++ }
-                  if ($17 == "ntpd" && $18 > 0) ntp[b]++ }
+                  if ($19 == "peer" && ($20 == "*" || $20 == "o")) ntp[b]++ }
      END { found = 0
        for (b in n) { if (n[b] < 2) continue
          fit(Tm, Om, b, n[b], "midpoint")
          if (ne[b] == n[b]) fit(Te, Oe, b, n[b], "end")
-         if (b in ntp) printf "boot %s: ntpd ran in %d samples: the slope is ntpd'"'"'s work, not the time base'"'"'s\n", b, ntp[b]
+         if (b in ntp) printf "boot %s: ntpd had a system peer in %d samples: the slope may be ntpd'"'"'s work\n", b, ntp[b]
          found = 1 }
        exit found ? 0 : 1 }' "$out" | tee -a "$out"
 exit "${PIPESTATUS[0]}"
