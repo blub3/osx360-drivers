@@ -1,44 +1,49 @@
 /*
  * XenonStats: the status item, its menu and the timer. See XSController.h.
  *
- * The cost rules of DESIGN.md, 4: one timer; the sources allocate nothing;
- * the menu bar text is set only when it changes; the menu's lines are filled
- * only when the menu opens; each tick has its own autorelease pool.
+ * The cost rules of DESIGN.md, 4: one timer; the menu bar text is set only
+ * when it changes; the menu's lines are filled only when the menu opens,
+ * by xs_format_menu (the same function as the text mode); each tick has its
+ * own autorelease pool. Paces: processor, memory and network every tick;
+ * the disk every 30 s; the sensors every SMCSensorSeconds; load, uptime and
+ * the program's own share when the menu opens.
  */
 
 #import "XSController.h"
 
+#include <math.h>
 #include <string.h>
-#include <sys/resource.h>
-
-#include "xs_format.h"
 
 #define XS_INTERVAL_DEFAULT  2.0
 #define XS_INTERVAL_MIN      2.0
 #define XS_INTERVAL_MAX      60.0
-
-static double xs_seconds(struct timeval tv) {
-  return (double) tv.tv_sec + ((double) tv.tv_usec / 1000000.0);
-}
+#define XS_DISK_SECONDS      30.0
 
 @interface XSController (Private)
 - (double)readInterval;
-- (NSMenuItem *)addInfoRow;
 - (void)buildMenu;
 - (void)tick:(NSTimer *)sender;
-- (void)setRow:(NSMenuItem *)row text:(const char *)text;
+- (unsigned long)ticksFor:(double)seconds;
 @end
 
 @implementation XSController
 
 - (id)init {
+  NSString    *wanted;
+  char        name[XS_IFNAME];
+
   self = [super init];
   if (self != nil) {
-    xs_cpu_open(&cpu);
-    xs_mem_open(&mem);
-    gettimeofday(&started, NULL);
+    name[0] = '\0';
+    wanted = [[NSUserDefaults standardUserDefaults] stringForKey:@"NetworkInterface"];
+    if (wanted != nil) {
+      [wanted getCString:name maxLength:sizeof(name) encoding:NSASCIIStringEncoding];
+    }
+    xs_all_open(&all, name);
     lastTitle[0] = '\0';
-    interval = [self readInterval];
+    interval  = [self readInterval];
+    diskEvery = [self ticksFor:XS_DISK_SECONDS];
+    smcEvery  = [self ticksFor:(double) XS_SMC_SECONDS_DEFAULT];
   }
   return self;
 }
@@ -51,8 +56,7 @@ static double xs_seconds(struct timeval tv) {
     [item release];
   }
   [menu release];
-  xs_cpu_close(&cpu);
-  xs_mem_close(&mem);
+  xs_all_close(&all);
   [super dealloc];
 }
 
@@ -62,7 +66,7 @@ static double xs_seconds(struct timeval tv) {
   [self buildMenu];
   [item setMenu:menu];
 
-  [self tick:nil];   /* the first sample: CPU shows ".." until the second */
+  [self tick:nil];   /* the first sample of every source: rates show ".." until the second */
 
   timer = [[NSTimer timerWithTimeInterval:interval target:self selector:@selector(tick:)
                                  userInfo:nil repeats:YES] retain];
@@ -71,35 +75,23 @@ static double xs_seconds(struct timeval tv) {
   [[NSRunLoop currentRunLoop] addTimer:timer forMode:NSEventTrackingRunLoopMode];
 }
 
-/* The menu is about to open: fill its lines from the last tick (10.3 and later). */
+/* The menu is about to open: fill its lines (10.3 and later). */
 - (void)menuNeedsUpdate:(NSMenu *)aMenu {
-  char           line[160];
-  struct rusage  usage;
-  struct timeval now;
-  double         used;
-  double         elapsed;
+  char  lines[XS_MENU_LINES][XS_LINE];
+  int   i;
 
-  xs_cpu_counts(&cpu);
+  xs_cpu_counts(&all.cpu);
+  xs_load_sample(&all.load);
+  all.self.samples = ticks;
+  all.self.changes = titleChanges;
+  xs_self_sample(&all.self);
 
-  xs_format_cpu_line(line, sizeof(line), &cpu);
-  [self setRow:cpuRow text:line];
-  xs_format_cpu_count_line(line, sizeof(line), &cpu);
-  [self setRow:cpuCountRow text:line];
-  xs_format_mem_line(line, sizeof(line), &mem);
-  [self setRow:memRow text:line];
-  xs_format_mem_detail_line(line, sizeof(line), &mem);
-  [self setRow:memDetailRow text:line];
-
-  gettimeofday(&now, NULL);
-  elapsed = xs_seconds(now) - xs_seconds(started);
-  if ((getrusage(RUSAGE_SELF, &usage) == 0) && (elapsed > 0.0)) {
-    used = xs_seconds(usage.ru_utime) + xs_seconds(usage.ru_stime);
-    snprintf(line, sizeof(line), "XenonStats itself: %.2f%% of a processor (%.1f s in %.0f min; %lu samples, %lu text changes)",
-             100.0 * used / elapsed, used, elapsed / 60.0, ticks, titleChanges);
-  } else {
-    snprintf(line, sizeof(line), "XenonStats itself: not known");
+  xs_format_menu(lines, &all);
+  for (i = 0; i < XS_MENU_LINES; i++) {
+    if (rows[i] != nil) {
+      [rows[i] setTitle:[NSString stringWithUTF8String:lines[i]]];
+    }
   }
-  [self setRow:selfRow text:line];
 }
 
 @end
@@ -121,45 +113,57 @@ static double xs_seconds(struct timeval tv) {
   return seconds;
 }
 
-- (NSMenuItem *)addInfoRow {
-  NSMenuItem *row = [[NSMenuItem alloc] initWithTitle:@"" action:NULL keyEquivalent:@""];
+- (unsigned long)ticksFor:(double)seconds {
+  double n = ceil(seconds / interval);
 
-  [row setEnabled:NO];
-  [menu addItem:row];
-  [row release];
-  return row;
+  return (n < 1.0) ? 1ul : (unsigned long) n;
 }
 
 - (void)buildMenu {
-  NSMenuItem *quit;
+  NSMenuItem  *row;
+  int         i;
 
   menu = [[NSMenu alloc] initWithTitle:@"XenonStats"];
   [menu setAutoenablesItems:NO];
   [menu setDelegate:self];
 
-  cpuRow       = [self addInfoRow];
-  cpuCountRow  = [self addInfoRow];
-  memRow       = [self addInfoRow];
-  memDetailRow = [self addInfoRow];
-  [menu addItem:[NSMenuItem separatorItem]];
-  selfRow      = [self addInfoRow];
+  for (i = 0; i < XS_MENU_LINES; i++) {
+    if (xs_menu_separator_at(i)) {
+      rows[i] = nil;
+      [menu addItem:[NSMenuItem separatorItem]];
+    } else {
+      row = [[NSMenuItem alloc] initWithTitle:@"" action:NULL keyEquivalent:@""];
+      [row setEnabled:NO];
+      [menu addItem:row];
+      [row release];
+      rows[i] = row;
+    }
+  }
   [menu addItem:[NSMenuItem separatorItem]];
 
-  quit = [[NSMenuItem alloc] initWithTitle:@"Quit XenonStats" action:@selector(terminate:) keyEquivalent:@""];
-  [quit setTarget:NSApp];
-  [menu addItem:quit];
-  [quit release];
+  row = [[NSMenuItem alloc] initWithTitle:@XS_MENU_QUIT action:@selector(terminate:) keyEquivalent:@""];
+  [row setTarget:NSApp];
+  [menu addItem:row];
+  [row release];
 }
 
 - (void)tick:(NSTimer *)sender {
   NSAutoreleasePool *pool = [[NSAutoreleasePool alloc] init];
   char              title[64];
 
-  xs_cpu_sample(&cpu);
-  xs_mem_sample(&mem);
+  xs_cpu_sample(&all.cpu);
+  xs_mem_sample(&all.mem);
+  xs_net_sample(&all.net);
+  if ((ticks % diskEvery) == 0) {
+    xs_disk_sample(&all.disk);
+  }
+  if ((ticks % smcEvery) == 0) {
+    xs_smc_sample(&all.smc);
+    smcEvery = [self ticksFor:(double) all.smc.poll_seconds];
+  }
   ticks++;
 
-  xs_format_title(title, sizeof(title), &cpu, &mem);
+  xs_format_title(title, sizeof(title), &all);
   if (strcmp(title, lastTitle) != 0) {
     [item setTitle:[NSString stringWithUTF8String:title]];
     strlcpy(lastTitle, title, sizeof(lastTitle));
@@ -167,10 +171,6 @@ static double xs_seconds(struct timeval tv) {
   }
 
   [pool release];
-}
-
-- (void)setRow:(NSMenuItem *)row text:(const char *)text {
-  [row setTitle:[NSString stringWithUTF8String:text]];
 }
 
 @end

@@ -6,25 +6,21 @@
  */
 
 #import <Cocoa/Cocoa.h>
-#include <sys/time.h>
 
 #include "xs_sources.h"
+#include "xs_format.h"
 
 @interface XSController : NSObject {
   NSStatusItem    *item;
   NSMenu          *menu;
-  NSMenuItem      *cpuRow;          /* rows: owned by the menu */
-  NSMenuItem      *cpuCountRow;
-  NSMenuItem      *memRow;
-  NSMenuItem      *memDetailRow;
-  NSMenuItem      *selfRow;
+  NSMenuItem      *rows[XS_MENU_LINES];  /* the menu's lines (nil at separators); owned by the menu */
   NSTimer         *timer;
-  xs_cpu          cpu;
-  xs_mem          mem;
-  char            lastTitle[64];    /* the text in the menu bar now */
-  struct timeval  started;
-  double          interval;         /* seconds */
-  unsigned long   ticks;            /* samples taken */
-  unsigned long   titleChanges;     /* times the menu bar text was set */
+  xs_all          all;
+  char            lastTitle[64];         /* the text in the menu bar now */
+  double          interval;              /* seconds */
+  unsigned long   ticks;                 /* samples taken */
+  unsigned long   titleChanges;          /* times the menu bar text was set */
+  unsigned long   diskEvery;             /* ticks between disk samples (30 s) */
+  unsigned long   smcEvery;              /* ticks between sensor reads (SMCSensorSeconds) */
 }
 @end

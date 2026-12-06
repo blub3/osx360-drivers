@@ -417,3 +417,156 @@ the Xbox, with the owner's hands or a picture), the hour's memory reading,
 then the next sources (`load`, `net`, `disk`) and the menu's settings
 (DESIGN.md, 12). Nothing of this thread runs on the Xbox; the bundle stays in
 `~/osx360-stats/`.
+
+## 2026-12-06 19:18 to 19:31, task 3: the other sources and a text mode (host lane)
+
+The lead's task of 19:16 (`coordination/notes/stats.md`): the sources
+`load`, `net`, `disk` and `smc`, each with the five states; a text mode that
+prints exactly the menu's lines; built and checked on the G5. Not in it:
+the Xbox (off from 19:25), a login item, CI, a settings window.
+
+### Pass criteria (written 19:19, before the build)
+
+1. **Build:** `make rebuild` from clean on the G5: 0 warnings (`-Werror`),
+   exit 0, the AltiVec scan 0 in the program and at least 1 in the control.
+2. **Unit test** (`make test`, a separate program, never linked into
+   XenonStats): every case passes. Cases: the network counters' 32-bit wrap;
+   the first sample "warming"; the disk's 64-bit counters; `smc` with no
+   driver, with the poll off, with values (65 from 6472 hundredths, 64 from
+   6449), stale after 3 x `SMCSensorSeconds` without a new reply, and OK
+   again when the replies move; the units of rates, sizes and uptime.
+3. **Text mode:** `XenonStats --menu` prints the menu bar text and every
+   line of the menu, from the same function that fills the menu
+   (`xs_format_menu`), separators and "Quit XenonStats" included.
+4. **`load`:** the three load averages within 0.05 of `sysctl vm.loadavg`
+   read in the same second; the uptime within 1 minute of `uptime`.
+5. **`net`:** the counters as read equal `netstat -ib`'s for the same
+   interface, within the bytes that pass between the two reads (at most
+   64 KB); with 20 MB sent to the G5 inside a 10 s interval, the receive
+   rate within 10 % of what two `netstat -ib` reads give for that interval.
+6. **`disk`:** total and free space within 0.1 GB of `df -k /`. Throughput:
+   either from the public `Statistics` property of the disk's
+   `IOBlockStorageDriver` (then: the counters equal `ioreg`'s within what
+   is written between the reads, and a 64 MB write with `sync` inside a 10 s
+   interval shows a write rate between 4 and 9 MB/s), or "missing".
+7. **`smc` on the G5:** the line says "no sensor data (no XenonSMC driver on
+   this machine)" and the menu bar shows no temperature. The other two
+   paths are tested only by the unit test (2); on hardware they wait for the
+   Xbox.
+8. **Own share on the G5 over 5 minutes (method check):** at most 0.20 % of
+   one processor (task 1: 0.070 %), resident size growing by at most 256 KB;
+   the program quit afterwards.
+
+### What was built
+
+- Sources `xs_load.c` (`getloadavg`, `kern.boottime`), `xs_net.c`
+  (`getifaddrs`, the `AF_LINK` entry's 32-bit `if_data` counters; the
+  difference in unsigned 32-bit arithmetic, right across one wrap per
+  interval), `xs_disk.c` (`statfs("/")`; throughput from the public
+  `Statistics` property of the `IOBlockStorageDriver` above the device of
+  `/`, found once by `IOBSDNameMatching` and a walk up the service plane),
+  `xs_smc.c` (the `XenonSMC` service found once, then
+  `IORegistryEntryCreateCFProperty` per key; no message, no connection, no
+  property set), `xs_self.c` (`getrusage`, the clock, all sources
+  together). Rates and staleness in pure functions (`xs_net_update`,
+  `xs_disk_update_rate`, `xs_smc_update`).
+- `xs_format_menu`: the menu's 13 lines (two separators), used by the menu
+  (`menuNeedsUpdate:`) and by the new text mode `XenonStats --menu`, which
+  also prints the menu bar text, the last separator and "Quit XenonStats".
+  The menu bar shows the processor's temperature (`  65°`, `  [65°]` when
+  stale) only while the values exist.
+- Paces in the program: processor, memory, network every tick; disk every
+  30 s; sensors every `SMCSensorSeconds`; load, uptime and own share when
+  the menu opens. `--sample` now prints every source and the raw counters.
+- `test/xs_test.c`, `make test`: the unit test, a separate program.
+- `DESIGN.md` brought in line (the menu as built, the paces, the files, the
+  tests).
+
+### Results (G5, Mac OS X 10.5.8, 19:23 to 19:30)
+
+- **1, build: pass.** `g5-build.sh rebuild` at 19:23: 0 warnings
+  (`-Werror`), exit 0. Executable `d8308d913b3a6369d2f15c9811a2c839`,
+  Mach-O `ppc750`; `otool -L` adds IOKit 275 (the 10.4u SDK's) to task 1's
+  list. AltiVec scan: **4242 instructions, 0 AltiVec**; the control 2.
+  `nm -u` from IOKit: `IOBSDNameMatching`, `IOObjectConformsTo`,
+  `IOObjectRelease`, `IORegistryEntryCreateCFProperty`,
+  `IORegistryEntryGetParentEntry`, `IOServiceGetMatchingService`,
+  `IOServiceMatching`: no `IOServiceOpen`, no `IOConnect*` (no user client
+  anywhere in the program).
+- **2, unit test: pass, 46 cases, 0 failed** (in `make rebuild`). Among
+  them: 8192 bytes in 1 s across the wrap from `0xFFFFF000` to `0x1000`; the
+  first sample "warming"; 64-bit disk counters above 4 GB; `smc` no driver,
+  poll off, 6472 → 65 and 6449 → 64, 30 s without a reply still OK and 31 s
+  stale (poll 10 s), OK again on a new reply; the menu lines and the menu
+  bar text of each `smc` path; units.
+- **3, text mode: pass.** `XenonStats --menu --interval 2` at 19:23:23
+  printed the menu bar text, all 13 lines and "Quit XenonStats" (in
+  `DESIGN.md`, 2, "As built").
+- **4, `load`: pass.** Same second: `load 0.18, 0.17, 0.16` against
+  `vm.loadavg: { 0.18 0.17 0.16 }` (difference 0); `Up 2 h 45 min` against
+  `uptime`'s `up 2:45`.
+- **5, `net`: pass.** The program chose `en1` (the G5's active interface;
+  `en0` shows 0 bytes in). `--sample --interval 10 --interface en1` with
+  20 MB sent from this PC to the G5 inside the interval (0.96 s):
+
+  ```
+  netstat before (t 1796581425.05): en1 Ibytes 24633558  Obytes 4061241
+  XenonStats 19:23:55: net ok en1 in 2235581 B/s out 43369 B/s (counters 46990146 4495278)
+  netstat after  (t 1796581435.29): en1 Ibytes 46990146  Obytes 4495836
+  ```
+
+  Counters: in equal (46990146), out 558 bytes apart (traffic between the
+  reads; limit 64 KB). Rate: 2235581 B/s over the program's 10 s = 22.36 MB,
+  `netstat`'s difference 22356588 bytes = 22.36 MB over its 10.24 s bracket
+  (2183260 B/s, 2.4 % lower only because the bracket is longer; limit 10 %).
+- **6, `disk`: pass.** Space at 19:23:25: `83.5 GB used of 238.3 GB,
+  154.6 GB free` against `df -k /`: 249927984 KB (238.35 GB), used 87565012
+  KB (83.51 GB), available 162106972 KB (154.60 GB). Throughput: the driver
+  under `disk0s3` publishes `Statistics` (the G5 has three
+  `IOBlockStorageDriver`s). A 64 MB `dd` with `sync` inside a 10 s
+  interval: `rate ok read 5325 B/s write 6734694 B/s (counters 389113344
+  312356864)`; `ioreg` right after: `Bytes (Read)` 389113344, `Bytes
+  (Write)` 312356864 (equal); write 6.42 MB/s (limit 4 to 9). The test
+  file was deleted.
+- **7, `smc` on the G5: pass.** `Temperatures: no sensor data (no XenonSMC
+  driver on this machine)`, `Fan target: --`, and no temperature in the
+  menu bar. The other two paths (poll off, values) and staleness are tested
+  only by the unit test; on hardware they wait for the Xbox.
+- **The program in the G5's menu bar:** `open` over SSH at 19:24 (pid 1908);
+  the window server lists its window at the status level, 146 x 22 pixels;
+  the capture at 19:24:32 shows `CPU 13%  MEM 598M` and no temperature
+  (crop outside git: shared notes folder, `stats-g5-menubar-task3.png`,
+  `d471d3e83e48a723a8ebe8d7df4535f7`).
+- **8, own share on the G5 over 5 minutes: pass.** pid 1908, 19:24:51 to
+  19:29:51 (G5 load 0.36 at the start, 0.12 at the end): `time` 0:00.12 to
+  0:00.38, **0.26 s in 300 s = 0.087 % of one processor** (limit 0.20 %;
+  task 1's skeleton 0.070 %: the network every tick, the disk every 30 s
+  and the registry reads add about a quarter); resident 3112 KB both
+  times. Quit at 19:29:51 (`kill -TERM`); no process after.
+
+### Summary of task 3
+
+| Criterion | Result |
+| --- | --- |
+| 1 build from clean, checks | pass: 0 warnings, 0 AltiVec in 4242 instructions |
+| 2 unit test | pass: 46 cases, 0 failed |
+| 3 text mode | pass: menu bar text, 13 lines, Quit |
+| 4 `load` | pass: load averages equal, uptime equal to the minute |
+| 5 `net` | pass: counters equal, rate within 2.4 % of `netstat` |
+| 6 `disk` | pass: space within 0.01 GB of `df`; counters equal to `ioreg`; 64 MB write shown as 6.42 MB/s |
+| 7 `smc` on the G5 | pass: "no XenonSMC driver"; the other paths only in the unit test |
+| 8 own share, G5, 5 min | pass: 0.087 %, resident flat |
+
+Left on the G5: `~/osx360-build/stats/src/` (copy and `build/`),
+`~/osx360-build/stats/helper/`; XenonStats not running. Nothing on the Xbox
+was touched in this task (it is off since 19:25).
+
+### Next step
+
+Wait for the lead's next task. Open, in order: on the Xbox at its next
+start, this build by hand under the desk's claim (the figures of all
+sources against Tiger's `top`, `vm_stat`, `netstat -ib`, `df`, `ioreg`;
+whether the USB disk's driver publishes `Statistics`; the open menu seen
+once; the memory after one hour; the `smc` "poll off" path on the default
+boot); the values path of `smc` only on a boot with the poll on. Then the
+settings in the menu (interval, what the menu bar shows, the interface).

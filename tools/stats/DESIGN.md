@@ -102,6 +102,36 @@ The menu lines are text in disabled menu items (they cannot be chosen); the
 last four lines are real menu items. The menu is filled when it opens, from
 the latest sample, so an open menu costs nothing more than a closed one.
 
+**As built (task 3, 2026-12-06):** 13 lines, two of them separators, then
+a separator and "Quit XenonStats"; the two settings items come with the
+settings, later. `XenonStats --menu` prints exactly these lines (the same
+function, `xs_format_menu`, fills the menu). On the G5:
+
+```
+Menu bar: CPU 6%  MEM 594M
+Processor: 6% (user 3%, system 3%)
+2 of 2 processors running; load 0.18, 0.17, 0.16
+Memory: 594 MB in use of 9728 MB
+wired 391, active 203, inactive 50, free 9071 (MB)
+Network (en1): in 387 B/s, out 0 B/s
+Disk (/): 83.5 GB used of 238.3 GB, 154.6 GB free
+Disk disk0s3: read 0 B/s, write 0 B/s
+Up 2 h 45 min
+-
+Temperatures: no sensor data (no XenonSMC driver on this machine)
+Fan target: --
+-
+XenonStats itself: 1.74% of a processor (0.0 s in 0 min; 2 samples, 0 text changes)
+-
+Quit XenonStats
+```
+
+With the sensor values (from the unit test's fixed values; not yet seen on
+the Xbox): `Temperatures (°C): CPU 65, GPU 61, eDRAM 56, case 38` and
+`Fan target: 27 of 100 (the controller's own value); last reply 4 s ago,
+poll every 10 s`; when stale, `(stale)` after the temperatures and the
+menu bar's `65°` in brackets.
+
 ### 2.3 Missing, stale, failed
 
 Every figure has one of five states, and the menu says which:
@@ -129,8 +159,15 @@ void      xs_<name>_close(xs_<name> *s);    /* release what open took */
 ```
 
 `xs_<name>` is a struct with the reading (plain integers, already in the
-units shown) and the source's private state (the last counters). A source
-allocates nothing per sample. A source that is missing says so with
+units shown) and the source's private state (the last counters). The
+Mach and system-call sources allocate nothing per sample; `net` takes the
+interface list (`getifaddrs`, freed at once), and the two registry sources
+(`disk`'s throughput, `smc`) make and free a few CoreFoundation objects per
+read, every 30 s and every 10 s. A source that computes a rate or judges
+staleness keeps that in a pure function (`xs_net_update`,
+`xs_disk_update_rate`, `xs_smc_update`) that takes the raw values and the
+time, so it is tested with fixed values (`make test`). A source that is
+missing says so with
 `XS_MISSING`, and the rest of the program works on.
 
 | Source | Figures | Interface | Cost per sample | Missing when |
@@ -139,7 +176,7 @@ allocates nothing per sample. A source that is missing says so with
 | `mem` | wired, active, inactive, free; total | `host_statistics(HOST_VM_INFO)`; `hw.memsize`, `hw.pagesize` | one Mach call | never |
 | `load` | load averages, uptime | `getloadavg`, `kern.boottime` | two system calls | never |
 | `net` | bytes in and out per second on one interface | `getifaddrs`, the `AF_LINK` entry's `if_data` (32-bit counters, wrap handled) | one `sysctl` and a list | no such interface, or it is down |
-| `disk` | used and free space of `/` | `statfs("/")` | one system call, every 30 s | never |
+| `disk` | used and free space of `/`; read and write bytes per second of the disk under it | `statfs("/")`; the public `Statistics` property (`Bytes (Read)`, `Bytes (Write)`) of the `IOBlockStorageDriver` above the device of `/`, found once | one system call and one registry read, every 30 s | space: never; throughput: no driver found, or no `Statistics` |
 | `smc` | `SMCTempCPU`, `SMCTempGPU`, `SMCTempEDRAM`, `SMCTempChassis`, `SMCFanTargetRaw`, `SMCSensorSeconds`, `SMCSensorReplies` | IOKit: the `XenonSMC` service found once (`IOServiceMatching("XenonSMC")`), then `IORegistryEntryCreateCFProperty` per key | 7 Mach calls, every `SMCSensorSeconds` (10 s) | no `XenonSMC` node (any machine but the Xbox), or the node without the keys (the poll is off: every boot today) |
 | `self` | the program's own processor time since its start | `getrusage(RUSAGE_SELF)` | one system call, only when the menu opens | never |
 
@@ -151,7 +188,8 @@ The parts above the sources:
 - `XSController.m`: the status item, the menu, the timer, the settings. The
   only Objective-C part. Objective-C 1.0 only (no properties, no fast
   enumeration, no garbage collection), the 10.4 AppKit only.
-- `main.m`: starts the Cocoa program; with `--sample` it runs the sources
+- `main.m`: starts the Cocoa program; with `--menu` it prints the menu's
+  lines as text (two samples, an interval apart); with `--sample` it runs the sources
   without a window server and prints one line per interval, for tests over
   SSH and for measuring.
 
@@ -170,14 +208,16 @@ node and never opens a connection to the driver.
 
 - **One timer** for everything, at the update interval: **2 s by default**,
   5 s or 10 s by choice (the brief: 2 s or more). Each source has its own
-  pace as a multiple of the tick: `cpu` and `mem` every tick; `net` every
-  tick only while it is shown in the menu bar, otherwise when the menu opens;
-  `load` when the menu opens; `disk` every 30 s and when the menu opens;
-  `smc` every `SMCSensorSeconds` (the driver does not update faster).
+  pace as a multiple of the tick: `cpu`, `mem` and `net` every tick (as
+  built in task 3: `net` every tick, so its rate is over the last interval;
+  the first design had it only while shown); `load` and `self` when the menu
+  opens; `disk` every 30 s (its rate is over those 30 s); `smc` every
+  `SMCSensorSeconds` (the driver does not update faster).
 - **The menu bar text is set only when it changes.** The text is made in a
   fixed C buffer and compared with the shown one; only a different text makes
   an `NSString` and calls `setTitle:`. No other drawing.
-- **No allocation per tick** in the sources; the tick has its own autorelease
+- **Little allocation per tick** (the interface list of `getifaddrs`, freed
+  at once; the registry reads every 30 s and 10 s); the tick has its own autorelease
   pool (a program without events drains AppKit's pool only when an event
   comes, so objects made in a timer would otherwise pile up).
 - The timer also runs in `NSEventTrackingRunLoopMode`, so the menu bar text
@@ -276,6 +316,8 @@ processors are faster, so they say nothing about the Xbox's share.
 | Figures right: `--sample` and the menu against `top -l 2`, `vm_stat`, `sysctl` | yes | yes |
 | Processor share on one of six processors (see 10.1) | no (two of two) | yes |
 | Own cost (7.1 to 7.3) | method check | the test that counts |
+| The menu's lines without hands at a console: `XenonStats --menu` | yes (task 3) | yes |
+| The pure parts with fixed values (`make test`: wraps, rates, all three `smc` paths, staleness, units) | yes (task 3; runs on the G5) | — |
 | `smc` missing path ("no XenonSMC driver") | yes | — |
 | `smc` path "poll off" (node without keys) | — | yes, every default boot |
 | `smc` path with values | — | only on a boot with the poll on (`smcsen`, an owner's restart; or once the poll is in the default set) |
@@ -351,13 +393,17 @@ Pass criteria with numbers are written in `LOG.md` before each run.
 | --- | --- |
 | `DESIGN.md` | this design |
 | `LOG.md` | the thread's log: work, evidence, numbers, "Next step" |
-| `Makefile` | the build on the G5: `make`, `make rebuild`, `make check`, `make clean` |
+| `Makefile` | the build on the G5: `make`, `make rebuild`, `make check`, `make test`, `make menu`, `make clean` |
 | `g5-build.sh` | from the PC: copy this folder to the G5 and run `make` there |
 | `check-altivec.sh` | the AltiVec scan of a Mach-O file (run by `make check` on the G5) |
 | `Info.plist` | the bundle's property list (version filled in by `make`) |
 | `src/xs_sources.h` | the source interface and the readings |
-| `src/xs_cpu.c`, `src/xs_mem.c` | the processor and memory sources |
-| `src/xs_format.c`, `src/xs_format.h` | text for the menu bar and the menu |
+| `src/xs_cpu.c`, `src/xs_mem.c`, `src/xs_load.c` | processor, memory, load and uptime |
+| `src/xs_net.c`, `src/xs_disk.c` | network rates; disk space and throughput |
+| `src/xs_smc.c` | the system controller's values, read from the `XenonSMC` node |
+| `src/xs_self.c` | the program's own share, the clock, all sources together |
+| `src/xs_format.c`, `src/xs_format.h` | text for the menu bar and the menu (`xs_format_menu`) |
 | `src/XSController.h`, `src/XSController.m` | status item, menu, timer |
-| `src/main.m` | the start; `--sample` mode |
+| `src/main.m` | the start; `--menu` and `--sample` modes |
+| `test/xs_test.c` | the unit test (`make test`; a separate program, fixed values only there) |
 | `test/altivec-control.c` | the control file for the AltiVec scan (built only by `make check`) |
