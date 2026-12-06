@@ -53,6 +53,7 @@ bool XenosGPU::start(IOService *provider) {
   _xeGInit = (getProperty("XenosGPUXeGInit") == kOSBooleanTrue);     // decision 5 (2026-12-06), off by default
   _xeInit1 = (getProperty("XenosGPUXeInit1") == kOSBooleanTrue);
   _xeGInitFirst = (getProperty("XenosGPUXeGInitFirst") == kOSBooleanTrue);   // lead's remark of 18:55, off by default
+  _edramInit = (getProperty("XenosGPUEdramInit") == kOSBooleanTrue);         // decision 7, off by default
   _workLoop = NULL;
   _timer = NULL;
   _gate = NULL;

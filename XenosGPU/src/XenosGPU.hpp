@@ -137,6 +137,7 @@ private:
   bool                      _xeGInit;      // XenosGPUXeGInit: libxenon Xe_pGInit in place of our ME_INIT
   bool                      _xeInit1;      // XenosGPUXeInit1: libxenon Xe_pInit1 after a 3D-block reset
   bool                      _xeGInitFirst; // XenosGPUXeGInitFirst: libxenon Xe_pGInit, then our own whole CP start
+  bool                      _edramInit;    // XenosGPUEdramInit: libxenon edram_init after the stream (decision 7)
   IOBufferMemoryDescriptor  *_texCoordsDesc;
   IOPhysicalAddress         _texCoordsPhys;
   IOBufferMemoryDescriptor  *_quadDesc;
@@ -329,6 +330,9 @@ private:
   bool libxenonGInit(void);
   void libxenonInit1(void);
   void dumpPartRegisters(const char *when);
+  bool libxenonEdramInit(void);             // XenosGPU_Edram.cpp
+  void dumpEdramRegisters(const char *when);
+  friend struct XenosEdramPort;
   bool waitEdramIdle(UInt32 *value);
   bool resetGraphicsBlocks(const char *when);
   bool ringDrained(void);

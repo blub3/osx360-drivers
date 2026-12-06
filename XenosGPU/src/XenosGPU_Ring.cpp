@@ -902,11 +902,11 @@ bool XenosGPU::quiesce(void) {
 static const UInt32 kXeGInitIdlePolls = 5000;   // 10 us each: 50 ms
 
 const char *XenosGPU::startCommandProcessor(void) {
-  const bool parts = _xeGInit || _xeGInitFirst || _xeInit1 || _libxenonInit;
+  const bool parts = _xeGInit || _xeGInitFirst || _edramInit || _xeInit1 || _libxenonInit;
   if (parts) {
     dumpPartRegisters("before the libxenon parts");
   }
-  bool streamPass = _xeGInitFirst;
+  bool streamPass = _xeGInitFirst || _edramInit;   // XenosGPUEdramInit runs in the stream pass, after Xe_pGInit
 restart:   // reached a second time only after the stream pass (XenosGPUXeGInitFirst)
   haltCommandProcessor();
   if (!resetGraphicsBlocks("at start")) {
@@ -980,6 +980,11 @@ restart:   // reached a second time only after the stream pass (XenosGPUXeGInitF
     dumpPartRegisters("after the libxenon stream");
     if (status & 0x80000000) {
       return "xe-ginit-idle";
+    }
+    // Decision 7: libxenon's edram_init after its Xe_Init stream, as libxenon's programs order them
+    // (XenosGPU_Edram.cpp). A failed training fails the start; the CPU refresh keeps the picture.
+    if (_edramInit && !libxenonEdramInit()) {
+      return "edram-init";
     }
     goto restart;
   }
