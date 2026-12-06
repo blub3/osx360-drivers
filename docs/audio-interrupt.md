@@ -242,6 +242,12 @@ State (the lead, 12:21): `au1` up by the eject button, kernel 12:19:02, SSH 12:1
 
 **Decision.** Candidate A is run in **mode 1** (`set 1 …`); mode 2 cannot be told from mode 1 in this boot and is not run (R1 becomes mode 1, R4 falls away). Candidate B as written. The baseline R0 first, on HDMI and on the rear connector. Mode 2 waits for a time base taken from the kernel or measured later than `initHardware` (a fix after the sitting).
 
+**Health before** (12:22:49, `xbox-health.sh --no-gpu-suite`): PASS (WindowServer, Finder, Dock, loginwindow; 12 crash logs; no panic log; 8 MiB Ethernet round trip; `say` returned 0). `check` 12:22: keys 0/0/Yes, volume 99, engine stopped, tool `5675de9f…`.
+
+**R0-hdmi** (the owner's go in this session 12:30, "Go, R0 HDMI"; 12:30:44 to 12:35:02): load 0.09 0.16 0.10, screen saver not running. `say` took 10.1, 7.8, 6.6, 6.6, 7.8, 10.1, 9.0, 12.9, 8.1, 11.5 s (the sentence renders to about 3 s); clip errors per run 2, 2, 1, 1, 2, 2, 2, 2, 1, 5 (21). From `system.log` (1 s resolution) the first error of each run came 1 to 2 s after `say` started, the second 2 to 4 s later. **The owner** (to the lead at 12:39, relayed 12:40): "Due to the slow UI, I guess because of the missing graphics driver. the sound is not playing at all. When I play from itunes it is not really hearable, only soundbites".
+
+So on this boot the sound does not play as sound: no sentence was heard, and iTunes gives fragments. AU-1's question (is the start lost) cannot be judged while that holds; no further listening round until it is understood. With the keys at 0 the candidate runs the old code paths (the clip adds `0.0f`, the erase is the family's code), so the first question is whether the system (one processor, the test framebuffer, the UI slow) or the candidate causes it. Clip errors at low load contradict K12's explanation (the screen saver's load) as the only cause. Two further facts that bear on "not hearable": the output peaks at −50 dBFS (K8, AU-3), so at an ordinary TV volume speech is barely audible even when it plays; and every clip error skips more than a buffer (341 ms), which leaves fragments.
+
 ### Next step
 
 1. Done 10:18 to 10:20: the timeline (above). Round E's premise holds as far as 1.2 s sampling can show; the run found the sound skipping under the screen saver's load (K12).
