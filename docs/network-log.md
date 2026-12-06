@@ -308,12 +308,118 @@ Found while reading, for the link work:
   not known); with a half-duplex partner the two ends would disagree. Not
   changed (no source for the register).
 
+### The changes (one commit each)
+
+| Commit | What | Default |
+| --- | --- | --- |
+| `5af21c8` | Statistics: `configureInterface()` fetches the interface's `IONetworkStats`; counted are `inputPackets` (each frame passed up, before `flushInputQueue()`), `inputErrors` (each dropped frame), `outputPackets` (each packet the controller finished), `outputErrors` (a packet without segments) | on (counters only) |
+| `35b5c5e` | Link reporting: the medium from ANAR and ANLP (the bug above), the auto medium when no mode is in common; the status read twice (latched link bit), a change reported only, a drop between two reads reported as down and up; every report in `system.log` ("Link down (n)", "Link up (n): 100 Mbit/s full duplex; PHY status, ANAR, ANLP") and counted (`XenonEthLinkDown`, `XenonEthLinkUp`), the Link interrupt counted (`XenonEthLinkIrq`) | on (the boot reports the same link, with one log line) |
+| `62bb684` | Key `XenonEthernetLinkWatch`: a timer reads the PHY every 1000 ms while enabled (a change it finds is counted as `XenonEthLinkWatchFound`: the interrupt missed it); on link up the transmitter is told to look at its ring again if packets wait (`XenonEthTxKick`) and the output queue is served | **off** |
+| `f5cdba4` | Key `XenonEthernetStopOnDisable`: `disable()` stops and flushes the output queue, stops the controller (`softReset()`, then 250 us), frees every receive buffer and every packet not yet sent, reports the link down (not counted as a link event), closes the PCI device; `enable()` opens it and starts as at boot; a failed `enable()` cleans up; an interrupt already on its way returns. `XenonEthEnable` (always) and `XenonEthStop` counted, "Enabled (n)"/"Disabled (n): …" logged | **off** |
+| `819433f` | `XenonEthernet/tools/nw2-test.sh` and `nw2-cable.py`, the sitting's test | |
+
+### Build and checks
+
+- G5, clean build of each commit (GCC 4.2.1, `ld_classic`): 0 warnings each
+  time. Final XenonEthernet `f9929a0ec8be2edd293105a1e8ceabc6`, 80,552
+  bytes.
+- Imports against the booting XenonEthernet (`main`): three new.
+  `_kOSBooleanTrue` (NW-1) and `IOTimerEventSource::timerEventSource` are
+  already imported by XenonAudio and XenonPlatform in `XGDV.MKE`.
+  `IONetworkInterface::getParameter(const char *)` is the only one outside
+  the union of `XGDV.MKE`'s imports: an export of Tiger's
+  IONetworkingFamily 1.5.0 (`0001040c T` in its symbol table), not a
+  kernel symbol. The `super::configureInterface()` call goes through
+  `IOEthernetController`'s vtable; `setTimeoutMS`, `cancelTimeout` and
+  `IONetworkData::getBuffer` are virtual: no import.
+- Tiger's checks on the Xbox (12:12 to 12:14, the `smcsen` boot, nothing
+  loaded, `kextstat` unchanged, desk note): `mkextunpack` of both test
+  mkexts: 8 kexts, the 7 others byte-identical to `XGDV.MKE`, XenonEthernet
+  `f9929a0e…`; `kextload -n -t -z` "appears to be valid" and
+  `kextload -n -z -s` with this boot's load addresses (IONetworkingFamily
+  `0x1e36e000`, IOPCIFamily `0x1925f000`): exit 0, 0 undefined, both
+  variants.
+
+### Test files (profiles not on the stick)
+
+| Profile | ELF | mkext | XenonEthernet plist |
+| --- | --- | --- | --- |
+| `nw2t` (for the sitting) | `NW2T.ELF` `7b612ff6e649fdfa3cae3c85a4c72916` | `XN2T.MKE` `148f04a9d779652e6b09e055295db247` | 0.0.6d3, `XenonEthernetLinkWatch` and `XenonEthernetStopOnDisable` true (`e36650b0…`) |
+| `nw2d` (keys off) | `NW2D.ELF` `acd20916e639217fe81c22130dd83551` | `XN2D.MKE` `7acbb54dba8579b0022741cf6d473547` | 0.0.6d3, no keys (`5a7dc508…`) |
+
+Each ELF is `GDVFIX.ELF` (`18949a37…`) with only the archive name changed
+(3 bytes), so it boots from the eject button. The plist is `XGDV.MKE`'s with
+the version and the keys changed. The four names are free on the stick
+(checked 12:12). Copies: G5 `~/osx360-build/network/nw2/`, Xbox
+`~/osx360-network/nw2/`. `nw2t` carries NW-1's default changes (cases 2, 3,
+4) but not its keys: **stage it only after `nw1t` passed**, or decide anew.
+
+### The test for the sitting (profile `nw2t`)
+
+Pass criteria, written before the run (the grand plan's NW-2 is done when
+Q3 passes: "pulling and plugging the cable 20 times always brings the
+network back"):
+
+| No. | Criterion |
+| --- | --- |
+| Q1 | `nw2t` boots to the desktop; `kextstat` shows XenonEthernet 0.0.6d3; the registry shows both keys `Yes` and `XenonEthEnable`; this boot's `system.log` has "Stop on disable is on", "Enabled (1)" and "Link up (1): …" (the medium is recorded; 100 Mbit/s full duplex expected); `IOLinkStatus` 3; SSH works |
+| Q2 | `netstat -in` on `en3`: input packets above 0 at the start; over a 10 MiB round trip over SSH (equal checksums) input and output packets each rise by at least 7,000 (about 7,240 full frames each way, plus acknowledgements); input and output errors do not rise |
+| Q3 | 20 cable cycles (out about 5 s, in about 25 s), all 20 seen by the ping. For each: "Link down" logged at most 3 s after the last ping reply before the pull; "Link up" logged before the first reply after the plug; that reply at most 10 s after the "Link up" line; SSH at most 30 s after it. `XenonEthLinkDown` and `XenonEthLinkUp` rise equally, by at least 20. Afterwards `IOLinkStatus` 3 and a 10 MiB check with equal checksums. Recorded, no criterion: how many changes the interrupt reported (`XenonEthLinkIrq`) and how many the watch found (`XenonEthLinkWatchFound`); `XenonEthTxKick` |
+| Q4 | 5 times `ifconfig en3 down`, 5 s, `up` (from a script on the Xbox): each time the ping stops; it answers again at most 30 s after the `up`, SSH at most 60 s after it; `XenonEthStop` and `XenonEthEnable` rise by 1 each; `system.log` has "Disabled (n): controller stopped, 256 receive and … transmit buffers freed". After the five: mbuf clusters in use at most 32 above the start (without the freeing about 1,280 more), a 10 MiB check equal |
+| Q5 | After 60 s idle: mbuf clusters at most 32 above; no `panic.log`; WindowServer, Finder and Dock running |
+| Q6 | Regressions: `xbox-health.sh` (SSH login, desktop, an Ethernet transfer, audio playback) |
+
+Run sheet (the holder is the `network` thread; the lead orders it into the
+queue):
+
+1. Stage by the boot safety protocol: checksum every file on `OSX360BOOT`;
+   copy `NW2T.ELF` and `XN2T.MKE` from `~/osx360-network/nw2/`; save
+   `kboot.conf.before-nw2t.bak`; add `nw2t="uda0:/NW2T.ELF"` and set
+   `default=nw2t`; checksum again.
+2. With the owner at the console and the owner's go: announce, wait 5 s,
+   `sudo shutdown -h now`; the owner starts it with the eject button.
+3. Right after the boot: put `kboot.conf.before-nw2t.bak` back (default
+   `gdvfix`) and check it.
+4. Claim with `quiet`; `nw2-test.sh pre`, then `stats` (2 minutes, nothing
+   for the owner to do).
+5. Announce, wait 5 s: `nw2-test.sh cable`. The owner pulls the Xbox's
+   Ethernet cable, keeps it out about 5 s, plugs it back, waits about
+   25 s; 20 times (about 10 minutes). The script follows by ping and
+   cannot speak while the cable is out.
+6. Announce, wait 5 s: `nw2-test.sh downup` (about 4 minutes; the owner
+   stays at the console in case the network does not come back).
+7. `nw2-test.sh idle`; `xbox-health.sh` (the owner listens for the audio).
+8. Back to the base state: shutdown and the eject button (`gdvfix`), the
+   stick's checksums, the health check, release.
+
+Restarts: 2 (both from "off" with the eject button). The owner's part: the
+two starts, the 20 cable pulls, at the console during steps 6 and 7; about
+30 minutes in all.
+
+Recovery:
+- **The network is not back after a plug (step 5):** look at the link
+  light; pull and plug once more. If still nothing: restart (the default is
+  `gdvfix`). Afterwards read the `nw2t` boot's `system.log` (the link lines
+  with the PHY registers) and `~/osx360-network/nw2/test-state.log`.
+- **The network is not back after a down/up (step 6):** at the console,
+  Terminal: `sudo ifconfig en3 up`. If that brings it back, that is a
+  finding (record it); if not, restart into `gdvfix`.
+- **`nw2t` boots without network:** as for `nw1t`: the `.bak` back
+  (Terminal on the Xbox, or the stick on the PC), cold boot into `gdvfix`.
+- **A panic:** restart; `test-state.log`'s last line says the step.
+
 ## Next step
 
-The sitting for `nw1t` (run sheet above), when the owner is back and the
-lead has put it into the queue. Before that, with a claim and without the
-owner: step 1 (the throughput baseline on `gdvfix`). After a pass: decide
-with the lead whether `XenonEthernetRxRestart` becomes the default (it is
-the case that keeps SSH alive) and whether `nw1d` is staged as the next
-default candidate; then NW-2 (statistics, `ifconfig down/up`). NW-6: the
-configuration descriptor, if the owner wants NW-8 looked at further.
+1. The sitting for `nw1t` (third block of today's sitting, run sheet in the
+   NW-1 section; `nw1-test.sh` now falls back to SSH if `nc` fails its
+   check). At its end, with the lead's five minutes: the baseline
+   `eth-measure.sh now 64 3` on the fresh `gdvfix` boot, and if `nc`
+   failed again, one 1 MiB `nc -v` transfer to find why.
+2. After `nw1t` passed: the `nw2t` sitting (run sheet above), when the
+   lead puts it into the queue. Then decide with the lead which keys
+   become the default (`XenonEthernetRxRestart`; `XenonEthernetLinkWatch`
+   if `XenonEthLinkIrq` stayed 0 in Q3; `XenonEthernetStopOnDisable` if
+   Q4 passed).
+3. Host lane meanwhile: NW-4 (a panic's text over the network) on its own
+   branch, behind a key, taking no lock; the `platform` thread writes its
+   side's needs into `coordination/notes/network.md`.
