@@ -350,6 +350,19 @@ Not answered by the census, needed later:
    later sitting, after AV-2, would answer it.
 8. **Per hardware thread vector registers** (section 6).
 
+**What the reading of 12:50 to 13:03 answered, and what it could not**
+(the lead asked at 12:54). Answered by reading, so no longer a question
+for the census: the kernel's side of item 2 (nothing moves `save_srr0`
+between the exception and the hook, and the word itself is in `save_misc2`);
+how the hook reaches the registers, VSCR and VRSAVE (every offset, both
+ways, section 3 and 4); the interrupt state at the hook; what lazy switching
+does on several processors (the kernel's side of item 8); and the
+user-mode signal finding (section 8). Only the console can answer items 1,
+3, 4, 5 and 6 (the census, phases A and B), the processor's side of item 2
+(the census hook), item 7 (a user-mode sitting after AV-2) and item 8 (a
+run on more than one processor). Reading cannot settle any of these: they
+are about what the Xenon does, and no source read says it.
+
 ## 8. The signal finding, explained (user mode on the G5)
 
 **Measured** (`LOG.md`, Run 1): on Leopard, `sigreturn` ignored the vector
