@@ -217,7 +217,7 @@ nothing started by me in the 300 s; G5 load 0.38 / 0.20 / 0.12 at the start
   actions) and the workflow `CI` (`.github/workflows/main.yml`, on every push)
   is `active`, but the repository is a fork of `osx360/osx360-drivers`, and
   GitHub does not run a fork's workflows until its owner turns them on in the
-  Actions tab. Told to the lead (`coordination/notes/lead.md`, 18:49); not
+  Actions tab. Told to the lead (`coordination/notes/lead.md`, 18:48); not
   mine to change. This folder is not in the CI build anyway (the top
   `Makefile` builds the kexts only).
 
