@@ -4,6 +4,12 @@ Non-GPU platform work on Mac OS X 10.4.11 for the Xbox 360 Slim. GPU results sta
 
 ## Next step
 
+**CP-6, panic records (2026-12-06, 10:35, study only, no candidate built yet):** the study is in the entry "2026-12-06: CP-6 study" below. The recommended order is: network send at panic first, then serial if PD-4 says yes. The screen stays as it is, and there is no work on RAM or disk. Two questions are open for the lead before a candidate is built:
+1. The base branch. The panic code exists only in `gpu/xenos-driver` `de8093b`, which builds the booting XenonPlatform. A candidate must contain it, so the branch should start from `de8093b`, not from `main`.
+2. The network thread's agreement. The Ethernet sink would sit in its driver.
+
+Next: build the candidate after those answers, then write the criteria for the sitting and answer the altivec note of 10:08 (not answered yet).
+
 **SC-1 and SC-2 (2026-12-06, branch `platform/sc1-sensors`):** XenonSMC 0.0.5d2 with a read-only temperature poll is built, link-checked on Tiger and composed into the test profile `smcsen` (`SMCSEN.ELF` + `XSMS.MKE`, entry below), not on the stick and not loaded. Next: the sitting with the owner (one restart through Aurora, one eject start back to `gdvfix`, about 25 minutes) by the pass criteria in the entry below; the lead has the queue entry (`coordination/notes/lead.md`). After a pass: the change of `xbox-health.sh` (proposed to the lead), then SC-1's second half (temperatures under six threads and the GPU, never under `gdvfix`/`gpudev`). Public sources read at about 10:10 (entry below): the `0x07` layout matches the driver, the fan byte is the controller's own fan target (0 to 100), and XeLL's `main.c` sends no fan message. Open: the scale of the fraction byte.
 
 Task 1 (pmap dcbz patcher) is merged into `main` (`ae01a6d`). Open follow-ups: a faster path for the CoreGraphics fill routines, and a Finder launch measurement.
@@ -36,6 +42,68 @@ make -C XenonPlatform OSX_VERSION=tiger DARLING_SHELL= AS=/usr/bin/as \
 ```
 
 - Firmware passes no boot-args and the console has no working NVRAM. Test builds enable a feature with a personality property in the test mkext, for example `XenonPmapStats`.
+
+## 2026-12-06: CP-6 study, why a panic leaves nothing and what could survive
+
+This entry is a study. Nothing was built, loaded or changed on the Xbox or the stick.
+
+**Why nothing is left today**
+
+1. **Tiger's kernel.** Sources: xnu-792.24.17, `osfmk/ppc/model_dep.c` `Debugger()`, `iokit/Kernel/IOPlatformExpert.cpp` and `iokit/Kernel/IONVRAM.cpp`. At a panic, `Debugger()` does the following:
+   - packs the panic text (`packAsc`);
+   - calls `PESavePanicInfo` with at most 2040 bytes;
+   - stops the other processors;
+   - draws the panic dialog (`draw_panic_dialog`);
+   - calls `PEHaltRestart(kPEHangCPU)`.
+2. **On a PowerPC Mac.**
+   - `IODTNVRAM::savePanicInfo` keeps the text in the NVRAM image.
+   - `IODTPlatformExpert::haltRestart` writes NVRAM to flash before it hangs.
+   - At the next boot, IODTNVRAM publishes `aapl,panic-info` under `/options`.
+   - Tiger's crashreporterd turns that into `/Library/Logs/panic.log`.
+3. **Here.**
+   - **No NVRAM.** `nvram -p` fails with `0xE00002C7` (unsupported), so the text is stored nowhere and nothing is published at the next boot.
+   - **No boot-args.** No `debug=` setting means no debugger and no core dump over the network.
+   - **The screen.** It belongs to the framebuffer driver. Under `gdvfix`/`gpudev`, XenonPE's own `savePanicInfo` (`XenonPE_Panic.cpp`, only on `gpu/xenos-driver` `de8093b`, which builds the booting XenonPlatform `9b71124e`) does two things:
+     - draws the text with `_iso_font` (the owner saw it twice on 2026-12-05);
+     - writes a record to RAM at `0x08100000` (16 KiB, magic `0x58504E43`).
+4. **The RAM record does not survive.**
+   - Every restart goes through Aurora and XeLL.
+   - Every boot since 2026-11-15 logged "No panic record from before this boot". That includes the boots at 08:24:30 and 08:45:14 on 2026-12-05, which came right after the two panics of that morning (`session-baseline/2026-12-05-xell-low-load/RECORD.md`).
+   - An eject start comes from power off, so it cannot keep RAM either.
+
+**Ways a record could survive** (needs and risks)
+
+| Way | Needs | Risk | Verdict |
+| --- | --- | --- | --- |
+| Screen (exists in `gdvfix`) | The owner at the console, a photo | No record a machine can read. Lost at the restart. The draw waits up to 100 ms for the GPU ring | Keep as it is |
+| RAM read by the next boot | A start that keeps memory | Disproved for restarts through Aurora (above). Only a warm path in XeLL/OpenBIOS that does not clear `0x08100000` could change that; that is the firmware thread's area, and Aurora is not ours | No work |
+| Disk | Polled USB EHCI and mass storage with interrupts off | Tiger has no polled USB storage path. A new one is large and could corrupt the system disk | No |
+| Network (FD-5/NW-4) | A sender in XenonEthernet, called by the platform expert through a hook, plus a listener on the owner's PC that writes the file | The ring may be mid-use when the panic hits, so the sender must take no lock and spin with a timebase limit. A stuck ring loses only the record | **First** |
+| Serial (FD-2) | A wire soldered to the board's UART (PD-4, the owner's decision) | Low: the SMC UART at `0xEA001000` (`+0x10` out data, `+0x18` status) is polled by nature and is what XeLL uses | Second, if PD-4 says yes |
+
+**Why the network sender is possible.** Read from `XenonEthernet_Regs.hpp`, `XenonEthernet_HW.cpp` and `XenonEthernet_TransmitReceive.cpp`:
+- The hardware has one TX ring of 16-byte little-endian descriptors (`TxDescAddr` at `0x04`).
+- Each descriptor has an owner flag and an end bit (bit 31 of the length) on the last slot.
+- A send is kicked by setting `TxControl | Poll` (bit 4 at `0x00`).
+
+A panic sender could work like this:
+1. At start, reserve a physically contiguous buffer and build the Ethernet, IP and UDP headers there.
+2. At the panic, copy the text in and fill the descriptor at the hardware's next index.
+3. Set the owner flag, kick, and wait for the owner flag to clear, for at most about 100 ms of timebase.
+4. Send a UDP broadcast in several frames of about 1400 bytes each, numbered.
+
+The platform expert would get a "panic sink" list that a driver fills. That adds no kernel import. XenonEthernet is the network thread's, so the sink there needs its agreement. The hook in XenonPE is the platform's. The same hook with a UART sink is a few lines once PD-4 allows a wire.
+
+**Open for the lead**
+- **Base branch.** A candidate for the default profile must contain `de8093b`'s XenonPlatform, by the composition rule. Its branch should start from `de8093b`, not from `main`. This is a deviation from section 7 of `CLAUDE.md` and is the lead's call.
+- **Ownership of the Ethernet sink.**
+
+**Test of a candidate** (draft; it needs a sitting, because a provoked panic needs the owner and a restart):
+- A test kext or a key provokes one panic.
+- Pass:
+  - the listener receives all frames within 2 s of the panic;
+  - the reassembled text equals the text on the screen;
+  - the next boot under `gdvfix` passes `xbox-health.sh`.
 
 ## 2026-12-06: SC-1 and SC-2, what XenonSMC asks and shows; a read-only temperature poll (built, not loaded)
 
