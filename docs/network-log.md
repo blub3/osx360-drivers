@@ -277,12 +277,39 @@ During the sitting block, with the claim: if `nw1-test.sh` falls back to
 SSH, one `nc -v` transfer of 1 MiB with the Xbox's side watched
 (`netstat -an`) tells the cause, before the baseline at the end.
 
+## 2026-12-06 12:52 to 12:59: the `nw1t` sitting, block N: FAIL, link lost in the first flood
+
+Profile `nw1t` (`NW1T.ELF` + `XNWT.MKE`), staged and started by the lead:
+kernel 12:47:31 by the eject button, SSH 12:48:15; cache boot, 64691 free
+pages; one processor; the stick's default already back on `gdvfix`. Desk
+claimed by `network` with `quiet` at 12:52, released 12:59. Test
+`XenonEthernet/tools/nw1-test.sh` from `e12a166`, log in
+`~/xbox-test-logs/nw1-test.log` on this host.
+
+| No. | Result | Numbers |
+| --- | --- | --- |
+| P1 | pass | XenonEthernet 0.0.6d2; `XenonEthernetRxRestart` and `XenonEthernetTestKnobs` `Yes`; the eight counts; both boot lines at 12:48:03; WindowServer, Finder, Dock; no `panic.log`; SSH |
+| P2 | pass | over `nc` (the 1 MiB check passed): 64 MiB up in 17.6 s, down in 14.1 s, both md5 `9aa791611ec93ccd493bb44dfb08c96d` as the file; injected no-mbuf 68, failed-set 48; handled `RxNoBuffer` +68, `RxSetFailed` +48; `TestStall` 16 |
+| P3 | **FAIL** | flood 1 (1400-byte UDP at 8500/s, 30 s, hold knob on) from 12:53:59: ping answered once (the first, 191 ms), then 153 of 154 lost; after the flood no ping and no SSH; the script stopped at 12:57:45. At 12:57:52 this host's neighbour entry for the Xbox was `INCOMPLETE` (no ARP answer). Counts before the flood: `RxHalt` 0, `RxRestart` 0, `TxHalt` 0 |
+| P4 to P6 | not run | |
+
+So the receiver-restart path did not keep the link when the ring
+overflowed. Not known yet: whether the kernel panicked or kept running
+(the owner's look at the screen and the link light, asked for through the
+lead at 12:59), and, if it kept running, what the `RX restart` lines in
+the `nw1t` boot's `system.log` say (`RxNext` before and after, the
+driver's index): to read after the restart into `gdvfix`.
+
 ## Next step
 
-The sitting for `nw1t` (run sheet above), when the owner is back and the
-lead has put it into the queue. Before that, with a claim and without the
-owner: step 1 (the throughput baseline on `gdvfix`). After a pass: decide
-with the lead whether `XenonEthernetRxRestart` becomes the default (it is
-the case that keeps SSH alive) and whether `nw1d` is staged as the next
-default candidate; then NW-2 (statistics, `ifconfig down/up`). NW-6: the
-configuration descriptor, if the owner wants NW-8 looked at further.
+1. After the restart into `gdvfix` (the lead's, on the owner's word): with
+   a claim, read the `nw1t` boot's `system.log` (XenonEthernet lines from
+   12:47:31 on, the `RX restart` and `RxHalt` lines) and
+   `~/osx360-network/nw1/test-state.log`; with the owner's report of the
+   screen, find why the link died; then the throughput baseline
+   `eth-measure.sh now 64 3` on the fresh `gdvfix` boot when the lead
+   hands over the claim.
+2. Fix on this branch, rebuild, a new test profile; the floods stay the
+   test. NW-2 (`network/nw2-link`), NW-4 (`network/nw4-panic-sink`,
+   `network/nw4-panic-on-nw1`) and NW-3 (`network/nw3-filters`) are built
+   on this branch's code and wait for it.
