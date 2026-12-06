@@ -183,6 +183,7 @@ def facts(mode, gld_texts, display_text, require_comparison=False, g3c=False, g3
             # slow regions (B): each over 100 ms, and no update taken inside one after it was recorded; in lazy direct runs
             # (2026-12-05) except its tries: each update taken inside it is a try with its own line, until one drops it, a
             # kept try over 100 ms, the dropping one at most 100 ms
+            try_updates = {int(t.group(1)) for t in re.finditer(RETRY, display_text, re.M)} if direct_lazy else set()
             for m in re.finditer(REGION, display_text, re.M):
                 rx, ry, rw, rh = (int(m.group(k)) for k in (3, 4, 5, 6))
                 end = len(display_text)
@@ -193,17 +194,28 @@ def facts(mode, gld_texts, display_text, require_comparison=False, g3c=False, g3
                         if t.group(9) == 'dropped':
                             end = m.end() + t.end()
                             break
-                inside = [1 for x, y, w, h in re.findall(r'^display: attach .*: taken; shape \d+: \((-?\d+), (-?\d+)\) (\d+) x (\d+),',
-                                                       display_text[m.end():end], re.M)
-                          if int(x) >= rx and int(y) >= ry and int(x) + int(w) <= rx + rw and int(y) + int(h) <= ry + rh]
+                # each update taken inside it, with its number (the next "update N:" line after its attach)
+                inside = []
+                for t in re.finditer(r'^display: attach .*: taken; shape \d+: \((-?\d+), (-?\d+)\) (\d+) x (\d+),',
+                                     display_text[m.end():end], re.M):
+                    x, y, w, h = (int(t.group(k)) for k in (1, 2, 3, 4))
+                    if x >= rx and y >= ry and x + w <= rx + rw and y + h <= ry + rh:
+                        n = re.search(r'^display: update (\d+):', display_text[m.end() + t.end():], re.M)
+                        inside.append(int(n.group(1)) if n else -1)
+                # 2026-12-06 (b11-6, overlapping Dock regions): an update inside two due regions is the try of the first only
+                # (xenos_display.c, insideSlowRegion), so inside the other it is taken as another region's try. Allowed:
+                # every update taken inside is a try with its own line, of this region or of another one.
+                other = [n for n in inside if n in try_updates and n not in [int(t.group(1)) for t in tries]]
+                untried = [n for n in inside if n not in try_updates]
                 right = all((float(t.group(7)) > 100.0) == (t.group(9) == 'kept') and (t.group(8) == 'over') == (t.group(9) == 'kept')
                             for t in tries)
                 dropped = [t.group(1) for t in tries if t.group(9) == 'dropped']
-                fact('slow region %s after update %s: (%d, %d) %d x %d, CPU work %s ms; updates taken inside it afterwards: %d%s'
+                fact('slow region %s after update %s: (%d, %d) %d x %d, CPU work %s ms; updates taken inside it afterwards: %d%s%s%s'
                      % (m.group(7), m.group(1), rx, ry, rw, rh, m.group(2), len(inside),
                         ('; tried again %d times, %s' % (len(tries), 'dropped after update ' + dropped[0] if dropped else 'kept'))
-                        if tries else ''),
-                     float(m.group(2)) > 100.0 and len(inside) == len(tries) and right)
+                        if tries else '', '; %d as tries of another region' % len(other) if other else '',
+                        '; not tries: updates %s' % untried if untried else ''),
+                     float(m.group(2)) > 100.0 and not untried and len(inside) == len(tries) + len(other) and right)
             latch = latched_at(display_text)
             if latch is None:
                 fact('slow-CPU latch: did not fire', True)
@@ -611,6 +623,18 @@ def selftest():
         text = after(text, 22, 'display: update 22: slow region (300, 540) 48 x 40 tried again after 16 refusals: CPU work 120.0 ms, over 100 ms: region kept (next try after 32)\n')
         return after(text, 23, 'display: update 23: slow region (300, 540) 48 x 40 tried again after 32 refusals: CPU work 12.0 ms, '
                      + ('under 100 ms: region dropped\n' if drop else 'over 100 ms: region kept (next try after 64)\n'))
+    def overlap(text, second_try):
+        # region B (290, 530) 100 x 100 recorded with A after update 21; updates 22 and 23 are A's tries (inside B as well),
+        # update 24 is B's own try (second_try) or taken inside B without one
+        a_line = 'left to WindowServer (slow region 1 of 8)\n'
+        mark = text.index(a_line) + len(a_line)
+        text = text[:mark] + ('display: update 21: CPU work 140.0 ms, over 100 ms: its region (290, 530) 100 x 100 left to WindowServer '
+                              '(slow region 2 of 8)\n') + text[mark:]
+        if second_try:
+            at = text.index('\n', text.index('display: update 24: ')) + 1
+            text = text[:at] + ('display: update 24: slow region (290, 530) 100 x 100 tried again after 16 refusals: CPU work 12.0 ms, '
+                                'under 100 ms: region dropped\n') + text[at:]
+        return text
     lazy_direct_cases = [
         ('as it must be', lazy_direct, True),
         ('no direct check of the plain kind', re.sub(r'^display: direct check: \d+ pixels.*\n', '', lazy_direct, flags=re.M), True),
@@ -638,6 +662,8 @@ def selftest():
         ('2026-12-05: a slow region tried again, kept, then dropped', retried(lazy_direct), True),
         ('2026-12-05: the same, without the drop (update 24 taken inside)', retried(lazy_direct, drop=False), False),
         ('2026-12-05: tries in a run that is not lazy do not count', retried(lazy_direct).replace("display: lazy (B-03's next form", "display: lazy (B-03's other form"), False),
+        ('2026-12-06: inside two regions, the tries of the first count inside the second', overlap(retried(lazy_direct), True), True),
+        ('2026-12-06: inside two regions, an update in the second that is no try', overlap(retried(lazy_direct), False), False),
         ('2026-12-05: a try without its line', lazy_direct + slow_region + retry_kept
          + 'display: attach (0, 0, 1), screen 0x0: taken; shape 103: (10, 10) 5 x 5, 1 rectangles, options 0xd\n', False),
         ('2026-12-05: a kept try under the limit', lazy_direct + slow_region + retry_kept.replace('130.2 ms, over', '30.2 ms, over'), False),
