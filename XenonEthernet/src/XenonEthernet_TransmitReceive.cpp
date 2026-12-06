@@ -263,14 +263,19 @@ void XenonEthernet::handleRxInterrupt(void) {
       noteEvent(kXenonEthEventRxNoBuffer);
     }
 
-    if (replaced) {
+    if (setRxDescriptorPacket(desc, packet)) {
       _rxPackets[_rxIndex] = packet;
-    }
-
-    if (!setRxDescriptorPacket(desc, packet)) {
-      freePacket(packet);
-      packetReceived = NULL;
-      XESYSLOG("Failed to set the packet?");
+    } else {
+      // The descriptor was not changed: it still points at the buffer the frame
+      // arrived in, which stays in the ring. Nothing the ring or the hardware uses
+      // is freed here.
+      if (replaced) {
+        // That buffer is packetReceived; it cannot go up the stack while the ring
+        // keeps it. Drop the frame and free the new buffer that could not be used.
+        freePacket(packet);
+        packetReceived = NULL;
+      }
+      noteEvent(kXenonEthEventRxSetFailed);
     }
     if (_rxIndex == (kXenonEthernetRxDescCount - 1)) {
       desc->length |= OSSwapHostToLittleInt32(kXenonEthernetDescLengthEnd);

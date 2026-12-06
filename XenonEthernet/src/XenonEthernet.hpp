@@ -39,6 +39,7 @@ enum {
   kXenonEthEventRxHalt = 0,     // Interrupt status bit RxHalt (BIT1) seen
   kXenonEthEventTxHalt,         // Interrupt status bit TxHalt (BIT0) seen; published at powers of two only
   kXenonEthEventRxNoBuffer,     // No mbuf for a received frame: frame dropped, buffer kept in the ring
+  kXenonEthEventRxSetFailed,    // A receive buffer could not be described: old buffer kept in the ring
   kXenonEthEventCount
 };
 
