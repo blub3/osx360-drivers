@@ -608,6 +608,34 @@ Look 6 (the `rfsh1` boot, 109 s after its start) gives no rate:
 - It is earlier than the method's "at least 5 minutes after SSH answers".
 - From that boot's `ntpd` poll it would give −2,860 ppm over 81 s. That figure is not a measurement: the poll's age is whole seconds and was read before the time.
 
+**Amendment, 18:25, before the third run: a boot that is not the base state.** The lead asked at 18:22 for the hour on the `au5` boot of 17:56:14:
+- the default set, with XenonPlatform from `XRF1.MKE` (`bdee019`: the screen copy in bands of 16 rows, interrupts on, longest burst 8.3 ms);
+- XenonAudio from `audio/au1-silence-start` `dbd30c4`;
+- the firmware is `GDVFIX.ELF`'s with another archive name.
+
+The method named "the chain's last boot (`gdvfix`)". The run measures the real time base rate against the declared one. Three things could make the profile matter:
+1. **The declared rate.** Read: Tiger copies it once from the firmware's `timebase-frequency`. My look at 18:22:07 shows `hw.tbfrequency: 50000000`, the same as `gdvfix`'s.
+2. **The real rate.** It comes from the console's crystal and clock chain. No driver sets it (guessed; nothing in our sources writes a clock generator).
+3. **Anything that writes the time base or the calendar during the run.** Read, by `git diff origin/main` of the two changed kexts:
+   - `bdee019` only reads the time base (`mftbu`/`mftb` in the panic record);
+   - `dbd30c4` only reads it (`mftbu`, its delay counts).
+
+   Neither has an `mttb`, a calendar write or a call to `settimeofday`/`adjtime`. The other six kexts are `XGDV.MKE`'s. `ntpd` runs as before: one peer, no tally, reach 1, polled 1,521 s before my look, offset +2.965 ms.
+
+So the profile does not matter for the rate: read for 1 and 3, guessed for 2.
+- **The condition now reads:** a boot whose firmware declares 50,000,000 Hz and whose drivers write neither the time base nor the calendar.
+- **The other rules stand,** including 5 looks in one boot over at least 3,000 s.
+
+**What the profile does change: the long deaf windows are gone.** My expectation, written before the run:
+- **Rate:** the same as runs 1 and 2 within ±10 ppm, so −2,513 ± 10 ppm. The source says windows with interrupts off do not change the rate, and runs 1 and 2 already agreed at 59% and 40% of time with interrupts off.
+- **End fit scatter:** unchanged, a residual of about 1 to 2 ms.
+  - The reading is taken while perl runs, so never inside a window.
+  - A window would have to start in the few milliseconds between the reading and the reply leaving, about 0.5% of looks.
+  - So the long windows hardly touched the end offset even before.
+- **Midpoint fit scatter:** smaller. The round trip (the SSH login) was lengthened by the windows: 1.28 to 2.29 s in run 2, residual 0.280 s. Without them, I expect round trips within about 0.3 s of each other, and a midpoint residual under 0.15 s.
+
+The run: `clock-rate.sh -n 7 -i 600` (`325d348`), from about 18:27, output `sc4-au5-1756.txt` in my scratchpad.
+
 ## 2026-12-06: SC-3, first part: XenonSMC logs the controller's own messages and temperature limits (built, not loaded)
 
 **Branch.** `platform/sc3-smc-watch`, from `platform/sc1-sensors` `6d2109a`, so that the tested branch stays as it passed. Its own worktree is `worktrees/drivers-platform-sc3`. The change is commit `75111c5`, XenonSMC 0.0.5d3.
