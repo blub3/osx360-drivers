@@ -14,7 +14,8 @@ OSDefineMetaClassAndStructors(XenonEthernet, super);
 //
 static const char *kXenonEthEventNames[kXenonEthEventCount] = {
   "XenonEthRxHalt",
-  "XenonEthTxHalt"
+  "XenonEthTxHalt",
+  "XenonEthRxNoBuffer"
 };
 
 //

@@ -256,7 +256,11 @@ void XenonEthernet::handleRxInterrupt(void) {
     packetLength = OSSwapLittleToHostInt32(desc->packetLength) & kXenonEthernetRxLengthMask;
     packetReceived = replaceOrCopyPacket(&packet, packetLength, &replaced);
     if (packetReceived == NULL) {
-      XESYSLOG("Failed to get the packet?");
+      // No mbuf for the frame. Drop it and give the descriptor back the buffer it
+      // already has, which nobody else holds.
+      packet   = _rxPackets[_rxIndex];
+      replaced = false;
+      noteEvent(kXenonEthEventRxNoBuffer);
     }
 
     if (replaced) {
@@ -273,7 +277,10 @@ void XenonEthernet::handleRxInterrupt(void) {
     }
     desc->flags = OSSwapHostToLittleInt32(kXenonEthernetTxFlagsInterrupt | kXenonEthernetTxFlagsOwner);
 
-    _ethInterface->inputPacket(packetReceived, packetLength, IONetworkInterface::kInputOptionQueuePacket);
+    // A dropped frame has no packet; never pass NULL to inputPacket().
+    if (packetReceived != NULL) {
+      _ethInterface->inputPacket(packetReceived, packetLength, IONetworkInterface::kInputOptionQueuePacket);
+    }
     _rxIndex = RX_NEXT(_rxIndex);
   }
 
