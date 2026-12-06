@@ -667,7 +667,7 @@ only the kernel's line.
   recovery. A candidate default would be `rfsh1`'s XenonPlatform together
   with 0.0.6d7.
 
-## 2026-12-06 19:55 to 20:10: `nw1u` composed again on `rfsh1`: profile `nw1r`
+## 2026-12-06 19:55 to 19:58: `nw1u` composed again on `rfsh1`: profile `nw1r`
 
 The stick's default is `rfsh1` since 18:42 (the owner, 18:40: "Yes, make
 it default"), so the base state is a fresh `rfsh1` boot. `XNWU.MKE` was
