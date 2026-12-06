@@ -20,7 +20,10 @@ static const char *kXenonEthEventNames[kXenonEthEventCount] = {
   "XenonEthRxRestart",
   "XenonEthTestStall",
   "XenonEthTestNoBuffer",
-  "XenonEthTestSetFailed"
+  "XenonEthTestSetFailed",
+  "XenonEthRxFull",
+  "XenonEthRxLate",
+  "XenonEthRxWatchKick"
 };
 
 //
@@ -64,7 +67,7 @@ bool XenonEthernet::start(IOService *provider) {
   // Keys of the test profile's mkext; all off by default.
   _rxRestartEnabled = (getProperty("XenonEthernetRxRestart") == kOSBooleanTrue);
   if (_rxRestartEnabled) {
-    XESYSLOG("Receiver restart after RxHalt is on");
+    XESYSLOG("Receiver restart is on: after RxHalt, after a full ring, and a %u ms watchdog", kXenonEthRxWatchMS);
   }
   _testKnobsEnabled = (getProperty("XenonEthernetTestKnobs") == kOSBooleanTrue);
   if (_testKnobsEnabled) {
@@ -113,6 +116,20 @@ bool XenonEthernet::start(IOService *provider) {
   }
   _intEventSource->enable();
 
+  // Receive watchdog, with the key XenonEthernetRxRestart only; armed in enable(). Without
+  // it the driver works as before, so a failure here is logged and not fatal.
+  if (_rxRestartEnabled) {
+    _rxWatchTimer = IOTimerEventSource::timerEventSource(this,
+      OSMemberFunctionCast(IOTimerEventSource::Action, this, &XenonEthernet::handleRxWatch));
+    if ((_rxWatchTimer != NULL) && (getWorkLoop()->addEventSource(_rxWatchTimer) != kIOReturnSuccess)) {
+      _rxWatchTimer->release();
+      _rxWatchTimer = NULL;
+    }
+    if (_rxWatchTimer == NULL) {
+      XESYSLOG("Failed to create the receive watchdog; going on without it");
+    }
+  }
+
   // Probe the PHY and get the supported mediums.
   if (!phyProbe() || !phyGetSupportedMediums()) {
     XESYSLOG("Failed to get PHY");
@@ -146,6 +163,14 @@ bool XenonEthernet::start(IOService *provider) {
 // Overrides IOService::free().
 //
 void XenonEthernet::free(void) {
+  if (_rxWatchTimer != NULL) {
+    _rxWatchTimer->cancelTimeout();
+    if (getWorkLoop() != NULL) {
+      getWorkLoop()->removeEventSource(_rxWatchTimer);
+    }
+    _rxWatchTimer->release();
+    _rxWatchTimer = NULL;
+  }
   super::free();
 }
 
@@ -173,6 +198,11 @@ IOReturn XenonEthernet::enable(IONetworkInterface *interface) {
 
   _isEnabled = true;
 
+  if (_rxWatchTimer != NULL) {
+    _rxFramesAtTick = _rxFrames;
+    _rxWatchTimer->setTimeoutMS(kXenonEthRxWatchMS);
+  }
+
   XEDBGLOG("Enabled controller");
   return kIOReturnSuccess;
 }
@@ -185,6 +215,9 @@ IOReturn XenonEthernet::disable(IONetworkInterface *interface) {
   XEDBGLOG("Disabling controller");
 
   _isEnabled = false;
+  if (_rxWatchTimer != NULL) {
+    _rxWatchTimer->cancelTimeout();
+  }
 
   return kIOReturnSuccess;
 }

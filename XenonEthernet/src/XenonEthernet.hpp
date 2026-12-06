@@ -10,6 +10,7 @@
 
 #include <IOKit/IOBufferMemoryDescriptor.h>
 #include <IOKit/IOInterruptEventSource.h>
+#include <IOKit/IOTimerEventSource.h>
 #include <IOKit/network/IOEthernetController.h>
 #include <IOKit/network/IOEthernetInterface.h>
 #include <IOKit/network/IOGatedOutputQueue.h>
@@ -59,6 +60,9 @@ enum {
   kXenonEthEventTestStall,      // Test knob: receive work held back to fill the ring
   kXenonEthEventTestNoBuffer,   // Test knob: a frame sent down the no-mbuf path
   kXenonEthEventTestSetFailed,  // Test knob: a replaced buffer sent down the failed-set path
+  kXenonEthEventRxFull,         // A receive handling went round the whole ring: receiver kicked (key XenonEthernetRxRestart)
+  kXenonEthEventRxLate,         // The watchdog found frames after a second with none handled (same key)
+  kXenonEthEventRxWatchKick,    // The watchdog kicked the receiver after a second with no frame (same key)
   kXenonEthEventCount
 };
 
@@ -68,6 +72,11 @@ enum {
 #define kXenonEthTestFrameEvery     1024  // every 1024th received frame: no-mbuf path
 #define kXenonEthTestStallEvery     4096  // every 4096th receive handling: hold it back...
 #define kXenonEthTestStallMS        100   // ...for 100 ms
+
+//
+// Receive watchdog (key XenonEthernetRxRestart).
+//
+#define kXenonEthRxWatchMS          1000
 
 //
 // Descriptor transmit state.
@@ -143,6 +152,12 @@ private:
   bool                        _rxRestartEnabled;    // XenonEthernetRxRestart
   bool                        _testKnobsEnabled;    // XenonEthernetTestKnobs
 
+  // Receive watchdog and diagnosis (key XenonEthernetRxRestart).
+  IOTimerEventSource          *_rxWatchTimer;
+  UInt32                      _rxFrames;            // descriptors handled since start
+  UInt32                      _rxFramesAtTick;      // _rxFrames at the watchdog's last tick
+  UInt32                      _intStatusSeen;       // OR of every interrupt status read
+
   // Test knob state.
   UInt32                      _testRxFrames;
   UInt32                      _testRxHandlings;
@@ -175,6 +190,8 @@ private:
   // Hardware functions.
   void handleInterrupt(IOInterruptEventSource *intEventSource, int count);
   void restartReceiver(void);
+  void kickReceiver(UInt32 event);
+  void handleRxWatch(IOTimerEventSource *sender);
   void readMacAddress(IOEthernetAddress *macAddress);
   void writeMacAddress(IOEthernetAddress *macAddress);
   void softReset(void);
@@ -202,7 +219,7 @@ private:
   bool initTransmitReceiveBuffers(void);
   UInt32 sendTxPacket(mbuf_t packet);
   void handleTxInterrupt(void);
-  void handleRxInterrupt(void);
+  UInt32 handleRxInterrupt(void);
 };
 
 #endif
