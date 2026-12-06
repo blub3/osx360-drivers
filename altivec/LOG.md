@@ -680,6 +680,101 @@ interrupted thread, gives AV-1's reference results bit for bit, form by form
 and all at once. What this does not show: the kernel path (no kernel code
 ran), Tiger's signal path, and anything about the Xenon.
 
+### Speed (12:39 to 12:43): one instruction, real and emulated, on the G5
+
+`emu/emubench.c`, run by `tools/g5-bench.sh`; output `emu/results/g5-bench.txt`.
+G5: PowerMac11,2, 2 processors, `hw.cpufrequency` 2,000,000,000,
+`hw.tbfrequency` 33,330,403 (30 ns per tick). Load 0.25 to 0.99 during the
+runs (the other building threads; `nice`). Every time is the minimum over
+repetitions: real 40 runs of 4096 copies, `av_emu` 5 x 200,000 calls, trap
+5 x 4,000 round trips.
+
+- **Real, independent**: 4096 copies that do not depend on each other
+  (vD = v3, vA = v4, vB = v5, vC = v6), minus an empty stub: throughput.
+- **Real, dependent**: every operand field v3, so each copy waits for the one
+  before: latency. (For `mfvscr`, `mtvscr`, `dst`, `dstst`, `dss` the same
+  word.)
+- **`av_emu`**: one call on a state in memory, the kernel's object (`gcc-4.2
+  -mkernel -O2`).
+- **Trap round trip with emulation**: the forced word through a SIGILL
+  handler that does what `avtest -trap` does (copy 32 registers and VSCR out
+  of the context, `av_emu`, write the context and the unit, step over the
+  word), with VRSAVE all ones.
+
+Build C (12:42, two runs; the table is run 1, run 2 agrees within 1% for the
+real and `av_emu` columns and 4% for the traps):
+
+| Form | Real, independent: ns (cycles) | Real, dependent: ns (cycles) | `av_emu`: ns (cycles) | `av_emu`, build B: ns | Trap round trip with emulation: µs | Trap / real |
+| --- | --- | --- | --- | --- | --- | --- |
+| `vmuloub` | 0.50 (1.0) | 2.49 (5.0) | 235.1 (470) | 180.0 | 40.6 | 81577 |
+| `vmulouh` | 0.50 (1.0) | 2.49 (5.0) | 109.6 (219) | 112.4 | 39.6 | 79562 |
+| `vmulosb` | 0.50 (1.0) | 2.49 (5.0) | 309.9 (620) | 306.9 | 40.5 | 81325 |
+| `vmulosh` | 0.50 (1.0) | 2.49 (5.0) | 160.1 (320) | 156.6 | 40.1 | 80548 |
+| `vmuleub` | 0.50 (1.0) | 2.49 (5.0) | 235.1 (470) | 179.1 | 40.6 | 81429 |
+| `vmuleuh` | 0.50 (1.0) | 2.49 (5.0) | 110.0 (220) | 109.2 | 40.1 | 80530 |
+| `vmulesb` | 0.50 (1.0) | 2.49 (5.0) | 311.7 (623) | 307.6 | 39.9 | 80129 |
+| `vmulesh` | 0.50 (1.0) | 2.49 (5.0) | 151.8 (304) | 146.0 | 38.8 | 77971 |
+| `vsum4ubs` | 0.50 (1.0) | 2.49 (5.0) | 149.4 (299) | 146.4 | 40.1 | 80430 |
+| `vsum4shs` | 0.50 (1.0) | 2.49 (5.0) | 224.1 (448) | 232.5 | 39.9 | 80188 |
+| `vsum2sws` | 0.50 (1.0) | 2.49 (5.0) | 64.7 (129) | 60.1 | 40.4 | 81038 |
+| `vsum4sbs` | 0.50 (1.0) | 2.49 (5.0) | 284.2 (568) | 280.0 | 40.3 | 80822 |
+| `vsumsws` | 0.50 (1.0) | 2.49 (5.0) | 72.0 (144) | 58.2 | 40.3 | 80979 |
+| `vmhaddshs` | 0.50 (1.0) | 2.49 (5.0) | 448.7 (897) | 466.1 | 40.7 | 81726 |
+| `vmhraddshs` | 0.50 (1.0) | 2.49 (5.0) | 449.9 (900) | 459.5 | 40.7 | 81729 |
+| `vmladduhm` | 0.50 (1.0) | 2.49 (5.0) | 321.6 (643) | 333.2 | 40.7 | 81769 |
+| `vmsumubm` | 0.50 (1.0) | 2.49 (5.0) | 260.6 (521) | 276.9 | 39.2 | 78646 |
+| `vmsummbm` | 0.50 (1.0) | 2.49 (5.0) | 336.4 (673) | 352.5 | 40.7 | 81712 |
+| `vmsumuhm` | 0.50 (1.0) | 2.49 (5.0) | 189.3 (379) | 210.8 | 40.2 | 80731 |
+| `vmsumuhs` | 0.50 (1.0) | 2.49 (5.0) | 235.8 (472) | 256.5 | 40.5 | 81330 |
+| `vmsumshm` | 0.50 (1.0) | 2.49 (5.0) | 242.8 (486) | 267.7 | 39.0 | 78381 |
+| `vmsumshs` | 0.50 (1.0) | 2.49 (5.0) | 319.4 (639) | 342.1 | 40.3 | 80826 |
+| `mfvscr` | 5.49 (11.0) | 5.49 (11.0) | 44.1 (88) | 45.0 | 39.7 | 7232 |
+| `mtvscr` | 5.49 (11.0) | 5.49 (11.0) | 26.0 (52) | 26.5 | 40.2 | 7318 |
+| `vaddcuw` | 0.50 (1.0) | 1.00 (2.0) | 59.0 (118) | 60.2 | 40.1 | 80412 |
+| `vsubcuw` | 0.50 (1.0) | 1.00 (2.0) | 62.6 (125) | 63.1 | 40.4 | 81188 |
+| `vpkpx` | 0.52 (1.0) | 1.00 (2.0) | 162.3 (325) | 134.0 | 40.3 | 77411 |
+| `vupkhpx` | 0.52 (1.0) | 1.00 (2.0) | 90.4 (181) | 111.2 | 40.3 | 77439 |
+| `vupklpx` | 0.52 (1.0) | 1.00 (2.0) | 103.4 (207) | 106.0 | 40.4 | 77763 |
+| `dst` | 4.99 (10.0) | 4.99 (10.0) | 20.0 (40) | 21.5 | 40.1 | 8036 |
+| `dstst` | 4.99 (10.0) | 4.99 (10.0) | 17.0 (34) | 18.5 | 40.3 | 8074 |
+| `dss` | 4.99 (10.0) | 4.99 (10.0) | 21.0 (42) | 21.9 | 39.6 | 7939 |
+
+Once per run:
+
+| Round trip | Run 1 | Run 2 |
+| --- | --- | --- |
+| Null trap (the handler only steps over the word), VRSAVE all ones | 38.3 µs | 37.0 µs |
+| Null trap, VRSAVE one bit (v3) | 37.9 µs | 37.6 µs |
+| One `getppid` system call, for scale (not the trap path) | 1.61 µs | 1.59 µs |
+
+What the numbers say:
+- On the G5 every form of the set runs at one per cycle (0.50 ns); a chain
+  of dependent ones takes 5 cycles each for the multiply and sum forms and 2
+  for `vaddcuw`, `vsubcuw`, `vpkpx`, `vupkhpx`, `vupklpx`. `mfvscr` and
+  `mtvscr` take 11 cycles, `dst`, `dstst`, `dss` 10 (all in a row of 4096).
+- `av_emu` takes 17 to 450 ns (34 to 900 cycles): the stream forms and
+  `mtvscr` least, `vmhaddshs` and `vmhraddshs` most. That is 35 to 900 times
+  the real instruction's throughput.
+- **Placement matters**: build B (12:40; the same `av_emu.o`, at another
+  address because the benchmark's own code was different) gave up to 24%
+  more or less per form (column "build B"; `vmuloub` 180 against 235 ns,
+  `vupkhpx` 111 against 90). Builds A (12:39) and C agree within 4%. So each
+  `av_emu` number is good to about a quarter; AV-7 must measure its own
+  build.
+- **In user mode the signal is everything**: a round trip costs 37 to 41 µs
+  (74,000 to 82,000 cycles), about 80,000 times the real instruction; a null
+  trap costs 37 to 38 µs, so the emulation inside it (about 2 µs with the
+  copies) is in the noise. VRSAVE did not change the null trap measurably.
+  The kernel path (section 2 of the design) has no signal delivery and no
+  sigreturn; it was not measured, because no kernel code may run here. The
+  system call shows that one entry into Leopard's kernel and back costs
+  1.6 µs on this G5; what the trap path costs in the kernel is not known.
+- In each run the first emulated trap (of 640,000) found a context without
+  all 32 registers (`save_vrvalid` not all ones), although VRSAVE was all
+  ones at the trap: the thread's vector state had been saved earlier, under
+  the VRSAVE of the C code, and was not live again. The saved state follows
+  the VRSAVE of the moment it was saved. This matters for the kernel design.
+
 ## Next step
 
 - **The sitting** (owner at the console): P1 to P6 (P4, the link check,
