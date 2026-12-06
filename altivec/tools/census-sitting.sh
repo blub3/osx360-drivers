@@ -94,7 +94,7 @@ run)
     for a in $(awk '$4 == 0 && $3 > 0 { print $1 }' "$OUT/run/loads.txt"); do
       [ -f "$SIT/$a.ioreg" ] || die "phase B only after all of phase A is on the PC: $a is missing"
     done
-    $DECODE merge "$OUT/words.txt" "$SIT"/G0[1-9].ioreg "$SIT"/G1[01].ioreg > /dev/null || die "phase A records have problems"
+    $DECODE merge "$OUT/words.txt" "$SIT"/G*.ioreg > /dev/null || die "phase A records have problems"
   fi
   next=$(awk -v g="$g" 'found { print $1 " (" ($4 ? "B" : "A") ", words " $2 "+" $3 ")"; exit } $1 == g { found = 1 }' "$OUT/run/loads.txt")
   what="$g ($([ "$phaseb" = 1 ] && echo "A again, then B" || echo A), words $first to $((first + count - 1)): $label)"

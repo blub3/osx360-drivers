@@ -7,7 +7,11 @@ set -eu
 here=$(cd "$(dirname "$0")/.." && pwd)
 SSH="ssh -o IgnoreUnknown=UseKeychain"
 R=osx360-build/altivec/census-tree
-out="$here/out/census"
+# HALVE="G05" builds that group as two loads (census/Makefile); CENSUS_OUT
+# another output folder on the PC, so that a test does not replace the
+# bundles that were staged on the Xbox.
+HALVE=${HALVE:-}
+out=${CENSUS_OUT:-$here/out/census}
 mkdir -p "$out"
 
 # Tiger's kernel as the Xbox boots it (MD5 from osx360-drivers/docs/gpu-panic-and-interrupts.md).
@@ -28,7 +32,7 @@ $SSH g5 "set -e; cd $R/census
   test -n \"\$code\" || { echo 'hook load not found in _trap'; exit 1; }
   echo \"kernel md5 $KMD5 perfTrapHook 0x\$hook trap code 0x\$code\"
   uptime
-  nice make SDK=\$HOME/osx360-build/osx360-drivers/MacPPCKernelSDK/Headers HOOK=\$h TRAPCODE=\$((0x\$code)) clean all check
+  nice make SDK=\$HOME/osx360-build/osx360-drivers/MacPPCKernelSDK/Headers HOOK=\$h TRAPCODE=\$((0x\$code)) HALVE='$HALVE' clean all check
   ./build/census_twin > build/twin1.txt
   ./build/census_twin > build/twin2.txt
   md5 build/twin1.txt build/twin2.txt

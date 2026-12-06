@@ -516,8 +516,10 @@ desk and the run on the Xbox go in one command that stops when a claim says
 ### Pass criteria for the sitting (written before any run on the Xbox)
 
 Before the load:
-- **P1** Base state: `gdvfix`, a fresh boot, one processor, nothing loaded
-  by hand (`desk.sh state`). The `altivec` thread holds the desk.
+- **P1** Base state: the default (`gdvfix` when written; **`rfsh1` since
+  18:42**, see "The census on the base `rfsh1`"), a fresh boot, one
+  processor, nothing loaded by hand (`desk.sh state`). The `altivec` thread
+  holds the desk.
 - **P2** `sysctl hw.optional.altivec` = 0.
 - **P3** The copy on the Xbox is the one built: MD5 of
   `Contents/MacOS/AVCensus` and of `Contents/Info.plist` equal to the
@@ -685,14 +687,91 @@ run ends there; nothing more is loaded in that sitting. The desk note and the
 `logger` line written before the load name G and its words; the files of the
 loads before G are on the PC. The owner looks at the screen (a photo if they
 can) and restarts the console when they say so (CLAUDE.md, section 12); the
-thread records what the owner saw. A later sitting runs G in halves (new
-bundles, built then) and the groups after G. No phase B in a sitting with a
+thread records what the owner saw. A later sitting runs G in halves
+(`HALVE=G tools/g5-census.sh`, then `stage`) and the groups after G. No phase B in a sitting with a
 stop.
+
+### The census on the base `rfsh1` (the lead, 21:49; written 21:50 to 21:52)
+
+The stick's default is `rfsh1` since 18:42 (`CLAUDE.md`, sections 4 and 12;
+`coordination/notes/altivec.md`, 18:43): `XGDV.MKE`'s drivers with only
+XenonPlatform changed (`XRF1.MKE`, XenonPlatform `b8b590fa…` from the `gpu`
+thread's `bdee019`: the screen copy in bands of 16 rows, 10 ms apart, with
+interrupts on). **This changes P1 only.** P1 is now: a fresh boot of
+`rfsh1` with the driver cache (64684 free pages), one processor, nothing
+loaded by hand, the `altivec` thread holding the desk.
+
+Does `AVCensus` depend on anything `rfsh1` changed? Read in `bdee019`
+(21:49 to 21:50):
+- `AVCensus` imports only from the kernel (`OSBundleLibraries`: kernel,
+  libkern, mach) and checks the kernel by the plist's two addresses and code
+  words before anything runs. `rfsh1` does not change the kernel
+  (`/mach_kernel` is on the SSD, not in the mkext); P3 and P4 check it again.
+- `bdee019` changes one file of XenonPlatform, `XenonPE_GPU.cpp` (the
+  timer's copy). Nothing in XenonPlatform at `bdee019` uses `perfTrapHook`,
+  CHUD, the vector unit or floating point (`git grep`, 21:50); the
+  `Emulate64` counter of `XenonPE_Patcher.cpp:345-380` is unchanged. So the
+  hook is still 0 when the census starts (it refuses otherwise), and nothing
+  else sets MSR[VEC].
+- The copy now runs with interrupts on, from its work loop's timer, every
+  10 ms while a screen is copied. The census turns interrupts off only
+  around one word (`cs_arm` to `cs_disarm`, a few µs), so a band can wait
+  that long at most; between words the copy may run in its own thread,
+  which touches no state of the census (each word's registers and scratch
+  are set again before it runs).
+- `Emulate64`'s counter counts the census's trapping words too (they enter
+  `Emulate64` as program exceptions): after the census the counter is not a
+  count of `dcbz` traps alone.
+
+Nothing in the kext, the bundles or the scripts needs a change for
+`rfsh1`. The C criteria stay as written. C6 (the health check) is compared
+with the health check of the same `rfsh1` boot before the census, not with
+numbers of `gdvfix`.
+
+**Tiger's link check on `rfsh1`: open.** At 21:49 the `audio` thread held
+the desk with `quiet=yes` (its `au6` sitting with the owner), so nothing
+ran. The pass of 13:31 covers the same kernel (`def99c6e…`) and the same 13
+bundles; `census-sitting.sh pre` checks the copies' MD5s again at the
+sitting, and `linkcheck` can run in a minute when the desk is not quiet.
+
+**For the owner** (what the sitting asks of you): you are at the console for
+about 15 minutes and watch the screen. The thread announces each of the 13
+loads and waits 5 s; each load takes about half a minute. In each the kernel
+runs one group of up to 28 instructions the Xenon may not have (the last
+load all 175 again, with results), one at a time, with a safety catch for
+each. You do nothing unless the screen freezes or shows a
+panic: then you take a photo if you can and tell the thread, and it stops.
+A panic would mean the Xenon reacts to one of the instructions of that group
+in a way the kernel cannot catch (another kind of exception, or a wrong
+decoding); that is itself the census's answer, and the group's name is
+already written on the PC and in the desk log. Nothing is installed: the
+kext is only in a folder of the thread, the stick and the system are not
+touched, so the console ends a panic as after any restart: you switch it off
+when you say so, and it starts the default `rfsh1` again (from off by the
+eject button, or through Aurora and XeLL, as the lead asks). No second try
+that evening.
+
+**Ready for a stop: a group in halves** (the one host step of this block,
+21:51 to 21:53). `HALVE="G05" tools/g5-census.sh` builds that group as two
+loads, `G05a` and `G05b` (plist group numbers 501 and 502), the other loads
+unchanged; `CENSUS_OUT` puts a test build elsewhere than the staged one.
+`census-sitting.sh run G12` now accepts any set of A loads that `merge`
+passes. Tested on the G5 (load 0.35), 21:51:
+- the build without `HALVE`: all 26 files byte-identical to the bundles
+  staged on the Xbox at 13:17 (the build is reproducible);
+- `HALVE=G05`: 14 loads, `G05a` words 22 to 31, `G05b` 32 to 41, the same
+  executable (`9c1579a6…`), K1 355, K4 pass; the twin of each load run twice,
+  identical; the 14 loads merged: 175 of 175 words, records identical to
+  the 13-load reference `census/results/g5-twin-groups.txt`.
 
 ## Next step
 
-- **Tiger's link check of the group build passed** (13:31:45). The copies
-  are in `~/osx360-altivec/census-r/g00` to `g12`.
+- **Tiger's link check of the group build passed** (13:31:45, `gdvfix`).
+  The copies are in `~/osx360-altivec/census-r/g00` to `g12`. On `rfsh1` it
+  is open (21:49: a quiet claim); `linkcheck` when the desk allows, or at
+  the sitting after `pre`.
+- **Base state for the census: `rfsh1`** (P1 changed, nothing else; "The
+  census on the base `rfsh1`").
 - **The sitting** (owner at the console; the lead asks the owner whether the
   census may run at the end of today's sitting, nothing is loaded before the
   owner's word): the criteria of "The census in
