@@ -170,6 +170,19 @@ Written at 13:30, before any run. Nothing ran for it yet.
 
 The results go into this log, with one table, and a note to the lead.
 
+### Results so far
+
+**W1 on the G5,** 13:28 (load 0.01; perl 5.8.8, gzip 1.3.10). Input `b4bb2cca15919b198020802174304fee`, 16,777,216 bytes; its `gzip -9` output is `8dc42fb1…`.
+
+| | Run 1 | Run 2 | Run 3 |
+| --- | --- | --- | --- |
+| perl loop (real / user) | 2.186 / 2.175 s | 2.193 / 2.179 s | 2.199 / 2.187 s |
+| `gzip -9` of 16 MiB (real / user) | 6.638 / 6.616 s | 6.640 / 6.617 s | 6.640 / 6.617 s |
+
+Each set is within 1%. The perl result is 7707678 in all three runs.
+
+**W2 on the G5 is dropped.** Its `sudo` asks for a password, so its raw disk cannot be read. The Xbox's raw rate will be compared with what USB 2.0 can carry instead.
+
 ## 2026-12-06: Time base study (SC-4): where Tiger's rate comes from, what it changes, why `IODelay(10000)` took 65.7 ms; SC-4's method
 
 Host lane only, 12:58 to 13:15. Nothing ran on the Xbox: `network` held the desk with `quiet=yes`, and the lead asked for nothing on the console until it sends word. My gated clock run of 12:44 was stopped at 12:58. It had two looks, in two different boots, so it gives no rate.
