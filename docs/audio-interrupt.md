@@ -876,3 +876,147 @@ link check, `mkextunpack`), on top of `XAU2.MKE`'s XenonAudio (one new
 thing), with its listening test written before the run; then the lead's
 queue. Until then the default driver stays as it is: its level is right by
 accident and only samples above ±127 break.
+
+## 2026-12-06 18:22: the byte-order candidate, `XAU6.MKE`
+
+The lead's word of 18:22: yes to the candidate in the host lane, in
+`XAU5.MKE`'s composition.
+
+### The change (branch `audio/au3-byteorder`, commit `b0d6248`, on `edadc20`)
+
+- Key `XenonAudioSampleSwap`, 0 (absent) by default: as before. 1: the clip
+  loop stores each sample with `OSSwapInt16` (an inline of
+  `libkern/OSByteOrder.h`), and `XenonAudioFillIdle` stores the idle signal
+  the same way; the idle buffer is refilled when the order changes.
+- Guards in the test switches (the order is checked before the gain, against
+  the gain in force): the swap changes only while the gain top is 50 or more
+  (or the old table), because either way it moves the level by 48 dB; a gain
+  top below 50 is refused while the swap is off (those samples wrap: loud
+  and broken). The 10 dB step rule stays.
+- `xenon-audio-set` gets `swap 0|1`. The boot line "Byte-order candidate:
+  samples stored little-endian" appears only when the key is 1.
+- One new thing on `XAU2.MKE`'s XenonAudio (decision 4, term 3).
+
+### Built and checked
+
+- G5, from clean (`~/osx360-build/audio/bo/`, sources `git archive b0d6248`):
+  XenonAudio **`d1f8c507546cd7132812c35994c84d07`**, 98,072 bytes; the one
+  warning is the base's (`unused variable 'control'`); kernel imports 562,
+  **identical** to the base and to `au3`; the swap's instructions are there
+  (15 against 0 in `au3`). Tool `xenon-audio-set-bo`
+  **`0b00d7c46c4c7f6d5eeb7fdf8839a852`** (10.4u SDK).
+- **`XAU6.MKE` `8d8ef4bcf4af392c1cb0b30afbc17bca`, 423,232 bytes:** from
+  `XGDV.MKE`, step 1 XRF1's XenonPlatform (the result is byte for byte
+  `XRF1.MKE`, checked again), step 2 this XenonAudio with `XAU2.MKE`'s plist
+  (`5ce1beef…`: AU-1 keys 0, test switches on, no gain or swap key).
+- Tiger on the Xbox (18:24 to 18:26, looks and no-load checks, desk free,
+  desk note written; the `au5` boot): `mkextunpack`: seven kexts and plists
+  identical to `XRF1.MKE`'s, XenonAudio `d1f8c507…` with plist `5ce1beef…`
+  (= `XAU5.MKE`'s plist); `kextload -n -t -z -s` with the loaded IOAudioFamily,
+  IOPCIFamily and IOUSBFamily: XenonAudio "appears to be valid", symbols
+  written; XenonPlatform "appears to be valid"; `kextstat` 49 lines before and
+  after.
+- Files: Xbox `~/osx360-audio/xau6/XAU6.MKE` (with `u-xau6`, `symA`, `symP`)
+  and `~/osx360-audio/xenon-audio-set-bo`; G5
+  `~/osx360-build/audio/mkext/XAU6.MKE` and `bo.kext`. Not on the stick.
+- Stick names: `XAU6.MKE`, the ELF `AU6.ELF` (`GDVFIX.ELF` with the archive
+  name `XAU6.MKE`, 3 bytes; the lead's), the XeLL entry `au6`,
+  `kboot.conf.before-au6.bak`.
+
+### Listening test on `au6`, written before the run
+
+From the PC, claim with `quiet`; the tool is
+`~/osx360-audio/xenon-audio-set-bo` (`X` below); `S` is
+`say "The quick brown fox jumps over the lazy dog."`; every sound announced
+in the session, 5 s before (15 s if the owner records). **The television at
+the owner's normal setting** (the first one of 18:03, at which today's sound
+was "heard very well"): with the swap the steps reach today's loudness only
+at gain 0 to 2, so no step is louder than this afternoon's gain 50 by more
+than 2 dB.
+
+| Step | Command | Listener | Expected |
+| --- | --- | --- | --- |
+| B0 | health; `audio-au1.sh check` | no | PASS; keys 0/0/Yes, volume 99 |
+| B1 | `timer`; wait for load below 0.5; `runs C0-xau6 5` | no | 0 clip errors (as `au5`) |
+| B2 | `X gain 255`; `X gain 40`; `X swap 1`; `X gain 30`; `X swap 0`; `X swap 1`; `X gain 50`; `X gain 40`; `X swap 0`; `X gain 255` (no sound) | no | accepted, **refused** (no swap), accepted, **refused** (more than 10 dB), accepted, accepted, accepted, accepted, **refused** (gain 40), accepted; each in `system.log` |
+| L1 | `X swap 1` (gain 255): S | yes | **nothing**: the old table at its true −50 dB, 48 dB below this afternoon |
+| L2 | `X gain 50`; `X gain 40`: S | yes | nothing or barely (38 dB below this afternoon) |
+| L3 | `X gain 30`: S | yes | faint |
+| L4 | `X gain 20`: S | yes | quiet |
+| L5 | `X gain 10`: S | yes | clear, 8 dB below this afternoon |
+| L6 | `X gain 0`: S | yes | about this afternoon's gain 50, **clean** (peaks −1.4 dBFS, no wrap) |
+| L7 | at the owner's T: S three times, 10 s apart | yes | each whole |
+| L8 | comparison: `X gain 255`; `X swap 0`: S (today's sound); `X swap 1`; gain 50 down to the owner's T in steps without sound: S | yes | about as loud, the second clean |
+| L9 | at the owner's T: `audio-au1.sh runs R6-hdmi 10` | yes | AU-1's baseline: the runs that lost the start |
+| L10 | `X gain 255`; `X swap 0`; health | no | the boot's state; PASS |
+
+The owner says "stop" at the first step of L2 to L6 that is loud enough; the
+steps after it are not played.
+
+**Pass criteria:** J0 no panic, health PASS at B0 and L10, load below 0.5
+before each `runs`. J1 B2 exactly as in the table (3 refused, 7 accepted).
+J2 L1 not heard: it shows that the hardware reads little-endian (if L1 is as
+loud as this afternoon, the byte-order explanation is wrong: stop, `swap 0`,
+`gain 255`). J3 every step played louder than the one before it and none
+broken, crackling or buzzing; no clip error. J4 L8: the two about equally
+loud, the candidate clean. J5 L7 3 of 3 whole. With J0 to J5 the candidate
+passes; next is a profile with `XenonAudioSampleSwap` 1 and
+`XenonAudioGainTop` at the owner's T as plain keys, on its own, before
+anything goes to `main`. L9 is a measurement for AU-1 (10 of 10 from the
+first sound closes AU-1 on HDMI).
+
+### The lead's question: a hand load instead of a start?
+
+Not tried. What the source and the rules say:
+
+- It needs `kextunload` of the running XenonAudio first (same bundle
+  identifier and version), while `coreaudiod` holds user clients on its
+  engine. XenonAudio has no `stop()` of its own: the family's
+  `IOAudioDevice::stop` has to stop the engine (our `stopAudio` stops the
+  DMA) before `free()` releases the descriptor and sample buffers;
+  `free()` itself stops the channel only in AU-1's idle mode. If the channel
+  still runs, the hardware reads freed memory (reads only, so noise rather
+  than corruption, but the pages can be reused).
+- Whether Tiger's `kextunload` terminates an audio engine with
+  `coreaudiod`'s clients open, whether it removes the boot's personality
+  from the catalogue (if not, IOKit can match the boot's XenonAudio again at
+  once), and how `coreaudiod` takes a device that disappears and comes back:
+  not known here (kext_tools and IOKitUser are public source, not read for
+  this). XenonAudio has never been unloaded on this machine.
+- The hand-loaded audio probe of 2026-11-25 ended in a stopped processor; a
+  panic leaves no record; a stuck `coreaudiod` means no sound until a restart.
+  Either way the owner's restart is needed after all.
+- The rule on kernel imports holds for the new kext (562, identical), but a
+  hand load also changes nothing in `/System`, so the driver cache stays.
+- **Recommendation: the start (`au6`), as for `tw1`.** It uses the path that
+  booted `au1` and `au5` cleanly. The hand load would save one restart and
+  risk the sitting.
+
+### The lead's question: the 0.6 s missing at the start, with the copy fixed
+
+Measured in the owner's two recordings (phone, n = 2): the gain 40 sentence
+(recording 1) lasts about 2.2 s and the gain 50 sentence (recording 2) about
+2.1 s, against 2.9 s for Tiger's own rendering; each starts abruptly after
+room noise, so about 0.6 to 0.75 s is missing, most likely at the start.
+What that leaves of AU-1's explanations:
+
+- **The screen copy: refuted as the cause of the lost start.** The copy ran
+  in bursts of at most 8.3 ms, no clip error, and the start was still lost.
+- **The engine start:** ruled out on 2026-11-25 (round E: lost while the
+  engine was already playing zeros); unchanged.
+- **S1, the television (HDMI sink) mutes on digital silence or on a stopped
+  stream and needs about 0.5 to 0.75 s to open:** what is left, now the
+  leading explanation. The byte order does not touch it (zero is zero in both
+  orders).
+- **The AU-1 candidates test S1 directly:** A (keep the stream running
+  between sounds) and B (an idle signal of ±N LSB, never exact zero).
+  **B must only be tried with the swap on:** with today's byte order ±1 LSB
+  plays as ±256 (−42 dBFS), a square wave at 24 kHz that the television may
+  not handle quietly. A is unaffected.
+- The count that decides it is the owner's ears over 10 runs (L9), not two
+  phone recordings.
+
+### Next step
+
+Waiting for the lead's queue and the owner's start of `au6`; then B0 to L10
+above. Nothing loaded; `swap` and `gain` are run-time switches only.
