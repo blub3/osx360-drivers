@@ -21,9 +21,14 @@ Done:
   It is not staged. Its criteria were written before any run (entry "CP-6 candidate" below); stage 1 is proposed to the lead as a queue entry.
 - The altivec note of 10:08 is answered in `coordination/notes/altivec.md` (12:03).
 
+- Stage 2 tools are built on the host: the test kext `XenonPanicTest` (`8c98c34`) and the listener `panic-listen.py` (`ca82ca1`, self-test PASS).
+
 Next for CP-6:
-1. The `network` thread's answer about the sink.
-2. Stage 1 of `psink` when the lead puts it in a sitting.
+1. Tiger's link check of `XenonPanicTest`, as a look once no claim says `quiet=yes`.
+2. The `network` thread's answer about the sink.
+3. Stage 1 of `psink` when the lead puts it in a sitting.
+
+After that, the platform track has nothing left in the host lane that is worth doing before the network sink exists. SC-1's second half needs a six-processor profile and the owner.
 
 **SC-1 and SC-2 (2026-12-06, branch `platform/sc1-sensors`):** XenonSMC 0.0.5d2 with a read-only temperature poll is built, link-checked on Tiger and composed into the test profile `smcsen` (`SMCSEN.ELF` + `XSMS.MKE`, entry below). The lead staged it on the stick at 11:39 on the owner's word. In block P of the sitting (`session-baseline/2026-12-06-threads-sitting/RUN-SHEET.md`), **all seven criteria passed** (1 to 6 at 11:57 to 12:08; 7, the power-off, at 12:17 by the lead's report; entry below). Next: the change of `xbox-health.sh` (proposed to the lead), then SC-1's second half (temperatures under six threads and the GPU, never under `gdvfix`/`gpudev`). Public sources read at about 10:10 (entry below): the `0x07` layout matches the driver, the fan byte is the controller's own fan target (0 to 100), and XeLL's `main.c` sends no fan message. Open: the scale of the fraction byte.
 
@@ -91,6 +96,16 @@ make -C XenonPlatform OSX_VERSION=tiger DARLING_SHELL= AS=/usr/bin/as \
 - **`kextload -n -t -z`:** exit 0, "appears to be valid".
 - **`kextload -n -z -s sym -a fish.goldfish64.osx360.XenonPlatform@0x1e4bd000`:** exit 0, 0 undefined symbols, symbol file 81,700 bytes. The booting XenonPlatform linked the same way as a control: exit 0, 77,400 bytes.
 - **`kextstat` afterwards:** the same seven project drivers.
+
+**Test tools for stage 2** (12:20 to 12:24, host only, on `platform/cp6-panic-record`):
+- **`XenonPanicTest` 0.0.1d1** (`8c98c34`). A kext in no mkext, loaded by hand only in a sitting. Its key `XenonPanicTestAction` chooses what it does on start:
+  - `none` (the default): it only logs;
+  - `sinks`: it calls `XenonPanicSinkTest` and shows `XenonPanicTestResult`;
+  - `panic`: it provokes a panic, only together with `XenonPanicTestConfirm` = `panic on purpose`.
+
+  Built on the G5 from clean twice: 0 warnings, `9da80b7cdf9baa723734e2df9a24debb` (31,840 bytes), plist `96c7a804…`. Its 356 kernel imports are all in the union of `XGDV.MKE`. The first build imported `OSString::metaClass` (from `OSDynamicCast`), which no booting kext imports; replaced by a comparison through `OSSymbol`. Kept in `~/osx360-build/platform/cp6-out/XenonPanicTest.kext`. Tiger's link check is still to do (the Xbox is in the `audio` block).
+- **Build lesson.** `getPlatform()->callPlatformFunction("…", …)` does not compile: `IOPlatformExpert` overrides only the `OSSymbol` form and so hides the C string form. The call goes through an `IOService *`. The header comment is fixed in `2fe1ef1`, a `shared:` commit with a comment only; XenonPlatform rebuilt from clean is still `98fa8f34…`. The network note is corrected.
+- **`XenonPanicTest/tools/panic-listen.py`** (`ca82ca1`): the listener for the PC, standard library only. It listens on UDP 6666 and sends nothing, puts the `XPNC` frames of one panic together, writes the text to a file and keeps every datagram in a log. `--selftest` over loopback: a 4,920-byte text in 4 frames, sent out of order with one foreign datagram, came back byte-identical: PASS.
 
 ### Pass criteria (written 2026-12-06 at about 12:05, before any run)
 
