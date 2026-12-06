@@ -304,13 +304,19 @@ Pass criteria with numbers are written in `LOG.md` before each run.
    ticks for the five processors that never started, the share would read a
    sixth of the truth. Check on the Xbox against `top` (task 2). The fix
    would be `host_processor_info` per processor, counting only processors
-   whose ticks move.
+   whose ticks move. **Answered 2026-12-06 18:53** (`LOG.md`, task 2): 503
+   and 516 ticks per 5 s, one processor at 100 Hz; the share matched `top`
+   to 0.1 points. No fix needed.
 2. **What a change of the menu bar costs on the Xbox** through the
    processor's screen copy. Measured by 7.2.
 3. **The program's memory on Tiger.** A Cocoa program with a status item;
    measured in task 2.
 4. **Whether a program started over SSH reaches the console's window server
    on Tiger** (for tests by hand). On the G5 under 10.5 see `LOG.md`.
+   **Answered for Tiger 2026-12-06 18:54:** `open` over SSH starts the
+   program, and `screencapture` over SSH gives a real picture. Whether the
+   status item draws on Tiger was not seen (the screen saver covered the
+   screen).
 5. **The fraction byte's scale and the fan byte's meaning** (`platform`): hence
    whole degrees, and the fan byte as it is.
 6. **Disk throughput** (bytes read and written per second): the block storage

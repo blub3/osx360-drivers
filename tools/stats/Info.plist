@@ -7,7 +7,7 @@
 	<key>CFBundleExecutable</key>
 	<string>XenonStats</string>
 	<key>CFBundleIdentifier</key>
-	<string>com.github.blub3.osx360.XenonStats</string>
+	<string>io.github.blub3.osx360.XenonStats</string>
 	<key>CFBundleInfoDictionaryVersion</key>
 	<string>6.0</string>
 	<key>CFBundleName</key>

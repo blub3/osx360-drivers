@@ -233,3 +233,187 @@ processors running (DESIGN.md, 10.1); its own cost (7.1 to 7.3) over
 5 minutes, memory after 1 hour; a look at the open menu; `xbox-health.sh`
 after; quit it and release with what is left. Until then nothing of this
 thread is on the Xbox.
+
+## 2026-12-06 18:52 to 19:15, task 2 (short form): the skeleton on the Xbox under 10.4.11
+
+The lead's task of 18:51 (`coordination/notes/stats.md`): today only, the Xbox
+is shut down at 19:25 on the owner's word; release by 19:18 whatever is done.
+Decisions of 18:51 (`coordination/decisions.md`, 6): bundle identifier
+`io.github.blub3.osx360.XenonStats` (changed in `Info.plist` before the run;
+the G5 build of 18:52 is again `d9958ebc62c6b1cb1a97c095c6d1c35d`, the
+identifier lives only in the bundle's `Info.plist`; no preference file of the
+old name exists on the G5); on the Xbox `~/osx360-stats/XenonStats.app`,
+started by hand.
+
+State: the `au5` boot of 17:56:14 (eject start, 1920x1080, `XAU5.MKE`: the
+default's XenonPlatform with a test XenonAudio), **not the base state**; one
+processor. `platform`'s clock looks at 19:02:33, 19:12:33 and 19:22:33:
+nothing started or stopped within a minute of them, no health check then.
+
+### Pass criteria (written 18:53, before the run)
+
+1. **Health:** `xbox-health.sh --no-gpu-suite` before, and `--crashes N` (the
+   count before) after: `HEALTH PASS` both times.
+2. **Runs on 10.4.11:** `XenonStats --sample --interval 5 --count 2` exits 0
+   and prints 2 lines.
+3. **Figures:** the processor's busy share within 3 points of `top -l 2 -s 5`
+   over the same 5 s; wired, active, inactive and free each within 2 MB of
+   `vm_stat` read right after.
+4. **One of six processors (DESIGN.md, 10.1):** the ticks per 5 s interval.
+   About 500 (1 processor x 100 Hz; pass: 450 to 550) means only the running
+   processor is counted and the share is right; about 3000 means all six are
+   counted and the share must be fixed. Criterion 3 decides which is true.
+5. **The program:** `open ~/osx360-stats/XenonStats.app` over SSH: exit 0 and
+   a running process within 10 s. The status item: seen in a screen capture,
+   or written down as not seen (DESIGN.md, 10.4); either is a result, only a
+   crash fails.
+6. **Its own time (7.1):** `ps -o time` difference over 300 s at most 3.00 s
+   (1 %). **Resident size:** at most 8192 KB, and it grows by at most 256 KB
+   over the 300 s.
+7. **Only if it fits (7.2):** the busy share of the whole machine over 300 s
+   with the program, minus 300 s without it: at most 1.0 point.
+8. **After:** XenonStats quit (no process), the crash-log count unchanged,
+   the desk released by 19:18.
+
+### The run
+
+- **Claim** 18:52 (`desk.sh claim stats`, not quiet). The desk's state line:
+  booted 12-06 17:56:14, `kboot.conf` `f158146bd958ffd6e914d6892b1ce131`
+  default `rfsh1` (the lead's change of 18:42; this boot is still `au5`).
+- **1, health before: PASS.** `xbox-health.sh --no-gpu-suite` 18:52:41 to
+  18:53:11: WindowServer, Finder, Dock, loginwindow; crash logs 12; no panic
+  log; Ethernet 8 MiB round trip `3c8c63ad8caa62ec70e5116806f0e275`; `say`
+  returned 0. Load 2.06 / 1.85 / 1.37.
+- **Copy:** the G5's bundle (build of 18:52) through this PC to
+  `~/osx360-stats/XenonStats.app`; executable `d9958ebc62c6b1cb1a97c095c6d1c35d`
+  on the Xbox, identifier `io.github.blub3.osx360.XenonStats`.
+- **The machine during the run: the screen saver.** `ScreenSaverEngine`
+  (pid 1158, 8:43 of processor time by 18:53) at 53 to 57 %, `kernel_task`
+  31 to 34 %, WindowServer 8 to 10 %: the processor 98 to 99 % busy, load
+  about 2. Not touched by me (not in my claim, and it would change the load
+  during `platform`'s clock hour); noted on the desk at 18:55.
+- **2 and 3, `--sample` against `top` and `vm_stat` (18:53:22 to 18:53:34):**
+
+  ```
+  2026-12-06 18:53:27 cpu 98.8% (user 60.8%, system 38.0%; 503 ticks; 1 of 6 running); mem 104 MB in use of 272 MB (wired 39, active 64, inactive 156, free 13); title "CPU 99%  MEM 104M"
+  2026-12-06 18:53:32 cpu 98.1% (user 60.3%, system 37.8%; 516 ticks; 1 of 6 running); mem 104 MB in use of 272 MB (wired 39, active 64, inactive 156, free 13); title "CPU 98%  MEM 104M"
+  sample exit 0
+  top:  CPU usage:  61.6% user, 37.3% sys, 1.1% idle      (busy 98.9)
+  top:  CPU usage:  57.0% user, 41.1% sys, 1.9% idle      (busy 98.1)
+  top:  PhysMem:  39.3M wired, 64.3M active,  155M inactive,  259M used, 12.8M free
+  vm_stat after: free 3582, active 16306, inactive 39689, wired 10055 pages
+                 (14.0, 63.7, 155.0, 39.3 MB)
+  ```
+
+  2: **pass** (exit 0, 2 lines). 3: **pass**: busy 98.8 against 98.9 and
+  98.1 against 98.1 (0.1 points); wired 39 / 39.3, active 64 / 63.7 to 64.3,
+  inactive 156 / 155, free 13 / 12.8 to 14.0 (all within 1.1 MB).
+- **4, one of six processors: answered, pass.** 503 and 516 ticks per 5 s:
+  one processor at 100 Hz. `HOST_CPU_LOAD_INFO` counts only the running
+  processor under Tiger here, so the share needs no fix (DESIGN.md, 10.1 is
+  settled). `hw.ncpu` 6, `hw.activecpu` 1.
+- **5, the program: started; the status item not seen.**
+  `open XenonStats.app` over SSH at 18:54:04: exit 0; the process (pid 2746,
+  `/Users/.../osx360-stats/XenonStats.app/Contents/MacOS/XenonStats`) runs,
+  found at 18:54:21. (A first look at 18:54:12 missed it: Tiger's `ps`
+  cuts the command column without `-ww`; not a slow start.) A screen
+  capture over SSH works on Tiger (`screencapture -x`, 8 s, 1920 x 1080,
+  real content, unlike 10.5 over SSH), so DESIGN.md 10.4 is answered for
+  Tiger: an SSH session reaches the console's window server. But the
+  picture shows only the screen saver, which covers the menu bar. Whether
+  the status item draws on Tiger is therefore **not seen** today. No crash
+  log, no preference file written.
+
+**Amendment, 19:05, before the second start:** the screen saver ended (not
+by me) between 18:59:29 and 19:04:26 (load 0.48 at 19:04:26). A second start
+for criterion 5 (the status item in a capture) and criterion 7 with **240 s**
+with and 240 s without (not 300: the time left before 19:18), the same
+limit of 1.0 point; then health once more (criterion 1 after). Plan: start
+19:05:30, capture, "with" 19:06:00 to 19:10:00, quit 19:10:10, "without"
+19:10:15 to 19:14:15 (no start or stop between 19:11:33 and 19:13:33),
+health 19:14:30, release by 19:16.
+
+### Results of the first start (pid 2746, 18:54:04 to 19:04:33)
+
+- **6, its own time: pass.** `ps -o time,rss` of pid 2746, by the Xbox's
+  clock (which runs about 6 s behind this PC's):
+
+  | Xbox time | `time` | `rss` | `vsz` |
+  | --- | --- | --- | --- |
+  | 18:54:35 | 0:00.18 | 3344 KB | 62584 KB |
+  | 18:59:29 | 0:00.33 | 3356 KB | 62584 KB |
+  | 19:04:26 | 0:00.45 | 3360 KB | 62584 KB |
+
+  **0.15 s in 294 s = 0.051 % of the processor** (limit 1 %, 3.00 s);
+  over the 591 s to 19:04:26, 0.27 s = 0.046 %. Resident 3344 to 3360 KB
+  (+16 KB in 10 min; limit 8192 KB and +256 KB). Most of that time the
+  screen saver kept the machine 98 to 99 % busy (at 18:59:29 still 25.9 %).
+- **Quit** at 19:04:33 (`kill -TERM`, 0:00.46 in all): no XenonStats process
+  after 2 s; crash logs for it 0; preference files 0.
+- **1 after: PASS.** `xbox-health.sh --no-gpu-suite --crashes 12` 19:04:36 to
+  19:04:54: the four desktop processes, crash logs 12 (unchanged), no panic
+  log, Ethernet 8 MiB `b2c128ae360e7076a84fb10a3b70e904`, `say` 0. Load
+  0.40 / 0.94 / 1.21: the screen saver had ended (not by me; how is not known).
+
+### The second start (pid 2894, from 19:05:09)
+
+- `open` over SSH at 19:05:09: exit 0; pid 2894 running at 19:05:15
+  (3356 KB).
+- **5, the status item on Tiger: seen, pass.** `screencapture -x` over SSH
+  at 19:05:21 (3 s): the menu bar at 1920 x 1080 shows
+  `CPU 50%  MEM 114M` to the left of the volume, the clock ("Sun 7:05 PM")
+  and Spotlight. Crop 960 x 24 pixels kept outside git in the shared notes
+  folder as `stats-xbox-menubar.png` (`d577b21bffef08fb6366bca435e38c7e`); the full picture
+  was deleted on both machines. (50 %: the capture itself was running.)
+- **7, the whole machine with and without (240 s each): pass.** One SSH
+  session on the Xbox, `XenonStats --sample --interval 240 --count 1`:
+
+  ```
+  with start 19:06:00      pid 2894 time 0:00.19 rss 3368 KB; no screen saver
+  2026-12-06 19:10:01 cpu 32.5% (user 0.0%, system 32.5%; 24000 ticks; 1 of 6 running); mem 114 MB in use of 272 MB (wired 39, active 75, inactive 126, free 32)
+  with end 19:10:01        pid 2894 time 0:00.29 rss 3368 KB; no screen saver
+  (quit: kill -TERM 2894)
+  without start 19:10:04
+  2026-12-06 19:14:04 cpu 32.8% (user 0.2%, system 32.6%; 24000 ticks; 1 of 6 running); mem 113 MB in use of 272 MB (wired 39, active 75, inactive 125, free 34)
+  without end 19:14:04     no screen saver
+  ```
+
+  With minus without: **-0.3 points** (limit 1.0): what the program makes the
+  machine do (its own time, WindowServer, the screen copy) is below what
+  two quiet 240 s windows differ by. The 32.5 % is almost all system time:
+  the screen copy (`kernel_task`) at 1080p. Its own time in the window:
+  0.10 s in 241 s = 0.041 %. 24000 ticks in 240 s: again one processor.
+  (The script's line "XenonStats processes after quit: 2" counted its own
+  shell, whose command line holds the program's path; checked at 19:14:21:
+  pid 2894 gone, no XenonStats process.)
+- **8 and 1 after: pass.** At 19:14:21 no XenonStats process, no crash log
+  for it, no preference file. `xbox-health.sh --no-gpu-suite --crashes 12`
+  19:14:22 to 19:14:42: HEALTH PASS (the four desktop processes, crash logs
+  12, no panic log, Ethernet `40ea39251d100c2cc70d30fe355eba09`, `say` 0).
+- **Released** at 19:14:47. Left on the Xbox: `~/osx360-stats/XenonStats.app`
+  only. Nothing loaded, no restart, the stick untouched; the `au5` boot of
+  17:56 stays up.
+
+### Summary of task 2
+
+| Criterion | Result |
+| --- | --- |
+| 1 health before, after, after | PASS, PASS, PASS (crash logs 12 throughout) |
+| 2 runs on 10.4.11 | pass |
+| 3 figures against `top`, `vm_stat` | pass: 0.1 points, 1.1 MB |
+| 4 one of six processors | answered: only the running one is counted (503, 516 ticks per 5 s) |
+| 5 started over SSH, status item | pass: `CPU 50%  MEM 114M` in Tiger's menu bar (second start; the first was hidden by the screen saver) |
+| 6 own time, resident size | pass: 0.051 % over 294 s, 0.046 % over 591 s; 3344 to 3360 KB |
+| 7 whole machine with minus without | pass: -0.3 points (240 s each) |
+| 8 quit, crash logs, release | pass; released 19:14:47 |
+
+Not done: memory after 1 hour; the open menu (no hands at the console:
+`menuNeedsUpdate:` and the menu's lines are still not seen on either system).
+
+### Next step
+
+Wait for the lead's task 3. Proposed: the open menu seen once (on the G5 or
+the Xbox, with the owner's hands or a picture), the hour's memory reading,
+then the next sources (`load`, `net`, `disk`) and the menu's settings
+(DESIGN.md, 12). Nothing of this thread runs on the Xbox; the bundle stays in
+`~/osx360-stats/`.
