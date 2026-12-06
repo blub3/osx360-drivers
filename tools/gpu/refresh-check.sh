@@ -22,7 +22,7 @@ stop() { echo "refresh-check: STOPPED at $1"; release "stopped at $1"; exit 1; }
 claimed=1
 mkdir -p "$work" || stop "work folder"
 "$desk" state gpu > "$work/state.txt" 2>&1; tail -1 "$work/state.txt"
-$S -n xbox 'sudo awk "/vm_page_bootstrap/ {delete L; n=0} /XenonPE.*refresh|XenosGPU: display|xbox360-inherited-scanout|CPU framebuffer refresh/ {L[n++]=\$0} END {for (i=0;i<n;i++) print L[i]}" /var/log/system.log; system_profiler SPDisplaysDataType 2>/dev/null | grep -i resolution' | grep -v 'sudo:' > "$work/kernel.txt"
+$S -n xbox 'sudo awk "/kernel\\[0\\]: vm_page_bootstrap/ {delete L; n=0} /XenonPE.*refresh|XenosGPU: display|xbox360-inherited-scanout|CPU framebuffer refresh/ {L[n++]=\$0} END {for (i=0;i<n;i++) print L[i]}" /var/log/system.log; system_profiler SPDisplaysDataType 2>/dev/null | grep -i resolution' | grep -v 'sudo:' > "$work/kernel.txt"
 grep -i 'candidates\|resolution\|display ' "$work/kernel.txt"; grep 'refresh:' "$work/kernel.txt" | tail -3
 ip=$(ssh -o IgnoreUnknown=UseKeychain -G xbox | awk '/^hostname /{print $2}')
 ping -i 0.02 -c 300 "$ip" > "$work/ping.txt" 2>&1
