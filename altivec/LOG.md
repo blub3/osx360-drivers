@@ -563,7 +563,7 @@ sitting.
 - **The sitting** (owner at the console): P1 to P6 (P4, the link check,
   passed at 12:22), the load, C1 to C6, then `tools/census-decode.py compare`
   and the table in this log. The queue entry is with the lead
-  (`coordination/notes/lead.md`, 11:59 and 12:25). The copy on the Xbox is
+  (`coordination/notes/lead.md`, 11:59 and 12:23). The copy on the Xbox is
   `~/osx360-altivec/census/AVCensus.kext`. Nothing else for this thread on
   the host until the census has run.
 - After it: AV-2 depends on the four supervisor instructions; AV-5 (the
