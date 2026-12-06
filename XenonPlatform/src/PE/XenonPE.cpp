@@ -91,6 +91,12 @@ IOReturn XenonPE::callPlatformFunction(const OSSymbol *functionName, bool waitFo
     return testPanicScreen(true);
   } else if (functionName->isEqualTo("XenonPanicScreenTestEnd")) {
     return testPanicScreen(false);
+  } else if (functionName->isEqualTo(kXenonFuncPanicSinkRegister)) {
+    return registerPanicSink(param1, param2);
+  } else if (functionName->isEqualTo(kXenonFuncPanicSinkUnregister)) {
+    return unregisterPanicSink(param1, param2);
+  } else if (functionName->isEqualTo(kXenonFuncPanicSinkTest)) {
+    return testPanicSinks((UInt32) param1);
   }
 
   return super::callPlatformFunction(functionName, waitForFunction, param1, param2, param3, param4);

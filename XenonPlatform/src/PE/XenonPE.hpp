@@ -13,6 +13,7 @@
 #include <mach-o/loader.h>
 
 #include "XenonCommon.hpp"
+#include "XenonPanicSink.h"
 
 #define kXenonPETempExecMemoryInsCount    256
 
@@ -53,6 +54,11 @@ public:
   // Panic screen and GPU interrupt (XenonPE_Panic.cpp).
   IOReturn testPanicScreen(bool begin);
   void silenceGPUInterrupts(void);
+
+  // Panic sinks (XenonPE_Panic.cpp, include/XenonPanicSink.h).
+  IOReturn registerPanicSink(void *function, void *refcon);
+  IOReturn unregisterPanicSink(void *function, void *refcon);
+  IOReturn testPanicSinks(UInt32 flags);
   bool gpuInterruptRouting(void) const { return _gpuInterruptRouting; }
 
   // Patcher functions.
@@ -86,6 +92,15 @@ private:
   const UInt8         *_isoFont;
   IOMemoryMap         *_panicRecordMap;
 
+  // Panic sinks. A slot is read at panic time without a lock: its function is set last on
+  // registration and cleared first on removal.
+  bool                    _panicSinks;
+  IOSimpleLock            *_panicSinkLock;
+  XenonPanicSinkFunction  volatile _panicSinkFunction[kXenonPanicSinkMax];
+  void                    * volatile _panicSinkRefcon[kXenonPanicSinkMax];
+  volatile UInt32         _panicSinksCalled;
+  volatile UInt32         _panicSinkCount;
+
   // Patching/symbol lookups.
   UInt8     *_symTab;
   UInt32    _symTabNumSymbols;
@@ -109,6 +124,8 @@ private:
   void handleFramebufferTimer(IOTimerEventSource *sender);
   bool mapGPU(void);
   void setupPanicAndHeap(void);
+  UInt32 callPanicSinks(const char *text, UInt32 length, UInt32 flags);
+  void savePanicRecordAndScreen(IOByteCount length, UInt32 textLength);
   void panicPixel(UInt32 x, UInt32 y, UInt32 width, UInt32 rowWords, UInt32 argb);
   void drawPanicScreen(const char *title, const char *text);
 

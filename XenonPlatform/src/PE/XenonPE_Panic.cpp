@@ -13,6 +13,9 @@
 //  Tiger does not manage. Returning the length makes the kernel stop the other CPUs and hang in
 //  haltRestart(kPEHangCPU) without rebooting, so the text stays on screen for a photo.
 //
+//  With XenonPanicSinks, drivers can register panic sinks (include/XenonPanicSink.h), for example a
+//  sender over Ethernet; savePanicInfo() calls each one once, after the record and the screen (CP-6).
+//
 //  Code that runs at panic time takes no locks, allocates nothing and does not log.
 //
 
@@ -89,6 +92,25 @@ void XenonPE::setupPanicAndHeap(void) {
   _isoFont = NULL;
   _panicRecordMap = NULL;
   _gpuInterruptRouting = (getProperty("XenonGPUInterrupt") == kOSBooleanTrue);
+
+  //
+  // Panic sinks (include/XenonPanicSink.h): off unless the personality has XenonPanicSinks = true.
+  // They do not depend on the unused RAM below.
+  //
+  _panicSinks = false;
+  _panicSinkLock = NULL;
+  _panicSinksCalled = 0;
+  _panicSinkCount = 0;
+  for (UInt32 i = 0; i < kXenonPanicSinkMax; i++) {
+    _panicSinkFunction[i] = NULL;
+    _panicSinkRefcon[i] = NULL;
+  }
+  if (getProperty("XenonPanicSinks") == kOSBooleanTrue) {
+    _panicSinkLock = IOSimpleLockAlloc();
+    _panicSinks = (_panicSinkLock != NULL);
+    setProperty("XenonPanicSinkCount", (unsigned long long) 0, 32);
+    XESYSLOG("Panic sinks %s (%u slots)", _panicSinks ? "on" : "off, no lock", kXenonPanicSinkMax);
+  }
 
   //
   // The unused RAM must lie outside every DRAM bank Tiger manages.
@@ -257,12 +279,27 @@ void XenonPE::drawPanicScreen(const char *title, const char *text) {
 // Overrides IODTPlatformExpert::savePanicInfo(). Runs at panic time.
 //
 IOByteCount XenonPE::savePanicInfo(UInt8 *buffer, IOByteCount length) {
-  if (!_panicScreen || buffer == NULL || length == 0) {
+  if ((!_panicScreen && !_panicSinks) || buffer == NULL || length == 0) {
     return super::savePanicInfo(buffer, length);
   }
 
   UInt32 textLength = unpackPanicText(buffer, length, sXenonPanicText, kXenonPanicTextMax);
 
+  if (_panicScreen) {
+    savePanicRecordAndScreen(length, textLength);
+  }
+
+  // The sinks come last: the record and the screen are proven, a sink is not.
+  callPanicSinks(sXenonPanicText, textLength, 0);
+
+  // Non-zero: the kernel stops the other CPUs and hangs without rebooting.
+  return length;
+}
+
+//
+// The panic record in RAM and the panic screen, as before the panic sinks. Runs at panic time.
+//
+void XenonPE::savePanicRecordAndScreen(IOByteCount length, UInt32 textLength) {
   if (_panicRecordMap != NULL) {
     volatile XenonPanicRecord *record = (volatile XenonPanicRecord *)_panicRecordMap->getVirtualAddress();
     UInt32 tbu, tbl;
@@ -285,9 +322,132 @@ IOByteCount XenonPE::savePanicInfo(UInt8 *buffer, IOByteCount length) {
 
   drawPanicScreen("Mac OS X panic on Xbox 360 (XenonPE panic screen). Please photograph this screen.",
                   sXenonPanicText);
+}
 
-  // Non-zero: the kernel stops the other CPUs and hangs without rebooting.
-  return length;
+//
+// Calls every registered panic sink once. At panic time (flags 0) this happens at most once per
+// boot, also when a sink itself panics. Takes no lock: a slot's function is set last on
+// registration and cleared first on removal. Returns the number of sinks called.
+//
+UInt32 XenonPE::callPanicSinks(const char *text, UInt32 length, UInt32 flags) {
+  if (!_panicSinks || text == NULL || length == 0) {
+    return 0;
+  }
+  if ((flags & kXenonPanicSinkFlagTest) == 0) {
+    if (_panicSinksCalled != 0) {
+      return 0;
+    }
+    _panicSinksCalled = 1;
+    __asm__ volatile ("sync" ::: "memory");
+  }
+
+  UInt32 called = 0;
+  for (UInt32 i = 0; i < kXenonPanicSinkMax; i++) {
+    XenonPanicSinkFunction function = _panicSinkFunction[i];
+    if (function == NULL) {
+      continue;
+    }
+    __asm__ volatile ("sync" ::: "memory");
+    function(_panicSinkRefcon[i], text, length, kXenonPanicSinkTicksPerMs, flags);
+    called++;
+  }
+  return called;
+}
+
+//
+// Adds a panic sink (callPlatformFunction kXenonFuncPanicSinkRegister). Not at panic time.
+//
+IOReturn XenonPE::registerPanicSink(void *function, void *refcon) {
+  if (!_panicSinks) {
+    return kIOReturnNotReady;
+  }
+  if (function == NULL) {
+    return kIOReturnBadArgument;
+  }
+
+  UInt32 slot = kXenonPanicSinkMax;
+  bool known = false;
+  IOInterruptState state = IOSimpleLockLockDisableInterrupt(_panicSinkLock);
+  for (UInt32 i = 0; i < kXenonPanicSinkMax; i++) {
+    if (_panicSinkFunction[i] == (XenonPanicSinkFunction) function && _panicSinkRefcon[i] == refcon) {
+      slot = i;
+      known = true;
+      break;
+    }
+  }
+  for (UInt32 i = 0; !known && i < kXenonPanicSinkMax; i++) {
+    if (_panicSinkFunction[i] == NULL) {
+      _panicSinkRefcon[i] = refcon;
+      __asm__ volatile ("sync" ::: "memory");
+      _panicSinkFunction[i] = (XenonPanicSinkFunction) function;
+      _panicSinkCount++;
+      slot = i;
+      break;
+    }
+  }
+  UInt32 count = _panicSinkCount;
+  IOSimpleLockUnlockEnableInterrupt(_panicSinkLock, state);
+
+  if (slot == kXenonPanicSinkMax) {
+    XESYSLOG("No free panic sink slot for %p", function);
+    return kIOReturnNoResources;
+  }
+  setProperty("XenonPanicSinkCount", count, 32);
+  XESYSLOG("Panic sink %u %s: function %p, refcon %p", slot, known ? "was already registered" : "registered",
+           function, refcon);
+  return kIOReturnSuccess;
+}
+
+//
+// Removes a panic sink (callPlatformFunction kXenonFuncPanicSinkUnregister). Not at panic time.
+//
+IOReturn XenonPE::unregisterPanicSink(void *function, void *refcon) {
+  if (!_panicSinks) {
+    return kIOReturnNotReady;
+  }
+
+  UInt32 slot = kXenonPanicSinkMax;
+  IOInterruptState state = IOSimpleLockLockDisableInterrupt(_panicSinkLock);
+  for (UInt32 i = 0; i < kXenonPanicSinkMax; i++) {
+    if (_panicSinkFunction[i] != NULL && _panicSinkFunction[i] == (XenonPanicSinkFunction) function &&
+        _panicSinkRefcon[i] == refcon) {
+      _panicSinkFunction[i] = NULL;
+      __asm__ volatile ("sync" ::: "memory");
+      _panicSinkRefcon[i] = NULL;
+      _panicSinkCount--;
+      slot = i;
+      break;
+    }
+  }
+  UInt32 count = _panicSinkCount;
+  IOSimpleLockUnlockEnableInterrupt(_panicSinkLock, state);
+
+  if (slot == kXenonPanicSinkMax) {
+    return kIOReturnNotFound;
+  }
+  setProperty("XenonPanicSinkCount", count, 32);
+  XESYSLOG("Panic sink %u removed: function %p, refcon %p", slot, function, refcon);
+  return kIOReturnSuccess;
+}
+
+//
+// Calls the sinks with a sample text and kXenonPanicSinkFlagTest, without a panic
+// (callPlatformFunction kXenonFuncPanicSinkTest, param1: extra flags for the sinks).
+//
+IOReturn XenonPE::testPanicSinks(UInt32 flags) {
+  if (!_panicSinks) {
+    return kIOReturnNotReady;
+  }
+  static const char sample[] =
+    "panic(cpu 0 caller 0x00000000): XenonPE panic sink test, no panic happened.\n"
+    "Latest stack backtrace for cpu 0:\n"
+    "      Backtrace:\n"
+    "         0x00095B9C 0x0009607C 0x00028C40 0x000AB8F4 0x000ADB98 0x00000000\n"
+    "Kernel version:\n"
+    "Darwin Kernel Version 8.11.0: Wed Oct 10 18:26:00 PDT 2007; root:xnu-792.24.17~1/RELEASE_PPC\n";
+  UInt32 called = callPanicSinks(sample, sizeof(sample) - 1, flags | kXenonPanicSinkFlagTest);
+  XESYSLOG("Panic sink test: %u sinks called with %u characters", called, (UInt32)(sizeof(sample) - 1));
+  return called != 0 ? kIOReturnSuccess : kIOReturnNotFound;
 }
 
 //
