@@ -787,6 +787,49 @@ What the numbers say:
 - `coordination/notes/platform.md`, entry of 12:48: what `XenonPlatform`
   would need. Information only, nothing to do before the census.
 
+### The reading for the design (12:50 to 13:03)
+
+Web reading allowed again (the lead, 12:25, quoting the owner at 12:24:
+"Yes, same terms"). Public source only, saved into a folder of its own in
+this session's scratch space, never run, read with `grep`, `sed` and Python
+`-I`; the addresses are in `coordination/notes/lead.md`. Offsets checked
+in the Tiger kernel on the G5 with `otool -tv` (MD5 `def99c6e…`, load 0.02
+at 12:58). `emu/KERNEL-DESIGN.md` now says, with file, line and address:
+
+- **The word**: `Emulate64` has already fetched it and stored it in
+  `save_misc2` (savearea + 0x58; fetch 0xb1588, store 0xb159c); the hook
+  needs no `copyin`. On the way to the hook nothing changes `save_srr0`
+  (only an emulated word gets + 4). A thread that runs a virtual machine
+  passes along before the fetch: the hook refuses when `runningVM`
+  (0x08000000) is set in `spcFlags` (per_proc + 0x14, 0xb1550).
+- **Interrupts are off at the hook** for user traps too (`trap.c:151-155`;
+  turned on only at `:402-403`, after the hook).
+- **Every offset the hook needs**, each found in a kernel routine that uses
+  it: per_proc + 0x200 from the thread, `VMX_owner` + 0x34, `cpu_number`
+  + 0x0, `liveVRS` + 0x30, `curctx` thread + 0x1B0, `VMXcpu` + 0x18,
+  `save_vscr` + 0x1C0 (word 3 + 0x1CC), `save_vrsave` + 0x1BC,
+  `save_vrvalid` + 0x7C. Masks: illegal instruction 0x00080000, MSR[PR]
+  0x00004000.
+- **Lazy switching on six processors**: with more than one processor every
+  context switch saves the outgoing thread's live vector context
+  (`pcb.c:142-155`); `vec_save`, `toss_live_vec`, `find_user_vec` turn
+  interrupts off themselves and may be called from the hook;
+  `toss_live_vec` clears the owner on the other processor atomically.
+  `vec_save` with VRSAVE 0 throws the live context away (way 1's limit).
+  Way 1 is now fully described (for case B); the proposal stays way 2.
+- **The sigreturn finding of Run 1, explained**: `sendsig` gives a thread
+  with vector state the style 60 (50 + 5 + 5, dual context); neither Libc's
+  trampoline nor `sigreturn` knows 60, and `sigreturn`'s `default` is the
+  32-bit context without vectors. Same in Tiger's source, and every task on
+  the Xbox has the 64-bit register set (`task.c:405`; `is_64signalregset`
+  at 0x4142c returns that bit). So on Tiger too a handler must write the
+  live registers (not measured there).
+
+Left not known, needing the Xbox: which exception the Xenon raises for a
+missing form and with what SRR0 (census); case B (user mode, VEC off, a
+later sitting); whether each hardware thread has its own vector registers
+(`VMX128-SOURCES.md` has no source on it); the kernel path's cost (AV-7).
+
 ## Next step
 
 - **Task 4 (AV-5, host part) is done**: items 1 to 4 above, branch
@@ -796,9 +839,8 @@ What the numbers say:
   `tools/census-decode.py compare` and the table in this log. The queue
   entry is with the lead (`coordination/notes/lead.md`, 11:59 and 12:23).
   The copy on the Xbox is `~/osx360-altivec/census/AVCensus.kext`.
-- **Waiting for the lead**: the reading of `emu/KERNEL-DESIGN.md`, section 8
-  (public xnu and Libc source; web reading is paused). It would close the
-  "not known" points of sections 2 to 4.
+- **The reading is done** (13:05): `emu/KERNEL-DESIGN.md` has no point left
+  that reading can settle; what is still not known needs the Xbox.
 - After the census: AV-2 (the `platform` thread's decision); then the
   emulator in the kernel by the design, in `XenonPlatform` (the `platform`
   thread's files) or wherever the lead decides; then AV-7 measures its cost
