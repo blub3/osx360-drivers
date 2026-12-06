@@ -98,6 +98,7 @@ static int screenWaitSubmits;
 static long screenWaitAllocs;             /* b12: the heap allocations when the wait came */
 static uint32_t screenWaitArenaHash;      /* b12: the arena past the command area and the scratch then (if asked) */
 static int hashArenaAtWait;
+static long screenResolves, screenResolvesAtWait;   /* b14: resolves into the screen surface, and their count when the wait came */
 static uint32_t arenaHash(void);
 static int screenStales, screenLifts, screenLiftSubmits, screenLiftWaits, pointerShown;
 static kern_return_t staleAnswer = KERN_SUCCESS;
@@ -160,6 +161,7 @@ kern_return_t xenos_screen(XenosClient *client, uint32_t operation, uint32_t arg
     screenWaitSpan = argument;
     screenWaitSubmits = submits;
     screenWaitAllocs = heapAllocs;
+    screenResolvesAtWait = screenResolves;
     if (hashArenaAtWait) screenWaitArenaHash = arenaHash();
     if (value) *value = (argument & 0xffff) + 3;
     return screenWaitRefuse ? kIOReturnBadArgument : KERN_SUCCESS;
@@ -187,7 +189,10 @@ kern_return_t xenos_submit(XenosClient *client, const XenosBuffer *buffer, uint3
   /* which allocation the resolve wrote into: xenos_resolve_target's SET_CONSTANT of RB_COPY_CONTROL, then the destination */
   for (i = 0; i + 3 < words; i++)
     if ((commands[i] >> 30) == 3 && ((commands[i] >> 8) & 0x7f) == XENOS_OP_SET_CONSTANT && commands[i + 1] == ((4u << 16) | (XENOS_REG_RB_COPY_CONTROL - 0x2000)))
-      resolvesInto[commands[i + 3] >= kReadbackGPU ? 1 : commands[i + 3] >= kArenaGPU ? 0 : 2]++;
+    {
+      resolvesInto[commands[i + 3] >= kReadbackGPU ? 1 : commands[i + 3] >= kHeapGPU ? 2 : commands[i + 3] >= kArenaGPU ? 0 : 2]++;   /* b14: the heap (private surface) is not the arena */
+      if (commands[i + 3] >= kXenosGPUScreenAddress && commands[i + 3] < kXenosGPUScreenAddress + 0x800000u) screenResolves++;
+    }
   for (i = 0; i + 5 < words; i++)
     if ((commands[i] >> 30) == 3 && ((commands[i] >> 8) & 0x7f) == XENOS_OP_SET_CONSTANT && commands[i + 1] == 0x00010000u) {
       memcpy(fetchSeen[fetchCount % 16], &commands[i + 2], 16);
@@ -430,6 +435,42 @@ static void stagedFirst(int cached, const XenosDisplayLayer *copy) {
     expect(screenWaitArenaHash == arenaHash(), "b12: the arena's staging not written after the wait", 0, 0);
 }
 
+/* b14: the private surface. Off: nothing allocated. On: the update's rectangles copied in, its layers drawn there, nothing
+   resolved into the screen before the paced wait, then copies into the screen after it; every batch passes the check; the
+   surface freed when switched off and at a detach. */
+static void privateSurfaceTest(const XenosDisplayLayer *layers, const XenosRect *clips) {
+  uint32_t fence = 0;
+  long allocs = heapAllocs, frees, resolves;
+  int r, before;
+  r = xenos_gpu_exec_screen_compose_clipped(layers, 3, -30, 100, clips, 2, &fence);
+  expect(r == XD_GPU_OK && heapAllocs == allocs, "b14: private off by default, nothing allocated", r, heapAllocs - allocs);
+  xenos_gpu_exec_screen_private(1);
+  xenos_gpu_exec_screen_pace(1);
+  screenWaits = 0; refusedBatches = 0; before = submits; resolves = screenResolves;
+  r = xenos_gpu_exec_screen_compose_clipped(layers, 3, -30, 100, clips, 2, &fence);
+  expect(r == XD_GPU_OK && refusedBatches == 0 && heapAllocs == allocs + 1, "b14: private on, one surface, every batch passes the check",
+         r, refusedBatches);
+  expect(screenWaits == 1 && screenWaitSubmits > before && screenResolvesAtWait == resolves && screenResolves >= resolves + 2,
+         "b14: drawn in private before the wait, only the rectangles' copies into the screen after it",
+         screenResolvesAtWait - resolves, screenResolves - resolves);
+  expect(xenos_gpu_exec_pace.waited && xenos_gpu_exec_pace.laterBatches == 0, "b14: the copies after the wait in one batch",
+         xenos_gpu_exec_pace.waited, (long)xenos_gpu_exec_pace.laterBatches);
+  r = xenos_gpu_exec_screen_compose_clipped(layers, 3, -30, 100, clips, 2, &fence);
+  expect(r == XD_GPU_OK && heapAllocs == allocs + 1, "b14: the surface kept for the next update", r, heapAllocs - allocs);
+  frees = heapFrees;
+  xenos_gpu_exec_screen_private(0);
+  xenos_gpu_exec_screen_pace(0);
+  expect(heapFrees == frees + 1, "b14: private off again, the surface freed", heapFrees - frees, 0);
+  xenos_gpu_exec_screen_private(1);
+  r = xenos_gpu_exec_screen_compose_clipped(layers, 3, -30, 100, clips, 2, &fence);
+  frees = heapFrees;
+  xenos_gpu_exec_screen_detach();
+  expect(r == XD_GPU_OK && heapFrees == frees + 1, "b14: freed at a detach", r, heapFrees - frees);
+  xenos_gpu_exec_screen_private(0);
+  expect(xenos_gpu_exec_screen_attach() == XD_GPU_OK, "b14: attached again after the private test", 0, 0);
+  screenAttaches--; screenDetaches--;      /* the counts the later checks of screenDirect expect, as if this test had not run */
+}
+
 static void screenDirect(void) {
   static uint32_t texels[90 * 50];
   XenosDisplayLayer layers[3];
@@ -588,6 +629,7 @@ static void screenDirect(void) {
     expect(heapFrees == heapAllocs && xenos_gpu_exec_cache_counts() == NULL, "cache: off again, every copy freed", heapFrees, heapAllocs);
   }
   stagedFirst(0, &layers[1]);
+  privateSurfaceTest(layers, clips);
   xenos_gpu_exec_screen_detach();
   expect(screenDetaches == 1 && xenos_gpu_exec_screen_compose_clipped(layers, 3, -30, 100, clips, 2, &fence) == XD_GPU_REFUSED,
          "screen: detached", screenDetaches, 0);

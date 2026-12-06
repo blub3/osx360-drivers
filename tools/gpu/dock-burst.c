@@ -14,10 +14,15 @@
  *   3. Per update: the pace report (drawn after the wait, staged before it, batches) and the wall time.
  *   4. After the last update the region is read back and compared with the picture the program expects (fills and opaque
  *      copies are exact); outside it the seed.
- *   dock-burst [UPDATES]
+ *   dock-burst [UPDATES] [private]
  * PASS: every update drawn (no refusal), every update on the shown surface drawn within one refresh (16,700 us) after its
- * wait, and the read back equal to the expected picture except inside one 64 x 64 box (the pointer).
+ * wait, and the region read back equal to the expected picture except inside one 64 x 64 box (the pointer).
+ * b14: outside the region the surface is not judged (b13-1: b11's seed re-presents copy the framebuffer, there the running
+ * screen saver, into the surface after the seed was read). "private": the GLD's private surface (xenos_gpu_exec_screen_private);
+ * first, 1 s after the attach, one update of a single 40 x 40 fill in the whole region: the region read back before and
+ * after must differ only by that fill (the screen's pixels went into the private surface and back unchanged).
  */
+#include <unistd.h>
 #include "xenos_gpu_exec.h"
 #include "xenos_display.h"
 #include <stdio.h>
@@ -46,13 +51,33 @@ int main(int argc, char **argv) {
   XenosRect clips[Clips];
   uint32_t u, j, i, x, y, fence = 0, shown = 0, over = 0, notShown = 0, refusedWaits = 0;
   int r;
-  if (argc > 2 || updates < 1 || updates > 10000) { fprintf(stderr, "usage: dock-burst [UPDATES]\n"); return 2; }
+  const int usePrivate = argc > 2 && !strcmp(argv[2], "private");
+  uint32_t roundTrip = 0;
+  if (argc > 3 || (argc > 2 && !usePrivate) || updates < 1 || updates > 10000) { fprintf(stderr, "usage: dock-burst [UPDATES] [private]\n"); return 2; }
   for (i = 0; i < Clips; i++) { clips[i].x = RX + (int32_t)i * 143; clips[i].y = RY; clips[i].w = 143; clips[i].h = RH; }
   if ((r = xenos_gpu_exec_screen_attach()) != XD_GPU_OK) { fprintf(stderr, "dock-burst: attach %d\n", r); return 1; }
   if ((r = xenos_gpu_exec_screen_read_back(seed)) != XD_GPU_OK) { fprintf(stderr, "dock-burst: seed read back %d\n", r); xenos_gpu_exec_screen_detach(); return 1; }
   memcpy(want, seed, sizeof want);
   xenos_gpu_exec_screen_cache(1, 48u << 20);
   xenos_gpu_exec_screen_pace(1);
+  if (usePrivate) {
+    XenosRect whole = {RX, RY, RW, RH};
+    XenosDisplayLayer one;
+    xenos_gpu_exec_screen_private(1);
+    sleep(1);
+    r = xenos_gpu_exec_screen_read_back(want);
+    memset(&one, 0, sizeof one);
+    one.layer.kind = XC_FILL; one.layer.mode = XC_REPLACE; one.layer.color = 0xFF10C040u;
+    one.layer.left = RX + 100; one.layer.top = RY + 50; one.layer.right = RX + 140; one.layer.bottom = RY + 90;
+    if (r == XD_GPU_OK) r = xenos_gpu_exec_screen_compose_clipped(&one, 1, 0, 0, &whole, 1, &fence);
+    if (r == XD_GPU_OK) r = xenos_gpu_exec_screen_present(fence);
+    if (r == XD_GPU_OK) r = xenos_gpu_exec_screen_read_back(got);
+    if (r != XD_GPU_OK) { fprintf(stderr, "dock-burst: round trip %d\n", r); xenos_gpu_exec_screen_detach(); printf("dock-burst: FAIL (round trip)\n"); return 1; }
+    for (y = RY + 50; y < RY + 90; y++) for (x = RX + 100; x < RX + 140; x++) want[y * W + x] = one.layer.color;
+    for (y = RY; y < RY + RH; y++) for (x = RX; x < RX + RW; x++) roundTrip += (got[y * W + x] & 0xFFFFFFu) != (want[y * W + x] & 0xFFFFFFu);
+    printf("private round trip: %u pixels of the region differ from before plus the fill (private %u us, drawn %u us after the wait)\n",
+           roundTrip, (unsigned)xenos_gpu_exec_pace.privateUS, (unsigned)xenos_gpu_exec_pace.drawnUS);
+  }
   for (u = 0; u < updates; u++) {
     double t0;
     memset(layers, 0, sizeof layers);
@@ -82,8 +107,8 @@ int main(int argc, char **argv) {
     if (xenos_gpu_exec_pace.notShown) notShown++;
     else { shown++; if (drawn[u] > RefreshUS) over++; }
     if (u < 3 || u + 1 == updates)
-      printf("update %u: drawn %u us after the wait (line %u), staged %u us before it, %u batches, %u us in all\n", u, drawn[u],
-             (unsigned)xenos_gpu_exec_pace.line, staged[u], batches[u], wall[u]);
+      printf("update %u: drawn %u us after the wait (line %u), staged %u us before it, private %u us, %u batches, %u us in all\n", u, drawn[u],
+             (unsigned)xenos_gpu_exec_pace.line, staged[u], (unsigned)xenos_gpu_exec_pace.privateUS, batches[u], wall[u]);
     /* the expected picture: the layers in order, inside the region (the clips cover it exactly) */
     for (y = RY; y < RY + RH; y++) for (x = RX; x < RX + RW; x++) want[y * W + x] = layers[0].layer.color;
     for (j = 0; j < Icons; j++) {
@@ -99,13 +124,14 @@ int main(int argc, char **argv) {
   }
   xenos_gpu_exec_screen_pace(0);
   r = xenos_gpu_exec_screen_read_back(got);
+  xenos_gpu_exec_screen_private(0);
   xenos_gpu_exec_screen_cache(0, 0);
   xenos_gpu_exec_screen_detach();
   if (r != XD_GPU_OK) { printf("dock-burst: FAIL (read back %d)\n", r); return 1; }
   {
     uint32_t differ = 0, worst = 0, l = W, t = H, rr = 0, b = 0, insideRegion = 0;
-    for (y = 0; y < H; y++)
-      for (x = 0; x < W; x++) {
+    for (y = RY; y < RY + RH; y++)
+      for (x = RX; x < RX + RW; x++) {
         const uint32_t p = got[y * W + x], q = want[y * W + x];
         uint32_t d = 0, c;
         for (c = 0; c < 24; c += 8) { const uint32_t a = p >> c & 255, e = q >> c & 255, f = a > e ? a - e : e - a; if (f > d) d = f; }
@@ -130,7 +156,7 @@ int main(int argc, char **argv) {
     printf("\n");
     {
       const int pictureOk = !differ || (rr - l <= PointerBox && b - t <= PointerBox);
-      const int pass = pictureOk && over == 0 && refusedWaits == 0 && shown > 0;
+      const int pass = pictureOk && over == 0 && refusedWaits == 0 && shown > 0 && roundTrip == 0;
       printf("dock-burst: %s\n", pass ? "PASS" : "FAIL");
       return !pass;
     }

@@ -39,6 +39,10 @@ int xenos_gpu_exec_screen_present(uint32_t fence);
    drawing has nearly a whole frame before the scanout reaches those rows again. 0 by default. A kernel without the wait
    (b04 and older) refuses it: the update is drawn anyway and the refusal is in the report. */
 void xenos_gpu_exec_screen_pace(int on);
+/* b14: 1 draws each update of the attached screen surface into a private surface of the same size and byte order (its
+   rectangles copied in from the screen first), then, after the paced wait, copies the rectangles to the screen: the update
+   reaches what is shown whole. 0 by default; 0 again frees the surface. */
+void xenos_gpu_exec_screen_private(int on);
 typedef struct {
   int waited;                 /* a wait was asked for this update */
   int result;                 /* its kern_return_t: 0 done, kIOReturnTimeout, or a refusal */
@@ -50,6 +54,7 @@ typedef struct {
   uint32_t laterBatches;      /* batches of the update submitted after the first (b12: back to back, all staging before) */
   uint32_t stagedUS;          /* b12: staging every copy source of the update, before the wait (also when not paced) */
   uint32_t batches;           /* b12: all submissions of the update */
+  uint32_t privateUS;         /* b14: with the private surface, from staged to drawn there (before the wait) */
 } XenosPaceReport;
 extern XenosPaceReport xenos_gpu_exec_pace;   /* of the last xenos_gpu_exec_screen_compose_clipped */
 /* B-06, first form (2026-12-04, work-ahead): 1 keeps GPU copies of the direct path's copy sources between updates, at most

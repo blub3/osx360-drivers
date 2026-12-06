@@ -78,6 +78,13 @@ void xenos_gpu_exec_screen_cache(int on, uint32_t budgetBytes) {
 const XtcCounts *xenos_gpu_exec_cache_counts(void) { return texCacheOn ? &texCache.counts : NULL; }
 
 static XenosBuffer screenBuf, standInBuf;     /* E-03 / B-03: the kept composite surface, and the present's stand-in */
+/* b14 (b13's dock-burst: with every upload first, a Dock update still took 45 ms from the wait to its fence): the private
+   surface. An update of the attached screen surface is drawn into this one first (its rectangles copied in from the screen,
+   then its layers), and after the paced wait only one copy per rectangle goes to the screen: the update reaches what is shown
+   whole. Off by default (xenos_gpu_exec_screen_private). Same size and byte order as the screen surface. */
+static XenosBuffer privateBuf;
+static Xenos2DSurface privateSurface;
+static int screenPrivate, privateOpen;
 static Xenos2DSurface screenSurface, standInSurface;
 static int screenOpen, standInOpen;
 static int screenKernel;                      /* B-03: screenSurface is XenosGPU's screen surface (B-01), attached */
@@ -86,6 +93,7 @@ void xenos_gpu_exec_end(void) {
   if (state == 1) {
     if (texCacheOn) xtc_drop_all(&texCache);
     texCacheOn = 0;
+    if (privateOpen) { xenos_free(&client, &privateBuf); privateOpen = 0; }
     if (screenKernel) xenos_screen(&client, kXenosGPUScreenDetach, 0, NULL);
     if (standInOpen) xenos_free(&client, &standInBuf);
     if (screenOpen && !screenKernel) xenos_free(&client, &screenBuf);
@@ -95,7 +103,7 @@ void xenos_gpu_exec_end(void) {
   }
   readbackState = 0;
   scanoutLeased = 0;
-  screenOpen = standInOpen = screenKernel = 0;
+  screenOpen = standInOpen = screenKernel = privateOpen = 0;
   state = 2;
 }
 
@@ -253,10 +261,30 @@ static int drawLayers(const XenosDisplayLayer *layers, uint32_t count, const Xen
    instead of batches with uploads between them (b11-6: Dock updates 35 to 126 ms). Same memory and cache use as before:
    the arena's staging grew over the whole update already, and copies used in this update are not evicted (xtc). */
 static Xenos2DSurface stagedSrc[XC_MAX_LAYERS];
-static int drawLayersClipped(const XenosDisplayLayer *layers, uint32_t count, const Xenos2DSurface *target, uint32_t used,
-                             int32_t originX, int32_t originY, const XenosRect *clips, uint32_t clipCount, uint32_t *lastFence) {
+static int clipCopies(const Xenos2DSurface *from, const Xenos2DSurface *to, const XenosRect *clips, uint32_t clipCount,
+                      uint32_t *lastFence) {
   Xenos2DOp op;
-  uint32_t i, c, x, y;
+  uint32_t c;
+  for (c = 0; c < clipCount; c++) {
+    int r;
+    memset(&op, 0, sizeof op);
+    op.kind = XENOS_2D_COPY; op.mode = XENOS_2D_REPLACE;
+    op.dst = *to; op.src = *from;
+    op.rect.left = (uint32_t)clips[c].x; op.rect.top = (uint32_t)clips[c].y;
+    op.rect.right = op.rect.left + (uint32_t)clips[c].w; op.rect.bottom = op.rect.top + (uint32_t)clips[c].h;
+    op.srcX = op.rect.left; op.srcY = op.rect.top;
+    r = submitOp(&op, 0xfffffffdu, lastFence);
+    if (r != XD_GPU_OK) return r;
+  }
+  return XD_GPU_OK;
+}
+
+/* shown: NULL as before; else the private surface's way (b14): target is the private surface, shown the screen surface. */
+static int drawLayersClipped(const XenosDisplayLayer *layers, uint32_t count, const Xenos2DSurface *target, uint32_t used,
+                             int32_t originX, int32_t originY, const XenosRect *clips, uint32_t clipCount, uint32_t *lastFence,
+                             const Xenos2DSurface *shown) {
+  Xenos2DOp op;
+  uint32_t i, c, x, y, span = 0;
   double t0, stageStart = now();
   if (count > XC_MAX_LAYERS) return refuse();
   for (i = 0; i < count; i++) {                     /* pass 1: stage */
@@ -298,6 +326,13 @@ static int drawLayersClipped(const XenosDisplayLayer *layers, uint32_t count, co
   }
   xenos_gpu_exec_pace.stagedUS = (uint32_t)((now() - stageStart) * 1e6);
   xenos_gpu_exec_pace.batches = batches;
+  if (shown) {                                      /* b14: the screen's rectangles into the private surface, no wait yet */
+    int r;
+    span = paceSpan;
+    paceSpan = 0;
+    r = clipCopies(shown, target, clips, clipCount, lastFence);
+    if (r != XD_GPU_OK) return r;
+  }
   for (i = 0; i < count; i++) {                     /* pass 2: record and submit */
     const XenosComposeLayer *l = &layers[i].layer;
     for (c = 0; c < clipCount; c++) {
@@ -311,6 +346,14 @@ static int drawLayersClipped(const XenosDisplayLayer *layers, uint32_t count, co
         if (r != XD_GPU_OK) return r;
       }
     }
+  }
+  if (shown) {                                      /* b14: drawn in private; then the paced wait and one copy per rectangle */
+    int r = finish(lastFence);
+    if (r != XD_GPU_OK) return r;
+    xenos_gpu_exec_pace.privateUS = (uint32_t)((now() - stageStart) * 1e6) - xenos_gpu_exec_pace.stagedUS;
+    paceSpan = span;
+    r = clipCopies(target, shown, clips, clipCount, lastFence);
+    if (r != XD_GPU_OK) return r;
   }
   {
     const int r = finish(lastFence);
@@ -601,7 +644,22 @@ int xenos_gpu_exec_screen_compose_clipped(const XenosDisplayLayer *layers, uint3
         paceSpan = top << 16 | bottom;
       }
     }
-    r = drawLayersClipped(layers, count, &screenSurface, kCommands + XENOS_2D_SCRATCH, originX, originY, clips, clipCount, fence);
+    if (screenPrivate && screenKernel && !privateOpen) {   /* b14: made at the first update that needs it */
+      const uint32_t bytes = xenos_2d_surface_init(&privateSurface, 0, screenSurface.width, screenSurface.height);
+      if (bytes != 0 && xenos_alloc(&client, bytes, &privateBuf) == KERN_SUCCESS) {
+        privateSurface.gpu = privateBuf.gpu;
+        privateSurface.format = XENOS_2D_SCANOUT;
+        privateOpen = 1;
+      } else {
+        fprintf(stderr, "gpu: private surface: no memory, drawn straight into the screen surface\n");
+        screenPrivate = 0;
+      }
+    }
+    if (screenPrivate && privateOpen && screenKernel)
+      r = drawLayersClipped(layers, count, &privateSurface, kCommands + XENOS_2D_SCRATCH, originX, originY, clips, clipCount, fence,
+                            &screenSurface);
+    else
+      r = drawLayersClipped(layers, count, &screenSurface, kCommands + XENOS_2D_SCRATCH, originX, originY, clips, clipCount, fence, NULL);
     if (xenos_gpu_exec_pace.waited) xenos_gpu_exec_pace.drawnUS = (uint32_t)((now() - paceReturned) * 1e6);
     paceSpan = 0;
     return r;
@@ -609,6 +667,11 @@ int xenos_gpu_exec_screen_compose_clipped(const XenosDisplayLayer *layers, uint3
 }
 
 void xenos_gpu_exec_screen_pace(int on) { screenPaced = on != 0; }
+
+void xenos_gpu_exec_screen_private(int on) {
+  screenPrivate = on != 0;
+  if (!screenPrivate && privateOpen) { xenos_free(&client, &privateBuf); privateOpen = 0; }
+}
 
 void xenos_gpu_exec_screen_lazy(int on) { screenLazy = on != 0; }
 
@@ -764,6 +827,7 @@ int xenos_gpu_exec_screen_read_back(uint32_t *out) {
 }
 
 void xenos_gpu_exec_screen_detach(void) {
+  if (privateOpen) { xenos_free(&client, &privateBuf); privateOpen = 0; }
   if (!screenKernel) return;
   if (xenos_screen(&client, kXenosGPUScreenDetach, 0, NULL) != KERN_SUCCESS) fprintf(stderr, "gpu: screen surface detach refused\n");
   screenKernel = screenOpen = 0;
