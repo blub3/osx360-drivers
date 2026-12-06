@@ -59,6 +59,9 @@ enum {
   kXenonEthEventTestStall,      // Test knob: receive work held back to fill the ring
   kXenonEthEventTestNoBuffer,   // Test knob: a frame sent down the no-mbuf path
   kXenonEthEventTestSetFailed,  // Test knob: a replaced buffer sent down the failed-set path
+  kXenonEthEventLinkIrq,        // Interrupt status bit Link (BIT16) seen
+  kXenonEthEventLinkDown,       // Link reported down to the networking family
+  kXenonEthEventLinkUp,         // Link reported up to the networking family
   kXenonEthEventCount
 };
 
@@ -144,6 +147,11 @@ private:
   // Event counts for tests.
   UInt32                      _events[kXenonEthEventCount];
 
+  // Link state as last reported to the networking family.
+  bool                        _linkReported;        // anything reported yet
+  bool                        _linkUp;
+  UInt32                      _linkMediumIndex;     // kXenonMediumType*, valid while up
+
   // Keys from the personality (Info.plist in the mkext), all off by default.
   bool                        _rxRestartEnabled;    // XenonEthernetRxRestart
   bool                        _testKnobsEnabled;    // XenonEthernetTestKnobs
@@ -175,6 +183,7 @@ private:
 
   // Event counts.
   void publishEvent(UInt32 event);
+  void countEvent(UInt32 event);
   void noteEvent(UInt32 event);
 
   // Hardware functions.
@@ -198,8 +207,10 @@ private:
   bool phyReset(void);
   bool phyAddMedium(IOMediumType type, UInt32 speed, UInt32 index);
   bool phyGetSupportedMediums(void);
-  IONetworkMedium* phyGetActiveMedium(void);
-  void phyUpdateLinkStatus(void);
+  UInt32 phyGetActiveMediumIndex(UInt16 phyStatus, UInt16 *anar, UInt16 *anlp);
+  void phyReportLinkDown(void);
+  void phyReportLinkUp(UInt32 mediumIndex, UInt16 phyStatus, UInt16 anar, UInt16 anlp);
+  bool phyUpdateLinkStatus(void);
 
   // Transmit/receive functions.
   bool allocateTxRxBuffers(void);

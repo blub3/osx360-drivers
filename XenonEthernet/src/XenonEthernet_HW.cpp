@@ -15,6 +15,7 @@ void XenonEthernet::handleInterrupt(IOInterruptEventSource *intEventSource, int 
   writeReg32(kXenonEthernetRegIntStatus, intStatus);
 
   if (intStatus & kXenonEthernetIntLink) {
+    countEvent(kXenonEthEventLinkIrq);
     phyUpdateLinkStatus();
   }
 

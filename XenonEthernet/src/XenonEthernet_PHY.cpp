@@ -172,55 +172,110 @@ bool XenonEthernet::phyGetSupportedMediums(void) {
 }
 
 //
-// Gets the active medium being used.
+// Names of the medium types for the log, in the order of the medium type enum.
 //
-IONetworkMedium* XenonEthernet::phyGetActiveMedium(void) {
-  UInt32 mediumIndex;
-  UInt16 anar;
-  UInt16 anlp;
+static const char *kXenonMediumNames[kXenonMediumTypeCount] = {
+  "10 Mbit/s half duplex",
+  "10 Mbit/s full duplex",
+  "100 Mbit/s half duplex",
+  "100 Mbit/s full duplex",
+  "speed and duplex not known (no mode in common)"
+};
 
-  // Get the common autonegotiation bits between the controller and the partner.
-  if (!phyRead(kXenonEthernetPhyRegAnar, &anar) || !phyRead(kXenonEthernetPhyRegAnar, &anlp)) {
-    return NULL;
+//
+// Gets the medium in use from what both ends advertise (ANAR, register 4, and the link
+// partner's abilities, ANLP, register 5): the best mode both offer. Without a finished
+// autonegotiation or a mode in common (a partner that does not negotiate, which the PHY
+// then matches by parallel detection), the medium is not known: the auto medium.
+// Returns kXenonMediumTypeCount if the PHY could not be read.
+//
+UInt32 XenonEthernet::phyGetActiveMediumIndex(UInt16 phyStatus, UInt16 *anar, UInt16 *anlp) {
+  UInt16 common;
+
+  if (!phyRead(kXenonEthernetPhyRegAnar, anar) || !phyRead(kXenonEthernetPhyRegAnlp, anlp)) {
+    return kXenonMediumTypeCount;
   }
+  common = *anar & *anlp;
 
-  XEDBGLOG("ANAR 0x%X ANLP 0x%X", anar, anlp);
-  anar &= anlp;
-
-  if (anar & kXenonEthernetPhyRegAnar100Full) {
-    mediumIndex = kXenonMediumType100Full;
-  } else if (anar & kXenonEthernetPhyRegAnar100Half) {
-    mediumIndex = kXenonMediumType100Half;
-  } else if (anar & kXenonEthernetPhyRegAnar10Full) {
-    mediumIndex = kXenonMediumType10Full;
-  } else {
-    mediumIndex = kXenonMediumType10Half;
+  if (!(phyStatus & kXenonEthernetPhyRegStatusAutoNegComplete)) {
+    return kXenonMediumTypeAuto;
+  } else if (common & kXenonEthernetPhyRegAnar100Full) {
+    return kXenonMediumType100Full;
+  } else if (common & kXenonEthernetPhyRegAnar100Half) {
+    return kXenonMediumType100Half;
+  } else if (common & kXenonEthernetPhyRegAnar10Full) {
+    return kXenonMediumType10Full;
+  } else if (common & kXenonEthernetPhyRegAnar10Half) {
+    return kXenonMediumType10Half;
   }
-
-  return _mediumTypes[mediumIndex];
+  return kXenonMediumTypeAuto;
 }
 
 //
-// Updates the current link status.
+// Reports the link down to the networking family, counts and logs it.
 //
-void XenonEthernet::phyUpdateLinkStatus(void) {
-  IONetworkMedium *activeMedium = NULL;
-  UInt32 linkStatus = kIONetworkLinkValid;
+void XenonEthernet::phyReportLinkDown(void) {
+  _linkReported = true;
+  _linkUp       = false;
+  setLinkStatus(kIONetworkLinkValid, NULL);
+  countEvent(kXenonEthEventLinkDown);
+  XESYSLOG("Link down (%u)", _events[kXenonEthEventLinkDown]);
+}
+
+//
+// Reports the link up with its medium to the networking family, counts and logs it.
+//
+void XenonEthernet::phyReportLinkUp(UInt32 mediumIndex, UInt16 phyStatus, UInt16 anar, UInt16 anlp) {
+  _linkReported    = true;
+  _linkUp          = true;
+  _linkMediumIndex = mediumIndex;
+  setLinkStatus(kIONetworkLinkValid | kIONetworkLinkActive, _mediumTypes[mediumIndex]);
+  countEvent(kXenonEthEventLinkUp);
+  XESYSLOG("Link up (%u): %s; PHY status 0x%04X, ANAR 0x%04X, ANLP 0x%04X",
+    _events[kXenonEthEventLinkUp], kXenonMediumNames[mediumIndex], phyStatus, anar, anlp);
+}
+
+//
+// Reads the link state and reports a change to the networking family. The status
+// register's link bit latches low (IEEE 802.3, clause 22): the first read shows whether
+// the link dropped since the last read, the second shows the link as it is now. A drop
+// that is over by the second read (the cable out and back between two looks) is
+// reported as down and then up, so the system sees it (configd checks the address
+// again when a link comes up). Returns true if anything was reported.
+//
+bool XenonEthernet::phyUpdateLinkStatus(void) {
+  UInt16 latched;
   UInt16 phyStatus;
+  UInt16 anar = 0;
+  UInt16 anlp = 0;
+  UInt32 mediumIndex;
+  bool   dropped;
 
-  // Get the status bits.
-  if (!phyRead(kXenonEthernetPhyRegStatus, &phyStatus)) {
-    return;
+  if (!phyRead(kXenonEthernetPhyRegStatus, &latched) || !phyRead(kXenonEthernetPhyRegStatus, &phyStatus)) {
+    return false;
   }
 
-  if (phyStatus & kXenonEthernetPhyRegStatusLink) {
-    linkStatus |= kIONetworkLinkActive;
-    activeMedium = phyGetActiveMedium();
-    XEDBGLOG("Link up, medium %u",
-      (activeMedium != NULL) ? activeMedium->getIndex() : kXenonMediumTypeCount);
-  } else {
-    XEDBGLOG("Link down");
+  if (!(phyStatus & kXenonEthernetPhyRegStatusLink)) {
+    if (_linkReported && !_linkUp) {
+      return false;
+    }
+    phyReportLinkDown();
+    return true;
   }
 
-  setLinkStatus(linkStatus, activeMedium);
+  mediumIndex = phyGetActiveMediumIndex(phyStatus, &anar, &anlp);
+  if (mediumIndex == kXenonMediumTypeCount) {
+    return false;
+  }
+  dropped = !(latched & kXenonEthernetPhyRegStatusLink);
+  if (_linkReported && _linkUp) {
+    if (!dropped && (mediumIndex == _linkMediumIndex)) {
+      return false;
+    }
+    if (dropped) {
+      phyReportLinkDown();
+    }
+  }
+  phyReportLinkUp(mediumIndex, phyStatus, anar, anlp);
+  return true;
 }

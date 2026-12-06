@@ -20,7 +20,10 @@ static const char *kXenonEthEventNames[kXenonEthEventCount] = {
   "XenonEthRxRestart",
   "XenonEthTestStall",
   "XenonEthTestNoBuffer",
-  "XenonEthTestSetFailed"
+  "XenonEthTestSetFailed",
+  "XenonEthLinkIrq",
+  "XenonEthLinkDown",
+  "XenonEthLinkUp"
 };
 
 //
@@ -28,6 +31,14 @@ static const char *kXenonEthEventNames[kXenonEthEventCount] = {
 //
 void XenonEthernet::publishEvent(UInt32 event) {
   setProperty(kXenonEthEventNames[event], (unsigned long long) _events[event], 32);
+}
+
+//
+// Counts an event and publishes the count, without a log line.
+//
+void XenonEthernet::countEvent(UInt32 event) {
+  _events[event]++;
+  publishEvent(event);
 }
 
 //
