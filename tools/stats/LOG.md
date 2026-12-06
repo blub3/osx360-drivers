@@ -571,7 +571,7 @@ once; the memory after one hour; the `smc` "poll off" path on the default
 boot); the values path of `smc` only on a boot with the poll on. Then the
 settings in the menu (interval, what the menu bar shows, the interface).
 
-## 2026-12-06 19:33 to 20:08, task 4: the settings, the README, the Xbox's next slot prepared (host lane)
+## 2026-12-06 19:33 to 20:04, task 4: the settings, the README, the Xbox's next slot prepared (host lane)
 
 The lead's task of 19:31 (`coordination/notes/stats.md`): the settings in
 the menu (interval, what the menu bar shows, the network interface), kept in
@@ -729,7 +729,7 @@ understates what was written.
   `finish`), refusing without the desk's claim before it contacts any
   machine; output into `build/xbox-slot-<time>-<host>/` (outside git).
 
-### Results (G5, Mac OS X 10.5.8, 19:43 to 20:02)
+### Results (G5, Mac OS X 10.5.8, 19:43 to 20:02; note to the lead 20:03)
 
 - **1, build: pass.** `g5-build.sh rebuild` at 19:43: 0 warnings
   (`-Werror`; the first try at 19:43 stopped on one, a `char (*)[16]`
