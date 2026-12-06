@@ -263,6 +263,33 @@ So on this boot the sound does not play as sound: no sentence was heard, and iTu
 3. After it: the passing setting becomes a personality key of a test profile without test switches, tested on its own before anything goes to `main`. The volume finding is AU-3 (below); the muted path waits.
 4. K12 (skips on a busy processor) is a lead for AU-5 and for the screen saver's cost on this machine (`kernel_task` 58%): not studied here.
 
+## Skips with an idle processor: the timer's position path (2026-12-06, host lane)
+
+After block A (the lead's questions of 12:47). What is read and what is measured, kept apart.
+
+### What the code does (read, `XenonAudioDevice.cpp`, the same in `gdvfix`'s driver and in `XAU1.MKE`)
+
+| # | Fact |
+| --- | --- |
+| T1 | The engine's loop count rises only with a time stamp from the driver (`takeTimeStamp()`); `performAudioEngineStart` takes the first. Core Audio (the HAL) places every client's writes by these stamps |
+| T2 | In timer mode (the default) the driver stamps a wrap only when a tick sees descriptor 0 after another: `if (readPtr == 0 && _lastReadPtr != 0)`. A descriptor is 0x800 bytes, 512 frames, **10.67 ms**. A tick gap longer than that across descriptor 0 loses the wrap: no stamp for that loop |
+| T3 | The timer keeps the hardware supplied only when a tick sees a descriptor that is a multiple of 4: it then sets the last valid descriptor 4 ahead. The runway is at most 5 descriptors (53 ms), renewed in 42.7 ms steps; a tick gap of about 43 ms or more at the wrong moment lets the hardware run out and stop until the next tick |
+| T4 | Interrupt mode's `updatePosition(true)` does both robustly (a wrap is any `readPtr < _lastReadPtr`; every descriptor but one valid, 330 ms of runway), but interrupt mode panicked twice on 2026-11-25 and stays off |
+| T5 | The timer is 200 µs; on 2026-11-25 (three processors) playback added about 5,750 decrementer ticks per second, so it ran at about its rate there. Nothing is measured about its gaps, and nothing at all on one processor |
+
+### What the family does with it (read, IOAudioFamily-155.2.2 `IOAudioStream.cpp`, `clipIfNecessary`)
+
+The error `attempting to clip to a position more than one buffer ahead of last clip position` comes when a client's mixed position (loop count, frame) is more than one loop past the last clipped position. The family then moves the clipped position to the client's loop and goes on, so everything between is never clipped: more than one buffer (341 ms) of sound is skipped. Loop counts come from T1, so a lost stamp (T2) puts the HAL's model a whole loop out until the next stamp, and a hardware that ran dry (T3) plays later than the stamps say. Either fits what block A measured: skips of more than a buffer in every sentence, with the processor 59 to 77% idle, and `say` waiting 2.7 to 9 s longer than the sentence.
+
+### The two leads of 12:47, weighed
+
+1. **`IODelay(10000)` lasted 65.7 ms at `initHardware`.** If the driver's timer were 6.6 times too long while playing, it would tick every 1.3 ms: still far inside T2's 10.67 ms and T3's 43 ms, so that alone would not skip. The kernel's timeouts and its clock use the same conversion of time base ticks, and the clock is off by 0.22% (the `platform` thread), not by a factor of 6.6; so the conversion is not 6.6 times off. More likely the measuring thread lost the processor during the 10 ms spin, at a busy point of the boot (inference, not measured). What matters for T2 and T3 is the **longest** gap between ticks, not their average: one gap of 11 ms at the wrong moment per loop is enough.
+2. **The time base 0.25% off its declared 50 MHz.** The driver's stamps and the HAL's clock count the same time base, so they agree with each other; only the conversion to seconds is off. The HAL then sees the hardware's 48,000 Hz as about 48,120 Hz and follows it like any device's drift; per buffer that is 0.85 ms, far from a skip of 341 ms. Not a cause of these errors (read and computed; whether Tiger's HAL limits the rate it follows is not known: its source is not public).
+
+**Hypothesis (not proven):** on one processor the timer's ticks come with gaps of 10 ms or more, so wraps are lost (T2) and the hardware runs dry (T3). It explains skips with an idle processor, why the first error comes 1 to 2 s after the start, and `say`'s waiting; it does not explain why one processor would delay the timer.
+
+**What would show or refute it:** the longest gap between ticks and the number of lost wraps while a sentence plays (the candidate below counts them), and the decrementer ticks per second while playing against idle on one processor (block E, by program, with `audio-measure.sh`'s method on CPU 0): about +5,000 per second means the timer keeps its rate on average.
+
 ## AU-3: the volume scale (2026-12-06, host lane)
 
 Grand plan task AU-3, the volume finding of AU-1 (K8). Branch `audio/au1-silence-start`, commit `edadc20`. Nothing loaded or played for it; the stick not changed.
