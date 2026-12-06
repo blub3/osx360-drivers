@@ -11,6 +11,7 @@
 # Usage: nw1-test.sh [floods] [flood-seconds]      (defaults: 3 floods of 30 s)
 # Log: $XBOX_TEST_OUT/nw1-test.log (default ~/xbox-test-logs). Pass criteria: docs/network-log.md.
 . "$(dirname "$0")/../../tools/host/xbox-common.sh"
+export LC_ALL=C   # awk compares decimal points, not the desktop's commas
 LOG=$D/nw1-test.log
 FLOODS=${1:-3}
 FSECS=${2:-30}

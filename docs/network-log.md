@@ -567,10 +567,63 @@ at rest and during the transfers).
   The boot's screen size changes the numbers: compare `nw1u` with boots of
   the same size only.
 
+## 2026-12-06 17:15: criteria for the `network` slot on `rfsh1` (written before the run)
+
+`rfsh1` (queue entry 24; the run sheet's "Addition (17:07)"): `XRF1.MKE`
+differs from `XGDV.MKE` only in XenonPlatform (the `gpu` thread's
+`bdee019`: the screen copy in bands of 16 rows, 10 ms apart, interrupts on,
+a faster loop). XenonEthernet is the default's: `kextstat` showed 0.0.6d1
+on today's `gdvfix` boots (the lead's message said 0.0.5); for this
+question the same receive path: no counts, no kick, a receiver stopped by
+a full ring stays stopped.
+
+Program: `XenonEthernet/tools/rfsh1-net.sh` (about 4 minutes; it stops
+unless `network` holds the desk). Bases of the same screen size: 1080p,
+the `gdvfix` boot of 13:15:57 (`nc` up 4.94, down 4.78 MiB/s; ping not
+measured, about 0.7 s of every 1.2 s deaf by arithmetic); 720p, the boot of
+16:37:32 (`nc` up 6.86, down 6.88; deaf 302 ms every 760 ms, longest reply
+291 ms).
+
+| No. | Criterion |
+| --- | --- |
+| N1 | The screen size is read from `system.log` first (1920x1080 or 1280x720) and picks the base; XenonPE's "refresh candidates" line is there for this boot |
+| N2 | 20 ms ping at rest, 1500 pings (30 s): all answered, longest reply at most 30 ms. 30 ms is the receive ring at the flood's rate (256 descriptors at 8500 frames/s); the script also prints the ring's fill for the longest reply (8.5 descriptors per ms) |
+| N3a | `eth-measure.sh now 64 3`: the mean of the three runs each way at least 0.95 of the base of the same size (no regression) |
+| N3b | Recorded, not judged: the prediction that both ways reach at least 6.5 MiB/s at 1080p (6.5 to 8.5 expected) or 8 at 720p (8 to 10): the copy keeps about 37% (21%) of the processor but no longer holds TCP for 0.3 to 0.7 s |
+| N4 | The 20 ms ping beside the transfers: all answered, longest at most 30 ms, no reply over 50 ms |
+| N5 | SSH works after the transfers; SSH's rates recorded (bases 3.4 and 4.9 MiB/s) |
+| N6 | Only with `FLOOD=yes`, on the owner's word in the sitting: 10 s of 1400-byte UDP datagrams paced at 8500/s (as `nw1t`'s large flood) with a 20 ms ping beside; ping answers within 5 s after it, SSH within 30 s, a 10 MiB round trip equal. On this driver a filled ring stops the receiver for good, so a pass shows directly that the ring did not fill. A fail costs a start by hand (the stick's default is already `gdvfix` again) |
+
+Whether the ring stays below the stop: N2 and N4 answer it by the
+longest wait a frame can have (at most 30 ms at the flood's rate; 15 ms or
+less gives the ring twice the room); N6 answers it directly, at a risk.
+Normal TCP cannot fill the ring (about 45 frames unacknowledged at most),
+so the transfers alone cannot show it.
+
+**What it changes for `nw1u`.** If N2 and N4 pass, the screen copy stops
+being the routine cause of a full ring on a profile with the fix. `nw1u`
+still has to prove what it was built for: that the kick and the watchdog
+do no harm to a running receiver (P1b, P5), and that the receiver comes
+back after a full ring, which can still happen (the test knob's 100 ms
+hold fills it; any other long stretch without interrupts would). `nw1u` as
+built keeps the old XenonPlatform, so each deaf window fills the ring: the
+worst case, which is the right test of recovery; its criteria stay. The
+candidate for a new default would then be the two together (`rfsh1`'s
+XenonPlatform and 0.0.6d7), with the floods filling the ring only on the
+knob's holds. If N2 or N4 fails, `nw1u`'s role is unchanged and full rings
+stay routine under UDP bursts until the copy is fixed further.
+
+Fixed in passing: `nw1-test.sh` and `rfsh1-net.sh` set `LC_ALL=C`. This
+PC's `de_DE` locale makes `mawk` read "6.96" as 6 and compare "12.3" and
+"5" as strings, so a check like "ping back within 5 s" could pass at
+12.3 s. `nw1-test.sh` had not run since its time checks were written.
+
 ## Next step
 
-1. The `nw1u` sitting (entry proposed to the lead at 13:38), with the deaf
-   window recorded; its start is the owner's. If it passes: the kext of
-   `network/nw4-panic-on-nw1` for `platform` (decision 4).
-2. NW-2 on the fixed code; NW-3's sitting after `nw1u` (its BPF reply was
-   tried at 16:49 and works).
+1. The `network` slot on `rfsh1` (5 minutes after `gpu` and `audio`):
+   claim, `XenonEthernet/tools/rfsh1-net.sh` (N6 only with `FLOOD=yes` on
+   the owner's word), release; results against N1 to N6 here.
+2. The `nw1u` sitting (entry proposed to the lead at 13:38); its start is
+   the owner's. If it passes: the kext of `network/nw4-panic-on-nw1` for
+   `platform` (decision 4).
+3. NW-2 on the fixed code; NW-3's sitting after `nw1u`.
