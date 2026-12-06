@@ -753,8 +753,10 @@ What the numbers say:
   for `vaddcuw`, `vsubcuw`, `vpkpx`, `vupkhpx`, `vupklpx`. `mfvscr` and
   `mtvscr` take 11 cycles, `dst`, `dstst`, `dss` 10 (all in a row of 4096).
 - `av_emu` takes 17 to 450 ns (34 to 900 cycles): the stream forms and
-  `mtvscr` least, `vmhaddshs` and `vmhraddshs` most. That is 35 to 900 times
-  the real instruction's throughput.
+  `mtvscr` least, `vmhaddshs` and `vmhraddshs` most. For the 27 compute
+  forms (59 to 450 ns) that is 118 to 900 times the real instruction's
+  throughput; for `mfvscr`, `mtvscr`, `dst`, `dstst`, `dss` (17 to 44 ns
+  against 5.0 to 5.5 ns) 3.4 to 8 times.
 - **Placement matters**: build B (12:40; the same `av_emu.o`, at another
   address because the benchmark's own code was different) gave up to 24%
   more or less per form (column "build B"; `vmuloub` 180 against 235 ns,
