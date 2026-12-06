@@ -110,6 +110,11 @@ $cc -I "$1/libxenos" -I "$1/XenosGPU/src" -I "$src/src" -framework IOKit -framew
   -o "$out/screen-square" "$1/tools/gpu/screen-square.c" "$dis/xenos_gpu_exec.o" "$dis/xenos_texture_cache.o" "$dis/xenos_tile_read.o" "$dis/xenos_compose.o" \
   "$check"/xenos_2d.o "$check"/xenos_2d_probe.o "$check"/xenos_cmd.o "$check"/xenos_state.o "$check"/xenos_shader.o \
   "$check"/xenos_vertex_tests.o "$check"/xenos_edram.o "$check"/xenos_client.o "$check"/XenosCommandCheck.o
+# b13 (2026-12-06): Dock-like updates through the direct path, paced, with the cache: drawn within one refresh after the wait?
+$cc -I "$1/libxenos" -I "$1/XenosGPU/src" -I "$src/src" -framework IOKit -framework CoreFoundation \
+  -o "$out/dock-burst" "$1/tools/gpu/dock-burst.c" "$dis/xenos_gpu_exec.o" "$dis/xenos_texture_cache.o" "$dis/xenos_tile_read.o" "$dis/xenos_compose.o" \
+  "$check"/xenos_2d.o "$check"/xenos_2d_probe.o "$check"/xenos_cmd.o "$check"/xenos_state.o "$check"/xenos_shader.o \
+  "$check"/xenos_vertex_tests.o "$check"/xenos_edram.o "$check"/xenos_client.o "$check"/XenosCommandCheck.o
 # Desktop use by program (runs without the owner; A-02, C-07): posts mouse and key events from a script.
 $cc -framework ApplicationServices -o "$out/desk-drive" "$1/tools/gpu/desk-drive.c"
 # B-02's diagnosis: IOFramebuffer's shared cursor memory, read-only from user space (run on the Xbox).
