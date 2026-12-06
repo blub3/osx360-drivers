@@ -24,7 +24,11 @@
 #define kXenonSMCSensorSecondsMin       2
 #define kXenonSMCSensorSecondsMax       300
 #define kXenonSMCSensorFirstMS          1000
-// writeMessage() steps of 1 us: about 10 ms for a free FIFO, as for the HDMI I2C exchange.
+// writeMessage() steps of IODelay(1): at least 10 ms for a free FIFO, as for the HDMI I2C exchange.
+// IODelay(1) spins: Tiger's clock_delay_until blocks only for waits of 8 context switches or more
+// (xnu-792 osfmk/kern/clock.c). The work loop can lose the processor at the end of its 10 ms
+// quantum, so the wait is bounded by the count, not by time; not measured on the console
+// (docs/platform-log.md, 2026-12-06, "Time base study").
 #define kXenonSMCSensorWriteTimeout     10000
 
 // Seconds since Nov 15, 2001 at 00:00 UTC (original Xbox release date).
