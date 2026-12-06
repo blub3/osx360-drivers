@@ -708,13 +708,16 @@ on the Xbox stay, not for the stick).
   archive's XenonEthernet. The script's symbol reader gives the same 492
   names as the G5's `nm -u` of the build.
 
-**Open for the next start, as looks (nothing loaded):** copy `XNWR.MKE`
-and `NW1R.ELF` to `~/osx360-network/nw1/`; Tiger's `mkextunpack` of
-`XNWR.MKE` and of the stick's `XRF1.MKE`, the 7 others byte-identical;
-`kextload -n -t -z` and `kextload -n -z -s` at that boot's addresses on the
-unpacked XenonEthernet. (The same kext passed both on 13:37's `gdvfix`
-boot; its dependencies are Apple's and unchanged, so they are expected to
-pass.)
+**Tiger's checks, done 21:15:10 to 21:15:24** on the `rfsh1` base boot of
+21:11:20 (the owner's eject start; health PASS 21:14 by the lead), the desk
+free, no claim; nothing loaded (`kextstat`: XenonEthernet 0.0.6d1 as
+booted, before and after), the stick only read: `XNWR.MKE` and `NW1R.ELF`
+copied to `~/osx360-network/nw1/` (MD5s as above); `mkextunpack` of
+`XNWR.MKE` and of the stick's `XRF1.MKE` (`a19b45b8…`): 8 kexts each, the
+7 others identical in plist and executable, XenonEthernet `9ac095c2…`
+version 0.0.6d7; `kextload -n -t -z` "appears to be valid";
+`kextload -n -z -s` at this boot's addresses: exit 0, 0 undefined
+symbols. `nw1r` is ready for its sitting.
 
 **Names on the stick** (all free in `osx360boot.rfdef.md5`): `NW1R.ELF`,
 `XNWR.MKE`, the entry `nw1r="uda0:/NW1R.ELF"`, the backup
@@ -745,8 +748,7 @@ these changes (written before any run):
 
 ## Next step
 
-1. At the next start, as looks: Tiger's `mkextunpack` and `kextload -n`
-   checks of `XNWR.MKE` (above); then the `nw1r` sitting (queue entry 28,
+1. The `nw1r` sitting (queue entry 28,
    renamed from `nw1u`); its start is the owner's. If it passes: the kext
    of `network/nw4-panic-on-nw1` for `platform` (decision 4), composed on
    `XRF1.MKE`.
