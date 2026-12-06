@@ -137,6 +137,21 @@ log "desktop: $(desktop); panic.log: $(panicked && echo present || echo none)"
 C0=$(clusters)
 log "mbuf clusters in use at start: $C0"
 
+# ---- The screen copy's deaf window (the lead's finding, 2026-12-06 16:40): XenonPE copies the
+# whole screen with interrupts off, then rests 500 ms; about 290 ms of every 0.8 s at 720p,
+# 0.7 s of every 1.2 s at 1080p. At 8500 frames/s the ring fills in 30 ms, so every window
+# fills it. Recorded: the boot's screen mode, a 20 ms ping at rest, and one beside the run.
+GAPS="python3 -I $(dirname "$0")/ping-gaps.py 20"
+log "screen mode of this boot: $(x "grep -h 'xbox360-inherited-scanout\|xbox360-mode-test' /var/log/system.log | tail -2 | cut -c1-200" | tr '\n' ' ')"
+ping -i 0.02 -c 750 -W 1 "$XBOX_IP" > "$D/nw1-ping20-rest.txt" 2>&1
+log "20 ms ping at rest: $($GAPS < "$D/nw1-ping20-rest.txt")"
+ping -i 0.02 -W 1 "$XBOX_IP" > "$D/nw1-ping20-run.txt" 2>&1 &
+PING20=$!
+ping20_end() {
+  kill -INT $PING20 2>/dev/null; wait $PING20 2>/dev/null
+  log "20 ms ping during the run ($D/nw1-ping20-run.txt): $($GAPS < "$D/nw1-ping20-run.txt")"
+}
+
 # ---- A record on the Xbox's disk, once a second with sync, for the case that the link dies
 # (2026-12-06 12:54: the link died in flood 1 and the console kept nothing we could read).
 TRACE=osx360-network/nw1/trace-$(date +%m%d-%H%M).log
@@ -151,6 +166,7 @@ trace_end() {   # stop the trace and copy it here (only while the link works)
 # Ends the run when the link does not come back: the trace stays on the Xbox.
 lost() {
   fail "$1: link not back; the owner restarts the console (default gdvfix)"
+  ping20_end
   log "trace stays on the Xbox: ~/$TRACE (it ends by itself after 1200 s); read it after the restart"
   log "SUMMARY failures=$(failures) (stopped: link lost)"
   exit 1
@@ -213,6 +229,7 @@ for i in $(seq 1 $((FLOODS + 1))); do
   if [ -z "$back" ] || [ -z "$sshok" ]; then
     fail "P3 flood $i ($kind): link not back (ping ${back:-never}, ssh ${sshok:-never} s after the flood); the owner restarts the console (default gdvfix)"
     log "trace stays on the Xbox: ~/$TRACE (it ends by itself after 1200 s); read it after the restart"
+    ping20_end
     log "SUMMARY failures=$(failures) (stopped: link lost)"
     exit 1
   fi
@@ -264,4 +281,5 @@ E3=$(events)
 log "events at the end: $E3"
 [ -n "$(ev "$E3" IntStatusSeen)" ] && log "interrupt status bits seen: $(printf '0x%X' "$(ev "$E3" IntStatusSeen)")"
 trace_end
+ping20_end
 log "SUMMARY failures=$(failures)"
