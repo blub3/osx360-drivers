@@ -31,7 +31,7 @@ Next for CP-6:
 2. The `network` thread's answer about the sink.
 3. Stage 1 of `psink` when the lead puts it in a sitting.
 
-**Since 21:49 (lead):** `psink` is replaced by **`psinkr`**, CP-6 on the default `rfsh1` (`platform/cp6-rfsh1`, XenonPlatform 0.0.5d7 `dc24fd67…`, `XPSR.MKE` `57b4152c…`). `smcwat` is replaced by **`smcwr`** (`XSWR.MKE` `02eac81d…`). Both are composed and checked on the PC and the G5, and Tiger's checks wait for a desk without a quiet claim. The sensor poll merges cleanly into `main`, with the poll off by default. Entry "My test archives composed again on `XRF1.MKE`" below.
+**Since 21:49 (lead):** `psink` is replaced by **`psinkr`**, CP-6 on the default `rfsh1` (`platform/cp6-rfsh1`, XenonPlatform 0.0.5d7 `dc24fd67…`, `XPSR.MKE` `57b4152c…`). `smcwat` is replaced by **`smcwr`** (`XSWR.MKE` `02eac81d…`). Both are composed and checked on the PC and the G5, and Tiger's checks passed at 22:08. Next: a sitting when the lead puts them in the queue. The sensor poll merges cleanly into `main`, with the poll off by default. Entry "My test archives composed again on `XRF1.MKE`" below.
 
 After that, the platform track has nothing left in the host lane that is worth doing before the network sink exists. SC-1's second half needs a six-processor profile and the owner.
 
@@ -127,7 +127,20 @@ The files are on the G5 in `~/osx360-build/platform/rf-out/`, with `MD5SUMS`.
 - **Not composed again:** `smcsen` (`XSMS.MKE`). It passed in block P, and its next step is the merge, not another run.
 - **Withdrawn, never staged:** `XPSK.MKE`/`PSINK.ELF` and `XSMW.MKE`/`SMCWAT.ELF`. They stay on the G5.
 - **Names:** `PSINKR.ELF`, `XPSR.MKE`, `kboot.conf.before-psinkr.bak`, `SMCWR.ELF`, `XSWR.MKE`, `kboot.conf.before-smcwr.bak`. None is on the stick (its list after the `au6` start, 343 files) or reserved in `THREADS.md`.
-- **Tiger's checks** (`mkextunpack`, `kextload -n -t -z`, the link at addresses) wait for a desk without a quiet claim. At 21:53 `audio` held it with `quiet=yes`.
+- **Tiger's checks: pass** (22:07:04 to 22:08:13). They ran as a look on the `au6` boot of 21:45:00, with nothing loaded, once `audio` had released at 22:06 and the desk had no claim. The files are in `~/osx360-platform/rf/` on the Xbox.
+  - The three archives arrived with the MD5s above (`XRF1.MKE` `a19b45b8…`).
+  - `mkextunpack`: exit 0 and 8 kexts for each of `XRF1.MKE`, `XPSR.MKE` and `XSWR.MKE`.
+  - `XPSR.MKE`: seven kexts have the executable and plist of `XRF1.MKE`. Only XenonPlatform differs: `dc24fd67…`, plist `e4d14d68…`, both as built.
+  - `XSWR.MKE`: seven kexts as in `XRF1.MKE`. Only XenonSMC differs: `e8f5e94f…`, plist `a0be9392…`.
+  - XenonPlatform 0.0.5d7:
+    - `kextload -n -t -z`: exit 0, "appears to be valid";
+    - `kextload -n -z -s` at `0x1e4bd000`: exit 0, 0 undefined, symbol file 86,088 bytes;
+    - `XRF1.MKE`'s XenonPlatform as the control: exit 0, 0 undefined, 81,800 bytes.
+  - XenonSMC 0.0.5d3:
+    - `kextload -n -t -z`: exit 0, valid;
+    - linked with IOPCIFamily at `0x1925b000` and XenonSMC at `0x1e4bd000`: exit 0, 0 undefined, 27,224 bytes;
+    - `XRF1.MKE`'s XenonSMC as the control: exit 0, 0 undefined, 18,804 bytes.
+  - `kextstat` afterwards: the seven drivers as booted (XenonPlatform 0.0.5, XenonSMC 0.0.5d1). Nothing was loaded.
 
 **Criteria, amended before any run:**
 - **`psinkr`:** stage 1's criteria (entry "CP-6 candidate" below) hold with three changes:
