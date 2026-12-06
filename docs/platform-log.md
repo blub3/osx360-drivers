@@ -39,6 +39,11 @@ After that, the platform track has nothing left in the host lane that is worth d
 - A first run started at 13:22:31 on the `gdvfix` boot of 13:15:57. That boot ends early for the `audio` thread's `tw1` start (the owner at 13:22: "We can do this."), so that run only records what it gets.
 - The valid hour runs on the day's last `gdvfix` boot, on the lead's word: `clock-rate.sh -n 7 -i 600` (`platform/sc3-smc-watch` `4a9a487`), looks only, at least 5 minutes after SSH answers, never under a `quiet` claim. The decision rules (A, B, C) were written before it.
 - Tiger's checks of `XSMW.MKE` (SC-3) and `XenonPanicTest` (CP-6) passed at 13:34 (entries below).
+- **The second run** (16:43:54 to 17:44:03, on the lead's 16:44, on the `gdvfix` boot of 16:37:32):
+  - 4 looks over 1,806 s; end fit −2,512.9 ppm, residual 0.001 s; −2,514.7 ppm with `ntpd`'s zero point; 49,874,350 Hz.
+  - Five of the six rules pass. The first fails: 5 looks over 3,000 s were needed. Look 1 fell under a quiet claim, and the boot ended before 17:32 for `rfsh1`.
+  - So it decides nothing. The two boots agree within 10 ppm, and both lie in decision A's band.
+  - **Next:** the lead decides whether A stands on the two boots or the hour is repeated, as the rule says, on a boot that runs an hour without a restart. Either way the value goes to `firmware`.
 
 **Desktop slowness (2026-12-06, 13:30; cut down at 16:55):** the plan is in the entry "Where the time goes on the default desktop" below. The cut-down version is in the entry "The screen copy with interrupts off" (lead 16:44). That entry also covers why the copy runs under `gdvfix` but not under `smp6c`, and the six-processor panic path.
 - The G5 half of W1 is done.
@@ -549,6 +554,59 @@ The amended rules:
 - From `ntpd`'s zero point, look 3 gives −3.914 s / 1,555 s = −2,518 ppm.
 - The tool's "ntpd ran" line comes from the old code, which this instance still ran. The amended rule replaces it: no system peer was seen.
 - Not the valid measurement, which needs 5 looks over at least 3,000 s.
+
+**The second run's record** (the lead's 16:44, "start the SC-4 hour now on this boot"):
+- Run: `clock-rate.sh -n 7 -i 600` (`325d348`), 16:43:54 to 17:44:03.
+- Output: `sc4-gdvfix-1637.txt` in my scratchpad, MD5 `9ae471a7…`.
+- The boot: `gdvfix`, 16:37:32, one processor, 1280x720, so the screen copy took about 40% (entry "The screen copy with interrupts off").
+
+| Look | PC time (end) | Boot | Round trip | End offset | `ntpd` peer line |
+| --- | --- | --- | --- | --- | --- |
+| 1 | 16:43:55 | | | skipped: `audio` held the Xbox with `quiet=yes` | |
+| 2 | 16:53:56 | 16:37:32 | 1.282 s | −2.402 s | no tally, reach 1, +3.482 ms, 950 s ago |
+| 3 | 17:03:58 | 16:37:32 | 1.887 s | −3.915 s | the same poll, 1550 s ago |
+| 4 | 17:14:00 | 16:37:32 | 2.289 s | −5.429 s | the same poll, 36 min ago |
+| 5 | 17:24:01 | 16:37:32 | 1.336 s | −6.939 s | the same poll, 46 min ago |
+| 6 | 17:34:03 | **17:32:14** (`rfsh1`) | 1.738 s | −0.231 s | another poll, −1.528 ms, 81 s ago |
+| 7 | 17:44:03 | | | skipped: `audio` held the Xbox with `quiet=yes` | |
+
+The fits of the 16:37:32 boot (looks 2 to 5, 1,806 s):
+- **End fit: −2,512.9 ppm, largest residual 0.001 s.**
+- Midpoint fit: −2,466.2 ppm, largest residual 0.280 s; the round trips vary from 1.28 to 2.29 s.
+- `ntpd`'s only poll on this boot was 31.9 s after the boot, offset +3.482 ms. So the Xbox's clock was 3.5 ms behind.
+- The end fit gives −0.009 s at that poll, 5.5 ms from `ntpd`'s value.
+- From `ntpd`'s zero point:
+  - looks 2 to 5 give −2,518.4, −2,516.6, −2,515.8 and −2,514.8 ppm;
+  - a fit through the zero point and the 4 looks gives −2,514.7 ppm over 2,758 s, largest residual 0.002 s.
+- In Hz: 50,000,000 × (1 − 0.0025129) = **49,874,350 Hz**. That is 13 ppm below libxenon's 49,875,000, about what a crystal's tolerance allows (a guess; no data sheet read).
+
+The rules written before the run:
+
+| Rule | Result |
+| --- | --- |
+| At least 5 looks in one boot over at least 3,000 s | **Fail:** 4 looks over 1,806 s. Look 1 was skipped under a quiet claim, and the boot ended between 17:24:01 and 17:32:14 (the restart into `rfsh1`). With `ntpd`'s zero point as a fifth point: 2,758 s, still short. |
+| No system peer in any look | Pass: no tally in any look, reach 1 |
+| The PC synchronized at the start and the end | Pass |
+| The end fit's largest residual at most 0.2 s | Pass: 0.001 s |
+| The end and midpoint fits within 300 ppm | Pass: 47 ppm apart |
+| The end fit at `ntpd`'s first poll within 0.1 s of `ntpd`'s offset | Pass: 5.5 ms apart |
+
+**So by the rule written before it, this run decides nothing, and the rule says to repeat it.** The numbers lie in decision A's band (−2,500 ± 200 ppm).
+
+What the two runs together show (arithmetic):
+- The first run (boot 13:15:57, 1080p, the copy at about 59%) gave −2,509 ppm (end fit, two looks) and −2,518 ppm (from `ntpd`'s zero point).
+- This run (720p, the copy at about 40%) gave −2,513 and −2,515 ppm.
+- **The two boots agree within 10 ppm, with very different shares of time with interrupts off.** That is the measured form of what the source says: the copy does not change the clock's rate.
+- The spread the rule allowed for was much larger than what was measured:
+  - The residuals are 1 to 2 ms, against the 50 ms the method guessed and the 0.2 s it allows.
+  - With 4 looks over 1,806 s, Σ(t − t̄)² = 1.81 × 10⁶ s², so a 2 ms error per look gives σ(slope) ≈ 1.5 ppm.
+  - The 3,000 s minimum was set for errors of 50 ms and more.
+- Whether to accept A on these two boots, or to repeat the hour as the rule says, is the lead's call. It is not decided here.
+
+Look 6 (the `rfsh1` boot, 109 s after its start) gives no rate:
+- It is a single look.
+- It is earlier than the method's "at least 5 minutes after SSH answers".
+- From that boot's `ntpd` poll it would give −2,860 ppm over 81 s. That figure is not a measurement: the poll's age is whole seconds and was read before the time.
 
 ## 2026-12-06: SC-3, first part: XenonSMC logs the controller's own messages and temperature limits (built, not loaded)
 
