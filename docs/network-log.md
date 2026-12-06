@@ -277,6 +277,37 @@ During the sitting block, with the claim: if `nw1-test.sh` falls back to
 SSH, one `nc -v` transfer of 1 MiB with the Xbox's side watched
 (`netstat -an`) tells the cause, before the baseline at the end.
 
+## 2026-12-06: NW-2 prepared (link, statistics, down/up)
+
+Branch `network/nw2-link`, cut from `network/nw1-rx-hardening` `e12a166`
+(NW-2 builds on NW-1's event counts and keys). Host lane only: nothing was
+loaded, nothing restarted, the stick not touched.
+
+### The two findings
+
+| Finding | Where | How known |
+| --- | --- | --- |
+| **No interface statistics.** `netstat -in` shows 0 packets in and out (and 0 errors) on `en3`; the byte counts are right | No `configureInterface()` override: the driver never fetches the interface's `IONetworkStats` buffer (`getParameter(kIONetworkStatsKey)`), and `handleRxInterrupt()`/`handleTxInterrupt()` (`XenonEthernet_TransmitReceive.cpp`) count nothing | Seen on the Xbox by looks (2026-12-06, `netstat -in`). Why, from Tiger's `IONetworkingFamily` 1.5.0 (code read on the G5): `IONetworkInterface::flushInputQueue()` and `inputPacket()` hand `ifnet_input()` the change of the driver's `inputPackets`, `inputErrors` and `collisions` since the last call; `output_shim()` hands `ifnet_stat_increment_out()` the change of `outputPackets` and `outputErrors`. Bytes the family counts itself from the mbufs. So whatever the driver does not count stays 0 |
+| **`enable()` after `disable()` fails.** `ifconfig en3 down` then `up` leaves the interface without network until a restart (expected) | `XenonEthernet.cpp`: `disable()` only clears `_isEnabled`; the controller keeps receiving with its interrupts on and the PCI device stays open. The next `enable()` calls `_pciParent->open(this)` again | **From reading only, never run.** IOService's default `handleOpen()` admits one client and refuses a second open while it holds the device (IOKit's public source), so `enable()` returns `kIOReturnIOError`. Whether Tiger's `IOPCIDevice` changes that is not checked (its binary is on the Xbox). Even if the open passed: `initTransmitReceiveBuffers()` would allocate 256 new receive buffers without freeing the old ones (512 KiB per cycle), and packets still in the transmit ring would leak. **Never to be run on the Xbox without the owner at the console** (it cuts SSH, the only way in) |
+
+Found while reading, for the link work:
+- `phyGetActiveMedium()` (`XenonEthernet_PHY.cpp`) reads the PHY's own
+  advertisement (ANAR, register 4) twice instead of ANAR and the link
+  partner's abilities (ANLP, register 5), so it always reports the best
+  mode the Xbox offers (100 Mbit/s full duplex), whatever the other end
+  can do.
+- `phyUpdateLinkStatus()` reads the PHY status once. The link bit of that
+  register latches low (IEEE 802.3, clause 22): after a drop, the first
+  read says "down" even when the link is back, and a quick drop between two
+  reads is only visible in that first read.
+- The link changes are logged only with the debug flag (`XEDBGLOG`), so
+  `system.log` never shows a cable event; whether the controller's Link
+  interrupt (status BIT16, unmasked) comes at all on a cable event is not
+  known: nothing records it.
+- The MAC's duplex is never set to match the link (the register for it is
+  not known); with a half-duplex partner the two ends would disagree. Not
+  changed (no source for the register).
+
 ## Next step
 
 The sitting for `nw1t` (run sheet above), when the owner is back and the
