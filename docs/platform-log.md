@@ -31,7 +31,7 @@ Next for CP-6:
 2. The `network` thread's answer about the sink.
 3. Stage 1 of `psink` when the lead puts it in a sitting.
 
-**Since 21:49 (lead):** `psink` is replaced by **`psinkr`**, CP-6 on the default `rfsh1` (`platform/cp6-rfsh1`, XenonPlatform 0.0.5d7 `dc24fd67…`, `XPSR.MKE` `57b4152c…`). `smcwat` is replaced by **`smcwr`** (`XSWR.MKE` `02eac81d…`). Both are composed and checked on the PC and the G5, and Tiger's checks passed at 22:08. Next: a sitting when the lead puts them in the queue. The sensor poll merges cleanly into `main`, with the poll off by default. Entry "My test archives composed again on `XRF1.MKE`" below.
+**Since 21:49 (lead):** `psink` is replaced by **`psinkr`**, CP-6 on the default `rfsh1` (`platform/cp6-rfsh1`, XenonPlatform 0.0.5d7 `dc24fd67…`, `XPSR.MKE` `57b4152c…`). `smcwat` is replaced by **`smcwr`** (`XSWR.MKE` `02eac81d…`). Both are composed and checked on the PC and the G5, and Tiger's checks passed at 22:08. Next: a sitting when the lead puts them in the queue. The sensor poll merges cleanly into `main`, with the poll off by default. The lead merged it at 22:01 (`57f49da`). Entry "My test archives composed again on `XRF1.MKE`" below.
 
 After that, the platform track has nothing left in the host lane that is worth doing before the network sink exists. SC-1's second half needs a six-processor profile and the owner.
 
