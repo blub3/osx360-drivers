@@ -317,9 +317,13 @@ set (see "Not in the set" below).
 - **E4** Every instruction of the set: 1,572,864 cases (1,048,576 random,
   262,144 edge, 262,144 mixed), 6,144 blocks of random register numbers.
 - **E5** 0 mismatches in all 50,331,648 cases (32 x 1,572,864).
-- **E5b** Saturation is exercised: for each of the 11 saturating
+- **E5b** Saturation is exercised: for each of the 9 saturating
   instructions, `sat_set` (cases where the real instruction set SAT from 0)
   is above 0. `mtvscr` also changes SAT; its count is reported, not required.
+  (Corrected after the first small run and before the full run: the
+  criterion first said 11; the pages of the set name SAT under "Other
+  registers altered" for 9: the five sums across, `vmhaddshs`,
+  `vmhraddshs`, `vmsumuhs`, `vmsumshs`.)
 - **E6** Two full runs give the same file (SHA-1 equal).
 - **E7** The test can fail. With `-scale 64`:
   `-plant-bit vmsumshs 1000` gives exactly 1 mismatch, on vmsumshs case 1000;
@@ -327,18 +331,108 @@ set (see "Not in the set" below).
   `-swap vmhraddshs vmhaddshs` more than 0, all on vmhraddshs;
   `-swap vmsumuhs vmsumuhm` more than 0, all on vmsumuhs.
 
+### Results, 2026-12-06 09:57 to 09:59
+
+`altivec/tools/g5-emu.sh` (build from clean, two full runs, four self-tests,
+fetch, `tools/emucheck.py`). Machine: the Power Mac G5 of AV-1, Mac OS X
+10.5.8; the `platform` thread was building there at the same time (load 1.0
+to 1.7), so the runs were made with `nice`; no time is part of a criterion.
+The outputs are kept in `emu/results/` (`run1.txt` with its SHA-256).
+
+| Criterion | Result |
+| --- | --- |
+| K1 | pass: `nm -u` empty for both objects (gcc-4.2 and gcc-4.0, `-mkernel -Werror`) |
+| K2 | pass: 1,339 instructions (gcc-4.2) and 1,251 (gcc-4.0), none vector, none floating point |
+| E3 | pass: 32 test lines, every base word equal to the word from `instructions.tsv` |
+| E8 | pass: of 175 list forms, 35 taken with the right name, 140 refused; 12 of 12 reserved-field words refused |
+| E4 | pass: 32 instructions, each 1,572,864 cases (1,048,576 random, 262,144 edge, 262,144 mixed), 6,144 register blocks |
+| E5 | pass: 50,331,648 cases, 0 mismatches |
+| E5b | pass: `sat_set` above 0 for all 9 saturating instructions (45,068 to 713,919) |
+| E6 | pass: two full runs, SHA-1 `d3df880d9062cbbb977e0afd12a00d1f262b6d83` both, on the G5 and here |
+| E7 | pass: `-plant-bit vmsumshs 1000`: 1 mismatch, vmsumshs case 1000, bit 0 of v0; 0 on others |
+| E7 | pass: `-plant-sat vsum4ubs 2000`: 1 mismatch, vsum4ubs case 2000, VSCR real 00000001 emu 00000000; 0 on others |
+| E7 | pass: `-swap vmhraddshs vmhaddshs`: 24,177 mismatches, all on vmhraddshs |
+| E7 | pass: `-swap vmsumuhs vmsumuhm`: 22,311 mismatches, all on vmsumuhs |
+
+All criteria passed. A full run takes about a minute on the G5.
+
+The table the brief asks for (mismatches: the emulator against the real
+instruction, all 32 registers and the VSCR word compared in every case):
+
+| Instruction | Cases | Random | Edge | Mixed | Register blocks | SAT set by the G5 | Mismatches |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| `vmuloub` | 1,572,864 | 1,048,576 | 262,144 | 262,144 | 6,144 | 0 | 0 |
+| `vmulouh` | 1,572,864 | 1,048,576 | 262,144 | 262,144 | 6,144 | 0 | 0 |
+| `vmulosb` | 1,572,864 | 1,048,576 | 262,144 | 262,144 | 6,144 | 0 | 0 |
+| `vmulosh` | 1,572,864 | 1,048,576 | 262,144 | 262,144 | 6,144 | 0 | 0 |
+| `vmuleub` | 1,572,864 | 1,048,576 | 262,144 | 262,144 | 6,144 | 0 | 0 |
+| `vmuleuh` | 1,572,864 | 1,048,576 | 262,144 | 262,144 | 6,144 | 0 | 0 |
+| `vmulesb` | 1,572,864 | 1,048,576 | 262,144 | 262,144 | 6,144 | 0 | 0 |
+| `vmulesh` | 1,572,864 | 1,048,576 | 262,144 | 262,144 | 6,144 | 0 | 0 |
+| `vsum4ubs` | 1,572,864 | 1,048,576 | 262,144 | 262,144 | 6,144 | 45,068 | 0 |
+| `vsum4shs` | 1,572,864 | 1,048,576 | 262,144 | 262,144 | 6,144 | 64,915 | 0 |
+| `vsum2sws` | 1,572,864 | 1,048,576 | 262,144 | 262,144 | 6,144 | 416,524 | 0 |
+| `vsum4sbs` | 1,572,864 | 1,048,576 | 262,144 | 262,144 | 6,144 | 64,890 | 0 |
+| `vsumsws` | 1,572,864 | 1,048,576 | 262,144 | 262,144 | 6,144 | 341,618 | 0 |
+| `vmhaddshs` | 1,572,864 | 1,048,576 | 262,144 | 262,144 | 6,144 | 485,532 | 0 |
+| `vmhraddshs` | 1,572,864 | 1,048,576 | 262,144 | 262,144 | 6,144 | 484,397 | 0 |
+| `vmladduhm` | 1,572,864 | 1,048,576 | 262,144 | 262,144 | 6,144 | 0 | 0 |
+| `vmsumubm` | 1,572,864 | 1,048,576 | 262,144 | 262,144 | 6,144 | 0 | 0 |
+| `vmsummbm` | 1,572,864 | 1,048,576 | 262,144 | 262,144 | 6,144 | 0 | 0 |
+| `vmsumuhm` | 1,572,864 | 1,048,576 | 262,144 | 262,144 | 6,144 | 0 | 0 |
+| `vmsumuhs` | 1,572,864 | 1,048,576 | 262,144 | 262,144 | 6,144 | 713,919 | 0 |
+| `vmsumshm` | 1,572,864 | 1,048,576 | 262,144 | 262,144 | 6,144 | 0 | 0 |
+| `vmsumshs` | 1,572,864 | 1,048,576 | 262,144 | 262,144 | 6,144 | 258,615 | 0 |
+| `mfvscr` | 1,572,864 | 1,048,576 | 262,144 | 262,144 | 6,144 | 0 | 0 |
+| `mtvscr` | 1,572,864 | 1,048,576 | 262,144 | 262,144 | 6,144 | 393,659 | 0 |
+| `vaddcuw` | 1,572,864 | 1,048,576 | 262,144 | 262,144 | 6,144 | 0 | 0 |
+| `vsubcuw` | 1,572,864 | 1,048,576 | 262,144 | 262,144 | 6,144 | 0 | 0 |
+| `vpkpx` | 1,572,864 | 1,048,576 | 262,144 | 262,144 | 6,144 | 0 | 0 |
+| `vupkhpx` | 1,572,864 | 1,048,576 | 262,144 | 262,144 | 6,144 | 0 | 0 |
+| `vupklpx` | 1,572,864 | 1,048,576 | 262,144 | 262,144 | 6,144 | 0 | 0 |
+| `dst` | 1,572,864 | 1,048,576 | 262,144 | 262,144 | 6,144 | 0 | 0 |
+| `dstst` | 1,572,864 | 1,048,576 | 262,144 | 262,144 | 6,144 | 0 | 0 |
+| `dss` | 1,572,864 | 1,048,576 | 262,144 | 262,144 | 6,144 | 0 | 0 |
+| all 32 | 50,331,648 | | | | | | 0 |
+
+"SAT set by the G5" counts the cases with SAT 0 before the run and 1 after
+it; for `mtvscr` that is SAT moved in from vB.
+
+What the self-tests showed: a single flipped result bit and a single flipped
+SAT bit were each reported as exactly one mismatch, on the planted case.
+Emulating `vmhaddshs` for `vmhraddshs` (they differ only by the rounding
+constant 0x4000) gave 24,177 mismatches in 24,576 cases, the first ones off
+by one in the last bit of a half word; emulating `vmsumuhm` for `vmsumuhs`
+(modulo against saturation) gave 22,311. So the inputs reach the rounding
+and the saturation paths.
+
+### What this does not show
+
+- The emulator has run only in a user process on the G5, not in a kernel
+  and not on the console. The kernel side (fetching the word on the illegal
+  instruction trap, the thread's saved vector registers, stepping past the
+  word) is not written; it is AV-5's and needs the `platform` thread
+  (`coordination/notes/platform.md`, entry of 2026-12-06).
+- Whether the console lacks these instructions at all is AV-3's question.
+- Words of the set with a reserved field set are refused (the kernel would
+  then send the signal as today). What the G5 does with such words was not
+  tried.
+- `mtvscr` keeps NJ and SAT only: measured on the G5 (AV-1), not read; the
+  manual's chapter 2 is not in the PDF that was read.
+- **Not in the set:** floating-point instructions. IBM's article says a few
+  are unsupported (study, section 2) and no source names one. If AV-3 finds
+  some, their emulation needs floating point in the kernel or an exact
+  software version, and the NJ mode; that is a task of its own.
+
 ## Next step
 
-This thread stops here, as its task says. AV-2 (switching the vector unit on)
-and AV-3 (the census on the console) need the Xbox and the `platform`
-thread's files and are not this thread's to start.
+AV-4 is done on the host: the emulator matches the G5 on every instruction of
+the set (table above). What comes next needs the console or another thread:
 
-For whoever runs AV-3: build `avtest` as the README says, run it on the
-console as `./avtest -s > file`, read the `pre` lines first, then
-`tools/avcompare.py --table reference/g5.txt file`. The expectation to test
-is in section 6 of `VMX128-SOURCES.md`: "traps" for the 22 integer
-instructions and for a few floating-point instructions that nobody has named,
-"works" or "estimate differs" for the rest.
-
-Open for the owner, not blocking: whether the two Microsoft archives may be
-downloaded (section 7 of the study).
+- AV-3 (the census on the console) says which of the 32 really trap; the
+  emulator then serves those. It needs the Xbox and the desk.
+- AV-5 (the emulator in the kernel, on the illegal instruction trap) needs
+  the `platform` thread's `XenonPlatform` files; what it needs is in
+  `coordination/notes/platform.md`. This thread does not change them.
+- If AV-3 finds floating-point instructions that trap, an emulator for those
+  is a new task.

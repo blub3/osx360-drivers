@@ -23,6 +23,10 @@ Owner of this folder: the `altivec` thread. Log: `LOG.md`.
 | `tools/pdftext.py`, `tools/extract_list.py` | How the list was read from the manual |
 | `VMX128-SOURCES.md` | The source study: what is published about VMX128 against AltiVec, each line marked as read, computed or guess |
 | `tools/vmx128_overlap.py` | For the study: checks the list against the published VMX128 encodings |
+| `emu/av_emu.c`, `emu/av_emu.h` | Task AV-4: the emulator for the instructions the console may lack, plain C for the kernel |
+| `emu/emutest.c`, `emu/harness.s`, `emu/Makefile` | Its test on the G5 against the real instructions, and the kernel checks |
+| `emu/results/` | The outputs of the G5 run of 2026-12-06 (`run1.txt` with its SHA-256) |
+| `tools/g5-emu.sh`, `tools/emucheck.py` | The emulator test in one command, and the check against the criteria of the log |
 
 ## The instruction list
 
