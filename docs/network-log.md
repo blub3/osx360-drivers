@@ -277,6 +277,72 @@ During the sitting block, with the claim: if `nw1-test.sh` falls back to
 SSH, one `nc -v` transfer of 1 MiB with the Xbox's side watched
 (`netstat -an`) tells the cause, before the baseline at the end.
 
+## 2026-12-06: NW-3 prepared (multicast for Bonjour, promiscuous mode)
+
+Branch `network/nw3-filters`, from `network/nw1-rx-hardening` `e12a166`
+(asked for by the lead at 12:41, brief `docs/threads/network.md`).
+Sources read on this morning's terms (public source, nothing saved):
+Apple's IONetworkingFamily-46 (kext version 1.5.0, as in Tiger 10.4.11:
+`IOEthernetController.cpp`, `IOEthernetInterface.cpp`,
+`IONetworkController.cpp`) and Linux's `drivers/net/ethernet/sis/sis190.c`
+and `include/linux/crc32.h`.
+
+### What the driver does today
+
+- XenonEthernet overrides none of the filter methods. Tiger's
+  `IOEthernetController::getPacketFilters()` claims unicast, broadcast,
+  multicast and promiscuous (0x113, checked in the 1.5.0 binary on the
+  G5), but its `setMulticastMode()`, `setMulticastList()` and
+  `setPromiscuousMode()` return `kIOReturnUnsupported` (0xE00002C7).
+- So every multicast join fails: `SIOCADDMULTI` goes to
+  `enableFilter(kIOPacketFilterMulticast)`, which calls
+  `setMulticastMode(true)`; on the error the ioctl fails and
+  `setMulticastList()` is never called. A promiscuous request (BPF) fails
+  the same way.
+- The hardware: `initHardware()` writes RxMacControl (0x60) = 0x0E38
+  (own address, multicast, broadcast, and bits 3 to 5), and `softReset()`
+  clears the 64-bit hash table at 0x68/0x6C. With the table at 0 no
+  multicast frame passes: mDNS (224.0.0.251) cannot reach mDNSResponder.
+- The registers are SiS 190's, offset for offset (TxControl 0x00 to
+  RxMPSControl 0x78, the accept bits 0x0100 to 0x0800 of RxMacControl).
+  sis190 sets the hash bit `ether_crc(addr) & 0x3F` and, in promiscuous
+  mode, AcceptAllPhys and all 64 bits.
+- After every enable, Tiger's `IOEthernetInterface::enableController()`
+  sets its active filters to 0 and applies the required ones again
+  (`setMulticastMode(true)`, then the whole list), so the driver only has
+  to forget its state at enable.
+
+### The changes (one commit each)
+
+| Commit | Key (off by default) | What |
+| --- | --- | --- |
+| `b08cf02` | `XenonEthernetMulticast` | `setMulticastMode()`/`setMulticastList()`: the family's list into the hash table; state reset at enable; published as `XenonEthMulticastAddresses` and `XenonEthMulticastHash`; one log line per change |
+| `aea379a` | `XenonEthernetPromiscuous` | `setPromiscuousMode()`: AcceptAllPhys (0x0100) and all hash bits; off restores the state before; published as `XenonEthPromiscuous` |
+| `2283c2c` | | `XenonEthernet/tools/nw3-test.sh` and `nw3-check.py` |
+
+Without the keys the family's calls go to `IOEthernetController` as
+before. All three methods run in the family's gated command, never beside
+the interrupt handler.
+
+### Build and checks
+
+- The hash bit equals Linux's `bitrev32(crc32_le(~0, addr, 6)) & 0x3F` for
+  207 addresses (C code compiled on the PC against Python's CRC):
+  `01:00:5e:00:00:fb` (mDNS) is bit 33, `01:00:5e:00:00:01` bit 27,
+  `33:33:00:00:00:01` bit 58.
+- G5, clean build (`aea379a`): 0 warnings, 77,960 bytes, md5
+  `5ec9fed3e8d0165db90cc3138df88b4e`. Imports: one new against the booting
+  driver (`kOSBooleanTrue`), none outside `XGDV.MKE`'s union; three dropped
+  (the base class's three filter methods, now overridden).
+- Test kext `~/osx360-build/network/nw3/t/XenonEthernet.kext`: version
+  `0.0.6d5`, both keys `true`, plist md5 `c62cfc35ee3bfef22f60d399f5636244`.
+- Test archive `XN3T.MKE` (358,976 bytes, md5
+  `ab92a1db8649f194bf806507c09be5f3`) by `repack_kext.py` from `XGDV.MKE`
+  (`cdddf867…`): every other kext byte-identical. Profile firmware
+  `NW3T.ELF` (md5 `6a831e0229586801ddab2e8a41a7fcfc`) from `GDVFIX.ELF`
+  with `xbox360-profile-elf.py`: 3 bytes differ. Both in this host's
+  scratch folder; Tiger's `mkextunpack` and no-load checks still to do.
+
 ## Next step
 
 The sitting for `nw1t` (run sheet above), when the owner is back and the
