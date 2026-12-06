@@ -888,11 +888,26 @@ bool XenosGPU::quiesce(void) {
   return marker && !(status & 0x80000000);
 }
 
+//
+// XenosGPUXeGInitFirst (the lead's remark of 2026-12-06 18:55; plan log, entry of 20:05): the order of every start that
+// passed. On a start through Aurora the GPU has run Xe_pGInit's sequence (ME_INIT word 0x00010800) before
+// XenosGPU loads; XenosGPU then halts the command processor, resets it, loads the microcode and sends its own
+// ME_INIT (word 0x80000180). Ten dumps of 2026-12-04/05 read 0x3408 = 0x00010800 at load and 0x00000180 after
+// 100 presents: the shader layout every passing session ran in is ours, set after libxenon's. With this key the
+// start runs twice through the same code: first pass libxenon's stream in place of our ME_INIT, then the drain,
+// then a bounded wait for an idle 3D pipe (its 24 point draws; a busy pipe would otherwise trigger the 3D-block
+// reset of the second pass); second pass from the halt on, as without any key, with our ME_INIT. Takes
+// precedence over XenosGPUXeGInit. Off unless the key is set.
+//
+static const UInt32 kXeGInitIdlePolls = 5000;   // 10 us each: 50 ms
+
 const char *XenosGPU::startCommandProcessor(void) {
-  const bool parts = _xeGInit || _xeInit1 || _libxenonInit;
+  const bool parts = _xeGInit || _xeGInitFirst || _xeInit1 || _libxenonInit;
   if (parts) {
     dumpPartRegisters("before the libxenon parts");
   }
+  bool streamPass = _xeGInitFirst;
+restart:   // reached a second time only after the stream pass (XenosGPUXeGInitFirst)
   haltCommandProcessor();
   if (!resetGraphicsBlocks("at start")) {
     return "3d-reset";
@@ -945,7 +960,30 @@ const char *XenosGPU::startCommandProcessor(void) {
     libxenonMasterInit();
   }
 
-  if (_xeGInit) {
+  if (streamPass) {
+    streamPass = false;
+    if (!libxenonGInit()) {
+      return "xe-ginit";
+    }
+    submit();
+    if (!waitForRingDrain()) {
+      return "xe-ginit-drain";
+    }
+    UInt32 polls = 0, status = readReg(kXenosRegRbbmStatus);
+    while ((status & 0x80000000) && polls < kXeGInitIdlePolls) {
+      IODelay(10);
+      status = readReg(kXenosRegRbbmStatus);
+      polls++;
+    }
+    IOLog("XenosGPU: libxenon Xe_pGInit drained, RBBM_STATUS 0x%08lx after %lu polls; XenosGPU's own start "
+          "follows (XenosGPUXeGInitFirst)\n", (unsigned long)status, (unsigned long)polls);
+    dumpPartRegisters("after the libxenon stream");
+    if (status & 0x80000000) {
+      return "xe-ginit-idle";
+    }
+    goto restart;
+  }
+  if (_xeGInit && !_xeGInitFirst) {
     if (!libxenonGInit()) {
       return "xe-ginit";
     }

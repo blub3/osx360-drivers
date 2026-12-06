@@ -136,6 +136,7 @@ private:
   bool                      _forceReset;
   bool                      _xeGInit;      // XenosGPUXeGInit: libxenon Xe_pGInit in place of our ME_INIT
   bool                      _xeInit1;      // XenosGPUXeInit1: libxenon Xe_pInit1 after a 3D-block reset
+  bool                      _xeGInitFirst; // XenosGPUXeGInitFirst: libxenon Xe_pGInit, then our own whole CP start
   IOBufferMemoryDescriptor  *_texCoordsDesc;
   IOPhysicalAddress         _texCoordsPhys;
   IOBufferMemoryDescriptor  *_quadDesc;
