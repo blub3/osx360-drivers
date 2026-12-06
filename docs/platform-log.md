@@ -360,7 +360,15 @@ The sitting: the boot safety protocol (new entry `smcsen="uda0:/SMCSEN.ELF"`, `k
 
 ### Next step
 
-SC-1 and SC-2 passed on the hardware: the first temperatures read under Mac OS X on this console. Next: `xbox-health.sh` prints the temperatures (proposed to the lead; the file is on `gpu/xenos-driver`), then SC-1's second half under six threads and the GPU on a profile that allows six processors (never `gdvfix`/`gpudev`). A merge of `platform/sc1-sensors` into `main` is the lead's and the owner's decision. Open: the scale of the fraction byte, and the clock that loses about 8 s per hour (SC-4). After a pass: `xbox-health.sh` prints the temperatures (proposed to the lead; the file is on `gpu/xenos-driver`, not on `main`), then SC-1's second half under six threads and the GPU on a profile that allows six processors (never `gdvfix`/`gpudev`). For SC-3: log the unsolicited `83 70` (thermal shutdown triggered). Open: the scale of the fraction byte (no source gives it), and XeLL's files other than `main.c` (not read).
+SC-1 and SC-2 passed on the hardware: the first temperatures read under Mac OS X on this console. Next: `xbox-health.sh` prints the temperatures (proposed to the lead; the file is on `gpu/xenos-driver`), then SC-1's second half under six threads and the GPU on a profile that allows six processors (never `gdvfix`/`gpudev`). A merge of `platform/sc1-sensors` into `main` is the lead's and the owner's decision. Open: the scale of the fraction byte.
+
+**SC-4, the clock (the lead's finding of 12:21; a hypothesis, read only on the host).**
+- **The finding.** The Xbox's clock was 19 s behind the PC's after 2 h 23 min of running (8,583 s), a rate of 0.22%.
+- **The rate the firmware tells Tiger.** OpenBIOS gives exactly 50,000,000 Hz as `timebase-frequency` (`XBOX360_TIMEBASE_FREQ`, `arch/ppc/xbox360/xbox360.h:26`, used in `init.c:572-583`). Tiger counts time from the timebase at that rate, so a real rate below 50 MHz makes the clock run slow. A core clock of 3.192 GHz (timebase = core / 64 = 49.875 MHz) would lose 0.25%, which is 21.5 s over the same time: near the 19 s seen, but not equal.
+- **Measurement before any change.** A look, no claim needed:
+  1. Read the Xbox's `date` and the PC's clock together, twice, 30 minutes apart. That gives the rate to about 0.06%.
+  2. Better: read the timebase itself twice against the PC's clock, with a small tool that prints `mftb`.
+- **A change if it is the rate.** The value belongs to the firmware thread, in `XBOX360_TIMEBASE_FREQ`, and must be the measured rate. After a pass: `xbox-health.sh` prints the temperatures (proposed to the lead; the file is on `gpu/xenos-driver`, not on `main`), then SC-1's second half under six threads and the GPU on a profile that allows six processors (never `gdvfix`/`gpudev`). For SC-3: log the unsolicited `83 70` (thermal shutdown triggered). Open: the scale of the fraction byte (no source gives it), and XeLL's files other than `main.c` (not read).
 
 ## 2026-11-25: SMP two-hour uptime test with six CPUs
 
