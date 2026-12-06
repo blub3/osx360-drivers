@@ -448,3 +448,129 @@ from XenonAudio, whose timer stops with the engine.
 with the owner, `audio-au1.sh timer` (external interrupts at rest), release,
 note with the numbers beside 13:28 and 13:39. tw1 (queue entry 23) stays on
 hold.
+
+## 2026-12-06 16:43: the skips beside the screen copy's deaf windows
+
+The lead's finding of 16:40 (`session-baseline/2026-12-06-threads-sitting/FINDING-framebuffer-refresh.md`):
+the platform's screen copy (`XenonPE::refreshFramebuffer`, the `gpu`
+thread's file) converts the whole screen with interrupts off, then rests
+500 ms. A ping every 20 ms showed the Xbox deaf for about 290 ms in every
+0.8 s on the 720p boot of 16:37:32; at 1080p the copy is about 0.7 s of
+every 1.2 s.
+
+### Measured (claim 16:43 to 16:46, nobody listened)
+
+State: the `gdvfix` profile (`XGDV.MKE`, XenonAudio 0.0.5, the old driver),
+boot of 16:37:32, which came up at **1280x720** (XenonFramebufferTest:
+"probe rejected (mode=mismatch, base=ok)"); XenosGPU not loaded; driver cache
+used (`vm_page_bootstrap: 64697 free pages`); one processor; volume 99; load
+0.33 to 0.43, screen saver off. `kernel_task` 41.6% in one 3 s `top` sample
+(the lead: 26.6% at 16:39). Branch `audio/au1-silence-start` at `456730c`,
+`audio-au1.sh` at `1a19766`. A measurement, not a test with criteria.
+
+| | 1920x1080 (boot 13:15:57, 13:27 to 13:30) | 1280x720 (boot 16:37:32, 16:43 to 16:46) |
+| --- | --- | --- |
+| Decrementer ticks/s of CPU 0, idle | 117.9 (1,212 in 10.28 s) | 178.3 (1,831 in 10.27 s) |
+| The same, a long sentence playing | 2,044.9 (20,940 in 10.24 s) | 3,135.0 (32,604 in 10.40 s) |
+| Added by the driver's 200 µs timer | +1,927/s (39% of 5,000) | **+2,957/s** (59% of 5,000) |
+| External interrupts/s of CPU 0, idle / playing | not counted | 44 / 77 |
+| Clip errors, timer step (the long sentence 3 times) | 6 | **0** |
+| `runs` 5, clip errors per run | C0: 2, 2, 1, 1, 2 (8) | C0-720p: 0, 0, 0, 0, 0 (**0**) |
+| `say`'s time per run, mean | 10.1, 7.7, 6.6, 6.6, 7.8 s (7.76 s) | 7.8, 5.6, 7.0, 5.6, 6.8 s (6.56 s) |
+
+### What the numbers say
+
+- **The tick rate follows the deaf window.** The share of time with
+  interrupts on is 1 − 0.7/1.2 = 0.42 at 1080p (from the copy's length,
+  derived from `kernel_task`'s 59%) and 1 − 0.29/0.8 = 0.64 at 720p (from
+  the ping, measured independently). The timer's added ticks divided by that
+  share: 4,625/s and 4,638/s; the idle ticks: 283/s and 280/s. Both pairs
+  agree within 1% [computed]. So the timer runs at one rate (about 4,630/s,
+  93% of its nominal 5,000) whenever interrupts are on, and loses exactly
+  the copy's windows. Backwards, the 1080p ticks give a copy of 0.70 s.
+- **No interrupt storm.** 44 external interrupts per second at rest, 77
+  while playing (720p). `kernel_task`'s share is the copy.
+- **The clip errors follow the window by a threshold, not in proportion.**
+  The family logs the error when a client's next write lands more than one
+  buffer (341.3 ms) past its last clipped position. During a window nothing
+  runs on the one processor, the HAL's thread included, so its next write
+  comes a whole window later: 700 ms > 341 ms at 1080p (14 errors in 6
+  `say` plays), 290 ms < 341 ms at 720p (none in 6). [inference from the
+  family's code and the two counts]
+- **0 clip errors does not mean whole sound.** The hardware has at most
+  53 ms of runway (T3), and the HAL writes only 64 frames (the sample
+  offset, C1) plus one IO buffer ahead of the hardware. A window of 290 ms
+  stops the writer and runs the hardware dry after 53 ms: about 240 ms of
+  silence in every 0.8 s while sound plays, at 720p too. Not heard (nobody
+  listened); the owner's "only soundbites" from iTunes (12:39, 1080p) fits it.
+
+### T1 to T5 and the hypothesis, against this
+
+| | Before | Now |
+| --- | --- | --- |
+| T1 | Loop count only by the driver's stamps | Unchanged (read) |
+| T2 | A tick gap over 10.67 ms across descriptor 0 loses a wrap | Its condition is met in every copy cycle (gaps of 290 to 700 ms). Whether wraps were lost is not counted on `gdvfix` |
+| T3 | The runway is 53 ms; a gap of 43 ms or more runs the hardware dry | **Confirmed in its condition**: every cycle's gap is 5 to 13 times the runway |
+| T4 | Interrupt mode's 330 ms runway is robust | **Refined**: 330 ms of runway keeps the hardware's position on time through a 290 ms window, but no sound is in it: the writer is stopped as well and only 64 frames plus one IO buffer ahead are written. It would play zeros or a loop-old sound instead of stopping. The same holds for wrap mode 1 (also one descriptor short of the whole ring) |
+| T5 | The timer's rate on one processor not measured | **Measured**: about 4,630/s while interrupts are on, 39% and 59% of 5,000 overall at 1080p and 720p |
+| Hypothesis | "Gaps of 10 ms or more on one processor; does not explain why" | The gaps are the copy's windows, 30 to 65 times longer than 10.67 ms; the "why" is the finding |
+
+The leads of 12:47 are not needed for the skips: the copy explains them
+(`IODelay(10000)` taking 65.7 ms at `initHardware` may be the end of a window
+that fell into the spin, not shown; the time base's 0.25% is not explained by the copy, the
+finding says so).
+
+### What of the candidates still matters once the copy no longer blocks
+
+1. **AU-3's gain** (and the mute fix `b797d23`): first. Without it the speech
+   comes out at about −64 dBFS and nothing is heard at a normal television
+   setting (13:46).
+2. **AU-1** (keep running, idle signal; they assume a sink that mutes on
+   silence): the lost start of 0.5 to 1 s after silence (round E, 11-25) has
+   the length of a 1080p window, and the copy is the base driver's code. It
+   is retested on the old driver after the copy's fix, at the owner's gain,
+   before either AU-1 candidate is used: if the starts are heard, AU-1 closes
+   without a candidate.
+3. **The timer study (`XAU4.MKE`)**: its counters become the audio side's
+   check of the fix. Expected after it: about +4,600 ticks/s while playing,
+   longest gap under 10,670 µs, no lost wrap, no clip error. Wrap mode 1 is
+   then only a robustness candidate for gaps between 10.67 and 330 ms, worth
+   a test only if such gaps remain.
+4. **Interrupt mode (AU-2)**: not needed for this; stays off.
+
+### The next listening: AU-3's gain on, starting low
+
+- **Archive:** `XAU4.MKE` with `TW1.ELF`, the profile `tw1` the lead has
+  prepared and checked. It holds AU-3's gain and the mute fix (G11 needs it;
+  `XAU2.MKE` does not have it), all keys absent or 0, so it boots as today's
+  driver; the timer key stays 0 for the listening.
+- **Switch at run time:** `sudo ~/osx360-audio/xenon-audio-set-tw1 gain T`
+  (key `XenonAudioGainTop`), the steps of G0 to G9 with this tool instead of
+  `xenon-audio-set-au3`. The driver refuses a first value below 50 and any
+  step of more than 10 dB (G1 shows it): 50 (today, bit for bit), 40, 30, 20,
+  10, 0, one short sentence each; the owner says "stop".
+- **The television first, replacing G's "lowest setting at which today's
+  sound was still heard"** (today's sound was not heard at all): the owner's
+  normal setting for television programmes, set before G2 and left alone; not
+  turned up to find today's sound. At that setting, expected: T 50 and 40
+  nothing or barely; T 30 faint (speech about −44 dBFS RMS); T 20 quiet; T 10
+  about the level of broadcast speech (about −24 dBFS); T 0 about 10 dB
+  louder than broadcast speech (−14 dBFS RMS, peaks −1.4 dBFS). The danger is
+  only a television turned up for today's level: T 0 is then 50 dB above it.
+- **While the copy blocks,** every sentence comes in pieces (about 0.3 s
+  missing in every 0.8 s at 720p, 0.7 s in every 1.2 s at 1080p): the owner
+  can judge the loudness, and I2's "no crackle or distortion" only between
+  the gaps. G8 (AU-1's baseline at the corrected scale) waits for the fix.
+- **tw1's hold:** I see it partly differently. The `tw1` start can carry the
+  AU-3 steps (G0 to G7, G9 to G12) as soon as the owner wants to hear
+  something, because with the keys off it is today's driver. The timer study
+  (W1 to W4) and G8 wait for the copy's fix: while the copy blocks, H1 holds
+  by default (gaps of 290,000 to 700,000 µs) and tells nothing new.
+
+### Next step
+
+Nothing on the Xbox until the copy's fix or the owner's wish to hear the
+gain. Then, on the lead's word: (a) after the fix, `audio-au1.sh timer` and
+`runs C0 5` on the fixed profile with the expectations of point 3 above
+(+4,000 ticks/s or more, no clip error); (b) the AU-3 listening on `tw1` as
+above; (c) AU-1's baseline at the owner's gain after the fix.
