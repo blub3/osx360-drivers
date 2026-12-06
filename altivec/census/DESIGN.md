@@ -97,12 +97,12 @@ must expect a panic.
    and step 2 refuses if the hook is not 0.
 6. A different kernel: step 2 refuses if the words at 0xa7d18 differ.
 
-## 5. Not done yet
+## 5. State
 
-- The kext (`altivec/census/`: Info.plist on `IOResources` like
-  `XenonSMPProbe`, the assembler harness, the C core, the words built from
-  `instructions.tsv`).
-- The G5 twin, the decoder, the G5 build from clean.
-- Tiger's no-load link check. It runs only on the Xbox, and this thread's
-  brief forbids the Xbox; asked the lead at 10:45.
-- Pass criteria with numbers, and the queue entry.
+- Design: `b430082` (10:45).
+- The kext, the G5 twin, the decoder and the G5 build from clean:
+  `1a5c2f9` (11:58). Results and pass criteria: `LOG.md`, section
+  "AV-3 prepared".
+- Tiger's no-load link check on the Xbox: allowed by the lead at 11:33
+  (`coordination/notes/altivec.md`), not run yet (`LOG.md`).
+- The census itself: only in a sitting with the owner at the console.

@@ -27,6 +27,10 @@ Owner of this folder: the `altivec` thread. Log: `LOG.md`.
 | `emu/emutest.c`, `emu/harness.s`, `emu/Makefile` | Its test on the G5 against the real instructions, and the kernel checks |
 | `emu/results/` | The outputs of the G5 run of 2026-12-06 (`run1.txt` with its SHA-256) |
 | `tools/g5-emu.sh`, `tools/emucheck.py` | The emulator test in one command, and the check against the criteria of the log |
+| `census/DESIGN.md` | Task AV-3 prepared: how a kext can ask the console which instructions exist without taking the kernel down, and every way it still could |
+| `census/` (kext `AVCensus`, `twin.c`, `words.awk`, `harness.s`, `census_core.c`) | The census kext, loaded by hand only in a sitting, and its twin for the G5 |
+| `census/results/` | The G5 build checks and the twin's output, the reference for the census (with its MD5) |
+| `tools/g5-census.sh`, `tools/census-decode.py` | The census build on the G5 in one command, and the decoder and comparison of the kext's `ioreg` output |
 
 ## The instruction list
 

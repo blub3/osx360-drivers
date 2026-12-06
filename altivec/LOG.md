@@ -449,19 +449,105 @@ short:
   `dssall` in several places. If one of them traps on the Xenon, the kernel
   fails before any emulator could act. Whether one does is not known.
 
+## 2026-12-06: AV-3 prepared, the census kext (branch `altivec/census`)
+
+Task 3 of the brief (lead, 10:20; go on again at 11:49 after the usage-limit
+stop). The design, with every source and every way the test could take the
+kernel down: `census/DESIGN.md` (`b430082`). In short: a kext loaded by hand
+sets the kernel's trap hook `perfTrapHook` only around each probed word, with
+interrupts off. `trap()` calls the hook before anything else, and with
+`featAltivec` off a "vector unavailable" trap also arrives there as a program
+trap. The hook takes only a trap at the probed word's address, steps over it
+and records it.
+
+### What is written (`1a5c2f9`)
+
+| File | What |
+| --- | --- |
+| `census/words.awk` | the 175 forms of `instructions.tsv` as words, register fields chosen so that rA/rB are never r1 or r3; order: `mfvscr`, `mtvscr`, `vpkpx`, `dssall`, then `lvx`, `stvx`, `vxor`, then the rest |
+| `census/harness.s` | runs one word: saves every register to a fixed address and puts it back from there; kernel: sets MSR[VEC], reads it back, skips the word if VEC did not stick, sets VEC again after the word; phase A runs no vector instruction but the word |
+| `census/census_core.c`, `census.h` | phase A (does the word trap?) for all 175; phase B (results on four input sets, NJ=1) only if `lvx`, `stvx`, `mtvscr`, `mfvscr` ran |
+| `census/AVCensus.cpp`, `Info.plist` | the kext: checks the hook's address (`AVCensusHook` 0x3639cc) and the code in `trap()` that loads it (`AVCensusTrapCode` 0xa7d18, words `0x3C400036 0x818239CC`), refuses if the hook is in use; results as the properties `CensusA`, `CensusB`, `CensusState`, a summary in the system log |
+| `census/twin.c` | the same core and harness as a user program: the G5 reference |
+| `tools/g5-census.sh` | the G5 build from clean, two twin runs, the checks |
+| `tools/census-decode.py` | decodes the kext's `ioreg` output or the twin's; `compare` gives the table: works, traps, differs |
+
+### Host results, 2026-12-06 11:56 to 11:58 (G5, load 0.98)
+
+| Check | Result |
+| --- | --- |
+| Tiger's kernel on the G5 | MD5 `def99c6ef0231ea3c2a627dd26201371` (the Xbox's); `_perfTrapHook` 0x003639cc; its load found in `_trap` at 0x000a7d18 |
+| Build from clean | kext and twin built, 0 errors (`census/results/g5-build.txt`) |
+| K1 imports | 355 (`census/results/kext-imports.txt`) |
+| K2 | no vector or floating-point instruction in the C and C++ parts |
+| K3 | 2 imports not defined in Tiger's kernel: the reserved vtable slots `IORegistryEntry` 5 and `IOService` 3. The project's other kexts import the same two (the G5's `smp-imports.txt`, `ref-imports.txt`, `rt-imports.txt`). Tiger's link check decides |
+| Twin on the G5 | phase A: 175 ran, 0 trapped; phase B: 700 records. Two runs identical, MD5 `de89a10a990cea267a311b71df494dfd` (`census/results/g5-twin.txt`) |
+| Sanity | `mfvscr` gives VSCR = NJ as set; `vsldoi` (SH 5) on bytes 0x10.. and 0x20.. gives 0x15..0x24; `vctsxs` sets SAT on set 3 |
+| The comparison can fail | twin against itself: works 175. A planted bit (vD of `vctsxs`, set 2): differs 1, exactly that word and set. A planted trap (`vpkpx`): traps 1 |
+
+### Tiger's no-load link check
+
+Allowed by the lead (`coordination/notes/altivec.md`, 11:33): only
+`kextload -n -t -z` and `kextload -n -z -s` on a copy in `~/osx360-altivec/`,
+never without `-n`, not while a claim says `quiet=yes`. Not run yet: at 11:57
+the desk was free, but the Xbox had just booted into `smcsen` for the
+`platform` thread's 10-minute idle temperature test, and a link check loads
+the processor.
+
+### Pass criteria for the sitting (written before any run on the Xbox)
+
+Before the load:
+- **P1** Base state: `gdvfix`, a fresh boot, one processor, nothing loaded
+  by hand (`desk.sh state`). The `altivec` thread holds the desk.
+- **P2** `sysctl hw.optional.altivec` = 0.
+- **P3** The copy on the Xbox is the one built: MD5 of
+  `Contents/MacOS/AVCensus` and of `Contents/Info.plist` equal to the
+  G5 build's.
+- **P4** Tiger's link check passed (`kextload -n -t -z`: valid;
+  `kextload -n -z -s`: exit 0).
+- **P5** The state is written to the desk log and the system log
+  (`logger`) before the load: a panic leaves nothing behind.
+- **P6** The owner is at the console; announce, wait 5 seconds.
+
+The run: `sudo kextload` of the copy (once), `ioreg -l -w0 -r -c AVCensus`
+into a file, `sudo kextunload`, then `tools/host/xbox-health.sh`.
+
+Pass, for the test itself (whatever the census finds):
+- **C1** No panic. `kextload` returns 0 within 60 s; SSH answers within
+  10 s after it.
+- **C2** `CensusState` is `done` or `done, phase B not possible` (not
+  `not run: …`). `CensusA` is 4,200 bytes (175 × 24), `CensusB` 67,200
+  (700 × 96).
+- **C3** All 175 A records carry the word of `words.txt`, and each outcome is
+  `ran`, `TRAP` or `vecoff`.
+- **C4** The system log has the summary line, and one `trap` line per A
+  record that trapped (the counts are equal).
+- **C5** `kextunload` returns 0; `AVCensus` is gone from `kextstat`.
+- **C6** `xbox-health.sh` passes: SSH, WindowServer, Finder, Dock, the
+  Ethernet transfer, audio.
+
+The census's result is the `compare` table against `g5-twin.txt`. For AV-2
+it means (`census/DESIGN.md`, section 3):
+- None of `mfvscr`, `mtvscr`, `vpkpx`, `dssall` traps, and their phase B
+  records match the G5: `featAltivec` can be tried in a sitting of its own.
+- One of them traps or differs: the kernel cannot set `featAltivec` as it
+  is; that goes to the `platform` thread.
+- `vecoff` for all: MSR[VEC] cannot be set, so there is no AltiVec in
+  supervisor mode; the track stops.
+
+If it panics: the owner power-cycles; nothing loads the kext at boot (it is
+only in `~/osx360-altivec/`). Record what was seen; no second try in the same
+sitting.
+
 ## Next step
 
-AV-4 is done on the host: the emulator matches the G5 on every instruction of
-the set (table above). What comes next needs the console or another thread:
-
-- AV-3 (the census on the console) says which of the 32 really trap; the
-  emulator then serves those. It needs the Xbox and the desk. Four of them
-  (`mfvscr`, `mtvscr`, `vpkpx`, `dssall`) the kernel runs itself once AltiVec
-  is switched on, so their answer is needed before AV-2 switches it on
-  (section above); how to get it without a panic is for the `platform`
-  thread and the lead.
-- AV-5 (the emulator in the kernel, on the illegal instruction trap) needs
-  the `platform` thread's `XenonPlatform` files; what it needs is in
-  `coordination/notes/platform.md`. This thread does not change them.
-- If AV-3 finds floating-point instructions that trap, an emulator for those
-  is a new task.
+- **The link check on the Xbox** (`kextload -n` only), when no claim says
+  `quiet=yes` and the `platform` thread's idle test is over. Then the queue
+  entry for the sitting is ready (note to the lead).
+- **The sitting** (owner at the console): P1 to P6, the load, C1 to C6, then
+  `tools/census-decode.py compare` and the table in this log.
+- After it: AV-2 depends on the four supervisor instructions; AV-5 (the
+  emulator in the kernel) needs the `platform` thread's files
+  (`coordination/notes/platform.md`). This thread does not change them.
+- If the census finds floating-point instructions that trap, an emulator for
+  those is a new task.
