@@ -489,10 +489,29 @@ and records it.
 
 Allowed by the lead (`coordination/notes/altivec.md`, 11:33): only
 `kextload -n -t -z` and `kextload -n -z -s` on a copy in `~/osx360-altivec/`,
-never without `-n`, not while a claim says `quiet=yes`. Not run yet: at 11:57
-the desk was free, but the Xbox had just booted into `smcsen` for the
-`platform` thread's 10-minute idle temperature test, and a link check loads
-the processor.
+never without `-n`, not while a claim says `quiet=yes`. Not at 11:57 (the
+Xbox had just booted `smcsen` for the `platform` thread's idle test; from
+11:57 its claim said `quiet=yes`), nor during the lead's shutdown chain
+(12:16 to 12:21).
+
+Run 2026-12-06 12:21 to 12:22:56, on the `au1` boot of 12:19:02 (cache boot,
+one processor, nothing loaded by hand), in `~/osx360-altivec/census`; output
+`census/results/xbox-link-check.txt`:
+
+| Check | Result |
+| --- | --- |
+| The copy | `/mach_kernel` MD5 `def99c6ef0231ea3c2a627dd26201371` (the one the addresses came from); `AVCensus` `e9a59185deb9cac47ed578f440f6f20d` and `Info.plist` `a1ae226ca90c4e8255aaecfb337b0424`, both equal to the G5 build |
+| `kextload -n -t -z` | exit 0, "appears to be valid" |
+| `kextload -n -z -s sym -a fish.goldfish64.osx360.AVCensus@0x1e4bd000` | exit 0, symbol files written (`fish.goldfish64.osx360.AVCensus.sym` 89,988 bytes, `com.apple.kernel.6.0.sym` 184,532), so every import resolved, the two reserved vtable slots included. The form with `-a` is the one the `platform` thread used (`docs/platform-log.md:92`); without `-a` kextload asks for load addresses and links nothing (exit 1, first try at 12:21) |
+| `kextstat` afterwards | no `AVCensus` (0 lines) |
+
+**A rule broken:** the second check ran at about 12:22:53 to 12:22:56, inside
+the `audio` thread's claim of 12:22 with `quiet=yes` (the owner's listening
+test). My command printed the desk status but did not stop on it. About 3
+seconds of processor time, nothing loaded. Written into the desk log (12:23),
+`coordination/notes/audio.md` and the lead's notes. From now on a check of the
+desk and the run on the Xbox go in one command that stops when a claim says
+`quiet=yes`.
 
 ### Pass criteria for the sitting (written before any run on the Xbox)
 
@@ -541,11 +560,12 @@ sitting.
 
 ## Next step
 
-- **The link check on the Xbox** (`kextload -n` only), when no claim says
-  `quiet=yes` and the `platform` thread's idle test is over. Then the queue
-  entry for the sitting is ready (note to the lead).
-- **The sitting** (owner at the console): P1 to P6, the load, C1 to C6, then
-  `tools/census-decode.py compare` and the table in this log.
+- **The sitting** (owner at the console): P1 to P6 (P4, the link check,
+  passed at 12:22), the load, C1 to C6, then `tools/census-decode.py compare`
+  and the table in this log. The queue entry is with the lead
+  (`coordination/notes/lead.md`, 11:59 and 12:25). The copy on the Xbox is
+  `~/osx360-altivec/census/AVCensus.kext`. Nothing else for this thread on
+  the host until the census has run.
 - After it: AV-2 depends on the four supervisor instructions; AV-5 (the
   emulator in the kernel) needs the `platform` thread's files
   (`coordination/notes/platform.md`). This thread does not change them.
