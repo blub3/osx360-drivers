@@ -610,6 +610,76 @@ as before.
   `dssall`), and nothing for any other form. This shows the traps really
   happened and the write-back is what makes T2 and T3 right.
 
+### Run 1 (12:31, commit 1da2030): failed; sigreturn ignores the vector state
+
+G5 load 0.99 before, 1.62 after. T0 passed (B1 to B4). T1 passed: the plain
+run is byte-identical to `reference/g5.txt`. Every forced word trapped and
+was emulated (35 forms, 0 refused, every context held all 32 registers), and
+stepping over the word worked. But the 29 forms that write a register came out
+with vD unchanged (`d0d1…df`, its value before): their lines were the same as
+in the control without write-back. The 6 stream forms passed. T3 also counted
+4304 traps against 4313 summed in T2 (open; see run 2).
+
+A probe (not kept; 12:33 to 12:34, `~/osx360-build/altivec/sigvec/`) found
+why. A SIGILL handler on the G5 sets v3 in four ways; v3 after the return:
+
+| The handler changes | VRSAVE 0x10000000 | VRSAVE 0xFFFFFFFF |
+| --- | --- | --- |
+| SRR0 only | unchanged | unchanged |
+| `uc_mcontext->vs.save_vr[3]` and SRR0 | unchanged | unchanged |
+| also the second copy at `uc_mcontext` + 0x408 (its `vs` at + 0x660) and its SRR0 | unchanged | unchanged |
+| the live v3 (`lvx` in the handler) and SRR0 | **the new value** | **the new value** |
+
+In every case `uc_mcsize` was 1032 (0x408: the 32-bit context with the
+vector state), `save_vrvalid` equalled VRSAVE, and the two copies were equal
+when the handler was entered. Read in Leopard's `libSystem` with `otool`
+(`__finish_sigtramp`): for the styles 50 and 55 it compares the 32-bit
+context with the copy at + 0x408 (state, then 0x108 bytes of floating point,
+then for 55 the 0x240 bytes of vector state) and calls `sigreturn` with
+style 35 if they differ, else with the copy and style 45 (40 or 30 without
+vectors). Which of these the kernel loads the vector state for was not read
+(xnu-1228's `sigreturn` is not on this computer, and web reading is paused):
+**measured is only that none of the four changes the registers through
+the context.** On Tiger (xnu-792, the Xbox) it is not known.
+
+Change for run 2: the handler also loads all 32 registers and VSCR into the
+unit (`av_pre_setall` in `src/harness.s`), after writing the context as
+before. The criteria T0 to T4 stay as written.
+
+### Run 2 (12:36): T2 passed; T3 and T4 failed on a count only
+
+G5 load 0.16 before, 0.62 after. T0, T1 passed. **T2 passed: 35 of 35
+forms, each forced alone, byte-identical to the reference.** Both `-trap-emu`
+runs were byte-identical to the reference, and the control differed in
+exactly the 29 forms that write a register. But both counted 4304 traps
+against a T2 sum of 4313: `-trap NAME` chose forms by name or base name (as
+`-only` does), so `-trap dst` also forced `dstt`, `-trap dss` also `dssall`,
+`-trap dstst` also `dststt`: 4 + 1 + 4 = 9 traps counted twice. The harness,
+not the emulator: `-trap` now takes the exact name only, so that each T2 run
+forces exactly one form. The criteria stay as written.
+
+### Run 3 (12:36 to 12:37): passed
+
+G5 (Mac OS X 10.5.8, xnu-1228.15.4) load 0.57 before, 1.14 after. Output of
+`tools/g5-trap.sh`: `emu/results/g5-trap.txt`.
+
+| Criterion | Result |
+| --- | --- |
+| T0 | pass: B1 to B4 (459 stub words) |
+| T1 | pass: the plain run is byte-identical to `reference/g5.txt`, SHA-1 8f2e6b09… |
+| T2 | **pass: 35 of 35 forms, each forced to trap alone, byte-identical**; 0 refused, every context held all 32 registers |
+| T3 | **pass: all 35 forms forced at once, twice: both byte-identical (SHA-1 8f2e6b09…), 4304 traps each, = the T2 sum** |
+| T4 | pass: without write-back, 4279 of 4304 lines differ, in exactly the 29 forms that write a register; the 6 stream forms and every other form equal |
+
+Traps per form: 163 for each two- and three-operand form, 96 for `vupkhpx`
+and `vupklpx`, 12 `mtvscr`, 4 `mfvscr`, 4 each `dst`, `dstt`, `dstst`,
+`dststt`, `dss`, 1 `dssall`.
+
+So AV-4's emulator, called from a trap on the vector state of the
+interrupted thread, gives AV-1's reference results bit for bit, form by form
+and all at once. What this does not show: the kernel path (no kernel code
+ran), Tiger's signal path, and anything about the Xenon.
+
 ## Next step
 
 - **The sitting** (owner at the console): P1 to P6 (P4, the link check,

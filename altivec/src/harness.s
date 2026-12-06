@@ -137,6 +137,82 @@ _av_pre_wrvscr:
 	mtvscr	v3
 	blr
 
+; AV-5, host part (LOG.md): puts an emulated state into the unit.
+;   void av_pre_setall(const unsigned int *p)
+; p: 33 quadwords, 16-byte aligned: v0 to v31, then VSCR in word 3 of the
+; last. Measured on the G5 (Mac OS X 10.5.8): sigreturn does not load the
+; vector registers from the signal context, so the SIGILL handler loads them
+; here, into the live registers.
+	.globl _av_pre_setall
+_av_pre_setall:
+	li	r4,512
+	lvx	v0,r3,r4
+	mtvscr	v0
+	li	r4,0
+	lvx	v0,r3,r4
+	li	r4,16
+	lvx	v1,r3,r4
+	li	r4,32
+	lvx	v2,r3,r4
+	li	r4,48
+	lvx	v3,r3,r4
+	li	r4,64
+	lvx	v4,r3,r4
+	li	r4,80
+	lvx	v5,r3,r4
+	li	r4,96
+	lvx	v6,r3,r4
+	li	r4,112
+	lvx	v7,r3,r4
+	li	r4,128
+	lvx	v8,r3,r4
+	li	r4,144
+	lvx	v9,r3,r4
+	li	r4,160
+	lvx	v10,r3,r4
+	li	r4,176
+	lvx	v11,r3,r4
+	li	r4,192
+	lvx	v12,r3,r4
+	li	r4,208
+	lvx	v13,r3,r4
+	li	r4,224
+	lvx	v14,r3,r4
+	li	r4,240
+	lvx	v15,r3,r4
+	li	r4,256
+	lvx	v16,r3,r4
+	li	r4,272
+	lvx	v17,r3,r4
+	li	r4,288
+	lvx	v18,r3,r4
+	li	r4,304
+	lvx	v19,r3,r4
+	li	r4,320
+	lvx	v20,r3,r4
+	li	r4,336
+	lvx	v21,r3,r4
+	li	r4,352
+	lvx	v22,r3,r4
+	li	r4,368
+	lvx	v23,r3,r4
+	li	r4,384
+	lvx	v24,r3,r4
+	li	r4,400
+	lvx	v25,r3,r4
+	li	r4,416
+	lvx	v26,r3,r4
+	li	r4,432
+	lvx	v27,r3,r4
+	li	r4,448
+	lvx	v28,r3,r4
+	li	r4,464
+	lvx	v29,r3,r4
+	li	r4,480
+	lvx	v30,r3,r4
+	li	r4,496
+	lvx	v31,r3,r4
+	blr
 ; A stub whose word is no instruction: the all-zero word.
 	.globl _av_self_illegal
 _av_self_illegal:

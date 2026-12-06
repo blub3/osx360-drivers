@@ -92,6 +92,7 @@ extern void av_pre_copy(const void *, void *);
 extern void av_pre_mfvscr(void);
 extern void av_pre_rdvscr(void *);
 extern void av_pre_wrvscr(const void *);
+extern void av_pre_setall(const unsigned int *);
 
 static struct av_ctx ctx __attribute__((aligned(16)));
 static unsigned char membuf[64] __attribute__((aligned(16)));
@@ -420,8 +421,11 @@ static volatile unsigned int t_pc;
  * takes a trap only at such a word in tpage: it puts the primary opcode back
  * from the table (the word's other 26 bits come from the trapping word), runs
  * av_emu on the vector state of the signal context (32 registers and VSCR),
- * writes them back, steps SRR0 over the word and returns; the kernel's
- * sigreturn loads the state. Every other signal goes on as before.
+ * writes them back into the context and into the live registers, steps SRR0
+ * over the word and returns. (Measured on the G5, Mac OS X 10.5.8, 12:34:
+ * sigreturn takes SRR0 from the context but not the vector registers; what
+ * the handler leaves in the unit is what the thread sees. LOG.md.) Every
+ * other signal goes on as before.
  */
 #define TPAGE_BYTES 8192
 #define TRAP_OPCD 1u
@@ -429,6 +433,7 @@ static unsigned int *tpage;
 static char *trapl[64];
 static int ntrap, trap_emu_all, trap_nowrite;
 static volatile unsigned int n_emulated, n_notvalid, n_refused;
+static unsigned int live[33][4] __attribute__((aligned(16)));
 
 static unsigned int force_word(unsigned int w)
 {
@@ -464,10 +469,15 @@ static int emulate_trap(ucontext_t *uc)
         return 0;
     }
     if (!trap_nowrite) {
+        /* Into the context, for a system whose sigreturn loads it ... */
         for (r = 0; r < 32; r++)
             for (k = 0; k < 4; k++)
-                uc->uc_mcontext->vs.save_vr[r][k] = st.vr[r][k];
+                live[r][k] = uc->uc_mcontext->vs.save_vr[r][k] = st.vr[r][k];
         uc->uc_mcontext->vs.save_vscr[3] = st.vscr;
+        /* ... and into the unit, because the G5's (10.5.8) does not (LOG.md). */
+        live[32][0] = live[32][1] = live[32][2] = 0;
+        live[32][3] = st.vscr;
+        av_pre_setall(&live[0][0]);
     }
     uc->uc_mcontext->ss.srr0 = pc + 4;
     n_emulated++;
@@ -1118,7 +1128,11 @@ static void trap_setup(void)
     }
     for (i = 0; i < NFORMS; i++) {
         unsigned int *p = tpage + 2 * i;
-        if (!(trap_emu_all || name_in(&forms[i], trapl, ntrap)) || !emu_takes(i))
+        int k, chosen = trap_emu_all;
+        for (k = 0; k < ntrap; k++)     /* the exact name: -trap dst does not take dstt */
+            if (strcmp(trapl[k], forms[i].name) == 0)
+                chosen = 1;
+        if (!chosen || !emu_takes(i))
             continue;
         p[0] = force_word(av_stubs[2 * i]);
         p[1] = 0x4E800020u;     /* blr */
