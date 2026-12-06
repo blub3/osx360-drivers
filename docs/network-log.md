@@ -677,7 +677,45 @@ On the 720p `gdvfix` boot of 16:37:32 (not the base state), XenonEthernet
   this run: its "the network drops multicast" line is now written only
   when the driver was promiscuous and unicast arrived.
 
+## 2026-12-06 21:49: NW-3's archive composed again on `XRF1.MKE`: profile `nw3r`
+
+The stick's default is `rfsh1` since 18:42; `XN3U.MKE`/`NW3U.ELF` were
+composed on `XGDV.MKE` (the old screen copy), never staged, and are
+withdrawn (copies on the G5 and in `~/osx360-network/nw3/` stay, not for
+the stick). Host only.
+
+- `XN3R.MKE` (415,872 bytes, MD5 `c5c944a988181d8458745d47eebe8382`):
+  `XRF1.MKE` (`a19b45b8…`) with only XenonEthernet replaced by the same
+  test kext as `XN3U.MKE`: executable `ae7ac066e7ba5d64ec413d90b2cbe0ee`
+  (0.0.6d8, built from `447b2f8`; no driver source changed since), plist
+  `f60df04aa628153d2990d985586a311f` (keys `XenonEthernetMulticast`,
+  `XenonEthernetPromiscuous`, `XenonEthernetRxRestart`). `repack_kext.py`:
+  the 7 others byte-identical.
+- `NW3R.ELF` (MD5 `1fc5f7423c7fe258ded4f236a2d3a956`): `RFSH1.ELF` with the
+  archive name changed, 3 bytes.
+- `mkext-diff.py XRF1.MKE XN3R.MKE XN3U.MKE` (the tool is on
+  `network/nw1-rx-hardening`; `LC_ALL=C`): the 7 others identical in plist
+  and executable (XenonPlatform `b8b590fa`); XenonEthernet 489 imports
+  against the default's 490: added the timer event source and
+  `kOSBooleanTrue` (both imported by kexts of `XRF1.MKE`), dropped the
+  base class's three filter methods (now overridden); identical to
+  `XN3U.MKE`'s XenonEthernet. The G5's `nm -u` of the build: 489.
+- Copies: G5 `~/osx360-build/network/nw3/`.
+- **Open for the next start, as looks (nothing loaded):** copy `XN3R.MKE`
+  and `NW3R.ELF` to `~/osx360-network/nw3/`; Tiger's `mkextunpack` against
+  the stick's `XRF1.MKE` (7 identical); `kextload -n -t -z` and
+  `kextload -n -z -s` at that boot's addresses. About 2 minutes.
+- **Names on the stick** (free in `osx360boot.after-au6-start.md5`):
+  `NW3R.ELF`, `XN3R.MKE`, entry `nw3r="uda0:/NW3R.ELF"`,
+  `kboot.conf.before-nw3r.bak`.
+- **Criteria:** Q1 to Q7 as written (Q4 as rewritten at 13:37 to 13:43),
+  with `nw3r` in place of `nw3t`/`nw3u`; the test expects 0.0.6d8. The run
+  sheet's step "the default goes back" now means back to `rfsh1`. The
+  screen copy does not touch these criteria (no flood; the mDNS and ping
+  counts are far below the ring's size).
+
 ## Next step
 
-1. NW-3's sitting on `nw3u` after `nw1u` has passed (its start is the
-   owner's); everything for it is built, checked and tried.
+1. At the next start, as looks: Tiger's checks of `XN3R.MKE` (above).
+2. NW-3's sitting on `nw3r` after `nw1r` has passed; its start is the
+   owner's.

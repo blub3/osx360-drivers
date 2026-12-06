@@ -2,7 +2,7 @@
 # NW-3 test: the receive filter (multicast for Bonjour, promiscuous mode for tcpdump).
 #
 # Runs on the Linux host with the desk claimed. MODE=test (default) checks the criteria of
-# docs/network-log.md (NW-3) on the test profile nw3u (XenonEthernet 0.0.6d8: NW-3 on NW-1's
+# docs/network-log.md (NW-3) on the test profile nw3r (rfsh1's drivers with XenonEthernet 0.0.6d8: NW-3 on NW-1's
 # fixed receive code; keys XenonEthernetMulticast, XenonEthernetPromiscuous and
 # XenonEthernetRxRestart on; WANT_VER for another version). MODE=before runs the same steps
 # on any other driver and only records the numbers (what the console does without NW-3).
