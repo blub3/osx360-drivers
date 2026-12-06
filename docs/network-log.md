@@ -475,11 +475,25 @@ part about 30 min. Recovery as for `nw1t`; after a lost link the trace on
 the Xbox (`~/osx360-network/nw1/trace-*.log`) and `system.log` tell which
 kick ran last.
 
+## 2026-12-06 13:43: the panic sender on the fixed NW-1 (branch `network/nw4-panic-on-nw1`)
+
+For decision 4 (`coordination/decisions.md`, entry 4): the Ethernet driver
+of the panic record is the NW-1 version that passes its sitting, plus the
+panic sender only, without NW-2. This branch is NW-1 up to `e12a166`, the
+shared header `include/XenonPanicSink.h` (`34f6652`), the listener
+(`958facb`), the sender (`fb06f7f`), and now NW-1's fix (merge `98112e1`;
+the event enum and names were the only conflicts: receive events first,
+then the four panic events).
+
+G5 clean build of `98112e1`, load 0.04: 0 warnings, 83,744 bytes, MD5
+`2cb1dfd0f6de88df71892bc31e9281e1`. Imports against the booting driver: 3
+new (`kOSBooleanTrue`, `IOTimerEventSource::timerEventSource`,
+`IOService::getPlatform`), none outside `XGDV.MKE`'s union. No test kext
+made yet: the kext for `platform` comes when `nw1u` has passed, with the
+keys that passed (`XenonEthernetRxRestart`) and `XenonEthernetPanicSink`.
+
 ## Next step
 
-1. The `nw1u` sitting, when the lead queues it (proposed in
-   `coordination/notes/lead.md`, 13:38): everything for it is built and
-   checked; the files are on the Xbox.
-2. NW-3's test change (Q4) and NW-3 rebuilt on 0.0.6d7; NW-2 and NW-4
-   rebuilt on the fixed code; the build for `platform` (decision 4) once a
-   version has passed.
+1. The `nw1u` sitting (queued through the lead). If it passes: the kext
+   of this branch for `platform` with its checksum (decision 4). If it
+   fails: the fix changes, and this branch takes the new one by a merge.
