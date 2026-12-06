@@ -1,10 +1,12 @@
 #!/bin/bash
 # NW-1 sitting test: force each receive case of XenonEthernet and check that the link survives.
 #
-# Runs on the Linux host, after the Xbox booted the test profile nw1t (NW1T.ELF + XNWT.MKE:
-# the gdvfix drivers with only XenonEthernet 0.0.6d2, keys XenonEthernetRxRestart and
-# XenonEthernetTestKnobs on), with the desk claimed and the stick's default already back
-# on gdvfix (so that a restart after a lost link boots the default).
+# Runs on the Linux host, after the Xbox booted a test profile: the gdvfix drivers with only
+# XenonEthernet replaced, keys XenonEthernetRxRestart and XenonEthernetTestKnobs on. Since
+# 2026-12-06 13:35 that is nw1u (NW1U.ELF + XNWU.MKE, XenonEthernet 0.0.6d7: full-ring kick
+# and receive watchdog); before it nw1t (0.0.6d2, WANT_VER=0.0.6d2). The desk is claimed and
+# the stick's default is already back on gdvfix (so that a restart after a lost link boots
+# the default).
 #
 # Usage: nw1-test.sh [floods] [flood-seconds]      (defaults: 3 floods of 30 s)
 # Log: $XBOX_TEST_OUT/nw1-test.log (default ~/xbox-test-logs). Pass criteria: docs/network-log.md.
@@ -125,9 +127,10 @@ VER=$(x 'kextstat' | sed -n 's/.*osx360\.XenonEthernet (\([^)]*\)).*/\1/p')
 E0=$(events)
 KEYS=$(x 'ioreg -c XenonEthernet -w0' | grep -c -e '"XenonEthernetRxRestart" = Yes' -e '"XenonEthernetTestKnobs" = Yes')
 log "Xbox $XBOX_IP; XenonEthernet $VER; keys on: $KEYS of 2; uptime: $(x uptime); events: $E0"
-WANT=${WANT_VER:-0.0.6d2}
-if [ "$VER" != "$WANT" ] || [ -z "$(ev "$E0" TestStall)" ] || [ "${KEYS:-0}" -ne 2 ]; then
-  log "ABORT: not the test driver (want $WANT, XenonEthTestStall, both keys Yes in the registry)"
+WANT=${WANT_VER:-0.0.6d7}
+NEWEV=RxFull; [ "$WANT" = 0.0.6d2 ] && NEWEV=TestStall
+if [ "$VER" != "$WANT" ] || [ -z "$(ev "$E0" TestStall)" ] || [ -z "$(ev "$E0" $NEWEV)" ] || [ "${KEYS:-0}" -ne 2 ]; then
+  log "ABORT: not the test driver (want $WANT, XenonEthTestStall and XenonEth$NEWEV, both keys Yes in the registry)"
   exit 1
 fi
 log "desktop: $(desktop); panic.log: $(panicked && echo present || echo none)"
@@ -145,6 +148,26 @@ trace_end() {   # stop the trace and copy it here (only while the link works)
   x "touch \$HOME/$TRACE.stop; sleep 2; cat \$HOME/$TRACE" > "$D/$(basename "$TRACE")" 2>/dev/null \
     && log "trace copied to $D/$(basename "$TRACE") ($(grep -c '^T ' "$D/$(basename "$TRACE")") samples)"
 }
+# Ends the run when the link does not come back: the trace stays on the Xbox.
+lost() {
+  fail "$1: link not back; the owner restarts the console (default gdvfix)"
+  log "trace stays on the Xbox: ~/$TRACE (it ends by itself after 1200 s); read it after the restart"
+  log "SUMMARY failures=$(failures) (stopped: link lost)"
+  exit 1
+}
+# True when the Xbox answers a ping within about $1 seconds.
+answers() { local i; for i in $(seq 1 "$1"); do alive && return 0; sleep 0.5; done; return 1; }
+
+# ---- P1b: the watchdog on a quiet link. 20 s without a command from here: in every second
+# without a received frame the watchdog handles what waits and kicks the receiver, which
+# libxenon does after every frame it sends. The kick must not harm a running receiver.
+a=$(events)
+state "P1b start: 20 s quiet; events $a"
+sleep 20
+answers 6 || lost "P1b (no ping within 3 s after 20 s quiet)"
+XT=30 x true 2>/dev/null || lost "P1b (no SSH within 30 s after 20 s quiet)"
+b=$(events)
+log "P1b: RxWatchKick +$(evd "$a" "$b" RxWatchKick), RxLate +$(evd "$a" "$b" RxLate) in 20 s quiet; ping and SSH answer; events: $b"
 
 # ---- P2: TCP transfers with the injected no-mbuf and failed-set cases.
 state "P2 start: $MIB MiB up and down with injections"
@@ -196,9 +219,10 @@ for i in $(seq 1 $((FLOODS + 1))); do
   x 'killall nc 2>/dev/null; true' >/dev/null 2>&1; kill $srv 2>/dev/null; wait $srv 2>/dev/null
   b=$(events)
   H=$(evd "$a" "$b" RxHalt); R=$(evd "$a" "$b" RxRestart); ST=$(evd "$a" "$b" TestStall)
+  FU=$(evd "$a" "$b" RxFull); LA=$(evd "$a" "$b" RxLate); WK=$(evd "$a" "$b" RxWatchKick)
   loss=$(sed -n 's/.* \([0-9.]*\)% packet loss.*/\1/p' "$D/nw1-ping-$i.txt")
   ec=$(ethcheck)
-  log "flood $i ($kind): sent $sent datagrams; ping back after $back s, ssh after $sshok s; ping loss during flood ${loss:-?}%; RxHalt +$H RxRestart +$R TestStall +$ST; 10 MiB check: $ec"
+  log "flood $i ($kind): sent $sent datagrams; ping back after $back s, ssh after $sshok s; ping loss during flood ${loss:-?}%; RxHalt +$H RxRestart +$R RxFull +$FU RxLate +$LA RxWatchKick +$WK TestStall +$ST; 10 MiB check: $ec"
   [ "$R" = "$H" ] || fail "P3 flood $i: RxRestart +$R differs from RxHalt +$H"
   awk -v b="$back" 'BEGIN { exit !(b <= 5) }' || fail "P3 flood $i: ping back after $back s (more than 5)"
   awk -v s="$sshok" 'BEGIN { exit !(s <= 30) }' || fail "P3 flood $i: SSH back after $sshok s (more than 30)"
@@ -208,19 +232,36 @@ done
 E1=$(events)
 HALTS=$(evd "$E0" "$E1" RxHalt)
 STALLS=$(evd "$E0" "$E1" TestStall)
-log "floods: RxHalt +$HALTS, TestStall +$STALLS in all"
-[ "$HALTS" -ge 1 ] || fail "P3 no receive halt was forced (RxHalt +0); the restart is untested"
+if [ "$WANT" = 0.0.6d2 ]; then
+  log "floods: RxHalt +$HALTS, TestStall +$STALLS in all"
+  [ "$HALTS" -ge 1 ] || fail "P3 no receive halt was forced (RxHalt +0); the restart is untested"
+else
+  # 2026-12-06 nw1t: a full ring stopped the receiver with no RxHalt. 0.0.6d7 kicks it.
+  FULLS=$(evd "$E0" "$E1" RxFull)
+  log "floods: RxHalt +$HALTS, RxFull +$FULLS, TestStall +$STALLS in all"
+  [ "$FULLS" -ge 1 ] || fail "P3 no full ring was handled (RxFull +0); the full-ring kick is untested"
+fi
 
 # ---- P5: no mbuf leak, no panic, desktop up.
 sleep 60
 C1=$(clusters)
 log "mbuf clusters in use after 60 s idle: $C1 (start $C0)"
 [ "$C1" -le $((C0 + 32)) ] || fail "P5 mbuf clusters $C1, more than start $C0 + 32"
+if [ "$WANT" != 0.0.6d2 ]; then
+  # The 60 s were quiet: the watchdog kicked in its idle seconds. Reception must still work.
+  ec=$(ethcheck)
+  E2=$(events)
+  log "P5: 10 MiB check after 60 s idle: $ec; RxWatchKick +$(evd "$E1" "$E2" RxWatchKick) in it, $(ev "$E2" RxWatchKick) in all; RxLate $(ev "$E2" RxLate) in all"
+  [ "$ec" = ok ] || fail "P5 10 MiB check after 60 s idle: $ec"
+  [ "$(ev "$E2" RxWatchKick)" -ge 1 ] || fail "P5 the watchdog never kicked (RxWatchKick 0): the idle kick is untested"
+fi
 panicked && fail "P5 panic.log present"
 d=$(desktop); log "desktop: $d"
 [ "$d" = "ws=1 finder=1 dock=1" ] || fail "P5 desktop: $d"
 log "system.log lines of this boot: $(x 'grep -c "XenonEthernet: " /var/log/system.log')"
 x 'grep "XenonEthernet: " /var/log/system.log | tail -25' | tee -a "$LOG" >&2
-log "events at the end: $(events)"
+E3=$(events)
+log "events at the end: $E3"
+[ -n "$(ev "$E3" IntStatusSeen)" ] && log "interrupt status bits seen: $(printf '0x%X' "$(ev "$E3" IntStatusSeen)")"
 trace_end
 log "SUMMARY failures=$(failures)"

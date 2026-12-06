@@ -393,11 +393,87 @@ external interrupts/s; `top` during the transfers 52 to 55 % system,
 0.05 s of CPU. en3's packet counts read 0 under 0.0.6d1 (the driver keeps
 no statistics before NW-2).
 
+## 2026-12-06 13:30 to 13:40: the fix, 0.0.6d7, and test profile `nw1u`
+
+### The change (commit `5274f52`, one commit, all behind `XenonEthernetRxRestart`)
+
+- `handleRxInterrupt()` returns the descriptors it handled. A handling that
+  went round the whole ring (256 or more) kicks the receiver: event
+  `RxFull`. A stall before or during a handling always ends in such a
+  handling, because the receiver can only stop once all 256 descriptors
+  hold frames.
+- A 1 s `IOTimerEventSource` on the driver's work loop (so never at the
+  same time as the interrupt handler), armed in `enable()`, cancelled in
+  `disable()`, removed in `free()`. After a second with no frame handled it
+  handles whatever waits (`RxLate` if it found frames) and kicks
+  (`RxWatchKick`). It catches a stall the `RxFull` rule misses, for example
+  a receiver that stops one descriptor early.
+- A kick writes the receiver's start value `0x00101C11` to `RxControl`
+  again, as libxenon does after every frame it sends while it receives;
+  so it is taken to be harmless to a running receiver. That is not proven
+  on this hardware yet: P1b and P5 below test it. At powers of two each
+  kind logs `RX kick (full ring|watchdog|RxHalt N): RxNext before, after;
+  driver at …`, to learn whether the write moves the receiver's position.
+- `XenonEthIntStatusSeen`: the OR of every interrupt status read, masked
+  bits included, published and logged when a new bit appears. It shows
+  whether a full ring raises any bit (sis190 names 0x80 `RxQEmpty`).
+- Without the key nothing of this runs: no timer is created, the counts
+  stay 0, and the default boot behaves as before. A failure to create the
+  timer is logged and the driver goes on without it.
+
+### Build and archive
+
+- Clean build on the G5 (GCC 4.2.1, `ld_classic`, SDK `12b9fac`), load
+  0.01: no warnings; executable 75900 bytes, MD5
+  `9ac095c2fa6c9c2cc1068882405d43f2`. Imports against 0.0.5: 2 new
+  (`IOTimerEventSource::timerEventSource`, and `kOSBooleanTrue` from the
+  keys of 0.0.6d2), none outside the booting mkext's union, none dropped.
+- Test kext on the G5 `~/osx360-build/network/nw1/u/`: `CFBundleVersion`
+  and `OSBundleCompatibleVersion` 0.0.6d7, keys `XenonEthernetRxRestart`
+  and `XenonEthernetTestKnobs` true; the plist differs from `nw1t`'s only in
+  the version (`plutil -lint` OK).
+- `XNWU.MKE`: `XGDV.MKE` (MD5 `cdddf867bda5b42c39323edec16f4363`) with only
+  XenonEthernet replaced (`repack_kext.py`: the 7 other kexts
+  byte-identical); 358400 bytes, MD5 `93ed86476a885639ba5344e42b50ed67`.
+- `NW1U.ELF`: `GDVFIX.ELF` (MD5 `18949a37f161c22a9f6a4205d05b3a6a`) pointed at
+  `XNWU.MKE`, 3 bytes differ; MD5 `988dd2e9bdd871834c2e68f5646bd4ec`.
+- Still to do with the desk: Tiger's `mkextunpack` (every other executable
+  byte-identical) and the no-load link check of the 0.0.6d7 kext.
+
+### The test for the sitting (profile `nw1u`): pass criteria, written before the run
+
+`XenonEthernet/tools/nw1-test.sh` (now expects 0.0.6d7; `WANT_VER=0.0.6d2`
+gives the `nw1t` checks). Unchanged from `nw1t` except where marked.
+
+| No. | Criterion |
+| --- | --- |
+| P1a | `nw1u` boots to the desktop; `kextstat` shows XenonEthernet 0.0.6d7; the registry shows both keys `Yes` and the eleven `XenonEth*` counts; `system.log` has "Receiver restart is on: after RxHalt, after a full ring, and a 1000 ms watchdog" and "Test knobs are on" for this boot; SSH works. (New: the version, eleven counts, the line) |
+| P1b | New. 20 s without a command: afterwards ping answers within 3 s and an SSH command within 30 s. `RxWatchKick` and `RxLate` are recorded |
+| P2 | 64 MiB up and down: both MD5 sums equal; `TestNoBuffer` +40 or more, `TestSetFailed` +20 or more; `RxNoBuffer` and `RxSetFailed` rise at least as much |
+| P3 | After each flood: ping within 5 s, SSH within 30 s; `RxRestart` rises exactly as much as `RxHalt`; the 10 MiB round trip has equal checksums. Changed: over all floods `RxFull` rises by at least 1 (expected about one per `TestStall` in a flood, more if the work loop stalls by itself as in `nw1t`) |
+| P4 | Four floods of 30 s, each meeting P3: three of 1400-byte datagrams at 8500/s, one of minimum-size frames as fast as the host sends |
+| P5 | 60 s after the last flood: mbuf clusters at most start + 32; no `panic.log`; WindowServer, Finder, Dock. New: then a 10 MiB round trip with equal checksums, and `RxWatchKick` 1 or more over the whole run (the idle kick was exercised) |
+| P6 | Regressions: `xbox-health.sh`: SSH, WindowServer/Finder/Dock, an Ethernet transfer, audio playback |
+
+Recorded, not judged: `XenonEthIntStatusSeen`, the `RX kick` lines (RxNext
+before and after), `eth-trace.sh`'s samples, `RxLate`.
+
+Run sheet: as for `nw1t` (section "The test for the sitting"), with
+`NW1U.ELF` and `XNWU.MKE` from `~/osx360-network/nw1/`,
+`kboot.conf.before-nw1u.bak`, the entry `nw1u="uda0:/NW1U.ELF"` and
+`default=nw1u` while staging; step 4 puts the `.bak` back at once (default
+`gdvfix`, its MD5 measured at staging), so a lost link needs only the
+owner's restart. Restarts: 2 (into `nw1u`, back to `gdvfix`); the owner's
+part about 30 min. Recovery as for `nw1t`; after a lost link the trace on
+the Xbox (`~/osx360-network/nw1/trace-*.log`) and `system.log` tell which
+kick ran last.
+
 ## Next step
 
-1. The fix on this branch (section "What the console kept"): kick after
-   giving descriptors back, the 1 s watchdog, the `IntStatus` record;
-   build from clean, Tiger's checks, a new test profile; the same floods
-   with `eth-trace.sh` running.
-2. NW-2, NW-3, NW-4 rebuilt on the fixed code; the build for `platform`
-   (decision 4) once a version has passed.
+1. With the desk (a claim, not quiet-sensitive work of another thread):
+   copy `XNWU.MKE` and `NW1U.ELF` to `~/osx360-network/nw1/` on the Xbox;
+   Tiger's `mkextunpack` comparison and `kextload -n -t` of the 0.0.6d7
+   kext; then the queue entry for the `nw1u` sitting (a note to the lead).
+2. NW-3's test change (Q4) and NW-3 rebuilt on 0.0.6d7; NW-2 and NW-4
+   rebuilt on the fixed code; the build for `platform` (decision 4) once a
+   version has passed.
