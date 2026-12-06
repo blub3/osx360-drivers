@@ -271,9 +271,68 @@ The sitting: the boot safety protocol (new entry `smcsen="uda0:/SMCSEN.ELF"`, `k
 
 **If 1 fails** (no SSH within 5 minutes of XeLL's start): the owner puts `kboot.conf.before-smcsen.bak` back (stick in the PC) and cold boots `gdvfix`. **If 2 to 5 fail:** write down the values, then the end as in 7. Keep every `smc-sensors.sh` line in this log.
 
+### Result of block P of the sitting, 2026-12-06: criteria 1 to 6 pass, 7 open
+
+**The run.**
+- **Profile:** `smcsen`, one processor, a cache boot.
+- **Start:** the lead set the default to `smcsen` (the stick's `kboot.conf` `fa452dff…`) and shut down at 11:53:04 on the owner's words "Yes, shut down" (11:52). The owner pressed the eject button. The kernel started at 11:54:37 and SSH answered at 11:55:36. The default went back to `gdvfix` (`35df38e8…`) at 11:56.
+- **Claim:** `platform` claimed with `quiet` at 11:57:21 and released at 12:08:16. Nothing was loaded, nothing restarted, the stick was not touched.
+
+1. **Boot: pass.**
+   - `desk.sh state`: the seven project drivers, `processors running 1`, no `panic.log`, driver cache used, 64693 free pages.
+   - `kextstat`: XenonSMC **0.0.5d2**; the others as under `gdvfix`.
+   - Desktop: WindowServer 11:55:11, loginwindow 11:55:17, Dock 11:55:29, Finder 11:55:30.
+2. **Poll on: pass.**
+   - This boot's `system.log`, counted in a copy without the `sudo:` lines: 1 line `XenonSMC::startSensorPoll(): Sensor poll every 10 s (get temperature only)` (11:55:09), 0 lines `Sensor poll not started`.
+   - The criterion's quote lacked the logger's function name. The message is the same.
+   - `ioreg`: `XenonSMCSensorPoll = Yes`, `SMCSensorSeconds = 10`.
+   - Lesson: a count in `system.log` must leave out `sudo:` lines. `sudo` logs its own command line, and the first count found the search words there.
+3. **Pace: pass.** The two reads, 60 s apart:
+   ```
+   2026-12-06 11:59:05 cpu 64.72 gpu 60.86 edram 56.36 chassis 37.41 C; fan target raw 27; requests 26 replies 25 write failures 0; every 10 s; reply <07b940de3c5d386a251b000000000000>
+   2026-12-06 12:00:05 cpu 64.72 gpu 60.93 edram 56.45 chassis 37.50 C; fan target raw 27; requests 32 replies 31 write failures 0; every 10 s; reply <07b940f03c743881251b000000000000>
+   ```
+   +6 requests, +6 replies, 0 write failures.
+4. **Values at idle: pass.**
+   - 10 reads from 12:06:04 to 12:07:34, starting 10.5 minutes after the desktop, nothing else started. ScreenSaverEngine was not running at any read (the lead's note: this morning it started 21 minutes after the boot).
+   - Results:
+     - all temperatures within 20.00 to 95.00 °C;
+     - the largest step between two reads is 0.11 °C;
+     - every reply starts with `07`, the fan target raw value is 27, write failures 0.
+   - Ranges:
+
+     | Sensor | Range (°C) |
+     | --- | --- |
+     | CPU | 64.72 to 65.04 |
+     | GPU | 61.01 to 61.17 |
+     | eDRAM | 56.51 to 56.65 |
+     | Chassis | 37.70 to 37.77 |
+
+   - The reads:
+     ```
+     read 1: 2026-12-06 12:06:04 cpu 65.04 gpu 61.17 edram 56.65 chassis 37.76 C; fan target raw 27; requests 66 replies 65 write failures 0; reply <070b412d3da838c4251b000000000000>
+     read 2: 2026-12-06 12:06:13 cpu 65.00 gpu 61.15 edram 56.65 chassis 37.77 C; fan target raw 27; requests 67 replies 66 write failures 0; reply <070141283da838c7251b000000000000>
+     read 3: 2026-12-06 12:06:24 cpu 64.98 gpu 61.12 edram 56.60 chassis 37.75 C; fan target raw 27; requests 68 replies 67 write failures 0; reply <07fd401f3d9a38c2251b000000000000>
+     read 4: 2026-12-06 12:06:32 cpu 64.87 gpu 61.06 edram 56.56 chassis 37.73 C; fan target raw 27; requests 69 replies 68 write failures 0; reply <07e140113d9038bd251b000000000000>
+     read 5: 2026-12-06 12:06:44 cpu 64.82 gpu 61.08 edram 56.53 chassis 37.73 C; fan target raw 27; requests 70 replies 69 write failures 0; reply <07d340163d8938bd251b000000000000>
+     read 6: 2026-12-06 12:06:53 cpu 64.72 gpu 61.01 edram 56.51 chassis 37.71 C; fan target raw 27; requests 71 replies 70 write failures 0; reply <07b940053d8538b6251b000000000000>
+     read 7: 2026-12-06 12:07:03 cpu 64.75 gpu 61.03 edram 56.53 chassis 37.73 C; fan target raw 27; requests 72 replies 71 write failures 0; reply <07c2400a3d8938bb251b000000000000>
+     read 8: 2026-12-06 12:07:14 cpu 64.75 gpu 61.05 edram 56.56 chassis 37.72 C; fan target raw 27; requests 73 replies 72 write failures 0; reply <07c2400f3d9038b9251b000000000000>
+     read 9: 2026-12-06 12:07:22 cpu 64.82 gpu 61.07 edram 56.56 chassis 37.71 C; fan target raw 27; requests 74 replies 73 write failures 0; reply <07d340133d9038b6251b000000000000>
+     read 10: 2026-12-06 12:07:34 cpu 64.88 gpu 61.06 edram 56.56 chassis 37.70 C; fan target raw 27; requests 75 replies 74 write failures 0; reply <07e340113d9038b4251b000000000000>
+     ```
+5. **Clock: pass.** At 11:57:33 the Xbox showed 11:57:33 and the PC between 11:57:33.2 and 11:57:34.1. The lead found that the clock loses about 8 s per hour while running (19 s behind after 2 h 23 min before this boot): a finding for SC-4, not a criterion today.
+6. **Regressions: pass.** `xbox-health.sh --no-gpu-suite --crashes 12` at 12:07:48 to 12:08:06: HEALTH PASS.
+   - SSH; WindowServer, Finder, Dock and loginwindow running.
+   - 12 crash logs (unchanged), no panic log.
+   - Ethernet 8 MiB round trip MD5 `6030fd5c850a7e58928603dafc8599cd`.
+   - `say` returned 0.
+   - The GPU suite was skipped: XenosGPU is not loaded after the restart.
+7. **Open.** The lead reports the shutdown's time and the owner's word about the light after block P.
+
 ### Next step
 
-The sitting by the criteria above (queue entry with the lead). After a pass: `xbox-health.sh` prints the temperatures (proposed to the lead; the file is on `gpu/xenos-driver`, not on `main`), then SC-1's second half under six threads and the GPU on a profile that allows six processors (never `gdvfix`/`gpudev`). For SC-3: log the unsolicited `83 70` (thermal shutdown triggered). Open: the scale of the fraction byte (no source gives it), and XeLL's files other than `main.c` (not read).
+Criterion 7 from the lead's report. After a pass: `xbox-health.sh` prints the temperatures (proposed to the lead; the file is on `gpu/xenos-driver`, not on `main`), then SC-1's second half under six threads and the GPU on a profile that allows six processors (never `gdvfix`/`gpudev`). For SC-3: log the unsolicited `83 70` (thermal shutdown triggered). Open: the scale of the fraction byte (no source gives it), and XeLL's files other than `main.c` (not read).
 
 ## 2026-11-25: SMP two-hour uptime test with six CPUs
 
