@@ -333,6 +333,40 @@ kick the receiver (write the start value) when the ring had been full, and
 unmask BIT7 to learn what the hardware raises. A diagnostic for the next
 build: the OR of every `IntStatus` seen, published as a registry property.
 
+### What the console kept (read 13:19 to 13:21 on the `gdvfix` boot of 13:15:57)
+
+- The owner, at the console before switching it off (to the lead, 13:17):
+  the command ran, the system was "super slow" (not measured; this profile
+  is slow anyway, so not read as a storm), and it shut down normally.
+- `~/eth-stuck.txt` (the registry at 13:14, link dead for 20 minutes):
+  every count exactly as at the flood's start: `RxHalt` 0, `RxRestart` 0,
+  `TestStall` 16, `TestNoBuffer` 70, `TestSetFailed` 51, `RxNoBuffer` 70,
+  `RxSetFailed` 51, `TxHalt` 0.
+- `system.log`: the last XenonEthernet line is `TestStall 16` at 12:53:51;
+  nothing from the driver after the flood began at 12:53:59; the system
+  ran on (an audio line at 13:03, the owner's command, `shutdown: halt` at
+  13:14:41).
+- `test-state.log`: its last line is the flood's start (12:53:58).
+
+**What follows.** No hold happened in the flood (`TestStall` stayed 16),
+and the driver handled fewer than 1024 frames after the flood began (the
+knob injects a no-mbuf drop at every 1024th: `TestNoBuffer` stayed 70).
+So reception stopped within about 0.1 s, without any `RxHalt` and without
+the knob's help. Candidate A, refined: at 8500 frames/s the 256 receive
+descriptors hold 30 ms; one delay of the work loop longer than that fills
+the ring, the receiver stops without raising `RxHalt` (bit 1), and 0.0.6d2
+never starts it again: it handles the full ring once and then waits for an
+`RxDone` that cannot come. B to E are out (no `RxHalt`, no restart, the
+desktop ran, no panic).
+
+**The fix to build:** after `handleRxInterrupt()` has given descriptors
+back, write the receiver's start value (the Poll bit) as libxenon does
+after every send, at least whenever the call found the ring full; a 1 s
+timer that handles the ring and kicks the receiver when frames stopped
+while the ring is full; and, for diagnosis, the OR of every `IntStatus`
+read, published, to learn which bit (if any) the full ring raises. The
+floods stay the test.
+
 ### A trace that survives a dead link (for the next run)
 
 - `XenonEthernet/tools/eth-trace.sh` runs on the Xbox, started by the test
@@ -345,16 +379,25 @@ build: the OR of every `IntStatus` seen, published as a registry property.
   the end; after a lost link it says where the trace stays on the Xbox.
   The driver version it expects is `WANT_VER` (default 0.0.6d2).
 
+### Throughput baseline, `gdvfix` base state (13:21 to 13:24)
+
+Fresh `gdvfix` boot of 13:15:57 (cache boot, 64697 free pages, one
+processor, XenonEthernet 0.0.6d1, health PASS at 13:18 by the lead),
+`tools/host/eth-measure.sh now 64 3`: `nc` up 4.94, 4.94, 4.93 MiB/s,
+down 4.70, 4.69, 4.94 MiB/s; SSH up 3.40, down 3.42 MiB/s; 5355 to 5968
+external interrupts/s; `top` during the transfers 52 to 55 % system,
+19 to 26 % idle. (2026-11-25, another profile: 11.2 MiB/s over `nc`.)
+
+`eth-trace.sh` on the same boot, 10 s: 8 samples; one sample takes
+0.88 s of wall time (`ioreg -c XenonEthernet` alone 0.72 s) but about
+0.05 s of CPU. en3's packet counts read 0 under 0.0.6d1 (the driver keeps
+no statistics before NW-2).
+
 ## Next step
 
-1. After the restart into `gdvfix` (the lead's, on the owner's word): with
-   a claim, read the `nw1t` boot's `system.log` (XenonEthernet lines from
-   12:47:31 on, the `RX restart` and `RxHalt` lines) and
-   `~/osx360-network/nw1/test-state.log`; with the owner's report of the
-   screen, find why the link died; then the throughput baseline
-   `eth-measure.sh now 64 3` on the fresh `gdvfix` boot when the lead
-   hands over the claim.
-2. Fix on this branch, rebuild, a new test profile; the floods stay the
-   test. NW-2 (`network/nw2-link`), NW-4 (`network/nw4-panic-sink`,
-   `network/nw4-panic-on-nw1`) and NW-3 (`network/nw3-filters`) are built
-   on this branch's code and wait for it.
+1. The fix on this branch (section "What the console kept"): kick after
+   giving descriptors back, the 1 s watchdog, the `IntStatus` record;
+   build from clean, Tiger's checks, a new test profile; the same floods
+   with `eth-trace.sh` running.
+2. NW-2, NW-3, NW-4 rebuilt on the fixed code; the build for `platform`
+   (decision 4) once a version has passed.
