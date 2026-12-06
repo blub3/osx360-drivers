@@ -33,8 +33,14 @@ After that, the platform track has nothing left in the host lane that is worth d
 **SC-4, the clock (2026-12-06, 13:15):** the time base study and the method are in the entry "2026-12-06: Time base study (SC-4)" below.
 - The firmware declares 50,000,000 Hz.
 - libxenon declares 3,192,000,000/64 = 49,875,000 Hz.
-- The run waits for the lead's word: `clock-rate.sh -n 7 -i 600` (`platform/sc3-smc-watch` `4a9a487`), looks only, on `gdvfix`, never under a `quiet` claim. The decision rules (A, B, C) were written before it.
-- Also waiting for a free desk: Tiger's link checks of `XSMW.MKE` (SC-3) and of `XenonPanicTest` (CP-6).
+- A first run started at 13:22:31 on the `gdvfix` boot of 13:15:57. That boot ends early for the `audio` thread's `tw1` start (the owner at 13:22: "We can do this."), so that run only records what it gets.
+- The valid hour runs on the day's last `gdvfix` boot, on the lead's word: `clock-rate.sh -n 7 -i 600` (`platform/sc3-smc-watch` `4a9a487`), looks only, at least 5 minutes after SSH answers, never under a `quiet` claim. The decision rules (A, B, C) were written before it.
+- Also waiting for a desk with no quiet claim: Tiger's link checks of `XSMW.MKE` (SC-3) and of `XenonPanicTest` (CP-6). A gated script is ready.
+
+**Desktop slowness (2026-12-06, 13:30):** the plan is in the entry "Where the time goes on the default desktop" below.
+- The G5 half of W1 is done.
+- Stage 0 (looks) runs on a `gdvfix` boot that has been up for at least 5 minutes, with no claim on the desk.
+- Stages 1 and 2 wait for the lead's word; stage 2 also needs the `gpu` thread's word.
 
 **SC-1 and SC-2 (2026-12-06, branch `platform/sc1-sensors`):** XenonSMC 0.0.5d2 with a read-only temperature poll is built, link-checked on Tiger and composed into the test profile `smcsen` (`SMCSEN.ELF` + `XSMS.MKE`, entry below). The lead staged it on the stick at 11:39 on the owner's word. In block P of the sitting (`session-baseline/2026-12-06-threads-sitting/RUN-SHEET.md`), **all seven criteria passed** (1 to 6 at 11:57 to 12:08; 7, the power-off, at 12:17 by the lead's report; entry below). Next: the change of `xbox-health.sh` (proposed to the lead), then SC-1's second half (temperatures under six threads and the GPU, never under `gdvfix`/`gpudev`). Public sources read at about 10:10 (entry below): the `0x07` layout matches the driver, the fan byte is the controller's own fan target (0 to 100), and XeLL's `main.c` sends no fan message. Open: the scale of the fraction byte.
 
