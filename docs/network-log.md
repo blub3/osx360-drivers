@@ -343,12 +343,45 @@ the interrupt handler.
   with `xbox360-profile-elf.py`: 3 bytes differ. Both in this host's
   scratch folder; Tiger's `mkextunpack` and no-load checks still to do.
 
+### The test for a sitting (profile `nw3t`)
+
+Pass criteria, written before any run (`XenonEthernet/tools/nw3-test.sh`,
+the G5 as the other Mac, this host as a third):
+
+| No. | Criterion |
+| --- | --- |
+| Q1 | `nw3t` boots; `kextstat` shows XenonEthernet 0.0.6d5; `system.log` has both key lines for this boot; `XenonEthMulticastHash` equals the hash computed from en3's link-layer multicast addresses (`netstat -ian`) and `XenonEthMulticastAddresses` their number; en3 has joined `01:00:5e:00:00:fb` |
+| Q2 | `tcpdump -p` on the Xbox (no promiscuous mode: only what the controller's filter passes) hears at least one mDNS frame of the G5 and one of this host while both browse and resolve (about 30 s) |
+| Q3a | the G5 (`dns-sd -Q <host>.local A`, 4 s) and this host (`avahi-resolve-host-name -4`) get the Xbox's address |
+| Q3b | the Xbox's SSH service is listed (`dns-sd -B`, 8 s) and resolved (`dns-sd -L`) by the G5 and listed by this host (`avahi-browse`) |
+| Q3c | in the Xbox's capture, the Xbox answers at least one query of another host within 1 s |
+| Q4 | the Xbox's published ARP entry answers this host; of 20 pings to the unused address (frames to `02:00:00:4e:33:01`, flooded by the switch) `tcpdump -p` sees 0 and `tcpdump` without `-p` at least 19; `XenonEthPromiscuous` `Yes` while it runs and `No` after; the ARP entry is gone afterwards |
+| Q5 | afterwards the hash is still right, no `panic.log`, SSH works |
+| Q6 | regressions: `xbox-health.sh` (its audio step shows only that `say` returned) |
+| Q7 | the owner's eye: the console in the G5's Finder sidebar, if the Xbox offers a file service (to check first: the `before` run shows what it advertises) |
+
+`MODE=before` runs the same parts on the driver of the day and records the
+numbers without judging (expected: Q2 nothing heard from the others, Q3
+only what announcements at boot left in caches, Q4 0 of 20 both times and
+`tcpdump` without `-p` refused or not promiscuous).
+
+Run sheet: as for `nw1t` (the lead stages `NW3T.ELF` and `XN3T.MKE`, sets
+the default, the owner starts it, the default goes back to `gdvfix`);
+then, with the claim and `quiet`: `nw3-test.sh all`, `xbox-health.sh`,
+release. About 5 minutes for the test. Restarts: 2 (into `nw3t`, back to
+`gdvfix`). The owner's part: the starts and Q7. Recovery: as for `nw1t`
+(the default is `gdvfix` before the test begins).
+
+The order: NW-3 stands on NW-1's code, which failed its sitting (section
+above on `network/nw1-rx-hardening`). `nw3t` runs no flood, but it should
+wait for NW-1's fix, then be rebuilt on it.
+
 ## Next step
 
-The sitting for `nw1t` (run sheet above), when the owner is back and the
-lead has put it into the queue. Before that, with a claim and without the
-owner: step 1 (the throughput baseline on `gdvfix`). After a pass: decide
-with the lead whether `XenonEthernetRxRestart` becomes the default (it is
-the case that keeps SSH alive) and whether `nw1d` is staged as the next
-default candidate; then NW-2 (statistics, `ifconfig down/up`). NW-6: the
-configuration descriptor, if the owner wants NW-8 looked at further.
+1. NW-1's link loss in the `nw1t` flood (log on
+   `network/nw1-rx-hardening`): read the boot's `system.log` after the
+   restart, find the cause, fix, a new test profile.
+2. With the throughput baseline on the fresh `gdvfix` boot:
+   `MODE=before nw3-test.sh mcast` and `promisc` (about 2 minutes).
+3. NW-3's sitting (`nw3t`, criteria above), rebuilt on NW-1's fixed code;
+   Tiger's no-load checks of `XN3T.MKE` before staging.
