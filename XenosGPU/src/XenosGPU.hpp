@@ -134,6 +134,8 @@ private:
   bool                      _pageCheck;
   bool                      _psEvent;
   bool                      _forceReset;
+  bool                      _xeGInit;      // XenosGPUXeGInit: libxenon Xe_pGInit in place of our ME_INIT
+  bool                      _xeInit1;      // XenosGPUXeInit1: libxenon Xe_pInit1 after a 3D-block reset
   IOBufferMemoryDescriptor  *_texCoordsDesc;
   IOPhysicalAddress         _texCoordsPhys;
   IOBufferMemoryDescriptor  *_quadDesc;
@@ -323,6 +325,9 @@ private:
   void dumpRegisters(const char *when);
   void libxenonCPRegisters(void);
   void libxenonMasterInit(void);
+  bool libxenonGInit(void);
+  void libxenonInit1(void);
+  void dumpPartRegisters(const char *when);
   bool waitEdramIdle(UInt32 *value);
   bool resetGraphicsBlocks(const char *when);
   bool ringDrained(void);

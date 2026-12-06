@@ -9,6 +9,7 @@
 # Results in gpu-work/refresh/check-LABEL. The criteria are in the plan log; this script prints the numbers only.
 #   refresh-check.sh LABEL        (LABEL: e.g. base-1080p, rfsh1-1080p)
 set -u
+export LC_ALL=C   # this PC has LC_NUMERIC=de_DE.UTF-8: decimals must keep the point (network thread, 12-06)
 label=${1:?usage: refresh-check.sh LABEL}
 here=$(cd "$(dirname "$0")/../.." && pwd); top=$(cd "$here/.." && pwd); work=$top/gpu-work/refresh/check-$label
 desk=$top/coordination/xbox/desk.sh

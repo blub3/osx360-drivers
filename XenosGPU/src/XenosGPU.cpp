@@ -50,6 +50,8 @@ bool XenosGPU::start(IOService *provider) {
   _pageCheck = (getProperty("XenosGPUNoPageCheck") != kOSBooleanTrue);
   _psEvent = (getProperty("XenosGPUPsEvent") == kOSBooleanTrue);
   _forceReset = (getProperty("XenosGPUForceReset") == kOSBooleanTrue);
+  _xeGInit = (getProperty("XenosGPUXeGInit") == kOSBooleanTrue);     // decision 5 (2026-12-06), off by default
+  _xeInit1 = (getProperty("XenosGPUXeInit1") == kOSBooleanTrue);
   _workLoop = NULL;
   _timer = NULL;
   _gate = NULL;

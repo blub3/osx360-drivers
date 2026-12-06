@@ -554,6 +554,9 @@ bool XenosGPU::resetGraphicsBlocks(const char *when) {
   }
   IOLog("XenosGPU: 3D block reset %s: %lu of %lu configuration registers restored\n", when,
         (unsigned long)restored, (unsigned long)count);
+  if (_xeInit1) {
+    libxenonInit1();
+  }
   return !(after & 0x80000000);
 }
 
@@ -609,6 +612,220 @@ void XenosGPU::libxenonMasterInit(void) {
   IOLog("XenosGPU: libxenon master init done: EDRAM waits %s (0x%08lx) and %s (0x%08lx)\n",
         firstIdle ? "ok" : "TIMEOUT", (unsigned long)first, secondIdle ? "ok" : "TIMEOUT",
         (unsigned long)second);
+}
+
+//
+// Part 1 of the route-independent start (decision 5, 2026-12-06; plan log 17:18 and the entry after it):
+// libxenon's Xe_pGInit (drivers/xenos/xe.c of Free60Project/libxenon, commit 6be28d94, lines 398-568), the
+// graphics set-up a GPU started through Aurora already has and one started by the eject button has not.
+// The dwords and their order are libxenon's, word for word (tables made from its source by script; the
+// host test tools/gpu/test-libxenon-ginit.py walks libxenon's own functions and compares). libxenon puts
+// them into an indirect buffer; here they go into the ring directly, in place of XenosGPU's ME_INIT
+// (libxenon's stream begins with its own ME_INIT, whose only difference to ours is the shader-base word,
+// 0x00010800 against 0x80000180). It contains 24 one-point draws (CP_DRAW_INDX_2, Xe_pGInit2) into EDRAM
+// and no write to memory. Off unless the personality key XenosGPUXeGInit is set.
+//
+// libxenon-ginit begin (tools/gpu/test-libxenon-ginit.py compiles this part on the host)
+static const UInt32 kXeGInitMeInit[] = {   // libxenon xe.c:554 Xe_pGInit
+  0xc0114800, 0x000003ff, 0x00000000, 0x00000000, 0x00000000, 0x00000080,
+  0x00000100, 0x00000180, 0x00000200, 0x00000280, 0x00000300, 0x00000380,
+  0x00010800, 0x00000007, 0x00000000, 0x00000000, 0x00000000, 0x00000000,
+  0x00000000,
+};
+static const UInt32 kXeGInit0[] = {   // libxenon xe.c:398 Xe_pGInit0
+  0xc0003b00, 0x00000300, 0xc0192b00, 0x00000000, 0x00000018, 0x00001003,
+  0x00001200, 0xc4000000, 0x00001004, 0x00001200, 0xc2000000, 0x00001005,
+  0x10061200, 0x22000000, 0xc8000000, 0x00000000, 0x02000000, 0xc800c000,
+  0x00000000, 0xc2000000, 0xc888c03e, 0x00000000, 0xc2010100, 0xc8000000,
+  0x00000000, 0x02000000, 0x00000000, 0x00000000, 0x00000000, 0xc00a2b00,
+  0x00000001, 0x00000009, 0x00000000, 0x1001c400, 0x22000000, 0xc80f8000,
+  0x00000000, 0xc2000000, 0x00000000, 0x00000000, 0x00000000, 0x00012180,
+  0x1000000e, 0x00000000, 0x00022100, 0x0000ffff, 0x00000000, 0x00000000,
+  0x00022204, 0x00010000, 0x00010000, 0x00000300, 0x00002312, 0x0000ffff,
+  0x0000200d, 0x00000000, 0x00002200, 0x00000000, 0x00002203, 0x00000000,
+  0x00002208, 0x00000004, 0x00002104, 0x00000000, 0x00002280, 0x00080008,
+  0x00002302, 0x00000004,
+};
+static const UInt32 kXeGInit3[] = {   // libxenon xe.c:464 Xe_pGInit3
+  0x000005c8, 0x00020000, 0x00000d04, 0x00000000,
+};
+static const UInt32 kXeGInit4[] = {   // libxenon xe.c:472 Xe_pGInit4
+  0x00000d02, 0x00010800, 0x00030a02, 0xc0100000, 0x07f00000, 0xc0000000,
+  0x00100000,
+};
+static const UInt32 kXeGInit5[] = {   // libxenon xe.c:482 Xe_pGInit5
+  0x00000d01, 0x04000000, 0xc0022100, 0x00000081, 0xffffffff, 0x80010000,
+  0xc0022100, 0x00000082, 0xffffffff, 0x00000000, 0x00000e42, 0x00001f60,
+  0x00000c85, 0x00000003, 0x0000057c, 0x0badf00d, 0x0000057b, 0x00000000,
+};
+static const UInt32 kXeGInit6[] = {   // libxenon xe.c:500 Xe_pGInit6
+  0x0002857e, 0x00010017, 0x00000000, 0x03ff02cf, 0x0002857e, 0x00010017,
+  0x00000004, 0x03ff02cf,
+};
+static const UInt32 kXeGInit7[] = {   // libxenon xe.c:509 Xe_pGInit7
+  0x000005c8, 0x00020000, 0x00000f01, 0x0000200e,
+};
+static const UInt32 kXeGInit9a[] = {   // libxenon xe.c:522 Xe_pGInit9
+  0x0000057e, 0x00010019,
+};
+static const UInt32 kXeGInit9b[] = {   // libxenon xe.c:522 Xe_pGInit9
+  0x0000057e, 0x0001001a,
+};
+static const UInt32 kXeGInit10[] = {   // libxenon xe.c:540 Xe_pGInit10
+  0x0000057e, 0x00010019, 0xc0003b00, 0x00000300,
+};
+
+struct XeStream {
+  UInt32 *words;
+  UInt32 count;
+  UInt32 limit;
+};
+
+static void xePut(XeStream *s, UInt32 value) {
+  if (s->count < s->limit) {
+    s->words[s->count] = value;
+  }
+  s->count++;
+}
+
+static void xePutAll(XeStream *s, const UInt32 *words, UInt32 count) {
+  for (UInt32 i = 0; i < count; i++) {
+    xePut(s, words[i]);
+  }
+}
+
+#define XE_PUT_ALL(s, table) xePutAll((s), (table), sizeof(table) / sizeof((table)[0]))
+
+static UInt32 xeXY(UInt32 x, UInt32 y) {          // xe.c:46 xy32
+  return x | (y << 16);
+}
+
+static void xeSetSurfaceClip(XeStream *s, UInt32 offsetX, UInt32 offsetY, UInt32 left, UInt32 top,
+                             UInt32 right, UInt32 bottom) {   // xe.c:155 Xe_pSetSurfaceClip
+  xePut(s, 0x00022080);
+  xePut(s, xeXY(offsetX, offsetY));
+  xePut(s, xeXY(left, top));
+  xePut(s, xeXY(right, bottom));
+}
+
+static void xeGInit0(XeStream *s) {               // xe.c:398
+  XE_PUT_ALL(s, kXeGInit0);
+  xeSetSurfaceClip(s, 0, 0, 0, 0, 16, 16);
+}
+
+static void xeGInit1(XeStream *s, UInt32 arg) {   // xe.c:443
+  xePut(s, 0x000005c8);
+  xePut(s, 0x00020000);
+  xePut(s, 0x00078d00);
+  for (UInt32 i = 0; i < 8; i++) {
+    xePut(s, arg | 1);
+  }
+  xePut(s, 0x00000d00);
+  xePut(s, arg);
+}
+
+static void xeGInit2(XeStream *s) {               // xe.c:454
+  for (UInt32 i = 0; i < 24; i++) {
+    xePut(s, 0xc0003600);
+    xePut(s, 0x00010081);
+  }
+}
+
+static void xeGInit8(XeStream *s) {               // xe.c:517
+  xeSetSurfaceClip(s, 0, 0, 0, 0, 1024, 720);
+}
+
+static void xeGInit9(XeStream *s) {               // xe.c:522
+  XE_PUT_ALL(s, kXeGInit9a);
+  xeGInit0(s);
+  for (UInt32 i = 0x10; i <= 0x70; i++) {
+    xeGInit1(s, 0x00000000 | (i << 12) | ((0x80 - i) << 4));
+  }
+  xeGInit2(s);
+  XE_PUT_ALL(s, kXeGInit9b);
+  xeGInit8(s);
+}
+
+static UInt32 libxenonGInitStream(UInt32 *words, UInt32 limit) {   // xe.c:554 Xe_pGInit
+  XeStream s = { words, 0, limit };
+  XE_PUT_ALL(&s, kXeGInitMeInit);
+  XE_PUT_ALL(&s, kXeGInit4);                      // Xe_pGInit4 (xe.c:472), then its Xe_pGInit3 (xe.c:464)
+  XE_PUT_ALL(&s, kXeGInit3);
+  XE_PUT_ALL(&s, kXeGInit5);                      // Xe_pGInit5 (xe.c:482)
+  xeSetSurfaceClip(&s, 0, 0, 0, 0, 1024, 720);   // Xe_pGInit6 (xe.c:500)
+  XE_PUT_ALL(&s, kXeGInit6);
+  xeSetSurfaceClip(&s, 0, 0, 0, 0, 1024, 720);   // Xe_pGInit10 (xe.c:540)
+  XE_PUT_ALL(&s, kXeGInit10);
+  XE_PUT_ALL(&s, kXeGInit7);                      // Xe_pGInit7 (xe.c:509)
+  xeGInit9(&s);
+  return s.count;
+}
+// libxenon-ginit end
+
+static const UInt32 kXeGInitMaxWords = 2048;
+
+bool XenosGPU::libxenonGInit(void) {
+  static UInt32 words[kXeGInitMaxWords];
+  UInt32 count = libxenonGInitStream(words, kXeGInitMaxWords);
+  if (count > kXeGInitMaxWords || _ringWrite + count >= kXenosRingbufferLength) {
+    IOLog("XenosGPU: libxenon Xe_pGInit: %lu dwords do not fit (ring at 0x%04lx), not sent\n",
+          (unsigned long)count, (unsigned long)_ringWrite);
+    return false;
+  }
+  UInt32 start = _ringWrite;
+  for (UInt32 i = 0; i < count; i++) {
+    ring(words[i]);
+  }
+  IOLog("XenosGPU: libxenon Xe_pGInit: %lu dwords at ring 0x%04lx to 0x%04lx (XenosGPUXeGInit)\n",
+        (unsigned long)count, (unsigned long)start, (unsigned long)_ringWrite);
+  return true;
+}
+
+//
+// Part 3 (decision 5): libxenon's Xe_pInit1 (xe.c:270-280), which libxenon runs only right after its 3D-block
+// reset (Xe_pReset, xe.c:282-301; Xe_Init does not call it). So here too only after XenosGPU's 3D-block reset
+// has run (a busy pipeline at start, or XenosGPUForceReset), after the snapshot is restored, in libxenon's
+// order and with its 1 ms wait. Off unless the personality key XenosGPUXeInit1 is set.
+//
+void XenosGPU::libxenonInit1(void) {
+  writeReg(0x01A8, 0);
+  writeReg(0x0E6C, 0xC0F0000);
+  writeReg(0x3400, 0x40401);
+  IODelay(1000);
+  writeReg(0x3400, 0x40400);
+  writeReg(0x3300, 0x3A22);
+  writeReg(0x340C, 0x1003F1F);
+  writeReg(0x00F4, 0x1E);
+  IOLog("XenosGPU: libxenon Xe_pInit1 written after the 3D block reset (XenosGPUXeInit1)\n");
+}
+
+//
+// The registers parts 1 to 3 write, as far as a read is known to be harmless, dumped before the first part
+// and after the last when any part's key is set (decision 5, term 3). Only registers an a2xx header names or
+// that an earlier dump or log read without a read error. Left out: 0x87E4 and 0x3C10 (their reads set RDERR,
+// above); the context registers of Xe_pGInit0 (0x8xxx, written again by our display state); the scratch
+// registers (in the main dump); and nine registers no header names and nothing has read so far (0x0204 and
+// 0x0208 of Xe_pGInit5's read-modify-writes, 0x1720, 0x2808 to 0x2814 of Xe_pGInit4, 0x3410, 0x3908): a read of
+// an unknown register may have side effects, so they wait for a decision of their own.
+//
+static const UInt16 kPartRegisters[] = {
+  0x00F4, 0x01A8, 0x0E6C, 0x3300, 0x3400, 0x340C,          // Xe_pInit1 (0x3400 SQ_GPR_MANAGEMENT)
+  0x07D4, 0x2054, 0x2154, 0x3C40, 0x3C44, 0x3C48, 0x3C4C,  // Xe_pMasterInit (0x07D4 read on 2026-11-25)
+  0x3214, 0x3294, 0x3408,                                  // Xe_pSetup, Xe_pGInit4/5 (0x3408 SQ_INST_STORE_MANAGMENT)
+  0x3404, 0x3C04                                           // Xe_pGInit5 SQ_FLOW_CONTROL, Xe_pGInit7 RB_BC_CONTROL
+};
+
+void XenosGPU::dumpPartRegisters(const char *when) {
+  const UInt32 count = sizeof(kPartRegisters) / sizeof(kPartRegisters[0]);
+  for (UInt32 i = 0; i < count; i += 8) {
+    char line[256];
+    UInt32 used = 0;
+    for (UInt32 j = i; j < count && j < i + 8 && used < sizeof(line) - 24; j++) {
+      used += snprintf(line + used, sizeof(line) - used, " %04x=%08lx", (unsigned)kPartRegisters[j],
+                       (unsigned long)readReg(kPartRegisters[j]));
+    }
+    IOLog("XenosGPU: part regs %s%s\n", when, line);
+  }
 }
 
 //
@@ -672,6 +889,10 @@ bool XenosGPU::quiesce(void) {
 }
 
 const char *XenosGPU::startCommandProcessor(void) {
+  const bool parts = _xeGInit || _xeInit1 || _libxenonInit;
+  if (parts) {
+    dumpPartRegisters("before the libxenon parts");
+  }
   haltCommandProcessor();
   if (!resetGraphicsBlocks("at start")) {
     return "3d-reset";
@@ -724,10 +945,19 @@ const char *XenosGPU::startCommandProcessor(void) {
     libxenonMasterInit();
   }
 
-  initMicroEngine();
+  if (_xeGInit) {
+    if (!libxenonGInit()) {
+      return "xe-ginit";
+    }
+  } else {
+    initMicroEngine();
+  }
   submit();
   if (!waitForRingDrain()) {
     return "me-init";
+  }
+  if (parts) {
+    dumpPartRegisters("after the libxenon parts");
   }
   if (!runMarker("command-processor")) {
     return "command-processor-marker";
