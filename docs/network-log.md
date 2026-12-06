@@ -478,7 +478,7 @@ kick ran last.
 ## Next step
 
 1. The `nw1u` sitting, when the lead queues it (proposed in
-   `coordination/notes/lead.md`, 13:40): everything for it is built and
+   `coordination/notes/lead.md`, 13:38): everything for it is built and
    checked; the files are on the Xbox.
 2. NW-3's test change (Q4) and NW-3 rebuilt on 0.0.6d7; NW-2 and NW-4
    rebuilt on the fixed code; the build for `platform` (decision 4) once a
