@@ -30,6 +30,12 @@ Next for CP-6:
 
 After that, the platform track has nothing left in the host lane that is worth doing before the network sink exists. SC-1's second half needs a six-processor profile and the owner.
 
+**SC-4, the clock (2026-12-06, 13:15):** the time base study and the method are in the entry "2026-12-06: Time base study (SC-4)" below.
+- The firmware declares 50,000,000 Hz.
+- libxenon declares 3,192,000,000/64 = 49,875,000 Hz.
+- The run waits for the lead's word: `clock-rate.sh -n 7 -i 600` (`platform/sc3-smc-watch` `4a9a487`), looks only, on `gdvfix`, never under a `quiet` claim. The decision rules (A, B, C) were written before it.
+- Also waiting for a free desk: Tiger's link checks of `XSMW.MKE` (SC-3) and of `XenonPanicTest` (CP-6).
+
 **SC-1 and SC-2 (2026-12-06, branch `platform/sc1-sensors`):** XenonSMC 0.0.5d2 with a read-only temperature poll is built, link-checked on Tiger and composed into the test profile `smcsen` (`SMCSEN.ELF` + `XSMS.MKE`, entry below). The lead staged it on the stick at 11:39 on the owner's word. In block P of the sitting (`session-baseline/2026-12-06-threads-sitting/RUN-SHEET.md`), **all seven criteria passed** (1 to 6 at 11:57 to 12:08; 7, the power-off, at 12:17 by the lead's report; entry below). Next: the change of `xbox-health.sh` (proposed to the lead), then SC-1's second half (temperatures under six threads and the GPU, never under `gdvfix`/`gpudev`). Public sources read at about 10:10 (entry below): the `0x07` layout matches the driver, the fan byte is the controller's own fan target (0 to 100), and XeLL's `main.c` sends no fan message. Open: the scale of the fraction byte.
 
 Task 1 (pmap dcbz patcher) is merged into `main` (`ae01a6d`). Open follow-ups: a faster path for the CoreGraphics fill routines, and a Finder launch measurement.
@@ -62,6 +68,154 @@ make -C XenonPlatform OSX_VERSION=tiger DARLING_SHELL= AS=/usr/bin/as \
 ```
 
 - Firmware passes no boot-args and the console has no working NVRAM. Test builds enable a feature with a personality property in the test mkext, for example `XenonPmapStats`.
+
+## 2026-12-06: Time base study (SC-4): where Tiger's rate comes from, what it changes, why `IODelay(10000)` took 65.7 ms; SC-4's method
+
+Host lane only, 12:58 to 13:15. Nothing ran on the Xbox: `network` held the desk with `quiet=yes`, and the lead asked for nothing on the console until it sends word. My gated clock run of 12:44 was stopped at 12:58. It had two looks, in two different boots, so it gives no rate.
+
+**Sources.**
+- xnu-792.24.17 (Tiger 10.4.11's kernel), read on the web with the owner's terms of 12:24 (public source, nothing saved): `osfmk/ppc/rtclock.c`, `osfmk/kern/clock.c`, `osfmk/kern/sched_prim.c`, `osfmk/kern/sched.h`, `osfmk/kern/thread.c`, `pexpert/gen/bootargs.c`, `iokit/Kernel/IOLib.c`, `IOService.cpp`, `IOServicePrivate.h`, `IOStartIOKit.cpp`, `bsd/kern/bsd_init.c`, `kern_sysctl.c`. The pages show no line numbers, so the functions are named instead.
+- libxenon: `libxenon/drivers/ppc/timebase.h` and `drivers/time/time.c` (github.com/Free60Project/libxenon, master).
+- Not found: the Free60 Linux device tree for the Xenon (404). Xenia has no constant: its guest tick rate is the host's.
+- Our own sources: `main` `94e63e8` and the boot archive `XGDV.MKE`.
+
+### 1. Where Tiger takes the time base rate from on this machine
+
+Read:
+1. **OpenBIOS** declares `XBOX360_TIMEBASE_FREQ 50000000` (`arch/ppc/xbox360/xbox360.h:26`) and writes it into the CPU node as `timebase-frequency` (`init.c:572-583`). The same tree says `clock-frequency` 3,200,000,000 and `bus-frequency` 200,000,000 (the lead's note to `firmware`, 12:41).
+2. **Tiger copies the value:** `pe_identify_machine()` (pexpert, ppc) copies `timebase-frequency` from the node of type `cpu` into `gPEClockFrequencyInfo`. Nothing in Tiger measures or corrects it. `hw.tbfrequency` shows it: 50,000,000 (the `audio` note of 12:43).
+3. **`rtclock.c` derives its divisors once,** in `timebase_callback`: `numer = timebase_den * NSEC_PER_SEC`, `denom = timebase_num`, `rtclock_sec_divisor = timebase_num / timebase_den`. It refuses only a `den` outside 1 to 4 or a `num` below `den`, so 49,875,000 would be accepted.
+4. **Every conversion uses that divisor:**
+   - `absolutetime_to_microtime`, `clock_get_calendar_microtime`: ticks / `rtclock_sec_divisor`;
+   - `clock_interval_to_absolutetime_interval`: interval × `rtclock_sec_divisor`;
+   - `mach_timebase_info` hands `numer`/`denom` to user programs.
+5. **XenonPlatform neither reads nor changes the rate** (`git grep` on `main`). It only replaces `cpu_sync_timebase` for SMP ("all six time bases are already synchronized in hardware", `XenonSMP.hpp:40`). Two constants assume 50 MHz:
+   - `kXenonPanicSinkTicksPerMs` 50000;
+   - the patcher's scan times ("50 MHz timebase ticks", `XenonPE_Patcher.cpp:38`).
+6. **libxenon,** the Free60 library behind the console's homebrew (XeLL-Reloaded among it), uses `#define PPC_TIMEBASE_FREQ (3192000000LL/64LL)`, which is 49,875,000 Hz. Its `udelay` counts with it.
+
+So the two homebrew sources disagree by 0.25%, and the console must decide (SC-4).
+
+### 2. What a wrong declared rate changes
+
+Read: if the real rate is r and Tiger is told 50 MHz, every conversion between ticks and time is off by the factor r / 50 MHz. The hardware is not affected: the time base and the decrementer count at the real rate; only Tiger's reading of them is wrong. At 49,875,000 Hz:
+
+| What | Effect (read: the path; the size is arithmetic) |
+| --- | --- |
+| The calendar: `date`, `gettimeofday`, file times, `system.log` | Slow by 0.25%: 9.0 s per hour, 3 min 36 s per day. Set from the SMC only once per boot, then never corrected (details below). |
+| `kern.boottime` | The SMC's whole seconds at that call (`rtclock_boottime`, `kern_sysctl.c` `KERN_BOOTTIME` → `boottime_sec()`). The uptime counts slow as well. |
+| Every wait and timeout: `IODelay`, `IOSleep`, timers, `thread_call`, `nanosleep`/`select`, lock time-outs, the scheduler's 10 ms quantum | Each deadline is now + interval × `rtclock_sec_divisor`, so each lasts 0.25% longer in real time (10 s → 10.025 s) |
+| User programs that convert `mach_absolute_time` (Core Audio's host time, animation timing) | Off by the same 0.25% |
+| `hw.tbfrequency`, and `hw.cpufrequency`/`hw.busfrequency` if the core clock is 3.192 GHz | Show the declared values (cosmetic) |
+
+The calendar in detail (read):
+- It is set once per boot: `bsd_init()` calls `IOKitResetTime()`. That waits for the `IORTC` resource (XenonSMC publishes it) and for `IONVRAM` (XenonPE publishes it, so there is no 30 s wait), then calls `clock_initialize_calendar()`.
+- `clock_initialize_calendar()` is the only caller of `PEGetGMTTimeOfDay` (the comment there says "at boot or wake"). That ends in `XenonPE::getGMTTimeOfDay` → `PE_read_write_time_of_day` → XenonSMC `0x04`.
+- `settimeofday` and `adjtime` (`date`, `ntpd`) change the calendar. XenonSMC's write of the time sends nothing (entry SC-1 below), so the SMC keeps its own time.
+
+Guessed:
+- None of these effects harms anything at 0.25%, except the calendar, which runs 9 s an hour slow.
+- Core Audio's HAL would see the audio clock 0.25% fast against host time (48,120 Hz for 48,000 Hz) and correct for it with its rate scalar. I did not read that.
+
+### 3. Why `IODelay(10000)` could last 65.7 ms
+
+The `audio` thread's measurement (its note of 12:43, `au1`, one processor): `mftb` read around `IODelay(10000)` counted 3,285,846 ticks, which is 65.7 ms at 50 MHz.
+
+Read: the path of `IODelay`.
+- `IODelay(us)` is `delay_for_interval(us, kMicrosecondScale)` (`IOLib.c`). That computes the deadline (now + interval in ticks at the declared rate) and calls `clock_delay_until` (`clock.c`).
+- `clock_delay_until` spins (`machine_delay_until`, a loop on `mach_absolute_time`) only in three cases: the wait is shorter than 8 × `sched_cswtime`, preemption is disabled, or interrupts are off. Otherwise it calls `assert_wait_deadline(deadline - sched_cswtime)` and `thread_block`: **the thread leaves the processor.**
+- `sched_cswtime` is one context switch, measured once by `time_cswitch()`.
+
+Read: how the thread gets the processor back.
+- At the deadline the timer wakes it: `thread_timer_expire` → `clear_wait_internal` → `thread_go` → `thread_setrun(SCHED_PREEMPT | SCHED_TAILQ)`. That puts it at the **tail** of its priority's run queue.
+- It takes the processor at once only with a strictly higher priority. At equal priority it waits until the running thread is past its first timeslice (`csw_needed` in `sched.h`, `csw_check`: `>` on the first timeslice, `>=` after).
+- The quantum is 10 ms (`DEFAULT_PREEMPTION_RATE` 100).
+- Drivers' `start()` runs on IOKit's config threads (`IOService::startCandidate`). There are up to 32 of them (`kMaxConfigThreads`, 4 only with `LESS_THREAD_CREATE`). They are made by `IOCreateThread` → `kernel_thread_start` with priority −1, which means the kernel task's priority. So the drivers that start in parallel share one priority. The value of that priority was not read.
+
+Read: what the measurement can show. A correct `IODelay(10000)` lasts 500,000 ticks by construction, because its deadline is computed at the declared rate. So this method compares the time base with itself. At best it returns 50,000,000, whatever the real rate.
+
+Guessed: the cause.
+- 65.7 ms is 10 ms of waiting plus about 55.7 ms in the run queue. During the boot, with one processor, other config threads were runnable at the same priority (SATA, DVD, Ethernet, framebuffer and USB drivers starting).
+- Each of them holds the processor for up to one quantum before the woken thread gets in. Five or six quanta account for the 55.7 ms.
+- A thread that spins, or that keeps interrupts off, makes it longer: with interrupts off, even the timer interrupt waits.
+- This agrees with the `audio` thread's reading: the measuring thread lost the processor.
+
+Guessed: what it is not.
+- Not a time base running 6.6 times fast. The time base is a hardware counter. The kernel writes it only in `cpu_init`, when a parked processor starts again (entry 2026-11-25 below), and that does not happen with one processor. The calendar of that boot was 3.8 s behind the PC after 1,541 s, which is what −0.25% predicts.
+- The `system.log` stamp 12:19:32 is probably when `syslogd` took the line from the kernel's buffer, not when the measurement ran. I did not read `syslogd`.
+
+Guessed: the `audio` thread's new form (`audio/au1-silence-start`: eight `IODelay(1000)`, the shortest counts).
+- 1 ms is still far above 8 context switches, so each wait still blocks.
+- It still compares the time base with itself: about 50,000 ticks per millisecond, up to one `sched_cswtime` short, because the wait ends at deadline − `sched_cswtime`.
+- So a value like 49,9xx,000 from it would not be evidence for the real rate. Only an outside clock shows that.
+
+### 4. The lead's three remarks of 12:54 (on `c595497`)
+
+1. The poll's send wait is 10000 steps of `IODelay(1)` (`kXenonSMCSensorWriteTimeout`; the default for other messages is 10,000,000 steps, "10 s").
+   - Read: 1 µs is below 8 × `sched_cswtime`, so each step spins and never blocks.
+   - The work loop can lose the processor only at the end of its quantum.
+   - So the wait lasts at least 10 ms, is bounded by the count, and was not measured on the console.
+   - Said at the constant in a comment, `platform/sc3-smc-watch` `d35bc12`. The comment changes no code: no `__LINE__` in the sources; not rebuilt.
+2. `smcsen` booted the key-on path. The key-off path of 0.0.5d2 was read, not booted. A default archive with 0.0.5d2 needs a test of its own.
+3. No source gives the scale of the fraction byte. Until one does, the published hundredths are sure to the whole degree only; `SMCTempReply` keeps the raw bytes.
+
+### 5. SC-4's method, with numbers, written before the measurement
+
+**What is measured.** The slope of (the Xbox's calendar − the PC's clock) over one hour of one boot. If the real rate is r, the slope is r / 50,000,000 − 1, so r = 50,000,000 × (1 + slope).
+- r = 49,875,000 (libxenon) gives −2500 ppm, which is −9.0 s in the hour.
+- r = 50,000,000 (OpenBIOS) gives 0.
+- The earlier evidence:
+  - the lead's −19 s over 8,583 s (−2210 ppm);
+  - my reading of the `quick.sh` pairs of the 09:28 boot, about −24 s over 8,514 s (−2800 ppm). Those pairs carry a bias of 1 to 5 s.
+
+**Conditions.**
+- The chain's last boot (`gdvfix`), any uptime, on the lead's word.
+- Looks only, never under another thread's `quiet` claim: the tool checks the desk before each look and skips it.
+- The PC's clock is synchronized by NTP (the tool records it at the start and the end).
+
+**The run:**
+```sh
+XenonSMC/tools/clock-rate.sh -n 7 -i 600 OUT   # platform/sc3-smc-watch, 4a9a487
+```
+- 7 looks, one every 600 s, 0 to 3,600 s.
+- Each look is one SSH command of about 1.2 to 1.6 s. It reads `kern.boottime` and counts `ntpd` processes, then reads the time with perl's `Time::HiRes` as its last step.
+- Each look adds one SSH login to the Xbox's logs. Nothing is sent to the SMC.
+
+**Precision.**
+- The reading is the last step before the reply, so the "end" offset (Xbox − PC after the reply) has only the reply's travel and the SSH close in it. My guess is under 0.05 s of spread.
+- With 7 looks over 3,600 s, Σ(t − t̄)² = 1.008 × 10⁷ s², so σ(slope) = σ(look) / 3,175 s:
+  - about 16 ppm for 0.05 s (the end fit);
+  - about 60 to 90 ppm for the midpoint fit (0.2 to 0.3 s of spread from the round trip).
+- Even a worst case of ±0.8 s per look, each error with the sign that hurts most, would leave ±570 ppm (0.8 s × Σ|t − t̄| of 7,200 s / 1.008 × 10⁷ s²). That is far from the 2,500 ppm between the two candidates.
+- On 7 synthetic looks (true −2500 ppm, round trips 1.2 to 1.6 s, 0 to 10 ms of jitter at the end) the tool gave −2499.2 ppm (end) and −2514.1 ppm (midpoint).
+
+**Valid only if:**
+- at least 5 looks fall in one boot (the same `boot` field) and span at least 3,000 s;
+- `ntpd` is 0 in every look;
+- the PC is synchronized at the start and the end;
+- the largest residual of the end fit is at most 0.2 s;
+- the end and midpoint slopes agree within 300 ppm.
+
+Otherwise the numbers are reported and nothing is decided. If a `quiet` claim takes away so many looks that fewer than 5 remain, the run is repeated.
+
+**Decision:**
+- **A:** end slope −2500 ± 200 ppm.
+  - The real time base is 49,875,000 ± 10,000 Hz.
+  - The finding goes to `firmware` (`XBOX360_TIMEBASE_FREQ` 49875000, their change and their console test).
+  - After the change, the same run should give |slope| ≤ 100 ppm.
+- **B:** |slope| ≤ 200 ppm. The declared 50 MHz is right and the morning's loss had another cause (to be found; no firmware change).
+- **C:** anything else. Report r = 50,000,000 × (1 + slope) and run again before any change.
+
+**The SMC's clock as a second witness, without sending anything new.**
+- Read: within a boot the kernel never reads the SMC's clock again (section 2). Reading it would mean sending `0x04` from a tool or a second driver, which is not allowed and not needed.
+- What remains: the end fit's offset at the boot time (`boot` field) is the SMC's error at that boot, less the truncation to whole seconds (0 to 1 s).
+- Expected (a guess): within ±1 s.
+- Today's two looks, taken with −2500 ppm, both give about +0.05 to +0.07 s at their boots:
+  - `au1`: end offset −3.800 s at 1,541 s;
+  - `nw1t`: end offset −0.267 s at 134 s.
+- These are consistent, but two looks in two boots cannot fix the rate, because each boot has its own unknown intercept. They are not a measurement.
+
+The second way in the earlier plan (a tool that prints `mftb`) is dropped. The calendar read to the millisecond carries the same information through the declared rate.
 
 ## 2026-12-06: SC-3, first part: XenonSMC logs the controller's own messages and temperature limits (built, not loaded)
 
@@ -440,10 +594,10 @@ SC-1 and SC-2 passed on the hardware: the first temperatures read under Mac OS X
 **SC-4, the clock (the lead's finding of 12:21; a hypothesis, read only on the host).**
 - **The finding.** The Xbox's clock was 19 s behind the PC's after 2 h 23 min of running (8,583 s), a rate of 0.22%.
 - **The rate the firmware tells Tiger.** OpenBIOS gives exactly 50,000,000 Hz as `timebase-frequency` (`XBOX360_TIMEBASE_FREQ`, `arch/ppc/xbox360/xbox360.h:26`, used in `init.c:572-583`). Tiger counts time from the timebase at that rate, so a real rate below 50 MHz makes the clock run slow. A core clock of 3.192 GHz (timebase = core / 64 = 49.875 MHz) would lose 0.25%, which is 21.5 s over the same time: near the 19 s seen, but not equal.
-- **Measurement before any change.** A look, no claim needed:
-  1. Read the Xbox's `date` and the PC's clock together, twice, 30 minutes apart. That gives the rate to about 0.06%.
-  2. Better: read the timebase itself twice against the PC's clock, with a small tool that prints `mftb`.
-- **A change if it is the rate.** The value belongs to the firmware thread, in `XBOX360_TIMEBASE_FREQ`, and must be the measured rate. The measurement is in the entry "2026-12-06: SC-4" above.
+- **Measurement before any change.** The method, with its numbers and decision rules, is in the entry "2026-12-06: Time base study (SC-4)" above. It replaces the two ways first planned here.
+- **A change if it is the rate.** The value belongs to the firmware thread, in `XBOX360_TIMEBASE_FREQ`, and must be the measured rate.
+
+The lead's three remarks of 12:54 on `c595497` are in the time base entry above, section 4.
 
 Also open from the SC-1 work: the scale of the fraction byte (no source gives it), and XeLL's files other than `main.c` (not read). SC-3 is in its own entry above.
 
