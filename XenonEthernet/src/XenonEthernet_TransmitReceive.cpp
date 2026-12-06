@@ -120,6 +120,9 @@ UInt32 XenonEthernet::sendTxPacket(mbuf_t packet) {
 
   segmentCount = _txCursor->getPhysicalSegmentsWithCoalesce(packet, segments, kXenonEthernetTxMaxSegCount);
   if (segmentCount == 0) {
+    if (_netStats != NULL) {
+      _netStats->outputErrors++;
+    }
     freePacket(packet);
     XEDBGLOG("Failed to get segments for TX packet");
     return kIOReturnOutputDropped;
@@ -222,6 +225,9 @@ if (_txWriteIndex < 10)
     if (_txDescStates[_txReadIndex].packet != NULL) {
       freePacket(_txDescStates[_txReadIndex].packet);
       _txDescStates[_txReadIndex].packet = NULL;
+      if (_netStats != NULL) {
+        _netStats->outputPackets++;
+      }
     }
 
     // Clear out the descriptors.
@@ -322,9 +328,15 @@ void XenonEthernet::handleRxInterrupt(void) {
     XenonEthernetEieio();
     desc->flags = OSSwapHostToLittleInt32(kXenonEthernetRxFlagsInterrupt | kXenonEthernetRxFlagsOwner);
 
-    // A dropped frame has no packet; never pass NULL to inputPacket().
+    // A dropped frame has no packet; never pass NULL to inputPacket(). Counted before
+    // flushInputQueue(), which hands the counts' change to the BSD interface.
     if (packetReceived != NULL) {
+      if (_netStats != NULL) {
+        _netStats->inputPackets++;
+      }
       _ethInterface->inputPacket(packetReceived, packetLength, IONetworkInterface::kInputOptionQueuePacket);
+    } else if (_netStats != NULL) {
+      _netStats->inputErrors++;
     }
     _rxIndex = RX_NEXT(_rxIndex);
   }
