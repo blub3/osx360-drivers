@@ -432,3 +432,19 @@ Added to the AU-3 sitting (after G9, at the owner's T): **G10** a 44.1 kHz track
 1. The AU-3 sitting (its own, later; the lead orders the queue): stage `au3`, run the steps above with the owner.
 2. Today, after AU-1's block: nothing for AU-3 on the Xbox, except Tiger's no-load link check of `b797d23` when the desk is free.
 3. When the AU-3 sitting is queued: compose its mkext from the branch head (C3), check it, and give the lead the ELF to make.
+
+## 2026-12-06 13:46: stopped at the usage limit
+
+The lead's 13:44 request (runs C0 5 and three HDMI sentences with XenosGPU
+loaded, then the timer step) is not run: my usage limit was reached before
+the claim. Answers to the lead's two questions are in
+`coordination/notes/lead.md` (13:46): at -50 dB the sentences come out at about
+-64 dBFS RMS, about 40 dB under normal TV dialog, so "nothing heard" is
+expected at a normal TV setting; and kernel_task's 59% at rest does not come
+from XenonAudio, whose timer stops with the engine.
+
+**Next step:** claim, check load and XenosGPU in kextstat (b11 hung at
+13:44:26), `audio-au1.sh runs C0 5`, announce + 5 s, `runs C0-hdmi 3`
+with the owner, `audio-au1.sh timer` (external interrupts at rest), release,
+note with the numbers beside 13:28 and 13:39. tw1 (queue entry 23) stays on
+hold.
