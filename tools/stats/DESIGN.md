@@ -27,10 +27,11 @@ PowerPC. Written 2026-12-06 for task 1 (`docs/threads/stats.md` in the
 
 **Name.** `XenonStats`, the working name of the brief. It fits the
 project's `Xenon*` driver names and says what the program does. I keep it
-unless the lead prefers another. Bundle identifier, proposed:
-`com.github.blub3.osx360.XenonStats` (the preferences file is named after
-it, so it should be settled before anyone uses the program; the drivers'
-`fish.goldfish64.osx360.*` belongs to the drivers' first author).
+unless the lead prefers another. Bundle identifier:
+`io.github.blub3.osx360.XenonStats` (decided by the lead on 2026-12-06 at
+18:51, `coordination/decisions.md`, 6: the account's own domain is
+`blub3.github.io`; the drivers' `fish.goldfish64.osx360.*` belongs to the
+drivers' first author). The preferences file is named after it.
 
 ## 2. What it shows
 
@@ -328,14 +329,13 @@ Pass criteria with numbers are written in `LOG.md` before each run.
    32-bit counters wrap after 4 GB, which at 100 Mbit/s takes more than 5
    minutes, far longer than an interval.
 
-## 11. Decisions I need (from the lead, or the owner through the lead)
+## 11. Decisions (asked 2026-12-06 18:48, decided by the lead at 18:51)
 
-1. The name `XenonStats` and the bundle identifier
-   `com.github.blub3.osx360.XenonStats`.
-2. Where it runs on the Xbox: `~/osx360-stats/XenonStats.app`, started by
-   hand. A login item or a place in `/Applications` only on the owner's OK.
-3. Whether CI should build `tools/stats/` (a `shared:` change of `.github/`,
-   and Darling's Xcode 3 tools would need the 10.4u SDK).
+1. The name `XenonStats`: yes, as the working name. The bundle identifier:
+   `io.github.blub3.osx360.XenonStats` (not the `com.github.…` I proposed).
+2. On the Xbox: `~/osx360-stats/XenonStats.app`, started by hand. A login
+   item or a place in `/Applications` only on the owner's word.
+3. CI for `tools/stats/`: not now.
 
 ## 12. Steps after task 1 (proposed)
 
