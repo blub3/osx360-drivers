@@ -63,6 +63,81 @@ make -C XenonPlatform OSX_VERSION=tiger DARLING_SHELL= AS=/usr/bin/as \
 
 - Firmware passes no boot-args and the console has no working NVRAM. Test builds enable a feature with a personality property in the test mkext, for example `XenonPmapStats`.
 
+## 2026-12-06: SC-3, first part: XenonSMC logs the controller's own messages and temperature limits (built, not loaded)
+
+**Branch.** `platform/sc3-smc-watch`, from `platform/sc1-sensors` `6d2109a`, so that the tested branch stays as it passed. Its own worktree is `worktrees/drivers-platform-sc3`. The change is commit `75111c5`, XenonSMC 0.0.5d3.
+
+**What it does.** Read only. Nothing new is sent: the poll's `0x07` is still the only message, and the never-send list is untouched. Each part has a key, off by default.
+- **`XenonSMCLogAsync`: the controller's own messages.**
+  - The interrupt filter copies every `0x83` message the controller sends by itself into an 8-entry ring, under the existing lock. It does not log in the filter.
+  - `handleInterrupt` logs each one on the work loop, with a name: `System controller message 83 70 …: THERMAL SHUTDOWN TRIGGERED: …`. The other names are power button, sync button, tilt switch, infrared button, soft reset acknowledged, AV cable change and eject button.
+  - It publishes `SMCAsyncMessages` and `SMCAsyncLast`. Messages beyond the ring's 8 are counted as lost.
+  - The existing handling of power, sync and tilt is unchanged.
+- **`XenonSMCTempLimitCPU/GPU/EDRAM/Chassis`: temperature limits** (whole degrees from 30 to 110, otherwise none; only with the poll on).
+  - The driver logs once when a temperature reaches its limit, and once when it is back more than 3.00 °C below it.
+  - It publishes `SMCTempOverLimit` (a bit per sensor) and `SMCTempLimitCrossings`.
+
+**Build.** G5, `~/osx360-build/platform/sc3/src`, from clean twice: 0 warnings, `e8f5e94fd432c0e7a4b2b50531a658be` (61,444 bytes) both times. Kernel imports: 380, identical to the tested 0.0.5d2's (none added, all in the union of `XGDV.MKE`).
+
+**Test profile `smcwat`** (composed, not staged; files on the G5 in `~/osx360-build/platform/sc3/out/` with `MD5SUMS`):
+
+| File | MD5 | Made from |
+| --- | --- | --- |
+| `XSMW.MKE` (354,272 bytes) | `325dcbe6259c74ddd0617130c22e55de` | `XGDV.MKE` with only XenonSMC replaced (`repack_kext.py`: the other seven byte-identical) |
+| XenonSMC plist in it | `a0be93922330f71188140b560624c415` | the built plist (`f8b33135…`) with the poll on, logging on, and the limits CPU 66, GPU 62, eDRAM 58, chassis 40 °C (6 lines) |
+| `SMCWAT.ELF` | `ee46f90365fe77774c1b1b32288bbe19` | `GDVFIX.ELF` with the mkext name `XSMW.MKE` (3 bytes differ) |
+
+The limits sit just above the idle values of block P (CPU 65.0, GPU 61.2, eDRAM 56.7, chassis 37.8 °C), so that a short load crosses at least the CPU's. Still to do: Tiger's `mkextunpack` and no-load link check, when the desk allows.
+
+### Pass criteria for `smcwat` (written 2026-12-06 at about 12:50, before any run)
+
+One start from the eject button, one processor, about 20 minutes, the owner at the console.
+
+1. **Boot:**
+   - the seven drivers with XenonSMC **0.0.5d3**, one processor, no `panic.log`;
+   - the kind of boot written down.
+2. **Armed.** In this boot's `system.log` (counted without the `sudo:` lines), exactly 1 line each:
+   - `Logging the system controller's own messages (0x83)`;
+   - `Temperature limits: CPU 66, GPU 62, eDRAM 58, chassis 40 C`;
+   - `Sensor poll every 10 s`.
+
+   In `ioreg`, `SMCAsyncMessages` is 0 before step 3.
+3. **A message of the controller's own.** The owner presses the **sync button** once; the PC notes the time. It is harmless: it pairs wireless controllers, and XenonSMC only notes it.
+   - Within 2 s, `system.log` has exactly 1 line `System controller message 83 13 …: sync button`.
+   - `SMCAsyncMessages` = 1.
+   - No other new line from XenonSMC.
+4. **A limit, crossed both ways.**
+   - Load: 3 minutes of one busy loop (`yes > /dev/null`), started over SSH, then stopped.
+   - Within 2 polls (20 s) of the first read with CPU ≥ 66.00 °C, there is exactly 1 line `CPU temperature … reached its limit of 66 C`. While the CPU stays above, no second line.
+   - Within 10 minutes after the load, exactly 1 line `… is back below its limit of 66 C`, at a read below 63.00 °C.
+   - `SMCTempLimitCrossings` ≥ 1, and `SMCTempOverLimit` back to 0 at the end.
+   - If the CPU does not reach 66 °C in 3 minutes: write down the highest value. That is not a failure of the code, but criterion 4 is then open.
+5. **Answers:** `SMCSensorWriteFailures` 0, and replies ≥ requests − 1, as in block P.
+6. **Regressions:** the health check with 0 failures.
+7. **Power-off:** `sudo shutdown -h now` switches the console off within 60 s.
+
+`83 70` itself cannot be provoked safely; criterion 3 tests its path with the sync button.
+
+### A clean shutdown above a second limit: design only, for the owner to decide
+
+**What it would be.** Second limits per sensor (keys `XenonSMCTempShutdown…`). When a sensor stays above its second limit for 2 polls in a row, Mac OS X shuts down by itself in an orderly way.
+
+**How. My recommendation is the user-space path:**
+- The driver only publishes a flag.
+- A small StartupItem shell script on the Xbox reads it with `ioreg` every 10 s and runs `shutdown -h now`. That is the same orderly path as the owner's own shutdown: disks unmounted, logs written.
+- A shutdown started from the kernel (`PEHaltRestart`) skips the unmount.
+- `IOPMrootDomain`'s over-temperature notice puts the system to sleep, which this console does not support.
+
+**What could go wrong:**
+1. **A wrong reading.** A bad byte or a parsing fault shuts down a working console, and every restart needs the owner (Aurora). Remedy: 2 polls in a row, and a sanity range: a value above 110 °C or a jump of more than 10 °C in one poll counts as a fault, not as heat.
+2. **Limits too low.** The console switches off during normal work, for example GPU work under six processors. Remedy: set the limits only after SC-1's second half has measured the temperatures under load.
+3. **Limits too high.** The controller's own thermal shutdown comes first (its threshold is not known; no public source gives it). Then the clean shutdown never fires, and it does no harm.
+4. **After `83 70`.** A clean shutdown needs about 20 to 30 s, and the controller switches off within about 5 s. So the second limit must sit below the controller's own; `83 70` itself only allows a log line.
+5. **The watcher fails or is not installed.** Nothing happens, as today. No harm, but no protection.
+6. **A shutdown at an awkward moment.** For example during a write to the boot stick or another thread's sitting: the stick's protocol assumes no unplanned stops. Remedy: the watcher logs into `system.log` 30 s before it shuts down, and the owner can switch it off with a key.
+
+**Needs the owner's decision:** whether the console may switch itself off at all, and at which limits. A proposal for the limits would follow SC-1's second half.
+
 ## 2026-12-06: CP-6 candidate, XenonPlatform 0.0.5d6 with panic sinks (built, not loaded)
 
 **Branch and base.** `platform/cp6-panic-record`, from `de8093b`, as the lead decided at 11:33. Its own worktree is `worktrees/drivers-platform-cp6`.
@@ -368,7 +443,9 @@ SC-1 and SC-2 passed on the hardware: the first temperatures read under Mac OS X
 - **Measurement before any change.** A look, no claim needed:
   1. Read the Xbox's `date` and the PC's clock together, twice, 30 minutes apart. That gives the rate to about 0.06%.
   2. Better: read the timebase itself twice against the PC's clock, with a small tool that prints `mftb`.
-- **A change if it is the rate.** The value belongs to the firmware thread, in `XBOX360_TIMEBASE_FREQ`, and must be the measured rate. After a pass: `xbox-health.sh` prints the temperatures (proposed to the lead; the file is on `gpu/xenos-driver`, not on `main`), then SC-1's second half under six threads and the GPU on a profile that allows six processors (never `gdvfix`/`gpudev`). For SC-3: log the unsolicited `83 70` (thermal shutdown triggered). Open: the scale of the fraction byte (no source gives it), and XeLL's files other than `main.c` (not read).
+- **A change if it is the rate.** The value belongs to the firmware thread, in `XBOX360_TIMEBASE_FREQ`, and must be the measured rate. The measurement is in the entry "2026-12-06: SC-4" above.
+
+Also open from the SC-1 work: the scale of the fraction byte (no source gives it), and XeLL's files other than `main.c` (not read). SC-3 is in its own entry above.
 
 ## 2026-11-25: SMP two-hour uptime test with six CPUs
 
