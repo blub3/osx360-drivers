@@ -27,7 +27,11 @@ static const char *kXenonEthEventNames[kXenonEthEventCount] = {
   "XenonEthLinkWatchFound",
   "XenonEthTxKick",
   "XenonEthEnable",
-  "XenonEthStop"
+  "XenonEthStop",
+  "XenonEthPanicCall",
+  "XenonEthPanicNotSent",
+  "XenonEthPanicFrameSent",
+  "XenonEthPanicFrameLost"
 };
 
 //
@@ -90,6 +94,7 @@ bool XenonEthernet::start(IOService *provider) {
   if (_stopOnDisable) {
     XESYSLOG("Stop on disable is on: disable() stops the controller and frees its buffers, enable() starts it again");
   }
+  _panicSinkEnabled = (getProperty("XenonEthernetPanicSink") == kOSBooleanTrue);
   _testKnobsEnabled = (getProperty("XenonEthernetTestKnobs") == kOSBooleanTrue);
   if (_testKnobsEnabled) {
     XESYSLOG("Test knobs are on: every %u frames one no-mbuf drop and one failed set; every %u receive handlings a %u ms hold",
@@ -170,8 +175,22 @@ bool XenonEthernet::start(IOService *provider) {
   }
   _ethInterface->registerService();
 
+  // The panic sink last, when the rings and the registers it uses are ready.
+  if (_panicSinkEnabled) {
+    panicSinkStart();
+  }
+
   XEDBGLOG("Started Xenon Ethernet controller");
   return true;
+}
+
+//
+// Stops the driver: the panic sink goes first, before anything it uses goes away.
+// Overrides IOService::stop().
+//
+void XenonEthernet::stop(IOService *provider) {
+  panicSinkStop();
+  super::stop(provider);
 }
 
 //
