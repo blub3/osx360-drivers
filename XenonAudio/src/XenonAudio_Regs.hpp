@@ -66,6 +66,17 @@
 #define kXenonAudioIdleSignalMax            256
 
 //
+// AU-3 candidate (docs/audio-interrupt.md, "AU-3: the volume scale"), off unless its key is set.
+// XenonAudioGainTop: absent (or any value above 60) = the old volume table (-120 to -50 dB);
+// T = 0 to 60 = the gain the volume control announces (-39.5 dB at 0 to 0 dB at 99), lowered by
+// T dB, so T = 50 is as loud as the old table at full volume and T = 0 is the right full scale.
+// The test switch may make it at most 10 dB louder per step (the old table counts as T = 50).
+#define kXenonAudioGainTopMax               60
+#define kXenonAudioGainTopOff               255
+#define kXenonAudioGainTopOldEquivalent     50
+#define kXenonAudioGainStepMax              10
+
+//
 // Fills frames of the 16-bit stereo sample buffer with the idle signal (zero when idle is 0).
 // Frame parity decides the sign, so the pattern is continuous across calls and buffer wraps.
 // Native stores, as clipOutputSamples writes the samples the hardware plays.

@@ -118,6 +118,18 @@ bool XenonAudioDevice::initHardware(IOService *provider) {
              _keepRunning, _idleSignal, _ticksPerSecond);
   }
 
+  // AU-3 candidate: the old volume table unless the key is a number from 0 to 60 (a missing key or
+  // one of another type must not read as 0, which is full scale).
+  _gainTop = kXenonAudioGainTopOff;
+  if (OSDynamicCast(OSNumber, getProperty("XenonAudioGainTop")) != NULL) {
+    _gainTop = readKeyNumber("XenonAudioGainTop", kXenonAudioGainTopOff);
+  }
+  if (_gainTop > kXenonAudioGainTopMax) {
+    _gainTop = kXenonAudioGainTopOff;
+  } else {
+    XESYSLOG("AU-3 candidate: volume table with full volume at -%u dB", _gainTop);
+  }
+
   // Create audio engines for outputs.
   _audioOutputEngine = createAudioEngine(_sampleBuffer, kXenonSampleBufferLength, "Xbox 360 A/V");
   if (_audioOutputEngine == NULL) {
@@ -510,6 +522,8 @@ void XenonAudioDevice::updatePosition(bool keepAllValid) {
 //   XenonAudioUseInterrupt 1 = interrupt mode, 0 = polling timer; applies at the next engine start
 //   XenonAudioKeepRunning  AU-1 candidate A, 0 to 2 (XenonAudio_Regs.hpp)
 //   XenonAudioIdleSignal   AU-1 candidate B, 0 to 256 LSB (XenonAudio_Regs.hpp)
+//   XenonAudioGainTop      AU-3 candidate, 0 to 60 dB below full scale, 255 = old table; at most
+//                          10 dB louder per step (XenonAudio_Regs.hpp)
 // Overrides IORegistryEntry::setProperties().
 //
 IOReturn XenonAudioDevice::setProperties(OSObject *properties) {
@@ -567,13 +581,29 @@ IOReturn XenonAudioDevice::setProperties(OSObject *properties) {
     _idleSignal = number->unsigned32BitValue();
     changed = true;
   }
+  // AU-3 candidate. 0 to 60: the corrected table lowered by that many dB; 255: the old table.
+  // For the listener's ears and speakers, at most 10 dB louder than the setting in force.
+  number = OSDynamicCast(OSNumber, dict->getObject("XenonAudioGainTop"));
+  if (number != NULL) {
+    UInt32 top     = number->unsigned32BitValue();
+    UInt32 current = (_gainTop > kXenonAudioGainTopMax) ? kXenonAudioGainTopOldEquivalent : _gainTop;
+    if ((top != kXenonAudioGainTopOff) && (top > kXenonAudioGainTopMax)) {
+      return kIOReturnBadArgument;
+    }
+    if ((top != kXenonAudioGainTopOff) && ((top + kXenonAudioGainStepMax) < current)) {
+      XESYSLOG("Test switches: gain top %u refused, more than %u dB louder than %u", top, kXenonAudioGainStepMax, current);
+      return kIOReturnBadArgument;
+    }
+    _gainTop = top;
+    changed = true;
+  }
   if (!changed) {
     return kIOReturnUnsupported;
   }
 
-  XESYSLOG("Test switches: ack %02X, position fix %u, reset on start %u, interrupt mode %u (now %s), keep running %u, idle signal %u, aligned starts %u",
+  XESYSLOG("Test switches: ack %02X, position fix %u, reset on start %u, interrupt mode %u (now %s), keep running %u, idle signal %u, aligned starts %u, gain top %u",
            _ackMask, _positionFix, _resetOnStart, _wantInterrupt, _intEnabled ? "interrupt" : "timer", _keepRunning,
-           _idleSignal, _alignCount);
+           _idleSignal, _alignCount, _gainTop);
   return kIOReturnSuccess;
 }
 

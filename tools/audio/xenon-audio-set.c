@@ -9,6 +9,8 @@
  *   xenon-audio-set keep 0|1|2        AU-1 candidate A: keep the DMA running between sounds (1: restart
  *                                     at the next start, 2: never restart), from the next engine stop
  *   xenon-audio-set idle 0..256       AU-1 candidate B: idle signal in LSB (0 = off), at once
+ *   xenon-audio-set gain 0..60|255    AU-3 candidate: full volume T dB below full scale (255 = the old
+ *                                     table); the driver refuses more than 10 dB louder per step
  *
  * Build on Mac OS X 10.4 or later:
  *   gcc -arch ppc -mmacosx-version-min=10.4 -isysroot /Developer/SDKs/MacOSX10.4u.sdk \
@@ -26,7 +28,7 @@ int main(int argc, char **argv) {
   int value;
 
   if (argc != 3) {
-    fprintf(stderr, "usage: %s ack|posfix|reset|interrupt|keep|idle <number>\n", argv[0]);
+    fprintf(stderr, "usage: %s ack|posfix|reset|interrupt|keep|idle|gain <number>\n", argv[0]);
     return 2;
   }
   if (strcmp(argv[1], "ack") == 0) {
@@ -41,6 +43,8 @@ int main(int argc, char **argv) {
     key = CFSTR("XenonAudioKeepRunning");
   } else if (strcmp(argv[1], "idle") == 0) {
     key = CFSTR("XenonAudioIdleSignal");
+  } else if (strcmp(argv[1], "gain") == 0) {
+    key = CFSTR("XenonAudioGainTop");
   } else {
     fprintf(stderr, "unknown switch %s\n", argv[1]);
     return 2;

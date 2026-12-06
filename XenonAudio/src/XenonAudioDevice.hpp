@@ -51,6 +51,11 @@ public:
     return _idleSignal;
   }
 
+  // AU-3 candidate: 0 to 60 = corrected volume table lowered by that many dB, otherwise the old one.
+  inline UInt32 getGainTop(void) {
+    return _gainTop;
+  }
+
 private:
   IOPCIDevice                   *_pciParent;
   IOMemoryMap                   *_mmioMap;
@@ -84,6 +89,9 @@ private:
   bool                          _idleRunning;
   UInt32                        _idleFilled;
   UInt32                        _alignCount;
+
+  // AU-3 candidate (XenonAudioGainTop personality key, absent by default; XenonAudio_Regs.hpp).
+  volatile UInt32               _gainTop;
 
   // Descriptor and sample buffers.
   UInt32                      *_descBuffer;
