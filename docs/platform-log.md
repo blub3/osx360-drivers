@@ -92,9 +92,13 @@ Read:
 5. **XenonPlatform neither reads nor changes the rate** (`git grep` on `main`). It only replaces `cpu_sync_timebase` for SMP ("all six time bases are already synchronized in hardware", `XenonSMP.hpp:40`). Two constants assume 50 MHz:
    - `kXenonPanicSinkTicksPerMs` 50000;
    - the patcher's scan times ("50 MHz timebase ticks", `XenonPE_Patcher.cpp:38`).
-6. **libxenon,** the Free60 library behind the console's homebrew (XeLL-Reloaded among it), uses `#define PPC_TIMEBASE_FREQ (3192000000LL/64LL)`, which is 49,875,000 Hz. Its `udelay` counts with it.
+6. **libxenon,** the Free60 library for the console's homebrew, uses `#define PPC_TIMEBASE_FREQ (3192000000LL/64LL)`, which is 49,875,000 Hz. Its `udelay` counts with it.
+7. **Other sources disagree.** The `firmware` thread read more at fixed commits (its note to the lead, 13:11):
+   - XeLL-Reloaded's `source/lv1/time.c` and its `xenon.dts` say 50,000,000, and so does the Xbox 360 Linux patch.
+   - libxenon itself had 49,875,000 in 2009, 50 MHz from 2010, and 49,875,000 again since 2011-09-13 ("preciser frequency").
+   - None of them shows a measurement.
 
-So the two homebrew sources disagree by 0.25%, and the console must decide (SC-4).
+So the sources disagree by 0.25%, and the console must decide (SC-4).
 
 ### 2. What a wrong declared rate changes
 
@@ -214,6 +218,13 @@ Otherwise the numbers are reported and nothing is decided. If a `quiet` claim ta
   - `au1`: end offset −3.800 s at 1,541 s;
   - `nw1t`: end offset −0.267 s at 134 s.
 - These are consistent, but two looks in two boots cannot fix the rate, because each boot has its own unknown intercept. They are not a measurement.
+
+**With the `firmware` thread's test.**
+- The `firmware` thread's criteria for its candidate (`claude/timebase-rate` `1618c50`, which declares 49,875,000; `session-baseline/2026-12-06-timebase/criteria.md`, 13:10) need an hour of drift on `gdvfix` (R0) and an hour on the candidate (R1).
+- Their criteria say this method governs where the two differ. So this run is their R0, and the same tool gives R1. Their P9 (R1 − R0 = +2506 ± 250 ppm) reads directly from the end slopes.
+- The difference: their P10 accepts 49,875,000 if |R1| ≤ 600 ppm, a band set by whole-second readings. With millisecond readings this method separates the candidates at ±200 ppm (decision A).
+- Example: the morning's record (−2210 ppm, if confirmed to ±20 ppm) would pass their P10 (R1 about +290 ppm) and give C here. That would mean a real rate near 49,889,000 that neither source names.
+- Which value is then declared is the `firmware` thread's, the lead's and the owner's call.
 
 The second way in the earlier plan (a tool that prints `mftb`) is dropped. The calendar read to the millisecond carries the same information through the declared rate.
 
