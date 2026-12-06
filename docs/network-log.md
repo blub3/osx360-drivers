@@ -277,6 +277,204 @@ During the sitting block, with the claim: if `nw1-test.sh` falls back to
 SSH, one `nc -v` transfer of 1 MiB with the Xbox's side watched
 (`netstat -an`) tells the cause, before the baseline at the end.
 
+## 2026-12-06 12:52 to 12:59: the `nw1t` sitting, block N: FAIL, link lost in the first flood
+
+Profile `nw1t` (`NW1T.ELF` + `XNWT.MKE`), staged and started by the lead:
+kernel 12:47:31 by the eject button, SSH 12:48:15; cache boot, 64691 free
+pages; one processor; the stick's default already back on `gdvfix`. Desk
+claimed by `network` with `quiet` at 12:52, released 12:59. Test
+`XenonEthernet/tools/nw1-test.sh` from `e12a166`, log in
+`~/xbox-test-logs/nw1-test.log` on this host.
+
+| No. | Result | Numbers |
+| --- | --- | --- |
+| P1 | pass | XenonEthernet 0.0.6d2; `XenonEthernetRxRestart` and `XenonEthernetTestKnobs` `Yes`; the eight counts; both boot lines at 12:48:03; WindowServer, Finder, Dock; no `panic.log`; SSH |
+| P2 | pass | over `nc` (the 1 MiB check passed): 64 MiB up in 17.6 s, down in 14.1 s, both md5 `9aa791611ec93ccd493bb44dfb08c96d` as the file; injected no-mbuf 68, failed-set 48; handled `RxNoBuffer` +68, `RxSetFailed` +48; `TestStall` 16 |
+| P3 | **FAIL** | flood 1 (1400-byte UDP at 8500/s, 30 s, hold knob on) from 12:53:59: ping answered once (the first, 191 ms), then 153 of 154 lost; after the flood no ping and no SSH; the script stopped at 12:57:45. At 12:57:52 this host's neighbour entry for the Xbox was `INCOMPLETE` (no ARP answer). Counts before the flood: `RxHalt` 0, `RxRestart` 0, `TxHalt` 0 |
+| P4 to P6 | not run | |
+
+So the receiver-restart path did not keep the link when the ring
+overflowed. Not known yet: whether the kernel panicked or kept running
+(the owner's look at the screen and the link light, asked for through the
+lead at 12:59), and, if it kept running, what the `RX restart` lines in
+the `nw1t` boot's `system.log` say (`RxNext` before and after, the
+driver's index): to read after the restart into `gdvfix`.
+
+### Why the receiver may have died: read against the flood's numbers (13:10, before the console's data)
+
+The timing. `XenonEthTestStall` was 16 after P2, so the handling counter
+stood somewhere in its 4096-handling cycle; at 8500 frames/s with about one
+handling per frame the next 100 ms hold came within about 0.5 s. The ping
+lost everything after its first reply (191 ms). So the link most likely
+died at the first hold: 850 frames arriving into 256 descriptors.
+
+What 0.0.6d2 does then. The hold sits inside `handleRxInterrupt()`; after
+it the same call takes all 256 full descriptors and gives them back. The
+receiver is started again only by `restartReceiver()`, and only when an
+interrupt's status has `RxHalt` (BIT1). The status that caused the hold's
+handling was read and acknowledged before the hold.
+
+The candidates, and what tells them apart:
+
+| | Candidate | `XenonEthRxHalt` / `RxRestart` | `system.log` | The console |
+| --- | --- | --- | --- | --- |
+| A | The full ring does not raise `RxHalt` but "receive queue empty" (`IntStatus` BIT7, `RxIdle` in our header, `RxQEmpty` in sis190's, masked off by 0.0.6d2), or the `RxHalt` interrupt raised during the hold is never delivered. The receiver stays stopped; nothing starts it | 0 / 0 | no `RxHalt 1`, no `RX restart` line | desktop live |
+| B | `RxHalt` comes, the restart value `0x00101C11` does not start a halted receiver again | 1 / 1 | one `RxHalt 1` and one `RX restart 1` line, nothing after | desktop live |
+| C | The restart starts the receiver at the ring's start, the driver waits elsewhere | ≥ 1 | `RX restart` lines with `RxNext after` = `0x…` the ring's base and the driver's index elsewhere | live; might heal after one lap of 256 frames |
+| D | The halt status stays set, every interrupt restarts again: an interrupt storm | counts doubling | `RxHalt`/`RX restart` lines at 1, 2, 4, … in quick succession | frozen |
+| E | A panic | | lines stop | panic screen |
+
+A is the most likely: libxenon writes the receiver's start value (with the
+Poll bit) after every frame it sends (`enet.c`), which suggests that this
+receiver stops when it runs out of descriptors and needs a kick, and Linux's
+sis190 never handles `RxHalt` at all. The fix for A (and B to D) would not
+wait for a halt: after `handleRxInterrupt()` has given descriptors back,
+kick the receiver (write the start value) when the ring had been full, and
+unmask BIT7 to learn what the hardware raises. A diagnostic for the next
+build: the OR of every `IntStatus` seen, published as a registry property.
+
+### What the console kept (read 13:19 to 13:21 on the `gdvfix` boot of 13:15:57)
+
+- The owner, at the console before switching it off (to the lead, 13:17):
+  the command ran, the system was "super slow" (not measured; this profile
+  is slow anyway, so not read as a storm), and it shut down normally.
+- `~/eth-stuck.txt` (the registry at 13:14, link dead for 20 minutes):
+  every count exactly as at the flood's start: `RxHalt` 0, `RxRestart` 0,
+  `TestStall` 16, `TestNoBuffer` 70, `TestSetFailed` 51, `RxNoBuffer` 70,
+  `RxSetFailed` 51, `TxHalt` 0.
+- `system.log`: the last XenonEthernet line is `TestStall 16` at 12:53:51;
+  nothing from the driver after the flood began at 12:53:59; the system
+  ran on (an audio line at 13:03, the owner's command, `shutdown: halt` at
+  13:14:41).
+- `test-state.log`: its last line is the flood's start (12:53:58).
+
+**What follows.** No hold happened in the flood (`TestStall` stayed 16),
+and the driver handled fewer than 1024 frames after the flood began (the
+knob injects a no-mbuf drop at every 1024th: `TestNoBuffer` stayed 70).
+So reception stopped within about 0.1 s, without any `RxHalt` and without
+the knob's help. Candidate A, refined: at 8500 frames/s the 256 receive
+descriptors hold 30 ms; one delay of the work loop longer than that fills
+the ring, the receiver stops without raising `RxHalt` (bit 1), and 0.0.6d2
+never starts it again: it handles the full ring once and then waits for an
+`RxDone` that cannot come. B to E are out (no `RxHalt`, no restart, the
+desktop ran, no panic).
+
+**The fix to build:** after `handleRxInterrupt()` has given descriptors
+back, write the receiver's start value (the Poll bit) as libxenon does
+after every send, at least whenever the call found the ring full; a 1 s
+timer that handles the ring and kicks the receiver when frames stopped
+while the ring is full; and, for diagnosis, the OR of every `IntStatus`
+read, published, to learn which bit (if any) the full ring raises. The
+floods stay the test.
+
+### A trace that survives a dead link (for the next run)
+
+- `XenonEthernet/tools/eth-trace.sh` runs on the Xbox, started by the test
+  before P2 (`sudo nohup nice -n -10`, ends by itself after 1200 s or on a
+  stop file): once a second the driver's counts, en3's packet counts, mbuf
+  clusters and the load, then `sync`, which also writes `system.log`'s
+  newest lines to the disk. A gap in the seconds means user processes did
+  not run (candidate D).
+- `nw1-test.sh` now syncs after each state line and fetches the trace at
+  the end; after a lost link it says where the trace stays on the Xbox.
+  The driver version it expects is `WANT_VER` (default 0.0.6d2).
+
+### Throughput baseline, `gdvfix` base state (13:21 to 13:24)
+
+Fresh `gdvfix` boot of 13:15:57 (cache boot, 64697 free pages, one
+processor, XenonEthernet 0.0.6d1, health PASS at 13:18 by the lead),
+`tools/host/eth-measure.sh now 64 3`: `nc` up 4.94, 4.94, 4.93 MiB/s,
+down 4.70, 4.69, 4.94 MiB/s; SSH up 3.40, down 3.42 MiB/s; 5355 to 5968
+external interrupts/s; `top` during the transfers 52 to 55 % system,
+19 to 26 % idle. (2026-11-25, another profile: 11.2 MiB/s over `nc`.)
+
+`eth-trace.sh` on the same boot, 10 s: 8 samples; one sample takes
+0.88 s of wall time (`ioreg -c XenonEthernet` alone 0.72 s) but about
+0.05 s of CPU. en3's packet counts read 0 under 0.0.6d1 (the driver keeps
+no statistics before NW-2).
+
+## 2026-12-06 13:30 to 13:40: the fix, 0.0.6d7, and test profile `nw1u`
+
+### The change (commit `5274f52`, one commit, all behind `XenonEthernetRxRestart`)
+
+- `handleRxInterrupt()` returns the descriptors it handled. A handling that
+  went round the whole ring (256 or more) kicks the receiver: event
+  `RxFull`. A stall before or during a handling always ends in such a
+  handling, because the receiver can only stop once all 256 descriptors
+  hold frames.
+- A 1 s `IOTimerEventSource` on the driver's work loop (so never at the
+  same time as the interrupt handler), armed in `enable()`, cancelled in
+  `disable()`, removed in `free()`. After a second with no frame handled it
+  handles whatever waits (`RxLate` if it found frames) and kicks
+  (`RxWatchKick`). It catches a stall the `RxFull` rule misses, for example
+  a receiver that stops one descriptor early.
+- A kick writes the receiver's start value `0x00101C11` to `RxControl`
+  again, as libxenon does after every frame it sends while it receives;
+  so it is taken to be harmless to a running receiver. That is not proven
+  on this hardware yet: P1b and P5 below test it. At powers of two each
+  kind logs `RX kick (full ring|watchdog|RxHalt N): RxNext before, after;
+  driver at …`, to learn whether the write moves the receiver's position.
+- `XenonEthIntStatusSeen`: the OR of every interrupt status read, masked
+  bits included, published and logged when a new bit appears. It shows
+  whether a full ring raises any bit (sis190 names 0x80 `RxQEmpty`).
+- Without the key nothing of this runs: no timer is created, the counts
+  stay 0, and the default boot behaves as before. A failure to create the
+  timer is logged and the driver goes on without it.
+
+### Build and archive
+
+- Clean build on the G5 (GCC 4.2.1, `ld_classic`, SDK `12b9fac`), load
+  0.01: no warnings; executable 75900 bytes, MD5
+  `9ac095c2fa6c9c2cc1068882405d43f2`. Imports against 0.0.5: 2 new
+  (`IOTimerEventSource::timerEventSource`, and `kOSBooleanTrue` from the
+  keys of 0.0.6d2), none outside the booting mkext's union, none dropped.
+- Test kext on the G5 `~/osx360-build/network/nw1/u/`: `CFBundleVersion`
+  and `OSBundleCompatibleVersion` 0.0.6d7, keys `XenonEthernetRxRestart`
+  and `XenonEthernetTestKnobs` true; the plist differs from `nw1t`'s only in
+  the version (`plutil -lint` OK).
+- `XNWU.MKE`: `XGDV.MKE` (MD5 `cdddf867bda5b42c39323edec16f4363`) with only
+  XenonEthernet replaced (`repack_kext.py`: the 7 other kexts
+  byte-identical); 358400 bytes, MD5 `93ed86476a885639ba5344e42b50ed67`.
+- `NW1U.ELF`: `GDVFIX.ELF` (MD5 `18949a37f161c22a9f6a4205d05b3a6a`) pointed at
+  `XNWU.MKE`, 3 bytes differ; MD5 `988dd2e9bdd871834c2e68f5646bd4ec`.
+- Tiger's checks on the Xbox, 13:36:49 to 13:37:55 (the `gdvfix` boot of
+  13:15:57, inside the `audio` thread's claim while it was not quiet,
+  noted in the desk log; nothing loaded, `kextstat` showed XenonEthernet
+  0.0.6d1 as booted before and after): `mkextunpack` gives 8 kexts, the 7
+  others byte-identical to `XGDV.MKE`, XenonEthernet `9ac095c2…` with
+  version 0.0.6d7; `kextload -n -t -z` "appears to be valid";
+  `kextload -n -z -s` at this boot's addresses: exit 0, 0 undefined
+  symbols. `XNWU.MKE` and `NW1U.ELF` are in `~/osx360-network/nw1/` on the
+  Xbox (MD5s as above).
+
+### The test for the sitting (profile `nw1u`): pass criteria, written before the run
+
+`XenonEthernet/tools/nw1-test.sh` (now expects 0.0.6d7; `WANT_VER=0.0.6d2`
+gives the `nw1t` checks). Unchanged from `nw1t` except where marked.
+
+| No. | Criterion |
+| --- | --- |
+| P1a | `nw1u` boots to the desktop; `kextstat` shows XenonEthernet 0.0.6d7; the registry shows both keys `Yes` and the eleven `XenonEth*` counts; `system.log` has "Receiver restart is on: after RxHalt, after a full ring, and a 1000 ms watchdog" and "Test knobs are on" for this boot; SSH works. (New: the version, eleven counts, the line) |
+| P1b | New. 20 s without a command: afterwards ping answers within 3 s and an SSH command within 30 s. `RxWatchKick` and `RxLate` are recorded |
+| P2 | 64 MiB up and down: both MD5 sums equal; `TestNoBuffer` +40 or more, `TestSetFailed` +20 or more; `RxNoBuffer` and `RxSetFailed` rise at least as much |
+| P3 | After each flood: ping within 5 s, SSH within 30 s; `RxRestart` rises exactly as much as `RxHalt`; the 10 MiB round trip has equal checksums. Changed: over all floods `RxFull` rises by at least 1 (expected about one per `TestStall` in a flood, more if the work loop stalls by itself as in `nw1t`) |
+| P4 | Four floods of 30 s, each meeting P3: three of 1400-byte datagrams at 8500/s, one of minimum-size frames as fast as the host sends |
+| P5 | 60 s after the last flood: mbuf clusters at most start + 32; no `panic.log`; WindowServer, Finder, Dock. New: then a 10 MiB round trip with equal checksums, and `RxWatchKick` 1 or more over the whole run (the idle kick was exercised) |
+| P6 | Regressions: `xbox-health.sh`: SSH, WindowServer/Finder/Dock, an Ethernet transfer, audio playback |
+
+Recorded, not judged: `XenonEthIntStatusSeen`, the `RX kick` lines (RxNext
+before and after), `eth-trace.sh`'s samples, `RxLate`.
+
+Run sheet: as for `nw1t` (section "The test for the sitting"), with
+`NW1U.ELF` and `XNWU.MKE` from `~/osx360-network/nw1/`,
+`kboot.conf.before-nw1u.bak`, the entry `nw1u="uda0:/NW1U.ELF"` and
+`default=nw1u` while staging; step 4 puts the `.bak` back at once (default
+`gdvfix`, its MD5 measured at staging), so a lost link needs only the
+owner's restart. Restarts: 2 (into `nw1u`, back to `gdvfix`); the owner's
+part about 30 min. Recovery as for `nw1t`; after a lost link the trace on
+the Xbox (`~/osx360-network/nw1/trace-*.log`) and `system.log` tell which
+kick ran last.
+
 ## 2026-12-06: NW-3 prepared (multicast for Bonjour, promiscuous mode)
 
 Branch `network/nw3-filters`, from `network/nw1-rx-hardening` `e12a166`
@@ -415,8 +613,9 @@ tcpdumps and the published ARP entry were removed again, checked):
 
 ## Next step
 
-1. NW-1's fix first (log on `network/nw1-rx-hardening`): NW-3 stands on
-   that code.
+1. This branch now has NW-1's fix (merge of `network/nw1-rx-hardening` at
+   `cb9d139`): NW-3 rebuilt on 0.0.6d7's code, a new test archive, Tiger's
+   checks.
 2. Q4's two new ways in `nw3-test.sh` (the multicast group now; the BPF
-   ARP tool, tried in a claim), then NW-3 rebuilt on the fixed NW-1 code,
-   Tiger's checks, and its sitting.
+   ARP tool, tried in a claim), then NW-3's sitting after `nw1u` passed.
+

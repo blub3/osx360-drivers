@@ -237,10 +237,12 @@ if (_txWriteIndex < 10)
 }
 
 //
-// Handles the receive interrupt and processes any new packets.
+// Handles the receive interrupt and processes any new packets. Returns the number of
+// descriptors handled.
 //
-void XenonEthernet::handleRxInterrupt(void) {
+UInt32 XenonEthernet::handleRxInterrupt(void) {
   XenonEthernetDescriptor *desc;
+  UInt32  handled = 0;
   UInt16  packetLength;
   mbuf_t  packet;
   mbuf_t  packetReceived;
@@ -327,7 +329,17 @@ void XenonEthernet::handleRxInterrupt(void) {
       _ethInterface->inputPacket(packetReceived, packetLength, IONetworkInterface::kInputOptionQueuePacket);
     }
     _rxIndex = RX_NEXT(_rxIndex);
+    handled++;
   }
 
   _ethInterface->flushInputQueue();
+
+  // A handling that went round the whole ring found it full. Then the receiver may have
+  // met a descriptor it does not own and stopped without RxHalt, so it is kicked. Only
+  // with the key XenonEthernetRxRestart.
+  _rxFrames += handled;
+  if (_rxRestartEnabled && (handled >= kXenonEthernetRxDescCount)) {
+    kickReceiver(kXenonEthEventRxFull);
+  }
+  return handled;
 }
