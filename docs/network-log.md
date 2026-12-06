@@ -300,6 +300,51 @@ lead at 12:59), and, if it kept running, what the `RX restart` lines in
 the `nw1t` boot's `system.log` say (`RxNext` before and after, the
 driver's index): to read after the restart into `gdvfix`.
 
+### Why the receiver may have died: read against the flood's numbers (13:10, before the console's data)
+
+The timing. `XenonEthTestStall` was 16 after P2, so the handling counter
+stood somewhere in its 4096-handling cycle; at 8500 frames/s with about one
+handling per frame the next 100 ms hold came within about 0.5 s. The ping
+lost everything after its first reply (191 ms). So the link most likely
+died at the first hold: 850 frames arriving into 256 descriptors.
+
+What 0.0.6d2 does then. The hold sits inside `handleRxInterrupt()`; after
+it the same call takes all 256 full descriptors and gives them back. The
+receiver is started again only by `restartReceiver()`, and only when an
+interrupt's status has `RxHalt` (BIT1). The status that caused the hold's
+handling was read and acknowledged before the hold.
+
+The candidates, and what tells them apart:
+
+| | Candidate | `XenonEthRxHalt` / `RxRestart` | `system.log` | The console |
+| --- | --- | --- | --- | --- |
+| A | The full ring does not raise `RxHalt` but "receive queue empty" (`IntStatus` BIT7, `RxIdle` in our header, `RxQEmpty` in sis190's, masked off by 0.0.6d2), or the `RxHalt` interrupt raised during the hold is never delivered. The receiver stays stopped; nothing starts it | 0 / 0 | no `RxHalt 1`, no `RX restart` line | desktop live |
+| B | `RxHalt` comes, the restart value `0x00101C11` does not start a halted receiver again | 1 / 1 | one `RxHalt 1` and one `RX restart 1` line, nothing after | desktop live |
+| C | The restart starts the receiver at the ring's start, the driver waits elsewhere | ≥ 1 | `RX restart` lines with `RxNext after` = `0x…` the ring's base and the driver's index elsewhere | live; might heal after one lap of 256 frames |
+| D | The halt status stays set, every interrupt restarts again: an interrupt storm | counts doubling | `RxHalt`/`RX restart` lines at 1, 2, 4, … in quick succession | frozen |
+| E | A panic | | lines stop | panic screen |
+
+A is the most likely: libxenon writes the receiver's start value (with the
+Poll bit) after every frame it sends (`enet.c`), which suggests that this
+receiver stops when it runs out of descriptors and needs a kick, and Linux's
+sis190 never handles `RxHalt` at all. The fix for A (and B to D) would not
+wait for a halt: after `handleRxInterrupt()` has given descriptors back,
+kick the receiver (write the start value) when the ring had been full, and
+unmask BIT7 to learn what the hardware raises. A diagnostic for the next
+build: the OR of every `IntStatus` seen, published as a registry property.
+
+### A trace that survives a dead link (for the next run)
+
+- `XenonEthernet/tools/eth-trace.sh` runs on the Xbox, started by the test
+  before P2 (`sudo nohup nice -n -10`, ends by itself after 1200 s or on a
+  stop file): once a second the driver's counts, en3's packet counts, mbuf
+  clusters and the load, then `sync`, which also writes `system.log`'s
+  newest lines to the disk. A gap in the seconds means user processes did
+  not run (candidate D).
+- `nw1-test.sh` now syncs after each state line and fetches the trace at
+  the end; after a lost link it says where the trace stays on the Xbox.
+  The driver version it expects is `WANT_VER` (default 0.0.6d2).
+
 ## Next step
 
 1. After the restart into `gdvfix` (the lead's, on the owner's word): with

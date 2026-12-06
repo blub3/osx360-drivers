@@ -27,7 +27,7 @@ ev() { echo "$1" | tr ' ' '\n' | sed -n "s/^$2=//p"; }
 evd() { echo $(( $(ev "$2" "$3") - $(ev "$1" "$3") )); }
 clusters() { x 'netstat -m' | sed -n 's#^\([0-9]*\)/[0-9]* mbuf clusters in use#\1#p'; }
 # A line on the Xbox before each risky step: a panic leaves no other record.
-state() { x "echo \"\$(date '+%F %T') nw1-test: $*\" >> ~/osx360-network/nw1/test-state.log" 2>/dev/null; log "state: $*"; }
+state() { x "echo \"\$(date '+%F %T') nw1-test: $*\" >> ~/osx360-network/nw1/test-state.log; sync" 2>/dev/null; log "state: $*"; }
 alive() { ping -c 1 -W 1 "$XBOX_IP" >/dev/null 2>&1; }
 
 # ---- TCP transfers. nc ran at 11.2 MiB/s on 2026-11-25, but on 2026-12-06 10:25 (gdvfix, screen
@@ -125,13 +125,26 @@ VER=$(x 'kextstat' | sed -n 's/.*osx360\.XenonEthernet (\([^)]*\)).*/\1/p')
 E0=$(events)
 KEYS=$(x 'ioreg -c XenonEthernet -w0' | grep -c -e '"XenonEthernetRxRestart" = Yes' -e '"XenonEthernetTestKnobs" = Yes')
 log "Xbox $XBOX_IP; XenonEthernet $VER; keys on: $KEYS of 2; uptime: $(x uptime); events: $E0"
-if [ "$VER" != "0.0.6d2" ] || [ -z "$(ev "$E0" TestStall)" ] || [ "${KEYS:-0}" -ne 2 ]; then
-  log "ABORT: not the nw1t test driver (want 0.0.6d2, XenonEthTestStall, both keys Yes in the registry)"
+WANT=${WANT_VER:-0.0.6d2}
+if [ "$VER" != "$WANT" ] || [ -z "$(ev "$E0" TestStall)" ] || [ "${KEYS:-0}" -ne 2 ]; then
+  log "ABORT: not the test driver (want $WANT, XenonEthTestStall, both keys Yes in the registry)"
   exit 1
 fi
 log "desktop: $(desktop); panic.log: $(panicked && echo present || echo none)"
 C0=$(clusters)
 log "mbuf clusters in use at start: $C0"
+
+# ---- A record on the Xbox's disk, once a second with sync, for the case that the link dies
+# (2026-12-06 12:54: the link died in flood 1 and the console kept nothing we could read).
+TRACE=osx360-network/nw1/trace-$(date +%m%d-%H%M).log
+x "cat > osx360-network/nw1/eth-trace.sh" < "$(dirname "$0")/eth-trace.sh"
+x "sudo nohup nice -n -10 sh osx360-network/nw1/eth-trace.sh 1200 \$HOME/$TRACE > /dev/null 2>&1 < /dev/null &"
+sleep 3
+log "trace on the Xbox: ~/$TRACE; $(x "grep 'trace start' \$HOME/$TRACE")"
+trace_end() {   # stop the trace and copy it here (only while the link works)
+  x "touch \$HOME/$TRACE.stop; sleep 2; cat \$HOME/$TRACE" > "$D/$(basename "$TRACE")" 2>/dev/null \
+    && log "trace copied to $D/$(basename "$TRACE") ($(grep -c '^T ' "$D/$(basename "$TRACE")") samples)"
+}
 
 # ---- P2: TCP transfers with the injected no-mbuf and failed-set cases.
 state "P2 start: $MIB MiB up and down with injections"
@@ -176,6 +189,7 @@ for i in $(seq 1 $((FLOODS + 1))); do
   sshok=""; for s in $(seq 1 6); do if XT=10 x true 2>/dev/null; then sshok=$(secs $tend $(now)); break; fi; sleep 5; done
   if [ -z "$back" ] || [ -z "$sshok" ]; then
     fail "P3 flood $i ($kind): link not back (ping ${back:-never}, ssh ${sshok:-never} s after the flood); the owner restarts the console (default gdvfix)"
+    log "trace stays on the Xbox: ~/$TRACE (it ends by itself after 1200 s); read it after the restart"
     log "SUMMARY failures=$(failures) (stopped: link lost)"
     exit 1
   fi
@@ -208,4 +222,5 @@ d=$(desktop); log "desktop: $d"
 log "system.log lines of this boot: $(x 'grep -c "XenonEthernet: " /var/log/system.log')"
 x 'grep "XenonEthernet: " /var/log/system.log | tail -25' | tee -a "$LOG" >&2
 log "events at the end: $(events)"
+trace_end
 log "SUMMARY failures=$(failures)"
