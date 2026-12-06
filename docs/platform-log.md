@@ -608,7 +608,7 @@ Look 6 (the `rfsh1` boot, 109 s after its start) gives no rate:
 - It is earlier than the method's "at least 5 minutes after SSH answers".
 - From that boot's `ntpd` poll it would give −2,860 ppm over 81 s. That figure is not a measurement: the poll's age is whole seconds and was read before the time.
 
-**Amendment, 18:25, before the third run: a boot that is not the base state.** The lead asked at 18:22 for the hour on the `au5` boot of 17:56:14:
+**Amendment, 18:22, before the third run: a boot that is not the base state.** The lead asked at 18:22 for the hour on the `au5` boot of 17:56:14:
 - the default set, with XenonPlatform from `XRF1.MKE` (`bdee019`: the screen copy in bands of 16 rows, interrupts on, longest burst 8.3 ms);
 - XenonAudio from `audio/au1-silence-start` `dbd30c4`;
 - the firmware is `GDVFIX.ELF`'s with another archive name.
@@ -634,7 +634,7 @@ So the profile does not matter for the rate: read for 1 and 3, guessed for 2.
   - So the long windows hardly touched the end offset even before.
 - **Midpoint fit scatter:** smaller. The round trip (the SSH login) was lengthened by the windows: 1.28 to 2.29 s in run 2, residual 0.280 s. Without them, I expect round trips within about 0.3 s of each other, and a midpoint residual under 0.15 s.
 
-The run: `clock-rate.sh -n 7 -i 600` (`325d348`), from about 18:27, output `sc4-au5-1756.txt` in my scratchpad.
+The run: `clock-rate.sh -n 7 -i 600` (`325d348`), started 18:22:33, output `sc4-au5-1756.txt` in my scratchpad.
 
 ## 2026-12-06: SC-3, first part: XenonSMC logs the controller's own messages and temperature limits (built, not loaded)
 
