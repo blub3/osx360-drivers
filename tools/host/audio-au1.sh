@@ -8,6 +8,9 @@
 #                                        12 s, so the next run starts from the new idle state. Claim first
 #   audio-au1.sh runs <label> [n] [gap]  n runs (10) of: gap seconds (10) without sound, then one
 #                                        sentence that ends with its run number. Claim first
+#   audio-au1.sh timer                   decrementer ticks/s of CPU 0, 10 s idle and 10 s while a long
+#                                        sentence plays (kernel counters, read only), clip errors, and
+#                                        the driver's "Timer:" lines (XAU3.MKE). Claim first
 #
 # The listener writes down, for each run number, whether "The quick" was heard from its first sound.
 . "$(dirname "$0")/xbox-common.sh"
@@ -28,6 +31,28 @@ check)
   log "volume: $(x 'ioreg -w0 -c IOAudioLevelControl | grep "\"IOAudioControlValue\"" | sed "s/^[ |]*//" | head -1')"
   log "boot line (XAU1.MKE only): $(x 'grep -h "AU-1 candidates" /var/log/system.log | tail -1 | sed "s/^.*XenonAudioDevice:://"')"
   log "tool: $(x "md5 -q $TOOL 2>&1")"
+  log "last timer line (XAU3.MKE only): $(x 'grep -h "XenonAudioDevice::logTimerDiag" /var/log/system.log | tail -1 | sed "s/^.*XenonAudioDevice:://"')"
+  ;;
+timer)
+  # The 200 us timer adds about 5,000 decrementer ticks per second while the engine runs, if it keeps
+  # its rate (2026-11-25, three processors: +5,750). The counters are the ones audio-measure.sh reads.
+  log "== timer (CPU 0 decrementer ticks, idle and playing)"
+  out=$(XT=150 x 'rd() { sudo dd if=/dev/kmem bs=4 skip=$(( $1 / 4 )) count=1 2>/dev/null | od -An -tu4 | tr -d " "; }
+    t() { perl -MTime::HiRes=time -e "printf \"%.2f\", time"; }
+    p=$(rd $((0x365000 + 0x0C)))
+    n=$(wc -l < /var/log/system.log)
+    echo "load: $(uptime | sed "s/.*averages: //")"
+    t0=$(t); a=$(rd $((p + 0x824))); sleep 10; b=$(rd $((p + 0x824))); t1=$(t)
+    echo "idle: $(( b - a )) ticks in $(echo "$t1 - $t0" | bc) s"
+    s="This is a long audio test sentence for the Xbox three sixty running Mac OS X Tiger, repeated to keep the engine busy."
+    say "$s $s $s" &
+    sleep 5
+    t0=$(t); a=$(rd $((p + 0x824))); sleep 10; b=$(rd $((p + 0x824))); t1=$(t)
+    echo "playing: $(( b - a )) ticks in $(echo "$t1 - $t0" | bc) s, say running: $(ps -axco command | grep -c "^say$")"
+    wait
+    echo "clip errors: $(tail -n +$((n + 1)) /var/log/system.log | grep -c "clipIfNecessary() - Error")"
+    tail -n +$((n + 1)) /var/log/system.log | grep "XenonAudioDevice::logTimerDiag" | sed "s/^.*XenonAudioDevice:://"')
+  echo "$out" | while read -r l; do log "  $l"; done
   ;;
 timeline)
   log "== timeline (three sentences, engine state sampled on the Xbox)"

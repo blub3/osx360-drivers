@@ -290,6 +290,16 @@ The error `attempting to clip to a position more than one buffer ahead of last c
 
 **What would show or refute it:** the longest gap between ticks and the number of lost wraps while a sentence plays (the candidate below counts them), and the decrementer ticks per second while playing against idle on one processor (block E, by program, with `audio-measure.sh`'s method on CPU 0): about +5,000 per second means the timer keeps its rate on average.
 
+### The candidate (commit `89de3bf`)
+
+Key `XenonAudioTimerWrap` (absent or 0 = the old code). With 1 the timer does what interrupt mode does: any read pointer below the last one is a wrap, stamped at the moment of frame 0 (the tick's time minus the frames played since, from the state register in 16-frame steps), and every descriptor but one stays valid (330 ms of runway). With `XenonAudioTestKnobs`, `xenon-audio-set timer 0|1` switches it at the next tick, and every engine stop logs one line: `Timer: N ticks in T ms, longest gap G time base ticks (U us), wraps stamped W, lost L, wrap mode M` (L counts, in mode 0, wraps that no tick saw at descriptor 0).
+
+The time base now comes from the kernel's own conversion (`clock_get_uptime`, `clock_interval_to_deadline`), not from timing `IODelay(10000)`: this also gives AU-1's mode 2 its time base. Both functions are imported by IOGraphicsFamily in the same booting mkext (`nm -u` of `XGDV.MKE`'s binaries on the G5), so the rule on new imports holds; the driver imports 564 symbols, the base's 562 and these two.
+
+Built from clean on the G5 (`~/osx360-build/audio/tw1/`): `f67c314282b5ada9285e3f09f37a1810`. Test mkext `XAU3.MKE` (`2bdda65c43156466c19cb57317144267`, 367,200 bytes, `~/osx360-build/audio/mkext/` with `tw1.kext`): `XGDV.MKE` with only XenonAudio replaced (the other seven byte-identical, `repack_kext.py`), plist as `XAU1.MKE`'s (`5ce1beef…`: AU-1 keys 0, test switches on; no AU-3 or timer key). It holds every candidate of the branch (AU-1, AU-3, the mute fix, the timer study), all off. Tool `xenon-audio-set-tw1` (`4b4935e82309f6a66f5552cd7da6e1a4`, G5 `~/osx360-build/audio/tool/`). Not yet: Tiger's link check and `mkextunpack` on the Xbox (the desk was held), staging.
+
+**Measurement on a boot of `XAU3.MKE`** (for a later sitting; no listener needed for the first part): `audio-au1.sh check` (the AU-1 line now with the kernel's time base, about 50,000,000), `audio-au1.sh timer` in wrap mode 0 (the old code: ticks, longest gap, lost wraps per sentence), then `xenon-audio-set-tw1 timer 1` and `timer` again; then 5 runs in each mode (`runs`). If mode 0 shows lost wraps or gaps over 10 ms and mode 1 removes the clip errors, the hypothesis holds and mode 1 is the fix candidate; then the owner listens.
+
 ## AU-3: the volume scale (2026-12-06, host lane)
 
 Grand plan task AU-3, the volume finding of AU-1 (K8). Branch `audio/au1-silence-start`, commit `edadc20`. Nothing loaded or played for it; the stick not changed.
