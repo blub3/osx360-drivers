@@ -26,10 +26,10 @@ TFLAGS   := -arch ppc -O2 -Wall -W -Werror -mdynamic-no-pic -force_cpusubtype_AL
             -isysroot /Developer/SDKs/MacOSX10.4u.sdk -mmacosx-version-min=10.4 -I$(B) -I.
 
 KOBJS    := $(B)/k_census_core.o $(B)/k_AVCensus.o $(B)/k_info.o $(B)/k_harness.o $(B)/k_stubs.o
-KEXT     := $(B)/AVCensus.kext
+RUN      := $(B)/run
 
 .PHONY: all clean check
-all: $(KEXT) $(B)/census_twin
+all: $(RUN)/loads.txt $(B)/census_twin
 
 clean:
 	rm -rf $(B)
@@ -43,6 +43,9 @@ $(B)/stubs.s: words.awk ../instructions.tsv
 $(B)/words.txt: words.awk ../instructions.tsv
 	mkdir -p $(B)
 	awk -f words.awk -v out=txt ../instructions.tsv > $@
+$(B)/groups.txt: words.awk ../instructions.tsv
+	mkdir -p $(B)
+	awk -f words.awk -v out=g ../instructions.tsv > $@
 
 # The kext.
 $(B)/k_census_core.o: census_core.c census.h $(B)/words.inc
@@ -60,11 +63,26 @@ $(B)/k_stubs.o: $(B)/stubs.s
 	$(CC) -force_cpusubtype_ALL -x assembler -c $< -o $@
 $(B)/AVCensus: $(KOBJS)
 	$(LD) -arch ppc -r -static -o $@ $(KOBJS)
-$(KEXT): $(B)/AVCensus Info.plist
+# One bundle per load (the lead, 2026-12-06 12:59: a stop must name its group):
+# run/g00 the dry load (count 0: the address checks only), run/g01 .. g11
+# phase A, one group of groups.txt each, run/g12 phase B over all words. The
+# same executable in each; only the plist's range differs. loads.txt lists
+# them: group, first, count, phase B, label.
+$(RUN)/loads.txt: $(B)/AVCensus Info.plist $(B)/groups.txt
 	test $(HOOK) -ne 0 && test $(TRAPCODE) -ne 0
-	mkdir -p $(KEXT)/Contents/MacOS
-	sed -e 's/__HOOK__/$(HOOK)/' -e 's/__TRAPCODE__/$(TRAPCODE)/' Info.plist > $(KEXT)/Contents/Info.plist
-	cp $(B)/AVCensus $(KEXT)/Contents/MacOS/AVCensus
+	rm -rf $(RUN)
+	mkdir -p $(RUN)
+	{ echo "G00 0 0 0 dry load, the address checks only"; \
+	  awk -F'\t' '{ print $$1, $$2, $$3, 0, $$4 }' $(B)/groups.txt; \
+	  echo "G12 0 175 1 phase B over all words, phase A again first"; } > $(RUN)/loads.tmp
+	while read g f c b label; do \
+	  n=`echo $$g | sed 's/^G0*//'`; test -n "$$n" || n=0; \
+	  d=$(RUN)/`echo $$g | tr G g`/AVCensus.kext; mkdir -p $$d/Contents/MacOS; \
+	  sed -e 's/__HOOK__/$(HOOK)/' -e 's/__TRAPCODE__/$(TRAPCODE)/' -e "s/__GROUP__/$$n/" \
+	      -e "s/__FIRST__/$$f/" -e "s/__COUNT__/$$c/" -e "s/__PHASEB__/$$b/" Info.plist > $$d/Contents/Info.plist; \
+	  cp $(B)/AVCensus $$d/Contents/MacOS/AVCensus; \
+	done < $(RUN)/loads.tmp
+	mv $(RUN)/loads.tmp $@
 
 # The twin (a user program on the G5).
 $(B)/t_harness.o: harness.s
@@ -75,9 +93,15 @@ $(B)/census_twin: twin.c census_core.c census.h $(B)/words.inc $(B)/t_harness.o 
 	$(TCC) $(TFLAGS) twin.c census_core.c $(B)/t_harness.o $(B)/t_stubs.o -o $@
 
 # K1: the imports of the kext. K2: no vector or floating-point instruction
-# outside the harness and the stubs.
+# outside the harness and the stubs. K4: every bundle holds the same
+# executable, and its plist differs from the template only in the six values.
 check: all
 	nm -u $(B)/AVCensus > $(B)/imports.txt; echo "K1 imports: `wc -l < $(B)/imports.txt`"
+	sed -e 's/<integer>__[A-Z]*__<\/integer>/<integer>N<\/integer>/' Info.plist > $(B)/template.plist
+	for d in $(RUN)/g*/AVCensus.kext; do \
+	  cmp $(B)/AVCensus $$d/Contents/MacOS/AVCensus || exit 1; \
+	  sed -e 's/<integer>[0-9]*<\/integer>/<integer>N<\/integer>/' $$d/Contents/Info.plist | cmp - $(B)/template.plist || exit 1; \
+	done; echo "K4 pass: `ls -d $(RUN)/g*/AVCensus.kext | wc -l | tr -d ' '` bundles, one executable, plists differ only in their numbers"
 	n=`otool -tv $(B)/k_census_core.o $(B)/k_AVCensus.o $(B)/k_info.o | awk '{print $$2}' | \
 	   grep -cE '^(v[a-z]|lv|stv|mfvscr|mtvscr|dst|dss|f[a-z]|lf|stf|mffs|mtfs)'`; \
 	  if [ $$n -eq 0 ]; then echo "K2 pass: no vector or floating-point instruction in the C and C++ parts"; \

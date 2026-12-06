@@ -558,14 +558,131 @@ If it panics: the owner power-cycles; nothing loads the kext at boot (it is
 only in `~/osx360-altivec/`). Record what was seen; no second try in the same
 sitting.
 
+**Replaced at 13:16 by "The census in groups" below**: the run is no longer
+one load of all 175 words. The copy `~/osx360-altivec/census/AVCensus.kext`
+of 12:22 is the old one-load build and must not be loaded.
+
+### The census in groups (the lead, 12:59; written 13:05 to 13:16)
+
+The lead's check of 12:59 (`coordination/notes/altivec.md`) found one thing
+to change, by "a panic leaves nothing behind": `start()` ran all 175 words in
+one load, so a stop at word N would name nothing. Now one load runs one
+range of words, given in the plist, and between loads the PC keeps what ran.
+
+What changed (branch `altivec/census`):
+- `census/words.awk`: the words in eleven groups by kind (below), each form in
+  exactly one group (checked); `out=g` writes `groups.txt`.
+- `census/census_core.c`, `census.h`: `cs_run(r, first, count, do_b)`. Phase A
+  over the range; with `do_b`, phase A over the range and over `lvx`, `stvx`,
+  `mtvscr`, `mfvscr`, then phase B over the words of the range that ran.
+  Every record outside the range says "notrun" and carries its word.
+- `census/AVCensus.cpp`, `Info.plist`: the keys `AVCensusFirst`,
+  `AVCensusCount` (0 = a dry load: the address checks, then "ready, nothing
+  run", the hook never set), `AVCensusPhaseB`, `AVCensusGroup`; the
+  properties `CensusFirst`, `CensusCount`, `CensusPhase`; the group in every
+  log line.
+- `census/Makefile`: one bundle per load, `run/g00` to `run/g12`, the same
+  executable in each, and `run/loads.txt`. K4 checks that.
+- `census/twin.c`: `census_twin first count phaseB`, the same ranges.
+- `tools/census-decode.py merge`: one file from the loads of a sitting, with
+  the checks C2 and C3 per load and the repeat check (below).
+- `tools/census-sitting.sh`: `stage` (copy and link check), `pre` (P1 to P3),
+  `run G` (one load), `merge`.
+
+The loads (`run/loads.txt`):
+
+| Load | Words | Count | What |
+| --- | --- | ---: | --- |
+| G00 | none | 0 | dry load: the address checks only, nothing armed |
+| G01 | 0 to 3 | 4 | `mfvscr`, `mtvscr`, `vpkpx`, `dssall` (the kernel's own) |
+| G02 | 4 to 6 | 3 | `lvx`, `stvx`, `vxor` (phase B's harness) |
+| G03 | 7 to 16 | 10 | the other loads and stores (`lvebx` … `stvxl`, `lvsl`, `lvsr`) |
+| G04 | 17 to 21 | 5 | streams (`dst`, `dstt`, `dstst`, `dststt`, `dss`) |
+| G05 | 22 to 41 | 20 | integer add and subtract |
+| G06 | 42 to 59 | 18 | average, maximum, minimum (integer) |
+| G07 | 60 to 82 | 23 | logical, select, integer compare (with the record forms) |
+| G08 | 83 to 104 | 22 | multiply, multiply-add, sum |
+| G09 | 105 to 132 | 28 | permute, merge, splat, pack, unpack |
+| G10 | 133 to 148 | 16 | shift and rotate |
+| G11 | 149 to 174 | 26 | floating point, estimates, conversions |
+| G12 | 0 to 174 | 175 | phase A again, then phase B over every word that ran |
+
+**Host results, 13:11 (G5, load 0.04)**, `tools/g5-census.sh`:
+
+| Check | Result |
+| --- | --- |
+| Kernel, addresses | MD5 `def99c6ef0231ea3c2a627dd26201371`; `_perfTrapHook` 0x003639cc; its load in `_trap` at 0x000a7d18 |
+| Build from clean | 0 errors |
+| K1 | 355 imports, **the same list as the 11:58 build** (`census/results/kext-imports.txt`): no new import |
+| K2 | no vector or floating-point instruction in the C and C++ parts |
+| K3 | the same 2 reserved vtable slots as before (Tiger's link check of 12:22 resolved them) |
+| K4 | 13 bundles, one executable (MD5 `9c1579a6d879e3c93650cb677fe901e5`), plists differ only in their numbers |
+| Twin by load | 13 loads, each run twice, the two runs identical |
+| Merged twin | `merge` of the 13 loads: 175 of 175 words; the B load's repeat of phase A equal for 175, different for 0; `compare` against the twin over all words in one run: works 175 |
+| Against the 11:58 reference | by word: phase A 175 of 175 records equal, phase B 700 of 700 (the order changed, the results did not) |
+| The merge can fail | planted: a record that ran outside its load's range, a word in two A loads: both found (exit 1); a changed outcome in the B load's repeat: "different for 1: 10 lvsl"; a stop after G04: notrun 153, ran 22 |
+
+**Tiger's link check of this build**: not yet. 13:14:33, `census-sitting.sh
+stage`: "No route to host" (the Xbox is off the network since the network
+thread's flood at 12:53, desk log 12:58 and 13:00). It runs, by the 11:33
+terms, as soon as the Xbox answers and no other claim says `quiet=yes`.
+
+### Criteria for the sitting in groups (written 13:16, before any run)
+
+Before the first load: P1 to P6 as above, with these changes. **P3**: all 26
+files of the 13 bundles in `~/osx360-altivec/census-r/` equal to the build
+(`census-sitting.sh pre`). **P4**: the link check of this build (`stage`):
+`kextload -n -t -z` "appears to be valid" for all 13 bundles, `kextload -n
+-z -s … -a` exit 0 for `g00` and `g12`, no `AVCensus` in `kextstat`.
+
+The run, each step one command from the PC (`census-sitting.sh run G`): the
+announcement and 5 s; a desk note and a `logger` line with the group and its
+words, and `sync`, **before** the load; `sudo kextload` (75 s at most);
+`ioreg -l -w0 -r -c AVCensus` into `out/census/sitting/G.ioreg` on the PC;
+`sudo kextunload`, the system log's `AVCensus` lines, `sync`; a desk note
+with what ran and which load is next. Order: G00, G01 to G11, then G12 only
+if G01 to G11 are all on the PC without a problem in `merge`. Then
+`tools/host/xbox-health.sh`, then `census-sitting.sh merge`.
+
+Pass, for each load:
+- **C1** No stop. `kextload` returns 0 within 60 s; SSH answers after it.
+- **C2** `CensusState`: G00 `ready, nothing run (count 0)`; G01 to G11
+  `done`; G12 `done` or `done, phase B not possible`. `CensusA` 4,200 bytes
+  and `CensusB` 67,200 for G01 to G12.
+- **C3** In each record the word of `words.txt`; inside the load's range the
+  outcome `ran`, `TRAP` or `vecoff`, outside it `notrun` (G12: also the four
+  harness words). `merge` reports no problem.
+- **C4** The system log has the load's summary line (with its group), and one
+  `trap` line per A record of the range that trapped.
+- **C5** `kextunload` returns 0; `AVCensus` is gone from `kextstat`.
+
+After the last load: **C6** `xbox-health.sh` passes (SSH, WindowServer,
+Finder, Dock, the Ethernet transfer, audio).
+
+For the record, not a pass condition: **C7** the B load's repeat of phase A
+equals the A loads' (`merge`: "different for 0"). A difference is a finding
+about the Xenon, not a failure of the test.
+
+**A stop in group G** (no answer within 75 s, or no SSH after the load): the
+run ends there; nothing more is loaded in that sitting. The desk note and the
+`logger` line written before the load name G and its words; the files of the
+loads before G are on the PC. The owner looks at the screen (a photo if they
+can) and restarts the console when they say so (CLAUDE.md, section 12); the
+thread records what the owner saw. A later sitting runs G in halves (new
+bundles, built then) and the groups after G. No phase B in a sitting with a
+stop.
+
 ## Next step
 
-- **The sitting** (owner at the console): P1 to P6 (P4, the link check,
-  passed at 12:22), the load, C1 to C6, then `tools/census-decode.py compare`
-  and the table in this log. The queue entry is with the lead
-  (`coordination/notes/lead.md`, 11:59 and 12:23). The copy on the Xbox is
-  `~/osx360-altivec/census/AVCensus.kext`. Nothing else for this thread on
-  the host until the census has run.
+- **Tiger's link check of the group build** (`tools/census-sitting.sh
+  stage`): as soon as the Xbox answers and no claim says `quiet=yes`.
+- **The sitting** (owner at the console): the criteria of "The census in
+  groups": P1 to P6, G00 to G12 one load each, C1 to C7, the health check,
+  then `census-sitting.sh merge` and the table in this log. The queue entry
+  is with the lead (`coordination/notes/lead.md`). The copies on the Xbox
+  will be `~/osx360-altivec/census-r/g00` to `g12`; the old one-load copy in
+  `~/osx360-altivec/census/` is not to be loaded. Nothing else for this
+  thread on the host until the census has run.
 - After it: AV-2 depends on the four supervisor instructions; AV-5 (the
   emulator in the kernel) needs the `platform` thread's files
   (`coordination/notes/platform.md`). This thread does not change them.

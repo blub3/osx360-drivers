@@ -111,67 +111,58 @@ static int index_of(const char *name)
     return -1;
 }
 
-int cs_run(struct cs_result *r, int do_b)
+/* Phase A for word i: does it trap? */
+static void run_a(struct cs_result *r, int i)
+{
+    struct cs_ctx *c = &cs_c;
+    struct cs_rec_a *a = &r->a[i];
+    const unsigned int *stub = &cs_stubs[2 * i];
+    unsigned int trapno, srr1;
+    int t;
+
+    zero_ctx(c);
+    if (stub[0] != cs_words[i].word || stub[1] != 0x4E800020u || set_regs(c, stub[0]) < 0)
+        return;   /* stays CS_NOTRUN */
+    fill_scratch(0);
+    c->phase = 0;
+    cs_arm(stub);
+    cs_probe(c, stub);
+    t = cs_disarm(&trapno, &srr1);
+    a->msr_before = c->msr_before;
+    a->msr_after = c->msr_after;
+    if (c->skipped) {
+        a->outcome = CS_VECOFF;
+        r->vecoff++;
+    } else if (t) {
+        a->outcome = CS_TRAP;
+        a->trapno = trapno;
+        a->srr1 = srr1;
+        r->trapped++;
+    } else {
+        a->outcome = CS_RAN;
+        r->ran++;
+    }
+}
+
+int cs_run(struct cs_result *r, int first, int count, int do_b)
 {
     struct cs_ctx *c = &cs_c;
     unsigned int trapno, srr1, set, k;
-    int i, t, need[4], ok;
+    int i, t, need[4], ok, end = first + count;
 
     r->ran = r->trapped = r->vecoff = r->b_run = r->b_done = 0;
 
-    /* Phase A: does the word trap? */
+    /* Every record first says "not run" and carries its word. */
     for (i = 0; i < CS_NWORDS; i++) {
         struct cs_rec_a *a = &r->a[i];
-        const unsigned int *stub = &cs_stubs[2 * i];
-
-        zero_ctx(c);
         a->word = cs_words[i].word;
+        a->outcome = CS_NOTRUN;
         a->trapno = a->srr1 = a->msr_before = a->msr_after = 0;
-        if (stub[0] != cs_words[i].word || stub[1] != 0x4E800020u || set_regs(c, stub[0]) < 0) {
-            a->outcome = CS_NOTRUN;
-            continue;
-        }
-        fill_scratch(0);
-        c->phase = 0;
-        cs_arm(stub);
-        cs_probe(c, stub);
-        t = cs_disarm(&trapno, &srr1);
-        a->msr_before = c->msr_before;
-        a->msr_after = c->msr_after;
-        if (c->skipped) {
-            a->outcome = CS_VECOFF;
-            r->vecoff++;
-        } else if (t) {
-            a->outcome = CS_TRAP;
-            a->trapno = trapno;
-            a->srr1 = srr1;
-            r->trapped++;
-        } else {
-            a->outcome = CS_RAN;
-            r->ran++;
-        }
-    }
-
-    /* Phase B needs lvx, stvx, mtvscr and mfvscr in the harness. */
-    need[0] = index_of("lvx");
-    need[1] = index_of("stvx");
-    need[2] = index_of("mtvscr");
-    need[3] = index_of("mfvscr");
-    ok = do_b;
-    for (k = 0; k < 4; k++)
-        if (need[k] < 0 || r->a[need[k]].outcome != CS_RAN)
-            ok = 0;
-    r->b_run = ok;
-
-    for (i = 0; i < CS_NWORDS; i++)
         for (set = 0; set < CS_NSETS; set++) {
             struct cs_rec_b *b = &r->b[i * CS_NSETS + set];
-            const unsigned int *stub = &cs_stubs[2 * i];
-            const unsigned char *m;
-
-            zero_ctx(c);
             b->word = cs_words[i].word;
             b->set = set;
+            b->outcome = CS_NOTRUN;
             b->cr = b->vscr = b->trapno = b->srr1 = 0;
             for (k = 0; k < 4; k++)
                 b->vd[k] = 0;
@@ -180,10 +171,42 @@ int cs_run(struct cs_result *r, int do_b)
             for (k = 0; k < 3; k++)
                 b->pad[k] = 0;
             b->pad2[0] = b->pad2[1] = 0;
-            if (!ok || r->a[i].outcome != CS_RAN || set_regs(c, stub[0]) < 0) {
-                b->outcome = CS_NOTRUN;
-                continue;
-            }
+        }
+    }
+    if (first < 0 || count < 0 || first > CS_NWORDS || count > CS_NWORDS - first)
+        return -2;
+
+    /* Phase A over the range. */
+    for (i = first; i < end; i++)
+        run_a(r, i);
+
+    /* Phase B needs lvx, stvx, mtvscr and mfvscr in the harness. */
+    need[0] = index_of("lvx");
+    need[1] = index_of("stvx");
+    need[2] = index_of("mtvscr");
+    need[3] = index_of("mfvscr");
+    ok = do_b;
+    for (k = 0; k < 4; k++) {
+        if (need[k] < 0) {
+            ok = 0;
+            continue;
+        }
+        if (do_b && (need[k] < first || need[k] >= end))
+            run_a(r, need[k]);
+        if (r->a[need[k]].outcome != CS_RAN)
+            ok = 0;
+    }
+    r->b_run = ok;
+
+    for (i = first; i < end; i++)
+        for (set = 0; set < CS_NSETS; set++) {
+            struct cs_rec_b *b = &r->b[i * CS_NSETS + set];
+            const unsigned int *stub = &cs_stubs[2 * i];
+            const unsigned char *m;
+
+            zero_ctx(c);
+            if (!ok || r->a[i].outcome != CS_RAN || set_regs(c, stub[0]) < 0)
+                continue;   /* stays CS_NOTRUN */
             fill_scratch(set);
             set_inputs(c, set);
             c->phase = 1;
