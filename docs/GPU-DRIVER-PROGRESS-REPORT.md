@@ -2,9 +2,15 @@
 
 ## Waiting for the owner
 
-Kept current by the agent with every commit. Newest state: 2026-12-06 about 11:35. **While you were away (host work only; the Xbox was never claimed by me):** (1) **The Dock flicker you filmed is explained and fixed in the GLD (b13, not yet run on the Xbox):** each Dock update uploaded its icons between GPU batches, so the screen showed it half drawn for 35 to 126 ms. Now all uploads come first and the batches follow back to back. Host tests pass, with a planted fault caught. (2) A program, `dock-burst`, measures on the Xbox, without your eyes, whether a Dock-like update now lands within one refresh (16.7 ms). Its criteria are in the log. It did not run: the Xbox was held by another thread until 11:31. (3) The run analysis's slow-region rule now matches overlapping Dock regions; b11-6 passes that part. (4) The missing window frame: WindowServer's own drawings for that move leave the frame out. Most likely it is a copy WindowServer makes in the framebuffer, which lazy mode does not see. This is a guess; its test is written down. **Next, needing no restart and no eyes:** load b11 by hand, `dock-burst`, shrink condition 4 (program runs, about 10 min). **Then with your go:** a WindowServer run with the b13 GLD.
+Kept current by the agent with every commit. Newest state: 2026-12-06 about 17:05.
 
-**Xbox now:** base state on `gdvfix` (boot of 09:28), nothing of mine loaded; desk free at 11:31.
+**The slowness you felt at 13:42 has a cause, and a candidate fix is ready for one start.** On the default `gdvfix` set, the platform copies the whole screen with the processor alone, with interrupts off: about 0.7 s at 1080p (0.29 s at 720p), every 0.5 s of rest. During each copy nothing else runs: keystrokes, network and sound wait. (On `smp6c`, XenonCoreGraphics lets the GPU do this, which is why everything was faster there.)
+
+- **For your OK when you are back: one start of `rfsh1`** (about 15 minutes, from the eject button or XeLL). Same drivers, only XenonPlatform changed. The copy runs with interrupts on and in bands of 16 rows, so no pause is longer than about 10 ms. The cost: the full picture takes about 1.9 s to catch up instead of 1.2 s. You would type a sentence in TextEdit and look at the desktop for 2 minutes; the rest is measured by program. Criteria: `docs/gpu-driver-plan.md`, entry 17:05.
+- **The lasting fix is the GPU doing the copy** (XenosGPU's own presentation, loaded at boot); that is on the GPU roadmap. The CPU candidate is the stopgap.
+- Still queued: b14's program run (b11 by hand, `dock-burst`), on a 1080p boot only. Then, with your go, the WindowServer run with the b15 GLD.
+
+**Xbox now:** the 720p `gdvfix` boot of 16:37:32 (not the base state); nothing of mine loaded; desk free at 16:56.
 
 **Done since you left:**
 
