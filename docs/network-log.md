@@ -611,7 +611,7 @@ tcpdumps and the published ARP entry were removed again, checked):
    Then 20 pings; wanted as above. Needs a small Perl tool on the Xbox
    (no binary); to be written and tried in a claim first.
 
-### NW-3 on 0.0.6d7's code, and Q4 written (13:39 to 13:50)
+### NW-3 on 0.0.6d7's code, and Q4 written (13:37 to 13:43)
 
 - Merge of `network/nw1-rx-hardening` (`cb9d139`) into this branch,
   `447b2f8`: the code merged without conflicts (in `enable()`,
