@@ -41,6 +41,21 @@ void XenonEthernet::handleInterrupt(IOInterruptEventSource *intEventSource, int 
 }
 
 //
+// Link watch (key XenonEthernetLinkWatch): reads the PHY's status every second while the
+// controller is enabled. A change it reports is one the Link interrupt did not report.
+// Runs on the work loop, like the interrupt handler.
+//
+void XenonEthernet::handleLinkTimer(IOTimerEventSource *sender) {
+  if (!_isEnabled) {
+    return;
+  }
+  if (phyUpdateLinkStatus()) {
+    countEvent(kXenonEthEventLinkWatchFound);
+  }
+  _linkTimer->setTimeoutMS(kXenonEthLinkWatchMS);
+}
+
+//
 // Restarts the receiver after a receive halt. Only with the key XenonEthernetRxRestart.
 //
 // What the halt means is not in the project's sources. Taken here: the receiver met a

@@ -23,7 +23,9 @@ static const char *kXenonEthEventNames[kXenonEthEventCount] = {
   "XenonEthTestSetFailed",
   "XenonEthLinkIrq",
   "XenonEthLinkDown",
-  "XenonEthLinkUp"
+  "XenonEthLinkUp",
+  "XenonEthLinkWatchFound",
+  "XenonEthTxKick"
 };
 
 //
@@ -77,6 +79,11 @@ bool XenonEthernet::start(IOService *provider) {
   if (_rxRestartEnabled) {
     XESYSLOG("Receiver restart after RxHalt is on");
   }
+  _linkWatchEnabled = (getProperty("XenonEthernetLinkWatch") == kOSBooleanTrue);
+  if (_linkWatchEnabled) {
+    XESYSLOG("Link watch is on: the PHY status is read every %u ms, the transmitter is restarted when the link comes up",
+      kXenonEthLinkWatchMS);
+  }
   _testKnobsEnabled = (getProperty("XenonEthernetTestKnobs") == kOSBooleanTrue);
   if (_testKnobsEnabled) {
     XESYSLOG("Test knobs are on: every %u frames one no-mbuf drop and one failed set; every %u receive handlings a %u ms hold",
@@ -123,6 +130,15 @@ bool XenonEthernet::start(IOService *provider) {
     return false;
   }
   _intEventSource->enable();
+
+  if (_linkWatchEnabled) {
+    _linkTimer = IOTimerEventSource::timerEventSource(this,
+      OSMemberFunctionCast(IOTimerEventSource::Action, this, &XenonEthernet::handleLinkTimer));
+    if ((_linkTimer == NULL) || (getWorkLoop()->addEventSource(_linkTimer) != kIOReturnSuccess)) {
+      XESYSLOG("Failed to create the link watch timer; the link watch is off");
+      _linkTimer = NULL;
+    }
+  }
 
   // Probe the PHY and get the supported mediums.
   if (!phyProbe() || !phyGetSupportedMediums()) {
@@ -184,6 +200,10 @@ IOReturn XenonEthernet::enable(IONetworkInterface *interface) {
 
   _isEnabled = true;
 
+  if (_linkTimer != NULL) {
+    _linkTimer->setTimeoutMS(kXenonEthLinkWatchMS);
+  }
+
   XEDBGLOG("Enabled controller");
   return kIOReturnSuccess;
 }
@@ -196,6 +216,10 @@ IOReturn XenonEthernet::disable(IONetworkInterface *interface) {
   XEDBGLOG("Disabling controller");
 
   _isEnabled = false;
+
+  if (_linkTimer != NULL) {
+    _linkTimer->cancelTimeout();
+  }
 
   return kIOReturnSuccess;
 }

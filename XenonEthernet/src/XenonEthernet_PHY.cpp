@@ -233,6 +233,18 @@ void XenonEthernet::phyReportLinkUp(UInt32 mediumIndex, UInt16 phyStatus, UInt16
   countEvent(kXenonEthEventLinkUp);
   XESYSLOG("Link up (%u): %s; PHY status 0x%04X, ANAR 0x%04X, ANLP 0x%04X",
     _events[kXenonEthEventLinkUp], kXenonMediumNames[mediumIndex], phyStatus, anar, anlp);
+
+  // With the link watch, the transmitter is told to look at its ring again and the
+  // output queue is served: packets may wait from while the link was down (whether the
+  // controller stops sending on a lost link is not known).
+  if (_linkWatchEnabled && _isEnabled) {
+    if (_txReadIndex != _txWriteIndex) {
+      XenonEthernetSync();
+      writeReg32(kXenonEthernetRegTxControl, readReg32(kXenonEthernetRegTxControl) | kXenonEthernetRegTxControlPoll);
+      countEvent(kXenonEthEventTxKick);
+    }
+    _txQueue->service(IOBasicOutputQueue::kServiceAsync);
+  }
 }
 
 //

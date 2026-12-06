@@ -10,6 +10,7 @@
 
 #include <IOKit/IOBufferMemoryDescriptor.h>
 #include <IOKit/IOInterruptEventSource.h>
+#include <IOKit/IOTimerEventSource.h>
 #include <IOKit/network/IOEthernetController.h>
 #include <IOKit/network/IOEthernetInterface.h>
 #include <IOKit/network/IOGatedOutputQueue.h>
@@ -62,6 +63,8 @@ enum {
   kXenonEthEventLinkIrq,        // Interrupt status bit Link (BIT16) seen
   kXenonEthEventLinkDown,       // Link reported down to the networking family
   kXenonEthEventLinkUp,         // Link reported up to the networking family
+  kXenonEthEventLinkWatchFound, // A link change found by the link watch, not by the interrupt (key XenonEthernetLinkWatch)
+  kXenonEthEventTxKick,         // Transmitter told to look at its ring again after the link came up (same key)
   kXenonEthEventCount
 };
 
@@ -71,6 +74,12 @@ enum {
 #define kXenonEthTestFrameEvery     1024  // every 1024th received frame: no-mbuf path
 #define kXenonEthTestStallEvery     4096  // every 4096th receive handling: hold it back...
 #define kXenonEthTestStallMS        100   // ...for 100 ms
+
+//
+// Link watch (key XenonEthernetLinkWatch): the PHY's status is read this often, in case
+// the controller's Link interrupt does not come on a cable event.
+//
+#define kXenonEthLinkWatchMS        1000
 
 //
 // Descriptor transmit state.
@@ -155,6 +164,10 @@ private:
   // Keys from the personality (Info.plist in the mkext), all off by default.
   bool                        _rxRestartEnabled;    // XenonEthernetRxRestart
   bool                        _testKnobsEnabled;    // XenonEthernetTestKnobs
+  bool                        _linkWatchEnabled;    // XenonEthernetLinkWatch
+
+  // Link watch timer (key XenonEthernetLinkWatch), NULL without the key.
+  IOTimerEventSource          *_linkTimer;
 
   // Test knob state.
   UInt32                      _testRxFrames;
@@ -188,6 +201,7 @@ private:
 
   // Hardware functions.
   void handleInterrupt(IOInterruptEventSource *intEventSource, int count);
+  void handleLinkTimer(IOTimerEventSource *sender);
   void restartReceiver(void);
   void readMacAddress(IOEthernetAddress *macAddress);
   void writeMacAddress(IOEthernetAddress *macAddress);
