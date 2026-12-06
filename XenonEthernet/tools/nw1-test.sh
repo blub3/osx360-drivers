@@ -124,6 +124,7 @@ for i in $(seq 1 $((FLOODS + 1))); do
   log "flood $i ($kind): sent $sent datagrams; ping back after $back s, ssh after $sshok s; ping loss during flood ${loss:-?}%; RxHalt +$H RxRestart +$R TestStall +$ST; 10 MiB check: $ec"
   [ "$R" = "$H" ] || fail "P3 flood $i: RxRestart +$R differs from RxHalt +$H"
   awk -v b="$back" 'BEGIN { exit !(b <= 5) }' || fail "P3 flood $i: ping back after $back s (more than 5)"
+  awk -v s="$sshok" 'BEGIN { exit !(s <= 30) }' || fail "P3 flood $i: SSH back after $sshok s (more than 30)"
   [ "$ec" = ok ] || fail "P3 flood $i: 10 MiB check $ec"
   state "flood $i done: $b"
 done
