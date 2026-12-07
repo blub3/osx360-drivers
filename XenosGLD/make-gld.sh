@@ -67,6 +67,9 @@ $cc -I "$1/libxenos" -I "$1/XenosGPU/src" -framework IOKit -framework CoreFounda
 # decision 16, route 4: the hash's speed on the Xbox (a normal user program; here only built and run once small)
 $cc -I "$src/src" -o "$out/hash-speed" "$1/tools/gpu/hash-speed.c" "$src/src/xenos_texture_cache.c"
 "$out/hash-speed" 1 3 | head -2
+# decision 16, route 2: the floating-point row copy, byte for byte (here; once more on the Xbox before a run uses it)
+$cc -I "$src/src" -o "$out/copy-check" "$1/tools/gpu/copy-check.c" "$src/src/xenos_texture_cache.c"
+"$out/copy-check"
 # C2 part c2b: the GPU's filtering of stretched copies against the model and GLRendererFloat (run on the Xbox: --gpu DIR).
 $cc -std=gnu99 -Wall -I "$1/libxenos" -I "$1/XenosGPU/src" -framework IOKit -framework CoreFoundation -framework OpenGL -o "$out/c2b-filter" \
   "$1/tools/gpu/c2b-filter.c" "$check"/xenos_2d.o "$check"/xenos_2d_probe.o "$check"/xenos_cmd.o "$check"/xenos_state.o \

@@ -48,14 +48,34 @@ static XtcEntry *oldest(XenosTextureCache *c) {
   return best;
 }
 
+int xtc_copy_doubles = 0;
+
+typedef double XtcDouble __attribute__((__may_alias__));   /* the words read as doubles: only moved, never computed */
+
+void xtc_copy_row(volatile uint32_t *to, const uint32_t *from, uint32_t words) {
+  uint32_t i = 0;
+  if (xtc_copy_doubles && words >= 2 && (((uintptr_t)to ^ (uintptr_t)from) & 7) == 0) {
+    uint32_t k, pairs;
+    volatile XtcDouble *t;
+    const XtcDouble *f;
+    if ((uintptr_t)to & 7) { to[0] = from[0]; i = 1; }
+    t = (volatile XtcDouble *)(uintptr_t)(to + i);
+    f = (const XtcDouble *)(uintptr_t)(from + i);
+    pairs = (words - i) / 2;
+    for (k = 0; k + 4 <= pairs; k += 4) {
+      const XtcDouble a = f[k], b = f[k + 1], c = f[k + 2], d = f[k + 3];
+      t[k] = a; t[k + 1] = b; t[k + 2] = c; t[k + 3] = d;
+    }
+    for (; k < pairs; k++) t[k] = f[k];
+    i += pairs * 2;
+  }
+  for (; i < words; i++) to[i] = from[i];
+}
+
 static void writeBand(XtcEntry *e, const uint32_t *texels, uint32_t band) {
   const uint32_t top = band * XTC_BAND_ROWS, bottom = top + XTC_BAND_ROWS < e->height ? top + XTC_BAND_ROWS : e->height;
-  uint32_t x, y;
-  for (y = top; y < bottom; y++) {
-    volatile uint32_t *to = e->storage.cpu + y * e->pitch;
-    const uint32_t *from = texels + y * e->width;
-    for (x = 0; x < e->width; x++) to[x] = from[x];
-  }
+  uint32_t y;
+  for (y = top; y < bottom; y++) xtc_copy_row(e->storage.cpu + y * e->pitch, texels + y * e->width, e->width);
 }
 
 int xtc_use(XenosTextureCache *c, const XtcKey *key, const uint32_t *texels, uint32_t width, uint32_t height, uint32_t *gpu,

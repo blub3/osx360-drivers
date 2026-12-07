@@ -56,4 +56,10 @@ int xtc_use(XenosTextureCache *c, const XtcKey *key, const uint32_t *texels, uin
 void xtc_drop_all(XenosTextureCache *c);
 /* The hash of one band, two words (exported for the tests). */
 void xtc_hash_band(const uint32_t *texels, uint32_t width, uint32_t rows, uint32_t out[2]);
+/* Decision 16, route 2 (2026-12-07, limits word "doubles", off by default): rows into GPU memory through the floating-point
+   registers (lfd/stfd move 8 bytes unchanged; E-02: 237 MB/s against 118 for 32-bit stores), only where both pointers are
+   8-byte aligned; the rest word by word. Never 64-bit general registers. tools/gpu/copy-check.c checks the copy byte for byte
+   (NaNs, denormals, both zeros, all ones) on the G5 and once on the Xbox before a run uses it. */
+extern int xtc_copy_doubles;
+void xtc_copy_row(volatile uint32_t *to, const uint32_t *from, uint32_t words);
 #endif

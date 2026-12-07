@@ -284,8 +284,7 @@ static int drawLayers(const XenosDisplayLayer *layers, uint32_t count, const Xen
       bytes = (pitch * 4 * h + 4095) & ~4095u;
       if (used + bytes > kArena || !xenos_2d_linear_init(&op.src, arena.gpu + used, w, h, pitch, XENOS_2D_ARGB)) return refuse();
       t0 = now();
-      for (y = 0; y < h; y++)
-        for (x = 0; x < w; x++) to[y * pitch + x] = layers[i].texels[y * w + x];
+      for (y = 0; y < h; y++) xtc_copy_row(to + y * pitch, layers[i].texels + y * w, w);
       xenos_gpu_exec_seconds[0] += now() - t0;
       used += bytes;
     }
@@ -366,8 +365,7 @@ static int drawLayersClipped(const XenosDisplayLayer *layers, uint32_t count, co
       bytes = (pitch * 4 * h + 4095) & ~4095u;
       if (used + bytes > kArena || !xenos_2d_linear_init(src, arena.gpu + used, w, h, pitch, XENOS_2D_ARGB)) return refuse();
       t0 = now();
-      for (y = 0; y < h; y++)
-        for (x = 0; x < w; x++) to[y * pitch + x] = layers[i].texels[y * w + x];
+      for (y = 0; y < h; y++) xtc_copy_row(to + y * pitch, layers[i].texels + y * w, w);
       xenos_gpu_exec_seconds[0] += now() - t0;
       used += bytes;
     }

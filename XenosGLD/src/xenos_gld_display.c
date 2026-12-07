@@ -654,6 +654,10 @@ static int prepare(void) {
     xenos_compose_shrink_nearest = 1;
     SAY("display: shrink (B-04): nearest stretched copies that shrink are taken\n");
   }
+  if (takenLimits.doubles) {
+    xtc_copy_doubles = 1;
+    SAY("display: doubles (decision 16, route 2): rows into GPU memory through the floating-point registers where aligned\n");
+  }
   if (takenLimits.texlog && takenLimits.cache) {
     xenos_gpu_exec_texlog(1);
     SAY("display: texlog (decision 16, route 3): the hash's changed bands against GLEngine's texture revision, logging only\n");
