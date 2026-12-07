@@ -4,6 +4,12 @@ Non-GPU platform work on Mac OS X 10.4.11 for the Xbox 360 Slim. GPU results sta
 
 ## Next step
 
+**21:34 (2026-12-07): the six-processor diagnostic trial on `rfsen` hung after 35.3 minutes** (entry "six processors on `rfsen`, the diagnostic trial"). The desk is released in the base state, and nothing of mine is loaded.
+- Next, on the lead's word:
+  1. The same trial with the screen saver kept off. First find the per-host setting it reads (a look), or let the recorder stop `ScreenSaverEngine`.
+  2. Ask `gpu` whether the screen saver's drawing reaches `refreshFramebuffer()` with interrupts off.
+- `smp6r-run.sh` now counts only real heartbeats and takes the record live over SSH.
+
 **20:15 (2026-12-07): `avcold` passed: C1, C2 and C3 pass, and C4 stands** (entry "the `avcold` sitting"; `coordination/notes/lead.md` 20:14).
 - XenonPlatform 0.0.5d11 is `9084ffc` on `platform/av6-cold`; `XAVC.MKE` `facf6b0a…`.
 - Nothing of mine is loaded or changed on the Xbox; files are only in `~/osx360-platform/av6`.
