@@ -268,7 +268,7 @@ What ran:
    - the owner photographs the screen even when it shows no text.
 3. **Section 12's rule stays as it is.** Today's result does not lift it: six processors on `rfsen` hang within about half an hour.
 
-## 2026-12-07: the cold gap: the plan, the source and the criteria (written 19:20, before any code; the lead 19:09)
+## 2026-12-07: the cold gap: the plan, the source and the criteria (written 19:14, before any code; the lead 19:09)
 
 **The change.**
 - When a user thread traps on one of the 22 with VEC off (refused as `NoVec` today, so it gets `SIGILL`), the hook emulates the word on the thread's **saved** vector context instead of the unit.
@@ -330,6 +330,24 @@ Operands come from `save_vrN` if their bit is set in `save_vrvalid` AND the trap
   - `nm -u` is identical to 0.0.5d9's (no new kernel import);
   - 0 `divd`, 0 float in the hook object;
   - with the key off, the archive differs from `XAVE.MKE` only in XenonPlatform.
+
+**Result, host lane (19:20 to 19:40): the code is `8094c77` on `platform/av6-cold`, XenonPlatform 0.0.5d10, pushed.**
+- **Host test: XAV TEST PASS, 0 failures, 0 warnings.** H1 to H4 hold.
+  - H1 covers **29 forms × 4 input sets**, not 22: `av_emu` knows the 22 and the 7 "in doubt", and the hook takes any word `av_emu` names.
+  - The cold conditions are a pure function (`xav_cold_pick`) so the host can test them; the kernel helper only reads the values.
+- **H5:** the mutants fail.
+
+  | Mutant | Failures |
+  | --- | ---: |
+  | bit order | 12 |
+  | empty value 0 | 13 |
+  | no level check | 1 |
+  | no `vrvalid` write-back | 2 |
+- **G5:** load 0.00 at 19:18; `~/osx360-build/platform/av6d10/` and `av6d10b/` from `git archive 8094c77`.
+  - Both builds exit 0 with 0 warnings. XenonPlatform **`e31f9e960ce370bc5002b71b9f548739`** both times (167,956 bytes).
+  - `nm -u`: 501 imports, **identical** to 0.0.5d9's.
+  - `xenon_av_hook.o`: 0 `divd`, 0 float, 2 `mfmsr`; it imports only `_av_emu` and `_av_emu_name`.
+- **Not done:** the composition on `XRSN.MKE` and Tiger's no-load checks (a look on the Xbox when the desk is free); the two unverified offsets (`save_level`, `save_vrvalid`) on the running kernel. Both come before any sitting.
 
 **Criteria for a later sitting** (`avtold`, key on; the owner's word):
 - **C1:** `altivec`'s cold runs CB1 and CB2 give `RefusedNoVec` +0 and results equal to the G5's.
