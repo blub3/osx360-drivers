@@ -159,6 +159,56 @@ make -C XenonPlatform OSX_VERSION=tiger DARLING_SHELL= AS=/usr/bin/as \
 
 - Firmware passes no boot-args and the console has no working NVRAM. Test builds enable a feature with a personality property in the test mkext, for example `XenonPmapStats`.
 
+## 2026-12-07: six processors on `rfsen`, a trial (written 17:36, before any run; the lead 17:31 and 17:36)
+
+**What it tests.** The hypothesis of 12-05: six processors under `gpudev` panicked twice, 20 to 55 s after the starts, because the screen copy held processor 0 with interrupts off. Since `rfsh1` the copy runs in bands with interrupts on.
+- A pass supports the hypothesis but does not prove it: `rfsen` also differs in firmware and XenonSMC (sensor poll on).
+- It needs the owner's own words and a change of CLAUDE.md section 12; the lead passes them on with the time. Only then do I claim and begin.
+
+**State:** a fresh `rfsen` cache boot, nothing loaded by hand. `rfsen` registers 6 processors and runs 1; they are started by hand with `xenon-cpu-start` (in the home folder), as on 12-05 and in `uptime6.sh`.
+
+**Script:** `/tmp/claude-1000/s/751118246243/scratchpad/smp6/smp6-trial.sh`, written to `smp6-trial.log` beside it on this PC, every line with the PC's time. A panic loses nothing read before it.
+- `start`/`stop` also write a `logger` line and `sync` on the Xbox before the command.
+- Called `R` below.
+
+**Commands, in order (about 45 minutes):**
+
+| Step | Command | What |
+| --- | --- | --- |
+| 0 | `desk.sh claim platform "six processors on rfsen (the owner's words HH:MM)"` | read the last lines of `coordination/xbox/log.md` |
+| 1 | `R snap P0` | the base: processors 6/1, `panic.log`, crash-log bytes, GUI PIDs, `system.log` count |
+| 2 | `R hb` (in the background, until step 9) | the heartbeat every 10 s |
+| 3 | `R load P0` | the one-processor base: `one` = t1, and six loops on one processor |
+| 4 | the lead announces to the owner; wait 5 s; `R start 1` | |
+| 5 | 5 minutes; `R snap P1` | the owner: does the menu-bar clock move? |
+| 6 | `R start 2` … `R start 5`, 10 s apart; then `R load P6-0` | |
+| 7 | `R load P6-5` … `R load P6-30` every 5 minutes; `R snap P6-15` | |
+| 8 | `R snap P6-30`; `tools/host/xbox-health.sh` | the owner: the clock still moves? |
+| 9 | `R stop 5` … `R stop 1`, 10 s apart; `R snap P-end`; end the heartbeat; `desk.sh release platform "…"` | a criterion of its own, taken after 1 to 8 are safe in the log |
+
+**Criteria (all must hold):**
+- **S1:** each `start` prints `0x0` (as on `smp6c`), and `hw.availcpu` rises by 1 each time, to 6.
+- **S2:** 0 panics. No 3 missed heartbeats in a row over 5 minutes with 2 processors and 30 minutes with 6.
+- **S3:** with 6 running, the slowest of the six loops takes at most 3 × t1 at every load. On one processor they take about 6 × t1; this shows the processors work.
+- **S4:** from P0 to P6-30 these stay unchanged: the WindowServer, loginwindow, Dock, Finder and SystemUIServer PIDs; the crash-log bytes; no `panic.log`; the count of `system.log` lines with panic, timeout, spinlock or hung (36 at 17:37). The kernel log is not used for this: it rolls over.
+- **S5:** `xbox-health.sh` 0 failures at P6-30 (SSH, the GUI, Ethernet, audio).
+- **S6:** the owner sees the menu-bar clock move at 5 and at 30 minutes (the screen copy runs).
+- **S7 (separate):** each `stop` prints `0x0` and `hw.availcpu` falls back to 1. The 12-05 panic at 08:15 came during a stop; a fail here is a finding of its own.
+
+**Stops:**
+- A `start` that does not print `0x0`: no further start.
+- A heartbeat's STOP line (30 s without an answer): the lead gives the owner the line below.
+- A changed GUI PID, more crash-log bytes, or a new panic, timeout, spinlock or hung line: `R snap STOP`, no further step, and a shutdown on the owner's go.
+
+**Tried at 17:37 as a look** (the lead's fresh `rfsen` boot, 2 minutes up, the desk the lead's, quiet=no). `hb 3` and `snap TRY2` worked:
+- 3 heartbeats 10 s apart;
+- processors 6/1; no `panic.log`; 1,934,745 crash-log bytes; the GUI PIDs; 36 `system.log` lines with panic, timeout, spinlock or hung;
+- the copy at 548 to 551 ms per screen in 68 bursts, the longest burst 8.2 to 8.8 ms with interrupts on.
+
+The kernel log also says "Panic screen armed" and "No panic record from before this boot": a panic should now show its text on the screen. A power-off loses the record, so the photograph stays the record. `load`, `start` and `stop` are not tried: they need the claim.
+
+**The line for the owner if it panics:** "If the screen shows panic text, or the picture stops and SSH is gone for 30 s: please photograph the whole screen first, so that the text can be read. Then hold the power button until the light goes out, and press eject to start the default `rfsen`. Nothing on the stick needs to change."
+
 ## 2026-12-07: the AltiVec sitting, results (from 14:39; lead's run sheet)
 
 **A0 on `avoff`: PASS for my parts** (`av-read.sh a0 A0` at 14:39:34, looks only; the lead's eject start at 14:37:36, `XAVF.MKE` `c4dfc085…`).
