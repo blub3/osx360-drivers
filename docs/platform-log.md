@@ -4,6 +4,12 @@ Non-GPU platform work on Mac OS X 10.4.11 for the Xbox 360 Slim. GPU results sta
 
 ## Next step
 
+**22:28 (2026-12-07): end of the work block.** The Xbox is off tonight by the owner's hand. Nothing of mine is loaded or staged; the desk is not mine. Everything for the next sittings is ready on the host (entry "ready for the next sittings" below).
+1. **The six-processor trial with the screen saver kept off:** `smp6r-run.sh OUT 120 60 ssoff`, with criteria U1 to U7. It needs the owner's own words, a fresh `rfsen` boot, and the desk.
+2. **The AltiVec speed measurements:** `av-speed.sh` on `avoff` and on `avcold` (M1, M3).
+   - M2 needs a profile with XenonPlatform 0.0.5d12 (`99e8d8f`, `platform/av7-speed`, built, MD5 `338f5f25…`) and the key `XenonAltiVecTrapPages` on. It is composed by the rule when the lead asks; not tonight.
+3. Earlier items: propose 0.0.5d11 for `main`; the user test; G13; A6's split; `rfsen` criterion 7; `psinkr`.
+
 **21:34 (2026-12-07): the six-processor diagnostic trial on `rfsen` hung after 35.3 minutes** (entry "six processors on `rfsen`, the diagnostic trial"). The desk is released in the base state, and nothing of mine is loaded.
 - Next, on the lead's word:
   1. The same trial with the screen saver kept off. First find the per-host setting it reads (a look), or let the recorder stop `ScreenSaverEngine`.
@@ -409,6 +415,57 @@ This is the "smallest next trial" of 18:55 (entry "why six processors hung", poi
    - whether it calls into `IOFramebuffer` (`flushRect`, the cursor) and so into XenonPE's copy or `refreshFramebuffer()` with interrupts off (the audit's open GPU section). This is `gpu`'s code; I would ask.
 
 ## 2026-12-07: the `avcold` sitting: C1 to C3 PASS (19:48 to 20:11; the owner's "Yes, shut down." of about 19:45, through the lead)
+
+## 2026-12-07: ready for the next sittings: the screen saver kept off, and the AltiVec speed measurements (host lane, 22:18 to 22:28; the lead 22:24)
+
+**A correction first.** At 20:14 I wrote that `HookTicks` is a 32-bit counter that wraps after about 86 s. **That was wrong.**
+- The field is `unsigned long long` (`xenon_av_hook.h:65`), read with a 64-bit timebase and published with 64 bits (`XenonPE_Patcher.cpp`, `setProperty(…, sum.ticks, 64)`).
+- 3,776,944,886 at 20:11 was simply below 2^32. Nothing needed changing.
+
+**(a) The six-processor trial with the screen saver kept off.** `tools/host/smp6r/`:
+- `smp6r-rec.pl … ssoff`: as root, it stops `ScreenSaverEngine` with `killall` in the second it is first seen, and writes `SSKILL hh:mm:ss exit N`.
+  - Which per-host file Tiger's screen saver reads could not be settled without the Xbox. `idleTime` 0 from `defaults -currentHost` did not hold tonight, nor did the lead's localhost plist.
+  - Every 10 s it writes a `VM` line from `vm_stat`.
+- `smp6r-run.sh OUT 120 60 ssoff` passes the mode on. The checker reports the kills.
+- **Criteria** (written now, before any run; the same conditions as tonight's run, with the screen saver stopped):
+  - **U1, no hang:** no heartbeat gap of 10 s or more for 60 minutes with six; no ping reply gap over 5 s.
+  - **U2, the record:** at least 99 % of the seconds on the SSD and in `rec-live.txt` on the PC.
+  - **U3:** `av=6` in every line, and every processor's decrementer advancing every second.
+  - **U4:** at least 58 loop cycles.
+  - **U5:** no `panic.log`; crash logs and GUI PIDs unchanged; SSH works at the end.
+  - **U6:** copy lines no more than 60 s apart.
+  - **U7, the condition itself:** `ScreenSaverEngine` never seen in two seconds running. Every `SSKILL` has exit 0. `ss=1` lines number no more than the `SSKILL` lines.
+  - If U7 fails, the run is not a test of "screen saver off" and is not judged on U1.
+- **Reading the result:**
+  - A pass with U7 held makes the screen saver the suspect. The next trial then starts it by hand at minute 1.
+  - A hang with U7 held moves on to `rfsh1` (no sensor poll).
+  - Either way, the PC's live record shows whether the SSD lost the last seconds tonight.
+
+**(b) The AltiVec speed measurements.**
+- **XenonPlatform 0.0.5d12** (`99e8d8f`, branch `platform/av7-speed` from `9084ffc`, pushed), behind the key `XenonAltiVecTrapPages`, off by default:
+  - **What it counts:** a table of 32 user pages per processor, holding the page of each emulated user word (live and cold). It is written by its own processor with interrupts off in the hook, uses a multiplicative hash, and has no division. The page is taken before the emulation moves SRR0 on.
+  - **What it publishes:** `XenonAltiVecTrapPages`, the 24 busiest pages of all processors merged (`other=N 0xPAGE=COUNT …`), plus `XenonAltiVecTrapPagesNotShown` and `…Enabled`.
+  - **Host test:** XAV TEST PASS, 0 failures. Mutants fail: note after the emulation 2 (the test word sits at a page's last word), key ignored 4, kernel words noted 2, `other` not counted 1, page 0 taken as empty 4.
+  - **G5** (load 0.67): `av7d12` and `av7d12b` from `git archive 99e8d8f`. Both exit 0 with 0 warnings. XenonPlatform **`338f5f255308205e6874a45d8cd75a89`** both times (173,236 bytes). `nm -u`: 501, identical to 0.0.5d9's (`snprintf` and `setProperty(const char *, const char *)` were already imported). The hook object has 0 `divw`/`divd` and 0 float.
+  - **Not composed and not staged.**
+- **`tools/host/avspeed/`:**
+  - **`avcost.c`:** N back-to-back `vmsumshs` (one of the 22) against N `vaddshs` (native) and the empty loop, 3 rounds, with the timebase. It prints ns per word and the difference, the full cost of a trapped word seen from user space.
+    - G5 build `3cb7ea83…` (`-maltivec -mcpu=G4`).
+    - G5 reference: 0.5 ns per word for both, so a difference of 0.0 to 0.5 ns.
+  - **`cgbench.c`:** the same CoreGraphics work in a 1024×768 bitmap context (400 fills, 2,000 antialiased lines, 40 scaled and blended image draws, 300 text lines), in ms per round. It needs no window and no user.
+    - G5 build `0ae8069e…`.
+    - G5 reference, 3 rounds: fills 35.3/29.2/29.3, strokes 860.6/850.2/844.7, images 259.2/199.6/199.9, text 183.9/9.5/9.1 (the first round loads the font).
+  - **`av-speed.sh OUT LABEL [N]`** (PC; needs the desk):
+    - takes the binaries from the G5 and records the state and the `XenonAltiVec` counters;
+    - runs `avcost`, `cgbench 5`, then TextEdit and Preview (activate and quit 3 times each, through `osascript` in the console session);
+    - reads the counters again, with `TrapPages` if the key is on.
+- **Criteria** (written before any run):
+  - **M1, the cost of a trapped word** (on `avcold`, one processor): `EmulatedUser` rises by at least 3 × N during `avcost`. The three rounds' differences lie within ±10 % of their median. The result is that median.
+    - With tonight's rate (31,800 words a second at the desktop), rate × cost gives the share of the processor the 22 take.
+  - **M2, which code traps** (a profile with 0.0.5d12 and the key on, 10 minutes of desktop use): the 24 pages shown cover at least 80 % of the rise in `EmulatedUser`. They are named by library from the shared region's addresses. Reported, not judged further.
+  - **M3, does the emulation pay:** `av-speed.sh` on `avoff` and on `avcold`, same boot kind, one processor, desktop idle. Compare medians per kind (cgbench rounds 2 to 5, the apps' three times).
+    - If `avoff` is as fast or faster (within 10 %) in fills, images and both app launches, the emulation does not pay on the desktop as it is. The choice is then between reporting no AltiVec, or making the hot callers trap less (M2 names them).
+    - Otherwise the emulation pays where the record shows it.
 
 ## 2026-12-07: the `dcbz` patcher on six processors (host lane, 22:10 to 22:17; the lead 22:13, `gpu`'s point 1)
 

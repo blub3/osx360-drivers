@@ -1,5 +1,5 @@
 #!/bin/bash
-# smp6r-run.sh OUTDIR [BASE_S] [MINUTES]: the PC side of platform's six-processor diagnostic trial
+# smp6r-run.sh OUTDIR [BASE_S] [MINUTES] [ssoff]: the PC side of platform's six-processor diagnostic trial
 # on a fresh rfsen boot (docs/platform-log.md, 2026-12-07 "six processors on rfsen: the diagnostic
 # trial"). Run it only with the desk claimed and the owner's own words for this trial.
 #   1. snapshot S0; ping every 0.2 s and a 2 s heartbeat over one SSH session, both timestamped
@@ -9,7 +9,7 @@
 # Exit 0: the time ran out (read the check). 3: no heartbeat for 30 s (a hang: ask the owner for a
 # photo, whether the pointer moves, then power off). 2: a start step failed (nothing more started).
 export LC_ALL=C; set -u
-out=${1:?usage: smp6r-run.sh OUTDIR [BASE_S] [MINUTES]}; base=${2:-120}; min=${3:-60}
+out=${1:?usage: smp6r-run.sh OUTDIR [BASE_S] [MINUTES] [ssoff]}; base=${2:-120}; min=${3:-60}; ssmode=${4:-}
 here=$(cd "$(dirname "$0")" && pwd); mkdir -p "$out"; L=$out/run.log
 S="-o IgnoreUnknown=UseKeychain -o BatchMode=yes -o ConnectTimeout=5 -o ServerAliveInterval=2 -o ServerAliveCountMax=3"
 R='~/osx360-platform/smp6r'
@@ -59,11 +59,11 @@ watch() {
   return 0
 }
 t0=$(date +%s)
-say "GO: base ${base} s on one processor, then ${min} min with six; xbox at $ip"
+say "GO: base ${base} s on one processor, then ${min} min with six; ${ssmode:-screen saver as set}; xbox at $ip"
 snap S0
 ping -D -O -i 0.2 "$ip" > "$PG" 2>&1 & pp=$!
 hb & hp=$!
-T=30 x "mkdir -p $R && cd $R && rm -f rec.txt load.txt && logger -t platform-smp6r 'recorder and loops start' && (sudo nohup perl smp6r-rec.pl rec.txt $(( (base + min * 60) / 60 + 8 )) > rec.err 2>&1 &) && (nohup sh smp6r-load.sh load.txt $(( (base + min * 60) / 60 + 5 )) > load.err 2>&1 &) && sleep 3 && grep -v '^VM' rec.txt | tail -1 && tail -1 load.txt" 2>&1 \
+T=30 x "mkdir -p $R && cd $R && rm -f rec.txt load.txt && logger -t platform-smp6r 'recorder and loops start' && (sudo nohup perl smp6r-rec.pl rec.txt $(( (base + min * 60) / 60 + 8 )) $ssmode > rec.err 2>&1 &) && (nohup sh smp6r-load.sh load.txt $(( (base + min * 60) / 60 + 5 )) > load.err 2>&1 &) && sleep 3 && grep -v '^VM' rec.txt | tail -1 && tail -1 load.txt" 2>&1 \
   | while IFS= read -r l; do say "[start] $l"; done
 grep -q '\[start\] [0-9][0-9]:.* av=1 ' "$L" || { say "FAIL: the recorder wrote no line; nothing more started"; summary; stopall; exit 2; }
 live & lp=$!
