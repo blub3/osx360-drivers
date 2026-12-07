@@ -27,6 +27,17 @@ Next, in this order:
 4. On the lead's word, merge the latest `main` into `platform/av5-emulate`.
 5. Still open: `rfsen`'s criterion 7, and `psinkr`.
 
+**17:32: two proposals to the lead** (`coordination/notes/lead.md` 17:32; the owner is free tonight, 17:27). Nothing started.
+- **Step B tonight: yes in my judgment**, after `altivec`'s back-to-back test has passed on the G5.
+  - G13's burst criterion moves to B3b on `avtold`.
+  - Known gap: a user thread that loses the vector unit just before one of the 22 traps with VEC off. It is refused (`NoVec`) and gets `SIGILL`, where a G5 would reload the context.
+  - B6 stops at 1 or more on `NoVec` + `CaseB`, `NotMine`, `Mismatch`, `VM` or `IntsOn`, on grown crash-log bytes, on a new PID of a GUI process, or on a new `Illegal instruction` line.
+  - `av-read.sh` now prints those (tried 17:32 on `rsnq1`).
+- **Six processors on `rfsen`:** started by hand with `xenon-cpu-start` on a fresh `rfsen` boot; processor 1 alone for 5 minutes, then all six for 30 minutes under `uptime6.sh`'s load.
+  - A heartbeat from this PC every 10 s.
+  - The owner photographs any panic, then switches off and starts by eject (the default comes back with one processor).
+  - Needs the owner and a change of CLAUDE.md section 12.
+
 **CP-6, panic records (2026-12-06, 11:58):** the study is in the entry "2026-12-06: CP-6 study" below. The lead's answers of 11:33 (`coordination/notes/platform.md`):
 - the candidate's branch starts from `de8093b`;
 - the Ethernet sink is the `network` thread's (NW-4).
