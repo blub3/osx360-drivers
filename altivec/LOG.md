@@ -1601,8 +1601,170 @@ are in `results/av1-xbox-2026-12-07/A6/`.
 I released at 15:15. What is left: nothing loaded; `chain-r` and
 `chain14-r` and the run outputs on the Xbox's disk.
 
+## 2026-12-07: B2B, the 22 back to back (the lead, 17:26; host and G5 only)
+
+### Why, from the source (read 17:27 to 17:31 by my own fetches, nothing saved)
+
+- **Tiger's exit, `hw_exception.s` of xnu-792.25.20:**
+  - `chkfac` turns VEC off on every exception return (`:1065`, `:1080`).
+  - `vmxchkena`/`vmxena` turn it on again only if three things hold
+    (`:1333` to `:1381`): the context is the live one, at the live level,
+    and was last used on this processor.
+  - This confirms the lead's note of 15:04. The census owns no context, so
+    G13 got VEC off after every return.
+- **Which exception the 22 raise with VEC off:**
+  - Tiger without AltiVec turns a vector-unavailable exception into a
+    program exception and does not send it through `Emulate`
+    (`lowmem_vectors.s:3021-3029`, `PassUpVMX`).
+  - A real program exception goes through `Emulate64`, which sets
+    `savemisc3 = 1` when it passes the word on (`Emulate64.s:838-846`).
+  - XenonPE refuses `NO_VEC` only after it has seen `misc3 == 1`
+    (`xav_decide`, `xenon_av_hook.c:268-275`, `a60c6e1`).
+  - So **G13's 8,750 `NO_VEC` were real program exceptions with
+    MSR[VEC] off: one of the 22 with VEC off raises a program exception on
+    the Xenon, not a vector-unavailable one.** This is measured in kernel
+    mode only.
+  - A6's 32,285 `RefusedNotPassed` fit this: AV-1's `lvx` with VEC off was
+    turned into a program exception without passing through `Emulate64`.
+
+### The program
+
+- **Files:** `b2b/b2b.c`, plus `b2b/b2b_groups.s` and `b2b_groups.h`,
+  which `tools/b2b-gen.py` generates from `instructions.tsv`.
+- **Default mode:**
+  - 14 groups: 11 of two and 3 of eight.
+  - Each of the 22 is in one pair and in at least one eight; `e3` repeats
+    `vmsumshs` and `vmhaddshs`.
+  - Each group runs over 6 input sets: 276 words of the 22 per run.
+  - A group is the k words between two labels, in assembly.
+    - Before the first word: `lvx` of the inputs and VSCR := 0.
+    - After the last word: `mfvscr`, then `stvx` of the results.
+    - Each stub sets VRSAVE to all ones first.
+- **`-cold`:**
+  - The thread loads its inputs (`b2b_warm`) and hands over through a pipe
+    to a second thread, which uses the vector unit (`b2b_steal`).
+  - Then it runs a stub whose first word is the one under test.
+  - There are 22 stubs plus `vaddubm` as the control.
+  - On one processor the thread has lost the live context there, so by
+    `chkfac` the word comes with VEC off.
+- **Nothing between the words**, in three ways:
+  - the groups are assembly, not compiled;
+  - `b2b.c` compares the words between the labels with the expected words
+    before it runs anything, and exits 4 otherwise;
+  - `otool -tv` was checked.
+
+### The G5 reference (17:30, again 17:32 after a comment-only change; load 0.05)
+
+- **Build:** `e1c80c25` both times. Cpusubtype ALL, libSystem only, 0
+  vector or float instructions in `b2b.o`.
+- **The disassembly:** between each pair of labels are exactly the
+  group's k mnemonics, 14 groups of 14. The run-time check passes for the
+  14 groups and the 23 cold stubs.
+- **Default mode:** 3 runs, identical (`a3b388f5`): 84 result lines and
+  `end groups=14 sets=6 words=276 sigs=0`.
+- **`-cold`:** 3 runs, identical (`247bac8b`): `end cold=23 ran=23
+  sigs=0`. The 22 cold values equal their burst values for set 5 (22 of
+  22), so the hand-over keeps v1 to v3.
+- **Files:** `b2b/reference/g5-run.txt`, `g5-cold.txt`, `g5-build.txt`.
+
+### Criteria for the run on `avtold` (written 17:33, before any start)
+
+**The setting:**
+
+- the `avtold` boot, one processor, nothing loaded by hand;
+- `b2b` (MD5 `e1c80c25`) once, then `b2b -cold` once, as the normal user,
+  under my claim;
+- `platform` reads its counters right before and right after each run;
+- the size of the crash logs is taken before and after.
+
+**BB1, the values:**
+
+- exit 0;
+- every line that does not start with `#` equals `g5-run.txt`: the 14
+  `check ok` lines, 84 result lines, VSCR included, and
+  `end … words=276 sigs=0`.
+
+**BB2, the counters over the default run:**
+
+- `EmulatedUser` rises by exactly 276:
+  - more is recorded if another process uses the 22 then;
+  - less is a fail.
+- `EmulatedKernel` +0.
+- `RefusedNoVec`, `RefusedCaseB`, `RefusedNotMine`, `Mismatch` and
+  `RefusedIntsOn` +0:
+  - a rise with a `SIG` line in the output is this program's;
+  - a rise without one is another process's and is recorded.
+
+**BB3, the boot:** the same boot after, SSH answers, no `panic.log`, no
+`b2b.crash.log`.
+
+**If the prediction is wrong for a thread that owns its context:**
+
+- **What shows it:** a line `NAME setS SIG 4 at=+4…+28 (word i, OP)` with
+  i ≥ 1, and `RefusedNoVec` up by the number of such lines. The thread
+  lost VEC after an emulated word.
+- **What follows:**
+  - the 22 would run in user code only one at a time; B does not work as
+    designed;
+  - next: read why `vmxchkena` does not re-enable it (`VMXowner`,
+    `VMXlevel`, `VMXcpu` after the hook);
+  - no B sitting until that is settled.
+- **Other failures:**
+  - A `SIG` at word 0: name the refusal from the counters (`CaseB` means
+    the owner check, `NotMine` means the word).
+  - A value that differs without a `SIG` is an error in the emulation of
+    that word on that set. It goes to `platform`, with the inputs from
+    `make_inputs()`.
+
+**CB1, the cold control:** `cold vaddubm` runs and equals `g5-cold.txt`.
+If it does not, Tiger cannot turn the unit on for a thread on the Xenon
+at all, and B stops there.
+
+**CB2, the 22 cold:** which outcome comes is not known for user mode.
+
+- **(i) all 22 equal `g5-cold.txt`:**
+  - `EmulatedUser` +22, `RefusedNoVec` +0;
+  - the user path is sound after a lost context.
+- **(ii) predicted by G13 and the reading above:**
+  - `cold OP set5 SIG 4 at=+0` for each of the 22;
+  - `RefusedNoVec` +22, and a `b2b.crash.log` entry.
+  - Under B this would give SIGILL to any thread whose next vector
+    instruction after losing the live context is one of the 22. Under B
+    every process's commpage `bcopy` and `memset` use the unit, so
+    threads lose it often.
+  - **This is a stop for B as designed.**
+  - What follows is `platform`'s decision: a user `NO_VEC` program trap
+    on one of the 22 must end the way a vector-unavailable exception
+    does. Tiger's `vec_switch` turns the unit on, the word runs again,
+    traps with VEC on and is emulated. It must not end in SIGILL.
+- **Mixed outcomes** are recorded per word; a `SIG` means (ii) for that
+  word.
+
+**What B needs before the owner is asked again:** BB1 to BB3, CB1 and
+CB2 (i).
+
+### What G13 should test
+
+- As written, G13 asks for emulated words back to back in a kernel window
+  that owns no vector context. By `chkfac`, every return there gives VEC
+  off, so only the first word of a window can be emulated. No emulator can
+  pass that criterion.
+- G13 should time **one emulated word per window**, with VEC set before
+  each word as G08 and G12 do. The criterion becomes `EmulatedKernel` +n
+  for n windows, and the time is the cost of one emulation. The 2,533 ns
+  measured today mix 1 emulated and 7 caught words.
+- The burst criterion moves to user mode, where the thread owns its
+  context: B2B, BB2. A kernel census that owned a context the way Tiger's
+  own code would is not proposed. I have not read a kernel interface for
+  it.
+
 ## Next step
 
+- **B2B is built and run on the G5 (17:30 to 17:33).** Its criteria for
+  `avtold` (BB1 to BB3, CB1, CB2) are written. It runs on `avtold` only on
+  the lead's word and the owner's go. The cold case is predicted to end in
+  SIGILL (CB2 ii). That would be a stop for B, and the decision on it is
+  `platform`'s.
 - **The A sitting is done for me (15:15).**
   - A0d: D2 failed as written; the run itself showed what D2 was meant to
     check.
