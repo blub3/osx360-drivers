@@ -31,6 +31,7 @@
 
 #define XAV_SRR1_PRG_ILL   0x00080000u /* proc_reg.h: SRR1_PRG_ILL_INS, bit 12 */
 #define XAV_MSR_VEC        0x02000000u
+#define XAV_MSR_EE         0x00008000u
 #define XAV_MSR_PR         0x00004000u
 #define XAV_MSR_IR_DR      0x00000030u
 #define XAV_RUNNING_VM     0x08000000u /* thread.h: runningVM in spcFlags */
@@ -175,6 +176,13 @@ static inline unsigned long long xav_hw_timebase(void)
     return ((unsigned long long) hi << 32) | lo;
 }
 
+static inline unsigned int xav_hw_msr(void)
+{
+    unsigned int msr;
+    __asm__ volatile ("mfmsr %0" : "=r" (msr));
+    return msr;
+}
+
 static inline unsigned int xav_hw_vec_on(void)
 {
     unsigned int msr;
@@ -235,6 +243,7 @@ static inline unsigned int xav_hw_kernel_word(unsigned int addr)
 #else
 /* ----------------------------------------------------------------- the host test supplies these */
 unsigned int                xav_hw_sprg2(void);
+unsigned int                xav_hw_msr(void);
 unsigned long long          xav_hw_timebase(void);
 unsigned int                xav_hw_vec_on(void);
 void                        xav_hw_msr_restore(unsigned int msr);
@@ -347,6 +356,7 @@ int xenon_av_hook(int trapno, void *ssp, unsigned int dsisr, unsigned long long 
     struct xav_counters    *c;
     struct xav_trap         t;
     unsigned long long      t0;
+    unsigned int            msr = xav_hw_msr();     /* first: the state trap() called us in */
     int                     r;
 
     (void) dsisr;
@@ -354,10 +364,21 @@ int xenon_av_hook(int trapno, void *ssp, unsigned int dsisr, unsigned long long 
     if (trapno != XAV_T_PROGRAM)        /* every other trap: at once, untouched */
         return XAV_KERN_FAILURE;
 
-    t0 = xav_hw_timebase();
     pp = xav_hw_per_proc();
     c  = &xav_count[xav_hw_cpu(pp) & (XAV_MAX_CPUS - 1)];
     c->program++;
+
+    /*
+     * Way 2 needs interrupts off from the trap to our return: nothing may save or change the
+     * unit in between. trap() calls us before it enables them (trap.c:138-139); should that
+     * ever not hold, count it and let Tiger go on as without a hook, before the unit is touched.
+     */
+    if (msr & XAV_MSR_EE) {
+        c->refused[XAV_R_INTS_ON]++;
+        return XAV_KERN_FAILURE;
+    }
+
+    t0 = xav_hw_timebase();
 
     t.trapno       = (unsigned int) trapno;
     t.srr1         = R32(ssp, XAV_SAVE_SRR1_LO);

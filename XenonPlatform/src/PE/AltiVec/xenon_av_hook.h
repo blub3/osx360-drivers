@@ -23,6 +23,8 @@ enum {
     XAV_R_CASE_B,           /* user mode, but this thread does not own the unit here */
     XAV_R_NOT_MINE,         /* not primary opcode 4, or not a word av_emu knows */
     XAV_R_MISMATCH,         /* kernel mode: save_misc2 is not the word at SRR0, or no translation */
+    XAV_R_INTS_ON,          /* MSR[EE] was on at the hook's entry: never expected (trap.c:138-139);
+                               checked by the hook itself before anything else, not by xav_decide() */
     XAV_R_COUNT
 };
 

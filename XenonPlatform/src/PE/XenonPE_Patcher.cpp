@@ -470,6 +470,7 @@ static void publishAltiVecEmulation(XenonPE *pe) {
   pe->setProperty("XenonAltiVecRefusedCaseB", sum.refused[XAV_R_CASE_B], 32);
   pe->setProperty("XenonAltiVecRefusedNotMine", sum.refused[XAV_R_NOT_MINE], 32);
   pe->setProperty("XenonAltiVecMismatch", sum.refused[XAV_R_MISMATCH], 32);
+  pe->setProperty("XenonAltiVecRefusedIntsOn", sum.refused[XAV_R_INTS_ON], 32);
   pe->setProperty("XenonAltiVecHookTicks", sum.ticks, 64);
 }
 
