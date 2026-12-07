@@ -132,6 +132,13 @@ The tasks of `docs/GPU-DRIVER-ROADMAP.md`. Update a row exactly as the rows abov
 
 Newest first.
 
+- 2026-12-07 10:46, Claude. **b21-ws3: the WindowServer run with the owner's eyes (the owner, 10:46 in the lead's thread: "Yes, run it"). Criteria written before the run.** b21 as loaded (eject boot 09:41:15, not the base state: b21's try, b21-ws and b21-ws2 ran on it), GLD b16 (`b8d12c69…`), b21-ws2's command, driven by `desk-drive` (the same script, so the logs compare; the owner watches and does not touch mouse or keyboard), folder `../gpu-work/b21-ws3`. `/System/Library/Extensions` before: 12-07 10:22:32.
+  1. `g3-log.py --g3d-direct-lazy` "as direct must leave it", stale refused at most 1. The quarter (updates without a CPU picture) is **recorded, not judged** in this run: its cause in b21-ws2 (17.6 %) is still open (the lead's suggestion, my decision).
+  2. "display: private (b14)" present; every update on the shown surface drawn within 16,700 us after its wait.
+  3. Every direct check, the tiny scene's included: 0 pixels over 2.
+  4. Afterwards: GPU running, heap 0, catalog and health PASS, 0 hang or stall lines, no panic.log, no new crash report; `desk-drive` exit 0.
+  5. The owner's view: no flickering Dock, nothing half drawn, no frozen picture, no tearing, while the driven use runs.
+
 - 2026-12-07 10:24, Claude. **b21-ws2 (GLD b16, driven, 10:13:01 to 10:23:11): ws-g3 "VERDICT PASS of what this script checks"; by the written criteria FAIL on one part of criterion 1.** Files `gpu-work/b21-ws2`, `gpu-work/b21-ws2.out`. `/System/Library/Extensions` 09:59:32 before, 10:22:32 after. `desk-drive` exit 0 (340.4 s, 41 AppleScripts with 2 failed). The display log is complete (9,565 lines).
   1. **FAIL as written, on the quarter.** `g3-log.py` "as direct must leave it": 1,726 taken, all GPU-drawn, 112 refused, 0 given up, 0 attach failures, latch not fired, stale refused 0. But 303 of the 1,724 updates up to the last counts line had no CPU picture (17.6 %), against the written "at least a quarter" (b21-ws: 84 % of its logged part).
   2. **PASS.** "display: private (b14)"; 1,680 on the shown surface, 0 over one refresh, median 2,393 us, max 8,508 us after the wait.
