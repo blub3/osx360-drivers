@@ -1,0 +1,71 @@
+--- 2026-12-07 14:51:23 pre
+booted 12-07 14:47:02; firmware handle 07e69a14; kboot.conf 0e2e5789b601786bf360aae2c1c49588 default=avemu; drivers: XenonPlatform XenonPCI XenonFramebufferTest XenonSATA XenonEthernet XenonAudio XenonSMC; processors running 1; no panic.log; driver cache used (BootXCacheHits 0x000000c2)
+boottime: 1796651222
+P3 pass: 28 files equal to the G5 build
+hw.availcpu 1 hw.activecpu 1 hw.vectorunit 0 hw.optional names with altivec 0 AVCensus loaded 0
+P1 pass: one processor
+P2 pass: hw.vectorunit 0, no hw.optional.altivec
+no AVCensus loaded
+--- 2026-12-07 14:51:28 link check of: g00 g01 g02 g03 g04 g05 g06 g07 g08 g09 g10 g11 g12 g13
+copy: 28 files, MD5 equal to the G5 build
+Darwin Kernel Version 8.11.0: Wed Oct 10 18:26:00 PDT 2007; root:xnu-792.24.17~1/RELEASE_PPC
+def99c6ef0231ea3c2a627dd26201371
+0
+--- 14:51:30 g00: kextload -n -t -z
+kextload: extension AVCensus.kext appears to be valid
+exit 0
+--- 14:51:46 g01: kextload -n -t -z
+kextload: extension AVCensus.kext appears to be valid
+exit 0
+--- 14:51:50 g02: kextload -n -t -z
+kextload: extension AVCensus.kext appears to be valid
+exit 0
+--- 14:51:55 g03: kextload -n -t -z
+kextload: extension AVCensus.kext appears to be valid
+exit 0
+--- 14:51:59 g04: kextload -n -t -z
+kextload: extension AVCensus.kext appears to be valid
+exit 0
+--- 14:52:03 g05: kextload -n -t -z
+kextload: extension AVCensus.kext appears to be valid
+exit 0
+--- 14:52:07 g06: kextload -n -t -z
+kextload: extension AVCensus.kext appears to be valid
+exit 0
+--- 14:52:12 g07: kextload -n -t -z
+kextload: extension AVCensus.kext appears to be valid
+exit 0
+--- 14:52:16 g08: kextload -n -t -z
+kextload: extension AVCensus.kext appears to be valid
+exit 0
+--- 14:52:20 g09: kextload -n -t -z
+kextload: extension AVCensus.kext appears to be valid
+exit 0
+--- 14:52:25 g10: kextload -n -t -z
+kextload: extension AVCensus.kext appears to be valid
+exit 0
+--- 14:52:29 g11: kextload -n -t -z
+kextload: extension AVCensus.kext appears to be valid
+exit 0
+--- 14:52:34 g12: kextload -n -t -z
+kextload: extension AVCensus.kext appears to be valid
+exit 0
+--- 14:52:38 g13: kextload -n -t -z
+kextload: extension AVCensus.kext appears to be valid
+exit 0
+--- 14:52:42 g00: kextload -n -z -s sym -a fish.goldfish64.osx360.AVCensus@0x1e4bd000
+exit 0
+184532 com.apple.kernel.6.0.sym
+94628 fish.goldfish64.osx360.AVCensus.sym
+--- 14:52:44 g12: kextload -n -z -s sym -a fish.goldfish64.osx360.AVCensus@0x1e4bd000
+exit 0
+184532 com.apple.kernel.6.0.sym
+94628 fish.goldfish64.osx360.AVCensus.sym
+--- kextstat afterwards: AVCensus lines
+0
+P4 pass: 14 bundles valid, -s exit 0 for g00 and g12, no AVCensus loaded
+--- 2026-12-07 14:52:46 end
+census-sitting: linkcheck done; see out/census/xbox-link-check.txt
+health script: <osx360>/osx360-drivers/tools/host/xbox-health.sh 16dd87952f11
+HEALTH PASS
+PRE PASS

@@ -1,0 +1,13 @@
+T1 pass <census-chain>/out/census-chain/on/sitting/G13.ioreg: state "cost done", range 0+0 A
+C1 pass: kextload exit 0, seconds: 2, SSH answers
+C2 C3 pass: "CensusState" = "cost done", merge problems 0
+C4 pass: group 13, summary line found, 0 words trapped, 0 trap lines found, 0 lost, 0 disagree
+# state: cost done; n 10000, 8 words per window
+vaddshs   windows 1250, words 10000, ticks 31267, ns 625340, ns per word 62.5, longest window 1.2 us, emulated 0, caught 0
+vmsumshs  windows 1250, words 10000, ticks 1266486, ns 25329720, ns per word 2533.0, longest window 30.2 us, emulated 1250, caught 8750
+vmsumshs - vaddshs: 2470.4 ns per word; longest window 30.2 us (limit 1000 us)
+chain: "CensusPrevHook" = 402898304
+chain: "CensusChain" = "chained to XenonPE's hook"
+C5 pass: kextunload exit 0, AVCensus gone from kextstat
+CC4c pass: perfTrapHook after the load holds XenonPE's hook (402898304)
+G13 pass C1 C2 C5

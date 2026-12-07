@@ -1,0 +1,38 @@
+pleUSBOHCI[0x120f800]::start OHCI controller will be unloaded across sleep
+USB caused wake event (EHCI)
+Got boot device = IOService:/XenonPE/pci@d0000000/XenonPCI/pci-bridge@0/IOPCI2PCIBridge/usb@4,1/AppleUSBEHCI/Ugreen Storage Device@24400000/IOUSBInterface@0/IOUSBMassStorageClass/IOSCSIPeripheralDeviceNub/IOSCSIPeripheralDeviceType00/IOBlockStorageServices/IOBlockStorageDriver/Intenso SSD Sata III Media/IOApplePartitionScheme/Apple_HFS_Untitled_1@10
+BSD root: disk2s10, major 14, minor 12
+Jettisoning kernel linker.
+Resetting IOCatalogue.
+Matching service count = 0
+Matching service count = 1
+Matching service count = 1
+Matching service count = 1
+Matching service count = 1
+Matching service count = 1
+xenos: match category IOFramebuffer exists
+IPv6 packet filtering initialized, default to accept, logging disabled
+XenonEthernet: Ethernet address 7c:ed:8d:78:67:50
+XenonFramebufferTest: WindowServer framebuffer open pid=63 diagnostic status=e00002d8
+XenonPE::handleFramebufferTimer(): refresh: 16 screens 1920x1080, copy 550063 us per screen in 68 bursts, longest burst 8231 us (interrupts on, band 16 rows, fast loop on)
+XenonPE::handleFramebufferTimer(): refresh: 16 screens 1920x1080, copy 550939 us per screen in 68 bursts, longest burst 8326 us (interrupts on, band 16 rows, fast loop on)
+XenonPE::handleFramebufferTimer(): refresh: 16 screens 1920x1080, copy 551557 us per screen in 68 bursts, longest burst 8605 us (interrupts on, band 16 rows, fast loop on)
+XenonPE::handleFramebufferTimer(): refresh: 16 screens 1920x1080, copy 548853 us per screen in 68 bursts, longest burst 8190 us (interrupts on, band 16 rows, fast loop on)
+XenonPE::handleFramebufferTimer(): refresh: 16 screens 1920x1080, copy 548982 us per screen in 68 bursts, longest burst 8196 us (interrupts on, band 16 rows, fast loop on)
+XenonPE::handleFramebufferTimer(): refresh: 16 screens 1920x1080, copy 548858 us per screen in 68 bursts, longest burst 8179 us (interrupts on, band 16 rows, fast loop on)
+XenonPE::handleFramebufferTimer(): refresh: 16 screens 1920x1080, copy 548924 us per screen in 68 bursts, longest burst 8183 us (interrupts on, band 16 rows, fast loop on)
+XenonPE::handleFramebufferTimer(): refresh: 16 screens 1920x1080, copy 548856 us per screen in 68 bursts, longest burst 8168 us (interrupts on, band 16 rows, fast loop on)
+XenonPE::handleFramebufferTimer(): refresh: 16 screens 1920x1080, copy 548925 us per screen in 68 bursts, longest burst 8192 us (interrupts on, band 16 rows, fast loop on)
+XenonPE::handleFramebufferTimer(): refresh: 16 screens 1920x1080, copy 549351 us per screen in 68 bursts, longest burst 8207 us (interrupts on, band 16 rows, fast loop on)
+XenonPE::handleFramebufferTimer(): refresh: 16 screens 1920x1080, copy 549691 us per screen in 68 bursts, longest burst 8202 us (interrupts on, band 16 rows, fast loop on)
+XenonPE::handleFramebufferTimer(): refresh: 16 screens 1920x1080, copy 549596 us per screen in 68 bursts, longest burst 8221 us (interrupts on, band 16 rows, fast loop on)
+XenonPE::handleFramebufferTimer(): refresh: 16 screens 1920x1080, copy 550490 us per screen in 68 bursts, longest burst 8664 us (interrupts on, band 16 rows, fast loop on)
+AVCensus: group 0: ready, hook at 0x003639cc, nothing run (count 0)
+XenonPE::handleFramebufferTimer(): refresh: 16 screens 1920x1080, copy 549165 us per screen in 68 bursts, longest burst 8208 us (interrupts on, band 16 rows, fast loop on)
+AVCensus: group 1: start, hook at 0x003639cc, phase A, words 0 to 3
+AVCensus: group 1: phase A ran 4 trapped 0 vecoff 0 emulated 0; phase B not run, 0 records
+XenonPE::handleFramebufferTimer(): refresh: 16 screens 1920x1080, copy 549194 us per screen in 68 bursts, longest burst 8210 us (interrupts on, band 16 rows, fast loop on)
+AVCensus: group 2: start, hook at 0x003639cc, phase A, words 4 to 6
+AVCensus: group 2: phase A ran 3 trapped 0 vecoff 0 emulated 0; phase B not run, 0 records
+AVCensus: group 3: start, hook at 0x003639cc, phase A, words 7 to 16
+AVCensus: group 3: phase A ran 10 trapped 0 vecoff 0 emulated 0; phase B not run, 0 records

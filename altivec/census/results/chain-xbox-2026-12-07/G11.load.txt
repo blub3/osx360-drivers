@@ -1,0 +1,8 @@
+kextload: AVCensus.kext loaded successfully
+kextload exit 0
+seconds: 1
+dmesg: 36 lines, 23 with AVCensus
+ioreg exit 0
+kextunload: unload id fish.goldfish64.osx360.AVCensus succeeded (any personalities also unloaded)
+kextunload exit 0
+AVCensus in kextstat: 0

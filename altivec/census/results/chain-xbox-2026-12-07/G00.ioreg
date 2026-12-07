@@ -1,0 +1,221 @@
++-o Root  <class IORegistryEntry, retain count 10>
+  +-o Xenon  <class IOPlatformExpertDevice, registered, matched, active, busy 0, retain count 18>
+    +-o XenonPE  <class XenonPE, !registered, !matched, active, busy 0, retain count 11>
+    | +-o IOPMrootDomain  <class IOPMrootDomain, registered, matched, active, busy 0, retain count 53>
+    | | +-o IORootParent  <class IORootParent, !registered, !matched, active, busy 0, retain count 8>
+    | | +-o RootDomainUserClient  <class RootDomainUserClient, !registered, !matched, active, busy 0, retain count 5>
+    | | +-o RootDomainUserClient  <class RootDomainUserClient, !registered, !matched, active, busy 0, retain count 5>
+    | | +-o RootDomainUserClient  <class RootDomainUserClient, !registered, !matched, active, busy 0, retain count 5>
+    | | +-o RootDomainUserClient  <class RootDomainUserClient, !registered, !matched, active, busy 0, retain count 5>
+    | | +-o RootDomainUserClient  <class RootDomainUserClient, !registered, !matched, active, busy 0, retain count 5>
+    | | +-o RootDomainUserClient  <class RootDomainUserClient, !registered, !matched, active, busy 0, retain count 5>
+    | | +-o RootDomainUserClient  <class RootDomainUserClient, !registered, !matched, active, busy 0, retain count 5>
+    | | +-o RootDomainUserClient  <class RootDomainUserClient, !registered, !matched, active, busy 0, retain count 5>
+    | | +-o RootDomainUserClient  <class RootDomainUserClient, !registered, !matched, active, busy 0, retain count 5>
+    | | +-o RootDomainUserClient  <class RootDomainUserClient, !registered, !matched, active, busy 0, retain count 5>
+    | | +-o RootDomainUserClient  <class RootDomainUserClient, !registered, !matched, active, busy 0, retain count 5>
+    | | +-o RootDomainUserClient  <class RootDomainUserClient, !registered, !matched, active, busy 0, retain count 5>
+    | | +-o RootDomainUserClient  <class RootDomainUserClient, !registered, !matched, active, busy 0, retain count 5>
+    | | +-o RootDomainUserClient  <class RootDomainUserClient, !registered, !matched, active, busy 0, retain count 5>
+    | | +-o RootDomainUserClient  <class RootDomainUserClient, !registered, !matched, active, busy 0, retain count 5>
+    | +-o options  <class IODTNVRAM, registered, matched, active, busy 0, retain count 6>
+    | +-o PowerPC,Xenon@0  <class IOPlatformDevice, registered, matched, active, busy 0, retain count 12>
+    | | +-o XenonCPU  <class XenonCPU, registered, matched, active, busy 0, retain count 6>
+    | | | +-o IOCPUInterruptController  <class IOCPUInterruptController, registered, matched, active, busy 0, retain count 6>
+    | | +-o XenonCPU  <class XenonCPU, registered, matched, active, busy 0, retain count 5>
+    | | +-o XenonCPU  <class XenonCPU, registered, matched, active, busy 0, retain count 5>
+    | | +-o XenonCPU  <class XenonCPU, registered, matched, active, busy 0, retain count 5>
+    | | +-o XenonCPU  <class XenonCPU, registered, matched, active, busy 0, retain count 5>
+    | | +-o XenonCPU  <class XenonCPU, registered, matched, active, busy 0, retain count 5>
+    | +-o builtin  <class IOPlatformDevice, registered, matched, active, busy 0, retain count 7>
+    | +-o cpus  <class IOPlatformDevice, registered, matched, active, busy 0, retain count 13>
+    | +-o interrupt-controller@ea000000  <class IOPlatformDevice, registered, matched, active, busy 0, retain count 7>
+    | | +-o XenonInterruptController  <class XenonInterruptController, registered, matched, active, busy 0, retain count 5>
+    | +-o pci@d0000000  <class IOPlatformDevice, registered, matched, active, busy 0, retain count 9>
+    |   +-o XenonPCI  <class XenonPCI, registered, matched, active, busy 0, retain count 8>
+    |     +-o pci-bridge@0  <class IOPCIDevice, registered, matched, active, busy 0, retain count 20>
+    |     | +-o IOPCI2PCIBridge  <class IOPCI2PCIBridge, !registered, !matched, active, busy 0, retain count 17>
+    |     |   +-o pci1414,5801@0  <class IOPCIDevice, registered, matched, active, busy 0, retain count 8>
+    |     |   +-o ata@1  <class IOPCIDevice, registered, matched, active, busy 0, retain count 11>
+    |     |   | +-o XenonSATA  <class XenonSATA, registered, matched, active, busy 0, retain count 5>
+    |     |   |   +-o ATADeviceNub@0  <class ATADeviceNub, registered, matched, active, busy 0, retain count 5>
+    |     |   |     +-o IOATAPIProtocolTransport  <class IOATAPIProtocolTransport, registered, matched, active, busy 0, retain count 7>
+    |     |   |       +-o IOSCSIPeripheralDeviceNub  <class IOSCSIPeripheralDeviceNub, registered, matched, active, busy 0, retain count 5>
+    |     |   |         +-o XenonDVDDevice  <class XenonDVDDevice, !registered, !matched, active, busy 0, retain count 8>
+    |     |   |           +-o IODVDServices  <class IODVDServices, registered, matched, active, busy 0, retain count 5>
+    |     |   |             +-o IODVDBlockStorageDriver  <class IODVDBlockStorageDriver, registered, matched, active, busy 0, retain count 5>
+    |     |   +-o ata@2  <class IOPCIDevice, registered, matched, active, busy 0, retain count 11>
+    |     |   | +-o XenonSATA  <class XenonSATA, registered, matched, active, busy 0, retain count 5>
+    |     |   |   +-o ATADeviceNub@0  <class ATADeviceNub, registered, matched, active, busy 0, retain count 5>
+    |     |   |     +-o IOATABlockStorageDriver  <class IOATABlockStorageDriver, registered, matched, active, busy 0, retain count 7>
+    |     |   |       +-o IOATABlockStorageDevice  <class IOATABlockStorageDevice, registered, matched, active, busy 0, retain count 5>
+    |     |   |         +-o IOBlockStorageDriver  <class IOBlockStorageDriver, registered, matched, active, busy 0, retain count 7>
+    |     |   |           +-o Hitachi HTS545025B9SA00 Media  <class IOMedia, registered, matched, active, busy 0, retain count 8>
+    |     |   |             +-o IOMediaBSDClient  <class IOMediaBSDClient, registered, matched, active, busy 0, retain count 5>
+    |     |   +-o usb@4  <class IOPCIDevice, registered, matched, active, busy 0, retain count 10>
+    |     |   | +-o AppleUSBOHCI  <class AppleUSBOHCI, registered, matched, active, busy 0, retain count 8>
+    |     |   |   +-o OHCI Root Hub Simulation@4  <class IOUSBRootHubDevice, registered, matched, active, busy 0, retain count 10>
+    |     |   |   | +-o AppleUSBHub  <class AppleUSBHub, !registered, !matched, active, busy 0, retain count 4>
+    |     |   |   | +-o IOUSBInterface@0  <class IOUSBInterface, !registered, !matched, active, busy 0, retain count 6>
+    |     |   |   +-o USB Receiver@4100000  <class IOUSBDevice, registered, matched, active, busy 0, retain count 10>
+    |     |   |     +-o IOUSBCompositeDriver  <class IOUSBCompositeDriver, !registered, !matched, active, busy 0, retain count 4>
+    |     |   |     +-o IOUSBInterface@0  <class IOUSBInterface, registered, matched, active, busy 0, retain count 6>
+    |     |   |     | +-o IOUSBHIDDriver  <class IOUSBHIDDriver, registered, matched, active, busy 0, retain count 5>
+    |     |   |     |   +-o IOHIDInterface  <class IOHIDInterface, registered, matched, active, busy 0, retain count 6>
+    |     |   |     |     +-o IOHIDEventDriver  <class IOHIDEventDriver, registered, matched, active, busy 0, retain count 8>
+    |     |   |     |       +-o IOHIDKeyboard  <class IOHIDKeyboard, registered, matched, active, busy 0, retain count 9>
+    |     |   |     |       | +-o IOHIDSystem  <class IOHIDSystem, registered, matched, active, busy 0, retain count 14>
+    |     |   |     |       | | +-o IOHIDUserClient  <class IOHIDUserClient, !registered, !matched, active, busy 0, retain count 5>
+    |     |   |     |       | | +-o IOHIDParamUserClient  <class IOHIDParamUserClient, !registered, !matched, active, busy 0, retain count 5>
+    |     |   |     |       | +-o IOBSDConsole  <class IOBSDConsole, !registered, !matched, active, busy 0, retain count 6>
+    |     |   |     |       +-o IOHIDSystem  <class IOHIDSystem, registered, matched, active, busy 0, retain count 13>
+    |     |   |     |         +-o IOHIDUserClient  <class IOHIDUserClient, !registered, !matched, active, busy 0, retain count 5>
+    |     |   |     |         +-o IOHIDParamUserClient  <class IOHIDParamUserClient, !registered, !matched, active, busy 0, retain count 5>
+    |     |   |     +-o IOUSBInterface@1  <class IOUSBInterface, registered, matched, active, busy 0, retain count 6>
+    |     |   |     | +-o IOUSBHIDDriver  <class IOUSBHIDDriver, registered, matched, active, busy 0, retain count 5>
+    |     |   |     |   +-o IOHIDInterface  <class IOHIDInterface, registered, matched, active, busy 0, retain count 6>
+    |     |   |     |     +-o IOHIDEventDriver  <class IOHIDEventDriver, registered, matched, active, busy 0, retain count 9>
+    |     |   |     |       +-o IOHIDPointing  <class IOHIDPointing, registered, matched, active, busy 0, retain count 7>
+    |     |   |     |       | +-o IOHIDSystem  <class IOHIDSystem, registered, matched, active, busy 0, retain count 14>
+    |     |   |     |       |   +-o IOHIDUserClient  <class IOHIDUserClient, !registered, !matched, active, busy 0, retain count 5>
+    |     |   |     |       |   +-o IOHIDParamUserClient  <class IOHIDParamUserClient, !registered, !matched, active, busy 0, retain count 5>
+    |     |   |     |       +-o IOHIDConsumer  <class IOHIDConsumer, registered, matched, active, busy 0, retain count 9>
+    |     |   |     |       | +-o IOHIDSystem  <class IOHIDSystem, registered, matched, active, busy 0, retain count 14>
+    |     |   |     |       | | +-o IOHIDUserClient  <class IOHIDUserClient, !registered, !matched, active, busy 0, retain count 5>
+    |     |   |     |       | | +-o IOHIDParamUserClient  <class IOHIDParamUserClient, !registered, !matched, active, busy 0, retain count 5>
+    |     |   |     |       | +-o IOBSDConsole  <class IOBSDConsole, !registered, !matched, active, busy 0, retain count 6>
+    |     |   |     |       +-o IOHIDSystem  <class IOHIDSystem, registered, matched, active, busy 0, retain count 13>
+    |     |   |     |         +-o IOHIDUserClient  <class IOHIDUserClient, !registered, !matched, active, busy 0, retain count 5>
+    |     |   |     |         +-o IOHIDParamUserClient  <class IOHIDParamUserClient, !registered, !matched, active, busy 0, retain count 5>
+    |     |   |     +-o IOUSBInterface@2  <class IOUSBInterface, registered, matched, active, busy 0, retain count 6>
+    |     |   |       +-o IOUSBHIDDriver  <class IOUSBHIDDriver, registered, matched, active, busy 0, retain count 5>
+    |     |   |         +-o IOHIDInterface  <class IOHIDInterface, registered, matched, active, busy 0, retain count 5>
+    |     |   +-o usb@4,1  <class IOPCIDevice, registered, matched, active, busy 0, retain count 12>
+    |     |   | +-o IOService  <class IOService, !registered, !matched, active, busy 0, retain count 4>
+    |     |   | +-o AppleUSBEHCI  <class AppleUSBEHCI, registered, matched, active, busy 0, retain count 9>
+    |     |   |   +-o EHCI Root Hub Simulation@4,1  <class IOUSBRootHubDevice, registered, matched, active, busy 0, retain count 12>
+    |     |   |   | +-o AppleUSBHub  <class AppleUSBHub, registered, matched, active, busy 0, retain count 4>
+    |     |   |   | +-o IOUSBInterface@0  <class IOUSBInterface, !registered, !matched, active, busy 0, retain count 6>
+    |     |   |   +-o  SanDisk 3.2Gen1@24300000  <class IOUSBDevice, registered, matched, active, busy 0, retain count 8>
+    |     |   |   | +-o IOUSBCompositeDriver  <class IOUSBCompositeDriver, !registered, !matched, active, busy 0, retain count 4>
+    |     |   |   | +-o IOUSBInterface@0  <class IOUSBInterface, registered, matched, active, busy 0, retain count 6>
+    |     |   |   |   +-o IOUSBMassStorageClass  <class IOUSBMassStorageClass, registered, matched, active, busy 0, retain count 7>
+    |     |   |   |     +-o IOSCSIPeripheralDeviceNub  <class IOSCSIPeripheralDeviceNub, registered, matched, active, busy 0, retain count 5>
+    |     |   |   |       +-o IOSCSIPeripheralDeviceType00  <class IOSCSIPeripheralDeviceType00, !registered, !matched, active, busy 0, retain count 8>
+    |     |   |   |         +-o IOBlockStorageServices  <class IOBlockStorageServices, registered, matched, active, busy 0, retain count 5>
+    |     |   |   |           +-o IOBlockStorageDriver  <class IOBlockStorageDriver, registered, matched, active, busy 0, retain count 7>
+    |     |   |   |             +-o USB SanDisk 3.2Gen1 Media  <class IOMedia, registered, matched, active, busy 0, retain count 9>
+    |     |   |   |               +-o IOMediaBSDClient  <class IOMediaBSDClient, registered, matched, active, busy 0, retain count 5>
+    |     |   |   |               +-o IOFDiskPartitionScheme  <class IOFDiskPartitionScheme, !registered, !matched, active, busy 0, retain count 6>
+    |     |   |   |                 +-o Untitled 1@1  <class IOMedia, registered, matched, active, busy 0, retain count 8>
+    |     |   |   |                   +-o IOMediaBSDClient  <class IOMediaBSDClient, registered, matched, active, busy 0, retain count 6>
+    |     |   |   +-o Ugreen Storage Device@24400000  <class IOUSBDevice, registered, matched, active, busy 0, retain count 8>
+    |     |   |     +-o IOUSBCompositeDriver  <class IOUSBCompositeDriver, !registered, !matched, active, busy 0, retain count 4>
+    |     |   |     +-o IOUSBInterface@0  <class IOUSBInterface, registered, matched, active, busy 0, retain count 6>
+    |     |   |       +-o IOUSBMassStorageClass  <class IOUSBMassStorageClass, registered, matched, active, busy 0, retain count 7>
+    |     |   |         +-o IOSCSIPeripheralDeviceNub  <class IOSCSIPeripheralDeviceNub, registered, matched, active, busy 0, retain count 5>
+    |     |   |           +-o IOSCSIPeripheralDeviceType00  <class IOSCSIPeripheralDeviceType00, !registered, !matched, active, busy 0, retain count 7>
+    |     |   |             +-o IOBlockStorageServices  <class IOBlockStorageServices, registered, matched, active, busy 0, retain count 5>
+    |     |   |               +-o IOBlockStorageDriver  <class IOBlockStorageDriver, registered, matched, active, busy 0, retain count 7>
+    |     |   |                 +-o Intenso SSD Sata III Media  <class IOMedia, registered, matched, active, busy 0, retain count 9>
+    |     |   |                   +-o IOMediaBSDClient  <class IOMediaBSDClient, registered, matched, active, busy 0, retain count 5>
+    |     |   |                   +-o IOApplePartitionScheme  <class IOApplePartitionScheme, !registered, !matched, active, busy 0, retain count 14>
+    |     |   |                     +-o Apple@1  <class IOMedia, registered, matched, active, busy 0, retain count 7>
+    |     |   |                     | +-o IOMediaBSDClient  <class IOMediaBSDClient, registered, matched, active, busy 0, retain count 5>
+    |     |   |                     +-o Macintosh@2  <class IOMedia, registered, matched, active, busy 0, retain count 7>
+    |     |   |                     | +-o IOMediaBSDClient  <class IOMediaBSDClient, registered, matched, active, busy 0, retain count 5>
+    |     |   |                     +-o Macintosh@3  <class IOMedia, registered, matched, active, busy 0, retain count 7>
+    |     |   |                     | +-o IOMediaBSDClient  <class IOMediaBSDClient, registered, matched, active, busy 0, retain count 5>
+    |     |   |                     +-o Macintosh@4  <class IOMedia, registered, matched, active, busy 0, retain count 7>
+    |     |   |                     | +-o IOMediaBSDClient  <class IOMediaBSDClient, registered, matched, active, busy 0, retain count 5>
+    |     |   |                     +-o Macintosh@5  <class IOMedia, registered, matched, active, busy 0, retain count 7>
+    |     |   |                     | +-o IOMediaBSDClient  <class IOMediaBSDClient, registered, matched, active, busy 0, retain count 5>
+    |     |   |                     +-o Macintosh@6  <class IOMedia, registered, matched, active, busy 0, retain count 7>
+    |     |   |                     | +-o IOMediaBSDClient  <class IOMediaBSDClient, registered, matched, active, busy 0, retain count 5>
+    |     |   |                     +-o Macintosh@7  <class IOMedia, registered, matched, active, busy 0, retain count 7>
+    |     |   |                     | +-o IOMediaBSDClient  <class IOMediaBSDClient, registered, matched, active, busy 0, retain count 5>
+    |     |   |                     +-o Patch Partition@8  <class IOMedia, registered, matched, active, busy 0, retain count 7>
+    |     |   |                     | +-o IOMediaBSDClient  <class IOMediaBSDClient, registered, matched, active, busy 0, retain count 5>
+    |     |   |                     +-o Apple_HFS_Untitled_1@10  <class IOMedia, registered, matched, active, busy 0, retain count 9>
+    |     |   |                       +-o IOMediaBSDClient  <class IOMediaBSDClient, registered, matched, active, busy 0, retain count 6>
+    |     |   +-o usb@5  <class IOPCIDevice, registered, matched, active, busy 0, retain count 9>
+    |     |   | +-o AppleUSBOHCI  <class AppleUSBOHCI, registered, matched, active, busy 0, retain count 8>
+    |     |   |   +-o OHCI Root Hub Simulation@5  <class IOUSBRootHubDevice, registered, matched, active, busy 0, retain count 10>
+    |     |   |   | +-o AppleUSBHub  <class AppleUSBHub, !registered, !matched, active, busy 0, retain count 4>
+    |     |   |   | +-o IOUSBInterface@0  <class IOUSBInterface, !registered, !matched, active, busy 0, retain count 6>
+    |     |   |   +-o IOUSBVendorSpecificDevice@5400000  <class IOUSBDevice, registered, matched, active, busy 0, retain count 6>
+    |     |   +-o usb@5,1  <class IOPCIDevice, registered, matched, active, busy 0, retain count 10>
+    |     |   | +-o IOService  <class IOService, !registered, !matched, active, busy 0, retain count 4>
+    |     |   | +-o AppleUSBEHCI  <class AppleUSBEHCI, registered, matched, active, busy 0, retain count 8>
+    |     |   |   +-o EHCI Root Hub Simulation@5,1  <class IOUSBRootHubDevice, registered, matched, active, busy 0, retain count 10>
+    |     |   |   | +-o AppleUSBHub  <class AppleUSBHub, registered, matched, active, busy 0, retain count 4>
+    |     |   |   | +-o IOUSBInterface@0  <class IOUSBInterface, !registered, !matched, active, busy 0, retain count 6>
+    |     |   |   +-o Xbox console USB communication device@25300000  <class IOUSBDevice, registered, matched, active, busy 0, retain count 8>
+    |     |   |     +-o IOUSBCompositeDriver  <class IOUSBCompositeDriver, !registered, !matched, active, busy 0, retain count 4>
+    |     |   |     +-o Wireless LAN Interface@0  <class IOUSBInterface, registered, matched, active, busy 0, retain count 5>
+    |     |   +-o pci1414,580a@7  <class IOPCIDevice, registered, matched, active, busy 0, retain count 10>
+    |     |   | +-o XenonEthernet  <class XenonEthernet, !registered, !matched, active, busy 0, retain count 5>
+    |     |   |   +-o IOEthernetInterface  <class IOEthernetInterface, registered, matched, active, busy 0, retain count 10>
+    |     |   |     +-o IONetworkStack  <class IONetworkStack, registered, matched, active, busy 0, retain count 7>
+    |     |   |       +-o IONetworkStackUserClient  <class IONetworkStackUserClient, !registered, !matched, active, busy 0, retain count 5>
+    |     |   +-o pci1414,580b@8  <class IOPCIDevice, registered, matched, active, busy 0, retain count 8>
+    |     |   +-o pci1414,580c@9  <class IOPCIDevice, registered, matched, active, busy 0, retain count 10>
+    |     |   | +-o XenonAudioDevice  <class XenonAudioDevice, registered, matched, active, busy 0, retain count 7>
+    |     |   |   +-o XenonAudioEngine  <class XenonAudioEngine, registered, matched, active, busy 0, retain count 14>
+    |     |   |     +-o IOAudioLevelControl  <class IOAudioLevelControl, !registered, !matched, active, busy 0, retain count 9>
+    |     |   |     | +-o IOAudioControlUserClient  <class IOAudioControlUserClient, !registered, !matched, active, busy 0, retain count 6>
+    |     |   |     | +-o IOAudioControlUserClient  <class IOAudioControlUserClient, !registered, !matched, active, busy 0, retain count 6>
+    |     |   |     +-o IOAudioToggleControl  <class IOAudioToggleControl, !registered, !matched, active, busy 0, retain count 9>
+    |     |   |     | +-o IOAudioControlUserClient  <class IOAudioControlUserClient, !registered, !matched, active, busy 0, retain count 6>
+    |     |   |     | +-o IOAudioControlUserClient  <class IOAudioControlUserClient, !registered, !matched, active, busy 0, retain count 6>
+    |     |   |     +-o IOAudioSelectorControl  <class IOAudioSelectorControl, !registered, !matched, active, busy 0, retain count 9>
+    |     |   |     | +-o IOAudioControlUserClient  <class IOAudioControlUserClient, !registered, !matched, active, busy 0, retain count 6>
+    |     |   |     | +-o IOAudioControlUserClient  <class IOAudioControlUserClient, !registered, !matched, active, busy 0, retain count 6>
+    |     |   |     +-o IOAudioStream  <class IOAudioStream, registered, matched, active, busy 0, retain count 6>
+    |     |   |     +-o IOAudioEngineUserClient  <class IOAudioEngineUserClient, !registered, !matched, active, busy 0, retain count 6>
+    |     |   |     +-o IOAudioEngineUserClient  <class IOAudioEngineUserClient, !registered, !matched, active, busy 0, retain count 6>
+    |     |   +-o pci1414,580d@A  <class IOPCIDevice, registered, matched, active, busy 0, retain count 10>
+    |     |     +-o XenonSMC  <class XenonSMC, registered, matched, active, busy 0, retain count 6>
+    |     +-o xenos@2  <class IOPCIDevice, registered, matched, active, busy 0, retain count 9>
+    |       +-o XenonFramebufferTest  <class XenonFramebufferTest, registered, matched, active, busy 0, retain count 9>
+    |         +-o display0  <class IODisplayConnect, registered, matched, active, busy 0, retain count 5>
+    |         | +-o AppleDisplay  <class AppleDisplay, registered, matched, active, busy 0, retain count 7>
+    |         +-o IOFramebufferUserClient  <class IOFramebufferUserClient, !registered, !matched, active, busy 0, retain count 5>
+    +-o IOResources  <class IOResources, registered, matched, active, busy 0, retain count 14>
+      +-o com_apple_BootCache  <class com_apple_BootCache, !registered, !matched, active, busy 0, retain count 4>
+      +-o IOHIDSystem  <class IOHIDSystem, registered, matched, active, busy 0, retain count 13>
+      | +-o IOHIDUserClient  <class IOHIDUserClient, !registered, !matched, active, busy 0, retain count 5>
+      | +-o IOHIDParamUserClient  <class IOHIDParamUserClient, !registered, !matched, active, busy 0, retain count 5>
+      +-o IODisplayWrangler  <class IODisplayWrangler, registered, matched, active, busy 0, retain count 6>
+      +-o IONetworkStack  <class IONetworkStack, registered, matched, active, busy 0, retain count 7>
+      | +-o IONetworkStackUserClient  <class IONetworkStackUserClient, !registered, !matched, active, busy 0, retain count 5>
+      +-o IOBSDConsole  <class IOBSDConsole, !registered, !matched, active, busy 0, retain count 6>
+      +-o com_apple_driver_AudioIPCDevice  <class com_apple_driver_AudioIPCDevice, registered, matched, active, busy 0, retain count 7>
+      | +-o com_apple_driver_AudioIPCEngine  <class com_apple_driver_AudioIPCEngine, registered, matched, active, busy 0, retain count 7>
+      |   +-o IOAudioEngineUserClient  <class IOAudioEngineUserClient, !registered, !matched, active, busy 0, retain count 6>
+      |   +-o IOAudioEngineUserClient  <class IOAudioEngineUserClient, !registered, !matched, active, busy 0, retain count 6>
+      +-o AppleSCSISubsystemGlobals  <class AppleSCSISubsystemGlobals, registered, matched, active, busy 0, retain count 5>
+      +-o AVCensus  <class AVCensus, !registered, !matched, active, busy 0, retain count 4>
+          {
+            "IOMatchCategory" = "AVCensus"
+            "CFBundleIdentifier" = "fish.goldfish64.osx360.AVCensus"
+            "AVCensusGroup" = 0
+            "AVCensusPhaseB" = 0
+            "AVCensusChain" = Yes
+            "CensusFirst" = 0
+            "AVCensusCount" = 0
+            "CensusPrevHook" = 402898304
+            "CensusState" = "ready, nothing run (count 0)"
+            "AVCensusHook" = 3553740
+            "AVCensusTrapCode" = 687384
+            "IOProbeScore" = 0
+            "AVCensusCost" = 0
+            "IOClass" = "AVCensus"
+            "IOProviderClass" = "IOResources"
+            "CensusPhase" = "A"
+            "CensusCount" = 0
+            "IOResourceMatch" = "IOKit"
+            "CensusChain" = "chained to XenonPE's hook"
+            "AVCensusFirst" = 0
+          }
+          

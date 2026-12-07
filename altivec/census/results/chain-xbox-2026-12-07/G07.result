@@ -1,0 +1,9 @@
+T1 pass <census-chain>/out/census-chain/on/sitting/G07.ioreg: state "done", range 60+23 A, CensusA 4200 and CensusB 67200 bytes
+C1 pass: kextload exit 0, seconds: 2, SSH answers
+C2 C3 pass: "CensusState" = "done", merge problems 0
+C4 pass: group 7, summary line found, 0 words trapped, 0 trap lines found, 0 lost, 0 disagree
+chain: "CensusPrevHook" = 402898304
+chain: "CensusChain" = "chained to XenonPE's hook"
+C5 pass: kextunload exit 0, AVCensus gone from kextstat
+CC4c pass: perfTrapHook after the load holds XenonPE's hook (402898304)
+G07 pass C1 C2 C5

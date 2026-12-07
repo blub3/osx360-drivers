@@ -1,0 +1,22 @@
+census G00 (dry load, the address checks only): loading in 5 s
+XenonPE before: 18 XenonAltiVec properties
+kextload: AVCensus.kext loaded successfully
+kextload exit 0
+seconds: 1
+dmesg: 45 lines, 1 with AVCensus
+ioreg: 24712 bytes; ioreg exit 0
+T1 pass <census-chain>/out/census-chain/on/sitting/G00.ioreg: state "ready, nothing run (count 0)", range 0+0 A
+kextunload: unload id fish.goldfish64.osx360.AVCensus succeeded (any personalities also unloaded)
+kextunload exit 0
+AVCensus in kextstat: 0
+system.log: 6 lines since the logger line, 1 kernel lines of AVCensus
+T1 pass <census-chain>/out/census-chain/on/sitting/G00.ioreg: state "ready, nothing run (count 0)", range 0+0 A
+C1 pass: kextload exit 0, seconds: 1, SSH answers
+C2 C3 pass: "CensusState" = "ready, nothing run (count 0)", merge problems 0
+C4 pass: group 0, summary line found, 0 words trapped, 0 trap lines found, 0 lost, 0 disagree
+chain: "CensusPrevHook" = 402898304
+chain: "CensusChain" = "chained to XenonPE's hook"
+C5 pass: kextunload exit 0, AVCensus gone from kextstat
+CC4c pass: perfTrapHook after the load holds XenonPE's hook (402898304)
+G00 pass C1 C2 C5
+census-sitting: G00 passed: the chain works on Tiger (T2); G01 may run

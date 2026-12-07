@@ -1532,6 +1532,56 @@ Which of `platform`'s refusal counters these traps raise is not known to
 me: a trap at the harness's `lvx` with MSR[VEC] off may never reach the
 hook as a program exception.
 
+## 2026-12-07: the census on `avemu` (sitting step 4), 14:50 to 14:58
+
+This ran on the `avemu` boot of 14:47:02: a cache boot (64663 free pages),
+XenonPlatform 0.0.5d9 with the key on (hook at 0x003639cc, `HookWord`
+402,898,304), one processor. The owner's "Yes" at 14:45 to going on to
+`avemu` is in the desk log. I claimed at 14:50. The bundles were
+`~/osx360-altivec/chain-r` (14, root:wheel). Records are in
+`census/results/chain-xbox-2026-12-07/`: user names and paths are
+filtered out, and syslog is not committed.
+
+The criteria were written before the run: CC1 to CC6 and T1 to T6 (above),
+and `platform`'s stops between loads (`coordination/notes/lead.md`, 14:49).
+After each load I read `tools/census-xav-check.sh`, which runs on
+`Gnn.xav-after` (`ioreg -w0 -c XenonPE | grep XenonAltiVec`).
+
+| Check | Result |
+| --- | --- |
+| pre (T5, P1 to P4, health) | **pass** 14:52:56 |
+| G00 (T2, the chain on Tiger) | **pass**: chained to XenonPE's hook 402898304, CC4c pass |
+| G01 to G12 | **pass**, each C1 to C5 and CC4c; 0 words trapped, 0 trap lines, 0 lost |
+| `EmulatedKernel` per group | 0 through G07, **22** after G08 to G11, **132** after G12: as the table (CC3) |
+| `Mismatch`, `RefusedNotPassed`, `RefusedVM`, `RefusedIntsOn`, `EmulatedUser` | 0 after every load, G13 included |
+| `HookWord` | 402,898,304 after every load |
+| merge against the G5 twin | 175 of 175 words; **22 emulated** (every B record equal to the G5's), **150 work**, **3 differ** (`vsl`, `vsr`, `vlogefp`, sets 1 to 3: the 3 allowed); 0 traps |
+| G13, cost group, n 10,000 | C1 to C5 and CC4c pass, longest window 30.2 µs (limit 1,000) |
+| G13, `EmulatedKernel` 10,132 (platform's stop) | **FAIL: 1,382** (132 + 1,250) |
+| health after (T6) | **pass** 14:57 |
+
+**What G13 shows.** `vaddshs` ran 10,000 times at 62.5 ns per word.
+`vmsumshs` was emulated 1,250 times and caught 8,750 times, and
+`RefusedNoVec` rose by exactly 8,750. The cost harness sets MSR[VEC] once
+per window of 8 words. In each window XenonPE emulated the first word. The
+7 words after it reached the hook with SRR1[VEC] off, XenonPE refused them
+as NO_VEC, and the census caught them. So **the return from an emulated
+kernel-mode trap leaves MSR[VEC] off.** I do not know whether XenonPE or
+Tiger's exception exit clears it. G08 and G12 did not show it because there
+each word is armed alone and VEC is set before each one. The
+2,533 ns per word for `vmsumshs` mixes emulated and caught words, so it is
+not the cost of emulation.
+
+Nothing was loaded after G13. AVCensus is unloaded and `perfTrapHook` holds
+XenonPE's hook again. I put A6 to the lead at 14:58.
+
+**The crash log** (asked by the lead at 14:50):
+`~/Library/Logs/CrashReporter/avtest.crash.log` has one entry, 1,922 bytes.
+It comes from A0d's process (pid 454, 14:41:10.729): EXC_BAD_INSTRUCTION,
+code 0x5188, at `av_pre_lvx`, the program's first vector instruction. There
+is no entry for the other 33,190 traps of that run. The file is not
+committed because it holds the host name.
+
 ## Next step
 
 - **The census has run** (2026-12-07 09:17 to 09:24, "The census on the
