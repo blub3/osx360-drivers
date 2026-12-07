@@ -4,14 +4,15 @@ Non-GPU platform work on Mac OS X 10.4.11 for the Xbox 360 Slim. GPU results sta
 
 ## Next step
 
-**19:45 (2026-12-07): `avcold` is ready on my side** (entry "the cold gap", part "0.0.5d11"; `coordination/notes/lead.md` 19:44).
-- `XAVC.MKE` is `facf6b0a…`; XenonPlatform 0.0.5d11 (`9084ffc`, `platform/av6-cold`) is `c5507545…`; `AVCOLD.ELF` is `0967ee15…`.
-- The offsets are verified from the Xbox's own kernel. Tiger's checks pass.
+**20:15 (2026-12-07): `avcold` passed: C1, C2 and C3 pass, and C4 stands** (entry "the `avcold` sitting"; `coordination/notes/lead.md` 20:14).
+- XenonPlatform 0.0.5d11 is `9084ffc` on `platform/av6-cold`; `XAVC.MKE` `facf6b0a…`.
 - Nothing of mine is loaded or changed on the Xbox; files are only in `~/osx360-platform/av6`.
+- The shutdown and the return to `rfsen` are the lead's, with the owner.
 - Next:
-  1. The `avcold` sitting, if the lead and the owner hold it tonight: C1 (`altivec`'s cold runs), C2 (at least 10 minutes at the desktop), C3. One processor only.
-  2. After a pass: propose 0.0.5d11 for `main`, with the key off by default.
-  3. Then the earlier list below (the user test, G13, A6's split, `rfsen` criterion 7, `psinkr`).
+  1. Propose 0.0.5d11 for `main`, with the key off by default. The lead merges, on the owner's OK. Before that, merge the latest `main` into the branch.
+  2. 0.0.5d12: `HookTicks` as a 64-bit sum, because the 32-bit counter wraps after about 86 s in the hook.
+  3. The owner's "super slow": measure first. The full cost of one trapped word from user space (with `altivec`), a by-page census of the trapping addresses behind a key, then the same desktop actions timed on `avoff` and on `avcold`.
+  4. Then the earlier list below: the user test, G13, A6's split, `rfsen` criterion 7, `psinkr`.
 
 **15:23 (2026-12-07): the AltiVec sitting is over for me; nothing of mine is loaded or changed on the Xbox.** The results are in the entry "the AltiVec sitting, results" below:
 - A0, A1, A2, A6 (my parts) and A7 pass.
@@ -276,6 +277,57 @@ What ran:
    - a 1 s `sync` loop on the Xbox during the run, so the log keeps the last seconds;
    - the owner photographs the screen even when it shows no text.
 3. **Section 12's rule stays as it is.** Today's result does not lift it: six processors on `rfsen` hang within about half an hour.
+
+## 2026-12-07: the `avcold` sitting: C1 to C3 PASS (19:48 to 20:11; the owner's "Yes, shut down." of about 19:45, through the lead)
+
+**The boot.** The lead started it at 19:48:07 by eject.
+- A cache boot with 64,663 free pages and one processor (6 registered).
+- XenonPlatform 0.0.5d11 with both keys on; `hw.optional.altivec` 1, `hw.vectorunit` 1.
+- The lead's HEALTH PASS at 19:49. The stick menu went back to `default=rfsen` at 19:49.
+- `XAVC.MKE` `facf6b0a…`, `AVCOLD.ELF` `0967ee15…`, firmware handle `07e69a14`.
+
+**My reads** (`av-read.sh a0`, looks, the desk free each time; scratchpad `av5/av-reads.log`, labels `C3-start` and `C2-end`):
+
+| Counter | 19:50:47 | 20:11:38 |
+| --- | ---: | ---: |
+| `EmulatedUser` (= `ProgramTraps`) | 1,908,251 | 32,206,646 |
+| `EmulatedCold` | 59 | 3,594 |
+| `RefusedNoVec` | 0 | 0 |
+| every `ColdRefused*` | 0 | 0 |
+| `Mismatch`, `RefusedIntsOn`, `CaseB`, `NotMine`, `VM`, `NotPassed` | 0 | 0 |
+| `EmulatedKernel` | 0 | 0 |
+| `HookTicks` | 239,224,678 | 3,776,944,886 |
+| crash logs (files, bytes) | 15, 2,186,626 | 15, 2,186,626 |
+| GUI PIDs (WindowServer, loginwindow, Dock, Finder, SystemUIServer) | 61, 77, 148, 151, 150 | the same |
+| "Illegal instruction" / `EXC_BAD_INSTRUCTION` lines in `system.log` | 0 | 0 |
+
+**The owner at the desktop, about 19:55 to 20:10** (the lead's reads, 889 s by the Xbox's clock):
+- `EmulatedUser` +28,286,229, about 31,800 a second.
+- `EmulatedCold` +3,188, about 3.6 a second. `RefusedNoVec` +0.
+- `HookTicks` +3,339,070,986, i.e. 66.9 s in the hook: 2.37 µs per word, 7.5 % of the processor.
+- The owner's words (desk note 20:10): "It was super slow, explainable, but everything worked out so far. I used the dock, the menubar, textedit opend activity monitor. It was super slow but working. Good Job!"
+
+**`altivec`'s runs** (its claim 20:10 to 20:11:29; `coordination/notes/lead.md` 20:11):
+- cold: 61 of 61 lines equal to the G5, 0 SIG;
+- yield: 460 of 460 ran, 0 SIG, 0 values differ;
+- every refusal +0.
+- Its caveat: with the desktop busy, b2b's own cold words cannot be split from the desktop's.
+
+**Verdict:**
+- **C1 PASS.**
+- **C2 PASS:** 889 s at the desktop against the 600 required; 0 new crash reports; `RefusedNoVec` +0; `Mismatch` and `RefusedIntsOn` 0.
+- **C3 PASS:** `EmulatedCold` 3,594.
+- **C4:** the `avtold` record of 19:00 stands.
+- The comparison: on `avtold` (key off), 365 `NoVec` came in about 14 minutes and three GUI processes crashed. On `avcold`, 0 `NoVec` and 0 crashes came in 23 minutes.
+
+**Found:** `HookTicks` is a 32-bit counter. At 3.78e9 it was about 2.5 minutes of such use away from wrapping (2^32 ticks is about 86 s in the hook). To fix in the next build: a 64-bit sum, or a wrap count beside it.
+
+**The slowness** (`coordination/notes/lead.md` 20:14):
+- The hook alone is 7.5 %. The cost of entering and leaving each trap is not measured; at 3 to 12 µs per word, the 22 would take 17 to 46 % of the one processor.
+- Proposed:
+  1. the full cost of one trapped word, measured from user space;
+  2. a by-page census of the trapping addresses behind a key;
+  3. the same desktop actions timed on `avoff` and on `avcold`.
 
 ## 2026-12-07: the cold gap: the plan, the source and the criteria (written 19:14, before any code; the lead 19:09)
 
