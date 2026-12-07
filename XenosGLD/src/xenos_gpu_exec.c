@@ -268,7 +268,7 @@ static int submitOp(const Xenos2DOp *op, uint32_t what, uint32_t *lastFence) {
 static int drawLayers(const XenosDisplayLayer *layers, uint32_t count, const Xenos2DSurface *target, uint32_t used,
                        uint32_t originX, uint32_t originY, uint32_t *lastFence) {
   Xenos2DOp op;
-  uint32_t i, x, y;
+  uint32_t i, y;
   double t0;
   for (i = 0; i < count; i++) {
     const XenosComposeLayer *l = &layers[i].layer;
@@ -327,7 +327,7 @@ static int drawLayersClipped(const XenosDisplayLayer *layers, uint32_t count, co
                              int32_t originX, int32_t originY, const XenosRect *clips, uint32_t clipCount, uint32_t *lastFence,
                              const Xenos2DSurface *shown) {
   Xenos2DOp op;
-  uint32_t i, c, x, y, span = 0;
+  uint32_t i, c, y, span = 0;
   double t0, stageStart = now();
   if (count > XC_MAX_LAYERS) return refuse();
   for (i = 0; i < count; i++) {                     /* pass 1: stage */
