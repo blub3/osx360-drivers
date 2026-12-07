@@ -132,6 +132,15 @@ The tasks of `docs/GPU-DRIVER-ROADMAP.md`. Update a row exactly as the rows abov
 
 Newest first.
 
+- 2026-12-07 09:47, Claude. **b21's eject try (the owner's "Yes" of 09:37 via the lead; shutdown 09:39, eject start, boot 09:41:15, base state checked by the lead): criteria 1 to 4 and the new (a) and (b) PASS; 5 waits for the owner's eyes.** Staged 09:40 on the boot before (`63db5928…`, plist b11's plus the key, link check valid). `b21-run.sh run eject` announced, 5 s, from 09:42:46; one load at 09:42:52. Files `gpu-work/b21/eject`.
+  - **(a) PASS:** the load check passed by itself (4 PASS, "CPU framebuffer refresh stopped: 0x00000000"). `system.log` held the original lines and the frame-50 copies (8 PASS); the kernel-buffer captures at 1 s and 5 s each held the copies.
+  - **(b) PASS:** the script found the gate and "trained" lines itself.
+  1. **PASS.** "[again at frame 50] edram: gate 3c40=00000000 3c44=00000000 3c48=00000000: all 0 (the eject route's state), training".
+  2. **PASS.** "[again at frame 50] edram: trained: 6586 reads, 1790 writes, 1245 ring words, 5 syncs; last 0x3c5c=0x00000fff 0x3cb4=0x00999999". After it 3c44=00001041, 3c94=8000000f, 15e0=ed0a0004 (b19's values; b20's eject try had 80000010 and ed0a0005). Dumps PASS (59 lines).
+  3. **PASS.** 4,306 frames at the end, 0 hang or stall lines.
+  4. **PASS.** HEALTH PASS after the load and at the end.
+  - Recorded: `dock-burst 300 private` PASS (median 3,638 us, max 3,935 us, 0 over one refresh, 0 pixels differ); plain FAIL by design (median 21,205 us, 299 over one refresh, picture exact).
+
 - 2026-12-07 09:07, Claude. **Criterion 5 of b20's try (i): PASS** (the owner, 09:01 in the lead's thread, quoted by the lead and in the desk log: "Yes, the strip ran both times, pointer and clock move."). Both b20 tries are through. **Decision 9** (the lead, 09:03, under the delegation): `XenosGPUEdramInit` true in XenosGPU's own plist from the next build, the gate unchanged, the key kept (false = b11's start), the start's lines again at frame 50, the kernel buffer saved after every load.
   **b21 (XenosGPU `63db592869834f05ce393a8976053377`): decision 9 built. Clean on the G5; not staged, not loaded.**
   - **The start's own lines kept:** the three markers, "command processor PASS" (and FAIL), "CPU framebuffer refresh stopped", "interrupts at start", "GPU memory manager", "framebuffer for the pointer watch" now go through `startLine`, which logs them as before and keeps up to 12. `relogStart` prints them again at frame 50 as "[again at frame 50] …", after the training's lines, so they are the newest lines about 1 s after the load.
