@@ -170,7 +170,7 @@ run)
   fi
   next=$(awk -v g="$g" 'found { print $1 " (" ($4 ? "B" : "A") ", words " $2 "+" $3 ")"; exit } $1 == g { found = 1 }' "$OUT/run/loads.txt")
   what="$g ($([ "$phaseb" = 1 ] && echo "A again, then B" || echo A), words $first to $((first + count - 1)): $label)"
-  [ "$count" = 0 ] && what="$g (dry load: the address checks only)"
+  [ "$count" = 0 ] && what="$g ($label)"     # G00 dry load, G13 cost group, G14 vrsave
   echo "census $what: loading in 5 s"
   sleep 5
   "$DESK" note altivec "census $what: loading now; if the console stops, the stop is in $g"
@@ -219,6 +219,7 @@ run)
     [ "$p" = 0 ] && echo "C2 C3 pass: $st, merge problems 0" || echo "C2 C3 FAIL: $st, merge problems $p"
     $DECODE logcheck "$SIT/$g.ioreg" "$OUT/words.txt" "$n" "$SIT/$g.dmesg" "$SIT/$g.syslog" 2>&1
     ! grep -q '"CensusCost" = ' "$SIT/$g.ioreg" || $DECODE cost "$SIT/$g.ioreg" 2>&1
+    ! grep -q '"CensusVRSave" = ' "$SIT/$g.ioreg" || $DECODE vrsave "$SIT/$g.ioreg" 2>&1
     grep -o '"Census\(Chain\|PrevHook\)" = [^,}]*' "$SIT/$g.ioreg" | sed 's/^/chain: /'
     grep -qx 'kextunload exit 0' "$SIT/$g.load.txt" && grep -qx 'AVCensus in kextstat: 0' "$SIT/$g.load.txt" &&
       echo "C5 pass: kextunload exit 0, AVCensus gone from kextstat" || echo "C5 FAIL"
@@ -236,7 +237,7 @@ run)
     echo "$g pass C1 C2 C5" >> "$SIT/$g.result"
   fi
   cat "$SIT/$g.result"
-  res=$(grep -hE "AVCensus: (group $n: (phase A ran|ready|cost)|not run)" "$SIT/$g.dmesg" "$SIT/$g.syslog" 2>/dev/null | tail -1 | sed 's/.*AVCensus: //')
+  res=$(grep -hE "AVCensus: (group $n: (phase A ran|ready|cost|vrsave done)|not run)" "$SIT/$g.dmesg" "$SIT/$g.syslog" 2>/dev/null | tail -1 | sed 's/.*AVCensus: //')
   "$DESK" note altivec "census $g ran: ${res:-summary line lost}; $(grep -c 'FAIL' "$SIT/$g.result") failed checks; $(grep -o 'C4 [a-z ]*:' "$SIT/$g.result"); record on the PC; next: ${next:-the health check}"
   grep -q 'FAIL' "$SIT/$g.result" && die "$g: a check failed (see $SIT/$g.result); stop and tell the lead"
   [ "$g" != G00 ] || echo "census-sitting: G00 passed: the chain works on Tiger (T2); G01 may run"

@@ -1326,6 +1326,39 @@ with count 0 and cost 0.
   kept". Stop: anything other than a record (no answer, a panic, the state
   not "vrsave done"); the state is written to a log first.
 
+### Results on the host (11:42 to 11:47; G5 load 0.23 to 0.29 before each build)
+
+`tools/g5-census-chain.sh` with `VRSAVE=1`, `CHAIN_G5DIR=chain14-tree` (the
+staged `chain-tree` stays as it was) and `CHAIN_STAGED` set to the staged
+build's `out/census-chain`. Both builds from clean. Files:
+`census/results/g14-host-2026-12-07/`.
+
+- **G1 pass.** `AVCensus` in G00 to G13 of both builds is `788fd167…`.
+  G00 to G13 of the new key-on build equal the staged build's file by file,
+  executable and plist. The first try failed CC1 on a bundle count:
+  `VRSAVE=1` from my command line reached the key-off build through the
+  environment (14 bundles, not 13). The script now sets `VRSAVE=0` for that
+  build. No result was taken from the first try.
+- **G2 pass.** `AVCensus-g14` is `213d607e…`. It has the same 358 imports
+  as `AVCensus` (K1 in both builds). K2 covers G14's objects and passes.
+  K4: 13 and 15 bundles, and g14 holds `AVCensus-g14`. G14 runs only with
+  group 14, count 0 and cost 0, so the same executable in another bundle
+  would be a dry load.
+- **G3 pass.** The twin (user mode on the G5) gives "works" for both VEC
+  states: start value 0, then `0xA5C3F00F` and `0x5A3C0FF0` read back,
+  then 0 again. Two runs were identical. With record 9 (VEC on, step 2)
+  refused, that record says "trap" 0x1C and the VEC-on verdict is "traps";
+  VEC off stays "works". T1 passes on the twin's record (448 bytes).
+- **CC1 to CC5 pass** as at 10:53. CC5: 8.5 and 8.2 ns per word, longest
+  window 2.4 us.
+- `census-sitting.sh run` now also decodes `CensusVRSave` and names a count-0
+  load by its label. Before this, G13 would have been announced as "dry
+  load".
+- **Not staged.** G14's bundle is not on the Xbox. It needs the claim when it
+  runs: `stage`, `pre`, `run G00`, `run G14`, with `CENSUS_OUT` set to this
+  worktree's `out/census-chain/on` and `CENSUS_RDIR` set to
+  `osx360-altivec/chain14-r`.
+
 ## Next step
 
 - **The census has run** (2026-12-07 09:17 to 09:24, "The census on the
@@ -1348,5 +1381,16 @@ with count 0 and cost 0.
 - **B0 and B0b have run** (11:21 and 11:30): the Xenon's VRSAVE keeps a
   user value (B0b, 4,000 of 4,000, no trap); B0's zeros came from
   `sigsetjmp`'s system call between write and read (H3). VRSAVE is no
-  reason to keep B out. Open: a supervisor `mfspr 256` (a census group G14,
-  costed in "B0b", built only on the lead's word).
+  reason to keep B out.
+- **G14 is built and host-tested** (11:47, "G14, VRSAVE in supervisor
+  mode", G1 to G3 pass; branch `altivec/census-g14`). It runs by hand under
+  my claim, on `avemu` after A6 or on the sitting's last boot after `gpu`'s
+  release, and never before `gpu`'s run on the default's boot. Nothing of
+  it is on the Xbox.
+- **My parts in the A sitting** (run sheet steps 2 and 4), only after the
+  owner's go as the lead passes it on, each under my claim:
+  `tools/av1-xbox.sh A0d` on `avoff`. On `avemu`: `census-sitting.sh pre`,
+  then `run G00` to `run G13`, each after `platform`'s count read of the one
+  before, then `tools/av1-xbox.sh A6`, `health`, `merge`. `CENSUS_OUT` is
+  the census-chain worktree's `out/census-chain/on`, and `CENSUS_RDIR` is
+  `osx360-altivec/chain-r`.

@@ -17,6 +17,8 @@ twin, which has the same key lines. Record layouts: census/census.h.
                                                 counted, not failed)
     census-decode.py cost FILE                  the cost group's record (CensusCost):
                                                 ns per word, longest window
+    census-decode.py vrsave FILE                G14's record (CensusVRSave): VRSAVE in
+                                                supervisor mode, a verdict per VEC state
 
 WORDS is build/words.txt (index, name, word). One load runs one range of
 words (build/run/loads.txt): phase A over one group, or phase A again and
@@ -43,6 +45,9 @@ import sys
 
 OUT = {0: 'ran', 1: 'TRAP', 2: 'vecoff', 3: 'notrun', 4: 'emulated'}
 COST_FMT = '>6Q10I'     # struct cs_cost, census.h: 88 bytes
+VR_FMT = '>8I'          # struct cs_vr, census.h: 32 bytes, 14 records
+VR_N = 14
+VR_STEPS = ('read start', 'write pattern 1', 'read', 'write pattern 2', 'read', 'write start back', 'read')
 NSETS = 4
 NWORDS = 175
 
@@ -117,7 +122,7 @@ def check_file(f, w, problems):
     """C2 and C3 of the sitting's criteria (LOG.md), for one load."""
     name = '%s (phase %s, %d+%d)' % (f['path'], f['phase'], f['first'], f['count'])
     if f['count'] == 0:
-        if not (f['state'].startswith('ready') or f['state'] == 'cost done'):
+        if not (f['state'].startswith('ready') or f['state'] in ('cost done', 'vrsave done')):
             problems.append('%s: dry or cost load, state "%s"' % (name, f['state']))
         return
     if f['state'] not in ('done', 'done, phase B not possible') or f['a'] is None:
@@ -262,6 +267,10 @@ def check(path, first, count, phase_b):
         m = re.findall(r'"CensusCost" = <([0-9a-fA-F]*)>', text)
         if len(m) != 1 or len(m[0]) != 2 * struct.calcsize(COST_FMT):
             bad.append('CensusCost: not one complete value of %d bytes' % struct.calcsize(COST_FMT))
+    if '"CensusVRSave" = ' in text:
+        m = re.findall(r'"CensusVRSave" = <([0-9a-fA-F]*)>', text)
+        if len(m) != 1 or len(m[0]) != 2 * VR_N * struct.calcsize(VR_FMT):
+            bad.append('CensusVRSave: not one complete value of %d bytes' % (VR_N * struct.calcsize(VR_FMT)))
     if not bad:
         try:
             f = load(path)
@@ -294,7 +303,7 @@ def logcheck(path, wpath, group, logs):
             idx = [i for i, l in enumerate(text) if start.search(l)]
             text = text[idx[-1]:] if idx else []    # without this load's start line, nothing is this load's
         lines += [(lp, l) for l in text]
-    summary = any(re.search(r'AVCensus: group %d: (phase A ran|ready|cost)' % group, l) for _, l in lines)
+    summary = any(re.search(r'AVCensus: group %d: (phase A ran|ready|cost|vrsave done)' % group, l) for _, l in lines)
     seen, disagree = set(), []
     for lp, l in lines:
         m = re.search(r'AVCensus: trap (\S+) 0x([0-9a-f]{8}) trapno 0x([0-9a-f]+) srr1 0x([0-9a-f]{8})', l)
@@ -343,6 +352,44 @@ def cost(path):
           per[1] - per[0], max(mx) / 1000.0))
 
 
+def vr_verdict(recs, vec):
+    """As cs_vr_verdict (census_vr.c)."""
+    v = recs[vec * 7:(vec + 1) * 7]
+    if any(r[3] == 2 for r in v):
+        return 'vecoff'
+    if any(r[3] in (1, 4) for r in v):
+        return 'traps'
+    return 'works' if all(v[k][6] == v[k][7] for k in (2, 4, 6)) else 'not kept'
+
+
+def vrsave(path):
+    """G3 and G4 (LOG.md, "G14, VRSAVE in supervisor mode"): one line per
+    step, then the verdict per VEC state: works (no trap, each read returns
+    what was written), traps (a step trapped: trap number and SRR1 given),
+    not kept (no trap, a read differs), vecoff (VEC could not be set)."""
+    text = open(path).read()
+    m = re.search(r'"CensusVRSave" = <([0-9a-fA-F]*)>', text)
+    st = re.search(r'"CensusState" = "([^"]*)"', text)
+    size = VR_N * struct.calcsize(VR_FMT)
+    if not m or len(m.group(1)) != 2 * size:
+        sys.exit('%s: no complete CensusVRSave (state "%s")' % (path, st.group(1) if st else '?'))
+    raw = bytes.fromhex(m.group(1))
+    recs = [struct.unpack(VR_FMT, raw[i:i + 32]) for i in range(0, size, 32)]
+    print('# state: %s' % (st.group(1) if st else '?'))
+    bad = []
+    for i, (vec, step, word, outcome, trapno, srr1, value, pattern) in enumerate(recs):
+        if vec != i // 7 or step != i % 7:
+            bad.append('record %d holds VEC %d step %d' % (i, vec, step))
+        extra = ' trapno=0x%X srr1=0x%08X' % (trapno, srr1) if outcome in (1, 4) else ''
+        want = ' want=0x%08X%s' % (pattern, '' if value == pattern else ' DIFFERS') if step in (2, 4, 6) else ''
+        print('VEC %s step %d %-16s 0x%08X %-8s value=0x%08X%s%s' % (
+            ('off', 'on')[vec & 1], step, VR_STEPS[step % 7], word, OUT.get(outcome, outcome), value, want, extra))
+    for vec in (0, 1):
+        print('VEC %s: %s' % (('off', 'on')[vec], vr_verdict(recs, vec)))
+    if bad:
+        sys.exit('%s: %s' % (path, '; '.join(bad)))
+
+
 def main():
     if len(sys.argv) == 4 and sys.argv[1] == 'show':
         show(sys.argv[2], sys.argv[3])
@@ -356,6 +403,8 @@ def main():
         compare(sys.argv[2], sys.argv[3], sys.argv[4])
     elif len(sys.argv) == 3 and sys.argv[1] == 'cost':
         cost(sys.argv[2])
+    elif len(sys.argv) == 3 and sys.argv[1] == 'vrsave':
+        vrsave(sys.argv[2])
     else:
         sys.exit(__doc__)
 

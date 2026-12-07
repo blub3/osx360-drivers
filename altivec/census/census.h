@@ -78,6 +78,29 @@ struct cs_cost {
 extern unsigned int cs_cost_stubs[2 * (CS_COST_K + 1)];
 int cs_cost_run(struct cs_cost *k, unsigned int n);
 
+/* G14 (LOG.md, "G14, VRSAVE in supervisor mode"; executable AVCensus-g14
+   only): mtspr/mfspr 256, MSR[VEC] off (records 0..6), then on (7..13), each
+   word armed alone. Steps: read, write pattern 1, read, write pattern 2,
+   read, write the start value, read. value: what was written or read (a read
+   the census caught returns the sentinel 0x13579BDF); pattern: what a read
+   should return. Published as CensusVRSave, 448 bytes, big-endian. */
+#define CS_VR_STEPS 7
+#define CS_VR_N     (2 * CS_VR_STEPS)
+struct cs_vr {
+    unsigned int vec, step, word, outcome, trapno, srr1, value, pattern;
+};
+void cs_vr_w(unsigned int v);                   /* vrstubs.s: mtspr 256,r3 */
+unsigned int cs_vr_r(unsigned int sentinel);    /* vrstubs.s: mfspr r3,256 */
+int  cs_vr_run(struct cs_vr *r);                /* census_vr.c */
+const char *cs_vr_verdict(const struct cs_vr *r, unsigned int vec);
+/* Provided by the environment. Kext: interrupts off, MSR[VEC] as asked and
+   checked (non-zero if it could not be set) / VEC off, interrupts back; arm
+   and disarm as cs_arm and cs_disarm without the MSR and interrupt parts. */
+int  cs_vr_begin(unsigned int vec);
+void cs_vr_end(void);
+void cs_vr_arm(const unsigned int *word);
+int  cs_vr_disarm(unsigned int *trapno, unsigned int *srr1);
+
 /* The words in census order (words.inc) and their stubs (stubs.s: word, blr). */
 struct cs_word { const char *name; unsigned int word; };
 extern const struct cs_word cs_words[CS_NWORDS];

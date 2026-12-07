@@ -1,0 +1,37 @@
+kernel md5 def99c6ef0231ea3c2a627dd26201371 perfTrapHook 0x003639cc trap code 0x000a7d18
+11:46  up  5:30, 1 user, load averages: 0.29 0.13 0.21
+K1 imports:      358
+K1 pass: AVCensus-g14 has the same imports
+K4 pass: 15 bundles, AVCensus in each (g14: AVCensus-g14), plists differ only in their numbers
+K2 pass: no vector or floating-point instruction in the C and C++ parts
+hooktest: hooktest bad=0
+twin: phase A ran 175 trapped 0 vecoff 0 emulated 0; phase B run, 700 records
+twin: phase A ran 175 trapped 0 vecoff 0 emulated 0; phase B run, 700 records
+MD5 (build/twin1.txt) = 8d62576d08cc5de70781396c3fe0393a
+MD5 (build/twin2.txt) = 8d62576d08cc5de70781396c3fe0393a
+twin: phase A ran 4 trapped 0 vecoff 0 emulated 0; phase B not run, 0 records
+twin: phase A ran 4 trapped 0 vecoff 0 emulated 0; phase B not run, 0 records
+twin: phase A ran 3 trapped 0 vecoff 0 emulated 0; phase B not run, 0 records
+twin: phase A ran 3 trapped 0 vecoff 0 emulated 0; phase B not run, 0 records
+twin: phase A ran 10 trapped 0 vecoff 0 emulated 0; phase B not run, 0 records
+twin: phase A ran 10 trapped 0 vecoff 0 emulated 0; phase B not run, 0 records
+twin: phase A ran 5 trapped 0 vecoff 0 emulated 0; phase B not run, 0 records
+twin: phase A ran 5 trapped 0 vecoff 0 emulated 0; phase B not run, 0 records
+twin: phase A ran 20 trapped 0 vecoff 0 emulated 0; phase B not run, 0 records
+twin: phase A ran 20 trapped 0 vecoff 0 emulated 0; phase B not run, 0 records
+twin: phase A ran 18 trapped 0 vecoff 0 emulated 0; phase B not run, 0 records
+twin: phase A ran 18 trapped 0 vecoff 0 emulated 0; phase B not run, 0 records
+twin: phase A ran 23 trapped 0 vecoff 0 emulated 0; phase B not run, 0 records
+twin: phase A ran 23 trapped 0 vecoff 0 emulated 0; phase B not run, 0 records
+twin: phase A ran 22 trapped 0 vecoff 0 emulated 0; phase B not run, 0 records
+twin: phase A ran 22 trapped 0 vecoff 0 emulated 0; phase B not run, 0 records
+twin: phase A ran 28 trapped 0 vecoff 0 emulated 0; phase B not run, 0 records
+twin: phase A ran 28 trapped 0 vecoff 0 emulated 0; phase B not run, 0 records
+twin: phase A ran 16 trapped 0 vecoff 0 emulated 0; phase B not run, 0 records
+twin: phase A ran 16 trapped 0 vecoff 0 emulated 0; phase B not run, 0 records
+twin: phase A ran 26 trapped 0 vecoff 0 emulated 0; phase B not run, 0 records
+twin: phase A ran 26 trapped 0 vecoff 0 emulated 0; phase B not run, 0 records
+twin: phase A ran 175 trapped 0 vecoff 0 emulated 0; phase B run, 700 records
+twin: phase A ran 175 trapped 0 vecoff 0 emulated 0; phase B run, 700 records
+twin by load: 14 loads, each run twice, the runs identical
+K3 imports not defined in Tiger's kernel:        2

@@ -5,7 +5,10 @@ altivec/:  python3 -I tools/census-chain-check.py OUT
 OUT holds off/ (the build with the key false), on/ (key true, G13 cost),
 sim/emu/ and sim/ref/ (the twin with emulation simulated, and with one word
 refused), booting-imports.txt. Prints one line per criterion; exit 1 if any
-fails."""
+fails. If on/run/g14 exists (VRSAVE=1), also G1 to G3 of G14 (LOG.md, "G14,
+VRSAVE in supervisor mode"); with a second argument, the out/census-chain of
+the staged build, G1 also compares G00 to G13 with it file by file."""
+import hashlib
 import os
 import re
 import struct
@@ -19,6 +22,7 @@ OLDIMP = os.path.join(HERE, 'census', 'results', 'kext-imports.txt')
 NWORDS, NSETS = 175, 4
 EMU = range(83, 105)            # G08: the 22 that trap on the Xenon
 REFUSED = 88                    # vmsumshs: refused by the simulated hook in sim/ref
+STAGED_MD5 = '788fd1670af2b0bcfde211e7d9e89454'   # AVCensus of e2ba763, staged in chain-r
 fails = []
 
 
@@ -71,10 +75,49 @@ def summary(table):
                 for k in table.strip().splitlines()[-1][len('summary: '):].split(', '))
 
 
+def g14_checks(out, off, on, btxt):
+    exe = lambda d, g: os.path.join(d, 'run', g, 'AVCensus.kext', 'Contents', 'MacOS', 'AVCensus')
+    md5 = lambda p: hashlib.md5(open(p, 'rb').read()).hexdigest()
+    # G1: the executable of G00 to G13 is the staged one, byte for byte.
+    gs = ['g%02d' % i for i in range(14)]
+    sums = set(md5(exe(on, g)) for g in gs) | set(md5(exe(off, g)) for g in gs[:13])
+    same, detail = sums == {STAGED_MD5}, 'AVCensus MD5 in G00 to G13 of both builds: %s' % ' '.join(sorted(sums))
+    if len(sys.argv) > 2:
+        st = os.path.join(sys.argv[2], 'on')
+        diff = [g for g in gs for f in ('Contents/MacOS/AVCensus', 'Contents/Info.plist')
+                if open(os.path.join(on, 'run', g, 'AVCensus.kext', f), 'rb').read() !=
+                open(os.path.join(st, 'run', g, 'AVCensus.kext', f), 'rb').read()]
+        same = same and not diff
+        detail += '; G00 to G13 against the staged build (executable and plist): %s' % (
+            'identical' if not diff else 'differ: ' + ' '.join(diff))
+    say('G1', same, detail)
+    # G2: AVCensus-g14 built from clean, same imports, K2 and K4.
+    lines = btxt.splitlines()
+    k1 = sum(l.startswith('K1 pass: AVCensus-g14 has the same imports') for l in lines)
+    plist = open(os.path.join(on, 'run', 'g14', 'AVCensus.kext', 'Contents', 'Info.plist')).read()
+    grp = re.search(r'<key>AVCensusGroup</key>\s*<integer>(\d+)</integer>', plist)
+    say('G2', k1 == 2 and md5(exe(on, 'g14')) != STAGED_MD5 and grp is not None and grp.group(1) == '14',
+        'K1 same imports in %d of 2 builds; AVCensus-g14 MD5 %s; g14 plist group %s; K2 and K4 as in CC1' % (
+            k1, md5(exe(on, 'g14')), grp.group(1) if grp else 'missing'))
+    # G3: the twin runs G14's path (user mode on the G5); a planted refusal ends in "trap".
+    rc1, v1, e1 = dec(['vrsave', os.path.join(on, 'twin', 'G14-1.txt')])
+    rcr, vr, er = dec(['vrsave', os.path.join(on, 'twin', 'G14-ref.txt')])
+    rct, t1, et = dec(['check', os.path.join(on, 'twin', 'G14-1.txt'), '0', '0', '0'])
+    ok1 = rc1 == 0 and 'VEC off: works' in v1 and 'VEC on: works' in v1
+    okr = rcr == 0 and 'VEC off: works' in vr and 'VEC on: traps' in vr and \
+        re.search(r'VEC on step 2 read +0x[0-9A-F]{8} TRAP .*trapno=0x1C', vr) is not None
+    say('G3', ok1 and okr and rct == 0,
+        'twin: %s; record 9 refused: %s; T1 on the twin record: %s' % (
+            ', '.join(l for l in v1.splitlines() if l.startswith('VEC ') and ':' in l),
+            ', '.join(l for l in vr.splitlines() if l.startswith('VEC ') and ':' in l), (t1 or et).strip()))
+    open(os.path.join(out, 'g14-twin.txt'), 'w').write(v1 + '\n# record 9 refused\n' + vr)
+
+
 def main():
     out = sys.argv[1]
     off, on = os.path.join(out, 'off'), os.path.join(out, 'on')
     words = os.path.join(on, 'words.txt')
+    g14 = os.path.isdir(os.path.join(on, 'run', 'g14'))
 
     # CC1: imports; one executable for both builds; K2, K4.
     old = set(open(OLDIMP).read().split())
@@ -91,7 +134,7 @@ def main():
     ok = (set(added) <= allowed and not gone and all(s in boot for s in added) and exe_off == exe_on and
           sum(l.startswith('K2 pass') for l in btxt.splitlines()) == 2 and
           any(l.startswith('K4 pass: 13 bundles') for l in btxt.splitlines()) and
-          any(l.startswith('K4 pass: 14 bundles') for l in btxt.splitlines()) and
+          any(l.startswith('K4 pass: %d bundles' % (15 if g14 else 14)) for l in btxt.splitlines()) and
           k3[0] == k3_before and k3[1] == k3_before)
     say('CC1', ok, '%d imports (%d before), new: %s, gone: %s; each new one in the booting mkext: %s; '
         'executable of the key-off and key-on builds identical: %s; %s' % (
@@ -156,6 +199,8 @@ def main():
     say('CC5', rc == 0 and 'cost done' in cost and mx is not None and float(mx.group(1)) < 1000,
         ' | '.join(lines) if lines else err.strip())
 
+    if g14:
+        g14_checks(out, off, on, btxt)
     print('chain check: %s' % ('PASS' if not fails else 'FAIL ' + ' '.join(fails)))
     sys.exit(1 if fails else 0)
 

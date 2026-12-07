@@ -1,0 +1,10 @@
+CC1 pass: 358 imports (355 before), new: __ZN9IOService11getPlatformEv _absolutetime_to_nanoseconds _kOSBooleanTrue, gone: none; each new one in the booting mkext: True; executable of the key-off and key-on builds identical: True; K4 pass: 13 bundles, AVCensus in each (g14: AVCensus-g14), plists differ only in their numbers; K2 pass: no vector or floating-point instruction in the C and C++ parts; K4 pass: 15 bundles, AVCensus in each (g14: AVCensus-g14), plists differ only in their numbers; K2 pass: no vector or floating-point instruction in the C and C++ parts; K3 the same two as before (__ZN15IORegistryEntry25_RESERVEDIORegistryEntry5Ev __ZN9IOService19_RESERVEDIOService3Ev): True
+CC2 pass: 13 loads of the twin merged, byte-identical to census/results/g5-twin-groups.txt: key-off build True, key-on build True
+CC3 pass: table {'emulated': 22, 'works': 153}; the 22 emulated in A and in all 4 B sets: True; every other record identical to CC2: True; executions per word [6], in all 132
+CC4a pass: word 88 refused: table {'emulated': 21, 'traps': 1, 'works': 153}; its A record "trap" 0x1C and its 4 B records "notrun": True; every other record as in CC3: True; executed 2 times (A in G08 and G12)
+CC4b pass: 12 cases pass, hooktest bad=0
+CC5 pass: # state: cost done; n 10000, 8 words per window | vaddshs   windows 1250, words 10000, ticks 2829, ns 84870, ns per word 8.5, longest window 2.4 us, emulated 0, caught 0 | vmsumshs  windows 1250, words 10000, ticks 2744, ns 82320, ns per word 8.2, longest window 0.1 us, emulated 0, caught 0 | vmsumshs - vaddshs: -0.3 ns per word; longest window 2.4 us (limit 1000 us)
+G1 pass: AVCensus MD5 in G00 to G13 of both builds: 788fd1670af2b0bcfde211e7d9e89454; G00 to G13 against the staged build (executable and plist): identical
+G2 pass: K1 same imports in 2 of 2 builds; AVCensus-g14 MD5 213d607ea52fe5555b4c18a7ff87a31e; g14 plist group 14; K2 and K4 as in CC1
+G3 pass: twin: VEC off: works, VEC on: works; record 9 refused: VEC off: works, VEC on: traps; T1 on the twin record: T1 pass altivec/out/census-chain/on/twin/G14-1.txt: state "vrsave done", range 0+0 A
+chain check: PASS

@@ -79,6 +79,52 @@ extern "C" unsigned long long cs_ns(unsigned long long ticks)
   return ns;
 }
 
+#ifdef CS_G14
+//
+// G14 (LOG.md, "G14, VRSAVE in supervisor mode"; only in AVCensus-g14, so
+// that the executable of G00 to G13 stays as it was): one VEC state with
+// interrupts off for all its steps; each word armed alone as in cs_arm.
+//
+static struct cs_vr sVR[CS_VR_N];
+
+extern "C" int cs_vr_begin(unsigned int vec)
+{
+  UInt32 msr;
+
+  sInts = ml_set_interrupts_enabled(false);
+  __asm__ volatile ("mfmsr %0" : "=r" (msr));
+  msr = vec ? (msr | kMSRVec) : (msr & ~kMSRVec);
+  __asm__ volatile ("mtmsr %0; isync" :: "r" (msr) : "memory");
+  __asm__ volatile ("mfmsr %0" : "=r" (msr));
+  return ((msr & kMSRVec) != 0) == (vec != 0) ? 0 : 1;
+}
+
+extern "C" void cs_vr_end(void)
+{
+  UInt32 msr;
+
+  __asm__ volatile ("mfmsr %0" : "=r" (msr));
+  msr &= ~kMSRVec;
+  __asm__ volatile ("mtmsr %0; isync" :: "r" (msr) : "memory");
+  ml_set_interrupts_enabled(sInts);
+}
+
+extern "C" void cs_vr_arm(const unsigned int *word)
+{
+  cs_hook_set(word, 1);
+  __asm__ volatile ("sync; isync" ::: "memory");
+}
+
+extern "C" int cs_vr_disarm(unsigned int *trapno, unsigned int *srr1)
+{
+  int t;
+
+  t = cs_hook_clear(trapno, srr1);
+  __asm__ volatile ("sync; isync" ::: "memory");
+  return t;
+}
+#endif
+
 class AVCensus : public IOService {
   OSDeclareDefaultStructors(AVCensus);
   typedef IOService super;
@@ -164,6 +210,28 @@ bool AVCensus::start(IOService *provider)
   }
   setProperty("CensusChain", (word != 0) ? "chained to XenonPE's hook" : chain ? "key on, no earlier hook" : "off");
   setProperty("CensusPrevHook", word, 32);
+#ifdef CS_G14
+  if ((group == 14) && (count == 0) && (cost == 0)) {
+    // G14: VRSAVE in supervisor mode (bundle g14, this executable only).
+    cs_hook_ptr  = (volatile unsigned int *) hook;
+    cs_hook_prev = word;
+    setProperty("CensusState", "running vrsave");
+    IOLog("AVCensus: group 14: start, hook at 0x%08lx, VRSAVE in supervisor mode, VEC off then on\n",
+          (unsigned long) hook);
+    cs_vr_run(sVR);
+    setProperty("CensusVRSave", sVR, sizeof (sVR));
+    setProperty("CensusState", "vrsave done");
+    IOLog("AVCensus: group 14: vrsave done; VEC off %s, VEC on %s; start values 0x%08x and 0x%08x\n",
+          cs_vr_verdict(sVR, 0), cs_vr_verdict(sVR, 1), sVR[0].value, sVR[CS_VR_STEPS].value);
+    for (int i = 0; i < CS_VR_N; i++) {
+      if ((sVR[i].outcome == CS_TRAP) || (sVR[i].outcome == CS_EMUL)) {
+        IOLog("AVCensus: vrsave trap vec %u step %u 0x%08x trapno 0x%x srr1 0x%08x\n", sVR[i].vec,
+              sVR[i].step, sVR[i].word, sVR[i].trapno, sVR[i].srr1);
+      }
+    }
+    return true;
+  }
+#endif
   if ((count == 0) && (cost == 0)) {
     setProperty("CensusState", "ready, nothing run (count 0)");
     IOLog("AVCensus: group %lu: ready, hook at 0x%08lx, nothing run (count 0)\n",

@@ -12,6 +12,10 @@
  *   CENSUS_TWIN_REFUSE=i       word i reports "trapped and caught" (as if the
  *                              hook had refused it)
  *   CENSUS_TWIN_COST=n         a cost load: the cost group with n words each
+ *   CENSUS_TWIN_VR=1           with count 0: G14's steps (census_vr.c), VRSAVE
+ *                              in user mode on the G5; CensusVRSave
+ *   CENSUS_TWIN_VRREFUSE=i     G14's record i (0..13) reports "trapped and
+ *                              caught" (the word ran on the G5 all the same)
  * On stderr, "twin-exec i name n" for each word of those ranges: how often it
  * was executed in this run.
  */
@@ -67,8 +71,43 @@ unsigned long long cs_ns(unsigned long long ticks)
     return ticks * tb.numer / tb.denom;
 }
 
+/* G14 in user mode: VEC cannot be set here (cs_vr_begin reports success, the
+   record says what the G5 does in user mode); arm counts the records. */
+static int vr_next, vr_armed = -1, vr_refuse = -1;
+
+int cs_vr_begin(unsigned int vec)
+{
+    (void) vec;
+    return 0;
+}
+
+void cs_vr_end(void)
+{
+}
+
+void cs_vr_arm(const unsigned int *word)
+{
+    (void) word;
+    vr_armed = vr_next++;
+}
+
+int cs_vr_disarm(unsigned int *trapno, unsigned int *srr1)
+{
+    int i = vr_armed;
+
+    vr_armed = -1;
+    *trapno = 0;
+    *srr1 = 0;
+    if (i >= 0 && i == vr_refuse) {
+        *trapno = 0x1C;
+        return 1;
+    }
+    return 0;
+}
+
 static struct cs_result r;
 static struct cs_cost k;
+static struct cs_vr vr[CS_VR_N];
 
 static void dump(const char *key, const void *p, unsigned int n)
 {
@@ -115,6 +154,17 @@ int main(int argc, char **argv)
         refuse = num(getenv("CENSUS_TWIN_REFUSE"));
     if (getenv("CENSUS_TWIN_COST"))
         cost = num(getenv("CENSUS_TWIN_COST"));
+    if (getenv("CENSUS_TWIN_VRREFUSE"))
+        vr_refuse = num(getenv("CENSUS_TWIN_VRREFUSE"));
+    if (count == 0 && getenv("CENSUS_TWIN_VR") && num(getenv("CENSUS_TWIN_VR")) == 1) {
+        cs_vr_run(vr);
+        printf("    \"CensusState\" = \"vrsave done\"\n");
+        printf("    \"CensusFirst\" = %d\n    \"CensusCount\" = 0\n    \"CensusPhase\" = \"%s\"\n",
+               first, phase_b ? "B" : "A");
+        dump("CensusVRSave", vr, sizeof vr);
+        fprintf(stderr, "twin: vrsave done; VEC off %s, VEC on %s\n", cs_vr_verdict(vr, 0), cs_vr_verdict(vr, 1));
+        return 0;
+    }
     if (count == 0 && cost > 0) {
         res = cs_cost_run(&k, (unsigned int) cost);
         printf("    \"CensusState\" = \"%s\"\n", res == 0 ? "cost done" : "cost stopped: a window over 1 ms");
