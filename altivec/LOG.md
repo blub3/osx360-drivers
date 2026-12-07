@@ -1203,6 +1203,80 @@ percentile, max, buckets) and the records of interest.
   `end` line, or SSH not answering afterwards.
 - **W6 After:** the same boot, nothing loaded, released with what is left.
 
+
+### Results (11:29 to 11:31)
+
+Records: `b0/results-2026-12-07/b0b-*`.
+
+- **W1 pass** (G5, 11:29, load 0.49): `otool` shows the probe stub as `mftb
+  r5`, `mtspr VRsave,r3`, `mftb r6`, `mfspr r7,VRsave`, `mftb r8` in a row,
+  and the control as the same stub with `or` (`mr`). Words `7CAC42E6
+  7C6043A6 7CCC42E6 7CE042A6 7D0C42E6`. In `b0b.o`: 0 vector or float
+  words, 0 SPR words other than lr/ctr/xer. libSystem only. Binary MD5
+  `f7d904a5…`.
+- **W2 pass** (G5, three runs): the probe reads back its pattern 4,000 of
+  4,000 each time. Median `mtspr` and `mfspr` 0 ticks, the control the
+  same. `getppid` median 52 to 53 ticks (33.33 MHz, about 1.6 µs).
+- **W3 pass:** the desk read at 11:29:56 (the lead's claim of 11:26 was
+  released), claimed then, not quiet. Boot 11:12:07 `rfsen`, before and
+  after. The copy's MD5 equals the build. One run as the normal user, no
+  `sudo`, 11:30:02.
+- **W4: H3.** Exit 0, `end n=4000`, no signal. **The probe reads back its
+  pattern 4,000 of 4,000** (0 zeros, 0 sentinels, 0 others). Ticks at 50
+  MHz (`mach_timebase_info` 1000000000/50000000, 20 ns per tick; Tiger has
+  no `hw.tbfrequency`):
+
+  | | median | 99th | max |
+  | --- | ---: | ---: | ---: |
+  | control `mr` 1 | 1 | 2 | 2 |
+  | control `mr` 2 | 1 | 2 | 2 |
+  | `mtspr 256` | 1 | 2 | 2 |
+  | `mfspr 256` | 2 | 3 | 3 |
+  | `getppid()` | 151 | 162 | 531 |
+
+  No trap (a kernel round trip costs about 150 ticks, 3 µs). No interrupt
+  fell into any of the 4,000 windows (max 3 ticks). **The Xenon's VRSAVE
+  is a real register in user mode (with MSR[VEC] off): it keeps what is
+  written.**
+- **W5:** nothing of it. **W6 pass:** the same boot after; released 11:30:30
+  ("left: nothing loaded, nothing changed …; the probes' files in
+  ~/osx360-altivec/b0/").
+
+**B0's zeros explained (reading, 11:30, Libc-391, Tiger's line;
+`ppc/sys/setjmp.s:53-69`).** `sigsetjmp(env, 1)` falls through to
+`setjmp`, which calls `sigprocmask` ("make a syscall to get mask"). B0
+called it before every step, so a system call sat between each write and
+its read. Its exit wrote VRSAVE := 0, because today's kernel stores 0 at
+entry with featAltivec off (`lowmem_vectors.s:2037`, `:2064`, `:3465`).
+B0 was H3, as the lead suspected. Whether 10.4.11's Libc is exactly 391
+was not checked; the measurement does not depend on it.
+
+**What it means for B.** Under B (featAltivec on) the exception entry
+reads VRSAVE in supervisor mode (`mfspr r19,vrsave`, `lowmem_vectors.s:2052`)
+and the exit writes it back (`:3274`, `:3465`), so a user value survives
+exceptions. The context switch saves by it (`cswtch.s:1396`, `:1435`,
+`:1455`). VRSAVE is therefore no reason to keep B out. Not measured: a
+**supervisor** `mfspr 256` (today's kernel does not run it, `:2050` skips it
+with featAltivec off), and VRSAVE with MSR[VEC] on.
+
+**The lead's point 3, a supervisor census group (not built; the lead's
+word).**
+- What it would answer: does `mfspr 256` run in supervisor mode, and does
+  VRSAVE keep a value there, with MSR[VEC] off and on. Under B, Tiger runs
+  that `mfspr` at every exception entry, in the low-level vector code where
+  no hook can catch it. So this is the one word B depends on that nothing
+  has run yet.
+- What it costs: host work about 45 minutes: four stub words (`mtspr`,
+  `mfspr` with VEC off and on), a record, the decoder, the twin on the G5.
+  The executable would be its own (G14, the same source with a build flag),
+  so G00 to G13 stay byte-identical. In the sitting: one more `kextload`
+  after G13, about 10 s, no restart.
+- What it risks: the same as any census word. The words run in supervisor
+  mode with interrupts off and the census's hook armed, so a refused
+  `mfspr` is caught (XenonPE refuses opcode 31 as "not mine") and ends in
+  a "trap" record, not a panic. A supervisor `mtspr 256` runs today at
+  every exception exit (`:3465`), so it adds nothing new.
+
 ## Next step
 
 - **The census has run** (2026-12-07 09:17 to 09:24, "The census on the
@@ -1222,7 +1296,8 @@ percentile, max, buckets) and the records of interest.
   is the lead's and the owner's to place, with platform's XenonPlatform
   0.0.5d8 and its key on; the run step reads XenonPE first (CC4c after each
   load). Nothing of it is on the Xbox.
-- **B0 has run** (11:21, "B0, VRSAVE in user mode"): no signal, but VRSAVE
-  reads 0 after every write in user mode (result (c), "not kept"). Before
-  B goes into a sitting, H1 against H2 should be decided; the timing probe
-  (a user program, no restart) waits for the lead's word.
+- **B0 and B0b have run** (11:21 and 11:30): the Xenon's VRSAVE keeps a
+  user value (B0b, 4,000 of 4,000, no trap); B0's zeros came from
+  `sigsetjmp`'s system call between write and read (H3). VRSAVE is no
+  reason to keep B out. Open: a supervisor `mfspr 256` (a census group G14,
+  costed in "B0b", built only on the lead's word).

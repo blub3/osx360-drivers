@@ -1,0 +1,60 @@
+# b0b: VRSAVE timed, write and read back in one stub (OSX360, B0b)
+# machine ncpu=6 tbfrequency=-1 timebase numer/denom=1000000000/50000000 commpage capabilities=0x00060812
+words probe: 90640000 3CE01357 60E79BDF 90E40014 7CAC42E6 7C6043A6 7CCC42E6 7CE042A6 7D0C42E6 90A40004 90C40008 90E4000C 91040010
+vrsave start=0x00000000 after restore=0x00000000
+readback ctrl  n=4000 equal=4000 zero=0 sentinel(rD not written)=0 other=0
+readback probe n=4000 equal=4000 zero=0 sentinel(rD not written)=0 other=0
+ticks ctrl-mr1   n=4000 min=1 median=1 p99=2 max=2 | [1,2)=2646 [2,3)=1354
+ticks ctrl-mr2   n=4000 min=1 median=1 p99=2 max=2 | [1,2)=2429 [2,3)=1571
+ticks mtspr      n=4000 min=1 median=1 p99=2 max=2 | [1,2)=2548 [2,3)=1452
+ticks mfspr      n=4000 min=1 median=2 p99=3 max=3 | [1,2)=976 [2,3)=2730 [3,4)=294
+ticks getppid    n=200 min=147 median=151 p99=162 max=531 | [100,1000)=200
+rec    0 pattern=A5C3F00F value=A5C3F00F before=13579BDF mtspr=1 mfspr=2
+rec    1 pattern=3BF489B7 value=3BF489B7 before=13579BDF mtspr=1 mfspr=2
+rec    2 pattern=99AD037D value=99AD037D before=13579BDF mtspr=2 mfspr=2
+rec    3 pattern=7F659D25 value=7F659D25 before=13579BDF mtspr=1 mfspr=2
+rec    4 pattern=DD1E16EB value=DD1E16EB before=13579BDF mtspr=1 mfspr=2
+rec    5 pattern=B2D69093 value=B2D69093 before=13579BDF mtspr=2 mfspr=1
+rec    6 pattern=108F2A59 value=108F2A59 before=13579BDF mtspr=2 mfspr=3
+rec    7 pattern=F647A401 value=F647A401 before=13579BDF mtspr=2 mfspr=1
+rec    8 pattern=54783DC7 value=54783DC7 before=13579BDF mtspr=1 mfspr=2
+rec    9 pattern=2A30B78F value=2A30B78F before=13579BDF mtspr=1 mfspr=2
+rec   10 pattern=8BE93135 value=8BE93135 before=13579BDF mtspr=1 mfspr=2
+rec   11 pattern=69A1CAFD value=69A1CAFD before=13579BDF mtspr=2 mfspr=1
+rec   12 pattern=CF5A44A3 value=CF5A44A3 before=13579BDF mtspr=2 mfspr=3
+rec   13 pattern=AD12DE6B value=AD12DE6B before=13579BDF mtspr=1 mfspr=2
+rec   14 pattern=02CB5811 value=02CB5811 before=13579BDF mtspr=1 mfspr=2
+rec   15 pattern=E083D1D9 value=E083D1D9 before=13579BDF mtspr=1 mfspr=2
+rec   16 pattern=46B46B9F value=46B46B9F before=13579BDF mtspr=1 mfspr=3
+rec   17 pattern=246CE547 value=246CE547 before=13579BDF mtspr=1 mfspr=2
+rec   18 pattern=BA257F0D value=BA257F0D before=13579BDF mtspr=2 mfspr=1
+rec   19 pattern=1BDDF8B5 value=1BDDF8B5 before=13579BDF mtspr=2 mfspr=1
+rec   20 pattern=F996727B value=F996727B before=13579BDF mtspr=2 mfspr=1
+rec   21 pattern=5F4F0C23 value=5F4F0C23 before=13579BDF mtspr=2 mfspr=1
+rec   22 pattern=3D0785E9 value=3D0785E9 before=13579BDF mtspr=1 mfspr=2
+rec   23 pattern=93381F91 value=93381F91 before=13579BDF mtspr=1 mfspr=2
+rec   24 pattern=70F09957 value=70F09957 before=13579BDF mtspr=1 mfspr=2
+rec   25 pattern=D6A9131F value=D6A9131F before=13579BDF mtspr=2 mfspr=1
+rec   26 pattern=B461ACC5 value=B461ACC5 before=13579BDF mtspr=1 mfspr=2
+rec   27 pattern=0A1A268D value=0A1A268D before=13579BDF mtspr=2 mfspr=1
+rec   28 pattern=EBD2A033 value=EBD2A033 before=13579BDF mtspr=1 mfspr=2
+rec   29 pattern=498B39FB value=498B39FB before=13579BDF mtspr=2 mfspr=2
+rec   30 pattern=2F43B3A1 value=2F43B3A1 before=13579BDF mtspr=1 mfspr=2
+rec   31 pattern=8D744D69 value=8D744D69 before=13579BDF mtspr=2 mfspr=1
+rec   32 pattern=632CC72F value=632CC72F before=13579BDF mtspr=1 mfspr=2
+rec   33 pattern=C0E540D7 value=C0E540D7 before=13579BDF mtspr=1 mfspr=2
+rec   34 pattern=A69DDA9D value=A69DDA9D before=13579BDF mtspr=1 mfspr=3
+rec   35 pattern=04565445 value=04565445 before=13579BDF mtspr=2 mfspr=2
+rec   36 pattern=9A0EEE0B value=9A0EEE0B before=13579BDF mtspr=2 mfspr=1
+rec   37 pattern=7BC767B3 value=7BC767B3 before=13579BDF mtspr=2 mfspr=1
+rec   38 pattern=D9FFE179 value=D9FFE179 before=13579BDF mtspr=2 mfspr=2
+rec   39 pattern=BFB07B21 value=BFB07B21 before=13579BDF mtspr=1 mfspr=2
+rec   40 pattern=1D68F4E7 value=1D68F4E7 before=13579BDF mtspr=1 mfspr=2
+rec   41 pattern=F3218EAF value=F3218EAF before=13579BDF mtspr=1 mfspr=2
+rec   42 pattern=50DA0855 value=50DA0855 before=13579BDF mtspr=1 mfspr=2
+rec   43 pattern=3692821D value=3692821D before=13579BDF mtspr=1 mfspr=2
+rec   44 pattern=944B1BC3 value=944B1BC3 before=13579BDF mtspr=2 mfspr=2
+rec   45 pattern=6A03958B value=6A03958B before=13579BDF mtspr=1 mfspr=2
+rec   46 pattern=C8342F31 value=C8342F31 before=13579BDF mtspr=2 mfspr=1
+rec   47 pattern=A9ECA8F9 value=A9ECA8F9 before=13579BDF mtspr=1 mfspr=2
+end n=4000

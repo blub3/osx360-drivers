@@ -1,0 +1,10 @@
+== in b0b.o, vector or float words: 0 , SPR words other than lr, ctr, xer: 0
+ 0xfeedface      18          0  0x00          2    10       1288 0x00000085
+	/usr/lib/libSystem.B.dylib (compatibility version 1.0.0, current version 88.3.10)
+run 1 exit 0
+run 2 exit 0
+run 3 exit 0
+MD5 (build/run1.txt) = 47be35fcc3da956bcd449d4a33bc4cbd
+MD5 (build/run2.txt) = df889a0d6091c4dd3031735a751ba90d
+MD5 (build/run3.txt) = e82ad268275157ecf37a49d3a6bde1bc
+MD5 (build/b0b) = f7d904a5dfc70e862b04f93509e94553
