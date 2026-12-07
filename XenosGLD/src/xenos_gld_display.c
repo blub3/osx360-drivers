@@ -866,7 +866,11 @@ static void collect(uint32_t slot, const uint32_t *args) {
       xenos_display_draw(&display, slot, v, 4, &s, object ? &t : NULL);
 #ifdef XENOS_GLD_WINDOWSERVER
       /* ", stretched": the drawing became a stretched layer (C2; c2c and c2d count them); wrap and filter since B-04's shadows
-         (b03-5's log could not say which wrap modes its refused stretched pieces had) */
+         (b03-5's log could not say which wrap modes its refused stretched pieces had).
+         b16 (2026-12-07, b21-ws): written only for a drawing the compositor refused or that became a picture layer (drawn by
+         the CPU path). b21-ws's display log reached its 16 MiB budget after 1,324 updates with about 40 of these lines each;
+         g3-log.py reads none of them, and the host studies need the refused and CPU-drawn ones. Logging only. */
+      if (display.pendingDrawings != pendingHad || display.compose.reason != XC_OK)
       SAY("display: drawing slot %u (%.3f,%.3f) (%.3f,%.3f) (%.3f,%.3f) (%.3f,%.3f) w %.3f colour %.3f %.3f %.3f %.3f st %.2f,%.2f target %u env %08x %08x %08x blend %u %x %x scissor %u %u,%u,%u,%u texture %u %ux%u row %u format %x %x wrap %x %x filter %x %x: %s%s%s\n",
           (unsigned)slot, v[0].x, v[0].y, v[1].x, v[1].y, v[2].x, v[2].y, v[3].x, v[3].y, v[0].w, v[0].color[0], v[0].color[1], v[0].color[2], v[0].color[3], v[0].s, v[0].t,
           (unsigned)s.targets[0], (unsigned)s.env[0], (unsigned)s.env[2], (unsigned)s.env[4], (unsigned)s.blendOn, (unsigned)s.srcRGB, (unsigned)s.dstRGB, (unsigned)s.scissorOn,

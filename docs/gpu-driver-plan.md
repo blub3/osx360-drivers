@@ -132,6 +132,15 @@ The tasks of `docs/GPU-DRIVER-ROADMAP.md`. Update a row exactly as the rows abov
 
 Newest first.
 
+- 2026-12-07 10:12, Claude. **GLD b16: the "display: drawing" lines written only for refused and CPU-drawn drawings (the lead's yes of 10:02, an addition to decision 10). Logging only; the drawing and the pacing are untouched. Criteria for the second driven run b21-ws2 written before it.**
+  - **The change** (`xenos_gld_display.c`, `collect`): the line is written only when the drawing became a picture layer (drawn by the CPU path) or the compositor's reason is not `XC_OK`. In b21-ws, 53,447 of the 53,574 drawing lines had the reason "ok"; the other 127 were picture layers for alpha test (120) or colour (7). The per-update lines (update, paced, attach, refused, cpu, given up) are unchanged.
+  - **Host check, before the build** (`tools/gpu/g3-cut-drawing.py` writes an old log as b16 would have, and moves the scene's byte positions in `scene-steps.log` to match):
+    - b11-6's complete log, 12,857 to 1,738 lines: `g3-log.py --g3d-direct-lazy 300000` gives the same output line for line, tiny scene included.
+    - b21-ws's cut log, 60,759 to 7,312 lines: the same output except the byte count of the cut.
+    - Planted errors are still caught: a "given up" line in b11-6 gives "1 given up <- not as direct must leave it", and a shown update drawn 22,222 us after its wait in b21-ws gives "1 drawn over one refresh … <- not as direct must leave it".
+  - **G5 `tools-out/b16gld`:** `make-gld.sh` exit 0, 28 PASS lines, 12 warnings as before. Tests: test-display 14,848, test-gpu-exec 373, test-gld-ws 210/212, hybrid tests, all PASS. **`GLDriverXenos-direct` = `-check` = `b8d12c690385a5715d647032bef23240`**. `desk-drive` unchanged (`2afbc8c3…`).
+  - **b21-ws2:** b21-ws's command with this GLD (`osx360-build/tools-out/b16gld/GLDriverXenos-direct b8d12c69…`) and the folder `../gpu-work/b21-ws2`, on the loaded b21 (eject boot 09:41:15; not the base state, since b21-ws ran on it). Criteria unchanged from the 09:49 entry: 1 to 4, and `desk-drive` exit 0. Not judged: the owner's view; recorded, not judged: scene step 1. If it fails again for any reason, there is no third run today.
+
 - 2026-12-07 10:01, Claude. **b21-ws ran (09:49:44 to 10:00:00): VERDICT FAIL on the GLD's display log budget; the display held, the desktop came back.** Files `gpu-work/b21-ws`, `gpu-work/b21-ws.out`. `/System/Library/Extensions`: 12-05 21:22:31 before, 12-07 09:59:32 after (the next boot loads the drivers one by one). `desk-drive` exit 0 (297.1 s, 3,731 events, 41 AppleScripts with 1 failed, 5 probes with 0 missing the pointer).
   - **The failure:** the display log reached its 16 MiB budget after update 1,324. The tiny scene came after the cut and is not judged. 53,574 of its 60,759 lines are "display: drawing" (about 40 per update).
   1. **FAIL as written (the log cut).** Within the 1,324 logged updates everything meets b10-6's set: all drawn by the GPU; 104 refused (slow regions), 0 given up, 0 attach failures; latch not fired; stale refused 0; 1,107 without a CPU picture (84 %); 15 write-backs (median 252 ms); 5 stale checks, 0 pixels over 2.
