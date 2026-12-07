@@ -35,6 +35,20 @@ Next for CP-6:
 
 **Since 06:47 on 12-07 (lead):** temperatures today by one start of `smcwr`; criteria T1 to T6 written at 06:50 (entry "Temperatures today" below). A reload of XenonSMC on a running boot: no. For the default I propose `main`'s 0.0.5d2 with the key on, after one start of its own. Next: the reads of `smcwr` when the lead stages it and the owner starts it; `smcwat` 4 on the same boot on the lead's word. **06:56 (lead):** the default candidate `rfsen` (`XRSN.MKE` `92025222…`, `RFSEN.ELF` `19ec648b…`, XRF1.MKE with only `main`'s XenonSMC 0.0.5d2 and the poll on) is composed, and Tiger's checks passed at 06:56. Its criteria 1 to 7 were written at 06:57. The lead puts `smcwr` or `rfsen` to the owner; I read whichever starts. **08:16:** the owner chose `rfsen` (08:00). Its first start (kernel 08:03:30) passed criteria 1 to 6 and 6b: 64,679 free pages, CPU 61.73 to 62.37 °C at idle, ping longest 8.3 ms (entry "`rfsen`", results). Next: criterion 7 when this boot ends (the owner's word); whether `rfsen` becomes the default is the owner's decision. **10:09 (lead 10:02):** the AltiVec plan (AV-2, AV-5) is written, entry "AltiVec in the kernel, a plan": step A, the emulator on `perfTrapHook` in XenonPlatform behind the key `XenonAltiVecEmulate` with Tiger not told, shown by the census run again; step B, Tiger told by the firmware's processor table entry (`pfAltivec`, `kHasAltivec`), shown by AV-1's user program. Nothing built; waiting for the lead's word. **10:34 (lead 10:25): step A's code is on `platform/av5-emulate` `c001f65` (XenonPlatform 0.0.5d8, based on `bdee019`, XRF1's XenonPlatform source); host test pass. Next step: the G5 build from clean (check the load first), `nm -m` of `av_emu.o` and the hook (no float or vector instructions in compiled code, only the stub words), `nm -u` against `imports-boot-union.txt`, Tiger's link check as a look (say the Xbox's state), then `avoff` (XAVF.MKE) and `avemu` (XAVE.MKE) from `XRF1.MKE` with XRF1's XenonPlatform plist plus the key and the version only, ELFs from `RFSH1.ELF`, `mkextunpack` comparison, A0b's free-page number from the size.** **11:00 (lead): go on with step A, host lane only.** In order: (0) publish the `XenonAltiVec*` properties once at install too (the chaining census `altivec/census-chain` `e2ba763` reads `XenonAltiVecHookFunction` before each load; key `AVCensusChain`; 6 executions of each of the 22 per full run, 132 in all; cost group G13, 10,000 `vmsumshs` in windows of 8); (1) clean G5 build in `~/osx360-build/platform/av5/` (check the load; command as for d2on: `make -C XenonPlatform OSX_VERSION=tiger DARLING_SHELL= AS=/usr/bin/as CC=$HOME/osx360-build/bin/g5-cc CXX=/usr/bin/powerpc-apple-darwin9-g++-4.2.1 LD=/usr/bin/ld_classic`, `MacPPCKernelSDK` symlinked from `~/osx360-build/osx360-drivers/MacPPCKernelSDK`), 0 warnings, twice to the same MD5, `nm -u` equal to the booting XenonPlatform's imports; (2) `XAVF.MKE` (key off) and `XAVE.MKE` (key on) from `XRF1.MKE` with `tools/host/repack_kext.py`, XRF1's XenonPlatform plist plus the key and the version only, `mkextunpack` on the Xbox; `AVOFF.ELF` and `AVEMU.ELF` from `RFSH1.ELF` with `firmware-builds/tools/xbox360-profile-elf.py`; backup name `kboot.conf.before-avemu.bak` (names reserved in THREADS.md section 6); (3) Tiger's no-load link check as a look with a desk note before and after (the Xbox runs the boot of 09:41 with b21 loaded by hand; leave it); (4) read which commpage routines `kHasAltivec` selects (`osfmk/ppc/commpage/*.s`, xnu-792.24.17) and whether they use one of the 22 or `dcbz`; (5) report 8 to 12 lines in `coordination/notes/lead.md` (sums, file places, what the run sheet needs), and name in the criteria how the sitting shows the savearea offsets and that `trap()` calls the hook with interrupts off. Stop on any failure; never change `altivec`'s files. Run `date` before writing a time.
 
+**11:12: the lead's 11:00 order is done, all checks pass** (entry "AltiVec step A built, composed and checked on Tiger"):
+- `729faaa`; XenonPlatform `deb602fb…` on two clean builds, 0 warnings; 501 imports as XRF1's.
+- `XAVF.MKE` `755e7899…`, `XAVE.MKE` `ecf28680…`, `AVOFF.ELF` `03592cd9…`, `AVEMU.ELF` `18a288a4…` in G5 `~/osx360-build/platform/av5-out/`.
+- Tiger's `mkextunpack` and link checks pass; nothing loaded.
+- A0b 64,668 ±1; A4 132 + 10,000; A7 now on `rfsen` (64,679).
+- The commpage: B swaps in `bcopy_970` and `memset_g5`, and makes `bigcopy_970` live. None of the 22; their `dcbzl`/`dcbz128` are the 128-byte form `bzero_128` already runs; nothing for the patcher.
+- **B0, new: VRSAVE in user mode must be probed before `avtold`.**
+
+Next:
+1. The sitting (queue entry 32) when the lead writes its run sheet and the owner gives the go. Order: `avoff` (A0), then `avemu` (A1 to A7) with `altivec`'s census-chain run after A2.
+2. On the lead's word: the EE counter, or a recomposition on `XRSN.MKE`.
+3. Merge the latest `main` (`8cf146b`) into `platform/av5-emulate` before it is merged.
+4. Still open: `rfsen`'s criterion 7, `psinkr`.
+
 After that, the platform track has nothing left in the host lane that is worth doing before the network sink exists. SC-1's second half needs a six-processor profile and the owner.
 
 **SC-4, the clock (2026-12-06, 13:15):** the time base study and the method are in the entry "2026-12-06: Time base study (SC-4)" below.
@@ -91,6 +105,60 @@ make -C XenonPlatform OSX_VERSION=tiger DARLING_SHELL= AS=/usr/bin/as \
 ```
 
 - Firmware passes no boot-args and the console has no working NVRAM. Test builds enable a feature with a personality property in the test mkext, for example `XenonPmapStats`.
+
+## 2026-12-07: AltiVec step A built, composed and checked on Tiger; the commpage read (11:00 to 11:12; lead 11:00)
+
+Branch `platform/av5-emulate` **`729faaa`** (pushed): `c001f65` plus the `XenonAltiVec*` properties published once at install, so `altivec`'s chaining census finds `XenonAltiVecHookFunction` without a registry read first (its note of 10:55, point 1). `serializeProperties` still refreshes them.
+
+**Build** (G5, the load checked first; `~/osx360-build/platform/av5/` and `av5b/`, each from `git archive 729faaa`, the command of "Build notes", logs `build-av5.log` and `build-av5b.log`):
+- Both: exit 0, 0 warnings, 0 errors. XenonPlatform **`deb602fb9e62db346e6770a837dfdc7c`** both times (165,280 bytes; XRF1's `b8b590fa…` has 146,872).
+- `nm -u`: 501 imports, the same list as XRF1's XenonPlatform.
+- `otool -tv`: `av_emu.o` has 0 vector, 0 float and 0 `divd` instructions and no imports. `xenon_av_hook.o` has 72 vector words, exactly the stub words (32 + 32 + 4 + 4), 0 float, 0 `divd`, and imports only `_av_emu` and `_av_emu_name`.
+
+**Composition** (section 9's rule: `repack_kext.py` on `XRF1.MKE` `a19b45b8…`, `xbox360-profile-elf.py` on `RFSH1.ELF` `45f8849d…`):
+
+| File | Bytes | MD5 | What |
+| --- | ---: | --- | --- |
+| `XAVF.MKE` | 451,008 | `755e7899fed7a10d556e41e2974dca91` | `XRF1.MKE`, only XenonPlatform replaced: 0.0.5d8, key false |
+| `XAVE.MKE` | 451,008 | `ecf2868014bbb99e5cb0e220dfae2998` | the same with the key true |
+| `AVOFF.ELF` | 722,228 | `03592cd90df408a6eb95b7903034be18` | `RFSH1.ELF` with `XRF1` → `XAVF` (3 bytes) |
+| `AVEMU.ELF` | 722,228 | `18a288a40998a2a0d7b91398926f7c29` | `RFSH1.ELF` with `XRF1` → `XAVE` (3 bytes) |
+
+- The plists are XRF1's XenonPlatform plist with the two version strings 0.0.5 → 0.0.5d8 and the line `XenonAltiVecEmulate` added. `XAVF` and `XAVE` differ in that one line (plist MD5 `572f44e8…` and `cb95f4ed…`); the compressed archives differ in 258 bytes.
+- **Where:** G5 `~/osx360-build/platform/av5-out/` with `MD5SUMS` (checked after the copy). The three archives are also on the Xbox's disk in `~/osx360-platform/av5/`. None is on the stick.
+
+**Tiger's checks** (11:02:29 to 11:02:59, a look; desk notes at 11:02 and 11:04. The desk was free when I started; the lead claimed it at 11:02 with `quiet=no` for the stick's new default. The boot of 09:41 with b21 loaded by hand was left alone):
+- `mkextunpack -d`: exit 0 and 8 kexts for each of `XRF1.MKE`, `XAVF.MKE` and `XAVE.MKE`. In both new archives the 7 other kexts have XRF1's executable and plist; XenonPlatform's executable is `deb602fb…` as built.
+- `kextload -n -t -z`: exit 0, "appears to be valid", for `xavf` and `xave`.
+- `kextload -n -z -s` at `0x1e4bd000`: exit 0, 0 undefined symbols for `xavf`, `xave` and, as the control, `xrf1`.
+- `kextstat` afterwards: the same 8 drivers, XenonPlatform 0.0.5. Nothing loaded or unloaded.
+
+**A0b's number:** `XAVF.MKE` is 63,968 bytes larger than `XRF1.MKE`, 16 pages, so **64,668 ±1** free pages (criteria below).
+
+**The commpage under `kHasAltivec` (the lead's item 4; xnu-792.24.17 `osfmk/ppc/commpage/`, read 11:05 to 11:09).** Tiger's capabilities on the Xenon today are `k64Bit|kCache128`. `commpage_stuff_routine` (`commpage.c:546-549`) takes the one routine per address whose `musthave` bits are all set and whose `canthave` bits are all clear. Of the 53 descriptors, 8 name `kHasAltivec`. Step B changes two addresses:
+- `_COMM_PAGE_BCOPY`: `bcopy_64` (`k64Bit`, cannot have AltiVec) → **`bcopy_970`** (`k64Bit+kHasAltivec`).
+- `_COMM_PAGE_MEMSET_PATTERN`: `memset_64` → **`memset_g5`** (`kCache128+k64Bit+kHasAltivec`).
+- `_COMM_PAGE_BIGCOPY`: `bigcopy_970` sits in the commpage on every processor (masks 0 and 0), but only `bcopy_970` jumps to it, for copies of 128 KB and more (`kVeryLong`, `bcopy_970.s:94, 604-617`). Dead code today; live with B.
+- `_COMM_PAGE_BZERO`: `bzero_128` (`kCache128+k64Bit`) stays, as today.
+
+**None of the 22.** The three routines use `lvx`, `lvxl`, `stvx`, `stvxl`, `lvsl`, `vperm` and `vor`. The census gives every one of them "works" (rows 4, 12, 5, 16, 10, 111, 63), so the emulator is never entered from the commpage.
+
+**`dcbz`: nothing for our patcher.**
+- `bcopy_970` has none. `memset_g5` has 2 `dcbzl` and `bigcopy_970` has 4 `dcbz128`. These are one instruction: assembled on the G5, both are `0x7C2027EC` (L = 1, the 128-byte zero).
+- It is the form `bzero_128` already runs on the Xenon today (`bzero_128.s:131`), so the Xenon executes it natively as a 128-byte zero. That matches its 128-byte line and these routines' assumption.
+- If a commpage `dcbz` takes an alignment exception (uncached memory), `Emulate64` clears the caller's cr7 and the routine stops using `dcbz` (`Emulate64.s:531-541`, `memset_g5.s:95-104`, `bigcopy_970.s:134`). That is unchanged by us.
+- Side fact: our `pmap_enter` patcher's mask (`0xFF0007FF` = `0x7C0007EC`) also matches the L = 1 form in user pages. `Emulate64` honours bit 10 (`a64DcbzDcbz128`, `Emulate64.s:520-530`: 16 × 8 bytes), so a patched `dcbzl` is still a 128-byte zero. Correct, only slower.
+
+**One thing B needs first: VRSAVE (SPR 256).** It is not among the census's 175 words.
+- `bcopy_970` (every copy with at least one 128-byte chunk, `bcopy_970.s:271-294`), `memset_g5` and `bigcopy_970` read and write VRSAVE **in user mode** (`mfspr`/`mtspr`, e.g. `bcopy_970.s:299-322`). If the Xenon refuses a user `mfspr` of SPR 256, every process that copies memory under B gets `SIGILL`: the word is primary opcode 31, so our hook refuses it as "not mine".
+- With `pfAltivec` the kernel also reads VRSAVE at every exception entry (`lowmem_vectors.s:2052`, under `featAltivec`).
+- Today the 64-bit exception exit already writes it unconditionally (`noavec2s: mtspr vrsave,r27`, `lowmem_vectors.s:3465`). That proves only that a supervisor `mtspr` does not trap; an unimplemented SPR may be a no-op there.
+- So before `avtold`: a user-mode probe that writes, reads back and restores SPR 256 (`mfspr r3,256` = `0x7C6042A6`, `mtspr 256,r3` = `0x7C6043A6`; assembled on the G5). It runs today without any kernel change, and VRSAVE does not need MSR[VEC]. It is `altivec`'s to run (AV-1's program or a census row): noted to the lead.
+- `firmware`'s point of 11:07: the six instructions `start.s` runs on every processor before any driver (`vspltish`, `vspltisw`, `vxor`, `lvx`, `mtvscr`, `vor`) are all "works" in the census (rows 117, 118, 6, 4, 1, 63).
+
+**The default changed at 11:03** (the owner at 11:02, "make rfsen default"; `kboot.conf` `7cc608c9…`). `avoff` and `avemu` are composed on `XRF1.MKE` as ordered, so A0 still compares with `rfsh1`'s numbers. A7's "next start of the default" is now `rfsen` (64,679 free pages, measured 08:03). If the lead wants step A on `rfsen`'s archive instead (`XRSN.MKE` plus XenonPlatform 0.0.5d8), that needs new names and about 10 minutes; its pages would be 64,663 ±1.
+
+Saved web sources: `/tmp/claude-1000/s/751118246243/scratchpad/web-xnu-792-commpage/` (with `MD5SUMS`), from `https://raw.githubusercontent.com/apple-oss-distributions/xnu/xnu-792.24.17/osfmk/ppc/commpage/` (19 files: `bcopy_*.s`, `bigcopy_970.s`, `bzero_*.s`, `memset_*.s`, `cacheflush.s`, `commpage_asm.s`, `commpage.h`, `atomic.s`, `spinlocks.s`, `pthread.s`, `gettimeofday.s`, `mach_absolute_time.s`) and `…/osfmk/ppc/asm.h`. Read as text only.
 
 ## 2026-12-07: AltiVec step A, the code (10:27 to 10:34; lead 10:25); built on the host only
 
@@ -307,7 +375,7 @@ So with step A's key on, today's census would refuse to start. If the census's d
 
 **A0, `avoff`** (one eject start, about 5 minutes of reads):
 - **A0a:** SSH within 5 minutes of the button. WindowServer, loginwindow, Dock and Finder are running; 7 project drivers; one processor; no `panic.log`; a cache boot.
-- **A0b, free pages:** equal to `rfsh1`'s 64,684 minus the archive's growth in whole pages. The number is written after the build from the size; `rfsen` gave 20,000 bytes → −5, exact.
+- **A0b, free pages:** equal to `rfsh1`'s 64,684 minus the archive's growth in whole pages. The number is written after the build from the size; `rfsen` gave 20,000 bytes → −5, exact. **Written 11:12: `XAVF.MKE` is 63,968 bytes larger than `XRF1.MKE` (16 pages), so 64,668 ±1.**
 - **A0c:** 0 lines with "AltiVec" in this boot's `system.log`. `ioreg`: `XenonAltiVec` → `Enabled = No`, `Installed = No`, `HookWord = 0`.
 - **A0d:** the user part: AV-1's program ends with `SIGILL` at its first vector word, as on `rfsh1`. `hw.vectorunit` is 0 and there is no `hw.optional.altivec`.
 - **A0e:** `xbox-health.sh` 0 failures; ping 600 of 600 at 20 ms, longest ≤ 40 ms (`rfsh1` 8.4 ms, `rfsen` 8.3 ms).
@@ -324,8 +392,8 @@ So with step A's key on, today's census would refuse to start. If the census's d
   - **the 22 rows of G08 are "emulated" and equal to the G5 twin on all 4 input sets**, VSCR[SAT] included;
   - every other row of the merged table is byte-identical to the 09:15 sitting's (`census/results/sitting-2026-12-07/merged.txt`), with the 3 allowed differences unchanged.
 - **A4, the hook's counters after the census:**
-  - `Emulated` = the census's count of executions of the 22 (from `altivec`), all of them `EmulatedKernel`;
-  - `RefusedNotMine` 0, `RefusedNoVec` 0, `Mismatch` 0, `EmulatedUser` 0;
+  - `Emulated` = the census's count of executions of the 22 (from `altivec`), all of them `EmulatedKernel`. **Written 11:12 from `altivec`'s note of 10:55: `EmulatedKernel` rises by exactly 132 over G00 to G12 (6 for each of the 22) and by exactly 10,000 in G13**, read after each load;
+  - `RefusedNotMine` 0, `RefusedNoVec` 0, `Mismatch` 0, `EmulatedUser` 0; also (11:12) `RefusedNotIllegal`, `RefusedNotPassed`, `RefusedVM` and `RefusedCaseB` 0, and `ProgramTraps` = `EmulatedKernel` + all refusals;
   - `HookWord` = `HookFunction` again after the last group.
 - **A5, cost (AV-7):** `altivec`'s cost group: (time with `vmsumshs` − time with `vaddshs`) / N per emulated word. Recorded in µs.
   - **Fail above 100 µs.** The G5's whole user-mode signal round trip was 37 to 41 µs; a kernel path above it would mean a wrong path.
@@ -338,7 +406,19 @@ So with step A's key on, today's census would refuse to start. If the census's d
   - `RefusedNoVec` may count that: recorded, not judged.
 - **A7:**
   - `sudo shutdown -h now` switches off within 60 s with the hook installed;
-  - the next start of the default (`rfsh1`) has 0 "AltiVec" lines and its 64,684 free pages.
+  - the next start of the default (`rfsh1`) has 0 "AltiVec" lines and its 64,684 free pages. **11:12: the default is `rfsen` since 11:03, so: 0 "AltiVec" lines and `rfsen`'s 64,679 free pages, ±1.**
+
+**What the sitting shows of what the host test could not (written 11:12, before any run):**
+- **The savearea offsets.** `save_misc2` 0x58 (the word), `save_misc3` 0x5C, SRR1 0x18C and `spcFlags` +0x14 are what the hook decides on. If any were wrong, it would refuse (`RefusedNotMine`, `NotPassed`, `NotIllegal`, `NoVec` or `VM` above 0) and the census would print a trap line. SRR0 0x184: if the hook did not step it, the same word would trap again, and `EmulatedKernel` would exceed 132. So **A3's 0 trap lines and 22 rows equal to the twin on all 4 sets, with A4's exact 132 and 10,000 and all refusals 0, show these five offsets.**
+  - VSCR goes to the unit in A, since `featAltivec` is off; A3's "VSCR[SAT] included" shows that path.
+  - `save_vscr` 0x1CC is used only with `featAltivec` on: B3's saturating rows and `mfvscr` lines against the G5 show it.
+  - The owner check (per_proc +0x200, `VMX_owner` +0x34, `curctx` +0x1B0, `VMXcpu` +0x18) is used only for user traps: B4 shows it (`EmulatedUser` ≥ B3's count, `RefusedCaseB` recorded).
+- **`trap()` calls the hook with interrupts off: by reading, not by the sitting.**
+  - xnu-792.24.17 `hw_exception.s:170-206`: no MSR write between `thandler` and `bl EXT(trap)`. `trap.c:138-139` calls `perfTrapHook` before the first `ml_set_interrupts_enabled(TRUE)` (289, 367, 403). The census's hook calls ours from inside its own, in the same state.
+  - In step A nothing else uses the vector unit, so an interrupt inside the hook would leave no mark unless it switched threads. The sitting shows only the indirect part: no panic, and the exact counts above.
+  - A direct measure would be one more counter, entries with MSR[EE] = 1, expected 0. It changes the binary and the sums, so only on the lead's word.
+
+**B0 (written 11:12): before `avtold` is staged, VRSAVE.** A user program writes, reads back and restores SPR 256 on the Xenon, today's kernel being enough: the value read equals the value written, and there is no `SIGILL`. Without this, B is not staged (entry "AltiVec step A built…", the VRSAVE paragraph).
 
 **B1 to B7, `avtold`** (`firmware`'s ELF with `pfAltivec` and `kHasAltivec` plus `avemu`'s mkext; after A has passed):
 - **B1:** as A1.
