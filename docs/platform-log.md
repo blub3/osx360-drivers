@@ -268,6 +268,87 @@ What ran:
    - the owner photographs the screen even when it shows no text.
 3. **Section 12's rule stays as it is.** Today's result does not lift it: six processors on `rfsen` hang within about half an hour.
 
+## 2026-12-07: why six processors hung on `rfsen` (analysis, host only; the owner 18:52, the lead 18:54)
+
+The owner, 18:52: "Please analyze why the Xbox hang using 6 CPU's". The facts are in the entry "six processors on `rfsen`, a trial" below. Nothing here was run on the Xbox.
+
+**1. How it died, and what that excludes.**
+- In the few seconds after 18:13:57, SSH timed out and then gave "No route to host": nothing answered ARP any more. The picture stood still, and no panic text was seen.
+- Nothing reached `system.log` after 18:01 except the copy's lines. The last is 18:13:16; the one due about 18:13:44 is missing, which may be the unwritten last 30 s.
+- Device interrupts, Ethernet's included, are taken on processor 0 (the audit). If processor 0 stops taking interrupts, ARP dies within seconds.
+- The copy runs from a timer (`IOTimerEventSource`, every 20 ms between bands). If that timer's queue sits on processor 0, the copy stops too. *Probable, not checked in Tiger's source.*
+- So one stuck processor 0 explains both signs. All six stuck is not required.
+- **Fits:**
+  - processor 0, or all, spinning with interrupts off in a loop without a timeout;
+  - a deadlock between two processors, each with interrupts off;
+  - a panic whose path waited for the other processors before it drew (Tiger's debugger entry signals the others; one with interrupts off never answers). Whether XenonPE's panic screen draws before that wait is `gpu`'s question.
+- **Excluded or unlikely:**
+  - a panic that ran to the end with its screen drawn (no text);
+  - a crash in user space (the kernel would still answer ARP);
+  - a fault in Ethernet alone (the picture would not stop);
+  - Tiger's own spinlock timeout, if it fired: that is a panic, so this only fits if the panic path itself hung.
+
+**2. What was different from `smp6c`'s two-hour pass (2026-11-25), ranked:**
+
+| Item | `smp6c` | This trial |
+| --- | --- | --- |
+| Display | "Display off, no user activity" | XenonPE's copy every 20 ms between bands, WindowServer, the screen saver at the end, Activity Monitor open since 17:39 |
+| Load and Ethernet | a check every 10 minutes | every minute: six loops and a 32 MiB round trip, 25 of them |
+| Sensor poll | none | `rfsen`'s XenonSMC 0.0.5d2, poll on |
+| XenonPlatform | the SMP build | 0.0.5 from `gpu`'s `bdee019`: the banded copy, the GPU heap (126 MiB) and the panic screen |
+| Firmware | `SMP6C.ELF` | `rfsen`'s (it starts from the eject button) |
+| XenonEthernet | not read | 0.0.6d1 |
+| XenonFramebufferTest | not read | 0.0.5d3 |
+
+The versions I did not read are in `SMP6C`'s archive on the stick; a look when the desk allows.
+
+**3. The SMP audit (`docs/smp-driver-audit.md`): which findings concern code that ran.**
+
+| Finding | Status | Relevance |
+| --- | --- | --- |
+| 1, the interrupt barrier | **fixed** on `main` (`sync` before `interruptActive = 0`) | ran; excluded in its known form |
+| 2, the SMC lock | **fixed** (the wait runs unlocked) | the poll ran on this code |
+| 3, empty `quiesceCPU`/`haltCPU` | open | not run: no processor was stopped |
+| 6, no barriers in Ethernet's send path | **open** | ran hard (25 transfers). It would corrupt or stall sending, not stop the picture |
+| 7, `getRTC` late reply | **open** | ran only if the poll asks for the clock (not checked); it would panic |
+| GPU section | **open** | `refreshFramebuffer()` copies the whole screen with interrupts off (about 550 ms) and uses that as its lock, called from the console path and from the panic path. Whether the console path ran tonight is not known. If it did, it is exactly the 12-05 condition |
+
+**4. The screen saver.**
+- The copy converts every pixel on every screen, so its own cost does not depend on what is drawn.
+- With six processors a screen took 580 to 591 ms, against 548 with one, and the longest burst grew from 8.2–8.8 ms to 10.4–13.1 ms. That is memory contention and preemption; interrupts stay on.
+- What the screen saver adds: a process that redraws the whole screen in software all the time, so more load, memory traffic and WindowServer work. It holds no lock of ours.
+- When it started is not in any log. The 1-minute load average was steady at 1.1 to 1.4 from 17:52 to the end, so it was probably running long before 18:14 and not the trigger at that moment.
+
+**5. The ranking of causes** (my judgment; none shown):
+1. **The display path under SMP:** the copy, WindowServer and the screen saver, or `refreshFramebuffer()` with interrupts off if the console path ran.
+   - For: the only display-off run passed 2 hours; both display-on runs failed (12-05 within a minute, tonight at 28.5 minutes).
+   - Against: the timer copy holds no lock and runs with interrupts on.
+2. **A panic that could not draw** (needs a first cause; `gpu`'s answer).
+3. **Ethernet under heavy traffic** (finding 6). For: ten times `smp6c`'s traffic. Against: the hang came during the six loops (18:13:55 to 18:14:09), not during a transfer, and it froze the picture.
+4. **The sensor poll.** For: new since `smp6c`. Against: finding 2's fix is in its code, and it ran all day on one processor without a fault.
+5. **Finding 7** (it would panic) and the firmware (it ran all day on one processor): low.
+
+**6. Separating them, cheapest first:**
+- (a) **Did the console path run?** A count of `refreshFramebuffer()` calls (code) or the console's output, read on any boot without starting processors.
+- (b) **Display on or off:** the same six-processor trial with the GUI logged out or the screen saver off and no user activity, against tonight's. A pass with display quiet ranks 1 up.
+- (c) **Ethernet:** the loops without the transfers.
+- (d) **The poll:** `rfsh1` (`rfsen` without the poll, already on the stick).
+
+**7. What the next trial must record, so that a hang is not silent:**
+- On the Xbox, a 1 s loop that writes and syncs one line per second to the SSD: the time, `hw.availcpu`, and each processor's interrupt and decrementer counts (per_proc +0x800, as `uptime6.sh` read them). The last line shows which processor stopped first and when.
+- From the PC: a ping every 0.2 s and a heartbeat every 2 s.
+- The owner: a photograph even without text, and whether the mouse pointer still moves (if it does, the copy is alive).
+- Serial (FD-2) does not exist yet (PD-4 open); it would carry a panic's text. Worth deciding if the hang repeats.
+
+**8. The smallest next trial** (needs the owner's word; not tonight unless asked). This replaces my 18:48 order: `smp6c`'s "display off" puts the display first.
+- `rfsen` as tonight, six processors, the six loops every minute, **no Ethernet transfers**, the screen saver off and no user activity. 60 minutes, with the 1 s record.
+- Criteria:
+  - 0 hangs;
+  - every processor's counters advance every second;
+  - a copy line every 28 s;
+  - the pointer moves at 30 and 60 minutes.
+- If it passes, tonight's extras (the transfers, the screen saver and use) are the suspects: (c), then (b). If it hangs, the record names the processor and the second, and (d) follows.
+
 ## 2026-12-07: the AltiVec sitting, results (from 14:39; lead's run sheet)
 
 **A0 on `avoff`: PASS for my parts** (`av-read.sh a0 A0` at 14:39:34, looks only; the lead's eject start at 14:37:36, `XAVF.MKE` `c4dfc085…`).
