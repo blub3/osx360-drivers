@@ -1354,10 +1354,43 @@ build's `out/census-chain`. Both builds from clean. Files:
 - `census-sitting.sh run` now also decodes `CensusVRSave` and names a count-0
   load by its label. Before this, G13 would have been announced as "dry
   load".
-- **Not staged.** G14's bundle is not on the Xbox. It needs the claim when it
-  runs: `stage`, `pre`, `run G00`, `run G14`, with `CENSUS_OUT` set to this
-  worktree's `out/census-chain/on` and `CENSUS_RDIR` set to
-  `osx360-altivec/chain14-r`.
+- At 11:47 G14 was not yet on the Xbox; it ran at 11:57 (below).
+
+### G14 on the Xbox, 2026-12-07 11:54 to 11:57 (the lead, 11:35: run it on the running boot; the owner's words of 11:34 in the desk log)
+
+- **Boot and claim:** the boot of 11:12:07, `rfsen`, one by one. One
+  processor; XenosGPU b22 was loaded by `gpu`. This is not a base state; the
+  lead: "it is no base state for anyone". I claimed at 11:54, after `gpu`'s
+  release at 11:54, with quiet=no. No restart, nothing on the stick.
+- **Staging (11:54 to 11:55):** `CENSUS_OUT=out/census-chain/on` (this
+  worktree), `CENSUS_RDIR=osx360-altivec/chain14-r`, `stage`. 15 bundles,
+  root:wheel, MD5 equal to the build, all valid by `kextload -n -t`. The
+  no-load symbol link exits 0 for g00, g12 and g14 (g14 by hand; the
+  script links only g00 and g12).
+- **`pre`** (11:55 to 11:56): P1 to P4 pass (`hw.vectorunit` 0, no
+  AVCensus), HEALTH PASS, PRE PASS.
+- **G00** (kernel line 11:56:58, Xbox clock): the dry load passes C1, C2 and C5. perfTrapHook is 0
+  on this boot ("CensusPrevHook" 0), so the census's hook is alone.
+- **G14** (kernel lines 11:57:25, Xbox clock; loaded, its record read, unloaded): **G4: both VEC
+  states "works".**
+  - With MSR[VEC] off and with it on, in supervisor mode with interrupts
+    off: `mfspr r3,256` read the start value 0, and after each write of
+    `0xA5C3F00F` and `0x5A3C0FF0` it read that pattern back, never the
+    sentinel.
+  - The start value was written back and read again as 0.
+  - All 14 records say "ran", with no trap; the census's catch was never
+    needed.
+  - C1, C2, C4 and C5 pass. The kernel's lines: "vrsave done; VEC off works,
+    VEC on works; start values 0x00000000 and 0x00000000".
+- **After:** HEALTH PASS. `kextstat` matches 11:54 (50 entries, the same
+  indexes, drivers and versions); AVCensus 0. I released at 11:57; the
+  bundles stay in `chain14-r`.
+- **What it settles:** Tiger's supervisor uses of VRSAVE under B work on the
+  Xenon. These are `start.s:379` with VEC on, and the exception entry and
+  exit `mfspr`/`mtspr vrsave` (`lowmem_vectors.s:2052`, `:3465`) with VEC
+  off or on. With B0b for user mode, nothing about VRSAVE is unmeasured.
+  One reservation: this was measured on one processor only.
+- Files: `census/results/g14-xbox-2026-12-07/`.
 
 ## 2026-12-07: AV-1 under B, criteria for `platform` to cite (the lead, 11:35, item 3; written 11:49 to 11:51, before any B run)
 
@@ -1457,11 +1490,15 @@ not measured):
   user value (B0b, 4,000 of 4,000, no trap); B0's zeros came from
   `sigsetjmp`'s system call between write and read (H3). VRSAVE is no
   reason to keep B out.
-- **G14 is built and host-tested** (11:47, "G14, VRSAVE in supervisor
-  mode", G1 to G3 pass; branch `altivec/census-g14`). It runs by hand under
-  my claim, on `avemu` after A6 or on the sitting's last boot after `gpu`'s
-  release, and never before `gpu`'s run on the default's boot. Nothing of
-  it is on the Xbox.
+- **G14 has run** (11:57, on the running `rfsen` boot, by the lead's word of
+  11:35): supervisor `mtspr`/`mfspr 256` work with VEC off and on, with no
+  trap and the patterns read back. VRSAVE has nothing unmeasured left for B.
+  The bundles stay in `~/osx360-altivec/chain14-r` (root:wheel), not loaded.
+- **AV-1 under B:** criteria AB1 to AB5 ("AV-1 under B"), with the
+  capabilities word `0x00060813` to expect. A tool that judges a
+  `vlogefp` line element by element (NaN for NaN, estimates within twice
+  the bound) is not written yet; for at most 96 lines, a check by hand
+  works.
 - **My parts in the A sitting** (run sheet steps 2 and 4), only after the
   owner's go as the lead passes it on, each under my claim:
   `tools/av1-xbox.sh A0d` on `avoff`. On `avemu`: `census-sitting.sh pre`,

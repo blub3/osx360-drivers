@@ -1,0 +1,11 @@
+Index Refs Address    Size       Wired      Name (Version) <Linked Against>
+   16    0 0x18b21000 0x13000    0x12000    fish.goldfish64.osx360.XenonPlatform (0.0.5) <11>
+   21    0 0x19d07000 0x4000     0x3000     fish.goldfish64.osx360.XenonPCI (0.0.5) <19 11>
+   22    0 0x1c6d7000 0x6000     0x5000     fish.goldfish64.osx360.XenonFramebufferTest (0.0.5d3) <20 19 11 5 2>
+   30    0 0x1e8d7000 0x5000     0x4000     fish.goldfish64.osx360.XenonSATA (0.0.5) <29 28 24 19 11>
+   36    0 0x1ead2000 0x7000     0x6000     fish.goldfish64.osx360.XenonEthernet (0.0.6d1) <35 19 11>
+   38    0 0x1eb67000 0x8000     0x7000     fish.goldfish64.osx360.XenonAudio (0.0.5) <37 19 11>
+   40    0 0x1ec11000 0x6000     0x5000     fish.goldfish64.osx360.XenonSMC (0.0.5d2) <19 11>
+   51    0 0x1fe21000 0x3c000    0x3b000    fish.goldfish64.osx360.XenosGPU (0.0.5) <19 11 2>
+total 50
+ls: osx360-altivec/chain14-r: No such file or directory

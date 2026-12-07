@@ -1,0 +1,26 @@
+T1 pass altivec/out/census-chain/on/sitting/G14.ioreg: state "vrsave done", range 0+0 A
+C1 pass: kextload exit 0, seconds: 1, SSH answers
+C2 C3 pass: "CensusState" = "vrsave done", merge problems 0
+C4 pass: group 14, summary line found, 0 words trapped, 0 trap lines found, 0 lost, 0 disagree
+# state: vrsave done
+VEC off step 0 read start       0x7C6042A6 ran      value=0x00000000
+VEC off step 1 write pattern 1  0x7C6043A6 ran      value=0xA5C3F00F
+VEC off step 2 read             0x7C6042A6 ran      value=0xA5C3F00F want=0xA5C3F00F
+VEC off step 3 write pattern 2  0x7C6043A6 ran      value=0x5A3C0FF0
+VEC off step 4 read             0x7C6042A6 ran      value=0x5A3C0FF0 want=0x5A3C0FF0
+VEC off step 5 write start back 0x7C6043A6 ran      value=0x00000000
+VEC off step 6 read             0x7C6042A6 ran      value=0x00000000 want=0x00000000
+VEC on step 0 read start       0x7C6042A6 ran      value=0x00000000
+VEC on step 1 write pattern 1  0x7C6043A6 ran      value=0xA5C3F00F
+VEC on step 2 read             0x7C6042A6 ran      value=0xA5C3F00F want=0xA5C3F00F
+VEC on step 3 write pattern 2  0x7C6043A6 ran      value=0x5A3C0FF0
+VEC on step 4 read             0x7C6042A6 ran      value=0x5A3C0FF0 want=0x5A3C0FF0
+VEC on step 5 write start back 0x7C6043A6 ran      value=0x00000000
+VEC on step 6 read             0x7C6042A6 ran      value=0x00000000 want=0x00000000
+VEC off: works
+VEC on: works
+chain: "CensusPrevHook" = 0
+chain: "CensusChain" = "key on
+C5 pass: kextunload exit 0, AVCensus gone from kextstat
+CC4c: XenonPE's AltiVec hook not installed (XenonAltiVecInstalled )
+G14 pass C1 C2 C5

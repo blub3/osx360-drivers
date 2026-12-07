@@ -1,0 +1,6 @@
+exit 0
+184532 com.apple.kernel.6.0.sym
+97292 fish.goldfish64.osx360.AVCensus.sym
+-rw-r--r--   1 root  wheel  53800 Dec  7 11:46 AVCensus.kext/Contents/MacOS/AVCensus
+213d607ea52fe5555b4c18a7ff87a31e
+0

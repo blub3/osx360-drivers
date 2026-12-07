@@ -1,0 +1,9 @@
+T1 pass altivec/out/census-chain/on/sitting/G00.ioreg: state "ready, nothing run (count 0)", range 0+0 A
+C1 pass: kextload exit 0, seconds: 4, SSH answers
+C2 C3 pass: "CensusState" = "ready, nothing run (count 0)", merge problems 0
+C4 pass: group 0, summary line found, 0 words trapped, 0 trap lines found, 0 lost, 0 disagree
+chain: "CensusPrevHook" = 0
+chain: "CensusChain" = "key on
+C5 pass: kextunload exit 0, AVCensus gone from kextstat
+CC4c: XenonPE's AltiVec hook not installed (XenonAltiVecInstalled )
+G00 pass C1 C2 C5

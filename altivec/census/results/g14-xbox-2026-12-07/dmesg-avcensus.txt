@@ -1,0 +1,4 @@
+AVCensus: group 0: ready, hook at 0x003639cc, nothing run (count 0)
+AVCensus: group 14: start, hook at 0x003639cc, VRSAVE in supervisor mode, VEC off then on
+AVCensus: group 14: vrsave done; VEC off works, VEC on works; start values 0x00000000 and 0x00000000
+AVCensus: group 0: ready, hook at 0x003639cc, nothing run (count 0)
