@@ -355,6 +355,33 @@ Operands come from `save_vrN` if their bit is set in `save_vrvalid` AND the trap
 - **C3:** `EmulatedCold` > 0, which shows the path is used.
 - **C4:** with the key off, as tonight.
 
+**0.0.5d11, the reason counters, the composition and the offsets (19:20 to 19:32; the lead about 19:25).**
+- **The code:** `9084ffc` on `platform/av6-cold`, pushed.
+  - With the key on, a cold word that is still refused is counted under one reason of `xav_cold_pick`, published as `XenonAltiVecColdRefused{NoFeature,NoContext,LiveHere,OtherCPU,NoSave,Level}`. Also published: `XenonAltiVecEmulatedCold` and `XenonAltiVecColdEnabled`.
+  - **The limit, written where the key is described** (`xenon_av_hook.h`, `XenonPE_Patcher.cpp`): the cold path changes a saved area without taking the context's `VMXsync` lock, so the key is for one processor only (CLAUDE.md section 12).
+- **Host test:** XAV TEST PASS, 0 failures, 0 warnings.
+  - H3 is extended: each refusal raises its own reason counter and no other.
+  - Mutants: the bit order 12 failures; the empty value 0, 13; no level check, 1; no write-back, 2; level counted as "no save", 1.
+- **G5:** `~/osx360-build/platform/av6d11/` and `av6d11b/` from `git archive 9084ffc`.
+  - Both builds exit 0 with 0 warnings. XenonPlatform **`c5507545125f49ed1ac2c4f3b0af475a`** both times (169,292 bytes).
+  - `nm -u`: 501 imports, identical to 0.0.5d9's. The hook object has 0 `divd` and 0 float.
+- **Composition** (the lead's names; scratchpad and G5 `~/osx360-build/platform/av6-out/` with `MD5SUMS`; never in the repository, since the archive holds Apple's IOGraphicsFamily):
+  - **`XAVC.MKE`**: `XRSN.MKE` (`92025222…`) with only XenonPlatform replaced, 0.0.5d11, keys `XenonAltiVecEmulate` and `XenonAltiVecColdEmulate` on. 472,512 bytes, MD5 **`facf6b0a0e1fa60f25a03e036db69960`**. `repack_kext.py` reports every other kext byte-identical.
+  - **`AVCOLD.ELF`**: `AVTOLD.ELF` naming `XAVC.MKE` instead of `XAVE.MKE`; one byte differs (offset 272929). 722,228 bytes, MD5 **`0967ee15edd562a4a60971e1ba2b452a`**.
+- **The offsets, read from the kernel's own instructions** (the G5's copy `~/osx360-build/kernel/mach_kernel.tiger`, 4,352,200 bytes, MD5 `def99c6ef0231ea3c2a627dd26201371`; the instruction words stay in the scratchpad):
+
+  | Field | Instruction in `vec_switch` / `vr_load` | Displacement | The hook's value |
+  | --- | --- | ---: | ---: |
+  | `SAVlevel` | `stw r31,SAVlevel(r3)`; `lwz r0,SAVlevel(r14)` | 0x18, 0x18 | 0x18 |
+  | `savevrvalid` | `lwz r10,savevrvalid(r14)` | 0x7C | 0x7C |
+  | `savevrsave` | `lwz r22,savevrsave(r25)`, then `and r10,r10,r22` | 0x1BC | 0x1BC |
+  | `VMXsave` | `lwz r14,VMXsave(r29)` | 0x10 | 0x10 |
+  | `VMXlevel` | `stw r15,VMXlevel(r29)` | 0x14 | 0x14 |
+  | `save_vr0` | `vr_load` (called with r3 = r14): `addi r11,r3,0x80` | 0x80 | 0x80 |
+
+  - The empty value: `_QNaNbarbarian` holds `7fffdead` ×4.
+  - All six named fields match. Whether this copy is the Xbox's `/mach_kernel` is the next look.
+
 ## 2026-12-07: step B on `avtold`: STOP at B1 (19:00; the owner's go 18:52 through the lead)
 
 The boot: 18:57:57 by the owner's eject start, a cache boot (64,663), one processor, XenonPlatform 0.0.5d9 with `XAVE.MKE` and `AVTOLD.ELF`, health PASS 18:59 (the lead). My read `av-read.sh a0 B1` at 19:00:18.
