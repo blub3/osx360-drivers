@@ -1419,6 +1419,17 @@ Measured numbers come from `census/results/chain-host-2026-12-07/av1-g5.txt`
     clash is with the lead (`lead.md`, 11:59).
 - **AB3 Results:** the reference has 33,130 result lines. Every one must be
   equal, except `vlogefp` lines, and of those only:
+  - **What the numbers count** (counted 12:09 in `reference/g5.txt`): it
+    has 33,422 lines that are not comments (`end lines=33422`). Those are
+    33,130 result lines (a line with ` > ` or ` ~ `), 288 input lines
+    (`in vNNN …`), and `format`, `stubs`, `inputs` and `end`.
+  - The 33,130 result lines are what avcompare compares. They are 33,119
+    lines of the 175 forms (avcheck's count, R2, and `platform`'s B3), plus
+    9 `pre` lines (the harness's own checks: `mfspr-vrsave`,
+    `mtspr-vrsave`, `lvx`, `stvx`, `lvx-stvx`, `lvx-stvx-copy`,
+    `mfvscr`, `mfvscr-stvx`, `lvx-mtvscr`), plus the 2 self tests.
+  - **B3 is judged on 33,130.** `tools/av1-xbox.sh B3` runs avcompare by
+    itself afterwards.
   - **86 lines** have an element that is an estimate (positive, finite, not
     0). Each may differ within twice the manual's bound, which avcompare
     counts as "estimate differs".
