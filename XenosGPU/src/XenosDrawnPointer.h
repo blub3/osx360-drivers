@@ -200,6 +200,15 @@ static inline void xdp_draw(XdpSaved *s, volatile uint32_t *surface, uint32_t pi
   s->drawn = 1;
 }
 
+/* Decision 11 (2026-12-07, after b21-ws3): the answer to a stale request from xdp_check_saved's result. One differing pixel
+   refuses (as before), whatever the count; with none differing, fewer than XDP_MIN_COMPARED compared pixels are too few to
+   judge the layout: "later" (asked again at a later update), never a take-over. */
+enum { XDP_MIN_COMPARED = 8, XDP_ADOPT = 0, XDP_LATER_TOO_FEW = 1, XDP_REFUSE_WRONG = 2 };
+static inline int xdp_adopt_answer(uint32_t wrong, uint32_t compared) {
+  if (wrong != 0) return XDP_REFUSE_WRONG;
+  return compared < XDP_MIN_COMPARED ? XDP_LATER_TOO_FEW : XDP_ADOPT;
+}
+
 /* Adopting the framebuffer's own pointer (at the start of a stale period the surface holds IOFramebuffer's software cursor,
    copied from the framebuffer): the pixels IOFramebuffer saved under it (cursorSave, rows of the clipped saveRect's width,
    framebuffer pixels) are compared with the surface where the image left the pixels alone (pixel 0); returns how many of

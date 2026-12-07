@@ -55,6 +55,7 @@ void XenosGPU::pointerRelease(void) {
   }
 }
 
+static const UInt32 kTooFewLines = 3;  // decision 11: "too few" lines per attach (the count is in the watch's end line)
 static const UInt32 kSeedTicks = 20;   // b11: re-presents after an attach (300 ms of 15 ms ticks)
 
 void XenosGPU::pointerWatchStart(void) {
@@ -63,7 +64,7 @@ void XenosGPU::pointerWatchStart(void) {
   _pointerWatching = true;
   _pointerPending = 0;
   _pointerRepresents = 0;
-  _staleNotShown = _staleBusy = _staleLockBusy = _staleMoved = _staleRepresents = _staleBehind = 0;
+  _staleNotShown = _staleBusy = _staleLockBusy = _staleMoved = _staleRepresents = _staleBehind = _staleTooFew = 0;
   const StdFBShmem_t *shmem = sharedCursor(_pointerFramebuffer);
   if (!pointerMemoryPlausible(shmem)) {
     _pointerOff = true;
@@ -83,9 +84,10 @@ void XenosGPU::pointerWatchStart(void) {
 void XenosGPU::pointerWatchStop(void) {
   if (_pointerWatching) {
     IOLog("XenosGPU: pointer watch ended after %lu re-presents; stale asked later: %lu not shown, %lu ring busy, %lu pointer "
-          "lock busy, %lu moved meanwhile; %lu re-presented at the request (b10), %lu found behind (b11)\n",
+          "lock busy, %lu moved meanwhile, %lu too few to compare; %lu re-presented at the request (b10), %lu found behind (b11)\n",
           (unsigned long)_pointerRepresents, (unsigned long)_staleNotShown, (unsigned long)_staleBusy,
-          (unsigned long)_staleLockBusy, (unsigned long)_staleMoved, (unsigned long)_staleRepresents,
+          (unsigned long)_staleLockBusy, (unsigned long)_staleMoved, (unsigned long)_staleTooFew,
+          (unsigned long)_staleRepresents,
           (unsigned long)_staleBehind);
     _pointerWatching = false;
   }
@@ -377,10 +379,17 @@ IOReturn XenosGPU::screenStaleHeld(const void *shmemArg, const void *fields, vol
     }
     wrong = xdp_check_saved(surface, kSurfacePitch, fb.saved, sx, sy, (UInt32)sw, (UInt32)sh, now.image, now.w, now.h,
                             now.x, now.y, &_drawnMap, kDrawnTolerance, &compared);
-    if (wrong != 0 || compared < 8) {
+    const int answer = xdp_adopt_answer(wrong, compared);
+    if (answer == XDP_REFUSE_WRONG) {
       IOLog("XenosGPU: drawn pointer refused: the saved pixels do not fit (%lu of %lu differ)\n", (unsigned long)wrong,
             (unsigned long)compared);
       return kIOReturnUnsupported;
+    }
+    if (answer == XDP_LATER_TOO_FEW) {   // decision 11: nothing in the surface changed yet; the GLD asks again later
+      if (++_staleTooFew <= kTooFewLines)
+        IOLog("XenosGPU: drawn pointer later: only %lu saved pixels to compare, none differ (too few, %lu so far)\n",
+              (unsigned long)compared, (unsigned long)_staleTooFew);
+      return kIOReturnNotReady;
     }
     for (SInt32 y = 0; y < sh; y++)
       for (SInt32 x = 0; x < sw; x++) backup[y * sw + x] = surface[xdp_word(kSurfacePitch, (UInt32)(sx + x), (UInt32)(sy + y))];

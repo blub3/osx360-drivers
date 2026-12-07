@@ -1438,6 +1438,33 @@ static void lazyDirectLater(unsigned rounds) {
   fprintf(stderr, "lazy later: %u rounds, %u later, %u asked early, %u agreed early (%u spared), %u GPU only, %u attaches\n", rounds,
           (unsigned)d.counts.staleLater, (unsigned)d.counts.staleEarly, earlyRounds, earlySpared, (unsigned)d.counts.directGpuOnly,
           (unsigned)surfaceAttaches);
+  /* Decision 11 (2026-12-07, b21-ws3): XenosGPU answers "later" (not "refused") while fewer than 8 of the pointer's saved
+     pixels can be compared. A pointer that stays so for every ask: the GLD asks again at each update, never takes the
+     framebuffer as stale, never counts a refusal, and the desktop stays as in check mode. */
+  xenos_display_end(&d);
+  lazyDirectStart(&d);
+  agreeStale = 1;
+  laterOdds = 100;
+  firstWrong = ~0u;
+  {
+    uint32_t staleSeen = 0;
+    for (round = 0; round < rounds; round++) {
+      if (round % 17 == 8) d.limitPixels = 1;
+      drawsThisRound = 0; earlyYes = 0;
+      randomUpdate(&d, 7000 + round, &why, &shown);
+      d.limitPixels = 100000;
+      if (d.stale || d.staleAgreed == 1) staleSeen++;
+      if (firstWrong == ~0u && desktopHash() != checkHash[round]) firstWrong = round;
+    }
+    laterOdds = 0;
+    expect(firstWrong == ~0u, "too few, always later: the desktop as in check mode after every update", (long)firstWrong, 0);
+    expect(staleSeen == 0 && d.counts.directGpuOnly == 0, "too few, always later: never stale, no update without a CPU picture",
+           (long)staleSeen, (long)d.counts.directGpuOnly);
+    expect(d.counts.staleRefused == 0 && d.counts.staleLater >= rounds / 2, "too few, always later: never refused, asked again",
+           (long)d.counts.staleRefused, (long)d.counts.staleLater);
+    fprintf(stderr, "too few, always later: %u rounds, %u later, %u refused, %u GPU only\n", rounds, (unsigned)d.counts.staleLater,
+            (unsigned)d.counts.staleRefused, (unsigned)d.counts.directGpuOnly);
+  }
   xenos_display_end(&d);
   xenos_display_picture_layers = picturesThen;
 }

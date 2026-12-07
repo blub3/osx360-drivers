@@ -264,6 +264,50 @@ static void adopt(void) {
   expect(memcmp(surface, copy, sizeof surface) == 0, "adopt: put back, the pointer gone", 0, 0);
 }
 
+/* Decision 11 (2026-12-07): a pointer with fewer than 8 comparable saved pixels and none differing is "later", asked again;
+   1,000 asks of such pointers (places and sizes at random, w * h < 8, the image transparent) never adopt and never refuse,
+   and the surface stays as it was (the kernel changes nothing before the answer: modelled by putting back only on ADOPT).
+   One differing pixel refuses at any count; 8 compared and none differing adopts. */
+static void tooFew(void) {
+  static const uint8_t perm[4] = {1, 2, 3, 0};
+  XdpByteMap m = {{0, 0, 0}, 0};
+  uint32_t fb[64], sw[64], i, x, y, compared, wrong, saved[8], adopted = 0, refused = 0, later = 0, comparedMax = 0;
+  for (i = 0; i < 64; i++) { fb[i] = rnd() & 0xffffff; sw[i] = permute(perm, fb[i]); }
+  expect(xdp_learn(fb, sw, 64, &m), "byte map (too few)", 0, 0);
+  for (y = 0; y < H; y++)
+    for (x = 0; x < W; x++) { linear[y * W + x] = rnd() & 0xffffff; surface[xdp_word(PITCH, x, y)] = permute(perm, linear[y * W + x]); }
+  memcpy(copy, surface, sizeof surface);
+  memset(image, 0, 64 * sizeof image[0]);
+  for (i = 0; i < 1000; i++) {
+    const uint32_t w = 1 + rnd() % 7, h = 1 + rnd() % (7 / w), sx = rnd() % (W - w), sy = rnd() % (H - h);
+    int answer;
+    for (y = 0; y < h; y++)
+      for (x = 0; x < w; x++) saved[y * w + x] = linear[(sy + y) * W + sx + x];
+    wrong = xdp_check_saved(surface, PITCH, saved, (int32_t)sx, (int32_t)sy, w, h, image, w, h, (int32_t)sx, (int32_t)sy, &m, 2,
+                            &compared);
+    answer = xdp_adopt_answer(wrong, compared);
+    if (compared > comparedMax) comparedMax = compared;
+    if (answer == XDP_ADOPT) { adopted++; xdp_put_saved(surface, PITCH, saved, (int32_t)sx, (int32_t)sy, w, h, &m); }
+    else if (answer == XDP_REFUSE_WRONG) refused++;
+    else later++;
+  }
+  expect(adopted == 0 && refused == 0 && later == 1000, "too few: 1,000 asks, all later", (long)adopted, (long)refused);
+  expect(comparedMax < 8 && comparedMax > 0, "too few: fewer than 8 compared in every ask", (long)comparedMax, 0);
+  expect(memcmp(surface, copy, sizeof surface) == 0, "too few: the surface unchanged", 0, 0);
+  /* one differing pixel among 3 compared: refused, as before */
+  for (i = 0; i < 3; i++) saved[i] = linear[10 * W + 20 + i];
+  saved[1] = nudge(saved[1], 0, (saved[1] & 0xff) > 128 ? -5 : 5);
+  wrong = xdp_check_saved(surface, PITCH, saved, 20, 10, 3, 1, image, 3, 1, 20, 10, &m, 2, &compared);
+  expect(xdp_adopt_answer(wrong, compared) == XDP_REFUSE_WRONG && wrong == 1 && compared == 3, "too few: one wrong of 3 refuses",
+         (long)wrong, (long)compared);
+  /* 8 compared, none differing: adopted (the limit as before) */
+  for (i = 0; i < 8; i++) saved[i] = linear[10 * W + 20 + i];
+  wrong = xdp_check_saved(surface, PITCH, saved, 20, 10, 8, 1, image, 8, 1, 20, 10, &m, 2, &compared);
+  expect(xdp_adopt_answer(wrong, compared) == XDP_ADOPT && compared == 8, "too few: 8 compared adopts", (long)wrong, (long)compared);
+  expect(xdp_adopt_answer(0, 7) == XDP_LATER_TOO_FEW && xdp_adopt_answer(1, 7) == XDP_REFUSE_WRONG &&
+         xdp_adopt_answer(1, 136) == XDP_REFUSE_WRONG && xdp_adopt_answer(0, 0) == XDP_LATER_TOO_FEW, "too few: the answer table", 0, 0);
+}
+
 int main(void) {
   tileOrder();
   learning();
@@ -271,6 +315,7 @@ int main(void) {
   blend();
   drawRestore();
   adopt();
+  tooFew();
   printf("test-drawn-pointer: %s (%u checks, %u failures)\n", failures ? "FAIL" : "PASS", checks, failures);
   return failures != 0;
 }
