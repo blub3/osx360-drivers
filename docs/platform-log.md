@@ -156,7 +156,17 @@ make -C XenonPlatform OSX_VERSION=tiger DARLING_SHELL= AS=/usr/bin/as \
   - `kextload -n -t -z` "appears to be valid" for `xavf` and `xave`;
   - `kextload -n -z -s` at `0x1e4bd000`: exit 0, 0 undefined for `xavf`, `xave` and `xrsn`;
   - `kextstat` afterwards: the same 7 drivers; nothing loaded.
-- **A0b, how the number is got:**
+- **A0b, both kinds of boot (written 11:57, before any run; the lead 11:55):**
+- **Cache boot: 64,663 ±1.**
+- **One by one: 61,801 ±2.**
+  - The base is `rfsen`'s 61,817 (11:12:07), minus the same 16 pages: the stick's archive is loaded the same way in either kind.
+  - The gap between the kinds was 2,861 under `gdvfix` (64,697 / 61,836) and 2,862 under `rfsen` (64,679 / 61,817). So the one-by-one number follows the archive like the cache number, within 1. That makes ±2: one page for the rounding, one for the gap's spread.
+- **What I conclude:**
+  - Inside either band, A0b passes, and the number says which kind the boot was. `avemu` (A1) is then compared with `avoff` only if it is of the same kind (±1); otherwise with its own band.
+  - Outside both bands, A0b fails and the run sheet's stop holds: no `avemu` start.
+  - A number near a band but outside it, by 3 to 20 pages, is a fail too. It would mean memory that the archive's size does not explain.
+
+**A0b, how the number is got:**
   - `rfsen`'s cache boot reads 64,679 free pages (`vm_page_bootstrap`, start 08:03).
   - `XAVF.MKE` is 64,064 bytes larger than `XRSN.MKE`: 15.6 pages, rounded up to 16, as `rfsen`'s 20,000 bytes gave exactly −5 against `rfsh1`.
   - So **64,663 ±1 on a cache boot**. A one-by-one boot gives about 2,860 fewer (`rfsen` 61,817 at 11:12).
@@ -509,21 +519,18 @@ So with step A's key on, today's census would refuse to start. If the census's d
 
 **B0 (written 11:11): before `avtold` is staged, VRSAVE.** A user program writes, reads back and restores SPR 256 on the Xenon, today's kernel being enough: the value read equals the value written, and there is no `SIGILL`. Without this, B is not staged (entry "AltiVec step A built…", the VRSAVE paragraph).
 
-**B1 to B7, `avtold`** (`firmware`'s ELF with `pfAltivec` and `kHasAltivec` plus `avemu`'s mkext; after A has passed):
-- **B1:** as A1.
-  - Free pages equal to A1's: the firmware change does not change the kernel's size. Recorded, and a difference is a question, not a fail.
-  - No panic in `start.s`'s VR load.
-- **B2:** `hw.optional.altivec` 1, `hw.vectorunit` 1, and the commpage's capabilities word has `kHasAltivec` (0x1), printed by `altivec`'s program.
-- **B3:** AV-1's program in user mode, 175 forms and 33,119 result lines.
-  - Against the G5 reference: exactly the lines of `vsl`, `vsr` and `vlogefp` in sets 1 to 3 differ (`altivec`'s count), and no other line.
-  - 0 `SIGILL`, exit 0.
-- **B4:** `EmulatedUser` ≥ the 22's executions in B3 (`altivec`'s count); `RefusedNotMine` 0; `RefusedCaseB` recorded (it answers item 7).
-- **B5:** cost in user mode, the same loop as A5 in a user program: recorded, fail above 100 µs.
-- **B6:**
-  - `xbox-health.sh` 0 failures; ping 600 of 600, longest ≤ 40 ms;
-  - **0 new crash logs over at least 10 minutes**, in which the owner opens and closes a Finder window, TextEdit and Preview: the commpage's routines change for every process;
-  - no `panic.log`.
-- **B7:** the power-off within 60 s.
+**B1 to B7, `avtold`, final (written 11:57, before any run; the lead 11:55).**
+`AVTOLD.ELF` `c5523993…` (2 bytes from `AVEMU.ELF`: features 0x90→0xD0, capabilities 0x12→0x13) with `XAVE.MKE` `91b8ad4e…`. Runs only after A has passed. B0 is answered (`altivec` 11:31: a user value in VRSAVE is kept 4,000 of 4,000 times, no trap); G14, the supervisor check, must have passed before staging. `R` below means `/tmp/claude-1000/s/751118246243/scratchpad/av5/av-read.sh`.
+- **B1** (`R a0 B1`): SSH within 5 minutes; one processor running; 7 project drivers; no `panic.log`; 1 line `XenonPE: AltiVec emulation hook installed at 0x…`. Free pages equal to A1's ±1 if the boot is of the same kind (the firmware change does not change the kernel's size); otherwise inside the band of its kind (A0b). No panic in `start.s`'s vector start (its six instructions are all "works").
+- **B2** (`R a0 B1`, plus `altivec`'s program's comment line): `hw.vectorunit` 1, `hw.optional.altivec` 1, and the commpage capabilities word has `kHasAltivec` (0x1).
+- **B3** (`altivec` runs AV-1's program in user mode): 175 forms, 33,119 result lines, 0 `SIGILL`, exit 0. Against the G5 reference, only lines of `vsl`, `vsr` and `vlogefp` may differ, by `altivec`'s count (`vsl` 0 and `vsr` 0 expected; `vlogefp` within its bound).
+- **B4** (`R count B4`, read right after B3): `EmulatedUser` ≥ the executions of the 22 in B3 (`altivec`'s number). `RefusedNotMine`, `Mismatch`, `RefusedNoVec` and `RefusedIntsOn` 0. `RefusedCaseB` recorded: it answers the plan's item 7.
+- **B5** (`altivec`'s user cost loop if it has one, else `HookTicks` / `EmulatedUser` from B4): cost per emulated user word, recorded; fail above 100 µs.
+- **B6** (`xbox-health.sh` by the lead, then `R a0 B6`): health 0 failures; ping 600 of 600, longest ≤ 40 ms. **0 new crash logs over at least 10 minutes**, in which the owner opens and closes a Finder window, TextEdit and Preview: every process now copies through `bcopy_970` and `memset_g5`. No `panic.log`; `RefusedIntsOn` 0.
+- **B7:** `sudo shutdown -h now` switches off within 60 s (the owner sees the light go out). The next start of the default `rfsen` has 0 "AltiVec" lines and its band's free pages (`R a0 B7`).
+- **Stops:**
+  - No SSH 5 minutes after the eject: the owner says what the screen shows and switches off. With the stick in the PC, the lead puts `kboot.conf.before-avemu.bak` back, and a cold boot of the default confirms it.
+  - Any of the following: a panic, a crash log of a system process (Finder, Dock, WindowServer, loginwindow, SystemUIServer), `RefusedIntsOn`, `Mismatch` or `RefusedNotMine` above 0, or a `SIGILL` in B3. Then the state is saved first (`R a0 STOP`, `sudo dmesg`), B ends, and the default is put back. No second try without the owner's word.
 
 ## 2026-12-07: `rfsen`, a default candidate: `rfsh1` with `main`'s XenonSMC 0.0.5d2 and the poll on (composed and checked; lead 06:56)
 
