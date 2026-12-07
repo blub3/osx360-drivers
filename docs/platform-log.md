@@ -278,6 +278,63 @@ What ran:
    - the owner photographs the screen even when it shows no text.
 3. **Section 12's rule stays as it is.** Today's result does not lift it: six processors on `rfsen` hang within about half an hour.
 
+## 2026-12-07: six processors on `rfsen`, the diagnostic trial: scripts and criteria (written 20:23, before any run; the lead 20:19)
+
+This is the "smallest next trial" of 18:55 (entry "why six processors hung", point 8). It runs on the fresh `rfsen` boot of 20:16:53 (eject, cache boot, 64,679 free pages, one processor, nothing loaded by hand). **It needs the owner's own words for this trial on this boot.** CLAUDE.md section 12 still forbids more than one processor on `rfsen`; the 17:37 yes covered one trial only.
+
+**Conditions:**
+- `rfsen` as booted, with no Ethernet transfers and no user activity.
+- The screen saver's idle time is 0 and `pmset` has `displaysleep` 0 (read at 20:20).
+- Every minute, one perl loop and then six at once.
+- 120 s on one processor first, then processors 1 to 5, 2 s apart, then **60 minutes with six**.
+
+**The scripts** (`tools/host/smp6r/`; on the Xbox in `~/osx360-platform/smp6r/`):
+- **`smp6r-rec.pl`** (Xbox, root; MD5 `3c624cd2…`):
+  - one line a second, `fsync`ed to the SSD;
+  - each line holds the time, `hw.availcpu`, each processor's external-interrupt and decrementer counts (per_proc + 0x814 and + 0x824, through `PerProcTable` 0x365000), and `ss=1` while `ScreenSaverEngine` runs.
+  - It reads only. Dry run at 20:22:52, one processor: 7 lines in 7 s, processor 0's decrementer advancing about 290 a second.
+- **`smp6r-load.sh`** (Xbox, the normal user; MD5 `526b5b29…`): the loops every 60 s, with a synced line before and after each cycle.
+- **`smp6r-run.sh`** (PC, one background job):
+  - snapshot S0, then a ping every 0.2 s and a 2 s heartbeat over one SSH session, both timestamped;
+  - starts the recorder and the loops, waits 120 s, starts processors 1 to 5 (each must raise `hw.availcpu` by one), then snapshot S6;
+  - watches for 60 minutes, then snapshot S1, fetches the records and runs the checker.
+  - Exit 0: the time ran out. Exit 3: no heartbeat for 30 s. Exit 2: a start step failed, and nothing more is started.
+  - A gap of 10 to 29 s is logged as `MISS`, then `STALL recovered`, and the watch goes on.
+- **`smp6r-check.py`:** T2 to T6 from the records, tried on a made-up record.
+
+**Pass criteria** (60 minutes from the first `av=6` line):
+- **T1, no hang:** no heartbeat gap of 10 s or more; ping: no reply gap over 5 s.
+- **T2, the record:** at least 99 % of the seconds have a line; no gap over 5 s.
+- **T3, every processor alive:** `av=6` in every line. Each of the 6 decrementer counts advances in every line (one exception allowed per processor, for a line taken across a boundary).
+- **T4, the load:** at least 58 cycles finish; the one-loop and six-loop times are recorded.
+- **T5, no damage:**
+  - no `panic.log`;
+  - crash logs unchanged in count and bytes;
+  - WindowServer, loginwindow, Dock, Finder and SystemUIServer keep their PIDs;
+  - SSH works at the end.
+- **T6, the screen copy alive:** `handleFramebufferTimer` lines keep coming (27 to 29 s apart at 20:20 on one processor), with no gap over 60 s.
+- **Recorded, not judged:**
+  - each second the screen saver runs (`ss=1`), although its idle time is 0;
+  - interrupt rates per processor;
+  - the loop times.
+- **Verdict:** PASS if T1 to T6 all hold. A pass makes tonight's 17:37 extras the suspects (the Ethernet transfers, the screen saver, use), in the order of point 6: (c), then (b). A hang moves on to (d), `rfsh1`.
+
+**What a hang's record must show:**
+- **The PC:**
+  - the last heartbeat (both clocks);
+  - the last ping reply, and whether pings still come in the 10 s after the stop (the kernel still taking interrupts).
+- **The SSD**, read after the owner's power-off and eject start:
+  - `rec.txt`'s last line and the lines before it, giving the second, `av`, and which processor's decrementer stopped first;
+  - `ss` at the end;
+  - `load.txt`'s last line, which says whether the loops were running;
+  - the last copy line in `system.log`, if it was written.
+- **The owner:**
+  - a photograph of the screen, even if it is blank;
+  - whether the pointer moves;
+  - then power off, and an eject start back to the base.
+
+**At the start the owner does nothing.** After a pass, the six processors stay up: back to the base state takes a shutdown and an eject start, which need the owner.
+
 ## 2026-12-07: the `avcold` sitting: C1 to C3 PASS (19:48 to 20:11; the owner's "Yes, shut down." of about 19:45, through the lead)
 
 **The boot.** The lead started it at 19:48:07 by eject.

@@ -1,0 +1,83 @@
+#!/bin/bash
+# smp6r-run.sh OUTDIR [BASE_S] [MINUTES]: the PC side of platform's six-processor diagnostic trial
+# on a fresh rfsen boot (docs/platform-log.md, 2026-12-07 "six processors on rfsen: the diagnostic
+# trial"). Run it only with the desk claimed and the owner's own words for this trial.
+#   1. snapshot S0; ping every 0.2 s and a 2 s heartbeat over one SSH session, both timestamped
+#   2. starts smp6r-rec.pl (root, 1 s record, fsynced) and smp6r-load.sh (loops every minute)
+#   3. BASE_S seconds (default 120) on one processor, then processors 1 to 5, 2 s apart
+#   4. MINUTES (default 60) with six; then snapshot S1, fetches the records, runs smp6r-check.py
+# Exit 0: the time ran out (read the check). 3: no heartbeat for 30 s (a hang: ask the owner for a
+# photo, whether the pointer moves, then power off). 2: a start step failed (nothing more started).
+export LC_ALL=C; set -u
+out=${1:?usage: smp6r-run.sh OUTDIR [BASE_S] [MINUTES]}; base=${2:-120}; min=${3:-60}
+here=$(cd "$(dirname "$0")" && pwd); mkdir -p "$out"; L=$out/run.log
+S="-o IgnoreUnknown=UseKeychain -o BatchMode=yes -o ConnectTimeout=5 -o ServerAliveInterval=2 -o ServerAliveCountMax=3"
+R='~/osx360-platform/smp6r'
+say() { echo "$(date '+%F %T') $*" >> "$L"; }
+x() { timeout "${T:-30}" ssh $S xbox "$@"; }
+snap() {
+  T=40 x 'echo "boot $(sysctl -n kern.boottime | sed "s/.*} //") cpus $(sysctl -n hw.ncpu)/$(sysctl -n hw.availcpu) $(uptime | sed "s/.*load/load/")"
+     ls /Library/Logs/panic.log 2>&1
+     echo "crash logs $(ls /Library/Logs/CrashReporter ~/Library/Logs/CrashReporter 2>/dev/null | grep -c crash.log), bytes $(cat /Library/Logs/CrashReporter/*.crash.log ~/Library/Logs/CrashReporter/*.crash.log 2>/dev/null | wc -c | tr -d " ")"
+     echo "pids: $(ps -axco pid,command | egrep " (WindowServer|loginwindow|Dock|Finder|SystemUIServer|ScreenSaverEngine)$" | sed "s/^ *//" | tr " \n" "= ")"' 2>&1 \
+    | while IFS= read -r l; do say "[$1] $l"; done
+}
+ip=$(ssh -G -o IgnoreUnknown=UseKeychain xbox | awk '$1=="hostname"{print $2}')
+HB=$out/hb.log; PG=$out/ping.log; : > "$HB"
+hb() { ssh $S xbox 'while :; do echo "HB $(date +%T) av=$(sysctl -n hw.availcpu)"; sleep 2; done' 2>&1 \
+       | while IFS= read -r l; do echo "$(date +%s) $(date +%T) $l"; done >> "$HB"; }
+stopall() { pkill -P $hp 2>/dev/null; kill $hp $pp 2>/dev/null; sleep 1; }
+summary() {
+  say "SUMMARY heartbeats $(grep -c ' HB ' "$HB"), longest heartbeat gap $(awk '/ HB /{if(p&&$1-p>g)g=$1-p;p=$1}END{print g+0}' "$HB") s;" \
+      "ping: $(grep -c 'bytes from' "$PG") replies, longest reply gap $(awk -F'[][]' '/bytes from/{t=$2+0;if(p&&t-p>g)g=t-p;p=t}END{printf "%.1f",g}' "$PG") s;" \
+      "stalls $(grep -c '^.* STALL' "$L")"
+}
+# watch SECONDS: returns 0 when the time is up, 3 at a hang (no heartbeat for 30 s)
+watch() {
+  local end=$(( $(date +%s) + $1 )) now age t miss=0 lr=0
+  while [ $(date +%s) -lt $end ]; do
+    sleep 2; now=$(date +%s)
+    t=$(tail -1 "$HB" | cut -d' ' -f1); [ -z "$t" ] && t=$t0; age=$((now - t))
+    if [ $age -lt 10 ]; then
+      [ $miss -gt 0 ] && say "STALL recovered after a heartbeat gap of $miss s or more"; miss=0; continue
+    fi
+    if ! kill -0 $hp 2>/dev/null && [ $((now - lr)) -ge 20 ]; then
+      say "heartbeat session ended (age $age s); restarting it"; hb & hp=$!; lr=$now
+    fi
+    miss=$age
+    say "MISS: no heartbeat for $age s; last: $(tail -1 "$HB" | cut -d' ' -f2-); last ping reply: $(grep 'bytes from' "$PG" | tail -1 | cut -c1-80)"
+    if [ $age -ge 30 ]; then
+      say "STOP: no heartbeat for $age s at $(date +%T): a hang. Pings still answered in the last 10 s: $(awk -F'[][]' -v n=$now '/bytes from/{if($2+0>n-10)c++}END{print c+0}' "$PG")"
+      return 3
+    fi
+  done
+  return 0
+}
+t0=$(date +%s)
+say "GO: base ${base} s on one processor, then ${min} min with six; xbox at $ip"
+snap S0
+ping -D -O -i 0.2 "$ip" > "$PG" 2>&1 & pp=$!
+hb & hp=$!
+T=30 x "mkdir -p $R && cd $R && rm -f rec.txt load.txt && logger -t platform-smp6r 'recorder and loops start' && (sudo nohup perl smp6r-rec.pl rec.txt $(( (base + min * 60) / 60 + 8 )) > rec.err 2>&1 &) && (nohup sh smp6r-load.sh load.txt $(( (base + min * 60) / 60 + 5 )) > load.err 2>&1 &) && sleep 3 && tail -1 rec.txt && tail -1 load.txt" 2>&1 \
+  | while IFS= read -r l; do say "[start] $l"; done
+grep -q '\[start\] [0-9][0-9]:.* av=1 ' "$L" || { say "FAIL: the recorder wrote no line; nothing more started"; summary; stopall; exit 2; }
+watch "$base" || { summary; stopall; exit 3; }
+for n in 1 2 3 4 5; do
+  say "BEFORE start $n"
+  T=90 x "logger -t platform-smp6r 'before start of processor $n'; sync; sudo ./xenon-cpu-start $n 2>&1 | grep -i IOCPUState; echo avail=\$(sysctl -n hw.availcpu)" 2>&1 \
+    | while IFS= read -r l; do say "[start $n] $l"; done
+  grep -q "\[start $n\] avail=$((n + 1))\$" "$L" || { say "FAIL: processor $n did not come up; no further processor started"; summary; stopall; exit 2; }
+  sleep 2
+done
+say "SIX running at $(date +%T)"
+snap S6
+watch $(( min * 60 )) || { summary; stopall; exit 3; }
+say "TIME UP: ${min} min with six"
+snap S1
+T=60 x "cd $R && cat rec.txt" > "$out/rec.txt" 2>/dev/null
+T=60 x "cd $R && cat load.txt" > "$out/load.txt" 2>/dev/null
+T=60 x "grep 'handleFramebufferTimer' /var/log/system.log | tail -400 | cut -c1-15" > "$out/copy-lines.txt" 2>/dev/null
+summary; stopall
+python3 -I "$here/smp6r-check.py" "$out" >> "$L" 2>&1
+say "END (the recorder and the loops end by themselves; the six processors stay up: base state needs a shutdown and an eject start)"
+exit 0
