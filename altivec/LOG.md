@@ -1359,6 +1359,81 @@ build's `out/census-chain`. Both builds from clean. Files:
   worktree's `out/census-chain/on` and `CENSUS_RDIR` set to
   `osx360-altivec/chain14-r`.
 
+## 2026-12-07: AV-1 under B, criteria for `platform` to cite (the lead, 11:35, item 3; written 11:49 to 11:51, before any B run)
+
+The run under B: AV-1's program (`avtest` `1c5f72a2`, `e2ba763`'s
+`src/avtest.c`), once, as the normal user, on the `avtold` boot. Its output
+is compared with `tools/avcompare.py --table reference/g5.txt RUN`.
+Measured numbers come from `census/results/chain-host-2026-12-07/av1-g5.txt`
+(CC6) and from the reference itself.
+
+- **AB1 It runs to the end:** exit 0, no signal. avcompare finds the file
+  complete: no "missing" and no "header" difference. Under `avoff` and
+  `avemu` the same program ends in SIGILL (A0d, A6), because Tiger is not
+  told about AltiVec.
+- **AB2 The self tests as in the reference:** `selftest illegal > TRAP ILL
+  at=insn`, and `selftest badaddr > TRAP MEM at=insn`.
+  - The illegal word is `0x00000000` (`src/harness.s:142-144`), primary
+    opcode 0, which is none of the 22. XenonPE's hook must refuse it, so
+    that the program's own handler catches the SIGILL.
+  - One refusal by the hook is therefore expected from this line. The
+    counter's name is `platform`'s.
+- **AB3 Results:** the reference has 33,130 result lines. Every one must be
+  equal, except `vlogefp` lines, and of those only:
+  - **86 lines** have an element that is an estimate (positive, finite, not
+    0). Each may differ within twice the manual's bound, which avcompare
+    counts as "estimate differs".
+  - **10 lines** have, as their only fixed results, QNaN (manual p. 6-69,
+    whose table gives no bits). They may differ only in elements that are
+    NaN in both files. avcompare calls such a line "wrong result": it is
+    allowed and is counted apart, by element.
+  - **`vsl` and `vsr`: 0 of 97 lines each may differ.** Each of AV-1's vB
+    inputs has one shift count in every byte, so the undefined case never
+    arises. A difference there fails the run.
+  - Otherwise there must be no "wrong result" and no "traps" (beyond the two
+    self tests): at most 96 `vlogefp` lines may differ from the reference.
+- **AB4 The 22 in user mode:** their 3,586 lines (163 per form, in the
+  reference) must all be equal; the emulator has 0 mismatches in E5.
+  - Each line is one run of its stub (`run_stub`, `src/avtest.c:511-520`),
+    so XenonPE's user-emulation counter must rise by at least 3,586 during
+    the run. The counter's name is `platform`'s.
+- **AB5 The capabilities word:** `# commpage capabilities=0x00060813
+  kHasAltivec=1`. Pass if the word with the CPU count and kUP masked out
+  (`& ~0x00FF8000`) is `0x00000813`.
+  - The measured word today, under `rfsen`, is `0x00060812`: k64Bit,
+    kCache128, kFastThreadLocalStorage, and 6 CPUs.
+  - Under B it gains kHasAltivec `0x1`, and only that:
+    - the firmware's `avtold` entry (`openbios` `f73ee37`, `xnu.c:255-263`)
+      gives the default `kHasAltivec | k64Bit | kCache128` = `0x13` and no
+      init routine;
+    - `start.s:186-189` stores that default in `_cpu_capabilities`;
+    - `commpage.c`, `commpage_init_cpu_capabilities`, keeps kHasAltivec
+      because pfAltivec is in the features. It adds kUP only for one CPU,
+      the CPU count shifted by 16, and kFastThreadLocalStorage for 64-bit.
+      It adds nothing else.
+  - **Unlike the G5's `0x38020f13`, the word has no** kDataStreamsAvailable
+    `0x100`, kDcbtStreamsRecommended `0x200`, kDcbtStreamsAvailable `0x400`,
+    kHasGraphicsOps `0x08000000`, kHasStfiwx `0x10000000` or kHasFsqrt
+    `0x20000000`. Its count is 6, not 2. (Bit values: `cpu_capabilities.h:42-62`.)
+- **Recorded, not judged:** the line `# machine … altivec=N`, which is
+  `hw.optional.altivec`. I have not read what Tiger sets there under B;
+  today the name does not exist on this machine (P2).
+
+**What kHasAltivec changes for every process** (read in xnu-792.24.17,
+not measured):
+- The commpage takes `bcopy_970` (needs `k64Bit+kHasAltivec`,
+  `bcopy_970.s:620`) and `memset_g5` (needs `kCache128+k64Bit+kHasAltivec`,
+  `memset_g5.s:162`). These replace `bcopy_64` and `memset_64`, which
+  exclude kHasAltivec (`bcopy_64.s:301`, `memset_64.s:90`). `bzero_128`
+  stays.
+- Those routines use VRSAVE in user mode (B0b: kept), and lvx, lvxl, stvx,
+  stvxl, lvsl, vperm and vor ("works" in the census).
+- At start, with pfAltivec, `start.s:366-419` runs in real mode before any
+  hook exists:
+  - `mtspr vrsave` with MSR[VEC] on (`:379`), which is G14's VEC-on case;
+  - vspltish, vspltisw, vxor, lvx, mtvscr and vor, all "works" in the census.
+  - None of the 22.
+
 ## Next step
 
 - **The census has run** (2026-12-07 09:17 to 09:24, "The census on the
