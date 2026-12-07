@@ -226,6 +226,47 @@ What ran:
 - Cycle 26's single loop ended 18:13:55 (2.69 s). During its six loops SSH timed out at 18:14:09, then "No route to host". 3 heartbeats were missed by 18:14:31 (STOP line).
 - **S2 fails.** 214 heartbeats were answered before the stop. S5 to S7 were not reached.
 - Panic or hang: the owner's view of the screen (asked through the lead at 18:15).
+- **The owner, 18:46** (desk note owner 18:46): "The screensaver was hanging and nothing else was seen." So no panic text was seen, the screen saver's picture stood still, and there is no photograph. The owner switched off and started again; SSH answered at 18:47:35.
+
+**What the new boot kept** (my looks 18:47 to 18:48; boot of 18:46:42, cache boot 64,679, one processor):
+- no `panic.log`, and "No panic record from before this boot" (a power-off clears it);
+- no new crash log: the newest is still `avtest.crash.log` of 15:14;
+- no `system.log` line from 18:01:00 to the hang except the screen copy's own. Nothing about a panic, a timeout or the screen saver.
+- **The screen copy with six processors:** 580 to 591 ms per screen, the longest burst 10.4 to 13.1 ms, interrupts on. With one processor it was 548 ms and 8.2 to 8.8 ms.
+  - Its last line is 18:13:16; lines came every 28 s (18:12:20, 18:12:48, 18:13:16), so the line due about 18:13:44 is missing, while SSH still answered at 18:13:51 by the Xbox's clock.
+  - That the copy stopped first is **not shown**: up to 30 s of log can be lost in a hang before the disk is written.
+
+**Verdict:**
+
+| Criterion | Result |
+| --- | --- |
+| S1 | PASS |
+| S2 | **FAIL**: a silent hang after 28.5 minutes with six, no panic text |
+| S3 | PASS (26 loads) |
+| S4 | held at 18:01; after the hang nothing new was written |
+| S5 | not reached |
+| S6 | the clock: no answer came to me; at the end the picture stood still |
+| S7 | not reached |
+
+**The trial: FAIL.**
+
+**What it does to the hypothesis of 12-05:**
+- Under `gpudev` the panics came 20 to 55 s after the starts, twice, with the whole-screen copy holding processor 0 with interrupts off. Today, with the copy in bands and interrupts on, six processors ran 28.5 minutes, 26 loads and 25 transfers, before anything went wrong. That is 30 times the old window. **The quick panic is gone, which supports the hypothesis** (not proven: firmware and XenonSMC also differ).
+- **A different failure came instead: a hang without a panic text.** Its cause is not known. Candidates, none shown:
+  1. the SMC sensor poll, which `rfsen` has and `rfsh1` and `smp6c` do not;
+  2. the screen saver's drawing together with the banded copy (it was running at the end, start time unknown);
+  3. a race in the SMP, Ethernet or copy code that 2 hours on `smp6c` (no screen copy in bands, no poll) did not hit;
+  4. a panic whose screen was not drawn.
+
+**Proposal (each run needs the owner's word through the lead; nothing tonight):**
+1. **The same trial on `rfsh1`.** It is `rfsen` without the sensor poll and is already on the stick, so the default is not touched; only how it is started is the lead's question. Six processors, the same minute cycle, 60 minutes, the screen saver off in System Preferences.
+   - Pass: 0 hangs. Then the poll is the suspect, and `rfsen` follows with the screen saver off to tell candidates 1 and 2 apart.
+   - A hang on `rfsh1` points at 2 to 4.
+2. **Before any repeat:**
+   - a heartbeat that also records the screen-copy count, so that it shows whether the copy stops before the network;
+   - a 1 s `sync` loop on the Xbox during the run, so the log keeps the last seconds;
+   - the owner photographs the screen even when it shows no text.
+3. **Section 12's rule stays as it is.** Today's result does not lift it: six processors on `rfsen` hang within about half an hour.
 
 ## 2026-12-07: the AltiVec sitting, results (from 14:39; lead's run sheet)
 
