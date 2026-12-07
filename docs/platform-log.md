@@ -268,6 +268,75 @@ What ran:
    - the owner photographs the screen even when it shows no text.
 3. **Section 12's rule stays as it is.** Today's result does not lift it: six processors on `rfsen` hang within about half an hour.
 
+## 2026-12-07: the cold gap: the plan, the source and the criteria (written 19:20, before any code; the lead 19:09)
+
+**The change.**
+- When a user thread traps on one of the 22 with VEC off (refused as `NoVec` today, so it gets `SIGILL`), the hook emulates the word on the thread's **saved** vector context instead of the unit.
+- Behind the new key `XenonAltiVecColdEmulate`, off by default; with it off, 0.0.5d9's behaviour is kept bit for bit.
+- Version 0.0.5d10, branch `platform/av6-cold` from `platform/av5-emulate` (`a60c6e1`).
+
+**What Tiger's source says** (xnu-792.25.20). The files were saved from `https://raw.githubusercontent.com/apple-oss-distributions/xnu/xnu-792.25.20/osfmk/ppc/{cswtch.s,lowmem_vectors.s}` into a folder of their own and read with Python `-I`; `savearea.h` and `thread.h` were read through the web-fetch helper. The facts:
+
+| What | Where | Status |
+| --- | --- | --- |
+| `struct facility_context`: `VMXsave` +0x10, `VMXlevel` +0x14, `VMXcpu` +0x18, `VMXsync` +0x1C | `thread.h` field order, 32-bit pointers | derived; `VMXcpu` +0x18 already works in 0.0.5d9's owner check |
+| `savearea_comm`: `SAVprev` low word +0x04, `save_level` +0x18 | `savearea.h` | +0x04 from `SAVprev+4` in `cswtch.s`; +0x18 derived from three `addr64_t` before it |
+| `savearea_vec`: `save_vrvalid` +0x7C, `save_vr0` +0x80, 16 bytes each | `savearea.h` comment "offset 0x0080"; `save_060[7]` "Fill 32 bytes" before `save_vrvalid` | +0x80 by comment, +0x7C derived |
+| `savearea`: `save_vrsave` +0x1BC, `save_vscr` +0x1C0 | `savearea.h` | +0x1C0 by comment; +0x1BC derived (`save_ctr` 0x1A0, `save_dar`, `save_cr`, `save_dsisr`, `save_exception` before it) |
+| Which registers `vec_switch` loads | `cswtch.s:1570-1572`: `savevrvalid` AND the trap savearea's `savevrsave` | verified |
+| What it loads for the others | v31 = `0x7FFFDEAD` in all four words (`cswtch.s:1549, 2171`). The preamble's "splatted with 0s" is not what the code does | verified |
+| Bit order of `vrvalid` | `vr_load` uses `cntlzw`, so the top bit is v0 (`cswtch.s:2204`) | verified by the code |
+| When the context is used | only if the top `VMXsave` savearea's `SAVlevel` equals the current level; otherwise all registers are initialised (`cswtch.s:1554-1559`). The current level is the thread's PCB at the time (`cswtch.s:749` for FP), i.e. the trap savearea's `SAVprev` | read |
+| VSCR | not part of the vector context. Every exception saves the unit's VSCR into its savearea (`lowmem_vectors.s:2053-2055`) and every exit restores it (`:3273-3275`). So the running thread's VSCR is in the trap savearea, cold or live | verified |
+
+**The cold path** (all must hold, else `NoVec` as today):
+- the key is on;
+- user mode; illegal; `misc3` 1; not a virtual machine;
+- the word is one of the 22;
+- `pfAltivec` (VSCR in the savearea);
+- `curctx` ≠ 0, ≠ this processor's `VMX_owner`, and its `VMXcpu` = this processor (so it is not live elsewhere);
+- the top of `VMXsave` ≠ 0 and its level = the trap savearea's `SAVprev`.
+
+Operands come from `save_vrN` if their bit is set in `save_vrvalid` AND the trap's VRSAVE, else `0x7FFFDEAD` ×4, as `vec_switch` would load them. The result goes to `save_vr[vD]` with vD's bit set in `save_vrvalid`; VSCR goes to the trap savearea; SRR0 + 4. The unit is not touched.
+
+**Not verified, to check on the running kernel before a sitting** (a look with a kernel memory read, as `uptime6.sh` does):
+- `save_level` +0x18 and `save_vrvalid` +0x7C on a live `VMXsave` area;
+- that the top area's level equals `SAVprev` for a user trap.
+
+**The alternative (the lead's point 4): let Tiger's vector-unavailable path load the context, then retry. Discarded.**
+- `vec_switch` is the 0xF20 handler. It is entered from the vector with the exception registers set up and leaves through `exception_exit` itself, so it cannot be called from `trap()`.
+- The only way to reach it is a native vector instruction executed by the thread with VEC off. On Xenon, the 22 trap as illegal even with VEC off (G13), so the retry would need a stub that the thread runs first: a `vor` in a page mapped into every process (the commpage), then a trap back to the original address. That needs:
+  - a change to Tiger's commpage (the `pmapfast` commpage change of 2026-11 failed for a reason never found);
+  - a per-thread slot for the return address that survives signals and thread exit;
+  - a second trap form to recognise;
+  - program counters inside the commpage seen by debuggers and crash reports.
+- It costs three traps per cold word and more code than the saved-context path. The saved-context path needs the four offsets above, the `vrvalid` rule and the empty value, all now read from the source.
+
+**Criteria, host test** (`test/xav_test.c`, written before the code):
+- **H1:** for each of the 22 forms × the 4 input sets (88 cases), the cold path gives the same `vD` and VSCR as the live path given the same inputs. 0 unit touches; SRR0 + 4; vD's `vrvalid` bit set; `EmulatedCold` +1 and `EmulatedUser` +1 each; `RefusedNoVec` 0.
+- **H2:** an operand whose bit is clear in `vrvalid`, or clear in VRSAVE, reads as `0x7FFFDEAD` ×4 (checked with a form whose result shows its inputs).
+- **H3:** `NoVec` as before, with the saved area and the unit untouched, when:
+  - the key is off;
+  - kernel mode;
+  - `curctx` 0, or `curctx` = `VMX_owner`;
+  - `VMXcpu` ≠ this processor;
+  - no `VMXsave`, or the wrong level;
+  - no `pfAltivec`;
+  - a word not among the 22.
+- **H4:** every 0.0.5d9 test passes unchanged; the interrupts-on refusal still comes first.
+- **H5:** mutants each fail: the bit order reversed; the empty value 0; the level check removed; the `vrvalid` write-back removed.
+- **Build:**
+  - two clean G5 builds give one MD5;
+  - `nm -u` is identical to 0.0.5d9's (no new kernel import);
+  - 0 `divd`, 0 float in the hook object;
+  - with the key off, the archive differs from `XAVE.MKE` only in XenonPlatform.
+
+**Criteria for a later sitting** (`avtold`, key on; the owner's word):
+- **C1:** `altivec`'s cold runs CB1 and CB2 give `RefusedNoVec` +0 and results equal to the G5's.
+- **C2:** 30 minutes of the owner's normal use (Finder, TextEdit, Preview), the screen saver off: 0 new crash reports; `RefusedNoVec` +0 over the 30 minutes; `Mismatch`, `RefusedIntsOn` 0.
+- **C3:** `EmulatedCold` > 0, which shows the path is used.
+- **C4:** with the key off, as tonight.
+
 ## 2026-12-07: step B on `avtold`: STOP at B1 (19:00; the owner's go 18:52 through the lead)
 
 The boot: 18:57:57 by the owner's eject start, a cache boot (64,663), one processor, XenonPlatform 0.0.5d9 with `XAVE.MKE` and `AVTOLD.ELF`, health PASS 18:59 (the lead). My read `av-read.sh a0 B1` at 19:00:18.
