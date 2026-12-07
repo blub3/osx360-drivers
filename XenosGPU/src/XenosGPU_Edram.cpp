@@ -167,7 +167,8 @@ void xeEdramDelay(UInt32 us) {
 // The training's own lines, kept for a second print (b18's try, 2026-12-06 23:46: the Xbox's kernel message buffer
 // holds 4 KiB, and the lines logged during the training and the start were overwritten before syslogd read them).
 // relogEdram prints them again once the log has drained: at frame 50, or 1 s after a failed training.
-enum { kEdramKeptLines = 6, kEdramKeptLength = 224 };
+// b20 (decision 8, 2026-12-07): the gate's line (0x3c40, 0x3c44, 0x3c48 and which way it went) is kept as well.
+enum { kEdramKeptLines = 8, kEdramKeptLength = 224 };
 static char gEdramKept[kEdramKeptLines][kEdramKeptLength];
 static UInt32 gEdramKeptCount;
 
@@ -241,13 +242,39 @@ void XenosGPU::relogEdram(const char *when) {
 // Once per load: startGPU tries the start up to three times, and edram.c keeps its buffer pointer in a static
 // (edram.c:1229-1231), which would point into the released map on a second run. A later attempt gets the first
 // run's result.
-static int gEdramRun;   // 0 not run on this load, 1 trained, 2 failed
+static int gEdramRun;   // 0 not run on this load, 1 trained, 2 failed, 3 not trained by the gate
+
+// The gate (decision 8, D-a, 2026-12-07): train only in the eject route's state, 0x3c40, 0x3c44 and 0x3c48 all 0.
+// The Aurora route hands over 0x1A / 0x1041 / 0xA5A5A5A5 (the firmware record D1-against-DA1); training there is
+// untried. Asked before the stream pass, so a closed gate also skips libxenon's Xe_pGInit stream: the start is then
+// b11's (proven on Aurora starts) plus these three reads. Every start logs the values and the way it went, kept for
+// frame 50.
+bool XenosGPU::edramGateOpen(void) {
+  if (gEdramRun == 3) {
+    return false;
+  }
+  if (gEdramRun != 0) {
+    return true;   // trained or failed on an earlier attempt of this load: libxenonEdramInit says which
+  }
+  gEdramKeptCount = 0;
+  const UInt32 g40 = readReg(0x3c40), g44 = readReg(0x3c44), g48 = readReg(0x3c48);
+  const bool train = g40 == 0 && g44 == 0 && g48 == 0;
+  snprintf(gEdramKept[gEdramKeptCount++], kEdramKeptLength, "edram: gate 3c40=%08lx 3c44=%08lx 3c48=%08lx: %s",
+           (unsigned long)g40, (unsigned long)g44, (unsigned long)g48,
+           train ? "all 0 (the eject route's state), training" : "not all 0, not trained, no stream pass");
+  IOLog("XenosGPU: %s\n", gEdramKept[0]);
+  if (!train) {
+    gEdramRun = 3;
+  }
+  return train;
+}
 
 bool XenosGPU::libxenonEdramInit(void) {
   typedef XenosEdramPort P;
   if (gEdramRun != 0) {
-    IOLog("XenosGPU: edram: %s on this load already, not run again\n", gEdramRun == 1 ? "trained" : "failed");
-    return gEdramRun == 1;
+    IOLog("XenosGPU: edram: %s on this load already, not run again\n",
+          gEdramRun == 1 ? "trained" : gEdramRun == 3 ? "not trained by the gate" : "failed");
+    return gEdramRun != 2;
   }
   gEdramRun = 2;
   if (!_useHeap) {
@@ -267,7 +294,6 @@ bool XenosGPU::libxenonEdramInit(void) {
   P::spinCount = P::reads = P::writes = P::words = P::syncs = P::batch = P::token = 0;
   P::last3c5c = P::last3cb4 = 0xFFFFFFFF;
   P::map = NULL;
-  gEdramKeptCount = 0;
   dumpEdramRegisters("before the training");
   edram_init(NULL);
   if (P::map != NULL) {

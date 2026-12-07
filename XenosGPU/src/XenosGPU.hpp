@@ -325,12 +325,15 @@ private:
   void haltCommandProcessor(void);
   bool quiesce(void);
   void dumpRegisters(const char *when);
+  void keepNextDump(void);                  // the next dump is kept for relogLoadDump (b20)
+  void relogLoadDump(void);                 // the dump at load again, at frame 30 (b20)
   void libxenonCPRegisters(void);
   void libxenonMasterInit(void);
   bool libxenonGInit(void);
   void libxenonInit1(void);
   void dumpPartRegisters(const char *when);
   bool libxenonEdramInit(void);             // XenosGPU_Edram.cpp
+  bool edramGateOpen(void);                 // b20: train only in the eject route state (XenosGPU_Edram.cpp)
   void dumpEdramRegisters(const char *when);
   void relogEdram(const char *when);        // the training's kept lines again (XenosGPU_Edram.cpp)
   friend struct XenosEdramPort;

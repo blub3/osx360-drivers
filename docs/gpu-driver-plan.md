@@ -132,6 +132,26 @@ The tasks of `docs/GPU-DRIVER-ROADMAP.md`. Update a row exactly as the rows abov
 
 Newest first.
 
+- 2026-12-07 07:05, Claude. **b20 (XenosGPU `db18457a9e579a81a5f0f0ec645b5a69`): the gated training (decision 8 of `coordination/decisions.md`: D-a, D-b, D-c) and the dump at load kept. Built from clean, host-tested; not staged. Two tries, each on the owner's start; criteria below, written before.**
+  - **The gate:** with `XenosGPUEdramInit`, the start reads 0x3c40, 0x3c44, 0x3c48 before the stream pass. All 0 (the eject route's state): the stream pass and the training run as in b19. Otherwise neither runs: no `Xe_pGInit` stream, no training, so the start is b11's (as on every Aurora start so far) plus three reads. [My choice beyond the decision's words: running libxenon's stream on an Aurora start is untried, and the training is what needs it.] The line "edram: gate 3c40=… 3c44=… 3c48=…: all 0 (the eject route's state), training" or "…: not all 0, not trained, no stream pass" is logged at the start and again at frame 50 with the training's lines. The key stays off in the repository's plist.
+  - **The dump at load** is kept and printed again at frame 30 as "regs at load [again at frame 30] …", so `b01-run.sh dumps` works again.
+  - **Build (G5, clean):** 320,072 bytes, no warning; 420 kernel imports identical to b19's (`_ev_try_lock`/`_ev_unlock` as before), 0 `___` helpers, 0 floating-point instructions; new symbols b19's plus six: `edramGateOpen`, `keepNextDump`, `relogLoadDump`, `gLoadDump`, `gLoadDumpKept`, `gKeepDump`. `XenosEdram.o` byte-identical to b18's and b19's (`18a6fddb…`); `test-libxenon-edram.py` PASS, 0 failures. Info.plist identical to b19's. Kept in `osx360-build/gpu-b20` (b19's `gpu-b19` untouched).
+  - **Run script:** `tools/host/b20-run.sh stage`, then `run aurora` or `run eject` (results in `gpu-work/b20/<route>`).
+  - **Try (ii), a start through Aurora into the default `rfsh1`, base state; b20 loaded once with the key (`run aurora`, about 10 minutes):**
+    1. "[again at frame 50] edram: gate 3c40=… 3c44=… 3c48=…: not all 0, not trained, no stream pass" (expected 0000001a / 00001041 / a5a5a5a5; another non-zero state is recorded and passes this criterion), and no "edram: trained" or "edram regs" line.
+    2. Markers and "command processor PASS"; `dumps` finds "regs at load" and "regs after 100 presents".
+    3. b11's sheet: short, seed (0 pixels differ), paced (0 timeouts, 0 late), vblank (no "did not flip"), sweep (0 failed), drawn (0 failed, 0 late), HEALTH PASS after the load and after each step.
+    4. More than 1,000 frames at the end, no stall or hang line, no panic.log.
+    The owner sees the desktop as always; for about 4 minutes the pointer moves by itself (sweep, drawn): nobody at the mouse.
+  - **Try (i), an eject start of `rfsh1`, base state; b20 loaded once with the key (`run eject`, about 2.5 minutes):**
+    1. "[again at frame 50] edram: gate 3c40=00000000 3c44=00000000 3c48=00000000: all 0 (the eject route's state), training".
+    2. "[again at frame 50] edram: trained" (the counts recorded; b19: 6,582 reads, 1,790 writes, 1,245 ring words, 5 syncs) and "[again at frame 50] edram regs after the training" with 3c44=00001041; markers and "command processor PASS"; `dumps` PASS.
+    3. More than 1,000 frames at the end, no stall or hang line.
+    4. HEALTH PASS after the load and at the end.
+    5. "CPU framebuffer refresh stopped", and the owner sees the strip at the Dock's place run through twice (about 18 s each) and the desktop current.
+    Recorded, not judged: both `dock-burst` results (private passed three times; plain fails its timing rule by design).
+  - If criterion 1 or the start fails: no second load on that boot, the logs recorded.
+
 - 2026-12-07 06:45, Claude. **On b19's eject boot (06:29:36), the lead's request of 06:36: my GPU tests that so far ran only after an Aurora start, by program, no owner needed. Criteria written before the run.** b19 stays loaded (no reload), one processor, desk claimed per step group.
   - **The sheet** (`BUILD=b19 b01-run.sh short seed paced vblank sweep drawn`, criteria of the b01 to b07 entries, as b11's sheet passed them on 2026-12-05 on an Aurora start): short: shown, no refusal, detached, status 0; seed: seed and upload 0 pixels differ; paced: every frame after its wait, none late, no timeout; vblank: PASS, no "did not flip" line; sweep: `pointer-sweep: PASS` (every check 0 pixels); drawn: PASS, "pointer drawn by XenosGPU", ended with 0 late; HEALTH PASS after each. Left out: `dumps` (the "at load" dump was lost to the 4 KiB buffer at this start), `cursor` (needs the owner's eyes), `keep`/`kill`/`long` (not in b11's sheet), `hold` (moves the pointer while someone may be at the mouse).
   - **The catalog** (step 2.2): `xenos-test run all` 22 of 22 PASS; `xenos-test reject` every batch refused with its reason, as at step 1.4 (17 of 17); then GPU running, heap 0 allocations, HEALTH PASS.

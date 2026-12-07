@@ -851,16 +851,49 @@ static const UInt16 kDumpRegisters[] = {
   0x3C40, 0x3C44, 0x3C48, 0x3C4C, 0x6110, 0x8018
 };
 
+// b20: the dump "at load" is kept and printed again at frame 30 (relogLoadDump): at the start it is lost to the
+// Xbox's 4 KiB kernel message buffer (b19, 2026-12-07 06:31), and b01-run.sh's "dumps" step needs it.
+static UInt32 gLoadDump[sizeof(kDumpRegisters) / sizeof(kDumpRegisters[0])];
+static bool gKeepDump, gLoadDumpKept;
+
+void XenosGPU::keepNextDump(void) {
+  gKeepDump = true;
+}
+
 void XenosGPU::dumpRegisters(const char *when) {
   const UInt32 count = sizeof(kDumpRegisters) / sizeof(kDumpRegisters[0]);
   for (UInt32 i = 0; i < count; i += 8) {
     char line[256];
     UInt32 used = 0;
     for (UInt32 j = i; j < count && j < i + 8 && used < sizeof(line) - 24; j++) {
+      const UInt32 value = readReg(kDumpRegisters[j]);
+      if (gKeepDump) {
+        gLoadDump[j] = value;
+      }
       used += snprintf(line + used, sizeof(line) - used, " %04x=%08lx", (unsigned)kDumpRegisters[j],
-                       (unsigned long)readReg(kDumpRegisters[j]));
+                       (unsigned long)value);
     }
     IOLog("XenosGPU: regs %s%s\n", when, line);
+  }
+  if (gKeepDump) {
+    gKeepDump = false;
+    gLoadDumpKept = true;
+  }
+}
+
+void XenosGPU::relogLoadDump(void) {
+  if (!gLoadDumpKept) {
+    return;
+  }
+  const UInt32 count = sizeof(kDumpRegisters) / sizeof(kDumpRegisters[0]);
+  for (UInt32 i = 0; i < count; i += 8) {
+    char line[256];
+    UInt32 used = 0;
+    for (UInt32 j = i; j < count && j < i + 8 && used < sizeof(line) - 24; j++) {
+      used += snprintf(line + used, sizeof(line) - used, " %04x=%08lx", (unsigned)kDumpRegisters[j],
+                       (unsigned long)gLoadDump[j]);
+    }
+    IOLog("XenosGPU: regs at load [again at frame 30]%s\n", line);
   }
 }
 
@@ -906,7 +939,8 @@ const char *XenosGPU::startCommandProcessor(void) {
   if (parts) {
     dumpPartRegisters("before the libxenon parts");
   }
-  bool streamPass = _xeGInitFirst || _edramInit;   // XenosGPUEdramInit runs in the stream pass, after Xe_pGInit
+  // XenosGPUEdramInit runs in the stream pass, after Xe_pGInit; b20: only when its gate is open (eject route state)
+  bool streamPass = _xeGInitFirst || (_edramInit && edramGateOpen());
 restart:   // reached a second time only after the stream pass (XenosGPUXeGInitFirst)
   haltCommandProcessor();
   if (!resetGraphicsBlocks("at start")) {

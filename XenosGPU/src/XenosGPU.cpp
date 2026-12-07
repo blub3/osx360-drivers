@@ -144,6 +144,7 @@ bool XenosGPU::start(IOService *provider) {
     return false;
   }
 
+  keepNextDump();   // b20: kept for frame 30
   dumpRegisters("at load");
   if (startGPU() != kIOReturnSuccess) {
     IOLog("XenosGPU: GPU start failed, the CPU refresh keeps the display\n");
@@ -388,6 +389,9 @@ void XenosGPU::present(IOTimerEventSource *sender) {
     _frames++;
     if ((_frames & 31) == 0) {
       reapZombies();
+    }
+    if (_frames == 30) {
+      relogLoadDump();   // b20: the dump at load, lost to the 4 KiB message buffer at the start
     }
     if (_frames == 50 && _edramInit) {
       relogEdram("again at frame 50");   // the training's lines, lost to the 4 KiB message buffer at the start
