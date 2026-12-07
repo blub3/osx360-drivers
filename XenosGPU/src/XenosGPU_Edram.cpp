@@ -164,10 +164,28 @@ void xeEdramDelay(UInt32 us) {
   }
 }
 
+// The training's own lines, kept for a second print (b18's try, 2026-12-06 23:46: the Xbox's kernel message buffer
+// holds 4 KiB, and the lines logged during the training and the start were overwritten before syslogd read them).
+// relogEdram prints them again once the log has drained: at frame 50, or 1 s after a failed training.
+enum { kEdramKeptLines = 6, kEdramKeptLength = 224 };
+static char gEdramKept[kEdramKeptLines][kEdramKeptLength];
+static UInt32 gEdramKeptCount;
+
+static const char *keepEdramLine(void) {   // the next free kept line, or NULL when all are used
+  if (gEdramKeptCount >= kEdramKeptLines) {
+    return NULL;
+  }
+  return gEdramKept[gEdramKeptCount];
+}
+
 void xeEdramFail(const char *why) {
   if (XenosEdramPort::failure == NULL) {
     XenosEdramPort::failure = why;
     IOLog("XenosGPU: edram: FAILED: %s (register 0x%04lx)\n", why, (unsigned long)XenosEdramPort::failReg);
+    if (keepEdramLine() != NULL) {
+      snprintf(gEdramKept[gEdramKeptCount++], kEdramKeptLength, "edram: FAILED: %s (register 0x%04lx)", why,
+               (unsigned long)XenosEdramPort::failReg);
+    }
   }
 }
 
@@ -208,6 +226,15 @@ void XenosGPU::dumpEdramRegisters(const char *when) {
                        (unsigned long)readReg(kEdramRegisters[j]));
     }
     IOLog("XenosGPU: edram regs %s%s\n", when, line);
+    if (keepEdramLine() != NULL) {
+      snprintf(gEdramKept[gEdramKeptCount++], kEdramKeptLength, "edram regs %s%s", when, line);
+    }
+  }
+}
+
+void XenosGPU::relogEdram(const char *when) {
+  for (UInt32 i = 0; i < gEdramKeptCount; i++) {
+    IOLog("XenosGPU: [%s] %s\n", when, gEdramKept[i]);
   }
 }
 
@@ -240,6 +267,7 @@ bool XenosGPU::libxenonEdramInit(void) {
   P::spinCount = P::reads = P::writes = P::words = P::syncs = P::batch = P::token = 0;
   P::last3c5c = P::last3cb4 = 0xFFFFFFFF;
   P::map = NULL;
+  gEdramKeptCount = 0;
   dumpEdramRegisters("before the training");
   edram_init(NULL);
   if (P::map != NULL) {
@@ -251,9 +279,18 @@ bool XenosGPU::libxenonEdramInit(void) {
         "0x3cb4=0x%08lx (XenosGPUEdramInit)\n", P::failure ? "FAILED" : "trained", (unsigned long)P::reads,
         (unsigned long)P::writes, (unsigned long)P::words, (unsigned long)P::syncs, (unsigned long)P::last3c5c,
         (unsigned long)P::last3cb4);
+  if (keepEdramLine() != NULL) {
+    snprintf(gEdramKept[gEdramKeptCount++], kEdramKeptLength, "edram: %s: %lu reads, %lu writes, %lu ring words, "
+             "%lu syncs; last 0x3c5c=0x%08lx 0x3cb4=0x%08lx", P::failure ? "FAILED" : "trained", (unsigned long)P::reads,
+             (unsigned long)P::writes, (unsigned long)P::words, (unsigned long)P::syncs, (unsigned long)P::last3c5c,
+             (unsigned long)P::last3cb4);
+  }
   P::gpu = NULL;
   if (P::failure == NULL) {
     gEdramRun = 1;
+  } else {
+    IOSleep(1000);   // the start fails now; let syslogd drain, then print the kept lines once more
+    relogEdram("again, 1 s after the failed training");
   }
   return gEdramRun == 1;
 }

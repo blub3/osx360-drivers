@@ -389,6 +389,9 @@ void XenosGPU::present(IOTimerEventSource *sender) {
     if ((_frames & 31) == 0) {
       reapZombies();
     }
+    if (_frames == 50 && _edramInit) {
+      relogEdram("again at frame 50");   // the training's lines, lost to the 4 KiB message buffer at the start
+    }
     if (_frames == 100) {
       dumpRegisters("after 100 presents");   // roadmap E-05: the state at four moments
     }

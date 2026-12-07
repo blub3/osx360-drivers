@@ -332,6 +332,7 @@ private:
   void dumpPartRegisters(const char *when);
   bool libxenonEdramInit(void);             // XenosGPU_Edram.cpp
   void dumpEdramRegisters(const char *when);
+  void relogEdram(const char *when);        // the training's kept lines again (XenosGPU_Edram.cpp)
   friend struct XenosEdramPort;
   bool waitEdramIdle(UInt32 *value);
   bool resetGraphicsBlocks(const char *when);
