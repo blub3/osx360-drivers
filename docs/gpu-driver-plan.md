@@ -132,6 +132,11 @@ The tasks of `docs/GPU-DRIVER-ROADMAP.md`. Update a row exactly as the rows abov
 
 Newest first.
 
+- 2026-12-07 11:54, Claude. **Trial (decision 12, not the record): b22 + GLD b17 on the boot of 11:12:07 (`rfsen`, eject start, loaded one by one, nothing loaded before). Load check PASS; driven WindowServer run `b22-ws` PASS of what ws-g3 checks; criterion 1 (refused for a wrong pixel at most 1): 0.** Files `gpu-work/b22/eject`, `gpu-work/b22-ws`.
+  - Load: gate all 0, trained 6,586/1,790/1,245/5 (as b21's eject); HEALTH PASS; dock-burst both; 14,211 frames, no hang or stall line.
+  - b22-ws: 1,691 taken, 0 given up; 1,628 updates without a CPU picture (96 %, against 84/17.6/65 % in the b21 runs); stale refused 0; 2 stale checks dropped at a give-up (b17); paced: 0 of 1,646 over one refresh, median 2,337 us; direct checks 0 pixels over 2. Kernel: 43 attaches, 0 refused, 0 "too few", 0 hang/stall. After: HEALTH PASS, no panic.log, no new crash report.
+  - Not judged here: criterion 5 (no eyes), and a base state (this boot loaded one by one). The record run stays queue entry 33.
+
 - 2026-12-07 11:20, Claude. **The lazy share's spread (84 %, 17.6 %, 65 % in b21-ws, ws2, ws3) explained: a stale check that a give-up overtook stayed asked and switched the lazy path off for the rest of the run. GLD b17 fixes it.** From the three runs' display logs and this boot's `system.log` (`gpu-work/b21-boot-end`), host lane only.
   - **The kernel's side is the same in all three runs:** 45, 43 and 42 pointer-watch attaches; 47, 46 and 45 "later, not shown"; 35, 34 and 30 stale periods agreed; 0 ring busy, 0 lock busy, 0 moved. Not the cause.
   - **The GLD's side, per attach of 50 shown updates or more:** each such attach is either about 99 % without a CPU picture (one "later", then agreed at the next early ask) or 0 % (no early ask at all, every update "CPU caught up"). The 0 % ones are exactly those after the point where `display: direct check: the framebuffer is stale; the next update ...` has no result line: ws line 55969 (only the last long attach after it), ws2 line 1686 (all nine after it), ws3 line 6305 (the last three). So the share depends on when in the run that happened.
