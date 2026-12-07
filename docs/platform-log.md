@@ -144,6 +144,43 @@ make -C XenonPlatform OSX_VERSION=tiger DARLING_SHELL= AS=/usr/bin/as \
 
   I judge A3 to A5 once, from those records and one `av-read.sh count G13-end` of my own.
 
+**STOP at G13 (the lead, 15:00; my read `av-read.sh a0 STOP` at 15:00:18, looks only).**
+
+The read: same boot (14:47:02), 64,663 free pages, 1 processor, 7 drivers, no `panic.log`, 13 crash logs (unchanged), 0 new lines in `dmesg`.
+
+| Counter | Value |
+| --- | ---: |
+| `EmulatedKernel` | 1,382 |
+| `RefusedNoVec` | 8,750 |
+| `ProgramTraps` | 10,132 (= 1,382 + 8,750) |
+| `HookTicks` | 157,420 |
+| `Mismatch`, `RefusedNotPassed`, `RefusedVM`, `RefusedIntsOn`, `EmulatedUser`, `RefusedNotMine`, `RefusedNotIllegal`, `RefusedCaseB` | 0 |
+| `HookWord` | = `HookFunction` |
+
+What G13 did: 1,250 windows of 8 `vmsumshs`. Only the first word of each window was emulated (1,250, plus G08's 132 = 1,382). The 7 after it reached the hook with VEC off in SRR1 and were refused (8,750 = 1,250 × 7); the census caught them.
+
+**Verdicts:**
+- **A3: FAIL at G13.** 8,750 trap lines, where 0 was the criterion. G00 to G12 pass by `altivec`'s records as the lead read them: 0 trap lines, and the 22 equal to the G5.
+- **A4: FAIL.** `EmulatedKernel` is 1,382, not 10,132. The four counters that only our path can raise (`Mismatch`, `RefusedNotPassed`, `RefusedVM`, `RefusedIntsOn`) are all 0, so no refusal was wrong. Every refusal is the `NoVec` rule doing what it should.
+- **A5: not judged.** The cost group's figure mixes 1 emulated word with 7 traps caught by the census (longest window 30.2 µs). The hook's own time is recorded: 157,420 ticks / 1,382 = 114 ticks = **2.28 µs per emulated word** at 50 MHz (only emulated calls add ticks, `xenon_av_hook.c:408`).
+
+**The cause.**
+
+Known from my code: the hook never writes SRR1 (`xenon_av_hook.c`). It reads it at `:384` and writes only SRR0 (+4, `:350`) and the emulated registers. The `mtmsr` at `:190`/`:196` sets VEC in the handler's own MSR and puts back the entry value; that is not the resumed context's SRR1.
+
+So VEC is turned off after the hook returns and before `rfi`. That is Tiger's exception exit, or something else in the path.
+
+The candidate, from memory, not checked in the source today: on the way out, Tiger's exit keeps MSR[VEC] in SRR1 only if the per_proc's `VMX_owner` is the resumed context at the savearea's level. The census turns VEC on by `mtmsr` without being the owner, so the first trap's exit takes VEC away.
+
+Not known:
+- whether that check is the one;
+- how G08's single words got VEC back between windows (the census turns it on by hand, by `altivec`'s account).
+
+**Step B** (`avtold`, user mode): not known.
+- If the cause is the owner check, a user thread is made the owner by Tiger's VMX-unavailable path once Tiger is told, so VEC would survive the exit and two of the 22 in a row would work.
+- If the cause is elsewhere, they fail as G13 did.
+- AV-1's `lvx`/`stvx` around each word would hide it either way. A user test with two of the 22 back to back is needed before B counts.
+
 ## 2026-12-07: AltiVec step A, 0.0.5d9 on `XRSN.MKE`: the interrupts-on refusal; the files for the sitting (11:17 to 11:20; lead 11:17)
 
 **These are the files for queue entry 32.** Every file named in the entry below is set aside under another name.
