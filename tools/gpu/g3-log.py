@@ -67,6 +67,8 @@ REGION = r'^display: update (\d+): CPU work (\d+\.\d+) ms, over \d+ ms: its regi
 CHECK_BANDS = r'^display: direct check bands: (\d+) of (\d+) rows each, (\d+) pixels moving \(not judged\), (\d+) bands measured again$'
 STALE_CHECK = r"^display: direct check \(stale framebuffer: the update's CPU picture against the surface\): (read failed; )?(\d+) pixels differ, (\d+) by more than 2, worst (\d+)$"
 STALE_ASKED = r'^display: direct check: the framebuffer is stale; the next update drawn by the GPU is checked against its CPU picture$'
+# b17: a stale check dropped because a give-up wrote the framebuffer back before it (a plain check follows in its place)
+STALE_DROPPED = r'^display: direct check: the stale check was dropped, the framebuffer written back at a give-up before it \((\d+) so far\); a check in its place at the next attached update$'
 WRITE_BACK_TIME = r'^display: direct: write-back took ([\d.]+) ms \(surface read ([\d.]+) ms, framebuffer written ([\d.]+) ms\)$'
 WRITE_BACK = r'^display: direct: framebuffer written back from the surface \((pointer held|pointer not held); pointer box \((-?\d+), (-?\d+)\) (\d+) x (\d+) left alone\)$'
 LAZY_ON = r"^display: lazy \(B-03's next form, b06\): no CPU picture for GPU-drawn updates once XenosGPU agrees; pointer drawn by XenosGPU$"
@@ -292,13 +294,14 @@ def facts(mode, gld_texts, display_text, require_comparison=False, g3c=False, g3
                  (checks or (direct_lazy and stale)) and not unread)
             if direct_lazy:
                 asked = len(re.findall(STALE_ASKED, display_text, re.M))
+                dropped = len(re.findall(STALE_DROPPED, display_text, re.M))
                 fact('lazy direct switched on: %s' % ('yes' if re.search(LAZY_ON, display_text, re.M) else 'no') +
                      (', but "no lazy CPU path"' if re.search(LAZY_OFF, display_text, re.M) else ''),
                      re.search(LAZY_ON, display_text, re.M) and not re.search(LAZY_OFF, display_text, re.M))
-                fact('stale checks (CPU picture against the surface, pointer lifted): %d asked, %d done, %d failed to read; pixels differing: %s; '
-                     'by more than 2: %s; worst %d' % (asked, len(stale), sum(c[0] for c in stale), [c[1] for c in stale], [c[2] for c in stale],
-                                                       max((c[3] for c in stale), default=0)),
-                     not any(c[0] or c[2] for c in stale) and (asked == 0 or stale))
+                fact('stale checks (CPU picture against the surface, pointer lifted): %d asked, %d done, %d dropped at a give-up (b17), %d failed '
+                     'to read; pixels differing: %s; by more than 2: %s; worst %d' % (asked, len(stale), dropped, sum(c[0] for c in stale),
+                                                       [c[1] for c in stale], [c[2] for c in stale], max((c[3] for c in stale), default=0)),
+                     not any(c[0] or c[2] for c in stale) and (asked == 0 or stale or dropped))
                 backs = re.findall(WRITE_BACK, display_text, re.M)
                 fact('write-backs at a give-up: %d, the pointer held in %d' % (len(backs), sum(b[0] == 'pointer held' for b in backs)),
                      all(b[0] == 'pointer held' for b in backs))
@@ -643,6 +646,9 @@ def selftest():
         ('a stale check over 2', lazy_direct.replace('0 by more than 2, worst 1', '4 by more than 2, worst 9'), False),
         ('a stale check failed to read', lazy_direct.replace('surface): 3 pixels', 'surface): read failed; 0 pixels'), False),
         ('a stale check asked, none done', re.sub(r'^display: direct check \(stale.*\n', '', lazy_direct, flags=re.M), False),
+        ('b17: a stale check asked, dropped at a give-up', re.sub(r'^display: direct check \(stale.*\n', '', lazy_direct, flags=re.M)
+         + 'display: direct check: the stale check was dropped, the framebuffer written back at a give-up before it (1 so far); '
+           'a check in its place at the next attached update\n', True),
         ('a write-back without the pointer held', lazy_direct.replace('(pointer held;', '(pointer not held;'), False),
         ('no lazy counts', re.sub(r'^display: lazy direct at.*\n', '', lazy_direct, flags=re.M), False),
         ('no update without a CPU picture', lazy_direct.replace('20 updates without', '0 updates without'), False),

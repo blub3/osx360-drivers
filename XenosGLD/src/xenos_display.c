@@ -108,6 +108,11 @@ static void directDetach(XenosDisplay *d) {
     if (d->hooks.writeBack && d->hooks.writeBack(d->hooks.context) == XD_GPU_OK) { d->counts.writeBacks++; d->stale = 0; }
     else d->counts.writeBackFailures++;
   }
+  /* b17 (b21-ws2 and ws3: a stale check asked just before a give-up stayed asked: checkNext keeps every later update from going
+     without a CPU picture, so the framebuffer never fell behind again and the check never ran; the share of updates without a
+     CPU picture then hung on when in the run that happened, 17.6 % and 65 %). With the framebuffer whole again there is
+     nothing stale to check: the request is dropped and counted (the glue checks the whole framebuffer in its place). */
+  if (d->checkNext && !d->stale) { d->checkNext = 0; d->counts.checksLost++; }
   if (d->mode == XD_DIRECT && d->hooks.direct &&
       d->hooks.direct(d->hooks.context, XD_DIRECT_DETACH, NULL, 0, &d->shape) == XD_GPU_OK) d->counts.directDetaches++;
   d->staleAgreed = 0;

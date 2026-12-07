@@ -416,6 +416,8 @@ static int checkBands(const volatile uint32_t *fb, uint32_t rowWords, uint32_t w
 }
 static void checkPause(void) { usleep(30000); }
 
+static uint32_t checksLostSeen;
+static int checkOwed;
 static void directCheck(void) {
   const XenosScreen *screen = screenHook(NULL);
   XenosCheckCounts c;
@@ -428,8 +430,19 @@ static void directCheck(void) {
     display.lastCheckDone = 0;
     display.checkNext = 0;
   }
-  if (access(XENOS_DIRECT_CHECK, F_OK) != 0) return;
-  unlink(XENOS_DIRECT_CHECK);
+  if (display.counts.checksLost != checksLostSeen) {   /* b17: a stale check dropped at a give-up (xenos_display.c) */
+    checksLostSeen = display.counts.checksLost;
+    checkOwed = 1;
+    SAY("display: direct check: the stale check was dropped, the framebuffer written back at a give-up before it (%u so far); "
+        "a check in its place at the next attached update\n", (unsigned)checksLostSeen);
+  }
+  if (!checkOwed) {
+    if (access(XENOS_DIRECT_CHECK, F_OK) != 0) return;
+    unlink(XENOS_DIRECT_CHECK);
+  } else if (!directAttached) {
+    return;                             /* b17: the owed check waits for an attached surface */
+  }
+  checkOwed = 0;
   if (display.stale) {                  /* surface and framebuffer differ by design: the next GPU-drawn update is checked */
     display.checkNext = 1;
     SAY("display: direct check: the framebuffer is stale; the next update drawn by the GPU is checked against its CPU picture\n");

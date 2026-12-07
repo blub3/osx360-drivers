@@ -1039,6 +1039,25 @@ static void lazyDirect(unsigned rounds) {
     expect(surfaceAttached == 1 && staleAsked == askedThen + 1 && d.staleAgreed == 1,
            "lazy direct: attached again, asked again", staleAsked - askedThen, d.stale);
   }
+  /* b17 (b21-ws2, ws3): a stale check asked, then a give-up before any GPU-drawn update: the write-back makes the framebuffer
+     whole, the check is dropped and counted, and the updates go without a CPU picture again (before b17 checkNext stayed set
+     and none did for the rest of the run) */
+  {
+    uint32_t gpuOnlyThen;
+    for (round = 0; round < 20 && !d.stale; round++) randomUpdate(&d, 9600 + round, &why, &shown);
+    expect(d.stale == 1, "check dropped: stale before", d.stale, 0);
+    d.lastCheckDone = 0;
+    d.checkNext = 1;                                           /* as the glue does when a check is asked while stale */
+    d.limitPixels = 1;
+    randomUpdate(&d, 9700, &why, &shown);
+    d.limitPixels = 100000;
+    expect(d.stale == 0 && d.checkNext == 0 && d.counts.checksLost == 1 && d.lastCheckDone == 0,
+           "check dropped: written back, the request dropped and counted", d.checkNext, (long)d.counts.checksLost);
+    gpuOnlyThen = d.counts.directGpuOnly;
+    for (round = 0; round < 30; round++) randomUpdate(&d, 9701 + round, &why, &shown);
+    expect(d.counts.directGpuOnly > gpuOnlyThen + 10 && d.stale == 1, "check dropped: without a CPU picture again afterwards",
+           (long)(d.counts.directGpuOnly - gpuOnlyThen), d.stale);
+  }
   xenos_display_end(&d);
 
   /* 2. XenosGPU refuses (b04, b05): every update keeps the framebuffer current, as without directLazy */
