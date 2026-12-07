@@ -33,6 +33,8 @@ Next for CP-6:
 
 **Since 21:49 (lead):** `psink` is replaced by **`psinkr`**, CP-6 on the default `rfsh1` (`platform/cp6-rfsh1`, XenonPlatform 0.0.5d7 `dc24fd67…`, `XPSR.MKE` `57b4152c…`). `smcwat` is replaced by **`smcwr`** (`XSWR.MKE` `02eac81d…`). Both are composed and checked on the PC and the G5, and Tiger's checks passed at 22:08. Next: a sitting when the lead puts them in the queue. The sensor poll merges cleanly into `main`, with the poll off by default. The lead merged it at 22:01 (`57f49da`). Entry "My test archives composed again on `XRF1.MKE`" below.
 
+**Since 06:47 on 12-07 (lead):** temperatures today by one start of `smcwr`; criteria T1 to T6 written at 06:50 (entry "Temperatures today" below). A reload of XenonSMC on a running boot: no. For the default I propose `main`'s 0.0.5d2 with the key on, after one start of its own. Next: the reads of `smcwr` when the lead stages it and the owner starts it; `smcwat` 4 on the same boot on the lead's word.
+
 After that, the platform track has nothing left in the host lane that is worth doing before the network sink exists. SC-1's second half needs a six-processor profile and the owner.
 
 **SC-4, the clock (2026-12-06, 13:15):** the time base study and the method are in the entry "2026-12-06: Time base study (SC-4)" below.
@@ -89,6 +91,75 @@ make -C XenonPlatform OSX_VERSION=tiger DARLING_SHELL= AS=/usr/bin/as \
 ```
 
 - Firmware passes no boot-args and the console has no working NVRAM. Test builds enable a feature with a personality property in the test mkext, for example `XenonPmapStats`.
+
+## 2026-12-07: Temperatures today: `smcwr`'s short start, criteria written before any run; no reload on a running boot; a proposal for the default (lead 06:47)
+
+The owner at 06:40 asked whether XenonStats can show the temperatures today. The Xbox ran the eject boot of 06:29:36 of `rfsh1` (XenonSMC 0.0.5d1, no poll) with XenosGPU b19 loaded by hand.
+
+### 1. The route: `smcwr`, one start
+
+`smcwr` (`SMCWR.ELF` `65751540…`, `XSWR.MKE` `02eac81d…`) is the right profile: `XRF1.MKE` with only XenonSMC replaced by 0.0.5d3, whose plist (`a0be9392…`) turns the poll on (every 10 s), the logging of the controller's own messages on, and sets the limits CPU 66, GPU 62, eDRAM 58, chassis 40 °C.
+
+**What the `XenonSMC` node publishes in 0.0.5d3** (read in `platform/sc3-smc-watch` `325d348`):
+
+| Key | Type, unit | When |
+| --- | --- | --- |
+| `SMCTempCPU`, `SMCTempGPU`, `SMCTempEDRAM`, `SMCTempChassis` | 32-bit number, hundredths of a degree Celsius (6472 = 64.72 °C) | every tick from the second on: the reply to the previous tick's request, so each value is about 10 s old when it appears |
+| `SMCFanTargetRaw` | 8-bit number, the controller's fan target as it is (27 in block P) | with the temperatures |
+| `SMCTempReply` | 16 bytes, the reply as it came (first byte `07`) | with the temperatures |
+| `SMCSensorRequests`, `SMCSensorReplies`, `SMCSensorWriteFailures` | 32-bit counts | every tick |
+| `SMCSensorSeconds` | 32-bit, 10 | once, at start |
+| `SMCAsyncMessages` (0 at start), `SMCAsyncLast` (16 bytes) | count, last message | after each message of the controller's own (`0x83`) |
+| `SMCTempLimitCrossings` (0 at start), `SMCTempOverLimit` (bit 0 CPU, 1 GPU, 2 eDRAM, 3 chassis) | counts, bits | when a limit is crossed |
+
+The timer fires 1 s after `start()` and then every 10 s; the first temperatures appear about 11 s after XenonSMC starts. The names are 0.0.5d2's (in `main`); the seven keys XenonStats reads (`stats` DESIGN.md) are all there.
+
+**The limit lines.** The limits sit just above block P's idle values on `gdvfix`. Any load during the day (the `gpu` thread's work, for example) may write `… reached its limit of … C` into `system.log`. That is logged only; nothing is sent, and it is not a warning of danger.
+
+### Pass criteria for today's short `smcwr` start (written 2026-12-07 at 06:50, before any run)
+
+One start from the eject button, one processor, the television **on** before the eject button is pressed (with it off, XeLL picks PAL50 and the boot of 12-06 16:37:32 showed no picture).
+
+- **T1 Boot:** SSH within 5 minutes of the eject button. `desk.sh state` shows the seven drivers with XenonSMC **0.0.5d3**, processors running 1, no `panic.log`. The kind of boot is written down.
+- **T2 Armed:** this boot's `system.log`, counted without `sudo:` lines, has exactly 1 line each of `Logging the system controller's own messages (0x83)`, `Temperature limits: CPU 66, GPU 62, eDRAM 58, chassis 40 C` and `Sensor poll every 10 s`, and 0 lines `Sensor poll not started`. `ioreg` shows `XenonSMCSensorPoll = Yes` and `SMCSensorSeconds = 10`.
+- **T3 Pace:** `smc-sensors.sh -n 2 -i 60`: requests +5 to +7, replies +5 to +7, write failures 0 in both, replies ≥ requests − 1 in each.
+- **T4 Values:** `smc-sensors.sh -n 10 -i 10`, right after T3 (no 10-minute wait today). In every read: all four temperatures, each 20.00 to 95.00 °C, no change above 5.00 °C between two reads, the reply's first byte `07`, `SMCFanTargetRaw` 0 to 100.
+- **T5 Clock:** the Xbox's `date` within 5 s of the PC's, read within 15 minutes of the kernel's start (SC-4: the clock loses about 9 s an hour).
+- **T6 Regressions:** `xbox-health.sh` with 0 failures.
+- XenonStats against `ioreg` is the `stats` thread's own check.
+
+**Left out today and what that leaves untested:**
+- `smcwat` 3, the sync button: the logging of a real `0x83` message (the ring, the line on the work loop, `SMCAsyncMessages`/`SMCAsyncLast`). If the owner is still at the console a few minutes after the start, it takes 10 seconds. Otherwise it waits for a later start.
+- `smcwat` 4, 3 minutes of load and the limit crossed both ways (`SMCTempOverLimit`, `SMCTempLimitCrossings`, the two lines). It needs no owner. It can run later on the same boot as work without a restart under my claim, about 15 minutes, on the lead's word.
+- `smcwat` 7, the power-off: when this boot ends, whoever shuts it down writes down whether the light goes out within 60 s. 0.0.5d3 does not change `rebootPowerOff` or the hook; 0.0.5d2's power-off passed (block P, 7). If it does not switch off, the owner switches off at the console.
+- Block P's idle values after 10 minutes: not repeated. Values on `rfsh1` cannot be compared with block P's on `gdvfix` anyway.
+
+The boot is not the base state: `rfsh1` with only XenonSMC changed. A test on it for the record names `smcwr`.
+
+### 2. A reload on the running boot: no
+
+The question: unload XenonSMC 0.0.5d1 and load 0.0.5d3 by hand, with the key on, without a restart.
+
+- **Never done.** No log of this project (mine, the desk's, the notes) records an unload of XenonSMC. `kextstat`: XenonSMC 0.0.5d1, 0 references from other kexts. `ioreg -s`: retain count 6.
+- **0.0.5d1 has no `stop()`.** Its `free()` (`main` before `57f49da`) only releases. It leaves the controller's interrupt enabled (`IntEnabled` set in `start()`, never cleared), leaves the interrupt event source on the work loop (the work loop keeps a reference, so the filter stays registered on the PCI device's interrupt 0), and does not undo `PE_halt_restart` and `PE_read_write_time_of_day`. It sets `_gXenonSMC = NULL` without checking that it is the registered instance.
+- **References nobody gives back:** `publishResource("IORTC", this)` (IOResources keeps the object in its properties) and XenonDVDDevice (`retain()` in its `start()`, released only in its own `free()`; the device is in `ioreg`). So after `kextunload` terminates the driver, its object is never freed. The kernel then refuses to unload a module with live instances, and `kextunload` fails. That is xnu's IOKit as I know it, not re-read today. The conclusion does not hinge on it (next points).
+- **What a failed unload leaves:**
+  - The driver is terminated: detached from its PCI device, the device closed, its personality out of the catalogue.
+  - The module stays loaded as a zombie. Its interrupt filter still runs, and the halt, restart and time hooks still go through it. The power-off at shutdown should still work.
+  - XenonFramebufferTest's mode change (`waitForService`, 1 s) no longer finds an SMC.
+  - Nothing new matches the device until a restart.
+- **What a load of 0.0.5d3 would do:** the same bundle identifier while 0.0.5d1 is still loaded, so `kextload` refuses. If a second instance started anyway (0.0.5d1's class with 0.0.5d3's personality), its interrupt would fail (index 0 still held by the zombie). Its `free()` would then set `_gXenonSMC = NULL`, and `PE_halt_restart` returns 1: **no power-off at shutdown**, no time from the RTC. It would also leave the PCI device opened by a freed object.
+- **If the unload succeeded anyway:** the filter and both hooks would point into freed code. That means a panic at the next message of the controller (power button, eject, tilt) or at shutdown, and a panic leaves nothing behind.
+- **Recommendation: no.** The temperatures need a start of an archive with the poll on. A reloadable XenonSMC would need a `stop()` that undoes all of the above; that is not proposed now.
+
+### 3. Temperatures on every boot: a proposal for the owner's decision
+
+- **The default's XenonSMC: `main`'s 0.0.5d2 with the key on.** It is in `main` (`57f49da`) and passed all seven criteria of block P, the power-off included. 0.0.5d3 is not merged, and its two SC-3 parts are untested.
+  - The archive: `XRF1.MKE` with only XenonSMC replaced by `main`'s build (`ee7fc9cc…`), its plist changed in one line (`XenonSMCSensorPoll` true), under names of its own.
+  - Later, 0.0.5d3 can replace it once `smcwat` 3 and 4 pass and SC-3 is merged. Its logging (the controller's thermal shutdown message `83 70` among them) is the part worth having on every boot. Its limits stay off (0) in a default until SC-1's second half gives numbers.
+- **The test it needs:** one start from the eject button on its own profile, with block P's criteria 1 to 6 on `rfsh1` (0.0.5d2, a poll every 10 s) and 7 (the power-off within 60 s), plus XenonStats checked against `ioreg` by `stats`. Composing it and running Tiger's checks takes about 25 minutes in the host lane, on the lead's word.
+- **What it changes:** the base state. A message every 10 s to the controller and one interrupt back should not change any other thread's numbers measurably. The rule still says numbers on `rfsh1` are no base for a new default, and the lead decides how to handle that.
+- **Today:** `smcwr`, because it is ready and checked. If the owner wants the default soon, the 0.0.5d2 archive could be today's start instead: one start would then give today's temperatures and test the default. That costs the 25 minutes first.
 
 ## 2026-12-06: My test archives composed again on `XRF1.MKE`; the sensor poll's merge into `main` checked (lead 21:49)
 
