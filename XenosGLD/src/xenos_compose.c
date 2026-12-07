@@ -21,6 +21,7 @@ static const double kNearTolerance = 1.0 / 16;
 /* C3 (c3c): linear stretched copies through the 2D path's filter shader (xenos_2d_shader_filter). Off by default; the caller
    switches both on together (the pretend build only, with XENOS_SHADER_FILTER=1). */
 int xenos_compose_shader_filter = 0;
+int xenos_compose_alpha_zero = 0;
 
 /* B-04 (2026-12-04, work-ahead): nearest stretched copies that shrink. b04s-1 to b04s-3 measured the GPU's nearest choice on
    b04: GL's texel at every sample 1/1024 texel or more from an edge (1,000 random copies, 981 shrinking, 3.77 million pixels,
@@ -181,7 +182,12 @@ static XenosComposeReason decide(XenosCompose *c, uint32_t slot, const XenosGLDV
     if (oneToOne) {
       /* With point sampling and no vertex fade, alpha is already an exact UNORM8 value. Faded, the test is dropped for valid
          premultiplied texels (B-04, see droppedTest). */
-      if (layer.alphaTest && (t->minFilter != GL_NEAREST_ || t->magFilter != GL_NEAREST_)) return XC_ALPHA_TEST;
+      if (layer.alphaTest && (t->minFilter != GL_NEAREST_ || t->magFilter != GL_NEAREST_)) {
+        /* decision 16, route 1 (see alphaZero): only premultiplied texels of their own alpha, at opaque colour */
+        if (!xenos_compose_alpha_zero || mode != XC_PREMULTIPLIED || layer.source != XC_SOURCE_ARGB || color[3] != 255) return XC_ALPHA_TEST;
+        layer.alphaTest = 0;
+        layer.alphaZero = 1;
+      }
       if (layer.alphaTest && color[3] != 255) {
         if (mode != XC_PREMULTIPLIED || layer.source != XC_SOURCE_ARGB) return XC_ALPHA_TEST;
         layer.alphaTest = 0;
@@ -359,6 +365,15 @@ void xenos_compose_copy_row(const XenosComposeLayer *layer, uint32_t row, volati
     const uint32_t alpha = layer->source == XC_SOURCE_OPAQUE ? 0xff000000u : 0;
     for (x = 0; x < width; x++) out[x] = from[x] | alpha;
   }
+}
+
+int xenos_compose_alpha_zero_holds(const XenosComposeLayer *l, const uint32_t *texels) {
+  uint32_t i, n;
+  if (!l->alphaZero) return 1;
+  n = (l->right - l->left) * (l->bottom - l->top);
+  for (i = 0; i < n; i++)
+    if (texels[i] < 0x01000000u && texels[i] != 0) return 0;      /* alpha 0, some colour */
+  return 1;
 }
 
 int xenos_compose_texels_taken(XenosCompose *c, const uint32_t *texels) {

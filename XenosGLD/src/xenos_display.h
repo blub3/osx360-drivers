@@ -75,6 +75,7 @@ typedef struct {
   uint32_t cpuCatchUps;                    /* updates whose CPU picture was painted afterwards from the GPU's layers */
   uint32_t gpuOnly;                        /* updates shown by the GPU without any CPU picture (nothing compared) */
   uint32_t pictureLayers, picturePixels;   /* B-05: drawings taken as copies of the CPU picture, and their pixels */
+  uint32_t alphaZeroTaken, alphaZeroCpu;    /* decision 16, route 1: alpha-tested copies taken without the test; left to the CPU */
   uint32_t direct, directUploads, directDetaches;   /* XD_DIRECT: drawn by the GPU, CPU pictures uploaded, surface given up */
   uint32_t directGpuOnly, staleRefused, staleLater, surfaceReads, surfaceReadFailures, writeBacks, writeBackFailures;   /* directLazy */
   uint32_t staleEarly;                     /* b10: XD_DIRECT_STALE asked before an update's own work */

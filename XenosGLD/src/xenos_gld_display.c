@@ -645,6 +645,11 @@ static int prepare(void) {
     xenos_compose_shrink_nearest = 1;
     SAY("display: shrink (B-04): nearest stretched copies that shrink are taken\n");
   }
+  if (takenLimits.alphazero) {
+    xenos_compose_alpha_zero = 1;
+    SAY("display: alphazero (decision 16, route 1): linear one-to-one alpha-tested premultiplied copies taken without the test "
+        "where every texel of alpha 0 has colour 0\n");
+  }
 #ifdef XENOS_GLD_GPU_ALONE
   if (takenLimits.pictures) {
     xenos_display_picture_layers = 1;
@@ -998,6 +1003,9 @@ static void report(void) {
   if (xenos_display_picture_layers)
     SAY("display: pictures (B-05): %u drawings taken as copies of the CPU picture, %u pixels\n", (unsigned)display.counts.pictureLayers,
         (unsigned)display.counts.picturePixels);
+  if (xenos_compose_alpha_zero)
+    SAY("display: alphazero (route 1): %u alpha-tested copies taken without the test, %u left to the CPU path (a texel of alpha 0 with colour)\n",
+        (unsigned)display.counts.alphaZeroTaken, (unsigned)display.counts.alphaZeroCpu);
 #ifdef XENOS_GLD_GPU_ALONE
   for (i = 0; i < XCK_KINDS; i++)
     if (cpuKinds[i].drawings)

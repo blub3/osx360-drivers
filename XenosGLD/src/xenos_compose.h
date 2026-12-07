@@ -44,6 +44,12 @@ typedef struct {
      alpha, checked when the texels are taken) then give alpha 0 only with colour 0, which source-over leaves unchanged; a
      texel GL's fade takes to alpha 0 and the GPU's to 1/255 differs by at most 2 (D-01, faded). */
   int droppedTest;
+  /* Decision 16, route 1 (2026-12-07, limits word "alphazero"): GL's alpha test GREATER 0 of a linear one-to-one premultiplied
+     copy with opaque colour, dropped. Under blend ONE, ONE_MINUS_SRC_ALPHA a fragment of alpha 0 and colour 0 leaves the
+     picture as it was, and a filtered alpha of 0 comes only from texels of alpha 0; so the test changes nothing where every
+     texel of alpha 0 has colour 0. xenos_compose_alpha_zero_holds checks that on the taken texels; a copy that fails is drawn
+     by the CPU path as before. */
+  int alphaZero;
   /* B-05 (2026-12-04, work-ahead): a copy of the CPU picture's own pixels (xenos_compose_add_picture); its texels come from the
      display, never from texture.picture. */
   int fromPicture;
@@ -66,6 +72,11 @@ extern int xenos_compose_shader_filter;
 /* B-04 (b04s-3): 1 takes nearest stretched copies that shrink (more than one texel per pixel); 0 (the default) refuses them
    with XC_SHRINKING_STRETCH, the owner's c2c choice. Set from the limits word "shrink". */
 extern int xenos_compose_shrink_nearest;
+/* Decision 16, route 1: 1 takes linear one-to-one alpha-tested premultiplied copies without the test (alphaZero); 0 (the
+   default) refuses them with XC_ALPHA_TEST as before. Set from the limits word "alphazero". */
+extern int xenos_compose_alpha_zero;
+/* 1 if every one of the layer's taken texels with alpha 0 has colour 0 (or the layer is not an alphaZero one). */
+int xenos_compose_alpha_zero_holds(const XenosComposeLayer *l, const uint32_t *texels);
 void xenos_compose_begin(XenosCompose *c, uint32_t width, uint32_t height);
 /* B-05 (work-ahead): a drawing this step did not understand, drawn by the CPU path instead, comes back as an opaque copy of
    the CPU picture's rectangle [left, right) x [top, bottom) (clipped to the picture) as the CPU path left it right after that

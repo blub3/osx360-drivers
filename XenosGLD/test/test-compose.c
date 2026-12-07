@@ -970,6 +970,73 @@ static void b04Fade(void) {
   }
 }
 
+/* Decision 16, route 1 (2026-12-07): a linear one-to-one alpha-tested premultiplied copy at opaque colour, taken without the
+   test when every texel of alpha 0 has colour 0 (xenos_compose_alpha_zero_holds), judged against GL's picture; with a texel
+   of alpha 0 and some colour it must fail the check (the CPU path draws it). Off: refused as before. */
+static void alphaZero(void) {
+  unsigned n, taken = 0, failed = 0;
+  for (n = 0; n < 1000; n++) {
+    XenosCompose c;
+    Draw d;
+    static uint32_t region[ROW * TH];
+    const int w = 1 + (int)rnd(40), h = 1 + (int)rnd(30), x = (int)rnd(TW - w), y = (int)rnd(TH - h);
+    const unsigned bad = rnd(5) == 0, above = rnd(2);    /* above: some texels with colour above alpha (allowed here) */
+    XenosComposeReason r;
+    int holds;
+    for (unsigned i = 0; i < ROW * TH; i++) {
+      const uint32_t a = rnd(3) ? rnd(256) : 0;
+      const uint32_t top = above && a ? 255 : a;
+      texels[i] = a << 24 | rnd(top + 1) << 16 | rnd(top + 1) << 8 | rnd(top + 1);
+    }
+    if (bad) texels[(y + rnd(h)) * ROW + x + rnd(w)] = 1u << (8 * rnd(3));   /* alpha 0, one colour 1 */
+    for (unsigned i = 0; i < W * H; i++) gl[i] = mine[i] = rnd(1 << 24);
+    quad(&d, x, y, w, h, 0, 0);
+    d.t.minFilter = d.t.magFilter = 0x2601;
+    d.s.blendOn = 1;
+    d.s.alphaTest = 1; d.s.alphaFunc = 0x204;
+    xenos_compose_alpha_zero = 0;
+    xenos_compose_begin(&c, W, H);
+    expect(xenos_compose_draw(&c, d.slot, d.v, 4, &d.s, &d.t) == XC_ALPHA_TEST, "route 1 off: a linear alpha-tested copy is refused", n, 0);
+    xenos_compose_alpha_zero = 1;
+    xenos_compose_begin(&c, W, H);
+    r = xenos_compose_draw(&c, d.slot, d.v, 4, &d.s, &d.t);
+    xenos_compose_alpha_zero = 0;
+    expect(r == XC_OK && c.count == 1 && c.layer[0].alphaZero && !c.layer[0].alphaTest && !c.layer[0].droppedTest && !c.layer[0].scaled,
+           "route 1: taken as a copy without the test", n, r);
+    if (r != XC_OK || c.count != 1) continue;
+    for (uint32_t yy = 0; yy < (uint32_t)h; yy++)
+      for (uint32_t xx = 0; xx < (uint32_t)w; xx++) region[yy * (uint32_t)w + xx] = texels[(c.layer[0].srcY + yy) * ROW + c.layer[0].srcX + xx];
+    holds = xenos_compose_alpha_zero_holds(&c.layer[0], region);
+    expect(holds == !bad, "route 1: the check fails exactly for a texel of alpha 0 with colour", n, bad);
+    expect(xenos_compose_texels_taken(&c, region), "route 1: the B-04 premultiplied check does not apply", n, 0);
+    if (!holds) { failed++; continue; }
+    taken++;
+    glDraw(&d);
+    layersDraw(&c);
+    expect(pictureDiff() <= 1, "route 1: the picture differs from GL's", n, pictureDiff());
+  }
+  expect(taken > 600 && failed > 100, "route 1: cases of both kinds", taken, failed);
+  {                                      /* still refused with the switch on: faded, straight blend, unblended, ALPHA source */
+    XenosCompose c;
+    Draw d;
+    xenos_compose_alpha_zero = 1;
+    quad(&d, 10, 10, 8, 8, 0, 0);
+    d.t.minFilter = d.t.magFilter = 0x2601;
+    d.s.blendOn = 1; d.s.alphaTest = 1; d.s.alphaFunc = 0x204;
+    for (int i = 0; i < 4; i++) for (int k = 0; k < 4; k++) d.v[i].color[k] = 128 / 255.0f;
+    xenos_compose_begin(&c, W, H);
+    expect(xenos_compose_draw(&c, d.slot, d.v, 4, &d.s, &d.t) == XC_ALPHA_TEST, "route 1: faded stays refused", 0, 0);
+    for (int i = 0; i < 4; i++) for (int k = 0; k < 4; k++) d.v[i].color[k] = 1;
+    d.s.blendOn = 0;
+    xenos_compose_begin(&c, W, H);
+    expect(xenos_compose_draw(&c, d.slot, d.v, 4, &d.s, &d.t) == XC_ALPHA_TEST, "route 1: unblended stays refused", 0, 0);
+    d.s.blendOn = 1; d.s.srcRGB = d.s.srcA = 0x302;
+    xenos_compose_begin(&c, W, H);
+    expect(xenos_compose_draw(&c, d.slot, d.v, 4, &d.s, &d.t) == XC_BLEND, "route 1: straight blend of a texture stays refused", 0, 0);
+    xenos_compose_alpha_zero = 0;
+  }
+}
+
 int main(int argc, char **argv) {
   unsigned seeds = argc > 1 ? (unsigned)atoi(argv[1]) : 3000, n;
   xenos_2d_allow_fade = 1;
@@ -987,6 +1054,7 @@ int main(int argc, char **argv) {
   b04Shift();                            /* last, so the tests above keep their random sequences */
   b04Fade();
   b04Stretch(seeds);
+  alphaZero();                           /* last: decision 16, route 1 */
   printf("test-compose: %s (%u updates compared, %u checks, %u failures)\n", failures ? "FAIL" : "PASS", compared, checks, failures);
   return failures != 0;
 }

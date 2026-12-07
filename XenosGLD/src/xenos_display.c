@@ -364,6 +364,25 @@ void xenos_display_draw(XenosDisplay *d, uint32_t slot, const XenosGLDVertex *v,
   }
   if (d->compose.reason == XC_OK && d->compose.count == had + 1) {
     if (d->layerCount < XC_MAX_LAYERS && takeTexels(&d->layers[d->layerCount], &d->compose.layer[had])) {
+      if (d->compose.layer[had].alphaZero) {
+        /* decision 16, route 1: the test may be dropped only if every texel of alpha 0 has colour 0; else as before the
+           route: a picture layer the CPU path draws (with "pictures"), or the update refused */
+        if (!xenos_compose_alpha_zero_holds(&d->compose.layer[had], d->layers[d->layerCount].texels)) {
+          free(d->layers[d->layerCount].texels);
+          d->layers[d->layerCount].texels = NULL;
+          d->counts.alphaZeroCpu++;
+          d->compose.count = had;
+          if (xenos_display_picture_layers && v != NULL) {
+            joinPending(d, drawingBounds(d, v, count), XC_ALPHA_TEST);
+          } else {
+            d->compose.reason = XC_ALPHA_TEST;
+            d->compose.refusedAt = d->compose.drawn;
+            d->compose.count = 0;
+          }
+          return;
+        }
+        d->counts.alphaZeroTaken++;
+      }
       if (xenos_compose_texels_taken(&d->compose, d->layers[d->layerCount].texels)) d->layerCount++;
       else { free(d->layers[d->layerCount].texels); d->layers[d->layerCount].texels = NULL; }   /* C3: the update refused */
     } else d->tooBig = 1;

@@ -1531,6 +1531,67 @@ static void lazyDirectPictures(unsigned rounds) {
          (unsigned)d.counts.directGpuOnly, (unsigned)d.counts.cpuCatchUps, cpuAfterRefused);
 }
 
+/* Decision 16, route 1: a linear one-to-one alpha-tested premultiplied copy with the switch on is a GPU layer when every
+   texel of alpha 0 has colour 0; with one such texel coloured (or with the switch off) it becomes a picture layer the CPU
+   path draws, and the update stays the GPU's (pictures on). Bookkeeping only; the pixels are test-compose's. */
+static void alphaZeroDisplay(void) {
+  uint32_t *texels = mmap((void *)0x24000000, 64 * 64 * 4, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANON, -1, 0);
+  const uint64_t address = (uint64_t)(uintptr_t)texels;
+  int round;
+  expect(address >> 32 == 0, "route 1: the texture's address must fit into 32 bits", 0, 0);
+  if (address >> 32 != 0) return;
+  queryWorks = screenWorks = 1;
+  gpuAnswer = XD_GPU_OK; gpuError = 0;
+  for (round = 0; round < 3; round++) {    /* 0: clean texels, 1: one alpha-0 texel coloured, 2: switch off */
+    XenosDisplay d;
+    XenosGLDVertex v[4];
+    XenosGLDState s;
+    XenosGLDTexture t;
+    XenosShownWhy why = XD_WHY_OK;
+    XenosShown shown;
+    int k, c;
+    for (k = 0; k < 64 * 64; k++) {
+      const uint32_t a = k % 3 ? (uint32_t)(k * 7) & 255 : 0;
+      texels[k] = a << 24 | (a / 2) << 16 | (a / 3) << 8 | a / 4;
+    }
+    if (round == 1) texels[5 * 64 + 9] = 0x00000100u;
+    clearScreen();
+    setShape(10, 10, 60, 40, 9);
+    xenos_display_picture_layers = 1;
+    xenos_compose_alpha_zero = round != 2;
+    xenos_display_init(&d, &hooks, XD_SHOW, 3, 100000);
+    expect(xenos_display_attach(&d, 1) == XD_TAKEN && xenos_display_stock(&d, 2), "route 1: taken", round, 0);
+    plainState(&s);
+    s.targets[0] = 4; s.blendOn = 1; s.alphaTest = 1; s.alphaFunc = 0x204;
+    memset(&t, 0, sizeof t);
+    t.internal = 0x8058; t.format = 0x80e1; t.type = 0x8367; t.width = t.height = t.row = 64; t.picture = (uint32_t)address;
+    t.minFilter = t.magFilter = 0x2601; t.wrapS = t.wrapT = 0x812f;
+    for (c = 0; c < 4; c++) {
+      v[c].x = c == 1 || c == 2 ? 30.0f : 4.0f; v[c].y = (float)d.height - (c >= 2 ? 24.0f : 3.0f); v[c].w = 1;
+      v[c].s = v[c].x; v[c].t = (float)d.height - v[c].y;
+      for (k = 0; k < 4; k++) v[c].color[k] = 1;
+    }
+    xenos_display_draw(&d, XC_SLOT_QUADS, v, 4, &s, &t);
+    if (round == 0) {
+      expect(d.layerCount == 1 && d.pending == 0 && d.counts.alphaZeroTaken == 1 && d.counts.alphaZeroCpu == 0,
+             "route 1: clean texels: a GPU layer", d.layerCount, d.counts.alphaZeroTaken);
+    } else {
+      expect(d.layerCount == 0 && d.pending && d.counts.alphaZeroTaken == 0 && d.counts.alphaZeroCpu == (round == 1),
+             "route 1: a coloured alpha-0 texel or the switch off: the CPU path draws it", d.layerCount, round);
+      expect(d.compose.reason == XC_OK, "route 1: the update stays composable", d.compose.reason, round);
+    }
+    xenos_display_drawn(&d);
+    expect(d.counts.pictureLayers == (round != 0), "route 1: a picture layer only when the CPU path drew it", d.counts.pictureLayers, round);
+    shown = xenos_display_flush(&d, &why);
+    expect(shown == XD_SHOWN_GPU && why == XD_WHY_OK, "route 1: shown by the GPU", shown, why);
+    xenos_display_end(&d);
+  }
+  xenos_compose_alpha_zero = 0;
+  xenos_display_picture_layers = 0;
+  munmap(texels, 64 * 64 * 4);
+  printf("alphazero (route 1): clean texels a GPU layer, a coloured alpha-0 texel and the switch off a picture layer\n");
+}
+
 int main(int argc, char **argv) {
   attachReasons();
   pictures(2000);
@@ -1542,6 +1603,7 @@ int main(int argc, char **argv) {
   lazyDirect(argc > 2 ? (unsigned)atoi(argv[2]) : 600);
   lazyDirectPictures(argc > 2 ? (unsigned)atoi(argv[2]) : 600);
   lazyDirectLater(argc > 2 ? (unsigned)atoi(argv[2]) : 600);
+  alphaZeroDisplay();                    /* last: decision 16, route 1 */
   printf("test-display: %s (%u checks, %u failures)\n", failures ? "FAIL" : "PASS", checks, failures);
   return failures != 0;
 }
