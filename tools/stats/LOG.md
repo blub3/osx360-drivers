@@ -947,7 +947,7 @@ the poll on (the first boot that has it). The script's `ioreg` reads on
 Tiger are now tested; its class pairing would need a look if a disk ever
 had more than one driver above its media.
 
-## 2026-12-07 06:47 to 06:55, task 5: the temperature lines, prepared for a boot with the poll on (host lane)
+## 2026-12-07 06:47 to 06:54, task 5: the temperature lines, prepared for a boot with the poll on (host lane)
 
 The lead's task at 06:47, after the owner's request at 06:40 in the lead's
 thread ("the temperature readings today from XenosStats", that is
