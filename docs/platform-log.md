@@ -331,7 +331,7 @@ Operands come from `save_vrN` if their bit is set in `save_vrvalid` AND the trap
   - 0 `divd`, 0 float in the hook object;
   - with the key off, the archive differs from `XAVE.MKE` only in XenonPlatform.
 
-**Result, host lane (19:20 to 19:40): the code is `8094c77` on `platform/av6-cold`, XenonPlatform 0.0.5d10, pushed.**
+**Result, host lane (19:10 to 19:18): the code is `8094c77` on `platform/av6-cold`, XenonPlatform 0.0.5d10, pushed.**
 - **Host test: XAV TEST PASS, 0 failures, 0 warnings.** H1 to H4 hold.
   - H1 covers **29 forms × 4 input sets**, not 22: `av_emu` knows the 22 and the 7 "in doubt", and the hook takes any word `av_emu` names.
   - The cold conditions are a pure function (`xav_cold_pick`) so the host can test them; the kernel helper only reads the values.
