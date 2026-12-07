@@ -209,6 +209,24 @@ The kernel log also says "Panic screen armed" and "No panic record from before t
 
 **The line for the owner if it panics:** "If the screen shows panic text, or the picture stops and SSH is gone for 30 s: please photograph the whole screen first, so that the text can be read. Then hold the power button until the light goes out, and press eject to start the default `rfsen`. Nothing on the stick needs to change."
 
+**Result: STOPPED at 18:14 (S2 fails).** The run was on the owner's "Yes" of 17:37 (desk note owner 17:37), the lead's `rfsen` boot of 17:35:26 (eject, cache boot 64,679, health PASS 17:36), claimed 17:38. Activity Monitor was open from 17:39:10 (the owner's own use, allowed by the lead). Records: `/tmp/claude-1000/s/751118246243/scratchpad/smp6/smp6-trial.log`.
+
+What ran:
+- **Starts:** processor 1 at 17:39:44; 2 to 5 at 17:44:56, 17:45:07, 17:45:18, 17:45:29. Each printed `0x0`, and `hw.availcpu` rose 2, 3, 4, 5, 6. **S1 passes.**
+- **Load:**
+  - P0 on one processor: one loop t1 = 4.57 s; six loops 31.25 s.
+  - With six: one load at 17:45:49, then idle with heartbeats until 17:48:50.
+  - From 17:48:52, `uptime6.sh`'s cadence: every 60 s six loops and a 16 MiB Ethernet round trip with MD5. My 17:36 list had a load only every 5 minutes; the 17:32 proposal said `uptime6.sh`'s load. Changed on the lead's 17:48 question, inside the owner's yes.
+- **S3 passes for every load (26):** the slowest of six was 4.11 to 4.26 s, against the limit 13.7 s. 25 Ethernet round trips were all OK.
+- **S4 held at P1 (17:44:55) and P6-15 (18:01:04):** the same GUI PIDs; 1,934,745 crash-log bytes; 36 `system.log` lines; no `panic.log`.
+- **Tiger told user tools six** (17:51): `hostinfo` "Processors active: 0 1 2 3 4 5", `hw.activecpu` 6. Activity Monitor showed one; it was started 34 s before processor 1.
+
+**The stop:**
+- The last heartbeat came at 18:13:57 (the Xbox's clock 18:13:51; `hw.availcpu` 6; load 1.05). That is 28.5 minutes after all six were up.
+- Cycle 26's single loop ended 18:13:55 (2.69 s). During its six loops SSH timed out at 18:14:09, then "No route to host". 3 heartbeats were missed by 18:14:31 (STOP line).
+- **S2 fails.** 214 heartbeats were answered before the stop. S5 to S7 were not reached.
+- Panic or hang: the owner's view of the screen (asked through the lead at 18:15).
+
 ## 2026-12-07: the AltiVec sitting, results (from 14:39; lead's run sheet)
 
 **A0 on `avoff`: PASS for my parts** (`av-read.sh a0 A0` at 14:39:34, looks only; the lead's eject start at 14:37:36, `XAVF.MKE` `c4dfc085…`).
