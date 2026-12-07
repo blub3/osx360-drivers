@@ -1,6 +1,6 @@
 #!/bin/bash
 # b21-run.sh: b21 (decision 9: XenosGPUEdramInit on in its own plist; the start's lines and the gate again at frame 50;
-# b01-run.sh saves the kernel buffer 1 s and 5 s after the load). Criteria: plan log, entry of 2026-12-07 09:30.
+# b01-run.sh saves the kernel buffer 1 s and 5 s after the load). Criteria: plan log, entry of 2026-12-07 09:07.
 # Each try is one load on a fresh start of the default rfsh1 in base state, released to gpu by the lead, on the owner's
 # word for that start. No restart.
 #   b21-run.sh stage          claim; stage b21 (63db5928, from the G5's gpu-b21) as /Library/OSX360Dev/xenos-b21 with b11's
@@ -107,7 +107,7 @@ else
 fi
 $S -n xbox 'cd ~/b01 && ./xenos-test status | head -1' | tee "$out/status-end.txt"
 kernel
-echo "== criteria (plan log 09:30), from $out/start-lines.txt (system.log and the kernel buffer, each line once)"
+echo "== criteria (plan log 09:07), from $out/start-lines.txt (system.log and the kernel buffer, each line once)"
 grep -a 'again at frame 50\|command processor\|refresh stopped\|marker\|hang\|stall' "$out/start-lines.txt" | sed 's/^.*XenosGPU: /XenosGPU: /' | awk '!seen[$0]++' | cut -c1-230
 echo "frames: $(sed -n 's/.*GPU running, \([0-9]*\) frames.*/\1/p' "$out/status-end.txt") (more than 1000, no stall or hang line above)"
 release "done; criteria to be judged from $out/start-lines.txt" " (b21 by hand, stays until the next restart)"
