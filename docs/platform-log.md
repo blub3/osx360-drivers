@@ -4,6 +4,15 @@ Non-GPU platform work on Mac OS X 10.4.11 for the Xbox 360 Slim. GPU results sta
 
 ## Next step
 
+**19:45 (2026-12-07): `avcold` is ready on my side** (entry "the cold gap", part "0.0.5d11"; `coordination/notes/lead.md` 19:44).
+- `XAVC.MKE` is `facf6b0a…`; XenonPlatform 0.0.5d11 (`9084ffc`, `platform/av6-cold`) is `c5507545…`; `AVCOLD.ELF` is `0967ee15…`.
+- The offsets are verified from the Xbox's own kernel. Tiger's checks pass.
+- Nothing of mine is loaded or changed on the Xbox; files are only in `~/osx360-platform/av6`.
+- Next:
+  1. The `avcold` sitting, if the lead and the owner hold it tonight: C1 (`altivec`'s cold runs), C2 (at least 10 minutes at the desktop), C3. One processor only.
+  2. After a pass: propose 0.0.5d11 for `main`, with the key off by default.
+  3. Then the earlier list below (the user test, G13, A6's split, `rfsen` criterion 7, `psinkr`).
+
 **15:23 (2026-12-07): the AltiVec sitting is over for me; nothing of mine is loaded or changed on the Xbox.** The results are in the entry "the AltiVec sitting, results" below:
 - A0, A1, A2, A6 (my parts) and A7 pass.
 - A3 and A4 fail at G13: only the first of 8 `vmsumshs` per window was emulated, and the 7 after it were refused as `NoVec`.
@@ -380,7 +389,15 @@ Operands come from `save_vrN` if their bit is set in `save_vrvalid` AND the trap
   | `save_vr0` | `vr_load` (called with r3 = r14): `addi r11,r3,0x80` | 0x80 | 0x80 |
 
   - The empty value: `_QNaNbarbarian` holds `7fffdead` ×4.
-  - All six named fields match. Whether this copy is the Xbox's `/mach_kernel` is the next look.
+  - All six named fields match.
+- **Tiger's checks (19:43:11 to 19:43:30, a look, the desk free).** They ran on `gpu`'s 19:13:25 boot, with b22 loaded and nothing loaded by me. The files are only in `~/osx360-platform/av6`.
+  - The Xbox's `/mach_kernel` has MD5 `def99c6ef0231ea3c2a627dd26201371` and 4,352,200 bytes: the same file as the copy the offsets were read from.
+  - `mkextunpack`: exit 0 on `XRSN.MKE` and on `XAVC.MKE`, 8 kexts each. The 7 others' executables and plists are byte-identical to `XRSN.MKE`'s.
+  - XenonPlatform differs only as intended: executable `c5507545…`, version 0.0.5d11, both AltiVec keys `<true/>`.
+  - `kextload -n -t -z` reports the kext valid (exit 0). The link at addresses (no load) gives exit 0 and 0 undefined symbols.
+- **To the lead (`coordination/notes/lead.md` 19:44):**
+  - **C4:** tonight's `avtold` run stands; with the key off the path is 0.0.5d9's (H4).
+  - **C2:** the shortest useful time is **10 minutes** at the desktop. Tonight `avtold` gave 365 `NoVec` in about 14 minutes, 37 of them in the first 2.3 minutes, so 10 minutes should bring about 250 cold words. The criteria are unchanged.
 
 ## 2026-12-07: step B on `avtold`: STOP at B1 (19:00; the owner's go 18:52 through the lead)
 
