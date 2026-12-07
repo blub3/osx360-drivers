@@ -11,7 +11,10 @@
  * bit alone and all of them at once. Bits are numbered as in the manual
  * (0 = most significant).
  *
- *   rsvprobe        the census of the variants, then the self-checks
+ *   rsvprobe          the census of the variants, then the self-checks
+ *   rsvprobe -record  the G5's registers: one line "in" with the inputs, then
+ *                     one line "rec" per base word and variant that runs
+ *                     (32 registers and VSCR after the word), for rsvcheck.c
  */
 #include <stdio.h>
 #include <string.h>
@@ -133,6 +136,29 @@ static void diff(const struct out *a, const struct out *b, char *buf, size_t n)
         k += snprintf(buf + k, n - k, "%svscr", k ? "," : "");
 }
 
+static int record;
+
+static void print_regs(const unsigned int vr[32][4], unsigned int vscr)
+{
+    int i, j;
+    for (i = 0; i < 32; i++)
+        for (j = 0; j < 4; j++)
+            printf(" %08X", vr[i][j]);
+    printf(" %08X\n", vscr);
+}
+
+static void record_word(const char *name, const char *what, unsigned int w)
+{
+    struct out o;
+    int rc = run_word(w, &o);
+    if (rc != 0) {
+        printf("norec %s %s 0x%08X rc=%d\n", name, what, w, rc);
+        return;
+    }
+    printf("rec 0x%08X %s %s", w, name, what);
+    print_regs((const unsigned int (*)[4]) o.vr, o.vscr);
+}
+
 static const char *sig_name(int s)
 {
     return s == SIGILL ? "SIGILL" : s == SIGBUS ? "SIGBUS" : s == SIGSEGV ? "SIGSEGV" : "signal";
@@ -164,7 +190,7 @@ static void probe(const char *name, const char *what, unsigned int w, const stru
     }
 }
 
-int main(void)
+int main(int argc, char **argv)
 {
     struct out base[NFORMS], again;
     struct tally t = { 0, 0, 0, 0, 0, 0 }, s = { 0, 0, 0, 0, 0, 0 };
@@ -175,6 +201,27 @@ int main(void)
     stub = mmap(0, 4096, PROT_READ | PROT_WRITE | PROT_EXEC, MAP_ANON | MAP_PRIVATE, -1, 0);
     ctx = mmap(0, 4096, PROT_READ | PROT_WRITE, MAP_ANON | MAP_SHARED, -1, 0);
     if (stub == MAP_FAILED || ctx == MAP_FAILED) { perror("mmap"); return 2; }
+    record = argc == 2 && strcmp(argv[1], "-record") == 0;
+    if (argc != 1 && !record) { fprintf(stderr, "usage: rsvprobe [-record]\n"); return 2; }
+    if (record) {
+        printf("rsvrecord format 1\n");
+        set_inputs();
+        printf("in");
+        print_regs((const unsigned int (*)[4]) ctx->vr_in, ctx->vscr_in[3]);
+        for (f = 0; f < NFORMS; f++) {
+            record_word(forms[f].name, "base", forms[f].word);
+            all = 0;
+            for (i = 0; i < forms[f].nbits; i++) {
+                unsigned int m = 1u << (31 - forms[f].bits[i]);
+                all |= m;
+                snprintf(what, sizeof what, "bit%d", forms[f].bits[i]);
+                record_word(forms[f].name, what, forms[f].word | m);
+            }
+            record_word(forms[f].name, "all", forms[f].word | all);
+        }
+        printf("end\n");
+        return 0;
+    }
     printf("rsvprobe format 1\n");
 
     /* R1: every base word runs, twice the same, and the emulator takes it as its form. */

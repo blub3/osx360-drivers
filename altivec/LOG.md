@@ -896,6 +896,39 @@ the reserved fields in `decode`, and `emutest`'s reserved list changing
 from "refused" to "taken as the base") is about ten lines; it is the next
 host step if wanted, and the design's question in the meantime.
 
+## 2026-12-07: the emulator takes words with reserved fields as the G5 does
+
+The lead, 06:56 by its message: "yes, make the emulator take these words as
+the G5 does (the project's rule: where results must match a real Mac, the
+G5 is the reference)"; the 78 words become a host test against the G5's
+recorded results, word for word; the existing tests still pass; on this
+branch only, nothing merged, nothing on the Xbox, the census build
+untouched.
+
+The change: `decode` in `emu/av_emu.c` no longer looks at the reserved
+fields of `mfvscr`, `mtvscr`, `vupkhpx`, `vupklpx`, `dss` and the X-form
+bits 7, 8 and 31 of `dst`, `dstst`, `dss`. The test: `rsvprobe -record`
+writes the G5's 32 registers and VSCR after each of the 10 base words and
+78 variants, with the inputs (`emu/results/g5-rsv-regs.txt`);
+`emu/rsvcheck.c` runs `av_emu` (the kernel build's object) on those inputs
+and compares every register and VSCR.
+
+### Criteria (written 06:56, before the first run)
+
+- **T1** The recording: two runs of `rsvprobe -record` on the G5
+  byte-identical; 88 records, no `norec`.
+- **T2** Before the change, `rsvcheck` fails: 10 taken and equal, 78
+  refused (the test sees the old behaviour).
+- **T3** After the change: `rsvcheck words=88 taken=88 equal=88 bad=0`;
+  with `-plant 5` exactly one record differs (`bad=1`).
+- **T4** `rsvprobe` (the census of the variants): as at 06:47 except
+  `emu=takes` on all 78 (`emu_takes=78`).
+- **T5** The existing tests: `tools/g5-emu.sh` (E1 to E8 and K1, K2; E8's
+  reserved line changed to "taken as the base form"), `run1.txt` differs
+  from the stored one only in the self-check lines; `tools/g5-trap.sh`
+  (T0 to T4) passes.
+- **T6** Nothing in `census/` changes.
+
 ## Next step
 
 - **Task 4 (AV-5, host part) is done**: items 1 to 4 above, branch

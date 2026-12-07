@@ -58,6 +58,12 @@ $(B)/rsvprobe: rsvprobe.c harness.s $(B)/av_emu.o
 	$(CC) $(CFLAGS) -force_cpusubtype_ALL -c -o $(B)/rharness.o harness.s
 	$(CC) $(CFLAGS) -o $@ $(B)/rsvprobe.o $(B)/rharness.o $(B)/av_emu.o
 
+# The emulator against the G5's recorded registers of those words; links the
+# kernel build's object, as emutest does.
+$(B)/rsvcheck: rsvcheck.c $(B)/av_emu.o
+	$(CC) $(CFLAGS) -mcpu=750 -c -o $(B)/rsvcheck.o rsvcheck.c
+	$(CC) $(CFLAGS) -o $@ $(B)/rsvcheck.o $(B)/av_emu.o
+
 check: $(B)/av_emu.o $(B)/av_emu40.o
 	@for o in $(B)/av_emu.o $(B)/av_emu40.o; do \
 	  u=`nm -u $$o`; \
