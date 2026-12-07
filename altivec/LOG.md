@@ -1137,6 +1137,72 @@ nanoseconds) and tell H2 from H1. That is a second run, the lead's to
 order. Whether VRSAVE keeps a value with MSR[VEC] on, or in supervisor
 mode, only a run under B (or a kext) shows.
 
+
+## 2026-12-07: B0b, VRSAVE timed (the lead, 11:26: "B0b: yes", on B0's terms)
+
+The lead's three additions: (1) rule out H3, an exception between the write
+and the read (a system call, a fault, a timer interrupt), which today
+clears VRSAVE on the way out whatever the register does. So the write, the
+read back and the timebase reads are consecutive instructions in one stub,
+repeated some thousand times. (2) Read what xnu does with `mfspr`/`mtspr`
+256 on a machine it believes has no AltiVec (the lead's memory: `Emulate.s`).
+(3) The cost and risk of a supervisor-mode census group; build it only on
+the lead's word.
+
+**Reading (11:27 to 11:29, xnu-792.24.17 `osfmk/ppc/`, on GitHub, to the
+screen).** The lead's memory does not hold for this version: no file
+handles VRSAVE for a machine without AltiVec.
+- `Emulate.s:66-67`: on a 64-bit CPU it jumps to `Emulate64` at once. Its
+  32-bit path handles only `lhbrx`, `lwbrx`, `sthbrx`, `stwbrx`, `dcbz`,
+  `lswx`, `stswx`, `stswi` and `lswi` (`:95-126`).
+- `Emulate64.s:54-60`: of the illegal instructions it emulates only `dcba`
+  (ignored) and `mcrxr`.
+- A VMX-unavailable exception on a CPU without AltiVec becomes a program
+  exception, "invalid instruction" (`lowmem_vectors.s:3021-3025`). A
+  program exception not emulated becomes EXC_BAD_INSTRUCTION
+  (`trap.c:509-529`), that is SIGILL.
+- So by reading, a trap of the user `mtspr` today would have given SIGILL,
+  which B0 did not see. H2 needs a path these files do not show (the
+  Xenon's own, or something outside xnu). **Not known; B0b measures it.**
+
+**The program** (`b0/b0b.c`, `b0/b0b_stubs.s`). One stub: a sentinel
+`0x13579BDF` into r7, then `mftb`, `mtspr 256,r3`, `mftb`, `mfspr r7,256`,
+`mftb` as consecutive instructions, then the stores. The record is touched
+before the timed part, and nothing is called in between. A control stub has
+the same layout, with `mr` in place of the two SPR words. Both run N =
+4,000 times, interleaved, with a different pattern each time. VRSAVE is
+restored at the end. A kernel round trip, `getppid()`, is timed 200 times
+for scale. The output gives readback counts (equal, 0, the sentinel, which
+means rD was not written, other), tick distributions (min, median, 99th
+percentile, max, buckets) and the records of interest.
+
+### Criteria (written 11:29, before any build or run)
+
+- **W1 Build:** G5, from clean, AV-1's flags, libSystem only. `otool` shows
+  the probe stub as `mftb`, `mtspr VRsave`, `mftb`, `mfspr VRsave`, `mftb`
+  in a row, and the control with `mr`. No vector, float or other SPR word
+  in `b0b.o`.
+- **W2 G5 reference:** a run finishes (exit 0, `end n=4000`). The probe's
+  readback equals its pattern in 4,000 of 4,000 (the G5's kernel keeps
+  VRSAVE across exceptions). The median `mtspr` and `mfspr` ticks are
+  within 5 of the control's.
+- **W3 Frame:** as V3. The desk is read before the claim (the lead uses it
+  for some minutes now), claimed only when free, one run as the normal
+  user, no `sudo`.
+- **W4 The Xbox's verdict, by the numbers:**
+  - **H1** (the Xenon keeps no user VRSAVE): the probe's readback is 0 (or
+    the sentinel) in at least 3,960 of 4,000. Its median `mtspr` and
+    `mfspr` ticks are within 5 of the control's, and below half the
+    `getppid` median: no trap.
+  - **H2** (a silent trap): the median `mtspr` (or `mfspr`) is at least
+    half the `getppid` median.
+  - **H3** (exceptions clear it): the readback equals the pattern in at
+    least 3,960 of 4,000; the misses lie only in long windows.
+  - Anything else is written down as it is, with no verdict.
+- **W5 Stop:** exit 3, death by a signal (SIGALRM after 30 s included), no
+  `end` line, or SSH not answering afterwards.
+- **W6 After:** the same boot, nothing loaded, released with what is left.
+
 ## Next step
 
 - **The census has run** (2026-12-07 09:17 to 09:24, "The census on the
