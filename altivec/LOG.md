@@ -929,6 +929,34 @@ and compares every register and VSCR.
   (T0 to T4) passes.
 - **T6** Nothing in `census/` changes.
 
+### Results, 2026-12-07 06:56 to 06:59 (G5, load 0.04 to 1.5)
+
+| | |
+| --- | --- |
+| T1 recording | pass: two runs byte-identical (SHA-1 `e24b066f…`), 88 records, no `norec`; stored as `emu/results/g5-rsv-regs.txt` |
+| T2 before the change | pass: `rsvcheck words=88 taken=10 equal=10 bad=78` (the 78 refused), exit 1 (`emu/results/rsvcheck-before.txt`) |
+| T3 after the change | pass: `rsvcheck words=88 taken=88 equal=88 bad=0`; with `-plant 5` one difference (`mfvscr` bit 15, v3 word 3), `bad=1`, exit 1 |
+| T4 `rsvprobe` | pass: the 06:47 output with `emu=takes` on all 78, `emu_takes=78`, nothing else changed |
+| T5 existing tests | pass: `g5-emu.sh` K1, K2, E3 to E8 ("criteria failed: none"), 50,331,648 cases, 0 mismatches; `run1.txt` differs from the stored one only in the self-check lines (`reserved n=11 taken as the base form`, `notmine n=1`); `g5-trap.sh` T1 to T4 pass, 35 of 35 forms, 4304 traps |
+| T6 census | pass: no file in `census/` changed (`git diff`) |
+
+The emulator object is smaller: 1315 instructions (gcc-4.2, was 1339) and
+1231 (gcc-4.0, was 1251), still no vector or floating-point instruction.
+The stored outputs in `emu/results/` are replaced by the new run
+(`run1.txt` SHA-256 `86734c03…`).
+
+**The census build does not contain the emulator.** `census/Makefile` and
+`tools/g5-census.sh` on `altivec/census` name no file of `emu/`; the kext
+probes words and records traps, it emulates nothing. Queue entry 16's
+bundles need no rebuild for this change, and none was made.
+
+Still not measured: a G4 (only the PowerPC 970 was), and the Xenon (the
+census probes the words without reserved bits). For `dst` and `dss` the
+G5's "same result" means only no trap and no register changed. Compilers
+do not set these bits; a program meets such a word only in hand-written
+code. What the manual says about reserved fields in an instruction was not
+read.
+
 ## Next step
 
 - **Task 4 (AV-5, host part) is done**: items 1 to 4 above, branch
@@ -945,9 +973,8 @@ and compares every register and VSCR.
   thread's files) or wherever the lead decides; then AV-7 measures its cost
   on the Xbox. If the census finds forms outside the emulator's 32 that
   trap, adding them is a new task for this thread.
-- **Reserved fields on the G5: measured** (2026-12-07 06:47, "AV-4 open
-  point"): the G5 ignores them in all ten forms; the emulator refuses them.
-  One host step is left from it: make `av_emu` take these words as the G5
-  does (about ten lines, with `emutest`'s check changed), if the lead or
-  the design wants the emulator to match the G5 there. Nothing else for
-  this thread on the host that needs neither the owner nor the Xbox.
+- **Reserved fields: the emulator takes them as the G5 does** (2026-12-07
+  06:59, the lead's order of 06:56): T1 to T6 pass; `rsvcheck` against
+  the G5's recorded registers is part of the host tests now. Not merged.
+  The census bundles are unaffected. Nothing else for this thread on the
+  host that needs neither the owner nor the Xbox.

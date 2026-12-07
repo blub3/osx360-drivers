@@ -1,7 +1,8 @@
 emutest format 1
 seed 0x0A17EC01 scale 64 block 256
 selfcheck list forms=175 set=35 other=140
-selfcheck reserved n=12
+selfcheck reserved n=11 taken as the base form
+selfcheck notmine n=1
 selfcheck bad=0
 # self-test: vmsumuhs's cases are emulated with vmsumuhm's word
 vmuloub    base=0x10000008 cases=24576 random=16384 edge=4096 mixed=4096 blocks=96 sat_set=0 mismatches=0

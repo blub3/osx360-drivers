@@ -197,12 +197,17 @@ static int self_checks(void)
 {
     int i, bad = 0, mine = 0, other = 0, found;
     struct av_vstate s;
-    static const unsigned int reserved[] = {
-        0x10000604 | 1u << 16, 0x10000604 | 1u << 11,      /* mfvscr with vA, vB */
-        0x10000644 | 1u << 21, 0x10000644 | 1u << 16,      /* mtvscr with vD, vA */
-        0x1000034E | 1u << 16, 0x100003CE | 1u << 16,      /* vupkhpx, vupklpx with vA */
-        0x7C00066C | 1u << 16, 0x7C00066C | 1u << 11,      /* dss with rA, rB */
-        0x7C0002AC | 1u, 0x7C0002AC | 1u << 23, 0x7C0002EC | 1u << 24,  /* dst, dstst: bit 31, bits 7-8 */
+    /* Words with a reserved field set: taken as their base form, as the G5
+       does (LOG.md, 2026-12-07; the registers are checked by rsvcheck.c). */
+    static const struct { unsigned int word; const char *name; } reserved[] = {
+        { 0x10000604 | 1u << 16, "mfvscr" }, { 0x10000604 | 1u << 11, "mfvscr" },   /* vA, vB */
+        { 0x10000644 | 1u << 21, "mtvscr" }, { 0x10000644 | 1u << 16, "mtvscr" },   /* vD, vA */
+        { 0x1000034E | 1u << 16, "vupkhpx" }, { 0x100003CE | 1u << 16, "vupklpx" }, /* vA */
+        { 0x7C00066C | 1u << 16, "dss" }, { 0x7C00066C | 1u << 11, "dss" },         /* rA, rB */
+        { 0x7C0002AC | 1u, "dst" }, { 0x7C0002AC | 1u << 23, "dst" },              /* bit 31, bit 8 */
+        { 0x7C0002EC | 1u << 24, "dstst" },                                        /* bit 7 */
+    };
+    static const unsigned int notmine[] = {
         0x10000023,                                        /* VA form XO 35: not AltiVec */
     };
 
@@ -242,14 +247,22 @@ static int self_checks(void)
         printf("selfcheck list: %d set forms found in the list, %d expected\n", mine, NSETFORMS);
         bad++;
     }
-    /* Words with a reserved field set are refused. */
     for (i = 0; i < (int)(sizeof reserved / sizeof reserved[0]); i++) {
-        if (av_emu(reserved[i], &s) != AV_EMU_NOT_MINE) {
-            printf("selfcheck reserved 0x%08X: taken as %s\n", reserved[i], av_emu_name(reserved[i]));
+        const char *got = av_emu_name(reserved[i].word);
+        if (!got || strcmp(got, reserved[i].name) != 0 || av_emu(reserved[i].word, &s) != AV_EMU_DONE) {
+            printf("selfcheck reserved 0x%08X: taken as %s, not as %s\n", reserved[i].word,
+                   got ? got : "not mine", reserved[i].name);
             bad++;
         }
     }
-    printf("selfcheck reserved n=%d\n", (int)(sizeof reserved / sizeof reserved[0]));
+    printf("selfcheck reserved n=%d taken as the base form\n", (int)(sizeof reserved / sizeof reserved[0]));
+    for (i = 0; i < (int)(sizeof notmine / sizeof notmine[0]); i++) {
+        if (av_emu(notmine[i], &s) != AV_EMU_NOT_MINE) {
+            printf("selfcheck notmine 0x%08X: taken as %s\n", notmine[i], av_emu_name(notmine[i]));
+            bad++;
+        }
+    }
+    printf("selfcheck notmine n=%d\n", (int)(sizeof notmine / sizeof notmine[0]));
     printf("selfcheck bad=%d\n", bad);
     return bad;
 }
