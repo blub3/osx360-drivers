@@ -31,9 +31,14 @@ DESK=$root/coordination/xbox/desk.sh
 HOLDER=$root/coordination/xbox/HOLDER
 HEALTH=$root/osx360-drivers/tools/host/xbox-health.sh
 [ -x "$DESK" ] || { echo "census-sitting: desk.sh not found above $here"; exit 2; }
-OUT=$here/out/census
+# CENSUS_OUT: the build to use (default out/census; the chain census of step A:
+# the altivec/census-chain worktree's out/census-chain/on). CENSUS_RDIR: its
+# folder on the Xbox under ~ (default osx360-altivec/census-r, the census of
+# 09:21; the chain census: osx360-altivec/chain-r).
+OUT=${CENSUS_OUT:-$here/out/census}
 SIT=$OUT/sitting
-RDIR='osx360-altivec/census-r'
+RDIR=${CENSUS_RDIR:-osx360-altivec/census-r}
+case "$RDIR" in osx360-altivec/*) ;; *) echo "census-sitting: CENSUS_RDIR must be under osx360-altivec/"; exit 2 ;; esac
 ID=fish.goldfish64.osx360.AVCensus
 DECODE="python3 -I $here/tools/census-decode.py"
 X() { timeout "$1" ssh -o IgnoreUnknown=UseKeychain -o BatchMode=yes -o ConnectTimeout=10 xbox "${@:2}"; }

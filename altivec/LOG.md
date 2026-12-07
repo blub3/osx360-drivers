@@ -1277,6 +1277,55 @@ word).**
   a "trap" record, not a panic. A supervisor `mtspr 256` runs today at
   every exception exit (`:3465`), so it adds nothing new.
 
+
+## 2026-12-07: G14, VRSAVE in supervisor mode (branch `altivec/census-g14`, from `altivec/b0-vrsave` `c63b0f5`)
+
+The lead, 11:33: "G14: yes, build it". Under B, Tiger reads VRSAVE in
+supervisor mode at every exception entry (`lowmem_vectors.s:2052`), where
+nothing can catch a refusal. The group runs `mtspr`/`mfspr 256` in
+supervisor mode with MSR[VEC] off and on, interrupts off, and the hook
+armed. Its executable is its own, so G00 to G13 stay byte-identical. It
+must not hold up step A: it runs by hand under my claim, on `avemu` after A6
+or on the sitting's last boot after `gpu`'s release, never before `gpu`'s
+run on the default's boot.
+
+**Staged at 11:34 to 11:39** (a look, desk notes 11:34 and 11:39). The 14
+bundles of `e2ba763` (source equal on the G5, executable `788fd167…`, key
+true) are in `~/osx360-altivec/chain-r`, root:wheel, none writable by group
+or others, all valid by `kextload -n -t`, `-n -s` exit 0 for g00 and g12,
+nothing loaded. AV-1's program (`avtest` `1c5f72a2…`, `e2ba763`'s
+source) is in `~/osx360-altivec/av1`. `census-sitting.sh` now takes
+`CENSUS_OUT` and `CENSUS_RDIR`; the census of 09:21 stays in `census-r`.
+
+**Design.** A build flag `CS_G14` (`make VRSAVE=1`) makes a second
+executable, `AVCensus-g14`, from the same sources plus `census_vr.c` and
+`vrstubs.s`: `cs_vr_w` (`mtspr 256,r3; blr`) and `cs_vr_r` (`mfspr
+r3,256; blr`; r3 enters as a sentinel, so a caught read shows it). For VEC
+off, then VEC on, with interrupts off for the whole sequence of 7 steps:
+read the start value, write `0xA5C3F00F`, read, write `0x5A3C0FF0`, read,
+write the start value back, read. Each word is armed alone, so a trap names
+its step. The hook word goes in and out as in G00 to G13. Records: 14 × 32
+bytes, `CensusVRSave`; state "vrsave done". G14's plist is the template's,
+with count 0 and cost 0.
+
+### Criteria (written 11:40, before any code is built)
+
+- **G1 G00 to G13 untouched:** the default build (`VRSAVE=0`) gives the
+  executable `788fd167…` again, byte for byte.
+- **G2 Build:** from clean on the G5 with `VRSAVE=1`. `AVCensus-g14` has
+  the same imports as `AVCensus` (no new one). K2 (no vector or float word
+  in the C and C++ parts, G14's included) and K4 (G00 to G13 one
+  executable; g14 holds `AVCensus-g14`) pass.
+- **G3 Host:** the twin runs G14's code path on the G5 in user mode
+  (VRSAVE works there, B0b): both VEC states "works". A refusal planted in
+  the twin ends in a "trap" record, never anything else. CC1 to CC5 still
+  pass.
+- **G4 On the Xbox, later, by hand** (not run now): the verdict per VEC
+  state is "works" (every read equals what was written), "traps" (a
+  step's word caught by the census, trap number and SRR1 kept), or "not
+  kept". Stop: anything other than a record (no answer, a panic, the state
+  not "vrsave done"); the state is written to a log first.
+
 ## Next step
 
 - **The census has run** (2026-12-07 09:17 to 09:24, "The census on the
