@@ -33,7 +33,7 @@ Next for CP-6:
 
 **Since 21:49 (lead):** `psink` is replaced by **`psinkr`**, CP-6 on the default `rfsh1` (`platform/cp6-rfsh1`, XenonPlatform 0.0.5d7 `dc24fd67…`, `XPSR.MKE` `57b4152c…`). `smcwat` is replaced by **`smcwr`** (`XSWR.MKE` `02eac81d…`). Both are composed and checked on the PC and the G5, and Tiger's checks passed at 22:08. Next: a sitting when the lead puts them in the queue. The sensor poll merges cleanly into `main`, with the poll off by default. The lead merged it at 22:01 (`57f49da`). Entry "My test archives composed again on `XRF1.MKE`" below.
 
-**Since 06:47 on 12-07 (lead):** temperatures today by one start of `smcwr`; criteria T1 to T6 written at 06:50 (entry "Temperatures today" below). A reload of XenonSMC on a running boot: no. For the default I propose `main`'s 0.0.5d2 with the key on, after one start of its own. Next: the reads of `smcwr` when the lead stages it and the owner starts it; `smcwat` 4 on the same boot on the lead's word.
+**Since 06:47 on 12-07 (lead):** temperatures today by one start of `smcwr`; criteria T1 to T6 written at 06:50 (entry "Temperatures today" below). A reload of XenonSMC on a running boot: no. For the default I propose `main`'s 0.0.5d2 with the key on, after one start of its own. Next: the reads of `smcwr` when the lead stages it and the owner starts it; `smcwat` 4 on the same boot on the lead's word. **06:56 (lead):** the default candidate `rfsen` (`XRSN.MKE` `92025222…`, `RFSEN.ELF` `19ec648b…`, XRF1.MKE with only `main`'s XenonSMC 0.0.5d2 and the poll on) is composed, and Tiger's checks passed at 06:56. Its criteria 1 to 7 were written at 06:57. The lead puts `smcwr` or `rfsen` to the owner; I read whichever starts.
 
 After that, the platform track has nothing left in the host lane that is worth doing before the network sink exists. SC-1's second half needs a six-processor profile and the owner.
 
@@ -91,6 +91,52 @@ make -C XenonPlatform OSX_VERSION=tiger DARLING_SHELL= AS=/usr/bin/as \
 ```
 
 - Firmware passes no boot-args and the console has no working NVRAM. Test builds enable a feature with a personality property in the test mkext, for example `XenonPmapStats`.
+
+## 2026-12-07: `rfsen`, a default candidate: `rfsh1` with `main`'s XenonSMC 0.0.5d2 and the poll on (composed and checked; lead 06:56)
+
+The lead, 06:56: compose the proposed archive so that the owner can choose between `smcwr` (ready, not a default candidate) and this one (a default candidate) for today's start.
+
+**Build.** G5 `~/osx360-build/platform/d2on/`: `main` `57f49da` (`Makefile`, `XenonSMC`, `common`, `include`), from clean, 0 warnings. The executable is `ee7fc9cc54d8005adac73ccb8e7d0691` (55,016 bytes), byte-identical to the 0.0.5d2 that passed block P. The plist is `59493415…` (poll `false`). One line changed (`<false/>` → `<true/>` after `XenonSMCSensorPoll`) gives `de241ceda6e4da06ebf04ab78c847e71`: **byte-identical to `smcsen`'s tested plist**. No limits and no logging keys: 0.0.5d2 has none.
+
+**Profile `rfsen`** (G5 `~/osx360-build/platform/rs-out/` with `MD5SUMS`; the same two files on the Xbox's disk in `~/osx360-platform/rs/`):
+
+| File | Size | MD5 | Made from |
+| --- | --- | --- | --- |
+| `XRSN.MKE` | 407,040 | `92025222f2581801b7bb043fd36d4149` | `XRF1.MKE` (`a19b45b8…`, the same as on the stick) with only XenonSMC replaced (`repack_kext.py`: the other seven byte-identical) |
+| `RFSEN.ELF` | 722,228 | `19ec648b2fcb7919ab3e8bcc776dc8c6` | `RFSH1.ELF` (`45f8849d…`, the same as on the stick) with `XRF1.MKE` → `XRSN.MKE` (2 bytes differ; `xbox360-profile-elf.py`) |
+
+Names: `RFSEN.ELF`, `XRSN.MKE`, `kboot.conf.before-rfsen.bak`, entry `rfsen`. None is on the stick (read 06:55, 256 entries) or in `THREADS.md` or the queue.
+
+**Tiger's checks: pass** (06:56:24 to 06:56:43, a look on the eject boot of 06:29:36, desk free, XenosGPU b19 loaded by hand and left alone):
+- `mkextunpack`: exit 0 and 8 kexts for both `XRSN.MKE` and `XRF1.MKE`. IOGraphicsFamily, XenonAudio, XenonEthernet, XenonFramebufferTest, XenonPCI, XenonPlatform and XenonSATA have executables and plists identical to `XRF1.MKE`'s. Only XenonSMC differs: executable `ee7fc9cc…`, plist `de241ced…`.
+- `kextload -n -t -z`: exit 0, "appears to be valid".
+- `kextload -n -z -s` with IOPCIFamily at `0x1925b000` and XenonSMC at `0x1e4bd000`: exit 0, 0 undefined, symbol file 22,640 bytes. `XRF1.MKE`'s XenonSMC as the control: exit 0, 0 undefined, 18,804 bytes.
+- `kextstat` afterwards: as booted (XenonSMC 0.0.5d1, XenosGPU loaded by hand). Nothing was loaded.
+
+### Pass criteria for `rfsen` (written 2026-12-07 at 06:57, before any run)
+
+Block P's criteria on `rfsh1`. One start from the eject button, one processor, the television on before the eject button is pressed.
+
+1. **Boot:** SSH within 5 minutes of the eject button; WindowServer, loginwindow, Dock and Finder running. `desk.sh state` shows the seven project drivers with XenonSMC **0.0.5d2**, processors running 1, no `panic.log`. The kind of boot is written down, with this boot's `vm_page_bootstrap` free pages.
+2. **Poll on:** this boot's `system.log`, counted without `sudo:` lines, has exactly 1 line `Sensor poll every 10 s (get temperature only)` and 0 lines `Sensor poll not started`. `ioreg` shows `XenonSMCSensorPoll = Yes` and `SMCSensorSeconds = 10`.
+3. **Pace and answers:** `smc-sensors.sh -n 2 -i 60`: `SMCSensorRequests` +5 to +7, `SMCSensorReplies` +5 to +7, `SMCSensorWriteFailures` 0 in both, replies ≥ requests − 1 in each.
+4. **Values at idle:** `smc-sensors.sh -n 10 -i 10`, at least 10 minutes after the desktop appeared, nothing loaded by hand before it. In every read: all four temperatures, each 20.00 to 95.00 °C, no change above 5.00 °C between two reads, the reply's first byte `07`, `SMCFanTargetRaw` 0 to 100.
+5. **Clock:** the Xbox's `date` within 5 s of the PC's, read within 15 minutes of the kernel's start (SC-4: the clock loses about 9 s an hour).
+6. **Regressions:** `xbox-health.sh` with 0 failures (SSH, WindowServer, Finder, Dock, an Ethernet transfer, audio).
+   - **6b, new for a default candidate:** the lead's ping from the PC, 600 at 20 ms, nothing loaded by hand: 600 of 600 answered, the longest at most 40 ms (the `au6` sheet's figure; `rfsh1` gave 8.4 ms).
+7. **Power-off with the poll running:** `sudo shutdown -h now` switches the console off within 60 s; the owner sees the light go out. It counts at the end of this boot, whenever that is. Until then `rfsen` has passed 1 to 6 and 7 is open.
+- XenonStats against `ioreg` is the `stats` thread's own check.
+
+**How they differ from `smcwr`'s T1 to T6:**
+- 0.0.5d2 instead of 0.0.5d3: criterion 2 has 1 line, not 3, and there are no limit lines.
+- Criterion 4 waits 10 minutes after the desktop with nothing loaded by hand; T4 had no wait.
+- 6b, the ping, is new.
+- 7 is part of the pass, not only written down.
+- Nothing of block P is left out. The sync button and the load belong to SC-3, which is not in this archive.
+
+**If it became the default (the owner's decision):**
+- **Free pages:** measured only at its first start. My expectation from the size is about 64,679 with the cache, against `rfsh1`'s 64,684. `XRSN.MKE` is 20,000 bytes (about 5 pages) larger than `XRF1.MKE`, and `smcsen` against `gdvfix` gave 64,693 against 64,697.
+- **Everything else:** no number exists for this archive until its first start; 6b gives the first. Its only new work is one `0x07` message to the controller every 10 s and one interrupt back. I expect no measurable change in `kernel_task`, the perl loop, ping, audio or network, but that is expected, not measured. The base-state rule makes it a new base all the same.
 
 ## 2026-12-07: Temperatures today: `smcwr`'s short start, criteria written before any run; no reload on a running boot; a proposal for the default (lead 06:47)
 
