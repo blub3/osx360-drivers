@@ -1484,6 +1484,54 @@ not measured):
   - vspltish, vspltisw, vxor, lvx, mtvscr and vor, all "works" in the census.
   - None of the 22.
 
+## 2026-12-07: A0d on `avoff` (sitting step 2), criteria written 14:41, before the run
+
+`tools/av1-xbox.sh A0d`, once, as the normal user, on the `avoff` boot of
+14:37:36 (cache boot, 64663 free pages, XenonPlatform 0.0.5d9 with the key
+off, one processor, nothing loaded by hand). Pass if all hold:
+
+- **D1** `avtest` on the Xbox is the staged one (MD5 `1c5f72a2…`).
+- **D2** The program ends in SIGILL: exit status 132. Tiger is not told
+  about AltiVec, so the first vector instruction gets the kernel's SIGILL
+  (`trap.c:509-523`), as on the default.
+- **D3** The Xbox stays up: SSH answers after the run, `desk.sh state`
+  names the same boot (14:37:36), one processor, no `panic.log`.
+
+### Result (run 14:41:03 to 14:41:18 by the PC's clock, under my claim 14:41)
+
+Records: `results/av1-xbox-2026-12-07/A0d/` (`run.txt` MD5 `4cae0370…`).
+
+- **D1 pass:** MD5 `1c5f72a2b28b610233a2b1ec8f2c952e`.
+- **D2 FAIL as written:** exit 0, not 132. My criterion was wrong about the
+  program: AV-1 catches a signal in each line with its own handler and goes
+  on (the same design as B0's probe), so it does not die of SIGILL. What it
+  shows is what D2 was meant to show:
+  - every vector instruction got SIGILL: `end lines=33421 traps=33191`,
+    33,191 `#trap sig=4 code=1`;
+  - 33,185 lines `TRAP ILL at=harness+0x30 word=7d45f8ce`: the harness's
+    first `lvx` (31/103 in `instructions.tsv`), before the instruction
+    under test; the self tests too (`selftest badaddr` says `TRAP ILL`, not
+    `TRAP MEM`);
+  - `pre lvx`, `stvx`, `lvx-stvx`, `mfvscr`, `mfvscr-stvx`, `lvx-mtvscr`:
+    `TRAP ILL at=insn`; `pre lvx-stvx-copy` is not printed (1 "missing" in
+    avcompare);
+  - `pre mfspr-vrsave > ok`, `pre mtspr-vrsave > ok`: user VRSAVE works
+    without AltiVec, as B0b measured;
+  - `# commpage capabilities=0x00060812 kHasAltivec=0`, `altivec=-1`.
+  - avcompare against the G5: exit 1, 2 lines equal (the two VRSAVE
+    lines), 33,128 differences (1 missing, 33,127 traps).
+- **D3 pass:** the same boot 14:37:36 before and after, one processor, no
+  `panic.log`, SSH answered.
+
+**The same corrected for A6** (`avemu`, run sheet step 4; written 14:43,
+before that run): exit 0, and the same shape as A0d: `traps=33191`, every
+trap `sig=4`, the two VRSAVE `pre` lines `ok`, the same boot after, no
+`panic.log`. A6 fails if the program dies of a signal, if any line other
+than the two VRSAVE lines runs without a trap, or if the boot changes.
+Which of `platform`'s refusal counters these traps raise is not known to
+me: a trap at the harness's `lvx` with MSR[VEC] off may never reach the
+hook as a program exception.
+
 ## Next step
 
 - **The census has run** (2026-12-07 09:17 to 09:24, "The census on the

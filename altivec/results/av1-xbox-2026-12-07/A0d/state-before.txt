@@ -1,0 +1,1 @@
+booted 12-07 14:37:36; firmware handle 07e69a14; kboot.conf 1a499d7e92972698171e080d90b3e846 default=avoff; drivers: XenonPlatform XenonPCI XenonFramebufferTest XenonSATA XenonEthernet XenonAudio XenonSMC; processors running 1; no panic.log; driver cache used (BootXCacheHits 0x000000c2)

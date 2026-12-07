@@ -1,0 +1,6 @@
+exit 0
+   66855
+vxor sat0=1 a=v000 b=v000 > TRAP ILL at=harness+0x30 word=7d45f8ce
+#trap sig=4 code=1
+end lines=33421 traps=33191
+-- stderr:
