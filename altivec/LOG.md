@@ -1014,6 +1014,74 @@ Not tested here: anything on Tiger's kernel (no link check: the Xbox is not
 this thread's today), XenonPE's real hook (the chain is simulated in the
 twin and in `hooktest`), the Xenon's cost.
 
+The lead, 11:17: accepted as built; `platform` now publishes
+`XenonAltiVecHookFunction` at install too (`729faaa`), so the registry read
+before each load is a check, no longer a need.
+
+## 2026-12-07: B0, VRSAVE in user mode (branch `altivec/b0-vrsave`, from `altivec/census-chain` `e2ba763`)
+
+The lead, 11:17 (from `platform`'s note of 11:12): under step B the
+commpage's `bcopy_970`, `memset_g5` and `bigcopy_970` read and write
+VRSAVE (SPR 256) **in user mode**, and SPR 256 is not among the census's
+175 words. If the Xenon refuses it, every process that copies memory dies.
+A user program decides it before B goes into a sitting. The branch starts
+from my last branch, not `main`, so that this log goes on where it stands.
+
+**Reading (11:17 to 11:19; xnu-792.24.17 `osfmk/ppc/commpage/`, read from
+GitHub's `apple-oss-distributions/xnu` to the screen, nothing saved).** The
+user-mode words of the three routines, by mnemonic:
+- vector: `lvx`, `lvxl`, `stvx`, `stvxl`, `lvsl`, `vperm`, `vor`. All
+  seven are "works" in the census (indices 4, 5, 10, 12, 16, 63, 111),
+  measured in supervisor mode; under B they run in user mode. The decode
+  is the same, but user mode was not measured.
+- VRSAVE: `mfspr rv,vrsave` and `mtspr vrsave,…`, in all three. **The only
+  words outside the census that today's commpage does not already run.**
+- cache: `dcbt` and `dcbtst` (plain form, `dcbt 0,rs`, `dcbt c256,rs`),
+  `dcbzl`/`dcbz128` (`memset_g5`, `bigcopy_970`). Today's `bcopy_64` has
+  `dcbt`/`dcbtst`, and today's `bzero_128` has `dcbz128`.
+- 64-bit integer: `ld`, `ldu`, `std`, `stdu`, `cmpd`. Today's `bcopy_64`
+  (26 `ld`, 26 `std`, 4 `ldu`, 4 `stdu`) and `memset_64` have them.
+- No privileged word: no `mfmsr`, `mtmsr(d)`, and no other SPR.
+- "Today's commpage runs them" holds only if the Xbox's capabilities word
+  selects `bcopy_64` (`k64Bit`, without `kHasAltivec`) and `bzero_128`
+  (`kCache128`, `k64Bit`). The probe prints that word on the Xbox. Bits
+  are from `osfmk/ppc/cpu_capabilities.h:41-62`. The G5 shows `0x38020f13`:
+  kHasAltivec, k64Bit, kCache128, the stream bits, TLS, 2 processors,
+  GraphicsOps, Stfiwx, Fsqrt.
+
+**The probe** (`b0/vrsave.c`, `b0/vrsave_stubs.s`): `mfspr r3,256` and
+`mtspr 256,r3`, each alone in a stub. Seven steps run before anything is
+printed: read the start value; write `0xA5C3F00F`, read back; write
+`0x5A3C0FF0`, read back; write the start value back, read back. A signal
+inside a step (SIGILL, SIGTRAP, SIGBUS, SIGSEGV, SIGFPE) is caught by a
+`SA_SIGINFO` handler, recorded with the step, the word, `si_code` and
+`si_addr`, and the next step runs. `alarm(10)` ends a hang. Exit 0 works,
+2 a SIGILL or a value not kept, 3 another signal.
+
+### Criteria (written 11:20, before any build or run)
+
+- **V1 Build** (G5, from clean, `-arch ppc`, 10.4 SDK, 10.4 target): `otool`
+  shows the two stubs as `mfspr r3,256` (or `mfvrsave`) and `mtspr 256,r3`.
+  The program prints their words from memory: `0x7C6042A6` and
+  `0x7C6043A6` (platform's words, assembled on the G5).
+- **V2 G5 reference:** three runs, each exit 0, no signal; patterns 1 and 2
+  and the start value read back equal; the three outputs identical.
+- **V3 The Xbox run, the frame:** the desk claimed by `altivec` (not
+  quiet); the desk log's last lines read; `desk.sh state` before and after
+  names the same boot (`rfsen`, 11:12:07). The program runs once, as the
+  normal user (no `sudo`), from `~/osx360-altivec/b0/`.
+- **V4 The Xbox result is one of three, each a result, not a stop:**
+  (a) **works**: exit 0, no signal, both patterns and the start value read
+  back; (b) **traps**: exit 2, SIGILL caught at a step of `mfspr` and/or
+  `mtspr`, recorded with `si_code` and `si_addr`; (c) **not kept**: exit
+  2, no signal, a read back differs (logged with the values). (b) or (c)
+  means B cannot go into a sitting as planned.
+- **V5 Stop** (nothing more is run; desk note; the lead told): exit 3 (a
+  signal other than SIGILL), exit 4, death by any signal (SIGALRM
+  included), no `end` line, or SSH not answering afterwards.
+- **V6 After:** `desk.sh state` the same boot, nothing loaded by hand, and
+  the Xbox released: "left: nothing; files in ~/osx360-altivec/b0/".
+
 ## Next step
 
 - **The census has run** (2026-12-07 09:17 to 09:24, "The census on the
