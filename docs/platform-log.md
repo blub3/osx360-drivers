@@ -181,6 +181,24 @@ Not known:
 - If the cause is elsewhere, they fail as G13 did.
 - AV-1's `lvx`/`stvx` around each word would hide it either way. A user test with two of the 22 back to back is needed before B counts.
 
+**A6 on `avemu`: PASS for my parts** (`altivec` ran AV-1 at 15:14 on the owner's 15:13 go; my read `av-read.sh a0 A6` at 15:15:46).
+
+The 33,191 user traps (exit 0, all `SIGILL`, output byte-identical to A0d's) raised:
+
+| Counter | Before | After | Change |
+| --- | ---: | ---: | ---: |
+| `ProgramTraps` | 10,132 | 43,323 | +33,191 |
+| `RefusedNotPassed` | 0 | 32,285 | +32,285 |
+| `RefusedNoVec` | 8,750 | 9,656 | +906 |
+| `EmulatedUser` | 0 | 0 | 0 |
+| `EmulatedKernel` | 1,382 | 1,382 | 0 |
+
+- `Mismatch`, `RefusedVM` and `RefusedIntsOn` stay 0, and `HookWord` = `HookFunction`. Same boot, no `panic.log`.
+- Crash logs: 13 files. `avtest.crash.log` grew by one entry (1,922 → 3,846 bytes), the same as A0d's on `avoff`, where there is no hook, so the entry is AV-1's own.
+- Health and ping are in the lead's record.
+
+**Correction to 12:01:** `RefusedNotPassed` is not ours alone. A user illegal-instruction trap that does not come through `a64PassAlong` has `misc3` ≠ 1 and counts there. It was 0 through G00 to G13 (kernel only), so the A4 stop values were not affected. Why 906 traps went the `NoVec` way and 32,285 the `NotPassed` way is not known.
+
 ## 2026-12-07: AltiVec step A, 0.0.5d9 on `XRSN.MKE`: the interrupts-on refusal; the files for the sitting (11:17 to 11:20; lead 11:17)
 
 **These are the files for queue entry 32.** Every file named in the entry below is set aside under another name.
