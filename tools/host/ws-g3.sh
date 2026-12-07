@@ -17,6 +17,11 @@
 #     --drive G5_PATH MD5  with --g3d (2026-12-04, runs without the owner): the five minutes of desktop use are played by
 #                  desk-drive (the G5 binary at G5_PATH, its MD5) with tools/gpu/desk-use.txt, as the console user; it
 #                  closes what it opens and parks the pointer at the right edge; its exit status must be 0
+#     --scenes N   with --drive (A-02/B-10, 2026-12-07): instead of desk-use.txt, A-02's scenes (tools/gpu/scenes) are played
+#                  N times each in the foreground, as tools/host/scenes.sh plays them (a "# warm-up" scene once unrecorded
+#                  first), then ~/window-bench moves; RESULT_DIR/scenes.txt gets one line per run with wall and WindowServer
+#                  CPU seconds, Finder windows before and after, desk-drive's exit and the display log's size before and
+#                  after (tools/gpu/scene-split.py splits the log by it). A direct check is asked before each scene.
 #     --cached     with --lazy (h8): every GPU-shown update must have been read through the cached target, and the
 #                  slow-CPU latch may fire (g3-log.py --g3d-cached CAP); needs the opt-in XenosGPU of h5 loaded
 #     --live-scanout G5_ARM ARM_MD5  G4e, one live WindowServer flip with the tiny scene and the same limits as g3d
@@ -40,7 +45,7 @@ set -u
 export LC_ALL=C          # numbers with a point everywhere (h4's first try: this computer's LC_NUMERIC=de_DE made mawk compare "8.8" with 60 as text)
 S="-o IgnoreUnknown=UseKeychain -o BatchMode=yes -o ConnectTimeout=10"
 HERE=$(cd "$(dirname "$0")/../.." && pwd)
-DRIVE=""; DRIVE_MD5=""; drive_binary=""; drive_script=""; drive_pid=""
+DRIVE=""; DRIVE_MD5=""; drive_binary=""; drive_script=""; drive_pid=""; SCENES=""
 DRY=0; G3D=0; LAZY_CAP=""; DIRECT_CAP=""; CACHED=0; SMALL_SCENE=""; LIVE_ARM=""; LIVE_MD5=""
 LIVE_SCENE=--live-scanout; LIVE_BACKGROUND=--tiny-background; LIVE_TEST=G4e; LIVE_LOG_OPTIONS=(); LIVE_REPEAT=0
 while [[ ${1:-} == --* ]]; do
@@ -60,6 +65,7 @@ while [[ ${1:-} == --* ]]; do
       shift 3 ;;
     --small-scene) SMALL_SCENE=${2:?G5 scene path required}; shift 2 ;;
     --drive) DRIVE=${2:?G5 desk-drive path required}; DRIVE_MD5=${3:?desk-drive MD5 required}; shift 3 ;;
+    --scenes) SCENES=${2:?runs per scene required}; shift 2 ;;
     *) echo "unknown option $1"; exit 2 ;;
   esac
 done
@@ -88,6 +94,8 @@ fi
 [ $CACHED = 0 ] || [ -n "$LAZY_CAP" ] || { echo "--cached needs --lazy"; exit 2; }
 [ -z "$DIRECT_CAP" ] || { [ $G3D = 1 ] && [ -z "$LAZY_CAP" ]; } || { echo "--direct needs --g3d and no --lazy"; exit 2; }
 [ -z "$DRIVE" ] || [ $G3D = 1 ] || { echo "--drive needs --g3d"; exit 2; }
+[ -z "$SCENES" ] || { [ -n "$DRIVE" ] && [[ "$SCENES" =~ ^[1-9]$ ]]; } || { echo "--scenes needs --drive and 1 to 9 runs"; exit 2; }
+WINDOW_BENCH_MD5=70e2d4b977cf72dd098325c917cd95cf   # ~/window-bench on the Xbox (built 2026-11-30, phase 3's figures)
 [ "$MODE" != direct ] || [ -n "$DIRECT_CAP" ] || { echo "direct mode needs --direct"; exit 2; }
 if [ -n "$LIVE_ARM" ]; then
   [ $G3D = 0 ] && [ -n "$SMALL_SCENE" ] && [ "$LIMITS" = 'show 2147483647 4400 1' ] &&
@@ -255,7 +263,7 @@ back() {
   [ -z "$scene_binary" ] || xbox "rm '$scene_binary'" || { verdict="$verdict, temporary scene binary remains"; status=1; }
   [ -z "$live_binary" ] || xbox "sudo rm -f '$live_binary'" || { verdict="$verdict, temporary arm helper remains"; status=1; }
   [ -z "${drive_pid:-}" ] || { kill $drive_pid 2>/dev/null; xbox "kill \$(ps -axwwo pid,command | awk '/ws-g3-desk-drive/ && !/awk/ {print \$1}') 2>/dev/null"; }
-  [ -z "$drive_binary" ] || xbox "rm -f '$drive_binary' '$drive_script'" || { verdict="$verdict, temporary desk-drive remains"; status=1; }
+  [ -z "$drive_binary" ] || xbox "rm -rf '$drive_binary' '$drive_script'" || { verdict="$verdict, temporary desk-drive remains"; status=1; }
   xbox 'ls -la ~/Library/Logs/CrashReporter /Library/Logs/CrashReporter | grep crash; ls /Library/Logs/panic.log 2>&1; ls /var/tmp; rm -f /tmp/ws-g3.mark /tmp/ws-g3.wsmark'
   echo "VERDICT $verdict"
   exit "$status"
@@ -337,8 +345,16 @@ if [ -n "$DRIVE" ] && [ $DRY = 0 ]; then
   printf -v drive_source '%q' "$DRIVE"
   (set -o pipefail; timeout 60 ssh $S g5 "cat $drive_source" | xbox "cat > '$drive_binary' && chmod 700 '$drive_binary' && [ \"\$(md5 -q '$drive_binary')\" = '$DRIVE_MD5' ]") ||
     stopped "copy or checksum of desk-drive"
-  xbox "cat > '$drive_script'" < "$HERE/tools/gpu/desk-use.txt" || stopped "copy of desk-use.txt"
-  echo "desk-drive $DRIVE_MD5, desk-use.txt $(md5sum < "$HERE/tools/gpu/desk-use.txt" | cut -c1-32)"
+  if [ -n "$SCENES" ]; then
+    # drive_script becomes the folder of the scenes (removed with -rf at the end)
+    xbox "rm -f '$drive_script' && mkdir -m 700 '$drive_script'" || stopped "folder for the scenes"
+    tar cf - -C "$HERE/tools/gpu/scenes" . | xbox "cd '$drive_script' && tar xf -" || stopped "copy of the scenes"
+    xbox "[ \"\$(md5 -q ~/window-bench)\" = $WINDOW_BENCH_MD5 ]" || stopped "~/window-bench is not $WINDOW_BENCH_MD5"
+    echo "desk-drive $DRIVE_MD5, scenes $(cat "$HERE"/tools/gpu/scenes/[0-9][0-9]-*.txt | md5sum | cut -c1-32), $SCENES runs each, window-bench $WINDOW_BENCH_MD5"
+  else
+    xbox "cat > '$drive_script'" < "$HERE/tools/gpu/desk-use.txt" || stopped "copy of desk-use.txt"
+    echo "desk-drive $DRIVE_MD5, desk-use.txt $(md5sum < "$HERE/tools/gpu/desk-use.txt" | cut -c1-32)"
+  fi
 fi
 
 if [ -n "$SMALL_SCENE" ]; then
@@ -436,7 +452,53 @@ fi
 if [ $full_checks = 1 ]; then xbox 'cd; ./xenos-test status' || stopped "GPU status after the GUI restart"; fi
 xbox "cd; ./window-check$window_check_args" || stopped "the picture does not change as it must"
 if [ $full_checks = 1 ]; then xbox 'cd; ./xenos-test status' || stopped "GPU status after window-check"; fi
+# A-02/B-10 (--scenes): one run of a scene (or window-bench moves) in an SSH session that stays open, as scenes.sh does;
+# prints "NAME RUN SECONDS WS_CPU_SECONDS WINDOWS_BEFORE WINDOWS_AFTER EXIT LOG_BYTES_BEFORE LOG_BYTES_AFTER".
+scene_run() {
+  local name=$1 run=$2 play
+  if [ "$name" = window-bench ]; then play="./window-bench moves > '$drive_script/window-bench.$run.txt' 2>&1"
+  else play="'$drive_binary' < '$drive_script/$name.txt' > '$drive_script/$name.$run.log' 2>&1"; fi
+  if [ $DRY = 1 ]; then echo "DRY scene $name run $run: $play"; return 0; fi
+  $shield timeout 300 ssh $S xbox "cd; run=$run; log=/var/tmp/xenos-display.$server.log
+    cpu() { ps -axwwo time,command | awk '\$2 ~ /WindowServer\$/ {print \$1}' | tail -1 | awk -F: '{ if (NF == 3) print \$1 * 3600 + \$2 * 60 + \$3; else print \$1 * 60 + \$2 }'; }
+    windows() { osascript -e 'tell application \"Finder\" to count Finder windows'; }
+    b0=\$(stat -f %z \$log); w0=\$(windows); c0=\$(cpu); t0=\$(perl -MTime::HiRes=time -e 'printf \"%.2f\", time')
+    $play; status=\$?
+    t1=\$(perl -MTime::HiRes=time -e 'printf \"%.2f\", time'); c1=\$(cpu); w1=\$(windows); b1=\$(stat -f %z \$log)
+    echo \"$name $run \$(echo \"\$t1 - \$t0\" | bc) \$(echo \"\$c1 - \$c0\" | bc) \$w0 \$w1 \$status \$b0 \$b1\"" < /dev/null
+}
+play_scenes() {
+  local file name number run line failed=0 table="$OUT/scenes.txt" warm="$OUT/scenes-warm-up.txt"
+  [ $DRY = 0 ] || { table=/dev/null; warm=/dev/null; }
+  echo "name run seconds ws_cpu_seconds finder_windows_before after exit log_bytes_before after" > "$table"
+  for file in "$HERE"/tools/gpu/scenes/[0-9][0-9]-*.txt; do
+    name=$(basename "$file" .txt); number=$((10#${name%%-*}))
+    [ $number = 1 ] || direct_check
+    if grep -qx '# warm-up' "$file"; then
+      line=$(scene_run "$name" 0) || true; echo "$line (warm-up, not counted)" | tee -a "$warm"
+    fi
+    for run in $(seq 1 "$SCENES"); do
+      line=$(scene_run "$name" "$run") || line="$name $run ssh-failed"
+      echo "$line" | tee -a "$table"
+      set -- $line
+      if [ $DRY = 0 ] && { [ "${7:-1}" != 0 ] || [ "${5:-x}" != "${6:-y}" ]; }; then failed=$((failed + 1)); fi
+    done
+    g3d_desktop_probe
+  done
+  line=$(scene_run window-bench 1) || line="window-bench 1 ssh-failed"
+  echo "$line" | tee -a "$table"
+  [ $DRY = 1 ] || xbox "cat '$drive_script/window-bench.1.txt'" | tee "$OUT/window-bench.txt"
+  [ $DRY = 1 ] || xbox "cd '$drive_script' && tar cf - *.log" > "$OUT/scene-drive-logs.tar"
+  g3d_desktop_probe
+  echo "RESULT scenes: $failed runs failed (desk-drive not 0, or Finder windows left open)"
+}
+
 if [ $G3D = 1 ]; then
+ if [ -n "$SCENES" ]; then
+  step "A-02's scenes, $SCENES times each, then window-bench moves (hands off)"
+  xbox 'say "The scene test is starting now."' || stopped "scene test start cue"
+  play_scenes
+ else
   step "use the desktop for five minutes: open, move, scroll and close windows, use menus and the Dock"
   xbox 'say "The five minute desktop test is starting now."' || stopped "desktop test start cue"
   if [ $DRY = 0 ]; then
@@ -464,6 +526,7 @@ if [ $G3D = 1 ]; then
       grep -qx 'desk-drive exit 0' "$OUT/desk-drive.out" || stopped "desk-drive did not finish cleanly"
     fi
   fi
+ fi
   step "close the test windows and put the pointer at the edge for the tiny scene (30 s)"
   xbox 'say "Desktop use is complete. Clear windows from the middle of the left side of the screen, and park the pointer."' || stopped "desktop test end cue"
   [ $DRY = 1 ] || sleep 30
