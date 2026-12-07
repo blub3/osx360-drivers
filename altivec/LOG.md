@@ -1603,6 +1603,17 @@ I released at 15:15. What is left: nothing loaded; `chain-r` and
 
 ## Next step
 
+- **The A sitting is done for me (15:15).**
+  - A0d: D2 failed as written; the run itself showed what D2 was meant to
+    check.
+  - Census on `avemu`: G00 to G12 pass. G13 stopped on `EmulatedKernel`:
+    after an emulated kernel trap, MSR[VEC] is off.
+  - A6: pass.
+  - There is no step B today.
+  - Next, after the sitting and only on the lead's word: read the lead's
+    note of 15:04 in `coordination/notes/altivec.md` (Tiger's `chkfac` on
+    the exception exit). Then write criteria for the user test it calls
+    for, two and eight of the 22 back to back, before building anything.
 - **The census has run** (2026-12-07 09:17 to 09:24, "The census on the
   Xbox"): 150 work, 22 trap (G08, multiply and sum), 3 differ (`vsl`,
   `vsr`, `vlogefp` on sets 1 to 3). The bundles on the Xbox stay in
