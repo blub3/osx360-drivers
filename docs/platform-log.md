@@ -125,6 +125,15 @@ make -C XenonPlatform OSX_VERSION=tiger DARLING_SHELL= AS=/usr/bin/as \
 
 - Firmware passes no boot-args and the console has no working NVRAM. Test builds enable a feature with a personality property in the test mkext, for example `XenonPmapStats`.
 
+## 2026-12-07: the AltiVec sitting, results (from 14:39; lead's run sheet)
+
+**A0 on `avoff`: PASS for my parts** (`av-read.sh a0 A0` at 14:39:34, looks only; the lead's eject start at 14:37:36, `XAVF.MKE` `c4dfc085…`).
+- **A0b PASS, a cache boot:** 64,663 free pages, the cache band's centre (64,663 ±1; the lead's `BootXCacheHits` 0xc2 agrees).
+- **A0a (my part):** 1 processor running of 6 registered; 7 project drivers, XenonPlatform 0.0.5d9; no `panic.log`. SSH, the GUI and health: the lead's record (`avoff-start.txt`, `health-avoff.txt`).
+- **A0c:** 0 lines with "AltiVec" in this boot's kernel log (`dmesg`). Registry: `Emulate = No`, `Enabled = 0`, `Installed = 0`, `HookWord = 0`, `ProgramTraps = 0`, every refusal counter 0, `RefusedIntsOn` 0.
+- **A0d (my part):** `hw.vectorunit` 0, no `hw.optional.altivec`. AV-1's `SIGILL` is `altivec`'s A0d run, after this read.
+- Baseline for later reads: 12 crash logs.
+
 ## 2026-12-07: AltiVec step A, 0.0.5d9 on `XRSN.MKE`: the interrupts-on refusal; the files for the sitting (11:17 to 11:20; lead 11:17)
 
 **These are the files for queue entry 32.** Every file named in the entry below is set aside under another name.
