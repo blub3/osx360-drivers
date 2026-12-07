@@ -301,8 +301,10 @@ bool XenosGPU::runMarker(const char *phase) {
     IODelay(10);
   }
   bool passed = (seen == kMarkerExpected) && waitForRingDrain();
-  IOLog("XenosGPU: marker %s %s (0x%08lx after %lu polls)\n", phase, passed ? "PASS" : "FAIL",
-        (unsigned long)seen, (unsigned long)polls);
+  char line[224];
+  snprintf(line, sizeof(line), "marker %s %s (0x%08lx after %lu polls)", phase, passed ? "PASS" : "FAIL",
+           (unsigned long)seen, (unsigned long)polls);
+  startLine(line);   // b21: kept for frame 50
   return passed;
 }
 
@@ -1115,15 +1117,19 @@ IOReturn XenosGPU::startGPU(void) {
   for (UInt32 attempt = 1; attempt <= kStartupAttempts; attempt++) {
     const char *failure = startCommandProcessor();
     if (failure == NULL) {
-      IOLog("XenosGPU: command processor PASS attempt %lu rptr=0x%04lx wptr=0x%04lx\n",
-            (unsigned long)attempt, (unsigned long)readReg(kXenosRegCpRbReadPtr),
-            (unsigned long)readReg(kXenosRegCpRbWritePtr));
+      char line[224];
+      snprintf(line, sizeof(line), "command processor PASS attempt %lu rptr=0x%04lx wptr=0x%04lx",
+               (unsigned long)attempt, (unsigned long)readReg(kXenosRegCpRbReadPtr),
+               (unsigned long)readReg(kXenosRegCpRbWritePtr));
+      startLine(line);   // b21: kept for frame 50
       return kIOReturnSuccess;
     }
-    IOLog("XenosGPU: command processor FAIL attempt %lu phase %s rptr=0x%04lx wptr=0x%04lx "
-          "me=0x%08lx rbbm=0x%08lx\n", (unsigned long)attempt, failure,
-          (unsigned long)readReg(kXenosRegCpRbReadPtr), (unsigned long)readReg(kXenosRegCpRbWritePtr),
-          (unsigned long)readReg(kXenosRegCpMeStatus), (unsigned long)readReg(kXenosRegRbbmStatus));
+    char line[224];
+    snprintf(line, sizeof(line), "command processor FAIL attempt %lu phase %s rptr=0x%04lx wptr=0x%04lx "
+             "me=0x%08lx rbbm=0x%08lx", (unsigned long)attempt, failure,
+             (unsigned long)readReg(kXenosRegCpRbReadPtr), (unsigned long)readReg(kXenosRegCpRbWritePtr),
+             (unsigned long)readReg(kXenosRegCpMeStatus), (unsigned long)readReg(kXenosRegRbbmStatus));
+    startLine(line);   // b21: kept (a failed start has no frame 50; the line stands in the log as before)
   }
   haltCommandProcessor();
   return kIOReturnIOError;

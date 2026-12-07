@@ -2,7 +2,7 @@
 //  XenosGPU_Edram.cpp
 //  Decision 7 (coordination/decisions.md, 2026-12-06): the functions libxenon's edram.c calls, for
 //  XenosEdram.c (edram.c's text unchanged; see its header for the mapping), and XenosGPU's entry
-//  libxenonEdramInit (key XenosGPUEdramInit, off by default; plan log, entry of 22:10).
+//  libxenonEdramInit (key XenosGPUEdramInit, off until b20, on in Info.plist since b21 by decision 9; plan log, entry of 22:10).
 //
 #include "XenosGPU.hpp"
 #include <IOKit/IODeviceMemory.h>

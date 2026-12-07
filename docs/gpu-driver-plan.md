@@ -132,6 +132,19 @@ The tasks of `docs/GPU-DRIVER-ROADMAP.md`. Update a row exactly as the rows abov
 
 Newest first.
 
+- 2026-12-07 09:30, Claude. **Criterion 5 of b20's try (i): PASS** (the owner, 09:01 in the lead's thread, quoted by the lead and in the desk log: "Yes, the strip ran both times, pointer and clock move."). Both b20 tries are through. **Decision 9** (the lead, 09:03, under the delegation): `XenosGPUEdramInit` true in XenosGPU's own plist from the next build, the gate unchanged, the key kept (false = b11's start), the start's lines again at frame 50, the kernel buffer saved after every load.
+  **b21 (XenosGPU `63db592869834f05ce393a8976053377`): decision 9 built. Clean on the G5; not staged, not loaded.**
+  - **The start's own lines kept:** the three markers, "command processor PASS" (and FAIL), "CPU framebuffer refresh stopped", "interrupts at start", "GPU memory manager", "framebuffer for the pointer watch" now go through `startLine`, which logs them as before and keeps up to 12. `relogStart` prints them again at frame 50 as "[again at frame 50] …", after the training's lines, so they are the newest lines about 1 s after the load.
+  - **Info.plist:** `XenosGPUEdramInit` true. Staging therefore passes no `KEYS`; the staged plist is b11's plus that key, as with b20.
+  - **The harness (`b01-run.sh load`):** saves `dmesg` 1 s and 5 s after `kextload` (`gpu-work/<build>/dmesg-1s.txt`, `dmesg-5s.txt`). It counts the start's lines from `system.log` and both captures, each line once (a "[again at frame 50]" copy is the same line). Tested on b19's saved lines: 4 PASS. `dumps` reads the captures too.
+  - **Build:** 321,936 bytes, no warning; 420 kernel imports, identical to b20's; 0 `___` helpers, 0 floating-point instructions. New symbols: b20's plus `startLine`, `relogStart`, `gStartKept`, `gStartKeptCount`, `gStartNotKept`. Kept in `osx360-build/gpu-b21` (gpu-b20 untouched).
+  - **Run script:** `tools/host/b21-run.sh stage`, then `run aurora` or `run eject`. It reads the gate and training lines from `system.log` and the kernel buffer (`start-lines.txt`). The routes and the program are b20's.
+  - **Criteria, written before (each try on a fresh start, the owner's; one load):** b20's criteria for the route (entry of 07:05), and in addition:
+    (a) the load check passes on its own: 4 PASS lines (three markers and "command processor PASS") and "CPU framebuffer refresh stopped: 0x00000000", from the log or the captures;
+    (b) the gate line and, on the eject route, "edram: trained" are found by the script itself, with no reading by hand.
+    A stop on a lost line is a failure of (a) or (b), not of the GPU; that is recorded as such.
+  - **Not decided here:** XenosGPU in an mkext (C-05) and a merge into `main` (the owner's).
+
 - 2026-12-07 08:58, Claude. **b20 try (i), an eject start (the owner's "Yes, shut down" 08:46 and eject start, boot 08:51:55, base state checked and released by the lead 08:53): criteria 1 to 4 PASS; criterion 5 waits for the owner's eyes.** `b20-run.sh run eject` announced, 5 s, from 08:53:44; one load at 08:53:52. Files `gpu-work/b20/eject`.
   - **The script stopped at its load check on the log loss again.** This time syslogd lost even the frame-30 and frame-50 copies (`system.log` holds only "regs after 100 presents"), but `dmesg`, the kernel buffer itself read at 08:54:10, still held them (saved as `dmesg-0854.txt`). The lead's terms of 08:53 (go on only if the gate reads "all 0 … training", "edram: trained" is there with 3c44 = 00001041 after it, and frames pass 1,000) were all met, so the rest ran on the same load, with no second load: announced, 5 s, from 08:54:29 (`gpu-work/b20/b20-rest-eject.sh`).
   1. **PASS.** "[again at frame 50] edram: gate 3c40=00000000 3c44=00000000 3c48=00000000: all 0 (the eject route's state), training".

@@ -43,8 +43,10 @@ IOReturn XenosGPU::initHeap(void) {
   _freePages = _heapPages;
   _allocationCount = 0;
   _nextHandle = 1;
-  IOLog("XenosGPU: GPU memory manager: 0x%08lx, %lu pages (%lu MiB)\n", (unsigned long)_heapBase,
-        (unsigned long)_heapPages, (unsigned long)(_heapPages / 256));
+  char line[224];
+  snprintf(line, sizeof(line), "GPU memory manager: 0x%08lx, %lu pages (%lu MiB)", (unsigned long)_heapBase,
+           (unsigned long)_heapPages, (unsigned long)(_heapPages / 256));
+  startLine(line);   // b21: kept for frame 50
   return kIOReturnSuccess;
 }
 

@@ -80,16 +80,28 @@ load() {
   $S -n xbox 'kextstat | grep -q XenosGPU' && stop "load: a XenosGPU is already loaded on this boot (one start per boot)"
   # The kind of boot (osx360/CLAUDE.md, section 12): BootXCacheHits 0xc2 = driver cache, 0x6081 = drivers one by one.
   $S -n xbox 'echo "boot: $(sysctl -n kern.boottime | sed "s/^.*} //"), $(ioreg -p IODeviceTree -w0 -n chosen | grep -o "BootXCacheHits\" = <[0-9a-f]*>" | tr -d "\\\"")"' | tee "$work/boot.out"
-  $S -n xbox "n=\$(sudo wc -l < /var/log/system.log); echo \$n > /tmp/b01-log-start; sudo kextload $K 2>&1 | tail -2; sleep 5;
-    sudo tail -n +\$((n + 1)) /var/log/system.log | grep 'XenosGPU' | grep -v 'XenosGPU: regs \|again at frame 50' | tail -12; ./xenos-test status | head -1; ./xenos-gpu mem | head -3;
-    echo \"RDERR check: \$(cd ~/b01 && sudo ./xenos-gpu read 0ed4) \$(cd ~/b01 && sudo ./xenos-gpu read 0ecc)\"" > "$work/load.out" 2>&1
+  # b21 (decision 9, term 3): the kernel buffer is saved 1 s and 5 s after the load (dmesg), because syslogd lost
+  # the start's lines on both starts of 12-07; the start's lines are taken from system.log and both captures, once
+  # each (the "[again at frame 50]" copies count as the same line).
+  $S xbox "bash -s -- '$K'" > "$work/load.out" 2>&1 <<'EOF'
+K=$1
+n=$(sudo wc -l < /var/log/system.log); echo $n > /tmp/b01-log-start
+sudo kextload "$K" 2>&1 | tail -2
+sleep 1; dmesg > /tmp/b01-dmesg-1s; sleep 4; dmesg > /tmp/b01-dmesg-5s
+{ sudo tail -n +$((n + 1)) /var/log/system.log; cat /tmp/b01-dmesg-1s /tmp/b01-dmesg-5s; } | grep -a 'XenosGPU: ' |
+  grep -av 'XenosGPU: regs \|edram' | sed 's/^.*XenosGPU: //; s/^\[again at frame 50\] //' | awk '!seen[$0]++' |
+  sed 's/^/XenosGPU: /' | head -30
+cd ~/b01 && ./xenos-test status | head -1; ./xenos-gpu mem | head -3
+echo "RDERR check: $(sudo ./xenos-gpu read 0ed4) $(sudo ./xenos-gpu read 0ecc)"
+EOF
+  for t in 1s 5s; do $S -n xbox "cat /tmp/b01-dmesg-$t" > "$work/dmesg-$t.txt"; done
   cat "$work/load.out"
   [ "$(grep -c 'PASS' "$work/load.out")" -ge 4 ] && grep -q 'GPU running' "$work/load.out" && grep -q ', 0 allocations' "$work/load.out" ||
     stop "load (markers, GPU running, heap)"
 }
 
 dumps() {
-  $S -n xbox 'sudo tail -n +$(( $(cat /tmp/b01-log-start) + 1 )) /var/log/system.log | grep "XenosGPU: regs "' > "$work/dumps.out"
+  $S -n xbox 'sudo tail -n +$(( $(cat /tmp/b01-log-start) + 1 )) /var/log/system.log | grep "XenosGPU: regs "; cat /tmp/b01-dmesg-1s /tmp/b01-dmesg-5s 2>/dev/null | grep -a "XenosGPU: regs "' > "$work/dumps.out"   # b21: and the kernel buffer
   grep -q 'regs at load' "$work/dumps.out" && grep -q 'regs after 100 presents' "$work/dumps.out" || stop "dumps (at load, after 100 presents)"
   echo "dumps: at load and after 100 presents ($(wc -l < "$work/dumps.out") lines)"
 }

@@ -336,6 +336,8 @@ private:
   bool edramGateOpen(void);                 // b20: train only in the eject route state (XenosGPU_Edram.cpp)
   void dumpEdramRegisters(const char *when);
   void relogEdram(const char *when);        // the training's kept lines again (XenosGPU_Edram.cpp)
+  void startLine(const char *line);         // b21: a line of the start, logged now and kept (XenosGPU.cpp)
+  void relogStart(const char *when);        // b21: the start's kept lines again, at frame 50 (XenosGPU.cpp)
   friend struct XenosEdramPort;
   bool waitEdramIdle(UInt32 *value);
   bool resetGraphicsBlocks(const char *when);

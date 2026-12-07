@@ -22,6 +22,8 @@
 			<string>__BUNDLE__.__MODULE__</string>
 			<key>IOClass</key>
 			<string>XenosGPU</string>
+			<key>XenosGPUEdramInit</key>
+			<true/>
 			<key>IOMatchCategory</key>
 			<string>XenosGPU</string>
 			<key>IOPCIMatch</key>

@@ -44,7 +44,8 @@ void XenosGPU::pointerFind(void) {
     framebuffer->retain();
     _pointerFramebuffer = framebuffer;
   }
-  IOLog("XenosGPU: framebuffer for the pointer watch: %s\n", framebuffer ? "found" : "not found");
+  startLine(framebuffer ? "framebuffer for the pointer watch: found"     // b21: kept for frame 50
+                        : "framebuffer for the pointer watch: not found");
 }
 
 void XenosGPU::pointerRelease(void) {

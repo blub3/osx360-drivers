@@ -16,6 +16,14 @@ static const UInt32 kPresentIntervalMS = 15;
 static const UInt32 kHangMS = 2000;
 static const UInt32 kTimeBasePerMS = 50000;   // the Xenon time base runs at 50 MHz
 
+// b21 (decision 9, term 3): the start's own lines (markers, command processor, CPU refresh, interrupts, heap,
+// pointer watch) are kept and printed again at frame 50, like the training's. On 12-07 both starts lost them to
+// the 4 KiB kernel message buffer before syslogd read it. One start per boot, so the store is filled once.
+enum { kStartKeptLines = 12, kStartKeptLength = 224 };
+static char gStartKept[kStartKeptLines][kStartKeptLength];
+static UInt32 gStartKeptCount;
+static UInt32 gStartNotKept;
+
 static inline UInt32 timeBase(void) {
   UInt32 value;
   __asm__ volatile ("mftb %0" : "=r" (value));
@@ -53,7 +61,7 @@ bool XenosGPU::start(IOService *provider) {
   _xeGInit = (getProperty("XenosGPUXeGInit") == kOSBooleanTrue);     // decision 5 (2026-12-06), off by default
   _xeInit1 = (getProperty("XenosGPUXeInit1") == kOSBooleanTrue);
   _xeGInitFirst = (getProperty("XenosGPUXeGInitFirst") == kOSBooleanTrue);   // lead's remark of 18:55, off by default
-  _edramInit = (getProperty("XenosGPUEdramInit") == kOSBooleanTrue);         // decision 7, off by default
+  _edramInit = (getProperty("XenosGPUEdramInit") == kOSBooleanTrue);         // decision 7; on in Info.plist since b21 (decision 9), false = b11's start
   _workLoop = NULL;
   _timer = NULL;
   _gate = NULL;
@@ -164,11 +172,14 @@ bool XenosGPU::start(IOService *provider) {
   // Take the display from the platform's CPU refresh, then present with the GPU.
   IOReturn status = callPlatform(kXenonFuncPlatformStopFB);
   _platformStopped = (status == kIOReturnSuccess);
-  IOLog("XenosGPU: CPU framebuffer refresh stopped: 0x%08lx\n", (unsigned long)status);
-  IOLog("XenosGPU: interrupts at start: CP_INT_CNTL=0x%08lx CP_INT_STATUS=0x%08lx RBBM_INT_CNTL=0x%08lx "
-        "RBBM_INT_STATUS=0x%08lx MASTER_INT_SIGNAL=0x%08lx\n", (unsigned long)readReg(0x1F2 * 4),
-        (unsigned long)readReg(0x1F3 * 4), (unsigned long)readReg(0x3B4 * 4),
-        (unsigned long)readReg(0x3B5 * 4), (unsigned long)readReg(0x3B7 * 4));
+  char line[kStartKeptLength];
+  snprintf(line, sizeof(line), "CPU framebuffer refresh stopped: 0x%08lx", (unsigned long)status);
+  startLine(line);
+  snprintf(line, sizeof(line), "interrupts at start: CP_INT_CNTL=0x%08lx CP_INT_STATUS=0x%08lx RBBM_INT_CNTL=0x%08lx "
+           "RBBM_INT_STATUS=0x%08lx MASTER_INT_SIGNAL=0x%08lx", (unsigned long)readReg(0x1F2 * 4),
+           (unsigned long)readReg(0x1F3 * 4), (unsigned long)readReg(0x3B4 * 4),
+           (unsigned long)readReg(0x3B5 * 4), (unsigned long)readReg(0x3B7 * 4));
+  startLine(line);
   _presenting = true;
   _timer->enable();
   _timer->setTimeoutMS(_presentMS);
@@ -396,6 +407,11 @@ void XenosGPU::present(IOTimerEventSource *sender) {
     if (_frames == 50 && _edramInit) {
       relogEdram("again at frame 50");   // the training's lines, lost to the 4 KiB message buffer at the start
     }
+    if (_frames == 50) {
+      // b21: the start's own lines, lost twice on 12-07. After the training's, so they are the newest lines
+      // when the harness reads the kernel buffer about 1 s after the load (frame 50 is about 0.75 s in).
+      relogStart("again at frame 50");
+    }
     if (_frames == 100) {
       dumpRegisters("after 100 presents");   // roadmap E-05: the state at four moments
     }
@@ -431,4 +447,23 @@ void XenosGPU::present(IOTimerEventSource *sender) {
   }
   _busyRun = 0;
   sender->setTimeoutMS(_presentMS);
+}
+
+void XenosGPU::startLine(const char *line) {
+  IOLog("XenosGPU: %s\n", line);
+  if (gStartKeptCount < kStartKeptLines) {
+    snprintf(gStartKept[gStartKeptCount], kStartKeptLength, "%s", line);   // snprintf: no new kernel import
+    gStartKeptCount++;
+  } else {
+    gStartNotKept++;
+  }
+}
+
+void XenosGPU::relogStart(const char *when) {
+  for (UInt32 i = 0; i < gStartKeptCount; i++) {
+    IOLog("XenosGPU: [%s] %s\n", when, gStartKept[i]);
+  }
+  if (gStartNotKept != 0) {
+    IOLog("XenosGPU: [%s] %lu more start lines not kept\n", when, (unsigned long)gStartNotKept);
+  }
 }
