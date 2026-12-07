@@ -54,11 +54,21 @@ unsigned int        xav_cold_enabled = 0;
  * last live on this processor (so on no other), and its top VMXsave area is at the trap's level.
  */
 unsigned long xav_cold_pick(unsigned int ctx, unsigned int owner, unsigned int ctx_cpu, unsigned int cpu,
-                            unsigned int top, unsigned int top_level, unsigned int level)
+                            unsigned int top, unsigned int top_level, unsigned int level, unsigned int *why)
 {
-    if ((ctx == 0) || (owner == ctx) || (ctx_cpu != cpu) || (top == 0) || (top_level != level))
-        return 0;
-    return top;
+    if (ctx == 0)
+        *why = XAV_C_NO_CONTEXT;
+    else if (owner == ctx)
+        *why = XAV_C_LIVE_HERE;
+    else if (ctx_cpu != cpu)
+        *why = XAV_C_OTHER_CPU;
+    else if (top == 0)
+        *why = XAV_C_NO_SAVE;
+    else if (top_level != level)
+        *why = XAV_C_LEVEL;
+    else
+        return top;
+    return 0;
 }
 
 #ifndef XAV_HOST_TEST
@@ -262,16 +272,18 @@ static inline int xav_hw_owner(volatile unsigned char *pp)
  * trap savearea's SAVprev) and it is live nowhere (not this processor's VMX_owner, and VMXcpu is
  * this processor, so no other processor holds it). Otherwise 0, and the trap is refused as before.
  */
-static inline volatile unsigned char *xav_hw_cold_area(volatile unsigned char *pp, void *ssp)
+static inline volatile unsigned char *xav_hw_cold_area(volatile unsigned char *pp, void *ssp, unsigned int *why)
 {
     unsigned int ctx = R32(xav_hw_sprg1(), XAV_ACT_CURCTX), top;
 
-    if (ctx == 0)
+    if (ctx == 0) {
+        *why = XAV_C_NO_CONTEXT;
         return 0;
+    }
     top = R32(ctx, XAV_FC_VMXSAVE);
     return (volatile unsigned char *) xav_cold_pick(ctx, R32(pp, XAV_PP_VMXOWNER), R32(ctx, XAV_FC_VMXCPU),
                                                     xav_hw_cpu(pp), top, top ? R32(top, XAV_SAV_LEVEL) : 0,
-                                                    R32(ssp, XAV_SAV_PREV_LO));
+                                                    R32(ssp, XAV_SAV_PREV_LO), why);
 }
 
 static inline unsigned int xav_hw_kernel_word(unsigned int addr)
@@ -293,7 +305,7 @@ void                        xav_hw_set_vscr(unsigned int *buf32, unsigned int vs
 volatile unsigned char     *xav_hw_per_proc(void);
 unsigned int                xav_hw_cpu(volatile unsigned char *pp);
 int                         xav_hw_owner(volatile unsigned char *pp);
-volatile unsigned char     *xav_hw_cold_area(volatile unsigned char *pp, void *ssp);
+volatile unsigned char     *xav_hw_cold_area(volatile unsigned char *pp, void *ssp, unsigned int *why);
 unsigned int                xav_hw_kernel_word(unsigned int addr);
 #endif
 
@@ -333,11 +345,15 @@ void xav_sum_counters(struct xav_counters *sum)
     sum->ticks = 0;
     for (r = 0; r < XAV_R_COUNT; r++)
         sum->refused[r] = 0;
+    for (r = 0; r < XAV_C_COUNT; r++)
+        sum->cold_refused[r] = 0;
     for (c = 0; c < XAV_MAX_CPUS; c++) {
         sum->program         += xav_count[c].program;
         sum->emulated_kernel += xav_count[c].emulated_kernel;
         sum->emulated_user   += xav_count[c].emulated_user;
         sum->emulated_cold   += xav_count[c].emulated_cold;
+        for (r = 0; r < XAV_C_COUNT; r++)
+            sum->cold_refused[r] += xav_count[c].cold_refused[r];
         sum->ticks           += xav_count[c].ticks;
         for (r = 0; r < XAV_R_COUNT; r++)
             sum->refused[r] += xav_count[c].refused[r];
@@ -439,6 +455,7 @@ int xenon_av_hook(int trapno, void *ssp, unsigned int dsisr, unsigned long long 
     unsigned long long      t0;
     unsigned int            msr = xav_hw_msr();     /* first: the state trap() called us in */
     volatile unsigned char *area = 0;
+    unsigned int            why = XAV_C_COUNT;     /* XAV_C_COUNT: the cold case was not looked at */
     int                     r;
 
     (void) dsisr;
@@ -475,9 +492,11 @@ int xenon_av_hook(int trapno, void *ssp, unsigned int dsisr, unsigned long long 
             t.owner = xav_hw_owner(pp);
         else if ((t.srr1 & XAV_MSR_IR_DR) == XAV_MSR_IR_DR)
             t.word_matches = (xav_hw_kernel_word(R32(ssp, XAV_SAVE_SRR0_LO)) == t.word);
-    } else if ((t.srr1 & XAV_SRR1_PRG_ILL) && (t.srr1 & XAV_MSR_PR) && xav_cold_enabled &&
-               (xav_hw_sprg2() & XAV_PF_ALTIVEC)) {
-        area   = xav_hw_cold_area(pp, ssp);
+    } else if ((t.srr1 & XAV_SRR1_PRG_ILL) && (t.srr1 & XAV_MSR_PR) && xav_cold_enabled) {
+        if (xav_hw_sprg2() & XAV_PF_ALTIVEC)
+            area = xav_hw_cold_area(pp, ssp, &why);
+        else
+            why = XAV_C_NO_FEATURE;
         t.cold = (area != 0);
     }
 
@@ -490,6 +509,8 @@ int xenon_av_hook(int trapno, void *ssp, unsigned int dsisr, unsigned long long 
         return XAV_KERN_SUCCESS;
     }
     if (r != XAV_R_EMULATE) {
+        if ((r == XAV_R_NO_VEC) && (why < XAV_C_COUNT) && ((t.word >> 26) == 4) && (av_emu_name(t.word) != 0))
+            c->cold_refused[why]++;         /* a cold word the key could not take, and why */
         c->refused[r]++;
         return XAV_KERN_FAILURE;
     }

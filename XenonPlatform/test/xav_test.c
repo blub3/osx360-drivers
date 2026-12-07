@@ -54,9 +54,10 @@ unsigned int xav_hw_cpu(volatile unsigned char *pp) { (void) pp; return 0; }
 int xav_hw_owner(volatile unsigned char *pp) { (void) pp; return (int) sim_owner; }
 unsigned int xav_hw_kernel_word(unsigned int addr) { (void) addr; return sim_kword; }
 static volatile unsigned char *sim_cold_area;
+static unsigned int            sim_cold_why = XAV_C_NO_SAVE;
 static int                     cold_area_calls;
-volatile unsigned char *xav_hw_cold_area(volatile unsigned char *pp, void *ssp)
-{ (void) pp; (void) ssp; cold_area_calls++; return sim_cold_area; }
+volatile unsigned char *xav_hw_cold_area(volatile unsigned char *pp, void *ssp, unsigned int *why)
+{ (void) pp; (void) ssp; cold_area_calls++; if (!sim_cold_area) *why = sim_cold_why; return sim_cold_area; }
 
 static unsigned char save[0x200];
 #define S32(off) (*(unsigned int *) (save + (off)))
@@ -266,13 +267,18 @@ static unsigned int rnd(void) { lcg = lcg * 1103515245u + 12345u; return (lcg >>
 
 static void test_cold_pick(void)
 {
-    CHECK(xav_cold_pick(0x1000, 0x2000, 0, 0, 0x3000, 0x4000, 0x4000) == 0x3000, "pick: the good case");
-    CHECK(xav_cold_pick(0, 0x2000, 0, 0, 0x3000, 0x4000, 0x4000) == 0, "pick: no context");
-    CHECK(xav_cold_pick(0x1000, 0x1000, 0, 0, 0x3000, 0x4000, 0x4000) == 0, "pick: live here");
-    CHECK(xav_cold_pick(0x1000, 0x2000, 1, 0, 0x3000, 0x4000, 0x4000) == 0, "pick: last on another cpu");
-    CHECK(xav_cold_pick(0x1000, 0x2000, 0, 0, 0, 0, 0x4000) == 0, "pick: no saved area");
-    CHECK(xav_cold_pick(0x1000, 0x2000, 0, 0, 0x3000, 0x5000, 0x4000) == 0, "pick: another level");
-    CHECK(xav_cold_pick(0x1000, 0, 0, 0, 0x3000, 0, 0) == 0x3000, "pick: no owner, user level 0");
+    unsigned int why;
+
+#define PICK(want, w, ...) do { why = 99; CHECK(xav_cold_pick(__VA_ARGS__, &why) == (want) && \
+        ((want) != 0 || why == (w)), "pick: %s (why %u)", #w, why); } while (0)
+    PICK(0x3000, 99, 0x1000, 0x2000, 0, 0, 0x3000, 0x4000, 0x4000);                 /* the good case */
+    PICK(0, XAV_C_NO_CONTEXT, 0, 0x2000, 0, 0, 0x3000, 0x4000, 0x4000);
+    PICK(0, XAV_C_LIVE_HERE, 0x1000, 0x1000, 0, 0, 0x3000, 0x4000, 0x4000);
+    PICK(0, XAV_C_OTHER_CPU, 0x1000, 0x2000, 1, 0, 0x3000, 0x4000, 0x4000);
+    PICK(0, XAV_C_NO_SAVE, 0x1000, 0x2000, 0, 0, 0, 0, 0x4000);
+    PICK(0, XAV_C_LEVEL, 0x1000, 0x2000, 0, 0, 0x3000, 0x5000, 0x4000);
+    PICK(0x3000, 99, 0x1000, 0, 0, 0, 0x3000, 0, 0);                                /* no owner, level 0 */
+    CHECK(why == 99, "pick: why written on the good case");
 }
 
 /* one cold trap: area registers from in[], vrvalid and VRSAVE as given; returns the hook's result */
@@ -391,12 +397,16 @@ static void test_cold_refused(void)
     static unsigned int in[32][4];
     static unsigned char area_before[sizeof area_raw], save_before[sizeof save];
     unsigned int w = va(3, 4, 5, 6, 41), n, i;
-    struct { const char *what; unsigned int word; int key, user, feat; int area; } c[] = {
-        { "key off",          0, 0, 1, 1, 1 },
-        { "kernel mode",      0, 1, 0, 1, 1 },
-        { "no area",          0, 1, 1, 1, 0 },
-        { "no pfAltivec",     0, 1, 1, 0, 1 },
-        { "not among the 22", 0x10632000u /* vaddubm v3,v3,v4: native */, 1, 1, 1, 1 },
+    struct { const char *what; unsigned int word; int key, user, feat; int area; int why; } c[] = {
+        { "key off",          0, 0, 1, 1, 1, -1 },
+        { "kernel mode",      0, 1, 0, 1, 1, -1 },
+        { "no context",       0, 1, 1, 1, 0, XAV_C_NO_CONTEXT },
+        { "live here",        0, 1, 1, 1, 0, XAV_C_LIVE_HERE },
+        { "other cpu",        0, 1, 1, 1, 0, XAV_C_OTHER_CPU },
+        { "no save",          0, 1, 1, 1, 0, XAV_C_NO_SAVE },
+        { "level",            0, 1, 1, 1, 0, XAV_C_LEVEL },
+        { "no pfAltivec",     0, 1, 1, 0, 1, XAV_C_NO_FEATURE },
+        { "not among the 22", 0x10632000u /* vaddubm v3,v3,v4: native */, 1, 1, 1, 1, -1 },
     };
     unsigned int k;
     int r;
@@ -405,6 +415,9 @@ static void test_cold_refused(void)
         for (i = 0; i < 4; i++)
             in[n][i] = rnd();
     for (k = 0; k < sizeof c / sizeof c[0]; k++) {
+        unsigned int q, sumc = 0;
+
+        sim_cold_why = (c[k].why >= 0) ? (unsigned int) c[k].why : XAV_C_NO_SAVE;
         r = cold_trap(c[k].word ? c[k].word : w, in, 0x00010000u, 0xFFFFFFFFu, 0xFFFFFFFFu, c[k].key,
                       c[k].user, c[k].feat, c[k].area ? AREA : 0);
         memcpy(area_before, area_raw, sizeof area_raw);
@@ -417,6 +430,12 @@ static void test_cold_refused(void)
         CHECK(A32(0x80 + 48) == in[3][0], "%s: v3 changed", c[k].what);
         if (!c[k].key || !c[k].user || !c[k].feat)
             CHECK(cold_area_calls == 0, "%s: the saved context was looked at", c[k].what);
+        for (q = 0; q < XAV_C_COUNT; q++)
+            sumc += xav_count[0].cold_refused[q];
+        if (c[k].why >= 0)
+            CHECK(xav_count[0].cold_refused[c[k].why] == 1 && sumc == 1, "%s: cold reason not counted", c[k].what);
+        else
+            CHECK(sumc == 0, "%s: a cold reason counted", c[k].what);
     }
     xav_cold_enabled = 0;
     sim_cold_area = 0;

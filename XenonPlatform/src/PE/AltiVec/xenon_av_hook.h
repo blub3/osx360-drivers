@@ -43,23 +43,41 @@ struct xav_trap {
                                    vector context is at this level and live nowhere (xav_hw_cold_area) */
 };
 
+/* Why a cold word (user mode, VEC off, a word av_emu knows, key on) was still refused as "no vec". */
+enum {
+    XAV_C_NO_FEATURE = 0,   /* pfAltivec off: VSCR is not in the savearea */
+    XAV_C_NO_CONTEXT,       /* curctx is 0 */
+    XAV_C_LIVE_HERE,        /* curctx is this processor's VMX_owner (VEC off for another reason) */
+    XAV_C_OTHER_CPU,        /* VMXcpu is another processor: the context may be live there */
+    XAV_C_NO_SAVE,          /* no VMXsave area: vec_switch would initialise, there is nothing to change */
+    XAV_C_LEVEL,            /* the top VMXsave area belongs to another level */
+    XAV_C_COUNT
+};
+
 /* Counters, one set per processor (each written only with interrupts off on its own processor). */
 struct xav_counters {
     unsigned int       program;             /* T_PROGRAM traps seen */
     unsigned int       emulated_kernel;
     unsigned int       emulated_user;       /* the cold ones included */
     unsigned int       emulated_cold;       /* of emulated_user: on the saved context */
+    unsigned int       cold_refused[XAV_C_COUNT];   /* of refused[XAV_R_NO_VEC], key on only */
     unsigned int       refused[XAV_R_COUNT];
     unsigned long long ticks;               /* timebase ticks inside the hook, emulated words only */
 };
 
-/* The key XenonAltiVecColdEmulate: set by XenonPE before the hook is installed; 0 keeps 0.0.5d9's path. */
+/*
+ * The key XenonAltiVecColdEmulate: set by XenonPE before the hook is installed; 0 keeps 0.0.5d9's path.
+ * ONE PROCESSOR ONLY: the cold path changes a saved vector area without taking the context's
+ * VMXsync lock (vec_switch and vec_save take it). With one processor running, interrupts off in
+ * the hook and the thread itself trapping, nothing else can touch the area; with more it could.
+ * CLAUDE.md section 12 keeps every AltiVec profile at one processor.
+ */
 extern unsigned int xav_cold_enabled;
 
 int  xav_decide(const struct xav_trap *t);
 void xav_emulate_cold(void *ssp, volatile unsigned char *area, unsigned int word);
 unsigned long xav_cold_pick(unsigned int ctx, unsigned int owner, unsigned int ctx_cpu, unsigned int cpu,
-                            unsigned int top, unsigned int top_level, unsigned int level);
+                            unsigned int top, unsigned int top_level, unsigned int level, unsigned int *why);
 void xav_sum_counters(struct xav_counters *sum);
 int  xenon_av_hook(int trapno, void *ssp, unsigned int dsisr, unsigned long long dar);
 

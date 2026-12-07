@@ -427,6 +427,7 @@ static void installAltiVecEmulation(XenonPE *pe) {
     return;
   }
   // The cold case (user mode, VEC off: emulate on the saved vector context); off keeps 0.0.5d9's path.
+  // One processor only: the saved area is changed without the context's VMXsync (xenon_av_hook.h).
   xav_cold_enabled = (pe->getProperty("XenonAltiVecColdEmulate") == kOSBooleanTrue) ? 1 : 0;
 
   trapFunc = pe->resolveKernelSymbolExact("_trap");
@@ -467,6 +468,12 @@ static void publishAltiVecEmulation(XenonPE *pe) {
   pe->setProperty("XenonAltiVecEmulatedUser", sum.emulated_user, 32);
   pe->setProperty("XenonAltiVecEmulatedCold", sum.emulated_cold, 32);
   pe->setProperty("XenonAltiVecColdEnabled", xav_cold_enabled, 32);
+  pe->setProperty("XenonAltiVecColdRefusedNoFeature", sum.cold_refused[XAV_C_NO_FEATURE], 32);
+  pe->setProperty("XenonAltiVecColdRefusedNoContext", sum.cold_refused[XAV_C_NO_CONTEXT], 32);
+  pe->setProperty("XenonAltiVecColdRefusedLiveHere", sum.cold_refused[XAV_C_LIVE_HERE], 32);
+  pe->setProperty("XenonAltiVecColdRefusedOtherCPU", sum.cold_refused[XAV_C_OTHER_CPU], 32);
+  pe->setProperty("XenonAltiVecColdRefusedNoSave", sum.cold_refused[XAV_C_NO_SAVE], 32);
+  pe->setProperty("XenonAltiVecColdRefusedLevel", sum.cold_refused[XAV_C_LEVEL], 32);
   pe->setProperty("XenonAltiVecRefusedNotIllegal", sum.refused[XAV_R_NOT_ILLEGAL], 32);
   pe->setProperty("XenonAltiVecRefusedNotPassed", sum.refused[XAV_R_NOT_PASSED], 32);
   pe->setProperty("XenonAltiVecRefusedVM", sum.refused[XAV_R_VM], 32);
