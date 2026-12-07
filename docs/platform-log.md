@@ -386,6 +386,12 @@ The boot: 18:57:57 by the owner's eject start, a cache boot (64,663), one proces
   - So **B cannot pass with the hook as it is.** The cold case must be emulated on the thread's saved vector context (the sketch in `lead.md`, 17:38) before `avtold` is tried again.
   - The cost of about 9 % of one processor during the start is worth weighing against CoreGraphics' scalar paths.
 - B ends. By B's stops: no runs of `altivec`, and the default goes back on the owner's go (the lead).
+- **After the stop:** the lead's counts at 19:11:32, just before the shutdown, were `EmulatedUser` 52,129,600, `RefusedNoVec` 365, `Mismatch` 0 and `HookTicks` 6,082,572,689 (about 2.33 µs per word). The shutdown came on the owner's "Yes shut the xbox down" (19:11), and `rfsen` started by eject at 19:13:25.
+- **B7 / A7's second half: PASS.** My read `a0 B7-2` at 19:19:31 on `rfsen`:
+  - 64,679 free pages; 0 AltiVec lines; no `XenonAltiVec` keys; `hw.vectorunit` 0; 1 processor;
+  - no `panic.log`; 0 `Illegal instruction` lines;
+  - 15 crash-log files, 2,186,626 bytes (the `avtold` boot's reports).
+- **My error:** the read ran two minutes into `gpu`'s quiet claim of 19:17 (its scene run); I had not read the claim. Reported on the desk and in `notes/gpu.md`.
 
 ## 2026-12-07: why six processors hung on `rfsen` (analysis, host only; the owner 18:52, the lead 18:54)
 
