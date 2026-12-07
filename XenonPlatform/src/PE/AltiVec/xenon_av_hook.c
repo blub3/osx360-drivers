@@ -26,6 +26,13 @@
 #define XAV_SAVE_SRR0_LO   0x184
 #define XAV_SAVE_SRR1_LO   0x18C
 #define XAV_SAVE_VSCR3     0x1CC
+#define XAV_SAVE_VRSAVE    0x1BC       /* savearea.h: save_vrsave, before save_vscr (0x1C0) */
+#define XAV_SAV_PREV_LO    0x04        /* savearea_comm: SAVprev+4, the level below this savearea */
+#define XAV_SAV_LEVEL      0x18        /* savearea_comm: save_level ("Context ID") */
+#define XAV_VEC_VRVALID    0x7C        /* savearea_vec: save_vrvalid, top bit = v0 (vr_load's cntlzw) */
+#define XAV_VEC_VR0        0x80        /* savearea_vec: save_vr0 ("offset 0x0080"), 16 bytes each */
+#define XAV_VR_EMPTY       0x7FFFDEADu /* what vec_switch loads into a register it has no copy of
+                                          (cswtch.s:1549, 2171: v31 = 0x7FFFDEAD in all four words) */
 
 #define XAV_PP_SPCFLAGS    0x14
 
@@ -40,6 +47,19 @@
 #define R32(p, off)  (*(volatile unsigned int *) ((volatile unsigned char *) (p) + (off)))
 
 struct xav_counters xav_count[XAV_MAX_CPUS];
+unsigned int        xav_cold_enabled = 0;
+
+/*
+ * The cold case's conditions, pure: the context exists, is not this processor's VMX_owner, was
+ * last live on this processor (so on no other), and its top VMXsave area is at the trap's level.
+ */
+unsigned long xav_cold_pick(unsigned int ctx, unsigned int owner, unsigned int ctx_cpu, unsigned int cpu,
+                            unsigned int top, unsigned int top_level, unsigned int level)
+{
+    if ((ctx == 0) || (owner == ctx) || (ctx_cpu != cpu) || (top == 0) || (top_level != level))
+        return 0;
+    return top;
+}
 
 #ifndef XAV_HOST_TEST
 /* ------------------------------------------------------------------ the hardware, PowerPC only */
@@ -48,6 +68,7 @@ struct xav_counters xav_count[XAV_MAX_CPUS];
 #define XAV_ACT_CURCTX     0x1B0
 #define XAV_PP_VMXOWNER    0x34
 #define XAV_FC_VMXCPU      0x18
+#define XAV_FC_VMXSAVE     0x10        /* thread.h: facility_context.VMXsave */
 
 /*
  * Stubs, written as words so that nothing is compiled with -maltivec. Each table entry is two
@@ -235,6 +256,24 @@ static inline int xav_hw_owner(volatile unsigned char *pp)
            (R32(ctx, XAV_FC_VMXCPU) == xav_hw_cpu(pp));
 }
 
+/*
+ * User mode, VEC off (the cold case): the thread's saved vector context, if vec_switch would load
+ * it at this level (cswtch.s:1554-1559: the top VMXsave area's SAVlevel is the current level, the
+ * trap savearea's SAVprev) and it is live nowhere (not this processor's VMX_owner, and VMXcpu is
+ * this processor, so no other processor holds it). Otherwise 0, and the trap is refused as before.
+ */
+static inline volatile unsigned char *xav_hw_cold_area(volatile unsigned char *pp, void *ssp)
+{
+    unsigned int ctx = R32(xav_hw_sprg1(), XAV_ACT_CURCTX), top;
+
+    if (ctx == 0)
+        return 0;
+    top = R32(ctx, XAV_FC_VMXSAVE);
+    return (volatile unsigned char *) xav_cold_pick(ctx, R32(pp, XAV_PP_VMXOWNER), R32(ctx, XAV_FC_VMXCPU),
+                                                    xav_hw_cpu(pp), top, top ? R32(top, XAV_SAV_LEVEL) : 0,
+                                                    R32(ssp, XAV_SAV_PREV_LO));
+}
+
 static inline unsigned int xav_hw_kernel_word(unsigned int addr)
 {
     return *(volatile unsigned int *) addr;
@@ -254,6 +293,7 @@ void                        xav_hw_set_vscr(unsigned int *buf32, unsigned int vs
 volatile unsigned char     *xav_hw_per_proc(void);
 unsigned int                xav_hw_cpu(volatile unsigned char *pp);
 int                         xav_hw_owner(volatile unsigned char *pp);
+volatile unsigned char     *xav_hw_cold_area(volatile unsigned char *pp, void *ssp);
 unsigned int                xav_hw_kernel_word(unsigned int addr);
 #endif
 
@@ -271,8 +311,11 @@ int xav_decide(const struct xav_trap *t)
         return XAV_R_NOT_PASSED;
     if (t->spcflags & XAV_RUNNING_VM)
         return XAV_R_VM;
-    if ((t->srr1 & XAV_MSR_VEC) == 0)
+    if ((t->srr1 & XAV_MSR_VEC) == 0) {
+        if (user && t->cold && ((t->word >> 26) == 4) && (av_emu_name(t->word) != 0))
+            return XAV_R_EMULATE_COLD;
         return XAV_R_NO_VEC;
+    }
     if (user && !t->owner)
         return XAV_R_CASE_B;
     if (((t->word >> 26) != 4) || (av_emu_name(t->word) == 0))
@@ -286,7 +329,7 @@ void xav_sum_counters(struct xav_counters *sum)
 {
     unsigned int c, r;
 
-    sum->program = sum->emulated_kernel = sum->emulated_user = 0;
+    sum->program = sum->emulated_kernel = sum->emulated_user = sum->emulated_cold = 0;
     sum->ticks = 0;
     for (r = 0; r < XAV_R_COUNT; r++)
         sum->refused[r] = 0;
@@ -294,6 +337,7 @@ void xav_sum_counters(struct xav_counters *sum)
         sum->program         += xav_count[c].program;
         sum->emulated_kernel += xav_count[c].emulated_kernel;
         sum->emulated_user   += xav_count[c].emulated_user;
+        sum->emulated_cold   += xav_count[c].emulated_cold;
         sum->ticks           += xav_count[c].ticks;
         for (r = 0; r < XAV_R_COUNT; r++)
             sum->refused[r] += xav_count[c].refused[r];
@@ -350,6 +394,43 @@ static void xav_emulate(void *ssp, unsigned int word)
     R32(ssp, XAV_SAVE_SRR0_LO) = R32(ssp, XAV_SAVE_SRR0_LO) + 4;
 }
 
+/*
+ * The cold case: emulates the word on the thread's saved vector context (xav_hw_cold_area). The
+ * operands are what vec_switch would load: save_vrN where save_vrvalid AND the trap's VRSAVE have
+ * bit N (top bit = v0), else 0x7FFFDEAD in all four words (cswtch.s:1549, 1570-1572, 2171). vD goes
+ * back with its vrvalid bit set, so the next vec_switch loads it (if VRSAVE names it, as for any
+ * register). VSCR is the trap savearea's: every exception saves the unit's VSCR there and every
+ * exit restores it (lowmem_vectors.s:2053-2055, 3273-3275). The unit is not touched.
+ */
+void xav_emulate_cold(void *ssp, volatile unsigned char *area, unsigned int word)
+{
+    struct av_vstate st;
+    unsigned int     regs[4], valid, i, k, n;
+
+    regs[0] = (word >> 16) & 31;    /* vA */
+    regs[1] = (word >> 11) & 31;    /* vB */
+    regs[2] = (word >> 6) & 31;     /* vC */
+    regs[3] = (word >> 21) & 31;    /* vD */
+
+    valid = R32(area, XAV_VEC_VRVALID) & R32(ssp, XAV_SAVE_VRSAVE);
+    for (i = 0; i < 4; i++) {
+        n = regs[i];
+        for (k = 0; k < 4; k++)
+            st.vr[n][k] = (valid & (0x80000000u >> n)) ? R32(area, XAV_VEC_VR0 + 16 * n + 4 * k)
+                                                        : XAV_VR_EMPTY;
+    }
+    st.vscr = R32(ssp, XAV_SAVE_VSCR3);
+
+    (void) av_emu(word, &st);
+
+    n = regs[3];
+    for (k = 0; k < 4; k++)
+        R32(area, XAV_VEC_VR0 + 16 * n + 4 * k) = st.vr[n][k];
+    R32(area, XAV_VEC_VRVALID) = R32(area, XAV_VEC_VRVALID) | (0x80000000u >> n);
+    R32(ssp, XAV_SAVE_VSCR3) = st.vscr;
+    R32(ssp, XAV_SAVE_SRR0_LO) = R32(ssp, XAV_SAVE_SRR0_LO) + 4;
+}
+
 int xenon_av_hook(int trapno, void *ssp, unsigned int dsisr, unsigned long long dar)
 {
     volatile unsigned char *pp;
@@ -357,6 +438,7 @@ int xenon_av_hook(int trapno, void *ssp, unsigned int dsisr, unsigned long long 
     struct xav_trap         t;
     unsigned long long      t0;
     unsigned int            msr = xav_hw_msr();     /* first: the state trap() called us in */
+    volatile unsigned char *area = 0;
     int                     r;
 
     (void) dsisr;
@@ -387,14 +469,26 @@ int xenon_av_hook(int trapno, void *ssp, unsigned int dsisr, unsigned long long 
     t.word         = R32(ssp, XAV_SAVE_MISC2);
     t.owner        = 0;
     t.word_matches = 0;
+    t.cold         = 0;
     if ((t.srr1 & XAV_SRR1_PRG_ILL) && (t.srr1 & XAV_MSR_VEC)) {
         if (t.srr1 & XAV_MSR_PR)
             t.owner = xav_hw_owner(pp);
         else if ((t.srr1 & XAV_MSR_IR_DR) == XAV_MSR_IR_DR)
             t.word_matches = (xav_hw_kernel_word(R32(ssp, XAV_SAVE_SRR0_LO)) == t.word);
+    } else if ((t.srr1 & XAV_SRR1_PRG_ILL) && (t.srr1 & XAV_MSR_PR) && xav_cold_enabled &&
+               (xav_hw_sprg2() & XAV_PF_ALTIVEC)) {
+        area   = xav_hw_cold_area(pp, ssp);
+        t.cold = (area != 0);
     }
 
     r = xav_decide(&t);
+    if (r == XAV_R_EMULATE_COLD) {
+        xav_emulate_cold(ssp, area, t.word);
+        c->emulated_user++;
+        c->emulated_cold++;
+        c->ticks += xav_hw_timebase() - t0;
+        return XAV_KERN_SUCCESS;
+    }
     if (r != XAV_R_EMULATE) {
         c->refused[r]++;
         return XAV_KERN_FAILURE;

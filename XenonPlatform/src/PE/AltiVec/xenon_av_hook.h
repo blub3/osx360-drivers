@@ -25,6 +25,8 @@ enum {
     XAV_R_MISMATCH,         /* kernel mode: save_misc2 is not the word at SRR0, or no translation */
     XAV_R_INTS_ON,          /* MSR[EE] was on at the hook's entry: never expected (trap.c:138-139);
                                checked by the hook itself before anything else, not by xav_decide() */
+    XAV_R_EMULATE_COLD,     /* not a refusal: user mode, VEC off, emulated on the thread's saved vector
+                               context (key XenonAltiVecColdEmulate; xav_emulate_cold()) */
     XAV_R_COUNT
 };
 
@@ -37,18 +39,27 @@ struct xav_trap {
     unsigned int word;          /* save_misc2: the word Emulate64 fetched */
     int          owner;         /* user mode: VMX_owner is this thread's context on this processor */
     int          word_matches;  /* kernel mode: the word at SRR0 equals save_misc2 */
+    int          cold;          /* user mode, VEC off: the key is on, pfAltivec, and the thread's saved
+                                   vector context is at this level and live nowhere (xav_hw_cold_area) */
 };
 
 /* Counters, one set per processor (each written only with interrupts off on its own processor). */
 struct xav_counters {
     unsigned int       program;             /* T_PROGRAM traps seen */
     unsigned int       emulated_kernel;
-    unsigned int       emulated_user;
+    unsigned int       emulated_user;       /* the cold ones included */
+    unsigned int       emulated_cold;       /* of emulated_user: on the saved context */
     unsigned int       refused[XAV_R_COUNT];
     unsigned long long ticks;               /* timebase ticks inside the hook, emulated words only */
 };
 
+/* The key XenonAltiVecColdEmulate: set by XenonPE before the hook is installed; 0 keeps 0.0.5d9's path. */
+extern unsigned int xav_cold_enabled;
+
 int  xav_decide(const struct xav_trap *t);
+void xav_emulate_cold(void *ssp, volatile unsigned char *area, unsigned int word);
+unsigned long xav_cold_pick(unsigned int ctx, unsigned int owner, unsigned int ctx_cpu, unsigned int cpu,
+                            unsigned int top, unsigned int top_level, unsigned int level);
 void xav_sum_counters(struct xav_counters *sum);
 int  xenon_av_hook(int trapno, void *ssp, unsigned int dsisr, unsigned long long dar);
 

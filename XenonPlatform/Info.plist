@@ -52,6 +52,8 @@
 			<true/>
 			<key>XenonAltiVecEmulate</key>
 			<false/>
+			<key>XenonAltiVecColdEmulate</key>
+			<false/>
 			<key>IOClass</key>
 			<string>XenonPE</string>
 			<key>IONameMatch</key>

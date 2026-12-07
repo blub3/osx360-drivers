@@ -9,7 +9,12 @@
  *      featAltivec is off and to save_vscr while it is on, the counters count;
  *   3. every other trap number returns KERN_FAILURE without touching anything;
  *   4. a program trap that arrives with MSR[EE] on is refused and counted before the unit, the
- *      savearea or the MSR is touched (0.0.5d9).
+ *      savearea or the MSR is touched (0.0.5d9);
+ *   5. the cold case (0.0.5d10, key XenonAltiVecColdEmulate): xav_cold_pick()'s conditions; each of
+ *      the 29 forms av_emu knows (the 22 and the 7 in doubt) on 4 input sets emulated on a simulated saved vector context, equal to av_emu
+ *      on the same values, the unit untouched; registers not valid in vrvalid AND VRSAVE read as
+ *      0x7FFFDEAD; every refusal (key off, kernel, no area, no pfAltivec, a word not among the 22)
+ *      stays "no vec" with nothing touched.
  * Exit 0 when all pass.
  */
 #include <stdio.h>
@@ -48,6 +53,10 @@ volatile unsigned char *xav_hw_per_proc(void) { return sim_pp; }
 unsigned int xav_hw_cpu(volatile unsigned char *pp) { (void) pp; return 0; }
 int xav_hw_owner(volatile unsigned char *pp) { (void) pp; return (int) sim_owner; }
 unsigned int xav_hw_kernel_word(unsigned int addr) { (void) addr; return sim_kword; }
+static volatile unsigned char *sim_cold_area;
+static int                     cold_area_calls;
+volatile unsigned char *xav_hw_cold_area(volatile unsigned char *pp, void *ssp)
+{ (void) pp; (void) ssp; cold_area_calls++; return sim_cold_area; }
 
 static unsigned char save[0x200];
 #define S32(off) (*(unsigned int *) (save + (off)))
@@ -62,12 +71,12 @@ static unsigned int vx(unsigned d, unsigned a, unsigned b, unsigned xo)
 { return (4u << 26) | (d << 21) | (a << 16) | (b << 11) | xo; }
 
 static const char *reason_name[] = { "emulate", "not program", "not illegal", "not passed", "vm",
-                                     "no vec", "case B", "not mine", "mismatch", "ints on" };
+                                     "no vec", "case B", "not mine", "mismatch", "ints on", "emulate cold" };
 
 /* ----------------------------------------------------------------------- 1. the refusals alone */
 static void test_decide(void)
 {
-    struct xav_trap base = { 0x1C, 0x02081030u, 1, 0, 0, 0, 1 }, t;
+    struct xav_trap base = { 0x1C, 0x02081030u, 1, 0, 0, 0, 1, 0 }, t;
     int r;
 
     base.word = va(3, 4, 5, 6, 41);
@@ -248,6 +257,171 @@ static void test_ints_on(void)
     sim_msr = 0x00001030u;
 }
 
+/* ------------------------------------------------------------------------- 5. the cold case */
+static unsigned char area_raw[0x280 + 16];
+#define AREA ((unsigned char *) (((unsigned long) area_raw + 15) & ~15UL))
+#define A32(off) (*(unsigned int *) (AREA + (off)))
+static unsigned int lcg = 12345;
+static unsigned int rnd(void) { lcg = lcg * 1103515245u + 12345u; return (lcg >> 1) ^ (lcg << 15); }
+
+static void test_cold_pick(void)
+{
+    CHECK(xav_cold_pick(0x1000, 0x2000, 0, 0, 0x3000, 0x4000, 0x4000) == 0x3000, "pick: the good case");
+    CHECK(xav_cold_pick(0, 0x2000, 0, 0, 0x3000, 0x4000, 0x4000) == 0, "pick: no context");
+    CHECK(xav_cold_pick(0x1000, 0x1000, 0, 0, 0x3000, 0x4000, 0x4000) == 0, "pick: live here");
+    CHECK(xav_cold_pick(0x1000, 0x2000, 1, 0, 0x3000, 0x4000, 0x4000) == 0, "pick: last on another cpu");
+    CHECK(xav_cold_pick(0x1000, 0x2000, 0, 0, 0, 0, 0x4000) == 0, "pick: no saved area");
+    CHECK(xav_cold_pick(0x1000, 0x2000, 0, 0, 0x3000, 0x5000, 0x4000) == 0, "pick: another level");
+    CHECK(xav_cold_pick(0x1000, 0, 0, 0, 0x3000, 0, 0) == 0x3000, "pick: no owner, user level 0");
+}
+
+/* one cold trap: area registers from in[], vrvalid and VRSAVE as given; returns the hook's result */
+static int cold_trap(unsigned int word, unsigned int in[32][4], unsigned int vscr, unsigned int vrvalid,
+                     unsigned int vrsave, int key, int user, int feat, volatile unsigned char *area)
+{
+    unsigned int n, i;
+
+    memset(save, 0, sizeof save);
+    memset(area_raw, 0xEE, sizeof area_raw);
+    for (n = 0; n < 32; n++)
+        for (i = 0; i < 4; i++)
+            A32(0x80 + 16 * n + 4 * i) = in[n][i];
+    A32(0x7C)  = vrvalid;
+    fill_unit();
+    unit_vscr  = 0x00010001u;                   /* someone else's VSCR in the unit */
+    S32(0x58)  = word;
+    S32(0x5C)  = 1;
+    S32(0x184) = 0x00012340u;
+    S32(0x18C) = 0x00081030u | (user ? 0x00004000u : 0);     /* VEC off */
+    S32(0x1BC) = vrsave;
+    S32(0x1CC) = vscr;
+    sim_sprg2  = feat ? 0x40000000u : 0;
+    sim_msr    = 0x00001030u;
+    sim_owner  = 0;
+    sim_cold_area = area;
+    xav_cold_enabled = key ? 1 : 0;
+    unit_touches = 0;
+    cold_area_calls = 0;
+    memset(xav_count, 0, sizeof (struct xav_counters) * XAV_MAX_CPUS);
+    return xenon_av_hook(0x1C, save, 0, 0);
+}
+
+static void test_cold_forms(void)
+{
+    unsigned int words[64], nwords = 0, xo, k, set, n, i, w;
+    const char *names[64];
+    static unsigned int in[32][4];
+    struct av_vstate want;
+
+    for (xo = 0; xo < 2048 && nwords < 64; xo++) {
+        w = (4u << 26) | (3u << 21) | (4u << 16) | (5u << 11) | xo;     /* vD 3, vA 4, vB 5, vC from xo */
+        if (av_emu_name(w) == 0)
+            continue;
+        for (k = 0; k < nwords; k++)
+            if (strcmp(names[k], av_emu_name(w)) == 0)
+                break;
+        if (k == nwords) {
+            names[nwords] = av_emu_name(w);
+            words[nwords++] = w;
+        }
+    }
+    CHECK(nwords == 29, "the forms av_emu knows (the 22 and the 7 in doubt): found %u", nwords);
+
+    for (k = 0; k < nwords; k++)
+        for (set = 0; set < 4; set++) {
+            unsigned int vscr = (set & 1) ? 0x00010001u : (set == 2 ? 0x00000000u : 0x00010000u);
+            int r;
+
+            for (n = 0; n < 32; n++)
+                for (i = 0; i < 4; i++)
+                    in[n][i] = (set == 3) ? ((rnd() & 1) ? 0x7FFF7FFFu : 0x80008000u) ^ (rnd() & 0x00FF00FFu) : rnd();
+            memcpy(want.vr, in, sizeof want.vr);
+            want.vscr = vscr;
+            CHECK(av_emu(words[k], &want) == AV_EMU_DONE, "av_emu takes %s", names[k]);
+
+            r = cold_trap(words[k], in, vscr, 0xFFFFFFFFu, 0xFFFFFFFFu, 1, 1, 1, AREA);
+            CHECK(r == 0, "cold %s set %u: hook returns %d", names[k], set, r);
+            for (n = 0; n < 32; n++)
+                for (i = 0; i < 4; i++)
+                    CHECK(A32(0x80 + 16 * n + 4 * i) == (n == 3 ? want.vr[3][i] : in[n][i]),
+                          "cold %s set %u: v%u[%u] %08X", names[k], set, n, i, A32(0x80 + 16 * n + 4 * i));
+            CHECK(A32(0x7C) == 0xFFFFFFFFu, "cold %s: vrvalid", names[k]);
+            CHECK(S32(0x1CC) == want.vscr, "cold %s set %u: VSCR %08X want %08X", names[k], set, S32(0x1CC), want.vscr);
+            CHECK(S32(0x184) == 0x00012344u, "cold %s: SRR0", names[k]);
+            CHECK(unit_touches == 0 && unit_vscr == 0x00010001u, "cold %s: the unit was touched", names[k]);
+            CHECK(xav_count[0].emulated_cold == 1 && xav_count[0].emulated_user == 1, "cold %s: counts", names[k]);
+            CHECK(xav_count[0].refused[XAV_R_NO_VEC] == 0, "cold %s: refused", names[k]);
+        }
+}
+
+/* registers not in vrvalid AND VRSAVE read as 0x7FFFDEAD; vD's bit is set afterwards */
+static void test_cold_empty(void)
+{
+    static unsigned int in[32][4];
+    struct av_vstate want;
+    unsigned int w = va(3, 4, 5, 6, 41), n, i, vm;     /* vmsumshs v3,v4,v5,v6 */
+    int r, which;
+
+    for (which = 0; which < 3; which++) {
+        for (n = 0; n < 32; n++)
+            for (i = 0; i < 4; i++)
+                in[n][i] = rnd();
+        memcpy(want.vr, in, sizeof want.vr);
+        for (i = 0; i < 4; i++)
+            want.vr[4 + which][i] = 0x7FFFDEADu;            /* v4, v5 or v6 has no copy */
+        want.vscr = 0x00010000u;
+        av_emu(w, &want);
+        vm = 0xFFFFFFFFu & ~(0x80000000u >> (4 + which)) & ~(0x80000000u >> 3);   /* v3 not valid either */
+        if (which == 1)
+            r = cold_trap(w, in, 0x00010000u, 0xFFFFFFFFu, vm, 1, 1, 1, AREA);   /* VRSAVE lacks v5 */
+        else
+            r = cold_trap(w, in, 0x00010000u, vm, 0xFFFFFFFFu, 1, 1, 1, AREA);   /* vrvalid lacks it */
+        CHECK(r == 0, "empty %d: hook returns %d", which, r);
+        for (i = 0; i < 4; i++)
+            CHECK(A32(0x80 + 48 + 4 * i) == want.vr[3][i], "empty %d: v3[%u] %08X want %08X", which, i,
+                  A32(0x80 + 48 + 4 * i), want.vr[3][i]);
+        CHECK(A32(0x7C) & (0x80000000u >> 3), "empty %d: v3's vrvalid bit", which);
+        CHECK(S32(0x1CC) == want.vscr, "empty %d: VSCR", which);
+    }
+}
+
+/* every refusal stays "no vec", with the area, the savearea and the unit untouched */
+static void test_cold_refused(void)
+{
+    static unsigned int in[32][4];
+    static unsigned char area_before[sizeof area_raw], save_before[sizeof save];
+    unsigned int w = va(3, 4, 5, 6, 41), n, i;
+    struct { const char *what; unsigned int word; int key, user, feat; int area; } c[] = {
+        { "key off",          0, 0, 1, 1, 1 },
+        { "kernel mode",      0, 1, 0, 1, 1 },
+        { "no area",          0, 1, 1, 1, 0 },
+        { "no pfAltivec",     0, 1, 1, 0, 1 },
+        { "not among the 22", 0x10632000u /* vaddubm v3,v3,v4: native */, 1, 1, 1, 1 },
+    };
+    unsigned int k;
+    int r;
+
+    for (n = 0; n < 32; n++)
+        for (i = 0; i < 4; i++)
+            in[n][i] = rnd();
+    for (k = 0; k < sizeof c / sizeof c[0]; k++) {
+        r = cold_trap(c[k].word ? c[k].word : w, in, 0x00010000u, 0xFFFFFFFFu, 0xFFFFFFFFu, c[k].key,
+                      c[k].user, c[k].feat, c[k].area ? AREA : 0);
+        memcpy(area_before, area_raw, sizeof area_raw);
+        memcpy(save_before, save, sizeof save);
+        CHECK(r == 5, "%s: hook returns %d", c[k].what, r);
+        CHECK(xav_count[0].refused[XAV_R_NO_VEC] == 1, "%s: not counted as no vec", c[k].what);
+        CHECK(xav_count[0].emulated_cold == 0 && xav_count[0].emulated_user == 0, "%s: emulated", c[k].what);
+        CHECK(unit_touches == 0, "%s: unit touched", c[k].what);
+        CHECK(S32(0x184) == 0x00012340u && A32(0x7C) == 0xFFFFFFFFu, "%s: SRR0 or vrvalid changed", c[k].what);
+        CHECK(A32(0x80 + 48) == in[3][0], "%s: v3 changed", c[k].what);
+        if (!c[k].key || !c[k].user || !c[k].feat)
+            CHECK(cold_area_calls == 0, "%s: the saved context was looked at", c[k].what);
+    }
+    xav_cold_enabled = 0;
+    sim_cold_area = 0;
+}
+
 int main(void)
 {
     struct xav_counters sum;
@@ -260,6 +434,15 @@ int main(void)
     test_ints_on();
     xav_sum_counters(&sum);
     CHECK(sum.refused[XAV_R_INTS_ON] == 1 && sum.program == 2, "sum of counters with EE");
+    test_cold_pick();
+    test_cold_forms();
+    test_cold_empty();
+    test_cold_refused();
+    xav_cold_enabled = 1;           /* the live path is the same with the key on */
+    test_hook();
+    xav_cold_enabled = 0;
+    xav_sum_counters(&sum);
+    CHECK(sum.emulated_cold == 0, "sum: cold counted on the live path");
     printf("%s: %d failures\n", failures ? "XAV TEST FAIL" : "XAV TEST PASS", failures);
     return failures ? 1 : 0;
 }

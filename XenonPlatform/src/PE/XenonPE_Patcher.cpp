@@ -426,6 +426,8 @@ static void installAltiVecEmulation(XenonPE *pe) {
   if (!sAltiVecEnabled) {
     return;
   }
+  // The cold case (user mode, VEC off: emulate on the saved vector context); off keeps 0.0.5d9's path.
+  xav_cold_enabled = (pe->getProperty("XenonAltiVecColdEmulate") == kOSBooleanTrue) ? 1 : 0;
 
   trapFunc = pe->resolveKernelSymbolExact("_trap");
   if ((sAltiVecHookAddr == 0) || (sAltiVecHookAddr & 3) || (trapFunc == 0)) {
@@ -463,6 +465,8 @@ static void publishAltiVecEmulation(XenonPE *pe) {
   pe->setProperty("XenonAltiVecProgramTraps", sum.program, 32);
   pe->setProperty("XenonAltiVecEmulatedKernel", sum.emulated_kernel, 32);
   pe->setProperty("XenonAltiVecEmulatedUser", sum.emulated_user, 32);
+  pe->setProperty("XenonAltiVecEmulatedCold", sum.emulated_cold, 32);
+  pe->setProperty("XenonAltiVecColdEnabled", xav_cold_enabled, 32);
   pe->setProperty("XenonAltiVecRefusedNotIllegal", sum.refused[XAV_R_NOT_ILLEGAL], 32);
   pe->setProperty("XenonAltiVecRefusedNotPassed", sum.refused[XAV_R_NOT_PASSED], 32);
   pe->setProperty("XenonAltiVecRefusedVM", sum.refused[XAV_R_VM], 32);
