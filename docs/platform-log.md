@@ -37,9 +37,9 @@ Next for CP-6:
 
 **11:11: the lead's 11:00 order is done, all checks pass** (entry "AltiVec step A built, composed and checked on Tiger"):
 - `729faaa`; XenonPlatform `deb602fb…` on two clean builds, 0 warnings; 501 imports as XRF1's.
-- `XAVF.MKE` `755e7899…`, `XAVE.MKE` `ecf28680…`, `AVOFF.ELF` `03592cd9…`, `AVEMU.ELF` `18a288a4…` in G5 `~/osx360-build/platform/av5-out/`.
-- Tiger's `mkextunpack` and link checks pass; nothing loaded.
-- A0b 64,668 ±1; A4 132 + 10,000; A7 now on `rfsen` (64,679).
+- **Since 11:13, on `XRSN.MKE` (the lead's 11:06):** `XAVF.MKE` `94b583f1…`, `XAVE.MKE` `fe6a6e4d…`, `AVOFF.ELF` `03592cd9…`, `AVEMU.ELF` `18a288a4…` in G5 `~/osx360-build/platform/av5-out/`. The `XRF1.MKE` pair (`755e7899…`, `ecf28680…`) is set aside in `av5-out-xrf1/`.
+- Tiger's `mkextunpack` and link checks passed on the `XRF1.MKE` pair; **for the `XRSN.MKE` pair they are still to do**, as a look after the lead's reads of `rfsen`'s confirming start (up since about 11:12).
+- A0b 64,663 ±1 (on `XRSN.MKE`); A4 132 + 10,000; A7 on `rfsen` (64,679).
 - The commpage: B swaps in `bcopy_970` and `memset_g5`, and makes `bigcopy_970` live. None of the 22; their `dcbzl`/`dcbz128` are the 128-byte form `bzero_128` already runs; nothing for the patcher.
 - **B0, new: VRSAVE in user mode must be probed before `avtold`.**
 
@@ -110,6 +110,22 @@ make -C XenonPlatform OSX_VERSION=tiger DARLING_SHELL= AS=/usr/bin/as \
 
 Branch `platform/av5-emulate` **`729faaa`** (pushed): `c001f65` plus the `XenonAltiVec*` properties published once at install, so `altivec`'s chaining census finds `XenonAltiVecHookFunction` without a registry read first (its note of 10:55, point 1). `serializeProperties` still refreshes them.
 
+**Recomposed on `XRSN.MKE` (the lead at 11:06; done 11:12 to 11:13): these are the files for the sitting.** The stick's default has been `rfsen` since 11:03 (the owner at 11:02), so by the mkext rule the active archive is `XRSN.MKE` (`92025222…`, 407,040 bytes). Its XenonPlatform is XRF1's (`b8b590fa…`, plist `61534ef0…`, both the same as in `XRF1.MKE`), so the build and the plists are unchanged.
+
+| File | Bytes | MD5 | What |
+| --- | ---: | --- | --- |
+| `XAVF.MKE` | 471,008 | `94b583f125b3396e0db1dd1037e0d106` | `XRSN.MKE`, only XenonPlatform replaced: 0.0.5d8, key false |
+| `XAVE.MKE` | 471,008 | `fe6a6e4d93485f3440b2169eec276a95` | the same with the key true |
+| `AVOFF.ELF` | 722,228 | `03592cd90df408a6eb95b7903034be18` | unchanged: the ELF holds only the archive's name. `RFSEN.ELF` with `XRSN` → `XAVF` gives the same bytes |
+| `AVEMU.ELF` | 722,228 | `18a288a40998a2a0d7b91398926f7c29` | unchanged |
+
+- **Compared on the PC** (`read_archive`): in `XAVF` and `XAVE` the 7 other kexts have `XRSN.MKE`'s plist and executable, `rfsen`'s XenonSMC 0.0.5d2 (`ee7fc9cc…`) included. XenonPlatform is `deb602fb…` with plists `572f44e8…` and `cb95f4ed…`, which differ in line 66 only. Against XRSN's XenonPlatform plist: the 2 version strings and the 2 lines of the key.
+- **Where:** G5 `~/osx360-build/platform/av5-out/` with `MD5SUMS`. **The `XRF1.MKE` pair below is set aside**, in G5 `~/osx360-build/platform/av5-out-xrf1/`, not for staging.
+- **A0b:** +63,968 bytes over `XRSN.MKE` (16 pages), so **64,663 ±1** free pages (`rfsen`'s 64,679 − 16).
+- Tiger's checks on the Xbox wait: the Xbox was shut down at 11:09 for `rfsen`'s confirming start (the owner's word) and is up again since about 11:12. I do them as a look once the lead's reads of that start are done.
+
+The sections below up to "The commpage" are the first composition on `XRF1.MKE` (11:00 to 11:04), kept as the record.
+
 **Build** (G5, the load checked first; `~/osx360-build/platform/av5/` and `av5b/`, each from `git archive 729faaa`, the command of "Build notes", logs `build-av5.log` and `build-av5b.log`):
 - Both: exit 0, 0 warnings, 0 errors. XenonPlatform **`deb602fb9e62db346e6770a837dfdc7c`** both times (165,280 bytes; XRF1's `b8b590fa…` has 146,872).
 - `nm -u`: 501 imports, the same list as XRF1's XenonPlatform.
@@ -156,7 +172,7 @@ Branch `platform/av5-emulate` **`729faaa`** (pushed): `c001f65` plus the `XenonA
 - So before `avtold`: a user-mode probe that writes, reads back and restores SPR 256 (`mfspr r3,256` = `0x7C6042A6`, `mtspr 256,r3` = `0x7C6043A6`; assembled on the G5). It runs today without any kernel change, and VRSAVE does not need MSR[VEC]. It is `altivec`'s to run (AV-1's program or a census row): noted to the lead.
 - `firmware`'s point of 11:07: the six instructions `start.s` runs on every processor before any driver (`vspltish`, `vspltisw`, `vxor`, `lvx`, `mtvscr`, `vor`) are all "works" in the census (rows 117, 118, 6, 4, 1, 63).
 
-**The default changed at 11:03** (the owner at 11:02, "make rfsen default"; `kboot.conf` `7cc608c9…`). `avoff` and `avemu` are composed on `XRF1.MKE` as ordered, so A0 still compares with `rfsh1`'s numbers. A7's "next start of the default" is now `rfsen` (64,679 free pages, measured 08:03). If the lead wants step A on `rfsen`'s archive instead (`XRSN.MKE` plus XenonPlatform 0.0.5d8), that needs new names and about 10 minutes; its pages would be 64,663 ±1.
+**The default changed at 11:03** (the owner at 11:02, "make rfsen default"; `kboot.conf` `7cc608c9…`). `avoff` and `avemu` are composed on `XRF1.MKE` as ordered, so A0 still compares with `rfsh1`'s numbers. A7's "next start of the default" is now `rfsen` (64,679 free pages, measured 08:03). If the lead wants step A on `rfsen`'s archive instead (`XRSN.MKE` plus XenonPlatform 0.0.5d8), that needs new names and about 10 minutes; its pages would be 64,663 ±1. **11:13: the lead asked for it at 11:06 with the same names; done, see "Recomposed on `XRSN.MKE`" at the top of this entry.**
 
 Saved web sources: `/tmp/claude-1000/s/751118246243/scratchpad/web-xnu-792-commpage/` (with `MD5SUMS`), from `https://raw.githubusercontent.com/apple-oss-distributions/xnu/xnu-792.24.17/osfmk/ppc/commpage/` (19 files: `bcopy_*.s`, `bigcopy_970.s`, `bzero_*.s`, `memset_*.s`, `cacheflush.s`, `commpage_asm.s`, `commpage.h`, `atomic.s`, `spinlocks.s`, `pthread.s`, `gettimeofday.s`, `mach_absolute_time.s`) and `…/osfmk/ppc/asm.h`. Read as text only.
 
@@ -369,15 +385,15 @@ So with step A's key on, today's census would refuse to start. If the census's d
 - A change of the emulator is the `altivec` thread's: made on its branch, then copied again with the new checksums here.
 - It is compiled with the flags `altivec` uses for its kernel object (`-mkernel -O2`, `altivec/emu/Makefile:18`), inside XenonPlatform's build.
 
-**3. Criteria with numbers** (final; replaces the draft above). Two profiles of step A, both `XRF1.MKE` with only XenonPlatform replaced. The ELFs are `RFSH1.ELF` with the archive's name changed. They are only for the record of a test, never the default.
+**3. Criteria with numbers** (final; replaces the draft above). Two profiles of step A, both `XRF1.MKE` with only XenonPlatform replaced. **(11:13: on `XRSN.MKE`, the default `rfsen`'s archive, since the lead's 11:06; everything said below of `rfsh1` as the base holds of `rfsen`.)** The ELFs are `RFSH1.ELF` with the archive's name changed. They are only for the record of a test, never the default.
 - `avoff`: the new XenonPlatform with its plist as built (key false). This is the claim "with the key off, the default boot is unchanged".
 - `avemu`: the same with the key true. Only that line differs in the plist.
 
 **A0, `avoff`** (one eject start, about 5 minutes of reads):
 - **A0a:** SSH within 5 minutes of the button. WindowServer, loginwindow, Dock and Finder are running; 7 project drivers; one processor; no `panic.log`; a cache boot.
-- **A0b, free pages:** equal to `rfsh1`'s 64,684 minus the archive's growth in whole pages. The number is written after the build from the size; `rfsen` gave 20,000 bytes → −5, exact. **Written 11:11: `XAVF.MKE` is 63,968 bytes larger than `XRF1.MKE` (16 pages), so 64,668 ±1.**
+- **A0b, free pages:** equal to `rfsh1`'s 64,684 minus the archive's growth in whole pages. The number is written after the build from the size; `rfsen` gave 20,000 bytes → −5, exact. ~~Written 11:11: `XAVF.MKE` is 63,968 bytes larger than `XRF1.MKE` (16 pages), so 64,668 ±1.~~ **11:13, on `XRSN.MKE`: `rfsen`'s 64,679 minus 16 pages (+63,968 bytes) = 64,663 ±1.**
 - **A0c:** 0 lines with "AltiVec" in this boot's `system.log`. `ioreg`: `XenonAltiVec` → `Enabled = No`, `Installed = No`, `HookWord = 0`.
-- **A0d:** the user part: AV-1's program ends with `SIGILL` at its first vector word, as on `rfsh1`. `hw.vectorunit` is 0 and there is no `hw.optional.altivec`.
+- **A0d:** the user part: AV-1's program ends with `SIGILL` at its first vector word, as on `rfsh1` (and `rfsen`). `hw.vectorunit` is 0 and there is no `hw.optional.altivec`.
 - **A0e:** `xbox-health.sh` 0 failures; ping 600 of 600 at 20 ms, longest ≤ 40 ms (`rfsh1` 8.4 ms, `rfsen` 8.3 ms).
 
 **A1 to A7, `avemu`** (one eject start):
