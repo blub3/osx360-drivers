@@ -4,6 +4,29 @@ Non-GPU platform work on Mac OS X 10.4.11 for the Xbox 360 Slim. GPU results sta
 
 ## Next step
 
+**15:23 (2026-12-07): the AltiVec sitting is over for me; nothing of mine is loaded or changed on the Xbox.** The results are in the entry "the AltiVec sitting, results" below:
+- A0, A1, A2, A6 (my parts) and A7 pass.
+- A3 and A4 fail at G13: only the first of 8 `vmsumshs` per window was emulated, and the 7 after it were refused as `NoVec`.
+- A5 is not judged. The hook's own time is 2.28 µs per emulated word.
+- Step B did not run.
+
+**The cause** (the lead's source read, `coordination/notes/platform.md` 15:04):
+- Tiger's exception exit `chkfac` (`hw_exception.s`, xnu-792.25.20) turns VEC off in SRR1 on every return.
+- It turns VEC on again (`vmxena`) only for the owner of the live vector context, at the live level, on this processor.
+- The census sets VEC by `mtmsr` without being the owner. My hook does not write SRR1.
+
+Next, in this order:
+1. **The user test, with `altivec` (host lane first):** a user program with 2 and with 8 of the 22 back to back, no `lvx`/`stvx` between.
+   - Run it on the G5 first for the reference, then on `avtold` in a sitting.
+   - Criteria are written before the run: every one of the 22 emulated (`EmulatedUser` up by exactly the count), results equal to the G5's, 0 `SIGILL`, and `Mismatch`, `RefusedVM`, `RefusedIntsOn` and `RefusedCaseB` unchanged. The prediction from the source is that an owning user thread keeps VEC.
+2. **G13's criterion, with `altivec`.** As written, G13 tests kernel code that sets VEC without owning the vector context; Tiger's exit takes VEC from such code on every return.
+   - My proposal: put the burst criterion (many of the 22 in a row) in the user test of point 1.
+   - In the kernel, either give each window one word, or have the census take ownership the way Tiger's kernel does.
+   - No change to the hook for this. Putting VEC into SRR1 by hand would run a thread on another thread's vector registers.
+3. **A6's split:** why 906 user traps came as `NoVec` and 32,285 as `NotPassed` (`misc3` ≠ 1). Read `Emulate64`'s user path. `RefusedNotPassed` counts user traps too, which corrects my 12:01 note.
+4. On the lead's word, merge the latest `main` into `platform/av5-emulate`.
+5. Still open: `rfsen`'s criterion 7, and `psinkr`.
+
 **CP-6, panic records (2026-12-06, 11:58):** the study is in the entry "2026-12-06: CP-6 study" below. The lead's answers of 11:33 (`coordination/notes/platform.md`):
 - the candidate's branch starts from `de8093b`;
 - the Ethernet sink is the `network` thread's (NW-4).
@@ -198,6 +221,13 @@ The 33,191 user traps (exit 0, all `SIGILL`, output byte-identical to A0d's) rai
 - Health and ping are in the lead's record.
 
 **Correction to 12:01:** `RefusedNotPassed` is not ours alone. A user illegal-instruction trap that does not come through `a64PassAlong` has `misc3` ≠ 1 and counts there. It was 0 through G00 to G13 (kernel only), so the A4 stop values were not affected. Why 906 traps went the `NoVec` way and 32,285 the `NotPassed` way is not known.
+
+**A7: PASS.** The second half is my read `av-read.sh a0 B7` at 15:22:46, on the default `rfsen` after the power-off (eject start 15:21:09):
+- 0 "AltiVec" lines and no `XenonAltiVec` keys (XenonPlatform 0.0.5);
+- 64,679 free pages, `rfsen`'s cache number (±1);
+- 1 processor, 7 drivers, no `panic.log`, 13 crash logs.
+
+The first half, the power-off within 60 s with the hook installed, is in the lead's record. Step B did not run, so B1 to B7 have no results; this read stands for A7. The stick is back to the 21-entry menu with `default=rfsen` (the lead).
 
 ## 2026-12-07: AltiVec step A, 0.0.5d9 on `XRSN.MKE`: the interrupts-on refusal; the files for the sitting (11:17 to 11:20; lead 11:17)
 
