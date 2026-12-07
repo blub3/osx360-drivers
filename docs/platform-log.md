@@ -33,7 +33,7 @@ Next for CP-6:
 
 **Since 21:49 (lead):** `psink` is replaced by **`psinkr`**, CP-6 on the default `rfsh1` (`platform/cp6-rfsh1`, XenonPlatform 0.0.5d7 `dc24fd67…`, `XPSR.MKE` `57b4152c…`). `smcwat` is replaced by **`smcwr`** (`XSWR.MKE` `02eac81d…`). Both are composed and checked on the PC and the G5, and Tiger's checks passed at 22:08. Next: a sitting when the lead puts them in the queue. The sensor poll merges cleanly into `main`, with the poll off by default. The lead merged it at 22:01 (`57f49da`). Entry "My test archives composed again on `XRF1.MKE`" below.
 
-**Since 06:47 on 12-07 (lead):** temperatures today by one start of `smcwr`; criteria T1 to T6 written at 06:50 (entry "Temperatures today" below). A reload of XenonSMC on a running boot: no. For the default I propose `main`'s 0.0.5d2 with the key on, after one start of its own. Next: the reads of `smcwr` when the lead stages it and the owner starts it; `smcwat` 4 on the same boot on the lead's word. **06:56 (lead):** the default candidate `rfsen` (`XRSN.MKE` `92025222…`, `RFSEN.ELF` `19ec648b…`, XRF1.MKE with only `main`'s XenonSMC 0.0.5d2 and the poll on) is composed, and Tiger's checks passed at 06:56. Its criteria 1 to 7 were written at 06:57. The lead puts `smcwr` or `rfsen` to the owner; I read whichever starts. **08:16:** the owner chose `rfsen` (08:00). Its first start (kernel 08:03:30) passed criteria 1 to 6 and 6b: 64,679 free pages, CPU 61.73 to 62.37 °C at idle, ping longest 8.3 ms (entry "`rfsen`", results). Next: criterion 7 when this boot ends (the owner's word); whether `rfsen` becomes the default is the owner's decision.
+**Since 06:47 on 12-07 (lead):** temperatures today by one start of `smcwr`; criteria T1 to T6 written at 06:50 (entry "Temperatures today" below). A reload of XenonSMC on a running boot: no. For the default I propose `main`'s 0.0.5d2 with the key on, after one start of its own. Next: the reads of `smcwr` when the lead stages it and the owner starts it; `smcwat` 4 on the same boot on the lead's word. **06:56 (lead):** the default candidate `rfsen` (`XRSN.MKE` `92025222…`, `RFSEN.ELF` `19ec648b…`, XRF1.MKE with only `main`'s XenonSMC 0.0.5d2 and the poll on) is composed, and Tiger's checks passed at 06:56. Its criteria 1 to 7 were written at 06:57. The lead puts `smcwr` or `rfsen` to the owner; I read whichever starts. **08:16:** the owner chose `rfsen` (08:00). Its first start (kernel 08:03:30) passed criteria 1 to 6 and 6b: 64,679 free pages, CPU 61.73 to 62.37 °C at idle, ping longest 8.3 ms (entry "`rfsen`", results). Next: criterion 7 when this boot ends (the owner's word); whether `rfsen` becomes the default is the owner's decision. **10:10 (lead 10:02):** the AltiVec plan (AV-2, AV-5) is written, entry "AltiVec in the kernel, a plan": step A, the emulator on `perfTrapHook` in XenonPlatform behind the key `XenonAltiVecEmulate` with Tiger not told, shown by the census run again; step B, Tiger told by the firmware's processor table entry (`pfAltivec`, `kHasAltivec`), shown by AV-1's user program. Nothing built; waiting for the lead's word.
 
 After that, the platform track has nothing left in the host lane that is worth doing before the network sink exists. SC-1's second half needs a six-processor profile and the owner.
 
@@ -91,6 +91,144 @@ make -C XenonPlatform OSX_VERSION=tiger DARLING_SHELL= AS=/usr/bin/as \
 ```
 
 - Firmware passes no boot-args and the console has no working NVRAM. Test builds enable a feature with a personality property in the test mkext, for example `XenonPmapStats`.
+
+## 2026-12-07: AltiVec in the kernel, a plan (AV-2 and AV-5; the lead 10:02, its note of 09:51; no build)
+
+Written from 10:02 to 10:10, host lane only. Nothing is built, nothing ran on the Xbox.
+
+**Marks:**
+- **read (me):** read by me today, with file and line.
+- **read (altivec):** from `altivec/emu/KERNEL-DESIGN.md` (`altivec/av5-host` `4714e00`). I did not check it again unless I say so.
+- **measured:** the census on the Xbox, 2026-12-07 09:15 to 09:25 (`altivec/census`, `altivec/LOG.md`, "The census on the Xbox").
+- **not known:** none of the above. Each such point says what would settle it.
+
+**Sources read today:**
+- Tiger's kernel xnu-792.24.17, public source on GitHub, on the owner's terms. Saved in a folder of their own in my scratch space, never run; their addresses are in the note to the lead. The files: `bsd/kern/kern_mib.c`, `bsd/kern/bsd_init.c`, `bsd/dev/ppc/kern_machdep.c`, `osfmk/kern/startup.c`, `osfmk/ppc/start.s`, `osfmk/ppc/cpu.c`, `osfmk/ppc/commpage/commpage.c`. I also read `osfmk/ppc/Emulate64.s` in the `altivec` thread's saved copy.
+- Ours: `openbios` `61f72d3` `arch/ppc/xbox360/macosx/xnu.c`; `main`'s `XenonPlatform/src/PE/XenonPE_Patcher.cpp`; commit `3be406d`.
+
+### 1. Telling Tiger (AV-2)
+
+| What says "AltiVec" | Set where and when | Today on the Xbox | Can it change after the kernel has started? |
+| --- | --- | --- | --- |
+| **The processor table entry** (features `ptFeatures`, default capabilities `ptCPUCap`, reported processor) | `start.s` `processor_types`, matched by PVR on every processor's start (`start.s:141-171`) | **Our firmware rewrites the 970 entry into a Xenon entry** (`xnu.c:211-287`, `patch_cpu_check`): PVR 0x0071, features `pfFloat pfSMPcap pf128Byte pf64Bit pfL2 pfSCOMFixUp` (no `pfAltivec`), capabilities `k64Bit kCache128` (no `kHasAltivec`), subtype 970 | Only before the kernel starts: this is the source of everything below |
+| **`pfAvailable` and SPRG2** (`featAltivec`, which exception entry and `chkfac` test) | First processor: `start.s:191`, `:248-258` (`mtsprg 2`). Others: copy `BootProcInfo.pf` when their per_proc is allocated (`cpu.c:227`), then `start.s` `notFirst` | `pfAltivec` off | Possible in a running kernel, but not cleanly (way K below) |
+| **The vector registers at start** | `start.s:366` ff.: with `pfAltivec`, the boot loads every VR with `QNaNbarbarian` (`lvx`), sets VRSAVE 0 and VSCR | Skipped | — |
+| **`_cpu_capabilities`** (the kernel's variable, for kexts) | `start.s:186-189` from `ptCPUCap`. `commpage_init_cpu_capabilities` only **clears** `kHasAltivec` when `pfAltivec` is off (`commpage.c:284-290`); it never sets it | `k64Bit kCache128` and the counts | Only before `commpage_populate` |
+| **The commpage** (the capabilities word for programs, and the choice of `bcopy`/`memset`/`bigcopy`) | `commpage_populate`, `startup.c:217`, after `PE_init_iokit` (`:208`). Routines are picked by `musthave` (`commpage.c:546`). The list includes `bcopy_g4`, `bcopy_970`, `memset_g4`, `memset_g5`, `bigcopy_970` (`:124-186`); which of them need `kHasAltivec` was not read (their `.s` files) | `bcopy_64`, `memset_64`, `bzero_128` expected (not read) | **No:** written once, mapped into every process |
+| **`hw.optional.altivec`** | Registered once in `sysctl_mib_init` if `_cpu_capabilities & kHasAltivec` (`kern_mib.c:387-393`), from `bsd_init` (`bsd_init.c:481`), after the commpage (`startup.c:224`) | Absent (census `pre`, P2) | **No** |
+| **`hw.vectorunit`** | `ml_cpu_get_info` at each read (`kern_mib.c:168`, `:268`) | 0 (census `pre`) | Follows `pfAvailable` |
+| **The loader** (`grade_binary`) | By cpu subtype only, not by features (`kern_machdep.c:53` ff.; subtype 970 from the table) | XenonPlatform's `wrapGradeBinary` (`3be406d`, `main` `XenonPE_Patcher.cpp:669-689`) gives 970, 7450 and 7400 slices grade 0, so fat programs run their 750/ALL slice | Not part of AV-2 (step C) |
+
+**What must change:** only the Xenon entry of the processor table. `pfAltivec` goes into its features and `kHasAltivec` into its capabilities. Everything else follows at boot from these two bits: SPRG2 on every processor, the boot's VR initialisation, `_cpu_capabilities`, the commpage, both sysctls. No other capability bit: data streams, graphics ops and `fsqrt` are not what the census proved.
+
+**Two ways to make that change:**
+- **F, firmware (proposed):** two constants in `patch_cpu_check`'s `repl_tiger` (the `firmware` thread's file). Everything is consistent from the first instruction on every processor. The test gets a firmware ELF of its own, as every profile has, so the default ELF and the default boot stay as they are. It **cannot be switched by a key in the mkext**: the firmware patches the kernel before Tiger reads the mkext.
+- **K, XenonPlatform at start (fallback):** set `pfAltivec` in `BootProcInfo`, SPRG2 on processor 0, and `kHasAltivec` in `_cpu_capabilities`; load the VRs. That is keyable, but four problems:
+  1. It must happen before `commpage_populate`. The base driver's comment says that is so (`XenonPE_Patcher.cpp:311`), and it can be checked at run time: `_commPagePtr32` is still 0. Not read in `PE_init_iokit`.
+  2. Threads that entered an exception with `featAltivec` off and leave with it on restore a `save_vscr`/`save_vrsave` that entry never wrote (`lowmem_vectors.s:2045-2064`, `:3262-3275`, `:3444-3465`, read (altivec)).
+  3. Processors whose per_proc was allocated before the change keep the old features (`cpu.c:227`). XenonCPU registers them at its start, so the order would matter.
+  4. It patches a running kernel's view of itself.
+
+  I propose F. K only if the lead or the owner wants the mkext key to switch AV-2 too.
+
+### 2. Catching the 22 (AV-5)
+
+**The path.**
+- The program exception goes through `Emulate` and `Emulate64` to `a64AlignAssistJoin`.
+- That code fetches the word itself, with the MSR[DR] of the fault and the segments in place at the fault, and stores it in `save_misc2` (read (me), `Emulate64.s:226-246`). So for a trap in the kernel it reads the kernel's own word: expected, checked in step A (A4).
+- Not emulated there, the exception goes on through `a64PassAlong` (`save_misc3` = 1, `save_srr0` unchanged), `thandler` and `trap()`.
+- `trap()` calls `perfTrapHook` first, with interrupts off (read (altivec)).
+- **Measured:** the 22 arrive with trap number 0x1C (`T_PROGRAM`) and SRR1 0x02081030. That SRR1 is VEC 0x02000000, illegal instruction 0x00080000, ME, IR and DR; it was supervisor mode. The census's own hook saw them at this point, so **the hook point works on the Xenon**.
+- **What is on that path today in XenonPlatform:**
+  - The trap counter on `Emulate64` + 0x5C (`XenonPE_Patcher.cpp:345-381`, key `XenonPmapStats`, off by default) counts every illegal word before the hook. It does not conflict.
+  - User `dcbz` words are rewritten to primary opcode 0 (`:620-634`) and emulated inside `Emulate64`, so they never reach the hook. All 22 have primary opcode 4, so the two paths never meet.
+
+**The hook** (`XenonPE_AltiVec.cpp`, new, mine). It acts only when every one of these holds, and returns `KERN_FAILURE` otherwise, so Tiger goes on as today:
+- trap number `T_PROGRAM`;
+- SRR1 says illegal instruction (0x00080000);
+- `save_misc3` is 1;
+- `runningVM` is clear in `spcFlags`;
+- **SRR1 has VEC (0x02000000)**: the unit was on, so the registers are live;
+- in user mode (PR = 1): this processor's `VMX_owner` is the thread's `curctx` and `VMXcpu` is this processor (case A);
+- the word has primary opcode 4 and `av_emu_name(word)` is not 0.
+
+Then it emulates by the design's way 2:
+- It turns MSR[VEC] on.
+- It stores vA, vB and vC with `stvx` stubs into a 16-byte aligned buffer on the stack: a table of 32 `stvx` and 32 `lvx` stubs, written as `.long` words in a `.s` file, so nothing is compiled with `-maltivec`.
+- It runs `av_emu`, loads vD with the `lvx` stub, turns MSR[VEC] off, and adds 4 to `save_srr0`.
+
+**VSCR differs between the steps** (a point the design does not cover, because it assumed AV-2 done):
+- With `featAltivec` **on** (step B), exception entry saved VSCR in `save_vscr[3]` and gave the kernel NJ=1. So the hook reads and writes `save_vscr[3]` (read (altivec)).
+- With it **off** (step A), nothing saved it, and the unit still holds the trapping code's VSCR. So the hook uses `mfvscr` and `mtvscr` on the unit.
+- The hook picks the way from SPRG2's `featAltivec`.
+
+**What it refuses, and what happens then:**
+- A user thread that is not the owner (case B): refused and counted; it gets `SIGILL` as today. Way 1 (through the savearea) comes later, if the counter shows that case B happens.
+- A word that is not one of the 22: `av_emu` says `NOT_MINE`, the hook refuses, and Tiger acts as today. In user mode that is `EXC_BAD_INSTRUCTION` (`trap.c:509-523`, read (altivec)); in the kernel it is a kernel trap, as today.
+
+**Ownership of the hook word:** installed only if `perfTrapHook` is 0 (CHUD uses it too), and removed only if it is still ours. Counters per kind are kept atomic. `av_emu` has no writable data and a stack frame of at most 192 bytes (read (altivec)), so the hook is safe on several processors.
+
+### 3. Steps that can be tested apart (each off by default)
+
+- **Step A: the emulator, Tiger not told.** Key `XenonAltiVecEmulate` in XenonPlatform's personality, false by default. The firmware is unchanged, so user threads can never have VEC on, and the hook can only act on kernel code that turns VEC on itself, as the census does.
+  - **The program that shows it:** the census itself (the `altivec` thread's bundles) run again with the hook on. The 22 then give results instead of traps, to be compared with the G5 twin.
+  - AV-7's cost is measured the same way: a loop of one form, against a loop of a form that does not trap.
+  - Blast radius: none for programs.
+- **Step B: Tiger told.** Way F's firmware ELF plus step A's mkext with the key on. AV-1's user program runs against the G5's reference. The hook's refusal counter answers the design's open item 7 (case B).
+- **Step C, later and apart: G4 and G5 slices.** `wrapGradeBinary` would let 7400, 7450 and 970 slices run. That changes the code of every fat program, so it gets its own start and criteria after B.
+- **Why not B first:** told without the emulator, any program that checks `hw.optional.altivec` and then uses `vmsum*` or `vmul*` would die with `SIGILL`. B therefore always runs with the hook on.
+
+### 4. The rules of section 12
+
+- **No new kernel import.** `perfTrapHook` and `PerProcTable` are resolved at run time with XenonPE's own `resolveKernelSymbol`, as `_Emulate64`, `_PPCcalls` and `_commPagePtr32` already are (`XenonPE_Patcher.cpp:792`, `:812-813`).
+  - `av_emu.o` imports nothing (read (altivec): built with `-mkernel`, no import).
+  - The atomic counters use only what XenonPlatform already imports. The build step checks `nm -u` of the new XenonPlatform against the symbols the booting mkext's kexts import, and stops on a new one.
+- **No 64-bit division:** none in `av_emu` (read (altivec)), none in the hook. Times are kept as timebase differences and divided on the PC.
+- **The default boot is unchanged:** the key is false by default; the mkext and the firmware ELF go only into test profiles; the stick follows the boot safety protocol.
+- **One processor:** never more under `rfsh1`, `gdvfix` or `gpudev`. Whether each hardware thread has its own vector registers is not known; a later run on `smp6c` settles it.
+
+### 5. Pass criteria for the sittings (draft; final numbers written into each profile's entry before its run)
+
+**Step A**, one eject start of profile `avemu`: `XRF1.MKE` with only XenonPlatform replaced and the key on. An mkext key needs a start, because XenonPlatform cannot be reloaded.
+- **A1 boot:** as block P's 1: SSH within 5 minutes, the desktop, 7 drivers, one processor, no `panic.log`, free pages recorded.
+- **A2:** exactly 1 line "AltiVec emulation hook installed" with the hook word 0 before; `hw.vectorunit` 0 and no `hw.optional.altivec` (Tiger not told).
+- **A3:** the census again: 175 forms, **0 trap lines**, 172 equal to the G5 twin on all 4 input sets (the 22 bit for bit, VSCR[SAT] included), and exactly the 3 allowed differences of 09:15 with the same values.
+- **A4:** the hook's counters: emulated = the number of the 22's executions the census makes (`altivec` gives it before the run); refused 0; for kernel traps, `save_misc2` against the word at SRR0: 0 mismatches.
+- **A5, cost:** one emulated instruction (a loop of N, minus a non-trapping form's loop), in µs, recorded. A fail only above 1 ms, which would mean a wrong path. The guess is a few µs (the design's "few µs"; nothing measured).
+- **A6 regressions:** `xbox-health.sh` 0 failures; ping 600 of 600, longest ≤ 40 ms; AV-1's user program gets `SIGILL` at its first vector word, as today (user mode unaffected).
+- **A7:** the power-off at the end.
+
+**Step B**, profile `avtold`: the firmware with the entry told plus `avemu`'s mkext.
+- **B1:** as A1.
+- **B2:** `hw.optional.altivec` 1, `hw.vectorunit` 1, and `kHasAltivec` in the commpage's capabilities word.
+- **B3:** AV-1's program in user mode (175 forms, 33,119 result lines) against the G5's reference: exactly the 3 allowed differences (`vsl`, `vsr`, `vlogefp`, sets 1 to 3), every other line byte-identical, 0 `SIGILL`.
+- **B4:** counters: emulated ≥ the 22's executions in B3; refused for case B recorded (item 7); not-mine 0.
+- **B5:** cost in user mode recorded.
+- **B6:** health, ping and **0 new crash logs** over the sitting. The commpage now gives every process other `bcopy`/`memset` routines, so the whole desktop is the regression test. That includes the owner's eye: Finder, Dock and an application opened and closed.
+- **B7:** the power-off.
+
+### 6. What I need from others
+
+- **`altivec`:** `av_emu.c` and `av_emu.h` from `4714e00`. I would copy them byte-identical into `XenonPlatform/src/PE/AltiVec/`, with their source commit and SHA-1 in my commit message. Changes stay theirs: a fix is made on their branch first and copied again.
+  - For the sittings, their tests: the census re-run with its expected count (A3, A4), the cost loop (A5), AV-1's program and the G5 reference (B3).
+- **`firmware`:** step B's ELF: `patch_cpu_check`'s Xenon entry with `pfAltivec` and `kHasAltivec`, built from the source of `rfsh1`'s firmware. A profile name of its own.
+- **The lead:** whether F (a firmware change in its own ELF, not switchable by an mkext key) is acceptable under section 2.5, or K is wanted.
+- **The owner:** two eject starts (A, then B after A passes). They can be in one sitting, about 15 minutes of reads each, and the stick by the protocol.
+
+**Open, and what settles each:**
+1. Case B, user mode with VEC off: B4's counter.
+2. Vector registers per hardware thread: a later run on `smp6c`.
+3. Which commpage routines `kHasAltivec` selects: reading `osfmk/ppc/commpage/*.s` before B (host lane), and the commpage's word read on B's boot.
+4. `save_misc2` in kernel traps: A4.
+5. Whether the platform expert starts before `commpage_populate`: needed only for K, settled by reading `PE_init_iokit`.
+
+**What I propose to build first:** step A in XenonPlatform:
+- the hook, the stub table and the copy of `av_emu`;
+- a host test of the hook's decisions (each of the 7 conditions alone refuses) and of the VSCR choice;
+- a clean build on the G5, Tiger's link check and the import comparison;
+- then `avemu` composed by the mkext rule.
+
+All of this only on the lead's word on this plan.
 
 ## 2026-12-07: `rfsen`, a default candidate: `rfsh1` with `main`'s XenonSMC 0.0.5d2 and the poll on (composed and checked; lead 06:56)
 
