@@ -148,11 +148,32 @@ static void test_smc(void) {
   xs_format_title(title, sizeof(title), &a, XS_SHOW_DEFAULT);
   check_str("smc: ok line", lines[9], "Temperatures (\xC2\xB0" "C): CPU 65, GPU 61, eDRAM 56, case 38");
   check_str("smc: ok title", title, "CPU 12%  MEM 96M  65\xC2\xB0");
+  {
+    /* The text mode's sample line carries what was read, in hundredths, for the check against ioreg. */
+    char sample[1024];
+    xs_format_sample_line(sample, sizeof(sample), &a);
+    check_int("smc: sample line has the hundredths, fan, replies, age, poll",
+              strstr(sample, "smc ok reason 0 centi 6472 6093 5645 3750 fan 27 replies 32 age 0 every 10; title") != NULL, 1);
+  }
   raw.have_seconds = 0;
   xs_smc_update(&s, &raw, 133.0);
   check_int("smc: no SMCSensorSeconds means 10 s", s.poll_seconds, 10);
   raw.temps = 0;
   check_int("smc: keys gone again is missing", xs_smc_update(&s, &raw, 134.0), XS_MISSING);
+  check_int("smc: keys gone without SMCSensorSeconds is poll off", s.reason, XS_SMC_REASON_POLL_OFF);
+  check_int("smc: missing has no hundredths", (long) s.centi[XS_SMC_CPU], 0);
+
+  /* Path 2b: the poll on (SMCSensorSeconds), no reply published yet: not "poll off". */
+  raw.have_seconds = 1;
+  raw.seconds = 10;
+  check_int("smc: poll on, no reply yet is missing", xs_smc_update(&s, &raw, 135.0), XS_MISSING);
+  check_int("smc: poll on, no reply yet is waiting", s.reason, XS_SMC_REASON_WAITING);
+  a.smc = s;
+  xs_format_menu(lines, &a);
+  xs_format_title(title, sizeof(title), &a, XS_SHOW_DEFAULT);
+  check_str("smc: waiting line", lines[9], "Temperatures: no sensor data yet (XenonSMC's sensor poll is on, no reply so far)");
+  check_str("smc: waiting fan line", lines[10], "Fan target: --");
+  check_str("smc: waiting title (no temperature)", title, "CPU 12%  MEM 96M");
 }
 
 static void test_units(void) {

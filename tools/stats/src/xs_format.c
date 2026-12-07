@@ -289,6 +289,8 @@ static void xs_line_temps(char *buf, size_t size, const xs_smc *smc) {
     case XS_MISSING:
       if (smc->reason == XS_SMC_REASON_NO_DRIVER) {
         snprintf(buf, size, "Temperatures: no sensor data (no XenonSMC driver on this machine)");
+      } else if (smc->reason == XS_SMC_REASON_WAITING) {
+        snprintf(buf, size, "Temperatures: no sensor data yet (XenonSMC's sensor poll is on, no reply so far)");
       } else {
         snprintf(buf, size, "Temperatures: no sensor data (XenonSMC's sensor poll is off)");
       }
@@ -354,7 +356,7 @@ void xs_format_sample_line(char *buf, size_t size, const xs_all *a) {
            "load %s %u.%02u %u.%02u %u.%02u up %lu s; "
            "net %s %s in %u B/s out %u B/s (counters %u %u); "
            "disk %s %s free %u MB used %u MB of %u MB; rate %s read %u B/s write %u B/s (counters %llu %llu); "
-           "smc %s reason %d; title \"%s\"",
+           "smc %s reason %d centi %u %u %u %u fan %d replies %u age %u every %u; title \"%s\"",
            xs_status_name(a->cpu.status), a->cpu.busy_permille / 10u, a->cpu.busy_permille % 10u,
            a->cpu.user_permille / 10u, a->cpu.user_permille % 10u,
            a->cpu.system_permille / 10u, a->cpu.system_permille % 10u,
@@ -369,5 +371,7 @@ void xs_format_sample_line(char *buf, size_t size, const xs_all *a) {
            xs_status_name(a->disk.status), a->disk.device, a->disk.free_mb, a->disk.used_mb, a->disk.total_mb,
            xs_status_name(a->disk.rate_status), a->disk.read_bps, a->disk.write_bps,
            a->disk.read_total, a->disk.write_total,
-           xs_status_name(a->smc.status), a->smc.reason, title);
+           xs_status_name(a->smc.status), a->smc.reason,
+           a->smc.centi[XS_SMC_CPU], a->smc.centi[XS_SMC_GPU], a->smc.centi[XS_SMC_EDRAM], a->smc.centi[XS_SMC_CHASSIS],
+           a->smc.fan_raw, a->smc.have_replies ? a->smc.last_replies : 0u, a->smc.reply_age, a->smc.poll_seconds, title);
 }

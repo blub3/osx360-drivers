@@ -9,8 +9,9 @@
  * sets a property: IOServiceGetMatchingService once, then
  * IORegistryEntryCreateCFProperty per key.
  *
- * Three paths: no XenonSMC driver (every machine but the Xbox); the driver
- * without the keys (the poll is off, every default boot today); the values.
+ * Four paths: no XenonSMC driver (every machine but the Xbox); the driver
+ * without the keys (the poll is off, every default boot today); the poll on
+ * (SMCSensorSeconds is there) but no reply published yet; the values.
  * Shown in whole degrees: the scale of the reply's fraction byte has no
  * source yet. Stale when SMCSensorReplies has not moved for 3 polls.
  * See DESIGN.md, 3.
@@ -89,13 +90,16 @@ xs_status xs_smc_update(xs_smc *s, const xs_smc_raw *raw, double now) {
   s->fan_raw      = raw->have_fan ? (int) raw->fan_raw : -1;
 
   if (!raw->temps) {
+    // The driver publishes SMCSensorSeconds when its poll starts, the temperatures at the first reply.
     s->status       = XS_MISSING;
-    s->reason       = XS_SMC_REASON_POLL_OFF;
+    s->reason       = raw->have_seconds ? XS_SMC_REASON_WAITING : XS_SMC_REASON_POLL_OFF;
     s->have_replies = 0;
+    memset(s->centi, 0, sizeof(s->centi));
     return s->status;
   }
 
   for (i = 0; i < XS_SMC_TEMPS; i++) {
+    s->centi[i]   = raw->centi[i];
     s->celsius[i] = (int) ((raw->centi[i] + 50u) / 100u);
   }
   s->reason = XS_SMC_REASON_NONE;

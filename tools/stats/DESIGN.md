@@ -179,7 +179,7 @@ missing says so with
 | `load` | load averages, uptime | `getloadavg`, `kern.boottime` | two system calls | never |
 | `net` | bytes in and out per second on one interface | `getifaddrs`, the `AF_LINK` entry's `if_data` (32-bit counters, wrap handled) | one `sysctl` and a list | no such interface, or it is down |
 | `disk` | used and free space of `/`; read and write bytes per second of the disk under it | `statfs("/")`; the public `Statistics` property (`Bytes (Read)`, `Bytes (Write)`) of the `IOBlockStorageDriver` above the device of `/`, found once | one system call and one registry read, every 30 s | space: never; throughput: no driver found, or no `Statistics` |
-| `smc` | `SMCTempCPU`, `SMCTempGPU`, `SMCTempEDRAM`, `SMCTempChassis`, `SMCFanTargetRaw`, `SMCSensorSeconds`, `SMCSensorReplies` | IOKit: the `XenonSMC` service found once (`IOServiceMatching("XenonSMC")`), then `IORegistryEntryCreateCFProperty` per key | 7 Mach calls, every `SMCSensorSeconds` (10 s) | no `XenonSMC` node (any machine but the Xbox), or the node without the keys (the poll is off: every boot today) |
+| `smc` | `SMCTempCPU`, `SMCTempGPU`, `SMCTempEDRAM`, `SMCTempChassis`, `SMCFanTargetRaw`, `SMCSensorSeconds`, `SMCSensorReplies` | IOKit: the `XenonSMC` service found once (`IOServiceMatching("XenonSMC")`), then `IORegistryEntryCreateCFProperty` per key | 7 Mach calls, every `SMCSensorSeconds` (10 s) | no `XenonSMC` node (any machine but the Xbox), or the node without the keys (the poll is off: every default boot; or, with `SMCSensorSeconds` there, the poll on and no reply yet) |
 | `self` | the program's own processor time since its start | `getrusage(RUSAGE_SELF)` | one system call, only when the menu opens | never |
 
 The parts above the sources:
@@ -366,6 +366,7 @@ processors are faster, so they say nothing about the Xbox's share.
 | The settings through the real preferences: none, right, wrong (`--menu` with `CFFIXED_USER_HOME` in `~/osx360-build/stats/`) | yes (task 4) | the defaults only (no file is written there) |
 | A choice in the menu with a click | — (no hands at the G5) | the owner's click (`xbox-slot.sh`, S12) |
 | The whole Xbox slot: every source against Tiger's tools, `Statistics`, `smc`, an hour's memory (`xbox-slot.sh`) | a trial of the script | the next slot (criteria S0 to S13 in `LOG.md`) |
+| The temperatures against the registry with the poll on (`xbox-temps.sh`) | a trial of the script (no-driver path), its judges on made-up files | a boot with the poll on (criteria T0 to T9 in `LOG.md`) |
 | `smc` missing path ("no XenonSMC driver") | yes | — |
 | `smc` path "poll off" (node without keys) | — | yes, every default boot |
 | `smc` path with values | — | only on a boot with the poll on (`smcsen`, an owner's restart; or once the poll is in the default set) |
@@ -448,6 +449,7 @@ and the Xbox slot's script (task 4).
 | `DESIGN.md` | this design |
 | `LOG.md` | the thread's log: work, evidence, numbers, "Next step" |
 | `xbox-slot.sh` | the Xbox slot of task 4's criteria S0 to S13 (`start`, `shot`, `finish`); refuses without the desk's claim |
+| `xbox-temps.sh` | the temperature lines on a boot with XenonSMC's poll on, task 5's criteria T0 to T9 (`check`, `judge`); refuses without the desk's claim |
 | `Makefile` | the build on the G5: `make`, `make rebuild`, `make check`, `make test`, `make menu`, `make clean` |
 | `g5-build.sh` | from the PC: copy this folder to the G5 and run `make` there |
 | `check-altivec.sh` | the AltiVec scan of a Mach-O file (run by `make check` on the G5) |

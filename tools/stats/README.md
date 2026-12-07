@@ -68,6 +68,9 @@ scp -r -o IgnoreUnknown=UseKeychain /tmp/XenonStats.app xbox:osx360-stats/
 - **Quit:** its menu's last item, **Quit XenonStats**; or
   `killall XenonStats` in a Terminal.
 - It does not start by itself at login.
+- After a change of the `XenonSMC` driver on a running system (unloaded and
+  loaded again), quit XenonStats and start it again: it finds the driver once,
+  at its start.
 - **Without the menu bar:** `~/osx360-stats/XenonStats.app/Contents/MacOS/XenonStats --menu`
   prints the menu bar text and every item of the menu as text (two samples,
   one interval apart).
@@ -77,6 +80,7 @@ scp -r -o IgnoreUnknown=UseKeychain /tmp/XenonStats.app xbox:osx360-stats/
 | The menu says | Meaning |
 | --- | --- |
 | `Temperatures: no sensor data (XenonSMC's sensor poll is off)` | The `XenonSMC` driver is there but publishes no temperatures: its sensor poll is off. That is the default boot; nothing is wrong. |
+| `Temperatures: no sensor data yet (XenonSMC's sensor poll is on, no reply so far)` | The poll runs, but the controller's first answer has not been published yet. Normal for a second after the driver starts; if it stays, the controller does not answer. |
 | `Temperatures: no sensor data (no XenonSMC driver on this machine)` | No `XenonSMC` driver: a real Mac, or a boot without it. |
 | `(stale)` after the temperatures, `[65°]` in the menu bar | The values exist, but the controller has not answered for three polls. The last values are shown. |
 | `Fan target: --` | No sensor values (see above). |

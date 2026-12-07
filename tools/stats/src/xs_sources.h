@@ -143,7 +143,8 @@ xs_status xs_disk_update_rate(xs_disk *d, int present, unsigned long long read,
 void      xs_disk_close(xs_disk *d);
 
 /* System controller values, as XenonSMC publishes them on its registry node. */
-enum { XS_SMC_REASON_NONE = 0, XS_SMC_REASON_NO_DRIVER, XS_SMC_REASON_POLL_OFF };
+/* Why XS_MISSING: no driver; the driver without the poll (no SMCSensorSeconds); the poll on, no reply published yet. */
+enum { XS_SMC_REASON_NONE = 0, XS_SMC_REASON_NO_DRIVER, XS_SMC_REASON_POLL_OFF, XS_SMC_REASON_WAITING };
 enum { XS_SMC_CPU = 0, XS_SMC_GPU, XS_SMC_EDRAM, XS_SMC_CHASSIS, XS_SMC_TEMPS };
 #define XS_SMC_SECONDS_DEFAULT  10u   /* the driver's default poll */
 #define XS_SMC_STALE_FACTOR     3u    /* stale after 3 polls without a reply */
@@ -166,6 +167,7 @@ typedef struct {
   int           error;
   int           reason;               /* why XS_MISSING */
   int           celsius[XS_SMC_TEMPS];/* whole degrees, rounded */
+  unsigned int  centi[XS_SMC_TEMPS];  /* as published, hundredths of a degree (0 while missing) */
   int           fan_raw;              /* the byte as it is; -1 if absent */
   unsigned int  poll_seconds;         /* SMCSensorSeconds, or the default */
   unsigned int  reply_age;            /* seconds since SMCSensorReplies last moved */

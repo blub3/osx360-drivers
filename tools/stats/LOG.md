@@ -946,3 +946,165 @@ Wait for the lead's next task. Open: the `smc` values path on a boot with
 the poll on (the first boot that has it). The script's `ioreg` reads on
 Tiger are now tested; its class pairing would need a look if a disk ever
 had more than one driver above its media.
+
+## 2026-12-07 06:47 to 06:55, task 5: the temperature lines, prepared for a boot with the poll on (host lane)
+
+The lead's task at 06:47, after the owner's request at 06:40 in the lead's
+thread ("the temperature readings today from XenosStats", that is
+XenonStats). Host lane and the G5 only. Nothing on the Xbox but looks until
+the lead names a boot with the poll on and the desk is mine.
+
+### What XenonSMC publishes, from the source (read at 06:47)
+
+- `main` `57f49da` (XenonSMC 0.0.5d2) and `platform/sc3-smc-watch`
+  `325d348` (0.0.5d3, the `smcwr` profile's driver) publish the same keys
+  on the `XenonSMC` node while the poll is on: `SMCTempCPU`,
+  `SMCTempGPU`, `SMCTempEDRAM`, `SMCTempChassis` (hundredths of a degree
+  Celsius, `((whole << 8) | fraction) * 100 >> 8`, 32 bits),
+  `SMCFanTargetRaw` (the byte, 8 bits), `SMCTempReply` (16 bytes), and the
+  counters `SMCSensorRequests`, `SMCSensorReplies`,
+  `SMCSensorWriteFailures`, `SMCSensorSeconds` (2 to 300, default 10).
+- `SMCSensorSeconds` appears when the poll starts; the temperatures appear
+  at the first reply, about 1 s later (`kXenonSMCSensorFirstMS` 1000), and
+  then once per poll, together with `SMCSensorReplies`.
+- 0.0.5d3 adds `SMCAsyncMessages`, `SMCAsyncLast`,
+  `SMCTempLimitCrossings`, `SMCTempOverLimit` (with limits set in its
+  personality only); XenonStats does not read them. The personality key
+  `XenonSMCSensorSeconds` is a different name from `SMCSensorSeconds`.
+- The Xbox now (a look at 06:47:14 by its clock, eject boot of 06:29:36): XenonSMC
+  0.0.5d1, no `SMC…` key at all; `~/osx360-stats/XenonStats.app` is the
+  slot's build `0cf39db2…`; XenonStats not running.
+
+### XenonStats against it
+
+- **Names and units:** `xs_smc.c` reads exactly the four temperature keys,
+  `SMCFanTargetRaw`, `SMCSensorSeconds` and `SMCSensorReplies`, as numbers,
+  and takes the temperatures as hundredths. It shows whole degrees,
+  rounded half up (`(v + 50) / 100`): the fraction byte's scale is still
+  open (`docs/platform-log.md`), and either reading of it moves a value by
+  less than one degree.
+- **Stale:** when `SMCSensorReplies` has not moved for 3 polls (30 s at
+  10 s): `(stale)` after the line, `[65°]` in the menu bar.
+- **Missing:** no node: "no XenonSMC driver on this machine"; the node
+  without the temperatures: "XenonSMC's sensor poll is off".
+- **Found and changed (in this task, before the criteria):** with the poll on but no reply yet (the
+  first second, or a controller that never answers) the program said "the
+  poll is off", which is wrong. Now `SMCSensorSeconds` without the
+  temperatures reads "no sensor data yet (XenonSMC's sensor poll is on, no
+  reply so far)". And the text mode's `--sample` line now carries what the
+  program read (`centi`, `fan`, `replies`, `age`, `every`), so the check
+  can compare hundredths with `ioreg` exactly.
+- **A driver swap on a running system:** the program finds the `XenonSMC`
+  service once, at its start; after a swap it must be started again
+  (README). The check script starts it fresh.
+
+### Pass criteria (written 06:49, before the script and before any run)
+
+The check is `xbox-temps.sh check` on a boot with the poll on, holding the
+desk. Looks and the thread's own program only: nothing loaded, no restart,
+nothing sent to the system controller.
+
+- **T0** Without `desk.sh check stats` passing, the script exits 1 before
+  any SSH call.
+- **T1** Health before: `xbox-health.sh --no-gpu-suite` says HEALTH PASS;
+  the crash log count is kept for T9.
+- **T2** The state is recorded (`desk.sh state`, XenonSMC's `kextstat`
+  line, the node's `SMC…` keys). Pass: the node has `SMCSensorSeconds` and
+  `SMCSensorReplies` ≥ 1. Otherwise the script stops here: nothing copied,
+  nothing started.
+- **T3** The source, before XenonStats is judged against it: two `ioreg`
+  reads 25 s apart. `SMCSensorReplies` grows by `25 / SMCSensorSeconds`
+  rounded down, or one more (2 or 3 at 10 s);
+  `SMCSensorWriteFailures` does not grow; each temperature is 20.00 to
+  95.00 °C in both; the fan byte is 0 to 100. A FAIL stops the script.
+- **T4** The build: XenonStats is not running; the G5's current build is on
+  the Xbox (copied if its md5 differs); the md5 on the Xbox equals the G5's.
+- **T5** The values, exactly: an `ioreg` read, `XenonStats --sample
+  --interval 1 --count 1`, an `ioreg` read. A try counts when
+  `SMCSensorReplies` is the same in both reads (no new value in between); at
+  most 6 tries. In the first that counts: `smc ok reason 0`; the four
+  hundredths equal `ioreg`'s exactly (difference 0.00 °C, inside the
+  lead's 0.1 °C); fan, replies and `every` equal `SMCFanTargetRaw`,
+  `SMCSensorReplies`, `SMCSensorSeconds`. FAIL if no try counts.
+- **T6** The menu's text: `XenonStats --menu --interval 2` between two
+  `ioreg` reads, the same rule for a try. The line `Temperatures (°C): CPU
+  a, GPU b, eDRAM c, case d` has each value equal to `ioreg`'s hundredths
+  rounded half up (so within 0.50 °C, and exact to the rule); `Fan target:
+  N of 100 (the controller's own value); last reply A s ago, poll every P
+  s` with N = `SMCFanTargetRaw`, P = `SMCSensorSeconds`, A ≤ 3; the `Menu
+  bar:` line ends in the CPU's `a°`; no line says "no sensor data",
+  "poll is off" or "(stale)".
+- **T7** It follows the poll, 2 minutes: an `ioreg` read, `XenonStats
+  --sample --interval 10 --count 12`, an `ioreg` read. Every line `smc ok
+  reason 0` (never stale, never missing); `age` ≤ 21 s in every line (two
+  polls and a second); `replies` never falls, and grows by 10 to 12 from the
+  first line to the last (11 intervals of 10 s); the last line's `replies`
+  lies between the two reads'; `ioreg`'s count grows by 11 to 13 over the
+  run. Each value 20.00 to 95.00 °C, no step between two lines over
+  5.00 °C, and at least one of the four changes in the 12 lines (not
+  frozen; on 12-06 at idle every read differed by 0.02 °C or more).
+- **T8** The program itself: `open ~/osx360-stats/XenonStats.app`; one
+  process after 8 s; 25 s later (two polls at its pace) a screen capture,
+  cut to the right half of the menu bar only (22 pixels high: no desktop
+  picture, no window), and an `ioreg` read at once. Pass: the menu bar
+  shows `CPU n%  MEM nM  T°` with T the read's `SMCTempCPU` rounded, ±1
+  (the capture and the read are seconds apart). Judged by reading the
+  picture; recorded here.
+- **T9** Unless `--leave` (only on the lead's word, so the owner can see
+  it): XenonStats quit, no process after 5 s. In both cases: no crash log
+  of XenonStats; health after with `--crashes` from T1: HEALTH PASS; the
+  temporary folder `/tmp/osx360-stats-temps` removed.
+
+Not on the hardware: the stale path (it needs the controller to stop
+answering; nothing is ever sent to it) and the "no reply yet" path (only
+the first second after the driver starts). Both are covered by the unit
+test.
+
+### What was built
+
+- `src/xs_smc.c`, `src/xs_sources.h`: the reason `XS_SMC_REASON_WAITING`
+  (`SMCSensorSeconds` without the temperatures); `centi[]`, the hundredths
+  as read.
+- `src/xs_format.c`: the line "Temperatures: no sensor data yet
+  (XenonSMC's sensor poll is on, no reply so far)"; the `--sample` line's
+  `smc` part now `smc ok reason 0 centi 6472 6093 5645 3750 fan 27
+  replies 32 age 0 every 10`.
+- `test/xs_test.c`: 8 cases more (the waiting path, poll off after the keys
+  go, the sample line).
+- `xbox-temps.sh` (new): `check [--leave]` for T1 to T9, `judge DIR` to
+  judge a run's files again on the PC. It reads the registry with `ioreg -c
+  XenonSMC -w0` (Tiger has no `-r`); T5 and T6 retry until no new value lands
+  between the two reads; the capture is cut to the menu bar's right half,
+  22 pixels, and the whole picture is never kept.
+- `README.md`: the new "missing" line; start again after a driver swap.
+  `DESIGN.md`: the `smc` row, the test table, the file list.
+
+### Results (PC and G5, 06:47 to 06:53)
+
+- **Build** (G5, `g5-build.sh`, from clean): 0 warnings with `-Werror`;
+  6097 instructions, 0 AltiVec (the control finds its 2); unit test
+  **159/159**; md5 `388f078113e83c94c9e3fb7b611beeee`, the same in two
+  clean builds. The G5's `--sample` line: `smc missing reason 1 centi 0 0
+  0 0 fan -1 replies 0 age 0 every 10`.
+- **T0 PASS** on the PC: without the claim, `check` exits 1 with 0 `ssh`
+  and `scp` calls (counted through a shim) and makes no output folder.
+- **The judges** on made-up files in the exact formats the unit test pins
+  (`judge`): the good set passes T3, T5 (try 1 has a new value in between,
+  try 2 counts), T6, T7; the bad set fails T5 (one hundredth off), T6
+  (`(stale)`), T7 (replies fell, age 25 s).
+- **T2 on Tiger's real output** (a second look before 06:53, the desk free): the
+  Xbox's node now parses as "node yes, no `SMC…` key", so `check` would
+  stop at T2 with nothing copied or started, as it should on this boot.
+- **Trial on the G5** (`XS_TEMPS_HOST=g5 XS_TEMPS_COUNT=2`, exit 0): T4
+  PASS (copied, md5 equal), T5, T6, T7 PASS on the no-driver path, T8 the
+  program ran (pid 1628, no capture on 10.5), T9 PASS (quit, 0 crash logs,
+  folder removed).
+- **The build on the Xbox is not the current one** (`0cf39db2…`, the
+  slot's); `check` copies `388f0781…` at T4, under the claim.
+
+### Next step
+
+Wait for the lead: a boot with the poll on (the `smcwr` profile, XenonSMC
+0.0.5d3, poll every 10 s) and the desk. Then `desk.sh claim stats …`,
+`tools/stats/xbox-temps.sh check` (about 6 minutes; `--leave` only on the
+lead's word), read T8's picture, record T0 to T9 here, release.
