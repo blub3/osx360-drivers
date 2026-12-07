@@ -38,7 +38,7 @@ Next for CP-6:
 **11:11: the lead's 11:00 order is done, all checks pass** (entry "AltiVec step A built, composed and checked on Tiger"):
 - `729faaa`; XenonPlatform `deb602fb…` on two clean builds, 0 warnings; 501 imports as XRF1's.
 - **Since 11:13, on `XRSN.MKE` (the lead's 11:06):** `XAVF.MKE` `94b583f1…`, `XAVE.MKE` `fe6a6e4d…`, `AVOFF.ELF` `03592cd9…`, `AVEMU.ELF` `18a288a4…` in G5 `~/osx360-build/platform/av5-out/`. The `XRF1.MKE` pair (`755e7899…`, `ecf28680…`) is set aside in `av5-out-xrf1/`.
-- Tiger's `mkextunpack` and link checks passed on the `XRF1.MKE` pair; **for the `XRSN.MKE` pair they are still to do**, as a look after the lead's reads of `rfsen`'s confirming start (up since about 11:12).
+- Tiger's `mkextunpack` and link checks pass for both pairs: the `XRF1.MKE` pair at 11:02, the `XRSN.MKE` pair at 11:15 on the `rfsen` boot of 11:12:07. Nothing loaded.
 - A0b 64,663 ±1 (on `XRSN.MKE`); A4 132 + 10,000; A7 on `rfsen` (64,679).
 - The commpage: B swaps in `bcopy_970` and `memset_g5`, and makes `bigcopy_970` live. None of the 22; their `dcbzl`/`dcbz128` are the 128-byte form `bzero_128` already runs; nothing for the patcher.
 - **B0, new: VRSAVE in user mode must be probed before `avtold`.**
@@ -122,7 +122,11 @@ Branch `platform/av5-emulate` **`729faaa`** (pushed): `c001f65` plus the `XenonA
 - **Compared on the PC** (`read_archive`): in `XAVF` and `XAVE` the 7 other kexts have `XRSN.MKE`'s plist and executable, `rfsen`'s XenonSMC 0.0.5d2 (`ee7fc9cc…`) included. XenonPlatform is `deb602fb…` with plists `572f44e8…` and `cb95f4ed…`, which differ in line 66 only. Against XRSN's XenonPlatform plist: the 2 version strings and the 2 lines of the key.
 - **Where:** G5 `~/osx360-build/platform/av5-out/` with `MD5SUMS`. **The `XRF1.MKE` pair below is set aside**, in G5 `~/osx360-build/platform/av5-out-xrf1/`, not for staging.
 - **A0b:** +63,968 bytes over `XRSN.MKE` (16 pages), so **64,663 ±1** free pages (`rfsen`'s 64,679 − 16).
-- Tiger's checks on the Xbox wait: the Xbox was shut down at 11:09 for `rfsen`'s confirming start (the owner's word) and is up again since about 11:12. I do them as a look once the lead's reads of that start are done.
+- **Tiger's checks, pass** (11:15:26 to 11:15:44, a look on the `rfsen` boot of 11:12:07 after the lead's release at 11:15; desk notes before and after). The files are on the Xbox's disk in `~/osx360-platform/av5r/`.
+  - `mkextunpack -d`: exit 0 and 8 kexts for each of `XRSN.MKE`, `XAVF.MKE` and `XAVE.MKE`. In both new archives the 7 other kexts have XRSN's executable and plist; XenonPlatform is `deb602fb…` with plists `572f44e8…` and `cb95f4ed…`.
+  - `kextload -n -t -z`: "appears to be valid" for `xavf` and `xave`.
+  - `kextload -n -z -s` at `0x1e4bd000`: exit 0, 0 undefined for `xavf`, `xave` and `xrsn`.
+  - `kextstat` afterwards: the 7 drivers of the boot (XenonPlatform 0.0.5, XenonSMC 0.0.5d2); nothing loaded or unloaded.
 
 The sections below up to "The commpage" are the first composition on `XRF1.MKE` (11:00 to 11:04), kept as the record.
 
