@@ -1,0 +1,389 @@
+/*
+ * xenon_av_hook.c: XenonPlatform's AltiVec emulation hook (AV-5, step A). See xenon_av_hook.h.
+ *
+ * Offsets are xnu-792.24.17's (Tiger 10.4.11), each found in the kernel's code by the altivec
+ * thread (altivec/emu/KERNEL-DESIGN.md, sections 3 and 4):
+ *   savearea: save_misc2 +0x58, save_misc3 +0x5C, save_srr0 +0x180, save_srr1 +0x188 (64-bit fields,
+ *             low word at +4), save_vscr +0x1C0 (word 3 at +0x1CC)
+ *   thread:   per_proc +0x200 (ACT_PER_PROC), curctx +0x1B0; SPRG1 is the current thread
+ *   per_proc: cpu_number +0x0 (16 bits), spcFlags +0x14, VMX_owner +0x34
+ *   facility_context: VMXcpu +0x18
+ * The registers are reached in the unit ("way 2"): the trapping code had MSR[VEC] on, and with
+ * interrupts off nothing saves or changes the unit until the hook returns.
+ *
+ * No kernel import, no 64-bit division, no floating point. Built into the kext with the host
+ * test (test/xav_test.c) compiling the same file with XAV_HOST_TEST and its own xav_hw_*.
+ */
+#include "av_emu.h"
+#include "xenon_av_hook.h"
+
+#define XAV_KERN_SUCCESS   0
+#define XAV_KERN_FAILURE   5
+#define XAV_T_PROGRAM      0x1C        /* 0x07 * T_VECTOR_SIZE; the census saw 0x1C */
+
+#define XAV_SAVE_MISC2     0x58
+#define XAV_SAVE_MISC3     0x5C
+#define XAV_SAVE_SRR0_LO   0x184
+#define XAV_SAVE_SRR1_LO   0x18C
+#define XAV_SAVE_VSCR3     0x1CC
+
+#define XAV_PP_SPCFLAGS    0x14
+
+#define XAV_SRR1_PRG_ILL   0x00080000u /* proc_reg.h: SRR1_PRG_ILL_INS, bit 12 */
+#define XAV_MSR_VEC        0x02000000u
+#define XAV_MSR_PR         0x00004000u
+#define XAV_MSR_IR_DR      0x00000030u
+#define XAV_RUNNING_VM     0x08000000u /* thread.h: runningVM in spcFlags */
+#define XAV_PF_ALTIVEC     0x40000000u /* exception.h: pfAltivec; SPRG2 holds the features */
+
+#define R32(p, off)  (*(volatile unsigned int *) ((volatile unsigned char *) (p) + (off)))
+
+struct xav_counters xav_count[XAV_MAX_CPUS];
+
+#ifndef XAV_HOST_TEST
+/* ------------------------------------------------------------------ the hardware, PowerPC only */
+
+#define XAV_ACT_PER_PROC   0x200
+#define XAV_ACT_CURCTX     0x1B0
+#define XAV_PP_VMXOWNER    0x34
+#define XAV_FC_VMXCPU      0x18
+
+/*
+ * Stubs, written as words so that nothing is compiled with -maltivec. Each table entry is two
+ * words: the vector instruction with r3 as the address, then blr. Every buffer is 16-byte aligned.
+ */
+extern char xav_stvx_table[], xav_lvx_table[];
+extern unsigned int xav_mfvscr(void *buf32);
+extern void xav_mtvscr(void *buf32, unsigned int vscr);
+
+__asm__(
+    ".text\n"
+    ".align 4\n"
+    ".globl _xav_stvx_table\n"
+    "_xav_stvx_table:\n"
+    ".long 0x7C0019CE, 0x4E800020\n"   /* stvx v0,0,r3; blr */
+    ".long 0x7C2019CE, 0x4E800020\n"   /* stvx v1,0,r3; blr */
+    ".long 0x7C4019CE, 0x4E800020\n"   /* stvx v2,0,r3; blr */
+    ".long 0x7C6019CE, 0x4E800020\n"   /* stvx v3,0,r3; blr */
+    ".long 0x7C8019CE, 0x4E800020\n"   /* stvx v4,0,r3; blr */
+    ".long 0x7CA019CE, 0x4E800020\n"   /* stvx v5,0,r3; blr */
+    ".long 0x7CC019CE, 0x4E800020\n"   /* stvx v6,0,r3; blr */
+    ".long 0x7CE019CE, 0x4E800020\n"   /* stvx v7,0,r3; blr */
+    ".long 0x7D0019CE, 0x4E800020\n"   /* stvx v8,0,r3; blr */
+    ".long 0x7D2019CE, 0x4E800020\n"   /* stvx v9,0,r3; blr */
+    ".long 0x7D4019CE, 0x4E800020\n"   /* stvx v10,0,r3; blr */
+    ".long 0x7D6019CE, 0x4E800020\n"   /* stvx v11,0,r3; blr */
+    ".long 0x7D8019CE, 0x4E800020\n"   /* stvx v12,0,r3; blr */
+    ".long 0x7DA019CE, 0x4E800020\n"   /* stvx v13,0,r3; blr */
+    ".long 0x7DC019CE, 0x4E800020\n"   /* stvx v14,0,r3; blr */
+    ".long 0x7DE019CE, 0x4E800020\n"   /* stvx v15,0,r3; blr */
+    ".long 0x7E0019CE, 0x4E800020\n"   /* stvx v16,0,r3; blr */
+    ".long 0x7E2019CE, 0x4E800020\n"   /* stvx v17,0,r3; blr */
+    ".long 0x7E4019CE, 0x4E800020\n"   /* stvx v18,0,r3; blr */
+    ".long 0x7E6019CE, 0x4E800020\n"   /* stvx v19,0,r3; blr */
+    ".long 0x7E8019CE, 0x4E800020\n"   /* stvx v20,0,r3; blr */
+    ".long 0x7EA019CE, 0x4E800020\n"   /* stvx v21,0,r3; blr */
+    ".long 0x7EC019CE, 0x4E800020\n"   /* stvx v22,0,r3; blr */
+    ".long 0x7EE019CE, 0x4E800020\n"   /* stvx v23,0,r3; blr */
+    ".long 0x7F0019CE, 0x4E800020\n"   /* stvx v24,0,r3; blr */
+    ".long 0x7F2019CE, 0x4E800020\n"   /* stvx v25,0,r3; blr */
+    ".long 0x7F4019CE, 0x4E800020\n"   /* stvx v26,0,r3; blr */
+    ".long 0x7F6019CE, 0x4E800020\n"   /* stvx v27,0,r3; blr */
+    ".long 0x7F8019CE, 0x4E800020\n"   /* stvx v28,0,r3; blr */
+    ".long 0x7FA019CE, 0x4E800020\n"   /* stvx v29,0,r3; blr */
+    ".long 0x7FC019CE, 0x4E800020\n"   /* stvx v30,0,r3; blr */
+    ".long 0x7FE019CE, 0x4E800020\n"   /* stvx v31,0,r3; blr */
+    ".globl _xav_lvx_table\n"
+    "_xav_lvx_table:\n"
+    ".long 0x7C0018CE, 0x4E800020\n"   /* lvx  v0,0,r3; blr */
+    ".long 0x7C2018CE, 0x4E800020\n"   /* lvx  v1,0,r3; blr */
+    ".long 0x7C4018CE, 0x4E800020\n"   /* lvx  v2,0,r3; blr */
+    ".long 0x7C6018CE, 0x4E800020\n"   /* lvx  v3,0,r3; blr */
+    ".long 0x7C8018CE, 0x4E800020\n"   /* lvx  v4,0,r3; blr */
+    ".long 0x7CA018CE, 0x4E800020\n"   /* lvx  v5,0,r3; blr */
+    ".long 0x7CC018CE, 0x4E800020\n"   /* lvx  v6,0,r3; blr */
+    ".long 0x7CE018CE, 0x4E800020\n"   /* lvx  v7,0,r3; blr */
+    ".long 0x7D0018CE, 0x4E800020\n"   /* lvx  v8,0,r3; blr */
+    ".long 0x7D2018CE, 0x4E800020\n"   /* lvx  v9,0,r3; blr */
+    ".long 0x7D4018CE, 0x4E800020\n"   /* lvx  v10,0,r3; blr */
+    ".long 0x7D6018CE, 0x4E800020\n"   /* lvx  v11,0,r3; blr */
+    ".long 0x7D8018CE, 0x4E800020\n"   /* lvx  v12,0,r3; blr */
+    ".long 0x7DA018CE, 0x4E800020\n"   /* lvx  v13,0,r3; blr */
+    ".long 0x7DC018CE, 0x4E800020\n"   /* lvx  v14,0,r3; blr */
+    ".long 0x7DE018CE, 0x4E800020\n"   /* lvx  v15,0,r3; blr */
+    ".long 0x7E0018CE, 0x4E800020\n"   /* lvx  v16,0,r3; blr */
+    ".long 0x7E2018CE, 0x4E800020\n"   /* lvx  v17,0,r3; blr */
+    ".long 0x7E4018CE, 0x4E800020\n"   /* lvx  v18,0,r3; blr */
+    ".long 0x7E6018CE, 0x4E800020\n"   /* lvx  v19,0,r3; blr */
+    ".long 0x7E8018CE, 0x4E800020\n"   /* lvx  v20,0,r3; blr */
+    ".long 0x7EA018CE, 0x4E800020\n"   /* lvx  v21,0,r3; blr */
+    ".long 0x7EC018CE, 0x4E800020\n"   /* lvx  v22,0,r3; blr */
+    ".long 0x7EE018CE, 0x4E800020\n"   /* lvx  v23,0,r3; blr */
+    ".long 0x7F0018CE, 0x4E800020\n"   /* lvx  v24,0,r3; blr */
+    ".long 0x7F2018CE, 0x4E800020\n"   /* lvx  v25,0,r3; blr */
+    ".long 0x7F4018CE, 0x4E800020\n"   /* lvx  v26,0,r3; blr */
+    ".long 0x7F6018CE, 0x4E800020\n"   /* lvx  v27,0,r3; blr */
+    ".long 0x7F8018CE, 0x4E800020\n"   /* lvx  v28,0,r3; blr */
+    ".long 0x7FA018CE, 0x4E800020\n"   /* lvx  v29,0,r3; blr */
+    ".long 0x7FC018CE, 0x4E800020\n"   /* lvx  v30,0,r3; blr */
+    ".long 0x7FE018CE, 0x4E800020\n"   /* lvx  v31,0,r3; blr */
+    /* xav_mfvscr(buf32): v0 saved in buf[0..15], VSCR image in buf[16..31], v0 back; returns word 3 */
+    ".globl _xav_mfvscr\n"
+    "_xav_mfvscr:\n"
+    ".long 0x7C0019CE\n"               /* stvx   v0,0,r3 */
+    ".long 0x10000604\n"               /* mfvscr v0 */
+    ".long 0x38830010\n"               /* addi   r4,r3,16 */
+    ".long 0x7C0021CE\n"               /* stvx   v0,0,r4 */
+    ".long 0x7C0018CE\n"               /* lvx    v0,0,r3 */
+    ".long 0x8063001C\n"               /* lwz    r3,28(r3) */
+    ".long 0x4E800020\n"               /* blr */
+    /* xav_mtvscr(buf32, vscr): v0 saved, VSCR <- vscr through v0 (word 3), v0 back */
+    ".globl _xav_mtvscr\n"
+    "_xav_mtvscr:\n"
+    ".long 0x7C0019CE\n"               /* stvx   v0,0,r3 */
+    ".long 0x9083001C\n"               /* stw    r4,28(r3) */
+    ".long 0x38A30010\n"               /* addi   r5,r3,16 */
+    ".long 0x7C0028CE\n"               /* lvx    v0,0,r5 */
+    ".long 0x10000644\n"               /* mtvscr v0 */
+    ".long 0x7C0018CE\n"               /* lvx    v0,0,r3 */
+    ".long 0x4E800020\n"               /* blr */
+);
+
+static inline unsigned int xav_hw_sprg1(void)
+{
+    unsigned int v;
+    __asm__ volatile ("mfsprg %0,1" : "=r" (v));
+    return v;
+}
+
+static inline unsigned int xav_hw_sprg2(void)
+{
+    unsigned int v;
+    __asm__ volatile ("mfsprg %0,2" : "=r" (v));
+    return v;
+}
+
+/* 64-bit timebase in 32-bit mode; the result is only ever subtracted. */
+static inline unsigned long long xav_hw_timebase(void)
+{
+    unsigned int hi, lo, hi2;
+    do {
+        __asm__ volatile ("mftbu %0" : "=r" (hi));
+        __asm__ volatile ("mftb %0"  : "=r" (lo));
+        __asm__ volatile ("mftbu %0" : "=r" (hi2));
+    } while (hi != hi2);
+    return ((unsigned long long) hi << 32) | lo;
+}
+
+static inline unsigned int xav_hw_vec_on(void)
+{
+    unsigned int msr;
+    __asm__ volatile ("mfmsr %0" : "=r" (msr));
+    __asm__ volatile ("mtmsr %0; isync" : : "r" (msr | XAV_MSR_VEC) : "memory");
+    return msr;
+}
+
+static inline void xav_hw_msr_restore(unsigned int msr)
+{
+    __asm__ volatile ("mtmsr %0; isync" : : "r" (msr) : "memory");
+}
+
+static inline void xav_hw_store(unsigned int n, unsigned int *buf16)
+{
+    ((void (*)(unsigned int *)) (xav_stvx_table + 8 * n))(buf16);
+}
+
+static inline void xav_hw_load(unsigned int n, unsigned int *buf16)
+{
+    ((void (*)(unsigned int *)) (xav_lvx_table + 8 * n))(buf16);
+}
+
+static inline unsigned int xav_hw_get_vscr(unsigned int *buf32)
+{
+    return xav_mfvscr(buf32);
+}
+
+static inline void xav_hw_set_vscr(unsigned int *buf32, unsigned int vscr)
+{
+    xav_mtvscr(buf32, vscr);
+}
+
+static inline volatile unsigned char *xav_hw_per_proc(void)
+{
+    return (volatile unsigned char *) R32(xav_hw_sprg1(), XAV_ACT_PER_PROC);
+}
+
+static inline unsigned int xav_hw_cpu(volatile unsigned char *pp)
+{
+    return *(volatile unsigned short *) pp;
+}
+
+/* User mode, case A: this processor's VMX_owner is the thread's context, and its VMXcpu is here. */
+static inline int xav_hw_owner(volatile unsigned char *pp)
+{
+    unsigned int ctx = R32(xav_hw_sprg1(), XAV_ACT_CURCTX);
+
+    return (ctx != 0) && (R32(pp, XAV_PP_VMXOWNER) == ctx) &&
+           (R32(ctx, XAV_FC_VMXCPU) == xav_hw_cpu(pp));
+}
+
+static inline unsigned int xav_hw_kernel_word(unsigned int addr)
+{
+    return *(volatile unsigned int *) addr;
+}
+
+#else
+/* ----------------------------------------------------------------- the host test supplies these */
+unsigned int                xav_hw_sprg2(void);
+unsigned long long          xav_hw_timebase(void);
+unsigned int                xav_hw_vec_on(void);
+void                        xav_hw_msr_restore(unsigned int msr);
+void                        xav_hw_store(unsigned int n, unsigned int *buf16);
+void                        xav_hw_load(unsigned int n, unsigned int *buf16);
+unsigned int                xav_hw_get_vscr(unsigned int *buf32);
+void                        xav_hw_set_vscr(unsigned int *buf32, unsigned int vscr);
+volatile unsigned char     *xav_hw_per_proc(void);
+unsigned int                xav_hw_cpu(volatile unsigned char *pp);
+int                         xav_hw_owner(volatile unsigned char *pp);
+unsigned int                xav_hw_kernel_word(unsigned int addr);
+#endif
+
+/* ------------------------------------------------------------------------- the decision, pure */
+
+int xav_decide(const struct xav_trap *t)
+{
+    int user = (t->srr1 & XAV_MSR_PR) != 0;
+
+    if (t->trapno != XAV_T_PROGRAM)
+        return XAV_R_NOT_PROGRAM;
+    if ((t->srr1 & XAV_SRR1_PRG_ILL) == 0)
+        return XAV_R_NOT_ILLEGAL;
+    if (t->misc3 != 1)
+        return XAV_R_NOT_PASSED;
+    if (t->spcflags & XAV_RUNNING_VM)
+        return XAV_R_VM;
+    if ((t->srr1 & XAV_MSR_VEC) == 0)
+        return XAV_R_NO_VEC;
+    if (user && !t->owner)
+        return XAV_R_CASE_B;
+    if (((t->word >> 26) != 4) || (av_emu_name(t->word) == 0))
+        return XAV_R_NOT_MINE;
+    if (!user && (((t->srr1 & XAV_MSR_IR_DR) != XAV_MSR_IR_DR) || !t->word_matches))
+        return XAV_R_MISMATCH;
+    return XAV_R_EMULATE;
+}
+
+void xav_sum_counters(struct xav_counters *sum)
+{
+    unsigned int c, r;
+
+    sum->program = sum->emulated_kernel = sum->emulated_user = 0;
+    sum->ticks = 0;
+    for (r = 0; r < XAV_R_COUNT; r++)
+        sum->refused[r] = 0;
+    for (c = 0; c < XAV_MAX_CPUS; c++) {
+        sum->program         += xav_count[c].program;
+        sum->emulated_kernel += xav_count[c].emulated_kernel;
+        sum->emulated_user   += xav_count[c].emulated_user;
+        sum->ticks           += xav_count[c].ticks;
+        for (r = 0; r < XAV_R_COUNT; r++)
+            sum->refused[r] += xav_count[c].refused[r];
+    }
+}
+
+/* ---------------------------------------------------------------------------------- the hook */
+
+static void xav_copy4(unsigned int *to, const unsigned int *from)
+{
+    to[0] = from[0];
+    to[1] = from[1];
+    to[2] = from[2];
+    to[3] = from[3];
+}
+
+/*
+ * Emulates the word on the live unit. vA, vB, vC and vD go into the state at their own numbers
+ * (vD too, so that a word that does not write vD gives it back unchanged); only vD comes back.
+ * VSCR: with featAltivec on, the exception entry saved the trapping code's VSCR in save_vscr
+ * and gave the kernel its own, so it is read and written there; with it off nothing saved it,
+ * and the unit still holds the trapping code's VSCR.
+ */
+static void xav_emulate(void *ssp, unsigned int word)
+{
+    struct av_vstate st;
+    unsigned int     raw[8 + 4];
+    unsigned int    *buf = (unsigned int *) (((unsigned long) raw + 15) & ~15UL);   /* 32 bytes */
+    unsigned int     regs[4], i, msr;
+    int              vscr_saved = (xav_hw_sprg2() & XAV_PF_ALTIVEC) != 0;
+
+    regs[0] = (word >> 16) & 31;    /* vA */
+    regs[1] = (word >> 11) & 31;    /* vB */
+    regs[2] = (word >> 6) & 31;     /* vC (part of the opcode in VX-form: stored, never used) */
+    regs[3] = (word >> 21) & 31;    /* vD */
+
+    msr = xav_hw_vec_on();
+    for (i = 0; i < 4; i++) {
+        xav_hw_store(regs[i], buf);
+        xav_copy4(st.vr[regs[i]], buf);
+    }
+    st.vscr = vscr_saved ? R32(ssp, XAV_SAVE_VSCR3) : xav_hw_get_vscr(buf);
+
+    (void) av_emu(word, &st);
+
+    xav_copy4(buf, st.vr[regs[3]]);
+    xav_hw_load(regs[3], buf);
+    if (vscr_saved)
+        R32(ssp, XAV_SAVE_VSCR3) = st.vscr;
+    else
+        xav_hw_set_vscr(buf, st.vscr);
+    xav_hw_msr_restore(msr);
+
+    R32(ssp, XAV_SAVE_SRR0_LO) = R32(ssp, XAV_SAVE_SRR0_LO) + 4;
+}
+
+int xenon_av_hook(int trapno, void *ssp, unsigned int dsisr, unsigned long long dar)
+{
+    volatile unsigned char *pp;
+    struct xav_counters    *c;
+    struct xav_trap         t;
+    unsigned long long      t0;
+    int                     r;
+
+    (void) dsisr;
+    (void) dar;
+    if (trapno != XAV_T_PROGRAM)        /* every other trap: at once, untouched */
+        return XAV_KERN_FAILURE;
+
+    t0 = xav_hw_timebase();
+    pp = xav_hw_per_proc();
+    c  = &xav_count[xav_hw_cpu(pp) & (XAV_MAX_CPUS - 1)];
+    c->program++;
+
+    t.trapno       = (unsigned int) trapno;
+    t.srr1         = R32(ssp, XAV_SAVE_SRR1_LO);
+    t.misc3        = R32(ssp, XAV_SAVE_MISC3);
+    t.spcflags     = R32(pp, XAV_PP_SPCFLAGS);
+    t.word         = R32(ssp, XAV_SAVE_MISC2);
+    t.owner        = 0;
+    t.word_matches = 0;
+    if ((t.srr1 & XAV_SRR1_PRG_ILL) && (t.srr1 & XAV_MSR_VEC)) {
+        if (t.srr1 & XAV_MSR_PR)
+            t.owner = xav_hw_owner(pp);
+        else if ((t.srr1 & XAV_MSR_IR_DR) == XAV_MSR_IR_DR)
+            t.word_matches = (xav_hw_kernel_word(R32(ssp, XAV_SAVE_SRR0_LO)) == t.word);
+    }
+
+    r = xav_decide(&t);
+    if (r != XAV_R_EMULATE) {
+        c->refused[r]++;
+        return XAV_KERN_FAILURE;
+    }
+
+    xav_emulate(ssp, t.word);
+    if (t.srr1 & XAV_MSR_PR)
+        c->emulated_user++;
+    else
+        c->emulated_kernel++;
+    c->ticks += xav_hw_timebase() - t0;
+    return XAV_KERN_SUCCESS;
+}

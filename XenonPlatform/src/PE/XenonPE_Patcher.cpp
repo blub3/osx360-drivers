@@ -10,6 +10,10 @@
 
 #include "XenonPE.hpp"
 
+extern "C" {
+#include "xenon_av_hook.h"
+}
+
 //
 // Kernel map and pmap exported on all versions.
 //
@@ -380,6 +384,95 @@ static void installEmulationCounter(UInt32 emulate64) {
   sEmulationCounterInstalled = true;
 }
 
+//
+// AltiVec emulation (AV-5, step A): the hook on perfTrapHook, behind the personality key
+// XenonAltiVecEmulate (off by default). The hook is in AltiVec/xenon_av_hook.c. perfTrapHook and
+// trap() are found at run time, so nothing new is imported. With the key off nothing is written;
+// the hook word is only read, for the registry.
+//
+static UInt32 sAltiVecHookAddr  = 0;
+static bool   sAltiVecEnabled   = false;
+static bool   sAltiVecInstalled = false;
+
+//
+// trap() must load its hook from this address: lis rX,ha16(hook) and, within three words,
+// lwz rY,lo16(hook)(rX) (Tiger: lis r2,0x36; lwz r12,0x39cc(r2), the census's check).
+//
+static bool trapLoadsHookFrom(UInt32 trapFunc, UInt32 hook) {
+  const volatile UInt32 *code = reinterpret_cast<const volatile UInt32*>(trapFunc);
+  UInt32 ha = ((hook + 0x8000) >> 16) & 0xFFFF;
+  UInt32 lo = hook & 0xFFFF;
+
+  for (UInt32 i = 0; i < 64; i++) {
+    if ((code[i] & 0xFC1FFFFF) != (0x3C000000 | ha)) {
+      continue;
+    }
+    UInt32 rx = (code[i] >> 21) & 31;
+    for (UInt32 j = i + 1; (j <= i + 3) && (j < 64); j++) {
+      if ((code[j] & 0xFC1FFFFF) == (0x80000000 | (rx << 16) | lo)) {
+        return true;
+      }
+    }
+  }
+  return false;
+}
+
+static void installAltiVecEmulation(XenonPE *pe) {
+  UInt32 trapFunc;
+  volatile UInt32 *word;
+
+  sAltiVecHookAddr = pe->resolveKernelSymbolExact("_perfTrapHook");
+  sAltiVecEnabled  = (pe->getProperty("XenonAltiVecEmulate") == kOSBooleanTrue);
+  if (!sAltiVecEnabled) {
+    return;
+  }
+
+  trapFunc = pe->resolveKernelSymbolExact("_trap");
+  if ((sAltiVecHookAddr == 0) || (sAltiVecHookAddr & 3) || (trapFunc == 0)) {
+    IOLog("XenonPE: AltiVec emulation not installed: perfTrapHook or trap not found\n");
+    return;
+  }
+  if (!trapLoadsHookFrom(trapFunc, sAltiVecHookAddr)) {
+    IOLog("XenonPE: AltiVec emulation not installed: trap() does not load perfTrapHook\n");
+    return;
+  }
+
+  word = reinterpret_cast<volatile UInt32*>(sAltiVecHookAddr);
+  if (*word != 0) {
+    IOLog("XenonPE: AltiVec emulation not installed: perfTrapHook in use (0x%08lx)\n", (unsigned long) *word);
+    return;
+  }
+
+  __asm__ volatile ("sync" ::: "memory");
+  *word = reinterpret_cast<UInt32>(&xenon_av_hook);
+  __asm__ volatile ("sync; isync" ::: "memory");
+  sAltiVecInstalled = true;
+  IOLog("XenonPE: AltiVec emulation hook installed at 0x%08lx\n", (unsigned long) sAltiVecHookAddr);
+}
+
+static void publishAltiVecEmulation(XenonPE *pe) {
+  struct xav_counters sum;
+
+  xav_sum_counters(&sum);
+  pe->setProperty("XenonAltiVecEnabled", sAltiVecEnabled ? 1 : 0, 32);
+  pe->setProperty("XenonAltiVecInstalled", sAltiVecInstalled ? 1 : 0, 32);
+  pe->setProperty("XenonAltiVecHookAddress", sAltiVecHookAddr, 32);
+  pe->setProperty("XenonAltiVecHookWord",
+                  (sAltiVecHookAddr != 0) ? *reinterpret_cast<volatile UInt32*>(sAltiVecHookAddr) : 0, 32);
+  pe->setProperty("XenonAltiVecHookFunction", reinterpret_cast<UInt32>(&xenon_av_hook), 32);
+  pe->setProperty("XenonAltiVecProgramTraps", sum.program, 32);
+  pe->setProperty("XenonAltiVecEmulatedKernel", sum.emulated_kernel, 32);
+  pe->setProperty("XenonAltiVecEmulatedUser", sum.emulated_user, 32);
+  pe->setProperty("XenonAltiVecRefusedNotIllegal", sum.refused[XAV_R_NOT_ILLEGAL], 32);
+  pe->setProperty("XenonAltiVecRefusedNotPassed", sum.refused[XAV_R_NOT_PASSED], 32);
+  pe->setProperty("XenonAltiVecRefusedVM", sum.refused[XAV_R_VM], 32);
+  pe->setProperty("XenonAltiVecRefusedNoVec", sum.refused[XAV_R_NO_VEC], 32);
+  pe->setProperty("XenonAltiVecRefusedCaseB", sum.refused[XAV_R_CASE_B], 32);
+  pe->setProperty("XenonAltiVecRefusedNotMine", sum.refused[XAV_R_NOT_MINE], 32);
+  pe->setProperty("XenonAltiVecMismatch", sum.refused[XAV_R_MISMATCH], 32);
+  pe->setProperty("XenonAltiVecHookTicks", sum.ticks, 64);
+}
+
 static void recordPatchedWord(void *pmap, UInt64 va, UInt32 word, UInt32 previous, UInt32 next) {
   IOInterruptState state = IOSimpleLockLockDisableInterrupt(sPmapStatsLock);
 
@@ -449,6 +542,8 @@ bool XenonPE::serializeProperties(OSSerialize *serialize) const {
       patchLog->release();
     }
   }
+
+  publishAltiVecEmulation(const_cast<XenonPE*>(this));
 
   return super::serializeProperties(serialize);
 }
@@ -825,6 +920,8 @@ bool XenonPE::initPatcher(void) {
       sFlushPatchCommPagePtr = commPagePtrAddr;
     }
   }
+
+  installAltiVecEmulation(this);
 
   routeFunction(resolveKernelSymbol("_Debugger"), (UInt32)&XenonPE::wrapDebugger, &_orgDebugger);
   routeFunction(resolveKernelSymbol("_pmap_enter"), (UInt32)&XenonPE::wrapPmapEnter, &_orgPmapEnter);
