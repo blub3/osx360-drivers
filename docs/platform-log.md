@@ -268,6 +268,38 @@ What ran:
    - the owner photographs the screen even when it shows no text.
 3. **Section 12's rule stays as it is.** Today's result does not lift it: six processors on `rfsen` hang within about half an hour.
 
+## 2026-12-07: step B on `avtold`: STOP at B1 (19:00; the owner's go 18:52 through the lead)
+
+The boot: 18:57:57 by the owner's eject start, a cache boot (64,663), one processor, XenonPlatform 0.0.5d9 with `XAVE.MKE` and `AVTOLD.ELF`, health PASS 18:59 (the lead). My read `av-read.sh a0 B1` at 19:00:18.
+
+- **B1 and B2 pass on their own:**
+  - 64,663 free pages, equal to A1's (same kind);
+  - 1 processor running; 7 drivers; no `panic.log`;
+  - exactly 1 line `hook installed at 0x003639cc`;
+  - `hw.vectorunit` 1, `hw.optional.altivec` 1. The commpage word was not read (that was `altivec`'s line).
+- **B's stop is hit before any of `altivec`'s runs.** Two system processes crashed during the start, with `EXC_BAD_INSTRUCTION` in CoreGraphics' vector routines:
+  - UserNotificationCenter at 18:58:44, `vecCGSBlendXXXX8888` +556;
+  - Finder at 18:59:38, `vecCGSColorMaskCopyARGB8888` +692, via `ripl_BltGlyph`.
+
+  Crash-log bytes 1,934,745 → 2,172,709. Finder had no PID at 19:00:18.
+- **The counters since boot (2.3 minutes):**
+
+  | Counter | Value |
+  | --- | ---: |
+  | `EmulatedUser` | 5,382,515 |
+  | `RefusedNoVec` | 37 |
+  | `ProgramTraps` | 5,382,552 (= 5,382,515 + 37) |
+  | `HookTicks` | 629,814,452 |
+  | `RefusedCaseB`, `Mismatch`, `RefusedIntsOn`, `RefusedNotMine`, `RefusedNotPassed`, `RefusedVM` | 0 |
+
+  `HookTicks` gives 2.34 µs per emulated word and about 12.6 s of hook time in the first 2.3 minutes. No `Illegal instruction` line in `system.log`; 55 lines of `dmesg` saved on this PC (`av5/dmesg-avtold-B1-stop.txt`).
+- **Reading:**
+  - Once told, Tiger's CoreGraphics uses the 22 all the time: 5.4 million in the start alone, all emulated correctly as far as a count can say.
+  - The cold gap is not rare: 37 threads came back to one of the 22 without the vector unit, were refused, and got `SIGILL`; two of them killed GUI processes.
+  - So **B cannot pass with the hook as it is.** The cold case must be emulated on the thread's saved vector context (the sketch in `lead.md`, 17:38) before `avtold` is tried again.
+  - The cost of about 9 % of one processor during the start is worth weighing against CoreGraphics' scalar paths.
+- B ends. By B's stops: no runs of `altivec`, and the default goes back on the owner's go (the lead).
+
 ## 2026-12-07: why six processors hung on `rfsen` (analysis, host only; the owner 18:52, the lead 18:54)
 
 The owner, 18:52: "Please analyze why the Xbox hang using 6 CPU's". The facts are in the entry "six processors on `rfsen`, a trial" below. Nothing here was run on the Xbox.
