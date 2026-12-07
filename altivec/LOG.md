@@ -1822,8 +1822,69 @@ at all, and B stops there.
 - The stick was set back to the 21-entry menu, default `rfsen` (19:02,
   desk log). `b2b` was never copied to the Xbox.
 
+## 2026-12-07: B2B on `avcold`, 19:50 to 19:52 (run sheet `session-baseline/2026-12-07-avcold-sitting/`, step 6)
+
+- **The state:**
+  - the `avcold` boot of 19:48:07 by eject: XenonPlatform 0.0.5d11 with
+    `XenonAltiVecColdEmulate` on, one processor, a cache boot (the lead's
+    look); nothing loaded by hand;
+  - `b2b` `ffcb0c80`, staged 19:43 on the default boot.
+- **The runs:** my claim 19:50, released 19:52:18; cold, run, yield in that
+  order (the lead).
+  - I read the `XenonAltiVec*` counters myself before and after each run
+    (ioreg). Records: `results/b2b-xbox-2026-12-07-avcold/`; deltas in
+    `reads/deltas.txt`.
+
+| Run | Output against the G5 | Counters (delta) | Verdict |
+| --- | --- | --- | --- |
+| cold 19:51 | 61 of 61 lines equal; 23 of 23 ran, 0 SIG | `EmulatedUser` +1,914, `EmulatedCold` +0, `RefusedNoVec` +0 | CB1 and CB2 (i) pass on values; the cold path **not exercised** |
+| run 19:51 | 122 of 122 equal; 276 words, 0 SIG | `EmulatedUser` +276 exactly | BB1, BB2, BB3 pass |
+| yield 19:52 | 460 of 460 ran, 0 SIG, 0 differ | `EmulatedUser` +2,332, `EmulatedCold` +0 | YB1 pass; YB2: 0 signals |
+
+- **Over all three:** every `ColdRefused*`, `Mismatch` and `RefusedIntsOn`
+  +0; 0 new crash logs; the same boot after each run.
+- **Absolute after yield:** `EmulatedUser` 1,912,773, `EmulatedCold` 59
+  (the system's, from before my claim).
+- **Why `EmulatedCold` stayed at +0: my test, not the hook.**
+  - Build `ffcb0c80` called `sigsetjmp` between the hand-over (cold) or
+    `usleep` (yield) and the word.
+  - In the G5's libSystem (Leopard, `otool -p __setjmp`, read 19:52),
+    `__setjmp` does `mfspr VRsave`, `andi. 0xfff`, and stores v20 to v31
+    with `stvx` if any of them is marked. `b2b_warm` marks all 32. Tiger's
+    own libSystem was not read.
+  - That `stvx` comes with VEC off, takes Tiger's vector-unavailable path,
+    and the context is back before the word. The word then traps with VEC
+    on and is counted in `EmulatedUser`.
+  - So tonight's cold and yield runs are a pass on values, but not a test
+    of the cold path. The same build would have passed under `avtold`;
+    CB2 (ii) could not have shown.
+- **The fix, build `46ec018340b3a7f69f218f410a6adab8` (19:53):**
+  - `sigsetjmp` now comes before `b2b_warm`.
+  - Between the hand-over's `bl _read` (or `bl _usleep`) and the `bctrl`
+    into the stub there are only the result check, the `armed` store and
+    the load of `p->fn`: no call and no vector word (`otool -tV` of
+    `b2b.o` on the G5).
+  - The G5's three runs of each mode are byte-identical to the references
+    (`a3b388f5`, `247bac8b`, `fc4e8fa6`). `b2b.o` has 0 vector or float
+    words.
+  - `tools/b2b-xbox.sh` now checks `46ec0183` and takes a TAG for a new
+    output folder.
+- **For the re-run on the `avcold` boot (not run):**
+  - a re-stage of `46ec0183`, then `cold new` and `yield new`, about
+    1 minute under my claim.
+  - Pass: everything as above, plus **`EmulatedCold` at least +22 in
+    cold** (none for `vaddubm`; more than 22 is another process's).
+    `XenonAltiVecColdRefused*` must stay 0.
+    - Fewer than 22 is recorded: the word then came with VEC on, and the
+      reason is to be read.
+  - yield: `EmulatedCold` rises by the words that came cold; recorded.
+
 ## Next step
 
+- **The cold path is not yet tested by B2B (section above).** Build
+  `46ec0183` puts nothing vector between the hand-over and the word. Its
+  re-run on `avcold` (re-stage, `cold new`, `yield new`, about 1 minute)
+  waits for the lead's word.
 - **Step B stopped at B1 on 2026-12-07 at 19:01, before my runs** (section
   above). The next B needs `platform`'s hook change for the cold case: a
   user `NO_VEC` trap on one of the 22 must end like a vector-unavailable

@@ -1,0 +1,3 @@
+run: 122 of 122 lines equal to the G5
+run: 0 SIG lines
+end lines: G5 'end groups=14 sets=6 words=276 sigs=0', Xbox 'end groups=14 sets=6 words=276 sigs=0'

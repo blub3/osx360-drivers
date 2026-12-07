@@ -4,21 +4,22 @@
 #
 #   tools/b2b-xbox.sh stage           copy out/b2b/b2b (the G5 build) to ~/osx360-altivec/b2b/
 #                                     and check its MD5. Runs nothing. Needs the claim.
-#   tools/b2b-xbox.sh run|cold|yield  the program once in that mode, as the normal user (no sudo,
+#   tools/b2b-xbox.sh run|cold|yield [TAG]  the program once in that mode, as the normal user (no sudo,
 #                                     no load): the state, the crash logs and a desk note first;
 #                                     the output fetched to out/b2b-xbox/MODE/ and compared with
 #                                     b2b/reference/g5-MODE.txt (run: g5-run.txt). Needs the claim.
+#                                     TAG: the output goes to out/b2b-xbox/MODE-TAG/ instead.
 #
 # platform reads its counters right before and right after each run; this script does not.
 set -u
 here=$(cd "$(dirname "$0")/.." && pwd)
 DESK=/home/bjorn/Documents/Development/osx360/coordination/xbox/desk.sh
-MD5=ffcb0c80fb7c954ed5eb20c93c338338
+MD5=46ec018340b3a7f69f218f410a6adab8   # since 19:53; ffcb0c80 (sigsetjmp after the hand-over) ran on avcold 19:51
 RDIR=osx360-altivec/b2b
 X() { timeout "$1" ssh -o IgnoreUnknown=UseKeychain -o BatchMode=yes -o ConnectTimeout=10 xbox "${@:2}"; }
 die() { echo "b2b-xbox: $*"; exit 1; }
 mode=${1:-}
-case "$mode" in stage|run|cold|yield) ;; *) sed -n '2,14p' "$0"; exit 2 ;; esac
+case "$mode" in stage|run|cold|yield) ;; *) sed -n '2,15p' "$0"; exit 2 ;; esac
 "$DESK" check altivec || die "the altivec thread does not hold the Xbox"
 
 if [ "$mode" = stage ]; then
@@ -32,7 +33,7 @@ fi
 
 flag=; [ "$mode" = cold ] && flag=-cold; [ "$mode" = yield ] && flag=-yield
 ref=$here/b2b/reference/g5-$mode.txt
-out=$here/out/b2b-xbox/$mode
+out=$here/out/b2b-xbox/$mode${2:+-$2}
 [ ! -e "$out/out.txt" ] || die "$out/out.txt exists already (never overwrite a result)"
 mkdir -p "$out"
 [ "$(X 20 "md5 -q $RDIR/b2b")" = $MD5 ] || die "b2b on the Xbox is not the staged build (run stage)"

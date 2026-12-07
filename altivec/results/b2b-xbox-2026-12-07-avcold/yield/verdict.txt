@@ -1,0 +1,2 @@
+yield: ran 460, sigs 0, words whose values differ from the G5: 0
+end lines: G5 'end yield=460 ran=460 sigs=0', Xbox 'end yield=460 ran=460 sigs=0'

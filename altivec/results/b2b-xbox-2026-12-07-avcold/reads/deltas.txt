@@ -1,0 +1,12 @@
+== C1-before -> C1
+changed: EmulatedUser +1914, HookTicks +208733, ProgramTraps +1914
+stop keys risen: none
+absolute: EmulatedUser 1910165, EmulatedCold 59, RefusedNoVec 0, Mismatch 0, RefusedIntsOn 0
+== C1 -> BB
+changed: EmulatedUser +276, HookTicks +30516, ProgramTraps +276
+stop keys risen: none
+absolute: EmulatedUser 1910441, EmulatedCold 59, RefusedNoVec 0, Mismatch 0, RefusedIntsOn 0
+== BB -> YB
+changed: EmulatedUser +2332, HookTicks +259144, ProgramTraps +2332
+stop keys risen: none
+absolute: EmulatedUser 1912773, EmulatedCold 59, RefusedNoVec 0, Mismatch 0, RefusedIntsOn 0

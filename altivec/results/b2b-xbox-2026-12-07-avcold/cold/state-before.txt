@@ -1,0 +1,1 @@
+booted 12-07 19:48:07; firmware handle 07e69a14; kboot.conf 7cc608c9f2327de0e5f44feb9c53bb86 default=rfsen; drivers: XenonPlatform XenonPCI XenonFramebufferTest XenonSATA XenonEthernet XenonAudio XenonSMC; processors running 1; no panic.log; driver cache used (BootXCacheHits 0x000000c2)

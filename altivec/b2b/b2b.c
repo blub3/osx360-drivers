@@ -212,8 +212,8 @@ static void *stealer(void *arg)
 static int run_cold(void)
 {
     static int j, sigs, ran;
+    static char c = 1;                         /* static: read() writes it after sigsetjmp */
     pthread_t th;
-    char c = 1;
 
     if (pipe(p_ab) || pipe(p_ba) || pthread_create(&th, NULL, stealer, NULL)) {
         printf("STOP: pipe or thread\nend\n");
@@ -224,13 +224,16 @@ static int run_cold(void)
         const struct b2b_cold *p = &b2b_colds[j];
         memset(out, 0, sizeof out);
         got_sig = 0;
-        b2b_warm(in[5]);                       /* this thread owns the unit, v1..v3 loaded */
-        if (write(p_ab[1], &c, 1) != 1 || read(p_ba[0], &c, 1) != 1) {
-            printf("STOP: hand-over\nend\n");
-            return 3;
-        }                                      /* the other thread has used the unit */
+        /* sigsetjmp first: libSystem's setjmp stores v20..v31 with stvx when
+         * VRSAVE marks them (read on the G5, 19:52), and that stvx would turn
+         * the unit back on before the word (build ffcb0c80 did so on avcold). */
         if (sigsetjmp(env, 1) == 0) {
-            armed = 1;
+            b2b_warm(in[5]);                   /* this thread owns the unit, v1..v3 loaded */
+            if (write(p_ab[1], &c, 1) != 1 || read(p_ba[0], &c, 1) != 1) {
+                printf("STOP: hand-over\nend\n");
+                return 3;
+            }                                  /* the other thread has used the unit */
+            armed = 1;                         /* a store; nothing else before the word */
             p->fn(out);                        /* its first word is the one under test */
         }
         armed = 0;
@@ -264,9 +267,9 @@ static int run_yield(void)
             const struct b2b_cold *p = &b2b_colds[j];
             memset(out, 0, sizeof out);
             got_sig = 0;
-            b2b_warm(in[5]);                   /* this thread owns the unit, v1..v3 loaded */
-            usleep(1000);                      /* gives up the processor */
-            if (sigsetjmp(env, 1) == 0) {
+            if (sigsetjmp(env, 1) == 0) {      /* first, as in run_cold */
+                b2b_warm(in[5]);               /* this thread owns the unit, v1..v3 loaded */
+                usleep(1000);                  /* gives up the processor */
                 armed = 1;
                 p->fn(out);                    /* its first word is the one under test */
             }
