@@ -1419,7 +1419,7 @@ Measured numbers come from `census/results/chain-host-2026-12-07/av1-g5.txt`
     clash is with the lead (`lead.md`, 11:59).
 - **AB3 Results:** the reference has 33,130 result lines. Every one must be
   equal, except `vlogefp` lines, and of those only:
-  - **What the numbers count** (counted 12:09 in `reference/g5.txt`): it
+  - **What the numbers count** (counted 12:08 in `reference/g5.txt`): it
     has 33,422 lines that are not comments (`end lines=33422`). Those are
     33,130 result lines (a line with ` > ` or ` ~ `), 288 input lines
     (`in vNNN …`), and `format`, `stubs`, `inputs` and `end`.
