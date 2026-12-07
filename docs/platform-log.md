@@ -156,7 +156,7 @@ make -C XenonPlatform OSX_VERSION=tiger DARLING_SHELL= AS=/usr/bin/as \
   - `kextload -n -t -z` "appears to be valid" for `xavf` and `xave`;
   - `kextload -n -z -s` at `0x1e4bd000`: exit 0, 0 undefined for `xavf`, `xave` and `xrsn`;
   - `kextstat` afterwards: the same 7 drivers; nothing loaded.
-- **A0b, both kinds of boot (written 11:57, before any run; the lead 11:55):**
+- **A0b, both kinds of boot (written 11:55, before any run; the lead 11:55):**
 - **Cache boot: 64,663 ±1.**
 - **One by one: 61,801 ±2.**
   - The base is `rfsen`'s 61,817 (11:12:07), minus the same 16 pages: the stick's archive is loaded the same way in either kind.
@@ -519,7 +519,7 @@ So with step A's key on, today's census would refuse to start. If the census's d
 
 **B0 (written 11:11): before `avtold` is staged, VRSAVE.** A user program writes, reads back and restores SPR 256 on the Xenon, today's kernel being enough: the value read equals the value written, and there is no `SIGILL`. Without this, B is not staged (entry "AltiVec step A built…", the VRSAVE paragraph).
 
-**B1 to B7, `avtold`, final (written 11:57, before any run; the lead 11:55).**
+**B1 to B7, `avtold`, final (written 11:55, before any run; the lead 11:55).**
 `AVTOLD.ELF` `c5523993…` (2 bytes from `AVEMU.ELF`: features 0x90→0xD0, capabilities 0x12→0x13) with `XAVE.MKE` `91b8ad4e…`. Runs only after A has passed. B0 is answered (`altivec` 11:31: a user value in VRSAVE is kept 4,000 of 4,000 times, no trap); G14, the supervisor check, must have passed before staging. `R` below means `/tmp/claude-1000/s/751118246243/scratchpad/av5/av-read.sh`.
 - **B1** (`R a0 B1`): SSH within 5 minutes; one processor running; 7 project drivers; no `panic.log`; 1 line `XenonPE: AltiVec emulation hook installed at 0x…`. Free pages equal to A1's ±1 if the boot is of the same kind (the firmware change does not change the kernel's size); otherwise inside the band of its kind (A0b). No panic in `start.s`'s vector start (its six instructions are all "works").
 - **B2** (`R a0 B1`, plus `altivec`'s program's comment line): `hw.vectorunit` 1, `hw.optional.altivec` 1, and the commpage capabilities word has `kHasAltivec` (0x1).
