@@ -1,4 +1,4 @@
-17:30  up 11:14, 1 user, load averages: 0.09 0.04 0.01
+17:35  up 11:18, 1 user, load averages: 0.01 0.03 0.00
 == in b2b.o, vector or float words: 0
 == file
 build/b2b: Mach-O executable ppc
@@ -11,10 +11,19 @@ run 3 exit 0
 cold 1 exit 0
 cold 2 exit 0
 cold 3 exit 0
+        0.46 real         0.00 user         0.00 sys
+yield 1 exit 0
+        0.47 real         0.00 user         0.00 sys
+yield 2 exit 0
+        0.47 real         0.00 user         0.00 sys
+yield 3 exit 0
 MD5 (build/run1.txt) = a3b388f50bd1d737385138a75d28ef39
 MD5 (build/run2.txt) = a3b388f50bd1d737385138a75d28ef39
 MD5 (build/run3.txt) = a3b388f50bd1d737385138a75d28ef39
 MD5 (build/cold1.txt) = 247bac8b88b72e80b4bcf0760c79e96b
 MD5 (build/cold2.txt) = 247bac8b88b72e80b4bcf0760c79e96b
 MD5 (build/cold3.txt) = 247bac8b88b72e80b4bcf0760c79e96b
-MD5 (build/b2b) = e1c80c254eec885242b029c8f6a0c783
+MD5 (build/yield1.txt) = fc4e8fa6edc28e0175bcb048cefb1257
+MD5 (build/yield2.txt) = fc4e8fa6edc28e0175bcb048cefb1257
+MD5 (build/yield3.txt) = fc4e8fa6edc28e0175bcb048cefb1257
+MD5 (build/b2b) = ffcb0c80fb7c954ed5eb20c93c338338

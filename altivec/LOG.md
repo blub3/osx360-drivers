@@ -1657,6 +1657,11 @@ I released at 15:15. What is left: nothing loaded; `chain-r` and
 
 - **Build:** `e1c80c25` both times. Cpusubtype ALL, libSystem only, 0
   vector or float instructions in `b2b.o`.
+- **Rebuilt at 17:35 with `-yield` added** (below): build **`ffcb0c80`**.
+  The default and `-cold` outputs are unchanged (`a3b388f5`, `247bac8b`).
+  `-yield`: 3 runs, identical (`fc4e8fa6`), 0.47 s each:
+  `end yield=460 ran=460 sigs=0`. Every value equals the cold value of
+  its word.
 - **The disassembly:** between each pair of labels are exactly the
   group's k mnemonics, 14 groups of 14. The run-time check passes for the
   14 groups and the 23 cold stubs.
@@ -1665,24 +1670,26 @@ I released at 15:15. What is left: nothing loaded; `chain-r` and
 - **`-cold`:** 3 runs, identical (`247bac8b`): `end cold=23 ran=23
   sigs=0`. The 22 cold values equal their burst values for set 5 (22 of
   22), so the hand-over keeps v1 to v3.
-- **Files:** `b2b/reference/g5-run.txt`, `g5-cold.txt`, `g5-build.txt`.
+- **Files:** `b2b/reference/g5-run.txt`, `g5-cold.txt`, `g5-yield.txt`,
+  `g5-build.txt`.
 
 ### Criteria for the run on `avtold` (written 17:33, before any start)
 
 **The setting:**
 
 - the `avtold` boot, one processor, nothing loaded by hand;
-- `b2b` (MD5 `e1c80c25`) once, then `b2b -cold` once, as the normal user,
-  under my claim;
+- `b2b` (MD5 `ffcb0c80`, staged by `tools/b2b-xbox.sh stage`) once in
+  each mode, as the normal user, under my claim: `run`, then `cold`, then
+  `yield` (`tools/b2b-xbox.sh MODE`);
 - `platform` reads its counters right before and right after each run;
 - the size of the crash logs is taken before and after.
 
 **BB1, the values:**
 
 - exit 0;
-- every line that does not start with `#` equals `g5-run.txt`: the 14
-  `check ok` lines, 84 result lines, VSCR included, and
-  `end … words=276 sigs=0`.
+- every line that does not start with `#` equals `g5-run.txt`, 122
+  lines: 37 `check ok` lines (14 groups and 23 cold stubs), 84 result
+  lines with VSCR, and `end … words=276 sigs=0`.
 
 **BB2, the counters over the default run:**
 
@@ -1740,8 +1747,44 @@ at all, and B stops there.
 - **Mixed outcomes** are recorded per word; a `SIG` means (ii) for that
   word.
 
-**What B needs before the owner is asked again:** BB1 to BB3, CB1 and
-CB2 (i).
+**YB, `-yield` (the lead, 17:31; written 17:36, before any start):**
+
+- **The case:** each of the 22, plus `vaddubm`, as the first vector
+  instruction after the thread slept 1 ms (`usleep(1000)`). Nothing runs
+  between the load and the word: no vector instruction, and no other
+  thread of this program. That is 20 rounds over the 23 stubs, 460 in all.
+- **YB1:**
+  - exit 0 and `end yield=460`;
+  - every word that ran shows `differ=0` and the G5's value
+    (`g5-yield.txt`).
+- **YB2, the signal count, recorded and not a stop** unless `platform`
+  says otherwise:
+  - **What a signal means:** the thread had lost the live context while it
+    slept, because another process used the unit. The word came with VEC
+    off.
+  - **The counters:** each signal raises `RefusedNoVec` by 1, and each
+    run word of the 22 raises `EmulatedUser` by 1. `RefusedCaseB` does
+    not rise: in `xav_decide` (`a60c6e1:274-277`) a user trap with VEC
+    off is `NO_VEC`; `CASE_B` is VEC on without being the owner.
+  - **The expectation, not measured:**
+    - With the desktop idle, few or no signals.
+    - Each signal is one place where B would kill a real program.
+    - If any signal comes, every one of the 22 can bite.
+- **The crash logs** (sizes before and after are taken):
+  - at most one new `b2b.crash.log` entry per run that has a signal;
+  - A0d showed one entry for a process with 33,191 traps.
+
+**Time on `avtold`, my part:**
+
+- AV-1 `B3`: 36 s, as A6 took. Then `b2b-xbox.sh stage` about 10 s, and
+  `run`, `cold` and `yield`, about 25 s each with the script's state reads.
+  The program itself takes under 1 s in each of `run` and `cold`, and
+  0.5 s in `yield` on the G5. It would take at most about 5 s on the Xbox
+  if a 1 ms sleep lasted a 10 ms tick there; that is not measured.
+- About 3 minutes in all, plus `platform`'s reads between the runs.
+
+**What B needs before the owner is asked again:** BB1 to BB3, CB1, CB2
+(i) and YB1. YB2's count is recorded.
 
 ### What G13 should test
 
@@ -1760,8 +1803,8 @@ CB2 (i).
 
 ## Next step
 
-- **B2B is built and run on the G5 (17:30 to 17:33).** Its criteria for
-  `avtold` (BB1 to BB3, CB1, CB2) are written. It runs on `avtold` only on
+- **B2B is built and run on the G5 (17:30 to 17:35, build `ffcb0c80`).**
+  Its criteria for `avtold` (BB1 to BB3, CB1, CB2, YB1, YB2) are written. It runs on `avtold` only on
   the lead's word and the owner's go. The cold case is predicted to end in
   SIGILL (CB2 ii). That would be a stop for B, and the decision on it is
   `platform`'s.

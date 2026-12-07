@@ -20,7 +20,7 @@
  * The inputs are loaded (lvx) and VSCR set to 0 before the first word; the
  * results and VSCR are stored (stvx) only after the last.
  *
- * Checked on the G5, 2026-12-07 (tools/g5-b2b.sh, build e1c80c25): otool
+ * Checked on the G5, 2026-12-07 (tools/g5-b2b.sh; first build e1c80c25): otool
  * -tv of b2b_groups.o shows between each _g and _e label exactly the group's
  * k mnemonics in order and nothing else, for all 14 groups; the run-time
  * check passed for the 14 groups and the 23 cold stubs; b2b.o (C, -mcpu=750)
@@ -33,6 +33,15 @@
  * the one under test. On one processor this thread no longer owns the live
  * context, so by chkfac it comes back with VEC off and the word is its
  * first vector instruction. On the G5 the word runs either way.
+ *
+ * -yield (the lead, 17:31): each of the 22 (and vaddubm) as the first
+ * vector instruction after this thread gave up the processor: b2b_warm
+ * loads the inputs, usleep(1000) sleeps (no vector instruction in between,
+ * no other thread of this program uses the unit), then the stub runs. 20
+ * rounds over the 23 stubs. The thread keeps the live context unless some
+ * other process used the unit while it slept; then, on the Xenon, the word
+ * comes with VEC off. The count of signals says how often that bites. Per
+ * word: runs, signals, and whether every value that ran equals the first.
  *
  * Output: comment lines (#) differ between machines; every other line must
  * be equal to the G5's. A signal in a group or cold stub is caught, printed
@@ -242,11 +251,58 @@ static int run_cold(void)
     return 0;
 }
 
+/* -yield */
+#define YIELD_ROUNDS 20
+
+static int run_yield(void)
+{
+    static int r, j, ran, sigs, nran[B2B_NCOLD], nsig[B2B_NCOLD], ndiff[B2B_NCOLD];
+    static unsigned int first[B2B_NCOLD][5];
+
+    for (r = 0; r < YIELD_ROUNDS; r++)
+        for (j = 0; j < B2B_NCOLD; j++) {
+            const struct b2b_cold *p = &b2b_colds[j];
+            memset(out, 0, sizeof out);
+            got_sig = 0;
+            b2b_warm(in[5]);                   /* this thread owns the unit, v1..v3 loaded */
+            usleep(1000);                      /* gives up the processor */
+            if (sigsetjmp(env, 1) == 0) {
+                armed = 1;
+                p->fn(out);                    /* its first word is the one under test */
+            }
+            armed = 0;
+            if (got_sig) {
+                nsig[j]++;
+                sigs++;
+                continue;
+            }
+            if (nran[j] == 0) {
+                memcpy(first[j], out[0], 16);
+                first[j][4] = out[1][3];
+            } else if (memcmp(first[j], out[0], 16) || first[j][4] != out[1][3])
+                ndiff[j]++;
+            nran[j]++;
+            ran++;
+        }
+    for (j = 0; j < B2B_NCOLD; j++) {
+        printf("yield %s set5 rounds=%d ran=%d sigs=%d differ=%d", b2b_colds[j].op, YIELD_ROUNDS,
+               nran[j], nsig[j], ndiff[j]);
+        if (nran[j]) {
+            print_vec(b2b_colds[j].op, first[j]);
+            printf(" vscr=%08x", first[j][4]);
+        }
+        printf("\n");
+    }
+    printf("end yield=%d ran=%d sigs=%d\n", YIELD_ROUNDS * B2B_NCOLD, ran, sigs);
+    return 0;
+}
+
 int main(int argc, char **argv)
 {
     static const int sigs[] = { SIGILL, SIGTRAP, SIGBUS, SIGSEGV, SIGFPE };
     struct sigaction sa;
     int k, cold = (argc > 1 && strcmp(argv[1], "-cold") == 0);
+    int yield = (argc > 1 && strcmp(argv[1], "-yield") == 0);
 
     setvbuf(stdout, NULL, _IOLBF, 0);
     signal(SIGALRM, on_alarm);
@@ -258,7 +314,7 @@ int main(int argc, char **argv)
     for (k = 0; k < (int) (sizeof sigs / sizeof sigs[0]); k++)
         sigaction(sigs[k], &sa, NULL);
 
-    printf("# b2b: the 22 back to back (OSX360, LOG.md \"B2B\")%s\n", cold ? ", -cold" : "");
+    printf("# b2b: the 22 back to back (OSX360, LOG.md \"B2B\")%s\n", cold ? ", -cold" : yield ? ", -yield" : "");
     printf("# machine ncpu=%d altivec=%d commpage capabilities=0x%08x vrsave=0x%08x\n",
            sysctl_int("hw.ncpu"), sysctl_int("hw.optional.altivec"),
            *(volatile unsigned int *) 0xFFFF8020u, b2b_getvrsave());
@@ -267,5 +323,5 @@ int main(int argc, char **argv)
         printf("STOP: the words between the labels are not the expected ones; nothing run\nend\n");
         return 4;
     }
-    return cold ? run_cold() : run_groups();
+    return cold ? run_cold() : yield ? run_yield() : run_groups();
 }
