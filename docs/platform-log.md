@@ -33,7 +33,7 @@ Next for CP-6:
 
 **Since 21:49 (lead):** `psink` is replaced by **`psinkr`**, CP-6 on the default `rfsh1` (`platform/cp6-rfsh1`, XenonPlatform 0.0.5d7 `dc24fd67…`, `XPSR.MKE` `57b4152c…`). `smcwat` is replaced by **`smcwr`** (`XSWR.MKE` `02eac81d…`). Both are composed and checked on the PC and the G5, and Tiger's checks passed at 22:08. Next: a sitting when the lead puts them in the queue. The sensor poll merges cleanly into `main`, with the poll off by default. The lead merged it at 22:01 (`57f49da`). Entry "My test archives composed again on `XRF1.MKE`" below.
 
-**Since 06:47 on 12-07 (lead):** temperatures today by one start of `smcwr`; criteria T1 to T6 written at 06:50 (entry "Temperatures today" below). A reload of XenonSMC on a running boot: no. For the default I propose `main`'s 0.0.5d2 with the key on, after one start of its own. Next: the reads of `smcwr` when the lead stages it and the owner starts it; `smcwat` 4 on the same boot on the lead's word. **06:56 (lead):** the default candidate `rfsen` (`XRSN.MKE` `92025222…`, `RFSEN.ELF` `19ec648b…`, XRF1.MKE with only `main`'s XenonSMC 0.0.5d2 and the poll on) is composed, and Tiger's checks passed at 06:56. Its criteria 1 to 7 were written at 06:57. The lead puts `smcwr` or `rfsen` to the owner; I read whichever starts. **08:16:** the owner chose `rfsen` (08:00). Its first start (kernel 08:03:30) passed criteria 1 to 6 and 6b: 64,679 free pages, CPU 61.73 to 62.37 °C at idle, ping longest 8.3 ms (entry "`rfsen`", results). Next: criterion 7 when this boot ends (the owner's word); whether `rfsen` becomes the default is the owner's decision. **10:09 (lead 10:02):** the AltiVec plan (AV-2, AV-5) is written, entry "AltiVec in the kernel, a plan": step A, the emulator on `perfTrapHook` in XenonPlatform behind the key `XenonAltiVecEmulate` with Tiger not told, shown by the census run again; step B, Tiger told by the firmware's processor table entry (`pfAltivec`, `kHasAltivec`), shown by AV-1's user program. Nothing built; waiting for the lead's word.
+**Since 06:47 on 12-07 (lead):** temperatures today by one start of `smcwr`; criteria T1 to T6 written at 06:50 (entry "Temperatures today" below). A reload of XenonSMC on a running boot: no. For the default I propose `main`'s 0.0.5d2 with the key on, after one start of its own. Next: the reads of `smcwr` when the lead stages it and the owner starts it; `smcwat` 4 on the same boot on the lead's word. **06:56 (lead):** the default candidate `rfsen` (`XRSN.MKE` `92025222…`, `RFSEN.ELF` `19ec648b…`, XRF1.MKE with only `main`'s XenonSMC 0.0.5d2 and the poll on) is composed, and Tiger's checks passed at 06:56. Its criteria 1 to 7 were written at 06:57. The lead puts `smcwr` or `rfsen` to the owner; I read whichever starts. **08:16:** the owner chose `rfsen` (08:00). Its first start (kernel 08:03:30) passed criteria 1 to 6 and 6b: 64,679 free pages, CPU 61.73 to 62.37 °C at idle, ping longest 8.3 ms (entry "`rfsen`", results). Next: criterion 7 when this boot ends (the owner's word); whether `rfsen` becomes the default is the owner's decision. **10:09 (lead 10:02):** the AltiVec plan (AV-2, AV-5) is written, entry "AltiVec in the kernel, a plan": step A, the emulator on `perfTrapHook` in XenonPlatform behind the key `XenonAltiVecEmulate` with Tiger not told, shown by the census run again; step B, Tiger told by the firmware's processor table entry (`pfAltivec`, `kHasAltivec`), shown by AV-1's user program. Nothing built; waiting for the lead's word. **10:34 (lead 10:25): step A's code is on `platform/av5-emulate` `c001f65` (XenonPlatform 0.0.5d8, based on `bdee019`, XRF1's XenonPlatform source); host test pass. Next step: the G5 build from clean (check the load first), `nm -m` of `av_emu.o` and the hook (no float or vector instructions in compiled code, only the stub words), `nm -u` against `imports-boot-union.txt`, Tiger's link check as a look (say the Xbox's state), then `avoff` (XAVF.MKE) and `avemu` (XAVE.MKE) from `XRF1.MKE` with XRF1's XenonPlatform plist plus the key and the version only, ELFs from `RFSH1.ELF`, `mkextunpack` comparison, A0b's free-page number from the size.**
 
 After that, the platform track has nothing left in the host lane that is worth doing before the network sink exists. SC-1's second half needs a six-processor profile and the owner.
 
@@ -91,6 +91,28 @@ make -C XenonPlatform OSX_VERSION=tiger DARLING_SHELL= AS=/usr/bin/as \
 ```
 
 - Firmware passes no boot-args and the console has no working NVRAM. Test builds enable a feature with a personality property in the test mkext, for example `XenonPmapStats`.
+
+## 2026-12-07: AltiVec step A, the code (10:27 to 10:34; lead 10:25); built on the host only
+
+Branch `platform/av5-emulate`, commit `c001f65` (pushed), XenonPlatform **0.0.5d8**.
+
+- **Base: `bdee019`, not `main`.** `XRF1.MKE`'s XenonPlatform (`b8b590fa`) was built from the `gpu` thread's `bdee019`, so step A starts there. `main` lacks the screen copy in bands and the GPU plan's XenonPlatform files (`de8093b` is not in `main`). A build from `main` would bring the old whole-screen copy back, and A0e's ping would fail. `XenonPE_Patcher.cpp` is the same in both. This is the same base as CP-6's `platform/cp6-rfsh1`.
+- **The copy:** `src/PE/AltiVec/av_emu.c` and `av_emu.h`, SHA-1 `2f45d872…` and `e1fffc87…`, equal to `4714e00`'s. The Makefile checks their MD5s before compiling and builds them with `-O2`.
+- **The hook:** `src/PE/AltiVec/xenon_av_hook.c` and `.h`.
+  - Conditions as in the plan, plus one: a kernel trap needs IR and DR on.
+  - Per-processor counters; the stubs are written as `.long` words.
+  - It reads the trapping thread through SPRG1 and the features through SPRG2, so it has no import.
+- **The install:** `installAltiVecEmulation` in `XenonPE_Patcher.cpp`, called from `initPatcher`.
+  - It resolves `_perfTrapHook` and `_trap` at run time, and checks that `trap()` loads the hook from that address and that the hook word is 0.
+  - It writes the hook only with the key on, and logs `XenonPE: AltiVec emulation hook installed at 0x…`.
+  - **The registry uses flat keys, not a dictionary:** `XenonAltiVecEnabled`, `Installed`, `HookAddress`, `HookWord`, `HookFunction`, `ProgramTraps`, `EmulatedKernel`, `EmulatedUser`, `RefusedNotIllegal`, `RefusedNotPassed`, `RefusedVM`, `RefusedNoVec`, `RefusedCaseB`, `RefusedNotMine`, `Mismatch`, `HookTicks`. The criteria's "`XenonAltiVec` → X" means `XenonAltiVecX`. Plain numbers only: no new object types, so no new import.
+- **Plist:** `XenonAltiVecEmulate` `<false/>` in the XenonPE personality.
+- **Host test** (`test/xav_test.c`, the hook's file compiled with `XAV_HOST_TEST` against a simulated unit): **XAV TEST PASS, 0 failures.** It checks:
+  - every refusal alone: 13 cases;
+  - 5 words × user and kernel × `featAltivec` off and on through the whole hook. vD equals `av_emu`'s result; no other register changes; only SRR0 (+4) and, with `featAltivec` on, `save_vscr` change in the savearea; VSCR goes to the unit while the feature is off; the MSR is restored; the unit is touched only with VEC on;
+  - all other trap numbers are refused without a change.
+
+Not done yet: the G5 build, Tiger's link check, the import comparison and the composition.
 
 ## 2026-12-07: AltiVec in the kernel, a plan (AV-2 and AV-5; the lead 10:02, its note of 09:51; no build)
 
