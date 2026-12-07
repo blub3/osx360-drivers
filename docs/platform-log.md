@@ -230,6 +230,110 @@ Then it emulates by the design's way 2:
 
 All of this only on the lead's word on this plan.
 
+### Additions on the lead's word (10:11 and 10:25), written 10:26 to 10:27, before any build
+
+The lead accepted the plan and way F (its reading of section 2.5; the owner can overrule it). Step A comes first.
+
+**1. `AVCensus` and the hook share `perfTrapHook`.** Read (me) in `altivec/census` `AVCensus.cpp`:
+- At start, the census refuses if the word is not 0 (`:165-166`).
+- For each probe, `cs_arm` writes `&cs_hook` with interrupts off (`:80`), and `cs_disarm` writes **0** (`:88`).
+- `cs_hook` takes only a trap of its own probe in supervisor mode (`:61`), steps SRR0 by 4 and returns success.
+
+So with step A's key on, today's census would refuse to start. If the census's disarm wrote 0 over the hook, the hook would be gone.
+
+**The re-run therefore needs a census build from `altivec` that chains:**
+- **(a) At start:** the word must be 0, as today, or equal to the hook address XenonPlatform publishes (`ioreg`, `XenonAltiVec` → `HookFunction`), and only with the census's own plist key `AVCensusChain` true. Anything else: refuse, as today.
+- **(b)** `cs_arm` keeps the word it found (`prev`); `cs_disarm` writes `prev` back, not 0.
+- **(c) Who is asked first:** the census's hook is the one `trap()` calls while a probe is armed.
+  - For a trap that is not its probe, it returns `prev(...)`, or failure if `prev` is 0, so the census never takes anything else away from the hook.
+  - **For its own probe it asks `prev` first.** Success means the hook emulated the word and already stepped SRR0; the census records the word as "emulated". Failure means the census's catch as today: it records "trap" and steps SRR0. **So a word the hook refuses in kernel mode during the census ends in the census's record, never in a panic.**
+  - `dar` is `addr64_t` in `trap.c`. The census declares it `unsigned int` today, which is harmless while it is unused. For the forward call, both sides must use the 64-bit type.
+- **(d)** The result table gets a third state, "emulated", beside "ran" and "trap".
+
+**Outside the census**, a word the hook refuses goes on in `trap()` exactly as it does today without a hook. In kernel mode that is today's fatal kernel trap: no new path to a panic.
+- In step A, the only kernel code with VEC on that runs one of the 22 is the census. Tiger's kernel uses only `mfvscr`, `mtvscr`, `vpkpx` and `dssall`, which do not trap.
+- What limits the risk of a bug in the hook itself:
+  - the key is off by default;
+  - one processor;
+  - the host test of every refusal;
+  - for kernel traps, the hook compares `save_misc2` with the word at SRR0 and refuses on a mismatch;
+  - the hook only installs if `trap()` really loads its hook from the resolved address (the same check the census makes, `:159-163`).
+
+**What I need from `altivec`, exactly** (the lead passes it on):
+1. The chaining census build, points (a) to (d), with the same 13 groups and the same words as `cb010c1`.
+2. The exact number of executions of each of the 22 in one full census run, so that it can be compared with the hook's counter.
+3. A cost group for AV-7, in kernel mode:
+   - `vmsumshs` N times through the hook, and `vaddshs` (which does not trap) N times, timed with the timebase;
+   - N ≥ 10,000;
+   - windows with interrupts off of at most 1 ms each, so the screen copy and the network are not starved.
+4. For step B: AV-1's user program with the G5 reference, the number of result lines the three allowed differences touch (sets 1 to 3), and the commpage's capabilities word printed by the program.
+
+**2. The copy of the emulator.** `av_emu.c` and `av_emu.h` from `altivec/av5-host` `4714e00`, copied byte-identical into `XenonPlatform/src/PE/AltiVec/`:
+
+| File | Bytes | SHA-1 | MD5 |
+| --- | --- | --- | --- |
+| `av_emu.c` | 12,467 | `2f45d8723027f2c321b284615b1b93274c10d3ab` | `fb6642fa4fa281675359a74bed3cf38d` |
+| `av_emu.h` | 2,054 | `e1fffc8799721749c1085a8a64149a72b26b0f4f` | `7cadf5acfaabb3cb49d5dac491b3528b` |
+
+- The build checks both checksums and stops if either differs.
+- A change of the emulator is the `altivec` thread's: made on its branch, then copied again with the new checksums here.
+- It is compiled with the flags `altivec` uses for its kernel object (`-mkernel -O2`, `altivec/emu/Makefile:18`), inside XenonPlatform's build.
+
+**3. Criteria with numbers** (final; replaces the draft above). Two profiles of step A, both `XRF1.MKE` with only XenonPlatform replaced. The ELFs are `RFSH1.ELF` with the archive's name changed. They are only for the record of a test, never the default.
+- `avoff`: the new XenonPlatform with its plist as built (key false). This is the claim "with the key off, the default boot is unchanged".
+- `avemu`: the same with the key true. Only that line differs in the plist.
+
+**A0, `avoff`** (one eject start, about 5 minutes of reads):
+- **A0a:** SSH within 5 minutes of the button. WindowServer, loginwindow, Dock and Finder are running; 7 project drivers; one processor; no `panic.log`; a cache boot.
+- **A0b, free pages:** equal to `rfsh1`'s 64,684 minus the archive's growth in whole pages. The number is written after the build from the size; `rfsen` gave 20,000 bytes → −5, exact.
+- **A0c:** 0 lines with "AltiVec" in this boot's `system.log`. `ioreg`: `XenonAltiVec` → `Enabled = No`, `Installed = No`, `HookWord = 0`.
+- **A0d:** the user part: AV-1's program ends with `SIGILL` at its first vector word, as on `rfsh1`. `hw.vectorunit` is 0 and there is no `hw.optional.altivec`.
+- **A0e:** `xbox-health.sh` 0 failures; ping 600 of 600 at 20 ms, longest ≤ 40 ms (`rfsh1` 8.4 ms, `rfsen` 8.3 ms).
+
+**A1 to A7, `avemu`** (one eject start):
+- **A1:** as A0a. Free pages equal to A0's, ±1: the plist is 1 byte shorter.
+- **A2:**
+  - exactly 1 line `XenonPE: AltiVec emulation hook installed at 0x003639cc` (the address is the census's `AVCensusHook`), with the word 0 before;
+  - `ioreg`: `Installed = Yes`, `HookWord` = `HookFunction`;
+  - `hw.vectorunit` 0, no `hw.optional.altivec`.
+- **A3, the census (chaining build):**
+  - all 13 groups load, run and unload as on 09:21;
+  - **0 trap lines**;
+  - **the 22 rows of G08 are "emulated" and equal to the G5 twin on all 4 input sets**, VSCR[SAT] included;
+  - every other row of the merged table is byte-identical to the 09:15 sitting's (`census/results/sitting-2026-12-07/merged.txt`), with the 3 allowed differences unchanged.
+- **A4, the hook's counters after the census:**
+  - `Emulated` = the census's count of executions of the 22 (from `altivec`), all of them `EmulatedKernel`;
+  - `RefusedNotMine` 0, `RefusedNoVec` 0, `Mismatch` 0, `EmulatedUser` 0;
+  - `HookWord` = `HookFunction` again after the last group.
+- **A5, cost (AV-7):** `altivec`'s cost group: (time with `vmsumshs` − time with `vaddshs`) / N per emulated word. Recorded in µs.
+  - **Fail above 100 µs.** The G5's whole user-mode signal round trip was 37 to 41 µs; a kernel path above it would mean a wrong path.
+  - Also recorded: the hook's own time per call (`HookTicks` / `Emulated`, divided on the PC).
+  - Expected a few µs (a guess).
+- **A6:**
+  - `xbox-health.sh` 0 failures, crash logs unchanged;
+  - ping 600 of 600, longest ≤ 40 ms;
+  - AV-1's program still ends with `SIGILL` at its first vector word: user mode is not touched while Tiger is not told;
+  - `RefusedNoVec` may count that: recorded, not judged.
+- **A7:**
+  - `sudo shutdown -h now` switches off within 60 s with the hook installed;
+  - the next start of the default (`rfsh1`) has 0 "AltiVec" lines and its 64,684 free pages.
+
+**B1 to B7, `avtold`** (`firmware`'s ELF with `pfAltivec` and `kHasAltivec` plus `avemu`'s mkext; after A has passed):
+- **B1:** as A1.
+  - Free pages equal to A1's: the firmware change does not change the kernel's size. Recorded, and a difference is a question, not a fail.
+  - No panic in `start.s`'s VR load.
+- **B2:** `hw.optional.altivec` 1, `hw.vectorunit` 1, and the commpage's capabilities word has `kHasAltivec` (0x1), printed by `altivec`'s program.
+- **B3:** AV-1's program in user mode, 175 forms and 33,119 result lines.
+  - Against the G5 reference: exactly the lines of `vsl`, `vsr` and `vlogefp` in sets 1 to 3 differ (`altivec`'s count), and no other line.
+  - 0 `SIGILL`, exit 0.
+- **B4:** `EmulatedUser` ≥ the 22's executions in B3 (`altivec`'s count); `RefusedNotMine` 0; `RefusedCaseB` recorded (it answers item 7).
+- **B5:** cost in user mode, the same loop as A5 in a user program: recorded, fail above 100 µs.
+- **B6:**
+  - `xbox-health.sh` 0 failures; ping 600 of 600, longest ≤ 40 ms;
+  - **0 new crash logs over at least 10 minutes**, in which the owner opens and closes a Finder window, TextEdit and Preview: the commpage's routines change for every process;
+  - no `panic.log`.
+- **B7:** the power-off within 60 s.
+
 ## 2026-12-07: `rfsen`, a default candidate: `rfsh1` with `main`'s XenonSMC 0.0.5d2 and the poll on (composed and checked; lead 06:56)
 
 The lead, 06:56: compose the proposed archive so that the owner can choose between `smcwr` (ready, not a default candidate) and this one (a default candidate) for today's start.
