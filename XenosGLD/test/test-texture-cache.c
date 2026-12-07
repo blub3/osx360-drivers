@@ -40,6 +40,10 @@ static void fakeRelease(void *context, XtcStorage *s) {
 
 static XenosTextureCache cache;
 
+/* "stagetime": a clock that moves one second per call, so every timed part adds exactly one per call. */
+static double fakeTime;
+static double fakeClock(void) { return fakeTime += 1.0; }
+
 static const XtcEntry *entryAt(uint32_t gpu) {
   unsigned i;
   for (i = 0; i < XTC_MAX_ENTRIES; i++)
@@ -72,7 +76,7 @@ static XtcKey key(uint32_t n) {
 int main(void) {
   static uint32_t tex[8][300 * 200];
   static const uint32_t w[8] = {300, 64, 1, 200, 17, 256, 90, 128}, h[8] = {200, 64, 1, 33, 16, 17, 150, 1};
-  XtcHooks hooks = {fakeAlloc, fakeRelease, NULL};
+  XtcHooks hooks = {fakeAlloc, fakeRelease, NULL, NULL};
   uint32_t gpu = 0, pitch = 0, i, round, before;
   XtcKey k;
   for (i = 0; i < 8; i++) {
@@ -183,6 +187,30 @@ int main(void) {
     }
     expect(misses == 0, "hash: every single-bit change seen", (long)misses, 0);
   }
+  /* stagetime: without a clock nothing is timed; with one, each hash, write, alloc and release is (texels unchanged) */
+  expect(cache.counts.hashSeconds == 0 && cache.counts.writeSeconds == 0 && cache.counts.allocSeconds == 0 &&
+         cache.counts.releaseSeconds == 0, "no clock: no time", 0, 0);
+  xtc_drop_all(&cache);
+  hooks.clock = fakeClock;
+  xtc_init(&cache, &hooks, 320u * 4 * 224 + 64u * 4 * 64 - 4096);   /* both do not fit: the second evicts the first */
+  k = key(40);
+  expect(xtc_use(&cache, &k, tex[0], 300, 200, &gpu, &pitch) == 1 && same(gpu, pitch, tex[0], 300, 200), "timed: new copy", 0, 0);
+  expect(cache.counts.hashSeconds == 13 && cache.counts.writeSeconds == 13 && cache.counts.allocSeconds == 1 &&
+         cache.counts.releaseSeconds == 0, "timed: 13 hashes, 13 writes, 1 alloc", (long)cache.counts.hashSeconds,
+         (long)cache.counts.writeSeconds);
+  xtc_next_update(&cache);
+  tex[0][5 * 300 + 7] ^= 1;
+  expect(xtc_use(&cache, &k, tex[0], 300, 200, &gpu, &pitch) == 1 && same(gpu, pitch, tex[0], 300, 200), "timed: one band changed", 0, 0);
+  expect(cache.counts.hashSeconds == 26 && cache.counts.writeSeconds == 14, "timed: 13 more hashes, 1 more write",
+         (long)cache.counts.hashSeconds, (long)cache.counts.writeSeconds);
+  xtc_next_update(&cache);
+  k = key(41);
+  expect(xtc_use(&cache, &k, tex[1], 64, 64, &gpu, &pitch) == 1 && same(gpu, pitch, tex[1], 64, 64), "timed: second texture", 0, 0);
+  expect(cache.counts.releaseSeconds == 1 && cache.counts.allocSeconds == 2 && cache.counts.evictions >= 1,
+         "timed: one eviction released and timed", (long)cache.counts.releaseSeconds, (long)cache.counts.allocSeconds);
+  xtc_drop_all(&cache);
+  expect(live == 0, "timed: nothing left", live, 0);
+
   printf("test-texture-cache: %s (%u checks, %u failures)\n", failures ? "FAIL" : "PASS", checks, failures);
   return failures != 0;
 }

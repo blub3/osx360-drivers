@@ -30,8 +30,12 @@ void xtc_hash_band(const uint32_t *texels, uint32_t width, uint32_t rows, uint32
   out[1] = b ^ (a >> 7);
 }
 
+static double clk(const XenosTextureCache *c) { return c->hooks.clock ? c->hooks.clock() : 0; }
+
 static void release(XenosTextureCache *c, XtcEntry *e) {
+  const double t0 = clk(c);
   c->hooks.release(c->hooks.context, &e->storage);
+  c->counts.releaseSeconds += clk(c) - t0;
   c->held -= e->storage.bytes;
   free(e->hash);
   memset(e, 0, sizeof *e);
@@ -78,10 +82,23 @@ static void writeBand(XtcEntry *e, const uint32_t *texels, uint32_t band) {
   for (y = top; y < bottom; y++) xtc_copy_row(e->storage.cpu + y * e->pitch, texels + y * e->width, e->width);
 }
 
+static void hashBand(XenosTextureCache *c, const uint32_t *texels, uint32_t width, uint32_t rows, uint32_t out[2]) {
+  const double t0 = clk(c);
+  xtc_hash_band(texels, width, rows, out);
+  c->counts.hashSeconds += clk(c) - t0;
+}
+static void writeBandTimed(XenosTextureCache *c, XtcEntry *e, const uint32_t *texels, uint32_t band) {
+  const double t0 = clk(c);
+  writeBand(e, texels, band);
+  c->counts.writeSeconds += clk(c) - t0;
+}
+
 int xtc_use(XenosTextureCache *c, const XtcKey *key, const uint32_t *texels, uint32_t width, uint32_t height, uint32_t *gpu,
             uint32_t *pitch) {
   XtcEntry *e = NULL, *slot = NULL;
   uint32_t i, bands, band, bytes;
+  double t0;
+  int got;
   if (!texels || width == 0 || height == 0 || width > 4096 || height > 4096) { c->counts.refused++; return 0; }
   for (i = 0; i < XTC_MAX_ENTRIES; i++) {
     XtcEntry *x = &c->entry[i];
@@ -106,7 +123,10 @@ int xtc_use(XenosTextureCache *c, const XtcKey *key, const uint32_t *texels, uin
     e = slot;
     e->hash = malloc(bands * 2 * sizeof *e->hash);
     if (!e->hash) { c->counts.refused++; return 0; }
-    if (!c->hooks.alloc(c->hooks.context, bytes, &e->storage) || e->storage.bytes < bytes) {
+    t0 = clk(c);
+    got = c->hooks.alloc(c->hooks.context, bytes, &e->storage);
+    c->counts.allocSeconds += clk(c) - t0;
+    if (!got || e->storage.bytes < bytes) {
       if (e->storage.bytes) c->hooks.release(c->hooks.context, &e->storage);
       free(e->hash);
       memset(e, 0, sizeof *e);
@@ -124,8 +144,8 @@ int xtc_use(XenosTextureCache *c, const XtcKey *key, const uint32_t *texels, uin
     /* a new copy: every band is written, whatever its hash */
     for (band = 0; band < bands; band++) {
       const uint32_t rows = band * XTC_BAND_ROWS + XTC_BAND_ROWS < height ? XTC_BAND_ROWS : height - band * XTC_BAND_ROWS;
-      xtc_hash_band(texels + band * XTC_BAND_ROWS * width, width, rows, &e->hash[band * 2]);
-      writeBand(e, texels, band);
+      hashBand(c, texels + band * XTC_BAND_ROWS * width, width, rows, &e->hash[band * 2]);
+      writeBandTimed(c, e, texels, band);
       c->counts.bandsWritten++;
       c->counts.bytesWritten += (double)rows * width * 4;
     }
@@ -140,7 +160,7 @@ int xtc_use(XenosTextureCache *c, const XtcKey *key, const uint32_t *texels, uin
     for (band = 0; band < bands; band++) {
       const uint32_t rows = band * XTC_BAND_ROWS + XTC_BAND_ROWS < height ? XTC_BAND_ROWS : height - band * XTC_BAND_ROWS;
       uint32_t h[2];
-      xtc_hash_band(texels + band * XTC_BAND_ROWS * width, width, rows, h);
+      hashBand(c, texels + band * XTC_BAND_ROWS * width, width, rows, h);
       if (h[0] != e->hash[band * 2] || h[1] != e->hash[band * 2 + 1]) { c->counts.refused++; return 0; }
     }
     c->counts.bandsKept += bands;
@@ -151,7 +171,7 @@ int xtc_use(XenosTextureCache *c, const XtcKey *key, const uint32_t *texels, uin
   for (band = 0; band < bands; band++) {
     const uint32_t rows = band * XTC_BAND_ROWS + XTC_BAND_ROWS < height ? XTC_BAND_ROWS : height - band * XTC_BAND_ROWS;
     uint32_t h[2];
-    xtc_hash_band(texels + band * XTC_BAND_ROWS * width, width, rows, h);
+    hashBand(c, texels + band * XTC_BAND_ROWS * width, width, rows, h);
     if (h[0] == e->hash[band * 2] && h[1] == e->hash[band * 2 + 1]) {
       c->counts.bandsKept++;
       c->counts.bytesKept += (double)rows * width * 4;
@@ -159,7 +179,7 @@ int xtc_use(XenosTextureCache *c, const XtcKey *key, const uint32_t *texels, uin
     }
     e->hash[band * 2] = h[0];
     e->hash[band * 2 + 1] = h[1];
-    writeBand(e, texels, band);
+    writeBandTimed(c, e, texels, band);
     c->counts.bandsWritten++;
     c->counts.bytesWritten += (double)rows * width * 4;
   }

@@ -55,6 +55,10 @@ typedef struct {
   uint32_t stagedUS;          /* b12: staging every copy source of the update, before the wait (also when not paced) */
   uint32_t batches;           /* b12: all submissions of the update */
   uint32_t privateUS;         /* b14: with the private surface, from staged to drawn there (before the wait) */
+  int timed;                  /* "stagetime": the parts of stagedUS below are measured (the rest: keys, clips, bookkeeping) */
+  uint32_t hashUS, writeUS;   /* the texture cache's band hashes and band writes into GPU memory */
+  uint32_t allocUS, releaseUS;  /* the cache's GPU memory allocations and releases (XenosGPU calls) */
+  uint32_t arenaUS;           /* sources copied into the arena (not cached) */
 } XenosPaceReport;
 extern XenosPaceReport xenos_gpu_exec_pace;   /* of the last xenos_gpu_exec_screen_compose_clipped */
 /* B-06, first form (2026-12-04, work-ahead): 1 keeps GPU copies of the direct path's copy sources between updates, at most
@@ -73,6 +77,8 @@ typedef struct {
   uint32_t lastName, lastPicture, lastRevision, lastWas, lastBands;   /* the latest changedSame use */
 } XenosTexLogCounts;
 void xenos_gpu_exec_texlog(int on);
+/* "stagetime" (measurement only): 1 times staging's parts per update into xenos_gpu_exec_pace (hashUS ... arenaUS). */
+void xenos_gpu_exec_stagetime(int on);
 const XenosTexLogCounts *xenos_gpu_exec_texlog_counts(void);   /* NULL while off */
 /* Checks only (B-03's validation): the whole attached screen surface (1920 x 1080) as ARGB into out, through a GPU copy into
    this client's memory and uncached reads (slow: for checks, never per update). The scanout's byte order is learnt first from

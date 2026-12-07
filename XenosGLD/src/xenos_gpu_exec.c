@@ -69,11 +69,17 @@ static void cacheRelease(void *context, XtcStorage *storage) {
   free(b);
 }
 
+static int stageTimeOn;   /* "stagetime": staging's parts per update into xenos_gpu_exec_pace (xenos_gpu_exec.h) */
 void xenos_gpu_exec_screen_cache(int on, uint32_t budgetBytes) {
-  static const XtcHooks hooks = {cacheAlloc, cacheRelease, NULL};
+  static const XtcHooks hooks = {cacheAlloc, cacheRelease, NULL, NULL};
   if (texCacheOn) xtc_drop_all(&texCache);
   texCacheOn = on != 0;
   if (texCacheOn) xtc_init(&texCache, &hooks, budgetBytes);
+  if (texCacheOn) texCache.hooks.clock = stageTimeOn ? now : NULL;
+}
+void xenos_gpu_exec_stagetime(int on) {
+  stageTimeOn = on != 0;
+  if (texCacheOn) texCache.hooks.clock = stageTimeOn ? now : NULL;
 }
 const XtcCounts *xenos_gpu_exec_cache_counts(void) { return texCacheOn ? &texCache.counts : NULL; }
 
@@ -328,7 +334,8 @@ static int drawLayersClipped(const XenosDisplayLayer *layers, uint32_t count, co
                              const Xenos2DSurface *shown) {
   Xenos2DOp op;
   uint32_t i, c, y, span = 0;
-  double t0, stageStart = now();
+  double t0, stageStart = now(), arenaSeconds = 0;
+  const XtcCounts partsBefore = texCache.counts;
   if (count > XC_MAX_LAYERS) return refuse();
   for (i = 0; i < count; i++) {                     /* pass 1: stage */
     const XenosComposeLayer *l = &layers[i].layer;
@@ -366,11 +373,21 @@ static int drawLayersClipped(const XenosDisplayLayer *layers, uint32_t count, co
       if (used + bytes > kArena || !xenos_2d_linear_init(src, arena.gpu + used, w, h, pitch, XENOS_2D_ARGB)) return refuse();
       t0 = now();
       for (y = 0; y < h; y++) xtc_copy_row(to + y * pitch, layers[i].texels + y * w, w);
+      arenaSeconds += now() - t0;
       xenos_gpu_exec_seconds[0] += now() - t0;
       used += bytes;
     }
   }
   xenos_gpu_exec_pace.stagedUS = (uint32_t)((now() - stageStart) * 1e6);
+  if (stageTimeOn) {
+    const XtcCounts *a = &texCache.counts;
+    xenos_gpu_exec_pace.hashUS = (uint32_t)((a->hashSeconds - partsBefore.hashSeconds) * 1e6);
+    xenos_gpu_exec_pace.writeUS = (uint32_t)((a->writeSeconds - partsBefore.writeSeconds) * 1e6);
+    xenos_gpu_exec_pace.allocUS = (uint32_t)((a->allocSeconds - partsBefore.allocSeconds) * 1e6);
+    xenos_gpu_exec_pace.releaseUS = (uint32_t)((a->releaseSeconds - partsBefore.releaseSeconds) * 1e6);
+    xenos_gpu_exec_pace.arenaUS = (uint32_t)(arenaSeconds * 1e6);
+    xenos_gpu_exec_pace.timed = 1;
+  }
   xenos_gpu_exec_pace.batches = batches;
   if (shown) {                                      /* b14: the screen's rectangles into the private surface, no wait yet */
     int r;

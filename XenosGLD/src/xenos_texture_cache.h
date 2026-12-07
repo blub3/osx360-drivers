@@ -19,6 +19,7 @@ typedef struct {
   int (*alloc)(void *context, uint32_t bytes, XtcStorage *out);     /* 1: done */
   void (*release)(void *context, XtcStorage *storage);
   void *context;
+  double (*clock)(void);   /* optional ("stagetime"): seconds, to time the hash, writes, alloc and release; NULL: no timing */
 } XtcHooks;
 typedef struct { uint32_t word[XTC_KEY_WORDS]; } XtcKey;
 
@@ -34,6 +35,7 @@ typedef struct {
 typedef struct {
   uint32_t hits, misses, refused, evictions, bandsWritten, bandsKept;
   double bytesWritten, bytesKept;
+  double hashSeconds, writeSeconds, allocSeconds, releaseSeconds;   /* only with hooks.clock */
 } XtcCounts;
 
 typedef struct {

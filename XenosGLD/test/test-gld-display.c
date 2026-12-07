@@ -31,6 +31,7 @@ void xenos_gpu_exec_screen_cache(int on, uint32_t budget) { (void)on; (void)budg
 const XtcCounts *xenos_gpu_exec_cache_counts(void) { return NULL; }
 void xenos_gpu_exec_texlog(int on) { (void)on; }
 const XenosTexLogCounts *xenos_gpu_exec_texlog_counts(void) { return NULL; }
+void xenos_gpu_exec_stagetime(int on) { (void)on; }
 int xenos_gpu_exec_screen_read_back(uint32_t *out) { (void)out; return 1; }
 double xenos_gpu_exec_seconds[3];
 

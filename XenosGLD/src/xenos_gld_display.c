@@ -302,6 +302,9 @@ static void pacedReport(void) {
   SAY("display: paced update: rows %u to %u, drawn %u us after the wait, staged %u us before it, %u batches%s\n",
       (unsigned)p->top, (unsigned)p->bottom, (unsigned)p->drawnUS, (unsigned)p->stagedUS, (unsigned)p->batches,
       p->notShown ? " (surface not shown yet)" : "");
+  if (p->timed)
+    SAY("display: staged parts: hash %u, write %u, alloc %u, free %u, arena %u us of %u\n", (unsigned)p->hashUS,
+        (unsigned)p->writeUS, (unsigned)p->allocUS, (unsigned)p->releaseUS, (unsigned)p->arenaUS, (unsigned)p->stagedUS);
   if (paced.n <= 5)
     SAY("display: paced: rows %u to %u, wait 0x%x after %u us at line %u, drawn %u us later (budget %u), %u more batches\n",
         (unsigned)p->top, (unsigned)p->bottom, (unsigned)p->result, (unsigned)p->waitUS, (unsigned)p->line, (unsigned)p->drawnUS,
@@ -653,6 +656,10 @@ static int prepare(void) {
   if (takenLimits.shrink) {
     xenos_compose_shrink_nearest = 1;
     SAY("display: shrink (B-04): nearest stretched copies that shrink are taken\n");
+  }
+  if (takenLimits.stagetime && takenLimits.cache) {
+    xenos_gpu_exec_stagetime(1);
+    SAY("display: stagetime: staging's parts per paced update (hash, write, alloc, free, arena), measurement only\n");
   }
   if (takenLimits.doubles) {
     xtc_copy_doubles = 1;

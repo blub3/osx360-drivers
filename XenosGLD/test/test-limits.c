@@ -128,6 +128,9 @@ int main(int argc, char **argv) {
          !xenos_limits_parse("direct 1 2 3 texlogx", &l), "a wrong texlog line is taken", "");
   expect(xenos_limits_parse("direct 1 2 3 cache pictures alphazero texlog doubles", &l) && l.doubles == 1 && l.texlog == 1, "doubles last", "");
   expect(!xenos_limits_parse("show 1 2 3 doubles", &l) && !xenos_limits_parse("direct 1 2 3 doubles texlog", &l), "a wrong doubles line is taken", "");
+  expect(xenos_limits_parse("direct 1 2 3 cache texlog doubles stagetime", &l) && l.stagetime == 1 && l.doubles == 1, "stagetime last", "");
+  expect(xenos_limits_parse("direct 1 2 3 cache", &l) && l.stagetime == 0, "stagetime off by default", "");
+  expect(!xenos_limits_parse("show 1 2 3 stagetime", &l) && !xenos_limits_parse("direct 1 2 3 stagetime doubles", &l), "a wrong stagetime line is taken", "");
   put("direct 9 8 2 cache pictures alphazero\n");
   expect(xenos_limits_take(path, &l) == XL_OK && l.alphazero == 1 && l.pictures == 1, "alphazero start", "");
   {
