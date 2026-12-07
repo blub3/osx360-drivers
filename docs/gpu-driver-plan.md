@@ -132,6 +132,14 @@ The tasks of `docs/GPU-DRIVER-ROADMAP.md`. Update a row exactly as the rows abov
 
 Newest first.
 
+- 2026-12-07 10:24, Claude. **b21-ws2 (GLD b16, driven, 10:13:01 to 10:23:11): ws-g3 "VERDICT PASS of what this script checks"; by the written criteria FAIL on one part of criterion 1.** Files `gpu-work/b21-ws2`, `gpu-work/b21-ws2.out`. `/System/Library/Extensions` 09:59:32 before, 10:22:32 after. `desk-drive` exit 0 (340.4 s, 41 AppleScripts with 2 failed). The display log is complete (9,565 lines).
+  1. **FAIL as written, on the quarter.** `g3-log.py` "as direct must leave it": 1,726 taken, all GPU-drawn, 112 refused, 0 given up, 0 attach failures, latch not fired, stale refused 0. But 303 of the 1,724 updates up to the last counts line had no CPU picture (17.6 %), against the written "at least a quarter" (b21-ws: 84 % of its logged part).
+  2. **PASS.** "display: private (b14)"; 1,680 on the shown surface, 0 over one refresh, median 2,393 us, max 8,508 us after the wait.
+  3. **PASS.** 9 direct checks, 0 pixels over 2 (worst 2).
+  4. **PASS.** GPU running (158,635 frames), heap 0, catalog 31 of 31, Ethernet and audio ran, 0 hang lines, no panic.log, no new crash report; desktop back after 8.3 s.
+  - **Scene step 1, recorded:** all five steps matched the GL-off references (step 1: "8820 pixels, inside 0 wrong, outside 0 beyond 2"). b10-6's and b11-6's missing frame did not occur.
+  - **First reading of the quarter:** most of the 42 surface give-ups follow "GPU path … CPU caught up" (the CPU picture drawn, since the framebuffer was not stale yet). Stale was asked 2 times (b21-ws: 6); the kernel said "later" 45 times (28); pointer holds 2,846 (332). Next on the host: the kernel's reasons for "later" and the give-ups' timing against desk-drive. No third run today (the lead's term).
+
 - 2026-12-07 10:12, Claude. **GLD b16: the "display: drawing" lines written only for refused and CPU-drawn drawings (the lead's yes of 10:02, an addition to decision 10). Logging only; the drawing and the pacing are untouched. Criteria for the second driven run b21-ws2 written before it.**
   - **The change** (`xenos_gld_display.c`, `collect`): the line is written only when the drawing became a picture layer (drawn by the CPU path) or the compositor's reason is not `XC_OK`. In b21-ws, 53,447 of the 53,574 drawing lines had the reason "ok"; the other 127 were picture layers for alpha test (120) or colour (7). The per-update lines (update, paced, attach, refused, cpu, given up) are unchanged.
   - **Host check, before the build** (`tools/gpu/g3-cut-drawing.py` writes an old log as b16 would have, and moves the scene's byte positions in `scene-steps.log` to match):
