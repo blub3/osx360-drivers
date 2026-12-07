@@ -1801,24 +1801,50 @@ at all, and B stops there.
   own code would is not proposed. I have not read a kernel interface for
   it.
 
+## 2026-12-07: step B on `avtold`, stopped at B1 before my runs (19:01)
+
+- **The go:** the owner's words of 18:52 (desk log), taken by the lead as
+  the go for step B (18:54). The hand signals with `platform` are in
+  `coordination/notes/platform.md`, 18:54.
+- **`platform` stopped B at its first read (B1), 19:01:02.** I neither
+  claimed nor ran anything; AV-1 `B3` and `b2b` stage, run, cold and yield
+  did not happen. The figures below are the lead's (`coordination/notes/altivec.md`,
+  19:09), not my measurement:
+  - Finder (13 reports), UserNotificationCenter and the Dock crashed with
+    EXC_BAD_INSTRUCTION in CoreGraphics' vector routines, each with the
+    vector unit off in `srr1`.
+  - `RefusedNoVec` 244 at 19:07, `EmulatedUser` about 34 million,
+    `Mismatch` 0.
+- **What it means for this log:** CB2 (ii), predicted at 17:33, showed in
+  the system's own programs before `b2b -cold` could run. A thread that
+  has lost the live context gets SIGILL on its next word of the 22.
+  `Mismatch` 0 over about 34 million user emulations fits G00 to G12.
+- The stick was set back to the 21-entry menu, default `rfsen` (19:02,
+  desk log). `b2b` was never copied to the Xbox.
+
 ## Next step
 
+- **Step B stopped at B1 on 2026-12-07 at 19:01, before my runs** (section
+  above). The next B needs `platform`'s hook change for the cold case: a
+  user `NO_VEC` trap on one of the 22 must end like a vector-unavailable
+  exception (its plan of 17:38 in `coordination/notes/lead.md`).
+  - At that sitting, `b2b -cold` (CB1, CB2 (i): `EmulatedUser` +22,
+    `RefusedNoVec` +0) is the criterion for the change. After it come
+    `yield` (YB1) and the default run (BB1 to BB3).
+  - `b2b` build `ffcb0c80` and `tools/b2b-xbox.sh` are ready; the hand
+    signals in `platform.md` (18:54) stand.
+  - The criteria for cold and yield need a second look once the change
+    exists. Today's criteria predict outcome (ii) for the hook as it is.
 - **B2B is built and run on the G5 (17:30 to 17:35, build `ffcb0c80`).**
-  Its criteria for `avtold` (BB1 to BB3, CB1, CB2, YB1, YB2) are written. It runs on `avtold` only on
-  the lead's word and the owner's go. The cold case is predicted to end in
-  SIGILL (CB2 ii). That would be a stop for B, and the decision on it is
-  `platform`'s.
+  Its criteria for `avtold` (BB1 to BB3, CB1, CB2, YB1, YB2) are written.
 - **The A sitting is done for me (15:15).**
   - A0d: D2 failed as written; the run itself showed what D2 was meant to
     check.
   - Census on `avemu`: G00 to G12 pass. G13 stopped on `EmulatedKernel`:
     after an emulated kernel trap, MSR[VEC] is off.
   - A6: pass.
-  - There is no step B today.
-  - Next, after the sitting and only on the lead's word: read the lead's
-    note of 15:04 in `coordination/notes/altivec.md` (Tiger's `chkfac` on
-    the exception exit). Then write criteria for the user test it calls
-    for, two and eight of the 22 back to back, before building anything.
+  - The user test that the lead's 15:04 note on `chkfac` asked for is B2B
+    (above).
 - **The census has run** (2026-12-07 09:17 to 09:24, "The census on the
   Xbox"): 150 work, 22 trap (G08, multiply and sum), 3 differ (`vsl`,
   `vsr`, `vlogefp` on sets 1 to 3). The bundles on the Xbox stay in
