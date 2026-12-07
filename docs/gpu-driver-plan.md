@@ -132,6 +132,14 @@ The tasks of `docs/GPU-DRIVER-ROADMAP.md`. Update a row exactly as the rows abov
 
 Newest first.
 
+- 2026-12-07 10:57, Claude. **b21-ws3 (the owner watched; 10:47:38 to 10:57:05): FAIL on criterion 1's "stale refused at most 1" (2); criteria 2 to 4 PASS; 5 is the owner's.** Files `gpu-work/b21-ws3`, `gpu-work/b21-ws3.out`. `/System/Library/Extensions` 10:22:32 before, 10:56:32 after. `desk-drive` exit 0 (307.6 s, 2 of 41 AppleScripts failed). Display log complete.
+  1. **FAIL.** "drawn pointer refused: the saved pixels do not fit (0 of 5 differ)" twice in the kernel log. Otherwise: 1,730 taken, all GPU-drawn, 109 refused (slow regions), 0 given up, latch not fired. The quarter (recorded, not judged): 1,129 without a CPU picture, 65 % (b21-ws2 17.6 %).
+  2. **PASS.** 1,685 on the shown surface, 0 over one refresh, median 2,399 us, max 6,519 us.
+  3. **PASS.** 5 direct checks, 0 pixels over 2; the tiny scene all accepted.
+  4. **PASS.** HEALTH PASS (run at 10:57), 0 hang lines, no panic.log, no new crash report, desktop back after 8.5 s.
+  5. Asked of the owner through the lead.
+  - **To read (host):** a refusal that reports "0 of 5 differ" (`XenosGPU_Pointer.cpp`, the saved pixels' adoption check).
+
 - 2026-12-07 10:46, Claude. **b21-ws3: the WindowServer run with the owner's eyes (the owner, 10:46 in the lead's thread: "Yes, run it"). Criteria written before the run.** b21 as loaded (eject boot 09:41:15, not the base state: b21's try, b21-ws and b21-ws2 ran on it), GLD b16 (`b8d12c69…`), b21-ws2's command, driven by `desk-drive` (the same script, so the logs compare; the owner watches and does not touch mouse or keyboard), folder `../gpu-work/b21-ws3`. `/System/Library/Extensions` before: 12-07 10:22:32.
   1. `g3-log.py --g3d-direct-lazy` "as direct must leave it", stale refused at most 1. The quarter (updates without a CPU picture) is **recorded, not judged** in this run: its cause in b21-ws2 (17.6 %) is still open (the lead's suggestion, my decision).
   2. "display: private (b14)" present; every update on the shown surface drawn within 16,700 us after its wait.
