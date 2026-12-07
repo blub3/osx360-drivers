@@ -81,7 +81,7 @@ load() {
   # The kind of boot (osx360/CLAUDE.md, section 12): BootXCacheHits 0xc2 = driver cache, 0x6081 = drivers one by one.
   $S -n xbox 'echo "boot: $(sysctl -n kern.boottime | sed "s/^.*} //"), $(ioreg -p IODeviceTree -w0 -n chosen | grep -o "BootXCacheHits\" = <[0-9a-f]*>" | tr -d "\\\"")"' | tee "$work/boot.out"
   $S -n xbox "n=\$(sudo wc -l < /var/log/system.log); echo \$n > /tmp/b01-log-start; sudo kextload $K 2>&1 | tail -2; sleep 5;
-    sudo tail -n +\$((n + 1)) /var/log/system.log | grep 'XenosGPU' | grep -v 'XenosGPU: regs ' | tail -12; ./xenos-test status | head -1; ./xenos-gpu mem | head -3;
+    sudo tail -n +\$((n + 1)) /var/log/system.log | grep 'XenosGPU' | grep -v 'XenosGPU: regs \|again at frame 50' | tail -12; ./xenos-test status | head -1; ./xenos-gpu mem | head -3;
     echo \"RDERR check: \$(cd ~/b01 && sudo ./xenos-gpu read 0ed4) \$(cd ~/b01 && sudo ./xenos-gpu read 0ecc)\"" > "$work/load.out" 2>&1
   cat "$work/load.out"
   [ "$(grep -c 'PASS' "$work/load.out")" -ge 4 ] && grep -q 'GPU running' "$work/load.out" && grep -q ', 0 allocations' "$work/load.out" ||
