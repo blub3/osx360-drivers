@@ -335,6 +335,75 @@ This is the "smallest next trial" of 18:55 (entry "why six processors hung", poi
 
 **At the start the owner does nothing.** After a pass, the six processors stay up: back to the base state takes a shutdown and an eject start, which need the owner.
 
+**The run (the owner's "Yes, start it", 20:20, through the lead; my claim 20:24, quiet).**
+- 20:24:21 S0: boot 20:16:53, 1 of 6 processors, 15 crash logs (2,186,626 bytes), no `panic.log`.
+- The recorder's first line came at 20:24:23. Processors 1 to 5 started from 20:26:27 to 20:26:40, each raising `hw.availcpu` by one; six were up at 20:26:42.
+- **The Xbox hung at about 21:02:02 (its clock).** That is 35.3 minutes after the first `av=6` line (20:26:39).
+- The owner, 21:26: "Screensaver started and Xbox hung again I guess." The owner restarted it, and SSH answered again at 21:29:39. The owner's photo and the Caps Lock and mouse answers did not come before the restart.
+- I copied the records off the SSD at 21:30 (MD5 the same on both sides) and released at 21:31:01 in the base state.
+
+**My watcher's fault.** It took SSH's own error lines for heartbeats, logged 73 "recovered" stalls and did not stop. The lead heard of the hang at 21:27, 25 minutes late.
+- Fixed in `c1bdc5b`: only lines starting `HB` count.
+- On tonight's file the fix finds 1,109 real heartbeats in 1,525 lines.
+
+**What the record shows** (the PC's clock is 7 s ahead of the Xbox's; times below are the Xbox's):
+- **The last line on the SSD is 21:01:55:** `av=6` and all six processors' decrementer counts advancing.
+  - Over the last 10 s, external interrupts and decrementers per second: processor 0 85/172; processors 1 to 5 0 to 2 external and 167 to 189 decrementer.
+  - Every device interrupt goes to processor 0.
+- **After that, still alive:** the PC's heartbeat shell (`date`, `sysctl`) answered at 21:01:57, 21:01:59 and 21:02:01, with `av=6`. The last ping reply came at about 21:02:02.6.
+  - So the recorder's line for 21:01:56 never reached the disk, although user processes and the network ran for about 6 s more.
+- **The record from 20:26:39 to 21:01:55:** 2,117 lines for 2,117 s, no gap. `av=6` in every line. No processor's decrementer ever stood still for a second.
+- **The screen saver** (`ScreenSaverEngine`) ran from **20:37:24** to the end, without a break (1,472 lines), although `idleTime` read 0.
+  - 20:37:24 is about 20 minutes after the desktop came up, which is Tiger's default idle time. So the setting I read is not the one that counts.
+  - It ran for 24.6 minutes before the hang.
+- **The loops:** 38 cycles; the last one finished at 21:01:32, and the next would have begun at 21:02:24. The hang came between two cycles.
+  - The six-loop time was 3.6 to 3.9 s before the screen saver and 4.4 to 4.6 s with it. One loop alone took 2.5 to 3.1 s.
+- **The screen copy:** 75 lines from 20:26:40 to 21:01:42, never more than 29 s apart, at 588 to 595 ms per screen. The next was due at about 21:02:10. `system.log` has no other line before the hang.
+
+**What the record does not show:**
+- Which processor stopped first: all six ran at 21:01:55, and nothing later is on the disk.
+- Why the recorder's next line is missing. Either the recorder was blocked (in the disk write and `fsync`, in starting `ps` or `sysctl`, or in a `/dev/kmem` read) while the shell loop went on, or its last lines were written but not made durable on the USB SSD (HFS+ journal, the drive's cache). The record cannot tell these apart.
+- Whether there was a panic, and what the screen showed. The owner's photo did not come. XenonPE's "No panic record from before this boot" says nothing after a power-off.
+
+**Verdict: FAIL.**
+- **T1 FAIL:** a hang after 35.3 minutes.
+- Up to the hang:
+  - T2 PASS: 100 % of the seconds.
+  - T3 PASS: every processor alive every second.
+  - T4: 35 cycles finished with six, short of the 58 only because of the hang; every one ran normally.
+  - T5: no `panic.log` after the restart. Crash logs on the new boot are not read yet.
+  - T6 PASS: copy gaps of 29 s or less.
+
+**Tonight and 18:14 compared:**
+
+| | 17:37 trial | This trial |
+| --- | --- | --- |
+| Profile, firmware, drivers | `rfsen` | the same |
+| Six processors before the hang | 28.5 min | 35.3 min |
+| The loops every minute | yes (every 5 min until 17:48) | yes |
+| Ethernet transfers | 25 × 32 MiB | **none** |
+| A user, Activity Monitor | open since 17:39 | **none** |
+| The 1 s recorder (kmem, `ps`, `fsync`) | no | **yes** |
+| The screen saver at the hang | up (start not recorded) | up since 20:37:24 (24.6 min) |
+| At the hang | during the six loops | between loops |
+| What died | ARP and the picture | heartbeat and ping within about 1 s of each other; ARP gone |
+
+- **Out as the cause:** Ethernet traffic (finding 6, my rank 3). Tonight had no transfers and hung all the same. Out too: a user's activity, and the loop phase.
+- **In both:** six processors on `rfsen`, the banded screen copy, the sensor poll, and **the screen saver running for many minutes**.
+- The only run with six that passed for long (`smp6c`, 2 hours, 2026-11-25) had the display quiet.
+
+**The next step (my proposal):**
+1. **A sharper record before the next run:** the recorder's lines go to the PC as they are written (`tail -f` over the heartbeat's SSH session), so the last second does not depend on the disk. If the PC gets recorder lines up to the last heartbeat, the disk was the artefact. If they stop 6 s early again, the recorder was blocked.
+2. **The cause, cheapest first:** the same trial with **the screen saver kept off for the 60 minutes.** That means finding where Tiger keeps the setting (the per-host file `~/Library/Preferences/ByHost/com.apple.screensaver.*.plist` that the screen saver reads), or the recorder stopping `ScreenSaverEngine` whenever it appears.
+   - A pass makes the screen saver (a full-screen software OpenGL renderer on six processors) the suspect.
+   - The trial after that: the screen saver started by hand at minute 1. A hang about 25 to 35 minutes later would pin it.
+   - If the quiet run hangs too: `rfsh1` (no sensor poll), point (d).
+3. **Host lane meanwhile:** read what the screen saver does that idle does not:
+   - which threads and on which processors;
+   - whether it calls into `IOFramebuffer` (`flushRect`, the cursor) and so into XenonPE's copy or `refreshFramebuffer()` with interrupts off (the audit's open GPU section). This is `gpu`'s code; I would ask.
+
+## 2026-12-07: the `avcold` sitting: C1 to C3 PASS (19:48 to 20:11; the owner's "Yes, shut down." of about 19:45, through the lead)
+
 ## 2026-12-07: the `avcold` sitting: C1 to C3 PASS (19:48 to 20:11; the owner's "Yes, shut down." of about 19:45, through the lead)
 
 **The boot.** The lead started it at 19:48:07 by eject.

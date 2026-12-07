@@ -26,7 +26,10 @@ ip=$(ssh -G -o IgnoreUnknown=UseKeychain xbox | awk '$1=="hostname"{print $2}')
 HB=$out/hb.log; PG=$out/ping.log; : > "$HB"
 hb() { ssh $S xbox 'while :; do echo "HB $(date +%T) av=$(sysctl -n hw.availcpu)"; sleep 2; done' 2>&1 \
        | while IFS= read -r l; do echo "$(date +%s) $(date +%T) $l"; done >> "$HB"; }
-stopall() { pkill -P $hp 2>/dev/null; kill $hp $pp 2>/dev/null; sleep 1; }
+stopall() { pkill -P $hp 2>/dev/null; pkill -P ${lp:-0} 2>/dev/null; kill $hp $pp ${lp:-} 2>/dev/null; sleep 1; }
+# the recorder's lines as they are written, over the network, so the last second does not depend
+# on the disk (the 21:02 hang of 2026-12-07: the SSD's last line was 6 s before the last heartbeat)
+live() { ssh $S xbox "tail -n 0 -f $R/rec.txt" 2>&1 | while IFS= read -r l; do echo "$(date +%s) $l"; done >> "$out/rec-live.txt"; }
 summary() {
   say "SUMMARY heartbeats $(grep -c ' HB ' "$HB"), longest heartbeat gap $(awk -v n=$(date +%s) '/ HB [0-9]/{if(p&&$1-p>g)g=$1-p;p=$1}END{if(p&&n-p>g)g=n-p;print g+0}' "$HB") s (up to now);" \
       "ping: $(grep -c 'bytes from' "$PG") replies, longest reply gap $(awk -F'[][]' '/bytes from/{t=$2+0;if(p&&t-p>g)g=t-p;p=t}END{printf "%.1f",g}' "$PG") s;" \
@@ -63,6 +66,7 @@ hb & hp=$!
 T=30 x "mkdir -p $R && cd $R && rm -f rec.txt load.txt && logger -t platform-smp6r 'recorder and loops start' && (sudo nohup perl smp6r-rec.pl rec.txt $(( (base + min * 60) / 60 + 8 )) > rec.err 2>&1 &) && (nohup sh smp6r-load.sh load.txt $(( (base + min * 60) / 60 + 5 )) > load.err 2>&1 &) && sleep 3 && tail -1 rec.txt && tail -1 load.txt" 2>&1 \
   | while IFS= read -r l; do say "[start] $l"; done
 grep -q '\[start\] [0-9][0-9]:.* av=1 ' "$L" || { say "FAIL: the recorder wrote no line; nothing more started"; summary; stopall; exit 2; }
+live & lp=$!
 watch "$base" || { summary; stopall; exit 3; }
 for n in 1 2 3 4 5; do
   say "BEFORE start $n"
