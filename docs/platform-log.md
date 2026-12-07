@@ -33,7 +33,7 @@ Next for CP-6:
 
 **Since 21:49 (lead):** `psink` is replaced by **`psinkr`**, CP-6 on the default `rfsh1` (`platform/cp6-rfsh1`, XenonPlatform 0.0.5d7 `dc24fd67…`, `XPSR.MKE` `57b4152c…`). `smcwat` is replaced by **`smcwr`** (`XSWR.MKE` `02eac81d…`). Both are composed and checked on the PC and the G5, and Tiger's checks passed at 22:08. Next: a sitting when the lead puts them in the queue. The sensor poll merges cleanly into `main`, with the poll off by default. The lead merged it at 22:01 (`57f49da`). Entry "My test archives composed again on `XRF1.MKE`" below.
 
-**Since 06:47 on 12-07 (lead):** temperatures today by one start of `smcwr`; criteria T1 to T6 written at 06:50 (entry "Temperatures today" below). A reload of XenonSMC on a running boot: no. For the default I propose `main`'s 0.0.5d2 with the key on, after one start of its own. Next: the reads of `smcwr` when the lead stages it and the owner starts it; `smcwat` 4 on the same boot on the lead's word. **06:56 (lead):** the default candidate `rfsen` (`XRSN.MKE` `92025222…`, `RFSEN.ELF` `19ec648b…`, XRF1.MKE with only `main`'s XenonSMC 0.0.5d2 and the poll on) is composed, and Tiger's checks passed at 06:56. Its criteria 1 to 7 were written at 06:57. The lead puts `smcwr` or `rfsen` to the owner; I read whichever starts.
+**Since 06:47 on 12-07 (lead):** temperatures today by one start of `smcwr`; criteria T1 to T6 written at 06:50 (entry "Temperatures today" below). A reload of XenonSMC on a running boot: no. For the default I propose `main`'s 0.0.5d2 with the key on, after one start of its own. Next: the reads of `smcwr` when the lead stages it and the owner starts it; `smcwat` 4 on the same boot on the lead's word. **06:56 (lead):** the default candidate `rfsen` (`XRSN.MKE` `92025222…`, `RFSEN.ELF` `19ec648b…`, XRF1.MKE with only `main`'s XenonSMC 0.0.5d2 and the poll on) is composed, and Tiger's checks passed at 06:56. Its criteria 1 to 7 were written at 06:57. The lead puts `smcwr` or `rfsen` to the owner; I read whichever starts. **08:16:** the owner chose `rfsen` (08:00). Its first start (kernel 08:03:30) passed criteria 1 to 6 and 6b: 64,679 free pages, CPU 61.73 to 62.37 °C at idle, ping longest 8.3 ms (entry "`rfsen`", results). Next: criterion 7 when this boot ends (the owner's word); whether `rfsen` becomes the default is the owner's decision.
 
 After that, the platform track has nothing left in the host lane that is worth doing before the network sink exists. SC-1's second half needs a six-processor profile and the owner.
 
@@ -137,6 +137,46 @@ Block P's criteria on `rfsh1`. One start from the eject button, one processor, t
 **If it became the default (the owner's decision):**
 - **Free pages:** measured only at its first start. My expectation from the size is about 64,679 with the cache, against `rfsh1`'s 64,684. `XRSN.MKE` is 20,000 bytes (about 5 pages) larger than `XRF1.MKE`, and `smcsen` against `gdvfix` gave 64,693 against 64,697.
 - **Everything else:** no number exists for this archive until its first start; 6b gives the first. Its only new work is one `0x07` message to the controller every 10 s and one interrupt back. I expect no measurable change in `kernel_task`, the perl loop, ping, audio or network, but that is expected, not measured. The base-state rule makes it a new base all the same.
+
+### Results of the first start (2026-12-07, kernel 08:03:30): criteria 1 to 6 and 6b pass, 7 open
+
+- **Start:** the owner chose route B at 08:00 ("Route B, stage rfsen and shut down"). The lead staged `rfsen` by the protocol (`kboot.conf` `7cc608c9…`, default `rfsen` for this one start), sent `shutdown -h now` at 08:02:01 (no answer from 08:02:07), and the owner pressed the eject button. The kernel started at 08:03:30 and SSH answered at 08:03:59. The lead put the 20-entry menu back (`e3929a85…`, default `rfsh1`) at 08:04.
+- **Claim:** `platform` with `quiet` from 08:06:05 to 08:16:27. Looks only: nothing loaded or started, nothing sent to the controller, the stick not touched. The run script is a scratch file (not in the repository); its outputs are copied into this entry.
+- **Profile and boot:** `rfsen`, one processor, a cache boot (`BootXCacheHits 0x000000c2`), the eject route (the lead's look: `ack 3 74 14 0`, `grp 3`).
+
+1. **Boot: pass.**
+   - SSH answered at 08:03:59, at most 1 min 52 s after the button: the console stopped answering at 08:02:07.
+   - Desktop: WindowServer 08:03:49, loginwindow 08:03:52, Dock 08:04:00, Finder 08:04:01.
+   - `desk.sh state`: the seven project drivers, `processors running 1` (`hw.ncpu` 6, `hw.availcpu` 1), no `panic.log`.
+   - `kextstat`: XenonSMC **0.0.5d2**; XenonPlatform, XenonPCI, XenonSATA, XenonAudio 0.0.5, XenonFramebufferTest 0.0.5d3, XenonEthernet 0.0.6d1 (as in `XRF1.MKE`).
+   - **Free pages: 64,679** with the cache (`vm_page_bootstrap`, 08:03:47). The 06:57 expectation was about 64,679; `rfsh1` has 64,684.
+2. **Poll on: pass.** This boot's `system.log` (72 lines after `vm_page_bootstrap`, without `sudo:` lines): 1 line `XenonSMC::startSensorPoll(): Sensor poll every 10 s (get temperature only)` (08:03:47), 0 lines `Sensor poll not started`. `ioreg`: `XenonSMCSensorPoll = Yes`, `SMCSensorSeconds = 10`.
+3. **Pace and answers: pass.**
+   ```
+   2026-12-07 08:06:12 cpu 65.52 gpu 61.90 edram 57.08 chassis 39.07 C; fan target raw 27; requests 17 replies 16 write failures 0; every 10 s; reply <078641e73d163913271b000000000000>
+   2026-12-07 08:07:13 cpu 65.05 gpu 61.35 edram 56.58 chassis 38.50 C; fan target raw 27; requests 23 replies 22 write failures 0; every 10 s; reply <070d415c3d953881261b000000000000>
+   ```
+   +6 requests, +6 replies, 0 write failures, replies = requests − 1 in both.
+4. **Values at idle: pass.**
+   - 10 reads from 08:14:10 to 08:15:46, starting 10 min 9 s after Finder started. Nothing loaded or started by hand on this boot. `ScreenSaverEngine` and XenonStats were not running before or after. Load average 0.30 before, 0.52 after.
+   - All temperatures within 20.00 to 95.00 °C. The largest step between two reads was 0.31 °C. Every reply starts with `07`. The fan target raw value was 27. Write failures 0.
+
+     | Sensor | Range (°C) | Block P on `gdvfix` (12-06) |
+     | --- | --- | --- |
+     | CPU | 61.73 to 62.37 | 64.72 to 65.04 |
+     | GPU | 58.14 to 58.79 | 61.01 to 61.17 |
+     | eDRAM | 53.44 to 53.86 | 56.51 to 56.65 |
+     | Chassis | 34.93 to 35.41 | 37.70 to 37.77 |
+
+   - Each sensor fell during the reads: CPU by 0.42 °C and chassis by 0.48 °C. So the console had not settled 10 minutes after the desktop. From the lead's look at 08:04 (CPU 66.63, chassis 40.19) to 08:15:46, the CPU fell 4.90 °C and the chassis 5.26 °C.
+   - The comparison with block P is not like for like. The profile differs (`rfsh1`'s copy in bands against `gdvfix`'s whole-screen copy), and so do the time of day, the room and what ran before each start (before `rfsen`: the b19 boot from 06:29:36, with XenosGPU presenting). It is a record, not a finding.
+   - `top` at 08:14:10: CPU 9.1% user, 90.9% sys, 0.0% idle. Recorded, not judged.
+5. **Clock: pass.** At 08:06:09.793 by the Xbox, the PC's midpoint was 08:06:09.471: the Xbox was **+0.32 s** ahead of the PC (round trip 1.33 s, so within ±0.67 s of that). Read 160 s after the kernel's start.
+6. **Regressions: pass.** `xbox-health.sh --no-gpu-suite --crashes 12`, 08:15:53 to 08:16:06: HEALTH PASS. SSH; WindowServer, Finder, Dock and loginwindow running; 12 crash logs (unchanged), no panic log; Ethernet 8 MiB round trip MD5 `bd1914a136f47d851c49e17c0567643a`; `say` returned 0. The GPU suite was skipped (XenosGPU not loaded).
+   - **6b: pass.** `ping -i 0.02 -c 600` from the PC, 08:16:11 to 08:16:23, nothing loaded by hand, `ScreenSaverEngine` and XenonStats not running: **600 of 600, longest 8.3 ms** (min 0.123, mean 1.453, mdev 2.231 ms). `rfsh1` gave 8.4 ms; the limit was 40 ms.
+7. **Power-off with the poll running: open.** It counts when this boot ends, on the owner's word.
+
+After 08:16:27 the desk went to the `stats` thread for its T0 to T9 (XenonStats, left running for the owner on the lead's word).
 
 ## 2026-12-07: Temperatures today: `smcwr`'s short start, criteria written before any run; no reload on a running boot; a proposal for the default (lead 06:47)
 
