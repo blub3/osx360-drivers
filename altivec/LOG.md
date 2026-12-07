@@ -890,7 +890,7 @@ the G5), 22 trap, 3 differ.**
   `C27AB700` on the G5).
 - No floating-point form traps (G11: 26 of 26 ran).
 
-### The three differences against the manual (the lead, 09:49; read 09:49 to 09:53)
+### The three differences against the manual (the lead, 09:49; read 09:49 to 09:50)
 
 The pages `instructions.tsv` names, read in the text of `PPCISA.pdf` on the
 G5 (`~/osx360-build/altivec/src-study/ppcisa.txt`, AV-1's extraction;
@@ -923,7 +923,7 @@ values on the Xenon, and nothing in the kernel can change that.
   Xbox"): 150 work, 22 trap (G08, multiply and sum), 3 differ (`vsl`,
   `vsr`, `vlogefp` on sets 1 to 3). The bundles on the Xbox stay in
   `~/osx360-altivec/census-r/` (root:wheel), not loaded.
-- **The 3 differences are allowed by the manual** (09:53, "The three
+- **The 3 differences are allowed by the manual** (09:50, "The three
   differences against the manual"): no finding against the Xenon. AV-2 (the
   `platform` thread's decision) now has its answer: the four supervisor
   instructions work. AV-5, the emulator in the kernel, needs only the 22
