@@ -1108,3 +1108,75 @@ Wait for the lead: a boot with the poll on (the `smcwr` profile, XenonSMC
 0.0.5d3, poll every 10 s) and the desk. Then `desk.sh claim stats …`,
 `tools/stats/xbox-temps.sh check` (about 6 minutes; `--leave` only on the
 lead's word), read T8's picture, record T0 to T9 here, release.
+
+## 2026-12-07 08:16 to 08:21, task 5 on the Xbox: `xbox-temps.sh check --leave` on rfsen
+
+On the lead's word of 08:16 ("this is my word for xbox-temps.sh check
+--leave"), after platform's release at 08:16. Claim 08:16, run 08:16:52 to
+08:20:29. Criteria: T0 to T9 of the section before (written 06:49). They were
+written for `smcwr` (XenonSMC 0.0.5d3); the boot was `rfsen` instead, main's
+0.0.5d2 with the poll every 10 s, which publishes the same ten names
+(checked in main `57f49da` at 08:05), so the criteria apply unchanged.
+
+State (T2): rfsen's eject boot of 08:03:30 (`booted 12-07 08:03:30; firmware
+handle 07e69a14; kboot.conf e3929a85… default=rfsh1; drivers: XenonPlatform
+XenonPCI XenonFramebufferTest XenonSATA XenonEthernet XenonAudio XenonSMC;
+processors running 1; no panic.log; driver cache used`). Not the base state
+(the default rfsh1 with XenonSMC replaced). Branch `stats/menu-tool`,
+XenonStats build md5 `388f078113e83c94c9e3fb7b611beeee` (`44d1f7f`).
+
+### Results (exit 0, every criterion PASS)
+
+| | Result | Numbers |
+| --- | --- | --- |
+| T0 | PASS | `desk.sh check stats` passed under the claim; the script went on (its refusal path was tested in the preparation, 06:47 to 06:53: 0 SSH calls) |
+| T1 | PASS | health before 08:17:01: HEALTH PASS; 12 crash logs on the machine |
+| T2 | PASS | XenonSMC 0.0.5d2; `SMCSensorSeconds` 10, `SMCSensorReplies` 81 |
+| T3 | PASS | replies 81 → 83 in 25 s (+2, wanted 2 or 3); write failures 0 → 0; hundredths 6155 5792 5325 3459, then 6150 5788 5319 3451; fan 27 / 27 |
+| T4 | PASS | the old build (`0cf39db2…`) replaced; on the Xbox now `388f0781…`, equal to the G5's |
+| T5 | PASS | try 1 counted: ioreg 6147 5783 5316 3448, fan 27, replies 84, every 10; the program `smc ok reason 0 centi 6147 5783 5316 3448 fan 27 replies 84 … every 10`: difference 0.00 °C in all four |
+| T6 | PASS | try 1: ioreg rounded 61 58 53 34; the menu `Temperatures (°C): CPU 61, GPU 58, eDRAM 53, case 34`, `Fan target: 27 of 100 (the controller's own value); last reply 2 s ago, poll every 10 s`; `Menu bar: CPU 36%  MEM 89M  61°`; no "no sensor data", "poll is off" or "(stale)" |
+| T7 | PASS | 12 lines 10 s apart (08:17:47 to 08:19:37), every one `smc ok reason 0`, age 0 s in every line; the program's replies 85 → 96 (+11), ioreg's 84 → 96 (+12); CPU 61.67 → 60.90 °C (min 60.89, max 61.67), largest step 0.28 °C (CPU, the first interval); all four values changed |
+| T8 | PASS | `open` at about 08:19:44, one process (pid 1539); capture at 08:20:19, the menu bar's right half reads `CPU 32%  MEM 89M  61°`, no brackets; ioreg's `SMCTempCPU` at the capture 6067 → 61: equal |
+| T9 | PASS | `--leave`: one XenonStats process left running; 0 crash logs of XenonStats; health after with `--crashes 12`: HEALTH PASS (WindowServer, Finder, Dock, loginwindow; Ethernet 8 MiB round trip; `say` returned 0); `/tmp/osx360-stats-temps` removed |
+
+The temperatures the menu bar showed against ioreg's (the lead asked for
+these):
+
+| When | XenonStats | ioreg (hundredths) |
+| --- | --- | --- |
+| T5 08:17:33 | CPU 61.47, GPU 57.83, eDRAM 53.16, case 34.48 (`--sample`) | 6147 5783 5316 3448 |
+| T6 08:17:38 | CPU 61, GPU 58, eDRAM 53, case 34 (menu); menu bar `61°` | rounded 61 58 53 34 |
+| T8 08:20:19 | menu bar `61°` (picture) | `SMCTempCPU` 6067 |
+
+The machine cooled slowly during the run: CPU 66.63 °C at the lead's read
+of 08:04, one minute after the desktop; 61.55 at 08:17; 60.67 at 08:20; the
+case 40.19 → 34.59 → 33.84. Fan target 27 throughout.
+
+Seen in passing, not a criterion: the processor was 32 to 33.5 % busy in
+every T7 line, all of it system time (user 0.0 %), with nothing but
+XenonStats started by hand. The same figure was recorded on 12-06 at 19:10
+on rfsh1 (`cpu 32.5% (user 0.0%, system 32.5%`) before XenonSMC's poll
+existed, so it is not the poll's cost.
+
+The picture is kept outside git in
+`build/xbox-temps-20261207-081652-xbox/t8-menubar.png` (960 × 22 pixels: the
+right half of the menu bar only).
+
+The owner, 08:20 in the lead's thread (desk log): "I see the temperatures in
+the menu bar".
+
+### Left on the Xbox
+
+XenonStats 388f0781 running in the menu bar (pid 1539), started with `open`
+for the owner; its preference is `Interval = 5` (5 s), set earlier and
+unchanged. `~/osx360-stats/XenonStats.app` is the new build. Nothing loaded,
+nothing sent to the controller, the boot stick untouched. Desk released
+at 08:21.
+
+### Next step
+
+None open for the temperatures: the values path passed on the first boot
+with the poll on. The stale and the "no reply yet" paths stay covered by the
+unit test only. XenonStats stays running until the owner quits it (its
+menu's last item) or the boot ends.
