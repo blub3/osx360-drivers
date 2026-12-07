@@ -834,25 +834,70 @@ a line for a word that ran (FAIL): 26 of 26 as expected. The group numbers
 (`G05a` 501) and the `system.log` cut tested by hand. The kext and the
 bundles are unchanged (no rebuild; the 26 files on the Xbox stay valid).
 
+### The census on the Xbox, 2026-12-07 09:15 to 09:25 (the owner at the console)
+
+The owner's go: "Yes, census today" (09:05, the lead's thread, desk log).
+The state: the lead's base check of 09:15 (eject start of the default
+`rfsh1`, boot 09:14:09, `kern.boottime` 1796631249, 64684 free pages with
+the cache, one processor, nothing loaded by hand). Claim 09:15 (`quiet=yes`),
+release 09:25. Branch `altivec/census`, the build of `cb010c1` (13 bundles,
+executable `9c1579a6…`), script `88d1afd`. Records:
+`census/results/sitting-2026-12-07/` (`table.md`, `merged.txt` SHA-1 in
+`merged.txt.sha1`, `results.txt`, `pre.txt`, `health.txt`, the ownership
+listings).
+
+- **`pre` 09:16 to 09:17: PRE PASS** (P1 one processor, P2 `hw.vectorunit`
+  0 and no `hw.optional.altivec`, P3 26 files, P4 the link check on this
+  boot, HEALTH PASS).
+- **G00, first attempt, 09:17:45: C1 FAIL, nothing loaded.** `kextload`:
+  "not authentic (check ownership and permissions)", exit 1 after 2 s;
+  `AVCensus` in kextstat 0, no line in dmesg. The copies belonged to the
+  user (uid 501). **Tiger's `kextload -n -t` did not see the ownership, so
+  P4 does not prove that a bundle loads.** The lead's word (09:19): the
+  first load had not reached the kernel, so this was not a second try;
+  `sudo chown -R root:wheel` on the 13 bundles (listings before and after:
+  65 entries uid 0 gid 0, none writable by group or others), G00's records
+  to `sitting/G00-attempt1/`, `pre` again (09:19 to 09:21: PRE PASS).
+  **The `stage` step sets root:wheel from now on.**
+- **G00 to G12, 09:21:18 to 09:24:34: all 13 loads pass C1, C2, C3, C5;
+  C4 pass for all 13, 0 lines lost.** Each load 1 to 2 s; no stop. G01's
+  record: Tiger's `ioreg -w0 -c` prints `CensusA` (4,200 bytes) and
+  `CensusB` (67,200) in full (T1).
+- **C6** `health` after the last load: HEALTH PASS (crash logs as before).
+- **C7** G12's repeat of phase A equals the A loads for 175 of 175 words.
+
+**The census: of 175 forms, 150 work (ran, and all 4 input sets equal to
+the G5), 22 trap, 3 differ.**
+- **The four supervisor instructions work**: `mfvscr`, `mtvscr`, `vpkpx`,
+  `dssall` ran in the kernel and gave the G5's results. The kernel's own use
+  of them is not in the way of AltiVec on the Xenon (AV-2).
+- **22 trap, all of group G08 (multiply and sum) and nothing else**:
+  `vmhaddshs`, `vmhraddshs`, `vmladduhm`, `vmsumubm`, `vmsummbm`,
+  `vmsumuhm`, `vmsumuhs`, `vmsumshm`, `vmsumshs`, `vmuleub`, `vmulesb`,
+  `vmuleuh`, `vmulesh`, `vmuloub`, `vmulosb`, `vmulouh`, `vmulosh`,
+  `vsum4ubs`, `vsum4sbs`, `vsum4shs`, `vsum2sws`, `vsumsws`. Each with trap
+  number 0x1C and SRR1 0x02081030, one kernel line each. All 22 are in
+  AV-4's emulator; its other ten forms (`mfvscr`, `mtvscr`, `vaddcuw`,
+  `vsubcuw`, `vpkpx`, `vupkhpx`, `vupklpx`, `dst`, `dstst`, `dss`) do not
+  trap.
+- **3 differ from the G5, only on input sets 1 to 3** (set 0, all zeros,
+  equal): `vsl` and `vsr` (the inputs of those sets do not have the same
+  shift count in every byte; whether the manual leaves the result open for
+  such inputs was not checked in this block), and `vlogefp` (an estimate:
+  the low bits of the results differ, e.g. `C27AAE00` on the Xenon,
+  `C27AB700` on the G5).
+- No floating-point form traps (G11: 26 of 26 ran).
+
 ## Next step
 
-- **Tiger's link check of the group build passed** (13:31:45, `gdvfix`).
-  The copies are in `~/osx360-altivec/census-r/g00` to `g12`. On `rfsh1` it
-  runs inside `pre` on the fresh boot (T5, 2026-12-07).
-- **Base state for the census: `rfsh1`** (P1 changed, nothing else; "The
-  census on the base `rfsh1`").
-- **The sitting** (the owner's go 2026-12-07 09:05, "Yes, census today";
-  nothing is claimed or loaded before the lead's message that the base state
-  is there): `pre` (P1 to P4, health before), then `run G00`, `run G01` to
-  `run G11`, `run G12`, one at a time, each announced with 5 s; then
-  `health` and `merge`; criteria "The sitting's terms of 2026-12-07" and
-  "The census in groups". The queue entry
-  is with the lead (`coordination/notes/lead.md`). The copies on the Xbox
-  are `~/osx360-altivec/census-r/g00` to `g12`; the old one-load copy in
-  `~/osx360-altivec/census/` is not to be loaded. Nothing else for this
-  thread on the host until the census has run.
-- After it: AV-2 depends on the four supervisor instructions; AV-5 (the
-  emulator in the kernel) needs the `platform` thread's files
-  (`coordination/notes/platform.md`). This thread does not change them.
-- If the census finds floating-point instructions that trap, an emulator for
-  those is a new task.
+- **The census has run** (2026-12-07 09:17 to 09:24, "The census on the
+  Xbox"): 150 work, 22 trap (G08, multiply and sum), 3 differ (`vsl`,
+  `vsr`, `vlogefp` on sets 1 to 3). The bundles on the Xbox stay in
+  `~/osx360-altivec/census-r/` (root:wheel), not loaded.
+- **Next (host lane, the lead's order):** read what the manual says about
+  `vsl`/`vsr` with unequal shift counts and about the estimates' precision,
+  to say whether the 3 differences are findings or allowed. AV-2 (the
+  `platform` thread's decision) now has its answer: the four supervisor
+  instructions work. AV-5, the emulator in the kernel, needs only the 22
+  forms that trap; it is the `platform` thread's files or wherever the lead
+  decides.

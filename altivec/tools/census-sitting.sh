@@ -61,7 +61,9 @@ stage|linkcheck)
   X 20 true || die "the Xbox does not answer"
   cmd=$1
   if [ "$cmd" = stage ]; then
-    (cd "$OUT/run" && tar cf - loads.txt g*) | X 60 "rm -rf $RDIR && mkdir -p $RDIR && cd $RDIR && tar xf - && echo copied" || die "copy failed"
+    # Tiger loads a kext only if it belongs to root:wheel; kextload -n -t does
+    # not check that (the sitting of 2026-12-07, G00's first attempt).
+    (cd "$OUT/run" && tar cf - loads.txt g*) | X 60 "sudo rm -rf $RDIR && mkdir -p $RDIR && cd $RDIR && tar xf - && sudo chown -R root:wheel g*/AVCensus.kext && echo copied, bundles root:wheel" || die "copy failed"
     list=$(cd "$OUT/run" && ls -d g*)
   else
     shift
@@ -215,7 +217,8 @@ run)
   res=$(grep -hE "AVCensus: (group $n: (phase A ran|ready)|not run)" "$SIT/$g.dmesg" "$SIT/$g.syslog" 2>/dev/null | tail -1 | sed 's/.*AVCensus: //')
   "$DESK" note altivec "census $g ran: ${res:-summary line lost}; $(grep -c 'FAIL' "$SIT/$g.result") failed checks; $(grep -o 'C4 [a-z ]*:' "$SIT/$g.result"); record on the PC; next: ${next:-the health check}"
   grep -q 'FAIL' "$SIT/$g.result" && die "$g: a check failed (see $SIT/$g.result); stop and tell the lead"
-  [ "$g" = G00 ] && echo "census-sitting: G00 passed: the chain works on Tiger (T2); G01 may run"
+  [ "$g" != G00 ] || echo "census-sitting: G00 passed: the chain works on Tiger (T2); G01 may run"
+  exit 0
   ;;
 health)
   "$DESK" check altivec || die "the altivec thread does not hold the Xbox"
