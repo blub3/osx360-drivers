@@ -1117,7 +1117,7 @@ frame, without the user's name).
 **What the 0 can be (reading, 11:22, xnu-792.24.17 `osfmk/ppc/`).** Today
 (featAltivec off) the exception entry stores 0 into `savevrsave` without
 reading VRSAVE ("li r19,0 ; Assume no Altivec", `lowmem_vectors.s:2037`,
-`:2050`, `:2064`). Every exception exit writes that back ("noavec2s: mtspr
+`:2048`, `:2064`). Every exception exit writes that back ("noavec2s: mtspr
 vrsave,r27", `:3455`, `:3465`). So any exception between a write and its
 read gives 0. Two readings, which this run cannot tell apart:
 - **H1:** the Xenon keeps no user write to SPR 256 (or reads it as 0 in
@@ -1256,7 +1256,7 @@ reads VRSAVE in supervisor mode (`mfspr r19,vrsave`, `lowmem_vectors.s:2052`)
 and the exit writes it back (`:3274`, `:3465`), so a user value survives
 exceptions. The context switch saves by it (`cswtch.s:1396`, `:1435`,
 `:1455`). VRSAVE is therefore no reason to keep B out. Not measured: a
-**supervisor** `mfspr 256` (today's kernel does not run it, `:2050` skips it
+**supervisor** `mfspr 256` (today's kernel does not run it, `:2048` skips it
 with featAltivec off), and VRSAVE with MSR[VEC] on.
 
 **The lead's point 3, a supervisor census group (not built; the lead's
