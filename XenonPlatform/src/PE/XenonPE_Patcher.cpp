@@ -922,6 +922,7 @@ bool XenonPE::initPatcher(void) {
   }
 
   installAltiVecEmulation(this);
+  publishAltiVecEmulation(this);   // at once, so XenonAltiVecHookFunction is there before any registry read
 
   routeFunction(resolveKernelSymbol("_Debugger"), (UInt32)&XenonPE::wrapDebugger, &_orgDebugger);
   routeFunction(resolveKernelSymbol("_pmap_enter"), (UInt32)&XenonPE::wrapPmapEnter, &_orgPmapEnter);
