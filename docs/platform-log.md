@@ -42,7 +42,7 @@ Next for CP-6:
 - The 0.0.5d8 sets are under other names.
 - A0b 64,663 ±1; `RefusedIntsOn` 0 over the whole sitting.
 
-**Next:** the sitting (queue entry 32) on the lead's run sheet and the owner's go. Then, on the lead's word, merge the latest `main` into `platform/av5-emulate`. Still open: `rfsen`'s criterion 7 (its 08:03 boot ended at the 09:41 restart, read from the record) and `psinkr`.
+**Next:** the sitting (queue entry 32) on the lead's run sheet `session-baseline/2026-12-07-altivec-sitting/RUN-SHEET.md` (read 11:28) and the owner's go. My parts: step 2 `av-read.sh a0 A0`; step 4 `av-read.sh a0 A1`, `av-read.sh count G00` … `G13` after each of `altivec`'s loads, `av-read.sh a0 A6`. The script is in `/tmp/claude-1000/s/751118246243/scratchpad/av5/av-read.sh` (looks only; it appends to `av-reads.log` beside it). Then, on the lead's word, merge the latest `main` into `platform/av5-emulate`. Still open: `rfsen`'s criterion 7 (its 08:03 boot ended at the 09:41 restart, read from the record) and `psinkr`.
 
 **11:18, the lead's 11:17 (it sums up 11:06 and 11:15; act on it), first:**
 1. **Compose on `XRSN.MKE`** (`92025222…`) with the reserved names `XAVF.MKE`, `XAVE.MKE`, `AVOFF.ELF`, `AVEMU.ELF` (`firmware`'s `AVTOLD.ELF` `c5523993…` names `XAVE.MKE`). The earlier files go under other local names on the G5 and on the Xbox's disk, with their sums in this log, so no sum can be confused. This covers the 0.0.5d8 pair on `XRF1.MKE` (`755e7899…`, `ecf28680…`) and the 0.0.5d8 pair on `XRSN.MKE` (`94b583f1…`, `fe6a6e4d…`). A0 compares with `rfsen` (64,679 with the cache); write how A0b's number is got.
