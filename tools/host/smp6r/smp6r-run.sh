@@ -28,7 +28,7 @@ hb() { ssh $S xbox 'while :; do echo "HB $(date +%T) av=$(sysctl -n hw.availcpu)
        | while IFS= read -r l; do echo "$(date +%s) $(date +%T) $l"; done >> "$HB"; }
 stopall() { pkill -P $hp 2>/dev/null; kill $hp $pp 2>/dev/null; sleep 1; }
 summary() {
-  say "SUMMARY heartbeats $(grep -c ' HB ' "$HB"), longest heartbeat gap $(awk '/ HB /{if(p&&$1-p>g)g=$1-p;p=$1}END{print g+0}' "$HB") s;" \
+  say "SUMMARY heartbeats $(grep -c ' HB ' "$HB"), longest heartbeat gap $(awk -v n=$(date +%s) '/ HB [0-9]/{if(p&&$1-p>g)g=$1-p;p=$1}END{if(p&&n-p>g)g=n-p;print g+0}' "$HB") s (up to now);" \
       "ping: $(grep -c 'bytes from' "$PG") replies, longest reply gap $(awk -F'[][]' '/bytes from/{t=$2+0;if(p&&t-p>g)g=t-p;p=t}END{printf "%.1f",g}' "$PG") s;" \
       "stalls $(grep -c '^.* STALL' "$L")"
 }
@@ -37,7 +37,9 @@ watch() {
   local end=$(( $(date +%s) + $1 )) now age t miss=0 lr=0
   while [ $(date +%s) -lt $end ]; do
     sleep 2; now=$(date +%s)
-    t=$(tail -1 "$HB" | cut -d' ' -f1); [ -z "$t" ] && t=$t0; age=$((now - t))
+    # only real heartbeat lines count: ssh's own errors land in the same file (the 21:02 hang of
+    # 2026-12-07 was taken for 73 recovered stalls because of them)
+    t=$(grep ' HB [0-9]' "$HB" | tail -1 | cut -d' ' -f1); [ -z "$t" ] && t=$t0; age=$((now - t))
     if [ $age -lt 10 ]; then
       [ $miss -gt 0 ] && say "STALL recovered after a heartbeat gap of $miss s or more"; miss=0; continue
     fi
