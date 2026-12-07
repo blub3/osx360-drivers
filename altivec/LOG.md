@@ -925,7 +925,7 @@ The lead, 10:36, passing on `platform`'s four requests (its plan, "Additions",
 executions of each of the 22 in one full run, (3) a kernel cost group, (4)
 AV-1's program for step B. Host lane only.
 
-**Read before the design (10:36 to 10:40):** XenonPE installs
+**Read before the design (10:36 to 10:38):** XenonPE installs
 `xenon_av_hook(int trapno, void *ssp, unsigned int dsisr, unsigned long long
 dar)` in `perfTrapHook` (`XenonPE_Patcher.cpp:420-451`) and publishes its
 address as the property `XenonAltiVecHookFunction` of the platform expert,
@@ -955,7 +955,7 @@ booting `XRF1.MKE` (its 8 kexts, 1,516 imports; G5
   each load (`ioreg -w0 -c XenonPE`), which also makes XenonPE publish
   `XenonAltiVecHookFunction`.
 
-### Criteria (written 10:41, before any build or run)
+### Criteria (written 10:39, before any build or run)
 
 - **CC1** Built from clean on the G5. K1: today's 355 imports plus at most
   `__ZN9IOService11getPlatformEv` and `_kOSBooleanTrue`, both in the booting
@@ -983,6 +983,37 @@ booting `XRF1.MKE` (its 8 kexts, 1,516 imports; G5
   of `vsl`, `vsr` and `vlogefp` that may differ (undefined shift counts,
   estimates) counted.
 
+**Two amendments (10:50, still before any build or run).** (1) CC1 allows a
+third new import, `_absolutetime_to_nanoseconds` (the cost group's
+nanoseconds; PowerPC's absolute time is the timebase). It is in the booting
+mkext's list too. (2) The hook word is now written by `census_hook.c` itself
+(`cs_hook_set` puts the census's hook in, `cs_hook_clear` puts the earlier
+word back), so CC4b tests the write-back on the host as well; `AVCensus.cpp`
+keeps only the interrupts, the barriers and MSR[VEC]. On the Xbox the run
+step reads XenonPE's `XenonAltiVecHookWord` after each load: it must equal
+`XenonAltiVecHookFunction` again (**CC4c**, sitting only).
+
+### Results on the host (10:50 to 10:53; G5 load 0.13 to 0.19 before each build)
+
+`tools/g5-census-chain.sh`: two builds from clean in `~/osx360-build/altivec/chain-tree` (census-tree, the folder that was staged, untouched), key false (13 loads) and key true with `COST=10000` (14 loads); the twin of the second build with emulation simulated; `tools/census-chain-check.py` on the PC. Records: `census/results/chain-host-2026-12-07/`.
+
+- First try, 10:50: did not compile (`AVCensus.cpp`: the SDK's `kern/clock.h` wraps `absolutetime_to_nanoseconds` in a macro that takes an `AbsoluteTime`; `getPlatform()` returns `IOPlatformExpert *`, whose header was missing). Fixed (a union for the `AbsoluteTime`, `IOPlatformExpert.h`), built again from clean, 10:51.
+- The checker's first two verdicts on CC1 were FAIL by its own fault: it wanted K3 = 0, but the census of 09:21 already had the same two reserved vtable slots (`census/results/g5-build.txt`), and it counted "K2 pass" in make's echo of the recipe as well. Both fixed in the checker; the build was not changed.
+
+| | Result |
+| --- | --- |
+| CC1 | **pass.** 358 imports: the 355 of 09:21 plus `__ZN9IOService11getPlatformEv`, `_absolutetime_to_nanoseconds`, `_kOSBooleanTrue`, each in the booting mkext's list; none gone. K3: the same two as before. The executable of the key-off and key-on builds is byte-identical (the key is only in the plist). K2 pass, K4 pass (13 and 14 bundles) |
+| CC2 | **pass.** The twin's 13 loads, merged: byte-identical to `census/results/g5-twin-groups.txt`, from both builds |
+| CC3 | **pass.** Emulation simulated for 83 to 104 (G08): table emulated 22, works 153; the 22 emulated in A and in all 4 B sets, equal to the G5; every other record identical to CC2. **Executions per word: 6 for each of the 22, 132 in all** (A in G08, A in G12, B sets 0 to 3 in G12) |
+| CC4a | **pass.** Word 88 (`vmsumshs`) refused by the simulated hook: A record "trap" 0x1C, its 4 B records "notrun", every other record as in CC3; executed twice |
+| CC4b | **pass.** `hooktest`: 12 cases, bad=0, the hook word after every arm and disarm included |
+| CC5 | **pass** (the code path only). G13 on the G5 twin, n 10,000, 1,250 windows of 8 each: `vaddshs` 8.5 ns per word, `vmsumshs` 8.3 ns, longest window 2.5 µs (limit 1,000 µs). The G5's timebase is 33.33 MHz (one tick 30 ns, about one window), so these say only that the group runs; on the Xbox `vmsumshs` traps and the difference is the cost. The interrupts are off a few instructions longer than the timed part (setting and clearing the hook) |
+| CC6 | **pass.** AV-1's program built from clean (B1 to B4, R1 to R4, P2 to P4 pass); against `reference/g5.txt`: 33,130 lines compared, 0 differences; the file differs only by the new comment line `# commpage capabilities=0x38020f13 kHasAltivec=1` (G5). Lines the three can touch (`tools/av1-maydiffer.py`): `vsl` 0 of 97, `vsr` 0 of 97 (AV-1's vB inputs have one shift count in every byte), `vlogefp` 86 of 97 (an element is an estimate), and 10 more whose only fixed results are QNaN (the manual's table, p. 6-69, gives no bits). 86 of avcheck's 33,119 result lines in all; avcompare counts a `vlogefp` line within twice the bound as "estimate differs", not as a difference. How many do differ, and the Xenon's capabilities word, only the Xbox shows |
+
+Not tested here: anything on Tiger's kernel (no link check: the Xbox is not
+this thread's today), XenonPE's real hook (the chain is simulated in the
+twin and in `hooktest`), the Xenon's cost.
+
 ## Next step
 
 - **The census has run** (2026-12-07 09:17 to 09:24, "The census on the
@@ -995,3 +1026,10 @@ booting `XRF1.MKE` (its 8 kexts, 1,516 imports; G5
   instructions work. AV-5, the emulator in the kernel, needs only the 22
   forms that trap; it is the `platform` thread's files or wherever the lead
   decides.
+- **The census for step A is built and host-tested** (10:53, "The census
+  for step A", CC1 to CC6 pass on the host): branch
+  `altivec/census-chain`. Its bundles are in `out/census-chain/on/run/` on
+  the PC (14 loads, key true, G13 n 10,000), not staged. A sitting with it
+  is the lead's and the owner's to place, with platform's XenonPlatform
+  0.0.5d8 and its key on; the run step reads XenonPE first (CC4c after each
+  load). Nothing of it is on the Xbox.

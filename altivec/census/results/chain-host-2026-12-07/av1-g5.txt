@@ -1,0 +1,10 @@
+# machine cputype=18 cpusubtype=100 altivec=1 ncpu=2 model=PowerMac11,2 osrelease=9.8.0
+# commpage capabilities=0x38020f13 kHasAltivec=1
+result lines (" > " or " ~ "): 33130
+vsl      97 lines, 0 may differ
+vsr      97 lines, 0 may differ
+vlogefp  97 lines, 86 may differ, 10 more whose only fixed results are QNaN (bits not given)
+in all: 86 of 33130 result lines may differ
+== this run against the stored reference
+33130 result lines in the reference, 33130 equal in the candidate, 0 estimate lines differ within the bound
+0 differences

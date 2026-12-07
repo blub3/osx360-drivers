@@ -15,6 +15,8 @@ twin, which has the same key lines. Record layouts: census/census.h.
                                                 C4: the kernel's lines of the load
                                                 against its record (lost lines are
                                                 counted, not failed)
+    census-decode.py cost FILE                  the cost group's record (CensusCost):
+                                                ns per word, longest window
 
 WORDS is build/words.txt (index, name, word). One load runs one range of
 words (build/run/loads.txt): phase A over one group, or phase A again and
@@ -28,6 +30,9 @@ merged or whole files of the console and of the G5 twin.
 In the table each word is:
   works    ran in phase A, and every phase B record equals the G5's
   traps    trapped in phase A (trap number and SRR1 given)
+  emulated trapped in phase A and XenonPE's hook emulated it (only with the
+           key AVCensusChain); "emulated" if every phase B record equals the
+           G5's, "emulated, differs" (sets given) if not
   differs  ran in A, but a phase B record differs from the G5's (sets given)
   ran      ran in A, phase B not run on the console
   vecoff / notrun   not run
@@ -36,7 +41,8 @@ import re
 import struct
 import sys
 
-OUT = {0: 'ran', 1: 'TRAP', 2: 'vecoff', 3: 'notrun'}
+OUT = {0: 'ran', 1: 'TRAP', 2: 'vecoff', 3: 'notrun', 4: 'emulated'}
+COST_FMT = '>6Q10I'     # struct cs_cost, census.h: 88 bytes
 NSETS = 4
 NWORDS = 175
 
@@ -84,8 +90,9 @@ def words(path):
 
 
 def bkey(r):
-    # word, set, outcome, cr, vd[4], vscr, mem[8]; not the pads, not trapno/srr1
-    return r[0:9] + r[12:20]
+    # word, set, outcome, cr, vd[4], vscr, mem[8]; not the pads, not trapno/srr1.
+    # "emulated" (4) is compared as "ran" (0): the G5's records ran.
+    return r[0:2] + ((0 if r[2] == 4 else r[2]),) + r[3:9] + r[12:20]
 
 
 def show(path, wpath):
@@ -97,7 +104,7 @@ def show(path, wpath):
     state, a, b = need_records(f)
     w = words(wpath)
     for (i, name, word), r in zip(w, a):
-        extra = ' trapno=0x%X srr1=0x%08X' % (r[2], r[3]) if r[1] == 1 else ''
+        extra = ' trapno=0x%X srr1=0x%08X' % (r[2], r[3]) if r[1] in (1, 4) else ''
         print('A %3d %-12s 0x%08X %s msr=0x%08X/0x%08X%s' % (i, name, r[0], OUT[r[1]], r[4], r[5], extra))
     for k, r in enumerate(b):
         i, name, word = w[k // NSETS]
@@ -110,8 +117,8 @@ def check_file(f, w, problems):
     """C2 and C3 of the sitting's criteria (LOG.md), for one load."""
     name = '%s (phase %s, %d+%d)' % (f['path'], f['phase'], f['first'], f['count'])
     if f['count'] == 0:
-        if not f['state'].startswith('ready'):
-            problems.append('%s: dry load, state "%s"' % (name, f['state']))
+        if not (f['state'].startswith('ready') or f['state'] == 'cost done'):
+            problems.append('%s: dry or cost load, state "%s"' % (name, f['state']))
         return
     if f['state'] not in ('done', 'done, phase B not possible') or f['a'] is None:
         problems.append('%s: state "%s"' % (name, f['state']))
@@ -126,7 +133,7 @@ def check_file(f, w, problems):
         inside = lo <= i < hi or (f['phase'] == 'B' and i in harness)
         if r[0] != word:
             problems.append('%s: A record %d holds 0x%08X, not the word of %s' % (name, i, r[0], n))
-        elif inside and r[1] not in (0, 1, 2):
+        elif inside and r[1] not in (0, 1, 2, 4):
             problems.append('%s: A record %d (%s) is "%s" inside the range' % (name, i, n, OUT.get(r[1], r[1])))
         elif not inside and r[1] != 3:
             problems.append('%s: A record %d (%s) ran outside the range' % (name, i, n))
@@ -212,14 +219,20 @@ def compare(xpath, gpath, wpath):
         else:
             xr = xb[i * NSETS:(i + 1) * NSETS]
             gr = gb[i * NSETS:(i + 1) * NSETS]
+            emu = x[1] == 4
+            head = 'trapno 0x%X, SRR1 0x%08X' % (x[2], x[3]) if emu else ''
             if all(r[2] == 3 for r in xr):
-                verdict, detail = 'ran', 'phase B not run'
+                verdict, detail = ('emulated' if emu else 'ran'), (head + '; ' if emu else '') + 'phase B not run'
             elif any(r[2] == 1 for r in xr):
-                verdict = 'traps'
+                verdict = 'emulated, traps in B' if emu else 'traps'
                 detail = 'in phase B, sets ' + ' '.join(str(r[1]) for r in xr if r[2] == 1)
             else:
                 bad = [str(s) for s in range(NSETS) if bkey(xr[s]) != bkey(gr[s])]
-                verdict, detail = ('differs', 'sets ' + ' '.join(bad)) if bad else ('works', '')
+                if emu:
+                    verdict = 'emulated, differs' if bad else 'emulated'
+                    detail = head + ('; sets ' + ' '.join(bad) if bad else '')
+                else:
+                    verdict, detail = ('differs', 'sets ' + ' '.join(bad)) if bad else ('works', '')
         count[verdict] = count.get(verdict, 0) + 1
         print('| %d | `%s` | 0x%08X | %s | %s |' % (i, name, word, verdict, detail))
     print()
@@ -245,6 +258,10 @@ def check(path, first, count, phase_b):
                 bad.append('%s: %d complete values' % (key, len(m)))
             elif len(m[0]) != 2 * size:
                 bad.append('%s: %d bytes, not %d' % (key, len(m[0]) // 2, size))
+    if '"CensusCost" = ' in text:
+        m = re.findall(r'"CensusCost" = <([0-9a-fA-F]*)>', text)
+        if len(m) != 1 or len(m[0]) != 2 * struct.calcsize(COST_FMT):
+            bad.append('CensusCost: not one complete value of %d bytes' % struct.calcsize(COST_FMT))
     if not bad:
         try:
             f = load(path)
@@ -277,7 +294,7 @@ def logcheck(path, wpath, group, logs):
             idx = [i for i, l in enumerate(text) if start.search(l)]
             text = text[idx[-1]:] if idx else []    # without this load's start line, nothing is this load's
         lines += [(lp, l) for l in text]
-    summary = any(re.search(r'AVCensus: group %d: (phase A ran|ready)' % group, l) for _, l in lines)
+    summary = any(re.search(r'AVCensus: group %d: (phase A ran|ready|cost)' % group, l) for _, l in lines)
     seen, disagree = set(), []
     for lp, l in lines:
         m = re.search(r'AVCensus: trap (\S+) 0x([0-9a-f]{8}) trapno 0x([0-9a-f]+) srr1 0x([0-9a-f]{8})', l)
@@ -301,6 +318,31 @@ def logcheck(path, wpath, group, logs):
         sys.exit(1)
 
 
+def cost(path):
+    """CC5 (LOG.md, "The census for step A"): the cost group. ns per word is
+    the window's time over its words (the harness's own time is in both
+    words alike); the difference is what a trap and its emulation add."""
+    text = open(path).read()
+    m = re.search(r'"CensusCost" = <([0-9a-fA-F]*)>', text)
+    st = re.search(r'"CensusState" = "([^"]*)"', text)
+    if not m or len(m.group(1)) != 2 * struct.calcsize(COST_FMT):
+        sys.exit('%s: no complete CensusCost' % path)
+    v = struct.unpack(COST_FMT, bytes.fromhex(m.group(1)))
+    ticks, ns, mx = v[0:2], v[2:4], v[4:6]
+    n, k, windows, emul, caught, stopped = v[6], v[7], v[8:10], v[10:12], v[12:14], v[14]
+    print('# state: %s; n %d, %d words per window%s' % (st.group(1) if st else '?', n, k,
+          ', stopped in %s' % ('vaddshs', 'vmsumshs')[stopped - 1] if stopped else ''))
+    per = []
+    for w, name in enumerate(('vaddshs', 'vmsumshs')):
+        words_run = windows[w] * k
+        per.append(ns[w] / words_run if words_run else float('nan'))
+        print('%-9s windows %d, words %d, ticks %d, ns %d, ns per word %.1f, longest window %.1f us, '
+              'emulated %d, caught %d' % (name, windows[w], words_run, ticks[w], ns[w], per[w], mx[w] / 1000.0,
+                                          emul[w], caught[w]))
+    print('vmsumshs - vaddshs: %.1f ns per word; longest window %.1f us (limit 1000 us)' % (
+          per[1] - per[0], max(mx) / 1000.0))
+
+
 def main():
     if len(sys.argv) == 4 and sys.argv[1] == 'show':
         show(sys.argv[2], sys.argv[3])
@@ -312,6 +354,8 @@ def main():
         merge(sys.argv[2], sys.argv[3:])
     elif len(sys.argv) == 5 and sys.argv[1] == 'compare':
         compare(sys.argv[2], sys.argv[3], sys.argv[4])
+    elif len(sys.argv) == 3 and sys.argv[1] == 'cost':
+        cost(sys.argv[2])
     else:
         sys.exit(__doc__)
 

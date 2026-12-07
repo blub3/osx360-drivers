@@ -35,6 +35,8 @@ struct cs_ctx {
 #define CS_TRAP    1   /* the word trapped; trapno and SRR1 recorded */
 #define CS_VECOFF  2   /* MSR[VEC] could not be set; the word was not run */
 #define CS_NOTRUN  3   /* not run (phase B: the word trapped in A, or B is off) */
+#define CS_EMUL    4   /* the word trapped and the earlier hook (XenonPlatform's) emulated it;
+                          trapno and SRR1 recorded. Only with the plist key AVCensusChain */
 
 struct cs_rec_a {             /* 24 bytes, big-endian words */
     unsigned int word;
@@ -62,8 +64,19 @@ struct cs_rec_b {             /* 96 bytes */
 struct cs_result {
     struct cs_rec_a a[CS_NWORDS];
     struct cs_rec_b b[CS_NWORDS * CS_NSETS];
-    unsigned int ran, trapped, vecoff, b_run, b_done;
+    unsigned int ran, trapped, vecoff, b_run, b_done, emulated;
 };
+
+/* The cost group (AVCensusCost = n): vaddshs and vmsumshs, n each, CS_COST_K
+   words per window with interrupts off; a window over 1 ms stops the group.
+   Index 0 vaddshs, 1 vmsumshs. Published as CensusCost, big-endian. */
+#define CS_COST_K  8
+struct cs_cost {
+    unsigned long long ticks[2], ns[2], max_ns[2];
+    unsigned int n, k, windows[2], emulated[2], caught[2], stopped, pad;
+};
+extern unsigned int cs_cost_stubs[2 * (CS_COST_K + 1)];
+int cs_cost_run(struct cs_cost *k, unsigned int n);
 
 /* The words in census order (words.inc) and their stubs (stubs.s: word, blr). */
 struct cs_word { const char *name; unsigned int word; };
@@ -79,8 +92,22 @@ void cs_probe(struct cs_ctx *ctx, const unsigned int *stub);
  * and the trap fields (cs_disarm returns 1 if the word trapped). The twin:
  * nothing (no trap is expected on the G5).
  */
-void cs_arm(const unsigned int *word);
+void cs_arm(const unsigned int *word, unsigned int nwords);
+/* 0: ran; 1: trapped and caught by the census; 2: trapped and emulated by
+   the earlier hook. trapno and SRR1 of the first trap. */
 int  cs_disarm(unsigned int *trapno, unsigned int *srr1);
+/* Since the last cs_arm: words emulated by the earlier hook, words caught. */
+void cs_counts(unsigned int *emulated, unsigned int *caught);
+/* Timebase ticks to nanoseconds (kext: absolutetime_to_nanoseconds). */
+unsigned long long cs_ns(unsigned long long ticks);
+
+/* census_hook.c: the census's perfTrapHook (kext and host test). */
+extern volatile unsigned int *cs_hook_ptr;   /* &perfTrapHook */
+extern volatile unsigned int cs_hook_prev;   /* the word found there: 0 or XenonPE's hook */
+int  cs_hook(int trapno, void *ssp, unsigned int dsisr, unsigned long long dar);
+void cs_hook_set(const unsigned int *word, unsigned int nwords);
+int  cs_hook_clear(unsigned int *trapno, unsigned int *srr1);
+void cs_hook_counts(unsigned int *emulated, unsigned int *caught);
 
 /*
  * Runs the words first .. first + count - 1 (one group of groups.txt per

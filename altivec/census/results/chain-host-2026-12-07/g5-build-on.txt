@@ -1,0 +1,9 @@
+kernel md5 def99c6ef0231ea3c2a627dd26201371 perfTrapHook 0x003639cc trap code 0x000a7d18
+K1 imports:      358
+K4 pass: 14 bundles, one executable, plists differ only in their numbers
+K2 pass: no vector or floating-point instruction in the C and C++ parts
+hooktest: hooktest bad=0
+MD5 (build/twin1.txt) = 8d62576d08cc5de70781396c3fe0393a
+MD5 (build/twin2.txt) = 8d62576d08cc5de70781396c3fe0393a
+twin by load: 13 loads, each run twice, the runs identical
+K3 imports not defined in Tiger's kernel:        2

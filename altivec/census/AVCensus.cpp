@@ -20,6 +20,7 @@
 // checked here before anything runs.
 //
 #include <IOKit/IOService.h>
+#include <IOKit/IOPlatformExpert.h>
 #include <IOKit/IOLib.h>
 #include <libkern/c++/OSNumber.h>
 
@@ -28,73 +29,54 @@ extern "C" {
 boolean_t ml_set_interrupts_enabled(boolean_t enable);
 }
 
-#define kTrapSuccess  0   // KERN_SUCCESS
-#define kTrapFailure  5   // KERN_FAILURE
 #define kMSRVec       0x02000000u
-#define kMSRPr        0x00004000u
 
-// struct savearea (osfmk/ppc/savearea.h, xnu-792.24.17): 64-bit fields, low word at +4.
-#define kSaveSRR0Low  0x184
-#define kSaveSRR1Low  0x18C
-#define kSaveExc      0x1B8
-
-static volatile UInt32 *sHookPtr;          // &perfTrapHook
-static volatile UInt32  sTarget;           // address of the probed word, 0 when not armed
-static volatile UInt32  sTrapped, sTrapNo, sSRR1;
 static boolean_t        sInts;
 static struct cs_result sResult;
+static struct cs_cost   sCost;
 
 //
-// The trap hook: trap() calls it first (trap.c:138-139). It takes only a trap
-// of the probed word in supervisor mode, and only once; everything else goes
-// on as without the hook.
+// The hook itself is census_hook.c (cs_hook): a trap of the armed word goes to
+// the earlier hook first (XenonPlatform's, only with AVCensusChain), and the
+// census catches what that refuses; every other trap goes to the earlier hook.
+// Arm: interrupts off, the census's hook in perfTrapHook. Disarm: the earlier
+// word back (0 without a chain, as before), VEC off, interrupts as they were.
 //
-extern "C" int cs_hook(int trapno, void *ssp, unsigned int dsisr, unsigned int dar)
+extern "C" void cs_arm(const unsigned int *word, unsigned int nwords)
 {
-  volatile UInt8 *s = (volatile UInt8 *) ssp;
-  UInt32 srr0 = *(volatile UInt32 *) (s + kSaveSRR0Low);
-  UInt32 srr1 = *(volatile UInt32 *) (s + kSaveSRR1Low);
-  UInt32 exc  = *(volatile UInt32 *) (s + kSaveExc);
-
-  (void) dsisr;
-  (void) dar;
-  if ((sTarget == 0) || (srr0 != sTarget) || (srr1 & kMSRPr) || (exc != (UInt32) trapno)) {
-    return kTrapFailure;
-  }
-  sTrapped = 1;
-  sTrapNo  = (UInt32) trapno;
-  sSRR1    = srr1;
-  sTarget  = 0;
-  *(volatile UInt32 *) (s + kSaveSRR0Low) = srr0 + 4;   // on to the stub's blr
-  return kTrapSuccess;
-}
-
-extern "C" void cs_arm(const unsigned int *word)
-{
-  sInts    = ml_set_interrupts_enabled(false);
-  sTrapped = 0;
-  sTrapNo  = 0;
-  sSRR1    = 0;
-  sTarget  = (UInt32) word;
-  __asm__ volatile ("sync" ::: "memory");
-  *sHookPtr = (UInt32) &cs_hook;
+  sInts = ml_set_interrupts_enabled(false);
+  cs_hook_set(word, nwords);                  // the range, then the census's hook in perfTrapHook
   __asm__ volatile ("sync; isync" ::: "memory");
 }
 
 extern "C" int cs_disarm(unsigned int *trapno, unsigned int *srr1)
 {
   UInt32 msr;
+  int    t;
 
-  *sHookPtr = 0;
-  sTarget   = 0;
+  t = cs_hook_clear(trapno, srr1);            // the earlier word back in perfTrapHook, then the range off
   __asm__ volatile ("sync; isync" ::: "memory");
   __asm__ volatile ("mfmsr %0" : "=r" (msr));
   msr &= ~kMSRVec;
   __asm__ volatile ("mtmsr %0; isync" :: "r" (msr) : "memory");
   ml_set_interrupts_enabled(sInts);
-  *trapno = sTrapNo;
-  *srr1   = sSRR1;
-  return sTrapped ? 1 : 0;
+  return t;
+}
+
+extern "C" void cs_counts(unsigned int *emulated, unsigned int *caught)
+{
+  cs_hook_counts(emulated, caught);
+}
+
+extern "C" unsigned long long cs_ns(unsigned long long ticks)
+{
+  // kern/clock.h: the macro takes an AbsoluteTime and calls the uint64_t
+  // function. PowerPC: absolute time is the timebase.
+  union { uint64_t u; AbsoluteTime a; } t;
+  uint64_t ns = 0;
+  t.u = ticks;
+  absolutetime_to_nanoseconds(t.a, &ns);
+  return ns;
 }
 
 class AVCensus : public IOService {
@@ -119,8 +101,10 @@ bool AVCensus::refuse(const char *why)
 
 bool AVCensus::start(IOService *provider)
 {
-  OSNumber *hookNum, *codeNum, *firstNum, *countNum, *phaseNum, *groupNum;
-  UInt32   hook, code, ha, lo, first, count, phaseB, group;
+  OSNumber *hookNum, *codeNum, *firstNum, *countNum, *phaseNum, *groupNum, *costNum, *fnNum;
+  UInt32   hook, code, ha, lo, first, count, phaseB, group, cost, word;
+  IOPlatformExpert *pe;
+  bool     chain;
   int      res;
 
   if (!super::start(provider)) {
@@ -139,6 +123,9 @@ bool AVCensus::start(IOService *provider)
   countNum = OSDynamicCast(OSNumber, getProperty("AVCensusCount"));
   phaseNum = OSDynamicCast(OSNumber, getProperty("AVCensusPhaseB"));
   groupNum = OSDynamicCast(OSNumber, getProperty("AVCensusGroup"));
+  costNum  = OSDynamicCast(OSNumber, getProperty("AVCensusCost"));
+  chain    = (getProperty("AVCensusChain") == kOSBooleanTrue);
+  cost     = (costNum != NULL) ? costNum->unsigned32BitValue() : 0;
   if ((firstNum == NULL) || (countNum == NULL) || (phaseNum == NULL) || (groupNum == NULL)) {
     return refuse("AVCensusFirst, AVCensusCount, AVCensusPhaseB or AVCensusGroup missing");
   }
@@ -162,16 +149,43 @@ bool AVCensus::start(IOService *provider)
   if ((((volatile UInt32 *) code)[0] != (0x3C400000u | ha)) || (((volatile UInt32 *) code)[1] != (0x81820000u | lo))) {
     return refuse("trap() does not load the hook from AVCensusHook");
   }
-  if (*(volatile UInt32 *) hook != 0) {
-    return refuse("perfTrapHook is in use");
+  // perfTrapHook: 0, or (only with AVCensusChain) XenonPE's AltiVec hook as it
+  // publishes it (XenonAltiVecHookFunction, set when its registry entry is read).
+  word = *(volatile UInt32 *) hook;
+  if (word != 0) {
+    if (!chain) {
+      return refuse("perfTrapHook is in use");
+    }
+    pe    = getPlatform();
+    fnNum = (pe != NULL) ? OSDynamicCast(OSNumber, pe->getProperty("XenonAltiVecHookFunction")) : NULL;
+    if ((fnNum == NULL) || (fnNum->unsigned32BitValue() != word)) {
+      return refuse("perfTrapHook is in use, not by XenonPE's XenonAltiVecHookFunction");
+    }
   }
-  if (count == 0) {
+  setProperty("CensusChain", (word != 0) ? "chained to XenonPE's hook" : chain ? "key on, no earlier hook" : "off");
+  setProperty("CensusPrevHook", word, 32);
+  if ((count == 0) && (cost == 0)) {
     setProperty("CensusState", "ready, nothing run (count 0)");
     IOLog("AVCensus: group %lu: ready, hook at 0x%08lx, nothing run (count 0)\n",
           (unsigned long) group, (unsigned long) hook);
     return true;
   }
-  sHookPtr = (volatile UInt32 *) hook;
+  cs_hook_ptr  = (volatile unsigned int *) hook;
+  cs_hook_prev = word;
+
+  if (cost != 0) {
+    // The cost group (a load of its own: AVCensusCount 0, AVCensusCost n).
+    setProperty("CensusState", "running cost");
+    IOLog("AVCensus: group %lu: start, hook at 0x%08lx, cost group, n %lu, %u words per window\n",
+          (unsigned long) group, (unsigned long) hook, (unsigned long) cost, CS_COST_K);
+    res = cs_cost_run(&sCost, cost);
+    setProperty("CensusCost", &sCost, sizeof (sCost));
+    setProperty("CensusState", (res == 0) ? "cost done" : "cost stopped: a window over 1 ms");
+    IOLog("AVCensus: group %lu: cost %s; windows %u and %u, emulated %u and %u, caught %u and %u\n",
+          (unsigned long) group, (res == 0) ? "done" : "stopped", sCost.windows[0], sCost.windows[1],
+          sCost.emulated[0], sCost.emulated[1], sCost.caught[0], sCost.caught[1]);
+    return true;
+  }
 
   setProperty("CensusState", "running");
   IOLog("AVCensus: group %lu: start, hook at 0x%08lx, phase %s, words %lu to %lu\n", (unsigned long) group,
@@ -181,8 +195,9 @@ bool AVCensus::start(IOService *provider)
   setProperty("CensusA", sResult.a, sizeof (sResult.a));
   setProperty("CensusB", sResult.b, sizeof (sResult.b));
   setProperty("CensusState", (res == 0) ? "done" : (res == -1) ? "done, phase B not possible" : "not run: range");
-  IOLog("AVCensus: group %lu: phase A ran %u trapped %u vecoff %u; phase B %s, %u records\n", (unsigned long) group,
-        sResult.ran, sResult.trapped, sResult.vecoff, sResult.b_run ? "run" : "not run", sResult.b_done);
+  IOLog("AVCensus: group %lu: phase A ran %u trapped %u vecoff %u emulated %u; phase B %s, %u records\n",
+        (unsigned long) group, sResult.ran, sResult.trapped, sResult.vecoff, sResult.emulated,
+        sResult.b_run ? "run" : "not run", sResult.b_done);
   for (int i = 0; i < CS_NWORDS; i++) {
     if (sResult.a[i].outcome == CS_TRAP) {
       IOLog("AVCensus: trap %s 0x%08x trapno 0x%x srr1 0x%08x\n", cs_words[i].name,

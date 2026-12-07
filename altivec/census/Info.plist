@@ -40,6 +40,10 @@
 			<integer>__COUNT__</integer>
 			<key>AVCensusPhaseB</key>
 			<integer>__PHASEB__</integer>
+			<key>AVCensusChain</key>
+			<__CHAIN__/>
+			<key>AVCensusCost</key>
+			<integer>__COST__</integer>
 		</dict>
 	</dict>
 	<key>OSBundleLibraries</key>

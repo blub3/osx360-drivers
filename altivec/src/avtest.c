@@ -985,6 +985,12 @@ static void header(void)
            sysctl_int("hw.cputype"), sysctl_int("hw.cpusubtype"), sysctl_int("hw.optional.altivec"),
            sysctl_int("hw.ncpu"), sysctl_str("hw.model", model, sizeof model),
            sysctl_str("kern.osrelease", rel, sizeof rel));
+    /* The commpage's capabilities word, as libSystem reads it to choose its
+       AltiVec routines (xnu-792.24.17 osfmk/ppc/cpu_capabilities.h: page at
+       0xFFFF8000, _COMM_PAGE_CPU_CAPABILITIES at +0x020, kHasAltivec 0x1).
+       A comment line: the result lines stay as they were. */
+    printf("# commpage capabilities=0x%08x kHasAltivec=%u\n", *(volatile unsigned int *) 0xFFFF8020u,
+           *(volatile unsigned int *) 0xFFFF8020u & 1u);
     /* The stubs as they are in memory now, against the table. */
     for (i = 0; i < NFORMS; i++) {
         unsigned char w[4];

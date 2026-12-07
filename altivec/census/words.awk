@@ -92,4 +92,15 @@ END {
     }
     for (i = 1; i <= cnt; i++) if (!(nms[i] in done)) { print "words.awk: " nms[i] " in no group" > "/dev/stderr"; exit 1 }
     if (k != 175) { print "words.awk: " k " forms, expected 175" > "/dev/stderr"; exit 1 }
+    # The cost group's two stubs (census.h, CS_COST_K = costk words, then blr):
+    # vaddshs, then vmsumshs, with the census's own words.
+    if (out == "s") {
+        costk = 8
+        printf "\t.globl\t_cs_cost_stubs\n_cs_cost_stubs:\n"
+        n2 = split("vaddshs vmsumshs", cw, " ")
+        for (j = 1; j <= n2; j++) {
+            for (i = 0; i < costk; i++) printf "\t.long\t0x%08X\t; cost %s\n", wds[idx[cw[j]]], cw[j]
+            printf "\t.long\t0x4E800020\n"
+        }
+    }
 }

@@ -1,0 +1,164 @@
+#!/usr/bin/env python3
+"""CC1 to CC5 of the census for step A (LOG.md, "The census for step A"), on
+the PC, over what tools/g5-census-chain.sh fetched from the G5. Run from
+altivec/:  python3 -I tools/census-chain-check.py OUT
+OUT holds off/ (the build with the key false), on/ (key true, G13 cost),
+sim/emu/ and sim/ref/ (the twin with emulation simulated, and with one word
+refused), booting-imports.txt. Prints one line per criterion; exit 1 if any
+fails."""
+import os
+import re
+import struct
+import subprocess
+import sys
+
+HERE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+DEC = [sys.executable, '-I', os.path.join(HERE, 'tools', 'census-decode.py')]
+REF = os.path.join(HERE, 'census', 'results', 'g5-twin-groups.txt')
+OLDIMP = os.path.join(HERE, 'census', 'results', 'kext-imports.txt')
+NWORDS, NSETS = 175, 4
+EMU = range(83, 105)            # G08: the 22 that trap on the Xenon
+REFUSED = 88                    # vmsumshs: refused by the simulated hook in sim/ref
+fails = []
+
+
+def say(name, ok, detail):
+    print('%s %s: %s' % (name, 'pass' if ok else 'FAIL', detail))
+    if not ok:
+        fails.append(name)
+
+
+def dec(args):
+    p = subprocess.run(DEC + args, capture_output=True, text=True)
+    return p.returncode, p.stdout, p.stderr
+
+
+def records(text):
+    a = bytes.fromhex(re.search(r'"CensusA" = <([0-9a-f]*)>', text).group(1))
+    b = bytes.fromhex(re.search(r'"CensusB" = <([0-9a-f]*)>', text).group(1))
+    return ([struct.unpack('>6I', a[i:i + 24]) for i in range(0, len(a), 24)],
+            [struct.unpack('>24I', b[i:i + 96]) for i in range(0, len(b), 96)])
+
+
+def loads(folder):
+    return sorted(os.path.join(folder, f) for f in os.listdir(folder)
+                  if re.match(r'G(0\d|1[0-2])(-1)?\.txt$', f))
+
+
+def merged(name, folder, words):
+    rc, out, err = dec(['merge', words] + loads(folder))
+    if rc != 0:
+        say(name, False, 'merge failed: ' + err.strip().replace('\n', '; '))
+        return None
+    path = os.path.join(os.path.dirname(folder.rstrip('/')), os.path.basename(folder.rstrip('/')) + '-merged.txt')
+    open(path, 'w').write(out)
+    return path
+
+
+def execs(folder):
+    n = {}
+    for f in os.listdir(folder):
+        if f.endswith('.err'):
+            for line in open(os.path.join(folder, f)):
+                m = re.match(r'twin-exec (\d+) (\S+) (\d+)$', line)
+                if m:
+                    n[int(m.group(1))] = n.get(int(m.group(1)), 0) + int(m.group(3))
+    return n
+
+
+def summary(table):
+    return dict((k.rsplit(' ', 1)[0], int(k.rsplit(' ', 1)[1]))
+                for k in table.strip().splitlines()[-1][len('summary: '):].split(', '))
+
+
+def main():
+    out = sys.argv[1]
+    off, on = os.path.join(out, 'off'), os.path.join(out, 'on')
+    words = os.path.join(on, 'words.txt')
+
+    # CC1: imports; one executable for both builds; K2, K4.
+    old = set(open(OLDIMP).read().split())
+    new = set(l.split()[0] for l in open(os.path.join(on, 'imports.txt')) if l.strip())
+    boot = set(open(os.path.join(out, 'booting-imports.txt')).read().split())
+    added, gone = sorted(new - old), sorted(old - new)
+    allowed = {'__ZN9IOService11getPlatformEv', '_kOSBooleanTrue', '_absolutetime_to_nanoseconds'}
+    exe_off = open(os.path.join(off, 'run', 'g00', 'AVCensus.kext', 'Contents', 'MacOS', 'AVCensus'), 'rb').read()
+    exe_on = open(os.path.join(on, 'run', 'g00', 'AVCensus.kext', 'Contents', 'MacOS', 'AVCensus'), 'rb').read()
+    btxt = open(os.path.join(off, 'build.txt')).read() + open(os.path.join(on, 'build.txt')).read()
+    # K3 as before: the census of 2026-12-07 09:21 had the same two (census/results/g5-build.txt).
+    k3_before = {'__ZN15IORegistryEntry25_RESERVEDIORegistryEntry5Ev', '__ZN9IOService19_RESERVEDIOService3Ev'}
+    k3 = [set(open(os.path.join(d, 'imports-missing.txt')).read().split()) for d in (off, on)]
+    ok = (set(added) <= allowed and not gone and all(s in boot for s in added) and exe_off == exe_on and
+          sum(l.startswith('K2 pass') for l in btxt.splitlines()) == 2 and
+          any(l.startswith('K4 pass: 13 bundles') for l in btxt.splitlines()) and
+          any(l.startswith('K4 pass: 14 bundles') for l in btxt.splitlines()) and
+          k3[0] == k3_before and k3[1] == k3_before)
+    say('CC1', ok, '%d imports (%d before), new: %s, gone: %s; each new one in the booting mkext: %s; '
+        'executable of the key-off and key-on builds identical: %s; %s' % (
+            len(new), len(old), ' '.join(added) or 'none', ' '.join(gone) or 'none',
+            all(s in boot for s in added), exe_off == exe_on,
+            '; '.join(l for l in btxt.splitlines() if l.startswith(('K2', 'K4')))) +
+        '; K3 the same two as before (%s): %s' % (' '.join(sorted(k3_before)), k3[0] == k3_before and k3[1] == k3_before))
+
+    # CC2: the key off, as today: the 13 loads' twin, merged, equals the reference byte for byte.
+    m_off = merged('CC2', os.path.join(off, 'twin'), words)
+    if m_off:
+        same = open(m_off, 'rb').read() == open(REF, 'rb').read()
+        m_on = merged('CC2', os.path.join(on, 'twin'), words)
+        same_on = m_on is not None and open(m_on, 'rb').read() == open(REF, 'rb').read()
+        say('CC2', same and same_on, '13 loads of the twin merged, byte-identical to census/results/g5-twin-groups.txt: '
+            'key-off build %s, key-on build %s' % (same, same_on))
+
+    ref_a, ref_b = records(open(REF).read())
+
+    # CC3: emulation simulated for G08's 22.
+    m_emu = merged('CC3', os.path.join(out, 'sim', 'emu'), words)
+    if m_emu:
+        rc, table, err = dec(['compare', m_emu, REF, words])
+        open(os.path.join(out, 'sim', 'emu-table.md'), 'w').write(table)
+        s = summary(table)
+        a, b = records(open(m_emu).read())
+        others = all(a[i] == ref_a[i] and b[i * NSETS:(i + 1) * NSETS] == ref_b[i * NSETS:(i + 1) * NSETS]
+                     for i in range(NWORDS) if i not in EMU)
+        emu_ok = all(a[i][1] == 4 and a[i][2] == 0x1C and all(r[2] == 4 for r in b[i * NSETS:(i + 1) * NSETS])
+                     for i in EMU)
+        n = execs(os.path.join(out, 'sim', 'emu'))
+        per = sorted(set(n.get(i, 0) for i in EMU))
+        say('CC3', s == {'emulated': 22, 'works': 153} and others and emu_ok and per == [6] and sum(n.values()) == 132,
+            'table %s; the 22 emulated in A and in all 4 B sets: %s; every other record identical to CC2: %s; '
+            'executions per word %s, in all %d' % (s, emu_ok, others, per, sum(n.values())))
+
+    # CC4a: one of the 22 refused: a record "trap", B not run for it, nothing else changed.
+    m_ref = merged('CC4a', os.path.join(out, 'sim', 'ref'), words)
+    if m_ref and m_emu:
+        rc, table, err = dec(['compare', m_ref, REF, words])
+        s = summary(table)
+        a, b = records(open(m_ref).read())
+        ea, eb = records(open(m_emu).read())
+        r = REFUSED
+        rec = a[r][1] == 1 and a[r][2] == 0x1C and all(x[2] == 3 for x in b[r * NSETS:(r + 1) * NSETS])
+        rest = all(a[i] == ea[i] and b[i * NSETS:(i + 1) * NSETS] == eb[i * NSETS:(i + 1) * NSETS]
+                   for i in range(NWORDS) if i != r)
+        n = execs(os.path.join(out, 'sim', 'ref'))
+        say('CC4a', s == {'emulated': 21, 'traps': 1, 'works': 153} and rec and rest and n.get(r) == 2,
+            'word %d refused: table %s; its A record "trap" 0x1C and its 4 B records "notrun": %s; '
+            'every other record as in CC3: %s; executed %s times (A in G08 and G12)' % (r, s, rec, rest, n.get(r)))
+
+    # CC4b: the hook function on the host.
+    ht = open(os.path.join(on, 'hooktest.txt')).read()
+    cases = ht.count('\npass ') + ht.startswith('pass ')
+    say('CC4b', 'hooktest bad=0' in ht and 'FAIL' not in ht, '%d cases pass, %s' % (cases, ht.strip().splitlines()[-1]))
+
+    # CC5: the cost group on the G5 twin.
+    rc, cost, err = dec(['cost', os.path.join(on, 'twin', 'G13-1.txt')])
+    lines = cost.strip().splitlines()
+    mx = re.search(r'longest window ([0-9.]+) us \(limit', cost)
+    say('CC5', rc == 0 and 'cost done' in cost and mx is not None and float(mx.group(1)) < 1000,
+        ' | '.join(lines) if lines else err.strip())
+
+    print('chain check: %s' % ('PASS' if not fails else 'FAIL ' + ' '.join(fails)))
+    sys.exit(1 if fails else 0)
+
+
+if __name__ == '__main__':
+    main()

@@ -125,7 +125,7 @@ static void run_a(struct cs_result *r, int i)
         return;   /* stays CS_NOTRUN */
     fill_scratch(0);
     c->phase = 0;
-    cs_arm(stub);
+    cs_arm(stub, 1);
     cs_probe(c, stub);
     t = cs_disarm(&trapno, &srr1);
     a->msr_before = c->msr_before;
@@ -133,11 +133,16 @@ static void run_a(struct cs_result *r, int i)
     if (c->skipped) {
         a->outcome = CS_VECOFF;
         r->vecoff++;
-    } else if (t) {
+    } else if (t == 1) {
         a->outcome = CS_TRAP;
         a->trapno = trapno;
         a->srr1 = srr1;
         r->trapped++;
+    } else if (t == 2) {
+        a->outcome = CS_EMUL;
+        a->trapno = trapno;
+        a->srr1 = srr1;
+        r->emulated++;
     } else {
         a->outcome = CS_RAN;
         r->ran++;
@@ -150,7 +155,7 @@ int cs_run(struct cs_result *r, int first, int count, int do_b)
     unsigned int trapno, srr1, set, k;
     int i, t, need[4], ok, end = first + count;
 
-    r->ran = r->trapped = r->vecoff = r->b_run = r->b_done = 0;
+    r->ran = r->trapped = r->vecoff = r->b_run = r->b_done = r->emulated = 0;
 
     /* Every record first says "not run" and carries its word. */
     for (i = 0; i < CS_NWORDS; i++) {
@@ -205,21 +210,25 @@ int cs_run(struct cs_result *r, int first, int count, int do_b)
             const unsigned char *m;
 
             zero_ctx(c);
-            if (!ok || r->a[i].outcome != CS_RAN || set_regs(c, stub[0]) < 0)
+            if (!ok || (r->a[i].outcome != CS_RAN && r->a[i].outcome != CS_EMUL) || set_regs(c, stub[0]) < 0)
                 continue;   /* stays CS_NOTRUN */
             fill_scratch(set);
             set_inputs(c, set);
             c->phase = 1;
-            cs_arm(stub);
+            cs_arm(stub, 1);
             cs_probe(c, stub);
             t = cs_disarm(&trapno, &srr1);
-            if (t) {
+            if (t == 1) {
                 b->outcome = CS_TRAP;
                 b->trapno = trapno;
                 b->srr1 = srr1;
                 continue;
             }
-            b->outcome = c->skipped ? CS_VECOFF : CS_RAN;
+            b->outcome = c->skipped ? CS_VECOFF : (t == 2) ? CS_EMUL : CS_RAN;
+            if (t == 2) {
+                b->trapno = trapno;
+                b->srr1 = srr1;
+            }
             b->cr = c->cr_out;
             for (k = 0; k < 4; k++)
                 b->vd[k] = c->vout[k];
@@ -232,4 +241,64 @@ int cs_run(struct cs_result *r, int first, int count, int do_b)
         }
 
     return (do_b && !ok) ? -1 : 0;
+}
+
+static unsigned long long cs_tb(void)
+{
+    unsigned int hi1, lo, hi2;
+    do {
+        __asm__ volatile ("mftbu %0" : "=r" (hi1));
+        __asm__ volatile ("mftb %0" : "=r" (lo));
+        __asm__ volatile ("mftbu %0" : "=r" (hi2));
+    } while (hi1 != hi2);
+    return ((unsigned long long) hi1 << 32) | lo;
+}
+
+/*
+ * The cost group: vaddshs (index 0, runs) and vmsumshs (index 1, traps on the
+ * Xenon), n each, CS_COST_K words per window with interrupts off (cs_arm), on
+ * input set 2. The timebase is read inside the window, around the words.
+ * A window over 1 ms stops the group (stopped = 1 + the word's index).
+ * No 64-bit division: n / CS_COST_K is 32-bit; the PC divides the totals.
+ */
+int cs_cost_run(struct cs_cost *k, unsigned int n)
+{
+    struct cs_ctx *c = &cs_c;
+    unsigned int w, i, nw, e, ca, trapno, srr1;
+    unsigned long long t0, t1, d, ns;
+    unsigned char *p = (unsigned char *) k;
+
+    for (i = 0; i < sizeof *k; i++)
+        p[i] = 0;
+    k->n = n;
+    k->k = CS_COST_K;
+    nw = n / CS_COST_K;
+    for (w = 0; w < 2; w++) {
+        const unsigned int *stub = &cs_cost_stubs[w * (CS_COST_K + 1)];
+        for (i = 0; i < nw; i++) {
+            zero_ctx(c);
+            set_inputs(c, 2);
+            c->phase = 1;
+            cs_arm(stub, CS_COST_K);
+            t0 = cs_tb();
+            cs_probe(c, stub);
+            t1 = cs_tb();
+            cs_disarm(&trapno, &srr1);
+            cs_counts(&e, &ca);
+            d = t1 - t0;
+            ns = cs_ns(d);
+            k->ticks[w] += d;
+            k->ns[w] += ns;
+            if (ns > k->max_ns[w])
+                k->max_ns[w] = ns;
+            k->windows[w]++;
+            k->emulated[w] += e;
+            k->caught[w] += ca;
+            if (ns > 1000000ULL) {
+                k->stopped = 1 + w;
+                return -1;
+            }
+        }
+    }
+    return 0;
 }

@@ -1,0 +1,13 @@
+pass not armed, no earlier hook: failure, SRR0 unchanged
+pass not armed, earlier hook emulates: forwarded, success
+pass armed for another word: forwarded, the refusal returned, nothing recorded
+pass its probe, earlier hook emulates: emulated (2), SRR0 + 4 once, trapno and SRR1 kept
+pass its probe, earlier hook refuses: caught (1), SRR0 + 4, success to trap()
+pass its probe, no earlier hook: caught (1), SRR0 + 4
+pass the armed word in user mode: forwarded, the refusal returned
+pass a trap whose save_exception is not trapno: failure, SRR0 unchanged
+pass a window of 8, the hook emulates: 8 emulated, 0 caught
+pass a window of 8, the hook refuses: 0 emulated, 8 caught
+pass after disarm nothing is armed: failure, SRR0 unchanged
+pass arm put the census's hook in perfTrapHook, disarm put the earlier word back (0, emulating, refusing), every time
+hooktest bad=0

@@ -1,0 +1,4 @@
+# state: cost done; n 10000, 8 words per window
+vaddshs   windows 1250, words 10000, ticks 2831, ns 84930, ns per word 8.5, longest window 2.5 us, emulated 0, caught 0
+vmsumshs  windows 1250, words 10000, ticks 2751, ns 82530, ns per word 8.3, longest window 0.1 us, emulated 0, caught 0
+vmsumshs - vaddshs: -0.2 ns per word; longest window 2.5 us (limit 1000 us)

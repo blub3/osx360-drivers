@@ -6,11 +6,18 @@
 set -eu
 here=$(cd "$(dirname "$0")/.." && pwd)
 SSH="ssh -o IgnoreUnknown=UseKeychain"
-R=osx360-build/altivec/census-tree
 # HALVE="G05" builds that group as two loads (census/Makefile); CENSUS_OUT
 # another output folder on the PC, so that a test does not replace the
-# bundles that were staged on the Xbox.
+# bundles that were staged on the Xbox; CENSUS_G5DIR another folder on the G5
+# (default the census's, census-tree). CHAIN=true sets the plist key
+# AVCensusChain (step A), COST=n adds G13, the cost group (census/Makefile).
+R=${CENSUS_G5DIR:-osx360-build/altivec/census-tree}
+case "$R" in osx360-build/altivec/*) ;; *) echo "CENSUS_G5DIR must be under osx360-build/altivec/"; exit 2 ;; esac
 HALVE=${HALVE:-}
+CHAIN=${CHAIN:-false}
+COST=${COST:-0}
+case "$CHAIN" in true|false) ;; *) echo "CHAIN is true or false"; exit 2 ;; esac
+case "$COST" in *[!0-9]*|'') echo "COST is a number"; exit 2 ;; esac
 out=${CENSUS_OUT:-$here/out/census}
 mkdir -p "$out"
 
@@ -32,20 +39,26 @@ $SSH g5 "set -e; cd $R/census
   test -n \"\$code\" || { echo 'hook load not found in _trap'; exit 1; }
   echo \"kernel md5 $KMD5 perfTrapHook 0x\$hook trap code 0x\$code\"
   uptime
-  nice make SDK=\$HOME/osx360-build/osx360-drivers/MacPPCKernelSDK/Headers HOOK=\$h TRAPCODE=\$((0x\$code)) HALVE='$HALVE' clean all check
+  nice make SDK=\$HOME/osx360-build/osx360-drivers/MacPPCKernelSDK/Headers HOOK=\$h TRAPCODE=\$((0x\$code)) HALVE='$HALVE' CHAIN=$CHAIN COST=$COST clean all check
+  ./build/hooktest > build/hooktest.txt || { cat build/hooktest.txt; echo 'hooktest failed'; exit 1; }
+  echo \"hooktest: \$(tail -1 build/hooktest.txt)\"
   ./build/census_twin > build/twin1.txt
   ./build/census_twin > build/twin2.txt
   md5 build/twin1.txt build/twin2.txt
   mkdir -p build/twin
   while read g f c b label; do
+    if [ \$g = G13 ]; then   # the cost group: timings differ from run to run, so one run
+      CENSUS_TWIN_COST=$COST ./build/census_twin \$f \$c \$b > build/twin/\$g-1.txt 2> build/twin/\$g-1.err
+      continue
+    fi
     for k in 1 2; do ./build/census_twin \$f \$c \$b > build/twin/\$g-\$k.txt; done
     cmp -s build/twin/\$g-1.txt build/twin/\$g-2.txt || { echo \"twin \$g: the two runs differ\"; exit 1; }
   done < build/run/loads.txt
-  echo \"twin by load: \$(ls build/twin/*-1.txt | wc -l | tr -d ' ') loads, each run twice, the runs identical\"
+  echo \"twin by load: \$(ls build/twin/*-2.txt | wc -l | tr -d ' ') loads, each run twice, the runs identical\"
   nm -g $K | awk 'NF == 3 { print \$3 }' | sort -u > build/kernel-syms.txt
   awk '{ print \$1 }' build/imports.txt | sort -u | comm -23 - build/kernel-syms.txt > build/imports-missing.txt
   echo \"K3 imports not defined in Tiger's kernel: \$(wc -l < build/imports-missing.txt)\"
-  cd build && tar cf census-out.tar run words.txt groups.txt imports.txt imports-missing.txt twin1.txt twin2.txt twin" > "$out/build.txt" 2>&1 || { cat "$out/build.txt"; exit 1; }
+  cd build && tar cf census-out.tar run words.txt groups.txt imports.txt imports-missing.txt twin1.txt twin2.txt twin hooktest.txt" > "$out/build.txt" 2>&1 || { cat "$out/build.txt"; exit 1; }
 rm -rf "$out/run" "$out/twin"
 $SSH g5 "cat $R/census/build/census-out.tar" | tar xf - -C "$out"
-grep -E '^(kernel|K1|K2|K3|K4|twin|MD5)' "$out/build.txt" || true
+grep -E '^(kernel|K1|K2|K3|K4|twin|MD5|hooktest)' "$out/build.txt" || true

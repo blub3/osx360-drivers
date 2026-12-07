@@ -148,7 +148,7 @@ run)
   n=$(gnum "$g")
   "$DESK" check altivec || die "the altivec thread does not hold the Xbox"
   mkdir -p "$SIT"
-  for x in ioreg load.txt dmesg syslog result; do
+  for x in ioreg load.txt dmesg syslog result xav-before xav-after; do
     [ ! -e "$SIT/$g.$x" ] || die "$g has a record in $SIT already ($g.$x); move it away first (never overwrite a result)"
   done
   grep -qx 'PRE PASS' "$SIT/pre.txt" 2>/dev/null || die "pre has not passed (T5, T6)"
@@ -171,6 +171,11 @@ run)
   "$DESK" note altivec "census $what: loading now; if the console stops, the stop is in $g"
   X 20 "test \$(kextstat | grep -c AVCensus) = 0 || exit 9; logger -t AVCensus-sitting 'census $what: loading now'; sync" ||
     die "before the load: the Xbox does not answer, or an AVCensus is loaded"
+  # XenonPE's AltiVec properties before the load: reading them is also what
+  # makes XenonPE publish XenonAltiVecHookFunction (it sets its properties in
+  # serializeProperties), which a chaining census compares with perfTrapHook.
+  X 30 "ioreg -w0 -c XenonPE | grep XenonAltiVec; true" > "$SIT/$g.xav-before"
+  echo "XenonPE before: $(grep -c XenonAltiVec "$SIT/$g.xav-before") XenonAltiVec properties"
   t0=$(date +%s)
   X 75 "cd $RDIR/$(echo "$g" | tr G g) && sudo kextload AVCensus.kext 2>&1; echo kextload exit \$?" | tee "$SIT/$g.load.txt"
   rc=${PIPESTATUS[0]}
@@ -189,6 +194,7 @@ run)
   fi
   X 30 "ioreg -w0 -c AVCensus; echo ioreg exit \$? >&2" > "$SIT/$g.ioreg" 2>> "$SIT/$g.load.txt"
   echo "ioreg: $(wc -c < "$SIT/$g.ioreg") bytes; $(tail -1 "$SIT/$g.load.txt")"
+  X 30 "ioreg -w0 -c XenonPE | grep XenonAltiVec; true" > "$SIT/$g.xav-after"
   # T1: unload only when the record is on the PC and decodes.
   if ! $DECODE check "$SIT/$g.ioreg" "$first" "$count" "$phaseb" > "$SIT/$g.result" 2>&1; then
     cat "$SIT/$g.result"
@@ -207,14 +213,25 @@ run)
     st=$(grep -o '"CensusState" = "[^"]*"' "$SIT/$g.ioreg" | head -1)
     [ "$p" = 0 ] && echo "C2 C3 pass: $st, merge problems 0" || echo "C2 C3 FAIL: $st, merge problems $p"
     $DECODE logcheck "$SIT/$g.ioreg" "$OUT/words.txt" "$n" "$SIT/$g.dmesg" "$SIT/$g.syslog" 2>&1
+    ! grep -q '"CensusCost" = ' "$SIT/$g.ioreg" || $DECODE cost "$SIT/$g.ioreg" 2>&1
+    grep -o '"Census\(Chain\|PrevHook\)" = [^,}]*' "$SIT/$g.ioreg" | sed 's/^/chain: /'
     grep -qx 'kextunload exit 0' "$SIT/$g.load.txt" && grep -qx 'AVCensus in kextstat: 0' "$SIT/$g.load.txt" &&
       echo "C5 pass: kextunload exit 0, AVCensus gone from kextstat" || echo "C5 FAIL"
+    # CC4c (LOG.md, "The census for step A"): perfTrapHook holds XenonPE's hook again.
+    xv() { sed -n "s/.*\"XenonAltiVec$1\" = \\([0-9]*\\).*/\\1/p" "$SIT/$g.xav-after" | head -1; }
+    if [ "$(xv Installed)" = 1 ]; then
+      [ -n "$(xv HookWord)" ] && [ "$(xv HookWord)" = "$(xv HookFunction)" ] &&
+        echo "CC4c pass: perfTrapHook after the load holds XenonPE's hook ($(xv HookWord))" ||
+        echo "CC4c FAIL: perfTrapHook after the load $(xv HookWord), XenonPE's hook $(xv HookFunction)"
+    else
+      echo "CC4c: XenonPE's AltiVec hook not installed (XenonAltiVecInstalled $(xv Installed))"
+    fi
   } >> "$SIT/$g.result"
   if grep -q '^C1 pass' "$SIT/$g.result" && grep -q '^C2 C3 pass' "$SIT/$g.result" && grep -q '^C5 pass' "$SIT/$g.result"; then
     echo "$g pass C1 C2 C5" >> "$SIT/$g.result"
   fi
   cat "$SIT/$g.result"
-  res=$(grep -hE "AVCensus: (group $n: (phase A ran|ready)|not run)" "$SIT/$g.dmesg" "$SIT/$g.syslog" 2>/dev/null | tail -1 | sed 's/.*AVCensus: //')
+  res=$(grep -hE "AVCensus: (group $n: (phase A ran|ready|cost)|not run)" "$SIT/$g.dmesg" "$SIT/$g.syslog" 2>/dev/null | tail -1 | sed 's/.*AVCensus: //')
   "$DESK" note altivec "census $g ran: ${res:-summary line lost}; $(grep -c 'FAIL' "$SIT/$g.result") failed checks; $(grep -o 'C4 [a-z ]*:' "$SIT/$g.result"); record on the PC; next: ${next:-the health check}"
   grep -q 'FAIL' "$SIT/$g.result" && die "$g: a check failed (see $SIT/$g.result); stop and tell the lead"
   [ "$g" != G00 ] || echo "census-sitting: G00 passed: the chain works on Tiger (T2); G01 may run"
