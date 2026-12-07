@@ -51,6 +51,7 @@ static struct step steps[NSTEPS] = {
 
 static sigjmp_buf env;
 static volatile int cur = -1;
+static int k;
 
 static void handler(int sig, siginfo_t *si, void *uc)
 {
@@ -110,16 +111,17 @@ int main(void)
     for (i = 0; i < (int) (sizeof sigs / sizeof sigs[0]); i++)
         sigaction(sigs[i], &sa, NULL);
 
-    /* The steps. The start value goes into step 5 once step 0 has read it. */
-    for (i = 0; i < NSTEPS; i++) {
+    /* The steps. The start value goes into step 5 once step 0 has read it.
+       The counter is static: siglongjmp may not restore a local one. */
+    for (k = 0; k < NSTEPS; k++) {
         if (sigsetjmp(env, 1) == 0) {
-            cur = i;
-            if (i == 5)
+            cur = k;
+            if (k == 5)
                 steps[5].value = steps[0].value;
-            if (steps[i].write)
-                b0_mtvrsave(steps[i].value);
+            if (steps[k].write)
+                b0_mtvrsave(steps[k].value);
             else
-                steps[i].value = b0_mfvrsave();
+                steps[k].value = b0_mfvrsave();
         }
         cur = -1;
     }

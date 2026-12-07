@@ -1,0 +1,15 @@
+# b0: VRSAVE (SPR 256) in user mode (OSX360, B0)
+# machine cputype=18 cpusubtype=100 altivec=1 ncpu=2 model=PowerMac11,2 osrelease=9.8.0
+# commpage capabilities=0x38020f13: kHasAltivec k64Bit kCache128 kDataStreamsAvailable kDcbtStreamsAvailable kFastThreadLocalStorage kHasGraphicsOps ncpus=2
+words mfspr_r3_256=0x7C6042A6 at 0x000029c4 mtspr_256_r3=0x7C6043A6 at 0x000029cc
+step 0 mfspr_r3_256 0x7C6042A6 read the start value > ran value=0x00000000
+step 1 mtspr_256_r3 0x7C6043A6 write pattern 1 > ran wrote=0xA5C3F00F
+step 2 mfspr_r3_256 0x7C6042A6 read back pattern 1 > ran value=0xA5C3F00F
+step 3 mtspr_256_r3 0x7C6043A6 write pattern 2 > ran wrote=0x5A3C0FF0
+step 4 mfspr_r3_256 0x7C6042A6 read back pattern 2 > ran value=0x5A3C0FF0
+step 5 mtspr_256_r3 0x7C6043A6 write the start value back > ran wrote=0x00000000
+step 6 mfspr_r3_256 0x7C6042A6 read back the start value > ran value=0x00000000
+verdict mfspr_r3_256 runs
+verdict mtspr_256_r3 runs
+verdict VRSAVE works: both patterns and the start value read back
+end steps=7

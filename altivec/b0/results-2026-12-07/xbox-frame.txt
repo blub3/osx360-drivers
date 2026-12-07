@@ -1,0 +1,5 @@
+copy: 04b16153000496f355869a0dcd2989f0 (md5 on the Xbox), -rwxr-xr-x 13888
+user: the normal user (not root)
+exit 2
+before: booted 12-07 11:12:07; firmware handle 07e69a14; kboot.conf 7cc608c9f2327de0e5f44feb9c53bb86 default=rfsen; drivers: XenonPlatform XenonPCI XenonFramebufferTest XenonSATA XenonEthernet XenonAudio XenonSMC; processors running 1; no panic.log; drivers loaded one by one, cache was out of date (BootXCacheHits 0x00006081)
+after:  booted 12-07 11:12:07; firmware handle 07e69a14; kboot.conf 7cc608c9f2327de0e5f44feb9c53bb86 default=rfsen; drivers: XenonPlatform XenonPCI XenonFramebufferTest XenonSATA XenonEthernet XenonAudio XenonSMC; processors running 1; no panic.log; drivers loaded one by one, cache was out of date (BootXCacheHits 0x00006081)

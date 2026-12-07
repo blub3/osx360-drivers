@@ -1082,6 +1082,61 @@ inside a step (SIGILL, SIGTRAP, SIGBUS, SIGSEGV, SIGFPE) is caught by a
 - **V6 After:** `desk.sh state` the same boot, nothing loaded by hand, and
   the Xbox released: "left: nothing; files in ~/osx360-altivec/b0/".
 
+### Results (11:20 to 11:22)
+
+Records: `b0/results-2026-12-07/` (G5 build and run, the Xbox's run and
+frame, without the user's name).
+
+- **V1 pass** (G5, 11:20, load 0.63). First build with `gcc-4.2`: `-Werror`
+  stopped it, because the step counter could be clobbered by `siglongjmp`
+  (it is static now). It also linked `libgcc_s`. Rebuilt with AV-1's flags
+  (`gcc-4.0 -mcpu=750 -force_cpusubtype_ALL -static-libgcc`): cpusubtype
+  ALL, libSystem only, in `vrsave.o` 0 vector or float words and 0 SPR words
+  other than lr/ctr/xer. `otool`: `mfspr r3,VRsave`, `mtspr VRsave,r3`;
+  the program reads `0x7C6042A6`, `0x7C6043A6`. Binary MD5 `04b16153…`.
+- **V2 pass** (G5): three runs, exit 0, outputs identical (`57f15c64…`).
+  Start value `0x00000000`; both patterns and the start value read back.
+  Commpage `0x38020f13`.
+- **V3 pass** (Xbox): claimed 11:21:29 (not quiet) after reading the desk
+  log. Boot 11:12:07 `rfsen`, one processor, nothing loaded by hand, before
+  and after. The copy's MD5 equals the build. Run as the normal user, no
+  `sudo`, 11:21:43.
+- **V4 result (c), "not kept":** exit 2, **no signal**, `end steps=7`.
+  `mfspr r3,256` and `mtspr 256,r3` both run in user mode, but every read
+  is `0x00000000`: the start value, after `0xA5C3F00F` and after
+  `0x5A3C0FF0`. So VRSAVE keeps no value in user mode on today's boot. The
+  Xbox's commpage is `0x00060812` (k64Bit, kCache128, TLS, ncpus 6; no
+  AltiVec, no stream bits). So today's commpage runs `bcopy_64` and
+  `bzero_128`, as the reading assumed. `hw.optional.altivec` does not
+  exist on Tiger (-1); `kern.osrelease` printed "?" (the sysctl failed;
+  why is not known).
+- **V5:** nothing of it. **V6 pass:** the same boot after, released 11:22:08
+  ("left: nothing loaded, nothing changed …; the probe's files in
+  ~/osx360-altivec/b0/").
+
+**What the 0 can be (reading, 11:22, xnu-792.24.17 `osfmk/ppc/`).** Today
+(featAltivec off) the exception entry stores 0 into `savevrsave` without
+reading VRSAVE ("li r19,0 ; Assume no Altivec", `lowmem_vectors.s:2037`,
+`:2050`, `:2064`). Every exception exit writes that back ("noavec2s: mtspr
+vrsave,r27", `:3455`, `:3465`). So any exception between a write and its
+read gives 0. Two readings, which this run cannot tell apart:
+- **H1:** the Xenon keeps no user write to SPR 256 (or reads it as 0 in
+  user mode).
+- **H2:** the user `mtspr` enters the kernel (an exception that Tiger
+  returns from without a signal), and the exit writes 0.
+
+Why it matters for B: Tiger's context switch trusts VRSAVE ("Check VRSave
+to see if we really need to save anything", `cswtch.s:1396`; "The VRSave
+was 0, so there is nothing to save", `:1435`; `vr_store` "according to
+vrsave", `:1455`). Under H1, a process in `bcopy_970` would lose its vector
+registers at a switch: silent corruption, not a SIGILL. Under H2 with
+MSR[VEC] on for the thread (as B would have it), it may simply work.
+Neither is measured. A timebase read around each step, as a user program
+on today's kernel, would show a trap (microseconds rather than
+nanoseconds) and tell H2 from H1. That is a second run, the lead's to
+order. Whether VRSAVE keeps a value with MSR[VEC] on, or in supervisor
+mode, only a run under B (or a kext) shows.
+
 ## Next step
 
 - **The census has run** (2026-12-07 09:17 to 09:24, "The census on the
@@ -1101,3 +1156,7 @@ inside a step (SIGILL, SIGTRAP, SIGBUS, SIGSEGV, SIGFPE) is caught by a
   is the lead's and the owner's to place, with platform's XenonPlatform
   0.0.5d8 and its key on; the run step reads XenonPE first (CC4c after each
   load). Nothing of it is on the Xbox.
+- **B0 has run** (11:21, "B0, VRSAVE in user mode"): no signal, but VRSAVE
+  reads 0 after every write in user mode (result (c), "not kept"). Before
+  B goes into a sitting, H1 against H2 should be decided; the timing probe
+  (a user program, no restart) waits for the lead's word.

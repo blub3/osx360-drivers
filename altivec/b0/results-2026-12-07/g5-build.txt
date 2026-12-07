@@ -1,0 +1,14 @@
+_b0_mfvrsave:
+00000000	mfspr	r3,VRsave
+_b0_mtvrsave:
+00000008	mtspr	VRsave,r3
+== in vrsave.o, vector or float words: 0 , SPR words other than lr, ctr, xer: 0
+ 0xfeedface      18          0  0x00          2    10       1288 0x00000085
+	/usr/lib/libSystem.B.dylib (compatibility version 1.0.0, current version 88.3.10)
+run 1 exit 0
+run 2 exit 0
+run 3 exit 0
+MD5 (build/run1.txt) = 57f15c640b774d03b6b918f51ffef58f
+MD5 (build/run2.txt) = 57f15c640b774d03b6b918f51ffef58f
+MD5 (build/run3.txt) = 57f15c640b774d03b6b918f51ffef58f
+MD5 (build/vrsave) = 04b16153000496f355869a0dcd2989f0
