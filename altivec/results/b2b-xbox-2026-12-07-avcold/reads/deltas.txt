@@ -10,3 +10,11 @@ absolute: EmulatedUser 1910441, EmulatedCold 59, RefusedNoVec 0, Mismatch 0, Ref
 changed: EmulatedUser +2332, HookTicks +259144, ProgramTraps +2332
 stop keys risen: none
 absolute: EmulatedUser 1912773, EmulatedCold 59, RefusedNoVec 0, Mismatch 0, RefusedIntsOn 0
+== C2-before -> C2 (build 46ec0183)
+changed: EmulatedCold +104, EmulatedUser +543156, HookTicks +53526304, ProgramTraps +543156
+stop keys risen: none
+absolute: EmulatedUser 31350030, EmulatedCold 3387, RefusedNoVec 0, Mismatch 0, RefusedIntsOn 0
+== C2 -> Y2 (build 46ec0183)
+changed: EmulatedCold +184, EmulatedUser +501944, HookTicks +49495342, ProgramTraps +501944
+stop keys risen: none
+absolute: EmulatedUser 31851974, EmulatedCold 3571, RefusedNoVec 0, Mismatch 0, RefusedIntsOn 0

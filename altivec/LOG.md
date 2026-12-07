@@ -1879,12 +1879,35 @@ at all, and B stops there.
       reason is to be read.
   - yield: `EmulatedCold` rises by the words that came cold; recorded.
 
+### The re-run with build `46ec0183`, 20:10 to 20:11 (the lead's word after the owner's minutes)
+
+- **The setting:** the same `avcold` boot of 19:48:07, after the owner's
+  15 minutes at the desktop (the lead: `EmulatedCold` +3,188 then, 0 crash
+  reports). My claim 20:10, staged `46ec0183` (MD5 equal on the Xbox),
+  released 20:11:29.
+
+| Run | Against the G5 | Counters (delta) | Verdict |
+| --- | --- | --- | --- |
+| cold new 20:10 | 61 of 61 lines equal, 23 of 23 ran, 0 SIG | `EmulatedCold` +104, `EmulatedUser` +543,156 | PASS (at least +22) |
+| yield new 20:11 | 460 of 460 ran, 0 SIG, 0 differ | `EmulatedCold` +184, `EmulatedUser` +501,944 | YB1 pass; YB2: 0 signals |
+
+- **Both runs:** every `ColdRefused*`, `RefusedNoVec`, `Mismatch` and
+  `RefusedIntsOn` +0; 0 new crash logs; the same boot after.
+- **What the numbers cannot say:** the desktop was busy, about +500,000
+  `EmulatedUser` per 20 s window against +276 at 19:51. So the +104 cannot
+  be split into b2b's own 22 and the others'. The idle-desktop
+  attribution that BB2 had is missing here.
+- **What they do say:** every cold word of the 22 that b2b ran gave the
+  G5's value, with 0 refusals and 0 signals, on a boot where cold
+  emulation is busy.
+- A clean count would need a quiet desktop, as at 19:51.
+
 ## Next step
 
-- **The cold path is not yet tested by B2B (section above).** Build
-  `46ec0183` puts nothing vector between the hand-over and the word. Its
-  re-run on `avcold` (re-stage, `cold new`, `yield new`, about 1 minute)
-  waits for the lead's word.
+- **B2B on `avcold` passed (20:10 to 20:11, build `46ec0183`, section
+  above).** The exact per-run `EmulatedCold` +22 is not shown, because the
+  desktop was busy. If the lead wants it: `cold` once more on an idle
+  `avcold` desktop, about 30 s.
 - **Step B stopped at B1 on 2026-12-07 at 19:01, before my runs** (section
   above). The next B needs `platform`'s hook change for the cold case: a
   user `NO_VEC` trap on one of the 22 must end like a vector-unavailable
