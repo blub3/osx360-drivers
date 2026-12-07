@@ -137,7 +137,7 @@ make -C XenonPlatform OSX_VERSION=tiger DARLING_SHELL= AS=/usr/bin/as \
 **A1 and A2 on `avemu`: PASS** (`av-read.sh a0 A1` at 14:49:05; the lead's eject start at 14:47:02, `XAVE.MKE` `91b8ad4e…`).
 - **A1:** 64,663 free pages, equal to A0's (same kind, a cache boot); 1 processor running; 7 project drivers, 0.0.5d9; no `panic.log`; 13 crash logs. SSH, the GUI and health: the lead's record (`avemu-start.txt`, `health-avemu.txt`).
 - **A2:** exactly 1 line `XenonPE: AltiVec emulation hook installed at 0x003639cc` (`HookAddress` 3,553,740 = 0x3639CC). `Installed = 1`, `Enabled = 1`, `Emulate = Yes`. `HookWord` = `HookFunction` = 402,898,304; the word before was 0 (A0). `hw.vectorunit` 0, no `hw.optional.altivec`. Every counter 0 before the census.
-- **G00 to G13 (my choice, 14:50, option b):** `altivec` takes the registry line itself after each load, with `ioreg -w0 -c XenonPE | grep '"XenonAltiVec'`, into its own records. It stops before the next load if any of these fails:
+- **G00 to G13 (my choice, 14:49, option b):** `altivec` takes the registry line itself after each load, with `ioreg -w0 -c XenonPE | grep '"XenonAltiVec'`, into its own records. It stops before the next load if any of these fails:
   - `Mismatch`, `RefusedNotPassed`, `RefusedVM`, `RefusedIntsOn` and `EmulatedUser` are 0;
   - `HookWord` = `HookFunction`;
   - `EmulatedKernel` matches its table: the sum is exactly 132 after G12 and 10,132 after G13.
