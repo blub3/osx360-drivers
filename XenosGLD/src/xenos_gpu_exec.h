@@ -62,6 +62,18 @@ extern XenosPaceReport xenos_gpu_exec_pace;   /* of the last xenos_gpu_exec_scre
    default; turning it off or on again drops every copy. */
 void xenos_gpu_exec_screen_cache(int on, uint32_t budgetBytes);
 const XtcCounts *xenos_gpu_exec_cache_counts(void);       /* NULL while off */
+/* Decision 16, route 3 (2026-12-07, limits word "texlog", logging only): at every staged use of a cached copy source, whether
+   the hash found changed bands, against whether GLEngine's revision of the texture (level 0) moved since that source's last
+   use. If no use ever shows changed bands at an unchanged revision, the revision can tell which sources need no hash. */
+typedef struct {
+  uint32_t uses, first;                       /* staged uses through the cache; first uses of a source (nothing to compare) */
+  uint32_t changedSame, changedNew;           /* bands changed at an unchanged revision (must stay 0) and at a new one */
+  uint32_t keptSame, keptNew;                 /* nothing changed at an unchanged revision (the hash a route could skip), at a new one */
+  double keptSameBytes;                       /* texel bytes hashed in keptSame uses */
+  uint32_t lastName, lastPicture, lastRevision, lastWas, lastBands;   /* the latest changedSame use */
+} XenosTexLogCounts;
+void xenos_gpu_exec_texlog(int on);
+const XenosTexLogCounts *xenos_gpu_exec_texlog_counts(void);   /* NULL while off */
 /* Checks only (B-03's validation): the whole attached screen surface (1920 x 1080) as ARGB into out, through a GPU copy into
    this client's memory and uncached reads (slow: for checks, never per update). The scanout's byte order is learnt first from
    a fill of known bytes in a surface of the same format. XD_GPU_*. */

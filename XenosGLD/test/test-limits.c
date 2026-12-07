@@ -122,6 +122,10 @@ int main(int argc, char **argv) {
     unsigned j;
     for (j = 0; j < sizeof badZero / sizeof *badZero; j++) expect(!xenos_limits_parse(badZero[j], &l), "a wrong alphazero line is taken", badZero[j]);
   }
+  expect(xenos_limits_parse("direct 1 2 3 cache pictures alphazero texlog", &l) && l.texlog == 1 && l.alphazero == 1, "texlog last", "");
+  expect(xenos_limits_parse("direct 1 2 3 cache texlog", &l) && l.texlog == 1 && l.alphazero == 0, "texlog alone", "");
+  expect(!xenos_limits_parse("show 1 2 3 texlog", &l) && !xenos_limits_parse("direct 1 2 3 texlog alphazero", &l) &&
+         !xenos_limits_parse("direct 1 2 3 texlogx", &l), "a wrong texlog line is taken", "");
   put("direct 9 8 2 cache pictures alphazero\n");
   expect(xenos_limits_take(path, &l) == XL_OK && l.alphazero == 1 && l.pictures == 1, "alphazero start", "");
   {

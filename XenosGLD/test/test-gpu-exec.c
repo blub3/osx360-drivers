@@ -625,6 +625,38 @@ static void screenDirect(void) {
       expect(equal, "cache: the copy holds the texels", 0, 0);
     }
     stagedFirst(1, &layers[1]);
+    {                                    /* decision 16, route 3: the texlog's four kinds of use, from deltas */
+      const XenosTexLogCounts *g;
+      XenosTexLogCounts was;
+      unsigned i;
+      expect(xenos_gpu_exec_texlog_counts() == NULL, "texlog: off by default", 0, 0);
+      xenos_gpu_exec_texlog(1);
+      g = xenos_gpu_exec_texlog_counts();
+      r = xenos_gpu_exec_screen_compose_clipped(layers, 3, -30, 100, clips, 2, &fence);      /* the sources' first uses */
+      expect(r == XD_GPU_OK && g && g->first >= 1 && g->changedSame == 0, "texlog: first uses", g ? (long)g->first : -1, 0);
+      was = *g;
+      r = xenos_gpu_exec_screen_compose_clipped(layers, 3, -30, 100, clips, 2, &fence);
+      expect(r == XD_GPU_OK && g->keptSame > was.keptSame && g->changedSame == 0 && g->changedNew == 0 && g->keptNew == 0,
+             "texlog: unchanged at the same revision", (long)(g->keptSame - was.keptSame), (long)g->changedSame);
+      was = *g;
+      texels[3 * 90 + 5] ^= 0x00102030u;
+      r = xenos_gpu_exec_screen_compose_clipped(layers, 3, -30, 100, clips, 2, &fence);
+      expect(r == XD_GPU_OK && g->changedSame == was.changedSame + 1 && g->lastBands == 1, "texlog: a change at the same revision counted",
+             (long)(g->changedSame - was.changedSame), (long)g->lastBands);
+      was = *g;
+      for (i = 0; i < 3; i++) layers[i].layer.texture.revision++;
+      texels[40 * 90 + 7] ^= 0x00102030u;
+      r = xenos_gpu_exec_screen_compose_clipped(layers, 3, -30, 100, clips, 2, &fence);
+      expect(r == XD_GPU_OK && g->changedNew == was.changedNew + 1 && g->changedSame == was.changedSame, "texlog: a change at a new revision",
+             (long)(g->changedNew - was.changedNew), 0);
+      was = *g;
+      for (i = 0; i < 3; i++) layers[i].layer.texture.revision++;
+      r = xenos_gpu_exec_screen_compose_clipped(layers, 3, -30, 100, clips, 2, &fence);
+      expect(r == XD_GPU_OK && g->keptNew == was.keptNew + 1 && g->changedSame == was.changedSame && g->changedNew == was.changedNew,
+             "texlog: unchanged at a new revision", (long)(g->keptNew - was.keptNew), 0);
+      xenos_gpu_exec_texlog(0);
+      expect(xenos_gpu_exec_texlog_counts() == NULL, "texlog: off again", 0, 0);
+    }
     xenos_gpu_exec_screen_cache(0, 0);
     expect(heapFrees == heapAllocs && xenos_gpu_exec_cache_counts() == NULL, "cache: off again, every copy freed", heapFrees, heapAllocs);
   }

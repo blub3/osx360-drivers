@@ -77,6 +77,50 @@ void xenos_gpu_exec_screen_cache(int on, uint32_t budgetBytes) {
 }
 const XtcCounts *xenos_gpu_exec_cache_counts(void) { return texCacheOn ? &texCache.counts : NULL; }
 
+/* Route 3's log (see xenos_gpu_exec.h): the last revision per copy source, by the cache's key words; 512 sources, the oldest
+   replaced. Logging only: nothing staged or drawn depends on it. */
+enum { TEXLOG_SOURCES = 512 };
+typedef struct { uint32_t key[11], revision, used; } TexLogSource;
+static int texLogOn;
+static XenosTexLogCounts texLog;
+static TexLogSource texLogSource[TEXLOG_SOURCES];
+static uint32_t texLogClock;
+void xenos_gpu_exec_texlog(int on) {
+  texLogOn = on != 0;
+  memset(&texLog, 0, sizeof texLog);
+  memset(texLogSource, 0, sizeof texLogSource);
+  texLogClock = 0;
+}
+const XenosTexLogCounts *xenos_gpu_exec_texlog_counts(void) { return texLogOn ? &texLog : NULL; }
+static void texLogUse(const uint32_t key[11], uint32_t revision, uint32_t bandsWrittenBefore, uint32_t bandsKeptBefore, uint32_t bytes) {
+  TexLogSource *found = NULL, *oldest = &texLogSource[0];
+  const uint32_t written = texCache.counts.bandsWritten - bandsWrittenBefore, kept = texCache.counts.bandsKept - bandsKeptBefore;
+  uint32_t i;
+  if (written == 0 && kept == 0) return;      /* not staged through the cache (refused) */
+  texLog.uses++;
+  texLogClock++;
+  for (i = 0; i < TEXLOG_SOURCES && !found; i++) {
+    if (texLogSource[i].used && memcmp(texLogSource[i].key, key, sizeof texLogSource[i].key) == 0) found = &texLogSource[i];
+    else if (texLogSource[i].used < oldest->used) oldest = &texLogSource[i];
+  }
+  if (!found) {
+    texLog.first++;
+    memcpy(oldest->key, key, sizeof oldest->key);
+    oldest->revision = revision;
+    oldest->used = texLogClock;
+    return;
+  }
+  if (written && found->revision == revision) {
+    texLog.changedSame++;
+    texLog.lastName = key[0]; texLog.lastPicture = key[1]; texLog.lastRevision = revision; texLog.lastWas = found->revision;
+    texLog.lastBands = written;
+  } else if (written) texLog.changedNew++;
+  else if (found->revision == revision) { texLog.keptSame++; texLog.keptSameBytes += bytes; }
+  else texLog.keptNew++;
+  found->revision = revision;
+  found->used = texLogClock;
+}
+
 static XenosBuffer screenBuf, standInBuf;     /* E-03 / B-03: the kept composite surface, and the present's stand-in */
 /* b14 (b13's dock-burst: with every upload first, a Dock update still took 45 ms from the wait to its fence): the private
    surface. An update of the attached screen surface is drawn into this one first (its rectangles copied in from the screen,
@@ -305,10 +349,14 @@ static int drawLayersClipped(const XenosDisplayLayer *layers, uint32_t count, co
       key.word[3] = l->srcX; key.word[4] = l->srcY; key.word[5] = (uint32_t)l->source; key.word[6] = (uint32_t)l->scaled;
       key.word[7] = l->srcW; key.word[8] = l->srcH; key.word[9] = l->texture.format; key.word[10] = l->texture.type;
       xenos_compose_source_size(l, &w, &h);
-      t0 = now();
-      if (xtc_use(&texCache, &key, layers[i].texels, w, h, &gpu, &pitch) && xenos_2d_linear_init(src, gpu, w, h, pitch, XENOS_2D_ARGB))
-        staged = 1;
-      xenos_gpu_exec_seconds[0] += now() - t0;
+      {
+        const uint32_t writtenBefore = texCache.counts.bandsWritten, keptBefore = texCache.counts.bandsKept;
+        t0 = now();
+        if (xtc_use(&texCache, &key, layers[i].texels, w, h, &gpu, &pitch) && xenos_2d_linear_init(src, gpu, w, h, pitch, XENOS_2D_ARGB))
+          staged = 1;
+        xenos_gpu_exec_seconds[0] += now() - t0;
+        if (texLogOn && !l->fromPicture) texLogUse(key.word, l->texture.revision, writtenBefore, keptBefore, w * h * 4);
+      }
     }
     if (!staged) {
       uint32_t w, h, pitch, bytes;

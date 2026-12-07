@@ -246,6 +246,15 @@ static void cacheReport(int when) {
   SAY("display: texture cache%s: %u hits, %u misses, %u refused, %u evictions; bands %u written, %u kept; %.1f MiB written, %.1f MiB kept\n",
       when == 1 ? " at the end" : when == 2 ? " at a give-up" : "", (unsigned)k->hits, (unsigned)k->misses, (unsigned)k->refused, (unsigned)k->evictions,
       (unsigned)k->bandsWritten, (unsigned)k->bandsKept, k->bytesWritten / 1048576.0, k->bytesKept / 1048576.0);
+  {
+    const XenosTexLogCounts *g = xenos_gpu_exec_texlog_counts();
+    if (g)
+      SAY("display: texlog: %u uses, %u first; changed at the same revision %u, at a new one %u; unchanged at the same revision %u "
+          "(%.1f MiB hashed), at a new one %u; last same-revision change: name %u picture 0x%08x revision %u (was %u), %u bands\n",
+          (unsigned)g->uses, (unsigned)g->first, (unsigned)g->changedSame, (unsigned)g->changedNew, (unsigned)g->keptSame,
+          g->keptSameBytes / 1048576.0, (unsigned)g->keptNew, (unsigned)g->lastName, (unsigned)g->lastPicture, (unsigned)g->lastRevision,
+          (unsigned)g->lastWas, (unsigned)g->lastBands);
+  }
 }
 /* B-03's next form: the pointer holds (b07) and the lazy direct counts, at the end (when = 1) and at a give-up of the screen
    surface when they changed since the last line (when = 2; for the same reason as the cache's). g3-log.py reads the last. */
@@ -644,6 +653,10 @@ static int prepare(void) {
   if (takenLimits.shrink) {
     xenos_compose_shrink_nearest = 1;
     SAY("display: shrink (B-04): nearest stretched copies that shrink are taken\n");
+  }
+  if (takenLimits.texlog && takenLimits.cache) {
+    xenos_gpu_exec_texlog(1);
+    SAY("display: texlog (decision 16, route 3): the hash's changed bands against GLEngine's texture revision, logging only\n");
   }
   if (takenLimits.alphazero) {
     xenos_compose_alpha_zero = 1;
