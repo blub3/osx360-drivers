@@ -863,6 +863,39 @@ some variants run like their base, the emulator differs from a real Mac for
 those words, and whether it should ignore those bits is a question for the
 design (`emu/KERNEL-DESIGN.md`), not changed in this block.
 
+### Result, 2026-12-07 06:46 to 06:47 (G5, load 0.43, commit `8147562`)
+
+Built from clean (`make clean`, `make build/rsvprobe`), run twice:
+`emu/results/g5-rsv.txt` (SHA-1 `95340479…`, both runs byte-identical).
+
+| | |
+| --- | --- |
+| R1 base words | pass: all 10 run, twice the same, `av_emu` takes each (`bad=0`) |
+| R2 variants | pass: 78 classified, `g5_other=0`, `emu_takes=0` |
+| R3 self-checks | pass: opcode 0 traps (`SIGILL`), `mfvscr` into v5 shows `v3,v5` |
+| R4 repeat | pass: SHA-1 equal |
+
+**Finding: the G5 ignores every reserved field of these ten forms.** All
+78 variants run, none traps, and each gives exactly its base word's 32
+vector registers and VSCR (for example `mfvscr` with vA and vB all ones,
+`0x107FFE04`; `mtvscr` with vD and vA all ones, `0x13FF2644`; `dss` with
+bits 7, 8, rA, rB and bit 31 all set, `0x7DBFFE6D`). `av_emu` refuses all
+78, so for these words the emulator does not do what a real Mac does: the
+kernel would send `SIGILL` where a G5 runs the word.
+
+What this does not show: only the G5 (PowerPC 970) was measured, not a G4;
+for `dst` and `dss` there is no register result, so "the same" means only
+no trap and no register changed; what the Xenon does with these words is
+not known (the census probes the words without reserved bits); what the
+manual says about reserved fields in an instruction was not read in this
+block. Compilers do not set these bits, so a program meets such a word only
+by hand-written code.
+
+Not changed: the emulator. Taking these words as their base form (masking
+the reserved fields in `decode`, and `emutest`'s reserved list changing
+from "refused" to "taken as the base") is about ten lines; it is the next
+host step if wanted, and the design's question in the meantime.
+
 ## Next step
 
 - **Task 4 (AV-5, host part) is done**: items 1 to 4 above, branch
@@ -879,5 +912,9 @@ design (`emu/KERNEL-DESIGN.md`), not changed in this block.
   thread's files) or wherever the lead decides; then AV-7 measures its cost
   on the Xbox. If the census finds forms outside the emulator's 32 that
   trap, adding them is a new task for this thread.
-- Nothing else for this thread on the host that needs neither the owner nor
-  the Xbox.
+- **Reserved fields on the G5: measured** (2026-12-07 06:47, "AV-4 open
+  point"): the G5 ignores them in all ten forms; the emulator refuses them.
+  One host step is left from it: make `av_emu` take these words as the G5
+  does (about ten lines, with `emutest`'s check changed), if the lead or
+  the design wants the emulator to match the G5 there. Nothing else for
+  this thread on the host that needs neither the owner nor the Xbox.
