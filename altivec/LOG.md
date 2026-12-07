@@ -917,6 +917,72 @@ result with unequal shift counts, or on the G5's exact `vlogefp` bits,
 relies on what the manual leaves to the implementation; it gets other
 values on the Xenon, and nothing in the kernel can change that.
 
+## 2026-12-07: the census for step A (branch `altivec/census-chain`, from `altivec/census` `2db450b`)
+
+The lead, 10:36, passing on `platform`'s four requests (its plan, "Additions",
+`platform/sc1-sensors` `5918639`; its code `platform/av5-emulate` `c001f65`):
+(1) a census build that chains to XenonPlatform's AltiVec hook, (2) the
+executions of each of the 22 in one full run, (3) a kernel cost group, (4)
+AV-1's program for step B. Host lane only.
+
+**Read before the design (10:36 to 10:40):** XenonPE installs
+`xenon_av_hook(int trapno, void *ssp, unsigned int dsisr, unsigned long long
+dar)` in `perfTrapHook` (`XenonPE_Patcher.cpp:420-451`) and publishes its
+address as the property `XenonAltiVecHookFunction` of the platform expert,
+**but only in `serializeProperties`** (`:453-472`, `:546`): the property
+exists only after something has read XenonPE's registry entry (ioreg).
+`IOService::getPlatform()` and `kOSBooleanTrue` are imported by kexts of the
+booting `XRF1.MKE` (its 8 kexts, 1,516 imports; G5
+`~/osx360-build/altivec/mkext/booting-imports.txt`).
+
+**Design.**
+- Plist key `AVCensusChain` (boolean). At start: `perfTrapHook` 0 → as today
+  (nothing earlier to call). Not 0 → accepted only if the key is true and
+  the word equals `getPlatform()`'s `XenonAltiVecHookFunction`; otherwise
+  refused as today ("perfTrapHook is in use").
+- The census's hook (`dar` now `unsigned long long`, as `trap.c` and
+  XenonPE): a trap that is not its probe → the earlier hook, or failure if
+  none. Its own probe → the earlier hook first; success = "emulated" (the
+  earlier hook stepped SRR0); failure → caught as today (SRR0 + 4,
+  "trap"). Disarm writes the earlier word back, not 0.
+- Records: a fifth outcome 4 "emulated" (trap number and SRR1 kept); phase
+  B runs on words that ran or were emulated in A.
+- The cost group: plist key `AVCensusCost` = N; `vaddshs` and `vmsumshs`, N
+  each, 8 words per window with interrupts off, timebase per window; the
+  load stops the group if a window exceeds 1 ms. Properties: ticks of each
+  word, the longest window, the count of words emulated and caught.
+- The run step reads XenonPE's `XenonAltiVec*` properties before and after
+  each load (`ioreg -w0 -c XenonPE`), which also makes XenonPE publish
+  `XenonAltiVecHookFunction`.
+
+### Criteria (written 10:41, before any build or run)
+
+- **CC1** Built from clean on the G5. K1: today's 355 imports plus at most
+  `__ZN9IOService11getPlatformEv` and `_kOSBooleanTrue`, both in the booting
+  mkext's list; nothing else new. K2 and K4 as before.
+- **CC2 Without the key, as today:** the twin's output for the 13 loads is
+  byte-identical to `census/results/g5-twin-groups.txt`'s records.
+- **CC3 The chain in the core (twin, emulation simulated for the 22 words of
+  G08):** 175 of 175 words; the 22 "emulated" with all 4 B sets equal to the
+  G5's (the G5 ran them); every other record identical to CC2's. The
+  executions per word are counted: expected 6 for each of the 22 (A in G08,
+  A in G12, B 4 sets in G12), 132 in all.
+- **CC4 A refusal ends in a record:** (a) twin, one of the 22 refused by the
+  simulated hook → "trap", B not run for it, nothing else changed; (b) the
+  census's hook function on the host with a fake save area and fake earlier
+  hooks, every case: not armed → forwarded; another address → forwarded;
+  its probe, earlier hook succeeds → emulated, SRR0 left to the earlier hook;
+  earlier hook fails → caught, SRR0 + 4; no earlier hook → caught; and disarm
+  writes the earlier word back.
+- **CC5 Cost group on the G5 (twin, user mode, nothing traps):** N = 10,000,
+  windows of 8 words; the longest window printed in µs (from the G5's
+  timebase); the code path is the kext's.
+- **CC6 AV-1's program for step B:** built for 10.4 from clean; prints the
+  commpage capabilities word (one line, a comment, so the result lines are
+  unchanged); on the G5 the result lines equal `reference/g5.txt`; the lines
+  of `vsl`, `vsr` and `vlogefp` that may differ (undefined shift counts,
+  estimates) counted.
+
 ## Next step
 
 - **The census has run** (2026-12-07 09:17 to 09:24, "The census on the
