@@ -410,6 +410,31 @@ This is the "smallest next trial" of 18:55 (entry "why six processors hung", poi
 
 ## 2026-12-07: the `avcold` sitting: C1 to C3 PASS (19:48 to 20:11; the owner's "Yes, shut down." of about 19:45, through the lead)
 
+## 2026-12-07: the `dcbz` patcher on six processors (host lane, 22:10 to 22:17; the lead 22:13, `gpu`'s point 1)
+
+Read from `rfsen`'s XenonPlatform source (`bdee019`, `XenonPE_Patcher.cpp`). `rfsen` has only `XenonPmapFastScan` on: the flush patch, the statistics (with their interrupts-off spinlock) and the `Emulate64` counter are off.
+
+**What the source shows:**
+- **When:** `wrapPmapEnter` (:578-662) rewrites only user pages mapped with `VM_PROT_EXECUTE`, before Tiger's own `pmap_enter`.
+- **The fast scan** (`xenonPageHasDcbz`, :62-101) reads 1,024 words with data translation off and `EE` off. It takes no lock and waits for nothing.
+- **The rewrite:** one aligned 32-bit `ml_phys_write` per word, to primary opcode 0, then `pmap_sync_page_data_phys` (Tiger's). The rewritten word is emulated by Tiger's `Emulate64`.
+- **No torn word:** each change is a single aligned store.
+- **Two processors on one page:** the same value is written either way (idempotent).
+- **The only window:** a page that is already running elsewhere and has gained new `dcbz` words since its last scan. The other processor may run the old `dcbz` once more, which is a user-level effect.
+- **Code made at run time** is not patched at all while the flush patch is off, on one processor as on six.
+- **The conclusion:** nothing in the patcher can leave processor 0 unable to take interrupts, which is what the 21:02 hang looks like.
+
+**What it does not show:**
+- whether the screen saver's software renderer makes code, or how often it faults executable pages;
+- whether Xenon's `icbi` reaches the other cores;
+- the cache attribute of real-mode data accesses on Xenon. That matters on one processor as much as on six.
+
+**For the next trial** (`3bb49bf`):
+- `smp6r-rec.pl` writes a `VM` line every 10 s with `vm_stat`'s faults, copy-on-write, zero-fill, page-ins and page-outs, so the fault rate around a hang is on record.
+- The start check and the checker skip those lines.
+- No new kernel key. The screen saver is kept off, as proposed.
+- `XenonPmapFastScan` false would remove our only interrupts-off real-mode routine. That is a separate run if wanted.
+
 ## 2026-12-07: the `avcold` sitting: C1 to C3 PASS (19:48 to 20:11; the owner's "Yes, shut down." of about 19:45, through the lead)
 
 **The boot.** The lead started it at 19:48:07 by eject.
