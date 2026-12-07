@@ -429,6 +429,8 @@ static void installAltiVecEmulation(XenonPE *pe) {
   // The cold case (user mode, VEC off: emulate on the saved vector context); off keeps 0.0.5d9's path.
   // One processor only: the saved area is changed without the context's VMXsync (xenon_av_hook.h).
   xav_cold_enabled = (pe->getProperty("XenonAltiVecColdEmulate") == kOSBooleanTrue) ? 1 : 0;
+  // Off by default: count the user pages the emulated words come from (speed work, which code traps).
+  xav_pages_enabled = (pe->getProperty("XenonAltiVecTrapPages") == kOSBooleanTrue) ? 1 : 0;
 
   trapFunc = pe->resolveKernelSymbolExact("_trap");
   if ((sAltiVecHookAddr == 0) || (sAltiVecHookAddr & 3) || (trapFunc == 0)) {
@@ -451,6 +453,57 @@ static void installAltiVecEmulation(XenonPE *pe) {
   __asm__ volatile ("sync; isync" ::: "memory");
   sAltiVecInstalled = true;
   IOLog("XenonPE: AltiVec emulation hook installed at 0x%08lx\n", (unsigned long) sAltiVecHookAddr);
+}
+
+//
+// XenonAltiVecTrapPages: the pages of all processors merged, the 24 busiest first, as
+// "other=N 0xPAGE=COUNT ...". The tables are read without stopping the hook; a count read
+// while it rises is off by one at most. Called only from publishAltiVecEmulation.
+//
+#define kXenonTrapPagesMerged 64
+#define kXenonTrapPagesShown  24
+
+static void publishAltiVecTrapPages(XenonPE *pe) {
+  static unsigned int page[kXenonTrapPagesMerged];
+  static unsigned int count[kXenonTrapPagesMerged];
+  static char         text[kXenonTrapPagesShown * 24 + 32];
+  unsigned int        used = 0, other = 0, len, i, j, c;
+
+  for (c = 0; c < XAV_MAX_CPUS; c++) {
+    other += xav_pages[c].other;
+    for (i = 0; i < XAV_PAGE_SLOTS; i++) {
+      unsigned int key = xav_pages[c].page[i];
+      if (key == 0)
+        continue;
+      for (j = 0; (j < used) && (page[j] != key); j++)
+        ;
+      if (j < used)
+        count[j] += xav_pages[c].count[i];
+      else if (used < kXenonTrapPagesMerged) {
+        page[used] = key;
+        count[used] = xav_pages[c].count[i];
+        used++;
+      } else
+        other += xav_pages[c].count[i];
+    }
+  }
+
+  len = snprintf(text, sizeof (text), "other=%u", other);
+  for (i = 0; (i < kXenonTrapPagesShown) && (i < used); i++) {
+    unsigned int best = i;
+    for (j = i + 1; j < used; j++)
+      if (count[j] > count[best])
+        best = j;
+    unsigned int tp = page[i], tc = count[i];
+    page[i] = page[best]; count[i] = count[best];
+    page[best] = tp; count[best] = tc;
+    if (len < sizeof (text))
+      len += snprintf(text + len, sizeof (text) - len, " 0x%08x=%u", (page[i] - 1) << 12, count[i]);
+  }
+  for (; i < used; i++)
+    other += count[i];
+  pe->setProperty("XenonAltiVecTrapPages", text);
+  pe->setProperty("XenonAltiVecTrapPagesNotShown", other, 32);
 }
 
 static void publishAltiVecEmulation(XenonPE *pe) {
@@ -483,6 +536,9 @@ static void publishAltiVecEmulation(XenonPE *pe) {
   pe->setProperty("XenonAltiVecMismatch", sum.refused[XAV_R_MISMATCH], 32);
   pe->setProperty("XenonAltiVecRefusedIntsOn", sum.refused[XAV_R_INTS_ON], 32);
   pe->setProperty("XenonAltiVecHookTicks", sum.ticks, 64);
+  pe->setProperty("XenonAltiVecTrapPagesEnabled", xav_pages_enabled, 32);
+  if (xav_pages_enabled)
+    publishAltiVecTrapPages(pe);
 }
 
 static void recordPatchedWord(void *pmap, UInt64 va, UInt32 word, UInt32 previous, UInt32 next) {

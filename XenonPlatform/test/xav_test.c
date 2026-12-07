@@ -110,6 +110,8 @@ static void fill_unit(void)
             unit_vr[n][i] = 0x7FFF0000u + n * 4 + i + (n == 4 ? 0x10000000u : 0);
 }
 
+static unsigned int hook_srr0 = 0x00012340u;   /* test_pages moves it to a page's last word */
+
 static void run_hook(unsigned int word, int user, int feat)
 {
     struct av_vstate want;
@@ -122,7 +124,7 @@ static void run_hook(unsigned int word, int user, int feat)
     unit_vscr = 0x00010000u;                    /* NJ, SAT clear */
     S32(0x58)  = word;                          /* save_misc2 */
     S32(0x5C)  = 1;                             /* save_misc3 */
-    S32(0x184) = 0x00012340u;                   /* save_srr0 */
+    S32(0x184) = hook_srr0;                     /* save_srr0 */
     S32(0x18C) = 0x02081030u | (user ? 0x00004000u : 0);
     S32(0x1CC) = 0x00010000u;                   /* save_vscr word 3 */
     sim_sprg2  = feat ? 0x40000000u : 0;
@@ -151,7 +153,7 @@ static void run_hook(unsigned int word, int user, int feat)
             else
                 CHECK(unit_vr[n][i] == before[n][i], "v%u changed", n);
         }
-    CHECK(S32(0x184) == 0x00012344u, "SRR0 %08X", S32(0x184));
+    CHECK(S32(0x184) == hook_srr0 + 4, "SRR0 %08X", S32(0x184));
     if (feat) {
         CHECK(S32(0x1CC) == want_vscr, "save_vscr %08X want %08X", S32(0x1CC), want_vscr);
         CHECK(unit_vscr == vscr_before, "unit VSCR touched with featAltivec on");
@@ -297,7 +299,7 @@ static int cold_trap(unsigned int word, unsigned int in[32][4], unsigned int vsc
     unit_vscr  = 0x00010001u;                   /* someone else's VSCR in the unit */
     S32(0x58)  = word;
     S32(0x5C)  = 1;
-    S32(0x184) = 0x00012340u;
+    S32(0x184) = hook_srr0;
     S32(0x18C) = 0x00081030u | (user ? 0x00004000u : 0);     /* VEC off */
     S32(0x1BC) = vrsave;
     S32(0x1CC) = vscr;
@@ -353,7 +355,7 @@ static void test_cold_forms(void)
                           "cold %s set %u: v%u[%u] %08X", names[k], set, n, i, A32(0x80 + 16 * n + 4 * i));
             CHECK(A32(0x7C) == 0xFFFFFFFFu, "cold %s: vrvalid", names[k]);
             CHECK(S32(0x1CC) == want.vscr, "cold %s set %u: VSCR %08X want %08X", names[k], set, S32(0x1CC), want.vscr);
-            CHECK(S32(0x184) == 0x00012344u, "cold %s: SRR0", names[k]);
+            CHECK(S32(0x184) == hook_srr0 + 4, "cold %s: SRR0", names[k]);
             CHECK(unit_touches == 0 && unit_vscr == 0x00010001u, "cold %s: the unit was touched", names[k]);
             CHECK(xav_count[0].emulated_cold == 1 && xav_count[0].emulated_user == 1, "cold %s: counts", names[k]);
             CHECK(xav_count[0].refused[XAV_R_NO_VEC] == 0, "cold %s: refused", names[k]);
@@ -441,6 +443,68 @@ static void test_cold_refused(void)
     sim_cold_area = 0;
 }
 
+static unsigned int pages_count(unsigned int addr)
+{
+    unsigned int c, i, n = 0;
+
+    for (c = 0; c < XAV_MAX_CPUS; c++)
+        for (i = 0; i < XAV_PAGE_SLOTS; i++)
+            if ((addr == 0xFFFFFFFFu && xav_pages[c].page[i] != 0) || xav_pages[c].page[i] == (addr >> 12) + 1)
+                n += xav_pages[c].count[i];
+    return n;
+}
+
+static void test_pages(void)
+{
+    static struct xav_pages p;
+    static unsigned int in[32][4];
+    unsigned int i, total = 0, w = va(3, 4, 5, 6, 41);
+    int r;
+
+    memset(&p, 0, sizeof p);
+    for (i = 0; i < XAV_PAGE_SLOTS; i++)
+        xav_page_note(&p, 0x90000000u + i * 0x1000u + 0x44u);
+    for (i = 0; i < XAV_PAGE_SLOTS; i++) {
+        CHECK(p.page[i] != 0, "pages: slot %u empty after 32 pages", i);
+        total += p.count[i];
+    }
+    CHECK(total == XAV_PAGE_SLOTS && p.other == 0, "pages: 32 pages give %u, other %u", total, p.other);
+    xav_page_note(&p, 0x80000000u);                 /* a 33rd page: no slot left */
+    CHECK(p.other == 1, "pages: the 33rd page not in other");
+    xav_page_note(&p, 0x90005FFCu);                 /* page 5 again, at another offset */
+    for (i = 0; i < XAV_PAGE_SLOTS && p.page[i] != (0x90005000u >> 12) + 1; i++)
+        ;
+    CHECK(i < XAV_PAGE_SLOTS && p.count[i] == 2, "pages: a repeated page not counted twice");
+    memset(&p, 0, sizeof p);
+    xav_page_note(&p, 0x00000100u);                 /* page 0 is a page like any other */
+    for (total = 0, i = 0; i < XAV_PAGE_SLOTS; i++)
+        total += (p.page[i] == 1) ? p.count[i] : 0;
+    CHECK(total == 1, "pages: page 0 not counted");
+
+    /* the hook: key off nothing; key on the user word's page, before SRR0 moves on; kernel words never */
+    memset(xav_pages, 0, sizeof xav_pages);
+    xav_pages_enabled = 0;
+    run_hook(w, 1, 1);
+    CHECK(pages_count(0xFFFFFFFFu) == 0, "pages: counted with the key off");
+    xav_pages_enabled = 1;
+    hook_srr0 = 0x00012FFCu;                        /* the last word: SRR0 + 4 is page 0x13 */
+    run_hook(w, 1, 1);
+    CHECK(pages_count(0xFFFFFFFFu) == 1 && pages_count(0x00012340u) == 1, "pages: user word not under page 0x12");
+    run_hook(w, 0, 1);
+    CHECK(pages_count(0xFFFFFFFFu) == 1, "pages: a kernel word counted");
+    for (i = 0; i < 32 * 4; i++)
+        in[i / 4][i % 4] = rnd();
+    xav_cold_enabled = 1;
+    r = cold_trap(w, in, 0x00010000u, 0xFFFFFFFFu, 0xFFFFFFFFu, 1, 1, 1, AREA);
+    CHECK(r == 0 && xav_count[0].emulated_cold == 1, "pages: the cold word not emulated (%d)", r);
+    CHECK(pages_count(0xFFFFFFFFu) == 2 && pages_count(0x00012340u) == 2, "pages: cold word not under page 0x12");
+    xav_cold_enabled = 0;
+    sim_cold_area = 0;
+    xav_pages_enabled = 0;
+    hook_srr0 = 0x00012340u;
+    memset(xav_pages, 0, sizeof xav_pages);
+}
+
 int main(void)
 {
     struct xav_counters sum;
@@ -457,6 +521,7 @@ int main(void)
     test_cold_forms();
     test_cold_empty();
     test_cold_refused();
+    test_pages();
     xav_cold_enabled = 1;           /* the live path is the same with the key on */
     test_hook();
     xav_cold_enabled = 0;

@@ -48,6 +48,29 @@
 
 struct xav_counters xav_count[XAV_MAX_CPUS];
 unsigned int        xav_cold_enabled = 0;
+unsigned int        xav_pages_enabled = 0;
+struct xav_pages    xav_pages[XAV_MAX_CPUS];
+
+/* Counts one emulated word under its page: open addressing, a multiplicative hash, no division. */
+void xav_page_note(struct xav_pages *p, unsigned int addr)
+{
+    unsigned int key = (addr >> 12) + 1;
+    unsigned int i   = (key * 2654435761u) >> 27;     /* 5 bits: XAV_PAGE_SLOTS is 32 */
+    unsigned int n;
+
+    for (n = 0; n < XAV_PAGE_SLOTS; n++, i = (i + 1) & (XAV_PAGE_SLOTS - 1)) {
+        if (p->page[i] == key) {
+            p->count[i]++;
+            return;
+        }
+        if (p->page[i] == 0) {
+            p->page[i]  = key;
+            p->count[i] = 1;
+            return;
+        }
+    }
+    p->other++;
+}
 
 /*
  * The cold case's conditions, pure: the context exists, is not this processor's VMX_owner, was
@@ -502,6 +525,8 @@ int xenon_av_hook(int trapno, void *ssp, unsigned int dsisr, unsigned long long 
 
     r = xav_decide(&t);
     if (r == XAV_R_EMULATE_COLD) {
+        if (xav_pages_enabled)              /* before the emulation moves SRR0 on */
+            xav_page_note(&xav_pages[xav_hw_cpu(pp) & (XAV_MAX_CPUS - 1)], R32(ssp, XAV_SAVE_SRR0_LO));
         xav_emulate_cold(ssp, area, t.word);
         c->emulated_user++;
         c->emulated_cold++;
@@ -515,6 +540,8 @@ int xenon_av_hook(int trapno, void *ssp, unsigned int dsisr, unsigned long long 
         return XAV_KERN_FAILURE;
     }
 
+    if (xav_pages_enabled && (t.srr1 & XAV_MSR_PR))
+        xav_page_note(&xav_pages[xav_hw_cpu(pp) & (XAV_MAX_CPUS - 1)], R32(ssp, XAV_SAVE_SRR0_LO));
     xav_emulate(ssp, t.word);
     if (t.srr1 & XAV_MSR_PR)
         c->emulated_user++;

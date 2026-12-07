@@ -54,6 +54,8 @@
 			<false/>
 			<key>XenonAltiVecColdEmulate</key>
 			<false/>
+			<key>XenonAltiVecTrapPages</key>
+			<false/>
 			<key>IOClass</key>
 			<string>XenonPE</string>
 			<key>IONameMatch</key>

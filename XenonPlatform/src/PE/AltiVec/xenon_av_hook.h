@@ -74,6 +74,21 @@ struct xav_counters {
  */
 extern unsigned int xav_cold_enabled;
 
+/*
+ * The key XenonAltiVecTrapPages (off by default): which user pages the emulated words come from.
+ * One table per processor, written only by its own processor with interrupts off in the hook.
+ * page[] holds (address >> 12) + 1, 0 = empty; a page that finds no free slot counts in other.
+ */
+#define XAV_PAGE_SLOTS 32
+struct xav_pages {
+    unsigned int page[XAV_PAGE_SLOTS];
+    unsigned int count[XAV_PAGE_SLOTS];
+    unsigned int other;
+};
+extern unsigned int     xav_pages_enabled;
+extern struct xav_pages xav_pages[XAV_MAX_CPUS];
+void xav_page_note(struct xav_pages *p, unsigned int addr);
+
 int  xav_decide(const struct xav_trap *t);
 void xav_emulate_cold(void *ssp, volatile unsigned char *area, unsigned int word);
 unsigned long xav_cold_pick(unsigned int ctx, unsigned int owner, unsigned int ctx_cpu, unsigned int cpu,
