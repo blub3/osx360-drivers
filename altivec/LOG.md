@@ -764,19 +764,89 @@ passes. Tested on the G5 (load 0.35), 21:51:
   identical; the 14 loads merged: 175 of 175 words, records identical to
   the 13-load reference `census/results/g5-twin-groups.txt`.
 
+### The sitting's terms of 2026-12-07 (the lead, 09:08; written 09:09 to 09:14, before any load)
+
+The owner's go for the census, 09:05 in the lead's thread (desk log 09:05),
+to "Do you want the AltiVec census today?": "Yes, census today". Not given
+yet: the shutdown of the current boot and the eject start; nothing is
+claimed or loaded before the lead's message that the base state is there.
+
+Two faults of `tools/census-sitting.sh` (`32bcc45`) found by the lead's
+looks on the Xbox at 09:06, fixed here:
+- **ioreg.** Tiger's `ioreg` has no `-r`, and `-l` and `-c` exclude each
+  other: the run step would have written an empty file and then unloaded the
+  kext. Now `ioreg -w0 -c AVCensus` (the whole tree, the class's node with
+  its properties in braces; the decoder finds the keys by name).
+- **P2.** This Tiger has no `hw.optional.altivec` (`sysctl hw.optional`:
+  `floatingpoint`, `64bitops`). P2 is now: `hw.vectorunit` = 0 and no
+  `hw.optional` name containing `altivec`. P1: `hw.availcpu` = 1 and
+  `hw.activecpu` = 1.
+
+The run step, in this order (`census-sitting.sh run G`): announcement and
+5 s; desk note, `logger` line, `sync`; `sudo kextload` (75 s at most);
+**`sudo dmesg` into `G.dmesg`** at once (T3); `ioreg -w0 -c AVCensus` into
+`G.ioreg`; **T1**; only then `sudo kextunload`; `system.log` by `sudo tail`
+from this load's `logger` line on into `G.syslog` (T4: no `sudo grep` with
+the pattern); C1 to C5 into `G.result`; desk note.
+
+- **T1** The kext is unloaded only after `census-decode.py check` passes:
+  `CensusState`, `CensusFirst`, `CensusCount`, `CensusPhase` each found once,
+  the range equal to the load's, and for G01 to G12 `CensusA` 4,200 and
+  `CensusB` 67,200 bytes. If not: no unload, a desk note, the run stops, the
+  lead is told; the kext stays loaded and its properties readable.
+- **T2** G00 (the dry load) is the test of the chain on Tiger: load, dmesg,
+  ioreg, decode, unload. `run` refuses G01 and later until `G00.result` says
+  `G00 pass C1 C2 C5`. G00 has no `CensusA`/`CensusB`, so whether Tiger's
+  `ioreg` prints a 67,200-byte data property in full is first seen at G01
+  (not known; T1 catches it with the kext still loaded).
+- **T3, C4 judged so:** the properties are the result. `census-decode.py
+  logcheck` takes the kernel's lines of this load (dmesg from this load's own
+  `start`/`ready` line on; `system.log` lines with `kernel[0]: AVCensus: `
+  from this load's `logger` line on). **pass**: the summary line and one
+  `trap` line per trapped word, all agreeing with the record; **pass with
+  lost lines**: lines missing, none disagreeing (counted, not a failure);
+  **FAIL**: a line that disagrees with the record (a word that did not trap,
+  another trap number or SRR1). A FAIL stops the run.
+- **T4** `system.log` is cut at the load's `logger` line and filtered by
+  `kernel[0]:`; nothing greps it with the pattern under `sudo`.
+- **T5** `census-sitting.sh pre`, on the fresh boot inside the claim: P1,
+  P2, P3, no `AVCensus`, then **P4, the link check on this boot** (13
+  bundles valid, `-s` exit 0 for g00 and g12, no `AVCensus`), then **T6**,
+  the health check before (`xbox-health.sh --no-gpu-suite`, the main
+  checkout's script, its MD5 in `pre.txt`); `PRE PASS` only if all pass.
+  `run` refuses without `PRE PASS` or when `kern.boottime` differs from
+  pre's (a restart since).
+- **T6** after the last load: `census-sitting.sh health` (the same script,
+  with the crash-log count of before): C6.
+
+C1, C2, C3, C5 and C7 and "A stop in group G" stay as written at 13:16.
+
+**Host test, 09:12 to 09:14** (`tools/census-hosttest.py`): the G5 twin's
+records of the 13 loads wrapped as Tiger's whole tree (193 node lines, the
+properties in braces): T1 passes for all 13; `merge` of the 13 trees equals
+`merge` of the twin's own files (175 of 175 words, repeat of phase A equal
+for 175); T1 refuses a `CensusB` without its closing `>`, one 2 bytes short,
+an empty output, a tree without the properties, two nodes, and the record
+of another load; C4 on a record with two trapped words: all lines (pass),
+one lost (pass with lost lines), only `system.log` (pass), the start line
+lost so older lines are ignored (pass with lost lines), another SRR1 (FAIL),
+a line for a word that ran (FAIL): 26 of 26 as expected. The group numbers
+(`G05a` 501) and the `system.log` cut tested by hand. The kext and the
+bundles are unchanged (no rebuild; the 26 files on the Xbox stay valid).
+
 ## Next step
 
 - **Tiger's link check of the group build passed** (13:31:45, `gdvfix`).
   The copies are in `~/osx360-altivec/census-r/g00` to `g12`. On `rfsh1` it
-  is open (21:49: a quiet claim); `linkcheck` when the desk allows, or at
-  the sitting after `pre`.
+  runs inside `pre` on the fresh boot (T5, 2026-12-07).
 - **Base state for the census: `rfsh1`** (P1 changed, nothing else; "The
   census on the base `rfsh1`").
-- **The sitting** (owner at the console; the lead asks the owner whether the
-  census may run at the end of today's sitting, nothing is loaded before the
-  owner's word): the criteria of "The census in
-  groups": P1 to P6, G00 to G12 one load each, C1 to C7, the health check,
-  then `census-sitting.sh merge` and the table in this log. The queue entry
+- **The sitting** (the owner's go 2026-12-07 09:05, "Yes, census today";
+  nothing is claimed or loaded before the lead's message that the base state
+  is there): `pre` (P1 to P4, health before), then `run G00`, `run G01` to
+  `run G11`, `run G12`, one at a time, each announced with 5 s; then
+  `health` and `merge`; criteria "The sitting's terms of 2026-12-07" and
+  "The census in groups". The queue entry
   is with the lead (`coordination/notes/lead.md`). The copies on the Xbox
   are `~/osx360-altivec/census-r/g00` to `g12`; the old one-load copy in
   `~/osx360-altivec/census/` is not to be loaded. Nothing else for this

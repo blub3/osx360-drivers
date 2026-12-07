@@ -1,11 +1,20 @@
 #!/usr/bin/env python3
 """Decodes the AV-3 census: the properties of the kext AVCensus (output of
-`ioreg -l -w0 -r -c AVCensus`) or the output of the G5 twin, which has the
-same form. Record layouts: census/census.h.
+Tiger's `ioreg -w0 -c AVCensus`: the whole tree, the class's node followed by
+its properties in braces; keys are found by name) or the output of the G5
+twin, which has the same key lines. Record layouts: census/census.h.
 
     census-decode.py show FILE WORDS            one line per record
     census-decode.py merge WORDS FILE...        one file from the loads of a sitting
     census-decode.py compare XBOX G5 WORDS      the census table
+    census-decode.py check FILE FIRST COUNT PHASEB
+                                                T1: the load's record is complete
+                                                (state; range; for COUNT > 0 CensusA
+                                                4,200 and CensusB 67,200 bytes)
+    census-decode.py logcheck FILE WORDS GROUP LOG...
+                                                C4: the kernel's lines of the load
+                                                against its record (lost lines are
+                                                counted, not failed)
 
 WORDS is build/words.txt (index, name, word). One load runs one range of
 words (build/run/loads.txt): phase A over one group, or phase A again and
@@ -217,9 +226,88 @@ def compare(xpath, gpath, wpath):
     print('summary: ' + ', '.join('%s %d' % (k, count[k]) for k in sorted(count)))
 
 
+def check(path, first, count, phase_b):
+    """T1 (the lead, 2026-12-07 09:08): the load's record is on the PC and
+    decodes. Exit 0 if so; the run step unloads the kext only then."""
+    bad = []
+    try:
+        text = open(path).read()
+    except OSError as e:
+        sys.exit('T1 FAIL %s: %s' % (path, e))
+    for key in ('CensusState', 'CensusFirst', 'CensusCount', 'CensusPhase'):
+        n = len(re.findall(r'"%s" = ' % key, text))
+        if n != 1:
+            bad.append('%s found %d times' % (key, n))
+    if count > 0:
+        for key, size in (('CensusA', NWORDS * 24), ('CensusB', NWORDS * NSETS * 96)):
+            m = re.findall(r'"%s" = <([0-9a-fA-F]*)>' % key, text)
+            if len(m) != 1:
+                bad.append('%s: %d complete values' % (key, len(m)))
+            elif len(m[0]) != 2 * size:
+                bad.append('%s: %d bytes, not %d' % (key, len(m[0]) // 2, size))
+    if not bad:
+        try:
+            f = load(path)
+        except (ValueError, struct.error, SystemExit) as e:
+            sys.exit('T1 FAIL %s: does not decode: %s' % (path, e))
+        want = (first, count, 'B' if phase_b else 'A')
+        if (f['first'], f['count'], f['phase']) != want:
+            bad.append('range %d+%d %s, the load is %d+%d %s' % ((f['first'], f['count'], f['phase']) + want))
+    if bad:
+        sys.exit('T1 FAIL %s: %s' % (path, '; '.join(bad)))
+    print('T1 pass %s: state "%s", range %d+%d %s%s' % (path, f['state'], f['first'], f['count'], f['phase'],
+          ', CensusA 4200 and CensusB 67200 bytes' if count > 0 else ''))
+
+
+def logcheck(path, wpath, group, logs):
+    """C4 with the lead's terms of 2026-12-07 09:08 (T3, T4): the properties
+    are the result. The kernel's lines of this load (dmesg after this load's
+    own start line; system.log lines with kernel[0]:, after this load's
+    logger line) must agree with the record; lines the kernel's buffer or
+    syslogd lost are counted as lost, not as a failure."""
+    f = load(path)
+    w = words(wpath)
+    start = re.compile(r'AVCensus: group %d: (start|ready)' % group)
+    lines = []
+    for lp in logs:
+        text = open(lp).read().splitlines()
+        if lp.endswith('.syslog'):
+            text = [l for l in text if 'kernel[0]: AVCensus: ' in l]
+        else:
+            idx = [i for i, l in enumerate(text) if start.search(l)]
+            text = text[idx[-1]:] if idx else []    # without this load's start line, nothing is this load's
+        lines += [(lp, l) for l in text]
+    summary = any(re.search(r'AVCensus: group %d: (phase A ran|ready)' % group, l) for _, l in lines)
+    seen, disagree = set(), []
+    for lp, l in lines:
+        m = re.search(r'AVCensus: trap (\S+) 0x([0-9a-f]{8}) trapno 0x([0-9a-f]+) srr1 0x([0-9a-f]{8})', l)
+        if not m:
+            continue
+        word, trapno, srr1 = int(m.group(2), 16), int(m.group(3), 16), int(m.group(4), 16)
+        hit = [i for i, n, ww in w if ww == word and n == m.group(1)]
+        r = f['a'][hit[0]] if hit and f['a'] is not None else None
+        if r is None or r[1] != 1 or r[2] != trapno or r[3] != srr1:
+            disagree.append('%s: %s' % (lp, l.strip()))
+        else:
+            seen.add(hit[0])
+    trapped = [i for i, r in enumerate(f['a'] or []) if r[1] == 1]
+    lost = len(set(trapped) - seen)
+    verdict = 'FAIL' if disagree else ('pass' if summary and not lost else 'pass with lost lines')
+    print('C4 %s: group %d, summary line %s, %d words trapped, %d trap lines found, %d lost, %d disagree' % (
+        verdict, group, 'found' if summary else 'LOST', len(trapped), len(seen), lost, len(disagree)))
+    for d in disagree:
+        print('C4 disagrees: ' + d)
+    if disagree:
+        sys.exit(1)
+
+
 def main():
     if len(sys.argv) == 4 and sys.argv[1] == 'show':
         show(sys.argv[2], sys.argv[3])
+    elif len(sys.argv) == 6 and sys.argv[1] == 'check':
+        check(sys.argv[2], int(sys.argv[3]), int(sys.argv[4]), int(sys.argv[5]))
+    elif len(sys.argv) >= 6 and sys.argv[1] == 'logcheck':
+        logcheck(sys.argv[2], sys.argv[3], int(sys.argv[4]), sys.argv[5:])
     elif len(sys.argv) >= 4 and sys.argv[1] == 'merge':
         merge(sys.argv[2], sys.argv[3:])
     elif len(sys.argv) == 5 and sys.argv[1] == 'compare':
