@@ -1,0 +1,2 @@
+-rw-r--r--   1 <user> <user> 3846 Dec  7 15:14 Library/Logs/CrashReporter/avtest.crash.log
+      10

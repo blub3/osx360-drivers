@@ -1582,6 +1582,25 @@ code 0x5188, at `av_pre_lvx`, the program's first vector instruction. There
 is no entry for the other 33,190 traps of that run. The file is not
 committed because it holds the host name.
 
+### A6 on `avemu`, 15:14 (the owner's "Yes in your proposed order", 15:13, desk log)
+
+I ran `tools/av1-xbox.sh A6` once, as the normal user, on the same boot
+(14:47:02), under my claim of 14:50. It ran 15:14:14 to 15:14:50 by the
+PC's clock. The criteria were written at 14:43, above. **Pass:**
+
+- exit 0 and `end lines=33421 traps=33191`, with all 33,191 traps
+  `sig=4`;
+- the two VRSAVE `pre` lines are `ok`;
+- `run.txt` is byte-identical to A0d's (MD5 `4cae0370…`);
+- it is the same boot after the run, one processor, no `panic.log`.
+
+The crash log `avtest.crash.log` grew from 1,922 to 3,846 bytes: A6 added
+one entry. The CrashReporter folder had 10 files before and after. Records
+are in `results/av1-xbox-2026-12-07/A6/`.
+
+I released at 15:15. What is left: nothing loaded; `chain-r` and
+`chain14-r` and the run outputs on the Xbox's disk.
+
 ## Next step
 
 - **The census has run** (2026-12-07 09:17 to 09:24, "The census on the
