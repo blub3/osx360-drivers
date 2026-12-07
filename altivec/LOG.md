@@ -1409,8 +1409,14 @@ Measured numbers come from `census/results/chain-host-2026-12-07/av1-g5.txt`
   - The illegal word is `0x00000000` (`src/harness.s:142-144`), primary
     opcode 0, which is none of the 22. XenonPE's hook must refuse it, so
     that the program's own handler catches the SIGILL.
-  - One refusal by the hook is therefore expected from this line. The
-    counter's name is `platform`'s.
+  - One refusal by the hook is therefore expected from this line:
+    `XenonAltiVecRefusedNotMine` rises by exactly 1 per run. Read in
+    `platform/av5-emulate` `a60c6e1`: `xav_decide` returns
+    `XAV_R_NOT_MINE` for a user word 0 with VEC on
+    (`xenon_av_hook.c:278-279`, and its test `xav_test.c:88`). The
+    SIGILL is caught by the program; it is no stop.
+  - Platform's B stops of 11:55 say "RefusedNotMine above 0" ends B. That
+    clash is with the lead (`lead.md`, 11:59).
 - **AB3 Results:** the reference has 33,130 result lines. Every one must be
   equal, except `vlogefp` lines, and of those only:
   - **86 lines** have an element that is an estimate (positive, finite, not
