@@ -63,7 +63,7 @@ say "GO: base ${base} s on one processor, then ${min} min with six; xbox at $ip"
 snap S0
 ping -D -O -i 0.2 "$ip" > "$PG" 2>&1 & pp=$!
 hb & hp=$!
-T=30 x "mkdir -p $R && cd $R && rm -f rec.txt load.txt && logger -t platform-smp6r 'recorder and loops start' && (sudo nohup perl smp6r-rec.pl rec.txt $(( (base + min * 60) / 60 + 8 )) > rec.err 2>&1 &) && (nohup sh smp6r-load.sh load.txt $(( (base + min * 60) / 60 + 5 )) > load.err 2>&1 &) && sleep 3 && tail -1 rec.txt && tail -1 load.txt" 2>&1 \
+T=30 x "mkdir -p $R && cd $R && rm -f rec.txt load.txt && logger -t platform-smp6r 'recorder and loops start' && (sudo nohup perl smp6r-rec.pl rec.txt $(( (base + min * 60) / 60 + 8 )) > rec.err 2>&1 &) && (nohup sh smp6r-load.sh load.txt $(( (base + min * 60) / 60 + 5 )) > load.err 2>&1 &) && sleep 3 && grep -v '^VM' rec.txt | tail -1 && tail -1 load.txt" 2>&1 \
   | while IFS= read -r l; do say "[start] $l"; done
 grep -q '\[start\] [0-9][0-9]:.* av=1 ' "$L" || { say "FAIL: the recorder wrote no line; nothing more started"; summary; stopall; exit 2; }
 live & lp=$!

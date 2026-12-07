@@ -22,6 +22,12 @@ while (time < $end) {
     my $av = `/usr/sbin/sysctl -n hw.availcpu`; chomp $av;
     my $ss = grep { /^ScreenSaverEngine$/ } `/bin/ps -axco command`;
     put(sprintf("%02d:%02d:%02d av=%s %s ss=%d\n", $t[2], $t[1], $t[0], $av, $c, $ss));
+    if ($t[0] % 10 == 0) {   # every 10 s: the fault and page-in counts (the dcbz patcher works on faults)
+        my %v = map { /^"?([^":]+)"?:\s+(\d+)/ ? ($1 => $2) : () } `/usr/bin/vm_stat`;
+        put(sprintf("VM %02d:%02d:%02d faults=%s cow=%s zerofill=%s pageins=%s pageouts=%s\n", $t[2], $t[1], $t[0],
+            map { defined $v{$_} ? $v{$_} : '-' } ('Translation faults', 'Pages copy-on-write',
+                'Pages zero filled', 'Pageins', 'Pageouts')));
+    }
     $next = int(time) + 1 if time > $next + 5;   # after a stall: the stall shows as a gap
 }
 put('END ' . scalar(localtime) . "\n");
