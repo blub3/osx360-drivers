@@ -51,6 +51,13 @@ $(B)/emubench: emubench.c harness.s benchsub.s $(B)/av_emu.o
 	$(CC) $(BFLAGS) -c -o $(B)/benchsub.o benchsub.s
 	$(CC) $(BFLAGS) -o $@ $(B)/emubench.o $(B)/bharness.o $(B)/benchsub.o $(B)/av_emu.o
 
+# The reserved-field probe (LOG.md, "AV-4 open point: reserved fields on
+# the G5"); not part of all.
+$(B)/rsvprobe: rsvprobe.c harness.s $(B)/av_emu.o
+	$(CC) $(CFLAGS) -mcpu=750 -c -o $(B)/rsvprobe.o rsvprobe.c
+	$(CC) $(CFLAGS) -force_cpusubtype_ALL -c -o $(B)/rharness.o harness.s
+	$(CC) $(CFLAGS) -o $@ $(B)/rsvprobe.o $(B)/rharness.o $(B)/av_emu.o
+
 check: $(B)/av_emu.o $(B)/av_emu40.o
 	@for o in $(B)/av_emu.o $(B)/av_emu40.o; do \
 	  u=`nm -u $$o`; \

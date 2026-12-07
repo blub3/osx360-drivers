@@ -830,6 +830,39 @@ missing form and with what SRR0 (census); case B (user mode, VEC off, a
 later sitting); whether each hardware thread has its own vector registers
 (`VMX128-SOURCES.md` has no source on it); the kernel path's cost (AV-7).
 
+## 2026-12-07: AV-4 open point: reserved fields on the G5
+
+The lead, 06:47 by its message (the owner away for an hour): one open item of this log
+that needs the G5 but neither the owner nor the Xbox. The one left is
+AV-4's "What the G5 does with such words was not tried": `av_emu` refuses a
+word of its set with a reserved field not zero (the kernel would then send
+`SIGILL`, as today). Whether a real Mac does the same decides whether the
+emulator matches it there.
+
+`emu/rsvprobe.c` (target `build/rsvprobe`, not in `all`): the set's ten
+forms that have reserved fields (`mfvscr`, `mtvscr`, `vupkhpx`, `vupklpx`,
+`dst`, `dstt`, `dstst`, `dststt`, `dss`, `dssall`), each reserved bit alone
+and all at once: 78 words. Each runs on the G5 in a child process through
+AV-4's `harness.s` (all 32 vector registers and VSCR in and out), so a trap
+ends only the child. A word that runs is compared with its form's word
+without the bit, on the same inputs.
+
+### Criteria (written 06:46, before the first run)
+
+- **R1** Every base word runs on the G5, twice with the same registers, and
+  `av_emu` takes it as its form (`bad=0`).
+- **R2** Every variant is classified: trap, runs with the base's result, or
+  runs with another result; `g5_other=0`; `emu_takes=0` (the emulator
+  refuses all, as written).
+- **R3** The self-checks: opcode 0 traps, `mfvscr` into v5 instead of v3
+  shows as a difference (`selfcheck pass`).
+- **R4** Two runs give byte-identical output.
+
+The finding is the classification itself; no result of it is a failure. If
+some variants run like their base, the emulator differs from a real Mac for
+those words, and whether it should ignore those bits is a question for the
+design (`emu/KERNEL-DESIGN.md`), not changed in this block.
+
 ## Next step
 
 - **Task 4 (AV-5, host part) is done**: items 1 to 4 above, branch
