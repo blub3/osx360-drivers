@@ -858,7 +858,9 @@ listings).
   `sudo chown -R root:wheel` on the 13 bundles (listings before and after:
   65 entries uid 0 gid 0, none writable by group or others), G00's records
   to `sitting/G00-attempt1/`, `pre` again (09:19 to 09:21: PRE PASS).
-  **The `stage` step sets root:wheel from now on.**
+  **The `stage` step sets root:wheel from now on.** The owner saw Tiger's
+  dialog for the refused load of 09:17:45 (the lead's note in
+  `coordination/notes/altivec.md`, 09:22).
 - **G00 to G12, 09:21:18 to 09:24:34: all 13 loads pass C1, C2, C3, C5;
   C4 pass for all 13, 0 lines lost.** Each load 1 to 2 s; no stop. G01's
   record: Tiger's `ioreg -w0 -c` prints `CensusA` (4,200 bytes) and
@@ -888,15 +890,41 @@ the G5), 22 trap, 3 differ.**
   `C27AB700` on the G5).
 - No floating-point form traps (G11: 26 of 26 ran).
 
+### The three differences against the manual (the lead, 09:49; read 09:49 to 09:53)
+
+The pages `instructions.tsv` names, read in the text of `PPCISA.pdf` on the
+G5 (`~/osx360-build/altivec/src-study/ppcisa.txt`, AV-1's extraction;
+nothing downloaded). The inputs recomputed from `census_core.c`'s
+`set_inputs` (vB is v5 in all three words).
+
+| Form | Sets that differ | Example (set 1, element 0 or the whole vD) | The manual | Verdict |
+| --- | --- | --- | --- | --- |
+| `vsl` | 1, 2, 3 | Xenon `1022489841A2858C…`, G5 `1022489942A58B98…` | p. 6-134 (PDF 371): "The contents of the low-order three bits of all byte elements in vB must be identical to vB[125–127]; otherwise the value placed into vD is undefined." | allowed by the manual |
+| `vsr` | 1, 2, 3 | Xenon `1008444231A0542C…`, G5 `100884826140A858…` | p. 6-146 (PDF 383): the same sentence for `vsr` | allowed by the manual |
+| `vlogefp` | 1, 2, 3 (7 of 12 elements) | log2 of 1.36485e-19 = -62.66789: Xenon `C27AAE00` (-62.66992), G5 `C27AB700` (-62.67871) | p. 6-69 (PDF 306): "the value placed into the element of vD may vary between implementations"; the absolute error is at most 2^-5 | allowed by the manual |
+
+- `vsl`, `vsr`: in sets 1 to 3 the low three bits of vB's bytes are not all
+  equal (set 1: 0 to 7; set 2: 1 to 7; set 3: 0 to 6), so the result is
+  undefined there. Set 0 (all zeros, every count 0) is defined, and there the
+  Xenon equals the G5.
+- `vlogefp`: all 7 differing elements are within the bound on both
+  machines; the largest error is the G5's, 0.02085 (bound 0.03125); the
+  Xenon's largest is 0.00512.
+
+**What it means.** None of the three traps, so the emulator never sees them
+and needs no change. A program that relies on the G5's exact `vsl`/`vsr`
+result with unequal shift counts, or on the G5's exact `vlogefp` bits,
+relies on what the manual leaves to the implementation; it gets other
+values on the Xenon, and nothing in the kernel can change that.
+
 ## Next step
 
 - **The census has run** (2026-12-07 09:17 to 09:24, "The census on the
   Xbox"): 150 work, 22 trap (G08, multiply and sum), 3 differ (`vsl`,
   `vsr`, `vlogefp` on sets 1 to 3). The bundles on the Xbox stay in
   `~/osx360-altivec/census-r/` (root:wheel), not loaded.
-- **Next (host lane, if the lead wants it):** read what the manual says about
-  `vsl`/`vsr` with unequal shift counts and about the estimates' precision,
-  to say whether the 3 differences are findings or allowed. AV-2 (the
+- **The 3 differences are allowed by the manual** (09:53, "The three
+  differences against the manual"): no finding against the Xenon. AV-2 (the
   `platform` thread's decision) now has its answer: the four supervisor
   instructions work. AV-5, the emulator in the kernel, needs only the 22
   forms that trap; it is the `platform` thread's files or wherever the lead
