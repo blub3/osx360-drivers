@@ -894,7 +894,7 @@ the G5), 22 trap, 3 differ.**
   Xbox"): 150 work, 22 trap (G08, multiply and sum), 3 differ (`vsl`,
   `vsr`, `vlogefp` on sets 1 to 3). The bundles on the Xbox stay in
   `~/osx360-altivec/census-r/` (root:wheel), not loaded.
-- **Next (host lane, the lead's order):** read what the manual says about
+- **Next (host lane, if the lead wants it):** read what the manual says about
   `vsl`/`vsr` with unequal shift counts and about the estimates' precision,
   to say whether the 3 differences are findings or allowed. AV-2 (the
   `platform` thread's decision) now has its answer: the four supervisor
