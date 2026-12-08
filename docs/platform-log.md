@@ -197,6 +197,34 @@ make -C XenonPlatform OSX_VERSION=tiger DARLING_SHELL= AS=/usr/bin/as \
 
 - Firmware passes no boot-args and the console has no working NVRAM. Test builds enable a feature with a personality property in the test mkext, for example `XenonPmapStats`.
 
+## 2026-12-08: one processor: the real start traced, the storm for 15 min, then `ssidle` against it (criteria written 05:36, before any run; the owner 05:33, the lead 05:33)
+
+**The owner (05:33, on the desk):** "Do your tests why it failed this time". The lead's reading, which binds me: tests on ONE processor and readings; no processor started.
+- **Boot:** 05:29:56, `rfsen`, base state, the cache used. **Claimed quiet at 05:35.**
+- **When the screen saver is due:** `HIDIdleTime` was 76.7 s at 05:35:11, so the last input was at about 05:33:54. This morning it came 20 min 9 s after login (04:51:25 to 05:11:34). So it is due at about **05:53:54**.
+- **The order changed from the lead's A, B, C to C, B, A, my call.** Running `ssidle` first resets the idle clock, which would push the next real start to about 06:16, past the hour. Running C and B on the real start, then `ssidle` against the storm, gives all three before the release at about 06:15.
+  - The price: A is shown as "`ssidle` ends a running storm and holds `ss=0` for 5 minutes", not as "`ss=0` past a natural start". The ready `ssidle-check.sh` (I1 to I6) stays for that later.
+
+**Set-up:** from about 05:38, as this morning:
+- `smp6r-rec.pl rec-b.txt 40 ssoff` (1 s lines, fsync, a kill each second the screen saver is seen, `VM` every 10 s);
+- `smp6r-load.sh` (the loops every minute);
+- on the PC, a live tail of the record and ping every 0.2 s;
+- `sse-trace.pl` (new, this commit): from `HIDIdleTime` 1140 s, `fs_usage` filtered to lines naming screensaver or ByHost, plus each new `ScreenSaverEngine`'s parent (the first 5), until 60 s after the first.
+- No processor is started.
+
+**Criteria:**
+- **C, a reading:** `sse-trace` names the parent of the first `ScreenSaverEngine` processes, and the screensaver and ByHost files opened in the first 60 s (by which process, found or not). PASS when both files have content.
+- **B, the storm on one processor:**
+  - **B0, the condition:** `ScreenSaverEngine` is relaunched and killed for at least 15 min, with at least 800 kills, every one `exit 0`.
+  - **B1, no hang:** the PC's live record never stalls for 10 s or more, and no ping reply gap is over 5 s.
+  - **B2:** `av=1` in every line.
+  - **Reading:** no hang means the storm alone does not stop one processor in 15 min (on six it hung after 12.7 min). A hang means six are not needed for it; then nothing is done to the Xbox until the owner is back.
+- **A', `ssidle` against the storm** (`ssidle 10 ua 30`, started after B's 15 minutes):
+  - **A1:** the first round has `rc=0` and 1000 ms or less after the reset.
+  - **A2:** no kill later than 5 s after the first reset, and `ss=0` in every line for at least 5 min after it.
+  - If A1 holds and A2 fails, the starter does not go by `HIDIdleTime`.
+- **End:** recorder, loops and `ssidle` stopped; no `ScreenSaverEngine` running; `xbox-health.sh --no-gpu-suite` PASS; release by about 06:15.
+
 ## 2026-12-08: does `ssidle` keep the screen saver off? One processor; criteria (written 05:33, before any run; the lead 05:31)
 
 **After the hang** (the owner's restart 05:29:56, `rfsen`, one processor, no `panic.log`, the cache used):
