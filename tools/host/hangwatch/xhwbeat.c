@@ -7,7 +7,9 @@
  *   xhwbeat MINUTES        as root on the Xbox; prints one line a minute
  *   xhwbeat test           sets XenonHangWatchTest once and prints XenonHangWatchLastTest
  *
- * Build on the G5: gcc -O1 -o xhwbeat xhwbeat.c -framework IOKit -framework CoreFoundation
+ * Build on the G5 against the 10.4 SDK (a Leopard-linked build dies on Tiger):
+ *   MACOSX_DEPLOYMENT_TARGET=10.4 gcc -O1 -arch ppc -mcpu=G3 -force_cpusubtype_ALL -isysroot /Developer/SDKs/MacOSX10.4u.sdk \
+ *     -mmacosx-version-min=10.4 -o xhwbeat xhwbeat.c -framework IOKit -framework CoreFoundation
  */
 #include <CoreFoundation/CoreFoundation.h>
 #include <IOKit/IOKitLib.h>
