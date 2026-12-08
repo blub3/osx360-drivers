@@ -346,7 +346,7 @@ make -C XenonPlatform OSX_VERSION=tiger DARLING_SHELL= AS=/usr/bin/as \
    - **180 min without a hang:** the screen saver, or what it loads, is the suspect. Luck would give it in 6 % at the pooled mean and in 0.25 % at `rfsen`'s own mean (30 min). The watch then has no hang to show, and the next start is the same with the screen saver on.
    - Caveat: the watch's hook runs on every interrupt. A result with the watch on is a result with the watch on.
 
-**The lead's second message (on N1; answered 08:25):**
+**The lead's second message (on N1; answered by 08:17):**
 1. **The two chance figures, with what each assumes:**
    - **3 % (mean 34.3 min):** the four hang times alone. That treats the 11-25 survival as belonging to another process.
    - **15 % (mean 64.5 min):** one constant rate for all five runs, the 121 minutes survived included. This is the question "could one process explain all five runs", and the answer is yes.
