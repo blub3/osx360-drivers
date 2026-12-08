@@ -7,6 +7,7 @@ Non-GPU platform work on Mac OS X 10.4.11 for the Xbox 360 Slim. GPU results sta
 **08:10 (2026-12-08): K1 HUNG after 47.9 min with six on `smp6c`, with the CPU copy shown stopped** (entry "K1 … HANG"). The lead was told at 08:02 (a message and a note). I released the desk at 08:02 as hung: no ping and no SSH since 08:01:13. Nothing was done to the Xbox. The owner is away until about 19:00.
 - **After the owner's power cycle and start:** copy the recorder's own `rec.txt` and `load.txt` from the SSD (`~/osx360-platform/smp6r/`, fsynced every second) and the `system.log` of the hung boot. Add them to the K1 entry. This is a look.
 - **08:15: the hang watch d14 is built (`c3cb37b`), and its archive `XHW14.MKE` is composed** (entry "the hang watch d14"). K1's entry answers the lead's five questions.
+- **08:35: `tbcheck` built and the G5 control PASS** (entry "the timebase check"); the Xbox run is the lead's to place. **Stopped until the owner is back** (the lead's word).
 - **Next test, on the owner's words only:** `hw14` (`HW14.ELF` + `XH14.MKE`, by eject): the watch checked on one processor, then six with the screen saver left alone, up to 120 min. Criteria in entry "hw14 tonight". Before it: W0, Tiger's checks (a look on the default boot after the power cycle). After it: the no-screen-saver run (`ssidle`, 25 minutes on one processor first).
 - **H1 and H2a are withdrawn as the next step.** Both ends of the halving hang. Their files stay on the PC and the G5.
 - Nothing with more than one processor without the owner's new words.
@@ -246,6 +247,19 @@ make -C XenonPlatform OSX_VERSION=tiger DARLING_SHELL= AS=/usr/bin/as \
 - anything that needs six processors, heat, or a load other than this loop's.
 
 So a clean run closes "this processor returns a bad value at a zero low word" only for user-mode reads on one thread, in that many carries.
+
+**The G5 control: PASS** (08:25:02 to 08:35:02):
+- **G1:** built with the line in the file's header, with no warnings: `tbcheck` `a04b485472effc45bf00c06856d2bd33`, `cpusubtype ALL`. Mode 64 compiles to one `mftb` and two `rldicl`. The load was 0.17 at the start.
+- **G2:** 0 backward reads and 0 spurious zero low words in both modes.
+- **G3:** `hw.tbfrequency` is 33,330,460. Mode 64 saw 2 carries, matching the high word 0x2da → 0x2dc; mode 32 saw 2, matching 0x2dc → 0x2de. Both carries in each mode were also read exactly at a low word of 0. The loop reads faster than the timebase ticks, so every carry is sampled.
+
+| Mode | Reads | Per second | Carries | Zero low (at a carry / spurious) | Backward | Largest step |
+| --- | --- | --- | --- | --- | --- | --- |
+| 64 | 17,107,517,440 | 57.0 M | 2 | 2 / 0 | 0 | 55,489 ticks (1.66 ms) |
+| 32 | 10,505,682,944 | 35.0 M | 2 | 2 / 0 | 0 | 45,264 ticks (1.36 ms) |
+
+- On the Xbox, 300 s at 50 MHz holds 3 or 4 carries. Whether its loop also reads faster than the timebase ticks will show in its reads per second.
+- The tool is on the G5 only (`~/osx360-build/platform/tbcheck/`); it goes to the Xbox in the lead's slot.
 
 ## 2026-12-08: hw14 tonight: the hang watch, then six processors with the screen saver left alone; criteria (written by 08:22, before any run; the lead's message after 08:17)
 
