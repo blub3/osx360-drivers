@@ -1,0 +1,16 @@
+ 5:44  up 23:28, 1 user, load averages: 0.12 0.12 0.05
+== in veccmp.o, vector words: 0
+== file
+build/veccmp: Mach-O executable ppc
+ 0xfeedface      18          0  0x00          2    12       1608 0x00000085
+build/veccmp:
+	/System/Library/Frameworks/Accelerate.framework/Versions/A/Accelerate (compatibility version 1.0.0, current version 4.0.0)
+	/usr/lib/libSystem.B.dylib (compatibility version 1.0.0, current version 88.3.10)
+	/System/Library/Frameworks/vecLib.framework/Versions/A/vecLib (compatibility version 1.0.0, current version 192.15.0)
+run 1 exit 0
+run 2 exit 0
+run 3 exit 0
+MD5 (build/run1.txt) = a748e8a17849fe11478656e0b30a0a4e
+MD5 (build/run2.txt) = a748e8a17849fe11478656e0b30a0a4e
+MD5 (build/run3.txt) = a748e8a17849fe11478656e0b30a0a4e
+MD5 (build/veccmp) = ff41f7ed38e3f4c086970d2e9e42b9a9

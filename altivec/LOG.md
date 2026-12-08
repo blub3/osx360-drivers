@@ -1985,8 +1985,150 @@ any run.
   - M3 decides whether A5 needs an `avoff` reference.
   - M2 decides whether the same hour also records the hot pages for AV-7.
 
+## 2026-12-08: veccmp, Apple's vector libraries against the G5 (AV-6's third part; the lead, 05:40; host lane)
+
+### Which of the 22 Apple's libraries hold (counted on the G5, 05:40)
+
+- **Method:** `tools/g5-veclib22.sh`, run on the G5 in `~/osx360-build/altivec/veclib/`.
+  - `otool -arch ppc -tV` of each library, counted per text symbol by
+    `awk`.
+  - Only the counts leave the G5 (`out/veclib/census22.txt`, not
+    committed: it lists Apple's symbol names); no disassembly is kept.
+- **These are Leopard's libraries (10.5.8)**, which is what the G5 runs.
+  Tiger's copies on the Xbox are not read; that they hold the same words
+  is expected, not known.
+
+| Library | Symbols with vector words | With any of the 22 | Words of the 22 |
+| --- | --- | --- | --- |
+| vImage | 491 | 124 | 1,690 |
+| libvMisc (vBasicOps, vBigNum) | 290 | 20 | 151 |
+| libvDSP | 520 | 1 (`vDSP_vclipc`'s inner routine) | 34 (`vsumsws`) |
+| libBLAS | 164 | 0 | 0 |
+
+- **17 of the 22 occur:** `vmsumshm` 1,072, `vmhraddshs` 120, `vmuloub`
+  102, `vmsumuhm` 92, `vmuleub` 82, `vmulosh` 78, `vmulesh` 64, `vsumsws`
+  61, `vmladduhm` 55, `vmsumshs` 36, `vmulouh` 36, `vmsummbm` 24,
+  `vmsumubm` 24, `vmuleuh` 15, `vmhaddshs` 12, `vmulesb` 1, `vmulosb` 1.
+- **5 never occur:** `vmsumuhs`, `vsum2sws`, `vsum4sbs`, `vsum4shs`,
+  `vsum4ubs`.
+
+### The program (`veclib/veccmp.c`, build `ff41f7ed38e3f4c086970d2e9e42b9a9`)
+
+- **Built like AV-1 and b2b:** `gcc-4.0`, the 10.4u SDK, target 10.4,
+  `-arch ppc`, `-mcpu=750`, cpusubtype ALL, linked with
+  `-framework Accelerate` (`tools/g5-veccmp.sh`).
+  - `veccmp.o` holds 0 vector words. Every vector word runs inside Apple's
+    libraries.
+  - It links Accelerate and vecLib, compatibility version 1.0.0. That
+    Tiger has both frameworks is expected, not read.
+- **Fixed inputs:**
+  - Numerical Recipes' LCG with a seed per case. Images are 61 × 29, so
+    vector bodies and scalar edges both run; row 0 is all 0x00 and row 1
+    all 0xFF.
+  - Floats are 24-bit integers over 2^23 minus 1, which are exact.
+  - Each case prints its inputs' FNV-1a, so both machines can be shown to
+    have computed on the same bytes. Every output byte is printed in hex.
+- **Two kinds of check inside the program, independent of the library's
+  version:**
+  - **The formulas in Conversion.h's comments** (10.4u SDK), for the five
+    conversions: ARGB8888 to ARGB1555 and to RGB565, the two back, and
+    RGB888 + alpha to premultiplied ARGB8888.
+  - **The products in plain C** for `vU128FullMultiply`,
+    `vU256FullMultiply` and `vU512HalfMultiply`. "Half" is read as the low
+    half; the G5 confirms it, 32 of 32.
+
+| Case | Entry point (SDK availability) | In Leopard: the internal routine and its words of the 22 |
+| --- | --- | --- |
+| conv_p8_3x3, conv_p8_5x5neg, conv_p8_3x3bg | `vImageConvolve_Planar8` (10.3) | `_vConvolve_Planar8` `vmsumshm` ×144; `_vConvPlanar8` `vmsumshs` ×36; `_conv4_8_*` `vmsumshm` |
+| box_p8_5x5 | `vImageBoxConvolve_Planar8` (10.4) | none found: a control |
+| tent_p8_5x5 | `vImageTentConvolve_Planar8` (10.4) | `_vTentConvolve` `vmulouh`, `vmsumuhm` |
+| conv_argb_3x3, conv_argb_5x5neg | `vImageConvolve_ARGB8888` (10.3) | `_vConvolve_ARGB8888` `vmulesh`, `vmulosh`; `_conv4_8888_*` `vmsumshm` |
+| matmul_argb | `vImageMatrixMultiply_ARGB8888` (10.4) | `_vMatrixMultiply_ARGB8888` `vmsumubm` ×24, `vmsummbm` ×24 |
+| blend_argb | `vImageAlphaBlend_ARGB8888` (10.3) | `_vAlpha_Blend_ARGB_8888` `vmulouh`, `vmuleuh`, `vmuloub` |
+| preblend_argb | `vImagePremultipliedAlphaBlend_ARGB8888` (10.3) | `_vAlpha_Blend_Premultiplied_ARGB_8888` `vmhaddshs`, `vmhraddshs` |
+| premul_argb | `vImagePremultiplyData_ARGB8888` (10.3) | `_vPremultiplyData_ARGB8888` `vmhaddshs`, `vmhraddshs` |
+| unpremul_argb | `vImageUnpremultiplyData_ARGB8888` (10.3) | `_vUnpremultiplyData_ARGB8888` `vmulouh`, `vmuleuh` |
+| scale_argb, rotate_argb | `vImageScale_ARGB8888`, `vImageRotate_ARGB8888` (10.3) | expected through the shears (`_vHorizontal_Shear_ARGB_8888` `vmsumshm` ×64, `_vVertical_Shear_ARGB_8888` `vmulesh`, `vmulosh`); the call path is not read |
+| argb8888_to_1555, argb8888_to_565 | `vImageConvert_ARGB8888toARGB1555`, `…toRGB565` (10.4) | `vmuleub`, `vmuloub` |
+| argb1555_to_8888, rgb565_to_8888 | `vImageConvert_ARGB1555toARGB8888`, `…RGB565toARGB8888` (10.4) | `vmladduhm`, `vmhraddshs` |
+| rgb888_to_argb_pre | `vImageConvert_RGB888toARGB8888` (10.4) | `_vConvert_RGB888toARGB8888` `vmhraddshs`, `vmuleub`, `vmuloub` |
+| flatten_argb_to_rgb | `vImageFlatten_ARGB8888ToRGB888` (10.4) | `_vFlattenARGB8888ToRGB888` `vmhraddshs`, `vmuleub`, `vmuloub` |
+| vU128FullMultiply, vU256FullMultiply, vU512HalfMultiply | vBigNum (10.0) | `vmsumuhm` ×12, ×24, ×12 |
+| vDSP_vclipc (+ its counts) | `vDSP_vclipc` (10.4) | `vsumsws` ×34 |
+| vDSP_dotpr, vDSP_conv, cblas_sgemm | vDSP, BLAS | none of the 22: float controls |
+
+- **Coverage:** the cases reach routines that hold 15 of the 17 words
+  that occur. `vmulesb` and `vmulosb` occur only in `vS8HalfMultiply`,
+  which takes vector arguments and cannot be called from code built
+  without AltiVec.
+- **A routine that holds a word need not run it** on these inputs.
+  Which words actually execute is not known; `platform`'s counters do not
+  count per opcode.
+
+### The G5 reference (05:44, load 0.12)
+
+- 3 runs byte-identical (`a748e8a17849fe11478656e0b30a0a4e`), 28 cases,
+  `errs=0`.
+- Every check line equal: the five formulas 1,769 of 1,769 pixels each,
+  the three products 32 of 32.
+- Stored as `veclib/reference/g5-run.txt`; header
+  `altivec=1 commpage capabilities=0x38020f13`.
+- `tools/veccmp-compare.py` tested on a planted copy: one byte off in
+  `conv_p8_3x3`, one check line at 31 of 32, and `vDSP_dotpr` one ulp
+  off. It gave V2 FAIL and V3 FAIL with the right case and offset, and V4
+  "within" for the ulp.
+
+### Criteria for the Xbox runs (written 2026-12-08 05:47, before any start)
+
+**The setting:**
+- `tools/veccmp-xbox.sh stage`, then `run avcold` on an `avcold` boot,
+  one processor, the desktop idle.
+- For the triage, also `run avoff` on a boot that tells Tiger nothing
+  (`avoff` or the default), so that the libraries take their scalar
+  paths.
+- Each run takes the counters, state and crash logs before and after
+  itself. About 1 minute each, plus a 10 s stage.
+
+**The criteria:**
+- **V1:** exit 0, `end cases=28 errs=0`, and every case's `in=` equal to
+  the G5's.
+- **V2:** every check line equal, M of M. This is independent of the
+  library version and the code path: **a V2 failure on `avcold` is a fail
+  of AV-6's third part**.
+- **V3:** the 25 exact cases byte-identical to the G5.
+- **V4:** the float controls within n · 2^-24 · n: `vDSP_dotpr` 0.0596,
+  `vDSP_conv` 1.53e-5, `cblas_sgemm` 3.73e-5.
+- **V5:** recorded: `altivec=1`, and the capabilities word `0x00060813` on
+  `avcold`.
+- **V6, the counters over the `avcold` run:**
+  - `Mismatch`, `RefusedIntsOn`, `RefusedNoVec`, every `ColdRefused*`:
+    +0.
+  - `EmulatedUser`: recorded. It is expected above 0, if Tiger's copies
+    take vector paths that hold the 22; +0 would say they do not.
+- **V7:** 0 new crash logs, the same boot after, SSH answers.
+
+**How a V3 difference is read** (Leopard's library on the G5, Tiger's on
+the Xbox):
+- **`avcold` ≠ G5 but `avoff` = G5 on a case:** an emulation suspect. It
+  goes to `platform` with the case, its inputs (the seed) and the first
+  differing byte.
+- **`avcold` = `avoff` ≠ G5:** Tiger's library differs from Leopard's; not
+  the emulation.
+- **All three differ:** read per byte. Whether Tiger's scalar and vector
+  paths agree with each other is not known.
+
+**AV-6's third part passes** on V1, V2, V4, V6, V7, and V3 with every
+difference explained as "the library version, not the emulation" by the
+`avoff` run.
+
 ## Next step
 
+- **veccmp is built and its G5 reference stored (section above).**
+  - It needs a stage and one run on `avcold`, plus one on `avoff` for the
+    triage, about 1 minute each.
+  - `tools/veccmp-xbox.sh` is written and not run.
+  - On the lead's word only; it could share the AV-1 `B3` slot on
+    `avcold`.
 - **Host-lane pieces of 2026-12-08 written (section above):**
   - G13 withdrawn as a criterion, with the reason;
   - AV-5's close: AV-1 `B3` once on `avcold`, 36 s, AB2 and AB4 amended;
