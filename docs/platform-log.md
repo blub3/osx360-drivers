@@ -335,7 +335,7 @@ make -C XenonPlatform OSX_VERSION=tiger DARLING_SHELL= AS=/usr/bin/as \
      - the patch has no TLB code of its own (0 lines with `tlbie`, `tlbiel` or `tlbsync`).
    - **So the sources show a broadcast, done the same way by an SMP port that runs on this processor. The candidate is closed as far as the sources go.**
    - **Unknown:** the Xenon hardware's own documentation (not read; no public text reached), and whether xnu's cropping of the top 16 bits of the VA before a 64-bit `tlbie` matters on the Xenon. Linux crops only for the 970; its comment says architecture 2.02 and earlier require it.
-   - **A by-find, not asked:** the same port gives the Xenon `CPU_FTR_CELL_TB_BUG`. With that flag Linux's `mftb()` reads the timebase again whenever its low 32 bits read as 0 (`include/asm/vdso/timebase.h`). Tiger has no such re-read. What a zero low word would do to Tiger (a time going back by up to 2^32 ticks, 86 s; a timer deadline from it) is not read. It is a candidate for rare trouble on every profile, not a finding.
+   - **A by-find, not asked:** the same port gives the Xenon `CPU_FTR_CELL_TB_BUG`. With that flag Linux's `mftb()` reads the timebase again whenever its low 32 bits read as 0 (`include/asm/vdso/timebase.h`). Whether Tiger's timebase reads guard against it is not read (correcting my 08:15 note to the lead, which said Tiger does not). What a zero low word would do to Tiger (a time going back by up to 2^32 ticks, 86 s; a timer deadline from it) is not read. It is a candidate for rare trouble on every profile, not a finding.
 5. **Proposal for tonight: one start, `rfsen` with only XenonPlatform changed to d14 (`XHW14.MKE`, entry "the hang watch d14"), by eject, the watch on, and `ssidle` from the boot on.**
    - First, on one processor:
      - check that the watch runs (`XenonHangWatchChecks` rising);
@@ -345,6 +345,23 @@ make -C XenonPlatform OSX_VERSION=tiger DARLING_SHELL= AS=/usr/bin/as \
    - **A hang:** the screen saver is cleared, and the watch's record says where each processor was; the owner photographs it.
    - **180 min without a hang:** the screen saver, or what it loads, is the suspect. Luck would give it in 6 % at the pooled mean and in 0.25 % at `rfsen`'s own mean (30 min). The watch then has no hang to show, and the next start is the same with the screen saver on.
    - Caveat: the watch's hook runs on every interrupt. A result with the watch on is a result with the watch on.
+
+**The lead's second message (on N1; answered 08:25):**
+1. **The two chance figures, with what each assumes:**
+   - **3 % (mean 34.3 min):** the four hang times alone. That treats the 11-25 survival as belonging to another process.
+   - **15 % (mean 64.5 min):** one constant rate for all five runs, the 121 minutes survived included. This is the question "could one process explain all five runs", and the answer is yes.
+   - On `rfsen` alone (3 hangs in 89 min, mean 29.7), a 120-minute pass by luck is 1.8 % and a 180-minute one 0.25 %.
+2. **N1 on `rfsen`: yes, I agree, and N1 on `smp6c` is withdrawn.**
+   - The lead's three reasons hold: power, the eject start, and the temperatures.
+   - The temperatures need the recorder: since this entry, `smp6r-rec.pl` writes a `TEMP` line every 10 s, with the four temperatures in hundredths of a °C, the fan byte and the reply count, read from `ioreg`, with `-` where there is no poll. It was tested on mocked `ioreg` output only, and `perl -c` is OK. `smp6r-check.py` skips `TEMP` lines for its "last line".
+   - **The owner has two choices, both on `rfsen` by eject:**
+     - **(A) the default as it is, with `ssidle`.** No change on the stick, nothing new in the kernel. A hang shows only that the screen saver is cleared.
+     - **(B) `rfsen` with d14** (answer 5). It needs `XHW14.MKE` checked on Tiger, an ELF from `firmware`, and staging on the stick. A hang also shows where each processor was.
+   - **My choice is (B) if it can be staged and checked before the owner's start; otherwise (A).** The screen-saver question is the same in both.
+3. **The `ssidle` condition stands, and the plan keeps it.** On the run's own boot: one processor until minute 25 with `ss=0` in every line (and `HIDIdleTime` reset), then the six. Under (B) the watch's one-processor checks fit inside those 25 minutes.
+4. **My look after the owner's power cycle:**
+   - With the claim, right after the default's start. One SSH session: `rec.txt`, `load.txt` and the hung boot's part of `system.log`, copied read-only, then the release.
+   - **About 2 minutes.** No GUI, no input device touched, so the HID idle time is not reset and `gpu`'s quiet 20 minutes are not disturbed.
 
 ## 2026-12-08: H1 and H2a: criteria, the state check, H2a's archive; and the six questions on the hang watch (host lane, 07:15 to 07:30, while K1 runs; the lead's message after 07:13)
 

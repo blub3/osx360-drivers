@@ -41,7 +41,7 @@ ss = [r[1] for r in rec if r[4]]
 print('CHECK screen saver: ss=1 in %d lines%s' % (len(ss), (', first %s, last %s' % (ss[0], ss[-1])) if ss else ''))
 kills = [l.split()[1] for l in open(out + '/rec.txt', errors='replace') if l.startswith('SSKILL')]
 print('CHECK screen saver stopped: %d times%s' % (len(kills), (', first %s, last %s' % (kills[0], kills[-1])) if kills else ''))
-print('CHECK last line: %s' % [l for l in open(out + '/rec.txt', errors='replace').read().strip().splitlines() if not l.startswith('VM')][-1][:300])
+print('CHECK last line: %s' % [l for l in open(out + '/rec.txt', errors='replace').read().strip().splitlines() if not l.startswith(('VM', 'TEMP'))][-1][:300])
 try:
     lines = open(out + '/load.txt', errors='replace').read().splitlines()
     done = [l for l in lines if ' one=' in l and secs(l[:8]) >= start]

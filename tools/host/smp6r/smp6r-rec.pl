@@ -37,6 +37,14 @@ while (time < $end) {
         put(sprintf("VM %02d:%02d:%02d faults=%s cow=%s zerofill=%s pageins=%s pageouts=%s\n", $t[2], $t[1], $t[0],
             map { defined $v{$_} ? $v{$_} : '-' } ('Translation faults', 'Pages copy-on-write',
                 'Pages zero filled', 'Pageins', 'Pageouts')));
+        # every 10 s: the SMC's temperatures (hundredths of a degree C) as XenonSMC's sensor poll left them
+        # (XenonSMCSensorPoll, rfsen); '-' when there is no poll (smp6c). Added 2026-12-08 after K1: the
+        # three rfsen hangs left no temperatures. ioreg only reads properties.
+        my %s = map { /"(SMCTemp(?:CPU|GPU|EDRAM|Chassis)|SMCFanTargetRaw|SMCSensorReplies)" = (\d+)/ ? ($1 => $2) : () }
+                `/usr/sbin/ioreg -c XenonSMC -w0`;
+        put(sprintf("TEMP %02d:%02d:%02d cpu=%s gpu=%s edram=%s chassis=%s fan=%s replies=%s\n", $t[2], $t[1], $t[0],
+            map { defined $s{$_} ? $s{$_} : '-' } ('SMCTempCPU', 'SMCTempGPU', 'SMCTempEDRAM', 'SMCTempChassis',
+                'SMCFanTargetRaw', 'SMCSensorReplies')));
     }
     $next = int(time) + 1 if time > $next + 5;   # after a stall: the stall shows as a gap
 }
