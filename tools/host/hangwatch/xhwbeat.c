@@ -1,0 +1,70 @@
+/*
+ * xhwbeat: the user heartbeat for XenonPlatform's hang watch (0.0.5d13, key XenonHangWatch; platform,
+ * 2026-12-08). Once a second it sets XenonPE's property XenonHangWatchBeat to 1, 2, 3, ... When user
+ * processes stop, the number stops, and the hang watch writes its record after about 11 s. On SIGINT,
+ * SIGTERM or the end it sets 0, which disarms the watch, so stopping xhwbeat is no false alarm.
+ *
+ *   xhwbeat MINUTES        as root on the Xbox; prints one line a minute
+ *   xhwbeat test           sets XenonHangWatchTest once and prints XenonHangWatchLastTest
+ *
+ * Build on the G5: gcc -O1 -o xhwbeat xhwbeat.c -framework IOKit -framework CoreFoundation
+ */
+#include <CoreFoundation/CoreFoundation.h>
+#include <IOKit/IOKitLib.h>
+#include <signal.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <time.h>
+#include <unistd.h>
+
+static volatile sig_atomic_t stop;
+static void on_signal(int s) { (void) s; stop = 1; }
+
+static kern_return_t set_number(io_service_t pe, const char *key, unsigned int v)
+{
+    CFStringRef k = CFStringCreateWithCString(NULL, key, kCFStringEncodingASCII);
+    CFNumberRef n = CFNumberCreate(NULL, kCFNumberIntType, &v);
+    kern_return_t kr = IORegistryEntrySetCFProperty(pe, k, n);
+    CFRelease(n);
+    CFRelease(k);
+    return kr;
+}
+
+int main(int argc, char **argv)
+{
+    io_service_t pe = IOServiceGetMatchingService(kIOMasterPortDefault, IOServiceMatching("XenonPE"));
+    unsigned int beat = 0;
+    time_t end;
+
+    if (pe == 0 || argc < 2) {
+        fprintf(stderr, pe ? "usage: xhwbeat MINUTES | test\n" : "xhwbeat: no XenonPE\n");
+        return 2;
+    }
+    if (strcmp(argv[1], "test") == 0) {
+        kern_return_t kr = set_number(pe, "XenonHangWatchTest", 1);
+        CFStringRef t = IORegistryEntryCreateCFProperty(pe, CFSTR("XenonHangWatchLastTest"), NULL, 0);
+        char buf[4096];
+        printf("xhwbeat test: set 0x%x\n", kr);
+        if (t != NULL && CFGetTypeID(t) == CFStringGetTypeID() &&
+            CFStringGetCString(t, buf, sizeof(buf), kCFStringEncodingASCII)) {
+            printf("%s", buf);
+        } else {
+            printf("xhwbeat test: no XenonHangWatchLastTest\n");
+        }
+        return kr == KERN_SUCCESS ? 0 : 1;
+    }
+    signal(SIGINT, on_signal);
+    signal(SIGTERM, on_signal);
+    setvbuf(stdout, NULL, _IOLBF, 0);
+    end = time(NULL) + 60 * atoi(argv[1]);
+    while (!stop && time(NULL) < end) {
+        kern_return_t kr = set_number(pe, "XenonHangWatchBeat", ++beat);
+        if (kr != KERN_SUCCESS || beat % 60 == 1) {
+            printf("%ld beat %u set 0x%x\n", (long) time(NULL), beat, kr);
+        }
+        sleep(1);
+    }
+    printf("xhwbeat: disarm 0x%x after %u beats\n", set_number(pe, "XenonHangWatchBeat", 0), beat);
+    return 0;
+}
