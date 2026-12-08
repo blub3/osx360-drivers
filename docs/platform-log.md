@@ -4,7 +4,7 @@ Non-GPU platform work on Mac OS X 10.4.11 for the Xbox 360 Slim. GPU results sta
 
 ## Next step
 
-**18:08 (2026-12-08): `hw14` HUNG at about 18:01:24, 12.4 min with six and 2.3 min after the screen saver started.** Pings were still answered at the STOP (entry "`hw14` Part 2: HANG"). The lead was told at once. Nothing was done to the Xbox, and the desk is released as hung.
+**18:03 (2026-12-08): `hw14` HUNG at about 18:01:24, 12.4 min with six and 2.3 min after the screen saver started.** Pings were still answered at the STOP (entry "`hw14` Part 2: HANG"). The lead was told at once. Nothing was done to the Xbox, and the desk is released as hung.
 - **When the owner is back:**
   - first the light, then the photos of the watch's record (the whole screen, and a close-up catching both line ends);
   - then the power cycle;
