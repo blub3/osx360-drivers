@@ -4,6 +4,13 @@ Non-GPU platform work on Mac OS X 10.4.11 for the Xbox 360 Slim. GPU results sta
 
 ## Next step
 
+**05:27 (2026-12-08): the six-processor trial hung at 05:24:16, after 25.3 min with six** (entry "six processors on `rfsen` with the screen saver kept off"). U7 failed from 05:11:34: loginwindow relaunched the screen saver within a second of every kill (763 times), so this was not the "screen saver off" test.
+- The Xbox is hung, with six processors. Nothing is done to it until the owner is back. **My claim stays.**
+- Then:
+  1. The owner's power-off and eject start.
+  2. Copy the SSD records and release in the base state.
+  3. The trial again with `ssidle` (the HID idle time reset, `59e7c626…` on the G5), first shown to work on one processor. It needs the owner's words.
+
 **22:28 (2026-12-07): end of the work block.** The Xbox is off tonight by the owner's hand. Nothing of mine is loaded or staged; the desk is not mine. Everything for the next sittings is ready on the host (entry "ready for the next sittings" below).
 1. **The six-processor trial with the screen saver kept off:** `smp6r-run.sh OUT 120 60 ssoff`, with criteria U1 to U7. It needs the owner's own words, a fresh `rfsen` boot, and the desk.
 2. **The AltiVec speed measurements:** `av-speed.sh` on `avoff` and on `avcold` (M1, M3).
@@ -180,6 +187,71 @@ make -C XenonPlatform OSX_VERSION=tiger DARLING_SHELL= AS=/usr/bin/as \
 ```
 
 - Firmware passes no boot-args and the console has no working NVRAM. Test builds enable a feature with a personality property in the test mkext, for example `XenonPmapStats`.
+
+## 2026-12-08: six processors on `rfsen` with the screen saver "kept off": HANG after 25.3 min; U7 failed (04:56 to 05:25; the owner's "Yes, start it" of 04:55, through the lead)
+
+**The run.** `smp6r-run.sh OUT 120 60 ssoff`, criteria U1 to U7 as written on 2026-12-07 (entry "ready for the next sittings").
+- **State:** the owner's start; booted 04:50:56; `rfsen`, the default's drivers, one processor, no `panic.log`, the driver cache used. My look at 04:56:11. Nothing loaded by hand.
+- I copied the current recorder (`fe76a58c…`; the Xbox had last night's version) and `smp6r-load.sh` (`526b5b29…`).
+- Before the run, the per-host screen saver setting read `idleTime = 0` (Flurry).
+- **Times:** GO 04:56:40. Processors 1 to 5 started 04:58:47 to 04:58:59. Six from 04:58:59.
+- Times below are the Xbox's; the PC is 5 s ahead.
+
+**What happened:**
+- **04:58:59 to 05:11:33: 12.6 min with six and no screen saver.** Every line has `ss=0`.
+- **05:11:34: `ScreenSaverEngine` appeared,** about 20 minutes after login (Tiger's default idle time, as on 12-07).
+  - The recorder killed it every second (`exit 0` each time). Loginwindow started a new one within the same second: **763 kills from 05:11:34 to 05:24:16.**
+  - So U7 failed from 05:11:34: the run stopped being a test of "screen saver off".
+- **Page faults, from the 10 s `VM` lines:**
+
+  | Period | Faults per min | Copy-on-write per min |
+  | --- | --- | --- |
+  | 05:00 to 05:10, six processors, no screen saver | 74,000 | 12,400 |
+  | 05:12 to 05:24, a new `ScreenSaverEngine` every second | 306,000 | 29,700 |
+
+  The faults with no screen saver are mostly the recorder's and the heartbeat's `ps`, `sysctl` and `vm_stat`. The relaunch storm quadrupled them.
+- **The lead's finding (05:21) and my answer:**
+  - 05:22:23, one holder look:
+    - The two ByHost files `com.apple.screensaver.<hostname>.plist` and `.localhost.plist` were both written 12-07 06:34:48.
+    - The Xbox has no `en0`.
+    - `HIDIdleTime` stood at 1847 s.
+    - So loginwindow reads neither file and uses the default.
+  - I wrote `ssidle.c` (this commit): it resets the idle time with `UpdateSystemActivity(UsrActivity)` every 30 s, or posts a mouse-moved event at the pointer, and prints `HIDIdleTime` before and after each reset. G5 build `59e7c626…`. On the G5 one call took the idle time from 52,977 s to 0.2 s.
+  - The scp to the Xbox at 05:25:0x failed (`Connection closed`): **ssidle never reached the Xbox and never ran.**
+- **05:24:16: the hang.**
+  - The last recorder line and the last heartbeat are from the same second (05:24:16): `av=6`, `ss=1`, all six decrementers advancing, plus a kill that second.
+  - The heartbeat session then timed out. New SSH connections timed out at TCP connect.
+  - The watcher stopped at 05:24:52, after 31 s without a heartbeat, and the lead had a note and a message at 05:25.
+  - **Pings were still answered** when the watcher stopped (8,161 replies, longest gap 0.2 s; 53 in the last 10 s).
+  - 25.3 min with six; 12.7 min after the screen saver first appeared.
+
+**What this settles:**
+1. **Last night's missing 6 s were the SSD's.** Tonight the PC's live copy has the recorder's lines up to the heartbeat's last second. The recorder was not blocked before the hang; the SSD lost lines that were written but not yet durable (12-07 open point).
+2. **Killing the screen saver does not keep it off.** Loginwindow restarts it at once while the HID idle time is over its limit. The way to keep it off is to reset the idle time (`ssidle`), not to kill the process.
+3. **Three hangs on six processors, all with the screen saver up:**
+
+   | Trial | Time with six before the hang | Screen saver up before the hang |
+   | --- | --- | --- |
+   | 12-07 17:37 | 28.5 min | yes, start not recorded |
+   | 12-07 20:26 | 35.3 min | 24.6 min, one instance |
+   | 12-08 04:58 | 25.3 min | 12.7 min, a new instance every second |
+
+   The 12.6 minutes with six and no screen saver passed, but they are shorter than any hang so far, so they prove nothing.
+4. **A new signature:** ping alive for at least 30 s after user processes and TCP connects stopped. That means interrupts and the IP input path on processor 0 still ran, while anything needing a user thread, or a new socket for TCP, did not. On 12-07 the ping died within about 1 s of the heartbeat. A stuck processor holding a VM or zone lock would fit both, and so would the fault-heavy storm bringing the hang sooner. Not shown.
+
+**Verdict:**
+- **Not a test of "screen saver off":** U7 FAIL from 05:11:34, so by the criteria the run is not judged on U1.
+- **As a record:** a hang after 25.3 min with six (U1 would fail).
+- U2 and U3 PASS up to the hang: 1,518 lines; `av=6` and all decrementers advancing every second.
+- U4 to U6 are not read; the SSD side waits for the restart.
+- Nothing was done to the Xbox after the hang. My claim stays until the owner is back.
+
+**Next:**
+1. When the owner is back, the owner tells the lead what the screen showed. Then a power-off and an eject start (the owner's hands). After the restart, copy `rec.txt`, `load.txt` and the screen copy lines, then release.
+2. **The trial again, with the screen saver really off:** `ssidle 90 ua 30` started before processor 1, and the recorder's `ssoff` kept only as a check (a kill then counts against U7).
+   - First, on one processor, show that `HIDIdleTime` falls back after each reset and that `ScreenSaverEngine` does not appear 20 minutes after login.
+   - If `ua` does not reset it over SSH, use `mouse`.
+   - Needs the owner's words.
 
 ## 2026-12-07: six processors on `rfsen`, a trial (written 17:36, before any run; the lead 17:31 and 17:36)
 
