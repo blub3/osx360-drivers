@@ -6,7 +6,8 @@ Non-GPU platform work on Mac OS X 10.4.11 for the Xbox 360 Slim. GPU results sta
 
 **08:10 (2026-12-08): K1 HUNG after 47.9 min with six on `smp6c`, with the CPU copy shown stopped** (entry "K1 … HANG"). The lead was told at 08:02 (a message and a note). I released the desk at 08:02 as hung: no ping and no SSH since 08:01:13. Nothing was done to the Xbox. The owner is away until about 19:00.
 - **After the owner's power cycle and start:** copy the recorder's own `rec.txt` and `load.txt` from the SSD (`~/osx360-platform/smp6r/`, fsynced every second) and the `system.log` of the hung boot. Add them to the K1 entry. This is a look.
-- **Next test, on the owner's words only:** N1, `smp6c` with six processors and `ssidle` from the boot on, so that no screen saver ever starts (entry K1, proposal). Before it, `gpu`'s answer on the GL files the screen saver loads.
+- **08:15: the hang watch d14 is built (`c3cb37b`), and its archive `XHW14.MKE` is composed** (entry "the hang watch d14"). K1's entry answers the lead's five questions.
+- **Next test, on the owner's words only:** one start of `rfsen` with d14, by eject: the watch checked on one processor (the owner photographs one record), then six processors with `ssidle` from the boot on, up to 180 min (K1 entry, answer 5). Before it, three things: Tiger's checks of `XHW14.MKE` (a look, once the Xbox is up), an ELF naming it (`firmware`, through the lead), and the criteria written down.
 - **H1 and H2a are withdrawn as the next step.** Both ends of the halving hang. Their files stay on the PC and the G5.
 - Nothing with more than one processor without the owner's new words.
 
@@ -217,6 +218,37 @@ make -C XenonPlatform OSX_VERSION=tiger DARLING_SHELL= AS=/usr/bin/as \
 
 - Firmware passes no boot-args and the console has no working NVRAM. Test builds enable a feature with a personality property in the test mkext, for example `XenonPmapStats`.
 
+## 2026-12-08: the hang watch d14, and its first test archive `XHW14.MKE` (host lane, 08:03 to 08:15; the lead's message after 08:02)
+
+**The code** (`c3cb37b` on `platform/hw1-hangwatch`, pushed; still behind `XenonHangWatch`, off by default):
+- `XenonPE::haltRestart` switches the watch off, then calls `IODTPlatformExpert`'s. Tiger's shutdown does not stop the other processors, so without this the watch would report a machine going down on purpose. With the key off it is the same call as before.
+- `XenonCPU::quiesceCPU`, on the processor going offline with interrupts off, puts its count back to 0 ("not watched"). A restart counts from 1 and is watched again; the check also clears its last seen count, so the first check after a restart is not counted as "still".
+
+**Checks:**
+- Host test: **XHW TEST PASS, 0 failures**, with case 6 new. Two broken versions fail: without the seen-count reset, 2 failures; with a park that does nothing, 4.
+- **G5, from clean twice** (`hw14`, `hw14b`, load 0.05 and 0.13): exit 0 and 0 warnings both times.
+  - **XenonPlatform `957035880c6dc92965d217ed4d2cede7`** (169,672 bytes) both times.
+  - `nm -u`: 502 imports, all in `imports-boot-union.txt`. d13 had 503: the inherited `haltRestart` is now called through `IODTPlatformExpert`'s vtable, which is already imported.
+  - `xenon_hw.o`, `XenonPE_HangWatch.o` and `XenonCPU.o`: 0 division, 0 float. The kext: 0 `divd`.
+
+**The archive `XHW14.MKE`, `d71edc6e36d45f0d2b3e9b0b80747e68` (471,264 bytes):**
+- It is `XRSN.MKE` (`92025222…`) with only XenonPlatform replaced, by `repack_kext.py`; the other 7 entries are byte-identical.
+- The plist is `rfsen`'s, with one key added: `XenonHangWatch` true. `XenonHangWatchSinks` is not set, so the sinks stay off.
+- Against `rfsen`'s XenonPlatform (`bdee019`), d14 also carries the panic sinks of d6 behind `XenonPanicSinks`, which stays off.
+- Copy on the G5: `~/osx360-build/platform/hw14-mkext/`.
+- **Not done:**
+  - Tiger's `mkextunpack` and no-load link checks (a look, once the Xbox is up);
+  - an ELF naming the archive (`firmware`, through the lead);
+  - staging (a sitting).
+
+**The first test profile:** `rfsen` with only XenonPlatform changed, by eject (`rfsen`'s firmware, `b0d742c`). I agree with the lead's guess: `rfsen` hung 3 of 3 within 36 min.
+
+**What the screen can show after a hang:**
+- **"Processors without a decrementer for 2 periods: N …":** those processors stopped taking decrementer interrupts (interrupts off, or the processor stopped) while another still took them. The record lists their last 8 pc/lr values.
+- **"User heartbeat: … STOPPED" with no processor listed:** every processor still takes decrementers, but user code no longer runs. That was 04:58's signature, where ping stayed alive. The samples show where each processor was running or spinning.
+- **An empty screen:** no processor ran a decrementer interrupt through the hook after the stop. That means all six without decrementer interrupts: interrupts off everywhere, the bus or memory stopped, or the console switched off (heat). It means this only if the watch was shown to run on that boot (checks rising, one record on the screen with one processor). Otherwise an empty screen can also mean "not armed".
+- At most 4 records per boot; the screen test on one processor uses one of them.
+
 ## 2026-12-08: K1, `smp6c` with six processors: HANG after 47.9 min, with the CPU copy stopped (07:10:56 to 08:02; the owner's 07:04 "Yes, let's do the smp6c run.", through the lead)
 
 **State, P1 to P4 PASS at 07:10:28** (`k1-state.sh`):
@@ -263,16 +295,56 @@ make -C XenonPlatform OSX_VERSION=tiger DARLING_SHELL= AS=/usr/bin/as \
 3. **The 11-25 pass of the same profile** ran 121 min, with the screen saver from minute 20 and a heartbeat each minute. Three things differ from K1:
    - (a) the harness, which was lighter, but 17:37 shows a light harness also hangs;
    - (b) Tiger on the SSD since 11-25. Files outside the mkext changed: those that `smp6c`'s plist names for OpenGL (`IOGLBundleName` = `GLDriverXenosCompositorRetry`, `XenosWinOverlap.plugin`), and so what the screen saver's OpenGL loads. I have not checked their dates; they are `gpu`'s;
-   - (c) chance. With a mean of 34 min and no memory, a faulty setup passes 121 min in about 3 % of runs.
-4. **So the screen saver, or what it loads, is the first suspect again.** My 05:33 reading ("the time to the hang barely depends on what the screen saver does") holds for the time to the hang. It does not clear the screen saver: no run with six and no screen saver has lasted longer than 12.6 min.
+   - (c) chance: see answer 2 below. (My first figure of 3 % left the 121-minute survival out; it is withdrawn.)
+4. **The screen saver, or what it loads, is a suspect again.** My 05:33 reading ("the time to the hang barely depends on what the screen saver does") holds for the time to the hang. It does not clear the screen saver: no run with six and no screen saver has lasted longer than 12.6 min.
 
-**Proposal** (nothing composed, nothing staged; it needs the owner's words):
-- **N1: `smp6c`, six processors for 120 min with `ssidle` from the boot on**, so that no screen saver engine starts; everything else as K1.
-  - Pass: 120 min and `ss=0` in every line.
-  - What a pass would say: the screen saver, or what it loads, is the cause; the chance that luck passes a faulty setup is about 3 %.
-  - What a hang would say: the screen saver is cleared.
-  - `ssidle` is shown only on one processor: A1, the reset works in rounds 30 s apart.
-- **Before N1, a question for `gpu`:** which GL files the screen saver loads under `smp6c`, and which of them changed on the SSD since 11-25. This is a read-only look once the owner has started the Xbox.
+**The lead's five questions (its message after 08:02; answered by 08:15):**
+1. **Shared and different.**
+   - **All four hangs share:**
+     - six processors, all started by the 11-25 `xenon-cpu-start`;
+     - Tiger's 10.4.11 kernel, the same hardware, and the SSD as it is in December;
+     - the screen saver up before each hang (12.7, 24.6, 32.5 min; at 17:37 its start was not recorded);
+     - loops every 1 to 5 minutes.
+   - **Not all four:** the `smp6r` harness (the `/dev/kmem` and `ps` recorder each second, the 2 s SSH heartbeat, ping 5 times a second). It ran in three; 17:37 had a 10 s heartbeat and loads every 5 min. Also not shared: the CPU copy, the firmware, and the route.
+   - **The one pass (11-25)** differs in the SSD of 11-25, a lighter harness (`uptime6.sh`: a heartbeat each minute, load and Ethernet every 10 min), and an entry that says "Display off, no user activity". I do not know what "Display off" meant that day.
+2. **Chance: I agree with the lead.**
+   - With a constant rate, 258 min with six and 4 hangs give a mean of 64.5 min. A faulty setup then passes 121 min in 15 % of runs.
+   - `smp6c` (168.9 min, 1 hang) and `rfsen` (89.1 min, 3 hangs) do not differ: if both had the same rate, 3 or 4 of the 4 hangs would fall on `rfsen` in 12 % of cases.
+   - **So 11-25's pass may have been luck, and six processors may never have been stable beyond about an hour.** A 120-minute run is a weak test either way: luck passes it in 16 %. That includes "K1 with `uptime6.sh`".
+   - For 5 %, a run needs 194 min (180 min: 6 %).
+3. **Temperatures: none are on record from the three `rfsen` hangs.**
+   - The poll keeps its values only in `ioreg` (`SMCTempCPU`, `SMCTempGPU`, …, in hundredths of a °C). Nobody read them during those runs; `system.log` has only the line "Sensor poll every 10 s".
+   - Shown: one processor at idle on 12-07 08:14: CPU 62.2, GPU 58.6, EDRAM 53.9, chassis 35.4 °C.
+   - Not shown: any value with six processors, or any trend.
+   - For tonight, the recorder could take those 4 values every 10 s with its VM line, fsynced. That is a few lines in `smp6r-rec.pl`, not made. Then a slow rise before a hang would be on the SSD.
+   - The owner's first look decides K1's kind (light, picture).
+4. **TLB invalidation across the cores** (sources saved in a folder of their own, read with `grep` and `python3 -I`; the addresses are in the note to the lead):
+   - **xnu-792.24.17 `osfmk/ppc/hw_vm.s`** (https://raw.githubusercontent.com/apple-oss-distributions/xnu/xnu-792.24.17/osfmk/ppc/hw_vm.s):
+     - all 8 `tlbie` instructions run under the global `tlbieLock`, followed by `eieio` and `tlbsync`;
+     - the 4 on the 64-bit paths (`hrmPtlb64`, `hrmBTLBj`, `hpfTLBIE64`, `mITLBIE64`) take `tlbsync` and `ptesync` unconditionally;
+     - the comments say "Invalidate it everywhere" and "Wait for everyone to catch up";
+     - there is **no `tlbiel`** (local only) in the file.
+     - The Xbox runs the 64-bit paths: the commpage takes the `k64Bit` routines (entry of 12-07 on the commpage).
+   - **Linux `arch/powerpc/mm/book3s64/hash_native.c` and `include/asm/mmu.h`** (git.kernel.org, torvalds/linux):
+     - a global flush is `tlbie` then `eieio; tlbsync; ptesync`, under `native_tlbie_lock` unless the processor has `MMU_FTR_LOCKLESS_TLBIE`;
+     - `tlbiel` is used only for a flush local to one processor.
+   - **The Xbox 360 Linux port** (https://raw.githubusercontent.com/Free60Project/linux-kernel-xbox360/master/patch-6.18-xenon0.30.diff):
+     - "Xenon" (PVR 0x00710000) gets `MMU_FTRS_DEFAULT_HPTE_ARCH_V2 | MMU_FTR_CI_LARGE_PAGE` and `hpte_init_native()`;
+     - `MMU_FTRS_DEFAULT_HPTE_ARCH_V2` is `HPTE_TABLE | TLBIEL | 16M_PAGE`, without `LOCKLESS_TLBIE`;
+     - so Linux on the Xenon also flushes across cores with a locked, broadcast `tlbie` plus `tlbsync`, as xnu does;
+     - the patch has no TLB code of its own (0 lines with `tlbie`, `tlbiel` or `tlbsync`).
+   - **So the sources show a broadcast, done the same way by an SMP port that runs on this processor. The candidate is closed as far as the sources go.**
+   - **Unknown:** the Xenon hardware's own documentation (not read; no public text reached), and whether xnu's cropping of the top 16 bits of the VA before a 64-bit `tlbie` matters on the Xenon. Linux crops only for the 970; its comment says architecture 2.02 and earlier require it.
+   - **A by-find, not asked:** the same port gives the Xenon `CPU_FTR_CELL_TB_BUG`. With that flag Linux's `mftb()` reads the timebase again whenever its low 32 bits read as 0 (`include/asm/vdso/timebase.h`). Tiger has no such re-read. What a zero low word would do to Tiger (a time going back by up to 2^32 ticks, 86 s; a timer deadline from it) is not read. It is a candidate for rare trouble on every profile, not a finding.
+5. **Proposal for tonight: one start, `rfsen` with only XenonPlatform changed to d14 (`XHW14.MKE`, entry "the hang watch d14"), by eject, the watch on, and `ssidle` from the boot on.**
+   - First, on one processor:
+     - check that the watch runs (`XenonHangWatchChecks` rising);
+     - get one TEST record;
+     - get one record on the screen by stopping `xhwbeat` (SIGSTOP). The owner photographs it.
+   - Then six processors, with no screen saver, for up to 180 min.
+   - **A hang:** the screen saver is cleared, and the watch's record says where each processor was; the owner photographs it.
+   - **180 min without a hang:** the screen saver, or what it loads, is the suspect. Luck would give it in 6 % at the pooled mean and in 0.25 % at `rfsen`'s own mean (30 min). The watch then has no hang to show, and the next start is the same with the screen saver on.
+   - Caveat: the watch's hook runs on every interrupt. A result with the watch on is a result with the watch on.
 
 ## 2026-12-08: H1 and H2a: criteria, the state check, H2a's archive; and the six questions on the hang watch (host lane, 07:15 to 07:30, while K1 runs; the lead's message after 07:13)
 
