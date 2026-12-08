@@ -7,7 +7,7 @@ Non-GPU platform work on Mac OS X 10.4.11 for the Xbox 360 Slim. GPU results sta
 **08:10 (2026-12-08): K1 HUNG after 47.9 min with six on `smp6c`, with the CPU copy shown stopped** (entry "K1 … HANG"). The lead was told at 08:02 (a message and a note). I released the desk at 08:02 as hung: no ping and no SSH since 08:01:13. Nothing was done to the Xbox. The owner is away until about 19:00.
 - **After the owner's power cycle and start:** copy the recorder's own `rec.txt` and `load.txt` from the SSD (`~/osx360-platform/smp6r/`, fsynced every second) and the `system.log` of the hung boot. Add them to the K1 entry. This is a look.
 - **08:15: the hang watch d14 is built (`c3cb37b`), and its archive `XHW14.MKE` is composed** (entry "the hang watch d14"). K1's entry answers the lead's five questions.
-- **Next test, on the owner's words only:** one start of `rfsen` with d14, by eject: the watch checked on one processor (the owner photographs one record), then six processors with `ssidle` from the boot on, up to 180 min (K1 entry, answer 5). Before it, three things: Tiger's checks of `XHW14.MKE` (a look, once the Xbox is up), an ELF naming it (`firmware`, through the lead), and the criteria written down.
+- **Next test, on the owner's words only:** `hw14` (`HW14.ELF` + `XH14.MKE`, by eject): the watch checked on one processor, then six with the screen saver left alone, up to 120 min. Criteria in entry "hw14 tonight". Before it: W0, Tiger's checks (a look on the default boot after the power cycle). After it: the no-screen-saver run (`ssidle`, 25 minutes on one processor first).
 - **H1 and H2a are withdrawn as the next step.** Both ends of the halving hang. Their files stay on the PC and the G5.
 - Nothing with more than one processor without the owner's new words.
 
@@ -217,6 +217,52 @@ make -C XenonPlatform OSX_VERSION=tiger DARLING_SHELL= AS=/usr/bin/as \
 ```
 
 - Firmware passes no boot-args and the console has no working NVRAM. Test builds enable a feature with a personality property in the test mkext, for example `XenonPmapStats`.
+
+## 2026-12-08: hw14 tonight: the hang watch, then six processors with the screen saver left alone; criteria (written 08:18 to 08:25, before any run; the lead's message after 08:17)
+
+**The names:** entry `hw14`, firmware `HW14.ELF` (`RFSEN.ELF` named for the archive, from `firmware`), archive **`XH14.MKE`** = my `XHW14.MKE` `d71edc6e36d45f0d2b3e9b0b80747e68` (the lead checked it with `compare.py`). It is started by eject.
+
+**The order: I agree with the lead** (the watch with the screen saver left alone first, the no-screen-saver run second). One thing to weigh, not against: the hook runs on every interrupt, so a changed hang rate under the watch would show here, against `rfsen`'s 3 of 3 within 36 min.
+
+**W0, before the sitting** (a look and work on the default boot after the power cycle, with the claim): Tiger's `mkextunpack` of `XH14.MKE` (8 entries; the other 7 executables byte-identical with `XRSN.MKE`) and the no-load link check of d14. A failure means no staging.
+
+**State, on the `hw14` boot:** `step-state.sh hw14 OUT`, P1 to P5 PASS:
+- P1: a fresh boot, processors 6/1.
+- P2: `rfsen`'s 7 drivers, XenonSMC 0.0.5d2.
+- P3: `rfsen`'s 7 keys plus `XenonHangWatch` = Yes; no XenosController; timing lines.
+- P4: the desktop, and no `panic.log`.
+- P5: the watch, with `XenonHangWatchEnabled` and `…Installed` Yes, `…Fires` 0, and `…Checks` up by 2 or more in 5 s.
+- Recorded: the pages (a new profile; a cache boot or not is decided by `next-boot.sh`).
+
+**Part 1, one processor (the owner at the console; about 5 min):**
+- **W1** = P5.
+- **W2:** `sudo ./xhwbeat test`. `XenonHangWatchLastTest` starts "XenonPE hang watch TEST (no hang)", shows cpu0 with ticks > 0 and 8 samples, and cpu1 to cpu5 with "ticks 0". `Fires` stays 0: the test uses none of the 4 records.
+- **W3:** `sudo nohup ./xhwbeat 200 &`. After 10 s, `XenonHangWatchBeats` is 5 or more and rising.
+- **W4 (announced, then 5 s of waiting):** `sudo kill -STOP` on `xhwbeat`.
+  - Within 8 to 20 s, `Fires` goes 0 → 1, and the record appears on the screen: "User heartbeat: … STOPPED", processors "none". **The owner photographs it at once**, before the desktop may draw over it.
+  - Then `sudo kill -CONT`: `Beats` rises again, and no further record comes within 30 s (`Fires` stays 1).
+- **W5:** the desktop runs, and there is no `panic.log`.
+- If any of W1 to W5 fails: no six; tell the lead. **3 of the 4 records are left for the hang.**
+
+**Part 2, six processors, the screen saver left alone, up to 120 min:**
+- `smp6r-run.sh OUT 120 120`: the recorder with PIDs and `TEMP` lines, no kills; `xhwbeat` running throughout.
+- **Pass (120 min with six):** K-T1 to K-T6 as for K1, `Fires` still 1, and the `TEMP` lines within 20.00 to 95.00 °C. Then the reads, the health check, the verdict and the release. The lead's clean shutdown follows (d14 switches the watch off in `haltRestart`).
+- **A hang** (likely: at `rfsen`'s rate, 98 % within 120 min):
+  - nothing is done to the Xbox; the lead is told at once;
+  - the owner looks at the light first (on: a hang; off: the console switched itself off, perhaps from heat);
+  - **after about 1 minute** (the watch reports after 2.7 s or 11 s, and further records come 11 s apart, at most 3), the owner photographs the whole screen, and a close-up of the text so the hex numbers can be read;
+  - each record is drawn over the one before, so the photo shows the last one.
+- **What the screen means** (the d14 entry):
+  - **(a)** "Processors without a decrementer … N": those processors stopped taking timer interrupts while another still took them; their last 8 pc/lr values are shown.
+  - **(b)** "User heartbeat … STOPPED" with processors "none": all six still take timer interrupts, but user code no longer runs; the samples show where each processor was.
+  - **(c)** The screen unchanged: no processor ran a timer interrupt through the hook after the stop, so all six were without one (interrupts off everywhere, the bus stopped, or the console off). W4 on the same boot rules out "not armed".
+- **Records:** at most 4 per boot; W4 uses 1.
+
+**The lead's timebase point:**
+- **The fourth phase, from the 17:37 trial's own log:** boot `1796661326`, last heartbeat at Xbox time 18:13:51 (the next one, 10 s later, did not come). The hang fell 2305 to 2315 s after boot, which is **71.6 to 81.6 s** in the 85.899-second cycle.
+- With the lead's three (45.1, 24.3 and 74.6 to 76.6 s), none is at the wrap. This rests on the same assumption as the lead's (uptime is the raw timebase; not read).
+- **The timebase in the recorder:** perl cannot read it. It needs a small C helper called each second, like `ps`. Not made. The watch's samples keep the timebase's low word but do not print it yet.
+- **A user-mode check of the hardware is practical.** A 32-bit Tiger process can read the timebase with `mftbu`/`mftb`/`mftbu` (and, built with `-mpowerpc64`, the full 64 bits with one `mfspr 268`). A loop of a few minutes on one processor flags any read whose low word is 0, or below the one before it while the high word did not change. The G5 is the control. It is a few dozen lines; that it shows the bug the way the Linux workaround guards against is not known.
 
 ## 2026-12-08: the hang watch d14, and its first test archive `XHW14.MKE` (host lane, 08:03 to 08:15; the lead's message after 08:02)
 
