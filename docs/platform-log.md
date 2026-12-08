@@ -197,6 +197,47 @@ make -C XenonPlatform OSX_VERSION=tiger DARLING_SHELL= AS=/usr/bin/as \
 
 - Firmware passes no boot-args and the console has no working NVRAM. Test builds enable a feature with a personality property in the test mkext, for example `XenonPmapStats`.
 
+## 2026-12-08: the hang watch built: XenonPlatform 0.0.5d13 (host lane, 05:40 to 05:49; the lead's word after 05:40)
+
+**The source check first** (xnu-792.24.17, read on the web: `osfmk/ppc/interrupt.c`, `savearea.h`, `exception.h`, `trap.h`):
+- `interrupt()` calls `perfIntHook(type, ssp, dsisr, dar)` right after `disable_preemption()`, **before** `switch (type)`, so for every type including `T_DECREMENTER`.
+  - `KERN_SUCCESS` returns at once, skipping the dispatch and the final `enable_preemption()`.
+  - Any other value goes on as without the hook. The hook always returns `KERN_FAILURE` (5).
+- `typedef kern_return_t (*perfCallback)(int trapno, struct savearea *ss, unsigned int dsisr, addr64_t dar)` is the AltiVec hook's prototype too. `perfIntHook`, `perfTrapHook` and `perfASTHook` are each a `perfCallback`.
+- `T_DECREMENTER` = 0x09 × 4 = **0x24**; `T_INTERRUPT` = 0x14.
+- savearea:
+  - `save_srr0` at 0x180 (a comment in the source);
+  - `save_srr1` 0x188, `save_lr` 0x198 (from the `uint64_t` sizes, consistent with the comment 0x1A0 at `save_ctr`, and with the AltiVec hook's 0x18C and 0x1BC that are proven on the Xbox);
+  - the low words 0x184, 0x18C, 0x19C.
+- `per_proc`'s `cpu_number` has no offset comment. The hook reads it as the AltiVec hook does (thread from SPRG1, `+0x200` to `per_proc`, the first halfword), which ran on the Xbox.
+
+**The code** (branch `platform/hw1-hangwatch` from `platform/cp6-rfsh1` `119121c`, which is `rfsen`'s screen copy plus the panic sinks; **commit `a4c0823`**, pushed). It is off unless the personality has `XenonHangWatch`:
+- **`HangWatch/xenon_hw.c` (C):**
+  - **the hook:** on a decrementer it writes SRR0, SRR1, LR, SPRG1 and the timebase into its own processor's ring of 8;
+  - **the check:** once a period (timebase >> 26, 1.35 s), claimed with `lwarx`/`stwcx.`. It reports a processor that ticked before and stood still for 2 periods, or the user heartbeat unchanged for 8 periods once armed;
+  - **the record text:** built without `snprintf` or division.
+- **`XenonPE_HangWatch.cpp`:**
+  - installs the hook only if `_perfIntHook` and `_interrupt` resolve, `interrupt()` loads the hook word (the `lis`/`lwz` pair check), and the word is 0;
+  - **emit:** the record goes to unused RAM at `0x08104000` (8 KiB after the panic record, magic `XHNG`), then onto the screen with `drawPanicScreen`, then to the panic sinks only with `XenonHangWatchSinks`. At most 4 records, 8 periods apart. **No panic is called.**
+  - `setProperties`: `XenonHangWatchBeat` (the user heartbeat; 0 disarms) and `XenonHangWatchTest` (formats a record without the screen and publishes it as `XenonHangWatchLastTest`);
+  - the counters (`…Checks`, `…Fires`, `…LastMask`, `…Beats`, `…Ticks`) are published from `serializeProperties`, never at interrupt time.
+- **Host test** `XenonPlatform/test/xhw_test.c`: **XHW TEST PASS, 0 failures.** Five broken versions fail:
+  - a stall one check late: 3 failures;
+  - an unstarted processor watched: 8;
+  - refire off by one: 1;
+  - the heartbeat ignored: 1;
+  - ticks counted twice: 6.
+- **G5, from clean twice** (`hw13`, `hw13b`, load 0.05):
+  - exit 0 and 0 warnings both times;
+  - **XenonPlatform `c8b259f58149b4c2ed7f0ff54b479ef4`** both times (168,784 bytes);
+  - `nm -u`: 503 imports, **every one in `imports-boot-union.txt`**. Against d12, two more (`OSDictionary` and `OSNumber`'s `metaClass`), both already in the union;
+  - `xenon_hw.o` and `XenonPE_HangWatch.o`: 0 division and 0 float instructions. The kext: 0 `divd`. `xenon_hw.o` has the one `lwarx`/`stwcx.` pair.
+- **Not done:**
+  - Tiger's no-load link check (a look at the Xbox; with the staging);
+  - the user heartbeat tool `xhwbeat`, a few lines that set `XenonHangWatchBeat` once a second;
+  - composing a profile. Not composed and not staged: a profile is a sitting and the owner's word.
+- **Known limit:** a processor stopped on purpose (`xenon-cpu-start N stop`) would be reported as stopped. In the trials processors are only started.
+
 ## 2026-12-08: is the screen saver the variable? Controls for the owner; and a record of where each processor is at a hang (host lane, the lead 05:33; proposals, nothing built)
 
 **1. A correction that changes the question.** On 12-07 I wrote that "the only run with six that passed for long (`smp6c`, 2 hours) had the display quiet". **My own entry of 2026-11-25 says otherwise:**
