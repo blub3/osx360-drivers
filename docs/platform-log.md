@@ -4,6 +4,14 @@ Non-GPU platform work on Mac OS X 10.4.11 for the Xbox 360 Slim. GPU results sta
 
 ## Next step
 
+**18:08 (2026-12-08): `hw14` HUNG at about 18:01:24, 12.4 min with six and 2.3 min after the screen saver started.** Pings were still answered at the STOP (entry "`hw14` Part 2: HANG"). The lead was told at once. Nothing was done to the Xbox, and the desk is released as hung.
+- **When the owner is back:**
+  - first the light, then the photos of the watch's record (the whole screen, and a close-up catching both line ends);
+  - then the power cycle;
+  - then a read-only copy of this run's `rec.txt`, `load.txt` and `system.log` (as for K1).
+- **The temperatures:** "in between" for every sensor, and the poll never stopped.
+- Nothing with more than one processor without the owner's new words.
+
 **17:50 (2026-12-08): `hw14` runs with six processors from 17:48:58** (entry "`hw14`: W0, the state, Part 1 and V0 PASS"). Part 1 and V0 passed, and the owner photographed W4's record. The screen saver is left alone.
 - At a hang: nothing is done to the Xbox, and the lead is told at once. The photos wait until the owner is back.
 - At 120 min (19:48:58): the reads, the health check, the verdict, then the release.
@@ -226,6 +234,61 @@ make -C XenonPlatform OSX_VERSION=tiger DARLING_SHELL= AS=/usr/bin/as \
 ```
 
 - Firmware passes no boot-args and the console has no working NVRAM. Test builds enable a feature with a personality property in the test mkext, for example `XenonPmapStats`.
+
+## 2026-12-08: `hw14` Part 2: HANG at about 18:01:24, 12.4 min with six, 2.3 min after the screen saver started; pings still answered at the STOP
+
+**The run:** `smp6r-run.sh OUT 120 120`, started 17:46:29 on the `hw14` boot of 17:38:25 (entry below). Six processors ran from 17:48:58, the screen saver left alone, and `xhwbeat` (pid 1299) ran throughout.
+
+**What the PC recorded:**
+
+| Time (PC) | Event |
+| --- | --- |
+| 17:59:04 | The screen saver starts by itself: one `ScreenSaverEngine`, pid 5639, parent 105 (loginwindow in S0), as in K1. It was never relaunched; `ss=1` in all 141 lines after it. |
+| 18:01:24 | The last record line (by the Xbox's clock): `av=6`, every decrementer still advancing (+128 to +262 a second on each processor in each of the last 7 seconds), `ss=1 ssp=5639<105:Rs`. |
+| 18:01:28 | The last heartbeat arrives ("HB 18:01:24 av=6"). |
+| 18:01:35 | SSH's own timeout on the heartbeat session. |
+| 18:01:43 | A new SSH connection: "Connection timed out during banner exchange". |
+| 18:01:58 | STOP. **The pings were still answered: 51 in the last 10 s, the longest gap 0.5 s over the whole run (4,480 replies).** The run's ping stopped there. |
+
+- **0 misses and 0 stalls before the hang.** There were 405 heartbeats in all.
+- Six ran for 12 min 26 s (17:48:58 to about 18:01:24). The screen saver ran for 2 min 20 s.
+- **Zero-fill per 10 s with the screen saver:** about 25,000 to 30,000, as in K1 (25,695).
+- **Nothing was done to the Xbox after the hang.** The lead was told at once.
+
+**The temperatures (V3, from `rec-live.txt`; 89 `TEMP` lines, 17:46:40 to 18:01:20):**
+- **The poll never stopped.** `replies` rose by 1 in every line, from 49 to 137. `T_end` is the line at 18:01:20.
+
+  | Sensor (°C) | Base (17:46:40) | 10 min before `T_end` | `T_end` | Maximum (time) | Span of the last 10 min | Class |
+  | --- | --- | --- | --- | --- | --- | --- |
+  | CPU | 66.85 | 67.82 | 69.26 | 69.41 (18:00:50) | 1.62 | in between |
+  | GPU | 63.00 | 63.85 | 64.97 | 65.01 (18:01:10) | 1.15 | in between |
+  | eDRAM | 58.66 | 59.38 | 60.27 | 60.27 (18:01:20) | 0.86 | in between |
+  | Chassis | 38.85 | 39.52 | 40.21 | 40.21 (18:01:10) | 0.66 | in between |
+
+- **Not "still rising":** each rose less than 2.00 °C in the last 10 minutes.
+- **Not "flat long before":** each reached its maximum within 30 s of the hang.
+- **The fan target** went from 27 to 28.
+- **The CPU rose 0.92 °C within 40 s of the screen saver's start** (17:58:40 6826 → 17:59:40 6918), the largest step of the run.
+- At the hang, the CPU was 2.4 °C over this boot's base, about 3 °C over V0's one-processor level.
+- **Reading:** a hang at 69 °C on the CPU, 12 minutes into six, with no temperature crossing visible in the record.
+
+**What the watch shows** waits for the owner's photo. The light comes first, then the whole screen and a close-up that catches both line ends.
+- The record should read "record 2 of 4" or higher. Records 3 and 4 follow 8 checks (about 11 s) apart, as long as checks run.
+- All six decrementers advanced until the last line. If they stayed so, the record is case (b): "User heartbeat … STOPPED", processors "none", with the samples of all six.
+
+**The five hangs with six:**
+
+| Hang | Minutes with six | Minutes after the screen saver started |
+| --- | --- | --- |
+| 12-07 17:37 | 28.5 | not recorded |
+| 12-07 20:26 | 35.3 | 24.6 |
+| 12-08 04:58 | 25.3 | 12.7 |
+| K1 | 47.9 | 32.5 |
+| `hw14` | 12.4 | **2.3** |
+
+- The screen saver times: 04:58's 12.7 min is the recorder's `ss=1` time (see `smp6r-rec.pl`'s header); 20:26's 24.6 is the lead's figure; K1's 32.5 is from the entry below.
+- **Every hang came with the screen saver running.** This one came the soonest after its start.
+- **The pings outlived user space here and at 04:58.** On 12-07 and in K1 they died within 2 s.
 
 ## 2026-12-08: `hw14`: W0, the state, Part 1 and V0 PASS; six processors from 17:48:58 (the owner's 17:31 words, through the lead)
 
