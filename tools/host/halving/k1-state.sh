@@ -20,7 +20,7 @@ echo "UPTIME_S $(( $(date +%s) - $(sysctl -n kern.boottime | sed "s/.*sec = \([0
 echo "BOOT $(sysctl -n kern.boottime | sed "s/.*} //")"
 echo "CPUS $(sysctl -n hw.ncpu) $(sysctl -n hw.availcpu)"
 echo "KEXTS $(kextstat | grep -v com.apple | awk "NR>1{print \$6 \$7}" | sed "s/fish.goldfish64.osx360.//" | sort | tr "\n" " ")"
-ioreg -c XenosController -l -w0 | grep -E "\"(XenosRingStartupReady|IOUserClientClass)\"" | sed "s/^[ |]*/IOREG /"
+ioreg -c XenosController -w0 | sed -n "/+-o XenosController /,/+-o XenosDisplayAccelerator/p" | grep -E "\"(XenosRingStartupReady|IOUserClientClass)\"" | sed "s/^[ |]*/IOREG /"
 echo "XENOSCONTROLLER $(ioreg -c XenosController -w0 | grep -c "<class XenosController")"
 tail -4000 /var/log/system.log | awk "/kernel\[0\]: vm_page_bootstrap/{n=NR} {a[NR]=\$0} END{for(i=n;i<=NR;i++)print a[i]}" > /tmp/osx360-platform-k1-boot.log
 echo "BOOTLOG_LINES $(wc -l < /tmp/osx360-platform-k1-boot.log | tr -d " ")"
