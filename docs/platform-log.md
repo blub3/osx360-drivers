@@ -193,6 +193,34 @@ make -C XenonPlatform OSX_VERSION=tiger DARLING_SHELL= AS=/usr/bin/as \
 
 - Firmware passes no boot-args and the console has no working NVRAM. Test builds enable a feature with a personality property in the test mkext, for example `XenonPmapStats`.
 
+## 2026-12-08: does `ssidle` keep the screen saver off? One processor; criteria (written 05:33, before any run; the lead 05:31)
+
+**After the hang** (the owner's restart 05:29:56, `rfsen`, one processor, no `panic.log`, the cache used):
+- I copied the SSD's `rec.txt` (`8966abbf…`, 2,543 lines) and `load.txt` (`9a75ff0c…`), plus `system.log` 04:40 to 05:35. Then I released at 05:31:52 in the base state.
+- **The SSD's record ends at 05:23:57,** 19 s before the live copy's last line (05:24:16). The file's time is 05:23:57 too.
+- `system.log`'s last line before the restart is a copy line at 05:23:42; the copy lines are never more than 30 s apart. Between 05:11 and the restart it has no other line.
+- **The owner on the hung screen** (desk, 05:27 and 05:28): "I tried to move the mouse it didn't move at all. On the screen is nothing to see, no error, nothing." and "But no screensaver is running. it's just the Mac OS X Desktop."
+- On the new boot `mcxd` logs "Unable to get the ethernet address". Tiger names ByHost files by the Ethernet address; the Xbox's two files are named by host name instead. That may be why the starter's file differs (not shown).
+
+**The check** (`tools/host/smp6r/ssidle-check.sh OUT 30`), on the lead's word after `gpu` releases, on the same boot. **One processor only.**
+- It refuses to start unless `hw.availcpu` is 1.
+- It copies `ssidle` (`59e7c626…`, checked) and starts:
+  - the recorder **without** kills (1 s lines with `ss`);
+  - `ssidle 30 ua 30` as the console user.
+- One look a minute; at the end it fetches both records and runs `xbox-health.sh --no-gpu-suite`.
+- `ssidle`'s first round reads `HIDIdleTime` before its reset: the time since the last other input (`gpu`'s driven use or anything else).
+
+**Criteria:**
+- **I1, the reset works over SSH:** the first round has `rc=0` and an idle time of 1000 ms or less after the reset.
+  - If `ua` fails it, the script stops it and tries `mouse` once; the same criteria then apply to `mouse`.
+- **I2, every round:** `rc=0`, and 1000 ms or less after the reset. Every round after the first finds 32,000 ms or less before its reset, so nothing else holds the idle time up.
+- **I3, the condition:** no `ss=1` line in the whole record, and no `ScreenSaverEngine` at the end.
+- **I4, long enough:** the last round comes at least 25 min (1,500 s) after the last other input, so at least 5 min past Tiger's 20-minute start.
+- **I5:** `av=1` in every line; at least 99 % of the seconds recorded.
+- **I6, the regressions:** `xbox-health.sh --no-gpu-suite` PASS at the end (SSH, WindowServer, Finder, Dock, crash logs, an Ethernet round trip, audio).
+- **PASS** when all six hold. Then `ssidle` replaces the kills in the next six-processor trial, which needs the owner's new words.
+- **I3 failing with I1 and I2 holding** means the starter does not go by `HIDIdleTime`; then the next step is the lead's trace with `fs_usage`.
+
 ## 2026-12-08: six processors on `rfsen` with the screen saver "kept off": HANG after 25.3 min; U7 failed (04:56 to 05:25; the owner's "Yes, start it" of 04:55, through the lead)
 
 **The run.** `smp6r-run.sh OUT 120 60 ssoff`, criteria U1 to U7 as written on 2026-12-07 (entry "ready for the next sittings").
