@@ -218,7 +218,7 @@ make -C XenonPlatform OSX_VERSION=tiger DARLING_SHELL= AS=/usr/bin/as \
 
 - Firmware passes no boot-args and the console has no working NVRAM. Test builds enable a feature with a personality property in the test mkext, for example `XenonPmapStats`.
 
-## 2026-12-08: hw14 tonight: the hang watch, then six processors with the screen saver left alone; criteria (written 08:18 to 08:25, before any run; the lead's message after 08:17)
+## 2026-12-08: hw14 tonight: the hang watch, then six processors with the screen saver left alone; criteria (written by 08:22, before any run; the lead's message after 08:17)
 
 **The names:** entry `hw14`, firmware `HW14.ELF` (`RFSEN.ELF` named for the archive, from `firmware`), archive **`XH14.MKE`** = my `XHW14.MKE` `d71edc6e36d45f0d2b3e9b0b80747e68` (the lead checked it with `compare.py`). It is started by eject.
 
