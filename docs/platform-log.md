@@ -4,6 +4,12 @@ Non-GPU platform work on Mac OS X 10.4.11 for the Xbox 360 Slim. GPU results sta
 
 ## Next step
 
+**08:10 (2026-12-08): K1 HUNG after 47.9 min with six on `smp6c`, with the CPU copy shown stopped** (entry "K1 … HANG"). The lead was told at 08:02 (a message and a note). I released the desk at 08:02 as hung: no ping and no SSH since 08:01:13. Nothing was done to the Xbox. The owner is away until about 19:00.
+- **After the owner's power cycle and start:** copy the recorder's own `rec.txt` and `load.txt` from the SSD (`~/osx360-platform/smp6r/`, fsynced every second) and the `system.log` of the hung boot. Add them to the K1 entry. This is a look.
+- **Next test, on the owner's words only:** N1, `smp6c` with six processors and `ssidle` from the boot on, so that no screen saver ever starts (entry K1, proposal). Before it, `gpu`'s answer on the GL files the screen saver loads.
+- **H1 and H2a are withdrawn as the next step.** Both ends of the halving hang. Their files stay on the PC and the G5.
+- Nothing with more than one processor without the owner's new words.
+
 **06:28 (2026-12-08): the halving plan is written** (entry "the halving plan from `smp6c` to `rfsen`"; the lead's note in `coordination/notes/lead.md`). Nothing composed, nothing staged; the Xbox is not mine.
 - **Waiting for:** `gpu`'s answers to the six boot questions (`coordination/notes/gpu.md`, 06:24); the owner's words for K1 (six processors, `smp6c` through Aurora) through the lead.
 - **Next, host lane:** the lead's six questions on the hang watch (`coordination/notes/platform.md`, 05:52), answered in writing; then its one-processor test (question 6) on the lead's word and the desk.
@@ -210,6 +216,63 @@ make -C XenonPlatform OSX_VERSION=tiger DARLING_SHELL= AS=/usr/bin/as \
 ```
 
 - Firmware passes no boot-args and the console has no working NVRAM. Test builds enable a feature with a personality property in the test mkext, for example `XenonPmapStats`.
+
+## 2026-12-08: K1, `smp6c` with six processors: HANG after 47.9 min, with the CPU copy stopped (07:10:56 to 08:02; the owner's 07:04 "Yes, let's do the smp6c run.", through the lead)
+
+**State, P1 to P4 PASS at 07:10:28** (`k1-state.sh`):
+- `smp6c`, started 07:08:16 through Aurora by the owner, with the 11-25 firmware `SMP6C.ELF`.
+- A cache boot (64645 pages), with the 8 drivers of `XS6C.MKE` (XenonCoreGraphics 0.0.5d48, XenonSMC 0.0.5d1).
+- `XenosRingStartupReady` was Yes and `IOUserClientClass` was `XenosQuadClient`. The boot log has "XenosRingStartup: PASS attempt=1", 0 "retained" lines and 0 stop failures. **The CPU screen copy was stopped.**
+- kernel_task was at 0.7 %.
+
+**The run:** `smp6r-run.sh OUT 120 120` from 07:10:56.
+- The recorder ran with PIDs and no kills, and the screen saver was left alone.
+- Also running: the six loops, a ping every 0.2 s, and a heartbeat every 2 s.
+- Processors 1 to 5 came up from 07:13:04 to 07:13:16; six ran from 07:13:18.
+
+**Result: HANG at about 08:01:12, 47.9 min with six. K-T1 FAIL.**
+- **The last signs of life:**
+  - the last record line at 08:01:05, with `av=6` and all six decrementers advancing;
+  - the last heartbeat at 08:01:11 (the Xbox's clock read 08:01:03);
+  - the last ping reply at 08:01:13.24.
+- From then on there was no ping and no SSH (the connect timed out). The script stopped at 08:01:42. Nobody was at the console, so a panic text was not looked for.
+- **Before the hang, all clean:**
+  - 0 misses and 0 stalls;
+  - longest gaps: 3 s between heartbeats, 2 s in the record, 0.2 s between ping replies;
+  - 3004 record lines in 3008 s;
+  - `av=6` in every line after the start;
+  - every decrementer advanced in all 2865 lines with six.
+  - So K-T2 and K-T3 hold up to the hang. K-T4 to K-T6 were not reached.
+- **The screen saver:** one engine, pid 6854, started by loginwindow (pid 79) at 07:28:40, 20 min after the last input (about 07:08:38). It ran to the end and was never relaunched: 32.5 min of screen saver before the hang.
+- **Zero-fill per 10 s:** 2,371 with six before the screen saver (n=87), 25,695 with it (n=193), so 10.8 times as much. The morning's `rfsen` run: about 3,900, then 26,800.
+- **The ping died within 2 s of the last heartbeat.** It died within about 1 s on 12-07; at 04:58 it ran 30 s past it.
+- **A side point:** the Xbox's clock falls behind this PC's by 0.24 % (7 s in 49.5 min). The 12-07 20:26 and 12-08 04:58 records show 0.26 % and 0.30 %. One processor is not measured.
+- **Still to get, after the owner's restart:** the recorder's own `rec.txt` and `load.txt` on the SSD, and this boot's `system.log`.
+
+**My reading:**
+1. **The CPU copy is not needed for the hang.** P3 showed it stopped, and the Xbox hung anyway. So both ends of the halving between `smp6c` and `rfsen` hang. H1 and H2a would test the differences between two profiles that both hang. I withdraw them as the next step; their files stay.
+2. **Four hangs with six: 28.5, 35.3, 25.3 and 47.9 min (mean 34.3).**
+   - **Common to all four:**
+     - six processors on Tiger's SSD as it is in December;
+     - the screen saver up for 12.7 to 32.5 min before the hang, starting at 20 min idle;
+     - zero-fill at about 26,000 per 10 s while it runs.
+   - **Not common:**
+     - the CPU copy (stopped in K1);
+     - the firmware (the 11-25 file in K1, `b0d742c` under `rfsen`);
+     - the `/dev/kmem` recorder and the 0.2 s ping. The 12-07 17:37 trial had neither: a 10 s heartbeat and loops every 5 min.
+3. **The 11-25 pass of the same profile** ran 121 min, with the screen saver from minute 20 and a heartbeat each minute. Three things differ from K1:
+   - (a) the harness, which was lighter, but 17:37 shows a light harness also hangs;
+   - (b) Tiger on the SSD since 11-25. Files outside the mkext changed: those that `smp6c`'s plist names for OpenGL (`IOGLBundleName` = `GLDriverXenosCompositorRetry`, `XenosWinOverlap.plugin`), and so what the screen saver's OpenGL loads. I have not checked their dates; they are `gpu`'s;
+   - (c) chance. With a mean of 34 min and no memory, a faulty setup passes 121 min in about 3 % of runs.
+4. **So the screen saver, or what it loads, is the first suspect again.** My 05:33 reading ("the time to the hang barely depends on what the screen saver does") holds for the time to the hang. It does not clear the screen saver: no run with six and no screen saver has lasted longer than 12.6 min.
+
+**Proposal** (nothing composed, nothing staged; it needs the owner's words):
+- **N1: `smp6c`, six processors for 120 min with `ssidle` from the boot on**, so that no screen saver engine starts; everything else as K1.
+  - Pass: 120 min and `ss=0` in every line.
+  - What a pass would say: the screen saver, or what it loads, is the cause; the chance that luck passes a faulty setup is about 3 %.
+  - What a hang would say: the screen saver is cleared.
+  - `ssidle` is shown only on one processor: A1, the reset works in rounds 30 s apart.
+- **Before N1, a question for `gpu`:** which GL files the screen saver loads under `smp6c`, and which of them changed on the SSD since 11-25. This is a read-only look once the owner has started the Xbox.
 
 ## 2026-12-08: H1 and H2a: criteria, the state check, H2a's archive; and the six questions on the hang watch (host lane, 07:15 to 07:30, while K1 runs; the lead's message after 07:13)
 
