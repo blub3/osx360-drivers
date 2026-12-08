@@ -197,6 +197,67 @@ make -C XenonPlatform OSX_VERSION=tiger DARLING_SHELL= AS=/usr/bin/as \
 
 - Firmware passes no boot-args and the console has no working NVRAM. Test builds enable a feature with a personality property in the test mkext, for example `XenonPmapStats`.
 
+## 2026-12-08: is the screen saver the variable? Controls for the owner; and a record of where each processor is at a hang (host lane, the lead 05:33; proposals, nothing built)
+
+**1. A correction that changes the question.** On 12-07 I wrote that "the only run with six that passed for long (`smp6c`, 2 hours) had the display quiet". **My own entry of 2026-11-25 says otherwise:**
+- "The screensaver started after about 20 minutes (from the third check on, load average about 1.0)". The six loops took 3.79 to 3.81 s without it and 4.23 to 4.59 s with it.
+- So **`smp6c` ran six processors with the screen saver up for about 100 of its 121 minutes, and passed** (115 heartbeats, none missed).
+- "The screen saver on six processors" is therefore not enough to hang the Xbox. The three `rfsen` hangs came at 28.5, 35.3 and 25.3 min with the screen saver doing three different things: started, running 24.6 min, relaunched every second. This fits the lead's doubt: **the time to the hang barely depends on what the screen saver does.**
+- What `rfsen` has and `smp6c` did not (entry "why six processors hung on `rfsen`", item 2):
+  - XenonPlatform from `gpu`'s `bdee019`: the banded screen copy with interrupts off between bands, the GPU heap and the panic screen. Under `smp6c` the copy probably did not run: XenosController stopped it; not checked.
+  - The sensor poll (XenonSMC 0.0.5d2).
+  - The firmware.
+  - XenonEthernet 0.0.6d1 and XenonFramebufferTest 0.0.5d3.
+
+**Controls that would decide it** (each needs the owner's words for six processors; a profile change is a sitting):
+
+| | Trial | What it decides |
+| --- | --- | --- |
+| K1 | **`smp6c` again, six processors, 60 min, the screen saver left alone, the same recorder and loops as 12-08** | A pass reproduces 11-25 today, so the cause is in what `rfsen` adds. A hang means the cause is not in the drivers (the hardware today, its warmth, the recorder): the most informative of the three. |
+| K2 | `rfsen` with six, 60 min, the screen saver kept away by `ssidle` (if today's A' holds) | A hang means the screen saver is out. A pass at 60 min against 25 to 35 min before puts it in. |
+| K3 | `rfsh1` (no sensor poll) with six, 60 min | The poll in or out (the earlier proposal, point d). |
+
+- **Order: K1 first.** It is a known profile, and it splits the field in two.
+- **Criteria for K1, written now:**
+  - the recorder and loops as on 12-08 (live record to the PC, ping);
+  - six from minute 2 to minute 62;
+  - **pass:** no stall of 10 s or more, `av=6` and every decrementer advancing in every line, at least 58 loop cycles, no `panic.log`, WindowServer, Finder and Dock alive at the end;
+  - record whether the screen saver ran and when (the recorder's `ss`);
+  - **fail:** any hang.
+- **How long `smp6c` ever ran with six:** once, 2 h 1 min on 2026-11-25, the screen saver up from about minute 20. I find no other run with six over 30 min on any profile in my log.
+
+**2. A record of where each processor is when the heartbeat stops.**
+
+What there is now:
+- `platform/cp6-panic-record` (XenonPlatform 0.0.5d6, key `XenonPanicSinks`): at a **panic**, `savePanicInfo` writes the RAM record and the panic screen, then calls up to four registered sinks (the `network` thread's UDP frames to `panic-listen.py` on the PC).
+- None of the three hangs panicked (the owner saw the desktop, no text). So nothing in there fires at a hang.
+
+What this morning's hang shows about what still ran:
+- Pings were answered for at least 31 s after user processes stopped. On Tiger an echo reply needs the Ethernet interrupt on processor 0, the driver's work loop thread and the DLIL input thread.
+- So **kernel threads on processor 0 still ran.** New TCP connects and user processes did not.
+- A watchdog that is a kernel thread, or that runs in processor 0's interrupts, would have run.
+
+**The plan** (XenonPlatform, behind a key `XenonHangWatch`, off by default; a profile of its own; nothing built):
+- **W1, samples:** a hook on `perfIntHook`, resolved at runtime with `resolveKernelSymbolExact("_perfIntHook")` as the AltiVec hook resolves `_perfTrapHook` (no new import).
+  - On every decrementer interrupt, it writes SRR0, LR, the current thread and the timebase into a ring of 8 entries per processor.
+  - That is a few stores, with no lock (each processor writes only its own ring).
+  - First check in xnu-792.24.17 `osfmk/ppc/interrupt.c` that `interrupt()` calls `perfIntHook` for `T_DECREMENTER`, and what a return value other than `KERN_SUCCESS` does.
+- **W2, the detector:** a kernel thread at a high priority, or a timer on its own work loop, every second:
+  - each processor's decrementer count (per_proc + 0x824, as the recorder reads it) and its ring's last time;
+  - a user heartbeat: a small user tool sets a XenonPE property once a second (`IORegistryEntrySetCFProperty`; XenonPE's `setProperties` records the time), and the detector reads the time of the last set.
+  - **Trigger:** a processor without a decrementer for 2 s (stuck with interrupts off), or no user heartbeat for 10 s while every decrementer advances (a lock or a scheduler hang).
+- **W3, the output when triggered**, once, then every 10 s:
+  - the text through the panic sinks of `cp6` (UDP to `panic-listen.py`, which runs on the PC during a trial);
+  - the same text drawn by the panic screen's code into the framebuffer, as a photo for the owner.
+  - The text: per processor, whether its decrementer advances, its last 8 SRR0 and LR samples, its current thread; processor 0's own ring; `hw.availcpu`.
+  - No panic is called: with processors stuck, the panic path's stop of the other processors may hang itself.
+- **W4, reading:** the PCs are turned into function names offline, with Tiger's kernel symbols and the kexts' load addresses (`kextstat`, saved at the trial's start).
+- **W5, tests:**
+  - host tests of the ring and the trigger;
+  - on one processor, the sink path with a test trigger (property `XenonHangWatchTest`, as `XenonPanicSinkTest`);
+  - a real trigger needs two processors and the owner's word.
+- **Cost and risk:** W1 adds code to every interrupt, so it is off by default and on only in the trial's profile. A ring that stops filling on one processor while the others fill is already the answer to "which processor stopped first", the question the 12-07 record could not answer.
+
 ## 2026-12-08: one processor: the real start traced, the storm for 15 min, then `ssidle` against it (criteria written 05:36, before any run; the owner 05:33, the lead 05:33)
 
 **The owner (05:33, on the desk):** "Do your tests why it failed this time". The lead's reading, which binds me: tests on ONE processor and readings; no processor started.
