@@ -4,6 +4,10 @@ Non-GPU platform work on Mac OS X 10.4.11 for the Xbox 360 Slim. GPU results sta
 
 ## Next step
 
+**06:28 (2026-12-08): the halving plan is written** (entry "the halving plan from `smp6c` to `rfsen`"; the lead's note in `coordination/notes/lead.md`). Nothing composed, nothing staged; the Xbox is not mine.
+- **Waiting for:** `gpu`'s answers to the six boot questions (`coordination/notes/gpu.md`, 06:24); the owner's words for K1 (six processors, `smp6c` through Aurora) through the lead.
+- **Next, host lane:** the lead's six questions on the hang watch (`coordination/notes/platform.md`, 05:52), answered in writing; then its one-processor test (question 6) on the lead's word and the desk.
+
 **06:20 (2026-12-08): the one-processor tests are done: no hang on one processor; HEALTH PASS; released 06:12:18** (entry "one processor: the real start traced…", with the results and what they say about the six). My note to the lead is in `coordination/notes/lead.md`.
 - **Now, host lane (the lead's 06:04, the owner's 06:03 words on halving):** the halving plan from `smp6c` to `rfsen`:
   - the full list of differences, from the archives and plists;
