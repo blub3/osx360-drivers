@@ -10,7 +10,10 @@
  *
  *   ssidle MINUTES [ua|mouse] [INTERVAL]      defaults: ua, 30 s
  *
- * Build on the G5: gcc -O1 -o ssidle ssidle.c -framework ApplicationServices -framework IOKit -framework CoreServices
+ * Build on the G5 against the 10.4 SDK (a Leopard-linked build dies with SIGBUS on Tiger; a ppc7400 one is "Bad CPU type"):
+ *   MACOSX_DEPLOYMENT_TARGET=10.4 gcc -O1 -arch ppc -mcpu=G3 -force_cpusubtype_ALL -isysroot /Developer/SDKs/MacOSX10.4u.sdk \
+ *     -mmacosx-version-min=10.4 -o ssidle ssidle.c -framework ApplicationServices -framework IOKit -framework CoreServices
+ * UpdateSystemActivity acts at most once in a few seconds (a call 3 s after one did not reset): keep INTERVAL at 30.
  */
 #include <ApplicationServices/ApplicationServices.h>
 #include <CoreServices/CoreServices.h>

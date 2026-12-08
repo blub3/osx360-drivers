@@ -3,7 +3,9 @@
 # second to OUT and fsyncs it, so the last line survives a hang. Each line: the Xbox's time,
 # hw.availcpu, each processor's external-interrupt and decrementer counts (per_proc + 0x814 and
 # + 0x824; per_proc of processor n is the word at PerProcTable + n*16 + 0x0C, PerProcTable at
-# 0x365000 in Tiger's 10.4.11 kernel, MD5 def99c6e...), and ss=1 if ScreenSaverEngine runs.
+# 0x365000 in Tiger's 10.4.11 kernel, MD5 def99c6e...), and ss=N, the number of ScreenSaverEngine
+# processes, with ssp=pid<ppid:stat,... when N > 0 (added 2026-12-08 after the 04:58 trial left open
+# whether 12.7 minutes of ss=1 were relaunches or one engine that did not die).
 # Stops after MINUTES (default 75). Reads only; changes nothing in the kernel. With 'ssoff' it
 # also stops ScreenSaverEngine the second it is seen (killall, as root) and writes an SSKILL line:
 # the trial with the screen saver kept off, without knowing which per-host setting it reads.
@@ -23,8 +25,9 @@ while (time < $end) {
     my @t = localtime;
     my $c = join(' ', map { "c$_=" . rd($pp[$_] + 0x814) . '/' . rd($pp[$_] + 0x824) } 0 .. 5);
     my $av = `/usr/sbin/sysctl -n hw.availcpu`; chomp $av;
-    my $ss = grep { /^ScreenSaverEngine$/ } `/bin/ps -axco command`;
-    put(sprintf("%02d:%02d:%02d av=%s %s ss=%d\n", $t[2], $t[1], $t[0], $av, $c, $ss));
+    my @sp = map { /^\s*(\d+)\s+(\d+)\s+(\S+)\s+ScreenSaverEngi/ ? ("$1<$2:$3") : () } `/bin/ps -axco pid,ppid,stat,command`;
+    my $ss = scalar @sp;   # ssp= pid<ppid:stat of each: a relaunch shows as a new pid, a stuck engine as the same one
+    put(sprintf("%02d:%02d:%02d av=%s %s ss=%d%s\n", $t[2], $t[1], $t[0], $av, $c, $ss, $ss ? ' ssp=' . join(',', @sp) : ''));
     if ($ssoff && $ss) {
         system('/usr/bin/killall', 'ScreenSaverEngine');
         put(sprintf("SSKILL %02d:%02d:%02d exit %d\n", $t[2], $t[1], $t[0], $? >> 8));

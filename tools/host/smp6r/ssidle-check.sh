@@ -1,7 +1,7 @@
 #!/bin/bash
 # ssidle-check.sh OUTDIR [MINUTES]: does ssidle keep Tiger's screen saver off? ONE processor only (platform,
 # 2026-12-08; criteria I1 to I6 in docs/platform-log.md, written before the run). Needs the desk claimed.
-#   1. refuses unless hw.availcpu is 1; copies ssidle (G5 build 59e7c626...) G5 -> PC -> Xbox, checks the MD5
+#   1. refuses unless hw.availcpu is 1; copies ssidle (G5 build 09e17605..., the 10.4 SDK) G5 -> PC -> Xbox, checks the MD5
 #   2. starts smp6r-rec.pl WITHOUT ssoff (1 s lines with ss=0|1; nothing is killed) and ssidle MINUTES ua 30
 #      as the console user; if the first round shows no reset (idle after > 1000 ms), ssidle is stopped and
 #      started once more with "mouse" (I1)
@@ -12,7 +12,7 @@ export LC_ALL=C; set -u
 out=${1:?usage: ssidle-check.sh OUTDIR [MINUTES]}; min=${2:-30}
 here=$(cd "$(dirname "$0")" && pwd); mkdir -p "$out"; L=$out/check.log
 S="-o IgnoreUnknown=UseKeychain -o BatchMode=yes -o ConnectTimeout=10"
-R='osx360-platform/smp6r'; want=59e7c626ef68aa02bc6a435621ab8423
+R='osx360-platform/smp6r'; want=09e17605eaf23656444d641655bcdae7
 say() { echo "$(date '+%F %T') $*" | tee -a "$L"; }
 x() { timeout 40 ssh $S xbox "$@"; }
 av=$(x 'sysctl -n hw.availcpu'); [ "$av" = 1 ] || { say "FAIL: hw.availcpu is '$av', not 1: nothing started"; exit 2; }
