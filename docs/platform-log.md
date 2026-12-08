@@ -4,6 +4,10 @@ Non-GPU platform work on Mac OS X 10.4.11 for the Xbox 360 Slim. GPU results sta
 
 ## Next step
 
+**10:54 (2026-12-08): criteria for the owner's variant are written** (entry "the owner's variant"). The variant: six processors, the screen saver started by hand at the start of six, the temperatures recorded.
+- On `hw14` it replaces Part 2's "screen saver left alone". V0 is a 1-minute `TEMP` check on the run's own boot before six; V2 is the hand start, the same as the hangs when the engine's parent is loginwindow.
+- Nothing else changes below. The owner chooses the profile, and six processors need the owner's own words for it.
+
 **08:10 (2026-12-08): K1 HUNG after 47.9 min with six on `smp6c`, with the CPU copy shown stopped** (entry "K1 … HANG"). The lead was told at 08:02 (a message and a note). I released the desk at 08:02 as hung: no ping and no SSH since 08:01:13. Nothing was done to the Xbox. The owner is away until about 19:00.
 - **After the owner's power cycle and start:** copy the recorder's own `rec.txt` and `load.txt` from the SSD (`~/osx360-platform/smp6r/`, fsynced every second) and the `system.log` of the hung boot. Add them to the K1 entry. This is a look.
 - **08:15: the hang watch d14 is built (`c3cb37b`), and its archive `XHW14.MKE` is composed** (entry "the hang watch d14"). K1's entry answers the lead's five questions.
@@ -218,6 +222,88 @@ make -C XenonPlatform OSX_VERSION=tiger DARLING_SHELL= AS=/usr/bin/as \
 ```
 
 - Firmware passes no boot-args and the console has no working NVRAM. Test builds enable a feature with a personality property in the test mkext, for example `XenonPmapStats`.
+
+## 2026-12-08: the owner's variant: six processors, the screen saver started by hand, the temperatures; criteria (written by 10:54, before any run; the lead's message before 10:53)
+
+**The variant.** The owner's words, given in the lead's thread and quoted by the lead: "What about my proposal, you activate all 6 processors, we measure the temperature and I start the screensaver manually in the beginning?"
+- The lead proposes it as `hw14`'s Part 2, with the screen saver started by the owner once six are up.
+- I agree: at a hang, `hw14` gives the watch's record as well as the temperatures.
+- On the default `rfsen` the same criteria hold, minus the watch's items.
+- Six processors need the owner's own words for the profile named.
+- The order on `hw14`: `step-state.sh`, Part 1 (W1 to W5), then V0 to V4 below.
+
+**V0: the temperature lines, on the run's own boot, before six (one processor, about 80 s).**
+- The run: `sudo perl smp6r-rec.pl chk-temp.txt 1`, the recorder the run uses, for 1 minute.
+- **Pass:**
+  - at least 5 `TEMP` lines;
+  - every field a number (no `-`);
+  - `replies` never lower from one line to the next, and higher in the last line than in the first;
+  - all four temperatures within 20.00 to 95.00 °C. This only checks that the reading is sane; it is not a limit for the console.
+- **Fail:** no six; the lead is told.
+- This is the `TEMP` code's first test on the Xbox: so far it has run only on made-up `ioreg` output.
+
+**V1: the run.** `smp6r-run.sh OUT 120 120`, as Part 2: the screen saver as set, no kills, `xhwbeat` running. The base, 120 s on one processor, gives about 12 more `TEMP` lines: this boot's one-processor level.
+
+**V2: the start by hand.**
+- When the run log says `SIX running`, I tell the owner, announce, and wait 5 s. The owner then starts the screen saver within 60 s.
+- After that, the owner touches neither mouse nor keyboard: any input ends the screen saver.
+- The owner says which way they started it (a hot corner, System Preferences' "Test", or another). I write it down with the time.
+- **Pass, the same screen saver as in the hangs:** within 60 s of the owner's start, a record line shows `ss=1` and `ssp=PID<PPID:…`, and the PPID is loginwindow's PID on this boot (snapshot S0's `pids:` line).
+  - That is what K1 had: one `ScreenSaverEngine`, PID 6854, parent loginwindow 79.
+  - K1 is the only hang with the parent recorded; `ssp` was added after the 04:58 trial.
+- **Another parent, or `ss=2`:** the run goes on.
+  - I write down the PID, the PPID and the parent's name (one `ps -p PPID -o command`, a look).
+  - The run counts as "a screen saver started another way", not as the hangs' screen saver.
+- **`ss=0` 60 s after the start:** no `ScreenSaverEngine` process appeared. A "Test" might run the module inside System Preferences itself; I have not read how Tiger does it.
+  - The owner tries the other way once.
+  - If `ss=0` still: the run goes on as Part 2 with the screen saver left alone, and is recorded as such.
+- I note every later new PID, for example loginwindow's own start after an input.
+
+**V3: the temperatures.**
+- **The record:**
+  - a `TEMP` line every 10 s, from XenonSMC's poll, which also runs every 10 s;
+  - a value can be about 20 s old when written: up to 10 s from the poll's reply, and up to 10 s more to the recorder's read.
+- **The 2.00 °C threshold:**
+  - no source gives the fraction byte's scale (SC-1), so the values hold to the whole degree only;
+  - a change therefore counts at 2.00 °C or more;
+  - for comparison: on the idle `rfsen` boot of 12-07 08:14, 10 reads moved at most 0.31 °C from one to the next, and 0.64 °C over all ten.
+- **`T_end`:** the last `TEMP` line whose `replies` is higher than the line before it (a fresh value).
+- **The classes, for each of CPU, GPU and eDRAM:**
+  - **Still rising at the hang:** `T_end` is at least 2.00 °C above the value 10 minutes before it, and within 1.00 °C of the run's maximum.
+  - **Flat long before it:** the run's maximum came 10 or more minutes before `T_end`, and the last 10 minutes span less than 2.00 °C.
+  - **In between:** anything else, recorded with the numbers.
+- **The poll stopped:** `replies` stands still for 2 or more lines before the hang. Then the system controller's replies, or XenonSMC's timer, stopped first. The time is a finding of its own.
+- **Also recorded:**
+  - the fan target (`fan=`) at the start of six, at its highest, and at the end;
+  - the rise from the one-processor base to `T_end`.
+- **What a class means:**
+  - "Still rising" fits a threshold crossed at the hang. It does not prove one.
+  - "Flat long before" speaks against a temperature crossing as this run's trigger. It does not speak against heat as a factor.
+- **No temperature limit is used.** I know of none from a source, and none is taken from memory.
+- **At a pass:** the same numbers over the 120 min. They become the base for the no-screen-saver run, compared minute by minute.
+
+**V4: a hang.** As in Part 2:
+- nothing is done to the Xbox, and the lead is told at once;
+- the owner looks at the light first (off means the console switched itself off), then takes the photos after about 1 minute.
+
+**The live copy (the lead's question 2): yes, the `TEMP` lines reach it.**
+- `smp6r-run.sh`'s `live()` runs `tail -n 0 -f rec.txt` over SSH. It filters nothing and stamps each line with the PC's time.
+- The `TEMP` line is written like the `VM` line, straight after it: one `syswrite`, then an `fsync`. K1's `rec-live.txt` holds 300 `VM` lines, so lines written every 10 s do reach the PC.
+- No run has carried a `TEMP` line yet: they came after K1. During the base I check `rec-live.txt` for them before I tell the owner to start.
+  - If they are missing there, the SSD's copy still has them, fsynced line by line.
+  - I tell the lead, and the run goes on.
+- At a hang, the live copy can miss the last 1 to 2 s (`tail -f` reads once a second). The SSD copy, read after the power cycle, can miss the last seconds before the hang.
+
+**Reasons against (the lead's question 4).** None is a reason not to run it.
+1. **Three differences from the hangs at once.** On `hw14` the run differs in three ways:
+   - the watch's hook on every interrupt;
+   - an `ioreg` every 10 s by the recorder (new since K1, and in every run from now on);
+   - the screen saver from minute 0.
+
+   A hang still counts as a hang. A 120-minute pass says less, because any of the three may have changed the rate.
+2. **The `ioreg` every 10 s** is a new process and a registry read under six processors, which no hang had. It is small, but it is not nothing. Without it there are no temperatures, so it stays.
+3. **The owner must leave mouse and keyboard alone for up to 2 hours.** An input ends the screen saver, and loginwindow starts it again only after its own 20 idle minutes (as seen on this console). The record would show a gap without the screen saver.
+4. **Nothing in the run stops it on a temperature**, and I set no limit, because none comes from a source. If the owner wants one, it has to come from a source.
 
 ## 2026-12-08: the timebase check `tbcheck`: criteria (written 08:24, before any run; the lead's message after 08:22)
 
