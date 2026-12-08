@@ -4,6 +4,16 @@ Non-GPU platform work on Mac OS X 10.4.11 for the Xbox 360 Slim. GPU results sta
 
 ## Next step
 
+**06:20 (2026-12-08): the one-processor tests are done: no hang on one processor; HEALTH PASS; released 06:12:18** (entry "one processor: the real start traced…", with the results and what they say about the six). My note to the lead is in `coordination/notes/lead.md`.
+- **Now, host lane (the lead's 06:04, the owner's 06:03 words on halving):** the halving plan from `smp6c` to `rfsen`:
+  - the full list of differences, from the archives and plists;
+  - which combinations can boot (asked of `gpu`);
+  - the order, and how long a pass must run;
+  - K1's start route;
+  - where the hang watch fits.
+- **Then:** the lead's six questions on the hang watch (`coordination/notes/platform.md`, 05:52), and its test on ONE processor.
+- Nothing with more than one processor without the owner's new words.
+
 **05:33 (2026-12-08): the owner restarted at 05:29:56. I copied the SSD's records and released at 05:31:52 in the base state.**
 - **Next, on the lead's word that `gpu` has released (`gpu`'s queue 37 runs first on this boot):** `ssidle-check.sh OUT 30` on one processor, criteria I1 to I6 (entry "does `ssidle` keep the screen saver off?").
 - Nothing with more than one processor without the owner's new words.
@@ -346,6 +356,34 @@ What this morning's hang shows about what still ran:
   - If a new PID comes each second, it was a relaunch storm, as I wrote.
   - If it dies and nothing comes back, the six processors made the difference.
 - **Then A':** `ssidle 4 ua 30`, which shows whether a running screen saver stops with the idle reset, and that loginwindow starts none after it. Release by about 06:15.
+
+**Results (05:56 to 06:12), one processor throughout. Records in `/tmp/claude-1000/s/751118246243/scratchpad/onecpu-2026-12-08/` (`xbox/` with MD5s from the Xbox).**
+- **B'0 PASS:** pid 5419 (parent 75, the `open`; not loginwindow) ran from 05:57:47 to the kill at 06:05:47, one PID for 8 min.
+- **B'1 PASS:** no stall in the live record, `av=1` in every line (`rec-c.txt`, 05:56:48 to 06:11:09).
+  - Faults about 30,000 per 10 s with the saver (21,500 in its first 10 s), zero-fill 14,000 to 23,600 per 10 s.
+  - **`sc_usage` on WindowServer** (`gpu`'s item b, `scu-run.txt`): a `vm_allocate` and a `vm_deallocate` of an 8 MiB, full-screen buffer about once a second, so about 2,000 zero-fill faults a second come from WindowServer alone.
+- **B'2, SIGTERM:** 5419 was gone within 0.4 s (`sigterm.txt`). loginwindow started a new engine at once and after each kill of the next 15 s: 7373, 7405, 7416, 7426, 7434, 7443 (all parent 133), the last at 06:06:01. From 06:06:03 none, to the end of the 60 kills (06:07:04) and after.
+  - **Reading:** on one processor, SIGTERM kills the engine. loginwindow relaunches 6 times in about 16 s, then stops. So it was neither one stuck process nor an endless storm here; the six processors made a difference (below).
+- **A' (`ssidle 4 ua 30`, from 06:10:17):** on a second engine started by hand (7939, 06:07:24):
+  - **A1 PASS:** `rc=0`, `HIDIdleTime` 25,602 → 203 ms and 30,206 → 202 ms (`ssidle-a.txt`).
+  - **A2 FAIL as written:** the reset does not end a running screen saver. 7939 ran on until my kill at about 06:10:19.
+  - After that kill, loginwindow started one `ScreenSaverEngine -idleCheck` (8702), which slept at 0 % CPU. It was still there at the release.
+  - Earlier, outside A': a second call 3 s after a reset did nothing. Rounds 30 s apart work, so `ssidle` keeps INTERVAL 30.
+- **`gpu`'s item a, what could grow per start** (`grow.txt`, one line a minute, 05:48 to 06:10):
+  - IOFramebufferSharedUserClient stayed 0 and IOFramebufferUserClient 1 throughout. WindowServer kept 2 threads.
+  - WindowServer's ports went 115 → 121 → 120, and its RSS 14.3 → 30.6 MB with the saver, 22.7 MB after. loginwindow did not change.
+  - `zprint` before the tests and at their end: only `pmap_mappings` changed by more than 200 KB (current size 2,795 → 3,481 KB), which fits WindowServer's larger RSS.
+  - No growth per start was seen.
+- **End PASS:** everything of mine stopped; `xbox-health.sh --no-gpu-suite` HEALTH PASS at 06:12:09; released at 06:12:18. Left: 8702 (loginwindow's own, sleeping) and my files in `~/osx360-platform/smp6r`.
+
+**What the one-processor record says about this morning's six** (the lead's 06:04 question):
+- On six, from 05:11:34 to 05:24:16, the recorder found an engine and killed it with exit 0 every second, 763 times. One processor showed neither:
+  - a kill of the early `-idleCheck` engine brought no relaunch;
+  - a kill of a running saver brought 6 relaunches, then none.
+- So on six, either loginwindow never gave up, or one engine did not die on SIGTERM. The morning's record cannot tell which (no PIDs).
+- **Its fault counts** (`rec-live.txt`, per 10 s): zero-fill was about 3,900 until 05:10:50, then about 26,800 from 05:11:50, flat (26,050 to 26,923) until the hang. That is the size of WindowServer's 8 MiB-a-second cycle with a drawing saver on one processor (about 19,000). So WindowServer most likely ran that cycle for the whole 12.7 min, while the owner saw the plain desktop.
+- **Either way, something on six differed from one processor from 05:11:34**, 12.7 min before the hang. `smp6c` ran the saver for 100 min without kills and passed.
+- The recorder now writes the PIDs (`ss=N ssp=pid<ppid:stat,...`, `ca76da4`), so the next run tells the two apart in its first second of `ss=1`. `ssidle` from the boot on should keep loginwindow under 20 minutes, so that no engine starts and nothing is killed. That is shown here only by A1; `ssidle-check.sh` (I1 to I6) over a natural 20 min stays ready.
 
 ## 2026-12-08: does `ssidle` keep the screen saver off? One processor; criteria (written 05:33, before any run; the lead 05:31)
 
