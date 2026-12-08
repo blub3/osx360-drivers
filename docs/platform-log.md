@@ -276,6 +276,35 @@ make -C XenonPlatform OSX_VERSION=tiger DARLING_SHELL= AS=/usr/bin/as \
 - The record should read "record 2 of 4" or higher. Records 3 and 4 follow 8 checks (about 11 s) apart, as long as checks run.
 - All six decrementers advanced until the last line. If they stayed so, the record is case (b): "User heartbeat … STOPPED", processors "none", with the samples of all six.
 
+**After the hang (the lead's word on the ping at 18:04, by the delegation; ICMP only):**
+- The last reply was 18:01:58.66, from the run's own ping, which stopped at the STOP.
+- The new ping ran once a second from 18:04:30 and then once a minute. It got **no reply from 18:04:30 on** (0 of 61 by 18:06:31).
+- So the kernel answered for at least 34 s after the last user-space line (18:01:24), and had stopped by 18:04:30.
+
+**The VM lines (the lead's question 1; what they show, nothing more).**
+- The recorder's `VM` line holds faults, copy-on-write, zero-fill, page-ins and page-outs. **It does not record free pages.**
+- **This run:** up to the last `VM` line (18:01:20, 4 s before the last record line), each 10 s looks like those before:
+  - faults about 35,000 to 44,000;
+  - zero-fill about 25,000 to 30,000;
+  - copy-on-write about 1,700 to 2,700;
+  - page-ins 0, page-outs 0.
+
+  Nothing falls or stops. The one exception is **the 10 s in which the screen saver started (17:59:10): 259 page-ins and 42 page-outs**. These are the only page-outs in any recorded run.
+- **K1 (`rec-live.txt`):** the last 4 minutes (to 08:01:00) look like the 30 minutes before, at the screen saver's level. Faults about 35,000, zero-fill about 26,000, page-ins 0, page-outs 0 for the whole run.
+- **04:58 (`smp6r-ssoff`):** the same pattern to 05:24:10. Faults about 50,000, copy-on-write about 4,700, zero-fill about 28,000. Page-ins 10 every 10 s throughout, page-outs 0 for the whole run.
+- **12-07 20:26:** that recorder had no `VM` lines yet.
+- **So none of the three shows a counter that falls or stops before the hang** (at 10 s resolution). Whether user threads waited for free pages cannot be read from these lines.
+- **Proposed** (not done): add `Pages free` and `Pages wired down` from `vm_stat`, which the recorder already reads, to the `VM` line.
+
+**The photo lookup (the lead's question 2): ready.**
+- **The kernel:** the G5 keeps a copy of Tiger's `/mach_kernel` (`~/osx360-build/kernel/mach_kernel.tiger`, MD5 `def99c6e…`, the Xbox's file). Its `nm -n` is in the scratchpad.
+- **XenonPlatform d14:** its `__text` was at **0x1803d000** on this boot.
+  - The address comes from W4's sample `k1804c288/000340a8`. `XenonSMPIdle` turns interrupts on at `0xf284`, so a timer interrupt lands at `0xf288`: 0x1804c288 − 0xf288 = 0x1803d000, page-aligned.
+  - It is confirmed by W2's six other kext samples: `refreshCopyRows` +0x340/+0x350/+0x3a4 called from `handleFramebufferTimer` +0x1b8 (the screen copy), and `wrapPmapEnter` +0x344/+0x350 calling the kernel's `ml_phys_write_double`.
+- **W4's pair:** `XenonSMPIdle+0x58`, returning to `_idle_thread+0x88` (after `bl _machine_idle`). `machine_idle` is routed to `XenonSMPIdle` under `XenonSMPIdleLow`. So cpu0 was in the idle loop, and thread `00f8ccc0` was its idle thread (from the context; not looked up).
+- **The other kexts' addresses** on this boot (Apple's and the other 6 of ours) were not recorded. Samples there can only be named as "another kext".
+- The tool is `tools/host/hangwatch/xhw-lookup.py` (`a7ccf48`, `platform/hw1-hangwatch`).
+
 **The five hangs with six:**
 
 | Hang | Minutes with six | Minutes after the screen saver started |
