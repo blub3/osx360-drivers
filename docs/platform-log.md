@@ -223,6 +223,50 @@ make -C XenonPlatform OSX_VERSION=tiger DARLING_SHELL= AS=/usr/bin/as \
 
 - Firmware passes no boot-args and the console has no working NVRAM. Test builds enable a feature with a personality property in the test mkext, for example `XenonPmapStats`.
 
+## 2026-12-08: `hw14`: W0, the state, Part 1 and V0 PASS; six processors from 17:48:58 (the owner's 17:31 words, through the lead)
+
+**The owner's words** (in the lead's thread, noted at the desk at 17:31): "Xbox is up and running. I have to go in some minutes. can you restart the new 6 processors test with the newly created file. Perhaps this time we find out what is happening."
+
+**W0: PASS at 17:32:37.** It ran on the `rfsen` boot of 17:29:23, inside the lead's claim. Both archives were read in place.
+- `XH14.MKE` is `d71edc6e…` and the stick's `XRSN.MKE` is `92025222…`. `mkextunpack` gives exit 0 and 8 kexts for each.
+- The 7 other kexts' executables and plists are byte-identical.
+- XenonPlatform's executable is `957035880c6d…` (d14). Its plist differs in key order and in `XenonHangWatch` = true.
+- `kextload -n -t -z` reports "appears to be valid". The no-load link at `0x1e4bd000` gives exit 0 with 0 undefined symbols.
+- `/mach_kernel` is `def99c6e…`.
+
+**The boot:** the lead's clean shutdown 17:34:37, then the owner's eject press. Kernel 17:38:25, a cache boot, 64,663 free pages. The menu is back to `default=rfsen`.
+
+**State: PASS at 17:41:29** (`step-state.sh hw14`, P1 to P5). Processors 6/1; the 7 drivers with XenonSMC 0.0.5d2; the 8 keys; no XenosController; 7 timing lines; the desktop; no `panic.log`. `Checks` went 141 → 145 in 5 s.
+
+**xhwbeat failed first.** It printed "no XenonPE": the platform expert is `!registered, !matched` in `ioreg`, so `IOServiceGetMatchingService` cannot find it.
+- The fix takes `IOService:/Xenon/XenonPE`, with a walk of the service plane as fallback (`a838260`, `platform/hw1-hangwatch`).
+- The G5 build is `b53d4d4c…`. It was never run on the Xbox before tonight.
+
+**Part 1 (17:42:37 to 17:43:56): PASS.**
+- **W2:** the TEST record: "record 0 of 4, check 191", cpu0 95,496 ticks with 8 samples, cpu1 to cpu5 "ticks 0". `Fires` stayed 0.
+- **W3:** `xhwbeat 200` as pid 1299. `Beats` went 13 → 17 in 3 s.
+- **W4:**
+  - SIGSTOP at 17:43:02. `Fires` went 0 → 1 after about 13 s (polled once a second over SSH), with `LastMask` 0.
+  - After SIGCONT, `Beats` rose again (29 → 34 → 60), and `Fires` was still 1 after 30 s.
+  - **The owner photographed the screen** (through the lead; the photo stays private on the PC). It reads "XenonPE hang watch (no panic): record 1 of 4, check 218" and "User heartbeat: 23 beats, unchanged for 8 periods: STOPPED". cpu0 shows the same pair `k1804c288/000340a8` 8 times; cpu1 to cpu5 have no samples.
+  - The first line wraps at the right edge inside the eighth pair. With six processors' lines, a close-up must catch both line ends.
+- **W5:** WindowServer, Finder, Dock and loginwindow running; no `panic.log`.
+
+**V0 (17:44:00 to 17:44:50): PASS.**
+- 6 `TEMP` lines, all fields numeric. `replies` went 33 → 38, one per line.
+- CPU 66.30 to 66.63 °C, GPU 62.49 to 62.67, eDRAM 58.17 to 58.34, chassis 38.33 to 38.52. Fan target 27.
+
+**The run (`smp6r-run.sh OUT 120 120`).**
+- **The first start, at 17:45:23, stopped itself before any processor started** (exit 2, "the recorder wrote no line").
+  - Its start check took the last non-`VM` line, and that was a `TEMP` line (17:45:30).
+  - The fix skips both kinds (`c1d88d9`).
+  - The orphaned recorder (root, pid 1588) and load loop (pid 1590) were killed. `xhwbeat` kept running.
+- **The second start, at 17:46:29:**
+  - S0 at 17:46:32: loginwindow is pid 105.
+  - The base: `av=1`, `ss=0`. The `TEMP` lines reach `rec-live.txt` on the PC (4 by 17:47:10; CPU 67.33 °C).
+  - The processors 1 to 5 came up, and **six ran from 17:48:58**. S6 shows cpus 6/6 and no `panic.log`, and every decrementer advances.
+- **The screen saver:** nobody was at the console to start it, so this is V2's third case, left alone. The owner's last input was at about 17:44 (the photo).
+
 ## 2026-12-08: the owner's variant: six processors, the screen saver started by hand, the temperatures; criteria (written by 10:54, before any run; the lead's message before 10:53)
 
 **The variant.** The owner's words, given in the lead's thread and quoted by the lead: "What about my proposal, you activate all 6 processors, we measure the temperature and I start the screensaver manually in the beginning?"
@@ -454,7 +498,11 @@ So a clean run closes "this processor returns a bad value at a zero low word" on
 - **Zero-fill per 10 s:** 2,371 with six before the screen saver (n=87), 25,695 with it (n=193), so 10.8 times as much. The morning's `rfsen` run: about 3,900, then 26,800.
 - **The ping died within 2 s of the last heartbeat.** It died within about 1 s on 12-07; at 04:58 it ran 30 s past it.
 - **A side point:** the Xbox's clock falls behind this PC's by 0.24 % (7 s in 49.5 min). The 12-07 20:26 and 12-08 04:58 records show 0.26 % and 0.30 %. One processor is not measured.
-- **Still to get, after the owner's restart:** the recorder's own `rec.txt` and `load.txt` on the SSD, and this boot's `system.log`.
+- **The SSD's copy (read-only, 17:33, on the `rfsen` boot of 17:29:23, inside the lead's claim):**
+  - `rec.txt` is `d386ce9c…`, 374,011 bytes, and ends at **08:01:02** (`av=6`, `ss=1 ssp=6854<79`). That is 3 s before the live copy's last line (08:01:05). On 12-07 at 21:02 the gap was 6 s.
+  - `load.txt` is `7a59ac98…`, 3,813 bytes. `rec.err` and `load.err` are empty.
+  - `system.log`: the hung boot is lines 9700 to 10466 (`vm_page_bootstrap: 64645` at 07:08:29). Its last line is a `XenosRing` line at 08:01:01; these come every 5 s. The next line is the 17:29:43 boot. No panic text and no other line near the end.
+  - The copies are in the scratchpad (`k1-smp6c-2026-12-08/ssd/`), not committed.
 
 **My reading:**
 1. **The CPU copy is not needed for the hang.** P3 showed it stopped, and the Xbox hung anyway. So both ends of the halving between `smp6c` and `rfsen` hang. H1 and H2a would test the differences between two profiles that both hang. I withdraw them as the next step; their files stay.
