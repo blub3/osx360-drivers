@@ -211,6 +211,46 @@ make -C XenonPlatform OSX_VERSION=tiger DARLING_SHELL= AS=/usr/bin/as \
 
 - Firmware passes no boot-args and the console has no working NVRAM. Test builds enable a feature with a personality property in the test mkext, for example `XenonPmapStats`.
 
+## 2026-12-08: K1, `smp6c` with six processors for 120 minutes: criteria (written 07:10, before the start; the owner's "Yes, let's do the smp6c run." of 07:04, through the lead)
+
+**The go:** the owner at 07:04, on the desk: "Yes, let's do the smp6c run.", answering the lead's question "Shall we run smp6c now (menu change, shutdown when you are at the console, six processors for 120 minutes) with a clean shutdown by me after it passes?" Then "Yes, shut down" at 07:05. The lead's run sheet is `session-baseline/2026-12-08-k1-smp6c/RUN-SHEET.md`; I read it, and it matches this plan.
+- **The profile:** `SMP6C.ELF` `434e033e…` + `XS6C.MKE` `52b208e6…`, started through Aurora. The lead sets the menu and puts it back after the start.
+
+**Preconditions, before any processor is started** (`tools/host/halving/k1-state.sh`, one read-only look after my claim; exit 0 only if all hold):
+- **P1:** a fresh boot (uptime under 60 min); `hw.ncpu` 6 and `hw.availcpu` 1.
+- **P2:** the project drivers are exactly `XS6C.MKE`'s 8, with XenonCoreGraphics 0.0.5d48 among them, and nothing else (no XenosGPU).
+- **P3, the CPU screen copy is stopped.** From the source (`6fee227`, `XenosController::start()`):
+  - If the GPU ring does not come up, `start()` publishes `XenosRingStartupReady` = No and logs "XenosRingStartup: software framebuffer retained". XenonPE's old copy then keeps running: the whole screen with interrupts off, the state in which `gpudev` panicked within 20 to 55 s of six processors (12-05).
+  - Only after the ring and the `PlatformStopFB` call succeed does it set `IOUserClientClass` = `XenosQuadClient`.
+  - So P3 holds when there is exactly one XenosController with `XenosRingStartupReady` = Yes and `IOUserClientClass` = `XenosQuadClient`, and this boot's log has neither "software framebuffer retained" nor "Failed to stop platform framebuffer".
+  - **If P3 fails, no processor is started**, and I tell the lead.
+- **P4:** WindowServer, Finder, Dock and loginwindow run; there is no `panic.log`.
+- **Recorded:**
+  - `vm_page_bootstrap` (64645 is `smp6c`'s cache boot);
+  - kernel_task's %CPU over 3 s, against about 37 % on `gdvfix` with the CPU copy (`bdee019`'s message): a low figure supports P3;
+  - the screen saver, and the idle time.
+
+**The run:** `smp6r-run.sh OUT 120 120` (`ca76da4`).
+- The recorder writes the screen saver's PIDs; there are no kills and no `ssidle`, so the screen saver is left alone.
+- The loops run every minute, with ping and the 2 s heartbeat. The record is taken live over SSH.
+- Processors 1 to 5 start after 2 min, 2 s apart, with `xenon-cpu-start n`, as `uptime6.sh` did on 11-25 (`XenonSMPDeferStart` is in both archives' XenonPE personality).
+- Nothing in the harness depends on `rfsen`: the recorder reads Tiger's kernel (`PerProcTable` 0x365000), not a driver. The copy-timing lines of `rfsen` will be empty here.
+
+**Pass, all of:**
+- **K-T1:** no heartbeat gap of 10 s or more, and no ping reply gap over 5 s, in the 120 min with six.
+- **K-T2:** the record has a line for at least 99 % of the seconds, with `av=6` in every line after the last start.
+- **K-T3:** every processor's decrementer advances in every line.
+- **K-T4:** at least 118 loop cycles finish after the start.
+- **K-T5, at the end:** no `panic.log`; WindowServer, Finder and Dock running.
+- **K-T6, within minutes of the pass, before the lead's shutdown:** `xbox-health.sh --no-gpu-suite` HEALTH PASS.
+- **Fail:** any hang (no heartbeat for 30 s), any panic, or a processor that does not come up.
+- **A hang:** a message and a note to the lead at once, and nothing done to the Xbox. The owner is away about 12 hours.
+
+**After a pass:** nothing is stopped or changed, except my own processes ending by themselves (the loops at about minute 127, the recorder at about minute 130). I copy the records and this boot's `system.log`, run K-T6, and tell the lead with the verdict line. The lead then shuts the Xbox down cleanly.
+- **A halt with six running is not known to be a problem, but it is not in my records either.** Tiger's shutdown does not stop the other processors: `halt_all_cpus` calls `PEHaltRestart` directly (`osx360-drivers/docs/platform-log.md`).
+- Once, at a two-processor shutdown (`smpdef3`), the owner saw a display error that mentioned a buffer, which is still unexplained.
+- If the halt does not end in power-off, the Xbox stays on; that does no harm.
+
 ## 2026-12-08: the halving plan from `smp6c` to `rfsen` (host lane, 06:15 to 06:30; the owner's 06:03 words, the lead's 06:04; nothing composed, nothing staged)
 
 **The owner (06:03, through the lead):** "But to be sure where the problem comes from we should create branches since the last successful run with 6 processors where for each one is missing another big change. Than we would find out which change makes the problem right? Or do you have a better idea?"
