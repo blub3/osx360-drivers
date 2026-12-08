@@ -10,6 +10,11 @@ Non-GPU platform work on Mac OS X 10.4.11 for the Xbox 360 Slim. GPU results sta
   1. The owner's power-off and eject start.
   2. Copy the SSD records and release in the base state.
   3. The trial again with `ssidle` (the HID idle time reset, `59e7c626…` on the G5), first shown to work on one processor. It needs the owner's words.
+- **The owner (through the lead, 2026-12-08 morning):** "I already set the screen saver to Never but i does not help." So Never is the `idleTime 0` I read, and whatever starts `ScreenSaverEngine` after 20 minutes does not read it.
+  - To see which file it reads, on a boot with one processor, 20 minutes after login (the lead's idea, not yet tried on Tiger):
+    - `sudo fs_usage -w -f filesys` for a few seconds on loginwindow and `ScreenSaverEngine`, to see which `com.apple.screensaver` preference files each opens;
+    - `ps -ww -o pid,ppid,command` on a fresh `ScreenSaverEngine`, to see its parent.
+  - `ssidle` does not depend on that answer.
 
 **22:28 (2026-12-07): end of the work block.** The Xbox is off tonight by the owner's hand. Nothing of mine is loaded or staged; the desk is not mine. Everything for the next sittings is ready on the host (entry "ready for the next sittings" below).
 1. **The six-processor trial with the screen saver kept off:** `smp6r-run.sh OUT 120 60 ssoff`, with criteria U1 to U7. It needs the owner's own words, a fresh `rfsen` boot, and the desk.
