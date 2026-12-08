@@ -211,7 +211,7 @@ make -C XenonPlatform OSX_VERSION=tiger DARLING_SHELL= AS=/usr/bin/as \
 
 - Firmware passes no boot-args and the console has no working NVRAM. Test builds enable a feature with a personality property in the test mkext, for example `XenonPmapStats`.
 
-## 2026-12-08: K1, `smp6c` with six processors for 120 minutes: criteria (written 07:10, before the start; the owner's "Yes, let's do the smp6c run." of 07:04, through the lead)
+## 2026-12-08: K1, `smp6c` with six processors for 120 minutes: criteria (written 07:06 to 07:08, before the start; the owner's "Yes, let's do the smp6c run." of 07:04, through the lead)
 
 **The go:** the owner at 07:04, on the desk: "Yes, let's do the smp6c run.", answering the lead's question "Shall we run smp6c now (menu change, shutdown when you are at the console, six processors for 120 minutes) with a clean shutdown by me after it passes?" Then "Yes, shut down" at 07:05. The lead's run sheet is `session-baseline/2026-12-08-k1-smp6c/RUN-SHEET.md`; I read it, and it matches this plan.
 - **The profile:** `SMP6C.ELF` `434e033e…` + `XS6C.MKE` `52b208e6…`, started through Aurora. The lead sets the menu and puts it back after the start.
