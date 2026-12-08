@@ -415,6 +415,7 @@ static inline UInt64 readTimebase(void) {
 // Overrides IORegistryEntry::serializeProperties().
 //
 bool XenonPE::serializeProperties(OSSerialize *serialize) const {
+  const_cast<XenonPE*>(this)->publishHangWatch();
   if (sPmapStatsLock != NULL) {
     XenonPE           *self = const_cast<XenonPE*>(this);
     XenonPmapStats    snapshot;

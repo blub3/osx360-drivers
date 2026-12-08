@@ -43,6 +43,7 @@ bool XenonPE::start(IOService *provider) {
 
   setupSMP();
   setupPanicAndHeap();
+  setupHangWatch();
 
   setChipSetType(kChipSetTypeMol);
   setMachineType(kMolStdMachineType);

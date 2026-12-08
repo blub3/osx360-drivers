@@ -61,6 +61,10 @@ public:
   IOReturn testPanicSinks(UInt32 flags);
   bool gpuInterruptRouting(void) const { return _gpuInterruptRouting; }
 
+  // Hang watch (XenonPE_HangWatch.cpp, HangWatch/xenon_hw.h).
+  IOReturn setProperties(OSObject *properties);
+  void hangWatchEmit(const char *text, UInt32 length, bool test);
+
   // Patcher functions.
   UInt32 resolveKernelSymbol(const char *symbolName);
   UInt32 resolveKernelSymbolExact(const char *symbolName);
@@ -101,6 +105,11 @@ private:
   volatile UInt32         _panicSinksCalled;
   volatile UInt32         _panicSinkCount;
 
+  // Hang watch.
+  bool                _hangWatch;
+  bool                _hangWatchSinks;
+  IOMemoryMap         *_hangRecordMap;
+
   // Patching/symbol lookups.
   UInt8     *_symTab;
   UInt32    _symTabNumSymbols;
@@ -128,6 +137,8 @@ private:
   void savePanicRecordAndScreen(IOByteCount length, UInt32 textLength);
   void panicPixel(UInt32 x, UInt32 y, UInt32 width, UInt32 rowWords, UInt32 argb);
   void drawPanicScreen(const char *title, const char *text);
+  void setupHangWatch(void);
+  void publishHangWatch(void);
 
   // Patching/symbol lookups.
   bool findKernelMachHeader(void);
