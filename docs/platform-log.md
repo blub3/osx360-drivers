@@ -4,6 +4,10 @@ Non-GPU platform work on Mac OS X 10.4.11 for the Xbox 360 Slim. GPU results sta
 
 ## Next step
 
+**05:33 (2026-12-08): the owner restarted at 05:29:56. I copied the SSD's records and released at 05:31:52 in the base state.**
+- **Next, on the lead's word that `gpu` has released (`gpu`'s queue 37 runs first on this boot):** `ssidle-check.sh OUT 30` on one processor, criteria I1 to I6 (entry "does `ssidle` keep the screen saver off?").
+- Nothing with more than one processor without the owner's new words.
+
 **05:27 (2026-12-08): the six-processor trial hung at 05:24:16, after 25.3 min with six** (entry "six processors on `rfsen` with the screen saver kept off"). U7 failed from 05:11:34: loginwindow relaunched the screen saver within a second of every kill (763 times), so this was not the "screen saver off" test.
 - The Xbox is hung, with six processors. Nothing is done to it until the owner is back. **My claim stays.**
 - Then:
