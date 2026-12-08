@@ -33,9 +33,28 @@ static kern_return_t set_number(io_service_t pe, const char *key, unsigned int v
     return kr;
 }
 
+/* XenonPE is the platform expert and is never registered ("!registered, !matched" in ioreg), so
+   IOServiceGetMatchingService does not find it (seen on the Xbox, 2026-12-08 17:41). Take it by its
+   path, IOService:/Xenon/XenonPE, and else walk the service plane for an object of class XenonPE. */
+static io_registry_entry_t find_pe(void)
+{
+    io_registry_entry_t e = IORegistryEntryFromPath(kIOMasterPortDefault, "IOService:/Xenon/XenonPE");
+    io_iterator_t it;
+    if (e != 0 && IOObjectConformsTo(e, "XenonPE")) return e;
+    if (e != 0) IOObjectRelease(e);
+    if (IORegistryEntryCreateIterator(IORegistryGetRootEntry(kIOMasterPortDefault), kIOServicePlane,
+                                      kIORegistryIterateRecursively, &it) != KERN_SUCCESS) return 0;
+    while ((e = IOIteratorNext(it)) != 0) {
+        if (IOObjectConformsTo(e, "XenonPE")) break;
+        IOObjectRelease(e);
+    }
+    IOObjectRelease(it);
+    return e;
+}
+
 int main(int argc, char **argv)
 {
-    io_service_t pe = IOServiceGetMatchingService(kIOMasterPortDefault, IOServiceMatching("XenonPE"));
+    io_service_t pe = find_pe();
     unsigned int beat = 0;
     time_t end;
 
