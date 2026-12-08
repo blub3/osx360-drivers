@@ -202,6 +202,17 @@ void XenonPE::publishHangWatch(void) {
 //
 // Overrides IORegistryEntry::setProperties(): the user heartbeat and the test.
 //
+//
+// Overrides IODTPlatformExpert::haltRestart (d14). Shutdown and restart reach it through
+// PEHaltRestart with the other processors still running (halt_all_cpus does not stop them), so the
+// hang watch is switched off first. Then the inherited code runs, unchanged; with the watch off
+// (the default) this is the same call as before. No new import: the vtable already names it.
+//
+int XenonPE::haltRestart(unsigned int type) {
+  xenon_hw_off();
+  return super::haltRestart(type);
+}
+
 IOReturn XenonPE::setProperties(OSObject *properties) {
   OSDictionary *dict = OSDynamicCast(OSDictionary, properties);
   if (dict == NULL || !_hangWatch) {

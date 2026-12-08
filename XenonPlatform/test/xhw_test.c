@@ -10,7 +10,8 @@
  *      stop at max_fires;
  *   4. the user heartbeat: not armed at 0, reported after beat_limit unchanged checks, disarmed by 0;
  *   5. the record's text: the stopped processor, the samples newest first with k/u, the threads,
- *      no more samples than ticks; it never overruns a short buffer and is always terminated.
+ *      no more samples than ticks; it never overruns a short buffer and is always terminated;
+ *   6. d14: a parked processor (xhw_park) is not watched, and after a restart is watched again from 1.
  * Exit 0 when all pass.
  */
 #include <stdio.h>
@@ -138,6 +139,28 @@ int main(void)
     n = xhw_format(small, 30, &st, c, XHW_MAX_CPUS, 0x2, 1, "XenonPE hang watch (no panic)");
     CHECK(n == 29 && small[29] == 0 && small[30] == 'Z', "short buffer: n %u", n);
     CHECK(xhw_format(small, 0, &st, c, XHW_MAX_CPUS, 0, 0, "T") == 0 && small[0] == 'X', "max 0 writes nothing");
+
+    /* 6. d14: a parked processor is not watched; after a restart it is watched again, from 1 */
+    reset(&st, c);
+    c[0].ticks = 3; c[1].ticks = 7;
+    (void) check(&st, c, &mask, &b);
+    c[0].ticks += 3;                                   /* processor 1 still for one check */
+    (void) check(&st, c, &mask, &b);
+    CHECK(st.same[1] == 1, "one check still before the park: %u", st.same[1]);
+    xhw_park(&c[1]);                                   /* quiesceCPU on processor 1 */
+    CHECK(c[1].ticks == 0, "park sets the count to 0");
+    for (n = 0, i = 0; i < 20; i++) {
+        c[0].ticks += 3;
+        n += (unsigned) check(&st, c, &mask, &b);
+    }
+    CHECK(n == 0 && mask == 0 && st.same[1] == 0, "parked: no record in 20 checks (%u, mask 0x%x)", n, mask);
+    c[1].ticks = 7;                                    /* restarted; by chance at the count seen before the park */
+    c[0].ticks += 3;
+    CHECK(!check(&st, c, &mask, &b) && st.same[1] == 0, "first check after the restart is not 'still': %u", st.same[1]);
+    c[0].ticks += 3;
+    (void) check(&st, c, &mask, &b);
+    c[0].ticks += 3;
+    CHECK(check(&st, c, &mask, &b) && mask == 0x2, "watched again: two checks still give a record (mask 0x%x)", mask);
 
     printf(fails ? "XHW TEST FAIL, %d failures\n" : "XHW TEST PASS, 0 failures\n", fails);
     return fails ? 1 : 0;

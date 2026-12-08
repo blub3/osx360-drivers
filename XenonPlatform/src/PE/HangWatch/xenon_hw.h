@@ -64,8 +64,11 @@ extern struct xhw_cpu   xhw_cpus[XHW_MAX_CPUS];
 extern struct xhw_state xhw;
 
 int  xenon_hw_hook(int type, void *ssp, unsigned int dsisr, unsigned long long dar);
+void xenon_hw_park_self(void);        /* d14: XenonCPU::quiesceCPU (this processor goes offline) */
+void xenon_hw_off(void);              /* d14: XenonPE::haltRestart (shutdown, restart) */
 
 /* The parts without hardware access (host test: test/xhw_test.c). */
+void         xhw_park(struct xhw_cpu *c);
 void         xhw_note(struct xhw_cpu *c, unsigned int tb, unsigned int srr0, unsigned int srr1,
                       unsigned int lr, unsigned int thread);
 int          xhw_check(struct xhw_state *st, const struct xhw_cpu *cpus, unsigned int ncpu,

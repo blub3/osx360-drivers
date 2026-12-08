@@ -64,6 +64,7 @@ public:
   // Hang watch (XenonPE_HangWatch.cpp, HangWatch/xenon_hw.h).
   IOReturn setProperties(OSObject *properties);
   void hangWatchEmit(const char *text, UInt32 length, bool test);
+  int haltRestart(unsigned int type);   // d14: the watch off, then IOPlatformExpert's as before
 
   // Patcher functions.
   UInt32 resolveKernelSymbol(const char *symbolName);

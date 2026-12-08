@@ -23,6 +23,14 @@ void xhw_note(struct xhw_cpu *c, unsigned int tb, unsigned int srr0, unsigned in
     c->ticks  = c->ticks + 1;         /* after the sample: a reader of ticks finds it complete */
 }
 
+/* d14: a processor taken offline is no longer watched. Its count goes back to 0 ("never started");
+ * its next start counts from 1 and is watched again. Called by that processor itself, with
+ * interrupts off, so no decrementer of its own can write the count in between. */
+void xhw_park(struct xhw_cpu *c)
+{
+    c->ticks = 0;
+}
+
 /* The period of a 64-bit timebase, without 64-bit arithmetic (0 < shift < 32). */
 unsigned int xhw_period(unsigned int tbu, unsigned int tbl, unsigned int shift)
 {
@@ -39,8 +47,9 @@ int xhw_check(struct xhw_state *st, const struct xhw_cpu *cpus, unsigned int ncp
     st->checks++;
     for (i = 0; i < ncpu && i < XHW_MAX_CPUS; i++) {
         unsigned int t = cpus[i].ticks;
-        if (t == 0) {                 /* never started: not watched */
+        if (t == 0) {                 /* never started, or parked (xhw_park): not watched */
             st->same[i] = 0;
+            st->seen_ticks[i] = 0;    /* d14: a restart after a park counts from 1 again */
             continue;
         }
         if (t == st->seen_ticks[i]) {
@@ -212,6 +221,38 @@ static inline unsigned int xhw_sprg1(void)
     unsigned int v;
     __asm__ volatile ("mfsprg %0,1" : "=r" (v));
     return v;
+}
+
+/* This processor's number, as the hook reads it (SPRG1 -> per_proc's cpu_number); -1 if unknown. */
+static int xhw_self(void)
+{
+    unsigned int thread = xhw_sprg1(), cpu;
+
+    if (thread == 0) {
+        return -1;
+    }
+    cpu = *(volatile unsigned short *) R32(thread, XHW_ACT_PER_PROC);
+    return (cpu < XHW_MAX_CPUS) ? (int) cpu : -1;
+}
+
+/* d14: XenonCPU::quiesceCPU, on the processor that goes offline, interrupts off. */
+void xenon_hw_park_self(void)
+{
+    int cpu = xhw_self();
+
+    if (cpu >= 0) {
+        xhw_park(&xhw_cpus[cpu]);
+        __asm__ volatile ("sync" ::: "memory");
+    }
+}
+
+/* d14: XenonPE::haltRestart. Tiger's shutdown and restart do not stop the other processors
+ * (halt_all_cpus calls PEHaltRestart directly), so the watch is switched off first: no record
+ * of a machine that is going down on purpose. */
+void xenon_hw_off(void)
+{
+    xhw.enabled = 0;
+    __asm__ volatile ("sync" ::: "memory");
 }
 
 int xenon_hw_hook(int type, void *ssp, unsigned int dsisr, unsigned long long dar)

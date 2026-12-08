@@ -11,6 +11,10 @@
 #include "XenonSMP.hpp"
 #include "XenonInterruptController.hpp"
 
+extern "C" {
+#include "xenon_hw.h"
+}
+
 OSDefineMetaClassAndStructors(XenonCPU, super);
 
 static IOCPUInterruptController *gCPUIC;
@@ -242,6 +246,9 @@ void XenonCPU::quiesceCPU(void) {
   if (_isBootCPU || (gXenonInterruptController == NULL) || (XenonSMPCurrentPIR() != _pir)) {
     return;
   }
+
+  // d14: the hang watch stops watching this processor (its count back to 0, interrupts are off).
+  xenon_hw_park_self();
 
   // setCPUState only stores the state. Running again is set by initCPU after the next start.
   setCPUState(kIOCPUStateStopped);
