@@ -1,6 +1,6 @@
 #!/bin/bash
 # step-state.sh h1|h2a OUTFILE: platform's check of the state before six processors on a halving step with
-# rfsh1's drivers (XRF1.MKE, or XH2A.MKE = XRF1 with XenonPanicScreen and XenonGPUHeap off); criteria in
+# rfsh1's drivers (XRF1.MKE, or XH2A.MKE = XRF1 with XenonGPUHeap and XenonGPUInterrupt off); criteria in
 # docs/platform-log.md, entry "H1 and H2a". One read-only look; needs the desk claimed by platform.
 # Exit 0: every precondition met. 1: one failed: start no processor, tell the lead.
 #   P1  a fresh boot (uptime under 60 min), hw.ncpu 6, hw.availcpu 1
@@ -15,7 +15,7 @@ S="-o IgnoreUnknown=UseKeychain -o BatchMode=yes -o ConnectTimeout=10"
 want='XenonAudio(0.0.5) XenonEthernet(0.0.6d1) XenonFramebufferTest(0.0.5d3) XenonPCI(0.0.5) XenonPlatform(0.0.5) XenonSATA(0.0.5) XenonSMC(0.0.5d1)'
 case $step in
   h1)  keys='XenonFBRefreshBand16=Yes XenonFBRefreshFastLoop=Yes XenonFBRefreshInterrupts=Yes XenonFBRefreshTiming=Yes XenonGPUHeap=Yes XenonGPUInterrupt=Yes XenonPanicScreen=Yes' ;;
-  h2a) keys='XenonFBRefreshBand16=Yes XenonFBRefreshFastLoop=Yes XenonFBRefreshInterrupts=Yes XenonFBRefreshTiming=Yes XenonGPUHeap=No XenonGPUInterrupt=Yes XenonPanicScreen=No' ;;
+  h2a) keys='XenonFBRefreshBand16=Yes XenonFBRefreshFastLoop=Yes XenonFBRefreshInterrupts=Yes XenonFBRefreshTiming=Yes XenonGPUHeap=No XenonGPUInterrupt=No XenonPanicScreen=Yes' ;;
   *) echo "unknown step $step"; exit 2 ;;
 esac
 timeout 90 ssh $S -n xbox 'export LC_ALL=C

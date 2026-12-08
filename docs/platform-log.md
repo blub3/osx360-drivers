@@ -243,14 +243,19 @@ make -C XenonPlatform OSX_VERSION=tiger DARLING_SHELL= AS=/usr/bin/as \
   - Each of the three `rfsen` hangs came with the screen saver active: from 10.7 min after six on 12-07 20:26, and from 12.6 min after six on 12-08. Under `smp6c` the saver could draw through XenonCoreGraphics' plug-in and GL bundle (`gpu`'s question 5); under XRF1 it goes through the software path and the CPU copy, with WindowServer's 8 MiB buffer about once a second.
   - **A hang in H2c** puts the cause in the copy or the GPU keys, and H2a comes next. **A pass** means the copy needs the screen saver's drawing to hang, which is `gpu`'s path to split further.
   - `ssidle` (`09e17605`) is shown only by A1. H2c shows it in its first 20 min (`ss=0` past minute 20 of idle, I3).
-- **H2a (composed, ready):** `XH2A.MKE` `afcb478b4f3242a0e2f33bca4a1cd9ef`, 442,720 bytes.
-  - It is `XRF1.MKE` with only XenonPlatform's plist changed: `XenonPanicScreen` and `XenonGPUHeap` set to `<false/>`. `XenonGPUInterrupt` stays on until `gpu` answers question 2.
+- **H2a (composed, ready; recomposed 07:28 on `gpu`'s answer to question 2):** `XH2A.MKE` `519b6f0cac009f16c0196d3be89a70c8`, 442,720 bytes. It replaces `afcb478b…` of 07:24, which had the panic screen off; that file is kept as `XH2A-superseded-afcb478b.MKE`.
+  - It is `XRF1.MKE` with only XenonPlatform's plist changed: **`XenonGPUHeap` and `XenonGPUInterrupt` set to `<false/>`; `XenonPanicScreen` stays on**, with the four copy keys.
+  - **Why the GPU interrupt key may go off** (`gpu`, `coordination/notes/platform.md` 07:24; checked against `bdee019`'s `XenonInterruptController.cpp`):
+    - Secondary threads run at priority 0x74, which passes only the IPI vector 0x78.
+    - A stray vector on a secondary is acknowledged and dropped before the `switch` whose `panic("Got Xenons here!")` only thread 0 can reach.
+    - Vector 0x58 is held toward PIR 2; with priority 0 there it panicked once, at stage 1a on 11-24.
+    - `gpu` finds no profile before `de8093b` that took 0x58 on thread 0. That holds for an Aurora start with the 11-25 firmware; for an eject start or the `b0d742c` firmware there is no record, so the key stays on in any profile started that way.
+  - **Why the panic screen stays on:** it acts only at a panic (`savePanicInfo`, a record at 0x08100000), so it is the least likely of the three to cause a slow hang. Off, it would leave a panic and a hang looking the same on the screen.
+  - **So H2a = the copy in bands alone, against H1 = the copy with the heap and the GPU vector routing.** A hang names the copy (or, much less likely, the passive panic screen). A pass names the heap or the routing, and H3a splits them.
   - XenonPlatform's executable is unchanged (`b8b590fa…`). `repack_kext.py` showed the other 7 entries byte-identical, and `mkextread.py` read the result back (Adler-32 ok, the keys as above).
-  - Copies are on the G5 in `~/osx360-build/platform/h2a/` (the archive and the plist).
+  - Copies are on the G5 in `~/osx360-build/platform/h2a/` (the archive and the plist `f2d7a7b8…`).
   - Waiting for a sitting: Tiger's `mkextunpack` (the rule). A link check adds nothing for an unchanged executable.
-  - **The price:** without `XenonPanicScreen` a panic draws no text, and the RAM record at 0x08100000 is not kept.
-  - State check: `step-state.sh h2a`.
-  - Names, the lead's: entry `h2a`, firmware `H2A.ELF` (the 11-25 firmware named for `XH2A`, through Aurora).
+  - State check: `step-state.sh h2a`. Names, the lead's: entry `h2a`, firmware `H2A.ELF` (the 11-25 firmware named for `XH2A`, through Aurora only).
 
 ### The six questions on the hang watch (the lead's 05:52, `coordination/notes/platform.md`)
 
