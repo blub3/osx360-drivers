@@ -207,6 +207,137 @@ make -C XenonPlatform OSX_VERSION=tiger DARLING_SHELL= AS=/usr/bin/as \
 
 - Firmware passes no boot-args and the console has no working NVRAM. Test builds enable a feature with a personality property in the test mkext, for example `XenonPmapStats`.
 
+## 2026-12-08: the halving plan from `smp6c` to `rfsen` (host lane, 06:15 to 06:30; the owner's 06:03 words, the lead's 06:04; nothing composed, nothing staged)
+
+**The owner (06:03, through the lead):** "But to be sure where the problem comes from we should create branches since the last successful run with 6 processors where for each one is missing another big change. Than we would find out which change makes the problem right? Or do you have a better idea?"
+
+### 1. What differs, read from the archives and plists
+
+**Sources:**
+- `XS6C.MKE` `52b208e6…` and `XRSN.MKE` `92025222…`: the copies in `gpu-work/mkext-compare/`, equal to the stick's sums (`osx360boot.2026-12-07-default-after-avcold.md5`). `XRF1.MKE` `a19b45b8…` (`gpu-work/refresh/`).
+- Unpacked with `tools/host/halving/mkextread.py` (this commit). It checks the archive's Adler-32 and prints each kext's version and MD5.
+- Where two executables differ, the differing bytes were located by Mach-O section.
+
+| Kext | `smp6c` | `rfsen` | Difference in code | Switch without a build |
+| --- | --- | --- | --- | --- |
+| XenonAudio 0.0.5 | `1b5beed2…` | the same | none | – |
+| IOGraphicsFamily 1.4.2 | `79b73d0c…` | the same | none | – |
+| XenonEthernet 0.0.6d1 | `2b49614d…` | `7b58cbf1…` | **none:** 5 bytes, gcc's build stamp `_kext_apple_cc` (5666 against 5577) and kmod_info's version text (0.0.6d1 against 0.0.5) | – |
+| XenonSATA, XenonPCI 0.0.5 | `daac6a1b…`, `88b146ce…` | `34385a84…`, `8fdc57f9…` | **none:** 2 bytes each, the build stamp | – |
+| XenonFramebufferTest 0.0.5d3 | `618920f4…` | `4cd97a61…` | **none** in code: the stamp and gcc's anonymous-namespace names. **The plist:** `smp6c` has `IOGLBundleName` = `GLDriverXenosCompositorRetry` and `IOCFPlugInTypes` → `XenosWinOverlap.plugin`; `rfsen` has neither | plist |
+| **XenonCoreGraphics 0.0.5d48** | `be6da9f4…` | **absent** | Its XenosController calls `PlatformStopFB` in `start()`: **under `smp6c` XenonPE's CPU screen copy is stopped**, and XenosController's own timer drives the GPU | presence |
+| **XenonPlatform** | `91e0c9c` (`ae18c924…`, 128,444 bytes) | `bdee019` (`b8b590fa…`, 146,872 bytes) | Between them: `8fea295` (parking; single-processor boots only), `de8093b` (panic screen, GPU vector 0x58, GPU heap), `bdee019` (the copy's bands). **Every new path is behind a key; with the keys off, the old paths run** (read in the diff: `XenonInterruptController.cpp`, `XenonPE.cpp`, `setupPanicAndHeap()`, `XenonPE_GPU.cpp`). `rfsen` turns 7 keys on: `XenonPanicScreen`, `XenonGPUInterrupt`, `XenonGPUHeap`, `XenonFBRefreshInterrupts`, `XenonFBRefreshBand16`, `XenonFBRefreshFastLoop`, `XenonFBRefreshTiming` | plist (7 keys) |
+| **XenonSMC** | 0.0.5d1 `27d3948f…` (`d68dd93`, the lock fix) | 0.0.5d2 `ee7fc9cc…` (`c595497`) | The temperature poll behind `XenonSMCSensorPoll` (on, every 10 s). Always: the interrupt filter copies a 0x07 reply under `_lock` (only temperature replies) | plist (`XRF1.MKE` has the very `27d3948f…`) |
+| **Firmware** | `SMP6C.ELF` `434e033e…` | `RFSEN.ELF` `19ec648b…` | `SMP6C.ELF` is the stick's firmware of 11-25, the same file as `GPUDEV.ELF` and `MAIN6.ELF` but for the archive name (`docs/threads/firmware.md`). It is at the normal load address, so the XeLL in the flash refuses it. `RFSEN.ELF` = `RFSH1.ELF` = `GDVFIX.ELF` (`b0d742c`): the low-load copy, and the whole page table cleared before the interrupt controller's entry | file |
+| **Route** | Aurora (picture from XenonCoreGraphics) | eject | After an eject start, XenonCoreGraphics has no picture (ring at `rptr=0x410 wptr=0x412`, 12-06) | – |
+
+**Not in the files** (the same for every step below, and what K1 tests):
+- **The system volume since 11-25:**
+  - `/System/Library/Extensions` (changed 12-07 10:56:32, caches 10:56:33) holds `gpu`'s GL bundles and plug-ins, among them the two that `smp6c`'s plist names, and no Xenon or Xenos kext (looked at 06:21).
+  - `XenosGPU` and the test kexts are in `/Library/OSX360Dev` and load only by hand.
+- **The harness:**
+  - 11-25 used `uptime6.sh`: loops every 10 min, an Ethernet check.
+  - 12-07 and 12-08 used `smp6r`: loops every minute, and the recorder each second (`/dev/kmem`, `ps`).
+- **The room's warmth:** there are no temperatures from 11-25.
+- **Throughput with six is the same:**
+  - six loops 3.60 to 3.93 s on `rfsen` (12-08), 3.79 to 3.81 s on `smp6c` (11-25);
+  - with the screen saver 4.33 to 4.73 s against 4.23 to 4.59 s.
+
+**What is known with six, along the line:**
+
+| Profile | Result |
+| --- | --- |
+| `smp6c` | 11-25: 121 min PASS (Aurora, the screen saver from minute 20). 12-05 22:55: start R (`SMP6C.ELF`, Aurora) and start A (`S6CLOW.ELF`, Aurora), six in the short sheet, 0 failures. 12-06 07:47: `S6CTR3.ELF` by eject, six in the short sheet, 0 failures, no picture |
+| `main6` | never with six, as far as my logs and the notes show |
+| `gpudev` | 12-05: panic 55 s (`GPUDEV.ELF`, the 11-25 firmware) and 20 s (`GDVNEW.ELF`) after six. Both had the whole-screen copy with interrupts off |
+| `gdvfix`, `rfsh1` | never with six |
+| `rfsen` | hangs at 28.5, 35.3 and 25.3 min (12-07 17:37, 20:26; 12-08 04:58), no panic text |
+
+**What follows from it:**
+- Five kexts are the same code; one kext is present only in `smp6c`; everything else is switched by keys or files.
+- The halving can use **files that exist and plist changes only, with no new build**.
+- `gpudev`'s quick panics came with both firmwares and with the CPU copy running. So the copy is the first suspect, and the screen half goes first.
+
+### 2. Which combinations can boot
+
+Asked of `gpu` (`coordination/notes/gpu.md`, 06:24, six questions). Known now:
+- **XenonCoreGraphics:** after an eject start it boots without a picture (12-06); after Aurora it has the picture (11-25).
+- **The 11-25 firmware** (`SMP6C.ELF`, `GPUDEV.ELF`) starts only through Aurora.
+- **`XGDV.MKE` with the 11-25 firmware through Aurora** boots (12-05); `XRF1.MKE` differs from it only in XenonPlatform (the `bdee019` binary with the 4 copy keys).
+- **`smp6c`'s FramebufferTest plist** belongs with XenonCoreGraphics [guess; asked].
+- **`XenonGPUInterrupt` off without a GPU driver** may meet the old `panic("Got Xenons here!")` on vector 0x58 [asked].
+
+### 3. The order
+
+Two halves:
+- **the screen half:** XenonCoreGraphics with its plist, and the copy stopped; against the CPU copy in bands with the 3 GPU keys and the `bdee019` binary;
+- **the base half:** the firmware, the route, and the SMC poll.
+
+**The same for every step:**
+- One start, by the boot safety protocol, with the owner at the console. Aurora starts need the owner's hand anyway.
+- The 12-08 harness without kills: `smp6r-run.sh OUT 120 60` (the screen saver left alone, as on 11-25 and 12-07 20:26), the recorder with PIDs (`ca76da4`), ping, nobody at the console, the desk claimed `quiet=yes`.
+- Six from minute 2. The kind of boot recorded (`vm_page_bootstrap`).
+- **Pass:** 120 min with six; no stall of 10 s or more; `av=6` and every decrementer advancing in every line; a loop cycle every minute; no `panic.log`; WindowServer, Finder and Dock at the end; HEALTH PASS.
+- **Fail:** any hang or panic, the moment it happens.
+- Each step needs the owner's own words for six processors (`CLAUDE.md` section 12 covers every profile with the `gpudev` drivers).
+
+| Step | Firmware + archive, route | Differs from the step before | A hang says | A pass says |
+| --- | --- | --- | --- | --- |
+| **K1** | `SMP6C.ELF` + `XS6C.MKE`, Aurora (on the stick, in the menu) | nothing in the files (11-25's files and route on today's volume, harness and room) | **not in the files**: the volume, the hardware, warmth or the harness. The halving of files stops; next would be K1 with 11-25's `uptime6.sh` | the cause is among the differences → H1 |
+| **H1** | the 11-25 firmware named for `XRF1` (a 3-byte profile copy of `GPUDEV.ELF`, `xbox360-profile-elf.py`, the `firmware` thread's file) + `XRF1.MKE` (on the stick), Aurora | **the screen half only**: XenonCoreGraphics out, the CPU copy in bands, the 3 GPU keys, FramebufferTest's plist, XenonPlatform `bdee019`. XenonSMC is the same `27d3948f…` as K1's | in the screen half → H2a | in the firmware, the route or the poll → H2b |
+| H2a | as H1, with XenonPlatform's plist without `XenonPanicScreen` and `XenonGPUHeap` (and `XenonGPUInterrupt` if `gpu`'s answer 2 allows); the binary byte-identical, a new archive name | the GPU keys off | **the CPU copy itself**: the fix belongs in the copy (`gpu`'s file) | one of the keys → H3a splits the heap from the panic screen |
+| H2b | `RFSH1.ELF` + `XRF1.MKE`, eject (`rfsh1`, on the stick) | the `b0d742c` firmware and the eject route | the firmware or the route → H3b | **the poll** (`rfsen` is `rfsh1` plus the poll, and hung 3 of 3); one repeat of `rfsh1` before it is named |
+| H3b | `RFSH1.ELF` + `XRF1.MKE`, Aurora | the route only | the firmware | the eject route (the state Aurora leaves: the GPU, the page table area) |
+
+**The cost:**
+- K1 plus 2 to 3 more steps, each a sitting of about 2.5 hours (start, 2 hours, checks), if there is one cause.
+- Leaving one change out of `rfsen` at a time, as the owner proposed, would also work. But with 6 to 7 separable changes it needs up to 6 or 7 runs; halving needs 3 to 4.
+
+**How long a pass must run: 120 minutes** (the lead: "I would not take 60 minutes as proof with three samples").
+- The three hangs came at 25.3, 28.5 and 35.3 min (mean 29.7).
+- If a hang came at random with that mean, a profile that carries the cause would still pass 60 min in e^-2 = 13.5 % of runs, and 120 min in e^-4 = 1.8 %.
+- The narrow spread (25 to 35 min) looks more like a build-up than chance. Then 120 min, 3.4 times the longest hang, is ample.
+- 120 min is also `smp6c`'s reference run (121 min).
+- The step that names the cause is repeated once before a fix is built.
+
+### 4. Where the hang watch fits
+
+- **Not inside K1 or the H steps.** They use only tested binaries, so each step changes only its half. The watch adds code to every interrupt, which would be a new variable.
+- **One run of its own, W:**
+  - `rfsen`, the profile that hangs in 25 to 35 min, with only XenonPlatform replaced by 0.0.5d13. d13 is `rfsen`'s XenonPlatform code (`c62c342` = `bdee019`'s `XenonPE_GPU.cpp`), plus d6's panic sinks (off), plus the watch.
+  - Keys: `XenonHangWatch` on, and `xhwbeat` running.
+  - Composed by the mkext rule, with Tiger's no-load link check. The firmware: `RFSEN.ELF` copied for the new archive name.
+- **Before W:**
+  - the lead's six questions (`coordination/notes/platform.md`, 05:52) answered in writing;
+  - its one-processor test (question 6): arm it, `kill -STOP` the beat, and see the record in RAM and on the screen after about 11 s, with the Xbox alive.
+- **When: right after K1 passes, before H1.** One sitting of 60 min at most, as it should hang by about 35 min.
+  - Its record (which processor stopped first, the last PCs and LRs) may name the half and save steps. For example, processor 0 in `refreshFramebuffer` while the others wait on a lock would make H1 a confirmation.
+  - If it records nothing at a hang (the hook's path stuck as well), the halving goes on unchanged.
+
+### 5. Composed now: nothing
+
+- K1, H2b and H3b use files on the stick.
+- H1 needs only a firmware copy (3 bytes), with no driver composition.
+- H2a and H3a change a plist and keep the executable byte-identical, so a link check adds nothing. Their archive is composed by the rule when the step comes.
+- W's d13 gets Tiger's no-load link check at its one-processor test.
+
+### 6. K1's start route (the lead's 06:04 question, `coordination/notes/platform.md`)
+
+- **K1 = `SMP6C.ELF` + `XS6C.MKE` through Aurora, with the owner starting XeLL by hand:** the clean repeat of 11-25 (the same two files, the same route, the picture from XenonCoreGraphics).
+  - `SMP6C.ELF` is the 11-25 firmware at the normal load address. The XeLL in the flash refuses such a file ("Elf is too large", the reason for the low-load firmware, FW-12), so eject is no route for it.
+  - It booted through Aurora on 12-05 22:55 (start R) and ran six in the short sheet.
+- **Not the fix firmware by eject:**
+  - `S6CFIX.ELF` and `S6CHPC.ELF` are not on the stick (not in the 12-07 list).
+  - An eject start of `smp6c` has no picture (12-06), which would be a second variable.
+- **The firmware for each step:**
+
+  | Step | Firmware |
+  | --- | --- |
+  | K1 | `SMP6C.ELF` |
+  | H1, H2a | the 11-25 firmware, copied for each archive's name |
+  | H2b, H3b | `RFSH1.ELF` |
+  | W | `RFSEN.ELF`'s firmware, copied for W's archive |
+
 ## 2026-12-08: the hang watch built: XenonPlatform 0.0.5d13 (host lane, 05:40 to 05:49; the lead's word after 05:40)
 
 **The source check first** (xnu-792.24.17, read on the web: `osfmk/ppc/interrupt.c`, `savearea.h`, `exception.h`, `trap.h`):
