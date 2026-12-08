@@ -746,8 +746,97 @@ these changes (written before any run):
   again before the first flood, and a lost link costs one start by hand
   into the base state.
 
+## 2026-12-08 12:49: `nw5c`, the packet counts alone on the default (criteria written before the run)
+
+The lead asked today, for the owner's question (quoted by the lead) "And I
+don't see received and sensed packages for the Ethernet connection. What is
+missing for the Ethernet driver?": the counting of `5af21c8`
+(`network/nw2-link`) on `main`'s driver, without NW-1 or NW-2.
+
+- **Branch** `network/nw5-counters` from `main` (`8cf146b`), commit
+  `5d3f931`: `configureInterface()` fetches the interface's `IONetworkStats`
+  buffer; `inputPackets`, `inputErrors`, `outputPackets` and `outputErrors`
+  are counted where `5af21c8` counts them. `main`'s receive path is kept: a
+  dropped frame still goes to `inputPacket(NULL)`, as in the default. 43
+  lines in 3 files.
+- **Build** from clean on the G5 (`~/osx360-build/network/nw5/`, GCC 4.2.1,
+  `ld_classic`, `KEXT_VERSION=0.0.6d9`): 0 warnings; executable
+  `c150f94e92c9759d8a6610eaf491e581` (69,740 bytes), plist `8d01c978…`.
+- **Archive** `XN5C.MKE` `95dce713d4067b5d61033f422139948f` (431,552
+  bytes) = `XRSN.MKE` `92025222…` (`platform`'s copy, checksum checked) with
+  only XenonEthernet replaced (`repack_kext.py`). `mkext-diff.py`: the other
+  7 kexts identical in plist and executable; XenonEthernet has 490 imports as
+  before (the G5's `nm -u` gives 490 too): one added, one dropped
+  (`IONetworkController::configureInterface`, now overridden). The added
+  one, `IONetworkInterface::getParameter`, is in no kext of `XRSN.MKE`.
+  It is not a kernel symbol: Tiger's IONetworkingFamily 1.5.0 (the copy in
+  `~/osx360-build/network/tiger-ref/`) defines it (`T` at `0x1040c`), and
+  XenonEthernet already lists `com.apple.iokit.IONetworkingFamily` in
+  `OSBundleLibraries`, where all its other `IONetworkInterface` imports come
+  from. Copies: G5 `~/osx360-build/network/nw5/`.
+- **Names**, free on the stick (`osx360boot.2026-12-08-k1-after-restore.md5`):
+  `XN5C.MKE`, `NW5C.ELF` (`firmware` makes it from the default's ELF, the
+  archive name changed), entry `nw5c`, `kboot.conf.before-nw5c.bak`.
+- **Open looks** (Xbox running, a claim, nothing loaded, about 2 minutes):
+  Tiger's `mkextunpack` of `XN5C.MKE` against the stick's `XRSN.MKE`;
+  `kextload -n -t -z` of the kext; the no-load link check
+  `kextload -n -z -s DIR -a` with IONetworkingFamily's, IOPCIFamily's and
+  XenonEthernet's addresses from `kextstat`. That check links
+  `getParameter` against the running IONetworkingFamily.
+
+### Criteria (`XenonEthernet/tools/nw5-test.sh`, about 3 minutes)
+
+A 10 MiB copy is 10,485,760 bytes; a 1500-byte frame carries at most 1,460
+bytes of TCP payload, so the fewest frames for it are 7,182 (with TCP
+timestamps 1,448 bytes: 7,242; SSH adds under 1 %). A frame counted twice
+would give 14,364 or more.
+
+| | Pass |
+| --- | --- |
+| C1 | `kextstat` shows XenonEthernet 0.0.6d9; no "No interface statistics buffer" line in this boot's `system.log`; WindowServer, Finder and Dock running |
+| C2 | First look at `netstat -inb -I en3` (link row): Ipkts and Opkts above 0 |
+| C3 | 10 MiB into the Xbox through SSH: change of Ipkts 7,182 to 10,000; Opkts 1,000 to 10,000 (the acknowledgements: about one for every two segments, about 3,600); Ibytes / Ipkts 1,000 to 1,518 (the family counts the bytes itself, so this compares its count with ours); MD5 equal |
+| C4 | 10 MiB out of the Xbox: the same with in and out swapped |
+| C5 | Ierrs equals this boot's "Failed to get/set the packet" lines (expected 0); Oerrs 0 |
+| C6 | `xbox-health.sh --no-gpu-suite` passes (SSH, desktop, no panic or new crash log, 8 MiB round trip, audio) |
+
+Recorded, not judged: TCP's own counts (`netstat -s -p tcp`) beside each
+copy, the boot kind (`vm_page_bootstrap`), uptime. No throughput is judged:
+`rfsen` has no `nc` base.
+
+**Where the owner sees the counts:** `netstat -in` in Terminal (Ipkts,
+Ierrs, Opkts, Oerrs on the `en3` row; that is where the NW-2 look of
+2026-12-06 saw 0). Network Utility's Info tab and Activity Monitor's network
+view probably read the same counts, but no source read or run shows it. The
+owner may look during the run; it is recorded, not judged.
+
+### Reasons against, weighed
+
+1. **The NULL packet path** (NW-1's finding 2): the counting does not need
+   NW-1's fix. 0.0.6d9 keeps the default's path exactly and counts the drop
+   before it, so the exposure is the default's. A drop needs an mbuf
+   shortage; C5 shows any.
+2. **Cost:** one test and one 32-bit add per frame and per sent packet. The
+   frame's own copy moves up to 1,514 bytes. Not measurable.
+3. **The new import** is the one new thing the boot links. By its letter the
+   rule of section 12 is not crossed (not a kernel symbol), and the no-load
+   link check proves it before staging. Were the link to fail at the boot
+   anyway: no XenonEthernet, no SSH; the owner switches off and starts with
+   eject into the default (the stick's `kboot.conf` goes back right after
+   the test boot, as for `nw1r`).
+4. **Merge:** NW-1 changes the same lines of `handleRxInterrupt()`. If both
+   reach `main`, the conflict is small and `5af21c8` already holds its
+   resolution. Not a reason against.
+
+None is decisive.
+
 ## Next step
 
+0. `nw5c` (the counts alone): the open looks above at the next start, then a
+   start of `nw5c` if the owner wants it (about 15 minutes with the owner
+   at the console for two starts). `XNWR.MKE` and `XN3R.MKE` were composed
+   on `XRF1.MKE` (`rfsh1`); the default is `rfsen` (`XRSN.MKE`) since
+   2026-12-07, so both need composing again before their sittings.
 1. The `nw1r` sitting (queue entry 28,
    renamed from `nw1u`); its start is the owner's. If it passes: the kext
    of `network/nw4-panic-on-nw1` for `platform` (decision 4), composed on
