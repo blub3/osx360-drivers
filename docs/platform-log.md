@@ -211,6 +211,72 @@ make -C XenonPlatform OSX_VERSION=tiger DARLING_SHELL= AS=/usr/bin/as \
 
 - Firmware passes no boot-args and the console has no working NVRAM. Test builds enable a feature with a personality property in the test mkext, for example `XenonPmapStats`.
 
+## 2026-12-08: H1 and H2a: criteria, the state check, H2a's archive; and the six questions on the hang watch (host lane, 07:15 to 07:30, while K1 runs; the lead's message after 07:13)
+
+### H1 (written before the run; it needs the owner's own words for six processors)
+
+**The profile:** `H1RF1.ELF` + `XRF1.MKE`, started through Aurora.
+- `H1RF1.ELF` is `73e816a7…`, made by `firmware`. The lead found it differs from `GPUDEV.ELF` in 3 bytes only, the archive name, so its firmware is `SMP6C.ELF`'s.
+- `XRF1.MKE` is `a19b45b8…`.
+- **So H1 differs from K1 only in the archive, which is the screen half.**
+
+**The state check:** `tools/host/halving/step-state.sh h1 OUT`, one look after the claim. It must pass before any processor is started:
+- P1: a fresh boot, one processor of six.
+- P2: exactly XRF1's 7 project drivers: no XenonCoreGraphics, no XenosGPU.
+- P3: XenonPE shows the 4 copy keys and the 3 GPU keys as Yes; there is no XenosController; and this boot's log has the copy's timing lines (`handleFramebufferTimer`, one per 16 screens).
+- P4: the desktop is up; no `panic.log`.
+- Recorded: the pages (64684 expected, `firmware`) and kernel_task's %CPU, which should be high again with the CPU copy running.
+- The judging was tested on mocked output only.
+
+**The run and its criteria:** exactly as K1 (`smp6r-run.sh OUT 120 120`, screen saver left alone, PIDs, no kills; K-T1 to K-T6).
+
+**What the owner should expect, and what a result means:**
+- **The picture:** the desktop as on `rfsen` (the CPU copy). The screen saver ("Computer Name") comes about 20 min after the last input.
+- **No quick panic is expected.** H1 is `gpudev`'s configuration of 12-05 with only the copy changed, from the whole screen with interrupts off to bands with interrupts on. `gpudev` panicked 55 s and 20 s after six. The bands did not panic quickly on `rfsen` in 3 trials.
+  - **A panic in the first minutes** would be the 12-05 kind, not the slow hang: the bands would not protect this firmware and route. `XenonPanicScreen` is on, so the panic text is drawn: **the owner photographs it**, then follows the run sheet's stop.
+- **A hang at about 25 to 35 min:** the picture freezes and the pointer does not move, with no text. **The owner photographs the screen** and, by the stops, does nothing else. A hang puts the slow hang in the screen half.
+- **A pass at 120 min:** the cause is in the firmware, the route or the poll, and H2b comes next.
+
+### After an H1 hang: H2c before H2a (my proposal; no new file)
+
+- **H2c:** H1's files with `ssidle` running from the start, so the screen saver never starts. There are no kills.
+  - Each of the three `rfsen` hangs came with the screen saver active: from 10.7 min after six on 12-07 20:26, and from 12.6 min after six on 12-08. Under `smp6c` the saver could draw through XenonCoreGraphics' plug-in and GL bundle (`gpu`'s question 5); under XRF1 it goes through the software path and the CPU copy, with WindowServer's 8 MiB buffer about once a second.
+  - **A hang in H2c** puts the cause in the copy or the GPU keys, and H2a comes next. **A pass** means the copy needs the screen saver's drawing to hang, which is `gpu`'s path to split further.
+  - `ssidle` (`09e17605`) is shown only by A1. H2c shows it in its first 20 min (`ss=0` past minute 20 of idle, I3).
+- **H2a (composed, ready):** `XH2A.MKE` `afcb478b4f3242a0e2f33bca4a1cd9ef`, 442,720 bytes.
+  - It is `XRF1.MKE` with only XenonPlatform's plist changed: `XenonPanicScreen` and `XenonGPUHeap` set to `<false/>`. `XenonGPUInterrupt` stays on until `gpu` answers question 2.
+  - XenonPlatform's executable is unchanged (`b8b590fa…`). `repack_kext.py` showed the other 7 entries byte-identical, and `mkextread.py` read the result back (Adler-32 ok, the keys as above).
+  - Copies are on the G5 in `~/osx360-build/platform/h2a/` (the archive and the plist).
+  - Waiting for a sitting: Tiger's `mkextunpack` (the rule). A link check adds nothing for an unchanged executable.
+  - **The price:** without `XenonPanicScreen` a panic draws no text, and the RAM record at 0x08100000 is not kept.
+  - State check: `step-state.sh h2a`.
+  - Names, the lead's: entry `h2a`, firmware `H2A.ELF` (the 11-25 firmware named for `XH2A`, through Aurora).
+
+### The six questions on the hang watch (the lead's 05:52, `coordination/notes/platform.md`)
+
+1. **Shutdown and restart: not handled in d13; it needs a d14 before W.**
+   - Tiger's shutdown does not stop the other processors: `halt_all_cpus` calls `PEHaltRestart` directly. XenonPE has no `haltRestart` of its own.
+   - If processor 0 sits in the halt with interrupts off for more than 2.7 s before power-off, the other processors' hooks see it stopped and draw "Mac OS X stopped". A processor stopped with `xenon-cpu-start n stop` would look stopped as well.
+   - **d14:** a `XenonPE::haltRestart` override sets `xhw.enabled = 0` first, then calls `super`. `XenonCPU::haltCPU` and `quiesceCPU` zero that processor's ring count, so the check skips it, as it skips a processor never started.
+   - The beat path is already safe: `xhwbeat` sets 0 on SIGTERM, which is what shutdown sends.
+2. **The photo:**
+   - `drawPanicScreen` writes the text into both buffers (`de8093b`), the linear one the copy reads and the scanout. So the banded copy carries the text over rather than erasing it.
+   - Only WindowServer drawing over the linear buffer could erase it. At the three hangs the picture was frozen.
+   - **Not shown on hardware.** Question 6's test fires with WindowServer alive, the worst case for overwriting, so it answers this one.
+3. **A false alarm:** in 2,294 seconds with six processors (12-08 04:58 on `rfsen`, 1,518 lines; K1 so far, 776), **no processor went a single recorded second without a decrementer**.
+   - The threshold of 2 periods is 2.7 s.
+   - The sensor poll waits at most about 10 ms for the FIFO.
+   - In a panic the hooks do not run on the panicking processor (interrupts off), and the others are stopped, so the watch stays silent.
+4. **The sinks:** I propose W with `XenonHangWatchSinks` off. The RAM record and the screen are enough for the first run, so the network sink's behaviour at interrupt time with the system alive does not arise. If it is wanted later, the `network` thread is the one to ask.
+5. **The offsets:**
+   - The thread → `per_proc` path and the savearea's SRR0 and SRR1 words are the ones the AltiVec hook uses on this kernel, and that hook passed on the Xbox (G14).
+   - LR (savearea 0x198, low word 0x19C) comes from xnu-792.24.17's `savearea.h` only.
+   - Question 6's test record will show whether processor 0's LR samples fall in the kernel's or the user's range consistently with SRR0, a plausibility check without new reading.
+6. **The one-processor test: agreed, as you wrote.**
+   - Arm with `xhwbeat`, `kill -STOP` it, and expect, about 11 to 15 s later, `XenonHangWatchFires` going from 0 to 1 in `ioreg`, the record on the screen, and the system alive.
+   - Then `kill -CONT` and SIGTERM, which disarms it.
+   - Criteria will be written before it runs. It needs a profile with d13, d14 first (point 1).
+
 ## 2026-12-08: K1, `smp6c` with six processors for 120 minutes: criteria (written 07:06 to 07:08, before the start; the owner's "Yes, let's do the smp6c run." of 07:04, through the lead)
 
 **The go:** the owner at 07:04, on the desk: "Yes, let's do the smp6c run.", answering the lead's question "Shall we run smp6c now (menu change, shutdown when you are at the console, six processors for 120 minutes) with a clean shutdown by me after it passes?" Then "Yes, shut down" at 07:05. The lead's run sheet is `session-baseline/2026-12-08-k1-smp6c/RUN-SHEET.md`; I read it, and it matches this plan.
