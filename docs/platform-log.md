@@ -218,6 +218,35 @@ make -C XenonPlatform OSX_VERSION=tiger DARLING_SHELL= AS=/usr/bin/as \
 
 - Firmware passes no boot-args and the console has no working NVRAM. Test builds enable a feature with a personality property in the test mkext, for example `XenonPmapStats`.
 
+## 2026-12-08: the timebase check `tbcheck`: criteria (written 08:24, before any run; the lead's message after 08:22)
+
+**What it is:** `tools/host/tbcheck/tbcheck.c`, a 32-bit Tiger tool. `tbcheck [SECONDS] [64|32]`, default 300 s.
+- **Mode 64:** one `mftb` reads all 64 bits into one register. This is the read Linux guards with `CPU_FTR_CELL_TB_BUG`.
+- **Mode 32:** the `mftbu`/`mftb`/`mftbu` pair.
+- **It reports:** the reads, the carries of the low word, the reads whose low word is 0 (at a carry, same tick, or spurious, i.e. below the read before), every read below its predecessor (at most 20 listed, with both values), and the largest forward step.
+- **Exit:** 0 when no read went backward, 1 otherwise.
+
+**The G5 control, today:**
+- **G1:** built with the 10.4 SDK, 0 warnings, `cpusubtype ALL`. Mode 64, then mode 32, 300 s each, one after the other, with the load below 0.5 at the start.
+- **G2, PASS:** in both modes, 0 backward reads and 0 spurious zero low words.
+  - The G5 has two processors, and the loop may move between them. A small backward step with a low word other than 0 would be listed with its size, and counted as that, not as the bug.
+- **G3:** the carries match the high word's advance, and about 300 s × `hw.tbfrequency` / 2^32. For a G5 at 33.3 MHz that is 2.3, so 2 or 3 carries.
+- Reported, with no criterion: reads per second, and the largest forward step.
+
+**The Xbox, later (one processor, the default boot, placed by the lead):**
+- Mode 64 for 300 s, then mode 32 if there is room.
+- **X1, PASS:** as G2. At 50 MHz, 300 s holds 3 or 4 carries of the low word.
+
+**What a clean run cannot see:**
+- reads by the kernel (supervisor mode: the decrementer, the clock);
+- reads on other processors and threads (only the thread it runs on);
+- a bad read away from the moment of a carry, unless it reads 0 or goes backward. Each carry is sampled only by the reads next to it, so 3 or 4 carries are 3 or 4 chances; a longer run gives more;
+- a wrong value that is neither 0 nor backward (a forward jump shows only as the largest step);
+- a rate below about one in the number of reads;
+- anything that needs six processors, heat, or a load other than this loop's.
+
+So a clean run closes "this processor returns a bad value at a zero low word" only for user-mode reads on one thread, in that many carries.
+
 ## 2026-12-08: hw14 tonight: the hang watch, then six processors with the screen saver left alone; criteria (written by 08:22, before any run; the lead's message after 08:17)
 
 **The names:** entry `hw14`, firmware `HW14.ELF` (`RFSEN.ELF` named for the archive, from `firmware`), archive **`XH14.MKE`** = my `XHW14.MKE` `d71edc6e36d45f0d2b3e9b0b80747e68` (the lead checked it with `compare.py`). It is started by eject.
