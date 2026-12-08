@@ -4,6 +4,10 @@ Non-GPU platform work on Mac OS X 10.4.11 for the Xbox 360 Slim. GPU results sta
 
 ## Next step
 
+**17:50 (2026-12-08): `hw14` runs with six processors from 17:48:58** (entry "`hw14`: W0, the state, Part 1 and V0 PASS"). Part 1 and V0 passed, and the owner photographed W4's record. The screen saver is left alone.
+- At a hang: nothing is done to the Xbox, and the lead is told at once. The photos wait until the owner is back.
+- At 120 min (19:48:58): the reads, the health check, the verdict, then the release.
+
 **10:54 (2026-12-08): criteria for the owner's variant are written** (entry "the owner's variant"). The variant: six processors, the screen saver started by hand at the start of six, the temperatures recorded.
 - On `hw14` it replaces Part 2's "screen saver left alone". V0 is a 1-minute `TEMP` check on the run's own boot before six; V2 is the hand start, the same as the hangs when the engine's parent is loginwindow.
 - Nothing else changes below. The owner chooses the profile, and six processors need the owner's own words for it.
