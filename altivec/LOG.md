@@ -1902,8 +1902,100 @@ at all, and B stops there.
   emulation is busy.
 - A clean count would need a quiet desktop, as at 19:51.
 
+## 2026-12-08: G13 and the close of AV-5; the AV-6 hour (the lead, 05:35; host lane, no Xbox)
+
+### G13: what it should test (open since 12-07 15:17)
+
+**Proposal: G13 as written is withdrawn as a criterion. AV-5 closes on
+G00 to G12, B2B on `avcold`, and one AV-1 run on `avcold` that has not
+happened yet.**
+
+- **G13 as written cannot pass with any emulator.**
+  - It asks for 8 emulated words back to back in a kernel window with VEC
+    set once.
+  - Tiger's exception exit turns VEC off unless the context is the live
+    owner's, at the live level, on this processor (`chkfac`,
+    `hw_exception.s:1065, 1080, 1333-1381`, xnu-792.25.20). The census
+    owns no context.
+  - So only the first word of a window can be emulated: 1,382 of 10,132,
+    with `RefusedNoVec` +8,750 exactly.
+  - The fault lies in the test's premise, not in XenonPlatform.
+- **What G13 was for, and where it is now shown:**
+  - **Back-to-back words:** B2B `run` on `avcold` (12-07 19:51), 14 groups
+    of 2 and 8, 276 words.
+    - 122 of 122 lines equal to the G5.
+    - `EmulatedUser` +276 exactly, on an idle desktop.
+    - That is the burst criterion in user mode, where a thread owns its
+      context.
+  - **Words after a lost context:** `cold new` and `yield new` with build
+    `46ec0183` (20:10 to 20:11).
+    - 61 of 61 and 460 of 460 equal; 0 SIG; `EmulatedCold` +104 and +184.
+    - Every `ColdRefused*`, `Mismatch` and `RefusedNoVec` +0.
+  - **The cost of one emulation:** `platform`'s M1 (`avcost`, user mode,
+    full path). In the hook alone it is 98.5 to 110.6 timebase ticks per
+    word (`HookTicks` / `EmulatedUser`, 12-07, see the run sheet).
+- **A corrected kernel test (G13'), only if `platform` wants the
+  kernel-mode cost:**
+  - n windows of one word each, VEC set before each word, as G08 and G12
+    do.
+  - Criteria: `EmulatedKernel` +n exactly, `RefusedNoVec` +0, longest
+    window ≤ 1,000 µs; the time per word recorded.
+  - It needs a census build and a `kextload` in a sitting.
+  - I do not propose it. Whether Tiger's own kernel code ever runs one of
+    the 22 is not known to me, and M1 measures the path that real
+    programs take.
+- **The gap for AV-5's own wording.** The grand plan says "AV-1's program
+  gives the reference results on the console for every instruction".
+  - AV-1 has never run on a profile that tells Tiger about AltiVec:
+    - A0d (`avoff`) and A6 (`avemu`) end in SIGILL at the first `lvx` by
+      design;
+    - B3 (`avtold`) never ran, because B stopped at B1;
+    - the `avcold` sheet had only b2b.
+  - **To close AV-5:** AV-1 `B3` once on `avcold`, about 36 s, as the
+    normal user, judged on AB1 to AB5 with two amendments for d11:
+    - **AB2:** the self test's word 0 raises `RefusedNotMine` +
+      `RefusedNoVec` by exactly 1, and every `ColdRefused*` by 0.
+      - In `9084ffc`, `xenon_av_hook.c:327-329` emulates cold only words
+        of primary opcode 4 that are among the 22.
+      - `:511-514` counts `ColdRefused` only for those words.
+    - **AB4:** `EmulatedUser` "at least +3,586" says nothing on a desktop
+      that traps about 31,000 times a second. AB4 is judged on its 3,586
+      lines equal to the reference.
+  - AB5 is already met on `avcold`: b2b's header on 12-07 shows
+    `altivec=1` and `commpage capabilities=0x00060813`.
+  - **It needs the Xbox, so this is where I stop.** It fits into
+    `platform`'s M1 or M3 sitting on `avcold`, before the desktop is used.
+    `tools/av1-xbox.sh B3` runs as it is: `out/av1/B3/` has never been
+    used.
+
+### The AV-6 acceptance hour
+
+The draft run sheet is `runsheets/AV6-ACCEPTANCE-HOUR.md`, written before
+any run.
+
+- **P1 to P4, open before the sitting:** the applications and their
+  versions, the media files, internet access, and the counter list.
+- **Steps:** T0 b2b (and AV-1 if AV-5 is still open), the owner's hour
+  with a use plan, `platform`'s count every 5 minutes, and T61 b2b.
+- **Criteria A1 to A6**, with numbers.
+- **What depends on M1 to M3:**
+  - M1 decides whether A5's speed parts can be judged. On 12-07 the desktop
+    in use trapped about 31,400 words per second, so c µs per word costs
+    31,400 × c µs of each second.
+  - M3 decides whether A5 needs an `avoff` reference.
+  - M2 decides whether the same hour also records the hot pages for AV-7.
+
 ## Next step
 
+- **Host-lane pieces of 2026-12-08 written (section above):**
+  - G13 withdrawn as a criterion, with the reason;
+  - AV-5's close: AV-1 `B3` once on `avcold`, 36 s, AB2 and AB4 amended;
+  - the AV-6 hour's run sheet.
+  - All of it waits for the lead's word; the AV-1 run needs a sitting on
+    `avcold`.
+- **Next host-lane work, if asked:**
+  - the vector-library comparison for AV-6's third part (vDSP, vImage and
+    BLAS, fixed inputs, G5 reference).
 - **B2B on `avcold` passed (20:10 to 20:11, build `46ec0183`, section
   above).** The exact per-run `EmulatedCold` +22 is not shown, because the
   desktop was busy. If the lead wants it: `cold` once more on an idle
