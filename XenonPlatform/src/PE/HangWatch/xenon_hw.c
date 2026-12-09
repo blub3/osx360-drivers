@@ -549,7 +549,9 @@ int xenon_hw_hook(int type, void *ssp, unsigned int dsisr, unsigned long long da
         __asm__ volatile ("mftbu %0" : "=r" (tbu2));
     } while (tbu != tbu2);
     __asm__ volatile ("mfspr %0, 1023" : "=r" (pir));   /* d15: the mapping is measured, not assumed */
-    xhw.pir_of[cpu] = pir;
+    if (xhw.pir_of[cpu] != pir) {                       /* a store only once: the line stays shared */
+        xhw.pir_of[cpu] = pir;
+    }
     xhw_proc(thread, &pid, name);
     xhw_note2(&xhw_cpus[cpu], tbl, R32(ssp, XHW_SAVE_SRR0_LO), R32(ssp, XHW_SAVE_SRR1_LO),
               R32(ssp, XHW_SAVE_LR_LO), thread, pid, name);
