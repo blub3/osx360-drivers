@@ -14,6 +14,7 @@
 #   STOP_AFTER=1  at the end (time up, not at a hang) stop the processors started by this and
 #                 earlier runs, in the order given by STOP_LIST (default: CPUS reversed)
 #   S0 also saves kextstat's non-Apple lines.
+#   Every snapshot also has the hang watch's counters (ioreg -c XenonPE: ioreg -l stops at IODTNVRAM here; for R1 on hw16, P4).
 # 2026-12-09 08:3x (the lead's suggestions after 08:02; the log's addendum of 08:3x):
 #   CPUS=none     start no processor: a continuation on the same boot (an empty CPUS still means the default)
 #   KW=1          also the KW stream: kwread.pl (root, on the Xbox in the run folder) prints Tiger's
@@ -37,7 +38,8 @@ snap() {
      ls /Library/Logs/panic.log 2>&1
      echo "crash logs $(ls /Library/Logs/CrashReporter ~/Library/Logs/CrashReporter 2>/dev/null | grep -c crash.log), bytes $(cat /Library/Logs/CrashReporter/*.crash.log ~/Library/Logs/CrashReporter/*.crash.log 2>/dev/null | wc -c | tr -d " ")"
      echo "pids: $(ps -axco pid,command | egrep " (WindowServer|loginwindow|Dock|Finder|SystemUIServer|ScreenSaverEngine)$" | sed "s/^ *//" | tr " \n" "= ")"
-     echo "kexts: $(kextstat | grep -v com.apple | tail -n +2 | tr -s " " | cut -d" " -f7,8 | tr "\n" " ")"' 2>&1 \
+     echo "kexts: $(kextstat | grep -v com.apple | tail -n +2 | tr -s " " | cut -d" " -f7,8 | tr "\n" " ")"
+     echo "hangwatch: $(ioreg -c XenonPE -w0 | grep XenonHangWatch | sed "s/^[ |]*//" | tr -d "\042" | sed "s/^XenonHangWatch//; s/ = /=/" | tr "\n" " ")"' 2>&1 \
     | while IFS= read -r l; do say "[$1] $l"; done
 }
 ip=$(ssh -G -o IgnoreUnknown=UseKeychain xbox | awk '$1=="hostname"{print $2}')
