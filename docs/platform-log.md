@@ -4,6 +4,14 @@ Non-GPU platform work on Mac OS X 10.4.11 for the Xbox 360 Slim. GPU results sta
 
 ## Next step
 
+**07:40 (2026-12-09): the analysis of the `hw14` hang is written** (entry "why five processors stopped in `hw14`"). The ranking: first, a spin with no time-out in Tiger's VM code (the TLB-invalidate lock at `0x5180`); second, a panic whose signal to cpu0 failed; third, a stopped time base; fourth, an interrupt storm.
+- **Next, in this order (the lead's message after 07:11):**
+  1. the watch d15, so the next record names the kind (host lane; G5 build, composed on `XRSN.MKE`);
+  2. criteria for two, then three processors on the running default;
+  3. when `gpu` releases the desk: the read-only copy of the `hw14` records and `pmset -g`, then the 5-minute `tbcheck` on one processor.
+- **My scratchpad was emptied by the PC's restart (07:06).** Last night's copies (K1's SSD copy, `rec-live.txt`, the `hw14` archive) are gone from it. The archives are still on the G5, and the logged numbers stand.
+- No stick change, no start, and nothing with more than one processor without the owner's own words, quoted with their time.
+
 **18:03 (2026-12-08): `hw14` HUNG at about 18:01:24, 12.4 min with six and 2.3 min after the screen saver started.** Pings were still answered at the STOP (entry "`hw14` Part 2: HANG"). The lead was told at once. Nothing was done to the Xbox, and the desk is released as hung.
 - **When the owner is back:**
   - first the light, then the photos of the watch's record (the whole screen, and a close-up catching both line ends);
@@ -234,6 +242,105 @@ make -C XenonPlatform OSX_VERSION=tiger DARLING_SHELL= AS=/usr/bin/as \
 ```
 
 - Firmware passes no boot-args and the console has no working NVRAM. Test builds enable a feature with a personality property in the test mkext, for example `XenonPmapStats`.
+
+## 2026-12-09: why five processors stopped in `hw14` while cpu0 went on (analysis, host lane, 07:20 to 07:40; the lead's message after 07:11, point 2)
+
+The owner, this morning, in the lead's thread: "Please analyze the cause for the 6 processor hanging and proceed on the grand plan wherever possible." Nothing here ran on the Xbox.
+
+**How each claim is marked:**
+- **[read]** comes from our source, d14's binary (`957035880c6d`), or Tiger's `/mach_kernel` (`def99c6e…`, the G5's copy, `otool -tv`; the disassembly stays in my G5 folder and is never committed).
+- **[measured]** comes from a run's record.
+- **[guess]** is my judgment.
+
+Nothing is ruled out unless a run ruled it out.
+
+### 1. What the record fixes
+
+- **[measured]** All five took their last decrementer between checks 1031 and 1032 (one period of 1.35 s). cpu0 still ticked at check 1050, about 24 s later, idle. The pings were answered until 18:01:58.66; none from 18:04:30.
+- **[read]** A sample is where the processor was when it *took* a decrementer: the interrupted pc and lr. It shows where the processor was before it stopped, not where it stopped.
+- **cpu1 to cpu3, 8 of 8:**
+  - [read] `0x1804c288` is `XenonSMPIdle+0x58`, the instruction after the `mtmsr` at `0xf284` that turns interrupts on.
+  - [read] lr `0x340a8` is `idle_thread` right after `bl _machine_idle`.
+  - So each of their last 8 decrementers was taken at the end of an idle spin. This is the normal idle picture, and cpu0's is the same.
+- **cpu5, one thread (`012cf6c0`):** [read] every sample is an ordinary point where interrupts come back on.
+  - `hw_add_map+0x264` is the `isync` after `mtmsrd r17` at `hw_add_map`'s exit.
+  - `0x000af274` is the `isync` after `mtmsrd r10` at the exit of Tiger's physical-access helper behind `ml_phys_read`. The helper has no symbol of its own, so `nm` names it `ml_phys_write_double+0x100`. For RAM addresses it does not touch SPR 1012.
+  - `ml_set_interrupts_enabled+0x70`, `zfree+0x20` and `_disable_preemption+0x4` are the rest.
+  - d14 `0xe12c` (`wrapPmapEnter+0x344`) is the return from `bl _ml_phys_read` at `0xe128`, in the word-by-word scan loop. `0xe258` (`+0x470`) is that loop's test `i <= 1023`.
+  - `hw14` has `XenonPmapFastScan` on (its plist). So that loop runs only for an executable user page in which the fast scan found a `dcbz`.
+  - **Reading:** in its last ~40 ms, cpu5 ran one user thread through page faults, a Mach message copy-in (`copyinmsg`) and a `dcbz` patch of an executable page. It was busy, and nothing in the samples is stuck.
+- **cpu4, one thread (`012d2ac0`), 8 of 8 in user mode:** pc `0x2b9b40`–`0x2bab64` and `0x56fe30`. That is a program's own code or a bundle's, not libSystem. It cannot be named without the program.
+- **`u90002d14/90002ca8`:** user code at the bottom of the `0x90000000` region, where Tiger's shared libraries start. The function needs `nm` of the Xbox's `libSystem.B.dylib`: a look in the next console slot.
+
+### 2. Kind 1: interrupts off for good
+
+- **Tiger's simple locks cannot do it quietly** [read, `0xa3cc0`–`0xa3ddc`]:
+  - `hw_lock_lock` and `hw_lock_bit` spin with EE off for 128 time-base ticks, then put the caller's MSR back. That is an interrupt window if the caller had EE on.
+  - After `LockTimeOut` they call `panic`. `hw_lock_to` returns a failure instead.
+  - **So a stuck simple lock gives decrementers in the lock code, or a panic.**
+- **A panic draws our panic screen before Tiger stops the others** [read]. Tiger's `Debugger` calls `PESavePanicInfo` (`0x95ac4`, where XenonPE draws the screen), then `lock_debugger`, then `cpu_signal(…, 2)` to each other processor (`0x95b5c`), then `hw_cpu_sync` (`0x95b7c`), then `draw_panic_dialog` (`0x95b88`).
+  - [read] On a receiving processor, signal 2 makes `cpu_signal_handler` count at per_proc `+0x998`, add 1 to per_proc `+0x170` and to `debugger_sync`, and execute `tweq`: a trap into the debugger. I did not read where it waits after that.
+  - [read] `cpu_signal` gives up silently if the target's message word (per_proc `+0x80`) stays busy for its timeout (time-base frequency >> 11, 0.5 ms), or if the target is not marked running (per_proc `+0x16c`).
+  - **For `hw14` this fits:** four processors stop within microseconds, and cpu0 goes on if its signal failed.
+  - [measured] In `hw14` a panic screen at about 18:01:30 would have been drawn over by records 2 to 4 (checks 1034, 1042, 1050). In the four earlier hangs nothing drew over it, and no text was seen.
+  - [guess] So a panic is possible for `hw14` alone, and unlikely as the common cause.
+- **Spins with no time-out exist in Tiger's VM code** [read]:
+  - The TLB-invalidate lock is the word at low address `0x5180`. `hw_rem_map` (4 places), `handlePF` (2; the hash-table miss handler), `hw_protect_gv` (2) and `cacheInit` take it with `lwarx`/`stwcx.`.
+  - They wait for it with a plain `lwz; bne` loop and nothing else (for example `0xa0400`–`0xa0414`), with interrupts and translation off.
+  - The holder keeps it across `tlbie; eieio; tlbsync; ptesync` and then stores 0.
+  - [guess] **If one holder never gets past `tlbsync`/`ptesync`, every processor that next needs the lock stops with EE off, one after another.** An idle processor stops once it runs anything that needs the lock. cpu0 stops when it next needs it: here after about 29 s, in K1 and on 12-07 within 2 s (the pings), depending on what it runs.
+  - [guess] Why a `tlbsync` would not complete on this chip is not known. Nothing in our code issues `tlbie`; only the start path uses `tlbiel`.
+  - [not read yet] The other spins in `hw_vm.s` (the PTEG locks, the pmap search locks).
+- **Our code, nothing found** [read]:
+  - `XenonSMPIdle`'s EE-off spin ends only on the time base (500 ticks), with no lock.
+  - The hook's `lwarx` loop ends at the first reservation.
+  - `handleInterrupt` has no wait.
+  - The screen copy enables interrupts between bands (`XenonFBRefreshInterrupts` is on in `hw14`).
+  - Our `IOSimpleLock`s are Tiger's `hw_lock_lock`: a window or a panic.
+
+### 3. Kind 2: external interrupts back to back
+
+- [measured, 11-24] A storm of about 294,000 a second on a secondary starves its decrementer. The hook returns early for anything but the decrementer, so such a storm would look exactly like this record.
+- [read] A storm on five at once needs a source asserted toward all five:
+  - Secondaries admit only vector 0x78, at priority 0x74 (measured on 11-24). Device vectors are routed to thread 0 only (`enableVector`).
+  - Only our code writes a secondary's priority: `initCPUBlock` (0x74), each EOI (back to 0x74) and `parkCPUBlock` (0x7C). No path sets it to 0 after the start.
+  - Tiger signals one processor per `cpu_signal`, and our `sendIPI` writes one target bit.
+  - So five storms at once need five stuck IPIs, or a fault in the controller. The source has nothing that makes one.
+- [measured] The recorder's external counts (per_proc `+0x814`) were normal at 18:01:24, 6 s before the stop.
+- Not ruled out by any run.
+
+### 4. Kind 3: the thread not getting anywhere
+
+- [read] `XenonSMPIdle` spins on `mftb` with EE off. **If an idle thread's time base stopped, the spin would never end**, which is exactly cpu1 to cpu3's picture.
+- [read, the architecture] The decrementer counts at the time-base rate, so a busy thread with a stopped time base loses its decrementer too.
+- [measured] Only one thing is measured: the time bases were "synchronized on all six" at the start (`docs/smp-design.md`). Whether Xenon's time base is per chip, per core or per thread is not established, so cpu0 going on (it shares core 0 with cpu1) rules nothing out.
+- [measured] **The low-priority spin alone does not stop a thread.** Every one-processor `rfsen` boot runs thread 0's idle spin at low priority with EE off, beside thread 1 parked at low priority, for hours.
+- [read] Nothing of ours writes a thread's run or enable state after the start. I did not search Tiger for it.
+
+### 5. Ranking (my judgment; none shown)
+
+1. **Kind 1 through a spin with no time-out in Tiger's VM code** (the TLB-invalidate lock first).
+   - For: stops that cascade within a short time; idle processors stopping when given work; cpu0's survival varying (about 29 s here, also beyond user space at 04:58, under 2 s in K1 and on 12-07); no panic text in four hangs; the three hangs with `VM` lines all ran at the screen saver's 2,500 to 3,000 zero-fills a second, that is, constant page-table work.
+   - Against: no known reason for the holder to stick.
+2. **A panic on one of the five whose signal to cpu0 failed.** For: four stop within microseconds. Against: no text in the four hangs without the watch.
+3. **Kind 3, the time base or decrementer of the five.** For: it fits the idle three exactly. Against: nothing explains five threads at once, and it does not by itself stop user space.
+4. **Kind 2, a storm on five.** Against: the source has no shared trigger.
+
+### 6. What the next record must show (this is d15, point 3)
+
+- **The lock word at `0x5180`**, and how many checks in a row it has been held.
+- **`panicstr`, `debugger_cpu` and `debugger_sync`.**
+- **For each processor:**
+  - the external count per period (per_proc `+0x814`) and the last vector our handler took;
+  - the idle marker: inside the spin or not, the spin count, the last `mftb` read;
+  - per_proc `+0x80` and `+0x998`;
+  - the time of its last decrementer in ms.
+- **For each sample:** the process id and name (thread `+0x25c` → task `+0x194` → proc `+0x24` and `+0xc3`, offsets read from `get_threadtask`, `get_bsdtask_info`, `proc_pid` and `proc_selfname`).
+- **What each kind would show:**
+  - Kind 1 by the lock: the lock held for checks on end, every idle marker outside the spin, external counts flat.
+  - A panic: `panicstr` set.
+  - Kind 2: external counts in the hundreds of thousands per period.
+  - Kind 3: idle markers inside the spin with frozen `mftb` values.
 
 ## 2026-12-08: `hw14` Part 2: HANG at about 18:01:24, 12.4 min with six, 2.3 min after the screen saver started; pings still answered at the STOP
 
