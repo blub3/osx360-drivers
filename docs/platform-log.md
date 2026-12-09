@@ -397,6 +397,48 @@ make -C XenonPlatform OSX_VERSION=tiger DARLING_SHELL= AS=/usr/bin/as \
 - [measured, 11-25] The stop path passed three rounds. Its one known bug sets a processor's time base back only when it is started again, and this run does not start it again.
 - The base state still needs a fresh boot (the eject).
 
+**Addendum, written 07:58, before the run (the lead's messages after 07:56):**
+
+- **The owner's words:**
+  - At the desk, `coordination/xbox/log.md`: "2026-12-09 07:26 | note | owner | 07:26 in the lead's thread: "yes"".
+  - It answers the lead's question "May platform run two, then three processors on the running default today?", asked with: if it hangs, the Xbox stays hung until the owner is home; the short jobs go first.
+  - It covers two, then three, on this boot, today. It does not cover four or more, another profile, a restart, a shutdown or the stick.
+- **Order:**
+  - My short jobs are done (07:42 to 07:55).
+  - The second processor starts only when the desk log shows `network`'s release after `nw5c`'s Tiger checks, or when the lead says they are dropped.
+- **The second processor, what each choice would tell:**
+  - **PIR 1 (cpu0's sibling on core 0):** the two threads share one core's pipeline and caches.
+    - A hang would point at something inside one core.
+    - In `hw14`, PIR 1 stopped while cpu0 went on, so such a cause would have to spare thread 0.
+    - A pass would leave every path between cores untried.
+  - **PIR 2 (core 1):** two cores, no shared core.
+    - It tries what crosses cores: `tlbie` and `tlbsync` reaching the other core under the TLB-invalidate lock (kind 1), IPIs between cores, and the time base of a second core (kind 3, if it is per core).
+    - A hang would say that no sibling is needed.
+  - **I pick PIR 2 first.** The two leading kinds need a second core to show. PIR 1 then comes third, alone against the hour before, so the sibling is the only change.
+- **The recorder's lines** (`smp6r-rec.pl`, one a second, fsynced on the SSD and sent over the network):
+  - `HH:MM:SS av=N c0=E/D … c5=E/D ss=N [ssp=pid<ppid:stat]`: E is a processor's external interrupts (per_proc `+0x814`), D its decrementers (`+0x824`).
+  - Every 10 s: `VM … zerofill=… free=… wired=…` and `TEMP cpu=… gpu=… fan=…`.
+  - The load's own lines: `L<n> begin` and `L<n> one=… six=…`, a minute apart.
+- **What counts as a hang:**
+  - **STOP:** no heartbeat for 30 s. The run script exits 3, and nothing more is done to the Xbox.
+  - **A processor stop:** a started processor's D does not advance in 3 or more lines in a row while the heartbeat goes on.
+    - P2 fails, the run goes on to its end, and nothing is done.
+    - The record then shows whether cpu0 and user space survive it.
+- **What each outcome says about the three kinds** (this boot has no watch, so a full hang cannot name its kind; only the recorder's last lines speak):
+  - **A processor stop with user space alive:**
+    - Its E racing in the same lines (hundreds of thousands a second): kind 2, a storm.
+    - E flat too: interrupts off for good on that processor, from a spin with EE off (kind 1 on that processor alone) or a stopped time base (kind 3). The recorder cannot tell these two apart. d15 can.
+  - **Everything stops between two lines** (the `hw14` picture): only that two (or three) are enough, and whether the pings outlive the heartbeat (the kernel still taking interrupts on some processor, as in `hw14` and at 04:58). The kind waits for d15.
+  - **No hang:** nothing about the kinds; only that the hang is rarer with these processors (weak, see above).
+- **The state, named:**
+  - `rfsen`'s cache boot of 06:55:54 (`BootXCacheHits` `0xc2`, 64,679 free pages);
+  - XenosGPU b22 loaded by hand by `gpu`;
+  - one processor, nothing loaded by me;
+  - the screen saver left alone. It may already be running, since no one has used the Xbox since the owner left; the recorder's `ss=` shows it from the first line.
+- **At the end, if both parts pass:** the added processors are stopped, as written above.
+  - [read] `rfsen`'s XenonPlatform (`bdee019`) has the path: `XenonCPU::haltCPU` → `processor_exit`, then `quiesceCPU` parks the thread.
+  - If a stop fails (`avail` does not drop), the processor stays running, and the release says so.
+
 ## 2026-12-09: the hang watch d15 and its archive `XHW15.MKE` (host lane 07:31 to 07:54, Tiger's checks at 07:55; the lead's message after 07:11, point 3)
 
 **The code:** XenonPlatform 0.0.5d15, `7c40b98`, `2ce3cf3` and `be517c4` on `platform/hw1-hangwatch`, pushed.
