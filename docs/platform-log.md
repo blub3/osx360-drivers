@@ -311,6 +311,36 @@ make -C XenonPlatform OSX_VERSION=tiger DARLING_SHELL= AS=/usr/bin/as \
 
 **Left:** nothing loaded or changed. Files only, in `~/osx360-platform/hw15/` and `~/osx360-platform/tbcheck/`. The stick was not written. Released at 07:55.
 
+## 2026-12-09: two processors, part A2: PASS (60 more min, 09:05:11 to 10:05:14; 120 min with two in all); part B, three processors, started 10:06:33 (written 10:06)
+
+- **A2** (the same boot; no processor started; both lock-word readers on; records in `run0912/two-b/`):
+  - **P1, no hang: PASS.** 1,768 heartbeats, the longest gap 3 s; 17,371 ping replies, the longest gap 0.2 s; no MISS and no STALL.
+  - **P2, no processor stop: PASS.** No decrementer stood still in 3,601 lines.
+    - cpu0: 379 decrementers and 106 external interrupts a second.
+    - PIR 2: 278 decrementers and 12 external interrupts a second.
+  - **P3, the record complete: PASS.** 3,601 lines for 3,601 s (100.0 %), no gap over 2 s.
+  - **The load:** 60 cycles; `one=` 2.69 to 3.46 s, `six=` 10.67 to 11.74 s (L1 the slowest).
+  - **The rest:**
+    - CPU 70.59 to 72.00 °C (the highest at 09:58:10).
+    - Free pages 10,278 to 9,884; wired pages 11,412 to 11,457.
+    - S1: as at S0 (no `panic.log`, crash logs 16, the same pids). The screen saver ran all the time.
+  - **The lock word, the baseline:**
+    - `kwread.pl`: 7,185 reads, 2 not 0 (09:45:41.290 and 09:48:16.137, Xbox times), each 1 and each alone.
+    - The recorder: 3,601 reads, 1 not 0 (09:40:16, `kw=1`).
+    - So 3 of 10,786 reads, 0.03 %, and no run of two. The criterion "not 0 in two or more reads in a row" stays usable.
+- **Two processors, the total:** 120 min (A and A2), no hang, no processor stop.
+  - By the table in addendum 2, a pass this long had a chance of 45 % if the rate went with the added processors (64 % counting `smp6c`'s pass), and 77 % with the pairs.
+  - So it decides nothing alone. For comparison, each of the five runs with six since 12-07 hung within 48 min.
+- **Between A2 and B** (`between.sh partA2`, Xbox times):
+  - 10:05:02: A2's record kept as `rec-partA2.txt` and `load-partA2.txt`; its recorder and load stopped.
+  - 10:05:04 to 10:05:07: the read test, `'Hagfish '`, six reads 0.
+  - The heartbeat's gap from A2 to B was 39 s: the last at 10:05:15 PC time, the first of B at 10:05:54.
+- **B** (`START_AV=2 CPUS=1 KW=1 STOP_AFTER=1 STOP_LIST="1 2"`, base 30 s, 353 min; records in `run0912/three/`):
+  - GO at 10:05:53; the recorder's first line at 10:05:29 Xbox time, `av=2 … kw=0`; `kwread.pl`'s `'Hagfish '` at 10:05:30.992.
+  - `xenon-cpu-start 1` (PIR 1) returned `0x0` and `avail=3` at 10:06:31; "3 RUNNING" at 10:06:33.
+  - The time is up at about 15:59:33. Then logical 1 and 2 are stopped, S2 is taken, and `xbox-health.sh` runs.
+- **Next step:** watch B. At a STOP, nothing is done to the Xbox, and the lead is told at once.
+
 ## 2026-12-09: two processors (PIR 0 + PIR 2), part A: PASS, 60 min (08:04:28 to 09:04:31); A2 started 09:05:04 with the lock-word readers (written 09:05)
 
 - **The state:**
