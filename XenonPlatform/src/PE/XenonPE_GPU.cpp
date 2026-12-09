@@ -105,13 +105,25 @@ void XenonPE::handleFramebufferTimer(IOTimerEventSource *sender) {
     end = (height - first > sRefreshBandRows) ? first + sRefreshBandRows : height;
   }
 
+  // platform's hang watch (XenonHangWatch, d17): once its status row is drawn, the copy leaves the row's rows
+  // alone (XenonPE_Panic.cpp, hangWatchCopyRanges). Without the watch it answers false and the copy is as before.
+  unsigned int keep[4], keepCount = 0;
+  bool keepRow = hangWatchCopyRanges(height, first, end, keep, &keepCount);
+
   UInt32 start = refreshTimeBase();
   boolean_t ints = false;
   if (!sRefreshInterruptsOn) {
     ints = ml_set_interrupts_enabled(false);
   }
-  refreshCopyRows((volatile UInt32*)_fbMem, (volatile UInt32*)_gpuMem, videoInfo.v_width, videoInfo.v_rowBytes,
-                  first, end, sRefreshFastLoop);
+  if (!keepRow) {
+    refreshCopyRows((volatile UInt32*)_fbMem, (volatile UInt32*)_gpuMem, videoInfo.v_width, videoInfo.v_rowBytes,
+                    first, end, sRefreshFastLoop);
+  } else {
+    for (unsigned int k = 0; k < keepCount; k++) {
+      refreshCopyRows((volatile UInt32*)_fbMem, (volatile UInt32*)_gpuMem, videoInfo.v_width, videoInfo.v_rowBytes,
+                      keep[2 * k], keep[2 * k + 1], sRefreshFastLoop);
+    }
+  }
   if (!sRefreshInterruptsOn) {
     ml_set_interrupts_enabled(ints);
   }
