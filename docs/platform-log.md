@@ -340,7 +340,7 @@ make -C XenonPlatform OSX_VERSION=tiger DARLING_SHELL= AS=/usr/bin/as \
 - **Between A and A2** (`between.sh partA`, Xbox times):
   - 09:04:32: A's record kept as `rec-partA.txt` and `load-partA.txt`; A's recorder (pid 4264) and load (pid 4266) stopped.
   - 09:04:35 to 09:04:38: the read test. `SIG` read `'Hagfish '` at 0x5000, so the kernel maps low memory one to one and the word at 0x5180 is the right one. Six reads, all 0.
-  - The heartbeat's gap from A to A2 was 32 s: the last at 09:04:33 PC time, the first of A2 at 09:05:05. The ping ran on in neither part during it.
+  - The heartbeat's gap from A to A2 was 32 s: the last at 09:04:33 PC time, the first of A2 at 09:05:05. No ping ran during it either: A's stopped at 09:04:34, and A2's started at 09:05:05.
 - **A2** (`CPUS=none START_AV=2 KW=1`, 60 min):
   - GO at 09:05:04; the recorder's first line at 09:04:49 Xbox time, ending in `kw=0`.
   - `kwread.pl`'s first line 09:04:50.559, `'Hagfish '`; "2 RUNNING" at 09:05:11.
