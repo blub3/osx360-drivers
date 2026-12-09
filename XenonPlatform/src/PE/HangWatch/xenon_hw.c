@@ -442,6 +442,48 @@ unsigned int xhw_format_alive(char *b, unsigned int max, const struct xhw_state 
     return n;
 }
 
+/* d17: the screen's last text row as drawPanicLastRowCells lays it out (16 rows of margin, font_h rows a
+ * text row): rows [*lo, *hi). 0 for a screen too small. One 32-bit division by the font height. */
+int xhw_row_span(unsigned int height, unsigned int font_h, unsigned int *lo, unsigned int *hi)
+{
+    unsigned int rows;
+
+    if (font_h == 0 || height < 64 || height > 4096) {
+        return 0;
+    }
+    rows = (height - 32) / font_h;
+    if (rows == 0) {
+        return 0;
+    }
+    *lo = 16 + (rows - 1) * font_h;
+    *hi = *lo + font_h;
+    return 1;
+}
+
+/* d17: the screen copy's rows [first, end) without the status row's [lo, hi): up to two ranges,
+ * r[0..1] and r[2..3], in order; returns how many (0 when the band is the row). */
+unsigned int xhw_copy_ranges(unsigned int first, unsigned int end, unsigned int lo, unsigned int hi,
+                             unsigned int *r)
+{
+    unsigned int n = 0, a, b;
+
+    a = first;
+    b = (end < lo) ? end : lo;
+    if (a < b) {
+        r[2 * n] = a;
+        r[2 * n + 1] = b;
+        n++;
+    }
+    a = (first > hi) ? first : hi;
+    b = end;
+    if (a < b) {
+        r[2 * n] = a;
+        r[2 * n + 1] = b;
+        n++;
+    }
+    return n;
+}
+
 #ifndef XHW_HOST_TEST
 
 static char xhw_text[4096];

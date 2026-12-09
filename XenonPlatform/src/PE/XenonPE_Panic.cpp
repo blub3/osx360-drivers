@@ -23,6 +23,10 @@
 #include "XenosRegs.hpp"
 #include <pexpert/ppc/boot.h>
 
+extern "C" {
+#include "xenon_hw.h"   // d17: the status row's rows, the copy's ranges, xhw.enabled
+}
+
 // Unused RAM between OpenBIOS's hash table and Tiger's second DRAM bank (docs/gpu-memory-map.md).
 // The first MiB holds the panic record; the GPU heap is the rest.
 static const UInt32 kXenonUnusedRAMBase   = 0x08100000;
@@ -282,22 +286,33 @@ void XenonPE::drawPanicScreen(const char *title, const char *text) {
 //
 // d16: the status row at every check. Every character cell of the text is drawn, each in one pass
 // (background and glyph together), and the cells a longer earlier text used are blanked; the rest of
-// the row is left as it is. WindowServer or the screen saver may paint over the row between checks,
-// so no cell is skipped as unchanged: the row stands as of the last check. *drawn keeps how many cells
-// the last call drew. Interrupt time: no lock, no allocation, no log.
+// the row is left as it is. *drawn keeps how many cells the last call drew. d17: the first draw blanks
+// the row's whole width, and from then on the screen copy leaves the row's rows alone
+// (hangWatchCopyRanges), so what is drawn into GPU memory stays until the next check, whatever
+// WindowServer or the screen saver paint into the frame buffer. Interrupt time: no lock, no allocation,
+// no log. Returns whether it drew.
 //
-void XenonPE::drawPanicLastRowCells(const char *text, UInt32 *drawn) {
+static volatile bool sStatusRowShown = false;   // d17: the row was drawn; the screen copy skips it
+
+bool XenonPE::drawPanicLastRowCells(const char *text, UInt32 *drawn) {
   PE_Video video;
   getConsoleInfo(&video);
   UInt32 width = video.v_width, height = video.v_height;
   UInt32 rowWords = video.v_rowBytes / sizeof(UInt32);
+  unsigned int y0, y1;
   if (width < 64 || height < 64 || width > 4096 || height > 4096 || _fbMem == NULL || _gpuMem == NULL ||
-      _isoFont == NULL || drawn == NULL) {
-    return;
+      _isoFont == NULL || drawn == NULL || !xhw_row_span(height, kIsoFontHeight, &y0, &y1)) {
+    return false;
   }
   UInt32 columns = (width - 32) / kIsoFontWidth;
-  UInt32 rows = (height - 32) / kIsoFontHeight;
-  UInt32 y0 = 16 + (rows - 1) * kIsoFontHeight;
+  if (!sStatusRowShown) {
+    for (UInt32 y = y0; y < y1; y++) {
+      for (UInt32 x = 0; x < width; x++) {
+        panicPixel(x, y, width, rowWords, kPanicBackground);
+      }
+    }
+    *drawn = 0;
+  }
   UInt32 length = 0;
   while (text != NULL && length < columns && text[length] != 0 && text[length] != '\n') {
     length++;
@@ -317,6 +332,24 @@ void XenonPE::drawPanicLastRowCells(const char *text, UInt32 *drawn) {
     }
   }
   *drawn = length;
+  __asm__ volatile ("sync" ::: "memory");
+  sStatusRowShown = true;
+  return true;
+}
+
+//
+// d17: for the screen copy's band copy (XenonPE_GPU.cpp): false while the status row was never drawn or
+// the watch is off (the copy then copies [first, end) as before); else true, with the copy's rows
+// without the row's in ranges[0..2 * count).
+//
+bool XenonPE::hangWatchCopyRanges(UInt32 height, UInt32 first, UInt32 end, unsigned int *ranges, unsigned int *count) {
+  unsigned int lo, hi;
+  if (!sStatusRowShown || !xhw.enabled || ranges == NULL || count == NULL ||
+      !xhw_row_span(height, kIsoFontHeight, &lo, &hi)) {
+    return false;
+  }
+  *count = xhw_copy_ranges(first, end, lo, hi, ranges);
+  return true;
 }
 
 //

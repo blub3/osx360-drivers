@@ -189,7 +189,7 @@ void XenonPE::setupHangWatch(void) {
   XESYSLOG("Hang watch installed on perfIntHook at 0x%08lx: record %s at 0x%X, font %p, sinks %s",
            (unsigned long) sHangHookAddr, _hangRecordMap != NULL ? "mapped" : "not mapped",
            kXenonHangRecordBase, _isoFont, _hangWatchSinks ? "on" : "off");
-  XESYSLOG("Hang watch d16 (status row at every check): hook 0x%08lx, PerProcTable 0x%08lx, panicstr %p, debugger_cpu %p, "
+  XESYSLOG("Hang watch d17 (status row at every check, kept from the screen copy): hook 0x%08lx, PerProcTable 0x%08lx, panicstr %p, debugger_cpu %p, "
            "debugger_sync %p, probe %s (cpu_signal %p)",
            (unsigned long) xhw.self_addr, (unsigned long) xhw.perproc_table, xhw.panicstr_p,
            xhw.debugger_cpu_p, xhw.debugger_sync_p, xhw.probe_on ? "on" : "off", sHangCpuSignal);
@@ -246,11 +246,11 @@ void XenonPE::hangWatchEmit(const char *text, UInt32 length, bool test) {
 
 //
 // d16: from the first check on, each check's status on the screen's last row, the text's cells only
-// (drawPanicLastRowCells). Interrupt time.
+// (drawPanicLastRowCells; d17: the screen copy then leaves the row alone). Interrupt time.
 //
 void XenonPE::hangWatchAlive(const char *text, UInt32 length) {
   (void) length;
-  drawPanicLastRowCells(text, &sHangAliveDrawn);
+  (void) drawPanicLastRowCells(text, &sHangAliveDrawn);
 }
 
 //

@@ -140,7 +140,9 @@ private:
   void panicPixel(UInt32 x, UInt32 y, UInt32 width, UInt32 rowWords, UInt32 argb);
   void drawPanicScreen(const char *title, const char *text);
   void drawPanicLastRow(const char *text);
-  void drawPanicLastRowCells(const char *text, UInt32 *drawn);   // d16: the status row at every check
+  bool drawPanicLastRowCells(const char *text, UInt32 *drawn);   // d16: the status row at every check
+  bool hangWatchCopyRanges(UInt32 height, UInt32 first, UInt32 end, unsigned int *ranges,
+                           unsigned int *count);                 // d17: the screen copy without the row
   void setupHangWatch(void);
   void publishHangWatch(void);
 

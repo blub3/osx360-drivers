@@ -27,6 +27,9 @@
  *     its decrementers in the last period; the lock word and the checks it was held; panicstr set
  *     and debugger_cpu; per processor its external interrupts in the last period and the last
  *     vector; the idle marks. The time each alive() call took is kept (alive_ticks, alive_max);
+ *   - d17: once the row was drawn, the screen copy (XenonPE_GPU.cpp's band copy) leaves its rows
+ *     alone (xhw_row_span, xhw_copy_ranges), so the screen saver's frames no longer reach it: the
+ *     row drawn into GPU memory stays until the next check draws it again;
  *   - with probe on, after the first record with stopped processors, Tiger's cpu_signal sends each
  *     of them one AST message (SIGPast, what Tiger itself sends): its return value, the message word
  *     before it, and the target's IPI count then are kept; the record shows them beside the counts now.
@@ -144,6 +147,9 @@ void         xhw_note(struct xhw_cpu *c, unsigned int tb, unsigned int srr0, uns
 void         xhw_note2(struct xhw_cpu *c, unsigned int tb, unsigned int srr0, unsigned int srr1,
                        unsigned int lr, unsigned int thread, unsigned int pid, const char *name);
 void         xhw_tick_deltas(struct xhw_state *st, const struct xhw_cpu *cpus, unsigned int ncpu);   /* d16 */
+int          xhw_row_span(unsigned int height, unsigned int font_h, unsigned int *lo, unsigned int *hi);   /* d17 */
+unsigned int xhw_copy_ranges(unsigned int first, unsigned int end, unsigned int lo, unsigned int hi,
+                             unsigned int *r);                                                          /* d17 */
 unsigned int xhw_format_alive(char *buf, unsigned int max, const struct xhw_state *st,
                               const struct xhw_cpu *cpus, unsigned int ncpu);
 int          xhw_check(struct xhw_state *st, const struct xhw_cpu *cpus, unsigned int ncpu,

@@ -19,6 +19,9 @@
  *      line before any record, in the lead's order (check, decrementers, lock word, panicstr and
  *      debugger_cpu, externals and last vector, idle marks); six processors fit the 156-column row,
  *      and in an interrupt storm only the idle marks pass column 156.
+ *   9. d17: the status row's rows for a screen height (720: 688 to 704, the band of 16 rows that starts
+ *      at 688); the screen copy's ranges without them for every band size (32, 16, 8 rows, the whole
+ *      screen): the row never copied, every other row copied exactly once.
  * Exit 0 when all pass.
  */
 #include <stdio.h>
@@ -256,6 +259,41 @@ int main(void)
     CHECK(strstr(text, " | i") != NULL && (unsigned) (strstr(text, " | i") - text) <= 156 &&
           strstr(text, " | e 294000/7c 294000/7c 294000/7c 294000/7c 294000/7c 294000/7c | i") != NULL,
           "a storm: all but the idle marks within 156 columns (%u): %s", n, text);
+
+    /* 9. d17 */
+    {
+        unsigned int lo = 0, hi = 0, r[4], k, sizes[4] = { 32, 16, 8, 720 }, s, first, end, y, cnt, bad;
+        static unsigned int seen[1080];
+        CHECK(xhw_row_span(720, 16, &lo, &hi) && lo == 688 && hi == 704, "row at 720p: %u..%u", lo, hi);
+        CHECK(xhw_row_span(1080, 16, &lo, &hi) && lo == 1040 && hi == 1056, "row at 1080p: %u..%u", lo, hi);
+        CHECK(!xhw_row_span(63, 16, &lo, &hi) && !xhw_row_span(720, 0, &lo, &hi), "no row on a tiny screen or font 0");
+        CHECK(xhw_copy_ranges(688, 704, 688, 704, r) == 0, "the row's own band: nothing copied");
+        k = xhw_copy_ranges(0, 720, 688, 704, r);
+        CHECK(k == 2 && r[0] == 0 && r[1] == 688 && r[2] == 704 && r[3] == 720, "the whole screen: 0..688 and 704..720 (%u)", k);
+        k = xhw_copy_ranges(672, 704, 688, 704, r);
+        CHECK(k == 1 && r[0] == 672 && r[1] == 688, "a 32-row band ending with the row: 672..688 (%u)", k);
+        k = xhw_copy_ranges(704, 720, 688, 704, r);
+        CHECK(k == 1 && r[0] == 704 && r[1] == 720, "the band after the row: 704..720 (%u)", k);
+        for (s = 0, bad = 0; s < 4; s++) {                 /* each band size, the copy's own band loop */
+            for (y = 0; y < 720; y++) {
+                seen[y] = 0;
+            }
+            (void) xhw_row_span(720, 16, &lo, &hi);
+            for (first = 0; first < 720; first = end) {
+                end = (720 - first > sizes[s]) ? first + sizes[s] : 720;
+                cnt = xhw_copy_ranges(first, end, lo, hi, r);
+                for (k = 0; k < cnt; k++) {
+                    for (y = r[2 * k]; y < r[2 * k + 1]; y++) {
+                        seen[y]++;
+                    }
+                }
+            }
+            for (y = 0; y < 720; y++) {
+                bad += (y >= lo && y < hi) ? (seen[y] != 0) : (seen[y] != 1);
+            }
+        }
+        CHECK(bad == 0, "bands of 32, 16, 8 and 720 rows: the row never copied, every other row once (%u wrong)", bad);
+    }
 
     printf(fails ? "XHW TEST FAIL, %d failures\n" : "XHW TEST PASS, 0 failures\n", fails);
     return fails ? 1 : 0;
