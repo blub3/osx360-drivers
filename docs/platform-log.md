@@ -563,6 +563,36 @@ Nothing is ruled out unless a run ruled it out.
   - The screen copy enables interrupts between bands (`XenonFBRefreshInterrupts` is on in `hw14`).
   - Our `IOSimpleLock`s are Tiger's `hw_lock_lock`: a window or a panic.
 
+### 2b. Added 08:05: the other waits in Tiger's VM code (read during the two-processor run)
+
+How they were found: a scan of `hw_add_map` to `hw_lock_init` (`0x9cf80`–`0xa3c80`) for short backward loops with no `stwcx.`, no time-base read and no call. Each lock below was then read by hand.
+
+- **The physent lock** [read]:
+  - It is the top bit of the first word of a physical page's entry. The entry is found through `pmap_mem_regions` (`0x3de300`): each region gives its table's base and first page, and each page has 8 bytes.
+  - It is taken by two routines with no symbol of their own:
+    - one at `0x9f9e0` (from a page number; 6 callers);
+    - one at `0x9fa40` (from a mapping; called by `hw_add_map+0x1b4` and `hw_rem_map+0x238` and `+0x6ec`).
+  - Both wait at `0x9fa88` with `lwz; rlwinm.; bne` and no timeout. `hw_protect_gv` has its own such wait at `0xa2fc8`.
+  - `hw_rem_map` takes the TLB-invalidate lock while it holds a physent lock. [guess] So a holder stuck at `tlbsync` would also leave that page's physent locked, and everyone next touching that page would wait, interrupts off.
+- **The pmap's segment-cache lock**, bit `0x8000` of pmap `+0x24` [read]:
+  - `switchSegs` waits for it at every switch into that pmap (`0xa0d68`, `beq++` back to `lwarx` when the bit is clear, else `b` to wait).
+  - So do `hw_protect_gv` (`0xa2b08`) and `invalidateSegs` (`0xa0cac`). None of them has a timeout.
+- **`invalidateSegs`' wait has the opposite sense** [read]:
+  - The word at `0xa0cb4` is `0x40c2ffd4`: `bne` (BO 6, BI 2) back to its `lwarx` at `0xa0c88`, then `b 0xa0cac` to wait again.
+  - Apple's public source has the same two lines (xnu-792.24.17, `osfmk/ppc/hw_vm.s`, label `isInv1`: `bne--` to `isInv`, then `b` to `isInv1`), while `switchSegs` uses `beq++`.
+  - So a thread that once finds this lock held keeps waiting while the bit is clear. It goes back to `lwarx` only when it reads the bit set, and gets through only if the bit is clear again by the `lwarx`.
+  - **Its only caller is `pmap_unnest`** (`0x99828`), which has turned interrupts back on before it (`0x9980c`). [read] So such a thread keeps taking decrementers. It cannot by itself make a processor stop as in `hw14`.
+  - [guess] It can hold one thread in `pmap_unnest`, with whatever its callers hold, until another processor takes that pmap's lock again. On a two-processor Mac that needs a narrow race; with six threads there are more chances.
+  - d15 would show it as a processor that still ticks, with kernel samples at `0xa0cac`/`0xa0cb0` and the thread's pid and name.
+- **`pmap_unnest`'s own wait ends in a panic, not quietly** [read]:
+  - For each other processor using the pmap (per_proc `+0x198`), it sets per_proc `+0x1a0` to 1.
+  - It sends `cpu_signal(i, 1, 2, 0)`, then waits on per_proc `+0x9c` with `hw_cpu_wcng` and `LockTimeOut`.
+  - If the wait fails, it calls `panic` with the string at `0x31080c`.
+- **Not identified:** a wait on the low bit of a word at `0xa2e28` (`hw_protect_gv`), and `mapping_drop_busy`'s wait for a busy count of 1 (`0x9fb80`).
+- **For d16, if the lead wants it** (cheap reads):
+  - each processor's user pmap (per_proc `+0x198`) and its segment-cache word (`+0x24`), at each check;
+  - at a record only, a count of locked physents (one pass over the page table entries, about 1 MB of reads).
+
 ### 3. Kind 2: external interrupts back to back
 
 - [measured, 11-24] A storm of about 294,000 a second on a secondary starves its decrementer. The hook returns early for anything but the decrementer, so such a storm would look exactly like this record.
