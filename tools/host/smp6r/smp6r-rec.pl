@@ -34,9 +34,11 @@ while (time < $end) {
     }
     if ($t[0] % 10 == 0) {   # every 10 s: the fault and page-in counts (the dcbz patcher works on faults)
         my %v = map { /^"?([^":]+)"?:\s+(\d+)/ ? ($1 => $2) : () } `/usr/bin/vm_stat`;
-        put(sprintf("VM %02d:%02d:%02d faults=%s cow=%s zerofill=%s pageins=%s pageouts=%s\n", $t[2], $t[1], $t[0],
+        # free= and wired= added 2026-12-09 (the lead's point 4): the pages free and wired down, at the end
+        put(sprintf("VM %02d:%02d:%02d faults=%s cow=%s zerofill=%s pageins=%s pageouts=%s free=%s wired=%s\n",
+            $t[2], $t[1], $t[0],
             map { defined $v{$_} ? $v{$_} : '-' } ('Translation faults', 'Pages copy-on-write',
-                'Pages zero filled', 'Pageins', 'Pageouts')));
+                'Pages zero filled', 'Pageins', 'Pageouts', 'Pages free', 'Pages wired down')));
         # every 10 s: the SMC's temperatures (hundredths of a degree C) as XenonSMC's sensor poll left them
         # (XenonSMCSensorPoll, rfsen); '-' when there is no poll (smp6c). Added 2026-12-08 after K1: the
         # three rfsen hangs left no temperatures. ioreg only reads properties.

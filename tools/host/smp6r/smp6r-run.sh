@@ -6,10 +6,21 @@
 #   2. starts smp6r-rec.pl (root, 1 s record, fsynced) and smp6r-load.sh (loops every minute)
 #   3. BASE_S seconds (default 120) on one processor, then processors 1 to 5, 2 s apart
 #   4. MINUTES (default 60) with six; then snapshot S1, fetches the records, runs smp6r-check.py
+# 2026-12-09 (two, then three processors; docs/platform-log.md "two, then three processors"):
+#   CPUS="2"      the logical processors to start, in order (default "1 2 3 4 5"; under rfsen's
+#                 thread mask 0x3F logical n is PIR n)
+#   START_AV=2    hw.availcpu expected when the recorder starts (default 1): a second run on the
+#                 same boot, with processors already up
+#   STOP_AFTER=1  at the end (time up, not at a hang) stop the processors started by this and
+#                 earlier runs, in the order given by STOP_LIST (default: CPUS reversed)
+#   S0 also saves kextstat's non-Apple lines.
 # Exit 0: the time ran out (read the check). 3: no heartbeat for 30 s (a hang: ask the owner for a
 # photo, whether the pointer moves, then power off). 2: a start step failed (nothing more started).
 export LC_ALL=C; set -u
 out=${1:?usage: smp6r-run.sh OUTDIR [BASE_S] [MINUTES] [ssoff]}; base=${2:-120}; min=${3:-60}; ssmode=${4:-}
+cpus=${CPUS:-1 2 3 4 5}; av0=${START_AV:-1}; stopafter=${STOP_AFTER:-0}
+stoplist=${STOP_LIST:-$(echo $cpus | tr ' ' '\n' | sort -rn | tr '\n' ' ')}
+nwant=$(( av0 + $(echo $cpus | wc -w) ))
 here=$(cd "$(dirname "$0")" && pwd); mkdir -p "$out"; L=$out/run.log
 S="-o IgnoreUnknown=UseKeychain -o BatchMode=yes -o ConnectTimeout=5 -o ServerAliveInterval=2 -o ServerAliveCountMax=3"
 R='~/osx360-platform/smp6r'
@@ -19,7 +30,8 @@ snap() {
   T=40 x 'echo "boot $(sysctl -n kern.boottime | sed "s/.*} //") cpus $(sysctl -n hw.ncpu)/$(sysctl -n hw.availcpu) $(uptime | sed "s/.*load/load/")"
      ls /Library/Logs/panic.log 2>&1
      echo "crash logs $(ls /Library/Logs/CrashReporter ~/Library/Logs/CrashReporter 2>/dev/null | grep -c crash.log), bytes $(cat /Library/Logs/CrashReporter/*.crash.log ~/Library/Logs/CrashReporter/*.crash.log 2>/dev/null | wc -c | tr -d " ")"
-     echo "pids: $(ps -axco pid,command | egrep " (WindowServer|loginwindow|Dock|Finder|SystemUIServer|ScreenSaverEngine)$" | sed "s/^ *//" | tr " \n" "= ")"' 2>&1 \
+     echo "pids: $(ps -axco pid,command | egrep " (WindowServer|loginwindow|Dock|Finder|SystemUIServer|ScreenSaverEngine)$" | sed "s/^ *//" | tr " \n" "= ")"
+     echo "kexts: $(kextstat | grep -v com.apple | awk "NR>1{print \$6, \$7}" | tr "\n" " ")"' 2>&1 \
     | while IFS= read -r l; do say "[$1] $l"; done
 }
 ip=$(ssh -G -o IgnoreUnknown=UseKeychain xbox | awk '$1=="hostname"{print $2}')
@@ -59,31 +71,40 @@ watch() {
   return 0
 }
 t0=$(date +%s)
-say "GO: base ${base} s on one processor, then ${min} min with six; ${ssmode:-screen saver as set}; xbox at $ip"
+say "GO: base ${base} s with $av0 processor(s), then start logical ${cpus} (to $nwant), then ${min} min; ${ssmode:-screen saver as set}; stop after: $stopafter (${stoplist}); xbox at $ip"
 snap S0
 ping -D -O -i 0.2 "$ip" > "$PG" 2>&1 & pp=$!
 hb & hp=$!
 T=30 x "mkdir -p $R && cd $R && rm -f rec.txt load.txt && logger -t platform-smp6r 'recorder and loops start' && (sudo nohup perl smp6r-rec.pl rec.txt $(( (base + min * 60) / 60 + 8 )) $ssmode > rec.err 2>&1 &) && (nohup sh smp6r-load.sh load.txt $(( (base + min * 60) / 60 + 5 )) > load.err 2>&1 &) && sleep 3 && grep -v -e '^VM' -e '^TEMP' rec.txt | tail -1 && tail -1 load.txt" 2>&1 \
   | while IFS= read -r l; do say "[start] $l"; done
-grep -q '\[start\] [0-9][0-9]:.* av=1 ' "$L" || { say "FAIL: the recorder wrote no line; nothing more started"; summary; stopall; exit 2; }
+grep -q "\[start\] [0-9][0-9]:.* av=$av0 " "$L" || { say "FAIL: the recorder wrote no line with av=$av0; nothing more started"; summary; stopall; exit 2; }
 live & lp=$!
 watch "$base" || { summary; stopall; exit 3; }
-for n in 1 2 3 4 5; do
+k=$av0
+for n in $cpus; do
+  k=$((k + 1))
   say "BEFORE start $n"
   T=90 x "logger -t platform-smp6r 'before start of processor $n'; sync; sudo ./xenon-cpu-start $n 2>&1 | grep -i IOCPUState; echo avail=\$(sysctl -n hw.availcpu)" 2>&1 \
     | while IFS= read -r l; do say "[start $n] $l"; done
-  grep -q "\[start $n\] avail=$((n + 1))\$" "$L" || { say "FAIL: processor $n did not come up; no further processor started"; summary; stopall; exit 2; }
+  grep -q "\[start $n\] avail=$k\$" "$L" || { say "FAIL: processor $n did not come up; no further processor started"; summary; stopall; exit 2; }
   sleep 2
 done
-say "SIX running at $(date +%T)"
+say "$nwant RUNNING at $(date +%T) (SIX running when 6)"
 snap S6
 watch $(( min * 60 )) || { summary; stopall; exit 3; }
-say "TIME UP: ${min} min with six"
+say "TIME UP: ${min} min with $nwant"
 snap S1
 T=60 x "cd $R && cat rec.txt" > "$out/rec.txt" 2>/dev/null
 T=60 x "cd $R && cat load.txt" > "$out/load.txt" 2>/dev/null
 T=60 x "grep 'handleFramebufferTimer' /var/log/system.log | tail -400 | cut -c1-15" > "$out/copy-lines.txt" 2>/dev/null
 summary; stopall
-python3 -I "$here/smp6r-check.py" "$out" >> "$L" 2>&1
-say "END (the recorder and the loops end by themselves; the six processors stay up: base state needs a shutdown and an eject start)"
+python3 -I "$here/smp6r-check.py" "$out" "$nwant" >> "$L" 2>&1
+if [ "$stopafter" = 1 ]; then
+  for n in $stoplist; do
+    T=60 x "logger -t platform-smp6r 'before stop of processor $n'; sync; sudo ./xenon-cpu-start $n stop 2>&1 | grep -i IOCPUState; sleep 2; echo avail=\$(sysctl -n hw.availcpu)" 2>&1 \
+      | while IFS= read -r l; do say "[stop $n] $l"; done
+  done
+  snap S2
+fi
+say "END (the recorder and the loops end by themselves; base state needs a shutdown and an eject start)"
 exit 0

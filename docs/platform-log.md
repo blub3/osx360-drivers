@@ -243,6 +243,156 @@ make -C XenonPlatform OSX_VERSION=tiger DARLING_SHELL= AS=/usr/bin/as \
 
 - Firmware passes no boot-args and the console has no working NVRAM. Test builds enable a feature with a personality property in the test mkext, for example `XenonPmapStats`.
 
+## 2026-12-09: two, then three processors on the running default: criteria (written 07:46 to 07:52, before any run; the lead's message after 07:11, point 4)
+
+**Not without the owner's own words** for this run (more than one processor), quoted with their time by the lead.
+
+**A hang today cannot be undone until the owner is back.** Nobody is at the console, so the Xbox would stay hung, and console work ends for every thread for the rest of the day. I propose it as the day's last console work, after `network`'s `nw5c` steps and anything `gpu` still needs there. The order is the lead's to set.
+
+**The state:**
+- The running default `rfsen`: the cache boot of 06:55:54 (64,679 free pages).
+- XenosGPU loaded by hand: b22, by the lead's release at 07:33.
+- One processor; nothing loaded by me.
+- A test for the record names this state.
+- d15 is not on it (no stick change and no start today). So a hang leaves no record on the screen. What is left is the recorder's file on the SSD, its lines over the network, the pings and the heartbeat.
+
+**The processors:**
+- How they are numbered:
+  - [read] Under `rfsen`'s thread mask (all six), a processor's logical number is its PIR's rank in the mask (`XenonSMPLogicalForPIR`), so logical n is PIR n.
+  - `~/xenon-cpu-start n` (MD5 `d085ca0b…`) sets `IOCPUState` on the processor with IOCPUNumber n.
+- **Two:** PIR 0 (cpu0, core 0) and **PIR 2** (core 1, thread 0): another core, and no thread sharing a core.
+- **Three:** on the same boot, after two pass. Add **PIR 1**: core 0's second thread, cpu0's sibling.
+- [guess] Why this order:
+  - The leading kinds have a form across cores. Every core takes part in `tlbie` and `tlbsync` under the TLB-invalidate lock. The time base and the IPIs also cross cores.
+  - In `hw14` cpu0's own sibling stopped too, so the pattern is not "everything outside core 0".
+  - Two cores with one thread each test the cross-core paths alone. The third adds the sibling on cpu0's core.
+
+**How long:** 60 min with two, then 60 min with three; about 2 h 10 min in all, with the 2 min base and the checks.
+- [measured] Six processors hung after 28.5, 35.3, 25.3, 47.9 and 12.4 min (12-07 to 12-08).
+- [measured] `smp6c` once passed 121 min with six (11-25).
+- 60 min is longer than every one of those hangs. With fewer processors the rate is not known.
+
+**The recorder** (`tools/host/smp6r/`, as in `hw14`'s Part 2; today's changes are in the commit of this entry):
+- On the PC, for two: `CPUS=2 smp6r-run.sh OUT2 120 60`.
+- On the PC, for three: `START_AV=2 CPUS=1 STOP_AFTER=1 STOP_LIST="1 2" smp6r-run.sh OUT3 0 60`.
+- The PC side: a heartbeat every 2 s over SSH, a ping every 0.2 s, and the recorder's lines over the network.
+- On the Xbox, `smp6r-rec.pl` runs as root and writes one line a second, fsynced. Each line has the time, `hw.availcpu`, each processor's external and decrementer counts, and the screen saver's pids.
+- Every 10 s it adds the `VM` line (new: `free=` and `wired=`, the pages free and wired down) and the `TEMP` line.
+- `smp6r-load.sh`: every 60 s one perl loop alone, then six at once.
+- New: snapshot S0 also keeps `kextstat`'s lines that are not Apple's.
+- **The screen saver is left alone.** It starts about 20 min into each run whatever its setting, and every hang came with it running.
+- Each OUT folder goes to the G5 (`~/osx360-build/platform/records/2026-12-09/`): at the end, or at once at a STOP.
+
+**Pass, for each part:**
+- **P1:** no STOP. The heartbeat never misses 30 s, over the full 60 min.
+- **P2:** every recorder line after the start has `av` 2 (then 3).
+- **P2:** each started processor's decrementer count advances in every line (`smp6r-check.py OUT N`, T3: 0 lines without an advance).
+- **P2:** the line rate stays at 99 % or more (T2).
+- **P3:** no `panic.log`.
+- **P3:** WindowServer, loginwindow, Finder and Dock keep their pids from S0 to S1.
+- **P4, after three:**
+  - the two extra processors stop: `avail=2`, then `avail=1`;
+  - `xbox-health.sh --no-gpu-suite` passes: SSH, WindowServer, Finder, Dock, loginwindow, crash and panic logs, the Ethernet round trip and audio (`say`).
+- **Reported, with no criterion:**
+  - the ping gaps;
+  - the loops' times;
+  - the temperatures;
+  - the screen saver's start and relaunches;
+  - the `VM` numbers, with free and wired pages.
+
+**A hang (STOP):**
+- Nothing is done to the Xbox.
+- The lead is told at once, by a message and a note.
+- The run's files go to the G5, and the desk is released as hung.
+- The entry then names:
+  - the second of the last recorder line;
+  - whether the pings outlived the heartbeat;
+  - the last `VM` and `TEMP` lines;
+  - whether one processor's decrementer count stopped before the recorder did.
+
+**What each outcome says:**
+1. **Two hang:**
+   - The stop needs neither six processors nor a sibling thread: two threads on two cores are enough.
+   - The next record (d15, with the owner) can then be taken with two, cooler and simpler.
+   - No third processor is started.
+2. **Two pass, three hang:**
+   - The third thread, or the sibling on cpu0's core, is needed.
+   - This run cannot tell the count from the sibling. A later run on PIR 0, 2 and 4 (three cores, no siblings) would.
+3. **Both pass:** no hang with up to three processors in 2 × 60 min.
+   - [guess] This is weak evidence. If the rate falls with the number of processors, a hang may need far longer than 60 min.
+   - It says the hang is rarer with fewer processors, not that it is gone.
+   - Next: d15 with six (or four), with the owner present.
+4. **A panic screen instead:** it waits for the owner's photo, and the entry says when it came.
+
+**At the end, if both pass:**
+- The two extra processors are stopped (`xenon-cpu-start 1 stop`, then `2 stop`), so the other threads find one processor.
+- [measured, 11-25] The stop path passed three rounds. Its one known bug sets a processor's time base back only when it is started again, and this run does not start it again.
+- The base state still needs a fresh boot (the eject).
+
+## 2026-12-09: the hang watch d15 and its archive `XHW15.MKE` (host lane 07:31 to 07:51, Tiger's checks at 07:43; the lead's message after 07:11, point 3)
+
+**The code:** XenonPlatform 0.0.5d15, `7c40b98` and `2ce3cf3` on `platform/hw1-hangwatch`, pushed.
+- It is still behind `XenonHangWatch`, off by default.
+- With the key off, the setup returns before any of it. The default only gains one load and one branch in `XenonSMPIdle` and in `handleInterrupt`.
+
+**What a d15 record holds:**
+- **Each sample:**
+  - the process id and the first 8 characters of its name (thread `+0x25c` → task `+0x194` → proc: pid at `+0x24`, `p_comm` at `+0xc3`; read in Tiger);
+  - a repeated pc/lr or thread is printed once, with `xN`.
+- **Per hardware thread** (the PIR is measured in the hook with SPR 1023, not assumed):
+  - `XenonSMPIdle` marks whether the thread is inside its interrupts-off spin, the spins begun and the last time base read;
+  - `handleInterrupt` counts external interrupts and IPIs and keeps the last vector.
+- **Each check reads:**
+  - per processor: per_proc `+0x814` (external interrupts, shown per period), `+0x80` (the message word), `+0x990` and `+0x998` (signals 0 and 2 handled);
+  - the TLB-invalidate lock word at physical `0x5180`, and for how many checks in a row it stayed held;
+  - `panicstr`, `debugger_cpu` and `debugger_sync`;
+  - the first line of a panic text XenonPE unpacked;
+  - the age of each processor's last decrementer, in ms.
+- **The screen:**
+  - The first record with stopped processors stays on the screen.
+  - Later records add their first lines (number, stopped processors and heartbeat, the kernel's words, a panic line).
+  - After the first record, each check writes one status line on the last row: the check, the lock count, the heartbeat, each processor's idle mark (`I` and the low 16 bits of its last time base, or `o`), external interrupts per period, and the ticks (cut first, to fit the row's 156 characters at 720p).
+- **The probe** (key `XenonHangWatchProbe`, off by default; on in `XHW15.MKE`):
+  - After the first record with stopped processors, Tiger's own `cpu_signal` sends each of them one AST message, the same message Tiger sends all the time. It is resolved at run time, so there is no new import.
+  - Kept: the message word before, the return value, and the target's IPI count then. The record shows them beside the counts now.
+  - **[read] Why not a bare IPI:**
+    - `cpu_signal_handler` (`0x939d8`) starts with `hw_lock_mbits` on per_proc `+0x80`. It waits about 31 ms (time-base frequency >> 5) for a sender's message and calls `panic` at `0x93a24` if none comes. So a bare IPI makes the target panic.
+    - `cpu_signal` (`0x93844`) writes the message (`+0x84` to `+0x8c`, then `+0x80` = the sender's number | `0xc0000400`) before `PE_cpu_signal`.
+    - `cpu_signal` returns 5 when the target is the sender itself, is not running (`+0x16c`), is not ready (`+0x2` bit `0x200`), or its message word stays busy for about 0.5 ms.
+    - An AST to a target that already has an AST waiting is counted at the sender (`+0x9a4`) and returns 0 with no IPI.
+  - **How to read it:**
+    - Return 0 and the target's IPI count moving: it takes external interrupts and runs the IPI handler.
+    - The count not moving: no external interrupts get through (EE off, or its controller).
+    - Return 5, or a waiting message word (top bits `0xc0`): an earlier message was never taken.
+- **[read] For the analysis (kind 2):** an IPI with no message panics its target within about 31 ms. So a storm of stray IPIs would end in a panic, not in a quiet stop. A quiet storm would need a vector other than the IPI, and secondaries admit only the IPI.
+
+**What each kind would show in a d15 record:**
+- **Kind 1, the TLB-invalidate lock:**
+  - `TLB lock 0x5180` not 0, with its count of checks rising;
+  - the stopped processors show `idle out` and 0 external interrupts per period.
+- **A panic:** `panicstr` not 0, `debugger_cpu` set, and a `Panic text:` line.
+- **Kind 2, a storm:** hundreds of thousands of external interrupts per period on a stopped processor; the last vector names the source.
+- **Kind 3, a stopped time base:** `idle IN`, and the status line's 16 bits the same as the first record's `tb` (the spin count frozen).
+- **The probe:** for each stopped processor, the return value, the message word, and the IPI count then and now.
+
+**Checks:**
+- **Host test: XHW TEST PASS, 0 failures**, with case 7 new. Three broken versions fail:
+  - repeats not collapsed: 3 failures;
+  - a marks line for a processor never watched: 1;
+  - a wrong divisor for the age: 1.
+- **G5, from clean twice** (`hw15`, `hw15b`; load 1.02): exit 0 and 0 warnings both times.
+  - **XenonPlatform `149e756b6ce485588db897c682771486`** (187,720 bytes) both times.
+  - `nm -u`: 502 imports, the same list as d14's, all in `imports-boot-union.txt`.
+  - In the changed objects: no `divd`, `divw`, `divwu` or float.
+- **The archive `XHW15.MKE`, `8a44597fca6b10d420000db5aa2f814f` (477,856 bytes):**
+  - It is `XRSN.MKE` (`92025222…`) with only XenonPlatform replaced, by `repack_kext.py`; the other 7 entries are byte-identical.
+  - The plist is `XHW14.MKE`'s (`rfsen`'s plus `XenonHangWatch`) with one key added, `XenonHangWatchProbe` true. `plistlib` shows 1 key added, none removed or changed.
+  - Copy on the G5: `~/osx360-build/platform/hw15-mkext/`, with `MD5SUMS`.
+  - The first composition, `b740e4c1…` (before the status line had the idle marks), is kept there marked superseded. It passed Tiger's checks at 07:43; its successor's checks are in the console entry.
+- **Not done:**
+  - an ELF that names `XHW15.MKE` (`firmware`, through the lead);
+  - staging (a sitting with the owner).
+
 ## 2026-12-09: why five processors stopped in `hw14` while cpu0 went on (analysis, host lane, 07:20 to 07:30; the lead's message after 07:11, point 2)
 
 The owner, this morning, in the lead's thread: "Please analyze the cause for the 6 processor hanging and proceed on the grand plan wherever possible." Nothing here ran on the Xbox.
