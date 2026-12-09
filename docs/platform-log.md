@@ -4,6 +4,12 @@ Non-GPU platform work on Mac OS X 10.4.11 for the Xbox 360 Slim. GPU results sta
 
 ## Next step
 
+**20:53 (2026-12-09): part B's records read; Tiger's checks of `XH16.MKE` PASS** (entry "after the owner's restart"; the lead's message after 20:48).
+- Part B: no kernel line after 10:06:02. The last fsynced line on the SSD is 10:58:22 (Xbox clock), 7 s before the last live line, 10:58:29.
+- `XH16.MKE` `6baef650…`: 8 kexts, 7 byte-identical to the stick's `XRSN.MKE`, XenonPlatform `35088be6…`; valid; linked with 0 undefined.
+- `smp6r-run.sh`'s snapshots now read the hang watch's counters (`ioreg -c XenonPE`), for P4.
+- **Next:** the lead stages `hw16` on the owner's go; then H1 to H4 on the `hw16` start, then R1 only on the owner's own words.
+
 **11:31 (2026-12-09): d17 replaces d16 as `hw16`'s XenonPlatform; `XH16.MKE` is now `6baef650…`** (entry "d17 for `hw16`"; the lead's message after 11:25).
 - The screen copy leaves the status row alone under `XenonHangWatch` (`shared:` commit `e93256f` of `XenonPE_GPU.cpp`, for `gpu` through the lead), so the row stays after an all-at-once stop, screen saver or not.
 - Two clean builds `35088be6…`, 502 imports as before, host test PASS. d16's archive is kept beside it as superseded.
@@ -296,6 +302,42 @@ make -C XenonPlatform OSX_VERSION=tiger DARLING_SHELL= AS=/usr/bin/as \
 
 - Firmware passes no boot-args and the console has no working NVRAM. Test builds enable a feature with a personality property in the test mkext, for example `XenonPmapStats`.
 
+## 2026-12-09: after the owner's restart: part B's records, Tiger's checks of `XH16.MKE` (20:50 to 20:53, my claim; the lead's message after 20:48)
+
+**The state:** the default `rfsen`, booted 20:44:48 (64,679 free pages: a cache boot), one processor, after the owner's power cycle following the hang of 10:59. Nothing loaded by me.
+
+**Part B's records (S2), read only:**
+- Copies beside the originals: `rec-partB.txt` (`6d92953e…`, 3,813 lines) and `load-partB.txt` (`ab1fb712…`). `system.log`'s lines 10890 to 11986 (the hung boot, from just before its kernel start of 06:55 to its last line) are in `system-log-06-55-boot.txt` (`e32dcc9a…`). All three are on the G5 in `records/2026-12-09/run0912/three-xbox/` (`MD5SUMS` checked there).
+- **`system.log`:** the hung boot's last line is 10:06:02, "processor_start returned for PIR 1, state 3". Nothing from the kernel or anyone else in the 52 minutes after it, and nothing at the hang.
+- **`rec.txt` on the SSD:** the last line is 10:58:22 (Xbox clock). The last line copied live over the network is 10:58:29 (`av=3`, `ss=1`, `kw=0`). So the SSD again lagged 7 s (12-07: 6 s).
+- **The last signs, on the Xbox clock** (the offset is 36.6 s, from the last KW read: Xbox 10:58:29.643 at PC 10:59:06.241):
+  - the heartbeat 10:58:28;
+  - the KW read 10:58:29.643, still 0;
+  - the ping reply at about 10:58:29.88 (PC 10:59:06.48).
+- **`load.txt`:** the last line is 10:57:40 (L53: one 2.70 s, six 8.22 to 8.36 s).
+  - The loops began at :29 each minute (L52 10:56:29, L53 10:57:29), so L54 was due at 10:58:29, within about 1 s of the stop.
+  - Its "begin" line is not on the SSD. The SSD lagged 7 s, so its absence says nothing.
+  - **A fact for the record, not a cause:** the stop came at the start of a load cycle, when 7 short perl processes start within about a second. Earlier hangs have not been checked against their load cycles yet.
+
+**Tiger's checks of `XH16.MKE` (S3): PASS** (20:52 Xbox clock, in `~/osx360-platform/hw16/`):
+- `XH16.MKE` `6baef65093d715fef4eca8be33a519a4` (copied from the G5); the stick's `XRSN.MKE` `92025222…`, read in place and copied.
+- `mkextunpack -d`: exit 0 and 8 kexts for each.
+- IOGraphicsFamily, XenonAudio, XenonEthernet, XenonFramebufferTest, XenonPCI, XenonSATA and XenonSMC: executable and plist byte-identical. XenonPlatform: executable `35088be6…` (d17), plist `81b7fabf…` (`XHW15.MKE`'s).
+- `kextload -n -t -z`: exit 0, "appears to be valid".
+- `kextload -n -z -s` at `0x1e4bd000`: exit 0, 0 undefined, symbol file 134,736 bytes. Two controls linked the same way, both exit 0 and 0 undefined: `rfsen`'s XenonPlatform (81,800 bytes) and d15's `f69ef938…` (130,304 bytes).
+- `/mach_kernel` `def99c6e…`.
+
+**For R1, prepared:**
+- On the Xbox, as in part B: `~/xenon-cpu-start`, `smp6r-rec.pl` `a0792637…`, `kwread.pl` `f54bb9f0…`, `smp6r-load.sh` `526b5b29…`. The run deletes `rec.txt` and `load.txt` at its start; part B's copies are kept.
+- `smp6r-run.sh` (`9f5faac`): each snapshot (S0, S6, S1, S2) now has a `hangwatch:` line.
+  - It holds the `XenonHangWatch*` properties of `XenonPE`, read with `ioreg -c XenonPE -w0`.
+  - `ioreg -l` cannot be used here: it stops at `IODTNVRAM` with "can't obtain properties".
+  - Under `rfsen` the line is empty.
+  - This is a reader change; nothing on the Xbox changes.
+- H1 is amended: `kextstat` shows 0.0.5, the plist's version.
+
+**Left:** nothing loaded or changed; the stick only read. Released at 20:53.
+
 ## 2026-12-09: d17 for `hw16`: the screen copy leaves the status row alone; `XH16.MKE` rebuilt (host lane, written by 11:31; the lead's message after 11:25)
 
 **Why:** with d16 the row would be on the screen after only about half of the all-at-once stops. The screen saver paints the frame buffer's row over, and the screen copy writes that band to GPU memory about every 1.24 s (entry below). The screen saver cannot be kept off. The lead asked whether the copy could leave the row alone under `XenonHangWatch`, the default path unchanged without it, and counted it as part of the same change.
@@ -390,7 +432,7 @@ make -C XenonPlatform OSX_VERSION=tiger DARLING_SHELL= AS=/usr/bin/as \
   - `/mach_kernel` `def99c6e…`.
 - **S4. Staging** by the holder, by the boot safety protocol: `XH16.MKE`, `HW16.ELF`, the XeLL entry `hw16`; then the start into `hw16` on the owner's go. `desk.sh state` names the boot's kind; the record names it.
 - **S5. `hw16` with one processor, the first 2 min.** Each must hold, or no R1 on `hw16` (the lead decides: `hw15` is the fallback):
-  - **H1:** `system.log` has "Hang watch d17 (status row at every check, kept from the screen copy)" and "Hang watch installed … record mapped"; `kextstat` shows XenonPlatform 0.0.5d17.
+  - **H1:** `system.log` has "Hang watch d17 (status row at every check, kept from the screen copy)" and "Hang watch installed … record mapped"; `kextstat` shows XenonPlatform 0.0.5. (Amended at 20:53 on 12-09, before any run: `kextstat` shows the plist's `CFBundleVersion`, which is `0.0.5` in `XH16.MKE` as in `rfsen`, not the Makefile's 0.0.5d17. The d17 log line names the binary.)
   - **H2: the row stands for 60 s with the screen saver running** (needs the owner's eyes or two photos):
     - I start the screen saver as the console user (`open` of `ScreenSaverEngine.app`, as T0 on 12-08) and note the time;
     - for 60 s the last row stays readable over Flurry, whole and steady, not flickering and not covered;
