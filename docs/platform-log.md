@@ -4,6 +4,26 @@ Non-GPU platform work on Mac OS X 10.4.11 for the Xbox 360 Slim. GPU results sta
 
 ## Next step
 
+**07:56 (2026-12-09): the lead's points 3, 4 and 1 are done** (entries "the hang watch d15", "two, then three processors", "the console part").
+- **d15:**
+  - Commits `7c40b98`, `2ce3cf3` and `be517c4` on `platform/hw1-hangwatch`. XenonPlatform `f69ef938…`.
+  - **`XHW15.MKE` `70be8a98…`** passed Tiger's checks at 07:55. It is on the G5 in `~/osx360-build/platform/hw15-mkext/`.
+  - A record now names the kind: the TLB lock, `panicstr`, idle marks, external counts per period, pid and name, and the probe through `cpu_signal`.
+- **The criteria for two (PIR 0 + 2), then three (+ PIR 1)** are written, 60 min each.
+  - Not run: they need the owner's own words.
+  - A hang today cannot be undone until the owner is back.
+- **The console part:**
+  - `hw14`'s and K1's records copied to the G5 (K1's `rec.txt` was written over by `hw14`);
+  - `pmset`: no idle timer;
+  - `u90002d14` is `_getenv`;
+  - **`tbcheck` X1 PASS in both modes** (0 backward, 0 spurious zero);
+  - the desk released at 07:55, nothing loaded.
+- **Next:**
+  - the lead's reading;
+  - an ELF naming `XHW15.MKE` (`firmware`, through the lead) for the next start with the owner;
+  - the two- and three-processor run only on the owner's own words with their time, with the new `smp6r-rec.pl` copied to the Xbox first.
+- No stick change, no start, and nothing with more than one processor without the owner's own words, quoted with their time.
+
 **07:30 (2026-12-09): the analysis of the `hw14` hang is written** (entry "why five processors stopped in `hw14`"). The ranking: first, a spin with no time-out in Tiger's VM code (the TLB-invalidate lock at `0x5180`); second, a panic whose signal to cpu0 failed; third, a stopped time base; fourth, an interrupt storm.
 - **Next, in this order (the lead's message after 07:11):**
   1. the watch d15, so the next record names the kind (host lane; G5 build, composed on `XRSN.MKE`);
@@ -243,6 +263,54 @@ make -C XenonPlatform OSX_VERSION=tiger DARLING_SHELL= AS=/usr/bin/as \
 
 - Firmware passes no boot-args and the console has no working NVRAM. Test builds enable a feature with a personality property in the test mkext, for example `XenonPmapStats`.
 
+## 2026-12-09: the console part: the records, `pmset`, `getenv`, `tbcheck` on one processor, Tiger's checks of `XHW15.MKE` (07:42 to 07:55, my claim; the lead's message after 07:11, point 1)
+
+**The state, named:**
+- The default `rfsen`, the cache boot of 06:55:54 (64,679 free pages, `BootXCacheHits` `0xc2`).
+- XenosGPU loaded by hand at `0x1ea68000`: b22, by the lead's release of 07:33.
+- One processor running (`hw.ncpu` 6), no `panic.log`.
+- The menu's `kboot.conf` is `7cc608c9…`, `default=rfsen`.
+- Nothing loaded by me.
+
+**The records, copied read-only** (07:43) to the G5, `~/osx360-build/platform/records/2026-12-08/` (`MD5SUMS` verified after the copy):
+- **`hw14/`:**
+  - `rec.txt` (102,868 bytes, the last line 18:01:22), `load.txt` (last line 18:00:43), `chk-temp.txt`, `xhwbeat.txt`;
+  - the recorder and load scripts as they ran;
+  - `system-log-17-38-boot.txt`: lines 10562 to 10716 of `system.log`, from the hung boot's kernel start (17:38:44, 64,663 free pages) to the next boot.
+- **`k1/`:**
+  - `system-log-07-08-boot.txt`: lines 9705 to 10466, the `smp6c` boot of 07:08:29 (64,645 free pages), to the next boot;
+  - `smp6r-rec.pl.k1`, the recorder K1 ran.
+  - **K1's own `rec.txt` and `load.txt` are gone:** `hw14`'s run wrote over them in the same folder at 17:46. No other copy is on the Xbox (`~/osx360-lead/k1` holds only a menu).
+- `system.log` has not rotated since 12-07 03:15 (1.8 MB), so both boots are in it.
+
+**`pmset -g`:**
+- `displaysleep 0`, `disksleep 0`, `sleep 0`, `powerbutton 1`.
+- No idle timer of the power manager is set, so none can have started at 20 minutes. The screen saver's start is its own.
+
+**`u90002d14/90002ca8` (cpu5's sample in `hw14`):**
+- The Xbox has no `nm` or `otool`, so its `libSystem.B.dylib` (`04e90098…`) was read on the G5. The copy stays in `~/osx360-build/platform/hang-dis/` and is never committed.
+- [read] `0x90002c90` is `_getenv`. pc `0x90002d14` is in its loop over the environment strings, and lr `0x90002ca8` is right after its first call.
+- So cpu5's last user sample was ordinary library code.
+
+**`tbcheck` on the one processor, criterion X1 (written 12-08 08:24):**
+- Run with nothing loaded and the load below 0.5 at the start (0.30), mode 64 from 07:44:40 and mode 32 from 07:49:40, 300 s each.
+- **X1: PASS in both modes:** 0 backward reads and 0 spurious zero low words.
+- The carries match the high word's advance: 4 in mode 64 (`0x22` → `0x26`) and 3 in mode 32 (`0x26` → `0x29`). At 50 MHz, 300 s holds 3.5 carries.
+
+| Mode | Reads | Per second | Carries | Zero low (at a carry / spurious) | Backward | Largest step |
+| --- | --- | --- | --- | --- | --- | --- |
+| 64 | 11,439,964,160 | 38.1 M | 4 | 4 / 0 | 0 | 4,289,361 ticks (85.8 ms) |
+| 32 | 3,312,451,584 | 11.0 M | 3 | 0 / 0 | 0 | 20,128,772 ticks (402.6 ms) |
+
+- Both loops read slower than the time base ticks (50 MHz). So not every tick is sampled, and mode 32 read none of its 3 carries at a low word of exactly 0. This is not a fault.
+- The largest steps are times the loop was not running. 402.6 ms in mode 32 came about 214 s in, near 07:53:14. What ran then is not known.
+- **What this closes**, by the limits written on 12-08: on this thread, in user mode, the time base never went backward and never read a spurious 0 in 7 carries. It does not cover reads by the kernel, other threads, six processors, or heat.
+- Records on the G5: `~/osx360-build/platform/records/2026-12-09/tbcheck/` (`tb64.txt` `332e168b…`, `tb32.txt` `2f20a885…`).
+
+**Tiger's checks of `XHW15.MKE`:** PASS at 07:43 (`b740e4c1…`) and again at 07:55 for the final `70be8a98…` (entry "the hang watch d15").
+
+**Left:** nothing loaded or changed. Files only, in `~/osx360-platform/hw15/` and `~/osx360-platform/tbcheck/`. The stick was not written. Released at 07:55.
+
 ## 2026-12-09: two, then three processors on the running default: criteria (written 07:46 to 07:52, before any run; the lead's message after 07:11, point 4)
 
 **Not without the owner's own words** for this run (more than one processor), quoted with their time by the lead.
@@ -329,9 +397,9 @@ make -C XenonPlatform OSX_VERSION=tiger DARLING_SHELL= AS=/usr/bin/as \
 - [measured, 11-25] The stop path passed three rounds. Its one known bug sets a processor's time base back only when it is started again, and this run does not start it again.
 - The base state still needs a fresh boot (the eject).
 
-## 2026-12-09: the hang watch d15 and its archive `XHW15.MKE` (host lane 07:31 to 07:51, Tiger's checks at 07:43; the lead's message after 07:11, point 3)
+## 2026-12-09: the hang watch d15 and its archive `XHW15.MKE` (host lane 07:31 to 07:54, Tiger's checks at 07:55; the lead's message after 07:11, point 3)
 
-**The code:** XenonPlatform 0.0.5d15, `7c40b98` and `2ce3cf3` on `platform/hw1-hangwatch`, pushed.
+**The code:** XenonPlatform 0.0.5d15, `7c40b98`, `2ce3cf3` and `be517c4` on `platform/hw1-hangwatch`, pushed.
 - It is still behind `XenonHangWatch`, off by default.
 - With the key off, the setup returns before any of it. The default only gains one load and one branch in `XenonSMPIdle` and in `handleInterrupt`.
 
@@ -380,15 +448,20 @@ make -C XenonPlatform OSX_VERSION=tiger DARLING_SHELL= AS=/usr/bin/as \
   - repeats not collapsed: 3 failures;
   - a marks line for a processor never watched: 1;
   - a wrong divisor for the age: 1.
-- **G5, from clean twice** (`hw15`, `hw15b`; load 1.02): exit 0 and 0 warnings both times.
-  - **XenonPlatform `149e756b6ce485588db897c682771486`** (187,720 bytes) both times.
+- **G5, from clean twice** (`hw15`, `hw15b`; load 0.27): exit 0 and 0 warnings both times.
+  - **XenonPlatform `f69ef9384b1ab7749b877923ab0d87c4`** (187,752 bytes) both times.
   - `nm -u`: 502 imports, the same list as d14's, all in `imports-boot-union.txt`.
   - In the changed objects: no `divd`, `divw`, `divwu` or float.
-- **The archive `XHW15.MKE`, `8a44597fca6b10d420000db5aa2f814f` (477,856 bytes):**
+- **The archive `XHW15.MKE`, `70be8a9843314504fa7047d1054817d0` (477,824 bytes):**
   - It is `XRSN.MKE` (`92025222…`) with only XenonPlatform replaced, by `repack_kext.py`; the other 7 entries are byte-identical.
   - The plist is `XHW14.MKE`'s (`rfsen`'s plus `XenonHangWatch`) with one key added, `XenonHangWatchProbe` true. `plistlib` shows 1 key added, none removed or changed.
   - Copy on the G5: `~/osx360-build/platform/hw15-mkext/`, with `MD5SUMS`.
-  - The first composition, `b740e4c1…` (before the status line had the idle marks), is kept there marked superseded. It passed Tiger's checks at 07:43; its successor's checks are in the console entry.
+  - Two earlier compositions are kept there marked superseded: `b740e4c1…` (before the status line had the idle marks; Tiger's checks passed at 07:43) and `8a44597f…` (before the hook's PIR store became a compare).
+- **Tiger's checks: PASS at 07:55** (my claim, on the running default; see the console entry):
+  - `mkextunpack`: exit 0 and 8 kexts for `XHW15.MKE` and for the stick's `XRSN.MKE` (`92025222…`, read in place and copied).
+  - The other 7 executables and plists are byte-identical; XenonPlatform is `f69ef938…`.
+  - `kextload -n -t -z`: "appears to be valid". The no-load link at `0x1e4bd000`: exit 0, 0 undefined.
+  - `/mach_kernel` is `def99c6e…`.
 - **Not done:**
   - an ELF that names `XHW15.MKE` (`firmware`, through the lead);
   - staging (a sitting with the owner).
