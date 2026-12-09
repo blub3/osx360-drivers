@@ -15,6 +15,7 @@
 #                 earlier runs, in the order given by STOP_LIST (default: CPUS reversed)
 #   S0 also saves kextstat's non-Apple lines.
 #   Every snapshot also has the hang watch's counters (ioreg -c XenonPE: ioreg -l stops at IODTNVRAM here; for R1 on hw16, P4).
+#   The start check waits up to 15 s more for the recorder's first line (R1's first start, 21:05:55 on 12-09, failed a 3 s race).
 # 2026-12-09 08:3x (the lead's suggestions after 08:02; the log's addendum of 08:3x):
 #   CPUS=none     start no processor: a continuation on the same boot (an empty CPUS still means the default)
 #   KW=1          also the KW stream: kwread.pl (root, on the Xbox in the run folder) prints Tiger's
@@ -93,7 +94,7 @@ say "GO: base ${base} s with $av0 processor(s), then start logical ${cpus:-none}
 snap S0
 ping -D -O -i 0.2 "$ip" > "$PG" 2>&1 & pp=$!
 hb & hp=$!
-T=30 x "mkdir -p $R && cd $R && rm -f rec.txt load.txt && logger -t platform-smp6r 'recorder and loops start' && (sudo nohup perl smp6r-rec.pl rec.txt $(( (base + min * 60) / 60 + 8 )) $ssmode > rec.err 2>&1 &) && (nohup sh smp6r-load.sh load.txt $(( (base + min * 60) / 60 + 5 )) > load.err 2>&1 &) && sleep 3 && grep -v -e '^VM' -e '^TEMP' rec.txt | tail -1 && tail -1 load.txt" 2>&1 \
+T=30 x "mkdir -p $R && cd $R && rm -f rec.txt load.txt && logger -t platform-smp6r 'recorder and loops start' && (sudo nohup perl smp6r-rec.pl rec.txt $(( (base + min * 60) / 60 + 8 )) $ssmode > rec.err 2>&1 &) && (nohup sh smp6r-load.sh load.txt $(( (base + min * 60) / 60 + 5 )) > load.err 2>&1 &) && sleep 3 && for i in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15; do grep -q ' av=' rec.txt && break; sleep 1; done; grep -v -e '^VM' -e '^TEMP' rec.txt | tail -1 && tail -1 load.txt" 2>&1 \
   | while IFS= read -r l; do say "[start] $l"; done
 grep -q "\[start\] [0-9][0-9]:.* av=$av0 " "$L" || { say "FAIL: the recorder wrote no line with av=$av0; nothing more started"; summary; stopall; exit 2; }
 live & lp=$!
