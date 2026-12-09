@@ -326,6 +326,69 @@ make -C XenonPlatform OSX_VERSION=tiger DARLING_SHELL= AS=/usr/bin/as \
 
 **Left:** nothing loaded or changed. Files only, in `~/osx360-platform/hw15/` and `~/osx360-platform/tbcheck/`. The stick was not written. Released at 07:55.
 
+## 2026-12-09: what a core's two threads share that Tiger or our code treats as per processor (host lane, one pass, 11:10 to 11:09; the lead's message after 11:03)
+
+[read] means read in rfsen's XenonPlatform source (`bdee019`) or in Tiger 10.4.11's `mach_kernel` (def99c6e). [inferred] means concluded from what was read. [not read] means neither: what Xenon itself shares (the TLB, the time base, the HIDs) is the lead's list, not checked against a Xenon document here.
+
+**1. Writes that happen once, when a thread starts.** When PIR 1 starts, they hit core 0 while cpu0 runs. All of them ran at 10:06:31, 52 min before the hang.
+- **Our release loop** [read, `XenonSMP.cpp` `kReleaseLoop`]: the released thread runs `tlbiel` 256 times (0x9C to 0xA4) and once more with L=1 (0xB8), outside the lock at 0x5180.
+  - If the TLB is one per core [not read], that clears cpu0's TLB as well.
+  - [inferred] Clearing too much is harmless, because entries reload from the hash table.
+- **`cacheInit`** [read, 0xaf6c0; called once per thread start]:
+  - It takes the lock at 0x5180 and invalidates the whole TLB with `tlbie` and `tlbsync`.
+  - On 64-bit it then writes HID0 (bits 8 to 11 cleared, restored at the end to the value read at entry), HID1, HID4 three times, and SPRs 276/277 (SCOM on the 970), with a `dcbf`/`icbi` pass.
+  - [inferred] cpu0 ran the same code at boot, so the core's final HIDs equal what cpu0 already had; on core 0 the writes are a transient. Only HID0's end value was read; the 64-bit path's other writes were read in outline only.
+- **`cpu_sync_timebase`** [read, 0x93c78, called once from `cpu_machine_init+0xe0`]:
+  - The new thread signals cpu0 through `cpu_signal`, takes cpu0's time base value, and writes it with `mttbl 0`, `mttbu`, `mttbl`.
+  - Our trampoline skips only `__start_cpu`'s three time base words.
+  - If the time base is one per core [not read], PIR 1 set cpu0's time base back by the handshake time.
+  - [inferred] cpu0 sits in its signal handler during the write, so its code does not see the moment with the low word 0. The step back is about the length of the handshake.
+  - [guess] It may be the same mechanism as the known "a restart after a stop sets the time base back".
+- **In A**, PIR 2's start did the same to core 1, where only the waiting PIR 3 was.
+
+**2. Things that are shared while the threads run.**
+- **Thread priority:**
+  - [read] `XenonSMPIdle` goes low (`or 1,1,1`) only with EE off, for 10 µs, and returns to medium before EE goes on. So no interrupt arrives while the thread is low.
+  - [read, hw15's plist, which is rfsen's plus the two watch keys] `XenonSMPIdleLow` is true and `XenonParkLowPriority` is absent. So the park loop's word at 0x60 is `or 1,1,1`, and a waiting thread runs at low priority on every pass.
+  - [inferred] In A, core 0 had the waiting PIR 1 at low priority beside cpu0's low-priority idle for 120 min without a hang. Both threads low at once is therefore not enough by itself.
+  - [not read] What the core does when both threads are low.
+- **Per-core registers written while running:** [read] Tiger writes HID0, HID1, HID4, HID5 and HID6 only on these paths:
+  - start and sleep (`__start`, `cacheInit`, `ml_ppc_do_sleep`);
+  - power management (`ml_set_processor_speed_*`, `ml_set_processor_voltage`);
+  - `machine_idle` (replaced by `XenonSMPIdle` under rfsen);
+  - probes, CHUD and diagnostics (`ml_probe_read*`, `chudxnu_*`, `mtspr64`, `fwEmMck`);
+  - `ml_phys_read`/`ml_phys_write` and `bcopy_phys`. These set HID4 bit 23 (real-mode cache inhibit on the 970) only for a physical address with `(addr >> 31) == 1`, the 2 to 4 GB window ([read], the `cmpldi cr7` at 0xaf1d0 and 0xacac4).
+  - [inferred] Xenon's RAM lies below 0x2000_0000 and its devices above 0x200_0000_0000, so no caller should reach that window. Not checked on the running system.
+  - [read] **No write at all** to CTRL (SPR 136/152), TSCR or TTR (921/922). LPCR (318), HRMOR (313) and HDEC (310) are written only in `mtspr64` and CHUD. There is no `tlbiel`, `tlbia` or `slbia` in Tiger.
+- **The TLB:** Tiger invalidates with `tlbie` only, under the lock at 0x5180 [read]. If the TLB is one per core [not read], one thread's `tlbie` reaches both threads; it reaches the other cores anyway, so [inferred] nothing new.
+- **The interrupt controller:** our code writes each PIR's own registers (priority 0x74 or 0x7C at start and stop; the EOI per interrupt) [read]. A per-thread unit, so [inferred] nothing shared through it.
+
+**3. Ranking for the sibling result** [inferred]:
+- Nothing read writes a per-core register, or the time base, on a running system. The shared-state candidates are all one-time writes at the start, 52 min before the hang.
+- So for a cause that needs a sibling, the stronger candidates are things the hardware shares and that no code writes, all [not read]:
+  - the core's caches and their reservation (`lwarx`/`stwcx.`) under two threads;
+  - issue and dispatch;
+  - one thread's spin with EE off starving the other at medium priority.
+- One check needs only the start: R1's hang time, set against R1's start.
+
+**4. What R1 (PIR 0 + PIR 1) on `hw15` with d15 can and cannot show:**
+- **It can show** (only if one processor stops while another still takes decrementers, the `hw14` picture, so that d15 writes a record):
+  - the stopped thread's last samples (`srr0`, `lr`, pid and name);
+  - whether it was inside `XenonSMPIdle`'s low-priority spin (the idle marks, with their time base value: frozen or not);
+  - its external counts per period (a storm or silence);
+  - the lock word at 0x5180, and the probe through `cpu_signal`.
+- **It cannot show:**
+  - **anything after a stop of everything at once** (the B picture). d15 writes its record and the alive line only when a surviving processor sees another stop. With nobody left, its screen keeps what was there before. Then only `smp6r`'s readers speak, as in B, so **R1 should run them too** (the recorder with `kw=`, `kwread.pl`, ping).
+  - **the one-time writes at the start** (the time base, `cacheInit`, `tlbiel`), long overwritten in d15's rings by the time of a hang;
+  - **any SPR value, or the priority state of a thread that is not in our idle.**
+- **Options for the lead** (none built):
+  - **d16:** draw the alive line from the first check, not only after a record, so that a photo after an all-at-once stop shows the last check: idle marks, external counts and the lock word of each thread. Whether a drawn row reaches the screen after the screen copy has stopped is [not read].
+  - **A key** that skips `cpu_sync_timebase`'s three time base words when the new thread's sibling already runs.
+- **Criteria to write before the sitting, with numbers** (a draft):
+  - pass = no STOP in 120 min and no processor stop;
+  - a hang is read against the means: both-threads rule 90 min, added processors 150 min, pairs 450 min;
+  - the record names the kind as in the d15 criteria (07:46 entry) when it is a `hw14` picture.
+
 ## 2026-12-09: three processors (PIR 0, 1, 2), part B: HANG after 52.6 min; everything stopped at once, the pings too; the lock word 0 to the last read (written 11:02)
 
 - **The state:**
