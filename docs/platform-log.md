@@ -4,7 +4,7 @@ Non-GPU platform work on Mac OS X 10.4.11 for the Xbox 360 Slim. GPU results sta
 
 ## Next step
 
-**07:40 (2026-12-09): the analysis of the `hw14` hang is written** (entry "why five processors stopped in `hw14`"). The ranking: first, a spin with no time-out in Tiger's VM code (the TLB-invalidate lock at `0x5180`); second, a panic whose signal to cpu0 failed; third, a stopped time base; fourth, an interrupt storm.
+**07:30 (2026-12-09): the analysis of the `hw14` hang is written** (entry "why five processors stopped in `hw14`"). The ranking: first, a spin with no time-out in Tiger's VM code (the TLB-invalidate lock at `0x5180`); second, a panic whose signal to cpu0 failed; third, a stopped time base; fourth, an interrupt storm.
 - **Next, in this order (the lead's message after 07:11):**
   1. the watch d15, so the next record names the kind (host lane; G5 build, composed on `XRSN.MKE`);
   2. criteria for two, then three processors on the running default;
@@ -243,7 +243,7 @@ make -C XenonPlatform OSX_VERSION=tiger DARLING_SHELL= AS=/usr/bin/as \
 
 - Firmware passes no boot-args and the console has no working NVRAM. Test builds enable a feature with a personality property in the test mkext, for example `XenonPmapStats`.
 
-## 2026-12-09: why five processors stopped in `hw14` while cpu0 went on (analysis, host lane, 07:20 to 07:40; the lead's message after 07:11, point 2)
+## 2026-12-09: why five processors stopped in `hw14` while cpu0 went on (analysis, host lane, 07:20 to 07:30; the lead's message after 07:11, point 2)
 
 The owner, this morning, in the lead's thread: "Please analyze the cause for the 6 processor hanging and proceed on the grand plan wherever possible." Nothing here ran on the Xbox.
 
