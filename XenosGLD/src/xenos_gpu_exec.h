@@ -79,6 +79,10 @@ typedef struct {
 void xenos_gpu_exec_texlog(int on);
 /* "stagetime" (measurement only): 1 times staging's parts per update into xenos_gpu_exec_pace (hashUS ... arenaUS). */
 void xenos_gpu_exec_stagetime(int on);
+/* Decision 21, "reuse" (off by default; needs the cache): evicted GPU storage kept in the texture cache's pool and given to new
+   copies once the wait after its last use completed (xtc_set_reuse, xtc_completed); emptied when a wait fails, the GPU is
+   lost or the client ends. */
+void xenos_gpu_exec_reuse(int on);
 const XenosTexLogCounts *xenos_gpu_exec_texlog_counts(void);   /* NULL while off */
 /* Checks only (B-03's validation): the whole attached screen surface (1920 x 1080) as ARGB into out, through a GPU copy into
    this client's memory and uncached reads (slow: for checks, never per update). The scanout's byte order is learnt first from

@@ -31,11 +31,15 @@ static int fakeAlloc(void *context, uint32_t bytes, XtcStorage *out) {
   live++;
   return 1;
 }
-static void fakeRelease(void *context, XtcStorage *s) {
+static int refuseRelease;
+static long releasesRefusedSeen;
+static int fakeRelease(void *context, XtcStorage *s) {
   (void)context;
+  if (refuseRelease) { releasesRefusedSeen++; return 0; }   /* the kernel refused: the storage stays "live" (lost) */
   free(s->handle);
   releases++;
   live--;
+  return 1;
 }
 
 static XenosTextureCache cache;
@@ -49,6 +53,17 @@ static const XtcEntry *entryAt(uint32_t gpu) {
   for (i = 0; i < XTC_MAX_ENTRIES; i++)
     if (cache.entry[i].used && cache.entry[i].storage.gpu == gpu) return &cache.entry[i];
   return NULL;
+}
+
+
+/* "reuse" tests: an entry put into the pool as the cache's eviction does (same bookkeeping as evictToPool). */
+static void evictForTest(XtcEntry *e) {
+  cache.pool[cache.poolCount].storage = e->storage;
+  cache.pool[cache.poolCount].epoch = e->lastEpoch;
+  cache.poolCount++;
+  cache.poolBytes += e->storage.bytes;
+  free(e->hash);
+  memset(e, 0, sizeof *e);
 }
 
 /* The copy at gpu holds exactly the texels. */
@@ -210,6 +225,134 @@ int main(void) {
          "timed: one eviction released and timed", (long)cache.counts.releaseSeconds, (long)cache.counts.allocSeconds);
   xtc_drop_all(&cache);
   expect(live == 0, "timed: nothing left", live, 0);
+
+  /* Decision 21, "reuse": evicted storage pooled and reused, only after a completed wait, only if at least half of it is needed;
+     the pool inside the budget; emptied by drop, by xtc_pool_drop and by turning reuse off. */
+  hooks.clock = NULL;
+  {
+    const uint32_t one = 64u * 4 * 64;                       /* a 64 x 64 copy: 16 KiB */
+    long allocsBefore;
+    uint32_t gA = 0, gB = 0;
+    xtc_init(&cache, &hooks, one);                           /* room for one copy */
+    xtc_set_reuse(&cache, 1);
+    k = key(100);
+    expect(xtc_use(&cache, &k, tex[1], 64, 64, &gA, &pitch) == 1, "reuse: first copy", 0, 0);
+    xtc_next_update(&cache);
+    /* not completed yet: the first copy's storage may still be read, so it is not reused */
+    allocsBefore = allocs;
+    k = key(101);
+    expect(xtc_use(&cache, &k, tex[1], 64, 64, &gB, &pitch) == 1 && same(gB, pitch, tex[1], 64, 64), "reuse: second copy", 0, 0);
+    expect(cache.counts.reused == 0 && cache.counts.poolNotDone == 1 && allocs == allocsBefore + 1 && gB != gA,
+           "reuse: not before the wait completed", (long)cache.counts.reused, (long)cache.counts.poolNotDone);
+    expect(cache.held <= cache.budget && cache.poolCount == 0, "reuse: within the budget, pool released for room",
+           (long)cache.held, (long)cache.poolCount);
+    xtc_completed(&cache);
+    xtc_next_update(&cache);
+    allocsBefore = allocs;
+    k = key(102);
+    tex[1][0] ^= 0x55;
+    expect(xtc_use(&cache, &k, tex[1], 64, 64, &gA, &pitch) == 1 && same(gA, pitch, tex[1], 64, 64), "reuse: third copy", 0, 0);
+    expect(cache.counts.reused == 1 && allocs == allocsBefore && gA == gB, "reuse: the completed storage taken, no allocation",
+           (long)cache.counts.reused, (long)(allocs - allocsBefore));
+    expect(cache.held == one && cache.poolBytes == 0, "reuse: held counts it once", (long)cache.held, (long)cache.poolBytes);
+    tex[1][0] ^= 0x55;
+    xtc_drop_all(&cache);
+    expect(live == 0 && cache.held == 0 && cache.poolCount == 0, "reuse: drop all empties entries and pool", live, (long)cache.held);
+
+    /* the size rule: a 64 KiB storage is not given to a copy that needs 16 KiB (more than twice); 24 KiB takes 32 KiB */
+    xtc_init(&cache, &hooks, 4u << 20);
+    xtc_set_reuse(&cache, 1);
+    {
+      XtcEntry *e;
+      k = key(110);
+      expect(xtc_use(&cache, &k, tex[5], 256, 17, &gA, &pitch) == 1, "size: 256 x 17 (32 KiB)", 0, 0);
+      k = key(111);
+      expect(xtc_use(&cache, &k, tex[0], 300, 200, &gB, &pitch) == 1, "size: 300 x 200", 0, 0);
+      xtc_completed(&cache);
+      xtc_next_update(&cache);
+      /* evict both into the pool by hand: the cache's own eviction is tested above */
+      e = (XtcEntry *)entryAt(gA);
+      expect(e != NULL, "size: entry found", 0, 0);
+      if (e) evictForTest(e);
+      e = (XtcEntry *)entryAt(gB);
+      if (e) evictForTest(e);
+      expect(cache.poolCount == 2, "size: two pooled", (long)cache.poolCount, 0);
+      /* pooled: 32 KiB (256 x 17) and 280 KiB (300 x 200). 200 x 33 needs 64 KiB: 32 is too small, 280 more than twice */
+      allocsBefore = allocs;
+      before = cache.counts.poolNoFit;
+      k = key(112);
+      expect(xtc_use(&cache, &k, tex[3], 200, 33, &gpu, &pitch) == 1, "size: 200 x 33", 0, 0);
+      expect(allocs == allocsBefore + 1 && cache.counts.poolNoFit == before + 1 && gpu != gA && gpu != gB &&
+             same(gpu, pitch, tex[3], 200, 33), "size: 64 KiB needed, nothing of 64 to 128 KiB pooled: allocated",
+             (long)(allocs - allocsBefore), (long)(cache.counts.poolNoFit - before));
+      /* 64 x 64 needs 16 KiB: the 32 KiB storage is exactly twice, so it is taken */
+      allocsBefore = allocs;
+      k = key(113);
+      expect(xtc_use(&cache, &k, tex[1], 64, 64, &gpu, &pitch) == 1, "size: 64 x 64", 0, 0);
+      expect(allocs == allocsBefore && gpu == gA && same(gpu, pitch, tex[1], 64, 64) && cache.counts.reused == 1,
+             "size: 16 KiB needed, 32 KiB pooled: reused", (long)(allocs - allocsBefore), (long)cache.counts.reused);
+    }
+    xtc_drop_all(&cache);
+    expect(live == 0, "size: nothing left", live, 0);
+
+    /* random with reuse: every use compared word for word, the budget held, a completed wait after most updates */
+    {
+      static const uint32_t budgets[2] = {4u << 20, 1u << 20};
+      unsigned phase;
+      for (phase = 0; phase < 2; phase++) {
+        xtc_init(&cache, &hooks, budgets[phase]);
+        xtc_set_reuse(&cache, 1);
+        for (round = 0; round < 20000; round++) {
+          const uint32_t tt = rnd() % 8, variant = rnd() % 16, changes = rnd() % 8 == 0 ? rnd() % 4 : 0;
+          uint32_t c;
+          if (rnd() % 3 == 0) { if (rnd() % 4) xtc_completed(&cache); xtc_next_update(&cache); }
+          for (c = 0; c < changes; c++) tex[tt][rnd() % (w[tt] * h[tt])] = rnd();
+          k = key(200 + tt * 16 + variant);
+          if (xtc_use(&cache, &k, tex[tt], w[tt], h[tt], &gpu, &pitch))
+            expect(same(gpu, pitch, tex[tt], w[tt], h[tt]), "reuse random: the copy equals the texels", (long)round, (long)tt);
+          expect(cache.held <= cache.budget, "reuse random: within the budget", (long)cache.held, (long)cache.budget);
+          {
+            uint32_t sum = 0, n;
+            for (n = 0; n < XTC_MAX_ENTRIES; n++) if (cache.entry[n].used) sum += cache.entry[n].storage.bytes;
+            for (n = 0; n < cache.poolCount; n++) sum += cache.pool[n].storage.bytes;
+            expect(sum == cache.held, "reuse random: held is entries plus pool", (long)sum, (long)cache.held);
+            for (n = 0; n < cache.poolCount; n++)
+              expect(entryAt(cache.pool[n].storage.gpu) == NULL, "reuse random: a pooled storage belongs to no entry", (long)n, 0);
+          }
+        }
+        printf("reuse random, budget %u KiB: %u hits, %u misses, %u allocated, %u reused, %u pooled, %u released from the pool, no fit %u, not done %u, refused %u\n",
+               budgets[phase] >> 10, cache.counts.hits, cache.counts.misses, cache.counts.allocated, cache.counts.reused,
+               cache.counts.pooled, cache.counts.poolReleased, cache.counts.poolNoFit, cache.counts.poolNotDone, cache.counts.refused);
+        if (phase == 1) expect(cache.counts.reused > 0 && cache.counts.poolNotDone > 0, "reuse random: reused, and waited", 0, 0);
+        xtc_pool_drop(&cache);
+        expect(cache.poolCount == 0 && cache.poolBytes == 0, "reuse random: pool dropped", (long)cache.poolCount, 0);
+        xtc_set_reuse(&cache, 0);
+        xtc_drop_all(&cache);
+        expect(live == 0 && allocs == releases, "reuse random: every allocation released", live, allocs - releases);
+      }
+    }
+
+    /* a refused release is counted (the storage is lost, as the GLD loses a handle the kernel would not free) */
+    xtc_init(&cache, &hooks, 4u << 20);
+    k = key(120);
+    expect(xtc_use(&cache, &k, tex[1], 64, 64, &gpu, &pitch) == 1, "refused release: a copy", 0, 0);
+    refuseRelease = 1;
+    xtc_drop_all(&cache);
+    refuseRelease = 0;
+    expect(cache.counts.releasesRefused == 1 && releasesRefusedSeen == 1 && cache.held == 0, "refused release: counted",
+           (long)cache.counts.releasesRefused, (long)cache.held);
+    live--;   /* the fake's lost storage, so later checks start from zero */
+
+    /* sizes counted with reuse off as well: class k holds sizes below 4 KiB << k, so 16 KiB is in class 3 */
+    xtc_init(&cache, &hooks, 4u << 20);
+    k = key(130);
+    expect(xtc_use(&cache, &k, tex[1], 64, 64, &gpu, &pitch) == 1 && cache.counts.missBytes[3] == 1 && cache.counts.missNewKey == 1,
+           "sizes: 16 KiB counted in class 3 (16 to 32 KiB), new key", (long)cache.counts.missBytes[3], (long)cache.counts.missNewKey);
+    xtc_next_update(&cache);
+    expect(xtc_use(&cache, &k, tex[3], 200, 33, &gpu, &pitch) == 1 && cache.counts.missSameKey == 1,
+           "sizes: same key, other size", (long)cache.counts.missSameKey, 0);
+    xtc_drop_all(&cache);
+  }
 
   printf("test-texture-cache: %s (%u checks, %u failures)\n", failures ? "FAIL" : "PASS", checks, failures);
   return failures != 0;

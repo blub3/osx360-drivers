@@ -41,6 +41,8 @@ enum { kHeapGPU = 0x20000000 };
 static uint32_t heapNext = kHeapGPU;
 static long heapAllocs, heapFrees;
 static unsigned regionsBeforeScreen;
+double (*xenos_alloc_clock)(void);   /* libxenos's (decision 21), unused by the fakes */
+double xenos_alloc_split[2];
 kern_return_t xenos_alloc(XenosClient *client, uint32_t bytes, XenosBuffer *buffer) {
   (void)client;
   memset(buffer, 0, sizeof *buffer);

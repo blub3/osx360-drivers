@@ -62,11 +62,12 @@ static int cacheAlloc(void *context, uint32_t bytes, XtcStorage *out) {
   out->handle = b;
   return 1;
 }
-static void cacheRelease(void *context, XtcStorage *storage) {
+static int cacheRelease(void *context, XtcStorage *storage) {
   XenosBuffer *b = storage->handle;
+  const kern_return_t kr = xenos_free(&client, b);
   (void)context;
-  xenos_free(&client, b);
   free(b);
+  return kr == KERN_SUCCESS;
 }
 
 static int stageTimeOn;   /* "stagetime": staging's parts per update into xenos_gpu_exec_pace (xenos_gpu_exec.h) */
@@ -80,8 +81,17 @@ void xenos_gpu_exec_screen_cache(int on, uint32_t budgetBytes) {
 void xenos_gpu_exec_stagetime(int on) {
   stageTimeOn = on != 0;
   if (texCacheOn) texCache.hooks.clock = stageTimeOn ? now : NULL;
+  xenos_alloc_clock = stageTimeOn ? now : NULL;
 }
-const XtcCounts *xenos_gpu_exec_cache_counts(void) { return texCacheOn ? &texCache.counts : NULL; }
+void xenos_gpu_exec_reuse(int on) {
+  if (texCacheOn) xtc_set_reuse(&texCache, on);
+}
+const XtcCounts *xenos_gpu_exec_cache_counts(void) {
+  if (!texCacheOn) return NULL;
+  texCache.counts.allocCallSeconds = xenos_alloc_split[0];
+  texCache.counts.allocMapSeconds = xenos_alloc_split[1];
+  return &texCache.counts;
+}
 
 /* Route 3's log (see xenos_gpu_exec.h): the last revision per copy source, by the cache's key words; 512 sources, the oldest
    replaced. Logging only: nothing staged or drawn depends on it. */
@@ -232,10 +242,12 @@ static int finish(uint32_t *lastFence) {
     if (kr != KERN_SUCCESS) {
       fprintf(stderr, "gpu: fence %u: 0x%08x\n", (unsigned)pending, kr);
       batchReset();
+      if (texCacheOn) xtc_pool_drop(&texCache);   /* "reuse": nothing reused after a failed wait */
       return XD_GPU_LOST;
     }
     *lastFence = pending;
   }
+  if (texCacheOn) xtc_completed(&texCache);      /* everything submitted so far has completed */
   batchReset();
   return XD_GPU_OK;
 }
@@ -688,7 +700,10 @@ int xenos_gpu_exec_screen_compose_clipped(const XenosDisplayLayer *layers, uint3
     if (clips[i].x < 0 || clips[i].y < 0 || clips[i].w < 1 || clips[i].h < 1 ||
         (uint32_t)(clips[i].x + clips[i].w) > screenSurface.width || (uint32_t)(clips[i].y + clips[i].h) > screenSurface.height)
       return XD_GPU_REFUSED;
-  if (xenos_status(&client, &lost, &frames, &completed) != KERN_SUCCESS || lost) return XD_GPU_LOST;
+  if (xenos_status(&client, &lost, &frames, &completed) != KERN_SUCCESS || lost) {
+    if (texCacheOn) xtc_pool_drop(&texCache);
+    return XD_GPU_LOST;
+  }
   {
     int r;
     paceSpan = 0;

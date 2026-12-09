@@ -10,6 +10,13 @@ void xtc_init(XenosTextureCache *c, const XtcHooks *hooks, uint32_t budgetBytes)
   c->hooks = *hooks;
   c->budget = budgetBytes;
   c->update = 1;
+  c->epoch = 1;
+}
+
+static uint32_t sizeClass(uint32_t bytes) {
+  uint32_t k = 0;
+  while (k + 1 < XTC_SIZE_CLASSES && bytes >= 4096u << k) k++;
+  return k;
 }
 
 void xtc_next_update(XenosTextureCache *c) { c->update++; }
@@ -32,13 +39,82 @@ void xtc_hash_band(const uint32_t *texels, uint32_t width, uint32_t rows, uint32
 
 static double clk(const XenosTextureCache *c) { return c->hooks.clock ? c->hooks.clock() : 0; }
 
-static void release(XenosTextureCache *c, XtcEntry *e) {
+static void releaseStorage(XenosTextureCache *c, XtcStorage *s) {
   const double t0 = clk(c);
-  c->hooks.release(c->hooks.context, &e->storage);
+  if (!c->hooks.release(c->hooks.context, s)) c->counts.releasesRefused++;
   c->counts.releaseSeconds += clk(c) - t0;
-  c->held -= e->storage.bytes;
+  c->held -= s->bytes;
+}
+
+static void release(XenosTextureCache *c, XtcEntry *e) {
+  releaseStorage(c, &e->storage);
   free(e->hash);
   memset(e, 0, sizeof *e);
+}
+
+/* "reuse": an evicted entry's storage into the pool (held unchanged); a full pool releases it at once. */
+static void evictToPool(XenosTextureCache *c, XtcEntry *e) {
+  c->counts.evictions++;
+  c->counts.evictBytes[sizeClass(e->storage.bytes)]++;
+  if (c->poolCount < XTC_POOL) {
+    c->pool[c->poolCount].storage = e->storage;
+    c->pool[c->poolCount].epoch = e->lastEpoch;
+    c->poolCount++;
+    c->poolBytes += e->storage.bytes;
+    c->counts.pooled++;
+    free(e->hash);
+    memset(e, 0, sizeof *e);
+  } else {
+    release(c, e);
+  }
+}
+
+static void poolRemove(XenosTextureCache *c, uint32_t i) {
+  c->poolBytes -= c->pool[i].storage.bytes;
+  c->pool[i] = c->pool[--c->poolCount];
+}
+
+/* The largest pooled storage released (to make room within the budget). */
+static void poolReleaseLargest(XenosTextureCache *c) {
+  uint32_t i, best = 0;
+  XtcStorage s;
+  for (i = 1; i < c->poolCount; i++)
+    if (c->pool[i].storage.bytes > c->pool[best].storage.bytes) best = i;
+  s = c->pool[best].storage;
+  poolRemove(c, best);
+  releaseStorage(c, &s);
+  c->counts.poolReleased++;
+}
+
+/* The smallest pooled storage of at least bytes and at most twice them whose last reader has completed; -1: none (*waiting:
+   one would fit but the GPU may still read it). */
+static int poolFit(XenosTextureCache *c, uint32_t bytes, int *waiting) {
+  uint32_t i;
+  int best = -1;
+  *waiting = 0;
+  for (i = 0; i < c->poolCount; i++) {
+    const XtcPooled *p = &c->pool[i];
+    if (p->storage.bytes < bytes || p->storage.bytes / 2 > bytes) continue;
+    if (p->epoch > c->doneEpoch) { *waiting = 1; continue; }
+    if (best < 0 || p->storage.bytes < c->pool[best].storage.bytes) best = (int)i;
+  }
+  return best;
+}
+
+void xtc_set_reuse(XenosTextureCache *c, int on) {
+  if (!on) xtc_pool_drop(c);
+  c->reuse = on != 0;
+}
+
+void xtc_completed(XenosTextureCache *c) { c->doneEpoch = c->epoch++; }
+
+void xtc_pool_drop(XenosTextureCache *c) {
+  while (c->poolCount) {
+    XtcStorage s = c->pool[c->poolCount - 1].storage;
+    poolRemove(c, c->poolCount - 1);
+    releaseStorage(c, &s);
+    c->counts.poolReleased++;
+  }
 }
 
 /* The least recently used entry not used in this update; NULL if there is none. */
@@ -98,12 +174,15 @@ int xtc_use(XenosTextureCache *c, const XtcKey *key, const uint32_t *texels, uin
   XtcEntry *e = NULL, *slot = NULL;
   uint32_t i, bands, band, bytes;
   double t0;
-  int got;
+  int got, sameKey = 0, fit = -1, waiting = 0;
   if (!texels || width == 0 || height == 0 || width > 4096 || height > 4096) { c->counts.refused++; return 0; }
   for (i = 0; i < XTC_MAX_ENTRIES; i++) {
     XtcEntry *x = &c->entry[i];
     if (!x->used) { if (!slot) slot = x; continue; }
-    if (x->width == width && x->height == height && !memcmp(&x->key, key, sizeof *key)) { e = x; break; }
+    if (!memcmp(&x->key, key, sizeof *key)) {
+      if (x->width == width && x->height == height) { e = x; break; }
+      sameKey = 1;
+    }
   }
   bands = (height + XTC_BAND_ROWS - 1) / XTC_BAND_ROWS;
   if (e) {
@@ -113,26 +192,62 @@ int xtc_use(XenosTextureCache *c, const XtcKey *key, const uint32_t *texels, uin
     /* the command checker counts a texture's rows rounded up to 32 (XenosCommandCheck.c, textureLevelBytes) */
     bytes = (p * 4 * ((height + 31) & ~31u) + 4095) & ~4095u;
     if (bytes > c->budget) { c->counts.refused++; return 0; }
-    while (c->held + bytes > c->budget || !slot) {
-      XtcEntry *victim = oldest(c);
-      if (!victim) { c->counts.refused++; return 0; }
-      release(c, victim);
-      c->counts.evictions++;
-      if (!slot) slot = victim;
+    if (!c->reuse) {
+      while (c->held + bytes > c->budget || !slot) {
+        XtcEntry *victim = oldest(c);
+        if (!victim) { c->counts.refused++; return 0; }
+        c->counts.evictBytes[sizeClass(victim->storage.bytes)]++;
+        release(c, victim);
+        c->counts.evictions++;
+        if (!slot) slot = victim;
+      }
+    } else {
+      while (!slot) {
+        XtcEntry *victim = oldest(c);
+        if (!victim) { c->counts.refused++; return 0; }
+        evictToPool(c, victim);
+        slot = victim;
+      }
+      fit = poolFit(c, bytes, &waiting);
+      /* Room within the budget: pooled storage that does not fit is released first (largest first); then the oldest entry
+         goes into the pool, and is taken if it fits. */
+      while (fit < 0 && c->held + bytes > c->budget) {
+        if (c->poolCount) {
+          poolReleaseLargest(c);
+        } else {
+          XtcEntry *victim = oldest(c);
+          if (!victim) { c->counts.refused++; return 0; }
+          evictToPool(c, victim);
+          fit = poolFit(c, bytes, &waiting);
+        }
+      }
+      if (fit < 0) {
+        if (waiting) c->counts.poolNotDone++; else c->counts.poolNoFit++;
+      }
     }
     e = slot;
     e->hash = malloc(bands * 2 * sizeof *e->hash);
     if (!e->hash) { c->counts.refused++; return 0; }
-    t0 = clk(c);
-    got = c->hooks.alloc(c->hooks.context, bytes, &e->storage);
-    c->counts.allocSeconds += clk(c) - t0;
-    if (!got || e->storage.bytes < bytes) {
-      if (e->storage.bytes) c->hooks.release(c->hooks.context, &e->storage);
-      free(e->hash);
-      memset(e, 0, sizeof *e);
-      c->counts.refused++;
-      return 0;
+    if (fit >= 0) {
+      e->storage = c->pool[fit].storage;
+      poolRemove(c, (uint32_t)fit);
+      c->held -= e->storage.bytes;   /* added again below, as for a new allocation */
+      c->counts.reused++;
+    } else {
+      t0 = clk(c);
+      got = c->hooks.alloc(c->hooks.context, bytes, &e->storage);
+      c->counts.allocSeconds += clk(c) - t0;
+      if (!got || e->storage.bytes < bytes) {
+        if (e->storage.bytes && !c->hooks.release(c->hooks.context, &e->storage)) c->counts.releasesRefused++;
+        free(e->hash);
+        memset(e, 0, sizeof *e);
+        c->counts.refused++;
+        return 0;
+      }
+      c->counts.allocated++;
     }
+    c->counts.missBytes[sizeClass(bytes)]++;   /* the bytes needed */
+    if (sameKey) c->counts.missSameKey++; else c->counts.missNewKey++;
     e->used = 1;
     e->key = *key;
     e->width = width;
@@ -150,6 +265,7 @@ int xtc_use(XenosTextureCache *c, const XtcKey *key, const uint32_t *texels, uin
       c->counts.bytesWritten += (double)rows * width * 4;
     }
     e->lastUse = c->update;
+    e->lastEpoch = c->epoch;
     *gpu = e->storage.gpu;
     *pitch = e->pitch;
     return 1;
@@ -164,6 +280,7 @@ int xtc_use(XenosTextureCache *c, const XtcKey *key, const uint32_t *texels, uin
       if (h[0] != e->hash[band * 2] || h[1] != e->hash[band * 2 + 1]) { c->counts.refused++; return 0; }
     }
     c->counts.bandsKept += bands;
+    e->lastEpoch = c->epoch;
     *gpu = e->storage.gpu;
     *pitch = e->pitch;
     return 1;
@@ -184,6 +301,7 @@ int xtc_use(XenosTextureCache *c, const XtcKey *key, const uint32_t *texels, uin
     c->counts.bytesWritten += (double)rows * width * 4;
   }
   e->lastUse = c->update;
+  e->lastEpoch = c->epoch;
   *gpu = e->storage.gpu;
   *pitch = e->pitch;
   return 1;
@@ -193,4 +311,5 @@ void xtc_drop_all(XenosTextureCache *c) {
   uint32_t i;
   for (i = 0; i < XTC_MAX_ENTRIES; i++)
     if (c->entry[i].used) release(c, &c->entry[i]);
+  xtc_pool_drop(c);
 }

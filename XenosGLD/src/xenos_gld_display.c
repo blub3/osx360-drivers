@@ -246,6 +246,17 @@ static void cacheReport(int when) {
   SAY("display: texture cache%s: %u hits, %u misses, %u refused, %u evictions; bands %u written, %u kept; %.1f MiB written, %.1f MiB kept\n",
       when == 1 ? " at the end" : when == 2 ? " at a give-up" : "", (unsigned)k->hits, (unsigned)k->misses, (unsigned)k->refused, (unsigned)k->evictions,
       (unsigned)k->bandsWritten, (unsigned)k->bandsKept, k->bytesWritten / 1048576.0, k->bytesKept / 1048576.0);
+  SAY("display: texture cache storage: %u allocated, %u reused, pool %u in, %u released, no fit %u, not done %u; releases refused %u; "
+      "misses same key %u, new key %u; misses by size (4K<<k) %u %u %u %u %u %u %u %u %u %u %u %u; evictions %u %u %u %u %u %u %u %u %u %u %u %u; "
+      "alloc call %.2f s, map %.2f s\n",
+      (unsigned)k->allocated, (unsigned)k->reused, (unsigned)k->pooled, (unsigned)k->poolReleased, (unsigned)k->poolNoFit,
+      (unsigned)k->poolNotDone, (unsigned)k->releasesRefused, (unsigned)k->missSameKey, (unsigned)k->missNewKey,
+      (unsigned)k->missBytes[0], (unsigned)k->missBytes[1], (unsigned)k->missBytes[2], (unsigned)k->missBytes[3], (unsigned)k->missBytes[4],
+      (unsigned)k->missBytes[5], (unsigned)k->missBytes[6], (unsigned)k->missBytes[7], (unsigned)k->missBytes[8], (unsigned)k->missBytes[9],
+      (unsigned)k->missBytes[10], (unsigned)k->missBytes[11],
+      (unsigned)k->evictBytes[0], (unsigned)k->evictBytes[1], (unsigned)k->evictBytes[2], (unsigned)k->evictBytes[3], (unsigned)k->evictBytes[4],
+      (unsigned)k->evictBytes[5], (unsigned)k->evictBytes[6], (unsigned)k->evictBytes[7], (unsigned)k->evictBytes[8], (unsigned)k->evictBytes[9],
+      (unsigned)k->evictBytes[10], (unsigned)k->evictBytes[11], k->allocCallSeconds, k->allocMapSeconds);
   {
     const XenosTexLogCounts *g = xenos_gpu_exec_texlog_counts();
     if (g)
@@ -660,6 +671,10 @@ static int prepare(void) {
   if (takenLimits.stagetime && takenLimits.cache) {
     xenos_gpu_exec_stagetime(1);
     SAY("display: stagetime: staging's parts per paced update (hash, write, alloc, free, arena), measurement only\n");
+  }
+  if (takenLimits.reuse && takenLimits.cache) {
+    xenos_gpu_exec_reuse(1);
+    SAY("display: reuse (decision 21): evicted GPU storage kept in a pool and reused after its last wait completed\n");
   }
   if (takenLimits.doubles) {
     xtc_copy_doubles = 1;

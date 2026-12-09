@@ -17,8 +17,9 @@
    (decision 16, route 1: linear one-to-one alpha-tested premultiplied copies without the test, xenos_compose_alpha_zero), then
    "texlog" (decision 16, route 3, logging only: the hash against GLEngine's texture revision, xenos_gpu_exec_texlog), then "doubles" (decision 16, route 2: rows into GPU memory through the floating-point registers,
    xtc_copy_doubles; direct only), then "stagetime" (measurement only: staging's parts per paced update,
-   xenos_gpu_exec_stagetime; direct only, needs cache). */
-typedef struct { int mode; uint32_t updates, pixels, starts; int paced, cache, lazy, priv, shrink, pictures, alphazero, texlog, doubles, stagetime; } XenosLimits;     /* mode as XenosDisplayMode */
+   xenos_gpu_exec_stagetime; direct only, needs cache), then "reuse" (decision 21: evicted GPU storage kept in a pool and
+   reused, xenos_gpu_exec_reuse; direct only, needs cache). */
+typedef struct { int mode; uint32_t updates, pixels, starts; int paced, cache, lazy, priv, shrink, pictures, alphazero, texlog, doubles, stagetime, reuse; } XenosLimits;     /* mode as XenosDisplayMode */
 typedef enum { XL_OK = 0, XL_NO_FILE, XL_FORM, XL_NO_STARTS, XL_WRITE, XL_REASONS } XenosLimitsReason;
 const char *xenos_limits_name(XenosLimitsReason reason);
 /* Parses a line; 1 if it is right (a mode, three numbers, nothing else, numbers below 2^31). */
