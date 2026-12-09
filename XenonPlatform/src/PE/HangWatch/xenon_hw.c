@@ -121,6 +121,21 @@ static unsigned int puthex(char *b, unsigned int n, unsigned int max, unsigned i
     return n;
 }
 
+/* d16: hex without leading zeros, at least one digit. */
+static unsigned int putxmin(char *b, unsigned int n, unsigned int max, unsigned int v)
+{
+    static const char hex[] = "0123456789abcdef";
+    int k = 28;
+    while (k > 0 && ((v >> k) & 15) == 0) {
+        k -= 4;
+    }
+    for (; k >= 0 && n + 1 < max; k -= 4) {
+        b[n++] = hex[(v >> k) & 15];
+    }
+    b[n] = 0;
+    return n;
+}
+
 static unsigned int putdec(char *b, unsigned int n, unsigned int max, unsigned int v)
 {
     /* By repeated subtraction of powers of ten: no division. */
@@ -340,26 +355,77 @@ unsigned int xhw_format(char *b, unsigned int max, const struct xhw_state *st, c
 
 /* d15: one status line for the screen's last row, after the first record. The screen row holds
  * 156 characters at 720p: the short parts first, the ticks last (cut first). */
+/* d16: each processor's decrementers since the last check, by the check's processor. A count lower
+ * than the last one (xhw_park set it to 0, then it ran again) counts from 0. */
+void xhw_tick_deltas(struct xhw_state *st, const struct xhw_cpu *cpus, unsigned int ncpu)
+{
+    unsigned int i, t;
+
+    for (i = 0; i < ncpu && i < XHW_MAX_CPUS; i++) {
+        t = cpus[i].ticks;
+        st->tick_delta[i] = !st->tick_ok ? 0 : (t >= st->tick_prev[i] ? t - st->tick_prev[i] : t);
+        st->tick_prev[i] = t;
+    }
+    st->tick_ok = 1;
+}
+
+/*
+ * d16: the status line, drawn at every check from the first on, in this order:
+ *   alive c<check> r<records> | t <decrementers per period, each processor>
+ *   | L<lock word at 0x5180, hex>/<checks in a row it was not 0> | P<panicstr set: 1> D<debugger_cpu, - if -1>
+ *   | e <external interrupts per period>/<last vector, hex>, each processor | i <idle mark, each processor>
+ * '-': a processor the hook never ran on. The idle mark: o outside XenonSMPIdle's spin, I and the low
+ * 16 bits of the last time base it read inside it. The idle marks come last: on a 156-column row
+ * only they are cut, and only when every count is long (a storm).
+ */
 unsigned int xhw_format_alive(char *b, unsigned int max, const struct xhw_state *st,
                               const struct xhw_cpu *cpus, unsigned int ncpu)
 {
-    unsigned int n = 0, i;
+    unsigned int n = 0, i, pir, k, v;
 
+    (void) cpus;
     if (max == 0) {
         return 0;
     }
     b[0] = 0;
-    n = put(b, n, max, "alive: check ");
+    n = put(b, n, max, "alive c");
     n = putdec(b, n, max, st->checks);
-    n = put(b, n, max, " rec ");
+    n = put(b, n, max, " r");
     n = putdec(b, n, max, st->fires);
-    n = put(b, n, max, " | lock ");
-    n = putdec(b, n, max, st->lock_held);
-    n = put(b, n, max, " | beat ");
-    n = putdec(b, n, max, st->beat_same);
-    n = put(b, n, max, " | idle");                 /* I and the low 16 bits of the last tb read, or o */
+    n = put(b, n, max, " | t");
     for (i = 0; i < ncpu && i < XHW_MAX_CPUS; i++) {
-        unsigned int pir = st->pir_of[i], k, v;
+        if (st->pir_of[i] >= XHW_MAX_CPUS) {
+            n = put(b, n, max, " -");
+            continue;
+        }
+        n = put(b, n, max, " ");
+        n = putdec(b, n, max, st->tick_delta[i]);
+    }
+    n = put(b, n, max, " | L");
+    n = putxmin(b, n, max, st->lock_word);
+    n = put(b, n, max, "/");
+    n = putdec(b, n, max, st->lock_held);
+    n = put(b, n, max, st->panicstr != 0 ? " | P1 D" : " | P0 D");
+    if (st->debugger_cpu == 0xffffffffu) {
+        n = put(b, n, max, "-");
+    } else {
+        n = putdec(b, n, max, st->debugger_cpu);
+    }
+    n = put(b, n, max, " | e");
+    for (i = 0; i < ncpu && i < XHW_MAX_CPUS; i++) {
+        pir = st->pir_of[i];
+        if (pir >= XHW_MAX_CPUS) {
+            n = put(b, n, max, " -");
+            continue;
+        }
+        n = put(b, n, max, " ");
+        n = putdec(b, n, max, st->ext_delta[i]);
+        n = put(b, n, max, "/");
+        n = putxmin(b, n, max, xhw_marks[pir].ext_last);
+    }
+    n = put(b, n, max, " | i");
+    for (i = 0; i < ncpu && i < XHW_MAX_CPUS; i++) {
+        pir = st->pir_of[i];
         if (pir >= XHW_MAX_CPUS) {
             n = put(b, n, max, " -");
         } else if (!xhw_marks[pir].idle_in) {
@@ -372,16 +438,6 @@ unsigned int xhw_format_alive(char *b, unsigned int max, const struct xhw_state 
             }
             b[n] = 0;
         }
-    }
-    n = put(b, n, max, " | ext/p");
-    for (i = 0; i < ncpu && i < XHW_MAX_CPUS; i++) {
-        n = put(b, n, max, " ");
-        n = putdec(b, n, max, st->ext_delta[i]);
-    }
-    n = put(b, n, max, " | ticks");
-    for (i = 0; i < ncpu && i < XHW_MAX_CPUS; i++) {
-        n = put(b, n, max, " ");
-        n = putdec(b, n, max, cpus[i].ticks);
     }
     return n;
 }
@@ -425,6 +481,7 @@ static void xhw_snapshot(struct xhw_state *st, unsigned int tbl)
     unsigned int i, pp, e, lock;
 
     st->tb_now = tbl;
+    xhw_tick_deltas(st, xhw_cpus, XHW_MAX_CPUS);        /* d16 */
     for (i = 0; i < XHW_MAX_CPUS; i++) {
         pp = (st->perproc_table != 0) ? R32(st->perproc_table, i * 16 + 0xC) : 0;
         if (pp == 0 || (pp & 3) != 0) {
@@ -569,10 +626,16 @@ int xenon_hw_hook(int type, void *ssp, unsigned int dsisr, unsigned long long da
         xhw.emit(xhw_text, len);
         xhw_probe_stopped(&xhw, mask);
     }
-    if (xhw.fires != 0 && xhw.alive != 0) {
-        unsigned int len = xhw_format_alive(xhw_alive_text, sizeof(xhw_alive_text), &xhw, xhw_cpus,
-                                            XHW_MAX_CPUS);
+    if (xhw.alive != 0) {                               /* d16: at every check, from the first on */
+        unsigned int t0, t1, len;
+        __asm__ volatile ("mftb %0" : "=r" (t0));
+        len = xhw_format_alive(xhw_alive_text, sizeof(xhw_alive_text), &xhw, xhw_cpus, XHW_MAX_CPUS);
         xhw.alive(xhw_alive_text, len);
+        __asm__ volatile ("mftb %0" : "=r" (t1));
+        xhw.alive_ticks = t1 - t0;
+        if (xhw.alive_ticks > xhw.alive_max) {
+            xhw.alive_max = xhw.alive_ticks;
+        }
     }
     __asm__ volatile ("sync" ::: "memory");
     return XHW_NOT_HANDLED;

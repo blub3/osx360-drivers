@@ -21,7 +21,12 @@
  *   - each check reads, for each processor, per_proc +0x814 (external interrupts) and the words at
  *     +0x80 and +0x998, the TLB-invalidate lock word at physical 0x5180, and panicstr,
  *     debugger_cpu and debugger_sync; the record prints them;
- *   - after the first record, each check hands a one-line status to alive() (the screen's last row);
+ *   - d16: from the first check on, each check hands a one-line status to alive() (the screen's last
+ *     row; d15 did so only after the first record): a photo after any stop, even one of all
+ *     processors at once, shows the last check. The line: the check and the records; per processor
+ *     its decrementers in the last period; the lock word and the checks it was held; panicstr set
+ *     and debugger_cpu; per processor its external interrupts in the last period and the last
+ *     vector; the idle marks. The time each alive() call took is kept (alive_ticks, alive_max);
  *   - with probe on, after the first record with stopped processors, Tiger's cpu_signal sends each
  *     of them one AST message (SIGPast, what Tiger itself sends): its return value, the message word
  *     before it, and the target's IPI count then are kept; the record shows them beside the counts now.
@@ -112,6 +117,9 @@ struct xhw_state {
     unsigned int          lock_word, lock_held;      /* 0x5180; checks in a row it was not 0 */
     unsigned int          panicstr, debugger_cpu, debugger_sync;
     unsigned int          tb_now;                    /* the time base of this check */
+    unsigned int          tick_ok;                   /* d16: 1 once tick_prev holds a check's counts */
+    unsigned int          tick_prev[XHW_MAX_CPUS], tick_delta[XHW_MAX_CPUS];   /* d16: per period */
+    unsigned int          alive_ticks, alive_max;    /* d16: time base ticks of the last and longest alive() */
     const char           *panic_text;                /* XenonPE's unpacked panic text, if any */
     unsigned int          pir_of[XHW_MAX_CPUS];      /* logical processor -> PIR (marks) */
     unsigned int          probe_on, probe_mask, probe_check;
@@ -135,6 +143,7 @@ void         xhw_note(struct xhw_cpu *c, unsigned int tb, unsigned int srr0, uns
                       unsigned int lr, unsigned int thread);
 void         xhw_note2(struct xhw_cpu *c, unsigned int tb, unsigned int srr0, unsigned int srr1,
                        unsigned int lr, unsigned int thread, unsigned int pid, const char *name);
+void         xhw_tick_deltas(struct xhw_state *st, const struct xhw_cpu *cpus, unsigned int ncpu);   /* d16 */
 unsigned int xhw_format_alive(char *buf, unsigned int max, const struct xhw_state *st,
                               const struct xhw_cpu *cpus, unsigned int ncpu);
 int          xhw_check(struct xhw_state *st, const struct xhw_cpu *cpus, unsigned int ncpu,

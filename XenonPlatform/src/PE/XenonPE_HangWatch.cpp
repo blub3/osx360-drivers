@@ -49,6 +49,7 @@ static char     sHangTestText[4096];
 static char     sHangFirstText[4096];
 static bool     sHangFirstKept  = false;
 static char     sHangScreenText[4096 + 1024];
+static UInt32   sHangAliveDrawn = 0;           // d16: the status row's cells drawn at the last check
 
 extern "C" const char *gXenonPanicTextBuffer;
 
@@ -188,7 +189,7 @@ void XenonPE::setupHangWatch(void) {
   XESYSLOG("Hang watch installed on perfIntHook at 0x%08lx: record %s at 0x%X, font %p, sinks %s",
            (unsigned long) sHangHookAddr, _hangRecordMap != NULL ? "mapped" : "not mapped",
            kXenonHangRecordBase, _isoFont, _hangWatchSinks ? "on" : "off");
-  XESYSLOG("Hang watch d15: hook 0x%08lx, PerProcTable 0x%08lx, panicstr %p, debugger_cpu %p, "
+  XESYSLOG("Hang watch d16 (status row at every check): hook 0x%08lx, PerProcTable 0x%08lx, panicstr %p, debugger_cpu %p, "
            "debugger_sync %p, probe %s (cpu_signal %p)",
            (unsigned long) xhw.self_addr, (unsigned long) xhw.perproc_table, xhw.panicstr_p,
            xhw.debugger_cpu_p, xhw.debugger_sync_p, xhw.probe_on ? "on" : "off", sHangCpuSignal);
@@ -244,11 +245,12 @@ void XenonPE::hangWatchEmit(const char *text, UInt32 length, bool test) {
 }
 
 //
-// d15: after the first record, each check's status on the screen's last row. Interrupt time.
+// d16: from the first check on, each check's status on the screen's last row, the text's cells only
+// (drawPanicLastRowCells). Interrupt time.
 //
 void XenonPE::hangWatchAlive(const char *text, UInt32 length) {
   (void) length;
-  drawPanicLastRow(text);
+  drawPanicLastRowCells(text, &sHangAliveDrawn);
 }
 
 //
@@ -266,6 +268,8 @@ void XenonPE::publishHangWatch(void) {
   setProperty("XenonHangWatchFires", xhw.fires, 32);
   setProperty("XenonHangWatchLastMask", xhw.last_mask, 32);
   setProperty("XenonHangWatchBeats", xhw.beats, 32);
+  setProperty("XenonHangWatchAliveTicks", xhw.alive_ticks, 32);   // d16: the last status row's draw, time base ticks
+  setProperty("XenonHangWatchAliveMax", xhw.alive_max, 32);       // d16: the longest so far
   char ticks[6 * 12 + 1];
   UInt32 n = 0;
   for (UInt32 i = 0; i < XHW_MAX_CPUS; i++) {

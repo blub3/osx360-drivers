@@ -280,6 +280,46 @@ void XenonPE::drawPanicScreen(const char *title, const char *text) {
 }
 
 //
+// d16: the status row at every check. Every character cell of the text is drawn, each in one pass
+// (background and glyph together), and the cells a longer earlier text used are blanked; the rest of
+// the row is left as it is. WindowServer or the screen saver may paint over the row between checks,
+// so no cell is skipped as unchanged: the row stands as of the last check. *drawn keeps how many cells
+// the last call drew. Interrupt time: no lock, no allocation, no log.
+//
+void XenonPE::drawPanicLastRowCells(const char *text, UInt32 *drawn) {
+  PE_Video video;
+  getConsoleInfo(&video);
+  UInt32 width = video.v_width, height = video.v_height;
+  UInt32 rowWords = video.v_rowBytes / sizeof(UInt32);
+  if (width < 64 || height < 64 || width > 4096 || height > 4096 || _fbMem == NULL || _gpuMem == NULL ||
+      _isoFont == NULL || drawn == NULL) {
+    return;
+  }
+  UInt32 columns = (width - 32) / kIsoFontWidth;
+  UInt32 rows = (height - 32) / kIsoFontHeight;
+  UInt32 y0 = 16 + (rows - 1) * kIsoFontHeight;
+  UInt32 length = 0;
+  while (text != NULL && length < columns && text[length] != 0 && text[length] != '\n') {
+    length++;
+  }
+  UInt32 cells = (*drawn > length) ? *drawn : length;
+  if (cells > columns) {
+    cells = columns;
+  }
+  for (UInt32 column = 0; column < cells; column++) {
+    UInt8 c = (column < length) ? (UInt8) text[column] : (UInt8) ' ';
+    const UInt8 *glyph = _isoFont + c * kIsoFontHeight;
+    UInt32 x0 = 16 + column * kIsoFontWidth;
+    for (UInt32 gy = 0; gy < kIsoFontHeight; gy++) {
+      for (UInt32 gx = 0; gx < kIsoFontWidth; gx++) {
+        panicPixel(x0 + gx, y0 + gy, width, rowWords, ((glyph[gy] & (1 << gx)) != 0) ? kPanicTitle : kPanicBackground);
+      }
+    }
+  }
+  *drawn = length;
+}
+
+//
 // d15: clears the last text row of the panic screen's layout (scale 1) and writes one line there.
 // For the hang watch's status after its first record; at interrupt time, no lock, no wait.
 //

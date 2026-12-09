@@ -15,6 +15,10 @@
  *   7. d15: repeated samples and threads are written once with xN; pid:name follows a thread; the
  *      kernel line and the marks line appear once a snapshot was taken, with the age in ms, the
  *      external count per period, the idle mark, the probe; the alive line; the struct sizes.
+ *   8. d16: the decrementers per period (0 at the first snapshot, from 0 after a park); the alive
+ *      line before any record, in the lead's order (check, decrementers, lock word, panicstr and
+ *      debugger_cpu, externals and last vector, idle marks); six processors fit the 156-column row,
+ *      and in an interrupt storm only the idle marks pass column 156.
  * Exit 0 when all pass.
  */
 #include <stdio.h>
@@ -203,12 +207,55 @@ int main(void)
     CHECK(strstr(text, "PIR 1 idle IN spins 77 tb 0000abcd") != NULL, "idle mark of cpu1");
     CHECK(strstr(text, "cpu2 ticks 0 still 0:\n     th\ncpu3 ticks 0") != NULL, "a processor never watched: no marks line");
     n = xhw_format_alive(text, sizeof(text), &st, c, XHW_MAX_CPUS);
-    CHECK(strcmp(text, "alive: check 1050 rec 4 | lock 19 | beat 0 | idle o Iabcd o o o o"
-                       " | ext/p 0 0 0 0 0 294000 | ticks 0 8 0 0 0 8") == 0, "alive line: %s", text);
+    CHECK(strcmp(text, "alive c1050 r4 | t 0 0 0 0 0 0 | L1/19 | P0 D- | e 0/0 0/0 0/0 0/0 0/0 294000/78"
+                       " | i o Iabcd o o o o") == 0, "alive line: %s", text);
     st.pir_of[2] = XHW_MAX_CPUS;
     (void) xhw_format_alive(text, sizeof(text), &st, c, XHW_MAX_CPUS);
-    CHECK(strstr(text, " | idle o Iabcd - o o o") != NULL, "alive line, a processor never seen: %s", text);
+    CHECK(strstr(text, " | t 0 0 - 0 0 0 | ") != NULL && strstr(text, " | e 0/0 0/0 - 0/0 ") != NULL &&
+          strstr(text, " | i o Iabcd - o o o") != NULL, "alive line, a processor never seen: %s", text);
     CHECK(xhw_format_alive(small, 10, &st, c, XHW_MAX_CPUS) == 9 && small[9] == 0, "alive line in a short buffer");
+
+    /* 8. d16 */
+    reset(&st, c);
+    memset(xhw_marks, 0, sizeof(struct xhw_mark) * XHW_MAX_CPUS);
+    c[0].ticks = 100; c[1].ticks = 50;
+    xhw_tick_deltas(&st, c, XHW_MAX_CPUS);
+    CHECK(st.tick_ok == 1 && st.tick_delta[0] == 0 && st.tick_delta[1] == 0, "first snapshot: no decrementers per period yet (%u %u)",
+          st.tick_delta[0], st.tick_delta[1]);
+    c[0].ticks = 235;                                  /* processor 1 still */
+    xhw_tick_deltas(&st, c, XHW_MAX_CPUS);
+    CHECK(st.tick_delta[0] == 135 && st.tick_delta[1] == 0, "per period: %u %u", st.tick_delta[0], st.tick_delta[1]);
+    xhw_park(&c[1]);
+    c[1].ticks = 7;                                    /* parked (0), then 7 decrementers after the restart */
+    c[0].ticks = 370;
+    xhw_tick_deltas(&st, c, XHW_MAX_CPUS);
+    CHECK(st.tick_delta[0] == 135 && st.tick_delta[1] == 7, "after a park counts from 0: %u %u", st.tick_delta[0], st.tick_delta[1]);
+    st.checks = 3; st.fires = 0;                       /* before any record */
+    st.pir_of[0] = 0; st.pir_of[1] = 1;
+    for (i = 2; i < XHW_MAX_CPUS; i++) {
+        st.pir_of[i] = XHW_MAX_CPUS;
+    }
+    st.debugger_cpu = 0xffffffffu;
+    n = xhw_format_alive(text, sizeof(text), &st, c, XHW_MAX_CPUS);
+    CHECK(strcmp(text, "alive c3 r0 | t 135 7 - - - - | L0/0 | P0 D- | e 0/0 0/0 - - - - | i o o - - - -") == 0,
+          "alive line before any record: %s", text);
+    st.panicstr = 0x00345678; st.debugger_cpu = 1; st.lock_word = 0x1; st.lock_held = 2;
+    (void) xhw_format_alive(text, sizeof(text), &st, c, XHW_MAX_CPUS);
+    CHECK(strstr(text, " | L1/2 | P1 D1 | ") != NULL, "lock, panicstr set and debugger_cpu: %s", text);
+    for (i = 0; i < XHW_MAX_CPUS; i++) {               /* six processors, busy, all in the idle spin */
+        st.pir_of[i] = i; st.tick_delta[i] = 135; st.ext_delta[i] = 1234;
+        xhw_marks[i].ext_last = 0x7c; xhw_marks[i].idle_in = 1; xhw_marks[i].idle_tb = 0xabcd;
+    }
+    st.checks = 99999; st.fires = 4; st.debugger_cpu = 5; st.lock_held = 19;
+    n = xhw_format_alive(text, sizeof(text), &st, c, XHW_MAX_CPUS);
+    CHECK(n <= 156 && n == strlen(text), "six processors fit the row: %u columns: %s", n, text);
+    for (i = 0; i < XHW_MAX_CPUS; i++) {
+        st.ext_delta[i] = 294000;                      /* an interrupt storm on all six */
+    }
+    n = xhw_format_alive(text, sizeof(text), &st, c, XHW_MAX_CPUS);
+    CHECK(strstr(text, " | i") != NULL && (unsigned) (strstr(text, " | i") - text) <= 156 &&
+          strstr(text, " | e 294000/7c 294000/7c 294000/7c 294000/7c 294000/7c 294000/7c | i") != NULL,
+          "a storm: all but the idle marks within 156 columns (%u): %s", n, text);
 
     printf(fails ? "XHW TEST FAIL, %d failures\n" : "XHW TEST PASS, 0 failures\n", fails);
     return fails ? 1 : 0;
