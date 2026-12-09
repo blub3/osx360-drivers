@@ -4,6 +4,12 @@ Non-GPU platform work on Mac OS X 10.4.11 for the Xbox 360 Slim. GPU results sta
 
 ## Next step
 
+**21:10 (2026-12-09): `hw16` H1 to H4 PASS; R1 (PIR 0 + PIR 1) running since 21:07:22, on the owner's 21:05 words** (entry "`hw16` on one processor").
+- H2 by the owner's eyes: the status row there and counting with the screen saver running ("Yes, start it", 21:05). H3: the row's draw takes 1.8 ms.
+- The first start (21:05:55) stopped itself at the start check (a 3 s race with the recorder's first line); fixed, nothing started then.
+- **Next:** R1 ends about 23:09:40. At a pass: PIR 1 stopped by the run, `xbox-health.sh --no-gpu-suite`, the Xbox left on `hw16` with one processor, the records to the G5, P1 to P5 written here. At a STOP: nothing is done; the owner's photos in the morning; read by the entry's "At a STOP".
+- No stick change, no start, and nothing with more than one processor without the owner's own words, quoted with their time.
+
 **20:53 (2026-12-09): part B's records read; Tiger's checks of `XH16.MKE` PASS** (entry "after the owner's restart"; the lead's message after 20:48).
 - Part B: no kernel line after 10:06:02. The last fsynced line on the SSD is 10:58:22 (Xbox clock), 7 s before the last live line, 10:58:29.
 - `XH16.MKE` `6baef650…`: 8 kexts, 7 byte-identical to the stick's `XRSN.MKE`, XenonPlatform `35088be6…`; valid; linked with 0 undefined.
@@ -301,6 +307,42 @@ make -C XenonPlatform OSX_VERSION=tiger DARLING_SHELL= AS=/usr/bin/as \
 ```
 
 - Firmware passes no boot-args and the console has no working NVRAM. Test builds enable a feature with a personality property in the test mkext, for example `XenonPmapStats`.
+
+## 2026-12-09: `hw16` on one processor: H1 to H4 PASS; R1 started (21:00 to 21:06, my claim; the lead's messages after 20:58 and 21:05)
+
+**The state:** `hw16` (`HW16.ELF` `bc2efb4c…`, `XH16.MKE` `6baef650…`), booted 20:58:21 by the owner's eject, a cache boot (`BootXCacheHits` `0xc2`, 64,661 free pages), one processor. The lead staged it and restored the stick's default to `rfsen` (20:59); HEALTH PASS 21:00:06 (the lead). Nothing loaded by hand. The screen is 1920×1080: the copy takes about 542 ms a screen in 68 bands, so the row is at rows 1040 to 1055.
+
+**S5 (criteria of 11:24, amended 20:53):**
+- **H1: PASS.** `system.log` 20:58:38: "Hang watch installed on perfIntHook at 0x00363ab8: record mapped at 0x8104000" and "Hang watch d17 (status row at every check, kept from the screen copy): … probe on". `kextstat`: XenonPlatform 0.0.5.
+- **H3: PASS.** 5 reads 3 s apart (21:00:46 to 21:00:58, Xbox clock):
+  - `Fires` 0;
+  - `AliveTicks` 88,217, 88,860, 87,882, 87,896 and 87,873 ticks (1.76 to 1.78 ms; the limit 500,000);
+  - `AliveMax` 297,773 ticks (6.0 ms), from the first draw, which blanks the whole row once;
+  - `Checks` 111 to 120 in 12 s, one per 1.33 s.
+  - `Ticks` (cpu0's decrementer count) rose about 288 a second, so the row's `t` shows about 387 a period.
+- **H4: PASS.** WindowServer 74, loginwindow 95, Dock 152, Finder 159; SSH; no `panic.log`.
+- **H2: PASS by the owner's eyes.**
+  - I started the screen saver at 21:01:39 (Xbox clock; `open` of `ScreenSaverEngine.app`, pid 1283, Flurry, 32 % of the processor); `Checks` was 150 then.
+  - The lead asked the owner at 21:03: "Is the line there and counting, and may cpu0's sibling start for the 120-minute run?"
+  - The owner at 21:05 (desk note owner 21:05): "Yes, start it".
+  - Not read by the owner: the exact rise of the check number in 60 s. The 44 to 45 a minute rests on `Checks` (one per 1.33 s in H3's reads).
+
+**S6:** the same answer is the owner's own words for R1: PIR 0 + PIR 1 on `hw16`, up to 120 minutes, hands off. It covers no further processor, no other profile and no restart.
+
+**S7, R1:**
+- **The first start (21:05:55, PC clock) stopped itself at the start check.**
+  - The recorder (started 21:06:04, Xbox clock) wrote its first line at 21:06:05, just after the run's 3 s check looked for it.
+  - So "FAIL: the recorder wrote no line with av=1; nothing more started" (exit 2). No processor was started and the KW stream was not begun.
+  - The recorder and the load loop it left running on the Xbox were killed (21:06:47; `logger` line). None was left (21:07).
+  - The check now waits up to 15 s more for the first line (`smp6r-run.sh`). The folder is kept as `OUT_R1-failed-start`.
+- **R1 started again at 21:07:22 (PC clock, `run.log`'s GO line)**, the same command into `OUT_R1b`: `CPUS=1 KW=1 STOP_AFTER=1 smp6r-run.sh OUT_R1b 120 120`, in my scratch folder (copied to the G5 at the end).
+- 120 s on one processor, then `xenon-cpu-start 1` (PIR 1), then 120 min, then PIR 1 stopped.
+- **PIR 1 up:** `xenon-cpu-start 1` at 21:09:35, `IOCPUState=Running`, `avail=2` at 21:09:38; "2 RUNNING at 21:09:40". The 120 min end at about 23:09:40.
+  - S6 (21:09:42): `hw.availcpu` 2; the same GUI pids as S0 (the screen saver 1283 too); no `panic.log`; the hang watch at 509 checks, 0 fires, cpu1's decrementer count 1,413 and rising, `AliveTicks` 128,562 (2.6 ms; the row now has two processors' fields).
+  - The recorder's lines have `av=2` with `c1` rising (21:09:41 to 21:09:43); the KW stream read 0 throughout.
+- The recorder `smp6r-rec.pl` `a0792637…` (1 s, fsynced, `kw=`), `kwread.pl` `f54bb9f0…` every 0.5 s, the ping every 0.2 s, the heartbeat every 2 s, the load loops every 60 s; the screen saver left alone (running since 21:01:39).
+- The desk: my claim, quiet since 21:05.
+- At a STOP nothing is done to the Xbox, and the screen is left for the owner's photos in the morning. At a pass: PIR 1 stopped by the run, then `xbox-health.sh --no-gpu-suite` (XenosGPU is not loaded on `hw16`), and the Xbox left running on `hw16` with one processor.
 
 ## 2026-12-09: after the owner's restart: part B's records, Tiger's checks of `XH16.MKE` (20:50 to 20:53, my claim; the lead's message after 20:48)
 
