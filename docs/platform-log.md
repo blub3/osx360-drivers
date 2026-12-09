@@ -4,6 +4,13 @@ Non-GPU platform work on Mac OS X 10.4.11 for the Xbox 360 Slim. GPU results sta
 
 ## Next step
 
+**23:12 (2026-12-09): R1 PASS: PIR 0 + PIR 1 ran 120 min on `hw16` without a hang** (entry "R1 PASS").
+- P1 to P5 pass: `rec.txt` complete, 100 % line rate, 0 fires, the checks +5,351, PIR 1 stopped, HEALTH PASS.
+- The Xbox is left on `hw16` with one processor; the desk released.
+- Not one variable against part B: XenosGPU was loaded in B, not in R1; B had no hang watch.
+- **Next:** proposed to the lead: R2 (PIR 0 + 2 + 4), on the owner's own words and a fresh boot; perhaps also R1 with XenosGPU b22 loaded, to rule the GPU driver out.
+- No stick change, no start, and nothing with more than one processor without the owner's own words, quoted with their time.
+
 **22:27 (2026-12-09): the PC restarted at about 22:21 during R1; R1 runs on; the PC-side watchers are back since 22:26:15** (entry "R1: the PC restarted").
 - The Xbox's recorder and load loop ran on; the driving script and every PC-side stream were lost, with their files in `/tmp`.
 - `smp6r-run.sh RESUME=1 END_AT=…` (`c7e7bab`) watches again, starting nothing on the Xbox, and ends R1 at 23:09:40 as planned.
@@ -312,6 +319,52 @@ make -C XenonPlatform OSX_VERSION=tiger DARLING_SHELL= AS=/usr/bin/as \
 ```
 
 - Firmware passes no boot-args and the console has no working NVRAM. Test builds enable a feature with a personality property in the test mkext, for example `XenonPmapStats`.
+
+## 2026-12-09: R1 PASS: PIR 0 + PIR 1 (cpu0's sibling) for 120 min on `hw16` (21:09:38 to 23:09:40; my claim; the owner's 21:05 words)
+
+**The state:** `hw16` (d17, `XH16.MKE` `6baef650…`), the cache boot of 20:58:21. XenosGPU **not** loaded (in part B, b22 was loaded by hand). The screen saver ran from 21:01:39 to the end (`ss=1` in all 7,316 lines). PC-side streams only from 22:26:06 (entry "R1: the PC restarted").
+
+**The result, by the criteria of 11:24 (amended 20:53):**
+- **P1: PASS.** There was no STOP.
+  - From 22:26:06 to the end, the PC's heartbeat: 1,261 beats, the longest gap 3 s; the ping: 12,653 replies, the longest gap 0.2 s; 0 stalls.
+  - For the time before (the hole), `rec.txt`: 7,188 lines in 7,188 s from 21:09:37 to 23:09:24, no gap over 2 s.
+- **P2: PASS.** After the start, 0 recorder lines have an `av` other than 2.
+- **P3: PASS.** `smp6r-check.py`, T3: the decrementer advanced in every line on both processors (per second: cpu0 270 decrementer and 106 external, cpu1 262 and 17). T2: a line rate of 100.0 %.
+- **P3b: PASS.** No `panic.log`. WindowServer 74, loginwindow 95, Finder 159 and Dock 152 kept their pids from the start to S1 and S2. Crash logs: 16 before and after.
+- **P4: PASS.** `XenonHangWatchFires` was 0 at every snapshot. `XenonHangWatchChecks` went from 509 (S6, 21:09:42) to 5,860 (S1, 23:09:42): **+5,351**, which is exactly the expected 7,200 s / 1.3455 s (the limit was 5,080).
+- **P5: PASS.**
+  - `xenon-cpu-start 1 stop` at 23:09:49: `IOCPUState=stopped`, `avail=1` at 23:09:51. S2: 6/1, the same pids, the hang watch at 0 fires with cpu1's count back to 0.
+  - `xbox-health.sh --no-gpu-suite --crashes 16` at 23:10 (PC clock): **HEALTH PASS** (desktop processes, 16 crash logs, no panic log, an 8 MiB Ethernet round trip, audio `say` 0).
+
+**Information:**
+- **The lock word:**
+  - the recorder's `kw=`: 0 in all 7,316 lines;
+  - the KW stream (22:26 to 23:09): 5,180 reads, 1 not 0 (value 1 at 22:38:38.248, Xbox clock), never two in a row.
+  - This is like A2 and B.
+- **The load:** 120 cycles after the start. From L4 on, one loop took about 5.4 to 5.5 s and six loops 18.6 to 19.2 s (L3 at the start: one 12.25 s).
+- **Temperatures:** cpu at most 69.57 °C (22:24:10), 69.08 °C at the end; fan 27.
+- **Memory:** free pages from 3,167 to 5,256; wired from 9,934 to 10,325; 77 pageouts in all.
+- **The status row:** `AliveTicks` 128,562 to 181,799 ticks (2.6 to 3.6 ms) with two processors. `AliveMax` stayed at 297,773 (the first draw).
+
+**What R1 shows and does not show:**
+- **Shown:** cpu0 and its sibling, the two threads of core 0, ran 120 min together on this boot with the screen saver and the load loops, without a hang.
+- **Against the three readings of 11:24:**
+  - If the cause were "a core runs both threads" (mean 90 min), a hang within 120 min had a 74 % chance. Not hanging had a 26 % chance.
+  - Under "added processors" (mean 150 min) it was 45 %; under "pairs" (mean 450 min) it was 77 %.
+  - One run is weak evidence. It lowers "a core runs both threads" but does not exclude it.
+- **Not the same as part B** in two ways besides the processors:
+  - XenosGPU b22 was loaded in B (and in A, which passed with 0 + 2), and not in R1;
+  - R1 ran d17 with the hang watch, and B ran `rfsen` without it.
+  - So R1 against B is not one variable.
+- **R2** (PIR 0 + 2 + 4: three processors on three cores, no core with both threads) is the next step that separates the readings. It needs the owner's own words.
+
+**Records:**
+- PC: `session-baseline/2026-12-09-hw16-hangwatch/r1-platform/` (`OUT_R1c/`, `rec-R1.txt`, `load-R1.txt`, `MD5SUMS`).
+- G5: `records/2026-12-09/r1-hw16/` (MD5s checked).
+- Xbox: `~/osx360-platform/smp6r/rec-R1.txt` (`6337d3bb…`) and `load-R1.txt` (`fc3cc711…`), the whole files with the lines after the stop.
+- `rec.txt` fetched at the end: `788db46c…`.
+
+**Left:** the Xbox on `hw16` with one processor. The recorder and the load loop were stopped by hand at 23:10 after the end (their records were already fetched). Nothing loaded by hand. The stick was not touched by me (the lead restored `default=rfsen` at 20:59).
 
 ## 2026-12-09: R1: the PC restarted at about 22:21; the watchers resumed at 22:26:15 (my claim; the lead's message after 22:24)
 
