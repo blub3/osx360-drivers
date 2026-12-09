@@ -830,17 +830,59 @@ owner may look during the run; it is recorded, not judged.
 
 None is decisive.
 
+## 2026-12-09 07:27 to 08:01: NW-1 and NW-3 composed on `rfsen`; Tiger's checks of all three pass
+
+The lead's tasks of 12-09 morning (the owner is away all day: no start, no
+stick change). The scratchpad copies of 12-08 were gone; the G5's copies
+matched their sums and were used.
+
+- **New names**, because `XNWR.MKE` and `XN3R.MKE` name the `XRF1.MKE` builds
+  in the records (neither was ever on the stick): `nw1s` and `nw3s`, S for
+  `rfsen`. All free in `osx360boot.2026-12-08-default-after-hw14-hang.md5`.
+
+  | Profile | Archive | ELF | XenonEthernet |
+  | --- | --- | --- | --- |
+  | `nw1s` (was `nw1r`) | `XN1S.MKE` `3f8a5e364c9f50b54acb10bed926378d` | `NW1S.ELF` `8df8ebde2920604fa4201c1cba22363f` | 0.0.6d7 (`9ac095c2…`, plist `fc1cd7ca…`), as in `XNWR.MKE` |
+  | `nw3s` (was `nw3r`) | `XN3S.MKE` `04b72f1474f9361216b33acc4255e086` | `NW3S.ELF` `b787d7163c1c2805bc8617a47fc8f796` | 0.0.6d8 (`ae7ac066…`, plist `f60df04a…`), as in `XN3R.MKE` |
+  | `nw5c` | `XN5C.MKE` `95dce713d4067b5d61033f422139948f` | `NW5C.ELF` `25c02241…` (`firmware`'s) | 0.0.6d9 (`c150f94e…`) |
+
+- **Composed** with `repack_kext.py` on `XRSN.MKE` `92025222…` (the copy in
+  `gpu-work/mkext-compare/`, sum checked), the kexts taken unchanged from
+  the old archives. The ELFs are `RFSEN.ELF` `19ec648b…` with the archive
+  name changed (`xbox360-profile-elf.py`, 3 bytes each). `mkext-diff.py
+  XRSN.MKE NEW OLD`: 7 kexts identical, XenonEthernet identical to the old
+  archive's; `nw1s` 492 imports (+2, the timer event source and
+  `kOSBooleanTrue`), `nw3s` 489 (+2, −3 filter methods). Every added import
+  is in `XRSN.MKE`'s union. Copies: G5 `~/osx360-build/network/nw1s/` and
+  `nw3s/`.
+- **Tiger's checks** (`XenonEthernet/tools/tiger-check.sh`), under my claim
+  07:59 to 08:00 on the `rfsen` cache boot of 06:55:54, one processor,
+  XenosGPU b22 loaded by hand (`gpu`'s). For each of `XN5C.MKE`, `XN1S.MKE`
+  and `XN3S.MKE`:
+  - `mkextunpack` of the archive and of the stick's `XRSN.MKE` (only
+    read): 8 kexts each; the 7 others identical with `diff -r`.
+  - `kextload -n -t -z`: "appears to be valid".
+  - `kextload -n -z -s` at this boot's addresses (IONetworkingFamily
+    `0x1e2ed000`, IOPCIFamily `0x19270000`, XenonEthernet `0x1e316000`):
+    exit 0, no output, 9 symbol files.
+
+  `nw5c`'s new import, `IONetworkInterface::getParameter`, links against
+  the running IONetworkingFamily. Nothing was loaded: `kextstat` had 50 lines
+  before and after, with XenonEthernet 0.0.6d1 as booted. Files are on the
+  Xbox in `~/osx360-network/nw5c/`, `nw1s/` and `nw3s/`.
+- **A 20 ms ping at rest, 15 s:** 750 of 750 answered, longest 5 ms, no
+  deaf window. This is a sample with b22 loaded, not the base.
+- `nw1-test.sh` now names `nw1s` and takes `rfsen` as P0's base (the same
+  screen copy as `rfsh1`; the longest reply at rest at most 30 ms, as
+  before). The criteria of `nw1r` hold for `nw1s` unchanged.
+
 ## Next step
 
-0. `nw5c` (the counts alone): the open looks above at the next start, then a
-   start of `nw5c` if the owner wants it (about 15 minutes with the owner
-   at the console for two starts). `XNWR.MKE` and `XN3R.MKE` were composed
-   on `XRF1.MKE` (`rfsh1`); the default is `rfsen` (`XRSN.MKE`) since
-   2026-12-07, so both need composing again before their sittings.
-1. The `nw1r` sitting (queue entry 28,
-   renamed from `nw1u`); its start is the owner's. If it passes: the kext
-   of `network/nw4-panic-on-nw1` for `platform` (decision 4), composed on
-   `XRF1.MKE`.
-2. N6 (the flood on `rfsh1`) only if the lead and the owner want it.
-3. NW-2 on the fixed code; NW-3's archive composed again on `XRF1.MKE`
-   (`XN3U.MKE` was composed on `XGDV.MKE`) and its sitting after `nw1r`.
+0. `nw5c` (the counts alone, queue entry 41): ready; its start is the
+   owner's.
+1. The `nw1s` sitting (queue entry 28, formerly `nw1r`): ready; its start
+   is the owner's. If it passes: the kext of `network/nw4-panic-on-nw1` for
+   `platform` (decision 4), composed on `XRSN.MKE`.
+2. N6 (the flood on the default) only if the lead and the owner want it.
+3. NW-2 on the fixed code (queue entry 19); NW-3's sitting on `nw3s` after
+   `nw1s`.

@@ -3,9 +3,9 @@
 #
 # Runs on the Linux host, after the Xbox booted a test profile: the default's drivers with only
 # XenonEthernet replaced, keys XenonEthernetRxRestart and XenonEthernetTestKnobs on. Since
-# 2026-12-06 19:55 that is nw1r (NW1R.ELF + XNWR.MKE: rfsh1's drivers, the default since 18:42,
-# with XenonEthernet 0.0.6d7: full-ring kick and receive watchdog). Before it nw1u (the same
-# kext on gdvfix's drivers, never run) and nw1t (0.0.6d2, WANT_VER=0.0.6d2). The desk is
+# 2026-12-09 that is nw1s (NW1S.ELF + XN1S.MKE: rfsen's drivers, the default since 2026-12-07,
+# with XenonEthernet 0.0.6d7: full-ring kick and receive watchdog). Before it nw1r (the same
+# kext on rfsh1's drivers), nw1u (on gdvfix's; neither run) and nw1t (0.0.6d2, WANT_VER=0.0.6d2). The desk is
 # claimed and the stick's default is already back on the default profile (so that a restart
 # after a lost link boots it). BASE=gdvfix gives the old judgment of P0 (recorded only).
 #
@@ -142,7 +142,8 @@ log "mbuf clusters in use at start: $C0"
 # ---- P0: the base. The old screen copy (gdvfix) held interrupts off for 0.3 to 0.7 s and filled
 # the ring at the flood's rate in every window (the lead's finding, 2026-12-06 16:40). rfsh1's
 # copy (bands with interrupts on) is the base since 18:42: on its boot of 17:32:14 the 20 ms ping
-# had a longest reply of 9 ms at rest. So P0 checks that the base is rfsh1's: the kernel's
+# had a longest reply of 9 ms at rest. rfsen (the default since 2026-12-07) is rfsh1 with only
+# XenonSMC changed (the sensor poll). So P0 checks that the base has rfsh1's copy: the kernel's
 # refresh line, and the longest reply at rest at most 30 ms (the ring at 8500 frames/s).
 # Then the floods fill the ring only on the test knob's holds (and the small flood's bursts).
 GAPS="python3 -I $(dirname "$0")/ping-gaps.py 20"
@@ -151,7 +152,7 @@ REFRESH=$(x "grep -h 'kernel\\[0\\]:.*refresh candidates' /var/log/system.log | 
 log "XenonPE: ${REFRESH:-no refresh line}"
 ping -i 0.02 -c 750 -W 1 "$XBOX_IP" > "$D/nw1-ping20-rest.txt" 2>&1
 g=$($GAPS < "$D/nw1-ping20-rest.txt"); log "20 ms ping at rest: $g"
-if [ "${BASE:-rfsh1}" = rfsh1 ]; then
+if [ "${BASE:-rfsen}" = rfsen ] || [ "$BASE" = rfsh1 ]; then
   m=$(echo "$g" | sed -n 's/.*replies at most \([0-9]*\) ms.*/\1/p')
   [ -n "$REFRESH" ] || fail "P0 no refresh line of XenonPE in system.log: not rfsh1's copy"
   [ "${m:-999}" -le 30 ] || fail "P0 longest reply at rest ${m:-?} ms (at most 30 wanted; rfsh1's base 9 ms)"
