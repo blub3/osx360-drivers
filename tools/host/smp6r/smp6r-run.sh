@@ -16,6 +16,10 @@
 #   S0 also saves kextstat's non-Apple lines.
 #   Every snapshot also has the hang watch's counters (ioreg -c XenonPE: ioreg -l stops at IODTNVRAM here; for R1 on hw16, P4).
 #   The start check waits up to 15 s more for the recorder's first line (R1's first start, 21:05:55 on 12-09, failed a 3 s race).
+#   RESUME=1      watch a run whose recorder and loops already run on the Xbox (the PC side was lost: the
+#                 PC restarted at about 22:21 on 12-09 during R1): start nothing there, read rec.txt's last
+#                 line instead of the start check; use with CPUS=none, BASE_S 0, START_AV = the running count
+#   END_AT=EPOCH  the PC's time (date +%s) at which the main watch ends, instead of MINUTES after the start
 # 2026-12-09 08:3x (the lead's suggestions after 08:02; the log's addendum of 08:3x):
 #   CPUS=none     start no processor: a continuation on the same boot (an empty CPUS still means the default)
 #   KW=1          also the KW stream: kwread.pl (root, on the Xbox in the run folder) prints Tiger's
@@ -27,6 +31,7 @@
 export LC_ALL=C; set -u
 out=${1:?usage: smp6r-run.sh OUTDIR [BASE_S] [MINUTES] [ssoff]}; base=${2:-120}; min=${3:-60}; ssmode=${4:-}
 cpus=${CPUS:-1 2 3 4 5}; [ "$cpus" = none ] && cpus=; av0=${START_AV:-1}; stopafter=${STOP_AFTER:-0}; kwon=${KW:-0}
+resume=${RESUME:-0}; endat=${END_AT:-}
 stoplist=${STOP_LIST:-$(echo $cpus | tr ' ' '\n' | sort -rn | tr '\n' ' ')}
 nwant=$(( av0 + $(echo $cpus | wc -w) ))
 here=$(cd "$(dirname "$0")" && pwd); mkdir -p "$out"; L=$out/run.log
@@ -94,9 +99,15 @@ say "GO: base ${base} s with $av0 processor(s), then start logical ${cpus:-none}
 snap S0
 ping -D -O -i 0.2 "$ip" > "$PG" 2>&1 & pp=$!
 hb & hp=$!
+if [ "$resume" = 1 ]; then
+T=30 x "cd $R && logger -t platform-smp6r 'PC-side watchers resume; the recorder and loops untouched' && grep -v -e '^VM' -e '^TEMP' rec.txt | tail -1 && tail -1 load.txt" 2>&1 \
+  | while IFS= read -r l; do say "[resume] $l"; done
+grep -q "\[resume\] [0-9][0-9]:.* av=$av0 " "$L" || { say "FAIL: the recorder's last line has no av=$av0; nothing done"; summary; stopall; exit 2; }
+else
 T=30 x "mkdir -p $R && cd $R && rm -f rec.txt load.txt && logger -t platform-smp6r 'recorder and loops start' && (sudo nohup perl smp6r-rec.pl rec.txt $(( (base + min * 60) / 60 + 8 )) $ssmode > rec.err 2>&1 &) && (nohup sh smp6r-load.sh load.txt $(( (base + min * 60) / 60 + 5 )) > load.err 2>&1 &) && sleep 3 && for i in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15; do grep -q ' av=' rec.txt && break; sleep 1; done; grep -v -e '^VM' -e '^TEMP' rec.txt | tail -1 && tail -1 load.txt" 2>&1 \
   | while IFS= read -r l; do say "[start] $l"; done
 grep -q "\[start\] [0-9][0-9]:.* av=$av0 " "$L" || { say "FAIL: the recorder wrote no line with av=$av0; nothing more started"; summary; stopall; exit 2; }
+fi
 live & lp=$!
 if [ "$kwon" = 1 ]; then kw & kp=$!; sleep 3; say "KW: $(head -1 "$out/kw.log" | cut -d' ' -f2-) first read: $(grep ' KW [0-9]' "$out/kw.log" | head -1 | cut -d' ' -f2-)"; fi
 watch "$base" || { summary; stopall; exit 3; }
@@ -111,7 +122,8 @@ for n in $cpus; do
 done
 say "$nwant RUNNING at $(date +%T) (SIX running when 6)"
 snap S6
-watch $(( min * 60 )) || { summary; stopall; exit 3; }
+if [ -n "$endat" ]; then left=$(( endat - $(date +%s) )); [ $left -lt 0 ] && left=0; say "the main watch ends at $(date -d @$endat +%T) ($left s from now)"; else left=$(( min * 60 )); fi
+watch $left || { summary; stopall; exit 3; }
 say "TIME UP: ${min} min with $nwant"
 snap S1
 T=60 x "cd $R && cat rec.txt" > "$out/rec.txt" 2>/dev/null
