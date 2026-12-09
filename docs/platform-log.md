@@ -4,6 +4,12 @@ Non-GPU platform work on Mac OS X 10.4.11 for the Xbox 360 Slim. GPU results sta
 
 ## Next step
 
+**11:33 (2026-12-09): d17 replaces d16 as `hw16`'s XenonPlatform; `XH16.MKE` is now `6baef650…`** (entry "d17 for `hw16`"; the lead's message after 11:25).
+- The screen copy leaves the status row alone under `XenonHangWatch` (`shared:` commit `e93256f` of `XenonPE_GPU.cpp`, for `gpu` through the lead), so the row stays after an all-at-once stop, screen saver or not.
+- Two clean builds `35088be6…`, 502 imports as before, host test PASS. d16's archive is kept beside it as superseded.
+- R1's H2 is now "the row stands for 60 s with the screen saver running".
+- **Next:** unchanged from 11:24 (`HW16.ELF`, then the sitting S1 to S7).
+
 **11:24 (2026-12-09): d16 and `XH16.MKE` are built; R1's criteria are written** (entry "the hang watch d16"; the lead's message after 11:10).
 - **d16** (`5555763` on `platform/hw1-hangwatch`): the status row at every check, from the first on, so a photo after an all-at-once stop shows the last check.
   - The row: check, decrementers per period, the lock word, `panicstr`/`debugger_cpu`, externals per period with the last vector, idle marks.
@@ -290,6 +296,44 @@ make -C XenonPlatform OSX_VERSION=tiger DARLING_SHELL= AS=/usr/bin/as \
 
 - Firmware passes no boot-args and the console has no working NVRAM. Test builds enable a feature with a personality property in the test mkext, for example `XenonPmapStats`.
 
+## 2026-12-09: d17 for `hw16`: the screen copy leaves the status row alone; `XH16.MKE` rebuilt (host lane 11:26 to 11:33; the lead's message after 11:25)
+
+**Why:** with d16 the row would be on the screen after only about half of the all-at-once stops. The screen saver paints the frame buffer's row over, and the screen copy writes that band to GPU memory about every 1.24 s (entry below). The screen saver cannot be kept off. The lead asked whether the copy could leave the row alone under `XenonHangWatch`, the default path unchanged without it, and counted it as part of the same change.
+
+**What changed** (two commits on `platform/hw1-hangwatch`; d16's `5555763` and d15's `be517c4` below them unchanged):
+- **`5e0cd15`, my files (0.0.5d17):**
+  - `xhw_row_span` (the row's rows for a screen height, the layout the draw uses: 688 to 704 at 720 rows) and `xhw_copy_ranges` (a copy's rows without the row's, up to two ranges), in `xenon_hw.c`, host-tested;
+  - `XenonPE::hangWatchCopyRanges`: false until the row was drawn once, and while the watch is off (shutdown), so without the key the copy is as before;
+  - the first draw blanks the row's whole width once, since that band is no longer refreshed from the frame buffer.
+- **`e93256f`, `shared: XenonPE_GPU.cpp`** (the `gpu` thread's file, alone in its commit, through the lead):
+  - the timer's band copy asks `hangWatchCopyRanges` before its timed copy;
+  - on false it makes the unchanged call with `first` and `end`; on true it copies the ranges it gets, so the row's band (43 of 45 at 720 rows) copies nothing.
+  - `refreshFramebuffer()` (the start, the panic path, and the timer without band or interrupt keys) is not touched. So the row is kept only on profiles with a band or interrupt key, as `hw16` (from `rfsen`) has.
+- **The frame buffer store is kept:** it costs half the stores of a draw, but `refreshFramebuffer()`'s full copies (at a panic) then carry the row too.
+- **Timing, as I see it:** the copy does one band of 45 less per cycle (about 6 ms of copying in about 1.24 s, with interrupts on under `rfsen`'s key). The processors' timing changes by no more than that. I agree with the lead that this is part of making the row visible, not a second variable for R1.
+
+**Checks:**
+- **Host test: XHW TEST PASS, 0 failures**, case 9 new.
+  - The row is at 688 to 704 for 720 rows and at 1040 to 1056 for 1080.
+  - For bands of 32, 16, 8 and 720 rows, the copy's own loop leaves the row uncopied and copies every other row exactly once.
+  - Three broken versions each fail with exit 1: the row one text row up (2 failures); the row copied (4); the row above it never copied (3).
+- **G5, from clean twice** (`hw17`, `hw17b`; load 0.14): exit 0 and 0 warnings.
+  - **XenonPlatform `35088be6fda97ff98c1acf5acb9a5de3`** (193,348 bytes) both times.
+  - `nm -u`: **502 imports, the same list as d15's and d16's** (`imports-d17.txt`).
+  - One 32-bit `divwu` more (the division by the font height in `xhw_row_span`); no 64-bit division, no float.
+- **The archive `XH16.MKE`, now `6baef65093d715fef4eca8be33a519a4` (479,840 bytes):**
+  - `XRSN.MKE` with only XenonPlatform replaced, by `repack_kext.py`; the other 7 entries byte-identical.
+  - Against `XHW15.MKE` only XenonPlatform's executable differs; the plist is the same bytes (`81b7fabf…`).
+  - On the G5 in `~/osx360-build/platform/hw16-mkext/`, with d16's archive beside it as `XH16-superseded-47b24c5a.MKE`; `MD5SUMS` lists all three files.
+- **Not done:** Tiger's checks (the Xbox is hung; S3 of R1's criteria), `HW16.ELF` (`firmware`, ordered by the lead at 11:2x), staging.
+
+**R1's criteria (below) changed for d17:**
+- S3: XenonPlatform `35088be6…`;
+- H1: the d17 log line and 0.0.5d17;
+- **H2: the row stands for 60 s with the screen saver running** (started by hand, the owner's eyes or two photos);
+- H3: judged on `AliveTicks`, since `AliveMax` includes the one-time blanking;
+- a missing row after a stop is no longer expected.
+
 ## 2026-12-09: the hang watch d16 and its archive `XH16.MKE`; R1's criteria (host lane 11:12 to 11:24, written before any run; the lead's message after 11:10)
 
 **What changed against d15** (commit `5555763` on `platform/hw1-hangwatch`, on top of d15's `be517c4`, which stays as the fallback): one thing, the status row.
@@ -329,7 +373,7 @@ make -C XenonPlatform OSX_VERSION=tiger DARLING_SHELL= AS=/usr/bin/as \
   - `HW16.ELF`: `firmware`, through the lead.
   - Staging (the holder, with the owner).
 
-### R1's criteria (written 11:24, before any run)
+### R1's criteria (written 11:24, before any run; S3, H1 to H3 and the reading of a missing row changed at 11:33 for d17, entry above)
 
 **Not without the owner's own words** for this run (two processors), quoted with their time. Each step that restarts the Xbox needs the owner's go.
 
@@ -341,14 +385,19 @@ make -C XenonPlatform OSX_VERSION=tiger DARLING_SHELL= AS=/usr/bin/as \
   - Copies `rec-partB.txt` and `load-partB.txt` next to them (R1's recorder writes `rec.txt` again), and all three to the G5 (`records/2026-12-09/run0912/three-xbox/`).
 - **S3. Tiger's checks of `XH16.MKE`** (about 5 min, on the same start). Each must pass, or there is no `hw16` today:
   - Tiger's `mkextunpack`: exit 0 and 8 kexts for `XH16.MKE` and for the stick's `XRSN.MKE` (read in place, copied);
-  - the other 7 executables and plists byte-identical; XenonPlatform `ff5d2085…`;
+  - the other 7 executables and plists byte-identical; XenonPlatform `35088be6…` (d17; `XH16.MKE` `6baef650…`);
   - `kextload -n -t -z`: "appears to be valid"; the no-load link: exit 0, 0 undefined;
   - `/mach_kernel` `def99c6e…`.
 - **S4. Staging** by the holder, by the boot safety protocol: `XH16.MKE`, `HW16.ELF`, the XeLL entry `hw16`; then the start into `hw16` on the owner's go. `desk.sh state` names the boot's kind; the record names it.
 - **S5. `hw16` with one processor, the first 2 min.** Each must hold, or no R1 on `hw16` (the lead decides: `hw15` is the fallback):
-  - **H1:** `system.log` has "Hang watch d16 (status row at every check)" and "Hang watch installed … record mapped"; `kextstat` shows XenonPlatform 0.0.5d16.
-  - **H2:** the screen's last row reads `alive c…`, and `XenonHangWatchChecks` rises by 44 to 45 a minute (60 / 1.3455 s).
-  - **H3:** `XenonHangWatchFires` 0; **`XenonHangWatchAliveMax` at most 500,000 ticks (10.0 ms)**, well under the 31 ms that `cpu_signal_handler` waits for a sender's message (d15's header, [read] at 0x93a10). `AliveTicks` and `AliveMax` go into the record: the draw's measured cost.
+  - **H1:** `system.log` has "Hang watch d17 (status row at every check, kept from the screen copy)" and "Hang watch installed … record mapped"; `kextstat` shows XenonPlatform 0.0.5d17.
+  - **H2: the row stands for 60 s with the screen saver running** (needs the owner's eyes or two photos):
+    - I start the screen saver as the console user (`open` of `ScreenSaverEngine.app`, as T0 on 12-08) and note the time;
+    - for 60 s the last row stays readable over Flurry, whole and steady, not flickering and not covered;
+    - its check number rises by 44 to 45 in those 60 s (60 / 1.3455 s), and `XenonHangWatchChecks` does the same.
+  - **H3:** `XenonHangWatchFires` 0; **`XenonHangWatchAliveTicks` at most 500,000 ticks (10.0 ms) in each of 5 reads a few seconds apart**, well under the 31 ms that `cpu_signal_handler` waits for a sender's message (d15's header, [read] at 0x93a10).
+    - `AliveMax` is recorded but not judged: it includes the first draw, which blanks the row's whole width once (about 20,000 more pixels).
+    - `AliveTicks` and `AliveMax` go into the record: the draw's measured cost.
   - **H4:** SSH, WindowServer, Finder and Dock running.
 - **S6. The owner's own words for R1.**
 - **S7. R1:** PIR 0 + **PIR 1** (cpu0's sibling), with smp6r's readers as in part B:
@@ -375,7 +424,7 @@ make -C XenonPlatform OSX_VERSION=tiger DARLING_SHELL= AS=/usr/bin/as \
   - `P1`: a panic was under way (`D` names the processor in the debugger);
   - `e`: tens of thousands a period means kind 2 (a storm), and the vector names its source;
   - `i`: `I` with 16 bits means that thread was in `XenonSMPIdle`'s spin.
-- **The row is missing or partly Flurry:** the band copy came after the last draw. That is expected in about half of the hangs with the screen saver running. It is not a fail of d16. Then smp6r's readers speak alone, as in B.
+- **The row is missing or partly Flurry:** with d17 the screen copy no longer writes the row, so this is not expected after H2 passed. Possible causes, to be written down, not guessed between: the stop came during a draw (about 4 ms of each 1.35 s), the watch was off, or something else wrote GPU memory there. Then smp6r's readers speak alone, as in B.
 - **A full record on the screen** (a staggered stop, the `hw14` picture): read it by the "Kind 1", "Kind 2" and "Kind 3" lines of the entry "the hang watch d15".
 - **The hang time, set against R1's start:** the chance of a hang within 120 min is 74 % if the rule is cores running both threads (mean 90 min), 55 % for added processors (150 min), and 23 % for pairs (450 min). R1 alone separates the rules weakly; R2 (PIR 0 + 2 + 4: never, 75 and 150 min) makes the pair.
 
