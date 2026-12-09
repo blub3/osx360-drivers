@@ -4,6 +4,21 @@ Non-GPU platform work on Mac OS X 10.4.11 for the Xbox 360 Slim. GPU results sta
 
 ## Next step
 
+**11:03 (2026-12-09): two processors passed 120 min; three hung after 52.6 min** (entries "three processors … HANG", "part A2", "part A", the criteria's addenda).
+- **Two (PIR 0 + PIR 2):** 08:04:26 to 10:05:14, no hang and no processor stop.
+- **Three (+ PIR 1):**
+  - from 10:06:31; everything, the pings too, ended between 10:59:06.48 and 10:59:06.69 PC time;
+  - no warning in the last lines; the TLB-invalidate lock word 0 to the last read (against kind 1 as the start).
+- **The Xbox is hung**, untouched since, and the desk was released as hung at 11:02. It needs the owner's power cycle.
+- **Next:**
+  - After the restart, a few minutes of looks: B's fsynced `rec.txt` and `load.txt` on the Xbox, and `system.log` from 10:58.
+  - Proposed to the lead, each on the owner's own words and a fresh boot:
+    - **R1:** PIR 0 + PIR 1 only, ideally on `hw15` with d15;
+    - **R2:** PIR 0 + PIR 2 + PIR 4.
+    - They separate "the cores that run both threads" from "the count" and "the pairs".
+  - Host lane: the analysis, with the sibling question added.
+- No stick change, no start, and nothing with more than one processor without the owner's own words, quoted with their time.
+
 **07:56 (2026-12-09): the lead's points 3, 4 and 1 are done** (entries "the hang watch d15", "two, then three processors", "the console part").
 - **d15:**
   - Commits `7c40b98`, `2ce3cf3` and `be517c4` on `platform/hw1-hangwatch`. XenonPlatform `f69ef938…`.
