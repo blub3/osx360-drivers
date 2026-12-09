@@ -132,6 +132,18 @@ The tasks of `docs/GPU-DRIVER-ROADMAP.md`. Update a row exactly as the rows abov
 
 Newest first.
 
+- **2026-12-09 07:55, host lane (the lead's request): what can move toward levels 1 and 2 without queue 42, ranked, and the first one analysed: the 300k pixel cap is not what keeps a paced update inside one refresh.**
+  - **Ranking:**
+    1. **The pixel cap.** It refused 422 of the scenes' 608 refusals (resize 351, window-bench and scene 5 too).
+    2. **The slow-region rule.** It refused 186 (the Dock 144, the menu 39): a region the CPU path once took over 100 ms for stays refused.
+    3. **Level 2 (the driver from the first login).** A design question for the owner (start through Aurora or by eject, training at boot). Last today.
+    - If all 608 were taken: 3883 of 3941, 98.5 % fully on the GPU. The cap alone: about 93 %. Level 1 (95 %) needs both.
+  - **The cap, from the 07:33 run's display log (`tools/gpu/cap-split.py`):**
+    - 1088 regions were refused as too many pixels: 713 of 300k to 600k pixels, 5 of 600k to 1M, 316 of 1M to 1.5M, 54 of 1.5M to 2.07M (full screen). None larger.
+    - The taken updates' drawing after the paced wait: median 2.5 ms, at most 6.7 ms, against one refresh of 16.7 ms. At 200k pixels and above it is 8.8 ns per pixel. That predicts 8.8 ms for 1M pixels and 13.2 ms for 1.5M, but 18.3 ms for a full screen, which is over one refresh.
+    - The cost before the wait is staging, median 23 to 46 ms. Queue 42 measures that.
+  - **Proposal (to the lead, not run):** the run line's cap from 300000 to 1500000, as its own run after queue 42, so the two results stay apart. Criteria as for queue 42, plus 0 paced updates over one refresh at the larger sizes. Full-screen regions stay refused until a split into two paced halves is designed.
+
 - **2026-12-09 07:52, decision 21: the storage pool (`reuse`) built, host tests PASS, G5 build PASS; GLD r6 `a280700ad1e4d9c76787eace369fd370` (G5 `~/osx360-build/gpu/r6-out`, from `ac02df6`); run script `tools/host/scenes-ru.sh`; queue entry 42. Nothing on the Xbox.**
   - **Term 1 (replay first):** the 07:33 run's records hold no sizes of misses or evictions. The display log has only the cache totals, the GLD log has none. So no replay was possible. r6 counts them: misses and evictions in 12 size classes (below 4 KiB << k), misses with the same key at another size, and with `stagetime` the allocation's kernel call and its mapping apart (`xenos_alloc_split`). All of it goes on one more report line ("texture cache storage").
   - **What r6 does (terms 2 and 3):** without `reuse`, r5's behaviour. The miss path is the old code, and test-texture-cache's output is byte for byte the old one. With `reuse` (direct, needs cache):
