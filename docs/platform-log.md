@@ -311,6 +311,66 @@ make -C XenonPlatform OSX_VERSION=tiger DARLING_SHELL= AS=/usr/bin/as \
 
 **Left:** nothing loaded or changed. Files only, in `~/osx360-platform/hw15/` and `~/osx360-platform/tbcheck/`. The stick was not written. Released at 07:55.
 
+## 2026-12-09: three processors (PIR 0, 1, 2), part B: HANG after 52.6 min; everything stopped at once, the pings too; the lock word 0 to the last read (written 11:02)
+
+- **The state:**
+  - The same boot as A and A2: `rfsen`'s cache boot of 06:55:54, with XenosGPU b22 (`gpu`'s).
+  - PIR 2 had run since 08:04:26, 2 h 55 min at the hang.
+  - The screen saver ran all the time (pid 3621, `ss=1` in every line).
+- **The run:**
+  - B started at 10:05:53. `xenon-cpu-start 1` (PIR 1) returned `0x0`, and `avail=3` at 10:06:31; "3 RUNNING" at 10:06:33.
+  - Records: scratchpad `run0912/three/`, and on the G5 under `records/2026-12-09/run0912/three/`. The checksums of `rec-live.txt`, `kw.log`, `hb.log` and `run.log` are the same on both.
+- **The end** (PC times; the Xbox's clock was then 37 s behind):
+  - The last heartbeat at 10:59:05 (Xbox 10:58:28).
+  - The recorder's last line in the live copy: Xbox 10:58:29, received 10:59:05.
+  - `kwread.pl`'s last read: Xbox 10:58:29.643, received 10:59:06.241.
+  - The last ping reply at 10:59:06.482 (`icmp_seq` 15353). The next ping, 0.2 s later, had no answer, nor any after it.
+  - **So all of it ended between 10:59:06.48 and 10:59:06.69, after 52 min 35 s with three.**
+  - SSH: "not responding" at 10:59:13, "connect timed out" at 10:59:21, "No route to host" at 10:59:35 (ARP no longer answered).
+  - STOP at 10:59:36. Nothing has been done to the Xbox since.
+- **The last lines, one a second** (no warning at this resolution):
+  - Every processor's decrementer advanced in each of the last 6 lines: cpu0 170 to 203, PIR 1 330 to 486, PIR 2 185 to 217 a line.
+  - External interrupts at the usual rates: cpu0 76 to 114 a line, PIR 1 and PIR 2 0 to 5. Over B the averages were 105, 3.2 and 3.0. PIR 1's count was unchanged in the last 2 lines; runs of up to 10 lines occurred earlier in B.
+  - At 10:58:20: CPU 71.76 °C, GPU 67.76 °C, EDRAM 62.71 °C, the fan at 27; free pages 10,178, wired 11,453.
+- **The lock word:**
+  - `kwread.pl`'s last 8 reads (Xbox 10:58:26.140 to 10:58:29.643) were 0, and so was `kw=` in the recorder's last lines.
+  - Over B: `kwread.pl` 2 of 6,353 not 0 (10:13:36.463 and 10:14:48.537), the recorder 1 of 3,147 (10:45:40). Each was alone.
+- **Against the criteria (addendum 2):**
+  - **Kind 1:** "0 in each reader's last four reads while the heartbeat still came" holds. So this hang speaks **against a stuck holder of the TLB-invalidate lock as the start.**
+    - It does not exclude one that got stuck after the last read. That read came about 0.45 s before the first unanswered ping.
+    - Page faults ran at about 3,700 a second (44.2 M at 10:58:20, against 5.4 M at 08:02). [read] `handlePF` takes that lock in two places; how often a fault passes them is not read. So a pile-up within 0.5 s is possible, not shown.
+  - **Kind 2:** no storm built up in the last lines. One would have to start within the last second.
+  - **Kind 3:** no decrementer stopped before the end.
+  - **Unlike `hw14`:**
+    - There, five processors stopped while cpu0 went on and the pings were answered.
+    - Here cpu0, which takes the Ethernet interrupts, stopped with the others, within 0.2 s of their last sign.
+- **What the lengths say** (addendum 2's table, with the 120-min pass of two):
+  - **The joint likelihood** of "two passing 120 min, three hanging at 52.6 min", by the rule for the rate, for a six-processor mean of 29.9 min (and of 54 min):
+    - with the added processors: 0.0030 (0.0032);
+    - with the pairs: 0.0036 (0.0026);
+    - three at once: 0.0015 (0.0009).
+  - **So three are enough.** A pile-up that needs more than three processors is now the least likely of these.
+  - **The only change from the 120-min pass to this hang is PIR 1, cpu0's sibling on core 0.** This was the point of starting PIR 1 last (the 07:58 addendum).
+  - **A fourth rule fits best: the rate goes with the cores that run both threads.** Six processors have 3 such cores, three have 1, two have 0.
+    - Its likelihood is 0.0062 (0.0045).
+    - It predicts a mean of 90 (162) min with three, and no hang with PIR 0 + PIR 2.
+    - [guess] One hang does not decide it.
+  - **Two runs would separate the rules:**
+    - **PIR 0 + PIR 1** (one core, both threads): both-threads 90 min, added processors 150, pairs 450.
+    - **PIR 0 + PIR 2 + PIR 4** (three cores, one thread each): both-threads never, added processors 75, pairs 150.
+    - Each needs the owner's own words and a fresh boot. The hang watch d15 (`XHW15.MKE`, queue 43) under one of them would name the kind.
+- **Aside, the clock:**
+  - The Xbox's clock lost 27 s against the PC in 2 h 57 min. The offset was 10 s at 08:02, 19 s at 09:04, 28 s at 10:05 and 37 s at 10:59: 9.2 s an hour, 0.25 %.
+  - That is the ratio of 49.875 to 50 MHz, the same with two and with three processors. It matches queue 22 (the firmware's declared time base, 50,000,000 instead of 49,875,000). It is not a sign of kind 3.
+- **Left on the Xbox:**
+  - It is hung, and needs the owner's power cycle.
+  - Nothing was loaded by platform, and the stick is untouched.
+  - B's `rec.txt` and `load.txt` (fsynced) and `system.log` can be read after the restart. They show whether the SSD kept a later line than the network did.
+- **Next step:**
+  - After the owner's restart, read B's `rec.txt` and `load.txt`, and the end of `system.log` from 10:58.
+  - Propose the two separating runs to the lead.
+  - The host lane goes on.
+
 ## 2026-12-09: two processors, part A2: PASS (60 more min, 09:05:11 to 10:05:14; 120 min with two in all); part B, three processors, started 10:06:33 (written 10:06)
 
 - **A2** (the same boot; no processor started; both lock-word readers on; records in `run0912/two-b/`):
