@@ -4,6 +4,11 @@ Non-GPU platform work on Mac OS X 10.4.11 for the Xbox 360 Slim. GPU results sta
 
 ## Next step
 
+**22:27 (2026-12-09): the PC restarted at about 22:21 during R1; R1 runs on; the PC-side watchers are back since 22:26:15** (entry "R1: the PC restarted").
+- The Xbox's recorder and load loop ran on; the driving script and every PC-side stream were lost, with their files in `/tmp`.
+- `smp6r-run.sh RESUME=1 END_AT=…` (`c7e7bab`) watches again, starting nothing on the Xbox, and ends R1 at 23:09:40 as planned.
+- **Next:** at 23:09:40 S1, the records, the check, PIR 1 stopped, S2, `xbox-health.sh --no-gpu-suite`, the records to the G5; then P1 to P5 here. At a STOP nothing is done.
+
 **21:10 (2026-12-09): `hw16` H1 to H4 PASS; R1 (PIR 0 + PIR 1) running since 21:07:22, on the owner's 21:05 words** (entry "`hw16` on one processor").
 - H2 by the owner's eyes: the status row there and counting with the screen saver running ("Yes, start it", 21:05). H3: the row's draw takes 1.8 ms.
 - The first start (21:05:55) stopped itself at the start check (a 3 s race with the recorder's first line); fixed, nothing started then.
@@ -307,6 +312,24 @@ make -C XenonPlatform OSX_VERSION=tiger DARLING_SHELL= AS=/usr/bin/as \
 ```
 
 - Firmware passes no boot-args and the console has no working NVRAM. Test builds enable a feature with a personality property in the test mkext, for example `XenonPmapStats`.
+
+## 2026-12-09: R1: the PC restarted at about 22:21; the watchers resumed at 22:26:15 (my claim; the lead's message after 22:24)
+
+**What happened:** this PC restarted at about 22:21 (`uptime` 3 min at 22:25:07). The owner, 22:23 in the lead's thread: "I accidentally shut you down. The program from platform is still running on the xbox, can you save the current run?" (desk note owner 22:24).
+- Lost: `smp6r-run.sh` (the driver of R1), the ping, the heartbeat stream, the live copy of `rec.txt`, the KW stream and `kwread.pl` on the Xbox (it ended with its SSH session), and all their files: they were in my scratch folder under `/tmp`, which the restart emptied. That includes `OUT_R1-failed-start` and `OUT_R1b`.
+- **Not lost:** on the Xbox, the recorder (`smp6r-rec.pl`, pid 1605, to about 23:17) and the load loop (pid 1607, to about 23:14) ran on. `rec.txt` and `load.txt` are complete there.
+- The lead's read-only look at 22:24, under the owner's word: two processors active, the hang watch at 3,833 checks with 0 fires, the screen saver running, cpu 69.4 °C. It copied `rec.txt` (5,537 lines, 21:07:28 to 22:24:20, no gap over 3 s, `kw=0` in all 4,612 data lines) and `load.txt` to `session-baseline/2026-12-09-hw16-hangwatch/r1-saved/`.
+
+**My look at 22:25 (Xbox clock 22:25:03):** `hw.availcpu` 2; recorder 1605 and load loop 1607 running; the last line `22:25:03 av=2`, with `c0` and `c1` both rising; `load.txt` L78. `kwread.pl` was not running.
+
+**The watchers again**, from 22:26:06 (PC clock), started from nothing on the Xbox:
+- `RESUME=1 CPUS=none START_AV=2 STOP_AFTER=1 STOP_LIST=1 KW=1 END_AT=1796854180 smp6r-run.sh OUT_R1c 0 45` (`c7e7bab`), in `session-baseline/2026-12-09-hw16-hangwatch/r1-platform/` (on disk, not `/tmp`).
+- `RESUME=1` reads `rec.txt`'s last line in place of the start check and starts no recorder, loop or processor. It writes one `logger` line on the Xbox.
+- S0 (22:26:09): 6/2 processors; the GUI pids as at R1's start (WindowServer 74, loginwindow 95, Dock 152, SystemUIServer 158, Finder 159, the screen saver 1283); no `panic.log`; 16 crash logs, as at R1's start; the hang watch 3,918 checks, 0 fires, `AliveTicks` 181,799.
+- `[resume]`: `22:25:59 av=2 …`. `kwread.pl` again (pid 25321, its first read 22:26:02 on the Xbox clock, 0). "2 RUNNING at 22:26:15".
+- The ping, the heartbeat and the live copy of `rec.txt` are running. The Xbox clock is now about 13 s behind the PC (the heartbeat 22:26:11 at PC 22:26:24).
+- **The hole:** the PC-side streams have nothing from R1's start (21:07:22) to 22:26:06. `rec.txt` on the Xbox has no hole, and it is the record P1 to P3 are judged on. P1 (the heartbeat) can be judged by the PC only from 22:26:06; before that, `rec.txt`'s line rate and the hang watch's check count stand for it.
+- **The end:** the main watch ends at 23:09:40, the planned end (120 min after "2 RUNNING at 21:09:40"). Then, by the same script: S1, `rec.txt` and `load.txt` fetched, `smp6r-check.py OUT 2`, PIR 1 stopped (`xenon-cpu-start 1 stop`), S2. Then `xbox-health.sh --no-gpu-suite --crashes 16`, and the folder copied to the G5 (`records/2026-12-09/r1-hw16/`). The Xbox stays on `hw16` with one processor; no shutdown.
 
 ## 2026-12-09: `hw16` on one processor: H1 to H4 PASS; R1 started (21:00 to 21:06, my claim; the lead's messages after 20:58 and 21:05)
 
