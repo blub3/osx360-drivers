@@ -27,7 +27,11 @@ while (time < $end) {
     my $av = `/usr/sbin/sysctl -n hw.availcpu`; chomp $av;
     my @sp = map { /^\s*(\d+)\s+(\d+)\s+(\S+)\s+ScreenSaverEngi/ ? ("$1<$2:$3") : () } `/bin/ps -axco pid,ppid,stat,command`;
     my $ss = scalar @sp;   # ssp= pid<ppid:stat of each: a relaunch shows as a new pid, a stuck engine as the same one
-    put(sprintf("%02d:%02d:%02d av=%s %s ss=%d%s\n", $t[2], $t[1], $t[0], $av, $c, $ss, $ss ? ' ssp=' . join(',', @sp) : ''));
+    # kw= added 2026-12-09 (the lead's suggestion after 08:02): Tiger's TLB-invalidate lock word at 0x5180
+    # (1 = held, 0 = free; kwread.pl says where it is), read last so that it is the newest value of the line;
+    # at the end of the line so that smp6r-check.py's parse (av= ... ss=) is unchanged
+    my $kw = rd(0x5180);
+    put(sprintf("%02d:%02d:%02d av=%s %s ss=%d%s kw=%x\n", $t[2], $t[1], $t[0], $av, $c, $ss, $ss ? ' ssp=' . join(',', @sp) : '', $kw & 0xffffffff));
     if ($ssoff && $ss) {
         system('/usr/bin/killall', 'ScreenSaverEngine');
         put(sprintf("SSKILL %02d:%02d:%02d exit %d\n", $t[2], $t[1], $t[0], $? >> 8));

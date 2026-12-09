@@ -14,11 +14,17 @@
 #   STOP_AFTER=1  at the end (time up, not at a hang) stop the processors started by this and
 #                 earlier runs, in the order given by STOP_LIST (default: CPUS reversed)
 #   S0 also saves kextstat's non-Apple lines.
+# 2026-12-09 08:3x (the lead's suggestions after 08:02; the log's addendum of 08:3x):
+#   CPUS=none     start no processor: a continuation on the same boot (an empty CPUS still means the default)
+#   KW=1          also the KW stream: kwread.pl (root, on the Xbox in the run folder) prints Tiger's
+#                 TLB-invalidate lock word every 0.5 s over its own SSH session, into OUTDIR/kw.log
+#   The live copy of the recorder's lines and the KW stream restart by themselves after a lost session
+#   (a long run outlives a network blip); a restart is written into run.log.
 # Exit 0: the time ran out (read the check). 3: no heartbeat for 30 s (a hang: ask the owner for a
 # photo, whether the pointer moves, then power off). 2: a start step failed (nothing more started).
 export LC_ALL=C; set -u
 out=${1:?usage: smp6r-run.sh OUTDIR [BASE_S] [MINUTES] [ssoff]}; base=${2:-120}; min=${3:-60}; ssmode=${4:-}
-cpus=${CPUS:-1 2 3 4 5}; av0=${START_AV:-1}; stopafter=${STOP_AFTER:-0}
+cpus=${CPUS:-1 2 3 4 5}; [ "$cpus" = none ] && cpus=; av0=${START_AV:-1}; stopafter=${STOP_AFTER:-0}; kwon=${KW:-0}
 stoplist=${STOP_LIST:-$(echo $cpus | tr ' ' '\n' | sort -rn | tr '\n' ' ')}
 nwant=$(( av0 + $(echo $cpus | wc -w) ))
 here=$(cd "$(dirname "$0")" && pwd); mkdir -p "$out"; L=$out/run.log
@@ -31,21 +37,30 @@ snap() {
      ls /Library/Logs/panic.log 2>&1
      echo "crash logs $(ls /Library/Logs/CrashReporter ~/Library/Logs/CrashReporter 2>/dev/null | grep -c crash.log), bytes $(cat /Library/Logs/CrashReporter/*.crash.log ~/Library/Logs/CrashReporter/*.crash.log 2>/dev/null | wc -c | tr -d " ")"
      echo "pids: $(ps -axco pid,command | egrep " (WindowServer|loginwindow|Dock|Finder|SystemUIServer|ScreenSaverEngine)$" | sed "s/^ *//" | tr " \n" "= ")"
-     echo "kexts: $(kextstat | grep -v com.apple | awk "NR>1{print \$6, \$7}" | tr "\n" " ")"' 2>&1 \
+     echo "kexts: $(kextstat | grep -v com.apple | tail -n +2 | tr -s " " | cut -d" " -f7,8 | tr "\n" " ")"' 2>&1 \
     | while IFS= read -r l; do say "[$1] $l"; done
 }
 ip=$(ssh -G -o IgnoreUnknown=UseKeychain xbox | awk '$1=="hostname"{print $2}')
 HB=$out/hb.log; PG=$out/ping.log; : > "$HB"
 hb() { ssh $S xbox 'while :; do echo "HB $(date +%T) av=$(sysctl -n hw.availcpu)"; sleep 2; done' 2>&1 \
        | while IFS= read -r l; do echo "$(date +%s) $(date +%T) $l"; done >> "$HB"; }
-stopall() { pkill -P $hp 2>/dev/null; pkill -P ${lp:-0} 2>/dev/null; kill $hp $pp ${lp:-} 2>/dev/null; sleep 1; }
+stopall() { touch "$out/.stop"; pkill -P $hp 2>/dev/null; pkill -P ${lp:-0} 2>/dev/null; pkill -P ${kp:-0} 2>/dev/null
+            kill $hp $pp ${lp:-} ${kp:-} 2>/dev/null; sleep 1; }
 # the recorder's lines as they are written, over the network, so the last second does not depend
 # on the disk (the 21:02 hang of 2026-12-07: the SSD's last line was 6 s before the last heartbeat)
-live() { ssh $S xbox "tail -n 0 -f $R/rec.txt" 2>&1 | while IFS= read -r l; do echo "$(date +%s) $l"; done >> "$out/rec-live.txt"; }
+live() { local i=0; while [ ! -f "$out/.stop" ]; do
+  [ $i -gt 0 ] && say "live copy: session $i ended; restarting it (the last 3 lines again)"
+  ssh $S xbox "tail -n $([ $i -gt 0 ] && echo 3 || echo 0) -f $R/rec.txt" 2>&1 | while IFS= read -r l; do echo "$(date +%s) $l"; done >> "$out/rec-live.txt"
+  i=$((i + 1)); sleep 3; done; }
+# the KW stream: the TLB-invalidate lock word every 0.5 s from a second reader process (kwread.pl), by network
+kw() { local i=0; while [ ! -f "$out/.stop" ]; do
+  [ $i -gt 0 ] && say "KW stream: session $i ended; restarting it"
+  ssh $S xbox "cd $R && sudo perl kwread.pl 0.5 $(( min + 30 ))" 2>&1 | while IFS= read -r l; do echo "$(date +%s.%N | cut -c1-14) $l"; done >> "$out/kw.log"
+  i=$((i + 1)); sleep 3; done; }
 summary() {
   say "SUMMARY heartbeats $(grep -c ' HB ' "$HB"), longest heartbeat gap $(awk -v n=$(date +%s) '/ HB [0-9]/{if(p&&$1-p>g)g=$1-p;p=$1}END{if(p&&n-p>g)g=n-p;print g+0}' "$HB") s (up to now);" \
       "ping: $(grep -c 'bytes from' "$PG") replies, longest reply gap $(awk -F'[][]' '/bytes from/{t=$2+0;if(p&&t-p>g)g=t-p;p=t}END{printf "%.1f",g}' "$PG") s;" \
-      "stalls $(grep -c '^.* STALL' "$L")"
+      "stalls $(grep -c '^.* STALL' "$L")$([ "$kwon" = 1 ] && awk '/ KW [0-9]/{n++; if($4!="0"){h++; r++; if(r>m)m=r} else r=0} END{printf "; KW: %d reads, %d not 0, longest run not 0: %d", n, h, m}' "$out/kw.log")"
 }
 # watch SECONDS: returns 0 when the time is up, 3 at a hang (no heartbeat for 30 s)
 watch() {
@@ -62,7 +77,7 @@ watch() {
       say "heartbeat session ended (age $age s); restarting it"; hb & hp=$!; lr=$now
     fi
     miss=$age
-    say "MISS: no heartbeat for $age s; last: $(tail -1 "$HB" | cut -d' ' -f2-); last ping reply: $(grep 'bytes from' "$PG" | tail -1 | cut -c1-80)"
+    say "MISS: no heartbeat for $age s; last: $(tail -1 "$HB" | cut -d' ' -f2-); last ping reply: $(grep 'bytes from' "$PG" | tail -1 | cut -c1-80)$([ "$kwon" = 1 ] && echo "; last KW: $(grep ' KW [0-9]' "$out/kw.log" | tail -1)")"
     if [ $age -ge 30 ]; then
       say "STOP: no heartbeat for $age s at $(date +%T): a hang. Pings still answered in the last 10 s: $(awk -F'[][]' -v n=$now '/bytes from/{if($2+0>n-10)c++}END{print c+0}' "$PG")"
       return 3
@@ -71,7 +86,8 @@ watch() {
   return 0
 }
 t0=$(date +%s)
-say "GO: base ${base} s with $av0 processor(s), then start logical ${cpus} (to $nwant), then ${min} min; ${ssmode:-screen saver as set}; stop after: $stopafter (${stoplist}); xbox at $ip"
+rm -f "$out/.stop"
+say "GO: base ${base} s with $av0 processor(s), then start logical ${cpus:-none} (to $nwant), then ${min} min; ${ssmode:-screen saver as set}; stop after: $stopafter (${stoplist}); KW stream: $kwon; xbox at $ip"
 snap S0
 ping -D -O -i 0.2 "$ip" > "$PG" 2>&1 & pp=$!
 hb & hp=$!
@@ -79,6 +95,7 @@ T=30 x "mkdir -p $R && cd $R && rm -f rec.txt load.txt && logger -t platform-smp
   | while IFS= read -r l; do say "[start] $l"; done
 grep -q "\[start\] [0-9][0-9]:.* av=$av0 " "$L" || { say "FAIL: the recorder wrote no line with av=$av0; nothing more started"; summary; stopall; exit 2; }
 live & lp=$!
+if [ "$kwon" = 1 ]; then kw & kp=$!; sleep 3; say "KW: $(head -1 "$out/kw.log" | cut -d' ' -f2-) first read: $(grep ' KW [0-9]' "$out/kw.log" | head -1 | cut -d' ' -f2-)"; fi
 watch "$base" || { summary; stopall; exit 3; }
 k=$av0
 for n in $cpus; do

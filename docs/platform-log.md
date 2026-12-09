@@ -439,6 +439,76 @@ make -C XenonPlatform OSX_VERSION=tiger DARLING_SHELL= AS=/usr/bin/as \
   - [read] `rfsen`'s XenonPlatform (`bdee019`) has the path: `XenonCPU::haltCPU` → `processor_exit`, then `quiesceCPU` parks the thread.
   - If a stop fails (`avail` does not drop), the processor stays running, and the release says so.
 
+**Addendum 2, written 08:08 to 08:14, during part A's hour and before anything it changes (the lead's two messages after 08:02):**
+
+- **The lengths (the lead's suggestion, taken):**
+  - **Two processors for 120 min, not 60:**
+    - Part A's hour runs as started (08:04:28 to about 09:04:30).
+    - Then part A2 on the same boot, starting no processor: `CPUS=none START_AV=2 KW=1 smp6r-run.sh …/two-b 0 60`.
+    - P1 to P3 hold for A2 as for A, on A2's own record.
+    - Between A and A2, `between.sh partA` (scratchpad `run0912/`):
+      - it keeps A's Xbox-side record as `rec-partA.txt`, and stops A's recorder and load;
+      - it puts the new recorder and `kwread.pl` in place, and makes the 3-s read test.
+    - The gap with no heartbeat, about 1 to 2 min, is written with its times.
+  - **Three processors from about 10:06 until 16:00:**
+    - `START_AV=2 CPUS=1 KW=1 STOP_AFTER=1 STOP_LIST="1 2" smp6r-run.sh …/three 30 MIN`, where MIN is the minutes to 16:00.
+    - Then logical 1 and 2 are stopped, the snapshot S2 is taken, and `xbox-health.sh --no-gpu-suite` runs.
+    - So the console is back on one processor, and checked, before the owner is home.
+    - B runs only if A and A2 pass P1 to P3.
+  - The owner's words cover these lengths: two, then three, on this boot, today.
+- **What the lengths can tell** (a constant rate assumed; the screen saver runs in every phase, as in the six-processor runs):
+  - **The six-processor hangs since 12-07:** 28.5, 35.3, 25.3, 47.9 and 12.4 min, a mean of 29.9 min. Counting `smp6c`'s 121-min pass of 11-25 too: 5 hangs in 270 min, a mean of 54 min (in brackets below).
+  - **If the rate goes with the added processors** (something each does by itself):
+    - the mean time to a hang is 150 (270) min with two and 75 (135) min with three;
+    - two pass 120 min by chance in 45 % (64 %), three pass 354 min in 0.9 % (7 %).
+  - **If it goes with the pairs of running processors** (six have 15, two 1, three 3):
+    - 450 (810) min with two, 150 (270) min with three;
+    - passes by chance: 77 % (86 %) and 9 % (27 %).
+  - **If it needs three at once** (triples: six have 20, three 1):
+    - never with two, 600 (1080) min with three;
+    - passes by chance: three, 55 % (72 %).
+  - **Reading:**
+    - **A hang with two (A or A2):** one added processor on another core is enough. That points at something each added processor does by itself (kind 3, a per-core time base; or a path between cores), not at a pile-up that needs many.
+    - **A hang with three before 16:00:** expected under the first two rules. Its time is set against the means above.
+    - **Three passing until 16:00:**
+      - It rejects "with the count" (0.9 %; 7 % with the older pass) and makes "with the pairs" unlikely (9 %).
+      - So the rate falls faster than the processor count. That points at contention that needs more than three processors at once, such as a pile-up behind a lock (kind 1).
+- **The lock-word readers (the lead's second message):**
+  - **Safe, [read] in Tiger's `mach_kernel`:**
+    - **The read path:**
+      - `/dev/kmem` is `mmrw` minor 1. It refuses offsets of 0xfff and below.
+      - Then `kernacc` → `kvtophys64` → `pmap_find_phys(kernel_pmap)`:
+        - `mapping_find` calls only `hw_find_map`, `mapping_drop_busy` and `panic`;
+        - so it takes the kernel pmap's search lock shared and a mapping's busy count, with interrupts off for the lookup.
+      - Then `uiomove64` → `copyout`, with `MapUserMemoryWindow` and `bcopy`: the path of every `read(2)`.
+    - **None of it takes the TLB-invalidate lock.** Only `hw_rem_map` (4 places), `handlePF` (2), `hw_protect_gv` (2) and `cacheInit` touch 0x5180. A fault on the way would be an ordinary page fault.
+    - **The recorder already reads `/dev/kmem` 12 times a second** (the per_proc counters), in every recorded run since 12-07, today's included. The readers add 3 reads a second of the same kind.
+  - **The word:** the holder stores 1 (no owner) around `tlbie`, `eieio`, `tlbsync` and `sync`, then stores 0. A normal hold lasts microseconds.
+  - **Two readers, in two processes, both sleeping between reads (no busy loop):**
+    - the recorder adds `kw=` at the end of its 1-s line, on the SSD and in the live copy;
+    - `kwread.pl` reads every 0.5 s and prints over its own SSH session into `kw.log`, with the PC's times.
+    - Each process's timer sits on the processor it last ran on, so two raise the chance that one outlives the first processor to stop.
+  - **The check:**
+    - `kwread.pl`'s first line reads `lowGlo`'s verification code at 0x5000. It must read `'Hagfish '`, which shows that the kernel maps low memory one to one.
+    - If it does not, the readers run on, but their values are not trusted in the result.
+  - **From when:**
+    - the 3-s test at the A/A2 boundary, and both readers from A2's start, with the times written;
+    - A's first hour ran without them.
+  - **What counts:**
+    - **The baseline:** the share of reads that are not 0, in A2 and in B. Expected below 1 %.
+    - **For kind 1:** at a hang, the word not 0 in a reader's last two or more reads in a row (1 s or more for `kwread.pl`, 2 s or more for the recorder), when the baseline has no such run of two.
+    - **Against kind 1 as the start:** 0 in each reader's last four reads (2 s and 4 s) while the heartbeat still came.
+    - **Neither:** a reader that stopped with the first processor.
+    - The heartbeat and the hang definitions are unchanged.
+- **The records on the G5:**
+  - `g5copy.sh` copies the run folder every 5 min, with `rsync` and no deletion, to the G5's `~/osx360-build/platform/records/2026-12-09/run0912/`. It has run since 08:11.
+  - It touches only the PC and the G5.
+- **Changes made during part A, none of them in what A runs:**
+  - `smp6r-run.sh`: `CPUS=none`, `KW=1`, self-restarting live and KW streams, and the snapshot's `kexts:` line (it garbled under Tiger's shell in A's S0 and S6).
+    - The new file was written beside the running one and renamed into place. A's bash still reads the old inode: `/proc/25996/fd/255` shows "(deleted)".
+  - `smp6r-rec.pl` gains `kw=`. A's recorder runs the copy it started with.
+  - `kwread.pl` is new.
+
 ## 2026-12-09: the hang watch d15 and its archive `XHW15.MKE` (host lane 07:31 to 07:54, Tiger's checks at 07:55; the lead's message after 07:11, point 3)
 
 **The code:** XenonPlatform 0.0.5d15, `7c40b98`, `2ce3cf3` and `be517c4` on `platform/hw1-hangwatch`, pushed.
