@@ -13,6 +13,25 @@
  * W3: on a trigger, the record (all rings) goes to emit(): the RAM record, the screen, and the panic
  *     sinks behind XenonHangWatchSinks. At most max_fires records, refire periods apart. No panic.
  *
+ * d15 (2026-12-09, docs/platform-log.md "the watch d15"): the record names the kind of a stop.
+ *   - each sample also keeps the process id and the first 8 characters of its name;
+ *   - per hardware thread (PIR), XenonSMPIdle marks whether it is inside its EE-off spin, how many
+ *     spins it began and the last time base it read; handleInterrupt counts external interrupts and
+ *     IPIs and keeps the last vector (xhw_marks; written only with xhw_marks_on);
+ *   - each check reads, for each processor, per_proc +0x814 (external interrupts) and the words at
+ *     +0x80 and +0x998, the TLB-invalidate lock word at physical 0x5180, and panicstr,
+ *     debugger_cpu and debugger_sync; the record prints them;
+ *   - after the first record, each check hands a one-line status to alive() (the screen's last row);
+ *   - with probe on, after the first record with stopped processors, Tiger's cpu_signal sends each
+ *     of them one AST message (SIGPast, what Tiger itself sends): its return value, the message word
+ *     before it, and the target's IPI count then are kept; the record shows them beside the counts now.
+ *     A bare IPI is not used: cpu_signal_handler waits about 31 ms for a sender's message and panics
+ *     without one ("Lock pass timed out", read at 0x93a10 in Tiger 10.4.11).
+ * The offsets are read from Tiger 10.4.11's mach_kernel (def99c6e...): get_threadtask (thread +0x25c),
+ * get_bsdtask_info (task +0x194), proc_pid (proc +0x24), proc_selfname (p_comm at proc +0xc3),
+ * cpu_signal_handler (per_proc +0x80 message word, +0x990 counted for signal 0, +0x998 for signal 2),
+ * cpu_signal (0x93844), hw_rem_map and handlePF (the lock word at 0x5180).
+ *
  * Kernel rules: no new import (perfIntHook and interrupt() are found at run time), no 64-bit
  * division, no lock, no allocation, no logging at interrupt time.
  */
@@ -31,19 +50,44 @@
 #define XHW_ACT_PER_PROC   0x200      /* thread (SPRG1) -> per_proc, as the AltiVec hook reads it */
 #define XHW_MSR_PR         0x4000     /* SRR1: the interrupted code ran in user mode */
 
+/* d15: offsets read from Tiger 10.4.11's mach_kernel (see above). */
+#define XHW_THREAD_TASK    0x25C
+#define XHW_TASK_PROC      0x194
+#define XHW_PROC_PID       0x24
+#define XHW_PROC_COMM      0xC3
+#define XHW_PP_SIGP_WORD   0x80
+#define XHW_PP_EXTERNALS   0x814
+#define XHW_PP_SIGP0_COUNT 0x990
+#define XHW_PP_SIGP2_COUNT 0x998
+#define XHW_TLBIE_LOCK     0x5180     /* physical; taken with interrupts and translation off */
+#define XHW_NAME_LEN       8
+
 struct xhw_sample {
     unsigned int tb;                  /* timebase, low word */
     unsigned int srr0;                /* where the processor was */
     unsigned int srr1;                /* its MSR (PR: user mode) */
     unsigned int lr;
     unsigned int thread;              /* SPRG1 */
-};
+    unsigned int pid;                 /* d15: thread -> task -> proc; 0xffffffff if none */
+    char         name[XHW_NAME_LEN];  /* d15: the first characters of p_comm, not terminated */
+};                                    /* 32 bytes */
 
-struct xhw_cpu {                      /* 256 bytes: two of the Xenon's 128-byte lines, one per processor */
+struct xhw_cpu {                      /* 384 bytes: three of the Xenon's 128-byte lines, one per processor */
     volatile unsigned int ticks;      /* decrementer interrupts seen; s[ticks % XHW_SAMPLES] is next */
     unsigned int          pad0[3];
     struct xhw_sample     s[XHW_SAMPLES];
-    unsigned int          pad1[(256 - 16 - XHW_SAMPLES * 20) / 4];
+    unsigned int          pad1[(384 - 16 - XHW_SAMPLES * 32) / 4];
+} __attribute__((aligned(128)));
+
+/* d15: written only by the hardware thread with this PIR (one 128-byte line each). */
+struct xhw_mark {
+    volatile unsigned int idle_in;    /* 1 inside XenonSMPIdle's EE-off spin */
+    volatile unsigned int idle_count; /* spins begun */
+    volatile unsigned int idle_tb;    /* the last time base the spin read */
+    volatile unsigned int ext_count;  /* external interrupts taken by handleInterrupt */
+    volatile unsigned int ext_ipi;    /* of them, the IPI vector */
+    volatile unsigned int ext_last;   /* the last vector */
+    unsigned int          pad[26];
 } __attribute__((aligned(128)));
 
 struct xhw_state {
@@ -58,10 +102,28 @@ struct xhw_state {
     unsigned int          seen_beats, beat_same;
     unsigned int          last_mask, last_beat_stalled;
     void                (*emit)(const char *text, unsigned int len);
+    /* d15: read at each check by the processor holding the period (xhw_snapshot) */
+    unsigned int          snap_ok;                   /* 1 once a snapshot was taken */
+    unsigned int          perproc_table;             /* PerProcTable: 16 bytes a processor, per_proc at +0xC */
+    volatile unsigned int *panicstr_p, *debugger_cpu_p, *debugger_sync_p;
+    unsigned int          self_addr;                 /* xenon_hw_hook's address: locates XenonPlatform */
+    unsigned int          ext_prev[XHW_MAX_CPUS], ext_delta[XHW_MAX_CPUS];
+    unsigned int          sigp_word[XHW_MAX_CPUS], sigp0[XHW_MAX_CPUS], sigp2[XHW_MAX_CPUS];
+    unsigned int          lock_word, lock_held;      /* 0x5180; checks in a row it was not 0 */
+    unsigned int          panicstr, debugger_cpu, debugger_sync;
+    unsigned int          tb_now;                    /* the time base of this check */
+    const char           *panic_text;                /* XenonPE's unpacked panic text, if any */
+    unsigned int          pir_of[XHW_MAX_CPUS];      /* logical processor -> PIR (marks) */
+    unsigned int          probe_on, probe_mask, probe_check;
+    unsigned int          probe_word[XHW_MAX_CPUS], probe_ret[XHW_MAX_CPUS], probe_ipi[XHW_MAX_CPUS];
+    void                (*alive)(const char *text, unsigned int len);
+    unsigned int        (*probe)(unsigned int cpu);  /* Tiger's cpu_signal(cpu, SIGPast, 0, 0) */
 };
 
 extern struct xhw_cpu   xhw_cpus[XHW_MAX_CPUS];
 extern struct xhw_state xhw;
+extern struct xhw_mark  xhw_marks[XHW_MAX_CPUS];   /* d15: by PIR */
+extern volatile unsigned int xhw_marks_on;
 
 int  xenon_hw_hook(int type, void *ssp, unsigned int dsisr, unsigned long long dar);
 void xenon_hw_park_self(void);        /* d14: XenonCPU::quiesceCPU (this processor goes offline) */
@@ -71,6 +133,10 @@ void xenon_hw_off(void);              /* d14: XenonPE::haltRestart (shutdown, re
 void         xhw_park(struct xhw_cpu *c);
 void         xhw_note(struct xhw_cpu *c, unsigned int tb, unsigned int srr0, unsigned int srr1,
                       unsigned int lr, unsigned int thread);
+void         xhw_note2(struct xhw_cpu *c, unsigned int tb, unsigned int srr0, unsigned int srr1,
+                       unsigned int lr, unsigned int thread, unsigned int pid, const char *name);
+unsigned int xhw_format_alive(char *buf, unsigned int max, const struct xhw_state *st,
+                              const struct xhw_cpu *cpus, unsigned int ncpu);
 int          xhw_check(struct xhw_state *st, const struct xhw_cpu *cpus, unsigned int ncpu,
                        unsigned int *mask, int *beat_stalled);
 unsigned int xhw_format(char *buf, unsigned int max, const struct xhw_state *st, const struct xhw_cpu *cpus,

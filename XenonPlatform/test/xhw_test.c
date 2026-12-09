@@ -12,6 +12,9 @@
  *   5. the record's text: the stopped processor, the samples newest first with k/u, the threads,
  *      no more samples than ticks; it never overruns a short buffer and is always terminated;
  *   6. d14: a parked processor (xhw_park) is not watched, and after a restart is watched again from 1.
+ *   7. d15: repeated samples and threads are written once with xN; pid:name follows a thread; the
+ *      kernel line and the marks line appear once a snapshot was taken, with the age in ms, the
+ *      external count per period, the idle mark, the probe; the alive line; the struct sizes.
  * Exit 0 when all pass.
  */
 #include <stdio.h>
@@ -43,11 +46,13 @@ int main(void)
     struct xhw_state st;
     unsigned int mask, i, n;
     int b, fire;
-    char text[3072], small[40];
+    char text[4096], small[40];
 
     /* 1. the ring */
     reset(&st, c);
-    CHECK(sizeof(struct xhw_cpu) == 256, "xhw_cpu is %u bytes", (unsigned) sizeof(struct xhw_cpu));
+    CHECK(sizeof(struct xhw_cpu) == 384, "xhw_cpu is %u bytes", (unsigned) sizeof(struct xhw_cpu));
+    CHECK(sizeof(struct xhw_sample) == 32, "xhw_sample is %u bytes", (unsigned) sizeof(struct xhw_sample));
+    CHECK(sizeof(struct xhw_mark) == 128, "xhw_mark is %u bytes", (unsigned) sizeof(struct xhw_mark));
     for (i = 0; i < 10; i++) {
         xhw_note(&c[0], 100 + i, 0x1000 + 4 * i, (i & 1) ? XHW_MSR_PR : 0, 0x2000 + i, 0x3000 + i);
     }
@@ -161,6 +166,46 @@ int main(void)
     (void) check(&st, c, &mask, &b);
     c[0].ticks += 3;
     CHECK(check(&st, c, &mask, &b) && mask == 0x2, "watched again: two checks still give a record (mask 0x%x)", mask);
+
+    /* 7. d15 */
+    reset(&st, c);
+    for (i = 0; i < 8; i++) {                          /* an idle processor: one pc/lr, one thread */
+        xhw_note2(&c[1], 1000 + i, 0x1804c288, 0, 0x000340a8, 0x01954280, 0, "kernel_task");
+    }
+    for (i = 0; i < 8; i++) {                          /* a busy one: two threads, three pcs */
+        xhw_note2(&c[5], 2000 + i, (i < 3) ? 0x00002000 : 0x00003000 + (i >= 6) * 4,
+                  (i < 3) ? XHW_MSR_PR : 0, (i < 3) ? 0x00002004 : 0x00003004,
+                  (i < 3) ? 0x012d2ac0 : 0x012cf6c0, (i < 3) ? 321 : 5639, (i < 3) ? "Screen\001S" : "WindowServer");
+    }
+    st.checks = 1050; st.fires = 4; st.max_fires = 4; st.cpu_limit = 2; st.same[1] = 18; st.same[5] = 18;
+    n = xhw_format(text, sizeof(text), &st, c, XHW_MAX_CPUS, 0x22, 0, "XenonPE hang watch (no panic)");
+    CHECK(strstr(text, "cpu1 ticks 8 still 18 STOPPED: k1804c288/000340a8 x8\n     th 01954280 0:kernel_t x8\n") != NULL,
+          "idle processor collapsed: %.400s", text);
+    CHECK(strstr(text, "cpu5 ticks 8 still 18 STOPPED: k00003004/00003004 x2 k00003000/00003004 x3 u00002000/00002004 x3\n") != NULL,
+          "busy processor runs: %.600s", strstr(text, "cpu5") ? strstr(text, "cpu5") : text);
+    CHECK(strstr(text, "th 012cf6c0 5639:WindowSe x5 012d2ac0 321:Screen_S x3\n") != NULL, "threads with pid:name, unprintable as _");
+    CHECK(strstr(text, "Kernel at check") == NULL && strstr(text, "     age") == NULL, "no kernel or marks line before a snapshot");
+    st.snap_ok = 1; st.lock_word = 1; st.lock_held = 19; st.panicstr = 0; st.debugger_cpu = 0xffffffffu;
+    st.tb_now = 2007 + 49875 * 25; st.ext_delta[5] = 294000; st.sigp_word[5] = 0x8200; st.sigp2[5] = 3;
+    st.sigp0[5] = 41;
+    st.pir_of[0] = 0; st.pir_of[1] = 1; st.pir_of[5] = 5; st.pir_of[2] = 2; st.pir_of[3] = 3; st.pir_of[4] = 4;
+    xhw_marks[1].idle_in = 1; xhw_marks[1].idle_count = 77; xhw_marks[1].idle_tb = 0xabcd;
+    xhw_marks[5].ext_count = 9; xhw_marks[5].ext_ipi = 4; xhw_marks[5].ext_last = 0x78;
+    st.probe_mask = 0x20; st.probe_check = 1034; st.probe_ipi[5] = 3; st.probe_word[5] = 0xc0000400u;
+    st.probe_ret[5] = 0;
+    st.panic_text = "panic(cpu 5): simple lock deadlock\nmore";
+    n = xhw_format(text, sizeof(text), &st, c, XHW_MAX_CPUS, 0x22, 0, "XenonPE hang watch (no panic)");
+    CHECK(strstr(text, "Kernel at check: TLB lock 0x5180 = 00000001, held 19 checks; panicstr 00000000; debugger_cpu ffffffff;") != NULL,
+          "kernel line: %.300s", text);
+    CHECK(strstr(text, "Panic text: panic(cpu 5): simple lock deadlock\n") != NULL, "panic text, first line only");
+    CHECK(strstr(text, "     age 25ms ext/p 294000 msg 00008200 sig0 41 sig2 3 | PIR 5 idle out spins 0 tb 00000000 ext 9 ipi 4 last 00000078 | probe at check 1034: msg c0000400 ret 0 ipi 3\n") != NULL,
+          "marks line of cpu5: %.300s", strstr(text, "     age 25") ? strstr(text, "     age 25") : "none");
+    CHECK(strstr(text, "PIR 1 idle IN spins 77 tb 0000abcd") != NULL, "idle mark of cpu1");
+    CHECK(strstr(text, "cpu2 ticks 0 still 0:\n     th\ncpu3 ticks 0") != NULL, "a processor never watched: no marks line");
+    n = xhw_format_alive(text, sizeof(text), &st, c, XHW_MAX_CPUS);
+    CHECK(strcmp(text, "alive: check 1050 rec 4 | ticks 0 8 0 0 0 8 | ext/p 0 0 0 0 0 294000 | lock 19 | beat 0") == 0,
+          "alive line: %s", text);
+    CHECK(xhw_format_alive(small, 10, &st, c, XHW_MAX_CPUS) == 9 && small[9] == 0, "alive line in a short buffer");
 
     printf(fails ? "XHW TEST FAIL, %d failures\n" : "XHW TEST PASS, 0 failures\n", fails);
     return fails ? 1 : 0;

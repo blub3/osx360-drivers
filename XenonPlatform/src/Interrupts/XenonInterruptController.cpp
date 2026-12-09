@@ -13,6 +13,10 @@
 #include "XenonInterruptController.hpp"
 #include "XenonSMP.hpp"
 
+extern "C" {
+#include "xenon_hw.h"
+}
+
 OSDefineMetaClassAndStructors(XenonInterruptController, super);
 
 XenonInterruptController *gXenonInterruptController = NULL;
@@ -232,6 +236,16 @@ IOReturn XenonInterruptController::handleInterrupt(void *refCon, IOService *nub,
   //
   vectorIndex = readICReg64(pir, kXenonICRegInterruptAck) & kXenonICRegInterruptAckMask;
   pciIrq = sXenonCPUInterruptMap[vectorIndex];
+
+  // d15 (hang watch on): count on this hardware thread's own line; only this thread writes it.
+  if (xhw_marks_on && (pir < XHW_MAX_CPUS)) {
+    volatile struct xhw_mark *mark = &xhw_marks[pir];
+    mark->ext_count = mark->ext_count + 1;
+    mark->ext_last = vectorIndex;
+    if (vectorIndex == kXenonIPIVector) {
+      mark->ext_ipi = mark->ext_ipi + 1;
+    }
+  }
   writeICReg64(pir, kXenonICRegPriority, 0x7C);
   eieio();
   readICReg64(pir, kXenonICRegPriority);

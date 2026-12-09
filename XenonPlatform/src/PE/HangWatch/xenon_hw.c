@@ -7,20 +7,33 @@
 
 struct xhw_cpu   xhw_cpus[XHW_MAX_CPUS];
 struct xhw_state xhw;
+struct xhw_mark  xhw_marks[XHW_MAX_CPUS];
+volatile unsigned int xhw_marks_on;
 
 #define R32(base, off) (*(volatile unsigned int *) ((volatile unsigned char *) (base) + (off)))
 
-void xhw_note(struct xhw_cpu *c, unsigned int tb, unsigned int srr0, unsigned int srr1,
-              unsigned int lr, unsigned int thread)
+void xhw_note2(struct xhw_cpu *c, unsigned int tb, unsigned int srr0, unsigned int srr1,
+               unsigned int lr, unsigned int thread, unsigned int pid, const char *name)
 {
     struct xhw_sample *s = &c->s[c->ticks & (XHW_SAMPLES - 1)];
+    unsigned int i;
 
     s->tb     = tb;
     s->srr0   = srr0;
     s->srr1   = srr1;
     s->lr     = lr;
     s->thread = thread;
+    s->pid    = pid;
+    for (i = 0; i < XHW_NAME_LEN; i++) {
+        s->name[i] = (name != 0) ? name[i] : 0;
+    }
     c->ticks  = c->ticks + 1;         /* after the sample: a reader of ticks finds it complete */
+}
+
+void xhw_note(struct xhw_cpu *c, unsigned int tb, unsigned int srr0, unsigned int srr1,
+              unsigned int lr, unsigned int thread)
+{
+    xhw_note2(c, tb, srr0, srr1, lr, thread, 0xffffffffu, 0);
 }
 
 /* d14: a processor taken offline is no longer watched. Its count goes back to 0 ("never started");
@@ -131,6 +144,105 @@ static unsigned int putdec(char *b, unsigned int n, unsigned int max, unsigned i
     return n;
 }
 
+/* d15: the first XHW_NAME_LEN characters of a name, printable ones only. */
+static unsigned int putname(char *b, unsigned int n, unsigned int max, const char *s)
+{
+    unsigned int i;
+    for (i = 0; i < XHW_NAME_LEN && s[i] != 0 && n + 1 < max; i++) {
+        b[n++] = (s[i] > ' ' && s[i] < 127) ? s[i] : '_';
+    }
+    b[n] = 0;
+    return n;
+}
+
+static unsigned int xhw_put_run(char *b, unsigned int n, unsigned int max, unsigned int run)
+{
+    if (run > 1) {
+        n = put(b, n, max, " x");
+        n = putdec(b, n, max, run);
+    }
+    return n;
+}
+
+/* d15: the kernel's words, read at the last check. */
+static unsigned int xhw_put_kernel(char *b, unsigned int n, unsigned int max, const struct xhw_state *st)
+{
+    n = put(b, n, max, "Kernel at check: TLB lock 0x5180 = ");
+    n = puthex(b, n, max, st->lock_word);
+    n = put(b, n, max, ", held ");
+    n = putdec(b, n, max, st->lock_held);
+    n = put(b, n, max, " checks; panicstr ");
+    n = puthex(b, n, max, st->panicstr);
+    n = put(b, n, max, "; debugger_cpu ");
+    n = puthex(b, n, max, st->debugger_cpu);
+    n = put(b, n, max, "; debugger_sync ");
+    n = puthex(b, n, max, st->debugger_sync);
+    n = put(b, n, max, "; hook ");
+    n = puthex(b, n, max, st->self_addr);
+    n = put(b, n, max, ".\n");
+    if (st->panic_text != 0 && st->panic_text[0] != 0) {
+        unsigned int i;
+        n = put(b, n, max, "Panic text: ");
+        for (i = 0; i < 150 && st->panic_text[i] != 0 && st->panic_text[i] != '\n' && n + 1 < max; i++) {
+            b[n++] = st->panic_text[i];
+        }
+        b[n] = 0;
+        n = put(b, n, max, "\n");
+    }
+    return n;
+}
+
+/* d15: one line of marks for logical processor i. Age in ms at 49.875 MHz (32-bit division). */
+static unsigned int xhw_put_marks(char *b, unsigned int n, unsigned int max, const struct xhw_state *st,
+                                  const struct xhw_cpu *c, unsigned int i)
+{
+    unsigned int t = c->ticks, pir = st->pir_of[i];
+
+    n = put(b, n, max, "     age ");
+    if (t != 0) {
+        n = putdec(b, n, max, (st->tb_now - c->s[(t - 1) & (XHW_SAMPLES - 1)].tb) / 49875u);
+        n = put(b, n, max, "ms");
+    } else {
+        n = put(b, n, max, "-");
+    }
+    n = put(b, n, max, " ext/p ");
+    n = putdec(b, n, max, st->ext_delta[i]);
+    n = put(b, n, max, " msg ");
+    n = puthex(b, n, max, st->sigp_word[i]);
+    n = put(b, n, max, " sig0 ");
+    n = putdec(b, n, max, st->sigp0[i]);
+    n = put(b, n, max, " sig2 ");
+    n = putdec(b, n, max, st->sigp2[i]);
+    if (pir < XHW_MAX_CPUS) {
+        const struct xhw_mark *m = &xhw_marks[pir];
+        n = put(b, n, max, " | PIR ");
+        n = putdec(b, n, max, pir);
+        n = put(b, n, max, m->idle_in ? " idle IN" : " idle out");
+        n = put(b, n, max, " spins ");
+        n = putdec(b, n, max, m->idle_count);
+        n = put(b, n, max, " tb ");
+        n = puthex(b, n, max, m->idle_tb);
+        n = put(b, n, max, " ext ");
+        n = putdec(b, n, max, m->ext_count);
+        n = put(b, n, max, " ipi ");
+        n = putdec(b, n, max, m->ext_ipi);
+        n = put(b, n, max, " last ");
+        n = puthex(b, n, max, m->ext_last);
+    }
+    if (st->probe_mask & (1u << i)) {
+        n = put(b, n, max, " | probe at check ");
+        n = putdec(b, n, max, st->probe_check);
+        n = put(b, n, max, ": msg ");
+        n = puthex(b, n, max, st->probe_word[i]);
+        n = put(b, n, max, " ret ");
+        n = putdec(b, n, max, st->probe_ret[i]);
+        n = put(b, n, max, " ipi ");
+        n = putdec(b, n, max, st->probe_ipi[i]);
+    }
+    n = put(b, n, max, "\n");
+    return n;
+}
+
 unsigned int xhw_format(char *b, unsigned int max, const struct xhw_state *st, const struct xhw_cpu *cpus,
                         unsigned int ncpu, unsigned int mask, int beat_stalled, const char *why)
 {
@@ -166,10 +278,14 @@ unsigned int xhw_format(char *b, unsigned int max, const struct xhw_state *st, c
         n = putdec(b, n, max, st->beat_same);
         n = put(b, n, max, beat_stalled ? " periods: STOPPED" : " periods");
     }
-    n = put(b, n, max, ".\nPer processor, newest sample first: k or u (kernel or user), pc/lr; then the threads (SPRG1).\n");
+    n = put(b, n, max, ".\n");
+    if (st->snap_ok) {
+        n = xhw_put_kernel(b, n, max, st);
+    }
+    n = put(b, n, max, "Per processor, newest sample first: k or u (kernel or user), pc/lr, xN repeated; the threads (SPRG1) with pid:name.\n");
     for (i = 0; i < ncpu && i < XHW_MAX_CPUS; i++) {
         const struct xhw_cpu *c = &cpus[i];
-        unsigned int t = c->ticks, k;
+        unsigned int t = c->ticks, k, run;
         n = put(b, n, max, "cpu");
         n = putdec(b, n, max, i);
         n = put(b, n, max, " ticks ");
@@ -178,27 +294,163 @@ unsigned int xhw_format(char *b, unsigned int max, const struct xhw_state *st, c
         n = putdec(b, n, max, st->same[i]);
         n = put(b, n, max, (mask & (1u << i)) ? " STOPPED:" : ":");
         k = (t < XHW_SAMPLES) ? t : XHW_SAMPLES;
-        for (j = 0; j < k; j++) {
+        for (j = 0, run = 0; j < k; j++) {          /* d15: a repeated pc/lr is written once, xN */
             const struct xhw_sample *s = &c->s[(t - 1 - j) & (XHW_SAMPLES - 1)];
-            n = put(b, n, max, (s->srr1 & XHW_MSR_PR) ? " u" : " k");
-            n = puthex(b, n, max, s->srr0);
-            n = put(b, n, max, "/");
-            n = puthex(b, n, max, s->lr);
+            const struct xhw_sample *nx = &c->s[(t - 2 - j) & (XHW_SAMPLES - 1)];
+            if (run == 0) {
+                n = put(b, n, max, (s->srr1 & XHW_MSR_PR) ? " u" : " k");
+                n = puthex(b, n, max, s->srr0);
+                n = put(b, n, max, "/");
+                n = puthex(b, n, max, s->lr);
+            }
+            run++;
+            if (j + 1 == k || nx->srr0 != s->srr0 || nx->lr != s->lr ||
+                ((nx->srr1 ^ s->srr1) & XHW_MSR_PR) != 0) {
+                n = xhw_put_run(b, n, max, run);
+                run = 0;
+            }
         }
         n = put(b, n, max, "\n     th");
-        for (j = 0; j < k; j++) {
+        for (j = 0, run = 0; j < k; j++) {          /* d15: with pid:name, a repeated thread once, xN */
             const struct xhw_sample *s = &c->s[(t - 1 - j) & (XHW_SAMPLES - 1)];
-            n = put(b, n, max, " ");
-            n = puthex(b, n, max, s->thread);
+            const struct xhw_sample *nx = &c->s[(t - 2 - j) & (XHW_SAMPLES - 1)];
+            if (run == 0) {
+                n = put(b, n, max, " ");
+                n = puthex(b, n, max, s->thread);
+                if (s->pid != 0xffffffffu) {
+                    n = put(b, n, max, " ");
+                    n = putdec(b, n, max, s->pid);
+                    n = put(b, n, max, ":");
+                    n = putname(b, n, max, s->name);
+                }
+            }
+            run++;
+            if (j + 1 == k || nx->thread != s->thread || nx->pid != s->pid) {
+                n = xhw_put_run(b, n, max, run);
+                run = 0;
+            }
         }
         n = put(b, n, max, "\n");
+        if (st->snap_ok && t != 0) {               /* d15: not for a processor never watched */
+            n = xhw_put_marks(b, n, max, st, c, i);
+        }
     }
+    return n;
+}
+
+/* d15: one status line for the screen's last row, after the first record. */
+unsigned int xhw_format_alive(char *b, unsigned int max, const struct xhw_state *st,
+                              const struct xhw_cpu *cpus, unsigned int ncpu)
+{
+    unsigned int n = 0, i;
+
+    if (max == 0) {
+        return 0;
+    }
+    b[0] = 0;
+    n = put(b, n, max, "alive: check ");
+    n = putdec(b, n, max, st->checks);
+    n = put(b, n, max, " rec ");
+    n = putdec(b, n, max, st->fires);
+    n = put(b, n, max, " | ticks");
+    for (i = 0; i < ncpu && i < XHW_MAX_CPUS; i++) {
+        n = put(b, n, max, " ");
+        n = putdec(b, n, max, cpus[i].ticks);
+    }
+    n = put(b, n, max, " | ext/p");
+    for (i = 0; i < ncpu && i < XHW_MAX_CPUS; i++) {
+        n = put(b, n, max, " ");
+        n = putdec(b, n, max, st->ext_delta[i]);
+    }
+    n = put(b, n, max, " | lock ");
+    n = putdec(b, n, max, st->lock_held);
+    n = put(b, n, max, " | beat ");
+    n = putdec(b, n, max, st->beat_same);
     return n;
 }
 
 #ifndef XHW_HOST_TEST
 
-static char xhw_text[3072];
+static char xhw_text[4096];
+static char xhw_alive_text[256];
+
+extern unsigned int ml_phys_read(unsigned int paddr);   /* already imported by XenonSMP.cpp */
+
+/* d15: the process of the interrupted thread (the current one, so its task and proc are live). */
+static void xhw_proc(unsigned int thread, unsigned int *pid, char *name)
+{
+    unsigned int task, proc, i;
+
+    *pid = 0xffffffffu;
+    for (i = 0; i < XHW_NAME_LEN; i++) {
+        name[i] = 0;
+    }
+    task = R32(thread, XHW_THREAD_TASK);
+    if (task == 0 || (task & 3) != 0) {
+        return;
+    }
+    proc = R32(task, XHW_TASK_PROC);
+    if (proc == 0 || (proc & 3) != 0) {
+        return;
+    }
+    *pid = R32(proc, XHW_PROC_PID);
+    for (i = 0; i < XHW_NAME_LEN; i++) {
+        name[i] = *((volatile char *) proc + XHW_PROC_COMM + i);
+        if (name[i] == 0) {
+            break;
+        }
+    }
+}
+
+/* d15: the kernel's words, once a check, by the processor holding the period. */
+static void xhw_snapshot(struct xhw_state *st, unsigned int tbl)
+{
+    unsigned int i, pp, e, lock;
+
+    st->tb_now = tbl;
+    for (i = 0; i < XHW_MAX_CPUS; i++) {
+        pp = (st->perproc_table != 0) ? R32(st->perproc_table, i * 16 + 0xC) : 0;
+        if (pp == 0 || (pp & 3) != 0) {
+            continue;
+        }
+        e = R32(pp, XHW_PP_EXTERNALS);
+        st->ext_delta[i] = st->snap_ok ? e - st->ext_prev[i] : 0;
+        st->ext_prev[i]  = e;
+        st->sigp_word[i] = R32(pp, XHW_PP_SIGP_WORD);
+        st->sigp0[i]     = R32(pp, XHW_PP_SIGP0_COUNT);
+        st->sigp2[i]     = R32(pp, XHW_PP_SIGP2_COUNT);
+    }
+    lock = ml_phys_read(XHW_TLBIE_LOCK);
+    st->lock_word = lock;
+    st->lock_held = (lock != 0) ? st->lock_held + 1 : 0;
+    st->panicstr      = (st->panicstr_p != 0) ? *st->panicstr_p : 0;
+    st->debugger_cpu  = (st->debugger_cpu_p != 0) ? *st->debugger_cpu_p : 0;
+    st->debugger_sync = (st->debugger_sync_p != 0) ? *st->debugger_sync_p : 0;
+    st->snap_ok = 1;
+}
+
+/* d15: once, after the first record with stopped processors: one AST message to each through
+ * Tiger's cpu_signal; the message word before, the return value and the target's IPI count kept. */
+static void xhw_probe_stopped(struct xhw_state *st, unsigned int mask)
+{
+    unsigned int i, pp;
+
+    if (!st->probe_on || st->probe == 0 || st->probe_mask != 0 || mask == 0) {
+        return;
+    }
+    st->probe_mask  = mask;
+    st->probe_check = st->checks;
+    for (i = 0; i < XHW_MAX_CPUS; i++) {
+        if ((mask & (1u << i)) == 0) {
+            continue;
+        }
+        pp = (st->perproc_table != 0) ? R32(st->perproc_table, i * 16 + 0xC) : 0;
+        st->probe_word[i] = (pp != 0 && (pp & 3) == 0) ? R32(pp, XHW_PP_SIGP_WORD) : 0;
+        st->probe_ipi[i]  = (st->pir_of[i] < XHW_MAX_CPUS) ? xhw_marks[st->pir_of[i]].ext_ipi : 0;
+        __asm__ volatile ("sync" ::: "memory");
+        st->probe_ret[i]  = st->probe(i);
+    }
+}
 
 int xhw_claim(volatile unsigned int *period, unsigned int seen, unsigned int now)
 {
@@ -257,8 +509,9 @@ void xenon_hw_off(void)
 
 int xenon_hw_hook(int type, void *ssp, unsigned int dsisr, unsigned long long dar)
 {
-    unsigned int thread, cpu, tbu, tbl, tbu2, now, seen, mask;
+    unsigned int thread, cpu, tbu, tbl, tbu2, now, seen, mask, pid, pir;
     int beat_stalled;
+    char name[XHW_NAME_LEN];
 
     (void) dsisr;
     (void) dar;
@@ -278,8 +531,11 @@ int xenon_hw_hook(int type, void *ssp, unsigned int dsisr, unsigned long long da
         __asm__ volatile ("mftb %0"  : "=r" (tbl));
         __asm__ volatile ("mftbu %0" : "=r" (tbu2));
     } while (tbu != tbu2);
-    xhw_note(&xhw_cpus[cpu], tbl, R32(ssp, XHW_SAVE_SRR0_LO), R32(ssp, XHW_SAVE_SRR1_LO),
-             R32(ssp, XHW_SAVE_LR_LO), thread);
+    __asm__ volatile ("mfspr %0, 1023" : "=r" (pir));   /* d15: the mapping is measured, not assumed */
+    xhw.pir_of[cpu] = pir;
+    xhw_proc(thread, &pid, name);
+    xhw_note2(&xhw_cpus[cpu], tbl, R32(ssp, XHW_SAVE_SRR0_LO), R32(ssp, XHW_SAVE_SRR1_LO),
+              R32(ssp, XHW_SAVE_LR_LO), thread, pid, name);
 
     now  = xhw_period(tbu, tbl, xhw.shift);
     seen = xhw.period;
@@ -287,10 +543,17 @@ int xenon_hw_hook(int type, void *ssp, unsigned int dsisr, unsigned long long da
         return XHW_NOT_HANDLED;
     }
     __asm__ volatile ("sync" ::: "memory");
+    xhw_snapshot(&xhw, tbl);
     if (xhw_check(&xhw, xhw_cpus, XHW_MAX_CPUS, &mask, &beat_stalled) && xhw.emit != 0) {
         unsigned int len = xhw_format(xhw_text, sizeof(xhw_text), &xhw, xhw_cpus, XHW_MAX_CPUS, mask,
                                       beat_stalled, "XenonPE hang watch (no panic)");
         xhw.emit(xhw_text, len);
+        xhw_probe_stopped(&xhw, mask);
+    }
+    if (xhw.fires != 0 && xhw.alive != 0) {
+        unsigned int len = xhw_format_alive(xhw_alive_text, sizeof(xhw_alive_text), &xhw, xhw_cpus,
+                                            XHW_MAX_CPUS);
+        xhw.alive(xhw_alive_text, len);
     }
     __asm__ volatile ("sync" ::: "memory");
     return XHW_NOT_HANDLED;

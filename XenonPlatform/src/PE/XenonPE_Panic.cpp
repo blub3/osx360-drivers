@@ -50,6 +50,10 @@ static const UInt32 kPanicTitle           = 0xFFFFD040;
 
 static char sXenonPanicText[kXenonPanicTextMax + 1];
 
+// d15: the hang watch prints the first line of a panic text, if savePanicInfo has unpacked one.
+extern "C" const char *gXenonPanicTextBuffer;
+const char *gXenonPanicTextBuffer = sXenonPanicText;
+
 struct XenonPanicRecord {
   UInt32  magic;
   UInt32  version;
@@ -272,6 +276,40 @@ void XenonPE::drawPanicScreen(const char *title, const char *text) {
     }
     row += (part == 0) ? 2 : 0;
     column = 0;
+  }
+}
+
+//
+// d15: clears the last text row of the panic screen's layout (scale 1) and writes one line there.
+// For the hang watch's status after its first record; at interrupt time, no lock, no wait.
+//
+void XenonPE::drawPanicLastRow(const char *text) {
+  PE_Video video;
+  getConsoleInfo(&video);
+  UInt32 width = video.v_width, height = video.v_height;
+  UInt32 rowWords = video.v_rowBytes / sizeof(UInt32);
+  if (width < 64 || height < 64 || width > 4096 || height > 4096 || _fbMem == NULL || _gpuMem == NULL ||
+      _isoFont == NULL) {
+    return;
+  }
+  UInt32 columns = (width - 32) / kIsoFontWidth;
+  UInt32 rows = (height - 32) / kIsoFontHeight;
+  UInt32 y0 = 16 + (rows - 1) * kIsoFontHeight;
+  for (UInt32 y = y0; y < y0 + kIsoFontHeight; y++) {
+    for (UInt32 x = 0; x < width; x++) {
+      panicPixel(x, y, width, rowWords, kPanicBackground);
+    }
+  }
+  for (UInt32 column = 0; text != NULL && text[column] != 0 && text[column] != '\n' && column < columns; column++) {
+    const UInt8 *glyph = _isoFont + ((UInt8) text[column]) * kIsoFontHeight;
+    UInt32 x0 = 16 + column * kIsoFontWidth;
+    for (UInt32 gy = 0; gy < kIsoFontHeight; gy++) {
+      for (UInt32 gx = 0; gx < kIsoFontWidth; gx++) {
+        if ((glyph[gy] & (1 << gx)) != 0) {
+          panicPixel(x0 + gx, y0 + gy, width, rowWords, kPanicTitle);
+        }
+      }
+    }
   }
 }
 

@@ -13,6 +13,10 @@
 #include <IOKit/IOLib.h>
 #include "XenonSMP.hpp"
 
+extern "C" {
+#include "xenon_hw.h"
+}
+
 extern "C" unsigned int ml_phys_read(vm_offset_t paddr);
 extern "C" void ml_phys_write(vm_offset_t paddr, unsigned int data);
 extern "C" void invalidate_icache(vm_offset_t addr, unsigned cnt, int phys);
@@ -280,18 +284,38 @@ void XenonSMPParkSelf(UInt32 logicalCPU) {
 //
 #define kIdleSpinTicks      500                   // time base at 50 MHz: 10 us
 
+//
+// d15 (hang watch on, xhw_marks_on): the spin marks its hardware thread's line in xhw_marks: inside
+// the EE-off window or not, the spins begun, and the last time base read. Only this thread writes it.
+//
 void XenonSMPIdle(void) {
   UInt32 msr;
   UInt32 start;
   UInt32 now;
+  UInt32 pir;
+  volatile struct xhw_mark *mark = NULL;
 
   __asm__ volatile ("mfmsr %0" : "=r" (msr));
   __asm__ volatile ("mtmsr %0" : : "r" (msr & ~0x8000U));   // EE off
+  if (xhw_marks_on) {
+    __asm__ volatile ("mfspr %0, 1023" : "=r" (pir));
+    if (pir < XHW_MAX_CPUS) {
+      mark = &xhw_marks[pir];
+      mark->idle_in = 1;
+      mark->idle_count = mark->idle_count + 1;
+    }
+  }
   __asm__ volatile ("mftb %0" : "=r" (start));
   __asm__ volatile ("or r1,r1,r1");
   do {
     __asm__ volatile ("mftb %0" : "=r" (now));
+    if (mark != NULL) {
+      mark->idle_tb = now;
+    }
   } while ((now - start) < kIdleSpinTicks);
   __asm__ volatile ("or r2,r2,r2");
+  if (mark != NULL) {
+    mark->idle_in = 0;
+  }
   __asm__ volatile ("mtmsr %0" : : "r" (msr | 0x8000U));    // EE on
 }

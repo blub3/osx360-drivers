@@ -16,6 +16,7 @@
 //
 
 #include "XenonPE.hpp"
+#include "XenonSMP.hpp"
 #include <pexpert/ppc/boot.h>
 
 extern "C" {
@@ -41,7 +42,23 @@ struct XenonHangRecord {
 static XenonPE  *sHangPE        = NULL;
 static UInt32   sHangHookAddr   = 0;
 static bool     sHangInstalled  = false;
-static char     sHangTestText[3072];
+static char     sHangTestText[4096];
+
+// d15: the first record with stopped processors stays on the screen; later records add their
+// first lines below it, and the last row shows the status of each check after that.
+static char     sHangFirstText[4096];
+static bool     sHangFirstKept  = false;
+static char     sHangScreenText[4096 + 1024];
+
+extern "C" const char *gXenonPanicTextBuffer;
+
+// d15: Tiger's cpu_signal(target, signal, p1, p2), found at run time (no new import).
+typedef unsigned int (*XenonCpuSignalFunc)(int target, unsigned int signal, unsigned int p1, unsigned int p2);
+static XenonCpuSignalFunc sHangCpuSignal = NULL;
+
+extern "C" unsigned int xenonHangWatchProbe(unsigned int cpu) {
+  return (sHangCpuSignal != NULL) ? sHangCpuSignal((int) cpu, 0 /* SIGPast */, 0, 0) : 0xffffffffU;
+}
 
 //
 // The function must load its hook word from this address: lis rX,ha16(hook) and, within three
@@ -70,6 +87,23 @@ extern "C" void xenonHangWatchEmit(const char *text, unsigned int length) {
   if (sHangPE != NULL) {
     sHangPE->hangWatchEmit(text, length, false);
   }
+}
+
+extern "C" void xenonHangWatchAlive(const char *text, unsigned int length) {
+  if (sHangPE != NULL) {
+    sHangPE->hangWatchAlive(text, length);
+  }
+}
+
+static UInt32 appendText(char *buffer, UInt32 n, UInt32 max, const char *text, UInt32 lines) {
+  for (const char *p = text; *p != 0 && n + 1 < max; p++) {
+    buffer[n++] = *p;
+    if (*p == '\n' && lines != 0 && --lines == 0) {
+      break;
+    }
+  }
+  buffer[n] = 0;
+  return n;
 }
 
 //
@@ -127,6 +161,23 @@ void XenonPE::setupHangWatch(void) {
   xhw.refire     = 8;       // records about 11 s apart
   xhw.max_fires  = 4;
   xhw.emit       = xenonHangWatchEmit;
+
+  // d15: what each check reads, and where (docs/platform-log.md, "the watch d15").
+  xhw.perproc_table   = (gXenonPerProcTable != 0) ? gXenonPerProcTable : resolveKernelSymbolExact("_PerProcTable");
+  xhw.panicstr_p      = reinterpret_cast<volatile unsigned int *>(resolveKernelSymbolExact("_panicstr"));
+  xhw.debugger_cpu_p  = reinterpret_cast<volatile unsigned int *>(resolveKernelSymbolExact("_debugger_cpu"));
+  xhw.debugger_sync_p = reinterpret_cast<volatile unsigned int *>(resolveKernelSymbolExact("_debugger_sync"));
+  xhw.self_addr       = reinterpret_cast<unsigned int>(&xenon_hw_hook);
+  xhw.panic_text      = gXenonPanicTextBuffer;
+  for (UInt32 i = 0; i < XHW_MAX_CPUS; i++) {
+    xhw.pir_of[i] = XHW_MAX_CPUS;     // unknown until the processor's first decrementer (xenon_hw_hook)
+  }
+  sHangCpuSignal = reinterpret_cast<XenonCpuSignalFunc>(resolveKernelSymbolExact("_cpu_signal"));
+  xhw.probe_on   = (getProperty("XenonHangWatchProbe") == kOSBooleanTrue && sHangCpuSignal != NULL) ? 1 : 0;
+  xhw.probe      = xenonHangWatchProbe;
+  xhw.alive      = xenonHangWatchAlive;
+  xhw_marks_on   = 1;
+  setProperty("XenonHangWatchProbeEnabled", xhw.probe_on != 0);
   sHangPE        = this;
   __asm__ volatile ("sync" ::: "memory");
   xhw.enabled    = 1;
@@ -137,6 +188,10 @@ void XenonPE::setupHangWatch(void) {
   XESYSLOG("Hang watch installed on perfIntHook at 0x%08lx: record %s at 0x%X, font %p, sinks %s",
            (unsigned long) sHangHookAddr, _hangRecordMap != NULL ? "mapped" : "not mapped",
            kXenonHangRecordBase, _isoFont, _hangWatchSinks ? "on" : "off");
+  XESYSLOG("Hang watch d15: hook 0x%08lx, PerProcTable 0x%08lx, panicstr %p, debugger_cpu %p, "
+           "debugger_sync %p, probe %s (cpu_signal %p)",
+           (unsigned long) xhw.self_addr, (unsigned long) xhw.perproc_table, xhw.panicstr_p,
+           xhw.debugger_cpu_p, xhw.debugger_sync_p, xhw.probe_on ? "on" : "off", sHangCpuSignal);
 }
 
 //
@@ -167,10 +222,33 @@ void XenonPE::hangWatchEmit(const char *text, UInt32 length, bool test) {
   if (test) {
     return;
   }
-  drawPanicScreen("XenonPE hang watch: Mac OS X stopped (no panic). Please photograph this screen.", text);
+  const char *screen = text;
+  if (xhw.last_mask != 0 && !sHangFirstKept) {
+    appendText(sHangFirstText, 0, sizeof(sHangFirstText), text, 0);
+    sHangFirstKept = true;
+  } else if (sHangFirstKept) {
+    UInt32 n = appendText(sHangScreenText, 0, sizeof(sHangScreenText), "Kept: the first record with stopped processors.\n", 0);
+    n = appendText(sHangScreenText, n, sizeof(sHangScreenText), sHangFirstText, 0);
+    n = appendText(sHangScreenText, n, sizeof(sHangScreenText), "Now: ", 0);
+    // The record's first lines: its number, the stopped processors and the heartbeat, the kernel's
+    // words, and the panic text's first line if there is one.
+    UInt32 lines = 2 + (xhw.snap_ok ? 1 : 0) +
+                   ((xhw.snap_ok && xhw.panic_text != NULL && xhw.panic_text[0] != 0) ? 1 : 0);
+    appendText(sHangScreenText, n, sizeof(sHangScreenText), text, lines);
+    screen = sHangScreenText;
+  }
+  drawPanicScreen("XenonPE hang watch: Mac OS X stopped (no panic). Please photograph this screen.", screen);
   if (_hangWatchSinks) {
     callPanicSinks(text, length, kXenonPanicSinkFlagTest);
   }
+}
+
+//
+// d15: after the first record, each check's status on the screen's last row. Interrupt time.
+//
+void XenonPE::hangWatchAlive(const char *text, UInt32 length) {
+  (void) length;
+  drawPanicLastRow(text);
 }
 
 //
