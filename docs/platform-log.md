@@ -4,7 +4,7 @@ Non-GPU platform work on Mac OS X 10.4.11 for the Xbox 360 Slim. GPU results sta
 
 ## Next step
 
-**11:33 (2026-12-09): d17 replaces d16 as `hw16`'s XenonPlatform; `XH16.MKE` is now `6baef650…`** (entry "d17 for `hw16`"; the lead's message after 11:25).
+**11:31 (2026-12-09): d17 replaces d16 as `hw16`'s XenonPlatform; `XH16.MKE` is now `6baef650…`** (entry "d17 for `hw16`"; the lead's message after 11:25).
 - The screen copy leaves the status row alone under `XenonHangWatch` (`shared:` commit `e93256f` of `XenonPE_GPU.cpp`, for `gpu` through the lead), so the row stays after an all-at-once stop, screen saver or not.
 - Two clean builds `35088be6…`, 502 imports as before, host test PASS. d16's archive is kept beside it as superseded.
 - R1's H2 is now "the row stands for 60 s with the screen saver running".
@@ -296,7 +296,7 @@ make -C XenonPlatform OSX_VERSION=tiger DARLING_SHELL= AS=/usr/bin/as \
 
 - Firmware passes no boot-args and the console has no working NVRAM. Test builds enable a feature with a personality property in the test mkext, for example `XenonPmapStats`.
 
-## 2026-12-09: d17 for `hw16`: the screen copy leaves the status row alone; `XH16.MKE` rebuilt (host lane 11:26 to 11:33; the lead's message after 11:25)
+## 2026-12-09: d17 for `hw16`: the screen copy leaves the status row alone; `XH16.MKE` rebuilt (host lane, written by 11:31; the lead's message after 11:25)
 
 **Why:** with d16 the row would be on the screen after only about half of the all-at-once stops. The screen saver paints the frame buffer's row over, and the screen copy writes that band to GPU memory about every 1.24 s (entry below). The screen saver cannot be kept off. The lead asked whether the copy could leave the row alone under `XenonHangWatch`, the default path unchanged without it, and counted it as part of the same change.
 
@@ -373,7 +373,7 @@ make -C XenonPlatform OSX_VERSION=tiger DARLING_SHELL= AS=/usr/bin/as \
   - `HW16.ELF`: `firmware`, through the lead.
   - Staging (the holder, with the owner).
 
-### R1's criteria (written 11:24, before any run; S3, H1 to H3 and the reading of a missing row changed at 11:33 for d17, entry above)
+### R1's criteria (written 11:24, before any run; S3, H1 to H3 and the reading of a missing row changed by 11:31 for d17, entry above)
 
 **Not without the owner's own words** for this run (two processors), quoted with their time. Each step that restarts the Xbox needs the owner's go.
 
