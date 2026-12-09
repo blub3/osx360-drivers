@@ -325,7 +325,7 @@ make -C XenonPlatform OSX_VERSION=tiger DARLING_SHELL= AS=/usr/bin/as \
   - `XRSN.MKE` with only XenonPlatform replaced, by `repack_kext.py`; the other 7 entries byte-identical.
   - Against `XHW15.MKE` only XenonPlatform's executable differs; the plist is the same bytes (`81b7fabf…`).
   - On the G5 in `~/osx360-build/platform/hw16-mkext/`, with d16's archive beside it as `XH16-superseded-47b24c5a.MKE`; `MD5SUMS` lists all three files.
-- **Not done:** Tiger's checks (the Xbox is hung; S3 of R1's criteria), `HW16.ELF` (`firmware`, ordered by the lead at 11:2x), staging.
+- **Not done:** Tiger's checks (the Xbox is hung; S3 of R1's criteria), `HW16.ELF` (`firmware`, ordered by the lead in the message after 11:25), staging.
 
 **R1's criteria (below) changed for d17:**
 - S3: XenonPlatform `35088be6…`;
