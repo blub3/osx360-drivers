@@ -326,7 +326,7 @@ make -C XenonPlatform OSX_VERSION=tiger DARLING_SHELL= AS=/usr/bin/as \
 
 **Left:** nothing loaded or changed. Files only, in `~/osx360-platform/hw15/` and `~/osx360-platform/tbcheck/`. The stick was not written. Released at 07:55.
 
-## 2026-12-09: what a core's two threads share that Tiger or our code treats as per processor (host lane, one pass, 11:10 to 11:09; the lead's message after 11:03)
+## 2026-12-09: what a core's two threads share that Tiger or our code treats as per processor (host lane, one pass, written by 11:09; the lead's message after 11:03)
 
 [read] means read in rfsen's XenonPlatform source (`bdee019`) or in Tiger 10.4.11's `mach_kernel` (def99c6e). [inferred] means concluded from what was read. [not read] means neither: what Xenon itself shares (the TLB, the time base, the HIDs) is the lead's list, not checked against a Xenon document here.
 
@@ -387,7 +387,7 @@ make -C XenonPlatform OSX_VERSION=tiger DARLING_SHELL= AS=/usr/bin/as \
 - **Criteria to write before the sitting, with numbers** (a draft):
   - pass = no STOP in 120 min and no processor stop;
   - a hang is read against the means: both-threads rule 90 min, added processors 150 min, pairs 450 min;
-  - the record names the kind as in the d15 criteria (07:46 entry) when it is a `hw14` picture.
+  - the record names the kind by the "Kind 1", "Kind 2" and "Kind 3" lines of the entry "the hang watch d15" when it is a `hw14` picture.
 
 ## 2026-12-09: three processors (PIR 0, 1, 2), part B: HANG after 52.6 min; everything stopped at once, the pings too; the lock word 0 to the last read (written 11:02)
 
