@@ -203,8 +203,11 @@ int main(void)
     CHECK(strstr(text, "PIR 1 idle IN spins 77 tb 0000abcd") != NULL, "idle mark of cpu1");
     CHECK(strstr(text, "cpu2 ticks 0 still 0:\n     th\ncpu3 ticks 0") != NULL, "a processor never watched: no marks line");
     n = xhw_format_alive(text, sizeof(text), &st, c, XHW_MAX_CPUS);
-    CHECK(strcmp(text, "alive: check 1050 rec 4 | ticks 0 8 0 0 0 8 | ext/p 0 0 0 0 0 294000 | lock 19 | beat 0") == 0,
-          "alive line: %s", text);
+    CHECK(strcmp(text, "alive: check 1050 rec 4 | lock 19 | beat 0 | idle o Iabcd o o o o"
+                       " | ext/p 0 0 0 0 0 294000 | ticks 0 8 0 0 0 8") == 0, "alive line: %s", text);
+    st.pir_of[2] = XHW_MAX_CPUS;
+    (void) xhw_format_alive(text, sizeof(text), &st, c, XHW_MAX_CPUS);
+    CHECK(strstr(text, " | idle o Iabcd - o o o") != NULL, "alive line, a processor never seen: %s", text);
     CHECK(xhw_format_alive(small, 10, &st, c, XHW_MAX_CPUS) == 9 && small[9] == 0, "alive line in a short buffer");
 
     printf(fails ? "XHW TEST FAIL, %d failures\n" : "XHW TEST PASS, 0 failures\n", fails);

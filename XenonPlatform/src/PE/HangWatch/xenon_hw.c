@@ -338,7 +338,8 @@ unsigned int xhw_format(char *b, unsigned int max, const struct xhw_state *st, c
     return n;
 }
 
-/* d15: one status line for the screen's last row, after the first record. */
+/* d15: one status line for the screen's last row, after the first record. The screen row holds
+ * 156 characters at 720p: the short parts first, the ticks last (cut first). */
 unsigned int xhw_format_alive(char *b, unsigned int max, const struct xhw_state *st,
                               const struct xhw_cpu *cpus, unsigned int ncpu)
 {
@@ -352,20 +353,36 @@ unsigned int xhw_format_alive(char *b, unsigned int max, const struct xhw_state 
     n = putdec(b, n, max, st->checks);
     n = put(b, n, max, " rec ");
     n = putdec(b, n, max, st->fires);
-    n = put(b, n, max, " | ticks");
+    n = put(b, n, max, " | lock ");
+    n = putdec(b, n, max, st->lock_held);
+    n = put(b, n, max, " | beat ");
+    n = putdec(b, n, max, st->beat_same);
+    n = put(b, n, max, " | idle");                 /* I and the low 16 bits of the last tb read, or o */
     for (i = 0; i < ncpu && i < XHW_MAX_CPUS; i++) {
-        n = put(b, n, max, " ");
-        n = putdec(b, n, max, cpus[i].ticks);
+        unsigned int pir = st->pir_of[i], k, v;
+        if (pir >= XHW_MAX_CPUS) {
+            n = put(b, n, max, " -");
+        } else if (!xhw_marks[pir].idle_in) {
+            n = put(b, n, max, " o");
+        } else {
+            n = put(b, n, max, " I");
+            v = xhw_marks[pir].idle_tb;
+            for (k = 0; k < 4 && n + 1 < max; k++) {
+                b[n++] = "0123456789abcdef"[(v >> (12 - 4 * k)) & 0xf];
+            }
+            b[n] = 0;
+        }
     }
     n = put(b, n, max, " | ext/p");
     for (i = 0; i < ncpu && i < XHW_MAX_CPUS; i++) {
         n = put(b, n, max, " ");
         n = putdec(b, n, max, st->ext_delta[i]);
     }
-    n = put(b, n, max, " | lock ");
-    n = putdec(b, n, max, st->lock_held);
-    n = put(b, n, max, " | beat ");
-    n = putdec(b, n, max, st->beat_same);
+    n = put(b, n, max, " | ticks");
+    for (i = 0; i < ncpu && i < XHW_MAX_CPUS; i++) {
+        n = put(b, n, max, " ");
+        n = putdec(b, n, max, cpus[i].ticks);
+    }
     return n;
 }
 
