@@ -311,6 +311,42 @@ make -C XenonPlatform OSX_VERSION=tiger DARLING_SHELL= AS=/usr/bin/as \
 
 **Left:** nothing loaded or changed. Files only, in `~/osx360-platform/hw15/` and `~/osx360-platform/tbcheck/`. The stick was not written. Released at 07:55.
 
+## 2026-12-09: two processors (PIR 0 + PIR 2), part A: PASS, 60 min (08:04:28 to 09:04:31); A2 started 09:05:04 with the lock-word readers (written 09:05)
+
+- **The state:**
+  - `rfsen`'s cache boot of 06:55:54, XenosGPU b22 (`gpu`'s), one processor.
+  - The screen saver was already running at the start (pid 3621) and ran the whole hour (`ss=1` in all 3,721 lines, the same pid).
+  - Platform's claim was quiet from 08:01.
+  - The owner's words: 07:26, "yes" (the desk's owner note).
+- **The run:**
+  - 120 s on one processor from 08:02:14.
+  - `xenon-cpu-start 2` returned `0x0`, and `avail=2` at 08:04:26.
+  - "2 RUNNING" at 08:04:28; "TIME UP" at 09:04:31.
+  - Records: scratchpad `run0912/two/`, and on the G5 under `records/2026-12-09/run0912/two/`.
+- **P1, no hang: PASS.** 1,827 heartbeats, the longest gap 3 s; 17,961 ping replies, the longest gap 0.2 s; no MISS and no STALL.
+- **P2, no processor stop: PASS.** In 3,597 lines neither started processor's decrementer stood still.
+  - cpu0: 356 decrementers and 97 external interrupts a second.
+  - PIR 2: 303 decrementers and 9 external interrupts a second.
+  - No line with another `av` than 2.
+- **P3, the record complete: PASS.** 3,597 lines for 3,597 s (100.0 %), no gap over 2 s.
+- **The load:**
+  - 60 cycles finished after the start.
+  - `one=` from 2.64 to 4.88 s, `six=` from 10.74 to 11.39 s (cycle L3, the first after the start, is the slowest).
+- **The rest:**
+  - **Temperatures:** CPU 68.11 to 71.39 °C (the highest at 09:01:30), GPU at most 67.05 °C; the fan at 27, ten times 28.
+  - **Memory:** free pages 9,213 at 08:02:20 and 10,755 at 09:04:10; wired pages 11,300 and 11,376.
+  - **Snapshot S1:** no `panic.log`; crash logs 16 with 2,214,232 bytes, as at S0; loginwindow, WindowServer, Dock, SystemUIServer, Finder and ScreenSaverEngine with the same pids as at S0.
+- **The snapshot's `kexts:` line garbled** in S0, S6 and S1 (`awk` under Tiger's shell). The kexts are in the raw lines; fixed for A2 on.
+- **Between A and A2** (`between.sh partA`, Xbox times):
+  - 09:04:32: A's record kept as `rec-partA.txt` and `load-partA.txt`; A's recorder (pid 4264) and load (pid 4266) stopped.
+  - 09:04:35 to 09:04:38: the read test. `SIG` read `'Hagfish '` at 0x5000, so the kernel maps low memory one to one and the word at 0x5180 is the right one. Six reads, all 0.
+  - The heartbeat's gap from A to A2 was 32 s: the last at 09:04:33 PC time, the first of A2 at 09:05:05. The ping ran on in neither part during it.
+- **A2** (`CPUS=none START_AV=2 KW=1`, 60 min):
+  - GO at 09:05:04; the recorder's first line at 09:04:49 Xbox time, ending in `kw=0`.
+  - `kwread.pl`'s first line 09:04:50.559, `'Hagfish '`; "2 RUNNING" at 09:05:11.
+  - The added processor (PIR 2) stays running into A2 and B. It is stopped only at the end, as the criteria say.
+- **Next step:** A2 until about 10:05; at a pass, `between.sh partA2`, then B (three processors until 16:00).
+
 ## 2026-12-09: two, then three processors on the running default: criteria (written 07:46 to 07:52, before any run; the lead's message after 07:11, point 4)
 
 **Not without the owner's own words** for this run (more than one processor), quoted with their time by the lead.
