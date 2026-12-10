@@ -370,6 +370,23 @@ make -C XenonPlatform OSX_VERSION=tiger DARLING_SHELL= AS=/usr/bin/as \
 
 - Firmware passes no boot-args and the console has no working NVRAM. Test builds enable a feature with a personality property in the test mkext, for example `XenonPmapStats`.
 
+## 2026-12-10: T1 (queue 45), PIR 0, 2, 1 under the storm on `hw18`: HANG after about 5.5 min with three (the owner's 17:39 words through the lead; my claim; nothing done to the Xbox after it)
+
+- **The checks** (17:40 to 17:41): all PASS on the second start.
+  - The first start stopped at H3 on `Fires` 2, R2's two fires since the boot. Nothing had been started. `FIRES0=2` (`c5e6e6f`) made H3 ask for no new fire, as T0 judged.
+  - H6: PIR 0 drew the live row for 4.83 ms a second.
+- **The start:** PIR 2 up 17:43:39, PIR 1 17:43:43, **"3 RUNNING" 17:43:45** (PC clock). The storm ran on one processor from 17:39:52 (Xbox clock).
+  - With three processors a burst went from fork to done in about 1 s.
+- **The stop:** STOP at 17:49:45: no heartbeat for 31 s, no ping in the last 10 s.
+  - **The last ping reply:** 17:49:15.2 (PC clock).
+  - **The last recorder line:** 17:47:40 (Xbox clock, about 95 s behind the PC): `av=3`, `kw=0`, c1 at 7,017/75,938.
+  - **The last burst:** `B192 fork 6` 17:47:39, `B192 done` 17:47:40. B193's fork line, due about 2 s later, never arrived.
+  - **The last lock-word read:** 17:47:41.005, 0.
+  - **The last `Fires` read:** 17:49:11 (PC): `Fires` 2, `LastMask` 0, `Checks` 27,896. No new fire up to 4 s before the stop.
+- **The time to the hang:** about 330 s with three processors, about 163 bursts with three. Under the minute loop it was 52.6 min (B) and 65.0 min (R3). **The storm brings the hang about ten times sooner** [inferred from three runs].
+- **The records:** PC `session-baseline/2026-12-10-hw18-t1/OUT_T1/`; G5 `records/2026-12-10/t1-hw18/` (`rec-live.txt` checksums equal).
+- **Next:** the owner's two photos (the bottom two rows: each processor's cell and PC field), read by the table in "the fork-storm trials". Then the owner's power cycle, on the owner's and the lead's word.
+
 ## 2026-12-10: T0, the storm on PIR 0 alone: no STOP, no new fire; Q2 FAIL by its number (the bursts took about 5 s on one processor); HEALTH PASS (15:38:04 to 16:06, my claim, one processor)
 
 **The result:**
