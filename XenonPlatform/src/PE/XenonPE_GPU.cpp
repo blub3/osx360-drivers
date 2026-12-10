@@ -115,6 +115,9 @@ void XenonPE::handleFramebufferTimer(IOTimerEventSource *sender) {
   if (!sRefreshInterruptsOn) {
     ints = ml_set_interrupts_enabled(false);
   }
+  // platform's hang watch d18: the live row's copy cell shows the processor that began this band until it
+  // ends ('.' between bands); a no-op until the watch's status row is drawn, and without the watch.
+  hangWatchCopyMark(true);
   if (!keepRow) {
     refreshCopyRows((volatile UInt32*)_fbMem, (volatile UInt32*)_gpuMem, videoInfo.v_width, videoInfo.v_rowBytes,
                     first, end, sRefreshFastLoop);
@@ -124,6 +127,7 @@ void XenonPE::handleFramebufferTimer(IOTimerEventSource *sender) {
                       keep[2 * k], keep[2 * k + 1], sRefreshFastLoop);
     }
   }
+  hangWatchCopyMark(false);
   if (!sRefreshInterruptsOn) {
     ml_set_interrupts_enabled(ints);
   }
