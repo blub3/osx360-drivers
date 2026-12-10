@@ -364,6 +364,26 @@ make -C XenonPlatform OSX_VERSION=tiger DARLING_SHELL= AS=/usr/bin/as \
 
 - Firmware passes no boot-args and the console has no working NVRAM. Test builds enable a feature with a personality property in the test mkext, for example `XenonPmapStats`.
 
+## 2026-12-10: T0, the storm on PIR 0 alone, with the hang watch's fires read every 5 s: criteria (written 15:38, before the run; the lead's message after 15:32; the claim only, no second processor for any reason)
+
+**Applied:** `smp6r-run-storm.patch` is now in `smp6r-run.sh` (`LOAD=`, `load-live.txt`), after R2's end.
+- The dry run with a stubbed `ssh`: the load started as `sh fork-storm.sh load.txt …`, its burst lines arrived in `load-live.txt`, and the run reached "1 RUNNING".
+- The storm runs a few minutes past the run's end: the load gets the run's minutes plus a margin, as `smp6r-load.sh` does. The health check waits for its `STORM END` line.
+
+**The state:** `hw18`, booted 07:23:46 by the owner's eject, one processor since R2's end at 15:28:40, nothing loaded by hand. A warm boot of 8 h, not a fresh one: noted, not a criterion.
+
+**The run:** `CPUS=none LOAD=fork-storm.sh KW=1 smp6r-run.sh OUT_T0 60 10`. 60 s with the load, then 10 min, PIR 0 alone; the screen saver left alone. Beside it, a PC loop reads `ioreg -c XenonPE` every 5 s: `Fires`, `Checks`, `LastMask`, into `fires.log`.
+
+**Pass:**
+- **Q1:** no STOP; `av=1` in every recorder line.
+- **Q2:** the storm ran. At least 250 `B<n> done` lines in the 10 min, at 2 s each with some slip.
+- **Q3:** `Fires` 2 in every read (R2's two; that is, no new fire). `Checks` rise by at least 400 in the 10 min (600 s / 1.3456 s = 446).
+- **Q4:** the health check PASS after `STORM END`.
+
+**What it says:**
+- **A new fire on one processor under the storm:** a stall that the per-second recorder does not see is possible, and R2's fires may be real.
+- **No new fire:** the storm with one processor does not fire the check. That fits the other cause: two checks close together, when the cores' time bases disagree near a period's start. One processor cannot test that cause.
+
 ## 2026-12-10: R2 ran 480 min with three processors on three cores (PIR 0, 2, 4) on `hw18`, no hang; P4 FAIL: the hang watch counted 2 fires, their time unknown (07:28:32 to 15:28:43; the end read 15:28 to 15:32)
 
 **The run (PC clock):** three processors from 07:28:32 to the main watch's end. S1 15:28:30; PIR 4 stopped 15:28:35 (`avail=2`), PIR 2 15:28:38 (`avail=1`); S2 15:28:42; END 15:28:43.
