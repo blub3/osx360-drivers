@@ -4,6 +4,10 @@ Non-GPU platform work on Mac OS X 10.4.11 for the Xbox 360 Slim. GPU results sta
 
 ## Next step
 
+**07:10 (2026-12-10): R3's row read: all three stopped inside one period, no panic; the one change proposed: live state cells (d18)** (entry "R3's bottom row").
+- The row is from the last period before the stop; it rules out every slow onset, a staggered stop and a panic, and leaves three kinds: a lock spin in Tiger, a hardware stall, or one of our own EE-off waits.
+- **Next:** on the lead's word, d18 (host lane: build, host test); at the next start, the files on the Xbox (listed in the entry).
+
 **06:55 (2026-12-10): R3 HANG after 65.0 min with PIR 0, 2 and 1 on `hw16`, XenosGPU not loaded** (entry "R3: HANG").
 - Everything stopped at once, the pings too; all three processors counted in the last recorder second; the lock word 0.
 - b22 is not needed for the hang. The kind is on the screen.
@@ -334,6 +338,63 @@ make -C XenonPlatform OSX_VERSION=tiger DARLING_SHELL= AS=/usr/bin/as \
 ```
 
 - Firmware passes no boot-args and the console has no working NVRAM. Test builds enable a feature with a personality property in the test mkext, for example `XenonPmapStats`.
+
+## 2026-12-10: R3's bottom row after the stop: what it rules out, what it leaves, and the one change for the next hang (host lane, 06:56 to 07:10; the lead's message after 06:52)
+
+**The row** (the owner's close-up, read by the lead, `coordination/notes/platform.md` 06:52): `alive c3124 r0 | t 372 309 288 - - - | L0/0 | P0 D- | e 146/2c 15/78 20/78 - - - | i o o o - - -`. Also: Flurry standing, a horizontal break at about half the height, no panic text, no record screen. The owner at 06:54: "Normal light and mouse pointer does not move."
+
+**When check 3124 ran** [inferred from two reads of `Checks` during the run]: H3's last read had 123 at 05:28:03 and S6 had 227 at 05:30:23 (the Xbox clock and the PC agreed then), 1.346 s a check. So check 3124 came at about **06:35:20.8 (PC clock, ±1.5 s)**, 0 to 2 s before the last ping reply (06:35:21.6). The lead's 06:35:25 counts from the boot; the first check came later, so that count does not fit. Either way the row is from the last period before the stop.
+
+**What each field says** [read in `xenon_hw.c`/`.h` on `platform/hw1-hangwatch`]:
+- The check runs in the decrementer hook: the first processor to take a decrementer in a new period does it. A record fires when a processor that ticked before has no decrementer for `cpu_limit` = 2 periods.
+- `t 372 309 288`: decrementers in the period before the check, normal (387 a period on one processor, H3 of 12-09).
+- `L0/0`: the TLB-invalidate lock word 0 at this check, and not held at the check before.
+- `P0 D-`: `panicstr` not set, `debugger_cpu` −1.
+- `e 146/2c 15/78 20/78`: normal rates (R1: about 143 and 23 a period); the last vector on cpu0 was 0x2c, USB OHCI0; on cpu1 and cpu2 0x78, the IPI (`XenonICRegs.hpp`).
+- `i o o o`: at the instant of the check, none of the three was inside `XenonSMPIdle`'s 10 µs EE-off spin. The checking processor is always `o` (it is in its decrementer interrupt). It is one instant up to 1.35 s before the stop, so it says nothing about where any processor was at the stop.
+
+**What it rules out** [inferred]:
+- **Any slow onset:** a storm, a starved processor or a lock held across a check before 06:35:20.8. All three ticked normally through the last full period.
+- **A staggered stop:** no check ran after 3124. Any processor still taking decrementers after the next period began (about 06:35:22.2) would have run check 3125 and redrawn the row. So all three stopped taking decrementers between 06:35:20.8 and 06:35:22.2. The network stopped between 06:35:21.6 and 06:35:21.8 (the next ping, 0.2 s later, got no reply) [read].
+- **A panic as the cause.** `panicstr` is set as `panic()` begins. Tiger's `Debugger` calls `PESavePanicInfo`, where XenonPE draws the panic text, before it signals the other processors (read 12-08, `0x95ac4` then `0x95b5c`). So a panic after check 3124 either draws its text, or it stops on the panicking processor before that. Then the other two keep taking decrementers and draw check 3125 with `P1`. Neither is on the screen.
+  - What remains: a panic whose first step stalls every processor at once, which would be a hardware stall, not the panic.
+  - This rests on `XenonPanicScreen` being on in `hw16`. It is one of `rfsen`'s 7 keys (read 12-08), and `hw16`'s plist adds the watch's keys to `rfsen`'s; I did not re-read it today.
+- **The band copy's break at half height says little** [inferred]: a pass takes about 542 ms, then about 500 ms of rest. A stop falls inside a pass about half the time.
+
+**What it leaves** [inferred]: all three stopped together inside one period (1.35 s), the network too. Three kinds fit, and the row cannot tell them apart, because nothing ran after the stop:
+- **A.** All three spinning with EE off in Tiger's own code: a lock taken in the last second and never released. It could be the TLB-invalidate lock, held at no check but read 0 by `kwread.pl` 0.8 s before the stop, or another spin lock.
+- **B.** All three stalled in hardware: a load or store that never completes (GPU memory, a device register), or a checkstop.
+- **C.** A processor stuck in one of our own EE-off waits, and the others caught as they wait for it (an IPI or TLB shootdown answer). For example, `XenonSMPIdle`'s spin, whose exit needs the time base to move.
+
+**Not a stalled time base before the stop** [inferred]: the Xbox clock lost about 10 s against the PC's from 05:28 to 06:35 (and about 12 s in 79 min during R1). That is 0.25 %, exactly 49.875 against 50 MHz. The check count, which assumes 49.875 MHz, kept PC time. So Tiger's clock most likely runs on a time base frequency of 50 MHz while the time base ticks at 49.875 MHz. That is a calibration offset, not a stall. I have not read which frequency the firmware passes.
+
+**The one change: live state cells (d18 of the watch)**:
+- **What:** each started processor writes its state into its own cell at the right end of the bottom row, straight into the row's GPU memory, at the entry and exit of the paths we own. The cell shows the state at the stop without any check running. The check's text stays as it is.
+  - `XenonSMPIdle`'s EE-off spin (XenonSMP.cpp): in the spin, blue; out of it, grey.
+  - `handleInterrupt` (XenonInterruptController.cpp): inside an external handler, a colour for each vector class (IPI, USB, Ethernet, GPU, SMC, others); out of it, grey.
+  - The watch's decrementer hook: green while inside.
+  - The band copy, per band (one call in `gpu`'s `XenonPE_GPU.cpp`, a `shared:` commit of that file alone): magenta while copying a band.
+- **What the next hang's photo would then say, per processor:**
+  - grey on all three: Tiger's own code (A, or B during Tiger's code);
+  - blue: stuck in our idle spin (C, our fix);
+  - a vector's colour: stuck in that device's handler (B for that device);
+  - magenta: stuck in a store of the band copy to GPU memory (B, the GPU path);
+  - green: the watch itself.
+  - That splits our code from Tiger's, and names the device if it is one.
+- **Cost:** one cell of 8×4 pixels is 32 uncached stores. The row's draw took 1.77 ms for about 30,000 pixels (H3), so 32 stores take about 2 µs. The idle spin pays it twice per 10 µs spin, on idle time only; the interrupts pay it twice per interrupt (about 500 a second per processor).
+  - A property keeps the longest cell write. Its limit, written before the sitting: 5 µs.
+- **Why not the other options:** a shorter period only narrows when the stop came, and it is already inside one period. The kinds differ in where the processors were, not when. A mark in Tiger's own lock and panic paths would need patching Tiger's code; the cells cover every path that is ours.
+- **One sitting:**
+  - d18 is built and its host test passes (host lane);
+  - Tiger's checks; the stick staged by the holder; a start;
+  - H1 to H5, plus the cells' cost, plus the owner's eyes: the three cells are there and changing;
+  - then R3 again (the two hangs so far came at 52.6 and 65.0 min).
+
+**Files to read on the Xbox after the default start** (read only, about 5 min, the desk claimed):
+- `~/osx360-platform/smp6r/rec.txt` and `load.txt`: the SSD's last fsynced lines against the live copy's 06:35:11;
+- `rec.err` and `load.err`;
+- `/var/log/system.log` from 05:25:22 on: the last lines before the hang;
+- the newest crash log's name and time: the 17th, new since 12-09.
 
 ## 2026-12-10: R3: HANG after 65.0 min with three processors (PIR 0, 2, 1) on `hw16`, XenosGPU not loaded; everything stopped at once, the pings too (written 06:55; nothing done to the Xbox)
 
