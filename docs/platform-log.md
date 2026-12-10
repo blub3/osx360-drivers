@@ -4,6 +4,10 @@ Non-GPU platform work on Mac OS X 10.4.11 for the Xbox 360 Slim. GPU results sta
 
 ## Next step
 
+**05:31 (2026-12-10): R3 running: PIR 0, 2 and 1 on `hw16` since 05:30:22, on the owner's "Yes, go ahead" of 05:10** (entry "R3 started").
+- The checks H1, H3, H4, H5 PASS; the main watch ends 16:00:00; the records to the G5 every 10 min.
+- **Next:** at 16:00 the run stops PIR 1 and PIR 2; then `xbox-health.sh --no-gpu-suite`, P1 to P5 here, the Xbox left on `hw16` with one processor. At a STOP nothing is done to the Xbox; the lead at once; the owner's two photos.
+
 **05:15 (2026-12-10): R3's criteria are written; `r3-start.sh` is ready** (entry "R3"; the lead's message after 05:00).
 - R3: PIR 0, then PIR 2, then PIR 1 on `hw16` with d17, XenosGPU not loaded, until 16:00 or a STOP.
 - One command after the `hw16` start: the checks (H1, H3, H4, H5, about 30 s), then the run, detached. About 3 min from the command to three processors.
@@ -325,6 +329,27 @@ make -C XenonPlatform OSX_VERSION=tiger DARLING_SHELL= AS=/usr/bin/as \
 ```
 
 - Firmware passes no boot-args and the console has no working NVRAM. Test builds enable a feature with a personality property in the test mkext, for example `XenonPmapStats`.
+
+## 2026-12-10: R3 started: three processors (PIR 0, 2, 1) running on `hw16` since 05:30:22 (my claim; the owner's "Yes, go ahead" of 05:10, through the lead)
+
+**The owner's words:** the lead asked at 05:09: "After gpu releases the Xbox, may I make hw16 the stick's default for one start, shut down for your eject press, and then let cpu0, its sibling and one processor on another core run on hw16 through the day?" The owner, 05:10: "Yes, go ahead" (desk note owner 05:10). It covers PIR 0 + 1 + 2 on `hw16` through the day; no fourth processor, no other profile, no restart.
+
+**The state:** `hw16`, booted 05:25:22 by the owner's eject, a cache boot (`BootXCacheHits` 0xc2, 64,661 free pages; the lead's release 05:27), one processor, nothing loaded by hand, no XenosGPU; HEALTH PASS 05:27:01 (the lead).
+
+**The checks (05:27:48 to 05:27:59, `checks.txt`): all PASS.**
+- H1: the d17 line and the install line at 05:25:45, 23 s after the boot; XenonPlatform 0.0.5.
+- H3: `AliveTicks` 90,367, 88,790, 87,652, 87,885, 87,982 (1.8 ms); `Checks` 113 to 123; `Fires` 0.
+- H4: WindowServer 74, loginwindow 126, Dock 195, Finder 197; no `panic.log`.
+- H5: one processor; no XenosGPU.
+- H2 short (the owner's look at the row) was not asked for separately: the lead's release names the d17 line and 67 checks with 0 fires at 05:26.
+- Information: 17 crash logs (16 on 12-09), the same 2,214,232 bytes.
+
+**The start (PC clock; the Xbox clock agreed within 1 s):** GO 05:28:03; the recorder's first line 05:28:09 (`av=1`); the KW stream from 05:28:11 (0). PIR 2 up 05:30:16 (`avail=2`), PIR 1 up 05:30:20 (`avail=3`); "3 RUNNING at 05:30:22".
+- S6 05:30:23: `cpus 6/3`; the same GUI pids; no `panic.log`; the hang watch at 227 checks, 0 fires, `Ticks` 106,802 / 766 / 1,796 (cpu1 and cpu2 counting), `AliveTicks` 104,618 (2.1 ms).
+- The recorder 05:30:32: `av=3`, c1 and c2 rising, `kw=0`.
+- The main watch ends at 16:00:00: 629.6 min with three.
+- The records: `session-baseline/2026-12-10-hw16-r3/OUT_R3/` on the PC; every 10 min the Xbox's `rec.txt` (read over SSH) and that folder to the G5 (`records/2026-12-10/r3-hw16/`, `g5copy.sh`).
+- The desk: my claim, quiet since 05:30.
 
 ## 2026-12-10: R3: part B's three processors (PIR 0, 1, 2) on `hw16` with the hang watch d17, XenosGPU not loaded: criteria (host lane, 05:05 to 05:15, written before any run; the lead's message after 05:00)
 
