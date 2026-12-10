@@ -17,6 +17,8 @@
  *   (0, 700), away from the scene and the Dock) is shown and closed, so the GLD writes the surface back and gives it up and
  *   the framebuffer is the shown picture (b07-6c, 2026-12-04; as window-check settle). The band's shapes never overlap the
  *   scene's windows, so the display log's step counts are not touched.
+ * --tiny-settle-wide and --tiny-background-settle-wide: the same with the wide band (1480 x 1058 at (440, 22), 1,565,840
+ *   pixels, settle-band.h, right of the scene's windows), for caps up to 1,565,839 (decision 22, 2026-12-10).
  * File stepN: one line "x y w h ix iy iw ih" (the copied rectangle on the screen, then the window's inside), then w * h
  * pixels as 32-bit words, big endian, rows from the top. The menu bar (the top 22 rows) is never copied.
  * Keep the pointer away from the middle of the screen and hands off the keyboard; the screen saver must be off.
@@ -31,6 +33,7 @@
 #include <sys/stat.h>
 #include <unistd.h>
 #include "../../XenosGLD/src/xenos_display.h"
+#include "settle-band.h"
 
 enum { WINW = 240, WINH = 160, SMALL_W = 112, SMALL_H = 72, MARGIN = 24, TITLE = 22, MENU = 22, STEPS = 4,
        REPAINTS = 24, PIXEL_CAP = 32768, TINY_W = XD_LIVE_W, TINY_H = XD_LIVE_H, TINY_CAP = 4400 };
@@ -153,14 +156,14 @@ static int selftest(void) {
   return !ok;
 }
 
-enum { kBandTop = 700, kBandHeight = 240 };
-static int settleMode;
+static int settleMode;   /* 1 the band, 2 the wide band (settle-band.h) */
 static void settle(void) {
   static const RGBColor grey = {0x4000, 0x4000, 0x4000};
   Rect band, all;
   WindowRef window = NULL;
   if (!settleMode) return;
-  SetRect(&band, 0, kBandTop, 1920, kBandTop + kBandHeight);
+  if (settleMode == 2) SetRect(&band, kWideBandLeft, kWideBandTop, kWideBandRight, kWideBandBottom);
+  else SetRect(&band, kBandLeft, kBandTop, kBandRight, kBandBottom);
   if (CreateNewWindow(kPlainWindowClass, kWindowNoShadowAttribute, &band, &window) || window == NULL) {
     fprintf(stderr, "ERROR band window\n");
     exit(2);
@@ -252,10 +255,12 @@ int main(int argc, char **argv) {
   const int live = (argc == 3 || argc == 4) && !strcmp(argv[1], "--live-scanout");
   const int nextPair = (argc == 3 || argc == 4) && !strcmp(argv[1], "--live-pair-next");
   const int pair = nextPair || ((argc == 3 || argc == 4) && !strcmp(argv[1], "--live-pair"));
-  const int tinySettle = (argc == 3 || argc == 4) && !strcmp(argv[1], "--tiny-settle");
+  const int tinySettleWide = (argc == 3 || argc == 4) && !strcmp(argv[1], "--tiny-settle-wide");
+  const int tinySettle = tinySettleWide || ((argc == 3 || argc == 4) && !strcmp(argv[1], "--tiny-settle"));
   const int tiny = live || tinySettle || ((argc == 3 || argc == 4) && !strcmp(argv[1], "--tiny"));
   const int pairBackground = argc == 2 && !strcmp(argv[1], "--pair-background");
-  const int backgroundSettle = argc == 2 && !strcmp(argv[1], "--tiny-background-settle");
+  const int backgroundSettleWide = argc == 2 && !strcmp(argv[1], "--tiny-background-settle-wide");
+  const int backgroundSettle = backgroundSettleWide || (argc == 2 && !strcmp(argv[1], "--tiny-background-settle"));
   const int background = pairBackground || backgroundSettle || (argc == 2 && !strcmp(argv[1], "--tiny-background"));
   if (!small && !tiny && !pair && (argc != 2 || (argv[1][0] == '-' && !background))) {
     printf("usage: ws-scene [--small|--tiny|--live-scanout|--live-pair|--live-pair-next] OUTDIR [DISPLAY_LOG]\n"
@@ -275,7 +280,7 @@ int main(int argc, char **argv) {
   sw = CGDisplayPixelsWide(display);
   sh = CGDisplayPixelsHigh(display);
   if (base == NULL || CGDisplayBitsPerPixel(display) != 32) { fprintf(stderr, "ERROR no 32 bit display\n"); return 2; }
-  settleMode = tinySettle || backgroundSettle;
+  settleMode = tinySettleWide || backgroundSettleWide ? 2 : tinySettle || backgroundSettle;
   if (background) { settle(); return tinyBackground(pairBackground); }
   if (pair) return pairScene(directory, log, nextPair ? 2 : 1);
   GetGlobalMouse(&mouse);

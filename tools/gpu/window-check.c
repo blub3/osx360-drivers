@@ -11,6 +11,9 @@
  *                   (1920 x 240 at (0, 700), 460,800 pixels, away from the test window and the Dock) is shown and closed.
  *                   The GLD refuses its update, writes the surface back into the framebuffer and gives the surface up, so
  *                   the kernel shows the framebuffer again and the copy reads what is on the screen (b07-6, 2026-12-04).
+ *   window-check settle-wide
+ *                   the same with the wide band (1480 x 1058 at (440, 22), 1,565,840 pixels, settle-band.h), for caps
+ *                   up to 1,565,839 (decision 22, 2026-12-10). "settle" is unchanged.
  * Do not move the mouse or touch the keyboard meanwhile (about 4 s, about 14 s with settle); the screen saver must be off.
  *
  * Build (G5): gcc -std=c99 -Wall -Wextra -arch ppc -mmacosx-version-min=10.4 -isysroot
@@ -25,6 +28,7 @@
 #include <string.h>
 #include <unistd.h>
 #include "window-check.h"
+#include "settle-band.h"
 
 static uint32_t *copyScreen(const Screen *s) {
   uint32_t *to = (uint32_t *)malloc(s->width * s->height * 4);
@@ -51,8 +55,7 @@ static void paint(WindowRef window, unsigned short red, unsigned short green, un
   RunCurrentEventLoop(0.7);
 }
 
-enum { kBandTop = 700, kBandHeight = 240 };
-static int settleMode;
+static int settleMode;   /* 1 the band, 2 the wide band (settle-band.h) */
 
 /* settle: a window too big for the GLD shown and closed, so a stale framebuffer is written back and shown (see above) */
 static void settle(void) {
@@ -60,7 +63,10 @@ static void settle(void) {
   WindowRef window = NULL;
   if (!settleMode)
     return;
-  SetRect(&band, 0, kBandTop, 1920, kBandTop + kBandHeight);
+  if (settleMode == 2)
+    SetRect(&band, kWideBandLeft, kWideBandTop, kWideBandRight, kWideBandBottom);
+  else
+    SetRect(&band, kBandLeft, kBandTop, kBandRight, kBandBottom);
   if (CreateNewWindow(kPlainWindowClass, kWindowNoShadowAttribute, &band, &window) || window == NULL) {
     printf("ERROR CreateNewWindow for the band\n");
     exit(2);
@@ -82,6 +88,8 @@ int main(int argc, char **argv) {
   int bad;
   if (argc == 2 && !strcmp(argv[1], "settle"))
     settleMode = 1;
+  else if (argc == 2 && !strcmp(argv[1], "settle-wide"))
+    settleMode = 2;
   else if (argc != 1)
     return 2;
   setvbuf(stdout, NULL, _IOLBF, 0);
@@ -99,8 +107,11 @@ int main(int argc, char **argv) {
   GetGlobalMouse(&mouse);
   choose(mouse.h, mouse.v);
   printf("mouse at (%d, %d), window at (%ld, %ld)\n", mouse.h, mouse.v, kLeft, kTop);
-  if (settleMode)
-    printf("settle: a band window (0, %d) 1920 x %d shown and closed before each copy\n", kBandTop, kBandHeight);
+  if (settleMode == 1)
+    printf("settle: a band window (0, %d) 1920 x %d shown and closed before each copy\n", kBandTop, kBandBottom - kBandTop);
+  else if (settleMode == 2)
+    printf("settle: a wide band window (%d, %d) %d x %d shown and closed before each copy\n", kWideBandLeft, kWideBandTop,
+           kWideBandRight - kWideBandLeft, kWideBandBottom - kWideBandTop);
   SetRect(&bounds, (short)kLeft, (short)kTop, (short)(kLeft + kWidth), (short)(kTop + kHeight));
   settle();
   before = copyScreen(&s);

@@ -26,6 +26,7 @@ static void *testMalloc(size_t n) { return failMalloc ? NULL : malloc(n); }
 #include <string.h>
 #include <unistd.h>
 #include "xenos_compose_op.h"
+#include "../../tools/gpu/settle-band.h"
 
 static unsigned checks, failures;
 static void expect(int ok, const char *what, long a, long b) {
@@ -144,7 +145,7 @@ static void attachReasons(void) {
   XenosAttachReason reason;
   setShape(10, 10, 60, 40, 1);
   queryWorks = screenWorks = 1;
-  for (i = 0; i < 18; i++) {
+  for (i = 0; i < 21; i++) {
     XenosAttachReason want = XD_TAKEN;
     uint32_t limit = 5, pixels = 5000;
     XenosDisplayMode mode = XD_CHECK;
@@ -171,6 +172,12 @@ static void attachReasons(void) {
       case 15: setShape(0, 0, 0, 10, 1); want = XD_QUERY; break;
       case 16: setShape(0, 0, 2049, 1, 1); pixels = 1000000; want = XD_PIXELS; break;
       case 17: setShape(0, 0, 1, 2049, 1); pixels = 1000000; want = XD_PIXELS; break;
+      /* the settle bands (settle-band.h) are refused at the caps of the runs that use them (decision 22) */
+      case 18: setShape(kBandLeft, kBandTop, kBandRight - kBandLeft, kBandBottom - kBandTop, 1); pixels = 300000; want = XD_PIXELS; break;
+      case 19: setShape(kWideBandLeft, kWideBandTop, kWideBandRight - kWideBandLeft, kWideBandBottom - kWideBandTop, 1);
+        pixels = 1500000; want = XD_PIXELS; break;
+      case 20: setShape(kWideBandLeft, kWideBandTop, kWideBandRight - kWideBandLeft, kWideBandBottom - kWideBandTop, 1);
+        pixels = SETTLE_WIDE_BAND_PIXELS - 1; want = XD_PIXELS; break;
     }
     xenos_display_init(&d, &hooks, mode, limit, pixels);
     d.latched = latch;
