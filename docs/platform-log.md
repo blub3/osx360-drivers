@@ -4,6 +4,9 @@ Non-GPU platform work on Mac OS X 10.4.11 for the Xbox 360 Slim. GPU results sta
 
 ## Next step
 
+**20:48 (2026-12-10): the lead's three questions answered: the 64-bit check PASS without a rebuild (`4400247`), the RAM's source named, `next6.sh` dry-run in six cases** (entry "the lead's three questions on d19").
+- **Next:** the lead stages `hw20` and `xhwbeat-d19`; C1 on the Xbox; then the sitting with `next6.sh`, on the owner's own words for the staging, the start and three processors.
+
 **20:36 (2026-12-10): d19, the observer, is built: `XH20.MKE` `6508c40b…` for `hw20` (PIR 4), `XH20S.MKE` `1f438c7f…` (PIR 3); the criteria and the run sheet are written** (entry "d19, the observer").
 - `c0f6b84` on `platform/hw1-hangwatch`: two clean G5 builds `424e0d82…`, 502 imports as d18, host test PASS.
 - T5c's addresses are named: PIR 0 `_enable_preemption` from `ipc_kmsg_free`; PIR 2 `lck_mtx_unlock` from `mach_msg_overwrite_trap`. `mulckPatch_eieio` (T1b's PIR 1) is in `lck_mtx_unlock`, not in `mutex_lock`.
@@ -378,6 +381,43 @@ make -C XenonPlatform OSX_VERSION=tiger DARLING_SHELL= AS=/usr/bin/as \
 
 - Firmware passes no boot-args and the console has no working NVRAM. Test builds enable a feature with a personality property in the test mkext, for example `XenonPmapStats`.
 
+## 2026-12-10: the lead's three questions on d19: 64-bit mode checked, the RAM's source, the runner `next6.sh` dry-run (host lane, 20:43 to 20:48 by `date`; the lead's message after 20:37; nothing done to the Xbox)
+
+- **1. The observer's code in 64-bit mode** (the waiting thread's MSR has SF set; the C is compiled as 32-bit code). **Choice (a): the disassembly checked, no rebuild.**
+  - **Why (a):** clearing SF would also leave the release loop in 32-bit mode after a stop. No source of ours shows a thread in this state running real mode with SF clear [unknown]. The check needs no change to the binary that is being staged.
+  - **The rule used** [inferred from the PowerPC architecture's computation modes; no copy of the book is in the project]: in 64-bit mode the low 32 bits of every result equal those of 32-bit mode. The mode matters only for:
+    - effective addresses;
+    - CTR/LR branch targets and the CTR test of `bdnz`/`bdz`;
+    - CR0 of record forms;
+    - CA/OV and the instructions that use them;
+    - compares with L=1.
+  - **What the copied code has** (`otool -tv` of `xenon_hw_obs.o`, 1,074 instructions) [measured]:
+    - no record form, no carry or overflow user (`addic`, `adde`, `addze`, `subfc`, `subfe`, `subfic`), no `o` form;
+    - no 64-bit compare (only `cmpw`, `cmpwi`, `cmplw`, `cmplwi`), no `bdnz`/`bdz`, no division, no `lha`/`extsh`/`extsw`;
+    - no `rlwinm` with a wrapping mask.
+  - **Upper halves:** `tools/host/hangwatch/obs-mode-check.py` (`4400247`) follows, block by block, which registers hold zero in their upper half. Every one of the 544 loads, stores and `dcbf`, and the one `mtctr`, uses such a register: PASS [measured]. Planted faults are reported.
+    - The values that can carry an upper half are `mftb`, `subf`, `neg`, `srawi` and negative `addi`. They end in `cmplw`, in a non-wrapping `rlwinm`, as a `srw` shift count, or in an `stw` (the low word) before any use as an address [measured].
+    - That no sum of zero-upper values passes bit 31 follows from the arm's checks (every address below 512 MiB) and the loop bounds in the code [inferred].
+- **2. The RAM 0x08108000 to 0x0810E000:**
+  - `docs/gpu-memory-map.md` (drivers repo): 0x08100000 to 0x0FFFFFFF lies between OpenBIOS's hash table (ending 0x080FFFFF) and Tiger's DRAM bank 1 (from 0x10000000). Bank 0 ends at 0x01FFFFFF. The banks come from the boot arguments [read].
+  - Each boot checks it: `setupHangWatch` maps the record at 0x08104000 only if no `PhysicalDRAM` bank of the boot arguments reaches into 0x08100000 to 0x0FFFFFFF. The install line then says `record mapped` [read: `XenonPE_HangWatch.cpp`].
+  - The arm does not repeat that check, so **S0 adds: the install line says `record mapped at 0x8104000`**.
+- **3. The runner `session-baseline/2026-12-10-evening/next6.sh`:**
+  - It is `next2.sh` (T1's order: checks, 120 s on one processor with `fork-storm.sh`, then PIR 2 and 1; `LIVE=1`; `DLINE='Hang watch d19 ('`; `hw20` in the announcement).
+  - Before the run it does O2a, O1 and O2b; any FAIL means nothing is started. When `run.log` says "3 RUNNING", a watcher arms again for O3.
+  - It refuses without `OWNER_WORDS` or without the desk held by platform. It expects `xhwbeat` d19 at `./xhwbeat-d19` on the Xbox (`XHWBEAT` to change).
+  - O2 is now timed by perl's own `Time::HiRes` (core in Tiger's perl 5.8), not `/usr/bin/time -p`, whose `-p` on Tiger was not checked. The number (+5 %) is unchanged.
+  - **The dry run** (20:48, stubbed `ssh`, `scp`, `desk.sh` and `r3-start.sh` in the scratchpad) [measured]:
+    - no words: refused;
+    - a hang: O1, O2, O3 PASS, RESULT HANG, the desk note asks for P1 and P2;
+    - O2 10 % slower: FAIL, not started;
+    - O1 unarmed: FAIL, not started;
+    - time up: RESULT END, the storm stopped;
+    - an existing folder: refused.
+    - In each, the records went to the G5 stub. `fires.sh` ended.
+    - **It found one fault:** with this PC's locale, `awk` read and wrote decimal commas. The fix is `LC_ALL=C`, as in `r3-start.sh`.
+  - Not covered: the real `r3-start.sh` (run in T1 to T5) and anything on the Xbox.
+
 ## 2026-12-10: d19, the observer: a thread outside Tiger that keeps drawing after a hang; `XH20.MKE` for `hw20`; the sitting's criteria and run sheet (host lane, 19:58 to 20:36 by `date`; written before any run; the owner's 19:58 words through the lead: "build the proposed observer"; nothing done to the Xbox)
 
 Marks: [read] = in our source, the project's notes, or Tiger's symbol table or code; [measured] = on the G5 or the PC; [inferred] = follows from what is read or measured, not seen; [unknown] = nobody knows yet.
@@ -478,7 +518,7 @@ Marks: [read] = in our source, the project's notes, or Tiger's symbol table or c
   - `mkextunpack` of `XH20.MKE` lists 8 kexts, and XenonPlatform's binary is `424e0d82…`;
   - `kextload -n -t -z` of the unpacked XenonPlatform links without an unresolved symbol.
 - **S0:** `hw20` starts:
-  - `system.log` has `Hang watch d19 (` with `observer PIR 4`, and the install line;
+  - `system.log` has `Hang watch d19 (` with `observer PIR 4`, and the install line with `record mapped at 0x8104000` (added 20:48, entry above);
   - `desk.sh state` names the boot kind.
 - **H1, H3, H4, H5, H6:** as in T1 (`r3-start.sh`, `DLINE='Hang watch d19 ('`, `LIVE=1`; H6 at most 10 ms a second).
 - **O1, the arm on one processor:** `sudo ./xhwbeat observe` prints:
@@ -487,9 +527,9 @@ Marks: [read] = in our source, the project's notes, or Tiger's symbol table or c
   - `rate` > 0, `frozen` 0, `full` ≥ 1;
   - `XenonHangWatchObserverWords` with 4 words, each with a nonzero physical address.
   - On the screen: three rows above the live row, starting `o4`, with `n` green and changing.
-- **O2, the cost** (on one processor; perl on the Xbox, 5 runs before the arm and 5 after):
+- **O2, the cost** (on one processor; perl on the Xbox, 5 runs before the arm and 5 after; timed by `Time::HiRes` since 20:48, entry above):
   ```sh
-  ssh xbox 'for k in 1 2 3 4 5; do /usr/bin/time -p perl -e "for(1..3000000){}" 2>&1 | awk "/^real/{print \$2}"; done'
+  ssh xbox 'for k in 1 2 3 4 5; do perl -MTime::HiRes=time -e "\$t=time; for(1..3000000){} printf qq(%.3f\n), time-\$t"; done'
   ```
   The median after is at most 1.05 × the median before.
 - **O3, the arm again after "3 RUNNING":** `xhwbeat observe` prints `pir 4 armed (1 again)`. The screen shows three processor blocks (PIR 0, 2, 1 by logical number), each `d` green in turn.
@@ -509,11 +549,11 @@ Marks: [read] = in our source, the project's notes, or Tiger's symbol table or c
    - C1 on the Xbox.
    - The staging and the start need the owner's words.
 2. Start `hw20` (the owner at the console). Then claim the desk with `quiet=yes`, and check S0.
-3. O2's 5 runs before, then O1 (`sudo ./xhwbeat observe`), then O2's 5 runs after.
-4. **The runner:** a copy of `next2.sh` (T1's: `LOAD=fork-storm.sh`, `LIVE=1`) with `hw20` in its announcement, `DLINE='Hang watch d19 ('` and the owner's words. It must be dry-run, stubbed, before the sitting.
+3. (O2's 5 runs before, O1, O2's 5 runs after: done by the runner, step 4.)
+4. **The runner:** `session-baseline/2026-12-10-evening/next6.sh` (made and dry-run 20:48, entry above). It does O2 and O1 itself, then T1's order, and O3 at "3 RUNNING". Run as `OWNER_WORDS='"…" (the owner, HH:MM)' ./next6.sh T6 "2 1" "1 2"`.
    - The runner first runs the checks H1 to H6 and 120 s on one processor with the storm.
    - Then three processors, **on the owner's own words for three processors**.
-5. At "3 RUNNING" in `run.log`: `ssh xbox 'sudo ./xhwbeat observe'` for O3. Then wait.
+5. At "3 RUNNING" in `run.log`: O3, by the runner's watcher. Then wait.
 6. At a STOP: the desk note, the lead at once, P1 and P2 by the owner. Nothing else.
 7. After the photos: the owner's power cycle at the lead's word. The stick's default stays `rfsen`, and the lead releases.
 8. **`hw20s`** only after a reading (a), and only on the owner's words, to ask whether core 1 still issues.
