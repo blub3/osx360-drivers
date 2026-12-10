@@ -4,7 +4,7 @@ Non-GPU platform work on Mac OS X 10.4.11 for the Xbox 360 Slim. GPU results sta
 
 ## Next step
 
-**07:40 (2026-12-10): the fork-storm trials are prepared for an evening** (entry "the fork-storm trials").
+**07:33 (2026-12-10): the fork-storm trials are prepared for an evening** (entry "the fork-storm trials").
 - `fork-storm.sh` forks six perls every 2 s. `smp6r-run-storm.patch` is to be applied only after R2's end.
 - Trials: T0 one processor, then T1 PIR 0, 1, 2; T2 0 + 2; T3 0 + 1; T4 0, 2, 4. 20 min each; each with more than one processor needs the owner's own words.
 - **Next (after R2's end at 15:28):** `git apply tools/host/smp6r/smp6r-run-storm.patch`, a stubbed dry run of each trial's command, then `fork-storm.sh` to the Xbox. Then the evening on the owner's words.
@@ -357,7 +357,7 @@ make -C XenonPlatform OSX_VERSION=tiger DARLING_SHELL= AS=/usr/bin/as \
 
 - Firmware passes no boot-args and the console has no working NVRAM. Test builds enable a feature with a personality property in the test mkext, for example `XenonPmapStats`.
 
-## 2026-12-10: the fork-storm trials for an evening with the owner: the load, the criteria, the order, the photo table (host lane, 07:30 to 07:40; written before any run; nothing run on the Xbox; the lead's message after 07:29)
+## 2026-12-10: the fork-storm trials for an evening with the owner: the load, the criteria, the order, the photo table (host lane, 07:29 to 07:33 by `date`; written before any run; nothing run on the Xbox; the lead's message after 07:29)
 
 **Why a storm.**
 - R3 stopped within about a second of the load loop's fork of six perl processes (L68), and B at a cycle's start (L54) [read: the times in `load-R3.txt` and B's records].
