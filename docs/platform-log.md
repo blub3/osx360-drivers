@@ -385,7 +385,14 @@ make -C XenonPlatform OSX_VERSION=tiger DARLING_SHELL= AS=/usr/bin/as \
   - **The last `Fires` read:** 17:49:11 (PC): `Fires` 2, `LastMask` 0, `Checks` 27,896. No new fire up to 4 s before the stop.
 - **The time to the hang:** about 330 s with three processors, about 163 bursts with three. Under the minute loop it was 52.6 min (B) and 65.0 min (R3). **The storm brings the hang about ten times sooner** [inferred from three runs].
 - **The records:** PC `session-baseline/2026-12-10-hw18-t1/OUT_T1/`; G5 `records/2026-12-10/t1-hw18/` (`rec-live.txt` checksums equal).
-- **Next:** the owner's two photos (the bottom two rows: each processor's cell and PC field), read by the table in "the fork-storm trials". Then the owner's power cycle, on the owner's and the lead's word.
+- **The photos** (the owner, read by the lead, `coordination/notes/platform.md` 17:53): every cell `.`; `r2`; `c27898`.
+  - **PIR 0:** `k 0005e6f4 0005e6c8` = **`tws_insert` +0x970, LR +0x944.**
+  - **PIR 1:** `u 005b3db8 005b3d98`, user code.
+  - **PIR 2:** `k 000af2f0 00033058` = **`ml_set_interrupts_enabled` +0x70, LR `thread_continue` +0x84.**
+  - The names are from `nm -n` of `mach_kernel.tiger` `def99c6e…` on the G5.
+- **What it says** [inferred]: all three were in Tiger's code, and none was in an interrupt of ours. PIR 0 was in the working-set cache that page-ins fill: the work of exec and of a new process's first touches.
+- The owner power-cycled at the lead's word; `rfsen` started 17:55:44. The lead released my claim at 17:57.
+- **Next:** the lead's order T4, T3, T2, with a T1 repeat first for a second sample of the PC fields; each on the owner's own words.
 
 ## 2026-12-10: T0, the storm on PIR 0 alone: no STOP, no new fire; Q2 FAIL by its number (the bursts took about 5 s on one processor); HEALTH PASS (15:38:04 to 16:06, my claim, one processor)
 
