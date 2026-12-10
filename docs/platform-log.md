@@ -370,6 +370,21 @@ make -C XenonPlatform OSX_VERSION=tiger DARLING_SHELL= AS=/usr/bin/as \
 
 - Firmware passes no boot-args and the console has no working NVRAM. Test builds enable a feature with a personality property in the test mkext, for example `XenonPmapStats`.
 
+## 2026-12-10: T5, PIR 0, 2, 1 on `hw19` (`XenonSMPIdleLow` off) under the storm: HANG after about 2 min (the owner's 19:27 words through the lead; my claim)
+
+- **Two starts that did not run:**
+  - 19:36: H6 failed by its number (PIR 0's longest draw 24,285 ticks, limit 20,000). The lead: run with H6 recorded failed and not judged.
+  - 19:40: the storm on one processor overloaded `hw19` (load 10.41; the PIR 2 start's ssh timed out); PIR 2 was not started. The waiting sibling spins at medium priority without the key, and takes half of core 0.
+- **T5c, the deviation from T1 and T1b:** no storm during the 120 s on one processor. `storm-after.sh` (`b687eac8`) starts it when `availcpu` is 3. H6 not judged. The load was under 2 (1.96 at 19:47:04) before the start.
+- **The run:** PIR 2 up 19:49:47, PIR 1 19:49:51, "3 RUNNING" 19:49:53; `THREE UP` and `B1 fork 6` at 19:49:49 (Xbox clock).
+- **The stop:**
+  - **STOP 19:52:19; the last ping 19:51:50, about 117 s with three.**
+  - The last burst `19:51:47 B59 fork 6`, inside a fork again, as in T1b.
+  - The last recorder line 19:51:47, `av=3`.
+  - `Fires` 0 at 19:51:45.
+  - 58 bursts done.
+- **What it says** (by the lead's criterion, written before): with the low-priority idle off, the three hang too, and sooner. **The low-priority idle is not needed for the hang.**
+
 ## 2026-12-10: the evening's storm trials on `hw18` (the owner's 18:01 words through the lead; my claim 18:23 to 19:28)
 
 | Trial | Processors | Boot (hw18) | Three/two since | Bursts done | Result |
