@@ -4,6 +4,11 @@ Non-GPU platform work on Mac OS X 10.4.11 for the Xbox 360 Slim. GPU results sta
 
 ## Next step
 
+**06:55 (2026-12-10): R3 HANG after 65.0 min with PIR 0, 2 and 1 on `hw16`, XenosGPU not loaded** (entry "R3: HANG").
+- Everything stopped at once, the pings too; all three processors counted in the last recorder second; the lock word 0.
+- b22 is not needed for the hang. The kind is on the screen.
+- **Next:** the owner's two photos, read by R3's "At a STOP"; at the next start `rec.txt` from the SSD and `system.log`. Then R2 (PIR 0 + 2 + 4) on the owner's own words.
+
 **05:31 (2026-12-10): R3 running: PIR 0, 2 and 1 on `hw16` since 05:30:22, on the owner's "Yes, go ahead" of 05:10** (entry "R3 started").
 - The checks H1, H3, H4, H5 PASS; the main watch ends 16:00:00; the records to the G5 every 10 min.
 - **Next:** at 16:00 the run stops PIR 1 and PIR 2; then `xbox-health.sh --no-gpu-suite`, P1 to P5 here, the Xbox left on `hw16` with one processor. At a STOP nothing is done to the Xbox; the lead at once; the owner's two photos.
@@ -329,6 +334,27 @@ make -C XenonPlatform OSX_VERSION=tiger DARLING_SHELL= AS=/usr/bin/as \
 ```
 
 - Firmware passes no boot-args and the console has no working NVRAM. Test builds enable a feature with a personality property in the test mkext, for example `XenonPmapStats`.
+
+## 2026-12-10: R3: HANG after 65.0 min with three processors (PIR 0, 2, 1) on `hw16`, XenosGPU not loaded; everything stopped at once, the pings too (written 06:55; nothing done to the Xbox)
+
+**The run:** three processors from 05:30:22 (PC clock); the STOP at 06:35:51, 30 s without a heartbeat; `r3-start.sh` exit 3. The hang came at about 06:35:21 (PC clock): **65.0 min with three**. Part B, the same three with b22 loaded and no watch: 52.6 min.
+
+**The last signs** (Xbox clock unless marked; it ran about 10 s behind the PC's at the end, after agreeing within 1 s at 05:28, as on 12-09 during R1):
+- The last recorder line, 06:35:11 (received 06:35:21 PC): `av=3`, c0 496,449/987,542, c1 15,513/834,361, c2 15,492/840,851. **All three counts rose from the line before**, so all three ran in the last recorded second. `kw=0`.
+- The last heartbeat 06:35:10; the last ping reply 06:35:21.6 (PC); none in the last 10 s before the STOP. The pings stopped with everything else, as in B.
+- The last lock-word read 06:35:10.79: 0. Over the run 8,030 reads, 2 not 0 (06:14:50 and 06:17:32), never two in a row; the recorder's `kw=` 0 in every line.
+- The last `VM` and `TEMP` lines (06:35:10): 5,664 pages free, 10,232 wired; cpu 70.16 °C (the run's highest 70.99 °C), gpu 65.96, fan 27.
+- The screen saver from 05:46:00 (`ss=1`), running at the hang.
+- The recorder: 3,892 lines with `av=3`, 05:30:20 to 06:35:11, one a second without a gap over 1 s. The readers' sessions restarted only after 06:35:31.
+
+**Against the criteria:** P1 FAIL (STOP), so R3 FAILS; P2 and P3 held to the last line.
+
+**What it says:**
+- **b22 is not needed for this hang.** The same three processors hang without XenosGPU, under the hang watch, 65.0 min in against B's 52.6.
+- R1 (PIR 0 + 1, 120 min) passed and A (PIR 0 + 2, 120 min) passed; three hang twice. Under the rates of 12-09 R1's pass and these two hangs do not separate "a core with both threads" from "added processors" from "pairs"; R2 (PIR 0 + 2 + 4, three processors, no sibling) still does.
+- The kind is on the screen: the owner's two photos, read by the R3 criteria's "At a STOP". The row's last check came within 1.35 s of the stop.
+
+**What was done:** nothing to the Xbox. The desk: note and release as hung at 06:36; the stick not touched by platform. The records: `session-baseline/2026-12-10-hw16-r3/OUT_R3/` on the PC, and on the G5 `records/2026-12-10/r3-hw16/` (the final copy 06:38:26; `rec-live.txt`, `run.log`, `hb.log`, `kw.log`, `rec-xbox.txt` MD5-checked; `rec-xbox.txt` is the 06:28:12 read, as the 06:38 read found the Xbox hung). The SSD's `rec.txt` is read at the next start.
 
 ## 2026-12-10: R3 started: three processors (PIR 0, 2, 1) running on `hw16` since 05:30:22 (my claim; the owner's "Yes, go ahead" of 05:10, through the lead)
 
