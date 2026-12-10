@@ -4,6 +4,13 @@ Non-GPU platform work on Mac OS X 10.4.11 for the Xbox 360 Slim. GPU results sta
 
 ## Next step
 
+**15:33 (2026-12-10): R2 ran 480 min with PIR 0, 2, 4 without a hang; HEALTH PASS; P4 FAIL on 2 fires of the hang watch, not placed** (entry "R2 ran 480 min").
+- The pointer is the sibling pair (cpu0 with PIR 1) plus a third processor.
+- **Next:**
+  - the two fires: make `Fires` readable over time (a reading every minute, or a log line per fire) before the next long run;
+  - the storm trials: T4 is allowed now, since R2 passed;
+  - `smp6r-run-storm.patch` can be applied now that R2 has ended; then the stubbed dry run.
+
 **07:33 (2026-12-10): the fork-storm trials are prepared for an evening** (entry "the fork-storm trials").
 - `fork-storm.sh` forks six perls every 2 s. `smp6r-run-storm.patch` is to be applied only after R2's end.
 - Trials: T0 one processor, then T1 PIR 0, 1, 2; T2 0 + 2; T3 0 + 1; T4 0, 2, 4. 20 min each; each with more than one processor needs the owner's own words.
@@ -356,6 +363,51 @@ make -C XenonPlatform OSX_VERSION=tiger DARLING_SHELL= AS=/usr/bin/as \
 ```
 
 - Firmware passes no boot-args and the console has no working NVRAM. Test builds enable a feature with a personality property in the test mkext, for example `XenonPmapStats`.
+
+## 2026-12-10: R2 ran 480 min with three processors on three cores (PIR 0, 2, 4) on `hw18`, no hang; P4 FAIL: the hang watch counted 2 fires, their time unknown (07:28:32 to 15:28:43; the end read 15:28 to 15:33)
+
+**The run (PC clock):** three processors from 07:28:32 to the main watch's end. S1 15:28:30; PIR 4 stopped 15:28:35 (`avail=2`), PIR 2 15:28:38 (`avail=1`); S2 15:28:42; END 15:28:43.
+
+**The criteria:**
+- **P1 PASS:** no STOP for 480 min.
+- **P2 PASS:** 28,727 recorder lines after the third start, every one with `av=3`.
+- **P3 PASS:**
+  - every processor's decrementer count advanced in every line: `smp6r-check.py`, T3: 0 lines without for PIR 0, 2 and 4;
+  - per second: PIR 0 107 externals and 233 decrementers; PIR 2 4 and 215; PIR 4 4 and 216;
+  - the line rate 28,727 / 28,800 s = 99.7 %;
+  - no recorder gap of 3 s or more, and no ping gap over 3 s.
+- **P3b PASS:**
+  - no `panic.log`;
+  - the GUI pids at S1 are S0's (63, 79, 150, 154, 155), and ScreenSaverEngine 7051 runs too (left alone);
+  - 479 load cycles finished after the start, the last L481 at 15:26:46.
+- **P4: `Checks` PASS, `Fires` FAIL.**
+  - Checks: 216 at S6, 21,622 at S1, so 21,406 checks (the limit 20,335).
+  - **`Fires` 2** (0 at S6 07:28:33; 2 at S1 and still 2 at 15:29). `LastMask` 0. No line in `system.log`: a fire only draws the status row and counts.
+  - **What a fire is** [read: `xhw_check` in `xenon_hw.c`]: one processor's `ticks` the same at 2 checks in a row, about 2.7 s with no decrementer on it.
+  - **Not placed** [read]: the recorder shows every processor's decrementer count advancing in every line (once a second), with no gap of 3 s, and the ping had none either. A 2.7-s stop of one processor's decrementers should have shown in at least one recorder line.
+  - **So, two open causes** [inferred, not tested]: a stall that the recorder's reading did not see, or a false fire of the check. A false fire could come from two checks close together, if the cores' time bases disagree about the period's start.
+  - **The records cannot tell them apart.** A next run should read `Fires` over time (a `hangwatch:` reading every minute, or a log line at each fire).
+- **P5 PASS:**
+  - PIR 4 and PIR 2 stopped, `avail=1`;
+  - `xbox-health.sh --no-gpu-suite` **HEALTH PASS** 15:31:45 (`health-end.txt`);
+  - the Xbox left on `hw18` with one processor.
+
+**Information:**
+- **The lock word read 1** in 12 of 28,858 recorder lines (07:29:09, 07:46:38, 08:10:49, 09:04:42, 09:38:43, 10:05:15, 10:10:47, 12:34:23, 12:50:23, 13:35:36, 13:40:45, 14:21:28), and 0 otherwise. It was taken and given back as usual.
+- **The live row's drawing time** (S1, time base ticks since the boot or the start):
+  - PIR 0: 1,559,606,011, longest 12,849;
+  - PIR 2: 2,019,286,841, longest 13,250;
+  - PIR 4: 1,989,142,657, longest 12,824;
+  - the copy cell: 1,572,990,529, longest 120,928.
+  - PIR 2's figure is 40.5 s in 28,800 s, **1.4 ms a second**; PIR 4's about the same.
+  - PIR 0's figure is lower than at H6 (3.09 ms a second). If its 32-bit counter wrapped once, it was about 4.0 ms a second. Not settled.
+- **The records:** PC `session-baseline/2026-12-10-hw18-r2/` (`OUT_R2`, `health-end.txt`); G5 `records/2026-12-10/r2-hw18/`. `rec-live.txt` `48928760…` and `run.log` `6c5ca908…` are the same on both.
+- `g5copy.sh` ended at 15:33, after the final copy.
+
+**What it says** [inferred, by the criteria written before]:
+- Three processors on three cores ran 8 h under the same load that hung PIR 0, 1, 2 after 52.6 and 65.0 min.
+- Under the "added processors" or "pairs" rates of 12-09, a hang by 8 h was 99.8 % or 96 % likely.
+- **The pointer is the sibling pair:** cpu0 and its sibling together with a third processor. With two fires unexplained, the pass is a pass with a question attached.
 
 ## 2026-12-10: the fork-storm trials for an evening with the owner: the load, the criteria, the order, the photo table (host lane, 07:29 to 07:33 by `date`; written before any run; nothing run on the Xbox; the lead's message after 07:29)
 
