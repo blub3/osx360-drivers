@@ -4,16 +4,16 @@ Non-GPU platform work on Mac OS X 10.4.11 for the Xbox 360 Slim. GPU results sta
 
 ## Next step
 
-**07:50 (2026-12-10): d18 built; `XH18.MKE` `adb3fab7…` for `hw18`; R2's criteria written** (entry "d18, the live row").
+**07:12 (2026-12-10): d18 built; `XH18.MKE` `adb3fab7…` for `hw18`; R2's criteria written** (entry "d18, the live row").
 - d18 (`ca1c5f2`, `shared:` `775f1dc`): the live row: per processor a state cell and its PC field, and the copy cell. Host test PASS, two clean G5 builds `31d3f88a…`, 502 imports as d17.
 - R2: PIR 0, 2 and 4 on `hw18`, 480 min or a STOP; the checks add H6 (the live row's cost) and L1 (the owner's eyes).
 - **Next:** after `gpu`'s release of queue 44: Tiger's checks of `XH18.MKE` and R3's files on the Xbox (read only). Then, if time allows, an hour of reading the Linux and libxenon sources (the lead's list). R2 only on the owner's own words.
 
-**07:10 (2026-12-10): R3's row read: all three stopped inside one period, no panic; the one change proposed: live state cells (d18)** (entry "R3's bottom row").
+**06:59 (2026-12-10; first written as 07:10, a guessed time, corrected at 07:13 from the commit): R3's row read: all three stopped inside one period, no panic; the one change proposed: live state cells (d18)** (entry "R3's bottom row").
 - The row is from the last period before the stop; it rules out every slow onset, a staggered stop and a panic, and leaves three kinds: a lock spin in Tiger, a hardware stall, or one of our own EE-off waits.
 - **Next:** on the lead's word, d18 (host lane: build, host test); at the next start, the files on the Xbox (listed in the entry).
 
-**06:55 (2026-12-10): R3 HANG after 65.0 min with PIR 0, 2 and 1 on `hw16`, XenosGPU not loaded** (entry "R3: HANG").
+**06:52 (2026-12-10): R3 HANG after 65.0 min with PIR 0, 2 and 1 on `hw16`, XenosGPU not loaded** (entry "R3: HANG").
 - Everything stopped at once, the pings too; all three processors counted in the last recorder second; the lock word 0.
 - b22 is not needed for the hang. The kind is on the screen.
 - **Next:** the owner's two photos, read by R3's "At a STOP"; at the next start `rec.txt` from the SSD and `system.log`. Then R2 (PIR 0 + 2 + 4) on the owner's own words.
@@ -344,7 +344,7 @@ make -C XenonPlatform OSX_VERSION=tiger DARLING_SHELL= AS=/usr/bin/as \
 
 - Firmware passes no boot-args and the console has no working NVRAM. Test builds enable a feature with a personality property in the test mkext, for example `XenonPmapStats`.
 
-## 2026-12-10: d18, the live row, and its archive `XH18.MKE` for the profile `hw18`; R2's criteria (host lane, 07:15 to 07:50, written before any run; the lead's message after 07:12)
+## 2026-12-10: d18, the live row, and its archive `XH18.MKE` for the profile `hw18`; R2's criteria (host lane, 07:00 to 07:12 by `date` and the commits; written before any run; the lead's message after 06:59)
 
 **What d18 adds** (`ca1c5f2` on `platform/hw1-hangwatch`, my files; `775f1dc` `shared: XenonPE_GPU.cpp`, that file alone, for `gpu` through the lead): a **live row** one text row above the status row. It is drawn straight into GPU memory by each processor itself, so a photo after an all-at-once stop shows where each processor was, with no check running after the stop.
 - **Per PIR, 25 columns from column 25 × PIR:** the PIR, its **state cell**, and its **PC field** `k 0009b2c4 00093a10` (`k` or `u`, then SRR0 and LR of its latest decrementer sample).
@@ -361,7 +361,7 @@ make -C XenonPlatform OSX_VERSION=tiger DARLING_SHELL= AS=/usr/bin/as \
 
 **What I chose on the lead's two points:**
 - **The PC and LR: included.** Each processor draws its own, every 16th decrementer, about 60 ms old at the stop at most, plus the time since its last decrementer. As the lead says, that gives a neighbourhood, not a verdict.
-- **The cell is a letter, not the 8×4 block of my 07:10 note.** Classes have to be told apart in a photo, and a letter can be read where colours might not. It costs a whole character: 128 stores instead of 32.
+- **The cell is a letter, not the 8×4 block of my 06:59 note.** Classes have to be told apart in a photo, and a letter can be read where colours might not. It costs a whole character: 128 stores instead of 32.
 
 **The cost** [estimated from H3 of 12-09: 1.77 ms for about 75 characters, each pixel stored twice, so about 90 ns a stored pair]:
 - A character in GPU memory alone takes about 8 to 12 µs.
@@ -383,7 +383,7 @@ make -C XenonPlatform OSX_VERSION=tiger DARLING_SHELL= AS=/usr/bin/as \
   - On the G5 in `~/osx360-build/platform/hw18-mkext/` (`MD5SUMS`); a copy on the PC in `session-baseline/2026-12-10-hw18/`.
 - **Not done yet:** Tiger's checks of `XH18.MKE` (mkextunpack, `kextload -n -t -z`, the no-load link): after `gpu`'s release, on the default start. `HW18.ELF` is the `firmware`/lead's; staging is the lead's.
 
-### R2's criteria (written 07:50, before any run)
+### R2's criteria (written by 07:12, before any run)
 
 **Not without the owner's own words** for this run (three processors), quoted with their time. The start into `hw18` is the lead's and the owner's.
 
@@ -438,7 +438,7 @@ OWNER_WORDS='<the owner's words, with their time>' tools/host/smp6r/r3-start.sh 
 - **The copy cell:** a magenta digit means the band copy was inside a band, begun on that PIR; `.` means between bands.
 - **Not expected after L1 passed:** a live row missing or Flurry over it. Then its causes are written down, not guessed between.
 
-## 2026-12-10: R3's bottom row after the stop: what it rules out, what it leaves, and the one change for the next hang (host lane, 06:56 to 07:10; the lead's message after 06:52)
+## 2026-12-10: R3's bottom row after the stop: what it rules out, what it leaves, and the one change for the next hang (host lane, 06:53 to 06:59 by the commit; first headed 06:56 to 07:10, guessed times; the lead's message after 06:52)
 
 **The row** (the owner's close-up, read by the lead, `coordination/notes/platform.md` 06:52): `alive c3124 r0 | t 372 309 288 - - - | L0/0 | P0 D- | e 146/2c 15/78 20/78 - - - | i o o o - - -`. Also: Flurry standing, a horizontal break at about half the height, no panic text, no record screen. The owner at 06:54: "Normal light and mouse pointer does not move."
 
@@ -495,7 +495,7 @@ OWNER_WORDS='<the owner's words, with their time>' tools/host/smp6r/r3-start.sh 
 - `/var/log/system.log` from 05:25:22 on: the last lines before the hang;
 - the newest crash log's name and time: the 17th, new since 12-09.
 
-## 2026-12-10: R3: HANG after 65.0 min with three processors (PIR 0, 2, 1) on `hw16`, XenosGPU not loaded; everything stopped at once, the pings too (written 06:55; nothing done to the Xbox)
+## 2026-12-10: R3: HANG after 65.0 min with three processors (PIR 0, 2, 1) on `hw16`, XenosGPU not loaded; everything stopped at once, the pings too (written by 06:52 by the commit; first headed 06:55, a guessed time; nothing done to the Xbox)
 
 **The run:** three processors from 05:30:22 (PC clock); the STOP at 06:35:51, 30 s without a heartbeat; `r3-start.sh` exit 3. The hang came at about 06:35:21 (PC clock): **65.0 min with three**. Part B, the same three with b22 loaded and no watch: 52.6 min.
 
