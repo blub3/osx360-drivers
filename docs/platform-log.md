@@ -4,6 +4,15 @@ Non-GPU platform work on Mac OS X 10.4.11 for the Xbox 360 Slim. GPU results sta
 
 ## Next step
 
+**21:37 (2026-12-10): T6b's photos answered (entry "T6b's photos: the lead's six questions"); the desk released at 21:31:57; nothing built.**
+- The lock at 0x5180 holds 1, so its holder came from `hw_rem_map`, `handlePF` or `hw_protect_gv` (64-bit paths). Between take and release there are only `tlbie`, `eieio`, `tlbsync`, `ptesync`.
+- The blank live row is a d19 defect: the live row is drawn at the observer's row 0.
+- `s` = 1: a SIGP from logical processor 1 was handled by cpu 0 at pass 0x209c.
+- **Next:**
+  - the fourth photo, read against the stop list in that entry;
+  - the power cycle and the stick's default by the lead;
+  - plan B (d20) only on the lead's word: the names at boot, the live row's y, all processors' slots, and the lock's holder named by `mfsprg`, behind a key of its own.
+
 **21:26 (2026-12-10): T6b HANG after about 13.6 min with PIR 0, 2, 1 on `hw20` (STOP 21:25:17); the observer shows PIR 0 only; P1 and P2 by the owner, read by the lead** (entry "T6 on `hw20`").
 - T6's O1 failed for two reasons: `xhwbeat`'s cached read, and the named words unresolved because the arm walks the jettisoned symbol table. So there is no further arm on d19.
 - **Next:**
@@ -387,6 +396,78 @@ make -C XenonPlatform OSX_VERSION=tiger DARLING_SHELL= AS=/usr/bin/as \
 ```
 
 - Firmware passes no boot-args and the console has no working NVRAM. Test builds enable a feature with a personality property in the test mkext, for example `XenonPmapStats`.
+
+## 2026-12-10: T6b's photos: the lead's six questions (host lane, 21:32 to 21:37 by `date`; the lead's message after 21:30; nothing done to the Xbox; the desk released 21:31)
+
+Marks: [read] = in our source or in Tiger's code (`otool -tv` of `mach_kernel.tiger` `def99c6e…` on the G5; the disassembly stays there and in the scratchpad); [measured]; [inferred]; [unknown].
+
+- **1. The desk:** released at 21:31:57 with the state: the Xbox hung on `hw20` since about 21:24:46, nothing done after the STOP, the observer armed on PIR 4, the stick's default `hw20`.
+
+- **2. The lock at 0x5180 in Tiger's kernel** [read]:
+  - **Nine places use it:**
+    - `hw_rem_map`: 0x9d4a4 and 0x9d81c (32-bit), 0x9d960 and 0x9dc08 (64-bit);
+    - `handlePF`: 0xa0134 (32-bit), 0xa032c (64-bit);
+    - `hw_protect_gv`: 0xa2c8c (32-bit), 0xa2d8c (64-bit);
+    - `cacheInit`: 0xaf73c.
+    - A search for `0x5180` in every instruction found no other reader. A reader that computes the address in a register would escape the search [unknown].
+  - **The variant this machine runs: the 64-bit ones.** Our firmware gives Tiger a processor table entry with `pf64Bit` and `pfSMPcap` (the platform log, "Telling Tiger (AV-2)") [read].
+  - **The take:** `lwarx`, test, `li rX,1`, `stwcx.`. Every place but `cacheInit` stores **1**. `cacheInit` stores its `tlbie` count, 0x80 or 0x400. **Since the photos show 1, the holder came from `hw_rem_map`, `handlePF` or `hw_protect_gv`** [read + inferred].
+  - **Between take and release (64-bit):**
+    - `hw_rem_map` 0x9d984: `tlbie; eieio; tlbsync; ptesync`, then `stw 0`;
+    - `hw_rem_map` 0x9dc28: a counted loop of `tlbie` (`addic.`/`bge`, finite), then `eieio; tlbsync; ptesync`;
+    - `handlePF` 0xa0374: `tlbie; eieio; tlbsync; ptesync`;
+    - `hw_protect_gv` 0xa2dc4: the same.
+    - There are no loads, calls or software loops between take and release. **A holder that never stores 0 is stopped in `tlbie`, `eieio`, `tlbsync` or `ptesync`, or took an exception there** [inferred from the code]. Which of those, and whether `tlbsync` can wait without end on the Xenon, is [unknown].
+  - **Interrupts:** `hw_rem_map` and `hw_protect_gv` call `mapSetUp` (0xa0ea0) first, which clears EE, IR and DR in the MSR (`ori 0x8030`, `andc`, `mtmsrd`) [read]. `handlePF` calls neither `mapSetUp` nor `mtmsr`: it runs as the fault handler, with interrupts off [inferred]. **So taker and waiters run with EE off and translation off.**
+  - **The waiters (64-bit):** after a failed take they leave the reservation (`stwcx.` to 0x5300), then spin `lwz; or.; beq++ retry; b loop` on 0x5180: a plain load, no priority change, no time-out [read]. A waiter takes no decrementer.
+  - **Linux** (the lead's notes 5455, 5611; `platform.md` 1240 to 1253): the Xenon port uses the stock hash path, `tlbie` under a lock then `tlbsync`, with no workaround named for `tlbie` [read there]. Nothing in our sources says how the Xenon itself behaves in `tlbsync` [unknown].
+  - **PIR 0 in the photos** [measured + inferred]:
+    - its four samples before the latest are all user mode (`u0056fdec u002ba920 u0056fe38 u002ba78c`);
+    - its `d` and `i` stood from pass 0x209e, the pass in which 0x5180 became 1.
+    - A user fault taken into `handlePF` (EE off), as holder or waiter of 0x5180, would fit both. That is a hypothesis: one sample set, and no way to tell holder from waiter.
+
+- **3. What can stop the observer after 66 s alone,** and what the fourth photo would show:
+  - **Its stop path** [read]: `stop` in its block, written only by the arm (a re-arm) and by `haltRestart`. A panic reaching `PEHaltRestart` would set it. But the panic screen (`XenonPanicScreen` true) draws full screen first. **Photo: a panic text.**
+  - **A write to its block, code or mailbox** [read]:
+    - 0x08108000 to 0x0810E000 is outside Tiger's DRAM banks;
+    - the panic record ends at 0x08104000, the hang record at 0x08106000;
+    - `XenonSMPReleaseThread` refuses PIR 4; XenosGPU was not loaded (T6b's H5: PASS).
+    - A device's DMA there is [unknown]. **Photo: rows standing or garbled.**
+  - **An exception:** its MSR (0x9000000002003000) has EE off, so no external, decrementer or monitor interrupt; ME is on, so a machine check is taken [read: the MSR bits]. System reset cannot be masked.
+    - Whether a hypervisor decrementer or a thermal interrupt can reach it with HV=1 and EE=0 on the Xenon is [unknown].
+    - Any vector leads to Tiger's low-memory handlers at physical 0x100 to 0x2000 (HRMOR 0, as the release path's `ba 0x100` shows). PIR 4 has no per_proc there, so the thread would run astray or stop [inferred].
+    - **Photo: the rows stand cleanly; `n` is beyond P3's 0x2223, `f` 00.**
+  - **Its own memory access blocking** [inferred]: each pass reads 0x5180 and PIR 0's words and samples, and flushes its changed lines with `dcbf`. If the shared bus or L2 stops serving core 2 (for example behind an unfinished `tlbie`/`tlbsync` [unknown]), it stops inside a pass.
+    - **Photo: the rows stand.** A half-drawn glyph (pixel row pairs) would mean it stopped while drawing.
+  - **The time base stopping alone** [read: the frozen check]: passes end after 1,000,000 equal reads (about 0.1 s at the measured rate). **Photo: `n` counting, `t` standing, `f` red and rising.** The owner's "everything stands still" speaks against it.
+  - **Heat, power or the core itself:** [unknown]. **Photo: the rows stand.**
+  - So most stops look alike. Only a panic, a frozen time base or a torn glyph would be told apart by the fourth photo.
+
+- **4. The blank live row: a d19 defect** [read]:
+  - The live row's y is the top of the keep span (`XenonPE_Panic.cpp:372`, `sLiveY = k0` from `xhw_keep_span`).
+  - d19 makes the keep span three rows taller when the observer is configured (`xhw_keep_extra = 3`, set at boot before the first status row). **So the live row was drawn at y 624, the observer's row 0**, and the intended row at 672 stayed as the first draw blanked it.
+  - The observer's full redraw every 64 passes (10.8 s) wrote its row 0 over the live row's cells. Each processor's changed PC characters wrote back over it while Tiger ran [inferred].
+  - After the stop only the observer draws: P1 (29.7 s after) shows its row 0 clean.
+  - **T6b's photos therefore lost the live row: PIR 1's and 2's last PCs and the state cells.** The host test did not cover `sLiveY` (it is in XenonPE).
+
+- **5. `s` = 1 since pass 0x209c** [read: `cpu_signal` 0x93984 to 0x939a0, `cpu_signal_handler` 0x93a28 to 0x93a50]:
+  - per_proc +0x80 is the SIGP status word. `cpu_signal` waits for its busy bits (0xC0000000) to clear, with a time-out (`bl 0xa3e40`).
+  - It then writes 0xC0000000 (busy, passed), function 4 << 8 (SIGP) and **the sender's processor number** (per_proc +0, `lhz`). Parameters go to +0x84, +0x88, +0x8c.
+  - The handler reads the word and clears it with the mask 0x1FFF00FF: busy, ack and function go, **the sender's number stays**.
+  - **So 1 means: a SIGP from logical processor 1 reached cpu 0's handler**, which cleared it, between passes 0x209b and 0x209c, one to two passes (0.17 to 0.34 s) before cpu 0's last decrementer at 0x209e.
+  - Logical 1 is PIR 2 by the start order [inferred]. The signal's kind (+0x84: AST, cpu request, debug, …) was not shown [unknown].
+
+- **6. Plan B's change list** (not built; each with its cost):
+  1. **No symbol walk after the jettison:** resolve the three names in `setupHangWatch` at boot, and grep that no other resolver call can run later. Cost: none at run time.
+  2. **The live row back at y0 − 16** (`sLiveY` from the status row, not from the keep span), and its y computed in `xenon_hw.c` so that the host test covers the live row, the observer's rows and the keep span together. Cost: none.
+  3. **Every Tiger processor without a re-arm:** the arm fills each logical slot's addresses (`xhw_cpus[i]`, `xhw_marks`, per_proc +0x80/+0x84 from `PerProcTable`) for slots 0 to 2. The observer reads `xhw.pir_of[i]` each pass and shows a slot once its PIR is known. Cost: one word more per slot per pass. Add the latest sample (five, not four) and the SIGP kind at +0x84.
+  4. **Naming the holder of 0x5180:** at boot, behind a key of its own (off by default), patch the eight take places (four 64-bit, four 32-bit; not `cacheInit`)' `li rX,1` into `mfsprg rX,0` (SPRG0 = this processor's per_proc base, used so by `handlePF` at 0xa0140 [read]).
+     - The lock word then holds the holder's per_proc address: nonzero, as before. Every reader tests zero/nonzero and the release stores 0 [read: all nine places; `cacheInit` already stores other values].
+     - The observer shows L, and which logical processor that per_proc belongs to.
+     - Cost: the same number of instructions, one instruction changed per take place, patched before the other processors start (XenonPE already patches kernel text). Whether `mfsprg` is slower than `li` on the Xenon is [unknown].
+     - It changes what Tiger runs, slightly; the key makes it a choice.
+  5. **Optional, second step: where the holder stands.** A per-processor step word written before `tlbie`, `tlbsync` and `ptesync`. That needs branches to a stub (three stores per take): more change to Tiger's path and more risk. Only if 4 names a holder and the question remains.
+  - Then the usual: host test, two clean G5 builds, the imports as d18's, `XH21.MKE`, the owner's words for staging, the restart and three processors.
 
 ## 2026-12-10: T6 on `hw20`, the observer: O1 FAIL (two causes), then T6b: HANG after about 13.6 min with PIR 0, 2, 1 under the storm (my claim 21:00; the owner's "yes" of 20:40 and "Yes I am seeing the additional rows. Please start" of 21:08, through the lead)
 
