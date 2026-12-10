@@ -4,6 +4,10 @@ Non-GPU platform work on Mac OS X 10.4.11 for the Xbox 360 Slim. GPU results sta
 
 ## Next step
 
+**07:29 (2026-12-10): R2 running: PIR 0, 2 and 4 on `hw18` since 07:28:32, on the owner's "Yes do hw18" of 07:20** (entry "R2 started").
+- The checks H1, H3 to H6 PASS (H6: 3.09 ms a second); L1 not shown (the owner had left); the main watch ends 15:28:29.
+- **Next:** at 15:28 the run stops PIR 4 and PIR 2; then `xbox-health.sh --no-gpu-suite`, P1 to P5 here, the Xbox left on `hw18` with one processor. At a STOP nothing is done to the Xbox; the lead at once; the owner's photos of the bottom two rows tonight.
+
 **07:15 (2026-12-10): `XH18.MKE` passes Tiger's checks; both three-processor hangs came at the load loop's process starts** (entry "Tiger's checks of `XH18.MKE`").
 - R3 stopped within about a second of the six perl processes' fork; B at a cycle's start. Odds of that by chance: about 0.1 %. Process creation or exit with three processors is the suspected trigger.
 - **Next:** `hw18` (`HW18.ELF`, staging) is the lead's; then R2 on the owner's own words. The hour of reading the sources is not started (context 86 %, Fable weekly 81 %): the lead's call, perhaps in a fresh session. A fork-storm load is a possible faster reproduction, on the lead's word.
@@ -347,6 +351,30 @@ make -C XenonPlatform OSX_VERSION=tiger DARLING_SHELL= AS=/usr/bin/as \
 ```
 
 - Firmware passes no boot-args and the console has no working NVRAM. Test builds enable a feature with a personality property in the test mkext, for example `XenonPmapStats`.
+
+## 2026-12-10: R2 started: three processors on three cores (PIR 0, 2, 4) on `hw18` since 07:28:32 (my claim; the owner's "Yes do hw18" of 07:20, through the lead)
+
+**The owner's words:** the lead asked at 07:18: "May I put hw18 on the stick, shut down for your eject press, and then let three processors on three different cores run on it through the day?" The owner, 07:20: "Yes do hw18" (desk note owner 07:20). It covers PIR 0 + 2 + 4 on `hw18` through the day; no fourth processor, no sibling pair, no other profile, no restart.
+
+**The state:** `hw18` (`HW18.ELF` `185f6650…`, `XH18.MKE` `adb3fab7…`), booted 07:23:46 by the owner's eject, a cache boot (`BootXCacheHits` 0xc2, 64,642 free pages; the lead's release 07:25), one processor, nothing loaded by hand, no XenosGPU; HEALTH PASS 07:25:23 (the lead).
+
+**The checks (07:25:58 to 07:26:13, `checks.txt`): all PASS.**
+- H1: the d18 line 19 s after the boot; XenonPlatform 0.0.5.
+- H3: `AliveTicks` 97,806, 97,096, 95,561, 97,567, 95,403 (about 1.95 ms; the limit 500,000); `Checks` 103 to 112; `Fires` 0.
+  - `AliveMax` 575,782 (11.5 ms): the first draw now blanks two rows, d17's one (297,773). Not judged, as in R1's criteria.
+- H4: WindowServer 63, loginwindow 79, Dock 150, Finder 155; no `panic.log`.
+- H5: one processor; no XenosGPU.
+- **H6: PIR 0 drew the live row for 3.09 ms a second over 13 s** (the limit 10; my estimate 3.5). The longest single draw was 12,849 ticks (257 µs; the limit 20,000): the PC field's first draw.
+  - The copy cell over the same reads: 677,439 ticks in 13 s, **1.04 ms a second** on the copy's thread (my estimate 1.3).
+  - In the lead's read at 07:25 PIR 0 had drawn 61.8 M ticks in the boot's first minutes; that is the start's interrupts, not the steady rate.
+- **L1: not shown.** The owner had left. By program: PIR 0's `XenonHangWatchLive` and `XenonHangWatchLiveCopy` rose through the reads, so the live row and the copy cell are being drawn. That they show on the screen is not seen.
+
+**The start (PC clock):** GO 07:26:14; the recorder's first line 07:26:19 (`av=1`); the KW stream from 07:26:22 (0). PIR 2 up 07:28:27 (`avail=2`), PIR 4 up 07:28:30 (`avail=3`); "3 RUNNING at 07:28:32".
+- S6 07:28:33: `cpus 6/3`; the same GUI pids; the hang watch at 216 checks, 0 fires, `Ticks` 100,958 / 0 / 1,688 / 0 / 625 / 0. **PIR 2 and PIR 4 were drawing their own live fields:** 1,114,103 and 447,049 ticks, longest 13,250 and 12,824.
+- The recorder 07:28:35: `av=3`, c2 and c4 rising, `kw=0`.
+- The main watch ends at **15:28:29**: 480 min with three. The load loop is the same as R3's.
+- The records: `session-baseline/2026-12-10-hw18-r2/OUT_R2/` on the PC; every 10 min to the G5 (`records/2026-12-10/r2-hw18/`, `g5copy.sh`).
+- The desk: my claim, quiet since 07:28.
 
 ## 2026-12-10: Tiger's checks of `XH18.MKE` PASS; R3's files on the SSD: **both three-processor hangs came at the load loop's process starts** (07:13 to 07:15 by `date`, my claim, read only; after `gpu`'s release at 07:00)
 
