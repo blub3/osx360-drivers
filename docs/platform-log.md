@@ -4,6 +4,14 @@ Non-GPU platform work on Mac OS X 10.4.11 for the Xbox 360 Slim. GPU results sta
 
 ## Next step
 
+**22:04 (2026-12-10): d20 built (host lane, the lead's order of 21:42): `XH21.MKE` `c979be92…` for `hw21`, the runner `next7.sh` dry-run; nothing on the Xbox** (entry "d20").
+- `9c45116` on `platform/hw1-hangwatch`. Two clean G5 builds `f8b6028b…`, 502 imports as d19, host test PASS, mode check PASS.
+- The repairs: names at boot, the live row at 672, three slots picked up as they start, phase cells. The holder of 0x5180 named by `mfsprg rD,0` at all eight take places (proof table in the entry), key `XenonHangWatchLockOwner`, on in `hw21`.
+- **Next:**
+  - the lead: `HW21.ELF`, the staging, C1, on the owner's words;
+  - the sitting by section 7 of the entry, on another day;
+  - step 5 (where the holder stands) is designed only. Its first task is finding free real-mode memory near the kernel text.
+
 **21:37 (2026-12-10): T6b's photos answered (entry "T6b's photos: the lead's six questions"); the desk released at 21:31:57; nothing built.**
 - The lock at 0x5180 holds 1, so its holder came from `hw_rem_map`, `handlePF` or `hw_protect_gv` (64-bit paths). Between take and release there are only `tlbie`, `eieio`, `tlbsync`, `ptesync`.
 - The blank live row is a d19 defect: the live row is drawn at the observer's row 0.
@@ -396,6 +404,204 @@ make -C XenonPlatform OSX_VERSION=tiger DARLING_SHELL= AS=/usr/bin/as \
 ```
 
 - Firmware passes no boot-args and the console has no working NVRAM. Test builds enable a feature with a personality property in the test mkext, for example `XenonPmapStats`.
+
+## 2026-12-10: d20, the observer repaired and the lock's holder named; `XH21.MKE` for `hw21`; the sitting's criteria and run sheet (host lane, after the lead's message of 21:42 to 22:03 by `date`; written before any run; the owner's 19:58 order "build the proposed observer" covers the repair, through the lead; nothing done to the Xbox)
+
+Marks: [read] = in our source, or Tiger's code (`otool -tv` of `mach_kernel.tiger` `def99c6e…` on the G5; the disassembly stays there); [measured] = on the G5 or the PC; [inferred]; [unknown].
+
+**What exists:**
+- **Commit** `9c45116` on `platform/hw1-hangwatch` (pushed): XenonPlatform 0.0.5d20. No `shared:` commit: `XenonPE_GPU.cpp` is unchanged; the band copy asks `xhw_keep_span`, which now keeps four rows.
+- **The build** [measured]:
+  - two clean G5 builds (`~/osx360-build/platform/d20`, `d20b`) are identical: `f8b6028bab13f60d54e7ad5f5385fb57`, 232,828 bytes, 0 warnings;
+  - `xenon_hw_obs.o` has no relocations. `xhw_obs_main` is 6,228 bytes (the copy's limit is 8,176);
+  - `obs-mode-check.py` over the whole copied code (end 0x1854): PASS, 1,557 instructions;
+  - the undefined symbols are the same 502 as d19's, and so as d18's;
+  - the block fits 8 KiB by a compile-time check;
+  - host test `xhw_test.c`: PASS, 0 failures, 0 warnings.
+- **The archive** (G5 `~/osx360-build/platform/hw21-mkext/`, `MD5SUMS`) [measured]:
+  - `XH21.MKE` `c979be92dce0a16886df423752686daa`, 496,416 bytes (inside 479,840 to 556,288);
+  - composed from `XRSN.MKE` (`92025222…`) with `repack_kext.py`, only XenonPlatform replaced; the other 7 kexts' plists and binaries are byte-identical;
+  - the plist `Info.plist.hw21` `99c3817f…` is `Info.plist.hw20` plus `XenonHangWatchLockOwner` true. The observer stays PIR 4.
+- **`xhwbeat`:** d19's (`4c4103f6…`). d20 reads the same property `XenonHangWatchObserve`.
+- **The runner:** `session-baseline/2026-12-10-evening/next7.sh` (`ae0952f8…`), dry-run with stubs: a hang, the time up, O4 FAIL (no arm), O2 FAIL, no `OWNER_WORDS`.
+- **Not done:** Tiger's checks (C1). They need the Xbox.
+
+### 1. The repairs (the lead's steps 1 to 3)
+
+- **The names at boot** [read]: `setupHangWatch` resolves the three names with the hook's symbols, before the jettison. The arm now walks no symbol table.
+  - XenonPlatform's other symbol walks are at boot or in `xe_pmapflush` (`XenonPE_Patcher.cpp` 813 to 817; when that runs was not checked). None is on the arm's path.
+- **The live row** [read, host test]:
+  - `xhw_live_top(y0)` = the status row's top − 16. `XenonPE_Panic.cpp` draws the live row there.
+  - `xhw_obs_rows` puts the observer's rows above it.
+  - At 720p: rows 608, 624, 640, 656; live row 672; status row 688; the keep span 608 to 704. The same relation holds at 1080p.
+  - The test checks that no row lies on another. d19's defect (the live row at the keep span's top) would fail it.
+- **All three processors, without a re-arm** [read; host test]:
+  - The arm fills logical slots 0 to 2 whether they run yet or not. Every address is fixed:
+    - `xhw.pir_of[i]`;
+    - `xhw_cpus[i].ticks` and the samples;
+    - `xhw_marks[p].idle_count` for each PIR;
+    - the entry `PerProcTable[i]`.
+  - Each pass the observer reads the slot's PIR and its `PerProcTable` entry:
+    - +4 is the low word of `ppe_paddr`, the per_proc's page (`cpu_per_proc_register` 0x93390: `pmap_find_phys` « 12 stored at +0 and +4) [read];
+    - +0xC is `ppe_vaddr` [read];
+    - the per_proc's physical address = the page + the virtual address's low 12 bits. That assumes the per_proc lies inside one page [inferred].
+  - Each row shows:
+    - `s` (+0x80);
+    - `k` (+0x84), the SIGP kind: `cpu_signal` stores its second argument there (`or r29,r4,r4` … `stw r29,0x84(r31)`), and the handler branches on it (0 to 4) [read];
+    - the five latest samples.
+  - A slot not yet known shows `-` and is picked up when its PIR and per_proc appear (host test).
+  - Logical numbers follow registration (`cpu_per_proc_register` stores the table's count as `cpu_number`) [read]. So with `r3-start` "2 1", slot 1 is PIR 2 and slot 2 is PIR 1 [inferred].
+- **The arm with three running:** the code still allows it (the re-arm remains), but it is no longer needed and the run sheet does not use it. d20 is armed once, on one processor. O3 only reads.
+- **O1 and O3 through `ioreg`:** the new property `XenonHangWatchObserverSeen` is read from the observer's block at each registry read:
+  - its passes and phase;
+  - the lock word and its holder;
+  - per slot: the PIR, `d`, `s` and `k`.
+  - `xhwbeat`'s own print is no longer judged.
+
+### 2. The phase cells
+
+- **Where:** row 0, column 122 (label `p` at 120).
+- **How:** before each step the observer draws the step's letter and runs `sync`:
+  - `w` — the stop check (one load from its own block) and the wait (`mftb` in registers only);
+  - `a` — the words;
+  - `b` — the slots' PIR, `PerProcTable` entries, `d`, `i`, `s`, `k`;
+  - `c` — the samples;
+  - `d` — the drawing (font loads from its own copy, frame-buffer stores, `dcbf`, the last `sync`).
+  - `d` is one letter more than the lead asked for. Without it, a stop in the drawing would read as `c`.
+- **Cost:** five glyphs a pass: about 640 frame-buffer stores, 40 `dcbf` and 5 `sync` at 5.9 passes a second [read: sizes]. O2 measures it with the rest.
+- **Reading a standing cell:**
+  - `w`: the core or `mftb` stopped (or the load of its own `stop` word);
+  - `a`, `b` or `c`: a load in that step never completed;
+  - `d` with `n` of the new pass drawn: a later draw, `dcbf` or `sync`;
+  - `d` with `n` not yet new: the first cells.
+  - A visible cell means its own `sync` completed. If a flush stops, the cell keeps showing the step before.
+
+### 3. Step 4: the holder's name in the lock word (key `XenonHangWatchLockOwner`, off by default, on in `hw21`)
+
+**The eight take places** [read, every row]:
+- the take is `li rB,0x5180` … `lwarx rD,0,rB`, `or. rD,rD,rD`, **`li rD,1`**, `bne` (to the wait), `stwcx. rD,0,rB`;
+- the release is `li rZ,0` and `stw rZ,0x5180(0)`, with no write to rZ in between.
+
+| # | `li rD,1` | Function, path | rD | Release (stores 0) | rD after the `stwcx.` |
+| --- | --- | --- | --- | --- | --- |
+| 1 | 0x9d4b4 | `hw_rem_map`, 32-bit | r5 | `li r0,0` 0x9d4dc, `stw` 0x9d4e4 | not read up to the return (below) |
+| 2 | 0x9d82c | `hw_rem_map`, 32-bit, block | r2 | `li r2,0` 0x9d850, `stw` 0x9d868 | `li r2,0` 0x9d850 before any read |
+| 3 | 0x9d974 | `hw_rem_map`, 64-bit | r5 | `li r0,0` 0x9d994, `stw` 0x9d99c | not read up to the return (below) |
+| 4 | 0x9dc18 | `hw_rem_map`, 64-bit, block | r2 | `li r2,0` 0x9dc54, `stw` 0x9dc5c | `rldicr r2,…` 0x9dc28 writes it |
+| 5 | 0xa0170 | `handlePF`, 32-bit | r0 | `li r0,0` 0xa0190, `stw` 0xa01a8 | `rlwinm. r0,…` 0xa018c writes it |
+| 6 | 0xa0350 | `handlePF`, 64-bit | r0 | `li r0,0` 0xa0370, `stw` 0xa0398 | `li r0,0` 0xa0370 before any read |
+| 7 | 0xa2ca8 | `hw_protect_gv`, 32-bit | r0 | `li r0,0` 0xa2cbc, `stw` 0xa2cd4 | `rlwinm. r0,…` 0xa2cb8 writes it |
+| 8 | 0xa2dac | `hw_protect_gv`, 64-bit | r0 | `li r0,0` 0xa2dc0, `stw` 0xa2dd4 | `li r0,0` 0xa2dc0 before any read |
+
+- **r5 at 1 and 3** [read]:
+  - No instruction of `hw_rem_map` reads r5 between the store and its return at 0x9d6ac. The 64-bit path joins the shared tail at 0x9d640; the next r5 write at 0x9dad0 is on another path.
+  - The routines called on the way:
+    - 0x9fb80, a loop on the mapping's busy count, reads r4 only;
+    - `mapRemove` 0xa3680 writes r5 first, and so do its branch targets 0xa3c64 (no r5) and 0xa3710;
+    - 0xa2fe0 and 0x9fac0 have no r5;
+    - 0x9fa40, 0x9fae0, 0x9fb00 and 0x9fb20 write r5 before any read.
+  - `hw_rem_map` has one caller, `mapping_remove` (the only `bl 0x9d300`). That is C code, where r5 does not survive a call [inferred from the calling convention].
+- **Every reader tests only zero or nonzero** [read]:
+  - every take place (nine, `cacheInit` included) tests with `or.` and `bne`;
+  - the four 64-bit waits spin on `lwz; or.; beq++`;
+  - no other instruction names 0x5180. The other hits of the constant are other things: `iptime` and `key_randomfill` `ori`; `krpc_call` `lis 0x32` + `addi 0x5180` = 0x00325180; `kernel_sysctl` offsets from r31;
+  - the users of the base 0x5100 (`save_*`) use no offset 0x80;
+  - a reader that computes 0x5180 some other way is not excluded [unknown], as before.
+- **The value is nonzero** [read + inferred]: `mfsprg rD,0` gives SPRG0. `handlePF` (`mfspr r4,sprg0`, then `lwz r7,0x8fc(r4)`) and `mapRemove` use SPRG0 as the per_proc's base, so it is nonzero while Tiger runs.
+- **The encoding** [read]: `mfsprg rD,0` = 0x7C1042A6 | rD « 21. Tiger's own `mfspr r4,sprg0` at 0xa0140 is 0x7C9042A6.
+- **Whether SPRG0 holds the per_proc's physical or virtual address** is [unknown]. The observer matches both: `p` or `v` after the PIR. For cpu 0 both may be equal (`BootProcInfo` in V=R kernel memory) [inferred].
+- **None of the eight is unproven, so all eight are patched.** The 32-bit four do not run on this machine (`pf64Bit`); they are patched by the same proof.
+- **How it is applied** (`setupLockOwner`, at boot from `setupHangWatch`):
+  - only when no PIR 1 to 5 runs Tiger, and only with the hang watch installed;
+  - each place is checked word by word first: the `lwarx` within 16 words before it, the `or.` between, a branch and the `stwcx.` within 8 words after, `li rB,0x5180` within 24 before the `lwarx`, and the release within 48 after. A place that does not match is left alone and named;
+  - it is written like the other kernel patches here (`ml_phys_write` through `pmap_extract`, interrupts off), then `dcbst`, `sync` and `invalidate_icache`, and read back through both the physical and the virtual address;
+  - the result goes into `XenonHangWatchLockOwnerPatch` and `system.log` (`Hang watch lock owner: …`). The expected text is in O4.
+- **The observer's row 0** shows `L` with the word in full (8 hex digits and the pass of its last change), then `h` and the holder:
+  - its PIR and `p` or `v`;
+  - `-` when free;
+  - `?` for a value that is no slot's per_proc (`cacheInit`'s count, or Tiger's 1 at a place left unpatched).
+- **Cost:** the same number of instructions. Whether `mfsprg` is slower than `li` on the Xenon is [unknown]. It changes what Tiger runs, slightly, so a hang's timing may differ; O2 measures the cost on one processor.
+
+### 4. Step 5, a design only (not built): where the holder stands
+
+- **What:** two marks, before `tlbsync` and before `ptesync`, at the four 64-bit places (3, 4, 6, 8; the 32-bit ones do not run here).
+- **The mark is the lock word itself.** The holder owns it until the release, so no other word and no index register is needed:
+  - before `tlbsync`: `mfsprg rS,0; ori rS,rS,1; stw rS,0x5180(0)`;
+  - before `ptesync`: the same with `ori … 2`.
+  - The word stays nonzero (still held for every reader) and the release still stores 0.
+  - The observer reads `L & 3`: 0 = in `tlbie` or `eieio`, 1 = in `tlbsync`, 2 = in `ptesync`; `L & ~3` names the holder.
+  - This needs the per_proc's low two bits to be 0 [inferred: page-aligned; the observer's `v` column on `hw21` will show the addresses].
+- **The scratch register rS:** at 3 and 6, r0 (both set it to 0 for the release only after `ptesync`, so the stub ends with `li r0,0`); at 4, r2 (dead after the `tlbie` loop, set to 0 for the release); at 8, r0 [read: the sequences above]. Each choice is to be proved like the table above.
+- **How:** the run `eieio` … `ptesync` (with the instructions interleaved there at 6: `or r7`, `rldimi r7` twice, `rldicl r2`, `xor r7`) moves into a stub, and its first word becomes `b stub`. The stub runs the run with the marks and branches back after the `ptesync`. Four stubs of about 10 to 14 words.
+- **The open point:** the stubs must run with translation off. So they must lie in physical memory that a branch from 0x9d000 to 0xa3000 reaches (`b`: ±32 MiB; `ba`: below 64 MiB) and that nothing else uses. Our unused RAM at 0x08100000 is too far. Which low memory is free (the vector area, the end of the kernel's text page, or memory allocated below 32 MiB without a new import) is [unknown]. Finding it is the first task of step 5.
+- **Cost:** per take, about 8 instructions and 2 more stores to the lock word's line, which the waiters are reading. Each store moves the line once more between cores. Invalidations come with every address space's teardown, so many under `fork-storm.sh`. O2-like timing would measure it.
+- **Risk:** more of Tiger's TLB path changes than in step 4. A stub error shows at the first page unmapping (at boot). The key makes it a choice.
+- **Estimate:** one host-lane block: the free-memory question, four stubs with their proofs, a host test of the stub words, the build.
+
+### 5. What we do not know about `tlbsync` and `ptesync` on this processor, and where to read it
+
+No source in the project says:
+- what the Xenon's `tlbsync` waits for. Whether it waits for every core's and thread's answer to the broadcast `tlbie`, and whether one thread can wait without end because another thread (its own core's sibling, or another core's) does not answer: while it spins with interrupts off, or while it is itself in `tlbie`/`tlbsync`;
+- whether `ptesync` waits for more than `tlbsync` already did;
+- whether two `tlbie` sequences may overlap at all (Tiger's and Linux's global lock say they must not);
+- whether a hardware thread's state can block another's `tlbie`.
+
+Where to read it (public documentation and source only):
+- IBM's *PowerPC Architecture Book III* (Operating Environment), the sections on `tlbie`, `tlbsync`, `ptesync` and TLB management;
+- IBM's *Cell Broadband Engine Programming Handbook*, the PPE's chapters on the MMU and TLB invalidation in multithreaded operation. The PPE is the closest public relative of a Xenon core: two threads per core [inferred: not the same chip];
+- Linux `arch/powerpc/mm/book3s64/hash_native.c` (the global `tlbie` lock and when it is skipped);
+- xnu-792's `osfmk/ppc/hw_vm.s` at these places (the source of the code above, with its comments).
+
+I have a web-reading tool but did not use it tonight, to stay inside the week's budget. The four are left for the lead.
+
+### 6. Criteria for the sitting (written by 22:03, before any run)
+
+- **C1, Tiger's checks** (the holder, before staging): `mkextunpack` of `XH21.MKE` lists 8 kexts and XenonPlatform's binary is `f8b6028b…`; `kextload -n -t -z` of it links without an unresolved symbol.
+- **S0:** `hw21` starts.
+  - `system.log` has `Hang watch d20 (` with `observer PIR 4`, the install line with `record mapped at 0x8104000`, and `Hang watch lock owner: 0x9d4b4 r5 0x9d82c r2 0x9d974 r5 0x9dc18 r2 0xa0170 r0 0xa0350 r0 0xa2ca8 r0 0xa2dac r0 (8 of 8 patched; none left)`.
+  - `desk.sh state` names the boot kind.
+  - SSH, WindowServer, Finder and Dock run: the patched TLB path has run thousands of times by then [inferred].
+- **O4:** `XenonHangWatchLockOwnerPatch` has exactly that text (the runner, before anything else; a FAIL starts nothing, not even the arm).
+- **H1, H3, H4, H5, H6:** as in T1 (`DLINE='Hang watch d20 ('`, `LIVE=1`).
+- **O1, the arm on one processor:** `xhwbeat observe`, then two `ioreg` reads 2 s apart:
+  - `pir 4 armed (0 again)`;
+  - passes +10 to +18;
+  - `rate` > 0, `frozen` 0, `full` ≥ 1;
+  - four words with a physical address, three slots;
+  - `XenonHangWatchObserverSeen`: a phase of `w a b c d`; slot 0 shows PIR 0 with `d` rising; slots 1 and 2 show `-`.
+  - On the screen: four rows starting `o4`, the live row visible between them and the status row (the repair), and `h -` most of the time.
+- **O2, the cost:** perl's loop 5 times before the arm and 5 after. The median after is at most 1.05 × the median before. It now includes the lock owner patch's cost only in both halves, so it does not measure it.
+- **O3, after "3 RUNNING", reads only:** two reads 2 s apart of `XenonHangWatchObserverSeen`:
+  - slots 0, 1, 2 show PIR 0, 2, 1;
+  - each slot's `d` rises;
+  - passes +10 to +18.
+  - On the screen: three processor rows, each `d` green in turn.
+- **The run:** T1's PIR 0, 2, 1 under `fork-storm.sh`, 20 min or a STOP.
+- **The photos at a STOP:** nothing is done to the Xbox.
+  - P1 within 1 min; P2 at least 30 s later; P3 when the owner sees the observer's `n` stand. Same framing.
+  - The five rows above the status row must be readable: the observer's four and the live row.
+- **The instrument passes** if O1 to O4 pass and the photos read as d19's (a), (b) or (c) [entry "d19"]. In addition:
+  - `h` shows a PIR, `-` or `?`;
+  - the phase cell is readable.
+  - (d) is a FAIL. No STOP in 20 min is no result on the hang.
+
+### 7. Run sheet (one sitting, on another day; each item that needs the owner's words says so)
+
+1. **The lead, before the sitting:**
+   - stages `hw21` by the boot safety protocol: `XH21.MKE`, `HW21.ELF` and a new XeLL entry;
+   - `xhwbeat-d19` is already on the Xbox;
+   - C1.
+   - The staging and the start need the owner's words.
+2. Start `hw21` (the owner at the console). Claim the desk with `quiet=yes`; check S0.
+3. **The runner:** `OWNER_WORDS='"…" (the owner, HH:MM)' ./next7.sh T7 "2 1" "1 2"`. It runs O4, O2a, O1, O2b, then T1's order: H1 to H6 and 120 s with the storm on one processor. Then three processors, **on the owner's own words for three processors**.
+4. At "3 RUNNING": O3, by the runner's watcher (reads only). Then wait.
+5. At a STOP: the desk note, the lead at once, P1, P2 and P3 by the owner. Nothing else.
+6. After the photos: the owner's power cycle at the lead's word. The lead puts the stick's default back to `rfsen` and releases.
+
+**Reading the photos, in addition to d19's table:**
+- `h` names the processor whose per_proc is in the lock word. Its row shows whether it still takes decrementers (`d`) and its last samples from before the take (with EE off a holder takes no decrementer) [inferred].
+- If `h` names one processor and the other two rows' `d` stand from about the same pass: a holder in `tlbie`…`ptesync` and two waiters. Where in the sequence the holder stands is step 5's question.
+- The phase cell says where the observer itself stopped (section 2).
 
 ## 2026-12-10: T6b's photos: the lead's six questions (host lane, 21:32 to 21:37 by `date`; the lead's message after 21:30; nothing done to the Xbox; the desk released 21:31)
 
