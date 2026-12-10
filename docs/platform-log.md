@@ -4,6 +4,12 @@ Non-GPU platform work on Mac OS X 10.4.11 for the Xbox 360 Slim. GPU results sta
 
 ## Next step
 
+**16:06 (2026-12-10): T0: no STOP, `Fires` stayed 2 (no new fire), HEALTH PASS; the bursts took about 5 s on one processor** (entry "T0, the storm on PIR 0 alone: no STOP").
+- **Next:**
+  - d19 could publish the RAM record's text as a property, and claim a period only forward (`now > seen`). That is the lead's call.
+  - The evening's T1 to T4 need the owner's words; the commands are in the entry "the fork-storm trials".
+  - Released; the Xbox stays on `hw18` with one processor.
+
 **15:32 (2026-12-10): R2 ran 480 min with PIR 0, 2, 4 without a hang; HEALTH PASS; P4 FAIL on 2 fires of the hang watch, not placed** (entry "R2 ran 480 min").
 - The pointer is the sibling pair (cpu0 with PIR 1) plus a third processor.
 - **Next:**
@@ -364,7 +370,29 @@ make -C XenonPlatform OSX_VERSION=tiger DARLING_SHELL= AS=/usr/bin/as \
 
 - Firmware passes no boot-args and the console has no working NVRAM. Test builds enable a feature with a personality property in the test mkext, for example `XenonPmapStats`.
 
-## 2026-12-10: T0, the storm on PIR 0 alone, with the hang watch's fires read every 5 s: criteria (written 15:38, before the run; the lead's message after 15:32; the claim only, no second processor for any reason)
+## 2026-12-10: T0, the storm on PIR 0 alone: no STOP, no new fire; Q2 FAIL by its number (the bursts took about 5 s on one processor); HEALTH PASS (15:38:04 to 16:06, my claim, one processor)
+
+**The result:**
+- **Q1 PASS:** "1 RUNNING" at 15:39:16 and END at 15:49:52 with no STOP. 688 recorder lines, all `av=1`. Ping: 3,464 replies, the longest gap 0.2 s. The heartbeat's longest gap was 3 s. The KW stream gave 1,344 reads, all 0.
+- **Q2 FAIL by its number:** 111 `done` lines in the 10 min (the limit 250).
+  - **The bursts took about 5 s each on one processor, not 2:** six perl processes of about 0.3 s each, plus their start, on one processor. The storm ran 198 bursts from 15:36:56 to `STORM END` at 15:53:00, Xbox clock.
+  - With three processors a burst should fit in 2 s [inferred]. T1's count in 20 min is a measurement, not a given.
+- **Q3 PASS:** `Fires` was **2 in all 67 reads** from 15:38:04 to 15:49:40, and `LastMask` 0. `Checks` rose from 22,050 to 22,570, so 520 in 696 s.
+- **Q4 PASS:** HEALTH PASS 16:05 (`health-T0.txt`).
+- **The records:** PC `session-baseline/2026-12-10-hw18-t0/` (`OUT_T0`, `fires.log`, `load-T0-xbox.txt`); G5 `records/2026-12-10/t0-hw18/`.
+
+**What it says:** the storm on one processor does not fire the check, and the Xbox stayed well. It cannot test the cause that needs two cores.
+- **Checks against periods** [inferred]: R2 ran 21,406 checks in 28,797 s, T0 520 in 696 s. Both are near the period count (1.3456 s) within the precision of the clock rate and of the read times. Neither shows clear extra checks.
+
+**What makes a fire** [read: `xenon_hw.c` 54 to 100 and 815 to 830; `XenonPE_HangWatch.cpp` 8 to 16, 160 to 164, 202 to 216]:
+- `xhw_check` counts a fire when a watched processor's own decrementer count (`ticks`, raised by its hook at every decrementer) is the same at two checks in a row after a first (`same >= cpu_limit`, 2). At most 4 fires are counted, and none within 8 checks of the last.
+- **A fire leaves no log line:** it calls `xenonHangWatchEmit` from inside the interrupt. That writes the text to the RAM record at 0x08104000 (`sequence` = `fires`) and draws it with the panic screen's code; with `XenonHangWatchSinks` off, nothing goes to a log. The next check's status row (d16: at every check) draws over it, so only the count is left: the status row's `r` field and `Fires`.
+- **How a fire could be false** [inferred, not tested]:
+  - The check runs on whichever processor's decrementer first finds a new period, claimed by `xhw_claim` when `now != seen` (815, 816), not only when `now > seen`.
+  - If one core's time base lags another's at a period's start, it can claim the old period back. Then two or three checks run within milliseconds, and a third processor that took no decrementer between them counts as stalled.
+- **The second fire's text is still in the RAM record now.** `XenonHangWatchTest` would overwrite it: not used.
+
+## 2026-12-10: T0, the storm on PIR 0 alone, with the hang watch's fires read every 5 s: criteria (written 15:37, before the run; the lead's message after 15:32; the claim only, no second processor for any reason)
 
 **Applied:** `smp6r-run-storm.patch` is now in `smp6r-run.sh` (`LOAD=`, `load-live.txt`), after R2's end.
 - The dry run with a stubbed `ssh`: the load started as `sh fork-storm.sh load.txt …`, its burst lines arrived in `load-live.txt`, and the run reached "1 RUNNING".
