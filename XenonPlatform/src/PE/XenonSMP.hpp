@@ -29,7 +29,15 @@ UInt32 XenonSMPLogicalForPIR(UInt32 pir);
 // Checks __start_cpu and the OpenBIOS parking area, then installs the release routine and
 // the trampoline. Returns false, changing nothing, if anything differs from what was measured.
 // With lowPriorityPark, waiting threads run at low thread priority (XenonSMPIdleLow).
-bool XenonSMPInstallRelease(UInt32 startCpuAddr, bool lowPriorityPark);
+// d19: with observerPIR (3 to 5, the hang watch's XenonHangWatchObserver; 0 none) the release path first
+// sends a mailbox value of 2 to the observer (xenon_hw.h); the waiting part of the loop is unchanged,
+// and that PIR is never released to Tiger.
+bool XenonSMPInstallRelease(UInt32 startCpuAddr, bool lowPriorityPark, UInt32 observerPIR);
+
+// d19: the observer's PIR once its release loop is installed (0: none); whether a PIR runs Tiger
+// (released and not parked since).
+extern UInt32 gXenonSMPObserverPIR;
+bool XenonSMPPIRInTiger(UInt32 pir);
 
 // Single-CPU boot with XenonParkLowPriority: only lowers the priority of the parked threads.
 bool XenonSMPInstallLowPriorityPark(void);

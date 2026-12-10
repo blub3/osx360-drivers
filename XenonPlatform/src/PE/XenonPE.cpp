@@ -194,7 +194,16 @@ void XenonPE::setupSMP(void) {
     }
   }
   idleLow = (getProperty("XenonSMPIdleLow") == kOSBooleanTrue);
-  if (!XenonSMPInstallRelease(startCpu, idleLow)) {
+  // d19: the hang watch's observer thread (XenonHangWatchObserver, 3 to 5), only with the hang watch.
+  UInt32 observerPIR = 0;
+  OSNumber *observer = OSDynamicCast(OSNumber, getProperty("XenonHangWatchObserver"));
+  if ((observer != NULL) && (getProperty("XenonHangWatch") == kOSBooleanTrue)) {
+    observerPIR = observer->unsigned32BitValue();
+    if ((observerPIR < 3) || (observerPIR >= kXenonSMPMaxThreads)) {
+      observerPIR = 0;
+    }
+  }
+  if (!XenonSMPInstallRelease(startCpu, idleLow, observerPIR)) {
     XESYSLOG("SMP disabled: release routine not installed");
     return;
   }

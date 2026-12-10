@@ -6,6 +6,9 @@
  *
  *   xhwbeat MINUTES        as root on the Xbox; prints one line a minute
  *   xhwbeat test           sets XenonHangWatchTest once and prints XenonHangWatchLastTest
+ *   xhwbeat observe        d19: arms the observer (XenonHangWatchObserve) once, then prints
+ *                          XenonHangWatchObserver and XenonHangWatchObserverWords twice, 2 s apart
+ *   xhwbeat show           d19: prints the observer's two properties once (no arm)
  *
  * Build on the G5 against the 10.4 SDK (a Leopard-linked build dies on Tiger):
  *   MACOSX_DEPLOYMENT_TARGET=10.4 gcc -O1 -arch ppc -mcpu=G3 -force_cpusubtype_ALL -isysroot /Developer/SDKs/MacOSX10.4u.sdk \
@@ -59,8 +62,32 @@ int main(int argc, char **argv)
     time_t end;
 
     if (pe == 0 || argc < 2) {
-        fprintf(stderr, pe ? "usage: xhwbeat MINUTES | test\n" : "xhwbeat: no XenonPE\n");
+        fprintf(stderr, pe ? "usage: xhwbeat MINUTES | test | observe | show\n" : "xhwbeat: no XenonPE\n");
         return 2;
+    }
+    if (strcmp(argv[1], "observe") == 0 || strcmp(argv[1], "show") == 0) {
+        static const char *keys[2] = { "XenonHangWatchObserver", "XenonHangWatchObserverWords" };
+        int round, k, rounds = (strcmp(argv[1], "observe") == 0) ? 2 : 1;
+        if (rounds == 2) {
+            printf("xhwbeat observe: set 0x%x\n", set_number(pe, "XenonHangWatchObserve", 1));
+        }
+        for (round = 0; round < rounds; round++) {
+            if (rounds == 2) sleep(2);
+            for (k = 0; k < 2; k++) {
+                CFStringRef key = CFStringCreateWithCString(NULL, keys[k], kCFStringEncodingASCII);
+                CFTypeRef t = IORegistryEntryCreateCFProperty(pe, key, NULL, 0);
+                char buf[1024];
+                if (t != NULL && CFGetTypeID(t) == CFStringGetTypeID() &&
+                    CFStringGetCString((CFStringRef) t, buf, sizeof(buf), kCFStringEncodingASCII)) {
+                    printf("%ld %s: %s\n", (long) time(NULL), keys[k], buf);
+                } else {
+                    printf("%ld %s: none\n", (long) time(NULL), keys[k]);
+                }
+                if (t != NULL) CFRelease(t);
+                CFRelease(key);
+            }
+        }
+        return 0;
     }
     if (strcmp(argv[1], "test") == 0) {
         kern_return_t kr = set_number(pe, "XenonHangWatchTest", 1);

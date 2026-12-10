@@ -54,6 +54,23 @@
  *     copied, '.' between bands (XenonPE::hangWatchCopyMark, from the band copy);
  *   - the time spent drawing, per PIR and for the copy cell (XenonHangWatchLive, XenonHangWatchLiveCopy).
  *
+ * d19 (2026-12-10, docs/platform-log.md "d19, the observer"): the observer, behind the key
+ *     XenonHangWatchObserver (a PIR, 3 to 5; absent or anything else: off, and the build is d18):
+ *   - one hardware thread that Tiger never runs leaves the release loop for a loop of its own in
+ *     real mode (xenon_hw_obs.c), copied to the unused RAM at 0x0810A000 when XenonPE's property
+ *     XenonHangWatchObserve is set (xhwbeat observe), with its block (struct xhw_obs) at 0x08108000;
+ *   - it reads words by physical address (translated once at the arm, with pmap_extract, already
+ *     imported) and draws three rows above the live row straight into the scanout: its pass counter,
+ *     the time base, its own spin rate, then the lock word at 0x5180 and up to five named kernel
+ *     words, each processor's decrementers, idle spins and SIGP word, and each processor's four
+ *     decrementer samples before the latest. A word that changed in the latest pass is green, and
+ *     each shows the pass of its last change. It takes no lock, sends no interrupt, calls nothing;
+ *   - the screen copy leaves its rows alone (xhw_keep_extra rows above the live row);
+ *   - the release path checks the mailbox for 2 (the observer) before it releases a thread; the
+ *     waiting loop itself is unchanged; Tiger cannot start the observer's PIR;
+ *   - the check claims a period only forward (xhw_period_ahead): a lagging time base no longer
+ *     claims an old period back (the false-fire suspicion of 2026-12-10).
+ *
  * Kernel rules: no new import (perfIntHook and interrupt() are found at run time), no 64-bit
  * division, no lock, no allocation, no logging at interrupt time.
  */
@@ -174,10 +191,87 @@ struct xhw_state {
 #define XHW_LIVE_TEXT       0xFFFFD040u   /* the PC field: the status row's colours */
 #define XHW_LIVE_BACK       0xFF102040u
 
+/* d19: the observer (see the header comment). Addresses are physical; unsigned long is 32 bits in the
+ * kernel and holds a host pointer in the host test. */
+#define XHW_OBS_ROWS        3
+#define XHW_OBS_COLS        156          /* 720p: (1280 - 32) / 8 */
+#define XHW_OBS_WORDS       6            /* word[0] is the lock word at 0x5180, then up to five named */
+#define XHW_OBS_CPUS        3            /* processors shown, by logical number */
+#define XHW_OBS_RING        4            /* samples shown before the latest */
+#define XHW_OBS_FIELDS      (XHW_OBS_WORDS + 3 * XHW_OBS_CPUS)
+#define XHW_OBS_MAGIC       0x584F4253u  /* "XOBS" */
+#define XHW_OBS_MAILBOX_GO  2            /* the release loop's mailbox value for the observer */
+#define XHW_OBS_BLOCK       0x08108000u  /* struct xhw_obs, at most 8 KiB */
+#define XHW_OBS_CODE        0x0810A000u  /* the entry stub, then xhw_obs_main's copy, 8 KiB */
+#define XHW_OBS_STACK_TOP   0x0810DFC0u  /* the stack, 0x0810C000 to 0x0810E000 */
+#define XHW_OBS_STUB_WORDS  4
+#define XHW_OBS_LOOP_WORDS  29           /* the release loop with the observer's dispatch */
+#define XHW_OBS_C_LABEL     0            /* colour indexes into c_fg */
+#define XHW_OBS_C_TEXT      1
+#define XHW_OBS_C_NEW       2            /* the word changed in the latest pass */
+#define XHW_OBS_C_ALARM     3            /* the time base stood */
+#define XHW_OBS_GLYPHS      128          /* the font's first 128 glyphs are copied */
+#define XHW_OBS_SLOTS       64
+#define XHW_OBS_VALUES      80
+/* The values a slot shows (v[]): */
+#define XHW_OBS_V_PASSES    0
+#define XHW_OBS_V_TB        1
+#define XHW_OBS_V_RATE      2
+#define XHW_OBS_V_RATE0     3
+#define XHW_OBS_V_FROZEN    4            /* passes that ended on a standing time base, low 8 bits */
+#define XHW_OBS_V_FROZE     5            /* 1 if this pass did */
+#define XHW_OBS_V_VAL       8            /* + field: its value */
+#define XHW_OBS_V_LAST      24           /* + field: the pass of its last change, low 16 bits */
+#define XHW_OBS_V_RING      40           /* + 3 * (4 * shown processor + k - 1): srr0, srr1, valid */
+/* How a slot is drawn: */
+#define XHW_OBS_HOW_TEXT    0            /* hex, white */
+#define XHW_OBS_HOW_NEW     1            /* hex, green */
+#define XHW_OBS_HOW_FIELD   2            /* hex, green if field f changed in this pass, else white */
+#define XHW_OBS_HOW_ALARM   3            /* hex, red if v[XHW_OBS_V_FROZE], else white */
+#define XHW_OBS_HOW_KU      4            /* one character: 'u' or 'k' by srr1's PR bit, '-' if not valid */
+
+struct xhw_obs_slot {
+    unsigned char  row, col, digits, how;
+    unsigned short src, f;
+};
+
+struct xhw_obs {
+    unsigned int          magic, version;
+    volatile unsigned int stop;          /* Tiger: 1 = back to the release loop */
+    unsigned int          pir;
+    unsigned long         fb;            /* the scanout */
+    unsigned int          width;         /* pixels, for the tiled index */
+    unsigned int          columns;       /* characters drawn per row (at most XHW_OBS_COLS) */
+    unsigned int          y[XHW_OBS_ROWS];/* each row's top pixel row */
+    unsigned int          c_fg[4], c_back;/* as stored in the scanout (little-endian ARGB) */
+    unsigned int          interval;      /* time base ticks per pass */
+    unsigned int          frozen_limit;  /* time base reads without a change: it stands */
+    unsigned int          refresh;       /* passes between full redraws, a power of two */
+    unsigned long         font;          /* fontcopy below */
+    unsigned long         mailbox, loop; /* this PIR's mailbox word; the release loop's 0x60 */
+    unsigned int          nwords;
+    unsigned long         word[XHW_OBS_WORDS];
+    unsigned int          ncpu;
+    unsigned int          cpu_pir[XHW_OBS_CPUS];
+    unsigned long         dec[XHW_OBS_CPUS], idle[XHW_OBS_CPUS], sigp[XHW_OBS_CPUS];
+    unsigned long         samp[XHW_OBS_CPUS][XHW_SAMPLES];   /* s[k].srr0; srr1 4 bytes on */
+    unsigned int          nslots;        /* the layout (xhw_obs_layout) */
+    struct xhw_obs_slot   slot[XHW_OBS_SLOTS];
+    unsigned short        tmpl[XHW_OBS_ROWS][XHW_OBS_COLS];   /* fixed text: character | colour << 8 */
+    /* written by the observer */
+    volatile unsigned int passes, tb, rate, rate0, frozen, full;
+    unsigned int          val[XHW_OBS_FIELDS], last[XHW_OBS_FIELDS];
+    unsigned int          v[XHW_OBS_VALUES];
+    unsigned short        want[XHW_OBS_ROWS][XHW_OBS_COLS];   /* this pass's cells */
+    unsigned short        shadow[XHW_OBS_ROWS][XHW_OBS_COLS]; /* the cells as drawn */
+    unsigned char         fontcopy[XHW_OBS_GLYPHS * 16];
+};
+
 extern struct xhw_cpu   xhw_cpus[XHW_MAX_CPUS];
 extern struct xhw_state xhw;
 extern struct xhw_mark  xhw_marks[XHW_MAX_CPUS];   /* d15: by PIR */
 extern volatile unsigned int xhw_marks_on;
+extern unsigned int     xhw_keep_extra;            /* d19: rows kept above the live row (observer) */
 
 int  xenon_hw_hook(int type, void *ssp, unsigned int dsisr, unsigned long long dar);
 void xenon_hw_park_self(void);        /* d14: XenonCPU::quiesceCPU (this processor goes offline) */
@@ -207,5 +301,14 @@ void         xhw_live_cell(unsigned int pir, unsigned int ch);                  
 void         xhw_live_pc(unsigned int pir, unsigned int srr0, unsigned int srr1, unsigned int lr);    /* d18 */
 void         xhw_live_copy(unsigned int pir);                                                         /* d18 */
 unsigned int xhw_period(unsigned int tbu, unsigned int tbl, unsigned int shift);
+int          xhw_period_ahead(unsigned int now, unsigned int seen);                                   /* d19 */
+unsigned int xhw_obs_release_loop(const unsigned int *orig, unsigned int n, unsigned int base,
+                                  unsigned int entry, unsigned int *out);                             /* d19 */
+void         xhw_obs_stub(unsigned int *w, unsigned int block, unsigned int stack_top);              /* d19 */
+void         xhw_obs_layout(struct xhw_obs *o);  /* d19: tmpl and the slots from nwords, ncpu, pir, ... */
+unsigned int xhw_obs_tiled(unsigned int x, unsigned int y, unsigned int width);                      /* d19 */
+void         xhw_obs_main(struct xhw_obs *o);   /* d19: never returns except through o->stop */
+void         xhw_obs_end(void);                 /* d19: marks the end of xhw_obs_main's code */
+void         xhw_obs_pass(struct xhw_obs *o, unsigned int tb, unsigned int spins, unsigned int frozen); /* host */
 
 #endif

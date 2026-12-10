@@ -9,6 +9,7 @@ struct xhw_cpu   xhw_cpus[XHW_MAX_CPUS];
 struct xhw_state xhw;
 struct xhw_mark  xhw_marks[XHW_MAX_CPUS];
 volatile unsigned int xhw_marks_on;
+unsigned int     xhw_keep_extra;      /* d19: rows kept above the live row; 0 without the observer */
 
 #define R32(base, off) (*(volatile unsigned int *) ((volatile unsigned char *) (base) + (off)))
 
@@ -488,11 +489,150 @@ unsigned int xhw_copy_ranges(unsigned int first, unsigned int end, unsigned int 
  * first draw blanks. */
 int xhw_keep_span(unsigned int height, unsigned int font_h, unsigned int *lo, unsigned int *hi)
 {
-    if (!xhw_row_span(height, font_h, lo, hi) || *lo < 16 + font_h) {
+    unsigned int above = font_h * (1 + xhw_keep_extra);   /* d19: the live row, and the observer's rows */
+
+    if (!xhw_row_span(height, font_h, lo, hi) || *lo < 16 + above) {
         return 0;
     }
-    *lo = *lo - font_h;
+    *lo = *lo - above;
     return 1;
+}
+
+/* d19: a period is claimed only forward: now after seen, by the serial-number rule. */
+int xhw_period_ahead(unsigned int now, unsigned int seen)
+{
+    return (int) (now - seen) > 0;
+}
+
+/* d19: the release loop (XenonSMP.cpp's kReleaseLoop, n words from base + 4, base being the 0x60 word)
+ * with the observer's dispatch: after the waiting part (its first 7 words, unchanged), "cmpwi r5,2" and
+ * "beq" to an isync and a branch to entry; then the release path, unchanged and 8 bytes later. The
+ * relative branches inside the release path move with it; "ba 0x100" is absolute. Returns the words
+ * written to out (n + 4), or 0 if the loop is not the one expected or entry is out of branch range. */
+unsigned int xhw_obs_release_loop(const unsigned int *orig, unsigned int n, unsigned int base,
+                                  unsigned int entry, unsigned int *out)
+{
+    unsigned int i, k = 0, at, disp;
+
+    if (n != 25 || orig[5] != 0x2C050000u || orig[6] != 0x4182FFE4u || orig[24] != 0x48000102u) {
+        return 0;
+    }
+    for (i = 0; i < 7; i++) {
+        out[k++] = orig[i];
+    }
+    out[k++] = 0x2C050000u | XHW_OBS_MAILBOX_GO;              /* cmpwi r5,2 */
+    out[k++] = 0x41820000u | (((n + 2 - 8) * 4) & 0xFFFCu);   /* beq (word 8) to the isync (word n + 2) */
+    for (i = 7; i < n; i++) {
+        out[k++] = orig[i];
+    }
+    out[k++] = 0x4C00012Cu;                                   /* isync */
+    at = base + 4 + k * 4;                                    /* this branch's address */
+    disp = entry - at;
+    if ((int) disp >= 0x02000000 || (int) disp < -0x02000000) {
+        return 0;
+    }
+    out[k++] = 0x48000000u | (disp & 0x03FFFFFCu);            /* b entry */
+    return k;
+}
+
+/* d19: the entry stub at XHW_OBS_CODE: r1 = stack_top, r3 = block, then xhw_obs_main's copy follows. */
+void xhw_obs_stub(unsigned int *w, unsigned int block, unsigned int stack_top)
+{
+    w[0] = 0x3C200000u | (((stack_top + 0x8000u) >> 16) & 0xFFFFu);   /* lis  r1,ha(stack_top) */
+    w[1] = 0x38210000u | (stack_top & 0xFFFFu);                       /* addi r1,r1,lo(stack_top) */
+    w[2] = 0x3C600000u | (((block + 0x8000u) >> 16) & 0xFFFFu);       /* lis  r3,ha(block) */
+    w[3] = 0x38630000u | (block & 0xFFFFu);                           /* addi r3,r3,lo(block) */
+}
+
+/* d19: the observer's rows (xenon_hw_obs.c's header has the picture): the fixed text and the slots. */
+static void xhw_lay_text(struct xhw_obs *o, unsigned int row, unsigned int col, const char *s)
+{
+    for (; *s != 0; s++, col++) {
+        if (col < XHW_OBS_COLS) {
+            o->tmpl[row][col] = (unsigned short) ((unsigned char) *s | (XHW_OBS_C_LABEL << 8));
+        }
+    }
+}
+
+static void xhw_lay_slot(struct xhw_obs *o, unsigned int row, unsigned int col, unsigned int digits,
+                         unsigned int how, unsigned int src, unsigned int f)
+{
+    struct xhw_obs_slot *sl;
+
+    if (o->nslots >= XHW_OBS_SLOTS || col + digits > XHW_OBS_COLS) {
+        return;
+    }
+    sl = &o->slot[o->nslots++];
+    sl->row = (unsigned char) row;
+    sl->col = (unsigned char) col;
+    sl->digits = (unsigned char) digits;
+    sl->how = (unsigned char) how;
+    sl->src = (unsigned short) src;
+    sl->f = (unsigned short) f;
+}
+
+/* "<label> <value>/<pass of its last change> ": 16 columns. */
+static void xhw_lay_field(struct xhw_obs *o, unsigned int row, unsigned int col, char label, unsigned int f)
+{
+    char l[2];
+
+    l[0] = label;
+    l[1] = 0;
+    xhw_lay_text(o, row, col, l);
+    xhw_lay_slot(o, row, col + 2, 8, XHW_OBS_HOW_FIELD, XHW_OBS_V_VAL + f, f);
+    xhw_lay_text(o, row, col + 10, "/");
+    xhw_lay_slot(o, row, col + 11, 4, XHW_OBS_HOW_TEXT, XHW_OBS_V_LAST + f, f);
+}
+
+void xhw_obs_layout(struct xhw_obs *o)
+{
+    unsigned int r, c, k, i, base, e;
+    char p[3];
+
+    for (r = 0; r < XHW_OBS_ROWS; r++) {
+        for (c = 0; c < XHW_OBS_COLS; c++) {
+            o->tmpl[r][c] = (unsigned short) (' ' | (XHW_OBS_C_LABEL << 8));
+        }
+    }
+    o->nslots = 0;
+    p[0] = 'o';
+    p[1] = (char) ('0' + (o->pir & 7));
+    p[2] = 0;
+    xhw_lay_text(o, 0, 0, p);
+    xhw_lay_text(o, 0, 3, "n");
+    xhw_lay_slot(o, 0, 5, 8, XHW_OBS_HOW_NEW, XHW_OBS_V_PASSES, 0);
+    xhw_lay_text(o, 0, 14, "t");
+    xhw_lay_slot(o, 0, 16, 8, XHW_OBS_HOW_TEXT, XHW_OBS_V_TB, 0);
+    xhw_lay_text(o, 0, 25, "r");
+    xhw_lay_slot(o, 0, 27, 8, XHW_OBS_HOW_TEXT, XHW_OBS_V_RATE, 0);
+    xhw_lay_slot(o, 0, 36, 8, XHW_OBS_HOW_TEXT, XHW_OBS_V_RATE0, 0);
+    xhw_lay_text(o, 0, 45, "f");
+    xhw_lay_slot(o, 0, 47, 2, XHW_OBS_HOW_ALARM, XHW_OBS_V_FROZEN, 0);
+    for (k = 0; k < o->nwords && k < XHW_OBS_WORDS; k++) {
+        xhw_lay_field(o, 0, 50 + 16 * k, (k == 0) ? 'L' : (char) ('0' + k), k);
+    }
+    for (i = 0; i < o->ncpu && i < XHW_OBS_CPUS; i++) {
+        base = 50 * i;
+        p[0] = (char) ('0' + (o->cpu_pir[i] & 7));
+        p[1] = 0;
+        xhw_lay_text(o, 1, base, p);
+        xhw_lay_field(o, 1, base + 2, 'd', XHW_OBS_WORDS + 3 * i);
+        xhw_lay_field(o, 1, base + 18, 'i', XHW_OBS_WORDS + 3 * i + 1);
+        xhw_lay_field(o, 1, base + 34, (o->sigp[i] != 0) ? 's' : 'x', XHW_OBS_WORDS + 3 * i + 2);
+        xhw_lay_text(o, 2, base, p);
+        for (k = 0; k < XHW_OBS_RING; k++) {
+            e = XHW_OBS_V_RING + 3 * (XHW_OBS_RING * i + k);
+            xhw_lay_slot(o, 2, base + 2 + 10 * k, 1, XHW_OBS_HOW_KU, e, 0);
+            xhw_lay_slot(o, 2, base + 3 + 10 * k, 8, XHW_OBS_HOW_TEXT, e, 0);
+        }
+    }
+}
+
+/* d19: the scanout's word index of pixel (x, y): XenonPE_Panic.cpp's xenonTiledIndex. */
+unsigned int xhw_obs_tiled(unsigned int x, unsigned int y, unsigned int width)
+{
+    return (((y >> 5) * 32 * width + ((x >> 5) << 10) + (x & 3) + ((y & 1) << 2) +
+             (((x & 31) >> 2) << 3) + (((y & 31) >> 1) << 6)) ^ ((y & 8) << 2));
 }
 
 /* d18: the time base, for the cost of the live row's draws (the host test sets xhw_test_tb). */
@@ -814,7 +954,7 @@ int xenon_hw_hook(int type, void *ssp, unsigned int dsisr, unsigned long long da
 
     now  = xhw_period(tbu, tbl, xhw.shift);
     seen = xhw.period;
-    if (now == seen || !xhw_claim(&xhw.period, seen, now)) {
+    if (!xhw_period_ahead(now, seen) || !xhw_claim(&xhw.period, seen, now)) {   /* d19: forward only */
         return XHW_NOT_HANDLED;
     }
     __asm__ volatile ("sync" ::: "memory");

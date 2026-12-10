@@ -86,6 +86,8 @@ static const UInt32 kStartCpuExpected[kStartCpuWords] = {
 
 static bool sReleaseInstalled = false;
 static UInt32 sParkEntryWord = kPPCBranchNext;
+UInt32 gXenonSMPObserverPIR = 0;                  // d19: the hang watch's observer thread, 0 none
+static volatile UInt32 sTigerPIRs = 1;            // d19: PIRs released to Tiger and not parked since
 
 UInt32 XenonSMPCurrentPIR(void) {
   UInt32 pir;
@@ -116,9 +118,12 @@ static void writePhysCode(UInt32 phys, const UInt32 *words, UInt32 count) {
   invalidate_icache(phys, count * 4, 1);
 }
 
-bool XenonSMPInstallRelease(UInt32 startCpuAddr, bool lowPriorityPark) {
+bool XenonSMPInstallRelease(UInt32 startCpuAddr, bool lowPriorityPark, UInt32 observerPIR) {
   const UInt32  *startCpu = reinterpret_cast<const UInt32*>(startCpuAddr);
   UInt32        trampoline[kStartCpuKeepWords + 1];
+  UInt32        loop[XHW_OBS_LOOP_WORDS];
+  UInt32        loopWords = sizeof (kReleaseLoop) / sizeof (kReleaseLoop[0]);
+  const UInt32  *loopCode = kReleaseLoop;
 
   if ((startCpuAddr == 0) || (startCpuAddr > 0x01FFFFFF)) {
     IOLog("XenonSMP: __start_cpu not found or out of branch range\n");
@@ -137,6 +142,19 @@ bool XenonSMPInstallRelease(UInt32 startCpuAddr, bool lowPriorityPark) {
     return false;
   }
 
+  // d19: the observer's dispatch (xenon_hw.c, xhw_obs_release_loop); without it the loop is d18's.
+  if (observerPIR != 0) {
+    if ((observerPIR < 3) || (observerPIR >= kXenonSMPMaxThreads) ||
+        (xhw_obs_release_loop((const unsigned int *) kReleaseLoop, loopWords, kParkEntry, XHW_OBS_CODE,
+                              (unsigned int *) loop) != XHW_OBS_LOOP_WORDS)) {
+      IOLog("XenonSMP: observer PIR %lu not possible, release loop unchanged\n", (unsigned long) observerPIR);
+      observerPIR = 0;
+    } else {
+      loopCode  = loop;
+      loopWords = XHW_OBS_LOOP_WORDS;
+    }
+  }
+
   for (UInt32 i = 0; i < kStartCpuKeepWords; i++) {
     trampoline[i] = startCpu[i];
   }
@@ -146,7 +164,7 @@ bool XenonSMPInstallRelease(UInt32 startCpuAddr, bool lowPriorityPark) {
     ml_phys_write(kMailboxBase + (pir * 4), 0);
   }
   writePhysCode(kTrampoline, trampoline, kStartCpuKeepWords + 1);
-  writePhysCode(kReleaseCode, kReleaseLoop, sizeof (kReleaseLoop) / sizeof (kReleaseLoop[0]));
+  writePhysCode(kReleaseCode, loopCode, loopWords);
   __asm__ volatile ("sync");
 
   // Last: send the parked threads from "b ." into the mailbox loop.
@@ -154,8 +172,10 @@ bool XenonSMPInstallRelease(UInt32 startCpuAddr, bool lowPriorityPark) {
   writePhysCode(kParkEntry, &sParkEntryWord, 1);
 
   sReleaseInstalled = true;
-  IOLog("XenonSMP: release routine installed, thread mask 0x%lx%s\n", (unsigned long) gXenonSMPThreadMask,
-        lowPriorityPark ? ", waiting threads at low priority" : "");
+  gXenonSMPObserverPIR = observerPIR;
+  IOLog("XenonSMP: release routine installed, thread mask 0x%lx%s%s\n", (unsigned long) gXenonSMPThreadMask,
+        lowPriorityPark ? ", waiting threads at low priority" : "",
+        observerPIR != 0 ? ", observer dispatch in the release path" : "");
   return true;
 }
 
@@ -188,6 +208,10 @@ kern_return_t XenonSMPReleaseThread(UInt32 pir, UInt32 startCpuAddr) {
   if (!sReleaseInstalled || (pir == 0) || (pir >= kXenonSMPMaxThreads)) {
     return KERN_FAILURE;
   }
+  if (pir == gXenonSMPObserverPIR) {
+    IOLog("XenonSMP: PIR %lu is the hang watch's observer, not released\n", (unsigned long) pir);
+    return KERN_FAILURE;
+  }
 
   // cpu_start wrote type 1, __start_cpu and the per_proc address to the reset handler.
   if (ml_phys_read(kResetHandlerCall) != startCpuAddr) {
@@ -198,6 +222,7 @@ kern_return_t XenonSMPReleaseThread(UInt32 pir, UInt32 startCpuAddr) {
   ml_phys_write(kResetHandlerCall, kTrampoline);
   __asm__ volatile ("sync");
 
+  sTigerPIRs = sTigerPIRs | (1U << pir);
   ml_phys_write(kMailboxBase + (pir * 4), 1);
   __asm__ volatile ("sync");
 
@@ -206,6 +231,10 @@ kern_return_t XenonSMPReleaseThread(UInt32 pir, UInt32 startCpuAddr) {
 }
 
 void XenonSMPNoTimebaseSync(void) {
+}
+
+bool XenonSMPPIRInTiger(UInt32 pir) {
+  return (pir < kXenonSMPMaxThreads) && ((sTigerPIRs >> pir) & 1);
 }
 
 UInt32 gXenonPerProcTable = 0;
@@ -269,6 +298,7 @@ void XenonSMPParkSelf(UInt32 logicalCPU) {
   }
 
   ml_set_interrupts_enabled(FALSE);
+  sTigerPIRs = sTigerPIRs & ~(1U << XenonSMPCurrentPIR());   // d19: back to the waiting loop
   *reinterpret_cast<volatile UInt32*>(perProc + kPerProcSaveTBL) = 0;
   *reinterpret_cast<volatile UInt32*>(perProc + kPerProcSaveTBU) = 0;
   xenonSMPPark(perProc);   // starts with sync, so the stores are visible before SleepState

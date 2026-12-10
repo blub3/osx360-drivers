@@ -146,6 +146,7 @@ private:
   void hangWatchCopyMark(bool inBand);                            // d18: the live row's copy cell
   void setupHangWatch(void);
   void publishHangWatch(void);
+  const char *hangWatchObserverArm(void);                         // d19: the observer (xenon_hw.h)
 
   // Patching/symbol lookups.
   bool findKernelMachHeader(void);

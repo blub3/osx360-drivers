@@ -26,9 +26,20 @@
  *   9. d17: the status row's rows for a screen height (720: 688 to 704, the band of 16 rows that starts
  *      at 688); the screen copy's ranges without them for every band size (32, 16, 8 rows, the whole
  *      screen): the row never copied, every other row copied exactly once.
+ *  11. d19: a period claimed only forward (also across the counter's wrap); the keep span with the
+ *      observer's three rows (624 to 704 at 720p, 976 to 1056 at 1080p; d18's without them); the
+ *      release loop with the observer's dispatch (the waiting part and the release path unchanged,
+ *      the branches decoded to their targets, within OpenBIOS's free words up to 0x100); the entry stub
+ *      decoded; one cell's row pair is one 128-byte line of the scanout; the observer's passes drawn
+ *      into a 1280x720 scanout and read back cell by cell through the font: its counter, the time base,
+ *      its rate, the words with the pass of their last change, green only when changed in the latest
+ *      pass, the decrementer ring (k/u), nothing drawn outside its rows and columns, an unchanged cell
+ *      not redrawn until the full redraw.
+ *   (Compile with test/xhw_test.c src/PE/HangWatch/xenon_hw.c src/PE/HangWatch/xenon_hw_obs.c.)
  * Exit 0 when all pass.
  */
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include "xenon_hw.h"
 
@@ -64,6 +75,65 @@ static void live_rec(unsigned int col, unsigned int ch, unsigned int fg, unsigne
     }
     live_n++;
     xhw_test_tb += 7;
+}
+
+
+/* d19: the observer's scanout, read back through a synthetic font (glyph rows unique per character). */
+#define OBS_W 1280
+#define OBS_H 720
+static unsigned char obs_font[256 * 16];
+static unsigned int *obs_fb;
+
+static void obs_font_init(void)
+{
+    unsigned int c, gy;
+    for (c = 0; c < 256; c++) {
+        for (gy = 0; gy < 16; gy++) {
+            obs_font[c * 16 + gy] = (c == ' ') ? 0 : (unsigned char) ((gy < 8) ? (c ^ (gy * 0x25)) | 1 : (c * 3 + gy) | 0x80);
+        }
+    }
+}
+
+/* The character in a cell (0 if no glyph matches) and its foreground (the back colour if blank). */
+static unsigned int obs_cell(const struct xhw_obs *o, unsigned int row, unsigned int col, unsigned int *fg)
+{
+    unsigned int x0 = 16 + col * 8, y0 = o->y[row], gy, gx, c, bits[16], v;
+    *fg = o->c_back;
+    for (gy = 0; gy < 16; gy++) {
+        bits[gy] = 0;
+        for (gx = 0; gx < 8; gx++) {
+            v = obs_fb[xhw_obs_tiled(x0 + gx, y0 + gy, o->width)];
+            if (v != o->c_back) {
+                bits[gy] |= 1u << gx;
+                *fg = v;
+            }
+        }
+    }
+    for (c = 0; c < 256; c++) {
+        for (gy = 0; gy < 16 && obs_font[c * 16 + gy] == bits[gy]; gy++) {
+        }
+        if (gy == 16) {
+            return c;
+        }
+    }
+    return 0;
+}
+
+static void obs_text(const struct xhw_obs *o, unsigned int row, unsigned int col, unsigned int n, char *out)
+{
+    unsigned int i, fg, c;
+    for (i = 0; i < n; i++) {
+        c = obs_cell(o, row, col + i, &fg);
+        out[i] = (c == 0) ? '?' : (char) c;
+    }
+    out[n] = 0;
+}
+
+static unsigned int obs_fg_at(const struct xhw_obs *o, unsigned int row, unsigned int col)
+{
+    unsigned int fg;
+    (void) obs_cell(o, row, col, &fg);
+    return fg;
 }
 
 int main(void)
@@ -374,6 +444,164 @@ int main(void)
         CHECK(live_n == 2 && live_col[0] == 152 && live_ch[0] == '1' && live_bg[0] == XHW_LIVE_MAGENTA &&
               live_ch[1] == '.' && live_bg[1] == XHW_LIVE_GREY && xhw.copy_ticks == 14 && xhw_marks[1].live_ticks == 0,
               "the copy cell: '1' on magenta, then '.', its cost apart (%u, %u)", live_n, xhw.copy_ticks);
+    }
+
+
+    /* 11. d19: the observer */
+    {
+        static const unsigned int loop25[25] = {   /* XenonSMP.cpp's kReleaseLoop */
+            0x7C7FFAA6, 0x5463103A, 0x3C8007E0, 0x60840F80, 0x7CA4182E, 0x2C050000, 0x4182FFE4, 0x38A00000,
+            0x7CA4192E, 0x7C421378, 0x7C0004AC, 0x38600C00, 0x38800100, 0x7C8903A6, 0x7C001A24, 0x38631000,
+            0x4200FFF8, 0x7C0006AC, 0x7C4004AC, 0x386003FF, 0x786307C6, 0x7C201A24, 0x7C0006AC, 0x7C4004AC,
+            0x48000102 };
+        unsigned int out[XHW_OBS_LOOP_WORDS + 4], bad[25], n, i, lo = 0, hi = 0, w[4], a, t, x, y, line, ok;
+        static struct xhw_obs ob;
+        static struct xhw_cpu oc[2];
+        static struct xhw_mark om[XHW_MAX_CPUS];
+        static unsigned int lockw, w1, pp0[0x400], pp1[0x400];
+        struct xhw_obs *o = &ob;
+        char txt[160];
+        int sgn;
+
+        CHECK(xhw_period_ahead(5, 4) && !xhw_period_ahead(4, 4) && !xhw_period_ahead(3, 4), "a period only forward");
+        CHECK(xhw_period_ahead(0, 0xffffffffu) && !xhw_period_ahead(0xffffffffu, 0), "forward across the wrap");
+
+        xhw_keep_extra = 3;
+        CHECK(xhw_keep_span(720, 16, &lo, &hi) && lo == 624 && hi == 704, "keep span with the observer at 720p: %u..%u", lo, hi);
+        CHECK(xhw_keep_span(1080, 16, &lo, &hi) && lo == 976 && hi == 1056, "at 1080p: %u..%u", lo, hi);
+        xhw_keep_extra = 0;
+        CHECK(xhw_keep_span(720, 16, &lo, &hi) && lo == 672 && hi == 704, "without it, d18's span: %u..%u", lo, hi);
+
+        n = xhw_obs_release_loop(loop25, 25, 0x07E00060, XHW_OBS_CODE, out);
+        CHECK(n == XHW_OBS_LOOP_WORDS, "the loop with the dispatch: %u words", n);
+        for (i = 0, ok = 1; i < 7; i++) ok &= (out[i] == loop25[i]);
+        CHECK(ok, "the waiting part (0x64 to 0x7c) unchanged");
+        for (i = 7, ok = 1; i < 25; i++) ok &= (out[i + 2] == loop25[i]);
+        CHECK(ok, "the release path unchanged, 8 bytes later");
+        CHECK(out[7] == 0x2C050002, "cmpwi r5,2: %08x", out[7]);
+        sgn = (short) (out[8] & 0xFFFC);
+        a = 0x07E00064 + 8 * 4 + sgn;
+        CHECK((out[8] & 0xFFFF0003) == 0x41820000 && a == 0x07E00064 + 27 * 4 && out[27] == 0x4C00012C,
+              "beq at 0x84 goes to the isync at 0x%08x", a);
+        sgn = (int) ((out[28] & 0x03FFFFFC) << 6) >> 6;
+        a = 0x07E00064 + 28 * 4 + sgn;
+        CHECK((out[28] & 0xFC000003) == 0x48000000 && a == XHW_OBS_CODE, "b at 0x%08x goes to 0x%08x",
+              0x07E00064 + 28 * 4, a);
+        CHECK(0x07E00064 + n * 4 <= 0x07E00100, "the loop ends at 0x%08x, inside OpenBIOS's free words before 0x100",
+              0x07E00064 + n * 4);
+        CHECK((out[18] & 0xFFFF0003) == 0x42000000 && (short) (out[18] & 0xFFFC) == -8 && out[16] == 0x7C001A24,
+              "the bdnz moved with its tlbiel (still -8)");
+        memcpy(bad, loop25, sizeof(bad));
+        bad[24] = 0x48000100;
+        CHECK(xhw_obs_release_loop(bad, 25, 0x07E00060, XHW_OBS_CODE, out) == 0, "another loop: refused");
+        CHECK(xhw_obs_release_loop(loop25, 25, 0x07E00060, 0x0A000000, out) == 0, "an entry out of branch range: refused");
+
+        xhw_obs_stub(w, XHW_OBS_BLOCK, XHW_OBS_STACK_TOP);
+        a = ((w[0] & 0xFFFF) << 16) + (unsigned int) (int) (short) (w[1] & 0xFFFF);
+        t = ((w[2] & 0xFFFF) << 16) + (unsigned int) (int) (short) (w[3] & 0xFFFF);
+        CHECK((w[0] & 0xFFFF0000) == 0x3C200000 && (w[1] & 0xFFFF0000) == 0x38210000 && a == XHW_OBS_STACK_TOP,
+              "the stub: r1 = 0x%08x", a);
+        CHECK((w[2] & 0xFFFF0000) == 0x3C600000 && (w[3] & 0xFFFF0000) == 0x38630000 && t == XHW_OBS_BLOCK,
+              "the stub: r3 = 0x%08x", t);
+        CHECK(XHW_OBS_STACK_TOP > XHW_OBS_CODE + 0x2000 && XHW_OBS_STACK_TOP + 64 <= XHW_OBS_CODE + 0x4000 &&
+              XHW_OBS_CODE == XHW_OBS_BLOCK + 0x2000 && XHW_OBS_BLOCK >= 0x08106000,
+              "block, code and stack in order, after the hang record (0x08104000 to 0x08106000)");
+
+        for (ok = 1, y = 624; y < 672; y += 2) {
+            for (x = 16; x < 16 + 156 * 8; x += 8) {
+                line = xhw_obs_tiled(x, y, OBS_W) >> 5;
+                for (i = 0; i < 16; i++) ok &= ((xhw_obs_tiled(x + (i & 7), y + (i >> 3), OBS_W) >> 5) == line);
+            }
+        }
+        CHECK(ok, "each cell's row pair is one 128-byte line of the scanout (one dcbf each)");
+
+        /* The passes. */
+        obs_font_init();
+        obs_fb = malloc(sizeof(unsigned int) * 0x200000);
+        for (i = 0; i < 0x200000; i++) obs_fb[i] = 0x5EB7;
+        memset(o, 0, sizeof(*o));
+        o->magic = XHW_OBS_MAGIC; o->pir = 4; o->fb = (unsigned long) obs_fb; o->width = OBS_W; o->columns = 156;
+        o->y[0] = 624; o->y[1] = 640; o->y[2] = 656;
+        o->c_fg[0] = 0xA0; o->c_fg[1] = 0xA1; o->c_fg[2] = 0xA2; o->c_fg[3] = 0xA3; o->c_back = 0xB0;
+        o->refresh = 64; o->font = (unsigned long) obs_font;
+        for (y = 624; y < 672; y++) for (x = 0; x < OBS_W; x++) obs_fb[xhw_obs_tiled(x, y, OBS_W)] = 0xB0;
+        for (i = 0; i < XHW_OBS_ROWS * XHW_OBS_COLS; i++) o->shadow[i / XHW_OBS_COLS][i % XHW_OBS_COLS] = ' ';
+        lockw = 0; w1 = 0x12345678;
+        o->nwords = 2; o->word[0] = (unsigned long) &lockw; o->word[1] = (unsigned long) &w1;
+        memset(oc, 0, sizeof(oc));
+        for (i = 1; i <= 6; i++) xhw_note(&oc[0], i, 0x000a4b00 + i, (i == 4) ? XHW_MSR_PR : 0, 0, 0);
+        om[0].idle_count = 77; om[2].idle_count = 5;
+        pp0[0x80 / 4] = 0; pp1[0x80 / 4] = 0x00ab0002;
+        o->ncpu = 2; o->cpu_pir[0] = 0; o->cpu_pir[1] = 2;
+        o->dec[0] = (unsigned long) &oc[0].ticks; o->dec[1] = (unsigned long) &oc[1].ticks;
+        o->idle[0] = (unsigned long) &om[0].idle_count; o->idle[1] = (unsigned long) &om[2].idle_count;
+        o->sigp[0] = (unsigned long) &pp0[0x80 / 4]; o->sigp[1] = (unsigned long) &pp1[0x80 / 4];
+        for (i = 0; i < XHW_SAMPLES; i++) {
+            o->samp[0][i] = (unsigned long) &oc[0].s[i].srr0;
+            o->samp[1][i] = (unsigned long) &oc[1].s[i].srr0;
+        }
+        xhw_obs_layout(o);
+        CHECK(o->nslots == 5 + 2 * 2 + 2 * (3 * 2 + 4 * 2), "the layout's slots: %u", o->nslots);
+
+        xhw_obs_pass(o, 0x1000, 500, 0);
+        obs_text(o, 0, 0, 50, txt);
+        CHECK(strcmp(txt, "o4 n 00000001 t 00001000 r 000001f4 000001f4 f 00 ") == 0, "row 0, pass 1: '%s'", txt);
+        obs_text(o, 0, 50, 32, txt);
+        CHECK(strcmp(txt, "L 00000000/0001 1 12345678/0001 ") == 0, "the words, pass 1: '%s'", txt);
+        CHECK(obs_fg_at(o, 0, 52) == 0xA2 && obs_fg_at(o, 0, 50) == 0xA0 && obs_fg_at(o, 0, 61) == 0xA1,
+              "pass 1: values green, labels yellow, the pass white");
+        obs_text(o, 1, 0, 100, txt);
+        CHECK(strcmp(txt, "0 d 00000006/0001 i 0000004d/0001 s 00000000/0001 "
+                          "2 d 00000000/0001 i 00000005/0001 s 00ab0002/0001 ") == 0, "row 1: '%s'", txt);
+        obs_text(o, 2, 0, 42, txt);
+        CHECK(strcmp(txt, "0 k000a4b05 u000a4b04 k000a4b03 k000a4b02 ") == 0, "the ring, newest first: '%s'", txt);
+        obs_text(o, 2, 50, 42, txt);
+        CHECK(strcmp(txt, "2 -00000000 -00000000 -00000000 -00000000 ") == 0, "no samples yet: '%s'", txt);
+
+        /* Pass 2: nothing changed but the observer's own fields; a mark in the L label is not redrawn
+         * (the values are, once: green to white). */
+        obs_fb[xhw_obs_tiled(16 + 50 * 8 + 1, 624 + 3, OBS_W)] = 0xEE;
+        xhw_obs_pass(o, 0x2000, 499, 0);
+        obs_text(o, 0, 0, 50, txt);
+        CHECK(strcmp(txt, "o4 n 00000002 t 00002000 r 000001f3 000001f4 f 00 ") == 0, "row 0, pass 2: '%s'", txt);
+        CHECK(obs_fb[xhw_obs_tiled(16 + 50 * 8 + 1, 624 + 3, OBS_W)] == 0xEE, "an unchanged cell is not redrawn");
+        CHECK(obs_fg_at(o, 1, 4) == 0xA1, "a word that stood in pass 2 is white");
+
+        /* Pass 3: the word and a decrementer change; the time base stood (f in red). */
+        w1 = 0x12345679;
+        xhw_note(&oc[0], 7, 0x000a4b07, 0, 0, 0);
+        xhw_obs_pass(o, 0x2000, 1000000, 1);
+        obs_text(o, 0, 66, 16, txt);
+        CHECK(strcmp(txt, "1 12345679/0003 ") == 0, "the changed word with its pass: '%s'", txt);
+        CHECK(obs_fg_at(o, 0, 68) == 0xA2 && obs_fg_at(o, 0, 52) == 0xA1, "changed: green; stood: white");
+        obs_text(o, 0, 45, 5, txt);
+        CHECK(strcmp(txt, "f 01 ") == 0 && obs_fg_at(o, 0, 48) == 0xA3, "f counts the pass that ended on a standing time base: '%s'", txt);
+        obs_text(o, 1, 0, 18, txt);
+        CHECK(strcmp(txt, "0 d 00000007/0003 ") == 0, "the decrementers: '%s'", txt);
+        obs_text(o, 2, 0, 42, txt);
+        CHECK(strcmp(txt, "0 k000a4b06 k000a4b05 u000a4b04 k000a4b03 ") == 0, "the ring moved: '%s'", txt);
+
+        /* The full redraw at pass 64 repairs the mark. */
+        for (i = 4; i <= 64; i++) xhw_obs_pass(o, 0x1000 * i, 500, 0);
+        CHECK(o->passes == 64 && o->full == 2, "passes %u, full redraws %u (1 and 64)", o->passes, o->full);
+        CHECK(obs_fb[xhw_obs_tiled(16 + 50 * 8 + 1, 624 + 3, OBS_W)] != 0xEE, "the full redraw repairs the cell");
+        obs_text(o, 0, 50, 16, txt);
+        CHECK(strcmp(txt, "L 00000000/0001 ") == 0 && o->last[0] == 1, "the lock word stood since pass 1: '%s'", txt);
+
+        /* Nothing outside its three rows and its 156 columns. */
+        for (ok = 1, y = 0; y < OBS_H; y++) {
+            for (x = 0; x < OBS_W; x++) {
+                i = obs_fb[xhw_obs_tiled(x, y, OBS_W)];
+                if (y < 624 || y >= 672) ok &= (i == 0x5EB7);
+                else if (x < 16 || x >= 16 + 156 * 8) ok &= (i == 0xB0);
+            }
+        }
+        CHECK(ok, "nothing drawn outside rows 624 to 671 and columns 16 to 1263");
+        o->columns = 40;
+        o->shadow[0][45] = 0;
+        xhw_obs_pass(o, 0x50000, 500, 0);
+        CHECK(o->shadow[0][45] == 0, "nothing drawn past o->columns");
+        free(obs_fb);
     }
 
     printf(fails ? "XHW TEST FAIL, %d failures\n" : "XHW TEST PASS, 0 failures\n", fails);
