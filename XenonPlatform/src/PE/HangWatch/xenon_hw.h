@@ -61,8 +61,8 @@
  *     XenonHangWatchObserve is set (xhwbeat observe), with its block (struct xhw_obs) at 0x08108000;
  *   - it reads words by physical address (translated once at the arm, with pmap_extract, already
  *     imported) and draws three rows above the live row straight into the scanout: its pass counter,
- *     the time base, its own spin rate, then the lock word at 0x5180 and up to five named kernel
- *     words, each processor's decrementers, idle spins and SIGP word, and each processor's four
+ *     the time base, its own spin rate, then the lock word at 0x5180 and three named kernel words
+ *     (XenonPE_HangWatch.cpp, kXenonObsWordNames), each processor's decrementers, idle spins and SIGP word, and each processor's four
  *     decrementer samples before the latest. A word that changed in the latest pass is green, and
  *     each shows the pass of its last change. It takes no lock, sends no interrupt, calls nothing;
  *   - the screen copy leaves its rows alone (xhw_keep_extra rows above the live row);

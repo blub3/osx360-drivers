@@ -71,12 +71,21 @@ static const UInt32 kXenonObsRefresh      = 64;           // a full redraw every
 static const UInt32 kXenonObsCodeMax      = 0x2000 - XHW_OBS_STUB_WORDS * 4;
 static const UInt32 kXenonObsPhysLimit    = 0x20000000;   // 512 MiB: every address the observer uses
 
+// The named kernel words the observer shows after 0x5180 ("1" to "3"): symbols of Tiger 10.4.11's
+// symbol table that are locks by their names (nm, 2026-12-10); the observer shows their first word.
+// Fixed here: a list in the plist would need OSString's metaclass, which no kext of the booting mkext
+// imports (imports-boot-union.txt).
+static const char * const kXenonObsWordNames[] = {
+  "_vm_page_queue_lock", "_vm_page_queue_free_lock", "_processor_list_lock"
+};
+
 static struct xhw_obs sObs;                 // built here, then written to XHW_OBS_BLOCK word by word
 static UInt32         sObsPIR       = 0;    // the configured observer thread (0: off)
 static bool           sObsArmed     = false;
 static const char    *sObsWhy       = "not armed";
 static UInt32         sObsWordVA[XHW_OBS_WORDS];
 static UInt32         sObsCodeBytes = 0;
+static UInt32         sObsRearms    = 0;    // arms after the first (each stops the observer first)
 
 // A kernel virtual address to the physical address the observer reads; 0 if it cannot use it.
 static UInt32 obsPhys(UInt32 va) {
@@ -351,8 +360,8 @@ void XenonPE::publishHangWatch(void) {
     char obs[160];
     if (sObsArmed) {
       UInt32 b = XHW_OBS_BLOCK;
-      snprintf(obs, sizeof(obs), "pir %u armed: passes %u tb 0x%08x rate %u rate0 %u frozen %u full %u code %u bytes",
-               (unsigned) sObsPIR,
+      snprintf(obs, sizeof(obs), "pir %u armed (%u again): passes %u tb 0x%08x rate %u rate0 %u frozen %u full %u code %u bytes",
+               (unsigned) sObsPIR, (unsigned) sObsRearms,
                ml_phys_read(b + __builtin_offsetof(struct xhw_obs, passes)),
                ml_phys_read(b + __builtin_offsetof(struct xhw_obs, tb)),
                ml_phys_read(b + __builtin_offsetof(struct xhw_obs, rate)),
@@ -381,7 +390,8 @@ void XenonPE::publishHangWatch(void) {
 }
 
 //
-// d19: arms the observer once (XenonHangWatchObserve, from user space: xhwbeat observe). Thread context.
+// d19: arms the observer (XenonHangWatchObserve, from user space: xhwbeat observe). Thread context. Armed
+// again, it first sends the running observer back to the waiting loop and waits for its mailbox to be 0.
 // Builds the block, translating every word's address once with pmap_extract, writes it and the code to
 // the unused RAM in real mode (ml_phys_write, the observer's own kind of access), and last sets the
 // observer PIR's mailbox to 2: the waiting thread leaves the release loop for xhw_obs_main's copy.
@@ -391,11 +401,24 @@ const char *XenonPE::hangWatchObserverArm(void) {
   PE_Video video;
   unsigned int y0, y1;
 
-  if (sObsArmed) {
-    return "already armed";
-  }
   if (sObsPIR == 0 || gXenonSMPObserverPIR != sObsPIR) {
     return "no observer thread (XenonHangWatchObserver, and the release loop with its dispatch)";
+  }
+  if (sObsArmed) {
+    // Armed again (for example once more processors run): the observer goes back to the waiting loop
+    // first (it clears its mailbox at its next pass, within about 0.2 s), then it is armed anew.
+    UInt32 t0, now;
+    ml_phys_write(XHW_OBS_BLOCK + __builtin_offsetof(struct xhw_obs, stop), 1);
+    __asm__ volatile ("sync" ::: "memory");
+    __asm__ volatile ("mftb %0" : "=r" (t0));
+    do {
+      __asm__ volatile ("mftb %0" : "=r" (now));
+    } while (ml_phys_read(kXenonObsMailbox + sObsPIR * 4) != 0 && (now - t0) < 100000000U);   // 2 s
+    if (ml_phys_read(kXenonObsMailbox + sObsPIR * 4) != 0) {
+      return "armed, and the observer did not go back to the waiting loop within 2 s";
+    }
+    sObsArmed = false;
+    sObsRearms++;
   }
   if (xhw.live_glyph == 0) {
     return "the live row is not drawn yet";
@@ -466,14 +489,12 @@ const char *XenonPE::hangWatchObserverArm(void) {
     }
   }
 
-  // The words: the lock word at 0x5180 (physical), then the named kernel words (XenonHangWatchObserveWords).
+  // The words: the lock word at 0x5180 (physical), then the named kernel words (kXenonObsWordNames).
   sObs.word[0] = XHW_TLBIE_LOCK;
   sObsWordVA[0] = XHW_TLBIE_LOCK;
   sObs.nwords = 1;
-  OSArray *names = OSDynamicCast(OSArray, getProperty("XenonHangWatchObserveWords"));
-  for (UInt32 k = 0; names != NULL && k < names->getCount() && sObs.nwords < XHW_OBS_WORDS; k++) {
-    OSString *name = OSDynamicCast(OSString, names->getObject(k));
-    UInt32 va = (name != NULL) ? resolveKernelSymbolExact(name->getCStringNoCopy()) : 0;
+  for (UInt32 k = 0; k < sizeof(kXenonObsWordNames) / sizeof(kXenonObsWordNames[0]) && sObs.nwords < XHW_OBS_WORDS; k++) {
+    UInt32 va = resolveKernelSymbolExact(kXenonObsWordNames[k]);
     UInt32 pa = obsPhys(va);
     sObsWordVA[sObs.nwords] = va;
     sObs.word[sObs.nwords] = pa;   // 0: shown as 0, never read
