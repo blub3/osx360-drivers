@@ -6,5 +6,5 @@ SOURCES			:= src/Interrupts src/PE src/PE/HangWatch
 
 include ../common/kext.mk
 
-KEXT_VERSION := 0.0.5d19
+KEXT_VERSION := 0.0.5d20
 $(KMOD_CFILE) $(KEXT_PLIST): Makefile

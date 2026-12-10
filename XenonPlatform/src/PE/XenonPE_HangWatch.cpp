@@ -86,6 +86,31 @@ static const char    *sObsWhy       = "not armed";
 static UInt32         sObsWordVA[XHW_OBS_WORDS];
 static UInt32         sObsCodeBytes = 0;
 static UInt32         sObsRearms    = 0;    // arms after the first (each stops the observer first)
+typedef char          XenonObsBlockFits[(sizeof(struct xhw_obs) <= 0x2000) ? 1 : -1];   // d20: 8 KiB
+
+// d20: XenonHangWatchLockOwner. The eight places in Tiger 10.4.11 that take the TLB-invalidate lock at
+// 0x5180 with "lwarx rD,0,rB; or. rD,rD,rD; li rD,1; bne; stwcx. rD,0,rB" (rB = 0x5180), by function
+// and offset of the "li rD,1" (otool -tv of mach_kernel, MD5 def99c6e...; docs/platform-log.md "d20").
+// Each becomes "mfsprg rD,0": the lock word then holds the taker's per_proc address, nonzero as 1 was.
+// Every reader of the word tests zero or nonzero, every release stores 0, and rD is not read after the
+// store (the log's table). cacheInit's ninth place stores its count and is left alone. A place whose
+// words differ from the pattern is left alone and named.
+struct XenonLockSite {
+  const char *function;
+  UInt32      offset;
+};
+static const XenonLockSite kXenonLockSites[] = {
+  { "_hw_rem_map", 0x1b4 },    // 0x9d4b4 li r5,1, 32-bit path
+  { "_hw_rem_map", 0x52c },    // 0x9d82c li r2,1, 32-bit path, block removal
+  { "_hw_rem_map", 0x674 },    // 0x9d974 li r5,1, 64-bit path
+  { "_hw_rem_map", 0x918 },    // 0x9dc18 li r2,1, 64-bit path, block removal
+  { "_handlePF", 0x590 },      // 0xa0170 li r0,1, 32-bit path
+  { "_handlePF", 0x770 },      // 0xa0350 li r0,1, 64-bit path
+  { "_hw_protect_gv", 0x5c8 }, // 0xa2ca8 li r0,1, 32-bit path
+  { "_hw_protect_gv", 0x6cc }  // 0xa2dac li r0,1, 64-bit path
+};
+static const UInt32 kXenonLockSiteCount = sizeof(kXenonLockSites) / sizeof(kXenonLockSites[0]);
+static char         sLockOwnerText[kXenonLockSiteCount * 24 + 64];
 
 // A kernel virtual address to the physical address the observer reads; 0 if it cannot use it.
 static UInt32 obsPhys(UInt32 va) {
@@ -148,6 +173,96 @@ static UInt32 appendText(char *buffer, UInt32 n, UInt32 max, const char *text, U
   }
   buffer[n] = 0;
   return n;
+}
+
+//
+// d20: XenonHangWatchLockOwner (off by default): the lock at 0x5180 holds its taker's per_proc address
+// (kXenonLockSites). Called from setupHangWatch at boot, while only the first processor runs and before
+// the linker's jettison. Each place is checked word by word first (the lwarx before it, the zero test,
+// the stwcx. after it, the address 0x5180 loaded before the lwarx, and the release "stw rZ,0x5180(0)"
+// after it), then written the way the other patches here write kernel text (ml_phys_write through
+// pmap_extract, then the data cache line pushed and the instruction cache invalidated), and read back.
+// The result is in XenonHangWatchLockOwnerPatch (published) and system.log.
+//
+static bool lockSiteMatches(volatile const UInt32 *li, UInt32 *rd) {
+  UInt32 w = li[0];
+  if ((w & 0xFC1FFFFF) != 0x38000001) {                   // li rD,1 (addi rD,0,1)
+    return false;
+  }
+  UInt32 d = (w >> 21) & 31, b = 32;
+  int lw = -1;
+  for (int k = -1; k >= -16; k--) {                       // lwarx rD,0,rB
+    if ((li[k] & 0xFFFF07FF) == (0x7C000028 | (d << 21))) {
+      lw = k;
+      b = (li[k] >> 11) & 31;
+      break;
+    }
+  }
+  if (lw < 0 || b == 0) {
+    return false;
+  }
+  bool test = false, base = false, cond = false, store = false, release = false;
+  for (int k = lw + 1; k < 0; k++) {                      // or. rD,rD,rD between lwarx and li
+    test = test || (li[k] == (0x7C000379 | (d << 21) | (d << 16) | (d << 11)));
+  }
+  for (int k = 1; k <= 8 && !store; k++) {                // stwcx. rD,0,rB, after a bne to the wait
+    cond = cond || ((li[k] >> 26) == 16);
+    store = (li[k] == (0x7C00012D | (d << 21) | (b << 11)));
+  }
+  for (int k = lw - 1; k >= lw - 24 && !base; k--) {      // li rB,0x5180
+    base = (li[k] == (0x38000000 | (b << 21) | XHW_TLBIE_LOCK));
+  }
+  for (int k = 2; k <= 48 && !release; k++) {             // stw rZ,0x5180(0): the release
+    release = ((li[k] & 0xFC1FFFFF) == (0x90000000 | XHW_TLBIE_LOCK));
+  }
+  *rd = d;
+  return test && base && cond && store && release;
+}
+
+void XenonPE::setupLockOwner(void) {
+  sLockOwnerText[0] = 0;
+  if (getProperty("XenonHangWatchLockOwner") != kOSBooleanTrue) {
+    return;
+  }
+  for (UInt32 p = 1; p < XHW_MAX_CPUS; p++) {
+    if (XenonSMPPIRInTiger(p)) {
+      snprintf(sLockOwnerText, sizeof(sLockOwnerText), "not patched: PIR %u runs Tiger", (unsigned) p);
+      XESYSLOG("Hang watch lock owner %s", sLockOwnerText);
+      return;
+    }
+  }
+  UInt32 done = 0, n = 0;
+  char skipped[kXenonLockSiteCount * 12 + 1];
+  UInt32 sn = 0;
+  skipped[0] = 0;
+  for (UInt32 i = 0; i < kXenonLockSiteCount; i++) {
+    UInt32 f = resolveKernelSymbolExact(kXenonLockSites[i].function);
+    UInt32 a = (f != 0) ? f + kXenonLockSites[i].offset : 0;
+    UInt32 rd = 0, pa = (a != 0) ? (UInt32) pmap_extract(kernel_pmap, (vm_map_offset_t) a) : 0;
+    if (a == 0 || pa == 0 || !lockSiteMatches((volatile const UInt32 *) a, &rd)) {
+      sn += snprintf(skipped + sn, sizeof(skipped) - sn, " 0x%x", (unsigned) a);
+      continue;
+    }
+    UInt32 word = 0x7C1042A6 | (rd << 21);               // mfsprg rD,0 (mfspr rD,272), as handlePF's own
+    boolean_t ints = ml_set_interrupts_enabled(false);
+    ml_phys_write(pa, word);
+    __asm__ volatile ("dcbst 0,%0; sync" : : "r" (a) : "memory");
+    invalidate_icache((vm_offset_t) a, sizeof(UInt32), 0);
+    ml_set_interrupts_enabled(ints);
+    if (ml_phys_read(pa) != word || *(volatile const UInt32 *) a != word) {
+      sn += snprintf(skipped + sn, sizeof(skipped) - sn, " 0x%x!", (unsigned) a);
+      continue;
+    }
+    done++;
+    n += snprintf(sLockOwnerText + n, sizeof(sLockOwnerText) - n, "%s0x%x r%u", done > 1 ? " " : "",
+                  (unsigned) a, (unsigned) rd);
+  }
+  if (n < sizeof(sLockOwnerText)) {
+    snprintf(sLockOwnerText + n, sizeof(sLockOwnerText) - n, "%s(%u of %u patched;%s)",
+             done != 0 ? " " : "", (unsigned) done, (unsigned) kXenonLockSiteCount,
+             sn != 0 ? skipped : " none left");
+  }
+  XESYSLOG("Hang watch lock owner: %s", sLockOwnerText);
 }
 
 //
@@ -225,6 +340,13 @@ void XenonPE::setupHangWatch(void) {
   sObsPIR        = gXenonSMPObserverPIR;
   xhw_keep_extra = (sObsPIR != 0) ? XHW_OBS_ROWS : 0;
   sObsWhy        = (sObsPIR != 0) ? "not armed" : "off";
+  // d20: the named words now, at boot: the symbol table is freed after the linker's jettison, and an
+  // arm after that read freed memory (T6's O1, 2026-12-10).
+  sObsWordVA[0] = XHW_TLBIE_LOCK;
+  for (UInt32 k = 0; k < sizeof(kXenonObsWordNames) / sizeof(kXenonObsWordNames[0]) && 1 + k < XHW_OBS_WORDS; k++) {
+    sObsWordVA[1 + k] = (sObsPIR != 0) ? resolveKernelSymbolExact(kXenonObsWordNames[k]) : 0;
+  }
+  setupLockOwner();
   setProperty("XenonHangWatchProbeEnabled", xhw.probe_on != 0);
   sHangPE        = this;
   __asm__ volatile ("sync" ::: "memory");
@@ -236,7 +358,7 @@ void XenonPE::setupHangWatch(void) {
   XESYSLOG("Hang watch installed on perfIntHook at 0x%08lx: record %s at 0x%X, font %p, sinks %s",
            (unsigned long) sHangHookAddr, _hangRecordMap != NULL ? "mapped" : "not mapped",
            kXenonHangRecordBase, _isoFont, _hangWatchSinks ? "on" : "off");
-  XESYSLOG("Hang watch d19 (status row at every check, kept from the screen copy; live row: cells, PC every %u decrementers; observer PIR %u): hook 0x%08lx, PerProcTable 0x%08lx, panicstr %p, debugger_cpu %p, "
+  XESYSLOG("Hang watch d20 (status row at every check, kept from the screen copy; live row: cells, PC every %u decrementers; observer PIR %u): hook 0x%08lx, PerProcTable 0x%08lx, panicstr %p, debugger_cpu %p, "
            "debugger_sync %p, probe %s (cpu_signal %p)", (unsigned) XHW_LIVE_PC_EVERY, (unsigned) sObsPIR,
            (unsigned long) xhw.self_addr, (unsigned long) xhw.perproc_table, xhw.panicstr_p,
            xhw.debugger_cpu_p, xhw.debugger_sync_p, xhw.probe_on ? "on" : "off", sHangCpuSignal);
@@ -308,6 +430,9 @@ void XenonPE::publishHangWatch(void) {
     return;
   }
   setProperty("XenonHangWatchInstalled", sHangInstalled);
+  if (sLockOwnerText[0] != 0) {
+    setProperty("XenonHangWatchLockOwnerPatch", sLockOwnerText);   // d20
+  }
   if (!sHangInstalled) {
     return;
   }
@@ -380,11 +505,29 @@ void XenonPE::publishHangWatch(void) {
                       (unsigned long) sObsWordVA[k], (unsigned long) sObs.word[k]);
       }
       for (UInt32 i = 0; i < sObs.ncpu && n < sizeof(words); i++) {
-        n += snprintf(words + n, sizeof(words) - n, " | cpu %u pir %u d 0x%08lx i 0x%08lx s 0x%08lx", (unsigned) i,
-                      (unsigned) sObs.cpu_pir[i], (unsigned long) sObs.dec[i], (unsigned long) sObs.idle[i],
-                      (unsigned long) sObs.sigp[i]);
+        n += snprintf(words + n, sizeof(words) - n, " | cpu %u pir@0x%08lx d@0x%08lx ppe@0x%08lx", (unsigned) i,
+                      (unsigned long) sObs.pirw[i], (unsigned long) sObs.dec[i], (unsigned long) sObs.ppe[i]);
       }
       setProperty("XenonHangWatchObserverWords", words);
+      // d20: what the observer itself last saw (its block): the phase, the lock word and its holder, and
+      // per slot the PIR and the decrementer count. O1 and O3 read this through ioreg.
+      UInt32 b = XHW_OBS_BLOCK, vo = __builtin_offsetof(struct xhw_obs, v);
+      char seen[200];
+      UInt32 m = snprintf(seen, sizeof(seen), "passes %u phase %c L 0x%08x h %c%c",
+                          ml_phys_read(b + __builtin_offsetof(struct xhw_obs, passes)),
+                          (char) ml_phys_read(b + __builtin_offsetof(struct xhw_obs, phase)),
+                          ml_phys_read(b + vo + 4 * (XHW_OBS_V_VAL + 0)),
+                          (char) ml_phys_read(b + vo + 4 * XHW_OBS_V_HOLD),
+                          (char) ml_phys_read(b + vo + 4 * XHW_OBS_V_HOLDK));
+      for (UInt32 i = 0; i < XHW_OBS_CPUS && m < sizeof(seen); i++) {
+        UInt32 f = XHW_OBS_WORDS + XHW_OBS_CPU_FIELDS * i;
+        m += snprintf(seen + m, sizeof(seen) - m, " | %u: pir %c d %u s 0x%08x k %u", (unsigned) i,
+                      (char) ml_phys_read(b + vo + 4 * (XHW_OBS_V_PIRC + i)),
+                      ml_phys_read(b + vo + 4 * (XHW_OBS_V_VAL + f)),
+                      ml_phys_read(b + vo + 4 * (XHW_OBS_V_VAL + f + 2)),
+                      ml_phys_read(b + vo + 4 * (XHW_OBS_V_VAL + f + 3)));
+      }
+      setProperty("XenonHangWatchObserverSeen", seen);
     }
   }
 }
@@ -448,7 +591,7 @@ const char *XenonPE::hangWatchObserverArm(void) {
     ((UInt32 *) &sObs)[w] = 0;
   }
   sObs.magic        = XHW_OBS_MAGIC;
-  sObs.version      = 19;
+  sObs.version      = 20;
   sObs.pir          = sObsPIR;
   sObs.fb           = (unsigned long) _gpuPhysAddr;
   sObs.width        = width;
@@ -456,9 +599,7 @@ const char *XenonPE::hangWatchObserverArm(void) {
   if (sObs.columns > XHW_OBS_COLS) {
     sObs.columns = XHW_OBS_COLS;
   }
-  for (UInt32 r = 0; r < XHW_OBS_ROWS; r++) {
-    sObs.y[r] = y0 - 16 * (1 + XHW_OBS_ROWS - r);   // the rows above the live row (y0 - 16)
-  }
+  xhw_obs_rows(y0, 16, sObs.y);   // d20: the rows above the live row (xhw_live_top, as XenonPE_Panic.cpp)
   // Every pixel the observer may write lies inside the scanout.
   for (UInt32 r = 0; r < XHW_OBS_ROWS; r++) {
     for (UInt32 y = sObs.y[r]; y < sObs.y[r] + 16; y++) {
@@ -480,6 +621,7 @@ const char *XenonPE::hangWatchObserverArm(void) {
   sObs.font         = XHW_OBS_BLOCK + __builtin_offsetof(struct xhw_obs, fontcopy);
   sObs.mailbox      = kXenonObsMailbox + sObsPIR * 4;
   sObs.loop         = kXenonObsLoop;
+  sObs.phys_limit   = kXenonObsPhysLimit;
   for (UInt32 i = 0; i < sizeof(sObs.fontcopy); i++) {   // the first 128 glyphs
     sObs.fontcopy[i] = _isoFont[i];
   }
@@ -489,38 +631,32 @@ const char *XenonPE::hangWatchObserverArm(void) {
     }
   }
 
-  // The words: the lock word at 0x5180 (physical), then the named kernel words (kXenonObsWordNames).
+  // The words: the lock word at 0x5180 (physical), then the named kernel words, resolved at boot (d20:
+  // no symbol walk here).
   sObs.word[0] = XHW_TLBIE_LOCK;
-  sObsWordVA[0] = XHW_TLBIE_LOCK;
-  sObs.nwords = 1;
-  for (UInt32 k = 0; k < sizeof(kXenonObsWordNames) / sizeof(kXenonObsWordNames[0]) && sObs.nwords < XHW_OBS_WORDS; k++) {
-    UInt32 va = resolveKernelSymbolExact(kXenonObsWordNames[k]);
-    UInt32 pa = obsPhys(va);
-    sObsWordVA[sObs.nwords] = va;
-    sObs.word[sObs.nwords] = pa;   // 0: shown as 0, never read
-    sObs.nwords++;
+  sObs.nwords = XHW_OBS_WORDS;
+  for (UInt32 k = 1; k < XHW_OBS_WORDS; k++) {
+    sObs.word[k] = obsPhys(sObsWordVA[k]);   // 0: shown as 0, never read
   }
 
-  // The processors that have ticked, by logical number, up to three.
-  for (UInt32 i = 0; i < XHW_MAX_CPUS && sObs.ncpu < XHW_OBS_CPUS; i++) {
-    UInt32 pir = xhw.pir_of[i];
-    if (pir >= XHW_MAX_CPUS || xhw_cpus[i].ticks == 0) {
-      continue;
-    }
-    UInt32 n = sObs.ncpu;
-    sObs.cpu_pir[n] = pir;
-    sObs.dec[n]  = obsPhys((UInt32) &xhw_cpus[i].ticks);
-    sObs.idle[n] = obsPhys((UInt32) &xhw_marks[pir].idle_count);
-    UInt32 pp = (xhw.perproc_table != 0) ? *(volatile UInt32 *) (xhw.perproc_table + i * 16 + 0xC) : 0;
-    sObs.sigp[n] = (pp != 0) ? obsPhys(pp + XHW_PP_SIGP_WORD) : 0;
-    for (UInt32 j = 0; j < XHW_SAMPLES; j++) {
-      sObs.samp[n][j] = obsPhys((UInt32) &xhw_cpus[i].s[j].srr0);
-    }
-    if (sObs.dec[n] == 0) {
-      continue;   // without its decrementer count the row means nothing
-    }
-    sObs.ncpu++;
+  // d20: logical processors 0 to 2, whether they run yet or not: the observer reads each one's PIR
+  // (xhw.pir_of, set at its first decrementer) and its per_proc (PerProcTable, set when Tiger registers
+  // it) at every pass, so processors started after the arm are shown too. Every address here is fixed.
+  for (UInt32 p = 0; p < XHW_MAX_CPUS; p++) {
+    sObs.idlep[p] = obsPhys((UInt32) &xhw_marks[p].idle_count);
   }
+  for (UInt32 i = 0; i < XHW_OBS_CPUS; i++) {
+    sObs.pirw[i] = obsPhys((UInt32) &xhw.pir_of[i]);
+    sObs.dec[i]  = obsPhys((UInt32) &xhw_cpus[i].ticks);
+    sObs.ppe[i]  = (xhw.perproc_table != 0) ? obsPhys(xhw.perproc_table + i * 16) : 0;
+    for (UInt32 j = 0; j < XHW_SAMPLES; j++) {
+      sObs.samp[i][j] = obsPhys((UInt32) &xhw_cpus[i].s[j].srr0);
+    }
+    if (sObs.pirw[i] == 0 || sObs.dec[i] == 0) {
+      return "a processor's words have no physical address";
+    }
+  }
+  sObs.ncpu = XHW_OBS_CPUS;
 
   xhw_obs_layout(&sObs);
 

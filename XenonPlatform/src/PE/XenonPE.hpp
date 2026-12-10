@@ -145,6 +145,7 @@ private:
                            unsigned int *count);                 // d17: the screen copy without the row
   void hangWatchCopyMark(bool inBand);                            // d18: the live row's copy cell
   void setupHangWatch(void);
+  void setupLockOwner(void);         // d20: XenonHangWatchLockOwner
   void publishHangWatch(void);
   const char *hangWatchObserverArm(void);                         // d19: the observer (xenon_hw.h)
 

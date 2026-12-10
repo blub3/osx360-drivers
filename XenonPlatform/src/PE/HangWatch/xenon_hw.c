@@ -586,7 +586,7 @@ static void xhw_lay_field(struct xhw_obs *o, unsigned int row, unsigned int col,
 
 void xhw_obs_layout(struct xhw_obs *o)
 {
-    unsigned int r, c, k, i, base, e;
+    unsigned int r, c, k, i, row, e;
     char p[3];
 
     for (r = 0; r < XHW_OBS_ROWS; r++) {
@@ -611,19 +611,24 @@ void xhw_obs_layout(struct xhw_obs *o)
     for (k = 0; k < o->nwords && k < XHW_OBS_WORDS; k++) {
         xhw_lay_field(o, 0, 50 + 16 * k, (k == 0) ? 'L' : (char) ('0' + k), k);
     }
-    for (i = 0; i < o->ncpu && i < XHW_OBS_CPUS; i++) {
-        base = 50 * i;
-        p[0] = (char) ('0' + (o->cpu_pir[i] & 7));
-        p[1] = 0;
-        xhw_lay_text(o, 1, base, p);
-        xhw_lay_field(o, 1, base + 2, 'd', XHW_OBS_WORDS + 3 * i);
-        xhw_lay_field(o, 1, base + 18, 'i', XHW_OBS_WORDS + 3 * i + 1);
-        xhw_lay_field(o, 1, base + 34, (o->sigp[i] != 0) ? 's' : 'x', XHW_OBS_WORDS + 3 * i + 2);
-        xhw_lay_text(o, 2, base, p);
+    /* d20: the lock word's holder (a PIR and how it matched), then the phase cell's label; the cell
+     * itself (XHW_OBS_PHASE_COL) is drawn by the observer before each step. */
+    xhw_lay_text(o, 0, 115, "h");
+    xhw_lay_slot(o, 0, 117, 1, XHW_OBS_HOW_CHAR, XHW_OBS_V_HOLD, 0);
+    xhw_lay_slot(o, 0, 118, 1, XHW_OBS_HOW_CHAR, XHW_OBS_V_HOLDK, 0);
+    xhw_lay_text(o, 0, XHW_OBS_PHASE_COL - 2, "p");
+    /* d20: one row per logical processor: its PIR (once known), d, i, s, k, the five latest samples. */
+    for (i = 0; i < o->ncpu && i < XHW_OBS_CPUS && 1 + i < XHW_OBS_ROWS; i++) {
+        row = 1 + i;
+        xhw_lay_slot(o, row, 0, 1, XHW_OBS_HOW_CHAR, XHW_OBS_V_PIRC + i, 0);
+        xhw_lay_field(o, row, 2, 'd', XHW_OBS_WORDS + XHW_OBS_CPU_FIELDS * i);
+        xhw_lay_field(o, row, 18, 'i', XHW_OBS_WORDS + XHW_OBS_CPU_FIELDS * i + 1);
+        xhw_lay_field(o, row, 34, 's', XHW_OBS_WORDS + XHW_OBS_CPU_FIELDS * i + 2);
+        xhw_lay_field(o, row, 50, 'k', XHW_OBS_WORDS + XHW_OBS_CPU_FIELDS * i + 3);
         for (k = 0; k < XHW_OBS_RING; k++) {
             e = XHW_OBS_V_RING + 3 * (XHW_OBS_RING * i + k);
-            xhw_lay_slot(o, 2, base + 2 + 10 * k, 1, XHW_OBS_HOW_KU, e, 0);
-            xhw_lay_slot(o, 2, base + 3 + 10 * k, 8, XHW_OBS_HOW_TEXT, e, 0);
+            xhw_lay_slot(o, row, 66 + 10 * k, 1, XHW_OBS_HOW_KU, e, 0);
+            xhw_lay_slot(o, row, 67 + 10 * k, 8, XHW_OBS_HOW_TEXT, e, 0);
         }
     }
 }
@@ -723,6 +728,23 @@ void xhw_live_cell(unsigned int pir, unsigned int ch)
     m->live_cell = ch;
     xhw.live_glyph(pir * XHW_LIVE_COLS + XHW_LIVE_CELL_COL, ch, XHW_LIVE_FG, xhw_live_bg(ch));
     xhw_live_cost(m, t0);
+}
+
+/* d20: the live row's top pixel row: one font row above the status row. d19 drew it at the keep span's
+ * top, which its observer rows moved up, so observer row 0 covered it (T6b). */
+unsigned int xhw_live_top(unsigned int status_top, unsigned int font_h)
+{
+    return status_top - font_h;
+}
+
+/* d20: the observer's rows, XHW_OBS_ROWS of them above the live row, the last one directly above it. */
+void xhw_obs_rows(unsigned int status_top, unsigned int font_h, unsigned int *y)
+{
+    unsigned int r;
+
+    for (r = 0; r < XHW_OBS_ROWS; r++) {
+        y[r] = xhw_live_top(status_top, font_h) - font_h * (XHW_OBS_ROWS - r);
+    }
 }
 
 /* d18: the PC field, from the processor's own decrementer hook: every XHW_LIVE_PC_EVERY-th call draws

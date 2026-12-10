@@ -369,7 +369,7 @@ bool XenonPE::drawPanicLastRowCells(const char *text, UInt32 *drawn) {
     sLiveGpu = (volatile UInt32 *)_gpuMem;
     sLiveFont = _isoFont;
     sLiveWidth = width;
-    sLiveY = k0;
+    sLiveY = xhw_live_top(y0, kIsoFontHeight);   // d20: above the status row (d19: k0, under the observer)
     sLiveColumns = columns;
     for (UInt32 p = 0; p < XHW_MAX_CPUS; p++) {
       xenonLiveGlyph(p * XHW_LIVE_COLS, '0' + p, XHW_LIVE_TEXT, XHW_LIVE_BACK);
