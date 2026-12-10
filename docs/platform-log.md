@@ -4,7 +4,7 @@ Non-GPU platform work on Mac OS X 10.4.11 for the Xbox 360 Slim. GPU results sta
 
 ## Next step
 
-**15:33 (2026-12-10): R2 ran 480 min with PIR 0, 2, 4 without a hang; HEALTH PASS; P4 FAIL on 2 fires of the hang watch, not placed** (entry "R2 ran 480 min").
+**15:32 (2026-12-10): R2 ran 480 min with PIR 0, 2, 4 without a hang; HEALTH PASS; P4 FAIL on 2 fires of the hang watch, not placed** (entry "R2 ran 480 min").
 - The pointer is the sibling pair (cpu0 with PIR 1) plus a third processor.
 - **Next:**
   - the two fires: make `Fires` readable over time (a reading every minute, or a log line per fire) before the next long run;
@@ -364,7 +364,7 @@ make -C XenonPlatform OSX_VERSION=tiger DARLING_SHELL= AS=/usr/bin/as \
 
 - Firmware passes no boot-args and the console has no working NVRAM. Test builds enable a feature with a personality property in the test mkext, for example `XenonPmapStats`.
 
-## 2026-12-10: R2 ran 480 min with three processors on three cores (PIR 0, 2, 4) on `hw18`, no hang; P4 FAIL: the hang watch counted 2 fires, their time unknown (07:28:32 to 15:28:43; the end read 15:28 to 15:33)
+## 2026-12-10: R2 ran 480 min with three processors on three cores (PIR 0, 2, 4) on `hw18`, no hang; P4 FAIL: the hang watch counted 2 fires, their time unknown (07:28:32 to 15:28:43; the end read 15:28 to 15:32)
 
 **The run (PC clock):** three processors from 07:28:32 to the main watch's end. S1 15:28:30; PIR 4 stopped 15:28:35 (`avail=2`), PIR 2 15:28:38 (`avail=1`); S2 15:28:42; END 15:28:43.
 
@@ -402,7 +402,7 @@ make -C XenonPlatform OSX_VERSION=tiger DARLING_SHELL= AS=/usr/bin/as \
   - PIR 2's figure is 40.5 s in 28,800 s, **1.4 ms a second**; PIR 4's about the same.
   - PIR 0's figure is lower than at H6 (3.09 ms a second). If its 32-bit counter wrapped once, it was about 4.0 ms a second. Not settled.
 - **The records:** PC `session-baseline/2026-12-10-hw18-r2/` (`OUT_R2`, `health-end.txt`); G5 `records/2026-12-10/r2-hw18/`. `rec-live.txt` `48928760…` and `run.log` `6c5ca908…` are the same on both.
-- `g5copy.sh` ended at 15:33, after the final copy.
+- `g5copy.sh` ended at about 15:32, after the final copy.
 
 **What it says** [inferred, by the criteria written before]:
 - Three processors on three cores ran 8 h under the same load that hung PIR 0, 1, 2 after 52.6 and 65.0 min.
