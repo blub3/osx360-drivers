@@ -66,7 +66,7 @@ d=$(since "$(v D17)"); i=$(since "$(v INST)")
 [ "$d" -ge 0 ] && [ "$d" -le 600 ] && [ "$i" -ge 0 ] && [ "$i" -le 600 ] && v KEXTS | grep -q 'XenonPlatform (0.0.5)' \
   && res H1 PASS "watch line ${d} s and the install line ${i} s after the boot; XenonPlatform 0.0.5" \
   || res H1 FAIL "watch line ${d} s, install line ${i} s after the boot (0 to 600 wanted); kexts: $(v KEXTS)"
-awk '/^HW /{n++; for(k=3;k<=NF;k++){split($k,a,"="); if(a[1]=="Fires"&&a[2]!="0")bad=bad" fires="a[2];
+awk -v f0="${FIRES0:-0}" '/^HW /{n++; for(k=3;k<=NF;k++){split($k,a,"="); if(a[1]=="Fires"&&a[2]!=f0)bad=bad" fires="a[2];
   if(a[1]=="AliveTicks"){if(a[2]+0>500000)bad=bad" alive="a[2]; al=al" "a[2]}
   if(a[1]=="Checks"){if(c!=""&&a[2]+0<=c)bad=bad" checks-not-rising"; c=a[2]+0; cs=cs" "a[2]}}}
   END{if(n!=5)bad=bad" reads="n; print (bad==""?"PASS":"FAIL") "|5 reads: AliveTicks" al "; Checks" cs (bad==""?"":"; bad:" bad)}' "$C" > "$out/.h3"
