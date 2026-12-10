@@ -145,7 +145,7 @@ Newest first.
     3. Fully on the GPU at least 90 % over the scenes (expected about 93).
     4. No loss in window-bench (queue 42 in brackets): 400 x 300 at most 36 ms (32.78), 800 x 600 at most 33 ms (29.98), 1200 x 900 at most 68 ms (61.68).
     5. Staging over the run at most 45 s (queue 42: 31.95 s; larger regions stage more).
-    - Recorded: "late", drawn time against pixels for 300k to 1.5M (`tools/gpu/cap-split.py`), refusals by kind.
+    - Recorded: "late", drawn time against pixels for 300k to 1.5M (`tools/gpu/cap-split.py`), refusals by kind. **"Late" stated as numbers** (the lead, 05:3x, not judged in this run; a watched repeat decides whether it matters): the count, its share of the shown paced updates, and the largest late region (pixels, rows, drawn against budget). `cap-split.py` computes it as `pacedReport` does, and gives 0 of 3613 for queue 42, as that run's own summary says.
   - **The run:** `b22-run.sh run eject` (move `gpu-work/b22/eject` aside first), then `tools/host/scenes-cap.sh`. A fresh default start with the G5 up, inside the first 20 minutes; about 25 minutes, hands off, alone on the Xbox.
 
 - **2026-12-10 05:22, queue 42 (the owner's "gpu's run first", 05:00) on the `rfsen` start of 12-10 05:02:57 (eject, driver cache, one processor): the reuse run. Every criterion PASS. Staging 123.28 s to 31.95 s.**

@@ -35,3 +35,28 @@ big = [(p, d) for p, d, st in pairs if p >= 200000]
 if big:
     r = statistics.median(d / p for p, d in big)
     print('drawn us per pixel (>=200k): median %.4f -> 1.0M px %.0f us, 1.5M %.0f us, 2.07M %.0f us' % (r, r*1e6, r*1.5e6, r*2073600))
+# Part-drawn tall regions ("late", the lead 2026-12-10 05:3x): as xenos_gld_display.c's pacedReport, per shown paced update:
+# rows = bottom - top, window = XENOS_GPU_WAIT_WINDOW(1080, top, bottom), budget = (1125 - rows - window) * 148 / 10 us;
+# late if drawn > budget. Counted, not judged.
+late = []; shown = 0; over = 0; last = None
+for l in log:
+    m = re.search(r'paced update: rows (\d+) to (\d+), drawn (\d+) us after the wait', l)
+    if m:
+        last = None
+        if 'surface not shown yet' in l: continue
+        top, bottom, d = int(m.group(1)), int(m.group(2)), int(m.group(3))
+        rows = bottom - top if bottom > top else 0
+        w = (1080 + 45 - rows) >> 3
+        w = 16 if w < 16 else 64 if w > 64 else w
+        budget = (1125 - rows - w) * 148 // 10 if rows + w < 1125 else 0
+        shown += 1
+        if d > 16700: over += 1
+        last = (rows, d, budget) if d > budget else None
+        continue
+    m = re.search(r'update \d+: GPU path [\d.]+ ms for (\d+) pixels', l)
+    if m and last:
+        late.append((int(m.group(1)),) + last); last = None
+print('late (part-drawn): %d of %d shown paced updates (%.1f %%); over one refresh %d' % (len(late), shown, 100.0 * len(late) / shown if shown else 0, over))
+if late:
+    p, rows, d, b = max(late)
+    print('  largest late region: %d pixels, %d rows, drawn %d us against a budget of %d us' % (p, rows, d, b))
