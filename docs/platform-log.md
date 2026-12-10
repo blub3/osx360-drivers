@@ -4,6 +4,14 @@ Non-GPU platform work on Mac OS X 10.4.11 for the Xbox 360 Slim. GPU results sta
 
 ## Next step
 
+**20:36 (2026-12-10): d19, the observer, is built: `XH20.MKE` `6508c40b…` for `hw20` (PIR 4), `XH20S.MKE` `1f438c7f…` (PIR 3); the criteria and the run sheet are written** (entry "d19, the observer").
+- `c0f6b84` on `platform/hw1-hangwatch`: two clean G5 builds `424e0d82…`, 502 imports as d18, host test PASS.
+- T5c's addresses are named: PIR 0 `_enable_preemption` from `ipc_kmsg_free`; PIR 2 `lck_mtx_unlock` from `mach_msg_overwrite_trap`. `mulckPatch_eieio` (T1b's PIR 1) is in `lck_mtx_unlock`, not in `mutex_lock`.
+- **Next:**
+  - the lead stages `hw20` and copies `xhwbeat` d19 to the Xbox; C1 (Tiger's checks) on the Xbox;
+  - the runner, a copy of `next2.sh` for `hw20`, dry-run stubbed;
+  - then the sitting by the run sheet, on the owner's own words for the staging, the start and three processors.
+
 **16:06 (2026-12-10): T0: no STOP, `Fires` stayed 2 (no new fire), HEALTH PASS; the bursts took about 5 s on one processor** (entry "T0, the storm on PIR 0 alone: no STOP").
 - **Next:**
   - d19 could publish the RAM record's text as a property, and claim a period only forward (`now > seen`). That is the lead's call.
@@ -369,6 +377,159 @@ make -C XenonPlatform OSX_VERSION=tiger DARLING_SHELL= AS=/usr/bin/as \
 ```
 
 - Firmware passes no boot-args and the console has no working NVRAM. Test builds enable a feature with a personality property in the test mkext, for example `XenonPmapStats`.
+
+## 2026-12-10: d19, the observer: a thread outside Tiger that keeps drawing after a hang; `XH20.MKE` for `hw20`; the sitting's criteria and run sheet (host lane, 19:58 to 20:36 by `date`; written before any run; the owner's 19:58 words through the lead: "build the proposed observer"; nothing done to the Xbox)
+
+Marks: [read] = in our source, the project's notes, or Tiger's symbol table or code; [measured] = on the G5 or the PC; [inferred] = follows from what is read or measured, not seen; [unknown] = nobody knows yet.
+
+**What exists:**
+- **Commits** on `platform/hw1-hangwatch` (pushed): `99ecc68` (d19) and `c0f6b84` (it can be armed again; the named words fixed in the code). No `shared:` commit: the band copy already asks `xhw_keep_span`, and `XenonPE_GPU.cpp` is unchanged.
+- **The build:** two clean G5 builds are identical: `424e0d822bc1b9d7c7e4c0c9ffa4fefe`, 224,952 bytes, 0 warnings. `xenon_hw_obs.o` has no relocations. `xhw_obs_main` is 4,296 bytes. The undefined symbols are the same 502 as d18's [measured]. Host test `xhw_test.c`: PASS, 0 failures [measured].
+- **The archives** (G5 `~/osx360-build/platform/hw20-mkext/`, `MD5SUMS`):
+  - `XH20.MKE` (observer PIR 4): `6508c40bd8a8b55d9a77bdee4709ee8e`, 492,960 bytes.
+  - `XH20S.MKE` (observer PIR 3): `1f438c7f38a466f325f5f7f4e962d5bd`, 492,960 bytes.
+  - Both are composed from `XRSN.MKE` (`92025222…`) with `repack_kext.py`, only XenonPlatform replaced. Against both `XRSN.MKE` and `XH18.MKE`, the other 7 kexts' plists and binaries are byte-identical [measured]. The size is inside 479,840 to 556,288.
+  - The XenonPlatform plist is `XH18.MKE`'s plus `XenonHangWatchObserver` (4 or 3): `Info.plist.hw20` `c9580295…`, `Info.plist.hw20s` `7ac25661…`.
+- **`xhwbeat`** d19 (`observe`, `show`): G5 `~/osx360-build/platform/xhwbeat-d19/xhwbeat`, `4c4103f6…`.
+- **Not done:** Tiger's checks (`mkextunpack`, `kextload -n -t -z`, the no-load link check). They need the Xbox, so they are left for the sitting.
+
+### The design
+
+- **Which thread** [read + inferred]:
+  - `hw20`: PIR 4, the third core's first thread. T1's three (PIR 0, 1, 2) share no core with it. If it still counts after a hang, the chip and memory still work.
+  - `hw20s`: PIR 3, PIR 2's sibling on core 1. Its spin rate `r`, against its first pass `r0` and against the rate before the hang, would show whether core 1 still issues instructions [inferred; not measured that a stalled sibling slows the rate].
+  - The key `XenonHangWatchObserver` (3 to 5) chooses the thread. It is read only with `XenonHangWatch` true. `XenonSMPReleaseThread` refuses to give that PIR to Tiger [read].
+- **How it starts** [read]:
+  - The release loop (physical 0x07E00060) gets a check of the mailbox for 2 in its release path (`cmpwi r5,2; beq`). It is built from the 25 known words and refuses any other loop. The waiting loop's own words are unchanged.
+  - The arm (`xhwbeat observe` sets `XenonHangWatchObserve`) runs in a thread. It does these steps in order:
+    1. builds the block (`struct xhw_obs`, 6,096 bytes [measured on the G5]) at 0x08108000;
+    2. copies `xhw_obs_main`'s code behind a 4-word stub (r1 = 0x0810DFC0, r3 = the block) to 0x0810A000;
+    3. calls `invalidate_icache`, reads both back, then writes 2 to the mailbox 0x07E00F80 + PIR × 4.
+  - The writes use `ml_phys_write`, the observer's own kind of access. The waiting thread branches to 0x0810A000 in the state it waits in: real mode, MSR 0x9000000002003000, EE off.
+  - The RAM 0x08108000 to 0x0810E000 lies between the hang record (0x08104000, 8 KiB) and the GPU heap (0x08200000) [read].
+- **What it may do** [read; measured where said]:
+  - It only reads words and writes pixels in its own three rows. It takes no lock, sends no interrupt, touches no other thread's register and calls nothing.
+  - The code has no calls (always inline), no data and no literals: `otool -r` shows no relocations [measured].
+  - Between passes it spins on `mftb` only, in registers. It sets no priority of its own, so it keeps the priority it had in the release loop (`or 1,1,1` on `hw18`'s plist, which `hw20` keeps) [read].
+- **Its pace and the frozen check** [read; the rate measured on the host only]:
+  - One pass every 2^23 time-base ticks, 0.168 s (5.95 a second at 49.875 MHz).
+  - If the time base reads the same 1,000,000 times in a row, the pass ends early as "frozen" and `f` counts it in red.
+  - A full redraw every 64th pass (10.8 s). Otherwise only the cells that changed are redrawn, each with one `dcbf` per 16 × 2 pixel line.
+- **The frame buffer** [read]:
+  - `_gpuPhysAddr`, the scanout's physical address that XenonPE already keeps. The geometry comes from `getConsoleInfo` at the arm.
+  - The arm checks that every pixel the observer can write lies inside `kXenosFramebufferLength`, and that every address is below 512 MiB.
+  - **If the mode changes:** the observer keeps the arm's address and width. It writes only inside the old scanout region, so a new mode would show its rows in the wrong place, but never outside that region [inferred]. A new arm takes the new geometry.
+  - Whether Tiger can change the mode on this machine is [unknown]. Only 1280×720 has been seen [measured in every run so far].
+- **What the screen copy leaves alone** [read, host test]: with the key, the keep span grows by three rows: 624 to 704 at 720 lines (976 to 1056 at 1080). Without it, it stays 672 to 704, as d18.
+- **The rows** (above the live row; 720p: y 624, 640, 656) [read, host test]:
+  - Row 0:
+    - `o4` (the PIR);
+    - `n` (passes since the arm, green);
+    - `t` (the time base's low word, which wraps every 86.1 s);
+    - `r` (spins in this pass) and `r0` (in the first pass);
+    - `f` (frozen passes, red if not 0);
+    - then the words: `L` = the lock word at physical 0x5180, `1` to `3` = the named words. Each is shown as value/pass of its last change.
+  - Rows 1 and 2, per Tiger processor that had ticked at the arm (up to three):
+    - `d` = its decrementer count (`xhw_cpus[i].ticks`, which rises only with EE on);
+    - `i` = its `XenonSMPIdle` spins;
+    - `s` = its SIGP message word (per_proc +0x80 [read: `cpu_signal_handler`, xenon_hw.h's notes]);
+    - and its four decrementer samples before the latest (u or k, SRR0).
+  - A value that changed in the latest pass is green. The pass number of its last change is 16 bits, so it wraps after 3.06 h.
+- **The three named words** [read: `nm -n` of `mach_kernel.tiger` `def99c6e…`]:
+  - `_vm_page_queue_lock` 0x003e1200, `_vm_page_queue_free_lock` 0x003e11e0, `_processor_list_lock` 0x003e0830. Each is translated once at the arm with `pmap_extract` (already imported).
+  - They are fixed in the code. A list in the plist would have needed `OSString`'s metaclass, which no kext of the booting mkext imports.
+  - Whether these locks matter for the hang is [unknown]. They were chosen by name, after T1's page-in path and T1b's and T5c's mutex code.
+  - Their first word is shown. That a nonzero first word means "held" is [read] for `hw_lock_to`'s lock word; for these three symbols' layout it is [inferred] from their names.
+- **Question 2, a word per processor that changes while it spins:** none exists in Tiger's spin. `hw_lock_to`'s spin loop stores nothing [read: its code]. What is shown instead:
+  - `d`, which stops while that processor has EE off or is stopped;
+  - `i`, which moves only in our idle;
+  - `s`;
+  - the lock words changing hands.
+  - A processor whose `d` stands while the observer counts is in EE-off code or stopped. Which of the two cannot be told from `d` [inferred].
+- **What changes for Tiger's processors against d18:**
+  - **Without `XenonHangWatchObserver`** [read]: the release loop, the keep span and the processor set are d18's. Two d19 changes run with `XenonHangWatch` alone, because the brief asked for them:
+    - the check claims a period only forward (`xhw_period_ahead`): a lagging time base no longer claims an old period back;
+    - `XenonHangWatchRecord` and `XenonHangWatchRecordSeq` publish the RAM record's text. This runs only when the registry is read.
+  - **With the key:**
+    - one more compare and branch in the release path, run only at a release [read];
+    - the copy skips 48 more rows, so a little less copy work [read];
+    - the arm's few milliseconds in a thread [inferred];
+    - after the arm, the observer's reads and writes on the bus. Per pass that is about 40 word reads, plus its changed cells (512 bytes each); a full redraw writes about 240 KB every 10.8 s [read: sizes].
+    - A read by another core does not clear a reservation (only a store does) [inferred from the PowerPC architecture; not measured on the Xenon].
+    - O2 measures the cost.
+- **The cheap extras the brief named:** a forward-only claim: done. A ring of the last samples: four per processor, shown. The fire record's text: published.
+
+### T5c's addresses, named [read: `nm -n` of `mach_kernel.tiger` `def99c6e…` on the G5]
+
+| PIR | Photo | SRR0 | LR |
+| --- | --- | --- | --- |
+| 0 | `k 000a4d44 0001a434` | `_enable_preemption` +0xa4 (symbol `__enable_preemption` 0xa4ca0; the next is `__disable_preemption` 0xa4d60) | `ipc_kmsg_free` +0xdc |
+| 1 | `u 8ef4c388 8ef4c384` | user code | user code |
+| 2 | `k 000a4b48 00023194` | `lck_mtx_unlock` +0x28 (0xa4b20, also named `mutex_unlock_rwcmb` and `mulckPatch_isync`; the label `mulckPatch_eieio` is at 0xa4b24) | `mach_msg_overwrite_trap` +0x974 |
+
+- **A correction to T1b's reading:** `mulckPatch_eieio` lies 4 bytes into `lck_mtx_unlock` (0xa4b20), not in `mutex_lock` (0xa43a0 to 0xa46c0). So T1b's PIR 1 was in the mutex **unlock** path, from `vnode_put` +0x2c [read: the symbol order].
+- **What it says** [inferred, one sample each, up to about 75 ms before the stop]:
+  - PIR 0 and PIR 2 were both in the Mach IPC path (`ipc_kmsg_free`, `mach_msg_overwrite_trap`). PIR 2 was releasing a mutex, PIR 0 turning preemption back on.
+  - Together with T1b, a mutex unlock appears in two of three photos.
+
+### Pass criteria for the sitting (written by 20:36, before any run)
+
+- **C1, Tiger's checks** (before staging, by the holder):
+  - `mkextunpack` of `XH20.MKE` lists 8 kexts, and XenonPlatform's binary is `424e0d82…`;
+  - `kextload -n -t -z` of the unpacked XenonPlatform links without an unresolved symbol.
+- **S0:** `hw20` starts:
+  - `system.log` has `Hang watch d19 (` with `observer PIR 4`, and the install line;
+  - `desk.sh state` names the boot kind.
+- **H1, H3, H4, H5, H6:** as in T1 (`r3-start.sh`, `DLINE='Hang watch d19 ('`, `LIVE=1`; H6 at most 10 ms a second).
+- **O1, the arm on one processor:** `sudo ./xhwbeat observe` prints:
+  - `pir 4 armed (0 again)` twice, 2 s apart;
+  - `passes` rising by 10 to 14 between the two prints;
+  - `rate` > 0, `frozen` 0, `full` ≥ 1;
+  - `XenonHangWatchObserverWords` with 4 words, each with a nonzero physical address.
+  - On the screen: three rows above the live row, starting `o4`, with `n` green and changing.
+- **O2, the cost** (on one processor; perl on the Xbox, 5 runs before the arm and 5 after):
+  ```sh
+  ssh xbox 'for k in 1 2 3 4 5; do /usr/bin/time -p perl -e "for(1..3000000){}" 2>&1 | awk "/^real/{print \$2}"; done'
+  ```
+  The median after is at most 1.05 × the median before.
+- **O3, the arm again after "3 RUNNING":** `xhwbeat observe` prints `pir 4 armed (1 again)`. The screen shows three processor blocks (PIR 0, 2, 1 by logical number), each `d` green in turn.
+- **The run:** T1's PIR 0, 2, 1 under `fork-storm.sh`, 20 min or a STOP. The hangs so far came after 5.5 and 7.1 min (T1, T1b) and 2.0 min (T5).
+- **The photos at a STOP:** nothing is done to the Xbox.
+  - P1 within 1 min; P2 at least 30 s after P1, same framing. Both must make the five bottom rows' hex readable. The photos' own times give Δt.
+  - P3 only if P1 or P2 is not readable.
+- **The instrument passes** if O1 to O3 pass and P1 and P2 can be read as (a), (b) or (c) below.
+  - (d) is a FAIL of the instrument.
+  - No STOP in 20 min is no result on the hang. That the observer changed the timing would then be one possible cause [inferred].
+
+### Run sheet (one sitting; each item that needs the owner's words says so)
+
+1. **The lead, before the sitting:**
+   - stages `hw20` by the boot safety protocol: `XH20.MKE` plus `HW20.ELF` (by a `stick-hw20.sh` modelled on `stick-hw19.sh`) and a new XeLL entry;
+   - copies `xhwbeat` d19 to the Xbox beside d18's;
+   - C1 on the Xbox.
+   - The staging and the start need the owner's words.
+2. Start `hw20` (the owner at the console). Then claim the desk with `quiet=yes`, and check S0.
+3. O2's 5 runs before, then O1 (`sudo ./xhwbeat observe`), then O2's 5 runs after.
+4. **The runner:** a copy of `next2.sh` (T1's: `LOAD=fork-storm.sh`, `LIVE=1`) with `hw20` in its announcement, `DLINE='Hang watch d19 ('` and the owner's words. It must be dry-run, stubbed, before the sitting.
+   - The runner first runs the checks H1 to H6 and 120 s on one processor with the storm.
+   - Then three processors, **on the owner's own words for three processors**.
+5. At "3 RUNNING" in `run.log`: `ssh xbox 'sudo ./xhwbeat observe'` for O3. Then wait.
+6. At a STOP: the desk note, the lead at once, P1 and P2 by the owner. Nothing else.
+7. After the photos: the owner's power cycle at the lead's word. The stick's default stays `rfsen`, and the lead releases.
+8. **`hw20s`** only after a reading (a), and only on the owner's words, to ask whether core 1 still issues.
+
+### How the photos are read
+
+For each photo: `n` and `t` of row 0, the four words with their pass numbers, and each processor's `d`, `i` and `s` with their pass numbers and its four samples.
+
+**Expected from P1 to P2:** `n` rises by 5.95 × Δt, ±10 % [read: the pace].
+
+| | What P1 and P2 show | Reading |
+| --- | --- | --- |
+| (a) | `n` rises; all three processors' `d`, `i`, `s` stand, with their last-change passes before the stop's pass; the words stand | The chip and memory work. Tiger's three take no decrementer: each is in EE-off code or stopped. A nonzero, standing word names the held lock, and the samples give the last places. Next: `hw20s` |
+| (b) | `n` rises; some processor's `d` or a word still changes (green, or its pass rises) | That processor still runs with interrupts. The stop is not all three stuck with EE off: look at what the moving word belongs to |
+| (c) | `n` and `t` stand (the same in P1 and P2), or `f` is not 0 | The observer stopped too, on its own core: the chip, the time base or the memory path stopped as a whole [inferred, given O1 passed] |
+| (d) | The rows are missing, garbled, or not `o4` | The observer did not run, or was drawn over. The run says nothing about the hang; find why before another |
 
 ## 2026-12-10: T5, PIR 0, 2, 1 on `hw19` (`XenonSMPIdleLow` off) under the storm: HANG after about 2 min (the owner's 19:27 words through the lead; my claim)
 
