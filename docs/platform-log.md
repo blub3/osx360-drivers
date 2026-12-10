@@ -370,6 +370,24 @@ make -C XenonPlatform OSX_VERSION=tiger DARLING_SHELL= AS=/usr/bin/as \
 
 - Firmware passes no boot-args and the console has no working NVRAM. Test builds enable a feature with a personality property in the test mkext, for example `XenonPmapStats`.
 
+## 2026-12-10: the evening's storm trials on `hw18` (the owner's 18:01 words through the lead; my claim 18:23 to 19:28)
+
+| Trial | Processors | Boot (hw18) | Three/two since | Bursts done | Result |
+| --- | --- | --- | --- | --- | --- |
+| T1 | PIR 0, 2, 1 | 07:23:46 (warm, 10 h) | 17:43:45 | 191 (163 with three) | HANG after about 5.5 min (last ping 17:49:15) |
+| T1b | PIR 0, 2, 1 | 18:20:51 (fresh) | 18:26:05 | 252 (about 228 with three) | HANG after about 7.1 min (last ping 18:33:13) |
+| T4 | PIR 0, 2, 4 | 18:37:54 (fresh) | 18:43:37 | 628 | PASS 20 min, `Fires` 0 |
+| T3 | PIR 0 + 1 | 18:37:54 (not fresh: after T4) | 19:07:10 | 524 | PASS 20 min; **1 fire** at about 19:22:08 (`Fires` 0 to 1), no STOP |
+
+- **The runner:** `session-baseline/2026-12-10-evening/next2.sh` (`next.sh` had an empty boot-time read; fixed in the copy).
+- **What the pattern says** [inferred]: cpu0, its sibling and a third processor hung twice. Three cores without the pair, and the pair alone, each held 20 min.
+- **T1b's photo** (read by the lead):
+  - PIR 0 and PIR 2 were in `XenonSMPIdle` +0x19c, from `idle_thread` +0x88;
+  - PIR 1 was in `mutex_lock` (`mulckPatch_eieio`) from `vnode_put` +0x2c;
+  - the copy cell was `c0`, inside a band.
+- **T3's fire, about 19:22:08:** the owner saw the error screen for a moment. Afterwards PIR 1's `t` column reportedly stood while the recorder's c1 still rose about 289 a second; not settled.
+- **Next:** `hw19` (`XenonSMPIdleLow` off) and T5 (PIR 0, 1, 2 on it), staged by the lead. Released to the lead.
+
 ## 2026-12-10: T1 (queue 45), PIR 0, 2, 1 under the storm on `hw18`: HANG after about 5.5 min with three (the owner's 17:39 words through the lead; my claim; nothing done to the Xbox after it)
 
 - **The checks** (17:40 to 17:41): all PASS on the second start.
