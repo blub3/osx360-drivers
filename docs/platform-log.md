@@ -4,6 +4,12 @@ Non-GPU platform work on Mac OS X 10.4.11 for the Xbox 360 Slim. GPU results sta
 
 ## Next step
 
+**05:15 (2026-12-10): R3's criteria are written; `r3-start.sh` is ready** (entry "R3"; the lead's message after 05:00).
+- R3: PIR 0, then PIR 2, then PIR 1 on `hw16` with d17, XenosGPU not loaded, until 16:00 or a STOP.
+- One command after the `hw16` start: the checks (H1, H3, H4, H5, about 30 s), then the run, detached. About 3 min from the command to three processors.
+- `smp6r-run.sh`: `OUTDIR/.endnow` ends the main watch early.
+- **Next:** on the owner's own words for R3, quoted with their time: claim the desk, quiet, the command. At a STOP nothing is done; the owner's two photos.
+
 **23:12 (2026-12-09): R1 PASS: PIR 0 + PIR 1 ran 120 min on `hw16` without a hang** (entry "R1 PASS").
 - P1 to P5 pass: `rec.txt` complete, 100 % line rate, 0 fires, the checks +5,351, PIR 1 stopped, HEALTH PASS.
 - The Xbox is left on `hw16` with one processor; the desk released.
@@ -319,6 +325,61 @@ make -C XenonPlatform OSX_VERSION=tiger DARLING_SHELL= AS=/usr/bin/as \
 ```
 
 - Firmware passes no boot-args and the console has no working NVRAM. Test builds enable a feature with a personality property in the test mkext, for example `XenonPmapStats`.
+
+## 2026-12-10: R3: part B's three processors (PIR 0, 1, 2) on `hw16` with the hang watch d17, XenosGPU not loaded: criteria (host lane, 05:05 to 05:15, written before any run; the lead's message after 05:00)
+
+**Not without the owner's own words** for this run (three processors), quoted with their time. R1's words (21:05 on 12-09) are used up. The start into `hw16` is the lead's and the owner's.
+
+**What it asks:** part B (PIR 0 + 2 + 1, XenosGPU b22 loaded, no watch) hung after 52.6 min. R1 (PIR 0 + 1, no b22, the watch) passed 120 min. R3 is B's three processors with the watch and without b22.
+- XenosGPU not loaded: the lead's choice, and mine too. A hang then names its kind on a row the owner has seen standing (H2 of 12-09) only without XenosGPU. A pass makes b22 the next run's one change.
+- [fitted on 12-09, my estimate] The chance of a hang by 16:00 (about 9.5 h with three) is 98 % or more under each rate I fitted: a core with both threads (mean 90 min), each added processor (150 min, so 75 min for two), each pair (450 min, so 150 min for three pairs). By 2 h: 74 %, 80 % and 55 %.
+- So a pass to 16:00 says the rate here is far lower than in B. That points at b22, at the watch itself (it runs every 1.35 s on every started processor and draws the row), or at chance (B is one hang). It cannot tell those apart.
+
+**The checks on one processor, after the `hw16` start** (`r3-start.sh` does H1, H3, H4 and H5 in about 30 s; any FAIL starts nothing):
+- **H1:** `system.log` has the d17 line ("Hang watch d17 (status row at every check, kept from the screen copy)") and "Hang watch installed on perfIntHook", both 0 to 600 s after this boot's `kern.boottime`; `kextstat` shows XenonPlatform 0.0.5.
+- **H2, short, by the owner's eyes (not in the script):** the bottom row is there and its number counts up, about 3 in 4 s. Its shape on one processor:
+  `alive c<n> r0 | t <about 387> - - - - - | L0/0 | P0 D- | e <n>/<hex> - - - - - | i <o or I and 4 hex> - - - - -`
+  - The full H2 (60 s over Flurry) is not repeated: the same `HW16.ELF` and `XH16.MKE` passed it at 21:05 on 12-09, and H1 names the binary.
+- **H3:** 5 reads 3 s apart (`ioreg -c XenonPE -w0`): `Fires` 0, `AliveTicks` at most 500,000 (10 ms), `Checks` rising.
+- **H4:** WindowServer, loginwindow, Dock and Finder running; no `panic.log`.
+- **H5 (new):** `hw.availcpu` 1; no XenosGPU in `kextstat`.
+- The state goes into `checks.txt`: `desk.sh state` (the boot's kind, free pages), and the owner's words.
+
+**The run** (the desk held by platform, quiet):
+```
+OWNER_WORDS='<the owner's words, with their time>' tools/host/smp6r/r3-start.sh <durable folder>/OUT_R3 16:00
+```
+- `r3-start.sh` (`d1732e3e`) runs the checks, then `smp6r-run.sh` (`f1c024da`) detached from the shell (it outlives the app, not a PC restart), then waits for it and prints how it ended.
+- 120 s on one processor, then **PIR 2 first, then PIR 1**, 2 s apart: B's order (PIR 2 was up 2 h before PIR 1 joined).
+- The main watch ends at 16:00 or at a STOP. At 16:00: S1, the records, `smp6r-check.py OUT 3`, then PIR 1 and then PIR 2 stopped, S2.
+- The readers as in R1: the recorder with `kw=` (1 s, fsynced), `kwread.pl` every 0.5 s, the ping every 0.2 s, the heartbeat every 2 s, the load loops every 60 s; **the screen saver left alone** (it starts about 20 min in).
+- **An early end on the lead's word** (the console needed elsewhere): `touch OUT_R3/.endnow` ends the main watch as if 16:00 had come. The result is then "N h without a hang", not a pass to 16:00.
+- After a lost waiting shell: `r3-start.sh --wait OUT_R3`. After a PC restart: `RESUME=1 END_AT=…`, as for R1.
+- From the command to three processors: about 3 min (30 s of checks, 120 s of base, the two starts).
+
+**Pass:**
+- **P1:** no STOP to 16:00: the heartbeat never misses 30 s.
+- **P2:** every recorder line after the third start has `av=3`.
+- **P3:** each of the three processors' decrementer counts advances in every recorder line (`smp6r-check.py OUT 3`, T3: 0 lines without an advance); the line rate stays at 99 % or more (T2).
+- **P3b:** no `panic.log`; WindowServer, loginwindow, Finder and Dock keep their pids from S0 to S1.
+- **P4:** `Fires` still 0 at the end, and `Checks` up by at least 95 % of the main watch's seconds / 1.3455.
+- **P5:** PIR 1 and PIR 2 stopped, `av=1`, and `xbox-health.sh --no-gpu-suite` passes (SSH, WindowServer, Finder, Dock, an Ethernet transfer, audio). The Xbox is left on `hw16` with one processor.
+- Information, not criteria: the lock-word reads not 0, the temperatures, the screen saver.
+
+**At a STOP:**
+- Nothing is done to the Xbox. The lead is told at once; the records go to the G5.
+- The owner takes two photos: the whole screen, and the bottom row close up and readable. The owner says whether the pointer moves. The switch-off is the owner's.
+- **How the row was while the run was healthy** (three processors; slots are cpu0 to cpu5, and on `hw16` cpu n is PIR n):
+  `alive c<n> r0 | t <~387> <~350> <~350> - - - | L0/0 | P0 D- | e <n>/<v> <n>/<v> <n>/<v> - - - | i <m> <m> <m> - - -`
+- **Each field at the stop** (the values of the last check before it):
+  - `c<n>`: checks since the watch began; n × 1.3455 s after the install line is the last check's time, within 1.35 s of the stop. It is set against the recorder's last line.
+  - `r<n>`: records taken. `r0` means the watch never saw one processor stall while the others ran (an all-at-once stop, as in B). `r1` or more: a staggered stop, with a full record above the row (the `hw14` picture), read by the "Kind 1, 2, 3" lines of the entry "the hang watch d15".
+  - `t a b c`: decrementers per period for cpu0, cpu1, cpu2. All three at their usual size: all three ran until the last check, so the stop came within one period. **A 0 beside counts:** that processor was silent for the whole last period, so it stopped first. Far above 400: a decrementer storm.
+  - `L<hex>/<k>`: the TLB-invalidate lock word at 0x5180 and the checks in a row it was not 0. `L0/0` or `/1`: normal. **`/2` or more: the lock held over a whole period: kind 1** (a stuck TLB-invalidate lock).
+  - `P1`: a panic was under way; `D<n>` names the processor in the debugger (`D-`: none).
+  - `e <n>/<v>`: external interrupts in the last period, each processor, and the last vector (hex). Tens to a few hundred are normal. **Tens of thousands: kind 2** (a storm); the vector names its source.
+  - `i`: `o` = outside `XenonSMPIdle`'s spin; `I` + 4 hex = in the spin, with the low 16 bits of the last time base it read. It says which processors were idle and which were working at the last check; read with the other fields, not alone.
+  - **The row missing or partly Flurry:** not expected with d17. Write the possible causes down, without choosing: the stop came during a draw (a few ms of each 1.35 s; 2.6 ms with two processors on 12-09), the watch was off, or something else wrote there. Then smp6r's readers speak alone, as in B.
 
 ## 2026-12-09: R1 PASS: PIR 0 + PIR 1 (cpu0's sibling) for 120 min on `hw16` (21:09:38 to 23:09:40; my claim; the owner's 21:05 words)
 

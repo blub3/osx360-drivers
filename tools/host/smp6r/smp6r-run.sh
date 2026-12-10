@@ -20,6 +20,8 @@
 #                 PC restarted at about 22:21 on 12-09 during R1): start nothing there, read rec.txt's last
 #                 line instead of the start check; use with CPUS=none, BASE_S 0, START_AV = the running count
 #   END_AT=EPOCH  the PC's time (date +%s) at which the main watch ends, instead of MINUTES after the start
+# 2026-12-10 (R3, a run until 16:00; r3-start.sh): touch OUTDIR/.endnow ends the main watch early, as if
+#   the time were up (records, check, STOP_AFTER's stops); during the base it is not read
 # 2026-12-09 08:3x (the lead's suggestions after 08:02; the log's addendum of 08:3x):
 #   CPUS=none     start no processor: a continuation on the same boot (an empty CPUS still means the default)
 #   KW=1          also the KW stream: kwread.pl (root, on the Xbox in the run folder) prints Tiger's
@@ -72,9 +74,10 @@ summary() {
 }
 # watch SECONDS: returns 0 when the time is up, 3 at a hang (no heartbeat for 30 s)
 watch() {
-  local end=$(( $(date +%s) + $1 )) now age t miss=0 lr=0
+  local end=$(( $(date +%s) + $1 )) now age t miss=0 lr=0 main=${2:-}
   while [ $(date +%s) -lt $end ]; do
     sleep 2; now=$(date +%s)
+    [ -n "$main" ] && [ -f "$out/.endnow" ] && { say "END NOW at $(date +%T): asked for by OUTDIR/.endnow"; return 0; }
     # only real heartbeat lines count: ssh's own errors land in the same file (the 21:02 hang of
     # 2026-12-07 was taken for 73 recovered stalls because of them)
     t=$(grep ' HB [0-9]' "$HB" | tail -1 | cut -d' ' -f1); [ -z "$t" ] && t=$t0; age=$((now - t))
@@ -123,7 +126,7 @@ done
 say "$nwant RUNNING at $(date +%T) (SIX running when 6)"
 snap S6
 if [ -n "$endat" ]; then left=$(( endat - $(date +%s) )); [ $left -lt 0 ] && left=0; say "the main watch ends at $(date -d @$endat +%T) ($left s from now)"; else left=$(( min * 60 )); fi
-watch $left || { summary; stopall; exit 3; }
+watch $left main || { summary; stopall; exit 3; }
 say "TIME UP: ${min} min with $nwant"
 snap S1
 T=60 x "cd $R && cat rec.txt" > "$out/rec.txt" 2>/dev/null
