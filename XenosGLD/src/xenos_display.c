@@ -216,6 +216,7 @@ int xenos_display_cpu_time(XenosDisplay *d, double seconds) {
     d->slowTriedAfter = d->slowWait[i];
     if (seconds > d->cpuLimitSeconds) {
       d->slowWait[i] = d->slowWait[i] >= XD_SLOW_WAIT_MOST / 2 ? XD_SLOW_WAIT_MOST : 2 * d->slowWait[i];
+      if (d->slowWait[i] < XD_SLOW_WAIT_FIRST) d->slowWait[i] = XD_SLOW_WAIT_FIRST;    /* "quick": after a first wait of 0 */
       d->slowLeft[i] = d->slowWait[i];
       return 4;
     }
@@ -230,7 +231,7 @@ int xenos_display_cpu_time(XenosDisplay *d, double seconds) {
   if (d->slowRegions == XD_SLOW_REGIONS) { d->slowLatched = 1; return 2; }
   i = d->slowRegions++;
   d->slowRegion[i] = d->shape.bounds;
-  d->slowWait[i] = d->slowLeft[i] = XD_SLOW_WAIT_FIRST;
+  d->slowWait[i] = d->slowLeft[i] = d->slowQuick && d->directLazy ? 0 : XD_SLOW_WAIT_FIRST;
   return 1;
 }
 

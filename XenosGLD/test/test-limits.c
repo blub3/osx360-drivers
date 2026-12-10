@@ -131,6 +131,10 @@ int main(int argc, char **argv) {
   expect(xenos_limits_parse("direct 1 2 3 cache texlog doubles stagetime", &l) && l.stagetime == 1 && l.doubles == 1, "stagetime last", "");
   expect(xenos_limits_parse("direct 1 2 3 cache", &l) && l.stagetime == 0, "stagetime off by default", "");
   expect(!xenos_limits_parse("show 1 2 3 stagetime", &l) && !xenos_limits_parse("direct 1 2 3 stagetime doubles", &l), "a wrong stagetime line is taken", "");
+  expect(xenos_limits_parse("direct 1 2 3 paced cache lazy private pictures alphazero texlog stagetime reuse quick", &l) && l.reuse == 1 &&
+         l.quick == 1 && l.stagetime == 1, "quick last", "");
+  expect(xenos_limits_parse("direct 1 2 3 cache lazy reuse", &l) && l.quick == 0 && l.reuse == 1, "quick off by default", "");
+  expect(!xenos_limits_parse("show 1 2 3 quick", &l) && !xenos_limits_parse("direct 1 2 3 quick reuse", &l), "a wrong quick line is taken", "");
   put("direct 9 8 2 cache pictures alphazero\n");
   expect(xenos_limits_take(path, &l) == XL_OK && l.alphazero == 1 && l.pictures == 1, "alphazero start", "");
   {
@@ -140,6 +144,17 @@ int main(int argc, char **argv) {
     if (f >= 0) close(f);
     back[got > 0 ? got : 0] = 0;
     expect(!strcmp(back, "direct 9 8 1 cache pictures alphazero\n"), "alphazero written back", back);
+  }
+  put("direct 2147483647 300000 2 paced cache lazy private pictures alphazero texlog stagetime reuse quick\n");
+  expect(xenos_limits_take(path, &l) == XL_OK && l.quick == 1 && l.reuse == 1 && l.pixels == 300000, "quick start", "");
+  {
+    char back[200];
+    const int f = open(path, O_RDONLY);
+    const ssize_t got = f >= 0 ? read(f, back, sizeof back - 1) : -1;
+    if (f >= 0) close(f);
+    back[got > 0 ? got : 0] = 0;
+    expect(!strcmp(back, "direct 2147483647 300000 1 paced cache lazy private pictures alphazero texlog stagetime reuse quick\n"),
+           "quick written back", back);
   }
   put("direct 9 8 2 lazy shrink pictures\n");
   expect(xenos_limits_take(path, &l) == XL_OK && l.lazy == 1 && l.shrink == 1 && l.pictures == 1, "lazy shrink pictures start", "");

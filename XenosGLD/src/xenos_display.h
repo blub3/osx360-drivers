@@ -119,6 +119,11 @@ typedef struct {
      being taken tries again, else 0; slowTried and slowTriedAfter: the region and its wait, for the log. */
   uint32_t slowWait[8], slowLeft[8], slowTrying, slowTriedAfter;
   XenosRect slowTried;
+  /* Decision 24 (limits word "quick", directLazy only): a new slow region's first wait is 0, so the next update inside it is
+     its try; a region slow on a try waits at least XD_SLOW_WAIT_FIRST. One slow update alone refuses nothing (queue 42: the
+     Dock's 9 single slow updates of 105 to 118 ms each refused 16, 144 in all; every try after them was under the limit).
+     0: the waits as before (XD_SLOW_WAIT_FIRST, then doubled). */
+  int slowQuick;
   XenosDisplayMode mode;
   uint32_t limitUpdates, limitPixels;      /* 0 updates: nothing is taken */
   uint32_t done;                           /* updates flushed */

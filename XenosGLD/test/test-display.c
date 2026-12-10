@@ -831,6 +831,62 @@ static void lazy(void) {
     expect(xenos_display_cpu_time(&d, 0.3) == 4 && d.slowRegions == 3 && d.slowLeft[2] == 32, "slow retry: the big one kept",
            d.slowRegions, d.slowLeft[2]);
     xenos_display_end(&d);
+
+    /* decision 24, "quick": a new region's next update inside it is its try (nothing refused); under the limit, dropped;
+       slow again, kept with XD_SLOW_WAIT_FIRST, then doubled as before. Without directLazy the word changes nothing. */
+    xenos_display_init(&d, &hooks, XD_SHOW, 1000000, 10000);
+    d.cpuLimitSeconds = 0.1;
+    d.directLazy = 1;
+    d.slowQuick = 1;
+    expect(SLOW_TAKE(10, 10, 60, 40) == XD_TAKEN, "quick: taken before", 0, 0);
+    SLOW_DRAW();
+    expect(xenos_display_cpu_time(&d, 0.25) == 1 && d.slowRegions == 1 && d.slowWait[0] == 0 && d.slowLeft[0] == 0,
+           "quick: a region, first wait 0", d.slowRegions, d.slowWait[0]);
+    expect(SLOW_TAKE(20, 20, 5, 5) == XD_TAKEN && d.slowTrying == 1, "quick: the next update inside is the try", 0, d.slowTrying);
+    SLOW_DRAW();
+    expect(xenos_display_cpu_time(&d, 0.05) == 3 && d.slowRegions == 0, "quick: under the limit, dropped", d.slowRegions, 0);
+    expect(SLOW_TAKE(20, 20, 5, 5) == XD_TAKEN && d.slowTrying == 0, "quick: taken plainly after the drop", 0, d.slowTrying);
+    SLOW_DRAW();
+    expect(xenos_display_cpu_time(&d, 0.05) == 0, "quick: nothing after the drop", 0, 0);
+    expect(SLOW_TAKE(10, 10, 60, 40) == XD_TAKEN, "quick: slow twice", 0, 0);
+    SLOW_DRAW();
+    expect(xenos_display_cpu_time(&d, 0.25) == 1 && d.slowWait[0] == 0, "quick: slow twice, a region", d.slowRegions, d.slowWait[0]);
+    for (n = 0; n < 4; n++) {
+      const uint32_t wait = d.slowWait[0];
+      waits[n] = wait;
+      for (k = 0; k < wait; k++)
+        if (SLOW_TAKE(20 + (int)(k % 7), 20, 5, 5) != XD_SLOW_REGION) { expect(0, "quick: refused while waiting", n, k); break; }
+      expect(SLOW_TAKE(20, 20, 5, 5) == XD_TAKEN && d.slowTrying == 1, "quick: taken after the wait", n, d.slowTrying);
+      SLOW_DRAW();
+      expect(xenos_display_cpu_time(&d, 0.3) == 4 && d.slowRegions == 1 && d.slowTriedAfter == wait, "quick: slow again, kept", n,
+             d.slowTriedAfter);
+    }
+    expect(waits[0] == 0 && waits[1] == XD_SLOW_WAIT_FIRST && waits[2] == 32 && waits[3] == 64 && d.slowWait[0] == 128,
+           "quick: waits 0, 16, 32, 64, 128", waits[1], d.slowWait[0]);
+    xenos_display_end(&d);
+    /* the queue 44 case: a slow big region, then small windows inside it are tried, not refused */
+    xenos_display_init(&d, &hooks, XD_SHOW, 1000000, 10000);
+    d.cpuLimitSeconds = 0.1;
+    d.directLazy = 1;
+    d.slowQuick = 1;
+    expect(SLOW_TAKE(0, 0, 100, 90) == XD_TAKEN, "quick: a big window", 0, 0);
+    SLOW_DRAW();
+    expect(xenos_display_cpu_time(&d, 0.14) == 1, "quick: the big window slow", d.slowRegions, 0);
+    expect(SLOW_TAKE(30, 50, 5, 4) == XD_TAKEN && d.slowTrying == 1, "quick: a small window inside, tried", 0, d.slowTrying);
+    SLOW_DRAW();
+    expect(xenos_display_cpu_time(&d, 0.001) == 3 && d.slowRegions == 0, "quick: the small one fast, the region dropped",
+           d.slowRegions, 0);
+    xenos_display_end(&d);
+    /* without directLazy: as before, refused for good */
+    xenos_display_init(&d, &hooks, XD_SHOW, 1000000, 10000);
+    d.cpuLimitSeconds = 0.1;
+    d.slowQuick = 1;
+    expect(SLOW_TAKE(10, 10, 60, 40) == XD_TAKEN, "quick, not lazy: taken before", 0, 0);
+    SLOW_DRAW();
+    expect(xenos_display_cpu_time(&d, 0.25) == 1 && d.slowWait[0] == XD_SLOW_WAIT_FIRST, "quick, not lazy: first wait as before",
+           d.slowWait[0], 0);
+    expect(SLOW_TAKE(20, 20, 5, 5) == XD_SLOW_REGION, "quick, not lazy: refused", 0, 0);
+    xenos_display_end(&d);
 #undef SLOW_TAKE
 #undef SLOW_DRAW
   }

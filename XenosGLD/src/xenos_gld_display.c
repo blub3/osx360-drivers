@@ -703,6 +703,13 @@ static int prepare(void) {
   } else if (takenLimits.lazy) {
     SAY("display: lazy asked, but this build has no lazy CPU path: off\n");
   }
+  if (takenLimits.quick && display.directLazy) {
+    display.slowQuick = 1;
+    SAY("display: quick (decision 24): a new slow region's next update is its try; slow again, the waits from %u\n",
+        (unsigned)XD_SLOW_WAIT_FIRST);
+  } else if (takenLimits.quick) {
+    SAY("display: quick asked, but lazy is off: off\n");
+  }
 #if defined(XENOS_GLD_GPU_ALONE) && (defined(XENOS_GLD_PRETEND) || defined(XENOS_GLD_SHADER_FILTER_ON))
   /* C3: linear stretched copies through the filter shader; the 2D path and the compose decision are switched together.
      c3c: in the pretend build (cpu-probe) only when asked (XENOS_SHADER_FILTER=1). c3d: always in the WindowServer variant
