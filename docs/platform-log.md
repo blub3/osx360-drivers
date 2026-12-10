@@ -4,6 +4,13 @@ Non-GPU platform work on Mac OS X 10.4.11 for the Xbox 360 Slim. GPU results sta
 
 ## Next step
 
+**21:26 (2026-12-10): T6b HANG after about 13.6 min with PIR 0, 2, 1 on `hw20` (STOP 21:25:17); the observer shows PIR 0 only; P1 and P2 by the owner, read by the lead** (entry "T6 on `hw20`").
+- T6's O1 failed for two reasons: `xhwbeat`'s cached read, and the named words unresolved because the arm walks the jettisoned symbol table. So there is no further arm on d19.
+- **Next:**
+  - the lead's reading of P1 and P2 by the outcome table;
+  - the power cycle at the lead's word;
+  - then (B): resolve the names at boot, O1 and O3 through `ioreg`, `XH21.MKE`, the owner's words for the restart. Not before T6 is closed.
+
 **20:48 (2026-12-10): the lead's three questions answered: the 64-bit check PASS without a rebuild (`4400247`), the RAM's source named, `next6.sh` dry-run in six cases** (entry "the lead's three questions on d19").
 - **Next:** the lead stages `hw20` and `xhwbeat-d19`; C1 on the Xbox; then the sitting with `next6.sh`, on the owner's own words for the staging, the start and three processors.
 
@@ -380,6 +387,46 @@ make -C XenonPlatform OSX_VERSION=tiger DARLING_SHELL= AS=/usr/bin/as \
 ```
 
 - Firmware passes no boot-args and the console has no working NVRAM. Test builds enable a feature with a personality property in the test mkext, for example `XenonPmapStats`.
+
+## 2026-12-10: T6 on `hw20`, the observer: O1 FAIL (two causes), then T6b: HANG after about 13.6 min with PIR 0, 2, 1 under the storm (my claim 21:00; the owner's "yes" of 20:40 and "Yes I am seeing the additional rows. Please start" of 21:08, through the lead)
+
+- **The state** (the lead's records): `hw20` staged and started by the lead.
+  - Boot 20:58:09 by the owner's eject: a cache boot, one processor.
+  - Tiger's checks of `XH20.MKE` PASS at 20:41.
+  - `system.log` has "Hang watch d19 (… observer PIR 4)", "record mapped at 0x8104000" and "observer dispatch in the release path".
+  - HEALTH PASS 20:59:28.
+- **T6** (`next6.sh T6`, 21:00:30): **O2 PASS, O1 FAIL; nothing started.**
+  - O2: median 1.66 s before the arm, 1.67 s after (ratio 1.002) [measured].
+  - The arm: 21:00:48 (`system.log`: "Hang watch observer PIR 4: armed").
+  - `xhwbeat observe` printed the same line twice, 2 s apart: "passes 9 tb 0x74408751 rate 1677723 rate0 1677722 frozen 0 full 1". The words were `L 0x00005180`, and 1 to 3 were `0x00000000`.
+  - **Cause 1, the runner:** `xhwbeat`'s single-property read returns the value published at the last `ioreg` (`fires.sh`'s, every 5 s) [inferred from the reads]. `ioreg` itself showed 21:01:31 passes 252, tb 0xf03944b4 and 21:01:34 passes 266, tb 0xf779141f. That is 2.44 s by the time base, 14.5 passes expected, 14 seen; rate 1,677,743, frozen 0, full 5 [measured]. **The observer counts at its pace.**
+  - **Cause 2, d19:** the three named words are unresolved. `system.log` shows "Jettisoning kernel linker" at 20:58:27, then at the arm three "Failed to locate symbol" lines [measured].
+- **The arm's read of the freed symbol table** (T6, 21:00:48):
+  - `resolveKernelSymbolExact` walks `_symTabNumSymbols` 12-byte `nlist` entries at `_symTab`. Each `strcmp`s the name against `_strTab + n_strx`. Both pointers are into the kernel's `__LINKEDIT`, set at the start from its `LC_SYMTAB` (`XenonPE_Patcher.cpp` 531 to 533) [read].
+  - Tiger jettisoned the kernel linker at 20:58:27 [measured: `system.log`]. The resolver's own comment says it is valid only before that [read].
+  - **It only reads:** the entry array, and for each entry at least the first byte at `_strTab + n_strx`. It writes nothing but one log line per name [read].
+  - **If the freed pages held other data:** `n_strx` is arbitrary, and so the read could reach any kernel virtual address up to 4 GiB past `_strTab`. An unmapped address there is a kernel data access fault: a panic, not corruption [inferred].
+  - It did not fault, and it found none of the three names [measured: three "Failed to locate symbol" lines, no panic]. Whether the pages were still mapped, zeroed or reused is [unknown].
+  - The same path runs at every arm, so there was no second arm on d19. The boot-time callers (`__start_cpu`, `_PerProcTable`, `_iso_font` and the others) run before the jettison [read: the `system.log` order at 20:58:27].
+- **(B), the fix** (after T6; host lane, then the owner's words for a restart):
+  1. Resolve the three names in `setupHangWatch` at boot, where `_iso_font` is resolved, into static addresses. The arm then only translates them with `pmap_extract`. Grep that no resolver call can run after the jettison.
+  2. The runner reads O1 and O3 through `ioreg`, because `xhwbeat`'s single-property read is cached. Then the host test, two clean G5 builds, the imports as d18's, and `XH21.MKE` from `XRSN.MKE`.
+  3. Stage as `hw21` (new names) on the owner's words for the staging, the restart and three processors. Then T6 again with O3, which shows all three processors and the named words.
+- **T6b** (`NO_ARM=1 ./next6.sh T6b "2 1" "1 2"`, started 21:08:28; no arm, no O3):
+  - The observer stays armed from 21:00:48 on one processor, so **it shows PIR 0 only**. PIR 2 and 1 are only in the live row.
+  - The owner saw the three `o4` rows with `n` counting (21:08, through the lead).
+  - O0 PASS: `ioreg` passes 2,716 to 2,732 (+16) in about 2.4 s, frozen 0.
+  - H1, H3, H4, H5 PASS. H6 PASS: PIR 0 drew 2.99 ms a second, the longest draw 12,895 ticks.
+  - **"3 RUNNING" at 21:11:10.**
+- **The stop:**
+  - **STOP 21:25:17; the last ping reply 21:24:46.8 (PC clock): about 13.6 min with three.** Before that: 4,628 replies, the longest gap 0.2 s.
+  - The last burst: `21:24:41 B442 fork 6`, `21:24:42 B442 done` (Xbox clock). B443's fork never came. 440 bursts were done in all.
+  - The last recorder line, 21:24:42: `av=3 c0=239549/436919 c1=14545/183783 c2=15006/188987 kw=0`.
+  - The last `Fires` read, 21:24:45 (PC): Checks 1,190, LastMask 0, Fires 0.
+  - The lock-word reader: 1,878 reads, 2 not 0 (each alone), the last 0.
+  - Nothing was done to the Xbox. The owner's photos P1 and P2 are to be read by the lead (the outcome table in the entry "d19, the observer").
+- **The time to the hang:** T1 5.5 min, T1b 7.1, T5 2.0 (`hw19`), T6b 13.6 [measured]. Whether the observer changed it is [unknown]: one run.
+- **The records:** PC `session-baseline/2026-12-10-evening/T6`, `T6b`, `T6.out`, `T6b.out`; G5 `records/2026-12-10/evening/T6b/` and `T6-o1/`.
 
 ## 2026-12-10: the lead's three questions on d19: 64-bit mode checked, the RAM's source, the runner `next6.sh` dry-run (host lane, 20:43 to 20:48 by `date`; the lead's message after 20:37; nothing done to the Xbox)
 
