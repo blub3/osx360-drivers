@@ -1,0 +1,53 @@
+--- a/tools/host/smp6r/smp6r-run.sh	2026-12-10 07:31:50.365349963 +0100
++++ b/tools/host/smp6r/smp6r-run.sh	2026-12-10 07:32:04.821111083 +0100
+@@ -19,6 +19,8 @@
+ #   RESUME=1      watch a run whose recorder and loops already run on the Xbox (the PC side was lost: the
+ #                 PC restarted at about 22:21 on 12-09 during R1): start nothing there, read rec.txt's last
+ #                 line instead of the start check; use with CPUS=none, BASE_S 0, START_AV = the running count
++#   LOAD=fork-storm.sh  the load script on the Xbox in place of smp6r-load.sh (2026-12-10, the fork-storm
++#                 trials); the load's lines are streamed too, into OUTDIR/load-live.txt
+ #   END_AT=EPOCH  the PC's time (date +%s) at which the main watch ends, instead of MINUTES after the start
+ # 2026-12-10 (R3, a run until 16:00; r3-start.sh): touch OUTDIR/.endnow ends the main watch early, as if
+ #   the time were up (records, check, STOP_AFTER's stops); during the base it is not read
+@@ -33,7 +35,7 @@
+ export LC_ALL=C; set -u
+ out=${1:?usage: smp6r-run.sh OUTDIR [BASE_S] [MINUTES] [ssoff]}; base=${2:-120}; min=${3:-60}; ssmode=${4:-}
+ cpus=${CPUS:-1 2 3 4 5}; [ "$cpus" = none ] && cpus=; av0=${START_AV:-1}; stopafter=${STOP_AFTER:-0}; kwon=${KW:-0}
+-resume=${RESUME:-0}; endat=${END_AT:-}
++resume=${RESUME:-0}; endat=${END_AT:-}; loadscr=${LOAD:-smp6r-load.sh}
+ stoplist=${STOP_LIST:-$(echo $cpus | tr ' ' '\n' | sort -rn | tr '\n' ' ')}
+ nwant=$(( av0 + $(echo $cpus | wc -w) ))
+ here=$(cd "$(dirname "$0")" && pwd); mkdir -p "$out"; L=$out/run.log
+@@ -55,13 +57,17 @@
+ hb() { ssh $S xbox 'while :; do echo "HB $(date +%T) av=$(sysctl -n hw.availcpu)"; sleep 2; done' 2>&1 \
+        | while IFS= read -r l; do echo "$(date +%s) $(date +%T) $l"; done >> "$HB"; }
+ stopall() { touch "$out/.stop"; pkill -P $hp 2>/dev/null; pkill -P ${lp:-0} 2>/dev/null; pkill -P ${kp:-0} 2>/dev/null
+-            kill $hp $pp ${lp:-} ${kp:-} 2>/dev/null; sleep 1; }
++            pkill -P ${lp2:-0} 2>/dev/null; kill $hp $pp ${lp:-} ${kp:-} ${lp2:-} 2>/dev/null; sleep 1; }
+ # the recorder's lines as they are written, over the network, so the last second does not depend
+ # on the disk (the 21:02 hang of 2026-12-07: the SSD's last line was 6 s before the last heartbeat)
+ live() { local i=0; while [ ! -f "$out/.stop" ]; do
+   [ $i -gt 0 ] && say "live copy: session $i ended; restarting it (the last 3 lines again)"
+   ssh $S xbox "tail -n $([ $i -gt 0 ] && echo 3 || echo 0) -f $R/rec.txt" 2>&1 | while IFS= read -r l; do echo "$(date +%s) $l"; done >> "$out/rec-live.txt"
+   i=$((i + 1)); sleep 3; done; }
++# 2026-12-10: the load's lines too (fork-storm.sh names its bursts), into OUTDIR/load-live.txt
++live2() { local i=0; while [ ! -f "$out/.stop" ]; do
++  ssh $S xbox "tail -n $([ $i -gt 0 ] && echo 3 || echo 0) -f $R/load.txt" 2>&1 | while IFS= read -r l; do echo "$(date +%s) $l"; done >> "$out/load-live.txt"
++  i=$((i + 1)); sleep 3; done; }
+ # the KW stream: the TLB-invalidate lock word every 0.5 s from a second reader process (kwread.pl), by network
+ kw() { local i=0; while [ ! -f "$out/.stop" ]; do
+   [ $i -gt 0 ] && say "KW stream: session $i ended; restarting it"
+@@ -107,11 +113,12 @@
+   | while IFS= read -r l; do say "[resume] $l"; done
+ grep -q "\[resume\] [0-9][0-9]:.* av=$av0 " "$L" || { say "FAIL: the recorder's last line has no av=$av0; nothing done"; summary; stopall; exit 2; }
+ else
+-T=30 x "mkdir -p $R && cd $R && rm -f rec.txt load.txt && logger -t platform-smp6r 'recorder and loops start' && (sudo nohup perl smp6r-rec.pl rec.txt $(( (base + min * 60) / 60 + 8 )) $ssmode > rec.err 2>&1 &) && (nohup sh smp6r-load.sh load.txt $(( (base + min * 60) / 60 + 5 )) > load.err 2>&1 &) && sleep 3 && for i in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15; do grep -q ' av=' rec.txt && break; sleep 1; done; grep -v -e '^VM' -e '^TEMP' rec.txt | tail -1 && tail -1 load.txt" 2>&1 \
++T=30 x "mkdir -p $R && cd $R && rm -f rec.txt load.txt && logger -t platform-smp6r 'recorder and loops start' && (sudo nohup perl smp6r-rec.pl rec.txt $(( (base + min * 60) / 60 + 8 )) $ssmode > rec.err 2>&1 &) && (nohup sh $loadscr load.txt $(( (base + min * 60) / 60 + 5 )) > load.err 2>&1 &) && sleep 3 && for i in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15; do grep -q ' av=' rec.txt && break; sleep 1; done; grep -v -e '^VM' -e '^TEMP' rec.txt | tail -1 && tail -1 load.txt" 2>&1 \
+   | while IFS= read -r l; do say "[start] $l"; done
+ grep -q "\[start\] [0-9][0-9]:.* av=$av0 " "$L" || { say "FAIL: the recorder wrote no line with av=$av0; nothing more started"; summary; stopall; exit 2; }
+ fi
+ live & lp=$!
++live2 & lp2=$!
+ if [ "$kwon" = 1 ]; then kw & kp=$!; sleep 3; say "KW: $(head -1 "$out/kw.log" | cut -d' ' -f2-) first read: $(grep ' KW [0-9]' "$out/kw.log" | head -1 | cut -d' ' -f2-)"; fi
+ watch "$base" || { summary; stopall; exit 3; }
+ k=$av0

@@ -4,6 +4,11 @@ Non-GPU platform work on Mac OS X 10.4.11 for the Xbox 360 Slim. GPU results sta
 
 ## Next step
 
+**07:40 (2026-12-10): the fork-storm trials are prepared for an evening** (entry "the fork-storm trials").
+- `fork-storm.sh` forks six perls every 2 s. `smp6r-run-storm.patch` is to be applied only after R2's end.
+- Trials: T0 one processor, then T1 PIR 0, 1, 2; T2 0 + 2; T3 0 + 1; T4 0, 2, 4. 20 min each; each with more than one processor needs the owner's own words.
+- **Next (after R2's end at 15:28):** `git apply tools/host/smp6r/smp6r-run-storm.patch`, a stubbed dry run of each trial's command, then `fork-storm.sh` to the Xbox. Then the evening on the owner's words.
+
 **07:29 (2026-12-10): R2 running: PIR 0, 2 and 4 on `hw18` since 07:28:32, on the owner's "Yes do hw18" of 07:20** (entry "R2 started").
 - The checks H1, H3 to H6 PASS (H6: 3.09 ms a second); L1 not shown (the owner had left); the main watch ends 15:28:29.
 - **Next:** at 15:28 the run stops PIR 4 and PIR 2; then `xbox-health.sh --no-gpu-suite`, P1 to P5 here, the Xbox left on `hw18` with one processor. At a STOP nothing is done to the Xbox; the lead at once; the owner's photos of the bottom two rows tonight.
@@ -351,6 +356,63 @@ make -C XenonPlatform OSX_VERSION=tiger DARLING_SHELL= AS=/usr/bin/as \
 ```
 
 - Firmware passes no boot-args and the console has no working NVRAM. Test builds enable a feature with a personality property in the test mkext, for example `XenonPmapStats`.
+
+## 2026-12-10: the fork-storm trials for an evening with the owner: the load, the criteria, the order, the photo table (host lane, 07:30 to 07:40; written before any run; nothing run on the Xbox; the lead's message after 07:29)
+
+**Why a storm.**
+- R3 stopped within about a second of the load loop's fork of six perl processes (L68), and B at a cycle's start (L54) [read: the times in `load-R3.txt` and B's records].
+- Each cycle starts one perl process, then six at once. Each of the six computes for about 9 s on three processors and then exits; their exits fall close together.
+- The heartbeat makes the Xbox start a shell process every 2 s (about 1,800 an hour), **one at a time**, and no stop came at a heartbeat alone [inferred: nothing in the records ties the stops to it].
+- So the chosen burst is **six processes at once**: created together, run, and ending together. That means address spaces built and torn down on several processors at the same time, with the TLB work that goes with it [inferred].
+
+**The load: `tools/host/smp6r/fork-storm.sh OUT [MIN] [PERIOD] [N]`** (Xbox side; new file).
+- Every 2 s it forks 6 perl processes; each computes about 0.3 s (1..300,000; the loop's 2.5 M took 2.70 s) and exits. That is the loop's six, 30 times a minute instead of once.
+- It writes `B<n> fork 6` before each burst and `B<n> done` after it, each followed by `sync`.
+  - The disk names the last burst begun, read after the power cycle.
+  - The PC sees each line within a second (`load-live.txt`).
+- Tested on the PC: 4 bursts in 7 s, the lines as above.
+- **`smp6r-run-storm.patch`** (13 lines; `git apply --check` clean, not applied):
+  - `LOAD=fork-storm.sh` picks the load script;
+  - a second live stream `live2` copies `load.txt` to `OUTDIR/load-live.txt`;
+  - the end stops it.
+  - **It is applied only after R2's end.** R2 is running from `smp6r-run.sh` and `r3-start.sh` this minute; a rewrite of a running shell script corrupts it.
+
+**Rates to compare** [read: the cycle counts; inferred: the rates].
+- With three processors including a sibling pair, the hang came after 54 (B) and 68 (R3) six-bursts: about **1 in 60 per burst**.
+- With two (A: 0 + 2; R1: 0 + 1), 120 bursts each passed.
+- At 30 bursts a minute:
+  - **if the burst is the trigger, three processors hang in about 2 minutes** (mean 60 bursts);
+  - 20 minutes is 600 bursts. A pass after 600 bursts has a chance of about e^-10 under that rate: the burst is not the trigger by itself.
+
+**The order** (each trial starts by `r3-start.sh` with `LOAD=fork-storm.sh … +20` after its checks; each with more than one processor needs **the owner's own words for that trial**; after a hang, the owner's power cycle, with `hw18` the stick's default for the evening on the owner's go):
+
+| # | Processors | Limit | Pass | A hang says |
+| --- | --- | --- | --- | --- |
+| T0 | PIR 0 alone (the claim only) | 10 min | 300 bursts, no STOP | The storm breaks one processor: our code or Tiger at one processor; the evening stops there |
+| T1 | PIR 0, 1, 2 (B's and R3's set) | 20 min | No STOP: the burst is not the trigger by itself; then the evening stops, and the list is rethought | The trigger reproduces; the burst count against 54 and 68; the live row says where each one was |
+| T2 | PIR 0 + 2 (two cores) | 20 min | 600 bursts, five times A's: two cores are safe at this rate | Two cores suffice, with no sibling pair; the rate decides, not the pair |
+| T3 | PIR 0 + 1 (the sibling pair) | 20 min | 600 bursts: the pair alone is safe | The pair alone suffices |
+| T4 | PIR 0, 2, 4 (only if R2 passed) | 20 min | R2's set holds under the storm too | Three cores suffice under the storm, not under the loop |
+
+- **About two hours:** T0 13 min; then each trial at most 23 min, plus about 8 min for the power cycle and the checks after a hang. T0 to T3 take at most about 106 min. T4 only with 30 minutes left.
+- **Each trial passes:** no STOP for its limit with `av=N`; `Fires` 0; the burst lines advancing to the end (`load-live.txt`); the added processors stopped and the health check PASS.
+- **A STOP:** nothing is done to the Xbox until the photos. Then the owner's power cycle. Then the SSD's `load.txt` and `rec.txt` are copied before the next trial, which deletes them.
+- **Before T0:**
+  - a stubbed dry run of every trial's command;
+  - `fork-storm.sh` copied to `~/osx360-platform/smp6r/` on the Xbox (MD5).
+
+**What the owner photographs after each hang:** the whole screen, then **the bottom two rows close up** (sharp enough to read 8-pixel letters); and says whether the pointer moves. How to read them:
+
+| In the photo | What it means | What it points to |
+| --- | --- | --- |
+| Cell `.` grey | That processor was in Tiger's own code | A Tiger lock or wait, or a stall in Tiger's code; the PC field names the function |
+| Cell `P` red | Inside an inter-processor signal (Tiger's `cpu_signal_handler`) | A processor waiting for another's answer: the TLB shootdown and signal paths |
+| Cell `U` `N` `S` `G` `M` `A` `K` `X` orange | Inside that device's interrupt (USB, Ethernet, SATA, GPU, SMC, audio, clock, other) | A stall in that device's handler |
+| Cell `W` green | Inside the hang watch's own check | Our watch stuck |
+| Cell `I` blue | Our idle spin, the time base stopped | A hardware stall that stops the clock |
+| Field `k 0009b2c4 00093a10` | The kernel (`k`) or a program (`u`), the instruction (SRR0) and the return address (LR), at most about 60 ms before the stop | Looked up in Tiger's symbols (`nm /mach_kernel` on the G5) and in XenonPlatform's |
+| Copy cell `c` + magenta digit | The screen copy was inside a band begun on that processor | The copy was running at the stop; `.` = it was not |
+| The status row | The last check: as in R3's criteria | The same as R3 |
 
 ## 2026-12-10: R2 started: three processors on three cores (PIR 0, 2, 4) on `hw18` since 07:28:32 (my claim; the owner's "Yes do hw18" of 07:20, through the lead)
 
