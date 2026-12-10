@@ -9,7 +9,7 @@ Non-GPU platform work on Mac OS X 10.4.11 for the Xbox 360 Slim. GPU results sta
 - The blank live row is a d19 defect: the live row is drawn at the observer's row 0.
 - `s` = 1: a SIGP from logical processor 1 was handled by cpu 0 at pass 0x209c.
 - **Next:**
-  - the fourth photo, read against the stop list in that entry;
+  - the fourth photo: P3 is the standing state (the owner, 21:33). Read at 21:40 in point 3b: the stop came between pass 0x2223's drawing and pass 0x2224's; no panic and no frozen time base;
   - the power cycle and the stick's default by the lead;
   - plan B (d20) only on the lead's word: the names at boot, the live row's y, all processors' slots, and the lock's holder named by `mfsprg`, behind a key of its own.
 
@@ -443,6 +443,30 @@ Marks: [read] = in our source or in Tiger's code (`otool -tv` of `mach_kernel.ti
   - **Heat, power or the core itself:** [unknown]. **Photo: the rows stand.**
   - So most stops look alike. Only a panic, a frozen time base or a torn glyph would be told apart by the fourth photo.
 
+- **3b. The standing state is P3** (the lead's addition after 21:33: the owner's words "The latest photo is the one how they stood, it did not change anymore"; written 21:40 by `date`):
+  - **What P3 shows:** `n 00002223`, `t e83d93ea`, `f 00`, nothing red, 389 passes (66.0 s at 5.89/s) after 0x209e. The owner reports no panic text and mentions no torn glyph [measured: the owner].
+  - **So the stop lies between two drawings** [read: `xenon_hw_obs.c`]. Pass 0x2223 drew its changed cells: `n`, `t`, and `r` (the read count changes every pass). Pass 0x2224 would have drawn `n` again, so it never got that far. In between run:
+    1. the rest of 0x2223's changed cells: each glyph reads its 16 font bytes from Tiger's `iso_font`, writes the frame buffer and `dcbf`s each row pair;
+    2. `sync`, which waits for those `dcbf`s;
+    3. the stop check: one load from its own block;
+    4. the wait: `mftb` in registers, about 0.17 s, no memory access;
+    5. 0x2224's reads, all at the same addresses as the 389 passes before: 0x5180; PIR 0's `dec`, `idle` and `sigp` words; the four samples (two loads each).
+  - **Ruled out by P3:**
+    - a panic: no panic text;
+    - a time base the observer saw stand: `f 00` and no red, and with a frozen time base the observer keeps counting passes with `f` rising [read];
+    - the time base's wrap: the wait subtracts and compares low words only (`subf`, `cmplw`), which is wrap-safe, and `obs_pass` keeps 32 bits. The low word was 398,617,622 ticks (7.99 s) short of its wrap, and the observer had passed about 17 wraps since 21:00:48 [read + computed];
+    - something special in the observer at 0x2224: it is not a full redraw (0x2224 mod 64 = 36) [read].
+  - **Not ruled out by P3, and P3 cannot tell them apart:**
+    - (a) a load miss, a `dcbf` or the `sync` that never completes, i.e. the memory path no longer serving core 2. Every memory access goes over the front-side bus to the GPU's memory controller [inferred]. This would stop the observer before 0x2224's `n`, with clean rows;
+    - (b) core 2 no longer running: `mftb` not returning, heat, power, or a machine check or system reset taken into Tiger's vectors with no per_proc for PIR 4 [unknown whether any of these happens];
+    - (c) `stop` written: only a re-arm or `haltRestart` writes it, and Tiger had stood for 66 s [inferred: not it];
+    - (d) the screen no longer showing memory while the observer ran on [unknown whether the scanout can stop that way].
+  - **[inferred] Something changed about 66 s after the hang.** For 389 passes the observer loaded the held lock word and PIR 0's words and drew without trouble. A stall that came straight from the held lock (for example a `tlbsync` that blocks the bus) would have stopped it at once. What changed at about 66 s is [unknown]. The time base's wrap and the observer's own cycle are ruled out above.
+  - **For plan B (cost: four glyphs per pass, about 64 stores and 8 `dcbf`s each):** a phase cell drawn and flushed before each step: `a` before the lock word, `b` before PIR 0's words, `c` before the samples, `w` before the wait.
+    - A standing `w` means the core or `mftb` stopped.
+    - A standing `a`, `b` or `c` means a load stopped.
+    - A cell that stands behind `n` means a flush stopped.
+    - (d) still cannot be separated from these by the observer alone [inferred].
 - **4. The blank live row: a d19 defect** [read]:
   - The live row's y is the top of the keep span (`XenonPE_Panic.cpp:372`, `sLiveY = k0` from `xhw_keep_span`).
   - d19 makes the keep span three rows taller when the observer is configured (`xhw_keep_extra = 3`, set at boot before the first status row). **So the live row was drawn at y 624, the observer's row 0**, and the intended row at 672 stayed as the first draw blanked it.
