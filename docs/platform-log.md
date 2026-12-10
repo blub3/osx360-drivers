@@ -4,6 +4,11 @@ Non-GPU platform work on Mac OS X 10.4.11 for the Xbox 360 Slim. GPU results sta
 
 ## Next step
 
+**07:50 (2026-12-10): d18 built; `XH18.MKE` `adb3fab7…` for `hw18`; R2's criteria written** (entry "d18, the live row").
+- d18 (`ca1c5f2`, `shared:` `775f1dc`): the live row: per processor a state cell and its PC field, and the copy cell. Host test PASS, two clean G5 builds `31d3f88a…`, 502 imports as d17.
+- R2: PIR 0, 2 and 4 on `hw18`, 480 min or a STOP; the checks add H6 (the live row's cost) and L1 (the owner's eyes).
+- **Next:** after `gpu`'s release of queue 44: Tiger's checks of `XH18.MKE` and R3's files on the Xbox (read only). Then, if time allows, an hour of reading the Linux and libxenon sources (the lead's list). R2 only on the owner's own words.
+
 **07:10 (2026-12-10): R3's row read: all three stopped inside one period, no panic; the one change proposed: live state cells (d18)** (entry "R3's bottom row").
 - The row is from the last period before the stop; it rules out every slow onset, a staggered stop and a panic, and leaves three kinds: a lock spin in Tiger, a hardware stall, or one of our own EE-off waits.
 - **Next:** on the lead's word, d18 (host lane: build, host test); at the next start, the files on the Xbox (listed in the entry).
@@ -338,6 +343,100 @@ make -C XenonPlatform OSX_VERSION=tiger DARLING_SHELL= AS=/usr/bin/as \
 ```
 
 - Firmware passes no boot-args and the console has no working NVRAM. Test builds enable a feature with a personality property in the test mkext, for example `XenonPmapStats`.
+
+## 2026-12-10: d18, the live row, and its archive `XH18.MKE` for the profile `hw18`; R2's criteria (host lane, 07:15 to 07:50, written before any run; the lead's message after 07:12)
+
+**What d18 adds** (`ca1c5f2` on `platform/hw1-hangwatch`, my files; `775f1dc` `shared: XenonPE_GPU.cpp`, that file alone, for `gpu` through the lead): a **live row** one text row above the status row. It is drawn straight into GPU memory by each processor itself, so a photo after an all-at-once stop shows where each processor was, with no check running after the stop.
+- **Per PIR, 25 columns from column 25 × PIR:** the PIR, its **state cell**, and its **PC field** `k 0009b2c4 00093a10` (`k` or `u`, then SRR0 and LR of its latest decrementer sample).
+- **The cell** is a letter on a coloured background. It is drawn only on a change, with interrupts off, by its own processor:
+  - `.` grey: none of our paths (Tiger's code);
+  - `W` green: the watch's check and its status row;
+  - an external's class, from the ack in `handleInterrupt` to its return: `P` red (an IPI: Tiger's `cpu_signal_handler` runs inside it); on orange `U` USB, `N` Ethernet, `S` SATA, `G` Xenos, `M` SMC, `A` audio, `K` clock, `X` others;
+  - `I` blue: `XenonSMPIdle`'s spin read the same time base 100,000 times in a row (about 1 ms), so the time base has stopped and the spin cannot end. Back to `.` if it ends.
+- **The PC field** is redrawn every 16th decrementer of that processor (about 60 ms at about 270 a second), only the characters that changed.
+- **The copy cell** (`c` at column 151, the cell at 152): the PIR of the processor that began the band being copied, on magenta, until the band ends; `.` between bands. It is set by `XenonPE::hangWatchCopyMark` from the band copy: the `shared:` commit, two calls.
+- **The screen copy leaves both rows alone** (`xhw_keep_span`: rows 1024 to 1056 at 1080p). The first status row blanks both.
+- **The drawing time** is published: per PIR, `XenonHangWatchLive` "in all/longest", in time base ticks; the copy cell's apart, `XenonHangWatchLiveCopy`, since it is drawn with interrupts on.
+- It fits 720p's 156 columns. **No new key:** it is on with `XenonHangWatch`, like d16 and d17. The status row is unchanged.
+
+**What I chose on the lead's two points:**
+- **The PC and LR: included.** Each processor draws its own, every 16th decrementer, about 60 ms old at the stop at most, plus the time since its last decrementer. As the lead says, that gives a neighbourhood, not a verdict.
+- **The cell is a letter, not the 8×4 block of my 07:10 note.** Classes have to be told apart in a photo, and a letter can be read where colours might not. It costs a whole character: 128 stores instead of 32.
+
+**The cost** [estimated from H3 of 12-09: 1.77 ms for about 75 characters, each pixel stored twice, so about 90 ns a stored pair]:
+- A character in GPU memory alone takes about 8 to 12 µs.
+- **cpu0:** about 106 externals a second × 2 characters (class, then `.`) gives about 2 ms/s. The PC field is about 17 draws a second × about 8 changed characters, about 1.5 ms/s. **About 3.5 ms a second with interrupts off (0.35 %).**
+- **cpu1 and cpu2:** about 17 externals a second, so about 0.4 ms/s, plus the PC field: **about 2 ms/s.**
+- **The copy cell:** about 65 bands a second × 2 characters, so about 1.3 ms/s on the copy's thread, with interrupts on.
+- The longest single draw is the PC field's first: 19 characters, about 0.2 ms.
+- Measured at the sitting (H6 below); not measured yet.
+
+**Checks:**
+- **Host test: XHW TEST PASS, 0 failures** (case 10 new).
+  - It covers: the keep span, the vector classes, the PC text (`k`/`u`), the layout within 156 columns, nothing drawn while off, a cell drawn only on a change at PIR × 25 + 2, the PC field only on every 16th call and only its changed characters, the copy cell, and the costs per PIR with the copy cell's apart.
+  - Three broken versions fail with 1 or 2 failures each: a cell redrawn without a change, the PC field every 15th, the PC field redrawn whole.
+- **G5, from clean twice** (`hw18`, `hw18b`; load 0.98 then): exit 0, 0 warnings.
+  - **XenonPlatform `31d3f88a8e8dac717993ea5af41feb2b`** (202,552 bytes) both times.
+  - `nm -u`: **502 imports, the same list as d17's** (`imports-d18.txt`); none outside the boot union.
+  - No 64-bit division (`otool`: no `divd`/`divdu`; no `__divdi3`).
+- **The archive `XH18.MKE` `adb3fab7e5c16d4a66a594b558eee965`** (556,288 bytes): `XH16.MKE` with only XenonPlatform's executable replaced (`repack_kext.py`); the other 7 entries byte-identical; XenonPlatform's plist the same bytes (`81b7fabf…`).
+  - On the G5 in `~/osx360-build/platform/hw18-mkext/` (`MD5SUMS`); a copy on the PC in `session-baseline/2026-12-10-hw18/`.
+- **Not done yet:** Tiger's checks of `XH18.MKE` (mkextunpack, `kextload -n -t -z`, the no-load link): after `gpu`'s release, on the default start. `HW18.ELF` is the `firmware`/lead's; staging is the lead's.
+
+### R2's criteria (written 07:50, before any run)
+
+**Not without the owner's own words** for this run (three processors), quoted with their time. The start into `hw18` is the lead's and the owner's.
+
+**What it asks:** three processors have hung twice with cpu0's sibling among them (B 52.6 min, R3 65.0 min). R2 runs three processors on three cores, one thread each: **PIR 0, 2 and 4** (on `hw18`, as on `hw16`, logical n is PIR n), XenosGPU not loaded.
+- [my estimate, the rates of 12-09] The chance of a hang within 8 h:
+  - "added processors" (75 min for two): 99.8 %;
+  - "pairs" (150 min for three pairs): 96 %;
+  - "a core with both threads": none, since R2 has none.
+- **A hang:** the sibling pair is not needed, and the live row says where each processor was.
+- **8 h without a hang:** the pair is the pointer.
+
+**The checks on one processor, after the `hw18` start** (`r3-start.sh` with `RUN=R2 LIVE=1`, about 30 s; any FAIL starts nothing):
+- **H1:** the watch's line "Hang watch d18 (" and "Hang watch installed on perfIntHook", both 0 to 600 s after this boot's `kern.boottime`; `kextstat` XenonPlatform 0.0.5.
+- **H3:** 5 reads 3 s apart: `Fires` 0, `AliveTicks` at most 500,000, `Checks` rising.
+- **H4:** WindowServer, loginwindow, Dock and Finder; no `panic.log`.
+- **H5:** one processor; no XenosGPU.
+- **H6 (new): the live row's cost.** PIR 0's `XenonHangWatchLive` over the H3 reads: at most **10 ms a second** (my estimate is 3.5), and its longest draw at most **20,000 ticks** (0.4 ms).
+- **L1 (new), by the owner's eyes:** above the status row, a row with `0` and a grey `.` cell (often a red or orange letter for a moment), a PC field `k …` that changes several times a second, the digits 1 to 5 with `.` cells and empty fields, and near the middle `c` with a cell flickering between a magenta digit and a grey `.`.
+
+**The run:**
+```
+RUN=R2 RCPUS="2 4" RSTOPS="4 2" DLINE='Hang watch d18 (' LIVE=1 \
+OWNER_WORDS='<the owner's words, with their time>' tools/host/smp6r/r3-start.sh <durable folder>/OUT_R2 +480
+```
+- 120 s on one processor, then PIR 2, then PIR 4, 2 s apart; **480 min with three**, or until a STOP.
+- At the end: S1, the records, `smp6r-check.py OUT 3`, then PIR 4 and then PIR 2 stopped, S2.
+- The readers as in R3: the recorder with `kw=`, `kwread.pl` every 0.5 s, the ping every 0.2 s, the heartbeat every 2 s, the load loops every 60 s; **the screen saver left alone**.
+- The records go to the G5 every 10 min (`g5copy.sh`). `OUT_R2/.endnow` ends it early on the lead's word, as "N h without a hang".
+
+**Pass:**
+- **P1:** no STOP for the 480 min.
+- **P2:** every recorder line after the third start has `av=3`.
+- **P3:** the three decrementer counts advance in every line (`smp6r-check.py OUT 3`, T3: 0 lines without), and the line rate is at least 99 % (T2).
+- **P3b:** no `panic.log`; the GUI pids are kept from S0 to S1.
+- **P4:** `Fires` 0; `Checks` up by at least 95 % of 28,800 s / 1.3455 s (20,335).
+- **P5:** PIR 4 and PIR 2 stopped, `av=1`, `xbox-health.sh --no-gpu-suite` PASS; the Xbox left on `hw18` with one processor.
+- **Information, not criteria:**
+  - S1's `XenonHangWatchLive` for PIR 0, 2 and 4: the drawing time per second over the run;
+  - the lock-word reads that were not 0;
+  - the temperatures.
+
+**At a STOP:** nothing is done to the Xbox, and the lead is told at once. The owner takes two photos: the whole screen, and **the bottom two rows close up**. The owner also says whether the pointer moves.
+- The status row is read as in R3's criteria.
+- **The live row, per started PIR (0, 2, 4):**
+  - **the cell:**
+    - `.`: in Tiger's code (kind A, or B during Tiger's code);
+    - `I`: in our idle spin with the time base stopped (kind C, our fix);
+    - `P`: inside an IPI, in Tiger's `cpu_signal_handler` (its waits);
+    - another class letter: inside that device's interrupt (B for that device);
+    - `W`: in the watch's own check.
+  - **the PC field:** where it was at one of its last 16 decrementers. It is read against Tiger 10.4.11's symbols (`nm` of `/mach_kernel` on the G5, not committed), and against XenonPlatform's own addresses (the hook's address from the d18 line) for our code.
+- **The copy cell:** a magenta digit means the band copy was inside a band, begun on that PIR; `.` means between bands.
+- **Not expected after L1 passed:** a live row missing or Flurry over it. Then its causes are written down, not guessed between.
 
 ## 2026-12-10: R3's bottom row after the stop: what it rules out, what it leaves, and the one change for the next hang (host lane, 06:56 to 07:10; the lead's message after 06:52)
 
