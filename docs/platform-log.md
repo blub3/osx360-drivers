@@ -4,6 +4,10 @@ Non-GPU platform work on Mac OS X 10.4.11 for the Xbox 360 Slim. GPU results sta
 
 ## Next step
 
+**07:15 (2026-12-10): `XH18.MKE` passes Tiger's checks; both three-processor hangs came at the load loop's process starts** (entry "Tiger's checks of `XH18.MKE`").
+- R3 stopped within about a second of the six perl processes' fork; B at a cycle's start. Odds of that by chance: about 0.1 %. Process creation or exit with three processors is the suspected trigger.
+- **Next:** `hw18` (`HW18.ELF`, staging) is the lead's; then R2 on the owner's own words. The hour of reading the sources is not started (context 86 %, Fable weekly 81 %): the lead's call, perhaps in a fresh session. A fork-storm load is a possible faster reproduction, on the lead's word.
+
 **07:12 (2026-12-10): d18 built; `XH18.MKE` `adb3fab7…` for `hw18`; R2's criteria written** (entry "d18, the live row").
 - d18 (`ca1c5f2`, `shared:` `775f1dc`): the live row: per processor a state cell and its PC field, and the copy cell. Host test PASS, two clean G5 builds `31d3f88a…`, 502 imports as d17.
 - R2: PIR 0, 2 and 4 on `hw18`, 480 min or a STOP; the checks add H6 (the live row's cost) and L1 (the owner's eyes).
@@ -343,6 +347,34 @@ make -C XenonPlatform OSX_VERSION=tiger DARLING_SHELL= AS=/usr/bin/as \
 ```
 
 - Firmware passes no boot-args and the console has no working NVRAM. Test builds enable a feature with a personality property in the test mkext, for example `XenonPmapStats`.
+
+## 2026-12-10: Tiger's checks of `XH18.MKE` PASS; R3's files on the SSD: **both three-processor hangs came at the load loop's process starts** (07:13 to 07:15 by `date`, my claim, read only; after `gpu`'s release at 07:00)
+
+**Tiger's checks of `XH18.MKE` `adb3fab7…`** (on the default start of 06:56:47, `~/osx360-platform/hw18/`): **PASS.**
+- `mkextunpack -d`: exit 0, 8 kexts.
+- 7 kexts byte-identical (executables and plists) with `XH16.MKE` as unpacked on 12-09. The stick's `XH16.MKE` reads `6baef650…`.
+- XenonPlatform: executable `31d3f88a…`, plist `81b7fabf…`.
+- `kextload -n -t -z`: "appears to be valid", exit 0.
+- `kextload -n -z -s sym -a fish.goldfish64.osx360.XenonPlatform@0x1e4bd000`: exit 0, no output, 0 undefined; symbol file 139,900 bytes.
+- `/mach_kernel` `def99c6e…`.
+
+**R3's files** (copies `rec-R3.txt` `b86d8c6e…`, `load-R3.txt` `5233619a…`, `system-log-R3.txt` `16283aac…` on the Xbox, the PC (`session-baseline/2026-12-10-hw16-r3/`) and the G5 (`records/2026-12-10/r3-hw16/`), MD5-checked):
+- The SSD's last fsynced recorder line is 06:35:08, 3 s before the live copy's 06:35:11 (B: 7 s). `rec.err` and `load.err` are empty.
+- `system.log`: after PIR 1's start (05:30:19) the kernel wrote only the screen copy's timing lines, the last at 06:35:04. Nothing else.
+- The 17th crash log is `???.crash.log`, 0 bytes, from 05:00 (before R3; the 05:02 start). Not R3's.
+
+**The finding: both hangs with three processors came at the load loop's process starts** [read: the times; inferred: the phase].
+- **How `smp6r-load.sh` works** [read]: every 60 s it writes `L<n> begin` and runs `sync`, then one perl process alone (`one=2.70` s), then forks six perl processes at once (about 9 s), then writes the result.
+- **R3:** `06:35:08 L68 begin` is the last line. The six would be forked about 3 s later (sync, perl's start and 2.70 s), so near 06:35:11. The stop came at about 06:35:11.6 on the Xbox clock (the last ping reply 06:35:21.6 on the PC, 10 s ahead), **within about a second of the six perl processes' start.**
+- **B:** the last line is L53's result (10:57:40). L54 would begin at 10:58:29, and the last live line is 10:58:29: **the stop came at L54's start.** Its `begin` line never reached the disk; the loop writes it, then `sync`, then forks perl.
+- Each 60-s cycle forks processes in two short bursts (at its start, and the six), about 1 to 2 s in all. Two stops both landing in such a burst by chance has odds of roughly (2/60)², about 0.1 %. My judgment: the hang is set off by process creation or exit (fork, exec, exit: new and freed address spaces, page faults, pmap work, TLB invalidations across processors), with three processors running.
+- With two processors, A (PIR 0 + 2) and R1 (PIR 0 + 1) each passed 120 cycles without a hang.
+- **What it changes:**
+  - A load that forks and exits processes continuously should bring the hang in minutes rather than an hour, if this holds.
+  - It points the reading of the Linux and libxenon sources at the TLB invalidation path (`tlbie`, `tlbsync`, the lock at 0x5180), which runs at every address space's teardown.
+  - R2 as written keeps the same load, so its hang time stays comparable with B and R3. A fork-storm variant would be a separate run on the lead's word.
+
+**Not done: the hour of reading** (the Linux and libxenon sources). This session's context is at 86 % and the week's Fable limit at 81 % (`get_usage`, 07:15). The lead decides whether it runs, and where (a fresh session would start with an empty context).
 
 ## 2026-12-10: d18, the live row, and its archive `XH18.MKE` for the profile `hw18`; R2's criteria (host lane, 07:00 to 07:12 by `date` and the commits; written before any run; the lead's message after 06:59)
 
