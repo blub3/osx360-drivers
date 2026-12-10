@@ -19,6 +19,10 @@
  *      line before any record, in the lead's order (check, decrementers, lock word, panicstr and
  *      debugger_cpu, externals and last vector, idle marks); six processors fit the 156-column row,
  *      and in an interrupt storm only the idle marks pass column 156.
+ *  10. d18: the live row: the keep span (1024 to 1056 at 1080), the vector classes, the PC field's
+ *      text, the layout within 720p's 156 columns; nothing drawn while off; a cell drawn only on a
+ *      change, at PIR * 25 + 2; the PC field every 16th decrementer, only its changed characters; the
+ *      copy cell; each draw's cost per PIR, the copy cell's apart;
  *   9. d17: the status row's rows for a screen height (720: 688 to 704, the band of 16 rows that starts
  *      at 688); the screen copy's ranges without them for every band size (32, 16, 8 rows, the whole
  *      screen): the row never copied, every other row copied exactly once.
@@ -45,6 +49,21 @@ static void reset(struct xhw_state *st, struct xhw_cpu *c)
 static int check(struct xhw_state *st, struct xhw_cpu *c, unsigned int *mask, int *b)
 {
     return xhw_check(st, c, XHW_MAX_CPUS, mask, b);
+}
+
+/* d18: a fake live_glyph that records each character and advances the time base by 7 ticks */
+extern unsigned int xhw_test_tb;
+static unsigned int live_n, live_col[64], live_ch[64], live_fg[64], live_bg[64];
+static void live_rec(unsigned int col, unsigned int ch, unsigned int fg, unsigned int bg)
+{
+    if (live_n < 64) {
+        live_col[live_n] = col;
+        live_ch[live_n] = ch;
+        live_fg[live_n] = fg;
+        live_bg[live_n] = bg;
+    }
+    live_n++;
+    xhw_test_tb += 7;
 }
 
 int main(void)
@@ -293,6 +312,68 @@ int main(void)
             }
         }
         CHECK(bad == 0, "bands of 32, 16, 8 and 720 rows: the row never copied, every other row once (%u wrong)", bad);
+    }
+
+    /* 10. d18: the live row */
+    {
+        unsigned int lo = 0, hi = 0;
+        char f[XHW_LIVE_PC_LEN + 1];
+        CHECK(xhw_keep_span(1080, 16, &lo, &hi) && lo == 1024 && hi == 1056, "keep span at 1080p: %u..%u", lo, hi);
+        CHECK(xhw_keep_span(720, 16, &lo, &hi) && lo == 672 && hi == 704, "keep span at 720p: %u..%u", lo, hi);
+        CHECK(xhw_live_class(0x78) == 'P' && xhw_live_class(0x2c) == 'U' && xhw_live_class(0x4c) == 'N' &&
+              xhw_live_class(0x58) == 'G' && xhw_live_class(0x20) == 'S' && xhw_live_class(0x14) == 'M' &&
+              xhw_live_class(0x7c) == 'X', "the vector classes");
+        xhw_live_pc_text(f, 0x0009b2c4, 0, 0x00093a10);
+        f[XHW_LIVE_PC_LEN] = 0;
+        CHECK(strcmp(f, "k 0009b2c4 00093a10") == 0, "the PC field: '%s'", f);
+        xhw_live_pc_text(f, 0x9000abcd, XHW_MSR_PR, 0xffffffff);
+        CHECK(strcmp(f, "u 9000abcd ffffffff") == 0, "a user PC: '%s'", f);
+        CHECK(XHW_LIVE_COLS * (XHW_MAX_CPUS - 1) + XHW_LIVE_PC_COL + XHW_LIVE_PC_LEN <= XHW_LIVE_COPY_COL - 1 &&
+              XHW_LIVE_COPY_COL < (1280 - 32) / 8, "the six fields and the copy cell fit 720p's 156 columns (copy cell at %u)",
+              (unsigned) XHW_LIVE_COPY_COL);
+
+        memset(&xhw, 0, sizeof(xhw));
+        memset(xhw_marks, 0, sizeof(xhw_marks));
+        live_n = 0;
+        xhw_live_cell(2, 'P');
+        xhw_live_pc(2, 1, 0, 2);
+        xhw_live_copy(2);
+        CHECK(live_n == 0, "nothing drawn while the live row is off (%u)", live_n);
+        xhw.live_glyph = live_rec;
+        xhw_test_tb = 1000;
+        xhw_live_cell(2, 'P');
+        CHECK(live_n == 1 && live_col[0] == 2 * 25 + 2 && live_ch[0] == 'P' && live_bg[0] == XHW_LIVE_RED,
+              "PIR 2's cell: 'P' on red at column 52 (%u, col %u)", live_n, live_col[0]);
+        CHECK(xhw_marks[2].live_ticks == 7 && xhw_marks[2].live_max == 7, "its cost: 7 ticks (%u/%u)",
+              xhw_marks[2].live_ticks, xhw_marks[2].live_max);
+        xhw_live_cell(2, 'P');
+        CHECK(live_n == 1, "the same state again: nothing drawn (%u)", live_n);
+        xhw_live_cell(2, '.');
+        xhw_live_cell(9, 'W');
+        CHECK(live_n == 2 && live_ch[1] == '.' && live_bg[1] == XHW_LIVE_GREY, "back to '.', grey; PIR 9 ignored (%u)", live_n);
+        live_n = 0;
+        for (lo = 0; lo < 15; lo++) {
+            xhw_live_pc(0, 0x0009b2c4, 0, 0x00093a10);
+        }
+        CHECK(live_n == 0, "15 decrementers: no PC drawn (%u)", live_n);
+        xhw_live_pc(0, 0x0009b2c4, 0, 0x00093a10);
+        CHECK(live_n == 19 && live_col[0] == 4 && live_ch[0] == 'k' && live_col[18] == 22 && live_ch[18] == '0' &&
+              live_fg[2] == XHW_LIVE_TEXT, "the 16th: all 19 characters at columns 4 to 22 (%u)", live_n);
+        live_n = 0;
+        for (lo = 0; lo < 16; lo++) {
+            xhw_live_pc(0, 0x0009b2d8, 0, 0x00093a10);
+        }
+        CHECK(live_n == 2 && live_col[0] == 4 + 8 && live_ch[0] == 'd' && live_col[1] == 4 + 9 && live_ch[1] == '8',
+              "the next 16th: only the 2 changed digits (%u)", live_n);
+        CHECK(xhw_marks[0].live_ticks == 19 * 7 + 2 * 7 && xhw_marks[0].live_max == 19 * 7,
+              "PIR 0's cost: %u in all, %u the longest", xhw_marks[0].live_ticks, xhw_marks[0].live_max);
+        live_n = 0;
+        xhw_live_copy(1);
+        xhw_live_copy(1);
+        xhw_live_copy(XHW_LIVE_NONE);
+        CHECK(live_n == 2 && live_col[0] == 152 && live_ch[0] == '1' && live_bg[0] == XHW_LIVE_MAGENTA &&
+              live_ch[1] == '.' && live_bg[1] == XHW_LIVE_GREY && xhw.copy_ticks == 14 && xhw_marks[1].live_ticks == 0,
+              "the copy cell: '1' on magenta, then '.', its cost apart (%u, %u)", live_n, xhw.copy_ticks);
     }
 
     printf(fails ? "XHW TEST FAIL, %d failures\n" : "XHW TEST PASS, 0 failures\n", fails);

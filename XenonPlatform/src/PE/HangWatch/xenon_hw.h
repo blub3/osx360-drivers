@@ -40,6 +40,20 @@
  * cpu_signal_handler (per_proc +0x80 message word, +0x990 counted for signal 0, +0x998 for signal 2),
  * cpu_signal (0x93844), hw_rem_map and handlePF (the lock word at 0x5180).
  *
+ * d18 (2026-12-10, docs/platform-log.md "R3's bottom row" and "d18"): the live row, one text row above
+ *     the status row, drawn straight into GPU memory by each processor itself, so a photo after an
+ *     all-at-once stop shows where each processor was without any check running after it:
+ *   - per PIR p, XHW_LIVE_COLS columns from column XHW_LIVE_COLS * p: the PIR, the state cell, and the PC
+ *     field "k 0009b2c4 00093a10" (k or u, SRR0 and LR of its latest decrementer sample), redrawn by
+ *     the processor every XHW_LIVE_PC_EVERY-th decrementer, only the characters that changed;
+ *   - the cell, written only with interrupts off and only by its own processor: '.' none of our paths,
+ *     'W' the watch's check and status row, the class of an external (xhw_live_class) from the ack in
+ *     handleInterrupt to its return, 'I' XenonSMPIdle's spin read one time base XHW_LIVE_FROZEN
+ *     times in a row (a stopped time base);
+ *   - the copy cell (column XHW_LIVE_COPY_COL): the PIR of the processor that began the band being
+ *     copied, '.' between bands (XenonPE::hangWatchCopyMark, from the band copy);
+ *   - the time spent drawing, per PIR and for the copy cell (XenonHangWatchLive, XenonHangWatchLiveCopy).
+ *
  * Kernel rules: no new import (perfIntHook and interrupt() are found at run time), no 64-bit
  * division, no lock, no allocation, no logging at interrupt time.
  */
@@ -95,7 +109,12 @@ struct xhw_mark {
     volatile unsigned int ext_count;  /* external interrupts taken by handleInterrupt */
     volatile unsigned int ext_ipi;    /* of them, the IPI vector */
     volatile unsigned int ext_last;   /* the last vector */
-    unsigned int          pad[26];
+    volatile unsigned int live_cell;  /* d18: the character this PIR's cell shows */
+    unsigned int          live_dec;   /* d18: decrementers since the PC field was last drawn */
+    unsigned int          live_ticks; /* d18: time base ticks spent drawing this PIR's cell and field */
+    unsigned int          live_max;   /* d18: the longest single draw */
+    char                  live_pc[20];/* d18: the PC field as drawn */
+    unsigned int          pad[17];
 } __attribute__((aligned(128)));
 
 struct xhw_state {
@@ -129,7 +148,31 @@ struct xhw_state {
     unsigned int          probe_word[XHW_MAX_CPUS], probe_ret[XHW_MAX_CPUS], probe_ipi[XHW_MAX_CPUS];
     void                (*alive)(const char *text, unsigned int len);
     unsigned int        (*probe)(unsigned int cpu);  /* Tiger's cpu_signal(cpu, SIGPast, 0, 0) */
+    /* d18: draws one character of the live row (column, character, ARGB colours); 0 until the
+     * first status row was drawn and the live row blanked */
+    void                (*live_glyph)(unsigned int col, unsigned int ch, unsigned int fg, unsigned int bg);
+    volatile unsigned int copy_cell;                 /* d18: the copy cell's character */
+    unsigned int          copy_ticks, copy_max;      /* d18: time drawing it (interrupts may be on) */
 };
+
+/* d18: the live row (see the header comment). */
+#define XHW_LIVE_COLS       25
+#define XHW_LIVE_CELL_COL   2
+#define XHW_LIVE_PC_COL     4
+#define XHW_LIVE_PC_LEN     19
+#define XHW_LIVE_COPY_COL   152
+#define XHW_LIVE_PC_EVERY   16
+#define XHW_LIVE_FROZEN     100000
+#define XHW_LIVE_NONE       0xffffffffu
+#define XHW_LIVE_FG         0xFFFFFFFFu   /* white */
+#define XHW_LIVE_GREY       0xFF505050u   /* '.' */
+#define XHW_LIVE_GREEN      0xFF007000u   /* 'W' */
+#define XHW_LIVE_BLUE       0xFF0030FFu   /* 'I' */
+#define XHW_LIVE_RED        0xFFC00000u   /* 'P', an IPI */
+#define XHW_LIVE_ORANGE     0xFFB05000u   /* the other externals */
+#define XHW_LIVE_MAGENTA    0xFFA000A0u   /* the copy cell in a band */
+#define XHW_LIVE_TEXT       0xFFFFD040u   /* the PC field: the status row's colours */
+#define XHW_LIVE_BACK       0xFF102040u
 
 extern struct xhw_cpu   xhw_cpus[XHW_MAX_CPUS];
 extern struct xhw_state xhw;
@@ -157,6 +200,12 @@ int          xhw_check(struct xhw_state *st, const struct xhw_cpu *cpus, unsigne
 unsigned int xhw_format(char *buf, unsigned int max, const struct xhw_state *st, const struct xhw_cpu *cpus,
                         unsigned int ncpu, unsigned int mask, int beat_stalled, const char *why);
 int          xhw_claim(volatile unsigned int *period, unsigned int seen, unsigned int now);
+int          xhw_keep_span(unsigned int height, unsigned int font_h, unsigned int *lo, unsigned int *hi); /* d18 */
+unsigned int xhw_live_class(unsigned int vector);                                                     /* d18 */
+void         xhw_live_pc_text(char *f, unsigned int srr0, unsigned int srr1, unsigned int lr);        /* d18 */
+void         xhw_live_cell(unsigned int pir, unsigned int ch);                                        /* d18 */
+void         xhw_live_pc(unsigned int pir, unsigned int srr0, unsigned int srr1, unsigned int lr);    /* d18 */
+void         xhw_live_copy(unsigned int pir);                                                         /* d18 */
 unsigned int xhw_period(unsigned int tbu, unsigned int tbl, unsigned int shift);
 
 #endif

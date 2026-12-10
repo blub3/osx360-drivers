@@ -143,6 +143,7 @@ private:
   bool drawPanicLastRowCells(const char *text, UInt32 *drawn);   // d16: the status row at every check
   bool hangWatchCopyRanges(UInt32 height, UInt32 first, UInt32 end, unsigned int *ranges,
                            unsigned int *count);                 // d17: the screen copy without the row
+  void hangWatchCopyMark(bool inBand);                            // d18: the live row's copy cell
   void setupHangWatch(void);
   void publishHangWatch(void);
 

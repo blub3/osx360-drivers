@@ -20,6 +20,7 @@
 //
 
 #include "XenonPE.hpp"
+#include "XenonSMP.hpp"
 #include "XenosRegs.hpp"
 #include <pexpert/ppc/boot.h>
 
@@ -179,11 +180,14 @@ void XenonPE::setupPanicAndHeap(void) {
 //
 // Writes one pixel to both framebuffers. Tiled index formula from refreshFramebuffer (libxenon).
 //
+static inline UInt32 xenonTiledIndex(UInt32 x, UInt32 y, UInt32 width) {
+  return (((y >> 5) * 32 * width + ((x >> 5) << 10) + (x & 3) + ((y & 1) << 2) +
+          (((x & 31) >> 2) << 3) + (((y & 31) >> 1) << 6)) ^ ((y & 8) << 2));
+}
+
 inline void XenonPE::panicPixel(UInt32 x, UInt32 y, UInt32 width, UInt32 rowWords, UInt32 argb) {
-  UInt32 index = (((y >> 5) * 32 * width + ((x >> 5) << 10) + (x & 3) + ((y & 1) << 2) +
-                  (((x & 31) >> 2) << 3) + (((y & 31) >> 1) << 6)) ^ ((y & 8) << 2));
   ((volatile UInt32 *)_fbMem)[x + y * rowWords] = argb;
-  ((volatile UInt32 *)_gpuMem)[index] = OSSwapHostToLittleInt32(argb);
+  ((volatile UInt32 *)_gpuMem)[xenonTiledIndex(x, y, width)] = OSSwapHostToLittleInt32(argb);
 }
 
 //
@@ -294,6 +298,30 @@ void XenonPE::drawPanicScreen(const char *title, const char *text) {
 //
 static volatile bool sStatusRowShown = false;   // d17: the row was drawn; the screen copy skips it
 
+//
+// d18: the live row (xenon_hw.h), one text row above the status row, drawn into GPU memory only: the
+// screen copy leaves it alone like the status row (xhw_keep_span), so the frame buffer is not needed.
+// Called with interrupts off by the processor that owns the cell, or by the band copy for its cell.
+//
+static volatile UInt32 *sLiveGpu = NULL;
+static const UInt8     *sLiveFont = NULL;
+static UInt32           sLiveWidth = 0, sLiveY = 0, sLiveColumns = 0;
+
+extern "C" void xenonLiveGlyph(unsigned int col, unsigned int ch, unsigned int fg, unsigned int bg) {
+  if (sLiveGpu == NULL || col >= sLiveColumns) {
+    return;
+  }
+  const UInt8 *glyph = sLiveFont + (ch & 0xFF) * kIsoFontHeight;
+  UInt32 x0 = 16 + col * kIsoFontWidth;
+  UInt32 fgLE = OSSwapHostToLittleInt32(fg), bgLE = OSSwapHostToLittleInt32(bg);
+  for (UInt32 gy = 0; gy < kIsoFontHeight; gy++) {
+    for (UInt32 gx = 0; gx < kIsoFontWidth; gx++) {
+      sLiveGpu[xenonTiledIndex(x0 + gx, sLiveY + gy, sLiveWidth)] = ((glyph[gy] & (1 << gx)) != 0) ? fgLE : bgLE;
+    }
+  }
+  __asm__ volatile ("eieio" ::: "memory");
+}
+
 bool XenonPE::drawPanicLastRowCells(const char *text, UInt32 *drawn) {
   PE_Video video;
   getConsoleInfo(&video);
@@ -305,8 +333,10 @@ bool XenonPE::drawPanicLastRowCells(const char *text, UInt32 *drawn) {
     return false;
   }
   UInt32 columns = (width - 32) / kIsoFontWidth;
+  unsigned int k0 = y0, k1 = y1;
+  bool live = xhw_keep_span(height, kIsoFontHeight, &k0, &k1) != 0;   // d18: the live row above it too
   if (!sStatusRowShown) {
-    for (UInt32 y = y0; y < y1; y++) {
+    for (UInt32 y = k0; y < k1; y++) {
       for (UInt32 x = 0; x < width; x++) {
         panicPixel(x, y, width, rowWords, kPanicBackground);
       }
@@ -334,6 +364,25 @@ bool XenonPE::drawPanicLastRowCells(const char *text, UInt32 *drawn) {
   *drawn = length;
   __asm__ volatile ("sync" ::: "memory");
   sStatusRowShown = true;
+  if (live && xhw.live_glyph == 0) {
+    // d18: the live row's fixed parts, then the processors may draw their own cells and fields.
+    sLiveGpu = (volatile UInt32 *)_gpuMem;
+    sLiveFont = _isoFont;
+    sLiveWidth = width;
+    sLiveY = k0;
+    sLiveColumns = columns;
+    for (UInt32 p = 0; p < XHW_MAX_CPUS; p++) {
+      xenonLiveGlyph(p * XHW_LIVE_COLS, '0' + p, XHW_LIVE_TEXT, XHW_LIVE_BACK);
+      xenonLiveGlyph(p * XHW_LIVE_COLS + XHW_LIVE_CELL_COL, '.', XHW_LIVE_FG, XHW_LIVE_GREY);
+      xhw_marks[p].live_cell = '.';
+    }
+    xenonLiveGlyph(XHW_LIVE_COPY_COL - 1, 'c', XHW_LIVE_TEXT, XHW_LIVE_BACK);
+    xenonLiveGlyph(XHW_LIVE_COPY_COL, '.', XHW_LIVE_FG, XHW_LIVE_GREY);
+    xhw.copy_cell = '.';
+    __asm__ volatile ("sync" ::: "memory");
+    xhw.live_glyph = xenonLiveGlyph;
+    __asm__ volatile ("sync" ::: "memory");
+  }
   return true;
 }
 
@@ -345,11 +394,19 @@ bool XenonPE::drawPanicLastRowCells(const char *text, UInt32 *drawn) {
 bool XenonPE::hangWatchCopyRanges(UInt32 height, UInt32 first, UInt32 end, unsigned int *ranges, unsigned int *count) {
   unsigned int lo, hi;
   if (!sStatusRowShown || !xhw.enabled || ranges == NULL || count == NULL ||
-      !xhw_row_span(height, kIsoFontHeight, &lo, &hi)) {
+      !xhw_keep_span(height, kIsoFontHeight, &lo, &hi)) {   // d18: the live row too
     return false;
   }
   *count = xhw_copy_ranges(first, end, lo, hi, ranges);
   return true;
+}
+
+//
+// d18: for the band copy (XenonPE_GPU.cpp): true before a band, false after it. The live row's copy
+// cell shows the PIR of the processor that began the band; a no-op while the live row is off.
+//
+void XenonPE::hangWatchCopyMark(bool inBand) {
+  xhw_live_copy(inBand ? XenonSMPCurrentPIR() : XHW_LIVE_NONE);
 }
 
 //

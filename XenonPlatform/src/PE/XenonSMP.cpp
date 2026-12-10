@@ -307,15 +307,30 @@ void XenonSMPIdle(void) {
   }
   __asm__ volatile ("mftb %0" : "=r" (start));
   __asm__ volatile ("or r1,r1,r1");
+  UInt32 last = start;
+  UInt32 same = 0;
+  bool frozen = false;
   do {
     __asm__ volatile ("mftb %0" : "=r" (now));
     if (mark != NULL) {
       mark->idle_tb = now;
+      // d18: the same time base XHW_LIVE_FROZEN reads in a row (about 1 ms; a tick is 64 cycles): it has
+      // stopped, and this spin cannot end. The live row's cell says so; once, and back when it ends.
+      if (now != last) {
+        last = now;
+        same = 0;
+      } else if (++same == XHW_LIVE_FROZEN) {
+        xhw_live_cell(pir, 'I');
+        frozen = true;
+      }
     }
   } while ((now - start) < kIdleSpinTicks);
   __asm__ volatile ("or r2,r2,r2");
   if (mark != NULL) {
     mark->idle_in = 0;
+    if (frozen) {
+      xhw_live_cell(pir, '.');
+    }
   }
   __asm__ volatile ("mtmsr %0" : : "r" (msr | 0x8000U));    // EE on
 }

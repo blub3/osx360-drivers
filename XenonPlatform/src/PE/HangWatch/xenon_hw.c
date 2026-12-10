@@ -484,6 +484,160 @@ unsigned int xhw_copy_ranges(unsigned int first, unsigned int end, unsigned int 
     return n;
 }
 
+/* d18: the status row and the live row above it, rows [*lo, *hi): what the copy leaves alone and the
+ * first draw blanks. */
+int xhw_keep_span(unsigned int height, unsigned int font_h, unsigned int *lo, unsigned int *hi)
+{
+    if (!xhw_row_span(height, font_h, lo, hi) || *lo < 16 + font_h) {
+        return 0;
+    }
+    *lo = *lo - font_h;
+    return 1;
+}
+
+/* d18: the time base, for the cost of the live row's draws (the host test sets xhw_test_tb). */
+#ifdef XHW_HOST_TEST
+unsigned int xhw_test_tb;
+#define XHW_TB(v) ((v) = xhw_test_tb)
+#else
+#define XHW_TB(v) __asm__ volatile ("mftb %0" : "=r" (v))
+#endif
+
+/* d18: the cell's letter for an external interrupt's vector (XenonICRegs.hpp). */
+unsigned int xhw_live_class(unsigned int vector)
+{
+    switch (vector) {
+    case 0x08: case 0x10: case 0x70: case 0x78:
+        return 'P';                                   /* the IPIs */
+    case 0x14:
+        return 'M';                                   /* SMC */
+    case 0x20: case 0x24:
+        return 'S';                                   /* SATA */
+    case 0x2c: case 0x30: case 0x34: case 0x38:
+        return 'U';                                   /* USB */
+    case 0x40: case 0x44:
+        return 'A';                                   /* XMA, audio */
+    case 0x4c:
+        return 'N';                                   /* Ethernet */
+    case 0x58:
+        return 'G';                                   /* Xenos */
+    case 0x74:
+        return 'K';                                   /* the clock */
+    default:
+        return 'X';
+    }
+}
+
+static unsigned int xhw_live_bg(unsigned int ch)
+{
+    switch (ch) {
+    case '.': return XHW_LIVE_GREY;
+    case 'W': return XHW_LIVE_GREEN;
+    case 'I': return XHW_LIVE_BLUE;
+    case 'P': return XHW_LIVE_RED;
+    default:  return XHW_LIVE_ORANGE;
+    }
+}
+
+static void xhw_live_cost(struct xhw_mark *m, unsigned int t0)
+{
+    unsigned int t1, d;
+
+    XHW_TB(t1);
+    d = t1 - t0;
+    m->live_ticks = m->live_ticks + d;
+    if (d > m->live_max) {
+        m->live_max = d;
+    }
+}
+
+/* d18: "k 0009b2c4 00093a10": k or u (SRR1's PR), SRR0, LR; XHW_LIVE_PC_LEN characters, no terminator. */
+void xhw_live_pc_text(char *f, unsigned int srr0, unsigned int srr1, unsigned int lr)
+{
+    unsigned int k;
+
+    f[0] = (srr1 & XHW_MSR_PR) ? 'u' : 'k';
+    f[1] = ' ';
+    for (k = 0; k < 8; k++) {
+        f[2 + k] = "0123456789abcdef"[(srr0 >> (28 - 4 * k)) & 0xf];
+        f[11 + k] = "0123456789abcdef"[(lr >> (28 - 4 * k)) & 0xf];
+    }
+    f[10] = ' ';
+}
+
+/* d18: this PIR's cell. Called with interrupts off by the processor with this PIR only: nothing else
+ * writes the cell or the mark. Draws only on a change. */
+void xhw_live_cell(unsigned int pir, unsigned int ch)
+{
+    struct xhw_mark *m;
+    unsigned int t0;
+
+    if (xhw.live_glyph == 0 || pir >= XHW_MAX_CPUS) {
+        return;
+    }
+    m = &xhw_marks[pir];
+    if (m->live_cell == ch) {
+        return;
+    }
+    XHW_TB(t0);
+    m->live_cell = ch;
+    xhw.live_glyph(pir * XHW_LIVE_COLS + XHW_LIVE_CELL_COL, ch, XHW_LIVE_FG, xhw_live_bg(ch));
+    xhw_live_cost(m, t0);
+}
+
+/* d18: the PC field, from the processor's own decrementer hook: every XHW_LIVE_PC_EVERY-th call draws
+ * the characters that differ from what is on the screen. */
+void xhw_live_pc(unsigned int pir, unsigned int srr0, unsigned int srr1, unsigned int lr)
+{
+    struct xhw_mark *m;
+    char f[XHW_LIVE_PC_LEN];
+    unsigned int t0, i;
+
+    if (xhw.live_glyph == 0 || pir >= XHW_MAX_CPUS) {
+        return;
+    }
+    m = &xhw_marks[pir];
+    m->live_dec = m->live_dec + 1;
+    if (m->live_dec < XHW_LIVE_PC_EVERY) {
+        return;
+    }
+    m->live_dec = 0;
+    XHW_TB(t0);
+    xhw_live_pc_text(f, srr0, srr1, lr);
+    for (i = 0; i < XHW_LIVE_PC_LEN; i++) {
+        if (m->live_pc[i] != f[i]) {
+            m->live_pc[i] = f[i];
+            xhw.live_glyph(pir * XHW_LIVE_COLS + XHW_LIVE_PC_COL + i, (unsigned char) f[i],
+                           XHW_LIVE_TEXT, XHW_LIVE_BACK);
+        }
+    }
+    xhw_live_cost(m, t0);
+}
+
+/* d18: the copy cell: the PIR of the processor beginning a band, XHW_LIVE_NONE after the band. Only the
+ * band copy's thread calls it; interrupts may be on, so its time is kept apart from the marks'. */
+void xhw_live_copy(unsigned int pir)
+{
+    unsigned int ch, t0, t1, d;
+
+    if (xhw.live_glyph == 0) {
+        return;
+    }
+    ch = (pir < XHW_MAX_CPUS) ? '0' + pir : '.';
+    if (xhw.copy_cell == ch) {
+        return;
+    }
+    XHW_TB(t0);
+    xhw.copy_cell = ch;
+    xhw.live_glyph(XHW_LIVE_COPY_COL, ch, XHW_LIVE_FG, (ch == '.') ? XHW_LIVE_GREY : XHW_LIVE_MAGENTA);
+    XHW_TB(t1);
+    d = t1 - t0;
+    xhw.copy_ticks = xhw.copy_ticks + d;
+    if (d > xhw.copy_max) {
+        xhw.copy_max = d;
+    }
+}
+
 #ifndef XHW_HOST_TEST
 
 static char xhw_text[4096];
@@ -625,7 +779,7 @@ void xenon_hw_off(void)
 
 int xenon_hw_hook(int type, void *ssp, unsigned int dsisr, unsigned long long dar)
 {
-    unsigned int thread, cpu, tbu, tbl, tbu2, now, seen, mask, pid, pir;
+    unsigned int thread, cpu, tbu, tbl, tbu2, now, seen, mask, pid, pir, srr0, srr1, lr;
     int beat_stalled;
     char name[XHW_NAME_LEN];
 
@@ -652,8 +806,11 @@ int xenon_hw_hook(int type, void *ssp, unsigned int dsisr, unsigned long long da
         xhw.pir_of[cpu] = pir;
     }
     xhw_proc(thread, &pid, name);
-    xhw_note2(&xhw_cpus[cpu], tbl, R32(ssp, XHW_SAVE_SRR0_LO), R32(ssp, XHW_SAVE_SRR1_LO),
-              R32(ssp, XHW_SAVE_LR_LO), thread, pid, name);
+    srr0 = R32(ssp, XHW_SAVE_SRR0_LO);
+    srr1 = R32(ssp, XHW_SAVE_SRR1_LO);
+    lr   = R32(ssp, XHW_SAVE_LR_LO);
+    xhw_note2(&xhw_cpus[cpu], tbl, srr0, srr1, lr, thread, pid, name);
+    xhw_live_pc(pir, srr0, srr1, lr);                   /* d18: every XHW_LIVE_PC_EVERY-th */
 
     now  = xhw_period(tbu, tbl, xhw.shift);
     seen = xhw.period;
@@ -661,6 +818,7 @@ int xenon_hw_hook(int type, void *ssp, unsigned int dsisr, unsigned long long da
         return XHW_NOT_HANDLED;
     }
     __asm__ volatile ("sync" ::: "memory");
+    xhw_live_cell(pir, 'W');                            /* d18: in the check and its draw */
     xhw_snapshot(&xhw, tbl);
     if (xhw_check(&xhw, xhw_cpus, XHW_MAX_CPUS, &mask, &beat_stalled) && xhw.emit != 0) {
         unsigned int len = xhw_format(xhw_text, sizeof(xhw_text), &xhw, xhw_cpus, XHW_MAX_CPUS, mask,
@@ -679,6 +837,7 @@ int xenon_hw_hook(int type, void *ssp, unsigned int dsisr, unsigned long long da
             xhw.alive_max = xhw.alive_ticks;
         }
     }
+    xhw_live_cell(pir, '.');
     __asm__ volatile ("sync" ::: "memory");
     return XHW_NOT_HANDLED;
 }

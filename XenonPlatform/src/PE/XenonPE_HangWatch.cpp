@@ -189,8 +189,8 @@ void XenonPE::setupHangWatch(void) {
   XESYSLOG("Hang watch installed on perfIntHook at 0x%08lx: record %s at 0x%X, font %p, sinks %s",
            (unsigned long) sHangHookAddr, _hangRecordMap != NULL ? "mapped" : "not mapped",
            kXenonHangRecordBase, _isoFont, _hangWatchSinks ? "on" : "off");
-  XESYSLOG("Hang watch d17 (status row at every check, kept from the screen copy): hook 0x%08lx, PerProcTable 0x%08lx, panicstr %p, debugger_cpu %p, "
-           "debugger_sync %p, probe %s (cpu_signal %p)",
+  XESYSLOG("Hang watch d18 (status row at every check, kept from the screen copy; live row: cells, PC every %u decrementers): hook 0x%08lx, PerProcTable 0x%08lx, panicstr %p, debugger_cpu %p, "
+           "debugger_sync %p, probe %s (cpu_signal %p)", (unsigned) XHW_LIVE_PC_EVERY,
            (unsigned long) xhw.self_addr, (unsigned long) xhw.perproc_table, xhw.panicstr_p,
            xhw.debugger_cpu_p, xhw.debugger_sync_p, xhw.probe_on ? "on" : "off", sHangCpuSignal);
 }
@@ -279,6 +279,19 @@ void XenonPE::publishHangWatch(void) {
     }
   }
   setProperty("XenonHangWatchTicks", ticks);
+  // d18: the live row's drawing, time base ticks per PIR "in all/longest", and the copy cell's.
+  char live[6 * 24 + 1];
+  n = 0;
+  for (UInt32 i = 0; i < XHW_MAX_CPUS; i++) {
+    n += snprintf(live + n, sizeof(live) - n, "%s%u/%u", i ? " " : "", xhw_marks[i].live_ticks, xhw_marks[i].live_max);
+    if (n >= sizeof(live)) {
+      break;
+    }
+  }
+  setProperty("XenonHangWatchLive", live);
+  char copy[24];
+  snprintf(copy, sizeof(copy), "%u/%u", xhw.copy_ticks, xhw.copy_max);
+  setProperty("XenonHangWatchLiveCopy", copy);
 }
 
 //

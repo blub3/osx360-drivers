@@ -222,6 +222,16 @@ IOInterruptAction XenonInterruptController::getInterruptHandlerAddress(void) {
 }
 
 //
+// d18 (hang watch on): sets this hardware thread's live cell back to '.' at every return of
+// handleInterrupt; a no-op while the live row is off.
+//
+struct XenonLiveExit {
+  UInt32 pir;
+  explicit XenonLiveExit(UInt32 p) : pir(p) {}
+  ~XenonLiveExit() { xhw_live_cell(pir, '.'); }
+};
+
+//
 // Handles all incoming interrupts for this controller and forwards to the appropriate vectors.
 // Overrides IOInterruptController::handleInterrupt().
 //
@@ -245,7 +255,9 @@ IOReturn XenonInterruptController::handleInterrupt(void *refCon, IOService *nub,
     if (vectorIndex == kXenonIPIVector) {
       mark->ext_ipi = mark->ext_ipi + 1;
     }
+    xhw_live_cell(pir, xhw_live_class(vectorIndex));   // d18: the live row's cell, from here to the return
   }
+  XenonLiveExit liveExit(pir);
   writeICReg64(pir, kXenonICRegPriority, 0x7C);
   eieio();
   readICReg64(pir, kXenonICRegPriority);
