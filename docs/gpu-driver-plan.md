@@ -133,6 +133,14 @@ The tasks of `docs/GPU-DRIVER-ROADMAP.md`. Update a row exactly as the rows abov
 
 Newest first.
 
+- **2026-12-11 13:54, C-05 H5: Tiger's checks of `XL2A.MKE` PASS; level 2's sitting is ready apart from the owner (queue 57).**
+  - On `rfsen` 13:49:47 (the owner's power cycle after T11, cache boot, one processor, nothing loaded), desk free, 13:53 to 13:54.
+  - `mkextunpack` of `XL2A.MKE` `852dac4b…` against the stick's `XRSN.MKE` `92025222…`: the 8 kexts byte-identical; XenosGPU `d4c6b686…` / plist `0767ea63…`, XenosAccel `2b786aec…` / plist `9b9abc70…`.
+  - `kextload -n -t -z`: valid for both. The no-load link: exit 0 for both, with every loaded kext's address from `kextstat` (33) and the kext's own pretend address.
+    - Two earlier tries were the tool's form, not the kexts: `-A` alone lacks the kext's own address ("missing load address during symbol generation"), and `-A` with `-a` is refused (usage). Kept in `gpu-work/l2a-tiger-check/`.
+  - Ready: `XL2A.MKE`, `L2A.ELF` `fcccd28a…`, `l2-install.sh`, `l2-start-check.sh`, `l2-scene.sh`, criteria 1 to 8, the run sheet (sections 4 and 7).
+- **Next step:** the level-2 sitting on the owner's go (queue 57; the lead proposes it, likely 2026-12-12). Before it, if the owner makes `fsw1` the default, rebuild `XL2A.MKE` on `XFS1.MKE` and repeat these checks. After a pass, r10 and the install script go to `main` by a merge branch.
+
 - **2026-12-11 13:09, queue 35 (`fsw1`, decision 13) PASSED: the short display error at the start is gone with `XenonFBSwitchFirst`. Merge branch `gpu/main-fsw1` `1e24d06`.**
   - **Criterion 1 (the owner's eye),** decided on the second watched start: shutdown 13:00:02, the owner's eject, booted 13:03:20 (the lead's record).
     - The owner's words, 13:06: "I couldn't see the \"white\" display error in the start sequence, it wasn't there, your fix worked."
@@ -154,7 +162,7 @@ Newest first.
   - **The lead:** the archive's size is no objection (`XH22.MKE` and `XH23.MKE`, 505,248 bytes, booted today). `L2A.ELF` is ordered from `firmware`.
   - **Tiger's checks of `XL2A.MKE`:** not before 14:00 today. They come at the first free desk after `platform`'s eight-hour run this evening, or when `desk.sh status` says free and no run is announced.
   - `main` `575751c` merged into the branch.
-  - **Next step (12:44, 2026-12-11):**
+  - **Was next step (12:44, 2026-12-11):**
     - Criterion 7's tiny scene with the installed pieces: `tools/gpu/l2-scene.sh`, from `ws-g3.sh`'s `capture_background`, `capture_scene`, `run_scene` and `ws-scene.py`.
       - The GL-off references are captured in the off-switch phase of start 5 (GPU-OFF plus a GUI restart).
       - The scene and the direct check run after GPU-OFF is removed plus a GUI restart.

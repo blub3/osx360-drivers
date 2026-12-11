@@ -196,7 +196,7 @@ All console steps need the owner's go. The lead stages the stick; `gpu` holds th
 throughout.
 
 **Before the sitting (host lane, done or to do):**
-- `XL2A.MKE` `852dac4b…` built (6.3). Tiger's checks: `tools/gpu/l2a-tiger-check.sh gpu-work/l2a/XL2A.MKE` on any Tiger boot, under a claim, about 2 minutes.
+- `XL2A.MKE` `852dac4b…` built (6.3). **Tiger's checks PASS, 2026-12-11 13:54** on `rfsen` 13:49:47 (cache boot, nothing loaded): `mkextunpack` of `XL2A.MKE` against the stick's `XRSN.MKE` `92025222…`, the 8 kexts byte-identical (binaries and plists); XenosGPU `d4c6b686…` plist `0767ea63…`, XenosAccel `2b786aec…` plist `9b9abc70…`; `kextload -n -t -z` valid for both; the no-load link `kextload -n -z -a …` (33 loaded kexts' addresses from `kextstat`, the kext's own pretend address) exit 0 for both, symbol files written; no Xenos kext loaded after. Queue 57.
 - `L2A.ELF` from `firmware`: `RFSEN.ELF` with the archive name `XL2A.MKE`.
 - GLD r10: `~/osx360-build/gpu/r10-out/GLDriverXenos-direct` `ebd7cb2c3ca6274bae66e442ab7e0fd4`. The plug-in: `osx360-build/tools-out/null2d/XenosNull2D.plugin` `9ebd189035ec3f384871720f9d1a2270`.
 - The configuration line: `direct 2147483647 480000 3 paced cache lazy private pictures alphazero reuse quick`.

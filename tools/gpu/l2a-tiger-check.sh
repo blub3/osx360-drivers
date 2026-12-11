@@ -2,7 +2,7 @@
 # l2a-tiger-check.sh: Tiger's checks of the level-2 archive before it goes on the stick (the mkext composition rule;
 # docs/gpu-c05-boot-plan.md, 6.3). On any running Tiger boot, under a claim by gpu: copy XL2A.MKE to /tmp on the Xbox, unpack
 # it and the stick's XRSN.MKE with Tiger's mkextunpack, compare the 8 kexts of XRSN file by file, check the two added ones by
-# MD5, and run Tiger's no-load link check (kextload -n -t) on each added kext. Loads nothing; the stick and /System are only
+# MD5, and run Tiger's no-load link check (kextload -n -t -z, and the no-load link kextload -n -z -A -s against the loaded families) on each added kext. Loads nothing; the stick and /System are only
 # read. About 2 minutes.
 #   l2a-tiger-check.sh XL2A.MKE_ON_THIS_COMPUTER [--dry]
 set -u
@@ -24,7 +24,11 @@ $S -n xbox "cd /tmp/l2a-check && echo \"XL2A \$(md5 -q XL2A.MKE)\"
   for k in \$(ls r); do n=\${k%.kext}; if cmp -s r/\$k/Contents/MacOS/\$n u/\$k/Contents/MacOS/\$n && cmp -s r/\$k/Contents/Info.plist u/\$k/Contents/Info.plist; then echo \"same \$n\"; else echo \"DIFFERENT \$n\"; fi; done
   echo \"XenosGPU \$(md5 -q u/XenosGPU.kext/Contents/MacOS/XenosGPU) plist \$(md5 -q u/XenosGPU.kext/Contents/Info.plist)\"
   echo \"XenosAccel \$(md5 -q u/XenosAccel.kext/Contents/MacOS/XenosAccel) plist \$(md5 -q u/XenosAccel.kext/Contents/Info.plist)\"
-  sudo chown -R root:wheel u; for k in XenosGPU XenosAccel; do echo \"== link check \$k\"; sudo kextload -n -t u/\$k.kext 2>&1 | grep -v sudo: | tail -3; done
+  sudo chown -R root:wheel u; loaded=\$(kextstat | awk 'NR > 1 && \$3 != \"0x0\" {printf \" -a %s@%s\", \$6, \$3}'); echo \"loaded kexts given: \$(echo \$loaded | wc -w | awk '{print \$1 / 2}')\"
+  mkdir sym; for k in XenosGPU XenosAccel; do echo \"== link check \$k\"; sudo kextload -n -t -z u/\$k.kext 2>&1 | grep -v sudo: | tail -3
+    id=\$(defaults read \$PWD/u/\$k.kext/Contents/Info CFBundleIdentifier)   # the kext's own pretend address; the loaded ones' from kextstat (-A cannot be given with -a)
+    sudo kextload -n -z \$loaded -a \$id@0x5a000000 -s sym u/\$k.kext > sym/\$k.out 2>&1; echo \"no-load link \$k (\$id): exit \$?\"; tail -3 sym/\$k.out; done
+  ls sym | sed 's/^/symbol file: /'
   kextstat | grep -c -i xenos | sed 's/^/xenos kexts loaded: /'
   cd /tmp && sudo rm -rf /tmp/l2a-check" | tee "$out/check.txt"
 "$desk" release gpu "XL2A.MKE Tiger checks done; nothing loaded; /tmp/l2a-check removed" | tail -1
@@ -35,5 +39,6 @@ grep -q "stick XRSN: .* $XRSN" "$out/check.txt" || r=FAIL
 grep -q "^XenosGPU d4c6b686855f5c47e60455b89e2bf21a plist 0767ea638278e16e3ec5d2592f870c50" "$out/check.txt" || r=FAIL
 grep -q "^XenosAccel 2b786aec6763345e1e13cecca0a19d36 plist 9b9abc70894e52cd31f4577b91787a24" "$out/check.txt" || r=FAIL
 [ "$(grep -ci 'appears to be valid\|appears to be loadable\|no problems' "$out/check.txt")" -ge 2 ] || r=FAIL
+[ "$(grep -c '^no-load link Xenos[A-Za-z]* (.*): exit 0$' "$out/check.txt")" = 2 ] || r=FAIL
 grep -qi "error\|undefined\|not valid" "$out/check.txt" && r=FAIL
 echo "l2a Tiger check: $r"
