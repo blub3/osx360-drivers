@@ -131,15 +131,15 @@ bool XenonAudioDevice::initHardware(IOService *provider) {
   _idleSignal    = readKeyNumber("XenonAudioIdleSignal", kXenonAudioIdleSignalMax);
   if ((_keepRunning != 0) || (_idleSignal != 0) || _testKnobs) {
     measureTimeBase();
-    XESYSLOG("AU-1 candidates: keep running %u, idle signal %u LSB, time base %u ticks/s",
-             _keepRunning, _idleSignal, _ticksPerSecond);
+    XESYSLOG("AU-1 candidates: keep running %u, idle signal %u LSB, time base from the audio clock",
+             _keepRunning, _idleSignal);
   }
 
   // Timer study, 0 (as before) unless the profile's mkext sets the key.
   _timerWrap = readKeyNumber("XenonAudioTimerWrap", kXenonAudioTimerWrapMax);
   if (_timerWrap != 0) {
     measureTimeBase();
-    XESYSLOG("Timer study: wrap mode %u, time base %u ticks/s", _timerWrap, _ticksPerSecond);
+    XESYSLOG("Timer study: wrap mode %u, time base from the audio clock", _timerWrap);
   }
 
   // AU-3 candidate: the old volume table unless the key is a number from 0 to 60 (a missing key or
@@ -406,17 +406,16 @@ UInt32 XenonAudioDevice::readKeyNumber(const char *key, UInt32 max) {
 }
 
 //
-// Measures the time base frequency over 10 ms (no extra kernel imports). Values outside
-// 1 to 200 MHz are not used: mode 2 of KeepRunning then falls back to mode 1.
+// The time base frequency by delay, logged only since au10: on the au8 boot it gave 625,813,000 and
+// on the au9 boot 681,327,000 and then 50,513,000, so whether it is right depends on the load during
+// initHardware. The time base the driver uses comes from the audio clock (learnTimeBase). The
+// figures are kept for the success line of learnTimeBase.
 //
 void XenonAudioDevice::measureTimeBase(void) {
   UInt32 tb0;
   UInt32 ticks;
   UInt32 best = 0xFFFFFFFF;
 
-  if (_ticksPerSecond != 0) {
-    return;
-  }
   // Time base ticks during IODelay(1000), eight times; the shortest counts. A thread that loses the
   // processor during the spin only makes it longer: on the au1 boot one IODelay(10000) gave 6.6 times
   // the kernel's 50 MHz (docs/audio-interrupt.md, block A). No new kernel import (the kernel's clock
@@ -429,11 +428,11 @@ void XenonAudioDevice::measureTimeBase(void) {
       best = ticks;
     }
   }
-  _ticksPerSecond = best * 1000;
-  if ((_ticksPerSecond < 1000000) || (_ticksPerSecond > 200000000)) {
-    XESYSLOG("Time base %u ticks/s out of range, not used", _ticksPerSecond);
-    _ticksPerSecond = 0;
+  if (_delayTries < 2) {
+    _delayTicksPerSecond[_delayTries] = best * 1000;
   }
+  _delayTries++;
+  XESYSLOG("Time base by delay, try %u: %u ticks/s (logged only)", _delayTries, best * 1000);
 }
 
 //
@@ -567,39 +566,61 @@ void XenonAudioDevice::noteWrap(UInt32 now) {
 }
 
 //
-// The time base from the audio clock, for wrap mode 1 when the boot's measurement failed (on au8 at
-// boot IODelay(1000) lasted 12.5 ms, docs/audio-interrupt.md "2026-12-11 13:17"). One wrap is 16,384
-// frames at 48 kHz (341.333 ms), so ticks per second = mean period * 375 / 128. A run counts only
-// with at least 9 wraps (the first and last stamp's lateness is divided by 8 periods or more), at
-// most kXenonAudioWrapsForMeanMax (the 32-bit time base difference stays below 2^32), no period more
-// than 1/16 away from another (a tick starved for more than about 21 ms, as at boot), and a result
-// of 45 to 55 million (the kernel's 50 MHz, +-10 %). Otherwise the line says why, the time base stays
-// 0 (wraps stamped at the tick, as on au8), and the next run tries again, 8 runs at most per boot.
-// 32-bit division only.
+// The time base from the audio clock, the only source of the time base since au10 (the delay
+// measurement at boot is right or wrong by chance: docs/audio-interrupt.md, "2026-12-11 13:59").
+// At an engine stop in wrap mode 1 while no time base is known: one wrap is 16,384 frames at
+// 48 kHz (341.333 ms), so ticks per second = mean wrap period * 375 / 128, the mean taken from the
+// first and last stamped wrap of the run. A run counts only with 9 to kXenonAudioWrapsForMeanMax
+// wraps (the 32-bit span stays below 2^32 at 50 MHz), no wrap missed (no period 1.5 times the
+// shortest, none lost), the longest gap between two ticks at most 1 % of the span (each stamp is
+// late by at most that gap, so the result is off by 1 % or less), and a result of 45 to 55
+// million (the kernel's 50 MHz, +-10 %). Otherwise the time base stays 0: wraps are stamped at the
+// tick that sees them (au8's mode 1, crackle 1 of 5 there), and the next run of 9 wraps or more
+// tries again, every run until one counts; the first 8 refusals of a boot are logged with the
+// reason. Once set, it holds for the boot. Mode 2 of KeepRunning uses it too (and needs mode 1 to
+// learn it). 32-bit division only.
 //
 void XenonAudioDevice::learnTimeBase(void) {
   UInt32 mean;
   UInt32 perSecond;
 
-  if ((_ticksPerSecond != 0) || (_timerWrap == 0) || (_wrapSeen < 9) || (_tbTries >= 8)) {
+  UInt32 span;
+  bool   quiet;
+
+  if ((_ticksPerSecond != 0) || (_timerWrap == 0) || (_wrapSeen < 9) || (_wrapSeen > kXenonAudioWrapsForMeanMax)) {
     return;
   }
   _tbTries++;
-  if (_wrapSeen > kXenonAudioWrapsForMeanMax) {
+  quiet     = (_tbTries > 8);
+  span      = _wrapLast - _wrapFirst;
+  mean      = span / (_wrapSeen - 1);
+  perSecond = (mean / 128) * 375;
+  // A wrap no tick saw makes one period about twice the others and the mean wrong.
+  if ((_diagLost != 0) || (_wrapMax >= (_wrapMin + (_wrapMin / 2)))) {
+    if (!quiet) {
+      XESYSLOG("Time base from the audio clock: run %u not used, a wrap missed (periods %u to %u ticks, lost %u)",
+               _tbTries, _wrapMin, _wrapMax, _diagLost);
+    }
     return;
   }
-  mean      = (_wrapLast - _wrapFirst) / (_wrapSeen - 1);
-  perSecond = (mean / 128) * 375;
-  if ((_wrapMax - _wrapMin) > (mean / 16)) {
-    XESYSLOG("Time base from the audio clock: run %u not used, wrap periods %u to %u ticks", _tbTries, _wrapMin, _wrapMax);
+  // Each stamp is late by at most the longest gap between two ticks, so the span is wrong by at
+  // most that gap: used only if that is 1 % of the span or less.
+  if (_diagMaxGap > (span / 100)) {
+    if (!quiet) {
+      XESYSLOG("Time base from the audio clock: run %u not used, longest tick gap %u ticks over a span of %u",
+               _tbTries, _diagMaxGap, span);
+    }
     return;
   }
   if ((perSecond < 45000000) || (perSecond > 55000000)) {
-    XESYSLOG("Time base from the audio clock: run %u gave %u ticks/s, out of range, not used", _tbTries, perSecond);
+    if (!quiet) {
+      XESYSLOG("Time base from the audio clock: run %u gave %u ticks/s, out of range, not used", _tbTries, perSecond);
+    }
     return;
   }
   _ticksPerSecond = perSecond;
-  XESYSLOG("Time base from the audio clock: %u ticks/s (run %u, %u wraps, mean period %u ticks)", perSecond, _tbTries, _wrapSeen, mean);
+  XESYSLOG("Time base from the audio clock: %u ticks/s (run %u, %u wraps, mean period %u ticks, longest tick gap %u); the boot's delay figures %u and %u ticks/s",
+           perSecond, _tbTries, _wrapSeen, mean, _diagMaxGap, _delayTicksPerSecond[0], _delayTicksPerSecond[1]);
 }
 
 //
@@ -617,7 +638,7 @@ bool XenonAudioDevice::setupInterrupt(IOService *provider) {
   // Time base ticks per second, for the storm guard (no extra kernel imports).
   tb0 = readTimeBaseLower();
   IODelay(10000);
-  _ticksPerSecond = (readTimeBaseLower() - tb0) * 100;
+  _stormTicksPerSecond = (readTimeBaseLower() - tb0) * 100;
 
   _intEventSource = IOFilterInterruptEventSource::filterInterruptEventSource(this,
     OSMemberFunctionCast(IOInterruptEventSource::Action, this, &XenonAudioDevice::handleInterrupt),
@@ -630,7 +651,7 @@ bool XenonAudioDevice::setupInterrupt(IOService *provider) {
   }
 
   XESYSLOG("Interrupt-driven position updates enabled (channel 1 control %08X -> %08X, %u ticks/s)",
-           control1, readReg32(kXenonAudioRegControl1), _ticksPerSecond);
+           control1, readReg32(kXenonAudioRegControl1), _stormTicksPerSecond);
   return true;
 }
 
@@ -644,7 +665,7 @@ bool XenonAudioDevice::filterInterrupt(IOFilterInterruptEventSource *source) {
   writeReg32(kXenonAudioRegControl, (readReg32(kXenonAudioRegControl) & ~kXenonAudioRegControlStatusMask) | _ackMask);
   _intCount++;
 
-  if ((now - _intWindowStart) >= _ticksPerSecond) {
+  if ((now - _intWindowStart) >= _stormTicksPerSecond) {
     _intWindowStart = now;
     _intWindowCount = 0;
   }

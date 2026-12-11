@@ -77,6 +77,11 @@ private:
   UInt32                        _intWindowStart;
   UInt32                        _intWindowCount;
   UInt32                        _ticksPerSecond;
+  // The boot's delay figures, logged only (au10: the audio clock is the only source of
+  // _ticksPerSecond), and the interrupt study's own storm guard window.
+  UInt32                        _delayTicksPerSecond[2];
+  UInt32                        _delayTries;
+  UInt32                        _stormTicksPerSecond;
   volatile UInt32               _intCount;
 
   // Test switches. Defaults: acknowledge 0x1C, position fix and interrupt mode as configured.
