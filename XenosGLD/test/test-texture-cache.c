@@ -63,6 +63,7 @@ static void evictForTest(XtcEntry *e) {
   cache.poolCount++;
   cache.poolBytes += e->storage.bytes;
   free(e->hash);
+  free(e->valid);
   memset(e, 0, sizeof *e);
 }
 
@@ -351,6 +352,96 @@ int main(void) {
     xtc_next_update(&cache);
     expect(xtc_use(&cache, &k, tex[3], 200, 33, &gpu, &pitch) == 1 && cache.counts.missSameKey == 1,
            "sizes: same key, other size", (long)cache.counts.missSameKey, 0);
+    xtc_drop_all(&cache);
+  }
+
+  /* "part" (2026-12-11): only the tiles under the needed rectangle are hashed and written */
+  {
+    enum { PW = 700, PH = 300 };
+    static uint32_t pt[PW * PH], prev[PW * PH];
+    uint32_t x, y, j, h1[2], h2[2], it, bad = 0, refusedSeen = 0, x0, y0, x1, y1;
+    double writtenBefore;
+    for (j = 0; j < PW * PH; j++) pt[j] = rnd() | 0xff000000u;
+    xtc_hash_tile(pt, PW, PW, 5, h1);
+    xtc_hash_band(pt, PW, 5, h2);
+    expect(h1[0] == h2[0] && h1[1] == h2[1], "part: a tile of a whole band hashes as the band", (long)h1[0], (long)h2[0]);
+    xtc_hash_tile(pt + 3, PW, 100, 16, h1);
+    pt[3 + 15 * PW + 99] ^= 1;
+    xtc_hash_tile(pt + 3, PW, 100, 16, h2);
+    expect(h1[0] != h2[0] || h1[1] != h2[1], "part: a tile's last texel changes its hash", (long)h1[0], (long)h2[0]);
+    pt[3 + 15 * PW + 99] ^= 1;
+    xtc_hash_tile(pt + 3, PW, 100, 16, h2);
+    expect(h1[0] == h2[0] && h1[1] == h2[1], "part: the stride: texels outside the tile do not count", (long)h1[0], (long)h2[0]);
+
+    /* off: a smaller rectangle still stages everything (as before) */
+    xtc_init(&cache, &hooks, 8u << 20);
+    k = key(200);
+    expect(xtc_use_part(&cache, &k, pt, PW, PH, 10, 10, 20, 20, &gpu, &pitch) == 1 && same(gpu, pitch, pt, PW, PH) &&
+           cache.counts.bytesSkipped == 0 && cache.counts.bytesWritten == (double)PW * PH * 4,
+           "part off: the whole source written", (long)cache.counts.bytesWritten, (long)cache.counts.bytesSkipped);
+    xtc_drop_all(&cache);
+
+    /* on: a miss writes the needed tiles only */
+    xtc_init(&cache, &hooks, 8u << 20);
+    xtc_set_part(&cache, 1);
+    k = key(201);
+    expect(xtc_use_part(&cache, &k, pt, PW, PH, 130, 20, 250, 40, &gpu, &pitch) == 1, "part: a miss", 0, 0);
+    {
+      const XtcEntry *e = entryAt(gpu);
+      uint32_t inside = 1, outside = 1;
+      for (y = 16; y < 48; y++) for (x = 128; x < 256; x++) if (e->storage.cpu[y * pitch + x] != pt[y * PW + x]) inside = 0;
+      for (y = 0; y < PH; y++) for (x = 0; x < PW; x++)
+        if ((y < 16 || y >= 48 || x < 128 || x >= 256) && e->storage.cpu[y * pitch + x] != 0) outside = 0;
+      expect(inside && outside, "part: a miss writes tiles (16..48) x (128..256) only", (long)inside, (long)outside);
+      expect(cache.counts.bytesWritten == 2.0 * 16 * 128 * 4 && cache.counts.bytesSkipped == (double)PW * PH * 4 - 2.0 * 16 * 128 * 4,
+             "part: written and skipped bytes", (long)cache.counts.bytesWritten, (long)cache.counts.bytesSkipped);
+      expect(e->tileCols == 128 && e->tilesAcross == 6, "part: 6 tiles of 128 across 700", (long)e->tileCols, (long)e->tilesAcross);
+    }
+    /* the same update, a tile never written is needed: refused (the caller stages it) */
+    before = cache.counts.refused;
+    expect(xtc_use_part(&cache, &k, pt, PW, PH, 0, 0, 10, 10, &gpu, &pitch) == 0 && cache.counts.refused == before + 1,
+           "part: same update, a tile never written: refused", (long)cache.counts.refused, (long)before);
+    expect(xtc_use_part(&cache, &k, pt, PW, PH, 140, 20, 200, 30, &gpu, &pitch) == 1, "part: same update, written tiles: kept", 0, 0);
+    /* a change outside the needed tiles is not written, and is written once needed */
+    xtc_next_update(&cache);
+    pt[100 * PW + 600] ^= 0x00ff00u;
+    writtenBefore = cache.counts.bytesWritten;
+    expect(xtc_use_part(&cache, &k, pt, PW, PH, 130, 20, 250, 40, &gpu, &pitch) == 1 && cache.counts.bytesWritten == writtenBefore,
+           "part: a change outside: nothing written", (long)cache.counts.bytesWritten, (long)writtenBefore);
+    xtc_next_update(&cache);
+    expect(xtc_use_part(&cache, &k, pt, PW, PH, 590, 95, 610, 105, &gpu, &pitch) == 1 &&
+           entryAt(gpu)->storage.cpu[100 * pitch + 600] == pt[100 * PW + 600], "part: needed later: written", 0, 0);
+    /* an all-zero tile is still written the first time (its hash may equal the initial 0, the valid flag decides) */
+    xtc_next_update(&cache);
+    for (y = 200; y < 216; y++) for (x = 0; x < 128; x++) pt[y * PW + x] = 0;
+    entryAt(gpu)->storage.cpu[205 * pitch + 5] = 0xdeadbeefu;
+    expect(xtc_use_part(&cache, &k, pt, PW, PH, 0, 200, 128, 216, &gpu, &pitch) == 1 &&
+           entryAt(gpu)->storage.cpu[205 * pitch + 5] == 0, "part: a zero tile written the first time", 0, 0);
+    xtc_drop_all(&cache);
+
+    /* random: after every use, the copy equals the texels inside the needed rectangle */
+    xtc_init(&cache, &hooks, 8u << 20);
+    xtc_set_part(&cache, 1);
+    k = key(202);
+    memcpy(prev, pt, sizeof pt);
+    for (it = 0; it < 3000; it++) {
+      const XtcEntry *e;
+      uint32_t n = rnd() % 4;
+      while (n--) {                                   /* change a few rectangles of texels */
+        uint32_t cx = rnd() % PW, cy = rnd() % PH, cw = 1 + rnd() % 200, ch = 1 + rnd() % 40;
+        for (y = cy; y < cy + ch && y < PH; y++) for (x = cx; x < cx + cw && x < PW; x++) pt[y * PW + x] = rnd();
+      }
+      x0 = rnd() % PW; y0 = rnd() % PH; x1 = x0 + 1 + rnd() % (PW - x0); y1 = y0 + 1 + rnd() % (PH - y0);
+      if (rnd() % 8 == 0) xtc_drop_all(&cache);
+      if (rnd() % 3) xtc_next_update(&cache);
+      if (!xtc_use_part(&cache, &k, pt, PW, PH, x0, y0, x1, y1, &gpu, &pitch)) { refusedSeen++; continue; }
+      e = entryAt(gpu);
+      for (y = y0; y < y1; y++) for (x = x0; x < x1; x++) if (e->storage.cpu[y * pitch + x] != pt[y * PW + x]) { bad++; y = y1; break; }
+    }
+    expect(bad == 0, "part: 3000 random uses, the needed rectangle always right", (long)bad, (long)refusedSeen);
+    expect(refusedSeen > 0 && refusedSeen < 3000, "part: random: some same-update refusals, not all", (long)refusedSeen, 0);
+    xtc_set_part(&cache, 0);
+    expect(cache.held == 0, "part: switching drops every copy", (long)cache.held, 0);
     xtc_drop_all(&cache);
   }
 

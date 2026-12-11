@@ -85,10 +85,10 @@ MODE=${LIMITS%% *}
 # shrinking nearest stretched copies taken) and "pictures" (B-05: drawings not understood as copies of the CPU picture); the
 # last two also after check or show; then "alphazero" (decision 16, route 1; used after direct only); the checks below use
 # the line without them.
-PACED=$(printf '%s\n' "$LIMITS" | sed -nE 's/^(refuse|check|show|direct) [0-9]+ [0-9]+ 1(( paced)?( cache)?( lazy)?( private)?( shrink)?( pictures)?( alphazero)?( texlog)?( doubles)?( stagetime)?( reuse)?( quick)?)$/\2/p')
+PACED=$(printf '%s\n' "$LIMITS" | sed -nE 's/^(refuse|check|show|direct) [0-9]+ [0-9]+ 1(( paced)?( cache)?( lazy)?( private)?( shrink)?( pictures)?( alphazero)?( texlog)?( doubles)?( stagetime)?( reuse)?( quick)?( part)?)$/\2/p')
 case "$MODE:$PACED" in direct:*|*:|check:\ shrink|show:\ shrink|check:\ pictures|show:\ pictures|check:\ shrink\ pictures|show:\ shrink\ pictures) ;; *) echo "LIMITS: \"$PACED\" only after direct"; exit 2 ;; esac
 LIMITS_BASE=${LIMITS%"$PACED"}
-echo "$LIMITS_BASE" | grep -Eq '^(refuse|check|show|direct) [0-9]+ [0-9]+ 1$' || { echo "LIMITS must be MODE UPDATES PIXELS 1 [paced] [cache] [lazy] [private] [shrink] [pictures] [alphazero] [texlog] [doubles] [stagetime] [reuse] [quick]"; exit 2; }
+echo "$LIMITS_BASE" | grep -Eq '^(refuse|check|show|direct) [0-9]+ [0-9]+ 1$' || { echo "LIMITS must be MODE UPDATES PIXELS 1 [paced] [cache] [lazy] [private] [shrink] [pictures] [alphazero] [texlog] [doubles] [stagetime] [reuse] [quick] [part]"; exit 2; }
 full_checks=0; comparison_option=(); window_check_args=
 [ "$MODE" != check ] || full_checks=1
 if [ -n "$SMALL_SCENE" ]; then

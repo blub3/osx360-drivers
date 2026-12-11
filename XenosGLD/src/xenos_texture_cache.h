@@ -18,6 +18,12 @@ enum { XTC_BAND_ROWS = 16, XTC_MAX_ENTRIES = 256, XTC_KEY_WORDS = 16 };
    misses and evictions are counted in XTC_SIZE_CLASSES classes either way: class k holds sizes below 4 KiB << k, the last
    class everything larger. */
 enum { XTC_POOL = 64, XTC_SIZE_CLASSES = 12 };
+/* "part" (2026-12-11, limits word "part", off by default): a copy is kept in tiles of XTC_BAND_ROWS rows x XTC_TILE_COLS
+   columns, each with its own hash and a valid flag, and a use hashes and writes only the tiles under the rectangle the
+   update draws from (xtc_use_part). A tile not needed keeps its hash and contents; it is hashed (and written if changed or
+   never written) the next time a use needs it. Without "part" a tile is a whole band, every use needs all of them, and
+   everything is as before. */
+enum { XTC_TILE_COLS = 128 };
 
 typedef struct { uint32_t gpu; volatile uint32_t *cpu; uint32_t bytes; void *handle; } XtcStorage;
 typedef struct {
@@ -32,7 +38,9 @@ typedef struct {
   XtcKey key;
   XtcStorage storage;
   uint32_t width, height, pitch;      /* pitch in words, a multiple of 64 (the 2D engine's linear source) */
-  uint32_t *hash;                     /* two words per band */
+  uint32_t *hash;                     /* two words per tile (a band without "part") */
+  uint8_t *valid;                     /* per tile: 1 once written (its hash describes the GPU copy) */
+  uint32_t tileCols, tilesAcross;     /* columns per tile, tiles per band ("part"; else the width and 1) */
   uint32_t lastUse;                   /* update number */
   uint32_t lastEpoch;                 /* the epoch of its last use (xtc_completed) */
   int used;                           /* 1: a slot */
@@ -44,6 +52,7 @@ typedef struct {
   double hashSeconds, writeSeconds, allocSeconds, releaseSeconds;   /* only with hooks.clock */
   double allocCallSeconds, allocMapSeconds;            /* set by the GLD from libxenos (xenos_alloc_split), stagetime only */
   uint32_t allocated, releasesRefused;                 /* hook calls that got storage; release hooks that refused */
+  double bytesSkipped;                                 /* "part": bytes of tiles a use did not need (not hashed) */
   uint32_t missSameKey, missNewKey;                    /* a miss with an entry of the same key at another size, or none */
   uint32_t missBytes[XTC_SIZE_CLASSES], evictBytes[XTC_SIZE_CLASSES];   /* by the storage's bytes (see XTC_SIZE_CLASSES) */
   uint32_t reused, poolNoFit, poolNotDone, pooled, poolReleased;   /* "reuse": taken from the pool; a miss with no storage
@@ -60,6 +69,7 @@ typedef struct {
   XtcEntry entry[XTC_MAX_ENTRIES];
   XtcCounts counts;
   int reuse;                          /* "reuse" (xtc_set_reuse) */
+  int part;                           /* "part" (xtc_set_part) */
   uint32_t epoch, doneEpoch;          /* uses since the last completed wait carry epoch; doneEpoch: completed through it */
   XtcPooled pool[XTC_POOL];
   uint32_t poolCount, poolBytes;      /* poolBytes is part of held */
@@ -73,6 +83,12 @@ void xtc_next_update(XenosTextureCache *c);
    the budget, or the hook refused); the caller stages the texels as before. */
 int xtc_use(XenosTextureCache *c, const XtcKey *key, const uint32_t *texels, uint32_t width, uint32_t height, uint32_t *gpu,
             uint32_t *pitch);
+/* "part": as xtc_use, but only the tiles under [x0, x1) x [y0, y1) (in texels, clamped to the source) are hashed and
+   written; the caller draws from nothing outside it. Without "part" set, the same as xtc_use. */
+int xtc_use_part(XenosTextureCache *c, const XtcKey *key, const uint32_t *texels, uint32_t width, uint32_t height,
+                 uint32_t x0, uint32_t y0, uint32_t x1, uint32_t y1, uint32_t *gpu, uint32_t *pitch);
+/* "part" on or off; every copy is dropped first (their tiles change). */
+void xtc_set_part(XenosTextureCache *c, int on);
 /* Every copy released, and the pool (the GLD's GPU client closes, or the surface is given up for good). */
 void xtc_drop_all(XenosTextureCache *c);
 /* "reuse" on or off (off: the pool is emptied and every eviction releases at once, as before). */
@@ -83,6 +99,8 @@ void xtc_completed(XenosTextureCache *c);
 void xtc_pool_drop(XenosTextureCache *c);
 /* The hash of one band, two words (exported for the tests). */
 void xtc_hash_band(const uint32_t *texels, uint32_t width, uint32_t rows, uint32_t out[2]);
+/* The hash of one tile, cols x rows words, rows stride words apart; with cols == stride it equals xtc_hash_band's. */
+void xtc_hash_tile(const uint32_t *texels, uint32_t stride, uint32_t cols, uint32_t rows, uint32_t out[2]);
 /* Decision 16, route 2 (2026-12-07, limits word "doubles", off by default): rows into GPU memory through the floating-point
    registers (lfd/stfd move 8 bytes unchanged; E-02: 237 MB/s against 118 for 32-bit stores), only where both pointers are
    8-byte aligned; the rest word by word. Never 64-bit general registers. tools/gpu/copy-check.c checks the copy byte for byte

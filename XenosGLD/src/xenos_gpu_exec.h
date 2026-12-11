@@ -83,6 +83,9 @@ void xenos_gpu_exec_stagetime(int on);
    copies once the wait after its last use completed (xtc_set_reuse, xtc_completed); emptied when a wait fails, the GPU is
    lost or the client ends. */
 void xenos_gpu_exec_reuse(int on);
+/* "part" (2026-12-11, off by default; needs the cache): only the cache tiles under the source rectangle an update's clips
+   draw from are hashed and written (xtc_use_part); a stretched copy still stages its whole source. */
+void xenos_gpu_exec_part(int on);
 const XenosTexLogCounts *xenos_gpu_exec_texlog_counts(void);   /* NULL while off */
 /* Checks only (B-03's validation): the whole attached screen surface (1920 x 1080) as ARGB into out, through a GPU copy into
    this client's memory and uncached reads (slow: for checks, never per update). The scanout's byte order is learnt first from

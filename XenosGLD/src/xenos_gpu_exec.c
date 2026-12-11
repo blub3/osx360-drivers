@@ -71,12 +71,18 @@ static int cacheRelease(void *context, XtcStorage *storage) {
 }
 
 static int stageTimeOn;   /* "stagetime": staging's parts per update into xenos_gpu_exec_pace (xenos_gpu_exec.h) */
+static int partOn;        /* "part": only the tiles an update draws from are staged (xtc_use_part) */
 void xenos_gpu_exec_screen_cache(int on, uint32_t budgetBytes) {
   static const XtcHooks hooks = {cacheAlloc, cacheRelease, NULL, NULL};
   if (texCacheOn) xtc_drop_all(&texCache);
   texCacheOn = on != 0;
   if (texCacheOn) xtc_init(&texCache, &hooks, budgetBytes);
   if (texCacheOn) texCache.hooks.clock = stageTimeOn ? now : NULL;
+  if (texCacheOn && partOn) xtc_set_part(&texCache, 1);
+}
+void xenos_gpu_exec_part(int on) {
+  partOn = on != 0;
+  if (texCacheOn) xtc_set_part(&texCache, partOn);
 }
 void xenos_gpu_exec_stagetime(int on) {
   stageTimeOn = on != 0;
@@ -352,12 +358,21 @@ static int drawLayersClipped(const XenosDisplayLayer *layers, uint32_t count, co
   for (i = 0; i < count; i++) {                     /* pass 1: stage */
     const XenosComposeLayer *l = &layers[i].layer;
     Xenos2DSurface *src = &stagedSrc[i];
-    int needed = 0, staged = 0;
+    int needed = 0, staged = 0, whole = 0;
+    uint32_t nx0 = 0xffffffffu, ny0 = 0xffffffffu, nx1 = 0, ny1 = 0;   /* "part": the source rectangle the clips draw from */
     memset(src, 0, sizeof *src);
     if (l->kind != XC_COPY) continue;
-    for (c = 0; c < clipCount && !needed; c++)
-      needed = xenos_compose_op_clipped(l, originX, originY, clips[c].x, clips[c].y, clips[c].x + clips[c].w,
-                                        clips[c].y + clips[c].h, &op);
+    for (c = 0; c < clipCount && (!needed || partOn); c++) {
+      if (!xenos_compose_op_clipped(l, originX, originY, clips[c].x, clips[c].y, clips[c].x + clips[c].w,
+                                    clips[c].y + clips[c].h, &op)) continue;
+      needed = 1;
+      if (op.scaled) { whole = 1; continue; }        /* a stretched copy samples around its texels: the whole source */
+      /* an unscaled copy reads rect's size at (srcX, srcY); one texel more on each side, so a filter's neighbour is valid */
+      if (op.srcX < nx0) nx0 = op.srcX;
+      if (op.srcY < ny0) ny0 = op.srcY;
+      if (op.srcX + (op.rect.right - op.rect.left) > nx1) nx1 = op.srcX + (op.rect.right - op.rect.left);
+      if (op.srcY + (op.rect.bottom - op.rect.top) > ny1) ny1 = op.srcY + (op.rect.bottom - op.rect.top);
+    }
     if (!needed) continue;
     if (texCacheOn) {
       uint32_t w, h, gpu = 0, pitch = 0;
@@ -370,7 +385,10 @@ static int drawLayersClipped(const XenosDisplayLayer *layers, uint32_t count, co
       {
         const uint32_t writtenBefore = texCache.counts.bandsWritten, keptBefore = texCache.counts.bandsKept;
         t0 = now();
-        if (xtc_use(&texCache, &key, layers[i].texels, w, h, &gpu, &pitch) && xenos_2d_linear_init(src, gpu, w, h, pitch, XENOS_2D_ARGB))
+        if (!partOn || whole || nx0 >= nx1 || ny0 >= ny1) { nx0 = ny0 = 0; nx1 = w; ny1 = h; }
+        else { nx0 = nx0 ? nx0 - 1 : 0; ny0 = ny0 ? ny0 - 1 : 0; nx1 = nx1 + 1 < w ? nx1 + 1 : w; ny1 = ny1 + 1 < h ? ny1 + 1 : h; }
+        if (xtc_use_part(&texCache, &key, layers[i].texels, w, h, nx0, ny0, nx1, ny1, &gpu, &pitch) &&
+            xenos_2d_linear_init(src, gpu, w, h, pitch, XENOS_2D_ARGB))
           staged = 1;
         xenos_gpu_exec_seconds[0] += now() - t0;
         if (texLogOn && !l->fromPicture) texLogUse(key.word, l->texture.revision, writtenBefore, keptBefore, w * h * 4);
