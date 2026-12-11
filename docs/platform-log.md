@@ -4,6 +4,10 @@ Non-GPU platform work on Mac OS X 10.4.11 for the Xbox 360 Slim. GPU results sta
 
 ## Next step
 
+**09:23 (2026-12-11): T9 on `hw23` (the lock marks): no hang in 20 minutes with PIR 0, 2, 1 under the quick load (595 bursts, Fires 0); O1, O2 (1.64/1.65 s), O3, O4 PASS; HEALTH PASS; the desk released at 09:22:13** (entry "T9").
+- The Xbox is on `hw23`, one processor; the lead restores the default to `rfsen`.
+- Next is the lead's call: repeat T9 (the marks on), or a control with the marks off (`hw22`), to tell a change of timing from luck.
+
 **08:55 (2026-12-11): d22 built, not run. The lock marks (per_proc | place << 4 | stage at the four 64-bit places, 2 stores more per take) in `XH23.MKE` `d7870b03…` (G5 `hw23-mkext/`, with `MD5SUMS`); host test, `lm-check.py` and the mode check PASS; two clean builds `f74d72c5…`, imports as `hw22`; the free bytes zero on a running Xbox; `next7c.sh` dry-run** (entry "d22").
 - **Next, the lead's:**
   - `HW23.ELF`, and a sitting to stage `hw23` (Tiger's `mkextunpack` and the link check first);
@@ -458,6 +462,44 @@ make -C XenonPlatform OSX_VERSION=tiger DARLING_SHELL= AS=/usr/bin/as \
 ```
 
 - Firmware passes no boot-args and the console has no working NVRAM. Test builds enable a feature with a personality property in the test mkext, for example `XenonPmapStats`.
+
+## 2026-12-11: T9 on `hw23` (d22, the lock marks): no hang in 20 minutes with PIR 0, 2, 1 under the quick load
+
+The order: the owner's "Yes, go ahead with hw23" of 08:52 (desk log line 1034), through the lead. It covers PIR 0, 2 and 1 under `fork-storm.sh` on `hw23`, 20 minutes at most.
+
+**The state.**
+- `hw23` booted at 08:55:07 by the owner's eject: a cache boot, one processor. `HW23.ELF` and the stick are the lead's.
+- XenonPlatform 0.0.5d22 `f74d72c5`.
+- The boot log and ioreg had the owner line "8 of 8 patched; none left" and the marks line "places 3 4 6 8 (4 of 4 marked …)".
+- `next7c.sh` `f76d1748`, with `NO_ARM=0`. The claim was from 08:57 to 09:22:13.
+
+**The checks** [measured, 08:57:52]:
+- O4 PASS: both lines as expected.
+- O1 PASS: +16 passes in 2.77 s, 5.77/s.
+- O2 PASS: the median before 1.64 s, after 1.65 s, ratio 1.003. `hw22`'s median was 1.62 s, so the marks cost about 1 % or less on one processor, within the spread of one boot to the next.
+- This boot's `PerProcTable` (0x00365000, read at 08:56:57; logical follows PIR):
+
+| Logical | Physical | Virtual |
+| --- | --- | --- |
+| 0 | 0x00366000 | 0x00366000 |
+| 1 | 0x01565000 | 0x01173000 |
+| 2 | 0x0138b000 | 0x010f6000 |
+
+**The run** [measured]:
+- The storm started at 09:00:20 (Xbox clock); three processors ran from 09:00:23.
+- O3 PASS: pirs 0 1 2, d +685 +681 +765.
+- 595 bursts.
+- `Fires` stayed 0 (1,130 checks), and the longest ping gap was 1.00 s.
+- The screen saver started at about 09:17 (pid 13959, 83 to 87 %). It was recorded and left alone.
+- At about 09:20:30, PIR 1 and 2 were parked: avail 2, then 1.
+- No STOP. The observer's `L` was 0 at every look (`ObserverSeen` at the end: `L 0x00000000 h -  - -`), so no mark was seen during the run.
+- `HEALTH PASS` at 09:22:06: SSH, WindowServer, Finder and Dock, an 8 MiB Ethernet round trip, audio (`T9/health.txt`).
+
+**What it means** [inferred]:
+- The same three hung under this load after 5.5 and 7.1 (`hw18`), 2.0 (`hw19`), 13.6 (`hw20`), 14.7 (`hw21`) and 5.2 minutes (`hw22`). T9 ran 20 minutes with the marks on and did not hang.
+- One run proves nothing: the two extra stores on the lock's line while it is held may change the timing.
+- If more runs without a hang follow, that would itself be a finding about the window between `tlbsync` and `ptesync`. It is not one yet.
+- The marks are applied and Tiger runs through them (HEALTH PASS, 20 minutes on three processors).
 
 ## 2026-12-11: d22, the lock marks: the TLB lock word names holder, place and stage (`hw23`; host lane, 08:38 to 08:55 by `date`; built, not run)
 
