@@ -4,6 +4,10 @@ Non-GPU platform work on Mac OS X 10.4.11 for the Xbox 360 Slim. GPU results sta
 
 ## Next step
 
+**13:44 (2026-12-11): T11 on `hw23`: five processors (PIR 0 1 2 3 5) under the quick load hung after about 4.6 minutes (STOP 13:42:27, the last ping 13:41:57). Nothing done to the Xbox; the screen stands for the owner's photo** (entry "T11").
+- The desk is held by platform until the lead or the owner says the photo is taken.
+- Next: read the photo's row 0 with the `PerProcTable` in the entry. Then d23 (`XH25.MKE`) on the owner's words.
+
 **11:51 (2026-12-11): T10 on `hw23`: no hang in 120 minutes with PIR 0, 2, 1 under the quick load (3,533 bursts, Fires 0, ping gap max 1.00 s); HEALTH PASS; the desk released at 11:50:11** (entry "T10").
 - Ready for this evening, the owner's choice: six on `hw24` (`XH24.MKE` `c30ae617`, `next8.sh` `a3f6492c`) or five on `hw23` (`next7d.sh` `236bd271`).
 - After that, the split builds A to D, if the lead orders them.
@@ -466,6 +470,42 @@ make -C XenonPlatform OSX_VERSION=tiger DARLING_SHELL= AS=/usr/bin/as \
 ```
 
 - Firmware passes no boot-args and the console has no working NVRAM. Test builds enable a feature with a personality property in the test mkext, for example `XenonPmapStats`.
+
+## 2026-12-11: T11 on `hw23` (the lock marks): five processors hung after about 4.6 minutes under the quick load
+
+The order: the owner's "Yes, run the sheet" of 12:32, to the lead's question naming five processors on `hw23` under the quick load for up to 8 hours (desk log line 1082).
+- The state: `hw23` booted at 13:31:41 by the owner's eject (the cache boot, one processor, the marks 4 of 4; the lead's checks, HEALTH PASS 13:33:00).
+- `next7d.sh` `e50ced1a`, `MAINMIN=480`. The claim from 13:33:5x.
+
+**The checks** [measured, 13:34:41]:
+- O4 PASS; O1 PASS (fresh arm, 5.78/s, pirs 0 - -); O2 PASS 1.64/1.65 s (no screen saver yet).
+- PIR 1, 2, 3 and 5 came up one at a time (avail 2, 3, 4, 5 at 13:37:08, :11, :14, :17).
+- The storm started at 13:37:17 ("FIVE UP"); five processors ran from 13:37:19.
+- O3 PASS at 13:37:26: pirs 0 1 2, 5.56/s.
+- This boot's `PerProcTable` with all running (`ppt-run.txt`):
+
+| Logical | Physical | Virtual |
+| --- | --- | --- |
+| 0 | 0x00366000 | 0x00366000 |
+| 1 | 0x01565000 | 0x01173000 |
+| 2 | 0x0138b000 | 0x010f6000 |
+| 3 | 0x0138d000 | 0x010f8000 |
+| 4 (the observer, not in Tiger) | 0x0138f000 | 0x010fa000 |
+| 5 | 0x013cf000 | 0x01137000 |
+
+**The hang** [measured]:
+- The last ping reply came at 13:41:57 (PC); the last burst was `13:41:56 B138 fork 6`, with 137 done.
+- The recorder's last line was `13:41:56 av=5`.
+- The KW stream (the lock word every 0.5 s) gave 819 reads, all 0; the last at 13:41:56.230 (Xbox clock).
+- STOP at 13:42:27: no heartbeat for 30 s and no ping in the last 10 s.
+- That is about 4.6 minutes with five running. Nothing has been done to the Xbox since; the screen stands for the owner's photo.
+- The screen saver had not started (the login was about 13:32).
+- Records: `T11/` (session-baseline) and G5 `records/2026-12-11/T11/`.
+
+**What it says** [inferred]:
+- With the marks on, three processors (PIR 0, 2, 1) ran 140 minutes without a hang (T9, T10). Five hung in 4.6 minutes.
+- So the marks do not keep the hang away with five. Their effect on three is still to be split (d23).
+- Row 0's photo should name the holder, place and stage. A holder on logical 3 or 5 shows `h ?` with its place and stage, and L's page is then matched in the table above.
 
 ## 2026-12-11: d23, the marks' parts one by one (`hw25`; host lane, 12:20 to 12:42 by `date`; built, not run)
 
