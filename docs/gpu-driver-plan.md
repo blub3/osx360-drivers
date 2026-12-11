@@ -143,6 +143,7 @@ Newest first.
   - **Merge branch:** `gpu/main-fsw1` `1e24d06` = `main` `575751c` plus `XenonPlatform/src/PE/XenonPE_GPU.cpp` as on `gpu/fb-switch-first` `56eb5cb`.
     - `main`'s XenonPlatform is now the tree of `rfsen`'s `b8b590fa`, and the file's base is the same.
     - A clean G5 build of the branch gives `76eaaaf7a9c21ad8e19bea8887eca2b1`, 0 warnings: the tested binary.
+    - **Where the tested binary came from (the lead's question, answered 13:12):** 12-07's build was G5 `~/osx360-build/gpu/fbswitch/fb-src`, the `gpu/xenos-driver` tree with only `XenonPE_GPU.cpp` replaced. It was not `56eb5cb`'s tree, which lacked the panic and heap files. All 14 XenonPlatform files of `1e24d06` equal `fb-src`'s by MD5. Today's build: G5 `~/osx360-build/gpu/fsw1-src`.
   - **With the key off** (every profile but `fsw1`, the default included): one more property read, then the same calls and register writes in the same order. The archives on the stick are untouched by the merge.
   - **Into the default:** the key must be on in the booting archive's XenonPlatform plist. The smallest step is `fsw1` itself as the default entry: `XFS1.MKE` is `XRSN.MKE` with only XenonPlatform changed (binary and plist, key on).
     - That is the owner's decision (the stick's default).
