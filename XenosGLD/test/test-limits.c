@@ -1,0 +1,193 @@
+/*
+ * test-limits: the limits file of the WindowServer build (xenos_gld_limits.c, GPU plan step 4.3, g3-0).
+ *   gcc -std=c99 -Wall -I XenosGLD/src -o test-limits XenosGLD/test/test-limits.c XenosGLD/src/xenos_gld_limits.c
+ */
+#define _POSIX_C_SOURCE 200809L
+#include "xenos_gld_limits.h"
+#include <fcntl.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/stat.h>
+#include <unistd.h>
+
+static unsigned checks, failures;
+static void expect(int ok, const char *what, const char *detail) {
+  checks++;
+  if (!ok && failures++ < 25) printf("FAIL: %s (%s)\n", what, detail);
+}
+static char path[256];
+static void put(const char *text) {
+  FILE *f = fopen(path, "w");
+  fputs(text, f);
+  fclose(f);
+}
+static void contents(char *out, size_t size) {
+  FILE *f = fopen(path, "r");
+  size_t n = f ? fread(out, 1, size - 1, f) : 0;
+  out[n] = 0;
+  if (f) fclose(f);
+}
+
+int main(int argc, char **argv) {
+  static const char *good[] = {"refuse 0 0 1", "check 20 32768 1\n", "show 2147483647 2147483647 2147483647", "check 0 0 0"};
+  static const char *bad[] = {"", "\n", "check", "check 20 32768", "check 20 32768 1 1", "check  20 32768 1x", "Check 20 32768 1", "check 20 -1 1", "check 20 32768 2147483648",
+                              "check 20 32768 99999999999", "show20 1 1 1", "refuses 1 1 1", "check 20 32768 1\n\n", "check 20 32768 1 ", "check 20 3 2768 1", "check 0x10 1 1", "\ncheck 1 1 1", "check\t1 1 1", "re fuse 1 1 1",
+                              "check 4294967296 1 1", "check 00000000001 1 1", "check 1 \t1 1", "show20 1 1", " 1 1 1", "1 1 1"};
+  const char *dir = argc > 1 ? argv[1] : "/tmp";
+  XenosLimits l, marker;
+  char text[400];
+  unsigned i;
+  snprintf(path, sizeof path, "%s/xenos-limits-test.%d", dir, (int)getpid());
+  for (i = 0; i < sizeof good / sizeof *good; i++) expect(xenos_limits_parse(good[i], &l), "a good line is refused", good[i]);
+  expect(xenos_limits_parse("check 20 32768 3", &l) && l.mode == 1 && l.updates == 20 && l.pixels == 32768 && l.starts == 3, "the values", "check");
+  expect(xenos_limits_parse("refuse 1 2 3", &l) && l.mode == 0 && xenos_limits_parse("show 4 5 6\n", &l) && l.mode == 2 && l.starts == 6, "modes", "");
+  /* B-09: " paced" after direct only */
+  expect(xenos_limits_parse("direct 1 2 3 paced\n", &l) && l.mode == 3 && l.starts == 3 && l.paced == 1, "direct paced", "");
+  expect(xenos_limits_parse("direct 1 2 3", &l) && l.mode == 3 && l.paced == 0 && l.cache == 0, "direct without pace", "");
+  expect(xenos_limits_parse("direct 1 2 3 cache", &l) && l.paced == 0 && l.cache == 1, "direct cache", "");
+  expect(xenos_limits_parse("direct 1 2 3 paced cache\n", &l) && l.paced == 1 && l.cache == 1, "direct paced cache", "");
+  /* b06: " lazy" last, after direct only */
+  expect(xenos_limits_parse("direct 1 2 3 paced cache lazy\n", &l) && l.paced == 1 && l.cache == 1 && l.lazy == 1, "direct paced cache lazy", "");
+  expect(xenos_limits_parse("direct 1 2 3 lazy", &l) && l.paced == 0 && l.cache == 0 && l.lazy == 1, "direct lazy", "");
+  expect(xenos_limits_parse("direct 1 2 3 paced cache", &l) && l.lazy == 0, "direct without lazy", "");
+  /* B-04: " shrink" last, after check, show or direct */
+  expect(xenos_limits_parse("direct 1 2 3 paced cache lazy shrink\n", &l) && l.lazy == 1 && l.shrink == 1, "direct paced cache lazy shrink", "");
+  expect(xenos_limits_parse("check 1 2 3 shrink", &l) && l.mode == 1 && l.shrink == 1, "check shrink", "");
+  expect(xenos_limits_parse("show 1 2 3 shrink\n", &l) && l.mode == 2 && l.shrink == 1, "show shrink", "");
+  expect(xenos_limits_parse("direct 1 2 3 cache", &l) && l.shrink == 0 && l.pictures == 0, "direct without shrink", "");
+  /* B-05: " pictures" last, after check, show or direct */
+  expect(xenos_limits_parse("direct 1 2 3 paced cache lazy shrink pictures\n", &l) && l.shrink == 1 && l.pictures == 1 && l.priv == 0, "everything", "");
+  /* b14: " private" after lazy, before shrink, after direct only */
+  expect(xenos_limits_parse("direct 1 2 3 paced cache lazy private shrink pictures\n", &l) && l.lazy == 1 && l.priv == 1 && l.shrink == 1,
+         "everything with private", "");
+  expect(xenos_limits_parse("direct 1 2 3 paced private", &l) && l.priv == 1 && l.lazy == 0, "direct paced private", "");
+  {
+    static const char *badPrivate[] = {"check 1 2 3 private", "show 1 2 3 private", "direct 1 2 3 private lazy", "direct 1 2 3 private paced",
+                                       "direct 1 2 3 shrink private", "direct 1 2 3 private private", "direct 1 2 3 privatex"};
+    unsigned k;
+    for (k = 0; k < sizeof badPrivate / sizeof *badPrivate; k++) expect(!xenos_limits_parse(badPrivate[k], &l), "a wrong private line is taken", badPrivate[k]);
+  }
+  expect(xenos_limits_parse("show 1 2 3 pictures", &l) && l.mode == 2 && l.pictures == 1 && l.shrink == 0, "show pictures", "");
+  {
+    static const char *badPictures[] = {"refuse 1 2 3 pictures", "direct 1 2 3 pictures shrink", "direct 1 2 3 pictures lazy", "show 1 2 3 picture",
+                                        "show 1 2 3 pictures pictures", "show 1 2 3 picturesx", "show 1 2 3 pictures "};
+    for (i = 0; i < sizeof badPictures / sizeof *badPictures; i++) expect(!xenos_limits_parse(badPictures[i], &l), "a wrong pictures line is taken", badPictures[i]);
+  }
+  {
+    static const char *badShrink[] = {"refuse 1 2 3 shrink", "direct 1 2 3 shrink lazy", "direct 1 2 3 shrink paced", "direct 1 2 3 shrink shrink",
+                                      "direct 1 2 3 shrinkx", "direct 1 2 3 shrink ", "check 1 2 3  shrink", "check 1 2 3 shrink cache"};
+    for (i = 0; i < sizeof badShrink / sizeof *badShrink; i++) expect(!xenos_limits_parse(badShrink[i], &l), "a wrong shrink line is taken", badShrink[i]);
+  }
+  {
+    static const char *badLazy[] = {"check 1 2 3 lazy", "show 1 2 3 lazy", "direct 1 2 3 lazy paced", "direct 1 2 3 lazy cache",
+                                    "direct 1 2 3 lazy lazy", "direct 1 2 3 lazyx", "direct 1 2 3 lazy ", "direct 1 2 3  lazy"};
+    for (i = 0; i < sizeof badLazy / sizeof *badLazy; i++) expect(!xenos_limits_parse(badLazy[i], &l), "a wrong lazy line is taken", badLazy[i]);
+  }
+  {
+    static const char *badPace[] = {"check 1 2 3 paced", "show 1 2 3 paced", "direct 1 2 3 paced ", "direct 1 2 3 pace", "direct 1 2 3  paced",
+                                    "direct 1 2 3 pacedx", "direct 1 2 paced", "direct 1 2 3 paced\n\n",
+                                    "direct 1 2 3 cache paced", "direct 1 2 3 cache cache", "direct 1 2 3 paced paced", "check 1 2 3 cache",
+                                    "show 1 2 3 cache", "direct 1 2 3 cachex", "direct 1 2 3 paced  cache"};
+    for (i = 0; i < sizeof badPace / sizeof *badPace; i++) expect(!xenos_limits_parse(badPace[i], &l), "a wrong paced line is taken", badPace[i]);
+  }
+  for (i = 0; i < sizeof bad / sizeof *bad; i++) {
+    put("direct 9 8 2 paced\n");
+  expect(xenos_limits_take(path, &l) == XL_OK && l.mode == 3 && l.paced == 1 && l.starts == 2, "paced start", "");
+  contents(text, sizeof text);
+  expect(!strcmp(text, "direct 9 8 1 paced\n"), "the paced file after it", text);
+  put("direct 9 8 2 paced cache\n");
+  expect(xenos_limits_take(path, &l) == XL_OK && l.paced == 1 && l.cache == 1 && l.starts == 2, "paced cache start", "");
+  contents(text, sizeof text);
+  expect(!strcmp(text, "direct 9 8 1 paced cache\n"), "the paced cache file after it", text);
+  put("direct 9 8 2 cache\n");
+  expect(xenos_limits_take(path, &l) == XL_OK && l.paced == 0 && l.cache == 1, "cache start", "");
+  contents(text, sizeof text);
+  expect(!strcmp(text, "direct 9 8 1 cache\n"), "the cache file after it", text);
+  put("direct 9 8 2 cache lazy\n");
+  expect(xenos_limits_take(path, &l) == XL_OK && l.paced == 0 && l.cache == 1 && l.lazy == 1, "cache lazy start", "");
+  contents(text, sizeof text);
+  expect(!strcmp(text, "direct 9 8 1 cache lazy\n"), "the cache lazy file after it", text);
+  put("direct 9 8 2 paced lazy private\n");
+  expect(xenos_limits_take(path, &l) == XL_OK && l.paced == 1 && l.lazy == 1 && l.priv == 1, "paced lazy private start", "");
+  contents(text, sizeof text);
+  expect(!strcmp(text, "direct 9 8 1 paced lazy private\n"), "the private file after it", text);
+  put("direct 9 8 2 lazy shrink pictures\n");
+  expect(xenos_limits_take(path, &l) == XL_OK && l.lazy == 1 && l.shrink == 1 && l.pictures == 1, "lazy shrink pictures start", "");
+  contents(text, sizeof text);
+  expect(!strcmp(text, "direct 9 8 1 lazy shrink pictures\n"), "the lazy shrink pictures file after it", text);
+  put("check 9 8 2 shrink\n");
+  expect(xenos_limits_take(path, &l) == XL_OK && l.mode == 1 && l.shrink == 1 && l.lazy == 0, "check shrink start", "");
+  contents(text, sizeof text);
+  expect(!strcmp(text, "check 9 8 1 shrink\n"), "the check shrink file after it", text);
+  memset(&l, 0x5a, sizeof l);
+    marker = l;
+    expect(!xenos_limits_parse(bad[i], &l) && !memcmp(&l, &marker, sizeof l), "a wrong line is taken", bad[i]);
+  }
+  unlink(path);
+  expect(xenos_limits_take(path, &l) == XL_NO_FILE, "no file", "");
+  put("check 20 32768 2\n");
+  memset(&l, 0, sizeof l);
+  expect(xenos_limits_take(path, &l) == XL_OK && l.mode == 1 && l.updates == 20 && l.starts == 2, "the first start", "");
+  contents(text, sizeof text);
+  expect(!strcmp(text, "check 20 32768 1\n"), "the file after it", text);
+  expect(xenos_limits_take(path, &l) == XL_OK && l.starts == 1, "the second start", "");
+  contents(text, sizeof text);
+  expect(!strcmp(text, "check 20 32768 0\n"), "the file after the second", text);
+  memset(&l, 0x5a, sizeof l);
+  marker = l;
+  expect(xenos_limits_take(path, &l) == XL_NO_STARTS && !memcmp(&l, &marker, sizeof l), "no start left", "");
+  contents(text, sizeof text);
+  expect(!strcmp(text, "check 20 32768 0\n"), "no start: the file is unchanged", text);
+  put("check 20 32768\n");
+  expect(xenos_limits_take(path, &l) == XL_FORM, "a wrong file", "");
+  {
+    char big[300];
+    memset(big, 'x', sizeof big - 1);
+    big[sizeof big - 1] = 0;
+    put(big);
+    expect(xenos_limits_take(path, &l) == XL_FORM, "a long file", "");
+  }
+  put("");
+  expect(xenos_limits_take(path, &l) == XL_FORM, "an empty file", "");
+  {                                      /* a link is not followed */
+    char other[300];
+    snprintf(other, sizeof other, "%s.target", path);
+    unlink(path);
+    put("x");
+    rename(path, other);
+    put("check 1 1 1\n");
+    rename(path, other);
+    expect(symlink(other, path) == 0, "a link", "");
+    expect(xenos_limits_take(path, &l) == XL_NO_FILE, "a link is followed", "");
+    unlink(path);
+    unlink(other);
+  }
+  if (getuid() != 0) {                   /* a directory that cannot be written: the start is not used */
+    char d2[300];
+    snprintf(d2, sizeof d2, "%s.dir", path);
+    mkdir(d2, 0700);
+    snprintf(text, sizeof text, "%s/limit", d2);
+    {
+      FILE *f = fopen(text, "w");
+      fputs("show 5 5 1\n", f);
+      fclose(f);
+    }
+    chmod(d2, 0500);
+    expect(xenos_limits_take(text, &l) == XL_WRITE, "a file that cannot be written anew", "");
+    chmod(d2, 0700);
+    {
+      FILE *f = fopen(text, "r");
+      char got[64] = {0};
+      if (f) { fread(got, 1, sizeof got - 1, f); fclose(f); }
+      expect(!strcmp(got, "show 5 5 1\n"), "the file is unchanged after a failed write", got);
+    }
+    unlink(text);
+    rmdir(d2);
+  }
+  for (i = 0; i < XL_REASONS; i++) expect(xenos_limits_name((XenosLimitsReason)i)[0] != '?', "a reason without a name", "");
+  expect(xenos_limits_name((XenosLimitsReason)99)[0] == '?', "an unknown reason", "");
+  unlink(path);
+  printf("test-limits: %s (%u checks, %u failures)\n", failures ? "FAIL" : "PASS", checks, failures);
+  return failures != 0;
+}
