@@ -110,7 +110,7 @@ The tasks of `docs/GPU-DRIVER-ROADMAP.md`. Update a row exactly as the rows abov
 | C-02 Display modes in composite mode | open | | | |
 | C-03 Submission throughput | open | | | |
 | C-04 Waits by interrupt (only if E-04 succeeds) | open | | | |
-| C-05 Boot integration | in progress: host-lane plan and criteria (decision 29) | Claude | this commit | `docs/gpu-c05-boot-plan.md` |
+| C-05 Boot integration | in progress: H1 GLD r10 and H4 done; b23 waits for its run (decision 31) | Claude | e76b98e | `docs/gpu-c05-boot-plan.md` |
 | C-06 Endurance: six threads and memory pressure | open | | | |
 | C-07 Test bench groups | in progress: Compositor group built, its six tests PASSED on the Xbox over 1,000 seeds each (c07-1); waiting entries name B-09 and G-02; Screen, Speed, Endurance open; pictures wait for the owner's look | Claude | this commit | c07-1 in the log |
 | C-08 Milestone 8: level 2 acceptance and merge | open | | | |
@@ -133,6 +133,31 @@ The tasks of `docs/GPU-DRIVER-ROADMAP.md`. Update a row exactly as the rows abov
 
 Newest first.
 
+- **2026-12-11 10:53, C-05: H1 (GLD r10), H4 (the install script, dry) and b23 (decision 31) done on the host lane. Nothing on the Xbox.**
+  - **H1, GLD r10 (`e3604bd`):** the GLD's permanent configuration `/Library/OSX360/XenosGLD.conf`.
+    - The off switch `/Library/OSX360/GPU-OFF` wins over everything.
+    - The file must be a plain file owned by root, not writable by group or others. It is never written.
+    - At most STARTS WindowServer starts per boot, counted in `/var/tmp/xenos-gld-starts` with `kern.boottime`.
+    - Without the file, the one-start file in `/var/tmp` is taken as before.
+    - Host test: `test-limits` PASS, 1,086 checks.
+    - G5 build from clean: `GLDriverXenos-direct` `ebd7cb2c3ca6274bae66e442ab7e0fd4`. All the GLD's tests PASS (copy-check, test-display 14,913, test-limits 1,086, test-texture-cache 199,488).
+    - Not run on hardware.
+  - **H4 (`f8ab579`):** `tools/host/l2-install.sh install|remove|verify`. Both dry runs exit 0 and touch neither machine. Running it is the owner's (decision 31).
+  - **b23 (`e76b98e`):** XenosGPU's own shared-lock code (`XenosSharedLock.h`).
+    - XenosGPU `d4c6b686855f5c47e60455b89e2bf21a`, reproduced from the committed tree. 418 imports, none outside the boot set.
+    - G5 contention test: 600 million takes against the system's lock, none lost.
+    - Control (a take without a reservation): 62.0M to 123.0M of 200M lost.
+    - The system's user-space take writes -1 (Tiger's commpage), the kernel's writes 1, ours writes 1. Only 0 against not 0 matters.
+  - **How the import blocker was established (decision 31, item 3):**
+    - XenosGPU's `nm -u` was checked against `tools/gpu/main6-boot-imports.txt`, the `main6` profile's kexts of 11-25.
+    - Checked again today against the booting archive `XRSN.MKE` (`92025222…`, unpacked on the G5): Apple's IOGraphicsFamily imports both symbols, our seven kexts do not.
+    - So the rule's words do not forbid the two. Whether the boot's linker would resolve them through XenosGPU's own declared libraries is unknown.
+    - b23 removes the question.
+  - **b23's hardware run:** `tools/host/b23-run.sh run eject`, then `b23-ws.sh`. These are b22's scripts with the name and MD5 changed, and queue 33's criteria. They need a fresh eject start of `rfsen` and are the last thing on that boot. Ready for a slot.
+  - **Next step (10:53, 2026-12-11):**
+    - Queue 51 at about 12:00.
+    - H3 (the `l2a` archive: `XRSN.MKE` + b23 + XenosAccel, keys in the plists, Tiger's `mkextunpack` and link check) and H5 (the sitting's run sheet), after b23 passes its run.
+
 - **2026-12-11 10:29, C-05 (decision 29): the host-lane plan and the sitting's criteria written, in `docs/gpu-c05-boot-plan.md`. No code yet, nothing on the Xbox.**
   - **Today's hand-loaded run, piece by piece**, and the boot-time form of each:
     - XenosGPU and XenosAccel go into the entry's mkext (`XRSN.MKE` plus two), with their keys in the mkext's plists only;
@@ -148,7 +173,7 @@ Newest first.
     - the off switch over SSH both ways;
     - the default unchanged with the install on the disk (cache boot 64,679, Quartz Extreme off);
     - one correctness check.
-  - **Next step (10:29, 2026-12-11):** H1 (the GLD's permanent configuration, GLD r10) and the reading for b23's lock; queue 51 at about 12:00.
+  - **Was next step (10:29, 2026-12-11):** H1 (the GLD's permanent configuration, GLD r10) and the reading for b23's lock; queue 51 at about 12:00.
 
 - **2026-12-11 10:26, after the merges (`main` 8124f77 = b22 + GLD b17 and r8's reuse and quick, the owner's OK of 10:13, the lead's merges): main merged into this branch (54fde23); "part" reverted (b2603c7); the study is E-07 and waits for level 2 (decision 30); the paced wait answered.**
   - **The revert:** after it, XenosGLD, libxenos, XenosGPU and XenonPlatform are byte for byte 9d99f30's (GLD r8). So a later merge of this branch brings no part code. `ws-g3.sh`'s limits pattern goes back to r8's; `scenes-cap480.sh --dry` passes again (exit 0, the limits line with `reuse quick`). The same commit removes `tools/gpu/__pycache__/macho.cpython-312.pyc` (build output from ee56b82, 2026-11-25, now also in `main`).
