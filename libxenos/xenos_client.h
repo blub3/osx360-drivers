@@ -20,6 +20,10 @@ typedef struct {
 kern_return_t xenos_open(XenosClient *client);
 void xenos_close(XenosClient *client);
 kern_return_t xenos_alloc(XenosClient *client, uint32_t bytes, XenosBuffer *buffer);
+/* Decision 21 (measurement only): with a clock set, every allocation adds the seconds of its kernel call (the heap, zeroing)
+   to xenos_alloc_split[0] and of its mapping into this task to xenos_alloc_split[1]. NULL (the default): nothing timed. */
+extern double (*xenos_alloc_clock)(void);
+extern double xenos_alloc_split[2];
 /* G4b only. The cached mapping is read-only; the baseline explicitly requests uncached memory. */
 kern_return_t xenos_alloc_readback(XenosClient *client, uint32_t bytes, int cached, XenosBuffer *buffer);
 kern_return_t xenos_scanout_test(XenosClient *client, uint32_t operation, uint32_t fence);

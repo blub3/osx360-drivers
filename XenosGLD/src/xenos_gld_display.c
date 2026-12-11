@@ -246,6 +246,26 @@ static void cacheReport(int when) {
   SAY("display: texture cache%s: %u hits, %u misses, %u refused, %u evictions; bands %u written, %u kept; %.1f MiB written, %.1f MiB kept\n",
       when == 1 ? " at the end" : when == 2 ? " at a give-up" : "", (unsigned)k->hits, (unsigned)k->misses, (unsigned)k->refused, (unsigned)k->evictions,
       (unsigned)k->bandsWritten, (unsigned)k->bandsKept, k->bytesWritten / 1048576.0, k->bytesKept / 1048576.0);
+  SAY("display: texture cache storage: %u allocated, %u reused, pool %u in, %u released, no fit %u, not done %u; releases refused %u; "
+      "misses same key %u, new key %u; misses by size (4K<<k) %u %u %u %u %u %u %u %u %u %u %u %u; evictions %u %u %u %u %u %u %u %u %u %u %u %u; "
+      "alloc call %.2f s, map %.2f s\n",
+      (unsigned)k->allocated, (unsigned)k->reused, (unsigned)k->pooled, (unsigned)k->poolReleased, (unsigned)k->poolNoFit,
+      (unsigned)k->poolNotDone, (unsigned)k->releasesRefused, (unsigned)k->missSameKey, (unsigned)k->missNewKey,
+      (unsigned)k->missBytes[0], (unsigned)k->missBytes[1], (unsigned)k->missBytes[2], (unsigned)k->missBytes[3], (unsigned)k->missBytes[4],
+      (unsigned)k->missBytes[5], (unsigned)k->missBytes[6], (unsigned)k->missBytes[7], (unsigned)k->missBytes[8], (unsigned)k->missBytes[9],
+      (unsigned)k->missBytes[10], (unsigned)k->missBytes[11],
+      (unsigned)k->evictBytes[0], (unsigned)k->evictBytes[1], (unsigned)k->evictBytes[2], (unsigned)k->evictBytes[3], (unsigned)k->evictBytes[4],
+      (unsigned)k->evictBytes[5], (unsigned)k->evictBytes[6], (unsigned)k->evictBytes[7], (unsigned)k->evictBytes[8], (unsigned)k->evictBytes[9],
+      (unsigned)k->evictBytes[10], (unsigned)k->evictBytes[11], k->allocCallSeconds, k->allocMapSeconds);
+  {
+    const XenosTexLogCounts *g = xenos_gpu_exec_texlog_counts();
+    if (g)
+      SAY("display: texlog: %u uses, %u first; changed at the same revision %u, at a new one %u; unchanged at the same revision %u "
+          "(%.1f MiB hashed), at a new one %u; last same-revision change: name %u picture 0x%08x revision %u (was %u), %u bands\n",
+          (unsigned)g->uses, (unsigned)g->first, (unsigned)g->changedSame, (unsigned)g->changedNew, (unsigned)g->keptSame,
+          g->keptSameBytes / 1048576.0, (unsigned)g->keptNew, (unsigned)g->lastName, (unsigned)g->lastPicture, (unsigned)g->lastRevision,
+          (unsigned)g->lastWas, (unsigned)g->lastBands);
+  }
 }
 /* B-03's next form: the pointer holds (b07) and the lazy direct counts, at the end (when = 1) and at a give-up of the screen
    surface when they changed since the last line (when = 2; for the same reason as the cache's). g3-log.py reads the last. */
@@ -293,6 +313,9 @@ static void pacedReport(void) {
   SAY("display: paced update: rows %u to %u, drawn %u us after the wait, staged %u us before it, %u batches%s\n",
       (unsigned)p->top, (unsigned)p->bottom, (unsigned)p->drawnUS, (unsigned)p->stagedUS, (unsigned)p->batches,
       p->notShown ? " (surface not shown yet)" : "");
+  if (p->timed)
+    SAY("display: staged parts: hash %u, write %u, alloc %u, free %u, arena %u us of %u\n", (unsigned)p->hashUS,
+        (unsigned)p->writeUS, (unsigned)p->allocUS, (unsigned)p->releaseUS, (unsigned)p->arenaUS, (unsigned)p->stagedUS);
   if (paced.n <= 5)
     SAY("display: paced: rows %u to %u, wait 0x%x after %u us at line %u, drawn %u us later (budget %u), %u more batches\n",
         (unsigned)p->top, (unsigned)p->bottom, (unsigned)p->result, (unsigned)p->waitUS, (unsigned)p->line, (unsigned)p->drawnUS,
@@ -645,6 +668,27 @@ static int prepare(void) {
     xenos_compose_shrink_nearest = 1;
     SAY("display: shrink (B-04): nearest stretched copies that shrink are taken\n");
   }
+  if (takenLimits.stagetime && takenLimits.cache) {
+    xenos_gpu_exec_stagetime(1);
+    SAY("display: stagetime: staging's parts per paced update (hash, write, alloc, free, arena), measurement only\n");
+  }
+  if (takenLimits.reuse && takenLimits.cache) {
+    xenos_gpu_exec_reuse(1);
+    SAY("display: reuse (decision 21): evicted GPU storage kept in a pool and reused after its last wait completed\n");
+  }
+  if (takenLimits.doubles) {
+    xtc_copy_doubles = 1;
+    SAY("display: doubles (decision 16, route 2): rows into GPU memory through the floating-point registers where aligned\n");
+  }
+  if (takenLimits.texlog && takenLimits.cache) {
+    xenos_gpu_exec_texlog(1);
+    SAY("display: texlog (decision 16, route 3): the hash's changed bands against GLEngine's texture revision, logging only\n");
+  }
+  if (takenLimits.alphazero) {
+    xenos_compose_alpha_zero = 1;
+    SAY("display: alphazero (decision 16, route 1): linear one-to-one alpha-tested premultiplied copies taken without the test "
+        "where every texel of alpha 0 has colour 0\n");
+  }
 #ifdef XENOS_GLD_GPU_ALONE
   if (takenLimits.pictures) {
     xenos_display_picture_layers = 1;
@@ -658,6 +702,13 @@ static int prepare(void) {
     SAY("display: lazy (B-03's next form, b06): no CPU picture for GPU-drawn updates once XenosGPU agrees; pointer drawn by XenosGPU\n");
   } else if (takenLimits.lazy) {
     SAY("display: lazy asked, but this build has no lazy CPU path: off\n");
+  }
+  if (takenLimits.quick && display.directLazy) {
+    display.slowQuick = 1;
+    SAY("display: quick (decision 24): a new slow region's next update is its try; slow again, the waits from %u\n",
+        (unsigned)XD_SLOW_WAIT_FIRST);
+  } else if (takenLimits.quick) {
+    SAY("display: quick asked, but lazy is off: off\n");
   }
 #if defined(XENOS_GLD_GPU_ALONE) && (defined(XENOS_GLD_PRETEND) || defined(XENOS_GLD_SHADER_FILTER_ON))
   /* C3: linear stretched copies through the filter shader; the 2D path and the compose decision are switched together.
@@ -998,6 +1049,9 @@ static void report(void) {
   if (xenos_display_picture_layers)
     SAY("display: pictures (B-05): %u drawings taken as copies of the CPU picture, %u pixels\n", (unsigned)display.counts.pictureLayers,
         (unsigned)display.counts.picturePixels);
+  if (xenos_compose_alpha_zero)
+    SAY("display: alphazero (route 1): %u alpha-tested copies taken without the test, %u left to the CPU path (a texel of alpha 0 with colour)\n",
+        (unsigned)display.counts.alphaZeroTaken, (unsigned)display.counts.alphaZeroCpu);
 #ifdef XENOS_GLD_GPU_ALONE
   for (i = 0; i < XCK_KINDS; i++)
     if (cpuKinds[i].drawings)

@@ -43,16 +43,23 @@ void xenos_close(XenosClient *client) {
   }
 }
 
+double (*xenos_alloc_clock)(void) = NULL;
+double xenos_alloc_split[2];
+
 static kern_return_t allocate(XenosClient *client, uint32_t bytes, uint32_t flags, IOOptionBits cache, XenosBuffer *buffer) {
+  double t0 = xenos_alloc_clock ? xenos_alloc_clock() : 0, t1;
   memset(buffer, 0, sizeof(*buffer));
   kern_return_t kr = IOConnectMethodScalarIScalarO(client->connection, kXenosGPUAllocate, 2, 3, bytes, flags,
                                                    &buffer->handle, &buffer->gpu, &buffer->size);
+  t1 = xenos_alloc_clock ? xenos_alloc_clock() : 0;
+  xenos_alloc_split[0] += t1 - t0;
   if (kr != KERN_SUCCESS) {
     return kr;
   }
   vm_address_t address = 0;
   vm_size_t size = 0;
   kr = IOConnectMapMemory(client->connection, buffer->handle, mach_task_self(), &address, &size, kIOMapAnywhere | cache);
+  if (xenos_alloc_clock) xenos_alloc_split[1] += xenos_alloc_clock() - t1;
   if (kr != KERN_SUCCESS) {
     IOConnectMethodScalarIScalarO(client->connection, kXenosGPUFree, 1, 0, buffer->handle);
     return kr;

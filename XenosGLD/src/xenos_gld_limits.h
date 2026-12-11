@@ -13,8 +13,14 @@
    picture for updates the GPU draws once XenosGPU agrees; the pointer drawn by XenosGPU), then "private" (b14: each update
    drawn into a private surface, then copied to the screen after the paced wait); xenos_gpu_exec.h. Last, after check,
    show or direct: "shrink" (B-04: nearest stretched copies that shrink are taken, xenos_compose_shrink_nearest), then
-   "pictures" (B-05: drawings not understood become copies of the CPU picture, xenos_display_picture_layers). */
-typedef struct { int mode; uint32_t updates, pixels, starts; int paced, cache, lazy, priv, shrink, pictures; } XenosLimits;     /* mode as XenosDisplayMode */
+   "pictures" (B-05: drawings not understood become copies of the CPU picture, xenos_display_picture_layers), then "alphazero"
+   (decision 16, route 1: linear one-to-one alpha-tested premultiplied copies without the test, xenos_compose_alpha_zero), then
+   "texlog" (decision 16, route 3, logging only: the hash against GLEngine's texture revision, xenos_gpu_exec_texlog), then "doubles" (decision 16, route 2: rows into GPU memory through the floating-point registers,
+   xtc_copy_doubles; direct only), then "stagetime" (measurement only: staging's parts per paced update,
+   xenos_gpu_exec_stagetime; direct only, needs cache), then "reuse" (decision 21: evicted GPU storage kept in a pool and
+   reused, xenos_gpu_exec_reuse; direct only, needs cache), then "quick" (decision 24: a new slow region's next update is
+   its try, XenosDisplay.slowQuick; direct only, needs lazy). */
+typedef struct { int mode; uint32_t updates, pixels, starts; int paced, cache, lazy, priv, shrink, pictures, alphazero, texlog, doubles, stagetime, reuse, quick; } XenosLimits;     /* mode as XenosDisplayMode */
 typedef enum { XL_OK = 0, XL_NO_FILE, XL_FORM, XL_NO_STARTS, XL_WRITE, XL_REASONS } XenosLimitsReason;
 const char *xenos_limits_name(XenosLimitsReason reason);
 /* Parses a line; 1 if it is right (a mode, three numbers, nothing else, numbers below 2^31). */

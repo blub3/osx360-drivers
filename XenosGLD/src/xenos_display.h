@@ -75,6 +75,7 @@ typedef struct {
   uint32_t cpuCatchUps;                    /* updates whose CPU picture was painted afterwards from the GPU's layers */
   uint32_t gpuOnly;                        /* updates shown by the GPU without any CPU picture (nothing compared) */
   uint32_t pictureLayers, picturePixels;   /* B-05: drawings taken as copies of the CPU picture, and their pixels */
+  uint32_t alphaZeroTaken, alphaZeroCpu;    /* decision 16, route 1: alpha-tested copies taken without the test; left to the CPU */
   uint32_t direct, directUploads, directDetaches;   /* XD_DIRECT: drawn by the GPU, CPU pictures uploaded, surface given up */
   uint32_t directGpuOnly, staleRefused, staleLater, surfaceReads, surfaceReadFailures, writeBacks, writeBackFailures;   /* directLazy */
   uint32_t staleEarly;                     /* b10: XD_DIRECT_STALE asked before an update's own work */
@@ -118,6 +119,11 @@ typedef struct {
      being taken tries again, else 0; slowTried and slowTriedAfter: the region and its wait, for the log. */
   uint32_t slowWait[8], slowLeft[8], slowTrying, slowTriedAfter;
   XenosRect slowTried;
+  /* Decision 24 (limits word "quick", directLazy only): a new slow region's first wait is 0, so the next update inside it is
+     its try; a region slow on a try waits at least XD_SLOW_WAIT_FIRST. One slow update alone refuses nothing (queue 42: the
+     Dock's 9 single slow updates of 105 to 118 ms each refused 16, 144 in all; every try after them was under the limit).
+     0: the waits as before (XD_SLOW_WAIT_FIRST, then doubled). */
+  int slowQuick;
   XenosDisplayMode mode;
   uint32_t limitUpdates, limitPixels;      /* 0 updates: nothing is taken */
   uint32_t done;                           /* updates flushed */

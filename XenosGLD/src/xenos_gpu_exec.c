@@ -62,20 +62,80 @@ static int cacheAlloc(void *context, uint32_t bytes, XtcStorage *out) {
   out->handle = b;
   return 1;
 }
-static void cacheRelease(void *context, XtcStorage *storage) {
+static int cacheRelease(void *context, XtcStorage *storage) {
   XenosBuffer *b = storage->handle;
+  const kern_return_t kr = xenos_free(&client, b);
   (void)context;
-  xenos_free(&client, b);
   free(b);
+  return kr == KERN_SUCCESS;
 }
 
+static int stageTimeOn;   /* "stagetime": staging's parts per update into xenos_gpu_exec_pace (xenos_gpu_exec.h) */
 void xenos_gpu_exec_screen_cache(int on, uint32_t budgetBytes) {
-  static const XtcHooks hooks = {cacheAlloc, cacheRelease, NULL};
+  static const XtcHooks hooks = {cacheAlloc, cacheRelease, NULL, NULL};
   if (texCacheOn) xtc_drop_all(&texCache);
   texCacheOn = on != 0;
   if (texCacheOn) xtc_init(&texCache, &hooks, budgetBytes);
+  if (texCacheOn) texCache.hooks.clock = stageTimeOn ? now : NULL;
 }
-const XtcCounts *xenos_gpu_exec_cache_counts(void) { return texCacheOn ? &texCache.counts : NULL; }
+void xenos_gpu_exec_stagetime(int on) {
+  stageTimeOn = on != 0;
+  if (texCacheOn) texCache.hooks.clock = stageTimeOn ? now : NULL;
+  xenos_alloc_clock = stageTimeOn ? now : NULL;
+}
+void xenos_gpu_exec_reuse(int on) {
+  if (texCacheOn) xtc_set_reuse(&texCache, on);
+}
+const XtcCounts *xenos_gpu_exec_cache_counts(void) {
+  if (!texCacheOn) return NULL;
+  texCache.counts.allocCallSeconds = xenos_alloc_split[0];
+  texCache.counts.allocMapSeconds = xenos_alloc_split[1];
+  return &texCache.counts;
+}
+
+/* Route 3's log (see xenos_gpu_exec.h): the last revision per copy source, by the cache's key words; 512 sources, the oldest
+   replaced. Logging only: nothing staged or drawn depends on it. */
+enum { TEXLOG_SOURCES = 512 };
+typedef struct { uint32_t key[11], revision, used; } TexLogSource;
+static int texLogOn;
+static XenosTexLogCounts texLog;
+static TexLogSource texLogSource[TEXLOG_SOURCES];
+static uint32_t texLogClock;
+void xenos_gpu_exec_texlog(int on) {
+  texLogOn = on != 0;
+  memset(&texLog, 0, sizeof texLog);
+  memset(texLogSource, 0, sizeof texLogSource);
+  texLogClock = 0;
+}
+const XenosTexLogCounts *xenos_gpu_exec_texlog_counts(void) { return texLogOn ? &texLog : NULL; }
+static void texLogUse(const uint32_t key[11], uint32_t revision, uint32_t bandsWrittenBefore, uint32_t bandsKeptBefore, uint32_t bytes) {
+  TexLogSource *found = NULL, *oldest = &texLogSource[0];
+  const uint32_t written = texCache.counts.bandsWritten - bandsWrittenBefore, kept = texCache.counts.bandsKept - bandsKeptBefore;
+  uint32_t i;
+  if (written == 0 && kept == 0) return;      /* not staged through the cache (refused) */
+  texLog.uses++;
+  texLogClock++;
+  for (i = 0; i < TEXLOG_SOURCES && !found; i++) {
+    if (texLogSource[i].used && memcmp(texLogSource[i].key, key, sizeof texLogSource[i].key) == 0) found = &texLogSource[i];
+    else if (texLogSource[i].used < oldest->used) oldest = &texLogSource[i];
+  }
+  if (!found) {
+    texLog.first++;
+    memcpy(oldest->key, key, sizeof oldest->key);
+    oldest->revision = revision;
+    oldest->used = texLogClock;
+    return;
+  }
+  if (written && found->revision == revision) {
+    texLog.changedSame++;
+    texLog.lastName = key[0]; texLog.lastPicture = key[1]; texLog.lastRevision = revision; texLog.lastWas = found->revision;
+    texLog.lastBands = written;
+  } else if (written) texLog.changedNew++;
+  else if (found->revision == revision) { texLog.keptSame++; texLog.keptSameBytes += bytes; }
+  else texLog.keptNew++;
+  found->revision = revision;
+  found->used = texLogClock;
+}
 
 static XenosBuffer screenBuf, standInBuf;     /* E-03 / B-03: the kept composite surface, and the present's stand-in */
 /* b14 (b13's dock-burst: with every upload first, a Dock update still took 45 ms from the wait to its fence): the private
@@ -182,10 +242,12 @@ static int finish(uint32_t *lastFence) {
     if (kr != KERN_SUCCESS) {
       fprintf(stderr, "gpu: fence %u: 0x%08x\n", (unsigned)pending, kr);
       batchReset();
+      if (texCacheOn) xtc_pool_drop(&texCache);   /* "reuse": nothing reused after a failed wait */
       return XD_GPU_LOST;
     }
     *lastFence = pending;
   }
+  if (texCacheOn) xtc_completed(&texCache);      /* everything submitted so far has completed */
   batchReset();
   return XD_GPU_OK;
 }
@@ -224,7 +286,7 @@ static int submitOp(const Xenos2DOp *op, uint32_t what, uint32_t *lastFence) {
 static int drawLayers(const XenosDisplayLayer *layers, uint32_t count, const Xenos2DSurface *target, uint32_t used,
                        uint32_t originX, uint32_t originY, uint32_t *lastFence) {
   Xenos2DOp op;
-  uint32_t i, x, y;
+  uint32_t i, y;
   double t0;
   for (i = 0; i < count; i++) {
     const XenosComposeLayer *l = &layers[i].layer;
@@ -240,8 +302,7 @@ static int drawLayers(const XenosDisplayLayer *layers, uint32_t count, const Xen
       bytes = (pitch * 4 * h + 4095) & ~4095u;
       if (used + bytes > kArena || !xenos_2d_linear_init(&op.src, arena.gpu + used, w, h, pitch, XENOS_2D_ARGB)) return refuse();
       t0 = now();
-      for (y = 0; y < h; y++)
-        for (x = 0; x < w; x++) to[y * pitch + x] = layers[i].texels[y * w + x];
+      for (y = 0; y < h; y++) xtc_copy_row(to + y * pitch, layers[i].texels + y * w, w);
       xenos_gpu_exec_seconds[0] += now() - t0;
       used += bytes;
     }
@@ -284,8 +345,9 @@ static int drawLayersClipped(const XenosDisplayLayer *layers, uint32_t count, co
                              int32_t originX, int32_t originY, const XenosRect *clips, uint32_t clipCount, uint32_t *lastFence,
                              const Xenos2DSurface *shown) {
   Xenos2DOp op;
-  uint32_t i, c, x, y, span = 0;
-  double t0, stageStart = now();
+  uint32_t i, c, y, span = 0;
+  double t0, stageStart = now(), arenaSeconds = 0;
+  const XtcCounts partsBefore = texCache.counts;
   if (count > XC_MAX_LAYERS) return refuse();
   for (i = 0; i < count; i++) {                     /* pass 1: stage */
     const XenosComposeLayer *l = &layers[i].layer;
@@ -305,10 +367,14 @@ static int drawLayersClipped(const XenosDisplayLayer *layers, uint32_t count, co
       key.word[3] = l->srcX; key.word[4] = l->srcY; key.word[5] = (uint32_t)l->source; key.word[6] = (uint32_t)l->scaled;
       key.word[7] = l->srcW; key.word[8] = l->srcH; key.word[9] = l->texture.format; key.word[10] = l->texture.type;
       xenos_compose_source_size(l, &w, &h);
-      t0 = now();
-      if (xtc_use(&texCache, &key, layers[i].texels, w, h, &gpu, &pitch) && xenos_2d_linear_init(src, gpu, w, h, pitch, XENOS_2D_ARGB))
-        staged = 1;
-      xenos_gpu_exec_seconds[0] += now() - t0;
+      {
+        const uint32_t writtenBefore = texCache.counts.bandsWritten, keptBefore = texCache.counts.bandsKept;
+        t0 = now();
+        if (xtc_use(&texCache, &key, layers[i].texels, w, h, &gpu, &pitch) && xenos_2d_linear_init(src, gpu, w, h, pitch, XENOS_2D_ARGB))
+          staged = 1;
+        xenos_gpu_exec_seconds[0] += now() - t0;
+        if (texLogOn && !l->fromPicture) texLogUse(key.word, l->texture.revision, writtenBefore, keptBefore, w * h * 4);
+      }
     }
     if (!staged) {
       uint32_t w, h, pitch, bytes;
@@ -318,13 +384,22 @@ static int drawLayersClipped(const XenosDisplayLayer *layers, uint32_t count, co
       bytes = (pitch * 4 * h + 4095) & ~4095u;
       if (used + bytes > kArena || !xenos_2d_linear_init(src, arena.gpu + used, w, h, pitch, XENOS_2D_ARGB)) return refuse();
       t0 = now();
-      for (y = 0; y < h; y++)
-        for (x = 0; x < w; x++) to[y * pitch + x] = layers[i].texels[y * w + x];
+      for (y = 0; y < h; y++) xtc_copy_row(to + y * pitch, layers[i].texels + y * w, w);
+      arenaSeconds += now() - t0;
       xenos_gpu_exec_seconds[0] += now() - t0;
       used += bytes;
     }
   }
   xenos_gpu_exec_pace.stagedUS = (uint32_t)((now() - stageStart) * 1e6);
+  if (stageTimeOn) {
+    const XtcCounts *a = &texCache.counts;
+    xenos_gpu_exec_pace.hashUS = (uint32_t)((a->hashSeconds - partsBefore.hashSeconds) * 1e6);
+    xenos_gpu_exec_pace.writeUS = (uint32_t)((a->writeSeconds - partsBefore.writeSeconds) * 1e6);
+    xenos_gpu_exec_pace.allocUS = (uint32_t)((a->allocSeconds - partsBefore.allocSeconds) * 1e6);
+    xenos_gpu_exec_pace.releaseUS = (uint32_t)((a->releaseSeconds - partsBefore.releaseSeconds) * 1e6);
+    xenos_gpu_exec_pace.arenaUS = (uint32_t)(arenaSeconds * 1e6);
+    xenos_gpu_exec_pace.timed = 1;
+  }
   xenos_gpu_exec_pace.batches = batches;
   if (shown) {                                      /* b14: the screen's rectangles into the private surface, no wait yet */
     int r;
@@ -625,7 +700,10 @@ int xenos_gpu_exec_screen_compose_clipped(const XenosDisplayLayer *layers, uint3
     if (clips[i].x < 0 || clips[i].y < 0 || clips[i].w < 1 || clips[i].h < 1 ||
         (uint32_t)(clips[i].x + clips[i].w) > screenSurface.width || (uint32_t)(clips[i].y + clips[i].h) > screenSurface.height)
       return XD_GPU_REFUSED;
-  if (xenos_status(&client, &lost, &frames, &completed) != KERN_SUCCESS || lost) return XD_GPU_LOST;
+  if (xenos_status(&client, &lost, &frames, &completed) != KERN_SUCCESS || lost) {
+    if (texCacheOn) xtc_pool_drop(&texCache);
+    return XD_GPU_LOST;
+  }
   {
     int r;
     paceSpan = 0;

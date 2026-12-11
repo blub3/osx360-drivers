@@ -26,6 +26,7 @@ static void *testMalloc(size_t n) { return failMalloc ? NULL : malloc(n); }
 #include <string.h>
 #include <unistd.h>
 #include "xenos_compose_op.h"
+#include "../../tools/gpu/settle-band.h"
 
 static unsigned checks, failures;
 static void expect(int ok, const char *what, long a, long b) {
@@ -144,7 +145,7 @@ static void attachReasons(void) {
   XenosAttachReason reason;
   setShape(10, 10, 60, 40, 1);
   queryWorks = screenWorks = 1;
-  for (i = 0; i < 18; i++) {
+  for (i = 0; i < 21; i++) {
     XenosAttachReason want = XD_TAKEN;
     uint32_t limit = 5, pixels = 5000;
     XenosDisplayMode mode = XD_CHECK;
@@ -171,6 +172,12 @@ static void attachReasons(void) {
       case 15: setShape(0, 0, 0, 10, 1); want = XD_QUERY; break;
       case 16: setShape(0, 0, 2049, 1, 1); pixels = 1000000; want = XD_PIXELS; break;
       case 17: setShape(0, 0, 1, 2049, 1); pixels = 1000000; want = XD_PIXELS; break;
+      /* the settle bands (settle-band.h) are refused at the caps of the runs that use them (decision 22) */
+      case 18: setShape(kBandLeft, kBandTop, kBandRight - kBandLeft, kBandBottom - kBandTop, 1); pixels = 300000; want = XD_PIXELS; break;
+      case 19: setShape(kWideBandLeft, kWideBandTop, kWideBandRight - kWideBandLeft, kWideBandBottom - kWideBandTop, 1);
+        pixels = 1500000; want = XD_PIXELS; break;
+      case 20: setShape(kWideBandLeft, kWideBandTop, kWideBandRight - kWideBandLeft, kWideBandBottom - kWideBandTop, 1);
+        pixels = SETTLE_WIDE_BAND_PIXELS - 1; want = XD_PIXELS; break;
     }
     xenos_display_init(&d, &hooks, mode, limit, pixels);
     d.latched = latch;
@@ -823,6 +830,62 @@ static void lazy(void) {
     SLOW_DRAW();
     expect(xenos_display_cpu_time(&d, 0.3) == 4 && d.slowRegions == 3 && d.slowLeft[2] == 32, "slow retry: the big one kept",
            d.slowRegions, d.slowLeft[2]);
+    xenos_display_end(&d);
+
+    /* decision 24, "quick": a new region's next update inside it is its try (nothing refused); under the limit, dropped;
+       slow again, kept with XD_SLOW_WAIT_FIRST, then doubled as before. Without directLazy the word changes nothing. */
+    xenos_display_init(&d, &hooks, XD_SHOW, 1000000, 10000);
+    d.cpuLimitSeconds = 0.1;
+    d.directLazy = 1;
+    d.slowQuick = 1;
+    expect(SLOW_TAKE(10, 10, 60, 40) == XD_TAKEN, "quick: taken before", 0, 0);
+    SLOW_DRAW();
+    expect(xenos_display_cpu_time(&d, 0.25) == 1 && d.slowRegions == 1 && d.slowWait[0] == 0 && d.slowLeft[0] == 0,
+           "quick: a region, first wait 0", d.slowRegions, d.slowWait[0]);
+    expect(SLOW_TAKE(20, 20, 5, 5) == XD_TAKEN && d.slowTrying == 1, "quick: the next update inside is the try", 0, d.slowTrying);
+    SLOW_DRAW();
+    expect(xenos_display_cpu_time(&d, 0.05) == 3 && d.slowRegions == 0, "quick: under the limit, dropped", d.slowRegions, 0);
+    expect(SLOW_TAKE(20, 20, 5, 5) == XD_TAKEN && d.slowTrying == 0, "quick: taken plainly after the drop", 0, d.slowTrying);
+    SLOW_DRAW();
+    expect(xenos_display_cpu_time(&d, 0.05) == 0, "quick: nothing after the drop", 0, 0);
+    expect(SLOW_TAKE(10, 10, 60, 40) == XD_TAKEN, "quick: slow twice", 0, 0);
+    SLOW_DRAW();
+    expect(xenos_display_cpu_time(&d, 0.25) == 1 && d.slowWait[0] == 0, "quick: slow twice, a region", d.slowRegions, d.slowWait[0]);
+    for (n = 0; n < 4; n++) {
+      const uint32_t wait = d.slowWait[0];
+      waits[n] = wait;
+      for (k = 0; k < wait; k++)
+        if (SLOW_TAKE(20 + (int)(k % 7), 20, 5, 5) != XD_SLOW_REGION) { expect(0, "quick: refused while waiting", n, k); break; }
+      expect(SLOW_TAKE(20, 20, 5, 5) == XD_TAKEN && d.slowTrying == 1, "quick: taken after the wait", n, d.slowTrying);
+      SLOW_DRAW();
+      expect(xenos_display_cpu_time(&d, 0.3) == 4 && d.slowRegions == 1 && d.slowTriedAfter == wait, "quick: slow again, kept", n,
+             d.slowTriedAfter);
+    }
+    expect(waits[0] == 0 && waits[1] == XD_SLOW_WAIT_FIRST && waits[2] == 32 && waits[3] == 64 && d.slowWait[0] == 128,
+           "quick: waits 0, 16, 32, 64, 128", waits[1], d.slowWait[0]);
+    xenos_display_end(&d);
+    /* the queue 44 case: a slow big region, then small windows inside it are tried, not refused */
+    xenos_display_init(&d, &hooks, XD_SHOW, 1000000, 10000);
+    d.cpuLimitSeconds = 0.1;
+    d.directLazy = 1;
+    d.slowQuick = 1;
+    expect(SLOW_TAKE(0, 0, 100, 90) == XD_TAKEN, "quick: a big window", 0, 0);
+    SLOW_DRAW();
+    expect(xenos_display_cpu_time(&d, 0.14) == 1, "quick: the big window slow", d.slowRegions, 0);
+    expect(SLOW_TAKE(30, 50, 5, 4) == XD_TAKEN && d.slowTrying == 1, "quick: a small window inside, tried", 0, d.slowTrying);
+    SLOW_DRAW();
+    expect(xenos_display_cpu_time(&d, 0.001) == 3 && d.slowRegions == 0, "quick: the small one fast, the region dropped",
+           d.slowRegions, 0);
+    xenos_display_end(&d);
+    /* without directLazy: as before, refused for good */
+    xenos_display_init(&d, &hooks, XD_SHOW, 1000000, 10000);
+    d.cpuLimitSeconds = 0.1;
+    d.slowQuick = 1;
+    expect(SLOW_TAKE(10, 10, 60, 40) == XD_TAKEN, "quick, not lazy: taken before", 0, 0);
+    SLOW_DRAW();
+    expect(xenos_display_cpu_time(&d, 0.25) == 1 && d.slowWait[0] == XD_SLOW_WAIT_FIRST, "quick, not lazy: first wait as before",
+           d.slowWait[0], 0);
+    expect(SLOW_TAKE(20, 20, 5, 5) == XD_SLOW_REGION, "quick, not lazy: refused", 0, 0);
     xenos_display_end(&d);
 #undef SLOW_TAKE
 #undef SLOW_DRAW
@@ -1531,6 +1594,67 @@ static void lazyDirectPictures(unsigned rounds) {
          (unsigned)d.counts.directGpuOnly, (unsigned)d.counts.cpuCatchUps, cpuAfterRefused);
 }
 
+/* Decision 16, route 1: a linear one-to-one alpha-tested premultiplied copy with the switch on is a GPU layer when every
+   texel of alpha 0 has colour 0; with one such texel coloured (or with the switch off) it becomes a picture layer the CPU
+   path draws, and the update stays the GPU's (pictures on). Bookkeeping only; the pixels are test-compose's. */
+static void alphaZeroDisplay(void) {
+  uint32_t *texels = mmap((void *)0x24000000, 64 * 64 * 4, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANON, -1, 0);
+  const uint64_t address = (uint64_t)(uintptr_t)texels;
+  int round;
+  expect(address >> 32 == 0, "route 1: the texture's address must fit into 32 bits", 0, 0);
+  if (address >> 32 != 0) return;
+  queryWorks = screenWorks = 1;
+  gpuAnswer = XD_GPU_OK; gpuError = 0;
+  for (round = 0; round < 3; round++) {    /* 0: clean texels, 1: one alpha-0 texel coloured, 2: switch off */
+    XenosDisplay d;
+    XenosGLDVertex v[4];
+    XenosGLDState s;
+    XenosGLDTexture t;
+    XenosShownWhy why = XD_WHY_OK;
+    XenosShown shown;
+    int k, c;
+    for (k = 0; k < 64 * 64; k++) {
+      const uint32_t a = k % 3 ? (uint32_t)(k * 7) & 255 : 0;
+      texels[k] = a << 24 | (a / 2) << 16 | (a / 3) << 8 | a / 4;
+    }
+    if (round == 1) texels[5 * 64 + 9] = 0x00000100u;
+    clearScreen();
+    setShape(10, 10, 60, 40, 9);
+    xenos_display_picture_layers = 1;
+    xenos_compose_alpha_zero = round != 2;
+    xenos_display_init(&d, &hooks, XD_SHOW, 3, 100000);
+    expect(xenos_display_attach(&d, 1) == XD_TAKEN && xenos_display_stock(&d, 2), "route 1: taken", round, 0);
+    plainState(&s);
+    s.targets[0] = 4; s.blendOn = 1; s.alphaTest = 1; s.alphaFunc = 0x204;
+    memset(&t, 0, sizeof t);
+    t.internal = 0x8058; t.format = 0x80e1; t.type = 0x8367; t.width = t.height = t.row = 64; t.picture = (uint32_t)address;
+    t.minFilter = t.magFilter = 0x2601; t.wrapS = t.wrapT = 0x812f;
+    for (c = 0; c < 4; c++) {
+      v[c].x = c == 1 || c == 2 ? 30.0f : 4.0f; v[c].y = (float)d.height - (c >= 2 ? 24.0f : 3.0f); v[c].w = 1;
+      v[c].s = v[c].x; v[c].t = (float)d.height - v[c].y;
+      for (k = 0; k < 4; k++) v[c].color[k] = 1;
+    }
+    xenos_display_draw(&d, XC_SLOT_QUADS, v, 4, &s, &t);
+    if (round == 0) {
+      expect(d.layerCount == 1 && d.pending == 0 && d.counts.alphaZeroTaken == 1 && d.counts.alphaZeroCpu == 0,
+             "route 1: clean texels: a GPU layer", d.layerCount, d.counts.alphaZeroTaken);
+    } else {
+      expect(d.layerCount == 0 && d.pending && d.counts.alphaZeroTaken == 0 && d.counts.alphaZeroCpu == (round == 1),
+             "route 1: a coloured alpha-0 texel or the switch off: the CPU path draws it", d.layerCount, round);
+      expect(d.compose.reason == XC_OK, "route 1: the update stays composable", d.compose.reason, round);
+    }
+    xenos_display_drawn(&d);
+    expect(d.counts.pictureLayers == (round != 0), "route 1: a picture layer only when the CPU path drew it", d.counts.pictureLayers, round);
+    shown = xenos_display_flush(&d, &why);
+    expect(shown == XD_SHOWN_GPU && why == XD_WHY_OK, "route 1: shown by the GPU", shown, why);
+    xenos_display_end(&d);
+  }
+  xenos_compose_alpha_zero = 0;
+  xenos_display_picture_layers = 0;
+  munmap(texels, 64 * 64 * 4);
+  printf("alphazero (route 1): clean texels a GPU layer, a coloured alpha-0 texel and the switch off a picture layer\n");
+}
+
 int main(int argc, char **argv) {
   attachReasons();
   pictures(2000);
@@ -1542,6 +1666,7 @@ int main(int argc, char **argv) {
   lazyDirect(argc > 2 ? (unsigned)atoi(argv[2]) : 600);
   lazyDirectPictures(argc > 2 ? (unsigned)atoi(argv[2]) : 600);
   lazyDirectLater(argc > 2 ? (unsigned)atoi(argv[2]) : 600);
+  alphaZeroDisplay();                    /* last: decision 16, route 1 */
   printf("test-display: %s (%u checks, %u failures)\n", failures ? "FAIL" : "PASS", checks, failures);
   return failures != 0;
 }
