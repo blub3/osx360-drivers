@@ -29,8 +29,16 @@
 #include <stdarg.h>
 #include <sys/time.h>
 #include <unistd.h>
+#include <sys/sysctl.h>
 #ifndef XENOS_GLD_LIMIT_FILE
 #define XENOS_GLD_LIMIT_FILE "/var/tmp/xenos-gld-limit"
+#endif
+/* C-05 (docs/gpu-c05-boot-plan.md, section 2.3): the permanent configuration, its off switch and the per-boot start count.
+   Without the configuration file the one-start file above is taken as before. */
+#ifndef XENOS_GLD_CONF_FILE
+#define XENOS_GLD_CONF_FILE "/Library/OSX360/XenosGLD.conf"
+#define XENOS_GLD_OFF_FILE "/Library/OSX360/GPU-OFF"
+#define XENOS_GLD_STARTS_FILE "/var/tmp/xenos-gld-starts"
 #endif
 int xenos_gld_is_compositor(void);       /* xenos_gld_log.c */
 #endif
@@ -107,7 +115,17 @@ int xenos_gld_display_arm(void) {
     if (displayLog >= 0) fcntl(displayLog, F_SETFD, FD_CLOEXEC);
   }
   if (!limitsTaken) {
-    reason = xenos_limits_take(XENOS_GLD_LIMIT_FILE, &takenLimits);
+    int mib[2] = {CTL_KERN, KERN_BOOTTIME};
+    struct timeval booted;
+    size_t size = sizeof booted;
+    if (sysctl(mib, 2, &booted, &size, NULL, 0) != 0) booted.tv_sec = 0;
+    reason = xenos_limits_take_conf(XENOS_GLD_CONF_FILE, XENOS_GLD_OFF_FILE, XENOS_GLD_STARTS_FILE, 0,
+                                    (unsigned long)booted.tv_sec, &takenLimits);
+    if (reason == XL_NO_FILE) {
+      reason = xenos_limits_take(XENOS_GLD_LIMIT_FILE, &takenLimits);
+    } else {
+      SAY("display: configuration %s, boot %lu\n", XENOS_GLD_CONF_FILE, (unsigned long)booted.tv_sec);
+    }
     SAY("display: limits: %s", xenos_limits_name(reason));
     if (reason == XL_OK) SAY(", mode %d, %u updates, %u pixels, %u starts were left", takenLimits.mode, (unsigned)takenLimits.updates, (unsigned)takenLimits.pixels, (unsigned)takenLimits.starts);
     SAY("\n");

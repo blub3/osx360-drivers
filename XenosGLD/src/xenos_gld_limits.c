@@ -9,10 +9,12 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/stat.h>
 #include <unistd.h>
 
 const char *xenos_limits_name(XenosLimitsReason reason) {
-  static const char *names[XL_REASONS] = {"ok", "no limits file", "a wrong line", "no start left", "cannot write the file"};
+  static const char *names[XL_REASONS] = {"ok", "no limits file", "a wrong line", "no start left", "cannot write the file",
+                                          "off switch", "an unsafe file"};
   return (unsigned)reason < XL_REASONS ? names[reason] : "?";
 }
 
@@ -89,6 +91,56 @@ XenosLimitsReason xenos_limits_take(const char *path, XenosLimits *limits) {
   if (write(file, next, (size_t)length) != length || fsync(file) != 0) { close(file); unlink(fresh); return XL_WRITE; }
   close(file);
   if (rename(fresh, path) != 0) { unlink(fresh); return XL_WRITE; }
+  *limits = l;
+  return XL_OK;
+}
+
+/* Writes text as path's new contents: a new file renamed over the old one. */
+static int writeAnew(const char *path, const char *text, int length) {
+  char fresh[1100];
+  int file;
+  if (snprintf(fresh, sizeof fresh, "%s.new", path) >= (int)sizeof fresh) return 0;
+  unlink(fresh);
+  file = open(fresh, O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW, 0600);
+  if (file < 0) return 0;
+  if (write(file, text, (size_t)length) != length || fsync(file) != 0) { close(file); unlink(fresh); return 0; }
+  close(file);
+  if (rename(fresh, path) != 0) { unlink(fresh); return 0; }
+  return 1;
+}
+
+XenosLimitsReason xenos_limits_take_conf(const char *confPath, const char *offPath, const char *countPath, unsigned owner,
+                                         unsigned long boot, XenosLimits *limits) {
+  char text[128], next[64];
+  XenosLimits l;
+  struct stat st;
+  ssize_t got;
+  unsigned long countBoot;
+  unsigned used = 0;
+  int file, length;
+  if (lstat(offPath, &st) == 0) return XL_OFF;
+  if (lstat(confPath, &st) != 0) return XL_NO_FILE;
+  if (!S_ISREG(st.st_mode) || st.st_uid != (uid_t)owner || (st.st_mode & (S_IWGRP | S_IWOTH))) return XL_UNSAFE;
+  file = open(confPath, O_RDONLY | O_NOFOLLOW);
+  if (file < 0) return XL_NO_FILE;
+  got = read(file, text, sizeof text - 1);
+  close(file);
+  if (got <= 0 || got >= (ssize_t)sizeof text - 1) return XL_FORM;
+  text[got] = 0;
+  if (!xenos_limits_parse(text, &l) || l.starts == 0) return XL_FORM;
+  file = open(countPath, O_RDONLY | O_NOFOLLOW);
+  if (file >= 0) {
+    got = read(file, text, sizeof text - 1);
+    close(file);
+    if (got > 0 && got < (ssize_t)sizeof text - 1) {
+      text[got] = 0;
+      if (sscanf(text, "%lu %u", &countBoot, &used) != 2 || countBoot != boot) used = 0;
+    }
+  }
+  if (used >= l.starts) return XL_NO_STARTS;
+  length = snprintf(next, sizeof next, "%lu %u\n", boot, used + 1);
+  if (length <= 0 || length >= (int)sizeof next || !writeAnew(countPath, next, length)) return XL_WRITE;
+  l.starts -= used + 1;
   *limits = l;
   return XL_OK;
 }

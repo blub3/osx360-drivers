@@ -229,6 +229,77 @@ int main(int argc, char **argv) {
     unlink(text);
     rmdir(d2);
   }
+  {                                      /* C-05: the permanent configuration, the crash guard and the off switch */
+    char conf[300], off[300], count[300], c2[300];
+    const unsigned me = (unsigned)getuid();
+    const char *line = "direct 2147483647 480000 3 paced cache lazy private pictures alphazero reuse quick\n";
+    FILE *f;
+    snprintf(conf, sizeof conf, "%s.conf", path);
+    snprintf(off, sizeof off, "%s.off", path);
+    snprintf(count, sizeof count, "%s.starts", path);
+    unlink(conf); unlink(off); unlink(count);
+    expect(xenos_limits_take_conf(conf, off, count, me, 1000, &l) == XL_NO_FILE, "conf: no file", "");
+    expect(access(count, F_OK) != 0, "conf: no file writes no count", "");
+    f = fopen(conf, "w"); fputs(line, f); fclose(f); chmod(conf, 0644);
+    memset(&l, 0, sizeof l);
+    expect(xenos_limits_take_conf(conf, off, count, me, 1000, &l) == XL_OK && l.mode == 3 && l.pixels == 480000 &&
+           l.reuse == 1 && l.quick == 1 && l.texlog == 0 && l.starts == 2, "conf: the first start of a boot", "");
+    expect(xenos_limits_take_conf(conf, off, count, me, 1000, &l) == XL_OK && l.starts == 1, "conf: the second start", "");
+    expect(xenos_limits_take_conf(conf, off, count, me, 1000, &l) == XL_OK && l.starts == 0, "conf: the third start", "");
+    marker = l;
+    expect(xenos_limits_take_conf(conf, off, count, me, 1000, &l) == XL_NO_STARTS && !memcmp(&l, &marker, sizeof l),
+           "conf: the fourth start of the same boot is refused", "");
+    {
+      FILE *g = fopen(count, "r");
+      char got[64] = {0};
+      if (g) { fread(got, 1, sizeof got - 1, g); fclose(g); }
+      expect(!strcmp(got, "1000 3\n"), "conf: the count after three starts", got);
+    }
+    expect(xenos_limits_take_conf(conf, off, count, me, 2000, &l) == XL_OK && l.starts == 2, "conf: a new boot starts again", "");
+    {
+      FILE *g = fopen(conf, "r");
+      char got[160] = {0};
+      if (g) { fread(got, 1, sizeof got - 1, g); fclose(g); }
+      expect(!strcmp(got, line), "conf: the configuration is never written", got);
+    }
+    f = fopen(count, "w"); fputs("garbage", f); fclose(f);
+    expect(xenos_limits_take_conf(conf, off, count, me, 2000, &l) == XL_OK && l.starts == 2, "conf: an unreadable count is 0", "");
+    f = fopen(count, "w"); fputs("2000 4000000000\n", f); fclose(f);
+    expect(xenos_limits_take_conf(conf, off, count, me, 2000, &l) == XL_NO_STARTS, "conf: a huge count refuses", "");
+    unlink(count);
+    f = fopen(off, "w"); fclose(f);
+    expect(xenos_limits_take_conf(conf, off, count, me, 3000, &l) == XL_OFF, "conf: the off switch", "");
+    expect(access(count, F_OK) != 0, "conf: the off switch writes no count", "");
+    unlink(off);
+    expect(mkdir(off, 0700) == 0 && xenos_limits_take_conf(conf, off, count, me, 3000, &l) == XL_OFF, "conf: an off directory", "");
+    rmdir(off);
+    f = fopen(off, "w"); fclose(f);
+    unlink(conf);
+    expect(xenos_limits_take_conf(conf, off, count, me, 3000, &l) == XL_OFF, "conf: the off switch without a configuration", "");
+    unlink(off);
+    f = fopen(conf, "w"); fputs(line, f); fclose(f);
+    chmod(conf, 0664);
+    expect(xenos_limits_take_conf(conf, off, count, me, 3000, &l) == XL_UNSAFE, "conf: group-writable is unsafe", "");
+    chmod(conf, 0646);
+    expect(xenos_limits_take_conf(conf, off, count, me, 3000, &l) == XL_UNSAFE, "conf: world-writable is unsafe", "");
+    chmod(conf, 0644);
+    expect(xenos_limits_take_conf(conf, off, count, me + 1, 3000, &l) == XL_UNSAFE, "conf: another owner is unsafe", "");
+    snprintf(c2, sizeof c2, "%s.conf2", path);
+    unlink(c2);
+    expect(symlink(conf, c2) == 0 && xenos_limits_take_conf(c2, off, count, me, 3000, &l) == XL_UNSAFE, "conf: a link is unsafe", "");
+    unlink(c2);
+    expect(access(count, F_OK) != 0, "conf: unsafe files write no count", "");
+    f = fopen(conf, "w"); fputs("direct 1 1 0\n", f); fclose(f); chmod(conf, 0644);
+    expect(xenos_limits_take_conf(conf, off, count, me, 3000, &l) == XL_FORM, "conf: zero starts per boot is a wrong line", "");
+    f = fopen(conf, "w"); fputs("direct 1 1 2 quick paced\n", f); fclose(f);
+    expect(xenos_limits_take_conf(conf, off, count, me, 3000, &l) == XL_FORM, "conf: a wrong line", "");
+    for (i = 0; i < sizeof bad / sizeof bad[0]; i++) {
+      f = fopen(conf, "w"); fputs(bad[i], f); fclose(f);
+      expect(xenos_limits_take_conf(conf, off, count, me, 3000, &l) != XL_OK, "conf: a bad line taken", bad[i]);
+    }
+    expect(access(count, F_OK) != 0, "conf: wrong lines write no count", "");
+    unlink(conf); unlink(count);
+  }
   for (i = 0; i < XL_REASONS; i++) expect(xenos_limits_name((XenosLimitsReason)i)[0] != '?', "a reason without a name", "");
   expect(xenos_limits_name((XenosLimitsReason)99)[0] == '?', "an unknown reason", "");
   unlink(path);
