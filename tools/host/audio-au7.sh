@@ -108,7 +108,7 @@ quiet_box() {
     ss=$(x 'ps -axco command | grep -c "^ScreenSaverEngine$"')
     if [ "${ss:-1}" != 0 ]; then log "  the screen saver is running: ask the owner to move the mouse"; return 1; fi
     if LC_ALL=C awk -v a="$l" -v b="$LOAD_MAX" 'BEGIN{exit !(a < b)}'; then log "  load $l, screen saver 0"; return 0; fi
-    if [ $t -ge 300 ]; then log "  load $l after 300 s (not below $LOAD_MAX): counted with the load named"; return 0; fi
+    if [ $t -ge ${LOAD_WAIT:-300} ]; then log "  load $l after $t s (not below $LOAD_MAX): counted with the load named"; return 0; fi
     pause 15; t=$((t + 15))
   done
 }

@@ -1254,3 +1254,39 @@ You may say "stop" at any point: the script then goes `back` and runs `health`.
 Tiger's `mkextunpack` and the no-load link check of `XAU7.MKE` at the next free desk (looks,
 no restart); the lead stages `au7` with `AU7.ELF` and asks the owner for the start. The run is
 queue 53.
+
+## 2026-12-11 12:45: the run on `au7` (queue 53)
+
+State: `au7` (`AU7.ELF` `2ab38f2cbb9b2d9384731349ff10e8e5` from `firmware`, `XAU7.MKE`
+`605ed906…`, staged by the lead 12:39 after Tiger's checks in its claim at 12:34:
+`mkextunpack` eight kexts, only XenonAudio differs, `kextload -n -t -z` valid, the link
+made its symbol file), the owner's eject start 12:42:49, cache boot (`vm_page_bootstrap`
+64670), one processor, nothing loaded by hand; the lead's health PASS 12:44:07 (K0's
+"before"). Claim 12:45 to 12:59 (`quiet`), the owner at the console answering in the lead's
+thread. Run on the owner's "Yes, run the sheet" of 12:32 (the lead's sheet until 14:00).
+
+**By program.** K1 pass: `ioreg` GainTop 20, SampleSwap 1, KeepRunning 0, IdleSignal 0,
+TestKnobs Yes; this boot's lines "AU-3 candidate: volume table with full volume at -20 dB"
+and "Byte-order candidate: samples stored little-endian" (and "AU-1 candidates: … time
+base 0 ticks/s", as on `au1`); tool `0b00d7c4…`; `swap 0` refused ("sample swap 0 refused
+at gain top 20 (below 50)"). K2 pass: idle 2,833 decrementer ticks in 10.52 s (269/s),
+playing 38,646 in 10.65 s (3,629/s), **+3,360/s**; 0 clip errors.
+
+**K3** (12:47:30, one sentence at the boot's settings, 0 clip errors, `say` 5.2 s). The
+owner, about 12:50, through the lead: "it was clearly audible, but not complete and a little
+crackle." **K3 fails** (written: clean, no crackle). So **`au7` fails; nothing goes to
+`main`**; the table's row: host lane.
+
+**Measurements after the failure, not criteria** (announced to the lead 12:49 with times;
+R7-A and K5 dropped for time; `LOAD_WAIT` 30 s instead of 300 s so the times held; the load
+before rounds 2 and 3 stayed 0.71 and 0.72 after 30 s):
+
+| Round | State (gain swap keep idle) | First sentence | `say` per run | Clip errors |
+| --- | --- | --- | --- | --- |
+| R7-new | 20 1 0 0 | about 12:51:20 | 6.1, 6.2, 6.3, 6.5, 6.4 s | 0 |
+| R7-old | 255 0 0 0 (the default's sound) | about 12:54:17 | 6.2, 6.3, 6.3, 6.3, 6.3 s | 0 |
+| R7-AB | 20 1 1 4 | about 12:57:33 | 6.2, 6.2, 6.3, 6.4, 6.3 s | 0 |
+
+Every switch accepted as modelled in the dry run; back to 20 1 0 0 at 12:58:55; health PASS
+12:59:03 (8 MiB round trip, `say` 0, 17 crash logs, no panic); desk released 12:59:14.
+The owner's counts: to follow.
