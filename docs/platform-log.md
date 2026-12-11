@@ -4,7 +4,7 @@ Non-GPU platform work on Mac OS X 10.4.11 for the Xbox 360 Slim. GPU results sta
 
 ## Next step
 
-**23:48 (2026-12-11): D24a's photo read (PIR 0, place 8, stage 3; no record because logical 5 stopped within one check); the desk released 23:44:04 (fresh `rfsen` boot 23:43:18); `night4.sh` (`0876f7e9…`, D24f: PIR 0, 2, 3, 5, parts 15, 480 min) dry-run** (entry "D24a's photo").
+**23:45 (2026-12-11): D24a's photo read (PIR 0, place 8, stage 3; no record because logical 5 stopped within one check); the desk released 23:44:04 (fresh `rfsen` boot 23:43:18); `night4.sh` (`0876f7e9…`, D24f: PIR 0, 2, 3, 5, parts 15, 480 min) dry-run** (entry "D24a's photo").
 - Waits for the lead's release that names the owner's words for D24f; then claim, announce, 5 s, start; one silent watch. O3's check-side FAIL is expected and stops nothing.
 
 **14:38 (2026-12-11): d24 built and the runner dry-run; not run** (entry "d24, parts A and B").
@@ -494,7 +494,7 @@ make -C XenonPlatform OSX_VERSION=tiger DARLING_SHELL= AS=/usr/bin/as \
 
 - Firmware passes no boot-args and the console has no working NVRAM. Test builds enable a feature with a personality property in the test mkext, for example `XenonPmapStats`.
 
-## 2026-12-11: D24a's photo: PIR 0 holds the lock at place 8, stage 3; why the hang watch made no record; word 1 (host lane, 23:44 to 23:48; the lead's photo text; nothing on the Xbox)
+## 2026-12-11: D24a's photo: PIR 0 holds the lock at place 8, stage 3; why the hang watch made no record; word 1 (host lane, 23:44 to 23:45 by `date`; the lead's photo text; nothing on the Xbox)
 
 The source is `session-baseline/2026-12-11-d24a-photo/photo-text.txt`: one photo, read by the lead. The fields are as decoded for D24n.
 
