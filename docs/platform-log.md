@@ -4,6 +4,11 @@ Non-GPU platform work on Mac OS X 10.4.11 for the Xbox 360 Slim. GPU results sta
 
 ## Next step
 
+**08:25 (2026-12-11): T8b's photo read: the holder is PIR 0 (L = its per_proc), coming from user mode; no signal unanswered; PIR 2 in the screen copy, PIR 1 in our idle routine (base 0x1806b000 inferred); step 5's free memory found (0xcf4 bytes at the end of the kernel's `__TEXT`, 0x36030c to 0x361000); the desk released 08:06** (entry "T8b's photo").
+- **Next, the lead takes to the owner:**
+  - (b) PIR 0, 2, 3, to tell "the holder must be PIR 0" from "the holder needs a running sibling": the owner's words, `hw22` again, observer on PIR 4 or 5, no build;
+  - (c) step 5's marks: about 200 lines, one host block, key off by default; not built.
+
 **08:05 (2026-12-11): T8b hung. PIR 0, 2, 1 under the storm on `hw22` with the lock owner patch (8 of 8) and the screen saver running: STOP at 08:02:14, about 5.2 minutes with three; the last ping 08:01:45, the last burst B154 at 08:01:40. Nothing done to the Xbox; the desk held by platform** (entry "T8b on `hw22`").
 - **Next:** read the photos for row 0's `L` and `h` (this boot's `PerProcTable` is in the entry "T8 on `hw22` not started"). The power cycle is the owner's; it boots `rfsen`. After it: confirm SSH, WindowServer, Finder and Dock, then release.
 
@@ -448,6 +453,87 @@ make -C XenonPlatform OSX_VERSION=tiger DARLING_SHELL= AS=/usr/bin/as \
 ```
 
 - Firmware passes no boot-args and the console has no working NVRAM. Test builds enable a feature with a personality property in the test mkext, for example `XenonPmapStats`.
+
+## 2026-12-11: T8b's photo: the holder is PIR 0; the samples, the signals, a test of "PIR 0 or a running sibling", and step 5 sized (host lane, 08:06 to 08:25 by `date`; nothing on the Xbox)
+
+The photo's text comes from the lead (desk note owner 08:05: "The numbers stood still."). Its reading, by the lead: row 0 `L 00366000/152c`, `h 0p`. That is logical 0's per_proc, so **the holder is PIR 0**, taken in pass 0x152c and never released. All three processors took their last decrementer in that pass. The observer stood 473 passes later, about 80 s. The desk was released at 08:06:13; the next start is `rfsen` and belongs to `gpu`.
+
+Marks: [read] = `nm`/`otool` of `mach_kernel.tiger` `def99c6e…` and of `hw22`'s XenonPlatform `7b1cd899…` on the G5, or our source; [measured]; [inferred]; [unknown].
+
+**a. The samples (newest first in each slot) and `s`.**
+- **Where XenonPlatform sat** [inferred]: this boot's kext addresses were not recorded. The base 0x18062000 that `kextstat` gave on hw18 puts all three of PIR 2's samples in `drawPanicLastRowCells`, which does not run then.
+  - Of the 27 page-aligned bases from 0x18078000 down to 0x1805e000, only **0x1806b000** puts both processors' samples in code that runs at that time. PIR 1's sample then lands on **`XenonSMPIdle` +0x19c**, the instruction after the `mtmsr` that turns EE back on. That is the same offset the hw18 reading found at its own base.
+
+| Slot | Samples, newest first |
+| --- | --- |
+| 0 (PIR 0) | user 0x90042200 (libSystem's range); `vm_fault` +0x6b8; **0x01044944 [unknown]**; `pmap_copy_page` +0x1d0; user 0x8fe10500 (dyld's range) |
+| 1 (PIR 1) | `vm_page_deactivate` +0x208; `mutex_lock` +0x18; user 0x8fe056b4 (dyld); `XenonSMPIdle` +0x19c; user 0x002b8fe4 |
+| 2 (PIR 2) | `refreshCopyRows` +0x3e4, +0x2dc, +0x3a4 (the screen copy in bands: `lwbrx` from the frame buffer and the stores after it); `ml_set_interrupts_enabled` +0x70; user 0x005b3fc0 |
+
+  - 0x01044944 is a kernel address in neither Tiger's text (which ends at 0x30cc48) nor XenonPlatform. It lies in the same range as logical 1's and 2's per_procs (0x01172000, 0x010f5000), which the kernel allocated. Whose code it is [unknown]: kexts' addresses are not recorded at a run's start.
+  - The live row is drawn by PIR 0 at its checks, so it is older than the rings [read: T7's reading]:
+    - PIR 0: `ml_set_interrupts_enabled` +0x70, LR `trap` +0x57c;
+    - PIR 1: `vm_fault` +0xccc (PC = LR as shown);
+    - PIR 2: user 0x2b9c98, LR 0x2ba938.
+  - PIR 0's ring [inferred]: dyld, `pmap_copy_page`, `vm_fault`, then user. That is the storm's new processes faulting in their pages and copying on write. Its newest sample is user, so PIR 0 entered the kernel from user mode after its last decrementer, and then took the lock.
+- **`s` (per_proc +0x80; T7's reading of `cpu_signal`)** [read + inferred]:
+  - slot 0 = 2 since 0x1527: PIR 0's last signal came from cpu 2, about 5 passes (0.8 s) before the stop;
+  - slot 1 = 0 since **0x152c**: in the stop pass cpu 0 signalled cpu 1;
+  - slot 2 = 1 since **0x152c**: in the stop pass cpu 1 signalled cpu 2.
+  - `k` = 0 in all three, unchanged in the stop pass (it last changed at 0x151a, 0x14fb, 0x1519), so these were AST checks.
+  - **No signal is unanswered:** none reads 0xC00004nn.
+  - Two limits: a repeat from the same sender changes nothing on the screen, and the order within the pass is not resolved.
+  - `i` changed in the stop pass on all three. Each ran our idle path in that last sixth of a second [inferred: T7's reading of `i`].
+
+**b. What PIR 0 as the holder rules in and out.**
+- **Out:**
+  - PIR 1 or PIR 2 as the holder in this run;
+  - an unpatched take (1) or `cacheInit`'s count (0x80, 0x400);
+  - a double take: one holder is named, and test (C) found the take sound across cores.
+- **In** [inferred, from the code read in T6b's reading]:
+  - PIR 0 took the lock at one of the four 64-bit places (`hw_rem_map` ×2, `handlePF`, `hw_protect_gv`), coming from user mode, and never reached the release `stw 0`.
+  - Between the take and the release there are only `tlbie`, `eieio`, `tlbsync` and `ptesync`, with EE and translation off. So PIR 0 stands in one of them, or took an exception there.
+  - PIR 1 and PIR 2 stopped taking decrementers in the same pass. That fits two waiters spinning with EE off; nothing marks them as waiters directly.
+- **The handbook** (lines 18964 to 18966): `sync` with L = 0 or 1 blocks both threads of the core; `eieio` and `tlbsync` do not stall. `ptesync` is `sync` with L = 2 (line 33059). Whether it also blocks the sibling is not said [unknown].
+- **One run only:** T6b's and T7's holders are unknown, because their L read 1 (no owner patch then). "Always PIR 0" is not shown.
+- **A test:** PIR 0, 2, 3. Core 0 runs PIR 0 alone (its sibling PIR 1 parked); core 1 runs a pair (PIR 2 and 3).
+  - **Hang, L = PIR 2 or 3:** "the holder needs a running sibling" is in, and "the holder must be PIR 0" is out.
+  - **Hang, L = PIR 0:** "PIR 0" is in, and "a running sibling" is out, since PIR 0's sibling is parked.
+  - **No hang in the time:** neither is shown. That would fit "the pair must include PIR 0": PIR 0, 1, 2 hung in all 7 storm runs (2.0 to 14.7 min), and PIR 0, 2, 4 never hung (20 min under the storm, 480 min under the slow load).
+  - The 20-minute cap is only 1.4 × the longest hang seen so far; 40 minutes would test more [inferred].
+  - **It needs:**
+    - the owner's own words for that run and its length;
+    - `hw22` started again: the owner picks it at XeLL, or the stick's default is changed in a sitting;
+    - the observer armed on PIR 4 or 5. PIR 3 now runs in Tiger, and the arm refuses such a PIR;
+    - `next7b.sh … "2 3" "3 2"`: O3 then expects 0 2 3;
+    - this boot's `PerProcTable`, read at the start (by hand, as in T8).
+  - No build: the d21 runs that started all six processors started PIR 3 too. A line to record `kextstat` with load addresses at the start would name samples like 0x01044944. That is a runner change, dry-run first.
+
+**c. Step 5 (the design: entry "d21", part 4), now sized.**
+- **The open point is settled** [read]. The kernel's `__TEXT` ends at 0x361000, and its last section (`__destructor`) ends at 0x36030c.
+  - That leaves **0xcf4 bytes** (3,316). The file holds zeros there, and our code does not use them: the flush patch uses the commpage.
+  - The gap is V=R kernel text, so it runs as is with translation off, and a relative `b` from 0x9d000 to 0xa3000 reaches it (about 2.8 MB, the limit is ±32 MiB).
+  - Still to check: that the running kernel has zeros there too. One `/dev/kmem` read of 0x360300 to 0x361000, at the next platform slot.
+  - A correction to the design: `ba` reaches only below 32 MiB, not 64 MiB. Not needed now.
+- **The marks:** the lock word itself, per_proc | place << 4 | stage.
+  - The per_procs are page aligned, so 12 bits are free [measured: 0x00366000, 0x0155f000, 0x01384000, 0x01172000, 0x010f5000].
+  - Stage 1 = passed into `tlbie`, 2 = `eieio`, 3 = `tlbsync`, 4 = `ptesync`. Stage 0 = between the take and the first mark; at place 4 that includes its `tlbie` loop.
+  - Place: the matcher's number (3, 4, 6, 8 run here).
+  - Waiters see the word as nonzero throughout, and the release still stores 0.
+- **Size:**
+  - four stubs of about 18 to 23 words (some 330 bytes);
+  - at places 3, 6 and 8 the `tlbie`, at 4 the `eieio`, becomes `b stub`. The stub runs the run with a mark (`mfsprg rS,0; ori rS,rS,place<<4|stage; stw rS,0x5180(0)`) before each instruction and branches back after `ptesync`;
+  - in the patcher: per-place descriptors on top of the matcher, the stub writer and its read-back;
+  - in the observer: `h` matches `L & ~0xFFF` (one line); the raw L on the photo already shows the place and the stage;
+  - a host test of every stub word against the G5's disassembly, as `lt-check.py`;
+  - a key (off by default) and `XH23`.
+  - About 200 lines with the tests, one host-lane block of 2 to 3 hours. Not a small patch.
+- **Risk:**
+  - Tiger's TLB path runs through our stubs. A wrong register proof shows at the first unmapping, on one processor at boot, before any SMP; the key keeps the default boot as it is.
+  - Each take adds 4 stores to the lock's line, which the waiters read. More traffic while the lock is held could move the hang's timing, or hide it [inferred]. O2-like timing measures the cost.
+- **What one hang would then show:** row 0, e.g. `L 00366063`: holder PIR 0, place 6 (`handlePF`), stage 3, so it stands in `tlbsync`.
+  - That names the instruction PIR 0 stands in, at which of the four places, in one photo.
+  - It does not say why that instruction does not finish.
 
 ## 2026-12-11: T8b on `hw22`: PIR 0, 2, 1 hung after 5.2 minutes under the storm, with the screen saver running (07:48 to 08:05 by `date`)
 
