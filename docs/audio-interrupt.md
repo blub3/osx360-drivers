@@ -1334,3 +1334,104 @@ wraps, in `system.log`), built from clean on the G5 and composed on `XRSN.MKE`, 
 `XenonAudioIdleSignal` 4 in the plist. Its run: the rounds of `au7` again with the crackle
 counted against the default's sound (criteria written before), one round of A alone, and the
 timer's counts beside each crackle; the rear connector if the owner can plug it in.
+
+## 2026-12-11 13:04: `au8`, AU-1's fix as plain keys and the timer study (written before the run)
+
+Built in the host lane after `au7` (section "2026-12-11 12:45"), for the next console slot the
+lead gives; nothing on the Xbox or the stick.
+
+### The candidate
+
+- **Branch `audio/au8-timer` `a31f9e5`:** `b0d6248` (the byte-order candidate, the binary of
+  `au6` and `au7`) with this branch merged in: the timer study (`89de3bf`: key
+  `XenonAudioTimerWrap`, 0 by default, and per engine run with the test switches one line
+  "Timer: ticks, longest gap, wraps stamped, lost"), the time base from the shortest of eight
+  `IODelay(1000)` (`125b612`; on `au7` the old measurement gave 0, so mode 1's stamps had no time
+  base), and the exact clear in the muted path (`b797d23`). Conflicts kept both sides; the
+  test-switch line ends "gain top G, sample swap S, timer wrap W".
+- **Wrap mode 1 is the crackle candidate.** In mode 0 a wrap is stamped only when a tick sees
+  descriptor 0, so a late tick makes a late stamp, and a wrap no tick sees at descriptor 0 gets
+  none (counted as "lost"); the last valid descriptor moves only at multiples of 4. Mode 1
+  stamps any wrap, moved back to the moment of frame 0 by the hardware position, and keeps every
+  descriptor but one valid (330 ms of runway). It switches at run time, at the next tick.
+- **G5, from clean** (`~/osx360-build/audio/au8/build`, sources `git archive a31f9e5`):
+  XenonAudio **`604268fa4cfdb75d82511b0b051cd079`**, 100,664 bytes, the base's one warning;
+  562 kernel imports, the same as the default's XenonAudio, none new. Tool
+  `xenon-audio-set-a8` **`439e23ffad1526465a450baf942ccfec`** (10.4u SDK; switches `swap` and
+  `timer`).
+- **`XAU8.MKE` `73b1ae02f6d6471d2c7637df7a055bfa`, 444,288 bytes:** `XRSN.MKE` with only
+  XenonAudio replaced; plist `3a8f40f0162ac55cfe0bb637f33b6715` = `au7`'s with
+  `XenonAudioKeepRunning` 1 and `XenonAudioIdleSignal` 4 (GainTop 20, SampleSwap 1,
+  TestKnobs on, TimerWrap absent = 0). Repack tool and Leopard's `mkextunpack` on the G5: seven
+  kexts identical with `XRSN.MKE`, XenonAudio `604268fa…` with plist `3a8f40f0…`. Files: G5
+  `~/osx360-build/audio/au8/`. **Still to do before staging:** Tiger's `mkextunpack` and the
+  no-load link check; the tool copied to `~/osx360-audio/` on the Xbox (a claim, no restart).
+- Stick names (ours, to be added to `THREADS.md` section 6): `XAU8.MKE`, `AU8.ELF`
+  (`RFSEN.ELF` with the archive name `XAU8.MKE`), entry `au8`, `kboot.conf.before-au8.bak`.
+
+### The script
+
+`tools/host/audio-au8.sh`, from `audio-au7.sh`: the boot's state is gain 20, swap 1, keep 1,
+idle 4, timer 0; new steps `timer 0|1` and `ticks` (the old `timer`); `runs` prints each engine
+run's "Timer:" line after the round; `back` returns to the boot's state. Dry run 13:04: 93 lines,
+151 Xbox commands, no failure; it found one fault before this entry (the dry model still matched
+the `au7` tool's name, so it modelled no switch), fixed.
+
+### Criteria (written before the run)
+
+State: `au8`, the owner's eject start, one processor, nothing loaded by hand, the boot kind named;
+the television on HDMI at the normal setting. Per round of five: W = sentences whole (from "The
+quick" to the run number), C = sentences with crackle, both in the owner's words.
+
+- **K0** no panic; health PASS before and after.
+- **K1** `ioreg`: GainTop 20, SampleSwap 1, KeepRunning 1, IdleSignal 4, TestKnobs Yes, no
+  TimerWrap; this boot's lines "AU-3 candidate … -20 dB", "Byte-order candidate …", and "AU-1
+  candidates: keep running 1, idle signal 4 LSB, time base T ticks/s" with **T between 45 and
+  55 million**; no "out of range" line; the tool `439e23ff…`; `swap 0` refused at gain 20.
+- **K2** `ticks`: at least +3,000 decrementer ticks per second while playing; **0 clip errors
+  in every step**.
+- **K3, AU-1 as plain keys:** `R8-base` (the boot's state) **W = 5 of 5**.
+- **K4, the crackle against the default:** C(`R8-base`) ≤ C(`R8-old`) (`R8-old` = gain 255,
+  swap 0, keep 0, idle 0, timer 0: the default's sound and behaviour). `au7`'s K3 asked for
+  "clean" and failed on a crackle the default has too (4 of 5 in `R7-old`); this criterion,
+  written before this run, compares with the default in the same sitting instead.
+- **The profile passes** with K0 to K4. Then the branch (every key off by default) can be
+  proposed for `main` with this record, and a profile with these four keys can be proposed as the
+  default's sound.
+
+### What the other rounds decide
+
+| Round | State | Outcome | Next |
+| --- | --- | --- | --- |
+| `R8-T1` | the boot's + timer 1 | C = 0 of 5 while C(`R8-base`) ≥ 2 | wrap mode 1 removes the crackle: `au9` with `XenonAudioTimerWrap` 1 as a fifth key |
+| `R8-T1` | | C ≥ 1 | mode 1 is not the fix; the "Timer:" lines beside each crackle decide: crackles with a lost wrap or a gap longer than one descriptor (10.7 ms) point at the timer's position; crackles without them point past the driver (rear connector next) |
+| `R8-A` | keep 1, idle 0 | W = 5 | the running channel alone fixes AU-1 (S2): idle 0 in the next profile |
+| `R8-A` | | W ≤ 4 | the idle signal is needed (S1): idle 4 stays |
+
+**One part missing or one crackle.** W = 4 fails K3 (5 of 5 required) and means the plain keys
+do not reproduce `au7`'s 5 of 5: back to the host lane (compare the boot's state with `au7`'s
+run-time switches). For the crackle, one crackle more at the new sound than at the default's
+fails K4; in `R8-T1` a single crackle means mode 1 is not the fix.
+
+### Run sheet for the owner (about 15 minutes of listening)
+
+Before the start: the television on, on HDMI, at the normal setting; the phone ready if you can
+record. Every sound is announced 5 s before (15 s when you record), with its host-clock time.
+Move the mouse or press Shift before each round.
+
+| About | Step | What plays | What you say |
+| --- | --- | --- | --- |
+| 0:00 | by program: `check`, `guard`, `ticks` (about 3 min; health is the lead's) | one long sentence | nothing |
+| 0:03 | `runs R8-base 5` | five sentences, 10 s apart, ending "run 1" to "run 5" | for each number: whole or cut, crackle or clean |
+| 0:06 | `timer 1`; `runs R8-T1 5` | the same five | the same |
+| 0:09 | `timer 0`; `set 1 0`; `runs R8-A 5` | "Warm up.", then five | the same |
+| 0:12 | `set 0 0`; `to old`; `runs R8-old 5` | "Warm up.", then five, louder | the same |
+| 0:15 | `back`; `health` | one short sentence | nothing; you may go |
+
+If time runs short, the order of importance: `R8-base`, `R8-old` (these two decide `main`),
+`R8-T1`, `R8-A`.
+
+### Next step
+
+Tiger's checks of `XAU8.MKE` and the tool's copy at a free desk; the lead stages `au8` and asks
+the owner for a start; queue entry to be numbered by the lead.
