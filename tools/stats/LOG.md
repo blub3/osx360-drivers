@@ -1180,3 +1180,23 @@ None open for the temperatures: the values path passed on the first boot
 with the poll on. The stale and the "no reply yet" paths stay covered by the
 unit test only. XenonStats stays running until the owner quits it (its
 menu's last item) or the boot ends.
+
+## 2026-12-11 12:31 to 12:32, the merge branch for `main` (host lane, the lead's request)
+
+On the owner's word of 2026-12-11 10:13 for merges ("Yes please merge
+whatever makes sense into main"), passed on by the lead with the rule of
+decisions 29 and 30. Nothing on the Xbox.
+
+- The tested state is `327a3e1`: its tools/stats/ is `44d1f7f`'s (the
+  build tested in queue 31, md5 `388f0781…`) with only LOG.md added.
+- `stats/main-xenonstats` `a108612`: `327a3e1` with `main` `a52188e`
+  merged in (a merge commit), pushed. tools/stats/ is byte-identical to
+  `327a3e1`, everything else to `a52188e` (`git diff` empty both ways).
+- A clean build of it in the G5 folder `osx360-build/stats/main-merge/`:
+  exit 0, 0 warnings, the AltiVec check and 159 of 159 unit cases pass,
+  binary md5 `388f078113e83c94c9e3fb7b611beeee`, the tested one.
+
+### Next step
+
+The lead's check of the range and the merge into `main`. Nothing else
+open in the `stats` thread.
