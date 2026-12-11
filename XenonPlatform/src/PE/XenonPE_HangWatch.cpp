@@ -190,7 +190,7 @@ static bool lockSiteMatches(volatile const UInt32 *li, UInt32 *rd) {
     return false;
   }
   UInt32 d = (w >> 21) & 31, b = 32;
-  int lw = -1;
+  int lw = 0;                                            // 0: no lwarx found (a hit is -1 to -16)
   for (int k = -1; k >= -16; k--) {                       // lwarx rD,0,rB
     if ((li[k] & 0xFFFF07FF) == (0x7C000028 | (d << 21))) {
       lw = k;
@@ -198,7 +198,7 @@ static bool lockSiteMatches(volatile const UInt32 *li, UInt32 *rd) {
       break;
     }
   }
-  if (lw < 0 || b == 0) {
+  if (lw == 0 || b == 0) {
     return false;
   }
   bool test = false, base = false, cond = false, store = false, release = false;
