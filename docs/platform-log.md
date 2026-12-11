@@ -4,6 +4,10 @@ Non-GPU platform work on Mac OS X 10.4.11 for the Xbox 360 Slim. GPU results sta
 
 ## Next step
 
+**11:51 (2026-12-11): T10 on `hw23`: no hang in 120 minutes with PIR 0, 2, 1 under the quick load (3,533 bursts, Fires 0, ping gap max 1.00 s); HEALTH PASS; the desk released at 11:50:11** (entry "T10").
+- Ready for this evening, the owner's choice: six on `hw24` (`XH24.MKE` `c30ae617`, `next8.sh` `a3f6492c`) or five on `hw23` (`next7d.sh` `236bd271`).
+- After that, the split builds A to D, if the lead orders them.
+
 **09:23 (2026-12-11): T9 on `hw23` (the lock marks): no hang in 20 minutes with PIR 0, 2, 1 under the quick load (595 bursts, Fires 0); O1, O2 (1.64/1.65 s), O3, O4 PASS; HEALTH PASS; the desk released at 09:22:13** (entry "T9").
 - The Xbox is on `hw23`, one processor; the lead restores the default to `rfsen`.
 - Next is the lead's call: repeat T9 (the marks on), or a control with the marks off (`hw22`), to tell a change of timing from luck.
@@ -462,6 +466,34 @@ make -C XenonPlatform OSX_VERSION=tiger DARLING_SHELL= AS=/usr/bin/as \
 ```
 
 - Firmware passes no boot-args and the console has no working NVRAM. Test builds enable a feature with a personality property in the test mkext, for example `XenonPmapStats`.
+
+## 2026-12-11: T10 on `hw23` (the lock marks): no hang in 120 minutes with PIR 0, 2, 1 under the quick load
+
+The order: the owner's "Yes, run the three processors for 120 minutes on hw23." of 09:25 (desk log line 1048), through the lead. The state: `hw23` as T9 left it (boot 08:55:07, the marks 4 of 4, the observer armed), one processor. The claim ran from 09:40 to 11:50:11.
+
+**Two starts that did not start** [measured]. The check was wrong both times, not the Xbox, and nothing was started (records `T10-notstarted-0929`, `T10-notstarted-0942`):
+- **09:29:20, O1's PIR rule after a park.** After T9's parks, slots 1 and 2 read `pir 1 d 0` and `pir 2 d 0`, while O1 wanted `0 - -`.
+  - The fix, `next7c.sh` `9d8cd9a6`: a PIR with d 0 in both reads counts as parked.
+  - Dry-run in three cases; the lead's go at 09:40.
+- **09:42, r3-start's H6.** "The longest draw 37731 ticks" is the maximum since the boot, carried over from T9 and unchanged in all five reads; the rate was 4.70 ms/s.
+  - The fix, `r3-start.sh` `1000bd3`: above 20,000 and unchanged during the reads, it is noted and not judged; a maximum that rises is still judged.
+  - Tested on T10's and T9's checks and three made-up reads. Started again under the lead's standing word for check failures of this kind.
+
+**The run** (`next7c.sh` `9d8cd9a6`, `MAINMIN=120`, `NO_ARM=1`) [measured]:
+- O4 PASS; O1 PASS (5.68/s, pirs 0 1 2 parked); O2 PASS, 7.48 and 7.62 s with the screen saver running (ratio 1.019; without it, T9 had 1.64 s). H6 PASS: 4.65 ms/s, the old maximum noted.
+- The storm started at 09:48:59 (Xbox clock); three processors ran from 09:49:08 to 11:49:05.
+- O3 PASS: pirs 0 1 2, 5.41/s.
+- 3,533 bursts; `Fires` stayed 0 (7,756 checks); the longest ping gap was 1.00 s.
+- The screen saver ran the whole time (pid 13959): 62 samples, mean 65 %, highest 94 %.
+- No STOP. PIR 1 and 2 were parked at 11:49:07 and 11:49:11 (avail 1).
+- `HEALTH PASS` at 11:50:06: SSH, WindowServer, Finder and Dock, an 8 MiB Ethernet round trip, audio.
+
+**What it means** [inferred]:
+- Without the marks, the same three hung under this load after 5.5, 7.1, 2.0, 13.6, 14.7 and 5.2 minutes (`hw18` to `hw22`), a mean of 8.0 minutes.
+- With the marks: 20 minutes in T9 and 120 minutes in T10, on one boot, without a hang.
+- If the hang came at random at that mean, 120 clean minutes would have a chance of about e^-15, under one in a million. So the marks change the behaviour.
+- Which part does it, the two stores or the changed code layout, is open. The split builds A to D (the plan in the lead's notes) would name it.
+- Both runs are on one boot, with the screen saver running in T10 (not in T9's first 17 minutes).
 
 ## 2026-12-11: five on `hw23` prepared for a night (the lead's request of about 10:10; host lane; not run)
 
