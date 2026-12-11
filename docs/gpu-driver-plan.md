@@ -110,7 +110,7 @@ The tasks of `docs/GPU-DRIVER-ROADMAP.md`. Update a row exactly as the rows abov
 | C-02 Display modes in composite mode | open | | | |
 | C-03 Submission throughput | open | | | |
 | C-04 Waits by interrupt (only if E-04 succeeds) | open | | | |
-| C-05 Boot integration | in progress: H1 GLD r10 and H4 done; b23 waits for its run (decision 31) | Claude | e76b98e | `docs/gpu-c05-boot-plan.md` |
+| C-05 Boot integration | in progress: H1 GLD r10, H4 and b23 (queue 52 PASS) done; H3 next | Claude | e76b98e | `docs/gpu-c05-boot-plan.md` |
 | C-06 Endurance: six threads and memory pressure | open | | | |
 | C-07 Test bench groups | in progress: Compositor group built, its six tests PASSED on the Xbox over 1,000 seeds each (c07-1); waiting entries name B-09 and G-02; Screen, Speed, Endurance open; pictures wait for the owner's look | Claude | this commit | c07-1 in the log |
 | C-08 Milestone 8: level 2 acceptance and merge | open | | | |
@@ -132,6 +132,46 @@ The tasks of `docs/GPU-DRIVER-ROADMAP.md`. Update a row exactly as the rows abov
 ## Log
 
 Newest first.
+
+- **2026-12-11 12:34, queue 35's reference (the owner's words on the watched `rfsen` start of 12:19:08, through the lead): a short white display error at the step where the yellow moment was seen on `rsnq1`. My reading: the same effect, and white is what it predicts on `rfsen`.** Reading only, not measured.
+  - **The owner's words (desk log 12:26):** "the Apple logo appeared, but than text appeared and then the display got black, than text on the black display appeared, than a short display error (but white …), than again text on a black screen and than the Desktop appeared."
+  - **Why white:** `XenonPE::mapGPU()` (key off) converts the shown buffer in place: it byte-swaps and de-tiles it while the screen still scans it.
+    - On `rsnq1` (the quiet firmware) BootX's grey picture was shown at that moment. Grey 00 BF BF BF reads as R = G = BF, B = 0: yellow (17:27 of 12-07).
+    - On `rfsen` the firmware's text is shown at that moment (`openbios` `arch/ppc/xbox360/console.c`: glyph pixels 0xFFFFFFFF, background 0x00000000). Both values read the same after any byte swap, so the colours stay white and black. Only the 32 x 32 tiles are read as lines: white dashes and stripes on black, which looks like a white error.
+    - So white fits the same effect. It does not point at a second one.
+  - **The rest:** the text after the Apple logo and the black screen with text are the firmware's lines (the `firmware` thread's 11:45 study of 12-07). The text after the error is the second buffer, shown after `refreshFramebuffer()` (the same text, correct).
+  - **Prediction for `fsw1`:** the same sequence without the short error. The second buffer is shown before the conversion and holds the same text. If a short error is still seen on `fsw1`, it is a second effect.
+  - **The question for the owner after the `fsw1` start:** "Between the text on the black screen and the desktop, did the short display error appear again (white, yellow or any other colour), yes or no?"
+
+- **2026-12-11 12:33, console lane (queue 52, decision 31): b23 PASSED. Queue 33's criteria 1 to 4 and the lock's L1 to L3 all pass; the owner's eyes were not needed for it. XenosGPU takes the shared cursor lock with its own code on hardware, against WindowServer's and IOFramebuffer's takes of the same word.**
+  - **State:** the default `rfsen`, the owner's eject start at 12:19:08 (the owner's "Yes, please" of 12:17 for the shutdown, through the lead). Cache boot (64679), one processor, nothing loaded by hand, health PASS at 12:20:33 (the lead's record).
+  - **Load (`b23-run.sh run eject`, from 12:20:54): PASS** on the 09:07 criteria.
+    - The gate was all 0 and the EDRAM was trained: 6,587 reads, 1,790 writes, 1,245 ring words, 5 syncs. The last 0x3c5c was 0xaaa this time (0x555 and 0xfff before; recorded, not judged).
+    - 4,160 frames, no stall or hang line. HEALTH PASS twice. `dock-burst 300 private` PASS (the plain one fails by design). The loaded kext was checked as `d4c6b686`.
+  - **WindowServer run (`b23-ws.sh`, 12:22:33 to about 12:32): VERDICT PASS of what the script checks.** `desk-drive` exit 0: 274.8 s, 3,731 events, 0 of 41 AppleScripts failed, 0 of 5 probes with the pointer missing.
+    1. **PASS.**
+       - Kernel from 12:22 to 12:39: 43 attaches, 0 "drawn pointer refused" (limit 1), 0 "later", 0 hang or stall lines.
+       - g3-log: "as direct must leave it". 1,690 taken, all drawn by the GPU, 117 refused (slow regions and the cap), 0 given up, latch not fired, stale refused 0.
+       - The share (recorded): 1,633 without a CPU picture, 96.6 % (b22's record 96.8 %).
+    2. **PASS.** "display: private (b14)" present. 1,645 on the shown surface, 0 over one refresh, median 2,373 us, max 6,719 us.
+    3. **PASS.** 3 direct checks, 0 pixels over 2. The tiny scene's five steps were accepted, each with 0 wrong inside and 0 beyond 2 outside.
+    4. **PASS.**
+       - The GPU was running (41,067 frames), with heap 0 allocations. The GPU suite passed 31 of 31.
+       - Ethernet and audio ran. No panic.log and no crash report from today. HEALTH PASS again at 12:32.
+  - **The lock:**
+    - **L1 PASS:** 42 give-up lines, every one with 0 odd and 0 raced.
+    - **L2 PASS:** 154 holds, 86 taken, 0 refused as busy (b22's record: 146, 73, 0). Also, the kernel's stale path took the lock and drew the pointer 34 times ("framebuffer stale, pointer drawn by XenosGPU").
+    - **L3 PASS:** health PASS after the run; `desk-drive` moved the pointer to its end (5 probes, none with the pointer missing).
+  - **After the run:**
+    - The Extensions folder's time was put back to 202612071056.32. `next-boot.sh`: the next start uses the cache.
+    - The GL driver and the plug-in were removed. `Configuration.plist` is the original. The desk was released at 12:33.
+    - b23 stays loaded by hand until the next restart.
+  - **What it means:** b23 can go into C-05's `l2a` archive (H3). Its import list fits the boot rule without relying on Apple's IOGraphicsFamily. b23 goes to `main` alone (the lead's way).
+  - **Next step (12:33, 2026-12-11):**
+    - A merge branch for b23 alone.
+    - H3: the `l2a` archive (`XRSN.MKE` + b23 + XenosAccel with their keys), with Tiger's `mkextunpack` and the no-load link check.
+    - H5: the sitting's run sheet.
+    - Queue 35 (`fsw1`) is the lead's next start.
 
 - **2026-12-11 12:14, console lane (queue 51, decision 27 (a)): the cap 480,000 run PASSED all five criteria. Level 1's two numbers hold in one run: 95.6 % fully on the GPU, and the 800 x 600 move at 29.80 ms.**
   - **State:** the default `rfsen`, the owner's eject start at 11:52:34. Cache boot (`vm_page_bootstrap` 64679), one processor, nothing loaded by hand, health PASS at 11:53:46 (the lead's record).
@@ -156,7 +196,7 @@ Newest first.
     - b22 stays loaded by hand until the next restart.
   - **b23 staged** after the release (`b23-run.sh stage`, its own claim): `d4c6b686` in `/Library/OSX360Dev/xenos-b23`, the plist is b11's plus the key, Tiger's link check says valid. Nothing loaded. This was after queue 51's record, so it did not touch it.
   - **What it means:** the cap 480,000 is level 1's answer on this desktop (decision 27's limits stand: it is a size threshold fitted to these scenes and this bench). B-10's acceptance run is still its own task.
-  - **Next step (12:14, 2026-12-11):**
+  - **Was next step (12:14, 2026-12-11):**
     - The lead's sheet: queue 52 (b23) on the next `rfsen` start, which is also queue 35's reference with the owner watching; then `fsw1` (queue 35).
     - The cap 480,000 goes into level 2's configuration line (`XenosGLD.conf`, written by `l2-install.sh`). It is a value in that line, not a code change.
     - H3 and H5 after b23 passes.
