@@ -1435,3 +1435,74 @@ If time runs short, the order of importance: `R8-base`, `R8-old` (these two deci
 
 Tiger's checks of `XAU8.MKE` and the tool's copy at a free desk; the lead stages `au8` and asks
 the owner for a start; queue entry to be numbered by the lead.
+
+## 2026-12-11 13:17: the run on `au8` (queue 54)
+
+State: `au8` (`AU8.ELF` `1040d76c…` from `firmware`, `XAU8.MKE` `73b1ae02…`; Tiger's checks
+in the lead's claim at 13:13: eight kexts, only XenonAudio differs, `kextload -n -t -z` valid,
+the no-load link exit 0), the owner's eject start 13:15:46, cache boot (`vm_page_bootstrap`
+64670), one processor, nothing loaded by hand; the lead's health PASS 13:17:06. Run on the
+owner's "Yes you can add au8 before the five processor run." of 13:12. Claim 13:17 to 13:29
+(`quiet`); the tool `xenon-audio-set-a8` copied to `~/osx360-audio/` (`439e23ff…`). Rounds on
+the announced host-clock times, `LOAD_WAIT` 0 (the load named: 0.51, 0.62, 0.58, 0.58).
+
+**By program.** K1: `ioreg` GainTop 20, SampleSwap 1, KeepRunning 1, IdleSignal 4, TestKnobs
+Yes, no TimerWrap; the lines "AU-3 candidate … -20 dB", "Byte-order candidate …", "AU-1
+candidates: keep running 1, idle signal 4 LSB, time base 0 ticks/s", and **"Time base 625813000
+ticks/s out of range, not used"**; the tool as built; `swap 0` refused. **K1 fails on the time
+base alone**: the shortest of eight `IODelay(1000)` lasted 625,813 time base ticks, 12.5 ms at
+50 MHz (on `au1` one `IODelay(10000)` was 6.6 times too long): during `initHardware` something
+holds the processor most of the time. Without it the "Timer:" lines read 0 ms and 0 us, and mode
+1 stamps a wrap at the tick, as mode 0 does, without moving it back. K2 pass: idle 3,049 ticks in
+10.51 s (290/s), playing 38,682 in 10.64 s (3,636/s), **+3,346/s**; **0 clip errors in every
+step** (20 sentences, the warm-ups and `ticks`).
+
+**The owner's words** (in the lead's thread, received about 13:30, verbatim):
+
+    Round 1: 1. whole and with crackles  2. whole and with crackles  3. whole and with less
+             crackles  4. whole and with crackles  5. whole and clean
+    Round 2: 1. cut and crackles  2. cut and crackles  3. cut and with less crackles  4. cut and
+             with crackles  5. cut and with crackles
+    Round 3: 1. whole and clean  2. whole and clean  3. whole and clean  4. whole and clean
+             5. whole and with crackles
+    Round 4: 1. cut and with crackles  2. cut and clean  3. cut and with crackles  4. cut and with
+             crackles  5. cut and with crackles
+
+| Round | State (gain swap keep idle timer) | W | C | Longest gap per engine run (time base ticks) | Lost wraps |
+| --- | --- | --- | --- | --- | --- |
+| R8-base | 20 1 1 4 0 | **5 of 5** | 4 of 5 | 463,499; 458,140; 461,093; 444,404; 458,181 | 0 |
+| R8-old (the default's) | 255 0 0 0 0 | 0 of 5 | 5 of 5 | 455,703; 454,852; 437,722; 444,306; 439,838 | 0 |
+| R8-T1 (wrap mode 1) | 20 1 1 4 1 | 5 of 5 | **1 of 5** | 442,458; 444,255; 439,223; 442,272; 455,955 | 0 |
+| R8-A (keep alone) | 20 1 1 0 0 | **0 of 5** | 4 of 5 | 460,244; 444,260; 438,529; 452,280; 439,516 | 0 |
+
+13 to 15 wraps stamped per engine run, about 14,000 ticks. At the kernel's 50 MHz the longest gaps
+are 8.8 to 9.3 ms, the same in every round, shorter than one descriptor (10.7 ms); no wrap was
+lost in any of the 20 runs.
+
+**Against the criteria:** K0 pass (health PASS before and at 13:29:47, no panic); K1 **fail**
+(the time base; everything else as written); K2 pass; **K3 pass** (5 of 5 whole); **K4 pass**
+(crackle 4 of 5 against the default's 5 of 5). So `au8` does not pass as written, on K1.
+
+**What it decides.**
+
+- **AU-1: the idle signal is needed.** Keep running alone: 0 of 5 whole; with the idle signal:
+  10 of 10 (rounds 1 and 3; `au7`'s 5 of 5 too). S1 holds: something on the HDMI side mutes on
+  exact digital silence and opens late. The fix is keep running 1 and idle signal 4 together.
+- **The crackle: wrap mode 1 removes most of it.** 1 of 5 with mode 1 against 13 of 15 with mode
+  0 in this boot (rounds 1, 2 and 4). Without a time base, both modes stamp at the same tick
+  (lost 0, so every wrap was seen at descriptor 0), so the stamps are not the difference. What
+  differs is the runway: mode 0 moves the last valid descriptor 4 ahead only when a tick sees a
+  multiple of 4, mode 1 keeps 31 of 32 valid. Most likely mode 0 lets the channel stop briefly
+  at the end of its 4-descriptor runway until the next tick (every 43 ms, for up to a tick's
+  gap): a click each time. Not measured yet; the time between wraps would show it (stalls make a
+  wrap come later than 341.33 ms).
+
+### Next step
+
+`au9` in the host lane: `au8` + `XenonAudioTimerWrap` 1 as a fifth key, and the time base taken
+from the audio clock instead of `IODelay` (time base ticks between two stamped wraps, 16,384
+frames at 48 kHz; no new import, no 64-bit division), with the time between wraps (shortest,
+longest) in the "Timer:" line, which tests the stall explanation. Criteria to be written before:
+K3 (5 of 5 whole), the crackle at most 1 of 5 per round and below the default's, the time base 45
+to 55 million. A pass is the candidate for `main` (every key off) and, as a separate decision,
+for the default's sound.
