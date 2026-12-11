@@ -1135,3 +1135,122 @@ the plist), the owner's ears about 20 minutes: three sentences at gain 20
 with AU-1 candidate A (`keep 1`), then B (`idle 4`), `runs R7-hdmi 5` each
 counted by the owner, and gain 10 on the rear connector; criteria written
 before. With that passed, `b0d6248` (keys off) can be proposed for `main`.
+
+## 2026-12-11 12:28: `au7`, the byte-order fix as plain keys (queue 53), written before the run
+
+The lead's word of 12:24: make the next console step ready in the host lane, `au7` on
+`XRSN.MKE`, the criteria written before with numbers, a run sheet for the owner's ears, a
+dry-run of the script, a queue row. It is the profile `au6`'s criteria asked for before anything
+goes to `main` (section "2026-12-06 18:22", the end of the pass criteria).
+
+### The archive
+
+- **`XAU7.MKE` `605ed906d1778e418b7e357657920a19`, 443,264 bytes**, from the default's
+  `XRSN.MKE` (`92025222…`) in one step (`tools/host/repack_kext.py`): XenonAudio's executable
+  is `au6`'s **`d1f8c507546cd7132812c35994c84d07`** (`audio/au3-byteorder` `b0d6248`), its
+  plist `88224927ffb2a75156dd3dc6ad109c2a` is `au6`'s (`5ce1beef…`: AU-1 keys 0, test switches
+  on) plus `XenonAudioGainTop` 20 and `XenonAudioSampleSwap` 1. Nothing else changes.
+- Checks on the PC and the G5 (12:22 to 12:25): the repack tool finds the other seven kexts
+  byte-identical; Leopard's `mkextunpack` on the G5 unpacks eight kexts, seven identical
+  file for file with `XRSN.MKE`'s, XenonAudio `d1f8c507…` with plist `88224927…`; its 562
+  kernel imports are **the same 562** as the default's XenonAudio (`1b5beed2…`), none new.
+  **Still to do before staging:** Tiger's `mkextunpack` and the no-load link check on the Xbox,
+  at a free desk (the desk was held by `gpu` for b23).
+- Files: G5 `~/osx360-build/audio/au7/` (`XAU7.MKE`, `XRSN.MKE`, `au7.kext`, the unpacked
+  trees). Stick names (ours, `THREADS.md` section 6, to be added): `XAU7.MKE`, `AU7.ELF`
+  (the lead orders it from `firmware`: `RFSEN.ELF` with the archive name `XAU7.MKE`), the
+  XeLL entry `au7`, `kboot.conf.before-au7.bak`.
+- At boot, `initHardware` reads both keys before the first sound: the swap and the gain are in
+  force from the first sample, the same values `au6` reached at run time (gain 20 "louder and
+  clean"). The swap changes only at gain 50 or above, so `swap 0` is refused at this boot's
+  gain: a wrong plist cannot reach a loud broken sound by the switches.
+
+### The script
+
+`tools/host/audio-au7.sh` (steps `check`, `guard`, `timer`, `say1`, `to new|old|ten`,
+`set`, `runs`, `back`, `health`). Every step that plays or switches refuses to run unless the
+desk is held by `audio` (tested: exit 4 while `gpu` held it). `DRY=1` answers every Xbox
+command from a model of the driver's switch guards (`setProperties` in `b0d6248`). The dry run
+of the whole sheet (12:27): 91 lines, 158 Xbox commands, no failure, `swap 0` refused at gain 20
+as written, every step of `to old`, `to new` and `to ten` accepted, the end state 20 1 0 0. It
+found one fault, fixed before this entry: `back` from gain 10 began with `swap 1`, which the
+driver refuses below gain 50; `to new` now keeps the swap when it is already on. From five
+start states (10 1, 40 1, 255 0, 50 0, 255 1) `to new` reaches 20 1 without a refusal.
+
+### Criteria (written before the run)
+
+State: `au7` (`AU7.ELF` + `XAU7.MKE`), the owner's eject start, one processor, nothing loaded
+by hand; the boot kind (cache or one by one) named from `desk.sh state`. The television on
+HDMI at the owner's normal setting (12-06's, at which gain 20 was "louder and clean").
+`W(x)` is the number of sentences of a round of five that the owner hears whole, from "The
+quick" to the run number.
+
+- **K0** no panic; health PASS before and after (SSH, WindowServer, Finder and Dock, a 10 MiB
+  transfer with matching checksums, sound).
+- **K1** the plain keys: `ioreg` shows `XenonAudioGainTop` 20, `XenonAudioSampleSwap` 1,
+  keep 0, idle 0, test switches Yes; this boot's `system.log` has "AU-3 candidate: volume
+  table with full volume at -20 dB" and "Byte-order candidate: samples stored
+  little-endian"; the tool `0b00d7c4…`; `swap 0` refused at gain 20, one log line.
+- **K2** `timer`: idle to playing at least +3,000 decrementer ticks per second (`au6`:
+  +3,314); **0 clip errors in every step of the run**.
+- **K3** the first sentence at the boot's settings: the owner hears it about as loud as
+  `au6`'s gain 20 and clean (no crackle, no breaking up).
+- **K4** four rounds of five, 10 s of silence before each sentence; before each round the load
+  below 0.6 (`au6`'s idle boot stayed at 0.55) and no screen saver (a round waits 5 minutes at
+  most, then counts with its load named): `R7-new` (gain 20, swap 1, the boot's), `R7-old`
+  (gain 255, swap 0: the default's sound, about 18 dB louder, "heard very well" on 12-06),
+  `R7-A` (new + keep 1), `R7-AB` (new + keep 1 + idle 4).
+- **K5** gain 10 with the television turned down to where the owner would listen quietly: one
+  sentence, clean or not.
+- **K6** back to the boot's state (20 1 0 0), health PASS.
+
+**The profile passes** with K0, K1, K2, K3 and **W(new) ≥ W(old) − 1**: the level fix then
+plays clean from the boot's keys and does not lose more of the sentences than the default's
+sound does. Then `b0d6248` (every key off by default) can be proposed for `main` with this
+record. AU-1, the lost part, is older than the fix (`audfix` 2026-11-25, `gdvfix` 12-06 block
+E) and stays its own item; K4's other rounds decide its next step.
+
+### What each outcome decides
+
+| Outcome | Meaning | Next |
+| --- | --- | --- |
+| K1, K2 or K3 fails | the boot's key path does not play like `au6`'s run-time switches | back to 20 1 0 0, health; nothing to `main`; host lane |
+| W(new) ≥ W(old) − 1, W(A) = 5 | AU-1 is S2: the channel standing still between sounds | `b0d6248` to `main` (keys off); `au8` = `au7` + `XenonAudioKeepRunning` 1 |
+| W(new) ≥ W(old) − 1, W(A) ≤ 4, W(AB) = 5 | S1: something mutes on (near) digital silence | `b0d6248` to `main`; `au8` with keep 1 and idle 4 |
+| W(new) ≥ W(old) − 1, W(A) ≤ 4, W(AB) ≤ 4 | neither switch is the fix; the level fix does not cause the loss | `b0d6248` to `main`, AU-1 open; next AU-1 step: the same rounds on the rear connector (S1 against S3/S4) |
+| W(new) ≤ W(old) − 2 | the quieter sound loses more: the television opens late on quiet starts (S1 with a level threshold); gain 20 makes AU-1 worse | not to `main` at gain 20; W(AB) = 5: `au8` with keep 1 and idle 4, then the proposal; else a higher gain top, if K5 is clean |
+| K5 clean | gain 10's roughness on 12-06 came from the television's loudness | the default's gain top may be 10 |
+| K5 not clean | the signal itself is rough at gain 10 | the gain top stays 20; why, host lane |
+
+**One missing part.** A round with one cut sentence has W = 4. A switch counts as the fix only
+with 5 of 5, so one cut sentence in `R7-A` or `R7-AB` means that switch is not the fix and
+the next row applies. Between `R7-new` and `R7-old` one sentence is within the margin: one
+more cut sentence at gain 20 than with the default's sound does not keep the level fix from
+`main`; two or more do. So the run decides either way. Expected from `au6`'s recording 3 (all
+three sentences at gain 20 short by 0.6 to 1.1 s): W(new) 0 or 1.
+
+### Run sheet for the owner (about 20 minutes of listening)
+
+Before the start: the television on, on the Xbox's HDMI input, at the normal setting; if you
+can, the phone ready to record each round (the recording decides where your count and the
+sound disagree). Every sound is announced here 5 s before (15 s when you record). Move the
+mouse or press Shift before each round: the screen saver starts after 20 minutes without input.
+
+| About | Step | What plays | What you say |
+| --- | --- | --- | --- |
+| 0:00 | by program: `check`, `guard`, `timer`, `health` (about 6 min; you need not listen) | one long sentence (25 s) and one short one | nothing |
+| 0:06 | K3: `say1 K3` | one sentence | as loud as on 12-06 at 20? clean? |
+| 0:07 | `R7-new`: `runs R7-new 5` | five sentences, 10 s apart, ending "run 1" to "run 5" | for each number: whole or cut |
+| 0:10 | `to old`; `R7-old`: `runs R7-old 5` | the same five, louder (the sound of 12-06 afternoon) | for each number: whole or cut |
+| 0:13 | `to new`; `set 1 0`; `runs R7-A 5` | "Warm up.", then five | for each number: whole or cut |
+| 0:16 | `set 1 4`; `runs R7-AB 5` | "Warm up.", then five | whole or cut; and anything heard in the pauses (a hum, a whine) |
+| 0:19 | `set 0 0`; you turn the television down to where you would listen quietly; `to ten`; `say1 K5` | "Warm up.", then one sentence | clean or not; then the television back to normal |
+| 0:21 | `back`; `health` | one short sentence | nothing; you may go |
+
+You may say "stop" at any point: the script then goes `back` and runs `health`.
+
+### Next step
+
+Tiger's `mkextunpack` and the no-load link check of `XAU7.MKE` at the next free desk (looks,
+no restart); the lead stages `au7` with `AU7.ELF` and asks the owner for the start. The run is
+queue 53.
