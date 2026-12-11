@@ -1323,7 +1323,7 @@ The owner's words on the three rounds (in the lead's thread, received about 12:5
   HAL's writes in the wrong place, so zeros or old samples play inside a sentence. 0 clip
   errors does not exclude it: the family reports only a position more than one buffer ahead.
   (2) the HDMI path or the television, level-dependent (louder, more crackle). (3) the clip
-  loop: read 13:05, the range and the wrap are the family's, nothing found.
+  loop: read about 13:00, the range and the wrap are the family's, nothing found.
 
 ### Next step
 
