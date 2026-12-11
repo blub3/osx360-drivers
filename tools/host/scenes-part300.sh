@@ -2,7 +2,7 @@
 # scenes-part300.sh: decision 26, run 1 of 2 (2026-12-11): scenes-quick.sh (queue 46: cap 300000, "reuse quick", the old
 # settle band) with GLD r9 (built from 1a9a9b3, G5 ~/osx360-build/gpu/r9-out) and the word "part" added, so only "part"
 # differs from queue 46. Run 2 is scenes-part.sh (cap 1500000), only if this run passes its correctness criteria. Criteria:
-# plan log, entry 2026-12-11 08:00. Needs b22 loaded by tools/host/b22-run.sh on this boot and the desk claimed. Changes
+# plan log, entry 2026-12-11 07:51. Needs b22 loaded by tools/host/b22-run.sh on this boot and the desk claimed. Changes
 # /System/Library/Extensions (ws-g3.sh's plug-in and GLD): put the folder's time back after the last run of the boot.
 # Dry run: scenes-part300.sh --dry.
 set -u
