@@ -4,7 +4,7 @@ Non-GPU platform work on Mac OS X 10.4.11 for the Xbox 360 Slim. GPU results sta
 
 ## Next step
 
-**13:58 (2026-12-11): T11's photo read** (entry "T11's photo read").
+**13:56 (2026-12-11): T11's photo read** (entry "T11's photo read").
 - PIR 0 holds the TLB lock at stage 3 of place 8, so it stands at `ptesync`.
 - Place 8 is an unnamed 64-bit PTE-invalidate subroutine (0xa2d40) with 11 callers, not `hw_protect_gv` itself.
 - `vm_page_queue_lock` is owned by thread 0x00f88340 (whose: unknown).
@@ -478,7 +478,7 @@ make -C XenonPlatform OSX_VERSION=tiger DARLING_SHELL= AS=/usr/bin/as \
 
 - Firmware passes no boot-args and the console has no working NVRAM. Test builds enable a feature with a personality property in the test mkext, for example `XenonPmapStats`.
 
-## 2026-12-11: T11's photo read: PIR 0 holds the TLB lock in place 8's `ptesync` step; place 8 is a shared 64-bit PTE-invalidate routine, not `hw_protect_gv` itself; the options (host lane, 13:49 to 13:58 by `date`; nothing on the Xbox; the desk released 13:48)
+## 2026-12-11: T11's photo read: PIR 0 holds the TLB lock in place 8's `ptesync` step; place 8 is a shared 64-bit PTE-invalidate routine, not `hw_protect_gv` itself; the options (host lane, 13:49 to 13:56 by `date`; nothing on the Xbox; the desk released 13:48)
 
 The photo's text comes from the lead (desk log 13:47; the photo is the owner's, kept on the PC; slot 2's `09fe` and `09f9` are the least certain digits). Pass 0x0a04 is the stop pass. The observer stood at 0x0b50, 332 passes later (about 56 s at 5.9 passes a second).
 
