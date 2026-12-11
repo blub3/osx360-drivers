@@ -19,9 +19,8 @@
    xtc_copy_doubles; direct only), then "stagetime" (measurement only: staging's parts per paced update,
    xenos_gpu_exec_stagetime; direct only, needs cache), then "reuse" (decision 21: evicted GPU storage kept in a pool and
    reused, xenos_gpu_exec_reuse; direct only, needs cache), then "quick" (decision 24: a new slow region's next update is
-   its try, XenosDisplay.slowQuick; direct only, needs lazy), then "part" (2026-12-11: only the texture cache tiles an
-   update draws from are staged, xenos_gpu_exec_part; direct only, needs cache). */
-typedef struct { int mode; uint32_t updates, pixels, starts; int paced, cache, lazy, priv, shrink, pictures, alphazero, texlog, doubles, stagetime, reuse, quick, part; } XenosLimits;     /* mode as XenosDisplayMode */
+   its try, XenosDisplay.slowQuick; direct only, needs lazy). */
+typedef struct { int mode; uint32_t updates, pixels, starts; int paced, cache, lazy, priv, shrink, pictures, alphazero, texlog, doubles, stagetime, reuse, quick; } XenosLimits;     /* mode as XenosDisplayMode */
 typedef enum { XL_OK = 0, XL_NO_FILE, XL_FORM, XL_NO_STARTS, XL_WRITE, XL_REASONS } XenosLimitsReason;
 const char *xenos_limits_name(XenosLimitsReason reason);
 /* Parses a line; 1 if it is right (a mode, three numbers, nothing else, numbers below 2^31). */

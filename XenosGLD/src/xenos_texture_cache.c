@@ -37,22 +37,6 @@ void xtc_hash_band(const uint32_t *texels, uint32_t width, uint32_t rows, uint32
   out[1] = b ^ (a >> 7);
 }
 
-void xtc_hash_tile(const uint32_t *texels, uint32_t stride, uint32_t cols, uint32_t rows, uint32_t out[2]) {
-  uint32_t a = 0x811c9dc5u ^ cols, b = 0x9e3779b9u ^ (rows << 16), i = 0, x, y;
-  for (y = 0; y < rows; y++) {
-    const uint32_t *row = texels + y * stride;
-    for (x = 0; x < cols; x++, i++) {
-      const uint32_t w = row[x] ^ i;
-      a = (a ^ w) * 0x01000193u;
-      a = a << 13 | a >> 19;
-      b = (b + w) * 0x85ebca77u;
-      b ^= b >> 15;
-    }
-  }
-  out[0] = a;
-  out[1] = b ^ (a >> 7);
-}
-
 static double clk(const XenosTextureCache *c) { return c->hooks.clock ? c->hooks.clock() : 0; }
 
 static void releaseStorage(XenosTextureCache *c, XtcStorage *s) {
@@ -65,7 +49,6 @@ static void releaseStorage(XenosTextureCache *c, XtcStorage *s) {
 static void release(XenosTextureCache *c, XtcEntry *e) {
   releaseStorage(c, &e->storage);
   free(e->hash);
-  free(e->valid);
   memset(e, 0, sizeof *e);
 }
 
@@ -123,11 +106,6 @@ void xtc_set_reuse(XenosTextureCache *c, int on) {
   c->reuse = on != 0;
 }
 
-void xtc_set_part(XenosTextureCache *c, int on) {
-  xtc_drop_all(c);
-  c->part = on != 0;
-}
-
 void xtc_completed(XenosTextureCache *c) { c->doneEpoch = c->epoch++; }
 
 void xtc_pool_drop(XenosTextureCache *c) {
@@ -174,56 +152,30 @@ void xtc_copy_row(volatile uint32_t *to, const uint32_t *from, uint32_t words) {
   for (; i < words; i++) to[i] = from[i];
 }
 
-/* Tile t (band t / tilesAcross, column block t % tilesAcross): its rectangle in texels. */
-static void tileRect(const XtcEntry *e, uint32_t t, uint32_t *x, uint32_t *y, uint32_t *cols, uint32_t *rows) {
-  const uint32_t band = t / e->tilesAcross, k = t % e->tilesAcross;
-  *y = band * XTC_BAND_ROWS;
-  *rows = *y + XTC_BAND_ROWS < e->height ? XTC_BAND_ROWS : e->height - *y;
-  *x = k * e->tileCols;
-  *cols = *x + e->tileCols < e->width ? e->tileCols : e->width - *x;
+static void writeBand(XtcEntry *e, const uint32_t *texels, uint32_t band) {
+  const uint32_t top = band * XTC_BAND_ROWS, bottom = top + XTC_BAND_ROWS < e->height ? top + XTC_BAND_ROWS : e->height;
+  uint32_t y;
+  for (y = top; y < bottom; y++) xtc_copy_row(e->storage.cpu + y * e->pitch, texels + y * e->width, e->width);
 }
 
-static void hashTile(XenosTextureCache *c, const XtcEntry *e, const uint32_t *texels, uint32_t t, uint32_t out[2]) {
-  uint32_t x, y, cols, rows;
+static void hashBand(XenosTextureCache *c, const uint32_t *texels, uint32_t width, uint32_t rows, uint32_t out[2]) {
   const double t0 = clk(c);
-  tileRect(e, t, &x, &y, &cols, &rows);
-  if (cols == e->width) xtc_hash_band(texels + y * e->width, cols, rows, out);   /* a whole band: as before */
-  else xtc_hash_tile(texels + y * e->width + x, e->width, cols, rows, out);
+  xtc_hash_band(texels, width, rows, out);
   c->counts.hashSeconds += clk(c) - t0;
 }
-
-static void writeTile(XenosTextureCache *c, XtcEntry *e, const uint32_t *texels, uint32_t t) {
-  uint32_t x, y, cols, rows, r;
+static void writeBandTimed(XenosTextureCache *c, XtcEntry *e, const uint32_t *texels, uint32_t band) {
   const double t0 = clk(c);
-  tileRect(e, t, &x, &y, &cols, &rows);
-  for (r = y; r < y + rows; r++) xtc_copy_row(e->storage.cpu + r * e->pitch + x, texels + r * e->width + x, cols);
+  writeBand(e, texels, band);
   c->counts.writeSeconds += clk(c) - t0;
-  c->counts.bandsWritten++;
-  c->counts.bytesWritten += (double)rows * cols * 4;
-}
-
-static uint32_t tileBytes(const XtcEntry *e, uint32_t t) {
-  uint32_t x, y, cols, rows;
-  tileRect(e, t, &x, &y, &cols, &rows);
-  return rows * cols * 4;
 }
 
 int xtc_use(XenosTextureCache *c, const XtcKey *key, const uint32_t *texels, uint32_t width, uint32_t height, uint32_t *gpu,
             uint32_t *pitch) {
-  return xtc_use_part(c, key, texels, width, height, 0, 0, width, height, gpu, pitch);
-}
-
-int xtc_use_part(XenosTextureCache *c, const XtcKey *key, const uint32_t *texels, uint32_t width, uint32_t height,
-                 uint32_t x0, uint32_t y0, uint32_t x1, uint32_t y1, uint32_t *gpu, uint32_t *pitch) {
   XtcEntry *e = NULL, *slot = NULL;
-  uint32_t i, bands, tiles, across, cols, t, bytes, k0, k1, b0, b1, band, k;
+  uint32_t i, bands, band, bytes;
   double t0;
   int got, sameKey = 0, fit = -1, waiting = 0;
   if (!texels || width == 0 || height == 0 || width > 4096 || height > 4096) { c->counts.refused++; return 0; }
-  if (!c->part) { x0 = y0 = 0; x1 = width; y1 = height; }
-  if (x1 > width) x1 = width;
-  if (y1 > height) y1 = height;
-  if (x0 >= x1 || y0 >= y1) { c->counts.refused++; return 0; }
   for (i = 0; i < XTC_MAX_ENTRIES; i++) {
     XtcEntry *x = &c->entry[i];
     if (!x->used) { if (!slot) slot = x; continue; }
@@ -233,11 +185,6 @@ int xtc_use_part(XenosTextureCache *c, const XtcKey *key, const uint32_t *texels
     }
   }
   bands = (height + XTC_BAND_ROWS - 1) / XTC_BAND_ROWS;
-  cols = c->part ? XTC_TILE_COLS : width;
-  across = (width + cols - 1) / cols;
-  tiles = bands * across;
-  b0 = y0 / XTC_BAND_ROWS; b1 = (y1 - 1) / XTC_BAND_ROWS;   /* the tiles needed: bands b0..b1, column blocks k0..k1 */
-  k0 = x0 / cols; k1 = (x1 - 1) / cols;
   if (e) {
     c->counts.hits++;
   } else {
@@ -279,9 +226,8 @@ int xtc_use_part(XenosTextureCache *c, const XtcKey *key, const uint32_t *texels
       }
     }
     e = slot;
-    e->hash = malloc(tiles * 2 * sizeof *e->hash);
-    e->valid = calloc(tiles, 1);
-    if (!e->hash || !e->valid) { free(e->hash); free(e->valid); e->hash = NULL; e->valid = NULL; c->counts.refused++; return 0; }
+    e->hash = malloc(bands * 2 * sizeof *e->hash);
+    if (!e->hash) { c->counts.refused++; return 0; }
     if (fit >= 0) {
       e->storage = c->pool[fit].storage;
       poolRemove(c, (uint32_t)fit);
@@ -294,7 +240,6 @@ int xtc_use_part(XenosTextureCache *c, const XtcKey *key, const uint32_t *texels
       if (!got || e->storage.bytes < bytes) {
         if (e->storage.bytes && !c->hooks.release(c->hooks.context, &e->storage)) c->counts.releasesRefused++;
         free(e->hash);
-        free(e->valid);
         memset(e, 0, sizeof *e);
         c->counts.refused++;
         return 0;
@@ -308,18 +253,16 @@ int xtc_use_part(XenosTextureCache *c, const XtcKey *key, const uint32_t *texels
     e->width = width;
     e->height = height;
     e->pitch = p;
-    e->tileCols = cols;
-    e->tilesAcross = across;
     c->held += e->storage.bytes;
     c->counts.misses++;
-    for (t = 0; t < tiles; t++) e->hash[t * 2] = e->hash[t * 2 + 1] = 0;
-    /* a new copy: every needed tile is written, whatever its hash; the others stay not valid */
-    for (t = 0; t < tiles; t++) {
-      band = t / across; k = t % across;
-      if (band < b0 || band > b1 || k < k0 || k > k1) { c->counts.bytesSkipped += tileBytes(e, t); continue; }
-      hashTile(c, e, texels, t, &e->hash[t * 2]);
-      writeTile(c, e, texels, t);
-      e->valid[t] = 1;
+    for (band = 0; band < bands; band++) e->hash[band * 2] = e->hash[band * 2 + 1] = 0;
+    /* a new copy: every band is written, whatever its hash */
+    for (band = 0; band < bands; band++) {
+      const uint32_t rows = band * XTC_BAND_ROWS + XTC_BAND_ROWS < height ? XTC_BAND_ROWS : height - band * XTC_BAND_ROWS;
+      hashBand(c, texels + band * XTC_BAND_ROWS * width, width, rows, &e->hash[band * 2]);
+      writeBandTimed(c, e, texels, band);
+      c->counts.bandsWritten++;
+      c->counts.bytesWritten += (double)rows * width * 4;
     }
     e->lastUse = c->update;
     e->lastEpoch = c->epoch;
@@ -329,38 +272,33 @@ int xtc_use_part(XenosTextureCache *c, const XtcKey *key, const uint32_t *texels
   }
   if (e->lastUse == c->update) {
     /* Used before in this update: the GPU may not have read it yet, so it is not written now. Equal texels use it as it is;
-       changed ones (GLEngine changed the texture between two drawings), or a needed tile never written, are staged by the
-       caller. */
-    uint32_t kept = 0;
-    for (t = 0; t < tiles; t++) {
+       changed ones (GLEngine changed the texture between two drawings) are staged by the caller. */
+    for (band = 0; band < bands; band++) {
+      const uint32_t rows = band * XTC_BAND_ROWS + XTC_BAND_ROWS < height ? XTC_BAND_ROWS : height - band * XTC_BAND_ROWS;
       uint32_t h[2];
-      band = t / across; k = t % across;
-      if (band < b0 || band > b1 || k < k0 || k > k1) continue;
-      if (!e->valid[t]) { c->counts.refused++; return 0; }
-      hashTile(c, e, texels, t, h);
-      if (h[0] != e->hash[t * 2] || h[1] != e->hash[t * 2 + 1]) { c->counts.refused++; return 0; }
-      kept++;
+      hashBand(c, texels + band * XTC_BAND_ROWS * width, width, rows, h);
+      if (h[0] != e->hash[band * 2] || h[1] != e->hash[band * 2 + 1]) { c->counts.refused++; return 0; }
     }
-    c->counts.bandsKept += kept;
+    c->counts.bandsKept += bands;
     e->lastEpoch = c->epoch;
     *gpu = e->storage.gpu;
     *pitch = e->pitch;
     return 1;
   }
-  for (t = 0; t < tiles; t++) {
+  for (band = 0; band < bands; band++) {
+    const uint32_t rows = band * XTC_BAND_ROWS + XTC_BAND_ROWS < height ? XTC_BAND_ROWS : height - band * XTC_BAND_ROWS;
     uint32_t h[2];
-    band = t / across; k = t % across;
-    if (band < b0 || band > b1 || k < k0 || k > k1) { c->counts.bytesSkipped += tileBytes(e, t); continue; }
-    hashTile(c, e, texels, t, h);
-    if (e->valid[t] && h[0] == e->hash[t * 2] && h[1] == e->hash[t * 2 + 1]) {
+    hashBand(c, texels + band * XTC_BAND_ROWS * width, width, rows, h);
+    if (h[0] == e->hash[band * 2] && h[1] == e->hash[band * 2 + 1]) {
       c->counts.bandsKept++;
-      c->counts.bytesKept += tileBytes(e, t);
+      c->counts.bytesKept += (double)rows * width * 4;
       continue;
     }
-    e->hash[t * 2] = h[0];
-    e->hash[t * 2 + 1] = h[1];
-    writeTile(c, e, texels, t);
-    e->valid[t] = 1;
+    e->hash[band * 2] = h[0];
+    e->hash[band * 2 + 1] = h[1];
+    writeBandTimed(c, e, texels, band);
+    c->counts.bandsWritten++;
+    c->counts.bytesWritten += (double)rows * width * 4;
   }
   e->lastUse = c->update;
   e->lastEpoch = c->epoch;

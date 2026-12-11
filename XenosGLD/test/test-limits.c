@@ -135,12 +135,6 @@ int main(int argc, char **argv) {
          l.quick == 1 && l.stagetime == 1, "quick last", "");
   expect(xenos_limits_parse("direct 1 2 3 cache lazy reuse", &l) && l.quick == 0 && l.reuse == 1, "quick off by default", "");
   expect(!xenos_limits_parse("show 1 2 3 quick", &l) && !xenos_limits_parse("direct 1 2 3 quick reuse", &l), "a wrong quick line is taken", "");
-  expect(xenos_limits_parse("direct 1 2 3 paced cache lazy private pictures alphazero texlog stagetime reuse quick part", &l) && l.part == 1 &&
-         l.quick == 1 && l.reuse == 1, "part last", "");
-  expect(xenos_limits_parse("direct 1 2 3 cache reuse quick", &l) && l.part == 0, "part off by default", "");
-  expect(xenos_limits_parse("direct 1 2 3 cache part", &l) && l.part == 1 && l.quick == 0, "part without quick", "");
-  expect(!xenos_limits_parse("show 1 2 3 part", &l) && !xenos_limits_parse("direct 1 2 3 part quick", &l) &&
-         !xenos_limits_parse("direct 1 2 3 cache partial", &l), "a wrong part line is taken", "");
   put("direct 9 8 2 cache pictures alphazero\n");
   expect(xenos_limits_take(path, &l) == XL_OK && l.alphazero == 1 && l.pictures == 1, "alphazero start", "");
   {
@@ -161,17 +155,6 @@ int main(int argc, char **argv) {
     back[got > 0 ? got : 0] = 0;
     expect(!strcmp(back, "direct 2147483647 300000 1 paced cache lazy private pictures alphazero texlog stagetime reuse quick\n"),
            "quick written back", back);
-  }
-  put("direct 2147483647 1500000 2 paced cache lazy private pictures alphazero texlog stagetime reuse quick part\n");
-  expect(xenos_limits_take(path, &l) == XL_OK && l.part == 1 && l.quick == 1 && l.pixels == 1500000, "part start", "");
-  {
-    char back[200];
-    const int f = open(path, O_RDONLY);
-    const ssize_t got = f >= 0 ? read(f, back, sizeof back - 1) : -1;
-    if (f >= 0) close(f);
-    back[got > 0 ? got : 0] = 0;
-    expect(!strcmp(back, "direct 2147483647 1500000 1 paced cache lazy private pictures alphazero texlog stagetime reuse quick part\n"),
-           "part written back", back);
   }
   put("direct 9 8 2 lazy shrink pictures\n");
   expect(xenos_limits_take(path, &l) == XL_OK && l.lazy == 1 && l.shrink == 1 && l.pictures == 1, "lazy shrink pictures start", "");

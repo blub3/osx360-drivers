@@ -246,7 +246,6 @@ static void cacheReport(int when) {
   SAY("display: texture cache%s: %u hits, %u misses, %u refused, %u evictions; bands %u written, %u kept; %.1f MiB written, %.1f MiB kept\n",
       when == 1 ? " at the end" : when == 2 ? " at a give-up" : "", (unsigned)k->hits, (unsigned)k->misses, (unsigned)k->refused, (unsigned)k->evictions,
       (unsigned)k->bandsWritten, (unsigned)k->bandsKept, k->bytesWritten / 1048576.0, k->bytesKept / 1048576.0);
-  if (k->bytesSkipped > 0) SAY("display: texture cache part: %.1f MiB of tiles not needed, neither hashed nor written\n", k->bytesSkipped / 1048576.0);
   SAY("display: texture cache storage: %u allocated, %u reused, pool %u in, %u released, no fit %u, not done %u; releases refused %u; "
       "misses same key %u, new key %u; misses by size (4K<<k) %u %u %u %u %u %u %u %u %u %u %u %u; evictions %u %u %u %u %u %u %u %u %u %u %u %u; "
       "alloc call %.2f s, map %.2f s\n",
@@ -672,13 +671,6 @@ static int prepare(void) {
   if (takenLimits.stagetime && takenLimits.cache) {
     xenos_gpu_exec_stagetime(1);
     SAY("display: stagetime: staging's parts per paced update (hash, write, alloc, free, arena), measurement only\n");
-  }
-  if (takenLimits.part && takenLimits.cache) {
-    xenos_gpu_exec_part(1);
-    SAY("display: part: only the texture cache tiles (%u rows x %u columns) under what an update draws from are hashed and "
-        "written; stretched copies stage their whole source\n", (unsigned)XTC_BAND_ROWS, (unsigned)XTC_TILE_COLS);
-  } else if (takenLimits.part) {
-    SAY("display: part asked, but the cache is off: off\n");
   }
   if (takenLimits.reuse && takenLimits.cache) {
     xenos_gpu_exec_reuse(1);
