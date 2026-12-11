@@ -772,8 +772,10 @@ const char *XenonPE::hangWatchLockTestArm(UInt32 value) {
     }
   }
   UInt32 codeStart = (UInt32) &xhw_lt_main, codeEnd = (UInt32) &xhw_lt_end, kill = (UInt32) &xhw_lt_kill;
+  UInt32 take = (UInt32) &xhw_lt_take;
   if (codeEnd <= codeStart || codeEnd - codeStart > kXenonObsCodeMax || (codeStart & 3) != 0 ||
-      kill <= codeStart || kill >= codeEnd || *(const volatile UInt32 *) kill != XHW_LT_KILL_WORD) {
+      kill <= codeStart || kill >= codeEnd || *(const volatile UInt32 *) kill != XHW_LT_KILL_WORD ||
+      take <= codeStart || take >= codeEnd || *(const volatile UInt32 *) take != XHW_LT_TAKE_WORD) {
     return "xhw_lt_main's code is not where expected";
   }
 
@@ -802,19 +804,24 @@ const char *XenonPE::hangWatchLockTestArm(UInt32 value) {
   for (UInt32 w = 0; w < XHW_OBS_STUB_WORDS; w++) {
     ml_phys_write(XHW_OBS_CODE + w * 4, stub[w]);
   }
-  UInt32 bytes = codeEnd - codeStart, killWord = (kill - codeStart) / 4;
+  UInt32 bytes = codeEnd - codeStart, killWord = (kill - codeStart) / 4, takeWord = (take - codeStart) / 4;
   for (UInt32 w = 0; w < bytes / 4; w++) {
     UInt32 word = ((const volatile UInt32 *) codeStart)[w];
     if (w == killWord && (flags & XHW_LT_F_NOKILL) != 0) {
       word = XHW_LT_NOP;
+    }
+    if (w == takeWord && (flags & XHW_LT_F_BROKEN) != 0) {   // the control: a lock that does not hold
+      word = XHW_LT_BROKEN_WORD;
     }
     ml_phys_write(XHW_OBS_CODE + (XHW_OBS_STUB_WORDS + w) * 4, word);
   }
   invalidate_icache(XHW_OBS_CODE, XHW_OBS_STUB_WORDS * 4 + bytes, 1);
   __asm__ volatile ("sync" ::: "memory");
   UInt32 killBack = ml_phys_read(XHW_OBS_CODE + (XHW_OBS_STUB_WORDS + killWord) * 4);
+  UInt32 takeBack = ml_phys_read(XHW_OBS_CODE + (XHW_OBS_STUB_WORDS + takeWord) * 4);
   if (ml_phys_read(XHW_LT_BLOCK) != XHW_LT_MAGIC || ml_phys_read(XHW_OBS_CODE) != stub[0] ||
-      killBack != (((flags & XHW_LT_F_NOKILL) != 0) ? XHW_LT_NOP : XHW_LT_KILL_WORD)) {
+      killBack != (((flags & XHW_LT_F_NOKILL) != 0) ? XHW_LT_NOP : XHW_LT_KILL_WORD) ||
+      takeBack != (((flags & XHW_LT_F_BROKEN) != 0) ? XHW_LT_BROKEN_WORD : XHW_LT_TAKE_WORD)) {
     return "the block or the code did not read back";
   }
   gXenonSMPTestMask = mask;   // XenonSMPReleaseThread refuses these PIRs until the test is done and back

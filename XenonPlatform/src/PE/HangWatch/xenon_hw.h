@@ -335,7 +335,10 @@ int          xhw_keep_span(unsigned int height, unsigned int font_h, unsigned in
 #define XHW_LT_PIRS         0x38u         /* PIR 3, 4, 5 may be test threads */
 #define XHW_LT_F_NOKILL     0x1u          /* the wait without its reservation kill (that stwcx. becomes a nop) */
 #define XHW_LT_F_OWNLINE    0x2u          /* the counter in a line of its own (else next to the lock word) */
+#define XHW_LT_F_BROKEN     0x4u          /* the control: the take's stwcx. copied as stw r5,0(r9), a lock that fails */
 #define XHW_LT_KILL_WORD    0x7CA0292Du   /* stwcx. r5,0,r5 */
+#define XHW_LT_TAKE_WORD    0x7CA0492Du   /* stwcx. r5,0,r9 */
+#define XHW_LT_BROKEN_WORD  0x90A90000u   /* stw r5,0(r9) */
 #define XHW_LT_NOP          0x60000000u
 #define XHW_LT_O_LOCK       0x08          /* header words the code reads */
 #define XHW_LT_O_COUNTER    0x0C
@@ -359,10 +362,11 @@ int          xhw_keep_span(unsigned int height, unsigned int font_h, unsigned in
 #define XHW_LT_S_TB0L       0x20
 #define XHW_LT_S_TB1U       0x24
 #define XHW_LT_S_TB1L       0x28
+#define XHW_LT_S_INSIDE     0x2C          /* takes that found the inside word nonzero (another thread inside) */
 
 struct xhw_lt_slot {
-    unsigned int pir, started, done, takes, waits, fails, left, tb0u, tb0l, tb1u, tb1l;
-    unsigned int pad[21];
+    unsigned int pir, started, done, takes, waits, fails, left, tb0u, tb0l, tb1u, tb1l, inside;
+    unsigned int pad[20];
 };
 
 struct xhw_lt {
@@ -377,6 +381,7 @@ const char  *xhw_lt_config(unsigned int value, unsigned int *mask, unsigned int 
 unsigned int xhw_lt_done(const struct xhw_lt *t);   /* the test threads that are done */
 unsigned int xhw_lt_format(char *b, unsigned int max, const struct xhw_lt *t, const unsigned int *mailbox);
 void         xhw_lt_main(void);                     /* xenon_hw_lt.c: the copied code, entered from the stub */
+void         xhw_lt_take(void);                     /* the take's stwcx. inside it (the control's word) */
 void         xhw_lt_kill(void);                     /* the wait's reservation kill inside it */
 void         xhw_lt_end(void);
 

@@ -566,7 +566,7 @@ const char *xhw_lt_config(unsigned int value, unsigned int *mask, unsigned int *
     if (c < 2) {
         return "fewer than two threads";
     }
-    if ((f & ~(XHW_LT_F_NOKILL | XHW_LT_F_OWNLINE)) != 0) {
+    if ((f & ~(XHW_LT_F_NOKILL | XHW_LT_F_OWNLINE | XHW_LT_F_BROKEN)) != 0) {
         return "unknown flags";
     }
     if (l < 16 || l > 29) {
@@ -594,7 +594,7 @@ unsigned int xhw_lt_done(const struct xhw_lt *t)
  * loss is judged only when every thread is done: the sum of the takes minus the counter. */
 unsigned int xhw_lt_format(char *b, unsigned int max, const struct xhw_lt *t, const unsigned int *mailbox)
 {
-    unsigned int n = 0, p, k = 0, d = xhw_lt_done(t), takes = 0, counter;
+    unsigned int n = 0, p, k = 0, d = xhw_lt_done(t), takes = 0, inside = 0, counter;
     char dig[2] = { 0, 0 };
 
     counter = ((t->flags & XHW_LT_F_OWNLINE) != 0) ? t->line[1][0] : t->line[0][1];
@@ -602,6 +602,7 @@ unsigned int xhw_lt_format(char *b, unsigned int max, const struct xhw_lt *t, co
         if (((t->mask >> p) & 1u) != 0) {
             k++;
             takes += t->slot[p].takes;
+            inside += t->slot[p].inside;
         }
     }
     n = put(b, n, max, "run ");
@@ -617,7 +618,8 @@ unsigned int xhw_lt_format(char *b, unsigned int max, const struct xhw_lt *t, co
     n = put(b, n, max, " flags 0x");
     n = putxmin(b, n, max, t->flags);
     n = put(b, n, max, ((t->flags & XHW_LT_F_NOKILL) != 0) ? " (no kill, " : " (kill, ");
-    n = put(b, n, max, ((t->flags & XHW_LT_F_OWNLINE) != 0) ? "counter in its own line)" : "counter in the lock's line)");
+    n = put(b, n, max, ((t->flags & XHW_LT_F_OWNLINE) != 0) ? "counter in its own line" : "counter in the lock's line");
+    n = put(b, n, max, ((t->flags & XHW_LT_F_BROKEN) != 0) ? ", lock BROKEN: the control)" : ")");
     n = put(b, n, max, " 2^");
     n = putdec(b, n, max, t->log2n);
     n = put(b, n, max, " each: ");
@@ -638,6 +640,8 @@ unsigned int xhw_lt_format(char *b, unsigned int max, const struct xhw_lt *t, co
         n = put(b, n, max, "negative ");
         n = putdec(b, n, max, counter - takes);
     }
+    n = put(b, n, max, " inside ");
+    n = putdec(b, n, max, inside);
     n = put(b, n, max, " lock ");
     n = putdec(b, n, max, t->line[0][0]);
     for (p = 0; p < XHW_MAX_CPUS; p++) {
@@ -658,6 +662,8 @@ unsigned int xhw_lt_format(char *b, unsigned int max, const struct xhw_lt *t, co
         n = putdec(b, n, max, s->waits);
         n = put(b, n, max, " fails ");
         n = putdec(b, n, max, s->fails);
+        n = put(b, n, max, " inside ");
+        n = putdec(b, n, max, s->inside);
         n = put(b, n, max, " left ");
         n = putdec(b, n, max, s->left);
         n = put(b, n, max, " tb ");

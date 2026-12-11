@@ -11,7 +11,7 @@
  *
  *   entry:  medium thread priority (or 2,2,2, as Tiger's processors run), own slot = block + 0x200 + PIR*0x80,
  *           the addresses and the block count from the header, the counts 0, the time base, started = 1;
- *   blocks: 65536 takes (XHW_LT_CORE), then takes, waits, fails and the blocks left to the slot; a stop word
+ *   blocks: 65536 takes (XHW_LT_CORE), then takes, waits, fails, inside and the blocks left to the slot; a stop word
  *           (the kernel's, at shutdown or "xhwbeat locktest 0") ends early;
  *   end:    the time base, done = 1, sync; own mailbox 0, sync; back to the waiting loop, which sets the
  *           waiting thread's priority again at 0x60.
@@ -42,6 +42,7 @@ __asm__ (
     "    li      r12,0\n"
     "    li      r14,0\n"
     "    li      r15,0\n"
+    "    li      r11,0\n"
     "1:  mftbu   r25\n"
     "    mftb    r26\n"
     "    mftbu   r27\n"
@@ -54,12 +55,16 @@ __asm__ (
     "    sync\n"
     "2:  lis     r0,1\n"
     "    mtctr   r0\n"
-    XHW_LT_CORE("    .globl  _xhw_lt_kill\n"
+    XHW_LT_CORE("    .globl  _xhw_lt_take\n"
+                "_xhw_lt_take:\n"
+                "    stwcx.  r5,0,r9\n",
+                "    .globl  _xhw_lt_kill\n"
                 "_xhw_lt_kill:\n"
                 "    stwcx.  r5,0,r5\n")
     "    stw     r12," XHW_LT_STR(XHW_LT_S_TAKES) "(r18)\n"
     "    stw     r14," XHW_LT_STR(XHW_LT_S_WAITS) "(r18)\n"
     "    stw     r15," XHW_LT_STR(XHW_LT_S_FAILS) "(r18)\n"
+    "    stw     r11," XHW_LT_STR(XHW_LT_S_INSIDE) "(r18)\n"
     "    addi    r19,r19,-1\n"
     "    stw     r19," XHW_LT_STR(XHW_LT_S_LEFT) "(r18)\n"
     "    lwz     r0," XHW_LT_STR(XHW_LT_O_STOP) "(r3)\n"

@@ -696,7 +696,11 @@ int main(void)
               __builtin_offsetof(struct xhw_lt_slot, waits) == XHW_LT_S_WAITS && __builtin_offsetof(struct xhw_lt_slot, fails) == XHW_LT_S_FAILS &&
               __builtin_offsetof(struct xhw_lt_slot, left) == XHW_LT_S_LEFT && __builtin_offsetof(struct xhw_lt_slot, tb0u) == XHW_LT_S_TB0U &&
               __builtin_offsetof(struct xhw_lt_slot, tb0l) == XHW_LT_S_TB0L && __builtin_offsetof(struct xhw_lt_slot, tb1u) == XHW_LT_S_TB1U &&
-              __builtin_offsetof(struct xhw_lt_slot, tb1l) == XHW_LT_S_TB1L, "slot offsets");
+              __builtin_offsetof(struct xhw_lt_slot, tb1l) == XHW_LT_S_TB1L &&
+              __builtin_offsetof(struct xhw_lt_slot, inside) == XHW_LT_S_INSIDE, "slot offsets");
+        CHECK(XHW_LT_BROKEN_WORD == ((36u << 26) | (5u << 21) | (9u << 16)) &&
+              XHW_LT_TAKE_WORD == ((31u << 26) | (5u << 21) | (9u << 11) | (150u << 1) | 1u) &&
+              XHW_LT_KILL_WORD == ((31u << 26) | (5u << 21) | (5u << 11) | (150u << 1) | 1u), "the patched words' encodings");
         CHECK(sizeof(struct xhw_lt) == 0x500 && XHW_LT_BLOCK + sizeof(struct xhw_lt) <= 0x08200000u &&
               XHW_LT_BLOCK >= XHW_OBS_STACK_TOP, "the block 0x%x bytes, after the observer's stack, before the GPU heap", (unsigned) sizeof(struct xhw_lt));
         CHECK(xhw_lt_config(0x1C0030, &m, &f, &l) == 0 && m == 0x30 && f == 0 && l == 28, "4+5 base: %x %x %u", m, f, l);
@@ -704,7 +708,8 @@ int main(void)
         CHECK(xhw_lt_config(0x1D0338, &m, &f, &l) == 0 && m == 0x38 && f == 3 && l == 29, "3+4+5, both flags, 2^29");
         CHECK(xhw_lt_config(0x1C0010, &m, &f, &l) != 0, "one thread refused");
         CHECK(xhw_lt_config(0x1C0006, &m, &f, &l) != 0, "PIR 1, 2 refused");
-        CHECK(xhw_lt_config(0x1C0430, &m, &f, &l) != 0, "unknown flag refused");
+        CHECK(xhw_lt_config(0x1C0830, &m, &f, &l) != 0, "unknown flag refused");
+        CHECK(xhw_lt_config(0x180430, &m, &f, &l) == 0 && m == 0x30 && f == XHW_LT_F_BROKEN && l == 24, "the control 4+5, 2^24");
         CHECK(xhw_lt_config(0x1E0030, &m, &f, &l) != 0 && xhw_lt_config(0x0F0030, &m, &f, &l) != 0, "2^30 and 2^15 refused");
         CHECK(xhw_lt_config(0x011C0030, &m, &f, &l) != 0, "bits above 23 refused");
         t.mask = 0x30; t.flags = 0; t.log2n = 28; t.run = 1;
@@ -715,14 +720,18 @@ int main(void)
         CHECK(strstr(b, "lost -") != NULL && strstr(b, "| 4: started 1 done 0 takes 65536") != NULL && strstr(b, "mb 2 | 5: started 0") != NULL, "%s", b);
         t.slot[4].done = 1; t.slot[5].done = 1; t.slot[4].takes = 1u << 28; t.slot[5].takes = 1u << 28;
         t.line[0][1] = (1u << 29) - 3; t.slot[5].waits = 77; t.slot[5].tb1u = 0x12; t.slot[5].tb1l = 0xabcdef01;
+        t.slot[4].inside = 2; t.slot[5].inside = 3;
         mb[4] = 0; mb[5] = 0;
         CHECK(xhw_lt_done(&t) == 2, "done 2");
         xhw_lt_format(b, sizeof(b), &t, mb);
-        CHECK(strstr(b, "each: done 2/2 counter 536870909 takes 536870912 lost 3 lock 0") != NULL, "%s", b);
-        CHECK(strstr(b, "waits 77") != NULL && strstr(b, "tb 00000000:00000000 00000012:abcdef01 mb 0") != NULL, "%s", b);
+        CHECK(strstr(b, "each: done 2/2 counter 536870909 takes 536870912 lost 3 inside 5 lock 0") != NULL, "%s", b);
+        CHECK(strstr(b, "waits 77") != NULL && strstr(b, "fails 0 inside 3 left 0") != NULL && strstr(b, "tb 00000000:00000000 00000012:abcdef01 mb 0") != NULL, "%s", b);
         t.flags = XHW_LT_F_OWNLINE | XHW_LT_F_NOKILL; t.line[1][0] = 1u << 29;
         xhw_lt_format(b, sizeof(b), &t, mb);
         CHECK(strstr(b, "flags 0x3 (no kill, counter in its own line)") != NULL && strstr(b, "lost 0 ") != NULL, "%s", b);
+        t.flags = XHW_LT_F_BROKEN;
+        xhw_lt_format(b, sizeof(b), &t, mb);
+        CHECK(strstr(b, "flags 0x4 (kill, counter in the lock's line, lock BROKEN: the control) 2^28") != NULL, "%s", b);
         printf("lock test text: %s\n", b);
     }
 

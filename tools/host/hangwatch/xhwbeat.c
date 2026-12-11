@@ -80,14 +80,22 @@ int main(int argc, char **argv)
             printf("xhwbeat locktest 0x%lx: set 0x%x\n", strtoul(argv[2], NULL, 0),
                    set_number(pe, "XenonHangWatchLockTest", (unsigned int) strtoul(argv[2], NULL, 0)));
         }
-        t = IORegistryEntryCreateCFProperty(pe, CFSTR("XenonHangWatchLockTestState"), NULL, 0);
-        if (t != NULL && CFGetTypeID(t) == CFStringGetTypeID() &&
-            CFStringGetCString((CFStringRef) t, buf, sizeof(buf), kCFStringEncodingASCII)) {
-            printf("%ld XenonHangWatchLockTestState: %s\n", (long) time(NULL), buf);
-        } else {
-            printf("%ld XenonHangWatchLockTestState: none\n", (long) time(NULL));
+        /* All properties, not one: only a read of the whole entry runs XenonPE's publish (serializeProperties),
+           so a single property would be the value of the last such read (seen with "observe" in T7). */
+        {
+            CFMutableDictionaryRef all = NULL;
+            t = NULL;
+            if (IORegistryEntryCreateCFProperties(pe, &all, NULL, 0) == KERN_SUCCESS && all != NULL) {
+                t = CFDictionaryGetValue(all, CFSTR("XenonHangWatchLockTestState"));
+            }
+            if (t != NULL && CFGetTypeID(t) == CFStringGetTypeID() &&
+                CFStringGetCString((CFStringRef) t, buf, sizeof(buf), kCFStringEncodingASCII)) {
+                printf("%ld XenonHangWatchLockTestState: %s\n", (long) time(NULL), buf);
+            } else {
+                printf("%ld XenonHangWatchLockTestState: none\n", (long) time(NULL));
+            }
+            if (all != NULL) CFRelease(all);
         }
-        if (t != NULL) CFRelease(t);
         return 0;
     }
     if (strcmp(argv[1], "observe") == 0 || strcmp(argv[1], "show") == 0) {
