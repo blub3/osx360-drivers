@@ -4,6 +4,11 @@ Non-GPU platform work on Mac OS X 10.4.11 for the Xbox 360 Slim. GPU results sta
 
 ## Next step
 
+**06:08 (2026-12-11): d21 with the control (the lead's request): `XH22.MKE` `f4bc6024…` replaces `a7bf39a9…`; `next8.sh` `65550369` runs L0a and L0b (the lock broken on purpose) first and stops if they lose nothing** (entry "d21", sub-entry "The control and the inside word").
+- `9135713`. On the G5 the control lost 5,530,159 and 24,467, and the real lock lost 0.
+- L1 to L5 at 2^27 per thread: at most about 29 min.
+- **Next:** the lead stages `XH22.MKE`, `HW22.ELF` and `~/xhwbeat-d21`. Then the series runs on the owner's words.
+
 **05:52 (2026-12-11): d21 built (host lane, the lead's order after 05:29): `XH22.MKE` `a7bf39a9…` for `hw22`, `XH22N.MKE` `a2f25da7…` without the lock owner; the runner `next8.sh` dry-run; nothing on the Xbox** (entry "d21, test (C)").
 - `387465c` on `platform/hw1-hangwatch`. Two clean G5 builds `d98dd80c…`, 502 imports as d20. The host test, the mode check and `lt-check.py` (our words against Tiger's) pass.
 - The same loop on the G5 lost 0 in 2 × 2^24 takes in all four arrangements.
@@ -551,6 +556,58 @@ Marks: [read] = Tiger's code (`otool -tv` and `nm -n` of `mach_kernel.tiger` `de
   - 8164 to 8166: the L2 keeps "two reservation bits (one per thread)", and the snoop "is not a thread-based comparison". That leaves open whether a store by one thread clears the other thread's reservation in the same core [unknown]. Test (C) on 4+5 measures exactly that.
   - 18964 to 18966: a `sync` blocks both threads until it completes. Our loop has Tiger's two: the `sync` before the `lwarx`, and the `sync` standing for `ptesync`. So on 4+5 each thread's `sync` stalls its sibling, as on Tiger's core 0.
   - The lead's reading of 5441 to 5510 (RMI set, so real-mode accesses to RAM are cached) is not re-checked here. If it holds, it removes "real mode is uncached" from the explanations of entry "T7" (answer 3a).
+
+### The control and the inside word (the lead's request after 05:56; host lane, 05:57 to 06:07 by `date`; written before any run; nothing on the Xbox)
+
+**Why:** as first built, "0 lost" could not be told from a detector that is blind on this chip. After a double take, the two sections start about four instructions apart, and each passes its own `isync`, which stalls both threads (handbook 18964). The counter's load-to-store window is five instructions. Whether two such windows overlap on the Xenon is [unknown].
+
+**What was added** (`9135713` on `platform/hw1-hangwatch`; still 0.0.5d21, `XenonHangWatchLockTest` as before):
+- **The control, flag 0x4** (`XHW_LT_F_BROKEN`): the arm copies the take's `stwcx. r5,0,r9` (`_xhw_lt_take`, 0x7CA0492D) as `stw r5,0(r9)` (0x90A90000). CR0 still holds `or.`'s "free", so the flow is unchanged, and two threads that both read 0 both enter. The arm checks the word before copying and reads it back after.
+- **The inside word** at the counter + 4. Each take loads it and counts it if not 0 (`addic`/`addze` into r11, the slot's `inside` at 0x2C), stores 1, does the counter's work, then stores 0 before the `sync` and the release. Any two sections that overlap can show here, not only two load-to-store windows. On a correct processor it stays 0: the release follows a `sync`, and the next holder's load follows its `isync` [inferred; measured on the G5 below].
+- The commit also carries `xhwbeat`'s `lt` read of the whole entry; `xhwbeat-d21` `558fcc06` was built from it.
+
+**Checks** [measured]:
+- Two clean G5 builds are identical: `7b1cd8999ecbfdf7401548c6ac723284`, 247,104 bytes, 0 warnings. 502 imports, the same as d20. `xenon_hw_lt.o` has no relocations; `xenon_hw_obs.o` is unchanged (`aebf0c45`).
+- `lt-check.py` at the new offsets: PASS. Every shared word is still Tiger's (the take at 0x84, the kill at 0xe4). The inside word's seven words stand among ours, between `isync` and `sync`.
+- The host test passes with 0 failures. It now also checks the three patched words' encodings, the control's config and the state text.
+
+**The G5 with the same loop** (`xhw-lt-g5`, 2^24 per thread, two processors, 06:00, load 0.15) [measured]:
+
+| Arrangement | Lost | Inside | Time |
+| --- | --- | --- | --- |
+| kill, counter in the lock's line | 0 | 0 + 0 | 18.18 s |
+| kill, own line | 0 | 0 + 0 | 19.01 s |
+| no kill, lock's line | 0 | 0 + 0 | 18.24 s |
+| no kill, own line | 0 | 0 + 0 | 20.80 s |
+| **control**, lock's line | **5,530,159** | 25 + 25 | 14.59 s |
+| **control**, own line | **24,467** | 23 + 24 | 10.56 s |
+
+- So the detector works on two real processors.
+- On the G5, the counter is by far the stronger detector: the inside word saw fewer than 50 overlaps where the counter lost thousands to millions. A store waits in its queue before the other processor can see it, and that hides the inside word as it hides the counter [inferred].
+- How the Xenon's sibling threads behave here is what L0a measures.
+
+**How long it takes:**
+- On the G5 one test of 2^24 per thread took 18 to 21 s. So 2^27 would take about 2.5 to 2.8 min, and 2^28 about 4.9 to 5.5 min there [extrapolated ×8 and ×16].
+- The Xenon's rate is [unknown]. The runner logs each test's seconds (to the 10 s poll), so L0a gives the first measured rate.
+- At 2^28, the five tests alone would take about 25 to 28 min at the G5's rate: over the lead's 30 min with the control and the reads, if the Xenon is any slower. **So L1 to L5 now run at 2^27.** That is about 14 min at the G5's rate.
+- TMAX caps each test at 300 s and each control at 120 s, so the series takes at most about 29 min plus the reads. A test stopped at TMAX keeps its whole blocks, and its loss still counts.
+
+**Criteria added before any run** (to those of the entry above):
+- **L0a** (`0x180430`, PIR 4 + 5) and **L0b** (`0x180418`, PIR 3 + 4): the lock broken, 2^24 per thread, run first.
+  - Each must lose updates (lost > 0, "control SEES"). The inside count is recorded.
+  - If either shows lost 0, or does not finish, the detector is blind here. L1 to L5 are not run for the record: the runner says so, notes it on the desk and exits 4.
+- **L1 to L5:** 2^27 per thread (I3: each thread's takes = 134,217,728, or a stopped count). A double take is lost > 0 **or** inside > 0.
+- The rest as above: S0, I1, I2, O2 (now during L1, not during a control), Tiger answering throughout.
+
+**The runner:** `session-baseline/2026-12-11/next8.sh`, MD5 `65550369f159c34e36a85e9ba8eadac5`.
+- Command: `OWNER_WORDS='…' ./next8.sh K1`. Order: L0a, L0b, then L1 to L5.
+- Dry runs [measured, 06:04 to 06:06]: all pass; a blind control (L0b, exit 4, L1 to L5 not run); a loss in L2 ("lost 5 inside 2 = DOUBLE TAKES"); a hang during L1 (STOP, exit 3); every test stopped at TMAX.
+
+**Archives** (G5 `~/osx360-build/platform/hw22-mkext/`, `MD5SUMS` there; the first d21 archives, without the control, moved to `superseded-0544/`):
+- `XH22.MKE` `f4bc60241d752f36a73dcf03e5ad706d`, 501,888 bytes, the lock owner key on;
+- `XH22N.MKE` `91fbab61f94f81db69042c8e7308a60b`, the key off;
+- the plists unchanged (`7fce830c` / `3d3d086c`);
+- the other seven kexts byte-identical to `XRSN.MKE`.
 
 ## 2026-12-11: T7 on `hw21` (d20): PIR 0, 1, 2 under the storm hung after about 14.7 minutes; the observer saw all three before; the lock owner's patch refused all eight places because of a bug of mine (fixed, not built)
 
