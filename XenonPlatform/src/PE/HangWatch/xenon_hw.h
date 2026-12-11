@@ -347,6 +347,8 @@ struct xhw_lm_place {
     unsigned int rs;           /* the marks' register: free from tlbsync to the return (the log's proof) */
     unsigned int zero;         /* 1: rs must be 0 at the return (the release stores it); the stub sets it */
     unsigned int words[XHW_LM_MAX_SPAN];   /* Tiger 10.4.11's words (mach_kernel def99c6e), li to release */
+    unsigned int btake;        /* d24: the index of the first word after the take's "bne retry" (B's site) */
+    unsigned int wait[6];      /* d24: Tiger's wait loop at the target of the bne after li (A's site) */
 };
 extern const struct xhw_lm_place xhw_lm_places[XHW_LM_PLACES];
 /* Both stubs of place k, for the take's li at li_addr and the stubs at stub_addr: the take's stub (3 words),
@@ -366,6 +368,35 @@ unsigned int xhw_lm_branch(unsigned int from, unsigned int to);    /* "b to" at 
 #define XHW_LM_VARS         4             /* words per place that a value sets */
 unsigned int xhw_lm_vars(unsigned int k, unsigned int li_addr, unsigned int stub_addr, const unsigned int *stub,
                          unsigned int n, unsigned int parts, unsigned int *addr, unsigned int *word);
+
+/* d24: two more parts bits, both off in the default 15 (docs/platform-log.md, entry "d24").
+ * A (16): the waiters at low thread priority, as Linux spins: Tiger's wait loop "li rK,0x5300; stwcx. rK,0,rK;
+ *   lwz rL,0(rB); test.; beq retry; b spin" is entered through "b stub" at its first word, and the stub runs
+ *   "or 1,1,1; li; stwcx.; lwz; test.; bne -8; or 2,2,2; b retry": low priority (cctpl) while the lock is held,
+ *   medium (cctpm) before every retry, so a thread leaves the stub only at medium. At the four places' TLB-lock
+ *   waits and at the group lock's wait (0x74 after place 8's li; the routine is called by places 7 and 8).
+ * B (32): Linux's barrier between the take and the tlbie: the first word after the take's "bne retry" goes to
+ *   "isync; ptesync; <that word>; b <the next>". */
+#define XHW_LM_P_LOW        16u
+#define XHW_LM_P_PTESYNC    32u
+#define XHW_LM_P_MAX        63u
+#define XHW_LM_A_WORDS      8
+#define XHW_LM_B_WORDS      4
+#define XHW_LM_CCTPL        0x7C210B78u   /* or 1,1,1 */
+#define XHW_LM_CCTPM        0x7C421378u   /* or 2,2,2 */
+#define XHW_LM_GROUP_OFF    0x74u         /* the group lock's wait loop, from place 8's li (0xa2dac -> 0xa2e20) */
+extern const unsigned int xhw_lm_group_wait[6];
+/* The wait loop's address at place k: the target of the bne after the take's li (0 if words[1] is no bne). */
+unsigned int xhw_lm_wait_addr(unsigned int k, unsigned int li_addr);
+/* A's stub for the wait loop at wait_addr with Tiger's six words; returns XHW_LM_A_WORDS, 0 if not possible. */
+unsigned int xhw_lm_build_a(unsigned int wait_addr, const unsigned int *wait, unsigned int stub_addr, unsigned int *out);
+/* B's stub for place k; returns XHW_LM_B_WORDS, 0 if not possible. */
+unsigned int xhw_lm_build_b(unsigned int k, unsigned int li_addr, unsigned int stub_addr, unsigned int *out);
+/* The two words a value sets at place k besides xhw_lm_vars' four: [0] the wait loop's first word (A), [1] B's
+ * site; and the group lock's one word (A). Return 2 and 1, 0 if not possible. */
+unsigned int xhw_lm_vars_ab(unsigned int k, unsigned int li_addr, unsigned int a_stub, unsigned int b_stub,
+                            unsigned int parts, unsigned int *addr, unsigned int *word);
+unsigned int xhw_lm_vars_group(unsigned int group_addr, unsigned int a_stub, unsigned int parts, unsigned int *word);
 
 /* d21: test (C), the lock test on the threads Tiger does not run (docs/platform-log.md, entry "d21").
  * Tiger's take of the TLB lock, instruction for instruction (xenon_hw_lt.h), run in real mode by two or three

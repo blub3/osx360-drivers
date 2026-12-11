@@ -1151,20 +1151,29 @@ int xenon_hw_hook(int type, void *ssp, unsigned int dsisr, unsigned long long da
 const struct xhw_lm_place xhw_lm_places[XHW_LM_PLACES] = {
     { 3, 11, 6, 7, 5, 0, 0, {   /* _hw_rem_map +0x674 (0x9d974), 64-bit: r0 is next written at the return */
         0x38a00001, 0x40c200ac, 0x7ca0492d, 0x40c2ffe8, 0x7c00ba64, 0x7c0006ac, 0x7c00046c, 0x7c4004ac,
-        0x38000000, 0x56a2e77e, 0x90005180 } },
+        0x38000000, 0x56a2e77e, 0x90005180 }, 4,
+        { 0x38a05300, 0x7ca0292d, 0x80a90000, 0x7ca52b79, 0x41e2ff34, 0x4bfffff4 } },     /* wait at 0x9da24 */
     { 4, 18, 14, 16, 2, 2, 1, { /* _hw_rem_map +0x918 (0x9dc18), 64-bit, block removal: the tlbie loop, then
                                  * li r2,0 between tlbsync and ptesync (the stub sets it after its mark) */
         0x38400001, 0x40c200f0, 0x7c40392d, 0x40c2ffec, 0x7b627464, 0x78420544, 0x34a5ffff, 0x7c42c278,
         0x7b62012c, 0x78420400, 0x7c001264, 0x3b7b1000, 0x40e0ffe0, 0x7c0006ac, 0x7c00046c, 0x38400000,
-        0x7c4004ac, 0x90405180 } },
+        0x7c4004ac, 0x90405180 }, 4,       /* B at the tlbie loop's head: before every tlbie, as Linux */
+        { 0x38405300, 0x7c40112d, 0x80470000, 0x7c421379, 0x41e2fef4, 0x4bfffff4 } },     /* wait at 0x9dd0c */
     { 6, 19, 13, 16, 0, 0, 1, { /* _handlePF +0x770 (0xa0350), 64-bit: li r0,0 before tlbie; two rldimi/rldicl
                                  * of r7 and r2 between tlbsync and ptesync (copied) */
         0x38000001, 0x40c200ac, 0x7c00492d, 0x796c026c, 0x78c8a4a2, 0x40c2ffe4, 0x394a0001, 0x798b0400,
         0x38000000, 0x7c005a64, 0x7d074378, 0x7c0006ac, 0x78e7712c, 0x7c00046c, 0x78e7e58c, 0x78c23682,
-        0x7c4004ac, 0x7ce71278, 0x90005180 } },
+        0x7c4004ac, 0x7ce71278, 0x90005180 }, 6,    /* the take's bne is word 5 (two rld* between) */
+        { 0x38e05300, 0x7ce0392d, 0x80090000, 0x7c000379, 0x41e2ff38, 0x4bfffff4 } },     /* wait at 0xa0400 */
     { 8, 11, 8, 9, 0, 0, 1, {   /* _hw_protect_gv +0x6cc (0xa2dac), 64-bit: li r0,0 before tlbie */
         0x38000001, 0x40c20034, 0x7c00412d, 0x40c2ffec, 0x78420400, 0x38000000, 0x7c001264, 0x7c0006ac,
-        0x7c00046c, 0x7c4004ac, 0x90005180 } }
+        0x7c00046c, 0x7c4004ac, 0x90005180 }, 4,
+        { 0x38a05300, 0x7ca0292d, 0x80080000, 0x7c000379, 0x41e2ffb0, 0x4bfffff4 } }      /* wait at 0xa2de4 */
+};
+
+/* d24: the group lock's wait loop at 0xa2e20 (the routine at 0xa2e00: lwarx/ori 1 on the PTE group's word). */
+const unsigned int xhw_lm_group_wait[6] = {
+    0x38c05300, 0x7cc0312d, 0x80c70000, 0x54c007ff, 0x41e2ffd0, 0x4bfffff4
 };
 
 /* d22: "b to" at from (relative, +-32 MiB); 0 if it does not reach. */
@@ -1239,7 +1248,7 @@ unsigned int xhw_lm_vars(unsigned int k, unsigned int li_addr, unsigned int stub
     const struct xhw_lm_place *p;
     unsigned int stw, i, m = 0, bt, bs;
 
-    if (k >= XHW_LM_PLACES || parts > XHW_LM_P_ALL || n < 8) {
+    if (k >= XHW_LM_PLACES || parts > XHW_LM_P_MAX || n < 8) {
         return 0;
     }
     p = &xhw_lm_places[k];
@@ -1265,4 +1274,114 @@ unsigned int xhw_lm_vars(unsigned int k, unsigned int li_addr, unsigned int stub
     word[2] = (parts & XHW_LM_P_ST2) ? stw : 0x60000000u;
     word[3] = (parts & XHW_LM_P_ST3) ? stw : 0x60000000u;
     return XHW_LM_VARS;
+}
+
+/* d24: the target of a bc (opcode 16, AA = LK = 0) at from; 0 if the word is not one. */
+static unsigned int xhw_lm_bc_target(unsigned int from, unsigned int w)
+{
+    unsigned int d = w & 0xFFFCu;
+
+    if ((w >> 26) != 16u || (w & 3u) != 0) {
+        return 0;
+    }
+    if (d & 0x8000u) {
+        d |= 0xFFFF0000u;
+    }
+    return from + d;
+}
+
+unsigned int xhw_lm_wait_addr(unsigned int k, unsigned int li_addr)
+{
+    if (k >= XHW_LM_PLACES) {
+        return 0;
+    }
+    return xhw_lm_bc_target(li_addr + 4, xhw_lm_places[k].words[1]);
+}
+
+/* d24: or 1,1,1; li rK,0x5300; stwcx. rK,0,rK; lwz rL,0(rB); test.; bne -8; or 2,2,2; b retry. The wait loop
+ * must be Tiger's shape: its fifth word a "beq" (BO 12 to 15, BI 2) to the retry, its sixth "b -12". */
+unsigned int xhw_lm_build_a(unsigned int wait_addr, const unsigned int *wait, unsigned int stub_addr, unsigned int *out)
+{
+    unsigned int retry = xhw_lm_bc_target(wait_addr + 16, wait[4]), b;
+
+    if (retry == 0 || ((wait[4] >> 21) & 0x1Cu) != 0x0Cu || ((wait[4] >> 16) & 0x1Fu) != 2u ||
+        wait[5] != 0x4BFFFFF4u || (wait[0] & 0xFC1FFFFFu) != 0x38005300u) {
+        return 0;
+    }
+    out[0] = XHW_LM_CCTPL;
+    out[1] = wait[0];
+    out[2] = wait[1];
+    out[3] = wait[2];
+    out[4] = wait[3];
+    out[5] = 0x4082FFF8u;                                        /* bne cr0,-8: to the lwz while held */
+    out[6] = XHW_LM_CCTPM;
+    b = xhw_lm_branch(stub_addr + 28, retry);
+    if (b == 0) {
+        return 0;
+    }
+    out[7] = b;
+    return XHW_LM_A_WORDS;
+}
+
+/* d24: isync; ptesync; <the word after the take's bne>; b <the next word>. */
+unsigned int xhw_lm_build_b(unsigned int k, unsigned int li_addr, unsigned int stub_addr, unsigned int *out)
+{
+    const struct xhw_lm_place *p;
+    unsigned int w, b;
+
+    if (k >= XHW_LM_PLACES) {
+        return 0;
+    }
+    p = &xhw_lm_places[k];
+    w = p->words[p->btake];
+    if (p->btake < 2 || p->btake >= p->sync || (p->words[p->btake - 1] >> 26) != 16u || (w >> 26) == 16u ||
+        (w >> 26) == 18u) {                                      /* after a bc, and not a branch itself */
+        return 0;
+    }
+    out[0] = 0x4C00012Cu;                                        /* isync */
+    out[1] = 0x7C4004ACu;                                        /* ptesync */
+    out[2] = w;
+    b = xhw_lm_branch(stub_addr + 12, li_addr + 4 * (p->btake + 1));
+    if (b == 0) {
+        return 0;
+    }
+    out[3] = b;
+    return XHW_LM_B_WORDS;
+}
+
+unsigned int xhw_lm_vars_ab(unsigned int k, unsigned int li_addr, unsigned int a_stub, unsigned int b_stub,
+                            unsigned int parts, unsigned int *addr, unsigned int *word)
+{
+    const struct xhw_lm_place *p;
+    unsigned int wa, ba, bb;
+
+    if (k >= XHW_LM_PLACES || parts > XHW_LM_P_MAX) {
+        return 0;
+    }
+    p = &xhw_lm_places[k];
+    wa = xhw_lm_wait_addr(k, li_addr);
+    if (wa == 0) {
+        return 0;
+    }
+    ba = xhw_lm_branch(wa, a_stub);
+    bb = xhw_lm_branch(li_addr + 4 * p->btake, b_stub);
+    if (ba == 0 || bb == 0) {
+        return 0;
+    }
+    addr[0] = wa;
+    word[0] = (parts & XHW_LM_P_LOW) ? ba : p->wait[0];
+    addr[1] = li_addr + 4 * p->btake;
+    word[1] = (parts & XHW_LM_P_PTESYNC) ? bb : p->words[p->btake];
+    return 2;
+}
+
+unsigned int xhw_lm_vars_group(unsigned int group_addr, unsigned int a_stub, unsigned int parts, unsigned int *word)
+{
+    unsigned int ba = xhw_lm_branch(group_addr, a_stub);
+
+    if (ba == 0 || parts > XHW_LM_P_MAX) {
+        return 0;
+    }
+    *word = (parts & XHW_LM_P_LOW) ? ba : xhw_lm_group_wait[0];
+    return 1;
 }

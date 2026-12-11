@@ -830,10 +830,77 @@ int main(void)
         }
         st = 0x00360380u;
         n = xhw_lm_build(0, li[0], st, w, XHW_LM_STUB_WORDS);
-        CHECK(xhw_lm_vars(0, li[0], st, w, n, 16, a4, w4) == 0 && xhw_lm_vars(4, li[0], st, w, n, 15, a4, w4) == 0 &&
+        CHECK(xhw_lm_vars(0, li[0], st, w, n, 64, a4, w4) == 0 && xhw_lm_vars(4, li[0], st, w, n, 15, a4, w4) == 0 &&
               xhw_lm_vars(0, li[0], 0x08000000u, w, n, 15, a4, w4) == 0, "a value, a place or a reach that is not possible");
         w[5] = 0x60000000u;
         CHECK(xhw_lm_vars(0, li[0], st, w, n, 15, a4, w4) == 0, "a stub without both stores is refused");
+    }
+
+    /* d24: A (16, the waiters at low priority) and B (32, ptesync after the take). Addresses, Tiger's words and the
+     * targets below are read from otool of mach_kernel def99c6e (docs/platform-log.md, entry "d24"), not computed
+     * by the code under test. LMW lines: the 25 (address, word) of a value in XenonHangWatchLockMarksState's order
+     * (per place li, tlbsync, st2, st3, wait, B; then the group lock); LMA/LMB lines: the stubs, for a disassembly. */
+    {
+        static const unsigned int li[XHW_LM_PLACES] = { 0x9d974, 0x9dc18, 0xa0350, 0xa2dac };
+        static const unsigned int wait_at[XHW_LM_PLACES + 1] = { 0x9da24, 0x9dd0c, 0xa0400, 0xa2de4, 0xa2e20 };
+        static const unsigned int retry[XHW_LM_PLACES + 1] = { 0x9d968, 0x9dc10, 0xa0348, 0xa2da4, 0xa2e00 };
+        static const unsigned int b_at[XHW_LM_PLACES] = { 0x9d984, 0x9dc28, 0xa0368, 0xa2dbc };
+        static const unsigned int b_word[XHW_LM_PLACES] = { 0x7c00ba64, 0x7b627464, 0x394a0001, 0x78420400 };
+        static const unsigned int wait0[XHW_LM_PLACES + 1] = { 0x38a05300, 0x38405300, 0x38e05300, 0x38a05300, 0x38c05300 };
+        static const unsigned int values[8] = { 15, 31, 47, 63, 16, 32, 48, 0 };
+        unsigned int w[XHW_LM_STUB_WORDS], a4[XHW_LM_VARS], w4[XHW_LM_VARS], ab[2], abw[2], sa[XHW_LM_A_WORDS],
+                     sb[XHW_LM_B_WORDS], n, k, j, v, val, gw, as, bs;
+        for (k = 0; k <= XHW_LM_PLACES; k++) {
+            const unsigned int *wt = (k < XHW_LM_PLACES) ? xhw_lm_places[k].wait : xhw_lm_group_wait;
+            as = 0x00360500u + 32 * k;
+            CHECK(wt[0] == wait0[k] && (k == XHW_LM_PLACES ? 0xa2dacu + XHW_LM_GROUP_OFF : xhw_lm_wait_addr(k, li[k])) == wait_at[k],
+                  "wait loop %u: its address and first word", k);
+            CHECK(xhw_lm_build_a(wait_at[k], wt, as, sa) == XHW_LM_A_WORDS, "wait loop %u: A's stub", k);
+            CHECK(sa[0] == ((31u << 26) | (1u << 21) | (1u << 16) | (1u << 11) | (444u << 1)) &&
+                  sa[1] == wt[0] && sa[2] == wt[1] && sa[3] == wt[2] && sa[4] == wt[3] &&
+                  sa[5] == ((16u << 26) | (4u << 21) | (2u << 16) | (0xFFF8u)) &&
+                  sa[6] == ((31u << 26) | (2u << 21) | (2u << 16) | (2u << 11) | (444u << 1)) &&
+                  sa[7] == (0x48000000u | ((retry[k] - (as + 28)) & 0x03FFFFFCu)),
+                  "wait loop %u: or 1,1,1; Tiger's four; bne -8; or 2,2,2; b retry", k);
+            for (j = 0; j < XHW_LM_A_WORDS; j++) printf("LMA %u 0x%08x 0x%08x\n", k, as + 4 * j, sa[j]);
+            if (k < XHW_LM_PLACES) {
+                bs = 0x003605C0u + 16 * k;
+                CHECK(xhw_lm_build_b(k, li[k], bs, sb) == XHW_LM_B_WORDS && li[k] + 4 * xhw_lm_places[k].btake == b_at[k] &&
+                      sb[0] == ((19u << 26) | (150u << 1)) && sb[1] == ((31u << 26) | (2u << 21) | (598u << 1)) &&
+                      sb[2] == b_word[k] && sb[3] == (0x48000000u | ((b_at[k] + 4 - (bs + 12)) & 0x03FFFFFCu)),
+                      "place %u: B's stub isync; ptesync; Tiger's word; b back", xhw_lm_places[k].place);
+                for (j = 0; j < XHW_LM_B_WORDS; j++) printf("LMB %u 0x%08x 0x%08x\n", k, bs + 4 * j, sb[j]);
+            }
+        }
+        for (v = 0; v < 8; v++) {
+            val = values[v];
+            for (k = 0; k < XHW_LM_PLACES; k++) {
+                n = xhw_lm_build(k, li[k], 0x00360380u + 64 * k, w, XHW_LM_STUB_WORDS);
+                CHECK(xhw_lm_vars(k, li[k], 0x00360380u + 64 * k, w, n, val, a4, w4) == XHW_LM_VARS &&
+                      xhw_lm_vars_ab(k, li[k], 0x00360500u + 32 * k, 0x003605C0u + 16 * k, val, ab, abw) == 2,
+                      "value %u place %u: six words", val, xhw_lm_places[k].place);
+                CHECK(ab[0] == wait_at[k] && abw[0] == ((val & 16) ? (0x48000000u | ((0x00360500u + 32 * k - wait_at[k]) & 0x03FFFFFCu)) : wait0[k]) &&
+                      ab[1] == b_at[k] && abw[1] == ((val & 32) ? (0x48000000u | ((0x003605C0u + 16 * k - b_at[k]) & 0x03FFFFFCu)) : b_word[k]),
+                      "value %u place %u: A's and B's words", val, xhw_lm_places[k].place);
+                for (j = 0; j < XHW_LM_VARS; j++) printf("LMW %u %u 0x%08x 0x%08x\n", val, xhw_lm_places[k].place, a4[j], w4[j]);
+                for (j = 0; j < 2; j++) printf("LMW %u %u 0x%08x 0x%08x\n", val, xhw_lm_places[k].place, ab[j], abw[j]);
+            }
+            CHECK(xhw_lm_vars_group(0xa2e20u, 0x00360580u, val, &gw) == 1 &&
+                  gw == ((val & 16) ? (0x48000000u | ((0x00360580u - 0xa2e20u) & 0x03FFFFFCu)) : 0x38c05300u),
+                  "value %u: the group lock's word", val);
+            printf("LMW %u 0 0x%08x 0x%08x\n", val, 0xa2e20u, gw);
+        }
+        CHECK(xhw_lm_vars_ab(0, li[0], 0x00360500u, 0x003605C0u, 64, ab, abw) == 0 &&
+              xhw_lm_vars_group(0xa2e20u, 0x00360580u, 64, &gw) == 0 && xhw_lm_vars_ab(4, li[0], 0x00360500u, 0x003605C0u, 15, ab, abw) == 0 &&
+              xhw_lm_vars_ab(0, li[0], 0x08000000u, 0x003605C0u, 15, ab, abw) == 0, "d24: a value, place or reach that is not possible");
+        {
+            unsigned int bad[6];
+            for (j = 0; j < 6; j++) bad[j] = xhw_lm_group_wait[j];
+            bad[4] = 0x4082ffd0u;                                /* a bne where Tiger has beq */
+            CHECK(xhw_lm_build_a(0xa2e20u, bad, 0x00360580u, sa) == 0, "d24: a wait loop of another shape is refused");
+            bad[4] = xhw_lm_group_wait[4]; bad[5] = 0x60000000u;
+            CHECK(xhw_lm_build_a(0xa2e20u, bad, 0x00360580u, sa) == 0, "d24: a wait loop without its b -12 is refused");
+        }
     }
 
     printf(fails ? "XHW TEST FAIL, %d failures\n" : "XHW TEST PASS, 0 failures\n", fails);

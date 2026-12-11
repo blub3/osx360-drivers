@@ -126,7 +126,7 @@ static const UInt32 kXenonLockMarkFreeHi = 0x00361000;   // the end of __TEXT
 static const UInt32 kXenonLockMarkStubs  = 0x00360380;   // 64 bytes per place, to 0x00360480
 static unsigned int sLockMarkWords[XHW_LM_PLACES][XHW_LM_STUB_WORDS];   // xhw_lm_build's (UInt32 is unsigned long here)
 static UInt32       sLockMarkCount[XHW_LM_PLACES];
-static char         sLockMarksText[200];
+static char         sLockMarksText[260];
 // d23: XenonHangWatchLockMarksParts (0 to 15, default 15 = d22): which parts of the marks are in; set at boot from
 // the plist and later through setProperties while only PIR 0 runs Tiger (xhwbeat parts VALUE).
 static UInt32       sLockMarkLi[XHW_LM_PLACES];
@@ -135,7 +135,13 @@ static UInt32       sLockMarkParts  = XHW_LM_P_ALL;     // the value the words w
 static UInt32       sLockMarkBoot   = XHW_LM_P_ALL;     // the plist's value at boot
 static UInt32       sLockMarkSets   = 0;                // successful sets after the boot
 static const char  *sLockMarkSetWhy = "none";           // the last set's result
-static char         sLockMarkPartsText[400];
+static char         sLockMarkPartsText[640];
+// d24: parts bits 16 (A: the waiters at low priority) and 32 (B: ptesync after the take); their stubs follow d22's.
+static const UInt32 kXenonLockMarkStubsA = 0x00360500;   // 32 bytes per place, then the group lock's at +0x80
+static const UInt32 kXenonLockMarkStubsB = 0x003605C0;   // 16 bytes per place, to 0x00360600
+static unsigned int sLockMarkA[XHW_LM_PLACES + 1][XHW_LM_A_WORDS];
+static unsigned int sLockMarkB[XHW_LM_PLACES][XHW_LM_B_WORDS];
+static UInt32       sLockMarkGroup = 0;                 // the group lock's wait loop (0xa2e20 on def99c6e)
 
 // A kernel virtual address to the physical address the observer reads; 0 if it cannot use it.
 static UInt32 obsPhys(UInt32 va) {
@@ -282,6 +288,31 @@ static const char *lockMarksCheck(const UInt32 *site, UInt32 *li, char *why, UIn
       return why;
     }
   }
+  // d24: the wait loops (A) and the words after the takes (B): Tiger's words, V=R, and their stubs built.
+  for (UInt32 k = 0; k <= XHW_LM_PLACES; k++) {
+    const unsigned int *want = (k < XHW_LM_PLACES) ? xhw_lm_places[k].wait : xhw_lm_group_wait;
+    UInt32 wa = (k < XHW_LM_PLACES) ? xhw_lm_wait_addr(k, li[k]) : li[XHW_LM_PLACES - 1] + XHW_LM_GROUP_OFF;
+    if (wa == 0 || (UInt32) pmap_extract(kernel_pmap, (vm_map_offset_t) wa) != wa) {
+      snprintf(why, max, "wait loop %u (0x%x) not found or not V=R", (unsigned) k, (unsigned) wa);
+      return why;
+    }
+    for (UInt32 i = 0; i < 6; i++) {
+      UInt32 w = ((volatile const UInt32 *) wa)[i];
+      if (w != want[i]) {
+        snprintf(why, max, "wait loop %u (0x%x): word %u is 0x%08x, not 0x%08x", (unsigned) k, (unsigned) wa,
+                 (unsigned) i, (unsigned) w, (unsigned) want[i]);
+        return why;
+      }
+    }
+    if (xhw_lm_build_a(wa, want, kXenonLockMarkStubsA + 32 * k, sLockMarkA[k]) != XHW_LM_A_WORDS ||
+        (k < XHW_LM_PLACES && xhw_lm_build_b(k, li[k], kXenonLockMarkStubsB + 16 * k, sLockMarkB[k]) != XHW_LM_B_WORDS)) {
+      snprintf(why, max, "wait loop %u: the A or B stub cannot be built", (unsigned) k);
+      return why;
+    }
+    if (k == XHW_LM_PLACES) {
+      sLockMarkGroup = wa;
+    }
+  }
   for (UInt32 va = kXenonLockMarkFreeLo; va < kXenonLockMarkFreeHi; va += 4) {
     UInt32 w = *(volatile const UInt32 *) va;
     if (w != 0) {
@@ -299,11 +330,19 @@ static const char *lockMarksCheck(const UInt32 *site, UInt32 *li, char *why, UIn
 // d23: place k's four words for a parts value into the kernel text, each written only if it differs, and read
 // back. Interrupts are off around it (the caller's). Returns how many of the four read back as wanted.
 static UInt32 lockMarksSetPlace(UInt32 k, UInt32 parts) {
-  unsigned int addr[XHW_LM_VARS], word[XHW_LM_VARS];
+  unsigned int addr[XHW_LM_VARS], word[XHW_LM_VARS], aba[2], abw[2];
   UInt32 good = 0;
   if (xhw_lm_vars(k, sLockMarkLi[k], kXenonLockMarkStubs + 64 * k, sLockMarkWords[k], sLockMarkCount[k], parts,
-                  addr, word) != XHW_LM_VARS) {
+                  addr, word) != XHW_LM_VARS ||
+      xhw_lm_vars_ab(k, sLockMarkLi[k], kXenonLockMarkStubsA + 32 * k, kXenonLockMarkStubsB + 16 * k, parts,
+                     aba, abw) != 2) {
     return 0;
+  }
+  for (UInt32 v = 0; v < 2; v++) {                       // d24: the wait loop's entry (A), the word after the take (B)
+    UInt32 now = *(volatile const UInt32 *) aba[v];
+    if (now == abw[v] || lockMarkWrite(aba[v], abw[v])) {
+      good++;
+    }
   }
   for (UInt32 v = 0; v < XHW_LM_VARS; v++) {           // the stub's stores first, then tlbsync, then the li
     UInt32 i = (v < 2) ? 2 + v : 1 - (v - 2);
@@ -313,6 +352,15 @@ static UInt32 lockMarksSetPlace(UInt32 k, UInt32 parts) {
     }
   }
   return good;
+}
+
+// d24: the group lock's wait loop entry for a value (A); 1 if it reads back as wanted.
+static UInt32 lockMarksSetGroup(UInt32 parts) {
+  unsigned int w;
+  if (sLockMarkGroup == 0 || xhw_lm_vars_group(sLockMarkGroup, kXenonLockMarkStubsA + 32 * XHW_LM_PLACES, parts, &w) != 1) {
+    return 0;
+  }
+  return (*(volatile const UInt32 *) sLockMarkGroup == w || lockMarkWrite(sLockMarkGroup, w)) ? 1 : 0;
 }
 
 // d23: the words now in the kernel text, place by place ("place li=w sync=w st2=w st3=w"), and the value.
@@ -332,6 +380,18 @@ static void lockMarksPartsText(void) {
       n += snprintf(sLockMarkPartsText + n, sizeof(sLockMarkPartsText) - n, " %x=%08x", (unsigned) addr[v],
                     (unsigned) *(volatile const UInt32 *) addr[v]);
     }
+    unsigned int aba[2], abw[2];                         // d24: A's and B's words at this place
+    if (xhw_lm_vars_ab(k, sLockMarkLi[k], kXenonLockMarkStubsA + 32 * k, kXenonLockMarkStubsB + 16 * k,
+                       sLockMarkParts, aba, abw) == 2) {
+      for (UInt32 v = 0; v < 2 && n < sizeof(sLockMarkPartsText); v++) {
+        n += snprintf(sLockMarkPartsText + n, sizeof(sLockMarkPartsText) - n, " %x=%08x", (unsigned) aba[v],
+                      (unsigned) *(volatile const UInt32 *) aba[v]);
+      }
+    }
+  }
+  if (sLockMarkGroup != 0 && n < sizeof(sLockMarkPartsText)) {
+    snprintf(sLockMarkPartsText + n, sizeof(sLockMarkPartsText) - n, "; G %x=%08x", (unsigned) sLockMarkGroup,
+             (unsigned) *(volatile const UInt32 *) sLockMarkGroup);
   }
 }
 
@@ -347,6 +407,14 @@ static void lockMarksApply(const UInt32 *li, UInt32 parts) {
     for (UInt32 i = 0; i < sLockMarkCount[k] && ok; i++) {
       ok = lockMarkWrite(kXenonLockMarkStubs + 64 * k + 4 * i, sLockMarkWords[k][i]);
     }
+    for (UInt32 i = 0; i < XHW_LM_B_WORDS && ok; i++) {   // d24: B's stub, unreached until its branch
+      ok = lockMarkWrite(kXenonLockMarkStubsB + 16 * k + 4 * i, sLockMarkB[k][i]);
+    }
+  }
+  for (UInt32 k = 0; k <= XHW_LM_PLACES && ok; k++) {    // d24: A's stubs (four places, then the group lock)
+    for (UInt32 i = 0; i < XHW_LM_A_WORDS && ok; i++) {
+      ok = lockMarkWrite(kXenonLockMarkStubsA + 32 * k + 4 * i, sLockMarkA[k][i]);
+    }
   }
   if (!ok) {
     ml_set_interrupts_enabled(ints);
@@ -358,9 +426,12 @@ static void lockMarksApply(const UInt32 *li, UInt32 parts) {
   n = snprintf(sLockMarksText, sizeof(sLockMarksText), "places");
   for (UInt32 k = 0; k < XHW_LM_PLACES; k++) {
     UInt32 good = lockMarksSetPlace(k, parts);
-    done += (good == XHW_LM_VARS) ? 1 : 0;
+    done += (good == XHW_LM_VARS + 2) ? 1 : 0;
     n += snprintf(sLockMarksText + n, sizeof(sLockMarksText) - n, " %u%s", (unsigned) xhw_lm_places[k].place,
-                  (good == XHW_LM_VARS) ? "" : " (not all)");
+                  (good == XHW_LM_VARS + 2) ? "" : " (not all)");
+  }
+  if (lockMarksSetGroup(parts) != 1 && n < sizeof(sLockMarksText)) {
+    n += snprintf(sLockMarksText + n, sizeof(sLockMarksText) - n, " G (not set)");
   }
   ml_set_interrupts_enabled(ints);
   if (n < sizeof(sLockMarksText) && parts == XHW_LM_P_ALL) {
@@ -370,9 +441,9 @@ static void lockMarksApply(const UInt32 *li, UInt32 parts) {
              (unsigned) (kXenonLockMarkStubs + 64 * XHW_LM_PLACES));
   } else if (n < sizeof(sLockMarksText)) {
     snprintf(sLockMarksText + n, sizeof(sLockMarksText) - n,
-             " (%u of %u set to parts %u; stubs 0x%08x to 0x%08x; 1 take, 2 sync stub, 4 store before tlbsync, 8 before ptesync)",
+             " (%u of %u set to parts %u; stubs 0x%08x to 0x%08x; 1 take, 2 sync stub, 4 store before tlbsync, 8 before ptesync, 16 waiters low, 32 ptesync after the take)",
              (unsigned) done, (unsigned) XHW_LM_PLACES, (unsigned) parts, (unsigned) kXenonLockMarkStubs,
-             (unsigned) (kXenonLockMarkStubs + 64 * XHW_LM_PLACES));
+             (unsigned) (kXenonLockMarkStubsB + 16 * XHW_LM_PLACES));
   }
 }
 
@@ -383,8 +454,8 @@ static const char *lockMarksSet(UInt32 parts) {
   if (!sLockMarksIn) {
     return "refused: the marks are not in (see XenonHangWatchLockMarksPatch)";
   }
-  if (parts > XHW_LM_P_ALL) {
-    return "refused: the value is not 0 to 15";
+  if (parts > XHW_LM_P_MAX) {
+    return "refused: the value is not 0 to 63";
   }
   for (UInt32 p = 1; p < XHW_MAX_CPUS; p++) {
     if (XenonSMPPIRInTiger(p)) {
@@ -396,9 +467,10 @@ static const char *lockMarksSet(UInt32 parts) {
   for (UInt32 k = 0; k < XHW_LM_PLACES; k++) {
     good += lockMarksSetPlace(k, parts);
   }
+  good += lockMarksSetGroup(parts);
   ml_set_interrupts_enabled(ints);
   sLockMarkParts = parts;
-  if (good != XHW_LM_PLACES * XHW_LM_VARS) {
+  if (good != XHW_LM_PLACES * (XHW_LM_VARS + 2) + 1) {
     return "FAILED: a word did not read back (see the words)";
   }
   sLockMarkSets++;
@@ -435,8 +507,8 @@ void XenonPE::setupLockOwner(void) {
     UInt32 f = resolveKernelSymbolExact(kXenonLockSites[i].function);
     site[i] = (f != 0) ? f + kXenonLockSites[i].offset : 0;
   }
-  if (marks && parts > XHW_LM_P_ALL) {
-    snprintf(sLockMarksText, sizeof(sLockMarksText), "not applied: XenonHangWatchLockMarksParts %u is not 0 to 15",
+  if (marks && parts > XHW_LM_P_MAX) {
+    snprintf(sLockMarksText, sizeof(sLockMarksText), "not applied: XenonHangWatchLockMarksParts %u is not 0 to 63",
              (unsigned) parts);
     marks = false;
   }
@@ -582,7 +654,7 @@ void XenonPE::setupHangWatch(void) {
   XESYSLOG("Hang watch installed on perfIntHook at 0x%08lx: record %s at 0x%X, font %p, sinks %s",
            (unsigned long) sHangHookAddr, _hangRecordMap != NULL ? "mapped" : "not mapped",
            kXenonHangRecordBase, _isoFont, _hangWatchSinks ? "on" : "off");
-  XESYSLOG("Hang watch d23 (status row at every check, kept from the screen copy; live row: cells, PC every %u decrementers; observer PIR %u; lock test %s): hook 0x%08lx, PerProcTable 0x%08lx, panicstr %p, debugger_cpu %p, "
+  XESYSLOG("Hang watch d24 (status row at every check, kept from the screen copy; live row: cells, PC every %u decrementers; observer PIR %u; lock test %s): hook 0x%08lx, PerProcTable 0x%08lx, panicstr %p, debugger_cpu %p, "
            "debugger_sync %p, probe %s (cpu_signal %p)", (unsigned) XHW_LIVE_PC_EVERY, (unsigned) sObsPIR, sLtOn ? "on" : "off",
            (unsigned long) xhw.self_addr, (unsigned long) xhw.perproc_table, xhw.panicstr_p,
            xhw.debugger_cpu_p, xhw.debugger_sync_p, xhw.probe_on ? "on" : "off", sHangCpuSignal);

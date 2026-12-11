@@ -13,9 +13,10 @@
  *                          bits 0-7 the PIRs, 8-15 the flags, 16-23 log2 of the takes; 0 stops a running
  *                          test), then prints XenonHangWatchLockTestState
  *   xhwbeat lt             d21: prints XenonHangWatchLockTestState once
- *   xhwbeat parts [VALUE]  d23: sets XenonHangWatchLockMarksParts to VALUE (0 to 15; XenonPE refuses it while a
- *                          second processor runs Tiger), then prints XenonHangWatchLockMarksState: the value, the
- *                          last set's result and the 16 words read back (4 places x li, tlbsync, two stores)
+ *   xhwbeat parts [VALUE]  d23: sets XenonHangWatchLockMarksParts to VALUE (0 to 15; d24: to 63; XenonPE refuses it
+ *                          while a second processor runs Tiger), then prints XenonHangWatchLockMarksState: the value,
+ *                          the last set's result and the 16 words read back (4 places x li, tlbsync, two stores;
+ *                          d24: 25, with each place's wait loop entry and word after the take, and the group lock's)
  *
  * Build on the G5 against the 10.4 SDK (a Leopard-linked build dies on Tiger):
  *   MACOSX_DEPLOYMENT_TARGET=10.4 gcc -O1 -arch ppc -mcpu=G3 -force_cpusubtype_ALL -isysroot /Developer/SDKs/MacOSX10.4u.sdk \

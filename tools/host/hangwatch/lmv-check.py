@@ -1,22 +1,25 @@
 #!/usr/bin/env python3
-"""lmv-check.py VALUE LMV_FILE STATE_FILE: the lock marks' words on the Xbox against a parts value's (d23).
+"""lmv-check.py VALUE LMV_FILE STATE_FILE: the lock marks' words on the Xbox against a parts value's (d23, d24).
 
 LMV_FILE: the host test's LMV lines ("LMV value place address word", four per place: the take's li, tlbsync, the
 sync stub's store before tlbsync, the one before ptesync). STATE_FILE: XenonHangWatchLockMarksState as read
 ("value V (boot B, sets N, last: WHY): 3 9d974=482c2a0c 9d98c=... ; 4 ..."). PASS only if the value is VALUE, the
 last set's result is "set" (or "none" with the boot's value VALUE), and all 16 words are the value's, in order.
+d24: if LMV_FILE has LMW lines ("LMW value place address word": per place the four, then the wait loop's first
+word (A) and the word after the take (B); then the group lock's word, place 0), all 25 words are checked.
 """
 import re
 import sys
 
 value = int(sys.argv[1])
-want = [(int(t[3], 16), int(t[4], 16)) for t in (l.split() for l in open(sys.argv[2]))
-        if len(t) == 5 and t[0] == 'LMV' and int(t[1]) == value]
+lines = [l.split() for l in open(sys.argv[2])]
+tag, count = ('LMW', 25) if any(t and t[0] == 'LMW' for t in lines) else ('LMV', 16)
+want = [(int(t[3], 16), int(t[4], 16)) for t in lines if len(t) == 5 and t[0] == tag and int(t[1]) == value]
 state = open(sys.argv[3]).read().strip()
 m = re.match(r'value (\d+) \(boot (\d+), sets (\d+), last: ([^)]*)\):(.*)$', state)
 bad = []
-if len(want) != 16:
-    bad.append('%d expected words for value %d (want 16)' % (len(want), value))
+if len(want) != count:
+    bad.append('%d expected words for value %d (want %d)' % (len(want), value, count))
 if not m:
     bad.append('the state does not parse: %r' % state[:120])
     got = []
