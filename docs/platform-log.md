@@ -509,14 +509,14 @@ make -C XenonPlatform OSX_VERSION=tiger DARLING_SHELL= AS=/usr/bin/as \
 - **Before the hang:**
   - Bursts per hour by the Xbox's clock: about 1770 (18:00 1770, 19:00 1771, 20:00 1769, 21:00 1767).
   - The longest ping gap was 0.2 s. There were 0 stalls.
-  - The longest heartbeat gap was 3 s or less until the stop.
+  - The longest heartbeat gap before the stop was 3 s (hb.log).
 - **The hang:** STOP at 22:35:25 by this machine's clock: no heartbeat for 30 s and no ping answered in the last 10 s.
   - Last heartbeat received 22:34:55 (av=5).
   - Last ping reply 22:34:56.
   - Last burst B8221 "fork 6" (22:34:13 by the Xbox's clock, which runs about 43 s behind); the last finished was B8220; 8219 counted.
   - ssh timed out at 22:35:10.
   - The result line: "RESULT D24n HANG … exit 3". Nothing done to the Xbox.
-- **Against the criteria (d24 entry, leg A stretched to 480 min):** FAIL, a hang. With A on, T11's set ran 279.9 min, against 4.6 min for T11 with A off. That is one run each. A did not prevent the hang. Whether it made the hang rarer is not shown by one run: the times of the hangs with three spread from 2.0 to 65 min, and T12's four ran 203 min clean with A off. Which processor holds the lock word at the stop, and at which place and stage, is in the observer's view and the photo; not read yet.
+- **Against the criteria (d24 entry, leg A stretched to 480 min):** FAIL, a hang. With A on, T11's set ran 279.9 min, against 4.6 min for T11 with A off. That is one run each. A did not prevent the hang. Whether it made the hang rarer is not shown by one run: the times of the hangs with three spread from 2.0 to 65 min, and T12 with A off ran PIR 0, 2, 3, 5 (four, without PIR 1) 163.2 min clean after 40 min of three. Which processor holds the lock word at the stop, and at which place and stage, is in the observer's view and the photo; not read yet.
 
 ## 2026-12-11: T12 leg 2 on `hw23`: PIR 0, 2, 3, 5 ran 163.2 minutes under the quick load without a hang, ended on the owner's words; the night runner for d24
 
