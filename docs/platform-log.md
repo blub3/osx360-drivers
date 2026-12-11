@@ -4,6 +4,13 @@ Non-GPU platform work on Mac OS X 10.4.11 for the Xbox 360 Slim. GPU results sta
 
 ## Next step
 
+**05:27 (2026-12-11): T7's photo read (entry "T7", the lead's four questions)** [host lane].
+- No signal was pending at the stop. The last signals were all AST checks; cpu 1 sent them to cpu 0 and cpu 2 in the stop pass.
+- PIR 1 had left \`hw_rem_map\`'s interrupts-off section about four decrementers before its last.
+- \`w\` does not exclude a \`sync\`, the \`mftb\` wait, or the first 32 stores and 2 flushes of \`a\`'s glyph.
+- The double-take chain fits all three results. Tiger's take is its ordinary sequence except that it runs in real mode [unknown there].
+- **Next:** the lead names d21's content. I propose the matcher fix, O3 expecting \`0 1 2\`, and test (C): the real-mode take on PIR 4+5 against PIR 3+4, Tiger on one processor. Nothing is built.
+
 **05:17 (2026-12-11): T7 on `hw21` hung after about 14.7 min with PIR 0, 1, 2 (last ping 05:16:20); the observer saw all three before; the lock owner's patch refused all eight places (my bug, fixed in `76071af`, not built)** (entry "T7").
 - **Next:**
   - read P1 to P3 when the lead sends them: n, the phase cell, L/h, and the three slots' d, s, k and samples, against d19's table and the d20 additions;
@@ -430,7 +437,87 @@ The owner's words: "Let's go" (04:51, in the lead's thread, to the lead's questi
   - Compiled on the host and run on the words of `mach_kernel.tiger` (`def99c6e`, `otool -t` on the G5): the old code refuses all eight. With `lw = 0` and `lw == 0`, it matches exactly the eight (r5 r2 r5 r2 r0 r0 r0 r0) and none of the other 18 `li rD,1` words in 0x9d000 to 0xa2fff.
   - The fix is `76071af` on `platform/hw1-hangwatch`. It is not built, and it has no hardware test.
   - The d20 entry's host test did not cover this function. The proof table in that entry stands; only the check that guarded the patch was wrong.
-- **The photos:** the owner's, by the lead. Not read yet.
+- **The photos:** one photo, taken after the observer's counter stood. Its text came through the lead; it is read below.
+
+### T7's photo: the lead's four questions (host lane, 05:21 to 05:27 by `date`; the photo's text from the lead, desk note owner 05:21; nothing on the Xbox)
+
+Marks: [read] = Tiger's code (`otool -tv`, `nm -n` and `otool -d` of `mach_kernel.tiger` `def99c6e…` on the G5) or our source; [inferred]; [unknown].
+
+**1. The kernel samples and `s`/`k`.** In each slot the newest sample is on the left. The ring takes one sample at each decrementer of that processor (`xenon_hw.c` line 19) [read]. So the five samples cover that processor's last five decrementers before its `d` stood.
+
+| Slot (PIR) | Samples, newest first [read: symbols] |
+| --- | --- |
+| 0 (0) | user; `ml_set_interrupts_enabled` +0x70 (the `isync` after its `mtmsr`); user; user; user |
+| 1 (1) | `vm_page_lookup` +0xe4; `strcmp` +0xc; `mutex_try` +0x8; `hw_rem_map` +0x77c (the `isync` after `mtmsrd r17` at the end of the 64-bit path, just before `b 0x9d640`); `mutex_lock` +0x24 |
+| 2 (2) | `tws_traverse_object_hash_list` +0x144; `tws_traverse_address_hash_list` +0x104; user; `copyinmsg` +0xb0; user |
+
+- Two samples sit on the `isync` right after a `mtmsr`/`mtmsrd`: `ml_set_interrupts_enabled` +0x70 and `hw_rem_map` +0x77c. That is where a decrementer that waited while interrupts were off is taken [inferred]. PIR 1's means it had just left `hw_rem_map`'s interrupts-off section, which contains the take and the release of 0x5180, about four decrementers before its last [inferred].
+- The live row shows older samples than the observer's rows. Tiger's PIR 0 draws the live row at its checks (1.35 s), but the observer read the rings until it stopped [inferred: `d` stood from 0x16f5 in all three].
+- **`s` (per_proc +0x80)** [read: `cpu_signal` 0x93844, `cpu_signal_handler` 0x939d8]:
+  - The sender locks the word with `hw_lock_mbits`. It then stores the kind at +0x84 and the parameters at +0x88 and +0x8c, runs `sync`, and stores the sender's `cpu_number` | 0xC0000000 | 0x400.
+  - The handler reads the four words, runs `isync`, and stores the word ANDed with 0x1FFF00FF. That clears busy, pass, ack and the function and keeps the sender's number. Only then does it act on the kind.
+  - So `s` 0x00000001 means: the last signal to this processor came from cpu 1, and the handler has taken it. A signal waiting for its handler would read 0xC00004nn.
+  - **No signal is pending** in the photo: slots 0 and 2 read 1, slot 1 reads 0.
+  - Slots 0 and 2 changed in the stop pass 0x16f5. So cpu 1 signalled cpu 0 and cpu 2 within that pass (or the one before it), and both took the signal. Slot 1 last took one from cpu 0, in 0x16f2.
+- **`k` (+0x84)** is 0 on all three [read]. The handler's table (0x93a84) sends kind 0 to: count at per_proc +0x990, then a tail call of `ast_check` (0x25388). So every last signal was an AST check. The stop-pass signals were kind 0 too: +0x84 is written with every signal, and `k` did not change in 0x16f5.
+  - Tiger sends no signal for a TLB invalidation in `hw_rem_map`; it uses broadcast `tlbie` under the lock [read: no `bl` to `cpu_signal` there].
+- **`i`** last changed in 0x16ef on all three, 6 passes (about 1 s) before the stop. None of the three ran our idle loop in the last second [inferred].
+
+**2. What phase `w` means** [read: `xhw_obs_main`, `obs_phase`, `obs_glyph` in `xenon_hw_obs.c`].
+
+Between the `w` and the next change on the screen, the observer runs:
+1. the end of `obs_phase('w')`: one `sync`. Each row pair of `w` was already pushed by its own `dcbf`, so `w` can be visible before this `sync` completes;
+2. three loads from its own block: `stop`, `interval`, `frozen_limit`;
+3. the wait: `mftb` in a loop, in registers only. It ends after 2^23 ticks, or after `frozen_limit` equal reads, when it counts as frozen;
+4. `obs_phase('a')`: one store (`phase`), then the glyph. For each of the 16 rows: one font load from the block's copy and 8 frame-buffer stores. After each row pair: one `dcbf`. Then a `sync`.
+
+- **`a` and `w` share their first rows.** In Tiger's `iso_font` (0x36e51c), `a` is 00 00 00 00 00 3e 60 7e 63 63 73 6e 00 00 00 00, and `w` is 00 00 00 00 00 63 6b 6b 6b 3e 36 36 00 00 00 00 [read: `otool -d`]. Rows 0 to 4 are 0 in both, so the first two row pairs of `a` change nothing on the screen. The first visible difference is the line of rows 4 and 5, after its `dcbf`.
+- **A standing `w` excludes:** the next pass's steps `a` to `d` (no read of Tiger's memory, per_procs or rings), and `a`'s draw from rows 4 and 5 on.
+- **It does not exclude:**
+  - the `sync`;
+  - the loads from the block;
+  - the `mftb` loop;
+  - the `phase` store;
+  - `a`'s first 4 font loads, 32 frame-buffer stores and 2 `dcbf`;
+  - the stores of rows 4 and 5 before their `dcbf`.
+- **A standing time base alone does not explain it.** The wait would have ended as frozen, and the next pass would have run: `n` rising, `f` counting [read]. `f` is 00 and `n` stands. Something of the above that never completes does explain it: an `mftb`, a load, a store, a `dcbf` or a `sync` [inferred]. Which one is [unknown].
+- **A check on the photo, for the owner or the lead:** in row 5 of the phase cell, `w` has two pixel pairs at the edges (0x63) and `a` a bar of five (0x3e). If the cell's row 5 shows a bar, the stop came after that `dcbf`, inside `a`'s draw.
+- **The observer's own stop:** 60.1 s after Tiger's stop pass; in T6b, 66.1 s [measured]. Why about a minute both times is [unknown].
+- **To narrow it next time** (not built): phase glyphs that differ from the first row on (a filled block per step), and one more cell drawn right after the wait.
+
+**3. The lead's hypothesis (a double take by the two threads of one core)** [checked against the code; not believed or rejected].
+
+- **The chain it needs** [inferred]:
+  1. siblings A and B both win `lwarx`/`stwcx.`;
+  2. A releases (stores 0) while B is still between `tlbie` and `ptesync`;
+  3. processor C on another core then takes the lock;
+  4. B's and C's `tlbie`/`tlbsync` sequences overlap across cores.
+  The pair alone has no C. Three cores have no siblings. All three results follow. Other causes would give the same three results, for example a thread whose state blocks its sibling's or another core's `tlbsync` (entry "d20", section 5).
+- **What is ordinary in Tiger's take** [read]: the same `sync; lwarx; …; stwcx.; bne` pattern, and the same reservation kill in the wait (`li rX,0x5300; stwcx. rX,0,rX`), appear at 44 places. They include the lock routines' patch sites (`slck`, `stlck`, `rwtl*`), `fpu_switch`, `vec_switch` and `switchSegs`. No other base-0 access touches 0x5181 to 0x51ff; only the releases at 0x5180 do (base-register accesses are not excluded).
+- **What is different about this lock:**
+  - (a) It is taken and released with data translation off. Tiger's other locks run translated [read]. What storage attributes real-mode data accesses have on this processor, and whether a reservation behaves the same there, is [unknown].
+  - (b) It is the only lock whose critical section talks to the other cores (`tlbie`, `tlbsync`). A double take of a mutex corrupts data, which would show as panics. A double take of this one would only let two invalidations overlap [inferred].
+  - Against a general fault in the siblings' reservations: PIR 0 and 1 alone passed 120 min (and 20 min under the storm) with Tiger's mutexes and atomics on both threads [measured, `lead.md`]. So a general fault is unlikely, and (a) is what remains [inferred].
+- **What decides it** (to read, not from memory): IBM's Book II on when a reservation is lost, in particular a store by another processor to the granule, and whether two threads of one core count as two processors there. The CBE Handbook's PPE chapters on reservations with two threads and on real-mode storage attributes. The Xenon is not the PPE [unknown: how close].
+- **Three cheap tests:**
+  - **(A) A user-space counter test** (the lead's first):
+    - Two threads, a `lwarx`/`stwcx.` lock over a plain counter, plus an atomic counter. Run on PIR 0+1, then on PIR 0+2, under Tiger.
+    - It runs translated, so it tests only the general sibling fault that the pair-alone runs already argue against, not (a).
+    - Tiger 10.4 cannot pin a thread to a processor [unknown: I know of no such call before 10.5]. With two processors and two busy threads, both run most of the time.
+    - Cost: about an hour on the G5, minutes per run. Two runs with two Tiger processors, each on the owner's words.
+  - **(B) A check at the release** (with the fixed lock owner patch):
+    - At the four 64-bit releases, compare the word with the releaser's own SPRG0 before storing 0. Count the mismatches and keep the first pair of names in the hang record.
+    - It is direct and under the real load. It needs step 5's out-of-line stubs, and so the open point of free memory reachable with translation off.
+    - Cost: one host-lane block, then a sitting with three processors. It changes more of Tiger's TLB path.
+  - **(C) My proposal: the same take, in real mode, on the threads Tiger does not run:**
+    - Copy Tiger's exact take, wait and release sequence into observer-style code, on a word of its own in the unused RAM (not 0x5180).
+    - Run it on PIR 4+5 (core 2's two threads), then on PIR 3+4 (two cores), and later on PIR 4+5+3 (the pair plus a third), with the observer not armed. Each thread takes the lock N times and increments a plain counter inside it. A lost update is a double take.
+    - Tiger stays on one processor, and its TLB path is untouched.
+    - It tests (a) and the siblings together, at a far higher collision rate than Tiger's. It does not test the `tlbie` half.
+    - Cost: about half of d19's observer work (the mailbox start exists: a second dispatch value, results through `ioreg`). One build, d21, which also carries the matcher fix and O3 expecting `0 1 2`. Runs of minutes. The owner's words are needed for running code on spare threads, even with Tiger on one processor.
+- **Which I would build:** (C) first. If it shows no double take, (B) next. (A) adds little after the pair-alone passes. Not built.
+
+**4.** The matcher fix is `76071af` (above). No build until the lead names the next profile.
 
 ## 2026-12-10: d20, the observer repaired and the lock's holder named; `XH21.MKE` for `hw21`; the sitting's criteria and run sheet (host lane, after the lead's message of 21:42 to 22:03 by `date`; written before any run; the owner's 19:58 order "build the proposed observer" covers the repair, through the lead; nothing done to the Xbox)
 
