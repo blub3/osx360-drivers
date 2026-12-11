@@ -11,6 +11,7 @@ Non-GPU platform work on Mac OS X 10.4.11 for the Xbox 360 Slim. GPU results sta
   - the lead: `HW22.ELF`, the staging of `XH22.MKE` (or `XH22N.MKE`) and `~/xhwbeat-d21`, on the owner's words;
   - then the series L1 to L5 by the entry's run sheet, on the owner's words, Tiger on one processor;
   - the fix design is written for the case one core loses and two cores do not. Nothing is built for it.
+- 05:5x additions (sub-entry "The lead's two messages after the build"): the lock owner key on, as the lead decided; S0 names the patch result and runs either way (`next8.sh` `435b3d2e`); `next7.sh` expects d21 (`ff3f918d`); Tiger's granule 0x5180 holds the lock alone; a ninth take in `cacheInit` (0xaf73c, stores 0x80 or 0x400) is outside the matcher.
 
 **05:27 (2026-12-11): T7's photo read (entry "T7", the lead's four questions)** [host lane].
 - No signal was pending at the stop. The last signals were all AST checks; cpu 1 sent them to cpu 0 and cpu 2 in the stop pass.
@@ -523,6 +524,33 @@ The firmware entry `HW22.ELF` is the lead's.
    - The fallback with no code change: one Tiger thread per core (PIR 0, 2, 4 passed 480 min).
 
 **The lock owner key** (the lead's call with the owner): I would keep it on in `hw22` (`XH22.MKE`). Tiger stays on one processor for this test, so the patch gets real exposure, with O4's "8 of 8 patched", at no risk to the lock test, and the next sitting with three processors then has it proven on one. `XH22N.MKE` is the same build without it.
+
+### The lead's two messages after the build (host lane, 05:52 to 05:55 by `date`; nothing on the Xbox)
+
+Marks: [read] = Tiger's code (`otool -tv` and `nm -n` of `mach_kernel.tiger` `def99c6e` on the G5), our source, or the CBE Handbook v1.1 as text (`session-baseline/2026-12-11-cbe-handbook-text/handbook.txt`, line numbers below). For the Xenon, every handbook line is [inferred].
+
+- **The lead's decision** (lock owner key true in `hw22`) is how `XH22.MKE` is built. `next8.sh`'s S0 now says either "8 of 8 patched" or "NOT 8 of 8 (the test runs anyway)", and the series runs in both cases. Dry-run both ways; MD5 now `435b3d2e5ff55e2eef5d35be7dbdfb78`.
+- **`next7.sh`** (the three-processor run, separate, with its own `OWNER_WORDS`): its recorder now expects the boot line "Hang watch d21 (" (`HWLINE` sets another). Dry run: O3 PASS with "pirs 0 1 2". MD5 `ff3f918ddec687a26df4d1baf78966bf`.
+- **What lies in Tiger's granule 0x5180 to 0x51FF** (128 bytes, handbook 34357 to 34358):
+  - No symbol: `_saveanchor` is at 0x5100, and the next symbol is `_dgWork` at 0x5200 [read, `nm -n`].
+  - Base-0 accesses: only `stw rX,0x5180(0)`, at nine places [read].
+  - Base-register accesses: nine `li rX,0x5180`, each followed by `lwarx`/`stwcx.` through that register [read].
+  - 50 other words have a displacement of 0x5180 to 0x51FF from a base register. The three I read are `lis r2,0x37` pairs: kernel data at 0x3751xx, not low memory [read]. The other 47 are [unknown], most likely the same kind.
+  - So, as far as Tiger's code shows, the lock word is alone in its granule, at offset 0. Whether the firmware or a device writes there is [unknown].
+- **A ninth take place, outside the matcher's eight** [read]:
+  - It is in `cacheInit`, at 0xaf73c (take) to 0xaf79c (release). It flushes the whole TLB (`tlbie` 0x80 or 0x400 times, then `tlbsync` and `ptesync`) and stores **0x80 or 0x400** into the lock, not 1.
+  - Its wait is a plain `lwarx` spin: no kill store, no `rldicl`.
+  - It is called from `__start` (each processor's start), `ml_enable_cache_level`, `ml_ppc_do_sleep`, `diagCall`, and the CHUD code after `chudxnu_per_proc_free` (named by the nearest symbol).
+  - In T6b and T7 the stuck word was 1, so the holder there was not `cacheInit` [inferred from the measured value]. The lock owner patch does not touch this place. It does run when PIR 1 and 2 start [inferred].
+- **Our lock's place:** 0x0810E080, offset 0 in its 128-byte granule, like 0x5180 [read: `XHW_LT_O_LINE` 0x080 in a block at 0x0810E000]. The kill word 0x0810E180 is in a granule of its own, as 0x5300 is apart from 0x5180.
+  - L4 (counter in its own line) is Tiger's arrangement exactly: the lock alone in its granule. L1 to L3 and L5 add the holder's counter store to the lock's granule, which is harsher.
+  - A Tiger-faithful pair on its own is `./next8.sh NAME 28 "L4-45ownline:0x230 L6-34ownline:0x218"`.
+- **What the handbook says about this test** [read for the CBE]:
+  - What clears a reservation (34414 to 34438): the holder's next `lwarx`, or **any** `stwcx.` by the holder "regardless of whether its address matches". Or "some other processor element" storing to the granule.
+  - The list speaks of processor elements. A PPE with its two threads is one processor element. What one thread's store does to its sibling's reservation is not in that list.
+  - 8164 to 8166: the L2 keeps "two reservation bits (one per thread)", and the snoop "is not a thread-based comparison". That leaves open whether a store by one thread clears the other thread's reservation in the same core [unknown]. Test (C) on 4+5 measures exactly that.
+  - 18964 to 18966: a `sync` blocks both threads until it completes. Our loop has Tiger's two: the `sync` before the `lwarx`, and the `sync` standing for `ptesync`. So on 4+5 each thread's `sync` stalls its sibling, as on Tiger's core 0.
+  - The lead's reading of 5441 to 5510 (RMI set, so real-mode accesses to RAM are cached) is not re-checked here. If it holds, it removes "real mode is uncached" from the explanations of entry "T7" (answer 3a).
 
 ## 2026-12-11: T7 on `hw21` (d20): PIR 0, 1, 2 under the storm hung after about 14.7 minutes; the observer saw all three before; the lock owner's patch refused all eight places because of a bug of mine (fixed, not built)
 
