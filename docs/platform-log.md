@@ -4,9 +4,9 @@ Non-GPU platform work on Mac OS X 10.4.11 for the Xbox 360 Slim. GPU results sta
 
 ## Next step
 
-**22:40 (2026-12-11): D24n hung after 279.4 min (to the last ping; 279.9 to the STOP); records read; the next run proposed** (entries "D24n's records" and "D24n on `hw26`").
-- Waiting for the photo's text from the lead, and the owner's switch-off; the desk stays with platform until then, then release ("off" or the boot started).
-- Proposed next (owner's words needed): `d24run.sh` with PARTS1=15 MIN1=60, PARTS2=47 MIN2=420 on one `hw26` boot; the photo may change it (entry "D24n's records", (c)).
+**22:55 (2026-12-11): D24n's photo decoded (holder PIR 1, place 8, stage 3); the two-step test dry-run; the desk released** (entry "D24n's photo decoded").
+- The two-step test (`d24run.sh`, PARTS1=15 MIN1=60 PARTS2=47 MIN2=420; the owner's words of 22:53) waits for the lead's stick work and release with `hw26`'s boot time; then claim and start with those words; one silent watch.
+- Proposed after it: PIR 0, 2, 3, 5 (no PIR 1) for 480 min.
 
 **14:38 (2026-12-11): d24 built and the runner dry-run; not run** (entry "d24, parts A and B").
 - `XH26.MKE` `08f47253…`; the ELF and Tiger's checks are the lead's.
@@ -494,6 +494,33 @@ make -C XenonPlatform OSX_VERSION=tiger DARLING_SHELL= AS=/usr/bin/as \
 ```
 
 - Firmware passes no boot-args and the console has no working NVRAM. Test builds enable a feature with a personality property in the test mkext, for example `XenonPmapStats`.
+
+## 2026-12-11: D24n's photo decoded: PIR 1 holds the lock at place 8, stage 3; logical 5 signalled 0, 1, 2 and went on idle about 60 s (host lane, 22:51 to 22:55; the lead's photo text)
+
+The source is `session-baseline/2026-12-11-d24n-photo/photo-text.txt`: the lead's text of the owner's three photos (22:50). The fields are decoded from `XenonPlatform/src/PE/HangWatch/` (d24).
+
+- **The lock word:** 0x01571083, the same four times on the screen. It is logical 1's per_proc (this boot's `ppt.txt`) plus place 8 and stage 3. The observer's "h 1p 8 3" says PIR 1, matched by the per_proc's physical address. So the holder is PIR 1, the second thread of core 0, at T11's place and stage. It was held 3 checks at record 1 (check 12715) and 47 checks at the status line's last check (12759).
+- **The observer's rows:**
+  - Logical 0, 1 and 2's decrementer counts (`d`) last changed at pass 0x6c36, the same pass as the lock word. So all three stopped within one pass (about 1/5.7 s).
+  - The SIGP word (per_proc +0x80; `xenon_hw.h`: "busy, pass, function, sender") of all three became c0000405 at pass 0x6c4f, about 4.4 s later, and stayed. Read in that order: busy and pass set, function 4, sender 5. Logical 5 signalled 0, 1 and 2, and none took it. Function 4's name is not in our sources.
+  - The observer itself stood at pass 0x16dab, 373 passes (about 65 s) after 0x6c36, in phase 'w' (the stop check and the wait).
+- **The status line:** "alive c12759 r4 | t 0 0 0 0 - 155 | L1571083/47 | P0 D- | e 0/2c 0/78 0/78 0/78 - 0/78 | i o o o o - o".
+  - `t`: decrementers per period. At the last check only logical 5 took any (155).
+  - `P0 D-`: no panicstr; debugger_cpu -1.
+  - `e`: external interrupts in the last period and the last vector. 0x78 is the IPI vector (`XenonInterruptController.cpp`); 0x2c is not named in our sources. On logical 1, 2, 3 and 5, ext equals ipi in the records, so all their externals were IPIs. Logical 0 had ext 3141079 against ipi 134799.
+  - `i`: every processor was outside XenonSMPIdle's spin; '-' means the hook never ran there.
+  - With checks about 1.34 s apart (`cpu_limit` 2 periods = 2.7 s), 47 checks are about 63 s.
+- **Logical 5:** all eight samples are k18093070. That is XenonSMPIdle + 0x19c, from the load bias 0x18076000 given by the hook's 0x1807b334 and `_xenon_hw_hook` at 0x5334. It is the instruction after the `mtmsr` that turns interrupts back on at the idle's exit. So logical 5 was idle, taking its decrementers. It went on about 60 s after the take, and then the checks (from its hook) and the observer stood: hw21's "60 s later" again.
+- **Against (c) of the entry below:** another holder, so the plan stands, with this noted. Also weighed, on the lead's question:
+  - Every hang so far had PIR 0 and PIR 1 together.
+  - No run without PIR 1 has hung: 0, 2, 4 for 480 + 20 min; 0, 2 for 120 min; T12 for 203 min. Under the quick load that is 223 min clean, against a mean of about 8 min to the hang for sets with both.
+  - All named holders (T8b, T11, D24n) were core 0's threads, and core 0 takes the device interrupts.
+  - So a long run of PIR 0, 2, 3, 5 (no PIR 1) is the most practical next question after the two-step test.
+- **The two-step test** (the owner's "Yes, run the two-step test tonight" of 22:53, from the desk's log): `d24run.sh` (`234978d5…`) with PARTS1=15 MIN1=60 PARTS2=47 MIN2=420, dry-run at 22:53.
+  - Leg A: "RESULT D24a END".
+  - Leg B in the chain: "NOT STARTED" on O1 "pirs=012", the stub's known artifact (it does not park).
+  - Leg B alone, parked: "RESULT D24b END" with O6 PASS for 47 and `+420`.
+- **The desk** was released at 22:54:56. The Xbox was on a fresh boot from 22:50:58 on one processor. By its XenonPlatform size (0x13000, no Hang watch line), that is `rfsen`.
 
 ## 2026-12-11: D24n's records before the stop, what it does to the earlier clean runs, and the next run on `hw26` (host lane, after 22:38; the lead's questions; nothing on the Xbox)
 
