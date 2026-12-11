@@ -4,6 +4,13 @@ Non-GPU platform work on Mac OS X 10.4.11 for the Xbox 360 Slim. GPU results sta
 
 ## Next step
 
+**13:58 (2026-12-11): T11's photo read** (entry "T11's photo read").
+- PIR 0 holds the TLB lock at stage 3 of place 8, so it stands at `ptesync`.
+- Place 8 is an unnamed 64-bit PTE-invalidate subroutine (0xa2d40) with 11 callers, not `hw_protect_gv` itself.
+- `vm_page_queue_lock` is owned by thread 0x00f88340 (whose: unknown).
+- Kind-1 signals reached PIR 0 and PIR 1 in the stop pass (`pmap_unnest` the likely sender).
+- The options (a) to (e) are with the lead. Mine: (c) PIR 0, 2, 3 (or 0, 2, 3, 5) under the storm on `hw23`, with (d) `kextstat` at the start. The desk was released at 13:48.
+
 **13:44 (2026-12-11): T11 on `hw23`: five processors (PIR 0 1 2 3 5) under the quick load hung after about 4.6 minutes (STOP 13:42:27, the last ping 13:41:57). Nothing done to the Xbox; the screen stands for the owner's photo** (entry "T11").
 - The desk is held by platform until the lead or the owner says the photo is taken.
 - Next: read the photo's row 0 with the `PerProcTable` in the entry. Then d23 (`XH25.MKE`) on the owner's words.
@@ -470,6 +477,120 @@ make -C XenonPlatform OSX_VERSION=tiger DARLING_SHELL= AS=/usr/bin/as \
 ```
 
 - Firmware passes no boot-args and the console has no working NVRAM. Test builds enable a feature with a personality property in the test mkext, for example `XenonPmapStats`.
+
+## 2026-12-11: T11's photo read: PIR 0 holds the TLB lock in place 8's `ptesync` step; place 8 is a shared 64-bit PTE-invalidate routine, not `hw_protect_gv` itself; the options (host lane, 13:49 to 13:58 by `date`; nothing on the Xbox; the desk released 13:48)
+
+The photo's text comes from the lead (desk log 13:47; the photo is the owner's, kept on the PC; slot 2's `09fe` and `09f9` are the least certain digits). Pass 0x0a04 is the stop pass. The observer stood at 0x0b50, 332 passes later (about 56 s at 5.9 passes a second).
+
+Marks: [read] = `nm`/`otool` of `mach_kernel.tiger` `def99c6e…` and of `hw23`'s XenonPlatform `f74d72c5…` on the G5 (the symbol lists stay in the scratchpad), or our source; [measured]; [inferred]; [unknown]. The handbook is the CBE Programming Handbook 1.1 text (`session-baseline/2026-12-11-cbe-handbook-text/`). It describes the Cell's PPE; that the Xbox's cores behave the same is [inferred].
+
+**1. Row 0.**
+- `L 00366083/0a04`: per_proc 0x00366000 = logical 0 = PIR 0 (`ppt-run.txt`), place 8, stage 3, since the stop pass. `h 0p 8 3` agrees.
+- Word 1, `vm_page_queue_lock` (0x003e1200), reads 0x00f88340 since 0x0a04. It was 0 in every earlier photo (the lead).
+  - `lck_mtx_lock` stores SPRG1 into the word (`mfspr r6,sprg1` … `stwcx. r6,0,r3` at 0xa43a0 to 0xa43cc) [read].
+  - This kernel reads the per_proc from SPRG1's value + 0x200 (0x939ec) [read]. So SPRG1 holds the current thread, and **0x00f88340 is a thread: the mutex's owner**. Its low bits are 0, so no interlock or wait bit is set [read: the unlock path tests bits 30 and 31].
+  - **Whose thread it is, is [unknown]:** no processor's current thread is on the screen.
+- Word 2 (`vm_page_queue_free_lock`) 0 since 0x07c5; word 3 (`processor_list_lock`) 0 since 0x0001.
+
+**2. The samples.**
+- XenonPlatform's base on this boot is **0x18070000** [inferred; `kextstat` was not recorded].
+  - It is the only page base from 0x18050000 to 0x1807f000 that puts all four XenonPlatform samples in code.
+  - It puts PIR 0's and PIR 2's idle samples on `XenonSMPIdle` +0x19c, the offset found on `hw18` and in T8b.
+  - `hw22`'s base was 0x1806b000.
+- The rings, newest first, by slot:
+  - **Slot 0 (PIR 0):** `lck_mtx_unlock` +0x2c; `XenonSMPIdle` +0x19c; `hw_add_map` +0x264; `XenonSMPIdle` +0x19c twice.
+    - +0x2c is the `bne` after the `stwcx.` that writes 0, the release [read].
+    - The live cell: PC 0xa4b4c (`lck_mtx_unlock` +0x2c), LR 0x62950 (`vm_fault` +0x380). So at its last decrementer PIR 0 was releasing a mutex inside `vm_fault`.
+  - **Slot 1 (PIR 1):** 0x19216668; `refreshCopyRows` +0x3a4 (the screen copy, the same offset as T8b's PIR 2); `ml_set_interrupts_enabled` +0x70; `lck_mtx_lock` +0x168 (the `li r8,1` after the `mtmsr` in the spin path) [read]; `ml_set_interrupts_enabled` +0x70.
+    - The live cell: PC 0x19216668, LR 0x1921ec8c. Both lie in neither the kernel nor XenonPlatform: **another kext, which one is [unknown]**.
+  - **Slot 2 (PIR 2):** `ml_set_interrupts_enabled` +0x70; `MapUserMemoryWindow` +0x38; `hw_walk_phys` +0x238; `XenonSMPIdle` +0x19c twice.
+    - The live cell: PC `xenonPageHasDcbz` +0x64, LR `XenonPE::wrapPmapEnter` +0x1ec (our `pmap_enter` wrapper).
+  - **PIR 3 (live row only):** PC = LR = `vm_map_lookup_locked` +0x68.
+  - **PIR 5 (live row only):** PC 0xa3d98 = `hw_lock_to` +0xb8, LR 0xa4538 = `lck_mtx_lock` +0x198.
+    - `lck_mtx_lock`'s slow path calls the bit lock (0xa3cd0) on the mutex word's bit 31 (the interlock); +0xb8 is the instruction after the `mtmsr` that opens EE for a moment every 128 time-base ticks of the spin [read].
+    - So PIR 5 was waiting for a mutex's interlock. Which mutex is [unknown].
+  - The live row is older than the rings. PIR 0 draws it at its checks [read: T7's reading].
+
+**3. The signals (`s` = the sender, `k` = the kind, per_proc +0x80 and +0x84).**
+- **Slot 0: from cpu 2, kind 1, both in the stop pass. Slot 1: from cpu 5, kind 1, both in the stop pass.** Slot 2: from cpu 5 since 0x09fe, kind 0 since 0x09f9.
+- All are handled: the handler masks +0x80 with 0x1fff00ff, which clears the busy bits and the function byte [read: 0x93a44 to 0x93a50]. So **PIR 0 took and handled a signal in the stop pass before it stood**.
+- **Kind 1 is new: every earlier photo had kind 0 (AST) only.** The handler's kind table (0x93a84) sends kind 1 to a second table on per_proc +0x88, which is not on the screen [read]:
+  - 0: a message path (0x93bc0);
+  - 1: `cpu_timebase_signal_handler`;
+  - 2: nothing beyond the count at +0x994;
+  - 3: `ml_scom_write` or `ml_scom_read`;
+  - 4: a hook at 0x3622ec;
+  - 5: `ml_set_processor_speed_slave`.
+- The kernel's six senders of kind 1 [read: every `bl cpu_signal` with `li r4,1`]:
+  - `cpu_sync_timebase` (request 1);
+  - **`pmap_unnest` (request 2)**: it walks the `PerProcTable`, sets halfword +0x1a0 to 1 in each per_proc whose +0x198 matches, and signals each one that is not itself;
+  - `ml_set_processor_speed` (5);
+  - `diagCall` (3);
+  - a CHUD routine (4);
+  - `cpu_broadcast` (its kind is passed in).
+- Under the storm, with all processors started at 13:37, **`pmap_unnest` is the only one of these that fits** [inferred; the request word is not shown]. If so, two processors ran `pmap_unnest` in the stop pass: PIR 2 (signalling PIR 0) and PIR 5 (signalling PIR 1).
+
+**4. Place 8, from the stage-3 store to the release** [read].
+- **Correction: place 8 is not `hw_protect_gv` itself.**
+  - It lies in an unnamed 64-bit subroutine at **0xa2d40**; `nm` names it after the symbol below, `hw_protect_gv`.
+  - It is called from 11 places: `hw_rem_map`, `hw_walk_phys`, `hw_protect`, `hw_test_rc`, `hw_protect_gv` and six other `_gv` routines.
+  - Place 7 is its 32-bit twin at 0xa2c40.
+- So under the storm it is reached from `hw_protect` (protecting pages, as for copy-on-write), `hw_rem_map`, `hw_walk_phys` or `hw_test_rc` [inferred; the caller is not on the screen].
+- What the subroutine does:
+  1. Takes another lock first (`bl 0xa2e00`: a `lwarx`/`ori 1` lock on a word computed from SDR1, i.e. the page-table group's control word [inferred]).
+  2. Clears the PTE's valid bit and does a `sync`.
+  3. Takes the TLB lock, then runs `tlbie`, `eieio` and `tlbsync`.
+  4. Runs `ptesync`, then releases the TLB lock.
+- **With d22 (`hw23`), after the stage-3 store at 0x360460 comes exactly:**
+  - `li r0,0` (0x360464);
+  - `ptesync` (0x360468);
+  - `b 0xa2dd4` (0x36046c);
+  - the release, `stw r0,0x5180(0)` with r0 = 0, at 0xa2dd4.
+  - Tiger's own `ptesync` at 0xa2dd0 is skipped.
+- So PIR 0 stands **at the `ptesync`**. A `li` and a `b` cannot wait, and a stopped store at the release is the alternative: then 0x83 would be its last visible store.
+  - The observer on PIR 4 (core 2) saw the stage-3 store, so that store did leave PIR 0's store queue.
+- **What `ptesync` waits for, by the handbook:**
+  - line 42765ff: "The IU holds at issue until all queues and pipelines have drained. After issue, the ptesync forces previous stores to finish into the cache or memory hierarchy; that is, out of the store queues. Still broadcasts sync transaction onto the EIB (but does not block)."
+  - line 18965f: `sync` with L = 0 or 1 "blocks both threads"; `eieio` and `tlbsync` "do not cause threads to stall".
+  - line 5253f: `tlbie` "is broadcast to all processor elements in the system"; only one processor element per partition may issue one at a time.
+  - So on this kind of core, **the wait after a `tlbie` is not in `tlbsync` but in what follows it: the queues draining before `ptesync` issues** [inferred from the handbook].
+  - Which queue does not drain, and whether the sibling thread's queues are part of "all queues" (the instruction unit is shared by both threads), the handbook does not say [unknown].
+
+**5. Does "PIR 0, every time" fit one cause?**
+- **The count:** I count two named holders, T8b on `hw22` (0x00366000, place and stage not named) and T11 on `hw23` (0x00366083). T6b and T7 read 1 (no holder named).
+- **What one picture fits** [inferred]:
+  - PIR 0, inside the 64-bit invalidate subroutine with EE off, holds the TLB lock (and the group lock taken before it). It waits after its `tlbie` for something that never finishes.
+  - Every other processor stops at its next take of a lock that a stopped processor holds, also with EE off.
+  - This fits T8b (holder PIR 0 from user mode, all stopped in one pass) and T11 (stage 3: past `tlbsync`, at `ptesync`).
+- **What the data say about the processors needed** [measured, earlier entries]:
+  - Hangs came only with core 0's pair (PIR 0 + 1) and at least one more core: PIR 0, 1, 2 eight times; five once.
+  - PIR 0, 2, 4 never hung (480 min slow, 20 min storm). PIR 0 + 1 alone never hung (120 min slow, 20 min storm).
+- **The limit:** two of two for PIR 0 is weak.
+  - If the holder were either thread of core 0 at random, that happens 1 time in 4.
+  - Even with every running processor equally likely (1 of 3, then 1 of 5), it happens 1 time in 15.
+  - What only PIR 0 does: the watch's checks and its rows, and possibly the external interrupts [unknown: their routing was not read here].
+- New in T11, not in T8b: word 1 held and kind-1 signals (`pmap_unnest`, if [inferred] holds) in the stop pass.
+
+**6. The options (no build yet; each needs the owner's words for its processors).**
+- **(a) A stage 4 after `ptesync`**, a store just before the release. One more parts bit in d23's frame, so `hw25` plus a small change.
+  - L at stage 4: `ptesync` completed and the release store is stuck.
+  - L at stage 3: `ptesync` never completed, or no store of PIR 0 leaves any more.
+  - It runs on five, where the hang still comes with the marks (4.6 min).
+  - The marks changed three's result, so a fourth store may change five's too.
+- **(b) The observer reads per_proc memory, not registers.**
+  - Reading another thread's SPRs from another core: no means in our sources [unknown].
+  - From memory it can show **word 1's owner thread +0x200 (that thread's per_proc, i.e. whose processor)**, and each per_proc's +0x198/+0x1a0 (the `pmap_unnest` flag).
+  - Decides whether PIR 0 also holds `vm_page_queue_lock`, and whether an unnest was in flight. An observer change (d24), host-tested; no kernel patch.
+- **(c) Without core 0's pair, under the storm with the marks (`hw23`):**
+  - **PIR 0, 2, 3**: core 0 alone, core 1 a pair.
+    - A hang with L = PIR 2 or 3: "PIR 0 must hold" is out.
+    - L = PIR 0: "the holder's own sibling must run" is out.
+    - No hang in 40 min: fits "core 0's pair is needed".
+  - Or **PIR 0, 2, 3, 5**: four in Tiger, core 0 alone. That is quicker to judge if four hang as fast as five.
+  - Needs only the runner (`next7c`/`7d` with other lists); no build.
+- **(d) `kextstat` with load addresses at each run's start:** names PIR 1's 0x1921xxxx and fixes the XenonPlatform base. A runner change, dry-run first. Worth adding to any run above.
+- **(e) d23 (`hw25`) on three** still answers which part of the marks keeps three from hanging. After T11 it answers less: with five the marks do not prevent it.
+- My order: (c) with (d) first, because it needs no build and splits "PIR 0" from "the pair". Then (a) or (b) by its result.
 
 ## 2026-12-11: T11 on `hw23` (the lock marks): five processors hung after about 4.6 minutes under the quick load
 
