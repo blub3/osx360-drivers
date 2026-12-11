@@ -156,7 +156,7 @@ owner's go. One processor throughout.
    design already keys on).
 4. Which cap goes into the permanent line: 480,000 if queue 51 passes, otherwise 300,000.
 
-### 6.2 H3 under way (2026-12-11 12:40)
+### 6.2 H3 under way (2026-12-11 12:37)
 
 - **The tool:** `tools/gpu/mkext_add.py` (f8fa4be) adds kexts to a copy of an archive and keeps the old ones byte-identical.
   - Host try: `XRSN.MKE` + b23 + XenosAccel gives 485,152 bytes and 10 kexts, with the 8 old kexts identical stored and decoded.
