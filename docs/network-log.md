@@ -881,10 +881,46 @@ matched their sums and were used.
   screen copy as `rfsh1`; the longest reply at rest at most 30 ms, as
   before). The criteria of `nw1r` hold for `nw1s` unchanged.
 
+## 2026-12-11 13:11: `nw5c` (queue 41): C1 to C6 PASS
+
+On the owner's "Yes, run the sheet" of 12:32 (the lead's sheet, `nw5c` "if
+time allows"). The lead staged and started: boot 13:09:02 by the owner's
+eject, cache boot (`vm_page_bootstrap` 64673 free pages), one processor,
+XenonEthernet 0.0.6d9 from `XN5C.MKE` `95dce713…` (`network/nw5-counters`
+`5d3f931`), nothing loaded by hand; the stick's menu back to `default=rfsen`
+before my run. `nw5-test.sh` from `5d3f931` under my quiet claim, 13:11:24 to
+13:11:47 (released 13:12:03).
+
+| | Measured | Pass |
+| --- | --- | --- |
+| C1 | 0.0.6d9; 0 "No interface statistics buffer" lines; WindowServer, Finder, Dock 1 each; up 2 min | PASS |
+| C2 | first look: Ipkts 10,124, Opkts 8,215, Ierrs 0, Oerrs 0 (Ibytes 9,256,442, Obytes 9,136,348) | PASS |
+| C3 | 10 MiB in: Ipkts +7,790 (7,183 to 10,000), Opkts +1,728 (1,000 to 10,000), 1,419 bytes per frame, MD5 equal | PASS |
+| C4 | 10 MiB out: Opkts +7,851, Ipkts +3,614, 1,409 bytes per frame, MD5 equal | PASS |
+| C5 | Ierrs 0 (0 drop lines this boot), Oerrs 0 | PASS |
+| C6 | `xbox-health.sh --no-gpu-suite`: HEALTH PASS | PASS |
+
+Recorded, not judged: TCP's own counts beside the copies. C4: TCP sent 7,848
+against en3's 7,851 out, received 3,599 against 3,614 in (en3 slightly above,
+as it also carries ARP and other frames). C3: TCP sent 1,896 and received
+7,952, each about 165 above en3's 1,728 and 7,790. The surplus is the same in
+both directions, which fits local TCP traffic over `lo0` 2 minutes after the
+boot. That is not shown: `lo0` was not read. Tiger stretches its
+acknowledgements: 1,728 for 7,790 frames in.
+
+**Merge branch** `network/main-counters` (`e49c174`): `5d3f931` with
+`origin/main` `575751c` merged in (a merge commit). XenonEthernet/ and
+common/ are byte-identical to `5d3f931`. The only change in the build inputs
+is `include/XenosSurfaceQuery.h` (new, not included by XenonEthernet). A clean
+G5 build of the merged tree (`~/osx360-build/network/main-counters/`,
+`KEXT_VERSION=0.0.6d9`): 0 warnings, executable `c150f94e…` and plist
+`8d01c978…`, the tested binary byte for byte. It does not change the default
+boot: `XRSN.MKE` keeps 0.0.6d1 until a new default is composed.
+
 ## Next step
 
-0. `nw5c` (the counts alone, queue entry 41): ready; its start is the
-   owner's.
+0. `nw5c` passed (queue 41); `network/main-counters` is ready for the lead's
+   check and merge.
 1. The `nw1s` sitting (queue entry 28, formerly `nw1r`): ready; its start
    is the owner's. If it passes: the kext of `network/nw4-panic-on-nw1` for
    `platform` (decision 4), composed on `XRSN.MKE`.
