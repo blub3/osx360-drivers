@@ -15,6 +15,7 @@
 //
 #include "XenosGPU.hpp"
 #include "XenosPointerHold.h"
+#include "XenosSharedLock.h"
 #define protected public          // priv and the framebuffer fields; the only function called is moveCursor (b07, below)
 #include <IOKit/graphics/IOFramebuffer.h>
 #undef protected
@@ -281,7 +282,7 @@ IOReturn XenosGPU::screenStale(void *client, UInt32 on, UInt32 *value) {
     return kIOReturnNotReady;
   }
   const IOReturn result = screenStaleHeld(shmem, &fb, surface, value);
-  ev_unlock(&held->cursorSema);
+  xenosSharedUnlock(&held->cursorSema);
   return result;
 }
 
@@ -515,7 +516,8 @@ void XenosGPU::drawnStop(const char *why) {
 // for behaviour) do not fit: both only try the shared lock and return without a word when it is busy, so a hide that did not
 // happen cannot be told from one that did, and an unpaired show would draw the pointer while another reason still hides it;
 // and hideCursor hides it wherever it is (a blink at every write). So the take-out is done here under the same lock
-// (ev_try_lock and ev_unlock, which IOGraphicsFamily and IOHIDFamily import too), and the pointer is drawn again by
+// (Tiger's ev_try_lock and ev_unlock, as IOGraphicsFamily and IOHIDFamily take it; since b23 XenosGPU's own copy of them,
+// XenosSharedLock.h, so that no kext of the boot mkext must import them), and the pointer is drawn again by
 // IOFramebuffer itself: the reason given back leaves it obscured, and moveCursor (a virtual function of IOGraphicsDevice,
 // called through the object: no import) to where it is draws it. If moveCursor finds the lock busy it does nothing, and the
 // obscured pointer comes back at the next real move, as IOFramebuffer's own obscure does. On the work loop (the gate): the
@@ -532,7 +534,7 @@ static inline UInt32 holdTimeBase(void) {
 
 static bool cursorLock(StdFBShmem_t *shmem) {
   for (UInt32 i = 0; i < kHoldLockTries; i++) {
-    if (ev_try_lock(&shmem->cursorSema)) return true;
+    if (xenosSharedTryLock(&shmem->cursorSema)) return true;
     IODelay(10);
   }
   return false;
@@ -596,7 +598,7 @@ IOReturn XenosGPU::pointerHoldAction(OSObject *owner, void *client, void *operat
                         self->_width, self->_height);
       if (result == 1) shmem->cursorShow = (char)show;
     }
-    ev_unlock(&shmem->cursorSema);
+    xenosSharedUnlock(&shmem->cursorSema);
     if (result < 0) {
       self->_holdOdd++;
       return kIOReturnUnsupported;
@@ -634,7 +636,7 @@ UInt32 XenosGPU::holdEnd(const char *why) {
       shmem->cursorShow = (char)show;
       shmem->cursorObscured = (char)obscured;
     }
-    ev_unlock(&shmem->cursorSema);
+    xenosSharedUnlock(&shmem->cursorSema);
     if (given == 1) {
       Point at = shmem->cursorLoc;
       static_cast<IOFramebuffer *>(_pointerFramebuffer)->moveCursor(&at, shmem->frame);
