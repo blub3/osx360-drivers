@@ -4,6 +4,9 @@ Non-GPU platform work on Mac OS X 10.4.11 for the Xbox 360 Slim. GPU results sta
 
 ## Next step
 
+**07:48 (2026-12-11): T8 not started: O1 FAIL (passes +25) because ScreenSaverEngine started at 07:43:41 and takes 35 to 47 % of Tiger's processor (perl 7.8 s against 1.6 s); nothing started; the desk held by platform; the observer armed on PIR 4** (entry "T8 on `hw22` not started").
+- **Next:** the lead's word on the screen saver and a rerun.
+
 **07:41 (2026-12-11): K2 on `hw22` in the lead's order: L0b and L0c see; L5 (3 + 4 + 5) and L2 (3 + 4) HOLD, lost 0 and inside 0 in 402.7 and 268.4 million takes; L1, L3, L4 (one core) recorded; O2 1.013; HEALTH PASS 07:39:43; released 07:39:49** (entry "K2 on `hw22`").
 - Across cores, Tiger's take holds in real mode. On one core the siblings' stores clear each other's reservations nearly always (the fails), but a rare double take there is not visible to this test.
 - **Next (the lead's call):** d22 with the owner word for one core; the stick's default back by the lead.
@@ -442,6 +445,29 @@ make -C XenonPlatform OSX_VERSION=tiger DARLING_SHELL= AS=/usr/bin/as \
 ```
 
 - Firmware passes no boot-args and the console has no working NVRAM. Test builds enable a feature with a personality property in the test mkext, for example `XenonPmapStats`.
+
+## 2026-12-11: T8 on `hw22` not started: O1 failed on its pass count because the screen saver had started (07:43 to 07:48 by `date`; nothing started; the desk held)
+
+The owner's words: "Yes. you may run the three processors under the quick load on hw22 for 20 minutes at most, once the series has finished." (07:42, in the lead's thread; desk log line 1014). They cover T8 only: PIR 0, 2, 1 under `fork-storm.sh` on `hw22`, on the boot of 07:23:11.
+
+- Claimed 07:43. `next7.sh` (`ff3f918d`) dry-ran again at 07:44.
+- This boot's `PerProcTable` (0x00365000), read through `/dev/kmem` at 07:43 [measured]. For a photo where `h` is unreadable, `L` names the PIR through this table (logical follows PIR, as T7's O3 measured):
+
+| Logical | Physical (+4) | Virtual (+0xC) |
+| --- | --- | --- |
+| 0 | 0x00366000 | 0x00366000 |
+| 1 | 0x0155f000 | 0x01172000 |
+| 2 | 0x01384000 | 0x010f5000 |
+
+- The runner started 07:44:46 and gave up at 07:46:40 (exit 2, "RESULT T8 NOT STARTED"). Nothing was started:
+  - **O4 PASS** (8 of 8).
+  - **O1 FAIL**, only on passes +25 (limit +10 to +18). Otherwise: rate 1,677,743, frozen 0, full 2, 4 words, 3 slots, slot 0 d +1496.
+  - **O2 PASS** on the ratio (0.971), with medians of 7.81 and 7.59 s, against 1.62 s in K2 at 07:32.
+- **The cause** [measured: `ps` 07:47]: `ScreenSaverEngine` (pid 2918) started at 07:43:41, about 20 minutes after login, and takes 35 to 47 % of Tiger's one processor; load 2.43.
+- [inferred] Slowed that way, O1's two `ioreg` reads, timed 2 s apart, were about 4 s apart: 25 passes at 0.168 s each.
+- The observer stays armed on PIR 4 from O1's arm, as in T7. The lock test is finished (run 9). Fires 0.
+- `next7.sh`'s desk text says "hw21" in its ANNOUNCED line; the profile is `hw22` (noted on the desk).
+- **Next:** the lead's word. A rerun needs O1's window widened for slow reads (a runner change, dry-run first), with the screen saver recorded as part of the load. Alternatively the screen saver could be dealt with: it relaunches within 1 s of a kill, and Never does not stop it (seen before).
 
 ## 2026-12-11: K2 on `hw22` (d21), in the lead's order after K1: both controls see; **L5 and L2 hold** (lost 0, inside 0 in 402.7 and 268.4 million takes); L1, L3, L4 recorded (07:29 to 07:40 by `date`)
 
