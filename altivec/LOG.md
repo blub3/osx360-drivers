@@ -2121,8 +2121,95 @@ the Xbox):
 difference explained as "the library version, not the emulation" by the
 `avoff` run.
 
+## 2026-12-11: what of `altivec` goes into `main` (the lead, after 12:17; host lane, no console time)
+
+The owner, 10:13 (desk log): "Yes please merge whatever makes sense into
+main. I want to progress." The lead's rule (decisions 29 and 30): (1) the
+work passed its own test with criteria written before, on record (kernel
+code on the Xbox with a queue row; host tools and references by the G5 or
+host test written for them); (2) the merged tree's folders byte-identical
+to the tested commit's, and a clean G5 build gives the tested binary; (3)
+the default boot does not change; (4) the lead checks the range. Survey
+12:30 to 12:39 by the PC's clock, fetched at 12:30:37 (`main` `a52188e`;
+`c5b75d0` since, the b23 merge).
+
+**The branches form one line and one side branch.** `reference` `ac20d80`
+→ `emulator` `c046a8e` → `census` `2db450b` → `census-chain` `e2ba763` →
+`b0-vrsave` `c63b0f5` → `census-g14` `b48567f`; `av5-host` `4714e00` splits
+from the census line at `65eeee3` (12-06 12:23). All touch only `altivec/`.
+
+**Meets (1) and (3):**
+- `altivec/census` `2db450b` (holds `reference` and `emulator` with their
+  files unchanged): queue 16, 2026-12-07 09:17 to 09:24 on `rfsh1`, the
+  build of `cb010c1` (AVCensus `9c1579a6…`), C1 to C5 for all 13 loads,
+  HEALTH PASS, 150 work, 22 trap, 3 differ; after it (`1bc0518` to
+  `2db450b`) only this log changed. With AV-1's G5 reference (R1 to R5,
+  P1 to P5, SHA-1 `8f2e6b09…`) and AV-4 (50,331,648 cases, 0 mismatches).
+- `altivec/av5-host` `4714e00`, host only: AV-5's host part T0 to T4
+  (2026-12-06 12:36 to 12:37) and the reserved fields T1 to T6 (2026-12-07
+  06:56 to 06:59).
+
+**Does not:**
+- `census-chain` `e2ba763` holds G13 (not in `census`): queue 32, step A,
+  G00 to G12 passed on `avemu`, G13 failed as written (A3, A4). Its
+  withdrawal waits for the owner. `b0-vrsave` and `census-g14` contain it,
+  so they do not meet (1) as branches, though B0, B0b, G14, A6 and B2B on
+  `avcold` passed. veccmp has not run on the Xbox.
+- `platform`'s AltiVec branches (what I know): `av5-emulate` d9 (step A,
+  failed at G13), `av6-cold` d11 (step B passed on `avcold`, 12-07 19:45
+  to 20:13), `av7-speed` d12 (host test only, not composed). All three
+  change XenonPlatform, which the default boots, and are 132 commits
+  behind `main`, whose XenonPlatform has `gpu`'s changes since 12-11 10:23:
+  a merge gives a XenonPlatform never built or run. That is `platform`'s
+  to propose.
+
+**The waiting `avcold` start** would decide AV-1 `B3` (AV-5's own
+criterion), veccmp V1 to V7 (AV-6, third part) and `platform`'s M1 and M3
+(does the emulation pay on the desktop). Against today's stick (the list
+`osx360boot.2026-12-11-hw23-after-restore.md5`, 394 files): `kboot.conf`
+`7cc608c9…` is the 21-entry file that `stick-avc.sh` names `KBOOT21`;
+`RFSEN.ELF` `19ec648b…`, `XRSN.MKE` `92025222…`, `AVCOLD.ELF` `0967ee15…`,
+`XAVC.MKE` `facf6b0a…` and `kboot.conf.before-avcold.bak` are as the
+script names them. So its `default` and `restore` steps hold as written;
+`stage` is not needed (its `check` would refuse: the names are taken).
+My steps are current on `census-g14` `b48567f`: `b2b` `46ec0183` (staged
+12-07), `av1-xbox.sh B3`, `veccmp-xbox.sh` (needs its `stage` first).
+
+**The merge branches** (from the tested commit, `a52188e` merged in by a
+merge commit, pushed; `altivec/` byte-identical to the tested commit; 0
+files outside `altivec/` differ from `main`; no binary, no user name):
+- `altivec/main-census` `994af77`. Rerun from it on the G5 (a folder of
+  its own, `~/osx360-build/altivec/merge-census-tree` and `-ctree`; load
+  0.21): AV-1 three runs SHA-1 `8f2e6b09…`, B1 to B4, R1 to R4, P2 to P4 pass, 0
+  differences from the reference; AV-4 K1, K2, E3 to E8 pass, 50,331,648
+  cases, 0 mismatches, SHA-1 `d3df880d…` both runs; the census from
+  clean: AVCensus `9c1579a6d879e3c93650cb677fe901e5` in all 13 bundles,
+  K3 the same 2 reserved slots, the twin's runs identical, and
+  `census-decode.py compare` of the sitting's `merged.txt` (SHA-1
+  `0b3d39e9…`) against the new twin gives `table.md` byte-identical to
+  the record (150, 22, 3).
+- `altivec/main-av5-host` `30dc59f`. Rerun from it on the G5
+  (`~/osx360-build/altivec/merge-av5-tree`, 12:36 to 12:40, load 0.67 at the
+  start): T0 (B1 to B4) and T1 to T4 pass (35 of 35 forms byte-identical,
+  4,304 traps in each of two runs, the control without write-back differs in
+  29 forms); the reserved fields: two `rsvprobe -record` runs SHA-1
+  `e24b066f…` as stored, `rsvcheck words=88 taken=88 equal=88 bad=0` exit 0,
+  with `-plant 5` `bad=1` exit 1, `rsvprobe` equal to the stored 06:47 table
+  except `emu=takes` on all 78 and `emu_takes=78` (T4 as recorded); AV-4 K1,
+  K2 (1,315 and 1,231 instructions), E3 to E8 pass, 50,331,648 cases, 0
+  mismatches, `run1.txt` SHA-256 `86734c03…` as stored; AV-1 SHA-1
+  `8f2e6b09…`, 0 differences. Two scratch files of the reserved-field run
+  were written to `/tmp` on the G5 and removed.
+- Both merge into `c5b75d0` without conflict; against each other only
+  `altivec/LOG.md` and `altivec/README.md` conflict (text). The merge
+  messages: the shared notes folder, `altivec-merges-2026-12-11.md`.
+
 ## Next step
 
+- **The merges (2026-12-11, section above):** `altivec/main-census` and
+  `altivec/main-av5-host` are pushed for the lead. When `main-census` is
+  in `main`, merge the new `main` into `main-av5-host` and resolve
+  `LOG.md` and `README.md` only.
 - **veccmp is built and its G5 reference stored (section above).**
   - It needs a stage and one run on `avcold`, plus one on `avoff` for the
     triage, about 1 minute each.
