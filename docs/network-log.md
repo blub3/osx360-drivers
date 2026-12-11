@@ -791,6 +791,11 @@ bytes of TCP payload, so the fewest frames for it are 7,182 (with TCP
 timestamps 1,448 bytes: 7,242; SSH adds under 1 %). A frame counted twice
 would give 14,364 or more.
 
+**Correction, 2026-12-11 13:01, before the run:** 10,485,760 / 1,460 = 7,182.03, so the
+fewest frames are **7,183**, not 7,182 (a double count: 14,366 or more). `nw5-test.sh`
+has always computed 7,183, so C3 and C4 judge at 7,183. Found by a host dry run with a
+stubbed `ssh` (C1 to C6 judged, exit 0).
+
 | | Pass |
 | --- | --- |
 | C1 | `kextstat` shows XenonEthernet 0.0.6d9; no "No interface statistics buffer" line in this boot's `system.log`; WindowServer, Finder and Dock running |
