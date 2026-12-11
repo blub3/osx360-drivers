@@ -98,6 +98,9 @@
 // below the last one is a wrap, its stamp moved back to the moment of frame 0 when the time base is
 // known, and every descriptor but one stays valid (330 ms of runway).
 #define kXenonAudioTimerWrapMax             1
+// At most this many wraps (68 s) in one run for the mean wrap period: the 32-bit time base
+// difference at 50 MHz stays below 2^32 (85.9 s).
+#define kXenonAudioWrapsForMeanMax          200
 
 //
 // Fills frames of the 16-bit stereo sample buffer with the idle signal (zero when idle is 0).

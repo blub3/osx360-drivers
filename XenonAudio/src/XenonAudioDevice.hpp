@@ -112,6 +112,14 @@ private:
   UInt32                        _diagMaxGap;
   UInt32                        _diagWraps;
   UInt32                        _diagLost;
+  // The time between stamped wraps in one engine run (time base ticks at the tick that saw the
+  // wrap), and the time base learned from it (wrap mode 1, while the boot's measurement is 0).
+  UInt32                        _wrapSeen;
+  UInt32                        _wrapFirst;
+  UInt32                        _wrapLast;
+  UInt32                        _wrapMin;
+  UInt32                        _wrapMax;
+  UInt32                        _tbTries;
 
   // Descriptor and sample buffers.
   UInt32                      *_descBuffer;
@@ -145,6 +153,8 @@ private:
   void alignToHardware(void);
   void stampWrap(void);
   void logTimerDiag(void);
+  void noteWrap(UInt32 now);
+  void learnTimeBase(void);
   void measureTimeBase(void);
   UInt32 readKeyNumber(const char *key, UInt32 max);
   bool setAudioMute(bool mute);

@@ -255,6 +255,7 @@ IOReturn XenonAudioDevice::stopAudio(XenonAudioEngine *audioEngine) {
   }
   XEDBGLOG("Stop register 0x%X", reg);
 
+  learnTimeBase();
   if (_testKnobs) {
     logTimerDiag();
   }
@@ -344,6 +345,7 @@ void XenonAudioDevice::handleTimer(IOTimerEventSource *sender) {
     if (readPtr < _lastReadPtr) {
       stampWrap();
       _diagWraps++;
+      noteWrap(now);
     }
     _lastReadPtr = readPtr;
     writeReg32(kXenonAudioRegState, ((readPtr - 1) & kXenonAudioDescMask) << kXenonAudioRegStateWritePtrShift);
@@ -355,6 +357,7 @@ void XenonAudioDevice::handleTimer(IOTimerEventSource *sender) {
   if (readPtr == 0 && _lastReadPtr != 0) {
     _audioOutputEngine->takeTimeStamp();
     _diagWraps++;
+    noteWrap(now);
   } else if (readPtr < _lastReadPtr) {
     // A wrap that no tick saw at descriptor 0: no stamp in this mode, only counted.
     _diagLost++;
@@ -380,6 +383,9 @@ void XenonAudioDevice::startTimer(void) {
   _diagWraps    = 0;
   _diagLost     = 0;
   _diagLastTick = readTimeBaseLower();
+  _wrapSeen     = 0;
+  _wrapMin      = 0xFFFFFFFF;
+  _wrapMax      = 0;
   _diagStart    = _diagLastTick;
   _timerEventSource->enable();
   _timerEventSource->setTimeoutUS(kXenonAudioTimerUpdateUS);
@@ -531,9 +537,69 @@ void XenonAudioDevice::logTimerDiag(void) {
   UInt32 perMS   = _ticksPerSecond / 1000;
   UInt32 elapsed = _diagLastTick - _diagStart;
 
-  XESYSLOG("Timer: %u ticks in %u ms, longest gap %u time base ticks (%u us), wraps stamped %u, lost %u, wrap mode %u",
+  XESYSLOG("Timer: %u ticks in %u ms, longest gap %u time base ticks (%u us), wraps stamped %u, lost %u, wrap mode %u, wrap period shortest %u, longest %u, mean %u time base ticks",
            _diagTicks, (perMS != 0) ? (elapsed / perMS) : 0, _diagMaxGap,
-           (perMS >= 1000) ? (_diagMaxGap / (perMS / 1000)) : 0, _diagWraps, _diagLost, _timerWrap);
+           (perMS >= 1000) ? (_diagMaxGap / (perMS / 1000)) : 0, _diagWraps, _diagLost, _timerWrap,
+           (_wrapSeen > 1) ? _wrapMin : 0, _wrapMax,
+           ((_wrapSeen > 1) && (_wrapSeen <= kXenonAudioWrapsForMeanMax)) ? ((_wrapLast - _wrapFirst) / (_wrapSeen - 1)) : 0);
+}
+
+//
+// The time between two stamped wraps, at the tick that saw each (so a late tick lengthens one
+// period and shortens the next).
+//
+void XenonAudioDevice::noteWrap(UInt32 now) {
+  UInt32 period;
+
+  if (_wrapSeen == 0) {
+    _wrapFirst = now;
+  } else {
+    period = now - _wrapLast;
+    if (period < _wrapMin) {
+      _wrapMin = period;
+    }
+    if (period > _wrapMax) {
+      _wrapMax = period;
+    }
+  }
+  _wrapLast = now;
+  _wrapSeen++;
+}
+
+//
+// The time base from the audio clock, for wrap mode 1 when the boot's measurement failed (on au8 at
+// boot IODelay(1000) lasted 12.5 ms, docs/audio-interrupt.md "2026-12-11 13:17"). One wrap is 16,384
+// frames at 48 kHz (341.333 ms), so ticks per second = mean period * 375 / 128. A run counts only
+// with at least 9 wraps (the first and last stamp's lateness is divided by 8 periods or more), at
+// most kXenonAudioWrapsForMeanMax (the 32-bit time base difference stays below 2^32), no period more
+// than 1/16 away from another (a tick starved for more than about 21 ms, as at boot), and a result
+// of 45 to 55 million (the kernel's 50 MHz, +-10 %). Otherwise the line says why, the time base stays
+// 0 (wraps stamped at the tick, as on au8), and the next run tries again, 8 runs at most per boot.
+// 32-bit division only.
+//
+void XenonAudioDevice::learnTimeBase(void) {
+  UInt32 mean;
+  UInt32 perSecond;
+
+  if ((_ticksPerSecond != 0) || (_timerWrap == 0) || (_wrapSeen < 9) || (_tbTries >= 8)) {
+    return;
+  }
+  _tbTries++;
+  if (_wrapSeen > kXenonAudioWrapsForMeanMax) {
+    return;
+  }
+  mean      = (_wrapLast - _wrapFirst) / (_wrapSeen - 1);
+  perSecond = (mean / 128) * 375;
+  if ((_wrapMax - _wrapMin) > (mean / 16)) {
+    XESYSLOG("Time base from the audio clock: run %u not used, wrap periods %u to %u ticks", _tbTries, _wrapMin, _wrapMax);
+    return;
+  }
+  if ((perSecond < 45000000) || (perSecond > 55000000)) {
+    XESYSLOG("Time base from the audio clock: run %u gave %u ticks/s, out of range, not used", _tbTries, perSecond);
+    return;
+  }
+  _ticksPerSecond = perSecond;
+  XESYSLOG("Time base from the audio clock: %u ticks/s (run %u, %u wraps, mean period %u ticks)", perSecond, _tbTries, _wrapSeen, mean);
 }
 
 //
