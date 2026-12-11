@@ -93,6 +93,7 @@ The tasks of `docs/GPU-DRIVER-ROADMAP.md`. Update a row exactly as the rows abov
 | E-04 GPU interrupt (at most 2 reboots) | open | | | |
 | E-05 Second-start stall (at most 3 reboots) | in progress: comment corrected; b01 dumps at load and after 100 presents seen; "at stop" at the next unload | Claude | this commit | |
 | E-06 Memory export (optional, after B-10) | open | | | |
+| E-07 Source pages: change bits instead of the hash; in-place reads (optional) | waiting for level 2 (decision 30) | Claude | `bf48b0c` (study) | `docs/gpu-source-pages-study.md` |
 | A-01 Freeze check mode | done | Claude | this commit (tag `gpu-check-mode-1`) | `GLDriverXenos-check` = `alonews` `b86d41d4…`; variant table in `make-gld.sh`; G5 host tests all PASS |
 | A-02 Acceptance scenes and targets | in progress: scenes 1 to 9 scripted (`tools/gpu/scenes/`), software baseline A1 recorded (27 of 27 runs; scene 9 needs one unrecorded opening first) | Claude | this commit | Medians in the log (A1); composite runs with B-10 |
 | B-01 Kernel: screen surface interface | done: all hardware criteria met on the b01 boot (39,555 presents in 11 min, 10 kills back in 0 ms) | Claude | this commit | The second scanout buffer as the screen surface, shown directly (decision in the log) |
@@ -109,7 +110,7 @@ The tasks of `docs/GPU-DRIVER-ROADMAP.md`. Update a row exactly as the rows abov
 | C-02 Display modes in composite mode | open | | | |
 | C-03 Submission throughput | open | | | |
 | C-04 Waits by interrupt (only if E-04 succeeds) | open | | | |
-| C-05 Boot integration | open | | | |
+| C-05 Boot integration | in progress: H1 GLD r10 and H4 done; b23 waits for its run (decision 31) | Claude | e76b98e | `docs/gpu-c05-boot-plan.md` |
 | C-06 Endurance: six threads and memory pressure | open | | | |
 | C-07 Test bench groups | in progress: Compositor group built, its six tests PASSED on the Xbox over 1,000 seeds each (c07-1); waiting entries name B-09 and G-02; Screen, Speed, Endurance open; pictures wait for the owner's look | Claude | this commit | c07-1 in the log |
 | C-08 Milestone 8: level 2 acceptance and merge | open | | | |
@@ -131,6 +132,178 @@ The tasks of `docs/GPU-DRIVER-ROADMAP.md`. Update a row exactly as the rows abov
 ## Log
 
 Newest first.
+
+- **2026-12-11 12:14, console lane (queue 51, decision 27 (a)): the cap 480,000 run PASSED all five criteria. Level 1's two numbers hold in one run: 95.6 % fully on the GPU, and the 800 x 600 move at 29.80 ms.**
+  - **State:** the default `rfsen`, the owner's eject start at 11:52:34. Cache boot (`vm_page_bootstrap` 64679), one processor, nothing loaded by hand, health PASS at 11:53:46 (the lead's record).
+  - **b22 load:** `b22-run.sh run eject` from 11:54:14.
+    - The gate was all 0 and the EDRAM was trained: 6,582 reads, 0x3c5c = 0x555, as at 08:14 today and on 12-08.
+    - 4,153 frames, no stall line. HEALTH PASS twice. `dock-burst` private PASS (the plain one fails by design).
+  - **Scene run:** `scenes-cap480.sh` from 11:56:06 to 12:13:12; the console is in `gpu-work/scenes-cap480.console`.
+    - A first start at 11:55:54 ran nothing: my own check for the screen saver used `grep -c`, which exits 1 when it counts 0.
+    - No screen saver came up.
+  - **Results against the criteria of 08:56:**
+    1. **Correctness: PASS.**
+       - Direct checks: pixels over 2 [0]. The stale checks' worst is 2 (8 of 8 done). 0 of 4,071 paced updates went over one refresh (max 7,580 us).
+       - No `panic.log`. Releases refused: 0 in all 57 lines. VERDICT PASS. The tiny scene's steps 0 to 4 were accepted with 0 refused.
+       - Pointer holds: 140, of which 62 taken, 0 odd, 0 raced, 0 busy.
+    2. **The quick line: PASS.** The line is present. 31 new slow regions, 31 tries dropped, 0 kept, 0 latch.
+    3. **Fully on the GPU: PASS, 95.6 %** (3,730 of 3,900; predicted 95.6). The GL driver took the cap 480,000; the largest accepted update was 479,577 pixels.
+    4. **Window-bench: PASS.** 400 x 300 at 33.07 ms (limit 36, predicted 33.3); **800 x 600 at 29.80 ms (under 33, predicted 30.1)**; 1200 x 900 at 60.84 ms (limit 68, predicted 61.9).
+    5. **Staging: PASS.** 41.02 s (limit 45, predicted 40.3). WindowServer CPU medians: 06-dock 36.05 s (limit 38.5), 02-menu 1.55 s (limit 3.0).
+  - **After the run:**
+    - The Extensions folder's time was put back to 202612071056.32. `next-boot.sh`: the next start uses the cache.
+    - The GL driver and the plug-in were removed. `Configuration.plist` is the original (`cg-config.sh status`). Health PASS. The desk was released at 12:13.
+    - b22 stays loaded by hand until the next restart.
+  - **b23 staged** after the release (`b23-run.sh stage`, its own claim): `d4c6b686` in `/Library/OSX360Dev/xenos-b23`, the plist is b11's plus the key, Tiger's link check says valid. Nothing loaded. This was after queue 51's record, so it did not touch it.
+  - **What it means:** the cap 480,000 is level 1's answer on this desktop (decision 27's limits stand: it is a size threshold fitted to these scenes and this bench). B-10's acceptance run is still its own task.
+  - **Next step (12:14, 2026-12-11):**
+    - The lead's sheet: queue 52 (b23) on the next `rfsen` start, which is also queue 35's reference with the owner watching; then `fsw1` (queue 35).
+    - The cap 480,000 goes into level 2's configuration line (`XenosGLD.conf`, written by `l2-install.sh`). It is a value in that line, not a code change.
+    - H3 and H5 after b23 passes.
+
+- **2026-12-11 10:54, b23's run: queue 52, criteria written before the run.** The lead's sheet: the second `rfsen` start of the afternoon, after queue 51.
+  - **Boot and program:** a fresh eject start of `rfsen`. Run `b23-run.sh run eject`, then `b23-ws.sh` (the last thing on that boot).
+  - **Criteria:** queue 33's 1 to 4, as for b22 (entries of 2026-12-07 09:07 and 11:05). And for the lock, from the GLD's give-up lines:
+    - **L1:** 0 odd and 0 raced in every line.
+    - **L2:** at least 1 hold taken; refused as busy at most 5 per 100 holds (queue 33's record: 146 holds, 73 taken, 0 busy).
+    - **L3:** health PASS after the run, and `desk-drive` moves the pointer to the end.
+  - **The owner's eyes are not needed:** b23 changes only the lock, not the drawing path that queue 33's criterion 5 judged. A lock that let two in shows as odd or raced counts, or as a wrong pixel in criterion 1. A lock left held shows as busy counts.
+
+- **2026-12-11 10:53, C-05: H1 (GLD r10), H4 (the install script, dry) and b23 (decision 31) done on the host lane. Nothing on the Xbox.**
+  - **H1, GLD r10 (`e3604bd`):** the GLD's permanent configuration `/Library/OSX360/XenosGLD.conf`.
+    - The off switch `/Library/OSX360/GPU-OFF` wins over everything.
+    - The file must be a plain file owned by root, not writable by group or others. It is never written.
+    - At most STARTS WindowServer starts per boot, counted in `/var/tmp/xenos-gld-starts` with `kern.boottime`.
+    - Without the file, the one-start file in `/var/tmp` is taken as before.
+    - Host test: `test-limits` PASS, 1,086 checks.
+    - G5 build from clean: `GLDriverXenos-direct` `ebd7cb2c3ca6274bae66e442ab7e0fd4`. All the GLD's tests PASS (copy-check, test-display 14,913, test-limits 1,086, test-texture-cache 199,488).
+    - Not run on hardware.
+  - **H4 (`f8ab579`):** `tools/host/l2-install.sh install|remove|verify`. Both dry runs exit 0 and touch neither machine. Running it is the owner's (decision 31).
+  - **b23 (`e76b98e`):** XenosGPU's own shared-lock code (`XenosSharedLock.h`).
+    - XenosGPU `d4c6b686855f5c47e60455b89e2bf21a`, reproduced from the committed tree. 418 imports, none outside the boot set.
+    - G5 contention test: 600 million takes against the system's lock, none lost.
+    - Control (a take without a reservation): 62.0M to 123.0M of 200M lost.
+    - The system's user-space take writes -1 (Tiger's commpage), the kernel's writes 1, ours writes 1. Only 0 against not 0 matters.
+  - **How the import blocker was established (decision 31, item 3):**
+    - XenosGPU's `nm -u` was checked against `tools/gpu/main6-boot-imports.txt`, the `main6` profile's kexts of 11-25.
+    - Checked again today against the booting archive `XRSN.MKE` (`92025222…`, unpacked on the G5): Apple's IOGraphicsFamily imports both symbols, our seven kexts do not.
+    - So the rule's words do not forbid the two. Whether the boot's linker would resolve them through XenosGPU's own declared libraries is unknown.
+    - b23 removes the question.
+  - **b23's hardware run:** `tools/host/b23-run.sh run eject`, then `b23-ws.sh`. These are b22's scripts with the name and MD5 changed, and queue 33's criteria. They need a fresh eject start of `rfsen` and are the last thing on that boot. Ready for a slot.
+  - **Was next step (10:53, 2026-12-11):**
+    - Queue 51 at about 12:00.
+    - H3 (the `l2a` archive: `XRSN.MKE` + b23 + XenosAccel, keys in the plists, Tiger's `mkextunpack` and link check) and H5 (the sitting's run sheet), after b23 passes its run.
+
+- **2026-12-11 10:29, C-05 (decision 29): the host-lane plan and the sitting's criteria written, in `docs/gpu-c05-boot-plan.md`. No code yet, nothing on the Xbox.**
+  - **Today's hand-loaded run, piece by piece**, and the boot-time form of each:
+    - XenosGPU and XenosAccel go into the entry's mkext (`XRSN.MKE` plus two), with their keys in the mkext's plists only;
+    - the GLD and the plug-in stay in `/System/Library/Extensions`;
+    - `Configuration.plist`'s one number is edited once by an install script;
+    - new in the GLD: a permanent, read-only configuration `/Library/OSX360/XenosGLD.conf`, with a crash guard (at most 3 WindowServer starts per boot on the GPU) and the off switch `/Library/OSX360/GPU-OFF`.
+  - **The clean G5 build of the merge tree** (`2eb49de`, `~/osx360-build/gpu/m1-src`) reproduces the tested binaries byte for byte: XenosGPU `b30f388d…` (b22), XenosAccel `2b786aec…`, XenonPlatform `b8b590fa…`, XenonSMC `ee7fc9cc…`.
+  - **The import check:** XenosAccel has 0 imports outside the boot set. **XenosGPU has 2: `_ev_try_lock`, `_ev_unlock`** (the shared cursor lock). Apple's IOGraphicsFamily and IOHIDFamily import them, but none of our boot kexts does, so XenosGPU cannot go into the mkext as it is. Proposed: b23 with its own copy of Tiger's lock code (`IOSharedLockImp.h`, public source), a G5 test against the system's lock, and one hand-loaded run with queue 33's criteria.
+  - **Criteria for the sitting** (plan, section 4): five starts, 3 by eject and 2 through Aurora, 5 of 5:
+    - XenosGPU from the mkext, with b20's gate rule;
+    - the first login on the GPU, with Quartz Extreme on;
+    - health PASS;
+    - the off switch over SSH both ways;
+    - the default unchanged with the install on the disk (cache boot 64,679, Quartz Extreme off);
+    - one correctness check.
+  - **Was next step (10:29, 2026-12-11):** H1 (the GLD's permanent configuration, GLD r10) and the reading for b23's lock; queue 51 at about 12:00.
+
+- **2026-12-11 10:26, after the merges (`main` 8124f77 = b22 + GLD b17 and r8's reuse and quick, the owner's OK of 10:13, the lead's merges): main merged into this branch (54fde23); "part" reverted (b2603c7); the study is E-07 and waits for level 2 (decision 30); the paced wait answered.**
+  - **The revert:** after it, XenosGLD, libxenos, XenosGPU and XenonPlatform are byte for byte 9d99f30's (GLD r8). So a later merge of this branch brings no part code. `ws-g3.sh`'s limits pattern goes back to r8's; `scenes-cap480.sh --dry` passes again (exit 0, the limits line with `reuse quick`). The same commit removes `tools/gpu/__pycache__/macho.cpython-312.pyc` (build output from ee56b82, 2026-11-25, now also in `main`).
+  - **E-07** in the roadmap and the table: "Source pages: change bits instead of the hash; in-place reads (optional)". It waits until level 2 passes (decision 30).
+  - **Correction to the study:** the 13.0 ms of an 800 x 600 move is not all paced wait. It holds the GPU's drawing into the private surface (about 4.6 ms at 8.8 ns per pixel), the paced wait, and the submit. Only their sum is logged per update.
+  - **The paced wait (the lead's question):**
+    - **What it is for:** B-09. The update is copied into the surface the screen shows, so the copy waits until the scanout has passed the update's rows. Otherwise the screen shows half the old and half the new picture (tearing, criterion 5 (a) of queue 33).
+    - **Whether a large move needs it:** yes, as long as the copy goes into the shown surface. Two ways leave the WindowServer thread free instead:
+      - two full-screen buffers flipped in the blank (`XenosGPU_Flip.cpp`), at the cost of keeping both buffers in step;
+      - the GPU waits for the scan line itself in its command stream, which is a checker change (the owner's).
+    - **The cost without it:** not logged per update; the code logs the wait only for the first five. For rows 354 to 990, a beam position spread evenly over 1,125 lines predicts 6.5 ms on average [I]; the run's average over all updates was 8.4 ms [V].
+    - So the move would be about 50 ms without the wait, and about 41 ms without the wait and the hash. Neither alone is what keeps it over 33 ms: the GPU path's whole 27 ms adds to about 30 ms of WindowServer's own work per move. The cap (queue 51) stays.
+    - A GLD log word that records every update's wait would measure it. That is a GLD-only change, for a later run; queue 51's GLD stays r8.
+  - Was next step (10:26, 2026-12-11): C-05's host-lane work (decision 29), criteria before any console run; queue 51 at about 12:00.
+
+- **2026-12-11 10:23, queue 35's run sheet (the lead, 10:20): two changes taken, one wording of criterion 1 amended before any run.**
+  - **Step 2, the reference:** the owner watches the eject start of `rfsen` that queue 51 gets (about 12:00) instead of a start of its own. Criterion 1 (entry 2026-12-07 17:39) said "in the same sitting". It now reads: **a watched eject start of the default on the same day, on the same screen with the same settings, from power-on to the desktop.** The purpose stays: to know whether the default shows the moment at all. Hours between the two starts do not change what the screen shows at that point of a start. If the owner does not watch the 12:00 start, criterion 1 has no reference and stays "not decided", as written.
+  - **Step 5, the `rfsen` start after `fsw1`, dropped:** criteria 2 to 4 are all judged on the `fsw1` boot itself; the start after it was only the way back. `stick-fsw.sh restore` and its checksums stay, and the next start is the next profile in the lead's sheet.
+  - Watching the 12:00 start changes nothing for queue 51.
+
+- **2026-12-11 10:19, host lane (decision 28, the lead): the design study for WindowServer's pictures without the hash or the copy is written, in `docs/gpu-source-pages-study.md`. No code. Queue 35 was checked from the host and level 2's question restated for the lead.**
+  - **Correction:** the roadmap's E-06 is "memory export". Decision 27 (b) and entry 08:50 used that name for this route by my mistake; the lead names it.
+  - **Measured basis** (queue 49 run 2): an 800 x 600 move's GPU path is 27.0 ms: staged 11.7 (hash 8.7, write 0.6), paced wait and rest 13.0, drawn 2.4. Unchanged sources were hashed 3,726.7 MiB, about 23.9 s at 6.40 ms per MiB, nearly all of the run's 24.5 s of hash.
+    - Neither route brings the 800 x 600 move under 33 ms: without the hash about 49 ms; with no staging at all about 46 ms. The cap stays level 1's answer.
+  - **Route A first:** the kernel watches the source pages' change bits, with generations per page, so the hash runs only when a page changed. The interfaces were read in xnu-792.24.17 (file and line in the study). None of them is in the boot import set.
+  - **Route B later:** the GPU reads the pages in place, one row at a time in pieces of at most one page. It needs the checker to accept wired user pages, which is the owner's decision.
+  - **First step proposed:** a test kext `XenosPageWatch` loaded by hand, plus `page-watch-test` (two mappings of shared memory, 2,000 rounds). One console run inside a claim, with seven criteria (study, section 6): 0 missed changes; a poll of 470 pages at most 1.0 ms; wired pages back after unwatch and after `kill -9`; the change bits set again before unwiring. No restart, no stick change. Its link check decides whether it can run without XenonPlatform's resolver.
+  - **Open** (study, section 7): Tiger's `kextload` against symbols outside the boot set; whether the Xenon sets the change bit in hardware; the UPL commit path that `complete()` takes; whether WindowServer's sources are the applications' backing stores.
+  - Was next step (10:19, 2026-12-11): queue 51; the build of section 6 after the lead's word (decision 30: it waits for level 2).
+
+- **2026-12-11 08:56, host lane (decision 27 (a)): the cap 480,000, from queue 49 run 2's own updates; queue 51 prepared. Not run on the Xbox.**
+  - **What the rule keys on: the update's size (the attach shape's pixels).** Three keys were compared on run 2's 4841 updates (`tools/gpu/cap-sim.py` and a scratch model):
+    1. **"Source unchanged since the last hash"** separates perfectly: 575 of the window bench's 598 large updates wrote less than a tenth of what they hashed, and none of the scenes' 379 large updates did. But it is known only after the hash, and the hash is the cost to be avoided.
+    2. **The shape's history** (a large update whose width and height equal the previous one's): the scenes keep 98.5 %, but each 100-move bench run takes its first moves on the GPU (the window's size changes as it opens) and then switches to WindowServer. Each switch gives up the surface with a write-back of 252 ms; run 2's log shows about 2.8 switches per 100 moves. Predicted 800 x 600 move: about 38 ms, a FAIL. A memory of the last 4 to 32 shapes does not remove the switches (14 to 17).
+    3. **The size alone**, decided at attach before any drawing or hash, with no switch inside a series. The bench's 800 x 600 and 1200 x 900 moves are all 497,600 pixels or more. Scene share by cap: 460,000 95.00 %, **480,000 95.56 %**, 500,000 96.18 % (the bench's smallest large move is 497,600, so 500,000 would take some of them). 480,000 leaves a margin of 17,600 pixels below the bench, and 0.56 points above level 1. What it gives up: 100 of resize's 352 large updates, 11 genie, 3 expose, 2 move, 1 Dock.
+  - **What is not shown:** that 480,000 is right for any desktop but this one. It is a size threshold, fitted to these scenes and this bench. A window move of 800 x 600 or more goes to WindowServer whatever its content, and a resize under 480,000 stays on the GPU.
+  - **The run:** `tools/host/scenes-cap480.sh` = queue 49's `scenes-part.sh` (the wide band, which every cap from 460,800 needs) with the cap 480,000 and GLD r8 (`a36b1687…`, `reuse quick`, without `part`). `--dry` PASS; it differs from `scenes-part.sh --dry` only in the cap, the GLD and the limits line. The A/B is queue 49 run 2.
+  - **Prediction (from run 2's updates, and run 1's bench, where the same sizes were refused):** fully on the GPU 95.6 %; window-bench 33.3 / 30.1 / 61.9 ms; staging about 40.3 s (the scenes' 39.0 s plus the bench's small moves' 1.3 s).
+  - **Criteria (before the run):**
+    1. Correctness as always: direct checks pixels over 2 all 0; the stale checks worst at most 2; 0 paced updates over one refresh; no hang, no `panic.log`, releases refused 0; VERDICT PASS, the tiny scene included.
+    2. The "quick (decision 24)" line is in the log; the slow-CPU latch does not fire.
+    3. **Fully on the GPU at least 95.0 %** (level 1).
+    4. **Window-bench 800 x 600 under 33 ms** (level 1); 400 x 300 at most 36, 1200 x 900 at most 68.
+    5. Staging at most 45 s; WindowServer CPU median 06-dock at most 38.5 s, 02-menu at most 3.0 s.
+    - If 3 and 4 pass, level 1's two numbers hold in one run. B-10's acceptance run is still its own task.
+  - **Slot:** a fresh default `rfsen` start, `b22-run.sh run eject`, then `scenes-cap480.sh`. About 20 minutes, hands off, beginning within 20 minutes of the start; no restart, no stick change.
+
+- **2026-12-11 08:50, console lane (queue 49, decision 26; the desk from the lead 08:13 after the owner's power cycle for this test): both runs done on one start. Correctness PASS in both. The share at 1.5M: 98.5 % fully on the GPU (level 1 needs 95). But `part` skipped nothing, and large moves and staging fail as in queue 44.**
+  - **State:** the default `rfsen`, boot 08:05:13 (the owner's power cycle and eject, cache boot 0xc2), one processor, nothing loaded by hand. b22 `run eject` 08:14 to 08:15: the gate all 0, training (6582 reads), 4148 frames, HEALTH PASS. Run 1 `scenes-part300.sh` 08:15:34 to 08:32:09; run 2 `scenes-part.sh` 08:32:31 to 08:50:19; no screen saver at either start. After: Extensions time back (`next-boot.sh`: the next start with the cache), `xbox-health.sh --no-gpu-suite` HEALTH PASS 08:50 (WindowServer, Finder, Dock, Ethernet 8 MiB, audio, no panic log). Released 08:50 with XenosGPU loaded from b22, XenosAccel unloaded.
+  - **The finding: `part` finds nothing to skip.** The line "texture cache part" never appeared, so 0 MiB of tiles were left out in both runs. Each compositor source is already the part of the texture one drawing uses (the cache key holds srcX, srcY, srcW, srcH; `xenos_compose_source_size`). So the union of an update's clips covers the whole source. My hypothesis of entry 07:50 (a move hashes the whole desktop picture) was wrong. What a large move hashes is the moved window's own picture, which it draws in full. `part` stays off; its code is harmless (the run-1 numbers equal queue 46's).
+  - **Run 1, cap 300,000 (criteria entry 07:51; A/B queue 46):**
+    1. **PASS** (the gate for run 2): direct checks [0, 0], stale checks worst 2, 0 of 3835 paced updates over one refresh (max 6850 us), no panic.log, releases refused 0, VERDICT PASS with the tiny scene's steps 0 to 4 accepted.
+    2. **FAIL:** "part:" and "quick" lines present, no latch; but "texture cache part" absent (0 MiB not needed).
+    3. **PASS:** 88.5 % fully on the GPU (3502 of 3958; queue 46 88.4).
+    4. **FAIL:** staging 33.62 s against at most 33.44 (queue 46's): the same within noise; hash 13.62 s, write 9.86 s.
+    5. **PASS:** window-bench 33.28 / 30.09 / 61.86 ms; WindowServer CPU 06-dock 35.94 s, 02-menu 1.53 s.
+    - Slow-region lines: 31 new, 31 dropped by their try, 0 kept, 0 latch.
+  - **Run 2, cap 1,500,000 with the wide band (criteria entry 07:50; A/B queue 44, plus `quick`; the second run on its boot):**
+    1. **PASS:** direct check [0], stale checks worst 2, 0 of 4810 paced updates over one refresh (21 part-drawn late, 0.4 %, as queue 44's 16), no panic.log, releases refused 0, VERDICT PASS with the tiny scene's steps accepted (queue 44 failed them; `quick` fixed it).
+    2. **FAIL:** as run 1, 0 MiB not needed.
+    3. **PASS:** **98.5 % fully on the GPU** (3865 of 3922; at least 93.0; queue 44 91.7). Refused 41, all for too many pixels; slow regions 40 new, 40 dropped, 0 kept. Largest accepted 1,400,725 pixels.
+    4. **FAIL:** window-bench 33.36 / **57.02 / 108.92 ms** (at most 36 / 33 / 68; queue 44 33.07 / 55.19 / 115.61).
+    5. **FAIL:** staging 55.48 s (at most 45; queue 44 52.51 s); hash 24.50 s (44.2 %), write 14.00 s. The window bench alone 13.30 s, hash 67.4 % (8.97 s for 916 updates). WindowServer CPU 06-dock 36.73 s, 02-menu 1.54 s: PASS.
+  - **What it means:** at 1.5M the share is past level 1, and correctness holds. Large window moves are the one blocker: each move of an unchanged window hashes its whole picture to prove it unchanged (800 x 600: 57 ms against the software path's 30). The texture cache cannot get under that cost; a smaller region of the same window does not help, since the move draws all of it. Two ways remain:
+    - (a) a cap between the two, found from these logs on the host: large window moves stay on the software path, and everything else goes on the GPU. Level 1's share is judged on the scenes, its move time on window-bench 800 x 600.
+    - (b) the GPU reads WindowServer's window pictures where they lie, with no CPU copy or hash: roadmap E-06, a kernel interface, a larger task.
+    (a) is host-only analysis of runs 1 and 2 and comes first.
+
+- **2026-12-11 07:51, host lane (decision 26, the lead): both caps in one slot. Run 1 `scenes-part300.sh` (cap 300,000, A/B against queue 46), run 2 `scenes-part.sh` (cap 1,500,000, A/B against queue 44, criteria in entry 07:50), only if run 1 passes its correctness criterion. Not run on the Xbox.**
+  - **One boot for both:** queue 36 ran two scene runs on one boot (r1 21:33:39 to 21:51:08, r2 21:52:10 to 22:10:11 on the start of 21:29:06). The second started 23 minutes after the start, and the screen saver did not stop it: desk-drive's events reset the idle time. Each run restarts the GUI at its start and end, and loads and unloads XenosAccel itself. What differs from queue 44: run 2 is the second run on its boot, with XenosGPU up about 20 minutes longer. That is recorded, not judged.
+  - **`scenes-part300.sh`:** `scenes-quick.sh` with GLD r9 (`d600ec6a…`) and `part` added. The `--dry` output differs from `scenes-quick.sh --dry` only in the limits line and the result folder: VERDICT DRY.
+  - **Criteria for run 1 (before the run; only `part` differs from queue 46):**
+    1. **Correctness (the gate for run 2):** pixels over 2 [0, 0, 0] in the direct checks; the stale checks worst at most 2; 0 paced updates over one refresh; no hang, no `panic.log`, releases refused 0; VERDICT PASS, the tiny scene included.
+    2. The lines "part:" and "quick (decision 24)" are in the log; the slow-CPU latch does not fire; "texture cache part" shows more than 0 MiB not needed.
+    3. Fully on the GPU at least 87.0 % (queue 46 88.4; the same refusals are expected).
+    4. Staging at most 33.44 s (queue 46's; the drop is recorded).
+    5. Window-bench at most 36 / 33 / 68 ms; WindowServer CPU median 06-dock at most 38.5 s, 02-menu at most 3.0 s.
+    - Recorded, not judged: MiB hashed and not needed, staging per scene against queue 46's.
+  - **Order on the boot:** `b22-run.sh run eject`; claim; `scenes-part300.sh`; judge criterion 1; then `scenes-part.sh`; then the Extensions folder's time back (12-07 10:56:32), `next-boot.sh`, `xbox-health.sh --no-gpu-suite`, release. About 40 minutes, hands off. Begin within the first 20 minutes of the start.
+
+- **2026-12-11 07:50, host lane (the owner's ask of 07:32 through the lead: "the next XenonGPU test"): the "part" run prepared (GLD r9, queue 49). Not run on the Xbox.**
+  - **Why this test:** level 1 needs 95 % fully on the GPU. Queue 46 reached 88.4 % at the 300,000 cap; its 414 refusals for too many pixels are the gap. Queue 44 (cap 1,500,000) failed only on the CPU's staging: hash 69.8 % of the window bench, staging 52.51 s, the 800 x 600 move 55.19 ms. Each use of a cached source hashed the whole source (queue 46: 3134 MiB for 3859 updates, about 4.4 ms per MiB), so a move over the full-screen desktop picture hashed 8 MiB, whatever the update's size.
+  - **The change (`2d9a5bb`, `1a9a9b3`; limits word `part` after `quick`, off by default, needs the cache):** the texture cache keeps a copy in tiles of 16 rows x 128 columns, each with its own hash and a valid flag. The staging pass takes the union of the clipped unscaled copies' source rectangles, one texel more on each side, and hashes and writes only the tiles under it. A tile not needed keeps its hash and contents; it is checked when a later use needs it; a tile never written is always written when needed. Stretched copies stage their whole source as before. Without `part` the code paths give the same counts as before (the random tests' lines are identical to r8's). A new log line "texture cache part: N MiB of tiles not needed".
+  - **Build r9** (G5 `~/osx360-build/gpu/r9-src`, git archive of `1a9a9b3`; `r9-build.log`): all PASS, 0 FAIL, 12 warnings (as r8). test-texture-cache 199504 checks (new: tile hash = band hash for a whole band; a miss writes only the needed tiles; a change outside is written only once needed; a zero tile is written the first time; 3000 random uses, the needed rectangle always right), test-limits 1186, test-display 14913, test-gpu-exec 387, copy-check 22848. `GLDriverXenos-direct` `d600ec6a08c275e8ea248825c727de4a`. The first archive (`2d9a5bb`) stopped at the link of test-gld-display (a missing stub, fixed in `1a9a9b3`).
+  - **Run:** `tools/host/scenes-part.sh` = queue 44's `scenes-cap.sh` (cap 1,500,000, the wide settle band, r7's `window-check` and `ws-scene`) with GLD r9 and `... stagetime reuse quick part`. `--dry` PASS (VERDICT DRY; the r9 GLD, the limits line with `part`, `settle-wide`, `--tiny-settle-wide`). On a fresh default `rfsen` start, after `b22-run.sh run eject`, one processor, hands off, about 20 minutes, within the first 20 minutes of the start (the screen saver).
+  - **Criteria (before the run; the A/B is queue 44, same cap and checks):**
+    1. Correctness: pixels over 2 [0, 0, 0] in the direct checks; the stale checks worst at most 2; 0 paced updates over one refresh; no hang, no `panic.log`, releases refused 0; VERDICT PASS, the tiny scene included.
+    2. The lines "part:" and "quick (decision 24)" are in the log; the slow-CPU latch does not fire; "texture cache part" shows more than 0 MiB not needed.
+    3. Fully on the GPU at least 93.0 % (queue 44 91.7, queue 46 88.4). Level 1's 95 % is recorded against it, not judged here.
+    4. Window-bench at most 36 / 33 / 68 ms (400 x 300, 800 x 600, 1200 x 900; queue 44 33.07 / 55.19 / 115.61). 800 x 600 under 33 is level 1's own criterion.
+    5. Staging at most 45 s (queue 44 52.51 s); WindowServer CPU median 06-dock at most 38.5 s, 02-menu at most 3.0 s.
+    - Recorded, not judged: MiB not needed against MiB hashed; staging per scene against queue 44's; refusals by kind.
+  - **Expected:** about 95 to 97 % on the GPU (all of queue 44's refusals but the 42 full-screen ones, with quick). Whether the moves get under their limits is the open question: the moved window's own tiles are all needed; only the sources under and around it shrink.
+  - **Not shown on the host:** the Xenon's time per tile (strided rows of 512 bytes instead of whole bands), and whether WindowServer's moves draw from large sources partly. The run's per-scene staging answers both.
 
 - **2026-12-10 20:22, console lane (queue 46, the "quick" run, GLD r8 `a36b1687`; the owner's "Xbox booted, start the GPU tests" of 19:58, passed on by the lead): PASS, all five criteria.**
   - **State:** a fresh start of the default `rfsen` by the owner's eject (booted 20:01:57, the cache boot, BootXCacheHits 0xc2), one processor, nothing loaded by hand. b22 `run eject` 20:04 to 20:05: PASS (gate all 0, training 6772 reads, 4256 frames, HEALTH PASS). `scenes-quick.sh` 20:05:42 to 20:22:10, hands off. The screen saver was not running at the start or at 20:22.
@@ -424,7 +597,7 @@ Newest first.
 - 2026-12-07 17:27, Claude. **The yellow moment at a start (the owner, 17:24, on `rsnq1`): from the source, `XenonPE::mapGPU()` converts the shown picture to Tiger's linear, byte-swapped form in the buffer the screen still shows, before it switches the scanout. Reading only; a proposal, no build.** `prepGraphicsFramebuffer()` (`XenonPE_GPU.cpp`) copies the scanout to the second buffer and writes the de-tiled picture into the first, which the display still scans. Grey 00 BF BF BF is then read as R = G = BF, B = 0 (yellow-green), and the dark apple, now linear under 32 x 32 tiles, shows as rows of dashes. It lasts until `refreshFramebuffer()` has filled the second buffer (about 0.55 s or more) and the surface switch. The firmware (tiled, little-endian drawing) and BootX are not the cause, so every start of every profile shows it [expected, not seen on the default]. Proposal to the lead: key `XenonFBSwitchFirst` (off by default) to switch to the second buffer right after the copy; criteria in `coordination/notes/lead.md` (17:27). Next GPU tasks proposed there too: A-02/B-10 scenes in composite mode, then C-05 prepared.
 
 - 2026-12-07 17:14, Claude. **Queue 33 (b22 + GLD b17) PASSED: criteria 1 to 4 from the record run (15:26:44 to 15:37:05, base state), criterion 5 from the watched repeat (17:01 to 17:10, second sample on the same boot).** The owner, 17:13 in the lead's thread (on the desk log), about the screen from 17:01 to 17:10: "No tearing, nothing half drawn, no flicker, no pointer wrong and no clock freeze." All five parts of criterion 5 as written at 17:00 named and none seen: (a) to (e) PASS. The eyes belong to the repeat, not the record run: the owner could not watch that one (16:59). b22 + GLD b17 proposed to the lead for `main`; the merge is the owner's decision. The boot of 15:21:09 ends with the quiet start (queue 34, the owner's go at 17:13); b22 is not loaded after it.
-  - **Next step (20:22, 2026-12-10):** queue 46, the "quick" run (GLD r8), ran 20:05 to 20:22: PASS, all five criteria (entry 20:22): 88.4 % fully on the GPU, 0 slow-region refusals, no regression. `reuse quick` stays in every later run line. The 300,000 cap's 414 refusals are what remains. Queue 35 (fsw1) is ready.
+  - Was next step (08:56, 2026-12-11): queue 51, the cap 480,000 run (`scenes-cap480.sh`, GLD r8, criteria and prediction in entry 08:56: 95.6 %, 33.3 / 30.1 / 61.9 ms), on a fresh default `rfsen` start after `b22-run.sh run eject`. E-06 stays the route for what a cap cannot reach (decision 27 (b)). `part` stays off. Queue 35 (fsw1) needs its own start.
 
 - 2026-12-07 17:11, Claude. **b22-ws watched repeat (17:00:32 to 17:10:20): the script's VERDICT PASS; criterion 5 waits for the owner's words (window on the screen 17:01:08 to 17:10:08, passed to the lead). Decision 11's path ran on hardware for the first time.** State as written at 17:00 (not the base state). Files `gpu-work/b22-ws-watched`, `b22-ws-watched.out` (each line with the host's time), `b22-ws-watched-host`; this boot's end state in `gpu-work/b22-boot-end`.
   - Second sample, not the record: 1,702 taken, 114 refused (slow regions), 0 given up, latch not fired; 1,636 without a CPU picture (96.1 %), stale refused 0, later 56; stale checks 16 asked, 14 done, 2 dropped at a give-up (b17). Paced: 0 of 1,657 over one refresh, median 2,393 us, max 6,397 us. 3 direct checks, 0 pixels over 2; the tiny scene AS EXPECTED. `desk-drive` exit 0 (229.2 s, 2 of 41 AppleScripts failed).
