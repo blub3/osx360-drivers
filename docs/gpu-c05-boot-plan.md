@@ -70,9 +70,9 @@ From `tools/host/b22-run.sh` and `tools/host/ws-g3.sh` (queue 51's `--dry`, 2026
 1. **H1, the GLD's permanent configuration** (section 2, item 3): code, host tests (the file present or absent, the
    fourth start refused, the off switch, a bad line refused, the `/var/tmp` path unchanged without the file), and a G5
    build from clean. GLD r10.
-2. **H2, the imports:** XenosAccel passes `--strict`. XenosGPU does not (`ev_try_lock`, `ev_unlock`; section 6, item
-   1): it needs b23 with its own copy of the lock, a G5 test, and one hand-loaded hardware run of b23 with queue 33's
-   criteria before C-05 uses it.
+2. **H2, the imports:** XenosAccel imports nothing outside the boot set. XenosGPU imports `ev_try_lock` and `ev_unlock`,
+   which only Apple's IOGraphicsFamily in the booting archive imports (section 6, item 1). b23 (decision 31) takes its own
+   copy of the lock instead. One hand-loaded hardware run of b23 with queue 33's criteria comes before C-05 uses it.
 3. **H3, the archive:** `XRSN.MKE` + XenosGPU (b22) + XenosAccel, with keys; the G5's `mkextunpack` check; size against
    the largest started so far (`XFS1.MKE` 462,976, staged; `XPSR.MKE` 444,832, booted); the lead weighs the size. The
    name is the lead's (proposal: `l2a`, `XL2A.MKE`).
@@ -129,14 +129,25 @@ owner's go. One processor throughout.
    - The build reproduces the tested binaries byte for byte: XenosGPU `b30f388d…` (b22), XenosAccel `2b786aec…`
      (queue 51's), XenonPlatform `b8b590fa…` (the default's). No compiler helpers.
    - XenosAccel: 0 imports outside the boot set.
-   - **XenosGPU: 2, `_ev_try_lock` and `_ev_unlock`**, the shared cursor lock (`XenosGPU_Pointer.cpp`, lines 284, 535,
-     599 and 637). Apple's IOGraphicsFamily and IOHIDFamily import them too (the comment at line 518), but none of our
-     boot kexts does. So under CLAUDE.md's kernel rule XenosGPU cannot go into the mkext as it is.
-   - Way out, proposed: XenosGPU's own copy of the lock, with the same instructions on the same word as Tiger's
-     (`iokit/IOKit/ppc/IOSharedLockImp.h` at xnu-792.24.17, public source, to read). WindowServer takes the same word
-     with the user-space copy of the same code, so the two must agree exactly.
-   - Host test on the G5: the copy against the system's own `ev_try_lock` from two threads under contention, no lost or
-     double lock.
+   - **XenosGPU: 2 outside that list, `_ev_try_lock` and `_ev_unlock`**, the shared cursor lock
+     (`XenosGPU_Pointer.cpp`, lines 284, 535, 599 and 637).
+   - **How that was established, and what it really shows** (correction, 10:35 the same day): the check compared
+     XenosGPU's `nm -u` with `tools/gpu/main6-boot-imports.txt`. That list is the union of the imports of the `main6`
+     profile's kexts (2026-11-25), not of the booting archive.
+     - The booting archive is the default's `XRSN.MKE` (`92025222…`, unpacked on the G5 in
+       `~/osx360-build/gpu/fbswitch/xrsn`). It holds 8 kexts: Apple's IOGraphicsFamily and our seven.
+     - IOGraphicsFamily imports both symbols (`nm -u`); none of our seven does.
+     - So the rule's words ("no kernel symbol import that no kext in the booting mkext already imports") do not forbid
+       the two.
+   - **What stays open:** IOGraphicsFamily declares the KPI libraries (`com.apple.kpi.iokit`, `.libkern`, `.mach`,
+     `.unsupported`, 8.0.0). XenosGPU declares `com.apple.kernel.iokit` and `.libkern` 1.1 and `com.apple.kpi.bsd`.
+     Whether the boot's linker resolves the two through XenosGPU's own libraries is [U]: XenonPlatform's `_copyin` failed
+     at boot even with a KPI dependency declared (`XenonPE_Patcher.cpp`, line 179).
+   - **b23 removes the question:** XenosGPU's own copy of the lock (`XenosGPU/src/XenosSharedLock.h`), so it imports
+     neither symbol. The copy uses the same instructions on the same word as WindowServer's side; xnu-792.24.17
+     `iokit/IOKit/ppc/IOSharedLockImp.h` is the reference read.
+   - Tested on the G5 against the system's own lock, with a broken take as the positive control
+     (`tools/gpu/shared-lock-test.c`).
    - That is a XenosGPU change (b23) and needs its own hardware run before C-05 uses it.
 2. Whether XenosGPU's start during the boot, before WindowServer and while the boot console's framebuffer is in use,
    behaves as its start by hand after the desktop. In particular: the EDRAM training's timing, and the framebuffer handed

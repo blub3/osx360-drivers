@@ -246,6 +246,10 @@ flowchart LR
 - **Acceptance criteria:** 0 missed changes in the test program and in the scene run's check mode; wired pages back after unwatch and after a killed client; the change bits set again before unwiring.
 - **Done when:** recorded, and route A either used or closed with its reason.
 
+**Open question after level 2 (the lead, 2026-12-11; a question, not a task):** on the GPU path WindowServer still spends
+about 30 ms of its own per 800 x 600 move (queue 49, run 2: 57.0 ms per move, of which 27.0 ms is the GPU path). What that
+work is, and whether the GPU path could take any of it away, is the open question behind large window moves.
+
 #### A-01 Freeze check mode
 
 - **Status:** READY (D-02, D-03 done). **Complexity:** S. **Risk:** low. **Cost:** R0.
