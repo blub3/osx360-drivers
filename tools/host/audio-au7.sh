@@ -23,7 +23,12 @@
 LOG=$D/audio-au7${DRY:+-dry}.log
 TOOL='~/osx360-audio/xenon-audio-set-bo'
 TOOL_MD5=0b00d7c46c4c7f6d5eeb7fdf8839a852
-DESK=${DESK:-$HOME/Documents/Development/osx360/coordination/xbox/desk.sh}
+# The desk script: the first coordination/xbox/desk.sh in a folder above this script's (or $DESK).
+find_desk() {
+  local d; d=$(cd "$(dirname "$0")" && pwd)
+  while [ "$d" != / ]; do [ -x "$d/coordination/xbox/desk.sh" ] && { echo "$d/coordination/xbox/desk.sh"; return; }; d=$(dirname "$d"); done
+}
+DESK=${DESK:-$(find_desk)}
 SENTENCE='The quick brown fox jumps over the lazy dog, run'
 LOAD_MAX=0.6
 
@@ -72,6 +77,7 @@ fi
 # The desk: sound and switches only under audio's claim; looks not under another's quiet claim.
 desk() {
   [ -n "$DRY" ] && return 0
+  [ -x "$DESK" ] || { echo "no desk script found (set DESK)" >&2; exit 4; }
   local st; st=$("$DESK" status 2>/dev/null)
   if [ "$1" = claim ]; then
     echo "$st" | grep -q "thread=audio" || { echo "the desk is not held by audio: claim first" >&2; exit 4; }

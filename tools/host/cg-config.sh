@@ -22,7 +22,7 @@ HOST=xbox; TEST=0; RESTORE_FROM=
 FILE=/System/Library/Frameworks/ApplicationServices.framework/Versions/A/Frameworks/CoreGraphics.framework/Resources/Configuration.plist
 ORIGINAL=a98e6de15419bf9d3b2df3fe58b86197
 EDITED=88859988d2cf76d52a0c2a6fd92bf276
-LOCAL=${CG_CONFIG_LOCAL:-/home/bjorn/Documents/Development/osx360/cg-config-backup}
+LOCAL=${CG_CONFIG_LOCAL:-$(cd "$(dirname "$0")/../../.." && pwd)/cg-config-backup}   # beside the repository
 while :; do
   case "${1:-}" in
     --host) HOST=$2; shift 2;;
