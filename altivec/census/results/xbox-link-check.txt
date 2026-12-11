@@ -14,7 +14,7 @@ exit 1
 --- kextload -n -z -s sym -a fish.goldfish64.osx360.AVCensus@0x1e4bd000
 exit 0
 total 544
--rw-r--r--   1 bblanken  bblanken  184532 Dec  6 12:22 com.apple.kernel.6.0.sym
--rw-r--r--   1 bblanken  bblanken   89988 Dec  6 12:22 fish.goldfish64.osx360.AVCensus.sym
+-rw-r--r--   1 <user>  <user>  184532 Dec  6 12:22 com.apple.kernel.6.0.sym
+-rw-r--r--   1 <user>  <user>   89988 Dec  6 12:22 fish.goldfish64.osx360.AVCensus.sym
 0
 12:22:56
