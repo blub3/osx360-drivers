@@ -78,8 +78,13 @@ echo "$p" | grep -q '=WindowServer' && echo "$p" | grep -q '=loginwindow' && ech
 [ "$(v AVAIL)" = 1 ] && ! v KEXTS | grep -qi xenos \
   && res H5 PASS "one processor; XenosGPU not loaded" || res H5 FAIL "hw.availcpu $(v AVAIL); kexts: $(v KEXTS)"
 if [ "$LIVE" = 1 ]; then
-  awk '/^HW /{split($2,t,":"); s=t[1]*3600+t[2]*60+t[3]; for(k=3;k<=NF;k++) if($k ~ /^Live=/){split(substr($k,6),a,"/"); if(!n){s0=s;l0=a[1]} s1=s;l1=a[1]; if(a[2]+0>m)m=a[2]+0; n++}}
-    END{if(n<2||s1<=s0){print "FAIL|no XenonHangWatchLive in the reads"; exit} r=(l1-l0)/(s1-s0)/50000; printf "%s|PIR 0 drew %.2f ms a second over %d s, the longest draw %d ticks\n", (r<=10&&m<=20000)?"PASS":"FAIL", r, s1-s0, m}' "$C" > "$out/.h6"
+  awk '/^HW /{split($2,t,":"); s=t[1]*3600+t[2]*60+t[3]; for(k=3;k<=NF;k++) if($k ~ /^Live=/){split(substr($k,6),a,"/"); if(!n){s0=s;l0=a[1]} s1=s;l1=a[1]; if(!n)m0=a[2]+0; if(a[2]+0>m)m=a[2]+0; n++}}
+    END{if(n<2||s1<=s0){print "FAIL|no XenonHangWatchLive in the reads"; exit} r=(l1-l0)/(s1-s0)/50000
+      # T10 (2026-12-11): the longest draw is the maximum since the boot; a second run in one boot carries the first one.
+      # Above 20,000 and unchanged during the reads, it comes from before them: noted, and H6 judged on the rate alone.
+      if(m<=20000||m>m0){ok=(r<=10&&m<=20000); w=sprintf("the longest draw %d ticks", m)}
+      else{ok=(r<=10); w=sprintf("the longest draw %d ticks unchanged in the reads: the boot maximum from before, not judged", m)}
+      printf "%s|PIR 0 drew %.2f ms a second over %d s, %s\n", ok?"PASS":"FAIL", r, s1-s0, w}' "$C" > "$out/.h6"
   res H6 "$(cut -d'|' -f1 "$out/.h6")" "$(cut -d'|' -f2- "$out/.h6")"; rm -f "$out/.h6"
 fi
 [ $ok = 1 ] || { echo "FAIL: a check failed; nothing started (read $C)"; exit 2; }
