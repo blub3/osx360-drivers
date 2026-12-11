@@ -2,7 +2,7 @@
 # scenes-part.sh: the "part" run (2026-12-11): queue 44's cap run (scenes-cap.sh: cap 1500000, the wide settle band, r7's
 # window-check settle-wide and ws-scene) with GLD r9 (built from 1a9a9b3, G5 ~/osx360-build/gpu/r9-out) and the words "quick"
 # (decision 24) and "part" added: the texture cache hashes and writes only the tiles an update draws from. A/B against queue 44
-# (the same cap and checks, r6 without quick and part). Criteria: plan log, entry 2026-12-11 "part". Then the splits, the
+# (the same cap and checks, r6 without quick and part). Criteria: plan log, entries 2026-12-11 07:50 and 07:51 (run 2 of 2, decision 26). Then the splits, the
 # slow-region lines and the cache's part line. Needs b22 loaded by tools/host/b22-run.sh on this boot and the desk claimed.
 # Changes /System/Library/Extensions (ws-g3.sh's plug-in and GLD): the last thing on its boot, then put the folder's time back.
 # Dry run: scenes-part.sh --dry.
