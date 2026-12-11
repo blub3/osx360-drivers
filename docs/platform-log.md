@@ -4,6 +4,9 @@ Non-GPU platform work on Mac OS X 10.4.11 for the Xbox 360 Slim. GPU results sta
 
 ## Next step
 
+**08:05 (2026-12-11): T8b hung. PIR 0, 2, 1 under the storm on `hw22` with the lock owner patch (8 of 8) and the screen saver running: STOP at 08:02:14, about 5.2 minutes with three; the last ping 08:01:45, the last burst B154 at 08:01:40. Nothing done to the Xbox; the desk held by platform** (entry "T8b on `hw22`").
+- **Next:** read the photos for row 0's `L` and `h` (this boot's `PerProcTable` is in the entry "T8 on `hw22` not started"). The power cycle is the owner's; it boots `rfsen`. After it: confirm SSH, WindowServer, Finder and Dock, then release.
+
 **07:48 (2026-12-11): T8 not started: O1 FAIL (passes +25) because ScreenSaverEngine started at 07:43:41 and takes 35 to 47 % of Tiger's processor (perl 7.8 s against 1.6 s); nothing started; the desk held by platform; the observer armed on PIR 4** (entry "T8 on `hw22` not started").
 - **Next:** the lead's word on the screen saver and a rerun.
 
@@ -445,6 +448,51 @@ make -C XenonPlatform OSX_VERSION=tiger DARLING_SHELL= AS=/usr/bin/as \
 ```
 
 - Firmware passes no boot-args and the console has no working NVRAM. Test builds enable a feature with a personality property in the test mkext, for example `XenonPmapStats`.
+
+## 2026-12-11: T8b on `hw22`: PIR 0, 2, 1 hung after 5.2 minutes under the storm, with the screen saver running (07:48 to 08:05 by `date`)
+
+The owner's words of 07:42 (see T8 below). On the lead's call after T8 (07:4x, in the lead's thread): rerun as T8b, with two runner changes, dry-run first. The screen saver is part of the load and is left alone (it ran at T6b's and T7's hangs).
+
+**The runner:** `next7b.sh`, `next7.sh` with these changes. MD5 `ee279f52` at the start; afterwards `a26f213f`, with the screen saver's `ps` line fixed for later runs (the running copy was not touched, since `sed -i` writes a new file). Dry-run at 07:50 with the observer passing at 5.89, 2.60 and 9.98 a second: PASS, FAIL, FAIL as wanted.
+1. **O1 and O3 by rate.** They judge the observer's passes per second, over the interval of its own time base (the `tb` it stores with each pass, at 49.875 MHz). The window is 4.71 to 7.07 a second, 5.89 ±20 %, replacing "+10 to +18 in 2 s". There is no arm (`NO_ARM=1` by default); O1 only reads. Under this rule T8's O1 reads give 5.69 a second, which would have passed.
+2. **The processors first, then the storm** (T5c's order, `LOAD=storm-after.sh`). 120 s quiet on one processor, then PIR 2 and 1. The storm starts at "THREE UP".
+3. **The screen saver is recorded** every 2 minutes. `ss.txt` holds only the load: without `ww`, Tiger's `ps` cuts the command short, before the name. `ss2.txt`, a recorder from the PC started at 07:52 with `ps -c`, has the pid and the share.
+
+**The run** [measured]:
+- **O4:** PASS, 8 of 8 (07:53:48).
+- **O1:** PASS. +27 passes in 4.74 s of the time base, 5.69 a second; frozen 0, full 40, slot 0 d +1627.
+- **O2:** PASS. Medians 8.10 and 8.13 s, against 1.62 s in K2; ratio 1.004.
+- **Row 0 on one processor**, 8 reads from 07:53:45 to 07:53:57: L 0x00000000 and h - in all of them.
+- **H1 to H6:** PASS at 07:54. H4 lists `ScreenSaverEngine` 2918. H6: PIR 0 drew 5.16 ms a second, the longest draw 12,893 ticks.
+- **"3 RUNNING"** at 07:56:32 (PC).
+- **O3:** PASS at 07:56:39. PIRs 0 1 2, d +805 +582 +579, 5.52 passes a second.
+- **The storm:** "THREE UP: the storm starts" at 07:56:26 (Xbox clock, `load.txt`). The live view missed that line because its `tail` started after it.
+- **Row 0 with three running,** 3 reads at 07:57:53 and 3 at 07:59:57: L 0x00000000, h - in all of them.
+- **The screen saver** (pid 2918):
+
+| Time | Share | CPU time | Load |
+| --- | --- | --- | --- |
+| 07:52:28 | 41.7 % | 4:33.67 | 2.16 |
+| 07:58:35 | 53.5 % | 7:32.10 | 3.68 |
+| 08:00:37 (last) | 33.1 % | 8:55.44 | 5.54 3.83 2.35 |
+
+- **The hang.** STOP at 08:02:14: no heartbeat for 30 s, no ping answered in the last 10 s.
+  - The last ping: 08:01:45.71 (PC).
+  - The last burst: B154, fork 6 at 08:01:38, done at 08:01:40 (Xbox clock); 154 bursts.
+  - The last recorder line, 08:01:40: av=3, c0=296648/714750, c1=7244/72223, c2=7144/75618, ss=1 (`2918<93:Rs`), kw=0.
+  - ssh timed out from 08:01:52.
+  - So about 5.2 minutes with three under the storm: from 07:56:26 to 08:01:40 on the Xbox clock, and from 07:56:32 to 08:01:45 on the PC.
+- **Nothing was done to the Xbox after the STOP.** The lead was told at 08:02. The photos are the reading now.
+  - This boot's `PerProcTable` (in T8 below) turns row 0's `L` into a PIR.
+  - An `L` of 1, 0x80 or 0x400 would be a take that is not patched (`cacheInit`'s stores, entry "d21": the lead's messages).
+
+**For comparison,** PIR 0, 1, 2 under the storm earlier [records]: 5.5 and 7.1 min on `hw18`, 2.0 on `hw19`, 13.6 on `hw20`, 14.7 on `hw21`. This run was the first with the lock owner patch on (8 of 8), and the first with the screen saver running from the start.
+
+**Records:**
+- G5 `osx360-build/platform/records/2026-12-11/T8b/` (with `ss.txt` and `ss2.txt`).
+- G5 `osx360-build/platform/records/2026-12-11/T8-first/`: T8's records, `next7.sh` and `next7b.sh`.
+
+- **Next:** the photos (P1, P2), read for row 0's `L` and `h` and rows 1 to 3. Then the owner's power cycle; it starts `rfsen`, the stick's default since 07:41.
 
 ## 2026-12-11: T8 on `hw22` not started: O1 failed on its pass count because the screen saver had started (07:43 to 07:48 by `date`; nothing started; the desk held)
 
