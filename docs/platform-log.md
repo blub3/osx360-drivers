@@ -4,6 +4,10 @@ Non-GPU platform work on Mac OS X 10.4.11 for the Xbox 360 Slim. GPU results sta
 
 ## Next step
 
+**07:41 (2026-12-11): K2 on `hw22` in the lead's order: L0b and L0c see; L5 (3 + 4 + 5) and L2 (3 + 4) HOLD, lost 0 and inside 0 in 402.7 and 268.4 million takes; L1, L3, L4 (one core) recorded; O2 1.013; HEALTH PASS 07:39:43; released 07:39:49** (entry "K2 on `hw22`").
+- Across cores, Tiger's take holds in real mode. On one core the siblings' stores clear each other's reservations nearly always (the fails), but a rare double take there is not visible to this test.
+- **Next (the lead's call):** d22 with the owner word for one core; the stick's default back by the lead.
+
 **07:28 (2026-12-11): K1 on `hw22`: the control on one core (L0a, PIR 4 + 5, lock broken) lost 0, so the series stopped as written; across two cores (L0b) it lost 6,055,727; Tiger fine (Fires 0, HEALTH PASS 07:27:12); released 07:27:20** (entry "K1 on `hw22`").
 - The lock owner patch applied on `hw22` for the first time (8 of 8), and Tiger ran on it.
 - On one core, Tiger's barriers serialise the two threads [inferred from handbook 18964 and L0a]. So a lost-update test cannot see a double take there.
@@ -438,6 +442,50 @@ make -C XenonPlatform OSX_VERSION=tiger DARLING_SHELL= AS=/usr/bin/as \
 ```
 
 - Firmware passes no boot-args and the console has no working NVRAM. Test builds enable a feature with a personality property in the test mkext, for example `XenonPmapStats`.
+
+## 2026-12-11: K2 on `hw22` (d21), in the lead's order after K1: both controls see; **L5 and L2 hold** (lost 0, inside 0 in 402.7 and 268.4 million takes); L1, L3, L4 recorded (07:29 to 07:40 by `date`)
+
+The owner's words: the same "Yes" of 06:24, which covers the lock test series on the spare threads with Tiger on one processor; the lead passed it on for this order. The lead's rule, written before any of L1 to L5 ran:
+- L0b decides the detector across cores.
+- Then L0c (3 + 4 + 5, broken), L5 and L2, judged: lost and inside 0 means "the take holds".
+- Then L1, L3, L4, recorded only.
+
+The runner: `next8.sh` `a32f7f8d734f8698824067bde0e8aeb0`. It was changed for this order: labels ending "-nj" are not judged, every thread's seconds come from its time-base stamps, and S0 accepts a finished earlier run. Dry-run in five cases before the start.
+- Claimed 07:31; ran 07:31:59 to 07:39:25.
+- Tiger: one processor throughout (uptime 8 to 16 min, boot 07:23:11). O2 median before 1.621 s, during L5 1.642 s, **ratio 1.013**. Fires 0 throughout. Mailboxes 0 and lock 0 after. **HEALTH PASS 07:39:43** (`--no-gpu-suite`).
+- Released 07:39:49. Records: `session-baseline/2026-12-11/K2` and G5 `records/2026-12-11/K2`.
+
+| Test | PIRs | Takes per thread | Counter | Lost | Inside | Waits | Fails | Seconds (time base) |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| L0b, broken | 3 + 4 | 2^24 | 27,390,556 | 6,163,876 | 709 / 525 | 3,929,688 / 3,500,389 | 0 / 0 | 4.52 / 4.43 |
+| L0c, broken | 3 + 4 + 5 | 2^24 | 44,230,332 | 6,101,316 | 660,203 / 1,146,050 / 982,099 | 1,692,037 / 5,240,852 / 5,352,423 | 0 / 0 / 0 | 4.25 / 7.56 / 7.58 |
+| **L5** | 3 + 4 + 5 | 2^27 | 402,653,184 | **0** | **0** | 21,299,401 / 254,129,812 / 268,090,022 | 20,865,044 / 177,302,233 / 184,880,663 | 38.31 / 99.91 / 103.11 |
+| **L2** | 3 + 4 | 2^27 | 268,435,456 | **0** | **0** | 129,849,266 / 134,082,560 | 128,873,304 / 133,326,771 | 60.33 / 61.31 |
+| L1 (not judged) | 4 + 5 | 2^27 | 268,435,456 | 0 | 0 | 134,206,986 / 109,497,516 | 67,054,977 / 54,709,343 | 70.09 / 64.39 |
+| L3, no kill (not judged) | 4 + 5 | 2^27 | 268,435,456 | 0 | 0 | 134,191,393 / 134,047,711 | 134,170,985 / 133,805,240 | 69.95 / 69.92 |
+| L4, own line (not judged) | 4 + 5 | 2^27 | 268,435,456 | 0 | 0 | 59,531,776 / 88,073,530 | 53,621,670 / 48,629,889 | 60.91 / 66.61 |
+
+The time base is read at 49.875 MHz. The rate across cores with the real lock: about 2.2 million takes per second per thread (L2).
+
+**Reading:**
+- [measured] **Tiger's take, in real mode, on a lock of our own, held across cores**:
+  - between two cores (L2): 268 million takes;
+  - with the pair plus a third (L5): 403 million takes.
+  In both, lost 0 and inside 0. The same detector, in the same arrangements, lost 18 % (L0b) and 12 % (L0c, plus 2.79 million overlaps) with the lock broken. **The pair-plus-third fault was not seen.**
+- [measured] **Limits:**
+  - The threads of one core stay outside what this detector can see (K1's L0a).
+  - The `tlbie` half of Tiger's section is not in the test.
+  - 2^27 per thread is minutes of hammering. How many takes of 0x5180 Tiger makes in its 2 to 65 minutes before a hang is [unknown].
+- [measured] **On one core with the real lock (L1, L3, L4), the siblings meet constantly:**
+  - In L1 and L3 there is about one wait per take.
+  - There are 0.4 to 1 failed `stwcx.` per take. A failed `stwcx.` means the lock word read 0 and the reservation was gone by the store.
+  - Without the kill store (L3) the fails rise to one per take, so they do not come from our kill.
+  - [inferred from the fails, against handbook 8164] The sibling's stores to the lock's granule do clear the other thread's reservation on this core, at least nearly always. That is the mechanism the double-take hypothesis needed to fail, and here it works.
+  - Whether it fails rarely is not shown: a rare failure on one core would show only as a missing fail, which no count here can see [inferred].
+- [measured] **Layout:** with the lock alone in its granule (L4, Tiger's layout), there are fewer waits and fails than with the counter beside it (L1). Lost 0 either way.
+- [unknown] Why L0c's overlaps (2.79 million) are so much higher than L0b's (1,234).
+
+**What is left for the hypothesis:** a double take between the two threads of one core, which this test cannot see. To see it, the owner word (entry "K1", design only): each thread stores its PIR right after the take and checks it just before the release, with the broken-lock control on 4 + 5 first. One build (d22). Otherwise the hang's cause lies outside the take's lock word: the `tlbie` half, or something else (entry "T7", answer 3).
 
 ## 2026-12-11: K1 on `hw22` (d21): the control on one core is blind, so the series stopped after L0 as written; across two cores the control sees (07:24 to 07:28 by `date`)
 
