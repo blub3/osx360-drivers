@@ -487,6 +487,53 @@ make -C XenonPlatform OSX_VERSION=tiger DARLING_SHELL= AS=/usr/bin/as \
 
 - Firmware passes no boot-args and the console has no working NVRAM. Test builds enable a feature with a personality property in the test mkext, for example `XenonPmapStats`.
 
+## 2026-12-11: what Linux does at place 8 on this chip: the same four instructions, but a `ptesync` before the `tlbie` and its waiters spinning at low thread priority (host lane, 14:18 to 14:24 by `date`; while T12 runs; the lead's request after the owner's question of 14:18)
+
+**Sources** (public text, read with `python3 -I` only; addresses in `session-baseline/2026-12-11-linux-tlbie-src/SOURCE.txt`):
+- the Xbox 360 Linux patches (`Free60Project/linux-kernel-xbox360`: `patch-7.3-xenon0.30.diff`, `patch-3.10.7-xbox0.11.1.diff`, `xenon-7.3.defconfig`);
+- Linux v6.17 (`hash_native.c`, `mmu.h`, `processor.h`, `simple_spinlock.h`, `vdso/processor.h`);
+- the CBE handbook text;
+- Tiger's kernel disassembly (scratchpad).
+
+**(1) Does Linux on this chip issue the same sequence as Tiger's routine at 0xa2d40?**
+- **The four instructions are the same and in the same order:** `tlbie; eieio; tlbsync; ptesync` under one global lock, with interrupts off [read: `hash_native.c` 215 to 236; callers use `local_irq_save`].
+- The Xbox patches change nothing in it [read: no `tlbie`/`tlbsync`/`ptesync` line in either patch]. Xenon's MMU flags are `MMU_FTRS_DEFAULT_HPTE_ARCH_V2 | MMU_FTR_CI_LARGE_PAGE`, which include `MMU_FTR_TLBIEL` and not `MMU_FTR_LOCKLESS_TLBIE`, so the lock is taken [read]. The defconfig has `SMP=y`, `NR_CPUS=6` [read].
+- How stable Linux is with six threads under a load like ours: [unknown].
+- **The differences** [read]:
+  - **a. A barrier between the lock and the `tlbie`.**
+    - Linux: lock (acquire: `isync`), **`ptesync`**, then the `tlbie`.
+    - Tiger: clears the PTE, does a `sync` (L = 0) **before** it takes the lock (0xa2d9c), takes it without `isync`, and goes straight to the `tlbie`.
+  - **b. The waiters' thread priority.**
+    - Linux spins on the tlbie lock at low thread priority (`arch_spin_lock`: `HMT_low` = `or 1,1,1` while the lock is held, `HMT_medium` = `or 2,2,2` after). It spins the same way on the PTE lock (`native_lock_hpte`: `spin_begin`/`spin_end`, the same two instructions on this architecture level).
+    - **Tiger's waiters spin at unchanged priority:** the TLB-lock spin at 0xa2dec to 0xa2df8, the group-lock spin at 0xa2e28 to 0xa2e34, and the `hw_lock_to` and `lck_mtx_lock` spins have no priority instruction.
+  - **c. Local invalidation.** Linux uses `tlbiel` (no broadcast, no global lock) when the caller says the mapping is used only by this processor. Tiger always broadcasts.
+  - **d. Translation.** Linux runs this with translation on; Tiger runs it in real mode.
+- Every other `tlbie` in Tiger is under the same lock, except the exported bare `_tlbie` (no caller in the kernel) [read]. XenonPlatform has none; its start code uses `tlbiel` once per thread start [read].
+
+**(2) Is there a documented condition under which `ptesync` cannot complete?**
+- **None found for the PPE** [read: the handbook searched for deadlock, livelock and hang].
+- The nearest:
+  - `ptesync`: "The IU holds at issue until all queues and pipelines have drained" (42765ff).
+  - `sync` with L = 0 or 1 blocks both threads; for `ptesync` this is not said (18965).
+  - The TLB has 1024 entries shared by both threads (4223).
+  - Only one processor element per partition may have a `tlbie` out at a time (5254).
+  - In the SPEs' memory unit (not on this chip), a pending TLBIE is not forced to complete under three livelock conditions, one of them PTE fetch, unless `SMM_HID[ATO_TLBIE_Comp]` is set (6206 to 6212). That is the only documented "TLBIE does not complete" case in the family.
+- **[inferred], a candidate, not shown:**
+  - The two threads share the issue unit.
+  - If `ptesync` does not block the sibling (unlike `sync`), a sibling spinning at full priority keeps issuing loads, and "all queues drained" may not come.
+  - That would need the holder's sibling to be running and spinning, which fits "every hang had core 0's pair". It does not by itself explain why 0 + 1 alone never hung, or the marks' effect on three.
+
+**(3) Which change in our stubs follows**, each a candidate with its test:
+- **A. Waiters at low priority, as Linux.**
+  - In the spin loops of the eight take places, and of the group lock, `or 1,1,1` while waiting and `or 2,2,2` before the retry.
+  - It is one or two stub words per loop, in d23's frame, behind a new parts bit.
+  - Test: T11's set (PIR 0, 1, 2, 3, 5) under the storm for 60 min with the bit on. A clean run has a chance of e^-13 at T11's rate. A hang names the holder and stage as now.
+- **B. Linux's barrier.** A `ptesync` (and an `isync`) after the take, before the `tlbie`. One more stub word, its own bit, the same test.
+  - A and B are separate bits. So a pass of one can be checked with the other off on the same boot, by d23's runtime switch on one processor.
+- **C. `tlbiel` for local pages:** not possible in this low routine. It has no information about which processors use a mapping [read: its inputs are the mapping and the page table]. Not proposed.
+- **A first:** it is the one difference that bears on the two threads of a core, where every hang had a pair running. That is [inferred]; the test decides.
+- A and B can be built as d24 on `hw25`'s frame. Both are stores of instructions into the free `__TEXT` bytes, like d22's stubs. No new imports.
+
 ## 2026-12-11: T12 on `hw23`, criteria (written 14:04 by `date`, before the run): leg 1 PIR 0, 2, 3 for 40 min; leg 2 PIR 0, 2, 3, 5 for up to 360 min
 
 The owner's words, 13:57 through the lead: "Yes, run the test while I am away", to: "May I run that test while you are away: processors 0, 2 and 3 on `hw23` for 40 minutes, then, only if there was no hang, with processor 5 added for up to 6 hours?" (under the quick load; desk log 13:57). The lead chose this order in place of E1/E2 above.
