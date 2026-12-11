@@ -1,4 +1,4 @@
-# Design study: WindowServer's pictures without the hash or the copy
+# E-07 design study: WindowServer's pictures without the hash or the copy
 
 Decision 28 (the lead, 2026-12-11 10:08). This is a host-lane study only: no kernel code yet. Written by the `gpu` thread on
 2026-12-11.
@@ -6,8 +6,8 @@ Decision 28 (the lead, 2026-12-11 10:08). This is a host-lane study only: no ker
 Marks: [V] measured on the Xbox; [S] read in a named source; [I] inferred from those; [U] not known.
 
 **About the name.** Decision 27 (b) and the plan log of 08:50 call this "E-06". That was my mistake. The roadmap's E-06 is
-"Memory export" (a shader writing linear memory), which is something else. This study needs an ID of its own; the lead
-gives it one.
+"Memory export" (a shader writing linear memory), which is something else. This study is roadmap task **E-07**. By
+decision 30 (the lead, 2026-12-11) its first step waits until level 2 passes.
 
 ## 1. What it would gain, from the measurements
 
@@ -21,7 +21,7 @@ The source is queue 49's run 2: cap 1.5M, 2026-12-11 08:32 to 08:50, `gpu-work/s
 | Staged before the paced wait | 11.7 |
 | — of which the hash | 8.7 |
 | — of which the write | 0.6 |
-| Paced wait, submit and the rest | 13.0 |
+| Drawing into the private surface, the paced wait, the submit | 13.0 |
 | Drawn after the wait | 2.4 |
 | **GPU path, total** | **27.0** |
 
@@ -39,7 +39,7 @@ with 3,726.7 MiB hashed. [V]
 **What this means for level 1.**
 - Without the hash, the 800 x 600 move would cost about 57.0 − 8.7 + (the cost of the new check, item 7.3) ≈ 49 ms. [I]
 - With no staging at all (route B, section 3) it would be about 57.0 − 11.7 + (the cost of the pieces) ≈ 46 ms. [I]
-- **Neither reaches level 1's 33 ms.** The paced wait (13 ms) and WindowServer's own work stay.
+- **Neither reaches level 1's 33 ms.** WindowServer's own work and the rest of the GPU path stay. The 13.0 ms holds three parts, and only their sum is logged per update: the GPU's drawing into the private surface (about 4.6 ms at the measured 8.8 ns per pixel), the paced wait (about 6.5 ms on average for rows 354 to 990, if the beam's position is uniform over 1,125 lines), and the submit (about 2 ms, the remainder) [I]. The run's average wait over all updates was 8.4 ms [V].
 - So the cap (queue 51) remains the answer for level 1's window move. This study is about CPU time and the share beyond
   the cap. It does not replace the cap.
 

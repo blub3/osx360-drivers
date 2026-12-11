@@ -93,6 +93,7 @@ The tasks of `docs/GPU-DRIVER-ROADMAP.md`. Update a row exactly as the rows abov
 | E-04 GPU interrupt (at most 2 reboots) | open | | | |
 | E-05 Second-start stall (at most 3 reboots) | in progress: comment corrected; b01 dumps at load and after 100 presents seen; "at stop" at the next unload | Claude | this commit | |
 | E-06 Memory export (optional, after B-10) | open | | | |
+| E-07 Source pages: change bits instead of the hash; in-place reads (optional) | waiting for level 2 (decision 30) | Claude | `bf48b0c` (study) | `docs/gpu-source-pages-study.md` |
 | A-01 Freeze check mode | done | Claude | this commit (tag `gpu-check-mode-1`) | `GLDriverXenos-check` = `alonews` `b86d41d4…`; variant table in `make-gld.sh`; G5 host tests all PASS |
 | A-02 Acceptance scenes and targets | in progress: scenes 1 to 9 scripted (`tools/gpu/scenes/`), software baseline A1 recorded (27 of 27 runs; scene 9 needs one unrecorded opening first) | Claude | this commit | Medians in the log (A1); composite runs with B-10 |
 | B-01 Kernel: screen surface interface | done: all hardware criteria met on the b01 boot (39,555 presents in 11 min, 10 kills back in 0 ms) | Claude | this commit | The second scanout buffer as the screen surface, shown directly (decision in the log) |
@@ -132,6 +133,20 @@ The tasks of `docs/GPU-DRIVER-ROADMAP.md`. Update a row exactly as the rows abov
 
 Newest first.
 
+- **2026-12-11 10:40, after the merges (`main` 8124f77 = b22 + GLD b17 and r8's reuse and quick, the owner's OK of 10:13, the lead's merges): main merged into this branch (54fde23); "part" reverted (b2603c7); the study is E-07 and waits for level 2 (decision 30); the paced wait answered.**
+  - **The revert:** after it, XenosGLD, libxenos, XenosGPU and XenonPlatform are byte for byte 9d99f30's (GLD r8). So a later merge of this branch brings no part code. `ws-g3.sh`'s limits pattern goes back to r8's; `scenes-cap480.sh --dry` passes again (exit 0, the limits line with `reuse quick`). The same commit removes `tools/gpu/__pycache__/macho.cpython-312.pyc` (build output from ee56b82, 2026-11-25, now also in `main`).
+  - **E-07** in the roadmap and the table: "Source pages: change bits instead of the hash; in-place reads (optional)". It waits until level 2 passes (decision 30).
+  - **Correction to the study:** the 13.0 ms of an 800 x 600 move is not all paced wait. It holds the GPU's drawing into the private surface (about 4.6 ms at 8.8 ns per pixel), the paced wait, and the submit. Only their sum is logged per update.
+  - **The paced wait (the lead's question):**
+    - **What it is for:** B-09. The update is copied into the surface the screen shows, so the copy waits until the scanout has passed the update's rows. Otherwise the screen shows half the old and half the new picture (tearing, criterion 5 (a) of queue 33).
+    - **Whether a large move needs it:** yes, as long as the copy goes into the shown surface. Two ways leave the WindowServer thread free instead:
+      - two full-screen buffers flipped in the blank (`XenosGPU_Flip.cpp`), at the cost of keeping both buffers in step;
+      - the GPU waits for the scan line itself in its command stream, which is a checker change (the owner's).
+    - **The cost without it:** not logged per update; the code logs the wait only for the first five. For rows 354 to 990, a beam position spread evenly over 1,125 lines predicts 6.5 ms on average [I]; the run's average over all updates was 8.4 ms [V].
+    - So the move would be about 50 ms without the wait, and about 41 ms without the wait and the hash. Neither alone is what keeps it over 33 ms: the GPU path's whole 27 ms adds to about 30 ms of WindowServer's own work per move. The cap (queue 51) stays.
+    - A GLD log word that records every update's wait would measure it. That is a GLD-only change, for a later run; queue 51's GLD stays r8.
+  - **Next step (10:40, 2026-12-11):** C-05's host-lane work (decision 29), criteria before any console run; queue 51 at about 12:00.
+
 - **2026-12-11 10:23, queue 35's run sheet (the lead, 10:20): two changes taken, one wording of criterion 1 amended before any run.**
   - **Step 2, the reference:** the owner watches the eject start of `rfsen` that queue 51 gets (about 12:00) instead of a start of its own. Criterion 1 (entry 2026-12-07 17:39) said "in the same sitting". It now reads: **a watched eject start of the default on the same day, on the same screen with the same settings, from power-on to the desktop.** The purpose stays: to know whether the default shows the moment at all. Hours between the two starts do not change what the screen shows at that point of a start. If the owner does not watch the 12:00 start, criterion 1 has no reference and stays "not decided", as written.
   - **Step 5, the `rfsen` start after `fsw1`, dropped:** criteria 2 to 4 are all judged on the `fsw1` boot itself; the start after it was only the way back. `stick-fsw.sh restore` and its checksums stay, and the next start is the next profile in the lead's sheet.
@@ -145,7 +160,7 @@ Newest first.
   - **Route B later:** the GPU reads the pages in place, one row at a time in pieces of at most one page. It needs the checker to accept wired user pages, which is the owner's decision.
   - **First step proposed:** a test kext `XenosPageWatch` loaded by hand, plus `page-watch-test` (two mappings of shared memory, 2,000 rounds). One console run inside a claim, with seven criteria (study, section 6): 0 missed changes; a poll of 470 pages at most 1.0 ms; wired pages back after unwatch and after `kill -9`; the change bits set again before unwiring. No restart, no stick change. Its link check decides whether it can run without XenonPlatform's resolver.
   - **Open** (study, section 7): Tiger's `kextload` against symbols outside the boot set; whether the Xenon sets the change bit in hardware; the UPL commit path that `complete()` takes; whether WindowServer's sources are the applications' backing stores.
-  - **Next step (10:19, 2026-12-11):** queue 51 when the lead hands over the desk; the build of section 6 only after the lead's word on the study.
+  - Was next step (10:19, 2026-12-11): queue 51; the build of section 6 after the lead's word (decision 30: it waits for level 2).
 
 - **2026-12-11 08:56, host lane (decision 27 (a)): the cap 480,000, from queue 49 run 2's own updates; queue 51 prepared. Not run on the Xbox.**
   - **What the rule keys on: the update's size (the attach shape's pixels).** Three keys were compared on run 2's 4841 updates (`tools/gpu/cap-sim.py` and a scratch model):

@@ -38,7 +38,7 @@ Status values used here: PLANNED, READY (no open prerequisite), BLOCKED, OPTIONA
 | Phase | Content | Ends with |
 | --- | --- | --- |
 | D | Decisions only the owner can take | D-01 to D-03 answered |
-| E | Bounded experiments that decide the design | E-01 to E-03 done (E-04 to E-06 run alongside) |
+| E | Bounded experiments that decide the design | E-01 to E-03 done (E-04 to E-07 run alongside) |
 | A | Close the open step 4.3 work | Check mode frozen and tagged |
 | B | Direct composition and Quartz Extreme | **Milestone 7 = maturity level 1**: preview release, hand-loaded |
 | C | Robustness and integration | **Milestone 8 = level 2**: in the mkext, merged into `main` |
@@ -79,6 +79,7 @@ flowchart LR
   C02 --> C05
   C05 --> C06["C-06 endurance"]
   C06 --> C08["C-08 level 2, merge"]
+  C08 -.-> E07["E-07 source pages"]
   C07["C-07 test bench groups"] --> C08
   B10 --> G01["G-01 interface spike"]
   G01 --> G02["G-02 app surfaces"]
@@ -231,6 +232,19 @@ flowchart LR
 - **Done when:** recorded. Do not start it before level 1.
 
 ### Phase A: close the open work
+
+#### E-07 Source pages: change bits instead of the hash; in-place reads (optional)
+
+- **Status:** WAITING until level 2 passes (decision 30, 2026-12-11). **Complexity:** M (route A), L (route B). **Risk:** medium (route A: a kext that clears change bits); high (route B: loosens the checker). **Cost:** R2 for route A's first step.
+- **Description:** Route A: the kernel watches the change bits of the pages under each cached client-storage source, with one generation per page, so the GLD hashes a source only when one of its pages changed. Route B: the GPU reads those pages in place, row by row in pieces of at most one page, with no copy.
+- **Reason:** In queue 49 (2026-12-11) almost all hash time (3,726.7 MiB, about 23.9 s of 24.5 s) went to proving that a source had not changed. GLEngine's revision is no change signal (texlog). Neither route brings an 800 x 600 move under 33 ms, so it does not replace the cap for level 1.
+- **Prerequisites:** level 2 (C-08). For route B, also the owner's decision on the checker.
+- **Files:** a test kext `XenosPageWatch` (first step), later `XenosGPU/src/XenosGPUClient.cpp`, `XenosGLD/src/xenos_texture_cache.c`; XenonPlatform's boot-time symbol resolver (a `shared:` change) for the mkext.
+- **Approach:** `docs/gpu-source-pages-study.md` (`bf48b0c`): Tiger's interfaces read in xnu-792.24.17, the work, the risks and the unknowns.
+- **Validation:** the study's section 6: one console run of the test kext and `page-watch-test`, seven criteria; then a scene run with `pages check`.
+- **Expected results:** the hash of unchanged sources replaced by a poll of their pages (predicted at most 1 ms per 470 pages, against 8.7 ms).
+- **Acceptance criteria:** 0 missed changes in the test program and in the scene run's check mode; wired pages back after unwatch and after a killed client; the change bits set again before unwiring.
+- **Done when:** recorded, and route A either used or closed with its reason.
 
 #### A-01 Freeze check mode
 
