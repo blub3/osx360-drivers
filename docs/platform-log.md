@@ -4,6 +4,10 @@ Non-GPU platform work on Mac OS X 10.4.11 for the Xbox 360 Slim. GPU results sta
 
 ## Next step
 
+**14:04 (2026-12-11): T12 prepared and dry-run; it starts on the lead's release after the `hw23` start** (entry "T12 on `hw23`, criteria").
+- Leg 1 is PIR 0, 2, 3 for 40 min; leg 2, only without a hang, is 0, 2, 3, 5 for up to 360 min.
+- The owner's words: 13:57.
+
 **14:01 (2026-12-11): E1 and E2 prepared, not run** (entry "the next multicore test").
 - E1 is PIR 0, 2, 3, 5 (core 0 alone); E2 is PIR 0, 1, 2, 3 (core 0's pair). Both on `hw23` under the storm, 40 min each.
 - `next7e.sh` `2e058e2c`, `storm-after4.sh` `9c386ace`, dry-run PASS. No build.
@@ -482,6 +486,39 @@ make -C XenonPlatform OSX_VERSION=tiger DARLING_SHELL= AS=/usr/bin/as \
 ```
 
 - Firmware passes no boot-args and the console has no working NVRAM. Test builds enable a feature with a personality property in the test mkext, for example `XenonPmapStats`.
+
+## 2026-12-11: T12 on `hw23`, criteria (written 14:04 by `date`, before the run): leg 1 PIR 0, 2, 3 for 40 min; leg 2 PIR 0, 2, 3, 5 for up to 360 min
+
+The owner's words, 13:57 through the lead: "Yes, run the test while I am away", to: "May I run that test while you are away: processors 0, 2 and 3 on `hw23` for 40 minutes, then, only if there was no hang, with processor 5 added for up to 6 hours?" (under the quick load; desk log 13:57). The lead chose this order in place of E1/E2 above.
+
+**The runner** (session-baseline): `t12.sh` `077dd2c6`.
+- **Leg 1 (T12a):** PIR 2 and 3 started after PIR 0, the observer armed fresh, 40 min.
+- **Leg 2 (T12b):** only if leg 1 printed `RESULT T12a END`. PIR 2, 3 and 5 started again on the same boot, the observer not re-armed (slots 0 2 3 kept), up to 360 min.
+- Each leg runs `next7f.sh` `0d70243d`, which is `next7e` with the storm script chosen by the count: `storm-after.sh` `b687eac8` for three, `storm-after4.sh` `9c386ace` for four, each checked by its MD5 on the Xbox.
+- Before any processor starts, on one processor: `kextstat` with load addresses (`kextstat.txt`) and the `PerProcTable` (`ppt.txt`). The `PerProcTable` is read again at "N RUNNING" (`ppt-run.txt`).
+- The start checks: O4, O1, O2, each start checked by `hw.availcpu`, and O3 on slots 0 2 3 in both legs.
+- Dry runs at 14:03:
+  - leg 1 PASS;
+  - leg 2 PASS with slots 2 and 3 parked from leg 1;
+  - the wrapper's chain from leg 1's END to leg 2.
+
+**Criteria.**
+- **HANG** = the runner's STOP: no heartbeat for 30 s and no ping in the last 10 s. After a hang nothing is done to the Xbox; the screen stands for the owner's photo.
+- **Leg 1** (PIR 1 parked; core 0 runs PIR 0 alone, core 1 a pair):
+  - **Hang, L names logical 0:** PIR 0 holds while its sibling is parked. "The holder's own sibling must run" is out, and "PIR 0 must hold" stands.
+  - **Hang, L names logical 2 or 3:** "PIR 0 must hold" is out. The holder had its sibling running, so "a running sibling" stands.
+  - **No hang in 40 min:**
+    - PIR 0, 1, 2 without the marks hung after a mean of 8.0 min (six runs). By that rate, 40 min clean has a chance of e^-5, about 7 in 1,000.
+    - But PIR 0, 1, 2 with the marks ran 140 min clean (T9, T10). So with the marks a clean leg 1 alone does not separate "core 0's pair is needed" from "the marks hold three".
+    - Leg 2 then adds the count.
+- **Leg 2** (four in Tiger, PIR 5 beside the observer on core 2):
+  - **Hang, L names logical 0:** as above, with four.
+  - **Hang, L names logical 2, 3 or 5:** "PIR 0 must hold" is out. Logical 5's sibling is the observer, so a sibling outside Tiger would count.
+  - **No hang in 360 min:**
+    - Five with core 0's pair hung in 4.6 min. At that rate 360 min clean has a chance below e^-78.
+    - Then "core 0's pair is needed" is strongly favoured over "the count alone": four without the pair against five with it, one run each.
+- A holder outside slots 0 to 2 shows `h ?` with its place and stage; `ppt-run.txt` names it by L's page.
+- Reports to the lead: leg 1's "3 RUNNING", leg 1's end, leg 2's "4 RUNNING", each hour of leg 2 in one line, a STOP at once, the end.
 
 ## 2026-12-11: the next multicore test, E1 and E2: four processors with and without core 0's pair on `hw23` (designed and prepared on the host lane, 13:57 to 14:01 by `date`; not run; criteria written before any run)
 
