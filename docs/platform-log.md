@@ -4,6 +4,10 @@ Non-GPU platform work on Mac OS X 10.4.11 for the Xbox 360 Slim. GPU results sta
 
 ## Next step
 
+**14:38 (2026-12-11): d24 built and the runner dry-run; not run** (entry "d24, parts A and B").
+- `XH26.MKE` `08f47253…`; the ELF and Tiger's checks are the lead's.
+- The run (`d24run.sh`): T11's set, leg A with A on for 60 min, then leg B with A off on the same boot. It needs the owner's own words for its processors.
+
 **14:04 (2026-12-11): T12 prepared and dry-run; it starts on the lead's release after the `hw23` start** (entry "T12 on `hw23`, criteria").
 - Leg 1 is PIR 0, 2, 3 for 40 min; leg 2, only without a hang, is 0, 2, 3, 5 for up to 360 min.
 - The owner's words: 13:57.
@@ -486,6 +490,58 @@ make -C XenonPlatform OSX_VERSION=tiger DARLING_SHELL= AS=/usr/bin/as \
 ```
 
 - Firmware passes no boot-args and the console has no working NVRAM. Test builds enable a feature with a personality property in the test mkext, for example `XenonPmapStats`.
+
+## 2026-12-11: d24, parts A (the waiters at low priority) and B (`ptesync` after the take) (`hw26`; host lane, 14:25 to 14:38 by `date`; built, not run); the run's criteria, written before any run
+
+The order: the lead's after the Linux page ("build d24 now, host lane only"), under the owner's 13:53 words "Perhaps Platform can prepare the next multicore test." Running it needs the owner's own words for its processors.
+
+**What it does** (`platform/hw1-hangwatch` `68edb45`, XenonPlatform 0.0.5d24; main `9cdabb8` merged first, `fbdb9e9`):
+- `XenonHangWatchLockMarksParts` now 0 to 63, default 15: the marks exactly as d22/d23 (`hw23`, T11), A and B off.
+- **A (16):** the five wait loops jump at their first word to a stub `or 1,1,1; li rK,0x5300; stwcx.; lwz; test.; bne -8; or 2,2,2; b retry`. A waiter spins at low thread priority while the word is held and is back at medium before every retry, as Linux's `HMT_low` / `HMT_medium` around its spin.
+- **B (32):** the word after each take's `bne` jumps to `isync; ptesync; <that word>; b <next>`, Linux's barrier between the lock and the `tlbie`. At place 4 this site is the `tlbie` loop's head, so the barrier runs before every `tlbie` of a block (Linux: once before the loop).
+- Stubs in the free `__TEXT`: A at 0x360500 to 0x3605A0, B at 0x3605C0 to 0x360600; d22's stay at 0x360380 to 0x360480. At 15 they are written and unreached.
+- Boot checks before any word: the six words of each wait loop and the word at each B site exactly Tiger 10.4.11's, V=R, the free bytes zero.
+- The runtime switch is d23's (`xhwbeat-d23 parts VALUE`, refused while a second processor runs Tiger). `XenonHangWatchLockMarksState` now has 25 words: per place li, tlbsync, the two stores, the wait loop's first word, the B site; then `G` and the group lock's. Boot line `Hang watch d24 (`.
+
+**The handbook check for A** [read: CBE Programming Handbook 1.1, 10.6.2, Tables 10-6 and 10-7; measured: MSR]:
+- `or 1,1,1` sets low priority, `or 2,2,2` medium, `or 3,3,3` high. In hypervisor state every change is allowed. In supervisor state some depend on TSCR, and a disallowed change is ignored without an exception.
+- Tiger runs with MSR[HV] = 1 (`0x1000000000009030` on PIR 0, measured 2026-11-24), so both changes take effect. Real mode (IR = DR = 0) does not change the privilege state.
+- **Every path out of the stub passes `or 2,2,2`:** the only branch leaving it is the last word, after `or 2,2,2`; the `bne` goes back inside [measured: `lmab-check.py` on the G5's `otool` of the stub words].
+- **Not covered by this check** [unknown]: whether the chip changes the thread's priority on an interrupt. An interrupt taken inside the stub runs its handler at the priority the stub set (slower, not wrong) and returns into the loop, which still leaves through `or 2,2,2`. At the four places Tiger has external interrupts off around the take [read]; for the group lock's callers this was not checked.
+
+**What A reaches, and what it cannot** (the test's limit) [read: `otool` and `nm` of `mach_kernel` `def99c6e`]:
+- Tiger has 44 spin idioms `li rX,0x5300` (Tiger's 970 spin hint). A changes 5:
+  - the TLB-lock waits of places 3, 4, 6, 8 (0x9da24, 0x9dd0c, 0xa0400, 0xa2de4);
+  - the PTE group lock's wait at 0xa2e20 (the routine at 0xa2e00 that places 7 and 8 call).
+- Not reached: `hw_lock_lock` / `hw_lock_to` (`hwllck`, `hwltlck`), `lck_mtx_lock` and its unlock waits (`mlck*`, `mltlck*`, `mulck*`), the simple and spin locks (`slck`, `stlck`), the rw locks (`rwl*`, `rwtl*`, `rwld`), the funnel (`entfsect`, `retfsect`), `hw_lock_mbits`, `hw_dequeue_atomic`, `hwcsatomic`, five more waits in and after `hw_protect_gv` (0xa29cc, 0xa2b00, 0xa2f04, 0xa2f60, 0xa2fc0), one in `handlePF` (0xa0494), `hw_rem_map`'s none, and the waits in `save_recover`, `hw_test_rc`, `invalidateSegs`, `switchSegs`, `fpu_*`, `vec_*`. The function names are the nearest `nm` symbol before each address.
+- So a clean run with A says: the TLB and group lock waiters at medium priority are needed for the hang. A hang with A says only that these five are not enough; the other 39 still spin at medium.
+
+**Checks** [measured]:
+- Host test PASS, 0 failures: values 0 15 16 31 32 47 48 63; addresses, Tiger's words and the targets in the test read from `otool`, not from the code under test.
+- `lmab-check.py` PASS, 0 failures, against the G5's `otool -tv`/`-t` of `mach_kernel.tiger` and of the 56 stub words: each wait loop has Tiger's shape, its retry is a `lwarx`, and its first word is entered only from its take's `bne`; the B sites follow the take's `stwcx.`/`bne` and are no branch (place 4's is also the `tlbie` loop's target from 0x9dc48); value 0 leaves Tiger's words; 48 branches to the stubs.
+- Two clean G5 builds (`d24a`, `d24b`): 0 warnings, identical `8729cba5…`. 502 imports, the list identical to `hw23`'s; no 64-bit division. `xenon_hw_obs.o` byte-identical to d23's.
+- **`XH26.MKE` `08f47253db540641b4aa049642e0cf54`**, 510,464 bytes, inside the window of earlier boots (479,840 to 556,288). From `XRSN.MKE` `92025222…` by `repack_kext.py`; the other 7 kexts byte-identical.
+- `Info.plist.hw26` `8c471c17…`: byte-identical to `hw25`'s (Parts 15; the observer on PIR 4). Archive: G5 `osx360-build/platform/hw26-mkext/` with `MD5SUMS` (14:33:22). `xhwbeat-d23` `7c9e36d5…` unchanged (d24 changed only its comment).
+- The ELF and Tiger's checks are the lead's at a free desk.
+
+**The runner** (session-baseline): `d24run.sh`, two legs on one boot, each `next10.sh` (`next7f.sh`, T12's, plus d23's O6 for 25 words, `lmw-d24.txt` from the host test).
+- **Leg A (D24a):** parts 31 set on one processor and its 25 words checked (O6), then O4, O1, O2; PIR 1, 2, 3, 5 started one at a time (T11's set); O3 on slots 0 1 2; the storm from five up; 60 min or a STOP.
+- **Leg B (D24b),** only after `RESULT D24a END`: parked to one by leg A's end, parts 15 (A off: T11's words exactly), O6, the same set started again, the observer not re-armed; 60 min or a STOP.
+- Dry runs 14:34 to 14:36: leg A PASS; leg B PASS with the slots parked; the chain from leg A's END to leg B; O6 FAIL and nothing started for a wrong value, a wrong word, a refused set and a wrong `xhwbeat` MD5. (In the chained dry run leg B's O1 failed from the stub's carried-over counter, as in T12's dry run; T12's leg 2 shows the real case at about 14:53.)
+
+**Criteria** (for D24, written 14:38 by `date`, before any run):
+- **HANG** = the runner's STOP: no heartbeat for 30 s and no ping in the last 10 s. After a hang nothing is done; the screen stands for the owner's photo, and L is read as for T11.
+- **Starts:** O6, O4, O1, O2 PASS, each start checked by `hw.availcpu`, O3 PASS; any FAIL: nothing started.
+- **The base:** the same set with the marks hung once, after 4.6 min (T11). Three without the marks hung after a mean of 8.0 min (six runs). One run of five is a weak rate; the numbers below use the three-processor mean as the slower case.
+- **Leg A, A on:**
+  - **Hang:** these five waiters at low priority do not prevent the hang. L names holder, place and stage as in T11.
+  - **No hang in 60 min:** if A changed nothing, at a mean of 8.0 min a clean hour has a chance of e^-7.5, about 6 in 10,000 (at T11's 4.6 min, e^-13). Leg B follows.
+- **Leg B, A off, the same boot:**
+  - **Hang within 60 min after a clean leg A:** the control. A is then strongly indicated: one boot, one run each, nothing else changed but A's five words.
+  - **No hang in 60 min:** neither leg hung. T11's rate is in doubt (two clean hours of five with the marks), and A is not shown. Next: a longer leg B, or B's boot.
+- **B** stays for the next boot's question (parts 47: B on, A off; or 63).
+- **At the end without a hang:** park, `xbox-health.sh --no-gpu-suite`, release with the Xbox up on one processor.
+- **Reports to the lead:** "5 RUNNING" of each leg, leg A's end, each 30 min in one line, a STOP at once, the end.
 
 ## 2026-12-11: what Linux does at place 8 on this chip: the same four instructions, but a `ptesync` before the `tlbie` and its waiters spinning at low thread priority (host lane, 14:18 to 14:22 by `date`; while T12 runs; the lead's request after the owner's question of 14:18)
 
