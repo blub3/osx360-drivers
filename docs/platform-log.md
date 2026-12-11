@@ -4,6 +4,9 @@ Non-GPU platform work on Mac OS X 10.4.11 for the Xbox 360 Slim. GPU results sta
 
 ## Next step
 
+**15:00 (2026-12-11): T12 leg 2 runs (PIR 0, 2, 3, 5, since 14:58:40, to 20:58:22 at the latest); leg 1 was clean for 40 min** (entry "T12 leg 1").
+- Reports to the lead: each hour, a STOP at once, the end. After a hang nothing is done; at the end without one: park, health, release on one processor.
+
 **14:38 (2026-12-11): d24 built and the runner dry-run; not run** (entry "d24, parts A and B").
 - `XH26.MKE` `08f47253…`; the ELF and Tiger's checks are the lead's.
 - The run (`d24run.sh`): T11's set, leg A with A on for 60 min, then leg B with A off on the same boot. It needs the owner's own words for its processors.
@@ -490,6 +493,22 @@ make -C XenonPlatform OSX_VERSION=tiger DARLING_SHELL= AS=/usr/bin/as \
 ```
 
 - Firmware passes no boot-args and the console has no working NVRAM. Test builds enable a feature with a personality property in the test mkext, for example `XenonPmapStats`.
+
+## 2026-12-11: T12 leg 1 on `hw23`: PIR 0, 2, 3 ran 40 minutes under the quick load without a hang; leg 2 (PIR 0, 2, 3, 5) running since 14:58:40
+
+The boot: `hw23`, eject start 14:07:25, HEALTH PASS 14:08:44 (the lead's release). The owner's words: 13:57 (entry "T12 on `hw23`, criteria").
+
+**Leg 1 (T12a)** [measured]:
+- 3 RUNNING at 14:12:46; the main watch ran to 14:52:46: **no hang in 40 min**, 1,179 bursts of `fork-storm.sh`.
+- Heartbeat lines: 2,399 for 2,399 s (100.0 %), no gap over 2 s.
+- The start checks O4, O1, O2 PASS (O2 ratio 0.994). O3 FAIL at start and end ("pirs 0 - 2"): the runner's expectation of slots 0 2 3 was wrong, the observer's slots are logical 0, 1, 2 (reported at the start). The run was not stopped by it.
+- PIR 3 and 2 parked at 14:52:53 and 14:52:57, `hw.availcpu` 1; `RESULT T12a END` at 14:53:18.
+- By the criteria: PIR 0 with its sibling parked and core 1's pair running gave no hang in 40 min. With the marks, three had already run 140 min clean (T9, T10), so this alone does not separate "core 0's pair is needed" from "the marks hold three".
+
+**Leg 2 (T12b)** [measured, so far]:
+- On the same boot, one processor: KEXTSTAT (XenonPlatform at 0x1806f000), the PerProcTable, O4, O1, O2 PASS (ratio 0.970).
+- PIR 2, 3, 5 started at 14:58:32, 14:58:35, 14:58:38 (`hw.availcpu` 2, 3, 4): the restart after a park works on this boot.
+- 4 RUNNING at 14:58:40; the watch ends at 20:58:22 at the latest. The PerProcTable at 4 RUNNING is the one before the start.
 
 ## 2026-12-11: d24, parts A (the waiters at low priority) and B (`ptesync` after the take) (`hw26`; host lane, 14:25 to 14:38 by `date`; built, not run); the run's criteria, written before any run
 
