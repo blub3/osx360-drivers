@@ -218,7 +218,7 @@ struct xhw_state {
 #define XHW_OBS_FIELDS      (XHW_OBS_WORDS + XHW_OBS_CPU_FIELDS * XHW_OBS_CPUS)
 #define XHW_OBS_PP_SIGP     0x80         /* d20: per_proc's SIGP word (cpu_signal: busy, pass, function, sender) */
 #define XHW_OBS_PP_KIND     0x84         /* d20: per_proc's SIGP kind (cpu_signal's second argument) */
-#define XHW_OBS_PHASE_COL   122          /* d20: row 0's phase cell */
+#define XHW_OBS_PHASE_COL   126          /* d20: row 0's phase cell (d22: from 122, for the place and stage) */
 #define XHW_OBS_MAGIC       0x584F4253u  /* "XOBS" */
 #define XHW_OBS_MAILBOX_GO  2            /* the release loop's mailbox value for the observer */
 #define XHW_OBS_BLOCK       0x08108000u  /* struct xhw_obs, at most 8 KiB */
@@ -231,7 +231,7 @@ struct xhw_state {
 #define XHW_OBS_C_NEW       2            /* the word changed in the latest pass */
 #define XHW_OBS_C_ALARM     3            /* the time base stood */
 #define XHW_OBS_GLYPHS      128          /* the font's first 128 glyphs are copied */
-#define XHW_OBS_SLOTS       80           /* d20: 15 in row 0, 19 per processor */
+#define XHW_OBS_SLOTS       80           /* d20: 15 in row 0 (d22: 17), 19 per processor */
 #define XHW_OBS_VALUES      96
 /* The values a slot shows (v[]): */
 #define XHW_OBS_V_PASSES    0
@@ -246,6 +246,8 @@ struct xhw_state {
 #define XHW_OBS_V_PIRC      85           /* d20: + slot: its PIR as a character, '-' while not known */
 #define XHW_OBS_V_HOLD      88           /* d20: the lock word's holder: a PIR, '-' free, '?' not a slot's */
 #define XHW_OBS_V_HOLDK     89           /* d20: 'p' the holder's per_proc physical address, 'v' virtual */
+#define XHW_OBS_V_HOLDP     90           /* d22: the lock mark's place ('3' to '8'), '-' if the word has no mark */
+#define XHW_OBS_V_HOLDS     91           /* d22: the lock mark's stage ('1' to '3'), '-' if the word has no mark */
 /* How a slot is drawn: */
 #define XHW_OBS_HOW_TEXT    0            /* hex, white */
 #define XHW_OBS_HOW_NEW     1            /* hex, green */
@@ -325,6 +327,34 @@ unsigned int xhw_format(char *buf, unsigned int max, const struct xhw_state *st,
                         unsigned int ncpu, unsigned int mask, int beat_stalled, const char *why);
 int          xhw_claim(volatile unsigned int *period, unsigned int seen, unsigned int now);
 int          xhw_keep_span(unsigned int height, unsigned int font_h, unsigned int *lo, unsigned int *hi); /* d18 */
+/* d22: the lock marks (XenonHangWatchLockMarks; docs/platform-log.md, entry "d22"). At the four 64-bit places that
+ * take the TLB lock at 0x5180, the lock word holds the holder's per_proc | place << 4 | stage: stage 1 from the
+ * take, 2 from just before tlbsync, 3 from just before ptesync (the release stores 0). The per_procs are
+ * page-aligned, so the low 12 bits are free; a word with bits 8-11 set, a stage outside 1 to 3 or a place
+ * outside 1 to 8 carries no mark (Tiger's own 1, cacheInit's 0x80 or 0x400, the owner patch's per_proc). */
+#define XHW_LM_MARKED(w)    ((((w) & 0xF00u) == 0) && (((w) & 0xFu) >= 1) && (((w) & 0xFu) <= 3) && \
+                             ((((w) >> 4) & 0xFu) >= 1) && ((((w) >> 4) & 0xFu) <= 8))
+#define XHW_LM_PLACES       4             /* the 64-bit places 3, 4, 6, 8 (the 32-bit ones do not run here) */
+#define XHW_LM_MAX_SPAN     19            /* words from the take's li to the release */
+#define XHW_LM_STUB_WORDS   (3 + 12)      /* per place: the take's stub, then the sync stub (at most 12) */
+#define XHW_LM_LOCK         0x5180u
+struct xhw_lm_place {
+    unsigned int place;        /* the lock owner's number, 1 to 8 (kXenonLockSites + 1) */
+    unsigned int n;            /* words from the take's "li rD,1" to the release "stw rZ,0x5180(0)" */
+    unsigned int sync;         /* the index of tlbsync: the sync stub's branch site */
+    unsigned int ptesync;      /* the index of ptesync: the sync stub returns after it */
+    unsigned int rd;           /* the take's register */
+    unsigned int rs;           /* the marks' register: free from tlbsync to the return (the log's proof) */
+    unsigned int zero;         /* 1: rs must be 0 at the return (the release stores it); the stub sets it */
+    unsigned int words[XHW_LM_MAX_SPAN];   /* Tiger 10.4.11's words (mach_kernel def99c6e), li to release */
+};
+extern const struct xhw_lm_place xhw_lm_places[XHW_LM_PLACES];
+/* Both stubs of place k, for the take's li at li_addr and the stubs at stub_addr: the take's stub (3 words),
+ * then the sync stub. Returns the words written, 0 if they do not fit or a branch does not reach. */
+unsigned int xhw_lm_build(unsigned int k, unsigned int li_addr, unsigned int stub_addr, unsigned int *out,
+                          unsigned int max);
+unsigned int xhw_lm_branch(unsigned int from, unsigned int to);    /* "b to" at from; 0 if out of reach */
+
 /* d21: test (C), the lock test on the threads Tiger does not run (docs/platform-log.md, entry "d21").
  * Tiger's take of the TLB lock, instruction for instruction (xenon_hw_lt.h), run in real mode by two or three
  * of PIR 3, 4, 5 on a lock word and a counter of our own; a lost update is a double take. The block lies in

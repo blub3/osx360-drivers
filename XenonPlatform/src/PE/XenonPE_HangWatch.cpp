@@ -116,6 +116,18 @@ static const XenonLockSite kXenonLockSites[] = {
 static const UInt32 kXenonLockSiteCount = sizeof(kXenonLockSites) / sizeof(kXenonLockSites[0]);
 static char         sLockOwnerText[kXenonLockSiteCount * 24 + 64];
 
+// d22: XenonHangWatchLockMarks (off by default; needs XenonHangWatchLockOwner). At the four 64-bit places
+// (xhw_lm_places in xenon_hw.c) the lock word holds per_proc | place << 4 | stage: 1 from the take, 2 before
+// tlbsync, 3 before ptesync. The stubs lie in the free bytes at the end of the kernel's __TEXT segment (after
+// __destructor, the last section, up to __DATA; mach_kernel def99c6e), which run with translation off as all
+// kernel text does (V=R) and which a relative branch from 0x9d000 to 0xa3000 reaches. docs/platform-log.md "d22".
+static const UInt32 kXenonLockMarkFreeLo = 0x0036030C;   // the end of __destructor
+static const UInt32 kXenonLockMarkFreeHi = 0x00361000;   // the end of __TEXT
+static const UInt32 kXenonLockMarkStubs  = 0x00360380;   // 64 bytes per place, to 0x00360480
+static UInt32       sLockMarkWords[XHW_LM_PLACES][XHW_LM_STUB_WORDS];
+static UInt32       sLockMarkCount[XHW_LM_PLACES];
+static char         sLockMarksText[200];
+
 // A kernel virtual address to the physical address the observer reads; 0 if it cannot use it.
 static UInt32 obsPhys(UInt32 va) {
   if (va == 0 || (va & 3) != 0) {
@@ -223,16 +235,127 @@ static bool lockSiteMatches(volatile const UInt32 *li, UInt32 *rd) {
   return test && base && cond && store && release;
 }
 
+// d22: one word of kernel text, written as the lock owner's words are, and read back.
+static bool lockMarkWrite(UInt32 va, UInt32 word) {
+  UInt32 pa = (UInt32) pmap_extract(kernel_pmap, (vm_map_offset_t) va);
+  if (pa != va) {
+    return false;
+  }
+  ml_phys_write(pa, word);
+  __asm__ volatile ("dcbst 0,%0; sync" : : "r" (va) : "memory");
+  invalidate_icache((vm_offset_t) va, sizeof(UInt32), 0);
+  return ml_phys_read(pa) == word && *(volatile const UInt32 *) va == word;
+}
+
+// d22: the marks' checks, before anything is written: each place's words from the take's li to the release
+// exactly Tiger 10.4.11's, kernel text and stubs V=R, the free bytes all zero, every stub built. Returns
+// NULL, or why not (then nothing of the marks is written).
+static const char *lockMarksCheck(const UInt32 *site, UInt32 *li, char *why, UInt32 max) {
+  for (UInt32 k = 0; k < XHW_LM_PLACES; k++) {
+    const struct xhw_lm_place *p = &xhw_lm_places[k];
+    UInt32 a = site[p->place - 1];
+    li[k] = a;
+    if (a == 0 || (UInt32) pmap_extract(kernel_pmap, (vm_map_offset_t) a) != a) {
+      snprintf(why, max, "place %u (0x%x) not found or not V=R", (unsigned) p->place, (unsigned) a);
+      return why;
+    }
+    for (UInt32 i = 0; i < p->n; i++) {
+      UInt32 w = ((volatile const UInt32 *) a)[i];
+      if (w != p->words[i]) {
+        snprintf(why, max, "place %u (0x%x): word %u is 0x%08x, not 0x%08x", (unsigned) p->place, (unsigned) a,
+                 (unsigned) i, (unsigned) w, (unsigned) p->words[i]);
+        return why;
+      }
+    }
+    sLockMarkCount[k] = xhw_lm_build(k, a, kXenonLockMarkStubs + 64 * k, sLockMarkWords[k], XHW_LM_STUB_WORDS);
+    if (sLockMarkCount[k] == 0 || sLockMarkCount[k] > 16) {
+      snprintf(why, max, "place %u: its stubs do not fit or a branch does not reach", (unsigned) p->place);
+      return why;
+    }
+  }
+  for (UInt32 va = kXenonLockMarkFreeLo; va < kXenonLockMarkFreeHi; va += 4) {
+    UInt32 w = *(volatile const UInt32 *) va;
+    if (w != 0) {
+      snprintf(why, max, "the free bytes are not zero: 0x%08x at 0x%x", (unsigned) w, (unsigned) va);
+      return why;
+    }
+  }
+  if ((UInt32) pmap_extract(kernel_pmap, (vm_map_offset_t) kXenonLockMarkStubs) != kXenonLockMarkStubs) {
+    snprintf(why, max, "the stubs' page 0x%x is not V=R", (unsigned) kXenonLockMarkStubs);
+    return why;
+  }
+  return NULL;
+}
+
+// d22: the stubs first (unreached until a branch is written), then per place the branch at tlbsync and the
+// one at the take's li. Each stub alone keeps Tiger's semantics, so a place left half done stays correct.
+static void lockMarksApply(const UInt32 *li) {
+  UInt32 n = 0, done = 0;
+  bool ok = true;
+  boolean_t ints = ml_set_interrupts_enabled(false);
+  for (UInt32 k = 0; k < XHW_LM_PLACES && ok; k++) {
+    for (UInt32 i = 0; i < sLockMarkCount[k] && ok; i++) {
+      ok = lockMarkWrite(kXenonLockMarkStubs + 64 * k + 4 * i, sLockMarkWords[k][i]);
+    }
+  }
+  if (!ok) {
+    ml_set_interrupts_enabled(ints);
+    snprintf(sLockMarksText, sizeof(sLockMarksText), "not applied: a stub word did not read back (no branch written)");
+    return;
+  }
+  n = snprintf(sLockMarksText, sizeof(sLockMarksText), "places");
+  for (UInt32 k = 0; k < XHW_LM_PLACES; k++) {
+    const struct xhw_lm_place *p = &xhw_lm_places[k];
+    UInt32 stub = kXenonLockMarkStubs + 64 * k;
+    UInt32 at = li[k] + 4 * p->sync;
+    bool s = lockMarkWrite(at, xhw_lm_branch(at, stub + 12));
+    bool t = s && lockMarkWrite(li[k], xhw_lm_branch(li[k], stub));
+    done += (s && t) ? 1 : 0;
+    n += snprintf(sLockMarksText + n, sizeof(sLockMarksText) - n, " %u%s", (unsigned) p->place,
+                  (s && t) ? "" : (s ? " (sync only)" : " (none)"));
+  }
+  ml_set_interrupts_enabled(ints);
+  if (n < sizeof(sLockMarksText)) {
+    snprintf(sLockMarksText + n, sizeof(sLockMarksText) - n,
+             " (%u of %u marked; stubs 0x%08x to 0x%08x; stage 1 take, 2 tlbsync, 3 ptesync; 2 stores more per take)",
+             (unsigned) done, (unsigned) XHW_LM_PLACES, (unsigned) kXenonLockMarkStubs,
+             (unsigned) (kXenonLockMarkStubs + 64 * XHW_LM_PLACES));
+  }
+}
+
 void XenonPE::setupLockOwner(void) {
   sLockOwnerText[0] = 0;
+  sLockMarksText[0] = 0;
+  bool marks = (getProperty("XenonHangWatchLockMarks") == kOSBooleanTrue);   // d22
   if (getProperty("XenonHangWatchLockOwner") != kOSBooleanTrue) {
+    if (marks) {
+      snprintf(sLockMarksText, sizeof(sLockMarksText), "not applied: XenonHangWatchLockOwner is off");
+      XESYSLOG("Hang watch lock marks: %s", sLockMarksText);
+    }
     return;
   }
   for (UInt32 p = 1; p < XHW_MAX_CPUS; p++) {
     if (XenonSMPPIRInTiger(p)) {
       snprintf(sLockOwnerText, sizeof(sLockOwnerText), "not patched: PIR %u runs Tiger", (unsigned) p);
       XESYSLOG("Hang watch lock owner %s", sLockOwnerText);
+      if (marks) {
+        snprintf(sLockMarksText, sizeof(sLockMarksText), "not applied: PIR %u runs Tiger", (unsigned) p);
+      }
       return;
+    }
+  }
+  // d22: every place's address first, then the marks' checks before any word is written.
+  UInt32 site[kXenonLockSiteCount], li[XHW_LM_PLACES];
+  for (UInt32 i = 0; i < kXenonLockSiteCount; i++) {
+    UInt32 f = resolveKernelSymbolExact(kXenonLockSites[i].function);
+    site[i] = (f != 0) ? f + kXenonLockSites[i].offset : 0;
+  }
+  if (marks) {
+    char why[160];
+    const char *w = lockMarksCheck(site, li, why, sizeof(why));
+    if (w != NULL) {
+      snprintf(sLockMarksText, sizeof(sLockMarksText), "not applied: %s", w);
+      marks = false;
     }
   }
   UInt32 done = 0, n = 0;
@@ -240,8 +363,7 @@ void XenonPE::setupLockOwner(void) {
   UInt32 sn = 0;
   skipped[0] = 0;
   for (UInt32 i = 0; i < kXenonLockSiteCount; i++) {
-    UInt32 f = resolveKernelSymbolExact(kXenonLockSites[i].function);
-    UInt32 a = (f != 0) ? f + kXenonLockSites[i].offset : 0;
+    UInt32 a = site[i];
     UInt32 rd = 0, pa = (a != 0) ? (UInt32) pmap_extract(kernel_pmap, (vm_map_offset_t) a) : 0;
     if (a == 0 || pa == 0 || !lockSiteMatches((volatile const UInt32 *) a, &rd)) {
       sn += snprintf(skipped + sn, sizeof(skipped) - sn, " 0x%x", (unsigned) a);
@@ -267,6 +389,12 @@ void XenonPE::setupLockOwner(void) {
              sn != 0 ? skipped : " none left");
   }
   XESYSLOG("Hang watch lock owner: %s", sLockOwnerText);
+  if (marks) {
+    lockMarksApply(li);
+  }
+  if (sLockMarksText[0] != 0) {
+    XESYSLOG("Hang watch lock marks: %s", sLockMarksText);
+  }
 }
 
 //
@@ -364,7 +492,7 @@ void XenonPE::setupHangWatch(void) {
   XESYSLOG("Hang watch installed on perfIntHook at 0x%08lx: record %s at 0x%X, font %p, sinks %s",
            (unsigned long) sHangHookAddr, _hangRecordMap != NULL ? "mapped" : "not mapped",
            kXenonHangRecordBase, _isoFont, _hangWatchSinks ? "on" : "off");
-  XESYSLOG("Hang watch d21 (status row at every check, kept from the screen copy; live row: cells, PC every %u decrementers; observer PIR %u; lock test %s): hook 0x%08lx, PerProcTable 0x%08lx, panicstr %p, debugger_cpu %p, "
+  XESYSLOG("Hang watch d22 (status row at every check, kept from the screen copy; live row: cells, PC every %u decrementers; observer PIR %u; lock test %s): hook 0x%08lx, PerProcTable 0x%08lx, panicstr %p, debugger_cpu %p, "
            "debugger_sync %p, probe %s (cpu_signal %p)", (unsigned) XHW_LIVE_PC_EVERY, (unsigned) sObsPIR, sLtOn ? "on" : "off",
            (unsigned long) xhw.self_addr, (unsigned long) xhw.perproc_table, xhw.panicstr_p,
            xhw.debugger_cpu_p, xhw.debugger_sync_p, xhw.probe_on ? "on" : "off", sHangCpuSignal);
@@ -438,6 +566,9 @@ void XenonPE::publishHangWatch(void) {
   setProperty("XenonHangWatchInstalled", sHangInstalled);
   if (sLockOwnerText[0] != 0) {
     setProperty("XenonHangWatchLockOwnerPatch", sLockOwnerText);   // d20
+  }
+  if (sLockMarksText[0] != 0) {
+    setProperty("XenonHangWatchLockMarksPatch", sLockMarksText);   // d22
   }
   if (!sHangInstalled) {
     return;
@@ -519,12 +650,14 @@ void XenonPE::publishHangWatch(void) {
       // per slot the PIR and the decrementer count. O1 and O3 read this through ioreg.
       UInt32 b = XHW_OBS_BLOCK, vo = __builtin_offsetof(struct xhw_obs, v);
       char seen[200];
-      UInt32 m = snprintf(seen, sizeof(seen), "passes %u phase %c L 0x%08x h %c%c",
+      UInt32 m = snprintf(seen, sizeof(seen), "passes %u phase %c L 0x%08x h %c%c %c %c",
                           ml_phys_read(b + __builtin_offsetof(struct xhw_obs, passes)),
                           (char) ml_phys_read(b + __builtin_offsetof(struct xhw_obs, phase)),
                           ml_phys_read(b + vo + 4 * (XHW_OBS_V_VAL + 0)),
                           (char) ml_phys_read(b + vo + 4 * XHW_OBS_V_HOLD),
-                          (char) ml_phys_read(b + vo + 4 * XHW_OBS_V_HOLDK));
+                          (char) ml_phys_read(b + vo + 4 * XHW_OBS_V_HOLDK),
+                          (char) ml_phys_read(b + vo + 4 * XHW_OBS_V_HOLDP),     // d22
+                          (char) ml_phys_read(b + vo + 4 * XHW_OBS_V_HOLDS));
       for (UInt32 i = 0; i < XHW_OBS_CPUS && m < sizeof(seen); i++) {
         UInt32 f = XHW_OBS_WORDS + XHW_OBS_CPU_FIELDS * i;
         m += snprintf(seen + m, sizeof(seen) - m, " | %u: pir %c d %u s 0x%08x k %u", (unsigned) i,

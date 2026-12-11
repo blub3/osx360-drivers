@@ -752,6 +752,9 @@ void xhw_obs_layout(struct xhw_obs *o)
     xhw_lay_text(o, 0, 115, "h");
     xhw_lay_slot(o, 0, 117, 1, XHW_OBS_HOW_CHAR, XHW_OBS_V_HOLD, 0);
     xhw_lay_slot(o, 0, 118, 1, XHW_OBS_HOW_CHAR, XHW_OBS_V_HOLDK, 0);
+    /* d22: the lock mark's place and stage ("h 0p 6 3": PIR 0 holds it from place 6, before ptesync). */
+    xhw_lay_slot(o, 0, 120, 1, XHW_OBS_HOW_CHAR, XHW_OBS_V_HOLDP, 0);
+    xhw_lay_slot(o, 0, 122, 1, XHW_OBS_HOW_CHAR, XHW_OBS_V_HOLDS, 0);
     xhw_lay_text(o, 0, XHW_OBS_PHASE_COL - 2, "p");
     /* d20: one row per logical processor: its PIR (once known), d, i, s, k, the five latest samples. */
     for (i = 0; i < o->ncpu && i < XHW_OBS_CPUS && 1 + i < XHW_OBS_ROWS; i++) {
@@ -1141,3 +1144,89 @@ int xenon_hw_hook(int type, void *ssp, unsigned int dsisr, unsigned long long da
 }
 
 #endif
+
+/* d22: the lock marks (xenon_hw.h; docs/platform-log.md, entry "d22"). Tiger 10.4.11's words from each 64-bit
+ * place's take ("li rD,1") to its release ("stw rZ,0x5180(0)"), from otool/dd of mach_kernel def99c6e; the
+ * kernel compares them word by word before it writes anything of the marks. */
+const struct xhw_lm_place xhw_lm_places[XHW_LM_PLACES] = {
+    { 3, 11, 6, 7, 5, 0, 0, {   /* _hw_rem_map +0x674 (0x9d974), 64-bit: r0 is next written at the return */
+        0x38a00001, 0x40c200ac, 0x7ca0492d, 0x40c2ffe8, 0x7c00ba64, 0x7c0006ac, 0x7c00046c, 0x7c4004ac,
+        0x38000000, 0x56a2e77e, 0x90005180 } },
+    { 4, 18, 14, 16, 2, 2, 1, { /* _hw_rem_map +0x918 (0x9dc18), 64-bit, block removal: the tlbie loop, then
+                                 * li r2,0 between tlbsync and ptesync (the stub sets it after its mark) */
+        0x38400001, 0x40c200f0, 0x7c40392d, 0x40c2ffec, 0x7b627464, 0x78420544, 0x34a5ffff, 0x7c42c278,
+        0x7b62012c, 0x78420400, 0x7c001264, 0x3b7b1000, 0x40e0ffe0, 0x7c0006ac, 0x7c00046c, 0x38400000,
+        0x7c4004ac, 0x90405180 } },
+    { 6, 19, 13, 16, 0, 0, 1, { /* _handlePF +0x770 (0xa0350), 64-bit: li r0,0 before tlbie; two rldimi/rldicl
+                                 * of r7 and r2 between tlbsync and ptesync (copied) */
+        0x38000001, 0x40c200ac, 0x7c00492d, 0x796c026c, 0x78c8a4a2, 0x40c2ffe4, 0x394a0001, 0x798b0400,
+        0x38000000, 0x7c005a64, 0x7d074378, 0x7c0006ac, 0x78e7712c, 0x7c00046c, 0x78e7e58c, 0x78c23682,
+        0x7c4004ac, 0x7ce71278, 0x90005180 } },
+    { 8, 11, 8, 9, 0, 0, 1, {   /* _hw_protect_gv +0x6cc (0xa2dac), 64-bit: li r0,0 before tlbie */
+        0x38000001, 0x40c20034, 0x7c00412d, 0x40c2ffec, 0x78420400, 0x38000000, 0x7c001264, 0x7c0006ac,
+        0x7c00046c, 0x7c4004ac, 0x90005180 } }
+};
+
+/* d22: "b to" at from (relative, +-32 MiB); 0 if it does not reach. */
+unsigned int xhw_lm_branch(unsigned int from, unsigned int to)
+{
+    unsigned int d = to - from;
+
+    if ((d & 3u) != 0 || d + 0x02000000u >= 0x04000000u) {
+        return 0;
+    }
+    return 0x48000000u | (d & 0x03FFFFFCu);
+}
+
+/* d22: place k's two stubs at stub_addr (the take's li at li_addr). The take's stub replaces "li rD,1":
+ *   mfsprg rD,0; ori rD,rD,place<<4|1; b li+4                      (the bne and the stwcx. follow in place)
+ * The sync stub replaces tlbsync, after the eieio:
+ *   mfsprg rS,0; ori rS,rS,place<<4|2; stw rS,0x5180(0); tlbsync; <Tiger's words up to ptesync, without a
+ *   "li rS,0">; ori rS,rS,1; stw rS,0x5180(0); [li rS,0]; ptesync; b <the word after Tiger's ptesync>
+ * Two stores more per take (the take's own store carries stage 1). */
+unsigned int xhw_lm_build(unsigned int k, unsigned int li_addr, unsigned int stub_addr, unsigned int *out,
+                          unsigned int max)
+{
+    const struct xhw_lm_place *p;
+    unsigned int n = 0, i, b, s, d, mark;
+
+    if (k >= XHW_LM_PLACES || max < XHW_LM_STUB_WORDS) {
+        return 0;
+    }
+    p = &xhw_lm_places[k];
+    d = p->rd;
+    s = p->rs;
+    mark = p->place << 4;
+    out[n++] = 0x7C1042A6u | (d << 21);                          /* mfsprg rD,0 (mfspr rD,272) */
+    out[n++] = 0x60000000u | (d << 21) | (d << 16) | mark | 1u;  /* ori rD,rD,place<<4|1 */
+    b = xhw_lm_branch(stub_addr + 4 * n, li_addr + 4);
+    if (b == 0) {
+        return 0;
+    }
+    out[n++] = b;
+    out[n++] = 0x7C1042A6u | (s << 21);                          /* mfsprg rS,0 */
+    out[n++] = 0x60000000u | (s << 21) | (s << 16) | mark | 2u;  /* ori rS,rS,place<<4|2 */
+    out[n++] = 0x90000000u | (s << 21) | XHW_LM_LOCK;           /* stw rS,0x5180(0) */
+    out[n++] = p->words[p->sync];                                /* tlbsync */
+    for (i = p->sync + 1; i < p->ptesync; i++) {
+        if (p->words[i] == (0x38000000u | (s << 21))) {          /* li rS,0: the stub sets it after its mark */
+            continue;
+        }
+        if (n + 6 > max) {
+            return 0;
+        }
+        out[n++] = p->words[i];
+    }
+    out[n++] = 0x60000000u | (s << 21) | (s << 16) | 1u;         /* ori rS,rS,1: stage 3 */
+    out[n++] = 0x90000000u | (s << 21) | XHW_LM_LOCK;           /* stw rS,0x5180(0) */
+    if (p->zero != 0) {
+        out[n++] = 0x38000000u | (s << 21);                      /* li rS,0: the release stores it */
+    }
+    out[n++] = p->words[p->ptesync];                             /* ptesync */
+    b = xhw_lm_branch(stub_addr + 4 * n, li_addr + 4 * (p->ptesync + 1));
+    if (b == 0) {
+        return 0;
+    }
+    out[n++] = b;
+    return n;
+}

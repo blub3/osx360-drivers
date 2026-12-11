@@ -581,7 +581,7 @@ int main(void)
         }
         for (i = 0; i < XHW_MAX_CPUS; i++) o->idlep[i] = (unsigned long) &om[i].idle_count;
         xhw_obs_layout(o);
-        CHECK(o->nslots == 5 + 2 * 2 + 2 + 3 * (1 + 4 * 2 + 5 * 2), "the layout's slots: %u", o->nslots);
+        CHECK(o->nslots == 5 + 2 * 2 + 2 + 2 + 3 * (1 + 4 * 2 + 5 * 2), "the layout's slots (d22: place, stage): %u", o->nslots);
 
         xhw_obs_pass(o, 0x1000, 500, 0);
         obs_text(o, 0, 0, 50, txt);
@@ -590,8 +590,8 @@ int main(void)
         CHECK(strcmp(txt, "L 00000000/0001 1 12345678/0001 ") == 0, "the words, pass 1: '%s'", txt);
         CHECK(obs_fg_at(o, 0, 52) == 0xA2 && obs_fg_at(o, 0, 50) == 0xA0 && obs_fg_at(o, 0, 61) == 0xA1,
               "pass 1: values green, labels yellow, the pass white");
-        obs_text(o, 0, 115, 8, txt);
-        CHECK(strcmp(txt, "h -  p d") == 0 && o->phase == 'd', "the lock free, the phase cell 'd' after a pass: '%s'", txt);
+        obs_text(o, 0, 115, 12, txt);
+        CHECK(strcmp(txt, "h -  - - p d") == 0 && o->phase == 'd', "the lock free, the phase cell 'd' after a pass: '%s'", txt);
         obs_text(o, 1, 0, 66, txt);
         CHECK(strcmp(txt, "0 d 00000006/0001 i 0000004d/0001 s 00000001/0001 k 00000003/0001 ") == 0, "slot 0: '%s'", txt);
         obs_text(o, 1, 66, 50, txt);
@@ -614,8 +614,8 @@ int main(void)
         CHECK(obs_fg_at(o, 1, 4) == 0xA1, "a word that stood in pass 2 is white");
         obs_text(o, 0, 50, 16, txt);
         CHECK(strcmp(txt, "L 00002400/0002 ") == 0, "the lock word in full: '%s'", txt);
-        obs_text(o, 0, 115, 4, txt);
-        CHECK(strcmp(txt, "h 2p") == 0, "held by PIR 2, by its per_proc's physical address: '%s'", txt);
+        obs_text(o, 0, 115, 8, txt);
+        CHECK(strcmp(txt, "h 2p - -") == 0, "held by PIR 2, by its per_proc's physical address, no mark: '%s'", txt);
 
         /* Pass 3: the word and a decrementer change; the time base stood (f in red). Slot 1 starts
          * (PIR 1, per_proc at 0x1800 in the page 0x1000); the lock held by slot 0's virtual address. */
@@ -638,14 +638,14 @@ int main(void)
         obs_text(o, 2, 0, 76, txt);
         CHECK(strcmp(txt, "1 d 00000001/0003 i 00000009/0003 s 00000002/0003 k 00000000/0001 k00093a10 ") == 0,
               "slot 1 picked up once it runs: '%s'", txt);
-        obs_text(o, 0, 115, 4, txt);
-        CHECK(strcmp(txt, "h 0v") == 0, "held by PIR 0, by its per_proc's virtual address: '%s'", txt);
+        obs_text(o, 0, 115, 8, txt);
+        CHECK(strcmp(txt, "h 0v - -") == 0, "held by PIR 0, by its per_proc's virtual address: '%s'", txt);
 
         /* Pass 4: a lock word that is no slot's per_proc (cacheInit's count, or Tiger's 1). */
         lockw = 1;
         xhw_obs_pass(o, 0x3000, 500, 0);
-        obs_text(o, 0, 115, 4, txt);
-        CHECK(strcmp(txt, "h ? ") == 0, "held, holder not a slot's per_proc: '%s'", txt);
+        obs_text(o, 0, 115, 8, txt);
+        CHECK(strcmp(txt, "h ?  - -") == 0, "held, holder not a slot's per_proc: '%s'", txt);
 
         /* The full redraw at pass 64 repairs the mark; the phase cell is the observer's own. */
         lockw = 0;
@@ -656,6 +656,29 @@ int main(void)
         CHECK(strcmp(txt, "L 00000000/0005 ") == 0 && o->last[0] == 5, "the lock word free since pass 5: '%s'", txt);
         obs_text(o, 0, XHW_OBS_PHASE_COL, 1, txt);
         CHECK(strcmp(txt, "d") == 0, "the phase cell survives the full redraw: '%s'", txt);
+
+        /* d22: the lock marks: per_proc | place << 4 | stage; the page names the holder. */
+        {
+            static const struct { unsigned int w; const char *h; } mk[] = {
+                { 0x00366063, "h 0v 6 3" },   /* slot 0's virtual page, place 6, before ptesync */
+                { 0x00002042, "h 2p 4 2" },   /* PIR 2's physical page 0x2000, place 4, before tlbsync */
+                { 0x00366031, "h 0v 3 1" },   /* place 3, from the take */
+                { 0x00366000, "h 0v - -" },   /* the owner patch alone */
+                { 0x00000080, "h ?  - -" },   /* cacheInit's count: no mark */
+                { 0x00000400, "h ?  - -" },
+                { 0x00000001, "h ?  - -" },   /* Tiger's own 1 */
+                { 0x00366064, "h 0v - -" },   /* stage 4: no mark */
+                { 0x00366103, "h 0v - -" },   /* bits 8-11 set: no mark */
+                { 0x00000000, "h -  - -" } };
+            for (i = 0; i < sizeof(mk) / sizeof(mk[0]); i++) {
+                lockw = mk[i].w;
+                xhw_obs_pass(o, 0x1000 * (65 + i), 500, 0);
+                obs_text(o, 0, 115, 8, txt);
+                CHECK(strcmp(txt, mk[i].h) == 0, "lock word 0x%08x: '%s', want '%s'", mk[i].w, txt, mk[i].h);
+            }
+            obs_text(o, 0, XHW_OBS_PHASE_COL - 2, 3, txt);
+            CHECK(txt[0] == 'p' && txt[1] == ' ', "the phase's label two columns before its cell: '%s'", txt);
+        }
 
         /* Nothing outside its four rows and its 156 columns. */
         for (ok = 1, y = 0; y < OBS_H; y++) {
@@ -733,6 +756,42 @@ int main(void)
         xhw_lt_format(b, sizeof(b), &t, mb);
         CHECK(strstr(b, "flags 0x4 (kill, counter in the lock's line, lock BROKEN: the control) 2^28") != NULL, "%s", b);
         printf("lock test text: %s\n", b);
+    }
+
+    /* d22: the lock marks' stubs for Tiger 10.4.11's four 64-bit places, stubs at 0x00360380 + 64 * k. Our own
+     * words checked here against independent encodings; Tiger's words, the branches' targets and the free
+     * registers by tools/host/hangwatch/lm-check.py from the LM lines against the G5's disassembly. */
+    {
+        static const unsigned int li[XHW_LM_PLACES] = { 0x9d974, 0x9dc18, 0xa0350, 0xa2dac };
+        static const unsigned int want_n[XHW_LM_PLACES] = { 3 + 8, 3 + 9, 3 + 11, 3 + 9 };
+        unsigned int w[XHW_LM_STUB_WORDS], n, k, j, st, pl, rd, rs;
+        CHECK(xhw_lm_branch(0x1000, 0x1004) == 0x48000004u && xhw_lm_branch(0x1004, 0x1000) == 0x4BFFFFFCu &&
+              xhw_lm_branch(0x0, 0x01FFFFFCu) == 0x49FFFFFCu && xhw_lm_branch(0x02000000u, 0x0) == 0x4A000000u &&
+              xhw_lm_branch(0x0, 0x02000000u) == 0 && xhw_lm_branch(0x0, 0x2) == 0, "the branch's reach and encoding");
+        CHECK(XHW_LM_MARKED(0x00366063u) && !XHW_LM_MARKED(0x80u) && !XHW_LM_MARKED(0x400u) && !XHW_LM_MARKED(1u) &&
+              !XHW_LM_MARKED(0x00366000u), "what carries a mark");
+        for (k = 0; k < XHW_LM_PLACES; k++) {
+            st = 0x00360380u + 64 * k;
+            pl = xhw_lm_places[k].place; rd = xhw_lm_places[k].rd; rs = xhw_lm_places[k].rs;
+            n = xhw_lm_build(k, li[k], st, w, XHW_LM_STUB_WORDS);
+            CHECK(n == want_n[k] && 4 * n <= 64, "place %u: %u words", pl, n);
+            CHECK(w[0] == ((31u << 26) | (rd << 21) | (16u << 16) | (8u << 11) | (339u << 1)) &&
+                  w[1] == ((24u << 26) | (rd << 21) | (rd << 16) | (pl << 4) | 1u) &&
+                  w[2] == (0x48000000u | ((li[k] + 4 - (st + 8)) & 0x03FFFFFCu)), "place %u: the take's stub", pl);
+            CHECK(w[3] == ((31u << 26) | (rs << 21) | (16u << 16) | (8u << 11) | (339u << 1)) &&
+                  w[4] == ((24u << 26) | (rs << 21) | (rs << 16) | (pl << 4) | 2u) &&
+                  w[5] == ((36u << 26) | (rs << 21) | 0x5180u) && w[6] == 0x7C00046Cu, "place %u: the mark before tlbsync", pl);
+            CHECK(w[n - 2] == 0x7C4004ACu && w[n - 1] == (0x48000000u | ((li[k] + 4 * (xhw_lm_places[k].ptesync + 1) -
+                  (st + 4 * (n - 1))) & 0x03FFFFFCu)), "place %u: ptesync, then back after Tiger's ptesync", pl);
+            j = n - 3 - (xhw_lm_places[k].zero ? 1 : 0);
+            CHECK(w[j - 1] == ((24u << 26) | (rs << 21) | (rs << 16) | 1u) && w[j] == ((36u << 26) | (rs << 21) | 0x5180u) &&
+                  (!xhw_lm_places[k].zero || w[j + 1] == ((14u << 26) | (rs << 21))), "place %u: the mark before ptesync", pl);
+            for (j = 0; j < n; j++) printf("LM %u 0x%08x 0x%08x 0x%08x\n", pl, li[k], st + 4 * j, w[j]);
+            for (j = 0; j < xhw_lm_places[k].n; j++) printf("LMSPAN %u 0x%08x 0x%08x\n", pl, li[k] + 4 * j, xhw_lm_places[k].words[j]);
+        }
+        CHECK(xhw_lm_build(0, li[0], 0x08000000u, w, XHW_LM_STUB_WORDS) == 0, "a stub out of reach is refused");
+        CHECK(xhw_lm_build(4, li[0], 0x00360380u, w, XHW_LM_STUB_WORDS) == 0 && xhw_lm_build(0, li[0], 0x00360380u, w, 8) == 0,
+              "a place or a room that does not exist is refused");
     }
 
     printf(fails ? "XHW TEST FAIL, %d failures\n" : "XHW TEST PASS, 0 failures\n", fails);

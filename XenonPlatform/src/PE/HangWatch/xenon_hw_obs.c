@@ -13,7 +13,8 @@
  * Its rows (720p, 156 columns), from the top (d20):
  *   0: "o<PIR> n <passes> t <time base> r <spins in the last pass> <spins in the first> f <stood>"
  *      then "L <0x5180>/<pass of its last change>" and "1".."3" for the named words, 16 columns each,
- *      "h <PIR><p|v>" the lock word's holder ('-' free, '?' no slot's per_proc), "p <phase>";
+ *      "h <PIR><p|v>" the lock word's holder ('-' free, '?' no slot's per_proc), d22: then its lock mark's
+ *      place and stage ('-' '-' without a mark; xenon_hw.h XHW_LM_MARKED), "p <phase>";
  *   1 to 3: logical processor 0 to 2: its PIR ('-' until known), "d" decrementers, "i" idle spins
  *      begun, "s" the SIGP word (per_proc +0x80), "k" the SIGP kind (+0x84), each "<value>/<pass of
  *      its last change>", then its five latest decrementer samples, newest first, "k" or "u" and SRR0.
@@ -167,11 +168,12 @@ OBS_INLINE void obs_step(struct xhw_obs *o, unsigned int step, unsigned int tb, 
             obs_note(o, f + 1, (pir < XHW_MAX_CPUS && o->idlep[pir] != 0) ? obs_ld(o->idlep[pir]) : 0);
             obs_note(o, f + 2, (pa != 0) ? obs_ld(OBS_RT(pa + XHW_OBS_PP_SIGP)) : 0);
             obs_note(o, f + 3, (pa != 0) ? obs_ld(OBS_RT(pa + XHW_OBS_PP_KIND)) : 0);
+            /* d22: the page of the lock word names the holder; its low 12 bits may carry a mark. */
             if (hold == '?' && pir < XHW_MAX_CPUS) {
-                if (pa != 0 && o->val[0] == pa) {
+                if (pa != 0 && (o->val[0] & 0xFFFFF000u) == (pa & 0xFFFFF000u)) {
                     hold = '0' + pir;
                     holdk = 'p';
-                } else if (va != 0 && o->val[0] == va) {
+                } else if (va != 0 && (o->val[0] & 0xFFFFF000u) == (va & 0xFFFFF000u)) {
                     hold = '0' + pir;
                     holdk = 'v';
                 }
@@ -179,6 +181,9 @@ OBS_INLINE void obs_step(struct xhw_obs *o, unsigned int step, unsigned int tb, 
         }
         o->v[XHW_OBS_V_HOLD]  = hold;
         o->v[XHW_OBS_V_HOLDK] = holdk;
+        v = (o->nwords != 0) ? o->val[0] : 0;
+        o->v[XHW_OBS_V_HOLDP] = XHW_LM_MARKED(v) ? '0' + ((v >> 4) & 0xFu) : '-';
+        o->v[XHW_OBS_V_HOLDS] = XHW_LM_MARKED(v) ? '0' + (v & 0xFu) : '-';
         for (f = 0; f < XHW_OBS_FIELDS; f++) {
             o->v[XHW_OBS_V_VAL + f]  = o->val[f];
             o->v[XHW_OBS_V_LAST + f] = o->last[f] & 0xFFFF;
