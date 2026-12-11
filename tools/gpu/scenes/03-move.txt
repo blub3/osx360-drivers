@@ -1,0 +1,10 @@
+# scene 3: move a window 400 pixels in 2 s, and back
+osa tell application "Finder" to activate
+osa tell application "Finder" to make new Finder window
+osa tell application "Finder" to set bounds of front Finder window to {300, 150, 900, 500}
+sleep 1000
+drag 600 161 1000 161 2000
+sleep 300
+drag 1000 161 600 161 2000
+osa tell application "Finder" to close front Finder window
+move 1915 700 200
