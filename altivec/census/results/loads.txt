@@ -1,0 +1,13 @@
+G00 0 0 0 dry load, the address checks only
+G01 0 4 0 supervisor
+G02 4 3 0 harness
+G03 7 10 0 loads and stores
+G04 17 5 0 streams
+G05 22 20 0 integer add and subtract
+G06 42 18 0 average, maximum, minimum
+G07 60 23 0 logical and integer compare
+G08 83 22 0 multiply and sum
+G09 105 28 0 permute, merge, splat, pack, unpack
+G10 133 16 0 shift and rotate
+G11 149 26 0 floating point
+G12 0 175 1 phase B over all words, phase A again first

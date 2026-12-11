@@ -1,0 +1,41 @@
+emutest format 1
+seed 0x0A17EC01 scale 64 block 256
+selfcheck list forms=175 set=35 other=140
+selfcheck reserved n=12
+selfcheck bad=0
+# self-test: SAT flipped in case 2000 of vsum4ubs
+vmuloub    base=0x10000008 cases=24576 random=16384 edge=4096 mixed=4096 blocks=96 sat_set=0 mismatches=0
+vmulouh    base=0x10000048 cases=24576 random=16384 edge=4096 mixed=4096 blocks=96 sat_set=0 mismatches=0
+vmulosb    base=0x10000108 cases=24576 random=16384 edge=4096 mixed=4096 blocks=96 sat_set=0 mismatches=0
+vmulosh    base=0x10000148 cases=24576 random=16384 edge=4096 mixed=4096 blocks=96 sat_set=0 mismatches=0
+vmuleub    base=0x10000208 cases=24576 random=16384 edge=4096 mixed=4096 blocks=96 sat_set=0 mismatches=0
+vmuleuh    base=0x10000248 cases=24576 random=16384 edge=4096 mixed=4096 blocks=96 sat_set=0 mismatches=0
+vmulesb    base=0x10000308 cases=24576 random=16384 edge=4096 mixed=4096 blocks=96 sat_set=0 mismatches=0
+vmulesh    base=0x10000348 cases=24576 random=16384 edge=4096 mixed=4096 blocks=96 sat_set=0 mismatches=0
+MISMATCH vsum4ubs case=2000 word=0x1275B608 vscr_in=00000001 a=859DFA17F8C550526C89CAAF00E63F3F b=2B13D9415741FADC6B5394F1207ABAF7
+    vscr real=00000001 emu=00000000
+vsum4ubs   base=0x10000608 cases=24576 random=16384 edge=4096 mixed=4096 blocks=96 sat_set=715 mismatches=1
+vsum4shs   base=0x10000648 cases=24576 random=16384 edge=4096 mixed=4096 blocks=96 sat_set=1009 mismatches=0
+vsum2sws   base=0x10000688 cases=24576 random=16384 edge=4096 mixed=4096 blocks=96 sat_set=6534 mismatches=0
+vsum4sbs   base=0x10000708 cases=24576 random=16384 edge=4096 mixed=4096 blocks=96 sat_set=961 mismatches=0
+vsumsws    base=0x10000788 cases=24576 random=16384 edge=4096 mixed=4096 blocks=96 sat_set=5309 mismatches=0
+vmhaddshs  base=0x10000020 cases=24576 random=16384 edge=4096 mixed=4096 blocks=96 sat_set=7641 mismatches=0
+vmhraddshs base=0x10000021 cases=24576 random=16384 edge=4096 mixed=4096 blocks=96 sat_set=7593 mismatches=0
+vmladduhm  base=0x10000022 cases=24576 random=16384 edge=4096 mixed=4096 blocks=96 sat_set=0 mismatches=0
+vmsumubm   base=0x10000024 cases=24576 random=16384 edge=4096 mixed=4096 blocks=96 sat_set=0 mismatches=0
+vmsummbm   base=0x10000025 cases=24576 random=16384 edge=4096 mixed=4096 blocks=96 sat_set=0 mismatches=0
+vmsumuhm   base=0x10000026 cases=24576 random=16384 edge=4096 mixed=4096 blocks=96 sat_set=0 mismatches=0
+vmsumuhs   base=0x10000027 cases=24576 random=16384 edge=4096 mixed=4096 blocks=96 sat_set=11023 mismatches=0
+vmsumshm   base=0x10000028 cases=24576 random=16384 edge=4096 mixed=4096 blocks=96 sat_set=0 mismatches=0
+vmsumshs   base=0x10000029 cases=24576 random=16384 edge=4096 mixed=4096 blocks=96 sat_set=4034 mismatches=0
+mfvscr     base=0x10000604 cases=24576 random=16384 edge=4096 mixed=4096 blocks=96 sat_set=0 mismatches=0
+mtvscr     base=0x10000644 cases=24576 random=16384 edge=4096 mixed=4096 blocks=96 sat_set=6277 mismatches=0
+vaddcuw    base=0x10000180 cases=24576 random=16384 edge=4096 mixed=4096 blocks=96 sat_set=0 mismatches=0
+vsubcuw    base=0x10000580 cases=24576 random=16384 edge=4096 mixed=4096 blocks=96 sat_set=0 mismatches=0
+vpkpx      base=0x1000030E cases=24576 random=16384 edge=4096 mixed=4096 blocks=96 sat_set=0 mismatches=0
+vupkhpx    base=0x1000034E cases=24576 random=16384 edge=4096 mixed=4096 blocks=96 sat_set=0 mismatches=0
+vupklpx    base=0x100003CE cases=24576 random=16384 edge=4096 mixed=4096 blocks=96 sat_set=0 mismatches=0
+dst        base=0x7C0002AC cases=24576 random=16384 edge=4096 mixed=4096 blocks=96 sat_set=0 mismatches=0
+dstst      base=0x7C0002EC cases=24576 random=16384 edge=4096 mixed=4096 blocks=96 sat_set=0 mismatches=0
+dss        base=0x7C00066C cases=24576 random=16384 edge=4096 mixed=4096 blocks=96 sat_set=0 mismatches=0
+end instructions=32 cases=786432 mismatches=1 selfcheck_bad=0
