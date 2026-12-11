@@ -1687,3 +1687,92 @@ The lead's and the owner's decisions: K1's line, the merge of `audio/main-au9`, 
 try the five keys as the default's sound (one sitting with the plist without TestKnobs). Host
 lane meanwhile: check the sample rates the driver offers; a long-playback script (an hour of
 sentences with silences between, crackle counted by ear only at the start and end).
+
+## 2026-12-11 14:13: `au10`, the audio clock as the only source of the time base (written before the run)
+
+The lead's word of about 14:10: no merge of `audio/main-au9`, because the path a boot falls back
+on did not run; build `au10`, either (a) a key that skips the delay measurement on the test
+profile or (b) the audio clock as the only source, with the delay figures logged.
+
+### The choice: (b)
+
+- **Deterministic.** The delay measurement depends on the load during `initHardware`: out of
+  range on the `au8` boot (625 M), out then in on the `au9` boot (681 M, then 50.5 M). With (a)
+  the test profile would test the audio clock, but a default boot would still get one of two
+  behaviours by chance. With (b) every boot does the same thing, and the test profile tests what
+  a default would do.
+- **The right quantity.** A stamp moved back needs time base ticks per audio frame, the ratio
+  of the two clocks. The audio clock measures exactly that (`au9`: 49.85 M); the delay gives a
+  nominal frequency that was 1.3 % off even when in range.
+- **The cost:** until the first run that counts (one sound of about 3.1 s or more, 9 wraps), the
+  time base is 0, so wraps are stamped at the tick: `au8`'s mode 1, crackle 1 of 5 there. On the
+  test profile the lead's health check after the start plays that first sound (on `au9`: 11
+  wraps in 3.8 s), before any listening round.
+
+### The candidate
+
+- **Branch `audio/au10-clock` `3dc5603`** on `audio/au9-wrap` `650ddcb`:
+  - `measureTimeBase` only logs ("Time base by delay, try N: X ticks/s (logged only)", two tries
+    at boot as on `au9`) and keeps the two figures;
+  - `learnTimeBase` (at an engine stop in wrap mode 1 while no time base is known) is the only
+    place that sets it. **A run counts** with 9 to 200 wraps; **no wrap missed** (no period 1.5
+    times the shortest, none lost); **the longest gap between two ticks at most 1 % of the span**
+    from the first stamped wrap to the last (each stamp is late by at most that gap, so the
+    result is off by 1 % or less: on `au9` the gap was 0.33 % of the shortest span, so there is
+    room for a tick three times as late); and a result of **45 to 55 million**;
+  - **refused:** the time base stays 0 (stamps at the tick, `au8`'s mode 1), the reason is
+    logged for the first 8 refusals of a boot, and every later run of 9 wraps or more tries
+    again; once set it holds for the boot;
+  - the success line names the boot's delay figures beside it: "Time base from the audio clock:
+    T ticks/s (run N, W wraps, mean period P ticks, longest tick gap G); the boot's delay figures
+    D1 and D2 ticks/s";
+  - the interrupt study's storm guard (key `XenonAudioInterrupt`, off in every profile) keeps its
+    own window and no longer writes the time base.
+- **G5, from clean** (`~/osx360-build/audio/au10/`): XenonAudio
+  **`5b64665b7596173372687b18ecfda1b6`**, 102,984 bytes, the one known warning; 562 imports,
+  none new; no `divdu`.
+- **`XAU10.MKE` `b2068277928cf125c12af55068f0cf02`, 445,248 bytes:** `XRSN.MKE` with only
+  XenonAudio replaced, plist `91ed098f…` (`au9`'s: GainTop 20, SampleSwap 1, KeepRunning 1,
+  IdleSignal 4, TimerWrap 1, TestKnobs). Repack tool and Leopard's `mkextunpack`: seven kexts
+  identical with `XRSN.MKE`. `XAU10.MKE` and `AU10.ELF` are 8.3 names. The tool stays
+  `xenon-audio-set-a8`. **Still to do before staging:** Tiger's `mkextunpack` and the no-load link
+  check.
+- Script `tools/host/audio-au10.sh` (from `audio-au9.sh`; `tb` lists all "Time base" lines). Dry
+  run 14:13: 67 lines, 97 Xbox commands, no failure.
+
+### Criteria (written before the run)
+
+State: `au10`, the owner's eject start, one processor, nothing loaded by hand, the boot kind
+named; the television on HDMI at the normal setting.
+
+- **K0** no panic; health PASS before and after.
+- **K1** `ioreg` as on `au9` (the five keys and TestKnobs); the boot lines "AU-3 candidate …",
+  "Byte-order candidate …", "Timer study: wrap mode 1, time base from the audio clock", and one or
+  two "Time base by delay" lines (any value: logged only); the tool `439e23ff…`; `swap 0` refused;
+  and **by the end of `ticks`: "Time base from the audio clock: T ticks/s" with T from 45 to 55
+  million, with the delay figures in the same line**.
+- **K2** `ticks`: at least +3,000 per second while playing; **0 clip errors in every step**.
+- **K3** `R10-base` (the boot's state): **W = 5 of 5** whole.
+- **K4** **C(`R10-base`) ≤ 1 of 5**, below the default's sound: 14 of 15 crackled in three
+  sittings (`au7` 4, `au8` 5, `au9` 5), never fewer than 4. No default's round is needed
+  for K4; the run sheet has it as an option.
+- **The profile passes** with K0 to K4. Then `audio/main-au10` in `main-au9`'s form (every key
+  off), and the five keys as the default's sound as a separate decision for the owner.
+- **Measured, not a criterion:** the time base from each `R10-base` run's mean wrap period
+  against the learned one (agreement within 0.5 % shows the measurement repeats).
+- **Not tested by this run:** the refused path (it needs a starved tick or a missed wrap). It
+  leaves the time base 0, the behaviour `au8`'s mode 1 ran; the new code there is the log line.
+
+### Run sheet for the owner (about 4 minutes)
+
+| About | Step | What plays | What you say |
+| --- | --- | --- | --- |
+| 0:00 | by program: `check`, `guard`, `ticks`, `tb` (about 2 min; health is the lead's) | one long sentence | nothing |
+| 0:03 | `runs R10-base 5` | five sentences, 18 s apart, "run 1" to "run 5" | for each: whole or cut, crackle or clean |
+| 0:05 | (option) `set 0 0`, `timer 0`, `to old`, `runs R10-old 5` | "Warm up.", then five, louder | the same |
+| 0:05 or 0:08 | `back`; `health` | one short sentence | nothing; you may go |
+
+### Next step
+
+Tiger's checks of `XAU10.MKE`; `AU10.ELF` (`RFSEN.ELF` with the archive name `XAU10.MKE`); the
+sitting this evening if the owner agrees.
