@@ -499,7 +499,7 @@ Marks: [read] = `nm`/`otool` of `mach_kernel.tiger` `def99c6e…` and of `hw22`'
 - **A test:** PIR 0, 2, 3. Core 0 runs PIR 0 alone (its sibling PIR 1 parked); core 1 runs a pair (PIR 2 and 3).
   - **Hang, L = PIR 2 or 3:** "the holder needs a running sibling" is in, and "the holder must be PIR 0" is out.
   - **Hang, L = PIR 0:** "PIR 0" is in, and "a running sibling" is out, since PIR 0's sibling is parked.
-  - **No hang in the time:** neither is shown. That would fit "the pair must include PIR 0": PIR 0, 1, 2 hung in all 7 storm runs (2.0 to 14.7 min), and PIR 0, 2, 4 never hung (20 min under the storm, 480 min under the slow load).
+  - **No hang in the time:** neither is shown. That would fit "the pair must include PIR 0": PIR 0, 1, 2 hung six times under the storm (2.0 to 14.7 min: 5.5 and 7.1 on `hw18`, 2.0 on `hw19`, 13.6 on `hw20`, 14.7 on `hw21`, 5.2 on `hw22`), and PIR 0, 2, 4 never hung (20 min under the storm, 480 min under the slow load).
   - The 20-minute cap is only 1.4 × the longest hang seen so far; 40 minutes would test more [inferred].
   - **It needs:**
     - the owner's own words for that run and its length;
