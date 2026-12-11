@@ -124,7 +124,7 @@ static char         sLockOwnerText[kXenonLockSiteCount * 24 + 64];
 static const UInt32 kXenonLockMarkFreeLo = 0x0036030C;   // the end of __destructor
 static const UInt32 kXenonLockMarkFreeHi = 0x00361000;   // the end of __TEXT
 static const UInt32 kXenonLockMarkStubs  = 0x00360380;   // 64 bytes per place, to 0x00360480
-static UInt32       sLockMarkWords[XHW_LM_PLACES][XHW_LM_STUB_WORDS];
+static unsigned int sLockMarkWords[XHW_LM_PLACES][XHW_LM_STUB_WORDS];   // xhw_lm_build's (UInt32 is unsigned long here)
 static UInt32       sLockMarkCount[XHW_LM_PLACES];
 static char         sLockMarksText[200];
 
