@@ -355,6 +355,18 @@ unsigned int xhw_lm_build(unsigned int k, unsigned int li_addr, unsigned int stu
                           unsigned int max);
 unsigned int xhw_lm_branch(unsigned int from, unsigned int to);    /* "b to" at from; 0 if out of reach */
 
+/* d23: XenonHangWatchLockMarksParts, which parts of the marks are in (0 to 15; 15 = d22; 0 = the lock owner's
+ * words alone, as hw22). Per place a value sets four words: the take's li, Tiger's tlbsync, and the sync stub's
+ * two stores (a cleared store bit makes that stw a nop; its ori stays, so a stage-3 store still names the place). */
+#define XHW_LM_P_TAKE       1u            /* the take's li -> the take stub (stage 1, no store of its own) */
+#define XHW_LM_P_SYNC       2u            /* Tiger's tlbsync -> the sync stub */
+#define XHW_LM_P_ST2        4u            /* the sync stub's store before tlbsync */
+#define XHW_LM_P_ST3        8u            /* the sync stub's store before ptesync */
+#define XHW_LM_P_ALL        15u
+#define XHW_LM_VARS         4             /* words per place that a value sets */
+unsigned int xhw_lm_vars(unsigned int k, unsigned int li_addr, unsigned int stub_addr, const unsigned int *stub,
+                         unsigned int n, unsigned int parts, unsigned int *addr, unsigned int *word);
+
 /* d21: test (C), the lock test on the threads Tiger does not run (docs/platform-log.md, entry "d21").
  * Tiger's take of the TLB lock, instruction for instruction (xenon_hw_lt.h), run in real mode by two or three
  * of PIR 3, 4, 5 on a lock word and a counter of our own; a lost update is a double take. The block lies in

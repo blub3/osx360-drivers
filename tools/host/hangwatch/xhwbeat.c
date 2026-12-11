@@ -13,6 +13,9 @@
  *                          bits 0-7 the PIRs, 8-15 the flags, 16-23 log2 of the takes; 0 stops a running
  *                          test), then prints XenonHangWatchLockTestState
  *   xhwbeat lt             d21: prints XenonHangWatchLockTestState once
+ *   xhwbeat parts [VALUE]  d23: sets XenonHangWatchLockMarksParts to VALUE (0 to 15; XenonPE refuses it while a
+ *                          second processor runs Tiger), then prints XenonHangWatchLockMarksState: the value, the
+ *                          last set's result and the 16 words read back (4 places x li, tlbsync, two stores)
  *
  * Build on the G5 against the 10.4 SDK (a Leopard-linked build dies on Tiger):
  *   MACOSX_DEPLOYMENT_TARGET=10.4 gcc -O1 -arch ppc -mcpu=G3 -force_cpusubtype_ALL -isysroot /Developer/SDKs/MacOSX10.4u.sdk \
@@ -66,8 +69,28 @@ int main(int argc, char **argv)
     time_t end;
 
     if (pe == 0 || argc < 2) {
-        fprintf(stderr, pe ? "usage: xhwbeat MINUTES | test | observe | show | locktest VALUE | lt\n" : "xhwbeat: no XenonPE\n");
+        fprintf(stderr, pe ? "usage: xhwbeat MINUTES | test | observe | show | locktest VALUE | lt | parts [VALUE]\n" : "xhwbeat: no XenonPE\n");
         return 2;
+    }
+    if (strcmp(argv[1], "parts") == 0) {   /* d23 */
+        CFMutableDictionaryRef all = NULL;
+        CFTypeRef t = NULL;
+        char buf[1024];
+        if (argc >= 3) {
+            printf("xhwbeat parts %lu: set 0x%x\n", strtoul(argv[2], NULL, 0),
+                   set_number(pe, "XenonHangWatchLockMarksParts", (unsigned int) strtoul(argv[2], NULL, 0)));
+        }
+        if (IORegistryEntryCreateCFProperties(pe, &all, NULL, 0) == KERN_SUCCESS && all != NULL) {
+            t = CFDictionaryGetValue(all, CFSTR("XenonHangWatchLockMarksState"));
+        }
+        if (t != NULL && CFGetTypeID(t) == CFStringGetTypeID() &&
+            CFStringGetCString((CFStringRef) t, buf, sizeof(buf), kCFStringEncodingASCII)) {
+            printf("%ld XenonHangWatchLockMarksState: %s\n", (long) time(NULL), buf);
+        } else {
+            printf("%ld XenonHangWatchLockMarksState: none\n", (long) time(NULL));
+        }
+        if (all != NULL) CFRelease(all);
+        return 0;
     }
     if (strcmp(argv[1], "locktest") == 0 || strcmp(argv[1], "lt") == 0) {   /* d21 */
         CFTypeRef t;

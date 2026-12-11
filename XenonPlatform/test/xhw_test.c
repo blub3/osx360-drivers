@@ -794,6 +794,48 @@ int main(void)
               "a place or a room that does not exist is refused");
     }
 
+    /* d23: the parts values the series uses (0 control, 1 A, 3 B, 7 C, 11 D, 15 d22): per place the four words a
+     * value sets, checked against independent encodings. LMV lines: the four (address, word); LMS lines: the stub
+     * as it stands under the value, for tools/host/hangwatch/lm-check.py VALUE. */
+    {
+        static const unsigned int li[XHW_LM_PLACES] = { 0x9d974, 0x9dc18, 0xa0350, 0xa2dac };
+        static const unsigned int values[6] = { 0, 1, 3, 7, 11, 15 };
+        unsigned int w[XHW_LM_STUB_WORDS], a4[XHW_LM_VARS], w4[XHW_LM_VARS], n, k, j, st, pl, rd, rs, v, val, i3, stw;
+        for (v = 0; v < 6; v++) {
+            val = values[v];
+            for (k = 0; k < XHW_LM_PLACES; k++) {
+                st = 0x00360380u + 64 * k;
+                pl = xhw_lm_places[k].place; rd = xhw_lm_places[k].rd; rs = xhw_lm_places[k].rs;
+                n = xhw_lm_build(k, li[k], st, w, XHW_LM_STUB_WORDS);
+                stw = (36u << 26) | (rs << 21) | 0x5180u;
+                i3 = n - 3 - (xhw_lm_places[k].zero ? 1 : 0);
+                CHECK(xhw_lm_vars(k, li[k], st, w, n, val, a4, w4) == XHW_LM_VARS, "value %u place %u: four words", val, pl);
+                CHECK(a4[0] == li[k] && w4[0] == ((val & 1) ? (0x48000000u | ((st - li[k]) & 0x03FFFFFCu))
+                                                            : ((31u << 26) | (rd << 21) | (16u << 16) | (8u << 11) | (339u << 1))),
+                      "value %u place %u: the li (take stub or the lock owner's mfsprg)", val, pl);
+                CHECK(a4[1] == li[k] + 4 * xhw_lm_places[k].sync &&
+                      w4[1] == ((val & 2) ? (0x48000000u | ((st + 12 - a4[1]) & 0x03FFFFFCu)) : 0x7C00046Cu),
+                      "value %u place %u: tlbsync (sync stub or Tiger's)", val, pl);
+                CHECK(a4[2] == st + 20 && w4[2] == ((val & 4) ? stw : 0x60000000u) &&
+                      a4[3] == st + 4 * i3 && w4[3] == ((val & 8) ? stw : 0x60000000u),
+                      "value %u place %u: the two stores (stw or nop)", val, pl);
+                for (j = 0; j < XHW_LM_VARS; j++) printf("LMV %u %u 0x%08x 0x%08x\n", val, pl, a4[j], w4[j]);
+                for (j = 0; j < n; j++) {
+                    unsigned int x = w[j];
+                    if (st + 4 * j == a4[2]) x = w4[2];
+                    if (st + 4 * j == a4[3]) x = w4[3];
+                    printf("LMS %u %u 0x%08x 0x%08x 0x%08x\n", val, pl, li[k], st + 4 * j, x);
+                }
+            }
+        }
+        st = 0x00360380u;
+        n = xhw_lm_build(0, li[0], st, w, XHW_LM_STUB_WORDS);
+        CHECK(xhw_lm_vars(0, li[0], st, w, n, 16, a4, w4) == 0 && xhw_lm_vars(4, li[0], st, w, n, 15, a4, w4) == 0 &&
+              xhw_lm_vars(0, li[0], 0x08000000u, w, n, 15, a4, w4) == 0, "a value, a place or a reach that is not possible");
+        w[5] = 0x60000000u;
+        CHECK(xhw_lm_vars(0, li[0], st, w, n, 15, a4, w4) == 0, "a stub without both stores is refused");
+    }
+
     printf(fails ? "XHW TEST FAIL, %d failures\n" : "XHW TEST PASS, 0 failures\n", fails);
     return fails ? 1 : 0;
 }

@@ -1230,3 +1230,39 @@ unsigned int xhw_lm_build(unsigned int k, unsigned int li_addr, unsigned int stu
     out[n++] = b;
     return n;
 }
+
+/* d23: the four words a parts value sets at place k (addresses and words); stub: xhw_lm_build's full stub (both
+ * stores in). Returns XHW_LM_VARS, or 0 if the place, the value or a branch is not possible. */
+unsigned int xhw_lm_vars(unsigned int k, unsigned int li_addr, unsigned int stub_addr, const unsigned int *stub,
+                         unsigned int n, unsigned int parts, unsigned int *addr, unsigned int *word)
+{
+    const struct xhw_lm_place *p;
+    unsigned int stw, i, m = 0, bt, bs;
+
+    if (k >= XHW_LM_PLACES || parts > XHW_LM_P_ALL || n < 8) {
+        return 0;
+    }
+    p = &xhw_lm_places[k];
+    stw = 0x90000000u | (p->rs << 21) | XHW_LM_LOCK;
+    bt = xhw_lm_branch(li_addr, stub_addr);
+    bs = xhw_lm_branch(li_addr + 4 * p->sync, stub_addr + 12);
+    if (bt == 0 || bs == 0) {
+        return 0;
+    }
+    for (i = 3; i < n && m < 2; i++) {
+        if (stub[i] == stw) {
+            addr[2 + m] = stub_addr + 4 * i;
+            m++;
+        }
+    }
+    if (m != 2) {
+        return 0;
+    }
+    addr[0] = li_addr;
+    word[0] = (parts & XHW_LM_P_TAKE) ? bt : (0x7C1042A6u | (p->rd << 21));   /* else the lock owner's mfsprg */
+    addr[1] = li_addr + 4 * p->sync;
+    word[1] = (parts & XHW_LM_P_SYNC) ? bs : p->words[p->sync];                /* else Tiger's tlbsync */
+    word[2] = (parts & XHW_LM_P_ST2) ? stw : 0x60000000u;
+    word[3] = (parts & XHW_LM_P_ST3) ? stw : 0x60000000u;
+    return XHW_LM_VARS;
+}
