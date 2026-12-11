@@ -160,7 +160,7 @@ owner's go. One processor throughout.
 
 - **The tool:** `tools/gpu/mkext_add.py` (f8fa4be) adds kexts to a copy of an archive and keeps the old ones byte-identical.
   - Host try: `XRSN.MKE` + b23 + XenosAccel gives 485,152 bytes and 10 kexts, with the 8 old kexts identical stored and decoded.
-  - That is the largest archive yet: `XPSR.MKE` was 444,832 bytes and `XFS1.MKE` is 462,976. Whether the firmware and BootX take it is [U]; the lead weighs it.
+  - That is the largest archive yet: `XPSR.MKE` was 444,832 bytes and `XFS1.MKE` is 462,976. The lead (12-11): `XH22.MKE` and `XH23.MKE` (505,248 bytes) booted today, so this size is within what the firmware has loaded.
 - **XenosAccel's keys** go into its personality before `IOMatchCategory` as `<true/>`, the same text edit `gpu-dev.sh load` makes on the Xbox.
   - The 8 keys: `XenosAccelPublish`, `PlugIn`, `Revision`, `Surface`, `SurfaceShape`, `SurfaceQuery`, `LogGLD`, `Caps`.
   - XenosGPU's own plist already carries `XenosGPUEdramInit` true.
@@ -218,5 +218,5 @@ throughout.
 - (a) **Criterion 7's tiny scene.** `ws-g3.sh` installs its own GLD and loads XenosAccel by hand, so it cannot run beside the installed pieces as is.
   - Proposal: the direct check on start 5 (`--check`) now, and the tiny scene with a `--installed` mode of `ws-g3.sh`, written before the sitting.
   - The criterion is not dropped: without that mode, the sitting waits.
-- (b) **The archive's size**, 485,248 bytes (6.2).
+- (b) **The archive's size: settled by the lead (message received 12:43).** `XH22.MKE` and `XH23.MKE`, 505,248 bytes each, booted today, so 485,248 bytes is within what this firmware has loaded.
 - (c) **The three starts per boot:** a GUI restart counts as a WindowServer start, so the off-switch test uses them all. Raising the limit is the lead's call; the number is in the configuration line, not in code.
