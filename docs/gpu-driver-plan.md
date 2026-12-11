@@ -133,6 +133,14 @@ The tasks of `docs/GPU-DRIVER-ROADMAP.md`. Update a row exactly as the rows abov
 
 Newest first.
 
+- **2026-12-11 10:54, b23's run: queue 52, criteria written before the run.** The lead's sheet: the second `rfsen` start of the afternoon, after queue 51.
+  - **Boot and program:** a fresh eject start of `rfsen`. Run `b23-run.sh run eject`, then `b23-ws.sh` (the last thing on that boot).
+  - **Criteria:** queue 33's 1 to 4, as for b22 (entries of 2026-12-07 09:07 and 11:05). And for the lock, from the GLD's give-up lines:
+    - **L1:** 0 odd and 0 raced in every line.
+    - **L2:** at least 1 hold taken; refused as busy at most 5 per 100 holds (queue 33's record: 146 holds, 73 taken, 0 busy).
+    - **L3:** health PASS after the run, and `desk-drive` moves the pointer to the end.
+  - **The owner's eyes are not needed:** b23 changes only the lock, not the drawing path that queue 33's criterion 5 judged. A lock that let two in shows as odd or raced counts, or as a wrong pixel in criterion 1. A lock left held shows as busy counts.
+
 - **2026-12-11 10:53, C-05: H1 (GLD r10), H4 (the install script, dry) and b23 (decision 31) done on the host lane. Nothing on the Xbox.**
   - **H1, GLD r10 (`e3604bd`):** the GLD's permanent configuration `/Library/OSX360/XenosGLD.conf`.
     - The off switch `/Library/OSX360/GPU-OFF` wins over everything.
