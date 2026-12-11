@@ -1099,3 +1099,39 @@ candidate A (`keep 1`) and then B (`idle 4`), each with `runs R7-hdmi 5`
 criteria to be written before the run. And the gain 10 question (rear
 connector or the TV lower). Until then: the boot as booted (gain 255,
 swap 0).
+
+## 2026-12-11 12:20: the lead's merge question (decisions 29 and 30), host lane
+
+The lead's question of 12:17: which `audio` work meets (1) a passed hardware
+test with criteria written before and (3) the default boot unchanged.
+`origin/main` was `a52188e` at 12:17 (not `27a9fa6`: level 1's record came in
+at 12:16); merged into this branch as `0dcccdf`, no conflict, XenonAudio and
+the audio files untouched by it.
+
+- **Nothing meets (1).** The nearest is `audio/au3-byteorder` `b0d6248`
+  (queue 26, `au6`, 2026-12-06 21:47 to 22:07, criteria of 18:22 above):
+  J1 and J2 passed (3 refused and 7 accepted; swap on at gain 255 a whisper:
+  the hardware reads little-endian), J3 passed at 40, 30, 20 and **failed at
+  10**, **J5 failed** (one sentence of three heard; 0.6 to 1.1 s of each
+  missing in the recording), J4 and L9 not run, the load 0.55 before `runs`
+  (criterion below 0.5); 0 clip errors and health PASS throughout. By its
+  own criteria it goes to `main` only after a profile with the keys set
+  passes.
+- It would meet (3): main's XenonAudio has not changed since the branch
+  point `94e63e8`, the repository's plist is the same as main's (no AU-1,
+  gain, swap or test-switch key: all off), and the default `rfsen`'s archive
+  is not touched by a merge.
+- **Not run, failed or superseded:** AU-1's candidates (queue 13, `au1`, no
+  listening result: the copy's deaf windows); the timer study and time base
+  (queue 23, `tw1`, never run, superseded by the copy's fix); the gain alone
+  (queue 18 superseded; queue 25, `au5`, failed: the byte order).
+  `claude/audio` (`f14a0d2`, audfix) is in `main` already.
+
+### Next step
+
+The next console step for `audio`: one eject start of `au6` (or an `au7`
+composed on `XRSN.MKE` with the same executable and swap 1, gain top 20 in
+the plist), the owner's ears about 20 minutes: three sentences at gain 20
+with AU-1 candidate A (`keep 1`), then B (`idle 4`), `runs R7-hdmi 5` each
+counted by the owner, and gain 10 on the rear connector; criteria written
+before. With that passed, `b0d6248` (keys off) can be proposed for `main`.
