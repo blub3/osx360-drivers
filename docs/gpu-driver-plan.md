@@ -133,6 +133,34 @@ The tasks of `docs/GPU-DRIVER-ROADMAP.md`. Update a row exactly as the rows abov
 
 Newest first.
 
+- **2026-12-11 12:14, console lane (queue 51, decision 27 (a)): the cap 480,000 run PASSED all five criteria. Level 1's two numbers hold in one run: 95.6 % fully on the GPU, and the 800 x 600 move at 29.80 ms.**
+  - **State:** the default `rfsen`, the owner's eject start at 11:52:34. Cache boot (`vm_page_bootstrap` 64679), one processor, nothing loaded by hand, health PASS at 11:53:46 (the lead's record).
+  - **b22 load:** `b22-run.sh run eject` from 11:54:14.
+    - The gate was all 0 and the EDRAM was trained: 6,582 reads, 0x3c5c = 0x555, as at 08:14 today and on 12-08.
+    - 4,153 frames, no stall line. HEALTH PASS twice. `dock-burst` private PASS (the plain one fails by design).
+  - **Scene run:** `scenes-cap480.sh` from 11:56:06 to 12:13:12; the console is in `gpu-work/scenes-cap480.console`.
+    - A first start at 11:55:54 ran nothing: my own check for the screen saver used `grep -c`, which exits 1 when it counts 0.
+    - No screen saver came up.
+  - **Results against the criteria of 08:56:**
+    1. **Correctness: PASS.**
+       - Direct checks: pixels over 2 [0]. The stale checks' worst is 2 (8 of 8 done). 0 of 4,071 paced updates went over one refresh (max 7,580 us).
+       - No `panic.log`. Releases refused: 0 in all 57 lines. VERDICT PASS. The tiny scene's steps 0 to 4 were accepted with 0 refused.
+       - Pointer holds: 140, of which 62 taken, 0 odd, 0 raced, 0 busy.
+    2. **The quick line: PASS.** The line is present. 31 new slow regions, 31 tries dropped, 0 kept, 0 latch.
+    3. **Fully on the GPU: PASS, 95.6 %** (3,730 of 3,900; predicted 95.6). The GL driver took the cap 480,000; the largest accepted update was 479,577 pixels.
+    4. **Window-bench: PASS.** 400 x 300 at 33.07 ms (limit 36, predicted 33.3); **800 x 600 at 29.80 ms (under 33, predicted 30.1)**; 1200 x 900 at 60.84 ms (limit 68, predicted 61.9).
+    5. **Staging: PASS.** 41.02 s (limit 45, predicted 40.3). WindowServer CPU medians: 06-dock 36.05 s (limit 38.5), 02-menu 1.55 s (limit 3.0).
+  - **After the run:**
+    - The Extensions folder's time was put back to 202612071056.32. `next-boot.sh`: the next start uses the cache.
+    - The GL driver and the plug-in were removed. `Configuration.plist` is the original (`cg-config.sh status`). Health PASS. The desk was released at 12:13.
+    - b22 stays loaded by hand until the next restart.
+  - **b23 staged** after the release (`b23-run.sh stage`, its own claim): `d4c6b686` in `/Library/OSX360Dev/xenos-b23`, the plist is b11's plus the key, Tiger's link check says valid. Nothing loaded. This was after queue 51's record, so it did not touch it.
+  - **What it means:** the cap 480,000 is level 1's answer on this desktop (decision 27's limits stand: it is a size threshold fitted to these scenes and this bench). B-10's acceptance run is still its own task.
+  - **Next step (12:14, 2026-12-11):**
+    - The lead's sheet: queue 52 (b23) on the next `rfsen` start, which is also queue 35's reference with the owner watching; then `fsw1` (queue 35).
+    - The cap 480,000 goes into level 2's configuration line (`XenosGLD.conf`, written by `l2-install.sh`). It is a value in that line, not a code change.
+    - H3 and H5 after b23 passes.
+
 - **2026-12-11 10:54, b23's run: queue 52, criteria written before the run.** The lead's sheet: the second `rfsen` start of the afternoon, after queue 51.
   - **Boot and program:** a fresh eject start of `rfsen`. Run `b23-run.sh run eject`, then `b23-ws.sh` (the last thing on that boot).
   - **Criteria:** queue 33's 1 to 4, as for b22 (entries of 2026-12-07 09:07 and 11:05). And for the lock, from the GLD's give-up lines:
@@ -162,7 +190,7 @@ Newest first.
     - So the rule's words do not forbid the two. Whether the boot's linker would resolve them through XenosGPU's own declared libraries is unknown.
     - b23 removes the question.
   - **b23's hardware run:** `tools/host/b23-run.sh run eject`, then `b23-ws.sh`. These are b22's scripts with the name and MD5 changed, and queue 33's criteria. They need a fresh eject start of `rfsen` and are the last thing on that boot. Ready for a slot.
-  - **Next step (10:53, 2026-12-11):**
+  - **Was next step (10:53, 2026-12-11):**
     - Queue 51 at about 12:00.
     - H3 (the `l2a` archive: `XRSN.MKE` + b23 + XenosAccel, keys in the plists, Tiger's `mkextunpack` and link check) and H5 (the sitting's run sheet), after b23 passes its run.
 
