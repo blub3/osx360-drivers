@@ -133,6 +133,21 @@ The tasks of `docs/GPU-DRIVER-ROADMAP.md`. Update a row exactly as the rows abov
 
 Newest first.
 
+- **2026-12-11 13:09, queue 35 (`fsw1`, decision 13) PASSED: the short display error at the start is gone with `XenonFBSwitchFirst`. Merge branch `gpu/main-fsw1` `1e24d06`.**
+  - **Criterion 1 (the owner's eye),** decided on the second watched start: shutdown 13:00:02, the owner's eject, booted 13:03:20 (the lead's record).
+    - The owner's words, 13:06: "I couldn't see the \"white\" display error in the start sequence, it wasn't there, your fix worked."
+    - The same-day reference: the watched `rfsen` start of 12:19 with the white error (the owner's description at 12:26).
+    - The first `fsw1` start (12:37:32) was not watched.
+  - **Criteria 2 to 4:** PASS, entry 12:40. The second start also had the switch-first line once, the cache boot (64665), one processor and health PASS (the lead).
+  - **Criterion 3's eye part** rests on those words, the health PASS and the first boot's refresh lines ("16 screens 1920x1080", three times). The owner gave no separate words on the resolution.
+  - **Merge branch:** `gpu/main-fsw1` `1e24d06` = `main` `575751c` plus `XenonPlatform/src/PE/XenonPE_GPU.cpp` as on `gpu/fb-switch-first` `56eb5cb`.
+    - `main`'s XenonPlatform is now the tree of `rfsen`'s `b8b590fa`, and the file's base is the same.
+    - A clean G5 build of the branch gives `76eaaaf7a9c21ad8e19bea8887eca2b1`, 0 warnings: the tested binary.
+  - **With the key off** (every profile but `fsw1`, the default included): one more property read, then the same calls and register writes in the same order. The archives on the stick are untouched by the merge.
+  - **Into the default:** the key must be on in the booting archive's XenonPlatform plist. The smallest step is `fsw1` itself as the default entry: `XFS1.MKE` is `XRSN.MKE` with only XenonPlatform changed (binary and plist, key on).
+    - That is the owner's decision (the stick's default).
+    - Once it is the default, the next profile archives (`l2a` among them) are built on `XFS1.MKE` instead of `XRSN.MKE`.
+
 - **2026-12-11 12:44, C-05 H5 drafted; the lead's answers.**
   - **H5 (`180dfc8`):** the run sheet is `docs/gpu-c05-boot-plan.md` section 7, with `tools/gpu/l2-start-check.sh` (criteria 1 to 3 per start, 7's direct check with `--check`) and `tools/gpu/l2a-tiger-check.sh`. Neither has run on the Xbox.
   - **The lead:** the archive's size is no objection (`XH22.MKE` and `XH23.MKE`, 505,248 bytes, booted today). `L2A.ELF` is ordered from `firmware`.
