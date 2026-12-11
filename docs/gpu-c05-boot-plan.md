@@ -155,3 +155,16 @@ owner's go. One processor throughout.
 3. Whether `/var/tmp` survives a restart on Tiger (it matters for the crash guard only through the boot time, which the
    design already keys on).
 4. Which cap goes into the permanent line: 480,000 if queue 51 passes, otherwise 300,000.
+
+### 6.2 H3 under way (2026-12-11 12:40)
+
+- **The tool:** `tools/gpu/mkext_add.py` (f8fa4be) adds kexts to a copy of an archive and keeps the old ones byte-identical.
+  - Host try: `XRSN.MKE` + b23 + XenosAccel gives 485,152 bytes and 10 kexts, with the 8 old kexts identical stored and decoded.
+  - That is the largest archive yet: `XPSR.MKE` was 444,832 bytes and `XFS1.MKE` is 462,976. Whether the firmware and BootX take it is [U]; the lead weighs it.
+- **XenosAccel's keys** go into its personality before `IOMatchCategory` as `<true/>`, the same text edit `gpu-dev.sh load` makes on the Xbox.
+  - The 8 keys: `XenosAccelPublish`, `PlugIn`, `Revision`, `Surface`, `SurfaceShape`, `SurfaceQuery`, `LogGLD`, `Caps`.
+  - XenosGPU's own plist already carries `XenosGPUEdramInit` true.
+- **[U] `OSBundleRequired`:** neither XenosGPU nor XenosAccel declares it.
+  - In `XRSN.MKE`, XenonPCI, Platform, SATA and SMC say `Root`, XenonEthernet `Network-Root`, XenonFramebufferTest `Console`, IOGraphicsFamily `Safe Boot`. **XenonAudio has none**, and audio works on every start.
+  - So a kext in the stick's archive likely loads by matching without the key. That holds only if XenonAudio is not also in `/System/Library/Extensions`, which is to be checked with one look.
+  - If it is there, l2a's two plists get `OSBundleRequired` `Root` (as XenonPlatform), and that change is named in the archive's record.
