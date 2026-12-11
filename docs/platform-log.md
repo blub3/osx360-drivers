@@ -4,6 +4,11 @@ Non-GPU platform work on Mac OS X 10.4.11 for the Xbox 360 Slim. GPU results sta
 
 ## Next step
 
+**14:01 (2026-12-11): E1 and E2 prepared, not run** (entry "the next multicore test").
+- E1 is PIR 0, 2, 3, 5 (core 0 alone); E2 is PIR 0, 1, 2, 3 (core 0's pair). Both on `hw23` under the storm, 40 min each.
+- `next7e.sh` `2e058e2c`, `storm-after4.sh` `9c386ace`, dry-run PASS. No build.
+- Running needs the owner's own words for each run's processors.
+
 **13:56 (2026-12-11): T11's photo read** (entry "T11's photo read").
 - PIR 0 holds the TLB lock at stage 3 of place 8, so it stands at `ptesync`.
 - Place 8 is an unnamed 64-bit PTE-invalidate subroutine (0xa2d40) with 11 callers, not `hw_protect_gv` itself.
@@ -477,6 +482,63 @@ make -C XenonPlatform OSX_VERSION=tiger DARLING_SHELL= AS=/usr/bin/as \
 ```
 
 - Firmware passes no boot-args and the console has no working NVRAM. Test builds enable a feature with a personality property in the test mkext, for example `XenonPmapStats`.
+
+## 2026-12-11: the next multicore test, E1 and E2: four processors with and without core 0's pair on `hw23` (designed and prepared on the host lane, 13:57 to 14:01 by `date`; not run; criteria written before any run)
+
+The order: the owner's words of 13:53 through the lead, "Perhaps Platform can prepare the next multicore test". Preparing is covered; running needs the owner's own words for each run's processors.
+
+**What it must decide.**
+- T11's photo shows PIR 0 holding at `ptesync`. Two hangs named a holder, both PIR 0.
+- Every hang so far ran core 0's pair (PIR 0 + 1) plus at least one other core. Without the pair (0, 2, 4) or with the pair alone, none hung.
+- Open: **"PIR 0 must hold"** against **"the holder's own sibling must run"** against **"the count alone"** (five with the marks hung, three with the marks did not).
+
+**The runs**, both on `hw23` as staged (d22 marks, the observer on PIR 4), under `fork-storm.sh`, 40 minutes each or a STOP:
+- **E1: PIR 0, 2, 3, 5.** Core 0 runs PIR 0 alone (PIR 1 parked); core 1 runs a pair; core 2 runs PIR 5 beside the observer.
+- **E2: PIR 0, 1, 2, 3.** Core 0's pair and core 1's pair; core 2 the observer only.
+- Both have four processors in Tiger.
+- If E1 ends without a hang, E2 follows on the same boot after the parks, with the observer armed fresh. A hang needs the owner's power cycle before the next run.
+
+**Criteria** (written now, before any run):
+- The start checks are next7d's:
+  - O4 (8 of 8 patched, the marks 4 of 4);
+  - O1 and O2 on one processor;
+  - each start checked by `hw.availcpu` (2, 3, 4);
+  - O3 at "4 RUNNING": slots 0 2 3 for E1, 0 1 2 for E2.
+- **HANG** = the runner's STOP: no heartbeat for 30 s and no ping answered in the last 10 s.
+- **E1 hangs, L names logical 0:** PIR 0 holds with its sibling parked. "The holder's own sibling must run" is out.
+- **E1 hangs, L names logical 2 or 3:** "PIR 0 must hold" is out; the holder's sibling ran. Logical 5 counts the same, with the observer as the sibling.
+  - A holder outside slots 0 to 2 shows `h ?`; this boot's `PerProcTable` (the runner's `ppt-run.txt`) names it.
+- **E1 runs 40 min clean:**
+  - At five's rate (one hang in 4.6 min) the chance of that is e^-8.7, about 2 in 10,000. At the mean of three without the marks (8.0 min) it is e^-5, about 7 in 1,000.
+  - Then E2 decides:
+    - **E2 hangs within 40 min:** with four, core 0's pair is needed.
+    - **E2 also clean:** four with the marks stay under the hang; neither the pair nor PIR 0 is shown, and the count (five) is what differs.
+- One run each: a 40-minute clean run is evidence against those rates, not proof.
+- **The photo should show:**
+  - row 0 (L, `h`, words 1 to 3);
+  - the three slot rows (d, i, s, k and the samples);
+  - the live row (PIR 3's and PIR 5's cells);
+  - the status row.
+
+**Prepared** [checked on the host]:
+- `storm-after4.sh` `9c386ace…` (`storm-after5.sh` waiting for four, "FOUR UP").
+- `next7e.sh` `2e058e2c…` (session-baseline): next7d with the storm from four, `MAINMIN` 40, and **`kextstat` recorded after O4** on one processor (`kextstat.txt`, XenonPlatform's line in the record).
+  - That names samples outside the kernel, like PIR 1's 0x19216668 in T11, and fixes XenonPlatform's base.
+- Dry runs at 13:59 to 14:00:
+  - E1 PASS with slots 0 2 3;
+  - E2 PASS with 0 1 2;
+  - E1 against slots 0 1 2 gives O3 FAIL as it should;
+  - a wrong `storm-after4.sh` MD5 gives "not started".
+- No build: `XH23.MKE` is on the stick and passed Tiger's checks at its staging.
+
+**Not chosen now** [inferred]:
+- **The stage 4 after `ptesync`:**
+  - Its likely result, L staying at stage 3, confirms what T11 already shows.
+  - A store more per take may move the race, as the marks did for three.
+  - After E1 and E2 if L is PIR 0 again.
+- **The observer reading PIR 0 after the stop:** another thread's time base and PC are registers. Our sources have no way to read them from another core [unknown]. From memory, word 1's owner +0x200 would name whose thread holds `vm_page_queue_lock`; thread structures are not V=R, so the observer would need a page-table walk.
+- **d23's split (`XH25.MKE`):** it still decides which of the marks' stores keeps three from hanging, which says what moves the race around `ptesync`. Since five hang with every part on, none of them is a fix. Five variants of at least 40 min on three take about four hours; after E1 and E2.
+- **A control of three on a second boot:** it serves d23 only. If d23 runs, its first variant (B) on a fresh boot shows it too.
 
 ## 2026-12-11: T11's photo read: PIR 0 holds the TLB lock in place 8's `ptesync` step; place 8 is a shared 64-bit PTE-invalidate routine, not `hw_protect_gv` itself; the options (host lane, 13:49 to 13:56 by `date`; nothing on the Xbox; the desk released 13:48)
 
