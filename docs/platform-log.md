@@ -6,10 +6,10 @@ Non-GPU platform work on Mac OS X 10.4.11 for the Xbox 360 Slim. GPU results sta
 
 **05:27 (2026-12-11): T7's photo read (entry "T7", the lead's four questions)** [host lane].
 - No signal was pending at the stop. The last signals were all AST checks; cpu 1 sent them to cpu 0 and cpu 2 in the stop pass.
-- PIR 1 had left \`hw_rem_map\`'s interrupts-off section about four decrementers before its last.
-- \`w\` does not exclude a \`sync\`, the \`mftb\` wait, or the first 32 stores and 2 flushes of \`a\`'s glyph.
+- PIR 1 had left `hw_rem_map`'s interrupts-off section about four decrementers before its last.
+- `w` does not exclude a `sync`, the `mftb` wait, or the first 32 stores and 2 flushes of `a`'s glyph.
 - The double-take chain fits all three results. Tiger's take is its ordinary sequence except that it runs in real mode [unknown there].
-- **Next:** the lead names d21's content. I propose the matcher fix, O3 expecting \`0 1 2\`, and test (C): the real-mode take on PIR 4+5 against PIR 3+4, Tiger on one processor. Nothing is built.
+- **Next:** the lead names d21's content. I propose the matcher fix, O3 expecting `0 1 2`, and test (C): the real-mode take on PIR 4+5 against PIR 3+4, Tiger on one processor. Nothing is built.
 
 **05:17 (2026-12-11): T7 on `hw21` hung after about 14.7 min with PIR 0, 1, 2 (last ping 05:16:20); the observer saw all three before; the lock owner's patch refused all eight places (my bug, fixed in `76071af`, not built)** (entry "T7").
 - **Next:**
