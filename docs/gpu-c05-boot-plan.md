@@ -115,6 +115,14 @@ owner's go. One processor throughout.
 7. **Correctness on one start:** the direct check (0 pixels over 2) and the tiny scene accepted, as in queue 51's
    criterion 1. A scene run is not part of the sitting; it can follow on the last start as its own queue entry.
 
+8. **The crash guard (the lead, 2026-12-11: the limit stays 3 per boot, the product's value):** on the start with the off
+   switch (start 3, eject), after the scene, WindowServer is restarted until the guard refuses.
+   - The off-switch restart takes no start (`XL_OFF` writes no count). So the boot's starts are the boot itself (1), the
+     restart after `GPU-OFF` is removed (2) and one more GUI restart (3), each on the GPU (`qe-probe` on).
+   - The next GUI restart must come up on the software path: `qe-probe` off, the GLD's display log "display: limits: no
+     start left", `/var/tmp/xenos-gld-starts` still "BOOT 3", and health PASS.
+   - The next cold start (start 4, Aurora) must be on the GPU again, with the count at "BOOT 1" for its own boot.
+
 ## 5. The way back
 
 - Stick: the `kboot.conf` from its `.bak` (boot safety protocol, step 4); the default stays `rfsen` throughout.
@@ -204,12 +212,14 @@ throughout.
 3. **Five starts, each a shutdown on the owner's go:** 1 eject, 2 Aurora, 3 eject, 4 Aurora, 5 eject.
    - After each: the owner logs in. `gpu` claims, runs `tools/gpu/l2-start-check.sh <route> <N>` (criteria 1 to 3), releases, and the owner answers "does the desktop look normal at 1920 x 1080?".
    - Any FAIL stops the sitting (criterion 4): the way back (section 5).
-4. **On start 5, the off switch (criterion 5) and correctness (criterion 7),** hands off, the pointer at the edge:
+4. **On start 3 (eject), the off switch (criterion 5), correctness (criterion 7) and the guard (criterion 8),** hands off, the pointer at the edge:
    - `sudo touch /Library/OSX360/GPU-OFF`, then `xbox-gui.sh restart`: `qe-probe` off and the GLD's log "off switch" (5, first half).
    - `tools/gpu/l2-scene.sh off`: the tiny scene's GL-off references.
    - `sudo rm /Library/OSX360/GPU-OFF`, then `xbox-gui.sh restart`: `qe-probe` on (5, second half).
    - `tools/gpu/l2-scene.sh on`: the scene against the references (`ws-scene.py`) and one direct check with 0 pixels over 2 (7).
-   - That makes three WindowServer starts on this boot, which is the limit. A fourth would be refused by design and is not tried.
+   - `xbox-gui.sh restart` once more: `qe-probe` on (the third counted start).
+   - `xbox-gui.sh restart` again: the software path, "display: limits: no start left" (criterion 8). The boot stays on the
+     software path until the next cold start, which is start 4.
 5. **The default back** (the lead): `default=rfsen`, checksums.
 6. **Criterion 6:** a cold eject start of `rfsen` with the install still on the disk.
    - The cache boot (`vm_page_bootstrap` 64,679), `qe-probe` off, XenosGPU and XenosAccel not loaded, health PASS.
@@ -218,4 +228,24 @@ throughout.
 **Open before the sitting (the lead's to weigh):**
 - (a) **Criterion 7's tiny scene: answered by `tools/gpu/l2-scene.sh` (`6373126`).** It runs `ws-g3.sh`'s steps without its install, using the off-switch phase for the GL-off references. Dry runs only so far.
 - (b) **The archive's size: settled by the lead (message received 12:43).** `XH22.MKE` and `XH23.MKE`, 505,248 bytes each, booted today, so 485,248 bytes is within what this firmware has loaded.
-- (c) **The three starts per boot:** a GUI restart counts as a WindowServer start, so the off-switch test uses them all. Raising the limit is the lead's call; the number is in the configuration line, not in code.
+- (c) **The three starts per boot: settled by the lead.** The limit stays at 3, and the guard is tested as criterion 8 on start 3.
+
+### 7.1 What `l2-scene.sh` does not exercise, against the hand-loaded `ws-g3.sh` run (the lead's (a))
+
+The lead asked for `ws-g3.sh --installed`. It is a script of its own (`tools/gpu/l2-scene.sh`), made of `ws-g3.sh`'s steps,
+because those steps are mixed with the install, the hand load and the way back in `ws-g3.sh`'s 699 lines. Against queue
+51's and 52's runs it leaves out:
+- **The driven desktop use:** no `desk-drive` (no five minutes of use, no A-02 scenes, no window-bench). The pointer holds,
+  the stale checks and the paced counts come only from the login, the scene and the restarts. Queue 51 and 52 measured
+  those with the same XenosGPU and XenosAccel binaries.
+- **The log judgement:** no `g3-log.py` over the whole display log ("as direct must leave it"), and no comparison of
+  attach answers against the GLD's own log. `l2-start-check.sh` checks the configuration, mode 3, the shown updates and
+  "over one refresh" instead.
+- **The GPU suite and the heap after the run:** `xbox-health.sh --no-gpu-suite` only. The suite needs the GPU without a
+  WindowServer client and is a hand-loaded run's step.
+- **The way back:** nothing is unloaded or removed between steps. That is the point of level 2; the way back is
+  section 5's.
+- **The reference's state:** the GL-off references are taken with the GLD installed but switched off (`GPU-OFF`), not
+  with the GLD absent as in `ws-g3.sh`. That the off switch gives the stock path is criterion 5.
+- **Different GLD and plists:** the GLD is r10 (the configuration file and the guard), where queue 51 ran r8 with the
+  limits file. XenosAccel's eight keys come from its plist in the archive, not from `gpu-dev.sh` at load time.
