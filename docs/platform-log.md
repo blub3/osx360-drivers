@@ -6,7 +6,7 @@ Non-GPU platform work on Mac OS X 10.4.11 for the Xbox 360 Slim. GPU results sta
 
 **23:39 (2026-12-11): the two-step test's leg 1 (parts 15, A off) hung after 33.7 min; no leg 2** (entry "the two-step test on `hw26`, leg 1").
 - Nothing done to the Xbox; the screen stands for the morning's photo; the desk stays with platform until the photo's text and the owner's switch-off, then release.
-- Next questions for the owner, in my order: PIR 0, 2, 3, 5 (no PIR 1) for 480 min (the hang has never come without PIR 1); B (parts 47) with the five; A on with the five again (a second sample).
+- Next decision for the owner (entry "the owner's next decision"): first PIR 0, 2, 3, 5 at parts 15 for 480 min (clean: 643 min without PIR 1 with T12, 0.32 %), then B with the five (clean 133 min = 5 %, 345 min = 1 %). The photo of D24a may change the order.
 
 **14:38 (2026-12-11): d24 built and the runner dry-run; not run** (entry "d24, parts A and B").
 - `XH26.MKE` `08f47253…`; the ELF and Tiger's checks are the lead's.
@@ -495,6 +495,39 @@ make -C XenonPlatform OSX_VERSION=tiger DARLING_SHELL= AS=/usr/bin/as \
 
 - Firmware passes no boot-args and the console has no working NVRAM. Test builds enable a feature with a personality property in the test mkext, for example `XenonPmapStats`.
 
+## 2026-12-11: the owner's next decision: switch B with the five, or PIR 0, 2, 3, 5 without PIR 1 (criteria written 23:41, before any run; host lane; nothing built or dry-run)
+
+**The model and the base.**
+- The model: the times to the hang scatter like waiting times at a fixed rate. Without A, the five (PIR 0, 1, 2, 3, 5, marks on, quick load) hung after 4.6 and 33.7 min, a mean of 19.15 min from two runs.
+- The test: a run with no hang for t minutes, tested against that base, has a chance of (1 + t/38.3)^-2 if nothing changed (the F(2,4) form above).
+- The thresholds:
+
+  | Clean for | Chance if nothing changed |
+  |---|---|
+  | 133 min | 5 % |
+  | 345 min | 1 % |
+  | 420 min | 0.7 % |
+  | 480 min | 0.55 % |
+
+**Option 1: switch B with the five** (parts 47: the marks + B, A off; up to 420 min).
+- A hang within about 20 min: B shows nothing.
+- No hang for 133 min: B delays the hang (5 %). For 345 min: at 1 %.
+- A clean 420 min (0.7 %) would only match what A gave (279.4 min, then a hang). It would not show B better than A, nor B a fix. That needs a second run.
+
+**Option 2: PIR 0, 2, 3, 5 without PIR 1** (parts 15 as T12 and leg 1; up to 480 min; the observer's O3 fails as in T12, which stops nothing).
+- A hang at any time refutes "the hang needs PIR 1".
+- A clean 480 min, together with T12's 163 min of the same set under the same load, is 643 min clean without PIR 1, against a mean of 19.15 with it: a chance of 0.32 % (163 alone: 3.6 %).
+- The caveat: four processors against five. Fewer processors may lower the rate by themselves, so a clean night says "this set runs", not yet "PIR 1 is the cause". A run of 0, 1, 2, 3 (four, with PIR 1) would separate the two later.
+
+**Which first: Option 2.**
+- It is the strongest lead in the records: every hang so far had PIR 0 and 1 together, and no run without PIR 1 has hung (223 min under the quick load, 600 min without it).
+- A clean night gives a usable four-processor configuration (function first) whatever the mechanism.
+- B rests only on Linux's order of instructions and would need a repeat even if clean.
+
+**What would change the order:** the morning's photo of D24a.
+- If the lock word is free after the stop, or the holder is not a core 0 thread, the lead "core 0's pair" weakens. B then stays the mechanism test, and Option 2 is still the practical one.
+- If the holder is again a core 0 thread at place 8, stage 3, the order stands.
+
 ## 2026-12-11: the two-step test on `hw26`, leg 1 (D24a, parts 15: A off): PIR 0, 1, 2, 3, 5 hung after 33.7 minutes; no leg 2
 
 - **The owner's words:** "Yes, run the two-step test tonight" (noted at the desk 22:53), to the lead's question "May I run that two-step test on `hw26` tonight, with processors 0, 1, 2, 3 and 5 as described, including the one shutdown in between?"
@@ -515,8 +548,8 @@ make -C XenonPlatform OSX_VERSION=tiger DARLING_SHELL= AS=/usr/bin/as \
   - Nothing done to the Xbox; the screen stands for the morning's photo. The desk stays with platform until the photo's text and the owner's switch-off.
 - **Against the criteria** (entry "D24n's records", (c)): leg 1 hung within 60 min, a second sample of the hang without A.
   - Without A, the same five on `hw26`/`hw23` with the marks hung after 4.6 min (T11) and 33.7 min. That is about 19 min on average, two samples.
-  - With A on, D24n hung after 279.4 min. At a mean of 19 min, a first hang that late has a chance of about e^-14.6. Even at the 95 % upper bound of the mean from two hangs (2 × 38.3 / 0.711 ≈ 108 min), it is about 0.075.
-  - So this supports "A lowers the rate" without proving it. A is not a fix.
+  - With A on, D24n hung after 279.4 min. The lead's test is the right one here: if the times scatter like waiting times at a fixed rate, 279.4 against the mean of 19.15 from two runs is F(2,4) = 14.6, with P(F > 14.6) = (1 + 14.6/2)^-2 = 0.0145. So if A did nothing, a time this long would have a chance of about 1.5 %. (My first figure, e^-14.6, treated the mean of two as exact; the 0.075 at the mean's 95 % bound was not a test.)
+  - So A probably delays the hang (three runs) and does not remove it.
   - B (parts 47) was not run.
 
 ## 2026-12-11: D24n's photo decoded: PIR 1 holds the lock at place 8, stage 3; logical 5 signalled 0, 1, 2 and went on idle about 60 s (host lane, 22:51 to 22:55; the lead's photo text)
