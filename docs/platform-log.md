@@ -4,8 +4,8 @@ Non-GPU platform work on Mac OS X 10.4.11 for the Xbox 360 Slim. GPU results sta
 
 ## Next step
 
-**17:45 (2026-12-11): T12 ended on the owner's words without a hang; the night test D24n (`hw26`, parts 31, five processors, up to 480 min) is ready and dry-run** (entry "T12 leg 2").
-- Waits for the lead's release with `hw26`'s boot time, then: claim, `OWNER_WORDS=... ./night24.sh` (`df3020ab…` before a comment fix, now `0052c186…`), a watch that wakes only on a STOP or the end. A STOP: one message, nothing done. A clean end: park, health, release.
+**22:36 (2026-12-11): D24n hung after 279.9 min (five processors, parts 31: A on)** (entry "D24n").
+- Nothing done to the Xbox; the screen stands for the owner's photo; the desk stays with platform until the lead or the owner says otherwise. Next: read the photo (L in the lock word, place and stage) when it comes; A (the waiters at low priority) did not prevent the hang.
 
 **14:38 (2026-12-11): d24 built and the runner dry-run; not run** (entry "d24, parts A and B").
 - `XH26.MKE` `08f47253…`; the ELF and Tiger's checks are the lead's.
@@ -493,6 +493,30 @@ make -C XenonPlatform OSX_VERSION=tiger DARLING_SHELL= AS=/usr/bin/as \
 ```
 
 - Firmware passes no boot-args and the console has no working NVRAM. Test builds enable a feature with a personality property in the test mkext, for example `XenonPmapStats`.
+
+## 2026-12-11: D24n on `hw26`: PIR 0, 1, 2, 3, 5 with A on (parts 31) hung after 279.9 minutes under the quick load
+
+- **The owner's words**, as the desk's log has them:
+  - 17:41: "You can immediately start it, but don't you need a restart?", to the lead's question "May I run the night test on `hw26` after tonight's other tests: processors 0, 1, 2, 3 and 5 with the new switch on, for up to 8 hours?"
+  - 17:42: "We can do that", to the shutdown and the eject start.
+- **The boot:** `hw26`, booted 17:49:56 by the owner's eject. Cache boot (`vm_page_bootstrap` 64654), no panic.log. Health PASS at 17:51:05 (the lead's).
+- **The runner:** `night24.sh` (`0052c186…`) through `next10.sh` (`9f32f209…`). Desk claimed 17:51.
+- **Checks before the start:**
+  - O6: PASS for value 31, all 25 words, at 17:52:22.
+  - PerProcTable read; kextstat 49 lines (XenonPlatform at 0x18075000).
+  - O4, O1, O2: PASS at 17:52:54.
+  - PIR 1, 2, 3, 5 started 17:55:23 to 17:55:31 (availcpu 2 to 5). "5 RUNNING" at 17:55:33. O3: PASS (pirs 0 1 2).
+- **Before the hang:**
+  - Bursts per hour by the Xbox's clock: about 1770 (18:00 1770, 19:00 1771, 20:00 1769, 21:00 1767).
+  - The longest ping gap was 0.2 s. There were 0 stalls.
+  - The longest heartbeat gap was 3 s or less until the stop.
+- **The hang:** STOP at 22:35:25 by this machine's clock: no heartbeat for 30 s and no ping answered in the last 10 s.
+  - Last heartbeat received 22:34:55 (av=5).
+  - Last ping reply 22:34:56.
+  - Last burst B8221 "fork 6" (22:34:13 by the Xbox's clock, which runs about 43 s behind); the last finished was B8220; 8219 counted.
+  - ssh timed out at 22:35:10.
+  - The result line: "RESULT D24n HANG … exit 3". Nothing done to the Xbox.
+- **Against the criteria (d24 entry, leg A stretched to 480 min):** FAIL, a hang. With A on, T11's set ran 279.9 min, against 4.6 min for T11 with A off. That is one run each. A did not prevent the hang. Whether it made the hang rarer is not shown by one run: the times of the hangs with three spread from 2.0 to 65 min, and T12's four ran 203 min clean with A off. Which processor holds the lock word at the stop, and at which place and stage, is in the observer's view and the photo; not read yet.
 
 ## 2026-12-11: T12 leg 2 on `hw23`: PIR 0, 2, 3, 5 ran 163.2 minutes under the quick load without a hang, ended on the owner's words; the night runner for d24
 
