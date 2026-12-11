@@ -36,6 +36,24 @@ static UInt32 sRefreshBandRows;
 static UInt32 sRefreshBandNext;
 static UInt32 sTimingScreens, sTimingBursts, sTimingScreenTicks, sTimingTotalTicks, sTimingLongestTicks;
 
+//
+// XenonFBSwitchFirst (2026-12-07, off by default, the lead's decision 13): at start, the display shows the second buffer
+// before prepGraphicsFramebuffer() writes Tiger's linear, host-order picture into the first. Without it the first buffer
+// is converted while it is still shown, and for about a second the screen shows that picture through the tiled,
+// little-endian scanout: grey without blue (yellow-green) and the apple as rows of dashes (the owner, 2026-12-07 17:24).
+// The second buffer gets the shown buffer's bytes first, so the switch changes nothing on the screen; the conversion and
+// the refresh afterwards write the same picture into it again. Without the key: the same writes in the same order.
+//
+static void switchScanout(volatile void *mmio, UInt32 physAddr) {
+  OSWriteBigInt32(mmio, 0x6144, 1);
+  OSWriteBigInt32(mmio, kXenosRegD1GrphPriSurfaceAddr, physAddr);
+  OSWriteBigInt32(mmio, 0x6144, 0);
+
+  OSWriteBigInt32(mmio, 0x65cc, 1);
+  OSWriteBigInt32(mmio, 0x2840, physAddr);
+  OSWriteBigInt32(mmio, 0x65cc, 0);
+}
+
 static inline UInt32 refreshTimeBase(void) {
   UInt32 now;
   __asm__ volatile ("mftb %0" : "=r" (now));
@@ -290,16 +308,20 @@ bool XenonPE::mapGPU(void) {
              sRefreshFastLoop ? "on" : "off", sRefreshTiming ? "on" : "off");
   }
 
+  bool switchFirst = (getProperty("XenonFBSwitchFirst") == kOSBooleanTrue);
+  if (switchFirst) {
+    // The second buffer as the screen shows it, then shown; nothing on the screen changes.
+    memcpy((void*)_gpuMem, (void*)_fbMem, kXenosFramebufferLength);
+    switchScanout(_gpuMmioMem, _gpuPhysAddr);
+    XESYSLOG("framebuffer: switch first: the second buffer shown before the conversion");
+  }
+
   prepGraphicsFramebuffer();
 
   // Switch GPU surface.
-  OSWriteBigInt32(_gpuMmioMem, 0x6144, 1);
-  OSWriteBigInt32(_gpuMmioMem, kXenosRegD1GrphPriSurfaceAddr, _gpuPhysAddr);
-  OSWriteBigInt32(_gpuMmioMem, 0x6144, 0);
-
-  OSWriteBigInt32(_gpuMmioMem, 0x65cc, 1);
-  OSWriteBigInt32(_gpuMmioMem, 0x2840, _gpuPhysAddr);
-  OSWriteBigInt32(_gpuMmioMem, 0x65cc, 0);
+  if (!switchFirst) {
+    switchScanout(_gpuMmioMem, _gpuPhysAddr);
+  }
 
   return true;
 }

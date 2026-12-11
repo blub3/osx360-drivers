@@ -14,6 +14,19 @@
 
 #define kXenonSMCTimeout        10000000
 
+//
+// Sensor poll (SC-1, SC-2). Read only: the poll sends nothing but the "get temperature" message.
+// Off unless the personality key kXenonSMCSensorPollKey is true (a test profile's mkext).
+//
+#define kXenonSMCSensorPollKey          "XenonSMCSensorPoll"
+#define kXenonSMCSensorSecondsKey       "XenonSMCSensorSeconds"
+#define kXenonSMCSensorSecondsDefault   10
+#define kXenonSMCSensorSecondsMin       2
+#define kXenonSMCSensorSecondsMax       300
+#define kXenonSMCSensorFirstMS          1000
+// writeMessage() steps of 1 us: about 10 ms for a free FIFO, as for the HDMI I2C exchange.
+#define kXenonSMCSensorWriteTimeout     10000
+
 // Seconds since Nov 15, 2001 at 00:00 UTC (original Xbox release date).
 #define kXenonSMCRTCBase        1005782400
 

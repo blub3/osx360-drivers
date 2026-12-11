@@ -1,0 +1,170 @@
+# AltiVec instruction list. One line per instruction page of the source.
+# Source: "AltiVec Technology Programming Environments Manual", chapter 6, as bound into
+#   PPCISA.pdf of Apple's "PowerPC Help" (Shark 4.7.0) on the G5. Written by tools/extract_list.py.
+# Read from the source: mnemonic, form, primary, xo, operands, variant, pem_page, pdf_page, title, figure.
+#   primary, xo: the first and the last opcode number of the page's encoding figure (decimal).
+#   variant: rc = the page also gives a record form "<mnemonic>." (Rc = 1);
+#            t = also "<mnemonic>t" (T = 1); a = also "dssall" (A = 1); - = none.
+#   pem_page: the manual's page number. pdf_page: the page index in PPCISA.pdf, from 0.
+#   title: as printed, with the manual's own printing errors. figure: the encoding figure's field line.
+# Not read from the source (this project's choice, see README.md): imm, test.
+#mnemonic	form	primary	xo	operands	variant	imm	test	pem_page	pdf_page	title	figure
+dst	X	31	342	rA,rB,STRM	t	0..3	stream	6-10	46	Data Stream Touch	31 T 0_0 STRM A B 342 0
+dss	X	31	822	STRM	a	0..3	streamstop	6-9	47	Data Stream Stop	31 A 0_0 STRM 0_0000 0000_0 822 0
+dstst	X	31	374	rA,rB,STRM	t	0..3	stream	6-12	49	Data Stream Touch for Store	31 T 0_0 STRM A B 374 0
+lvebx	X	31	7	vD,rA,rB	-	-	loadelem	6-14	126	Load Vector Element Byte Indexed	31 vD A B 7 0
+lvehx	X	31	39	vD,rA,rB	-	-	loadelem	6-16	128	Load Vector Element Half Word Indexed	31 vD A B 39 0
+lvewx	X	31	71	vD,rA,rB	-	-	loadelem	6-17	129	Load Vector Element Word Indexed	31 vD A B 71 0
+lvsl	X	31	6	vD,rA,rB	-	-	lvs	6-18	130	Load Vector for Shift Left	31 vD A B 6 0
+lvsr	X	31	38	vD,rA,rB	-	-	lvs	6-20	132	Load Vector for Shift Right	31 vD A B 38 0
+lvx	X	31	103	vD,rA,rB	-	-	load	6-21	133	Load Vector Indexed	31 vD A B 103 0
+lvxl	X	31	359	vD,rA,rB	-	-	load	6-22	134	Load Vector Indexed LRU	31 vD A B 359 0
+mfvscr	VX	4	1540	vD	-	-	vscr	6-23	159	Move from Vector Status and Control Register	04 vD  0_0000  0000_0 1540
+mtvscr	VX	4	1604	vB	-	-	vscr	6-24	176	Move to Vector Status and Control Register	04 00_000 0000_0 vB 1604
+stvebx	X	31	135	vS,rA,rB	-	-	store	6-25	241	Store Vector Element Byte Indexed	31 vS A B 135 0
+stvehx	X	31	167	vS,rA,rB	-	-	store	6-26	242	Store Vector Element Half Word Indexed	31 vS A B 167 0
+stvewx	X	31	199	vS,rA,rB	-	-	store	6-27	243	Store Vector Element Word Indexed	31 vS A B 199 0
+stvx	X	31	231	vS,rA,rB	-	-	store	6-28	244	Store Vector Indexed	31 vS A B 231 0
+stvxl	X	31	487	vS,rA,rB	-	-	store	6-29	245	Store Vector Indexed LRU	31 vS A B 487 0
+vaddcuw	VX	4	384	vD,vA,vB	-	-	int	6-30	267	Vector Add Carryout Unsigned Word	04 vD vA vB 384
+vaddfp	VX	4	10	vD,vA,vB	-	-	fp	6-31	268	Vector Add Floating Point	04 vD vA vB 10
+vaddsbs	VX	4	768	vD,vA,vB	-	-	int	6-32	269	Vector Add Signed Byte Saturate	04 vD vA vB 768
+vaddshs	VX	4	832	vD,vA,vB	-	-	int	6-33	270	Vector Add Signed Half Word Saturate	04 vD vA vB 832
+vaddsws	VX	4	896	vD,vA,vB	-	-	int	6-34	271	Vector Add Signed Word Saturate	04 vD vA vB 896
+vaddubm	VX	4	0	vD,vA,vB	-	-	int	6-35	272	Vector Add Unsigned Byte Modulo	04 vD vA vB 0
+vaddubs	VX	4	512	vD,vA,vB	-	-	int	6-36	273	Vector Add Unsigned Byte Saturate	04 vD vA vB 512
+vadduhm	VX	4	64	vD,vA,vB	-	-	int	6-37	274	Vector Add Unsigned Half Word Modulo	04 vD vA vB 64
+vadduhs	VX	4	576	vD,vA,vB	-	-	int	6-38	275	Vector Add Unsigned Half Word Saturate	04 vD vA vB 576
+vadduwm	VX	4	128	vD,vA,vB	-	-	int	6-39	276	Vector Add Unsigned Word Modulo	04 vD vA vB 128
+vadduws	VX	4	640	vD,vA,vB	-	-	int	6-40	277	Vector Add Unsigned Word Saturate	04 vD vA vB 640
+vand	VX	4	1028	vD,vA,vB	-	-	int	6-41	278	Vector Logical AND	04 vD vA vB 1028
+vandc	VX	4	1092	vD,vA,vB	-	-	int	6-42	279	Vector Logical AND with Complement	04 vD vA vB 1092
+vavgsb	VX	4	1282	vD,vA,vB	-	-	int	6-43	280	Vector Average Signed Byte	04 vD vA vB 1282
+vavgsh	VX	4	1346	vD,vA,vB	-	-	int	6-44	281	Vector Average Signed Half Word	04 vD vA vB 1346
+vavgsw	VX	4	1410	vD,vA,vB	-	-	int	6-45	282	Vector Average Signed Word	04 vD vA vB 1410
+vavgub	VX	4	1026	vD,vA,vB	-	-	int	6-46	283	Vector Average Unsigned Byte	04 vD vA vB 1026
+vavguh	VX	4	1090	vD,vA,vB	-	-	int	6-47	284	Vector Average Unsigned Half Word	04 vD vA vB 1090
+vavguw	VX	4	1154	vD,vA,vB	-	-	int	6-48	285	Vector Average Unsigned Word	04 vD vA vB 1154
+vcfsx	VX	4	842	vD,vB,UIMM	-	0..31	fx2fp	6-49	286	Vector Convert from Signed Fixed-Point Word	04 vD UIMM vB 842
+vcfux	VX	4	778	vD,vB,UIMM	-	0..31	fx2fp	6-50	287	Vector Convert from Unsigned Fixed-Point Word	04 vD UIMM vB 778
+vcmpbfp	VXR	4	966	vD,vA,vB	rc	-	fp	6-51	288	Vector Compare Bounds Floating Point	04 vD vA vB Rc 966
+vcmpeqfp	VXR	4	198	vD,vA,vB	rc	-	fp	6-53	290	Vector Compare Equal-to-Floating Point	04 vD vA vB Rc 198
+vcmpequb	VXR	4	6	vD,vA,vB	rc	-	int	6-54	291	Vector Compare Equal-to Unsigned Byte	04 vD vA vB Rc 6
+vcmpequh	VXR	4	70	vD,vA,vB	rc	-	int	6-55	292	Vector Compare Equal-to Unsigned Half Word	04 vD vA vB Rc 70
+vcmpequw	VXR	4	134	vD,vA,vB	rc	-	int	6-56	293	Vector Compare Equal-to Unsigned Word	04 vD vA vB Rc 134
+vcmpgefp	VXR	4	454	vD,vA,vB	rc	-	fp	6-57	294	Vector Compare Greater-Than-or-Equal-to Floating Point	04 vD vA vB Rc 454
+vcmpgtfp	VXR	4	710	vD,vA,vB	rc	-	fp	6-58	295	Vector Compare Greater-Than Floating-Point	04 vD vA vB Rc 710
+vcmpgtsb	VXR	4	774	vD,vA,vB	rc	-	int	6-59	296	Vector Compare Greater-Than Signed Byte	04 vD vA vB Rc 774
+vcmpgtsh	VXR	4	838	vD,vA,vB	rc	-	int	6-60	297	Vector Compare Greater-Than Condition Register Signed Half Word	04 vD vA vB Rc 838
+vcmpgtsw	VXR	4	902	vD,vA,vB	rc	-	int	6-61	298	Vector Compare Greater-Than Signed Word	04 vD vA vB Rc 902
+vcmpgtub	VXR	4	518	vD,vA,vB	rc	-	int	6-62	299	Vector Compare Greater-Than Unsigned Byte	04 vD vA vB Rc 518
+vcmpgtuh	VXR	4	582	vD,vA,vB	rc	-	int	6-63	300	Vector Compare Greater-Than Unsigned Half Word	04 vD vA vB Rc 582
+vcmpgtuw	VXR	4	646	vD,vA,vB	rc	-	int	6-64	301	Vector Compare Greater-Than Unsigned Word	04 vD vA vB Rc 646
+vctsxs	VX	4	970	vD,vB,UIMM	-	0..31	fp2fx	6-65	302	Vector Convert to Signed Fixed-Point Word Saturate	04 vD UIMM vB 970
+vctuxs	VX	4	906	vD,vB,UIMM	-	0..31	fp2fx	6-66	303	Vector Convert to Unsigned Fixed-Point Word Saturate	04 vD UIMM vB 906
+vexptefp	VX	4	394	vD,vB	-	-	fpest	6-67	304	Vector 2 Raised to the Exponent Estimate Floating Point	04 vD  0_0000 vB 394
+vlogefp	VX	4	458	vD,vB	-	-	fpest	6-69	306	Vector Log2 Estimate Floating Point	04 vD  0_0000 vB 458
+vmaddfp	VA	4	46	vD,vA,vC,vB	-	-	fp	6-71	308	Vector Multiply Add Floating Point	04 vD vA vB vC 46
+vmaxfp	VX	4	1034	vD,vA,vB	-	-	fp	6-72	309	Vector Maximum Floating Point	04 vD vA vB 1034
+vmaxsb	VX	4	258	vD,vA,vB	-	-	int	6-73	310	Vector Maximum Signed Byte	04 vD vA vB 258
+vmaxsh	VX	4	322	vD,vA,vB	-	-	int	6-74	311	Vector Maximum Signed Half Word	04 vD vA vB 322
+vmaxsw	VX	4	386	vD,vA,vB	-	-	int	6-75	312	Vector Maximum Signed Word	04 vD vA vB 386
+vmaxub	VX	4	2	vD,vA,vB	-	-	int	6-76	313	Vector Maximum Signed Byte	04 vD vA vB 2
+vmaxuh	VX	4	66	vD,vA,vB	-	-	int	6-77	314	Vector Maximum Unsigned Half Word	04 vD vA vB 66
+vmaxuw	VX	4	130	vD,vA,vB	-	-	int	6-78	315	Vector Maximum Unsigned Word	04 vD vA vB 130
+vmhaddshs	VA	4	32	vD,vA,vB,vC	-	-	int	6-79	316	Vector Multiply High and Add Signed Half Word Saturate	04 vD vA vB vC 32
+vmhraddshs	VA	4	33	vD,vA,vB,vC	-	-	int	6-80	317	Vector Multiply High Round and Add Signed Half Word Saturate	04 vD vA vB vC 33
+vminfp	VX	4	1098	vD,vA,vB	-	-	fp	6-81	318	Vector Minimum Floating Point	04 vD vA vB 1098
+vminsb	VX	4	770	vD,vA,vB	-	-	int	6-82	319	Vector Minimum Signed Byte	04 vD vA vB 770
+vminsh	VX	4	834	vD,vA,vB	-	-	int	6-83	320	Vector Minimum Signed Half Word	04 vD vA vB 834
+vminsw	VX	4	898	vD,vA,vB	-	-	int	6-84	321	Vector Minimum Signed Word	04 vD vA vB 898
+vminub	VX	4	514	vD,vA,vB	-	-	int	6-85	322	Vector Minimum Unsigned Byte	04 vD vA vB 514
+vminuh	VX	4	578	vD,vA,vB	-	-	int	6-86	323	Vector Minimum Unsigned Half Word	04 vD vA vB 578
+vminuw	VX	4	642	vD,vA,vB	-	-	int	6-87	324	Vector Minimum Unsigned Word	04 vD vA vB 642
+vmladduhm	VA	4	34	vD,vA,vB,vC	-	-	int	6-88	325	Vector Multiply Low and Add Unsigned Half Word Modulo	04 vD vA vB vC 34
+vmrghb	VX	4	12	vD,vA,vB	-	-	int	6-89	326	Vector Merge High Byte	04 vD vA vB 12
+vmrghh	VX	4	76	vD,vA,vB	-	-	int	6-90	327	Vector Merge High Half word	04 vD vA vB 76
+vmrghw	VX	4	140	vD,vA,vB	-	-	int	6-91	328	Vector Merge High Word	04 vD vA vB 140
+vmrglb	VX	4	268	vD,vA,vB	-	-	int	6-92	329	Vector Merge Low Byte	04 vD vA vB 268
+vmrglh	VX	4	332	vD,vA,vB	-	-	int	6-93	330	Vector Merge Low Half Word	04 vD vA vB 332
+vmrglw	VX	4	396	vD,vA,vB	-	-	int	6-94	331	Vector Merge Low Word	04 vD vA vB 396
+vmsummbm	VA	4	37	vD,vA,vB,vC	-	-	int	6-95	332	Vector Multiply Sum Mixed-Sign Byte Modulo	04 vD vA vB vC 37
+vmsumshm	VA	4	40	vD,vA,vB,vC	-	-	int	6-96	333	Vector Multiply Sum Signed Half Word Modulo	04 vD vA vB vC 40
+vmsumshs	VA	4	41	vD,vA,vB,vC	-	-	int	6-97	334	Vector Multiply Sum Signed Half Word Saturate	04 vD vA vB vC 41
+vmsumubm	VA	4	36	vD,vA,vB,vC	-	-	int	6-98	335	Vector Multiply Sum Unsigned Byte Modulo	04 vD vA vB vC 36
+vmsumuhm	VA	4	38	vD,vA,vB,vC	-	-	int	6-99	336	Vector Multiply Sum Unsigned Half Word Modulo	04 vD vA vB vC 38
+vmsumuhs	VA	4	39	vD,vA,vB,vC	-	-	int	6-100	337	Vector Multiply Sum Unsigned Half Word Saturate	04 vD vA vB vC 39
+vmulesb	VX	4	776	vD,vA,vB	-	-	int	6-101	338	Vector Multiply Even Signed Byte	04 vD vA vB 776
+vmulesh	VX	4	840	vD,vA,vB	-	-	int	6-102	339	Vector Multiply Even Signed Half Word	04 vD vA vB 840
+vmuleub	VX	4	520	vD,vA,vB	-	-	int	6-103	340	Vector Multiply Even Unsigned Byte	04 vD vA vB 520
+vmuleuh	VX	4	584	vD,vA,vB	-	-	int	6-104	341	Vector Multiply Even Unsigned Half Word	04 vD vA vB 584
+vmulosb	VX	4	264	vD,vA,vB	-	-	int	6-105	342	Vector Multiply Odd Signed Byte	04 vD vA vB 264
+vmulosh	VX	4	328	vD,vA,vB	-	-	int	6-106	343	Vector Multiply Odd Signed Half Word	04 vD vA vB 328
+vmuloub	VX	4	8	vD,vA,vB	-	-	int	6-107	344	Vector Multiply Odd Unsigned Byte	04 vD vA vB 8
+vmulouh	VX	4	72	vD,vA,vB	-	-	int	6-108	345	Vector Multiply Odd Unsigned Half Word	04 vD vA vB 72
+vnmsubfp	VA	4	47	vD,vA,vC,vB	-	-	fp	6-109	346	Vector Negative Multiply-Subtract Floating Point	04 vD vA vB vC 47
+vnor	VX	4	1284	vD,vA,vB	-	-	int	6-110	347	Vector Logical NOR	04 vD vA vB 1284
+vor	VX	4	1156	vD,vA,vB	-	-	int	6-111	348	Vector Logical OR	04 vD vA vB 1156
+vperm	VA	4	43	vD,vA,vB,vC	-	-	int	6-112	349	Vector Permute	04 vD vA vB vC 43
+vpkpx	VX	4	782	vD,vA,vB	-	-	int	6-113	350	Vector Pack Pixel32	04 vD vA vB 782
+vpkshss	VX	4	398	vD,vA,vB	-	-	int	6-114	351	Vector Pack Signed Half Word Signed Saturate	04 vD vA vB 398
+vpkshus	VX	4	270	vD,vA,vB	-	-	int	6-115	352	Vector Pack Signed Half Word Unsigned Saturate	04 vD vA vB 270
+vpkswss	VX	4	462	vD,vA,vB	-	-	int	6-116	353	Vector Pack Signed Word Signed Saturate	04 vD vA vB 462
+vpkswus	VX	4	334	vD,vA,vB	-	-	int	6-117	354	Vector Pack Signed Word Unsigned Saturate	04 vD vA vB 334
+vpkuhum	VX	4	14	vD,vA,vB	-	-	int	6-118	355	Vector Pack Unsigned Half Word Unsigned Modulo	04 vD vA vB 14
+vpkuhus	VX	4	142	vD,vA,vB	-	-	int	6-119	356	Vector Pack Unsigned Half Word Unsigned Saturate	04 vD vA vB 142
+vpkuwum	VX	4	78	vD,vA,vB	-	-	int	6-120	357	Vector Pack Unsigned Word Unsigned Modulo	04 vD vA vB 78
+vpkuwus	VX	4	206	vD,vA,vB	-	-	int	6-121	358	Vector Pack Unsigned Word Unsigned Saturate	04 vD vA vB 206
+vrefp	VX	4	266	vD,vB	-	-	fpest	6-122	359	Vector Reciprocal Estimate Floating Point	04 vD  0_0000 vB 266
+vrfim	VX	4	714	vD,vB	-	-	fp	6-124	361	Vector Round to Floating-Point Integer toward Minus Infinity	04 vD  0_0000 vB 714
+vrfin	VX	4	522	vD,vB	-	-	fp	6-125	362	Vector Round to Floating-Point Integer Nearest	04 vD  0_0000 vB 522
+vrfip	VX	4	650	vD,vB	-	-	fp	6-126	363	Vector Round to Floating-Point Integer toward Plus Infinity	04 vD  0_0000 vB 650
+vrfiz	VX	4	586	vD,vB	-	-	fp	6-127	364	Vector Round to Floating-Point Integer toward Zero	04 vD  0_0000 vB 586
+vrlb	VX	4	4	vD,vA,vB	-	-	int	6-128	365	Vector Rotate Left Integer Byte	04 vD vA vB 4
+vrlh	VX	4	68	vD,vA,vB	-	-	int	6-129	366	Vector Rotate Left Integer Half Word	04 vD vA vB 68
+vrlw	VX	4	132	vD,vA,vB	-	-	int	6-130	367	Vector Rotate Left Integer Word	04 vD vA vB 132
+vrsqrtefp	VX	4	330	vD,vB	-	-	fpest	6-131	368	Vector Reciprocal Square Root Estimate Floating Point	04 vD  0_0000 vB 330
+vsel	VA	4	42	vD,vA,vB,vC	-	-	int	6-133	370	Vector Conditional Select	04 vD vA vB vC 42
+vsl	VX	4	452	vD,vA,vB	-	-	bitshift	6-134	371	Vector Shift Left	04 vD vA vB 452
+vslb	VX	4	260	vD,vA,vB	-	-	int	6-135	372	Vector Shift Left Integer Byte	04 vD vA vB 260
+vsldoi	VA	4	44	vD,vA,vB,SHB	-	0..15	int	6-136	373	Vector Shift Left Double by Octet Immediate	04 vD vA vB 0 SH 44
+vslh	VX	4	324	vD,vA,vB	-	-	int	6-137	374	Vector Shift Left Integer Half Word	04 vD vA vB 324
+vslo	VX	4	1036	vD,vA,vB	-	-	int	6-138	375	Vector Shift Left by Octet	04 vD vA vB 1036
+vslw	VX	4	388	vD,vA,vB	-	-	int	6-139	376	Vector Shift Left Integer Word	04 vD vA vB 388
+vspltb	VX	4	524	vD,vB,UIMM	-	0..15	int	6-140	377	Vector Splat Byte	04 vD UIMM vB 524
+vsplth	VX	4	588	vD,vB,UIMM	-	0..7	int	6-141	378	Vector Splat Half Word	04 vD UIMM vB 588
+vspltisb	VX	4	780	vD,SIMM	-	-16..15	int	6-142	379	Vector Splat Immediate Signed Byte	04 vD SIMM  0000_0 780
+vspltish	VX	4	844	vD,SIMM	-	-16..15	int	6-143	380	Vector Splat Immediate Signed Half Word	04 vD SIMM  0000_0 844
+vspltisw	VX	4	908	vD,SIMM	-	-16..15	int	6-144	381	Vector Splat Immediate Signed Word	04 vD SIMM  0000_0 908
+vspltw	VX	4	652	vD,vB,UIMM	-	0..3	int	6-145	382	Vector Splat Word	04 vD UIMM vB 652
+vsr	VX	4	708	vD,vA,vB	-	-	bitshift	6-146	383	Vector Shift Right	04 vD vA vB 708
+vsrab	VX	4	772	vD,vA,vB	-	-	int	6-148	385	Vector Shift Right Algebraic Byte	04 vD vA vB 772
+vsrah	VX	4	836	vD,vA,vB	-	-	int	6-149	386	Vector Shift Right Algebraic Half Word	04 vD vA vB 836
+vsraw	VX	4	900	vD,vA,vB	-	-	int	6-150	387	Vector Shift Right Algebraic Word	04 vD vA vB 900
+vsrb	VX	4	516	vD,vA,vB	-	-	int	6-151	388	Vector Shift Right Byte	04 vD vA vB 516
+vsrh	VX	4	580	vD,vA,vB	-	-	int	6-152	389	Vector Shift Right Half Word	04 vD vA vB 580
+vsro	VX	4	1100	vD,vA,vB	-	-	int	6-153	390	Vector Shift Right Octet	04 vD vA vB 1100
+vsrw	VX	4	644	vD,vA,vB	-	-	int	6-154	391	Vector Shift Right Word	04 vD vA vB 644
+vsubcuw	VX	4	1408	vD,vA,vB	-	-	int	6-155	392	Vector Subtract Carryout Unsigned Word	04 vD vA vB 1408
+vsubfp	VX	4	74	vD,vA,vB	-	-	fp	6-156	393	Vector Subtract Floating Point	04 vD vA vB 74
+vsubsbs	VX	4	1792	vD,vA,vB	-	-	int	6-157	394	Vector Subtract Signed Byte Saturate	04 vD vA vB 1792
+vsubshs	VX	4	1856	vD,vA,vB	-	-	int	6-158	395	Vector Subtract Signed Half Word Saturate	04 vD vA vB 1856
+vsubsws	VX	4	1920	vD,vA,vB	-	-	int	6-159	396	Vector Subtract Signed Word Saturate	04 vD vA vB 1920
+vsububm	VX	4	1024	vD,vA,vB	-	-	int	6-160	397	Vector Subtract Unsigned Byte Modulo	04 vD vA vB 1024
+vsububs	VX	4	1536	vD,vA,vB	-	-	int	6-161	398	Vector Subtract Unsigned Byte Saturate	04 vD vA vB 1536
+vsubuhm	VX	4	1088	vD,vA,vB	-	-	int	6-162	399	Vector Subtract Signed Half Word Modulo	04 vD vA vB 1088
+vsubuhs	VX	4	1600	vD,vA,vB	-	-	int	6-163	400	Vector Subtract Signed Half Word Saturate	04 vD vA vB 1600
+vsubuwm	VX	4	1152	vD,vA,vB	-	-	int	6-164	401	Vector Subtract Unsigned Word Modulo	04 vD vA vB 1152
+vsubuws	VX	4	1664	vD,vA,vB	-	-	int	6-165	402	Vector Subtract Unsigned Word Saturate	04 vD vA vB 1664
+vsumsws	VX	4	1928	vD,vA,vB	-	-	int	6-166	403	Vector Sum Across Signed Word Saturate	04 vD vA vB 1928
+vsum2sws	VX	4	1672	vD,vA,vB	-	-	int	6-167	404	Vector Sum Across Partial (1/2) Signed Word Saturate	04 vD vA vB 1672
+vsum4sbs	VX	4	1800	vD,vA,vB	-	-	int	6-168	405	Vector Sum Across Partial (1/4) Signed Byte Saturate	04 vD vA vB 1800
+vsum4shs	VX	4	1608	vD,vA,vB	-	-	int	6-169	406	Vector Sum Across Partial (1/4) Signed Half Word Saturate	04 vD vA vB 1608
+vsum4ubs	VX	4	1544	vD,vA,vB	-	-	int	6-170	407	Vector Sum Across Partial (1/4) Unsigned Byte Saturate	04 vD vA vB 1544
+vupkhpx	VX	4	846	vD,vB	-	-	int	6-171	408	Vector Unpack High Pixel16	04 vD  0_0000 vB 846
+vupkhsb	VX	4	526	vD,vB	-	-	int	6-172	409	Vector Unpack High Signed Byte	04 vD  0_0000 vB 526
+vupkhsh	VX	4	590	vD,vB	-	-	int	6-173	410	Vector Unpack High Signed Half Word	04 vD  0_0000 vB 590
+vupklpx	VX	4	974	vD,vB	-	-	int	6-174	411	Vector Unpack Low Pixel16	04 vD  0_0000 vB 974
+vupklsb	VX	4	654	vD,vB	-	-	int	6-175	412	Vector Unpack Low Signed Byte	04 vD  0_0000 vB 654
+vupklsh	VX	4	718	vD,vB	-	-	int	6-176	413	Vector Unpack Low Signed Half Word	04 vD  0_0000 vB 718
+vxor	VX	4	1220	vD,vA,vB	-	-	int	6-177	414	Vector Logical XOR	04 vD vA vB 1220
