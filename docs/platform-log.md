@@ -4,6 +4,14 @@ Non-GPU platform work on Mac OS X 10.4.11 for the Xbox 360 Slim. GPU results sta
 
 ## Next step
 
+**05:52 (2026-12-11): d21 built (host lane, the lead's order after 05:29): `XH22.MKE` `a7bf39a9…` for `hw22`, `XH22N.MKE` `a2f25da7…` without the lock owner; the runner `next8.sh` dry-run; nothing on the Xbox** (entry "d21, test (C)").
+- `387465c` on `platform/hw1-hangwatch`. Two clean G5 builds `d98dd80c…`, 502 imports as d20. The host test, the mode check and `lt-check.py` (our words against Tiger's) pass.
+- The same loop on the G5 lost 0 in 2 × 2^24 takes in all four arrangements.
+- **Next:**
+  - the lead: `HW22.ELF`, the staging of `XH22.MKE` (or `XH22N.MKE`) and `~/xhwbeat-d21`, on the owner's words;
+  - then the series L1 to L5 by the entry's run sheet, on the owner's words, Tiger on one processor;
+  - the fix design is written for the case one core loses and two cores do not. Nothing is built for it.
+
 **05:27 (2026-12-11): T7's photo read (entry "T7", the lead's four questions)** [host lane].
 - No signal was pending at the stop. The last signals were all AST checks; cpu 1 sent them to cpu 0 and cpu 2 in the stop pass.
 - PIR 1 had left `hw_rem_map`'s interrupts-off section about four decrementers before its last.
@@ -416,6 +424,105 @@ make -C XenonPlatform OSX_VERSION=tiger DARLING_SHELL= AS=/usr/bin/as \
 ```
 
 - Firmware passes no boot-args and the console has no working NVRAM. Test builds enable a feature with a personality property in the test mkext, for example `XenonPmapStats`.
+
+## 2026-12-11: d21, test (C): Tiger's take of the TLB lock on the spare threads, on a lock of our own; `XH22.MKE` for `hw22`; criteria and run sheet (host lane, after the lead's order "Build d21 now, host lane only, one pass" after 05:29; built 05:40 to 05:51 by `date`; written before any run; nothing on the Xbox)
+
+Marks: [read] = Tiger's code (`mach_kernel.tiger` `def99c6e`) or our source; [measured]; [inferred]; [unknown].
+
+**What was built** (`387465c` on `platform/hw1-hangwatch`, XenonPlatform 0.0.5d21):
+- `xenon_hw_lt.h`: the take loop, word for word Tiger's 64-bit take, wait and release at `hw_rem_map` (take 0x9d960 to 0x9d99c, wait 0x9da24 to 0x9da38) [read]. It differs only in:
+  - the addresses (our lock, our counter, our kill word, in place of 0x5180 and 0x5300);
+  - the four words in the lock's middle: `isync`, the counter update (`lwz`, `addi`, an `xor`/`or` pair that makes the store depend on the load, `stw`) and `sync`, where Tiger has `tlbie`, `eieio`, `tlbsync`, `ptesync`;
+  - one count on the wait path and one on the `stwcx.` fail path.
+  `isync` and `sync` stand where Tiger has barriers, so that a lost update cannot come from reordering alone.
+- `xenon_hw_lt.c`: the kernel copy. Entry (medium priority `or 2,2,2`, as Tiger's threads), then blocks of 65536 takes. After each block the counts go to the thread's slot and the stop word is checked. At the end: the time base, `done`, the thread's own mailbox set to 0, and back into the release loop.
+- It runs in real mode from the observer's code area (0x0810A000), the block at 0x0810E000 (0x500 bytes, in the unused RAM below the GPU heap at 0x08200000). It is started by the same mailbox dispatch as the observer (value 2) [read].
+- Keys: `XenonHangWatchLockTestOn` (plist, bool) allows it. `XenonHangWatchLockTest` (set at run time, `xhwbeat locktest VALUE`) starts one run: bits 0 to 7 the PIRs (of 3, 4, 5, at least two), bit 8 no kill store, bit 9 the counter in its own line, bits 16 to 23 log2 of the takes per thread. The value 0 stops a run after the current block. `XenonHangWatchLockTestState` reports it (read through `ioreg`).
+- It refuses:
+  - while the observer is armed (both use the same code area), and the observer refuses while a test runs;
+  - while Tiger runs on any of PIR 1 to 5;
+  - while a test thread's mailbox is not 0.
+  `XenonSMPReleaseThread` refuses to give a test thread to Tiger.
+- The variants:
+  - no kill: the wait's `stwcx.` to the kill word is copied as a `nop`;
+  - own line: the counter in a cache line of its own, so the lock is alone in its line. That is how Tiger's 0x5180 sits: no other access touches 0x5181 to 0x51ff (entry "T7", answer 3) [read].
+  Neither costs anything beyond one flag.
+- Included: the lock owner matcher fix `76071af`, and `next7.sh`'s O3 now expects the PIRs in order (`0 1 2`).
+
+**Checks on the host** [measured]:
+- Two clean builds on the G5 are identical: `d98dd80c…`, 246,272 bytes, 0 warnings. 502 imports, the same list as d20.
+- `xenon_hw_lt.o`: no relocations, 0x150 bytes. Every address comes from a load or from r3 plus a small offset, so 64-bit mode cannot widen one. `xenon_hw_obs.o` is byte-identical to d20's, and `obs-mode-check.py` passes (1557 instructions).
+- `tools/host/hangwatch/lt-check.py` compares our words with Tiger's: PASS. Every shared word is identical, including `rldicl r23,r23,0,16`, `rlwinm r2,r21,28,29,31` and the kill `stwcx. r5,0,r5`. The four branches keep Tiger's opcode, BO and BI, so the hints `bne--` and `beq++` are Tiger's.
+- `tools/host/hangwatch/xhw-lt-g5.c`, the same loop in user space on the G5 (two processors, 05:41, load 0.31): 2^24 takes per thread in all four arrangements (kill or not × counter in the lock's line or its own). **0 lost in all four**, with about 15.9 million waits per thread, 18 to 20 s each. So the loop itself counts right on a correct processor.
+- Host test: PASS, 0 failures (section 13: every offset, the size, `xhw_lt_config`, the state text).
+- `xhwbeat` d21 `558fcc06…` (10.4 SDK). `lt` reads all properties, because only a whole-entry read runs XenonPE's publish. The runner reads through `ioreg` in any case.
+
+**Archives** (G5 `~/osx360-build/platform/hw22-mkext/`, `MD5SUMS` there; from `XRSN.MKE` `92025222…` by `repack_kext.py`; the other seven kexts' plists and binaries byte-identical to `XRSN.MKE` and to `XH21.MKE`):
+
+| File | MD5 | What |
+| --- | --- | --- |
+| `XH22.MKE` | `a7bf39a99c78b30981c3a89a9e2a4c2c` | d21; plist = `Info.plist.hw21` + `XenonHangWatchLockTestOn` true; the lock owner key true (as `hw21`) |
+| `XH22N.MKE` | `a2f25da76fda771dbf9051a997042c5e` | the same with `XenonHangWatchLockOwner` false |
+| `Info.plist.hw22` / `.hw22n` | `7fce830c…` / `3d3d086c…` | |
+| `xhwbeat-d21/xhwbeat` | `558fcc061f945ffa8c24886cda374e60` | to the Xbox as `~/xhwbeat-d21` |
+
+The firmware entry `HW22.ELF` is the lead's.
+
+**What the test does to Tiger's one processor** [inferred, measured by O2]:
+- Tiger runs on PIR 0, which is core 0. The tests use core 1 (PIR 3) and core 2 (PIR 4, 5). No test thread shares a core with Tiger.
+- What they share is the memory system. The lock's and the counter's lines move between the test threads at a high rate (on the G5, about 1.7 million takes per second per thread). That load lands on the shared cache and the bus. How much it slows Tiger is [unknown]; O2 measures it.
+- The test writes only its block, its code area and the test threads' mailboxes. It reads nothing of Tiger's.
+- A lock left at 1 (a lost release) would leave the test threads spinning in the wait. The stop word is read only between blocks, so they would not stop. Tiger would see only the load of a `lwz` spin [inferred]. That outcome would itself be a finding.
+
+**Criteria** (written 05:51, before any run; each test is one `xhwbeat locktest`):
+- **S0** (once): `hw.activecpu` 1; the boot's line "Hang watch d21 (… lock test on)"; the state "none started". With `XH22.MKE`, also the lock owner line, for the record.
+- **I1, the arm:** within 1 s of the arm, `ioreg` shows "run R … each: running … | started".
+- **I2, the end:** every thread "done 1", "mb 0", and the lock 0, within TMAX = 1200 s. A run stopped at TMAX keeps only whole blocks, so its takes are a multiple of 65536; its loss still counts.
+- **I3, the counts:** each thread's takes = 2^28 (268,435,456), or the stopped count; waits > 0 on each thread, so the threads did collide.
+- **The result:** lost = the sum of the takes − the counter. 0 means no double take in that many takes. Above 0 means double takes; each lost update needs at least one, so lost is a lower bound. Below 0 is an instrument fault.
+- **O2:** perl's loop 5 times before L1 and 5 times during it. A median ratio of at most 1.05 counts as no measurable cost. Above that, the ratio is recorded; it is not a gate for the lock result.
+- **Tiger:** `ssh` answers throughout. 30 s without an answer is a STOP: the desk note, nothing done to the Xbox, the lead told at once.
+- **The G5 reference:** 0 lost in all four arrangements. PASS, above.
+
+**The run sheet** (`session-baseline/2026-12-11/next8.sh`, MD5 `b3b99c9bed995aca4b444428873ca209`):
+- Preconditions: the desk held by platform; `hw22` booted fresh on one processor; `~/xhwbeat-d21` on the Xbox.
+- The command: `OWNER_WORDS='…' ./next8.sh K1` (2^28 each).
+- The tests, in order:
+
+| Test | Value | PIRs | Variant |
+| --- | --- | --- | --- |
+| L1-45 | 0x1C0030 | 4 + 5, one core | kill, counter in the lock's line |
+| L2-34 | 0x1C0018 | 3 + 4, two cores | the same |
+| L3-45nokill | 0x1C0130 | 4 + 5 | no kill store |
+| L4-45ownline | 0x1C0230 | 4 + 5 | the lock alone in its line |
+| L5-345 | 0x1C0038 | 3 + 4 + 5 | the pair plus a third on another core |
+
+- How long a run takes on the Xenon is [unknown]. On the G5, 2^24 per thread took about 19 s, so 2^28 would take about 5 min there. TMAX bounds each test at 20 min; the whole series at most about 1 h 50 min.
+- Dry runs with stubs [measured, 05:45 to 05:51]: all five PASS; a loss (shown as "lost 5 = DOUBLE TAKES" and in the desk note); a refused arm (series ended); a hang during an arm (STOP after 30 s, exit 3); the stop at TMAX (judged on whole blocks); O2 over 1.05 (marked OVER).
+- Every start needs the owner's own words: the staging, the boot and the series. The test runs code on the spare threads even with Tiger on one processor.
+
+**How to read it:**
+
+| L1 (4+5) | L2 (3+4) | Reading |
+| --- | --- | --- |
+| lost > 0 | 0 | Two threads of one core can both win Tiger's take in real mode. That is the first half of the lead's chain; the `tlbie` half is not tested. |
+| 0 | 0 | No double take in 2 × 2^28 takes. The hang then needs the `tlbie` half or another cause; next would be (B), the check at the release. |
+| lost > 0 | lost > 0 | Not a sibling effect: the real-mode reservation itself [inferred]. |
+
+- L3 and L4 against L1 say which part matters: the kill store, or a store into the lock's line inside the lock.
+- L5 is the chain's three-party shape without `tlbie`.
+
+**The smallest change to Tiger's take, if one core loses and two cores do not** (design only, not built):
+1. **If L3 (no kill) is clean and L1 is not:** replace the wait's kill `stwcx. r5,0,r5` (0x7CA0292D) with a `nop`, at the four 64-bit take places' waits (`hw_rem_map`'s is at 0x9da28 [read]; the other three are found the same way by the matcher). One word each, through the existing patcher, behind a key of its own.
+   - Without the kill, a waiting thread keeps the reservation from its failed `lwarx`. Its next attempt starts with a new `lwarx`, so the take stays correct [inferred].
+   - The test that shows the fix works is L3 itself. A rerun of the series with three of Tiger's processors would show whether it closes the hang.
+2. **If L3 loses as well:** no one-word change closes it. The smallest change I see:
+   - after the winning `stwcx.`: a `sync`, a load of the lock word, and a compare with the thread's own value. The lock owner patch already makes that value the thread's `per_proc` instead of 1. A mismatch goes back to the wait.
+   - That needs room the take place does not have: step 5's out-of-line stubs in real-mode memory (open since the d20 entry).
+   - It narrows the double take; whether it closes it depends on store visibility between siblings, which is [unknown]. It would be tested first as a fourth flag in test (C).
+   - The fallback with no code change: one Tiger thread per core (PIR 0, 2, 4 passed 480 min).
+
+**The lock owner key** (the lead's call with the owner): I would keep it on in `hw22` (`XH22.MKE`). Tiger stays on one processor for this test, so the patch gets real exposure, with O4's "8 of 8 patched", at no risk to the lock test, and the next sitting with three processors then has it proven on one. `XH22N.MKE` is the same build without it.
 
 ## 2026-12-11: T7 on `hw21` (d20): PIR 0, 1, 2 under the storm hung after about 14.7 minutes; the observer saw all three before; the lock owner's patch refused all eight places because of a bug of mine (fixed, not built)
 
