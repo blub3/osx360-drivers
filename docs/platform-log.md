@@ -4,8 +4,9 @@ Non-GPU platform work on Mac OS X 10.4.11 for the Xbox 360 Slim. GPU results sta
 
 ## Next step
 
-**22:36 (2026-12-11): D24n hung after 279.9 min (five processors, parts 31: A on)** (entry "D24n").
-- Nothing done to the Xbox; the screen stands for the owner's photo; the desk stays with platform until the lead or the owner says otherwise. Next: read the photo (L in the lock word, place and stage) when it comes; A (the waiters at low priority) did not prevent the hang.
+**22:40 (2026-12-11): D24n hung after 279.4 min (to the last ping; 279.9 to the STOP); records read; the next run proposed** (entries "D24n's records" and "D24n on `hw26`").
+- Waiting for the photo's text from the lead, and the owner's switch-off; the desk stays with platform until then, then release ("off" or the boot started).
+- Proposed next (owner's words needed): `d24run.sh` with PARTS1=15 MIN1=60, PARTS2=47 MIN2=420 on one `hw26` boot; the photo may change it (entry "D24n's records", (c)).
 
 **14:38 (2026-12-11): d24 built and the runner dry-run; not run** (entry "d24, parts A and B").
 - `XH26.MKE` `08f47253…`; the ELF and Tiger's checks are the lead's.
@@ -493,6 +494,70 @@ make -C XenonPlatform OSX_VERSION=tiger DARLING_SHELL= AS=/usr/bin/as \
 ```
 
 - Firmware passes no boot-args and the console has no working NVRAM. Test builds enable a feature with a personality property in the test mkext, for example `XenonPmapStats`.
+
+## 2026-12-11: D24n's records before the stop, what it does to the earlier clean runs, and the next run on `hw26` (host lane, after 22:38; the lead's questions; nothing on the Xbox)
+
+**(a) What the records show before the stop.** The source is `D24n/OUT` (`rec-live.txt`, `kw.log`), compared with T11 (`T11/OUT`, 4.7 min, A off) and T12 (`T12a`, `T12b`). The analysis script is in the scratchpad, `recan.py`.
+
+- **What the columns mean,** per `tools/host/smp6r/smp6r-rec.pl`'s header:
+  - One line a second, fsynced.
+  - `cN=a/b`: for logical processor N, the words at per_proc + 0x814 and + 0x824. The header names them the external-interrupt count and the decrementer count. Per_proc of N is read from the PerProcTable at 0x365000.
+  - `ss`: the number of ScreenSaverEngine processes.
+  - `kw`: the word at 0x5180, the TLB-invalidate lock, read last in the line.
+  - `kw.log` is a second reader (`kwread.pl`), every 0.5 s.
+  - The meaning of the two counters beyond the header's names is not checked here.
+- **Rates per second, in 30-minute windows** (logical 0, 1, 2, 3, 5; logical 4 is the observer's and reads 0/0 in all runs):
+
+  | Run | Window | External interrupts/s (0; 1, 2, 3, 5) | Decrementer/s (0; 1, 2, 3, 5) |
+  |---|---|---|---|
+  | D24n | 17:55–18:25 | 165; 7.0–7.3 | 200; 193–195 |
+  | D24n | then each half hour | 170, 172, 175, 182, 187, 189, 194, 196; about 8 | 210–215; about 203 |
+  | D24n | the last minute, 22:33:13–22:34:13 | 204; 8.0–8.7 | 219; 200–208 |
+  | T11 | 4.7 min | 156; 6 | 193; 184–187 |
+  | T12b (four, no PIR 1) | 163 min | 171–175, flat; 11 | 232–236; 213–217 |
+
+  - **One trend:** logical 0's external-interrupt rate rose steadily in D24n, by 23 % over 279 min (165 to 203). It stayed flat in T12b. What these interrupts are is not known here. The load's own rate did not fall: about 1770 bursts in every full hour.
+  - **The other rates** were flat to the end.
+  - **The last three recorder lines** (Xbox clock 22:34:11 to 22:34:13) still show every one of the five processors' counters advancing each second. Up to the recorder's last line, all five took decrementers. Nothing in the records announces the stop.
+- **The lock word.**
+  - In `rec-live`, 21 of 16853 reads were not 0.
+  - In `kw.log`, 36 of 33648 were not 0. The longest run of non-zero reads was 1, so no hold was seen across two reads 0.5 s apart.
+  - The holders seen were all five logical processors: 0x00366000 is logical 0, and 0x01571000, 0x0156f000, 0x016d0000 and 0x016f6000 are logical 1, 2, 3 and 5 by this boot's `ppt.txt`.
+  - Only places 3 and 8 appeared, never 4 or 6, at stages 1, 2 and 3.
+  - T12b looked the same: 36 of 19757 not 0, places 3 and 8 only, longest run 1. T11 had 0 of 819.
+  - The last `kw.log` read before the stop was 0 (Xbox clock 22:34:13.937). The stream ends with the hang, so it cannot show the word after the stop: that is the observer's, in the photo.
+- **The screen saver:** `ss` ≥ 1 from 18:10:27 (Xbox clock) to the end, never stopped. T12b had it the whole run without a hang; T11 had none in its 4.7 min. So it does not separate the runs.
+
+**(b) What D24n does to the earlier clean runs.** I would correct "they prove nothing" to "they prove less than we read into them".
+- **What they still show:** under the quick load without marks, PIR 0, 1, 2 hung after 5.5, 7.1, 2.0, 13.6, 14.7 and 5.2 min. If the hang were memoryless at that rate (mean about 8 min), 20 + 120 min clean with the marks on `hw23` would have a chance of about e^-17. So the clean runs still show the hang became much rarer with the marks.
+- **What they do not show:** that the hang is gone. D24n, a hang after 279.4 min, shows that a long clean run is compatible with a hang that is still there. That is with five processors and A on, a different set and build.
+- **T12's 163 min with PIR 0, 2, 3, 5** has no run of that set without the marks to compare with. It says only that this set's mean time to a hang, under a memoryless model, is probably above about 54 min (163/3, the usual 95 % bound for no event).
+- **Nothing is proven between sets either:** with one run each, the times 4.6 min (T11, A off) and 279.4 min (D24n, A on) do not show that A lowers the rate. T11 may have been a quick draw.
+
+**(c) The next run on `hw26` as built.** A proposal for the lead; it needs the owner's own words.
+
+- **Recommendation:** one boot, two legs, `d24run.sh` as it is, with other values. No new build and no new script.
+  ```
+  PARTS1=15 MIN1=60 PARTS2=47 MIN2=420 OWNER_WORDS=... ./d24run.sh
+  ```
+  - Leg 1 is the control: parts 15 (A off, B off, T11's words) on the same five for up to 60 min.
+  - Leg 2 runs only if leg 1 had no hang. It sets parts 47 (the marks + B, A off) on one processor after the park, on the same boot, for up to 420 min.
+  - **Why the control first:** D24n's 279 min can only be read against a rate without A, and the one sample of that (T11, 4.6 min) was on another build (`hw23`). Leg 1 costs at most 60 min.
+  - **Why B without A in leg 2:** this keeps one switch per comparison: leg 2 against leg 1 on the same boot, and against T11.
+- **Criteria, written now:**
+  - Leg 1: if the rate without A is T11's (mean 4.6 to 8 min), a clean 60 min has a chance of e^-7.5 to e^-13.
+    - A hang within 60 min would be a second sample of the fast hang without A. Against it, D24n's 279.4 min with A on would be unlikely at the same rate (e^-35 at a mean of 8 min), which would support "A lowers the rate". A is not a fix.
+    - A clean 60 min says T11 was a quick draw, so A's effect is not shown.
+  - Leg 2: a hang means B is not a fix. A clean 420 min with B is read together with leg 1. After a clean leg 1 it does not separate B from a low rate without A. That limit is accepted to save a sitting.
+- **What in the photo would change this:**
+  - **Same signature as T11** (the word names logical 0 at place 8, stage 3, and stays): A did not touch the stuck step. The holder waits in `ptesync` after `tlbsync`, and the plan stands. B, `ptesync` before the `tlbie`, as in Linux, is the switch aimed at that step.
+  - **Another holder, or place 3, 4 or 6:** the hang is not tied to logical 0 or place 8. The plan stands, since B covers all four places, but the entry must say so.
+  - **The word 0 (free) after the stop:** the hang is not inside this lock, so neither A nor B is aimed at it. No run of 47 or 63. Instead, a look at where each processor stands, which may need a build: the observer reading each processor's PC, or a wait in one of the 39 `li rX,0x5300` loops A does not reach.
+  - **A processor shown waiting in one of those 39 loops:** extend A to that loop (a build) before any B run.
+- **Each leg as in D24n:**
+  - O6 must pass for the leg's value, or nothing starts.
+  - A STOP: nothing is done.
+  - A clean end: park, health, release.
 
 ## 2026-12-11: D24n on `hw26`: PIR 0, 1, 2, 3, 5 with A on (parts 31) hung after 279.9 minutes under the quick load
 
