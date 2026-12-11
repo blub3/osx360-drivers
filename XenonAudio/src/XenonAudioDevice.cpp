@@ -11,6 +11,23 @@
 
 #include <IOKit/IOUserClient.h>
 
+static inline UInt32 readTimeBaseLower(void) {
+  UInt32 tb;
+  __asm__ volatile ("mftb %0" : "=r" (tb));
+  return tb;
+}
+
+// The whole time base, which is what AbsoluteTime counts on PowerPC.
+static inline UInt64 readTimeBase(void) {
+  UInt32 hi, lo, hi2;
+  do {
+    __asm__ volatile ("mftbu %0" : "=r" (hi));
+    __asm__ volatile ("mftb %0" : "=r" (lo));
+    __asm__ volatile ("mftbu %0" : "=r" (hi2));
+  } while (hi != hi2);
+  return ((UInt64) hi << 32) | lo;
+}
+
 OSDefineMetaClassAndStructors(XenonAudioDevice, super);
 
 extern "C" vm_offset_t ml_io_map(vm_offset_t phys_addr, vm_size_t size);
@@ -30,6 +47,13 @@ bool XenonAudioDevice::start(IOService *provider) {
 // Overrides IOService::free().
 //
 void XenonAudioDevice::free(void) {
+  // AU-1 candidate A: never leave the channel reading buffers that are about to be freed.
+  if (_idleRunning && (_mmioMem != NULL)) {
+    _timerEventSource->cancelTimeout();
+    writeReg32(kXenonAudioRegControl, readReg32(kXenonAudioRegControl) & ~(kXenonAudioRegControlRun));
+    _idleRunning = false;
+  }
+
   OSSafeReleaseNULL(_descBufferDesc);
   OSSafeReleaseNULL(_sampleBufferDesc);
   OSSafeReleaseNULL(_mmioMap);
@@ -101,6 +125,41 @@ bool XenonAudioDevice::initHardware(IOService *provider) {
   _positionFix   = true;
   _resetOnStart  = true;
 
+  // AU-1 candidates, both 0 (off) unless the profile's mkext sets the key; the test switches can
+  // change them at run time. Mode 2 of KeepRunning needs the time base frequency.
+  _keepRunning   = readKeyNumber("XenonAudioKeepRunning", kXenonAudioKeepRunningMax);
+  _idleSignal    = readKeyNumber("XenonAudioIdleSignal", kXenonAudioIdleSignalMax);
+  if ((_keepRunning != 0) || (_idleSignal != 0) || _testKnobs) {
+    measureTimeBase();
+    XESYSLOG("AU-1 candidates: keep running %u, idle signal %u LSB, time base %u ticks/s",
+             _keepRunning, _idleSignal, _ticksPerSecond);
+  }
+
+  // Timer study, 0 (as before) unless the profile's mkext sets the key.
+  _timerWrap = readKeyNumber("XenonAudioTimerWrap", kXenonAudioTimerWrapMax);
+  if (_timerWrap != 0) {
+    measureTimeBase();
+    XESYSLOG("Timer study: wrap mode %u, time base %u ticks/s", _timerWrap, _ticksPerSecond);
+  }
+
+  // AU-3 candidate: the old volume table unless the key is a number from 0 to 60 (a missing key or
+  // one of another type must not read as 0, which is full scale).
+  _gainTop = kXenonAudioGainTopOff;
+  if (OSDynamicCast(OSNumber, getProperty("XenonAudioGainTop")) != NULL) {
+    _gainTop = readKeyNumber("XenonAudioGainTop", kXenonAudioGainTopOff);
+  }
+  if (_gainTop > kXenonAudioGainTopMax) {
+    _gainTop = kXenonAudioGainTopOff;
+  } else {
+    XESYSLOG("AU-3 candidate: volume table with full volume at -%u dB", _gainTop);
+  }
+
+  // Byte-order candidate: the samples in the processor's order (as before) unless the key is 1.
+  _sampleSwap = readKeyNumber("XenonAudioSampleSwap", kXenonAudioSampleSwapMax);
+  if (_sampleSwap != 0) {
+    XESYSLOG("Byte-order candidate: samples stored little-endian");
+  }
+
   // Create audio engines for outputs.
   _audioOutputEngine = createAudioEngine(_sampleBuffer, kXenonSampleBufferLength, "Xbox 360 A/V");
   if (_audioOutputEngine == NULL) {
@@ -135,6 +194,22 @@ IOReturn XenonAudioDevice::startAudio(XenonAudioEngine *audioEngine) {
   XEDBGLOG("Start register 0x%X", reg);
 
   //
+  // AU-1 candidate A: if the idle timer kept the channel running since the last stop, stop the idle
+  // timer. In mode 2 the channel is not restarted: the engine's first time stamp is moved back to
+  // the moment the hardware was at frame 0 of the buffer, so the engine writes where the hardware
+  // plays. Mode 1 (and mode 2 without a time base) restarts the channel as below.
+  //
+  if (_idleRunning) {
+    _timerEventSource->cancelTimeout();
+    _idleRunning = false;
+    if ((_keepRunning == 2) && (_ticksPerSecond != 0)) {
+      alignToHardware();
+      startTimer();
+      return kIOReturnSuccess;
+    }
+  }
+
+  //
   // IOAudioEngine assumes playback starts at frame 0 (performAudioEngineStart takes the first time
   // stamp just before this). Without a reset, the hardware continues at whatever descriptor it
   // stopped on, so the start of a sound is written behind the play head and lost, and after the
@@ -144,6 +219,10 @@ IOReturn XenonAudioDevice::startAudio(XenonAudioEngine *audioEngine) {
   //
   if (_resetOnStart) {
     setupSampleDescriptors();
+    if (_idleSignal != 0) {
+      // AU-1 candidate B: start from the idle signal instead of digital silence.
+      XenonAudioFillIdle(_sampleBuffer, 0, kXenonSampleBufferLength / kXenonAudioBytesPerFrame, _idleSignal, _sampleSwap != 0);
+    }
     _lastReadPtr = 0;
   }
 
@@ -176,13 +255,22 @@ IOReturn XenonAudioDevice::stopAudio(XenonAudioEngine *audioEngine) {
   }
   XEDBGLOG("Stop register 0x%X", reg);
 
+  learnTimeBase();
+  if (_testKnobs) {
+    logTimerDiag();
+  }
   if (_intEnabled) {
     _intEventSource->disable();
     _intEnabled = false;
   }
   _timerEventSource->disable();
   _timerEventSource->cancelTimeout();
-  writeReg32(reg, readReg32(reg) & ~(kXenonAudioRegControlRun));
+  if ((_keepRunning != 0) && !_useInterrupt) {
+    // AU-1 candidate A: keep the channel running on a silent buffer until the next start.
+    startIdle();
+  } else {
+    writeReg32(reg, readReg32(reg) & ~(kXenonAudioRegControlRun));
+  }
 
   return kIOReturnSuccess;
 }
@@ -218,10 +306,61 @@ UInt32 XenonAudioDevice::getAudioPosition(XenonAudioEngine *audioEngine) {
 // docs/audio-interrupt.md.
 //
 void XenonAudioDevice::handleTimer(IOTimerEventSource *sender) {
+  UInt32 readPtr;
+  UInt32 now;
+  UInt32 gap;
+
+  // AU-1 candidate A: the engine is stopped and the channel kept running (every 50 ms).
+  if (_idleRunning) {
+    if (_keepRunning == 0) {
+      // Switched off by the test switch: stop the channel as without the candidate.
+      writeReg32(kXenonAudioRegControl, readReg32(kXenonAudioRegControl) & ~(kXenonAudioRegControlRun));
+      _idleRunning = false;
+      return;
+    }
+    if ((_idleFilled != _idleSignal) || (_idleFilledSwap != _sampleSwap)) {
+      _idleFilled     = _idleSignal;
+      _idleFilledSwap = _sampleSwap;
+      XenonAudioFillIdle(_sampleBuffer, 0, kXenonSampleBufferLength / kXenonAudioBytesPerFrame, _idleFilled, _idleFilledSwap != 0);
+    }
+    keepIdleSupplied();
+    _timerEventSource->setTimeoutUS(kXenonAudioIdleUpdateUS);
+    return;
+  }
+
+  // Timer study counters: ticks and the longest gap between two, the first from startTimer (time
+  // base ticks, 32 bits).
+  now = readTimeBaseLower();
+  gap = now - _diagLastTick;
+  if (gap > _diagMaxGap) {
+    _diagMaxGap = gap;
+  }
+  _diagLastTick = now;
+  _diagTicks++;
+
+  readPtr = readReg32(kXenonAudioRegState) & kXenonAudioRegStateReadPtrMask;
+
+  // Timer study, wrap mode 1: as interrupt mode (any wrap is stamped, every descriptor but one valid).
+  if (_timerWrap != 0) {
+    if (readPtr < _lastReadPtr) {
+      stampWrap();
+      _diagWraps++;
+      noteWrap(now);
+    }
+    _lastReadPtr = readPtr;
+    writeReg32(kXenonAudioRegState, ((readPtr - 1) & kXenonAudioDescMask) << kXenonAudioRegStateWritePtrShift);
+    _timerEventSource->setTimeoutUS(kXenonAudioTimerUpdateUS);
+    return;
+  }
+
   // Get new timestamp if the buffer has looped around.
-  UInt32 readPtr = readReg32(kXenonAudioRegState) & kXenonAudioRegStateReadPtrMask;
   if (readPtr == 0 && _lastReadPtr != 0) {
     _audioOutputEngine->takeTimeStamp();
+    _diagWraps++;
+    noteWrap(now);
+  } else if (readPtr < _lastReadPtr) {
+    // A wrap that no tick saw at descriptor 0: no stamp in this mode, only counted.
+    _diagLost++;
   }
   _lastReadPtr = readPtr;
 
@@ -239,14 +378,228 @@ void XenonAudioDevice::handleTimer(IOTimerEventSource *sender) {
 // Starts the polling timer (default mode, and the fallback after an interrupt storm).
 //
 void XenonAudioDevice::startTimer(void) {
+  _diagTicks    = 0;
+  _diagMaxGap   = 0;
+  _diagWraps    = 0;
+  _diagLost     = 0;
+  _diagLastTick = readTimeBaseLower();
+  _wrapSeen     = 0;
+  _wrapMin      = 0xFFFFFFFF;
+  _wrapMax      = 0;
+  _diagStart    = _diagLastTick;
   _timerEventSource->enable();
   _timerEventSource->setTimeoutUS(kXenonAudioTimerUpdateUS);
 }
 
-static inline UInt32 readTimeBaseLower(void) {
-  UInt32 tb;
-  __asm__ volatile ("mftb %0" : "=r" (tb));
-  return tb;
+//
+// Reads a number from a personality key, 0 if it is missing, at most max.
+//
+UInt32 XenonAudioDevice::readKeyNumber(const char *key, UInt32 max) {
+  OSNumber  *number = OSDynamicCast(OSNumber, getProperty(key));
+  UInt32    value;
+
+  if (number == NULL) {
+    return 0;
+  }
+  value = number->unsigned32BitValue();
+  return (value > max) ? max : value;
+}
+
+//
+// Measures the time base frequency over 10 ms (no extra kernel imports). Values outside
+// 1 to 200 MHz are not used: mode 2 of KeepRunning then falls back to mode 1.
+//
+void XenonAudioDevice::measureTimeBase(void) {
+  UInt32 tb0;
+  UInt32 ticks;
+  UInt32 best = 0xFFFFFFFF;
+
+  if (_ticksPerSecond != 0) {
+    return;
+  }
+  // Time base ticks during IODelay(1000), eight times; the shortest counts. A thread that loses the
+  // processor during the spin only makes it longer: on the au1 boot one IODelay(10000) gave 6.6 times
+  // the kernel's 50 MHz (docs/audio-interrupt.md, block A). No new kernel import (the kernel's clock
+  // functions are not imported by this kext's libraries; osx360/CLAUDE.md, section 12).
+  for (UInt32 i = 0; i < 8; i++) {
+    tb0   = readTimeBaseLower();
+    IODelay(1000);
+    ticks = readTimeBaseLower() - tb0;
+    if (ticks < best) {
+      best = ticks;
+    }
+  }
+  _ticksPerSecond = best * 1000;
+  if ((_ticksPerSecond < 1000000) || (_ticksPerSecond > 200000000)) {
+    XESYSLOG("Time base %u ticks/s out of range, not used", _ticksPerSecond);
+    _ticksPerSecond = 0;
+  }
+}
+
+//
+// AU-1 candidate A: called when the engine stops. Fills the whole buffer with silence (or the idle
+// signal), keeps every descriptor but one valid and starts the idle timer, so the channel keeps
+// running until the next engine start. The engine stops about one buffer after its last client,
+// so nothing in the buffer is still to be played.
+//
+void XenonAudioDevice::startIdle(void) {
+  _idleFilled     = _idleSignal;
+  _idleFilledSwap = _sampleSwap;
+  XenonAudioFillIdle(_sampleBuffer, 0, kXenonSampleBufferLength / kXenonAudioBytesPerFrame, _idleFilled, _idleFilledSwap != 0);
+  keepIdleSupplied();
+  _idleRunning = true;
+  _timerEventSource->enable();
+  _timerEventSource->setTimeoutUS(kXenonAudioIdleUpdateUS);
+}
+
+//
+// Sets the write pointer ("last valid descriptor") to the descriptor before the read pointer.
+//
+void XenonAudioDevice::keepIdleSupplied(void) {
+  UInt32 readPtr = readReg32(kXenonAudioRegState) & kXenonAudioRegStateReadPtrMask;
+  writeReg32(kXenonAudioRegState, ((readPtr - 1) & kXenonAudioDescMask) << kXenonAudioRegStateWritePtrShift);
+}
+
+//
+// AU-1 candidate A, mode 2: the channel is running at some frame of the buffer. Take the engine's
+// first time stamp at the moment the hardware was at frame 0 (now minus the frames played since),
+// so the engine's idea of the play position matches the hardware without restarting the channel.
+// The position has the hardware's 16-frame steps (0.33 ms), less than the 64-frame sample offset.
+//
+void XenonAudioDevice::alignToHardware(void) {
+  union {
+    UInt64        ticks;
+    AbsoluteTime  time;
+  } stamp;
+  UInt32 state;
+  UInt32 readPtr;
+  UInt32 left;
+  UInt32 frame;
+
+  state       = readReg32(kXenonAudioRegState);
+  stamp.ticks = readTimeBase();
+
+  readPtr = state & kXenonAudioRegStateReadPtrMask;
+  left    = (state >> kXenonAudioRegStateLengthShift) & 0xFFFF;
+  if (left > (kXenonSampleBufferLength / kXenonAudioDescCount)) {
+    left = kXenonSampleBufferLength / kXenonAudioDescCount;
+  }
+  frame = ((readPtr * (kXenonSampleBufferLength / kXenonAudioDescCount)) +
+           ((kXenonSampleBufferLength / kXenonAudioDescCount) - left)) / kXenonAudioBytesPerFrame;
+
+  // Frames to time base ticks at 48 kHz, in 32 bits: at most 16383 * 200000 / 48.
+  stamp.ticks -= (frame * (_ticksPerSecond / 1000)) / 48;
+
+  _lastReadPtr = readPtr;
+  _alignCount++;
+  _audioOutputEngine->takeTimeStamp(false, &stamp.time);
+  _audioOutputEngine->setEraseHead(frame);
+}
+
+//
+// Timer study, wrap mode 1: stamps a wrap the timer saw late. The stamp is moved back by the frames
+// played since frame 0 (16-frame steps), so a late tick does not make a late stamp; without a time
+// base it is the time of the tick, as before.
+//
+void XenonAudioDevice::stampWrap(void) {
+  union {
+    UInt64        ticks;
+    AbsoluteTime  time;
+  } stamp;
+  UInt32 state;
+  UInt32 left;
+  UInt32 frame;
+
+  if (_ticksPerSecond == 0) {
+    _audioOutputEngine->takeTimeStamp();
+    return;
+  }
+
+  state       = readReg32(kXenonAudioRegState);
+  stamp.ticks = readTimeBase();
+  left        = (state >> kXenonAudioRegStateLengthShift) & 0xFFFF;
+  if (left > (kXenonSampleBufferLength / kXenonAudioDescCount)) {
+    left = kXenonSampleBufferLength / kXenonAudioDescCount;
+  }
+  frame = (((state & kXenonAudioRegStateReadPtrMask) * (kXenonSampleBufferLength / kXenonAudioDescCount)) +
+           ((kXenonSampleBufferLength / kXenonAudioDescCount) - left)) / kXenonAudioBytesPerFrame;
+
+  // Frames to time base ticks at 48 kHz, in 32 bits: at most 16383 * 200000 / 48.
+  stamp.ticks -= (frame * (_ticksPerSecond / 1000)) / 48;
+  _audioOutputEngine->takeTimeStamp(true, &stamp.time);
+}
+
+//
+// Timer study: one line per engine run with the test switches. Ticks, the longest gap between two
+// ticks, wraps stamped and wraps no tick saw at descriptor 0 (wrap mode 0 only).
+//
+void XenonAudioDevice::logTimerDiag(void) {
+  UInt32 perMS   = _ticksPerSecond / 1000;
+  UInt32 elapsed = _diagLastTick - _diagStart;
+
+  XESYSLOG("Timer: %u ticks in %u ms, longest gap %u time base ticks (%u us), wraps stamped %u, lost %u, wrap mode %u, wrap period shortest %u, longest %u, mean %u time base ticks",
+           _diagTicks, (perMS != 0) ? (elapsed / perMS) : 0, _diagMaxGap,
+           (perMS >= 1000) ? (_diagMaxGap / (perMS / 1000)) : 0, _diagWraps, _diagLost, _timerWrap,
+           (_wrapSeen > 1) ? _wrapMin : 0, _wrapMax,
+           ((_wrapSeen > 1) && (_wrapSeen <= kXenonAudioWrapsForMeanMax)) ? ((_wrapLast - _wrapFirst) / (_wrapSeen - 1)) : 0);
+}
+
+//
+// The time between two stamped wraps, at the tick that saw each (so a late tick lengthens one
+// period and shortens the next).
+//
+void XenonAudioDevice::noteWrap(UInt32 now) {
+  UInt32 period;
+
+  if (_wrapSeen == 0) {
+    _wrapFirst = now;
+  } else {
+    period = now - _wrapLast;
+    if (period < _wrapMin) {
+      _wrapMin = period;
+    }
+    if (period > _wrapMax) {
+      _wrapMax = period;
+    }
+  }
+  _wrapLast = now;
+  _wrapSeen++;
+}
+
+//
+// The time base from the audio clock, for wrap mode 1 when the boot's measurement failed (on au8 at
+// boot IODelay(1000) lasted 12.5 ms, docs/audio-interrupt.md "2026-12-11 13:17"). One wrap is 16,384
+// frames at 48 kHz (341.333 ms), so ticks per second = mean period * 375 / 128. A run counts only
+// with at least 9 wraps (the first and last stamp's lateness is divided by 8 periods or more), at
+// most kXenonAudioWrapsForMeanMax (the 32-bit time base difference stays below 2^32), no period more
+// than 1/16 away from another (a tick starved for more than about 21 ms, as at boot), and a result
+// of 45 to 55 million (the kernel's 50 MHz, +-10 %). Otherwise the line says why, the time base stays
+// 0 (wraps stamped at the tick, as on au8), and the next run tries again, 8 runs at most per boot.
+// 32-bit division only.
+//
+void XenonAudioDevice::learnTimeBase(void) {
+  UInt32 mean;
+  UInt32 perSecond;
+
+  if ((_ticksPerSecond != 0) || (_timerWrap == 0) || (_wrapSeen < 9) || (_tbTries >= 8)) {
+    return;
+  }
+  _tbTries++;
+  if (_wrapSeen > kXenonAudioWrapsForMeanMax) {
+    return;
+  }
+  mean      = (_wrapLast - _wrapFirst) / (_wrapSeen - 1);
+  perSecond = (mean / 128) * 375;
+  if ((_wrapMax - _wrapMin) > (mean / 16)) {
+    XESYSLOG("Time base from the audio clock: run %u not used, wrap periods %u to %u ticks", _tbTries, _wrapMin, _wrapMax);
+    return;
+  }
+  if ((perSecond < 45000000) || (perSecond > 55000000)) {
+    XESYSLOG("Time base from the audio clock: run %u gave %u ticks/s, out of range, not used", _tbTries, perSecond);
+    return;
+  }
+  _ticksPerSecond = perSecond;
+  XESYSLOG("Time base from the audio clock: %u ticks/s (run %u, %u wraps, mean period %u ticks)", perSecond, _tbTries, _wrapSeen, mean);
 }
 
 //
@@ -344,6 +697,13 @@ void XenonAudioDevice::updatePosition(bool keepAllValid) {
 //   XenonAudioPositionFix  1 = report the position from the state register, 0 = original code
 //   XenonAudioResetOnStart 1 = restart the DMA channel at descriptor 0 on every engine start
 //   XenonAudioUseInterrupt 1 = interrupt mode, 0 = polling timer; applies at the next engine start
+//   XenonAudioKeepRunning  AU-1 candidate A, 0 to 2 (XenonAudio_Regs.hpp)
+//   XenonAudioIdleSignal   AU-1 candidate B, 0 to 256 LSB (XenonAudio_Regs.hpp)
+//   XenonAudioGainTop      AU-3 candidate, 0 to 60 dB below full scale, 255 = old table; at most
+//                          10 dB louder per step, below 50 only with the sample swap on
+//   XenonAudioSampleSwap   byte-order candidate, 0 or 1; only while the gain top is 50 or more (or
+//                          the old table) (XenonAudio_Regs.hpp)
+//   XenonAudioTimerWrap    timer study, 0 or 1 (XenonAudio_Regs.hpp); at the next tick
 // Overrides IORegistryEntry::setProperties().
 //
 IOReturn XenonAudioDevice::setProperties(OSObject *properties) {
@@ -382,12 +742,79 @@ IOReturn XenonAudioDevice::setProperties(OSObject *properties) {
     _wantInterrupt = _useInterrupt && (number->unsigned32BitValue() != 0);
     changed = true;
   }
+  // AU-1 candidates. KeepRunning applies at the next engine stop (switched off, it also stops a
+  // channel the idle timer keeps running); IdleSignal applies to the next samples and refills an
+  // idle buffer at the next idle tick.
+  number = OSDynamicCast(OSNumber, dict->getObject("XenonAudioKeepRunning"));
+  if (number != NULL) {
+    if (number->unsigned32BitValue() > kXenonAudioKeepRunningMax) {
+      return kIOReturnBadArgument;
+    }
+    _keepRunning = number->unsigned32BitValue();
+    changed = true;
+  }
+  number = OSDynamicCast(OSNumber, dict->getObject("XenonAudioIdleSignal"));
+  if (number != NULL) {
+    if (number->unsigned32BitValue() > kXenonAudioIdleSignalMax) {
+      return kIOReturnBadArgument;
+    }
+    _idleSignal = number->unsigned32BitValue();
+    changed = true;
+  }
+  // Byte-order candidate, before the gain, checked against the gain in force. Either way it changes
+  // the level by 48 dB (and 0 at a gain top below 50 plays wrapped samples), so only while the
+  // level is at most the old table's.
+  number = OSDynamicCast(OSNumber, dict->getObject("XenonAudioSampleSwap"));
+  if (number != NULL) {
+    UInt32 swap    = number->unsigned32BitValue();
+    UInt32 current = (_gainTop > kXenonAudioGainTopMax) ? kXenonAudioGainTopOldEquivalent : _gainTop;
+    if (swap > kXenonAudioSampleSwapMax) {
+      return kIOReturnBadArgument;
+    }
+    if (current < kXenonAudioGainTopOldEquivalent) {
+      XESYSLOG("Test switches: sample swap %u refused at gain top %u (below %u)", swap, current, kXenonAudioGainTopOldEquivalent);
+      return kIOReturnBadArgument;
+    }
+    _sampleSwap = swap;
+    changed = true;
+  }
+  // AU-3 candidate. 0 to 60: the corrected table lowered by that many dB; 255: the old table.
+  // For the listener's ears and speakers, at most 10 dB louder than the setting in force, and below
+  // 50 only with the sample swap on (without it those samples wrap around: loud and broken).
+  number = OSDynamicCast(OSNumber, dict->getObject("XenonAudioGainTop"));
+  if (number != NULL) {
+    UInt32 top     = number->unsigned32BitValue();
+    UInt32 current = (_gainTop > kXenonAudioGainTopMax) ? kXenonAudioGainTopOldEquivalent : _gainTop;
+    if ((top != kXenonAudioGainTopOff) && (top > kXenonAudioGainTopMax)) {
+      return kIOReturnBadArgument;
+    }
+    if ((top != kXenonAudioGainTopOff) && ((top + kXenonAudioGainStepMax) < current)) {
+      XESYSLOG("Test switches: gain top %u refused, more than %u dB louder than %u", top, kXenonAudioGainStepMax, current);
+      return kIOReturnBadArgument;
+    }
+    if ((top != kXenonAudioGainTopOff) && (top < kXenonAudioGainTopOldEquivalent) && (_sampleSwap == 0)) {
+      XESYSLOG("Test switches: gain top %u refused without the sample swap", top);
+      return kIOReturnBadArgument;
+    }
+    _gainTop = top;
+    changed = true;
+  }
+  // Timer study: 0 = as before, 1 = any wrap stamped, every descriptor but one valid.
+  number = OSDynamicCast(OSNumber, dict->getObject("XenonAudioTimerWrap"));
+  if (number != NULL) {
+    if (number->unsigned32BitValue() > kXenonAudioTimerWrapMax) {
+      return kIOReturnBadArgument;
+    }
+    _timerWrap = number->unsigned32BitValue();
+    changed = true;
+  }
   if (!changed) {
     return kIOReturnUnsupported;
   }
 
-  XESYSLOG("Test switches: ack %02X, position fix %u, reset on start %u, interrupt mode %u (now %s)", _ackMask,
-           _positionFix, _resetOnStart, _wantInterrupt, _intEnabled ? "interrupt" : "timer");
+  XESYSLOG("Test switches: ack %02X, position fix %u, reset on start %u, interrupt mode %u (now %s), keep running %u, idle signal %u, aligned starts %u, gain top %u, sample swap %u, timer wrap %u",
+           _ackMask, _positionFix, _resetOnStart, _wantInterrupt, _intEnabled ? "interrupt" : "timer", _keepRunning,
+           _idleSignal, _alignCount, _gainTop, _sampleSwap, _timerWrap);
   return kIOReturnSuccess;
 }
 
