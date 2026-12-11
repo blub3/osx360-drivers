@@ -20,7 +20,7 @@ for off in none scissor scaled; do
   $S -n xbox "cat /tmp/$name.txt" > "$w/probe.txt"
   [ -n "$f" ] && $S -n xbox "sudo cat /var/tmp/$f" > "$w/display.log"
   [ -n "$g" ] && $S -n xbox "sudo cat /var/tmp/$g" > "$w/gld.log"
-  $S -n xbox "sudo rm -f /tmp/$name.txt${f:+ /var/tmp/$f}${g:+ /var/tmp/$g}; sudo sh -c 'echo \"refuse 0 0 0\" > ~/g3/limit'; sudo chown bblankenhagen ~/g3/limit; echo \"limits: \$(cat ~/g3/limit)\""
+  $S -n xbox "sudo rm -f /tmp/$name.txt${f:+ /var/tmp/$f}${g:+ /var/tmp/$g}; sudo sh -c 'echo \"refuse 0 0 0\" > ~/g3/limit'; sudo chown \$(id -un) ~/g3/limit; echo \"limits: \$(cat ~/g3/limit)\""
   grep '^update 299' "$w/probe.txt" | grep -v '^update 299 layer\|^  (' ; grep '^update 299 layer' "$w/probe.txt"
   grep 'GL errors\|^red' "$w/probe.txt"
   awk '/shape 300:/{p=1} p && /^display: (drawing|update 300)/' "$w/display.log" | cut -c1-330

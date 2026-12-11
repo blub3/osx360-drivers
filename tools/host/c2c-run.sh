@@ -34,7 +34,7 @@ run() {   # run NAME ENV MINIMUM_GPU MINIMUM_STRETCHED
   $S -n xbox "cat /tmp/$name.txt" > "$w/probe.txt"
   [ -n "$f" ] && $S -n xbox "sudo cat /var/tmp/$f" > "$w/display.log"
   [ -n "$g" ] && $S -n xbox "sudo cat /var/tmp/$g" > "$w/gld.log"
-  $S -n xbox "sudo rm -f /tmp/$name.txt${f:+ /var/tmp/$f}${g:+ /var/tmp/$g}; sudo sh -c 'echo \"refuse 0 0 0\" > ~/g3/limit'; sudo chown bblankenhagen ~/g3/limit; echo \"limits: \$(cat ~/g3/limit)\"; echo \"/var/tmp: \$(ls /var/tmp | tr '\n' ' ')\""
+  $S -n xbox "sudo rm -f /tmp/$name.txt${f:+ /var/tmp/$f}${g:+ /var/tmp/$g}; sudo sh -c 'echo \"refuse 0 0 0\" > ~/g3/limit'; sudo chown \$(id -un) ~/g3/limit; echo \"limits: \$(cat ~/g3/limit)\"; echo \"/var/tmp: \$(ls /var/tmp | tr '\n' ' ')\""
   grep -v '^update' "$w/probe.txt" | grep -v '^display' | tail -6
   grep -q '^red, green and blue only: 0 beyond their limit' "$w/probe.txt" || { echo "$name: red, green or blue beyond their limit"; verdict=1; }
   grep -q 'GL errors 0$' "$w/probe.txt" || { echo "$name: GL errors"; verdict=1; }
