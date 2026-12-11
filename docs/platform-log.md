@@ -4,8 +4,8 @@ Non-GPU platform work on Mac OS X 10.4.11 for the Xbox 360 Slim. GPU results sta
 
 ## Next step
 
-**15:00 (2026-12-11): T12 leg 2 runs (PIR 0, 2, 3, 5, since 14:58:40, to 20:58:22 at the latest); leg 1 was clean for 40 min** (entry "T12 leg 1").
-- Reports to the lead: each hour, a STOP at once, the end. After a hang nothing is done; at the end without one: park, health, release on one processor.
+**17:45 (2026-12-11): T12 ended on the owner's words without a hang; the night test D24n (`hw26`, parts 31, five processors, up to 480 min) is ready and dry-run** (entry "T12 leg 2").
+- Waits for the lead's release with `hw26`'s boot time, then: claim, `OWNER_WORDS=... ./night24.sh` (`df3020ab…` before a comment fix, now `0052c186…`), a watch that wakes only on a STOP or the end. A STOP: one message, nothing done. A clean end: park, health, release.
 
 **14:38 (2026-12-11): d24 built and the runner dry-run; not run** (entry "d24, parts A and B").
 - `XH26.MKE` `08f47253…`; the ELF and Tiger's checks are the lead's.
@@ -493,6 +493,34 @@ make -C XenonPlatform OSX_VERSION=tiger DARLING_SHELL= AS=/usr/bin/as \
 ```
 
 - Firmware passes no boot-args and the console has no working NVRAM. Test builds enable a feature with a personality property in the test mkext, for example `XenonPmapStats`.
+
+## 2026-12-11: T12 leg 2 on `hw23`: PIR 0, 2, 3, 5 ran 163.2 minutes under the quick load without a hang, ended on the owner's words; the night runner for d24
+
+- **Ended early on the owner's words.** The lead passed on the owner's words at about 17:41 by this machine's clock (the lead timed them 17:44): "You can immediately start it, but don't you need a restart?" They answered the question about the night test on `hw26`. The lead's order was to end T12 leg 2 now, with no health run, and release at once.
+  - `.endnow` was touched at 17:41:52.
+  - The run parked PIR 5, 3 and 2 by 17:42:08 (availcpu 1) and stopped the storm.
+  - The desk was released at 17:42:37.
+  - The Xbox stayed up on `hw23` (boot 14:07:25), on one processor.
+- **Numbers** (`T12b/OUT`), four processors from 14:58:40 to 17:41:52 (163.2 min):
+  - 4811 bursts. The full hours had 1773 (15:00) and 1775 (16:00).
+  - 4851 heartbeats; the longest heartbeat gap was 3 s.
+  - 48081 ping replies; the longest reply gap was 0.2 s.
+  - 0 stalls.
+  - The screen saver ran the whole time and was not stopped.
+  - O1, O2 and O4 passed. O3 failed as expected (the observer's slots 0 2 3 against PIR 0 2 3 5), which stops nothing.
+  - Result line: "RESULT T12b ended by the owner's words … no hang, 163.2 min … 4811 bursts".
+- **What it shows:** with the d22/d23 marks (parts 15), PIR 0, 2, 3, 5 ran 40 min (leg 1, three) plus 163.2 min (four) on one boot without the hang. That is four processors with a core pair (2, 3) but without PIR 0's sibling. T11's set (PIR 0, 1, 2, 3, 5) hung after 4.6 min with the same marks. This is one run, not a proof.
+- **The night runner** `night24.sh` (session-baseline, `0052c186…`) is `d24run.sh`'s leg A only:
+  - D24n, PIR 0, 1, 2, 3, 5 under `storm-after5.sh`.
+  - Parts 31 (A on).
+  - Up to 480 min.
+  - The observer armed fresh.
+  - No leg B: the owner's words cover "with the new switch on" only.
+  - It calls `next10.sh` (`9f32f209…`) unchanged: O6, this boot's PerProcTable, kextstat, then O4, O1, O2, O3.
+  - The dry run on the stubs at 17:43 passed, and r3-start received `+480`. On a boot that is not `hw26` it stops at the boot-line check with nothing started.
+- **Criteria** (d24 entry's leg A, stretched to 480 min):
+  - A STOP is a hang: nothing is done, the screen stays for the photo.
+  - No STOP in 480 min, with O6 passing for value 31, is a clean night. At T11's rate (a hang in 4.6 min; mean of the quick-load hangs with three about 8 min) it would be strong evidence that A matters. One run is not a proof.
 
 ## 2026-12-11: T12 leg 1 on `hw23`: PIR 0, 2, 3 ran 40 minutes under the quick load without a hang; leg 2 (PIR 0, 2, 3, 5) running since 14:58:40
 
