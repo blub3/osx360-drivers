@@ -4,9 +4,8 @@ Non-GPU platform work on Mac OS X 10.4.11 for the Xbox 360 Slim. GPU results sta
 
 ## Next step
 
-**23:39 (2026-12-11): the two-step test's leg 1 (parts 15, A off) hung after 33.7 min; no leg 2** (entry "the two-step test on `hw26`, leg 1").
-- Nothing done to the Xbox; the screen stands for the morning's photo; the desk stays with platform until the photo's text and the owner's switch-off, then release.
-- Next decision for the owner (entry "the owner's next decision"): first PIR 0, 2, 3, 5 at parts 15 for 480 min (clean: 643 min without PIR 1 with T12, 0.32 %), then B with the five (clean 133 min = 5 %, 345 min = 1 %). The photo of D24a may change the order.
+**23:48 (2026-12-11): D24a's photo read (PIR 0, place 8, stage 3; no record because logical 5 stopped within one check); the desk released 23:44:04 (fresh `rfsen` boot 23:43:18); `night4.sh` (`0876f7e9…`, D24f: PIR 0, 2, 3, 5, parts 15, 480 min) dry-run** (entry "D24a's photo").
+- Waits for the lead's release that names the owner's words for D24f; then claim, announce, 5 s, start; one silent watch. O3's check-side FAIL is expected and stops nothing.
 
 **14:38 (2026-12-11): d24 built and the runner dry-run; not run** (entry "d24, parts A and B").
 - `XH26.MKE` `08f47253…`; the ELF and Tiger's checks are the lead's.
@@ -494,6 +493,25 @@ make -C XenonPlatform OSX_VERSION=tiger DARLING_SHELL= AS=/usr/bin/as \
 ```
 
 - Firmware passes no boot-args and the console has no working NVRAM. Test builds enable a feature with a personality property in the test mkext, for example `XenonPmapStats`.
+
+## 2026-12-11: D24a's photo: PIR 0 holds the lock at place 8, stage 3; why the hang watch made no record; word 1 (host lane, 23:44 to 23:48; the lead's photo text; nothing on the Xbox)
+
+The source is `session-baseline/2026-12-11-d24a-photo/photo-text.txt`: one photo, read by the lead. The fields are as decoded for D24n.
+
+- **The holder:** "L 00366083/2f9b", "h 0p 8 3". This boot's logical 0 is 0x00366000, so the holder is PIR 0, at place 8, stage 3, the same as T11.
+  - Logical 0, 1 and 2's decrementer counts (`d`) last changed at pass 0x2f9b, the same pass as the lock word, as in D24n and `hw21`.
+  - The observer's n (0x30e4) is 329 passes later, about 59 s at 5.55 passes a second. Only one photo, so that it stood there is likely but not shown.
+- **Why no record (r0, no stop screen):**
+  - The hang watch's check runs from a processor's decrementer hook, once a period (about 1.34 s; `cpu_limit` 2 periods = 2.7 s). A record needs a check that finds a processor without a decrementer for 2 periods, so some processor must still take decrementers to run it.
+  - The last check, 1774, saw all five ticking ("t 301 234 267 277 - 269") and the lock word free ("L0/0"). No later check ran. So within about one period of check 1774, the lock was taken (pass 0x2f9b), logical 0, 1 and 2 took their last decrementer, and logical 5 stopped taking them too.
+  - In D24n, logical 5 was idle: all eight samples at XenonSMPIdle + 0x19c, the instruction after the `mtmsr` that turns interrupts back on. So it went on ticking and checking for about 47 checks (about 60 s).
+  - Here logical 5's latest sample in the live row is in user code ("5 . u 8ef4b4dc 8ef4b4bc"): busy with the load, not idle. Where it stopped is [unknown]; with no record there are no later samples. That it spins with interrupts off at a TLB-lock place or another lock is a guess, not shown.
+- **Word 1 = 0x01bebf02:** this is `_vm_page_queue_lock` (0x003e1200; `kXenonObsWordNames[0]`). It changed at pass 0x2f9c, one pass after the lock word.
+  - As read for T11's photo, `lck_mtx_lock` stores SPRG1, the current thread, into the word. So the mutex's owner is thread 0x01bebf00.
+  - The low bits 0x2 (bit 30) are set: one of the two bits the unlock path tests. Its name, by xnu's public `hw_lock.s` from memory, is the wait flag (a thread waits for the mutex) [not checked against this kernel].
+  - Whose thread 0x01bebf00 is, is [unknown]: no processor's current thread is on the screen.
+  - For comparison: T11 had 0x00f88340 (owner, no flag bits) since the stop pass; D24n had 0.
+- **For the decision** (entry "the owner's next decision"): a core 0 thread holds the lock at place 8, stage 3 again, so by the rule written before the photo the order stands.
 
 ## 2026-12-11: the owner's next decision: switch B with the five, or PIR 0, 2, 3, 5 without PIR 1 (criteria written 23:41, before any run; host lane; nothing built or dry-run)
 
