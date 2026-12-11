@@ -133,7 +133,7 @@ The tasks of `docs/GPU-DRIVER-ROADMAP.md`. Update a row exactly as the rows abov
 
 Newest first.
 
-- **2026-12-11 10:40, after the merges (`main` 8124f77 = b22 + GLD b17 and r8's reuse and quick, the owner's OK of 10:13, the lead's merges): main merged into this branch (54fde23); "part" reverted (b2603c7); the study is E-07 and waits for level 2 (decision 30); the paced wait answered.**
+- **2026-12-11 10:26, after the merges (`main` 8124f77 = b22 + GLD b17 and r8's reuse and quick, the owner's OK of 10:13, the lead's merges): main merged into this branch (54fde23); "part" reverted (b2603c7); the study is E-07 and waits for level 2 (decision 30); the paced wait answered.**
   - **The revert:** after it, XenosGLD, libxenos, XenosGPU and XenonPlatform are byte for byte 9d99f30's (GLD r8). So a later merge of this branch brings no part code. `ws-g3.sh`'s limits pattern goes back to r8's; `scenes-cap480.sh --dry` passes again (exit 0, the limits line with `reuse quick`). The same commit removes `tools/gpu/__pycache__/macho.cpython-312.pyc` (build output from ee56b82, 2026-11-25, now also in `main`).
   - **E-07** in the roadmap and the table: "Source pages: change bits instead of the hash; in-place reads (optional)". It waits until level 2 passes (decision 30).
   - **Correction to the study:** the 13.0 ms of an 800 x 600 move is not all paced wait. It holds the GPU's drawing into the private surface (about 4.6 ms at 8.8 ns per pixel), the paced wait, and the submit. Only their sum is logged per update.
@@ -145,7 +145,7 @@ Newest first.
     - **The cost without it:** not logged per update; the code logs the wait only for the first five. For rows 354 to 990, a beam position spread evenly over 1,125 lines predicts 6.5 ms on average [I]; the run's average over all updates was 8.4 ms [V].
     - So the move would be about 50 ms without the wait, and about 41 ms without the wait and the hash. Neither alone is what keeps it over 33 ms: the GPU path's whole 27 ms adds to about 30 ms of WindowServer's own work per move. The cap (queue 51) stays.
     - A GLD log word that records every update's wait would measure it. That is a GLD-only change, for a later run; queue 51's GLD stays r8.
-  - **Next step (10:40, 2026-12-11):** C-05's host-lane work (decision 29), criteria before any console run; queue 51 at about 12:00.
+  - **Next step (10:26, 2026-12-11):** C-05's host-lane work (decision 29), criteria before any console run; queue 51 at about 12:00.
 
 - **2026-12-11 10:23, queue 35's run sheet (the lead, 10:20): two changes taken, one wording of criterion 1 amended before any run.**
   - **Step 2, the reference:** the owner watches the eject start of `rfsen` that queue 51 gets (about 12:00) instead of a start of its own. Criterion 1 (entry 2026-12-07 17:39) said "in the same sitting". It now reads: **a watched eject start of the default on the same day, on the same screen with the same settings, from power-on to the desktop.** The purpose stays: to know whether the default shows the moment at all. Hours between the two starts do not change what the screen shows at that point of a start. If the owner does not watch the 12:00 start, criterion 1 has no reference and stays "not decided", as written.
