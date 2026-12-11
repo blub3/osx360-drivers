@@ -467,6 +467,45 @@ make -C XenonPlatform OSX_VERSION=tiger DARLING_SHELL= AS=/usr/bin/as \
 
 - Firmware passes no boot-args and the console has no working NVRAM. Test builds enable a feature with a personality property in the test mkext, for example `XenonPmapStats`.
 
+## 2026-12-11: d23, the marks' parts one by one (`hw25`; host lane, 12:20 to 12:42 by `date`; built, not run)
+
+The order: the lead's after T10, "please build d23 on the host lane this afternoon". Running it needs the owner's own words for each variant's processors; none exist yet.
+
+**What it does.**
+- The integer key `XenonHangWatchLockMarksParts` (0 to 15; default 15 = d22) sets four words per place:
+  - bit 1: the take's li goes to the take stub (else the lock owner's `mfsprg rD,0`);
+  - bit 2: Tiger's `tlbsync` goes to the sync stub (else Tiger's own word);
+  - bit 4: the stub's store before `tlbsync`;
+  - bit 8: the stub's store before `ptesync`.
+- A cleared store bit makes that `stw` a `nop`. Its `ori` stays, so the stage-3 store of D (11) still names the place.
+- The series: A = 1, B = 3, C = 7, D = 11, the control 0.
+- **Value 0** puts the four places' li and `tlbsync` words back to `hw22`'s patched state, word for word [measured: lm-check V0 against the kernel's `tlbsync` and the owner's encodings]. The stubs stay in the free bytes, unreached; there `hw22` had zeros.
+- At boot the value comes from the plist. Later it is set through `setProperties` (`xhwbeat parts VALUE`):
+  - refused while a second processor runs Tiger (`XenonSMPPIRInTiger`; a parked PIR no longer counts);
+  - interrupts off around the writes; each word written only if it differs, and read back.
+- `XenonHangWatchLockMarksState` gives the value, the boot's value, the number of sets, the last set's result, and the 16 words read back (place: li, tlbsync, two stores).
+- The boot line is `Hang watch d23 (`. At 15 the marks' line is d22's, so O4 is unchanged.
+
+**Checks** [measured]:
+- Host test PASS: values 0 1 3 7 11 15, each place's four words against independent encodings, and refusals.
+- `lm-check.py` with a new VALUE argument PASS for each value against the G5's `otool` of `mach_kernel.tiger` and of that value's stub words: 33 checks each.
+- The mode check PASS.
+- Commits `f2b54ac` (d23) and the check tool (`lmv-check.py`).
+- Two clean G5 builds (`d23a`, `d23b`): 0 warnings, identical `3a4fdde4…`. 502 imports, the list identical to `hw23`'s; no 64-bit division.
+- **`XH25.MKE` `9d9dd2c0…`**, 507,712 bytes, inside the window. Composed from `XRSN.MKE` by `repack_kext.py`; the 7 others byte-identical. The archive's executable is `cmp`-identical to `d23b`'s.
+- `Info.plist.hw25` `8c471c17…`: `hw23`'s plus `XenonHangWatchLockMarksParts` 15. The observer stays on PIR 4.
+- `xhwbeat-d23` `7c9e36d5…`, the same libraries as d21's.
+- G5 `hw25-mkext/`, with `MD5SUMS`.
+
+**The runner** `next9.sh` `11651d9e` (session-baseline) is `next7c.sh` with O6 before O4, on one processor:
+- `xhwbeat-d23` is copied to the Xbox and checked by its MD5;
+- `parts PARTS` is set;
+- `lmv-check.py` checks the State against `lmv-d23.txt` (`813257b4`, the host test's LMV lines). The value, the last set's result and all 16 words must be the value's, else nothing is started.
+- The main watch defaults to 40 minutes.
+- Dry-run at 12:40: PASS; a wrong word, a refused set and a wrong `xhwbeat` each give O6 FAIL, not started.
+
+**The run order** (the lead's plan): B (3) first, then C (7) if B hangs or A (1) if it holds, then D (11), and 0 last as the control. Each runs at least 40 minutes with PIR 0, 2, 1 under the quick load. If 0 does not hang on a boot where B, C or D held, the boot is what differs, not the part.
+
 ## 2026-12-11: T10 on `hw23` (the lock marks): no hang in 120 minutes with PIR 0, 2, 1 under the quick load
 
 The order: the owner's "Yes, run the three processors for 120 minutes on hw23." of 09:25 (desk log line 1048), through the lead. The state: `hw23` as T9 left it (boot 08:55:07, the marks 4 of 4, the observer armed), one processor. The claim ran from 09:40 to 11:50:11.
