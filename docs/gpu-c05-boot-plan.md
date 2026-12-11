@@ -1,0 +1,146 @@
+# C-05: the GPU driver from the first login (level 2)
+
+**Basis.**
+- Decision 29 (the lead, 2026-12-11): a new boot-menu entry starts XenosGPU, the GLD and the plug-in with every boot, on
+  both start routes (eject and Aurora), with a one-file off switch, tested by five cold starts in one sitting (3 by eject,
+  2 through Aurora) beside the unchanged default.
+- What C-05 builds on is in `main` since 8124f77: b22 + GLD b17, and GLD r8's `reuse` and `quick`.
+- This file is the host-lane plan, written by the `gpu` thread on 2026-12-11, with the criteria fixed before any console
+  run.
+
+Marks: [V] measured on the Xbox; [S] read in a named source; [I] inferred; [U] not known.
+
+## 1. What a hand-loaded run does today
+
+From `tools/host/b22-run.sh` and `tools/host/ws-g3.sh` (queue 51's `--dry`, 2026-12-11).
+
+| # | Piece | Today | Read by |
+| --- | --- | --- | --- |
+| 1 | XenosGPU b22 (`b30f388d…`) | loaded by hand from `/Library/OSX360Dev`; its plist has `XenosGPUEdramInit` true | IOKit |
+| 2 | XenosAccel (`2b786aec…`) | loaded by hand with 8 keys: `XenosAccelPublish`, `PlugIn`, `Revision`, `Surface`, `SurfaceShape`, `SurfaceQuery`, `LogGLD`, `Caps` | IOKit; publishes `IOGLBundleName` = `GLDriverXenosLog`, the 2D plug-in, AccelCaps |
+| 3 | The GLD (r8 `a36b1687…`) | copied into `/System/Library/Extensions/GLDriverXenosLog.bundle` | WindowServer's OpenGL, through the published name |
+| 4 | The 2D plug-in `XenosNull2D.plugin` | copied into `/System/Library/Extensions` | WindowServer, through XenosAccel |
+| 5 | The limits line | `/var/tmp/xenos-gld-limit`, owned by `windowserver`; the GLD uses up one start per WindowServer start (`xenos_gld_limits.h`) | the GLD at WindowServer's start |
+| 6 | Apple's `Configuration.plist` (CoreGraphics) | `GLCompositorMinimumVRAM` 16 → 8 (`cg-config.sh edit`); the Xbox's framebuffer aperture is 8 MiB (`docs/gpu-tiger-gl-stack.md`, line 165) | WindowServer at its start |
+| 7 | GUI restart | `xbox-gui.sh restart` | — |
+| 8 | Way back | GUI stop, XenosAccel unloaded, limits file removed, `Configuration.plist` put back, the Extensions folder's time put back | — |
+
+## 2. The boot-time form of each piece
+
+1. **XenosGPU and XenosAccel in the entry's mkext.**
+   - The mkext is the default's `XRSN.MKE` plus two kexts. Composition rule: every other executable byte-identical
+     (Tiger's `mkextunpack`), and Tiger's no-load link check on both.
+   - Their keys are set in the mkext's copies of the plists only. The repository's plists keep everything off, so the
+     default and a hand load behave as today (CLAUDE.md, section 2.5).
+   - **Imports:** both must pass `gpu-dev.sh --strict` (only symbols some boot kext already imports). The clean G5 build of
+     2026-12-11 (`~/osx360-build/gpu/m1-src`) gives the count; see section 6, item 1.
+   - **The firmware file** names the new archive; the `firmware` thread makes it from `RFSEN.ELF` (as for `FSW1.ELF`).
+2. **The GLD and the plug-in stay on the disk.**
+   - They go into `/System/Library/Extensions`, which is the only place WindowServer finds them [S: the published name is
+     resolved there].
+   - On the default entry nothing publishes their names, so they are not loaded [I].
+   - Installing them changes the Extensions folder, so the install puts its time back as every run does now
+     (`next-boot.sh` must then say "with the cache").
+3. **A permanent configuration for the GLD (new, GLD only, host-testable):**
+   - `/Library/OSX360/XenosGLD.conf`, root-owned and only read: the run line, for example
+     `direct 2147483647 480000 3 paced cache lazy private pictures alphazero reuse quick`.
+   - Without the file the GLD behaves exactly as today (the `/var/tmp` limits file).
+   - **Crash guard:** the starts number becomes "starts per boot". The GLD keeps `kern.boottime` and a count in
+     `/var/tmp/xenos-gld-starts` (owned by `windowserver`). From the fourth WindowServer start of the same boot it takes
+     nothing, so a crash loop ends on the software desktop.
+   - **The off switch:** if `/Library/OSX360/GPU-OFF` exists, the GLD takes nothing. Over SSH: `sudo touch` the file, then
+     a GUI restart, gives the software desktop; remove it and restart the GUI to go back.
+   - The words `texlog` and `stagetime` (logging only) are left out of the permanent line.
+4. **`Configuration.plist`: the one-number edit stays, made once by the install** (`cg-config.sh edit`, the original's
+   md5 checked, the backup kept).
+   - The other way, the framebuffer reporting a 16 MiB aperture, would change a boot kext of the default, for no gain
+     now.
+   - With 8 in the file and the default entry, the GL compositor still stays off: the stock renderer's record reports 0
+     video memory, below the minimum (`docs/gpu-tiger-gl-stack.md`, line 87) [S, I].
+   - Criterion 6 checks that on the hardware.
+5. **The pointer, pacing, the direct check:** as today, all inside the GLD and XenosGPU. Nothing new.
+6. **Not in C-05's first try** (the roadmap's C-05 description; later steps):
+   - the firmware marking the GPU heap reserved (R-20; `firmware`'s, a device-tree change);
+   - removing `XenonCoreGraphics`, which is already not in `rfsen`'s boot set (its kexts: XenonPlatform, XenonPCI,
+     XenonFramebufferTest, XenonSATA, XenonEthernet, XenonAudio, XenonSMC);
+   - renaming the bundle from `GLDriverXenosLog`.
+
+## 3. Host-lane work, in order
+
+1. **H1, the GLD's permanent configuration** (section 2, item 3): code, host tests (the file present or absent, the
+   fourth start refused, the off switch, a bad line refused, the `/var/tmp` path unchanged without the file), and a G5
+   build from clean. GLD r10.
+2. **H2, the imports:** XenosAccel passes `--strict`. XenosGPU does not (`ev_try_lock`, `ev_unlock`; section 6, item
+   1): it needs b23 with its own copy of the lock, a G5 test, and one hand-loaded hardware run of b23 with queue 33's
+   criteria before C-05 uses it.
+3. **H3, the archive:** `XRSN.MKE` + XenosGPU (b22) + XenosAccel, with keys; the G5's `mkextunpack` check; size against
+   the largest started so far (`XFS1.MKE` 462,976, staged; `XPSR.MKE` 444,832, booted); the lead weighs the size. The
+   name is the lead's (proposal: `l2a`, `XL2A.MKE`).
+4. **H4, `tools/host/l2-install.sh install|remove|verify`:**
+   - the GLD bundle, the plug-in, `Configuration.plist`'s number, `XenosGLD.conf` with the run line, the Extensions
+     folder's time put back;
+   - `remove` undoes each, `verify` checks each by md5;
+   - dry-run first. Running it changes the default's disk, so it needs the owner's go.
+5. **H5, the sitting's run sheet** for the lead: staging by the boot safety protocol (section 10), the five starts, the
+   way back.
+
+## 4. Criteria for the sitting (fixed before any console run)
+
+The sitting needs the owner at the console (Aurora starts), the stick change and the install on the disk, each on the
+owner's go. One processor throughout.
+
+1. **Each of the five starts** (3 by eject from off, 2 through Aurora) reaches the desktop with:
+   - XenosGPU and XenosAccel in `kextstat` from the mkext (not from `/Library/OSX360Dev`);
+   - XenosGPU's start lines: on an eject start the gate all 0 and "trained"; on an Aurora start the gate not 0 and no
+     training (b20's rule);
+   - no stall or hang line;
+   - no `panic.log`.
+2. **The first login is on the GPU** on each start, from the GLD's display log and the kernel log since the boot:
+   - "direct" taken from `XenosGLD.conf`, starts used 1;
+   - updates taken and GPU-shown;
+   - 0 paced updates over one refresh;
+   - `qe-probe` says Quartz Extreme on.
+3. **Health PASS** (`xbox-health.sh`) on each start: SSH, WindowServer, Finder and Dock, Ethernet, audio. The desktop at
+   1920 x 1080, normal by the owner's eye.
+4. **5 of 5.** Any failed start stops the sitting: the way back (section 5) and a cold start of the default.
+5. **The off switch over SSH**, on one eject start:
+   - `GPU-OFF` plus a GUI restart gives the software desktop (`qe-probe` off, the GLD's log "off switch");
+   - removing it plus a GUI restart gives the GPU again.
+6. **The default is unchanged by the install:** a cold eject start of `rfsen` after the sitting, with the install still on
+   the disk:
+   - the cache boot, `vm_page_bootstrap` 64,679;
+   - Quartz Extreme off;
+   - XenosGPU and XenosAccel not loaded;
+   - health PASS.
+7. **Correctness on one start:** the direct check (0 pixels over 2) and the tiny scene accepted, as in queue 51's
+   criterion 1. A scene run is not part of the sitting; it can follow on the last start as its own queue entry.
+
+## 5. The way back
+
+- Stick: the `kboot.conf` from its `.bak` (boot safety protocol, step 4); the default stays `rfsen` throughout.
+- Disk: `l2-install.sh remove` (bundle, plug-in, `Configuration.plist` original, conf file, folder time), then
+  `verify`.
+- Nothing of C-05 is in the default's mkext. A start of the default is the way back at any point.
+
+## 6. Not known yet
+
+1. **Imports (H2), answered in part by the clean G5 build of 2026-12-11** (`~/osx360-build/gpu/m1-src`, the merge tree
+   `2eb49de`).
+   - The build reproduces the tested binaries byte for byte: XenosGPU `b30f388d…` (b22), XenosAccel `2b786aec…`
+     (queue 51's), XenonPlatform `b8b590fa…` (the default's). No compiler helpers.
+   - XenosAccel: 0 imports outside the boot set.
+   - **XenosGPU: 2, `_ev_try_lock` and `_ev_unlock`**, the shared cursor lock (`XenosGPU_Pointer.cpp`, lines 284, 535,
+     599 and 637). Apple's IOGraphicsFamily and IOHIDFamily import them too (the comment at line 518), but none of our
+     boot kexts does. So under CLAUDE.md's kernel rule XenosGPU cannot go into the mkext as it is.
+   - Way out, proposed: XenosGPU's own copy of the lock, with the same instructions on the same word as Tiger's
+     (`iokit/IOKit/ppc/IOSharedLockImp.h` at xnu-792.24.17, public source, to read). WindowServer takes the same word
+     with the user-space copy of the same code, so the two must agree exactly.
+   - Host test on the G5: the copy against the system's own `ev_try_lock` from two threads under contention, no lost or
+     double lock.
+   - That is a XenosGPU change (b23) and needs its own hardware run before C-05 uses it.
+2. Whether XenosGPU's start during the boot, before WindowServer and while the boot console's framebuffer is in use,
+   behaves as its start by hand after the desktop. In particular: the EDRAM training's timing, and the framebuffer handed
+   over to IOFramebuffer. Only the first start can show it. Criterion 1 judges it, and the boot log keeps the lines.
+3. Whether `/var/tmp` survives a restart on Tiger (it matters for the crash guard only through the boot time, which the
+   design already keys on).
+4. Which cap goes into the permanent line: 480,000 if queue 51 passes, otherwise 300,000.

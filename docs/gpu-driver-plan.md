@@ -110,7 +110,7 @@ The tasks of `docs/GPU-DRIVER-ROADMAP.md`. Update a row exactly as the rows abov
 | C-02 Display modes in composite mode | open | | | |
 | C-03 Submission throughput | open | | | |
 | C-04 Waits by interrupt (only if E-04 succeeds) | open | | | |
-| C-05 Boot integration | open | | | |
+| C-05 Boot integration | in progress: host-lane plan and criteria (decision 29) | Claude | this commit | `docs/gpu-c05-boot-plan.md` |
 | C-06 Endurance: six threads and memory pressure | open | | | |
 | C-07 Test bench groups | in progress: Compositor group built, its six tests PASSED on the Xbox over 1,000 seeds each (c07-1); waiting entries name B-09 and G-02; Screen, Speed, Endurance open; pictures wait for the owner's look | Claude | this commit | c07-1 in the log |
 | C-08 Milestone 8: level 2 acceptance and merge | open | | | |
@@ -133,6 +133,23 @@ The tasks of `docs/GPU-DRIVER-ROADMAP.md`. Update a row exactly as the rows abov
 
 Newest first.
 
+- **2026-12-11 10:29, C-05 (decision 29): the host-lane plan and the sitting's criteria written, in `docs/gpu-c05-boot-plan.md`. No code yet, nothing on the Xbox.**
+  - **Today's hand-loaded run, piece by piece**, and the boot-time form of each:
+    - XenosGPU and XenosAccel go into the entry's mkext (`XRSN.MKE` plus two), with their keys in the mkext's plists only;
+    - the GLD and the plug-in stay in `/System/Library/Extensions`;
+    - `Configuration.plist`'s one number is edited once by an install script;
+    - new in the GLD: a permanent, read-only configuration `/Library/OSX360/XenosGLD.conf`, with a crash guard (at most 3 WindowServer starts per boot on the GPU) and the off switch `/Library/OSX360/GPU-OFF`.
+  - **The clean G5 build of the merge tree** (`2eb49de`, `~/osx360-build/gpu/m1-src`) reproduces the tested binaries byte for byte: XenosGPU `b30f388d…` (b22), XenosAccel `2b786aec…`, XenonPlatform `b8b590fa…`, XenonSMC `ee7fc9cc…`.
+  - **The import check:** XenosAccel has 0 imports outside the boot set. **XenosGPU has 2: `_ev_try_lock`, `_ev_unlock`** (the shared cursor lock). Apple's IOGraphicsFamily and IOHIDFamily import them, but none of our boot kexts does, so XenosGPU cannot go into the mkext as it is. Proposed: b23 with its own copy of Tiger's lock code (`IOSharedLockImp.h`, public source), a G5 test against the system's lock, and one hand-loaded run with queue 33's criteria.
+  - **Criteria for the sitting** (plan, section 4): five starts, 3 by eject and 2 through Aurora, 5 of 5:
+    - XenosGPU from the mkext, with b20's gate rule;
+    - the first login on the GPU, with Quartz Extreme on;
+    - health PASS;
+    - the off switch over SSH both ways;
+    - the default unchanged with the install on the disk (cache boot 64,679, Quartz Extreme off);
+    - one correctness check.
+  - **Next step (10:29, 2026-12-11):** H1 (the GLD's permanent configuration, GLD r10) and the reading for b23's lock; queue 51 at about 12:00.
+
 - **2026-12-11 10:26, after the merges (`main` 8124f77 = b22 + GLD b17 and r8's reuse and quick, the owner's OK of 10:13, the lead's merges): main merged into this branch (54fde23); "part" reverted (b2603c7); the study is E-07 and waits for level 2 (decision 30); the paced wait answered.**
   - **The revert:** after it, XenosGLD, libxenos, XenosGPU and XenonPlatform are byte for byte 9d99f30's (GLD r8). So a later merge of this branch brings no part code. `ws-g3.sh`'s limits pattern goes back to r8's; `scenes-cap480.sh --dry` passes again (exit 0, the limits line with `reuse quick`). The same commit removes `tools/gpu/__pycache__/macho.cpython-312.pyc` (build output from ee56b82, 2026-11-25, now also in `main`).
   - **E-07** in the roadmap and the table: "Source pages: change bits instead of the hash; in-place reads (optional)". It waits until level 2 passes (decision 30).
@@ -145,7 +162,7 @@ Newest first.
     - **The cost without it:** not logged per update; the code logs the wait only for the first five. For rows 354 to 990, a beam position spread evenly over 1,125 lines predicts 6.5 ms on average [I]; the run's average over all updates was 8.4 ms [V].
     - So the move would be about 50 ms without the wait, and about 41 ms without the wait and the hash. Neither alone is what keeps it over 33 ms: the GPU path's whole 27 ms adds to about 30 ms of WindowServer's own work per move. The cap (queue 51) stays.
     - A GLD log word that records every update's wait would measure it. That is a GLD-only change, for a later run; queue 51's GLD stays r8.
-  - **Next step (10:26, 2026-12-11):** C-05's host-lane work (decision 29), criteria before any console run; queue 51 at about 12:00.
+  - Was next step (10:26, 2026-12-11): C-05's host-lane work (decision 29), criteria before any console run; queue 51 at about 12:00.
 
 - **2026-12-11 10:23, queue 35's run sheet (the lead, 10:20): two changes taken, one wording of criterion 1 amended before any run.**
   - **Step 2, the reference:** the owner watches the eject start of `rfsen` that queue 51 gets (about 12:00) instead of a start of its own. Criterion 1 (entry 2026-12-07 17:39) said "in the same sitting". It now reads: **a watched eject start of the default on the same day, on the same screen with the same settings, from power-on to the desktop.** The purpose stays: to know whether the default shows the moment at all. Hours between the two starts do not change what the screen shows at that point of a start. If the owner does not watch the 12:00 start, criterion 1 has no reference and stays "not decided", as written.
