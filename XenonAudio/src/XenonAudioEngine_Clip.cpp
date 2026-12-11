@@ -123,8 +123,10 @@ IOReturn XenonAudioEngine::clipOutputSamples(const void *mixBuf, void *sampleBuf
     if (idle != 0) {
       XenonAudioFillIdle(sampleBuf, firstSampleFrame, numSampleFrames, idle, _audioDevice->getSampleSwap());
     } else {
-      // The original code cleared from one sample before the range; kept as it was.
-      bzero(outSInt16BufferPtr, numSamples * sizeof (SInt16));
+      // Clears exactly the range. Until 2026-12-06 this cleared from the already decremented
+      // pointer: one sample before the range to one short of its end, so at frame 0 it wrote
+      // 2 bytes before the sample buffer (docs/audio-interrupt.md, "AU-3: formats and controls").
+      bzero(outSInt16BufferPtr + 1, numSamples * sizeof (SInt16));
     }
     return kIOReturnSuccess;
   }

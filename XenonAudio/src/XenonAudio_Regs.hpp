@@ -92,6 +92,14 @@
 #define kXenonAudioSampleSwapMax            1
 
 //
+// Timer study (docs/audio-interrupt.md, "Skips with an idle processor"), off unless its key is set.
+// XenonAudioTimerWrap: 0 = as before (a wrap is stamped only when a tick sees descriptor 0; the
+// last valid descriptor moves 4 ahead at multiples of 4); 1 = as interrupt mode: any read pointer
+// below the last one is a wrap, its stamp moved back to the moment of frame 0 when the time base is
+// known, and every descriptor but one stays valid (330 ms of runway).
+#define kXenonAudioTimerWrapMax             1
+
+//
 // Fills frames of the 16-bit stereo sample buffer with the idle signal (zero when idle is 0).
 // Frame parity decides the sign, so the pattern is continuous across calls and buffer wraps.
 // Native stores, as clipOutputSamples writes the samples the hardware plays; with swap, little-endian

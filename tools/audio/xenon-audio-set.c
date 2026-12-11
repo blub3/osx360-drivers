@@ -14,6 +14,7 @@
  *                                     and below 50 without the sample swap
  *   xenon-audio-set swap 0|1          byte-order candidate: samples little-endian (1), as the hardware
  *                                     reads them; only while the gain is 50 or more (or 255)
+ *   xenon-audio-set timer 0|1         timer study: 1 = any wrap stamped, 330 ms of runway, at once
  *
  * Build on Mac OS X 10.4 or later:
  *   gcc -arch ppc -mmacosx-version-min=10.4 -isysroot /Developer/SDKs/MacOSX10.4u.sdk \
@@ -31,7 +32,7 @@ int main(int argc, char **argv) {
   int value;
 
   if (argc != 3) {
-    fprintf(stderr, "usage: %s ack|posfix|reset|interrupt|keep|idle|gain|swap <number>\n", argv[0]);
+    fprintf(stderr, "usage: %s ack|posfix|reset|interrupt|keep|idle|gain|swap|timer <number>\n", argv[0]);
     return 2;
   }
   if (strcmp(argv[1], "ack") == 0) {
@@ -50,6 +51,8 @@ int main(int argc, char **argv) {
     key = CFSTR("XenonAudioGainTop");
   } else if (strcmp(argv[1], "swap") == 0) {
     key = CFSTR("XenonAudioSampleSwap");
+  } else if (strcmp(argv[1], "timer") == 0) {
+    key = CFSTR("XenonAudioTimerWrap");
   } else {
     fprintf(stderr, "unknown switch %s\n", argv[1]);
     return 2;
