@@ -4,6 +4,11 @@ Non-GPU platform work on Mac OS X 10.4.11 for the Xbox 360 Slim. GPU results sta
 
 ## Next step
 
+**08:55 (2026-12-11): d22 built, not run. The lock marks (per_proc | place << 4 | stage at the four 64-bit places, 2 stores more per take) in `XH23.MKE` `d7870b03…` (G5 `hw23-mkext/`, with `MD5SUMS`); host test, `lm-check.py` and the mode check PASS; two clean builds `f74d72c5…`, imports as `hw22`; the free bytes zero on a running Xbox; `next7c.sh` dry-run** (entry "d22").
+- **Next, the lead's:**
+  - `HW23.ELF`, and a sitting to stage `hw23` (Tiger's `mkextunpack` and the link check first);
+  - the owner's words for a run: one processor first (O4, O2's cost), then three under the storm with `NO_ARM=0 next7c.sh`.
+
 **08:25 (2026-12-11): T8b's photo read: the holder is PIR 0 (L = its per_proc), coming from user mode; no signal unanswered; PIR 2 in the screen copy, PIR 1 in our idle routine (base 0x1806b000 inferred); step 5's free memory found (0xcf4 bytes at the end of the kernel's `__TEXT`, 0x36030c to 0x361000); the desk released 08:06** (entry "T8b's photo").
 - **Next, the lead takes to the owner:**
   - (b) PIR 0, 2, 3, to tell "the holder must be PIR 0" from "the holder needs a running sibling": the owner's words, `hw22` again, observer on PIR 4 or 5, no build;
@@ -453,6 +458,92 @@ make -C XenonPlatform OSX_VERSION=tiger DARLING_SHELL= AS=/usr/bin/as \
 ```
 
 - Firmware passes no boot-args and the console has no working NVRAM. Test builds enable a feature with a personality property in the test mkext, for example `XenonPmapStats`.
+
+## 2026-12-11: d22, the lock marks: the TLB lock word names holder, place and stage (`hw23`; host lane, 08:38 to 08:55 by `date`; built, not run)
+
+The order: the owner's 08:37 "Yes, let platform build the marks now." (desk log line 1030), through the lead with seven bounds. It covers a host-lane build only: not the stick, a restart, or more than one processor.
+
+**What it does.**
+- The key `XenonHangWatchLockMarks` is off by default and needs `XenonHangWatchLockOwner`.
+- At Tiger's four 64-bit places that take the lock at 0x5180 (the owner's numbers 3, 4, 6, 8: `hw_rem_map` ×2, `handlePF`, `hw_protect_gv`), the lock word holds **per_proc | place << 4 | stage**:
+  - stage 1: the take's own store;
+  - stage 2: stored just before `tlbsync`;
+  - stage 3: stored just before `ptesync`.
+- The release still stores 0.
+- **Two stores more per take** (the lock word's line: 2 before, 4 now). About 9 instructions more, four of them branches.
+- The 32-bit places keep the owner patch alone; they do not run here.
+- **How:**
+  - the take's `li rD,1` becomes `b` to a 3-word stub: `mfsprg rD,0; ori rD,rD,place<<4|1; b li+4`. The `bne` and the `stwcx.` follow in place, and CR0 is still the `or.`'s.
+  - Tiger's `tlbsync` (after its `eieio`) becomes `b` to the sync stub: mark 2, `tlbsync`, Tiger's words up to `ptesync` (at place 6 `rldimi r7` and `rldicl r2`), mark 3, [`li rS,0`], `ptesync`, `b` back after Tiger's `ptesync`.
+- **The stubs** lie at 0x00360380 to 0x00360470 (64 bytes per place). That is the free space at the end of the kernel's `__TEXT`: 0x36030c (the end of `__destructor`, its last section) to 0x361000 (`__DATA`).
+  - It is kernel text, V=R, so it runs with translation off like the code around it.
+  - It is 2.8 MB from the places; a relative `b` reaches ±32 MiB.
+- **Row 0** now shows `h <PIR><p|v> <place> <stage>`, for example `h 0p 6 3`, and the full `L` stays. The holder is matched by the word's page.
+  - A word with no mark shows `- -`: the owner patch alone, Tiger's 1, `cacheInit`'s 0x80 or 0x400, a stage outside 1 to 3, or bits 8 to 11 set.
+  - **The phase cell moves from column 122 to 126.**
+  - `ObserverSeen` gives `h 0p 6 3` the same way.
+
+**Safety (bound 3)** [read: `XenonPE_HangWatch.cpp`]:
+- Before anything of the marks is written, all of these must hold, else nothing of the marks is written and the boot goes on as `hw22`'s:
+  - each place's words from the take's `li` to its release equal Tiger 10.4.11's, word by word: 11, 18, 19 and 11 words, from mach_kernel `def99c6e`;
+  - the places and the stubs' page are V=R;
+  - all 0xcf4 free bytes are zero;
+  - every stub builds, and its branches reach.
+- The check runs before the owner patch writes. Then:
+  1. the stubs are written; nothing reaches them yet;
+  2. per place, the branch at `tlbsync`, then the one at the `li`. Each word is read back through the physical and the virtual address.
+- Each stub alone keeps Tiger's semantics, so a place left half done stays correct.
+- The boot log line `Hang watch lock marks: …` and the property `XenonHangWatchLockMarksPatch` name what was applied, or why not. The boot line is `Hang watch d22 (`.
+
+**The proofs, place by place** (`tools/host/hangwatch/lm-check.py`, against the G5's `otool -tv`/`-t` of `mach_kernel.tiger`; our stub words decoded by the G5's own `as -arch ppc64` and `otool`): **LM CHECK PASS**, every row [measured].
+- **A, all eight places:** `li rD,0x1` with the owner table's rD; the `lwarx` before and the `stwcx.` after it; the release `stw rZ,0x5180(0)` with `li rZ,0x0` before it. **Every release stores 0.**
+- **B:** our copy of Tiger's words equals the kernel's, 59 words.
+- **C:** all 49 stub words, decoded:
+  - the take stubs return to the `bne` to the wait;
+  - the sync stubs return to `li r0,0x0` (3), the release `stw r2` (4), `xor r7,r7,r2` (6) and the release `stw r0` (8);
+  - there is no record form;
+  - the branch words the kernel writes, for example place 6: 0xa0384 → `482c0088` (b 0x36040c), 0xa0350 → `482c00b0` (b 0x360400).
+- **D, the registers:**
+
+| Place | rS | From `tlbsync` to the return | After the return |
+| --- | --- | --- | --- |
+| 3 | r0 | not used | the return writes it (`li r0,0x0`) |
+| 4 | r2 | only `li r2,0x0` (the stub sets it after its mark) | only the release |
+| 6 | r0 | not used | Tiger had it 0 since 0xa0370; the stub sets it 0 again |
+| 8 | r0 | not used | Tiger had it 0 since 0xa2dc0; the stub sets it 0 again |
+
+- **E, the readers:** each take's `bne` goes to a wait `li rX,0x5300; stwcx.; lwz; or.; beq++ <lwarx>; b`, which tests zero or nonzero. So the new values hold the lock exactly as 1 and the per_proc did.
+  - The take itself tests with `or.`/`bne`.
+  - `cacheInit`'s ninth place and the observer only read the word; no other reader of 0x5180 was found (T6b's search).
+- **Free bytes on a running Xbox** [measured, 08:51, `rfsen` boot of 08:05:13, `/mach_kernel` `def99c6e`]: 3,316 bytes at 0x36030c to 0x361000 read through `/dev/kmem`, all zero. The words before them (0x00304a88, 0x00305558, 0x003068e0) are `__destructor`'s.
+
+**Builds and checks** [measured]:
+- Host test PASS. It covers the observer's decode of ten lock words, the stub words against independent encodings, the branch's reach, and refusals.
+- `lm-check.py` PASS.
+- The 64-bit mode check (`obs-mode-check.py`) of the new `xenon_hw_obs.o`: 1,638 instructions, PASS.
+- Commits `16dd4a3` (d22) and `a1e6635` (the stub buffer as `unsigned int`: Tiger's `UInt32` is `unsigned long`; the first G5 build stopped there).
+- Two clean G5 builds (`d22a`, `d22b`): 0 warnings, identical `f74d72c5…`. 502 imports, the list identical to `hw22`'s XenonPlatform; no `__divdi3`/`__moddi3`.
+- **`XH23.MKE` `d7870b03…`**, 505,248 bytes, inside the window of earlier boots (479,840 to 556,288). Composed from `XRSN.MKE` `92025222…` by `repack_kext.py`; the other 7 kexts byte-identical.
+- `Info.plist.hw23` `07893ba7…`: `hw22`'s plus `XenonHangWatchLockMarks` true.
+- G5 `~/osx360-build/platform/hw23-mkext/`, with `MD5SUMS` (08:49:32). `HW23.ELF` is the lead's.
+- Tiger's own checks (`mkextunpack`, `kextload -n -t -z`) need the Xbox; they are not done.
+
+**The runner** `next7c.sh` (`f76d1748`, session-baseline):
+- It is `next7b.sh` with the boot line `Hang watch d22 (`, the text "hw23", and O4 judging both lines.
+  - The owner line is as `hw22`'s.
+  - The marks line must be `places 3 4 6 8 (4 of 4 marked; stubs 0x00360380 to 0x00360480; stage 1 take, 2 tlbsync, 3 ptesync; 2 stores more per take)`.
+- Dry-run at 08:50: right line PASS; a refused marks line O4 FAIL, nothing started; with `NO_ARM=0` (a fresh boot: the observer not armed yet) the arm and O1 PASS.
+
+**What a boot failure would look like** [inferred], and the way back:
+- **Refused marks:** the boot is `hw22`'s. The log says `Hang watch lock marks: not applied: <why>`, and O4 fails, so the runner starts nothing.
+- **A wrong stub despite the checks:** the first TLB invalidation through a marked place, early in the boot just after XenonPlatform starts, would:
+  - take an exception in real mode with EE off: the panic screen, or a stop without text;
+  - or leave the lock word nonzero: the one processor would spin in the wait with EE off. The screen stands, with no panic text, no SSH and no network.
+- **The way back:** `hw22` and `rfsen` stay on the stick unchanged. `kboot.conf.before-hw23.bak` by the boot safety protocol, then a cold boot. Nothing on the SSD changes.
+
+**What one hang would show:** row 0's `L`, for example `00366063`: PIR 0 holds the lock from place 6 (`handlePF`) and stands in `ptesync` (stage 3), or in the two register ops before it.
+- Stage 2 means it stands in `tlbsync`; stage 1, in `tlbie`/`eieio` (at place 4 including its `tlbie` loop).
+- The cost: two more stores on the lock's line while it is held. They could move the hang's timing or hide it [inferred]; O2 measures one processor's cost.
 
 ## 2026-12-11: T8b's photo: the holder is PIR 0; the samples, the signals, a test of "PIR 0 or a running sibling", and step 5 sized (host lane, 08:06 to 08:25 by `date`; nothing on the Xbox)
 
