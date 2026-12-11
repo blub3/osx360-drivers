@@ -463,6 +463,26 @@ make -C XenonPlatform OSX_VERSION=tiger DARLING_SHELL= AS=/usr/bin/as \
 
 - Firmware passes no boot-args and the console has no working NVRAM. Test builds enable a feature with a personality property in the test mkext, for example `XenonPmapStats`.
 
+## 2026-12-11: `hw24` prepared for a night with six (the lead's request of about 10:00; host lane; not staged, not run)
+
+- **`hw24` changes only `hw23`'s plist.** The XenonPlatform executable is the same `f74d72c5…` (`cmp` on the G5).
+  - `XenonHangWatchObserver` is removed. With it, `XenonSMPReleaseThread` refuses the observer's PIR 4 ("PIR 4 is the hang watch's observer, not released").
+  - `XenonHangWatchLockTestOn` is false: the test needs the observer's dispatch.
+  - `XenonSMPThread1` to `5` stay true, as in `hw23` (mask 0x3F; under it logical n is PIR n). The lock owner and the lock marks stay on.
+- **`XH24.MKE` `c30ae617…`** (505,248 bytes) is composed from `XRSN.MKE` by `repack_kext.py`; the other 7 kexts are byte-identical. `Info.plist.hw24` is `c8b0073a…`. G5 `hw24-mkext/`, with `MD5SUMS` (10:07:05).
+  - Tiger's `mkextunpack` and link check are not done here: the executable is `hw23`'s, which passed them at 08:51. The holder runs them at staging.
+- **The runner `next8.sh` `a3f6492c`** (session-baseline) is `next7c.sh`'s order with these changes:
+  - O1 and O3 are gone. O5 takes O1's place: `XenonHangWatchObserver` must read "pir 0: off".
+  - O4 (both lines) and O2 stay.
+  - The processors `1 2 3 4 5` start one at a time; `smp6r-run.sh` checks `hw.availcpu` after each, and a processor that does not come up stops the start.
+  - The storm starts from "SIX UP": `storm-after6.sh` `f92a27d6`, which the runner copies to the Xbox before the start and checks by its MD5.
+  - The main watch is `MAINMIN` (default 600).
+  - Dry-run 10:08: observer off PASS; observer on O5 FAIL, nothing started; a wrong MD5 stops the start.
+- **`fork-storm.sh` for 600 minutes** [inferred from T9's 23 minutes]:
+  - the records: `load.txt` about 0.6 MB, `rec.txt` about 3.9 MB, the PC's `ping.log` about 14.5 MB;
+  - each burst waits for its six perls, so nothing accumulates in the process table;
+  - about 18,000 bursts, and two `sync`s every 2 s.
+
 ## 2026-12-11: T9 on `hw23` (d22, the lock marks): no hang in 20 minutes with PIR 0, 2, 1 under the quick load
 
 The order: the owner's "Yes, go ahead with hw23" of 08:52 (desk log line 1034), through the lead. It covers PIR 0, 2 and 1 under `fork-storm.sh` on `hw23`, 20 minutes at most.
