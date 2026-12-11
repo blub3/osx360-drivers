@@ -203,20 +203,19 @@ throughout.
    - `default=l2a` for the sitting's eject starts, as `fsw1` at 12:35. The default goes back to `rfsen` at the end.
 3. **Five starts, each a shutdown on the owner's go:** 1 eject, 2 Aurora, 3 eject, 4 Aurora, 5 eject.
    - After each: the owner logs in. `gpu` claims, runs `tools/gpu/l2-start-check.sh <route> <N>` (criteria 1 to 3), releases, and the owner answers "does the desktop look normal at 1920 x 1080?".
-   - On start 5 also `--check`: the direct check of criterion 7.
    - Any FAIL stops the sitting (criterion 4): the way back (section 5).
-4. **On start 5, the off switch (criterion 5):**
-   - `sudo touch /Library/OSX360/GPU-OFF`, `xbox-gui.sh restart`: `qe-probe` off and the GLD's log "off switch".
-   - `sudo rm` it, `xbox-gui.sh restart`: `qe-probe` on.
-   - That makes three WindowServer starts on this boot (the limit is 3). A fourth would be refused by design and is not tried.
+4. **On start 5, the off switch (criterion 5) and correctness (criterion 7),** hands off, the pointer at the edge:
+   - `sudo touch /Library/OSX360/GPU-OFF`, then `xbox-gui.sh restart`: `qe-probe` off and the GLD's log "off switch" (5, first half).
+   - `tools/gpu/l2-scene.sh off`: the tiny scene's GL-off references.
+   - `sudo rm /Library/OSX360/GPU-OFF`, then `xbox-gui.sh restart`: `qe-probe` on (5, second half).
+   - `tools/gpu/l2-scene.sh on`: the scene against the references (`ws-scene.py`) and one direct check with 0 pixels over 2 (7).
+   - That makes three WindowServer starts on this boot, which is the limit. A fourth would be refused by design and is not tried.
 5. **The default back** (the lead): `default=rfsen`, checksums.
 6. **Criterion 6:** a cold eject start of `rfsen` with the install still on the disk.
    - The cache boot (`vm_page_bootstrap` 64,679), `qe-probe` off, XenosGPU and XenosAccel not loaded, health PASS.
    - Then `l2-install.sh remove`, unless the owner keeps level 2 on the disk for the `l2a` entry.
 
 **Open before the sitting (the lead's to weigh):**
-- (a) **Criterion 7's tiny scene.** `ws-g3.sh` installs its own GLD and loads XenosAccel by hand, so it cannot run beside the installed pieces as is.
-  - Proposal: the direct check on start 5 (`--check`) now, and the tiny scene with a `--installed` mode of `ws-g3.sh`, written before the sitting.
-  - The criterion is not dropped: without that mode, the sitting waits.
+- (a) **Criterion 7's tiny scene: answered by `tools/gpu/l2-scene.sh` (`6373126`).** It runs `ws-g3.sh`'s steps without its install, using the off-switch phase for the GL-off references. Dry runs only so far.
 - (b) **The archive's size: settled by the lead (message received 12:43).** `XH22.MKE` and `XH23.MKE`, 505,248 bytes each, booted today, so 485,248 bytes is within what this firmware has loaded.
 - (c) **The three starts per boot:** a GUI restart counts as a WindowServer start, so the off-switch test uses them all. Raising the limit is the lead's call; the number is in the configuration line, not in code.
