@@ -47,7 +47,7 @@ grep -q 'Quartz Extreme on$' "$out/qe-probe.txt" || fail "qe-probe does not say 
 # criterion 7, the direct check
 if [ "$ask" = --check ]; then
   before=$(grep -c "^display: direct check" "$out/display.log")
-  $S 'touch /var/tmp/xenos-direct-check; chmod 666 /var/tmp/xenos-direct-check'
+  $S 'sudo touch /var/tmp/xenos-direct-check && sudo chown windowserver:windowserver /var/tmp/xenos-direct-check'   # the GLD, as windowserver, removes it from the sticky /var/tmp
   for i in $(seq 1 30); do sleep 2; $S "cat $log" > "$out/display.log"; [ "$(grep -c '^display: direct check' "$out/display.log")" -gt "$before" ] && break; done
   grep "^display: direct check" "$out/display.log" | tail -n +$((before + 1)) | tee "$out/direct-check.txt"
   grep -q "by more than 2" "$out/direct-check.txt" || echo "note: no answer yet (a stale framebuffer waits for the next GPU update: move a window)"
