@@ -1,0 +1,10 @@
+# scene 4: resize a window by its bottom right corner, 300 by 200 pixels in 2 s, and back
+osa tell application "Finder" to activate
+osa tell application "Finder" to make new Finder window
+osa tell application "Finder" to set bounds of front Finder window to {300, 150, 900, 500}
+sleep 1000
+drag 895 495 1195 695 2000
+sleep 300
+drag 1195 695 895 495 2000
+osa tell application "Finder" to close front Finder window
+move 1915 700 200

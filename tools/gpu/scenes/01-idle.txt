@@ -1,0 +1,3 @@
+# scene 1: idle desktop, 60 s (pointer parked)
+move 1915 700 200
+sleep 60000
