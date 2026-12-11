@@ -1,0 +1,59 @@
+#!/bin/bash
+# l2-start-check.sh: one start of the level-2 sitting judged against docs/gpu-c05-boot-plan.md, section 4, criteria 1 to 3
+# (and 7's direct check with --check). Run after the start, with the desktop up and the owner's login done, under gpu's
+# claim. Reads system.log since this boot, kextstat, the GLD's display log and start count; with --check it asks the GLD
+# for one direct check (touches /var/tmp/xenos-direct-check) and waits for the answer. Changes nothing else.
+#   l2-start-check.sh eject|aurora N [--check]     N = the start's number in the sitting (1 to 5); results in gpu-work/l2/startN
+set -u
+route=${1:?eject|aurora}; n=${2:?N}; ask=${3:-}
+top=$(cd "$(dirname "$0")/../../.." && pwd); out=$top/gpu-work/l2/start$n; mkdir -p "$out"
+S="ssh -o IgnoreUnknown=UseKeychain -o BatchMode=yes -o ConnectTimeout=15 -n xbox"
+verdict=PASS; fail() { echo "FAIL: $*"; verdict=FAIL; }
+date | tee "$out/when.txt"
+$S 'L=/var/log/system.log; n=$(grep -n "vm_page_bootstrap" $L | tail -1 | cut -d: -f1); tail -n +$n $L' > "$out/boot-log.txt"
+$S 'uptime; sysctl -n hw.availcpu; kextstat | grep -i xenos; ls /Library/Logs/panic.log 2>&1; cat /var/tmp/xenos-gld-starts 2>&1;
+    sysctl -n kern.boottime; ls -t /var/tmp/xenos-display.*.log | head -1; ps -axo pid,command | grep "[W]indowServer"' > "$out/state.txt"
+cat "$out/state.txt"
+head -1 "$out/boot-log.txt" | cut -c1-80
+# criterion 1
+[ "$(sed -n 2p "$out/state.txt" | tr -d ' ')" = 1 ] || fail "not one processor"
+grep -q "XenosGPU" "$out/state.txt" && grep -q "XenosAccel" "$out/state.txt" || fail "XenosGPU or XenosAccel not loaded"
+grep -q "kextload.*OSX360Dev\|sudo.*kextload" "$out/boot-log.txt" && fail "a kextload by hand on this boot"
+grep -q "No such file" <(grep panic.log "$out/state.txt") || fail "panic.log present"
+gate=$(grep -m1 "XenosGPU: edram: gate\|XenosGPU: \[again at frame 50\] edram: gate" "$out/boot-log.txt" | cut -c17-)
+echo "gate: ${gate:-none}"
+case $route in
+  eject)  echo "$gate" | grep -q "all 0" || fail "eject start without the gate all 0"
+          grep -q "XenosGPU.*edram: trained:" "$out/boot-log.txt" || fail "eject start not trained" ;;
+  aurora) echo "$gate" | grep -q "all 0" && fail "Aurora start with the gate all 0"
+          grep -q "XenosGPU.*edram: trained:" "$out/boot-log.txt" && fail "Aurora start trained" ;;
+esac
+hang=$(grep -ci "XenosGPU.*\(hang\|stall\)" "$out/boot-log.txt"); echo "hang or stall lines: $hang"; [ "$hang" = 0 ] || fail "hang or stall"
+grep "vm_page_bootstrap" "$out/boot-log.txt" | head -1 | cut -c17-
+# criterion 2
+log=$(sed -n 7p "$out/state.txt")
+$S "cat $log" > "$out/display.log"
+grep -m1 "display: configuration /Library/OSX360/XenosGLD.conf" "$out/display.log" || fail "the GLD did not take XenosGLD.conf"
+grep -m1 "display: limits:" "$out/display.log"
+grep -q "display: limits: ok, mode 3" "$out/display.log" || fail "limits not ok, mode 3 (direct)"
+boot=$(sed -n 6p "$out/state.txt" | grep -o "sec = [0-9]*" | grep -o "[0-9]*")
+grep -qx "$boot 1" <(sed -n 5p "$out/state.txt") || echo "note: start count '$(sed -n 5p "$out/state.txt")' (boot $boot): not '1' (a GUI restart counts too)"
+shown=$(grep "^display: paced update:" "$out/display.log" | grep -vc "surface not shown yet")
+over=$(grep "^display: paced update:" "$out/display.log" | grep -o "drawn [0-9]* us after" | awk '$2 > 16700' | wc -l)
+echo "paced updates on the shown surface: $shown, over one refresh: $over"
+[ "$shown" -gt 0 ] || fail "no update shown by the GPU"; [ "$over" = 0 ] || fail "updates over one refresh"
+$S 'cd; ./qe-probe 2>&1' | tee "$out/qe-probe.txt"
+grep -q 'Quartz Extreme on$' "$out/qe-probe.txt" || fail "qe-probe does not say Quartz Extreme on"
+# criterion 7, the direct check
+if [ "$ask" = --check ]; then
+  before=$(grep -c "^display: direct check" "$out/display.log")
+  $S 'touch /var/tmp/xenos-direct-check; chmod 666 /var/tmp/xenos-direct-check'
+  for i in $(seq 1 30); do sleep 2; $S "cat $log" > "$out/display.log"; [ "$(grep -c '^display: direct check' "$out/display.log")" -gt "$before" ] && break; done
+  grep "^display: direct check" "$out/display.log" | tail -n +$((before + 1)) | tee "$out/direct-check.txt"
+  grep -q "by more than 2" "$out/direct-check.txt" || echo "note: no answer yet (a stale framebuffer waits for the next GPU update: move a window)"
+  grep -o "[0-9]* by more than 2" "$out/direct-check.txt" | grep -qv "^0 " && fail "direct check: pixels over 2"
+fi
+# criterion 3
+"$top/osx360-drivers/tools/host/xbox-health.sh" --no-gpu-suite "$out/health.out" 2>&1 | tail -1 | tee "$out/health-line.txt"
+grep -q "HEALTH PASS" "$out/health-line.txt" || fail "health"
+echo "l2 start $n ($route): $verdict (the owner's eye for the desktop is criterion 3's other half)"

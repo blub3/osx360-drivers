@@ -181,3 +181,42 @@ owner's go. One processor throughout.
   - Tiger's `mkextunpack` and the no-load link check of both added kexts (the mkext composition rule), at the next free desk.
   - `L2A.ELF` from `firmware`: `RFSEN.ELF` with the archive name `XL2A.MKE` (the lead orders it).
   - H5, the run sheet.
+
+## 7. H5: the sitting's run sheet (12:43, a draft for the lead)
+
+All console steps need the owner's go. The lead stages the stick; `gpu` holds the desk for its own steps. One processor
+throughout.
+
+**Before the sitting (host lane, done or to do):**
+- `XL2A.MKE` `852dac4b…` built (6.3). Tiger's checks: `tools/gpu/l2a-tiger-check.sh gpu-work/l2a/XL2A.MKE` on any Tiger boot, under a claim, about 2 minutes.
+- `L2A.ELF` from `firmware`: `RFSEN.ELF` with the archive name `XL2A.MKE`.
+- GLD r10: `~/osx360-build/gpu/r10-out/GLDriverXenos-direct` `ebd7cb2c3ca6274bae66e442ab7e0fd4`. The plug-in: `osx360-build/tools-out/null2d/XenosNull2D.plugin` `9ebd189035ec3f384871720f9d1a2270`.
+- The configuration line: `direct 2147483647 480000 3 paced cache lazy private pictures alphazero reuse quick`.
+  - This is queue 51's run line without the logging words `texlog stagetime`, with 3 starts per boot.
+
+**The sitting:**
+1. **On the running default** (base state; `gpu` claims):
+   - `l2-install.sh install <GLD r10> ebd7cb2c… <plug-in> 9ebd1890… '<line>'`, then `verify` and `next-boot.sh` (the default's next start uses the cache).
+   - Release.
+2. **The stick** (the lead, boot safety protocol):
+   - `L2A.ELF` and `XL2A.MKE`, the entry `l2a`, `kboot.conf.before-l2a.bak`, checksums.
+   - `default=l2a` for the sitting's eject starts, as `fsw1` at 12:35. The default goes back to `rfsen` at the end.
+3. **Five starts, each a shutdown on the owner's go:** 1 eject, 2 Aurora, 3 eject, 4 Aurora, 5 eject.
+   - After each: the owner logs in. `gpu` claims, runs `tools/gpu/l2-start-check.sh <route> <N>` (criteria 1 to 3), releases, and the owner answers "does the desktop look normal at 1920 x 1080?".
+   - On start 5 also `--check`: the direct check of criterion 7.
+   - Any FAIL stops the sitting (criterion 4): the way back (section 5).
+4. **On start 5, the off switch (criterion 5):**
+   - `sudo touch /Library/OSX360/GPU-OFF`, `xbox-gui.sh restart`: `qe-probe` off and the GLD's log "off switch".
+   - `sudo rm` it, `xbox-gui.sh restart`: `qe-probe` on.
+   - That makes three WindowServer starts on this boot (the limit is 3). A fourth would be refused by design and is not tried.
+5. **The default back** (the lead): `default=rfsen`, checksums.
+6. **Criterion 6:** a cold eject start of `rfsen` with the install still on the disk.
+   - The cache boot (`vm_page_bootstrap` 64,679), `qe-probe` off, XenosGPU and XenosAccel not loaded, health PASS.
+   - Then `l2-install.sh remove`, unless the owner keeps level 2 on the disk for the `l2a` entry.
+
+**Open before the sitting (the lead's to weigh):**
+- (a) **Criterion 7's tiny scene.** `ws-g3.sh` installs its own GLD and loads XenosAccel by hand, so it cannot run beside the installed pieces as is.
+  - Proposal: the direct check on start 5 (`--check`) now, and the tiny scene with a `--installed` mode of `ws-g3.sh`, written before the sitting.
+  - The criterion is not dropped: without that mode, the sitting waits.
+- (b) **The archive's size**, 485,248 bytes (6.2).
+- (c) **The three starts per boot:** a GUI restart counts as a WindowServer start, so the off-switch test uses them all. Raising the limit is the lead's call; the number is in the configuration line, not in code.
