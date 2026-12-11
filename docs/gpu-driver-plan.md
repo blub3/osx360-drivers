@@ -133,6 +133,18 @@ The tasks of `docs/GPU-DRIVER-ROADMAP.md`. Update a row exactly as the rows abov
 
 Newest first.
 
+- **2026-12-11 12:40, queue 35 step 4 (looks, no claim, on the `fsw1` boot of 12:37:32) and H3 (`XL2A.MKE`).**
+  - **Queue 35, criteria 2 to 4 (written at 17:39 on 12-07):**
+    - **2 PASS:** "framebuffer: switch first: the second buffer shown before the conversion" exactly once. XenonPE's other lines match the `rfsen` boot of 12:19:08 line for line, with numbers masked. `vm_page_bootstrap` 64665 (the profile's own number) and `BootXCacheHits` c2: a cache boot.
+    - **3 PASS on what can be measured:** the lead's HEALTH PASS at 12:38:51, one processor, no `panic.log`. The 1920 x 1080 screen and a normal desktop are the owner's eye, through the lead.
+    - **4 PASS:** no start needed.
+    - Criterion 1 is the owner's answer to the question of 12:34.
+  - **H3:** `XL2A.MKE` `852dac4bf0d01aec4afc99c5d3f0bc97`, 485,248 bytes. It is `XRSN.MKE` plus b23 and XenosAccel with its 8 keys (`tools/gpu/l2a-build.sh`, reproducible). The G5's `mkextunpack` shows the 8 old kexts identical. No boot key is needed (XenonAudio's case). Tiger's checks come at the next free desk. Details in `docs/gpu-c05-boot-plan.md`, 6.3.
+  - **Next step (12:40, 2026-12-11):**
+    - Tiger's checks of `XL2A.MKE`.
+    - H5, the level-2 sitting's run sheet (5 starts: 3 eject, 2 Aurora, with the off switch both ways).
+    - Then the owner's go for `l2-install.sh install`, the stick and the starts.
+
 - **2026-12-11 12:34, queue 35's reference (the owner's words on the watched `rfsen` start of 12:19:08, through the lead): a short white display error at the step where the yellow moment was seen on `rsnq1`. My reading: the same effect, and white is what it predicts on `rfsen`.** Reading only, not measured.
   - **The owner's words (desk log 12:26):** "the Apple logo appeared, but than text appeared and then the display got black, than text on the black display appeared, than a short display error (but white …), than again text on a black screen and than the Desktop appeared."
   - **Why white:** `XenonPE::mapGPU()` (key off) converts the shown buffer in place: it byte-swaps and de-tiles it while the screen still scans it.
@@ -167,7 +179,7 @@ Newest first.
     - The GL driver and the plug-in were removed. `Configuration.plist` is the original. The desk was released at 12:33.
     - b23 stays loaded by hand until the next restart.
   - **What it means:** b23 can go into C-05's `l2a` archive (H3). Its import list fits the boot rule without relying on Apple's IOGraphicsFamily. b23 goes to `main` alone (the lead's way).
-  - **Next step (12:33, 2026-12-11):**
+  - **Was next step (12:33, 2026-12-11):**
     - A merge branch for b23 alone.
     - H3: the `l2a` archive (`XRSN.MKE` + b23 + XenosAccel with their keys), with Tiger's `mkextunpack` and the no-load link check.
     - H5: the sitting's run sheet.

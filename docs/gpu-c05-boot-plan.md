@@ -168,3 +168,16 @@ owner's go. One processor throughout.
   - In `XRSN.MKE`, XenonPCI, Platform, SATA and SMC say `Root`, XenonEthernet `Network-Root`, XenonFramebufferTest `Console`, IOGraphicsFamily `Safe Boot`. **XenonAudio has none**, and audio works on every start.
   - So a kext in the stick's archive likely loads by matching without the key. That holds only if XenonAudio is not also in `/System/Library/Extensions`, which is to be checked with one look.
   - If it is there, l2a's two plists get `OSBundleRequired` `Root` (as XenonPlatform), and that change is named in the archive's record.
+
+### 6.3 H3: the archive built (12:40)
+
+- **`XL2A.MKE` `852dac4bf0d01aec4afc99c5d3f0bc97`, 485,248 bytes, 10 kexts.** Built by `tools/gpu/l2a-build.sh`; two builds gave the same bytes.
+  - XenosGPU b23 `d4c6b686` (plist `0767ea63…`, with `XenosGPUEdramInit`).
+  - XenosAccel `2b786aec` (plist `9b9abc70…`, with the 8 keys).
+  - The 8 kexts of `XRSN.MKE` kept.
+- **The G5's `mkextunpack`:** the 8 old kexts are byte-identical to `XRSN.MKE`'s unpack (binaries and plists), and the two added match their files.
+- **`OSBundleRequired` settled:** `XenonAudio.kext` is not in `/System/Library/Extensions` on the Xbox (a look at 12:39 on `fsw1`), and it loads from the stick's archive without the key. So the two added kexts need none.
+- **Still to do before staging:**
+  - Tiger's `mkextunpack` and the no-load link check of both added kexts (the mkext composition rule), at the next free desk.
+  - `L2A.ELF` from `firmware`: `RFSEN.ELF` with the archive name `XL2A.MKE` (the lead orders it).
+  - H5, the run sheet.
