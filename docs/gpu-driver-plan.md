@@ -133,6 +133,19 @@ The tasks of `docs/GPU-DRIVER-ROADMAP.md`. Update a row exactly as the rows abov
 
 Newest first.
 
+- **2026-12-11 12:44, C-05 H5 drafted; the lead's answers.**
+  - **H5 (`180dfc8`):** the run sheet is `docs/gpu-c05-boot-plan.md` section 7, with `tools/gpu/l2-start-check.sh` (criteria 1 to 3 per start, 7's direct check with `--check`) and `tools/gpu/l2a-tiger-check.sh`. Neither has run on the Xbox.
+  - **The lead:** the archive's size is no objection (`XH22.MKE` and `XH23.MKE`, 505,248 bytes, booted today). `L2A.ELF` is ordered from `firmware`.
+  - **Tiger's checks of `XL2A.MKE`:** not before 14:00 today. They come at the first free desk after `platform`'s eight-hour run this evening, or when `desk.sh status` says free and no run is announced.
+  - `main` `575751c` merged into the branch.
+  - **Next step (12:44, 2026-12-11):**
+    - Criterion 7's tiny scene with the installed pieces: `tools/gpu/l2-scene.sh`, from `ws-g3.sh`'s `capture_background`, `capture_scene`, `run_scene` and `ws-scene.py`.
+      - The GL-off references are captured in the off-switch phase of start 5 (GPU-OFF plus a GUI restart).
+      - The scene and the direct check run after GPU-OFF is removed plus a GUI restart.
+      - Three WindowServer starts on that boot, which is the limit.
+    - Then Tiger's checks at the first free desk.
+    - Then the sitting, on the owner's go.
+
 - **2026-12-11 12:40, queue 35 step 4 (looks, no claim, on the `fsw1` boot of 12:37:32) and H3 (`XL2A.MKE`).**
   - **Queue 35, criteria 2 to 4 (written at 17:39 on 12-07):**
     - **2 PASS:** "framebuffer: switch first: the second buffer shown before the conversion" exactly once. XenonPE's other lines match the `rfsen` boot of 12:19:08 line for line, with numbers masked. `vm_page_bootstrap` 64665 (the profile's own number) and `BootXCacheHits` c2: a cache boot.
@@ -140,7 +153,7 @@ Newest first.
     - **4 PASS:** no start needed.
     - Criterion 1 is the owner's answer to the question of 12:34.
   - **H3:** `XL2A.MKE` `852dac4bf0d01aec4afc99c5d3f0bc97`, 485,248 bytes. It is `XRSN.MKE` plus b23 and XenosAccel with its 8 keys (`tools/gpu/l2a-build.sh`, reproducible). The G5's `mkextunpack` shows the 8 old kexts identical. No boot key is needed (XenonAudio's case). Tiger's checks come at the next free desk. Details in `docs/gpu-c05-boot-plan.md`, 6.3.
-  - **Next step (12:40, 2026-12-11):**
+  - **Was next step (12:40, 2026-12-11):**
     - Tiger's checks of `XL2A.MKE`.
     - H5, the level-2 sitting's run sheet (5 starts: 3 eject, 2 Aurora, with the off switch both ways).
     - Then the owner's go for `l2-install.sh install`, the stick and the starts.
