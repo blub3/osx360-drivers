@@ -463,6 +463,24 @@ make -C XenonPlatform OSX_VERSION=tiger DARLING_SHELL= AS=/usr/bin/as \
 
 - Firmware passes no boot-args and the console has no working NVRAM. Test builds enable a feature with a personality property in the test mkext, for example `XenonPmapStats`.
 
+## 2026-12-11: five on `hw23` prepared for a night (the lead's request of about 10:10; host lane; not run)
+
+- **The runner `next7d.sh` `236bd271`** (session-baseline) is `next7c.sh` with these changes:
+  - the observer is armed fresh (`NO_ARM=0` by default);
+  - after O4 it reads this boot's `PerProcTable` (six entries at 0x00365000 through `/dev/kmem`) into `ppt.txt`;
+  - the processors `1 2 3 5` start one at a time, with a check after each. PIR 4 is the observer's: `XenonSMPReleaseThread` refuses it, so it is skipped;
+  - O3 runs at "5 RUNNING" on slots 0 to 2 (PIR 0 1 2);
+  - the storm starts from "FIVE UP": `storm-after5.sh` `1eb19b0d`, copied to the Xbox and checked by its MD5;
+  - the main watch is `MAINMIN` (default 600).
+  - Use: `MAINMIN=600 OWNER_WORDS=... ./next7d.sh N "1 2 3 5" "5 3 2 1"`.
+- Dry-run at 10:11: PASS through to the stub's end; a wrong MD5: not started; the `PerProcTable` unread: noted, and the run goes on.
+- Never run on the Xbox: Tiger on PIR 5 with the observer spinning on PIR 4, the same core.
+- **How row 0 shows a holder outside slots 0 to 2** [read: `xenon_hw_obs.c`]:
+  - The observer matches L's page (L & 0xFFFFF000) only against the per_proc pages of slots 0 to 2 (`XHW_OBS_CPUS` 3). If none matches, `h` shows `?` and a blank for p/v.
+  - The place and the stage are decoded from L alone, so the row reads, for example, `h ?  6 3`, and the full L stays.
+  - The photo reader takes L & 0xFFFFF000 and finds it in `ppt.txt` as one entry's phys or virt: that is the logical processor, and logical n is PIR n under the mask 0x3F.
+  - No host test covers a marked L with no matching slot. It follows from the code: the place and stage cells read L whatever the match.
+
 ## 2026-12-11: `hw24` prepared for a night with six (the lead's request of about 10:00; host lane; not staged, not run)
 
 - **`hw24` changes only `hw23`'s plist.** The XenonPlatform executable is the same `f74d72c5…` (`cmp` on the G5).
