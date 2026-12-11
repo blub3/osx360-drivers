@@ -487,7 +487,7 @@ make -C XenonPlatform OSX_VERSION=tiger DARLING_SHELL= AS=/usr/bin/as \
 
 - Firmware passes no boot-args and the console has no working NVRAM. Test builds enable a feature with a personality property in the test mkext, for example `XenonPmapStats`.
 
-## 2026-12-11: what Linux does at place 8 on this chip: the same four instructions, but a `ptesync` before the `tlbie` and its waiters spinning at low thread priority (host lane, 14:18 to 14:24 by `date`; while T12 runs; the lead's request after the owner's question of 14:18)
+## 2026-12-11: what Linux does at place 8 on this chip: the same four instructions, but a `ptesync` before the `tlbie` and its waiters spinning at low thread priority (host lane, 14:18 to 14:22 by `date`; while T12 runs; the lead's request after the owner's question of 14:18)
 
 **Sources** (public text, read with `python3 -I` only; addresses in `session-baseline/2026-12-11-linux-tlbie-src/SOURCE.txt`):
 - the Xbox 360 Linux patches (`Free60Project/linux-kernel-xbox360`: `patch-7.3-xenon0.30.diff`, `patch-3.10.7-xbox0.11.1.diff`, `xenon-7.3.defconfig`);
