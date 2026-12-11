@@ -13,6 +13,9 @@
 #   live-scanout, live-pair, live-repeat   G4e to G4g, behind XenosGPU test keys
 #   ws, pretend    the hybrid builds of step 4.2 (a dead end, kept for its tests)
 set -e
+# The pretend variants (g3-0, alonepretend) name files in the Xbox user's home folder at compile time. XBOX_HOME is that folder;
+# by default the home folder of the account that builds (the G5's account has the same name as the Xbox's).
+XBOX_HOME=${XBOX_HOME:-$HOME}
 src=$1/XenosGLD; out=$2; stockfile=$3
 [ -f "$src/exports.txt" ] && [ -n "$out" ] || { echo "usage: make-gld.sh SOURCE_DIR OUTPUT_DIR [STOCK_GLDRIVER]"; exit 2; }
 rm -rf "$out"; mkdir -p "$out/t" "$out/log"
@@ -140,7 +143,7 @@ gcc $sdk -std=c99 -Wall -Wextra -O2 -I "$src/src" -I "$1/XenosGPU/src" -I "$1/in
 for variant in ws pretend; do
   vo="$out/$variant"; mkdir -p "$vo"
   flags="-DXENOS_GLD_HYBRID -DXENOS_GLD_DRAW -DXENOS_GLD_DISPLAY -DXENOS_GLD_WINDOWSERVER -DXENOS_GLD_STOCK=\"$float\""   # the quotes stay in the word (no spaces in the paths)
-  [ $variant = pretend ] && flags="$flags -DXENOS_GLD_PRETEND -DXENOS_GLD_HYBRID_PROGRAM=\"/Users/bblankenhagen/g3/pretend\" -DXENOS_GLD_LIMIT_FILE=\"/Users/bblankenhagen/g3/limit\""
+  [ $variant = pretend ] && flags="$flags -DXENOS_GLD_PRETEND -DXENOS_GLD_HYBRID_PROGRAM=\"$XBOX_HOME/g3/pretend\" -DXENOS_GLD_LIMIT_FILE=\"$XBOX_HOME/g3/limit\""
   $cc $flags -c -o "$vo/log.o" "$src/src/xenos_gld_log.c"
   $cc $flags -std=gnu99 -I "$1/libxenos" -I "$1/XenosGPU/src" -I "$src/src" -c -o "$vo/glue.o" "$src/src/xenos_gld_display.c"
   $cc -std=gnu99 -c -o "$vo/limits.o" "$src/src/xenos_gld_limits.c"
@@ -231,7 +234,7 @@ for variant in alonews alonewsfilter alonepretend live-scanout live-pair live-re
   [ $variant = live-scanout ] && flags="$flags -DXENOS_GLD_LIVE_SCANOUT"
   [ $variant = live-pair ] && flags="$flags -DXENOS_GLD_LIVE_SCANOUT -DXENOS_GLD_LIVE_PAIR"
   [ $variant = live-repeat ] && flags="$flags -DXENOS_GLD_LIVE_SCANOUT -DXENOS_GLD_LIVE_PAIR -DXENOS_GLD_LIVE_REPEAT"
-  [ $variant = alonepretend ] && flags="$flags -DXENOS_GLD_PRETEND -DXENOS_GLD_HYBRID_PROGRAM=\"/Users/bblankenhagen/g3/cpu-probe\" -DXENOS_GLD_LIMIT_FILE=\"/Users/bblankenhagen/g3/limit\""
+  [ $variant = alonepretend ] && flags="$flags -DXENOS_GLD_PRETEND -DXENOS_GLD_HYBRID_PROGRAM=\"$XBOX_HOME/g3/cpu-probe\" -DXENOS_GLD_LIMIT_FILE=\"$XBOX_HOME/g3/limit\""
   $cc $flags -c -o "$vo/log.o" "$src/src/xenos_gld_log.c"
   $cc $flags -DXENOS_GLD_GPU_ALONE -std=gnu99 -I "$1/libxenos" -I "$1/XenosGPU/src" -I "$src/src" -c -o "$vo/glue.o" "$src/src/xenos_gld_display.c"
   gcc $sdk -bundle -Wl,-exported_symbols_list,"$src/exports.txt" -framework IOKit -framework CoreFoundation -o "$out/GLDriverXenos-$variant" "$out/stubs.o" "$vo/log.o" "$vo/glue.o" "$out/ws/limits.o" "$out/ws/display.o" "$out/hybrid.o" "$ro/paint.o" "$ro/cpu.o" "$ro/gldcpu.o" "$dis"/xenos_gpu_exec.o "$dis"/xenos_texture_cache.o "$dis"/xenos_tile_read.o "$dis"/xenos_compose.o "$dis"/xenos_gld_state.o "$dis"/xenos_present.o "$check"/xenos_2d.o "$check"/xenos_2d_probe.o "$check"/xenos_cmd.o "$check"/xenos_state.o "$check"/xenos_shader.o "$check"/xenos_vertex_tests.o "$check"/xenos_edram.o "$check"/xenos_client.o "$check"/XenosCommandCheck.o
