@@ -4,9 +4,9 @@ Non-GPU platform work on Mac OS X 10.4.11 for the Xbox 360 Slim. GPU results sta
 
 ## Next step
 
-**22:55 (2026-12-11): D24n's photo decoded (holder PIR 1, place 8, stage 3); the two-step test dry-run; the desk released** (entry "D24n's photo decoded").
-- The two-step test (`d24run.sh`, PARTS1=15 MIN1=60 PARTS2=47 MIN2=420; the owner's words of 22:53) waits for the lead's stick work and release with `hw26`'s boot time; then claim and start with those words; one silent watch.
-- Proposed after it: PIR 0, 2, 3, 5 (no PIR 1) for 480 min.
+**23:39 (2026-12-11): the two-step test's leg 1 (parts 15, A off) hung after 33.7 min; no leg 2** (entry "the two-step test on `hw26`, leg 1").
+- Nothing done to the Xbox; the screen stands for the morning's photo; the desk stays with platform until the photo's text and the owner's switch-off, then release.
+- Next questions for the owner, in my order: PIR 0, 2, 3, 5 (no PIR 1) for 480 min (the hang has never come without PIR 1); B (parts 47) with the five; A on with the five again (a second sample).
 
 **14:38 (2026-12-11): d24 built and the runner dry-run; not run** (entry "d24, parts A and B").
 - `XH26.MKE` `08f47253…`; the ELF and Tiger's checks are the lead's.
@@ -494,6 +494,30 @@ make -C XenonPlatform OSX_VERSION=tiger DARLING_SHELL= AS=/usr/bin/as \
 ```
 
 - Firmware passes no boot-args and the console has no working NVRAM. Test builds enable a feature with a personality property in the test mkext, for example `XenonPmapStats`.
+
+## 2026-12-11: the two-step test on `hw26`, leg 1 (D24a, parts 15: A off): PIR 0, 1, 2, 3, 5 hung after 33.7 minutes; no leg 2
+
+- **The owner's words:** "Yes, run the two-step test tonight" (noted at the desk 22:53), to the lead's question "May I run that two-step test on `hw26` tonight, with processors 0, 1, 2, 3 and 5 as described, including the one shutdown in between?"
+- **The boot:** `hw26`, booted 22:58:15 by the owner's eject (the lead's stick work and health PASS at 23:00).
+- **The start:** `d24run.sh` (`234978d5…`) with PARTS1=15 MIN1=60 PARTS2=47 MIN2=420, as dry-run at 22:54. Claimed 23:00, announced 23:00:35, started after 5 s.
+- **Checks before the start:**
+  - O6: PASS for value 15, all 25 words, at 23:01:04.
+  - kextstat 49 lines (XenonPlatform at 0x18075000); PerProcTable read.
+  - O4, O1, O2: PASS at 23:01:37.
+  - "5 RUNNING" at 23:04:15; O3 PASS.
+- **The hang:** STOP at 23:38:26: no heartbeat for 30 s and no ping in the last 10 s.
+  - Last heartbeat received 23:37:56 (av=5).
+  - Last ping reply 23:37:58.
+  - Last burst B997 "fork 6" (Xbox clock 23:37:52); the last finished was B996; 996 bursts.
+  - 33.7 min from "5 RUNNING" to the last ping.
+  - Before the hang: longest ping gap 0.2 s, 0 stalls; the lock word was non-zero in 6 of 4293 KW reads, longest run 1.
+  - The result line: "RESULT D24a HANG … exit 3". The runner printed "no leg B" at 23:38:36.
+  - Nothing done to the Xbox; the screen stands for the morning's photo. The desk stays with platform until the photo's text and the owner's switch-off.
+- **Against the criteria** (entry "D24n's records", (c)): leg 1 hung within 60 min, a second sample of the hang without A.
+  - Without A, the same five on `hw26`/`hw23` with the marks hung after 4.6 min (T11) and 33.7 min. That is about 19 min on average, two samples.
+  - With A on, D24n hung after 279.4 min. At a mean of 19 min, a first hang that late has a chance of about e^-14.6. Even at the 95 % upper bound of the mean from two hangs (2 × 38.3 / 0.711 ≈ 108 min), it is about 0.075.
+  - So this supports "A lowers the rate" without proving it. A is not a fix.
+  - B (parts 47) was not run.
 
 ## 2026-12-11: D24n's photo decoded: PIR 1 holds the lock at place 8, stage 3; logical 5 signalled 0, 1, 2 and went on idle about 60 s (host lane, 22:51 to 22:55; the lead's photo text)
 
