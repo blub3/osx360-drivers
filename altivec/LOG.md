@@ -2204,12 +2204,59 @@ files outside `altivec/` differ from `main`; no binary, no user name):
   `altivec/LOG.md` and `altivec/README.md` conflict (text). The merge
   messages: the shared notes folder, `altivec-merges-2026-12-11.md`.
 
+### The account name in a record, and the joined branches (the lead, after 13:30)
+
+**My report of 12:40 said "no user name"; that was wrong.**
+`census/results/xbox-link-check.txt`, lines 17 and 18 (an `ls -l` of the
+link check's symbol files on the Xbox), held the owner's account name in
+the owner and group columns. My scan had looked for the name in the
+forms I knew and missed the account's short form. The lead found it; the
+repository is public.
+- **The fix**, one commit on each branch that changes those two columns
+  to `<user>` and nothing else: `8134423` on `main-census` and `a8d2d8d` on
+  `main-av5-host`. No checksum file covers that record.
+- **`main` `85b96ee` merged into both** (`e2299ef` and `c4c2150`). Then
+  `main-census` was merged into `main-av5-host` (`99d3e79`), so the lead
+  can take them one after the other without a conflict:
+  - `LOG.md`: the census's subsections stay in the AV-3 section, then the
+    AV-5 host sections, then one Next step with both lists and a note;
+    every line of both sides is kept.
+  - `README.md`: the census's two table lines, then the AV-5 host four.
+  - The other 84 files of `altivec/` are byte-identical to one of the two
+    sides.
+- **The check:** the lead's `git grep` (the account's short name, the
+  family name, the first name and the home path; the pattern is not
+  written here, because it holds them) over `altivec` on both branches
+  gives 0 hits. So does a wider pattern that also matches any home path
+  under `/home/` or `/Users/`. Both go into `main` `8fce470` (the lead's
+  own clean-up) without a conflict.
+- **From now on:** no user name or home path in a committed file. Before
+  I call a range clean, the grep runs on the branch with the account's
+  short form in it. My older branches stay as they are until the owner
+  decides about the history. On `census-g14`, `tools/av1-xbox.sh`,
+  `b0-xbox.sh` and `b2b-xbox.sh` hold a home path, and the link-check
+  record still names the account.
+- **Rerun from the joined tree** (`main-av5-host` `99d3e79`, which holds
+  `main-census`): on the G5 in fresh folders of mine, 13:37 to 13:40 (load
+  0.08 at the start), all PASS: AV-1 B1 to B4, R1 to R4, P2 to P4, three
+  runs SHA-1 `8f2e6b09…`, 0 differences from the reference; AV-4 K1, K2, E3
+  to E8, 50,331,648 cases, 0 mismatches, `run1.txt` SHA-256 `86734c03…` as
+  stored; AV-5 T0 to T4 (35 of 35 forms, 4,304 traps in each of two runs,
+  the control differs in 29); reserved fields: recordings `e24b066f…` twice
+  as stored, `rsvcheck` 88 of 88 (exit 0), the plant found (`bad=1`, exit
+  1), `rsvprobe` as recorded; the census from clean: AVCensus `9c1579a6…` in
+  all 13 bundles, K3 the same 2 slots, and the table from the new twin and
+  the sitting's record byte-identical to queue 16's (150, 22, 3). The inputs
+  of `main-census` `e2299ef` are the same files (the census's side of the
+  join; `common/` unchanged in `main`), so this rerun covers it too.
+
 ## Next step
 
-- **The merges (2026-12-11, section above):** `altivec/main-census` and
-  `altivec/main-av5-host` are pushed for the lead. When `main-census` is
-  in `main`, merge the new `main` into `main-av5-host` and resolve
-  `LOG.md` and `README.md` only.
+- **The merges (2026-12-11, section above):** `altivec/main-census`
+  `e2299ef` and `altivec/main-av5-host` `99d3e79` (which holds
+  `main-census`) are pushed for the lead, without the account name and
+  with `main` `85b96ee` merged in. Nothing more to do unless the lead
+  asks.
 - **veccmp is built and its G5 reference stored (section above).**
   - It needs a stage and one run on `avcold`, plus one on `avoff` for the
     triage, about 1 minute each.
