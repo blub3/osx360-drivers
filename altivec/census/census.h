@@ -83,10 +83,15 @@ void cs_arm(const unsigned int *word);
 int  cs_disarm(unsigned int *trapno, unsigned int *srr1);
 
 /*
- * Runs phase A over all words, then phase B if do_b and if lvx, stvx,
- * mtvscr and mfvscr ran in A. Returns 0, or -1 if phase B was wanted but not
- * possible.
+ * Runs the words first .. first + count - 1 (one group of groups.txt per
+ * load, so that a stop names its group). Without do_b: phase A over the
+ * range. With do_b: phase A over the range and over lvx, stvx, mtvscr and
+ * mfvscr, then phase B over the words of the range that ran in A, if those
+ * four ran. Every record outside what ran says CS_NOTRUN and carries its
+ * word, so the records of several loads can be merged by range.
+ * Returns 0; -1 if phase B was wanted but not possible; -2 for a range
+ * outside 0 .. CS_NWORDS (nothing run).
  */
-int cs_run(struct cs_result *r, int do_b);
+int cs_run(struct cs_result *r, int first, int count, int do_b);
 
 #endif

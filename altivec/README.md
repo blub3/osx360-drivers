@@ -30,7 +30,8 @@ Owner of this folder: the `altivec` thread. Log: `LOG.md`.
 | `census/DESIGN.md` | Task AV-3 prepared: how a kext can ask the console which instructions exist without taking the kernel down, and every way it still could |
 | `census/` (kext `AVCensus`, `twin.c`, `words.awk`, `harness.s`, `census_core.c`) | The census kext, loaded by hand only in a sitting, and its twin for the G5 |
 | `census/results/` | The G5 build checks and the twin's output, the reference for the census (with its MD5) |
-| `tools/g5-census.sh`, `tools/census-decode.py` | The census build on the G5 in one command, and the decoder and comparison of the kext's `ioreg` output |
+| `tools/g5-census.sh`, `tools/census-decode.py` | The census build on the G5 in one command (13 bundles, one load each, and the twin over the same ranges), and the decoder, merge and comparison of the kext's `ioreg` output |
+| `tools/census-sitting.sh` | The census on the Xbox from the PC: `stage` (copy, no-load link check), `pre` (P1 to P3), `run G` (one load, its record kept on the PC, desk notes), `merge` |
 | `avtest -trap NAME`, `-trap-emu`, `-trap-nowrite`, `-list-emu` | Task AV-5, host part: chosen forms forced to trap, emulated by AV-4's emulator in the SIGILL handler |
 | `tools/g5-trap.sh`, `tools/trapcheck.py`, `emu/results/g5-trap.txt` | That test on the G5 in one command, its check (criteria T1 to T4 of the log) and the passing run |
 | `emu/emubench.c`, `emu/benchsub.s`, `tools/g5-bench.sh`, `emu/results/g5-bench.txt` | The speed of one instruction on the G5: real, emulated, and a trap round trip |

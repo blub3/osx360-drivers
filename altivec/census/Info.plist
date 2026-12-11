@@ -32,6 +32,14 @@
 			<integer>__HOOK__</integer>
 			<key>AVCensusTrapCode</key>
 			<integer>__TRAPCODE__</integer>
+			<key>AVCensusGroup</key>
+			<integer>__GROUP__</integer>
+			<key>AVCensusFirst</key>
+			<integer>__FIRST__</integer>
+			<key>AVCensusCount</key>
+			<integer>__COUNT__</integer>
+			<key>AVCensusPhaseB</key>
+			<integer>__PHASEB__</integer>
 		</dict>
 	</dict>
 	<key>OSBundleLibraries</key>

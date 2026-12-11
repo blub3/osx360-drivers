@@ -58,7 +58,11 @@ must expect a panic.
 **Order.**
 - **Phase A, traps only:** the probe runs no vector instruction except the
   probed word. First `mfvscr`, `mtvscr`, `vpkpx`, `dssall`, then `lvx`,
-  `stvx`, `vxor`, then the rest of the 175 forms of `instructions.tsv`.
+  `stvx`, `vxor`, then the rest of the 175 forms of `instructions.tsv`, by
+  kind. **One load per group** (added 13:16, the lead's check of 12:59): the
+  plist gives the range (`AVCensusFirst`, `AVCensusCount`, `AVCensusPhaseB`),
+  eleven groups for phase A and phase B in a load of its own, so that a stop
+  names its group (`LOG.md`, "The census in groups").
 - **Phase B, results:** only if `lvx`, `stvx`, `mtvscr` and `mfvscr` ran.
   Only words that ran in A. Fixed inputs and NJ=1. Records vD, VSCR, CR and
   32 bytes of scratch.
@@ -105,5 +109,9 @@ must expect a panic.
   `1a5c2f9` (11:58). Results and pass criteria: `LOG.md`, section
   "AV-3 prepared".
 - Tiger's no-load link check on the Xbox: allowed by the lead at 11:33
-  (`coordination/notes/altivec.md`), not run yet (`LOG.md`).
+  (`coordination/notes/altivec.md`); passed at 12:22 for the one-load build
+  (`LOG.md`).
+- One load per group (13:16): built and checked on the G5 at 13:11 (`LOG.md`,
+  "The census in groups"); Tiger's link check passed at 13:31 for all 13
+  bundles.
 - The census itself: only in a sitting with the owner at the console.

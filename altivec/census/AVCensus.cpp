@@ -3,11 +3,16 @@
 // the owner at the console, one processor. DESIGN.md has the design, every
 // source and every way it could take the kernel down.
 //
-// It runs once in start(): phase A (does each of 175 AltiVec words trap in
-// supervisor mode?), then phase B (results on fixed inputs) if lvx, stvx,
-// mtvscr and mfvscr ran. Results: the properties CensusA, CensusB and
-// CensusState of this service (ioreg -l -w0 -r -c AVCensus), and a summary in
-// the system log. tools/census-decode.py compares them with the G5 twin.
+// It runs once in start(), over the range of words its plist names, so that
+// one load is one group of build/groups.txt and a stop names its group (the
+// lead, 2026-12-06 12:59; LOG.md): AVCensusFirst, AVCensusCount (0 = a dry
+// load: the address checks only, nothing armed), AVCensusPhaseB (0: phase A,
+// does each word trap in supervisor mode?; 1: phase A again, then phase B,
+// results on fixed inputs, if lvx, stvx, mtvscr and mfvscr ran) and
+// AVCensusGroup (for the log). Results: the properties CensusA, CensusB,
+// CensusState, CensusFirst, CensusCount, CensusPhase of this service
+// (ioreg -l -w0 -r -c AVCensus), and a summary in the system log.
+// tools/census-decode.py merges the loads and compares them with the G5 twin.
 //
 // No new kernel symbol import: the address of perfTrapHook and of the code in
 // trap() that calls it come from the plist (AVCensusHook, AVCensusTrapCode,
@@ -114,8 +119,8 @@ bool AVCensus::refuse(const char *why)
 
 bool AVCensus::start(IOService *provider)
 {
-  OSNumber *hookNum, *codeNum;
-  UInt32   hook, code, ha, lo;
+  OSNumber *hookNum, *codeNum, *firstNum, *countNum, *phaseNum, *groupNum;
+  UInt32   hook, code, ha, lo, first, count, phaseB, group;
   int      res;
 
   if (!super::start(provider)) {
@@ -129,6 +134,24 @@ bool AVCensus::start(IOService *provider)
   }
   hook = hookNum->unsigned32BitValue();
   code = codeNum->unsigned32BitValue();
+
+  firstNum = OSDynamicCast(OSNumber, getProperty("AVCensusFirst"));
+  countNum = OSDynamicCast(OSNumber, getProperty("AVCensusCount"));
+  phaseNum = OSDynamicCast(OSNumber, getProperty("AVCensusPhaseB"));
+  groupNum = OSDynamicCast(OSNumber, getProperty("AVCensusGroup"));
+  if ((firstNum == NULL) || (countNum == NULL) || (phaseNum == NULL) || (groupNum == NULL)) {
+    return refuse("AVCensusFirst, AVCensusCount, AVCensusPhaseB or AVCensusGroup missing");
+  }
+  first  = firstNum->unsigned32BitValue();
+  count  = countNum->unsigned32BitValue();
+  phaseB = phaseNum->unsigned32BitValue();
+  group  = groupNum->unsigned32BitValue();
+  if ((first > CS_NWORDS) || (count > CS_NWORDS - first) || (phaseB > 1)) {
+    return refuse("range or phase out of bounds");
+  }
+  setProperty("CensusFirst", first, 32);
+  setProperty("CensusCount", count, 32);
+  setProperty("CensusPhase", phaseB ? "B" : "A");
   if ((hook == 0) || (code == 0) || (hook & 3) || (code & 3) || (hook >= 0x01000000) || (code >= 0x01000000)) {
     return refuse("hook or trap code address out of range");
   }
@@ -142,16 +165,23 @@ bool AVCensus::start(IOService *provider)
   if (*(volatile UInt32 *) hook != 0) {
     return refuse("perfTrapHook is in use");
   }
+  if (count == 0) {
+    setProperty("CensusState", "ready, nothing run (count 0)");
+    IOLog("AVCensus: group %lu: ready, hook at 0x%08lx, nothing run (count 0)\n",
+          (unsigned long) group, (unsigned long) hook);
+    return true;
+  }
   sHookPtr = (volatile UInt32 *) hook;
 
   setProperty("CensusState", "running");
-  IOLog("AVCensus: start, hook at 0x%08lx, %d words\n", (unsigned long) hook, CS_NWORDS);
-  res = cs_run(&sResult, 1);
+  IOLog("AVCensus: group %lu: start, hook at 0x%08lx, phase %s, words %lu to %lu\n", (unsigned long) group,
+        (unsigned long) hook, phaseB ? "A and B" : "A", (unsigned long) first, (unsigned long) (first + count - 1));
+  res = cs_run(&sResult, (int) first, (int) count, (int) phaseB);
 
   setProperty("CensusA", sResult.a, sizeof (sResult.a));
   setProperty("CensusB", sResult.b, sizeof (sResult.b));
-  setProperty("CensusState", (res == 0) ? "done" : "done, phase B not possible");
-  IOLog("AVCensus: phase A ran %u trapped %u vecoff %u; phase B %s, %u records\n",
+  setProperty("CensusState", (res == 0) ? "done" : (res == -1) ? "done, phase B not possible" : "not run: range");
+  IOLog("AVCensus: group %lu: phase A ran %u trapped %u vecoff %u; phase B %s, %u records\n", (unsigned long) group,
         sResult.ran, sResult.trapped, sResult.vecoff, sResult.b_run ? "run" : "not run", sResult.b_done);
   for (int i = 0; i < CS_NWORDS; i++) {
     if (sResult.a[i].outcome == CS_TRAP) {
