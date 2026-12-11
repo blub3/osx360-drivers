@@ -41,6 +41,10 @@
  *      yet known shows '-', and is picked up once its PIR and per_proc appear); s and k from the
  *      per_proc; the five latest samples; the lock word's holder named by the per_proc's physical
  *      ('p') or virtual ('v') address, '-' when free, '?' otherwise; the phase cell 'd' after a pass.
+ *  13. d21: test (C)'s block: every offset its code reads, the size, the place between the observer's
+ *      stack and the GPU heap; the value of XenonHangWatchLockTest (PIRs of 3 to 5, at least two; flags;
+ *      log2 16 to 29, 0 meaning 28); the text while running (no loss judged) and when done (the sum of the
+ *      takes minus the counter), with either counter word.
  *   (Compile with test/xhw_test.c src/PE/HangWatch/xenon_hw.c src/PE/HangWatch/xenon_hw_obs.c.)
  * Exit 0 when all pass.
  */
@@ -668,6 +672,58 @@ int main(void)
         CHECK(o->shadow[0][45] == 0, "nothing drawn past o->columns");
         free(pool);
         free(obs_fb);
+    }
+
+    /* 13. d21: test (C)'s block layout (the code reads these offsets), its value check and its text. */
+    {
+        static struct xhw_lt t;
+        unsigned int m = 0, f = 0, l = 0, mb[XHW_MAX_CPUS] = { 0, 0, 0, 0, 0, 0 };
+        char b[640];
+        CHECK(__builtin_offsetof(struct xhw_lt, lock) == XHW_LT_O_LOCK, "lock at %u", (unsigned) __builtin_offsetof(struct xhw_lt, lock));
+        CHECK(__builtin_offsetof(struct xhw_lt, counter) == XHW_LT_O_COUNTER, "counter offset");
+        CHECK(__builtin_offsetof(struct xhw_lt, kill) == XHW_LT_O_KILL, "kill offset");
+        CHECK(__builtin_offsetof(struct xhw_lt, blocks) == XHW_LT_O_BLOCKS, "blocks offset");
+        CHECK(__builtin_offsetof(struct xhw_lt, loop) == XHW_LT_O_LOOP, "loop offset");
+        CHECK(__builtin_offsetof(struct xhw_lt, mailbox) == XHW_LT_O_MAILBOX, "mailbox offset");
+        CHECK(__builtin_offsetof(struct xhw_lt, stop) == XHW_LT_O_STOP, "stop offset");
+        CHECK(__builtin_offsetof(struct xhw_lt, line) == XHW_LT_LOCK_LINE, "lock line at %u", (unsigned) __builtin_offsetof(struct xhw_lt, line));
+        CHECK(__builtin_offsetof(struct xhw_lt, line[1]) == XHW_LT_COUNT_LINE, "counter line");
+        CHECK(__builtin_offsetof(struct xhw_lt, line[2]) == XHW_LT_KILL_LINE, "kill line");
+        CHECK(__builtin_offsetof(struct xhw_lt, slot) == XHW_LT_SLOTS, "slots at %u", (unsigned) __builtin_offsetof(struct xhw_lt, slot));
+        CHECK(sizeof(struct xhw_lt_slot) == 0x80, "slot is %u bytes", (unsigned) sizeof(struct xhw_lt_slot));
+        CHECK(__builtin_offsetof(struct xhw_lt_slot, pir) == XHW_LT_S_PIR && __builtin_offsetof(struct xhw_lt_slot, started) == XHW_LT_S_STARTED &&
+              __builtin_offsetof(struct xhw_lt_slot, done) == XHW_LT_S_DONE && __builtin_offsetof(struct xhw_lt_slot, takes) == XHW_LT_S_TAKES &&
+              __builtin_offsetof(struct xhw_lt_slot, waits) == XHW_LT_S_WAITS && __builtin_offsetof(struct xhw_lt_slot, fails) == XHW_LT_S_FAILS &&
+              __builtin_offsetof(struct xhw_lt_slot, left) == XHW_LT_S_LEFT && __builtin_offsetof(struct xhw_lt_slot, tb0u) == XHW_LT_S_TB0U &&
+              __builtin_offsetof(struct xhw_lt_slot, tb0l) == XHW_LT_S_TB0L && __builtin_offsetof(struct xhw_lt_slot, tb1u) == XHW_LT_S_TB1U &&
+              __builtin_offsetof(struct xhw_lt_slot, tb1l) == XHW_LT_S_TB1L, "slot offsets");
+        CHECK(sizeof(struct xhw_lt) == 0x500 && XHW_LT_BLOCK + sizeof(struct xhw_lt) <= 0x08200000u &&
+              XHW_LT_BLOCK >= XHW_OBS_STACK_TOP, "the block 0x%x bytes, after the observer's stack, before the GPU heap", (unsigned) sizeof(struct xhw_lt));
+        CHECK(xhw_lt_config(0x1C0030, &m, &f, &l) == 0 && m == 0x30 && f == 0 && l == 28, "4+5 base: %x %x %u", m, f, l);
+        CHECK(xhw_lt_config(0x000018, &m, &f, &l) == 0 && m == 0x18 && l == 28, "3+4, log2 0 means 28");
+        CHECK(xhw_lt_config(0x1D0338, &m, &f, &l) == 0 && m == 0x38 && f == 3 && l == 29, "3+4+5, both flags, 2^29");
+        CHECK(xhw_lt_config(0x1C0010, &m, &f, &l) != 0, "one thread refused");
+        CHECK(xhw_lt_config(0x1C0006, &m, &f, &l) != 0, "PIR 1, 2 refused");
+        CHECK(xhw_lt_config(0x1C0430, &m, &f, &l) != 0, "unknown flag refused");
+        CHECK(xhw_lt_config(0x1E0030, &m, &f, &l) != 0 && xhw_lt_config(0x0F0030, &m, &f, &l) != 0, "2^30 and 2^15 refused");
+        CHECK(xhw_lt_config(0x011C0030, &m, &f, &l) != 0, "bits above 23 refused");
+        t.mask = 0x30; t.flags = 0; t.log2n = 28; t.run = 1;
+        t.slot[4].started = 1; t.slot[4].takes = 65536;
+        mb[4] = 2; mb[5] = 2;
+        xhw_lt_format(b, sizeof(b), &t, mb);
+        CHECK(strstr(b, "run 1 pirs 4 5 flags 0x0 (kill, counter in the lock's line) 2^28 each: running 0/2") == b, "%s", b);
+        CHECK(strstr(b, "lost -") != NULL && strstr(b, "| 4: started 1 done 0 takes 65536") != NULL && strstr(b, "mb 2 | 5: started 0") != NULL, "%s", b);
+        t.slot[4].done = 1; t.slot[5].done = 1; t.slot[4].takes = 1u << 28; t.slot[5].takes = 1u << 28;
+        t.line[0][1] = (1u << 29) - 3; t.slot[5].waits = 77; t.slot[5].tb1u = 0x12; t.slot[5].tb1l = 0xabcdef01;
+        mb[4] = 0; mb[5] = 0;
+        CHECK(xhw_lt_done(&t) == 2, "done 2");
+        xhw_lt_format(b, sizeof(b), &t, mb);
+        CHECK(strstr(b, "each: done 2/2 counter 536870909 takes 536870912 lost 3 lock 0") != NULL, "%s", b);
+        CHECK(strstr(b, "waits 77") != NULL && strstr(b, "tb 00000000:00000000 00000012:abcdef01 mb 0") != NULL, "%s", b);
+        t.flags = XHW_LT_F_OWNLINE | XHW_LT_F_NOKILL; t.line[1][0] = 1u << 29;
+        xhw_lt_format(b, sizeof(b), &t, mb);
+        CHECK(strstr(b, "flags 0x3 (no kill, counter in its own line)") != NULL && strstr(b, "lost 0 ") != NULL, "%s", b);
+        printf("lock test text: %s\n", b);
     }
 
     printf(fails ? "XHW TEST FAIL, %d failures\n" : "XHW TEST PASS, 0 failures\n", fails);

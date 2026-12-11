@@ -86,6 +86,10 @@ static const char    *sObsWhy       = "not armed";
 static UInt32         sObsWordVA[XHW_OBS_WORDS];
 static UInt32         sObsCodeBytes = 0;
 static UInt32         sObsRearms    = 0;    // arms after the first (each stops the observer first)
+static struct xhw_lt  sLt;                  // d21: test (C)'s block, built here, then written to XHW_LT_BLOCK
+static bool           sLtOn         = false; // d21: XenonHangWatchLockTestOn (plist)
+static UInt32         sLtRuns       = 0;    // tests started since boot
+static const char    *sLtWhy        = "none started";
 typedef char          XenonObsBlockFits[(sizeof(struct xhw_obs) <= 0x2000) ? 1 : -1];   // d20: 8 KiB
 
 // d20: XenonHangWatchLockOwner. The eight places in Tiger 10.4.11 that take the TLB-invalidate lock at
@@ -347,6 +351,8 @@ void XenonPE::setupHangWatch(void) {
     sObsWordVA[1 + k] = (sObsPIR != 0) ? resolveKernelSymbolExact(kXenonObsWordNames[k]) : 0;
   }
   setupLockOwner();
+  sLtOn = (getProperty("XenonHangWatchLockTestOn") == kOSBooleanTrue);   // d21: test (C)
+  sLtWhy = sLtOn ? (sObsPIR != 0 ? "none started" : "no dispatch in the release loop (XenonHangWatchObserver)") : "off";
   setProperty("XenonHangWatchProbeEnabled", xhw.probe_on != 0);
   sHangPE        = this;
   __asm__ volatile ("sync" ::: "memory");
@@ -358,8 +364,8 @@ void XenonPE::setupHangWatch(void) {
   XESYSLOG("Hang watch installed on perfIntHook at 0x%08lx: record %s at 0x%X, font %p, sinks %s",
            (unsigned long) sHangHookAddr, _hangRecordMap != NULL ? "mapped" : "not mapped",
            kXenonHangRecordBase, _isoFont, _hangWatchSinks ? "on" : "off");
-  XESYSLOG("Hang watch d20 (status row at every check, kept from the screen copy; live row: cells, PC every %u decrementers; observer PIR %u): hook 0x%08lx, PerProcTable 0x%08lx, panicstr %p, debugger_cpu %p, "
-           "debugger_sync %p, probe %s (cpu_signal %p)", (unsigned) XHW_LIVE_PC_EVERY, (unsigned) sObsPIR,
+  XESYSLOG("Hang watch d21 (status row at every check, kept from the screen copy; live row: cells, PC every %u decrementers; observer PIR %u; lock test %s): hook 0x%08lx, PerProcTable 0x%08lx, panicstr %p, debugger_cpu %p, "
+           "debugger_sync %p, probe %s (cpu_signal %p)", (unsigned) XHW_LIVE_PC_EVERY, (unsigned) sObsPIR, sLtOn ? "on" : "off",
            (unsigned long) xhw.self_addr, (unsigned long) xhw.perproc_table, xhw.panicstr_p,
            xhw.debugger_cpu_p, xhw.debugger_sync_p, xhw.probe_on ? "on" : "off", sHangCpuSignal);
 }
@@ -530,6 +536,38 @@ void XenonPE::publishHangWatch(void) {
       setProperty("XenonHangWatchObserverSeen", seen);
     }
   }
+
+  // d21: test (C), read back from its block with real-mode reads. When every thread is done (each has set
+  // its mailbox to 0 and gone back to the waiting loop), Tiger may start those PIRs again.
+  if (sLtOn) {
+    static char lt[640];
+    if (sLtRuns != 0) {
+      static struct xhw_lt copy;
+      unsigned int mailbox[XHW_MAX_CPUS];
+      for (UInt32 w = 0; w < sizeof(copy) / 4; w++) {
+        ((UInt32 *) &copy)[w] = ml_phys_read(XHW_LT_BLOCK + w * 4);
+      }
+      for (UInt32 p = 0; p < XHW_MAX_CPUS; p++) {
+        mailbox[p] = ml_phys_read(kXenonObsMailbox + p * 4);
+      }
+      UInt32 n = xhw_lt_format(lt, sizeof(lt), &copy, mailbox);
+      bool back = true;
+      UInt32 threads = 0;
+      for (UInt32 p = 0; p < XHW_MAX_CPUS; p++) {
+        if (((copy.mask >> p) & 1) != 0) {
+          threads++;
+          back = back && (mailbox[p] == 0);
+        }
+      }
+      if (gXenonSMPTestMask != 0 && xhw_lt_done(&copy) == threads && back) {
+        gXenonSMPTestMask = 0;
+      }
+      snprintf(lt + n, sizeof(lt) - n, " | %s", sLtWhy);
+    } else {
+      snprintf(lt, sizeof(lt), "%s", sLtWhy);
+    }
+    setProperty("XenonHangWatchLockTestState", lt);
+  }
 }
 
 //
@@ -562,6 +600,9 @@ const char *XenonPE::hangWatchObserverArm(void) {
     }
     sObsArmed = false;
     sObsRearms++;
+  }
+  if (gXenonSMPTestMask != 0) {
+    return "the lock test runs (it uses the code area)";   // d21
   }
   if (xhw.live_glyph == 0) {
     return "the live row is not drawn yet";
@@ -687,6 +728,107 @@ const char *XenonPE::hangWatchObserverArm(void) {
 }
 
 //
+// d21: test (C), the lock test (XenonHangWatchLockTest, from user space: xhwbeat locktest VALUE; xenon_hw.h,
+// xenon_hw_lt.h). Thread context. Runs Tiger's take of the TLB lock, word for word, on two or three of PIR
+// 3, 4, 5 in real mode, on a lock word and a counter in unused RAM (XHW_LT_BLOCK, never 0x5180), while Tiger
+// runs on one processor. The block, then the stub and the code at XHW_OBS_CODE (the observer's area: the
+// observer must not be armed), then each test PIR's mailbox to 2: the waiting threads leave the release
+// loop for the copy and come back when done. VALUE 0 asks a running test to stop. Returns NULL or why not.
+//
+const char *XenonPE::hangWatchLockTestArm(UInt32 value) {
+  if (!sLtOn) {
+    return "off (XenonHangWatchLockTestOn)";
+  }
+  if (value == 0) {
+    if (gXenonSMPTestMask == 0) {
+      return "no test runs";
+    }
+    ml_phys_write(XHW_LT_BLOCK + XHW_LT_O_STOP, 1);
+    __asm__ volatile ("sync" ::: "memory");
+    return NULL;
+  }
+  unsigned int mask = 0, flags = 0, log2n = 0;
+  const char *why = xhw_lt_config(value, &mask, &flags, &log2n);
+  if (why != NULL) {
+    return why;
+  }
+  if (sObsPIR == 0 || gXenonSMPObserverPIR == 0) {
+    return "no dispatch in the release loop (XenonHangWatchObserver)";
+  }
+  if (sObsArmed) {
+    return "the observer is armed (it uses the code area)";
+  }
+  if (gXenonSMPTestMask != 0) {
+    return "a test runs (read XenonHangWatchLockTestState until every thread is done and back)";
+  }
+  for (UInt32 p = 1; p < XHW_MAX_CPUS; p++) {
+    if (XenonSMPPIRInTiger(p)) {
+      return "Tiger runs on more than one processor";
+    }
+  }
+  for (UInt32 p = 0; p < XHW_MAX_CPUS; p++) {
+    if (((mask >> p) & 1) != 0 && ml_phys_read(kXenonObsMailbox + p * 4) != 0) {
+      return "a test thread's mailbox is not 0";
+    }
+  }
+  UInt32 codeStart = (UInt32) &xhw_lt_main, codeEnd = (UInt32) &xhw_lt_end, kill = (UInt32) &xhw_lt_kill;
+  if (codeEnd <= codeStart || codeEnd - codeStart > kXenonObsCodeMax || (codeStart & 3) != 0 ||
+      kill <= codeStart || kill >= codeEnd || *(const volatile UInt32 *) kill != XHW_LT_KILL_WORD) {
+    return "xhw_lt_main's code is not where expected";
+  }
+
+  for (UInt32 w = 0; w < sizeof(sLt) / 4; w++) {   // no bzero: no new import
+    ((UInt32 *) &sLt)[w] = 0;
+  }
+  sLt.magic   = XHW_LT_MAGIC;
+  sLt.version = 21;
+  sLt.lock    = XHW_LT_BLOCK + XHW_LT_LOCK_LINE;
+  sLt.counter = ((flags & XHW_LT_F_OWNLINE) != 0) ? XHW_LT_BLOCK + XHW_LT_COUNT_LINE : sLt.lock + 4;
+  sLt.kill    = XHW_LT_BLOCK + XHW_LT_KILL_LINE;
+  sLt.blocks  = 1U << (log2n - 16);
+  sLt.loop    = kXenonObsLoop;
+  sLt.mailbox = kXenonObsMailbox;
+  sLt.mask    = mask;
+  sLt.flags   = flags;
+  sLt.log2n   = log2n;
+  sLt.run     = ++sLtRuns;
+
+  const UInt32 *words = (const UInt32 *) &sLt;
+  for (UInt32 w = 0; w < sizeof(sLt) / 4; w++) {
+    ml_phys_write(XHW_LT_BLOCK + w * 4, words[w]);
+  }
+  unsigned int stub[XHW_OBS_STUB_WORDS];
+  xhw_obs_stub(stub, XHW_LT_BLOCK, XHW_OBS_STACK_TOP);   // r1 is set but not used
+  for (UInt32 w = 0; w < XHW_OBS_STUB_WORDS; w++) {
+    ml_phys_write(XHW_OBS_CODE + w * 4, stub[w]);
+  }
+  UInt32 bytes = codeEnd - codeStart, killWord = (kill - codeStart) / 4;
+  for (UInt32 w = 0; w < bytes / 4; w++) {
+    UInt32 word = ((const volatile UInt32 *) codeStart)[w];
+    if (w == killWord && (flags & XHW_LT_F_NOKILL) != 0) {
+      word = XHW_LT_NOP;
+    }
+    ml_phys_write(XHW_OBS_CODE + (XHW_OBS_STUB_WORDS + w) * 4, word);
+  }
+  invalidate_icache(XHW_OBS_CODE, XHW_OBS_STUB_WORDS * 4 + bytes, 1);
+  __asm__ volatile ("sync" ::: "memory");
+  UInt32 killBack = ml_phys_read(XHW_OBS_CODE + (XHW_OBS_STUB_WORDS + killWord) * 4);
+  if (ml_phys_read(XHW_LT_BLOCK) != XHW_LT_MAGIC || ml_phys_read(XHW_OBS_CODE) != stub[0] ||
+      killBack != (((flags & XHW_LT_F_NOKILL) != 0) ? XHW_LT_NOP : XHW_LT_KILL_WORD)) {
+    return "the block or the code did not read back";
+  }
+  gXenonSMPTestMask = mask;   // XenonSMPReleaseThread refuses these PIRs until the test is done and back
+  __asm__ volatile ("sync" ::: "memory");
+  for (UInt32 p = 0; p < XHW_MAX_CPUS; p++) {
+    if (((mask >> p) & 1) != 0) {
+      ml_phys_write(kXenonObsMailbox + p * 4, XHW_OBS_MAILBOX_GO);
+    }
+  }
+  __asm__ volatile ("sync" ::: "memory");
+  return NULL;
+}
+
+//
 // Overrides IORegistryEntry::setProperties(): the user heartbeat and the test.
 //
 //
@@ -699,6 +841,10 @@ int XenonPE::haltRestart(unsigned int type) {
   xenon_hw_off();
   if (sObsArmed) {   // d19: the observer goes back to the waiting loop
     ml_phys_write(XHW_OBS_BLOCK + __builtin_offsetof(struct xhw_obs, stop), 1);
+    __asm__ volatile ("sync" ::: "memory");
+  }
+  if (gXenonSMPTestMask != 0) {   // d21: the lock test's threads stop after their current 65536 takes
+    ml_phys_write(XHW_LT_BLOCK + XHW_LT_O_STOP, 1);
     __asm__ volatile ("sync" ::: "memory");
   }
   return super::haltRestart(type);
@@ -721,6 +867,14 @@ IOReturn XenonPE::setProperties(OSObject *properties) {
       sObsWhy = why;
     }
     XESYSLOG("Hang watch observer PIR %u: %s", (unsigned) sObsPIR, why != NULL ? why : "armed");
+    handled = true;
+  }
+  OSNumber *lt = OSDynamicCast(OSNumber, dict->getObject("XenonHangWatchLockTest"));   // d21: test (C)
+  if (lt != NULL) {
+    UInt32 value = lt->unsigned32BitValue();
+    const char *why = hangWatchLockTestArm(value);
+    sLtWhy = (why != NULL) ? why : (value == 0 ? "stop sent" : "started");
+    XESYSLOG("Hang watch lock test 0x%x: %s", (unsigned) value, sLtWhy);
     handled = true;
   }
   if (dict->getObject("XenonHangWatchTest") != NULL) {

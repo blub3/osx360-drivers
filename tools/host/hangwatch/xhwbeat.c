@@ -9,6 +9,10 @@
  *   xhwbeat observe        d19: arms the observer (XenonHangWatchObserve) once, then prints
  *                          XenonHangWatchObserver and XenonHangWatchObserverWords twice, 2 s apart
  *   xhwbeat show           d19: prints the observer's two properties once (no arm)
+ *   xhwbeat locktest VALUE d21: test (C): sets XenonHangWatchLockTest to VALUE (hex or decimal; xenon_hw.h:
+ *                          bits 0-7 the PIRs, 8-15 the flags, 16-23 log2 of the takes; 0 stops a running
+ *                          test), then prints XenonHangWatchLockTestState
+ *   xhwbeat lt             d21: prints XenonHangWatchLockTestState once
  *
  * Build on the G5 against the 10.4 SDK (a Leopard-linked build dies on Tiger):
  *   MACOSX_DEPLOYMENT_TARGET=10.4 gcc -O1 -arch ppc -mcpu=G3 -force_cpusubtype_ALL -isysroot /Developer/SDKs/MacOSX10.4u.sdk \
@@ -62,8 +66,29 @@ int main(int argc, char **argv)
     time_t end;
 
     if (pe == 0 || argc < 2) {
-        fprintf(stderr, pe ? "usage: xhwbeat MINUTES | test | observe | show\n" : "xhwbeat: no XenonPE\n");
+        fprintf(stderr, pe ? "usage: xhwbeat MINUTES | test | observe | show | locktest VALUE | lt\n" : "xhwbeat: no XenonPE\n");
         return 2;
+    }
+    if (strcmp(argv[1], "locktest") == 0 || strcmp(argv[1], "lt") == 0) {   /* d21 */
+        CFTypeRef t;
+        char buf[1024];
+        if (argv[1][1] == 'o') {
+            if (argc < 3) {
+                fprintf(stderr, "usage: xhwbeat locktest VALUE\n");
+                return 2;
+            }
+            printf("xhwbeat locktest 0x%lx: set 0x%x\n", strtoul(argv[2], NULL, 0),
+                   set_number(pe, "XenonHangWatchLockTest", (unsigned int) strtoul(argv[2], NULL, 0)));
+        }
+        t = IORegistryEntryCreateCFProperty(pe, CFSTR("XenonHangWatchLockTestState"), NULL, 0);
+        if (t != NULL && CFGetTypeID(t) == CFStringGetTypeID() &&
+            CFStringGetCString((CFStringRef) t, buf, sizeof(buf), kCFStringEncodingASCII)) {
+            printf("%ld XenonHangWatchLockTestState: %s\n", (long) time(NULL), buf);
+        } else {
+            printf("%ld XenonHangWatchLockTestState: none\n", (long) time(NULL));
+        }
+        if (t != NULL) CFRelease(t);
+        return 0;
     }
     if (strcmp(argv[1], "observe") == 0 || strcmp(argv[1], "show") == 0) {
         static const char *keys[2] = { "XenonHangWatchObserver", "XenonHangWatchObserverWords" };

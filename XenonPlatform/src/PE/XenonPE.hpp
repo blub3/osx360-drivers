@@ -147,6 +147,7 @@ private:
   void setupHangWatch(void);
   void setupLockOwner(void);         // d20: XenonHangWatchLockOwner
   void publishHangWatch(void);
+  const char *hangWatchLockTestArm(UInt32 value);                 // d21: test (C) (xenon_hw.h)
   const char *hangWatchObserverArm(void);                         // d19: the observer (xenon_hw.h)
 
   // Patching/symbol lookups.

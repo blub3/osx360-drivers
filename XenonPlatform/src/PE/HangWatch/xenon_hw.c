@@ -544,6 +544,136 @@ void xhw_obs_stub(unsigned int *w, unsigned int block, unsigned int stack_top)
     w[3] = 0x38630000u | (block & 0xFFFFu);                           /* addi r3,r3,lo(block) */
 }
 
+/* d21: test (C). XenonHangWatchLockTest's value: bits 0-7 the PIRs (of 3, 4, 5, at least two), bits 8-15 the
+ * flags (XHW_LT_F_*), bits 16-23 log2 of the takes per thread (16 to 29; 0 means 28). The caller treats 0 as
+ * "stop". Returns 0 or why not. */
+const char *xhw_lt_config(unsigned int value, unsigned int *mask, unsigned int *flags, unsigned int *log2n)
+{
+    unsigned int m = value & 0xFFu, f = (value >> 8) & 0xFFu, l = (value >> 16) & 0xFFu, k, c = 0;
+
+    if ((value >> 24) != 0) {
+        return "bits above 23 set";
+    }
+    if (l == 0) {
+        l = 28;
+    }
+    for (k = 0; k < 8; k++) {
+        c += (m >> k) & 1u;
+    }
+    if ((m & ~XHW_LT_PIRS) != 0) {
+        return "PIRs other than 3, 4, 5";
+    }
+    if (c < 2) {
+        return "fewer than two threads";
+    }
+    if ((f & ~(XHW_LT_F_NOKILL | XHW_LT_F_OWNLINE)) != 0) {
+        return "unknown flags";
+    }
+    if (l < 16 || l > 29) {
+        return "log2 of the takes outside 16 to 29";
+    }
+    *mask = m;
+    *flags = f;
+    *log2n = l;
+    return 0;
+}
+
+/* d21: how many of the test's threads are done. */
+unsigned int xhw_lt_done(const struct xhw_lt *t)
+{
+    unsigned int p, d = 0;
+    for (p = 0; p < XHW_MAX_CPUS; p++) {
+        if (((t->mask >> p) & 1u) != 0 && t->slot[p].done == 1) {
+            d++;
+        }
+    }
+    return d;
+}
+
+/* d21: the test's text (XenonHangWatchLockTestState), from a copy of the block; mailbox[PIR] as read. The
+ * loss is judged only when every thread is done: the sum of the takes minus the counter. */
+unsigned int xhw_lt_format(char *b, unsigned int max, const struct xhw_lt *t, const unsigned int *mailbox)
+{
+    unsigned int n = 0, p, k = 0, d = xhw_lt_done(t), takes = 0, counter;
+    char dig[2] = { 0, 0 };
+
+    counter = ((t->flags & XHW_LT_F_OWNLINE) != 0) ? t->line[1][0] : t->line[0][1];
+    for (p = 0; p < XHW_MAX_CPUS; p++) {
+        if (((t->mask >> p) & 1u) != 0) {
+            k++;
+            takes += t->slot[p].takes;
+        }
+    }
+    n = put(b, n, max, "run ");
+    n = putdec(b, n, max, t->run);
+    n = put(b, n, max, " pirs");
+    for (p = 0; p < XHW_MAX_CPUS; p++) {
+        if (((t->mask >> p) & 1u) != 0) {
+            dig[0] = (char) ('0' + p);
+            n = put(b, n, max, " ");
+            n = put(b, n, max, dig);
+        }
+    }
+    n = put(b, n, max, " flags 0x");
+    n = putxmin(b, n, max, t->flags);
+    n = put(b, n, max, ((t->flags & XHW_LT_F_NOKILL) != 0) ? " (no kill, " : " (kill, ");
+    n = put(b, n, max, ((t->flags & XHW_LT_F_OWNLINE) != 0) ? "counter in its own line)" : "counter in the lock's line)");
+    n = put(b, n, max, " 2^");
+    n = putdec(b, n, max, t->log2n);
+    n = put(b, n, max, " each: ");
+    n = put(b, n, max, (d == k) ? "done " : "running ");
+    n = putdec(b, n, max, d);
+    n = put(b, n, max, "/");
+    n = putdec(b, n, max, k);
+    n = put(b, n, max, " counter ");
+    n = putdec(b, n, max, counter);
+    n = put(b, n, max, " takes ");
+    n = putdec(b, n, max, takes);
+    n = put(b, n, max, " lost ");
+    if (d != k) {
+        n = put(b, n, max, "-");
+    } else if (takes >= counter) {
+        n = putdec(b, n, max, takes - counter);
+    } else {
+        n = put(b, n, max, "negative ");
+        n = putdec(b, n, max, counter - takes);
+    }
+    n = put(b, n, max, " lock ");
+    n = putdec(b, n, max, t->line[0][0]);
+    for (p = 0; p < XHW_MAX_CPUS; p++) {
+        const struct xhw_lt_slot *s = &t->slot[p];
+        if (((t->mask >> p) & 1u) == 0) {
+            continue;
+        }
+        dig[0] = (char) ('0' + p);
+        n = put(b, n, max, " | ");
+        n = put(b, n, max, dig);
+        n = put(b, n, max, ": started ");
+        n = putdec(b, n, max, s->started);
+        n = put(b, n, max, " done ");
+        n = putdec(b, n, max, s->done);
+        n = put(b, n, max, " takes ");
+        n = putdec(b, n, max, s->takes);
+        n = put(b, n, max, " waits ");
+        n = putdec(b, n, max, s->waits);
+        n = put(b, n, max, " fails ");
+        n = putdec(b, n, max, s->fails);
+        n = put(b, n, max, " left ");
+        n = putdec(b, n, max, s->left);
+        n = put(b, n, max, " tb ");
+        n = puthex(b, n, max, s->tb0u);
+        n = put(b, n, max, ":");
+        n = puthex(b, n, max, s->tb0l);
+        n = put(b, n, max, " ");
+        n = puthex(b, n, max, s->tb1u);
+        n = put(b, n, max, ":");
+        n = puthex(b, n, max, s->tb1l);
+        n = put(b, n, max, " mb ");
+        n = putdec(b, n, max, mailbox[p]);
+    }
+    return n;
+}
+
 /* d19: the observer's rows (xenon_hw_obs.c's header has the picture): the fixed text and the slots. */
 static void xhw_lay_text(struct xhw_obs *o, unsigned int row, unsigned int col, const char *s)
 {

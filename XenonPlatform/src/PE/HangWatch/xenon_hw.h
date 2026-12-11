@@ -325,6 +325,61 @@ unsigned int xhw_format(char *buf, unsigned int max, const struct xhw_state *st,
                         unsigned int ncpu, unsigned int mask, int beat_stalled, const char *why);
 int          xhw_claim(volatile unsigned int *period, unsigned int seen, unsigned int now);
 int          xhw_keep_span(unsigned int height, unsigned int font_h, unsigned int *lo, unsigned int *hi); /* d18 */
+/* d21: test (C), the lock test on the threads Tiger does not run (docs/platform-log.md, entry "d21").
+ * Tiger's take of the TLB lock, instruction for instruction (xenon_hw_lt.h), run in real mode by two or three
+ * of PIR 3, 4, 5 on a lock word and a counter of our own; a lost update is a double take. The block lies in
+ * unused RAM after the observer's stack; the code runs from XHW_OBS_CODE, entered like the observer (the two
+ * never run together). The offsets are fixed: xenon_hw_lt.c's code reads them. */
+#define XHW_LT_BLOCK        0x0810E000u
+#define XHW_LT_MAGIC        0x584C5431u   /* "XLT1" */
+#define XHW_LT_PIRS         0x38u         /* PIR 3, 4, 5 may be test threads */
+#define XHW_LT_F_NOKILL     0x1u          /* the wait without its reservation kill (that stwcx. becomes a nop) */
+#define XHW_LT_F_OWNLINE    0x2u          /* the counter in a line of its own (else next to the lock word) */
+#define XHW_LT_KILL_WORD    0x7CA0292Du   /* stwcx. r5,0,r5 */
+#define XHW_LT_NOP          0x60000000u
+#define XHW_LT_O_LOCK       0x08          /* header words the code reads */
+#define XHW_LT_O_COUNTER    0x0C
+#define XHW_LT_O_KILL       0x10
+#define XHW_LT_O_BLOCKS     0x14
+#define XHW_LT_O_LOOP       0x18
+#define XHW_LT_O_MAILBOX    0x1C
+#define XHW_LT_O_STOP       0x20
+#define XHW_LT_LOCK_LINE    0x080         /* 128-byte lines: the lock word (the counter at +4 by default) */
+#define XHW_LT_COUNT_LINE   0x100         /* the counter with XHW_LT_F_OWNLINE */
+#define XHW_LT_KILL_LINE    0x180         /* the word the wait's stwcx. kills its reservation on */
+#define XHW_LT_SLOTS        0x200         /* + PIR * 0x80: each thread's results */
+#define XHW_LT_S_PIR        0x00
+#define XHW_LT_S_STARTED    0x04
+#define XHW_LT_S_DONE       0x08
+#define XHW_LT_S_TAKES      0x0C          /* written after every 65536 takes, and at the end */
+#define XHW_LT_S_WAITS      0x10          /* entries into the wait (the lock was held) */
+#define XHW_LT_S_FAILS      0x14          /* stwcx. that failed after a free lock word */
+#define XHW_LT_S_LEFT       0x18          /* blocks of 65536 still to do */
+#define XHW_LT_S_TB0U       0x1C
+#define XHW_LT_S_TB0L       0x20
+#define XHW_LT_S_TB1U       0x24
+#define XHW_LT_S_TB1L       0x28
+
+struct xhw_lt_slot {
+    unsigned int pir, started, done, takes, waits, fails, left, tb0u, tb0l, tb1u, tb1l;
+    unsigned int pad[21];
+};
+
+struct xhw_lt {
+    unsigned int magic, version, lock, counter, kill, blocks, loop, mailbox, stop;   /* 0x00 to 0x20 */
+    unsigned int mask, flags, log2n, run;                                            /* for the reader */
+    unsigned int pad0[19];
+    unsigned int line[3][32];                       /* 0x080 the lock's, 0x100 the counter's, 0x180 kill */
+    struct xhw_lt_slot slot[XHW_MAX_CPUS];          /* 0x200 */
+};
+
+const char  *xhw_lt_config(unsigned int value, unsigned int *mask, unsigned int *flags, unsigned int *log2n);
+unsigned int xhw_lt_done(const struct xhw_lt *t);   /* the test threads that are done */
+unsigned int xhw_lt_format(char *b, unsigned int max, const struct xhw_lt *t, const unsigned int *mailbox);
+void         xhw_lt_main(void);                     /* xenon_hw_lt.c: the copied code, entered from the stub */
+void         xhw_lt_kill(void);                     /* the wait's reservation kill inside it */
+void         xhw_lt_end(void);
+
 unsigned int xhw_live_top(unsigned int status_top, unsigned int font_h);                              /* d20 */
 void         xhw_obs_rows(unsigned int status_top, unsigned int font_h, unsigned int *y);            /* d20 */
 unsigned int xhw_live_class(unsigned int vector);                                                     /* d18 */

@@ -37,6 +37,7 @@ bool XenonSMPInstallRelease(UInt32 startCpuAddr, bool lowPriorityPark, UInt32 ob
 // d19: the observer's PIR once its release loop is installed (0: none); whether a PIR runs Tiger
 // (released and not parked since).
 extern UInt32 gXenonSMPObserverPIR;
+extern UInt32 gXenonSMPTestMask;      // d21: PIRs running the lock test; never released to Tiger then
 bool XenonSMPPIRInTiger(UInt32 pir);
 
 // Single-CPU boot with XenonParkLowPriority: only lowers the priority of the parked threads.

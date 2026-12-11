@@ -87,6 +87,7 @@ static const UInt32 kStartCpuExpected[kStartCpuWords] = {
 static bool sReleaseInstalled = false;
 static UInt32 sParkEntryWord = kPPCBranchNext;
 UInt32 gXenonSMPObserverPIR = 0;                  // d19: the hang watch's observer thread, 0 none
+UInt32 gXenonSMPTestMask = 0;                     // d21: PIRs running the hang watch's lock test (test C)
 static volatile UInt32 sTigerPIRs = 1;            // d19: PIRs released to Tiger and not parked since
 
 UInt32 XenonSMPCurrentPIR(void) {
@@ -210,6 +211,10 @@ kern_return_t XenonSMPReleaseThread(UInt32 pir, UInt32 startCpuAddr) {
   }
   if (pir == gXenonSMPObserverPIR) {
     IOLog("XenonSMP: PIR %lu is the hang watch's observer, not released\n", (unsigned long) pir);
+    return KERN_FAILURE;
+  }
+  if (((gXenonSMPTestMask >> pir) & 1) != 0) {
+    IOLog("XenonSMP: PIR %lu runs the hang watch's lock test, not released\n", (unsigned long) pir);
     return KERN_FAILURE;
   }
 
