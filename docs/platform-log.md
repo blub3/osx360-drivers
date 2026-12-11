@@ -4,6 +4,11 @@ Non-GPU platform work on Mac OS X 10.4.11 for the Xbox 360 Slim. GPU results sta
 
 ## Next step
 
+**05:17 (2026-12-11): T7 on `hw21` hung after about 14.7 min with PIR 0, 1, 2 (last ping 05:16:20); the observer saw all three before; the lock owner's patch refused all eight places (my bug, fixed in `76071af`, not built)** (entry "T7").
+- **Next:**
+  - read P1 to P3 when the lead sends them: n, the phase cell, L/h, and the three slots' d, s, k and samples, against d19's table and the d20 additions;
+  - then, if the lead wants the holder named, d21 = d20 + `76071af` (build, archive, O3 expecting `0 1 2`).
+
 **22:04 (2026-12-10): d20 built (host lane, the lead's order of 21:42): `XH21.MKE` `c979be92…` for `hw21`, the runner `next7.sh` dry-run; nothing on the Xbox** (entry "d20").
 - `9c45116` on `platform/hw1-hangwatch`. Two clean G5 builds `f8b6028b…`, 502 imports as d19, host test PASS, mode check PASS.
 - The repairs: names at boot, the live row at 672, three slots picked up as they start, phase cells. The holder of 0x5180 named by `mfsprg rD,0` at all eight take places (proof table in the entry), key `XenonHangWatchLockOwner`, on in `hw21`.
@@ -404,6 +409,28 @@ make -C XenonPlatform OSX_VERSION=tiger DARLING_SHELL= AS=/usr/bin/as \
 ```
 
 - Firmware passes no boot-args and the console has no working NVRAM. Test builds enable a feature with a personality property in the test mkext, for example `XenonPmapStats`.
+
+## 2026-12-11: T7 on `hw21` (d20): PIR 0, 1, 2 under the storm hung after about 14.7 minutes; the observer saw all three before; the lock owner's patch refused all eight places because of a bug of mine (fixed, not built)
+
+The owner's words: "Let's go" (04:51, in the lead's thread, to the lead's question of 2026-12-10 22:08). The lead passed them on; they cover T7 only. The lead staged `hw21`, and the owner started it with the eject button at 04:54:39 (a cache boot, one processor). I claimed the desk with quiet=yes at 04:56. The runner was `next7.sh` (`91b5f926…`, with `O4_GATE=0`: O4 recorded and not judged, as the lead decided). The records are in `session-baseline/2026-12-10-evening/T7` and on the G5 in `osx360-build/platform/records/2026-12-11/T7`. Times are from the runner and `date`.
+
+| Criterion | Result |
+| --- | --- |
+| O4 | not judged. Published: "(0 of 8 patched; 0x9d4b4 0x9d82c 0x9d974 0x9dc18 0xa0170 0xa0350 0xa2ca8 0xa2dac)". Tiger's TLB path was unchanged, so Tiger here is the same as in T1 to T6b |
+| O1 (04:59:06) | PASS. Passes 33 to 47 in 2 s (+14), rate 1,677,725, frozen 0, full 1. 4 words, all with addresses: L 0x5180, 0x003e1200, 0x003e11e0, 0x003e0830, each the same physical address as virtual. 3 slots, phase `w`, PIRs `0 - -`, slot 0's d +762 |
+| O2 | PASS. Median 1.63 s before, 1.68 s after, ratio 1.032 |
+| H6 | PASS. PIR 0 drew 3.22 ms a second |
+| O3 (05:01:46) | FAIL as written, but only on the order I predicted. Slot 0 is PIR 0, slot 1 PIR 1, slot 2 PIR 2, each d rising (+609, +576, +609 in 2 s), passes +15, L 0, h `-` |
+| The run | "3 RUNNING" 05:01:39. Last ping 05:16:20, last burst B479 at 05:16:16, last recorder line 05:16:17 (`av=3`), STOP 05:16:49. About 14.7 min with three running, 477 bursts |
+
+- **The order of the slots** [measured]: with `r3-start` "2 1", PIR 2 started first: its d was higher in both O3 reads (2311 vs 1241). Yet it sits in slot 2. So the logical number follows the PIR here, not the start order. The d20 entry's [inferred] "slot 1 is PIR 2" was wrong, and O3's PIR check should expect `0 1 2`.
+- **Before the stop** [measured, `run.log` SUMMARY]: ping replies never more than 0.2 s apart; stalls 0; KW 2007 reads, 1 not 0. The hang came all at once, as in T1 to T6b.
+- **Why the patch refused** [measured on the PC]:
+  - `lockSiteMatches` marked "no lwarx found" with `lw = -1`. A real hit is an offset from -1 to -16, so `if (lw < 0)` refused every place.
+  - Compiled on the host and run on the words of `mach_kernel.tiger` (`def99c6e`, `otool -t` on the G5): the old code refuses all eight. With `lw = 0` and `lw == 0`, it matches exactly the eight (r5 r2 r5 r2 r0 r0 r0 r0) and none of the other 18 `li rD,1` words in 0x9d000 to 0xa2fff.
+  - The fix is `76071af` on `platform/hw1-hangwatch`. It is not built, and it has no hardware test.
+  - The d20 entry's host test did not cover this function. The proof table in that entry stands; only the check that guarded the patch was wrong.
+- **The photos:** the owner's, by the lead. Not read yet.
 
 ## 2026-12-10: d20, the observer repaired and the lock's holder named; `XH21.MKE` for `hw21`; the sitting's criteria and run sheet (host lane, after the lead's message of 21:42 to 22:03 by `date`; written before any run; the owner's 19:58 order "build the proposed observer" covers the repair, through the lead; nothing done to the Xbox)
 
