@@ -1289,4 +1289,48 @@ before rounds 2 and 3 stayed 0.71 and 0.72 after 30 s):
 
 Every switch accepted as modelled in the dry run; back to 20 1 0 0 at 12:58:55; health PASS
 12:59:03 (8 MiB round trip, `say` 0, 17 crash logs, no panic); desk released 12:59:14.
-The owner's counts: to follow.
+The owner's words on the three rounds (in the lead's thread, received about 12:59, verbatim):
+
+    12:51:00: 1. missing beginning  2. missing beginning and crackles  3. missing beginning
+              4. missing beginning  5. missing beginning and crackles
+    12:53:30: 1. louder, missing beginning and crackles  2. louder, missing beginning and more
+              crackles  3. louder, missing beginning and less crackles  4. louder, missing
+              beginning and less crackles  5. louder, missing beginning and no crackles
+    12:56:45: 1. complete and crackles  2. complete and no crackles  3. complete and crackles
+              4. complete and crackles  5. complete and no crackles
+
+| Round | Whole W | With crackle |
+| --- | --- | --- |
+| R7-new (gain 20, swap on) | **0 of 5** | 2 of 5 |
+| R7-old (the default's sound, about 18 dB louder) | **0 of 5** | 4 of 5 |
+| R7-AB (gain 20, swap on, keep 1, idle 4) | **5 of 5** | 3 of 5 |
+
+**What it shows.**
+
+- **AU-1, the lost beginning:** the default's sound loses it as the new sound does (0 and 0 of
+  5): the level fix does not cause it (W(new) ≥ W(old) − 1 holds). With the channel kept
+  running and the idle signal of ±4 LSB (−78 dBFS) **all five are complete**, against 0 of 10
+  without: candidates A and B together fix AU-1 on HDMI in this run. A alone was not run, so
+  whether the idle signal is needed (S1: something mutes on near silence) or the running
+  channel alone is enough (S2) is still open; one round of `set 1 0` decides it.
+- **The crackle** is in all three rounds, 9 of 15 sentences, the most in the default's louder
+  sound (4 of 5, "more crackles" in run 2): it is older than the byte-order fix and A and B do
+  not touch it. K3's "clean" failed on a fault the default has too; that does not change K3's
+  result.
+- **Candidates for the crackle:** (1) timing: the timer's ticks run at 72 % of their rate here
+  (K2: +3,360/s against about 4,630/s when interrupts are always on), with gaps as long as the
+  screen copy's bands; late time stamps or a late position put the family's erase head or the
+  HAL's writes in the wrong place, so zeros or old samples play inside a sentence. 0 clip
+  errors does not exclude it: the family reports only a position more than one buffer ahead.
+  (2) the HDMI path or the television, level-dependent (louder, more crackle). (3) the clip
+  loop: read 13:05, the range and the wrap are the family's, nothing found.
+
+### Next step
+
+Host lane: a candidate `au8` from `b0d6248` with the timer study of this branch (`89de3bf`,
+`125b612`: per engine run the ticks, the longest gap between ticks and the late and lost
+wraps, in `system.log`), built from clean on the G5 and composed on `XRSN.MKE`, the keys
+`XenonAudioSampleSwap` 1, `XenonAudioGainTop` 20, `XenonAudioKeepRunning` 1,
+`XenonAudioIdleSignal` 4 in the plist. Its run: the rounds of `au7` again with the crackle
+counted against the default's sound (criteria written before), one round of A alone, and the
+timer's counts beside each crackle; the rear connector if the owner can plug it in.
