@@ -52,8 +52,9 @@ def main():
     sc = open(os.path.join(d, 'run1.txt')).read()
     check('E3', 'selfcheck word' not in sc and len(rows) == 32,
           '%d test lines, every base word equal to the list\'s' % len(rows))
-    check('E8', 'selfcheck list forms=175 set=35 other=140' in sc and 'selfcheck reserved n=12' in sc
-          and 'selfcheck bad=0' in sc, '175 forms: 35 taken, 140 refused; 12 reserved-field words refused')
+    check('E8', 'selfcheck list forms=175 set=35 other=140' in sc and 'selfcheck reserved n=11 taken as the base form' in sc
+          and 'selfcheck notmine n=1' in sc
+          and 'selfcheck bad=0' in sc, '175 forms: 35 taken, 140 refused; 11 reserved-field words taken as the base form, 1 other word refused')
     bad4 = [n for n, r in rows.items() if any(int(r[k]) != v for k, v in FULL.items())]
     check('E4', not bad4 and len(rows) == 32, '32 instructions x %d cases%s' % (FULL['cases'], (' wrong: ' + ' '.join(bad4)) if bad4 else ''))
     total = sum(int(r['cases']) for r in rows.values())

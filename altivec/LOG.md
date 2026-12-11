@@ -917,7 +917,410 @@ result with unequal shift counts, or on the G5's exact `vlogefp` bits,
 relies on what the manual leaves to the implementation; it gets other
 values on the Xenon, and nothing in the kernel can change that.
 
+## 2026-12-06: AV-5, host part: the emulator on a trap, in user mode on the G5
+
+Task 4 of `docs/threads/altivec.md` (the lead, 12:23). Branch
+`altivec/av5-host`, cut from `altivec/census` (65eeee3). Nothing on the Xbox.
+
+### The harness (written 12:10 to 12:29)
+
+`src/avtest.c` (AV-1's program) has four new options; without them it runs
+as before.
+- `-trap NAME` (may be given several times), `-trap-emu` (every form AV-4's
+  emulator takes): the chosen forms run from a copy of their stub in a page of
+  their own (`mmap`, 8 KB). In the copy the word's primary opcode 4 or 31 is
+  replaced by 1, the other 26 bits stay; the copy is flushed to the
+  instruction cache (`dcbst`, `sync`, `icbi`, `isync`). Opcode 0 is not used:
+  on the 970, opcode 0 with extended opcode 256 is `attn`, and 4 -> 0 would
+  turn `vaddubs` into that word. Whether `attn` is enabled on this G5 is not
+  known.
+- The SIGILL handler acts only on such a word in that page. It takes the
+  primary opcode back from the table and the other 26 bits from the trapping
+  word, copies the 32 vector registers and VSCR out of the signal context
+  (`uc_mcontext->vs.save_vr`, `save_vscr[3]`), calls `av_emu`, writes them
+  back, sets `ss.srr0` to the next word and returns; sigreturn loads the
+  context. It refuses (and the signal goes on as an ordinary trap) when
+  `vs.save_vrvalid` is not 0xFFFFFFFF (the kernel did not put every register
+  in the context; AV-1's harness sets VRSAVE to all ones during a run) or
+  when `av_emu` does not take the word.
+- `-trap-nowrite`: a self-test; the handler steps over the word but writes
+  nothing back.
+- `-list-emu`: the names of the forms that `-trap-emu` forces.
+- The counts go to standard error: `emulated N traps (context without all
+  registers X, refused Y)`. Standard output is unchanged, so a run is
+  compared with `reference/g5.txt` byte for byte.
+- `Makefile`: `build/av_emu.o` from `emu/av_emu.c` as `emu/Makefile` builds it
+  for the kernel (`gcc-4.2 -mkernel`), linked into `avtest`.
+
+### Pass criteria (written 12:29, before the first run)
+
+- **T0** `make clean all` on the G5 passes B1 to B4 (`tools/check-build.sh`).
+- **T1** A run without options: its SHA-1 equals `reference/g5.txt.sha1`
+  (8f2e6b09…). If not, the difference is reported and T2 to T3 are judged
+  against this run instead.
+- **T2** For each name of `-list-emu`, `avtest -trap NAME`: standard output
+  byte-identical to the reference; standard error `emulated` > 0, `context
+  without all registers 0`, `refused 0`; exit status 0.
+- **T3** `avtest -trap-emu`, twice: both byte-identical to the reference;
+  `emulated` equals the sum of the T2 counts; 0 and 0; exit status 0.
+- **T4** The control `avtest -trap-emu -trap-nowrite`: it must differ.
+  `avcompare.py --table` reports `wrong result` for every forced form that
+  writes a register (all but `dst`, `dstt`, `dstst`, `dststt`, `dss`,
+  `dssall`), and nothing for any other form. This shows the traps really
+  happened and the write-back is what makes T2 and T3 right.
+
+### Run 1 (12:31, commit 1da2030): failed; sigreturn ignores the vector state
+
+G5 load 0.99 before, 1.62 after. T0 passed (B1 to B4). T1 passed: the plain
+run is byte-identical to `reference/g5.txt`. Every forced word trapped and
+was emulated (35 forms, 0 refused, every context held all 32 registers), and
+stepping over the word worked. But the 29 forms that write a register came out
+with vD unchanged (`d0d1…df`, its value before): their lines were the same as
+in the control without write-back. The 6 stream forms passed. T3 also counted
+4304 traps against 4313 summed in T2 (open; see run 2).
+
+A probe (not kept; 12:33 to 12:34, `~/osx360-build/altivec/sigvec/`) found
+why. A SIGILL handler on the G5 sets v3 in four ways; v3 after the return:
+
+| The handler changes | VRSAVE 0x10000000 | VRSAVE 0xFFFFFFFF |
+| --- | --- | --- |
+| SRR0 only | unchanged | unchanged |
+| `uc_mcontext->vs.save_vr[3]` and SRR0 | unchanged | unchanged |
+| also the second copy at `uc_mcontext` + 0x408 (its `vs` at + 0x660) and its SRR0 | unchanged | unchanged |
+| the live v3 (`lvx` in the handler) and SRR0 | **the new value** | **the new value** |
+
+In every case `uc_mcsize` was 1032 (0x408: the 32-bit context with the
+vector state), `save_vrvalid` equalled VRSAVE, and the two copies were equal
+when the handler was entered. Read in Leopard's `libSystem` with `otool`
+(`__finish_sigtramp`): for the styles 50 and 55 it compares the 32-bit
+context with the copy at + 0x408 (state, then 0x108 bytes of floating point,
+then for 55 the 0x240 bytes of vector state) and calls `sigreturn` with
+style 35 if they differ, else with the copy and style 45 (40 or 30 without
+vectors). Which of these the kernel loads the vector state for was not read
+(xnu-1228's `sigreturn` is not on this computer, and web reading is paused):
+**measured is only that none of the four changes the registers through
+the context.** On Tiger (xnu-792, the Xbox) it is not known.
+
+Change for run 2: the handler also loads all 32 registers and VSCR into the
+unit (`av_pre_setall` in `src/harness.s`), after writing the context as
+before. The criteria T0 to T4 stay as written.
+
+### Run 2 (12:36): T2 passed; T3 and T4 failed on a count only
+
+G5 load 0.16 before, 0.62 after. T0, T1 passed. **T2 passed: 35 of 35
+forms, each forced alone, byte-identical to the reference.** Both `-trap-emu`
+runs were byte-identical to the reference, and the control differed in
+exactly the 29 forms that write a register. But both counted 4304 traps
+against a T2 sum of 4313: `-trap NAME` chose forms by name or base name (as
+`-only` does), so `-trap dst` also forced `dstt`, `-trap dss` also `dssall`,
+`-trap dstst` also `dststt`: 4 + 1 + 4 = 9 traps counted twice. The harness,
+not the emulator: `-trap` now takes the exact name only, so that each T2 run
+forces exactly one form. The criteria stay as written.
+
+### Run 3 (12:36 to 12:37): passed
+
+G5 (Mac OS X 10.5.8, xnu-1228.15.4) load 0.57 before, 1.14 after. Output of
+`tools/g5-trap.sh`: `emu/results/g5-trap.txt`.
+
+| Criterion | Result |
+| --- | --- |
+| T0 | pass: B1 to B4 (459 stub words) |
+| T1 | pass: the plain run is byte-identical to `reference/g5.txt`, SHA-1 8f2e6b09… |
+| T2 | **pass: 35 of 35 forms, each forced to trap alone, byte-identical**; 0 refused, every context held all 32 registers |
+| T3 | **pass: all 35 forms forced at once, twice: both byte-identical (SHA-1 8f2e6b09…), 4304 traps each, = the T2 sum** |
+| T4 | pass: without write-back, 4279 of 4304 lines differ, in exactly the 29 forms that write a register; the 6 stream forms and every other form equal |
+
+Traps per form: 163 for each two- and three-operand form, 96 for `vupkhpx`
+and `vupklpx`, 12 `mtvscr`, 4 `mfvscr`, 4 each `dst`, `dstt`, `dstst`,
+`dststt`, `dss`, 1 `dssall`.
+
+So AV-4's emulator, called from a trap on the vector state of the
+interrupted thread, gives AV-1's reference results bit for bit, form by form
+and all at once. What this does not show: the kernel path (no kernel code
+ran), Tiger's signal path, and anything about the Xenon.
+
+### Speed (12:39 to 12:43): one instruction, real and emulated, on the G5
+
+`emu/emubench.c`, run by `tools/g5-bench.sh`; output `emu/results/g5-bench.txt`.
+G5: PowerMac11,2, 2 processors, `hw.cpufrequency` 2,000,000,000,
+`hw.tbfrequency` 33,330,403 (30 ns per tick). Load 0.25 to 0.99 during the
+runs (the other building threads; `nice`). Every time is the minimum over
+repetitions: real 40 runs of 4096 copies, `av_emu` 5 x 200,000 calls, trap
+5 x 4,000 round trips.
+
+- **Real, independent**: 4096 copies that do not depend on each other
+  (vD = v3, vA = v4, vB = v5, vC = v6), minus an empty stub: throughput.
+- **Real, dependent**: every operand field v3, so each copy waits for the one
+  before: latency. (For `mfvscr`, `mtvscr`, `dst`, `dstst`, `dss` the same
+  word.)
+- **`av_emu`**: one call on a state in memory, the kernel's object (`gcc-4.2
+  -mkernel -O2`).
+- **Trap round trip with emulation**: the forced word through a SIGILL
+  handler that does what `avtest -trap` does (copy 32 registers and VSCR out
+  of the context, `av_emu`, write the context and the unit, step over the
+  word), with VRSAVE all ones.
+
+Build C (12:42, two runs; the table is run 1, run 2 agrees within 1% for the
+real and `av_emu` columns and 4% for the traps):
+
+| Form | Real, independent: ns (cycles) | Real, dependent: ns (cycles) | `av_emu`: ns (cycles) | `av_emu`, build B: ns | Trap round trip with emulation: µs | Trap / real |
+| --- | --- | --- | --- | --- | --- | --- |
+| `vmuloub` | 0.50 (1.0) | 2.49 (5.0) | 235.1 (470) | 180.0 | 40.6 | 81577 |
+| `vmulouh` | 0.50 (1.0) | 2.49 (5.0) | 109.6 (219) | 112.4 | 39.6 | 79562 |
+| `vmulosb` | 0.50 (1.0) | 2.49 (5.0) | 309.9 (620) | 306.9 | 40.5 | 81325 |
+| `vmulosh` | 0.50 (1.0) | 2.49 (5.0) | 160.1 (320) | 156.6 | 40.1 | 80548 |
+| `vmuleub` | 0.50 (1.0) | 2.49 (5.0) | 235.1 (470) | 179.1 | 40.6 | 81429 |
+| `vmuleuh` | 0.50 (1.0) | 2.49 (5.0) | 110.0 (220) | 109.2 | 40.1 | 80530 |
+| `vmulesb` | 0.50 (1.0) | 2.49 (5.0) | 311.7 (623) | 307.6 | 39.9 | 80129 |
+| `vmulesh` | 0.50 (1.0) | 2.49 (5.0) | 151.8 (304) | 146.0 | 38.8 | 77971 |
+| `vsum4ubs` | 0.50 (1.0) | 2.49 (5.0) | 149.4 (299) | 146.4 | 40.1 | 80430 |
+| `vsum4shs` | 0.50 (1.0) | 2.49 (5.0) | 224.1 (448) | 232.5 | 39.9 | 80188 |
+| `vsum2sws` | 0.50 (1.0) | 2.49 (5.0) | 64.7 (129) | 60.1 | 40.4 | 81038 |
+| `vsum4sbs` | 0.50 (1.0) | 2.49 (5.0) | 284.2 (568) | 280.0 | 40.3 | 80822 |
+| `vsumsws` | 0.50 (1.0) | 2.49 (5.0) | 72.0 (144) | 58.2 | 40.3 | 80979 |
+| `vmhaddshs` | 0.50 (1.0) | 2.49 (5.0) | 448.7 (897) | 466.1 | 40.7 | 81726 |
+| `vmhraddshs` | 0.50 (1.0) | 2.49 (5.0) | 449.9 (900) | 459.5 | 40.7 | 81729 |
+| `vmladduhm` | 0.50 (1.0) | 2.49 (5.0) | 321.6 (643) | 333.2 | 40.7 | 81769 |
+| `vmsumubm` | 0.50 (1.0) | 2.49 (5.0) | 260.6 (521) | 276.9 | 39.2 | 78646 |
+| `vmsummbm` | 0.50 (1.0) | 2.49 (5.0) | 336.4 (673) | 352.5 | 40.7 | 81712 |
+| `vmsumuhm` | 0.50 (1.0) | 2.49 (5.0) | 189.3 (379) | 210.8 | 40.2 | 80731 |
+| `vmsumuhs` | 0.50 (1.0) | 2.49 (5.0) | 235.8 (472) | 256.5 | 40.5 | 81330 |
+| `vmsumshm` | 0.50 (1.0) | 2.49 (5.0) | 242.8 (486) | 267.7 | 39.0 | 78381 |
+| `vmsumshs` | 0.50 (1.0) | 2.49 (5.0) | 319.4 (639) | 342.1 | 40.3 | 80826 |
+| `mfvscr` | 5.49 (11.0) | 5.49 (11.0) | 44.1 (88) | 45.0 | 39.7 | 7232 |
+| `mtvscr` | 5.49 (11.0) | 5.49 (11.0) | 26.0 (52) | 26.5 | 40.2 | 7318 |
+| `vaddcuw` | 0.50 (1.0) | 1.00 (2.0) | 59.0 (118) | 60.2 | 40.1 | 80412 |
+| `vsubcuw` | 0.50 (1.0) | 1.00 (2.0) | 62.6 (125) | 63.1 | 40.4 | 81188 |
+| `vpkpx` | 0.52 (1.0) | 1.00 (2.0) | 162.3 (325) | 134.0 | 40.3 | 77411 |
+| `vupkhpx` | 0.52 (1.0) | 1.00 (2.0) | 90.4 (181) | 111.2 | 40.3 | 77439 |
+| `vupklpx` | 0.52 (1.0) | 1.00 (2.0) | 103.4 (207) | 106.0 | 40.4 | 77763 |
+| `dst` | 4.99 (10.0) | 4.99 (10.0) | 20.0 (40) | 21.5 | 40.1 | 8036 |
+| `dstst` | 4.99 (10.0) | 4.99 (10.0) | 17.0 (34) | 18.5 | 40.3 | 8074 |
+| `dss` | 4.99 (10.0) | 4.99 (10.0) | 21.0 (42) | 21.9 | 39.6 | 7939 |
+
+Once per run:
+
+| Round trip | Run 1 | Run 2 |
+| --- | --- | --- |
+| Null trap (the handler only steps over the word), VRSAVE all ones | 38.3 µs | 37.0 µs |
+| Null trap, VRSAVE one bit (v3) | 37.9 µs | 37.6 µs |
+| One `getppid` system call, for scale (not the trap path) | 1.61 µs | 1.59 µs |
+
+What the numbers say:
+- On the G5 every form of the set runs at one per cycle (0.50 ns); a chain
+  of dependent ones takes 5 cycles each for the multiply and sum forms and 2
+  for `vaddcuw`, `vsubcuw`, `vpkpx`, `vupkhpx`, `vupklpx`. `mfvscr` and
+  `mtvscr` take 11 cycles, `dst`, `dstst`, `dss` 10 (all in a row of 4096).
+- `av_emu` takes 17 to 450 ns (34 to 900 cycles): the stream forms and
+  `mtvscr` least, `vmhaddshs` and `vmhraddshs` most. For the 27 compute
+  forms (59 to 450 ns) that is 118 to 900 times the real instruction's
+  throughput; for `mfvscr`, `mtvscr`, `dst`, `dstst`, `dss` (17 to 44 ns
+  against 5.0 to 5.5 ns) 3.4 to 8 times.
+- **Placement matters**: build B (12:40; the same `av_emu.o`, at another
+  address because the benchmark's own code was different) gave up to 24%
+  more or less per form (column "build B"; `vmuloub` 180 against 235 ns,
+  `vupkhpx` 111 against 90). Builds A (12:39) and C agree within 4%. So each
+  `av_emu` number is good to about a quarter; AV-7 must measure its own
+  build.
+- **In user mode the signal is everything**: a round trip costs 37 to 41 µs
+  (74,000 to 82,000 cycles), about 80,000 times the real instruction; a null
+  trap costs 37 to 38 µs, so the emulation inside it (about 2 µs with the
+  copies) is in the noise. VRSAVE did not change the null trap measurably.
+  The kernel path (section 2 of the design) has no signal delivery and no
+  sigreturn; it was not measured, because no kernel code may run here. The
+  system call shows that one entry into Leopard's kernel and back costs
+  1.6 µs on this G5; what the trap path costs in the kernel is not known.
+- In each run the first emulated trap (of 640,000) found a context without
+  all 32 registers (`save_vrvalid` not all ones), although VRSAVE was all
+  ones at the trap: the thread's vector state had been saved earlier, under
+  the VRSAVE of the C code, and was not live again. The saved state follows
+  the VRSAVE of the moment it was saved. This matters for the kernel design.
+
+### The kernel design and the note (12:44 to 12:48)
+
+- `emu/KERNEL-DESIGN.md` (0df0f77): where the trap arrives (`perfTrapHook`,
+  `trap.c:138-139`), where the registers are (live or in the savearea; two
+  ways to reach them, the one in the unit proposed), VSCR and VRSAVE through
+  the trap's savearea, cost, six processors, what the census must answer
+  (section 7), pages to read (section 8).
+- `coordination/notes/platform.md`, entry of 12:48: what `XenonPlatform`
+  would need. Information only, nothing to do before the census.
+
+### The reading for the design (12:50 to 13:03)
+
+Web reading allowed again (the lead, 12:25, quoting the owner at 12:24:
+"Yes, same terms"). Public source only, saved into a folder of its own in
+this session's scratch space, never run, read with `grep`, `sed` and Python
+`-I`; the addresses are in `coordination/notes/lead.md`. Offsets checked
+in the Tiger kernel on the G5 with `otool -tv` (MD5 `def99c6e…`, load 0.02
+at 12:58). `emu/KERNEL-DESIGN.md` now says, with file, line and address:
+
+- **The word**: `Emulate64` has already fetched it and stored it in
+  `save_misc2` (savearea + 0x58; fetch 0xb1588, store 0xb159c); the hook
+  needs no `copyin`. On the way to the hook nothing changes `save_srr0`
+  (only an emulated word gets + 4). A thread that runs a virtual machine
+  passes along before the fetch: the hook refuses when `runningVM`
+  (0x08000000) is set in `spcFlags` (per_proc + 0x14, 0xb1550).
+- **Interrupts are off at the hook** for user traps too (`trap.c:151-155`;
+  turned on only at `:402-403`, after the hook).
+- **Every offset the hook needs**, each found in a kernel routine that uses
+  it: per_proc + 0x200 from the thread, `VMX_owner` + 0x34, `cpu_number`
+  + 0x0, `liveVRS` + 0x30, `curctx` thread + 0x1B0, `VMXcpu` + 0x18,
+  `save_vscr` + 0x1C0 (word 3 + 0x1CC), `save_vrsave` + 0x1BC,
+  `save_vrvalid` + 0x7C. Masks: illegal instruction 0x00080000, MSR[PR]
+  0x00004000.
+- **Lazy switching on six processors**: with more than one processor every
+  context switch saves the outgoing thread's live vector context
+  (`pcb.c:142-155`); `vec_save`, `toss_live_vec`, `find_user_vec` turn
+  interrupts off themselves and may be called from the hook;
+  `toss_live_vec` clears the owner on the other processor atomically.
+  `vec_save` with VRSAVE 0 throws the live context away (way 1's limit).
+  Way 1 is now fully described (for case B); the proposal stays way 2.
+- **The sigreturn finding of Run 1, explained**: `sendsig` gives a thread
+  with vector state the style 60 (50 + 5 + 5, dual context); neither Libc's
+  trampoline nor `sigreturn` knows 60, and `sigreturn`'s `default` is the
+  32-bit context without vectors. Same in Tiger's source, and every task on
+  the Xbox has the 64-bit register set (`task.c:405`; `is_64signalregset`
+  at 0x4142c returns that bit). So on Tiger too a handler must write the
+  live registers (not measured there).
+
+Left not known, needing the Xbox: which exception the Xenon raises for a
+missing form and with what SRR0 (census); case B (user mode, VEC off, a
+later sitting); whether each hardware thread has its own vector registers
+(`VMX128-SOURCES.md` has no source on it); the kernel path's cost (AV-7).
+
+## 2026-12-07: AV-4 open point: reserved fields on the G5
+
+The lead, 06:47 by its message (the owner away for an hour): one open item of this log
+that needs the G5 but neither the owner nor the Xbox. The one left is
+AV-4's "What the G5 does with such words was not tried": `av_emu` refuses a
+word of its set with a reserved field not zero (the kernel would then send
+`SIGILL`, as today). Whether a real Mac does the same decides whether the
+emulator matches it there.
+
+`emu/rsvprobe.c` (target `build/rsvprobe`, not in `all`): the set's ten
+forms that have reserved fields (`mfvscr`, `mtvscr`, `vupkhpx`, `vupklpx`,
+`dst`, `dstt`, `dstst`, `dststt`, `dss`, `dssall`), each reserved bit alone
+and all at once: 78 words. Each runs on the G5 in a child process through
+AV-4's `harness.s` (all 32 vector registers and VSCR in and out), so a trap
+ends only the child. A word that runs is compared with its form's word
+without the bit, on the same inputs.
+
+### Criteria (written 06:46, before the first run)
+
+- **R1** Every base word runs on the G5, twice with the same registers, and
+  `av_emu` takes it as its form (`bad=0`).
+- **R2** Every variant is classified: trap, runs with the base's result, or
+  runs with another result; `g5_other=0`; `emu_takes=0` (the emulator
+  refuses all, as written).
+- **R3** The self-checks: opcode 0 traps, `mfvscr` into v5 instead of v3
+  shows as a difference (`selfcheck pass`).
+- **R4** Two runs give byte-identical output.
+
+The finding is the classification itself; no result of it is a failure. If
+some variants run like their base, the emulator differs from a real Mac for
+those words, and whether it should ignore those bits is a question for the
+design (`emu/KERNEL-DESIGN.md`), not changed in this block.
+
+### Result, 2026-12-07 06:46 to 06:47 (G5, load 0.43, commit `8147562`)
+
+Built from clean (`make clean`, `make build/rsvprobe`), run twice:
+`emu/results/g5-rsv.txt` (SHA-1 `95340479…`, both runs byte-identical).
+
+| | |
+| --- | --- |
+| R1 base words | pass: all 10 run, twice the same, `av_emu` takes each (`bad=0`) |
+| R2 variants | pass: 78 classified, `g5_other=0`, `emu_takes=0` |
+| R3 self-checks | pass: opcode 0 traps (`SIGILL`), `mfvscr` into v5 shows `v3,v5` |
+| R4 repeat | pass: SHA-1 equal |
+
+**Finding: the G5 ignores every reserved field of these ten forms.** All
+78 variants run, none traps, and each gives exactly its base word's 32
+vector registers and VSCR (for example `mfvscr` with vA and vB all ones,
+`0x107FFE04`; `mtvscr` with vD and vA all ones, `0x13FF2644`; `dss` with
+bits 7, 8, rA, rB and bit 31 all set, `0x7DBFFE6D`). `av_emu` refuses all
+78, so for these words the emulator does not do what a real Mac does: the
+kernel would send `SIGILL` where a G5 runs the word.
+
+What this does not show: only the G5 (PowerPC 970) was measured, not a G4;
+for `dst` and `dss` there is no register result, so "the same" means only
+no trap and no register changed; what the Xenon does with these words is
+not known (the census probes the words without reserved bits); what the
+manual says about reserved fields in an instruction was not read in this
+block. Compilers do not set these bits, so a program meets such a word only
+by hand-written code.
+
+Not changed: the emulator. Taking these words as their base form (masking
+the reserved fields in `decode`, and `emutest`'s reserved list changing
+from "refused" to "taken as the base") is about ten lines; it is the next
+host step if wanted, and the design's question in the meantime.
+
+## 2026-12-07: the emulator takes words with reserved fields as the G5 does
+
+The lead, 06:56 by its message: "yes, make the emulator take these words as
+the G5 does (the project's rule: where results must match a real Mac, the
+G5 is the reference)"; the 78 words become a host test against the G5's
+recorded results, word for word; the existing tests still pass; on this
+branch only, nothing merged, nothing on the Xbox, the census build
+untouched.
+
+The change: `decode` in `emu/av_emu.c` no longer looks at the reserved
+fields of `mfvscr`, `mtvscr`, `vupkhpx`, `vupklpx`, `dss` and the X-form
+bits 7, 8 and 31 of `dst`, `dstst`, `dss`. The test: `rsvprobe -record`
+writes the G5's 32 registers and VSCR after each of the 10 base words and
+78 variants, with the inputs (`emu/results/g5-rsv-regs.txt`);
+`emu/rsvcheck.c` runs `av_emu` (the kernel build's object) on those inputs
+and compares every register and VSCR.
+
+### Criteria (written 06:56, before the first run)
+
+- **T1** The recording: two runs of `rsvprobe -record` on the G5
+  byte-identical; 88 records, no `norec`.
+- **T2** Before the change, `rsvcheck` fails: 10 taken and equal, 78
+  refused (the test sees the old behaviour).
+- **T3** After the change: `rsvcheck words=88 taken=88 equal=88 bad=0`;
+  with `-plant 5` exactly one record differs (`bad=1`).
+- **T4** `rsvprobe` (the census of the variants): as at 06:47 except
+  `emu=takes` on all 78 (`emu_takes=78`).
+- **T5** The existing tests: `tools/g5-emu.sh` (E1 to E8 and K1, K2; E8's
+  reserved line changed to "taken as the base form"), `run1.txt` differs
+  from the stored one only in the self-check lines; `tools/g5-trap.sh`
+  (T0 to T4) passes.
+- **T6** Nothing in `census/` changes.
+
+### Results, 2026-12-07 06:56 to 06:59 (G5, load 0.04 to 1.5)
+
+| | |
+| --- | --- |
+| T1 recording | pass: two runs byte-identical (SHA-1 `e24b066f…`), 88 records, no `norec`; stored as `emu/results/g5-rsv-regs.txt` |
+| T2 before the change | pass: `rsvcheck words=88 taken=10 equal=10 bad=78` (the 78 refused), exit 1 (`emu/results/rsvcheck-before.txt`) |
+| T3 after the change | pass: `rsvcheck words=88 taken=88 equal=88 bad=0`; with `-plant 5` one difference (`mfvscr` bit 15, v3 word 3), `bad=1`, exit 1 |
+| T4 `rsvprobe` | pass: the 06:47 output with `emu=takes` on all 78, `emu_takes=78`, nothing else changed |
+| T5 existing tests | pass: `g5-emu.sh` K1, K2, E3 to E8 ("criteria failed: none"), 50,331,648 cases, 0 mismatches; `run1.txt` differs from the stored one only in the self-check lines (`reserved n=11 taken as the base form`, `notmine n=1`); `g5-trap.sh` T1 to T4 pass, 35 of 35 forms, 4304 traps |
+| T6 census | pass: no file in `census/` changed (`git diff`) |
+
+The emulator object is smaller: 1315 instructions (gcc-4.2, was 1339) and
+1231 (gcc-4.0, was 1251), still no vector or floating-point instruction.
+The stored outputs in `emu/results/` are replaced by the new run
+(`run1.txt` SHA-256 `86734c03…`).
+
+**The census build does not contain the emulator.** `census/Makefile` and
+`tools/g5-census.sh` on `altivec/census` name no file of `emu/`; the kext
+probes words and records traps, it emulates nothing. Queue entry 16's
+bundles need no rebuild for this change, and none was made.
+
+Still not measured: a G4 (only the PowerPC 970 was), and the Xenon (the
+census probes the words without reserved bits). For `dst` and `dss` the
+G5's "same result" means only no trap and no register changed. Compilers
+do not set these bits; a program meets such a word only in hand-written
+code. What the manual says about reserved fields in an instruction was not
+read.
+
 ## Next step
+
+- *(This list joins the two "Next step" lists of `altivec/census` `2db450b`
+  and `altivec/av5-host` `4714e00` at their merge of 2026-12-11; the
+  thread's later state is on `altivec/census-g14`.)*
 
 - **The census has run** (2026-12-07 09:17 to 09:24, "The census on the
   Xbox"): 150 work, 22 trap (G08, multiply and sum), 3 differ (`vsl`,
@@ -929,3 +1332,23 @@ values on the Xenon, and nothing in the kernel can change that.
   instructions work. AV-5, the emulator in the kernel, needs only the 22
   forms that trap; it is the `platform` thread's files or wherever the lead
   decides.
+
+- **Task 4 (AV-5, host part) is done**: items 1 to 4 above, branch
+  `altivec/av5-host`. Not merged; it is cut from `altivec/census`.
+- **The sitting** (owner at the console): the census, P1 to P6 (P4, the link
+  check, passed at 12:22), the load, C1 to C6, then
+  `tools/census-decode.py compare` and the table in this log. The queue
+  entry is with the lead (`coordination/notes/lead.md`, 11:59 and 12:23).
+  The copy on the Xbox is `~/osx360-altivec/census/AVCensus.kext`.
+- **The reading is done** (13:05): `emu/KERNEL-DESIGN.md` has no point left
+  that reading can settle; what is still not known needs the Xbox.
+- After the census: AV-2 (the `platform` thread's decision); then the
+  emulator in the kernel by the design, in `XenonPlatform` (the `platform`
+  thread's files) or wherever the lead decides; then AV-7 measures its cost
+  on the Xbox. If the census finds forms outside the emulator's 32 that
+  trap, adding them is a new task for this thread.
+- **Reserved fields: the emulator takes them as the G5 does** (2026-12-07
+  06:59, the lead's order of 06:56): T1 to T6 pass; `rsvcheck` against
+  the G5's recorded registers is part of the host tests now. Not merged.
+  The census bundles are unaffected. Nothing else for this thread on the
+  host that needs neither the owner nor the Xbox.

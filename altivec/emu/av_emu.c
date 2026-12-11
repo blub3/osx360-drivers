@@ -248,11 +248,13 @@ static const char *const op_name[] = {
     "dst", "dstst", "dss"
 };
 
-/* Masks of fields that must be zero (from the encoding figures). */
-#define Z_A   (31u << 16)
-#define Z_B   (31u << 11)
-#define Z_D   (31u << 21)
-#define Z_X   (3u << 23 | 1u)          /* X form: bits 7-8 and bit 31 */
+/*
+ * Reserved fields (those the encoding figures show as zero: vA and vB of
+ * mfvscr, vD and vA of mtvscr, vA of vupkhpx and vupklpx, rA and rB of dss,
+ * bits 7, 8 and 31 of dst, dstst and dss) are not looked at: the G5 ignores
+ * them in all ten forms (LOG.md, 2026-12-07, 78 words measured), and where
+ * results must match a real Mac the G5 is the reference.
+ */
 
 static int decode(u32 w)
 {
@@ -286,21 +288,21 @@ static int decode(u32 w)
         case 1672: return OP_SUM2SWS;
         case 1800: return OP_SUM4SBS;
         case 1928: return OP_SUMSWS;
-        case 1540: return (w & (Z_A | Z_B)) ? OP_NONE : OP_MFVSCR;
-        case 1604: return (w & (Z_D | Z_A)) ? OP_NONE : OP_MTVSCR;
+        case 1540: return OP_MFVSCR;
+        case 1604: return OP_MTVSCR;
         case 384:  return OP_ADDCUW;
         case 1408: return OP_SUBCUW;
         case 782:  return OP_PKPX;
-        case 846:  return (w & Z_A) ? OP_NONE : OP_UPKHPX;
-        case 974:  return (w & Z_A) ? OP_NONE : OP_UPKLPX;
+        case 846:  return OP_UPKHPX;
+        case 974:  return OP_UPKLPX;
         }
         return OP_NONE;
     }
-    if (op == 31 && (w & Z_X) == 0) {
+    if (op == 31) {
         switch (XO_X(w)) {
         case 342: return OP_DST;
         case 374: return OP_DSTST;
-        case 822: return (w & (Z_A | Z_B)) ? OP_NONE : OP_DSS;
+        case 822: return OP_DSS;
         }
     }
     return OP_NONE;

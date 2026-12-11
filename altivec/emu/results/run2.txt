@@ -1,7 +1,8 @@
 emutest format 1
 seed 0x0A17EC01 scale 1 block 256
 selfcheck list forms=175 set=35 other=140
-selfcheck reserved n=12
+selfcheck reserved n=11 taken as the base form
+selfcheck notmine n=1
 selfcheck bad=0
 vmuloub    base=0x10000008 cases=1572864 random=1048576 edge=262144 mixed=262144 blocks=6144 sat_set=0 mismatches=0
 vmulouh    base=0x10000048 cases=1572864 random=1048576 edge=262144 mixed=262144 blocks=6144 sat_set=0 mismatches=0

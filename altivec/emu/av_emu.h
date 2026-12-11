@@ -37,7 +37,7 @@ struct av_vstate {
 #define AV_VSCR_SAT  0x00000001u
 
 #define AV_EMU_DONE      0   /* emulated: the state is changed, the caller steps past the word */
-#define AV_EMU_NOT_MINE  (-1) /* not in the set, or a reserved field is not zero: state unchanged */
+#define AV_EMU_NOT_MINE  (-1) /* not in the set: state unchanged (reserved fields are ignored, as on the G5) */
 
 /* Emulates one instruction word. */
 int av_emu(unsigned int insn, struct av_vstate *s);

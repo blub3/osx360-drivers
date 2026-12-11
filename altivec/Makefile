@@ -23,11 +23,17 @@ $(B)/gen: src/gen.c
 $(B)/forms.inc: $(B)/gen instructions.tsv
 	$(B)/gen instructions.tsv $(B)
 
-$(B)/avtest: src/avtest.c src/harness.s $(B)/forms.inc
-	$(CC) $(CFLAGS) -I$(B) -c -o $(B)/avtest.o src/avtest.c
+# AV-5 (host part): AV-4's emulator, built as emu/Makefile builds it for the
+# kernel (gcc-4.2 -mkernel: no library call, no vector or floating point).
+$(B)/av_emu.o: emu/av_emu.c emu/av_emu.h
+	mkdir -p $(B)
+	gcc-4.2 -arch ppc -O2 -Wall -W -Werror -mkernel -c -o $@ emu/av_emu.c
+
+$(B)/avtest: src/avtest.c src/harness.s $(B)/forms.inc $(B)/av_emu.o
+	$(CC) $(CFLAGS) -I$(B) -Iemu -c -o $(B)/avtest.o src/avtest.c
 	$(CC) $(CFLAGS) -c -o $(B)/harness.o src/harness.s
 	$(CC) $(CFLAGS) -c -o $(B)/stubs.o $(B)/stubs.s
-	$(CC) $(LDFLAGS) -o $@ $(B)/avtest.o $(B)/harness.o $(B)/stubs.o
+	$(CC) $(LDFLAGS) -o $@ $(B)/avtest.o $(B)/harness.o $(B)/stubs.o $(B)/av_emu.o
 
 check: $(B)/avtest
 	sh tools/check-build.sh $(B)

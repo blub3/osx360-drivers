@@ -17,7 +17,7 @@ B       = build
 CFLAGS  = -arch ppc -O2 -Wall -W
 KFLAGS  = -arch ppc -O2 -Wall -W -Werror -mkernel
 
-all: $(B)/emutest check
+all: $(B)/emutest $(B)/emubench check
 
 $(B)/listwords.inc: ../instructions.tsv
 	mkdir -p $(B)
@@ -39,6 +39,30 @@ $(B)/emutest: emutest.c harness.s $(B)/av_emu.o $(B)/listwords.inc
 	$(CC) $(CFLAGS) -mcpu=750 -I$(B) -c -o $(B)/emutest.o emutest.c
 	$(CC) $(CFLAGS) -force_cpusubtype_ALL -c -o $(B)/harness.o harness.s
 	$(CC) $(CFLAGS) -o $@ $(B)/emutest.o $(B)/harness.o $(B)/av_emu.o
+
+# AV-5, host part: the speed of one instruction, real and emulated. Built
+# for Mac OS X 10.4 as avtest is (the signal context's field names).
+SDK     = /Developer/SDKs/MacOSX10.4u.sdk
+BFLAGS  = -arch ppc -isysroot $(SDK) -mmacosx-version-min=10.4 -mcpu=750 -O2 -Wall -W -force_cpusubtype_ALL
+
+$(B)/emubench: emubench.c harness.s benchsub.s $(B)/av_emu.o
+	$(CC) $(BFLAGS) -c -o $(B)/emubench.o emubench.c
+	$(CC) $(BFLAGS) -c -o $(B)/bharness.o harness.s
+	$(CC) $(BFLAGS) -c -o $(B)/benchsub.o benchsub.s
+	$(CC) $(BFLAGS) -o $@ $(B)/emubench.o $(B)/bharness.o $(B)/benchsub.o $(B)/av_emu.o
+
+# The reserved-field probe (LOG.md, "AV-4 open point: reserved fields on
+# the G5"); not part of all.
+$(B)/rsvprobe: rsvprobe.c harness.s $(B)/av_emu.o
+	$(CC) $(CFLAGS) -mcpu=750 -c -o $(B)/rsvprobe.o rsvprobe.c
+	$(CC) $(CFLAGS) -force_cpusubtype_ALL -c -o $(B)/rharness.o harness.s
+	$(CC) $(CFLAGS) -o $@ $(B)/rsvprobe.o $(B)/rharness.o $(B)/av_emu.o
+
+# The emulator against the G5's recorded registers of those words; links the
+# kernel build's object, as emutest does.
+$(B)/rsvcheck: rsvcheck.c $(B)/av_emu.o
+	$(CC) $(CFLAGS) -mcpu=750 -c -o $(B)/rsvcheck.o rsvcheck.c
+	$(CC) $(CFLAGS) -o $@ $(B)/rsvcheck.o $(B)/av_emu.o
 
 check: $(B)/av_emu.o $(B)/av_emu40.o
 	@for o in $(B)/av_emu.o $(B)/av_emu40.o; do \
