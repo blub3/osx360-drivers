@@ -132,6 +132,11 @@ The tasks of `docs/GPU-DRIVER-ROADMAP.md`. Update a row exactly as the rows abov
 
 Newest first.
 
+- **2026-12-11 10:23, queue 35's run sheet (the lead, 10:20): two changes taken, one wording of criterion 1 amended before any run.**
+  - **Step 2, the reference:** the owner watches the eject start of `rfsen` that queue 51 gets (about 12:00) instead of a start of its own. Criterion 1 (entry 2026-12-07 17:39) said "in the same sitting". It now reads: **a watched eject start of the default on the same day, on the same screen with the same settings, from power-on to the desktop.** The purpose stays: to know whether the default shows the moment at all. Hours between the two starts do not change what the screen shows at that point of a start. If the owner does not watch the 12:00 start, criterion 1 has no reference and stays "not decided", as written.
+  - **Step 5, the `rfsen` start after `fsw1`, dropped:** criteria 2 to 4 are all judged on the `fsw1` boot itself; the start after it was only the way back. `stick-fsw.sh restore` and its checksums stay, and the next start is the next profile in the lead's sheet.
+  - Watching the 12:00 start changes nothing for queue 51.
+
 - **2026-12-11 10:19, host lane (decision 28, the lead): the design study for WindowServer's pictures without the hash or the copy is written, in `docs/gpu-source-pages-study.md`. No code. Queue 35 was checked from the host and level 2's question restated for the lead.**
   - **Correction:** the roadmap's E-06 is "memory export". Decision 27 (b) and entry 08:50 used that name for this route by my mistake; the lead names it.
   - **Measured basis** (queue 49 run 2): an 800 x 600 move's GPU path is 27.0 ms: staged 11.7 (hash 8.7, write 0.6), paced wait and rest 13.0, drawn 2.4. Unchanged sources were hashed 3,726.7 MiB, about 23.9 s at 6.40 ms per MiB, nearly all of the run's 24.5 s of hash.
