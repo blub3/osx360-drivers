@@ -4,6 +4,14 @@ Non-GPU platform work on Mac OS X 10.4.11 for the Xbox 360 Slim. GPU results sta
 
 ## Next step
 
+**07:28 (2026-12-11): K1 on `hw22`: the control on one core (L0a, PIR 4 + 5, lock broken) lost 0, so the series stopped as written; across two cores (L0b) it lost 6,055,727; Tiger fine (Fires 0, HEALTH PASS 07:27:12); released 07:27:20** (entry "K1 on `hw22`").
+- The lock owner patch applied on `hw22` for the first time (8 of 8), and Tiger ran on it.
+- On one core, Tiger's barriers serialise the two threads [inferred from handbook 18964 and L0a]. So a lost-update test cannot see a double take there.
+- **Next (the lead's call):**
+  - d22 with an owner word (stored after the take, checked before the release), plus the same control first;
+  - or L0b and L2 now (two cores), on the owner's words.
+  - The stick's default is the lead's.
+
 **06:08 (2026-12-11): d21 with the control (the lead's request): `XH22.MKE` `f4bc6024…` replaces `a7bf39a9…`; `next8.sh` `65550369` runs L0a and L0b (the lock broken on purpose) first and stops if they lose nothing** (entry "d21", sub-entry "The control and the inside word").
 - `9135713`. On the G5 the control lost 5,530,159 and 24,467, and the real lock lost 0.
 - L1 to L5 at 2^27 per thread: at most about 29 min.
@@ -430,6 +438,42 @@ make -C XenonPlatform OSX_VERSION=tiger DARLING_SHELL= AS=/usr/bin/as \
 ```
 
 - Firmware passes no boot-args and the console has no working NVRAM. Test builds enable a feature with a personality property in the test mkext, for example `XenonPmapStats`.
+
+## 2026-12-11: K1 on `hw22` (d21): the control on one core is blind, so the series stopped after L0 as written; across two cores the control sees (07:24 to 07:28 by `date`)
+
+The owner's words: "Yes" (06:24, in the lead's thread; desk log note owner 06:24). It answered the lead's question: "may I put hw22 on the stick, shut down for your eject press, and run the lock test on the spare threads with Tiger on one processor?" The lead passed it on; it covers this series only, not `next7.sh`.
+
+State [records]:
+- The lead staged `hw22`, and the owner started it with the eject button at 07:23:11: a cache boot, one processor.
+- system.log showed "Hang watch d21 (… lock test on)" and "Hang watch lock owner: … (8 of 8 patched; none left)". **The lock owner patch applied for the first time**, and Tiger ran on it through K1.
+- The lead's HEALTH PASS 07:24:27.
+- The desk was claimed by platform at 07:24 and released at 07:27:20.
+
+The runner: `next8.sh K1` (`65550369`), started 07:25:07, exit 4 at 07:25:51 ("THE DETECTOR IS BLIND ( L0a-45control): L1 to L5 not run for the record"). Records: `session-baseline/2026-12-11/K1` and G5 `osx360-build/platform/records/2026-12-11/K1`.
+
+| Test | PIRs | Takes per thread | Counter | Lost | Inside | Waits | Fails | Time base (s at 49.875 MHz) |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| L0a (0x180430), lock broken | 4 + 5, one core | 16,777,216 | 33,554,432 | **0** | 0 + 0 | 132,389 / 331,998 | 0 / 0 | 302,864,850 / 304,888,009 (6.07 / 6.11) |
+| L0b (0x180418), lock broken | 3 + 4, two cores | 16,777,216 | 27,498,705 | **6,055,727** (18 %) | 834 + 654 | 3,972,112 / 3,537,444 | 0 / 0 | 226,350,015 / 221,924,159 (4.54 / 4.45) |
+
+- **Tiger:** S0 PASS (one processor, the lock test on, "none started"). O2 before: perl median 1.618 s (1.608 to 1.624). O2 during was not measured, because it falls in L1, which did not run. Fires 0 before and after. Mailboxes 0 and lock 0 after both runs. HEALTH PASS at 07:27:12 (`--no-gpu-suite`; XenosGPU is not loaded on `hw22`).
+- The rates are taken from each slot's time-base stamps, at 49.875 MHz: the rate this log measured from the clock's drift (entries of 2026-12-10) [read]. With the lock broken, both threads together did 5.5 million takes per second on one core and 7.4 million on two.
+- The time for a real-lock test here is not measured. On the G5 a real lock cost 1.3 to 1.9 times the control. That would make 2^28 per thread about 1.6 to 3.2 min per test here [estimate].
+
+**Reading:**
+- [measured] **On one core, the two threads' sections never overlapped, even with no lock.** 33.5 million takes gave no lost update and an inside count of 0. Only 0.8 % and 2 % of the takes found the lock word set.
+- [measured] **Across two cores, they overlap all the time.** 18 % of the updates were lost, the inside word saw 1,488 overlaps, and 22 to 24 % of the takes found the lock set.
+- [read, CBE handbook 18964 to 18966] A `sync` "blocks both threads until the sync instruction completes", and an `isync` "stalls both threads until all previous instructions complete". `eieio` and `tlbsync` do not stall threads.
+- [inferred] Our loop has three such barriers per take: Tiger's `sync` before the `lwarx`, our `isync` after the take, and our `sync` in place of `ptesync`. They serialise the two threads of one core, so one thread's section runs out before the other's starts. **A lost-update detector of this design cannot see a double take on one core.** "0 lost" from L1, L3 or L4 would therefore say nothing, and the runner was right to stop.
+- [inferred] Tiger's own section is `tlbie`, `eieio`, `tlbsync`, `ptesync`. Two of those do not stall the sibling (18964), so Tiger's section is less serialised than our stand-in. Whether two siblings can both win the `stwcx.` remains [unknown]; K1 neither shows nor excludes it.
+- L0b says the instrument works across cores. L2 (PIR 3 + 4, the real lock, 2^27) would therefore be a valid measurement of double takes between two cores. It was not run, because the runner stops on any blind control.
+
+**What could see a double take on one core** (design only, not built; the lead's call):
+- **An owner word instead of the counter.** Right after the take, before the `isync`, the thread stores its PIR into a word of its own line. Just before the release, it reads the word back. A value that is not its own means another thread took the lock while it held it.
+- This needs no overlap of the two sections, only that the second thread's take falls between the first thread's take and its release. When both win at once, both owner stores come before either thread's section ends [inferred].
+- The control (lock broken, flag 0x4) must show mismatches on 4 + 5 before any real-lock result counts, exactly as L0 here.
+- Cost: about 4 words in the section and one more slot count. One build (d22). A rerun of K1's order with the owner's words.
+- **Without a new build:** L0b and L2 alone (`./next8.sh K2 27 "L0b-34control:0x180418 L2-34:0x18"`) would measure two cores now, on the owner's words.
 
 ## 2026-12-11: d21, test (C): Tiger's take of the TLB lock on the spare threads, on a lock of our own; `XH22.MKE` for `hw22`; criteria and run sheet (host lane, after the lead's order "Build d21 now, host lane only, one pass" after 05:29; built 05:40 to 05:51 by `date`; written before any run; nothing on the Xbox)
 
