@@ -29,7 +29,7 @@ between the first forms of G-03/G-04/G-05 and a first application triangle on th
    - `xenos_gld_app.[ch]` routes each call: clear, G-03's drawing slots, refused slots, and finish, flush or swap.
    - The app form of the slot stubs (`gld_slot_stubs.sh 8 64 app`) can return to GLEngine without calling Apple's function. The count form is byte-identical to before.
    - `test-gld-app`, a fake renderer behind the real stubs on the G5: PASS, 83 checks.
-   - **The bundle built (block 3):** `GLDriverXenosApp` (`xenos_gld_app_gpu.c`; G5 build `5fb513a3`).
+   - **The bundle built (block 3):** `GLDriverXenosApp` (`xenos_gld_app_gpu.c`; G5 build `8a9abebe`).
      - It remembers each context's off-screen drawable (type 0x35); any other drawable gives no GPU frame.
      - A frame is built part by part, each part submitted and waited for through XenosGPU's client, and the resolved picture
        copied into the drawable.
@@ -60,6 +60,9 @@ between the first forms of G-03/G-04/G-05 and a first application triangle on th
      refused slots. In a GPU frame each one moves the frame first: the GPU's picture is in Apple's drawable before Apple's
      function reads or draws.
    - What G-06 adds is speed: a read without a move. It is worth building once a program is seen to move often for it.
+   - It needs one reading first: the arguments of the read-pixels slot (`+0x08`, slot 2), "not read" in
+     `docs/gpu-tiger-gl-stack.md`'s dispatch table. A recording with the measuring GLD (as for G-03's slots) gives it; not
+     guessed here. Run A1 shows how often `gl-check` moves for it (each scene ends with `glReadPixels`).
 
 ## 3. G-07's first form: the policy (`xenos_app_policy.h`)
 
@@ -104,7 +107,21 @@ PASS, 72,894,402 checks, 0 wrong frames, on this PC (0.8 s) and on the G5 (GCC 4
   can take its frames, and it checks its own pictures. Only its scenes without depth and without texture are taken; which
   ones those are comes from run G1's table, not yet checked. Frames
   that use depth count as refused in the shadow, so no move ever needs depth (U2 stays open).
-- **Readings first, with the measuring GLD and no GPU drawing:** U1, the drawable's row order and alpha byte. Then U2,
-  for the next step.
-- **Criteria, to be fixed before the run:** each taken scene equal to Apple's picture within G-03's stated tolerance;
-  the count of GPU frames, moves and refusals logged; no wrong frame by the owner's eye; the regressions of section 11.
+- **Readings first:** none for this run. U1 (row order) is answered for off-screen drawables (step 4.2e e1); the byte
+  order and alpha show in the run itself (the corner pixel is the clear colour). U2 waits for a later step.
+- **Prepared (block 3, not run, nothing of it on the Xbox):**
+  - `tools/gpu/a1-run.sh`, as the console user in `/tmp/a1`: `gl-check` twice through `GLDriverXenosApp` on
+    `GLRendererFloat` (`GL_RESOURCES`, nothing in `/System`). Once as `ref/gl-check`, which the configuration does not
+    name (the control: Apple's renderer alone), once as `gl-check`, which it names. 60 s each at most; the GLD's `app` log
+    lines collected.
+  - `tools/gpu/a1-compare.py CONTROL APP`: per scene equal, or the pixels off by more than 2 and the corner pixel.
+    Self-tested on made-up pictures (equal, 0.61 % off by 3, byte order swapped: the last one FAIL).
+  - The configuration, by hand under the run's go, root's, mode 644, removed after:
+    `program /private/tmp/a1/gl-check`, `rows top`, `depth off`.
+- **Draft criteria (to be fixed with the lead before a queue entry):**
+  1. Both runs exit 0 with 14 pictures.
+  2. `a1-compare.py` PASS: each scene equal, or at most 1 % of its pixels off by more than 2 with the corner pixel equal.
+  3. The log: `app on` for `gl-check` and `app off` (not named) for `ref/gl-check`; at least one drawable recorded; at
+     least one GPU frame; no `app move failed`, `app submit refused`, `app build failed` or `app wait failed`.
+  4. The regressions of section 11 (`xbox-health.sh`), XenosGPU still answering, no panic, no new crash log.
+  5. No wrong picture by the owner's eye is not a criterion here: nothing is on the screen (off-screen only).

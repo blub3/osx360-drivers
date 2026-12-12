@@ -120,7 +120,7 @@ The tasks of `docs/GPU-DRIVER-ROADMAP.md`. Update a row exactly as the rows abov
 | G-04 Fragment pipeline as generated shaders | in progress (work-ahead): first form (five environment modes, RGBA and RGB) built, host-tested against the model, waits for G-03 and hardware | Claude | this commit | `xenos_fragment.[ch]`, `test-fragment` |
 | G-05 Textures | in progress (work-ahead): reading part done (run g05r); first form built and joined to G-03's frames, trilinear as two levels blended by the shader, rectangle textures (run g05t, coordinates in texels divided by the size), perspective triangles taken where one level and filter are GL's over all of it; host-tested against the model, waits for G-01's decision and hardware | Claude | this commit | test-texture 903,379, test-raster 962, test-fragment 14,781 checks PASS; levels chosen per triangle, no GPU mip chain |
 | G-06 Pixel paths | in progress (work-ahead): correct by G-07's move (every pixel slot moves a GPU frame first); speed (reads without a move) open | Claude | this commit | `docs/gpu-app-frames.md` |
-| G-07 Fallback policy | in progress (work-ahead, host only): first form built (shadow, enter, move, back-off), host-tested on this PC and the G5; the glue, the skip-capable stubs and the bundle GLDriverXenosApp (5fb513a3) built, test-gld-app 84 and test-app-conf 9,135,692 checks PASS on the G5; U1 (drawable row order, alpha) and U2 (Apple's depth buffer) open | Claude | this commit | `xenos_app_policy.[ch]`, `test-app-policy` 72,894,402 checks PASS, `docs/gpu-app-frames.md` |
+| G-07 Fallback policy | in progress (work-ahead, host only): first form built (shadow, enter, move, back-off), host-tested on this PC and the G5; the glue, the skip-capable stubs and the bundle GLDriverXenosApp (8a9abebe) built, test-gld-app 84 and test-app-conf 9,135,692 checks PASS on the G5; U1 (drawable row order, alpha) and U2 (Apple's depth buffer) open | Claude | this commit | `xenos_app_policy.[ch]`, `test-app-policy` 72,894,402 checks PASS, `docs/gpu-app-frames.md` |
 | G-08 Framebuffer objects and off-screen buffers | open | | | |
 | G-09 Fragment programs | open | | | |
 | G-10 Vertex processing on the GPU (optional) | open | | | |
@@ -132,6 +132,12 @@ The tasks of `docs/GPU-DRIVER-ROADMAP.md`. Update a row exactly as the rows abov
 ## Log
 
 Newest first.
+
+- **2026-12-12 14:28, G-07: `GLDriverXenosApp` on GLRendererFloat; run A1 prepared (not run, nothing on the Xbox).**
+  - The bundle now wraps `GLRendererFloat`, the renderer G-03's state reader was measured on (g1a, g03r), not `GLDriver`. Full `make-gld.sh` on the G5: exit 0, the 12 old warnings only, every group PASS, `test-gld-app` 84, `test-app-conf` 9,135,692 checks. `GLDriverXenosApp` `8a9abebe4c2583bb7b7765a432844914`.
+  - **Run A1 prepared** (`docs/gpu-app-frames.md`, section 4): `tools/gpu/a1-run.sh` (`gl-check` twice via `GL_RESOURCES`: unnamed as the control, named for GPU frames), `tools/gpu/a1-compare.py` (self-tested on made-up pictures: equal, within, byte order swapped FAIL). Draft criteria with numbers in the doc, to be fixed with the lead before a queue entry.
+  - **G-06:** a read without a move needs the read-pixels slot's arguments (`+0x08`), "not read"; not guessed. A1 counts how often `gl-check` moves for it.
+- **Next step:** after level 2 (queue 57): the lead fixes A1's criteria and gives it a queue number; then the read-pixels slot's arguments with the measuring GLD for G-06.
 
 - **2026-12-12 14:18, G-07: the app GLD bundle `GLDriverXenosApp` (block 3, host and G5 only), off without its configuration.**
   - **`xenos_gld_app_gpu.c` (the bundle's hooks):**
@@ -149,9 +155,9 @@ Newest first.
     - `test-gld-app`: 84 checks. The new one: with depth off, the move's depth is redone by Apple's clear (depth bit) before Apple's next call; a colour-only clear gets no redo.
     - `test-app-conf` (new, this PC and the G5): 9,135,692 checks over the configuration's lines and the copy at 36 sizes and row orders. Every pixel comes from its own word, and nothing outside the picture is written.
   - **Full `make-gld.sh` on the G5** (`~/osx360-build/gpu/gapp3`): exit 0, the 12 old warnings only, every group PASS, 9 min 18 s.
-    - `GLDriverXenosApp` `5fb513a39d1d4bc64e6236037f40bed6`. Its undefined symbols are IOKit's, libc's and the dynamic loader's.
+    - `GLDriverXenosApp` `8a9abebe…` (first build, wrapped GLDriver; replaced, see the next entry). Its undefined symbols are IOKit's, libc's and the dynamic loader's.
     - The first try stopped on `PATH_MAX` (`limits.h`), fixed.
-- **Next step:** a run proposal for the first application frames, after level 2 (queue 57): `GLDriverXenosApp` beside the installed GLDs, the configuration naming `gl-check`, its scenes without depth and texture. Criteria to write before it: the pictures, the counts, the byte order, and the regressions. Then G-06's speed if moves are frequent.
+- **Was next step:** a run proposal for the first application frames, after level 2 (queue 57): `GLDriverXenosApp` beside the installed GLDs, the configuration naming `gl-check`, its scenes without depth and texture. Criteria to write before it: the pictures, the counts, the byte order, and the regressions. Then G-06's speed if moves are frequent.
 
 - **2026-12-12 13:54, G-07's app glue, first form (block 2, host and G5 only): routing in `xenos_gld_app.[ch]`, skip-capable stubs, a fake-renderer test through the real stubs.**
   - **Stubs:** `gld_slot_stubs.sh CONTEXTS SLOTS app` makes an app form.

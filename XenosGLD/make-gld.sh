@@ -218,7 +218,7 @@ gcc $sdk -std=gnu99 -Wall -Wextra -O2 -I "$src/src" -I "$1/libxenos" -I "$1/Xeno
 # /Library/OSX360/XenosGLDApp.conf names (off without it); and the hooks' pure parts' test
 I="-I $src/src -I $1/libxenos -I $1/XenosGPU/src -I $1/tools/gpu"
 mkdir -p "$out/app"
-gcc $sdk -std=gnu99 -Wall -Wextra -O2 $I -DXENOS_GLD_SLOTS -DXENOS_GLD_APP -c -o "$out/app/alog.o" "$src/src/xenos_gld_log.c"
+gcc $sdk -std=gnu99 -Wall -Wextra -O2 $I -DXENOS_GLD_SLOTS -DXENOS_GLD_APP -DXENOS_GLD_STOCK=\"$float\" -c -o "$out/app/alog.o" "$src/src/xenos_gld_log.c"
 for f in xenos_gld_app xenos_app_policy xenos_raster xenos_texture xenos_fragment xenos_app_conf xenos_gld_app_gpu; do
   gcc $sdk -std=gnu99 -Wall -Wextra -O2 $I -c -o "$out/app/$f.o" "$src/src/$f.c"
 done
