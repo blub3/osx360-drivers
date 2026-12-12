@@ -4,6 +4,11 @@ Non-GPU platform work on Mac OS X 10.4.11 for the Xbox 360 Slim. GPU results sta
 
 ## Next step
 
+**13:44 (2026-12-12): E47a's criteria written (entry "E47a"); the run waits for D24s's end and the lead's word**.
+- The owner's "Yes, run it" (desk note 13:42) covers one run on the running `hw26` boot after D24s: PIR 0, 1, 2, 3, 5, B (parts 47), up to 240 min or the owner's word. Runner `e47a.sh` `1ec26b50…`, stub-dry-run 13:43:41.
+- D24s still running, no STOP (ends 15:04:46). gpu's disturbed windows (12:48:40 to 12:49:40, about 12:50:20 to 12:50:50) are marked in `D24s/DISTURBED.txt`; the run's records show no trace.
+- Ready, not run: part D `session-baseline/2026-12-12-afternoon/q64/q64-spr.sh` `45ee1140…` (now in the evening); the night's `e47.sh` `c5a2079e…`.
+
 **12:54 (2026-12-12): L1's additions done (the lead's three points of 12:48; entry "L1", section "Additions to item 5"); D24s still running, no STOP**.
 - The commpage: Tiger's and Leopard's routine tables, capability code and processor table are identical, so every slot gets a routine [read]. The one `start.s` difference, an extra HID0 bit cleared on the 64-bit start path, goes to the firmware thread: what it does on Xenon is unknown.
 - Tiger's IOGraphicsFamily 1.4.2 (byte-identical to `XRSN.MKE`'s, read in place on the G5) links on 10.5.8, and XenonFramebufferTest links against it. The verbose text needs neither: XenonPlatform's own timer copies the console to the screen.
@@ -527,6 +532,39 @@ make -C XenonPlatform OSX_VERSION=tiger DARLING_SHELL= AS=/usr/bin/as \
 ```
 
 - Firmware passes no boot-args and the console has no working NVRAM. Test builds enable a feature with a personality property in the test mkext, for example `XenonPmapStats`.
+
+## 2026-12-12: E47a: switch B with the five on the running `hw26` boot after D24s: criteria (written 13:44 by `date`, before any start; queue row 66; the owner's words of 13:42)
+
+**The owner's words:** "Yes, run it" (desk note 13:42 on 2026-12-12), to the lead's question of 13:39:
+> "May `platform` use those hours for a run with up to five processors (0, 1, 2, 3, 5) on the running `hw26` boot?"
+
+The owner was also told that a hang would stand until the owner is back and has photographed it.
+- Covered: one run, after D24s has ended, on the running boot (no restart, no shutdown), with PIR 0, 1, 2, 3, 5 at most, until the owner is back.
+- Not covered: a second try after a hang. After a hang nothing is done to the Xbox. The owner can end the run by word.
+- Not started before the lead's word that the desk is free (after `audio`'s checks of `XAU10.MKE` and the lead's rehearsals).
+
+**The run.**
+- `session-baseline/2026-12-10-evening/e47a.sh` `1ec26b50…`: `next10.sh` with PIR 1, 2, 3, 5 added to 0 (D24a's set; PIR 4 is the observer's) under `fork-storm.sh` (`storm-after5.sh` from five up).
+- **Parts 47:** the marks + B (`ptesync` after the take), A off. O6 sets the value on one processor and checks its 25 words (LMW 47 of `lmw-d24.txt`).
+- **The boot:** `hw26`'s boot of 09:13:50, about 6 h old at the start, after D24s. The observer stays armed from D24s (`NO_ARM=1`).
+- **Length:** up to 240 min of the main watch. It ends earlier on the owner's word (`touch E47a/OUT/.endnow`).
+- **Stub dry run 13:43:41:** O6 PASS for value 47; O4, O1, O2 and O3 PASS; no arm call; the runner called with +240.
+
+**The criteria.**
+- **The base:** the five without A, parts 15, hung after 4.6 and 33.7 min. With F(2,4), a run clean for t minutes has a chance of (1 + t/38.3)^-2 if nothing changed:
+
+  | Clean for | 20 | 34 | 60 | 90 | 120 | 133 | 150 | 180 | 240 min |
+  |---|---|---|---|---|---|---|---|---|---|
+  | Chance | 43 % | 28 % | 15 % | 8.9 % | 5.9 % | 5.0 % | 4.1 % | 3.1 % | 1.9 % |
+
+- **The caveat:** all three hangs of the five so far started within about 6 min of a fresh boot (this log, 08:11). Whether a 6-hour-old boot hangs at the same rate is not known. So a clean run here is weaker than the same minutes on a fresh boot, and the chances above hold only if old boots behave like fresh ones.
+- **A hang, at any time:** B does not remove the hang. This counts on any boot.
+  - Within about 20 min: B shows nothing.
+  - Later: B may delay the hang, as A did (279.9 min, then a hang), but is no fix.
+  - The holder, place and stage are read from the owner's photo. A holder that is not a core 0 thread, or a place or stage other than 8/3, would mean B changed the mechanism.
+- **No hang until the end** (240 min, or the owner's word at t min): B delayed the hang on this boot, at the chance in the table, read with the caveat above. It does not replace a fresh run; the night's `e47.sh` (`c5a2079e…`, fresh boot, 420 min) is that run.
+- **A check failure before the start** (O6, O4, O1, O2): nothing starts, and the run is not tried again. An O3 failure stops nothing.
+- **Disturbances:** none planned. A look by another thread during the run is marked in the run's folder (as `D24s/DISTURBED.txt`).
 
 ## 2026-12-12: L1: Leopard's own link check on the G5 (10.5.8): all seven kexts of `XRSN.MKE` link; the three open points are settled (host lane, 12:38 to 12:45 by `date`; the lead's task L1; nothing on the Xbox)
 
