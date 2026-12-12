@@ -13,6 +13,8 @@ SIDE, LIMIT, SHARE = 256, 2, 0.01
 
 def main():
     control, app = sys.argv[1], sys.argv[2]
+    if not (os.path.isdir(control) and os.path.isdir(app)):
+        print('a1-compare: FAIL, a picture folder is missing'); return 1
     names = sorted(n for n in os.listdir(control) if n.startswith('scene-') and n.endswith('.raw'))
     bad = 0
     if not names or sorted(n for n in os.listdir(app) if n.endswith('.raw')) != names:

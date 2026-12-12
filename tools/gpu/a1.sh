@@ -1,0 +1,78 @@
+#!/bin/bash
+# a1.sh: run A1 (G-07's first application frames, docs/gpu-app-frames.md section 4) in its safe form, from this computer,
+# under gpu's claim, on a boot with XenosGPU loaded (l2b): the desktop on software first (GPU-OFF + GUI restart), so the app
+# is XenosGPU's only client; the control half first; then everything taken away again and the desktop back on the GPU.
+#   1. stage /tmp/a1 on the Xbox from the G5 (GLDriverXenosApp, gl-check twice, a1-run.sh), checksums checked
+#   2. GPU-OFF + GUI restart: qe-probe off
+#   3. /Library/OSX360/XenosGLDApp.conf (root:wheel 644): program /private/tmp/a1/gl-check, rows top, depth off
+#   4. a1-run.sh (control, then app) as the console user; results to gpu-work/a1/
+#   5. always, also after a failure from step 2 on: the conf and /tmp/a1/f-app removed, GPU-OFF removed, GUI restart,
+#      qe-probe on and the new display log's updates (criterion 6)
+#   6. a1-compare.py over the two picture sets
+#   a1.sh [--dry]      --dry prints every step and touches neither the Xbox nor the G5
+set -u
+DRY=0; [ "${1:-}" = --dry ] && { DRY=1; shift; }
+[ $# = 0 ] || { echo "a1: unknown argument $1"; exit 2; }
+top=$(cd "$(dirname "$0")/../../.." && pwd); here=$top/osx360-drivers; out=$top/gpu-work/a1
+SO="-o IgnoreUnknown=UseKeychain -o BatchMode=yes -o ConnectTimeout=15"
+APP=osx360-build/gpu/gapp3/out/GLDriverXenosApp; APP_MD5=8a9abebe4c2583bb7b7765a432844914
+CHECK=osx360-build/gpu/r10-out/gl-check; CHECK_MD5=b591b61131df7a5b18e2909c58c4d00a
+CONF=/Library/OSX360/XenosGLDApp.conf; OFF=/Library/OSX360/GPU-OFF
+xbox() { if [ $DRY = 1 ]; then echo "DRY xbox: $1" | head -2; else timeout 180 ssh $SO -n xbox "$1"; fi; }
+pipe() { if [ $DRY = 1 ]; then echo "DRY copy g5:$1 to xbox:$2 ($3)"; else
+  (set -o pipefail; timeout 60 ssh $SO -n g5 "cat $1" | timeout 60 ssh $SO xbox "cat > $2 && chmod 755 $2 && [ \$(md5 -q $2) = $3 ]"); fi; }
+say() { echo "== $(date +%H:%M:%S) $*" | tee -a "$out/steps.txt"; }
+gui() {   # NAME: GUI restart, then qe-probe and the newest display log's last limits line and update counts
+  xbox 'touch /tmp/a1-mark'
+  if [ $DRY = 1 ]; then echo "DRY xbox-gui.sh restart; qe-probe"; return 0; fi
+  "$here/tools/host/xbox-gui.sh" restart > "$out/$1-gui.txt" 2>&1 || return 1
+  sleep 20
+  xbox 'cd; ./qe-probe 2>&1' > "$out/$1-qe.txt"
+  log=$(xbox 'ls -t $(find /var/tmp -name "xenos-display.*.log" -newer /tmp/a1-mark 2>/dev/null) 2>/dev/null | head -1')
+  [ -n "$log" ] && xbox "cat $log" > "$out/$1-display.log"
+  echo "$1: $(grep -o 'Quartz Extreme o[nf]*' "$out/$1-qe.txt" | head -1); log ${log:-none}; $(grep -a -m1 'display: limits' "$out/$1-display.log" 2>/dev/null)" | tee -a "$out/steps.txt"
+}
+cleanup() {
+  say "5) the way back: conf and f-app removed, GPU-OFF removed, GUI restart"
+  xbox "sudo rm -f $CONF; rm -rf /tmp/a1/f-app; sudo rm -f $OFF; ls $CONF $OFF 2>&1 | grep -c 'No such' | sed 's/^/absent: /'"
+  gui back || echo "the way back: GUI restart failed" | tee -a "$out/steps.txt"
+  [ $DRY = 1 ] && return
+  grep -q 'Quartz Extreme on$' "$out/back-qe.txt" || echo "criterion 6: Quartz Extreme not on" | tee -a "$out/steps.txt"
+  sleep 15; [ -n "${log:-}" ] && xbox "cat $log" > "$out/back-display.log"
+  echo "criterion 6: GPU shown $(grep -a -c 'GPU shown (ok)' "$out/back-display.log" 2>/dev/null), software $(grep -a -c 'software shown' "$out/back-display.log" 2>/dev/null)" | tee -a "$out/steps.txt"
+}
+
+if [ $DRY = 0 ]; then
+  "$top/coordination/xbox/desk.sh" status | grep -q '^ *thread=gpu$' || { echo "a1: the desk is not held by gpu; nothing done"; exit 1; }
+  [ ! -e "$out" ] || { echo "a1: $out exists; nothing done"; exit 1; }
+  [ "$(xbox 'ps -ax | grep "[S]creenSaverEngine" | wc -l' | tr -d ' ')" = 0 ] || { echo "a1: the screen saver runs; nothing done"; exit 1; }
+  xbox 'kextstat | grep -q XenosGPU' || { echo "a1: XenosGPU is not loaded; nothing done"; exit 1; }
+fi
+if [ $DRY = 1 ]; then out=$(mktemp -d); else mkdir -p "$out"; fi
+say "1) stage /tmp/a1"
+xbox 'rm -rf /tmp/a1 && mkdir -p /tmp/a1/ref' || exit 1
+pipe $APP /tmp/a1/GLDriverXenosApp $APP_MD5 || { echo "a1: GLDriverXenosApp copy"; exit 1; }
+pipe $CHECK /tmp/a1/gl-check $CHECK_MD5 && pipe $CHECK /tmp/a1/ref/gl-check $CHECK_MD5 || { echo "a1: gl-check copy"; exit 1; }
+if [ $DRY = 1 ]; then echo "DRY copy a1-run.sh to xbox:/tmp/a1/a1-run.sh"; else
+  timeout 60 ssh $SO xbox 'cat > /tmp/a1/a1-run.sh && chmod 755 /tmp/a1/a1-run.sh' < "$here/tools/gpu/a1-run.sh" || exit 1; fi
+say "2) GPU-OFF + GUI restart (the desktop on software)"
+trap cleanup EXIT
+xbox "sudo touch $OFF" || exit 1
+gui off || exit 1
+[ $DRY = 1 ] || grep -q 'Quartz Extreme off$' "$out/off-qe.txt" || { echo "a1: Quartz Extreme not off after GPU-OFF"; exit 1; }
+say "3) the configuration"
+xbox "printf 'program /private/tmp/a1/gl-check\nrows top\ndepth off\n' > /tmp/a1/conf && sudo mkdir -p /Library/OSX360 &&
+  sudo cp /tmp/a1/conf $CONF && sudo chown root:wheel $CONF && sudo chmod 644 $CONF && ls -l $CONF && cat $CONF" | tee -a "$out/steps.txt"
+say "4) a1-run.sh (control first)"
+xbox 'cd /tmp/a1 && ./a1-run.sh' | tee -a "$out/steps.txt"
+if [ $DRY = 0 ]; then
+  timeout 120 ssh $SO -n xbox 'cd /tmp/a1 && tar cf - r-*' | (cd "$out" && tar xf -)
+  ls "$out"/r-control | wc -l | sed 's/^/control pictures: /'; ls "$out"/r-app | wc -l | sed 's/^/app pictures: /'
+fi
+cleanup; trap - EXIT
+say "6) compare"
+[ $DRY = 1 ] && { echo "DRY a1-compare.py $out/r-control $out/r-app"; exit 0; }
+[ -s "$out/r-control.out" ] && [ -s "$out/r-app.out" ] || { echo "a1: no output of the runs fetched"; exit 1; }
+cmp -s <(grep -v "^scene" "$out/r-control.out") <(grep -v "^scene" "$out/r-app.out") && echo "text (without the hash lines): equal" || echo "text: differs"
+python3 -I "$here/tools/gpu/a1-compare.py" "$out/r-control" "$out/r-app" | tee "$out/compare.txt"
+echo "the app's lines:"; grep -a -c "app " "$out/r-app-lines.txt"; grep -a "app on\|app off\|app client\|app drawable\|failed\|refused" "$out/r-app-lines.txt" | head -12

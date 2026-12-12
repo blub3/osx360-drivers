@@ -125,3 +125,17 @@ PASS, 72,894,402 checks, 0 wrong frames, on this PC (0.8 s) and on the G5 (GCC 4
      least one GPU frame; no `app move failed`, `app submit refused`, `app build failed` or `app wait failed`.
   4. The regressions of section 11 (`xbox-health.sh`), XenosGPU still answering, no panic, no new crash log.
   5. No wrong picture by the owner's eye is not a criterion here: nothing is on the screen (off-screen only).
+  6. (The lead, 2026-12-12.) After the run and GPU-OFF's removal, the desktop comes back on the GPU: Quartz Extreme on,
+     updates shown by the GPU. The record names the boot, and that the desktop was on software during the run.
+- **The safe form (2026-12-12, `tools/gpu/a1.sh`, queue 67):** the desktop on software first (GPU-OFF and a GUI
+  restart), so that the app is XenosGPU's only client.
+  - The control half runs first.
+  - Afterwards, always, also after a failure: the configuration and the `GL_RESOURCES` folder are removed, GPU-OFF is
+    removed, and the GUI restarts.
+  - `GL_RESOURCES` holds only `GLDriverXenosApp` (no Apple `GLDriver` or `GLRendererFloat` beside it, so no second
+    renderer has the same ID). The control and the app run use the same stack; only the configuration's naming differs.
+  - A dry mode, the claim guard and the way back were rehearsed behind a fake ssh. Files: `GLDriverXenosApp`
+    `8a9abebe4c2583bb7b7765a432844914` (G5 `gpu/gapp3/out`), `gl-check` `b591b61131df7a5b18e2909c58c4d00a` (G5
+    `gpu/r10-out`).
+  - Not known: whether `gl-check`'s 14 scenes all pass on `GLRendererFloat` (G1 ran them on `GLDriver`). So criterion
+    1 is read as "the app run's exit and pictures as the control's".
