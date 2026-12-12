@@ -9,8 +9,11 @@ set -u
 mkext=${1:?XL2A.MKE}; dry=${2:-}
 top=$(cd "$(dirname "$0")/../../.." && pwd); desk=$top/coordination/xbox/desk.sh; out=$top/gpu-work/l2a-tiger-check
 S="ssh -o IgnoreUnknown=UseKeychain -o BatchMode=yes -o ConnectTimeout=15"
-WANT=852dac4bf0d01aec4afc99c5d3f0bc97; XRSN=92025222f2581801b7bb043fd36d4149
+# WANT: XL2A, or XL2B (l2b-build.sh, 2026-12-12) given as L2_MKEXT_MD5=361bead61d9500889da49485064d13cf
+WANT=${L2_MKEXT_MD5:-852dac4bf0d01aec4afc99c5d3f0bc97}; XRSN=92025222f2581801b7bb043fd36d4149
+case $WANT in 852dac4bf0d01aec4afc99c5d3f0bc97|361bead61d9500889da49485064d13cf) ;; *) echo "FAIL: not a level-2 archive: $WANT"; exit 1;; esac
 [ "$(md5sum < "$mkext" | cut -c1-32)" = $WANT ] || { echo "FAIL: $mkext is not $WANT"; exit 1; }
+[ $WANT = 852dac4bf0d01aec4afc99c5d3f0bc97 ] || out=$out-$WANT
 if [ "$dry" = --dry ]; then echo "DRY: would claim, copy $mkext to xbox:/tmp/l2a-check, unpack it and the stick's XRSN.MKE ($XRSN), compare, kextload -n -t XenosGPU and XenosAccel, release"; exit 0; fi
 "$desk" status | head -1 | grep -q '^free' || { echo "the desk is not free"; "$desk" status | head -3; exit 1; }
 "$desk" claim gpu "XL2A.MKE Tiger checks (mkextunpack, kextload -n -t); loads nothing; stick and /System only read; about 2 min" | tail -1
@@ -27,7 +30,8 @@ $S -n xbox "cd /tmp/l2a-check && echo \"XL2A \$(md5 -q XL2A.MKE)\"
   sudo chown -R root:wheel u; loaded=\$(kextstat | awk 'NR > 1 && \$3 != \"0x0\" {printf \" -a %s@%s\", \$6, \$3}'); echo \"loaded kexts given: \$(echo \$loaded | wc -w | awk '{print \$1 / 2}')\"
   mkdir sym; for k in XenosGPU XenosAccel; do echo \"== link check \$k\"; sudo kextload -n -t -z u/\$k.kext 2>&1 | grep -v sudo: | tail -3
     id=\$(defaults read \$PWD/u/\$k.kext/Contents/Info CFBundleIdentifier)   # the kext's own pretend address; the loaded ones' from kextstat (-A cannot be given with -a)
-    sudo kextload -n -z \$loaded -a \$id@0x5a000000 -s sym u/\$k.kext > sym/\$k.out 2>&1; echo \"no-load link \$k (\$id): exit \$?\"; tail -3 sym/\$k.out; done
+    others=\$(echo \$loaded | sed \"s/ *-a \$id@[^ ]*//\")   # a level-2 boot has the kext itself loaded: not given twice
+    sudo kextload -n -z \$others -a \$id@0x5a000000 -s sym u/\$k.kext > sym/\$k.out 2>&1; echo \"no-load link \$k (\$id): exit \$?\"; tail -3 sym/\$k.out; done
   ls sym | sed 's/^/symbol file: /'
   kextstat | grep -c -i xenos | sed 's/^/xenos kexts loaded: /'
   cd /tmp && sudo rm -rf /tmp/l2a-check" | tee "$out/check.txt"
