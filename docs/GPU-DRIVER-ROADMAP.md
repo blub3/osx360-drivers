@@ -583,7 +583,7 @@ work is, and whether the GPU path could take any of it away, is the open questio
 
 #### G-06 Pixel paths
 
-- **Status:** BLOCKED on G-02. **Complexity:** M. **Risk:** medium. **Cost:** R0.
+- **Status:** IN PROGRESS (work-ahead, 2026-12-12): correct already through G-07's move (a pixel slot in a GPU frame moves it first); what is left is speed, not G-02. **Complexity:** M. **Risk:** medium. **Cost:** R0.
 - **Description:** Reading pixels, copying into textures, drawing pixels and bitmaps.
 - **Reason:** Old step 5.4.
 - **Prerequisites:** G-02.

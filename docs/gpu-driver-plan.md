@@ -119,8 +119,8 @@ The tasks of `docs/GPU-DRIVER-ROADMAP.md`. Update a row exactly as the rows abov
 | G-03 Rasterization core | in progress (work-ahead; G-01's decision waits for the owner): reading part done (run g03r PASS); first form (coloured triangles, depth, blending, scissor, flat, offset) built, host-tested against the model, waits for hardware; perspective (w other than 1) for coloured drawings and the alpha test (all but EQUAL and NOTEQUAL) built the same way (guesses in the log); a frame longer than one submission split between bands (`xenos_raster_build_part`, a guess on memory kept between submissions) | Claude | this commit | `xenos_raster.[ch]`, `test-raster` |
 | G-04 Fragment pipeline as generated shaders | in progress (work-ahead): first form (five environment modes, RGBA and RGB) built, host-tested against the model, waits for G-03 and hardware | Claude | this commit | `xenos_fragment.[ch]`, `test-fragment` |
 | G-05 Textures | in progress (work-ahead): reading part done (run g05r); first form built and joined to G-03's frames, trilinear as two levels blended by the shader, rectangle textures (run g05t, coordinates in texels divided by the size), perspective triangles taken where one level and filter are GL's over all of it; host-tested against the model, waits for G-01's decision and hardware | Claude | this commit | test-texture 903,379, test-raster 962, test-fragment 14,781 checks PASS; levels chosen per triangle, no GPU mip chain |
-| G-06 Pixel paths | open | | | |
-| G-07 Fallback policy | in progress (work-ahead, host only): first form built (shadow, enter, move, back-off), host-tested on this PC and the G5; the glue and the skip-capable stubs built, test-gld-app PASS on the G5 (83 checks); U1 (drawable row order, alpha) and U2 (Apple's depth buffer) open | Claude | this commit | `xenos_app_policy.[ch]`, `test-app-policy` 72,894,402 checks PASS, `docs/gpu-app-frames.md` |
+| G-06 Pixel paths | in progress (work-ahead): correct by G-07's move (every pixel slot moves a GPU frame first); speed (reads without a move) open | Claude | this commit | `docs/gpu-app-frames.md` |
+| G-07 Fallback policy | in progress (work-ahead, host only): first form built (shadow, enter, move, back-off), host-tested on this PC and the G5; the glue, the skip-capable stubs and the bundle GLDriverXenosApp (5fb513a3) built, test-gld-app 84 and test-app-conf 9,135,692 checks PASS on the G5; U1 (drawable row order, alpha) and U2 (Apple's depth buffer) open | Claude | this commit | `xenos_app_policy.[ch]`, `test-app-policy` 72,894,402 checks PASS, `docs/gpu-app-frames.md` |
 | G-08 Framebuffer objects and off-screen buffers | open | | | |
 | G-09 Fragment programs | open | | | |
 | G-10 Vertex processing on the GPU (optional) | open | | | |
@@ -132,6 +132,26 @@ The tasks of `docs/GPU-DRIVER-ROADMAP.md`. Update a row exactly as the rows abov
 ## Log
 
 Newest first.
+
+- **2026-12-12 14:18, G-07: the app GLD bundle `GLDriverXenosApp` (block 3, host and G5 only), off without its configuration.**
+  - **`xenos_gld_app_gpu.c` (the bundle's hooks):**
+    - The off-screen drawable of each context (`gldAttachDrawable` type 0x35, when Apple's renderer took it). Any other kind gives no GPU frame.
+    - The frame built with `xenos_raster_build_part`, each part submitted and waited for (1 s) through XenosGPU's client, then the resolved picture copied into the drawable (`xenos_app_copy_picture`, word by word, uncached: U3).
+    - The configuration `/Library/OSX360/XenosGLDApp.conf`: root's, not group or other writable, not a link. It names the programs and the row order (`rows top|bottom`, required), and takes the policy's settings. Depth is `off` only.
+    - Without the file, or for a program it does not name, `gldInitDispatch` and `gldUpdateDispatch` take no slot: the bundle is the logging GLD on Apple's renderer.
+  - **Depth with depth off, without U2:** GL writes depth only with the depth test on, and such drawings are refused, so a move's depth is the frame's clear. The glue redoes it with Apple's own clear, depth bit only, with the clear's third argument as the frame gave it.
+    - [guess] The scissor of the redo is as at the frame's clear.
+    - `xenos_gld_slots_original` gives the stock clear for this.
+  - **U1, row order:** answered for off-screen drawables. Step 4.2e e1 (2026-12-01, `gl-offscreen` on the Xbox) measured the first row at the top. Whether the GPU's resolved words match Apple's byte order and alpha shows in the first run.
+  - **G-06:** read, draw and copy pixels, bitmaps and texture copies are refused slots, so a GPU frame moves before Apple's function touches the picture: correct already, at the cost of a move. G-06 is now about speed.
+  - **`gl-check` and `gl-persp` draw off-screen** (`CGLSetOffScreen`), so the bundle can take their frames. `gl-cube` uses a GLUT window: no GPU frames for it.
+  - **Tests:**
+    - `test-gld-app`: 84 checks. The new one: with depth off, the move's depth is redone by Apple's clear (depth bit) before Apple's next call; a colour-only clear gets no redo.
+    - `test-app-conf` (new, this PC and the G5): 9,135,692 checks over the configuration's lines and the copy at 36 sizes and row orders. Every pixel comes from its own word, and nothing outside the picture is written.
+  - **Full `make-gld.sh` on the G5** (`~/osx360-build/gpu/gapp3`): exit 0, the 12 old warnings only, every group PASS, 9 min 18 s.
+    - `GLDriverXenosApp` `5fb513a39d1d4bc64e6236037f40bed6`. Its undefined symbols are IOKit's, libc's and the dynamic loader's.
+    - The first try stopped on `PATH_MAX` (`limits.h`), fixed.
+- **Next step:** a run proposal for the first application frames, after level 2 (queue 57): `GLDriverXenosApp` beside the installed GLDs, the configuration naming `gl-check`, its scenes without depth and texture. Criteria to write before it: the pictures, the counts, the byte order, and the regressions. Then G-06's speed if moves are frequent.
 
 - **2026-12-12 13:54, G-07's app glue, first form (block 2, host and G5 only): routing in `xenos_gld_app.[ch]`, skip-capable stubs, a fake-renderer test through the real stubs.**
   - **Stubs:** `gld_slot_stubs.sh CONTEXTS SLOTS app` makes an app form.
@@ -155,7 +175,7 @@ Newest first.
     - Two contexts stay apart. Polygons by pointers are taken. A failed submit leaves the context on Apple's renderer.
   - **Full `make-gld.sh` on the G5** (`~/osx360-build/gpu/gapp-full`): exit 0, every group PASS (test-gld-app and the policy test included), 9 min 13 s.
     - 13 warnings: 12 old ones, and one new one in `xenos_gld_app.c` (a volatile counter for `OSAtomicIncrement32`), fixed after the run. The glue test was rebuilt with `-Wall -Wextra`: PASS, no warning.
-- **Next step** (U3 read at the end of block 2: any process may open XenosGPU's client; the cached readback needs an administrator, so an ordinary program reads back uncached; `docs/gpu-app-frames.md`)**:** the `app` GLD bundle, host and G5: the hooks (memory; the drawable from `gldAttachDrawable`; submit and move through `xenos_gpu_exec` with `xenos_tile_read` into the drawable; the configuration naming the programs, off by default), then G-06's readback on top of it. Before any console step: U1 and U2 as readings, then a queue entry, after level 2 (queue 57, the owner's early evening).
+- **Was next step** (U3 read at the end of block 2: any process may open XenosGPU's client; the cached readback needs an administrator, so an ordinary program reads back uncached; `docs/gpu-app-frames.md`)**:** the `app` GLD bundle, host and G5: the hooks (memory; the drawable from `gldAttachDrawable`; submit and move through `xenos_gpu_exec` with `xenos_tile_read` into the drawable; the configuration naming the programs, off by default), then G-06's readback on top of it. Before any console step: U1 and U2 as readings, then a queue entry, after level 2 (queue 57, the owner's early evening).
 
 - **2026-12-12 12:41, G-07's first form (work-ahead, host only, the lead's task of 12:37): the fallback policy for application frames, and the list of what stands between G-03 to G-05 and a first application triangle (`docs/gpu-app-frames.md`).**
   - **Why this first:** every refused frame depends on it, and the glue, the readback and the first console run all need its answer.

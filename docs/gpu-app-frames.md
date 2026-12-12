@@ -29,14 +29,24 @@ between the first forms of G-03/G-04/G-05 and a first application triangle on th
    - `xenos_gld_app.[ch]` routes each call: clear, G-03's drawing slots, refused slots, and finish, flush or swap.
    - The app form of the slot stubs (`gld_slot_stubs.sh 8 64 app`) can return to GLEngine without calling Apple's function. The count form is byte-identical to before.
    - `test-gld-app`, a fake renderer behind the real stubs on the G5: PASS, 83 checks.
-   - Still to do: the hooks in a GLD bundle. Memory, the drawable's size from `gldAttachDrawable`, submit and move through the kernel client with the readback, and the configuration naming the programs.
+   - **The bundle built (block 3):** `GLDriverXenosApp` (`xenos_gld_app_gpu.c`; G5 build `5fb513a3`).
+     - It remembers each context's off-screen drawable (type 0x35); any other drawable gives no GPU frame.
+     - A frame is built part by part, each part submitted and waited for through XenosGPU's client, and the resolved picture
+       copied into the drawable.
+     - The configuration `/Library/OSX360/XenosGLDApp.conf` names the programs. Without it, or for any other program, no slot
+       is taken.
 3. **The colour readback into Apple's drawable** (the stock renderer draws into an off-screen drawable's memory:
    width, height, row bytes, address; `gpu-tiger-gl-stack.md`, "Drawing one update with GL"):
-   - U1: the row order (first row top or bottom) and what the alpha byte holds. Both are "not read, to be measured" there;
-     one look with the measuring GLD settles them.
+   - U1, the row order: **answered** for an off-screen drawable, first row at the top (step 4.2e, part e1, `gl-offscreen` on
+     the Xbox, 2026-12-01). The configuration says it (`rows top`).
+   - Still open: whether the GPU's resolved words land in Apple's byte order and alpha. The first run shows it, because
+     `gl-check` checks its own pictures.
 4. **The depth move** (section 3's finding):
    - U2: where Apple's renderer keeps a context's depth buffer, and in which form (bits, float or integer, row order).
      Not measured. Until it is, the first console run takes only frames that use no depth (section 4).
+   - **Not needed while depth is off (block 3):** GL writes depth only with the depth test on, and such drawings are
+     refused, so a move's depth is exactly the frame's clear. The glue redoes it with Apple's own clear (depth bit only)
+     instead of reading it back. `test-gld-app` checks that the redo comes before Apple's next call.
    - U3 (read from `XenosGPU/src/XenosGPUClient.cpp`, 2026-12-12): any process may open XenosGPU's client. The cached
      readback and the test functions need an administrator, or WindowServer with its key. So `gl-check`, started by the
      user, reads its picture back uncached: cheap at the scenes' size, slow at full screen. Whether that is enough is a
@@ -46,6 +56,10 @@ between the first forms of G-03/G-04/G-05 and a first application triangle on th
    speed), with memory shared between two clients.
 6. **G-06 (pixel paths)** builds on the same readback (`glReadPixels` is a readback of a GPU frame's colour), so it
    follows item 3.
+   - **Correct already, by the move (block 3):** read pixels, draw pixels, bitmaps, copy pixels and the texture copies are
+     refused slots. In a GPU frame each one moves the frame first: the GPU's picture is in Apple's drawable before Apple's
+     function reads or draws.
+   - What G-06 adds is speed: a read without a move. It is worth building once a program is seen to move often for it.
 
 ## 3. G-07's first form: the policy (`xenos_app_policy.h`)
 
@@ -86,7 +100,9 @@ PASS, 72,894,402 checks, 0 wrong frames, on this PC (0.8 s) and on the G5 (GCC 4
 ## 4. The first application triangle on the console (a proposal, not yet a queue entry)
 
 - **When:** after level 2 (queue 57) and its merge, and only as its own test profile and entry, off by default.
-- **What:** the `app` variant for one named program, `gl-check`. Only its scenes without depth and without texture are taken; which ones those are comes from run G1's table, not yet checked. Frames
+- **What:** `GLDriverXenosApp` for one named program, `gl-check`. It draws off-screen (`CGLSetOffScreen`), so the bundle
+  can take its frames, and it checks its own pictures. Only its scenes without depth and without texture are taken; which
+  ones those are comes from run G1's table, not yet checked. Frames
   that use depth count as refused in the shadow, so no move ever needs depth (U2 stays open).
 - **Readings first, with the measuring GLD and no GPU drawing:** U1, the drawable's row order and alpha byte. Then U2,
   for the next step.
