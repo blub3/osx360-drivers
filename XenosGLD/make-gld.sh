@@ -205,6 +205,15 @@ $cc -DXENOS_GLD_SLOTS -c -o "$out/slog.o" "$src/src/xenos_gld_log.c"
 gcc $sdk -bundle -Wl,-exported_symbols_list,"$src/exports.txt" -o "$out/GLDriverXenosSlots" "$out/stubs.o" "$out/slog.o" "$out/slots.o" "$out/slot_stubs.o"
 gcc $sdk -std=gnu99 -Wall -Wextra -O2 -I "$src/src" -o "$out/t/test-gld-slots" "$src/test/test-gld-slots.c" "$out/slots.o" "$out/slot_stubs.o"
 "$out/t/test-gld-slots"
+# G-07's app glue through the app form of the stubs, with a fake renderer (test-gld-app, 2026-12-12)
+sh "$src/src/gld_slot_stubs.sh" 8 64 app > "$out/app_stubs.s"
+gcc $sdk -x assembler -force_cpusubtype_ALL -c -o "$out/app_stubs.o" "$out/app_stubs.s"
+gcc $sdk -std=gnu99 -Wall -Wextra -O2 -I "$src/src" -I "$1/libxenos" -I "$1/XenosGPU/src" -I "$1/tools/gpu" -o "$out/t/test-gld-app" \
+  "$src/test/test-gld-app.c" "$src/src/xenos_gld_app.c" "$src/src/xenos_app_policy.c" "$src/src/xenos_gld_slots.c" "$src/src/xenos_raster.c" \
+  "$src/src/xenos_texture.c" "$src/src/xenos_fragment.c" "$src/src/xenos_gld_state.c" "$1/libxenos/xenos_bands.c" "$1/libxenos/xenos_band_tests.c" \
+  "$check"/xenos_cmd.o "$check"/xenos_state.o "$check"/xenos_shader.o "$check"/xenos_vertex_tests.o "$check"/xenos_edram.o \
+  "$check"/XenosCommandCheck.o "$out/app_stubs.o"
+"$out/t/test-gld-app"
 
 # The rectangle build (r1): on GLDriver, the rectangle limit raised, drawings kept from GLDriver, a CPU painter.
 ro="$out/rect"; mkdir -p "$ro"

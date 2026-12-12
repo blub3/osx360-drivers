@@ -1,0 +1,159 @@
+/* xenos_gld_app.c: the app variant's glue (xenos_gld_app.h). */
+#include "xenos_gld_app.h"
+#include "xenos_gld_slots.h"
+#include "xenos_gld_state.h"
+#include <libkern/OSAtomic.h>
+#include <pthread.h>
+#include <stdlib.h>
+#include <string.h>
+
+enum { kStateBytes = 0x8000, kVertexBytes = 256, kMaxPointers = 4096 };
+
+typedef struct {
+  uint32_t context;
+  int failed;                        /* a hook failed: Apple's renderer from then on */
+  XenosAppPolicy policy;
+  XenosRaster *frame;                /* G-03's recorder (large: allocated once per context) */
+} AppContext;
+
+static XgaHooks hooks;
+static AppContext contexts[XGA_CONTEXTS];
+static pthread_mutex_t lock = PTHREAD_MUTEX_INITIALIZER;
+static int32_t failures;
+
+void xenos_gld_app_setup(const XgaHooks *h) { hooks = *h; }
+uint32_t xenos_gld_app_failures(void) { return (uint32_t)failures; }
+
+static uint32_t word(uint32_t address) {
+  const uint8_t *p = address && hooks.memory ? hooks.memory(address, 4) : NULL;
+  return p ? xgs32(p) : 0;
+}
+
+/* The context's record, made at its first clear (a context gets one only when it begins a frame). */
+static AppContext *find(uint32_t context, int make) {
+  AppContext *found = NULL;
+  unsigned i;
+  pthread_mutex_lock(&lock);
+  for (i = 0; i < XGA_CONTEXTS && !found; i++)
+    if (contexts[i].context == context) found = &contexts[i];
+  for (i = 0; make && !found && i < XGA_CONTEXTS; i++)
+    if (contexts[i].context == 0) {
+      XenosRaster *frame = contexts[i].frame ? contexts[i].frame : malloc(sizeof *frame);
+      if (frame == NULL) break;
+      memset(&contexts[i], 0, sizeof contexts[i]);
+      contexts[i].context = context;
+      contexts[i].frame = frame;
+      xenos_app_init(&contexts[i].policy, hooks.enter, hooks.backoffCap, hooks.forgive);
+      found = &contexts[i];
+    }
+  pthread_mutex_unlock(&lock);
+  return found;
+}
+
+static void fail(AppContext *x, const char *what) {
+  const uint32_t words[1] = {x->context};
+  x->failed = 1;
+  OSAtomicIncrement32(&failures);
+  if (hooks.line) hooks.line('D', what, words, 1);
+}
+
+/* G-03's view of a drawing slot: 1 if it is one xenos_raster_draw takes, and its vertices. */
+static int vertices(uint32_t slot, const uint32_t *args, const uint8_t **out, uint32_t *count) {
+  uint32_t n = args[2], i;
+  if (slot >= XR_SLOT_POLYGON && slot <= XR_SLOT_QUAD_STRIP) {
+    const uint8_t *base;
+    if (n == 0 || n > kMaxPointers || (base = hooks.memory(args[1], n * kVertexBytes)) == NULL) return 0;
+    for (i = 0; i < n; i++) out[i] = base + i * kVertexBytes;
+  } else if (slot == XR_SLOT_POINTERS) {
+    const uint8_t *list;
+    if (n == 0 || n > kMaxPointers || (list = hooks.memory(args[1], n * 4)) == NULL) return 0;
+    for (i = 0; i < n; i++)
+      if ((out[i] = hooks.memory(xgs32(list + i * 4), kVertexBytes)) == NULL) return 0;
+  } else
+    return 0;
+  *count = n;
+  return 1;
+}
+
+static uint32_t act(AppContext *x, XenosAppAction a, uint32_t stock) {
+  if (a == XA_DRAW_GPU) return 0;
+  if (a == XA_MOVE) {
+    XenosRaster *r = x->frame;
+    const XenosRasterReason why = r->reason;
+    int bad;
+    r->reason = XR_OK;                                 /* what the frame holds so far, built as a frame */
+    bad = hooks.move == NULL || hooks.move(x->context, r, x->policy.moveDepth) != 0;
+    r->reason = why;
+    if (bad) fail(x, "app move failed");
+  }
+  return stock;
+}
+
+uint32_t xenos_gld_app_enter(uint32_t index, const uint32_t *args) {
+  const uint32_t slot = index % XGS_SLOTS, context = args[0];
+  const uint32_t stock = (uint32_t)(uintptr_t)xenos_gld_slot_enter(index);   /* counts the call too */
+  static const uint8_t *pointers[XGA_CONTEXTS][kMaxPointers];
+  AppContext *x;
+  XenosGLDState s;
+  XenosGLDRaster rs;
+  const uint8_t *state;
+
+  if (slot == XGA_SLOT_NOTHING || slot > 32) return stock;
+  x = find(context, slot == XR_SLOT_CLEAR);
+  if (x == NULL || x->failed) return stock;
+
+  if (slot == XGA_SLOT_FINISH || slot == XGA_SLOT_FLUSH || slot == XGA_SLOT_SWAP) {
+    if (!x->policy.inFrame) return stock;
+    xenos_raster_end(x->frame);
+    if (xenos_app_end(&x->policy) == XA_END_SUBMIT && (hooks.submit == NULL || hooks.submit(context, x->frame) != 0))
+      fail(x, "app submit failed");
+    return stock;                                      /* Apple's finish, flush or swap runs in every case */
+  }
+
+  state = hooks.memory(word(context + XGS_C_STATE), kStateBytes);
+  if (slot == XR_SLOT_CLEAR) {
+    XenosRasterReason why;
+    uint32_t width = 0, height = 0;
+    if (!x->policy.inFrame) {
+      if (state == NULL || hooks.drawable == NULL || !hooks.drawable(context, &width, &height)) return stock;
+      xenos_raster_begin(x->frame, width, height);
+      xenos_app_begin(&x->policy);
+    }
+    if (state == NULL) return act(x, xenos_app_call(&x->policy, 1, 0), stock);
+    xenos_gld_read_state(state, &s);
+    xenos_gld_read_raster(state, &rs);
+    why = xenos_raster_clear(x->frame, args[1], &s, &rs);
+    return act(x, xenos_app_call(&x->policy, why != XR_OK, (args[1] & XR_CLEAR_DEPTH) != 0), stock);
+  }
+  if (!x->policy.inFrame) return stock;                /* no clear yet: Apple's, as G-03 says */
+  {
+    const uint8_t **list = pointers[x - contexts];
+    uint32_t count = 0;
+    int refused = 1, depth = 0;
+    if (state != NULL && vertices(slot, args, list, &count)) {
+      xenos_gld_read_state(state, &s);
+      xenos_gld_read_raster(state, &rs);
+      depth = s.depthTest != 0;
+      refused = xenos_raster_draw(x->frame, slot, list, count, &s, &rs, NULL) != XR_OK || (depth && !hooks.allowDepth);
+    }
+    return act(x, xenos_app_call(&x->policy, refused || x->frame->reason != XR_OK, depth), stock);
+  }
+}
+
+const XenosAppPolicy *xenos_gld_app_policy(uint32_t context) {
+  AppContext *x = find(context, 0);
+  return x ? &x->policy : NULL;
+}
+
+void xenos_gld_app_forget(uint32_t context) {
+  AppContext *x = find(context, 0);
+  if (x == NULL) return;
+  if (hooks.line) {
+    const XenosAppPolicy *p = &x->policy;
+    const uint32_t words[7] = {context, p->frames, p->gpuFrames, p->stockFrames, p->moves, p->depthMoves, p->entries};
+    hooks.line('D', "app counts", words, 7);
+  }
+  pthread_mutex_lock(&lock);
+  x->context = 0;                                      /* the frame's memory stays for the next context */
+  pthread_mutex_unlock(&lock);
+}

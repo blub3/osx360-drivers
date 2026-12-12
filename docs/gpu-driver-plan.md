@@ -120,7 +120,7 @@ The tasks of `docs/GPU-DRIVER-ROADMAP.md`. Update a row exactly as the rows abov
 | G-04 Fragment pipeline as generated shaders | in progress (work-ahead): first form (five environment modes, RGBA and RGB) built, host-tested against the model, waits for G-03 and hardware | Claude | this commit | `xenos_fragment.[ch]`, `test-fragment` |
 | G-05 Textures | in progress (work-ahead): reading part done (run g05r); first form built and joined to G-03's frames, trilinear as two levels blended by the shader, rectangle textures (run g05t, coordinates in texels divided by the size), perspective triangles taken where one level and filter are GL's over all of it; host-tested against the model, waits for G-01's decision and hardware | Claude | this commit | test-texture 903,379, test-raster 962, test-fragment 14,781 checks PASS; levels chosen per triangle, no GPU mip chain |
 | G-06 Pixel paths | open | | | |
-| G-07 Fallback policy | in progress (work-ahead, host only): first form built (shadow, enter, move, back-off), host-tested on this PC and the G5; U1 (drawable row order, alpha) and U2 (Apple's depth buffer) open | Claude | this commit | `xenos_app_policy.[ch]`, `test-app-policy` 72,894,402 checks PASS, `docs/gpu-app-frames.md` |
+| G-07 Fallback policy | in progress (work-ahead, host only): first form built (shadow, enter, move, back-off), host-tested on this PC and the G5; the glue and the skip-capable stubs built, test-gld-app PASS on the G5 (83 checks); U1 (drawable row order, alpha) and U2 (Apple's depth buffer) open | Claude | this commit | `xenos_app_policy.[ch]`, `test-app-policy` 72,894,402 checks PASS, `docs/gpu-app-frames.md` |
 | G-08 Framebuffer objects and off-screen buffers | open | | | |
 | G-09 Fragment programs | open | | | |
 | G-10 Vertex processing on the GPU (optional) | open | | | |
@@ -132,6 +132,30 @@ The tasks of `docs/GPU-DRIVER-ROADMAP.md`. Update a row exactly as the rows abov
 ## Log
 
 Newest first.
+
+- **2026-12-12 13:54, G-07's app glue, first form (block 2, host and G5 only): routing in `xenos_gld_app.[ch]`, skip-capable stubs, a fake-renderer test through the real stubs.**
+  - **Stubs:** `gld_slot_stubs.sh CONTEXTS SLOTS app` makes an app form.
+    - It calls `xenos_gld_app_enter(n, the saved r3 to r10)`. On 0 it returns to the caller with r3 = 0, without calling Apple's function.
+    - [guess] The drawing slots return nothing GLEngine reads.
+    - The count form (G-01's) is byte-identical to before (8 × 64, compared).
+  - **Glue** (`xenos_gld_app.c`):
+    - The clear slot begins a frame (`xenos_raster_begin`, `xenos_app_begin`, the drawable's size from a hook).
+    - The drawing slots +0x28 to +0x3c and +0x48 go to `xenos_raster_draw`, with the state through the context's word +0xd8.
+    - Every other slot that draws or reads is a refused call, among them points, lines, pixels, accum, the vertex and primitive buffers, and texture copies.
+    - Finish, flush and swap end the frame. Apple's finish, flush and swap always run.
+    - A move hands the hook what the frame holds so far, with the reason set to OK during the call.
+    - A failed hook leaves the context on Apple's renderer for good.
+    - The texture unit is not handed to G-03 yet (textured drawings refused). With depth off, a drawing with the depth test on counts as refused.
+    - [guess] Slots +0x68 to +0x70 (vertex array and the two unnamed ones) count as refused. A program that calls them every frame never reaches the GPU.
+  - **`test-gld-app`** (a fake Apple renderer that logs each call; GLEngine played by calling the table's words; G5, the real app stubs): PASS, 83 checks.
+    - All takeable: frames 1 and 2 are Apple's, then 18 GPU frames whose clear and triangles never reach Apple's.
+    - Lines in the middle of a GPU frame: one move with the 2 triangles before it, the depth carried (the frame's clear took depth); a colour-only clear moves without depth.
+    - The back-off brings the GPU back at the third frame.
+    - Depth test on with depth off, a toggle every frame, and drawings before any clear: all Apple's.
+    - Two contexts stay apart. Polygons by pointers are taken. A failed submit leaves the context on Apple's renderer.
+  - **Full `make-gld.sh` on the G5** (`~/osx360-build/gpu/gapp-full`): exit 0, every group PASS (test-gld-app and the policy test included), 9 min 13 s.
+    - 13 warnings: 12 old ones, and one new one in `xenos_gld_app.c` (a volatile counter for `OSAtomicIncrement32`), fixed after the run. The glue test was rebuilt with `-Wall -Wextra`: PASS, no warning.
+- **Next step:** the `app` GLD bundle, host and G5: the hooks (memory; the drawable from `gldAttachDrawable`; submit and move through `xenos_gpu_exec` with `xenos_tile_read` into the drawable; the configuration naming the programs, off by default), then G-06's readback on top of it. Before any console step: U1 and U2 as readings, then a queue entry, after level 2 (queue 57, the owner's early evening).
 
 - **2026-12-12 12:41, G-07's first form (work-ahead, host only, the lead's task of 12:37): the fallback policy for application frames, and the list of what stands between G-03 to G-05 and a first application triangle (`docs/gpu-app-frames.md`).**
   - **Why this first:** every refused frame depends on it, and the glue, the readback and the first console run all need its answer.
@@ -149,7 +173,7 @@ Newest first.
     - The test's first form was too strict: it checked Apple's depth after submitted frames, where it is stale by design. Corrected to stock and moved frames.
   - **Open, both readings with the measuring GLD:** U1, the drawable's row order and alpha byte; U2, where and in which form Apple keeps a context's depth.
   - **Proposed first console step,** after level 2: the `app` variant for `gl-check` only, frames without depth or texture only.
-- **Next step:** G-07's glue on the host (the `app` variant with a fake stock renderer, shadow and move), then G-06's readback. Before any console step: U1 and U2 as readings (a queue entry when level 2 is through). Level 2 (queue 57) waits for the owner.
+- **Was next step:** G-07's glue on the host (the `app` variant with a fake stock renderer, shadow and move), then G-06's readback. Before any console step: U1 and U2 as readings (a queue entry when level 2 is through). Level 2 (queue 57) waits for the owner.
 
 - **2026-12-11 13:54, C-05 H5: Tiger's checks of `XL2A.MKE` PASS; level 2's sitting is ready apart from the owner (queue 57).**
   - On `rfsen` 13:49:47 (the owner's power cycle after T11, cache boot, one processor, nothing loaded), desk free, 13:53 to 13:54.

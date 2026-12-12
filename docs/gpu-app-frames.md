@@ -25,6 +25,11 @@ between the first forms of G-03/G-04/G-05 and a first application triangle on th
    - at a GPU frame's end: build, submit through the kernel client, wait, read the colour back;
    - at a move: the same for what is recorded, then Apple's renderer for the rest.
    Host-buildable on the G5 with a fake stock renderer, as the compositor's glue was.
+   **First form built (2026-12-12, block 2):**
+   - `xenos_gld_app.[ch]` routes each call: clear, G-03's drawing slots, refused slots, and finish, flush or swap.
+   - The app form of the slot stubs (`gld_slot_stubs.sh 8 64 app`) can return to GLEngine without calling Apple's function. The count form is byte-identical to before.
+   - `test-gld-app`, a fake renderer behind the real stubs on the G5: PASS, 83 checks.
+   - Still to do: the hooks in a GLD bundle. Memory, the drawable's size from `gldAttachDrawable`, submit and move through the kernel client with the readback, and the configuration naming the programs.
 3. **The colour readback into Apple's drawable** (the stock renderer draws into an off-screen drawable's memory:
    width, height, row bytes, address; `gpu-tiger-gl-stack.md`, "Drawing one update with GL"):
    - U1: the row order (first row top or bottom) and what the alpha byte holds. Both are "not read, to be measured" there;

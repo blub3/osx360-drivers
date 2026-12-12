@@ -1,0 +1,224 @@
+/*
+ * test-gld-app: the app variant's glue (xenos_gld_app.c) through the app form of the slot stubs (gld_slot_stubs.sh ... app),
+ * on the G5. A fake Apple renderer: one function per slot that logs (slot, context) and returns 0x5a5a. GLEngine is played
+ * by calling the dispatch table's words, as GLEngine does, with a context whose word +0xd8 points to a state block and with
+ * 256-byte vertices. The submit and move hooks check the frame they are given and log. Checked per frame: which calls
+ * reached Apple's functions, which stubs returned 0 without calling them, how many submits and moves, and the counts.
+ * Programs: all takeable; a refused call (lines) in the middle of a GPU frame; the depth test on with depth off; a toggle
+ * every frame; drawings before any clear; two contexts at once.
+ *   make-gld.sh builds and runs it.
+ */
+#include "xenos_gld_app.h"
+#include "xenos_gld_slots.h"
+#include <stdio.h>
+#include <string.h>
+
+static unsigned checks, failures;
+static void expect(int ok, const char *what, long a, long b) {
+  checks++;
+  if (!ok && failures++ < 25) printf("FAIL: %s (%ld, %ld)\n", what, a, b);
+}
+
+/* ---- the fake renderer ---- */
+enum { kSlots = 33, kLog = 4096 };
+static struct { uint32_t slot, context; } logged[kLog];
+static unsigned logCount;
+#define FAKE(n) static uint32_t f##n(uint32_t a, uint32_t b, uint32_t c, uint32_t d, uint32_t e, uint32_t f, uint32_t g, uint32_t h) { \
+    (void)b; (void)c; (void)d; (void)e; (void)f; (void)g; (void)h; \
+    if (logCount < kLog) { logged[logCount].slot = n; logged[logCount].context = a; logCount++; } return 0x5a5a; }
+FAKE(0) FAKE(1) FAKE(2) FAKE(3) FAKE(4) FAKE(5) FAKE(6) FAKE(7) FAKE(8) FAKE(9) FAKE(10) FAKE(11) FAKE(12) FAKE(13) FAKE(14)
+FAKE(15) FAKE(16) FAKE(17) FAKE(18) FAKE(19) FAKE(20) FAKE(21) FAKE(22) FAKE(23) FAKE(24) FAKE(25) FAKE(26) FAKE(27) FAKE(28)
+FAKE(29) FAKE(30) FAKE(31) FAKE(32)
+static XenosGLDFunction fakes[kSlots] = {f0, f1, f2, f3, f4, f5, f6, f7, f8, f9, f10, f11, f12, f13, f14, f15, f16, f17, f18,
+                                         f19, f20, f21, f22, f23, f24, f25, f26, f27, f28, f29, f30, f31, f32};
+static int isStock(uint32_t address) {
+  for (unsigned i = 0; i < kSlots; i++) if ((uint32_t)(uintptr_t)fakes[i] == address) return 1;
+  return 0;
+}
+static unsigned stockCalls(uint32_t slot, uint32_t context) {
+  unsigned n = 0;
+  for (unsigned i = 0; i < logCount; i++) n += logged[i].slot == slot && logged[i].context == context;
+  return n;
+}
+
+/* ---- GLEngine's side ---- */
+typedef struct {
+  uint8_t record[0x100];             /* the renderer context: +0xd8 the state's address */
+  uint8_t state[0x8000];
+  uint32_t table[64];
+  uint8_t vertices[64 * 256];
+  uint32_t pointerList[64];
+} Ctx;
+static Ctx ctxA, ctxB;
+static uint32_t addr(const void *p) { return (uint32_t)(uintptr_t)p; }
+static void put32(uint8_t *p, uint32_t w) { p[0] = (uint8_t)(w >> 24); p[1] = (uint8_t)(w >> 16); p[2] = (uint8_t)(w >> 8); p[3] = (uint8_t)w; }
+static void put16(uint8_t *p, uint32_t w) { p[0] = (uint8_t)(w >> 8); p[1] = (uint8_t)w; }
+static void putF(uint8_t *p, float f) { uint32_t w; memcpy(&w, &f, 4); put32(p, w); }
+
+static void plainState(Ctx *c) {
+  uint8_t *s = c->state;
+  memset(s, 0, sizeof c->state);
+  for (int i = 0; i < 4; i++) s[XGS_S_COLOR_MASK + i] = 1;
+  put16(s + XGS_S_POLYGON_FRONT, 0x1b02); put16(s + XGS_S_POLYGON_BACK, 0x1b02);
+  put16(s + XGS_S_SHADE, 0x1d01);
+  put16(s + XGS_S_BLEND_SRC_RGB, 1); put16(s + XGS_S_BLEND_SRC_A, 1);
+  put16(s + XGS_S_DEPTH_FUNC, 0x201); s[XGS_S_DEPTH_MASK] = 1;
+  put16(s + XGS_S_BLEND_EQUATION_RGB, 0x8006); put16(s + XGS_S_BLEND_EQUATION_ALPHA, 0x8006);
+  putF(s + XGS_S_DEPTH_FAR, 1);
+  for (int i = 0; i < 4; i++) putF(s + XGS_S_CLEAR_COLOR + 4 * i, i == 3 ? 1.0f : 0.25f);
+  putF(s + XGS_S_CLEAR_DEPTH, 1);
+}
+static void makeCtx(Ctx *c) {
+  memset(c, 0, sizeof *c);
+  plainState(c);
+  put32(c->record + XGS_C_STATE, addr(c->state));
+  for (unsigned i = 0; i < kSlots; i++) c->table[i] = (uint32_t)(uintptr_t)fakes[i];
+  for (int v = 0; v < 64; v++) {     /* small triangles inside a 64 x 64 drawable, colours, z 0.5, w 1 */
+    uint8_t *p = c->vertices + v * 256;
+    putF(p, (float)(4 + (v % 3) * 20 + v % 7)); putF(p + 4, (float)(4 + (v / 3 % 3) * 18)); putF(p + 8, 0.5f); putF(p + 12, 1);
+    for (int k = 0; k < 4; k++) putF(p + 0x30 + 4 * k, k == 3 ? 1.0f : (float)((v + k) % 4) / 3.0f);
+    putF(p + 0x8c, 1);
+    c->pointerList[v] = addr(p);
+  }
+}
+static uint32_t call(Ctx *c, uint32_t slot, uint32_t b, uint32_t n) {
+  return ((XenosGLDFunction)(uintptr_t)c->table[slot])(addr(c->record), b, n, 0, 0, 0, 0, 0);
+}
+static uint32_t clear(Ctx *c) { return call(c, XR_SLOT_CLEAR, XR_CLEAR_COLOR | XR_CLEAR_DEPTH, 0); }
+static uint32_t triangles(Ctx *c, uint32_t n) { return call(c, XR_SLOT_TRIANGLES, addr(c->vertices), 3 * n); }
+static uint32_t lines(Ctx *c) { return call(c, 7, addr(c->vertices), 2); }
+static uint32_t flush(Ctx *c) { return call(c, XGA_SLOT_FLUSH, 0, 0); }
+
+/* ---- hooks ---- */
+static const uint8_t *memory(uint32_t address, uint32_t bytes) { (void)bytes; return (const uint8_t *)(uintptr_t)address; }
+static int drawable(uint32_t context, uint32_t *w, uint32_t *h) { (void)context; *w = 64; *h = 64; return 1; }
+static unsigned submits, moves, moveDepths, lastMoveVertices, lastSubmitVertices, badFrames;
+static int failSubmit;
+static int submit(uint32_t context, XenosRaster *r) {
+  (void)context;
+  submits++; lastSubmitVertices = r->vertices;
+  if (r->reason != XR_OK || !r->cleared || r->batches == 0) badFrames++;
+  return failSubmit;
+}
+static int move(uint32_t context, XenosRaster *r, int depth) {
+  (void)context;
+  moves++; moveDepths += depth != 0; lastMoveVertices = r->vertices;
+  if (r->reason != XR_OK) badFrames++;
+  return 0;
+}
+static uint32_t clockHook(void) { static uint32_t t; return t += 1000; }
+static void line(char kind, const char *name, const uint32_t *words, unsigned count) { (void)kind; (void)name; (void)words; (void)count; }
+
+static void setup(int allowDepth) {
+  XgsHooks sh = {isStock, line, clockHook};
+  XgaHooks ah;
+  memset(&ah, 0, sizeof ah);
+  ah.memory = memory; ah.drawable = drawable; ah.submit = submit; ah.move = move; ah.line = line;
+  ah.enter = 2; ah.backoffCap = 16; ah.forgive = 64; ah.allowDepth = allowDepth;
+  xenos_gld_slots_setup(&sh);
+  xenos_gld_app_setup(&ah);
+}
+static void reset(Ctx *c) {
+  xenos_gld_app_forget(addr(c->record));
+  xenos_gld_slots_forget(addr(c->record));
+  makeCtx(c);
+  xenos_gld_slots_take(addr(c->record), c->table);
+  logCount = 0; submits = moves = moveDepths = badFrames = 0;
+}
+
+int main(void) {
+  uint32_t A;
+  setup(0);
+  makeCtx(&ctxA); makeCtx(&ctxB);
+  A = addr(ctxA.record);
+
+  /* 1. all takeable: frames 1 and 2 Apple's, 3 to 20 the GPU's (enter 2) */
+  reset(&ctxA);
+  for (int f = 0; f < 20; f++) {
+    const unsigned before = logCount;
+    uint32_t rc = clear(&ctxA), rt = triangles(&ctxA, 2), rf = flush(&ctxA);
+    const int gpu = f >= 2;
+    expect(rc == (gpu ? 0u : 0x5a5au) && rt == (gpu ? 0u : 0x5a5au), "all takeable: the stubs' answers", f, (long)rt);
+    expect(rf == 0x5a5a, "flush always reaches Apple's", f, (long)rf);
+    expect(logCount - before == (gpu ? 1u : 3u), "all takeable: Apple's calls per frame", f, (long)(logCount - before));
+  }
+  expect(submits == 18 && moves == 0 && badFrames == 0, "all takeable: 18 submits, no move", (long)submits, (long)moves);
+  expect(lastSubmitVertices == 6, "a submitted frame holds its 2 triangles", (long)lastSubmitVertices, 6);
+  expect(xenos_gld_slots_count(XR_SLOT_TRIANGLES) >= 20, "the stubs still count", (long)xenos_gld_slots_count(XR_SLOT_TRIANGLES), 20);
+  {
+    const XenosAppPolicy *p = xenos_gld_app_policy(A);
+    expect(p && p->gpuFrames == 18 && p->stockFrames == 2 && p->entries == 1, "all takeable: the policy's counts", p ? (long)p->gpuFrames : -1, 18);
+  }
+
+  /* 2. a refused call (lines) in the middle of a GPU frame: one move with the 2 triangles before it, Apple draws the rest */
+  reset(&ctxA);
+  for (int f = 0; f < 3; f++) { clear(&ctxA); triangles(&ctxA, 1); flush(&ctxA); }
+  {
+    const unsigned before = logCount;
+    uint32_t rc = clear(&ctxA), r1 = triangles(&ctxA, 2), rl = lines(&ctxA), r2 = triangles(&ctxA, 1);
+    flush(&ctxA);
+    expect(rc == 0 && r1 == 0, "the GPU frame's first calls", (long)rc, (long)r1);
+    expect(rl == 0x5a5a && r2 == 0x5a5a, "after the move Apple draws", (long)rl, (long)r2);
+    expect(moves == 1 && lastMoveVertices == 6, "one move with what came before", (long)moves, (long)lastMoveVertices);
+    expect(moveDepths == 1, "the frame's clear took depth: the move carries it", (long)moveDepths, 1);
+    expect(stockCalls(7, A) == 1 && logCount - before == 3, "Apple got lines, the last triangles and flush", (long)(logCount - before), 3);
+    expect(submits == 1, "the moved frame is not submitted", (long)submits, 1);
+  }
+  {   /* the back-off: the first move holds off `enter` (2) frames (it doubles for the next move), then 2 clean frames */
+    unsigned firstGpu = 0;
+    for (int f = 1; f <= 12 && !firstGpu; f++) {
+      if (clear(&ctxA) == 0) firstGpu = (unsigned)f;
+      triangles(&ctxA, 1); flush(&ctxA);
+    }
+    expect(firstGpu == 3, "back on the GPU after the back-off", (long)firstGpu, 3);
+  }
+  {   /* a colour-only clear: after the back-off, a move without depth */
+    unsigned m = moves;
+    call(&ctxA, XR_SLOT_CLEAR, XR_CLEAR_COLOR, 0); triangles(&ctxA, 1); lines(&ctxA); flush(&ctxA);
+    expect(moves == m + 1 && moveDepths == 1, "colour-only clear: a move without depth", (long)(moves - m), (long)moveDepths);
+  }
+
+  /* 3. depth test on, depth off (the first console form): never the GPU's */
+  reset(&ctxA);
+  ctxA.state[XGS_S_DEPTH_TEST] = 1;
+  for (int f = 0; f < 20; f++) { clear(&ctxA); triangles(&ctxA, 1); flush(&ctxA); }
+  expect(submits == 0 && moves == 0 && stockCalls(XR_SLOT_TRIANGLES, A) == 20, "depth on, depth off: all Apple's", (long)submits, (long)moves);
+
+  /* 4. a toggle every frame (lines in every second frame): never the GPU's, never a move */
+  reset(&ctxA);
+  for (int f = 0; f < 200; f++) { clear(&ctxA); triangles(&ctxA, 1); if (f & 1) lines(&ctxA); flush(&ctxA); }
+  expect(submits == 0 && moves == 0 && stockCalls(XR_SLOT_TRIANGLES, A) == 200, "toggle: all Apple's", (long)submits, (long)moves);
+
+  /* 5. drawings before any clear: Apple's, no record */
+  reset(&ctxA);
+  for (int f = 0; f < 5; f++) { expect(triangles(&ctxA, 1) == 0x5a5a, "no clear: Apple's", f, 0); flush(&ctxA); }
+  expect(xenos_gld_app_policy(A) == NULL, "no clear: no context record", 0, 0);
+
+  /* 6. two contexts at once: B toggles, A all takeable; neither changes the other */
+  reset(&ctxA); reset(&ctxB);
+  for (int f = 0; f < 30; f++) {
+    clear(&ctxA); clear(&ctxB); triangles(&ctxA, 1); triangles(&ctxB, 1);
+    if (f & 1) lines(&ctxB);
+    flush(&ctxB); flush(&ctxA);
+  }
+  {
+    const XenosAppPolicy *pa = xenos_gld_app_policy(A), *pb = xenos_gld_app_policy(addr(ctxB.record));
+    expect(pa && pa->gpuFrames == 28 && pb && pb->gpuFrames == 0 && moves == 0, "two contexts apart", pa ? (long)pa->gpuFrames : -1, pb ? (long)pb->gpuFrames : -1);
+  }
+
+  /* 7. polygons by pointers (slot 18) are taken like triangles */
+  reset(&ctxA);
+  for (int f = 0; f < 4; f++) { clear(&ctxA); call(&ctxA, XR_SLOT_POINTERS, addr(ctxA.pointerList), 4); flush(&ctxA); }
+  expect(submits == 2 && badFrames == 0, "pointer slot: GPU frames", (long)submits, 2);
+
+  /* 8. a failed submit: the context stays Apple's */
+  reset(&ctxA);
+  failSubmit = 1;
+  for (int f = 0; f < 10; f++) { clear(&ctxA); triangles(&ctxA, 1); flush(&ctxA); }
+  failSubmit = 0;
+  expect(submits == 1 && xenos_gld_app_failures() == 1 && stockCalls(XR_SLOT_TRIANGLES, A) == 9, "a failed submit: Apple's from then on",
+         (long)submits, (long)stockCalls(XR_SLOT_TRIANGLES, A));
+
+  printf("test-gld-app: %s, %u checks\n", failures ? "FAIL" : "PASS", checks);
+  return failures ? 1 : 0;
+}

@@ -1,0 +1,48 @@
+/*
+ * xenos_gld_app.h
+ * XenosGLD, roadmap G-07 with G-03: the app variant's glue (2026-12-12, work-ahead, host and G5 only; docs/gpu-app-frames.md).
+ * Applications' contexts on Apple's GLDriver: the dispatch slots are taken by the app form of the slot stubs
+ * (gld_slot_stubs.sh ... app, xenos_gld_slots_take), and each call comes here first with its arguments:
+ *   - the clear slot (+0x04) begins a frame: xenos_raster_begin, xenos_app_begin, then the clear as a call;
+ *   - the drawing slots G-03 knows (+0x28 polygon to +0x3c quad strip; +0x48 polygons by pointers) go to xenos_raster_draw;
+ *   - every other slot that draws or reads the picture (accum, read, draw and copy pixels, bitmap, points, lines, the vertex
+ *     buffer, the primitive buffer, texture copies) is a call the GPU path cannot do;
+ *   - finish, flush and swap (+0x58 to +0x60) end the frame: a GPU frame is handed to the submit hook.
+ * What a call becomes is xenos_app_policy's: Apple's function (the stub jumps to it), the GPU (the stub returns at once), or a
+ * move (the move hook first, then Apple's function). Unit 0's texture is not handed to G-03 yet, so a textured drawing is
+ * refused (XT_TARGET); with depth off (the first console form) a drawing with the depth test on counts as refused too.
+ * Off by default: only the variant built with it takes slots, and only for the programs its configuration names.
+ */
+#ifndef xenos_gld_app_h
+#define xenos_gld_app_h
+#include "xenos_gld.h"
+#include "xenos_raster.h"
+#include "xenos_app_policy.h"
+
+enum { XGA_CONTEXTS = 8 };
+enum { XGA_SLOT_FINISH = 22, XGA_SLOT_FLUSH = 23, XGA_SLOT_SWAP = 24, XGA_SLOT_NOTHING = 25 };
+
+typedef struct {
+  /* GLEngine's memory at an address (in the GLD: the address itself; NULL if it cannot be read) */
+  const uint8_t *(*memory)(uint32_t address, uint32_t bytes);
+  /* the context's drawable size (from gldAttachDrawable); 0 if none */
+  int (*drawable)(uint32_t context, uint32_t *width, uint32_t *height);
+  /* a whole GPU frame at its end: build, submit, wait, read the colour back into Apple's drawable. 0: done */
+  int (*submit)(uint32_t context, XenosRaster *frame);
+  /* a move: the same for what the frame holds so far (frame->reason is XR_OK during the call), the depth too if depth */
+  int (*move)(uint32_t context, XenosRaster *frame, int depth);
+  void (*line)(char kind, const char *name, const uint32_t *words, unsigned count);
+  uint32_t enter, backoffCap, forgive;
+  int allowDepth;
+} XgaHooks;
+
+void xenos_gld_app_setup(const XgaHooks *hooks);
+/* Called by the app stubs: the stock function to jump to, or 0 (the call is the GPU's: return to GLEngine). */
+uint32_t xenos_gld_app_enter(uint32_t index, const uint32_t *args);
+/* gldDestroyContext: the context's frame and policy go (after xenos_gld_slots_forget). A line with its counts. */
+void xenos_gld_app_forget(uint32_t context);
+/* For the tests: the context's policy (NULL if none). */
+const XenosAppPolicy *xenos_gld_app_policy(uint32_t context);
+/* Hook failures (submit or move not done): the context stays on Apple's renderer from then on. */
+uint32_t xenos_gld_app_failures(void);
+#endif
