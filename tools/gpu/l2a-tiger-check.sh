@@ -5,6 +5,9 @@
 # MD5, and run Tiger's no-load link check (kextload -n -t -z, and the no-load link kextload -n -z -A -s against the loaded families) on each added kext. Loads nothing; the stick and /System are only
 # read. About 2 minutes.
 #   l2a-tiger-check.sh XL2A.MKE_ON_THIS_COMPUTER [--dry]
+# Decision 34 (2026-12-12): the added kexts' plists come back to this computer and are compared key by key with the tested
+# configuration's (tools/gpu/plist-keys.py): L2_REF_PLISTS=DIR with XenosGPU.plist and XenosAccel.plist, the Info.plists the
+# record runs loaded. Without it the check refuses to start.
 set -u
 mkext=${1:?XL2A.MKE}; dry=${2:-}
 top=$(cd "$(dirname "$0")/../../.." && pwd); desk=$top/coordination/xbox/desk.sh; out=$top/gpu-work/l2a-tiger-check
@@ -14,6 +17,8 @@ WANT=${L2_MKEXT_MD5:-852dac4bf0d01aec4afc99c5d3f0bc97}; XRSN=92025222f2581801b7b
 case $WANT in 852dac4bf0d01aec4afc99c5d3f0bc97|361bead61d9500889da49485064d13cf) ;; *) echo "FAIL: not a level-2 archive: $WANT"; exit 1;; esac
 [ "$(md5sum < "$mkext" | cut -c1-32)" = $WANT ] || { echo "FAIL: $mkext is not $WANT"; exit 1; }
 [ $WANT = 852dac4bf0d01aec4afc99c5d3f0bc97 ] || out=$out-$WANT
+ref=${L2_REF_PLISTS:-}
+for k in XenosGPU XenosAccel; do [ -n "$ref" ] && [ -f "$ref/$k.plist" ] || { echo "FAIL: no tested plist $k.plist (L2_REF_PLISTS=DIR; decision 34)"; exit 1; }; done
 if [ "$dry" = --dry ]; then echo "DRY: would claim, copy $mkext to xbox:/tmp/l2a-check, unpack it and the stick's XRSN.MKE ($XRSN), compare, kextload -n -t XenosGPU and XenosAccel, release"; exit 0; fi
 "$desk" status | head -1 | grep -q '^free' || { echo "the desk is not free"; "$desk" status | head -3; exit 1; }
 "$desk" claim gpu "XL2A.MKE Tiger checks (mkextunpack, kextload -n -t); loads nothing; stick and /System only read; about 2 min" | tail -1
@@ -34,8 +39,14 @@ $S -n xbox "cd /tmp/l2a-check && echo \"XL2A \$(md5 -q XL2A.MKE)\"
     sudo kextload -n -z \$others -a \$id@0x5a000000 -s sym u/\$k.kext > sym/\$k.out 2>&1; echo \"no-load link \$k (\$id): exit \$?\"; tail -3 sym/\$k.out; done
   ls sym | sed 's/^/symbol file: /'
   kextstat | grep -c -i xenos | sed 's/^/xenos kexts loaded: /'
-  cd /tmp && sudo rm -rf /tmp/l2a-check" | tee "$out/check.txt"
+  for k in XenosGPU XenosAccel; do echo \"== plist \$k\"; openssl base64 < u/\$k.kext/Contents/Info.plist; echo \"== end\"; done
+  cd /tmp && sudo rm -rf /tmp/l2a-check" | tee "$out/check-raw.txt" | awk '/^== plist /{skip=1} !skip{print} /^== end$/{skip=0}' | tee "$out/check.txt"
 "$desk" release gpu "XL2A.MKE Tiger checks done; nothing loaded; /tmp/l2a-check removed" | tail -1
+for k in XenosGPU XenosAccel; do        # decision 34: the personality keys, by name
+  awk -v k="$k" '$0 == "== plist " k {on=1; next} /^== end$/ {on=0} on' "$out/check-raw.txt" | base64 -d > "$out/$k.plist" 2>/dev/null
+  python3 -I "$top/osx360-drivers/tools/gpu/plist-keys.py" "$ref/$k.plist" "$out/$k.plist" | sed "s/^/$k /" | tee -a "$out/check.txt"
+done
+
 r=PASS
 [ "$(grep -c '^same ' "$out/check.txt")" = 8 ] || r=FAIL
 grep -q '^DIFFERENT' "$out/check.txt" && r=FAIL
@@ -46,4 +57,6 @@ grep -q "^XenosAccel 2b786aec6763345e1e13cecca0a19d36 plist 9b9abc70894e52cd31f4
 [ "$(grep -ci 'appears to be valid\|appears to be loadable\|no problems' "$out/check.txt")" -ge 2 ] || r=FAIL
 [ "$(grep -c '^no-load link Xenos[A-Za-z]* (.*): exit 0$' "$out/check.txt")" = 2 ] || r=FAIL
 grep -qi "error\|undefined\|not valid" "$out/check.txt" && r=FAIL
+[ "$(grep -c '^Xenos[A-Za-z]* plist keys: SAME' "$out/check.txt")" = 2 ] || r=FAIL
+grep -q '^Xenos[A-Za-z]* KEY ' "$out/check.txt" && r=FAIL
 echo "l2a Tiger check: $r"
