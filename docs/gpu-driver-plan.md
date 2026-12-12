@@ -133,6 +133,59 @@ The tasks of `docs/GPU-DRIVER-ROADMAP.md`. Update a row exactly as the rows abov
 
 Newest first.
 
+- **2026-12-12 23:40, C-05 level 2 (queue 57) over: `l2b` starts 1 to 5 and the `rfsen` start; the use session; A1 twice (no GPU frame); the install removed.**
+  - **(a) Level 2's sheet, criterion by criterion** (`l2b`, one processor; evidence `<PC>/osx360/gpu-work/l2/`):
+    - **1, the five starts:** 5 of 5 reached the desktop with XenosGPU and XenosAccel from the mkext, no `panic.log`, no stall or hang line (the only matches were `lookupd` "Hangup" and "network_change"). The gate: on the two Aurora starts (2 at 22:44:37, 4 at 23:11:44) "not all 0, not trained", as b20's rule wants. On the three eject starts (1 at 21:39:04, 3 at 22:50:11, 5 at 23:31:59) **NOT SHOWN**: XenosAccel's lines pushed them out of the kernel buffer (decision 34).
+    - **2, the first login on the GPU:** **PASS** on starts 1 (118 of 118 updates GPU shown), 3 (113 of 113) and 5 (136 of 136), each with 0 shown over one refresh. Quartz Extreme was on at all five. The counts are **NOT SHOWN** for starts 2 and 4: WindowServer got a PID whose display log already existed from an earlier boot. The log is opened with `O_EXCL` and has no retry name, so those boots had no log. Start 4 got a fresh log after old logs were renamed and the GUI restarted: 1,033 of 1,033 GPU shown in the use session.
+    - **3, health:** PASS on all five. The owner's eye on start 1: "It looks very good, no errors".
+    - **4, 5 of 5 on `l2b`:** PASS. The `l2a` start before it failed on my archive (21:44 entry) and was replaced by `l2b`, by the lead's decision.
+    - **5, the off switch (start 3):** PASS. GPU-OFF plus a GUI restart gave the software desktop ("off switch", Quartz Extreme off); removing it gave the GPU again.
+    - **6, the default unchanged (`rfsen`, eject, 23:03:09):** PASS. 0 Xenos kexts, Quartz Extreme off, the GLD idle (no display or GLD log), health PASS, a cache boot by BootX's hits. `vm_page_bootstrap` 64,679 was **NOT SHOWN** (not read).
+    - **7, correctness (start 3):** the tiny scene ran twice. Run 1 had 96 wrong pixels on the moved window's 1-px frame at step 1 (old red and desktop blue instead of black; my guess: the frame drawn one update late); run 2 was exact. The direct check (0 pixels over 2) was **NOT RUN**. So criterion 7 is half shown: run 2 PASS, run 1 FAIL on the frame.
+    - **8, the guard (start 3):** PASS. Starts 2 and 3 were taken; the 4th was refused with "no start left" and Quartz Extreme off, health PASS. **But the guard compares `kern.boottime` exactly, and that moved by 1 s after the first WindowServer start**, so the count reset once on starts 4 and 5 (from 1 to 1, 2 starts left). On those boots it would have allowed 4 starts, not 3.
+    - **My proposal:**
+      - **For the merge:** level 2's pieces as tested (XL2B's composition by `l2b-build.sh`, GLD r10 direct `ebd7cb2c`, `l2-install.sh`, the check scripts), after the guard and log-name fixes below. Those two touch only the GLD, and a short sitting re-checks criteria 2, 7 and 8.
+      - **For the default:** `rfsen` until then. Level 2 as the default only after that sitting, because of the guard's hole, the 255 ms stalls of (b), and the NOT SHOWN gate lines. The owner's "first real version, very good" holds, and this is about what a default must survive unattended.
+  - **(b) The use session** (start 4, after a GUI restart; log `xenos-display.435.log`, 618,781 bytes, cut by 131 marks every 5 s and the owner's notes in the desk log; tools/gpu/use-markers.sh):
+    | Action (start) | GPU updates | GPU ms median / max | refused (> 480,000 px / slow region) | gave up the surface | write-backs | owner |
+    | --- | --- | --- | --- | --- | --- | --- |
+    | 1 idle (23:14:41) | 1 | 3.7 / 3.7 | 0 / 0 | 0 | 0 | |
+    | 2 drag (23:15:46) | 181 | 28.6 / 119 | 15 / 0 | 8 | 7, 1,821 ms | "slow but ok, a little bit dragging behind" |
+    | 3 resize (23:16:57) | 56 | 38.6 / 54.8 | 84 / 0 | 2 | 2, 506 ms | "slow but ok" |
+    | 4 menus (23:18:24) | 43 | 9.0 / 41.7 | 0 / 0 | 0 | 0 | "fine" |
+    | 5 scroll (23:19:47) | 178 | 18.5 / 19.5 | 0 / 0 | 0 | 0 | "pretty good" |
+    | 6 Dock (23:20:51) | 128 | 39.4 / 124 | 5 / 48 | 6 | 5, 1,261 ms | "most of the animation is missing" |
+    | 7 TextEdit (23:22:25) | 241 | 3.3 / 48.7 | 0 / 0 | 0 | 0 | "very good" |
+    | 8 Finder windows (23:23:58) | 183 | 4.4 / 91.0 | 2 / 1 | 3 | 3, 790 ms | "parts of the animation is missing" |
+    - Where the owner saw no fault, no update was refused. Where the owner saw lag or missing animation, the driver gave the screen surface up.
+    - The chain: an update larger than the 480,000-pixel cap, or a region the CPU path was too slow for before, is refused. The surface is then given up, which writes the framebuffer back from the surface: **257 ms on average (17 times, 4.37 s; the surface read is 182 ms of it)**.
+    - The next updates then run on the CPU path (98 updates over 100 ms, the longest 1.65 s) until the surface is taken again. WindowServer's animations are timed, so the frames of those 257 ms and the slow CPU updates are skipped.
+    - Scrolling, menus and typing stay under the cap and were judged good.
+    - So the lag is not the GPU's speed (median 3 to 40 ms per update); it is the refusals and their write-back.
+  - **(c) A1, twice** (`docs/gpu-app-frames.md` section 4; results in `<PC>/osx360/gpu-work/a1-run1` and `a1`):
+    - **Run 1:** start 4, 23:26:23–23:27:54. **Run 2:** start 5, 23:33:11–23:34:40, `a1-run.sh` at `359711e`.
+    - Both runs: criteria 1, 2 and 6 PASS (14 + 14 pictures, all equal, the text equal; after the way back Quartz Extreme on, 13 of 13 GPU shown). Criteria 3 to 5 FAIL: no GPU frame. `GLDriverXenosApp` was loaded on Tiger for the first time and broke nothing.
+    - **Why:** each process wrote two GLD logs. Their headers carry different line limits:
+      - 200,000 is `make-gld.sh`'s direct build: level 2's `GLDriverXenosLog`, renderer 0x200, wrapping GLDriver;
+      - 20,000 is `GLDriverXenosApp`, renderer 0x400.
+    - Run 2 had no `GLDriverXenos*` bundle in the `GL_RESOURCES` folder, and still loaded the direct build. So it came from `/System`, most likely as the bundle that XenosAccel's accelerator names for its renderer. gl-check's pixel format names no renderer, CGL took the accelerated 0x200 first, and both `gldAttachDrawable` calls went there. Our bundle said "app on 0 0" (0: the configuration was read, no bad line) and was never given a drawable.
+    - My 23:29 reading (the folder link) was wrong. Proven now: the 0x200 instance is the direct build. Not proven: that it is loaded by way of the accelerator.
+    - **Next test (A1c):** `gl-check` gets an option that names renderer 0x20400 (`kCGLPFARendererID`), used in both halves, so the control and the app both go to the float renderer through our bundle; no change to the install or the kernel.
+      - Dry run: build it on the G5; run it there with and without the option; the pictures with the option must equal those without on Leopard's float renderer.
+      - On the Xbox it needs a level-2 boot with the install (now removed) and the owner's go.
+  - **(d) Fixes found tonight, by what the owner would notice first:**
+    1. **The refusal's write-back (b):** 257 ms per give-up, the lag and the missing animations. Two ways, each to measure first:
+       - read only the changed bands back (the surface read is 182 of the 257 ms);
+       - keep moves of large windows on the GPU above the cap, as the tested 1.5M cap did for moves (queue 44: correct, but staging 52 s).
+       Host work first: from this log, how many of the 157 refusals were moves.
+    2. **The 1-px frame one update late** (criterion 7, run 1): a frame line in the old colour during a move, rarely visible. Needs a repeatable scene first.
+    3. **The guard's boot-time compare:** within 60 s counts as the same boot. Invisible until a crash loop, then it decides whether the 4th start is refused.
+    4. **A quieter XenosAccel:** its per-surface lines only after the first 30 s, or counted. Invisible to the owner; it hides the gate and the boot's kind from every record.
+    5. **The display log's name:** add the boot time (or a retry suffix) to `xenos-display.<pid>.log`. Invisible; it cost two starts' counts tonight.
+    6. **`l2-scene.sh`'s PIPESTATUS:** fixed (2632c7b).
+  - **The install removed** at 23:35 on the lead's word (`l2-install.sh remove`, exit 0). Verify at 23:35:44: GLD, plug-in, conf and GPU-OFF absent; `Configuration.plist` the original `a98e6de1`; the Extensions folder's time put back to 202612071056.32.
+- **Next step:** (d) 3 and 5 (GLD, host and G5 only), then (d) 1's measuring part from this log, then A1c's dry run; a short level-2 sitting re-checks criteria 2, 7 (with the direct check) and 8 with them, on the lead's word.
+
 - **2026-12-12 21:44, C-05 level 2 (queue 57), the sitting's part A: start 1 on `l2a` FAIL (my archive), start 1 on `l2b` PASS, the owner: "very good".**
   - **`l2a`, start 1 (eject, 21:28:10): FAIL.** Health PASS and Quartz Extreme on, but 0 of 2,574 updates were shown by the GPU: "direct: screen surface attach failed (1)" from the first update.
     - Cause: `XL2A.MKE`'s XenosGPU personality had only `XenosGPUEdramInit`. The kernel attaches the screen only for WindowServer with `XenosGPUScreen` (B-01). Queue 51/52 loaded b23 with plist `0855491e`, which also has `XenosGPUCursorTest`, `XenosGPUScreen`, `XenosGPUScreenTest` and `XenosGPUCachedReadbackWindowServer`. My H3 build did not carry them.
@@ -146,7 +199,7 @@ Newest first.
     - Configuration taken (mode 3 direct, 480,000 pixels); start count 1. **118 of 118 updates shown by the GPU, 0 by software**; 116 paced, 0 over one refresh; Quartz Extreme on, 1920x1080; health PASS.
     - The owner's eye (the lead's desk note): "It looks very good, no errors. Some actions are slow but this is alright, we will further optimize the driver. For a first real Versio, very good Job!" Which actions were slow is not known.
   - Evidence: `<PC>/osx360/gpu-work/l2/start1` (`l2b`) and `start1-l2a`.
-- **Next step:** level 2's remaining starts (2 Aurora, 3 eject with the off switch, scene and guard, 4 Aurora, 5 eject, then the `rfsen` start for criterion 6) when the lead gives the word. Then the install's removal on the lead's word. After tonight: a quieter XenosAccel (its per-surface lines), and a look at which actions are slow.
+- **Was next step:** level 2's remaining starts (2 Aurora, 3 eject with the off switch, scene and guard, 4 Aurora, 5 eject, then the `rfsen` start for criterion 6) when the lead gives the word. Then the install's removal on the lead's word. After tonight: a quieter XenosAccel (its per-surface lines), and a look at which actions are slow.
 
 - **2026-12-12 14:28, G-07: `GLDriverXenosApp` on GLRendererFloat; run A1 prepared (not run, nothing on the Xbox).**
   - The bundle now wraps `GLRendererFloat`, the renderer G-03's state reader was measured on (g1a, g03r), not `GLDriver`. Full `make-gld.sh` on the G5: exit 0, the 12 old warnings only, every group PASS, `test-gld-app` 84, `test-app-conf` 9,135,692 checks. `GLDriverXenosApp` `8a9abebe4c2583bb7b7765a432844914`.
