@@ -4,6 +4,11 @@ Non-GPU platform work on Mac OS X 10.4.11 for the Xbox 360 Slim. GPU results sta
 
 ## Next step
 
+**08:11 (2026-12-12): the separating run (D24s: PIR 0, 1, 2, 3, parts 15, up to 345 min) is prepared and dry-run; not started. The Leopard question is answered (entry "the Leopard try")**.
+- The runner: `session-baseline/2026-12-10-evening/sep4.sh` `6458b1c4…` (night4.sh with PIR 1, 2, 3; MAINMIN 345; `NO_ARM` from the environment). It passed two dry runs at 08:01:39 (fresh boot) and 08:02:07 (`NO_ARM=1`, the present boot), with O3 PASS.
+- Told the lead: for the record it needs a fresh `hw26` boot. All three base hangs started within about 6 min of a fresh boot. On the present, 8-hour-old boot only a hang would count.
+- It waits for the owner's own words for PIR 0, 1, 2, 3, quoted by the lead with the time.
+
 **07:54 (2026-12-12): D24f ran clean: PIR 0, 2, 3, 5 on `hw26`, parts 15, 480 min, no hang. The total without PIR 1 is now 643.2 min clean (0.32 % against the five's base). Health PASS 07:54:00; desk released 07:54:11 with `hw26` up on one processor** (entry "D24f on `hw26`").
 - For the owner, through the lead: the run that separates PIR 1 from the processor count is PIR 0, 1, 2, 3 with parts 15, with its criteria written in that entry. Switch B with the five (Option 1) stays open.
 - Nothing is prepared or dry-run for either; both wait for the lead's word. Base state needs a shutdown and an eject start.
@@ -497,6 +502,80 @@ make -C XenonPlatform OSX_VERSION=tiger DARLING_SHELL= AS=/usr/bin/as \
 ```
 
 - Firmware passes no boot-args and the console has no working NVRAM. Test builds enable a feature with a personality property in the test mkext, for example `XenonPmapStats`.
+
+## 2026-12-12: the Leopard try: what the default's XenonPlatform and the seven kexts assume of Tiger, checked against the G5's Leopard 10.5.8 kernel (host lane, 08:02 to 08:11 by `date`; the lead's request; nothing on the Xbox)
+
+The question (lead, about 07:58): `LEO1.ELF` loads the default's `XRSN.MKE` under a Leopard kernel. Which parts depend on Tiger 10.4.11, do the looked-up symbols exist in Leopard, and would the kexts link?
+
+**What was read.**
+- Source: `main` `9cdabb8`. The keys come from the default's own mkext (`XRSN.MKE` `92025222…`, a local copy whose checksum matches).
+  - The default's XenonPE keys: `XenonSMPThread1` to `5`, `XenonSMPDeferStart`, `XenonSMPIdleLow`, `XenonPmapFastScan`, `XenonGPUHeap`, `XenonGPUInterrupt`, `XenonPanicScreen` and the four `XenonFBRefresh` keys.
+  - So the SMP set-up runs on every default boot, even with one processor.
+- The G5's kernel: Mac OS X 10.5.8 (9L31a), the `ppc` half of `/mach_kernel`. Compared with Tiger's `mach_kernel.tiger` (`def99c6e…`), using `nm -p`, `otool -t` and `otool -l`. Symbol lists and words stay in the scratchpad.
+- The Kernel.framework headers on the G5: the 10.4u SDK against 10.5.
+- Leopard's public xnu source (`xnu-1228.15.4`) for five function declarations.
+- **Not known:** which Leopard kernel `LEO1` boots. If it is not 10.5.8, the word checks below must be redone on that kernel.
+
+**a. Parts that run on a one-processor default boot and depend on Tiger 10.4.11's layout or words.**
+
+| Item | Depends without a check? | Under 10.5.8 | Where read |
+|---|---|---|---|
+| SMP set-up (`setupSMP`) | No: it compares `cpu_sync_timebase`'s first 4 words with Tiger's | They differ at word 1 (`bfa1fff4` against `bfc1fff8`). The set-up stops with "SMP disabled: cpu_sync_timebase does not match" before it writes anything: one processor, as now | `XenonPE.cpp:149`; `otool -t` |
+| Release routine (`__start_cpu`) | No: 16 words checked | Not reached. It would differ at word 6 (`addi r29,r3,-0x234` against `-0x1f4`) | `XenonSMP.cpp:72`; `otool -t` |
+| The idle routine (`machine_idle` → XenonSMPIdle) | No: 4 words checked | Not reached. It would differ at word 1 (`lwz r12,0x240(r12)` against `0x200`) | `XenonPE.cpp:153`; `otool -t` |
+| per_proc offsets and `PerProcTable` layout | Only used with SMP on | Not reached. Leopard's per_proc differs: the two words above are 0x40 further on. The hang watch's offsets (the `hw` builds, not the default) would be wrong there | `XenonSMP.cpp:210` |
+| Patcher: `Debugger`, `pmap_enter`, `grade_binary` routed | **Yes**: no word check. Their first 4 words are copied into a trampoline, and a missing name is not checked (it would write at address 0) | Found. The first 4 words of each have no branch and no read of r0 before it is set, so the trampoline holds. The argument lists are the same as Tiger's | `XenonPE_Patcher.cpp:697,829`; `otool -t`; xnu-1228.15.4 `osfmk/ppc/pmap.c`, `bsd/dev/ppc/kern_machdep.c` |
+| Prefix look-up (`resolveKernelSymbol` takes the first name that starts with the given text) | **Yes** | For all seven names so looked up, the first match in 10.5.8's symbol table is the exact name | `XenonPE_Patcher.cpp:558`; `nm -p` |
+| `kmem_alloc_pageable`, `mapping_make` (all device maps), `pmap_sync_page_data_phys` | **Yes**: called with Tiger's argument lists | Same declarations, and the same `mmFlg*` values | `XenonPE.hpp:19`; xnu-1228.15.4 `osfmk/ppc/mappings.h`, `osfmk/vm/vm_kern.c`, `osfmk/vm/pmap.h` |
+| `PE_state.video` (screen copy, panic screen) | **Yes** | `PE_Video` has the same size, and the six fields used are at the same offsets (`v_resv[4]` became `v_offset`, `v_length`, `v_resv[2]`). The diff showed no other change in `PE_state_t` | Header diff on the G5 |
+| `boot_args` (the GPU heap and panic-record RAM check) | **Yes** | Revision 2 adds `exdata` and `exdatalen` at the end. `PhysicalDRAM` is at the same offset | Header diff, `pexpert/ppc/boot.h` |
+| `iso_font` (panic screen only) | **Yes**: exact name, the glyph format assumed | Found. Whether its format is unchanged: **unknown** | `XenonPE_Panic.cpp:119` |
+| The kernel's Mach-O header and symbol table (looked for from `IOLog`'s page downwards) | **Yes** | `__TEXT` is at 0xe000 in both kernels, so the header is found. Whether the symbol table is still in memory when XenonPlatform starts depends on `LEO1`'s loader: **unknown** | `XenonPE_Patcher.cpp:473`; `otool -l` |
+| Version gates (`version_major`) | — | Found. 9 takes the `>= Tiger` branches (as Tiger does). The `== Tiger` part (the flush patch) is off, and its key is not set in the default anyway | `XenonCommon.hpp:95`; `nm` |
+| Emulation counter (low-memory word 0x5210), flush patch | Only with `XenonPmapStats` or `XenonPmapFlushPatch` | Not set in the default: not reached | `XenonPE_Patcher.cpp:352,810` |
+
+**b. The kernel symbols looked up at start, in 10.5.8.**
+- All found: `_kmem_alloc_pageable`, `_mapping_make`, `_pmap_sync_page_data_phys`, `_Debugger`, `_pmap_enter`, `_grade_binary`, `_Emulate64`, `__start_cpu`, `_cpu_sync_timebase`, `_machine_idle`, `_PerProcTable`, `_processor_exit`, `_iso_font`, `_PPCcalls`, `_commPagePtr32`, `_copyin`, `_copyout`, and the link-time `_version_major`, `_PE_state`, `_kernel_pmap`, `_PE_parse_boot_arg`.
+- What a missing one would do (from the source):
+  - The patcher's three function names: `initPatcher` fails, and XenonPE's `start` returns false (`XenonPE.cpp:38`). **This stops the start.**
+  - The three routed names: not checked.
+  - The SMP names: SMP off.
+  - `PerProcTable` or `processor_exit`: no stopping of processors.
+  - `iso_font`: the panic screen without its font.
+  - `Emulate64` and the flush names: that feature off.
+
+**c. Linking the seven kexts (and Apple's Tiger `IOGraphicsFamily` 1.4.2, the eighth entry in `XRSN.MKE`) under 10.5.8.**
+- **Versions:** every requested version lies between the bundle's compatible version and its version on 10.5.8, so all are accepted.
+  - `com.apple.kernel.iokit`, `libkern`, `mach` at 1.1: Leopard has 7.9.9, compatible from 1.0.0b1.
+  - The `kpi` 8.0.0 and 8.11.0 requests: Leopard has 9.8.0, compatible from 8.0.0b1, 8.0.0d0 or 7.0.
+  - The families:
+
+    | Family | Requested | Leopard version | Compatible from |
+    |---|---|---|---|
+    | IOPCIFamily | 1.1 | 2.6 | 1.0.0b1 |
+    | IOAudioFamily | 1.1 | 1.6.9fc5 | 1.1d25 |
+    | IONetworkingFamily | 1.1 | 1.6.1 | 1.0.0b1 |
+    | IOATAFamily | 1.5.1 | 2.0.1 | 1.0b1 |
+    | IOSCSIArchitectureModelFamily | 1.0.0 | 2.1.1 | 1.0.0 |
+    | IOSCSIMultimediaCommandsDevice | 1.0.0 | 2.1.1 | 1.0.0 |
+    | IOGraphicsFamily | 1.4.2 | 1.7.3 | 1.0.0b1 |
+
+- **Imports:** each kext's undefined symbols (read from the mkext's binaries) were checked against 10.5.8's kernel and the families it names. All are found except these:
+  - **`_RESERVED…` vtable pad entries.** These are slots 10.5 has taken into use: IOService 3 and 4, IORegistryEntry 5, IOPlatformExpert 1, IOPCIBridge 0 to 2, IOAudioEngine 1 to 12, IOAudioDevice 3 to 5, IOEthernetController 0 and 1, IOSCSIMultimediaCommandsDevice 5 to 7, IOUserClient 0, IOFramebuffer 0.
+    - Three of them (IOService 3, IORegistryEntry 5, IOPlatformExpert 1) are missing from Tiger's kernel too, and the kexts load on Tiger. So the linker fills such entries from the parent class, and the same is expected on 10.5 (inferred).
+  - **`IONetworkController::setAggressiveness(unsigned long, unsigned long)`** (XenonEthernet) is not in 10.5.8's IONetworkingFamily. XenonEthernet's source does not name it, so it is an inherited vtable entry. Whether the linker fills it like the pad slots: **unknown**.
+  - **Six names that are in 10.5.8's kernel but not in its `kernel.6.0` list:**
+    - `_usimple_lock` and `_usimple_unlock`: XenonPCI, XenonPlatform, XenonSMC.
+    - `_mutex_lock` and `_mutex_unlock`: XenonSMC, XenonFramebufferTest.
+    - `_proc_selfname` and `_proc_selfpid`: XenonFramebufferTest.
+    - They resolve if the old `com.apple.kernel.*` dependencies link against the whole kernel. On 10.5.8 those three bundles have no executable. **Unknown**, not checked.
+  - **XenonFramebufferTest mixes** `com.apple.kernel.*` and `com.apple.kpi.*` dependencies. Whether 10.5's linker accepts the mix: **unknown**.
+  - **Apple's Tiger IOGraphicsFamily 1.4.2** (kpi dependencies only): all 530 imports are in 10.5.8's KPI sets or IOPCIFamily, except the pad slots IOService 4 and IOUserClient 0. Whether this copy or Leopard's own 1.7.3 gets used depends on `LEO1`'s system disk: **unknown**.
+
+**In short:**
+- Nothing that runs on a one-processor default boot writes into Tiger-only words without a check. The SMP and idle parts refuse by their word checks.
+- The unchecked parts (the three routed functions, the prefix look-ups, the device maps, `PE_state`, `boot_args`) match on 10.5.8.
+- The link risks are the six whole-kernel names, `setAggressiveness`, and the mixed dependencies of XenonFramebufferTest. A log of `LEO1`'s boot would show which, if any, bites.
 
 ## 2026-12-12: D24f on `hw26`: PIR 0, 2, 3, 5 (no PIR 1) ran 480 minutes under the quick load without a hang; 643 minutes clean without PIR 1 in all
 
