@@ -4,6 +4,12 @@ Non-GPU platform work on Mac OS X 10.4.11 for the Xbox 360 Slim. GPU results sta
 
 ## Next step
 
+**12:54 (2026-12-12): L1's additions done (the lead's three points of 12:48; entry "L1", section "Additions to item 5"); D24s still running, no STOP**.
+- The commpage: Tiger's and Leopard's routine tables, capability code and processor table are identical, so every slot gets a routine [read]. The one `start.s` difference, an extra HID0 bit cleared on the 64-bit start path, goes to the firmware thread: what it does on Xenon is unknown.
+- Tiger's IOGraphicsFamily 1.4.2 (byte-identical to `XRSN.MKE`'s, read in place on the G5) links on 10.5.8, and XenonFramebufferTest links against it. The verbose text needs neither: XenonPlatform's own timer copies the console to the screen.
+- IOPCIFamily 2.6: XenonPCI's object layout holds. The new run-time parts (capability walk, Leopard's USB host drivers on our nubs) are the most likely place for a stop once linking has passed [inferred].
+- Next: D24s to its end (15:04:46) or a STOP, then park, health and release; part D (queue 64) ready for about 15:25; part E proposal after D24s.
+
 **12:45 (2026-12-12): L1 done: Leopard's own link check on the G5 (10.5.8) links all seven kexts of `XRSN.MKE`, against a control that fails as it should (entry "L1: Leopard's own link check"); D24s still running, no STOP**.
 - The three open points from `cdba98f` are settled. The six names are in `kernel.6.0` (four, as indirect symbols; my 08:0x search missed those) or in kpi.bsd (two). `setAggressiveness` and the pad slots are filled by the patcher. XenonFramebufferTest's mixed dependencies give one warning and link.
 - No change is needed in XenonPlatform, XenonPCI or XenonSMC, so no candidate branch. Notes are written for gpu, audio and network.
@@ -603,6 +609,44 @@ The warning (Leopard's text): "Kext has immediate dependencies on both com.apple
   - the graphics stack (which IOGraphicsFamily, then WindowServer).
 - **What to look for on the photo:** with `-v`, a failed link at boot would show `kld(): Undefined symbols:` followed by the names. The kernel prints the same messages as `kextload` (`load.c`, `kload_log_error`).
 - The words were compared only with 10.5.8. If the owner's disk has another 10.5 release, this check and `cdba98f`'s word checks must be redone against that kernel.
+
+**Additions to item 5 (the lead's three points of 12:48; 12:48 to 12:54 by `date`).** The lead checked (12:45 to 12:47) that the owner's Leopard disk has the same `mach_kernel` (`ba94e897…`) and BootX (`0c074e16…`) as the G5's own, so everything above holds for that disk exactly.
+
+1. **The commpage: every slot has a routine. No stop there is expected** [read, Apple's public source].
+   - What I compared: Tiger 10.4.11's `xnu-792.24.17` against Leopard 10.5.8's `xnu-1228.15.4`. In both, `commpage.c` panics with "commpage no match for last, next address" when a slot finds no routine (line 547 in Leopard).
+   - Between the two these are identical:
+     - the 53 routine descriptors with their must-have and can't-have bits (`osfmk/ppc/commpage/*.s`);
+     - the routine list (including the non-AltiVec `bcopy_g3` and `memset_g3`);
+     - the capability bits (`cpu_capabilities.h`);
+     - `commpage_init_cpu_capabilities`, the function that sets those bits at start;
+     - `commpage_populate`, apart from two map names.
+   - The starting capability word comes from the processor table in `start.s`. That table is the same in both. The firmware's processor-table patch was found at the same place in Leopard (firmware thread, 2026-12-11).
+   - So with AltiVec hidden and the processor reported as today, Leopard computes the same capability word as Tiger and picks the same routines. Tiger runs with that word. The copy slots go to the 64-bit, no-AltiVec routines: `bcopy_64`, `bzero_128` and `memset_64` [inferred].
+   - **The one difference in `start.s`** (for the firmware thread): Leopard's 64-bit start path (`start64`, line 305) clears one more bit in HID0, with the comment "Disable the attn instruction". By my reading of `ori` and `sldi 32`, the value is `1 << 32`, which is IBM bit 31. The handbook's HID0 table, as extracted, lists `en_syserr` at bit 30 and no field at bit 31. It names an `en_attn` field, but the text does not show which bit it is. What clearing this bit does on Xenon is **unknown**. If XeLL left it 0, it changes nothing.
+2. **Tiger's IOGraphicsFamily 1.4.2 under Leopard.**
+   - **The copy:** the executable on the G5's "Macintosh HD Tiger" volume (`79b73d0c…`) is byte-identical to the one in `XRSN.MKE`. I read it in place on the G5 and copied nothing; the symbol files `kextload` wrote for Apple's kexts were deleted.
+   - **It links on 10.5.8:** `kextload -n -t` says "appears to be loadable". The real link exits 0 with no undefined names (an opaque link against the KPI sets and Leopard's IOPCIFamily 2.6). The only warning is a matching-style one: "A personality matches on IOResources but IOMatchCategory is missing or not equal to its IOClass".
+   - **XenonFramebufferTest links against it:** I ran the link with Leopard's own 1.7.3 kept out of the search (`-e -c`, `-r` the System.kext plug-ins, `-d` IOPCIFamily, `-d` the Tiger 1.4.2). It exits 0, and the linked file is the Tiger copy.
+   - **What the kernel does with them:** the Leopard disk's boot archive has no IOGraphicsFamily, so 1.4.2 is the one loaded, for XenonFramebufferTest. Once it is loaded, `kextd` will not load Leopard's 1.7.3 under the same name [inferred]. The kexts on the disk that need IOGraphicsFamily 1.7 (Leopard's graphics drivers and IONDRVSupport) then fail their version check [inferred, not tested].
+   - **The next stop it could cause:** whether Leopard's WindowServer and CoreGraphics accept 1.4.2's framebuffer user client is **unknown**. That would be the next place for a stop, after the verbose text: when WindowServer starts.
+   - **The verbose text needs neither** [read, `main` `9cdabb8`]:
+     - The kernel writes its text into the console framebuffer that BootX passes on (`PE_Video`).
+     - XenonPlatform copies that framebuffer to the GPU's scan-out on its own timer (`XenonPE_GPU.cpp`; in bands with the default's key). XenonPlatform starts that timer itself (`XenonPE.cpp` line 36).
+     - Only XenosGPU (and XenosGPUProbe) stop it (`kXenonFuncPlatformStopFB`), and neither is in `XRSN.MKE`. XenonFramebufferTest does not touch it.
+     - Before XenonPlatform starts, the screen shows what the firmware's own copy shows. That is the firmware thread's area; `LEO1`'s Tiger dry run shows it.
+3. **Leopard's versions of the families, not Tiger's.** All six of our kexts with a PCI dependency linked against Leopard's IOPCIFamily 2.6 (the check above). None of our kexts depends on IOUSBFamily.
+   - **XenonPCI's object layout holds** [read, the G5's SDK headers]. XenonPCI subclasses `IOPCIBridge` and was compiled against the 10.4u headers.
+     - In the 10.5 SDK, `IOPCIBridge`'s own fields are unchanged.
+     - The changed fields (`hotplugFirstBus` → `linkChangeOnly`) belong to `IOPCI2PCIBridge`'s separately allocated expansion data.
+     - So XenonPCI's own members keep their place.
+   - **What XenonPCI inherits from 2.6** (it cannot override them: they did not exist in 10.4u):
+     - `IOPCIBridge::stop` (new in 10.5); it runs only if the bridge is stopped.
+     - Reserved slot 2, which 10.5.8's IOPCIFamily uses. In Apple's public source of the nearest version (IOPCIFamily-106, 2.4.1; 2.6's source is not public) it is `setDeviceASPMState`, which sets the power-saving state of a PCI Express link. XenonPCI gets the family's default [inferred: called only for PCI Express devices].
+   - **Where it can matter at run time** [read in 2.4.1, not tested]:
+     - When the family publishes a device, it now walks the device's capability list for PCI Express, MSI-X and MSI (`IOPCIBridge.cpp` lines 1489 to 1505), through XenonPCI's config-space reads. Tiger's family did not.
+     - Apple's USB host drivers from the disk (IOUSBFamily 3.5.2, EHCI and OHCI) attach to XenonPCI's device nubs. On Tiger, Tiger's USB drivers do that.
+     - Whether 3.5.2's drivers need anything those nubs or the bridge do not give (properties, interrupt sources, power management) is **unknown**.
+     - This decides the root disk (USB mass storage), so it is the most likely place for a Leopard start to stop once linking has passed [inferred].
 
 **Files.** The outputs are on the G5 in `~/osx360-build/platform/leo1/out/` (`*.t`, `*.link`, `ctl.link`, `XenonPlatform.v6`, `XenonFramebufferTest.v6`). The bundles are in `kexts/`, the control in `ctl/`, our symbol files in `sym/`. Nothing of this is committed.
 
