@@ -4,6 +4,8 @@ Non-GPU platform work on Mac OS X 10.4.11 for the Xbox 360 Slim. GPU results sta
 
 ## Next step
 
+**00:23 (2026-12-13): part E is running:** `e47.sh`, the five since 00:14:31 on the fresh `hw26` boot of 00:09:28, until 07:14:26 at the latest or a STOP. Next: read the end. After a hang, wait for the owner's photo and decode it as for D24s. After a clean end, judge it against the criteria of 2026-12-11 23:41 and check the release.
+
 **22:44 (2026-12-12): part E put to the lead for the owner at about 23:35: `e47.sh` unchanged (`c5a2079e…`). Stub dry run 22:41 on today's files (NO_ARM=0): O6 PASS for 47, O4, O1, O2 (1.002) and O3 PASS, r3-start +420.**
 - Tonight's photo findings do not change the run. Each is one observation and has no run ready tonight.
 - The dcbz pre-scan (`XenonPmapFastScan`, true in `hw26`'s and `XRSN.MKE`'s plist) is a candidate for a later test with the key off. That needs a new mkext.
@@ -562,6 +564,42 @@ make -C XenonPlatform OSX_VERSION=tiger DARLING_SHELL= AS=/usr/bin/as \
 ```
 
 - Firmware passes no boot-args and the console has no working NVRAM. Test builds enable a feature with a personality property in the test mkext, for example `XenonPmapStats`.
+
+## 2026-12-13: part E started: `e47.sh` on `hw26`, PIR 0, 1, 2, 3, 5 with switch B (parts 47) under the quick load; the five have run since 00:14:31, at most until 07:14:26 (00:10 to 00:23 by `date`; the owner's words of 00:07; the lead's word 00:10)
+
+The owner's words for this run (desk note, 2026-12-13 00:07:02), answering the lead's question, which named this run (five processors, switch B, a fresh `hw26` start, up to 7 hours, the stick's default at `hw26` until the morning): "We do the test of course. Let any other thread, especially the graphics thread work tonight. I want to accomplish this and move forward."
+
+- **The state:**
+  - The lead shut the Xbox down at 00:07:37, and the owner started it with the eject button.
+  - Booted 00:09:28 from a cache boot (BootXCacheHits 0xc2).
+  - kboot.conf `17c68322…`, default=`hw26`; the lead read back `HW26.ELF` `15d0bf6d…` and `XH26.MKE` `08f47253…` before the shutdown.
+  - The seven default drivers, one processor, no panic.log.
+  - The line "Hang watch d24 (" appears once; the stick is mounted.
+- **The claim:** platform at 00:10:54 with quiet=yes.
+- **The start:** `e47.sh` (`c5a2079e…`, unchanged; `next10.sh` `9f32f209…`) with NO_ARM=0 and MAIN 420 min. Its output is in `session-baseline/2026-12-10-evening/E47/` and `E47.out`.
+- **The checks before the run, all PASS:**
+  - O6 at 00:11:22: value 47, its 25 words.
+  - O4 at 00:11:54: 8 of 8 patched; marks 4 of 4 at places 3, 4, 6 and 8.
+  - O1 at 00:11:54: passes 32 to 50, 5.78 a second.
+  - O2: median 1.64 s before and 1.62 s after, ratio 0.993 (at most 1.050).
+  - H1, H3, H4, H5 and H6.
+  - XenonPlatform is at 0x18075000, as on D24n's and D24s's boots.
+- **The start of the processors:**
+  - 120 s on one processor from 00:12:16.
+  - Then PIR 1, 2, 3 and 5 one at a time; "5 RUNNING at 00:14:31", and the storm from five up.
+  - O3 PASS at 00:14:38: passes 1029 to 1044 (5.50 a second), slots PIR 0, 1 and 2.
+  - The main watch ends at 07:14:26 at the latest.
+- **At 00:22:40:** burst 242, heartbeat av=5, pings 0.3 ms, CPU at 68.2 °C, the fan at 27.
+- **The criteria** were written 2026-12-11 at 23:41, before any run with B; the base is 4.6 and 33.7 minutes for the five without A:
+  - a hang within about 20 minutes: B shows nothing;
+  - no hang for 133 minutes: B delays the hang (5 %);
+  - no hang for 345 minutes: 1 %;
+  - a clean 420 minutes (0.7 %) matches what A gave (279.4 minutes, then a hang). That is not B better than A and not a fix, and needs a second run.
+  - No second try after a hang.
+- **After the end:**
+  - After a hang, nothing is done to the Xbox until the owner's photo of the bottom rows, then the power cycle.
+  - After a clean end, the runner parks the four, runs the health check and releases the desk; no shutdown.
+  - The stick's default stays `hw26` until the owner's go in the morning (`stick-hw26.sh restore`, the lead's).
 
 ## 2026-12-12: on `rfsen` (boot 21:07:29): Tiger's checks of `XLGR.MKE` and `XLAV.MKE` PASS; part D (queue 64) not done, the probe found no `b .` at 0x60 and read nothing; HEALTH PASS (21:14 to 21:17 by `date`; the lead's word 21:11; the owner at the console; one processor throughout)
 
