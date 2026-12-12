@@ -4,6 +4,10 @@ Non-GPU platform work on Mac OS X 10.4.11 for the Xbox 360 Slim. GPU results sta
 
 ## Next step
 
+**07:54 (2026-12-12): D24f ran clean: PIR 0, 2, 3, 5 on `hw26`, parts 15, 480 min, no hang. The total without PIR 1 is now 643.2 min clean (0.32 % against the five's base). Health PASS 07:54:00; desk released 07:54:11 with `hw26` up on one processor** (entry "D24f on `hw26`").
+- For the owner, through the lead: the run that separates PIR 1 from the processor count is PIR 0, 1, 2, 3 with parts 15, with its criteria written in that entry. Switch B with the five (Option 1) stays open.
+- Nothing is prepared or dry-run for either; both wait for the lead's word. Base state needs a shutdown and an eject start.
+
 **23:45 (2026-12-11): D24a's photo read (PIR 0, place 8, stage 3; no record because logical 5 stopped within one check); the desk released 23:44:04 (fresh `rfsen` boot 23:43:18); `night4.sh` (`0876f7e9…`, D24f: PIR 0, 2, 3, 5, parts 15, 480 min) dry-run** (entry "D24a's photo").
 - Waits for the lead's release that names the owner's words for D24f; then claim, announce, 5 s, start; one silent watch. O3's check-side FAIL is expected and stops nothing.
 
@@ -493,6 +497,44 @@ make -C XenonPlatform OSX_VERSION=tiger DARLING_SHELL= AS=/usr/bin/as \
 ```
 
 - Firmware passes no boot-args and the console has no working NVRAM. Test builds enable a feature with a personality property in the test mkext, for example `XenonPmapStats`.
+
+## 2026-12-12: D24f on `hw26`: PIR 0, 2, 3, 5 (no PIR 1) ran 480 minutes under the quick load without a hang; 643 minutes clean without PIR 1 in all
+
+**The run.**
+- Machine and code: `hw26`, boot 23:46:53 on 2026-12-11, a cache boot of XenonPlatform d24 (0.0.5). Parts 15: the marks only, A and B off.
+- The go: the owner's "Yes please" (desk note 23:44), to the lead's question about processors 0, 2, 3 and 5 for up to 8 hours. Passed on by the lead at 23:48.
+- The runner: `night4.sh` `0876f7e9…`, which calls `next10.sh` `9f32f209…`. Dry-run at 23:43; started 23:49:04.
+- Checks before the start:
+  - O6 PASS: value 15, all 25 words (23:49:16).
+  - O4, O1, O2 PASS (23:49:48). The ratio before/after was 0.993.
+- Processors: PIR 2, 3, 5 started 23:52:16 to 23:52:21. Four were RUNNING from 23:52:23 (`hw.availcpu` 4; IOCPUState Running for 0, 2, 3, 5).
+- O3 FAILed on the check side as in T12, as named beforehand. Its slots expect logical 1 and 2 to be PIR 1 and 2. It stopped nothing.
+- Load: `fork-storm.sh` from four up (`storm-after4.sh`), until the main watch ended at 07:52:19.
+
+**What it did** (from `run.log`, `hb.log`, `ping.log`, `kw.log`, `fires.log` and `load-live.txt` in the run's folder):
+- No hang in 480 minutes: 14118 bursts, at about 1,770 per full hour from 00 to 06 (226 in the part hour from 23:52, 1,492 in the part hour to 07:51).
+- Heartbeats 14131, longest gap 3 s. Ping: 139972 replies, longest gap 0.2 s. Stalls 0.
+- The hang watch fired 0 times in 21653 checks.
+- The lock word at 0x5180 was read 57626 times every 0.5 s. It was not 0 in 84 reads, and never in two reads in a row.
+- The end:
+  - Parked 5, 3, 2 at 07:52:30 to 07:52:37, then `hw.availcpu` 1; the storm stopped.
+  - Health PASS at 07:54:00: SSH, WindowServer, Finder, Dock and loginwindow; crash logs 17 (as before); no panic log; Ethernet 8 MiB round trip; audio.
+  - The desk was released at 07:54:11. `hw26` was still up on one processor with parts 15; no shutdown.
+
+**Against the criteria written at 23:41, before the run** (entry "the owner's next decision"):
+- No hang, so "the hang needs PIR 1" is not refuted.
+- The total without PIR 1 under the quick load is T12's 163.2 min plus 480 min = 643.2 min clean.
+  - The base: the five with PIR 1, A off, hung after 4.6 and 33.7 min.
+  - Against that base, if nothing changed, this has a chance of (1 + 643.2/38.3)^-2 = 0.32 %.
+- The caveat stands as written: four processors against five. Fewer processors may lower the rate by themselves.
+  - The marks alone already kept the three with PIR 1 (0, 1, 2) clean for 140 min on `hw23`. So the count matters too.
+  - A clean night says "PIR 0, 2, 3, 5 with the marks runs". It does not yet say "PIR 1 is the cause".
+- Both runs of this set had the marks. Four without PIR 1 have no run without the marks.
+
+**What would separate the two:** PIR 0, 1, 2, 3 (four, with PIR 1), parts 15, the same load. It needs the owner's own words.
+- A hang within 34 min (the slower of the five's two hangs): four with PIR 1 behave like five. Then the sibling, not the count, carries the difference.
+- No hang for 345 min (1 % against the five's base): four with PIR 1 also run far longer than five. Then the count carries much of the difference.
+- A hang between the two: one run decides nothing.
 
 ## 2026-12-11: D24a's photo: PIR 0 holds the lock at place 8, stage 3; why the hang watch made no record; word 1 (host lane, 23:44 to 23:45 by `date`; the lead's photo text; nothing on the Xbox)
 
