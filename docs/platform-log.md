@@ -4,6 +4,10 @@ Non-GPU platform work on Mac OS X 10.4.11 for the Xbox 360 Slim. GPU results sta
 
 ## Next step
 
+**08:20 (2026-12-12): the forward-progress timer read and a proposal written (entry "the forward-progress timer"); nothing loaded**.
+- XeLL's `init_regs` sets TSCR `0x001D0000` (FPCF on) and TTR `0x1000` on every thread, and core 0 very probably got them too. The handbook says a thread held at `ptesync` stops its sibling too, so the timer cannot act there.
+- The read of TSCR, TTR, CTRL, TSRL and TSRR on all six threads (XenonSMPProbe, a second SPR set) waits for the lead's reading. It comes after D24s, on a default `rfsen` boot, with the owner reachable (an unimplemented SPR would panic).
+
 **08:11 (2026-12-12): the separating run (D24s: PIR 0, 1, 2, 3, parts 15, up to 345 min) is prepared and dry-run; not started. The Leopard question is answered (entry "the Leopard try")**.
 - The runner: `session-baseline/2026-12-10-evening/sep4.sh` `6458b1c4…` (night4.sh with PIR 1, 2, 3; MAINMIN 345; `NO_ARM` from the environment). It passed two dry runs at 08:01:39 (fresh boot) and 08:02:07 (`NO_ARM=1`, the present boot), with O3 PASS.
 - Told the lead: for the record it needs a fresh `hw26` boot. All three base hangs started within about 6 min of a fresh boot. On the present, 8-hour-old boot only a hang would count.
@@ -502,6 +506,103 @@ make -C XenonPlatform OSX_VERSION=tiger DARLING_SHELL= AS=/usr/bin/as \
 ```
 
 - Firmware passes no boot-args and the console has no working NVRAM. Test builds enable a feature with a personality property in the test mkext, for example `XenonPmapStats`.
+
+## 2026-12-12: the forward-progress timer (TSCR, TTR): what the handbook says, what XeLL writes, and a proposal to read it on all six threads (host lane, until 08:20 by `date`; the lead's question; reading only, nothing on the Xbox)
+
+The lead's lead, from memory and unchecked: the PPE has a forward-progress timer against one thread starving the other, set in TTR (SPR 922) and switched on in TSCR (SPR 921). Tiger never writes either, so they hold what the loaders left.
+
+Sources:
+- The handbook text: `session-baseline/2026-12-11-cbe-handbook-text/handbook.txt`, CBE Programming Handbook 1.1. Line numbers below are in that file.
+- Read through the GitHub API (text only; nothing saved):
+  - XeLL: `Free60Project/xell-reloaded` at `b1bb00b51df8`, `source/lv1/startup.S` and `source/lv1/xenonsprs.h`.
+  - libxenon: `Free60Project/libxenon` at `6be28d945d6a`: `libxenon/drivers/ppc/xenonsprs.h`, `startup/xenon/startup_from_xell.S`, `drivers/elf/elf_run.S`, `drivers/xenon_soc/cpusleep.S` and `drivers/xenon_soc/xenon_power.c`.
+- Linux's Xenon patch: `patch-7.3-xenon0.30.diff`, already in `session-baseline/2026-12-11-linux-tlbie-src/`.
+- Not read: Linux's `reg.h` and Cell's `pervasive.c` (raw.githubusercontent.com answered 429 and 404). They are not needed for the numbers below.
+
+**1. The handbook (section 10.4.6 to 10.6.3, pages 307 to 317). The lead's memory holds in substance, with six corrections.**
+- **TSCR** (10.4.6, l. 18118), a 32-bit register. Its fields:
+
+  | Bits | Field | What it does |
+  |---|---|---|
+  | 0:4 | DISP_CNT | The dispatch duty cycle. 0 means 32 (l. 18327). |
+  | 9, 10 | WDEC0, WDEC1 | Decrementer wake-up of a suspended thread 0 or 1. |
+  | 11 | WEXT | External-interrupt wake-up. |
+  | 12 | PBUMP | Raises a low-priority thread to medium while an interrupt is pending. |
+  | 13 | FPCF | "Forward progress count flush enable". |
+  | 15 | PSCTP | Privileged (not hypervisor) state may change thread priority. |
+  | 16 | UCP | Problem state may change thread priority. |
+
+  - FPCF only enables the flush. The text says it "should be set to '1'" in normal operation.
+- **TTR** (10.4.7, l. 18217) has one field, TTIM (bits 44:63). It is copied into the thread's TSRL[FWDP] (bits 44:63, read only) at every instruction that thread completes.
+- **How the timer works** (10.6.3, l. 18758):
+  - FWDP counts down on each cycle in which this thread completes nothing while the other thread completes an instruction.
+  - It does not change when neither thread completes.
+  - At one, with FPCF set, the other thread is flushed after its next completion, and its dispatch is stalled until the starved thread completes an instruction. With FPCF clear, nothing happens, though FWDP still counts.
+  - The handbook's example sets TTIM to 0x1000 (4096 completions of the other thread).
+- **Correction 1: the SPR numbers are not in the handbook.** 921 (TSCR), 922 (TTR), 896/897 (TSRL/TSRR) and 136/152 (CTRL read/write) are from XeLL's and libxenon's `xenonsprs.h`.
+- **Correction 2: per thread or per core, the handbook says both.**
+  - Per core: 10.4 lists TSCR and TTR with HDEC, CTRL, HID0 and HID1 as "thread-independent" registers (l. 17738), and TSCR carries per-thread fields (WDEC0, WDEC1).
+  - Per thread: 10.6.3 says each thread "has a dedicated set of these resources" (l. 18769).
+  - Unknown which holds; a read on both threads of a core would show it.
+- **Correction 3: reset values.** The handbook gives only UCP and PSCTP, both 0 after power-on reset (l. 17666). TTIM's and FPCF's are not given.
+- **Correction 4: who may write.** The register table says R/W (l. 14014). The privilege needed for TSCR and TTR is not stated; writing CTRL's TE bits needs hypervisor state (10.3.2).
+- **Correction 5: the handbook's example is inconsistent with its own figure.** The example sets FPCF with `(1<<19)`, which by the figure is PBUMP (bit 12). FPCF, bit 13, is `1<<18`.
+- **Correction 6: whether the timer covers a thread at `ptesync`. By the text: no.**
+  - Table A-1 (l. 42760): `ptesync` "holds at issue until all queues and pipelines have drained".
+  - 10.3.3: stalls at issue "stop both threads" ("in general"), while blocks at dispatch stop one.
+  - So while one thread of a core stands at `ptesync`, its sibling completes nothing either. FWDP does not count, and the timer never acts.
+  - The timer only covers a thread blocked at dispatch while its sibling keeps completing.
+  - This is inferred from three places. 10.6.3 does not name `ptesync`.
+
+**2. Public Xenon sources, and our own start path.**
+- **XeLL stage 1** (`startup.S`): `start_from_rom` begins with `bl init_regs`. Thread 0 comes there from `_start`. The others come through `other_threads_startup` (which runs `init_regs` on even PIRs, then sets CTRL to `0x00C00000`, both threads enabled) and then `rfid` to `start_from_rom`. So every thread runs `init_regs`, which writes:
+
+  | Register | Value |
+  |---|---|
+  | HID0 | 0 |
+  | HID4 | `0x3f00 << 32` |
+  | HID1 | `0x9c301040 << 32` |
+  | HID6 | `0x18038 << 32` |
+  | TSCR | `0x001D0000`: WEXT, PBUMP, FPCF, PSCTP; DISP_CNT 0 (= 32) |
+  | TTR | `0x1000` |
+
+- **Our console ran `init_regs` on core 0 too, as far as the 11-24 probe shows.** The four HID values are exactly the table of 2026-11-24 for all six threads, PIR 0 included (entry "SMP thread state and time base probe"). `init_regs` writes TSCR and TTR right after HID6. So core 0 very probably got the same TSCR and TTR [inferred; not read].
+- **libxenon** (stage 2 and the ELF start):
+  - TTR is never written.
+  - TSCR is written only in `prepare_sleep` (`xenon_power.c`, l. 55). It changes WDEC0, WDEC1 and WEXT (mask `0x700000`) and sets WEXT on even PIRs. FPCF is untouched.
+  - CTRL is written in `wakeup_secondary` (`0xC00000`) and in `cpusleep` (0, the thread suspends itself).
+  - `startup_from_xell.S` and `elf_run.S` write HID6 only.
+- **Linux's Xenon patch:** no TSCR, TTR or CTRL access. `smp.c` uses `smp_generic_kick_cpu`.
+- **Our own path writes none of the three:**
+  - OpenBIOS, `origin/main` and `origin/codex/usb2-ssd-boot`.
+  - The drivers, `origin/main` and the `hw` branch (XenonSMP's trampoline, the observer).
+  - Tiger (this log's earlier reading of Tiger: no write to CTRL, TSCR or TTR).
+  - So the secondaries keep what XeLL left.
+- **Expected on all three cores, if our console's XeLL matches this source:** TSCR `0x001D0000` (WEXT may differ, per `prepare_sleep`) and TTR `0x1000`. That is the forward-progress flush **on**, at the handbook's own value. Which XeLL build is in our console's flash is not known.
+
+**3. Proposal (not a run): read TSCR, TTR, CTRL, TSRL and TSRR on all six threads, with XenonSMPProbe's SPR mode.**
+- **The change:** a second SPR set behind a key (e.g. `XenonSMPProbeSPRSet` = 2). It records MSR, TSCR (921), TTR (922), CTRL (136), TSRL (896), TSRR (897), HID6 (a control, known `0001803800000000`) and TB.
+  - That is 8 values of 8 bytes, the present record. The stub's length and the restore path stay the same; only the SPR numbers change.
+  - PIR 0 reads its own first, then the parked threads run the stub, as on 2026-11-24.
+  - Built clean on the G5, with Tiger's no-load link check. Nothing goes into the default mkext.
+- **Where:** a default `rfsen` boot, one processor, nothing loaded by hand, PIR 1 to 5 parked in OpenBIOS. Not on `hw26` (its observer holds PIR 4), and nothing before D24s.
+  - Claim; `kextload` the probe; read `system.log`; `kextunload`; health; release.
+- **What could go wrong:**
+  - **An SPR this chip does not implement.**
+    - On PIR 0, Tiger's kernel (MSR HV = 1 on 11-24, so the privilege is there) would take a program interrupt: a panic, so a restart through the owner.
+    - On a parked thread (HRMOR 0), the interrupt lands in Tiger's 0x700 handler on a thread without a per_proc: unknown, likely a panic.
+    - It is unlikely, because XeLL writes 921 and 922 and writes 152 on these threads at every start [source; not measured on our build]. Still, the run should be treated as one that may need the owner.
+  - **The release itself:** run once without trouble (11-24, `pmapdef`); unchanged apart from the numbers.
+- **Pass criteria:**
+  - Six records, at `0x07E00C00 + PIR × 0x40`, PIR 0 to 5.
+  - HID6 `0001803800000000` in each (the stub ran as built).
+  - Each secondary's TB within `0x1000` ticks of PIR 0's (11-24: `0x33` to `0x246`).
+  - Afterwards: the park word `48000000` again, "SPR probe done … areas restored" in the log, `hw.availcpu` 1, no panic, `xbox-health.sh` PASS.
+- **What each outcome would mean:**
+  - **Core 0 different from cores 1 and 2** (FPCF 0 or another TTIM on PIR 0/1): a lead. Next would be a build that gives core 0 the others' TSCR and TTR behind a key, then PIR 0, 1, 2 under the quick load. That set hung after 8.0 min on average in six runs without the marks, so a clean 60 min would have a chance of (1 + 60/48)^-6 = 0.8 % if nothing changed.
+  - **All equal, timer on** (FPCF 1, TTIM `0x1000`; the source's prediction): the timer has been on everywhere through every hang. With correction 6 (the hold at issue stops both threads, so the timer cannot count), it is not the missing piece. Drop this lead.
+  - **All equal, timer off** (FPCF 0 or TTIM 0): our console's XeLL differs from the source. Switching XeLL's values on in all cores behind a key is a testable change, with the same three and the same 0.8 % test. The handbook still says it cannot act on a thread held at `ptesync`, so it would test the reading of correction 6 as much as the hang.
+  - **Per thread or per core:** equal values within each pair (PIR 0 = 1, 2 = 3, 4 = 5) fit one register per core. A difference within a pair would show per-thread copies.
 
 ## 2026-12-12: the Leopard try: what the default's XenonPlatform and the seven kexts assume of Tiger, checked against the G5's Leopard 10.5.8 kernel (host lane, 08:02 to 08:11 by `date`; the lead's request; nothing on the Xbox)
 
