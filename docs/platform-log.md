@@ -4,6 +4,11 @@ Non-GPU platform work on Mac OS X 10.4.11 for the Xbox 360 Slim. GPU results sta
 
 ## Next step
 
+**12:45 (2026-12-12): L1 done: Leopard's own link check on the G5 (10.5.8) links all seven kexts of `XRSN.MKE`, against a control that fails as it should (entry "L1: Leopard's own link check"); D24s still running, no STOP**.
+- The three open points from `cdba98f` are settled. The six names are in `kernel.6.0` (four, as indirect symbols; my 08:0x search missed those) or in kpi.bsd (two). `setAggressiveness` and the pad slots are filled by the patcher. XenonFramebufferTest's mixed dependencies give one warning and link.
+- No change is needed in XenonPlatform, XenonPCI or XenonSMC, so no candidate branch. Notes are written for gpu, audio and network.
+- Next: D24s to its end (15:04:46) or a STOP; then park, health and release. The SPR read (queue row 64) waits for the moment the lead names.
+
 **09:20 (2026-12-12): D24s is running: PIR 0, 1, 2, 3 on `hw26` (boot 09:13:50 by the owner's eject, cache boot), parts 15, the quick load, up to 345 min; the four RUNNING at 09:19:50**.
 - The owner's words: "Yes, run it" (desk note 09:07, to the lead's question for processors 0, 1, 2 and 3 on `hw26` for up to 5 h 45 min). Claimed 09:16:10, announced 09:16:17, started 5 s later; `sep4.sh` `6458b1c4…`, `NO_ARM=0`. O6, O4, O1 and O2 PASS.
 - The criteria (entry "the owner's next decision", written before the run): a hang within about 34 min points to PIR 1 (1 % against the five's base); 345 min clean points to the processor count; a hang in between decides nothing. After a hang nothing is done to the Xbox: the owner's photo first. A clean end: park, health, release; no shutdown.
@@ -516,6 +521,90 @@ make -C XenonPlatform OSX_VERSION=tiger DARLING_SHELL= AS=/usr/bin/as \
 ```
 
 - Firmware passes no boot-args and the console has no working NVRAM. Test builds enable a feature with a personality property in the test mkext, for example `XenonPmapStats`.
+
+## 2026-12-12: L1: Leopard's own link check on the G5 (10.5.8): all seven kexts of `XRSN.MKE` link; the three open points are settled (host lane, 12:38 to 12:45 by `date`; the lead's task L1; nothing on the Xbox)
+
+**What was checked.**
+- **The executables:** the exact ones, unpacked by my own reader from the default's `XRSN.MKE` (`92025222…`, a local copy whose checksum matches). They are not rebuilds.
+
+  | Kext | Version | Executable MD5 |
+  |---|---|---|
+  | XenonPlatform | 0.0.5 | `b8b590fa…` |
+  | XenonPCI | 0.0.5 | `8fdc57f9…` |
+  | XenonSMC | 0.0.5d2 | `ee7fc9cc…` |
+  | XenonAudio | 0.0.5 | `1b5beed2…` |
+  | XenonEthernet | 0.0.6d1 | `7b58cbf1…` |
+  | XenonSATA | 0.0.5 | `34385a84…` |
+  | XenonFramebufferTest | 0.0.5d3 | `4cd97a61…` |
+
+  - Each was put back into a bundle with its own `Info.plist` from the archive.
+  - The eighth entry, Apple's Tiger `IOGraphicsFamily` 1.4.2, was not copied and not checked.
+- **Where:** on the G5 (Mac OS X 10.5.8 `9L31a`), in `~/osx360-build/platform/leo1/` only.
+  - Run as the normal user: no `sudo`, nothing loaded, nothing written outside that folder.
+  - The symbol files kextload writes for Apple's kexts were deleted after the run. Only our seven `.sym` files and the outputs remain.
+- **The check, per kext:**
+  1. `kextload -n -t -z -k /mach_kernel <kext>`: Leopard's own test report.
+  2. `kextload -v 3 -n -z -k /mach_kernel <77 × -a id@address of the G5's loaded kexts> -a <id>@0x5a000000 -s sym <kext>`: the real link, against the 10.5.8 ppc kernel file, without loading. It writes a symbol file.
+- **The control:** a copy of XenonPlatform with one import renamed (`_usimple_lock` → `_usimple_lozk`, one string in the symbol table) fails as it should:
+  - `kld(): Undefined symbols: _usimple_lozk`, then `kld_load_from_memory() failed`, exit 1.
+  - So the check catches a missing name.
+
+**The result.**
+
+| Kext | Test (`-t`) | Link | Undefined names | What it linked against (besides the kernel) |
+|---|---|---|---|---|
+| XenonPlatform | loadable | exit 0 | none | `kernel.6.0` |
+| XenonPCI | loadable | exit 0 | none | `kernel.6.0`, IOPCIFamily (and the KPI sets it needs) |
+| XenonSMC | loadable | exit 0 | none | the same as XenonPCI |
+| XenonAudio | loadable | exit 0 | none | `kernel.6.0`, IOPCIFamily, IOAudioFamily, OSvKernDSPLib |
+| XenonEthernet | loadable | exit 0 | none | `kernel.6.0`, IOPCIFamily, IONetworkingFamily |
+| XenonSATA | loadable | exit 0 | none | `kernel.6.0`, IOPCIFamily, IOATAFamily, IOSCSIArchitectureModelFamily and its two device plug-ins, the four storage families |
+| XenonFramebufferTest | loadable, **one warning** | exit 0 | none | `kernel.6.0`, IOPCIFamily, Leopard's IOGraphicsFamily 1.7.3, the five KPI sets (an "opaque link") |
+
+The warning (Leopard's text): "Kext has immediate dependencies on both com.apple.kernel and com.apple.kpi components; use only one style". It is a warning only: the kext still "appears to be loadable" and links.
+
+**Against my prediction (entry "the Leopard try", `cdba98f`).**
+- **The six names: my reading was wrong.** None is missing.
+  - Four of them are in `kernel.6.0` as indirect symbols:
+    - `_usimple_lock` → `_usimple_lock_EXT`
+    - `_usimple_unlock` → `_usimple_unlock_EXT`
+    - `_mutex_lock` → `_mutex_lock_EXT`
+    - `_mutex_unlock` → `_mutex_unlock_EXT`
+  - `_proc_selfname` and `_proc_selfpid` are in the `BSDKernel` set (kpi.bsd), which XenonFramebufferTest asks for.
+  - My 08:0x search compared whole lines ending in the name. `nm` writes an indirect symbol as `I _name (indirect for _name_EXT)`, so the search missed them all.
+- **`setAggressiveness`** (XenonEthernet's inherited vtable entry, not in 10.5.8's IONetworkingFamily): no undefined name. Leopard's C++ patcher fills the slot, as it does the `_RESERVED` pad slots in all seven.
+- **XenonFramebufferTest's mixed `kernel.*`/`kpi.*` dependencies:** accepted with the warning above. It links by the "opaque link" (the KPI sets plus `kernel.6.0`).
+
+**Does this hold for the link at boot (not by `kextload`)?** [read, in Leopard's public `xnu-1228.15.4`]
+- The kernel's own linker is the same code: `libsa/load.c`, `dgraph.c` and `kld_patch.c`, compiled with `KERNEL`.
+- The only differences found are where the base image comes from.
+  - In the kernel it is the running kernel's own header (`load.c` line 824).
+  - Its symbol table is mapped automatically from `__LINKEDIT` (`kld_patch.c` lines 2627 to 2641).
+  - The user-space-only reload of the raw kernel (`load.c` line 876) is used only for a dependency named exactly `com.apple.kernel`. None of the seven has one.
+- So the seven are expected to link at boot too, **if** their dependencies are in the kernel's catalogue by then [inferred].
+- This also settles one of 08:11's unknowns: the kernel's symbol table must be in memory while the boot archive's kexts link, so it is there when XenonPlatform starts [inferred].
+- Not read: whether the kernel checks the mixed dependencies itself. The warning above comes from `kextload`'s check of the bundle.
+
+**Item 4 (the smallest change).**
+- None is needed for linking. XenonPlatform, XenonPCI and XenonSMC link under Tiger (they run there) and under 10.5.8 (this check), so no candidate branch was made.
+- For the other threads' kexts the finding is in `coordination/notes/` (gpu, audio, network). Nothing of theirs was changed.
+
+**Item 5: what a first Leopard start with `LEO1.ELF` and `XRSN.MKE` would do, by this evidence (a prediction).**
+- **The kexts:** none of the seven fails to link for missing names. A kext whose family is not in the kernel's catalogue at boot waits; it is not refused.
+  - The catalogue holds the Leopard disk's boot archive and `XRSN.MKE`.
+  - IOAudioFamily and OSvKernDSPLib are probably not in a boot archive, so XenonAudio probably waits for `kextd` [inferred]. Whether `kextd` can load a kext that exists only in the boot archive is **unknown**.
+- **IOGraphicsFamily:** `XRSN.MKE` brings Tiger's 1.4.2, while the disk probably has 1.7.3. Which one the kernel takes is **unknown**.
+  - With 1.7.3, XenonFramebufferTest links (this check).
+  - With 1.4.2, it is not checked here (an Apple binary, not copied).
+- **XenonPlatform** (from `cdba98f`): it starts with one processor. The SMP set-up, the release routine and the idle routine switch themselves off by their word checks. All the kernel names it looks up exist in 10.5.8.
+- **Where the boot stops: not predictable from this evidence.** Linking is not where it stops. Still untested are:
+  - whether the firmware's patches are enough for Leopard's kernel on Xenon (the firmware thread: unknown);
+  - the root disk through the Leopard disk's own USB and storage drivers;
+  - the graphics stack (which IOGraphicsFamily, then WindowServer).
+- **What to look for on the photo:** with `-v`, a failed link at boot would show `kld(): Undefined symbols:` followed by the names. The kernel prints the same messages as `kextload` (`load.c`, `kload_log_error`).
+- The words were compared only with 10.5.8. If the owner's disk has another 10.5 release, this check and `cdba98f`'s word checks must be redone against that kernel.
+
+**Files.** The outputs are on the G5 in `~/osx360-build/platform/leo1/out/` (`*.t`, `*.link`, `ctl.link`, `XenonPlatform.v6`, `XenonFramebufferTest.v6`). The bundles are in `kexts/`, the control in `ctl/`, our symbol files in `sym/`. Nothing of this is committed.
 
 ## 2026-12-12: what can hold `ptesync` (2a), the observer's stand after about a minute (2b), the siblings at the four named hangs (2c); XenonSMPProbe 0.0.6d1 built (host lane, 08:21 to 08:34 by `date`; the lead's questions; reading only, nothing on the Xbox)
 Marks: [read] = the CBE Programming Handbook 1.1 text (`session-baseline/2026-12-11-cbe-handbook-text/handbook.txt`, by line), our source, the photo texts and this log, or `otool` of `mach_kernel.tiger` `def99c6e…` on the G5 (output not kept); [inferred]; [guess]; [unknown]. The handbook describes the Cell's one PPE with its own L2. The Xbox's three cores share one L2, so every [read] about the L2 and the bus is about the Cell, and that Xenon behaves the same is [inferred].
