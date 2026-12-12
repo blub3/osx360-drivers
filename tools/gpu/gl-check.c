@@ -384,16 +384,32 @@ static void rendererRecords(void) {
 }
 
 int main(int argc, char **argv) {
-  static const CGLPixelFormatAttribute attributes[] = {
+  CGLPixelFormatAttribute attributes[] = {
     kCGLPFAOffScreen, kCGLPFAColorSize, (CGLPixelFormatAttribute)32, kCGLPFAAlphaSize,
-    (CGLPixelFormatAttribute)8, kCGLPFADepthSize, (CGLPixelFormatAttribute)32, (CGLPixelFormatAttribute)0
+    (CGLPixelFormatAttribute)8, kCGLPFADepthSize, (CGLPixelFormatAttribute)32, (CGLPixelFormatAttribute)0,
+    (CGLPixelFormatAttribute)0, (CGLPixelFormatAttribute)0
   };
+  /* A1 (2026-12-13): GL_CHECK_RENDERER=0x20400 asks for that renderer alone. A1 run 3 had GLRendererFloat (through
+     GLDriverXenosApp) as the only renderer, and the framework dropped its format (0 formats); runs 1 and 2 had Apple's
+     generic renderer too, both formats were kept, and the context was the generic one's (the first). */
+  const char *asked = getenv("GL_CHECK_RENDERER");
   GLint count = 0;
   CGLError error;
   if (argc != 2)
     return 2;
   outDir = argv[1];
   setvbuf(stdout, NULL, _IOLBF, 0);
+  if (asked != NULL && *asked) {
+    char *end = NULL;
+    const unsigned long id = strtoul(asked, &end, 16);
+    if (end == asked || *end != 0 || id == 0 || id > 0xffffffffUL) {
+      printf("GL_CHECK_RENDERER: not a renderer ID: %s\n", asked);
+      return 2;
+    }
+    attributes[7] = kCGLPFARendererID;
+    attributes[8] = (CGLPixelFormatAttribute)id;
+    printf("renderer asked 0x%lx\n", id);
+  }
   rendererRecords();
   error = CGLChoosePixelFormat(attributes, &format, &count);
   printf("formats %d\n", (int)count);

@@ -16,7 +16,9 @@ DRY=0; [ "${1:-}" = --dry ] && { DRY=1; shift; }
 top=$(cd "$(dirname "$0")/../../.." && pwd); here=$top/osx360-drivers; out=$top/gpu-work/a1
 SO="-o IgnoreUnknown=UseKeychain -o BatchMode=yes -o ConnectTimeout=15"
 APP=osx360-build/gpu/gapp3/out/GLDriverXenosApp; APP_MD5=8a9abebe4c2583bb7b7765a432844914
-CHECK=osx360-build/gpu/r10-out/gl-check; CHECK_MD5=b591b61131df7a5b18e2909c58c4d00a
+# 2026-12-13: gl-check with GL_CHECK_RENDERER (tools/gpu/gl-check.c), built alone in the gpu folder on the G5
+CHECK=osx360-build/gpu/a1probe/gl-check; CHECK_MD5=447fb981fe28f14d38d1c2eab1bc6004
+PROBE=osx360-build/gpu/a1probe/a1-format-probe; PROBE_MD5=c8c159398ea25fb274459e1897f37df3   # tools/gpu/a1-format-probe.c
 CONF=/Library/OSX360/XenosGLDApp.conf; OFF=/Library/OSX360/GPU-OFF
 xbox() { if [ $DRY = 1 ]; then echo "DRY xbox: $1" | head -2; else timeout 180 ssh $SO -n xbox "$1"; fi; }
 pipe() { if [ $DRY = 1 ]; then echo "DRY copy g5:$1 to xbox:$2 ($3)"; else
@@ -28,8 +30,11 @@ gui() {   # NAME: GUI restart, then qe-probe and the newest display log's last l
   "$here/tools/host/xbox-gui.sh" restart > "$out/$1-gui.txt" 2>&1 || return 1
   sleep 20
   xbox 'cd; ./qe-probe 2>&1' > "$out/$1-qe.txt"
-  log=$(xbox 'ls -t $(find /var/tmp -name "xenos-display.*.log" -newer /tmp/a1-mark 2>/dev/null) 2>/dev/null | head -1')
-  [ -n "$log" ] && xbox "cat $log" > "$out/$1-display.log"
+  # 2026-12-13: with no new log, "ls -t" without names listed the home folder (run 3: "cat: osx360-lead: Is a directory");
+  # find alone, then only a name of the expected form (r11 adds .PID.N.log)
+  log=$(xbox 'find /var/tmp -maxdepth 1 -type f -name "xenos-display.*.log" -newer /tmp/a1-mark 2>/dev/null' |
+        grep -E '^/var/tmp/xenos-display\.[0-9]+(\.[0-9])?\.log$' | tail -1)
+  [ -n "$log" ] && xbox "cat '$log'" > "$out/$1-display.log"
   echo "$1: $(grep -o 'Quartz Extreme o[nf]*' "$out/$1-qe.txt" | head -1); log ${log:-none}; $(grep -a -m1 'display: limits' "$out/$1-display.log" 2>/dev/null)" | tee -a "$out/steps.txt"
 }
 cleanup() {
@@ -53,6 +58,7 @@ say "1) stage /tmp/a1"
 xbox 'rm -rf /tmp/a1 && mkdir -p /tmp/a1/ref' || exit 1
 pipe $APP /tmp/a1/GLDriverXenosApp $APP_MD5 || { echo "a1: GLDriverXenosApp copy"; exit 1; }
 pipe $CHECK /tmp/a1/gl-check $CHECK_MD5 && pipe $CHECK /tmp/a1/ref/gl-check $CHECK_MD5 || { echo "a1: gl-check copy"; exit 1; }
+pipe $PROBE /tmp/a1/a1-format-probe $PROBE_MD5 || { echo "a1: a1-format-probe copy"; exit 1; }
 if [ $DRY = 1 ]; then echo "DRY copy a1-run.sh to xbox:/tmp/a1/a1-run.sh"; else
   timeout 60 ssh $SO xbox 'cat > /tmp/a1/a1-run.sh && chmod 755 /tmp/a1/a1-run.sh' < "$here/tools/gpu/a1-run.sh" || exit 1; fi
 say "2) GPU-OFF + GUI restart (the desktop on software)"
