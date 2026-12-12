@@ -1776,3 +1776,10 @@ named; the television on HDMI at the normal setting.
 
 Tiger's checks of `XAU10.MKE`; `AU10.ELF` (`RFSEN.ELF` with the archive name `XAU10.MKE`); the
 sitting this evening if the owner agrees.
+
+Update 2026-12-12 14:39: the sitting is queue 59, boot 8 of
+`session-baseline/2026-12-12-afternoon/RUN-SHEET.md` (part C), moved to the early evening (the
+owner away from 13:38). Tiger's checks of `XAU10.MKE` (`b2068277…`) were set for about 15:05 on
+the running `hw26` boot; `platform`'s run hung at 14:36 and the Xbox stays untouched until the
+owner is back, so they move to tonight's first `rfsen` boot, when the lead says the desk is free.
+Nothing on the Xbox before then, not even a look.
