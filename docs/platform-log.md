@@ -4,6 +4,10 @@ Non-GPU platform work on Mac OS X 10.4.11 for the Xbox 360 Slim. GPU results sta
 
 ## Next step
 
+**14:38 (2026-12-12): D24s HANG: PIR 0, 1, 2, 3 (parts 15) hung after 316.3 min (entry "D24s"); the Xbox stands untouched for the owner's photo; E47a is off.**
+- platform keeps the claim. `XLGR.MKE`'s Tiger checks wait for tonight's first `rfsen` boot.
+- Next: the photo's holder, place and stage into the D24s entry. Then (b) on the host. The night's `e47.sh` on the owner's words.
+
 **14:28 (2026-12-12): `XLGR.MKE` (`7b2a861a…`) is built and composed (entry "(a) `XLGR.MKE`"); Tiger's checks wait for D24s's park.**
 - Branch `platform/leo1-grade` `dd4e68a`, XenonPlatform 0.0.5d25 `5fbec098…`.
 - Tiger's checks: `xlgr-tiger-check.sh` `1d48d0e8…`, after the park and health, before the release.
@@ -542,6 +546,35 @@ make -C XenonPlatform OSX_VERSION=tiger DARLING_SHELL= AS=/usr/bin/as \
 ```
 
 - Firmware passes no boot-args and the console has no working NVRAM. Test builds enable a feature with a personality property in the test mkext, for example `XenonPmapStats`.
+
+## 2026-12-12: D24s on `hw26`: PIR 0, 1, 2, 3 (four, with PIR 1; parts 15) hung after 316.3 minutes under the quick load; the network too; nothing done to the Xbox (written 14:38 by `date`)
+
+**The run.** `hw26`'s boot of 09:13:50 (the owner's eject, a cache boot), runner `sep4.sh` `6458b1c4…` → `next10.sh`.
+- 120 s on one processor, then PIR 1, 2 and 3 one at a time; the four RUNNING at 09:19:50.
+- Parts 15 (the marks only), the quick load (`fork-storm.sh`). The screen saver was left running. The owner's words of 09:07.
+- The checks before the start passed (H1 to H6; O3 PASS: 16 passes in 2.92 s, decrementers of PIR 0, 1, 2 advancing).
+
+**The hang.**
+- The last heartbeat came at 14:36:06 (the Xbox's 14:35:17). The last burst was B9261 at 14:35:18 (the Xbox's clock), and the last KW read was 14:35:18.855 (0, free). The last ping answer came at 14:36:07.
+- The watch's STOP came at 14:36:37: "no heartbeat for 31 s", 0 pings answered in the last 10 s.
+- **Four from 09:19:50 to the last answer 14:36:07: 316.3 min**, 9,260 bursts.
+- SUMMARY: 9,309 heartbeats, the longest gap 31 s. Ping: 92,267 replies, the longest gap 0.2 s until the stop. 0 stalls. KW: 38,056 reads, 42 not 0, the longest run of not-0 values 1.
+- gpu's two disturbed windows (12:48:40 to 12:49:40, about 12:50:20 to 12:50:50; `D24s/DISTURBED.txt`) are 106 min before the hang and left no trace.
+- **Nothing has been done to the Xbox since.** It stands until the owner is back and has photographed it (the lead's 13:38 order). The holder, place and stage come from that photo.
+- platform keeps the claim. Desk notes at 14:36 (the runner) and 14:37.
+
+**Against the criteria** (D24f's entry, "What would separate the two"):
+- The hang falls between 34 and 345 min, which the criteria read as "one run decides nothing". Written before the run, so it stands. With numbers:
+  - **Four with PIR 1 can hang.** Every hang so far (now seven) had PIR 0 and PIR 1 both running. No run without PIR 1 has hung (643 min, both runs with the marks).
+  - **Against the five** (parts 15: 4.6 and 33.7 min): if the four with PIR 1 hung at the five's rate, 316.3 clean minutes would have a chance of 1.2 % (the formula of the E47a entry). So four with PIR 1 hang much more rarely than five: **the count carries much of the difference.**
+  - **Against four without PIR 1** (643 min clean): if both sets of four hung at one rate of 1 per 316 min, 643 clean minutes would have a chance of about 13 % (exponential). **Not separated:** whether PIR 1 matters among four is still open.
+- **The boot's age:** this hang came 5 h 22 min into the boot. So hangs do come on an old boot, which weakens the caveat in the E47a entry (one case).
+
+**What follows.**
+- **E47a (queue row 66) is off** (the lead's order: if D24s ends in a STOP, the afternoon run is off). It never started.
+- **`XLGR.MKE`'s Tiger checks** move to tonight's first `rfsen` boot (the lead's order after 14:24).
+- **The night proposal** (part E) is unchanged: `e47.sh` (`c5a2079e…`, B with the five, a fresh `hw26` boot, up to 420 min), on the owner's own words, with the criteria of 2026-12-11 23:41.
+- **(b)** (the emulator's offsets from `vec_switch`) is host-lane work. With E47a off it can start now; nothing is under time pressure.
 
 ## 2026-12-12: (a) `XLGR.MKE`: `XRSN.MKE` with XenonPlatform 0.0.5d25 (`grade_binary` routed on Tiger only), built and composed; Tiger's checks pending (host lane, 14:24 to 14:28 by `date`; the lead's order after 14:24; nothing on the Xbox yet)
 
