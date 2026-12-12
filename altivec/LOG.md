@@ -1480,7 +1480,8 @@ inferred, from Tiger's `lowmem_vectors.s`/`trap.c`.
 3. **The prediction: `/bin/launchctl` is the first program to run an
    AltiVec word without asking.** It does so at its first `launch_msg()`
    at the latest: `launch_msg` calls libSystem's `launchd_msg_send` (read,
-   from the binary's stub), whose `vxor` runs at every call. The result is
+   from the binary's stub, named with `tools/stubnames.py`), whose `vxor`
+   runs at every call. The result is
    SIGILL. It may come earlier, in launchctl's own 2 words or in `glob`;
    it is the same program either way.
 4. Then no LaunchDaemon is loaded: no `notifyd`, `syslogd`, `configd`,
