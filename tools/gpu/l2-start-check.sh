@@ -49,9 +49,9 @@ early=yes; grep -q "vm_page_bootstrap" "$out/boot-log.txt" || early=no   # no: t
 if [ -z "$gate" ] && [ $early = no ]; then
   notshown "the gate and training lines (this boot's first kernel lines are not in system.log)"
 else case $route in
-  eject)  echo "$gate" | grep -q "all 0" || fail "eject start without the gate all 0"
+  eject)  echo "$gate" | grep -q ": all 0" || fail "eject start without the gate all 0"
           grep -q "XenosGPU.*edram: trained:" "$out/boot-log.txt" || fail "eject start not trained" ;;
-  aurora) echo "$gate" | grep -q "all 0" && fail "Aurora start with the gate all 0"
+  aurora) echo "$gate" | grep -q ": all 0" && fail "Aurora start with the gate all 0"
           grep -q "XenosGPU.*edram: trained:" "$out/boot-log.txt" && fail "Aurora start trained" ;;
 esac; fi
 hang=$(grep -ci "XenosGPU.*\(hang\|stall\)" "$out/boot-log.txt"); echo "hang or stall lines: $hang"; [ "$hang" = 0 ] || fail "hang or stall"
