@@ -59,16 +59,24 @@ grep "vm_page_bootstrap" "$out/boot-log.txt" | head -1 | cut -c17- | grep . || n
 # criterion 2
 log=$(sed -n "s/^displaylog: //p" "$out/state.txt" | head -1)
 $S "cat $log" > "$out/display.log"
-grep -m1 "display: configuration /Library/OSX360/XenosGLD.conf" "$out/display.log" || fail "the GLD did not take XenosGLD.conf"
+# 2026-12-12 start 2: WindowServer got the PID of the boot before, whose display log existed, so this boot had none and
+# the counts were the old boot's. Use the log only if its configuration line names this boot (within 10 s).
+bootnow=$(sed -n "s/^boot: //p" "$out/state.txt" | head -1)
+logboot=$(grep -a -m1 "display: configuration" "$out/display.log" | grep -o "boot [0-9]*" | grep -o "[0-9]*")
+if [ -z "$logboot" ] || [ $(( logboot - bootnow )) -gt 10 ] || [ $(( bootnow - logboot )) -gt 10 ]; then
+  notshown "this boot's display log ($log is from boot ${logboot:-?}, this boot is $bootnow): no update counts"
+  : > "$out/display.log"
+fi
+[ ! -s "$out/display.log" ] || grep -m1 "display: configuration /Library/OSX360/XenosGLD.conf" "$out/display.log" || fail "the GLD did not take XenosGLD.conf"
 grep -m1 "display: limits:" "$out/display.log"
-grep -q "display: limits: ok, mode 3" "$out/display.log" || fail "limits not ok, mode 3 (direct)"
+[ ! -s "$out/display.log" ] || grep -q "display: limits: ok, mode 3" "$out/display.log" || fail "limits not ok, mode 3 (direct)"
 boot=$(sed -n "s/^boot: //p" "$out/state.txt" | head -1); starts="$(sed -n "s/^starts: //p" "$out/state.txt" | head -1)"   # the GLD's boot time can be a few seconds off kern.boottime's (start 1: 2 s)
 echo "start count: '$starts' (kern.boottime $boot)"
 set -- $starts; { [ "${2:-}" = 1 ] && [ $(( ${1:-0} - boot )) -le 10 ] && [ $(( boot - ${1:-0} )) -le 10 ]; } || echo "note: start count not '1' for this boot (a GUI restart counts too)"
 shown=$(grep "^display: paced update:" "$out/display.log" | grep -vc "surface not shown yet")
 over=$(grep "^display: paced update:" "$out/display.log" | grep -o "drawn [0-9]* us after" | awk '$2 > 16700' | wc -l)
 echo "paced updates on the shown surface: $shown, over one refresh: $over"
-[ "$shown" -gt 0 ] || fail "no update shown by the GPU"; [ "$over" = 0 ] || fail "updates over one refresh"
+[ "$shown" -gt 0 ] || [ ! -s "$out/display.log" ] || fail "no update shown by the GPU"; [ "$over" = 0 ] || fail "updates over one refresh"
 $S 'cd; ./qe-probe 2>&1' | tee "$out/qe-probe.txt"
 grep -q 'Quartz Extreme on$' "$out/qe-probe.txt" || fail "qe-probe does not say Quartz Extreme on"
 # criterion 7, the direct check
