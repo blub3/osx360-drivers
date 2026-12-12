@@ -4,6 +4,11 @@ Non-GPU platform work on Mac OS X 10.4.11 for the Xbox 360 Slim. GPU results sta
 
 ## Next step
 
+**14:23 (2026-12-12): L2 done (entry "L2"): no Leopard start reaches user space with today's XenonPlatform.**
+- The `grade_binary` route refuses launchd's only PowerPC slice, `ppc7400`.
+- d11's hook reads Tiger's thread offsets.
+- Proposed (not built): (a) route `grade_binary` on Tiger only, (b) the hook's offsets from `vec_switch`. Both wait for the lead's word.
+
 **13:44 (2026-12-12): E47a's criteria written (entry "E47a"); the run waits for D24s's end and the lead's word**.
 - The owner's "Yes, run it" (desk note 13:42) covers one run on the running `hw26` boot after D24s: PIR 0, 1, 2, 3, 5, B (parts 47), up to 240 min or the owner's word. Runner `e47a.sh` `1ec26b50…`, stub-dry-run 13:43:41.
 - D24s still running, no STOP (ends 15:04:46). gpu's disturbed windows (12:48:40 to 12:49:40, about 12:50:20 to 12:50:50) are marked in `D24s/DISTURBED.txt`; the run's records show no trace.
@@ -532,6 +537,92 @@ make -C XenonPlatform OSX_VERSION=tiger DARLING_SHELL= AS=/usr/bin/as \
 ```
 
 - Firmware passes no boot-args and the console has no working NVRAM. Test builds enable a feature with a personality property in the test mkext, for example `XenonPmapStats`.
+
+## 2026-12-12: L2: `XAVC.MKE` under Leopard 10.5.8: all kexts link, but no Leopard start reaches user space: XenonPlatform's `grade_binary` route refuses launchd's only PowerPC slice (host lane, 14:13 to 14:23 by `date`; the lead's task after 14:12; nothing on the Xbox)
+
+**In short.**
+- **The blocker.** Every PowerPC program of Leopard read on the G5 has only a `ppc7400` slice. XenonPlatform routes `grade_binary` to a wrapper that grades 7400, 7450 and 970 as 0. The kernel then refuses to start `/sbin/launchd`, and Leopard panics.
+  - Expected text: "Process 1 exec of /sbin/launchd failed, errno 86".
+  - Every XenonPlatform we have does this: the default's `bdee019` binary (`XRSN.MKE`) and d11 (`XAVC.MKE`). So `LEO1`, `LEO2` and `LEO3` all stop there, if the root disk mounts.
+  - The 08:11 entry checked that the route links and holds on 10.5.8, but not what it does there. That was my miss.
+- **The emulator does not work under Leopard as built.**
+  - d11's hook installs (the trap check passes, and the hook word is 0).
+  - It reads two thread fields at Tiger's offsets (0x200, 0x1B0), and Leopard's are 0x40 further on (0x240, 0x1F0).
+  - The usual case (the vector unit already on) is refused every time. The cold case (unit off) reads through an unknown word.
+- **The link check.** `XAVC.MKE`'s seven kexts link, d11 included.
+
+**1. Leopard's no-load link check on `XAVC.MKE`'s own kexts** (G5 `~/osx360-build/platform/leo2/`, as L1).
+
+| Kext | Version | Executable MD5 | Against `XRSN.MKE` | Link on 10.5.8 |
+|---|---|---|---|---|
+| XenonPlatform | 0.0.5d11 | `c5507545…` | differs (d11, `9084ffc`) | `-n -t`: loadable. Linked against `kernel.6.0` with `-a` and `-s`: exit 0, no undefined names, 501 imports |
+| XenonAudio, XenonEthernet, XenonFramebufferTest, XenonPCI, XenonSATA, XenonSMC | 0.0.5, 0.0.6d1, 0.0.5d3, 0.0.5, 0.0.5, 0.0.5d2 | `1b5beed2…`, `7b58cbf1…`, `4cd97a61…`, `8fdc57f9…`, `34385a84…`, `ee7fc9cc…` | byte-identical | L1's results hold (all link) |
+| IOGraphicsFamily | 1.4.2 (Tiger's) | — | in the archive as in `XRSN.MKE` | L1's result holds |
+
+**2. XenonPlatform d11's parts under 10.5.8's kernel** (`/mach_kernel` read in place on the G5; xnu-792.24.17 against xnu-1228.15.4).
+- **What d11 adds.** d11 is the default's XenonPlatform (`bdee019`, the screen copy in bands) plus the AltiVec emulator (`c001f65` to `9084ffc`: 5 files, 1,139 lines added, nothing else). So the 08:11 table holds for d11 as for the default.
+  - SMP and idle refuse by their word checks.
+  - The patcher's look-ups are found.
+  - `Debugger`, `pmap_enter` and `grade_binary` are routed.
+  - The dcbz patch in `wrapPmapEnter` applies as on Tiger: it works on page contents, not kernel words.
+- **`grade_binary`, the blocker.**
+  - XenonPlatform routes it whenever `version_major` ≥ 8 (`XenonPE_Patcher.cpp:943`). The wrapper gives 0 for the 970, 7450 and 7400 subtypes (`:776`).
+  - On the G5's 10.5.8, these PowerPC slices are all `ppc7400`: launchd, launchctl, dyld, libSystem, sh, bash, mount, kextd, sshd, WindowServer, loginwindow, Finder. dyld and libSystem also carry `ppc64` (ALL), which a 32-bit process does not take. The others have only `i386` beside `ppc7400`.
+  - Leopard's source: `fatfile_getarch` takes only a grade above 0 (`mach_fat.c:156-173`), else `LOAD_BADARCH`. `load_init_program` panics when the exec fails (`kern_exec.c:2929`). dyld goes through the same grading (`mach_loader.c:1640`).
+  - The kernel's own table, with the processor taken as a 970, grades `ppc7400` at 3 (`kern_machdep.c:95-113`).
+- **The AltiVec hook (`installAltiVecEmulation`, `xenon_av_hook.c`).**
+
+  | Part | Under 10.5.8 | Read |
+  |---|---|---|
+  | `_perfTrapHook`, `_trap` (exact names) | Found: `0x475984` (`__DATA,__common`, so 0 at start), `0xb0588` | `nm -m` |
+  | trap() loads the hook (the install check) | Passes: `lis r2,0x47; lwz r0,0x5984(r2)` at `trap`+0x80. On Tiger: `lis r2,0x36; lwz r12,0x39cc(r2)` | `otool -tv` |
+  | Hook word 0 (CHUD not loaded) | Expected. **The hook installs** | — |
+  | Trap contract: `misc2` = the word, `misc3` = 1 through `a64PassAlong` | Unchanged (`Emulate64.s:253`, `:851-854`) | xnu-1228.15.4 |
+  | savearea offsets (`misc2`, `misc3`, `srr0`, `srr1`, `vscr`, `vrsave`, `vrvalid`, `vr0`) | `savearea.h`'s diff renames types and changes a comment, and adds `SAVinject`: no field moved | source diff |
+  | per_proc: `cpu_number` +0, `spcFlags` +0x14, `VMX_owner` +0x34; `facility_context`: `VMXsave` +0x10, `VMXcpu` +0x18 | Same. The fields up to `VMX_owner` are identical, and `vec_switch` reads 0x0, 0x34, 0x10 and 0x18 in both kernels | `exception.h`; `otool -tv -p _vec_switch` |
+  | SPRG1 = the current thread | Same (`vec_switch`: `mfspr r17,sprg1`) | `otool` |
+  | **thread → per_proc (`XAV_ACT_PER_PROC` 0x200)** | **Wrong: Leopard has 0x240** (`lwz r26,0x240(r17)`). `machine_thread` is unchanged, so +0x200 is `facctx.FPUcpu` under Leopard (a processor number, by the source) | `vec_switch`, `thread.h` |
+  | **thread → curctx (`XAV_ACT_CURCTX` 0x1B0)** | **Wrong: Leopard has 0x1F0.** Under Leopard +0x1B0 is a field of the machine-independent thread; which one was not determined | `vec_switch` |
+  | `pfAltivec` in SPRG2 | Set when the firmware tells of AltiVec (`LEO2`, `LEO3`) | — |
+
+  - **The effect on one processor.**
+    - The hook takes the processor number (0) as its per_proc pointer. It reads the 16 bits at address 0 and the words at 0x14 and 0x34: Leopard's `__VECTORS` code, vmaddr 0.
+    - Whether page 0 is mapped for the kernel's data accesses: not checked (inferred yes, as `lowGlo` at 0x5000 is in the same segment).
+    - **User mode, vector unit on (the usual case: 33 million on `avcold`):** the owner check compares a vector-page word with the unknown field. It fails, so the hook refuses (`CaseB`), and the trap goes on as without a hook: the program gets an illegal instruction.
+    - **User mode, unit off (the cold case, key on in `XAVC.MKE`):** the hook takes the unknown field as a context pointer and reads +0x10 and +0x18 through it.
+      - If it is 0: refused.
+      - If it points to mapped memory: refused, unless the four conditions of `xav_cold_pick` hold by chance. Then a write into a wrong area follows (not expected, but not excluded).
+      - If it points nowhere: a data fault in the kernel inside `trap()` with interrupts off, and a panic.
+    - **Kernel mode:** reads only the savearea and would emulate correctly. Leopard's kernel is not expected to run the 27 forms: Leopard's commpage copy and set routines (`bcopy_970`, `bigcopy_970`, `bcopy_g4`, `memset_g5`, `memset_g4`) contain none of them.
+- **Things of 12-07 that later builds changed and that matter on one processor.**
+  - d12 (`99e8d8f`, `platform/av7-speed`) only adds the trap-page speed path behind `XenonAltiVecTrapPages`.
+  - The hang-watch builds touch SMP only.
+  - The open points of 12-07 (the speed, the 32-bit `HookTicks`) do not stop a start.
+  - Nothing else.
+
+**3. The prediction for a `LEO3.ELF` start on one processor (`XAVC.MKE` as built).**
+- **Up to the root disk:** as L1 predicted for `LEO1`. The kexts link, and XenonPlatform starts on one processor. Its log adds "AltiVec emulation hook installed at 0x00475984".
+  - The root disk through Leopard's USB 3.5.2 on our nubs remains the likely first stop.
+  - Unknown: the firmware's patches, the attn bit, and XenonAudio waiting for kextd.
+- **If the root mounts:** "Process 1 exec of /sbin/launchd failed, errno 86" (EBADARCH) on XenonPE's panic screen. This happens before any AltiVec word runs, so the emulator plays no part.
+- **`LEO2` beside `LEO3`:** as built, both stop at the same panic as `LEO1`. Each would show only what `LEO1` shows (kernel, kexts, root disk). So a second Leopard start in the sitting is not worth it with today's archives.
+- **With the `grade_binary` fix (below):**
+  - `LEO2` and `LEO3` behave alike: d11 emulates nothing under Leopard, and LEO3 only adds the cold-case risk. Then `LEO2` is the cleaner start.
+  - With AltiVec visible, launchd runs. The first program to execute one of the 27 forms gets an illegal-instruction exception. If that is launchd itself, Leopard panics ("%s died", `kern_exit.c:253`).
+  - Which program comes first: `altivec`'s count of Leopard's words would tell. I have not counted.
+  - `LEO3` is worth a start only with a hook that takes Leopard's offsets.
+
+**The smallest change** (not built; for the lead to decide).
+- **(a) For every Leopard start:** route `grade_binary` only on Tiger (`getKernelVersion() == kKernelVersionTiger`).
+  - Under Leopard the kernel's own table then applies (`ppc7400` = 3 on a 970).
+  - The default (Tiger) behaves as before, with the same route, so no key is needed. If the lead wants a key anyway: `XenonGradeBinaryTigerOnly`, off by default, set in the Leopard archives' XenonPlatform.
+  - Each Leopard archive then needs the new XenonPlatform, composed by the rule: on `XRSN.MKE` for `LEO1` and `LEO2`, and on `XAVC.MKE` (from d11) for `LEO3`.
+- **(b) For `LEO3` also:** the hook takes the thread's per_proc and curctx offsets from `vec_switch`'s first loads after `mfspr r17,sprg1`, by a word check of that sequence (Tiger 0x200/0x1B0, Leopard 0x240/0x1F0). If the pattern differs, it does not install. Until then, `XenonAltiVecEmulate` should be off in a Leopard archive.
+- **The cost:** (a) is about 30 to 45 minutes for one build on the G5, the composition, and Tiger's no-load checks, per archive. (b) is about an hour more, with the host test of the hook.
+
+**Files.**
+- G5 `~/osx360-build/platform/leo2/` (the unpacked kexts, `out/d11.t`, `out/d11.link`, our `.sym`).
+- The xnu sources read: `xnu-792.24.17` and `xnu-1228.15.4` (`savearea.h`, `thread.h`, `exception.h`, `Emulate64.s`, `kern_exec.c`, `kern_exit.c`, `mach_fat.c`, `mach_loader.c`, `kern_machdep.c`, `commpage/*.s`) from `github.com/apple-oss-distributions/xnu`, in the scratch folder, not committed.
 
 ## 2026-12-12: E47a: switch B with the five on the running `hw26` boot after D24s: criteria (written 13:44 by `date`, before any start; queue row 66; the owner's words of 13:42)
 
