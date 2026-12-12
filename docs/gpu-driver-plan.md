@@ -133,11 +133,26 @@ The tasks of `docs/GPU-DRIVER-ROADMAP.md`. Update a row exactly as the rows abov
 
 Newest first.
 
+- **2026-12-12 21:44, C-05 level 2 (queue 57), the sitting's part A: start 1 on `l2a` FAIL (my archive), start 1 on `l2b` PASS, the owner: "very good".**
+  - **`l2a`, start 1 (eject, 21:28:10): FAIL.** Health PASS and Quartz Extreme on, but 0 of 2,574 updates were shown by the GPU: "direct: screen surface attach failed (1)" from the first update.
+    - Cause: `XL2A.MKE`'s XenosGPU personality had only `XenosGPUEdramInit`. The kernel attaches the screen only for WindowServer with `XenosGPUScreen` (B-01). Queue 51/52 loaded b23 with plist `0855491e`, which also has `XenosGPUCursorTest`, `XenosGPUScreen`, `XenosGPUScreenTest` and `XenosGPUCachedReadbackWindowServer`. My H3 build did not carry them.
+    - Fix: `XL2B.MKE` `361bead6` (485,312 bytes, `tools/gpu/l2b-build.sh`) is `XL2A` with only that plist. Host: only XenosGPU's Info.plist differs. Tiger (21:34:58 on the `l2a` boot): the 8 kexts the same, the plist `0855491e`, the link checks exit 0: PASS.
+  - **The start check misread start 1:** XenosAccel's lines push a level-2 boot's first kernel lines out of the kernel buffer, so `system.log` has no `vm_page_bootstrap`, gate or training for it, and the script read the boot before.
+    - Fixed (51c433c): this boot's lines by `kern.boottime`, the state lines by name, the start count with sudo.
+    - Decision 34 (the lead): the gate, the training and the boot's kind are NOT SHOWN for this sitting, not FAIL. XenosGPU sets no registry property that would show them. A quieter XenosAccel comes after tonight.
+  - **The install:** installed 21:24:42 (after a first try that stopped before any copy: my `~` expanded on this PC), removed 21:35:40 on the lead's then-current word, installed again 21:36:46. Verify PASS each time; the Extensions folder's time stayed 202612071056.32.
+  - **`l2b`, start 1 (eject, 21:39:04): PASS** (checked 21:39:57–21:40:08).
+    - Boot set only; 1 processor; no panic; 0 hang or stall lines.
+    - Configuration taken (mode 3 direct, 480,000 pixels); start count 1. **118 of 118 updates shown by the GPU, 0 by software**; 116 paced, 0 over one refresh; Quartz Extreme on, 1920x1080; health PASS.
+    - The owner's eye (the lead's desk note): "It looks very good, no errors. Some actions are slow but this is alright, we will further optimize the driver. For a first real Versio, very good Job!" Which actions were slow is not known.
+  - Evidence: `<PC>/osx360/gpu-work/l2/start1` (`l2b`) and `start1-l2a`.
+- **Next step:** level 2's remaining starts (2 Aurora, 3 eject with the off switch, scene and guard, 4 Aurora, 5 eject, then the `rfsen` start for criterion 6) when the lead gives the word. Then the install's removal on the lead's word. After tonight: a quieter XenosAccel (its per-surface lines), and a look at which actions are slow.
+
 - **2026-12-12 14:28, G-07: `GLDriverXenosApp` on GLRendererFloat; run A1 prepared (not run, nothing on the Xbox).**
   - The bundle now wraps `GLRendererFloat`, the renderer G-03's state reader was measured on (g1a, g03r), not `GLDriver`. Full `make-gld.sh` on the G5: exit 0, the 12 old warnings only, every group PASS, `test-gld-app` 84, `test-app-conf` 9,135,692 checks. `GLDriverXenosApp` `8a9abebe4c2583bb7b7765a432844914`.
   - **Run A1 prepared** (`docs/gpu-app-frames.md`, section 4): `tools/gpu/a1-run.sh` (`gl-check` twice via `GL_RESOURCES`: unnamed as the control, named for GPU frames), `tools/gpu/a1-compare.py` (self-tested on made-up pictures: equal, within, byte order swapped FAIL). Draft criteria with numbers in the doc, to be fixed with the lead before a queue entry.
   - **G-06:** a read without a move needs the read-pixels slot's arguments (`+0x08`), "not read"; not guessed. A1 counts how often `gl-check` moves for it.
-- **Next step:** after level 2 (queue 57): the lead fixes A1's criteria and gives it a queue number; then the read-pixels slot's arguments with the measuring GLD for G-06.
+- **Was next step:** after level 2 (queue 57): the lead fixes A1's criteria and gives it a queue number; then the read-pixels slot's arguments with the measuring GLD for G-06.
 
 - **2026-12-12 14:18, G-07: the app GLD bundle `GLDriverXenosApp` (block 3, host and G5 only), off without its configuration.**
   - **`xenos_gld_app_gpu.c` (the bundle's hooks):**
