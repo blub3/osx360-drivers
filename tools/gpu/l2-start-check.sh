@@ -23,35 +23,48 @@ fi
 mkdir -p "$out"
 S="ssh -o IgnoreUnknown=UseKeychain -o BatchMode=yes -o ConnectTimeout=15 -n xbox"
 verdict=PASS; fail() { echo "FAIL: $*"; verdict=FAIL; }
+unknown=""; notshown() { echo "NOT SHOWN: $*"; unknown="$unknown; $*"; }
 date | tee "$out/when.txt"
-$S 'L=/var/log/system.log; n=$(grep -n "vm_page_bootstrap" $L | tail -1 | cut -d: -f1); tail -n +$n $L' > "$out/boot-log.txt"
-$S 'uptime; sysctl -n hw.availcpu; kextstat | grep -i xenos; ls /Library/Logs/panic.log 2>&1; cat /var/tmp/xenos-gld-starts 2>&1;
-    sysctl -n kern.boottime; ls -t /var/tmp/xenos-display.*.log | head -1; ps -axo pid,command | grep "[W]indowServer"' > "$out/state.txt"
+# This boot's lines: from the first line stamped in the boot's minute or one of the 4 after it. (2026-12-12, start 1: on a
+# level-2 boot XenosAccel's lines push the early kernel lines, vm_page_bootstrap among them, out of the kernel buffer before
+# syslogd reads it; the last vm_page_bootstrap then belonged to the boot before.)
+$S 'L=/var/log/system.log; b=$(sysctl -n kern.boottime | grep -o "[0-9]\{9,\}" | head -1); n=""
+    for m in 0 1 2 3 4; do p=$(date -r $((b + 60 * m)) "+%b %e %H:%M"); n=$(grep -n -m1 "^$p" $L | cut -d: -f1); [ -n "$n" ] && break; done
+    [ -n "$n" ] && tail -n +$n $L' > "$out/boot-log.txt"
+$S 'echo "uptime: $(uptime)"; echo "cpus: $(sysctl -n hw.availcpu)"; kextstat | grep -i xenos | sed "s/^/kext: /"
+    echo "panic: $(ls /Library/Logs/panic.log 2>&1)"; echo "starts: $(sudo cat /var/tmp/xenos-gld-starts 2>&1)"
+    echo "boot: $(sysctl -n kern.boottime | grep -o "[0-9]\{9,\}" | head -1)"; echo "displaylog: $(ls -t /var/tmp/xenos-display.*.log | head -1)"
+    ps -axo pid,command | grep "[W]indowServer" | sed "s/^/windowserver: /"' > "$out/state.txt"
 cat "$out/state.txt"
 head -1 "$out/boot-log.txt" | cut -c1-80
 # criterion 1
-[ "$(sed -n 2p "$out/state.txt" | tr -d ' ')" = 1 ] || fail "not one processor"
-grep -q "XenosGPU" "$out/state.txt" && grep -q "XenosAccel" "$out/state.txt" || fail "XenosGPU or XenosAccel not loaded"
+[ -s "$out/boot-log.txt" ] || fail "no line of this boot found in system.log"
+[ "$(sed -n "s/^cpus: //p" "$out/state.txt" | head -1)" = 1 ] || fail "not one processor"
+grep -q "^kext: .*XenosGPU" "$out/state.txt" && grep -q "^kext: .*XenosAccel" "$out/state.txt" || fail "XenosGPU or XenosAccel not loaded"
 grep -q "kextload.*OSX360Dev\|sudo.*kextload" "$out/boot-log.txt" && fail "a kextload by hand on this boot"
-grep -q "No such file" <(grep panic.log "$out/state.txt") || fail "panic.log present"
+grep -q "^panic: .*No such file" "$out/state.txt" || fail "panic.log present"
 gate=$(grep -m1 "XenosGPU: edram: gate\|XenosGPU: \[again at frame 50\] edram: gate" "$out/boot-log.txt" | cut -c17-)
 echo "gate: ${gate:-none}"
-case $route in
+early=yes; grep -q "vm_page_bootstrap" "$out/boot-log.txt" || early=no   # no: the boot's first kernel lines were lost
+if [ -z "$gate" ] && [ $early = no ]; then
+  notshown "the gate and training lines (this boot's first kernel lines are not in system.log)"
+else case $route in
   eject)  echo "$gate" | grep -q "all 0" || fail "eject start without the gate all 0"
           grep -q "XenosGPU.*edram: trained:" "$out/boot-log.txt" || fail "eject start not trained" ;;
   aurora) echo "$gate" | grep -q "all 0" && fail "Aurora start with the gate all 0"
           grep -q "XenosGPU.*edram: trained:" "$out/boot-log.txt" && fail "Aurora start trained" ;;
-esac
+esac; fi
 hang=$(grep -ci "XenosGPU.*\(hang\|stall\)" "$out/boot-log.txt"); echo "hang or stall lines: $hang"; [ "$hang" = 0 ] || fail "hang or stall"
-grep "vm_page_bootstrap" "$out/boot-log.txt" | head -1 | cut -c17-
+grep "vm_page_bootstrap" "$out/boot-log.txt" | head -1 | cut -c17- | grep . || notshown "vm_page_bootstrap (the boot's kind)"
 # criterion 2
-log=$(sed -n 7p "$out/state.txt")
+log=$(sed -n "s/^displaylog: //p" "$out/state.txt" | head -1)
 $S "cat $log" > "$out/display.log"
 grep -m1 "display: configuration /Library/OSX360/XenosGLD.conf" "$out/display.log" || fail "the GLD did not take XenosGLD.conf"
 grep -m1 "display: limits:" "$out/display.log"
 grep -q "display: limits: ok, mode 3" "$out/display.log" || fail "limits not ok, mode 3 (direct)"
-boot=$(sed -n 6p "$out/state.txt" | grep -o "sec = [0-9]*" | grep -o "[0-9]*")
-grep -qx "$boot 1" <(sed -n 5p "$out/state.txt") || echo "note: start count '$(sed -n 5p "$out/state.txt")' (boot $boot): not '1' (a GUI restart counts too)"
+boot=$(sed -n "s/^boot: //p" "$out/state.txt" | head -1); starts="$(sed -n "s/^starts: //p" "$out/state.txt" | head -1)"   # the GLD's boot time can be a few seconds off kern.boottime's (start 1: 2 s)
+echo "start count: '$starts' (kern.boottime $boot)"
+set -- $starts; { [ "${2:-}" = 1 ] && [ $(( ${1:-0} - boot )) -le 10 ] && [ $(( boot - ${1:-0} )) -le 10 ]; } || echo "note: start count not '1' for this boot (a GUI restart counts too)"
 shown=$(grep "^display: paced update:" "$out/display.log" | grep -vc "surface not shown yet")
 over=$(grep "^display: paced update:" "$out/display.log" | grep -o "drawn [0-9]* us after" | awk '$2 > 16700' | wc -l)
 echo "paced updates on the shown surface: $shown, over one refresh: $over"
@@ -70,4 +83,5 @@ fi
 # criterion 3
 "$top/osx360-drivers/tools/host/xbox-health.sh" --no-gpu-suite "$out/health.out" 2>&1 | tail -1 | tee "$out/health-line.txt"
 grep -q "HEALTH PASS" "$out/health-line.txt" || fail "health"
-echo "l2 start $n ($route): $verdict (the owner's eye for the desktop is criterion 3's other half)"
+[ -z "$unknown" ] || echo "not shown on this start:$unknown"
+echo "l2 start $n ($route): $verdict${unknown:+ (with what was not shown)} (the owner's eye for the desktop is criterion 3's other half)"
