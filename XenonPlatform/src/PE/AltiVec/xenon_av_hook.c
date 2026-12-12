@@ -71,11 +71,72 @@ unsigned long xav_cold_pick(unsigned int ctx, unsigned int owner, unsigned int c
     return 0;
 }
 
+/* ------------------------------------------------ the thread's offsets, from vec_switch (pure) */
+
+/*
+ * vec_switch begins (cswtch.s, the same in xnu-792.24.17 and xnu-1228.15.4; otool -tv of both
+ * kernels on the G5):
+ *   mfsprg r17,1 / lwz r26,ACT_PER_PROC(r17) / ... / lwz r22,VMXowner(r26) / ... /
+ *   lwz r27,ACT_MACT_PCB(r17) / lwz r29,curctx(r17) / ... / lwz r18,VMXcpu(r22) / ... /
+ *   lwz r30,VMXsave(r22)
+ * Tiger: ACT_PER_PROC 0x200, pcb 0x1A8, curctx 0x1B0. Leopard 10.5.8: 0x240, 0x1E8, 0x1F0.
+ * Every other offset the hook uses is checked in the same words: VMXowner 0x34, VMXcpu 0x18,
+ * VMXsave 0x10; and machine_thread's layout (the same in both): curctx = pcb + 8,
+ * per_proc = pcb + 0x58. Returns 1 and the two offsets, or 0 if any word differs.
+ */
+unsigned int xav_act_per_proc = 0, xav_act_curctx = 0;
+
+#define XAV_W_MFSPRG_R17_1     0x7E3142A6u     /* mfspr r17,sprg1 */
+#define XAV_W_LWZ_R26_R17      0x83510000u     /* lwz r26,d(r17) */
+#define XAV_W_LWZ_R22_34_R26   0x82DA0034u     /* lwz r22,0x34(r26): VMXowner */
+#define XAV_W_LWZ_R27_R17      0x83710000u     /* lwz r27,d(r17): ACT_MACT_PCB */
+#define XAV_W_LWZ_R29_R17      0x83B10000u     /* lwz r29,d(r17): curctx */
+#define XAV_W_LWZ_R18_18_R22   0x82560018u     /* lwz r18,0x18(r22): VMXcpu */
+#define XAV_W_LWZ_R30_10_R22   0x83D60010u     /* lwz r30,0x10(r22): VMXsave */
+#define XAV_VS_WORDS           24
+
+int xav_find_thread_offsets(const volatile unsigned int *code, unsigned int *per_proc, unsigned int *curctx)
+{
+    unsigned int i, w, pp = 0, pcb = 0, cc = 0;
+    int n_pp = 0, n_own = 0, n_pcb = 0, n_cc = 0, n_cc29 = 0, n_cpu = 0, n_save = 0;
+
+    if (code[0] != XAV_W_MFSPRG_R17_1)
+        return 0;
+    for (i = 1; i < XAV_VS_WORDS; i++) {
+        w = code[i];
+        if ((w & 0xFFFF0000u) == XAV_W_LWZ_R26_R17) {
+            pp = w & 0xFFFFu;           /* negative: refused by the sums below */
+            n_pp++;
+        } else if (w == XAV_W_LWZ_R22_34_R26) {
+            n_own += (n_pp == 1);
+        } else if ((w & 0xFFFF0000u) == XAV_W_LWZ_R27_R17) {
+            n_pcb++;                            /* every pcb load counts; the one must have curctx next */
+            if ((i + 1 < XAV_VS_WORDS) && ((code[i + 1] & 0xFFFF0000u) == XAV_W_LWZ_R29_R17)) {
+                pcb = w & 0xFFFFu;
+                cc  = code[i + 1] & 0xFFFFu;
+                n_cc++;
+            }
+        } else if ((w & 0xFFFF0000u) == XAV_W_LWZ_R29_R17) {
+            n_cc29++;                   /* every curctx load, the one after the pcb load included */
+        } else if (w == XAV_W_LWZ_R18_18_R22) {
+            n_cpu += (n_own == 1);
+        } else if (w == XAV_W_LWZ_R30_10_R22) {
+            n_save += (n_own == 1);
+        }
+    }
+    /* exactly one of each; the one curctx load is the one right after the one pcb load */
+    if ((n_pp != 1) || (n_own != 1) || (n_pcb != 1) || (n_cc != 1) || (n_cc29 != 1) || (n_cpu != 1) || (n_save != 1))
+        return 0;
+    if ((pp & 0x8000u) || (pcb & 0x8000u) || (cc & 0x8000u) || (cc != pcb + 8) || (pp != pcb + 0x58))
+        return 0;
+    *per_proc = pp;
+    *curctx   = cc;
+    return 1;
+}
+
 #ifndef XAV_HOST_TEST
 /* ------------------------------------------------------------------ the hardware, PowerPC only */
 
-#define XAV_ACT_PER_PROC   0x200
-#define XAV_ACT_CURCTX     0x1B0
 #define XAV_PP_VMXOWNER    0x34
 #define XAV_FC_VMXCPU      0x18
 #define XAV_FC_VMXSAVE     0x10        /* thread.h: facility_context.VMXsave */
@@ -249,7 +310,7 @@ static inline void xav_hw_set_vscr(unsigned int *buf32, unsigned int vscr)
 
 static inline volatile unsigned char *xav_hw_per_proc(void)
 {
-    return (volatile unsigned char *) R32(xav_hw_sprg1(), XAV_ACT_PER_PROC);
+    return (volatile unsigned char *) R32(xav_hw_sprg1(), xav_act_per_proc);
 }
 
 static inline unsigned int xav_hw_cpu(volatile unsigned char *pp)
@@ -260,7 +321,7 @@ static inline unsigned int xav_hw_cpu(volatile unsigned char *pp)
 /* User mode, case A: this processor's VMX_owner is the thread's context, and its VMXcpu is here. */
 static inline int xav_hw_owner(volatile unsigned char *pp)
 {
-    unsigned int ctx = R32(xav_hw_sprg1(), XAV_ACT_CURCTX);
+    unsigned int ctx = R32(xav_hw_sprg1(), xav_act_curctx);
 
     return (ctx != 0) && (R32(pp, XAV_PP_VMXOWNER) == ctx) &&
            (R32(ctx, XAV_FC_VMXCPU) == xav_hw_cpu(pp));
@@ -274,7 +335,7 @@ static inline int xav_hw_owner(volatile unsigned char *pp)
  */
 static inline volatile unsigned char *xav_hw_cold_area(volatile unsigned char *pp, void *ssp, unsigned int *why)
 {
-    unsigned int ctx = R32(xav_hw_sprg1(), XAV_ACT_CURCTX), top;
+    unsigned int ctx = R32(xav_hw_sprg1(), xav_act_curctx), top;
 
     if (ctx == 0) {
         *why = XAV_C_NO_CONTEXT;
