@@ -11,7 +11,7 @@
 #   a1-run.sh [--dry]      results in /tmp/a1/r-*; --dry prints what it would do and touches nothing
 apple=/System/Library/Frameworks/OpenGL.framework/Resources
 if [ "${1:-}" = --dry ]; then
-  echo "DRY a1-run: in /tmp/a1: f-app with links to $apple/*.bundle except GLDriver.bundle and GLRendererFloat.bundle,"
+  echo "DRY a1-run: in /tmp/a1: f-app with links to $apple/*.bundle except GLDriver, GLRendererFloat and GLDriverXenos* bundles,"
   echo "DRY   plus GLDriverXenosApp.bundle; run ref/gl-check (control) then gl-check (app), 60 s each; collect the GLD's app lines"
   exit 0
 fi
@@ -20,7 +20,7 @@ cd /tmp/a1 || exit 2
 rm -rf f-app r-*; mkdir f-app
 for b in $apple/*.bundle; do
   n=`basename $b`
-  case $n in GLDriver.bundle|GLRendererFloat.bundle) ;; *) ln -s "$b" "f-app/$n";; esac
+  case $n in GLDriver.bundle|GLRendererFloat.bundle|GLDriverXenos*.bundle) ;; *) ln -s "$b" "f-app/$n";; esac
 done
 mkdir f-app/GLDriverXenosApp.bundle && cp GLDriverXenosApp f-app/GLDriverXenosApp.bundle/GLDriverXenosApp || exit 2
 ls /var/tmp/xenos-gld.*.log 2>/dev/null | sort > logs-before.txt
