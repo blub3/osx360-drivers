@@ -1316,7 +1316,255 @@ do not set these bits; a program meets such a word only in hand-written
 code. What the manual says about reserved fields in an instruction was not
 read.
 
+## 2026-12-12: AltiVec words in the G5's own Leopard (the lead, 13:38; host lane, G5 only)
+
+For queue 65, the first Leopard try (firmware `LEO1.ELF` hides AltiVec, as
+the default does for Tiger). Task: count the AltiVec instruction words in the
+programs and libraries a Leopard start passes up to the desktop, read in
+place on the G5 (10.5.8, 9L31a, `/`); say what static evidence shows about a
+capability check before them; predict which program would first run one
+without asking; the same count on the G5's `Macintosh HD Tiger` (10.4.11,
+8S165). Nothing copied off the G5; only counts, file names and symbol names
+are kept.
+
+**The tool:** `tools/vecscan.py` (Python 2.5 on the G5). The file list, the
+decoding and the evidence are in its head comment.
+
+### Pass criteria, written at 13:46 before the first counted run
+
+- **S1** On a file with AltiVec words, the scanner's count for `__text`
+  equals the number of lines of `otool -tv` on the G5 whose mnemonic is one
+  of the 175 forms (exact; the scanner also reads the other instruction
+  sections, which `otool -tv` does not).
+- **S2** A planted file (assembled on the G5 from a source of known words:
+  each of the 35 set forms once, 10 other forms, 2 VRSAVE moves, one
+  capability read with its test) gives exactly those numbers.
+- **S3** Every program of the start list is found on `/`, or named as
+  missing.
+
+### The runs and the criteria
+
+The runs were on the G5, by its clock. The load was 1.1 to 2.0 (the `gpu`
+thread was building), and the scans ran at `nice 10`.
+
+- A first pass, from 13:46 to 13:50.
+- After two additions to the scanner, the counted runs:
+  - Leopard: from 13:50:56, 170 s.
+  - Tiger: right after, 54 s, done at 13:54:47.
+- The two additions were `/bin/launchctl` on the start list and the
+  "moves" count.
+
+All three criteria pass:
+
+- **S1 pass.** For `libSystem.B.dylib`, `otool -tv` gives 290 (ppc) and
+  406 (ppc64), and the scanner gives 290 and 406. For `launchd`, both give
+  10.
+- **S2 pass.** The planted object gives 45 AltiVec words, 35 of the set,
+  22 trapping, 6 stream, 2 VRSAVE, 1 capability read with its test, and
+  4 moves: exactly what was built.
+- **S3 pass.** Every start-list program is found, except
+  `/usr/libexec/UserEventAgent`, which is not at that path on either
+  system. Tiger also lacks `/usr/sbin/pboard`.
+
+The results are in `results/leopard-vecscan-2026-12-12/`; its `README.md`
+lists the files. The full per-function lists stay on the G5 in
+`~/osx360-build/altivec/vecscan/`.
+
+**The file list.** It covers 209 entries on Leopard (206 Mach-O files with
+a ppc slice) and 124 on Tiger. It is made of:
+
+- `dyld`, `launchd` and `launchctl`;
+- `loginwindow`, `WindowServer`, `Finder`, `Dock`, `SystemUIServer`,
+  `ATSServer`, `coreservicesd` and `pboard`;
+- the programs of every job in `System/Library/LaunchDaemons` and
+  `LaunchAgents` that starts at load (`RunAtLoad`, `KeepAlive`, or Tiger's
+  `OnDemand` false);
+- every library these load, closed over the libraries.
+
+Not on the list:
+
+- plug-ins loaded by `dlopen` (graphics drivers, bundles);
+- Tiger's `StartupItems`.
+
+**The disk for the try.** All 209 entries were compared by MD5 with
+`/Volumes/xBox Leopard` on the G5. 207 are byte-identical. The 2 absent
+are `UserEventAgent` (absent on `/` too) and `distcclaunchdconfig`, Xcode's
+distcc job on the G5. So these counts are also the counts of that disk.
+
+### 1. The count (ppc slices)
+
+| | Leopard 10.5.8 | Tiger 10.4.11 |
+|---|---|---|
+| Files with a ppc slice | 206 | 124 |
+| Instruction words | 23,263,049 | 14,351,139 |
+| AltiVec words | **240,315** in 119 files | **143,443** in 61 files |
+| Of the emulator's set (32 instruction pages, 35 mnemonic forms) | 6,250 | 3,597 |
+| Of the 22 forms that trap on the Xenon (census G08) | 5,262 | 2,592 |
+| CPU subtype of the ppc slices (fat headers, read) | 7400 (G4) for all but 24 files; those are subtype ALL: CoreGraphics, vImage, vecLib, libGLImage, libJPEG, libauto, libgcc_s and others; VideoToolbox is 7450 | ALL for all 124 |
+
+**The start path** (ppc). Each cell gives the AltiVec words / the words
+that are only moves / the words of the 35 forms / the words of the 22
+forms.
+
+| File | Leopard | Tiger | What the static evidence says (Leopard) |
+|---|---|---|---|
+| `dyld` | 24 / 24 / 0 / 0 | 3 | **Checked (read).** All 24 are in `__setjmp` and `__longjmp`, and each reads the AltiVec byte of the commpage (0xFFFF8024) in the same function. |
+| `/sbin/launchd` | 10 / 10 / 0 / 0 | 0 | **No check; reached only on side paths (inferred).** The binary is stripped. The 10 words sit in one function that calls `wait4`, `strsignal` and `mach_absolute_time` (the stub names were read). The binary carries launchd-258.25's source paths. In that source (read on the web), `job_reap` holds two `memset(&ru, 0, sizeof(ru))`: one for an anonymous job, one after a failed `wait4`. So launchd runs these words when it reaps an anonymous job or `wait4` fails, not at a normal job's exit. |
+| `/bin/launchctl` | 2 / 2 / 0 / 0 | 0 | **No check; where they sit is unknown.** The binary is stripped. Through `launch_msg` it also reaches libSystem's `launchd_msg_send` (next row). |
+| `libSystem.B.dylib` | 290 / 290 / 0 / 0 | 108 | **No check in 26 ordinary functions.** In those functions every AltiVec word is a move, and none reads a capability. Among them are `launchd_msg_send`, `glob`, `regcomp`, `initgroups`, `__vfprintf`, `__find_arguments`, `asl_file_save`, `inet_ntop6` and `DNSServiceProcessResult`. The other 8 functions are `__setjmp`/`__longjmp` (checked, read) and the register save helpers. Tiger's 108 words are only in `__setjmp`/`__longjmp` (checked), `_getvec` and the save helpers. |
+| `syslogd`, `securityd`, `configd`, `DirectoryService` | 3, 2, 6, 135 (all moves) | 0 or absent | No check found. `syslogd` and `securityd` are stripped; `configd` (2 functions) and DirectoryService (27) hold the words in ordinary functions with moves only. |
+| CoreFoundation, Foundation, Security, IOKit, SystemConfiguration, CarbonCore, HIToolbox, AppKit | 23, 48, 181, 15, 13, 4, 117, 388 (all moves; 4, 17, 37, 2, 4, 2, 31 and 112 functions) | 0 or 24 (the save helpers) | No check in those functions. |
+| `loginwindow`, `WindowServer` | 0, 0 | 72, 0 | (none) |
+| CoreGraphics | 8,059 / 2,455 / 700 / 562 | 6,090 | Of its functions, 43 are marked vector variants, 27 hold only moves and 20 are plain. Functions with AltiVec words in both systems hold 1,755 words; 6,304 are in functions without AltiVec words in Tiger. The file imports `_sysctl` and `_sysctlbyname`. |
+| QuartzCore | 12,852 / 4,621 / 260 / 260 | 10,321 | 21 marked, 105 plain and 11 moves-only functions; 10,638 words are in functions that also hold AltiVec words in Tiger. |
+| `Finder`, `Dock`, `SystemUIServer` | 86, 89, 104 (all moves) | 24, 0, 72 | Stripped, so where the words sit is unknown. |
+
+### 2. Is a check of the capabilities before the words? (whole list)
+
+Every function with AltiVec words falls into one of these classes (per file
+in `summary-leopard.md`):
+
+- **Checked (read):** a read of the commpage capability word or of its
+  AltiVec byte in the same function. On the whole Leopard list this is only
+  `__setjmp`/`__longjmp`, in `dyld` and in libSystem. The
+  `hw.optional.altivec` string appears in AppleVNCServer, QuartzComposer,
+  CarbonCore and libJPEG. QuickTime and AudioToolbox build Gestalt's
+  `'ppcf'` selector. vImage and libvDSP import `__cpu_capabilities`.
+- **Vector variant (inferred from the name):** the name marks it as one, so
+  it is chosen at run time. Example: `vecCGSTentBlur8h`.
+- **Save helper (inferred):** `saveVEC`/`restVEC`/`save_world`. These are
+  called by vector functions.
+- **Moves only (read: only `lvx`/`stvx`/`vxor` clear/`vmr`, and no
+  capability read; inferred: the compiler's copy or clear of a structure in
+  an ordinary function).** These run whenever that path of the function
+  runs, without asking:
+  - Leopard: 94 files, 1,108 functions, 6,197 words.
+  - Tiger: 6 files, 41 functions, 557 words, almost all in vecLib/vDSP.
+  - All of Leopard's AltiVec words are moves in 100 of its 119 files; that
+    is 5,558 words. In Tiger, 45 files are like that, mostly the save
+    helpers.
+  - In `launchd_msg_send` (read) the `vxor` is the 14th instruction, and no
+    conditional branch comes before it or before the `stvx` that follows:
+    it runs at every call. The source does `memset(&mh, 0, sizeof(mh))` at
+    the top. In `regcomp`, an `stvx v31` is the 6th instruction (the
+    prologue).
+- **Same function in Tiger (inferred):** 122,424 of Leopard's words sit in
+  functions of the same name that hold AltiVec words in Tiger's same file.
+  Tiger runs on the Xbox with AltiVec hidden, so these are behind a check,
+  or off the paths Tiger takes there. Of the rest, 58,686 words are in
+  functions new in Leopard or stripped, and 59,205 are in files Tiger's
+  list does not have.
+- **Unknown:** stripped executables, and big libraries with plain names and
+  no check in the file. In Tiger such libraries (libvMisc, libBLAS,
+  QuartzCore) run all the same, so "no check in the file" does not mean
+  "no check".
+
+VRSAVE moves are not counted as AltiVec: B0 (2026-12-07) measured that
+`mfspr`/`mtspr` VRSAVE run in user mode on the Xbox with AltiVec hidden,
+without a signal. A vector word with AltiVec hidden ends in SIGILL. That
+was measured under Tiger (A0d, A6, `avoff`). For Leopard's kernel it is
+inferred, from Tiger's `lowmem_vectors.s`/`trap.c`.
+
+### 3. The prediction for the try (AltiVec hidden)
+
+1. The kernel starts `launchd`.
+   - **dyld:** its words are checked (read).
+   - **libSystem:** none of its functions with words is an initializer
+     (inferred from the names).
+   - **launchd's own words:** they are on side paths (inferred, above).
+2. launchd starts `/bin/launchctl bootstrap -S System`. This is read in
+   launchd-258.25's `jobmgr_init_session`, and the string `/bin/launchctl`
+   is in the binary. That the boot passes the session name "System" was
+   not read verbatim. launchctl is the job that loads the LaunchDaemons
+   (inferred from the source's design).
+3. **The prediction: `/bin/launchctl` is the first program to run an
+   AltiVec word without asking.** It does so at its first `launch_msg()`
+   at the latest: `launch_msg` calls libSystem's `launchd_msg_send` (read,
+   from the binary's stub), whose `vxor` runs at every call. The result is
+   SIGILL. It may come earlier, in launchctl's own 2 words or in `glob`;
+   it is the same program either way.
+4. Then no LaunchDaemon is loaded: no `notifyd`, `syslogd`, `configd`,
+   `DirectoryService`, `loginwindow` or `WindowServer` (inferred). On the
+   screen, nothing should follow the kernel's start.
+   - launchd should live on: a crashed launchctl is not an anonymous job
+     (inferred).
+   - If launchd ever answers a client, its own `launchd_msg_send` runs the
+     same `vxor`, and launchd is PID 1 (inferred: a panic).
+   - A job with a `UserName` would die in the forked child at
+     `initgroups` (inferred).
+5. Even past launchctl, nearly every next program has such words in
+   ordinary functions: `syslogd`, `securityd`, `configd`,
+   `DirectoryService`, CoreFoundation, Foundation, Security, AppKit,
+   HIToolbox, Finder, Dock and SystemUIServer. The reason is that Leopard's
+   ppc slices are built for the G4 and Tiger's for any PowerPC (read).
+   **So with AltiVec hidden, Leopard is not expected to reach the
+   desktop.** The evidence says the try needs AltiVec visible, as on
+   `avcold`, with the 22 forms that trap taken by an emulator.
+6. Not checked here: which CPU subtype Leopard's kernel reports on the
+   Xbox. Tiger reports 970 there (`hw.cpusubtype` 100,
+   `coordination/notes/altivec.md`). Leopard's ppc slices are 7400, so a
+   kernel that reports a subtype below the G4 would probably refuse them
+   (inferred from how xnu grades slices; not read in this block).
+
+**For AV-7 (AltiVec on): the files with the most words of the 35 forms**
+(of the 22 in brackets):
+
+| File | Words of the 35 | Of the 22 |
+|---|---|---|
+| VideoToolbox | 2,094 | 2,049 |
+| vImage | 1,727 | 1,690 |
+| CoreGraphics | 700 | 562 |
+| libvMisc | 487 | 151 |
+| libGLImage | 262 (225 stream) | 0 |
+| QuartzCore | 260 | 260 |
+| libJPEG | 191 | 189 |
+| QuickTime | 124 | 124 |
+| libvDSP | 109 | 34 |
+| libBLAS | 90 | 0 |
+| AppleVNCServer | 84 | 84 |
+| ColorSync | 50 | 48 |
+| ATS | 44 | 43 |
+
+On the path to the desktop, the functions with the most of the 22 are
+CoreGraphics' `_layer_blit_stack` (213 of the 22, 276 of the 35) and
+`_CGSColorMaskCopyARGB8888` (68). In Tiger the same function names hold
+words too.
+
+### 4. Tiger, as the comparison
+
+The Tiger figures are in the tables above. Tiger's ordinary functions on
+the start path have no vector words. Its words are in:
+
+- the vector libraries;
+- `__setjmp`/`__longjmp` (checked);
+- the save helpers;
+- a few stripped executables: `loginwindow` 72, `SystemUIServer` 72 and
+  `Finder` 24. These run daily on the Xbox with AltiVec hidden, so they are
+  not on its paths, or are checked.
+
+Leopard's new words in ordinary functions are what Tiger does not have.
+
+**Pages read on the web** (public source, nothing saved; through a fetch
+agent), all in the launchd-258.25 tag of
+`github.com/apple-oss-distributions/launchd`:
+
+- `launchd/src/launchd_core_logic.c`, the blob view and the raw file;
+- `launchd/src/launchd.c`, the blob view and the raw file;
+- `launchd/src/liblaunch.c`.
+
+**A slip:** at about 13:47 one `otool` listing went to `/tmp/.x` on the G5
+for a moment, and was removed in the next command. Since then, everything
+is in `~/osx360-build/altivec/vecscan/`.
+
 ## Next step
+
+- **2026-12-12, the Leopard count** (the lead, 13:38): done, see "AltiVec
+  words in the G5's own Leopard". The prediction for queue 65 with
+  AltiVec hidden: `/bin/launchctl` dies of SIGILL at its first
+  `launch_msg()` (libSystem's `launchd_msg_send` clears a structure with
+  `vxor`/`stvx`), so no LaunchDaemon starts. Leopard needs AltiVec
+  visible. Nothing more unless the lead asks. Open: what subtype Leopard's
+  kernel reports on the Xbox; where the stripped executables' words sit.
 
 - *(This list joins the two "Next step" lists of `altivec/census` `2db450b`
   and `altivec/av5-host` `4714e00` at their merge of 2026-12-11; the

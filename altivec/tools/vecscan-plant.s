@@ -1,0 +1,53 @@
+	.text
+	.globl _planted
+_planted:
+	dst r3,r4,0
+	dstt r3,r4,1
+	dstst r3,r4,2
+	dststt r3,r4,3
+	dss 0
+	dssall
+	mfvscr v0
+	mtvscr v1
+	vaddcuw v0,v1,v2
+	vsubcuw v0,v1,v2
+	vmhaddshs v0,v1,v2,v3
+	vmhraddshs v0,v1,v2,v3
+	vmladduhm v0,v1,v2,v3
+	vmsummbm v0,v1,v2,v3
+	vmsumshm v0,v1,v2,v3
+	vmsumshs v0,v1,v2,v3
+	vmsumubm v0,v1,v2,v3
+	vmsumuhm v0,v1,v2,v3
+	vmsumuhs v0,v1,v2,v3
+	vmulesb v0,v1,v2
+	vmulesh v0,v1,v2
+	vmuleub v0,v1,v2
+	vmuleuh v0,v1,v2
+	vmulosb v0,v1,v2
+	vmulosh v0,v1,v2
+	vmuloub v0,v1,v2
+	vmulouh v0,v1,v2
+	vpkpx v0,v1,v2
+	vupkhpx v0,v2
+	vupklpx v0,v2
+	vsum2sws v0,v1,v2
+	vsum4sbs v0,v1,v2
+	vsum4shs v0,v1,v2
+	vsum4ubs v0,v1,v2
+	vsumsws v0,v1,v2
+	vaddubm v0,v1,v2
+	vxor v0,v0,v0
+	lvx v1,r3,r4
+	stvx v1,r3,r4
+	vperm v0,v1,v2,v3
+	vmaddfp v0,v1,v2,v3
+	vcmpequb. v0,v1,v2
+	lvsl v2,0,r3
+	vspltisw v3,-1
+	vor v4,v5,v5
+	mfspr r0,256
+	mtspr 256,r0
+	lwz r12,-32736(0)
+	andi. r0,r12,1
+	blr

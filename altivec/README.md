@@ -36,6 +36,7 @@ Owner of this folder: the `altivec` thread. Log: `LOG.md`.
 | `tools/g5-trap.sh`, `tools/trapcheck.py`, `emu/results/g5-trap.txt` | That test on the G5 in one command, its check (criteria T1 to T4 of the log) and the passing run |
 | `emu/emubench.c`, `emu/benchsub.s`, `tools/g5-bench.sh`, `emu/results/g5-bench.txt` | The speed of one instruction on the G5: real, emulated, and a trap round trip |
 | `emu/KERNEL-DESIGN.md` | Task AV-5: the design of the emulator in Tiger's kernel, and what the census must answer first |
+| `tools/vecscan.py`, `tools/vecscan-summary.py`, `results/leopard-vecscan-2026-12-12/` | The AltiVec words in the programs and libraries of a start, counted in place on the G5 (Leopard 10.5.8 and Tiger 10.4.11), with the capability evidence per function; the tables |
 
 ## The instruction list
 

@@ -1,0 +1,209 @@
+#path	imports among __cpu_capabilities, __get_cpu_capabilities, _sysctlbyname, _Gestalt (nm -u, ppc slice)
+/Library/Developer/3.1/distcc/distcclaunchdconfig	
+/System/Library/CoreServices/Dock.app/Contents/MacOS/Dock	
+/System/Library/CoreServices/DumpPanic	
+/System/Library/CoreServices/Expansion Slot Utility.app/Contents/Resources/PCIESlotCheck	
+/System/Library/CoreServices/Finder.app/Contents/MacOS/Finder	_Gestalt,_sysctlbyname,
+/System/Library/CoreServices/RemoteManagement/ARDAgent.app/Contents/MacOS/ARDAgent	_Gestalt,_sysctlbyname,
+/System/Library/CoreServices/RemoteManagement/AppleVNCServer.bundle/Contents/MacOS/AppleVNCServer	_Gestalt,_sysctlbyname,
+/System/Library/CoreServices/RemoteManagement/AppleVNCServer.bundle/Contents/Support/RFBRegisterMDNS	_Gestalt,
+/System/Library/CoreServices/ServerScanner	
+/System/Library/CoreServices/Spotlight.app/Contents/MacOS/Spotlight	
+/System/Library/CoreServices/SystemUIServer.app/Contents/MacOS/SystemUIServer	
+/System/Library/CoreServices/coreservicesd	
+/System/Library/CoreServices/loginwindow.app/Contents/MacOS/loginwindow	_sysctlbyname,
+/System/Library/CoreServices/pbs	
+/System/Library/Frameworks/Accelerate.framework/Versions/A/Accelerate	
+/System/Library/Frameworks/Accelerate.framework/Versions/A/Frameworks/vImage.framework/Versions/A/vImage	__cpu_capabilities,_sysctlbyname,
+/System/Library/Frameworks/Accelerate.framework/Versions/A/Frameworks/vecLib.framework/Versions/A/libBLAS.dylib	
+/System/Library/Frameworks/Accelerate.framework/Versions/A/Frameworks/vecLib.framework/Versions/A/libLAPACK.dylib	
+/System/Library/Frameworks/Accelerate.framework/Versions/A/Frameworks/vecLib.framework/Versions/A/libvDSP.dylib	__cpu_capabilities,
+/System/Library/Frameworks/Accelerate.framework/Versions/A/Frameworks/vecLib.framework/Versions/A/libvMisc.dylib	
+/System/Library/Frameworks/Accelerate.framework/Versions/A/Frameworks/vecLib.framework/Versions/A/vecLib	
+/System/Library/Frameworks/AddressBook.framework/Versions/A/AddressBook	
+/System/Library/Frameworks/AppKit.framework/Versions/C/AppKit	
+/System/Library/Frameworks/AppleTalk.framework/Versions/A/AppleTalk	
+/System/Library/Frameworks/ApplicationServices.framework/Frameworks/ATS.framework/Support/ATSServer	_Gestalt,_sysctlbyname,
+/System/Library/Frameworks/ApplicationServices.framework/Frameworks/CoreGraphics.framework/Resources/WindowServer	
+/System/Library/Frameworks/ApplicationServices.framework/Versions/A/ApplicationServices	
+/System/Library/Frameworks/ApplicationServices.framework/Versions/A/Frameworks/ATS.framework/Versions/A/ATS	
+/System/Library/Frameworks/ApplicationServices.framework/Versions/A/Frameworks/ColorSync.framework/Versions/A/ColorSync	
+/System/Library/Frameworks/ApplicationServices.framework/Versions/A/Frameworks/CoreGraphics.framework/Versions/A/CoreGraphics	_sysctlbyname,
+/System/Library/Frameworks/ApplicationServices.framework/Versions/A/Frameworks/CoreText.framework/Versions/A/CoreText	
+/System/Library/Frameworks/ApplicationServices.framework/Versions/A/Frameworks/HIServices.framework/Versions/A/HIServices	_Gestalt,
+/System/Library/Frameworks/ApplicationServices.framework/Versions/A/Frameworks/ImageIO.framework/Versions/A/ImageIO	
+/System/Library/Frameworks/ApplicationServices.framework/Versions/A/Frameworks/ImageIO.framework/Versions/A/Resources/libGIF.dylib	
+/System/Library/Frameworks/ApplicationServices.framework/Versions/A/Frameworks/ImageIO.framework/Versions/A/Resources/libJPEG.dylib	_sysctlbyname,
+/System/Library/Frameworks/ApplicationServices.framework/Versions/A/Frameworks/ImageIO.framework/Versions/A/Resources/libPng.dylib	
+/System/Library/Frameworks/ApplicationServices.framework/Versions/A/Frameworks/ImageIO.framework/Versions/A/Resources/libRadiance.dylib	
+/System/Library/Frameworks/ApplicationServices.framework/Versions/A/Frameworks/ImageIO.framework/Versions/A/Resources/libTIFF.dylib	
+/System/Library/Frameworks/ApplicationServices.framework/Versions/A/Frameworks/LangAnalysis.framework/Versions/A/LangAnalysis	
+/System/Library/Frameworks/ApplicationServices.framework/Versions/A/Frameworks/PrintCore.framework/Versions/A/PrintCore	
+/System/Library/Frameworks/ApplicationServices.framework/Versions/A/Frameworks/QD.framework/Versions/A/QD	
+/System/Library/Frameworks/ApplicationServices.framework/Versions/A/Frameworks/SpeechSynthesis.framework/Versions/A/SpeechSynthesis	
+/System/Library/Frameworks/AudioToolbox.framework/Versions/A/AudioToolbox	_Gestalt,
+/System/Library/Frameworks/AudioUnit.framework/Versions/A/AudioUnit	
+/System/Library/Frameworks/CalendarStore.framework/Versions/A/CalendarStore	
+/System/Library/Frameworks/Carbon.framework/Versions/A/Carbon	
+/System/Library/Frameworks/Carbon.framework/Versions/A/Frameworks/CarbonSound.framework/Versions/A/CarbonSound	_Gestalt,
+/System/Library/Frameworks/Carbon.framework/Versions/A/Frameworks/CommonPanels.framework/Versions/A/CommonPanels	
+/System/Library/Frameworks/Carbon.framework/Versions/A/Frameworks/HIToolbox.framework/Versions/A/HIToolbox	_Gestalt,_sysctlbyname,
+/System/Library/Frameworks/Carbon.framework/Versions/A/Frameworks/HTMLRendering.framework/Versions/A/HTMLRendering	_Gestalt,
+/System/Library/Frameworks/Carbon.framework/Versions/A/Frameworks/Help.framework/Versions/A/Help	
+/System/Library/Frameworks/Carbon.framework/Versions/A/Frameworks/ImageCapture.framework/Versions/A/ImageCapture	
+/System/Library/Frameworks/Carbon.framework/Versions/A/Frameworks/Ink.framework/Versions/A/Ink	
+/System/Library/Frameworks/Carbon.framework/Versions/A/Frameworks/NavigationServices.framework/Versions/A/NavigationServices	
+/System/Library/Frameworks/Carbon.framework/Versions/A/Frameworks/OpenScripting.framework/Versions/A/OpenScripting	
+/System/Library/Frameworks/Carbon.framework/Versions/A/Frameworks/Print.framework/Versions/A/Print	
+/System/Library/Frameworks/Carbon.framework/Versions/A/Frameworks/SecurityHI.framework/Versions/A/SecurityHI	
+/System/Library/Frameworks/Carbon.framework/Versions/A/Frameworks/SpeechRecognition.framework/Versions/A/SpeechRecognition	
+/System/Library/Frameworks/Cocoa.framework/Versions/A/Cocoa	
+/System/Library/Frameworks/Collaboration.framework/Versions/A/Collaboration	
+/System/Library/Frameworks/CoreAudio.framework/Versions/A/CoreAudio	
+/System/Library/Frameworks/CoreData.framework/Versions/A/CoreData	_sysctlbyname,
+/System/Library/Frameworks/CoreFoundation.framework/Versions/A/CoreFoundation	
+/System/Library/Frameworks/CoreServices.framework/Frameworks/Metadata.framework/Support/mds	_sysctlbyname,
+/System/Library/Frameworks/CoreServices.framework/Versions/A/CoreServices	
+/System/Library/Frameworks/CoreServices.framework/Versions/A/Frameworks/AE.framework/Versions/A/AE	
+/System/Library/Frameworks/CoreServices.framework/Versions/A/Frameworks/CFNetwork.framework/Versions/A/CFNetwork	
+/System/Library/Frameworks/CoreServices.framework/Versions/A/Frameworks/CarbonCore.framework/Versions/A/CarbonCore	_sysctlbyname,
+/System/Library/Frameworks/CoreServices.framework/Versions/A/Frameworks/CarbonCore.framework/Versions/A/Support/fseventsd	
+/System/Library/Frameworks/CoreServices.framework/Versions/A/Frameworks/DictionaryServices.framework/Versions/A/DictionaryServices	
+/System/Library/Frameworks/CoreServices.framework/Versions/A/Frameworks/LaunchServices.framework/Versions/A/LaunchServices	_Gestalt,_sysctlbyname,
+/System/Library/Frameworks/CoreServices.framework/Versions/A/Frameworks/Metadata.framework/Versions/A/Metadata	_sysctlbyname,
+/System/Library/Frameworks/CoreServices.framework/Versions/A/Frameworks/OSServices.framework/Versions/A/OSServices	_sysctlbyname,
+/System/Library/Frameworks/CoreServices.framework/Versions/A/Frameworks/SearchKit.framework/Versions/A/SearchKit	
+/System/Library/Frameworks/CoreVideo.framework/Versions/A/CoreVideo	
+/System/Library/Frameworks/DirectoryService.framework/Versions/A/DirectoryService	
+/System/Library/Frameworks/DiscRecording.framework/Versions/A/DiscRecording	
+/System/Library/Frameworks/DiskArbitration.framework/Versions/A/DiskArbitration	
+/System/Library/Frameworks/Foundation.framework/Versions/C/Foundation	_sysctlbyname,
+/System/Library/Frameworks/IOBluetooth.framework/Versions/A/IOBluetooth	
+/System/Library/Frameworks/IOKit.framework/Versions/A/IOKit	_sysctlbyname,
+/System/Library/Frameworks/JavaScriptCore.framework/Versions/A/JavaScriptCore	
+/System/Library/Frameworks/Kerberos.framework/Versions/A/Kerberos	
+/System/Library/Frameworks/LDAP.framework/Versions/A/LDAP	
+/System/Library/Frameworks/OpenGL.framework/Versions/A/Libraries/libGL.dylib	
+/System/Library/Frameworks/OpenGL.framework/Versions/A/Libraries/libGLImage.dylib	_sysctlbyname,
+/System/Library/Frameworks/OpenGL.framework/Versions/A/Libraries/libGLProgrammability.dylib	
+/System/Library/Frameworks/OpenGL.framework/Versions/A/Libraries/libGLU.dylib	
+/System/Library/Frameworks/OpenGL.framework/Versions/A/OpenGL	_sysctlbyname,
+/System/Library/Frameworks/PCSC.framework/Versions/A/PCSC	
+/System/Library/Frameworks/QTKit.framework/Versions/A/QTKit	_Gestalt,_sysctlbyname,
+/System/Library/Frameworks/Quartz.framework/Versions/A/Frameworks/ImageKit.framework/Versions/A/ImageKit	
+/System/Library/Frameworks/Quartz.framework/Versions/A/Frameworks/PDFKit.framework/Versions/A/PDFKit	
+/System/Library/Frameworks/Quartz.framework/Versions/A/Frameworks/QuartzComposer.framework/Versions/A/QuartzComposer	_sysctlbyname,
+/System/Library/Frameworks/Quartz.framework/Versions/A/Frameworks/QuartzFilters.framework/Versions/A/QuartzFilters	
+/System/Library/Frameworks/Quartz.framework/Versions/A/Quartz	
+/System/Library/Frameworks/QuartzCore.framework/Versions/A/QuartzCore	
+/System/Library/Frameworks/QuickLook.framework/Versions/A/QuickLook	
+/System/Library/Frameworks/QuickTime.framework/Versions/A/QuickTime	_Gestalt,
+/System/Library/Frameworks/Security.framework/Versions/A/Security	
+/System/Library/Frameworks/SecurityFoundation.framework/Versions/A/SecurityFoundation	
+/System/Library/Frameworks/SecurityInterface.framework/Versions/A/SecurityInterface	
+/System/Library/Frameworks/SyncServices.framework/Versions/A/SyncServices	
+/System/Library/Frameworks/SystemConfiguration.framework/Versions/A/SystemConfiguration	
+/System/Library/Frameworks/vecLib.framework/Versions/A/vecLib	
+/System/Library/PrivateFrameworks/AOSNotification.framework/Versions/A/AOSNotification	
+/System/Library/PrivateFrameworks/Admin.framework/Versions/A/Admin	
+/System/Library/PrivateFrameworks/Apple80211.framework/Versions/A/Apple80211	
+/System/Library/PrivateFrameworks/AppleVA.framework/Versions/A/AppleVA	_sysctlbyname,
+/System/Library/PrivateFrameworks/Backup.framework/Versions/A/Backup	
+/System/Library/PrivateFrameworks/BezelServices.framework/Versions/A/BezelServices	
+/System/Library/PrivateFrameworks/Bom.framework/Versions/A/Bom	_sysctlbyname,
+/System/Library/PrivateFrameworks/Calculate.framework/Versions/A/Calculate	
+/System/Library/PrivateFrameworks/CoreMedia.framework/Versions/A/CoreMedia	
+/System/Library/PrivateFrameworks/CoreMediaIOServices.framework/Versions/A/CoreMediaIOServices	
+/System/Library/PrivateFrameworks/CoreRAID.framework/Resources/CoreRAIDServer	
+/System/Library/PrivateFrameworks/CoreRAID.framework/Versions/A/CoreRAID	
+/System/Library/PrivateFrameworks/CoreUI.framework/Versions/A/CoreUI	
+/System/Library/PrivateFrameworks/CrashReporterSupport.framework/Versions/A/CrashReporterSupport	
+/System/Library/PrivateFrameworks/DAVKit.framework/Versions/A/DAVKit	
+/System/Library/PrivateFrameworks/DSObjCWrappers.framework/Versions/A/DSObjCWrappers	
+/System/Library/PrivateFrameworks/DesktopServicesPriv.framework/Versions/A/DesktopServicesPriv	_Gestalt,
+/System/Library/PrivateFrameworks/DirectoryServiceCore.framework/Versions/A/DirectoryServiceCore	
+/System/Library/PrivateFrameworks/DiskImages.framework/Versions/A/DiskImages	_sysctlbyname,
+/System/Library/PrivateFrameworks/DisplayServices.framework/Versions/A/DisplayServices	
+/System/Library/PrivateFrameworks/DotMacLegacy.framework/Versions/A/DotMacLegacy	
+/System/Library/PrivateFrameworks/DotMacSyncManager.framework/Versions/A/DotMacSyncManager	
+/System/Library/PrivateFrameworks/FamilyControls.framework/Versions/A/FamilyControls	
+/System/Library/PrivateFrameworks/FileSync.framework/Versions/A/FileSync	
+/System/Library/PrivateFrameworks/ICANotifications.framework/Versions/A/ICANotifications	
+/System/Library/PrivateFrameworks/ISSupport.framework/Versions/A/ISSupport	_Gestalt,
+/System/Library/PrivateFrameworks/InstallServer.framework/Versions/A/InstallServer	
+/System/Library/PrivateFrameworks/KerberosHelper.framework/Versions/A/KerberosHelper	
+/System/Library/PrivateFrameworks/MDSChannel.framework/Versions/A/MDSChannel	
+/System/Library/PrivateFrameworks/MediaKit.framework/Versions/A/MediaKit	
+/System/Library/PrivateFrameworks/MediaToolbox.framework/Versions/A/MediaToolbox	
+/System/Library/PrivateFrameworks/MobileDevice.framework/Versions/A/MobileDevice	_sysctlbyname,
+/System/Library/PrivateFrameworks/MobileDevice.framework/Versions/A/Resources/usbmuxd	_sysctlbyname,
+/System/Library/PrivateFrameworks/MonitorPanel.framework/Versions/A/MonitorPanel	
+/System/Library/PrivateFrameworks/MultitouchSupport.framework/Versions/A/MultitouchSupport	
+/System/Library/PrivateFrameworks/NetworkConfig.framework/Versions/A/NetworkConfig	
+/System/Library/PrivateFrameworks/OpenDirectory.framework/Versions/A/Frameworks/CFOpenDirectory.framework/Versions/A/CFOpenDirectory	
+/System/Library/PrivateFrameworks/OpenDirectory.framework/Versions/A/OpenDirectory	
+/System/Library/PrivateFrameworks/PasswordServer.framework/Versions/A/PasswordServer	
+/System/Library/PrivateFrameworks/QuickLookUI.framework/Versions/A/QuickLookUI	
+/System/Library/PrivateFrameworks/ServerFoundation.framework/Versions/A/ServerFoundation	
+/System/Library/PrivateFrameworks/SpotlightIndex.framework/Versions/A/SpotlightIndex	
+/System/Library/PrivateFrameworks/SystemUIPlugin.framework/Versions/A/SystemUIPlugin	
+/System/Library/PrivateFrameworks/URLMount.framework/Versions/A/URLMount	
+/System/Library/PrivateFrameworks/VideoToolbox.framework/Versions/A/VideoToolbox	_sysctlbyname,
+/System/Library/PrivateFrameworks/WhitePages.framework/Versions/A/WhitePages	
+/System/Library/PrivateFrameworks/iPod.framework/Versions/A/iPod	
+/bin/launchctl	
+/sbin/SystemStarter	
+/sbin/dynamic_pager	
+/sbin/launchd	
+/sbin/nfsd	_sysctlbyname,
+/usr/lib/dyld	
+/usr/lib/libSystem.B.dylib	
+/usr/lib/libauto.dylib	
+/usr/lib/libbsm.dylib	
+/usr/lib/libbz2.1.0.dylib	
+/usr/lib/libcrypto.0.9.7.dylib	
+/usr/lib/libcups.2.dylib	
+/usr/lib/libcurl.4.dylib	
+/usr/lib/libedit.2.dylib	
+/usr/lib/libffi.dylib	
+/usr/lib/libgcc_s.1.dylib	
+/usr/lib/libicucore.A.dylib	
+/usr/lib/libncurses.5.4.dylib	
+/usr/lib/libobjc.A.dylib	
+/usr/lib/libpam.1.dylib	
+/usr/lib/libresolv.9.dylib	
+/usr/lib/libsasl2.2.dylib	
+/usr/lib/libsqlite3.0.dylib	
+/usr/lib/libssl.0.9.7.dylib	
+/usr/lib/libstdc++.6.dylib	
+/usr/lib/libutil.dylib	
+/usr/lib/libxml2.2.dylib	
+/usr/lib/libxslt.1.dylib	
+/usr/lib/libz.1.dylib	
+/usr/lib/system/libmathCommon.A.dylib	
+/usr/libexec/ApplicationFirewall/socketfilterfw	_sysctlbyname,
+/usr/libexec/autofsd	
+/usr/libexec/bootlog	
+/usr/libexec/dirhelper	_sysctlbyname,
+/usr/libexec/firmwaresyncd	_sysctlbyname,
+/usr/libexec/hidd	
+/usr/libexec/ifcstart	
+/usr/libexec/kextd	
+/usr/libexec/ntpd-wrapper	
+/usr/libexec/scsid	
+/usr/libexec/security-checksystem	
+/usr/sbin/DirectoryService	
+/usr/sbin/KernelEventAgent	_sysctlbyname,
+/usr/sbin/blued	
+/usr/sbin/configd	
+/usr/sbin/cron	
+/usr/sbin/cupsd	
+/usr/sbin/diskarbitrationd	
+/usr/sbin/kdcmond	
+/usr/sbin/mDNSResponder	_sysctlbyname,
+/usr/sbin/pboard	
+/usr/sbin/rpc.statd	
+/usr/sbin/securityd	_sysctlbyname,
+/usr/sbin/syslogd	
+/usr/sbin/update	
+/usr/sbin/ypbind	

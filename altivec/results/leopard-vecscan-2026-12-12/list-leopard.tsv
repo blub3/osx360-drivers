@@ -1,0 +1,209 @@
+/Library/Developer/3.1/distcc/distcclaunchdconfig	LaunchDaemons/com.apple.distccdConfig.plist
+/System/Library/CoreServices/Dock.app/Contents/MacOS/Dock	start list
+/System/Library/CoreServices/DumpPanic	LaunchDaemons/com.apple.DumpPanic.plist
+/System/Library/CoreServices/Expansion Slot Utility.app/Contents/Resources/PCIESlotCheck	LaunchAgents/com.apple.PCIESlotCheck.plist
+/System/Library/CoreServices/Finder.app/Contents/MacOS/Finder	start list
+/System/Library/CoreServices/RemoteManagement/ARDAgent.app/Contents/MacOS/ARDAgent	LaunchAgents/com.apple.RemoteDesktop.plist
+/System/Library/CoreServices/RemoteManagement/AppleVNCServer.bundle/Contents/MacOS/AppleVNCServer	LaunchAgents/com.apple.ScreenSharing.plist
+/System/Library/CoreServices/RemoteManagement/AppleVNCServer.bundle/Contents/Support/RFBRegisterMDNS	LaunchDaemons/com.apple.RFBRegisterMDNS_RemoteManagement.plist
+/System/Library/CoreServices/ServerScanner	LaunchAgents/com.apple.ServerScanner.plist
+/System/Library/CoreServices/Spotlight.app/Contents/MacOS/Spotlight	LaunchAgents/com.apple.Spotlight.plist
+/System/Library/CoreServices/SystemUIServer.app/Contents/MacOS/SystemUIServer	start list
+/System/Library/CoreServices/coreservicesd	start list
+/System/Library/CoreServices/loginwindow.app/Contents/MacOS/loginwindow	start list
+/System/Library/CoreServices/pbs	LaunchAgents/com.apple.pbs.plist
+/System/Library/Frameworks/Accelerate.framework/Versions/A/Accelerate	loaded by /System/Library/Frameworks/QuickTime.framework/Versions/A/QuickTime
+/System/Library/Frameworks/Accelerate.framework/Versions/A/Frameworks/vImage.framework/Versions/A/vImage	loaded by /System/Library/Frameworks/Accelerate.framework/Versions/A/Accelerate
+/System/Library/Frameworks/Accelerate.framework/Versions/A/Frameworks/vecLib.framework/Versions/A/libBLAS.dylib	loaded by /System/Library/Frameworks/vecLib.framework/Versions/A/vecLib
+/System/Library/Frameworks/Accelerate.framework/Versions/A/Frameworks/vecLib.framework/Versions/A/libLAPACK.dylib	loaded by /System/Library/Frameworks/vecLib.framework/Versions/A/vecLib
+/System/Library/Frameworks/Accelerate.framework/Versions/A/Frameworks/vecLib.framework/Versions/A/libvDSP.dylib	loaded by /System/Library/Frameworks/vecLib.framework/Versions/A/vecLib
+/System/Library/Frameworks/Accelerate.framework/Versions/A/Frameworks/vecLib.framework/Versions/A/libvMisc.dylib	loaded by /System/Library/Frameworks/vecLib.framework/Versions/A/vecLib
+/System/Library/Frameworks/Accelerate.framework/Versions/A/Frameworks/vecLib.framework/Versions/A/vecLib	loaded by /System/Library/Frameworks/Accelerate.framework/Versions/A/Accelerate
+/System/Library/Frameworks/AddressBook.framework/Versions/A/AddressBook	loaded by /System/Library/CoreServices/Spotlight.app/Contents/MacOS/Spotlight
+/System/Library/Frameworks/AppKit.framework/Versions/C/AppKit	loaded by /System/Library/CoreServices/loginwindow.app/Contents/MacOS/loginwindow
+/System/Library/Frameworks/AppleTalk.framework/Versions/A/AppleTalk	loaded by /System/Library/PrivateFrameworks/NetworkConfig.framework/Versions/A/NetworkConfig
+/System/Library/Frameworks/ApplicationServices.framework/Frameworks/ATS.framework/Support/ATSServer	start list
+/System/Library/Frameworks/ApplicationServices.framework/Frameworks/CoreGraphics.framework/Resources/WindowServer	start list
+/System/Library/Frameworks/ApplicationServices.framework/Versions/A/ApplicationServices	loaded by /System/Library/CoreServices/loginwindow.app/Contents/MacOS/loginwindow
+/System/Library/Frameworks/ApplicationServices.framework/Versions/A/Frameworks/ATS.framework/Versions/A/ATS	loaded by /System/Library/Frameworks/ApplicationServices.framework/Versions/A/ApplicationServices
+/System/Library/Frameworks/ApplicationServices.framework/Versions/A/Frameworks/ColorSync.framework/Versions/A/ColorSync	loaded by /System/Library/Frameworks/ApplicationServices.framework/Versions/A/ApplicationServices
+/System/Library/Frameworks/ApplicationServices.framework/Versions/A/Frameworks/CoreGraphics.framework/Versions/A/CoreGraphics	loaded by /System/Library/Frameworks/ApplicationServices.framework/Versions/A/ApplicationServices
+/System/Library/Frameworks/ApplicationServices.framework/Versions/A/Frameworks/CoreText.framework/Versions/A/CoreText	loaded by /System/Library/Frameworks/ApplicationServices.framework/Versions/A/ApplicationServices
+/System/Library/Frameworks/ApplicationServices.framework/Versions/A/Frameworks/HIServices.framework/Versions/A/HIServices	loaded by /System/Library/Frameworks/ApplicationServices.framework/Versions/A/ApplicationServices
+/System/Library/Frameworks/ApplicationServices.framework/Versions/A/Frameworks/ImageIO.framework/Versions/A/ImageIO	loaded by /System/Library/Frameworks/ApplicationServices.framework/Versions/A/ApplicationServices
+/System/Library/Frameworks/ApplicationServices.framework/Versions/A/Frameworks/ImageIO.framework/Versions/A/Resources/libGIF.dylib	loaded by /System/Library/Frameworks/ApplicationServices.framework/Versions/A/Frameworks/ImageIO.framework/Versions/A/ImageIO
+/System/Library/Frameworks/ApplicationServices.framework/Versions/A/Frameworks/ImageIO.framework/Versions/A/Resources/libJPEG.dylib	loaded by /System/Library/Frameworks/ApplicationServices.framework/Versions/A/Frameworks/ImageIO.framework/Versions/A/ImageIO
+/System/Library/Frameworks/ApplicationServices.framework/Versions/A/Frameworks/ImageIO.framework/Versions/A/Resources/libPng.dylib	loaded by /System/Library/Frameworks/ApplicationServices.framework/Versions/A/Frameworks/ImageIO.framework/Versions/A/ImageIO
+/System/Library/Frameworks/ApplicationServices.framework/Versions/A/Frameworks/ImageIO.framework/Versions/A/Resources/libRadiance.dylib	loaded by /System/Library/Frameworks/ApplicationServices.framework/Versions/A/Frameworks/ImageIO.framework/Versions/A/ImageIO
+/System/Library/Frameworks/ApplicationServices.framework/Versions/A/Frameworks/ImageIO.framework/Versions/A/Resources/libTIFF.dylib	loaded by /System/Library/Frameworks/ApplicationServices.framework/Versions/A/Frameworks/ImageIO.framework/Versions/A/ImageIO
+/System/Library/Frameworks/ApplicationServices.framework/Versions/A/Frameworks/LangAnalysis.framework/Versions/A/LangAnalysis	loaded by /System/Library/Frameworks/ApplicationServices.framework/Versions/A/ApplicationServices
+/System/Library/Frameworks/ApplicationServices.framework/Versions/A/Frameworks/PrintCore.framework/Versions/A/PrintCore	loaded by /System/Library/Frameworks/ApplicationServices.framework/Versions/A/ApplicationServices
+/System/Library/Frameworks/ApplicationServices.framework/Versions/A/Frameworks/QD.framework/Versions/A/QD	loaded by /System/Library/Frameworks/ApplicationServices.framework/Versions/A/ApplicationServices
+/System/Library/Frameworks/ApplicationServices.framework/Versions/A/Frameworks/SpeechSynthesis.framework/Versions/A/SpeechSynthesis	loaded by /System/Library/Frameworks/ApplicationServices.framework/Versions/A/ApplicationServices
+/System/Library/Frameworks/AudioToolbox.framework/Versions/A/AudioToolbox	loaded by /System/Library/CoreServices/Dock.app/Contents/MacOS/Dock
+/System/Library/Frameworks/AudioUnit.framework/Versions/A/AudioUnit	loaded by /System/Library/Frameworks/AppKit.framework/Versions/C/AppKit
+/System/Library/Frameworks/CalendarStore.framework/Versions/A/CalendarStore	loaded by /System/Library/CoreServices/Finder.app/Contents/MacOS/Finder
+/System/Library/Frameworks/Carbon.framework/Versions/A/Carbon	loaded by /System/Library/CoreServices/Finder.app/Contents/MacOS/Finder
+/System/Library/Frameworks/Carbon.framework/Versions/A/Frameworks/CarbonSound.framework/Versions/A/CarbonSound	loaded by /System/Library/Frameworks/Carbon.framework/Versions/A/Carbon
+/System/Library/Frameworks/Carbon.framework/Versions/A/Frameworks/CommonPanels.framework/Versions/A/CommonPanels	loaded by /System/Library/Frameworks/Carbon.framework/Versions/A/Carbon
+/System/Library/Frameworks/Carbon.framework/Versions/A/Frameworks/HIToolbox.framework/Versions/A/HIToolbox	loaded by /System/Library/Frameworks/AppKit.framework/Versions/C/AppKit
+/System/Library/Frameworks/Carbon.framework/Versions/A/Frameworks/HTMLRendering.framework/Versions/A/HTMLRendering	loaded by /System/Library/Frameworks/Carbon.framework/Versions/A/Carbon
+/System/Library/Frameworks/Carbon.framework/Versions/A/Frameworks/Help.framework/Versions/A/Help	loaded by /System/Library/Frameworks/Carbon.framework/Versions/A/Carbon
+/System/Library/Frameworks/Carbon.framework/Versions/A/Frameworks/ImageCapture.framework/Versions/A/ImageCapture	loaded by /System/Library/Frameworks/Carbon.framework/Versions/A/Carbon
+/System/Library/Frameworks/Carbon.framework/Versions/A/Frameworks/Ink.framework/Versions/A/Ink	loaded by /System/Library/Frameworks/Carbon.framework/Versions/A/Carbon
+/System/Library/Frameworks/Carbon.framework/Versions/A/Frameworks/NavigationServices.framework/Versions/A/NavigationServices	loaded by /System/Library/Frameworks/Carbon.framework/Versions/A/Carbon
+/System/Library/Frameworks/Carbon.framework/Versions/A/Frameworks/OpenScripting.framework/Versions/A/OpenScripting	loaded by /System/Library/Frameworks/Carbon.framework/Versions/A/Carbon
+/System/Library/Frameworks/Carbon.framework/Versions/A/Frameworks/Print.framework/Versions/A/Print	loaded by /System/Library/Frameworks/Carbon.framework/Versions/A/Carbon
+/System/Library/Frameworks/Carbon.framework/Versions/A/Frameworks/SecurityHI.framework/Versions/A/SecurityHI	loaded by /System/Library/Frameworks/Carbon.framework/Versions/A/Carbon
+/System/Library/Frameworks/Carbon.framework/Versions/A/Frameworks/SpeechRecognition.framework/Versions/A/SpeechRecognition	loaded by /System/Library/Frameworks/AppKit.framework/Versions/C/AppKit
+/System/Library/Frameworks/Cocoa.framework/Versions/A/Cocoa	loaded by /System/Library/CoreServices/Finder.app/Contents/MacOS/Finder
+/System/Library/Frameworks/Collaboration.framework/Versions/A/Collaboration	loaded by /System/Library/CoreServices/Finder.app/Contents/MacOS/Finder
+/System/Library/Frameworks/CoreAudio.framework/Versions/A/CoreAudio	loaded by /System/Library/CoreServices/loginwindow.app/Contents/MacOS/loginwindow
+/System/Library/Frameworks/CoreData.framework/Versions/A/CoreData	loaded by /System/Library/Frameworks/AppKit.framework/Versions/C/AppKit
+/System/Library/Frameworks/CoreFoundation.framework/Versions/A/CoreFoundation	loaded by /bin/launchctl
+/System/Library/Frameworks/CoreServices.framework/Frameworks/Metadata.framework/Support/mds	LaunchDaemons/com.apple.metadata.mds.plist
+/System/Library/Frameworks/CoreServices.framework/Versions/A/CoreServices	loaded by /System/Library/CoreServices/loginwindow.app/Contents/MacOS/loginwindow
+/System/Library/Frameworks/CoreServices.framework/Versions/A/Frameworks/AE.framework/Versions/A/AE	loaded by /System/Library/Frameworks/CoreServices.framework/Versions/A/CoreServices
+/System/Library/Frameworks/CoreServices.framework/Versions/A/Frameworks/CFNetwork.framework/Versions/A/CFNetwork	loaded by /System/Library/Frameworks/Foundation.framework/Versions/C/Foundation
+/System/Library/Frameworks/CoreServices.framework/Versions/A/Frameworks/CarbonCore.framework/Versions/A/CarbonCore	loaded by /System/Library/Frameworks/CoreServices.framework/Versions/A/CoreServices
+/System/Library/Frameworks/CoreServices.framework/Versions/A/Frameworks/CarbonCore.framework/Versions/A/Support/fseventsd	LaunchDaemons/com.apple.fseventsd.plist
+/System/Library/Frameworks/CoreServices.framework/Versions/A/Frameworks/DictionaryServices.framework/Versions/A/DictionaryServices	loaded by /System/Library/Frameworks/CoreServices.framework/Versions/A/CoreServices
+/System/Library/Frameworks/CoreServices.framework/Versions/A/Frameworks/LaunchServices.framework/Versions/A/LaunchServices	loaded by /System/Library/Frameworks/CoreServices.framework/Versions/A/CoreServices
+/System/Library/Frameworks/CoreServices.framework/Versions/A/Frameworks/Metadata.framework/Versions/A/Metadata	loaded by /System/Library/Frameworks/CoreServices.framework/Versions/A/CoreServices
+/System/Library/Frameworks/CoreServices.framework/Versions/A/Frameworks/OSServices.framework/Versions/A/OSServices	loaded by /System/Library/Frameworks/CoreServices.framework/Versions/A/CoreServices
+/System/Library/Frameworks/CoreServices.framework/Versions/A/Frameworks/SearchKit.framework/Versions/A/SearchKit	loaded by /System/Library/Frameworks/CoreServices.framework/Versions/A/CoreServices
+/System/Library/Frameworks/CoreVideo.framework/Versions/A/CoreVideo	loaded by /System/Library/CoreServices/Finder.app/Contents/MacOS/Finder
+/System/Library/Frameworks/DirectoryService.framework/Versions/A/DirectoryService	loaded by /usr/sbin/kdcmond
+/System/Library/Frameworks/DiscRecording.framework/Versions/A/DiscRecording	loaded by /System/Library/CoreServices/SystemUIServer.app/Contents/MacOS/SystemUIServer
+/System/Library/Frameworks/DiskArbitration.framework/Versions/A/DiskArbitration	loaded by /System/Library/CoreServices/loginwindow.app/Contents/MacOS/loginwindow
+/System/Library/Frameworks/Foundation.framework/Versions/C/Foundation	loaded by /System/Library/CoreServices/loginwindow.app/Contents/MacOS/loginwindow
+/System/Library/Frameworks/IOBluetooth.framework/Versions/A/IOBluetooth	loaded by /usr/sbin/blued
+/System/Library/Frameworks/IOKit.framework/Versions/A/IOKit	loaded by /bin/launchctl
+/System/Library/Frameworks/JavaScriptCore.framework/Versions/A/JavaScriptCore	loaded by /System/Library/Frameworks/Quartz.framework/Versions/A/Frameworks/QuartzComposer.framework/Versions/A/QuartzComposer
+/System/Library/Frameworks/Kerberos.framework/Versions/A/Kerberos	loaded by /usr/sbin/DirectoryService
+/System/Library/Frameworks/LDAP.framework/Versions/A/LDAP	loaded by /usr/sbin/DirectoryService
+/System/Library/Frameworks/OpenGL.framework/Versions/A/Libraries/libGL.dylib	loaded by /System/Library/Frameworks/OpenGL.framework/Versions/A/OpenGL
+/System/Library/Frameworks/OpenGL.framework/Versions/A/Libraries/libGLImage.dylib	loaded by /System/Library/Frameworks/QuartzCore.framework/Versions/A/QuartzCore
+/System/Library/Frameworks/OpenGL.framework/Versions/A/Libraries/libGLProgrammability.dylib	loaded by /System/Library/Frameworks/OpenGL.framework/Versions/A/Libraries/libGLImage.dylib
+/System/Library/Frameworks/OpenGL.framework/Versions/A/Libraries/libGLU.dylib	loaded by /System/Library/Frameworks/OpenGL.framework/Versions/A/OpenGL
+/System/Library/Frameworks/OpenGL.framework/Versions/A/OpenGL	loaded by /System/Library/CoreServices/Finder.app/Contents/MacOS/Finder
+/System/Library/Frameworks/PCSC.framework/Versions/A/PCSC	loaded by /usr/sbin/securityd
+/System/Library/Frameworks/QTKit.framework/Versions/A/QTKit	loaded by /System/Library/CoreServices/Finder.app/Contents/MacOS/Finder
+/System/Library/Frameworks/Quartz.framework/Versions/A/Frameworks/ImageKit.framework/Versions/A/ImageKit	loaded by /System/Library/Frameworks/Quartz.framework/Versions/A/Quartz
+/System/Library/Frameworks/Quartz.framework/Versions/A/Frameworks/PDFKit.framework/Versions/A/PDFKit	loaded by /System/Library/Frameworks/Quartz.framework/Versions/A/Quartz
+/System/Library/Frameworks/Quartz.framework/Versions/A/Frameworks/QuartzComposer.framework/Versions/A/QuartzComposer	loaded by /System/Library/CoreServices/Finder.app/Contents/MacOS/Finder
+/System/Library/Frameworks/Quartz.framework/Versions/A/Frameworks/QuartzFilters.framework/Versions/A/QuartzFilters	loaded by /System/Library/Frameworks/Quartz.framework/Versions/A/Quartz
+/System/Library/Frameworks/Quartz.framework/Versions/A/Quartz	loaded by /System/Library/CoreServices/Finder.app/Contents/MacOS/Finder
+/System/Library/Frameworks/QuartzCore.framework/Versions/A/QuartzCore	loaded by /System/Library/CoreServices/Finder.app/Contents/MacOS/Finder
+/System/Library/Frameworks/QuickLook.framework/Versions/A/QuickLook	loaded by /System/Library/CoreServices/Finder.app/Contents/MacOS/Finder
+/System/Library/Frameworks/QuickTime.framework/Versions/A/QuickTime	loaded by /System/Library/CoreServices/Finder.app/Contents/MacOS/Finder
+/System/Library/Frameworks/Security.framework/Versions/A/Security	loaded by /bin/launchctl
+/System/Library/Frameworks/SecurityFoundation.framework/Versions/A/SecurityFoundation	loaded by /System/Library/CoreServices/loginwindow.app/Contents/MacOS/loginwindow
+/System/Library/Frameworks/SecurityInterface.framework/Versions/A/SecurityInterface	loaded by /System/Library/PrivateFrameworks/Admin.framework/Versions/A/Admin
+/System/Library/Frameworks/SyncServices.framework/Versions/A/SyncServices	loaded by /System/Library/Frameworks/CalendarStore.framework/Versions/A/CalendarStore
+/System/Library/Frameworks/SystemConfiguration.framework/Versions/A/SystemConfiguration	loaded by /System/Library/CoreServices/loginwindow.app/Contents/MacOS/loginwindow
+/System/Library/Frameworks/vecLib.framework/Versions/A/vecLib	loaded by /System/Library/Frameworks/QuickTime.framework/Versions/A/QuickTime
+/System/Library/PrivateFrameworks/AOSNotification.framework/Versions/A/AOSNotification	loaded by /System/Library/PrivateFrameworks/DotMacSyncManager.framework/Versions/A/DotMacSyncManager
+/System/Library/PrivateFrameworks/Admin.framework/Versions/A/Admin	loaded by /System/Library/CoreServices/loginwindow.app/Contents/MacOS/loginwindow
+/System/Library/PrivateFrameworks/Apple80211.framework/Versions/A/Apple80211	loaded by /usr/sbin/blued
+/System/Library/PrivateFrameworks/AppleVA.framework/Versions/A/AppleVA	loaded by /System/Library/PrivateFrameworks/VideoToolbox.framework/Versions/A/VideoToolbox
+/System/Library/PrivateFrameworks/Backup.framework/Versions/A/Backup	loaded by /System/Library/CoreServices/Finder.app/Contents/MacOS/Finder
+/System/Library/PrivateFrameworks/BezelServices.framework/Versions/A/BezelServices	loaded by /System/Library/CoreServices/SystemUIServer.app/Contents/MacOS/SystemUIServer
+/System/Library/PrivateFrameworks/Bom.framework/Versions/A/Bom	loaded by /System/Library/CoreServices/Finder.app/Contents/MacOS/Finder
+/System/Library/PrivateFrameworks/Calculate.framework/Versions/A/Calculate	loaded by /System/Library/CoreServices/Spotlight.app/Contents/MacOS/Spotlight
+/System/Library/PrivateFrameworks/CoreMedia.framework/Versions/A/CoreMedia	loaded by /System/Library/Frameworks/QTKit.framework/Versions/A/QTKit
+/System/Library/PrivateFrameworks/CoreMediaIOServices.framework/Versions/A/CoreMediaIOServices	loaded by /System/Library/Frameworks/QTKit.framework/Versions/A/QTKit
+/System/Library/PrivateFrameworks/CoreRAID.framework/Resources/CoreRAIDServer	LaunchDaemons/com.apple.CoreRAID.plist
+/System/Library/PrivateFrameworks/CoreRAID.framework/Versions/A/CoreRAID	loaded by /System/Library/PrivateFrameworks/CoreRAID.framework/Resources/CoreRAIDServer
+/System/Library/PrivateFrameworks/CoreUI.framework/Versions/A/CoreUI	loaded by /System/Library/CoreServices/Finder.app/Contents/MacOS/Finder
+/System/Library/PrivateFrameworks/CrashReporterSupport.framework/Versions/A/CrashReporterSupport	loaded by /System/Library/CoreServices/DumpPanic
+/System/Library/PrivateFrameworks/DAVKit.framework/Versions/A/DAVKit	loaded by /System/Library/Frameworks/CalendarStore.framework/Versions/A/CalendarStore
+/System/Library/PrivateFrameworks/DSObjCWrappers.framework/Versions/A/DSObjCWrappers	loaded by /System/Library/Frameworks/CoreServices.framework/Frameworks/Metadata.framework/Support/mds
+/System/Library/PrivateFrameworks/DesktopServicesPriv.framework/Versions/A/DesktopServicesPriv	loaded by /System/Library/CoreServices/Finder.app/Contents/MacOS/Finder
+/System/Library/PrivateFrameworks/DirectoryServiceCore.framework/Versions/A/DirectoryServiceCore	loaded by /usr/sbin/DirectoryService
+/System/Library/PrivateFrameworks/DiskImages.framework/Versions/A/DiskImages	loaded by /System/Library/CoreServices/loginwindow.app/Contents/MacOS/loginwindow
+/System/Library/PrivateFrameworks/DisplayServices.framework/Versions/A/DisplayServices	loaded by /System/Library/CoreServices/loginwindow.app/Contents/MacOS/loginwindow
+/System/Library/PrivateFrameworks/DotMacLegacy.framework/Versions/A/DotMacLegacy	loaded by /System/Library/Frameworks/CalendarStore.framework/Versions/A/CalendarStore
+/System/Library/PrivateFrameworks/DotMacSyncManager.framework/Versions/A/DotMacSyncManager	loaded by /System/Library/PrivateFrameworks/DotMacLegacy.framework/Versions/A/DotMacLegacy
+/System/Library/PrivateFrameworks/FamilyControls.framework/Versions/A/FamilyControls	loaded by /System/Library/CoreServices/loginwindow.app/Contents/MacOS/loginwindow
+/System/Library/PrivateFrameworks/FileSync.framework/Versions/A/FileSync	loaded by /System/Library/CoreServices/loginwindow.app/Contents/MacOS/loginwindow
+/System/Library/PrivateFrameworks/ICANotifications.framework/Versions/A/ICANotifications	loaded by /System/Library/CoreServices/SystemUIServer.app/Contents/MacOS/SystemUIServer
+/System/Library/PrivateFrameworks/ISSupport.framework/Versions/A/ISSupport	loaded by /System/Library/PrivateFrameworks/DotMacSyncManager.framework/Versions/A/DotMacSyncManager
+/System/Library/PrivateFrameworks/InstallServer.framework/Versions/A/InstallServer	loaded by /System/Library/PrivateFrameworks/DesktopServicesPriv.framework/Versions/A/DesktopServicesPriv
+/System/Library/PrivateFrameworks/KerberosHelper.framework/Versions/A/KerberosHelper	loaded by /System/Library/PrivateFrameworks/DAVKit.framework/Versions/A/DAVKit
+/System/Library/PrivateFrameworks/MDSChannel.framework/Versions/A/MDSChannel	loaded by /System/Library/Frameworks/CoreServices.framework/Frameworks/Metadata.framework/Support/mds
+/System/Library/PrivateFrameworks/MediaKit.framework/Versions/A/MediaKit	loaded by /System/Library/PrivateFrameworks/DiskImages.framework/Versions/A/DiskImages
+/System/Library/PrivateFrameworks/MediaToolbox.framework/Versions/A/MediaToolbox	loaded by /System/Library/Frameworks/QTKit.framework/Versions/A/QTKit
+/System/Library/PrivateFrameworks/MobileDevice.framework/Versions/A/MobileDevice	loaded by /System/Library/PrivateFrameworks/MobileDevice.framework/Versions/A/Resources/usbmuxd
+/System/Library/PrivateFrameworks/MobileDevice.framework/Versions/A/Resources/usbmuxd	LaunchDaemons/com.apple.usbmuxd.plist
+/System/Library/PrivateFrameworks/MonitorPanel.framework/Versions/A/MonitorPanel	loaded by /System/Library/PrivateFrameworks/DisplayServices.framework/Versions/A/DisplayServices
+/System/Library/PrivateFrameworks/MultitouchSupport.framework/Versions/A/MultitouchSupport	loaded by /System/Library/CoreServices/Finder.app/Contents/MacOS/Finder
+/System/Library/PrivateFrameworks/NetworkConfig.framework/Versions/A/NetworkConfig	loaded by /System/Library/CoreServices/SystemUIServer.app/Contents/MacOS/SystemUIServer
+/System/Library/PrivateFrameworks/OpenDirectory.framework/Versions/A/Frameworks/CFOpenDirectory.framework/Versions/A/CFOpenDirectory	loaded by /System/Library/PrivateFrameworks/OpenDirectory.framework/Versions/A/OpenDirectory
+/System/Library/PrivateFrameworks/OpenDirectory.framework/Versions/A/OpenDirectory	loaded by /usr/sbin/kdcmond
+/System/Library/PrivateFrameworks/PasswordServer.framework/Versions/A/PasswordServer	loaded by /usr/sbin/DirectoryService
+/System/Library/PrivateFrameworks/QuickLookUI.framework/Versions/A/QuickLookUI	loaded by /System/Library/CoreServices/Finder.app/Contents/MacOS/Finder
+/System/Library/PrivateFrameworks/ServerFoundation.framework/Versions/A/ServerFoundation	loaded by /System/Library/CoreServices/ServerScanner
+/System/Library/PrivateFrameworks/SpotlightIndex.framework/Versions/A/SpotlightIndex	loaded by /System/Library/Frameworks/CoreServices.framework/Frameworks/Metadata.framework/Support/mds
+/System/Library/PrivateFrameworks/SystemUIPlugin.framework/Versions/A/SystemUIPlugin	loaded by /System/Library/CoreServices/SystemUIServer.app/Contents/MacOS/SystemUIServer
+/System/Library/PrivateFrameworks/URLMount.framework/Versions/A/URLMount	loaded by /System/Library/CoreServices/loginwindow.app/Contents/MacOS/loginwindow
+/System/Library/PrivateFrameworks/VideoToolbox.framework/Versions/A/VideoToolbox	loaded by /System/Library/Frameworks/QTKit.framework/Versions/A/QTKit
+/System/Library/PrivateFrameworks/WhitePages.framework/Versions/A/WhitePages	loaded by /System/Library/Frameworks/CalendarStore.framework/Versions/A/CalendarStore
+/System/Library/PrivateFrameworks/iPod.framework/Versions/A/iPod	loaded by /System/Library/CoreServices/SystemUIServer.app/Contents/MacOS/SystemUIServer
+/bin/launchctl	start list
+/sbin/SystemStarter	LaunchDaemons/com.apple.SystemStarter.plist
+/sbin/dynamic_pager	LaunchDaemons/com.apple.dynamic_pager.plist
+/sbin/launchd	start list
+/sbin/nfsd	LaunchDaemons/com.apple.nfsd.plist
+/usr/lib/dyld	start list
+/usr/lib/libSystem.B.dylib	loaded by /sbin/launchd
+/usr/lib/libauto.dylib	loaded by /System/Library/Frameworks/CoreFoundation.framework/Versions/A/CoreFoundation
+/usr/lib/libbsm.dylib	loaded by /sbin/launchd
+/usr/lib/libbz2.1.0.dylib	loaded by /System/Library/PrivateFrameworks/DiskImages.framework/Versions/A/DiskImages
+/usr/lib/libcrypto.0.9.7.dylib	loaded by /usr/sbin/DirectoryService
+/usr/lib/libcups.2.dylib	loaded by /usr/sbin/cupsd
+/usr/lib/libcurl.4.dylib	loaded by /System/Library/PrivateFrameworks/DiskImages.framework/Versions/A/DiskImages
+/usr/lib/libedit.2.dylib	loaded by /bin/launchctl
+/usr/lib/libffi.dylib	loaded by /System/Library/Frameworks/QuartzCore.framework/Versions/A/QuartzCore
+/usr/lib/libgcc_s.1.dylib	loaded by /sbin/launchd
+/usr/lib/libicucore.A.dylib	loaded by /System/Library/Frameworks/ApplicationServices.framework/Frameworks/ATS.framework/Support/ATSServer
+/usr/lib/libncurses.5.4.dylib	loaded by /usr/lib/libedit.2.dylib
+/usr/lib/libobjc.A.dylib	loaded by /System/Library/CoreServices/loginwindow.app/Contents/MacOS/loginwindow
+/usr/lib/libpam.1.dylib	loaded by /usr/sbin/cupsd
+/usr/lib/libresolv.9.dylib	loaded by /usr/sbin/DirectoryService
+/usr/lib/libsasl2.2.dylib	loaded by /usr/sbin/DirectoryService
+/usr/lib/libsqlite3.0.dylib	loaded by /System/Library/CoreServices/Dock.app/Contents/MacOS/Dock
+/usr/lib/libssl.0.9.7.dylib	loaded by /System/Library/Frameworks/LDAP.framework/Versions/A/LDAP
+/usr/lib/libstdc++.6.dylib	loaded by /System/Library/CoreServices/Finder.app/Contents/MacOS/Finder
+/usr/lib/libutil.dylib	loaded by /sbin/nfsd
+/usr/lib/libxml2.2.dylib	loaded by /System/Library/Frameworks/AppKit.framework/Versions/C/AppKit
+/usr/lib/libxslt.1.dylib	loaded by /System/Library/Frameworks/CoreServices.framework/Versions/A/Frameworks/DictionaryServices.framework/Versions/A/DictionaryServices
+/usr/lib/libz.1.dylib	loaded by /System/Library/Frameworks/CoreServices.framework/Versions/A/Frameworks/CarbonCore.framework/Versions/A/Support/fseventsd
+/usr/lib/system/libmathCommon.A.dylib	loaded by /usr/lib/libSystem.B.dylib
+/usr/libexec/ApplicationFirewall/socketfilterfw	LaunchDaemons/com.apple.alf.agent.plist
+/usr/libexec/UserEventAgent	start list
+/usr/libexec/autofsd	LaunchDaemons/com.apple.autofsd.plist
+/usr/libexec/bootlog	LaunchDaemons/com.apple.bootlog.plist
+/usr/libexec/dirhelper	LaunchDaemons/com.apple.bsd.dirhelper.plist
+/usr/libexec/firmwaresyncd	LaunchDaemons/com.apple.firmwaresyncd.plist
+/usr/libexec/hidd	LaunchDaemons/com.apple.hidd.plist
+/usr/libexec/ifcstart	LaunchDaemons/com.apple.IFCStart.plist
+/usr/libexec/kextd	LaunchDaemons/com.apple.kextd.plist
+/usr/libexec/ntpd-wrapper	LaunchDaemons/org.ntp.ntpd.plist
+/usr/libexec/scsid	LaunchDaemons/com.apple.scsid.plist
+/usr/libexec/security-checksystem	LaunchDaemons/com.apple.systemkeychain.plist
+/usr/sbin/DirectoryService	LaunchDaemons/com.apple.DirectoryServices.plist
+/usr/sbin/KernelEventAgent	LaunchDaemons/com.apple.KernelEventAgent.plist
+/usr/sbin/blued	LaunchDaemons/com.apple.blued.plist
+/usr/sbin/configd	LaunchDaemons/com.apple.configd.plist
+/usr/sbin/cron	LaunchDaemons/com.vix.cron.plist
+/usr/sbin/cupsd	LaunchDaemons/org.cups.cupsd.plist
+/usr/sbin/diskarbitrationd	LaunchDaemons/com.apple.diskarbitrationd.plist
+/usr/sbin/kdcmond	LaunchDaemons/com.apple.kdcmond.plist
+/usr/sbin/mDNSResponder	LaunchDaemons/com.apple.mDNSResponder.plist
+/usr/sbin/pboard	start list
+/usr/sbin/rpc.statd	LaunchDaemons/com.apple.statd.notify.plist
+/usr/sbin/securityd	LaunchDaemons/com.apple.securityd.plist
+/usr/sbin/syslogd	LaunchDaemons/com.apple.syslogd.plist
+/usr/sbin/update	LaunchDaemons/com.apple.update.plist
+/usr/sbin/ypbind	LaunchDaemons/com.apple.nis.ypbind.plist
