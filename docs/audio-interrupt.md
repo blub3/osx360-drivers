@@ -1794,8 +1794,55 @@ files each; only XenonAudio's two files differ (executable `5b64665b759617337268
 link check against the addresses of 33 loaded kexts: exit 0. Nothing loaded, no sound, no
 restart; `~/osx360-audio/au10/` on the Xbox holds `XAU10.MKE` and the unpacked folders.
 
+## 2026-12-12 21:57: the run on `au10` (queue 59)
+
+State: `au10` (`AU10.ELF` `2e653804…`, `XAU10.MKE` `b2068277…`, staged by the lead, kboot.conf
+`c7dbd926…` default `au10`), shut down 21:45:40, the owner's eject start 21:48:43 (the owner's go
+of 21:44 for the sound and Leopard sequence, quoted by the lead), cache boot (`BootXCacheHits
+0x000000c2`), one processor, nothing loaded by hand, no `panic.log`; the television on HDMI. The
+lead's word 21:49 ("claim and run your sitting now"). Claim 21:49 (`quiet`) to the release
+21:54:28; the program part from 21:49:56; the round announced to the lead 21:49 for 21:52:30 host
+clock; announced on the desk, then 5 s.
+
+| Step | Result |
+| --- | --- |
+| `check` | the five keys and TestKnobs as booted; the boot lines "AU-3 candidate …", "Byte-order candidate …", "AU-1 candidates: … time base from the audio clock", "Timer study: wrap mode 1, time base from the audio clock"; the tool `439e23ff…`; load 1.55, screen saver 0 |
+| `guard` | `swap 0` refused (0xe00002c2) and the driver's line "sample swap 0 refused at gain top 20" |
+| `ticks` 21:50:10 to 21:50:51 | idle 2,915 decrementer ticks in 10.50 s, playing 38,641 in 10.62 s: **+3,361 per second**; clip errors 0; "Timer: 80734 ticks in 26862 ms, longest gap 483056 time base ticks (9858 us), wraps stamped 78, lost 0, wrap mode 1" |
+| `tb` 21:50:52 | "Time base by delay, try 1: 286387000 ticks/s (logged only)", "try 2: 387452000 ticks/s (logged only)", **"Time base from the audio clock: 49874250 ticks/s (run 1, 78 wraps, mean period 17023836 ticks, longest tick gap 483056); the boot's delay figures 286387000 and 387452000 ticks/s"** |
+| `runs R10-base 5` 21:52:32 to 21:54:04 | five sentences of 6.3 to 6.4 s, clip errors 0 in each; five Timer lines, 13 or 14 wraps each, lost 0 |
+| `back`, `tb` | the state 20 1 1 4 1 as booted; the same three lines |
+| `health` 21:54:19 | **HEALTH PASS** |
+
+The owner's answer (desk note 21:56, from the lead, word for word): "Round 1: 1. whole and clean
+2. whole and clean 3. whole and clean 4. whole and clean 5. whole and clean"
+
+### Verdict
+
+- **K0 PASS after, "before" not run:** no panic; HEALTH PASS at 21:54:19. No health check ran
+  between the start and the round (the run sheet left it to the lead; the desk's state line at
+  21:49 shows SSH, the seven default drivers, one processor, no `panic.log`). Of K0 as written,
+  the half "before" is missing from the record.
+- **K1 PASS:** every item; the time base from the audio clock **49,874,250 ticks/s**, learned at
+  the end of `ticks` from its first run (78 wraps, none lost, longest tick gap 483,056 = 0.037 % of
+  the span), with both delay figures in the line. Both delay figures were far out (286 M and
+  387 M against 49.9 M): on `au9`'s design both tries would have been refused and this boot would
+  have fallen back to the audio clock; on `au10` the delay is only logged, so nothing hung on it.
+- **K2 PASS:** +3,361 per second; 0 clip errors in every step.
+- **K3 PASS:** 5 of 5 whole.
+- **K4 PASS:** crackle 0 of 5 (the default's sound: 14 of 15 in three sittings).
+- **Measured:** each run's mean wrap period gives 49,873,664 to 49,906,813 ticks/s, within
+  0.065 % of the learned value (four of five within 0.004 %).
+- **Not tested by this run:** the refused path (it needs a starved tick or a missed wrap); a boot
+  where the first sound is shorter than 9 wraps (3.1 s) until a longer one plays.
+
+**The profile passes, with the gap in K0 named.** With `au9` (R9-base: 5 of 5 whole, 0 of 5
+crackle, the time base from the delay's second try) the five keys have given 10 of 10 whole and
+0 of 10 crackle in two sittings, against the default's sound 0 of 5 whole (`au9`) and 14 of 15
+crackled.
+
 ### Next step
 
-The `au10` sitting (queue 59) when the lead says the `au10` boot is up: claim `quiet`, the
-round's host-clock time to the lead at least 45 s ahead, `sched10.sh` (check, guard, ticks, tb,
-R10-base 5, back, tb, health), release, then the verdict on the owner's words by K0 to K4.
+The lead's and the owner's decisions: the merge of `audio/main-au10` (prepared: `main-au9`'s form,
+every key off) and, separately, the five keys as the default's sound. Host lane: the sample rates
+the driver offers; a long-playback script.
