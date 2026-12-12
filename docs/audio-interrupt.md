@@ -1783,3 +1783,19 @@ owner away from 13:38). Tiger's checks of `XAU10.MKE` (`b2068277…`) were set f
 the running `hw26` boot; `platform`'s run hung at 14:36 and the Xbox stays untouched until the
 owner is back, so they move to tonight's first `rfsen` boot, when the lead says the desk is free.
 Nothing on the Xbox before then, not even a look.
+
+Update 2026-12-12 21:18: Tiger's checks of `XAU10.MKE` PASS, on the lead's word of 21:17, on the
+`rfsen` boot of 21:07:29 (the owner's eject start, cache boot, one processor, nothing loaded by
+hand; `platform` released 21:16:45). Claim 21:17 to the release 21:18:07, checks 21:17:50 to
+21:18:01. `XAU10.MKE` `b2068277928cf125c12af55068f0cf02`, the stick's `XRSN.MKE`
+`92025222f2581801b7bb043fd36d4149` (only read). `mkextunpack`: exit 0 for both, 8 and 8 kexts, 16
+files each; only XenonAudio's two files differ (executable `5b64665b7596173372687b18ecfda1b6`,
+`Info.plist` `91ed098f0a5a6e66ec5ffe7a60bcf905`). `kextload -n -t -z`: valid, exit 0. The no-load
+link check against the addresses of 33 loaded kexts: exit 0. Nothing loaded, no sound, no
+restart; `~/osx360-audio/au10/` on the Xbox holds `XAU10.MKE` and the unpacked folders.
+
+### Next step
+
+The `au10` sitting (queue 59) when the lead says the `au10` boot is up: claim `quiet`, the
+round's host-clock time to the lead at least 45 s ahead, `sched10.sh` (check, guard, ticks, tb,
+R10-base 5, back, tb, health), release, then the verdict on the owner's words by K0 to K4.
