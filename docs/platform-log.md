@@ -4,6 +4,11 @@ Non-GPU platform work on Mac OS X 10.4.11 for the Xbox 360 Slim. GPU results sta
 
 ## Next step
 
+**14:28 (2026-12-12): `XLGR.MKE` (`7b2a861a…`) is built and composed (entry "(a) `XLGR.MKE`"); Tiger's checks wait for D24s's park.**
+- Branch `platform/leo1-grade` `dd4e68a`, XenonPlatform 0.0.5d25 `5fbec098…`.
+- Tiger's checks: `xlgr-tiger-check.sh` `1d48d0e8…`, after the park and health, before the release.
+- (b) after E47a's start.
+
 **14:23 (2026-12-12): L2 done (entry "L2"): no Leopard start reaches user space with today's XenonPlatform.**
 - The `grade_binary` route refuses launchd's only PowerPC slice, `ppc7400`.
 - d11's hook reads Tiger's thread offsets.
@@ -537,6 +542,55 @@ make -C XenonPlatform OSX_VERSION=tiger DARLING_SHELL= AS=/usr/bin/as \
 ```
 
 - Firmware passes no boot-args and the console has no working NVRAM. Test builds enable a feature with a personality property in the test mkext, for example `XenonPmapStats`.
+
+## 2026-12-12: (a) `XLGR.MKE`: `XRSN.MKE` with XenonPlatform 0.0.5d25 (`grade_binary` routed on Tiger only), built and composed; Tiger's checks pending (host lane, 14:24 to 14:28 by `date`; the lead's order after 14:24; nothing on the Xbox yet)
+
+**The change.**
+- Branch `platform/leo1-grade` from `bdee019`, the source of the default's XenonPlatform (`XRSN.MKE`'s executable `b8b590fa…`). One commit, `dd4e68a`.
+- `XenonPE_Patcher.cpp`: `grade_binary` is routed only when `version_major` is 8 (Tiger).
+  - Kernels before Tiger keep the `grade_cpu_subtype` route.
+  - Later kernels keep their own table, with the log line "XenonPE: grade_binary not routed (kernel version %d)".
+- `XenonPlatform/Makefile`: `KEXT_VERSION := 0.0.5d25`. No key: Tiger keeps today's route (the lead's order). For test archives only until it has run.
+
+**The build** (G5, clean, from `git archive`; the handoff's command line; load 1.18 at the start, timing not measured).
+
+| Folder | Source | Exit | Warnings | Executable | Bytes |
+|---|---|---|---|---|---|
+| `leo-base` | `bdee019` unchanged | 0 | 0 | `b8b590fae1aa9e36719e1cf762cd703f`, the tested binary byte for byte | 146,872 |
+| `leo-d25a`, `leo-d25b` | `dd4e68a` | 0 | 0 | **`5fbec0984ee2757b15705b591afd9c4e`** both times | 147,136 |
+
+- `nm -u`: 501 imports, identical to the base's. No new kernel symbol.
+- The built plist differs from the base's only in the two version strings.
+
+**Leopard's link check of d25** (G5 10.5.8, `/mach_kernel`, as in L1):
+- `kextload -n -t`: loadable.
+- The no-load link with `-a` and `-s`: exit 0, no undefined names.
+
+**The archive `XLGR.MKE`** (the name is my choice, for the lead to reserve):
+- **`7b2a861a5f60b12cea01c61b980bc1c9`, 462,816 bytes.** `XRSN.MKE` (`92025222…`, 407,040 bytes) with only XenonPlatform's executable replaced, by `tools/host/repack_kext.py`.
+- XenonPlatform's plist is `XRSN.MKE`'s, byte-identical: versions 0.0.5, the same keys, as with the `hw` archives.
+- `repack_kext.py`: the other seven entries byte-identical.
+- The G5's `mkextunpack`: 8 kexts. 7 executables and all 8 plists are identical to `XRSN.MKE`'s; only XenonPlatform's executable differs (`5fbec098…`).
+- Kept in G5 `~/osx360-build/platform/xlgr-out/` with `MD5SUMS`.
+
+**Tiger's checks: pending.**
+- The script is `session-baseline/2026-12-12-afternoon/xlgr/xlgr-tiger-check.sh` (`1d48d0e8…`), dry-run.
+  - It refuses unless platform holds the desk and `hw.availcpu` is 1.
+  - It copies both archives from the G5 to `/tmp/xlgr` and checks their MD5s.
+  - Then: Tiger's `mkextunpack` of both with every file compared, `kextload -n -t`, and the no-load link (`-n -a -s`). It loads nothing and writes nothing to the stick.
+- To run after D24s's park and health, before my release. Never during E47a.
+- **Pass:** both unpack (exit 0); 8 kexts each; exactly one differing file, `XenonPlatform.kext/Contents/MacOS/XenonPlatform` with `5fbec098…`; valid; the link exit 0 with a `.sym` file written; `hw.availcpu` 1 afterwards.
+
+**What a start is expected to do.**
+- **Tiger** (with `RFSEN.ELF` or its copy): as `rfsen`. The route is made as before (`version_major` 8), with the same keys and the same seven other kexts.
+  - The free-page count will differ from `rfsen`'s 64679 (cache boot) by some pages: the archive is 55,776 bytes larger. It belongs to the profile, so it is not predicted.
+  - The size lies between `XRSN.MKE`'s 407,040 and the 556,288 of earlier boots.
+- **Leopard 10.5.8** (with `firmware`'s ELF, one processor):
+  - Up to the root disk as L1 predicted. XenonPlatform logs "grade_binary not routed (kernel version 9)". The root disk through USB 3.5.2 is still the likely first stop.
+  - If the root mounts: launchd's and dyld's `ppc7400` slices are graded by Leopard's own table. With the processor taken as a 970 they grade 3, so process 1 starts and there is no errno 86 panic.
+  - **AltiVec hidden:** the first AltiVec word ends the program that runs it. `altivec` predicts that user space stops at `launchctl`.
+  - **AltiVec visible:** `XLGR.MKE` has no emulator (it is the default's XenonPlatform). The first program to run one of the 27 missing forms gets an illegal-instruction exception. If that is launchd, Leopard panics ("%s died", `kern_exit.c:253`). Which program comes first: `altivec`'s count.
+- **(b)** (the emulator with Leopard's offsets, composed on `XAVC.MKE`) follows after E47a's start.
 
 ## 2026-12-12: L2: `XAVC.MKE` under Leopard 10.5.8: all kexts link, but no Leopard start reaches user space: XenonPlatform's `grade_binary` route refuses launchd's only PowerPC slice (host lane, 14:13 to 14:23 by `date`; the lead's task after 14:12; nothing on the Xbox)
 
