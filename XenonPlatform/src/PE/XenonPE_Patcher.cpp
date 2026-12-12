@@ -939,10 +939,17 @@ bool XenonPE::initPatcher(void) {
   routeFunction(resolveKernelSymbol("_Debugger"), (UInt32)&XenonPE::wrapDebugger, &_orgDebugger);
   routeFunction(resolveKernelSymbol("_pmap_enter"), (UInt32)&XenonPE::wrapPmapEnter, &_orgPmapEnter);
 
-  if (getKernelVersion() >= kKernelVersionTiger) {
+  //
+  // grade_binary is routed on Tiger only. Leopard's programs carry only ppc7400 (and i386) slices,
+  // so the wrapper's 0 for 7400 would refuse /sbin/launchd and load_init_program would panic
+  // (errno 86; xnu-1228.15.4 mach_fat.c, kern_exec.c). Later kernels keep their own table.
+  //
+  if (getKernelVersion() == kKernelVersionTiger) {
     routeFunction(resolveKernelSymbol("_grade_binary"), (UInt32)&XenonPE::wrapGradeBinary, &_orgGradeBinary);
-  } else {
+  } else if (getKernelVersion() < kKernelVersionTiger) {
     routeFunction(resolveKernelSymbol("_grade_cpu_subtype"), (UInt32)&XenonPE::wrapGradeCpuSubtype, &_orgGradeCpuSubtype);
+  } else {
+    IOLog("XenonPE: grade_binary not routed (kernel version %d)\n", (int) getKernelVersion());
   }
 
   return true;
