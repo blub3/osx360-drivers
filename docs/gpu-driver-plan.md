@@ -155,7 +155,7 @@ Newest first.
     - `test-gld-app`: 84 checks. The new one: with depth off, the move's depth is redone by Apple's clear (depth bit) before Apple's next call; a colour-only clear gets no redo.
     - `test-app-conf` (new, this PC and the G5): 9,135,692 checks over the configuration's lines and the copy at 36 sizes and row orders. Every pixel comes from its own word, and nothing outside the picture is written.
   - **Full `make-gld.sh` on the G5** (`~/osx360-build/gpu/gapp3`): exit 0, the 12 old warnings only, every group PASS, 9 min 18 s.
-    - `GLDriverXenosApp` `8a9abebe…` (first build, wrapped GLDriver; replaced, see the next entry). Its undefined symbols are IOKit's, libc's and the dynamic loader's.
+    - `GLDriverXenosApp` `5fb513a3…` (first build, wrapped GLDriver; replaced by `8a9abebe`, see the newer entry). Its undefined symbols are IOKit's, libc's and the dynamic loader's.
     - The first try stopped on `PATH_MAX` (`limits.h`), fixed.
 - **Was next step:** a run proposal for the first application frames, after level 2 (queue 57): `GLDriverXenosApp` beside the installed GLDs, the configuration naming `gl-check`, its scenes without depth and texture. Criteria to write before it: the pictures, the counts, the byte order, and the regressions. Then G-06's speed if moves are frequent.
 
