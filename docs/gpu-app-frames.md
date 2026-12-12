@@ -37,6 +37,10 @@ between the first forms of G-03/G-04/G-05 and a first application triangle on th
 4. **The depth move** (section 3's finding):
    - U2: where Apple's renderer keeps a context's depth buffer, and in which form (bits, float or integer, row order).
      Not measured. Until it is, the first console run takes only frames that use no depth (section 4).
+   - U3 (read from `XenosGPU/src/XenosGPUClient.cpp`, 2026-12-12): any process may open XenosGPU's client. The cached
+     readback and the test functions need an administrator, or WindowServer with its key. So `gl-check`, started by the
+     user, reads its picture back uncached: cheap at the scenes' size, slow at full screen. Whether that is enough is a
+     number for the first run.
 5. **G-02 (application surfaces) is not needed for a first triangle.** The readback puts the GPU's picture where Apple's
    renderer would have put it, and WindowServer composes the window as today. G-02 removes that readback later (R2,
    speed), with memory shared between two clients.
