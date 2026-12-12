@@ -4,6 +4,11 @@ Non-GPU platform work on Mac OS X 10.4.11 for the Xbox 360 Slim. GPU results sta
 
 ## Next step
 
+**14:48 (2026-12-12): `XLAV.MKE` (`0a6a3b28…`) is built and composed (entry "(b) `XLAV.MKE`"); host test PASS; Tiger's checks for both archives wait for tonight's first `rfsen` boot.**
+- Branch `platform/leo3-avhook` `210416d`, XenonPlatform 0.0.5d26 `27d3504b…`.
+- Scripts: `xlgr-tiger-check.sh` `1d48d0e8…` and `xlav-tiger-check.sh` `ea93d8f5…`.
+- The Xbox still stands from D24s's hang for the owner's photo.
+
 **14:38 (2026-12-12): D24s HANG: PIR 0, 1, 2, 3 (parts 15) hung after 316.3 min (entry "D24s"); the Xbox stands untouched for the owner's photo; E47a is off.**
 - platform keeps the claim. `XLGR.MKE`'s Tiger checks wait for tonight's first `rfsen` boot.
 - Next: the photo's holder, place and stage into the D24s entry. Then (b) on the host. The night's `e47.sh` on the owner's words.
@@ -546,6 +551,55 @@ make -C XenonPlatform OSX_VERSION=tiger DARLING_SHELL= AS=/usr/bin/as \
 ```
 
 - Firmware passes no boot-args and the console has no working NVRAM. Test builds enable a feature with a personality property in the test mkext, for example `XenonPmapStats`.
+
+## 2026-12-12: (b) `XLAV.MKE`: `XAVC.MKE` with XenonPlatform 0.0.5d26 (d11 + `grade_binary` on Tiger only + the AltiVec hook's thread offsets from `vec_switch`), built and composed; Tiger's checks pending (host lane, 14:39 to 14:48 by `date`; the lead's order after 14:24; nothing on the Xbox)
+
+**The change.** Branch `platform/leo3-avhook` from d11 (`9084ffc`):
+- `f8286ad`: (a), `dd4e68a` brought onto d11. The Makefile keeps d11's AltiVec lines, version 0.0.5d26.
+- `210416d`: (b). `xav_find_thread_offsets()` (pure C in `xenon_av_hook.c`) reads `vec_switch`'s first 24 words and returns the thread's per_proc and curctx offsets.
+  - Exactly one of each is required: `mfsprg r17,1` first; `lwz r26,ACT_PER_PROC(r17)`; `lwz r22,0x34(r26)` (VMXowner); `lwz r27,pcb(r17)` immediately followed by `lwz r29,curctx(r17)`; `lwz r18,0x18(r22)` (VMXcpu); `lwz r30,0x10(r22)` (VMXsave).
+  - Also required: curctx = pcb + 8 and per_proc = pcb + 0x58 (`machine_thread`, the same in both xnu versions).
+  - `installAltiVecEmulation` refuses with "vec_switch does not have the expected words" if they differ. The hook's two `#define`s became `xav_act_per_proc` and `xav_act_curctx`, published as `XenonAltiVecActPerProc` and `XenonAltiVecActCurctx`.
+- `vec_switch`'s source (`cswtch.s`, comments and blanks removed) is identical in xnu-792.24.17 and xnu-1228.15.4: 332 lines, no difference. So the cold path's rules (`SAVlevel` against `SAVprev`, `VMXcpu`) are the same under Leopard.
+
+**The host test** (`XenonPlatform/test/xav_test.c`, test 6): **XAV TEST PASS, 0 failures** (tests 1 to 5 unchanged).
+- Tiger's and Leopard's sequences, built from the instruction formats, give 0x200/0x1B0 and 0x240/0x1F0.
+- 15 changed, missing or doubled words are each refused with the outputs untouched: the first word, sprg0, no per_proc load, another register, two per_proc loads, VMXowner at 0x38, VMXowner before per_proc, curctx not next to pcb, curctx ≠ pcb + 8, per_proc ≠ pcb + 0x58, VMXcpu at 0x1C, VMXsave at 0x14, two VMXcpu loads, two pcb loads, negative displacements, and VMXcpu missing.
+  - The first run caught a gap: a second pcb load in the last word was accepted. Every r27 and r29 load now counts.
+- **Against the real kernels** (`otool -t` of `vec_switch` on the G5, read at test time, not committed):
+  - `mach_kernel.tiger` gives 0x200/0x1B0: d11's constants, so Tiger is unchanged.
+  - Leopard 10.5.8's `/mach_kernel` gives 0x240/0x1F0.
+
+**The build** (G5, clean, `git archive`; load 0.12 at the start).
+
+| Folder | Source | Exit | Warnings | Executable | Bytes | Imports |
+|---|---|---|---|---|---|---|
+| `avleo-d11` | `9084ffc` unchanged | 0 | 0 | `c5507545…`, the tested d11 byte for byte | 169,292 | 501 |
+| `avleo-d26a`, `avleo-d26b` | `210416d` | 0 | 0 | **`27d3504b88a5a72fae92b609728c0cb7`** both times | 171,420 | 501, identical to d11's |
+
+- **Leopard's link check of d26** (G5 10.5.8, as L1): `kextload -n -t` loadable; the no-load link with `-a` and `-s` exits 0 with no undefined names.
+
+**The archive `XLAV.MKE`** (the name is my choice, for the lead to reserve):
+- **`0a6a3b28297785191dc0c5dc8349dc68`, 538,880 bytes.** `XAVC.MKE` (`facf6b0a…`, 472,512 bytes) with XenonPlatform replaced, by `repack_kext.py`.
+- The executable is d26's.
+- The plist is `XAVC.MKE`'s with only the two version strings changed, 0.0.5d11 → 0.0.5d26, so that `kextstat` names the build. The keys `XenonAltiVecEmulate` and `XenonAltiVecColdEmulate` stay on, as in `XAVC.MKE`, since (b) is in and host-tested (the lead's condition).
+- `repack_kext.py`: the other seven byte-identical. The G5's `mkextunpack`: 8 kexts; 7 executables and 7 plists identical; XenonPlatform's executable (`27d3504b…`) and plist (4 diff lines, the two strings) differ.
+- The size lies within the earlier boots' 407,040 to 556,288.
+- Kept in G5 `~/osx360-build/platform/xlav-out/` with `MD5SUMS`.
+
+**Tiger's checks: pending, for tonight's first `rfsen` boot** (the lead's order).
+- The script is `session-baseline/2026-12-12-afternoon/xlav/xlav-tiger-check.sh` (`ea93d8f5…`), dry-run. It is `xlgr-tiger-check.sh` with XLAV's names and MD5s, and `XAVC.MKE` from `av6-out` as the base.
+- **Pass:** both unpack; 8 kexts each; exactly two differing files, XenonPlatform's executable (`27d3504b…`) and its `Info.plist`; valid; the link exit 0 with a `.sym` file; `hw.availcpu` 1.
+
+**What a start is expected to do** (one processor only: the cold path changes a saved area without `VMXsync`; CLAUDE.md 12).
+- **Tiger with AltiVec told** (`AVCOLD.ELF` or its copy): as `avcold` on 12-07, which passed.
+  - The hook is installed with 0x200/0x1B0, the constants d11 used, and `grade_binary` is routed as before. The registry adds `XenonAltiVecActPerProc` 0x200 and `XenonAltiVecActCurctx` 0x1B0.
+- **Leopard 10.5.8 with AltiVec visible** (`firmware`'s ELF):
+  - Up to the root disk as L1 predicted. XenonPlatform logs "AltiVec emulation hook installed at 0x00475984" and "grade_binary not routed (kernel version 9)". The registry shows 0x240/0x1F0. The root disk through USB 3.5.2 is still the likely first stop.
+  - If the root mounts: process 1 starts. A missing form with the unit on is emulated as on Tiger, on the live unit. With the unit off, it is emulated on the saved vector context.
+  - Every offset the hook uses is checked or read from source as the same; `vec_switch`'s code is identical.
+  - Unknown: instructions outside the 29 forms that Leopard's programs run and the Xenon lacks (Tiger's census saw only these). The speed, which was "super slow" under `avcold`, is expected to be the same.
+- **Leopard with AltiVec hidden:** the hook installs, but `pfAltivec` is off. The cold path refuses ("no feature"), and the unit cannot be on. So it behaves as `XLGR.MKE` hidden: `altivec` predicts a stop at `launchctl`.
 
 ## 2026-12-12: D24s on `hw26`: PIR 0, 1, 2, 3 (four, with PIR 1; parts 15) hung after 316.3 minutes under the quick load; the network too; nothing done to the Xbox (written 14:38 by `date`)
 
