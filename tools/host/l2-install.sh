@@ -18,6 +18,9 @@ set -u
 S="-o IgnoreUnknown=UseKeychain -o BatchMode=yes -o ConnectTimeout=10"
 HERE=$(cd "$(dirname "$0")/../.." && pwd)
 DRY=0; [ "${1:-}" = --dry ] && { DRY=1; shift; }
+desk_held() {   # 2026-12-12: no Xbox step without gpu's claim (a dry run is the only exception)
+  [ $DRY = 1 ] || "$(cd "$(dirname "$0")/../../.." && pwd)/coordination/xbox/desk.sh" status | grep -q '^ *thread=gpu$' || { echo "$(basename "$0"): the desk is not held by gpu; nothing done"; exit 1; }
+}
 EXT=/System/Library/Extensions
 BUNDLE=$EXT/GLDriverXenosLog.bundle; GLDBIN=$BUNDLE/Contents/MacOS/GLDriverXenosLog
 PLUGIN=$EXT/XenosNull2D.plugin; PLUGBIN=$PLUGIN/Contents/MacOS/XenosNull2D
@@ -48,6 +51,7 @@ verify() {   # GLD_MD5 PLUGIN_MD5 LINE, or nothing: then only what is there
 
 case "${1:-}" in
 install)
+  desk_held
   [ $# = 6 ] || { sed -n '2,15p' "$0"; exit 2; }
   GLD=$2; GLDMD5=$3; PLUGDIR=$4; PLUGMD5=$5; LINE=$6
   case "$LINE" in direct\ *) ;; *) stop "the line must be a direct line";; esac
@@ -71,6 +75,7 @@ install)
   [ $DRY = 1 ] && { echo "DRY verify $GLDMD5 $PLUGMD5 '$LINE'"; exit 0; }
   verify "$GLDMD5" "$PLUGMD5" "$LINE" ;;
 remove)
+  desk_held
   before=$(folder_time) || stop "the folder's time"
   echo "Extensions folder before: $before"
   xbox "sudo rm -rf $BUNDLE $PLUGIN $CONF; [ ! -e $BUNDLE ] && [ ! -e $PLUGIN ] && [ ! -e $CONF ]" || stop "remove"
@@ -79,6 +84,7 @@ remove)
   [ $DRY = 1 ] && exit 0
   verify ;;
 verify)
+  desk_held
   shift; verify "$@" ;;
 *) sed -n '2,15p' "$0"; exit 2 ;;
 esac

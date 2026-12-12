@@ -5,8 +5,22 @@
 # for one direct check (touches /var/tmp/xenos-direct-check) and waits for the answer. Changes nothing else.
 #   l2-start-check.sh eject|aurora N [--check]     N = the start's number in the sitting (1 to 5); results in gpu-work/l2/startN
 set -u
+#   l2-start-check.sh --dry eject|aurora N [--check]   prints what it would do; touches nothing
+# It refuses to run unless the desk is held by gpu (2026-12-12: "--dry" given last was taken for nothing and two checks ran
+# during another thread's run), on any argument it does not know, and if startN exists.
+DRY=0; [ "${1:-}" = --dry ] && { DRY=1; shift; }
 route=${1:?eject|aurora}; n=${2:?N}; ask=${3:-}
-top=$(cd "$(dirname "$0")/../../.." && pwd); out=$top/gpu-work/l2/start$n; mkdir -p "$out"
+case "$route" in eject|aurora) ;; *) echo "l2-start-check: route must be eject or aurora"; exit 2;; esac
+case "$n" in [1-5]) ;; *) echo "l2-start-check: N must be 1 to 5"; exit 2;; esac
+case "$ask" in ''|--check) ;; *) echo "l2-start-check: unknown argument $ask (--dry goes first)"; exit 2;; esac
+[ $# -le 3 ] || { echo "l2-start-check: too many arguments"; exit 2; }
+top=$(cd "$(dirname "$0")/../../.." && pwd); out=$top/gpu-work/l2/start$n
+if [ $DRY = 1 ]; then
+  echo "DRY l2-start-check $route $n${ask:+ $ask}: under gpu's claim, read system.log since the boot, kextstat, qe-probe, the GLD's display log and start count, xbox-health.sh${ask:+, one direct check}; results in $out"; exit 0
+fi
+"$top/coordination/xbox/desk.sh" status | grep -q '^ *thread=gpu$' || { echo "l2-start-check: the desk is not held by gpu; nothing done"; exit 1; }
+[ ! -e "$out" ] || { echo "l2-start-check: $out exists; nothing done"; exit 1; }
+mkdir -p "$out"
 S="ssh -o IgnoreUnknown=UseKeychain -o BatchMode=yes -o ConnectTimeout=15 -n xbox"
 verdict=PASS; fail() { echo "FAIL: $*"; verdict=FAIL; }
 date | tee "$out/when.txt"

@@ -11,7 +11,11 @@
 #   l2-scene.sh --dry off|on   prints the commands
 set -u
 DRY=0; [ "${1:-}" = --dry ] && { DRY=1; shift; }
+desk_held() {   # 2026-12-12: no Xbox step without gpu's claim (a dry run is the only exception)
+  [ $DRY = 1 ] || "$(cd "$(dirname "$0")/../../.." && pwd)/coordination/xbox/desk.sh" status | grep -q '^ *thread=gpu$' || { echo "$(basename "$0"): the desk is not held by gpu; nothing done"; exit 1; }
+}
 phase=${1:?off|on}
+case $phase in off|on) desk_held;; esac
 top=$(cd "$(dirname "$0")/../../.." && pwd); here=$top/osx360-drivers; base=$top/gpu-work/l2
 S="-o IgnoreUnknown=UseKeychain -o BatchMode=yes -o ConnectTimeout=15"
 SCENE_G5=osx360-build/gpu/r7-out/ws-scene; SCENE_MD5=6afc56807484b62dd057cccc3a2615b1; BIN=/tmp/l2-ws-scene
