@@ -40,7 +40,8 @@ r=PASS
 [ "$(grep -c '^same ' "$out/check.txt")" = 8 ] || r=FAIL
 grep -q '^DIFFERENT' "$out/check.txt" && r=FAIL
 grep -q "stick XRSN: .* $XRSN" "$out/check.txt" || r=FAIL
-grep -q "^XenosGPU d4c6b686855f5c47e60455b89e2bf21a plist 0767ea638278e16e3ec5d2592f870c50" "$out/check.txt" || r=FAIL
+plist=0767ea638278e16e3ec5d2592f870c50; [ $WANT = 852dac4bf0d01aec4afc99c5d3f0bc97 ] || plist=0855491ee2f74a1638e383c4478186c5   # XL2B: the tested plist
+grep -q "^XenosGPU d4c6b686855f5c47e60455b89e2bf21a plist $plist$" "$out/check.txt" || r=FAIL
 grep -q "^XenosAccel 2b786aec6763345e1e13cecca0a19d36 plist 9b9abc70894e52cd31f4577b91787a24" "$out/check.txt" || r=FAIL
 [ "$(grep -ci 'appears to be valid\|appears to be loadable\|no problems' "$out/check.txt")" -ge 2 ] || r=FAIL
 [ "$(grep -c '^no-load link Xenos[A-Za-z]* (.*): exit 0$' "$out/check.txt")" = 2 ] || r=FAIL
