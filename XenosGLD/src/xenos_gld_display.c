@@ -736,9 +736,14 @@ static int prepare(void) {
     SAY("display: quick asked, but lazy is off: off\n");
   }
   if (takenLimits.filter) {
-    /* r11: C3's filter shader (closed by the owner, D-03, 2026-12-04), only when the line says "filter" */
+    /* r11: C3's filter shader (closed by the owner, D-03, 2026-12-04), only when the line says "filter"; the 2D path's
+       switch exists in the GPU-alone builds (direct) only */
+#ifdef XENOS_GLD_GPU_ALONE
     xenos_2d_shader_filter = xenos_compose_shader_filter = 1;
     SAY("display: filter (r11): linear stretched copies drawn through C3's filter shader\n");
+#else
+    SAY("display: filter (r11) asked, but this build has no 2D path: off\n");
+#endif
   }
   if (takenLimits.frac) {
     xenos_compose_fractional = 1;
