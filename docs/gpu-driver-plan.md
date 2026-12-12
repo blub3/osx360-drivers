@@ -120,7 +120,7 @@ The tasks of `docs/GPU-DRIVER-ROADMAP.md`. Update a row exactly as the rows abov
 | G-04 Fragment pipeline as generated shaders | in progress (work-ahead): first form (five environment modes, RGBA and RGB) built, host-tested against the model, waits for G-03 and hardware | Claude | this commit | `xenos_fragment.[ch]`, `test-fragment` |
 | G-05 Textures | in progress (work-ahead): reading part done (run g05r); first form built and joined to G-03's frames, trilinear as two levels blended by the shader, rectangle textures (run g05t, coordinates in texels divided by the size), perspective triangles taken where one level and filter are GL's over all of it; host-tested against the model, waits for G-01's decision and hardware | Claude | this commit | test-texture 903,379, test-raster 962, test-fragment 14,781 checks PASS; levels chosen per triangle, no GPU mip chain |
 | G-06 Pixel paths | open | | | |
-| G-07 Fallback policy | open | | | |
+| G-07 Fallback policy | in progress (work-ahead, host only): first form built (shadow, enter, move, back-off), host-tested on this PC and the G5; U1 (drawable row order, alpha) and U2 (Apple's depth buffer) open | Claude | this commit | `xenos_app_policy.[ch]`, `test-app-policy` 72,894,402 checks PASS, `docs/gpu-app-frames.md` |
 | G-08 Framebuffer objects and off-screen buffers | open | | | |
 | G-09 Fragment programs | open | | | |
 | G-10 Vertex processing on the GPU (optional) | open | | | |
@@ -133,13 +133,31 @@ The tasks of `docs/GPU-DRIVER-ROADMAP.md`. Update a row exactly as the rows abov
 
 Newest first.
 
+- **2026-12-12 12:41, G-07's first form (work-ahead, host only, the lead's task of 12:37): the fallback policy for application frames, and the list of what stands between G-03 to G-05 and a first application triangle (`docs/gpu-app-frames.md`).**
+  - **Why this first:** every refused frame depends on it, and the glue, the readback and the first console run all need its answer.
+    - G-02 is not needed for a first triangle: reading the GPU's picture back into Apple's drawable lets WindowServer compose the window as today. G-02 removes that readback later, for speed.
+  - **The policy** (`XenosGLD/src/xenos_app_policy.[ch]`, pure C):
+    - A context starts on Apple's renderer, with G-03's recorder in shadow.
+    - After `enter` takeable frames in a row, the next frame is the GPU's.
+    - A GPU frame that meets a refused call is moved once: build, submit, read back the colour (and the depth, if used so far), then Apple's renderer draws the rest.
+    - A back-off follows that doubles up to `backoffCap` and resets after `forgive` clean GPU frames. No move back is needed, since the next GPU frame begins with a clear.
+  - **Host test** (`XenosGLD/test/test-app-policy.c`, the two renderers' colour and depth as lists of calls, in `make-gld.sh`'s host tests): PASS, 72,894,402 checks, 0 wrong frames, on this PC and on the G5 with the same numbers.
+    - A toggle every frame (20 seeds × 10,000): 0 GPU frames, 0 moves.
+    - All takeable: GPU from frame `enter` on.
+    - Unsupported 1/1000 per call: 90.9 % of frames on the GPU, 9.5 moves per 1,000 frames.
+    - **72 to 82 % of the moves need depth** (at the rates up to 100/1000).
+    - The test's first form was too strict: it checked Apple's depth after submitted frames, where it is stale by design. Corrected to stock and moved frames.
+  - **Open, both readings with the measuring GLD:** U1, the drawable's row order and alpha byte; U2, where and in which form Apple keeps a context's depth.
+  - **Proposed first console step,** after level 2: the `app` variant for `gl-check` only, frames without depth or texture only.
+- **Next step:** G-07's glue on the host (the `app` variant with a fake stock renderer, shadow and move), then G-06's readback. Before any console step: U1 and U2 as readings (a queue entry when level 2 is through). Level 2 (queue 57) waits for the owner.
+
 - **2026-12-11 13:54, C-05 H5: Tiger's checks of `XL2A.MKE` PASS; level 2's sitting is ready apart from the owner (queue 57).**
   - On `rfsen` 13:49:47 (the owner's power cycle after T11, cache boot, one processor, nothing loaded), desk free, 13:53 to 13:54.
   - `mkextunpack` of `XL2A.MKE` `852dac4b…` against the stick's `XRSN.MKE` `92025222…`: the 8 kexts byte-identical; XenosGPU `d4c6b686…` / plist `0767ea63…`, XenosAccel `2b786aec…` / plist `9b9abc70…`.
   - `kextload -n -t -z`: valid for both. The no-load link: exit 0 for both, with every loaded kext's address from `kextstat` (33) and the kext's own pretend address.
     - Two earlier tries were the tool's form, not the kexts: `-A` alone lacks the kext's own address ("missing load address during symbol generation"), and `-A` with `-a` is refused (usage). Kept in `gpu-work/l2a-tiger-check/`.
   - Ready: `XL2A.MKE`, `L2A.ELF` `fcccd28a…`, `l2-install.sh`, `l2-start-check.sh`, `l2-scene.sh`, criteria 1 to 8, the run sheet (sections 4 and 7).
-- **Next step:** the level-2 sitting on the owner's go (queue 57; the lead proposes it, likely 2026-12-12). Before it, if the owner makes `fsw1` the default, rebuild `XL2A.MKE` on `XFS1.MKE` and repeat these checks. After a pass, r10 and the install script go to `main` by a merge branch.
+- **Was next step:** the level-2 sitting on the owner's go (queue 57; the lead proposes it, likely 2026-12-12). Before it, if the owner makes `fsw1` the default, rebuild `XL2A.MKE` on `XFS1.MKE` and repeat these checks. After a pass, r10 and the install script go to `main` by a merge branch.
 
 - **2026-12-11 13:09, queue 35 (`fsw1`, decision 13) PASSED: the short display error at the start is gone with `XenonFBSwitchFirst`. Merge branch `gpu/main-fsw1` `1e24d06`.**
   - **Criterion 1 (the owner's eye),** decided on the second watched start: shutdown 13:00:02, the owner's eject, booted 13:03:20 (the lead's record).

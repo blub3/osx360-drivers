@@ -1,0 +1,85 @@
+# Application frames on the GPU: what stands between G-03 to G-05 and a first triangle (2026-12-12)
+
+Roadmap phase G, level 3, work-ahead on the host. Written for the lead's task of 2026-12-12 12:37 ("what still stands
+between the first forms of G-03/G-04/G-05 and a first application triangle on the Xbox"). Nothing here ran on the console.
+
+## 1. What exists
+
+- **G-03 to G-05, first forms** (`XenosGLD/src/xenos_raster.[ch]`, `xenos_fragment.[ch]`, `xenos_texture.[ch]`): a frame
+  of an application context, from its clear to finish, flush or swap, recorded from the slots' data
+  (`xenos_raster_begin`, `_clear`, `_draw`, `_end`) and built into GPU commands in EDRAM bands (`xenos_raster_build`,
+  `_build_part`). Host-tested against the GPU model only; the guesses are listed in `xenos_raster.h`.
+- **G-01's decision** (decision 3): interception on Apple's `GLDriver`, off by default; the unit is the frame.
+- **Submission and readback for WindowServer** (`xenos_gpu_exec.[ch]`, `xenos_tile_read.[ch]`): proven on the console
+  for the compositor (levels 1 and 2), not for an application's context.
+- **G-07, first form (this entry):** `XenosGLD/src/xenos_app_policy.[ch]` and `XenosGLD/test/test-app-policy.c`.
+
+## 2. What is missing, in order
+
+1. **G-07's policy:** which frames go to the GPU and what happens when a GPU frame meets a call the GPU path cannot do.
+   Every refused frame depends on it, so it comes first. **First form built (section 3).**
+2. **The application glue in the GLD** (a new variant `app`, off by default, only for programs named in the
+   configuration):
+   - the drawing slots of an application's context (clear, the draw slots G-01 found, finish, flush, swap) into
+     `xenos_raster` in shadow while the frame is Apple's, and alone while it is the GPU's;
+   - at a GPU frame's end: build, submit through the kernel client, wait, read the colour back;
+   - at a move: the same for what is recorded, then Apple's renderer for the rest.
+   Host-buildable on the G5 with a fake stock renderer, as the compositor's glue was.
+3. **The colour readback into Apple's drawable** (the stock renderer draws into an off-screen drawable's memory:
+   width, height, row bytes, address; `gpu-tiger-gl-stack.md`, "Drawing one update with GL"):
+   - U1: the row order (first row top or bottom) and what the alpha byte holds. Both are "not read, to be measured" there;
+     one look with the measuring GLD settles them.
+4. **The depth move** (section 3's finding):
+   - U2: where Apple's renderer keeps a context's depth buffer, and in which form (bits, float or integer, row order).
+     Not measured. Until it is, the first console run takes only frames that use no depth (section 4).
+5. **G-02 (application surfaces) is not needed for a first triangle.** The readback puts the GPU's picture where Apple's
+   renderer would have put it, and WindowServer composes the window as today. G-02 removes that readback later (R2,
+   speed), with memory shared between two clients.
+6. **G-06 (pixel paths)** builds on the same readback (`glReadPixels` is a readback of a GPU frame's colour), so it
+   follows item 3.
+
+## 3. G-07's first form: the policy (`xenos_app_policy.h`)
+
+- A context starts on Apple's renderer, and G-03's recorder follows each frame in shadow (reasons only, no drawing).
+- After `enter` frames in a row that the shadow could have taken, and no back-off left, the next frame is the GPU's.
+- A GPU frame that meets a call the GPU path cannot do is **moved**:
+  - what the recorder holds is built and submitted;
+  - the colour is read back into Apple's drawable, and the depth too if the frame used depth so far;
+  - Apple's renderer draws this call and the rest of the frame.
+- After a move, the context goes back to Apple's renderer with a back-off. It doubles with each move up to `backoffCap`
+  frames, and returns to `enter` after `forgive` GPU frames without a move.
+- So every call is drawn once, by one renderer, in the application's order, and within a frame the GPU's part comes
+  first. A state that toggles every frame never reaches the GPU, so it costs no move at all.
+- This replaces the roadmap's first idea for G-07 ("move the whole render target at each state change that leaves the
+  supported set, and back"): moving back is never needed, because a frame begins with a clear and the next GPU frame
+  starts from nothing.
+
+**Host test** (`test-app-policy`, a model of the two renderers' colour and depth buffers as lists of calls, 2026-12-12):
+PASS, 72,894,402 checks, 0 wrong frames, on this PC (0.8 s) and on the G5 (GCC 4.2, big-endian, 6.8 s), with the same numbers.
+
+| Pattern (10,000 frames per seed) | Seeds | GPU frames | Moves per 1,000 frames | Moves that need depth |
+| --- | --- | --- | --- | --- |
+| A state toggled every frame (G-07's validation) | 20 | 0 | 0 | |
+| All takeable, `enter` 1 to 4 | 4 | all but the first `enter` | 0 | |
+| Unsupported per call 1/1000 | 100 | 90.9 % | 9.51 | 82 % |
+| 5/1000 | 100 | 9.6 % | 5.10 | 82 % |
+| 20/1000 | 100 | 2.0 % | 4.45 | 79 % |
+| 100/1000 | 100 | 0.3 % | 4.40 | 72 % |
+| 500/1000 | 100 | 0.0 % | 1.74 | 29 % |
+
+- **Settings used:** `enter` 2, `backoffCap` 256, `forgive` 64.
+- **The model's limit:** the random patterns draw each call's support independently. Real programs keep a state for
+  many frames, which favours the policy (fewer moves). The program that toggles every frame is the roadmap's own test,
+  and it passes with no move.
+- **The finding:** most moves need the depth as well as the colour. U2 decides whether a move can be exact at all.
+  Without it, a move in a frame that used depth would give Apple's renderer the wrong depth for the rest of that frame.
+
+## 4. The first application triangle on the console (a proposal, not yet a queue entry)
+
+- **When:** after level 2 (queue 57) and its merge, and only as its own test profile and entry, off by default.
+- **What:** the `app` variant for one named program, `gl-check`. Only its scenes without depth and without texture are taken; which ones those are comes from run G1's table, not yet checked. Frames
+  that use depth count as refused in the shadow, so no move ever needs depth (U2 stays open).
+- **Readings first, with the measuring GLD and no GPU drawing:** U1, the drawable's row order and alpha byte. Then U2,
+  for the next step.
+- **Criteria, to be fixed before the run:** each taken scene equal to Apple's picture within G-03's stated tolerance;
+  the count of GPU frames, moves and refusals logged; no wrong frame by the owner's eye; the regressions of section 11.

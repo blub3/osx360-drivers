@@ -596,7 +596,7 @@ work is, and whether the GPU path could take any of it away, is the open questio
 
 #### G-07 Fallback policy
 
-- **Status:** BLOCKED on G-04. **Complexity:** M. **Risk:** medium. **Cost:** R0.
+- **Status:** IN PROGRESS (work-ahead, 2026-12-12): the first form of the policy is built and host-tested (`xenos_app_policy.[ch]`, `docs/gpu-app-frames.md`). The approach below is replaced: a refused GPU frame is moved once (colour, and depth if used) and the context backs off; there is no move back, since the next GPU frame begins with a clear. Open: U2, Apple's depth buffer form. **Complexity:** M. **Risk:** medium. **Cost:** R0.
 - **Description:** Decide and build what happens when a context asks for something the GPU path lacks.
 - **Reason:** Old step 5.6 is wrong as stated (audit 5).
 - **Prerequisites:** G-04.

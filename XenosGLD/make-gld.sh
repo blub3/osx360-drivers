@@ -138,6 +138,8 @@ gcc $sdk -std=gnu99 -Wall -Wextra -I "$1/include" -I "$src/src" -I "$1/libxenos"
 # b06-4's fix: the software pointer taken out before the GLD reads or writes the framebuffer, against a model of the cursor.
 gcc $sdk -std=c99 -Wall -Wextra -O2 -I "$src/src" -I "$1/XenosGPU/src" -I "$1/include" -o "$out/t/test-pointer-guard" "$src/test/test-pointer-guard.c" "$src/src/xenos_present.c"
 "$out/t/test-pointer-guard"
+gcc $sdk -std=c99 -Wall -Wextra -O2 -I "$src/src" -o "$out/t/test-app-policy" "$src/test/test-app-policy.c" "$src/src/xenos_app_policy.c"   # G-07
+"$out/t/test-app-policy" | tail -1
 
 # The WindowServer build (G3): hybrid, display and decision on GLRendererFloat; and the same made for pretend (g3-0).
 for variant in ws pretend; do
