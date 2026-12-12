@@ -67,8 +67,11 @@ on)
   steps=$base/scene-on/scene-steps.log; [ $DRY = 1 ] && steps=/dev/null
   capture "$base/scene-on/scene" --tiny-settle-wide "$log" | tee "$steps"
   [ "${PIPESTATUS[0]}" = 0 ] || stop "the scene (3: the window covered or the pointer in the way)"
-  [ $DRY = 1 ] || python3 -I "$here/tools/gpu/ws-scene.py" "$base/scene-ref/scene" "$base/scene-on/scene" | tee "$base/scene-on/compare.txt"
-  [ $DRY = 1 ] || [ "${PIPESTATUS[0]}" = 0 ] || stop "the scene differs from the GL-off reference"
+  # 2026-12-12 start 3: PIPESTATUS was read after the separate "[ $DRY = 1 ]" test, so every real run stopped here
+  if [ $DRY = 0 ]; then
+    python3 -I "$here/tools/gpu/ws-scene.py" "$base/scene-ref/scene" "$base/scene-on/scene" | tee "$base/scene-on/compare.txt"
+    [ "${PIPESTATUS[0]}" = 0 ] || stop "the scene differs from the GL-off reference"
+  fi
   before=0; [ $DRY = 1 ] || before=$(xbox "grep -c '^display: direct check' $log")
   xbox "sudo touch $DIRECT_CHECK && sudo chown windowserver:windowserver $DIRECT_CHECK"
   early_in_minute
