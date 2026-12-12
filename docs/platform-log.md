@@ -4,6 +4,10 @@ Non-GPU platform work on Mac OS X 10.4.11 for the Xbox 360 Slim. GPU results sta
 
 ## Next step
 
+**09:20 (2026-12-12): D24s is running: PIR 0, 1, 2, 3 on `hw26` (boot 09:13:50 by the owner's eject, cache boot), parts 15, the quick load, up to 345 min; the four RUNNING at 09:19:50**.
+- The owner's words: "Yes, run it" (desk note 09:07, to the lead's question for processors 0, 1, 2 and 3 on `hw26` for up to 5 h 45 min). Claimed 09:16:10, announced 09:16:17, started 5 s later; `sep4.sh` `6458b1c4…`, `NO_ARM=0`. O6, O4, O1 and O2 PASS.
+- The criteria (entry "the owner's next decision", written before the run): a hang within about 34 min points to PIR 1 (1 % against the five's base); 345 min clean points to the processor count; a hang in between decides nothing. After a hang nothing is done to the Xbox: the owner's photo first. A clean end: park, health, release; no shutdown.
+
 **08:35 (2026-12-12): the lead's three reading questions answered (entry "what can hold `ptesync`"); XenonSMPProbe 0.0.6d1 built and pushed (3f7cb44), not loaded**.
 - 2a: of the queues `ptesync` waits for, only the bus completion of the holder's own `tlbie` and `tlbsync` depends on anything outside core 0; the sibling can enter only through core 0's own snoop of that `tlbie` [guess]. The handbook does not describe it.
 - 2b: the observer stood 56 to 80 s after the stop (six hangs), not one fixed time. Nothing in our code or Tiger's ends it. The handbook names checkstops and watchdog timeouts without a time.
