@@ -565,7 +565,7 @@ make -C XenonPlatform OSX_VERSION=tiger DARLING_SHELL= AS=/usr/bin/as \
 
 **Against the criteria** (D24f's entry, "What would separate the two"):
 - The hang falls between 34 and 345 min, which the criteria read as "one run decides nothing". Written before the run, so it stands. With numbers:
-  - **Four with PIR 1 can hang.** Every hang so far (now seven) had PIR 0 and PIR 1 both running. No run without PIR 1 has hung (643 min, both runs with the marks).
+  - **Four with PIR 1 can hang.** Every hang so far (D24s included) had PIR 0 and PIR 1 both running. No run without PIR 1 has hung (643 min, both runs with the marks).
   - **Against the five** (parts 15: 4.6 and 33.7 min): if the four with PIR 1 hung at the five's rate, 316.3 clean minutes would have a chance of 1.2 % (the formula of the E47a entry). So four with PIR 1 hang much more rarely than five: **the count carries much of the difference.**
   - **Against four without PIR 1** (643 min clean): if both sets of four hung at one rate of 1 per 316 min, 643 clean minutes would have a chance of about 13 % (exponential). **Not separated:** whether PIR 1 matters among four is still open.
 - **The boot's age:** this hang came 5 h 22 min into the boot. So hangs do come on an old boot, which weakens the caveat in the E47a entry (one case).
