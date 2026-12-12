@@ -1,0 +1,46 @@
+/*
+ * xenos_gld_app_gpu.h
+ * XenosGLD, G-07: the app variant's hooks (2026-12-12, work-ahead, host and G5 only; docs/gpu-app-frames.md). What
+ * xenos_gld_app.c needs from the GPU and from GLEngine in a GLD bundle (GLDriverXenosApp):
+ *   - memory: GLEngine's memory is the GLD's own (the address itself);
+ *   - the drawable: an off-screen drawable (gldAttachDrawable type 0x35: width, height, row bytes, address) remembered per
+ *     context; any other kind of drawable gives no GPU frame (the window's drawable is not read yet);
+ *   - submit and move: the frame built with xenos_raster_build_part, each part submitted through XenosGPU's client and waited
+ *     for, then the resolved picture copied into the drawable's memory (uncached reads: U3);
+ *   - the configuration /Library/OSX360/XenosGLDApp.conf (root's, not writable by group or others, not a link). Without it, or
+ *     for a program it does not name, nothing is set up and the GLD is Apple's renderer with the logging GLD around it.
+ *
+ * The configuration, one item per line, '#' starts a comment:
+ *   program /absolute/path      a program whose contexts may draw on the GPU (one line each, at least one)
+ *   rows top|bottom             where the drawable's first row is (U1: not measured; required, no default)
+ *   enter N, backoff N, forgive N   xenos_app_policy's settings (defaults 2, 256, 64)
+ *   depth off                   the only value until U2 is read (a frame with the depth test on stays Apple's)
+ */
+#ifndef xenos_gld_app_gpu_h
+#define xenos_gld_app_gpu_h
+#include <stdint.h>
+#include "xenos_bands.h"
+
+typedef enum {
+  XAC_OK = 0, XAC_NO_FILE, XAC_UNSAFE, XAC_BAD_LINE, XAC_NO_ROWS, XAC_NOT_NAMED, XAC_DEPTH, XAC_REASONS
+} XenosAppConfReason;
+const char *xenos_app_conf_name(XenosAppConfReason reason);
+
+typedef struct {
+  int rowsTop;
+  uint32_t enter, backoff, forgive;
+  uint32_t badLine;                  /* the line number of XAC_BAD_LINE */
+} XenosAppConf;
+
+/* Pure: the configuration's text for this program. */
+XenosAppConfReason xenos_app_conf_parse(const char *text, const char *program, XenosAppConf *out);
+/* Pure: the resolved picture (as xenos_bands plans it) into a drawable of rowBytes per row, its first row at the top or the
+   bottom. Words are copied as they are (U1: the alpha byte and the byte order not measured). */
+void xenos_app_copy_picture(const XenosBands *plan, const volatile uint32_t *picture, uint8_t *drawable, uint32_t rowBytes,
+                            int rowsTop);
+
+/* The bundle's side (XENOS_GLD_APP only). setup: reads the configuration for this program; 1 if the app glue is set up. */
+int xenos_gld_app_gpu_setup(const char *program, void (*line)(char kind, const char *name, const uint32_t *words, unsigned count));
+void xenos_gld_app_gpu_attach(uint32_t context, uint32_t type, uint32_t words);
+void xenos_gld_app_gpu_forget(uint32_t context);
+#endif

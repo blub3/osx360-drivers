@@ -23,8 +23,10 @@ static void expect(int ok, const char *what, long a, long b) {
 enum { kSlots = 33, kLog = 4096 };
 static struct { uint32_t slot, context; } logged[kLog];
 static unsigned logCount;
+static uint32_t lastClearMask;
 #define FAKE(n) static uint32_t f##n(uint32_t a, uint32_t b, uint32_t c, uint32_t d, uint32_t e, uint32_t f, uint32_t g, uint32_t h) { \
-    (void)b; (void)c; (void)d; (void)e; (void)f; (void)g; (void)h; \
+    (void)c; (void)d; (void)e; (void)f; (void)g; (void)h; \
+    if (n == 1) lastClearMask = b; \
     if (logCount < kLog) { logged[logCount].slot = n; logged[logCount].context = a; logCount++; } return 0x5a5a; }
 FAKE(0) FAKE(1) FAKE(2) FAKE(3) FAKE(4) FAKE(5) FAKE(6) FAKE(7) FAKE(8) FAKE(9) FAKE(10) FAKE(11) FAKE(12) FAKE(13) FAKE(14)
 FAKE(15) FAKE(16) FAKE(17) FAKE(18) FAKE(19) FAKE(20) FAKE(21) FAKE(22) FAKE(23) FAKE(24) FAKE(25) FAKE(26) FAKE(27) FAKE(28)
@@ -160,8 +162,10 @@ int main(void) {
     expect(rc == 0 && r1 == 0, "the GPU frame's first calls", (long)rc, (long)r1);
     expect(rl == 0x5a5a && r2 == 0x5a5a, "after the move Apple draws", (long)rl, (long)r2);
     expect(moves == 1 && lastMoveVertices == 6, "one move with what came before", (long)moves, (long)lastMoveVertices);
-    expect(moveDepths == 1, "the frame's clear took depth: the move carries it", (long)moveDepths, 1);
-    expect(stockCalls(7, A) == 1 && logCount - before == 3, "Apple got lines, the last triangles and flush", (long)(logCount - before), 3);
+    expect(moveDepths == 0, "depth off: the move takes no depth readback", (long)moveDepths, 0);
+    expect(stockCalls(XR_SLOT_CLEAR, A) == 2 + 1 && logged[before].slot == XR_SLOT_CLEAR && lastClearMask == XR_CLEAR_DEPTH,
+           "depth off: Apple's clear redoes the depth (depth bit only) before the rest", (long)stockCalls(XR_SLOT_CLEAR, A), (long)lastClearMask);
+    expect(stockCalls(7, A) == 1 && logCount - before == 4, "Apple got the depth clear, lines, the last triangles and flush", (long)(logCount - before), 4);
     expect(submits == 1, "the moved frame is not submitted", (long)submits, 1);
   }
   {   /* the back-off: the first move holds off `enter` (2) frames (it doubles for the next move), then 2 clean frames */
@@ -173,9 +177,10 @@ int main(void) {
     expect(firstGpu == 3, "back on the GPU after the back-off", (long)firstGpu, 3);
   }
   {   /* a colour-only clear: after the back-off, a move without depth */
-    unsigned m = moves;
+    unsigned m = moves, clears = stockCalls(XR_SLOT_CLEAR, A);
     call(&ctxA, XR_SLOT_CLEAR, XR_CLEAR_COLOR, 0); triangles(&ctxA, 1); lines(&ctxA); flush(&ctxA);
-    expect(moves == m + 1 && moveDepths == 1, "colour-only clear: a move without depth", (long)(moves - m), (long)moveDepths);
+    expect(moves == m + 1 && moveDepths == 0 && stockCalls(XR_SLOT_CLEAR, A) == clears, "colour-only clear: a move without depth, no redo",
+           (long)(moves - m), (long)stockCalls(XR_SLOT_CLEAR, A));
   }
 
   /* 3. depth test on, depth off (the first console form): never the GPU's */

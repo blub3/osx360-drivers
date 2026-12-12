@@ -1,0 +1,88 @@
+/*
+ * test-app-conf: the pure parts of the app variant's hooks (xenos_app_conf.c): the configuration's lines, and the copy of a
+ * resolved picture into a drawable (every pixel from its own word, rows top or bottom, row bytes wider than the picture,
+ * nothing outside the picture written), over the sizes the bands plan.
+ *   gcc -std=gnu99 -Wall -Wextra -I XenosGLD/src -I libxenos -o test-app-conf XenosGLD/test/test-app-conf.c \
+ *     XenosGLD/src/xenos_app_conf.c libxenos/xenos_bands.c libxenos/xenos_band_tests.c (and their objects)
+ */
+#include "xenos_gld_app_gpu.h"
+#include "xenos_band_tests.h"
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+static unsigned long checks, failures;
+static void expect(int ok, const char *what, long a, long b) {
+  checks++;
+  if (!ok && failures++ < 20) printf("FAIL: %s (%ld, %ld)\n", what, a, b);
+}
+
+static void conf(const char *text, const char *program, XenosAppConfReason want, const char *what) {
+  XenosAppConf c;
+  XenosAppConfReason got = xenos_app_conf_parse(text, program, &c);
+  expect(got == want, what, (long)got, (long)want);
+}
+
+int main(void) {
+  const char *P = "/Users/Shared/gl-check";
+  XenosAppConf c;
+  conf("", P, XAC_NO_ROWS, "empty: no rows line");
+  conf("rows top\n", P, XAC_NOT_NAMED, "no program line");
+  conf("program /Users/Shared/gl-check\n", P, XAC_NO_ROWS, "no rows line");
+  conf("program /Users/Shared/gl-check\nrows top\n", P, XAC_OK, "named, rows top");
+  conf("program /Users/Shared/gl-cube\nrows top\n", P, XAC_NOT_NAMED, "another program");
+  conf("program /Users/Shared/gl-check-old\nrows top\n", P, XAC_NOT_NAMED, "a longer name is another program");
+  conf("program gl-check\nrows top\n", P, XAC_BAD_LINE, "a relative path");
+  conf("program /Users/Shared/gl-check extra\nrows top\n", P, XAC_BAD_LINE, "a third word");
+  conf("program /Users/Shared/gl-check\nrows middle\n", P, XAC_BAD_LINE, "rows middle");
+  conf("program /Users/Shared/gl-check\nrows top\ndepth on\n", P, XAC_DEPTH, "depth on refused");
+  conf("program /Users/Shared/gl-check\nrows top\ndepth off\n", P, XAC_OK, "depth off");
+  conf("program /Users/Shared/gl-check\nrows top\nenter 0\n", P, XAC_BAD_LINE, "enter 0");
+  conf("program /Users/Shared/gl-check\nrows top\nenter -1\n", P, XAC_BAD_LINE, "enter -1");
+  conf("program /Users/Shared/gl-check\nrows top\nenter 9x\n", P, XAC_BAD_LINE, "enter 9x");
+  conf("program /Users/Shared/gl-check\nrows top\nspeed 3\n", P, XAC_BAD_LINE, "an unknown word");
+  conf("# a comment\n\n  program /Users/Shared/gl-check   # mine\nrows bottom\n", P, XAC_OK, "comments and blanks");
+  conf("program /Users/Shared/gl-check\nrows top", NULL, XAC_NOT_NAMED, "no program name known");
+  expect(xenos_app_conf_parse("program /a\nprogram /Users/Shared/gl-check\nrows bottom\nenter 5\nbackoff 32\nforgive 7\n", P, &c) == XAC_OK &&
+         c.enter == 5 && c.backoff == 32 && c.forgive == 7 && c.rowsTop == 0, "the settings read", (long)c.enter, (long)c.forgive);
+  expect(xenos_app_conf_parse("program /Users/Shared/gl-check\nrows top\n", P, &c) == XAC_OK && c.enter == 2 && c.backoff == 256 &&
+         c.forgive == 64 && c.rowsTop == 1, "the defaults", (long)c.enter, (long)c.backoff);
+  expect(xenos_app_conf_parse("rows top\nbad\n", P, &c) == XAC_BAD_LINE && c.badLine == 2, "the bad line's number", (long)c.badLine, 2);
+
+  /* the copy: sizes the bands plan, both row orders, a wider row */
+  static const uint32_t sizes[][2] = {{1, 1}, {7, 3}, {32, 32}, {33, 31}, {64, 64}, {100, 90}, {257, 129}, {640, 480}, {1024, 768}};
+  unsigned planned = 0;
+  for (unsigned i = 0; i < sizeof sizes / sizeof sizes[0]; i++)
+    for (int depth = 0; depth < 2; depth++)
+      for (int top = 0; top < 2; top++) {
+        XenosBands plan;
+        const uint32_t w = sizes[i][0], h = sizes[i][1], rowBytes = w * 4 + 12;
+        if (!xenos_bands_plan(&plan, w, h, depth)) { expect(0, "a size the bands do not plan", (long)w, (long)h); continue; }
+        planned++;
+        uint32_t *picture = calloc(plan.destBytes / 4, 4);
+        uint8_t *drawable = malloc((size_t)rowBytes * h + 64);
+        memset(picture, 0xee, plan.destBytes);
+        memset(drawable, 0x77, (size_t)rowBytes * h + 64);
+        for (uint32_t y = 0; y < h; y++)
+          for (uint32_t x = 0; x < w; x++) {
+            const uint32_t at = xenos_band_word(&plan, x, y);
+            expect(at < plan.destBytes / 4, "a pixel's word inside the picture", (long)at, (long)(plan.destBytes / 4));
+            expect(picture[at] == 0xeeeeeeeeu, "every pixel its own word", (long)x, (long)y);
+            picture[at] = 0x80000000u | y << 12 | x;
+          }
+        xenos_app_copy_picture(&plan, picture, drawable, rowBytes, top);
+        unsigned wrong = 0, outside = 0;
+        for (uint32_t r = 0; r < h; r++) {
+          const uint32_t y = top ? r : h - 1 - r;
+          const uint32_t *row = (const uint32_t *)(void *)(drawable + (size_t)r * rowBytes);
+          for (uint32_t x = 0; x < w; x++) wrong += row[x] != (0x80000000u | y << 12 | x);
+          for (uint32_t b = w * 4; b < rowBytes; b++) outside += drawable[(size_t)r * rowBytes + b] != 0x77;
+        }
+        for (uint32_t b = 0; b < 64; b++) outside += drawable[(size_t)rowBytes * h + b] != 0x77;
+        expect(wrong == 0, "the copy: every pixel from its word", (long)w, (long)wrong);
+        expect(outside == 0, "the copy: nothing outside the picture", (long)w, (long)outside);
+        free(picture); free(drawable);
+      }
+  printf("test-app-conf: %s, %lu checks (%u planned sizes and orders)\n", failures ? "FAIL" : "PASS", checks, planned);
+  return failures ? 1 : 0;
+}

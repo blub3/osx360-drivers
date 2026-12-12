@@ -214,6 +214,23 @@ gcc $sdk -std=gnu99 -Wall -Wextra -O2 -I "$src/src" -I "$1/libxenos" -I "$1/Xeno
   "$check"/xenos_cmd.o "$check"/xenos_state.o "$check"/xenos_shader.o "$check"/xenos_vertex_tests.o "$check"/xenos_edram.o \
   "$check"/XenosCommandCheck.o "$out/app_stubs.o"
 "$out/t/test-gld-app"
+# G-07's app variant (GLDriverXenosApp, 2026-12-12): the logging GLD with the app stubs and hooks, for the programs
+# /Library/OSX360/XenosGLDApp.conf names (off without it); and the hooks' pure parts' test
+I="-I $src/src -I $1/libxenos -I $1/XenosGPU/src -I $1/tools/gpu"
+mkdir -p "$out/app"
+gcc $sdk -std=gnu99 -Wall -Wextra -O2 $I -DXENOS_GLD_SLOTS -DXENOS_GLD_APP -c -o "$out/app/alog.o" "$src/src/xenos_gld_log.c"
+for f in xenos_gld_app xenos_app_policy xenos_raster xenos_texture xenos_fragment xenos_app_conf xenos_gld_app_gpu; do
+  gcc $sdk -std=gnu99 -Wall -Wextra -O2 $I -c -o "$out/app/$f.o" "$src/src/$f.c"
+done
+for f in xenos_bands xenos_band_tests; do gcc $sdk -std=gnu99 -O2 $I -c -o "$out/app/$f.o" "$1/libxenos/$f.c"; done
+gcc $sdk -bundle -Wl,-exported_symbols_list,"$src/exports.txt" -framework IOKit -framework CoreFoundation -o "$out/GLDriverXenosApp" \
+  "$out/stubs.o" "$out/slots.o" "$out/app_stubs.o" "$out"/app/*.o "$check"/xenos_gld_state.o "$check"/xenos_cmd.o "$check"/xenos_state.o \
+  "$check"/xenos_shader.o "$check"/xenos_vertex_tests.o "$check"/xenos_edram.o "$check"/xenos_client.o "$check"/XenosCommandCheck.o
+nm -u "$out/GLDriverXenosApp" | grep -v "^_\(dyld\|_\)" > "$out/app/undefined.txt" || true
+gcc $sdk -std=gnu99 -Wall -Wextra -O2 $I -o "$out/t/test-app-conf" "$src/test/test-app-conf.c" "$out/app/xenos_app_conf.o" \
+  "$out/app/xenos_bands.o" "$out/app/xenos_band_tests.o" "$check"/xenos_cmd.o "$check"/xenos_state.o "$check"/xenos_shader.o \
+  "$check"/xenos_vertex_tests.o "$check"/xenos_edram.o "$check"/XenosCommandCheck.o
+"$out/t/test-app-conf"
 
 # The rectangle build (r1): on GLDriver, the rectangle limit raised, drawings kept from GLDriver, a CPU painter.
 ro="$out/rect"; mkdir -p "$ro"

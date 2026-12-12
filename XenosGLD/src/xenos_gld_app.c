@@ -12,6 +12,7 @@ enum { kStateBytes = 0x8000, kVertexBytes = 256, kMaxPointers = 4096 };
 typedef struct {
   uint32_t context;
   int failed;                        /* a hook failed: Apple's renderer from then on */
+  uint32_t clearThird;               /* the frame's clear: its third argument (constant in g03r; not known), for a depth redo */
   XenosAppPolicy policy;
   XenosRaster *frame;                /* G-03's recorder (large: allocated once per context) */
 } AppContext;
@@ -75,15 +76,24 @@ static int vertices(uint32_t slot, const uint32_t *args, const uint8_t **out, ui
   return 1;
 }
 
+/* A move. With depth off no drawing of the frame wrote depth (GL writes depth only with the depth test on, and such drawings
+   were refused), so the depth so far is the frame's clear: Apple's own clear redoes it, depth bit only, instead of a readback
+   (U2 not needed). [guess: the scissor of the redo is the frame's as at its clear] */
 static uint32_t act(AppContext *x, XenosAppAction a, uint32_t stock) {
   if (a == XA_DRAW_GPU) return 0;
   if (a == XA_MOVE) {
     XenosRaster *r = x->frame;
     const XenosRasterReason why = r->reason;
+    const int redo = x->policy.moveDepth && !hooks.allowDepth;
     int bad;
     r->reason = XR_OK;                                 /* what the frame holds so far, built as a frame */
-    bad = hooks.move == NULL || hooks.move(x->context, r, x->policy.moveDepth) != 0;
+    bad = hooks.move == NULL || hooks.move(x->context, r, x->policy.moveDepth && !redo) != 0;
     r->reason = why;
+    if (!bad && redo) {
+      XenosGLDFunction clear = xenos_gld_slots_original(x->context, XR_SLOT_CLEAR);
+      if (clear == NULL) bad = 1;
+      else clear(x->context, XR_CLEAR_DEPTH, x->clearThird, 0, 0, 0, 0, 0);
+    }
     if (bad) fail(x, "app move failed");
   }
   return stock;
@@ -98,7 +108,7 @@ uint32_t xenos_gld_app_enter(uint32_t index, const uint32_t *args) {
   XenosGLDRaster rs;
   const uint8_t *state;
 
-  if (slot == XGA_SLOT_NOTHING || slot > 32) return stock;
+  if (hooks.memory == NULL || slot == XGA_SLOT_NOTHING || slot > 32) return stock;   /* not set up: Apple's */
   x = find(context, slot == XR_SLOT_CLEAR);
   if (x == NULL || x->failed) return stock;
 
@@ -118,6 +128,7 @@ uint32_t xenos_gld_app_enter(uint32_t index, const uint32_t *args) {
       if (state == NULL || hooks.drawable == NULL || !hooks.drawable(context, &width, &height)) return stock;
       xenos_raster_begin(x->frame, width, height);
       xenos_app_begin(&x->policy);
+      x->clearThird = args[2];
     }
     if (state == NULL) return act(x, xenos_app_call(&x->policy, 1, 0), stock);
     xenos_gld_read_state(state, &s);

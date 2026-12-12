@@ -34,6 +34,18 @@
 #include "xenos_gld_slots.h"
 #include <mach-o/loader.h>
 #endif
+#ifdef XENOS_GLD_APP
+#ifndef XENOS_GLD_SLOTS
+#error "XENOS_GLD_APP is built with XENOS_GLD_SLOTS (its stubs and wrappers)"
+#endif
+/* G-07 (2026-12-12): the app variant, GLDriverXenosApp. For the programs /Library/OSX360/XenosGLDApp.conf names, the dispatch
+   slots are taken by the app stubs and drawn by xenos_gld_app; for every other program the slots are not taken at all. */
+#include "xenos_gld_app.h"
+#include "xenos_gld_app_gpu.h"
+#include <limits.h>
+#include <stdlib.h>
+static int appOn;
+#endif
 #ifdef XENOS_GLD_DISPLAY
 #include "xenos_gld_display.h"
 #endif
@@ -190,6 +202,13 @@ static void slotsSetup(void) {
   hooks.line = slotLine;
   hooks.microseconds = microseconds;
   xenos_gld_slots_setup(&hooks);
+#ifdef XENOS_GLD_APP
+  {
+    char path[PATH_MAX], actual[PATH_MAX];
+    uint32_t size = sizeof path;
+    if (_NSGetExecutablePath(path, &size) == 0 && realpath(path, actual) != NULL) appOn = xenos_gld_app_gpu_setup(actual, slotLine);
+  }
+#endif
 }
 #endif
 
@@ -413,6 +432,16 @@ static uint32_t wrapDrawable(ARGS) {
     return finish(kGLD_gldAttachDrawable, kXenosDrawableRefused);
   }
 #endif
+#ifdef XENOS_GLD_APP
+  if (appOn) {
+    uint32_t result = stock[kGLD_gldAttachDrawable](PASS);
+    int saved = errno;
+    if (result == 0) xenos_gld_app_gpu_attach(a, b, c);   /* the drawable the stock renderer took */
+    else xenos_gld_app_gpu_attach(a, 0, 0);
+    errno = saved;
+    return finish(kGLD_gldAttachDrawable, result);
+  }
+#endif
   return finish(kGLD_gldAttachDrawable, stock[kGLD_gldAttachDrawable](PASS));
 }
 
@@ -445,6 +474,9 @@ static uint32_t wrapDestroyContext(ARGS) {
 static uint32_t wrapInitDispatch(ARGS) {
   uint32_t result = stock[kGLD_gldInitDispatch](PASS);
   int saved = errno;
+#ifdef XENOS_GLD_APP
+  if (appOn)
+#endif
   xenos_gld_slots_take(a, (uint32_t *)(uintptr_t)b);
   errno = saved;
   return result;
@@ -453,6 +485,9 @@ static uint32_t wrapInitDispatch(ARGS) {
 static uint32_t wrapUpdateDispatch(ARGS) {
   uint32_t result = stock[kGLD_gldUpdateDispatch](PASS);
   int saved = errno;
+#ifdef XENOS_GLD_APP
+  if (appOn)
+#endif
   xenos_gld_slots_take(a, (uint32_t *)(uintptr_t)b);
   errno = saved;
   return result;
@@ -460,6 +495,10 @@ static uint32_t wrapUpdateDispatch(ARGS) {
 
 static uint32_t wrapDestroyContext(ARGS) {
   int saved = errno;
+#ifdef XENOS_GLD_APP
+  xenos_gld_app_forget(a);
+  xenos_gld_app_gpu_forget(a);
+#endif
   xenos_gld_slots_forget(a);
   errno = saved;
   return stock[kGLD_gldDestroyContext](PASS);

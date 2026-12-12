@@ -1,0 +1,75 @@
+/* xenos_app_conf.c: the pure parts of the app variant's hooks (xenos_gld_app_gpu.h): the configuration and the copy. */
+#include "xenos_gld_app_gpu.h"
+#include "xenos_band_tests.h"
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+const char *xenos_app_conf_name(XenosAppConfReason reason) {
+  static const char *names[XAC_REASONS] = {"ok", "no file", "an unsafe file", "a wrong line", "no rows line", "program not named",
+                                           "depth other than off"};
+  return (unsigned)reason < XAC_REASONS ? names[reason] : "?";
+}
+
+static int number(const char *text, uint32_t *out) {
+  char *end;
+  unsigned long v;
+  if (*text < '0' || *text > '9') return 0;
+  v = strtoul(text, &end, 10);
+  if (*end != 0 || v == 0 || v > 1000000) return 0;
+  *out = (uint32_t)v;
+  return 1;
+}
+
+XenosAppConfReason xenos_app_conf_parse(const char *text, const char *program, XenosAppConf *out) {
+  char line[1024];
+  int named = 0, rows = 0;
+  uint32_t n = 0;
+  memset(out, 0, sizeof *out);
+  out->enter = 2; out->backoff = 256; out->forgive = 64;
+  while (*text) {
+    const char *end = strchr(text, '\n');
+    size_t len = end ? (size_t)(end - text) : strlen(text);
+    char word[32], value[1000], extra[2];
+    int got;
+    n++;
+    if (len >= sizeof line) { out->badLine = n; return XAC_BAD_LINE; }
+    memcpy(line, text, len); line[len] = 0;
+    text += len + (end ? 1 : 0);
+    if (strchr(line, '#')) *strchr(line, '#') = 0;
+    got = sscanf(line, "%31s %999s %1s", word, value, extra);
+    if (got <= 0) continue;                                 /* empty */
+    if (got != 2) { out->badLine = n; return XAC_BAD_LINE; }
+    if (!strcmp(word, "program")) {
+      if (value[0] != '/') { out->badLine = n; return XAC_BAD_LINE; }
+      named |= program != NULL && !strcmp(value, program);
+    } else if (!strcmp(word, "rows")) {
+      if (!strcmp(value, "top")) out->rowsTop = 1;
+      else if (!strcmp(value, "bottom")) out->rowsTop = 0;
+      else { out->badLine = n; return XAC_BAD_LINE; }
+      rows = 1;
+    } else if (!strcmp(word, "depth")) {
+      if (strcmp(value, "off")) return XAC_DEPTH;
+    } else if (!strcmp(word, "enter")) {
+      if (!number(value, &out->enter)) { out->badLine = n; return XAC_BAD_LINE; }
+    } else if (!strcmp(word, "backoff")) {
+      if (!number(value, &out->backoff)) { out->badLine = n; return XAC_BAD_LINE; }
+    } else if (!strcmp(word, "forgive")) {
+      if (!number(value, &out->forgive)) { out->badLine = n; return XAC_BAD_LINE; }
+    } else {
+      out->badLine = n;
+      return XAC_BAD_LINE;
+    }
+  }
+  if (!rows) return XAC_NO_ROWS;
+  return named ? XAC_OK : XAC_NOT_NAMED;
+}
+
+void xenos_app_copy_picture(const XenosBands *plan, const volatile uint32_t *picture, uint8_t *drawable, uint32_t rowBytes,
+                            int rowsTop) {
+  uint32_t x, y;
+  for (y = 0; y < plan->height; y++) {
+    uint32_t *row = (uint32_t *)(void *)(drawable + (size_t)(rowsTop ? y : plan->height - 1 - y) * rowBytes);
+    for (x = 0; x < plan->width; x++) row[x] = picture[xenos_band_word(plan, x, y)];
+  }
+}
