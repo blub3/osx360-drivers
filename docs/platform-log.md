@@ -4,6 +4,12 @@ Non-GPU platform work on Mac OS X 10.4.11 for the Xbox 360 Slim. GPU results sta
 
 ## Next step
 
+**08:35 (2026-12-12): the lead's three reading questions answered (entry "what can hold `ptesync`"); XenonSMPProbe 0.0.6d1 built and pushed (3f7cb44), not loaded**.
+- 2a: of the queues `ptesync` waits for, only the bus completion of the holder's own `tlbie` and `tlbsync` depends on anything outside core 0; the sibling can enter only through core 0's own snoop of that `tlbie` [guess]. The handbook does not describe it.
+- 2b: the observer stood 56 to 80 s after the stop (six hangs), not one fixed time. Nothing in our code or Tiger's ends it. The handbook names checkstops and watchdog timeouts without a time.
+- 2c: the table is in the entry. The sibling's last decrementer was in the stop pass every time (D24n: 1 ms from the holder's).
+- Waiting: D24s (queue row 63) on the owner's own words; then the read (row 64) at the moment the lead names.
+
 **08:20 (2026-12-12): the forward-progress timer read and a proposal written (entry "the forward-progress timer"); nothing loaded**.
 - XeLL's `init_regs` sets TSCR `0x001D0000` (FPCF on) and TTR `0x1000` on every thread, and core 0 very probably got them too. The handbook says a thread held at `ptesync` stops its sibling too, so the timer cannot act there.
 - The read of TSCR, TTR, CTRL, TSRL and TSRR on all six threads (XenonSMPProbe, a second SPR set) waits for the lead's reading. It comes after D24s, on a default `rfsen` boot, with the owner reachable (an unimplemented SPR would panic).
@@ -506,6 +512,69 @@ make -C XenonPlatform OSX_VERSION=tiger DARLING_SHELL= AS=/usr/bin/as \
 ```
 
 - Firmware passes no boot-args and the console has no working NVRAM. Test builds enable a feature with a personality property in the test mkext, for example `XenonPmapStats`.
+
+## 2026-12-12: what can hold `ptesync` (2a), the observer's stand after about a minute (2b), the siblings at the four named hangs (2c); XenonSMPProbe 0.0.6d1 built (host lane, 08:21 to 08:34 by `date`; the lead's questions; reading only, nothing on the Xbox)
+Marks: [read] = the CBE Programming Handbook 1.1 text (`session-baseline/2026-12-11-cbe-handbook-text/handbook.txt`, by line), our source, the photo texts and this log, or `otool` of `mach_kernel.tiger` `def99c6e…` on the G5 (output not kept); [inferred]; [guess]; [unknown]. The handbook describes the Cell's one PPE with its own L2. The Xbox's three cores share one L2, so every [read] about the L2 and the bus is about the Cell, and that Xenon behaves the same is [inferred].
+
+**0. The probe (the lead's yes to the build).**
+- XenonSMPProbe 0.0.6d1, commit 3f7cb44. With `XenonSMPProbeSPRSet` = 2 (and `XenonSMPProbeSPR` true) it records MSR, TSCR, TTR, CTRL, TSRL, TSRR, HID6 and TB per thread. Thread 0 reads its own set first, before anything is written, so an SPR the chip lacks stops on thread 0 with the parking area untouched. Without the key the probe is as before.
+- Built from clean on the G5 in `~/osx360-build/platform/probe2/`: no warnings; binary md5 `5cff4e7e…`; `otool` shows `mfspr r5,921`, `922`, `136`, `896`, `897`, `1017`.
+- Not loaded, not in an mkext. The read is queue row 64: after D24s, on a default `rfsen` boot, one processor, Tiger's no-load link check on that boot first.
+
+**2a. What `ptesync` waits for, and what could keep it waiting.**
+
+What the text says [read]:
+- Table A-1, the `ptesync` row (about line 42760): the IU "holds at issue until all queues and pipelines have drained". It does not name them.
+- 10.3.3: a stall at issue stops both threads. 10.7.2.10 (18963–18969): `sync` (L = 0 or 1) blocks both threads until it completes; `eieio` and `tlbsync` do not stall threads; `isync` stalls both threads until all previous instructions complete.
+- The queues (6.1, 7394–7411; 7582–7590; 8072–8088), shared by both threads: the I-ERAT and D-ERAT miss queues, the TLB, the instruction prefetch queue, the load-miss queue (8 entries), the CIU store queue (8 × 16 B), the NCU store queue (4 × 64 B, caching-inhibited stores), the L2 store queue (8 × 64 B), the L2 reload queue (6 × 128 B), the L2 snoop queue (4 × 128 B).
+- 6.1.3.11 (7814–7819): `sync` makes the pending stores above the L1 globally coherent before it completes.
+- The RAM facility's list (12073): `sync`, `tlbie`, `tlbsync` and `eieio` are bus requests without data. 4.2.7.6 (5250–5252): `tlbie` goes to all processor elements, and only one may issue it at a time.
+- 10.7.2.3 (18890–18901): one D-ERAT miss outstanding for both threads; a second, from the other thread, stalls both threads' dispatch until the first is resolved. 10.7.2.5 (18921–18928): an unmasked pending system-caused interrupt stalls dispatch of both threads until it is masked or serviced.
+- **Not in the text:** what a `ptesync` after `tlbsync` waits for on the bus, and what a core does when it snoops a `tlbie` while its own threads have translations in flight [unknown].
+
+The candidates: what could keep each non-empty while both threads stand at issue, and whether that needs the sibling to run Tiger (the hang's condition):
+
+| # | Queue or pipeline | What could keep it non-empty | Needs the sibling running Tiger? |
+|---|---|---|---|
+| 1 | The execution pipelines (instructions issued before the stall) | Only an instruction that itself waits on a queue below (a load miss, a `stwcx.`); otherwise they drain in cycles [inferred] | Not by itself |
+| 2 | Load-miss queue, L2 reload queue | A load waiting for memory. The observer on core 2 loaded, stored and flushed through the same L2 and memory for 56 to 80 s after each stop (2b), so the L2 and memory answered then [inferred from the records]. A cacheable miss that never returns is unlikely [inferred] | Entries can be the sibling's, issued before the stall; no sign either way [unknown] |
+| 3 | CIU, L2 and NCU store queues | A store waiting for its line (same argument as 2 [inferred]), or a caching-inhibited store a device does not take: no record either way [unknown] | The device case would need a device store by the sibling or the holder just before the stall [guess] |
+| 4 | The holder's own `tlbie` and `tlbsync` on the bus | That `ptesync` after `tlbsync` waits until the `tlbsync` has completed, and that a `tlbsync` completes when every processor (core 0 included) has finished the snooped `tlbie`, is the PowerPC architecture's meaning of the sequence [inferred; Book III is not in the files]. What a core waits for before it finishes a snooped `tlbie` is not in the text [unknown] | Yes, if core 0's own snoop must wait for its other thread's translations in flight (a D-ERAT miss or table walk; loads already translated with the old entry). This is the one place where the sibling's work could enter [guess] |
+| 5 | D-ERAT and I-ERAT miss queues, the table walk | One D-ERAT miss for both threads at a time [read, 10.7.2.3]; a walk fetches a PTE through the L2. Whether a walk can wait on a pending `tlbie` of the same core is not said [unknown] | Yes when the miss is the sibling's. The sibling runs the storm's faults (rings in T8b and T11: `vm_fault`, `pmap_copy_page`, dyld) [read]; that a miss was in flight at the stop is [guess] |
+| 6 | The snoop queue: another processor's `tlbie`, `sync` or `tlbsync` | A second `tlbie` at the same time would break the one-at-a-time rule [read, 4.2.7.6]. Tiger's `tlbie` sites are in `cacheInit` (1, boot), `handlePF` (2), the `hw_protect_gv` area (2, place 8's subroutine at 0xa2d40 among them), `hw_rem_map` (4) and `_tlbie` (1; no caller in the kernel, and no kext in `XRSN.MKE` imports it) [read: `otool`, the scratchpad's import list]. The run-time ones sit inside the four 64-bit take places [read: T6b's reading]. Our stubs add `ptesync` (switch B), never `tlbie` [read]. So a second `tlbie` is not expected [inferred] | Not as a second `tlbie`; a sibling's `sync` is row 8 |
+| 7 | A pending interrupt | Dispatch of both threads stalls until it is masked or serviced [read, 10.7.2.5]. The holder runs with EE off at the take places [read: T8b's reading], so its own are masked. The sibling with EE on takes its interrupt when its committed instructions finish; nothing in the text needs issue for that [inferred]. Core 0 takes the device interrupts: in D24n PIR 0 had `ext` 3,141,079, the others about 135,000 [read] | Yes (the sibling takes them), but the text gives no way for one to keep `ptesync` waiting [inferred] |
+| 8 | The sibling's own barrier at the same moment | Its `sync` or `isync` also stalls both threads [read, 10.7.2.10]; Tiger's mutex paths issue them (`mlckPatch_isync`, `mulckPatch_eieio` are among the last samples in D24n and D24a [read]). Two barriers of two threads at once: not covered by the text [unknown]. Only one instruction can hold the shared issue stage, so both cannot "hold at issue" in the strict sense [inferred from 10.3.3] | Yes [guess] |
+
+So [inferred]: if `ptesync` holds issue for both threads, the sibling's spinning has stopped too. What is left of the sibling is work it issued before (2, 3, 5), an interrupt (7) or a barrier (8). Of all the queues only 4, the bus completion of the holder's own `tlbie` and `tlbsync`, depends on anything outside the core, and the sibling can enter it only through core 0's own snoop of that `tlbie` (4 with 5) [guess]. The text carries no more.
+
+Against "any two threads of one core" [read]: in the four-processor runs PIR 2 and PIR 3 (core 1's pair) ran together for 643 min under the same load without a hang, and every named holder is a core-0 thread. What core 0 has that core 1 has not: PIR 0 takes the device interrupts [read: the `ext` counts]; PIR 0 is XeLL's start thread [read: `startup.S`]; core 0's TSCR and TTR against the others are [unknown] until queue row 64.
+
+**2b. The observer's stand after about a minute.**
+- **The handbook** [read]: 9.15 (17172–17180): a checkstop shuts down the PPE and the rest of the chip. Its named causes include two machine checks close together, "a watchdog timeout" and an external hardware signal. The details are left to the CBE Hardware Initialization Guide, which is not in the files. 8.7.2 (13347, 13355): an outstanding storage access "might timeout and a checkstop might occur" (the Cell's token manager). No time value for any watchdog or timeout. The words "hang detect", "hang pulse" and "recovery" do not occur in that sense.
+- **The public Xenon sources:** the Linux Xenon patch (`session-baseline/2026-12-11-linux-tlbie-src/patch-7.3-xenon0.30.diff`) has no checkstop, watchdog or hang [read]. For libxenon and xell-reloaded GitHub's code search returned nothing, even for a word they contain, so the search says nothing [unknown]. XeLL's `startup.S` (read on 12-11) sets HIDs, TSCR, TTR and CTRL, no timer of this kind [read].
+- **Our code** [read]: the observer leaves its loop only through its stop word, written only by `hangWatchObserverArm` (a new arm) and `haltRestart` (shutdown or restart). Neither runs in a hang. The observer takes no lock, takes no interrupt (EE off as XeLL left the thread: MSR 9000000002003000 in the 11-24 probe), and calls nothing. It needs only loads of Tiger's words, stores and `dcbf` to the scanout and its block, `mftb`, and one `sync` after each phase cell (5 a pass).
+- **Where it stood** [read: the photo texts]: D24n and D24a "p w", f 00. It drew the 'w' cell, then stood in the `sync` after it, the load of its stop word, or the `mftb` loop. A standing time base is out: the loop ends after 1,000,000 equal reads (`kXenonObsFrozenLimit`), and the next cell would be 'a' with f 1.
+- **The times are not one value** [read]: T8b 473 passes (about 80 s), T11 332 (56 s), `hw20` 66 s, `hw21` 60 s, D24n 373 passes (0x6dab − 0x6c36, about 67 s), D24a 329 (59 s). So 56 to 80 s, not 59 to 66.
+- **So** [inferred]: nothing in our code or Tiger's ends the observer. It stands in an access to memory, in a barrier, or because its core stops dispatching. In `hw20` and `hw21` the other thread of its core ran no Tiger (PIR 0, 1, 2 only), and it stood all the same, so its own core's sibling is not the cause.
+  - A chip timer with one fixed time would give one value. A timer read on a coarse pulse would give a window; 56 to 80 s fits a window of about 1.4 : 1 [guess, no text supports it].
+  - Whether it is a checkstop, a stall of the path to memory (on the Xbox the memory controller sits in the GPU part), or something else is [unknown].
+  - As the lead says, it is an effect either way: in every case the processors had stood 56 s or more before.
+
+**2c. The sibling on core 0 at the four named hangs** (from the photo readings in this log and the photo texts).
+
+| Hang | Holder | Sibling | Last seen doing | Age of that sample |
+|---|---|---|---|---|
+| T8b (`hw22`, PIR 0, 1, 2; 5.2 min) | PIR 0 (no marks then) | PIR 1 | Newest decrementer sample `vm_page_deactivate` +0x208 (kernel). Its `i` changed in the stop pass (it began our idle routine then). In the stop pass cpu 0 signalled it (kind 0, AST, answered) | Its last decrementer in the stop pass 0x152c, the pass the lock was taken: at most one pass (about 0.17 s) apart, order inside the pass unknown |
+| T11 (`hw23`, five; 4.6 min) | PIR 0, place 8, stage 3 | PIR 1 | Newest sample at 0x19216668, in a kext that is neither the kernel nor XenonPlatform (which one is unknown); before it `refreshCopyRows` +0x3a4 (the screen copy) and `lck_mtx_lock` +0x168. A kind-1 signal from cpu 5 reached it in the stop pass and was handled | The stop pass 0x0a04; that its `d` last changed there, as in the others, is [inferred] (the entry names the stop pass only) |
+| D24n (`hw26`, five, A on; 279.4 min) | PIR 1, place 8, stage 3 | PIR 0 | Newest sample user 0x8ef4b178 (thread perl 10587); before it `new_addr_hash` +0x10 (LR in `tws_insert`). After the stop cpu 5 signalled it (c0000405, never answered) | Record 1 of the hang watch: age 3988 ms, the holder's 3989 ms, so the sibling's last decrementer is 1 ms younger than the holder's. `d` last changed in the stop pass 0x6c36 |
+| D24a (`hw26`, five, A off; 33.7 min) | PIR 0, place 8, stage 3 | PIR 1 | Newest sample `hw_rem_map` +0x77c: the `isync` right after `mtmsrd r17`, where `hw_rem_map` turns interrupts back on before it branches to its exit (0x9da78 to 0x9da80) [read: `otool`]. So it took its last decrementer the moment it left an interrupts-off section of `hw_rem_map`, which is one of the TLB lock's take places. In the stop pass it and PIR 0 signalled each other (kind 0, answered) | `d` last changed in the stop pass 0x2f9b, the pass of the lock word: at most about 0.18 s apart |
+
+Read together [inferred]:
+- Every time, the sibling took its last decrementer in the stop pass; in D24n within 1 ms of the holder's.
+- At the sample it was in the kernel's mapping or page code twice (T8b, D24a), in user code once (D24n), in an unknown kext once (T11). In T8b and D24a cpu 0 and cpu 1 signalled each other in the stop pass.
+- What the sibling did after its last decrementer is not on the screen: with EE off it takes none, so "spinning with EE off" and "stopped at issue" look the same.
+
+**What this changes:** the lead's point stands in the text: a spinning sibling cannot hold an issue-stalled `ptesync`. If the hang is at `ptesync` itself, the one candidate in the handbook's terms is the bus completion of the holder's own `tlbie` and `tlbsync` (row 4), which the sibling can reach only through core 0's own snoop (rows 4 and 5) [guess]. That stage 3 means "at `ptesync`" and not "between it and the release" is still not separated. Nothing here needs the Xbox; D24s and row 64 are unchanged.
 
 ## 2026-12-12: the forward-progress timer (TSCR, TTR): what the handbook says, what XeLL writes, and a proposal to read it on all six threads (host lane, until 08:20 by `date`; the lead's question; reading only, nothing on the Xbox)
 
