@@ -44,3 +44,30 @@ All 209 entries of the Leopard list were compared with `/Volumes/xBox Leopard` o
   the G5).
 
 So these counts are also the counts of that disk, except for that one job.
+
+## The follow-up (the lead, after 14:12): kernels, kexts, closures, mnemonics
+
+The runs were on the G5, by its clock, at `nice 10` with a load of about 2:
+
+- the kernels and kexts: 14:17:33, 12 s and 10 s;
+- the start lists again: until 14:22:00, 170 s and 70 s.
+
+Before these runs, `vecscan.py` read only sections flagged as instructions. Both kernels' and all kexts' `__text` have
+flags 0, so the first kernel pass gave the kexts and Tiger's kernel 0 words. The scanner now also reads every section
+named `__text`. The 13:50 files above are replaced by the rerun:
+
+- Every ppc row is unchanged.
+- 10 ppc64 rows of Tiger's Accelerate, which had 0 words, are now counted.
+
+| File | What |
+|---|---|
+| `kernel-list-*.txt` | The files read: `/mach_kernel` and every file in the bundles of IOPCIFamily, IOUSBFamily (with EHCI, OHCI and the other plug-ins), IOUSBMassStorageClass, IOSCSIArchitectureModelFamily (with its plug-ins), IOStorageFamily, IOHIDFamily, IOGraphicsFamily, IONetworkingFamily and IOAudioFamily. A user plug-in in a bundle also brings its libraries into the list. |
+| `kernel-files-*.tsv`, `kernel-funcs-*.tsv`, `kernel-mnemonics-*.tsv` | The counts, the functions with AltiVec words or capability reads, and the words per mnemonic. |
+| `mnemonics-*.tsv` | For the start lists: the AltiVec words per file, slice and mnemonic. |
+| `closure-*.tsv` | Per program of the start list: the words of the 22 and of the 35 in the program and in all the libraries it loads, and the files holding words of the 22. Made by `tools/vecclosure.py`. |
+
+| Criterion (written at 14:17) | Result |
+|---|---|
+| K1 | **Pass.** `otool -tv` gives 1,005 for Leopard's kernel, 1,005 for Tiger's kernel and 0 for `IOUSBFamily`; the scanner gives the same. |
+| K2 | **Pass.** No ppc row of a kernel or kext binary has 0 words (0 of 60 and 0 of 59). |
+| K3 | **Pass** for every ppc row and for Leopard's ppc64 rows. Tiger's 10 ppc64 Accelerate rows changed, as described above. |

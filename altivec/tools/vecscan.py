@@ -21,7 +21,8 @@
 # bits) or primary 31 with one of the table's X-form extended opcodes and
 # bit 31 clear. Reserved fields are not checked. Words with primary 4 and no
 # form of the table are counted apart (op4_other: data or not AltiVec).
-# Only sections marked as holding instructions are read.
+# Read: sections marked as holding instructions, and every section named __text
+# (the kernels' and the kexts' __text carry no flag).
 #
 # Capability evidence, per function (the symbol before the word):
 #   cap_word  lwz rD,-32736(0): the word at 0xFFFF8020, _COMM_PAGE_CPU_CAPABILITIES
@@ -181,6 +182,7 @@ def scan_slice(data, off, size, tbl):
     is64, secs, libs, symtab, ftype = r
     keys, names = symbols(data, off, is64, symtab)
     funcs = {}
+    mns = {}
     tot = dict(words=0, av=0, moves=0, emu=0, trap22=0, stream=0, vrsave=0, op4_other=0,
                cap_word=0, cap_test=0, cap_byte=0, ppcf=0)
 
@@ -191,8 +193,8 @@ def scan_slice(data, off, size, tbl):
         return names[i]
 
     for (sect, addr, sz, soff, flags) in secs:
-        if not (flags & (S_ATTR_PURE_INSTRUCTIONS | S_ATTR_SOME_INSTRUCTIONS)):
-            continue
+        if not (flags & (S_ATTR_PURE_INSTRUCTIONS | S_ATTR_SOME_INSTRUCTIONS)) and sect != '__text':
+            continue            # kernels' and kexts' __text carry no instruction flag
         if soff == 0 or sz == 0:
             continue
         raw = data[off + soff:off + soff + sz - (sz % 4)]
@@ -261,6 +263,7 @@ def scan_slice(data, off, size, tbl):
             f = funcs.setdefault(fn(addr + 4 * i), [0] * 9)
             f[0] += 1
             tot['av'] += 1
+            mns[mn] = mns.get(mn, 0) + 1
             if mn in EMU_SET:
                 f[1] += 1
                 tot['emu'] += 1
@@ -272,7 +275,7 @@ def scan_slice(data, off, size, tbl):
             if mn in MOVES or (mn in ('vxor', 'vor') and ((w >> 16) & 31) == ((w >> 11) & 31)):
                 f[8] += 1
                 tot['moves'] += 1
-    return is64, libs, tot, funcs, len(keys), ftype
+    return is64, libs, tot, funcs, len(keys), ftype, mns
 
 
 def resolve(root, path, loader):
@@ -321,6 +324,8 @@ def main():
     tbl = read_table(table)
     if '--only' in sys.argv:
         roots = [(sys.argv[sys.argv.index('--only') + 1], 'only')]
+    elif '--files' in sys.argv:
+        roots = [(l.strip(), 'list') for l in open(sys.argv[sys.argv.index('--files') + 1]) if l.strip()]
     else:
         roots = [(p, 'start list') for p in PROGRAMS] + launchd_programs(root, outdir)
     real = {}
@@ -334,6 +339,8 @@ def main():
     files.write('#path\tkind\tslice\tsubtype\twords\tav\temu\ttrap22\tstream\tvrsave\top4_other\t'
                 'av_funcs\tav_funcs_marked\tcap_word\tcap_test\tcap_byte\tppcf\tsysctl\tsyms\twhy\tmoves\tav_funcs_moves_only\n')
     funcf = open(os.path.join(outdir, 'funcs.tsv'), 'w')
+    mnf = open(os.path.join(outdir, 'mnemonics.tsv'), 'w')
+    mnf.write('#path\tslice\tmnemonic (base form; record and T variants counted under it)\tcount\n')
     funcf.write('#path\tslice\tfunction\tav\temu\ttrap22\tvrsave\tcap_word\tcap_test\tcap_byte\tppcf\tmarked\tmoves\n')
     while todo:
         p = todo.pop(0)
@@ -364,7 +371,9 @@ def main():
             r = scan_slice(data, so, ssz, tbl)
             if r is None:
                 continue
-            is64, libs, tot, funcs, nsyms, ftype = r
+            is64, libs, tot, funcs, nsyms, ftype, mns = r
+            for k in sorted(mns):
+                mnf.write('%s\t%s\t%s\t%d\n' % (p, tag, k, mns[k]))
             kind = {2: 'prog', 6: 'lib', 7: 'dyld', 8: 'bundle'}.get(ftype, str(ftype))
             if tag == 'ppc':
                 for lib in libs:

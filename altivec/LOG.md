@@ -1557,6 +1557,210 @@ agent), all in the launchd-258.25 tag of
 for a moment, and was removed in the next command. Since then, everything
 is in `~/osx360-build/altivec/vecscan/`.
 
+## 2026-12-12: the 22 forms in the kernel and the kexts; the first of the 22 in a start; d11 under Leopard (the lead, after 14:12; host lane, G5 only)
+
+The lead passed on what `firmware` found: Leopard sees the Xenon as a 970
+(subtype 100), so 7400 slices start; and `avcold` started Tiger on 12-07
+with XenonPlatform d11 emulating the 22 forms. Two files with AltiVec
+visible are being built for a possible second step (the owner decides):
+`LEO2.ELF`, the default's drivers without an emulator, and `LEO3.ELF`, with
+`XAVC.MKE` (d11's emulator). The three questions:
+
+1. The 22 trapping forms in kernel code: Leopard's `mach_kernel` and the
+   kexts of a USB start. Tiger's as the comparison.
+2. With AltiVec visible: the first file of a start to run one of the 22
+   without an emulator, and the words outside the emulator's forms with it.
+3. Does d11 take a trap in supervisor mode?
+
+The rules are as before: read in place, counts and names only, nothing on
+the Xbox.
+
+**A fault found before the counted run (14:17).** The first kernel pass read
+only sections flagged as instructions. In both kernels' and all kexts'
+`__text`, the flags are 0. So the kexts (43 of 43 bundles' binaries) and
+Tiger's kernel showed 0 words. The 12-12 counts of the start list are not
+affected: none of its 330 rows has 0 words. `vecscan.py` now also reads every
+section named `__text`.
+
+### Pass criteria for the rerun, written at 14:17
+
+- **K1** For both kernels and for `IOUSBFamily`, the scanner's AltiVec
+  words in `__text` equal `otool -tv`'s lines with one of the 175 forms.
+- **K2** No ppc row of a kernel or kext binary has 0 words.
+- **K3** The start-list rerun (with the per-mnemonic counts added) gives
+  the same totals as the 13:50 run, per file and slice.
+
+### Runs and results
+
+The runs were on the G5, by its clock:
+
+- kernels and kexts: 14:17:33 (12 s and 10 s);
+- the start lists again: until 14:22:00 (170 s and 70 s);
+- load about 2, `nice 10`.
+
+One mishap on the G5: `pkill` does not exist on Leopard. The old run of
+14:14:29 therefore went on while I cleared its folders. It finished at about
+14:17:40 and wrote `list.tsv`, `missing.txt` and `done2.flag` into the new
+folders. The new run overwrote the two lists, and I removed the flag before
+waiting on it.
+
+- **K1 pass.** `otool -tv` gives 1,005 (Leopard's kernel), 1,005 (Tiger's
+  kernel) and 0 (`IOUSBFamily`), equal to the scanner.
+- **K2 pass.** No ppc row of a kernel or kext has 0 words (0 of 60, 0 of
+  59).
+- **K3 pass** for every ppc row and for every Leopard row. 10 ppc64 rows of
+  Tiger's Accelerate, which had 0 words at 13:50 (the same flag-less
+  `__text`), are now counted. The tables of 13:50 used only ppc rows, so
+  they stand. The results folder holds the rerun.
+
+### 1. The 22 in code that runs in the kernel
+
+| | Leopard 10.5.8 (xnu-1228.15.4) | Tiger 10.4.11 (xnu-792.24.17) |
+|---|---|---|
+| `mach_kernel`: AltiVec words (moves) | 1,005 (726) | 1,005 (726) |
+| of the 35 | 10: `dss` 6, `mtvscr` 2, `mfvscr` 1, `vpkpx` 1 | the same |
+| **of the 22** | **0** | **0** |
+| Kext binaries of the list | 43, **0 AltiVec words** | 42, **0 AltiVec words** |
+| User plug-ins in those bundles | `SCSITaskLib` 16 (moves, none of the 22) | `IOUSBLib`, `SCSITaskLib`, `IOHIDLib` 24 each (moves) |
+
+The kexts read: IOPCIFamily; IOUSBFamily with all its plug-ins (EHCI, OHCI,
+UHCI, Hub, ...); IOUSBMassStorageClass; IOSCSIArchitectureModelFamily with
+its plug-ins; IOStorageFamily; IOHIDFamily; IOGraphicsFamily;
+IONetworkingFamily with its plug-ins; IOAudioFamily.
+
+The kernel's AltiVec words, by function:
+
+| Function | Words |
+|---|---|
+| `_AltivecAssist` | 382 |
+| `_fctx_test` | 191 |
+| `_spinlock_relinquish` | 90 |
+| `_bcopy_g4` | 85 |
+| `_bcopy_g3` | 56 |
+| `_pmap_copy_page` | 48 |
+| `_vec_switch` | 40 |
+| `__start` | 36 |
+| `_stVectors` | 35 |
+| `_memset_g4` | 20 |
+| `_memset_g3` | 12 |
+| `_toss_live_vec` | 4 |
+| six more | 1 each |
+
+- The 90 after `_spinlock_relinquish` are probably commpage routines
+  without their own symbol (inferred).
+- `bcopy_g4` and `memset_g4` are commpage routines: they run in user mode
+  when the commpage picks them (inferred from the names; `firmware`: the
+  same 11 routines as Tiger).
+- The four forms of the 35 in the kernel work in supervisor mode on the
+  Xenon (census, 12-07).
+- **So Apple's kernel and these kexts run none of the 22 (read: count 0).**
+  Our own kexts (`XRSN.MKE`, `XAVC.MKE`) were not scanned; they are not on
+  the G5's volumes.
+
+### 2. With AltiVec visible
+
+**`LEO2.ELF`, no emulator.** The `closure-leopard.tsv` table gives, per
+program, the words of the 22 in it and in every library it loads.
+
+1. **Kernel, commpage, `dyld`, `launchd`, `launchctl`, libSystem: 0 of the
+   22** (read). The compiler's copies and clears that stop `LEO1` work with
+   AltiVec visible: 150 of the 175 forms ran equal to the G5 on the Xenon
+   (census).
+2. **All LaunchDaemon programs but four load no library with the 22**
+   (read). That includes `configd`, `syslogd`, `securityd`,
+   `DirectoryService`, `mDNSResponder`, `kextd`, `diskarbitrationd`, `mds`,
+   `coreservicesd` and `ATSServer`.
+   - The four are `socketfilterfw` (`com.apple.alf.agent`), `blued`,
+     `ifcstart` and `RFBRegisterMDNS`. They load 2,717 to 2,999 words of
+     the 22, all in libraries: vImage 1,690, CoreGraphics 562, libJPEG 189,
+     libvMisc 151, ColorSync 48, ATS 43, libvDSP 34, and in two of them
+     QuartzCore 260.
+   - Whether they run any of them is not known. None of them is a drawing
+     program (inferred from what they are).
+3. **The first expected to run one of the 22 is `WindowServer`, at its
+   first composite** (inferred). Its own binary has none, but it loads
+   2,717 words of the 22. CoreGraphics' compositing routines hold them:
+   - `_layer_blit_stack`: 213 of the 22;
+   - `_CGSColorMaskCopyARGB8888`: 68.
+   - In Tiger these two functions hold none of the 22 (read), so they are
+     new in Leopard.
+   - Then `loginwindow`, which loads 2,999. If the desktop picture is a
+     JPEG, as Leopard's default `Aurora.jpg` is (inferred: which picture
+     the disk shows was not read), libJPEG's `__cg_vec_jpeg_idct_islow`
+     holds 60 of the 22, as in Tiger.
+   - Without an emulator that is SIGILL in `WindowServer`. So `LEO2`
+     should pass the boot daemons and stop at the window server (inferred).
+     How loginwindow handles a crashing WindowServer was not read.
+   - By mnemonic, the 22 in the start's ppc code: `vmhraddshs` 1,629 (999
+     of them in VideoToolbox, 180 in CoreGraphics), `vmsumshm` 1,182,
+     `vmulouh` 360, `vmladduhm` 264, `vmulosh` 256, `vsum4ubs` 232,
+     `vmhaddshs` 213, and the rest under 180 each (`mnemonics-leopard.tsv`).
+
+**`LEO3.ELF`, with `XAVC.MKE` (d11).**
+
+- **No word of a start traps outside the emulator's forms.**
+  - Every primary-opcode-4 word in the instruction sections is one of the
+    175 forms: 0 others, in both systems (read).
+  - Of the 175, only the 22 trap on the Xenon (census), and AV-4's
+    emulator takes all 22 (E8).
+  - d11 takes only primary 4 (`xav_decide`). The stream forms (primary 31)
+    do not trap (census).
+  - The three forms that differ from the G5 without a trap: `vsl` 140,
+    `vsr` 162 and `vlogefp` 26 words in the start. Most are in libvMisc;
+    `vlogefp` is also in vImage 10, VideoToolbox 8, QuartzCore 6 and
+    libGLProgrammability 2. The kernel has 1 `vlogefp`. They differ only
+    where the manual allows (12-07 verdict).
+- **But d11 as built does not fit Leopard's kernel** (read in both kernels'
+  code on the G5). d11 takes the thread's `per_proc` at thread + 0x200
+  and `curctx` at + 0x1B0 (`xenon_av_hook.c`:77-78, Tiger's values from
+  `KERNEL-DESIGN.md`). In Leopard's kernel the same instructions use
+  **+ 0x240 and + 0x1F0**:
+  - `vec_save` at 0xb2648 and `toss_live_vec` at 0xb2bac:
+    `mfspr sprg1; lwz r,0x240(r)`;
+  - `find_user_vec` at 0xae110 and `find_user_vec_curr` at 0xafdbc:
+    `lwz r,0x1f0(r29)`.
+  - Tiger's kernel, in the same functions: 0x200 and 0x1b0.
+- **The rest of d11's layout is the same in both:**
+  - per_proc `VMX_owner` + 0x34, `facility_context` `VMXcpu` + 0x18 and
+    `VMXsave` + 0x10 (the same instructions in both kernels, read);
+  - the savearea fields, per_proc `cpu_number` and `spcFlags`,
+    `pfAltivec`, `runningVM`, `T_PROGRAM`, and the hook's call at the top
+    of `trap()` before interrupts are enabled (read in the source of both
+    tags, through a fetch agent);
+  - `Emulate64` stores the word and the pass flag into `save_misc2` and
+    `save_misc3` in both kernels (the same `stw` to 0x58 and 0x5c, read).
+- **What happens under Leopard** (inferred): at every program trap, and the
+  22 are program traps, d11 reads its `per_proc` pointer from the wrong
+  field.
+  - Its counters stay in its own array (indexed by `cpu_number & mask`,
+    read).
+  - But `cpu_number`, `spcFlags` and `VMX_owner` are read through an
+    unknown pointer. A bad one faults in the trap handler with interrupts
+    off: a panic.
+  - A readable one gives a wrong owner check, a refusal and SIGILL, as in
+    `LEO2`.
+  - So `LEO3` as built is not "the emulator on Leopard". It needs d11 with
+    the two Leopard offsets: platform's files (note in
+    `coordination/notes/platform.md`).
+
+### 3. Does d11 take a trap in supervisor mode?
+
+**Yes (read).** In `xenon_av_hook.c` on `platform/av6-cold` `9084ffc`
+(XenonPlatform 0.0.5d11), `xav_decide` emulates a trap with MSR[PR] = 0
+when all of these hold:
+
+- MSR[VEC] was on;
+- translation was on (IR and DR);
+- the word read at SRR0 equals the saved word.
+
+It counts it as `emulated_kernel`. The cold case (VEC off) is user mode
+only.
+
+`av5-host`, in `main` since `9cdabb8`, is the user-mode harness on the G5;
+the kernel hook is only on `platform/av6-cold`, not in `main`. Apple's
+kernel and the kexts above hold none of the 22, so in a start the
+supervisor path is not needed for Apple's code (inferred).
+
 ## Next step
 
 - **2026-12-12, the Leopard count** (the lead, 13:38): done, see "AltiVec
@@ -1564,8 +1768,15 @@ is in `~/osx360-build/altivec/vecscan/`.
   AltiVec hidden: `/bin/launchctl` dies of SIGILL at its first
   `launch_msg()` (libSystem's `launchd_msg_send` clears a structure with
   `vxor`/`stvx`), so no LaunchDaemon starts. Leopard needs AltiVec
-  visible. Nothing more unless the lead asks. Open: what subtype Leopard's
-  kernel reports on the Xbox; where the stripped executables' words sit.
+  visible. Open: where the stripped executables' words sit. (The
+  subtype: `firmware` read 970, 100; 7400 slices start.)
+- **2026-12-12, the follow-up** (the lead, after 14:12): see "the 22 forms
+  in the kernel and the kexts". Apple's kernel and kexts hold none of the
+  22. With AltiVec visible and no emulator (`LEO2`), the first expected to
+  run one is `WindowServer` (CoreGraphics' compositor). **d11 (`LEO3`)
+  reads two thread fields at Tiger's offsets (0x200, 0x1B0); Leopard's
+  are 0x240 and 0x1F0**, so `LEO3` as built cannot emulate on Leopard and
+  may fault. That fix is platform's. Nothing more unless the lead asks.
 
 - *(This list joins the two "Next step" lists of `altivec/census` `2db450b`
   and `altivec/av5-host` `4714e00` at their merge of 2026-12-11; the

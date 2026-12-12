@@ -1,0 +1,50 @@
+#program	why	trap22_self	trap22_closure	set_closure	files with trap22 (count)
+/Library/Developer/3.1/distcc/distcclaunchdconfig	LaunchDaemons/com.apple.distccdConfig.plist	0	0	0	-
+/System/Library/CoreServices/Dock.app/Contents/MacOS/Dock	start list	0	2999	3942	vImage (1690), CoreGraphics (562), QuartzCore (260), libJPEG.dylib (189), libvMisc.dylib (151), ColorSync (48), ATS (43), libvDSP.dylib (34), libGLProgrammability.dylib (22)
+/System/Library/CoreServices/DumpPanic	LaunchDaemons/com.apple.DumpPanic.plist	0	0	0	-
+/System/Library/CoreServices/Expansion Slot Utility.app/Contents/Resources/PCIESlotCheck	LaunchAgents/com.apple.PCIESlotCheck.plist	0	2999	3942	vImage (1690), CoreGraphics (562), QuartzCore (260), libJPEG.dylib (189), libvMisc.dylib (151), ColorSync (48), ATS (43), libvDSP.dylib (34), libGLProgrammability.dylib (22)
+/System/Library/CoreServices/Finder.app/Contents/MacOS/Finder	start list	0	5178	6166	VideoToolbox (2049), vImage (1690), CoreGraphics (562), QuartzCore (260), libJPEG.dylib (189), libvMisc.dylib (151), QuickTime (124), ColorSync (48), ATS (43), libvDSP.dylib (34), libGLProgrammability.dylib (22), QuartzComposer (6)
+/System/Library/CoreServices/RemoteManagement/ARDAgent.app/Contents/MacOS/ARDAgent	LaunchAgents/com.apple.RemoteDesktop.plist	0	2999	3942	vImage (1690), CoreGraphics (562), QuartzCore (260), libJPEG.dylib (189), libvMisc.dylib (151), ColorSync (48), ATS (43), libvDSP.dylib (34), libGLProgrammability.dylib (22)
+/System/Library/CoreServices/RemoteManagement/AppleVNCServer.bundle/Contents/MacOS/AppleVNCServer	LaunchAgents/com.apple.ScreenSharing.plist	84	3083	4026	vImage (1690), CoreGraphics (562), QuartzCore (260), libJPEG.dylib (189), libvMisc.dylib (151), AppleVNCServer (84), ColorSync (48), ATS (43), libvDSP.dylib (34), libGLProgrammability.dylib (22)
+/System/Library/CoreServices/RemoteManagement/AppleVNCServer.bundle/Contents/Support/RFBRegisterMDNS	LaunchDaemons/com.apple.RFBRegisterMDNS_RemoteManagement.plist	0	2999	3942	vImage (1690), CoreGraphics (562), QuartzCore (260), libJPEG.dylib (189), libvMisc.dylib (151), ColorSync (48), ATS (43), libvDSP.dylib (34), libGLProgrammability.dylib (22)
+/System/Library/CoreServices/ServerScanner	LaunchAgents/com.apple.ServerScanner.plist	0	0	0	-
+/System/Library/CoreServices/Spotlight.app/Contents/MacOS/Spotlight	LaunchAgents/com.apple.Spotlight.plist	0	5178	6166	VideoToolbox (2049), vImage (1690), CoreGraphics (562), QuartzCore (260), libJPEG.dylib (189), libvMisc.dylib (151), QuickTime (124), ColorSync (48), ATS (43), libvDSP.dylib (34), libGLProgrammability.dylib (22), QuartzComposer (6)
+/System/Library/CoreServices/SystemUIServer.app/Contents/MacOS/SystemUIServer	start list	0	2999	3942	vImage (1690), CoreGraphics (562), QuartzCore (260), libJPEG.dylib (189), libvMisc.dylib (151), ColorSync (48), ATS (43), libvDSP.dylib (34), libGLProgrammability.dylib (22)
+/System/Library/CoreServices/coreservicesd	start list	0	0	0	-
+/System/Library/CoreServices/loginwindow.app/Contents/MacOS/loginwindow	start list	0	2999	3942	vImage (1690), CoreGraphics (562), QuartzCore (260), libJPEG.dylib (189), libvMisc.dylib (151), ColorSync (48), ATS (43), libvDSP.dylib (34), libGLProgrammability.dylib (22)
+/System/Library/CoreServices/pbs	LaunchAgents/com.apple.pbs.plist	0	2717	3398	vImage (1690), CoreGraphics (562), libJPEG.dylib (189), libvMisc.dylib (151), ColorSync (48), ATS (43), libvDSP.dylib (34)
+/System/Library/Frameworks/ApplicationServices.framework/Frameworks/ATS.framework/Support/ATSServer	start list	0	0	0	-
+/System/Library/Frameworks/ApplicationServices.framework/Frameworks/CoreGraphics.framework/Resources/WindowServer	start list	0	2717	3398	vImage (1690), CoreGraphics (562), libJPEG.dylib (189), libvMisc.dylib (151), ColorSync (48), ATS (43), libvDSP.dylib (34)
+/System/Library/Frameworks/CoreServices.framework/Frameworks/Metadata.framework/Support/mds	LaunchDaemons/com.apple.metadata.mds.plist	0	0	0	-
+/System/Library/Frameworks/CoreServices.framework/Versions/A/Frameworks/CarbonCore.framework/Versions/A/Support/fseventsd	LaunchDaemons/com.apple.fseventsd.plist	0	0	0	-
+/System/Library/PrivateFrameworks/CoreRAID.framework/Resources/CoreRAIDServer	LaunchDaemons/com.apple.CoreRAID.plist	0	0	0	-
+/System/Library/PrivateFrameworks/MobileDevice.framework/Versions/A/Resources/usbmuxd	LaunchDaemons/com.apple.usbmuxd.plist	0	0	0	-
+/bin/launchctl	start list	0	0	0	-
+/sbin/SystemStarter	LaunchDaemons/com.apple.SystemStarter.plist	0	0	0	-
+/sbin/dynamic_pager	LaunchDaemons/com.apple.dynamic_pager.plist	0	0	0	-
+/sbin/launchd	start list	0	0	0	-
+/sbin/nfsd	LaunchDaemons/com.apple.nfsd.plist	0	0	0	-
+/usr/libexec/ApplicationFirewall/socketfilterfw	LaunchDaemons/com.apple.alf.agent.plist	0	2717	3398	vImage (1690), CoreGraphics (562), libJPEG.dylib (189), libvMisc.dylib (151), ColorSync (48), ATS (43), libvDSP.dylib (34)
+/usr/libexec/autofsd	LaunchDaemons/com.apple.autofsd.plist	0	0	0	-
+/usr/libexec/bootlog	LaunchDaemons/com.apple.bootlog.plist	0	0	0	-
+/usr/libexec/dirhelper	LaunchDaemons/com.apple.bsd.dirhelper.plist	0	0	0	-
+/usr/libexec/firmwaresyncd	LaunchDaemons/com.apple.firmwaresyncd.plist	0	0	0	-
+/usr/libexec/hidd	LaunchDaemons/com.apple.hidd.plist	0	0	0	-
+/usr/libexec/ifcstart	LaunchDaemons/com.apple.IFCStart.plist	0	2999	3942	vImage (1690), CoreGraphics (562), QuartzCore (260), libJPEG.dylib (189), libvMisc.dylib (151), ColorSync (48), ATS (43), libvDSP.dylib (34), libGLProgrammability.dylib (22)
+/usr/libexec/kextd	LaunchDaemons/com.apple.kextd.plist	0	0	0	-
+/usr/libexec/scsid	LaunchDaemons/com.apple.scsid.plist	0	0	0	-
+/usr/sbin/DirectoryService	LaunchDaemons/com.apple.DirectoryServices.plist	0	0	0	-
+/usr/sbin/KernelEventAgent	LaunchDaemons/com.apple.KernelEventAgent.plist	0	0	0	-
+/usr/sbin/blued	LaunchDaemons/com.apple.blued.plist	0	2717	3398	vImage (1690), CoreGraphics (562), libJPEG.dylib (189), libvMisc.dylib (151), ColorSync (48), ATS (43), libvDSP.dylib (34)
+/usr/sbin/configd	LaunchDaemons/com.apple.configd.plist	0	0	0	-
+/usr/sbin/cron	LaunchDaemons/com.vix.cron.plist	0	0	0	-
+/usr/sbin/cupsd	LaunchDaemons/org.cups.cupsd.plist	0	0	0	-
+/usr/sbin/diskarbitrationd	LaunchDaemons/com.apple.diskarbitrationd.plist	0	0	0	-
+/usr/sbin/kdcmond	LaunchDaemons/com.apple.kdcmond.plist	0	0	0	-
+/usr/sbin/mDNSResponder	LaunchDaemons/com.apple.mDNSResponder.plist	0	0	0	-
+/usr/sbin/pboard	start list	0	0	0	-
+/usr/sbin/rpc.statd	LaunchDaemons/com.apple.statd.notify.plist	0	0	0	-
+/usr/sbin/securityd	LaunchDaemons/com.apple.securityd.plist	0	0	0	-
+/usr/sbin/syslogd	LaunchDaemons/com.apple.syslogd.plist	0	0	0	-
+/usr/sbin/update	LaunchDaemons/com.apple.update.plist	0	0	0	-
+/usr/sbin/ypbind	LaunchDaemons/com.apple.nis.ypbind.plist	0	0	0	-

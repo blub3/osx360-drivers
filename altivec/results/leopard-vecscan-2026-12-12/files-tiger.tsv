@@ -1,6 +1,6 @@
 #path	kind	slice	subtype	words	av	emu	trap22	stream	vrsave	op4_other	av_funcs	av_funcs_marked	cap_word	cap_test	cap_byte	ppcf	sysctl	syms	why	moves	av_funcs_moves_only
 /usr/lib/dyld	dyld	ppc	0	69666	3	0	0	0	3	0	1	0	0	0	0	0	-	1262	start list	3	1
-/usr/lib/dyld	dyld	ppc64	0	0	0	0	0	0	0	0	0	0	0	0	0	0	-	6271	start list	0	0
+/usr/lib/dyld	dyld	ppc64	0	176245	3	0	0	0	3	0	1	0	1	0	0	0	-	6271	start list	3	1
 /sbin/launchd	prog	ppc	0	11669	0	0	0	0	0	0	0	0	0	0	0	0	-	255	start list	0	0
 /bin/launchctl	prog	ppc	0	5415	0	0	0	0	0	0	0	0	0	0	0	0	-	84	start list	0	0
 /System/Library/CoreServices/loginwindow.app/Contents/MacOS/loginwindow	prog	ppc	0	66232	72	0	0	0	4	0	1	0	0	0	0	0	-	17	start list	72	1
@@ -18,7 +18,7 @@
 /usr/sbin/cron	prog	ppc	0	5627	0	0	0	0	0	0	0	0	0	0	0	0	-	17	LaunchDaemons/com.vix.cron.plist	0	0
 /usr/lib/libbsm.dylib	lib	ppc	0	8361	0	0	0	0	0	0	0	0	0	0	0	0	-	224	loaded by /sbin/launchd	0	0
 /usr/lib/libSystem.B.dylib	lib	ppc	0	426155	108	0	0	0	18	0	9	4	3	0	2	0	-	5803	loaded by /sbin/launchd	108	9
-/usr/lib/libSystem.B.dylib	lib	ppc64	0	0	0	0	0	0	0	0	0	0	0	0	0	0	-	7774	loaded by /sbin/launchd	0	0
+/usr/lib/libSystem.B.dylib	lib	ppc64	0	414433	102	0	0	0	12	0	9	4	3	0	2	0	-	7774	loaded by /sbin/launchd	102	9
 /System/Library/Frameworks/CoreFoundation.framework/Versions/A/CoreFoundation	lib	ppc	0	182646	0	0	0	0	0	0	0	0	0	0	0	0	-	4696	loaded by /bin/launchctl	0	0
 /usr/lib/libedit.2.dylib	lib	ppc	0	19633	0	0	0	0	0	0	0	0	0	0	0	0	-	114	loaded by /bin/launchctl	0	0
 /System/Library/Frameworks/DiskArbitration.framework/Versions/A/DiskArbitration	lib	ppc	0	8856	0	0	0	0	0	0	0	0	0	0	0	0	-	309	loaded by /System/Library/CoreServices/loginwindow.app/Contents/MacOS/loginwindow	0	0
@@ -56,7 +56,7 @@
 /System/Library/PrivateFrameworks/MobileDevice.framework/Versions/A/MobileDevice	lib	ppc64	0	95481	72	0	0	0	4	0	6	4	0	0	0	0	-	1865	loaded by /System/Library/PrivateFrameworks/MobileDevice.framework/Versions/A/Resources/usbmuxd	72	6
 /usr/lib/libgcc_s.1.dylib	lib	ppc	0	10448	0	0	0	0	0	0	0	0	0	0	0	0	-	142	loaded by /System/Library/PrivateFrameworks/MobileDevice.framework/Versions/A/Resources/usbmuxd	0	0
 /usr/lib/system/libmathCommon.A.dylib	lib	ppc	0	2518	0	0	0	0	0	0	0	0	0	0	0	0	-	52	loaded by /usr/lib/libSystem.B.dylib	0	0
-/usr/lib/system/libmathCommon.A.dylib	lib	ppc64	0	0	0	0	0	0	0	0	0	0	0	0	0	0	-	53	loaded by /usr/lib/libSystem.B.dylib	0	0
+/usr/lib/system/libmathCommon.A.dylib	lib	ppc64	0	2606	0	0	0	0	0	0	0	0	0	0	0	0	-	53	loaded by /usr/lib/libSystem.B.dylib	0	0
 /usr/lib/libauto.dylib	lib	ppc	0	17878	13	0	0	0	6	0	2	2	0	0	0	0	-	375	loaded by /System/Library/Frameworks/CoreFoundation.framework/Versions/A/CoreFoundation	9	0
 /usr/lib/libobjc.A.dylib	lib	ppc	0	20327	0	0	0	0	0	0	0	0	0	0	0	0	-	669	loaded by /System/Library/Frameworks/CoreFoundation.framework/Versions/A/CoreFoundation	0	0
 /usr/lib/libncurses.5.4.dylib	lib	ppc	0	41673	0	0	0	0	0	0	0	0	0	0	0	0	-	816	loaded by /usr/lib/libedit.2.dylib	0	0
@@ -93,8 +93,8 @@
 /System/Library/Frameworks/Carbon.framework/Versions/A/Frameworks/CarbonSound.framework/Versions/A/CarbonSound	lib	ppc	0	25611	24	0	0	0	2	0	2	0	0	0	0	0	-	978	loaded by /System/Library/Frameworks/Carbon.framework/Versions/A/Carbon	24	2
 /System/Library/Frameworks/Carbon.framework/Versions/A/Frameworks/CommonPanels.framework/Versions/A/CommonPanels	lib	ppc	0	10966	24	0	0	0	2	0	2	0	0	0	0	0	-	383	loaded by /System/Library/Frameworks/Carbon.framework/Versions/A/Carbon	24	2
 /System/Library/Frameworks/Accelerate.framework/Versions/A/Accelerate	lib	ppc	0	52	0	0	0	0	0	0	0	0	0	0	0	0	-	8	loaded by /System/Library/Frameworks/QuickTime.framework/Versions/A/QuickTime	0	0
-/System/Library/Frameworks/Accelerate.framework/Versions/A/Accelerate	lib	ppc64	0	0	0	0	0	0	0	0	0	0	0	0	0	0	-	7	loaded by /System/Library/Frameworks/QuickTime.framework/Versions/A/QuickTime	0	0
-/usr/lib/libstdc++.6.dylib	lib	ppc64	0	0	0	0	0	0	0	0	0	0	0	0	0	0	-	5019	loaded by /System/Library/Frameworks/QuickTime.framework/Versions/A/QuickTime	0	0
+/System/Library/Frameworks/Accelerate.framework/Versions/A/Accelerate	lib	ppc64	0	22	0	0	0	0	0	0	0	0	0	0	0	0	-	7	loaded by /System/Library/Frameworks/QuickTime.framework/Versions/A/QuickTime	0	0
+/usr/lib/libstdc++.6.dylib	lib	ppc64	0	92913	0	0	0	0	0	0	0	0	0	0	0	0	-	5019	loaded by /System/Library/Frameworks/QuickTime.framework/Versions/A/QuickTime	0	0
 /usr/lib/libstdc++.6.dylib	lib	ppc	0	91627	0	0	0	0	0	0	0	0	0	0	0	0	-	4863	loaded by /System/Library/Frameworks/QuickTime.framework/Versions/A/QuickTime	0	0
 /System/Library/Frameworks/CoreServices.framework/Versions/A/Frameworks/CarbonCore.framework/Versions/A/CarbonCore	lib	ppc	0	234676	24	0	0	0	2	0	2	0	0	0	0	0	hw.optional.altivec	7584	loaded by /System/Library/Frameworks/CoreServices.framework/Versions/A/CoreServices	24	2
 /System/Library/Frameworks/CoreServices.framework/Versions/A/Frameworks/OSServices.framework/Versions/A/OSServices	lib	ppc	0	105535	24	0	0	0	2	0	2	0	0	0	0	0	-	4027	loaded by /System/Library/Frameworks/CoreServices.framework/Versions/A/CoreServices	24	2
@@ -122,15 +122,15 @@
 /System/Library/Frameworks/CoreVideo.framework/Versions/A/CoreVideo	lib	ppc	0	23187	0	0	0	0	0	0	0	0	0	0	0	0	-	786	loaded by /System/Library/Frameworks/QuartzCore.framework/Versions/A/QuartzCore	0	0
 /usr/lib/libiconv.2.dylib	lib	ppc	0	20928	0	0	0	0	0	0	0	0	0	0	0	0	-	19	loaded by /usr/lib/libxml2.2.dylib	0	0
 /System/Library/Frameworks/Accelerate.framework/Versions/A/Frameworks/vImage.framework/Versions/A/vImage	lib	ppc	0	231050	39712	894	857	0	530	0	176	0	0	0	0	0	-	616	loaded by /System/Library/Frameworks/Accelerate.framework/Versions/A/Accelerate	16301	0
-/System/Library/Frameworks/Accelerate.framework/Versions/A/Frameworks/vImage.framework/Versions/A/vImage	lib	ppc64	0	0	0	0	0	0	0	0	0	0	0	0	0	0	-	678	loaded by /System/Library/Frameworks/Accelerate.framework/Versions/A/Accelerate	0	0
-/System/Library/Frameworks/Accelerate.framework/Versions/A/Frameworks/vecLib.framework/Versions/A/vecLib	lib	ppc64	0	0	0	0	0	0	0	0	0	0	0	0	0	0	-	8	loaded by /System/Library/Frameworks/Accelerate.framework/Versions/A/Accelerate	0	0
+/System/Library/Frameworks/Accelerate.framework/Versions/A/Frameworks/vImage.framework/Versions/A/vImage	lib	ppc64	0	247794	39788	894	857	0	536	0	178	0	0	0	0	0	-	678	loaded by /System/Library/Frameworks/Accelerate.framework/Versions/A/Accelerate	16378	2
+/System/Library/Frameworks/Accelerate.framework/Versions/A/Frameworks/vecLib.framework/Versions/A/vecLib	lib	ppc64	0	25	0	0	0	0	0	0	0	0	0	0	0	0	-	8	loaded by /System/Library/Frameworks/Accelerate.framework/Versions/A/Accelerate	0	0
 /System/Library/Frameworks/Accelerate.framework/Versions/A/Frameworks/vecLib.framework/Versions/A/vecLib	lib	ppc	0	53	0	0	0	0	0	0	0	0	0	0	0	0	-	6513	loaded by /System/Library/Frameworks/Accelerate.framework/Versions/A/Accelerate	0	0
 /System/Library/Frameworks/OpenGL.framework/Versions/A/Libraries/libGLU.dylib	lib	ppc	0	86262	24	0	0	0	2	0	2	0	0	0	0	0	-	1560	loaded by /System/Library/Frameworks/OpenGL.framework/Versions/A/OpenGL	24	2
 /System/Library/Frameworks/OpenGL.framework/Versions/A/Libraries/libGL.dylib	lib	ppc	0	31082	0	0	0	0	0	0	0	0	0	0	0	0	-	903	loaded by /System/Library/Frameworks/OpenGL.framework/Versions/A/OpenGL	0	0
 /System/Library/Frameworks/Accelerate.framework/Versions/A/Frameworks/vecLib.framework/Versions/A/libvMisc.dylib	lib	ppc	0	105689	35079	484	151	3	702	0	262	24	0	0	0	0	-	1041	loaded by /System/Library/Frameworks/Accelerate.framework/Versions/A/Frameworks/vecLib.framework/Versions/A/vecLib	11391	8
-/System/Library/Frameworks/Accelerate.framework/Versions/A/Frameworks/vecLib.framework/Versions/A/libvMisc.dylib	lib	ppc64	0	0	0	0	0	0	0	0	0	0	0	0	0	0	-	1176	loaded by /System/Library/Frameworks/Accelerate.framework/Versions/A/Frameworks/vecLib.framework/Versions/A/vecLib	0	0
+/System/Library/Frameworks/Accelerate.framework/Versions/A/Frameworks/vecLib.framework/Versions/A/libvMisc.dylib	lib	ppc64	0	110816	35090	481	151	0	702	0	234	24	0	0	0	0	-	1176	loaded by /System/Library/Frameworks/Accelerate.framework/Versions/A/Frameworks/vecLib.framework/Versions/A/vecLib	11382	3
 /System/Library/Frameworks/Accelerate.framework/Versions/A/Frameworks/vecLib.framework/Versions/A/libvDSP.dylib	lib	ppc	0	129391	18533	109	34	27	398	0	324	37	0	0	0	0	-	3546	loaded by /System/Library/Frameworks/Accelerate.framework/Versions/A/Frameworks/vecLib.framework/Versions/A/vecLib	9315	50
 /System/Library/Frameworks/Accelerate.framework/Versions/A/Frameworks/vecLib.framework/Versions/A/libBLAS.dylib	lib	ppc	0	1443406	16542	87	0	0	297	0	88	0	0	0	0	0	-	5775	loaded by /System/Library/Frameworks/Accelerate.framework/Versions/A/Frameworks/vecLib.framework/Versions/A/vecLib	6731	0
-/System/Library/Frameworks/Accelerate.framework/Versions/A/Frameworks/vecLib.framework/Versions/A/libBLAS.dylib	lib	ppc64	0	0	0	0	0	0	0	0	0	0	0	0	0	0	-	7067	loaded by /System/Library/Frameworks/Accelerate.framework/Versions/A/Frameworks/vecLib.framework/Versions/A/vecLib	0	0
+/System/Library/Frameworks/Accelerate.framework/Versions/A/Frameworks/vecLib.framework/Versions/A/libBLAS.dylib	lib	ppc64	0	1606418	16890	87	0	0	297	0	88	0	0	0	0	0	-	7067	loaded by /System/Library/Frameworks/Accelerate.framework/Versions/A/Frameworks/vecLib.framework/Versions/A/vecLib	7079	0
 /System/Library/Frameworks/Accelerate.framework/Versions/A/Frameworks/vecLib.framework/Versions/A/libLAPACK.dylib	lib	ppc	0	825882	0	0	0	0	0	0	0	0	0	0	0	0	-	1925	loaded by /System/Library/Frameworks/Accelerate.framework/Versions/A/Frameworks/vecLib.framework/Versions/A/vecLib	0	0
-/System/Library/Frameworks/Accelerate.framework/Versions/A/Frameworks/vecLib.framework/Versions/A/libLAPACK.dylib	lib	ppc64	0	0	0	0	0	0	0	0	0	0	0	0	0	0	-	5929	loaded by /System/Library/Frameworks/Accelerate.framework/Versions/A/Frameworks/vecLib.framework/Versions/A/vecLib	0	0
+/System/Library/Frameworks/Accelerate.framework/Versions/A/Frameworks/vecLib.framework/Versions/A/libLAPACK.dylib	lib	ppc64	0	913618	0	0	0	0	0	0	0	0	0	0	0	0	-	5929	loaded by /System/Library/Frameworks/Accelerate.framework/Versions/A/Frameworks/vecLib.framework/Versions/A/vecLib	0	0

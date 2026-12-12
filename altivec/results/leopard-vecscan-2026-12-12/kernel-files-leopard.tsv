@@ -1,0 +1,61 @@
+#path	kind	slice	subtype	words	av	emu	trap22	stream	vrsave	op4_other	av_funcs	av_funcs_marked	cap_word	cap_test	cap_byte	ppcf	sysctl	syms	why	moves	av_funcs_moves_only
+/mach_kernel	prog	ppc	0	991970	1005	10	0	6	31	0	18	3	0	0	0	0	-	13929	list	726	4
+/System/Library/Extensions/IOPCIFamily.kext/IOPCIFamily	1	ppc	0	15051	0	0	0	0	0	0	0	0	0	0	0	0	-	386	list	0	0
+/System/Library/Extensions/IOUSBFamily.kext/Contents/MacOS/IOUSBFamily	1	ppc	0	44386	0	0	0	0	0	0	0	0	0	0	0	0	-	1236	list	0	0
+/System/Library/Extensions/IOUSBFamily.kext/Contents/PlugIns/AppleUSBCDC.kext/Contents/MacOS/AppleUSBCDC	1	ppc	0	1030	0	0	0	0	0	0	0	0	0	0	0	0	-	38	list	0	0
+/System/Library/Extensions/IOUSBFamily.kext/Contents/PlugIns/AppleUSBCDCACMControl.kext/Contents/MacOS/AppleUSBCDCACMControl	1	ppc	0	1550	0	0	0	0	0	0	0	0	0	0	0	0	-	48	list	0	0
+/System/Library/Extensions/IOUSBFamily.kext/Contents/PlugIns/AppleUSBCDCACMData.kext/Contents/MacOS/AppleUSBCDCACMData	1	ppc	0	5288	0	0	0	0	0	0	0	0	0	0	0	0	-	120	list	0	0
+/System/Library/Extensions/IOUSBFamily.kext/Contents/PlugIns/AppleUSBCDCDMM.kext/Contents/MacOS/AppleUSBCDCDMM	1	ppc	0	3555	0	0	0	0	0	0	0	0	0	0	0	0	-	90	list	0	0
+/System/Library/Extensions/IOUSBFamily.kext/Contents/PlugIns/AppleUSBCDCECMControl.kext/Contents/MacOS/AppleUSBCDCECMControl	1	ppc	0	1847	0	0	0	0	0	0	0	0	0	0	0	0	-	46	list	0	0
+/System/Library/Extensions/IOUSBFamily.kext/Contents/PlugIns/AppleUSBCDCECMData.kext/Contents/MacOS/AppleUSBCDCECMData	1	ppc	0	2931	0	0	0	0	0	0	0	0	0	0	0	0	-	66	list	0	0
+/System/Library/Extensions/IOUSBFamily.kext/Contents/PlugIns/AppleUSBCDCEEM.kext/Contents/MacOS/AppleUSBCDCEEM	1	ppc	0	2454	0	0	0	0	0	0	0	0	0	0	0	0	-	62	list	0	0
+/System/Library/Extensions/IOUSBFamily.kext/Contents/PlugIns/AppleUSBCDCWCM.kext/Contents/MacOS/AppleUSBCDCWCM	1	ppc	0	783	0	0	0	0	0	0	0	0	0	0	0	0	-	39	list	0	0
+/System/Library/Extensions/IOUSBFamily.kext/Contents/PlugIns/AppleUSBEHCI.kext/Contents/MacOS/AppleUSBEHCI	1	ppc	0	17697	0	0	0	0	0	0	0	0	0	0	0	0	-	412	list	0	0
+/System/Library/Extensions/IOUSBFamily.kext/Contents/PlugIns/AppleUSBHub.kext/Contents/MacOS/AppleUSBHub	1	ppc	0	12599	0	0	0	0	0	0	0	0	0	0	0	0	-	234	list	0	0
+/System/Library/Extensions/IOUSBFamily.kext/Contents/PlugIns/AppleUSBMergeNub.kext/Contents/MacOS/AppleUSBMergeNub	1	ppc	0	1193	0	0	0	0	0	0	0	0	0	0	0	0	-	52	list	0	0
+/System/Library/Extensions/IOUSBFamily.kext/Contents/PlugIns/AppleUSBOHCI.kext/Contents/MacOS/AppleUSBOHCI	1	ppc	0	10402	0	0	0	0	0	0	0	0	0	0	0	0	-	232	list	0	0
+/System/Library/Extensions/IOUSBFamily.kext/Contents/PlugIns/AppleUSBOpticalMouse.kext/Contents/MacOS/AppleUSBOpticalMouse	1	ppc	0	634	0	0	0	0	0	0	0	0	0	0	0	0	-	29	list	0	0
+/System/Library/Extensions/IOUSBFamily.kext/Contents/PlugIns/AppleUSBUHCI.kext/Contents/MacOS/AppleUSBUHCI	1	ppc	0	13495	0	0	0	0	0	0	0	0	0	0	0	0	-	327	list	0	0
+/System/Library/Extensions/IOUSBFamily.kext/Contents/PlugIns/AppleUSBVideoSupport.kext/Contents/MacOS/AppleUSBVideoSupport	1	ppc	0	667	0	0	0	0	0	0	0	0	0	0	0	0	-	28	list	0	0
+/System/Library/Extensions/IOUSBFamily.kext/Contents/PlugIns/IOUSBCompositeDriver.kext/Contents/MacOS/IOUSBCompositeDriver	1	ppc	0	1833	0	0	0	0	0	0	0	0	0	0	0	0	-	69	list	0	0
+/System/Library/Extensions/IOUSBFamily.kext/Contents/PlugIns/IOUSBHIDDriver.kext/Contents/MacOS/IOUSBHIDDriver	1	ppc	0	4056	0	0	0	0	0	0	0	0	0	0	0	0	-	99	list	0	0
+/System/Library/Extensions/IOUSBFamily.kext/Contents/PlugIns/IOUSBLib.bundle/Contents/MacOS/IOUSBLib	bundle	ppc	10	8066	0	0	0	0	0	0	0	0	0	0	0	0	-	243	list	0	0
+/System/Library/Extensions/IOUSBFamily.kext/Contents/PlugIns/IOUSBUserClient.kext/Contents/MacOS/IOUSBUserClient	1	ppc	0	702	0	0	0	0	0	0	0	0	0	0	0	0	-	29	list	0	0
+/System/Library/Extensions/IOUSBMassStorageClass.kext/Contents/MacOS/IOUSBMassStorageClass	1	ppc	0	9563	0	0	0	0	0	0	0	0	0	0	0	0	-	261	list	0	0
+/System/Library/Extensions/IOSCSIArchitectureModelFamily.kext/Contents/MacOS/IOSCSIArchitectureModelFamily	1	ppc	0	28634	0	0	0	0	0	0	0	0	0	0	0	0	-	886	list	0	0
+/System/Library/Extensions/IOSCSIArchitectureModelFamily.kext/Contents/PlugIns/IOSCSIBlockCommandsDevice.kext/Contents/MacOS/IOSCSIBlockCommandsDevice	1	ppc	0	22819	0	0	0	0	0	0	0	0	0	0	0	0	-	400	list	0	0
+/System/Library/Extensions/IOSCSIArchitectureModelFamily.kext/Contents/PlugIns/IOSCSIMultimediaCommandsDevice.kext/Contents/MacOS/IOSCSIMultimediaCommandsDevice	1	ppc	0	24683	0	0	0	0	0	0	0	0	0	0	0	0	-	511	list	0	0
+/System/Library/Extensions/IOSCSIArchitectureModelFamily.kext/Contents/PlugIns/IOSCSIReducedBlockCommandsDevice.kext/Contents/MacOS/IOSCSIReducedBlockCommandsDevice	1	ppc	0	7119	0	0	0	0	0	0	0	0	0	0	0	0	-	218	list	0	0
+/System/Library/Extensions/IOSCSIArchitectureModelFamily.kext/Contents/PlugIns/SCSITaskUserClient.kext/Contents/MacOS/SCSITaskUserClient	1	ppc	0	5814	0	0	0	0	0	0	0	0	0	0	0	0	-	92	list	0	0
+/System/Library/Extensions/IOSCSIArchitectureModelFamily.kext/Contents/PlugIns/SCSITaskUserClient.kext/Contents/PlugIns/SCSITaskLib.plugin/Contents/MacOS/SCSITaskLib	bundle	ppc	10	4453	16	0	0	0	24	0	8	0	0	0	0	0	-	173	list	16	8
+/System/Library/Extensions/IOStorageFamily.kext/Contents/MacOS/IOStorageFamily	1	ppc	0	26702	0	0	0	0	0	0	0	0	0	0	0	0	-	763	list	0	0
+/System/Library/Extensions/IOHIDFamily.kext/Contents/MacOS/IOHIDFamily	1	ppc	0	62927	0	0	0	0	0	0	0	0	0	0	0	0	-	1550	list	0	0
+/System/Library/Extensions/IOHIDFamily.kext/Contents/PlugIns/IOHIDLib.plugin/Contents/MacOS/IOHIDLib	bundle	ppc	10	11564	0	0	0	0	0	0	0	0	0	0	0	0	-	301	list	0	0
+/System/Library/Extensions/IOGraphicsFamily.kext/IOGraphicsFamily	1	ppc	0	28887	0	0	0	0	0	0	0	0	0	0	0	0	-	863	list	0	0
+/System/Library/Extensions/IONetworkingFamily.kext/Contents/MacOS/IONetworkingFamily	1	ppc	0	25101	0	0	0	0	0	0	0	0	0	0	0	0	-	938	list	0	0
+/System/Library/Extensions/IONetworkingFamily.kext/Contents/PlugIns/Apple3Com3C90x.kext/Contents/MacOS/Apple3Com3C90x	1	ppc	0	7793	0	0	0	0	0	0	0	0	0	0	0	0	-	199	list	0	0
+/System/Library/Extensions/IONetworkingFamily.kext/Contents/PlugIns/Apple_DEC21x4Ethernet.kext/Contents/MacOS/Apple_DEC21x4Ethernet	1	ppc	0	12532	0	0	0	0	0	0	0	0	0	0	0	0	-	199	list	0	0
+/System/Library/Extensions/IONetworkingFamily.kext/Contents/PlugIns/AppleBCM5701Ethernet.kext/Contents/MacOS/AppleBCM5701Ethernet	1	ppc	0	17481	0	0	0	0	0	0	0	0	0	0	0	0	-	215	list	0	0
+/System/Library/Extensions/IONetworkingFamily.kext/Contents/PlugIns/AppleGMACEthernet.kext/Contents/MacOS/AppleGMACEthernet	1	ppc	0	7929	0	0	0	0	0	0	0	0	0	0	0	0	-	138	list	0	0
+/System/Library/Extensions/IONetworkingFamily.kext/Contents/PlugIns/AppleIntel8254XEthernet.kext/Contents/MacOS/AppleIntel8254XEthernet	1	ppc	0	21631	0	0	0	0	0	0	0	0	0	0	0	0	-	270	list	0	0
+/System/Library/Extensions/IONetworkingFamily.kext/Contents/PlugIns/AppleIntel8255x.kext/Contents/MacOS/AppleIntel8255x	1	ppc	0	7490	0	0	0	0	0	0	0	0	0	0	0	0	-	155	list	0	0
+/System/Library/Extensions/IONetworkingFamily.kext/Contents/PlugIns/AppleRTL8139Ethernet.kext/Contents/MacOS/AppleRTL8139Ethernet	1	ppc	0	4068	0	0	0	0	0	0	0	0	0	0	0	0	-	114	list	0	0
+/System/Library/Extensions/IONetworkingFamily.kext/Contents/PlugIns/AppleRTL8169Ethernet.kext/Contents/MacOS/AppleRTL8169Ethernet	1	ppc	0	4910	0	0	0	0	0	0	0	0	0	0	0	0	-	103	list	0	0
+/System/Library/Extensions/IONetworkingFamily.kext/Contents/PlugIns/AppleUSBEthernet.kext/Contents/MacOS/AppleUSBEthernet	1	ppc	0	8579	0	0	0	0	0	0	0	0	0	0	0	0	-	143	list	0	0
+/System/Library/Extensions/IONetworkingFamily.kext/Contents/PlugIns/AppleUSBGigEthernet.kext/Contents/MacOS/AppleUSBGigEthernet	1	ppc	0	4858	0	0	0	0	0	0	0	0	0	0	0	0	-	88	list	0	0
+/System/Library/Extensions/IONetworkingFamily.kext/Contents/PlugIns/AppleYukon2.kext/Contents/MacOS/AppleYukon2	1	ppc	0	41707	0	0	0	0	0	0	0	0	0	0	0	0	-	540	list	0	0
+/System/Library/Extensions/IONetworkingFamily.kext/Contents/PlugIns/Intel82574L.kext/Contents/MacOS/Intel82574L	1	ppc	0	20091	0	0	0	0	0	0	0	0	0	0	0	0	-	390	list	0	0
+/System/Library/Extensions/IOAudioFamily.kext/Contents/MacOS/IOAudioFamily	1	ppc	0	25487	0	0	0	0	0	0	0	0	0	0	0	0	-	886	list	0	0
+/System/Library/Extensions/IOAudioFamily.kext/Contents/PlugIns/AOAHALPlugin.bundle/Contents/MacOS/AOAHALPlugin	bundle	ppc	10	674	0	0	0	0	0	0	0	0	0	0	0	0	-	9	list	0	0
+/System/Library/Frameworks/CoreFoundation.framework/Versions/A/CoreFoundation	lib	ppc	10	239587	23	0	0	0	12	0	4	0	0	0	0	0	-	5030	loaded by /System/Library/Extensions/IOUSBFamily.kext/Contents/PlugIns/IOUSBLib.bundle/Contents/MacOS/IOUSBLib	23	4
+/System/Library/Frameworks/IOKit.framework/Versions/A/IOKit	lib	ppc	10	134194	15	0	0	0	6	0	2	0	0	0	0	0	-	1971	loaded by /System/Library/Extensions/IOUSBFamily.kext/Contents/PlugIns/IOUSBLib.bundle/Contents/MacOS/IOUSBLib	15	2
+/usr/lib/libstdc++.6.dylib	lib	ppc	10	83643	0	0	0	0	0	0	0	0	0	0	0	0	-	3453	loaded by /System/Library/Extensions/IOUSBFamily.kext/Contents/PlugIns/IOUSBLib.bundle/Contents/MacOS/IOUSBLib	0	0
+/usr/lib/libgcc_s.1.dylib	lib	ppc	0	10719	24	0	0	0	12	0	1	0	0	0	0	0	-	89	loaded by /System/Library/Extensions/IOUSBFamily.kext/Contents/PlugIns/IOUSBLib.bundle/Contents/MacOS/IOUSBLib	24	1
+/usr/lib/libSystem.B.dylib	lib	ppc	10	383549	290	0	0	0	96	0	34	4	3	0	2	0	-	6552	loaded by /System/Library/Extensions/IOUSBFamily.kext/Contents/PlugIns/IOUSBLib.bundle/Contents/MacOS/IOUSBLib	290	34
+/System/Library/Frameworks/Security.framework/Versions/A/Security	lib	ppc	10	394857	181	0	0	0	111	0	37	0	0	0	0	0	-	13366	loaded by /System/Library/Extensions/IOSCSIArchitectureModelFamily.kext/Contents/PlugIns/SCSITaskUserClient.kext/Contents/PlugIns/SCSITaskLib.plugin/Contents/MacOS/SCSITaskLib	181	37
+/System/Library/Frameworks/CoreAudio.framework/Versions/A/CoreAudio	lib	ppc	10	110457	6	0	0	0	9	0	3	0	0	0	0	0	-	3333	loaded by /System/Library/Extensions/IOAudioFamily.kext/Contents/PlugIns/AOAHALPlugin.bundle/Contents/MacOS/AOAHALPlugin	6	3
+/usr/lib/libicucore.A.dylib	lib	ppc	10	264949	27	0	0	0	21	0	7	0	0	0	0	0	-	3482	loaded by /System/Library/Frameworks/CoreFoundation.framework/Versions/A/CoreFoundation	27	7
+/usr/lib/libobjc.A.dylib	lib	ppc	10	25061	0	0	0	0	0	0	0	0	0	0	0	0	-	849	loaded by /System/Library/Frameworks/CoreFoundation.framework/Versions/A/CoreFoundation	0	0
+/usr/lib/libauto.dylib	lib	ppc	0	42689	35	0	0	0	9	0	3	1	0	0	0	0	-	525	loaded by /System/Library/Frameworks/CoreFoundation.framework/Versions/A/CoreFoundation	23	2
+/usr/lib/libz.1.dylib	lib	ppc	10	10953	0	0	0	0	0	0	0	0	0	0	0	0	-	122	loaded by /System/Library/Frameworks/IOKit.framework/Versions/A/IOKit	0	0
+/usr/lib/system/libmathCommon.A.dylib	lib	ppc	0	2435	0	0	0	0	0	0	0	0	0	0	0	0	-	49	loaded by /usr/lib/libSystem.B.dylib	0	0

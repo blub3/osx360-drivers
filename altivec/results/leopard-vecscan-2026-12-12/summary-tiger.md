@@ -6,11 +6,11 @@
 | /System/Library/CoreServices/coreservicesd | prog | 0 | 683 | 0 | 0 | 0 | 0 | 0 / 0 / 0 / 0 / 0 / 0 | 0 | 0, 0, 0, 0 | - | - | - |
 | /System/Library/CoreServices/loginwindow.app/Contents/MacOS/loginwindow | prog | 0 | 66232 | 72 | 0 | 0 | 4 | 0 / 0 / 0 / 0 / 0 / 1 | 72 | 0, 0, 0, 0 | - | - | - |
 | /System/Library/Frameworks/Accelerate.framework/Versions/A/Accelerate | lib | 0 | 52 | 0 | 0 | 0 | 0 | 0 / 0 / 0 / 0 / 0 / 0 | 0 | 0, 0, 0, 0 | - | 0 | - |
-| /System/Library/Frameworks/Accelerate.framework/Versions/A/Frameworks/vImage.framework/Versions/A/vImage | lib | 0 | 231050 | 39712 | 894 | 857 | 530 | 0 / 176 / 0 / 0 / 0 / 0 | 39712 | 0, 0, 0, 0 | - | 0 | - |
-| /System/Library/Frameworks/Accelerate.framework/Versions/A/Frameworks/vecLib.framework/Versions/A/libBLAS.dylib | lib | 0 | 1443406 | 16542 | 87 | 0 | 297 | 0 / 88 / 0 / 0 / 0 / 0 | 16542 | 0, 0, 0, 0 | - | 0 | - |
+| /System/Library/Frameworks/Accelerate.framework/Versions/A/Frameworks/vImage.framework/Versions/A/vImage | lib | 0 | 231050 | 39712 | 894 | 857 | 530 | 0 / 176 / 0 / 0 / 0 / 0 | 39712 | 0, 0, 0, 0 | - | 39788 | - |
+| /System/Library/Frameworks/Accelerate.framework/Versions/A/Frameworks/vecLib.framework/Versions/A/libBLAS.dylib | lib | 0 | 1443406 | 16542 | 87 | 0 | 297 | 0 / 88 / 0 / 0 / 0 / 0 | 16542 | 0, 0, 0, 0 | - | 16890 | - |
 | /System/Library/Frameworks/Accelerate.framework/Versions/A/Frameworks/vecLib.framework/Versions/A/libLAPACK.dylib | lib | 0 | 825882 | 0 | 0 | 0 | 0 | 0 / 0 / 0 / 0 / 0 / 0 | 0 | 0, 0, 0, 0 | - | 0 | - |
 | /System/Library/Frameworks/Accelerate.framework/Versions/A/Frameworks/vecLib.framework/Versions/A/libvDSP.dylib | lib | 0 | 129391 | 18533 | 109 | 34 | 398 | 30 / 257 / 37 / 0 / 0 / 0 | 17648 | 0, 0, 0, 0 | - | - | - |
-| /System/Library/Frameworks/Accelerate.framework/Versions/A/Frameworks/vecLib.framework/Versions/A/libvMisc.dylib | lib | 0 | 105689 | 35079 | 484 | 151 | 702 | 7 / 231 / 24 / 0 / 0 / 0 | 34370 | 0, 0, 0, 0 | - | 0 | - |
+| /System/Library/Frameworks/Accelerate.framework/Versions/A/Frameworks/vecLib.framework/Versions/A/libvMisc.dylib | lib | 0 | 105689 | 35079 | 484 | 151 | 702 | 7 / 231 / 24 / 0 / 0 / 0 | 34370 | 0, 0, 0, 0 | - | 35090 | - |
 | /System/Library/Frameworks/Accelerate.framework/Versions/A/Frameworks/vecLib.framework/Versions/A/vecLib | lib | 0 | 53 | 0 | 0 | 0 | 0 | 0 / 0 / 0 / 0 / 0 / 0 | 0 | 0, 0, 0, 0 | - | 0 | - |
 | /System/Library/Frameworks/AppKit.framework/Versions/C/AppKit | lib | 0 | 1388155 | 24 | 0 | 0 | 2 | 0 / 0 / 0 / 2 / 0 / 0 | 0 | 0, 0, 0, 0 | - | - | - |
 | /System/Library/Frameworks/AppleTalk.framework/Versions/A/AppleTalk | lib | 0 | 9406 | 0 | 0 | 0 | 0 | 0 / 0 / 0 / 0 / 0 / 0 | 0 | 0, 0, 0, 0 | - | - | - |
@@ -101,8 +101,8 @@
 | /System/Library/PrivateFrameworks/iPod.framework/Versions/A/iPod | lib | 0 | 4976 | 0 | 0 | 0 | 0 | 0 / 0 / 0 / 0 / 0 / 0 | 0 | 0, 0, 0, 0 | - | - | - |
 | /bin/launchctl | prog | 0 | 5415 | 0 | 0 | 0 | 0 | 0 / 0 / 0 / 0 / 0 / 0 | 0 | 0, 0, 0, 0 | - | - | - |
 | /sbin/launchd | prog | 0 | 11669 | 0 | 0 | 0 | 0 | 0 / 0 / 0 / 0 / 0 / 0 | 0 | 0, 0, 0, 0 | - | - | - |
-| /usr/lib/dyld | dyld | 0 | 69666 | 3 | 0 | 0 | 3 | 1 / 0 / 0 / 0 / 0 / 0 | 3 | 0, 0, 0, 0 | - | 0 | - |
-| /usr/lib/libSystem.B.dylib | lib | 0 | 426155 | 108 | 0 | 0 | 18 | 1 / 0 / 0 / 6 / 2 / 0 | 12 | 3, 0, 2, 0 | - | 0 | - |
+| /usr/lib/dyld | dyld | 0 | 69666 | 3 | 0 | 0 | 3 | 1 / 0 / 0 / 0 / 0 / 0 | 3 | 0, 0, 0, 0 | - | 3 | - |
+| /usr/lib/libSystem.B.dylib | lib | 0 | 426155 | 108 | 0 | 0 | 18 | 1 / 0 / 0 / 6 / 2 / 0 | 12 | 3, 0, 2, 0 | - | 102 | - |
 | /usr/lib/libauto.dylib | lib | 0 | 17878 | 13 | 0 | 0 | 6 | 0 / 0 / 2 / 0 / 0 / 0 | 0 | 0, 0, 0, 0 | - | - | - |
 | /usr/lib/libbsm.dylib | lib | 0 | 8361 | 0 | 0 | 0 | 0 | 0 / 0 / 0 / 0 / 0 / 0 | 0 | 0, 0, 0, 0 | - | - | - |
 | /usr/lib/libcrypto.0.9.7.dylib | lib | 0 | 179206 | 72 | 0 | 0 | 4 | 0 / 0 / 0 / 6 / 0 / 0 | 0 | 0, 0, 0, 0 | - | - | - |

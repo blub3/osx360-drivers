@@ -1,0 +1,16 @@
+#program	why	trap22_self	trap22_closure	set_closure	files with trap22 (count)
+/System/Library/CoreServices/Dock.app/Contents/MacOS/Dock	start list	0	2237	2906	vImage (857), libRaw.dylib (485), CoreGraphics (465), libJPEG.dylib (154), libvMisc.dylib (151), ColorSync (48), ATS (43), libvDSP.dylib (34)
+/System/Library/CoreServices/Finder.app/Contents/MacOS/Finder	start list	0	2361	3070	vImage (857), libRaw.dylib (485), CoreGraphics (465), libJPEG.dylib (154), libvMisc.dylib (151), QuickTime (124), ColorSync (48), ATS (43), libvDSP.dylib (34)
+/System/Library/CoreServices/SystemUIServer.app/Contents/MacOS/SystemUIServer	start list	0	2425	3429	vImage (857), libRaw.dylib (485), CoreGraphics (465), QuartzCore (188), libJPEG.dylib (154), libvMisc.dylib (151), ColorSync (48), ATS (43), libvDSP.dylib (34)
+/System/Library/CoreServices/coreservicesd	start list	0	0	0	-
+/System/Library/CoreServices/loginwindow.app/Contents/MacOS/loginwindow	start list	0	2425	3429	vImage (857), libRaw.dylib (485), CoreGraphics (465), QuartzCore (188), libJPEG.dylib (154), libvMisc.dylib (151), ColorSync (48), ATS (43), libvDSP.dylib (34)
+/System/Library/Frameworks/ApplicationServices.framework/Frameworks/ATS.framework/Support/ATSServer	start list	43	43	44	ATSServer (43)
+/System/Library/Frameworks/ApplicationServices.framework/Frameworks/CoreGraphics.framework/Resources/WindowServer	start list	0	2237	2906	vImage (857), libRaw.dylib (485), CoreGraphics (465), libJPEG.dylib (154), libvMisc.dylib (151), ColorSync (48), ATS (43), libvDSP.dylib (34)
+/System/Library/PrivateFrameworks/MobileDevice.framework/Versions/A/Resources/usbmuxd	LaunchDaemons/com.apple.usbmuxd.plist	0	0	0	-
+/bin/launchctl	start list	0	0	0	-
+/sbin/launchd	start list	0	0	0	-
+/usr/sbin/KernelEventAgent	LaunchDaemons/com.apple.KernelEventAgent.plist	0	0	0	-
+/usr/sbin/cron	LaunchDaemons/com.vix.cron.plist	0	0	0	-
+/usr/sbin/mDNSResponder	LaunchDaemons/com.apple.mDNSResponder.plist	0	0	0	-
+/usr/sbin/nibindd	LaunchDaemons/com.apple.nibindd.plist	0	0	0	-
+/usr/sbin/syslogd	LaunchDaemons/com.apple.syslogd.plist	0	0	0	-
