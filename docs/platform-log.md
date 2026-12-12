@@ -4,6 +4,11 @@ Non-GPU platform work on Mac OS X 10.4.11 for the Xbox 360 Slim. GPU results sta
 
 ## Next step
 
+**22:44 (2026-12-12): part E put to the lead for the owner at about 23:35: `e47.sh` unchanged (`c5a2079e…`). Stub dry run 22:41 on today's files (NO_ARM=0): O6 PASS for 47, O4, O1, O2 (1.002) and O3 PASS, r3-start +420.**
+- Tonight's photo findings do not change the run. Each is one observation and has no run ready tonight.
+- The dcbz pre-scan (`XenonPmapFastScan`, true in `hw26`'s and `XRSN.MKE`'s plist) is a candidate for a later test with the key off. That needs a new mkext.
+- Next: `e47.sh` only on the owner's own words passed on by the lead, after `stick-hw26.sh default` (kboot.conf `17c68322…`) and a fresh `hw26` start.
+
 **21:17 (2026-12-12): on `rfsen` (boot 21:07:29): `XLGR.MKE` and `XLAV.MKE` Tiger checks PASS; part D not done (the probe wants `b .` at 0x60; today's firmware has the mailbox loop), nothing read; HEALTH PASS 21:16:19; desk released 21:16:45** (entry "on `rfsen` (boot 21:07:29)").
 - Next: part D's probe for the mailbox loop (host lane) on the lead's word; part E only on the owner's own words.
 
