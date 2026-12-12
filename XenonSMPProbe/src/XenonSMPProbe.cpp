@@ -58,11 +58,23 @@ private:
 //
 // SPR probe. Each parked thread records its state at 0x07E00C00 + PIR * 0x40, which lies in
 // OpenBIOS's old 0xC00 vector, unused once XNU runs. The area is restored afterwards.
-// Record: MSR, HID0, HID1, HID4, HID6, LPCR, HRMOR, TB (64-bit each).
+// Record: MSR, six SPRs, TB (64-bit each).
+//   Set 1 (default): HID0, HID1, HID4, HID6, LPCR, HRMOR.
+//   Set 2 (personality key XenonSMPProbeSPRSet = 2): TSCR (921), TTR (922), CTRL (136, read),
+//   TSRL (896), TSRR (897), HID6 (1017, a control with a known value). The numbers are XeLL's and
+//   libxenon's xenonsprs.h; XeLL's init_regs writes TSCR and TTR on every thread. In set 2 thread 0
+//   reads its own values before anything is written, so an SPR this chip lacks stops on thread 0
+//   with the parking area untouched.
 //
 #define kRecordBase     (kParkBase + 0xC00)
 #define kRecordSize     0x40
 #define kSPRCodeWords   21  // index of the final branch; the code is 22 words
+#define kSPRCount       6
+
+static const UInt32 kSPRSet1[kSPRCount] = { 1008, 1009, 1012, 1017, 318, 313 };
+static const UInt32 kSPRSet2[kSPRCount] = { 921, 922, 136, 896, 897, 1017 };
+static const char * const kSPRNames1[kSPRCount] = { "HID0", "HID1", "HID4", "HID6", "LPCR", "HRMOR" };
+static const char * const kSPRNames2[kSPRCount] = { "TSCR", "TTR", "CTRL", "TSRL", "TSRR", "HID6" };
 
 static inline UInt32 encodeMfspr(UInt32 rt, UInt32 spr) {
   return 0x7C0002A6 | (rt << 21) | ((spr & 0x1F) << 16) | (((spr >> 5) & 0x1F) << 11);
@@ -72,8 +84,7 @@ static inline UInt32 encodeStd(UInt32 rs, UInt32 ra, UInt32 ds) {
   return 0xF8000000 | (rs << 21) | (ra << 16) | (ds & 0xFFFC);
 }
 
-static void buildSPRCode(UInt32 *code) {
-  static const UInt32 sprs[] = { 1008, 1009, 1012, 1017, 318, 313 };  // HID0, HID1, HID4, HID6, LPCR, HRMOR
+static void buildSPRCode(UInt32 *code, const UInt32 *sprs) {
   UInt32 n = 0;
 
   code[n++] = encodeMfspr(3, 1023);         // mfspr r3, PIR
@@ -83,7 +94,7 @@ static void buildSPRCode(UInt32 *code) {
   code[n++] = 0x7C841A14;                   // add   r4, r4, r3
   code[n++] = 0x7CA000A6;                   // mfmsr r5
   code[n++] = encodeStd(5, 4, 0);
-  for (UInt32 i = 0; i < 6; i++) {
+  for (UInt32 i = 0; i < kSPRCount; i++) {
     code[n++] = encodeMfspr(5, sprs[i]);
     code[n++] = encodeStd(5, 4, 8 * (i + 1));
   }
@@ -93,7 +104,20 @@ static void buildSPRCode(UInt32 *code) {
 }
 
 // The running thread's own values, in the same layout.
-static void readOwnSPRs(UInt64 *out) {
+static void readOwnSPRs(UInt64 *out, UInt32 set) {
+  if (set == 2) {
+    __asm__ volatile (
+      "mfmsr r5\n  std r5,0(%0)\n"
+      "mfspr r5,921\n  std r5,8(%0)\n"
+      "mfspr r5,922\n  std r5,16(%0)\n"
+      "mfspr r5,136\n  std r5,24(%0)\n"
+      "mfspr r5,896\n  std r5,32(%0)\n"
+      "mfspr r5,897\n  std r5,40(%0)\n"
+      "mfspr r5,1017\n  std r5,48(%0)\n"
+      "mftb r5\n  std r5,56(%0)\n"
+      : : "b" (out) : "r5", "memory");
+    return;
+  }
   __asm__ volatile (
     "mfmsr r5\n  std r5,0(%0)\n"
     "mfspr r5,1008\n  std r5,8(%0)\n"
@@ -106,13 +130,13 @@ static void readOwnSPRs(UInt64 *out) {
     : : "b" (out) : "r5", "memory");
 }
 
-static void logRecord(const char *who, const UInt32 *w) {
-  IOLog("XenonSMPProbe: %s MSR %08lx%08lx HID0 %08lx%08lx HID1 %08lx%08lx HID4 %08lx%08lx\n", who,
-        (unsigned long) w[0], (unsigned long) w[1], (unsigned long) w[2], (unsigned long) w[3],
-        (unsigned long) w[4], (unsigned long) w[5], (unsigned long) w[6], (unsigned long) w[7]);
-  IOLog("XenonSMPProbe: %s HID6 %08lx%08lx LPCR %08lx%08lx HRMOR %08lx%08lx TB %08lx%08lx\n", who,
-        (unsigned long) w[8], (unsigned long) w[9], (unsigned long) w[10], (unsigned long) w[11],
-        (unsigned long) w[12], (unsigned long) w[13], (unsigned long) w[14], (unsigned long) w[15]);
+static void logRecord(const char *who, const UInt32 *w, const char * const *names) {
+  IOLog("XenonSMPProbe: %s MSR %08lx%08lx %s %08lx%08lx %s %08lx%08lx %s %08lx%08lx\n", who,
+        (unsigned long) w[0], (unsigned long) w[1], names[0], (unsigned long) w[2], (unsigned long) w[3],
+        names[1], (unsigned long) w[4], (unsigned long) w[5], names[2], (unsigned long) w[6], (unsigned long) w[7]);
+  IOLog("XenonSMPProbe: %s %s %08lx%08lx %s %08lx%08lx %s %08lx%08lx TB %08lx%08lx\n", who,
+        names[3], (unsigned long) w[8], (unsigned long) w[9], names[4], (unsigned long) w[10], (unsigned long) w[11],
+        names[5], (unsigned long) w[12], (unsigned long) w[13], (unsigned long) w[14], (unsigned long) w[15]);
 }
 
 OSDefineMetaClassAndStructors(XenonSMPProbe, IOService);
@@ -215,7 +239,21 @@ void XenonSMPProbe::runSPRProbe(void) {
     return;
   }
 
-  buildSPRCode(code);
+  OSNumber *setKey = OSDynamicCast(OSNumber, getProperty("XenonSMPProbeSPRSet"));
+  UInt32 set = ((setKey != NULL) && (setKey->unsigned32BitValue() == 2)) ? 2 : 1;
+  const UInt32 *sprs = (set == 2) ? kSPRSet2 : kSPRSet1;
+  const char * const *names = (set == 2) ? kSPRNames2 : kSPRNames1;
+  IOLog("XenonSMPProbe: SPR probe, set %lu\n", (unsigned long) set);
+
+  // Set 2: thread 0 reads its own values first, before anything is written.
+  if (set == 2) {
+    ints = ml_set_interrupts_enabled(false);
+    readOwnSPRs(own, set);
+    ml_set_interrupts_enabled(ints);
+    logRecord("PIR0 first", reinterpret_cast<UInt32*>(own), names);
+  }
+
+  buildSPRCode(code, sprs);
   for (UInt32 i = 0; i <= kSPRCodeWords; i++) {
     savedCode[i] = ml_phys_read(kProbeCode + (i * 4));
   }
@@ -243,7 +281,7 @@ void XenonSMPProbe::runSPRProbe(void) {
       UInt32 tbLo = ml_phys_read(kRecordBase + (pir * kRecordSize) + 60);
       theirs[pir] = (((UInt64) tbHi) << 32) | tbLo;
     }
-    readOwnSPRs(own);
+    readOwnSPRs(own, set);
     ml_set_interrupts_enabled(ints);
     for (UInt32 pir = 1; pir < kThreadCount; pir++) {
       UInt64 delta = own[7] - theirs[pir];
@@ -252,13 +290,13 @@ void XenonSMPProbe::runSPRProbe(void) {
     }
   }
 
-  logRecord("PIR0", reinterpret_cast<UInt32*>(own));
+  logRecord("PIR0", reinterpret_cast<UInt32*>(own), names);
   for (UInt32 pir = 1; pir < kThreadCount; pir++) {
     char who[8] = { 'P', 'I', 'R', (char) ('0' + pir), 0 };
     for (UInt32 i = 0; i < 16; i++) {
       record[i] = ml_phys_read(kRecordBase + (pir * kRecordSize) + (i * 4));
     }
-    logRecord(who, record);
+    logRecord(who, record, names);
   }
 
   // Park the threads, then put back what was there before.
