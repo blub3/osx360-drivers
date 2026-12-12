@@ -4,6 +4,9 @@ Non-GPU platform work on Mac OS X 10.4.11 for the Xbox 360 Slim. GPU results sta
 
 ## Next step
 
+**21:14 (2026-12-12): D24s's photo decoded (entry "D24s's photo"): PIR 0, place 8, stage 3, the fifth core 0 holder; PIR 0 and PIR 1 were in the idle spin at the last check; nothing more to photograph (told the lead 21:10).**
+- Next, on the lead's word after the owner's power cycle and the eject start of `rfsen`: under the claim on one processor, the Tiger checks of `XLGR.MKE` and `XLAV.MKE`, then part D (queue 64), health, release.
+
 **14:48 (2026-12-12): `XLAV.MKE` (`0a6a3b28…`) is built and composed (entry "(b) `XLAV.MKE`"); host test PASS; Tiger's checks for both archives wait for tonight's first `rfsen` boot.**
 - Branch `platform/leo3-avhook` `210416d`, XenonPlatform 0.0.5d26 `27d3504b…`.
 - Scripts: `xlgr-tiger-check.sh` `1d48d0e8…` and `xlav-tiger-check.sh` `ea93d8f5…`.
@@ -551,6 +554,58 @@ make -C XenonPlatform OSX_VERSION=tiger DARLING_SHELL= AS=/usr/bin/as \
 ```
 
 - Firmware passes no boot-args and the console has no working NVRAM. Test builds enable a feature with a personality property in the test mkext, for example `XenonPmapStats`.
+
+## 2026-12-12: D24s's photo decoded: PIR 0 holds the lock at place 8, stage 3; core 0's two threads were in the idle spin at the last check; nothing left to photograph (host lane, 21:09 to 21:14 by `date`; the lead's photo text; nothing on the Xbox)
+
+The source is `session-baseline/2026-12-12-d24s-photo/photo-text.txt`: one photo by the owner, read by the lead (file 21:05:35, about 6.5 h after the stop). The fields are decoded from hw26's source (`origin/platform/hw1-hangwatch` `68edb45`, `XenonPlatform/src/PE/HangWatch/`). Addresses are named by `nm -n` on the G5: Tiger's kernel `def99c6e`, and the d24 kext `8729cba5…` (byte-identical to `XH26.MKE`'s). The kext was at 0x18075000 on this boot (the run's kextstat, 09:16:45), as on D24n's boot, so the load bias is 0x18076000.
+
+- **The holder:** "L 00366083/9ce2", "h 0p 8 3". This boot's logical 0 is 0x00366000, so the holder is PIR 0, at place 8 (`hw_protect_gv`), stage 3. That is the fifth named holder, all threads of core 0 (PIR 0 four times, PIR 1 once).
+- **Nothing more to photograph** (told to the lead at 21:10, before the power cycle):
+  - A check draws its record before the alive row. A record after check 14374 would therefore show as "r1" there, and the row shows "r0".
+  - A check stuck in its drawing would leave its processor's live cell at a green 'W'. All live cells read '.', so no processor stood in a check, in an external interrupt, or in an idle spin on a stopped time base.
+  - The top of the screen therefore holds no hang-watch text.
+  - The observer stood. n = 0x19e67 is 389 passes after the stop pass 0x19ce2. At 5.48 to 5.57 passes a second (O3's 16 in 2.92 s; 0x19ce2 passes from 09:19:50 to the stop) that is 70 to 71 s. A running observer would have been near 0x39000 at the photo.
+- **The fifth row is the live row** (d18). For each PIR it shows the PIR, the state cell and the PC field.
+  - The PC field is "k/u, SRR0, LR" of the decrementer sample. It is redrawn every 16th decrementer, so it is at most 15 decrementers older than the newest sample.
+  - "c[.]" at the right end is the copy cell: '.' means between band copies (D24a: "c3", PIR 3 in a band).
+
+  | PIR | Live row | Named |
+  |---|---|---|
+  | 0 | k 000a0b68 / 00099a5c | `hw_map_seg` +0xe8 / LR `MapUserMemoryWindow` +0xc0 |
+  | 1 | u 005b2348 / 005b22f0 | user code (the screen saver's range in D24n's record) |
+  | 2 | k 18093070 / 000340a8 | XenonSMPIdle +0x19c (the idle's exit, as D24n's logical 5) / LR `idle_thread` +0x88 |
+  | 3 | k 000abd08 / 000abcd0 | `shandler` +0xe8 / +0xb0 (the system-call handler) |
+  | 4, 5 | cell only | never took a decrementer under Tiger (4 is the observer) |
+
+- **The observer's rows** (logical 0, 1, 2 = PIR 0, 1, 2). Each field is "value/the low 16 bits of the pass of its last change". The fields: `d` decrementers seen; `i` idle spins begun; `s` the SIGP word, per_proc +0x80 (busy, pass, function, sender); `k` the SIGP kind, per_proc +0x84 (cpu_signal's second argument). Then the five newest samples, newest first.
+  - `d`: all three last changed at 9ce2, the stop pass, as in D24n, D24a and `hw21`.
+  - `i`: logical 0 and 2 began a spin in the stop pass; logical 1 one pass before (9ce1). In D24a all three were one pass before.
+  - `s`: none is busy or pending, so every signal was taken. Logical 0: sender 3 at 9ce0. Logical 1: sender 2 at 9cdc, kind 1 at 9cdd. Logical 2: sender 0 at 9ce2, its kind 0 unchanged since 9cc0. So in the stop pass PIR 0 signalled PIR 2, and PIR 2 took it. (D24a: PIR 0 and PIR 1 signalled each other in the stop pass. D24n: logical 5 signalled 0, 1 and 2 after the stop, and none took it.)
+  - Logical 0's samples (PIR 0, the holder):
+    - u 9000381c: user code. Its last decrementer came in user mode.
+    - k `xenonPageHasDcbz` +0x64: the `isync` after the `mtmsrd` that turns interrupts back on. This is XenonPlatform's dcbz pre-scan of a page in the pmap patcher, run with interrupts off. The same kind of place as D24a's sibling sample in `hw_rem_map`.
+    - k `mutex_lock` +0x24, k `hw_map_seg` +0xe8, k `hw_protect` +0x134.
+    - So the take at place 8 came after a user-mode decrementer, within the stop pass (at most about 0.18 s).
+  - Logical 1's samples (PIR 1, the sibling): all five are user code, in the screen saver's range (as the lead read).
+  - Logical 2's samples (PIR 2):
+    - k `lck_mtx_lock_acquire` +0x68 (newest);
+    - u 90005dec;
+    - k XenonSMPIdle +0x19c;
+    - k `vm_fault` +0x78;
+    - k `tws_traverse_address_hash_list` +0x17c.
+- **Word 1** (`_vm_page_queue_lock`) is 0x00000002, changed at 9ce2, the stop pass. The owner field is 0 and bit 0x2 is set. D24a read bit 0x2 as the wait flag, which is not checked against this kernel. What owner 0 with that bit means is [unknown]. That PIR 2's newest sample is in a mutex path in the same pass is noted, not linked. Word 2 (`_vm_page_queue_free_lock`) is 0, last changed at 9c3a. Word 3 (`_processor_list_lock`) is 0 and never changed. (T11: 0x00f88340; D24n: 0; D24a: 0x01bebf02.)
+- **The alive row:** "alive c14374 r0 | t 260 371 289 257 - - | L0/0 | P0 D- | e 198/2c 6/78 3/78 6/78 - - | i I2515 I2541 o o - -".
+  - The last check saw all four taking decrementers and the lock word free. No record was made.
+  - All four stopped before the next check, about 1.34 s later. There was no fifth processor to go on as logical 5 did in D24n.
+  - `e`: logical 0 had 198 external interrupts in the period, the last one at vector 0x2c. 0x2c is `kXenonVectorOHCI0`, USB (`XenonICRegs.hpp`; `xhw_live_class` 'U'). This corrects D24n's entry, which said 0x2c is not named in our sources. Logical 1, 2 and 3 had 6, 3 and 6, the last each an IPI (0x78).
+  - **New:** `i I2515 I2541 o o`. At the last check, PIR 0 and PIR 1, core 0's two threads, were both inside XenonSMPIdle's spin (the low 16 bits of the last time base each read there). In D24n and D24a every mark was 'o'. This is one check, up to one period before the stop: it shows where they were, not that the idle has a part in the hang.
+- **What is new against D24n and D24a, in short:**
+  - Four processors. No signal was left pending.
+  - Core 0's two threads were in the idle spin at the last check.
+  - The holder's last decrementer came in user mode, after kernel samples in the dcbz pre-scan, `mutex_lock` and the pmap's segment and protect code.
+  - In the stop pass PIR 0 signalled PIR 2 (in D24a, PIR 0 and PIR 1 signalled each other).
+  - Word 1 holds 2 with no owner.
+  - The place and stage are the same as in every hang with marks: place 8, stage 3, four of four (T11, D24n, D24a, D24s). So the reading of D24s's entry stands.
 
 ## 2026-12-12: (b) `XLAV.MKE`: `XAVC.MKE` with XenonPlatform 0.0.5d26 (d11 + `grade_binary` on Tiger only + the AltiVec hook's thread offsets from `vec_switch`), built and composed; Tiger's checks pending (host lane, 14:39 to 14:48 by `date`; the lead's order after 14:24; nothing on the Xbox)
 
