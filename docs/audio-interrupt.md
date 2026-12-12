@@ -1841,8 +1841,107 @@ crackle, the time base from the delay's second try) the five keys have given 10 
 0 of 10 crackle in two sittings, against the default's sound 0 of 5 whole (`au9`) and 14 of 15
 crackled.
 
-### Next step
+### Next step (superseded at 00:35 below)
 
 The lead's and the owner's decisions: the merge of `audio/main-au10` (prepared: `main-au9`'s form,
 every key off) and, separately, the five keys as the default's sound. Host lane: the sample rates
 the driver offers; a long-playback script.
+
+## 2026-12-13 00:35: `au11`, the default's sound as a candidate (written before the run)
+
+The lead's task of 00:3x on 2026-12-13 (host and G5 only; the Xbox runs `platform`'s test until
+the morning): prepare the default's sound as a proposal the owner can say yes or no to. Nothing
+reached the Xbox.
+
+### The archive
+
+- **`XAU11.MKE` `3b60369a6dea69c9efc782951fbc5325`, 445,216 bytes** = the default's `XRSN.MKE`
+  (`92025222…`) with only XenonAudio replaced (`tools/host/repack_kext.py`, which reports the
+  seven others byte-identical):
+  - executable **`5b64665b7596173372687b18ecfda1b6`**, the binary tested on `au10` (clean G5 build
+    of `audio/au10-clock` `3dc5603` and of `audio/main-au10` `2054f34`);
+  - `Info.plist` **`1d3b846c802c43a66adc1fbfed57b6e8`** (1,633 bytes) = `au10`'s tested plist
+    `91ed098f…` with the two lines of `XenonAudioTestKnobs` removed, nothing else.
+- **G5, Leopard's `mkextunpack -d`** (`~/osx360-build/audio/au11/u-xau11` against
+  `~/osx360-build/audio/au7/u-xrsn`): exit 0; 8 and 8 kexts, 16 and 16 files; 14 files
+  byte-identical (the seven other kexts' executables and plists); only XenonAudio's two differ.
+- **Personality keys (decision 34, `tools/gpu/plist-keys.py` from `gpu/xenos-driver`, with
+  `--versions`):** against the tested plist `91ed098f…`: **1 difference, `XenonAudioTestKnobs`
+  missing**. Against the default's XenonAudio plist `dad0817c…`: **5 differences, the five keys
+  extra** (GainTop 20, IdleSignal 4, KeepRunning 1, SampleSwap 1, TimerWrap 1); the bundle's keys
+  and versions equal.
+- **Names:** `XAU11.MKE` and `AU11.ELF`, both 8.3, entry `au11` (the lead reserves them).
+  `AU11.ELF` would be `AU10.ELF` (`2e653804…`, which started `au10` on 2026-12-12) with one name
+  byte changed (`XAU10.MKE` to `XAU11.MKE`), as `L2B.ELF` was made from `L2A.ELF` (decision 34).
+
+### What the plist without TestKnobs has not run
+
+The audible path is the one `au10` ran; what differs is what TestKnobs switched, read from the
+source of `3dc5603`:
+
+- **`setProperties` refuses every run-time switch** (it passes to IOService's). No tool can
+  change gain, byte order, keep running, idle signal or wrap mode on such a boot, and no "Test
+  switches" line is written. Not run.
+- **No "Timer:" line at an engine stop** (`logTimerDiag` only with TestKnobs). The learning of
+  the time base does not depend on it: `learnTimeBase` runs at every stop, the tick and wrap
+  counters run in every timer tick, and its own lines are always written. Not run without
+  TestKnobs.
+- `measureTimeBase` still runs at boot (KeepRunning and IdleSignal are not 0, and TimerWrap is 1),
+  so the boot lines are those of `au10`. The binary is the same, so the kernel link is the same.
+- **The first run that teaches the time base has never been the round.** On `au9` and `au10`
+  a long sound (the health check, the ticks step) taught it before the round. A default boot
+  plays whatever comes first: a sound shorter than 3.1 s (9 wraps) teaches nothing, and until a
+  longer one ends the wraps are stamped at the tick (`au8`'s mode 1: crackle 1 of 5 there).
+  The run sheet below makes the round's run 1 that first run.
+- Not shown by any run so far: 44.1 kHz sources, long playback, silence inside one stream, the
+  rear AV connector, other volumes and alert sounds, more than one processor, the refused path
+  of the time base.
+
+### Criteria (written before the run)
+
+State: `au11`, the owner's eject start, one processor, nothing loaded by hand, the boot kind
+named (desk state line); the television on HDMI at the normal setting.
+
+- **T0 (before staging, on any Tiger boot, about 5 min):** Tiger's `mkextunpack` of `XAU11.MKE`
+  against the stick's `XRSN.MKE`: 8 and 8 kexts, only XenonAudio's executable `5b64665b…` and
+  plist `1d3b846c…` differ; `kextload -n -t -z` valid; the no-load link check exit 0.
+- **K0** no panic; health PASS before the round (the lead's, after the start; its sound "Health
+  check done." is shorter than 3.1 s) and after.
+- **K1** `ioreg`: the five keys with those values and **no `XenonAudioTestKnobs`**; the boot lines
+  "AU-3 candidate …", "Byte-order candidate …", "AU-1 candidates: keep running 1, idle signal 4
+  LSB, time base from the audio clock", "Timer study: wrap mode 1, time base from the audio
+  clock", one or two "Time base by delay" lines; `swap 0` refused (by IOService; no driver line);
+  **no "Time base from the audio clock" line before the round, and exactly one after it**, T
+  from 45 to 55 million, with the delay figures in the line.
+- **K2** 0 clip errors in every step; `ticks` (after the round) at least +3,000 per second while
+  playing.
+- **K3** `R11-base`: **5 of 5 whole**.
+- **K4** **crackle at most 1 of 5** (the default's sound: 14 of 15 in three sittings). Run 1
+  plays before the time base is known.
+- **Measured, not a criterion:** T against `au10`'s 49,874,250 (within 0.5 % expected); which run
+  taught it (run 1 expected: about 18 wraps in 6.3 s).
+- **The profile passes** with T0 and K0 to K4. Then the owner decides whether `au11` becomes the
+  default (the stick's default and `THREADS.md`, the lead's; the `rfsen` entry stays as the way
+  back).
+
+### Run sheet for the owner (about 4 minutes)
+
+| About | Step | What plays | What you say |
+| --- | --- | --- | --- |
+| 0:00 | the lead's health check | "Health check done." | nothing |
+| 0:01 | by program: `check`, `guard`, `tb` (no sound) | nothing | nothing |
+| 0:02 | `runs R11-base 5` at a host-clock time sent 45 s ahead | five sentences, 18 s apart, "run 1" to "run 5" | for each: whole or cut, crackle or clean |
+| 0:04 | `tb`, `ticks`, `health` | one sentence three times, "Health check done." | nothing; you may go |
+
+- Scripts: `tools/host/audio-au11.sh` (from `audio-au10.sh`: the header, the log
+  `audio-au11.log` and the dry model's keys; `to`, `set`, `timer` and `back` do not apply
+  without TestKnobs). The sitting's order is a scratch `sched11.sh` (check, guard, tb; the round;
+  tb, ticks, health). Dry run 00:34 behind a fake `ssh`: 45 lines, every step, no failure,
+  nothing reached the Xbox (the only calls were `ssh -G`, a configuration query). The dry model
+  is not order-aware: it shows the audio-clock line before the round too.
+
+### Next step
+
+The lead: reserve `XAU11.MKE`, `AU11.ELF`, entry `au11`; queue 70 (proposed). Then T0 on the next
+free Tiger boot, the stick by the lead, and the sitting with the owner. The merge of
+`audio/main-au10` waits for the lead's check in the morning and does not depend on `au11`.
