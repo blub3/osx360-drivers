@@ -4,6 +4,9 @@ Non-GPU platform work on Mac OS X 10.4.11 for the Xbox 360 Slim. GPU results sta
 
 ## Next step
 
+**21:17 (2026-12-12): on `rfsen` (boot 21:07:29): `XLGR.MKE` and `XLAV.MKE` Tiger checks PASS; part D not done (the probe wants `b .` at 0x60; today's firmware has the mailbox loop), nothing read; HEALTH PASS 21:16:19; desk released 21:16:45** (entry "on `rfsen` (boot 21:07:29)").
+- Next: part D's probe for the mailbox loop (host lane) on the lead's word; part E only on the owner's own words.
+
 **21:14 (2026-12-12): D24s's photo decoded (entry "D24s's photo"): PIR 0, place 8, stage 3, the fifth core 0 holder; PIR 0 and PIR 1 were in the idle spin at the last check; nothing more to photograph (told the lead 21:10).**
 - Next, on the lead's word after the owner's power cycle and the eject start of `rfsen`: under the claim on one processor, the Tiger checks of `XLGR.MKE` and `XLAV.MKE`, then part D (queue 64), health, release.
 
@@ -554,6 +557,41 @@ make -C XenonPlatform OSX_VERSION=tiger DARLING_SHELL= AS=/usr/bin/as \
 ```
 
 - Firmware passes no boot-args and the console has no working NVRAM. Test builds enable a feature with a personality property in the test mkext, for example `XenonPmapStats`.
+
+## 2026-12-12: on `rfsen` (boot 21:07:29): Tiger's checks of `XLGR.MKE` and `XLAV.MKE` PASS; part D (queue 64) not done, the probe found no `b .` at 0x60 and read nothing; HEALTH PASS (21:14 to 21:17 by `date`; the lead's word 21:11; the owner at the console; one processor throughout)
+
+**The boot.** `rfsen`, started at 21:07:29 by the owner's eject after the power cycle that followed D24s. A cache boot: vm_page_bootstrap 64679, BootXCacheHits 0xc2. kboot.conf `7cc608c9…` default=rfsen. The seven default drivers. platform kept its claim from D24s and noted the new purpose on the desk at 21:14.
+
+**`XLGR.MKE`** (`xlgr-tiger-check.sh` `1d48d0e8…`, done 21:14:39): **PASS**.
+- `7b2a861a…` against `XRSN.MKE` `92025222…`. Tiger's `mkextunpack`: exit 0 for both, 16 files and 8 kexts each.
+- Exactly one differing file: XenonPlatform's executable, `5fbec098…` (0.0.5d25).
+- `kextload -n -t -z`: "appears to be valid", exit 0. The no-load link with the 33 loaded kexts' addresses: exit 0, symbol file written.
+
+**`XLAV.MKE`** (`xlav-tiger-check.sh` `ea93d8f5…`, done 21:14:57): **PASS**.
+- `0a6a3b28…` against `XAVC.MKE` `facf6b0a…`. 16 files and 8 kexts each.
+- Exactly two differing files: XenonPlatform's executable `27d3504b…` (0.0.5d26) and its Info.plist `f0e58022…`.
+- Valid, exit 0; link exit 0. Nothing was loaded for either check; `/tmp/xlgr` and `/tmp/xlav` were removed.
+
+**Part D** (`q64-spr.sh`; XenonSMPProbe 0.0.6d1 `5cff4e7e…`, plist `7c08ade4…`): **not done, nothing read**.
+- The first try (21:15:08) stopped at the link check on my script's expected string. It wanted "appears to be loadable"; Tiger's `-n -t -z` prints "appears to be valid", with test exit 0 and link exit 0. Nothing was loaded. The check now accepts "loadable" or "valid" together with test exit 0 (`q64-spr.sh` is now `1b07ab1f…`).
+- The second try, 21:15:36:
+  - The base state was as expected: 64679 free pages, one processor, nothing loaded by hand, 17 crash logs.
+  - The link check passed, and `kextload` ran at 21:15:52.
+  - The probe logged the words at 0x07e00000, 0x60 and 0xC0, then "SPR probe skipped, parking loop not found", and returned.
+- **Why:** the probe (`3f7cb44`) reads registers only if 0x07e00060 holds `b .` (0x48000000), the park of the firmware of 11-24.
+  - Today's firmware has a release loop there: `or r1,r1,r1`; `mfspr r3,PIR`; `slwi r3,r3,2`; `lis r4,0x07e0`; `ori r4,r4,0xf80`; `lwzx r5,r4,r3`; `cmpwi r5,0`; `beq` back to 0x60. That is a mailbox per PIR at 0x07e00f80, the low-load loop since 12-06. 0xC0 holds 0x7c4004ac and 0x48000102.
+  - The guard did what it was written for. I did not check the parking area against today's firmware before the sitting: my miss.
+- Unloaded at 21:16: "left: 0", hw.availcpu 1, `/tmp/q64` removed.
+- The outcomes written before the read (entry "the forward-progress timer") are all still open.
+- **Next for part D:** a probe that releases the threads through the mailbox loop. The hang watch's observer already does that (d19, `XHW_OBS_LOOP_WORDS`). Then a host test, Tiger's checks and a new moment with the owner at the console. Proposed to the lead; not built.
+
+**Health:** HEALTH PASS at 21:16:19.
+- WindowServer, Finder, Dock and loginwindow were running.
+- The Ethernet 8 MiB round trip matched.
+- Audio: `say` returned 0.
+- Crash logs: 17, unchanged. No panic log.
+
+**The desk:** released at 21:16:45. Base state (`rfsen`, one processor), nothing loaded by hand, the stick not touched. Queue row 64 is updated.
 
 ## 2026-12-12: D24s's photo decoded: PIR 0 holds the lock at place 8, stage 3; core 0's two threads were in the idle spin at the last check; nothing left to photograph (host lane, 21:09 to 21:14 by `date`; the lead's photo text; nothing on the Xbox)
 
