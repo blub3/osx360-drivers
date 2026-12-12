@@ -1587,3 +1587,262 @@ enough; the wrap periods beside each crackle and the rear connector are next.
 
 Tiger's checks of `XAU9.MKE` at the next free desk (after `platform`'s run); the lead orders
 `AU9.ELF` and puts the sitting to the owner.
+
+## 2026-12-11 13:59: the run on `au9` (queue 55)
+
+State: `au9` (`AU9.ELF` `8b1e9557…` from `firmware`, `XAU9.MKE` `91e66ead…`; Tiger's checks in
+the lead's claim at 13:52: eight kexts, only XenonAudio differs, `kextload -n -t -z` valid, the
+no-load link exit 0), staged 13:54, the owner's eject start 13:56:48 on the owner's words of
+13:53 ("Yes run au9 and Perhaps Platform can prepare the next multicore test."), cache boot
+(`vm_page_bootstrap` 64670), one processor, nothing loaded by hand; the lead's health PASS
+13:58:20. Claim 13:59:12 (`quiet`) to 14:05:45; the tool `xenon-audio-set-a8` copied
+(`439e23ff…`). Rounds on the announced host-clock times 14:01:00 and 14:03:40, `LOAD_WAIT` 0
+(load 0.80 and 0.84, named).
+
+**By program.** K1: `ioreg` GainTop 20, SampleSwap 1, KeepRunning 1, IdleSignal 4, TimerWrap 1,
+TestKnobs Yes; the boot lines "AU-3 candidate … -20 dB", "Byte-order candidate …", "Timer
+study: wrap mode 1, time base 50513000 ticks/s"; the tool as built; `swap 0` refused at gain 20.
+**But no "Time base from the audio clock" line**: my plan missed that with `XenonAudioTimerWrap`
+on at boot, `initHardware` calls `measureTimeBase` a second time (`au8` booted with it off, so
+measured once). The first gave "681327000 ticks/s out of range" (logged, not used), the second,
+a moment later, **50,513,000** (in range, used). So `learnTimeBase`, which runs only while the
+time base is 0, never ran. **K1 as written fails on that line**; in substance the boot's own
+range check did its job, the time base was in range for the whole run, and mode 1 moved its
+stamps back with it, for the first time. The audio clock fallback is untested on hardware.
+
+The audio clock from the logged wrap periods (mean × 375 / 128) gives the time base the driver
+would have learned: **49.85 million** (mode 1 rounds) and **49.88 million** (mode 0 rounds), 49.77
+and 49.86 million in the lead's health check and `ticks`; the boot's 50.51 million is 1.3 % high
+(a stamp moved back 43 ms at most is then 0.6 ms early).
+
+K2 (`ticks`): idle 3,024 in 10.27 s (294/s), playing 38,115 in 10.46 s (3,644/s), **+3,349/s**;
+**0 clip errors in every step**.
+
+| Round | State (gain swap keep idle timer) | Longest tick gap per run (time base ticks) | Wrap period: shortest to longest, mean | Lost |
+| --- | --- | --- | --- | --- |
+| R9-base | 20 1 1 4 1 | 445,509; 444,960; 444,345; 462,430; 464,823 | 16.59 M to 17.45 M; means 17,023,528; 17,039,015; 17,023,019; 17,000,392; 16,993,524 (17,015,896) | 0 |
+| R9-old (the default's) | 255 0 0 0 0 | 461,344; 439,691; 454,398; 441,669; 448,902 | 16.61 M to 17.44 M; means 17,023,930; 17,024,608; 17,023,744; 17,021,203; 17,032,971 (17,025,291) | 0 |
+
+**The stall explanation (measured, not a criterion): refuted by the written threshold.** Mode 0's
+mean wrap period is 0.055 % longer than mode 1's (written: more than 0.3 % supports it, within
+0.1 % refutes it). The channel does not stop at the end of mode 0's runway; whatever mode 1
+changes in the crackle, it is not lost playing time. (The spread of single periods, ±2.5 %, is
+the same in both modes: the tick that sees the wrap, not the clock.)
+
+**The owner's words** (in the lead's thread, 14:06, verbatim):
+
+    Round 1: 1. whole and clean  2. whole and clean  3. whole and clean  4. whole and clean
+             5. whole and clean
+    Round 2: 1. cut and crackles  2. cut and more crackles  3. cut and less crackles  4. cut and
+             crackles  5. cut and crackles
+
+| Round | W | C |
+| --- | --- | --- |
+| R9-base (the five keys as booted) | **5 of 5** | **0 of 5** |
+| R9-old (the default's sound) | 0 of 5 | 5 of 5 |
+
+**Against the criteria:** K0 pass (health PASS 13:58:20 and 14:05:35, no panic); **K1 fails as
+written** on one line only: no "Time base from the audio clock" (not needed: the boot's second
+measurement was in range; the fallback is untested); K2 pass (+3,349/s, 0 clip errors); **K3 pass
+(5 of 5 whole)**; **K4 pass (crackle 0 of 5 against the default's 5 of 5)**. The stall
+explanation is refuted (0.055 %). So `au9` does not pass as written, on K1's audio clock line.
+
+**What it decides.** With mode 1 and an in-range time base (stamps moved back to frame 0), the
+crackle went from 4 of 5 (`au8`, mode 0) and 1 of 5 (`au8`, mode 1 without a time base) to 0 of
+5; the default's sound in the same boot crackled 5 of 5. Lost playing time is not the cause
+(above). What is left as the likely cause: the time stamps. Without a time base (`au8`'s rounds
+1, 2, 4 and the default) each wrap is stamped when a tick sees it, up to about 9 ms late and
+varying, so Core Audio's idea of the playing position jumps and its writes land too close to
+or behind the hardware: clicks. With the stamp moved back it is steady. Not proven by these
+numbers alone; consistent with all four rounds of `au8` and both of `au9`.
+
+**The merge branch (prepared, not a merge; the lead's question (2)).** `audio/main-au9` `fbb797d`
+= `main` `9cdabb8` + `audio/au9-wrap` `650ddcb` (a merge, no conflicts): 11 files, XenonAudio's
+five source files, `tools/audio`, four run scripts in `tools/host`, this log. XenonAudio,
+`common` and `include` are byte-identical to the tested `c788f2a`; a clean G5 build of the tree
+(`~/osx360-build/audio/main-au9/`) gives XenonAudio **`1aec5507052674d75e8ebf451f6330a3`**, the
+binary that ran (one warning, as before). The source plist holds none of the six keys, so every
+candidate is off (gain table as before, no swap, no keep, no idle, wrap mode 0, no test
+switches); the default's archive on the stick is not touched by a merge. Names search (decision
+32's pattern) on `fbb797d`: 0 hits. Whether K1's missing line stops the merge is the lead's
+and the owner's call, not mine.
+
+**The default's sound (question (3), the owner's decision).** It takes a new default archive:
+`XRSN.MKE` with only XenonAudio replaced by `1aec5507…` and a plist with GainTop 20,
+SampleSwap 1, KeepRunning 1, IdleSignal 4, TimerWrap 1 and **without** TestKnobs (no runtime
+switches and no "Timer:" lines in daily use). That plist never booted, so one short sitting
+first: a new entry by the boot protocol, one eject start, health and one round of five, then the
+owner decides the default. **One run does not show:** other sample rates (44.1 kHz from music
+and CDs: the wrap and time base arithmetic assume 48 kHz; whether the driver offers more than 48
+kHz is to be checked), long playback (music for an hour: crackle over time; the mean period is
+taken only for runs of 200 wraps or fewer), digital silence inside a playing stream (the sink
+might mute again), the rear AV connector (no HDMI sink; the idle signal is a 24 kHz tone at
+-78 dBFS there), other volume settings and system alert sounds, more than one processor, and
+the audio clock fallback itself (a boot whose measurements both fail). Five sentences per round
+and one listener: 0 of 5 against 5 of 5 is clear; a rate of one in twenty would not show.
+
+### Next step
+
+The lead's and the owner's decisions: K1's line, the merge of `audio/main-au9`, and whether to
+try the five keys as the default's sound (one sitting with the plist without TestKnobs). Host
+lane meanwhile: check the sample rates the driver offers; a long-playback script (an hour of
+sentences with silences between, crackle counted by ear only at the start and end).
+
+## 2026-12-11 14:13: `au10`, the audio clock as the only source of the time base (written before the run)
+
+The lead's word of about 14:10: no merge of `audio/main-au9`, because the path a boot falls back
+on did not run; build `au10`, either (a) a key that skips the delay measurement on the test
+profile or (b) the audio clock as the only source, with the delay figures logged.
+
+### The choice: (b)
+
+- **Deterministic.** The delay measurement depends on the load during `initHardware`: out of
+  range on the `au8` boot (625 M), out then in on the `au9` boot (681 M, then 50.5 M). With (a)
+  the test profile would test the audio clock, but a default boot would still get one of two
+  behaviours by chance. With (b) every boot does the same thing, and the test profile tests what
+  a default would do.
+- **The right quantity.** A stamp moved back needs time base ticks per audio frame, the ratio
+  of the two clocks. The audio clock measures exactly that (`au9`: 49.85 M); the delay gives a
+  nominal frequency that was 1.3 % off even when in range.
+- **The cost:** until the first run that counts (one sound of about 3.1 s or more, 9 wraps), the
+  time base is 0, so wraps are stamped at the tick: `au8`'s mode 1, crackle 1 of 5 there. On the
+  test profile the lead's health check after the start plays that first sound (on `au9`: 11
+  wraps in 3.8 s), before any listening round.
+
+### The candidate
+
+- **Branch `audio/au10-clock` `3dc5603`** on `audio/au9-wrap` `650ddcb`:
+  - `measureTimeBase` only logs ("Time base by delay, try N: X ticks/s (logged only)", two tries
+    at boot as on `au9`) and keeps the two figures;
+  - `learnTimeBase` (at an engine stop in wrap mode 1 while no time base is known) is the only
+    place that sets it. **A run counts** with 9 to 200 wraps; **no wrap missed** (no period 1.5
+    times the shortest, none lost); **the longest gap between two ticks at most 1 % of the span**
+    from the first stamped wrap to the last (each stamp is late by at most that gap, so the
+    result is off by 1 % or less: on `au9` the gap was 0.33 % of the shortest span, so there is
+    room for a tick three times as late); and a result of **45 to 55 million**;
+  - **refused:** the time base stays 0 (stamps at the tick, `au8`'s mode 1), the reason is
+    logged for the first 8 refusals of a boot, and every later run of 9 wraps or more tries
+    again; once set it holds for the boot;
+  - the success line names the boot's delay figures beside it: "Time base from the audio clock:
+    T ticks/s (run N, W wraps, mean period P ticks, longest tick gap G); the boot's delay figures
+    D1 and D2 ticks/s";
+  - the interrupt study's storm guard (key `XenonAudioInterrupt`, off in every profile) keeps its
+    own window and no longer writes the time base.
+- **G5, from clean** (`~/osx360-build/audio/au10/`): XenonAudio
+  **`5b64665b7596173372687b18ecfda1b6`**, 102,984 bytes, the one known warning; 562 imports,
+  none new; no `divdu`.
+- **`XAU10.MKE` `b2068277928cf125c12af55068f0cf02`, 445,248 bytes:** `XRSN.MKE` with only
+  XenonAudio replaced, plist `91ed098f…` (`au9`'s: GainTop 20, SampleSwap 1, KeepRunning 1,
+  IdleSignal 4, TimerWrap 1, TestKnobs). Repack tool and Leopard's `mkextunpack`: seven kexts
+  identical with `XRSN.MKE`. `XAU10.MKE` and `AU10.ELF` are 8.3 names. The tool stays
+  `xenon-audio-set-a8`. **Still to do before staging:** Tiger's `mkextunpack` and the no-load link
+  check.
+- Script `tools/host/audio-au10.sh` (from `audio-au9.sh`; `tb` lists all "Time base" lines). Dry
+  run 14:13: 67 lines, 97 Xbox commands, no failure.
+
+### Criteria (written before the run)
+
+State: `au10`, the owner's eject start, one processor, nothing loaded by hand, the boot kind
+named; the television on HDMI at the normal setting.
+
+- **K0** no panic; health PASS before and after.
+- **K1** `ioreg` as on `au9` (the five keys and TestKnobs); the boot lines "AU-3 candidate …",
+  "Byte-order candidate …", "Timer study: wrap mode 1, time base from the audio clock", and one or
+  two "Time base by delay" lines (any value: logged only); the tool `439e23ff…`; `swap 0` refused;
+  and **by the end of `ticks`: "Time base from the audio clock: T ticks/s" with T from 45 to 55
+  million, with the delay figures in the same line**.
+- **K2** `ticks`: at least +3,000 per second while playing; **0 clip errors in every step**.
+- **K3** `R10-base` (the boot's state): **W = 5 of 5** whole.
+- **K4** **C(`R10-base`) ≤ 1 of 5**, below the default's sound: 14 of 15 crackled in three
+  sittings (`au7` 4, `au8` 5, `au9` 5), never fewer than 4. No default's round is needed
+  for K4; the run sheet has it as an option.
+- **The profile passes** with K0 to K4. Then `audio/main-au10` in `main-au9`'s form (every key
+  off), and the five keys as the default's sound as a separate decision for the owner.
+- **Measured, not a criterion:** the time base from each `R10-base` run's mean wrap period
+  against the learned one (agreement within 0.5 % shows the measurement repeats).
+- **Not tested by this run:** the refused path (it needs a starved tick or a missed wrap). It
+  leaves the time base 0, the behaviour `au8`'s mode 1 ran; the new code there is the log line.
+
+### Run sheet for the owner (about 4 minutes)
+
+| About | Step | What plays | What you say |
+| --- | --- | --- | --- |
+| 0:00 | by program: `check`, `guard`, `ticks`, `tb` (about 2 min; health is the lead's) | one long sentence | nothing |
+| 0:03 | `runs R10-base 5` | five sentences, 18 s apart, "run 1" to "run 5" | for each: whole or cut, crackle or clean |
+| 0:05 | (option) `set 0 0`, `timer 0`, `to old`, `runs R10-old 5` | "Warm up.", then five, louder | the same |
+| 0:05 or 0:08 | `back`; `health` | one short sentence | nothing; you may go |
+
+### Next step
+
+Tiger's checks of `XAU10.MKE`; `AU10.ELF` (`RFSEN.ELF` with the archive name `XAU10.MKE`); the
+sitting this evening if the owner agrees.
+
+Update 2026-12-12 14:39: the sitting is queue 59, boot 8 of
+`session-baseline/2026-12-12-afternoon/RUN-SHEET.md` (part C), moved to the early evening (the
+owner away from 13:38). Tiger's checks of `XAU10.MKE` (`b2068277…`) were set for about 15:05 on
+the running `hw26` boot; `platform`'s run hung at 14:36 and the Xbox stays untouched until the
+owner is back, so they move to tonight's first `rfsen` boot, when the lead says the desk is free.
+Nothing on the Xbox before then, not even a look.
+
+Update 2026-12-12 21:18: Tiger's checks of `XAU10.MKE` PASS, on the lead's word of 21:17, on the
+`rfsen` boot of 21:07:29 (the owner's eject start, cache boot, one processor, nothing loaded by
+hand; `platform` released 21:16:45). Claim 21:17 to the release 21:18:07, checks 21:17:50 to
+21:18:01. `XAU10.MKE` `b2068277928cf125c12af55068f0cf02`, the stick's `XRSN.MKE`
+`92025222f2581801b7bb043fd36d4149` (only read). `mkextunpack`: exit 0 for both, 8 and 8 kexts, 16
+files each; only XenonAudio's two files differ (executable `5b64665b7596173372687b18ecfda1b6`,
+`Info.plist` `91ed098f0a5a6e66ec5ffe7a60bcf905`). `kextload -n -t -z`: valid, exit 0. The no-load
+link check against the addresses of 33 loaded kexts: exit 0. Nothing loaded, no sound, no
+restart; `~/osx360-audio/au10/` on the Xbox holds `XAU10.MKE` and the unpacked folders.
+
+## 2026-12-12 21:57: the run on `au10` (queue 59)
+
+State: `au10` (`AU10.ELF` `2e653804…`, `XAU10.MKE` `b2068277…`, staged by the lead, kboot.conf
+`c7dbd926…` default `au10`), shut down 21:45:40, the owner's eject start 21:48:43 (the owner's go
+of 21:44 for the sound and Leopard sequence, quoted by the lead), cache boot (`BootXCacheHits
+0x000000c2`), one processor, nothing loaded by hand, no `panic.log`; the television on HDMI. The
+lead's word 21:49 ("claim and run your sitting now"). Claim 21:49 (`quiet`) to the release
+21:54:28; the program part from 21:49:56; the round announced to the lead 21:49 for 21:52:30 host
+clock; announced on the desk, then 5 s.
+
+| Step | Result |
+| --- | --- |
+| `check` | the five keys and TestKnobs as booted; the boot lines "AU-3 candidate …", "Byte-order candidate …", "AU-1 candidates: … time base from the audio clock", "Timer study: wrap mode 1, time base from the audio clock"; the tool `439e23ff…`; load 1.55, screen saver 0 |
+| `guard` | `swap 0` refused (0xe00002c2) and the driver's line "sample swap 0 refused at gain top 20" |
+| `ticks` 21:50:10 to 21:50:51 | idle 2,915 decrementer ticks in 10.50 s, playing 38,641 in 10.62 s: **+3,361 per second**; clip errors 0; "Timer: 80734 ticks in 26862 ms, longest gap 483056 time base ticks (9858 us), wraps stamped 78, lost 0, wrap mode 1" |
+| `tb` 21:50:52 | "Time base by delay, try 1: 286387000 ticks/s (logged only)", "try 2: 387452000 ticks/s (logged only)", **"Time base from the audio clock: 49874250 ticks/s (run 1, 78 wraps, mean period 17023836 ticks, longest tick gap 483056); the boot's delay figures 286387000 and 387452000 ticks/s"** |
+| `runs R10-base 5` 21:52:32 to 21:54:04 | five sentences of 6.3 to 6.4 s, clip errors 0 in each; five Timer lines, 13 or 14 wraps each, lost 0 |
+| `back`, `tb` | the state 20 1 1 4 1 as booted; the same three lines |
+| `health` 21:54:19 | **HEALTH PASS** |
+
+The owner's answer (desk note 21:56, from the lead, word for word): "Round 1: 1. whole and clean
+2. whole and clean 3. whole and clean 4. whole and clean 5. whole and clean"
+
+### Verdict
+
+- **K0 PASS after, "before" not run:** no panic; HEALTH PASS at 21:54:19. No health check ran
+  between the start and the round (the run sheet left it to the lead; the desk's state line at
+  21:49 shows SSH, the seven default drivers, one processor, no `panic.log`). Of K0 as written,
+  the half "before" is missing from the record.
+- **K1 PASS:** every item; the time base from the audio clock **49,874,250 ticks/s**, learned at
+  the end of `ticks` from its first run (78 wraps, none lost, longest tick gap 483,056 = 0.037 % of
+  the span), with both delay figures in the line. Both delay figures were far out (286 M and
+  387 M against 49.9 M): on `au9`'s design both tries would have been refused and this boot would
+  have fallen back to the audio clock; on `au10` the delay is only logged, so nothing hung on it.
+- **K2 PASS:** +3,361 per second; 0 clip errors in every step.
+- **K3 PASS:** 5 of 5 whole.
+- **K4 PASS:** crackle 0 of 5 (the default's sound: 14 of 15 in three sittings).
+- **Measured:** each run's mean wrap period gives 49,873,664 to 49,906,813 ticks/s, within
+  0.065 % of the learned value (four of five within 0.004 %).
+- **Not tested by this run:** the refused path (it needs a starved tick or a missed wrap); a boot
+  where the first sound is shorter than 9 wraps (3.1 s) until a longer one plays.
+
+**The profile passes, with the gap in K0 named.** With `au9` (R9-base: 5 of 5 whole, 0 of 5
+crackle, the time base from the delay's second try) the five keys have given 10 of 10 whole and
+0 of 10 crackle in two sittings, against the default's sound 0 of 5 whole (`au9`) and 14 of 15
+crackled.
+
+### Next step
+
+The lead's and the owner's decisions: the merge of `audio/main-au10` (prepared: `main-au9`'s form,
+every key off) and, separately, the five keys as the default's sound. Host lane: the sample rates
+the driver offers; a long-playback script.
