@@ -75,6 +75,8 @@ extern int xenos_compose_shrink_nearest;
 /* Decision 16, route 1: 1 takes linear one-to-one alpha-tested premultiplied copies without the test (alphaZero); 0 (the
    default) refuses them with XC_ALPHA_TEST as before. Set from the limits word "alphazero". */
 extern int xenos_compose_alpha_zero;
+/* r11: axis-aligned rectangles at fractional positions taken (xenos_compose.c); off by default, the limits word "frac". */
+extern int xenos_compose_fractional;
 /* 1 if every one of the layer's taken texels with alpha 0 has colour 0 (or the layer is not an alphaZero one). */
 int xenos_compose_alpha_zero_holds(const XenosComposeLayer *l, const uint32_t *texels);
 void xenos_compose_begin(XenosCompose *c, uint32_t width, uint32_t height);

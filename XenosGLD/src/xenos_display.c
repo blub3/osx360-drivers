@@ -228,6 +228,7 @@ int xenos_display_cpu_time(XenosDisplay *d, double seconds) {
     return 3;
   }
   if (!(seconds > d->cpuLimitSeconds)) return 0;
+  if (d->slowFirstFree && d->counts.taken == 1) return 5;   /* r11: the first update, the whole screen as a rule */
   if (d->slowRegions == XD_SLOW_REGIONS) { d->slowLatched = 1; return 2; }
   i = d->slowRegions++;
   d->slowRegion[i] = d->shape.bounds;

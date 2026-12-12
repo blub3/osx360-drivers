@@ -135,6 +135,16 @@ int main(int argc, char **argv) {
          l.quick == 1 && l.stagetime == 1, "quick last", "");
   expect(xenos_limits_parse("direct 1 2 3 cache lazy reuse", &l) && l.quick == 0 && l.reuse == 1, "quick off by default", "");
   expect(!xenos_limits_parse("show 1 2 3 quick", &l) && !xenos_limits_parse("direct 1 2 3 quick reuse", &l), "a wrong quick line is taken", "");
+  /* r11: "filter" and "frac", direct only, after quick, in this order */
+  expect(xenos_limits_parse("direct 2147483647 2073600 3 paced cache lazy private pictures alphazero reuse quick filter frac", &l) &&
+         l.filter == 1 && l.frac == 1 && l.quick == 1 && l.pixels == 2073600, "r11: filter and frac last", "");
+  expect(xenos_limits_parse("direct 1 2 3 frac", &l) && l.frac == 1 && l.filter == 0, "r11: frac alone", "");
+  expect(xenos_limits_parse("direct 1 2 3 filter", &l) && l.frac == 0 && l.filter == 1, "r11: filter alone", "");
+  expect(xenos_limits_parse("direct 1 2 3 cache lazy reuse quick", &l) && l.filter == 0 && l.frac == 0, "r11: off by default", "");
+  expect(!xenos_limits_parse("direct 1 2 3 frac filter", &l) && !xenos_limits_parse("show 1 2 3 filter", &l) &&
+         !xenos_limits_parse("check 1 2 3 frac", &l) && !xenos_limits_parse("direct 1 2 3 filter quick", &l) &&
+         !xenos_limits_parse("direct 1 2 3 filterfrac", &l) && !xenos_limits_parse("direct 1 2 3 frac frac", &l),
+         "r11: a wrong filter or frac line is taken", "");
   put("direct 9 8 2 cache pictures alphazero\n");
   expect(xenos_limits_take(path, &l) == XL_OK && l.alphazero == 1 && l.pictures == 1, "alphazero start", "");
   {
@@ -266,6 +276,25 @@ int main(int argc, char **argv) {
     expect(xenos_limits_take_conf(conf, off, count, me, 2000, &l) == XL_OK && l.starts == 2, "conf: an unreadable count is 0", "");
     f = fopen(count, "w"); fputs("2000 4000000000\n", f); fclose(f);
     expect(xenos_limits_take_conf(conf, off, count, me, 2000, &l) == XL_NO_STARTS, "conf: a huge count refuses", "");
+    /* r11: kern.boottime moved by 1 s after the first WindowServer start (2026-12-12): within XL_SAME_BOOT seconds it is the same
+       boot, and the file keeps its first BOOT */
+    {
+      static const struct { unsigned long boot; int result; unsigned starts; const char *after; } steps[] = {
+        { 5001, XL_OK, 1, "5000 2\n" }, { 5060, XL_OK, 0, "5000 3\n" }, { 4941, XL_NO_STARTS, 0, "5000 3\n" },
+        { 5040, XL_NO_STARTS, 0, "5000 3\n" }, { 5061, XL_OK, 2, "5061 1\n" }, { 5000, XL_OK, 2, "5000 1\n" },
+        { 4999, XL_OK, 1, "5000 2\n" }
+      };
+      f = fopen(count, "w"); fputs("5000 1\n", f); fclose(f);
+      for (i = 0; i < sizeof steps / sizeof steps[0]; i++) {
+        FILE *g;
+        char got[64] = {0};
+        XenosLimitsReason r = xenos_limits_take_conf(conf, off, count, me, steps[i].boot, &l);
+        g = fopen(count, "r");
+        if (g) { fread(got, 1, sizeof got - 1, g); fclose(g); }
+        expect((int)r == steps[i].result && (r != XL_OK || l.starts == steps[i].starts) && !strcmp(got, steps[i].after),
+               "conf r11: the same boot within 60 s", got);
+      }
+    }
     unlink(count);
     f = fopen(off, "w"); fclose(f);
     expect(xenos_limits_take_conf(conf, off, count, me, 3000, &l) == XL_OFF, "conf: the off switch", "");

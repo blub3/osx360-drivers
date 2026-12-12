@@ -124,6 +124,7 @@ typedef struct {
      Dock's 9 single slow updates of 105 to 118 ms each refused 16, 144 in all; every try after them was under the limit).
      0: the waits as before (XD_SLOW_WAIT_FIRST, then doubled). */
   int slowQuick;
+  int slowFirstFree;                       /* r11: the first taken update makes no slow region (direct without lazy, E2) */
   XenosDisplayMode mode;
   uint32_t limitUpdates, limitPixels;      /* 0 updates: nothing is taken */
   uint32_t done;                           /* updates flushed */
@@ -196,7 +197,8 @@ void xenos_display_drawn(XenosDisplay *d);
 /* The slow-CPU limit: the CPU time of the update just flushed (its bounds are still d->shape.bounds). 0: under the limit (or
    off); 1: its bounds became a slow region; 2: that was one too many, nothing more is taken; directLazy, an update taken
    inside a slow region to try it again: 3: under the limit, the region dropped; 4: over it, the region kept, its wait
-   doubled (d->slowTried, d->slowTriedAfter say which and after how many refusals). */
+   doubled (d->slowTried, d->slowTriedAfter say which and after how many refusals); 5 (r11, slowFirstFree): the first taken
+   update was over the limit, no region made. */
 enum { XD_SLOW_REGIONS = 8, XD_SLOW_WAIT_FIRST = 16, XD_SLOW_WAIT_MOST = 1024 };
 int xenos_display_cpu_time(XenosDisplay *d, double seconds);
 /* GPU alone: a drawing of this update cannot be drawn; nothing of it is shown, and nothing more is taken. */

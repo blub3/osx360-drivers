@@ -30,6 +30,44 @@ int xenos_compose_alpha_zero = 0;
    cause]. Off by default; the limits word "shrink" switches it on. */
 int xenos_compose_shrink_nearest = 0;
 
+/* r11 (2026-12-13, the owner's "animations are missing"): the Dock's and the Finder's window animations draw tiles as
+   axis-aligned rectangles a fraction of a pixel off whole positions (E1b: 425 of 1,136 drawings refused as "not at whole
+   pixels", 72 % of the CPU path's pixels). GL covers the pixels whose centres are inside; with corners an edge's own pixel
+   centres apart that is a whole rectangle again, mapped from the float corners as C2's stretched copies are. Edges within
+   kCentreMargin of a pixel centre are refused (which side takes the centre is GL's tie rule). Off by default; the limits word
+   "frac" switches it on. A linear one needs the filter shader (xenos_compose_shader_filter, the word "filter"). */
+int xenos_compose_fractional = 0;
+static const double kCentreMargin = 1.0 / 1024;
+static int coverEdge(double edge, int32_t *out) {      /* the first pixel whose centre is right of (below) the edge */
+  const double c = edge - 0.5, f = c - floor(c);
+  if (!(edge > -100000 && edge < 100000) || f < kCentreMargin || f > 1 - kCentreMargin) return 0;
+  *out = (int32_t)ceil(c);
+  return 1;
+}
+/* The corners as two x and two y values (window y from the top), each corner one of the four; then the covered pixels'
+   edges in x and y, the way decide() wants its whole corners. */
+static int fractionalRect(const XenosGLDVertex *v, double height, int32_t *x, int32_t *y) {
+  double xa = v[0].x, xb = v[0].x, ya = height - v[0].y, yb = height - v[0].y;
+  int32_t ia, ib, ja, jb, i;
+  for (i = 1; i < 4; i++) {
+    const double vx = v[i].x, vy = height - v[i].y;
+    if (vx < xa) xa = vx;
+    if (vx > xb) xb = vx;
+    if (vy < ya) ya = vy;
+    if (vy > yb) yb = vy;
+  }
+  for (i = 0; i < 4; i++) {
+    const double vx = v[i].x, vy = height - v[i].y;
+    if (!(fabs(vx - xa) < 1e-3 || fabs(vx - xb) < 1e-3) || !(fabs(vy - ya) < 1e-3 || fabs(vy - yb) < 1e-3)) return 0;
+  }
+  if (!coverEdge(xa, &ia) || !coverEdge(xb, &ib) || !coverEdge(ya, &ja) || !coverEdge(yb, &jb)) return 0;
+  for (i = 0; i < 4; i++) {
+    x[i] = fabs((double)v[i].x - xa) < 1e-3 ? ia : ib;
+    y[i] = fabs(height - v[i].y - ya) < 1e-3 ? ja : jb;
+  }
+  return 1;
+}
+
 
 const char *xenos_compose_name(XenosComposeReason reason) {
   static const char *names[XC_REASONS] = {
@@ -117,15 +155,19 @@ static XenosComposeReason decide(XenosCompose *c, uint32_t slot, const XenosGLDV
   uint32_t color[4], k;
   double scaledDs = 0, scaledDt = 0, scaledSl = 0, scaledTt = 0;   /* C2: the mapping of a stretched copy */
   int wrapsInside = 0;                   /* B-04: a wrap mode other than CLAMP_TO_EDGE, taken if every sample stays inside */
+  int fractional = 0;                    /* r11: corners off whole pixels, covered pixels from their centres (fractionalRect) */
   double offset = 0;                       /* the largest distance of a corner or texture coordinate from a whole number */
   if (slot != XC_SLOT_QUADS && slot != XC_SLOT_POLYGON && slot != XC_SLOT_POINTERS) return XC_SLOT;
   if (count != 4) return XC_VERTICES;
   if ((reason = tests(s)) != XC_OK) return reason;
   for (i = 0; i < 4; i++) {
     if (!(fabs((double)v[i].w - 1) < 1e-4)) return XC_W;
-    if (!wholeWithin(v[i].x, kNearTolerance, &x[i], &offset) || !wholeWithin((double)c->height - v[i].y, kNearTolerance, &y[i], &offset))
-      return XC_PIXELS;
+    if (!fractional && (!wholeWithin(v[i].x, kNearTolerance, &x[i], &offset) || !wholeWithin((double)c->height - v[i].y, kNearTolerance, &y[i], &offset))) {
+      if (!xenos_compose_fractional) return XC_PIXELS;
+      fractional = 1;                    /* r11: decided below, once every w is known to be 1 */
+    }
   }
+  if (fractional && !fractionalRect(v, (double)c->height, x, y)) return XC_PIXELS;
   /* A rectangle, with its corners in order around it. */
   x0 = x[0] < x[2] ? x[0] : x[2];
   x1 = x[0] < x[2] ? x[2] : x[0];
@@ -169,7 +211,8 @@ static XenosComposeReason decide(XenosCompose *c, uint32_t slot, const XenosGLDV
     if (t->width == 0 || t->height == 0 || t->width > 8192 || t->height > 8192 || t->row < t->width || t->row > 8192 || t->picture == 0)
       return XC_TEXTURE_SIZE;
     /* One texel per pixel, the same way round: texture minus window position is the same at every corner. */
-    {
+    if (fractional) oneToOne = 0;          /* r11: always the stretched copy's mapping from the float corners */
+    else {
       double texOffset = offset;
       oneToOne = wholeWithin(v[0].s, kNearTolerance, &s0, &texOffset) && wholeWithin(v[0].t, kNearTolerance, &t0, &texOffset);
       for (i = 1; i < 4 && oneToOne; i++)
@@ -177,7 +220,7 @@ static XenosComposeReason decide(XenosCompose *c, uint32_t slot, const XenosGLDV
                    sa - x[i] == s0 - x[0] && ta - y[i] == t0 - y[0];
       if (oneToOne) offset = texOffset;
     }
-    if (!oneToOne && t->minFilter == GL_NEAREST_ && t->magFilter == GL_NEAREST_ && nearestShift(v, (double)c->height, &sx0, &sy0))
+    if (!oneToOne && !fractional && t->minFilter == GL_NEAREST_ && t->magFilter == GL_NEAREST_ && nearestShift(v, (double)c->height, &sx0, &sy0))
       oneToOne = shifted = 1;
     if (oneToOne) {
       /* With point sampling and no vertex fade, alpha is already an exact UNORM8 value. Faded, the test is dropped for valid

@@ -25,6 +25,7 @@
 #ifdef XENOS_GLD_WINDOWSERVER
 #include "xenos_gld_limits.h"
 #include "../../include/XenosWindowAperture.h"
+#include <errno.h>
 #include <fcntl.h>
 #include <stdarg.h>
 #include <sys/time.h>
@@ -110,8 +111,14 @@ int xenos_gld_display_arm(void) {
   char path[64];
   pthread_mutex_lock(&lock);
   if (displayLog < 0) {
+    int retry;
     snprintf(path, sizeof path, "/var/tmp/xenos-display.%d.log", (int)getpid());
     displayLog = open(path, O_WRONLY | O_CREAT | O_EXCL | O_APPEND | O_NOFOLLOW, 0644);
+    /* r11 (2026-12-12, starts 2 and 4: WindowServer got the PID of an earlier boot's log, and that boot had none): .PID.N.log */
+    for (retry = 1; displayLog < 0 && errno == EEXIST && retry <= 9; retry++) {
+      snprintf(path, sizeof path, "/var/tmp/xenos-display.%d.%d.log", (int)getpid(), retry);
+      displayLog = open(path, O_WRONLY | O_CREAT | O_EXCL | O_APPEND | O_NOFOLLOW, 0644);
+    }
     if (displayLog >= 0) fcntl(displayLog, F_SETFD, FD_CLOEXEC);
   }
   if (!limitsTaken) {
@@ -728,6 +735,22 @@ static int prepare(void) {
   } else if (takenLimits.quick) {
     SAY("display: quick asked, but lazy is off: off\n");
   }
+  if (takenLimits.filter) {
+    /* r11: C3's filter shader (closed by the owner, D-03, 2026-12-04), only when the line says "filter" */
+    xenos_2d_shader_filter = xenos_compose_shader_filter = 1;
+    SAY("display: filter (r11): linear stretched copies drawn through C3's filter shader\n");
+  }
+  if (takenLimits.frac) {
+    xenos_compose_fractional = 1;
+    SAY("display: frac (r11): axis-aligned rectangles at fractional positions taken as stretched copies%s\n",
+        takenLimits.filter ? "" : " (nearest and fills only: linear ones need \"filter\")");
+  }
+  if (display.mode == XD_DIRECT && !display.directLazy) {
+    /* r11 (E2, 2026-12-12 23:45: without "lazy" the first update, the whole screen, took 7.3 s on the CPU path, became slow
+       region 1, and the 995 updates after it were all refused): the first update made no region slow */
+    display.slowFirstFree = 1;
+    SAY("display: direct without lazy: every update is drawn by the CPU path too; the first update makes no slow region\n");
+  }
 #if defined(XENOS_GLD_GPU_ALONE) && (defined(XENOS_GLD_PRETEND) || defined(XENOS_GLD_SHADER_FILTER_ON))
   /* C3: linear stretched copies through the filter shader; the 2D path and the compose decision are switched together.
      c3c: in the pretend build (cpu-probe) only when asked (XENOS_SHADER_FILTER=1). c3d: always in the WindowServer variant
@@ -1003,6 +1026,10 @@ static void shown(void) {
       SAY("display: update %u: CPU work %.1f ms, over %.0f ms: its region (%d, %d) %d x %d left to WindowServer (slow region %u of %u)\n",
           (unsigned)display.counts.taken, cpuUpdateSeconds * 1e3, display.cpuLimitSeconds * 1e3, (int)display.shape.bounds.x, (int)display.shape.bounds.y,
           (int)display.shape.bounds.w, (int)display.shape.bounds.h, (unsigned)display.slowRegions, (unsigned)XD_SLOW_REGIONS);
+      break;
+    case 5:
+      SAY("display: update %u: CPU work %.1f ms, over %.0f ms: the first update, no slow region (r11)\n", (unsigned)display.counts.taken,
+          cpuUpdateSeconds * 1e3, display.cpuLimitSeconds * 1e3);
       break;
     case 2:
       SAY("display: update %u: CPU work %.1f ms, over %.0f ms: no more updates taken (slow-CPU latch)\n", (unsigned)display.counts.taken,
