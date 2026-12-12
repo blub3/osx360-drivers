@@ -74,6 +74,14 @@ struct xav_counters {
  */
 extern unsigned int xav_cold_enabled;
 
+/*
+ * The thread's per_proc and curctx offsets (0.0.5d26), taken from vec_switch's first words by
+ * xav_find_thread_offsets() before the hook is installed: Tiger 0x200 and 0x1B0, Leopard 10.5.8
+ * 0x240 and 0x1F0. The hook is not installed if the words differ.
+ */
+extern unsigned int xav_act_per_proc, xav_act_curctx;
+int  xav_find_thread_offsets(const volatile unsigned int *code, unsigned int *per_proc, unsigned int *curctx);
+
 int  xav_decide(const struct xav_trap *t);
 void xav_emulate_cold(void *ssp, volatile unsigned char *area, unsigned int word);
 unsigned long xav_cold_pick(unsigned int ctx, unsigned int owner, unsigned int ctx_cpu, unsigned int cpu,

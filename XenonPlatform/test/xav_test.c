@@ -15,6 +15,11 @@
  *      on the same values, the unit untouched; registers not valid in vrvalid AND VRSAVE read as
  *      0x7FFFDEAD; every refusal (key off, kernel, no area, no pfAltivec, a word not among the 22)
  *      stays "no vec" with nothing touched.
+ *   6. xav_find_thread_offsets() (0.0.5d26): vec_switch's first words as Tiger and Leopard 10.5.8
+ *      have them (encoded here from the instruction formats) give 0x200/0x1B0 and 0x240/0x1F0;
+ *      each changed, missing or doubled word gives 0 and leaves the outputs alone.
+ *      With a file argument (otool -t output of vec_switch, the address then 4 words a line), it
+ *      prints what the function finds in those words instead, for a check against a real kernel.
  * Exit 0 when all pass.
  */
 #include <stdio.h>
@@ -441,10 +446,107 @@ static void test_cold_refused(void)
     sim_cold_area = 0;
 }
 
-int main(void)
+/* ----------------------------------------------------------- 6. the thread's offsets (d26) */
+static unsigned int enc_lwz(unsigned int rd, unsigned int d, unsigned int ra)
+{
+    return (32u << 26) | (rd << 21) | (ra << 16) | (d & 0xFFFFu);
+}
+
+static unsigned int enc_mfspr(unsigned int rd, unsigned int spr)
+{
+    return (31u << 26) | (rd << 21) | ((spr & 31u) << 16) | ((spr >> 5) << 11) | (339u << 1);
+}
+
+/* vec_switch's first 24 words with the given ACT_PER_PROC, pcb and curctx; others are fillers. */
+static void make_vs(unsigned int *w, unsigned int pp, unsigned int pcb, unsigned int cc)
+{
+    unsigned int i;
+
+    for (i = 0; i < 24; i++)
+        w[i] = 0x60000000u;                     /* nop */
+    w[0]  = enc_mfspr(17, 273);                 /* mfsprg r17,1 */
+    w[1]  = enc_lwz(26, pp, 17);
+    w[2]  = 0x7E6000A6u;                        /* mfmsr r19 */
+    w[5]  = enc_lwz(22, 0x34, 26);
+    w[8]  = enc_lwz(27, pcb, 17);
+    w[9]  = enc_lwz(29, cc, 17);
+    w[10] = 0xA21A0000u;                        /* lhz r16,0(r26) */
+    w[14] = enc_lwz(18, 0x18, 22);
+    w[16] = enc_lwz(30, 0x10, 22);
+}
+
+static void expect_none(const unsigned int *w, const char *what)
+{
+    unsigned int pp = 0xAAAA, cc = 0xBBBB;
+
+    CHECK(xav_find_thread_offsets(w, &pp, &cc) == 0 && pp == 0xAAAA && cc == 0xBBBB, "offsets: %s accepted", what);
+}
+
+static void test_thread_offsets(void)
+{
+    unsigned int w[24], pp = 0, cc = 0;
+
+    CHECK(enc_mfspr(17, 273) == 0x7E3142A6u, "encoder: mfspr r17,sprg1");
+    make_vs(w, 0x200, 0x1A8, 0x1B0);
+    CHECK(xav_find_thread_offsets(w, &pp, &cc) == 1 && pp == 0x200 && cc == 0x1B0, "offsets: Tiger %x %x", pp, cc);
+    make_vs(w, 0x240, 0x1E8, 0x1F0);
+    CHECK(xav_find_thread_offsets(w, &pp, &cc) == 1 && pp == 0x240 && cc == 0x1F0, "offsets: Leopard %x %x", pp, cc);
+
+    make_vs(w, 0x240, 0x1E8, 0x1F0); w[0] = 0x60000000u;            expect_none(w, "no mfsprg r17,1 first");
+    make_vs(w, 0x240, 0x1E8, 0x1F0); w[0] = enc_mfspr(17, 272);     expect_none(w, "sprg0 instead of sprg1");
+    make_vs(w, 0x240, 0x1E8, 0x1F0); w[1] = 0x60000000u;            expect_none(w, "no per_proc load");
+    make_vs(w, 0x240, 0x1E8, 0x1F0); w[1] = enc_lwz(25, 0x240, 17); expect_none(w, "per_proc into r25");
+    make_vs(w, 0x240, 0x1E8, 0x1F0); w[3] = enc_lwz(26, 0x240, 17); expect_none(w, "two per_proc loads");
+    make_vs(w, 0x240, 0x1E8, 0x1F0); w[5] = enc_lwz(22, 0x38, 26);  expect_none(w, "VMXowner at 0x38");
+    make_vs(w, 0x240, 0x1E8, 0x1F0); w[5] = 0x60000000u; w[3] = enc_lwz(22, 0x34, 26); w[1] = 0x60000000u; w[4] = enc_lwz(26, 0x240, 17);
+                                                                    expect_none(w, "VMXowner before per_proc");
+    make_vs(w, 0x240, 0x1E8, 0x1F0); w[9] = 0x60000000u; w[11] = enc_lwz(29, 0x1F0, 17);
+                                                                    expect_none(w, "curctx not next to pcb");
+    make_vs(w, 0x240, 0x1E8, 0x1F4);                                expect_none(w, "curctx not pcb + 8");
+    make_vs(w, 0x244, 0x1E8, 0x1F0);                                expect_none(w, "per_proc not pcb + 0x58");
+    make_vs(w, 0x240, 0x1E8, 0x1F0); w[14] = enc_lwz(18, 0x1C, 22); expect_none(w, "VMXcpu at 0x1C");
+    make_vs(w, 0x240, 0x1E8, 0x1F0); w[16] = enc_lwz(30, 0x14, 22); expect_none(w, "VMXsave at 0x14");
+    make_vs(w, 0x240, 0x1E8, 0x1F0); w[20] = enc_lwz(18, 0x18, 22); expect_none(w, "two VMXcpu loads");
+    make_vs(w, 0x240, 0x1E8, 0x1F0); w[23] = enc_lwz(27, 0x1E8, 17); expect_none(w, "two pcb loads");
+    make_vs(w, 0x8240, 0x81E8, 0x81F0);                             expect_none(w, "negative displacements");
+    make_vs(w, 0x240, 0x1E8, 0x1F0); w[14] = 0x60000000u; w[23] = 0x60000000u;
+                                                                    expect_none(w, "VMXcpu missing");
+}
+
+/* otool -t output of vec_switch: "address w w w w" lines; the first 24 words are used. */
+static int offsets_from_file(const char *path)
+{
+    FILE *f = fopen(path, "r");
+    unsigned int w[24], n = 0, pp = 0, cc = 0, a, v[4];
+    char line[256];
+    int k, r;
+
+    if (f == NULL) {
+        printf("cannot open %s\n", path);
+        return 2;
+    }
+    while ((n < 24) && fgets(line, sizeof line, f)) {
+        k = sscanf(line, "%x %x %x %x %x", &a, &v[0], &v[1], &v[2], &v[3]);
+        for (r = 1; (r < k) && (n < 24); r++)
+            w[n++] = v[r - 1];
+    }
+    fclose(f);
+    if (n < 24) {
+        printf("%s: %u words, 24 needed\n", path, n);
+        return 2;
+    }
+    r = xav_find_thread_offsets(w, &pp, &cc);
+    printf("%s: found %d, per_proc 0x%X, curctx 0x%X\n", path, r, pp, cc);
+    return r ? 0 : 1;
+}
+
+int main(int argc, char **argv)
 {
     struct xav_counters sum;
 
+    if (argc > 1)
+        return offsets_from_file(argv[1]);
+    test_thread_offsets();
     test_decide();
     test_hook();
     test_other_traps();

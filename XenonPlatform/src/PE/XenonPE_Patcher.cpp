@@ -440,6 +440,20 @@ static void installAltiVecEmulation(XenonPE *pe) {
     return;
   }
 
+  // The thread's per_proc and curctx offsets from vec_switch's own words (0.0.5d26): Tiger 0x200
+  // and 0x1B0, Leopard 0x240 and 0x1F0. Any other word: not installed.
+  {
+    UInt32       vecSwitch = pe->resolveKernelSymbolExact("_vec_switch");
+    unsigned int perProc = 0, curctx = 0;
+    if ((vecSwitch == 0) || (vecSwitch & 3) ||
+        !xav_find_thread_offsets(reinterpret_cast<const volatile unsigned int*>(vecSwitch), &perProc, &curctx)) {
+      IOLog("XenonPE: AltiVec emulation not installed: vec_switch does not have the expected words\n");
+      return;
+    }
+    xav_act_per_proc = perProc;
+    xav_act_curctx   = curctx;
+  }
+
   word = reinterpret_cast<volatile UInt32*>(sAltiVecHookAddr);
   if (*word != 0) {
     IOLog("XenonPE: AltiVec emulation not installed: perfTrapHook in use (0x%08lx)\n", (unsigned long) *word);
@@ -468,6 +482,8 @@ static void publishAltiVecEmulation(XenonPE *pe) {
   pe->setProperty("XenonAltiVecEmulatedUser", sum.emulated_user, 32);
   pe->setProperty("XenonAltiVecEmulatedCold", sum.emulated_cold, 32);
   pe->setProperty("XenonAltiVecColdEnabled", xav_cold_enabled, 32);
+  pe->setProperty("XenonAltiVecActPerProc", xav_act_per_proc, 32);
+  pe->setProperty("XenonAltiVecActCurctx", xav_act_curctx, 32);
   pe->setProperty("XenonAltiVecColdRefusedNoFeature", sum.cold_refused[XAV_C_NO_FEATURE], 32);
   pe->setProperty("XenonAltiVecColdRefusedNoContext", sum.cold_refused[XAV_C_NO_CONTEXT], 32);
   pe->setProperty("XenonAltiVecColdRefusedLiveHere", sum.cold_refused[XAV_C_LIVE_HERE], 32);
