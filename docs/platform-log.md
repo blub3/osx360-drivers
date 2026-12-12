@@ -676,7 +676,7 @@ make -C XenonPlatform OSX_VERSION=tiger DARLING_SHELL= AS=/usr/bin/as \
   - Up to the root disk as L1 predicted. XenonPlatform logs "grade_binary not routed (kernel version 9)". The root disk through USB 3.5.2 is still the likely first stop.
   - If the root mounts: launchd's and dyld's `ppc7400` slices are graded by Leopard's own table. With the processor taken as a 970 they grade 3, so process 1 starts and there is no errno 86 panic.
   - **AltiVec hidden:** the first AltiVec word ends the program that runs it. `altivec` predicts that user space stops at `launchctl`.
-  - **AltiVec visible:** `XLGR.MKE` has no emulator (it is the default's XenonPlatform). The first program to run one of the 27 missing forms gets an illegal-instruction exception. If that is launchd, Leopard panics ("%s died", `kern_exit.c:253`). Which program comes first: `altivec`'s count.
+  - **AltiVec visible:** `XLGR.MKE` has no emulator (it is the default's XenonPlatform). The first program to run one of the 29 forms av_emu knows gets an illegal-instruction exception. If that is launchd, Leopard panics ("%s died", `kern_exit.c:253`). Which program comes first: `altivec`'s count.
 - **(b)** (the emulator with Leopard's offsets, composed on `XAVC.MKE`) follows after E47a's start.
 
 ## 2026-12-12: L2: `XAVC.MKE` under Leopard 10.5.8: all kexts link, but no Leopard start reaches user space: XenonPlatform's `grade_binary` route refuses launchd's only PowerPC slice (host lane, 14:13 to 14:23 by `date`; the lead's task after 14:12; nothing on the Xbox)
@@ -734,7 +734,7 @@ make -C XenonPlatform OSX_VERSION=tiger DARLING_SHELL= AS=/usr/bin/as \
       - If it is 0: refused.
       - If it points to mapped memory: refused, unless the four conditions of `xav_cold_pick` hold by chance. Then a write into a wrong area follows (not expected, but not excluded).
       - If it points nowhere: a data fault in the kernel inside `trap()` with interrupts off, and a panic.
-    - **Kernel mode:** reads only the savearea and would emulate correctly. Leopard's kernel is not expected to run the 27 forms: Leopard's commpage copy and set routines (`bcopy_970`, `bigcopy_970`, `bcopy_g4`, `memset_g5`, `memset_g4`) contain none of them.
+    - **Kernel mode:** reads only the savearea and would emulate correctly. Leopard's kernel is not expected to run the 29 forms av_emu knows (the 22, mfvscr, mtvscr, vaddcuw, vsubcuw, vpkpx, vupkhpx, vupklpx; my first count said 27 and missed mfvscr and mtvscr; rechecked at 14:49 with them and the data-stream instructions: still none): Leopard's commpage copy and set routines (`bcopy_970`, `bigcopy_970`, `bcopy_g4`, `memset_g5`, `memset_g4`) contain none of them.
 - **Things of 12-07 that later builds changed and that matter on one processor.**
   - d12 (`99e8d8f`, `platform/av7-speed`) only adds the trap-page speed path behind `XenonAltiVecTrapPages`.
   - The hang-watch builds touch SMP only.
@@ -749,7 +749,7 @@ make -C XenonPlatform OSX_VERSION=tiger DARLING_SHELL= AS=/usr/bin/as \
 - **`LEO2` beside `LEO3`:** as built, both stop at the same panic as `LEO1`. Each would show only what `LEO1` shows (kernel, kexts, root disk). So a second Leopard start in the sitting is not worth it with today's archives.
 - **With the `grade_binary` fix (below):**
   - `LEO2` and `LEO3` behave alike: d11 emulates nothing under Leopard, and LEO3 only adds the cold-case risk. Then `LEO2` is the cleaner start.
-  - With AltiVec visible, launchd runs. The first program to execute one of the 27 forms gets an illegal-instruction exception. If that is launchd itself, Leopard panics ("%s died", `kern_exit.c:253`).
+  - With AltiVec visible, launchd runs. The first program to execute one of the 29 forms gets an illegal-instruction exception. If that is launchd itself, Leopard panics ("%s died", `kern_exit.c:253`).
   - Which program comes first: `altivec`'s count of Leopard's words would tell. I have not counted.
   - `LEO3` is worth a start only with a hook that takes Leopard's offsets.
 
