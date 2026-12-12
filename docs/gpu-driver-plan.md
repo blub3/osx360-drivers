@@ -133,6 +133,16 @@ The tasks of `docs/GPU-DRIVER-ROADMAP.md`. Update a row exactly as the rows abov
 
 Newest first.
 
+- **2026-12-13 00:27, GLD r11's prediction, written before the G5 build's result** (the night's list from the lead, item 1; the full entry follows when the build is in).
+  - **The change:** two conf words, both off by default. "frac" takes axis-aligned rectangles at fractional positions as stretched copies over the pixels whose centres they cover. "filter" switches on C3's filter shader, which linear ones need. **"filter" reopens C3, which the owner closed (D-03, 2026-12-04): any hardware run with it needs the owner's word for that.**
+  - **The numbers that must change**, on the same actions as E1b (Dock, then the drive windows; cap 2073600; `reuse quick`, plus `filter frac`), read from E1b's log `display-3576.log` with the r11 rules applied to each refused drawing:
+    1. **Picture-layer pixels drawn by our CPU rasterizer: -72 %** (10.2 to about 2.9 Mpx; the 425 axis-aligned fractional rectangles, 7.34 Mpx, go to the GPU).
+    2. **CPU updates over 100 ms: 29 to at most 12** (17 of the 29 had only such rectangles as CPU drawings); their CPU time 43.7 s to at most 22.7 s (-48 %).
+    3. **So fewer slow regions, refusals and give-ups:** E1b had 64 slow-region refusals and 17 give-ups (3.1 s of write-backs). Pass: at most half of each, per minute of the same actions.
+    - The use session's log gives the same direction: 14 of its 27 CPU updates over 100 ms would have no CPU drawing left (11.8 of 14.5 s).
+  - **Not touched by r11:** the Dock genie's sheared quads (349 drawings, 1.16 Mpx) and perspective strips (179, about 1.0 Mpx); updates over 256 layers (2 in E1b). r11 adds at most 30 layers to an update of E1b (90 % of them at most 12).
+  - **Unknown from the log:** the texture wrap mode. A linear copy with a wrap other than CLAMP_TO_EDGE stays refused ("texture coordinates"), so (1) and (2) are upper bounds.
+
 - **2026-12-12 23:40, C-05 level 2 (queue 57) over: `l2b` starts 1 to 5 and the `rfsen` start; the use session; A1 twice (no GPU frame); the install removed.**
   - **(a) Level 2's sheet, criterion by criterion** (`l2b`, one processor; evidence `<PC>/osx360/gpu-work/l2/`):
     - **1, the five starts:** 5 of 5 reached the desktop with XenosGPU and XenosAccel from the mkext, no `panic.log`, no stall or hang line (the only matches were `lookupd` "Hangup" and "network_change"). The gate: on the two Aurora starts (2 at 22:44:37, 4 at 23:11:44) "not all 0, not trained", as b20's rule wants. On the three eject starts (1 at 21:39:04, 3 at 22:50:11, 5 at 23:31:59) **NOT SHOWN**: XenosAccel's lines pushed them out of the kernel buffer (decision 34).
@@ -184,7 +194,7 @@ Newest first.
     5. **The display log's name:** add the boot time (or a retry suffix) to `xenos-display.<pid>.log`. Invisible; it cost two starts' counts tonight.
     6. **`l2-scene.sh`'s PIPESTATUS:** fixed (2632c7b).
   - **The install removed** at 23:35 on the lead's word (`l2-install.sh remove`, exit 0). Verify at 23:35:44: GLD, plug-in, conf and GPU-OFF absent; `Configuration.plist` the original `a98e6de1`; the Extensions folder's time put back to 202612071056.32.
-- **Next step:** (d) 3 and 5 (GLD, host and G5 only), then (d) 1's measuring part from this log, then A1c's dry run; a short level-2 sitting re-checks criteria 2, 7 (with the direct check) and 8 with them, on the lead's word.
+- **Was next step:** (d) 3 and 5 (GLD, host and G5 only), then (d) 1's measuring part from this log, then A1c's dry run; a short level-2 sitting re-checks criteria 2, 7 (with the direct check) and 8 with them, on the lead's word.
 
 - **2026-12-12 21:44, C-05 level 2 (queue 57), the sitting's part A: start 1 on `l2a` FAIL (my archive), start 1 on `l2b` PASS, the owner: "very good".**
   - **`l2a`, start 1 (eject, 21:28:10): FAIL.** Health PASS and Quartz Extreme on, but 0 of 2,574 updates were shown by the GPU: "direct: screen surface attach failed (1)" from the first update.
