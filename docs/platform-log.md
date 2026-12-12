@@ -4,6 +4,8 @@ Non-GPU platform work on Mac OS X 10.4.11 for the Xbox 360 Slim. GPU results sta
 
 ## Next step
 
+**00:40 (2026-12-13): host work during E47 done:** XenonSMPProbe 0.0.6d2 (the SPR read by XenonPlatform's mailbox loop) is built and passed the host checks. Queue 71 is proposed with criteria, `q71-spr.sh` passed its dry and stub runs, and the pre-scan test's recipe and two morning lines are written (entry "XenonSMPProbe 0.0.6d2…"). Next: E47's end. Then queue 71 on the next `rfsen` boot with the owner at the console; the pre-scan test only after B's result.
+
 **00:23 (2026-12-13): part E is running:** `e47.sh`, the five since 00:14:31 on the fresh `hw26` boot of 00:09:28, until 07:14:26 at the latest or a STOP. Next: read the end. After a hang, wait for the owner's photo and decode it as for D24s. After a clean end, judge it against the criteria of 2026-12-11 23:41 and check the release.
 
 **22:44 (2026-12-12): part E put to the lead for the owner at about 23:35: `e47.sh` unchanged (`c5a2079e…`). Stub dry run 22:41 on today's files (NO_ARM=0): O6 PASS for 47, O4, O1, O2 (1.002) and O3 PASS, r3-start +420.**
@@ -564,6 +566,77 @@ make -C XenonPlatform OSX_VERSION=tiger DARLING_SHELL= AS=/usr/bin/as \
 ```
 
 - Firmware passes no boot-args and the console has no working NVRAM. Test builds enable a feature with a personality property in the test mkext, for example `XenonPmapStats`.
+
+## 2026-12-13: XenonSMPProbe 0.0.6d2 reads the SPRs by XenonPlatform's mailbox loop (queue 71, queue 64's successor); the pre-scan test's recipe; two lines for the morning (host lane, 00:32 to 00:40 by `date`; the lead's task after the start of E47; nothing on the Xbox besides E47's runner)
+
+**A correction first.** On 12-12 at 21:16 (entry "on `rfsen`…", queue 64) I wrote that today's firmware has the mailbox loop at 0x60. That is wrong:
+- The loop is XenonPlatform's own. `XenonSMPInstallRelease` (`XenonSMP.cpp`) writes it at XenonPlatform's start: 0x64 to 0xC4 get `kReleaseLoop` (25 words), and 0x60 gets `b .+4`, or `or 1,1,1` with `XenonSMPIdleLow` [read].
+- The words read at 21:15 are those words.
+- A probe loaded by hand always comes after XenonPlatform, so it never finds OpenBIOS's `b .` there.
+- What the firmware itself leaves at 0x60 before XenonPlatform runs I have not checked again.
+
+**1. The probe (`XenonSMPProbe` 0.0.6d2; only the SPR mode changed).**
+- **How it finds the parked threads:** a waiting thread passes 0x60 on every round of the loop (the `beq 0x60` at 0x7C).
+  - The probe puts its code at 0x07E00D80, right after the records at 0xC00 to 0xD7F, in OpenBIOS's old 0xD00 vector.
+  - The code begins with the word 0x60 held, so the priority stays as XenonPlatform set it.
+  - It ends in `b 0x64`, the loop's mailbox check, so a start of Tiger's is still seen on every round.
+  - 0x60 becomes `b 0xD80` (`48000d20`) for the read and gets its old word back after it. After 10 ms the code area and the records get their old words back.
+  - With `b .` at 0x60 the probe works as up to 0.0.6d1: code at 0x64, `b .+4`, then `b .`.
+- **What it reads:** the same as 0.0.6d1, by the key `XenonSMPProbeSPRSet` = 2.
+  - Each thread writes MSR, TSCR, TTR, CTRL, TSRL, TSRR, HID6 and TB into its record.
+  - Before anything is written, PIR 0 reads its own values ("PIR0 first").
+- **When it refuses, writing nothing**, it logs which check failed:
+  - 0x60 holds neither `b .`, `b .+4` nor `or 1,1,1`;
+  - a word at 0x64 to 0xC4 differs from the 25 words of the plain loop. With the hang watch's observer armed the loop has 29 words, so the probe refuses on an armed `hw26`;
+  - a mailbox at 0xF80 + PIR × 4 is not 0.
+- **New log lines:** "SPR probe by the mailbox loop: 0x60 …, code at 0x07e00d80, enter 48000d20, leave …" and, at the end, "after the read 0x60 … (as before|CHANGED), mailboxes not 0: N".
+- **Host checks, all PASS:**
+  - Built from clean on the G5 with the documented command line (`probe3`), with no warning. Executable `244da101…`, plist `de6b5521…`.
+  - The undefined symbols are the same 360 as 0.0.6d1's `5cff4e7e…`: no new kernel import.
+  - The loop table is in the binary once.
+  - The code that 0.0.6d2 builds was compiled on the G5 as a user-space model from the kext's own source lines. Its 23 words for the mailbox (`7c210b78` … `4bfff28c`) and the entry word `48000d20` equal the G5 assembler's words for the same instructions at 0xD80 and 0x60.
+  - The `b .` path's code is word for word 0.0.6d1's (22 words, last `4bffffa8`).
+  - The plain loop is byte for byte in the XenonPlatform of `XRSN.MKE` (`b8b590fa…`) and in that of `XH26.MKE`.
+- **The run script** is `session-baseline/2026-12-13-q71/q71-spr.sh` (from q64-spr.sh, 1b07ab1f).
+  - Plist `56d56969…`: q64's plist with only the version changed (`XenonSMPProbeSPR` true, `XenonSMPProbeSPRSet` 2).
+  - New stops: "the probe refused"; "not by the mailbox loop as planned"; "0x60 or a mailbox not as before".
+  - `--dry` PASS at 00:37. A stub run (fake ssh, desk and health) ends in "Q71 DONE" for a read and in "the probe refused… nothing written" for a mailbox not 0.
+- **Queue 71's criteria, written before the run:**
+  - **The base:** an `rfsen` boot in the base state (free pages 64679 or 61817, one processor, nothing loaded by hand); the owner at the console (an SPR this chip lacks would panic PIR 0 before anything is written).
+  - **PASS:** Tiger's no-load link check passes, and the read gives 7 records (PIR0 first, PIR0 to PIR5). "by the mailbox loop" with 0x60 `7c210b78` on `rfsen`. "after the read … (as before), mailboxes not 0: 0". Unloaded, one processor, HEALTH PASS.
+  - **Each of PIR 1 to 5:** its record's TB is behind PIR 0's by less than 0.1 s in both passes, which shows that it ran the code. A record of zeros means that thread did not run it. That is a finding and no failure, but the read is then incomplete.
+  - **What the values mean:** the outcomes as written before the 12-12 read (entry "the forward-progress timer", ffe9ebb).
+  - **A refusal:** nothing written; the line says which check failed.
+  - **A panic:** the owner's photo, then the power cycle.
+  - **When:** on the next `rfsen` boot after tonight's run (after `stick-hw26.sh restore`). About 10 minutes.
+
+**2. The pre-scan test (recipe only; nothing built tonight).**
+- **What the key does** [read]: `XenonPmapFastScan` false leaves `sPmapFastScanEnabled` off (`XenonPE_Patcher.cpp`).
+  - Every executable user page that gets mapped is then scanned for `dcbz` by 1024 `ml_phys_read`s, instead of by `xenonPageHasDcbz`, which runs with EE and DR off.
+  - **A confound:** that path is slower, so the timing changes too.
+- **Which mkext, from which:** `XH27.MKE` = `XH26.MKE` (`08f47253…`) with only XenonPlatform's Info.plist changed (the personality's `XenonPmapFastScan` `<true/>` to `<false/>`).
+  - The executable stays `8729cba5…`.
+  - Repack under the new 8.3 name. The entry is `hw27` with `HW27.ELF`: `HW26.ELF` with the archive's name changed, as `L2B.ELF` came from `L2A.ELF`; cmp must show only that byte.
+- **Decision 34's comparison:** dump `IOKitPersonalities` of every kext from both archives (Python with `-I`). Every key must be equal, except XenonPlatform's `XenonPmapFastScan` (true to false). The bundle versions must be equal too.
+- **Tiger's checks:**
+  - `mkextunpack`: 8 kexts each, every executable byte-identical (XenonPlatform's included), and exactly one file different (that plist);
+  - `kextload -n -t` valid; the no-load link check of XenonPlatform.
+- **The stick:** the lead's, by the boot safety protocol (`stick-hw27.sh` from `stick-hw26.sh`; `kboot.conf.before-hw27.bak`; checksums before and after).
+- **The run:** `e15p.sh` = `e47.sh` with `PARTS=15` (the marks only; A and B off: the base's parts).
+  - PIR 0, 1, 2, 3, 5 under the quick load, up to 420 minutes, `NO_ARM=0`, on a fresh `hw27` start.
+  - An added check before the processors start: `ioreg -c XenonPE -w0` shows `XenonPmapFastScan` = No. Otherwise stop.
+- **Criteria** (the base is the five with parts 15: 4.6 and 33.7 minutes):
+  - **A hang within about 20 minutes:** the pre-scan is not needed for the hang.
+  - **No hang for 133 minutes:** 5 %. **For 345 minutes:** 1 %. **A clean 420:** 0.7 %.
+  - **Any clean end:** the pre-scan or the slower path is involved (the confound). Separating them needs one more run.
+  - No second try after a hang. After a hang, the owner's photo.
+- **Its place:** after tonight's B result. If B ends clean, B's second run comes first.
+
+**3. Two lines for the morning.**
+- **After a clean 420 minutes:** "Switch B kept the five processors, cpu0's sibling among them, running 420 minutes under the quick load. Without it they hung after 4.6 and 33.7 minutes, a 0.7 % chance if B did nothing. That equals what switch A gave before its hang (279.4 minutes), so it is no cure yet. Next I ask for the same run again the next night (`e47.sh` unchanged, a fresh `hw26` start); 840 clean minutes in all would leave about 0.2 %. In the day, queue 71 (the register read, about 10 minutes, the owner at the console)."
+- **After a hang:**
+  - The first line: "Switch B did not stop the hang: the five hung after N minutes (without B 4.6 and 33.7; with A 279.4). Within about 20 minutes B shows nothing; over 133 minutes B delays it."
+  - Then: "The photo's bottom rows tell who held the lock and where. Next I ask for the pre-scan test (`hw27`: the same five, parts 15, `XenonPmapFastScan` off, up to 420 minutes), after its build and Tiger's checks in the day. Queue 71 can run on the `rfsen` boot after the power cycle."
 
 ## 2026-12-13: part E started: `e47.sh` on `hw26`, PIR 0, 1, 2, 3, 5 with switch B (parts 47) under the quick load; the five have run since 00:14:31, at most until 07:14:26 (00:10 to 00:23 by `date`; the owner's words of 00:07; the lead's word 00:10)
 

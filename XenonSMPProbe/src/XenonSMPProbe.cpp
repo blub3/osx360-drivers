@@ -9,6 +9,10 @@
 //  property, it briefly sends the parked threads through a counting loop in the same area,
 //  then parks them again. Nothing outside 0x07E00060-0x07E000DF is written.
 //
+//  0.0.6d2: since XenonPlatform turns "b ." into its mailbox loop at its start (XenonSMP.cpp,
+//  XenonSMPInstallRelease), a probe loaded later finds that loop at 0x60, not "b .". The SPR
+//  probe then works with the loop as it is: see runSPRProbe.
+//
 
 #include <IOKit/IOService.h>
 #include <IOKit/IOLib.h>
@@ -26,6 +30,21 @@ extern "C" boolean_t ml_set_interrupts_enabled(boolean_t enable);
 
 #define kPPCBranchSelf  0x48000000  // b .
 #define kPPCBranchNext  0x48000004  // b .+4
+#define kPPCPriorityLow 0x7C210B78  // or r1,r1,r1 (XenonPlatform's low-priority wait, XenonSMPIdleLow)
+
+// XenonPlatform's mailbox loop for 0x64-0xC4 (XenonSMP.cpp, kReleaseLoop; found byte for byte in
+// the XenonPlatform of XRSN.MKE and of XH26.MKE). Word 0x60 holds "b .+4" or "or r1,r1,r1". A
+// waiting thread passes 0x60 on every round (the "beq 0x60" at 0x7C), and leaves the loop for
+// XNU's 0x100 only when its mailbox at 0xF80 + PIR * 4 is not 0. With the hang watch's observer
+// armed the loop is another one (29 words), and the probe refuses.
+#define kMailboxBase      (kParkBase + 0xF80)
+#define kReleaseLoopWords 25
+static const UInt32 kXenonReleaseLoop[kReleaseLoopWords] = {
+  0x7C7FFAA6, 0x5463103A, 0x3C8007E0, 0x60840F80, 0x7CA4182E, 0x2C050000, 0x4182FFE4, 0x38A00000,
+  0x7CA4192E, 0x7C421378, 0x7C0004AC, 0x38600C00, 0x38800100, 0x7C8903A6, 0x7C001A24, 0x38631000,
+  0x4200FFF8, 0x7C0006AC, 0x7C4004AC, 0x386003FF, 0x786307C6, 0x7C201A24, 0x7C0006AC, 0x7C4004AC,
+  0x48000102
+};
 
 // Counting loop for 0x64-0x80. Each thread increments the word at 0xC0 + PIR * 4, then
 // returns to 0x60. Rewriting 0x60 back to "b ." parks the threads again.
@@ -50,6 +69,7 @@ public:
 private:
   void publishWords(const char *key, UInt32 phys, UInt32 count);
   void writeCode(UInt32 phys, UInt32 word);
+  bool mailboxLoopFound(UInt32 entry);
   void runReleaseProbe(void);
   void runSPRProbe(void);
   void runICProbe(void);
@@ -66,10 +86,20 @@ private:
 //   reads its own values before anything is written, so an SPR this chip lacks stops on thread 0
 //   with the parking area untouched.
 //
+// Two ways in (0.0.6d2):
+//   "b ." at 0x60 (OpenBIOS's park, before XenonPlatform's loop): the code goes to 0x64 and ends
+//   in "b 0x60"; 0x60 becomes "b .+4" for the read and "b ." again after it (as up to 0.0.6d1).
+//   XenonPlatform's mailbox loop at 0x60 (above): the loop is left as it is. The code goes to
+//   0xD80 (OpenBIOS's old 0xD00 vector, after the records; saved and put back), starts with the
+//   word 0x60 held (so the priority stays as XenonPlatform set it) and ends in "b 0x64", the
+//   loop's mailbox check; 0x60 becomes "b 0xD80" for the read and its old word again after it.
+//   A start of Tiger's (a mailbox not 0) is still seen on every round.
+//
 #define kRecordBase     (kParkBase + 0xC00)
 #define kRecordSize     0x40
-#define kSPRCodeWords   21  // index of the final branch; the code is 22 words
+#define kSPRCodeMax     23  // the code: optional first word, 21 words, the final branch
 #define kSPRCount       6
+#define kMailboxCode    (kParkBase + 0xD80)
 
 static const UInt32 kSPRSet1[kSPRCount] = { 1008, 1009, 1012, 1017, 318, 313 };
 static const UInt32 kSPRSet2[kSPRCount] = { 921, 922, 136, 896, 897, 1017 };
@@ -84,9 +114,14 @@ static inline UInt32 encodeStd(UInt32 rs, UInt32 ra, UInt32 ds) {
   return 0xF8000000 | (rs << 21) | (ra << 16) | (ds & 0xFFFC);
 }
 
-static void buildSPRCode(UInt32 *code, const UInt32 *sprs) {
+// Builds the code for physical offset base in the park page; first (if not 0) is its first word,
+// and the code ends in a branch to the offset back. Returns the number of words.
+static UInt32 buildSPRCode(UInt32 *code, const UInt32 *sprs, UInt32 base, UInt32 first, UInt32 back) {
   UInt32 n = 0;
 
+  if (first != 0) {
+    code[n++] = first;
+  }
   code[n++] = encodeMfspr(3, 1023);         // mfspr r3, PIR
   code[n++] = 0x54633032;                   // slwi  r3, r3, 6
   code[n++] = 0x3C8007E0;                   // lis   r4, 0x07E0
@@ -100,7 +135,8 @@ static void buildSPRCode(UInt32 *code, const UInt32 *sprs) {
   }
   code[n++] = 0x7CAC42E6;                   // mftb  r5
   code[n++] = encodeStd(5, 4, 56);
-  code[n] = 0x48000000 | ((0x60 - (0x64 + n * 4)) & 0x03FFFFFC);  // b 0x60
+  code[n] = 0x48000000 | ((back - (base + n * 4)) & 0x03FFFFFC);  // b back
+  return n + 1;
 }
 
 // The running thread's own values, in the same layout.
@@ -226,18 +262,53 @@ bool XenonSMPProbe::start(IOService *provider) {
   return true;
 }
 
+// True only for XenonPlatform's mailbox loop as built (kXenonReleaseLoop), with every mailbox 0.
+bool XenonSMPProbe::mailboxLoopFound(UInt32 entry) {
+  if ((entry != kPPCBranchNext) && (entry != kPPCPriorityLow)) {
+    IOLog("XenonSMPProbe: 0x60 holds %08lx, neither b . nor b .+4 nor or 1,1,1\n", (unsigned long) entry);
+    return false;
+  }
+  for (UInt32 i = 0; i < kReleaseLoopWords; i++) {
+    UInt32 w = ml_phys_read(kProbeCode + (i * 4));
+    if (w != kXenonReleaseLoop[i]) {
+      IOLog("XenonSMPProbe: 0x%02lx holds %08lx, the mailbox loop has %08lx\n", (unsigned long) (0x64 + (i * 4)),
+            (unsigned long) w, (unsigned long) kXenonReleaseLoop[i]);
+      return false;
+    }
+  }
+  for (UInt32 pir = 0; pir < kThreadCount; pir++) {
+    UInt32 w = ml_phys_read(kMailboxBase + (pir * 4));
+    if (w != 0) {
+      IOLog("XenonSMPProbe: mailbox of PIR %lu holds %08lx, not 0\n", (unsigned long) pir, (unsigned long) w);
+      return false;
+    }
+  }
+  return true;
+}
+
 void XenonSMPProbe::runSPRProbe(void) {
-  UInt32    code[kSPRCodeWords + 1];
-  UInt32    savedCode[kSPRCodeWords + 1];
+  UInt32    code[kSPRCodeMax];
+  UInt32    savedCode[kSPRCodeMax];
   UInt32    savedRecords[(6 * kRecordSize) / 4];
   UInt64    own[8] __attribute__((aligned(8)));
   UInt32    record[16];
   boolean_t ints;
 
-  if (ml_phys_read(kParkEntry) != kPPCBranchSelf) {
+  // Where the threads wait decides where the code goes and how they enter and leave it.
+  UInt32 entry = ml_phys_read(kParkEntry);
+  bool   mailbox = (entry != kPPCBranchSelf);
+  if (mailbox && !mailboxLoopFound(entry)) {
+    setProperty("SPRProbe", "skipped: parking loop not found");
     IOLog("XenonSMPProbe: SPR probe skipped, parking loop not found\n");
     return;
   }
+  UInt32 codeBase = mailbox ? (kMailboxCode - kParkBase) : (kProbeCode - kParkBase);
+  UInt32 codePhys = kParkBase + codeBase;
+  UInt32 enterWord = mailbox ? (0x48000000 | ((codeBase - 0x60) & 0x03FFFFFC)) : kPPCBranchNext;
+  UInt32 leaveWord = mailbox ? entry : kPPCBranchSelf;
+  IOLog("XenonSMPProbe: SPR probe by %s: 0x60 %08lx, code at 0x%08lx, enter %08lx, leave %08lx\n",
+        mailbox ? "the mailbox loop" : "b .", (unsigned long) entry, (unsigned long) codePhys,
+        (unsigned long) enterWord, (unsigned long) leaveWord);
 
   OSNumber *setKey = OSDynamicCast(OSNumber, getProperty("XenonSMPProbeSPRSet"));
   UInt32 set = ((setKey != NULL) && (setKey->unsigned32BitValue() == 2)) ? 2 : 1;
@@ -253,9 +324,9 @@ void XenonSMPProbe::runSPRProbe(void) {
     logRecord("PIR0 first", reinterpret_cast<UInt32*>(own), names);
   }
 
-  buildSPRCode(code, sprs);
-  for (UInt32 i = 0; i <= kSPRCodeWords; i++) {
-    savedCode[i] = ml_phys_read(kProbeCode + (i * 4));
+  UInt32 words = buildSPRCode(code, sprs, codeBase, mailbox ? entry : 0, mailbox ? 0x64 : 0x60);
+  for (UInt32 i = 0; i < words; i++) {
+    savedCode[i] = ml_phys_read(codePhys + (i * 4));
   }
   for (UInt32 i = 0; i < (sizeof (savedRecords) / 4); i++) {
     savedRecords[i] = ml_phys_read(kRecordBase + (i * 4));
@@ -263,11 +334,11 @@ void XenonSMPProbe::runSPRProbe(void) {
   }
 
   ints = ml_set_interrupts_enabled(false);
-  for (UInt32 i = 0; i <= kSPRCodeWords; i++) {
-    ml_phys_write(kProbeCode + (i * 4), code[i]);
+  for (UInt32 i = 0; i < words; i++) {
+    ml_phys_write(codePhys + (i * 4), code[i]);
   }
-  invalidate_icache(kProbeCode, (kSPRCodeWords + 1) * 4, 1);
-  writeCode(kParkEntry, kPPCBranchNext);
+  invalidate_icache(codePhys, words * 4, 1);
+  writeCode(kParkEntry, enterWord);
   ml_set_interrupts_enabled(ints);
 
   for (UInt32 pass = 0; pass < 2; pass++) {
@@ -299,17 +370,26 @@ void XenonSMPProbe::runSPRProbe(void) {
     logRecord(who, record, names);
   }
 
-  // Park the threads, then put back what was there before.
-  writeCode(kParkEntry, kPPCBranchSelf);
+  // Park the threads (or give the loop its word at 0x60 back), then put back what was there before.
+  writeCode(kParkEntry, leaveWord);
   IODelay(10000);
-  for (UInt32 i = 0; i <= kSPRCodeWords; i++) {
-    ml_phys_write(kProbeCode + (i * 4), savedCode[i]);
+  for (UInt32 i = 0; i < words; i++) {
+    ml_phys_write(codePhys + (i * 4), savedCode[i]);
   }
-  invalidate_icache(kProbeCode, (kSPRCodeWords + 1) * 4, 1);
+  invalidate_icache(codePhys, words * 4, 1);
   for (UInt32 i = 0; i < (sizeof (savedRecords) / 4); i++) {
     ml_phys_write(kRecordBase + (i * 4), savedRecords[i]);
   }
   invalidate_icache(kRecordBase, sizeof (savedRecords), 1);
+
+  // The state after it: 0x60 as before and, by the mailbox loop, every mailbox still 0.
+  UInt32 after = ml_phys_read(kParkEntry);
+  UInt32 busy = 0;
+  for (UInt32 pir = 0; mailbox && (pir < kThreadCount); pir++) {
+    busy += (ml_phys_read(kMailboxBase + (pir * 4)) != 0) ? 1 : 0;
+  }
+  IOLog("XenonSMPProbe: after the read 0x60 %08lx (%s), mailboxes not 0: %lu\n", (unsigned long) after,
+        (after == leaveWord) ? "as before" : "CHANGED", (unsigned long) busy);
 
   setProperty("SPRProbe", "done");
   IOLog("XenonSMPProbe: SPR probe done, threads parked, areas restored\n");
