@@ -66,7 +66,8 @@ check)
   xbox "rm -f '$dir'/step[0-4]; rmdir '$dir'"
   xbox "for i in 1 2 3 4 5 6 7 8 9 10; do [ -e $DC ] || exit 0; sleep 1; done; exit 1" || stop "no update took the direct check"
   [ $DRY = 1 ] && exit 0
-  sleep 3; mkdir -p "$work"
+  mkdir -p "$work"   # 79a: the result line can come seconds after the file is taken; wait up to 20 s for it
+  xbox "for i in \$(jot 20); do [ \$(grep -c '^display: direct check' $log) -ge $((before + 2)) ] && exit 0; sleep 1; done; exit 0"
   xbox "grep '^display: direct check' $log" | tail -n +$((before + 1)) | tee "$work/direct-check.txt"
   xbox "grep -c '^display: given up' $log" | sed 's/^/given up lines: /'
   grep -q "0 pixels differ\|, 0 by more than 2" "$work/direct-check.txt" && echo "direct check: PASS (0 over 2)" || stop "direct check not exact" ;;
