@@ -4,9 +4,9 @@ Non-GPU platform work on Mac OS X 10.4.11 for the Xbox 360 Slim. GPU results sta
 
 ## Next step
 
-**19:33 (2026-12-13): Leopard's E 68 read (entry "Leopard's E 68 read"): most likely a software reboot (the first run's "Continue" is most likely the kernel's "continuing" in `proc_shutdown`; `launchd` reboots after its own crash; a panic would hang instead), and E 68 from the console's own start with the Leopard disk attached; nothing built (Leopard parked).** Next: the 22:00 sitting for `a3p` (queue 83) if the lead and the owner take it; tonight's long run by `a3p-start.sh` or `night4b.sh` on the owner's words.
+**19:17 (2026-12-13): Leopard's E 68 read (entry "Leopard's E 68 read"): most likely a software reboot (the first run's "Continue" is most likely the kernel's "continuing" in `proc_shutdown`; `launchd` reboots after its own crash; a panic would hang instead), and E 68 from the console's own start with the Leopard disk attached; nothing built (Leopard parked).** Next: the 22:00 sitting for `a3p` (queue 83) if the lead and the owner take it; tonight's long run by `a3p-start.sh` or `night4b.sh` on the owner's words.
 
-**19:13 (2026-12-13): `a3p` ready for the 22:00 sitting: `XA3P.MKE` `67243c9d…` (the default `au11` with XenonPE's mask 0x15: PIR 0, 2, 4 from the boot; plist only, executable the default's own; decision 34, the G5's and Tiger's `mkextunpack` PASS) and `a3p-start.sh` (dry-run: guards, end, hang). PIR 0, 2, 4 cannot run on `hw26` (its observer holds PIR 4).** Recommended for tonight: the a3p run; D24g by `night4b.sh` stays ready (fallback, or another night). Next: `A3P.ELF` from `firmware` and the staging by the lead with the owner; the boot check, then `a3p-start.sh` on the owner's words. Meanwhile, host only: the hang's cause; Leopard's E 68 (reading only).
+**19:11 (2026-12-13): `a3p` ready for the 22:00 sitting: `XA3P.MKE` `67243c9d…` (the default `au11` with XenonPE's mask 0x15: PIR 0, 2, 4 from the boot; plist only, executable the default's own; decision 34, the G5's and Tiger's `mkextunpack` PASS) and `a3p-start.sh` (dry-run: guards, end, hang). PIR 0, 2, 4 cannot run on `hw26` (its observer holds PIR 4).** Recommended for tonight: the a3p run; D24g by `night4b.sh` stays ready (fallback, or another night). Next: `A3P.ELF` from `firmware` and the staging by the lead with the owner; the boot check, then `a3p-start.sh` on the owner's words. Meanwhile, host only: the hang's cause; Leopard's E 68 (reading only).
 
 **11:22 (2026-12-13): L of queue 74 ran on `lgp1` (11:14): Leopard found and mounted its root ("BSD root: disk2s3"), the power-tree fix shown; then the console's own E 68 screen, cause not known. Leopard parked on the owner's 11:20:38 note; `lap1` not tried.** Next: tonight D24g by `night4b.sh` on a fresh `hw26` boot, on the owner's words; after 19:00, host only, when the budget allows: what could reset the machine right after the root mount under 10.5.8 (AltiVec hidden), and what the next archive should log.
 
@@ -593,7 +593,7 @@ make -C XenonPlatform OSX_VERSION=tiger DARLING_SHELL= AS=/usr/bin/as \
 
 The lead's question: what resets the machine after "BSD root: disk2s3" on `lgp1`? Both runs ended in the console's own "System Error" screen, E 68, and the first run's last line was "Continue" (the owner's words).
 
-**Read** (public sources, saved in folders of their own; addresses in `coordination/notes/lead.md` 19:33):
+**Read** (public sources, saved in folders of their own; addresses in `coordination/notes/lead.md` 19:17):
 - **A panic does not restart.** `Debugger()` in xnu-1228.15.4 `osfmk/ppc/model_dep.c` (l. 638 to 643) ends a panic with `PEHaltRestart(kPEHangCPU)` on a non-embedded system, so the machine hangs. Our Tiger hangs too stood for hours without a reset.
 - **Our only restart path is XenonSMC.**
   - `XenonSMC::peHaltRestart(kPERestartCPU)` calls `rebootPowerOff(true)`, the SMC's soft reboot.
