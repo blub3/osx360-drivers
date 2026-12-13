@@ -13,7 +13,8 @@ top=$(cd "$(dirname "$0")/../../.." && pwd); here=$top/osx360-drivers; out=$top/
 [ $DRY = 1 ] || "$top/coordination/xbox/desk.sh" status | grep -q '^ *thread=gpu$' || { echo "flurry: the desk is not held by gpu; nothing done"; exit 1; }
 S="-o IgnoreUnknown=UseKeychain -o BatchMode=yes -o ConnectTimeout=15"
 APP=osx360-build/gpu/r18-out/GLDriverXenosApp; APP_MD5=bcf42b5ce99a4c55d11eb97d967eeb94
-ENGINE=/System/Library/Frameworks/ScreenSaver.framework/Resources/ScreenSaverEngine.app/Contents/MacOS/ScreenSaverEngine
+# the path as realpath gives it (the GLD names its program so; 84's first try named the Resources link: 'app off 5')
+ENGINE=/System/Library/Frameworks/ScreenSaver.framework/Versions/A/Resources/ScreenSaverEngine.app/Contents/MacOS/ScreenSaverEngine
 CONF=/Library/OSX360/XenosGLDApp.conf; OFF=/Library/OSX360/GPU-OFF
 xbox() { if [ $DRY = 1 ]; then echo "DRY xbox: $1" | head -3; else timeout 180 ssh $S -n xbox "$1"; fi; }
 say() { echo "== $(date +%H:%M:%S) $*" | tee -a "$out/steps.txt"; }
