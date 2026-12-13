@@ -5,8 +5,11 @@
 # the first a3p start (docs/platform-log.md, 2026-12-13 "a3p"):
 #   B1 SSH answers within 300 s of this script's start (run it at the eject press, or say so with SSH_WAIT)
 #   B2 hw.ncpu 3 and hw.availcpu 3
-#   B3 system.log of this boot: "SMP enabled for thread mask 0x15" and "release routine installed, thread mask 0x15",
-#      0 to 600 s after the boot; no "Failed to start CPU" and no "is not enabled" line after the boot
+#   B3 system.log of this boot: "SMP enabled for thread mask 0x15" and "XenonSMP: release routine installed",
+#      0 to 600 s after the boot; no "Failed to start CPU" and no "is not enabled" line after the boot. The mask in the
+#      release-routine line is not judged: it is printed before setupSMP() sets the requested mask (XenonSMP.cpp l. 21
+#      and 153, XenonPE.cpp setupSMP), so it reads 0x1 on every boot (72 of 72 lines in the records). Corrected
+#      2026-12-13 after the first a3p start, whose check failed B3 on that criterion alone (boot1.txt).
 #   B4 the XenonPE keys of an a3p boot (XenonSMPThread2 and 4 Yes; 1, 3, 5 and XenonSMPDeferStart No)
 #   B5 HEALTH PASS (xbox-health.sh --no-gpu-suite; XenosGPU is not loaded on a3p)
 # Also printed, not judged: the boot kind (vm_page_bootstrap: with the cache or one by one), kextstat's non-Apple
@@ -63,9 +66,9 @@ since() { local t; [ -n "$1" ] || { echo -1; return; }; t=$(date -d "$1" +%s 2>/
 [ "$(v NCPU)" = "3 3" ] && res B2 PASS "hw.ncpu 3, hw.availcpu 3" || res B2 FAIL "hw.ncpu and hw.availcpu '$(v NCPU)', want 3 3"
 dm=$(since "$(v MASKT)"); dr=$(since "$(v RELT)"); bad=no
 for t in $(v BADCPU | tr '|' '\n' | tr ' ' '_'); do [ "$(since "$(echo "$t" | tr '_' ' ')")" -ge 0 ] && bad=yes; done
-[ "$(v MASK)" = 0x15 ] && [ "$(v REL)" = 0x15 ] && [ "$dm" -ge 0 ] && [ "$dm" -le 600 ] && [ "$dr" -ge 0 ] && [ "$dr" -le 600 ] && [ $bad = no ] \
-  && res B3 PASS "mask 0x15 ${dm} s and the release routine ${dr} s after the boot; no CPU start failure" \
-  || res B3 FAIL "mask '$(v MASK)' at ${dm} s, release routine '$(v REL)' at ${dr} s after the boot (0x15, 0 to 600 s wanted); a CPU start failure in this boot: $bad"
+[ "$(v MASK)" = 0x15 ] && [ -n "$(v RELT)" ] && [ "$dm" -ge 0 ] && [ "$dm" -le 600 ] && [ "$dr" -ge 0 ] && [ "$dr" -le 600 ] && [ $bad = no ] \
+  && res B3 PASS "mask 0x15 ${dm} s and the release routine ${dr} s after the boot (its line's mask $(v REL), not judged); no CPU start failure" \
+  || res B3 FAIL "mask '$(v MASK)' at ${dm} s (0x15 wanted), release routine at ${dr} s after the boot (both 0 to 600 s wanted); a CPU start failure in this boot: $bad"
 k=$(v KEYS)
 [ "$k" = "DeferStart=No Thread1=No Thread2=Yes Thread3=No Thread4=Yes Thread5=No" ] && res B4 PASS "XenonSMP $k" \
   || res B4 FAIL "XenonSMP '$k'"

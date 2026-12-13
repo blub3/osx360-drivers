@@ -4,6 +4,8 @@ Non-GPU platform work on Mac OS X 10.4.11 for the Xbox 360 Slim. GPU results sta
 
 ## Next step
 
+**23:38 (2026-12-13): the a3p run `R1` is running (three processors since 23:37:02, the main watch until 06:37:17 on 2026-12-14; claim quiet). When it ends: read `R1/exit.code` and `run.log`'s SUMMARY. If it reached the limit, run HEALTH, release with "three processors still running (PIR 0, 2, 4 from the boot); the stick's default a3p, the lead restores it", and log the result. On a hang: nothing on the Xbox; the owner's photo first, then the records. The waiting shell can be resumed with `a3p-start.sh --wait session-baseline/2026-12-13-a3p/R1`.**
+
 **23:18 (2026-12-13): the owner's words for tonight's long run (desk note, arrived 23:17:42): "Run a3p. …", to the lead's question about the three processors on `a3p` after the graphics tests. The lead does the stick default, the shutdown, the eject start and `a3p-boot-check.sh`; on its release line: claim, then `OWNER_WORDS=… tools/host/smp6r/a3p-start.sh session-baseline/2026-12-13-a3p/R1 +420` (the scripts are the dry-run versions of `57baa8c`, unchanged; R1 is empty), and the start time to the lead. The `hw26` fallback is not covered by these words. Nothing on the Xbox until then (`gpu` holds it until about 23:40).**
 
 **22:28 (2026-12-13): d29 (`XenonFBRefreshTimingOnChange`) and d30 (`XenonPlatformUUID`) built and host-tested on `platform/leo6-refresh-uuid` (entry "d29 … and d30 … built"); rows 98 and 99 proposed. Free for the long run from now (the lead's line at the end of the evening: `a3p`, row 88a, or the four on `hw26`).**
@@ -617,6 +619,28 @@ make -C XenonPlatform OSX_VERSION=tiger DARLING_SHELL= AS=/usr/bin/as \
 
 - Firmware passes no boot-args and the console has no working NVRAM. Test builds enable a feature with a personality property in the test mkext, for example `XenonPmapStats`.
 
+## 2026-12-13: the long run on `a3p` started (three processors PIR 0, 2, 4 from the boot, under `fork-storm.sh`, up to 420 min); the boot check's B3 criterion was wrong and is corrected (23:33 to 23:38 by `date`)
+
+**The owner's words** (desk note, arrived 23:17:42 on 2026-12-13, to the lead's question whether the long run tonight should be the three processors on `a3p` after the graphics tests): "Run a3p." The lead did the stick default (`kboot.conf` `9b9ba164…`, default `a3p`), the shutdown, the owner's eject start (booted 23:33:13) and the boot check, then released the desk to platform at 23:35:06.
+
+**The boot check** (`session-baseline/2026-12-13-a3p/boot1.txt`, 23:33:38 to 23:33:50), as recorded:
+- B1 PASS (SSH after 1 s); B2 PASS (`hw.ncpu` 3, `hw.availcpu` 3); B4 PASS (Thread2 and 4 Yes; 1, 3, 5 and DeferStart No); B5 HEALTH PASS; with the cache (64,670 free pages); no panic.log, no "Failed to start CPU".
+- **B3 FAIL by the written criterion, and the criterion was wrong.** At 23:33:25 the boot logged "SMP enabled for thread mask 0x15", but the release-routine line read "thread mask 0x1". That line prints the global `gXenonSMPThreadMask` while the release routine is installed. The mask starts at 1 (`XenonSMP.cpp` l. 21) and `setupSMP()` sets it to the requested mask only afterwards (`XenonPE.cpp` l. 224, after the install at l. 190). The installer does not use the mask: it clears every thread's mailbox and writes the same release loop. [read in the source; the lead checked both facts on its PC]
+- All 72 such lines in `session-baseline`, every earlier run with more than one processor included, read 0x1. So this boot was the tested state. The lead released for the run on that reading.
+- **Corrected:** `a3p-boot-check.sh` B3 now wants the "SMP enabled for thread mask 0x15" line and the release-routine line, both 0 to 600 s after the boot. It prints the release line's mask but does not judge it.
+- **Checked on the host:** the old and the new B3 judged `boot1.txt` (FAIL, then PASS), and three made-up records still FAIL: mask 0x1, no release line, and a release line from before the boot. Nothing ran against the Xbox.
+
+**The run** (`R1`, `a3p-start.sh` `b36ed74f…`, the dry-run version of `57baa8c`):
+- Claimed quiet at 23:35:29. A1 to A5 PASS (thread mask 0x15 12 s after the boot; 3 and 3; the desktop with WindowServer, loginwindow, Dock and Finder; no Xenos kext; the four scripts by MD5).
+- Announced 23:35:49, started 23:35:54, three processors RUNNING at 23:37:02 (the script's output). Heartbeats every 2 s, `av=3`.
+- The main watch ends 2026-12-14 06:37:17. No processor is stopped at the end (the boot started them).
+- **How it reports its end:**
+  - `R1/exit.code`: 0 time up, 3 no heartbeat for 30 s (a hang), 2 a start step failed.
+  - The STOP and SUMMARY lines in `R1/run.log`.
+  - The waiting shell's desk note "a3p run END …" or "a3p run HANG …".
+- After a hang, nothing is done to the Xbox: the owner's photo first.
+- **Pass** (as written before): 420 min without a STOP, then HEALTH PASS.
+
 ## 2026-12-13: XenonPlatform d29 (the refresh line only on change) and d30 (IOPlatformUUID for Leopard) built, each behind a key that is off by default; rows 98 and 99 proposed (host lane, 22:21 to 22:28 by `date`)
 
 The lead's yes to items 4 and 5 of the Leopard reading, as host-lane builds, each behind an off-by-default key; 5 first. Branch `platform/leo6-refresh-uuid`, made from d28 (`168611a`, `platform/leo5-pmtree-av`, the code inside `XLAP.MKE`), worktree `drivers-platform-leo6`.
@@ -1099,7 +1123,7 @@ Use: `OWNER_WORDS='…' PARTS=15 NO_ARM=0 ./next12.sh I1 "1 2 3 5" "5 3 2 1"`, o
 - Run it by the holder at the eject press, from the `osx360` folder. Its criteria were written before any a3p start:
   - B1 SSH within 300 s;
   - B2 `hw.ncpu` 3 and `hw.availcpu` 3;
-  - B3 this boot's "SMP enabled for thread mask 0x15" and "release routine installed, thread mask 0x15" 0 to 600 s after the boot, and no "Failed to start CPU" or "is not enabled" line in it;
+  - B3 this boot's "SMP enabled for thread mask 0x15" and "release routine installed, thread mask 0x15" 0 to 600 s after the boot, [corrected 2026-12-13 after the first a3p start: the release line's mask is printed before the requested mask is set and reads 0x1 on every boot; B3 now judges only that the line is there; entry "the long run on `a3p` started"] and no "Failed to start CPU" or "is not enabled" line in it;
   - B4 the XenonPE keys of an a3p boot;
   - B5 HEALTH PASS (`xbox-health.sh --no-gpu-suite`, main's in the lead's working folder, or `HEALTH=`).
 - It also prints, without judging: the boot kind (`vm_page_bootstrap`), the kexts, the desktop processes and panic.log.
