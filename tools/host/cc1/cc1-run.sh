@@ -30,7 +30,7 @@ $DESKSH check platform > /dev/null 2>&1 || stop "platform does not hold the Xbox
 
 cc() { X 'ioreg -n xenos -w0 | grep -A40 "o xenos@2" | grep -m1 "\"class-code\"" | sed "s/.*<\(.*\)>.*/\1/"'; }
 nloaded() { X 'kextstat | grep -c XenonClassCodeTest'; }
-pids() { X 'ps -axo pid,comm | egrep "WindowServer|Finder|Dock|loginwindow" | grep -v egrep | awk "{print \$1}" | tr "\n" " "'; }
+pids() { X 'ps -axc -o pid,command | egrep " (WindowServer|Finder|Dock|loginwindow)$" | awk "{print \$1}" | tr "\n" " "'; }
 crashes() { X 'ls ~/Library/Logs/CrashReporter /Library/Logs/CrashReporter 2>/dev/null | grep -c crash'; }
 sp() {
   timeout 180 $S -n xbox 'sudo system_profiler SPDisplaysDataType' > "$OUT/sp-$1.txt" 2> "$OUT/sp-$1.err"; r=$?
@@ -64,7 +64,11 @@ pre)
   X "logger -t osx360-platform 'cc1 pre: class-code $c, crash logs $n, pids $(cat "$OUT/pids-pre.txt")'; sync"
   X "cd $XD && for v in a b; do sudo kextload -n -t -z \$v/$K < /dev/null > valid-\$v.out 2>&1; echo \"valid \$v: exit \$?\"; tail -1 valid-\$v.out; done" | tee "$OUT/valid.txt" | tee -a "$OUT/run.log"
   [ "$(grep -c 'exit 0$' "$OUT/valid.txt")" = 2 ] || stop "kextload -n -t"
-  A=$(X 'kextstat' | awk 'NR>1 && $3 != "0x0" {printf " -a %s@%s", $6, $3}')
+  ks=$(X 'kextstat')
+  A=$(echo "$ks" | awk 'NR>1 && $3 != "0x0" {printf " -a %s@%s", $6, $3}')
+  # the kext itself is not loaded: give it the first page after the highest loaded kext
+  E=$(echo "$ks" | python3 -I -c 'import sys; e=max(int(l.split()[2],16)+int(l.split()[3],16) for l in sys.stdin.read().splitlines()[1:] if l.split()[2]!="0x0"); print(hex((e+0xfff)&~0xfff))')
+  A="$A -a fish.goldfish64.osx360.XenonClassCodeTest@$E"; log "link: the test kext at $E"
   X "cd $XD && t=\$(date +%H%M%S) && for v in a b; do mkdir sym-\$v-\$t && sudo kextload -n -z -s sym-\$v-\$t $A \$v/$K < /dev/null > link-\$v.out 2>&1; echo \"link \$v: exit \$?\"; tail -1 link-\$v.out; done" | tee "$OUT/link.txt" | tee -a "$OUT/run.log"
   [ "$(grep -c 'exit 0$' "$OUT/link.txt")" = 2 ] || stop "no-load link"
   log "pre PASS"

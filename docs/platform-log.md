@@ -4,6 +4,8 @@ Non-GPU platform work on Mac OS X 10.4.11 for the Xbox 360 Slim. GPU results sta
 
 ## Next step
 
+**21:06 (2026-12-13): the class-code test PASSED (entry "the class-code test PASSED"): both values fill the pane with the same entry; `a` (0x030200) is left loaded by hand until the next restart. Proposed as a later row: the XenonPCI key (off by default) that sets the property at `publishNub`. From 22:00 only the `a3p` run (queue 88a).**
+
 **21:03 (2026-12-13): the class-code test is built and dry-run (entry "the class-code test"); criteria P0 to P5 written. Next: when `gpu` releases (its claim runs until 21:45), claim, then `cc1-run.sh copy`, `pre`, `load b`, `unload`, `load a`; leave the better value loaded for the owner at 22:00 and say so in the release line. Then the `a3p` run (queue 88a).**
 
 **20:54 (2026-12-13): Leopard's E 68 read further (entry "the restart needs no crash"): with AltiVec hidden, launchctl's SIGILL leaves PID 1 idle and its 30 s idle timeout reboots; the fix is `altivec`'s. Reading stops here (the lead: until 21:40). From 22:00 only the `a3p` run (queue 88a).**
@@ -604,6 +606,36 @@ make -C XenonPlatform OSX_VERSION=tiger DARLING_SHELL= AS=/usr/bin/as \
 ```
 
 - Firmware passes no boot-args and the console has no working NVRAM. Test builds enable a feature with a personality property in the test mkext, for example `XenonPmapStats`.
+
+## 2026-12-13: the class-code test PASSED: with class-code 0x030200 or 0x030000 System Profiler's graphics pane shows Xenos, no restart (21:03 to 21:06 by `date`; recorded 21:06)
+
+The run of the entry "the class-code test" below, under my claim from 21:03 to 21:06. The state was `au11`, booted 17:12:15, one processor, XenosGPU loaded, nothing loaded by hand. Commands: `tools/host/cc1/cc1-run.sh`. The raw records stay on this computer, because they name the account and the display.
+
+**Two bugs in my script, both before any load:**
+1. Tiger's `ps` has no `comm` (fixed to `ps -axc -o pid,command`, as the health check does).
+2. The no-load link needs an address for the kext itself, since it is not loaded ("these modules don't have addresses set"). Fixed: the first page after the highest loaded kext.
+
+Nothing was loaded at either stop, so `pre` simply ran again.
+
+| | `pre` (B0) | `load b`: 0x030000 | `load a`: 0x030200 |
+| --- | --- | --- | --- |
+| class-code | `<00038000>` | `<00030000>` | `<00030200>` |
+| `kextload` / `kextstat` | Tiger's `-n -t` and no-load link: exit 0 both | exit 0 / 1 line | exit 0 / 1 line |
+| The reporter as root | exit 0, **0 lines**, 0 entries | exit 0, 22 lines, **1 entry** | exit 0, 22 lines, **1 entry**, byte-identical to `b` |
+| PIDs (WindowServer, Finder, Dock, loginwindow) | four | the same four | the same four |
+| Health | crash logs 19 | **HEALTH PASS** 21:05:31 (GPU suite 31 runs, 0 failed; Ethernet MD5; audio) | **HEALTH PASS** 21:06:04 (the same) |
+
+- **Between the two (`unload`):** `kextunload` exit 0, 0 lines in `kextstat`, class-code back to `<00038000>`, and the kext's "back to 0x00038000" line in dmesg.
+- **The entry, both times:**
+  - "xenos": Chipset Model xenos, Type Display, Bus PCI, VRAM (Total) 8 MB, Vendor ID 0x1414, Device ID 0x5841, Revision ID 0x0001;
+  - one display row: 1920 x 1080, 32-bit Color, Built-In Yes, Main Display Yes, Mirror Off, Online Yes, Quartz Extreme Not Supported, Core Image Not Supported.
+  - The display's name is shown too; it stays out of the repository.
+- **Shown:**
+  - the pane is empty because of the class-code alone. With any value other than 0x038000 the same nub gives a full entry, with no IONDRVDevice and no other property.
+  - The 8 MB matches the framebuffer's `IOFBMemorySize`, which the 20:49 reading says comes first. "xenos" matches the nub's `model`. Both sources are inferred, not traced.
+- **Not shown:** whether the GUI System Profiler shows the same; the owner may look at 22:00.
+- **Left loaded, by the tie rule written before the run:** `a` (0x030200), until the next restart. `sudo kextunload ~/osx360-platform/cc1/a/XenonClassCodeTest.kext` puts 0x038000 back. It is in the release line of 21:06.
+- **The lasting fix:** a key in XenonPCI, off by default, that sets the property at `publishNub` (a later row, proposed to the lead). With it, "Quartz Extreme" and "Core Image" are the next things the pane reports for the GPU work, not a platform question.
 
 ## 2026-12-13: the class-code test, without a restart: built, and the criteria before the load (20:55 to 21:03 by `date`)
 
