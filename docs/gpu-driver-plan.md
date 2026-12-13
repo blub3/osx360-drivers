@@ -133,6 +133,24 @@ The tasks of `docs/GPU-DRIVER-ROADMAP.md`. Update a row exactly as the rows abov
 
 Newest first.
 
+- **2026-12-13 11:47, queue 77 on the `l2b` start of 11:40:16 (GLD r13 `5a8f9c33`, warp-test r13c `6f538519`): (a) PASS twice, (b) FAIL 2 of 3.**
+  - **(a) Tested on Xbox 360 Slim running Mac OS X 10.4.11:**
+    - Seed 69 (75's cases): 40 of 40 PASS, 0 pixels at 2 from two roundings. The GPU repeated 75 to the pixel (108 at 2 from the old model).
+    - Seed 77 (new pictures, the real test): 40 of 40 PASS, 0 at 2 (12 within 1 only when moved; the old model would have had 88 at 2). Coverage exact, HEALTH PASS.
+    - 75's cause is confirmed on pictures the model was not fitted to: the GPU rounds the filtered source to 8 bits before the blend.
+  - **(b) the Dock under `filter frac warp`** (the owner's "1" 11:43:57, verdict 11:45:45: "The desktop, dock and finder look normal. But it was as slow as last time."):
+    - The direct check by hand: 0 pixels differ; give-ups 0. l2-scene's background step reads the stale CPU surface under lazy at the full cap, as in 76.
+    - **Against the predictions:**
+      | | measured | prediction | 76's look | |
+      | --- | --- | --- | --- | --- |
+      | CPU path | 5.8 s/min | at most 3.6 | 10.0 | FAIL |
+      | CPU updates over 100 ms | 3.9/min | at most 4 | 10.9 | PASS |
+      | whole updates over 100 ms | 16.7/min | at most 9 | 13.7 | FAIL |
+    - The GPU path: median 38.7 ms, p90 141.8, max 620.6 (730k pixels).
+    - **Where the time went:** the CPU half dropped (10.4 s in 108 s), but the GPU half is as large (10.1 s). On the boot, paced staging took 7.0 s against 0.6 s of drawing. 289 drawings still went to the CPU as "too many layers", 45 for texture coordinates, 37 "not at whole pixels".
+    - My prediction missed because it priced only the CPU half: the drawings r13 moved to the GPU brought their staging with them.
+  - **Way back:** `back` (57's line, start 3), `remove` (Configuration.plist the original `a98e6de1`, the folder time unchanged), next-boot WITH THE CACHE, HEALTH PASS with `--no-gpu-suite` (the GLD still held), released 11:47:30.
+- **Next step (host):** the lead's order of 11:47: (1) why window pictures are staged again on every Dock update, the change, and a prediction for whole updates over 100 ms; (2) "too many layers"; (3) A1 from `004e932`.
 - **2026-12-13 11:36, 75's cause found on the host (the model was wrong, not the shader); A1's likely cause fixed; queue 77 prepared.**
   - **75:** warp-test's cases come from a fixed seed, so the host rebuilt 75's 19 failed cases and compared them with the saved GPU pictures. The replay gave the Xbox's model.raw to the pixel (389,120 of 389,120).
     | Model, against the GPU | pixels 1 off | 2 off |
@@ -146,7 +164,7 @@ Newest first.
     | filter weights to 1/256 / 1/64 | 27,467 / 30,918 | 1,159 / 4,990 |
     So the GPU rounds the filtered source to 8 bits, blends, rounds again, and samples within about 1/1000 texel of the model's position. The remaining 1-off pixels go both ways (no bias removes them), as a position difference would. warp-test (`45ecb36`) now judges against two roundings, a pixel over 1 judged again within 1/512 texel. It also has a seed word and `--judge DIR`: 75's 19 cases judge PASS (0 at 2; 13 within 1 only when moved). Selftest PASS with seeds 69 and 77. The GLD and libxenos are unchanged; the model in `xenos_2d_filtered` stays as it is for now (only warp-test judges with the new one).
   - **A1** (`004e932`): the App GLD took a drawable only when the stock attach answered 0. GLEngine takes 0 to 4, and the stock renderer answered 2 in G1. Run 4's two drawables were logged as `app drawable <ctx> 0` and no frame began. Now 0 to 4 are taken, and the attach's type and result are logged (`app attach`). Not yet shown on the Xbox.
-- **Next step (host):** queue 77 (r13c on the G5, its row and dry runs), then the System Profiler probe and the 96-pixel fault.
+- **Was next step (host):** queue 77 (r13c on the G5, its row and dry runs), then the System Profiler probe and the 96-pixel fault.
 - **2026-12-13 11:30, GLD r13 built on the G5 from clean (`d1abbe8`, 11:20 to 11:30): 34 PASS, 0 FAIL; `GLDriverXenos-direct` `5a8f9c338c2e22277a263030f125b946`.**
   - **Step 2 found without a new log:** the 16-vertex drawings' first quads were refused by compose's third "not at whole pixels" rule. A linear one-to-one copy off whole pixels by more than 0.02 and at most 1/16 was refused; further off it is a fractional (stretched) copy. The Dock's window tiles are 0.036 off in x and 0.003 in y. r13 takes such a copy as a stretched copy of scale 1 (with `frac` and `filter` only). test-compose gained scale-1 copies at a fraction: PASS, 390 taken against 378 with r12's compose, every pixel within 1 of GL's picture. The full-precision quad log is no longer needed for this.
   - **Found on the way, not changed:** a linear copy at most 0.02 off counts as exact (kTolerance since r3, for GLEngine's 0.002). At full contrast that can be up to 5 steps off GL; real windows were not seen there.
