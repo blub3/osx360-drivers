@@ -133,6 +133,20 @@ The tasks of `docs/GPU-DRIVER-ROADMAP.md`. Update a row exactly as the rows abov
 
 Newest first.
 
+- **2026-12-13 12:39, GLD r15 (`75879ba`, direct `bb95cf54f94abe85c025f26e121e0298`), built from clean on the G5 12:30 to 12:39, 34 PASS, 0 FAIL.** The owner's word of 12:18:55 lifted the pause (decision 36's order).
+  - **What "other" is:** a miss where the cache held no part of the texture at all. That is a texture never drawn before, or one whose parts were all evicted (78: 6,376 evictions over 256 entries). r15's texlog line splits "other" into "seen before" and "never seen"; the seen list starts empty when texlog is switched on.
+  - **The word `whole`** (whole-texture keys, off by default):
+    - A texture of at most 512 x 512 texels is copied whole when a part of it is taken, once per update. The update's later parts share the copy while it holds their texels unchanged; a changed part gets a second copy, at most 4.
+    - The GPU path stages the copy under one key per texture and copy, and moves the drawing's source origin into it (`xenos_compose_op_whole`: srcX/srcY, s0/t0, or warpS/warpT 0).
+    - The part's samples reach only its own texels (C2's margin), so the texels read are the same.
+  - **Host tests:**
+    - test-compose draws every copy layer from its part and from the whole texture through libxenos' sampling model. 2,501,829 pixels, 101 differ by 1 (from the float rounding of the moved origin), unscaled copies 0. The criterion was written before: at most 1, at most 0.1 %. Warp layers are not in this compare.
+    - test-display: one copy shared, a second after a change, none when off.
+    - test-gpu-exec: two parts staged once, then hit in the next update.
+    - test-limits: the word parses, after `layers`, direct only.
+  - The first two G5 builds failed only my own texlog-split test (it assumed misses that the cache had already absorbed; then the static seen list). Fixed in `ea2d348` and `75879ba`.
+  - Row 79 written (criteria before the run); `q79-run.sh` dry-run behind a fake ssh.
+- **Next step:** queue 79 (the owner agreed at 12:30:42); then, by decision 36, the refused drawings inside large updates, then A1's textured frames.
 - **2026-12-13 12:16, queue 78 on the `l2b` start of 12:09:27 (GLD r14b `65e286cb`, App GLD r13b `27cbddad`). Tested on Xbox 360 Slim running Mac OS X 10.4.11.**
   - **(b) the Dock with `texlog layers`, 89 s** (the owner: "I think it is a little bit better and faster but overall its still slow."):
     | | measured | criterion | 77 | |
@@ -151,7 +165,7 @@ Newest first.
     - FAIL by the written criteria: no GPU frame at scene 1, and a1-compare fails scene 13 on its byte-order corner rule (largest difference 1, 0 pixels over 2). Scene 9 is within 1.
     - The way back: Quartz Extreme on, 19 updates on the GPU, 0 in software.
   - **Way back:** remove, the original Configuration.plist, next-boot WITH THE CACHE, HEALTH PASS (`--no-gpu-suite`), released 12:15:47.
-- **Next step (from 19:00; decision 36 of the lead, after 78):**
+- **Was next step (from 19:00; decision 36 of the lead, after 78):**
   1. Whole-texture keys for the Dock, behind a word of their own, off by default, with exactness tests: a texture drawn in other parts each frame stays exact against `xenos_raster`; the edge clamping and filtering; the warp and filter offsets; the GPU storage and the pool's limits. Say what the 68.3 MiB "other" is, before the build or with it.
   2. Then the refused drawings inside large updates ("texture coordinates" 76, "not at whole pixels" 42 in 78's Dock).
   3. Then A1's textured frames. A1 is on record as FAIL by its row, with the first two application frames on the GPU seen.
