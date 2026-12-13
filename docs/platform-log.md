@@ -4,6 +4,8 @@ Non-GPU platform work on Mac OS X 10.4.11 for the Xbox 360 Slim. GPU results sta
 
 ## Next step
 
+**23:18 (2026-12-13): the owner's words for tonight's long run (desk note, arrived 23:17:42): "Run a3p. …", to the lead's question about the three processors on `a3p` after the graphics tests. The lead does the stick default, the shutdown, the eject start and `a3p-boot-check.sh`; on its release line: claim, then `OWNER_WORDS=… tools/host/smp6r/a3p-start.sh session-baseline/2026-12-13-a3p/R1 +420` (the scripts are the dry-run versions of `57baa8c`, unchanged; R1 is empty), and the start time to the lead. The `hw26` fallback is not covered by these words. Nothing on the Xbox until then (`gpu` holds it until about 23:40).**
+
 **22:28 (2026-12-13): d29 (`XenonFBRefreshTimingOnChange`) and d30 (`XenonPlatformUUID`) built and host-tested on `platform/leo6-refresh-uuid` (entry "d29 … and d30 … built"); rows 98 and 99 proposed. Free for the long run from now (the lead's line at the end of the evening: `a3p`, row 88a, or the four on `hw26`).**
 
 **22:20 (2026-12-13): Leopard on `lap1` read (entry "Leopard 10.5.8 on `lap1`"). The screen copy is as under Tiger (537.7 against 542 to 549 ms). The stall line is Apple's AppleTyMCEDriver. d28's executable carries XLAV's d26 version string. Mine from the list: the host UUID (IOPlatformUUID published by XenonPE, behind a key) and the refresh line flooding the message buffer; both small, to propose to the lead. Ethernet is `network`'s, memory firmware's and `gpu`'s, audio `audio`'s.**
