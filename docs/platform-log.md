@@ -4,6 +4,8 @@ Non-GPU platform work on Mac OS X 10.4.11 for the Xbox 360 Slim. GPU results sta
 
 ## Next step
 
+**11:22 (2026-12-13): L of queue 74 ran on `lgp1` (11:14): Leopard found and mounted its root ("BSD root: disk2s3"), the power-tree fix shown; then the console's own E 68 screen, cause not known. Leopard parked on the owner's 11:20:38 note; `lap1` not tried.** Next: tonight D24g by `night4b.sh` on a fresh `hw26` boot, on the owner's words; after 19:00, host only, when the budget allows: what could reset the machine right after the root mount under 10.5.8 (AltiVec hidden), and what the next archive should log.
+
 **11:09 (2026-12-13): T2 of queue 74 PASS by the lead's run (power plane `usb@4/5(,1)` → OHCI/EHCI; no hub line in Tiger's plane); L (the Leopard disk on `lgp1`) started 11:08:52, the photo's text comes from the lead.** Next: read L's photo text against L1 to L4 (queue 74); if Leopard still stops at the root device, check whether the EHCI's power state reaches On (the hub child's pull); `lap1` only after `lgp1`'s L. Tonight D24g by `night4b.sh` on a fresh `hw26` boot, on the owner's words.
 
 **09:00 (2026-12-13): Tiger's checks of `XLGP.MKE` and `XLAP.MKE` PASS (08:57:51, `lgx1`); desk released 08:58:02; `night4b.sh` dry-run behind a fake ssh (STOP, clean end, key guard, O1 guard)** (entry "Tiger's checks of `XLGP.MKE` and `XLAP.MKE` PASS"). Next, on the lead's word and the owner's: queue 74 (T2 with `lgp1` and the Tiger SSD; L with `lgp1`, then `lap1`; `LGP1.ELF` and `LAP1.ELF` from `firmware`); tonight D24g by `night4b.sh` on a fresh `hw26` boot.
@@ -582,6 +584,20 @@ make -C XenonPlatform OSX_VERSION=tiger DARLING_SHELL= AS=/usr/bin/as \
 ```
 
 - Firmware passes no boot-args and the console has no working NVRAM. Test builds enable a feature with a personality property in the test mkext, for example `XenonPmapStats`.
+
+## 2026-12-13: L of queue 74 (`lgp1`, the Leopard disk): Leopard mounts its root; then the console's E 68 (the lead's sitting; the owner's video of 11:14; recorded 11:22)
+
+Source: the lead's text of two stills, `session-baseline/2026-12-13-pmtree-lead/l-photo-text.txt`. What the text shows:
+- **`XenonPE::start()`:** "Power tree by nub on (gIOPowerPlane at 0x0046d320)".
+- **The new function's lines**, from 16 to 26 power children under their nub (3 to 6 under the root): both AppleUSBEHCI and the AppleUSBOHCIs under `usb`, an AppleUSBHub under each EHCI and under two OHCIs, two IOUSBMassStorageClass and one IOUSBHIDDriver under hubs.
+- **No "CheckPowerModeBeforeGatedCall returned" line** (X2's stop).
+- **The root:** "Got boot device = …/usb@4,1/AppleUSB…/TOSHIBA MK3255GSXF Media/IOApplePartitionScheme/Untitled@3", then **"BSD root: disk2s3, major 14, minor 5"**. Queue 74's L is met: the flat power tree was the cause of X2's stop, and the key fixes it.
+- **After it:** one refresh line ("copy 535257 us per screen in 68 bursts"), a cursor, no further text.
+- **Then the console's own error screen,** not Mac OS X's: "System Error", code **E 68**, a red light (the owner's words). What reset the machine is not known, and I add no reading here.
+- **Status:**
+  - Leopard is parked on the owner's desk note of 11:20:38 ("Let us concentrate on the graphics driver").
+  - `lap1` was not tried.
+  - Later, host only and after 19:00: what could reset the machine right after the root mount under 10.5.8 with AltiVec hidden, and what the next archive should log to tell.
 
 ## 2026-12-13: T2 of queue 74 (`lgp1`, the Tiger SSD): the power plane is a tree (the lead's run, from its desk notes of 11:05 to 11:08; recorded 11:09)
 
