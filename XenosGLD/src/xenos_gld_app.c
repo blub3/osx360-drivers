@@ -209,7 +209,7 @@ uint32_t xenos_gld_app_enter(uint32_t index, const uint32_t *args) {
       xenos_gld_read_state(state, &s);
       xenos_gld_read_raster(state, &rs);
       depth = s.depthTest != 0;
-      writes = depth && s.depthMask;
+      writes = depth && rs.depthMask;
       refused = xenos_raster_draw(x->frame, slot, list, count, &s, &rs, unitOf(state, &s, &tu)) != XR_OK || (depth && !hooks.allowDepth);
     }
     to = act(x, xenos_app_call(&x->policy, refused || x->frame->reason != XR_OK, depth), stock);
