@@ -227,8 +227,12 @@ int main(void) {
   }
   {   /* depth test on, depth writes off: the GPU's alone, no shadow */
     reset(&ctxA);
-    ctxA.state[XGS_S_DEPTH_TEST] = 1; ctxA.state[XGS_S_DEPTH_MASK] = 0;
-    for (int f = 0; f < 4; f++) { call(&ctxA, XR_SLOT_CLEAR, XR_CLEAR_COLOR, 0); triangles(&ctxA, 1); flush(&ctxA); }   /* GL's depth mask applies to clears: colour only */
+    ctxA.state[XGS_S_DEPTH_TEST] = 1;
+    for (int f = 0; f < 4; f++) {   /* the depth cleared with writes on (the recorder needs it), the drawings with writes off */
+      ctxA.state[XGS_S_DEPTH_MASK] = 1; clear(&ctxA);
+      ctxA.state[XGS_S_DEPTH_MASK] = 0; triangles(&ctxA, 1); flush(&ctxA);
+    }
+    ctxA.state[XGS_S_DEPTH_MASK] = 1;
     expect(stockCalls(XR_SLOT_TRIANGLES, A) == 2 && submits == 2, "shadow: no depth writes, no shadow drawing", (long)stockCalls(XR_SLOT_TRIANGLES, A), (long)submits);
   }
   {   /* no depth test: as before, nothing reaches Apple's but the flush (the clear still writes depth: shadowed) */
