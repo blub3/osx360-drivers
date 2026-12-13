@@ -16,6 +16,32 @@
 
 OSDefineMetaClassAndStructors(XenonPE, super);
 
+//
+// The power tree by nub (key XenonPMTreeByNub in the XenonPE personality, off by default).
+// The base IOPlatformExpert::PMRegisterDevice() adds every device to the root domain and ignores the nub
+// (xnu-792.24.17 and xnu-1228.15.4). Leopard's IOUSBFamily (IOUSBControllerV3) lowers its controller to
+// LowPower and relies on the root hub, joined with _bus->joinPMtree(), being the controller's power child,
+// as the Mac platform experts arrange it. With the key, a device goes under its nub whenever the nub is
+// in the power plane, else under the root domain as before. gIOPowerPlane is resolved at run time
+// (no kext in the archives imports it).
+//
+static bool   sPMTreeByNub       = false;
+static UInt32 sPowerPlaneSymbol  = 0;
+static UInt32 sPMByNubCount      = 0;
+static UInt32 sPMByRootCount     = 0;
+
+static bool nameHasUSB(const char *name) {
+  if (name == NULL) {
+    return false;
+  }
+  for (; name[0] != '\0'; name++) {
+    if ((name[0] == 'U') && (name[1] == 'S') && (name[2] == 'B')) {
+      return true;
+    }
+  }
+  return false;
+}
+
 #define kMolStdMachineType	1
 #define kChipSetTypeMol		170
 
@@ -43,6 +69,13 @@ bool XenonPE::start(IOService *provider) {
 
   setupSMP();
   setupPanicAndHeap();
+
+  if (getProperty("XenonPMTreeByNub") == kOSBooleanTrue) {
+    sPowerPlaneSymbol = resolveKernelSymbolExact("_gIOPowerPlane");
+    sPMTreeByNub      = (sPowerPlaneSymbol != 0);
+    XESYSLOG("Power tree by nub %s (gIOPowerPlane at 0x%08lx)", sPMTreeByNub ? "on" : "off: gIOPowerPlane not found",
+             (unsigned long) sPowerPlaneSymbol);
+  }
 
   setChipSetType(kChipSetTypeMol);
   setMachineType(kMolStdMachineType);
@@ -74,6 +107,30 @@ bool XenonPE::start(IOService *provider) {
 
   XEDBGLOG("Initialized Xenon platform expert");
   return true;
+}
+
+//
+// Overrides IOPlatformExpert::PMRegisterDevice().
+// Without the key this is the base implementation exactly: root->addPowerChild(theDevice).
+//
+void XenonPE::PMRegisterDevice(IOService *theNub, IOService *theDevice) {
+  const IORegistryPlane *powerPlane = NULL;
+
+  if (sPMTreeByNub && (theNub != NULL) && (theNub != this) && (theDevice != NULL)) {
+    powerPlane = *reinterpret_cast<const IORegistryPlane * const *>(sPowerPlaneSymbol);
+  }
+  if ((powerPlane != NULL) && theNub->inPlane(powerPlane)) {
+    theNub->addPowerChild(theDevice);
+    sPMByNubCount++;
+    if (nameHasUSB(theDevice->getName()) || nameHasUSB(theNub->getName())) {
+      XESYSLOG("Power child %s under %s (%lu under their nub, %lu under the root)", theDevice->getName(),
+               theNub->getName(), (unsigned long) sPMByNubCount, (unsigned long) sPMByRootCount);
+    }
+    return;
+  }
+
+  root->addPowerChild(theDevice);
+  sPMByRootCount++;
 }
 
 //
