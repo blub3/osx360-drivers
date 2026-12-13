@@ -133,6 +133,25 @@ The tasks of `docs/GPU-DRIVER-ROADMAP.md`. Update a row exactly as the rows abov
 
 Newest first.
 
+- **2026-12-13 17:19, queue 80 on the `l2b` start of 17:12:15 (GLD r16 `381e1642`). Tested on Xbox 360 Slim running Mac OS X 10.4.11.** The Dock twice on one boot: (a) 78's line, (b) plus `shear`.
+  - **Verdicts:** (a) "Not good, as expected." (b) "I can't tell a difference. Looks the same, perhaps a little bit faster, but this could be imagined."
+
+    | | (a) | (b) `shear` | criterion for (b) | |
+    | --- | --- | --- | --- | --- |
+    | direct check, give-ups | exact, 0 | exact, 0 | exact, 0 | PASS |
+    | updates shown per s (busy median, max) | 1.77 (2.20, 4.00) | 1.55 (1.80, 3.83) | at least 1.25 times (a) | FAIL (0.88) |
+    | longest whole update (its CPU part) | 2,731 ms (1,999) | 2,686 ms (1,996) | under 1,000 ms | FAIL |
+    | CPU path | 7.2 s/min | 2.7 s/min | at most 2.5 | FAIL (narrowly) |
+    | refused "not at whole pixels", "texture coordinates" | 70, 67 | 0, 42 | a tenth of (a) | FAIL (31 %) |
+    | whole updates over 100 ms | 23.4/min | 20.4/min | (recorded) | |
+    | GPU part median, p90 | 36.8, 253.8 ms | 38.1, 232.0 ms | (recorded) | |
+
+  - `shear` took every "not at whole pixels" drawing and a third of the strips. The 42 left are NEAREST-filtered genie strips (filter 2600), which the warp does not take (it is linear only).
+  - **What takes the time now:** in (b)'s updates over 100 ms, the GPU part is 10.4 s against 4.1 s of CPU. The big genie updates (about 1.35 Mpx, 650 to 880 ms on the GPU, most of it staging) carry the time, and the one CPU fallback that remains (the nearest strips, about 2 s in the longest update) sets the worst update. The frames shown did not rise: the CPU time saved went into more GPU work per update. `shear` stays off until the GPU part falls.
+- **Next step (from 19:00):**
+  1. The warp for NEAREST-filtered strips (the 42 left): the CPU path's 2 s in the longest update.
+  2. Why a genie update stages 1.35 Mpx: whether the updates' regions are the whole moving window each frame, and whether the GPU path can draw only the changed rectangle. This is the GPU part's 650 to 880 ms.
+  3. Then `whole`'s hidden CPU copy, and A1's textured frames.
 - **2026-12-13 13:04, GLD r16 (`48ce9d7`, direct `381e1642537298dca1f8b131daa5e240`), built from clean on the G5 12:56 to 13:04, 34 PASS, 0 FAIL.** Decision 36's next item: the refused drawings inside large updates.
   - **What they are:** the genie itself. The window's 256 x 256 tiles (textures 88 to 95 in 78) are clamped and linearly filtered.
     - Slot 18, refused for "texture coordinates" (76 in 78): screen rectangles whose texture coordinates are sheared (s changes along y), so the stretched-copy branch refused them. They have w 1, so they never reached the r12 warp.
@@ -140,7 +159,7 @@ Newest first.
   - **The word `shear`** (off by default, needs `warp`): a textured quad of w 1 that was refused for sheared coordinates, for off-pixel corners or as a non-rectangle goes to the r12 warp instead. The warp's coverage and per-triangle sampling are GL's.
   - **Host tests** (on the G5 and on this computer, the same numbers): test-warp runs again with every w 1 through `shear`. 1,391 of 2,000 quads were taken, 817 of them screen rectangles sheared in the texture. Coverage equals the CPU path everywhere, GL's sampling is within 1 and the filter shader within 2 (r12's limits). None is taken without the word. test-limits: `shear` parses after `whole` and needs `warp`.
   - **Row 80 written** (criteria before the run; the frames shown per second among them), and `q80-run.sh` dry-run behind a fake ssh. The display log is now the newest of WindowServer's PID.
-- **Next step:** queue 80 when the lead gives a sitting. Host meanwhile, if the budget allows: `whole`'s hidden CPU copy measured (the lead: `whole` stays off until then), then A1's textured frames.
+- **Was next step:** queue 80 when the lead gives a sitting. Host meanwhile, if the budget allows: `whole`'s hidden CPU copy measured (the lead: `whole` stays off until then), then A1's textured frames.
 - **2026-12-13 12:51, today's five Dock logs recut by updates shown per second** (the lead after 79: the owner's eye follows the frames shown, not the count of slow updates). `dock-cut.py` now prints the updates shown per second over the action, and the median and max over the marker windows (about 5 to 10 s) with any update, which stand for the genies:
 
   | run | shown per s | busy windows median, max | whole over 100 ms per min | the owner |
