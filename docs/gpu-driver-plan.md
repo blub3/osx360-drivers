@@ -133,6 +133,27 @@ The tasks of `docs/GPU-DRIVER-ROADMAP.md`. Update a row exactly as the rows abov
 
 Newest first.
 
+- **2026-12-13 21:30, queue 87 (the owner's blind Dock A/B, r19 against r16, both with shear). Tested on Xbox 360 Slim running Mac OS X 10.4.11.** The owner preferred r19, blind.
+  - **The owner's words:** r19 (X) "definitely faster but still not smooth. But better than the runs before."; r16 (Y) "Not that fast and unsmoother as the last one but faster as the earlier tries."
+  - **Numbers,** over a minute of the owner's genies each:
+
+    | | r19 | r16 |
+    |---|---|---|
+    | Shown per second | 1.64 | 1.54 |
+    | Batches | 2,050 (-39 %) | 3,359 |
+    | Most batches in one update | 71 | 204 |
+    | GPU path, longest | 420 ms | 865 ms |
+    | GPU path, p90 | 205.5 ms | 245.9 ms |
+
+  - **Checks:** the direct check was exact in both, with 0 give-ups.
+  - **Criteria:** (2), no update over 60 batches, failed narrowly (5 updates). (3) could not be computed, because the log keeps no staging time.
+  - **r19 is the better display GLD by the owner's eye and by the numbers.** The rest of the slowness is the per-update CPU work.
+- **The same sitting, the owner's looks** (recorded, not criteria):
+  - **System Profiler** lists the GPU as "xenos" (8 MB, 0x1414/0x5841, 1920x1080). With level 2 on, Quartz Extreme reads Supported (Core Image not).
+  - **Chess, Apple's renderer alone:** the board draws once, and a move does not show until the window is moved ("No it is not updated at all", "moving the window redraws the field correct").
+  - **Chess with level 2 on:** a white window. Its frame and title are drawn, the content stays empty, and moving it or a new game does not help.
+  - **What this means:** a windowed GL surface's way to the screen is missing in both. Without level 2 the surface reaches the screen only on a recompose; with level 2, never. This is the first item for application OpenGL, before the App GLD over the generic renderer (queue 93).
+- **Next step:** how a windowed GL surface reaches the screen on Tiger (the surface flush between GLEngine, CoreGraphics and WindowServer), first without level 2 (Chess's missing updates), then with it (the white window); then r19 for main with the Dock A/B as its eye test.
 - **2026-12-13 21:00, queue 93 (Chess on Apple's generic renderer, logged). Tested on Xbox 360 Slim running Mac OS X 10.4.11.** PASS, user space only.
   - **Loading:** in a GL_RESOURCES folder a GLD bundle loads only in the flat form (the executable alone in the .bundle folder); the Contents form was skipped without a word.
   - **Chess attaches its window to the generic renderer 0x20200** (type 0x50, depth 16). It draws when the board changes, not continuously: 211 gldUpdateDispatch in 0.8 s, then nothing for 28 s.
@@ -141,7 +162,7 @@ Newest first.
     1. The App GLD wraps the generic renderer too (a window with depth 16).
     2. A frame's end without flush or swap.
     3. Then the states per drawing: lighting, textures, depth.
-- **Next step:** queue 87 with the owner; then the App GLD over the generic renderer, starting with how Chess's window is shown.
+- **Was next step:** queue 87 with the owner; then the App GLD over the generic renderer, starting with how Chess's window is shown.
 - **2026-12-13 20:54, queue 92 (Chess.app through the App GLD r21, in the console session). Tested on Xbox 360 Slim running Mac OS X 10.4.11.** FAIL by its first criterion; the question changed.
   - **What happened:** Chess reached the App GLD in both runs (by its real path, `app on`). It made its context and textures (54 textures, 165 levels, 110 modifications), then called nothing on our renderer: no attach, no flush in 30 s. It quit cleanly; HEALTH PASS.
   - **Why, most likely:**
