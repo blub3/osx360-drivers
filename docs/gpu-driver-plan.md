@@ -133,7 +133,7 @@ The tasks of `docs/GPU-DRIVER-ROADMAP.md`. Update a row exactly as the rows abov
 
 Newest first.
 
-- **2026-12-13 08:58, r12's design: the genie's perspective strips on the GPU (the lead's item 1 of 08:39). Design only; no code yet: the weekly limit is at 86 % until 19:00 and the build is several hundred lines.** `main` d257d48 merged into the branch first (00e47e3).
+- **2026-12-13 08:42, r12's design: the genie's perspective strips on the GPU (the lead's item 1 of 08:39). Design only; no code yet: the weekly limit is at 86 % until 19:00 and the build is several hundred lines.** `main` d257d48 merged into the branch first (00e47e3).
   - **What the strips are** (part 4's Dock, 217 s): 2,772 drawings, all quads (slot 14) with horizontal top and bottom edges and slanted sides at fractional x. A rectangle texture of 256x256 or 256x200, clamp to edge, linear filter. The printed w (vertex 0's only) runs from 0.943 to 1.0. Consecutive strips share an edge (one strip's bottom is the next one's top). Only vertex 0's w, s and t are logged, so the other three vertices' values are **not known (U1)**. The likely form: one 1/w per horizontal edge, as a texture is mapped onto a trapezoid. The design below does not rely on it.
   - **How the CPU path does it now:** `xenos_raster.c` reads +0x0c as 1/w and interpolates colours and texture coordinates perspective-correct, quad split (0,1,2) (0,2,3). `xenos_compose.c` refuses any w not within 1e-4 of 1 (`XC_W`), so each strip becomes a picture layer drawn by our rasterizer.
   - **What the GPU would draw (r12, limits word `warp`, off by default):**
