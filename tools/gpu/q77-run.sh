@@ -18,7 +18,7 @@ DRY=0; [ "${1:-}" = --dry ] && { DRY=1; shift; }
 phase=${1:?usage: q77-run.sh [--dry] install|off|on|again|markers|back|remove|cut}
 top=$(cd "$(dirname "$0")/../../.." && pwd); here=$top/osx360-drivers; work=$top/gpu-work/q77
 D=; [ $DRY = 1 ] && D=--dry
-GLD=osx360-build/gpu/r12-out/GLDriverXenos-direct; GLDMD5=f8af0f8a77faa5aca4b550954fddf869
+GLD=osx360-build/gpu/r13-out/GLDriverXenos-direct; GLDMD5=5a8f9c338c2e22277a263030f125b946
 PLUG=osx360-build/tools-out/null2d/XenosNull2D.plugin; PLUGMD5=9ebd189035ec3f384871720f9d1a2270
 LINE57='direct 2147483647 480000 3 paced cache lazy private pictures alphazero reuse quick'
 LINEWARP='direct 2147483647 2073600 3 paced cache lazy private pictures alphazero reuse quick filter frac warp'
