@@ -133,6 +133,18 @@ The tasks of `docs/GPU-DRIVER-ROADMAP.md`. Update a row exactly as the rows abov
 
 Newest first.
 
+- **2026-12-13 19:17, queue 82 (A1 round 2) on the `l2b` start of 17:12:15 (App GLD r18 `bcf42b5c`, `textures on, enter 1, backoff 1, nearest 64`; gl-check with the guard scene 15, `dcc5758b`). Tested on Xbox 360 Slim running Mac OS X 10.4.11.** PASS on all five criteria.
+  - **(1, 2):** the context did not fail. 7 of 15 frames on the GPU, 3 of them textured (scenes 2, 3 and 15).
+  - **(3):** a1-compare PASS on all 15 scenes, judged by decision 37 (ties from exact geometry) and D-01 for scene 3. Scene 2's 14,080 tie pixels all equal a texel at their boundary. The guard scene 15 has no tie, is drawn on the GPU, and is within 1.
+  - **Ties:** `nearest 64` (1/1024 texel) makes our ties uniform, floor(u) in all 64 columns. Apple's renderer is not uniform: left in 39 columns, right in 24, mixed in 1. Neither is the G5's software renderer.
+  - **(4) Why each Apple frame is Apple's:**
+    - frame 1: a context's first frame (the policy);
+    - frames 4 and 6: depth (`depth off` until U2 is read);
+    - frames 5, 7 and 10: the one-frame hold after a move;
+    - frame 9: a texture level changed inside the frame (scene 9, texture updates);
+    - frame 11: the shadow after scene 10, whose pixel calls the recorder does not take.
+  - **(5):** software as before, HEALTH PASS.
+- **Next:** r19 (the warp's 16 rows per 4 KiB chunk) for the Dock, then A1's depth (U2) and the texture updates inside a frame.
 - **2026-12-13 19:14, the window-texture study, part 2 (a read-only subagent's report, checked where marked; full text in gpu-work/study-window-textures.md, not committed).**
   - **The change signal is open again.** GLEngine's revision word (container +0xd4 + 0x18 per level) moved with glTexSubImage2D and not with plain draws in the gl-draws recording (test-gld-state.py:81-85). The texlog's "changed" count is confounded, because a cache miss writes every band, so a re-staged eviction counts as a change. Whether WindowServer changes texels without moving the revision is not known.
   - **Words (checked in libxenos):** a warp is drawn `kWarpRows` = 3 rows per chunk, because a chunk has 1 KiB of scratch (xenos_2d.c:91-94), and one chunk costs about 389 command words whatever its rows. Update 86 of 80b had about 0.67 M words, which is its 191 batches. So more rows per chunk cuts the batches several-fold without touching the checker: the subagent's estimate is 191 to about 40 at 16 rows (4 KiB of scratch per chunk). The warp's rows must also stay within two blocks of the chunk's EDRAM rows (xenos_2d.c:139).
