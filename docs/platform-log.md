@@ -4,6 +4,8 @@ Non-GPU platform work on Mac OS X 10.4.11 for the Xbox 360 Slim. GPU results sta
 
 ## Next step
 
+**19:33 (2026-12-13): Leopard's E 68 read (entry "Leopard's E 68 read"): most likely a software reboot (the first run's "Continue" is most likely the kernel's "continuing" in `proc_shutdown`; `launchd` reboots after its own crash; a panic would hang instead), and E 68 from the console's own start with the Leopard disk attached; nothing built (Leopard parked).** Next: the 22:00 sitting for `a3p` (queue 83) if the lead and the owner take it; tonight's long run by `a3p-start.sh` or `night4b.sh` on the owner's words.
+
 **19:13 (2026-12-13): `a3p` ready for the 22:00 sitting: `XA3P.MKE` `67243c9d…` (the default `au11` with XenonPE's mask 0x15: PIR 0, 2, 4 from the boot; plist only, executable the default's own; decision 34, the G5's and Tiger's `mkextunpack` PASS) and `a3p-start.sh` (dry-run: guards, end, hang). PIR 0, 2, 4 cannot run on `hw26` (its observer holds PIR 4).** Recommended for tonight: the a3p run; D24g by `night4b.sh` stays ready (fallback, or another night). Next: `A3P.ELF` from `firmware` and the staging by the lead with the owner; the boot check, then `a3p-start.sh` on the owner's words. Meanwhile, host only: the hang's cause; Leopard's E 68 (reading only).
 
 **11:22 (2026-12-13): L of queue 74 ran on `lgp1` (11:14): Leopard found and mounted its root ("BSD root: disk2s3"), the power-tree fix shown; then the console's own E 68 screen, cause not known. Leopard parked on the owner's 11:20:38 note; `lap1` not tried.** Next: tonight D24g by `night4b.sh` on a fresh `hw26` boot, on the owner's words; after 19:00, host only, when the budget allows: what could reset the machine right after the root mount under 10.5.8 (AltiVec hidden), and what the next archive should log.
@@ -586,6 +588,40 @@ make -C XenonPlatform OSX_VERSION=tiger DARLING_SHELL= AS=/usr/bin/as \
 ```
 
 - Firmware passes no boot-args and the console has no working NVRAM. Test builds enable a feature with a personality property in the test mkext, for example `XenonPmapStats`.
+
+## 2026-12-13: Leopard's E 68 read: most likely a software reboot after the root mount, not a hardware reset (the lead's item 4 of 19:03; reading only, host)
+
+The lead's question: what resets the machine after "BSD root: disk2s3" on `lgp1`? Both runs ended in the console's own "System Error" screen, E 68, and the first run's last line was "Continue" (the owner's words).
+
+**Read** (public sources, saved in folders of their own; addresses in `coordination/notes/lead.md` 19:33):
+- **A panic does not restart.** `Debugger()` in xnu-1228.15.4 `osfmk/ppc/model_dep.c` (l. 638 to 643) ends a panic with `PEHaltRestart(kPEHangCPU)` on a non-embedded system, so the machine hangs. Our Tiger hangs too stood for hours without a reset.
+- **Our only restart path is XenonSMC.**
+  - `XenonSMC::peHaltRestart(kPERestartCPU)` calls `rebootPowerOff(true)`, the SMC's soft reboot.
+  - So does a power-button event (`handleInterrupt`).
+  - Every restart ends in the console's own start chain (CLAUDE.md, section 12).
+- **The kernel's reboot path prints "continuing".** `boot()` (xnu-1228.15.4 `bsd/kern/kern_shutdown.c`) runs, in this order:
+  - it prints "syncing disks… ";
+  - `proc_shutdown()` (l. 317 to 455) prints "Killing all processes", a newline, then "continuing";
+  - it prints the sync count and "done";
+  - `host_reboot()` follows: `halt_all_cpus(TRUE)`, then `PEHaltRestart(kPERestartCPU)`.
+- **`launchd` reboots on its own crash.** Leopard's `launchd` (launchd-258.25 `launchd.c` l. 229 to 242) catches SIGBUS, SIGSEGV, SIGILL and SIGFPE: "We crashed …", `sync()`, `sleep(3)`, `reboot(0)`.
+  - Its messages before `syslogd` are queued (`logmsg_add` in `launchd_runtime.c`), not written to the console. So a crash and reboot of PID 1 leaves no line of its own on the screen.
+  - By contrast, PID 1 exiting makes the kernel panic ("launchd died", `kern_exit.c` l. 249 to 257), which hangs.
+
+**Inferred** (not shown):
+- **The first run's "Continue" is most likely the kernel's "continuing".** If so, the kernel ran an orderly `reboot()`, and the console's restart followed through XenonSMC's soft reboot. That is not a checkstop or a power fault.
+- **The caller right after the root mount is most likely `launchd`,** the first user program: either its crash handler (an exception in PID 1, for example an instruction this processor or our setup does not allow, with AltiVec hidden), or its own decision to reboot.
+- **The second run's stills end before any shutdown line.** The video's last frame before the error may simply be earlier than those lines; the stills do not tell.
+- **E 68 most likely comes from the console's own system at the start that followed, not from Leopard.** The cause of E 68 is not known.
+  - Restarts with the Tiger SSD attached never showed it.
+  - The Leopard disk (a 2.5" TOSHIBA MK3255GSXF HDD, USB) was attached at those starts.
+
+**What would tell, for whenever Leopard comes back** (the owner parked it at 11:20; nothing built):
+1. **A console test without Leopard** (the owner, one Aurora start): start the console's own system with the Leopard disk attached.
+   - E 68 again: E 68 belongs to that disk at the console's start, and says nothing about Leopard.
+   - No E 68: E 68 needs the reboot from Leopard.
+2. **In the next Leopard archive (XenonSMC):** before the soft reboot, print on the screen "reboot requested" with the PEHaltRestart type and the calling process. That uses `proc_selfname`, resolved at run time, so no new import. Then wait 20 s, so the photo shows the kernel's shutdown lines and the caller.
+3. **If that names `launchd`:** a line from XenonPE for each user-mode program exception in PID 1 (the trap's type and address), to name the instruction. This needs a hook in Leopard's trap path and is a larger change; propose it only after 1 and 2.
 
 ## 2026-12-13: `a3p`, three processors (PIR 0, 2, 4) from the boot on the default's drivers: `XA3P.MKE` composed and checked; the runner `a3p-start.sh` dry-run; tonight's two runs side by side (the lead's request of 19:03; host and G5, one look)
 
