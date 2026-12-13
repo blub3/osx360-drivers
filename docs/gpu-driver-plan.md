@@ -133,6 +133,12 @@ The tasks of `docs/GPU-DRIVER-ROADMAP.md`. Update a row exactly as the rows abov
 
 Newest first.
 
+- **2026-12-13 19:14, the window-texture study, part 2 (a read-only subagent's report, checked where marked; full text in gpu-work/study-window-textures.md, not committed).**
+  - **The change signal is open again.** GLEngine's revision word (container +0xd4 + 0x18 per level) moved with glTexSubImage2D and not with plain draws in the gl-draws recording (test-gld-state.py:81-85). The texlog's "changed" count is confounded, because a cache miss writes every band, so a re-staged eviction counts as a change. Whether WindowServer changes texels without moving the revision is not known.
+  - **Words (checked in libxenos):** a warp is drawn `kWarpRows` = 3 rows per chunk, because a chunk has 1 KiB of scratch (xenos_2d.c:91-94), and one chunk costs about 389 command words whatever its rows. Update 86 of 80b had about 0.67 M words, which is its 191 batches. So more rows per chunk cuts the batches several-fold without touching the checker: the subagent's estimate is 191 to about 40 at 16 rows (4 KiB of scratch per chunk). The warp's rows must also stay within two blocks of the chunk's EDRAM rows (xenos_2d.c:139).
+  - **The 2.5 ms per batch** includes the previous batch's GPU time (the kernel waits for the ring before a submit), so the log cannot split submission from execution.
+  - **Apple's GLDs on the G5** (Leopard, stripped) export `gldModifyTexture`/`gldModifyTextureLevel` and `gldIsTextureResident`; their accelerators name dirty-texture paging. Names only; nothing was disassembled.
+  - **Order taken:** first the warp-rows build (it cuts the half of a slow update that resident textures cannot reach), with test-warp's exactness. Then step A, measuring only: a hash per source so a re-miss is compared with the last texels, and counting modify calls per texture. Step B, resident textures by GL identity with a revision re-check at flush, only if A shows the signal is complete.
 - **2026-12-13 17:59, queue 81 (A1b) on the `l2b` start of 17:12:15 (App GLD r17 `b96b3119`, `textures on, enter 1, backoff 1`). Tested on Xbox 360 Slim running Mac OS X 10.4.11.** FAIL by two of four criteria.
   - **(1) PASS:** the context did not fail: 14 frames, 3 moves, 0 failures.
   - **(2) PASS:** 6 of 14 frames on the GPU (78: 2). Scenes 2 (one texture, 16 KiB) and 3 (four levels) were the first textured application frames on the GPU.
