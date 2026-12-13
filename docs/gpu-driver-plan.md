@@ -133,6 +133,20 @@ The tasks of `docs/GPU-DRIVER-ROADMAP.md`. Update a row exactly as the rows abov
 
 Newest first.
 
+- **2026-12-13 11:36, 75's cause found on the host (the model was wrong, not the shader); A1's likely cause fixed; queue 77 prepared.**
+  - **75:** warp-test's cases come from a fixed seed, so the host rebuilt 75's 19 failed cases and compared them with the saved GPU pictures. The replay gave the Xbox's model.raw to the pixel (389,120 of 389,120).
+    | Model, against the GPU | pixels 1 off | 2 off |
+    | --- | --- | --- |
+    | today's (one rounding) | 31,129 | 108 |
+    | source rounded to 8 bits before the blend, the blend rounded again (two roundings) | 24,189 | 13 |
+    | two roundings, s and t moved up to 1/512 texel (best of 25) | 24,201 | 0 |
+    | source truncated | 36,192 | 1,595 |
+    | blend truncated | 29,075 | 21 |
+    | best blend bias (0.3125) | 20,572 | 13 |
+    | filter weights to 1/256 / 1/64 | 27,467 / 30,918 | 1,159 / 4,990 |
+    So the GPU rounds the filtered source to 8 bits, blends, rounds again, and samples within about 1/1000 texel of the model's position. The remaining 1-off pixels go both ways (no bias removes them), as a position difference would. warp-test (`45ecb36`) now judges against two roundings, a pixel over 1 judged again within 1/512 texel. It also has a seed word and `--judge DIR`: 75's 19 cases judge PASS (0 at 2; 13 within 1 only when moved). Selftest PASS with seeds 69 and 77. The GLD and libxenos are unchanged; the model in `xenos_2d_filtered` stays as it is for now (only warp-test judges with the new one).
+  - **A1** (`004e932`): the App GLD took a drawable only when the stock attach answered 0. GLEngine takes 0 to 4, and the stock renderer answered 2 in G1. Run 4's two drawables were logged as `app drawable <ctx> 0` and no frame began. Now 0 to 4 are taken, and the attach's type and result are logged (`app attach`). Not yet shown on the Xbox.
+- **Next step (host):** queue 77 (r13c on the G5, its row and dry runs), then the System Profiler probe and the 96-pixel fault.
 - **2026-12-13 11:30, GLD r13 built on the G5 from clean (`d1abbe8`, 11:20 to 11:30): 34 PASS, 0 FAIL; `GLDriverXenos-direct` `5a8f9c338c2e22277a263030f125b946`.**
   - **Step 2 found without a new log:** the 16-vertex drawings' first quads were refused by compose's third "not at whole pixels" rule. A linear one-to-one copy off whole pixels by more than 0.02 and at most 1/16 was refused; further off it is a fractional (stretched) copy. The Dock's window tiles are 0.036 off in x and 0.003 in y. r13 takes such a copy as a stretched copy of scale 1 (with `frac` and `filter` only). test-compose gained scale-1 copies at a fraction: PASS, 390 taken against 378 with r12's compose, every pixel within 1 of GL's picture. The full-precision quad log is no longer needed for this.
   - **Found on the way, not changed:** a linear copy at most 0.02 off counts as exact (kTolerance since r3, for GLEngine's 0.002). At full contrast that can be up to 5 steps off GL; real windows were not seen there.
@@ -143,7 +157,7 @@ Newest first.
     - Whole updates over 100 ms fall from 13.7 to at most 9 per minute; the GPU part is unchanged (median 36 ms).
     - Whether the genie looks smooth is not predicted.
   - **For a run (proposed, not queued):** the same install as 76 with r13 (`5a8f9c33`), the look's line, the owner's Dock action. Pass: the direct check exact (0 over 2), give-ups 0, and the numbers above, by `dock-cut.py`.
-- **Next step (host):** A1 (OpenGL: an application's context on the App GLD shows 0 GPU frames), then 75's model (two roundings), the System Profiler probe, the 96-pixel fault.
+- **Was next step (host):** A1 (OpenGL: an application's context on the App GLD shows 0 GPU frames), then 75's model (two roundings), the System Profiler probe, the 96-pixel fault.
 - **2026-12-13 11:17, optimisation (the owner's "XenonGPU can work on optimisation and OpenGL if possible", via the lead): where the Dock look's time went, and a first exact speed-up of the CPU rasterizer (r13, host and G5 only).**
   - **Cost per stage, the look's Dock (11:01:38 to 11:04:07, 149 s, 170 updates):**
     | Stage | Time | Share of the CPU path | Notes |

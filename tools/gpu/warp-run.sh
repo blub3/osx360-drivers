@@ -6,15 +6,21 @@
 #   `sudo ~/warp/warp-test --gpu ~/warp/RUN` (40 cases, one chunk per submission, each fence waited for up to 1 s),
 #   copies summary.txt and the pictures of any failed case into gpu-work/warp/RUN, then xbox-health.sh.
 # Loads nothing, changes no kext, no GUI restart, no restart. The pictures stay on the Xbox in ~/warp/RUN as well.
-#   warp-run.sh [--dry] RUN        (RUN: a new name, e.g. q75-1; --dry prints the steps and touches nothing)
+#   warp-run.sh [--dry] RUN [SEED] (RUN: a new name, e.g. q75-1; --dry prints the steps and touches nothing; SEED: warp-test's
+#                                   third word, r13's warp-test and later; default none, 69 inside)
+# Queue 77 and later: WARP_BIN (a path on the G5 under ~) and WARP_MD5 name another build; the defaults are 75's.
 set -u
 DRY=0; [ "${1:-}" = --dry ] && { DRY=1; shift; }
-run=${1:?usage: warp-run.sh [--dry] RUN}
+run=${1:?usage: warp-run.sh [--dry] RUN [SEED]}; seed=${2:-}
+case $seed in *[!0-9]*) echo "warp-run: SEED is a number"; exit 2;; esac
 case $run in *[!A-Za-z0-9._-]*|'') echo "warp-run: RUN may have letters, digits, . _ - only"; exit 2;; esac
 top=$(cd "$(dirname "$0")/../../.." && pwd); here=$top/osx360-drivers; out=$top/gpu-work/warp/$run
 [ $DRY = 1 ] || "$top/coordination/xbox/desk.sh" status | grep -q '^ *thread=gpu$' || { echo "warp-run: the desk is not held by gpu; nothing done"; exit 1; }
 [ -e "$out" ] && { echo "warp-run: $out exists; choose a new RUN"; exit 2; }
-WANT=f11c92bc8df72b108a6d954943543e4e; G5BIN=osx360-build/gpu/r12-out/warp-test
+WANT=${WARP_MD5:-f11c92bc8df72b108a6d954943543e4e}; G5BIN=${WARP_BIN:-osx360-build/gpu/r12-out/warp-test}
+case $G5BIN in *[!A-Za-z0-9._/-]*|/*) echo "warp-run: WARP_BIN is a plain path under ~"; exit 2;; esac
+case $WANT in *[!0-9a-f]*) echo "warp-run: WARP_MD5 is an md5"; exit 2;; esac
+[ ${#WANT} = 32 ] || { echo "warp-run: WARP_MD5 is an md5"; exit 2; }
 S="-o IgnoreUnknown=UseKeychain -o BatchMode=yes -o ConnectTimeout=15"
 xbox() { if [ $DRY = 1 ]; then echo "DRY xbox: $1"; else timeout "${2:-120}" ssh $S -n xbox "$1"; fi; }
 stop() { echo "warp-run $run: FAIL $*"; exit 1; }
@@ -38,8 +44,8 @@ fi
 got=$(xbox 'md5 -q ~/warp/warp-test')
 [ $DRY = 1 ] || [ "$got" = $WANT ] || stop "md5 on the Xbox $got"
 echo "staged: warp-test $WANT"
-echo "== warp-test --gpu ~/warp/$run"
-cmd="test -e ~/warp/$run && { echo 'exists'; exit 3; }; mkdir ~/warp/$run && cd ~/warp && date && sudo ./warp-test --gpu ~/warp/$run; echo \"exit \$?\"; sudo chown -R \$(id -un) ~/warp/$run; date"
+echo "== warp-test --gpu ~/warp/$run $seed"
+cmd="test -e ~/warp/$run && { echo 'exists'; exit 3; }; mkdir ~/warp/$run && cd ~/warp && date && sudo ./warp-test --gpu ~/warp/$run $seed; echo \"exit \$?\"; sudo chown -R \$(id -un) ~/warp/$run; date"
 if [ $DRY = 1 ]; then xbox "$cmd"; else xbox "$cmd" 600 > "$out/run.txt" 2>&1; cat "$out/run.txt"; fi
 if [ $DRY = 1 ]; then echo "DRY xbox: cat ~/warp/$run/summary.txt > $out/summary.txt; the failed cases' .raw files into $out"; else
   xbox "cat ~/warp/$run/summary.txt" > "$out/summary.txt" || stop "no summary.txt"
