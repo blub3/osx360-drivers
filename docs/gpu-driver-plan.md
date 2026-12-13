@@ -133,6 +133,11 @@ The tasks of `docs/GPU-DRIVER-ROADMAP.md`. Update a row exactly as the rows abov
 
 Newest first.
 
+- **2026-12-13 20:48, queue 90 (A1 round 4) on the same start: App GLD r21 `41247d69`, `depth shadow` with the mask check. Tested on Xbox 360 Slim running Mac OS X 10.4.11.** PASS by its criteria, with the same results as 89 (9 of 15 frames on the GPU, a1-compare 15 of 15, HEALTH PASS).
+  - **The finding:** all 4 checked shadow calls changed Apple's colour buffer. Apple's renderer ignores GLEngine's colour mask when it is zeroed in the state block behind GLEngine's back; it presumably draws from state it validated earlier.
+  - **So:** depth shadow is correct (the pictures pass, and Apple's depth is its own), but each depth drawing costs a whole Apple drawing. Depth frames on the GPU save no CPU yet. `depth shadow` stays a correctness step and stays off by default.
+  - **The cheap shadow** needs GLEngine's own change notice for the mask: the state bits through which the renderer learns that state changed. That is a study (GLEngine's state block and the renderer's update entry, read from logs and the state block, no disassembly committed) before any build.
+- **Next step:** the 21:45 summary; queue 87 with the owner; then the mask's change-notice study.
 - **2026-12-13 20:35, queue 89 (A1 round 3) on the `l2b` start of 17:12:15: App GLD r20 `7f4efa19` with `depth shadow`. Tested on Xbox 360 Slim running Mac OS X 10.4.11.** PASS on all five criteria.
   - **9 of 15 frames on the GPU** (82: 7); the context did not fail. The depth scene (4) is on the GPU, with 9 shadow calls: Apple drew its depth clear and its 8 triangles with the colour masked. The blending scene (5) followed it, no longer held back by a move.
   - **a1-compare PASS on all 15 scenes.** Scene 4 has 39 pixels over 2 (0.06 %, within the rule):
@@ -140,7 +145,7 @@ Newest first.
     - 29 lie on the triangles' intersection lines, where the GPU's 24-bit depth orders two nearly equal depths differently from Apple's float. If a later rule asks for depth-exact pictures, these 29 are the price of a GPU depth test.
   - **What depth shadow costs:** Apple's software renderer still rasterises every depth-writing drawing (depth only, if the zeroed mask is honoured; that is not yet measured). The GPU saves the colour work (shading, texturing, blending) and none of the depth work.
   - **r20:** shadowCall is the function the stub jumps to. It uses integer code only (checked in the G5's disassembly: no float register), and its only calls are `find` and Apple's function. A depth clear in a GPU frame also runs as Apple's clear, with the depth bit alone.
-- **Next step:** the 21:45 summary. Then queue 87 with the owner. Then the shadow's cost: time per frame with and without shadow, and a check that the zeroed mask is honoured (Apple's colour buffer untouched during a shadow call).
+- **Was next step:** the 21:45 summary. Then queue 87 with the owner. Then the shadow's cost: time per frame with and without shadow, and a check that the zeroed mask is honoured (Apple's colour buffer untouched during a shadow call).
 - **2026-12-13 19:19 to 19:50, queues 83 to 88 on the `l2b` start of 17:12:15 (the owner's frame of 19:00; no restart, nobody at the console). Tested on Xbox 360 Slim running Mac OS X 10.4.11.**
   - **r19** (d4546a9, 45996dd; direct GLD `1e927978`, 34 PASS on the G5): a warp chunk draws 16 rows in 4 KiB of scratch, where it drew 3 rows in 1 KiB. test-warp needs 4,817 chunks for its 2,855 warps, against 19,015 before.
   - **The Dock by numbers (83, 85; scripted genie, `genie.sh 5`, Finder's minimise and restore, 35 s spans):** r19 against r16:
