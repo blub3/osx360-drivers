@@ -133,6 +133,17 @@ The tasks of `docs/GPU-DRIVER-ROADMAP.md`. Update a row exactly as the rows abov
 
 Newest first.
 
+- **2026-12-13 11:56, item 2 ("too many layers"): the largest single cost of 77's Dock, and the word `layers` (GLD r14 step 2, `8961764`).**
+  - **77's span (108 s):** six updates were refused for "too many layers" (more than 320 layers) and shown wholly in software, at 1,352, 2,891, 1,668, 986, 1,429 and 1,333 ms. That is 9.7 s of the 10.4 s CPU path, and the stalls of one to three seconds the owner sees as "slow".
+  - **The change:** `XC_MAX_LAYERS` is now the arrays' size (640). The limit in use is `xenos_compose_max_layers`: 320, unless the new limits word `layers` (direct only, after `warp`) sets 640 in compose, the display and the GPU path alike. Host: test-compose PASS (320 by default, 640 with the word, one more refused), test-display PASS (400 layers refused at 320, taken at 640), test-limits PASS. r14b building on the G5.
+  - **Not known:** what the layers after the 320th are. The first refusal ends compose, so nothing past it was examined. Some may be refused for another reason, and then become copies of the CPU picture.
+  - **Prediction for the same Dock action with `layers` (written before any run):**
+    - The CPU path falls from 5.8 to at most 1.5 s per minute.
+    - CPU updates over 100 ms fall from 3.9 to at most 1 per minute.
+    - The longest update falls from 2,891 ms to under 1,000 ms (the six become GPU updates of 300 to 640 layers; the GPU-only ones of 77 took up to 620 ms).
+    - Whole updates over 100 ms are not predicted to fall: the six stay over 100 ms on the GPU. Item 1's change is the one for that number.
+  - **One run for both items (proposed):** r14b on a level-2 start, the Dock for about 3 minutes, the line `direct 2147483647 2073600 3 paced cache lazy private pictures alphazero texlog reuse quick filter frac warp layers` (114 characters; `texlog` is log only, so this gives item 1's split of the misses in the same run). Pass: the direct check exact, 0 give-ups, and the numbers above.
+- **Next step (host):** A1 from `004e932` (item 3); r14b's build and the run's scripts when it is done.
 - **2026-12-13 11:53, item 1 (the Dock's GPU half), from 77's log: what is known, one hypothesis ruled out, a measurement built (GLD r14, `524b6a4`).**
   - **The 30 updates over 100 ms (108 s):**
     - 13 carry CPU work (picture layers and CPU slots). They hold all 10.4 s of the CPU path.
@@ -145,7 +156,7 @@ Newest first.
   - **The change, if "another part" dominates:** key a texture by itself (name, picture, row, format, type, its whole size); stage it whole once; the layers address their part inside it.
   - **Prediction (written now, the split not yet known):** if at least two thirds of the missed bytes are "another part", the 17 GPU-only slow updates fall under 100 ms and whole updates over 100 ms go from 16.7 to at most 7.2 per minute (the 13 with CPU work stay). If picture copies dominate, this change gains little, and the lever is item 2 (fewer refused drawings, so fewer picture copies).
   - **A run to get the split (proposed):** about 3 minutes of the Dock on a level-2 start with r14 and the line `direct 2147483647 2073600 3 paced cache lazy private pictures alphazero texlog stagetime reuse quick filter frac warp` (log only beyond 77's line; 117 characters, under the 120 that setline allows).
-- **Next step (host):** item 2 ("too many layers": 289 drawings, the 320-layer limit) while r14 builds; then A1 from `004e932`.
+- **Was next step (host):** item 2 ("too many layers": 289 drawings, the 320-layer limit) while r14 builds; then A1 from `004e932`.
 - **2026-12-13 11:47, queue 77 on the `l2b` start of 11:40:16 (GLD r13 `5a8f9c33`, warp-test r13c `6f538519`): (a) PASS twice, (b) FAIL 2 of 3.**
   - **(a) Tested on Xbox 360 Slim running Mac OS X 10.4.11:**
     - Seed 69 (75's cases): 40 of 40 PASS, 0 pixels at 2 from two roundings. The GPU repeated 75 to the pixel (108 at 2 from the old model).
