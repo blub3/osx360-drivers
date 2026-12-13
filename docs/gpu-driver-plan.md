@@ -133,6 +133,25 @@ The tasks of `docs/GPU-DRIVER-ROADMAP.md`. Update a row exactly as the rows abov
 
 Newest first.
 
+- **2026-12-13 19:19 to 19:50, queues 83 to 88 on the `l2b` start of 17:12:15 (the owner's frame of 19:00; no restart, nobody at the console). Tested on Xbox 360 Slim running Mac OS X 10.4.11.**
+  - **r19** (d4546a9, 45996dd; direct GLD `1e927978`, 34 PASS on the G5): a warp chunk draws 16 rows in 4 KiB of scratch, where it drew 3 rows in 1 KiB. test-warp needs 4,817 chunks for its 2,855 warps, against 19,015 before.
+  - **The Dock by numbers (83, 85; scripted genie, `genie.sh 5`, Finder's minimise and restore, 35 s spans):** r19 against r16:
+    - all batches 765 against 1,009 with `shear`, 644 against 961 without;
+    - the most batches in one update 39 against 88 and 87;
+    - the GPU path −12 % and −22 %; the longest update 221 against 372 ms.
+    - FAIL by the rows' bars: the scripted genie's slow updates hold about 40 batches, against 80b's up to 204, so the median does not move. In 80b, 11 updates had more than 60 batches, and their GPU path minus staging had a median of about 470 ms. Those are what r19 cuts.
+    - 83's line had no `shear` (the question was not reached there). Level 2 can be made active on a running start by install plus a GUI restart. Each GUI restart uses one of the boot's GLD starts; the line now allows 9.
+  - **A real GL program (84, 86):** Flurry.saver in ScreenSaverEngine through the App GLD.
+    - The GLD names its program by realpath (`.../ScreenSaver.framework/Versions/A/...`).
+    - Started by hand, from SSH or by `open`, ScreenSaverEngine makes a context, 33 textures and 2 programs, then calls only `gldGetError` (no attach, no flush), so it draws no frame. A frame rate needs the screen saver started by the system: an install, a sitting of its own.
+  - **U2 answered (88):** Apple's float renderer keeps an off-screen context's depth as W x H float32 words, rows from the top, with exact window depths. Its address is at the renderer's context + 0xc0 and at the attach description + 0x30. Both held at 200 x 120 and 640 x 480.
+  - **What U2 means for depth frames:** a move inside a depth frame must leave in that buffer exactly what Apple would have computed.
+    - The GPU's depth (24-bit fixed or 20e4 float, and libxenos has no depth resolve yet) cannot be exact against float32.
+    - So the exact routes are: (a) Apple draws each taken depth drawing's depth only (colour writes masked in GLEngine's state for that call): exact, at a CPU cost to be measured;
+    - or (b) our CPU rasterises the taken drawings' depth into the buffer, exact only if it matches Apple's interpolation. u2-probe can now measure that directly, scene by scene.
+    - Either needs a host build and an A1 round. Until then `depth off` stays.
+  - **Found for the platform thread:** System Profiler's graphics pane is empty, and `ioreg -l` stops at IODTNVRAM ("can't obtain properties"). Written to the thread's notes.
+- **Next step:** queue 87 with the owner (the blind A/B of r16 and r19 on the owner's own Dock). On the host: route (b)'s measurement, a u2-probe variant that draws gl-check's depth scenes and compares a CPU depth with Apple's buffer word by word. Then the choice between (a) and (b) for depth frames.
 - **2026-12-13 19:17, queue 82 (A1 round 2) on the `l2b` start of 17:12:15 (App GLD r18 `bcf42b5c`, `textures on, enter 1, backoff 1, nearest 64`; gl-check with the guard scene 15, `dcc5758b`). Tested on Xbox 360 Slim running Mac OS X 10.4.11.** PASS on all five criteria.
   - **(1, 2):** the context did not fail. 7 of 15 frames on the GPU, 3 of them textured (scenes 2, 3 and 15).
   - **(3):** a1-compare PASS on all 15 scenes, judged by decision 37 (ties from exact geometry) and D-01 for scene 3. Scene 2's 14,080 tie pixels all equal a texel at their boundary. The guard scene 15 has no tie, is drawn on the GPU, and is within 1.
@@ -144,7 +163,7 @@ Newest first.
     - frame 9: a texture level changed inside the frame (scene 9, texture updates);
     - frame 11: the shadow after scene 10, whose pixel calls the recorder does not take.
   - **(5):** software as before, HEALTH PASS.
-- **Next:** r19 (the warp's 16 rows per 4 KiB chunk) for the Dock, then A1's depth (U2) and the texture updates inside a frame.
+- **Was next:** r19 (the warp's 16 rows per 4 KiB chunk) for the Dock, then A1's depth (U2) and the texture updates inside a frame.
 - **2026-12-13 19:14, the window-texture study, part 2 (a read-only subagent's report, checked where marked; full text in gpu-work/study-window-textures.md, not committed).**
   - **The change signal is open again.** GLEngine's revision word (container +0xd4 + 0x18 per level) moved with glTexSubImage2D and not with plain draws in the gl-draws recording (test-gld-state.py:81-85). The texlog's "changed" count is confounded, because a cache miss writes every band, so a re-staged eviction counts as a change. Whether WindowServer changes texels without moving the revision is not known.
   - **Words (checked in libxenos):** a warp is drawn `kWarpRows` = 3 rows per chunk, because a chunk has 1 KiB of scratch (xenos_2d.c:91-94), and one chunk costs about 389 command words whatever its rows. Update 86 of 80b had about 0.67 M words, which is its 191 batches. So more rows per chunk cuts the batches several-fold without touching the checker: the subagent's estimate is 191 to about 40 at 16 rows (4 KiB of scratch per chunk). The warp's rows must also stay within two blocks of the chunk's EDRAM rows (xenos_2d.c:139).
