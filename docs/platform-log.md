@@ -723,6 +723,8 @@ The lead's question: what resets the machine after "BSD root: disk2s3" on `lgp1`
   - "STOP: no heartbeat for 31 s … Pings still answered in the last 10 s: 0", exit 3.
   - The desk note "a3p run HANG: … nothing more until the owner's photo".
 - **Under mask 0x15, logical n is not PIR n.** Logical 1 is PIR 2 and logical 2 is PIR 4 (the recorder's c1 and c2, `PerProcTable` 1 and 2).
+  - The `PerProcTable` entries 3 to 5 hold no per_proc then [inferred from the mask: only three processors are registered].
+  - So the recorder's c3 to c5 read the constant words at 0x814 and 0x824 (`rd(0 + 0x814)`, a read of low memory, harmless), and `smp6r-check.py` counts them as not started [read: `smp6r-rec.pl`, `smp6r-check.py`].
 
 ## 2026-12-13: L of queue 74 (`lgp1`, the Leopard disk): Leopard mounts its root; then the console's E 68 (the lead's sitting; the owner's video of 11:14; recorded 11:22)
 
