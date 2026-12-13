@@ -18,7 +18,7 @@ PART=${2:-}
 case $phase in on|check|markers|stop) case $PART in a|b) ;; *) echo "q80-run: $phase needs a or b"; exit 2;; esac;; esac
 top=$(cd "$(dirname "$0")/../../.." && pwd); here=$top/osx360-drivers; work=$top/gpu-work/q80/${PART:-none}
 D=; [ $DRY = 1 ] && D=--dry
-GLD=osx360-build/gpu/r16-out/GLDriverXenos-direct; GLDMD5=R16MD5
+GLD=osx360-build/gpu/r16-out/GLDriverXenos-direct; GLDMD5=381e1642537298dca1f8b131daa5e240
 PLUG=osx360-build/tools-out/null2d/XenosNull2D.plugin; PLUGMD5=9ebd189035ec3f384871720f9d1a2270
 LINE57='direct 2147483647 480000 3 paced cache lazy private pictures alphazero reuse quick'
 LINEA='direct 2147483647 2073600 3 paced cache lazy private pictures alphazero texlog reuse quick filter frac warp layers'

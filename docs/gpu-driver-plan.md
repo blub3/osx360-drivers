@@ -133,6 +133,14 @@ The tasks of `docs/GPU-DRIVER-ROADMAP.md`. Update a row exactly as the rows abov
 
 Newest first.
 
+- **2026-12-13 13:04, GLD r16 (`48ce9d7`, direct `381e1642537298dca1f8b131daa5e240`), built from clean on the G5 12:56 to 13:04, 34 PASS, 0 FAIL.** Decision 36's next item: the refused drawings inside large updates.
+  - **What they are:** the genie itself. The window's 256 x 256 tiles (textures 88 to 95 in 78) are clamped and linearly filtered.
+    - Slot 18, refused for "texture coordinates" (76 in 78): screen rectangles whose texture coordinates are sheared (s changes along y), so the stretched-copy branch refused them. They have w 1, so they never reached the r12 warp.
+    - Slot 14, refused for "not at whole pixels" (42 in 78): rectangles with an edge on a pixel centre (x 1130.500), which `coverEdge` refuses.
+  - **The word `shear`** (off by default, needs `warp`): a textured quad of w 1 that was refused for sheared coordinates, for off-pixel corners or as a non-rectangle goes to the r12 warp instead. The warp's coverage and per-triangle sampling are GL's.
+  - **Host tests** (on the G5 and on this computer, the same numbers): test-warp runs again with every w 1 through `shear`. 1,391 of 2,000 quads were taken, 817 of them screen rectangles sheared in the texture. Coverage equals the CPU path everywhere, GL's sampling is within 1 and the filter shader within 2 (r12's limits). None is taken without the word. test-limits: `shear` parses after `whole` and needs `warp`.
+  - **Row 80 written** (criteria before the run; the frames shown per second among them), and `q80-run.sh` dry-run behind a fake ssh. The display log is now the newest of WindowServer's PID.
+- **Next step:** queue 80 when the lead gives a sitting. Host meanwhile, if the budget allows: `whole`'s hidden CPU copy measured (the lead: `whole` stays off until then), then A1's textured frames.
 - **2026-12-13 12:51, today's five Dock logs recut by updates shown per second** (the lead after 79: the owner's eye follows the frames shown, not the count of slow updates). `dock-cut.py` now prints the updates shown per second over the action, and the median and max over the marker windows (about 5 to 10 s) with any update, which stand for the genies:
 
   | run | shown per s | busy windows median, max | whole over 100 ms per min | the owner |
@@ -161,7 +169,7 @@ Newest first.
 
   - **"Another part" share:** for (a), 142 of 210 MiB (68 %). The "other" split: 963 of 1,136 were textures seen before, i.e. evictions. For (b) it was not measured: under 200 composes, so no texlog line was printed.
   - **Where `whole`'s time went:** the big staging spikes are gone (p90 halved), but every update now hashes whole textures (median up). The CPU copy of each whole texture is made while WindowServer draws, outside the measured path. The result is fewer updates per second, which fits the owner's "a little worse". `whole` stays off.
-- **Next step:** by decision 36, the refused drawings inside large updates ("not at whole pixels" 79, "texture coordinates" 34 in (b)): what they are and whether the GPU path can take them. Then A1's textured frames. Also: pick the display log by time in the run scripts, and print the texlog lines at the stop.
+- **Was next step:** by decision 36, the refused drawings inside large updates ("not at whole pixels" 79, "texture coordinates" 34 in (b)): what they are and whether the GPU path can take them. Then A1's textured frames. Also: pick the display log by time in the run scripts, and print the texlog lines at the stop.
 - **2026-12-13 12:39, GLD r15 (`75879ba`, direct `bb95cf54f94abe85c025f26e121e0298`), built from clean on the G5 12:30 to 12:39, 34 PASS, 0 FAIL.** The owner's word of 12:18:55 lifted the pause (decision 36's order).
   - **What "other" is:** a miss where the cache held no part of the texture at all. That is a texture never drawn before, or one whose parts were all evicted (78: 6,376 evictions over 256 entries). r15's texlog line splits "other" into "seen before" and "never seen"; the seen list starts empty when texlog is switched on.
   - **The word `whole`** (whole-texture keys, off by default):
