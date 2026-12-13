@@ -7,9 +7,11 @@
  * offscreen, window and accelerated properties. Run it with GL_RESOURCES set the same way:
  *   GL_RESOURCES=/tmp/f/ ./a1-format-probe
  * Reads nothing else, writes nothing; builds on Tiger and on Leopard (cc -o a1-format-probe a1-format-probe.c
- * -framework OpenGL).
+ * -framework OpenGL; for Tiger with make-gld.sh's flags: -arch ppc -mmacosx-version-min=10.4 -isysroot
+ * /Developer/SDKs/MacOSX10.4u.sdk).
  */
 #include <OpenGL/OpenGL.h>
+#include <OpenGL/gl.h>
 #include <stdio.h>
 
 #define A(x) (CGLPixelFormatAttribute)(x)

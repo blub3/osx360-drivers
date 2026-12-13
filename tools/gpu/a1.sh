@@ -16,9 +16,10 @@ DRY=0; [ "${1:-}" = --dry ] && { DRY=1; shift; }
 top=$(cd "$(dirname "$0")/../../.." && pwd); here=$top/osx360-drivers; out=$top/gpu-work/a1
 SO="-o IgnoreUnknown=UseKeychain -o BatchMode=yes -o ConnectTimeout=15"
 APP=osx360-build/gpu/gapp3/out/GLDriverXenosApp; APP_MD5=8a9abebe4c2583bb7b7765a432844914
-# 2026-12-13: gl-check with GL_CHECK_RENDERER (tools/gpu/gl-check.c), built alone in the gpu folder on the G5
-CHECK=osx360-build/gpu/a1probe/gl-check; CHECK_MD5=447fb981fe28f14d38d1c2eab1bc6004
-PROBE=osx360-build/gpu/a1probe/a1-format-probe; PROBE_MD5=c8c159398ea25fb274459e1897f37df3   # tools/gpu/a1-format-probe.c
+# 2026-12-13: gl-check with GL_CHECK_RENDERER (tools/gpu/gl-check.c), built alone in the gpu folder on the G5 with make-gld.sh's
+# flags (-arch ppc, the 10.4u SDK; without them run 4 at 07:43 got "Bad CPU type in executable")
+CHECK=osx360-build/gpu/a1probe/gl-check; CHECK_MD5=77eea232536943d9114a6edf50d0f3ce
+PROBE=osx360-build/gpu/a1probe/a1-format-probe; PROBE_MD5=7fa51d023f529f59d5f9cf718ddd682b   # tools/gpu/a1-format-probe.c
 CONF=/Library/OSX360/XenosGLDApp.conf; OFF=/Library/OSX360/GPU-OFF
 xbox() { if [ $DRY = 1 ]; then echo "DRY xbox: $1" | head -2; else timeout 180 ssh $SO -n xbox "$1"; fi; }
 pipe() { if [ $DRY = 1 ]; then echo "DRY copy g5:$1 to xbox:$2 ($3)"; else
