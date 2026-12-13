@@ -13,9 +13,12 @@
 set -u
 DRY=0; [ "${1:-}" = --dry ] && { DRY=1; shift; }
 [ $# = 0 ] || { echo "a1: unknown argument $1"; exit 2; }
-top=$(cd "$(dirname "$0")/../../.." && pwd); here=$top/osx360-drivers; out=$top/gpu-work/a1
+top=$(cd "$(dirname "$0")/../../.." && pwd); here=$top/osx360-drivers; out=$top/gpu-work/${A1_OUT:-a1}
 SO="-o IgnoreUnknown=UseKeychain -o BatchMode=yes -o ConnectTimeout=15"
-APP=osx360-build/gpu/gapp3/out/GLDriverXenosApp; APP_MD5=8a9abebe4c2583bb7b7765a432844914
+APP=${A1_APP:-osx360-build/gpu/gapp3/out/GLDriverXenosApp}; APP_MD5=${A1_APP_MD5:-8a9abebe4c2583bb7b7765a432844914}
+# queue 78 and later: A1_APP / A1_APP_MD5 name another App GLD build, A1_OUT another folder under gpu-work (defaults: run 4's)
+case $APP in *[!A-Za-z0-9._/-]*|/*) echo "a1: A1_APP is a plain path under ~"; exit 2;; esac
+case ${A1_OUT:-a1} in *[!A-Za-z0-9._-]*) echo "a1: A1_OUT is a plain folder name"; exit 2;; esac
 # 2026-12-13: gl-check with GL_CHECK_RENDERER (tools/gpu/gl-check.c), built alone in the gpu folder on the G5 with make-gld.sh's
 # flags (-arch ppc, the 10.4u SDK; without them run 4 at 07:43 got "Bad CPU type in executable")
 CHECK=osx360-build/gpu/a1probe/gl-check; CHECK_MD5=77eea232536943d9114a6edf50d0f3ce
