@@ -4,7 +4,7 @@ Non-GPU platform work on Mac OS X 10.4.11 for the Xbox 360 Slim. GPU results sta
 
 ## Next step
 
-**19:25 (2026-12-13): the hang's cause: I1 proposed (entry "the hang's cause, next test proposed: I1"): move every device interrupt from PIR 0 to PIR 2 at run time, then the five under the storm; the holder's core tells H-dev (the device load on a core with both threads in Tiger) from H-core0. Nothing built; it waits for the lead's word.** Next: build I1 (XenonPlatform 0.0.5d25) on the lead's word; at 22:00 the `a3p` sitting if the owner takes it.
+**19:24 (2026-12-13): the hang's cause: I1 proposed (entry "the hang's cause, next test proposed: I1"): move every device interrupt from PIR 0 to PIR 2 at run time, then the five under the storm; the holder's core tells H-dev (the device load on a core with both threads in Tiger) from H-core0. Nothing built; it waits for the lead's word.** Next: build I1 (XenonPlatform 0.0.5d25) on the lead's word; at 22:00 the `a3p` sitting if the owner takes it.
 
 **19:20 (2026-12-13): the 22:00 sheet for `a3p` is written (entry "`a3p` for 22:00"): `a3p-boot-check.sh` (B1 to B5, dry-run in five cases), the run's command line, what a photo must show.** The run is not decided: the owner's words at about 22:00. Next: the hang's cause (host only) until then.
 
