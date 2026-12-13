@@ -4,6 +4,8 @@ Non-GPU platform work on Mac OS X 10.4.11 for the Xbox 360 Slim. GPU results sta
 
 ## Next step
 
+**09:00 (2026-12-13): Tiger's checks of `XLGP.MKE` and `XLAP.MKE` PASS (08:57:51, `lgx1`); desk released 08:58:02; `night4b.sh` dry-run behind a fake ssh (STOP, clean end, key guard, O1 guard)** (entry "Tiger's checks of `XLGP.MKE` and `XLAP.MKE` PASS"). Next, on the lead's word and the owner's: queue 74 (T2 with `lgp1` and the Tiger SSD; L with `lgp1`, then `lap1`; `LGP1.ELF` and `LAP1.ELF` from `firmware`); tonight D24g by `night4b.sh` on a fresh `hw26` boot.
+
 **08:56 (2026-12-13): the power tree by nub built** (entry "the power tree by nub built"): `XLGP.MKE` `99ad2042…` (from `XLGR.MKE`, d27) and `XLAP.MKE` `2d0e31bd…` (from `XLAV.MKE`, d28), key on; host checks PASS; T1 PASS (Tiger's plane flat). Queue 74 proposed (names `lgp1`/`LGP1.ELF`, `lap1`/`LAP1.ELF`). Next, on the lead's word: Tiger's checks (`pmt-tiger-check.sh`, under my claim, one processor); then T2 and L in a sitting. Tonight: `night4b.sh` (D24g, the four without PIR 1, 420 min) waits for the owner's words and its dry run.
 
 **08:44 (2026-12-13): Leopard's root-disk stop read** (entry "Leopard's stop at \"Still waiting for root device\""). The base platform expert hangs every power-managed object under the root domain, so the EHCI is never held On by its root hub. The fix proposed: XenonPE overrides `PMRegisterDevice` (key `XenonPMTreeByNub`, off by default; `_gIOPowerPlane` resolved at run time), criteria H1, H2, T1, T2 and L written, nothing built. Next, on the lead's word: build it (branch from the archive the next Leopard start uses), H1 and H2; T1 at the next Tiger look.
@@ -578,6 +580,41 @@ make -C XenonPlatform OSX_VERSION=tiger DARLING_SHELL= AS=/usr/bin/as \
 ```
 
 - Firmware passes no boot-args and the console has no working NVRAM. Test builds enable a feature with a personality property in the test mkext, for example `XenonPmapStats`.
+
+## 2026-12-13: Tiger's checks of `XLGP.MKE` and `XLAP.MKE` PASS on `lgx1`; `night4b.sh` dry-run behind a fake ssh (08:57:11 to 09:00:48 by `date`; the lead's word of 08:57; the owner away until about 09:50: no restart, no stick change, one processor)
+
+**Tiger's checks** (`pmt-tiger-check.sh` `9f1af945…`; `lgx1`, boot 08:35:25, cache boot, one processor, nothing loaded by hand):
+- Claimed 08:57:11. The output is in `session-baseline/2026-12-13-pmtree/check-pmt.txt`.
+- **All criteria of queue 74 met, for both pairs:**
+  - Both archives copied and their MD5s checked. Both unpack (exit 0): 16 files and 8 kexts each.
+  - Exactly two files differ, in each pair:
+    - `XenonPlatform.kext/Contents/Info.plist`: `08dfb3b9…` (XLGP) and `af96fc6a…` (XLAP);
+    - the executable: `84b8425e…` (d27) and `892d8e53…` (d28).
+  - The plist diff is the two added lines `<key>XenonPMTreeByNub</key>` and `<true/>`.
+  - `kextload -n -t`: "appears to be valid".
+  - The no-load link with the addresses of the 33 loaded kexts: exit 0. The `.sym` files are 83,520 bytes (d27) and 101,896 bytes (d28).
+  - `hw.availcpu` 1; only the running XenonPlatform loaded.
+- `/tmp/pmt` removed. Released 08:58:02: "PMT TIGER CHECKS PASS", base state as found.
+- Queue 74's "before it" column updated.
+
+**`night4b.sh`'s dry run** (`8b78b121…`, the third night of the four without PIR 1, D24g):
+- **Setup:** behind the fake ssh of `dry15`, in a fresh folder `dry4b` of my scratchpad:
+  - the stub desk, a stub `r3-start.sh`, and a stub copy of the evening folder;
+  - **a stub `fires.sh` that calls no ssh at all.** `next11.sh` starts `fires.sh` with `setsid nohup`, and the real one polls the Xbox every 5 s.
+  - The real `next11.sh` (`c20932bd…`). Nothing reached the Xbox or the G5, and no loop was left running afterwards.
+- **A STOP:**
+  - O6 PASS for value 15 (25 words), O4, O1, O2 PASS.
+  - "ANNOUNCED: D24g (4 processors) starts now on hw26".
+  - `r3-start` given `+420`, with `RCPUS=2 3 5`, `RSTOPS=5 3 2`, `LOAD=storm-after4.sh`.
+  - The stub's STOP was taken as a hang, with its desk note.
+- **A clean end** (the stub's TIME UP): "D24g END … storm stopped; availcpu 1".
+- **The key at No:** "FAIL: XenonPmapFastScan is 'No', want Yes; nothing done". No run folder, no announcement.
+- **An O1 FAIL:** the fake's counters were left over from the first run, so the readings looked stale. "O4, O1 or O2 FAIL, nothing started". The guard works.
+- **O3** FAILs on the check side in every dry run, as the header says it will.
+- **Still needed before tonight's start:**
+  - the owner's words;
+  - a fresh `hw26` boot. The stick's default is `au11` since 08:36, so that is the lead's staging.
+  - The runner refuses a boot whose XenonPE shows `XenonPmapFastScan` other than Yes. O6 fails on any boot without the hang watch d24.
 
 ## 2026-12-13: the power tree by nub built: XenonPlatform 0.0.5d27 and d28 (key `XenonPMTreeByNub`, off by default), the archives `XLGP.MKE` and `XLAP.MKE` with the key on, host checks PASS; T1 PASS on Tiger; queue 74 proposed; tonight's runner `night4b.sh` prepared, not run (08:47 to 08:56 by `date`; the lead's word of 08:47; the Xbox: one look)
 
