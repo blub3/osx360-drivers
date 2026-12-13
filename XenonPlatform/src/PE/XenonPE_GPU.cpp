@@ -7,6 +7,7 @@
 
 #include "XenonPE.hpp"
 #include "XenosRegs.hpp"
+#include "xenon_refresh_log.h"
 
 //
 // Candidates for the CPU refresh (the lead's finding of 2026-12-06 16:40: the whole-screen copy holds the one
@@ -31,6 +32,8 @@ static bool   sRefreshCandidates;
 static bool   sRefreshInterruptsOn;
 static bool   sRefreshFastLoop;
 static bool   sRefreshTiming;
+static bool   sRefreshTimingOnChange;   // key XenonFBRefreshTimingOnChange, off by default
+static XenonRefreshLogState sRefreshLog;
 static bool   sRefreshGated;
 static UInt32 sRefreshBandRows;
 static UInt32 sRefreshBandNext;
@@ -131,12 +134,29 @@ void XenonPE::handleFramebufferTimer(IOTimerEventSource *sender) {
       sTimingTotalTicks += sTimingScreenTicks;
       sTimingScreenTicks = 0;
       if (++sTimingScreens == kRefreshTimingEach) {
-        XESYSLOG("refresh: %lu screens %lux%lu, copy %lu us per screen in %lu bursts, longest burst %lu us "
-                 "(interrupts %s, band %lu rows, fast loop %s)", (unsigned long)sTimingScreens,
-                 (unsigned long)videoInfo.v_width, (unsigned long)height,
-                 (unsigned long)(sTimingTotalTicks / sTimingScreens / 50), (unsigned long)(sTimingBursts / sTimingScreens),
-                 (unsigned long)(sTimingLongestTicks / 50), sRefreshInterruptsOn ? "on" : "off",
-                 (unsigned long)sRefreshBandRows, sRefreshFastLoop ? "on" : "off");
+        if (!sRefreshTimingOnChange) {
+          XESYSLOG("refresh: %lu screens %lux%lu, copy %lu us per screen in %lu bursts, longest burst %lu us "
+                   "(interrupts %s, band %lu rows, fast loop %s)", (unsigned long)sTimingScreens,
+                   (unsigned long)videoInfo.v_width, (unsigned long)height,
+                   (unsigned long)(sTimingTotalTicks / sTimingScreens / 50), (unsigned long)(sTimingBursts / sTimingScreens),
+                   (unsigned long)(sTimingLongestTicks / 50), sRefreshInterruptsOn ? "on" : "off",
+                   (unsigned long)sRefreshBandRows, sRefreshFastLoop ? "on" : "off");
+        } else {
+          UInt32 perScreenUS = sTimingTotalTicks / sTimingScreens / 50;
+          UInt32 bursts      = sTimingBursts / sTimingScreens;
+          UInt32 longestUS   = sTimingLongestTicks / 50;
+          if (xenonRefreshLogShouldPrint(&sRefreshLog, perScreenUS, bursts, longestUS, videoInfo.v_width, height)) {
+            XESYSLOG("refresh: %lu screens %lux%lu, copy %lu us per screen in %lu bursts, longest burst %lu us "
+                     "(interrupts %s, band %lu rows, fast loop %s); %lu alike before not printed",
+                     (unsigned long)sTimingScreens, (unsigned long)videoInfo.v_width, (unsigned long)height,
+                     (unsigned long)perScreenUS, (unsigned long)bursts, (unsigned long)longestUS,
+                     sRefreshInterruptsOn ? "on" : "off", (unsigned long)sRefreshBandRows,
+                     sRefreshFastLoop ? "on" : "off", (unsigned long)sRefreshLog.alike);
+            xenonRefreshLogNotePrinted(&sRefreshLog, perScreenUS, bursts, longestUS, videoInfo.v_width, height);
+          } else {
+            sRefreshLog.alike++;
+          }
+        }
         sTimingScreens = sTimingBursts = sTimingTotalTicks = sTimingLongestTicks = 0;
       }
     }
@@ -262,6 +282,7 @@ bool XenonPE::mapGPU(void) {
   sRefreshInterruptsOn = (getProperty("XenonFBRefreshInterrupts") == kOSBooleanTrue);
   sRefreshFastLoop     = (getProperty("XenonFBRefreshFastLoop") == kOSBooleanTrue);
   sRefreshTiming       = (getProperty("XenonFBRefreshTiming") == kOSBooleanTrue);
+  sRefreshTimingOnChange = (getProperty("XenonFBRefreshTimingOnChange") == kOSBooleanTrue);
   sRefreshBandRows     = (getProperty("XenonFBRefreshBand32") == kOSBooleanTrue) ? 32
                        : (getProperty("XenonFBRefreshBand16") == kOSBooleanTrue) ? 16
                        : (getProperty("XenonFBRefreshBand8") == kOSBooleanTrue) ? 8 : 0;
