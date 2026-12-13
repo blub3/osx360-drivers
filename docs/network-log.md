@@ -917,9 +917,91 @@ G5 build of the merged tree (`~/osx360-build/network/main-counters/`,
 `8d01c978…`, the tested binary byte for byte. It does not change the default
 boot: `XRSN.MKE` keeps 0.0.6d1 until a new default is composed.
 
+## 2026-12-13 22:09 to 22:20: why XenonEthernet does not load on Leopard (`lap1`; host only)
+
+The lead's task after Leopard reached the desktop on `lap1` (`LAP1.ELF` with
+`XLAP.MKE`). The owner, desk note 22:02:13: "We should identify why the
+network driver can't be loaded. This should be a high priority." Host lane
+only: the G5 (10.5.8, my folder `~/osx360-build/network/leo/`, no `sudo`)
+and the lead's Leopard archive `leo-20261213-220619`. Nothing on the Xbox or
+the stick.
+
+**Step 1: the driver against 10.5.8** [shown on the G5; its `/mach_kernel`
+`ba94e897…` is the Leopard disk's, by the lead's check of 12-12].
+- `XLAP.MKE` `2d0e31bd…` has 8 kexts and no IONetworkingFamily. XenonEthernet
+  in it is 0.0.6d1, executable `7b58cbf1…`, the default's.
+- The bundle's libraries, IONetworkingFamily, IOPCIFamily, `kernel.iokit` and
+  `kernel.libkern`, all at 1.1, are accepted by 10.5.8's 1.6.1, 2.6, 7.9.9
+  and 7.9.9 (each compatible from 1.0.0b1).
+- 490 imports: 484 found by name (351 kernel, 132 IONetworkingFamily, 1
+  IOPCIFamily). The 6 others are vtable slots the linker fills: the
+  `_RESERVED` pads IOService 3 and 4, IORegistryEntry 5, IOEthernetController
+  0 and 1, and `IONetworkController::setAggressiveness`.
+- `kextload -n -t`: "appears to be loadable". The real no-load link (`-a` for
+  the G5's 76 loaded kexts, `-s`): exit 0, no undefined names. Apple's symbol
+  files were deleted.
+- kextload warns that the executable's MODULE_VERSION (0.0.5) differs from
+  CFBundleVersion (0.0.6d1). That is harmless at boot: the kernel's loader
+  writes the plist's version over it (xnu-1228.15.4 `libsa/load.c` l. 1331)
+  [read].
+
+**Step 2: what the Leopard boot shows.**
+
+[shown]
+- No XenonEthernet and no XenonAudio in `kextstat`.
+- IONetworkingFamily 1.6.1 is loaded, but late: index 56, 0 references,
+  after the boot-time chain (XenonPlatform 17 to IOUSBHIDDriver 49). It comes
+  with kextd's loads (OSvKernDSPLib 51, IOAudioFamily 52, AudioIPCDriver 53,
+  DiskImages, autofs, msdosfs).
+- None of our kexts is on Leopard's disk.
+- `pci1414,580a@7` is "registered, matched" with no child.
+- `ifconfig -a`: only `lo0`, `gif0` and `stf0`; no `en` interface.
+- The disk's `Extensions.mkext` is 10,760,442 bytes, the same size as the
+  G5's 10.5.8 one, which holds 168 kexts and no IONetworkingFamily
+  (`OSBundleRequired` Network-Root).
+- On Tiger, IONetworkingFamily loads before the root and right before
+  XenonEthernet: index 35 against 36, between AppleUSBOHCI 32 and
+  AppleUSBEHCI 39 (`kextstat` of 2026-12-10, D24a).
+
+[read, BootX-81 `drivers.c` and xnu-1228.15.4]
+- BootX loads the boot archive whole when its time is right. Otherwise it
+  loads only kexts whose `IONameMatch` meets a device-tree node, plus their
+  libraries.
+- Before the jettison the kernel links only from that start set. After it,
+  loads go to kextd, which knows only the disk's kexts.
+- A failed dependency prints "can't find extension …" (`libsa/kext.cpp`
+  l. 637). `kmod_load_request` then reports success, because it compares a
+  bool with `kIOReturnSuccess`, so IOKit prints `Couldn't alloc class`
+  (`IOService.cpp` l. 2528). "IOCatalogue: … cannot be loaded" is never
+  printed.
+- `IOCatalogue::reset()` only prints "Resetting IOCatalogue.".
+
+**The cause** [inferred from the above]: our archive brings XenonEthernet but
+not its family, and Leopard's start set has no IONetworkingFamily. So the
+load before the root fails. IONetworkingFamily arrives later from kextd, but
+nothing loads XenonEthernet then. The same pattern stops XenonAudio, with
+IOAudioFamily (`audio`'s area). Why Tiger's start set has IONetworkingFamily
+is not known; it does not change the fix.
+
+**The failure lines are lost.** This boot's part of `system.log` starts
+mid-line, and `dmesg` holds only `XenonPE::handleFramebufferTimer` lines
+(68 of them in `system.log`). That line fills the message buffer before
+`syslogd` reads it (a finding for `platform`).
+
+**Proposed to the lead** (nothing built, nothing staged):
+1. A hand-load on the running Leopard (`/tmp`, not `/System/Library/Extensions`).
+   It needs a queue row, one stick file, and the owner at the console and the
+   owner's go. It also tests the open run-time question: whether XenonEthernet
+   starts under IOPCIFamily 2.6 and IONetworkingFamily 1.6.1.
+2. Durable: a Leopard-only archive, `XLAP.MKE` plus Leopard's IONetworkingFamily
+   1.6.1 (an Apple binary, stick and G5 only). Its entry is used only with
+   the Leopard disk, so a Tiger start never sees two versions of the family.
+
 ## Next step
 
-0. `nw5c` passed (queue 41); `network/main-counters` is ready for the lead's
+0. Leopard: wait for the lead's word on the two proposals of 22:19 (the
+   hand-load row, or composing the Leopard-only archive on the G5).
+   `nw5c` passed (queue 41); `network/main-counters` is ready for the lead's
    check and merge.
 1. The `nw1s` sitting (queue entry 28, formerly `nw1r`): ready; its start
    is the owner's. If it passes: the kext of `network/nw4-panic-on-nw1` for
