@@ -17,12 +17,11 @@ State on 2026-12-13. The fork began on 2026-11-21, on top of the original driver
 | USB SSD with the Tiger system, USB boot stick | Works. | 2026-12-13 |
 | Ethernet | Works. Transmit fault fixed; tested with 72 MiB in one SSH session. | 2026-12-13 (in each run's health check) |
 | HDMI at 720p and 1080p, chosen at boot | Works. A TV confirmed both modes. | 2026-11-21 (both), 2026-12-12 (1080p) |
-| Audio | Works. In the default profile the first 0.5–1 s after silence is still not heard. | 2026-12-13 |
+| Audio | Works. The new `XenonAudio` (`au11`) is in `main` since 2026-12-13: in listening rounds five of five test sentences were whole and clean, on 2026-12-12 and 2026-12-13. The default boot archive on the stick still has the older driver, where the first 0.5–1 s after silence is not heard. Not tested: a sentence as the first sound of a boot. | 2026-12-13 |
 | Temperatures of CPU, GPU, EDRAM and chassis | Works. Read from the system controller. | 2026-12-07 |
 | dcbz patcher | Works, fast scan on. | 2026-11-24 |
 | GPU, accelerated desktop with the driver loaded by hand (level 1) | Works on the test scenes. 95.6 % of their updates drawn fully on the GPU. Window moves of 800 × 600 and larger stay on WindowServer's own path. | 2026-12-11 |
 | GPU, desktop on the GPU from the first login (level 2) | In test. Five of five starts passed in a test profile. Not the default. | 2026-12-12 |
-| Audio, new clock and keys | In test. Five of five test sentences whole and clean, twice. Not in `main`, not the default. | 2026-12-13 |
 | AltiVec | In progress. Of 175 AltiVec instruction forms tried on the Xenon, 150 work, 22 trap and 3 differ as the manual allows. The emulator for the trapping forms ran on a G5 only, not on the Xbox. | 2026-12-07 |
 | More than one processor | **Open.** Every setting with more than one processor has stopped in a test, or has not run long enough to be trusted. | 2026-12-13 (a stop) |
 | OpenGL for applications on the GPU | **Open.** Built and tested against a software model. Three runs on the console drew no frame on the GPU. | 2026-12-13 |
@@ -49,9 +48,9 @@ Newest first. Each one has its numbers in the commit or the document it links to
 
 | Date | Milestone |
 | --- | --- |
+| 2026-12-13 | `XenonAudio` `au11` merged into `main`: work on the lost start of a sound after silence, the time base from the audio clock, and five settings on in the plist. Two listening rounds on one processor (2026-12-12 and 2026-12-13): five of five test sentences whole and clean each time. [Merge](https://github.com/blub3/osx360-drivers/commit/14f6f04) |
 | 2026-12-13 | The firmware waits for a USB disk plugged in after XeLL. Tiger started from an SSD plugged in at that moment. With a Leopard disk the firmware finds the disk and then stops at a USB transfer error. In test, on firmware branches ([firmware page](https://github.com/blub3/openbios)). |
 | 2026-12-12 | Level 2: in a test profile the GPU driver is part of the boot archive and Tiger's desktop is drawn by the GPU from the first login. Five of five starts passed the check, for example 136 of 136 updates shown by the GPU in the fifth. By eye, dragging and resizing are slow but usable, and parts of the Dock and Finder animations are missing. |
-| 2026-12-12 | A new audio profile (new time base from the audio clock): five of five test sentences whole and clean. A second profile did the same on 2026-12-13. |
 | 2026-12-11 | The GPU driver `XenosGPU` (b23), the OpenGL plug-in `XenosGLD` and `XenosAccel` merged into `main`. Level 1 passed on the test scenes: 95.6 % of the updates drawn fully on the GPU. In a watched run on 2026-12-07 nothing tore, flickered or drew half. [Merge](https://github.com/blub3/osx360-drivers/commit/ae60570) · [Level 1 result](https://github.com/blub3/osx360-drivers/commit/a52188e) · [b23](https://github.com/blub3/osx360-drivers/commit/c5b75d0) |
 | 2026-12-11 | Also merged: `XenonStats`, a menu bar tool for load, memory, network and temperatures; packet counts for `netstat -i` (not in the default archive); the start without the white display error (`XenonFBSwitchFirst`, off by default); the AltiVec test program, the G5's reference and the emulator. [XenonStats](https://github.com/blub3/osx360-drivers/commit/575751c) · [AltiVec](https://github.com/blub3/osx360-drivers/commit/38171ab) |
 | 2026-12-07 | Default profile `rfsen`: the screen copy in bands (measured on 2026-12-06: longest ping answer 8.4 ms, 290 ms before, at 720p) and the temperature poll. [Screen copy](https://github.com/blub3/osx360-drivers/commit/8cf146b) · [Temperatures](https://github.com/blub3/osx360-drivers/commit/57f49da) |
