@@ -121,6 +121,8 @@ static void line(char kind, const char *name, const uint32_t *words, unsigned co
 
 static int setupTextures;                    /* A1b: "textures on" */
 static int setupShadow;                      /* r20: "depth shadow" */
+static unsigned sums;
+static uint32_t pictureSum(uint32_t context) { (void)context; sums++; return 7; }   /* r20b: the check's path, unchanged picture */
 static void setup(int allowDepth) {
   XgsHooks sh = {isStock, line, clockHook};
   XgaHooks ah;
@@ -128,6 +130,7 @@ static void setup(int allowDepth) {
   ah.memory = memory; ah.drawable = drawable; ah.submit = submit; ah.move = move; ah.line = line;
   ah.enter = 2; ah.backoffCap = 16; ah.forgive = 64; ah.allowDepth = allowDepth; ah.textures = setupTextures;
   ah.depthShadow = setupShadow;
+  ah.pictureSum = setupShadow ? pictureSum : NULL;
   xenos_gld_slots_setup(&sh);
   xenos_gld_app_setup(&ah);
 }
@@ -218,6 +221,7 @@ int main(void) {
     expect(rf == 0x5a5a && logCount - before == 3, "shadow: Apple's calls (depth clear, triangles, flush)", f, (long)(logCount - before));
   }
   expect(submits == 4 && moves == 0 && badFrames == 0, "shadow: 4 submits", (long)submits, (long)moves);
+  expect(sums == 8, "shadow: the first 4 drawing shadows summed before and after", (long)sums, 8);
   {   /* a refused call in a depth GPU frame: a move with depth, no redo clear */
     const unsigned clears = stockCalls(XR_SLOT_CLEAR, A);
     clear(&ctxA); triangles(&ctxA, 1); lines(&ctxA); triangles(&ctxA, 1); flush(&ctxA);

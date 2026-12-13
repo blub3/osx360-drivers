@@ -18,6 +18,7 @@ typedef struct {
   uint32_t shadowStock;              /* r20: Apple's function for the shadow call the stub jumps to next (shadowCall) */
   uint8_t *shadowMask;               /* r20: GLEngine's colour mask (4 bytes) for that call */
   uint32_t shadows;                  /* r20: shadow calls in the frame */
+  uint32_t shadowChecks;             /* r20b: shadow calls checked against Apple's colour buffer (the first 4) */
 } AppContext;
 
 static XgaHooks hooks;
@@ -76,10 +77,23 @@ static uint32_t shadowCall(uint32_t a, uint32_t b, uint32_t c, uint32_t d, uint3
   stock = (XgaWide)(uintptr_t)x->shadowStock;
   mask = x->shadowMask;
   x->shadowStock = 0;
-  memcpy(saved, mask, 4);
-  memset(mask, 0, 4);
-  result = stock(a, b, c, d, e, f, g, h, i, j, k, l);
-  memcpy(mask, saved, 4);
+  if (x->shadowChecks < 4 && hooks.pictureSum) {      /* r20b: did Apple's renderer honour the zeroed mask? */
+    const uint32_t before = hooks.pictureSum(a);
+    uint32_t after, words[4];
+    memcpy(saved, mask, 4);
+    memset(mask, 0, 4);
+    result = stock(a, b, c, d, e, f, g, h, i, j, k, l);
+    memcpy(mask, saved, 4);
+    after = hooks.pictureSum(a);
+    words[0] = a; words[1] = x->policy.frames; words[2] = x->shadowChecks; words[3] = after != before;
+    x->shadowChecks++;
+    if (hooks.line) hooks.line('D', "app shadow", words, 4);
+  } else {
+    memcpy(saved, mask, 4);
+    memset(mask, 0, 4);
+    result = stock(a, b, c, d, e, f, g, h, i, j, k, l);
+    memcpy(mask, saved, 4);
+  }
   x->shadows++;
   return result;
 }

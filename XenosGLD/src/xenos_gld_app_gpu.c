@@ -46,6 +46,20 @@ static Drawable *findDrawable(uint32_t context, int make) {
   return NULL;
 }
 
+/* r20b: a sum over Apple's colour buffer (the attached off-screen drawable), to see whether a shadow call drew colour */
+static uint32_t pictureSumOf(uint32_t context) {
+  Drawable *d;
+  uint32_t sum = 0, y, x;
+  pthread_mutex_lock(&lock);
+  if ((d = findDrawable(context, 0)) != NULL && d->address)
+    for (y = 0; y < d->height; y++) {
+      const uint32_t *row = (const uint32_t *)(uintptr_t)(d->address + y * d->rowBytes);
+      for (x = 0; x < d->width; x++) sum = sum * 31 + row[x];
+    }
+  pthread_mutex_unlock(&lock);
+  return sum;
+}
+
 static int drawableOf(uint32_t context, uint32_t *width, uint32_t *height) {
   Drawable *d;
   int ok = 0;
@@ -194,6 +208,7 @@ int xenos_gld_app_gpu_setup(const char *program, void (*line)(char, const char *
   hooks.enter = conf.enter; hooks.backoffCap = conf.backoff; hooks.forgive = conf.forgive;
   hooks.allowDepth = conf.depthShadow;
   hooks.depthShadow = conf.depthShadow;
+  hooks.pictureSum = pictureSumOf;
   hooks.textures = conf.textures;
   xenos_raster_nearest_offset = conf.nearest / 65536.0;
   xenos_gld_app_setup(&hooks);

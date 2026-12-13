@@ -41,6 +41,8 @@ typedef struct {
      move in a depth frame needs only the colour. If the mask is not honoured, Apple also draws colour: the GPU's picture
      replaces it at the frame's end or the move, so the pictures are the same; only the cost differs. */
   int depthShadow;
+  /* r20b: a sum over Apple's colour buffer; the first 4 shadow calls of a context log whether it changed ("app shadow") */
+  uint32_t (*pictureSum)(uint32_t context);
 } XgaHooks;
 
 void xenos_gld_app_setup(const XgaHooks *hooks);
