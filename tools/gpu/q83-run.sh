@@ -11,9 +11,9 @@
 #   q83-run.sh [--dry] PHASE [PART]      --dry prints every step and touches neither the Xbox nor the G5
 set -u
 DRY=0; [ "${1:-}" = --dry ] && { DRY=1; shift; }
-phase=${1:?usage: q83-run.sh [--dry] round|eye|eyestop|remove|cut [a|b|c|d|e]}
+phase=${1:?usage: q83-run.sh [--dry] round|eye|eyestop|remove|cut [a|b|c|d|e|f]}
 PART=${2:-}
-case $phase in round|cut|eye|eyestop) case $PART in a|b|c|d|e) ;; *) echo "q83-run: $phase needs a or b"; exit 2;; esac;; esac
+case $phase in round|cut|eye|eyestop) case $PART in a|b|c|d|e|f) ;; *) echo "q83-run: $phase needs a or b"; exit 2;; esac;; esac
 top=$(cd "$(dirname "$0")/../../.." && pwd); here=$top/osx360-drivers; work=$top/gpu-work/q83/${PART:-none}
 D=; [ $DRY = 1 ] && D=--dry
 GLDA=osx360-build/gpu/r16-out/GLDriverXenos-direct; GLDAMD5=381e1642537298dca1f8b131daa5e240
@@ -46,9 +46,9 @@ eyestop)
     xbox "grep -c '^display: given up' $log" | sed 's/^/given up lines: /' | tee "$work/given-up.txt"
   fi ;;
 round|eye)
-  case $PART in a|c) G=$GLDA; GM=$GLDAMD5;; *) G=$GLDB; GM=$GLDBMD5;; esac   # e: the owner's Dock on r19 with shear (queue 87)
+  case $PART in a|c|f) G=$GLDA; GM=$GLDAMD5;; *) G=$GLDB; GM=$GLDBMD5;; esac   # queue 87, the owner's Dock with shear: e r19, f r16
   # queue 85: 80b's line, where the warps are, without texlog (it only logs): 113 characters, l2-install takes under 120
-  LINE=$LINEA; SH=0; case $PART in c|d) LINE="${LINEA/ texlog/} shear"; SH=1;; e) LINE="${LINEA/ texlog/} shear"; SH=1;; esac
+  LINE=$LINEA; SH=0; case $PART in c|d) LINE="${LINEA/ texlog/} shear"; SH=1;; e|f) LINE="${LINEA/ texlog/} shear"; SH=1;; esac
   [ "$GM" = unknown ] && stop "the r19 md5 is not set (Q83_GLDB_MD5)"
   installed=$(xbox "[ -e /System/Library/Extensions/GLDriverXenosLog.bundle ] && echo yes || echo no")
   [ "$installed" = yes ] && { "$here/tools/host/l2-install.sh" $D remove || stop "remove before install"; }
