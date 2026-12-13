@@ -3,7 +3,7 @@
 # running l2b start, scripted (genie.sh), twice on one boot: (a) GLD r16 (as in 80), (b) GLD r19 (the warp's 16 rows a chunk),
 # the same line (80's LINEA). Level 2 is made active by its install and a GUI restart. Criteria in the queue row, written
 # before the run. One phase per call, in this order, all under gpu's claim:
-#   round PART      PART a or b: l2-install.sh remove (if installed) and install with that part's GLD and LINEA, a GUI restart,
+#   round PART      PART a or b (queue 83, LINEA), c (r16) or d (r19) with LINEA plus shear (queue 85): l2-install.sh remove (if installed) and install with that part's GLD and LINEA, a GUI restart,
 #                   the GLD's lines awaited, the direct check, the marker loop, genie.sh 5 (times kept), the loop stopped, the
 #                   display log copied to gpu-work/q83/PART
 #   remove          l2-install.sh remove, verify, next-boot.sh, xbox-health.sh --no-gpu-suite
@@ -13,7 +13,7 @@ set -u
 DRY=0; [ "${1:-}" = --dry ] && { DRY=1; shift; }
 phase=${1:?usage: q83-run.sh [--dry] round|remove|cut [a|b]}
 PART=${2:-}
-case $phase in round|cut) case $PART in a|b) ;; *) echo "q83-run: $phase needs a or b"; exit 2;; esac;; esac
+case $phase in round|cut) case $PART in a|b|c|d) ;; *) echo "q83-run: $phase needs a or b"; exit 2;; esac;; esac
 top=$(cd "$(dirname "$0")/../../.." && pwd); here=$top/osx360-drivers; work=$top/gpu-work/q83/${PART:-none}
 D=; [ $DRY = 1 ] && D=--dry
 GLDA=osx360-build/gpu/r16-out/GLDriverXenos-direct; GLDAMD5=381e1642537298dca1f8b131daa5e240
@@ -39,15 +39,17 @@ date
 [ $DRY = 1 ] || mkdir -p "$work"
 case $phase in
 round)
-  if [ $PART = a ]; then G=$GLDA; GM=$GLDAMD5; else G=$GLDB; GM=$GLDBMD5; fi
+  case $PART in a|c) G=$GLDA; GM=$GLDAMD5;; *) G=$GLDB; GM=$GLDBMD5;; esac
+  # queue 85: 80b's line, where the warps are, without texlog (it only logs): 113 characters, l2-install takes under 120
+  LINE=$LINEA; SH=0; case $PART in c|d) LINE="${LINEA/ texlog/} shear"; SH=1;; esac
   [ "$GM" = unknown ] && stop "the r19 md5 is not set (Q83_GLDB_MD5)"
   installed=$(xbox "[ -e /System/Library/Extensions/GLDriverXenosLog.bundle ] && echo yes || echo no")
   [ "$installed" = yes ] && { "$here/tools/host/l2-install.sh" $D remove || stop "remove before install"; }
-  "$here/tools/host/l2-install.sh" $D install "$G" $GM "$PLUG" $PLUGMD5 "$LINEA" || stop "install"
+  "$here/tools/host/l2-install.sh" $D install "$G" $GM "$PLUG" $PLUGMD5 "$LINE" || stop "install"
   xbox "ls $OFF 2>&1 | grep -q 'No such' && echo 'GPU-OFF absent'" || stop "GPU-OFF is there"
   tool "$here/tools/host/xbox-gui.sh" restart || stop "GUI restart"
   log=$(server_log); echo "display log $log"
-  [ $DRY = 1 ] || xbox "for i in \$(jot 30); do grep -m1 'display: layers (r14)' $log && grep -m1 'display: texlog' $log && exit 0; sleep 1; done; exit 1" ||
+  [ $DRY = 1 ] || xbox "for i in \$(jot 30); do grep -m1 'display: layers (r14)' $log && { [ $SH = 1 ] || grep -m1 'display: texlog' $log; } && { [ $SH = 0 ] || grep -m1 'display: shear (r16)' $log; } && exit 0; sleep 1; done; exit 1" ||
     stop "the GLD did not take the line (no r14 or texlog lines in 30 s)"
   # the direct check, as q80's
   DC=/var/tmp/xenos-direct-check
