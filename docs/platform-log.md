@@ -4,6 +4,8 @@ Non-GPU platform work on Mac OS X 10.4.11 for the Xbox 360 Slim. GPU results sta
 
 ## Next step
 
+**08:56 (2026-12-13): the power tree by nub built** (entry "the power tree by nub built"): `XLGP.MKE` `99ad2042…` (from `XLGR.MKE`, d27) and `XLAP.MKE` `2d0e31bd…` (from `XLAV.MKE`, d28), key on; host checks PASS; T1 PASS (Tiger's plane flat). Queue 74 proposed (names `lgp1`/`LGP1.ELF`, `lap1`/`LAP1.ELF`). Next, on the lead's word: Tiger's checks (`pmt-tiger-check.sh`, under my claim, one processor); then T2 and L in a sitting. Tonight: `night4b.sh` (D24g, the four without PIR 1, 420 min) waits for the owner's words and its dry run.
+
 **08:44 (2026-12-13): Leopard's root-disk stop read** (entry "Leopard's stop at \"Still waiting for root device\""). The base platform expert hangs every power-managed object under the root domain, so the EHCI is never held On by its root hub. The fix proposed: XenonPE overrides `PMRegisterDevice` (key `XenonPMTreeByNub`, off by default; `_gIOPowerPlane` resolved at run time), criteria H1, H2, T1, T2 and L written, nothing built. Next, on the lead's word: build it (branch from the archive the next Leopard start uses), H1 and H2; T1 at the next Tiger look.
 
 **08:19 (2026-12-13): queue 71 PASS** (entry "queue 71 (part D) on `rfsen`"). TSCR `0x001D0000` and TTR `0x1000` on all six threads: the forward-progress timer is on, the same on every core, so this lead is dropped as written. CTRL and TSRR confirm that core 0 = PIR 0 + PIR 1. Desk released 08:17:33. Next: the next night's run on the owner's words (my recommendation: the four without PIR 1; then `hw27`).
@@ -576,6 +578,58 @@ make -C XenonPlatform OSX_VERSION=tiger DARLING_SHELL= AS=/usr/bin/as \
 ```
 
 - Firmware passes no boot-args and the console has no working NVRAM. Test builds enable a feature with a personality property in the test mkext, for example `XenonPmapStats`.
+
+## 2026-12-13: the power tree by nub built: XenonPlatform 0.0.5d27 and d28 (key `XenonPMTreeByNub`, off by default), the archives `XLGP.MKE` and `XLAP.MKE` with the key on, host checks PASS; T1 PASS on Tiger; queue 74 proposed; tonight's runner `night4b.sh` prepared, not run (08:47 to 08:56 by `date`; the lead's word of 08:47; the Xbox: one look)
+
+**T1, a look under Tiger** (`lgx1`, boot 08:35:25, one processor, nothing loaded; `desk.sh status` in the same command, not quiet; 08:46:31): `ioreg -p IOPower -w0`, saved in `session-baseline/2026-12-13-pmtree/t1-iopower-tiger-lgx1.txt`.
+- **As predicted: flat.** Directly under `IOPMrootDomain`: `XenonPCI`; the PCI nubs (`usb@4`, `usb@4,1`, `usb@5`, `usb@5,1`, `xenos@2`, `ata@1`, `ata@2` and the rest); both `AppleUSBEHCI` and both `AppleUSBOHCI`; `IOUSBMassStorageClass` (2), `IOSCSIPeripheralDeviceType00` (2), `XenonAudioDevice`, `XenonFramebufferTest` (with `AppleDisplay` under it: IOFramebuffer adds that child itself).
+- No `AppleUSBHub` in Tiger's power plane at all (Tiger's IOUSBFamily 2.8.1).
+
+**The change** (the same code on two bases):
+- `platform/leo4-pmtree` `00d5cd2`: 0.0.5d27, from `dd4e68a` (d25, `XLGR.MKE`'s source).
+- `platform/leo5-pmtree-av` `168611a`: 0.0.5d28, from `210416d` (d26, `XLAV.MKE`'s source).
+- `XenonPE::PMRegisterDevice` overrides the base:
+  - With the key, a device goes under its nub when the nub is in the power plane (`inPlane`), else `root->addPowerChild`.
+  - Without the key, `root->addPowerChild` only, which is the base's whole body in xnu-792 and xnu-1228.
+- `_gIOPowerPlane` is resolved at run time in `start` (`resolveKernelSymbolExact`), before `super::start`, so before any device joins.
+- Log lines:
+  - "Power tree by nub on (gIOPowerPlane at 0x…)" once;
+  - "Power child X under Y (n under their nub, m under the root)" for each move where either name contains "USB".
+
+**The builds** (G5, clean from `git archive`, the handoff's command line, the same SDK link as d25 and d26; load 0.14):
+
+| Folder | Source | Exit | Warnings | Executable | Bytes | `nm -u` |
+|---|---|---|---|---|---|---|
+| `pmt-d27a`, `pmt-d27b` | `00d5cd2` | 0 | 0 | **`84b8425e72d0e47017146b5dbdeb8368`** both | 149,532 | 500 |
+| `pmt-d28a`, `pmt-d28b` | `168611a` | 0 | 0 | **`892d8e5334f79905ec68e10a0c31dd0f`** both | 173,888 | 500 |
+
+- `nm -u` against d25 (`leo-d25a`) and d26 (`avleo-d26b`), 501 each: one name fewer, `__ZN16IOPlatformExpert16PMRegisterDeviceEP9IOServiceS1_`, now our override. **No new import.**
+- The built plists differ from d25's and d26's only in the two version strings.
+- **Leopard's checks** (G5 10.5.8, `~/osx360-build/platform/pmtree/link/`):
+  - `kextload -n -t -z -k /mach_kernel`: loadable, for both.
+  - The no-load link with `-a` for the 76 loaded kexts that have an address, and `-s`: exit 0, no undefined names, for both.
+  - The first try passed `-a` for the kernel's built-in components at address 0, and kextload refused it ("address must be specified and non-zero"). The kernel's `.sym` files were deleted afterwards.
+
+**The archives** (composed by `session-baseline/2026-12-13-pmtree/mk-pmt.py` `65cde6ce…`; kept in G5 `~/osx360-build/platform/pmtree/out/` with `MD5SUMS`):
+- **`XLGP.MKE` `99ad2042619a5efba08d629a10472476`, 519,456 bytes:** `XLGR.MKE` (`7b2a861a…`) with only XenonPlatform replaced.
+  - The executable is d27. The plist is `XLGR.MKE`'s own with `<key>XenonPMTreeByNub</key><true/>` added in the XenonPE personality (`Info.plist.xlgp` `08dfb3b9…`).
+  - The script asserts the source's executable is d25's (`5fbec098…`) and that the parsed plists differ by that one key only.
+- **`XLAP.MKE` `2d0e31bd2794df1a992a745c81ddc2b7`, 606,176 bytes:** `XLAV.MKE` (`0a6a3b28…`, executable asserted as d26's `27d3504b…`) with only XenonPlatform replaced: d28 and the same key (`Info.plist.xlap` `af96fc6a…`).
+- The script's re-read: the seven other entries byte-identical, in both.
+- **Decision 34** (`plist-keys.py`, with `--versions`): exactly one difference each, "personality XenonPE: XenonPMTreeByNub extra (True)".
+- **The G5's `mkextunpack`:** 8 kexts each; against the source archive, only `XenonPlatform.kext/Contents/Info.plist` and its executable differ.
+
+**Prepared for the console, not run:**
+- **Tiger's checks:** `session-baseline/2026-12-13-pmtree/pmt-tiger-check.sh` (`9f1af945…`), from `xh27-tiger-check.sh`, both pairs in one run.
+  - Its `--dry` mode works, and so does the guard: it stops when the desk is not platform's.
+  - A full pass behind a fake ssh made the 12 calls in the planned order.
+  - (The first fake ssh read its stdin on the copy commands and waited; the fake was wrong, not the script. Fixed in the fake.)
+  - Criteria are in queue 74.
+- **Queue 74** (proposed 08:55): the archives; the names proposed (`lgp1` with `LGP1.ELF`, `lap1` with `LAP1.ELF`, `kboot.conf.before-lgp.bak`); Tiger's checks; T2 (Tiger with the key on); L (the Leopard disk); what the owner photographs; the limits.
+- **Tonight's run:** `session-baseline/2026-12-10-evening/night4b.sh` (`8b78b121…`), the third long night of the four without PIR 1.
+  - It is run D24g: PIR 0, 2, 3, 5 on `hw26`, parts 15, `storm-after4.sh`, up to 420 min, by `next11.sh` (`c20932bd…`) with `PROFILE=hw26`, `PMAPFAST=Yes`.
+  - Criteria in its header: a clean 420 makes 1,063.2 minutes without PIR 1. That is a chance of 3.5 % at the rate of the four with PIR 1 (one hang in 316.3 minutes); it is 13.1 % now.
+  - `bash -n` only. By the lead's word, not even a dry run yet; the dry run is still owed before a start.
 
 ## 2026-12-13: Leopard's stop at "Still waiting for root device" (queue 73, X2) read in Apple's source: the base platform expert puts every power-managed object straight under the root domain, so Leopard's EHCI is never held On by its root hub. The fix belongs in XenonPE; a plan with criteria, nothing built (08:44 by `date`; host only, the Xbox in the lead's sitting)
 
