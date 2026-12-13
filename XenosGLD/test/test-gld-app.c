@@ -264,8 +264,9 @@ int main(void) {
       clear(&ctxA);
       put32(ctxA.state + XGS_S_TARGETS, XGS_TARGET_2D);
       put32(ctxA.state + XGS_S_CONTAINER_2D, addr(box));
+      put32(ctxA.state + XGS_S_ENV, 0x2100u << 16);     /* GL_MODULATE, as GLEngine always has a mode (0: refused) */
       triangles(&ctxA, 1);
-      put32(ctxA.state + XGS_S_TARGETS, 0);
+      put32(ctxA.state + XGS_S_TARGETS, 0); put32(ctxA.state + XGS_S_ENV, 0);
       flush(&ctxA);
     }
     expect(submits >= 3 && lastSubmitTextures == 1 && badFrames == 0 && (unsigned)xenos_gld_app_failures() == failedBefore,
