@@ -8,24 +8,24 @@ This fork of [osx360/osx360-drivers](https://github.com/osx360/osx360-drivers) e
 
 ## Where the project stands
 
-State on 2026-12-13. The fork began on 2026-11-21, on top of the original drivers written between June and October 2026. Tiger boots to the desktop on **one processor**, which is the standard. More than one processor still ends in a stop of the whole console after minutes to hours; that is the largest open problem. The GPU driver is in `main` and draws the desktop on the GPU in tests; it is not part of the default boot yet.
+State on 2026-12-13. The fork began on 2026-11-21, on top of the original drivers written between June and October 2026. Tiger boots to the desktop on **one processor**, which is the standard. More than one processor still ends in a stop of the whole console after minutes to hours; that is the largest open problem. The GPU driver is in `main` and draws the desktop on the GPU in tests; it is not part of the default boot yet. On 2026-12-13 Leopard's kernel started on the console for the first time, with a test firmware, and stopped before it found its disk.
 
 | Area | State | Last shown on the console |
 | --- | --- | --- |
-| Boot to the desktop, one processor | Works. Default profile `rfsen`. | 2026-12-12 |
+| Boot to the desktop, one processor | Works. The default profile is `au11` since 2026-12-13: the drivers of the earlier default `rfsen` with the new `XenonAudio`. | 2026-12-13 |
 | Start from the eject button, without the Aurora dashboard | Works. | 2026-12-13 |
 | USB SSD with the Tiger system, USB boot stick | Works. | 2026-12-13 |
 | Ethernet | Works. Transmit fault fixed; tested with 72 MiB in one SSH session. | 2026-12-13 (in each run's health check) |
 | HDMI at 720p and 1080p, chosen at boot | Works. A TV confirmed both modes. | 2026-11-21 (both), 2026-12-12 (1080p) |
-| Audio | Works. The new `XenonAudio` (`au11`) is in `main` since 2026-12-13: in listening rounds five of five test sentences were whole and clean, on 2026-12-12 and 2026-12-13. The default boot archive on the stick still has the older driver, where the first 0.5–1 s after silence is not heard. Not tested: a sentence as the first sound of a boot. | 2026-12-13 |
+| Audio | Works. The new `XenonAudio` is in `main` and in the default profile since 2026-12-13. In listening rounds five of five test sentences were whole and clean, on 2026-12-12 and 2026-12-13. With the older driver the first 0.5–1 s after silence was not heard. Not tested: a sentence as the first sound of a boot. | 2026-12-13 |
 | Temperatures of CPU, GPU, EDRAM and chassis | Works. Read from the system controller. | 2026-12-07 |
 | dcbz patcher | Works, fast scan on. | 2026-11-24 |
 | GPU, accelerated desktop with the driver loaded by hand (level 1) | Works on the test scenes. 95.6 % of their updates drawn fully on the GPU. Window moves of 800 × 600 and larger stay on WindowServer's own path. | 2026-12-11 |
-| GPU, desktop on the GPU from the first login (level 2) | In test. Five of five starts passed in a test profile. Not the default. | 2026-12-12 |
+| GPU, desktop on the GPU from the first login (level 2) | In test. Five of five starts passed in a test profile. Not the default. A watched test on 2026-12-13 with a newer plug-in and its filter setting: dragging and resizing better, the drive windows' animation mostly visible, the Dock still slow. | 2026-12-13 |
 | AltiVec | In progress. Of 175 AltiVec instruction forms tried on the Xenon, 150 work, 22 trap and 3 differ as the manual allows. The emulator for the trapping forms ran on a G5 only, not on the Xbox. | 2026-12-07 |
 | More than one processor | **Open.** Every setting with more than one processor has stopped in a test, or has not run long enough to be trusted. | 2026-12-13 (a stop) |
 | OpenGL for applications on the GPU | **Open.** Built and tested against a software model. Three runs on the console drew no frame on the GPU. | 2026-12-13 |
-| Mac OS X Leopard | **Open.** Nothing of Leopard has run yet. The firmware's first step is in test (see the [firmware page](https://github.com/blub3/openbios)). | 2026-12-13 |
+| Mac OS X Leopard | **In test, ran once.** On 2026-12-13 the kernel (Darwin 9.8.0, Mac OS X 10.5.8) started on the console, loaded from a Leopard disk by a test firmware. The platform, screen and sensor drivers start under it. It stops at "Still waiting for root device": Apple's USB 2.0 driver reports an error on both controllers. No user space, no network. See the [firmware page](https://github.com/blub3/openbios). | 2026-12-13 |
 | Installing Tiger from DVD onto the console's USB SSD | **Open.** The installer sees and formats the disk. Installing onto it remains open. | not tested again |
 | Internal SATA disk and DVD drive, Wi-Fi, game controllers | **Open.** The SATA driver is the original project's and was not tested by this fork. Wi-Fi and controllers have no driver. | – |
 
@@ -38,6 +38,7 @@ Tiger can start the other five hardware threads, and they run work in parallel (
 - Six processors: stops after 25 to 48 minutes in four runs on 2026-12-07 and 2026-12-08. A run of 121 minutes on 2026-11-25 could not be repeated.
 - Three, four or five processors that include both threads of the first core: stops after 2 to 316 minutes in most runs. Exceptions: the first core's two threads alone ran 120 minutes, and in a profile with extra marks in the lock word three processors ran 20 and 120 minutes (five still stopped after 4.6 minutes with the marks).
 - Without the first core's second thread: two processors ran 120 minutes, three on three cores ran 480 minutes once, four ran 480 and 163 minutes. A run is not a proof.
+- On 2026-12-13 a read of the thread control and priority registers and the forward-progress timer gave the same values on every core, the first core included. What sets the first core apart is its load: all device interrupts go to it.
 - In the stops where it could be read, the lock Tiger takes around the TLB flush (`tlbie`, `tlbsync`, `ptesync`) was held by a thread of the first core. Why that thread does not leave the lock is not known.
 
 One processor is the standard until the cause is found. [Processor log](https://github.com/blub3/osx360-drivers/blob/main/docs/platform-log.md) · [SMP design](https://github.com/blub3/osx360-drivers/blob/main/docs/smp-design.md)
@@ -48,8 +49,11 @@ Newest first. Each one has its numbers in the commit or the document it links to
 
 | Date | Milestone |
 | --- | --- |
+| 2026-12-13 | The default boot profile is `au11`: the drivers of `rfsen` with the new `XenonAudio`, set at 08:36. |
+| 2026-12-13 | **Leopard's kernel started on the Xbox 360 for the first time** (08:32). The firmware had sent every USB disk command with a wrong length byte; with that corrected, in a test firmware, it read the Leopard disk and BootX loaded the kernel. Our platform, screen and sensor drivers start under it. It stops at "Still waiting for root device", because Apple's USB 2.0 driver reports an error on both controllers. In test; ran once. ([firmware page](https://github.com/blub3/openbios)) |
+| 2026-12-13 | A watched level 2 test with a newer GLD plug-in and its filter setting: dragging and resizing better than the evening before, the drive windows' animation mostly visible, the Dock still slow. The Dock's genie strips are perspective quads, which the newer plug-in does not take. In test, not in `main`. |
 | 2026-12-13 | `XenonAudio` `au11` merged into `main`: work on the lost start of a sound after silence, the time base from the audio clock, and five settings on in the plist. Two listening rounds on one processor (2026-12-12 and 2026-12-13): five of five test sentences whole and clean each time. [Merge](https://github.com/blub3/osx360-drivers/commit/14f6f04) |
-| 2026-12-13 | The firmware waits for a USB disk plugged in after XeLL. Tiger started from an SSD plugged in at that moment. With a Leopard disk the firmware finds the disk and then stops at a USB transfer error. In test, on firmware branches ([firmware page](https://github.com/blub3/openbios)). |
+| 2026-12-13 | The firmware waits for a USB disk plugged in after XeLL. Tiger started from an SSD plugged in at that moment. In test, on firmware branches. |
 | 2026-12-12 | Level 2: in a test profile the GPU driver is part of the boot archive and Tiger's desktop is drawn by the GPU from the first login. Five of five starts passed the check, for example 136 of 136 updates shown by the GPU in the fifth. By eye, dragging and resizing are slow but usable, and parts of the Dock and Finder animations are missing. |
 | 2026-12-11 | The GPU driver `XenosGPU` (b23), the OpenGL plug-in `XenosGLD` and `XenosAccel` merged into `main`. Level 1 passed on the test scenes: 95.6 % of the updates drawn fully on the GPU. In a watched run on 2026-12-07 nothing tore, flickered or drew half. [Merge](https://github.com/blub3/osx360-drivers/commit/ae60570) · [Level 1 result](https://github.com/blub3/osx360-drivers/commit/a52188e) · [b23](https://github.com/blub3/osx360-drivers/commit/c5b75d0) |
 | 2026-12-11 | Also merged: `XenonStats`, a menu bar tool for load, memory, network and temperatures; packet counts for `netstat -i` (not in the default archive); the start without the white display error (`XenonFBSwitchFirst`, off by default); the AltiVec test program, the G5's reference and the emulator. [XenonStats](https://github.com/blub3/osx360-drivers/commit/575751c) · [AltiVec](https://github.com/blub3/osx360-drivers/commit/38171ab) |
@@ -71,6 +75,7 @@ gantt
     Audio fix and six-thread start                  :milestone, 2026-11-25, 0d
     Temperatures and eject start                    :milestone, 2026-12-06, 0d
     Default rfsen                                   :milestone, 2026-12-07, 0d
+    Default au11 and first Leopard kernel start     :milestone, 2026-12-13, 0d
     Search for the cause of the stop                :active, 2026-12-05, 2026-12-13
     section GPU
     Driver written on a branch                      :done, 2026-11-25, 2026-12-11
@@ -94,7 +99,7 @@ The driver stack is in `main` since 2026-12-11. The default boot does not load i
 | Level | Meaning | State on 2026-12-13 |
 | --- | --- | --- |
 | 1 | Accelerated desktop, driver loaded by hand | Passed on the test scenes on 2026-12-11. The limit of 480,000 pixels per update is fitted to those scenes. |
-| 2 | Accelerated from the first login, stable for hours, default boot | The first login on the GPU passed five of five starts in a test profile. Hours of use and the default profile are not shown. By the logs, large changing regions cost 40 to 120 ms per update on the GPU, where the CPU path is quicker; some Dock and Finder animations are missing. |
+| 2 | Accelerated from the first login, stable for hours, default boot | The first login on the GPU passed five of five starts in a test profile. Hours of use and the default profile are not shown. By the logs, large changing regions cost 40 to 120 ms per update on the GPU, where the CPU path is quicker; some Dock and Finder animations are missing. With the newer plug-in's filter setting (2026-12-13, by eye) the drive windows' animation is mostly visible and the Dock is still slow. |
 | 3 | OpenGL for applications on the GPU | Rasterization, generated shaders and textures are built and tested against the model only. |
 | 4 | Release quality | Not started. |
 
@@ -106,7 +111,7 @@ The driver stack is in `main` since 2026-12-11. The default boot does not load i
 2. XeLL loads the OpenBIOS firmware file from the USB stick. [Firmware](https://github.com/blub3/openbios)
 3. OpenBIOS starts Tiger from the USB SSD with the drivers archive (`mkext`) of the chosen profile.
 
-Each boot profile pairs one firmware file with one driver archive. The default is `rfsen`. [Boot profile index](https://github.com/blub3/osx360-drivers/blob/main/docs/gpu-boot-profiles.md) (the GPU test profiles as read on 2026-11-23; later profiles are named in the plan log) · [SHA-256 manifest](https://github.com/blub3/osx360-drivers/blob/main/docs/gpu-boot-checksums.txt)
+Each boot profile pairs one firmware file with one driver archive. The default is `au11`. [Boot profile index](https://github.com/blub3/osx360-drivers/blob/main/docs/gpu-boot-profiles.md) (the GPU test profiles as read on 2026-11-23; later profiles are named in the plan log) · [SHA-256 manifest](https://github.com/blub3/osx360-drivers/blob/main/docs/gpu-boot-checksums.txt)
 
 ## Branches
 
