@@ -141,6 +141,13 @@ int main(int argc, char **argv) {
   expect(xenos_limits_parse("direct 1 2 3 frac", &l) && l.frac == 1 && l.filter == 0, "r11: frac alone", "");
   expect(xenos_limits_parse("direct 1 2 3 filter", &l) && l.frac == 0 && l.filter == 1, "r11: filter alone", "");
   expect(xenos_limits_parse("direct 1 2 3 cache lazy reuse quick", &l) && l.filter == 0 && l.frac == 0, "r11: off by default", "");
+  /* r12: "warp", direct only, after frac */
+  expect(xenos_limits_parse("direct 2147483647 2073600 3 paced cache lazy private pictures alphazero reuse quick filter frac warp", &l) &&
+         l.warp == 1 && l.frac == 1 && l.filter == 1, "r12: warp last", "");
+  expect(xenos_limits_parse("direct 1 2 3 filter warp", &l) && l.warp == 1 && l.frac == 0, "r12: warp without frac", "");
+  expect(xenos_limits_parse("direct 1 2 3 filter frac", &l) && l.warp == 0, "r12: off by default", "");
+  expect(!xenos_limits_parse("direct 1 2 3 warp filter", &l), "r12: warp before filter refused", "");
+  expect(!xenos_limits_parse("show 1 2 3 warp", &l), "r12: warp outside direct refused", "");
   expect(!xenos_limits_parse("direct 1 2 3 frac filter", &l) && !xenos_limits_parse("show 1 2 3 filter", &l) &&
          !xenos_limits_parse("check 1 2 3 frac", &l) && !xenos_limits_parse("direct 1 2 3 filter quick", &l) &&
          !xenos_limits_parse("direct 1 2 3 filterfrac", &l) && !xenos_limits_parse("direct 1 2 3 frac frac", &l),

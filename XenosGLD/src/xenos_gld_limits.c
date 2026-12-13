@@ -46,7 +46,7 @@ int xenos_limits_parse(const char *text, XenosLimits *limits) {
     if (!strncmp(at, modes[i], strlen(modes[i])) && at[strlen(modes[i])] == ' ') { l.mode = i; at += strlen(modes[i]); }
   if (l.mode < 0) return 0;
   if (!number(&at, &l.updates) || !number(&at, &l.pixels) || !number(&at, &l.starts)) return 0;
-  l.paced = l.cache = l.lazy = l.priv = l.shrink = l.pictures = l.alphazero = l.texlog = l.doubles = l.stagetime = l.reuse = l.quick = l.filter = l.frac = 0;
+  l.paced = l.cache = l.lazy = l.priv = l.shrink = l.pictures = l.alphazero = l.texlog = l.doubles = l.stagetime = l.reuse = l.quick = l.filter = l.frac = l.warp = 0;
   if (l.mode == 3 && !strncmp(at, " paced", 6)) { l.paced = 1; at += 6; }
   if (l.mode == 3 && !strncmp(at, " cache", 6)) { l.cache = 1; at += 6; }
   if (l.mode == 3 && !strncmp(at, " lazy", 5)) { l.lazy = 1; at += 5; }
@@ -61,6 +61,7 @@ int xenos_limits_parse(const char *text, XenosLimits *limits) {
   if (l.mode == 3 && !strncmp(at, " quick", 6)) { l.quick = 1; at += 6; }
   if (l.mode == 3 && !strncmp(at, " filter", 7)) { l.filter = 1; at += 7; }
   if (l.mode == 3 && !strncmp(at, " frac", 5)) { l.frac = 1; at += 5; }
+  if (l.mode == 3 && !strncmp(at, " warp", 5)) { l.warp = 1; at += 5; }
   if (*at == '\n') at++;
   if (*at != 0) return 0;
   *limits = l;
@@ -81,11 +82,11 @@ XenosLimitsReason xenos_limits_take(const char *path, XenosLimits *limits) {
   text[got] = 0;
   if (!xenos_limits_parse(text, &l)) return XL_FORM;
   if (l.starts == 0) return XL_NO_STARTS;
-  length = snprintf(next, sizeof next, "%s %u %u %u%s%s%s%s%s%s%s%s%s%s%s%s%s%s\n", modes[l.mode], (unsigned)l.updates, (unsigned)l.pixels, (unsigned)(l.starts - 1),
+  length = snprintf(next, sizeof next, "%s %u %u %u%s%s%s%s%s%s%s%s%s%s%s%s%s%s%s\n", modes[l.mode], (unsigned)l.updates, (unsigned)l.pixels, (unsigned)(l.starts - 1),
                     l.paced ? " paced" : "", l.cache ? " cache" : "", l.lazy ? " lazy" : "", l.priv ? " private" : "", l.shrink ? " shrink" : "",
                     l.pictures ? " pictures" : "", l.alphazero ? " alphazero" : "",
                     l.texlog ? " texlog" : "", l.doubles ? " doubles" : "", l.stagetime ? " stagetime" : "", l.reuse ? " reuse" : "",
-                    l.quick ? " quick" : "", l.filter ? " filter" : "", l.frac ? " frac" : "");
+                    l.quick ? " quick" : "", l.filter ? " filter" : "", l.frac ? " frac" : "", l.warp ? " warp" : "");
   if (snprintf(fresh, sizeof fresh, "%s.new", path) >= (int)sizeof fresh) return XL_WRITE;
   unlink(fresh);
   file = open(fresh, O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW, 0600);

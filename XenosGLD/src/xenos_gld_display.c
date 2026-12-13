@@ -750,6 +750,12 @@ static int prepare(void) {
     SAY("display: frac (r11): axis-aligned rectangles at fractional positions taken as stretched copies%s\n",
         takenLimits.filter ? "" : " (nearest and fills only: linear ones need \"filter\")");
   }
+  if (takenLimits.warp) {
+    /* r12: quads with w other than 1 (the Dock's genie) through the filter shader, so only together with "filter" */
+    xenos_compose_warp = takenLimits.filter && xenos_compose_shader_filter;
+    SAY("display: warp (r12): %s\n", xenos_compose_warp ? "quads with w other than 1 drawn row by row as the CPU path draws them"
+                                                         : "asked, but filter is off: off");
+  }
   if (display.mode == XD_DIRECT && !display.directLazy) {
     /* r11 (E2, 2026-12-12 23:45: without "lazy" the first update, the whole screen, took 7.3 s on the CPU path, became slow
        region 1, and the 995 updates after it were all refused): the first update made no region slow */
@@ -989,7 +995,7 @@ static void collect(uint32_t slot, const uint32_t *args) {
           object ? (unsigned)t.wrapS : 0, object ? (unsigned)t.wrapT : 0, object ? (unsigned)t.minFilter : 0, object ? (unsigned)t.magFilter : 0,
           display.pendingDrawings != pendingHad ? "picture layer for " : "",
           xenos_compose_name(display.pendingDrawings != pendingHad ? display.lastPendingReason : display.compose.reason),
-          display.compose.reason == XC_OK && display.compose.count > had && display.compose.layer[display.compose.count - 1].scaled ? ", stretched" : "");
+          display.compose.reason == XC_OK && display.compose.count > had ? (display.compose.layer[display.compose.count - 1].warp ? ", warp" : display.compose.layer[display.compose.count - 1].scaled ? ", stretched" : "") : "");
 #endif
     }
   } else {

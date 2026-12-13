@@ -53,10 +53,17 @@ typedef struct {
   /* B-05 (2026-12-04, work-ahead): a copy of the CPU picture's own pixels (xenos_compose_add_picture); its texels come from the
      display, never from texture.picture. */
   int fromPicture;
+  /* r12 (limits word "warp"): a quad with w other than 1, drawn as the CPU path draws it (two triangles, no perspective): a
+     scaled linear copy whose corners are (wx, wy) in GL's window coordinates (y from the bottom of the picture, warpHeight
+     rows) with texture coordinates (ws, wt) in the texture's texels; left .. bottom bound its pixels (xenos_compose_covers). */
+  int warp;
+  float wx[4], wy[4], ws[4], wt[4];
+  uint32_t warpHeight;
 } XenosComposeLayer;
 
-/* C1 (after h9): 256 layers; the magnified Dock drew 72 to 90 (h9), and since A one update costs one GPU wait, not one per layer */
-enum { XC_MAX_LAYERS = 256, XC_SLOT_QUADS = 14, XC_SLOT_POLYGON = 10, XC_SLOT_POINTERS = 18 };
+/* C1 (after h9): 256 layers; the magnified Dock drew 72 to 90 (h9), and since A one update costs one GPU wait, not one per layer.
+   r12: 320; queue 69's part 4 had 5 of 44 Dock updates above 256 drawings, the largest 274. */
+enum { XC_MAX_LAYERS = 320, XC_SLOT_QUADS = 14, XC_SLOT_POLYGON = 10, XC_SLOT_POINTERS = 18 };
 typedef struct {
   uint32_t width, height;              /* of the picture */
   uint32_t drawn;                      /* drawings given */
@@ -77,6 +84,11 @@ extern int xenos_compose_shrink_nearest;
 extern int xenos_compose_alpha_zero;
 /* r11: axis-aligned rectangles at fractional positions taken (xenos_compose.c); off by default, the limits word "frac". */
 extern int xenos_compose_fractional;
+/* r12: quads with w other than 1 (the Dock's genie) taken as warps (XenosComposeLayer.warp); needs xenos_compose_shader_filter.
+   Off by default, the limits word "warp". At most kWarpRows (192) rows high. */
+extern int xenos_compose_warp;
+/* r12: 1 if the layer draws pixel (x, y) of the picture: every pixel of its rectangle, but of a warp only those inside. */
+int xenos_compose_covers(const XenosComposeLayer *layer, uint32_t x, uint32_t y);
 /* 1 if every one of the layer's taken texels with alpha 0 has colour 0 (or the layer is not an alphaZero one). */
 int xenos_compose_alpha_zero_holds(const XenosComposeLayer *l, const uint32_t *texels);
 void xenos_compose_begin(XenosCompose *c, uint32_t width, uint32_t height);

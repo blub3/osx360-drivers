@@ -77,6 +77,12 @@ $cc -I "$src/src" -o "$out/copy-check" "$1/tools/gpu/copy-check.c" "$src/src/xen
 $cc -std=gnu99 -Wall -I "$1/libxenos" -I "$1/XenosGPU/src" -framework IOKit -framework CoreFoundation -framework OpenGL -o "$out/c2b-filter" \
   "$1/tools/gpu/c2b-filter.c" "$check"/xenos_2d.o "$check"/xenos_2d_probe.o "$check"/xenos_cmd.o "$check"/xenos_state.o \
   "$check"/xenos_shader.o "$check"/xenos_vertex_tests.o "$check"/xenos_edram.o "$check"/xenos_client.o "$check"/XenosCommandCheck.o
+# r12: the warps' self-test (run on the Xbox: --gpu DIR); here its selftest, the model in place of the GPU.
+$cc -std=gnu99 -Wall -I "$src/src" -I "$1/libxenos" -I "$1/XenosGPU/src" -framework IOKit -framework CoreFoundation -o "$out/warp-test" \
+  "$1/tools/gpu/warp-test.c" "$src/src/xenos_compose.c" "$src/src/xenos_cpu_draw.c" "$check"/xenos_2d.o "$check"/xenos_2d_probe.o \
+  "$check"/xenos_cmd.o "$check"/xenos_state.o "$check"/xenos_shader.o "$check"/xenos_vertex_tests.o "$check"/xenos_edram.o \
+  "$check"/xenos_client.o "$check"/XenosCommandCheck.o
+rm -rf "$out/t/warp-sel" && mkdir -p "$out/t/warp-sel" && "$out/warp-test" --selftest "$out/t/warp-sel"
 
 # The looking build (g2a): a surface drawable is answered with memory of its own.
 $cc -DXENOS_GLD_DRAW -DXENOS_GLD_DISPLAY -DXENOS_GLD_STOCK=\"$float\" -c -o "$out/alog.o" "$src/src/xenos_gld_log.c"
@@ -164,6 +170,9 @@ gcc $sdk -std=c99 -Wall -Wextra -O2 -I "$src/src" -o "$out/t/test-gld-cpu" "$src
 # g1c's compose decision against GL's own pixel loop, with h8b's near-whole positions.
 gcc $sdk -std=c99 -Wall -O2 -I "$src/src" -I "$1/libxenos" -I "$1/XenosGPU/src" -o "$out/t/test-compose" "$src/test/test-compose.c" "$src/src/xenos_compose.c" "$check"/xenos_2d.o "$check"/xenos_2d_probe.o "$check"/xenos_cmd.o "$check"/xenos_state.o "$check"/xenos_shader.o "$check"/xenos_vertex_tests.o "$check"/xenos_edram.o "$check"/XenosCommandCheck.o
 "$out/t/test-compose" 1000
+# r12: the warps (the genie's quads with w other than 1) against the CPU path, pixel by pixel
+gcc $sdk -std=c99 -Wall -O2 -I "$src/src" -I "$1/libxenos" -I "$1/XenosGPU/src" -o "$out/t/test-warp" "$src/test/test-warp.c" "$src/src/xenos_compose.c" "$src/src/xenos_cpu_draw.c" "$check"/xenos_2d.o "$check"/xenos_2d_probe.o "$check"/xenos_cmd.o "$check"/xenos_state.o "$check"/xenos_shader.o "$check"/xenos_vertex_tests.o "$check"/xenos_edram.o "$check"/XenosCommandCheck.o
+"$out/t/test-warp" 2000
 # h6: the tile-order read, and xenos_gpu_exec with a stand-in client whose every batch goes through the real address check.
 gcc $sdk -std=c99 -Wall -Wextra -O2 -I "$src/src" -I "$1/libxenos" -I "$1/XenosGPU/src" -o "$out/t/test-tile-read" "$src/test/test-tile-read.c" "$src/src/xenos_tile_read.c" "$check"/xenos_2d.o "$check"/xenos_2d_probe.o "$check"/xenos_cmd.o "$check"/xenos_state.o "$check"/xenos_shader.o "$check"/xenos_vertex_tests.o "$check"/xenos_edram.o "$check"/XenosCommandCheck.o
 "$out/t/test-tile-read"

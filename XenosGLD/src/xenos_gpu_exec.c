@@ -294,6 +294,7 @@ static int drawLayers(const XenosDisplayLayer *layers, uint32_t count, const Xen
     op.dst = *target;
     op.rect.left += originX; op.rect.top += originY;
     op.rect.right += originX; op.rect.bottom += originY;
+    op.warpLeft = (int32_t)originX; op.warpTop = (int32_t)originY;      /* r12 */
     if (l->kind == XC_COPY) {
       uint32_t w, h, pitch, bytes;
       volatile uint32_t *to = arena.cpu + used / 4;

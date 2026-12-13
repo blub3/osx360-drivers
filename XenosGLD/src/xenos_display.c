@@ -414,6 +414,7 @@ static void compare(XenosDisplay *d) {
       for (i = 0; i < d->layerCount; i++) {
         const XenosComposeLayer *l = &d->layers[i].layer;
         if (x < l->left || x >= l->right || y < l->top || y >= l->bottom) continue;
+        if (l->warp && !xenos_compose_covers(l, x, y)) continue;      /* r12 */
         if (l->alphaTest) {
           const uint32_t source = l->kind == XC_FILL ? l->color : xenos_compose_texel(l, d->layers[i].texels, x, y);
           if (!(source >> 24)) continue;
