@@ -4,6 +4,8 @@ Non-GPU platform work on Mac OS X 10.4.11 for the Xbox 360 Slim. GPU results sta
 
 ## Next step
 
+**22:28 (2026-12-13): d29 (`XenonFBRefreshTimingOnChange`) and d30 (`XenonPlatformUUID`) built and host-tested on `platform/leo6-refresh-uuid` (entry "d29 … and d30 … built"); rows 98 and 99 proposed. Free for the long run from now (the lead's line at the end of the evening: `a3p`, row 88a, or the four on `hw26`).**
+
 **22:20 (2026-12-13): Leopard on `lap1` read (entry "Leopard 10.5.8 on `lap1`"). The screen copy is as under Tiger (537.7 against 542 to 549 ms). The stall line is Apple's AppleTyMCEDriver. d28's executable carries XLAV's d26 version string. Mine from the list: the host UUID (IOPlatformUUID published by XenonPE, behind a key) and the refresh line flooding the message buffer; both small, to propose to the lead. Ethernet is `network`'s, memory firmware's and `gpu`'s, audio `audio`'s.**
 
 **21:50 (2026-12-13): Leopard reached the desktop on `lap1` (the owner's desk note 21:46:42; the lead's message). The 20:54 reading held: with the AltiVec emulation, `launchctl` gets past its first message. I sent the lead a read-only command block for SSH (system, our kexts against Apple's families, our driver instances, this boot's kernel lines, XenonPE's keys, network, audio and sensors, what dies, desktop processes, System Profiler) and three console checks if there is no network. Next: read the output with the lead; host only, the claim is the lead's.**
@@ -612,6 +614,53 @@ make -C XenonPlatform OSX_VERSION=tiger DARLING_SHELL= AS=/usr/bin/as \
 ```
 
 - Firmware passes no boot-args and the console has no working NVRAM. Test builds enable a feature with a personality property in the test mkext, for example `XenonPmapStats`.
+
+## 2026-12-13: XenonPlatform d29 (the refresh line only on change) and d30 (IOPlatformUUID for Leopard) built, each behind a key that is off by default; rows 98 and 99 proposed (host lane, 22:21 to 22:28 by `date`)
+
+The lead's yes to items 4 and 5 of the Leopard reading, as host-lane builds, each behind an off-by-default key; 5 first. Branch `platform/leo6-refresh-uuid`, made from d28 (`168611a`, `platform/leo5-pmtree-av`, the code inside `XLAP.MKE`), worktree `drivers-platform-leo6`.
+
+**d29, `2581d50`: key `XenonFBRefreshTimingOnChange`.**
+- The rule is in `src/PE/xenon_refresh_log.h`: plain C, 32-bit, no division.
+- **When a line is printed:**
+  - the first line always;
+  - then only when the screen size or the bursts per screen change;
+  - or when the copy per screen moves by more than 1/16 of the last printed value;
+  - or when the longest burst grows to more than twice the last printed one.
+- Each printed line ends with "; N alike before not printed".
+- Without the key, nothing changes.
+- **Host test** `test/refresh_log_test.c`: PASS (15 checks, including both edges and the top of the range). The first run failed at the very top: twice the last value overflowed. The check is now written without the doubling.
+- **Replay of real logs:**
+
+  | Log | Lines kept |
+  | --- | --- |
+  | Leopard, tonight | 2 of 68 |
+  | Tiger, 12-10 `r3` | 2 of 386 |
+  | Tiger, `hw16` `r3` | 2 of 150 |
+  | Tiger, `rfsen` 12-07 | 1 of 16 |
+
+- **G5:** two clean builds, the same executable `f79b89e7c36bd01a190f1e7df81b29c7`, 0 warnings. Its 500 imports are d28's exactly.
+
+**d30, `16bc0e2`: key `XenonPlatformUUID`.**
+- With the key, `XenonPE::start()` sets `IOPlatformUUID` on the root device and publishes the resource. That is the two things Leopard's `registerNVRAMController()` would do (xnu-1228.15.4).
+- **The per-console value** [read in the source, not run]:
+  - It is the Ethernet address that XeLL leaves in the controller's registers (offset 0x62, as XenonEthernet reads it).
+  - The registers' address comes from the device tree: the controller's `assigned-addresses`, which was 0xEA001400 in Leopard's registry tonight.
+  - The address is what every network the console joins already sees. It is not a key of the console and not its serial number.
+  - The UUID is a version 5 UUID (SHA-1 in the project's own namespace `c7e19887-…`), so it does not give the address back.
+  - Neither the address nor the UUID is logged. The UUID stays out of the repositories, because it still names one console.
+- **When nothing is published:** no Ethernet node, no address, a failed mapping, or an all-zero, all-ones or group address. Each case is logged by its reason.
+- The registers are only read, in `start()`, before any Ethernet driver exists. Tiger has no `gethostuuid()`, so it gets one property and nothing else.
+- **Host test** `test/uuid_test.c`: PASS on this PC and on the big-endian G5.
+  - SHA-1 at 0, 3, 55, 56, 64, 119 and 1000 bytes, each in three splits, against Python's `hashlib`;
+  - two v5 UUIDs for made-up addresses against Python;
+  - the unusable addresses.
+  - `refresh_log_test` also PASS on the G5.
+- **G5:** two clean builds, the same executable `20109837585cd83f9984bf4ed29d9f86`, 0 warnings.
+  - 501 imports: d29's plus `OSString::withCString`.
+  - `XLAP.MKE`'s other kexts already import it, so 0 are new against the union of 1,515.
+- Not composed into an archive, no stick file, not run.
+
+**Rows proposed** in `coordination/xbox/queue.md`: **98** (d29's key) and **99** (d30's key). One archive from `XLAP.MKE` with d30 and both keys could serve both in one start. The pass criteria with numbers are in the rows.
 
 ## 2026-12-13: Leopard 10.5.8 on `lap1`, read from the lead's collection: the screen copy, the stall line, the version string, and what Leopard still lacks (host only, 22:15 to 22:20 by `date`)
 
