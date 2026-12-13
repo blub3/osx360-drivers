@@ -4,6 +4,8 @@ Non-GPU platform work on Mac OS X 10.4.11 for the Xbox 360 Slim. GPU results sta
 
 ## Next step
 
+**02:10 (2026-12-13): E47 hung after 113.3 minutes** (the five with B from 00:14:31, the last answer at 02:07:49; the network too; the watch fired nothing). By the criteria it is not shown either way (6.4 % if B did nothing; A gave 279.4). The claim stays with platform, and nothing is done to the Xbox until the owner's photo of the bottom rows. Next: decode the photo, then the power cycle and `stick-hw26.sh restore` (the lead's, on the owner's go). Then queue 71 on `rfsen`, and the pre-scan test (`hw27`) to build in the day.
+
 **00:40 (2026-12-13): host work during E47 done:** XenonSMPProbe 0.0.6d2 (the SPR read by XenonPlatform's mailbox loop) is built and passed the host checks. Queue 71 is proposed with criteria, `q71-spr.sh` passed its dry and stub runs, and the pre-scan test's recipe and two morning lines are written (entry "XenonSMPProbe 0.0.6d2…"). Next: E47's end. Then queue 71 on the next `rfsen` boot with the owner at the console; the pre-scan test only after B's result.
 
 **00:23 (2026-12-13): part E is running:** `e47.sh`, the five since 00:14:31 on the fresh `hw26` boot of 00:09:28, until 07:14:26 at the latest or a STOP. Next: read the end. After a hang, wait for the owner's photo and decode it as for D24s. After a clean end, judge it against the criteria of 2026-12-11 23:41 and check the release.
@@ -566,6 +568,32 @@ make -C XenonPlatform OSX_VERSION=tiger DARLING_SHELL= AS=/usr/bin/as \
 ```
 
 - Firmware passes no boot-args and the console has no working NVRAM. Test builds enable a feature with a personality property in the test mkext, for example `XenonPmapStats`.
+
+## 2026-12-13: E47 on `hw26`: PIR 0, 1, 2, 3, 5 with switch B (parts 47) under the quick load hung after 113.3 minutes, the network too; nothing done to the Xbox (written 02:10 by `date`)
+
+- **The run:** the five from 00:14:31; the last answer, a ping, at 02:07:49. 3,339 bursts. The runner's STOP at 02:08:20: no heartbeat for 31 s, and no ping answered in the last 10 s. The last heartbeat was the Xbox's 02:07:31 with five available, as was the last recorder line.
+  - The boot was 00:09:28, so the hang came 1 h 58 min into it.
+  - Ping before the hang: 33,464 replies, the longest gap 0.2 s. Heartbeats: 3,386, the longest gap 31 s (the hang). KW: 13,802 reads, 29 not 0, never two in a row.
+  - The hang watch fired nothing up to its last read at 02:07:43 (Fires 0, Checks 5276).
+  - The screen saver was running at the last record (ss=1), as in earlier hangs.
+  - The runner kept the files and noted the HANG on the desk at 02:08. The claim stays with platform. Nothing has been done to the Xbox since.
+- **Against the criteria** (2026-12-11 23:41, written before any run with B; the base is the five with parts 15, 4.6 and 33.7 minutes):
+  - The hang came after the 20 minutes ("B shows nothing") and before the 133 minutes ("B delays the hang, 5 %"). By those criteria, **not shown either way**.
+  - If B did nothing, a clean 113.3 minutes has a chance of 6.4 % ((1 + 113.3/38.3)^-2). So B perhaps delays the hang, without the 5 % mark. It does not remove it.
+  - With A the five ran 279.4 minutes before their hang: B did not do better than A.
+  - No second try after a hang, as written.
+- **The five hangs of five processors so far:**
+
+  | Run | Switch | Minutes |
+  |---|---|---|
+  | D24n | parts 15 | 4.6 |
+  | T11 | parts 15 | 33.7 |
+  | D24a | A | 279.4 |
+  | E47 | B | 113.3 |
+
+- **For the morning:** first the owner's photo of the bottom rows (P1, then P2 at least 30 s later), then the power cycle. The stick's default stays `hw26` until the owner's go for `stick-hw26.sh restore` (the lead's).
+- **What the photo should show:** the holder named in the lock word (place and stage). All five holders so far were threads of core 0, and the four hangs with marks stood at place 8, stage 3. I decode it as for D24s.
+- **The morning line** (the "after a hang" line of the entry before, with the number): "Switch B did not stop the hang: the five hung after 113.3 minutes (without B 4.6 and 33.7; with A 279.4). That is over the 20 minutes and short of the 133 that would show a delay at 5 %. The photo's bottom rows tell who held the lock and where. Next I ask for the pre-scan test (`hw27`, the recipe in the entry before), after its build and Tiger's checks in the day. Queue 71, the register read, can run on the `rfsen` boot after the power cycle."
 
 ## 2026-12-13: XenonSMPProbe 0.0.6d2 reads the SPRs by XenonPlatform's mailbox loop (queue 71, queue 64's successor); the pre-scan test's recipe; two lines for the morning (host lane, 00:32 to 00:40 by `date`; the lead's task after the start of E47; nothing on the Xbox besides E47's runner)
 
