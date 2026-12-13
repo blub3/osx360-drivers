@@ -4,6 +4,8 @@ Non-GPU platform work on Mac OS X 10.4.11 for the Xbox 360 Slim. GPU results sta
 
 ## Next step
 
+**20:01 (2026-12-13): paused until 22:00 at the lead's word (the budget; `gpu` has priority tonight). From 22:00 only the `a3p` run (queue 88). Waits for another day: the lead's question on gpu's note of 19:26 (`coordination/notes/platform.md`): what IODTNVRAM needs to hand out its properties without NVRAM, and whether SPDisplaysReporter walks that node; not read yet. Leopard's next step waits too.**
+
 **19:58 (2026-12-13): I1 built (entry "I1 built"): XenonPlatform 0.0.5d25 (`platform/hw1-hangwatch` `3f2edc9`), `XI1.MKE` `4820a562…` (G5 `osx360-build/platform/i1-mkext/`), `next12.sh` dry-run in 15 cases; the devices go to PIR 3. Not run.** Next: Tiger's checks and the ELF at a free desk (the lead, `firmware`); the run on another night with the owner's own words. Tonight the `a3p` sitting if the owner takes it.
 
 **19:24 (2026-12-13): the hang's cause: I1 proposed (entry "the hang's cause, next test proposed: I1"): move every device interrupt from PIR 0 to PIR 2 at run time, then the five under the storm; the holder's core tells H-dev (the device load on a core with both threads in Tiger) from H-core0. Nothing built; it waits for the lead's word.** Next: build I1 (XenonPlatform 0.0.5d25) on the lead's word; at 22:00 the `a3p` sitting if the owner takes it.
