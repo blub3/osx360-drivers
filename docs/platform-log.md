@@ -4,6 +4,8 @@ Non-GPU platform work on Mac OS X 10.4.11 for the Xbox 360 Slim. GPU results sta
 
 ## Next step
 
+**21:03 (2026-12-13): the class-code test is built and dry-run (entry "the class-code test"); criteria P0 to P5 written. Next: when `gpu` releases (its claim runs until 21:45), claim, then `cc1-run.sh copy`, `pre`, `load b`, `unload`, `load a`; leave the better value loaded for the owner at 22:00 and say so in the release line. Then the `a3p` run (queue 88a).**
+
 **20:54 (2026-12-13): Leopard's E 68 read further (entry "the restart needs no crash"): with AltiVec hidden, launchctl's SIGILL leaves PID 1 idle and its 30 s idle timeout reboots; the fix is `altivec`'s. Reading stops here (the lead: until 21:40). From 22:00 only the `a3p` run (queue 88a).**
 
 **20:49 (2026-12-13): the graphics pane read (entry "what empties System Profiler's graphics pane"): the reporter skips a display-class PCI device whose class-code is exactly 0x038000, and `xenos@2` has that value; the IONDRVDevice tests are details. Smallest change: the class-code property (0x030000 or 0x030200) set by XenonPCI behind a key; not built, waits for the lead. From 22:00 only the `a3p` run (queue 88a).**
@@ -602,6 +604,45 @@ make -C XenonPlatform OSX_VERSION=tiger DARLING_SHELL= AS=/usr/bin/as \
 ```
 
 - Firmware passes no boot-args and the console has no working NVRAM. Test builds enable a feature with a personality property in the test mkext, for example `XenonPmapStats`.
+
+## 2026-12-13: the class-code test, without a restart: built, and the criteria before the load (20:55 to 21:03 by `date`)
+
+The lead asked at 20:50: show by experiment, tonight and without a restart, that the class-code is what empties System Profiler's graphics pane. The frame is the owner's of 19:00:56, which covers a driver loaded by hand under the claim.
+
+**The kext: `XenonClassCodeTest`** (new folder; not in the top makefile's `KEXTS`, so never packaged).
+- **Matching:** `IOPCIMatch` 0x58411414 in an `IOMatchCategory` of its own. The framebuffer and XenosGPU keep the nub.
+- **`start()`:** copies the nub's 4-byte `class-code`, then sets it to the personality's `XenonClassCode`.
+- **`stop()`:** puts the copy back.
+- Nothing else is touched: no `registerService`, no power management.
+- **Build:** on the G5 from clean, twice, the same executable both times (`7758d2c4…`), 0 warnings.
+- **Imports:** 355, all among the 1,515 that the booting mkext's kexts already import (`XH26`'s union), 0 new.
+- **Two bundles,** identical but for the plist value:
+  - `a`: 197120 = 0x030200, PCI's 3D controller;
+  - `b`: 196608 = 0x030000, the VGA class, as on the G5.
+
+**The run:** `tools/host/cc1/cc1-run.sh` (`copy`, `pre`, `load b`, `unload`, `load a`).
+- Every step needs the claim and stops at the first failure.
+- The dry kit (fake ssh, desk and health) passed 9 cases: the pass path, no claim, load refused, wrong value, no entry, changed PIDs, health failure, no `pre`, and a second load.
+- The reporter's text stays on this computer, not in the repository (it names the display).
+- `b` goes first. A tie then leaves `a` loaded without a reload.
+
+**Criteria, written before the load:**
+- **P0 (`pre`):**
+  - class-code reads `<00038000>`;
+  - all four of WindowServer, Finder, Dock and loginwindow are running;
+  - Tiger's `kextload -n -t` and the no-load link (`-n -s` with every loaded kext's address) exit 0 for both bundles;
+  - the reporter's text as root (B0) is recorded with **0 device entries**. 1 or more would mean my reading of 20:49 was wrong: stop and report.
+- **P1:** `kextload` exits 0, `kextstat` shows 1 line, and class-code reads the bundle's value (`<00030000>` for `b`, `<00030200>` for `a`).
+- **P2:** `sudo system_profiler SPDisplaysDataType` exits 0 within 180 s with **at least 1 device entry**.
+- **P3:** the four PIDs are the same as in `pre` (nothing restarted), and SSH answers.
+- **P4:** **HEALTH PASS** with the crash-log count of `pre` unchanged. This includes the GPU suite when XenosGPU is loaded, the 8 MiB Ethernet MD5 and audio.
+- **P5** (`unload`, between the two): `kextstat` shows 0 lines and class-code is back to `<00038000>`.
+- **Outcome:**
+  - **P0 to P4 for one value** shows the reading by experiment.
+  - **P2 failing with P1 met** means the reading is incomplete. Stop and leave it.
+  - **Which value stays loaded for the owner** (until the next restart): the one whose entry shows more of the fields the G5's entry shows (Chipset Model, Type, Bus, VRAM, vendor, device ID, a display row). On a tie, `a`, for two reasons:
+    - Xenos is not VGA-compatible, and 0x0302 is PCI's class for such a display controller;
+    - no Tiger kext matches either class (no `IOPCIClassMatch` for class 3; read 20:49).
 
 ## 2026-12-13: Leopard's E 68, read further: the restart needs no crash, launchd's 30 s idle shutdown is enough (reading only, host; up to 20:54 by `date`)
 
