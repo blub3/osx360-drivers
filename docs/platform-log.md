@@ -4,6 +4,8 @@ Non-GPU platform work on Mac OS X 10.4.11 for the Xbox 360 Slim. GPU results sta
 
 ## Next step
 
+**20:44 (2026-12-13): the IODTNVRAM question answered (entry "why `ioreg -l` stops at `options`"): no controller, so no variables; the smallest fix is a RAM image behind a key (designed, not built); the graphics pane does not depend on it. Next: from 22:00 only the `a3p` run (queue 88a); building the NVRAM image only on the lead's word.**
+
 **20:01 (2026-12-13): paused until 22:00 at the lead's word (the budget; `gpu` has priority tonight). From 22:00 only the `a3p` run (queue 88). Waits for another day: the lead's question on gpu's note of 19:26 (`coordination/notes/platform.md`): what IODTNVRAM needs to hand out its properties without NVRAM, and whether SPDisplaysReporter walks that node; not read yet. Leopard's next step waits too.**
 
 **19:58 (2026-12-13): I1 built (entry "I1 built"): XenonPlatform 0.0.5d25 (`platform/hw1-hangwatch` `3f2edc9`), `XI1.MKE` `4820a562…` (G5 `osx360-build/platform/i1-mkext/`), `next12.sh` dry-run in 15 cases; the devices go to PIR 3. Not run.** Next: Tiger's checks and the ELF at a free desk (the lead, `firmware`); the run on another night with the owner's own words. Tonight the `a3p` sitting if the owner takes it.
@@ -596,6 +598,55 @@ make -C XenonPlatform OSX_VERSION=tiger DARLING_SHELL= AS=/usr/bin/as \
 ```
 
 - Firmware passes no boot-args and the console has no working NVRAM. Test builds enable a feature with a personality property in the test mkext, for example `XenonPmapStats`.
+
+## 2026-12-13: why `ioreg -l` stops at `options`, and System Profiler's graphics pane (reading and one look, nothing changed; 20:37 to 20:44 by `date`)
+
+The lead's question of 20:36, on `gpu`'s note of 19:26. Sources: Tiger's `xnu-792.24.17` and `IOKitTools-34` (Tiger's `ioreg` prints 34's usage, with `-x`), our XenonPlatform, and Tiger's `SPDisplaysReporter`.
+
+**Why `options` hands out nothing** [read, unless marked]:
+- **How the node is made:** `IODTPlatformExpert::processTopLevel` makes an `IODTNVRAM` from the device tree's `/options` (OpenBIOS has one) and attaches it to the platform expert, XenonPE. `IODTNVRAM::init` replaces the node's properties with an empty dictionary, so OpenBIOS's options properties are dropped.
+- **Why it refuses:** `IODTNVRAM::serializeProperties` returns false while `_ofDict` is 0, and so do `getProperty` and `setProperty`.
+- **When the dictionary would be made:** `_ofDict` is made only by `initOFVariables`. That runs only at the end of `IODTNVRAM::registerNVRAMController`, when a driver registers an `IONVRAMController` with the platform expert. Even then, the 8 KiB image read through the controller must hold a partition named `common`, and the walk must be the new-world one, which XenonPE sets.
+- **Why it never happens here:**
+  - Nothing on the Xbox registers a controller. XenonPE only publishes the resource `IONVRAM`, so `IOKitResetTime` does not wait 30 s (`XenonPE.cpp`, the TODO there).
+  - None of the 8 kexts in `XH26.MKE` imports `IONVRAMController`'s symbols [`nm -u`].
+- **How ioreg stops:**
+  - `is_io_registry_entry_get_properties` turns the false into `kIOReturnUnsupported`.
+  - `ioreg` asks for an entry's properties only with `-l`, or when the entry matches `-c` or `-n`.
+  - Its `assertion()` then prints "can't obtain properties" and exits with 1.
+- **So** `ioreg -l` stops at `options` whatever `-c` is given. `ioreg -c IODTNVRAM` stops there too [measured 20:39: the error, exit 1], while `ioreg -c IOPCIDevice` runs through [measured 20:39].
+
+**The smallest change in XenonPlatform that lets the node hand out properties** [designed, not built]:
+- **What it does:** give `IODTNVRAM` an 8 KiB image in RAM through `registerNVRAMController`. The image holds a `common` partition (signature 0x70, 0x800 bytes, empty) and one free partition for the rest (`wwwwwwwwwwww`, 0x7f).
+  - `IODTNVRAM` reads the image once and carves its panic-info partition out of the free one. Then `_ofDict` = { `boot-args` = "" }, and `options` hands that out.
+  - `nvram` writes would land in RAM and be lost at power-off.
+  - The image must be well formed: the partition walk follows each length field and never checks for 0, so an all-zero image would loop forever at boot (IONVRAM.cpp lines 85 to 128).
+- **No new kernel imports:**
+  - A real `IONVRAMController` subclass would need 5 imports that no kext in the mkext has: its metaclass, constructor, destructor, `start` and `sync`. Rule 12 forbids that.
+  - The way around it: an `IOService` subclass of ours whose first new virtual methods are `sync`, `read` and `write`, in `IONVRAMController`'s order. They take the same slots after IOService's table, since both are built against the same SDK header.
+  - XenonPE hands that object to `super::registerNVRAMController`. XenonPlatform already imports `__ZN18IODTPlatformExpert23registerNVRAMControllerEP17IONVRAMController` through its vtable [`nm -u` on d25].
+  - `IODTNVRAM` uses the controller only through `read`, `write` and `sync` (lines 74, 210, 211) and never casts it. That the borrowed layout matches the kernel's is inferred, not shown.
+- **Off by default:** a key `XenonNVRAMImage` in XenonPE's personality; without it nothing is called. With it, the boot changes in three places [read]:
+  - at XenonPE's start, `IODTNVRAM` gets its controller;
+  - at every halt and restart, `IODTPlatformExpert::haltRestart` calls `dtNVRAM->sync()`, which writes the 8 KiB image to RAM;
+  - at a panic with `XenonPanicScreen` off, `IODTPlatformExpert::savePanicInfo` saves into the image and returns non-zero instead of today's 0. What the kernel then does differently is not read.
+  - A test needs a profile of its own and a sitting.
+- **Not chosen:** removing `/options`, either in an override of `processTopLevel` or in the firmware. Then there is no `IODTNVRAM`, `ioreg -l` passes, and `nvram` finds nothing. The question was how the node hands out properties.
+
+**System Profiler's graphics pane does not depend on it** [read from Tiger's `SPDisplaysReporter`, 49,548 bytes, MD5 `0d8ecd86cbe003668655177ad87dbf86`, `otool -tV` on the G5]:
+- The reporter asks for properties (`IORegistryEntryCreateCFProperties`) only from these entries:
+  1. `IOPCIDevice` matches and each one's children (the methods at 0x1d20 and 0x2124);
+  2. `IONDRVDevice` matches (0x1d20);
+  3. the parent of every `IOFramebuffer`, and that parent's whole subtree (0x33d0);
+  4. for each display CoreGraphics lists, its framebuffer's parent, which is tested for `IONDRVDevice` (0x1b70).
+- `options` is a child of XenonPE: it sits under no PCI device and under no framebuffer's parent. So the change above would repair `ioreg -l` but not the pane [inferred from the code; SPSupport, the private framework the reporter links, is not read].
+- **What empties the pane is not shown.** For `gpu`, what was read:
+  - `XenonFramebufferTest` (`IOFBMemorySize` 8 MiB) sits under `xenos@2`. That is an `IOPCIDevice` with class-code 0x038000 and model "xenos", without `VRAM,memsize` [measured 20:39].
+  - In two places the reporter tests a framebuffer's parent for `IONDRVDevice` (0x1c9c and 0x4584), and `xenos@2` is not one. Whether that test empties the pane is not shown: the branch after it was not followed.
+
+**Saved, each in a folder of its own, never run, read with `python3 -I`:**
+- `session-baseline/2026-12-13-iodtnvram-src/`, from https://raw.githubusercontent.com/apple-oss-distributions/xnu/xnu-792.24.17/ (`iokit/Kernel/IONVRAM.cpp`, `iokit/IOKit/IONVRAM.h`, `iokit/Kernel/IOPlatformExpert.cpp`, `iokit/IOKit/IOPlatformExpert.h`, `iokit/Kernel/IOUserClient.cpp`, `iokit/Kernel/IORegistryEntry.cpp`, `iokit/IOKit/nvram/IONVRAMController.h`) and https://raw.githubusercontent.com/apple-oss-distributions/IOKitTools/IOKitTools-34/ioreg.tproj/ioreg.c (and `IOKitTools-21`, the same).
+- Apple's reporter, copied from the Xbox, and its disassembly are in the scratchpad and on the G5 in `osx360-build/platform/spdr-tiger/`, never in a repository.
 
 ## 2026-12-13: I1 built: XenonPlatform 0.0.5d25 and `XI1.MKE`, the runner dry-run; not run (host lane, 19:25 to 19:58 by `date`)
 
