@@ -133,6 +133,17 @@ The tasks of `docs/GPU-DRIVER-ROADMAP.md`. Update a row exactly as the rows abov
 
 Newest first.
 
+- **2026-12-13 11:30, GLD r13 built on the G5 from clean (`d1abbe8`, 11:20 to 11:30): 34 PASS, 0 FAIL; `GLDriverXenos-direct` `5a8f9c338c2e22277a263030f125b946`.**
+  - **Step 2 found without a new log:** the 16-vertex drawings' first quads were refused by compose's third "not at whole pixels" rule. A linear one-to-one copy off whole pixels by more than 0.02 and at most 1/16 was refused; further off it is a fractional (stretched) copy. The Dock's window tiles are 0.036 off in x and 0.003 in y. r13 takes such a copy as a stretched copy of scale 1 (with `frac` and `filter` only). test-compose gained scale-1 copies at a fraction: PASS, 390 taken against 378 with r12's compose, every pixel within 1 of GL's picture. The full-precision quad log is no longer needed for this.
+  - **Found on the way, not changed:** a linear copy at most 0.02 off counts as exact (kTolerance since r3, for GLEngine's 0.002). At full contrast that can be up to 5 steps off GL; real windows were not seen there.
+  - **Prediction for the same Dock look with r13 and the same line (written before any run):**
+    - The 31 tile drawings go to the GPU; their updates lose the draws (8.6 s) and most of their catch-ups.
+    - The remaining CPU draws are 38 % cheaper.
+    - The CPU path falls from 24.9 s to at most 9 s in 149 s, and CPU updates over 100 ms from 10.9 to at most 4 per minute.
+    - Whole updates over 100 ms fall from 13.7 to at most 9 per minute; the GPU part is unchanged (median 36 ms).
+    - Whether the genie looks smooth is not predicted.
+  - **For a run (proposed, not queued):** the same install as 76 with r13 (`5a8f9c33`), the look's line, the owner's Dock action. Pass: the direct check exact (0 over 2), give-ups 0, and the numbers above, by `dock-cut.py`.
+- **Next step (host):** A1 (OpenGL: an application's context on the App GLD shows 0 GPU frames), then 75's model (two roundings), the System Profiler probe, the 96-pixel fault.
 - **2026-12-13 11:17, optimisation (the owner's "XenonGPU can work on optimisation and OpenGL if possible", via the lead): where the Dock look's time went, and a first exact speed-up of the CPU rasterizer (r13, host and G5 only).**
   - **Cost per stage, the look's Dock (11:01:38 to 11:04:07, 149 s, 170 updates):**
     | Stage | Time | Share of the CPU path | Notes |
@@ -153,7 +164,7 @@ Newest first.
     `tools/gpu/cpu-draw-equal.c` against r12's file (`d3f91d9`): **0 of 768 million pixels differ on this PC, 0 of 153.6 million on the G5**. test-warp PASS. **G5: 1.455 to 0.909 us per pixel linear (-38 %), 1.217 to 0.787 nearest (-35 %).** Predicted on the Xbox: the CPU draws 11.9 s to about 7.5 s. The catch-up (`xenos_cpu_paint`, other code) is unchanged.
   - **The change with the largest predicted gain, not yet made: the 16-vertex fractional drawings to the GPU.** They and their catch-ups hold 72 % of the CPU time. The log prints only the first quad, and that one passes `frac`'s rule, so which quad fails, and why (a centre tie within 1/1024, or not axis-aligned), is **not known**. Step 1 (r13, a log change): print every quad of a refused multi-quad drawing, with full precision. Step 2: take multi-quad drawings quad by quad, as compose already does, with ties decided by the CPU path's own rule, as r12's warps do. Prediction once both are in: the look's Dock CPU path from 24.9 s to at most 8 s, and CPU updates over 100 ms from 10.9 to at most 4 per minute. Checked by the same look's actions and `dock-cut.py`.
   - **75's cause (the lead's item):** the GPU is 2 off where the model and the CPU path agree. Probable cause, not shown: the GPU rounds the filtered texel to 8 bits before the blend unit, then the blend again; the model and the CPU path blend in doubles and round once. If so, the model is the wrong one (the hardware's 8-bit step is fixed), and the fix is a model that rounds twice, keeping the limit of 1 against it. The check, on the host: recompute 75's failing pixels from their texels and destination both ways. That needs warp-test to save the texels and destination of a failed case, a small change for the next self-test.
-- **Next step (host):** commit r13 step 1 (the full-precision quad log) and build r13 on the G5 from clean. Then the model's double rounding (75), then A1 (OpenGL), the System Profiler probe and the 96-pixel fault.
+- **Was next step (host):** commit r13 step 1 (the full-precision quad log) and build r13 on the G5 from clean. Then the model's double rounding (75), then A1 (OpenGL), the System Profiler probe and the 96-pixel fault.
 - **2026-12-13 11:05, a look at the Dock with `warp` on, outside the record (75 stays FAIL, 76 not run), the same `l2b` start; the owner's "Yes switch on the new dock for testing" (desk note 10:58:52).**
   - **System Profiler at the console (the same note), Quartz Extreme on:** "No Information found". So SSH is not the cause; the reporter finds no display it accepts here.
   - **Start 3** at 10:59:28 with `direct 2147483647 2073600 3 paced cache lazy private pictures alphazero reuse quick filter frac warp` (start 1 logged 2 starts left, start 2 logged 1). The log has `display: warp (r12)`.
