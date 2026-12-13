@@ -5660,7 +5660,7 @@ What this morning's hang shows about what still ran:
 **First results (05:53:56 to 05:55:53):**
 - **C:** the screen saver came at **05:53:56**, as predicted, 20 min after the last input (05:33:56).
   - **Its parent is loginwindow** (pid 133, `loginwindow console`), and the process is `ScreenSaverEngine -idleCheck` (pid 3843).
-  - The trace has **no preference file read by loginwindow or by `ScreenSaverEngine`**. The only ByHost files in it are sshd's, named by host name (`…/ByHost/.GlobalPreferences.Bj-rn-Blankenhagens-XBox360.local.plist`).
+  - The trace has **no preference file read by loginwindow or by `ScreenSaverEngine`**. The only ByHost files in it are sshd's, named by host name (`…/ByHost/.GlobalPreferences.<host>.local.plist`).
   - The recorder's kill came in the same second, while `ScreenSaverEngine` was still loading frameworks (319 lines of it, all library opens), so it never got to its preferences. C is half answered: the starter is loginwindow; the file is not seen.
 - **B0 not met:** **one** kill (05:53:56), then `ss=0`. **No relaunch for at least 2 minutes** on one processor.
 - **That undoes a claim of mine from this morning.** "Loginwindow relaunched it within a second of every kill (763 times)" is not shown: the recorder logs no PIDs. Its lines say only that each second a `ScreenSaverEngine` was there and `killall` found one (exit 0). **It may have been one process that did not die on SIGTERM, signalled 763 times.** That would also fit the owner's "no screensaver is running, it's just the Mac OS X Desktop".
