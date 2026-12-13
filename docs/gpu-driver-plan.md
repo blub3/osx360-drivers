@@ -133,6 +133,13 @@ The tasks of `docs/GPU-DRIVER-ROADMAP.md`. Update a row exactly as the rows abov
 
 Newest first.
 
+- **2026-12-13 20:54, queue 92 (Chess.app through the App GLD r21, in the console session). Tested on Xbox 360 Slim running Mac OS X 10.4.11.** FAIL by its first criterion; the question changed.
+  - **What happened:** Chess reached the App GLD in both runs (by its real path, `app on`). It made its context and textures (54 textures, 165 levels, 110 modifications), then called nothing on our renderer: no attach, no flush in 30 s. It quit cleanly; HEALTH PASS.
+  - **Why, most likely:**
+    - Its first pixel-format requests ask for a window (attribute 0x50) with 16-bit depth, and the wrapped float renderer 0x20400 (depth 32 only) answers with no format.
+    - A1's folder also holds Apple's generic renderer 0x20200 (depths with 16 bits), so CGL most likely gave the window that one, and Chess drew there, unseen by us. Flurry in 84 and 86 is likely the same.
+  - **The A1 order changes:** a real program reaches the App GLD only if it also wraps the generic renderer, or answers window and 16-bit-depth requests itself. The next host step is a log-only wrap of 0x20200, to list what Chess really calls and with which states. Then depth (the cheap shadow through `gldUpdateDispatch`), the hold after a move, and textures, in the order that list shows.
+- **Next step:** queue 87 with the owner; then the log-only wrap of the generic renderer for Chess.
 - **2026-12-13 20:49, queue 91 (`mask-probe`, user space only). Tested on Xbox 360 Slim running Mac OS X 10.4.11.** PASS.
   - **Where things are:** the GLD's context is the CGL context + 0x1600, and its +0xd8 holds the state block.
   - **What `glColorMask` touches:** exactly one word in the CGL context, the record and the state block, the mask itself at state + 0x2e40.
@@ -140,7 +147,7 @@ Newest first.
   - **So r20 cannot be cheap as built:** GLEngine validates before it calls the renderer's slot, and a mask zeroed inside the slot comes too late. That is why queue 90 saw Apple draw colour.
   - **The candidate for a change notice:** in gl-check's own GLD log GLEngine calls the renderer's `gldUpdateDispatch` 34 times, at state changes, with the context, two fixed addresses (0x2466b8, 0x242330) and a word that varies (0 or 2). A cheap shadow would zero the mask, call it as GLEngine does, call the slot the renderer then chooses, and restore both.
   - **Study first:** the arguments' meaning from logs around known state changes (gl-check scenes), and whether the renderer rewrites the dispatch words the slots table took over. No build before that.
-- **Next step:** queue 87 with the owner (the Dock A/B), then the `gldUpdateDispatch` study for a cheap depth shadow.
+- **Was next step:** queue 87 with the owner (the Dock A/B), then the `gldUpdateDispatch` study for a cheap depth shadow.
 - **2026-12-13 20:48, queue 90 (A1 round 4) on the same start: App GLD r21 `41247d69`, `depth shadow` with the mask check. Tested on Xbox 360 Slim running Mac OS X 10.4.11.** PASS by its criteria, with the same results as 89 (9 of 15 frames on the GPU, a1-compare 15 of 15, HEALTH PASS).
   - **The finding:** all 4 checked shadow calls changed Apple's colour buffer. Apple's renderer ignores GLEngine's colour mask when it is zeroed in the state block behind GLEngine's back; it presumably draws from state it validated earlier.
   - **So:** depth shadow is correct (the pictures pass, and Apple's depth is its own), but each depth drawing costs a whole Apple drawing. Depth frames on the GPU save no CPU yet. `depth shadow` stays a correctness step and stays off by default.
