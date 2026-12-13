@@ -133,6 +133,27 @@ The tasks of `docs/GPU-DRIVER-ROADMAP.md`. Update a row exactly as the rows abov
 
 Newest first.
 
+- **2026-12-13 11:17, optimisation (the owner's "XenonGPU can work on optimisation and OpenGL if possible", via the lead): where the Dock look's time went, and a first exact speed-up of the CPU rasterizer (r13, host and G5 only).**
+  - **Cost per stage, the look's Dock (11:01:38 to 11:04:07, 149 s, 170 updates):**
+    | Stage | Time | Share of the CPU path | Notes |
+    | --- | --- | --- | --- |
+    | CPU path in total | 24.9 s | 100 % | all of it in the 28 "slow region" updates; the other 179 updates 0.23 s together |
+    | CPU draws of picture layers and too-many-layers updates (`cpu slot` lines) | 11.9 s | 48 % | 4.3 us per pixel on the Xbox |
+    | of which 16-vertex drawings (four quads, axis-aligned at fractional x, "not at whole pixels") | 8.6 s | 34 % | 31 draws, 2.0 Mpx; `frac` takes only single quads, and a 16-vertex drawing goes whole to the CPU if any quad fails |
+    | of which "too many layers" | 2.6 s | 10 % | 220 drawings in 2 updates |
+    | the lazy path's catch-up (`timedPaint`: the CPU picture brought up to date before a picture layer) | 13.0 s | 52 % | the GPU's earlier layers painted again on the CPU |
+    | updates that hold a 16-vertex drawing | 18.0 s | 72 % | 10 updates (draws plus their catch-up) |
+    | the GPU path | median 36.3 ms, p90 124 ms, worst 627 ms | | per update; per-warp chunks and waits not yet split out |
+  - **Why 4.3 us per pixel:** the same drawing costs 0.078 us per pixel on this PC and 1.455 on the G5 (`tools/gpu/cpu-draw-bench.c`). So the code is heavy on PowerPC: about 23 floating-point divisions per pixel (edge functions by the area, every channel by 255.0) and five `floor` calls with 64-bit conversions (library calls on 32-bit PowerPC).
+  - **r13's first change, exact (`xenos_cpu_draw.c`):**
+    - the channels from a table of the same doubles;
+    - `floor` of in-range values by a 32-bit conversion;
+    - the edge functions' signs without the division;
+    - no 64-bit conversions per pixel.
+    `tools/gpu/cpu-draw-equal.c` against r12's file (`d3f91d9`): **0 of 768 million pixels differ on this PC, 0 of 153.6 million on the G5**. test-warp PASS. **G5: 1.455 to 0.909 us per pixel linear (-38 %), 1.217 to 0.787 nearest (-35 %).** Predicted on the Xbox: the CPU draws 11.9 s to about 7.5 s. The catch-up (`xenos_cpu_paint`, other code) is unchanged.
+  - **The change with the largest predicted gain, not yet made: the 16-vertex fractional drawings to the GPU.** They and their catch-ups hold 72 % of the CPU time. The log prints only the first quad, and that one passes `frac`'s rule, so which quad fails, and why (a centre tie within 1/1024, or not axis-aligned), is **not known**. Step 1 (r13, a log change): print every quad of a refused multi-quad drawing, with full precision. Step 2: take multi-quad drawings quad by quad, as compose already does, with ties decided by the CPU path's own rule, as r12's warps do. Prediction once both are in: the look's Dock CPU path from 24.9 s to at most 8 s, and CPU updates over 100 ms from 10.9 to at most 4 per minute. Checked by the same look's actions and `dock-cut.py`.
+  - **75's cause (the lead's item):** the GPU is 2 off where the model and the CPU path agree. Probable cause, not shown: the GPU rounds the filtered texel to 8 bits before the blend unit, then the blend again; the model and the CPU path blend in doubles and round once. If so, the model is the wrong one (the hardware's 8-bit step is fixed), and the fix is a model that rounds twice, keeping the limit of 1 against it. The check, on the host: recompute 75's failing pixels from their texels and destination both ways. That needs warp-test to save the texels and destination of a failed case, a small change for the next self-test.
+- **Next step (host):** commit r13 step 1 (the full-precision quad log) and build r13 on the G5 from clean. Then the model's double rounding (75), then A1 (OpenGL), the System Profiler probe and the 96-pixel fault.
 - **2026-12-13 11:05, a look at the Dock with `warp` on, outside the record (75 stays FAIL, 76 not run), the same `l2b` start; the owner's "Yes switch on the new dock for testing" (desk note 10:58:52).**
   - **System Profiler at the console (the same note), Quartz Extreme on:** "No Information found". So SSH is not the cause; the reporter finds no display it accepts here.
   - **Start 3** at 10:59:28 with `direct 2147483647 2073600 3 paced cache lazy private pictures alphazero reuse quick filter frac warp` (start 1 logged 2 starts left, start 2 logged 1). The log has `display: warp (r12)`.
@@ -148,7 +169,7 @@ Newest first.
     - Drawing lines: 0 "for perspective" (2,772), 220 "too many layers" (799), 81 "not at whole pixels", 20 "texture coordinates".
     - The prediction (at most 2 CPU updates over 100 ms per minute) did not hold. The picture was right by eye.
   - **The way out:** markers stopped 11:04:19, the display log copied (`gpu-work/q76`, 254,642 bytes), `remove` 11:04:21 (all four pieces absent, Apple's file the original, the folder's time back, next start with the cache). WindowServer keeps GLD r12 in memory until the shutdown, holding 322 GPU allocations, so xbox-health's heap check fails until then. Without the GPU suite: HEALTH PASS. Released 11:05.
-- **Next step (host):** where the Dock's CPU time goes under warp. No "for perspective" lines are left, yet 24.7 s of CPU remain: the "too many layers" updates, the warps' CPU-side work, or the CPU picture. Read the log's updates against their drawings. Then 75's 2-step pixels, the System Profiler probe, and the lead's items 3 and 4.
+- **Was next step (host):** where the Dock's CPU time goes under warp. No "for perspective" lines are left, yet 24.7 s of CPU remain: the "too many layers" updates, the warps' CPU-side work, or the CPU picture. Read the log's updates against their drawings. Then 75's 2-step pixels, the System Profiler probe, and the lead's items 3 and 4.
 - **2026-12-13 10:54, queue 75 on the `l2b` start of 10:51:29 (the owner's "Yes, we can start", desk note 10:42:45; eject, cache boot, one processor; level 2 installed 10:49 with GLD r12 `f8af0f8a`, 57's line): FAIL by its criteria. So 76's Dock part was not run and `warp` stays off.**
   - **The run:** `q76-run.sh off` 10:52:35 to 10:53:01: GPU-OFF, a GUI restart, Quartz Extreme off, the GL-off references in `gpu-work/l2/scene-ref`. Then `warp-run.sh q75-1` 10:53:07 to 10:53:46, with XenosGPU running (fence 331), the heap empty, 17 crash logs before and after. warp-test `f11c92bc` was staged and its md5 checked.
   - **Results against the criteria:**
