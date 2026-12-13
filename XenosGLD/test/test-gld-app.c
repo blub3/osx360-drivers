@@ -96,9 +96,10 @@ static const uint8_t *memory(uint32_t address, uint32_t bytes) { (void)bytes; re
 static int drawable(uint32_t context, uint32_t *w, uint32_t *h) { (void)context; *w = 64; *h = 64; return 1; }
 static unsigned submits, moves, moveDepths, lastMoveVertices, lastSubmitVertices, badFrames;
 static int failSubmit;
+static unsigned lastSubmitTextures;
 static int submit(uint32_t context, XenosRaster *r) {
   (void)context;
-  submits++; lastSubmitVertices = r->vertices;
+  submits++; lastSubmitVertices = r->vertices; lastSubmitTextures = r->textures;
   if (r->reason != XR_OK || !r->cleared || r->batches == 0) badFrames++;
   return failSubmit;
 }
@@ -246,6 +247,29 @@ int main(void) {
     for (int f = 0; f < 5; f++) { clear(&ctxA); triangles(&ctxA, 1); flush(&ctxA); }
     expect(submits == 3 && (unsigned)xenos_gld_app_failures() == failedBefore, "A1b: plain frames after them on the GPU (enter 2)",
            (long)submits, (long)xenos_gld_app_failures());
+
+    /* a readable 4 x 4 RGBA texture (GLEngine's container as texture-ref.h writes it: CLAMP_TO_EDGE, LINEAR, one level):
+       the textured frames go to the GPU with the texture in their table */
+    static uint8_t box[0x800], pic[4 * 4 * 4];
+    memset(box, 0xEE, sizeof box);
+    put16(box + 0x44, 0x812f); put16(box + 0x46, 0x812f); put16(box + 0x4a, 0x2601); put16(box + 0x4c, 0x2601);
+    for (int k = 0; k < 4; k++) putF(box + 0x50 + 4 * k, 0);
+    putF(box + 0x64, -1000); putF(box + 0x68, 1000); putF(box + 0x6c, 0);
+    put16(box + 0x70, 0); put16(box + 0x72, 1000); put16(box + 0x88, 0x8058);
+    for (int k = 0; k < 13; k++) memset(box + 0xd4 + 0x18 * k, 0, 0x18);
+    put32(box + 0xd4, 1000); put16(box + 0xd8, 4); put16(box + 0xda, 4); put32(box + 0xdc, 0);
+    put16(box + 0xe0, 4); put16(box + 0xe2, 4); put16(box + 0xe4, 0x1908); put16(box + 0xe6, 0x1401); put32(box + 0xe8, addr(pic));
+    submits = 0;
+    for (int f = 0; f < 5; f++) {
+      clear(&ctxA);
+      put32(ctxA.state + XGS_S_TARGETS, XGS_TARGET_2D);
+      put32(ctxA.state + XGS_S_CONTAINER_2D, addr(box));
+      triangles(&ctxA, 1);
+      put32(ctxA.state + XGS_S_TARGETS, 0);
+      flush(&ctxA);
+    }
+    expect(submits >= 3 && lastSubmitTextures == 1 && badFrames == 0 && (unsigned)xenos_gld_app_failures() == failedBefore,
+           "A1b: textured frames on the GPU with their texture", (long)submits, (long)lastSubmitTextures);
   }
   setupTextures = 0;
   setup(0);

@@ -130,8 +130,13 @@ uint32_t xenos_gld_app_enter(uint32_t index, const uint32_t *args) {
   if (slot == XGA_SLOT_FINISH || slot == XGA_SLOT_FLUSH || slot == XGA_SLOT_SWAP) {
     if (!x->policy.inFrame) return stock;
     xenos_raster_end(x->frame);
-    if (xenos_app_end(&x->policy) == XA_END_SUBMIT && (hooks.submit == NULL || hooks.submit(context, x->frame) != 0))
-      fail(x, "app submit failed");
+    if (xenos_app_end(&x->policy) == XA_END_SUBMIT) {
+      if (hooks.line) {                                /* A1b: which frames the GPU drew, and with how many textures */
+        const uint32_t words[4] = {context, x->policy.frames, x->frame->textures, x->frame->textureBytes};
+        hooks.line('D', "app frame", words, 4);
+      }
+      if (hooks.submit == NULL || hooks.submit(context, x->frame) != 0) fail(x, "app submit failed");
+    }
     return stock;                                      /* Apple's finish, flush or swap runs in every case */
   }
 

@@ -18,6 +18,12 @@ SO="-o IgnoreUnknown=UseKeychain -o BatchMode=yes -o ConnectTimeout=15"
 APP=${A1_APP:-osx360-build/gpu/gapp3/out/GLDriverXenosApp}; APP_MD5=${A1_APP_MD5:-8a9abebe4c2583bb7b7765a432844914}
 # queue 78 and later: A1_APP / A1_APP_MD5 name another App GLD build, A1_OUT another folder under gpu-work (defaults: run 4's)
 case $APP in *[!A-Za-z0-9._/-]*|/*) echo "a1: A1_APP is a plain path under ~"; exit 2;; esac
+# A1b (r17, 2026-12-13): A1_EXTRA adds configuration items after "depth off" (words and spaces only, ';' between items:
+# e.g. "textures on;enter 1;backoff 1"); A1_CORNER the corner's limit per channel in a1-compare.py (default 0: exact)
+EXTRA=${A1_EXTRA:-}; CORNER=${A1_CORNER:-0}
+case $EXTRA in *[!a-z0-9\ \;]*) echo "a1: A1_EXTRA is words, numbers, spaces and ';'"; exit 2;; esac
+case $CORNER in [0-9]) ;; *) echo "a1: A1_CORNER is one digit"; exit 2;; esac
+EXTRA_LINES=$(printf '%s' "$EXTRA" | tr ';' '\n' | sed 's/$/\\n/' | tr -d '\n')
 case ${A1_OUT:-a1} in *[!A-Za-z0-9._-]*) echo "a1: A1_OUT is a plain folder name"; exit 2;; esac
 # 2026-12-13: gl-check with GL_CHECK_RENDERER (tools/gpu/gl-check.c), built alone in the gpu folder on the G5 with make-gld.sh's
 # flags (-arch ppc, the 10.4u SDK; without them run 4 at 07:43 got "Bad CPU type in executable")
@@ -71,7 +77,7 @@ xbox "sudo touch $OFF" || exit 1
 gui off || exit 1
 [ $DRY = 1 ] || grep -q 'Quartz Extreme off$' "$out/off-qe.txt" || { echo "a1: Quartz Extreme not off after GPU-OFF"; exit 1; }
 say "3) the configuration"
-xbox "printf 'program /private/tmp/a1/gl-check\nrows top\ndepth off\n' > /tmp/a1/conf && sudo mkdir -p /Library/OSX360 &&
+xbox "printf 'program /private/tmp/a1/gl-check\nrows top\ndepth off\n$EXTRA_LINES' > /tmp/a1/conf && sudo mkdir -p /Library/OSX360 &&
   sudo cp /tmp/a1/conf $CONF && sudo chown root:wheel $CONF && sudo chmod 644 $CONF && ls -l $CONF && cat $CONF" | tee -a "$out/steps.txt"
 say "4) a1-run.sh (control first)"
 xbox 'cd /tmp/a1 && ./a1-run.sh' | tee -a "$out/steps.txt"
@@ -81,8 +87,8 @@ if [ $DRY = 0 ]; then
 fi
 cleanup; trap - EXIT
 say "6) compare"
-[ $DRY = 1 ] && { echo "DRY a1-compare.py $out/r-control $out/r-app"; exit 0; }
+[ $DRY = 1 ] && { echo "DRY a1-compare.py $out/r-control $out/r-app $CORNER"; exit 0; }
 [ -s "$out/r-control.out" ] && [ -s "$out/r-app.out" ] || { echo "a1: no output of the runs fetched"; exit 1; }
 cmp -s <(grep -v "^scene" "$out/r-control.out") <(grep -v "^scene" "$out/r-app.out") && echo "text (without the hash lines): equal" || echo "text: differs"
-python3 -I "$here/tools/gpu/a1-compare.py" "$out/r-control" "$out/r-app" | tee "$out/compare.txt"
+python3 -I "$here/tools/gpu/a1-compare.py" "$out/r-control" "$out/r-app" "$CORNER" | tee "$out/compare.txt"
 echo "the app's lines:"; grep -a -c "app " "$out/r-app-lines.txt"; grep -a "app on\|app off\|app client\|app drawable\|failed\|refused" "$out/r-app-lines.txt" | head -12
