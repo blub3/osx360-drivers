@@ -47,6 +47,12 @@ int main(void) {
          "A1b: textures on", (long)c.textures, 0);
   expect(xenos_app_conf_parse("program /Users/Shared/gl-check\nrows top\n", P, &c) == XAC_OK && c.textures == 0, "A1b: textures off by default",
          (long)c.textures, 0);
+  expect(xenos_app_conf_parse("program /Users/Shared/gl-check\nrows top\nnearest -16\n", P, &c) == XAC_OK && c.nearest == -16,
+         "A1b: nearest -16", (long)c.nearest, -16);
+  expect(xenos_app_conf_parse("program /Users/Shared/gl-check\nrows top\nnearest 70000\n", P, &c) == XAC_BAD_LINE,
+         "A1b: nearest out of range refused", (long)c.badLine, 3);
+  expect(xenos_app_conf_parse("program /Users/Shared/gl-check\nrows top\nnearest 3x\n", P, &c) == XAC_BAD_LINE,
+         "A1b: nearest 3x refused", (long)c.badLine, 3);
   expect(xenos_app_conf_parse("program /Users/Shared/gl-check\nrows top\ntextures maybe\n", P, &c) == XAC_BAD_LINE && c.badLine == 3,
          "A1b: textures maybe refused", (long)c.badLine, 3);
   expect(xenos_app_conf_parse("program /a\nprogram /Users/Shared/gl-check\nrows bottom\nenter 5\nbackoff 32\nforgive 7\n", P, &c) == XAC_OK &&

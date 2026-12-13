@@ -194,6 +194,7 @@ int xenos_gld_app_gpu_setup(const char *program, void (*line)(char, const char *
   hooks.enter = conf.enter; hooks.backoffCap = conf.backoff; hooks.forgive = conf.forgive;
   hooks.allowDepth = 0;
   hooks.textures = conf.textures;
+  xenos_raster_nearest_offset = conf.nearest / 65536.0;
   xenos_gld_app_setup(&hooks);
   return 1;
 }

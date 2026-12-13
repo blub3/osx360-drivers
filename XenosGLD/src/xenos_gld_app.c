@@ -130,6 +130,14 @@ uint32_t xenos_gld_app_enter(uint32_t index, const uint32_t *args) {
   if (slot == XGA_SLOT_FINISH || slot == XGA_SLOT_FLUSH || slot == XGA_SLOT_SWAP) {
     if (!x->policy.inFrame) return stock;
     xenos_raster_end(x->frame);
+    {
+      const int wasGpu = x->policy.mode == XA_GPU && !x->policy.moved;
+      if (!wasGpu && hooks.line) {                     /* A1b: an Apple frame and the recorder's reasons (G-03's, texture) */
+        const uint32_t words[5] = {context, x->policy.frames, (uint32_t)x->frame->reason, (uint32_t)x->frame->textureReason,
+                                   (uint32_t)x->policy.moved};
+        hooks.line('D', "app apple frame", words, 5);
+      }
+    }
     if (xenos_app_end(&x->policy) == XA_END_SUBMIT) {
       if (hooks.line) {                                /* A1b: which frames the GPU drew, and with how many textures */
         const uint32_t words[4] = {context, x->policy.frames, x->frame->textures, x->frame->textureBytes};
