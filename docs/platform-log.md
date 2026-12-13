@@ -4,6 +4,8 @@ Non-GPU platform work on Mac OS X 10.4.11 for the Xbox 360 Slim. GPU results sta
 
 ## Next step
 
+**19:20 (2026-12-13): the 22:00 sheet for `a3p` is written (entry "`a3p` for 22:00"): `a3p-boot-check.sh` (B1 to B5, dry-run in five cases), the run's command line, what a photo must show.** The run is not decided: the owner's words at about 22:00. Next: the hang's cause (host only) until then.
+
 **19:17 (2026-12-13): Leopard's E 68 read (entry "Leopard's E 68 read"): most likely a software reboot (the first run's "Continue" is most likely the kernel's "continuing" in `proc_shutdown`; `launchd` reboots after its own crash; a panic would hang instead), and E 68 from the console's own start with the Leopard disk attached; nothing built (Leopard parked).** Next: the 22:00 sitting for `a3p` (queue 83) if the lead and the owner take it; tonight's long run by `a3p-start.sh` or `night4b.sh` on the owner's words.
 
 **19:11 (2026-12-13): `a3p` ready for the 22:00 sitting: `XA3P.MKE` `67243c9d…` (the default `au11` with XenonPE's mask 0x15: PIR 0, 2, 4 from the boot; plist only, executable the default's own; decision 34, the G5's and Tiger's `mkextunpack` PASS) and `a3p-start.sh` (dry-run: guards, end, hang). PIR 0, 2, 4 cannot run on `hw26` (its observer holds PIR 4).** Recommended for tonight: the a3p run; D24g by `night4b.sh` stays ready (fallback, or another night). Next: `A3P.ELF` from `firmware` and the staging by the lead with the owner; the boot check, then `a3p-start.sh` on the owner's words. Meanwhile, host only: the hang's cause; Leopard's E 68 (reading only).
@@ -588,6 +590,64 @@ make -C XenonPlatform OSX_VERSION=tiger DARLING_SHELL= AS=/usr/bin/as \
 ```
 
 - Firmware passes no boot-args and the console has no working NVRAM. Test builds enable a feature with a personality property in the test mkext, for example `XenonPmapStats`.
+
+## 2026-12-13: `a3p` for 22:00: the boot check `a3p-boot-check.sh`, the run's command line, and what a photo must show (the lead's request after it checked row 83, received before 19:18; nothing run)
+
+**Not decided:** the run. It starts more processors on the default's drivers, and section 12 needs the owner's own words for that run. Staging is a sitting too, with the owner's go.
+
+**The boot check** (`tools/host/smp6r/a3p-boot-check.sh`, this commit; reads only, except HEALTH):
+- Run it by the holder at the eject press, from the `osx360` folder. Its criteria were written before any a3p start:
+  - B1 SSH within 300 s;
+  - B2 `hw.ncpu` 3 and `hw.availcpu` 3;
+  - B3 this boot's "SMP enabled for thread mask 0x15" and "release routine installed, thread mask 0x15" 0 to 600 s after the boot, and no "Failed to start CPU" or "is not enabled" line in it;
+  - B4 the XenonPE keys of an a3p boot;
+  - B5 HEALTH PASS (`xbox-health.sh --no-gpu-suite`, main's in the lead's working folder, or `HEALTH=`).
+- It also prints, without judging: the boot kind (`vm_page_bootstrap`), the kexts, the desktop processes and panic.log.
+- **Dry run** behind the fake ssh with a stub health script, five cases:
+  - a pass ("A3P BOOT PASS");
+  - a default boot (B2, B3, B4 FAIL);
+  - no SSH (B1 FAIL: "the owner's photo of the whole screen first, nothing else");
+  - a CPU start failure in the boot (B3 FAIL);
+  - a health failure (B5 FAIL).
+- `--dry` prints the plan and finds main's `xbox-health.sh`.
+
+```
+worktrees/drivers-platform/tools/host/smp6r/a3p-boot-check.sh session-baseline/2026-12-13-a3p/boot1.txt
+```
+
+**The run** (under `platform`'s claim, on the owner's words for this run, after A3P BOOT PASS). From the `osx360` folder:
+
+```
+OWNER_WORDS='<the owner's words, with their time>' worktrees/drivers-platform/tools/host/smp6r/a3p-start.sh session-baseline/2026-12-13-a3p/R1 +420
+```
+
+- It checks A1 to A5, notes "ANNOUNCED", waits 5 s and starts `smp6r-run.sh` detached.
+- It waits for the end and notes END or HANG at the desk.
+- If the waiting shell is lost: `a3p-start.sh --wait session-baseline/2026-12-13-a3p/R1`.
+- To end early on the lead's word: `touch session-baseline/2026-12-13-a3p/R1/.endnow`.
+
+**If the boot hangs** (B1 FAIL):
+1. One photo of the whole screen, before anything else.
+2. The owner's words: did the screen change after the eject start, and what does the power light show?
+3. Then the boot safety protocol: power off, `kboot.conf` back from `kboot.conf.before-a3p.bak`, a cold boot, the checksums.
+
+What I read from the photo:
+- whether it shows the kernel's text, the grey screen or our panic screen;
+- in the text, whether "SMP enabled for thread mask 0x15" and the release line are there, and what follows them. The two processors start in `XenonCPU::start` during the drivers' matching, before the root mount; `smp1b` (11-24) stalled there before the interrupt fix;
+- on a panic screen: its text and the processor named.
+
+**If the run hangs** (STOP, exit 3; no marks in the default):
+1. Nothing is done to the Xbox until the photo.
+2. One photo of the whole screen.
+3. The owner's words: does the mouse pointer move; what does the menu bar's clock read; what does the power light show?
+
+What I read:
+- from the photo: a panic text, or a frozen desktop, and when it froze (the menu bar's clock against the last heartbeat);
+- from the host's records, already written by the runner:
+  - the last value of the lock word at 0x5180 in `kw.log` (1: the TLB lock held, as in every hang so far; 0: another kind of hang);
+  - the recorder's last line in `rec-live.txt` (which of c0, c1, c2 stopped counting decrementers: logical 1 is PIR 2, logical 2 is PIR 4);
+  - the load's last burst;
+  - the ping (whether the network stopped too).
 
 ## 2026-12-13: Leopard's E 68 read: most likely a software reboot after the root mount, not a hardware reset (the lead's item 4 of 19:03; reading only, host)
 
