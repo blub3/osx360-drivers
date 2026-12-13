@@ -2139,11 +2139,17 @@ From the lead (not my run): on `lap1`, Leopard 10.5.8 on the Xbox, hand-loaded o
   (49,874,250). Volume 100, not muted, 48,000 Hz. Desktop and network stayed up.
 - The same bundle installed in Leopard's `/System/Library/Extensions` (23:05), to load by itself
   at the next Leopard start [inferred, not tried].
-- **What the owner heard: not answered yet.**
+- **What the owner heard: no finding.** The owner's first answer (desk 23:08:50): "I heard
+  nothing." At 23:29:16, in another context: "I think the sound system is off and I did't hear
+  something …". The owner's sound system was probably off during the test at 23:05, so "heard
+  nothing" is neither a pass nor a fault of XenonAudio on Leopard (correction from the lead,
+  23:29). What stands is what the machine showed: loaded, device and engine, the marked
+  personality started, `say` and `afplay` exit 0, the time base learned.
 
 ### Next step
 
-The owner's answer on the Leopard sound (by the lead). With no cut or crackle reported: a queue
-row of mine for a Leopard sound check at a later start (over SSH: the installed copy loaded by
-itself, the time base line, the round of five and the tone test when it exists). The merge check
-of `audio/main-au11` is the lead's.
+**Owed: the listening check on Leopard** at a later Leopard start, with the owner's sound system
+confirmed on first (for example a sound under Tiger the same evening, heard by the owner). A queue
+row of mine for it: over SSH, the installed copy loaded by itself, the time base line, the round
+of five (whole and clean), and the tone test when it exists. The merge check of
+`audio/main-au11` is the lead's.
