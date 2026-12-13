@@ -4,6 +4,8 @@ Non-GPU platform work on Mac OS X 10.4.11 for the Xbox 360 Slim. GPU results sta
 
 ## Next step
 
+**22:20 (2026-12-13): Leopard on `lap1` read (entry "Leopard 10.5.8 on `lap1`"). The screen copy is as under Tiger (537.7 against 542 to 549 ms). The stall line is Apple's AppleTyMCEDriver. d28's executable carries XLAV's d26 version string. Mine from the list: the host UUID (IOPlatformUUID published by XenonPE, behind a key) and the refresh line flooding the message buffer; both small, to propose to the lead. Ethernet is `network`'s, memory firmware's and `gpu`'s, audio `audio`'s.**
+
 **21:50 (2026-12-13): Leopard reached the desktop on `lap1` (the owner's desk note 21:46:42; the lead's message). The 20:54 reading held: with the AltiVec emulation, `launchctl` gets past its first message. I sent the lead a read-only command block for SSH (system, our kexts against Apple's families, our driver instances, this boot's kernel lines, XenonPE's keys, network, audio and sensors, what dies, desktop processes, System Profiler) and three console checks if there is no network. Next: read the output with the lead; host only, the claim is the lead's.**
 
 **21:32 (2026-12-13): the owner chose a Leopard try on `lap1` (desk note 21:30:30). I sent the lead what to check: on the Tiger start of `lap1`, the three keys, the "Power tree by nub on" and "AltiVec emulation hook installed" lines, one processor and health. On the Leopard start, a video without a cut; the hook line before "BSD root"; the pass marker (any LaunchDaemon effect: "Jettisoning kernel linker." or the screen leaving text mode); the endings by time from "BSD root": about 30 s + fsck = launchd idle shutdown, about 3 s = PID 1 crash, power-off = fsck halt, panic text, hang. Next: read the video's frames with the lead; no look while its claim is on.**
@@ -610,6 +612,79 @@ make -C XenonPlatform OSX_VERSION=tiger DARLING_SHELL= AS=/usr/bin/as \
 ```
 
 - Firmware passes no boot-args and the console has no working NVRAM. Test builds enable a feature with a personality property in the test mkext, for example `XenonPmapStats`.
+
+## 2026-12-13: Leopard 10.5.8 on `lap1`, read from the lead's collection: the screen copy, the stall line, the version string, and what Leopard still lacks (host only, 22:15 to 22:20 by `date`)
+
+Source: the lead's folder `session-baseline/2026-12-13-lap1-leopard/from-leopard/leo-20261213-220619/` (collected as root 22:06 to 22:08, cleaned of names). The Leopard disk's logs also carry its earlier life on a real Power Mac; only lines dated Dec 13 count here.
+
+**1. The screen copy: the same as under Tiger, about 2 % faster** [measured, from records].
+
+| System, record | Lines | Median copy per screen |
+| --- | --- | --- |
+| Leopard `lap1` tonight (system.log) | 68 | **537.7 ms** (537.3 to 538.6) |
+| Leopard `lgp1` and `lgx` X2, this morning (photo text) | 1 and 2 | 535.3 and 534.3 to 534.9 ms |
+| Tiger `rfsh1`, 12-06 | 3 | 549.1 ms |
+| Tiger `rfsen`, 12-07 | 16 | 548.3 ms |
+| Tiger, the AltiVec sitting of 12-07 (`avemu`, `avcold`) | 24 and 24 | 549.4 and 549.4 ms |
+| Tiger, 12-10 (`r3` system.log) | 386 | 542.5 ms |
+
+- The line is the same: 16 screens of 1920 x 1080, 68 bursts, longest about 8 ms, bands of 16 rows, the fast loop on.
+- No refresh line from tonight's Tiger start on `lap1`, or from any `au11` boot, is in the records.
+- Why Leopard is about 2 % faster is not known. 0.54 s per full screen is the copy's own cost on both systems, not Leopard's.
+
+**2. "Xenon: stalling for module" is Apple's `AppleTyMCEDriver`, and harmless** [read].
+- **Source:** xnu-1228.15.4 `IOService.cpp` line 2477, in `probeCandidates`. For each personality that passes the nub's passive match, `isModuleLoaded()` is asked; if the kext is not loaded yet, IOService logs "%s: stalling for module" and goes on. A reprobe follows the load.
+- **The line prints only when the personality's `IOKitDebug` has `kIOLogCatalogue`.** None of our eight plists has the key (read in the unpacked `XLAP.MKE` on the G5).
+- **Leopard 10.5.8's `AppleTyMCEDriver`** (on the G5) has the personality `AppleTyMCEDriver_OnPE`: `IOProviderClass` `IOPlatformExpertDevice`, no name match, `IOKitDebug` 65535, probe score 4000.
+  - So it passively matches any root device, "Xenon" included, and kextd loads it after the kernel linker is gone.
+  - The same disk's log from its real Power Mac shows "PowerMac11,2: stalling for module" 16 times.
+  - It is not in tonight's `kextstat`, so it was loaded, refused and unloaded [inferred].
+- **"xenos: match category IOFramebuffer exists"** is the same kind of debug print (line 2454), written before any matching. It also appears under Tiger (records of 12-07 and 12-10).
+
+**3. The version string: 0.0.5d26 is expected; the executable is d28** [read].
+- In `XLAP.MKE`, XenonPlatform's executable is `892d8e5334f79905ec68e10a0c31dd0f`, which is exactly the d28 builds (`pmt-d28a` and `-b`, entry "the power tree by nub built").
+- Its plist is `XLAV.MKE`'s, with only `XenonPMTreeByNub` added (`mk-pmt.py`), so it keeps XLAV's string 0.0.5d26.
+- The running code shows d28's two features: the "Power child … under their nub" lines and the AltiVec hook.
+
+**4. What Leopard still lacks here, in the order I would fix it:**
+1. **Ethernet** [shown]. XenonEthernet is not loaded. `en0` and `en1` are services left from the disk's earlier Mac, with no address and no device. This is `network`'s question, the owner's priority; not read here.
+2. **Memory** [shown: `hw.memsize` 272 MiB, 1,058 free pages, 5,615 pageouts in 30 min, an object-cache hit rate of 1 %, load 4.5 to 6.9 with 68 % idle, "UI updates were forcibly disabled" for Finder, Dock and SystemUIServer 11 times from 21:38 to 22:05].
+   - Tiger gets the same 272 MiB (its 64,670 free pages at boot) [inferred].
+   - Leopard pages where Tiger did not, and that is the most likely reason the desktop took long to come up [inferred]. Spotlight indexing two volumes adds to it.
+   - **The fix is the split of the 512 MB between the OS and the GPU's reserve**, firmware's and `gpu`'s to decide. XenosGPU is not in `XLAP.MKE`, so on `lap1` the reserve is unused [inferred]. Until then, Spotlight off on that disk would be a cheap relief (the owner's choice).
+3. **Audio** [shown]. XenonAudio is not loaded (`IOAudioFamily` is, and `coreaudiod` runs). Probably the same cause as Ethernet [inferred]. For `audio`, after `network`'s answer.
+4. **The host UUID** (mine) [shown: eight daemons log "_CFGetHostUUIDString: unable to determine UUID for host. Error: 35"; read in xnu-1228].
+   - Leopard publishes `IOPlatformUUID` only in `IOPlatformExpert::registerNVRAMController()`, from `/efi/platform` `system-id` or `/options` `platform-uuid` (`IOPlatformExpert.cpp` l. 859 to 915). An admin process can also set it once through `setProperties` (l. 1295 to 1340).
+   - XenonPE never calls `registerNVRAMController()`.
+   - `IOBSDGetPlatformUUID` waits for that resource with the caller's timeout (`IOKitBSDInit.cpp` l. 844 to 858). Error 35 is `EAGAIN`/`EWOULDBLOCK` after that wait [the errno mapping inferred, the syscall's file not read].
+   - **Smallest fix:** XenonPE sets `IOPlatformUUID` on the root device and publishes the resource, from a stable per-console value, behind a key. Tiger has no `gethostuuid`, so it does not care.
+   - Each daemon may wait out its timeout at start [inferred].
+5. **The kernel message buffer** (mine) [shown]. `dmesg` holds 4,118 bytes, all refresh lines: XenonPE's line every 16 screens (about 8.6 s) pushes out everything older than about 4 minutes. That is why the boot's own lines ("Power tree by nub on", the AltiVec hook line) were gone on Tiger tonight, and on Leopard before syslogd started at 21:37:19. **Fix:** print the refresh line once and then only on change. Small, mine.
+6. **Graphics** [shown]: software only.
+   - "AGCAttach: Couldn't find any matches", no Quartz Extreme, gamma unsupported (`e00002c7`); Dock used 5 min 27 s of CPU in 30 min.
+   - XenonFramebufferTest's "diagnostic status=e00002d8" is the same as under Tiger (25 times in the records).
+   - XenosGPU on Leopard is `gpu`'s. System Profiler's graphics pane would need the class-code key (mine, proposed at 21:06).
+7. **NVRAM** [shown: `nvram -p`: "Error (-536870201)", that is `0xe00002c7`, `kIOReturnUnsupported`]. This is the same cause as `ioreg -l` under Tiger. Parked by the lead; item 4 does not need it.
+8. **One processor** [shown], as under Tiger. More needs the owner's words.
+
+**Working** [shown]:
+- the root disk over USB;
+- USB keyboard and mouse;
+- the SMC (temperatures: CPU 72.6 °C, GPU 68.2 °C, EDRAM 63.4 °C, chassis 42.2 °C; 180 replies to 181 requests);
+- the power plane as a tree ("30 under their nub, 9 under the root");
+- the AltiVec emulation (no illegal-instruction line, no crash report);
+- the framebuffer at 1920 x 1080.
+
+**Not ours:**
+- "disk3s1: media is not present" and msdosfs error 6, 21:54:49 to 21:55:11: a USB stick, most likely moved by hand [inferred].
+
+**Saved** (never run, read with `python3 -I`), in `session-baseline/2026-12-13-e68-src/xnu-1228.15.4/`, from https://raw.githubusercontent.com/apple-oss-distributions/xnu/xnu-1228.15.4/:
+- `iokit/Kernel/IOService.cpp`, `IOCatalogue.cpp`, `IOPlatformExpert.cpp`;
+- `iokit/bsddev/IOKitBSDInit.cpp`;
+- `libkern/c++/OSMetaClass.cpp`;
+- `bsd/kern/kern_descrip.c`, `kern_proc.c`.
+
+The unpacked `XLAP.MKE` is in G5 `~/osx360-build/platform/xlap-u-2215/`.
 
 ## 2026-12-13: the class-code test PASSED: with class-code 0x030200 or 0x030000 System Profiler's graphics pane shows Xenos, no restart (21:03 to 21:06 by `date`; recorded 21:06)
 
