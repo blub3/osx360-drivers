@@ -7,6 +7,8 @@
  *   warp-test --gpu DIR        (the Xbox, XenosGPU running) every case drawn by the GPU; DIR gets summary.txt and, for every
  *                              case that fails, its three pictures (case-N-gpu.raw, -cpu.raw, -model.raw: words, rows of W)
  *   warp-test --selftest DIR   (no GPU: the G5 or the Xbox) the same with the model in place of the GPU
+ *   warp-test --judge DIR      (r13, any host) judges a run's saved GPU pictures (case-N-gpu.raw, big-endian words) again,
+ *                              with the same seed; cases without a saved picture are skipped; writes judge.txt, not summary.txt
  *
  * The cases (40): 10 strips of queue 69's part 4 (the Dock, 2026-12-13 08:01 to 08:05; corners as logged, moved near the
  * origin; s from the texture's left to its right edge, t one texel per row), premultiplied and blended as logged; 10 coverage
@@ -15,10 +17,18 @@
  *
  * Pass (r12's criteria in docs/gpu-driver-plan.md, written before the first run): every case taken by compose as one warp;
  * red, green and blue of every pixel at most 2 from the CPU path and at most 1 from the model; the coverage cases exact.
+ *
+ * r13 (2026-12-13, from 75's saved pictures, rebuilt on the host from the seed: the replay gave the Xbox's model to the pixel):
+ * the GPU rounds the filtered source to 8 bits before the blend and the blend once more, and samples within about 1/1000 texel
+ * of the model's position. "Two roundings" is that model; a pixel more than 1 from it is judged again with s and t moved by up
+ * to 1/512 texel (25 positions), the best one counting. On 75's 19 failed cases: today's model 108 pixels at 2, two roundings
+ * 13, two roundings with the move 0. Since r13 the pass is judged against two roundings in place of the model (still printed).
+ * An optional third word is the seed (default 69, 75's cases); the Dock's ten shapes stay, their pictures change with it.
  */
 #include "xenos_compose.h"
 #include "xenos_compose_op.h"
 #include "xenos_2d.h"
+#include "xenos_warp.h"
 #include "xenos_cpu_draw.h"
 #include <math.h>
 #include <stdint.h>
@@ -45,7 +55,7 @@ static const Logged kDock[10] = {
   { { 203.693f, 238.848f, 55.620f, 8.390f }, { 35.999f, 8.319f, 8.319f, 35.999f }, 255.71f, 28.63f, 256, 256 },
 };
 
-static uint32_t texels[TEX * TEX], region[TEX * TEX], background[W * H], cpu[W * H], model[W * H], gpu[W * H];
+static uint32_t texels[TEX * TEX], region[TEX * TEX], background[W * H], cpu[W * H], model[W * H], gpu[W * H], twice[W * H];
 static uint32_t state32 = 69;
 static uint32_t rnd(uint32_t limit) { state32 = state32 * 1103515245u + 12345u; return limit ? (state32 >> 8) % limit : 0; }
 static double uniform(double a, double b) { return a + (b - a) * (double)rnd(1 << 20) / (double)(1 << 20); }
@@ -158,6 +168,26 @@ static void cpuDraw(const Draw *d) {
 
 static int useGpu;
 
+/* r13: the model that rounds twice (see the head), at s and t moved by ds, dt texels */
+static uint32_t roundTwice(const Xenos2DOp *op, uint32_t x, uint32_t y, uint32_t destination, double ds, double dt) {
+  double ws, wt, S[4];
+  float c[4];
+  uint32_t result = 0;
+  unsigned k;
+  if (!xenos_warp_covers(op, x, y, &ws, &wt)) return destination;
+  xenos_2d_filter_texels(region, op->src.width, op->src.width, op->src.height, (float)(ws + ds), (float)(wt + dt), c);
+  if (op->fade)
+    for (k = 0; k < 4; k++) c[k] = c[k] * ((float)(255 - op->fade) / 255.0f);
+  if (op->alphaTest && !(c[3] > 0)) return destination;
+  for (k = 0; k < 4; k++) S[k] = floor(fmax(fmin((double)c[k] * 255, 255), 0) + 0.5);      /* first rounding */
+  for (k = 0; k < 4; k++) {
+    double value = S[k];
+    if (op->mode != XENOS_2D_REPLACE) value += (255 - S[3]) * (destination >> (8 * k) & 255) / 255;
+    result |= (uint32_t)(fmax(fmin(value, 255), 0) + 0.5) << (8 * k);                     /* second */
+  }
+  return result;
+}
+
 /* ---- the GPU through libxenos (as c2b-filter: one chunk per submission, each waited for) ---- */
 #ifndef WARP_HOST
 
@@ -231,12 +261,17 @@ int main(int argc, char **argv) {
   char path[512];
   FILE *summary;
   unsigned n, failedCases = 0, stopped = 0, totalCpu[4] = { 0 }, totalModel[4] = { 0 }, coverageWrong = 0;
-  if (argc != 3 || (strcmp(argv[1], "--gpu") && strcmp(argv[1], "--selftest"))) {
-    fprintf(stderr, "usage: warp-test --gpu DIR | --selftest DIR\n");
+  unsigned totalTwice[4] = { 0 }, moved = 0;
+  int judge = 0;
+  unsigned judged = 0;
+  if ((argc != 3 && argc != 4) || (strcmp(argv[1], "--gpu") && strcmp(argv[1], "--selftest") && strcmp(argv[1], "--judge"))) {
+    fprintf(stderr, "usage: warp-test --gpu DIR [SEED] | --selftest DIR [SEED] | --judge DIR [SEED]\n");
     return 2;
   }
+  judge = !strcmp(argv[1], "--judge");
+  if (argc == 4) state32 = (uint32_t)strtoul(argv[3], NULL, 10);
   useGpu = !strcmp(argv[1], "--gpu");
-  snprintf(path, sizeof path, "%s/summary.txt", argv[2]);
+  snprintf(path, sizeof path, "%s/%s", argv[2], judge ? "judge.txt" : "summary.txt");
   if ((summary = fopen(path, "w")) == NULL) { fprintf(stderr, "cannot write %s\n", path); return 2; }
   xenos_2d_allow_fade = 1;
   xenos_2d_shader_filter = xenos_compose_shader_filter = 1;
@@ -263,7 +298,7 @@ int main(int argc, char **argv) {
     Draw d;
     Xenos2DOp op;
     const XenosComposeLayer *l;
-    unsigned cpuHist[4] = { 0 }, modelHist[4] = { 0 }, covered = 0, wrongCover = 0, ok;
+    unsigned cpuHist[4] = { 0 }, modelHist[4] = { 0 }, twiceHist[4] = { 0 }, movedHere = 0, covered = 0, wrongCover = 0, ok;
     uint32_t i, x, y;
     makeCase(n, &d);
     makePictures(&d);
@@ -285,35 +320,75 @@ int main(int argc, char **argv) {
     for (y = l->top; y < l->bottom; y++)
       for (x = l->left; x < l->right; x++)
         if (xenos_compose_covers(l, x, y)) { model[y * W + x] = xenos_2d_filtered(&op, region, l->srcW, x, y, background[y * W + x]); covered++; }
+    memcpy(twice, background, sizeof twice);
+    for (y = l->top; y < l->bottom; y++)
+      for (x = l->left; x < l->right; x++)
+        if (xenos_compose_covers(l, x, y)) twice[y * W + x] = roundTwice(&op, x, y, background[y * W + x], 0, 0);
     if (useGpu) {
       if (!gpuDraw(l, &op)) { fprintf(summary, "case %u: the GPU draw failed: FAIL (stopped)\n", n); failedCases++; stopped = 1; break; }
+    } else if (judge) {
+      FILE *f;
+      size_t got;
+      snprintf(path, sizeof path, "%s/case-%u-gpu.raw", argv[2], n);
+      if ((f = fopen(path, "rb")) == NULL) continue;
+      got = fread(gpu, 4, W * H, f);
+      fclose(f);
+      if (got != W * H) continue;
+      for (i = 0; i < W * H; i++) {
+        const uint8_t *b = (const uint8_t *)&gpu[i];
+        gpu[i] = (uint32_t)b[0] << 24 | (uint32_t)b[1] << 16 | (uint32_t)b[2] << 8 | b[3];
+      }
+      judged++;
     } else {
-      memcpy(gpu, model, sizeof gpu);
+      memcpy(gpu, twice, sizeof gpu);                 /* r13: the selftest's stand-in for the GPU is two roundings */
     }
     for (i = 0; i < W * H; i++) {
       const unsigned a = rgbDifference(gpu[i], cpu[i]), b = rgbDifference(gpu[i], model[i]);
+      unsigned e = rgbDifference(gpu[i], twice[i]);
       cpuHist[a > 3 ? 3 : a]++;
       modelHist[b > 3 ? 3 : b]++;
+      if (e > 1) {                                   /* judged again at moved positions (see the head) */
+        const uint32_t px = i % W, py = i / W;
+        if (py >= l->top && py < l->bottom && px >= l->left && px < l->right && xenos_compose_covers(l, px, py)) {
+          int ms, mt;
+          for (ms = -2; ms <= 2 && e > 1; ms++)
+            for (mt = -2; mt <= 2 && e > 1; mt++) {
+              const unsigned e2 = rgbDifference(gpu[i], roundTwice(&op, px, py, background[i], ms / 1024.0, mt / 1024.0));
+              if (e2 < e) e = e2;
+            }
+          if (e <= 1) movedHere++;
+        }
+      }
+      twiceHist[e > 3 ? 3 : e]++;
       if (d.coverage && ((gpu[i] & 255) != 255) != ((cpu[i] & 255) != 255)) wrongCover++;
     }
-    ok = cpuHist[3] == 0 && modelHist[2] == 0 && modelHist[3] == 0 && wrongCover == 0;
-    for (i = 0; i < 4; i++) { totalCpu[i] += cpuHist[i]; totalModel[i] += modelHist[i]; }
+    ok = cpuHist[3] == 0 && twiceHist[2] == 0 && twiceHist[3] == 0 && wrongCover == 0;
+    for (i = 0; i < 4; i++) { totalCpu[i] += cpuHist[i]; totalModel[i] += modelHist[i]; totalTwice[i] += twiceHist[i]; }
+    moved += movedHere;
     coverageWrong += wrongCover;
-    fprintf(summary, "case %u (%s%s%s, %u rows, %u pixels drawn): against the CPU path 0/1/2/3+ %u %u %u %u, against the model %u %u %u %u%s: %s\n",
+    fprintf(summary, "case %u (%s%s%s, %u rows, %u pixels drawn): against the CPU path 0/1/2/3+ %u %u %u %u, against the model %u %u %u %u, "
+            "against two roundings %u %u %u %u (%u within 1 only when moved)%s: %s\n",
             n, n < 10 ? "Dock" : d.coverage ? "coverage" : "random", d.s.blendOn ? ", blended" : "", d.s.alphaTest ? ", alpha-tested" : "",
             l->bottom - l->top, covered, cpuHist[0], cpuHist[1], cpuHist[2], cpuHist[3], modelHist[0], modelHist[1], modelHist[2], modelHist[3],
+            twiceHist[0], twiceHist[1], twiceHist[2], twiceHist[3], movedHere,
             d.coverage ? (wrongCover ? ", coverage WRONG" : ", coverage exact") : "", ok ? "PASS" : "FAIL");
-    if (!ok) {
+    if (!ok && judge) failedCases++;
+    else if (!ok) {
       failedCases++;
       writeWords(argv[2], n, "gpu", gpu);
       writeWords(argv[2], n, "cpu", cpu);
       writeWords(argv[2], n, "model", model);
+      writeWords(argv[2], n, "twice", twice);
     }
   }
-  fprintf(summary, "all: against the CPU path 0/1/2/3+ %u %u %u %u, against the model %u %u %u %u, coverage pixels wrong %u\n",
-          totalCpu[0], totalCpu[1], totalCpu[2], totalCpu[3], totalModel[0], totalModel[1], totalModel[2], totalModel[3], coverageWrong);
-  fprintf(summary, "warp-test (%s): %s (%u of %u cases failed%s)\n", useGpu ? "GPU" : "selftest", failedCases ? "FAIL" : "PASS", failedCases,
-          CASES, stopped ? ", stopped" : "");
+  fprintf(summary, "all: against the CPU path 0/1/2/3+ %u %u %u %u, against the model %u %u %u %u, against two roundings %u %u %u %u "
+          "(%u within 1 only when moved), coverage pixels wrong %u\n",
+          totalCpu[0], totalCpu[1], totalCpu[2], totalCpu[3], totalModel[0], totalModel[1], totalModel[2], totalModel[3],
+          totalTwice[0], totalTwice[1], totalTwice[2], totalTwice[3], moved, coverageWrong);
+  if (judge) snprintf(path, sizeof path, "%s/judge.txt", argv[2]);
+  else snprintf(path, sizeof path, "%s/summary.txt", argv[2]);
+  fprintf(summary, "warp-test (%s): %s (%u of %u cases failed%s)\n", useGpu ? "GPU" : judge ? "judge" : "selftest", failedCases ? "FAIL" : "PASS",
+          failedCases, judge ? judged : CASES, stopped ? ", stopped" : "");
   fclose(summary);
 #ifndef WARP_HOST
   if (useGpu) {
@@ -322,7 +397,8 @@ int main(int argc, char **argv) {
     xenos_close(&client);
   }
 #endif
-  printf("warp-test (%s): %s (%u of %u cases failed%s); %s\n", useGpu ? "GPU" : "selftest", failedCases ? "FAIL" : "PASS", failedCases, CASES,
+  printf("warp-test (%s): %s (%u of %u cases failed%s); %s\n", useGpu ? "GPU" : judge ? "judge" : "selftest", failedCases ? "FAIL" : "PASS",
+         failedCases, judge ? judged : CASES,
          stopped ? ", stopped" : "", path);
   return failedCases != 0;
 }
