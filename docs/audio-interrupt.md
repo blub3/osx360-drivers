@@ -1970,9 +1970,55 @@ exit of `tail` in a pipe, not of `kextload`. The results stand on kextload's own
 to be valid", and the symbol file of XenonAudio (47,352 bytes), which the no-load link writes only
 when the link succeeds. The `au11` script takes `kextload`'s exit status itself.
 
-### Next step
+### Next step (superseded at 07:11 below)
 
 The start of `au11` (queue 70) with the owner's ears, when the lead stages `AU11.ELF` and
 `XAU11.MKE` and gives the word: the lead's health, then `sched11.sh` (check, guard, tb; the round
 `R11-base 5` at a host-clock time sent 45 s ahead; tb, ticks, health), release, the verdict by K0
 to K4. The merge of `audio/main-au10` is the lead's check, apart from `au11`.
+
+## 2026-12-13 07:11: the run on `au11` (queue 70)
+
+State: `au11` (`AU11.ELF`, `XAU11.MKE` `3b60369a…`, staged by the lead, kboot.conf `d8b4d183…`
+default `au11`), the owner's eject start 07:05:13 on the owner's words of 07:00:55 ("I am
+completely fine with your proposal. We can start now", quoted by the lead), cache boot, one
+processor, nothing loaded by hand. The lead's health PASS 07:06:23 (its "Health check done." the
+boot's first sound). The lead's go 07:06. Claim 07:06 (`quiet`) to the release 07:10:37; the round
+announced to the lead for 07:08:00 host clock; announced on the desk, then 5 s.
+
+| Step | Result |
+| --- | --- |
+| `check` 07:06:57 | the five keys (GainTop 20, IdleSignal 4, KeepRunning 1, SampleSwap 1, TimerWrap 1), **no TestKnobs**; the boot lines "AU-3 candidate …", "Byte-order candidate …", "AU-1 candidates: … time base from the audio clock", "Timer study: wrap mode 1, time base from the audio clock"; the tool `439e23ff…`; load 1.37 |
+| `guard` 07:07:09 | `swap 0` refused, **0xe00002c7** (IOService's: unsupported). The "driver:" line the script printed is from 2026-12-12 21:54:06 (`au10`'s `back`); this boot has no "Test switches" line (counted after the run) |
+| `tb` before the round 07:07:13 | "Time base by delay, try 1: 89706000 …", "try 2: 216203000 … (logged only)", **"Time base from the audio clock: 49800750 ticks/s (run 1, 10 wraps, mean period 16998742 ticks, longest tick gap 442774); the boot's delay figures 89706000 and 216203000 ticks/s"**, written at 07:06:23, during the lead's health check |
+| `runs R11-base 5` 07:08:02 to 07:09:35 | load 0.87 at the start (counted with the load named); sentences of 7.3, 6.6, 6.3, 6.2, 6.3 s; clip errors 0 in each |
+| `tb` after the round | the same three lines; one audio-clock line in the boot |
+| `ticks` 07:09:37 to 07:10:16 | idle 3,047 in 10.29 s, playing 37,879 in 10.47 s: **+3,322 per second**; clip errors 0 |
+| `health` 07:10:24 | **HEALTH PASS** |
+
+After the run (one look in the claim): from this boot's first line, 0 "Test switches" lines, 1
+"Time base from the audio clock" line (07:06:23), 0 "Timer:" lines.
+
+### Verdict (K3 and K4 wait for the owner's words)
+
+- **K0 PASS:** no panic; HEALTH PASS before (the lead's, 07:06:23) and after (07:10:24).
+- **K1 FAIL as written, on one item:** "no audio-clock line before the round". The lead's health
+  sound taught the time base: run 1 with 10 wraps. My assumption that "Health check done." is
+  shorter than 9 wraps was wrong: the engine runs on after the sound ends until the audio family
+  stops it, so a short sound makes a longer run. Every other item of K1 passes: the five keys and
+  no TestKnobs, `au10`'s boot lines, both delay figures logged only (89.7 M and 216.2 M), exactly
+  one audio-clock line in the boot, **49,800,750 ticks/s** (in range; 0.147 % below `au10`'s
+  49,874,250), `swap 0` refused by IOService.
+- **K2 PASS:** 0 clip errors in every step; +3,322 per second.
+- **K3, K4:** the owner's answer, asked by the lead.
+- **What this run shows** about a default boot: the boot's first sound, a short alert, taught the
+  time base. **Not shown:** a listening round before the time base is known (`au8`'s mode 1:
+  crackle 1 of 5), and a first sound whose run stays below 9 wraps.
+- **The script:** the `guard` step's "driver:" line reads the last "Test switches" line of the
+  whole `system.log`, not of this boot; without TestKnobs it shows an older boot's line. Harmless
+  here (the refusal is the tool's return), but the line should be limited to this boot.
+
+### Next step
+
+The owner's words for K3 and K4, by the lead; then the verdict, queue 70 and the lead's decision
+on `au11` as the default. The merge of `audio/main-au10` is the lead's check.
