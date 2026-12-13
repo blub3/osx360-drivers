@@ -109,6 +109,7 @@ private:
   // GPU.
   void handleFramebufferTimer(IOTimerEventSource *sender);
   bool mapGPU(void);
+  void publishPlatformUUID(void);
   void setupPanicAndHeap(void);
   void panicPixel(UInt32 x, UInt32 y, UInt32 width, UInt32 rowWords, UInt32 argb);
   void drawPanicScreen(const char *title, const char *text);

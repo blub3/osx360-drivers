@@ -6,7 +6,7 @@ SOURCES			:= src/Interrupts src/PE src/PE/AltiVec
 
 include ../common/kext.mk
 
-KEXT_VERSION := 0.0.5d29
+KEXT_VERSION := 0.0.5d30
 $(KMOD_CFILE) $(KEXT_PLIST): Makefile
 
 #

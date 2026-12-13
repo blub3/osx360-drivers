@@ -13,6 +13,7 @@
 #include "XenonPE.hpp"
 #include "XenonCPU.hpp"
 #include "XenonSMP.hpp"
+#include "xenon_uuid.h"
 
 OSDefineMetaClassAndStructors(XenonPE, super);
 
@@ -89,6 +90,10 @@ bool XenonPE::start(IOService *provider) {
     XESYSLOG("super::start() returned false");
     refreshFramebuffer();
     return false;
+  }
+
+  if (getProperty("XenonPlatformUUID") == kOSBooleanTrue) {
+    publishPlatformUUID();
   }
 
   //
@@ -281,4 +286,85 @@ void XenonPE::setupSMP(void) {
   gXenonSMPThreadMask = requested;
   gXenonSMPDeferStart = (getProperty("XenonSMPDeferStart") == kOSBooleanTrue);
   XESYSLOG("SMP enabled for thread mask 0x%X%s", requested, gXenonSMPDeferStart ? ", start deferred" : "");
+}
+
+//
+// The host UUID for Leopard (key XenonPlatformUUID in the XenonPE personality, off by default).
+//
+// Leopard publishes IOPlatformUUID only in IOPlatformExpert::registerNVRAMController() (xnu-1228.15.4,
+// IOPlatformExpert.cpp), from /efi/platform's system-id or /options' platform-uuid. This platform has
+// neither and never calls it, so gethostuuid() fails ("_CFGetHostUUIDString: ... Error: 35" from eight
+// daemons on lap1, 2026-12-13). Here the UUID is a name-based one (version 5, SHA-1, the project's own
+// namespace) over the Ethernet address that XeLL leaves in the controller's registers: the address every
+// network the console joins already sees, not a key and not a serial number. The UUID does not give the
+// address back. Neither is logged; the UUID is in the registry as IOPlatformUUID, which is what it is for.
+// The registers' address comes from the device tree (the controller's assigned-addresses), not a constant.
+//
+static const char   kXenonEthernetDTPath[] = "/pci@d0000000/pci-bridge@0/pci1414,580a@7";
+static const UInt32 kXenonEthernetRegMAC   = 0x62;
+
+void XenonPE::publishPlatformUUID(void) {
+  IORegistryEntry *node;
+  OSData          *assigned;
+  IODeviceMemory  *mem;
+  IOMemoryMap     *map;
+  OSString        *string;
+  volatile UInt8  *regs;
+  UInt32          phys = 0;
+  UInt32          size = 0;
+  UInt8           mac[6];
+  UInt8           uuid[16];
+  char            text[37];
+
+  node = IORegistryEntry::fromPath(kXenonEthernetDTPath, gIODTPlane);
+  if (node == NULL) {
+    XESYSLOG("Platform UUID not published: no Ethernet node in the device tree");
+    return;
+  }
+  assigned = OSDynamicCast(OSData, node->getProperty("assigned-addresses"));
+  if ((assigned != NULL) && (assigned->getLength() >= 20)) {
+    const UInt32 *cells = (const UInt32 *) assigned->getBytesNoCopy();
+    if (((cells[0] & 0x03000000) == 0x02000000) && (cells[1] == 0) && (cells[3] == 0)) {
+      phys = cells[2];
+      size = cells[4];
+    }
+  }
+  node->release();
+  if ((phys == 0) || (size < kXenonEthernetRegMAC + sizeof(mac))) {
+    XESYSLOG("Platform UUID not published: no usable address for the Ethernet registers");
+    return;
+  }
+
+  mem = IODeviceMemory::withRange(phys, size);
+  map = (mem != NULL) ? mem->map() : NULL;
+  if (map == NULL) {
+    if (mem != NULL) {
+      mem->release();
+    }
+    XESYSLOG("Platform UUID not published: the Ethernet registers could not be mapped");
+    return;
+  }
+  regs = (volatile UInt8 *) map->getVirtualAddress();
+  for (UInt32 i = 0; i < sizeof(mac); i++) {
+    mac[i] = regs[kXenonEthernetRegMAC + i];
+  }
+  map->release();
+  mem->release();
+
+  if (!xenonMACUsable(mac)) {
+    XESYSLOG("Platform UUID not published: the firmware left no Ethernet address");
+    return;
+  }
+  xenonUUIDv5(kXenonUUIDNamespace, mac, sizeof(mac), uuid);
+  bzero(mac, sizeof(mac));
+  xenonUUIDFormat(uuid, text);
+
+  string = OSString::withCString(text);
+  if (string == NULL) {
+    return;
+  }
+  getProvider()->setProperty("IOPlatformUUID", string);
+  publishResource("IOPlatformUUID", string);
+  string->release();
+  XESYSLOG("Platform UUID published as IOPlatformUUID (version 5, from the Ethernet address)");
 }
