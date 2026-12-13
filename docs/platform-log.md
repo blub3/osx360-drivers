@@ -4,6 +4,8 @@ Non-GPU platform work on Mac OS X 10.4.11 for the Xbox 360 Slim. GPU results sta
 
 ## Next step
 
+**11:09 (2026-12-13): T2 of queue 74 PASS by the lead's run (power plane `usb@4/5(,1)` → OHCI/EHCI; no hub line in Tiger's plane); L (the Leopard disk on `lgp1`) started 11:08:52, the photo's text comes from the lead.** Next: read L's photo text against L1 to L4 (queue 74); if Leopard still stops at the root device, check whether the EHCI's power state reaches On (the hub child's pull); `lap1` only after `lgp1`'s L. Tonight D24g by `night4b.sh` on a fresh `hw26` boot, on the owner's words.
+
 **09:00 (2026-12-13): Tiger's checks of `XLGP.MKE` and `XLAP.MKE` PASS (08:57:51, `lgx1`); desk released 08:58:02; `night4b.sh` dry-run behind a fake ssh (STOP, clean end, key guard, O1 guard)** (entry "Tiger's checks of `XLGP.MKE` and `XLAP.MKE` PASS"). Next, on the lead's word and the owner's: queue 74 (T2 with `lgp1` and the Tiger SSD; L with `lgp1`, then `lap1`; `LGP1.ELF` and `LAP1.ELF` from `firmware`); tonight D24g by `night4b.sh` on a fresh `hw26` boot.
 
 **08:56 (2026-12-13): the power tree by nub built** (entry "the power tree by nub built"): `XLGP.MKE` `99ad2042…` (from `XLGR.MKE`, d27) and `XLAP.MKE` `2d0e31bd…` (from `XLAV.MKE`, d28), key on; host checks PASS; T1 PASS (Tiger's plane flat). Queue 74 proposed (names `lgp1`/`LGP1.ELF`, `lap1`/`LAP1.ELF`). Next, on the lead's word: Tiger's checks (`pmt-tiger-check.sh`, under my claim, one processor); then T2 and L in a sitting. Tonight: `night4b.sh` (D24g, the four without PIR 1, 420 min) waits for the owner's words and its dry run.
@@ -580,6 +582,18 @@ make -C XenonPlatform OSX_VERSION=tiger DARLING_SHELL= AS=/usr/bin/as \
 ```
 
 - Firmware passes no boot-args and the console has no working NVRAM. Test builds enable a feature with a personality property in the test mkext, for example `XenonPmapStats`.
+
+## 2026-12-13: T2 of queue 74 (`lgp1`, the Tiger SSD): the power plane is a tree (the lead's run, from its desk notes of 11:05 to 11:08; recorded 11:09)
+
+The lead ran T2; I read its notes at `coordination/xbox/log.md` lines 1537 to 1543.
+- **Setup:** `lgp1` = `LGP1.ELF` `f2d0cf38…` + `XLGP.MKE` `99ad2042…`; the stick's `kboot.conf` was `9daad16b…`, default `lgp1`.
+- **Boot:** booted 11:06:53 by eject, a cache boot (64652 free pages), one processor; HEALTH PASS 11:08:21.
+- **The key:** `XenonPMTreeByNub` = Yes in the registry.
+- **The power plane:** `usb@4` → AppleUSBOHCI, `usb@4,1` → AppleUSBEHCI, `usb@5` → AppleUSBOHCI, `usb@5,1` → AppleUSBEHCI. Before, every controller hung under the root (T1 on `lgx1`, `session-baseline/2026-12-13-pmtree/t1-iopower-tiger-lgx1.txt`).
+- **Not seen:** no hub line appears in Tiger's power plane at all. So my criterion "the root hub under its EHCI" cannot show under Tiger, and T2 is judged by the nub → controller edges. **T2 PASS** on that reading.
+  - The hub's `joinPMtree` to its controller is the Leopard family's code (3.4.9 source, `IOUSBHubPolicyMaker::start`). Tiger's 2.x family has no such call.
+- **Not read by me:** the "Power child … under …" syslog lines of the new function.
+- **Next:** shutdown 11:08:52 for **L** (the Leopard disk on `lgp1`, the owner at the console, a photo; no SSH expected). The stick stays `lgp1` until the lead puts it back.
 
 ## 2026-12-13: Tiger's checks of `XLGP.MKE` and `XLAP.MKE` PASS on `lgx1`; `night4b.sh` dry-run behind a fake ssh (08:57:11 to 09:00:48 by `date`; the lead's word of 08:57; the owner away until about 09:50: no restart, no stick change, one processor)
 
