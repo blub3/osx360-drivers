@@ -1,0 +1,86 @@
+run 1, before: 12:42  up  6:08, 1 user, load averages: 0.73 0.71 0.61
+# emubench (AV-5, host part): hw.cpufrequency 2000000000, hw.tbfrequency 33330403, ncpu 2, 30.003 ns per tick
+# real: 4096 copies, minimum of 40 runs; emu: 200000 calls, trap: 4000 round trips, minimum of 5
+# eh_run with an empty stub: 60.0 ns
+form        real/ind    cyc real/dep    cyc      emu    cyc      trap trap/ind
+vmuloub         0.50    1.0     2.49    5.0    235.1    470     40633   81577
+vmulouh         0.50    1.0     2.49    5.0    109.6    219     39629   79562
+vmulosb         0.50    1.0     2.49    5.0    309.9    620     40507   81325
+vmulosh         0.50    1.0     2.49    5.0    160.1    320     40120   80548
+vmuleub         0.50    1.0     2.49    5.0    235.1    470     40559   81429
+vmuleuh         0.50    1.0     2.49    5.0    110.0    220     40111   80530
+vmulesb         0.50    1.0     2.49    5.0    311.7    623     39912   80129
+vmulesh         0.50    1.0     2.49    5.0    151.8    304     38836   77971
+vsum4ubs        0.50    1.0     2.49    5.0    149.4    299     40061   80430
+vsum4shs        0.50    1.0     2.49    5.0    224.1    448     39941   80188
+vsum2sws        0.50    1.0     2.49    5.0     64.7    129     40364   81038
+vsum4sbs        0.50    1.0     2.49    5.0    284.2    568     40257   80822
+vsumsws         0.50    1.0     2.49    5.0     72.0    144     40335   80979
+vmhaddshs       0.50    1.0     2.49    5.0    448.7    897     40707   81726
+vmhraddshs      0.50    1.0     2.49    5.0    449.9    900     40708   81729
+vmladduhm       0.50    1.0     2.49    5.0    321.6    643     40728   81769
+vmsumubm        0.50    1.0     2.49    5.0    260.6    521     39173   78646
+vmsummbm        0.50    1.0     2.49    5.0    336.4    673     40700   81712
+vmsumuhm        0.50    1.0     2.49    5.0    189.3    379     40212   80731
+vmsumuhs        0.50    1.0     2.49    5.0    235.8    472     40510   81330
+vmsumshm        0.50    1.0     2.49    5.0    242.8    486     39041   78381
+vmsumshs        0.50    1.0     2.49    5.0    319.4    639     40258   80826
+mfvscr          5.49   11.0     5.49   11.0     44.1     88     39730    7232
+mtvscr          5.49   11.0     5.49   11.0     26.0     52     40204    7318
+vaddcuw         0.50    1.0     1.00    2.0     59.0    118     40052   80412
+vsubcuw         0.50    1.0     1.00    2.0     62.6    125     40439   81188
+vpkpx           0.52    1.0     1.00    2.0    162.3    325     40259   77411
+vupkhpx         0.52    1.0     1.00    2.0     90.4    181     40273   77439
+vupklpx         0.52    1.0     1.00    2.0    103.4    207     40442   77763
+dst             4.99   10.0     4.99   10.0     20.0     40     40086    8036
+dstst           4.99   10.0     4.99   10.0     17.0     34     40273    8074
+dss             4.99   10.0     4.99   10.0     21.0     42     39600    7939
+null trap, VRSAVE 0xFFFFFFFF: 38296 ns
+null trap, VRSAVE 0x10000000: 37879 ns
+syscall getppid: 1606 ns
+full traps 640000: context without all registers 1 (the first at trap 1), refused 0, other 0
+exit 0
+after: 12:42  up  6:08, 1 user, load averages: 0.85 0.74 0.62
+run 2, before: 12:42  up  6:08, 1 user, load averages: 0.85 0.74 0.62
+# emubench (AV-5, host part): hw.cpufrequency 2000000000, hw.tbfrequency 33330403, ncpu 2, 30.003 ns per tick
+# real: 4096 copies, minimum of 40 runs; emu: 200000 calls, trap: 4000 round trips, minimum of 5
+# eh_run with an empty stub: 60.0 ns
+form        real/ind    cyc real/dep    cyc      emu    cyc      trap trap/ind
+vmuloub         0.50    1.0     2.49    5.0    234.6    469     40306   80920
+vmulouh         0.50    1.0     2.49    5.0    110.4    221     40224   80757
+vmulosb         0.50    1.0     2.49    5.0    309.5    619     39369   79041
+vmulosh         0.50    1.0     2.49    5.0    160.6    321     40447   81205
+vmuleub         0.50    1.0     2.49    5.0    234.8    470     40093   80493
+vmuleuh         0.50    1.0     2.49    5.0    110.0    220     40517   81345
+vmulesb         0.50    1.0     2.49    5.0    312.2    624     40354   81017
+vmulesh         0.50    1.0     2.49    5.0    152.1    304     40373   81055
+vsum4ubs        0.50    1.0     2.49    5.0    150.0    300     40072   80451
+vsum4shs        0.50    1.0     2.49    5.0    224.7    449     40318   80944
+vsum2sws        0.50    1.0     2.49    5.0     64.9    130     40573   81457
+vsum4sbs        0.50    1.0     2.49    5.0    284.1    568     40476   81262
+vsumsws         0.50    1.0     2.49    5.0     71.8    144     39333   78967
+vmhaddshs       0.50    1.0     2.49    5.0    448.0    896     40717   81746
+vmhraddshs      0.50    1.0     2.49    5.0    449.9    900     40641   81594
+vmladduhm       0.50    1.0     2.49    5.0    321.4    643     40124   80555
+vmsumubm        0.50    1.0     2.49    5.0    261.5    523     40709   81730
+vmsummbm        0.50    1.0     2.49    5.0    335.6    671     40142   80592
+vmsumuhm        0.50    1.0     2.49    5.0    189.1    378     30670   61575
+vmsumuhs        0.50    1.0     2.49    5.0    238.8    478     40101   80509
+vmsumshm        0.50    1.0     2.49    5.0    243.2    486     40709   81729
+vmsumshs        0.50    1.0     2.49    5.0    318.7    637     39276   78853
+mfvscr          5.49   11.0     5.49   11.0     44.0     88     40566    7384
+mtvscr          5.49   11.0     5.49   11.0     26.0     52     40384    7351
+vaddcuw         0.50    1.0     1.00    2.0     59.0    118     40482   81274
+vsubcuw         0.50    1.0     1.00    2.0     62.8    126     40211   80730
+vpkpx           0.52    1.0     1.00    2.0    162.9    326     40576   78021
+vupkhpx         0.52    1.0     1.00    2.0     89.9    180     40494   77864
+vupklpx         0.52    1.0     1.00    2.0    104.4    209     39808   76544
+dst             4.99   10.0     4.99   10.0     20.0     40     40284    8076
+dstst           4.99   10.0     4.99   10.0     17.0     34     39996    8018
+dss             4.99   10.0     4.99   10.0     21.0     42     40433    8106
+null trap, VRSAVE 0xFFFFFFFF: 37003 ns
+null trap, VRSAVE 0x10000000: 37613 ns
+syscall getppid: 1591 ns
+full traps 640000: context without all registers 1 (the first at trap 1), refused 0, other 0
+exit 0
+after: 12:43  up  6:09, 1 user, load averages: 0.98 0.78 0.64
