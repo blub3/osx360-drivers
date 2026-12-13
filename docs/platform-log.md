@@ -4,6 +4,8 @@ Non-GPU platform work on Mac OS X 10.4.11 for the Xbox 360 Slim. GPU results sta
 
 ## Next step
 
+**20:49 (2026-12-13): the graphics pane read (entry "what empties System Profiler's graphics pane"): the reporter skips a display-class PCI device whose class-code is exactly 0x038000, and `xenos@2` has that value; the IONDRVDevice tests are details. Smallest change: the class-code property (0x030000 or 0x030200) set by XenonPCI behind a key; not built, waits for the lead. From 22:00 only the `a3p` run (queue 88a).**
+
 **20:44 (2026-12-13): the IODTNVRAM question answered (entry "why `ioreg -l` stops at `options`"): no controller, so no variables; the smallest fix is a RAM image behind a key (designed, not built); the graphics pane does not depend on it. Next: from 22:00 only the `a3p` run (queue 88a); building the NVRAM image only on the lead's word.**
 
 **20:01 (2026-12-13): paused until 22:00 at the lead's word (the budget; `gpu` has priority tonight). From 22:00 only the `a3p` run (queue 88). Waits for another day: the lead's question on gpu's note of 19:26 (`coordination/notes/platform.md`): what IODTNVRAM needs to hand out its properties without NVRAM, and whether SPDisplaysReporter walks that node; not read yet. Leopard's next step waits too.**
@@ -598,6 +600,56 @@ make -C XenonPlatform OSX_VERSION=tiger DARLING_SHELL= AS=/usr/bin/as \
 ```
 
 - Firmware passes no boot-args and the console has no working NVRAM. Test builds enable a feature with a personality property in the test mkext, for example `XenonPmapStats`.
+
+## 2026-12-13: what empties System Profiler's graphics pane, and the smallest change that would fill it (reading and two looks; nothing built or changed; up to 20:49 by `date`)
+
+The lead's question, sent after my message of 20:44, asked me to follow the lead I gave there. The source is Tiger's `SPDisplaysReporter` (MD5 `0d8ecd86…`): `otool -tV` on the G5, with each method's base register (Objective-C methods take their entry address from r12) and its strings, selectors and CFStrings named by a script. Everything below is read from that code unless marked.
+
+**1. What leaves the list empty: the class-code test, not the IONDRVDevice tests.**
+- **Where the list comes from:** the method at 0x2124 (`initWithRootRegistryEntry:` on the root entry). For each `IOPCIDevice` from `IOServiceGetMatchingServices`, it:
+  1. needs a first child in the IOService plane whose properties can be read;
+  2. makes an `SPDisplaysDevice`;
+  3. adds that device to the list only if one of these holds:
+     - `device_type` is "display", or the class-code's upper half is 0x0003; **and**
+     - the whole class-code word is **not 0x00038000** (0x2400 to 0x2438: `lis r0,0x3; ori r0,r0,0x8000; cmpw; bne+` → `addObject:`);
+     - or the class name is `IOAGPDevice`.
+- **Why `xenos@2` is skipped:** it has `device_type` "display" and class-code `<00038000>` [measured at 20:47], so it falls out at exactly that test. The value is the hardware's own PCI class register: OpenBIOS `pci.c` line 1365 sets `class-code` from config space, and `pci_database.c` lists Xenos under the display subclass "other" (0x80). Nothing else in the list has class 3, so the list is empty.
+- **The IONDRVDevice tests are details, not gates:**
+  - The first one (0x1c9c, in the method at 0x1b70) only fills a dictionary of display nodes.
+  - The second one (0x4584) only chooses what is handed to the function at 0x276c: the framebuffer's parent if it is an `IONDRVDevice`, another entry if not. That function fills a display's resolution, depth, online state and EDID through CoreGraphics, and it is called in both cases. Whether it then finds our display was not followed.
+- **A detail for any test:** the display rows need the reporter to run as the console user or as root (`SCDynamicStoreCopyConsoleUser` and `geteuid` at 0x1bd8 and 0x27ac). The device entry itself does not.
+
+**2. The G5 as the reference** [measured at 20:46; Leopard's registry, Tiger's reporter logic applied to it]:
+
+| | G5 (Quadro FX 4500) | Xbox (`xenos@2`) |
+| --- | --- | --- |
+| PCI device | `NVDA,Parent@0`, `IOPCIDevice`, class-code `<00030000>`, `device_type` "NVDA,GeForce", `model` "Quadro FX 4500", `vendor-id` 0x10de, `VRAM,memsize`, `rom-revision`, `AAPL,slot-name` | `IOPCIDevice`, class-code `<00038000>`, `device_type` "display", `model` "xenos", `vendor-id` 0x1414, `AAPL,vram-memory`, no `VRAM,memsize` |
+| Between the device and the framebuffer | two `IONDRVDevice` nubs (`NVDA,Display-A@0`, `-B@1`; `device_type` "display", `VRAM,memsize`) | nothing: the framebuffer sits on the PCI device |
+| Framebuffer | `NVDA` (`IOFBMemorySize` 512 MiB) | `XenonFramebufferTest` (`IOFBMemorySize` 8 MiB), then `display0` → `AppleDisplay` |
+| Pane | "NVIDIA Quadro FX 4500", Type Display, PCIe, VRAM 512 MB, vendor 0x10de, device 0x009d, two connectors | empty |
+
+The G5 passes the 0x2124 test with class-code 0x030000. The missing `IONDRVDevice` layer only matters for the details above.
+
+**3. The smallest change that would give the pane an entry: one property.**
+- **The change:** the `class-code` property of `xenos@2` set to something other than 0x00038000 that keeps base class 3. Candidates:
+  - 0x00030000 (VGA, as the G5's card);
+  - 0x00030200 (3D controller; the reporter has a label for it, `spdisplays_3dcontroller`, and it fits Xenos, which has no VGA).
+- **No driver matching changes:**
+  - No kext in Tiger's Extensions matches display class by `IOPCIClassMatch`; the only class matches there are 0x02, 0x06, 0x07 and 0x0c [measured 20:47, three plugin levels]. Nothing matches `pciclass,03`.
+  - `XenonFramebufferTest` matches `IOPCIMatch 0x58411414` [read in `XH26.MKE`].
+- **Where it can be made:**
+  - **XenonPCI (`platform`)**, the IOPCIBridge subclass that publishes the nubs: an override of `publishNub` sets the property on the Xenos nub (vendor 0x1414, device 0x5841) before `super::publishNub`. XenonPCI already imports `__ZN11IOPCIBridge10publishNubEP11IOPCIDevicem` [`nm -u`], so there is no new kernel import. Off unless a key in XenonPCI's personality names the value.
+  - **`XenonFramebufferTest` (`gpu`):** set it on its provider in `start`, after matching.
+  - **OpenBIOS (`firmware`):** set it in `xenos_config_cb`. This changes the device tree for every start, so it needs a firmware profile.
+  - XenonPCI is the smallest of the three in our own files, and it runs before anything reads the nub.
+- **What the entry would show** [inferred from the code, not run]:
+  - one device with the PCI device's properties (vendor 0x1414, which is not in the reporter's vendor table);
+  - "VRAM" from the framebuffer's `IOFBMemorySize` (8 MB), which the reporter reads before `VRAM,memsize`;
+  - one display row (`spdisplays_display`), with its resolution and depth if the CoreGraphics lookup at 0x276c matches our display;
+  - the model name: not followed.
+- **Not shown:** that nothing later in the reporter drops the device again. A test needs one start with the key, then `system_profiler SPDisplaysDataType` as the console user.
+
+**Saved:** nothing new from the web. Apple's reporter and its disassembly stay in the scratchpad and on the G5 (`osx360-build/platform/spdr-tiger/`), never in a repository.
 
 ## 2026-12-13: why `ioreg -l` stops at `options`, and System Profiler's graphics pane (reading and one look, nothing changed; 20:37 to 20:44 by `date`)
 
