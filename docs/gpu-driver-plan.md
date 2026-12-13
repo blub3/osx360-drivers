@@ -133,11 +133,19 @@ The tasks of `docs/GPU-DRIVER-ROADMAP.md`. Update a row exactly as the rows abov
 
 Newest first.
 
+- **2026-12-13 20:49, queue 91 (`mask-probe`, user space only). Tested on Xbox 360 Slim running Mac OS X 10.4.11.** PASS.
+  - **Where things are:** the GLD's context is the CGL context + 0x1600, and its +0xd8 holds the state block.
+  - **What `glColorMask` touches:** exactly one word in the CGL context, the record and the state block, the mask itself at state + 0x2e40.
+  - **What the next drawing touches:** it re-derives the pipeline, 29 words: pointers at state + 0x4528, + 0x4540, + 0x4d00 and + 0x4d28, counters at + 0x4544 and + 0x4d2c.
+  - **So r20 cannot be cheap as built:** GLEngine validates before it calls the renderer's slot, and a mask zeroed inside the slot comes too late. That is why queue 90 saw Apple draw colour.
+  - **The candidate for a change notice:** in gl-check's own GLD log GLEngine calls the renderer's `gldUpdateDispatch` 34 times, at state changes, with the context, two fixed addresses (0x2466b8, 0x242330) and a word that varies (0 or 2). A cheap shadow would zero the mask, call it as GLEngine does, call the slot the renderer then chooses, and restore both.
+  - **Study first:** the arguments' meaning from logs around known state changes (gl-check scenes), and whether the renderer rewrites the dispatch words the slots table took over. No build before that.
+- **Next step:** queue 87 with the owner (the Dock A/B), then the `gldUpdateDispatch` study for a cheap depth shadow.
 - **2026-12-13 20:48, queue 90 (A1 round 4) on the same start: App GLD r21 `41247d69`, `depth shadow` with the mask check. Tested on Xbox 360 Slim running Mac OS X 10.4.11.** PASS by its criteria, with the same results as 89 (9 of 15 frames on the GPU, a1-compare 15 of 15, HEALTH PASS).
   - **The finding:** all 4 checked shadow calls changed Apple's colour buffer. Apple's renderer ignores GLEngine's colour mask when it is zeroed in the state block behind GLEngine's back; it presumably draws from state it validated earlier.
   - **So:** depth shadow is correct (the pictures pass, and Apple's depth is its own), but each depth drawing costs a whole Apple drawing. Depth frames on the GPU save no CPU yet. `depth shadow` stays a correctness step and stays off by default.
   - **The cheap shadow** needs GLEngine's own change notice for the mask: the state bits through which the renderer learns that state changed. That is a study (GLEngine's state block and the renderer's update entry, read from logs and the state block, no disassembly committed) before any build.
-- **Next step:** the 21:45 summary; queue 87 with the owner; then the mask's change-notice study.
+- **Was next step:** the 21:45 summary; queue 87 with the owner; then the mask's change-notice study.
 - **2026-12-13 20:35, queue 89 (A1 round 3) on the `l2b` start of 17:12:15: App GLD r20 `7f4efa19` with `depth shadow`. Tested on Xbox 360 Slim running Mac OS X 10.4.11.** PASS on all five criteria.
   - **9 of 15 frames on the GPU** (82: 7); the context did not fail. The depth scene (4) is on the GPU, with 9 shadow calls: Apple drew its depth clear and its 8 triangles with the colour masked. The blending scene (5) followed it, no longer held back by a move.
   - **a1-compare PASS on all 15 scenes.** Scene 4 has 39 pixels over 2 (0.06 %, within the rule):
