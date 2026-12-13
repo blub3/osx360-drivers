@@ -133,6 +133,13 @@ The tasks of `docs/GPU-DRIVER-ROADMAP.md`. Update a row exactly as the rows abov
 
 Newest first.
 
+- **2026-12-13 23:15–23:30, queue 94, 95, 96 on the `l2b` start of 23:13:28 (the cache, one processor), the owner at the console.**
+  - **94, PASS:** a plain GLUT window on the software desktop shows every frame: 6 of 6 with swaps, 6 of 6 single-buffered with glFlush, 102400 of 102400 px each; each of the 6 CGSFlushSurface calls per run returned 0. So Tiger's software GL window path reaches the screen, and Chess's missing updates come from Chess's own way of ending a frame (it does no flush or swap that we counted).
+  - **95, PASS:** the eye survey under level 2 r19 with 87's line plus shear: direct check exact, 1,880 updates all GPU shown ok, 0 give-ups. The owner, for all eleven actions (drag, resize, Exposé, Dashboard, menus, a sheet, zoom, QuickTime, Safari scroll, Dock, typing): "Everything worked, even the QuickTime video." Defect list (d): none named by the owner; the speed remarks of 87 (faster, not yet smooth) stand.
+  - **96, PASS:** r22 under the owner's Dock use, 249 updates, direct check exact, 0 give-ups. Texels changed at the same GL texture revision 1,095 times (769 at a new one); equal at the same revision 2,971 (577 at a new one). So GLEngine's revision does not follow every texel change: a resident-texture cache keyed on the revision alone would show stale pictures. Step B has to keep the hash (or a cheaper per-band check) as the guard.
+  - Level 2 removed, GUI restart onto software at 23:29:59, HEALTH PASS 23:30:25, next start with the cache, released 23:30:25.
+- **Next step:** host work: why the same revision carries new texels (which textures: name 30 was the last; per name from r22's log), then a resident-texture design guarded by the hash; the App GLD over the generic renderer for Chess (window, depth 16).
+
 - **2026-12-13 21:37, host work while the Xbox is on a Leopard try: a windowed GL frame's way to the screen, and the resident-texture log check.**
   - **Tiger's path** (the 10.4u SDK's libGLSystem keeps its object names and imports):
     - Apple's generic renderer leaves the window to libGLSystem. GLDriver's window imports are only gls* (glsAssignDrawable, glsAttachColorBuffer, glsSwapBuffers).
@@ -147,7 +154,7 @@ Newest first.
     - texlog's "changed" means cache bands written, and a miss writes every band.
     - So "changed at the same revision" counts re-staged evictions too. In q79's Dock: 1,120 changed at the same revision against 6,576 misses of textures held under another part or seen before. In 81's A1: 1,499 against 7,426. Every same-revision change can be a miss.
     - Step A needs a hash per GL texture kept across evictions (in TexLogSource) and compared at each use, whatever the cache did. That is a small logging-only change.
-- **Next step:** queue 94 when the Xbox is back on Tiger; then step A's per-texture hash (host), and the App GLD over the generic renderer.
+- **Was next step:** queue 94 when the Xbox is back on Tiger; then step A's per-texture hash (host), and the App GLD over the generic renderer.
 - **2026-12-13 21:30, queue 87 (the owner's blind Dock A/B, r19 against r16, both with shear). Tested on Xbox 360 Slim running Mac OS X 10.4.11.** The owner preferred r19, blind.
   - **The owner's words:** r19 (X) "definitely faster but still not smooth. But better than the runs before."; r16 (Y) "Not that fast and unsmoother as the last one but faster as the earlier tries."
   - **Numbers,** over a minute of the owner's genies each:
