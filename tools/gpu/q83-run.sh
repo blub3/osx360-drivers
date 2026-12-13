@@ -11,18 +11,18 @@
 #   q83-run.sh [--dry] PHASE [PART]      --dry prints every step and touches neither the Xbox nor the G5
 set -u
 DRY=0; [ "${1:-}" = --dry ] && { DRY=1; shift; }
-phase=${1:?usage: q83-run.sh [--dry] round|remove|cut [a|b]}
+phase=${1:?usage: q83-run.sh [--dry] round|eye|eyestop|remove|cut [a|b|c|d|e]}
 PART=${2:-}
-case $phase in round|cut) case $PART in a|b|c|d) ;; *) echo "q83-run: $phase needs a or b"; exit 2;; esac;; esac
+case $phase in round|cut|eye|eyestop) case $PART in a|b|c|d|e) ;; *) echo "q83-run: $phase needs a or b"; exit 2;; esac;; esac
 top=$(cd "$(dirname "$0")/../../.." && pwd); here=$top/osx360-drivers; work=$top/gpu-work/q83/${PART:-none}
 D=; [ $DRY = 1 ] && D=--dry
 GLDA=osx360-build/gpu/r16-out/GLDriverXenos-direct; GLDAMD5=381e1642537298dca1f8b131daa5e240
-GLDB=osx360-build/gpu/r19-out/GLDriverXenos-direct; GLDBMD5=${Q83_GLDB_MD5:-unknown}   # set when r19 is built
+GLDB=osx360-build/gpu/r19-out/GLDriverXenos-direct; GLDBMD5=${Q83_GLDB_MD5:-1e9279781fe8671fedc57450388c5e2f}   # r19, built 19:31 (d4546a9 + 45996dd), 34 PASS
 PLUG=osx360-build/tools-out/null2d/XenosNull2D.plugin; PLUGMD5=9ebd189035ec3f384871720f9d1a2270
 LINEA='direct 2147483647 2073600 9 paced cache lazy private pictures alphazero texlog reuse quick filter frac warp layers'
 CONF=/Library/OSX360/XenosGLD.conf; OFF=/Library/OSX360/GPU-OFF
 S="-o IgnoreUnknown=UseKeychain -o BatchMode=yes -o ConnectTimeout=15"
-case $phase in cut) ;; round|remove)
+case $phase in cut) ;; round|eye|eyestop|remove)
   [ $DRY = 1 ] || "$top/coordination/xbox/desk.sh" status | grep -q '^ *thread=gpu$' || { echo "q83-run: the desk is not held by gpu; nothing done"; exit 1; } ;;
   *) echo "q83-run: unknown phase $phase"; exit 2;; esac
 xbox() { if [ $DRY = 1 ]; then echo "DRY xbox: $1"; else timeout 120 ssh $S -n xbox "$1"; fi; }
@@ -38,10 +38,17 @@ server_log() { [ $DRY = 1 ] && { echo /var/tmp/xenos-display.PID.log; return; };
 date
 [ $DRY = 1 ] || mkdir -p "$work"
 case $phase in
-round)
-  case $PART in a|c) G=$GLDA; GM=$GLDAMD5;; *) G=$GLDB; GM=$GLDBMD5;; esac
+eyestop)
+  if [ $DRY = 1 ]; then echo "DRY kill the markers; copy the display log to $work"; else
+    [ -f "$work/markers.pid" ] && kill "$(cat "$work/markers.pid")" 2>/dev/null; rm -f "$work/markers.pid"
+    log=$(cat "$work/display-log-name")
+    xbox "sudo cat $log" > "$work/$(basename "$log")" || echo "the display log could not be copied"
+    xbox "grep -c '^display: given up' $log" | sed 's/^/given up lines: /' | tee "$work/given-up.txt"
+  fi ;;
+round|eye)
+  case $PART in a|c) G=$GLDA; GM=$GLDAMD5;; *) G=$GLDB; GM=$GLDBMD5;; esac   # e: the owner's Dock on r19 with shear (queue 87)
   # queue 85: 80b's line, where the warps are, without texlog (it only logs): 113 characters, l2-install takes under 120
-  LINE=$LINEA; SH=0; case $PART in c|d) LINE="${LINEA/ texlog/} shear"; SH=1;; esac
+  LINE=$LINEA; SH=0; case $PART in c|d) LINE="${LINEA/ texlog/} shear"; SH=1;; e) LINE="${LINEA/ texlog/} shear"; SH=1;; esac
   [ "$GM" = unknown ] && stop "the r19 md5 is not set (Q83_GLDB_MD5)"
   installed=$(xbox "[ -e /System/Library/Extensions/GLDriverXenosLog.bundle ] && echo yes || echo no")
   [ "$installed" = yes ] && { "$here/tools/host/l2-install.sh" $D remove || stop "remove before install"; }
@@ -69,6 +76,15 @@ round)
     xbox "for i in \$(jot 20); do [ \$(grep -c '^display: direct check' $log) -ge $((before + 2)) ] && exit 0; sleep 1; done; exit 0"
     xbox "grep '^display: direct check' $log" | tail -n +$((before + 1)) | tee "$work/direct-check.txt"
     grep -q "0 pixels differ\|, 0 by more than 2" "$work/direct-check.txt" && echo "direct check: PASS (0 over 2)" || echo "direct check: NOT EXACT (recorded)"
+  fi
+  if [ $phase = eye ]; then   # the owner's Dock: the markers run in the background until eyestop
+    if [ $DRY = 1 ]; then echo "DRY use-markers.sh $log in the background (pid into $work/markers.pid)"; else
+      [ -e "$work/markers.txt" ] && stop "$work/markers.txt exists"
+      echo "$log" > "$work/display-log-name"
+      nohup "$here/tools/gpu/use-markers.sh" "$log" "$work/markers.txt" > "$work/markers.out" 2>&1 & echo $! > "$work/markers.pid"
+      sleep 6; tail -1 "$work/markers.txt" || stop "no marker line"
+    fi
+    date; exit 0
   fi
   # markers, the genie, stop
   if [ $DRY = 1 ]; then echo "DRY use-markers.sh $log; genie.sh 5; kill; copy $log"; else
