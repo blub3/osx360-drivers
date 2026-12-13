@@ -2018,7 +2018,63 @@ After the run (one look in the claim): from this boot's first line, 0 "Test swit
   whole `system.log`, not of this boot; without TestKnobs it shows an older boot's line. Harmless
   here (the refusal is the tool's return), but the line should be limited to this boot.
 
-### Next step
+### Next step (superseded at 07:13 below)
 
 The owner's words for K3 and K4, by the lead; then the verdict, queue 70 and the lead's decision
 on `au11` as the default. The merge of `audio/main-au10` is the lead's check.
+
+### 2026-12-13 07:13: K3 and K4, the owner's words, and the verdict
+
+The owner's answer (desk note 07:10:41, from the lead, word for word): "Round 1: 1. whole and
+clean 2. whole and clean 3. whole and clean 4. whole and clean 5. whole and clean. I really have
+the problem that the speech is computer generated. All sentences sound the same where whole and
+clean."
+
+- **K0 PASS**, **K2 PASS** (above).
+- **K1 FAIL as written, on one item only:** the time base was learned before the round, from
+  the lead's health sound (run 1, 10 wraps, 49,800,750 ticks/s, in range); every other item
+  passes. The item rested on my wrong assumption about a short sound's run, not on the driver.
+- **K3 PASS:** 5 of 5 whole.
+- **K4 PASS:** 0 of 5 crackle.
+- **The record of the five keys:** 15 of 15 whole and 0 of 15 crackle in three sittings (`au9`,
+  `au10`, `au11`), the last without TestKnobs as a default would boot; the default's sound: 0 of
+  5 whole (`au9`) and 14 of 15 crackled. The yes or no to `au11` as the default is the owner's,
+  asked by the lead.
+
+### A listening sound that shows faults better than speech (a proposal, nothing run)
+
+The owner's remark is right: synthetic speech is a poor test signal, because its own roughness
+hides clicks and every sentence sounds alike. Pure tones and silence show faults plainly.
+
+- **On the Tiger disk** there are the alert sounds (`/System/Library/Sounds/*.aiff`, under 2 s
+  each): too short to test, and they teach no time base. Tiger has no command-line player
+  (`afplay` came with Leopard; to be confirmed with `ls /usr/bin/afplay` at the next look).
+- **Proposed: test files made on the host** by a Python script of the standard library (`wave`,
+  `math`; no download), 16-bit stereo, at 48 kHz and again at 44.1 kHz (the 44.1 kHz sources are
+  on the list of what no run has shown). Each part is a file of its own, announced by `say`
+  ("Part three") so the owner knows which one plays:
+
+  | Part | Signal | Length | What the owner listens for |
+  | --- | --- | --- | --- |
+  | 1 | 1 s of silence, then a 1 kHz tone at -12 dBFS that starts at once | 6 s | the start: a full tone from the first moment, not a late or soft start; any click or crackle in the steady tone |
+  | 2 | 440 Hz on the left only, then 660 Hz on the right only | 3 + 3 s | low tone left, high tone right; nothing in the other speaker |
+  | 3 | a slow sweep from 100 Hz to 10 kHz | 10 s | a smooth rising whistle; any buzz, roughness or warble is a fault |
+  | 4 | 2 s tone, 1 s of exact digital silence, 2 s tone (the same stream) | 5 s | the second tone whole from its start (the HDMI sink's mute on silence was the AU-1 fault) |
+  | 5 | a quiet 1 kHz tone at -40 dBFS | 4 s | a clean faint tone, no hiss or crackle around it |
+  | 6 | parts 1 and 3 again from the 44.1 kHz file | 16 s | the same pitch as at 48 kHz, equally clean |
+
+  About 50 s of sound, under 2 minutes with the announcements. The owner answers per part:
+  "clean" or what was heard (click, crackle, buzz, late start, wrong side, other pitch).
+- **The player:** a small tool built on the G5 against the 10.4 SDK (`NSSound`, about 20 lines;
+  `/Developer/SDKs/MacOSX10.4u.sdk` is there), copied like the other tools to
+  `~/osx360-audio/`. Before any sitting: the files played on the G5 with Leopard's `afplay` as
+  the reference (they must sound clean there), the tool's MD5 recorded, and a dry run of the
+  script.
+- **Kept from speech:** one spoken sentence at the end, because speech is what the owner will
+  hear most, and it ties the new test to the 15 runs so far.
+
+### Next step
+
+The owner's yes or no to `au11` as the default (asked by the lead after the Leopard step). On the
+lead's word: the test files and the player (host and G5 only), then the tone test in a later
+sitting. The merge of `audio/main-au10` is the lead's check.
