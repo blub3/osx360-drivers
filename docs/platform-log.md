@@ -4,6 +4,8 @@ Non-GPU platform work on Mac OS X 10.4.11 for the Xbox 360 Slim. GPU results sta
 
 ## Next step
 
+**21:32 (2026-12-13): the owner chose a Leopard try on `lap1` (desk note 21:30:30). I sent the lead what to check: on the Tiger start of `lap1`, the three keys, the "Power tree by nub on" and "AltiVec emulation hook installed" lines, one processor and health. On the Leopard start, a video without a cut; the hook line before "BSD root"; the pass marker (any LaunchDaemon effect: "Jettisoning kernel linker." or the screen leaving text mode); the endings by time from "BSD root": about 30 s + fsck = launchd idle shutdown, about 3 s = PID 1 crash, power-off = fsck halt, panic text, hang. Next: read the video's frames with the lead; no look while its claim is on.**
+
 **21:06 (2026-12-13): the class-code test PASSED (entry "the class-code test PASSED"): both values fill the pane with the same entry; `a` (0x030200) is left loaded by hand until the next restart. Proposed as a later row: the XenonPCI key (off by default) that sets the property at `publishNub`. From 22:00 only the `a3p` run (queue 88a).**
 
 **21:03 (2026-12-13): the class-code test is built and dry-run (entry "the class-code test"); criteria P0 to P5 written. Next: when `gpu` releases (its claim runs until 21:45), claim, then `cc1-run.sh copy`, `pre`, `load b`, `unload`, `load a`; leave the better value loaded for the owner at 22:00 and say so in the release line. Then the `a3p` run (queue 88a).**
