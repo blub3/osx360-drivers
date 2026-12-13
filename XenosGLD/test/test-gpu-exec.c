@@ -670,6 +670,29 @@ static void screenDirect(void) {
           if (layers[i].layer.kind == XC_COPY) layers[i].layer.srcX -= 8;
         expect(g->missOther + g->missHeld + g->missPicture > 0, "texlog: misses counted", (long)g->missOther, (long)g->missHeld);
       }
+      {                                  /* r15: two parts of one texture staged once from its whole copy, under one key */
+        static uint32_t wholeTexels[120 * 60];
+        XenosDisplayLayer w[3];
+        const XtcCounts *k = xenos_gpu_exec_cache_counts();
+        uint32_t missesBefore, hitsBefore;
+        memcpy(w, layers, sizeof w);
+        for (i = 0; i < 120 * 60; i++) wholeTexels[i] = 0xff000000u | (i * 2654435761u >> 8);
+        for (i = 1; i < 3; i++) {
+          w[i].layer.texture.name = 77; w[i].layer.texture.width = 120; w[i].layer.texture.height = 60; w[i].layer.texture.row = 120;
+          w[i].whole = wholeTexels; w[i].wholeGen = 0;
+        }
+        w[2].layer.srcX = 20;
+        xenos_compose_whole_textures = 1;
+        refusedBatches = 0;
+        missesBefore = k->misses; hitsBefore = k->hits;
+        r = xenos_gpu_exec_screen_compose_clipped(w, 3, -30, 100, clips, 2, &fence);
+        expect(r == XD_GPU_OK && refusedBatches == 0 && k->misses == missesBefore + 1 && k->hits == hitsBefore,
+               "r15: two parts staged once from the whole texture", (long)(k->misses - missesBefore), (long)(k->hits - hitsBefore));
+        r = xenos_gpu_exec_screen_compose_clipped(w, 3, -30, 100, clips, 2, &fence);
+        expect(r == XD_GPU_OK && refusedBatches == 0 && k->misses == missesBefore + 1 && k->hits == hitsBefore + 1,
+               "r15: the next update hits the whole texture's key", (long)(k->misses - missesBefore), (long)(k->hits - hitsBefore));
+        xenos_compose_whole_textures = 0;
+      }
       xenos_gpu_exec_texlog(0);
       expect(xenos_gpu_exec_texlog_counts() == NULL, "texlog: off again", 0, 0);
     }
