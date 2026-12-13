@@ -133,6 +133,13 @@ The tasks of `docs/GPU-DRIVER-ROADMAP.md`. Update a row exactly as the rows abov
 
 Newest first.
 
+- **2026-12-13 11:57, item 3 (A1 after the attach fix `004e932`): what the next A1 run should show, and the next obstacle, read on the host.**
+  - With an attach answered 0 to 4 taken, a frame begins at gl-check's first clear, if the drawable is an off-screen one (`0x35` with width, height, row bytes and address). The new `app attach` line names the type and the result, so the run shows this directly.
+  - **Scene 1** ("gradient", no texture) is the first chance of a GPU frame.
+  - **Scene 2** ("texture") will end the context's GPU use: the App GLD's `draw` refuses any frame with texture bytes (it has no texture upload yet), the glue counts that as "app submit failed", and a failed context stays on Apple's renderer. So scenes 5 to 8 (blending, arrays, buffers, list) would also stay on Apple's renderer, although they could be drawn.
+  - **The next change (not made):** a refused textured frame counts as Apple's for that frame and does not fail the context. Apple's renderer runs every call anyway; the glue returns the stock function in every case. This needs the glue's submit result to tell "refused" from "failed", with test-gld-app cases. Then texture upload.
+  - **An A1 run** with r13b's App GLD (`27cbddad`, G5 `r13b-out`) would show the attach and scene 1; it is not queued.
+- **Next step:** r14b's build, then the run for items 1 and 2 when the lead gives a slot (its scripts from q77-run.sh). Host meanwhile: the textured-frame change for A1 (above), then the System Profiler probe and the 96-pixel fault.
 - **2026-12-13 11:56, item 2 ("too many layers"): the largest single cost of 77's Dock, and the word `layers` (GLD r14 step 2, `8961764`).**
   - **77's span (108 s):** six updates were refused for "too many layers" (more than 320 layers) and shown wholly in software, at 1,352, 2,891, 1,668, 986, 1,429 and 1,333 ms. That is 9.7 s of the 10.4 s CPU path, and the stalls of one to three seconds the owner sees as "slow".
   - **The change:** `XC_MAX_LAYERS` is now the arrays' size (640). The limit in use is `xenos_compose_max_layers`: 320, unless the new limits word `layers` (direct only, after `warp`) sets 640 in compose, the display and the GPU path alike. Host: test-compose PASS (320 by default, 640 with the word, one more refused), test-display PASS (400 layers refused at 320, taken at 640), test-limits PASS. r14b building on the G5.
@@ -143,7 +150,7 @@ Newest first.
     - The longest update falls from 2,891 ms to under 1,000 ms (the six become GPU updates of 300 to 640 layers; the GPU-only ones of 77 took up to 620 ms).
     - Whole updates over 100 ms are not predicted to fall: the six stay over 100 ms on the GPU. Item 1's change is the one for that number.
   - **One run for both items (proposed):** r14b on a level-2 start, the Dock for about 3 minutes, the line `direct 2147483647 2073600 3 paced cache lazy private pictures alphazero texlog reuse quick filter frac warp layers` (114 characters; `texlog` is log only, so this gives item 1's split of the misses in the same run). Pass: the direct check exact, 0 give-ups, and the numbers above.
-- **Next step (host):** A1 from `004e932` (item 3); r14b's build and the run's scripts when it is done.
+- **Was next step (host):** A1 from `004e932` (item 3); r14b's build and the run's scripts when it is done.
 - **2026-12-13 11:53, item 1 (the Dock's GPU half), from 77's log: what is known, one hypothesis ruled out, a measurement built (GLD r14, `524b6a4`).**
   - **The 30 updates over 100 ms (108 s):**
     - 13 carry CPU work (picture layers and CPU slots). They hold all 10.4 s of the CPU path.
