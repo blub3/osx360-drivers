@@ -43,6 +43,12 @@ int main(void) {
   conf("program /Users/Shared/gl-check\nrows top\nspeed 3\n", P, XAC_BAD_LINE, "an unknown word");
   conf("# a comment\n\n  program /Users/Shared/gl-check   # mine\nrows bottom\n", P, XAC_OK, "comments and blanks");
   conf("program /Users/Shared/gl-check\nrows top", NULL, XAC_NOT_NAMED, "no program name known");
+  expect(xenos_app_conf_parse("program /Users/Shared/gl-check\nrows top\ntextures on\n", P, &c) == XAC_OK && c.textures == 1,
+         "A1b: textures on", (long)c.textures, 0);
+  expect(xenos_app_conf_parse("program /Users/Shared/gl-check\nrows top\n", P, &c) == XAC_OK && c.textures == 0, "A1b: textures off by default",
+         (long)c.textures, 0);
+  expect(xenos_app_conf_parse("program /Users/Shared/gl-check\nrows top\ntextures maybe\n", P, &c) == XAC_BAD_LINE && c.badLine == 3,
+         "A1b: textures maybe refused", (long)c.badLine, 3);
   expect(xenos_app_conf_parse("program /a\nprogram /Users/Shared/gl-check\nrows bottom\nenter 5\nbackoff 32\nforgive 7\n", P, &c) == XAC_OK &&
          c.enter == 5 && c.backoff == 32 && c.forgive == 7 && c.rowsTop == 0, "the settings read", (long)c.enter, (long)c.forgive);
   expect(xenos_app_conf_parse("program /Users/Shared/gl-check\nrows top\n", P, &c) == XAC_OK && c.enter == 2 && c.backoff == 256 &&

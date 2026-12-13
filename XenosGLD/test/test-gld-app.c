@@ -111,12 +111,13 @@ static int move(uint32_t context, XenosRaster *r, int depth) {
 static uint32_t clockHook(void) { static uint32_t t; return t += 1000; }
 static void line(char kind, const char *name, const uint32_t *words, unsigned count) { (void)kind; (void)name; (void)words; (void)count; }
 
+static int setupTextures;                    /* A1b: "textures on" */
 static void setup(int allowDepth) {
   XgsHooks sh = {isStock, line, clockHook};
   XgaHooks ah;
   memset(&ah, 0, sizeof ah);
   ah.memory = memory; ah.drawable = drawable; ah.submit = submit; ah.move = move; ah.line = line;
-  ah.enter = 2; ah.backoffCap = 16; ah.forgive = 64; ah.allowDepth = allowDepth;
+  ah.enter = 2; ah.backoffCap = 16; ah.forgive = 64; ah.allowDepth = allowDepth; ah.textures = setupTextures;
   xenos_gld_slots_setup(&sh);
   xenos_gld_app_setup(&ah);
 }
@@ -223,6 +224,31 @@ int main(void) {
   failSubmit = 0;
   expect(submits == 1 && xenos_gld_app_failures() == 1 && stockCalls(XR_SLOT_TRIANGLES, A) == 9, "a failed submit: Apple's from then on",
          (long)submits, (long)stockCalls(XR_SLOT_TRIANGLES, A));
+
+  /* 9. A1b, "textures on": a textured frame whose container cannot be read (id 0, then a container of zeros) stays Apple's;
+     the context does not fail, and plain frames go on to the GPU */
+  setupTextures = 1;
+  setup(0);
+  reset(&ctxA);
+  {
+    static uint8_t zeros[0x800];
+    const unsigned failedBefore = (unsigned)xenos_gld_app_failures();
+    for (int f = 0; f < 6; f++) {
+      clear(&ctxA);
+      put32(ctxA.state + XGS_S_TARGETS, XGS_TARGET_2D);
+      put32(ctxA.state + XGS_S_CONTAINER_2D, f < 3 ? 0 : addr(zeros));
+      triangles(&ctxA, 1);
+      put32(ctxA.state + XGS_S_TARGETS, 0);
+      flush(&ctxA);
+    }
+    expect(submits == 0 && (unsigned)xenos_gld_app_failures() == failedBefore && stockCalls(XR_SLOT_TRIANGLES, A) == 6,
+           "A1b: textured frames without a readable texture stay Apple's", (long)submits, (long)stockCalls(XR_SLOT_TRIANGLES, A));
+    for (int f = 0; f < 5; f++) { clear(&ctxA); triangles(&ctxA, 1); flush(&ctxA); }
+    expect(submits == 3 && (unsigned)xenos_gld_app_failures() == failedBefore, "A1b: plain frames after them on the GPU (enter 2)",
+           (long)submits, (long)xenos_gld_app_failures());
+  }
+  setupTextures = 0;
+  setup(0);
 
   printf("test-gld-app: %s, %u checks\n", failures ? "FAIL" : "PASS", checks);
   return failures ? 1 : 0;

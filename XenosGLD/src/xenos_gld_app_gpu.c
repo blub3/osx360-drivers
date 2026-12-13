@@ -25,6 +25,7 @@ static XenosAppConf conf;
 static XenosClient client;
 static int clientState;              /* 0 not opened, 1 open, -1 failed */
 static XenosBuffer work, picture;    /* work: commands, then vertices */
+static XenosBuffer textures;         /* A1b: the frame's texture levels (grown, kept) */
 static void (*say)(char, const char *, const uint32_t *, unsigned);
 
 static void note(const char *what, uint32_t a, uint32_t b) {
@@ -96,6 +97,15 @@ static int ready(uint32_t pictureBytes) {
   return 1;
 }
 
+/* A1b: texture memory of at least bytes (4 KiB aligned, as xenos_raster wants), grown and kept like the picture. */
+static int textureRoom(uint32_t bytes) {
+  if (bytes == 0 || textures.size >= bytes) return 1;
+  if (textures.size) xenos_free(&client, &textures);
+  memset(&textures, 0, sizeof textures);
+  if (xenos_alloc(&client, (bytes + 4095) & ~4095u, &textures) != KERN_SUCCESS) { memset(&textures, 0, sizeof textures); return 0; }
+  return 1;
+}
+
 /* Build, submit and wait part by part, then copy the picture into the drawable. 0: done. */
 static int draw(uint32_t context, XenosRaster *r) {
   XenosBands plan;
@@ -110,13 +120,22 @@ static int draw(uint32_t context, XenosRaster *r) {
     d = *found;
   }
   if (!xenos_bands_plan(&plan, r->width, r->height, r->usesDepth || r->clearedDepth)) goto done;
-  if (xenos_raster_vertex_bytes(r) > kVertexBytes || xenos_raster_texture_bytes(r) != 0 || !ready(plan.destBytes)) goto done;
+  if (xenos_raster_vertex_bytes(r) > kVertexBytes || (xenos_raster_texture_bytes(r) != 0 && !conf.textures) || !ready(plan.destBytes) ||
+      !textureRoom(xenos_raster_texture_bytes(r))) {
+    if (xenos_raster_texture_bytes(r) != 0) note("app texture memory", xenos_raster_texture_bytes(r), textures.size);
+    goto done;
+  }
   memset(&m, 0, sizeof m);
   m.vertexGpu = work.gpu + kCommandBytes;
   m.vertexCpu = work.cpu + kCommandBytes / 4;
   m.vertexBytes = kVertexBytes;
   m.pictureGpu = picture.gpu;
   m.memory = rasterMemory;
+  if (xenos_raster_texture_bytes(r) != 0) {           /* A1b */
+    m.textureGpu = textures.gpu;
+    m.textureCpu = textures.cpu;
+    m.textureBytes = textures.size;
+  }
   while (band < plan.bands) {
     const uint32_t from = band;
     XenosCmd cmd;
@@ -174,6 +193,7 @@ int xenos_gld_app_gpu_setup(const char *program, void (*line)(char, const char *
   hooks.line = line;
   hooks.enter = conf.enter; hooks.backoffCap = conf.backoff; hooks.forgive = conf.forgive;
   hooks.allowDepth = 0;
+  hooks.textures = conf.textures;
   xenos_gld_app_setup(&hooks);
   return 1;
 }

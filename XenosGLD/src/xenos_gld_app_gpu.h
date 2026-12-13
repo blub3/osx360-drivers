@@ -15,6 +15,8 @@
  *   rows top|bottom             where the drawable's first row is (U1: not measured; required, no default)
  *   enter N, backoff N, forgive N   xenos_app_policy's settings (defaults 2, 256, 64)
  *   depth off                   the only value until U2 is read (a frame with the depth test on stays Apple's)
+ *   textures on|off             A1b (2026-12-13): unit 0's 2D or rectangle texture handed to G-03's recorder and converted
+ *                               into texture memory at build (default off: a textured frame stays Apple's, as before)
  */
 #ifndef xenos_gld_app_gpu_h
 #define xenos_gld_app_gpu_h
@@ -29,6 +31,7 @@ const char *xenos_app_conf_name(XenosAppConfReason reason);
 typedef struct {
   int rowsTop;
   uint32_t enter, backoff, forgive;
+  int textures;                      /* A1b: "textures on" */
   uint32_t badLine;                  /* the line number of XAC_BAD_LINE */
 } XenosAppConf;
 

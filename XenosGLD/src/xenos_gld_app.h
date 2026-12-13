@@ -34,6 +34,7 @@ typedef struct {
   void (*line)(char kind, const char *name, const uint32_t *words, unsigned count);
   uint32_t enter, backoffCap, forgive;
   int allowDepth;
+  int textures;                      /* A1b: hand unit 0's texture to the recorder (else textured frames stay Apple's) */
 } XgaHooks;
 
 void xenos_gld_app_setup(const XgaHooks *hooks);

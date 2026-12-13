@@ -79,6 +79,21 @@ static int vertices(uint32_t slot, const uint32_t *args, const uint8_t **out, ui
 /* A move. With depth off no drawing of the frame wrote depth (GL writes depth only with the depth test on, and such drawings
    were refused), so the depth so far is the frame's clear: Apple's own clear redoes it, depth bit only, instead of a readback
    (U2 not needed). [guess: the scissor of the redo is the frame's as at its clear] */
+/* A1b: unit 0's texture as G-03's recorder takes it: GLEngine's container (state 4e00 for GL_TEXTURE_2D, 4dfc for the
+   rectangle), the unit's LOD bias (3200) and environment colour (31c4); NULL without "textures on", without a texture, or
+   when the container cannot be read (the recorder then refuses a textured drawing, and the frame is Apple's). */
+static const XenosRasterUnit *unitOf(const uint8_t *state, const XenosGLDState *s, XenosRasterUnit *tu) {
+  uint32_t id, k, w;
+  if (!hooks.textures || (s->targets[0] != XGS_TARGET_2D && s->targets[0] != XGS_TARGET_RECTANGLE)) return NULL;
+  id = xgs32(state + (s->targets[0] == XGS_TARGET_2D ? XGS_S_CONTAINER_2D : XGS_S_CONTAINER));   /* GLEngine's byte order */
+  if (id == 0 || (tu->container = hooks.memory(id, 0x200)) == NULL) return NULL;
+  tu->id = id;
+  w = xgs32(state + XGS_S_UNIT_BIAS);
+  memcpy(&tu->unitBias, &w, 4);
+  for (k = 0; k < 4; k++) { w = xgs32(state + 0x31c4 + 4 * k); memcpy(&tu->envColor[k], &w, 4); }
+  return tu;
+}
+
 static uint32_t act(AppContext *x, XenosAppAction a, uint32_t stock) {
   if (a == XA_DRAW_GPU) return 0;
   if (a == XA_MOVE) {
@@ -139,13 +154,14 @@ uint32_t xenos_gld_app_enter(uint32_t index, const uint32_t *args) {
   if (!x->policy.inFrame) return stock;                /* no clear yet: Apple's, as G-03 says */
   {
     const uint8_t **list = pointers[x - contexts];
+    XenosRasterUnit tu;
     uint32_t count = 0;
     int refused = 1, depth = 0;
     if (state != NULL && vertices(slot, args, list, &count)) {
       xenos_gld_read_state(state, &s);
       xenos_gld_read_raster(state, &rs);
       depth = s.depthTest != 0;
-      refused = xenos_raster_draw(x->frame, slot, list, count, &s, &rs, NULL) != XR_OK || (depth && !hooks.allowDepth);
+      refused = xenos_raster_draw(x->frame, slot, list, count, &s, &rs, unitOf(state, &s, &tu)) != XR_OK || (depth && !hooks.allowDepth);
     }
     return act(x, xenos_app_call(&x->policy, refused || x->frame->reason != XR_OK, depth), stock);
   }
