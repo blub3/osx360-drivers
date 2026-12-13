@@ -4,6 +4,8 @@ Non-GPU platform work on Mac OS X 10.4.11 for the Xbox 360 Slim. GPU results sta
 
 ## Next step
 
+**19:25 (2026-12-13): the hang's cause: I1 proposed (entry "the hang's cause, next test proposed: I1"): move every device interrupt from PIR 0 to PIR 2 at run time, then the five under the storm; the holder's core tells H-dev (the device load on a core with both threads in Tiger) from H-core0. Nothing built; it waits for the lead's word.** Next: build I1 (XenonPlatform 0.0.5d25) on the lead's word; at 22:00 the `a3p` sitting if the owner takes it.
+
 **19:20 (2026-12-13): the 22:00 sheet for `a3p` is written (entry "`a3p` for 22:00"): `a3p-boot-check.sh` (B1 to B5, dry-run in five cases), the run's command line, what a photo must show.** The run is not decided: the owner's words at about 22:00. Next: the hang's cause (host only) until then.
 
 **19:17 (2026-12-13): Leopard's E 68 read (entry "Leopard's E 68 read"): most likely a software reboot (the first run's "Continue" is most likely the kernel's "continuing" in `proc_shutdown`; `launchd` reboots after its own crash; a panic would hang instead), and E 68 from the console's own start with the Leopard disk attached; nothing built (Leopard parked).** Next: the 22:00 sitting for `a3p` (queue 83) if the lead and the owner take it; tonight's long run by `a3p-start.sh` or `night4b.sh` on the owner's words.
@@ -590,6 +592,49 @@ make -C XenonPlatform OSX_VERSION=tiger DARLING_SHELL= AS=/usr/bin/as \
 ```
 
 - Firmware passes no boot-args and the console has no working NVRAM. Test builds enable a feature with a personality property in the test mkext, for example `XenonPmapStats`.
+
+## 2026-12-13: the hang's cause, next test proposed: I1, the device interrupts moved from core 0 to PIR 2 (host only; nothing built, nothing run)
+
+**What the runs so far separate, and what they do not:**
+- **Every hang had both threads of core 0 in Tiger** (PIR 0 and 1), and every named holder is a core 0 thread: PIR 0 four times, PIR 1 twice. All were at place 8, stage 3, after `tlbsync`, at `ptesync`.
+  - Core 1 with both its threads in Tiger (PIR 2 and 3, in 0, 2, 3 and 0, 2, 3, 5) ran 683 min without a hang.
+  - Queue 71: no register difference marks core 0.
+- **What does single out core 0 is the device load.** Every device interrupt goes to PIR 0 (`enableVector`: the PCI bridge's target field is thread 0 only, read). In E47, PIR 0 took 1,167,275 external interrupts against about 50,000 elsewhere (IPIs; queue 71's entry).
+  - Each of them means non-cacheable accesses on core 0: the interrupt controller's acknowledge, priority and EOI registers, the bridge, and the drivers' registers.
+- **The handbook's `ptesync` holds at issue and stops both threads of the core** (correction 6; queue 71's entry).
+  - A non-cacheable access by one thread that does not complete would keep its sibling's `ptesync` from completing. The core would then stand with the lock held at stage 3, as seen six times. This is a hypothesis (call it H-dev), not shown.
+  - Its rival, H-core0, is something about core 0 itself: the boot thread, the firmware's setup of that core, or the GPU's routing.
+- **The runs so far cannot tell H-dev from H-core0:** the device load and core 0 have always been together.
+
+**I1, the test that separates them:**
+- **The setup:** `hw26`'s set (marks only, parts 15, the observer on PIR 4) plus a switch that moves every PCI bridge interrupt to PIR 2 (core 1) after the five are up. Then the five, PIR 0, 1, 2, 3, 5, under `fork-storm.sh`: 120 min or a hang.
+- **The rate to expect:** the five hung after 4.6 and 33.7 min without switches.
+- **Predictions, written before any build:**
+  - **H-dev:**
+    - a hang with the holder on core 1 (PIR 2 or 3) at place 8, stage 3; or none in 120 min if core 1's two threads need the device load *and* something of core 0's;
+    - PIR 2's external count rising instead of PIR 0's, in any case.
+  - **H-core0:** a hang with the holder on core 0, as before, at a rate like the five's.
+  - **A clean 120 min:** the device load on core 0 is needed for the hang. The next run is 0, 2, 3 with the devices on PIR 2, to see whether core 1 then hangs.
+- **Pass criteria for the switch itself (before the 120 min):**
+  - PIR 2's external count rises and PIR 0's drops to IPIs only, within 30 s;
+  - the network (ping), the USB root disk (the recorder's fsync), the SMC (the sensor poll) and the audio keep working;
+  - no stray-vector count rising on PIR 0;
+  - the observer's rows as before.
+
+**The build it needs** (XenonPlatform 0.0.5d25 on `platform/hw1-hangwatch`, from d24, the executable of `hw26`):
+- **Off unless asked:** a plist key `XenonDeviceInterruptMove` (absent = as before). Without it the command is refused, and the boot is always as before. The move is made at run time, after the processors are up, by a new `xhwbeat devirq N` (N = 0 or 2).
+- **`XenonInterruptController`, read and sized:**
+  - a global device PIR (0 by default) replaces the fixed `pir != 0` in the handler's stray-vector test and in the EOI choice;
+  - the device PIR is opened (priority 0) by itself, on an IPI, before the bridge targets are rewritten;
+  - each enabled bridge register's target field is rewritten from `1 << 0` to `1 << N` (`kXenonPCIBridgeRegIntTargetCPUShift`). It is taken to be the logical ID mask [inferred: `enableVector` writes `1 << 8` for thread 0, whose logical ID is 1, and `initCPUBlock` gives PIR n the ID `1 << n`];
+  - the old device PIR then closes to 0x74 at its next EOI;
+  - `enableVector` uses the device PIR for sources enabled later.
+- **Level-triggered sources** (`getVectorType`) dropped in flight on the old thread are taken again by the new one [inferred].
+- **`XenonCPU`:** refuse to stop the device PIR (as `XenonSMPReleaseThread` refuses the observer). The runner moves the devices back to 0 before any stop.
+- **The GPU vector 0x58** is held toward PIR 2 (11-24: with priority 0 there it panicked once). On the device PIR it takes the same path thread 0 has today: dispatched, or silenced at the GPU when no driver is registered. XenosGPU is not loaded in `hw26`.
+- **Size:** about 100 lines in three files plus the tool's subcommand. A host check of the bridge-word arithmetic, the G5 build, the mkext rule, decision 34, Tiger's link check, and a dry-run runner (next11 with a `DEVIRQ=2` step after the five are up).
+
+**Not done:** nothing built. This waits for the lead's word. It is a change in the interrupt path, and the run needs the owner's words (more than one processor).
 
 ## 2026-12-13: `a3p` for 22:00: the boot check `a3p-boot-check.sh`, the run's command line, and what a photo must show (the lead's request after it checked row 83, received before 19:18; nothing run)
 
