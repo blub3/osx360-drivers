@@ -999,8 +999,18 @@ mid-line, and `dmesg` holds only `XenonPE::handleFramebufferTimer` lines
 
 ## Next step
 
-0. Leopard: wait for the lead's word on the two proposals of 22:19 (the
-   hand-load row, or composing the Leopard-only archive on the G5).
+0. Leopard: `XenonEthernet/tools/leo-kext-try.sh` (`329f54a`) is the
+   hand-load try, given to the lead at 22:27 with both bundles from `XLAP.MKE`.
+   Its pass criteria are in its head. Install is only after a pass and on the
+   owner's y. It has not run on a Mac; a fake run on the host with stub
+   commands passed every path. The owner decides whether it runs.
+   - An install alone probably does not load the driver at the next start: the
+     archive's copy is tried before the root, and the installed copy's
+     personality is a duplicate (xnu-1228.15.4 `IOCatalogue::addDrivers`).
+   - Proposed instead: a Leopard archive without our XenonEthernet and
+     XenonAudio, so kextd loads the installed ones; or the archive with
+     Leopard's IONetworkingFamily. Next: read the try's record when the lead
+     names it.
    `nw5c` passed (queue 41); `network/main-counters` is ready for the lead's
    check and merge.
 1. The `nw1s` sitting (queue entry 28, formerly `nw1r`): ready; its start
