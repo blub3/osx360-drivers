@@ -4,6 +4,8 @@ Non-GPU platform work on Mac OS X 10.4.11 for the Xbox 360 Slim. GPU results sta
 
 ## Next step
 
+**20:54 (2026-12-13): Leopard's E 68 read further (entry "the restart needs no crash"): with AltiVec hidden, launchctl's SIGILL leaves PID 1 idle and its 30 s idle timeout reboots; the fix is `altivec`'s. Reading stops here (the lead: until 21:40). From 22:00 only the `a3p` run (queue 88a).**
+
 **20:49 (2026-12-13): the graphics pane read (entry "what empties System Profiler's graphics pane"): the reporter skips a display-class PCI device whose class-code is exactly 0x038000, and `xenos@2` has that value; the IONDRVDevice tests are details. Smallest change: the class-code property (0x030000 or 0x030200) set by XenonPCI behind a key; not built, waits for the lead. From 22:00 only the `a3p` run (queue 88a).**
 
 **20:44 (2026-12-13): the IODTNVRAM question answered (entry "why `ioreg -l` stops at `options`"): no controller, so no variables; the smallest fix is a RAM image behind a key (designed, not built); the graphics pane does not depend on it. Next: from 22:00 only the `a3p` run (queue 88a); building the NVRAM image only on the lead's word.**
@@ -600,6 +602,48 @@ make -C XenonPlatform OSX_VERSION=tiger DARLING_SHELL= AS=/usr/bin/as \
 ```
 
 - Firmware passes no boot-args and the console has no working NVRAM. Test builds enable a feature with a personality property in the test mkext, for example `XenonPmapStats`.
+
+## 2026-12-13: Leopard's E 68, read further: the restart needs no crash, launchd's 30 s idle shutdown is enough (reading only, host; up to 20:54 by `date`)
+
+The lead's "the E 68 reading for Leopard as far as it goes", after the graphics pane. This adds to the entry of 19:17, "Leopard's E 68 read". Sources: launchd-258.25 (`launchd.c`, `launchd_core_logic.c`, `launchd_runtime.c` and `.h`, `launchctl.c`) and our XenonSMC. The 19:17 copies were not on disk, so they were fetched again.
+
+**Every way Leopard's PID 1 and its first job end a boot after the root mount** [read]:
+1. **PID 1 crashes** (SIGBUS, SIGSEGV, SIGILL, SIGFPE) → `sample`, then "We crashed …" (queued, not on the screen), `sync()`, `sleep(3)`, `reboot(0)`: a **restart**.
+2. **SIGTERM to PID 1, or a `reboot2()` request from a root process** → `launchd_shutdown()` → every job stopped → `reboot(flags)` (`launchd_core_logic.c` l. 782 to 785, and l. 5718 to 5720 for `reboot2`).
+3. **launchd's idle timeout.**
+   - PID 1's message loop waits with a timeout of `RUNTIME_ADVISABLE_IDLE_TIMEOUT` = **30 s** whenever its busy count is 0 (`launchd_runtime.c` l. 1002 to 1007, `.h` l. 74).
+   - When that timeout runs out with the count still 0, it calls `launchd_shutdown()` (l. 1023 to 1026).
+   - The root job manager adds no reference of its own (`jobmgr_new`, l. 4580: only a manager with a parent does). Every started job adds one (l. 2684), and every reaped job takes it back (l. 2206).
+   - The shutdown ends in `reboot(jm->reboot_flags)`. Nothing set the flags, so this is presumably 0, `RB_AUTOBOOT`: a **restart**.
+4. **`launchctl bootstrap` halts:** "fsck failed!" (both `fsck -p` and `fsck -fy` failed) → `reboot(RB_HALT)`. The same happens after `/etc/rc.cdrom` or a failed netboot. A **halt**: our XenonSMC turns `kPEHaltCPU` into an SMC power-off, and `kPERestartCPU` into the soft reboot (`XenonSMC_Platform.cpp`). Whether the `lgp1` archive carried this XenonSMC was not compared.
+5. **PID 1 exits or its exec fails** → kernel panic → hang (entry of 19:17).
+
+**The order inside `launchctl bootstrap -S System`, PID 1's first and only job** [read, `launchctl.c` l. 1388 to 1548]:
+- sysversion, hostname, loopback, `/etc/sysctl.conf`;
+- `do_potential_fsck` (`fsck -p`, then `mount -uw /`);
+- `mount -vat nonfs`, `dirhelper`, audit, BootCache;
+- `_vproc_set_global_on_demand`;
+- then `load_and_unload_cmd`, whose `launch_msg` is the first. The altivec thread's scan found that `launchd_msg_send` in libSystem runs `vxor` as its 14th instruction, before any branch, and predicted SIGILL there at the latest with AltiVec hidden (shared note `altivec-leopard-vecscan-2026-12-12.md`, their reading).
+
+**So with AltiVec hidden, as on `lgp1`, the most likely chain is** [inferred from the reads above]:
+1. `launchctl` dies of SIGILL at its first `launch_msg`, before any LaunchDaemon is loaded.
+2. PID 1 reaps it normally. Its own vector words sit only in `job_reap`'s anonymous-job and wait4-failure branches (the `memset` of `ru`, l. 2165 to 2196), and neither runs here.
+3. The busy count drops to 0, and 30 s later the idle timeout calls `launchd_shutdown()`. With no jobs left, that ends in `reboot(RB_AUTOBOOT)`.
+4. The kernel prints "syncing disks", "Killing all processes" and "continuing" (the first run's "Continue"), then `PEHaltRestart(kPERestartCPU)` → XenonSMC's soft reboot.
+5. The console starts its own system → E 68 with the Leopard disk attached (cause still unknown).
+
+- This needs no crash of PID 1. It explains why nothing from a LaunchDaemon (loginwindow, WindowServer) ever appears, and why the restart comes after a pause rather than at once.
+- **The alternative, a halt** (path 4: `fsck_hfs` itself crashing → "fsck failed!" → power-off), would switch the console off, not show its error screen. That fits the owner's account less well.
+
+**What would tell, cheaper than the 19:17 list** (nothing built, Leopard parked):
+- **The time from "BSD root" to the shutdown lines.**
+  - About 30 s plus the fsck: the idle shutdown.
+  - About 3 s after a crash: PID 1's own crash.
+  - The owner's video of 11:14 could show this, if it is kept.
+- **The Leopard disk's `/var/log/launchd-pid1.crash`** (written by `sample` on a PID 1 crash, once the root is writable) and `/cores`. This means reading the disk on the G5 or the PC, which needs the owner's hands.
+- **The fix belongs to `altivec`** (AltiVec visible or emulated on Leopard), not to the platform. The 19:17 step 2 (XenonSMC printing the PEHaltRestart type and the caller) would still name `launchd` in both restart paths, so it cannot split them. The 30 s can.
+
+**Saved**, never run, read with `python3 -I`: `session-baseline/2026-12-13-e68-src/`, from https://raw.githubusercontent.com/apple-oss-distributions/launchd/launchd-258.25/launchd/src/ (`launchd.c`, `launchd_core_logic.c`, `launchd_runtime.c`, `launchd_runtime.h`, `launchctl.c`) and https://raw.githubusercontent.com/apple-oss-distributions/xnu/xnu-1228.15.4/ (`bsd/kern/kern_shutdown.c`, `bsd/kern/bsd_init.c`, `osfmk/ppc/trap.c`; fetched, not used beyond the 19:17 reading).
 
 ## 2026-12-13: what empties System Profiler's graphics pane, and the smallest change that would fill it (reading and two looks; nothing built or changed; up to 20:49 by `date`)
 
