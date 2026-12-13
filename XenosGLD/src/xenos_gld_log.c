@@ -436,7 +436,11 @@ static uint32_t wrapDrawable(ARGS) {
   if (appOn) {
     uint32_t result = stock[kGLD_gldAttachDrawable](PASS);
     int saved = errno;
-    if (result == 0) xenos_gld_app_gpu_attach(a, b, c);   /* the drawable the stock renderer took */
+    /* A1 (2026-12-13): GLEngine takes 0 to 4 as attached, and the stock renderer answers 2 for an attached drawable
+       (docs/gpu-tiger-gl-stack.md, G1); until r13 only 0 counted here, so run 4's two drawables were dropped and no frame began */
+    const uint32_t words[3] = {a, b, result};
+    line('D', "app attach", words, 3);
+    if (result <= 4) xenos_gld_app_gpu_attach(a, b, c);   /* the drawable the stock renderer took */
     else xenos_gld_app_gpu_attach(a, 0, 0);
     errno = saved;
     return finish(kGLD_gldAttachDrawable, result);
