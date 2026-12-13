@@ -656,6 +656,18 @@ static void screenDirect(void) {
       r = xenos_gpu_exec_screen_compose_clipped(layers, 3, -30, 100, clips, 2, &fence);
       expect(r == XD_GPU_OK && g->keptNew == was.keptNew + 1 && g->changedSame == was.changedSame && g->changedNew == was.changedNew,
              "texlog: unchanged at a new revision", (long)(g->keptNew - was.keptNew), 0);
+      {                                  /* r14: a miss for another part of a texture the cache holds */
+        was = *g;
+        for (i = 0; i < 3; i++)
+          if (layers[i].layer.kind == XC_COPY) layers[i].layer.srcX += 8;   /* the key's part (unscaled copies here) */
+        r = xenos_gpu_exec_screen_compose_clipped(layers, 3, -30, 100, clips, 2, &fence);
+        expect(r == XD_GPU_OK && g->missHeld > was.missHeld && g->missOther == was.missOther && g->missPicture == was.missPicture &&
+               g->missHeldBytes > was.missHeldBytes, "texlog: another part of a held texture", (long)(g->missHeld - was.missHeld),
+               (long)(g->missOther - was.missOther));
+        for (i = 0; i < 3; i++)
+          if (layers[i].layer.kind == XC_COPY) layers[i].layer.srcX -= 8;
+        expect(g->missOther + g->missHeld + g->missPicture > 0, "texlog: misses counted", (long)g->missOther, (long)g->missHeld);
+      }
       xenos_gpu_exec_texlog(0);
       expect(xenos_gpu_exec_texlog_counts() == NULL, "texlog: off again", 0, 0);
     }

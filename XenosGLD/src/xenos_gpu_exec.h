@@ -75,6 +75,11 @@ typedef struct {
   uint32_t keptSame, keptNew;                 /* nothing changed at an unchanged revision (the hash a route could skip), at a new one */
   double keptSameBytes;                       /* texel bytes hashed in keptSame uses */
   uint32_t lastName, lastPicture, lastRevision, lastWas, lastBands;   /* the latest changedSame use */
+  /* r14 (2026-12-13, queue 77: 4,324 of 5,543 misses under a new key): each cache miss, by what it staged: a copy of the CPU
+     picture; a texture the cache already holds under another part (name, picture, row, format and type equal, the part
+     differs: a whole-texture key would have found it); any other texture */
+  uint32_t missPicture, missHeld, missOther;
+  double missPictureBytes, missHeldBytes, missOtherBytes;
 } XenosTexLogCounts;
 void xenos_gpu_exec_texlog(int on);
 /* "stagetime" (measurement only): 1 times staging's parts per update into xenos_gpu_exec_pace (hashUS ... arenaUS). */

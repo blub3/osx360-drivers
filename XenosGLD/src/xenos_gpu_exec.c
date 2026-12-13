@@ -108,6 +108,23 @@ void xenos_gpu_exec_texlog(int on) {
   texLogClock = 0;
 }
 const XenosTexLogCounts *xenos_gpu_exec_texlog_counts(void) { return texLogOn ? &texLog : NULL; }
+/* r14: a miss, by what it staged (XenosTexLogCounts) */
+static void texLogMiss(const uint32_t key[11], int fromPicture, uint32_t bytes) {
+  uint32_t i, k;
+  if (fromPicture) { texLog.missPicture++; texLog.missPictureBytes += bytes; return; }
+  for (i = 0; i < XTC_MAX_ENTRIES; i++) {
+    const XtcEntry *e = &texCache.entry[i];
+    int part = 0;
+    if (!e->used || e->key.word[0] != key[0] || e->key.word[1] != key[1] || e->key.word[2] != key[2] || e->key.word[9] != key[9] ||
+        e->key.word[10] != key[10])
+      continue;
+    for (k = 3; k <= 8; k++) part |= e->key.word[k] != key[k];
+    if (part) { texLog.missHeld++; texLog.missHeldBytes += bytes; return; }
+  }
+  texLog.missOther++;
+  texLog.missOtherBytes += bytes;
+}
+
 static void texLogUse(const uint32_t key[11], uint32_t revision, uint32_t bandsWrittenBefore, uint32_t bandsKeptBefore, uint32_t bytes) {
   TexLogSource *found = NULL, *oldest = &texLogSource[0];
   const uint32_t written = texCache.counts.bandsWritten - bandsWrittenBefore, kept = texCache.counts.bandsKept - bandsKeptBefore;
@@ -369,12 +386,13 @@ static int drawLayersClipped(const XenosDisplayLayer *layers, uint32_t count, co
       key.word[7] = l->srcW; key.word[8] = l->srcH; key.word[9] = l->texture.format; key.word[10] = l->texture.type;
       xenos_compose_source_size(l, &w, &h);
       {
-        const uint32_t writtenBefore = texCache.counts.bandsWritten, keptBefore = texCache.counts.bandsKept;
+        const uint32_t writtenBefore = texCache.counts.bandsWritten, keptBefore = texCache.counts.bandsKept, missesBefore = texCache.counts.misses;
         t0 = now();
         if (xtc_use(&texCache, &key, layers[i].texels, w, h, &gpu, &pitch) && xenos_2d_linear_init(src, gpu, w, h, pitch, XENOS_2D_ARGB))
           staged = 1;
         xenos_gpu_exec_seconds[0] += now() - t0;
         if (texLogOn && !l->fromPicture) texLogUse(key.word, l->texture.revision, writtenBefore, keptBefore, w * h * 4);
+        if (texLogOn && texCache.counts.misses != missesBefore) texLogMiss(key.word, l->fromPicture, w * h * 4);
       }
     }
     if (!staged) {
