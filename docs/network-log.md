@@ -1042,8 +1042,32 @@ mid-line, and `dmesg` holds only `XenonPE::handleFramebufferTimer` lines
    - Entry `lna1` and its names were reserved by the lead at 22:55. Queue row
      100 was written at 22:58; the lead combines it with `platform`'s rows
      98/99. Nothing is staged.
-   - 23:00: Leopard got the network after `leo-net-up.sh`: `en3` is UP and
-     active at 100baseTX full-duplex, and SSH works.
+   - Run 3 (the lead's `leo-net-up.sh`, the owner's hands, 22:57:17 to
+     22:58:03, Leopard 10.5.8 on `lap1`): all five checks passed.
+     - E3 PASS: 1 instance, `en3`.
+     - E4 PASS: up and active after 0 s. `ipconfig set` alone raised UP, so
+       the `ifconfig up` fallback was not used.
+     - E5 PASS: an address by DHCP; the script's counter said 1 s.
+     - E6 PASS: the router answered 3 of 3.
+     - E7 PASS.
+     - The progress file shows 36 s between "E4 checked" and the ping. The
+       counter counts loop rounds, not time, so `ipconfig` probably waited
+       [inferred].
+     - From the PC: SSH login and sudo work; `en3` is at 100baseTX
+       full-duplex; ping 3 of 3.
+   - **Row 97 is a PASS in three runs.** Run 1 loaded the driver with no
+     instance, run 2 attached it, run 3 brought the network up.
+   - Installed by the lead at 23:04 over SSH, on the owner's order of
+     23:03:01: XenonEthernet in Leopard's `/System/Library/Extensions`,
+     root:wheel, 755/644.
+     - The exec is `7b58cbf1…`. The plist `abd0e691…` is XLAP's plus the
+       personality key `XenonInstalledCopy`.
+     - The no-load test said "appears to be loadable", and kextd re-read the
+       folder at 23:04:31.
+     - My variant (`OSX360InstalledCopy`, `1fc9f02a…`) stays only as a record
+       in `session-baseline/2026-12-13-leo-net-install/`.
+   - The installed XenonAudio is au11's, with IOProbeScore 2000 and a marker
+     key, so the archive's old personality cannot win (the lead's report).
    - For the next Leopard start on `lap1`, the lead asked about an installed
      copy with one extra personality key. I answered yes: key
      `OSX360InstalledCopy` = "Leopard disk", plist `1fc9f02a…`, exec
