@@ -636,6 +636,8 @@ static void screenDirect(void) {
       g = xenos_gpu_exec_texlog_counts();
       r = xenos_gpu_exec_screen_compose_clipped(layers, 3, -30, 100, clips, 2, &fence);      /* the sources' first uses */
       expect(r == XD_GPU_OK && g && g->first >= 1 && g->changedSame == 0, "texlog: first uses", g ? (long)g->first : -1, 0);
+      expect(g && g->missOther >= 1 && g->missOtherSeen == 0, "texlog: first misses are other, of a texture never seen (r15)",
+             g ? (long)g->missOther : -1, g ? (long)g->missOtherSeen : -1);
       was = *g;
       r = xenos_gpu_exec_screen_compose_clipped(layers, 3, -30, 100, clips, 2, &fence);
       expect(r == XD_GPU_OK && g->keptSame > was.keptSame && g->changedSame == 0 && g->changedNew == 0 && g->keptNew == 0,

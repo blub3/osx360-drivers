@@ -80,6 +80,8 @@ typedef struct {
      differs: a whole-texture key would have found it); any other texture */
   uint32_t missPicture, missHeld, missOther;
   double missPictureBytes, missHeldBytes, missOtherBytes;
+  uint32_t missOtherSeen;                 /* r15: of missOther, a texture seen before (its entries gone since) */
+  double missOtherSeenBytes;
 } XenosTexLogCounts;
 void xenos_gpu_exec_texlog(int on);
 /* "stagetime" (measurement only): 1 times staging's parts per update into xenos_gpu_exec_pace (hashUS ... arenaUS). */

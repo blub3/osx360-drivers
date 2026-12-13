@@ -109,6 +109,7 @@ void xenos_gpu_exec_texlog(int on) {
 }
 const XenosTexLogCounts *xenos_gpu_exec_texlog_counts(void) { return texLogOn ? &texLog : NULL; }
 /* r14: a miss, by what it staged (XenosTexLogCounts) */
+enum { TEXLOG_SEEN = 1024 };
 static void texLogMiss(const uint32_t key[11], int fromPicture, uint32_t bytes) {
   uint32_t i, k;
   if (fromPicture) { texLog.missPicture++; texLog.missPictureBytes += bytes; return; }
@@ -123,6 +124,18 @@ static void texLogMiss(const uint32_t key[11], int fromPicture, uint32_t bytes) 
   }
   texLog.missOther++;
   texLog.missOtherBytes += bytes;
+  /* r15: "other" split: a texture (name, picture, row, format, type) seen before in this log (all its entries gone since:
+     evicted or replaced), or never */
+  {
+    static uint32_t seen[TEXLOG_SEEN][5], seenCount, seenNext;
+    for (i = 0; i < seenCount; i++)
+      if (seen[i][0] == key[0] && seen[i][1] == key[1] && seen[i][2] == key[2] && seen[i][3] == key[9] && seen[i][4] == key[10]) {
+        texLog.missOtherSeen++; texLog.missOtherSeenBytes += bytes; return;
+      }
+    seen[seenNext][0] = key[0]; seen[seenNext][1] = key[1]; seen[seenNext][2] = key[2]; seen[seenNext][3] = key[9]; seen[seenNext][4] = key[10];
+    seenNext = (seenNext + 1) % TEXLOG_SEEN;
+    if (seenCount < TEXLOG_SEEN) seenCount++;
+  }
 }
 
 static void texLogUse(const uint32_t key[11], uint32_t revision, uint32_t bandsWrittenBefore, uint32_t bandsKeptBefore, uint32_t bytes) {

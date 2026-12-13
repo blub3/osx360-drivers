@@ -292,8 +292,9 @@ static void cacheReport(int when) {
           (unsigned)g->lastWas, (unsigned)g->lastBands);
     if (g)
       SAY("display: texlog misses (r14): %u copies of the CPU picture (%.1f MiB), %u textures held under another part (%.1f MiB), "
-          "%u other (%.1f MiB)\n", (unsigned)g->missPicture, g->missPictureBytes / 1048576.0, (unsigned)g->missHeld,
-          g->missHeldBytes / 1048576.0, (unsigned)g->missOther, g->missOtherBytes / 1048576.0);
+          "%u other (%.1f MiB; of them %u of a texture seen before, %.1f MiB)\n", (unsigned)g->missPicture, g->missPictureBytes / 1048576.0,
+          (unsigned)g->missHeld, g->missHeldBytes / 1048576.0, (unsigned)g->missOther, g->missOtherBytes / 1048576.0,
+          (unsigned)g->missOtherSeen, g->missOtherSeenBytes / 1048576.0);
   }
 }
 /* B-03's next form: the pointer holds (b07) and the lazy direct counts, at the end (when = 1) and at a give-up of the screen
