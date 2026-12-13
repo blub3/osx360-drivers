@@ -133,6 +133,21 @@ The tasks of `docs/GPU-DRIVER-ROADMAP.md`. Update a row exactly as the rows abov
 
 Newest first.
 
+- **2026-12-13 21:45, host work while the Xbox is on a Leopard try: a windowed GL frame's way to the screen, and the resident-texture log check.**
+  - **Tiger's path** (the 10.4u SDK's libGLSystem keeps its object names and imports):
+    - Apple's generic renderer leaves the window to libGLSystem. GLDriver's window imports are only gls* (glsAssignDrawable, glsAttachColorBuffer, glsSwapBuffers).
+    - gls_drawable makes the GL surface a private window server window of its own (CGSNewWindow, CGSSetWindowDepth, CGSSetWindowShape, CGSBindSurface).
+    - gls_swap locks that window's bits (CGSLockWindowBits), copies the frame in, unlocks, and calls CGSFlushSurface.
+    - So a frame reaches the screen only when the window server shows that surface window on the flush.
+  - **Without level 2** (the owner's Chess look): a move of the window shows the right position, so the bits are current. The flush is what fails: either the swap does not reach CGSFlushSurface, or the window server does not redraw on it.
+  - **With level 2** (display log of 21:26 to 21:29): Chess's window came as updates 497 and 498 (640x583 and 640x605 at 350,92; 2 and 3 batches; direct check exact), with no texture of the surface's size among the logged drawings. Our compositor composed Chess's main window (white) and never received the surface window's bits.
+  - **XenonCoreGraphics' accelerator** (a diagnostic surface client) is in `smp6c` only, so it is not involved.
+  - **New probe, queue 94** (waits for the Xbox back on Tiger): `gl-swaps` (a colour per swap, each counted in Tiger's framebuffer) with `cgs-spy.dylib` (libGLSystem's window server calls logged with their results); `tools/gpu/swaps.sh`. `gl-cube`'s 12-04 "window shown" checked only the last frame, 500 ms after its last swap.
+  - **The resident-texture log check (step A's question: is GLEngine's revision word a complete change signal?): not decidable from the logs.**
+    - texlog's "changed" means cache bands written, and a miss writes every band.
+    - So "changed at the same revision" counts re-staged evictions too. In q79's Dock: 1,120 changed at the same revision against 6,576 misses of textures held under another part or seen before. In 81's A1: 1,499 against 7,426. Every same-revision change can be a miss.
+    - Step A needs a hash per GL texture kept across evictions (in TexLogSource) and compared at each use, whatever the cache did. That is a small logging-only change.
+- **Next step:** queue 94 when the Xbox is back on Tiger; then step A's per-texture hash (host), and the App GLD over the generic renderer.
 - **2026-12-13 21:30, queue 87 (the owner's blind Dock A/B, r19 against r16, both with shear). Tested on Xbox 360 Slim running Mac OS X 10.4.11.** The owner preferred r19, blind.
   - **The owner's words:** r19 (X) "definitely faster but still not smooth. But better than the runs before."; r16 (Y) "Not that fast and unsmoother as the last one but faster as the earlier tries."
   - **Numbers,** over a minute of the owner's genies each:
@@ -153,7 +168,7 @@ Newest first.
   - **Chess, Apple's renderer alone:** the board draws once, and a move does not show until the window is moved ("No it is not updated at all", "moving the window redraws the field correct").
   - **Chess with level 2 on:** a white window. Its frame and title are drawn, the content stays empty, and moving it or a new game does not help.
   - **What this means:** a windowed GL surface's way to the screen is missing in both. Without level 2 the surface reaches the screen only on a recompose; with level 2, never. This is the first item for application OpenGL, before the App GLD over the generic renderer (queue 93).
-- **Next step:** how a windowed GL surface reaches the screen on Tiger (the surface flush between GLEngine, CoreGraphics and WindowServer), first without level 2 (Chess's missing updates), then with it (the white window); then r19 for main with the Dock A/B as its eye test.
+- **Was next step:** how a windowed GL surface reaches the screen on Tiger (the surface flush between GLEngine, CoreGraphics and WindowServer), first without level 2 (Chess's missing updates), then with it (the white window); then r19 for main with the Dock A/B as its eye test.
 - **2026-12-13 21:00, queue 93 (Chess on Apple's generic renderer, logged). Tested on Xbox 360 Slim running Mac OS X 10.4.11.** PASS, user space only.
   - **Loading:** in a GL_RESOURCES folder a GLD bundle loads only in the flat form (the executable alone in the .bundle folder); the Contents form was skipped without a word.
   - **Chess attaches its window to the generic renderer 0x20200** (type 0x50, depth 16). It draws when the board changes, not continuously: 211 gldUpdateDispatch in 0.8 s, then nothing for 28 s.
