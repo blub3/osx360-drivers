@@ -14,10 +14,11 @@ DRY=0; [ "${1:-}" = --dry ] && { DRY=1; shift; }
 phase=${1:?usage: q83-run.sh [--dry] round|eye|eyestop|remove|cut [a|b|c|d|e|f]}
 PART=${2:-}
 case $phase in round|cut|eye|eyestop) case $PART in a|b|c|d|e|f) ;; *) echo "q83-run: $phase needs a or b"; exit 2;; esac;; esac
-top=$(cd "$(dirname "$0")/../../.." && pwd); here=$top/osx360-drivers; work=$top/gpu-work/q83/${PART:-none}
+top=$(cd "$(dirname "$0")/../../.." && pwd); here=$top/osx360-drivers; work=$top/gpu-work/${Q83_WORK:-q83/${PART:-none}}   # Q83_WORK (2026-12-13 22:00): another folder under gpu-work, so a later sitting keeps 87's
 D=; [ $DRY = 1 ] && D=--dry
 GLDA=osx360-build/gpu/r16-out/GLDriverXenos-direct; GLDAMD5=381e1642537298dca1f8b131daa5e240
-GLDB=osx360-build/gpu/r19-out/GLDriverXenos-direct; GLDBMD5=${Q83_GLDB_MD5:-1e9279781fe8671fedc57450388c5e2f}   # r19, built 19:31 (d4546a9 + 45996dd), 34 PASS
+GLDB=${Q83_GLDB:-osx360-build/gpu/r19-out/GLDriverXenos-direct};   # Q83_GLDB with Q83_GLDB_MD5: another build in r19's place
+ GLDBMD5=${Q83_GLDB_MD5:-1e9279781fe8671fedc57450388c5e2f}   # r19, built 19:31 (d4546a9 + 45996dd), 34 PASS
 PLUG=osx360-build/tools-out/null2d/XenosNull2D.plugin; PLUGMD5=9ebd189035ec3f384871720f9d1a2270
 LINEA='direct 2147483647 2073600 9 paced cache lazy private pictures alphazero texlog reuse quick filter frac warp layers'
 CONF=/Library/OSX360/XenosGLD.conf; OFF=/Library/OSX360/GPU-OFF
@@ -49,6 +50,7 @@ round|eye)
   case $PART in a|c|f) G=$GLDA; GM=$GLDAMD5;; *) G=$GLDB; GM=$GLDBMD5;; esac   # queue 87, the owner's Dock with shear: e r19, f r16
   # queue 85: 80b's line, where the warps are, without texlog (it only logs): 113 characters, l2-install takes under 120
   LINE=$LINEA; SH=0; case $PART in c|d) LINE="${LINEA/ texlog/} shear"; SH=1;; e|f) LINE="${LINEA/ texlog/} shear"; SH=1;; esac
+  if [ -n "${Q83_LINE:-}" ]; then LINE=$Q83_LINE; case " $LINE " in *" shear "*) SH=1;; *) SH=0;; esac; fi   # Q83_LINE: another conf line
   [ "$GM" = unknown ] && stop "the r19 md5 is not set (Q83_GLDB_MD5)"
   installed=$(xbox "[ -e /System/Library/Extensions/GLDriverXenosLog.bundle ] && echo yes || echo no")
   [ "$installed" = yes ] && { "$here/tools/host/l2-install.sh" $D remove || stop "remove before install"; }
