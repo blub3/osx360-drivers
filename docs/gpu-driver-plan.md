@@ -133,13 +133,22 @@ The tasks of `docs/GPU-DRIVER-ROADMAP.md`. Update a row exactly as the rows abov
 
 Newest first.
 
+- **2026-12-13 21:00, queue 93 (Chess on Apple's generic renderer, logged). Tested on Xbox 360 Slim running Mac OS X 10.4.11.** PASS, user space only.
+  - **Loading:** in a GL_RESOURCES folder a GLD bundle loads only in the flat form (the executable alone in the .bundle folder); the Contents form was skipped without a word.
+  - **Chess attaches its window to the generic renderer 0x20200** (type 0x50, depth 16). It draws when the board changes, not continuously: 211 gldUpdateDispatch in 0.8 s, then nothing for 28 s.
+  - **Its drawing, by slot:** clear 2, triangles 29, strips 106, quads 59, quad strips 571, pointers (arrays) 101. All are slots the recorder knows. No flush, finish or swap slot and no gldFlush were seen, so how its window is shown is still open.
+  - **Order for A1, from a real program:**
+    1. The App GLD wraps the generic renderer too (a window with depth 16).
+    2. A frame's end without flush or swap.
+    3. Then the states per drawing: lighting, textures, depth.
+- **Next step:** queue 87 with the owner; then the App GLD over the generic renderer, starting with how Chess's window is shown.
 - **2026-12-13 20:54, queue 92 (Chess.app through the App GLD r21, in the console session). Tested on Xbox 360 Slim running Mac OS X 10.4.11.** FAIL by its first criterion; the question changed.
   - **What happened:** Chess reached the App GLD in both runs (by its real path, `app on`). It made its context and textures (54 textures, 165 levels, 110 modifications), then called nothing on our renderer: no attach, no flush in 30 s. It quit cleanly; HEALTH PASS.
   - **Why, most likely:**
     - Its first pixel-format requests ask for a window (attribute 0x50) with 16-bit depth, and the wrapped float renderer 0x20400 (depth 32 only) answers with no format.
     - A1's folder also holds Apple's generic renderer 0x20200 (depths with 16 bits), so CGL most likely gave the window that one, and Chess drew there, unseen by us. Flurry in 84 and 86 is likely the same.
   - **The A1 order changes:** a real program reaches the App GLD only if it also wraps the generic renderer, or answers window and 16-bit-depth requests itself. The next host step is a log-only wrap of 0x20200, to list what Chess really calls and with which states. Then depth (the cheap shadow through `gldUpdateDispatch`), the hold after a move, and textures, in the order that list shows.
-- **Next step:** queue 87 with the owner; then the log-only wrap of the generic renderer for Chess.
+- **Was next step:** queue 87 with the owner; then the log-only wrap of the generic renderer for Chess.
 - **2026-12-13 20:49, queue 91 (`mask-probe`, user space only). Tested on Xbox 360 Slim running Mac OS X 10.4.11.** PASS.
   - **Where things are:** the GLD's context is the CGL context + 0x1600, and its +0xd8 holds the state block.
   - **What `glColorMask` touches:** exactly one word in the CGL context, the record and the state block, the mask itself at state + 0x2e40.
