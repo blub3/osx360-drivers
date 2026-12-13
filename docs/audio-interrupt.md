@@ -2099,7 +2099,51 @@ lead switches the stick's default at the end of today's sitting.
 - **The page count of an `au11` cache boot:** not in my records (my scripts do not read the
   `vm_page_bootstrap` line); the lead reads it at the next `au11` boot.
 
-### Next step
+### Next step (superseded at 23:07 below)
 
 The lead's merge check of `audio/main-au11`. On the lead's word: the tone test's files and player
 (host and G5 only).
+
+## 2026-12-13 22:25: XenonAudio against Leopard 10.5.8 (the G5, host only)
+
+The lead's question of 22:21 (Leopard reached the desktop on `lap1`, `XLAP.MKE`; XenonAudio not
+loaded: its family is not in Leopard's start set). On the G5 (10.5.8 9L31a), in
+`~/osx360-build/audio/lap1/`, nothing committed:
+
+- `XLAP.MKE` (`2d0e31bd…`) carries the **old** default XenonAudio (exec `1b5beed2…`, plist
+  `dad0817c…`, keys off). Checked with it: `au11`'s (exec `5b64665b…`, plist `1d3b846c…`).
+- Libraries, each asked at 1.1, all in range on 10.5.8: IOAudioFamily 1.6.9fc5 (compatible from
+  1.1d25), IOPCIFamily 2.6, `com.apple.kernel.iokit` and `com.apple.kernel.libkern` 7.9.9 (the
+  last three compatible from 1.0.0b1).
+- Imports by name: 562 (the same list for both binaries); 18 not defined on 10.5.8, all reserved
+  vtable slots (IOAudioEngine 1 to 12, IOAudioDevice 3 to 5, IOService 3 and 4, IORegistryEntry 5)
+  that the kext linker fills.
+- As a normal user: `kextload -n -t -z` "appears to be loadable"; the no-load link with every
+  loaded kext's address: exit 0 for both. 10.5's IOAudioFamily depends on
+  `com.apple.kext.OSvKernDSPLib`.
+- Advice given: load `au11`'s, not `XLAP.MKE`'s; root:wheel; no unload while in use.
+
+## 2026-12-13 23:07: XenonAudio ran on Leopard (the lead's hand-load; the owner's ears asked)
+
+From the lead (not my run): on `lap1`, Leopard 10.5.8 on the Xbox, hand-loaded over SSH at
+23:04:43 on the owner's words of 23:03:01.
+
+- The bundle: `au11`'s exec `5b64665b…` with plist `e8fd8d4a…` = `1d3b846c…` plus the lead's two
+  changes for Leopard: IOProbeScore 2000 (from 1000) and a marker key `XenonInstalledCopy`, so the
+  installed copy wins over the old personality that `XLAP.MKE` leaves in the catalogue.
+- kextload exit 0; one XenonAudioDevice and one XenonAudioEngine, an IOAudioStream, three
+  controls, two engine user clients; the boot lines of `au11` (AU-1, Timer study, AU-3,
+  byte order); the time base by delay 50,435,000 and 50,140,000 (logged only).
+- Sound: `say` 23:05:03 to 23:05:19 and `afplay` Glass, both exit 0; then **"Time base from the
+  audio clock: 49874625 ticks/s (run 1, 32 wraps, …)"**: 0.0008 % from Tiger's `au10` value
+  (49,874,250). Volume 100, not muted, 48,000 Hz. Desktop and network stayed up.
+- The same bundle installed in Leopard's `/System/Library/Extensions` (23:05), to load by itself
+  at the next Leopard start [inferred, not tried].
+- **What the owner heard: not answered yet.**
+
+### Next step
+
+The owner's answer on the Leopard sound (by the lead). With no cut or crackle reported: a queue
+row of mine for a Leopard sound check at a later start (over SSH: the installed copy loaded by
+itself, the time base line, the round of five and the tone test when it exists). The merge check
+of `audio/main-au11` is the lead's.
