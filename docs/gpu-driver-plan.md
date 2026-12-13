@@ -133,7 +133,7 @@ The tasks of `docs/GPU-DRIVER-ROADMAP.md`. Update a row exactly as the rows abov
 
 Newest first.
 
-- **2026-12-13 08:14, queue 69 part 4: r11's `filter frac` on the `l2b` start of 07:58:40 (the owner's word on C3, desk note 07:53:34: "Yes please"), cap 2,073,600, start 2 of 3, display log `xenos-display.380.log` (2,550,083 bytes; `<PC>/osx360/gpu-work/p4`).** Installed 07:53:54, the line taken by a GUI restart at 08:00, the owner's actions 08:01:22 to 08:10:38, 57's line back at 08:11, the install removed and verified at 08:11:33, next start with the cache, HEALTH PASS, released 08:11:51.
+- **2026-12-13 08:12, queue 69 part 4: r11's `filter frac` on the `l2b` start of 07:58:40 (the owner's word on C3, desk note 07:53:34: "Yes please"), cap 2,073,600, start 2 of 3, display log `xenos-display.380.log` (2,550,083 bytes; `<PC>/osx360/gpu-work/p4`).** Installed 07:53:54, the line taken by a GUI restart at 08:00, the owner's actions 08:01:22 to 08:10:38, 57's line back at 08:11, the install removed and verified at 08:11:33, next start with the cache, HEALTH PASS, released 08:11:51.
   | Action (s) | CPU updates over 100 ms per min (E1b) | give-ups per min (E1b) | slow-region refusals per min (E1b) | the owner |
   | --- | --- | --- | --- | --- |
   | Dock (217) | 6.6 (8.2) | 0 (3.9) | 0 (18.9) | "still super slow ... some more steps ... most of the animation is still missing" |
