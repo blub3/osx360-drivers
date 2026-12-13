@@ -655,7 +655,7 @@ The lead's question, sent after my message of 20:44, asked me to follow the lead
   2. makes an `SPDisplaysDevice`;
   3. adds that device to the list only if one of these holds:
      - `device_type` is "display", or the class-code's upper half is 0x0003; **and**
-     - the whole class-code word is **not 0x00038000** (0x2400 to 0x2438: `lis r0,0x3; ori r0,r0,0x8000; cmpw; bne+` → `addObject:`);
+     - the whole class-code word is **not 0x00038000**. At 0x2400 to 0x2438 the reporter compares the four bytes of `class-code`, as one word, with the constant 0x00038000. Only when they differ does it add the device to the list (`addObject:`). When they are equal, it goes on to the `IOAGPDevice` name test, which a PCI device fails, so the device is left out;
      - or the class name is `IOAGPDevice`.
 - **Why `xenos@2` is skipped:** it has `device_type` "display" and class-code `<00038000>` [measured at 20:47], so it falls out at exactly that test. The value is the hardware's own PCI class register: OpenBIOS `pci.c` line 1365 sets `class-code` from config space, and `pci_database.c` lists Xenos under the display subclass "other" (0x80). Nothing else in the list has class 3, so the list is empty.
 - **The IONDRVDevice tests are details, not gates:**
