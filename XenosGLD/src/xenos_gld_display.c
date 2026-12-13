@@ -701,6 +701,10 @@ static int prepare(void) {
     xenos_gpu_exec_stagetime(1);
     SAY("display: stagetime: staging's parts per paced update (hash, write, alloc, free, arena), measurement only\n");
   }
+  if (takenLimits.layers) {
+    xenos_compose_max_layers = XC_MAX_LAYERS;
+    SAY("display: layers (r14): up to %u layers per update in place of %u\n", (unsigned)XC_MAX_LAYERS, (unsigned)XC_DEFAULT_LAYERS);
+  }
   if (takenLimits.reuse && takenLimits.cache) {
     xenos_gpu_exec_reuse(1);
     SAY("display: reuse (decision 21): evicted GPU storage kept in a pool and reused after its last wait completed\n");

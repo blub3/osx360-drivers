@@ -366,7 +366,7 @@ static int drawLayersClipped(const XenosDisplayLayer *layers, uint32_t count, co
   uint32_t i, c, y, span = 0;
   double t0, stageStart = now(), arenaSeconds = 0;
   const XtcCounts partsBefore = texCache.counts;
-  if (count > XC_MAX_LAYERS) return refuse();
+  if (count > xenos_compose_max_layers || count > XC_MAX_LAYERS) return refuse();
   for (i = 0; i < count; i++) {                     /* pass 1: stage */
     const XenosComposeLayer *l = &layers[i].layer;
     Xenos2DSurface *src = &stagedSrc[i];
@@ -540,7 +540,7 @@ int xenos_gpu_exec_scanout(const XenosDisplayLayer *layers, uint32_t count, uint
   int result;
   kern_return_t kr;
   *fence = 0;
-  if (!layers || count == 0 || count > XC_MAX_LAYERS || scanoutLeased) return XD_GPU_REFUSED;
+  if (!layers || count == 0 || count > xenos_compose_max_layers || count > XC_MAX_LAYERS || scanoutLeased) return XD_GPU_REFUSED;
   /* The first layer initializes the whole visible surface on the GPU. */
   const XenosComposeLayer *first = &layers[0].layer;
   if (first->kind != XC_FILL || first->mode != XC_REPLACE || first->alphaTest || first->fade ||
@@ -631,7 +631,7 @@ int xenos_gpu_exec_screen_compose(const XenosDisplayLayer *layers, uint32_t coun
                                   uint32_t *fence) {
   uint32_t i;
   *fence = 0;
-  if (!screenOpen || !layers || count == 0 || count > XC_MAX_LAYERS) return XD_GPU_REFUSED;
+  if (!screenOpen || !layers || count == 0 || count > xenos_compose_max_layers || count > XC_MAX_LAYERS) return XD_GPU_REFUSED;
   for (i = 0; i < count; i++) {
     const XenosComposeLayer *l = &layers[i].layer;
     if (l->left >= l->right || l->top >= l->bottom || originX + l->right > screenSurface.width ||
@@ -710,7 +710,7 @@ int xenos_gpu_exec_screen_compose_clipped(const XenosDisplayLayer *layers, uint3
                                           const XenosRect *clips, uint32_t clipCount, uint32_t *fence) {
   uint32_t i, lost = 0, frames = 0, completed = 0;
   *fence = 0;
-  if (!screenOpen || !layers || count == 0 || count > XC_MAX_LAYERS || clipCount > XP_MAX_RECTS) return XD_GPU_REFUSED;
+  if (!screenOpen || !layers || count == 0 || count > xenos_compose_max_layers || count > XC_MAX_LAYERS || clipCount > XP_MAX_RECTS) return XD_GPU_REFUSED;
   for (i = 0; i < count; i++) {
     const XenosComposeLayer *l = &layers[i].layer;
     if (l->left >= l->right || l->top >= l->bottom || (l->kind == XC_COPY && !layers[i].texels)) return XD_GPU_REFUSED;

@@ -906,10 +906,17 @@ static void refusals(void) {
     memset(&d, 0, sizeof d);
     plainState(&d.s);
     for (i = 0; i < 4; i++) { d.v[i].x = i == 0 || i == 3 ? 1.0f : 5.0f; d.v[i].y = i < 2 ? 5.0f : 1.0f; d.v[i].w = 1; }
-    for (n = 0; n < XC_MAX_LAYERS; n++) full += xenos_compose_draw(&c, XC_SLOT_QUADS, d.v, 4, &d.s, NULL) == XC_OK;
-    expect(full == XC_MAX_LAYERS && c.count == XC_MAX_LAYERS, "XC_MAX_LAYERS layers", full, c.count);
+    for (n = 0; n < XC_DEFAULT_LAYERS; n++) full += xenos_compose_draw(&c, XC_SLOT_QUADS, d.v, 4, &d.s, NULL) == XC_OK;
+    expect(full == XC_DEFAULT_LAYERS && c.count == XC_DEFAULT_LAYERS, "XC_DEFAULT_LAYERS layers", full, c.count);
     expect(full >= 100, "C1: at least 100 layers (the magnified Dock drew up to 90, h9)", full, 100);
     expect(xenos_compose_draw(&c, XC_SLOT_QUADS, d.v, 4, &d.s, NULL) == XC_TOO_MANY && c.count == 0, "one layer more than the limit", 0, 0);
+    /* r14: "layers" raises the limit to XC_MAX_LAYERS (the Dock's six updates of queue 77) */
+    xenos_compose_max_layers = XC_MAX_LAYERS;
+    xenos_compose_begin(&c, W, H);
+    for (full = 0, n = 0; n < XC_MAX_LAYERS; n++) full += xenos_compose_draw(&c, XC_SLOT_QUADS, d.v, 4, &d.s, NULL) == XC_OK;
+    expect(full == XC_MAX_LAYERS && c.count == XC_MAX_LAYERS, "r14: XC_MAX_LAYERS layers with layers", full, c.count);
+    expect(xenos_compose_draw(&c, XC_SLOT_QUADS, d.v, 4, &d.s, NULL) == XC_TOO_MANY && c.count == 0, "r14: one more than XC_MAX_LAYERS", 0, 0);
+    xenos_compose_max_layers = XC_DEFAULT_LAYERS;
     xenos_compose_begin(&c, W, H);
     d.s.scissorOn = 1; d.s.scissorX = 70000; d.s.scissorW = 5;
     expect(xenos_compose_draw(&c, XC_SLOT_QUADS, d.v, 4, &d.s, NULL) == XC_AREA, "a scissor that is not one", 0, 0);

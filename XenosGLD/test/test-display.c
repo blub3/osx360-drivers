@@ -366,6 +366,28 @@ static void rest(void) {
   software(&d);
   expect(xenos_display_flush(&d, &why) == XD_SHOWN_SOFTWARE && why == XD_WHY_COMPOSE, "more than XC_MAX_LAYERS layers", why, 0);
   xenos_display_end(&d);
+  /* r14: 400 layers, refused at the default limit and taken with "layers" (xenos_compose_max_layers = XC_MAX_LAYERS) */
+  {
+    unsigned limit;
+    for (limit = 0; limit < 2; limit++) {
+      XenosShownWhy w2;
+      XenosShown shown;
+      xenos_compose_max_layers = limit ? XC_MAX_LAYERS : XC_DEFAULT_LAYERS;
+      xenos_display_init(&d, &hooks, XD_CHECK, 100, 10000);
+      clearScreen();
+      for (i = 0; i < 400; i++) {
+        if (i == 0) xenos_display_attach(&d, 1);
+        if (i == 0) xenos_display_stock(&d, 2);
+        drawFill(&d, 1, 1, 5, 5, 0xff0000ffu, XC_SLOT_QUADS);
+      }
+      software(&d);
+      shown = xenos_display_flush(&d, &w2);
+      if (!limit) expect(shown == XD_SHOWN_SOFTWARE && w2 == XD_WHY_COMPOSE, "r14: 400 layers refused at 320", shown, w2);
+      else expect(w2 != XD_WHY_COMPOSE && shown != XD_SHOWN_NOTHING, "r14: 400 layers taken with layers (check mode shows software, why CHECK)", shown, w2);
+      xenos_display_end(&d);
+    }
+    xenos_compose_max_layers = XC_DEFAULT_LAYERS;
+  }
   /* the limit of updates: done counts only those that drew */
   xenos_display_init(&d, &hooks, XD_CHECK, 2, 10000);
   for (i = 0; i < 5; i++) {

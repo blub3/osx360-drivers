@@ -335,7 +335,7 @@ void xenos_display_drawn(XenosDisplay *d) {
     return;
   }
   if (xenos_compose_add_picture(&d->compose, (uint32_t)b.x, (uint32_t)b.y, (uint32_t)(b.x + b.w), (uint32_t)(b.y + b.h)) != XC_OK) return;
-  if (d->layerCount >= XC_MAX_LAYERS) { d->tooBig = 1; return; }
+  if (d->layerCount >= xenos_compose_max_layers || d->layerCount >= XC_MAX_LAYERS) { d->tooBig = 1; return; }
   to = &d->layers[d->layerCount];
   to->layer = d->compose.layer[d->compose.count - 1];
   to->texels = malloc((size_t)b.w * (size_t)b.h * 4);
@@ -365,7 +365,7 @@ void xenos_display_draw(XenosDisplay *d, uint32_t slot, const XenosGLDVertex *v,
     return;
   }
   if (d->compose.reason == XC_OK && d->compose.count == had + 1) {
-    if (d->layerCount < XC_MAX_LAYERS && takeTexels(&d->layers[d->layerCount], &d->compose.layer[had])) {
+    if (d->layerCount < xenos_compose_max_layers && d->layerCount < XC_MAX_LAYERS && takeTexels(&d->layers[d->layerCount], &d->compose.layer[had])) {
       if (d->compose.layer[had].alphaZero) {
         /* decision 16, route 1: the test may be dropped only if every texel of alpha 0 has colour 0; else as before the
            route: a picture layer the CPU path draws (with "pictures"), or the update refused */

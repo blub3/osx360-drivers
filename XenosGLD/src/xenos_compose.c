@@ -154,6 +154,7 @@ static int modulates(const XenosGLDState *s, int *opaqueAlpha) {
    RGBA or RGB texels, linear both ways, clamped to the edge, one colour at every corner; both triangles of the same turn (so
    that they do not overlap); at most kWarpRows rows. */
 int xenos_compose_warp = 0;
+uint32_t xenos_compose_max_layers = XC_DEFAULT_LAYERS;
 enum { kWarpRows = 192 };
 static XenosComposeReason warp(XenosCompose *c, const XenosGLDVertex *v, const XenosGLDState *s, const XenosGLDTexture *t) {
   XenosComposeLayer layer;
@@ -251,7 +252,7 @@ static XenosComposeReason warp(XenosCompose *c, const XenosGLDVertex *v, const X
   layer.warpHeight = c->height;
   layer.fade = 255 - color[3];
   layer.texture = *t;
-  if (c->count == XC_MAX_LAYERS) return XC_TOO_MANY;
+  if (c->count >= xenos_compose_max_layers || c->count >= XC_MAX_LAYERS) return XC_TOO_MANY;
   layer.left = (uint32_t)x0;
   layer.right = (uint32_t)x1;
   layer.top = (uint32_t)y0;
@@ -464,7 +465,7 @@ static XenosComposeReason decide(XenosCompose *c, uint32_t slot, const XenosGLDV
     layer.srcX = (uint32_t)(sx0 + x0);
     layer.srcY = (uint32_t)(sy0 + y0);
   }
-  if (c->count == XC_MAX_LAYERS) return XC_TOO_MANY;
+  if (c->count >= xenos_compose_max_layers || c->count >= XC_MAX_LAYERS) return XC_TOO_MANY;
   layer.left = (uint32_t)x0;
   layer.right = (uint32_t)x1;
   layer.top = (uint32_t)y0;
@@ -590,7 +591,7 @@ XenosComposeReason xenos_compose_add_picture(XenosCompose *c, uint32_t left, uin
   if (right > c->width) right = c->width;
   if (bottom > c->height) bottom = c->height;
   if (left >= right || top >= bottom) return XC_OK;
-  if (c->count == XC_MAX_LAYERS) {
+  if (c->count >= xenos_compose_max_layers || c->count >= XC_MAX_LAYERS) {
     c->reason = XC_TOO_MANY;
     c->refusedAt = c->drawn;
     c->count = 0;

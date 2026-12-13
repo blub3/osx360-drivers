@@ -63,7 +63,10 @@ typedef struct {
 
 /* C1 (after h9): 256 layers; the magnified Dock drew 72 to 90 (h9), and since A one update costs one GPU wait, not one per layer.
    r12: 320; queue 69's part 4 had 5 of 44 Dock updates above 256 drawings, the largest 274. */
-enum { XC_MAX_LAYERS = 320, XC_SLOT_QUADS = 14, XC_SLOT_POLYGON = 10, XC_SLOT_POINTERS = 18 };
+/* r14 (2026-12-13, queue 77: the six Dock updates shown in software for "too many layers" took 9.7 s of the CPU path's 10.4):
+   XC_MAX_LAYERS is the arrays' size; the limit in use is xenos_compose_max_layers, XC_DEFAULT_LAYERS unless the limits word
+   "layers" raises it to XC_MAX_LAYERS. */
+enum { XC_MAX_LAYERS = 640, XC_DEFAULT_LAYERS = 320, XC_SLOT_QUADS = 14, XC_SLOT_POLYGON = 10, XC_SLOT_POINTERS = 18 };
 typedef struct {
   uint32_t width, height;              /* of the picture */
   uint32_t drawn;                      /* drawings given */
@@ -87,6 +90,7 @@ extern int xenos_compose_fractional;
 /* r12: quads with w other than 1 (the Dock's genie) taken as warps (XenosComposeLayer.warp); needs xenos_compose_shader_filter.
    Off by default, the limits word "warp". At most kWarpRows (192) rows high. */
 extern int xenos_compose_warp;
+extern uint32_t xenos_compose_max_layers;   /* r14: the layers in use, at most XC_MAX_LAYERS */
 /* r12: 1 if the layer draws pixel (x, y) of the picture: every pixel of its rectangle, but of a warp only those inside. */
 int xenos_compose_covers(const XenosComposeLayer *layer, uint32_t x, uint32_t y);
 /* 1 if every one of the layer's taken texels with alpha 0 has colour 0 (or the layer is not an alphaZero one). */

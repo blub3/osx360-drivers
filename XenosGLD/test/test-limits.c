@@ -148,6 +148,13 @@ int main(int argc, char **argv) {
   expect(xenos_limits_parse("direct 1 2 3 filter frac", &l) && l.warp == 0, "r12: off by default", "");
   expect(!xenos_limits_parse("direct 1 2 3 warp filter", &l), "r12: warp before filter refused", "");
   expect(!xenos_limits_parse("show 1 2 3 warp", &l), "r12: warp outside direct refused", "");
+  /* r14: "layers", direct only, last */
+  expect(xenos_limits_parse("direct 2147483647 2073600 3 paced cache lazy private pictures alphazero texlog stagetime reuse quick filter frac warp layers", &l) &&
+         l.layers == 1 && l.warp == 1 && l.texlog == 1, "r14: layers last", "");
+  expect(xenos_limits_parse("direct 1 2 3 layers", &l) && l.layers == 1, "r14: layers alone", "");
+  expect(xenos_limits_parse("direct 1 2 3 warp", &l) && l.layers == 0, "r14: off by default", "");
+  expect(!xenos_limits_parse("direct 1 2 3 layers warp", &l), "r14: layers before warp refused", "");
+  expect(!xenos_limits_parse("show 1 2 3 layers", &l), "r14: layers outside direct refused", "");
   expect(!xenos_limits_parse("direct 1 2 3 frac filter", &l) && !xenos_limits_parse("show 1 2 3 filter", &l) &&
          !xenos_limits_parse("check 1 2 3 frac", &l) && !xenos_limits_parse("direct 1 2 3 filter quick", &l) &&
          !xenos_limits_parse("direct 1 2 3 filterfrac", &l) && !xenos_limits_parse("direct 1 2 3 frac frac", &l),

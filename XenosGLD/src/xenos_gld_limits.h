@@ -23,8 +23,9 @@
    shader, xenos_compose_shader_filter and xenos_2d_shader_filter; direct only; C3 was closed by the owner, D-03, so it is off
    unless the line says it), then "frac" (r11: axis-aligned rectangles at fractional positions as stretched copies over the
    pixels whose centres they cover, xenos_compose_fractional; direct only; linear ones need "filter"), then "warp" (r12: quads with w other than 1, the Dock's
-   genie, drawn by the GPU as the CPU path draws them, xenos_compose_warp; direct only; needs "filter"). */
-typedef struct { int mode; uint32_t updates, pixels, starts; int paced, cache, lazy, priv, shrink, pictures, alphazero, texlog, doubles, stagetime, reuse, quick, filter, frac, warp; } XenosLimits;     /* mode as XenosDisplayMode */
+   genie, drawn by the GPU as the CPU path draws them, xenos_compose_warp; direct only; needs "filter"), then "layers" (r14: up to XC_MAX_LAYERS layers per update in place of XC_DEFAULT_LAYERS,
+   xenos_compose_max_layers; direct only). */
+typedef struct { int mode; uint32_t updates, pixels, starts; int paced, cache, lazy, priv, shrink, pictures, alphazero, texlog, doubles, stagetime, reuse, quick, filter, frac, warp, layers; } XenosLimits;     /* mode as XenosDisplayMode */
 enum { XL_SAME_BOOT = 60 };
 typedef enum { XL_OK = 0, XL_NO_FILE, XL_FORM, XL_NO_STARTS, XL_WRITE, XL_OFF, XL_UNSAFE, XL_REASONS } XenosLimitsReason;
 const char *xenos_limits_name(XenosLimitsReason reason);
