@@ -625,3 +625,34 @@ XenosComposeReason xenos_compose_draw(XenosCompose *c, uint32_t slot, const Xeno
   }
   return reason;
 }
+
+/* r15 (decision 36): whole-texture keys */
+int xenos_compose_whole_textures = 0;
+
+int xenos_compose_whole_wanted(const XenosComposeLayer *layer) {
+  uint32_t w, h;
+  const uint32_t tw = layer->texture.width, th = layer->texture.height;
+  if (!xenos_compose_whole_textures || layer->kind != XC_COPY || layer->fromPicture) return 0;
+  if (tw == 0 || th == 0 || tw > 4096 || th > 4096 || tw * th > XC_WHOLE_MAX_TEXELS || layer->texture.row < tw) return 0;
+  xenos_compose_source_size(layer, &w, &h);
+  if (layer->srcX + w > tw || layer->srcY + h > th) return 0;
+  return w != tw || h != th;
+}
+
+void xenos_compose_copy_whole(const XenosComposeLayer *layer, uint32_t *out) {
+  XenosComposeLayer whole = *layer;
+  uint32_t y;
+  whole.scaled = 1;
+  whole.srcX = whole.srcY = 0;
+  whole.srcW = layer->texture.width;
+  whole.srcH = layer->texture.height;
+  for (y = 0; y < whole.srcH; y++) xenos_compose_copy_row(&whole, y, out + (size_t)y * whole.srcW);
+}
+
+void xenos_compose_op_whole(const XenosComposeLayer *layer, Xenos2DOp *op) {
+  if (layer->kind != XC_COPY) return;
+  if (layer->warp) { op->warpS = op->warpT = 0; return; }      /* the warp's coordinates are the texture's already */
+  if (!layer->scaled) { op->srcX += layer->srcX; op->srcY += layer->srcY; return; }
+  op->s0 = (float)((double)op->s0 + layer->srcX);
+  op->t0 = (float)((double)op->t0 + layer->srcY);
+}

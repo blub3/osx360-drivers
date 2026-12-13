@@ -172,6 +172,52 @@ static void glDraw(const Draw *d) {
 
 /* The layers as the display paints them: the texels each one takes (as xenos_compose_copy_row would; the test's texture is
    not at the layer's picture address), then the 2D reference per pixel with xenos_compose_texel. */
+/* r15 (decision 36): a layer drawn from its own texels (its part, staged at 0, 0) and from the whole texture (staged at 0, 0,
+   the op moved by xenos_compose_op_whole), both through libxenos' model of the GPU's sampling (xenos_2d_sample, and
+   xenos_2d_filtered for the filter shader). Written before the first run: unscaled copies equal everywhere; stretched ones
+   at most 1 in a channel, on at most 0.1 % of their pixels (the moved origin is a float: s0 + srcX rounds differently). */
+static unsigned wholePixels, wholeDiffer, wholeWorst, wholeUnscaledDiffer;
+static uint32_t channelDiff(uint32_t a, uint32_t b) {
+  uint32_t k, worst = 0;
+  for (k = 0; k < 32; k += 8) {
+    const uint32_t d = (a >> k & 255) > (b >> k & 255) ? (a >> k & 255) - (b >> k & 255) : (b >> k & 255) - (a >> k & 255);
+    if (d > worst) worst = d;
+  }
+  return worst;
+}
+static void wholeCompare(const XenosComposeLayer *l, const Xenos2DOp *partOp, const uint32_t *region, uint32_t sw, uint32_t sh) {
+  static uint32_t whole[TW * TH];
+  Xenos2DOp part = *partOp, all = *partOp;
+  uint32_t x, y;
+  for (y = 0; y < TH; y++)
+    for (x = 0; x < TW; x++)
+      whole[y * TW + x] = l->source == XC_SOURCE_ALPHA ? texels[y * ROW + x] & 0xff000000u
+                                                        : texels[y * ROW + x] | (l->source == XC_SOURCE_OPAQUE ? 0xff000000u : 0);
+  part.src.width = sw; part.src.height = sh;
+  xenos_compose_op_whole(l, &all);
+  all.src.width = TW; all.src.height = TH;
+  for (y = l->top; y < l->bottom; y++)
+    for (x = l->left; x < l->right; x++) {
+      uint32_t a, b, d;
+      if (!l->scaled) {
+        a = region[(y - l->top) * sw + x - l->left];
+        b = whole[(all.srcY + y - l->top) * TW + all.srcX + x - l->left];
+        wholeUnscaledDiffer += a != b;
+      } else {
+        a = xenos_2d_sample(&part, region, sw, x, y);
+        b = xenos_2d_sample(&all, whole, TW, x, y);
+        if (l->linear) {
+          const uint32_t fa = xenos_2d_filtered(&part, region, sw, x, y, 0x80402010u), fb = xenos_2d_filtered(&all, whole, TW, x, y, 0x80402010u);
+          if (channelDiff(fa, fb) > channelDiff(a, b)) { a = fa; b = fb; }
+        }
+      }
+      d = channelDiff(a, b);
+      wholePixels++;
+      wholeDiffer += d != 0;
+      if (d > wholeWorst) wholeWorst = d;
+    }
+}
+
 static void layersDraw(const XenosCompose *c) {
   static uint32_t region[ROW * TH];
   for (uint32_t n = 0; n < c->count; n++) {
@@ -188,6 +234,7 @@ static void layersDraw(const XenosCompose *c) {
           region[y * sw + x] = l->source == XC_SOURCE_ALPHA ? texels[(l->srcY + y) * ROW + l->srcX + x] & 0xff000000u
                                                              : texels[(l->srcY + y) * ROW + l->srcX + x] | (l->source == XC_SOURCE_OPAQUE ? 0xff000000u : 0);
     }
+    if (l->kind == XC_COPY) wholeCompare(l, &op, region, sw, sh);
     for (uint32_t y = l->top; y < l->bottom; y++)
       for (uint32_t x = l->left; x < l->right; x++) {
         const uint32_t source = l->kind == XC_COPY ? xenos_compose_texel(l, region, x, y) : 0;
@@ -1206,6 +1253,10 @@ int main(int argc, char **argv) {
   fractionalRefusals();                  /* r11, after everything else, so the tests above keep their random sequences */
   fractionalStretch(seeds, 0);
   fractionalStretch(seeds, 1);
+  expect(wholePixels > 0 && wholeUnscaledDiffer == 0 && wholeWorst <= 1 && wholeDiffer * 1000u <= wholePixels,
+         "r15: layers drawn from the whole texture as from their part", (long)wholeDiffer, (long)wholeWorst);
+  printf("test-compose: r15 whole textures: %u pixels compared, %u differ (unscaled %u), worst %u\n", wholePixels, wholeDiffer,
+         wholeUnscaledDiffer, wholeWorst);
   printf("test-compose: %s (%u updates compared, %u checks, %u failures)\n", failures ? "FAIL" : "PASS", compared, checks, failures);
   return failures != 0;
 }

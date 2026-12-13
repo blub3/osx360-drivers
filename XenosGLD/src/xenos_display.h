@@ -37,7 +37,10 @@ enum { XD_GPU_OK = 0, XD_GPU_REFUSED = 1, XD_GPU_LOST = 2 };
 enum { XD_LIVE_X = 300, XD_LIVE_Y = 540, XD_LIVE_W = 48, XD_LIVE_H = 40, XD_LIVE_RIGHT_X = 388 };
 enum { XD_LIVE_STALE = -1, XD_LIVE_DONE, XD_LIVE_MORE };
 /* A layer with its texels taken out (copies), as the GPU gets it. texels is rows of (right - left) words, NULL for a fill. */
-typedef struct { XenosComposeLayer layer; uint32_t *texels; } XenosDisplayLayer;
+/* r15: whole, if not NULL, the whole texture's texels (texture.width x height words), taken when the layer was; one copy
+   shared by the update's layers of the same texture whose own texels it holds unchanged (wholeOwn on the first); wholeGen
+   counts the copies of one texture in the update (0 first). */
+typedef struct { XenosComposeLayer layer; uint32_t *texels; uint32_t *whole; uint32_t wholeGen; int wholeOwn; } XenosDisplayLayer;
 
 typedef struct {
   void *context;
@@ -75,6 +78,7 @@ typedef struct {
   uint32_t cpuCatchUps;                    /* updates whose CPU picture was painted afterwards from the GPU's layers */
   uint32_t gpuOnly;                        /* updates shown by the GPU without any CPU picture (nothing compared) */
   uint32_t pictureLayers, picturePixels;   /* B-05: drawings taken as copies of the CPU picture, and their pixels */
+  uint32_t wholeTaken, wholeShared, wholeNot;  /* r15: whole textures copied, shared by a later layer, not taken (memory, copies) */
   uint32_t alphaZeroTaken, alphaZeroCpu;    /* decision 16, route 1: alpha-tested copies taken without the test; left to the CPU */
   uint32_t direct, directUploads, directDetaches;   /* XD_DIRECT: drawn by the GPU, CPU pictures uploaded, surface given up */
   uint32_t directGpuOnly, staleRefused, staleLater, surfaceReads, surfaceReadFailures, writeBacks, writeBackFailures;   /* directLazy */

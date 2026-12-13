@@ -90,7 +90,16 @@ extern int xenos_compose_fractional;
 /* r12: quads with w other than 1 (the Dock's genie) taken as warps (XenosComposeLayer.warp); needs xenos_compose_shader_filter.
    Off by default, the limits word "warp". At most kWarpRows (192) rows high. */
 extern int xenos_compose_warp;
-extern uint32_t xenos_compose_max_layers;   /* r14: the layers in use, at most XC_MAX_LAYERS */
+extern uint32_t xenos_compose_max_layers;
+/* r15 (decision 36): whole-texture keys. On: a copy layer of a texture of at most XC_WHOLE_MAX_TEXELS texels (not the
+   picture, not already the whole texture) also gets the whole texture's texels, taken once per texture and update, and
+   the GPU path stages those under one key per texture and draws the part from them. The part's samples reach only its
+   own texels (C2's margin; at the texture's edge the clamping is the texture's), so the texels read are the same. */
+extern int xenos_compose_whole_textures;
+enum { XC_WHOLE_MAX_TEXELS = 512 * 512, XC_WHOLE_MAX_TAKES = 4 };
+int xenos_compose_whole_wanted(const XenosComposeLayer *layer);
+/* the whole texture's texels as the layer's source makes them (width x height words) */
+void xenos_compose_copy_whole(const XenosComposeLayer *layer, uint32_t *out);   /* r14: the layers in use, at most XC_MAX_LAYERS */
 /* r12: 1 if the layer draws pixel (x, y) of the picture: every pixel of its rectangle, but of a warp only those inside. */
 int xenos_compose_covers(const XenosComposeLayer *layer, uint32_t x, uint32_t y);
 /* 1 if every one of the layer's taken texels with alpha 0 has colour 0 (or the layer is not an alphaZero one). */

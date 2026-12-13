@@ -290,6 +290,9 @@ static void cacheReport(int when) {
           (unsigned)g->uses, (unsigned)g->first, (unsigned)g->changedSame, (unsigned)g->changedNew, (unsigned)g->keptSame,
           g->keptSameBytes / 1048576.0, (unsigned)g->keptNew, (unsigned)g->lastName, (unsigned)g->lastPicture, (unsigned)g->lastRevision,
           (unsigned)g->lastWas, (unsigned)g->lastBands);
+    if (xenos_compose_whole_textures)
+      SAY("display: whole (r15): %u whole textures copied, %u layers shared a copy, %u left as parts\n",
+          (unsigned)display.counts.wholeTaken, (unsigned)display.counts.wholeShared, (unsigned)display.counts.wholeNot);
     if (g)
       SAY("display: texlog misses (r14): %u copies of the CPU picture (%.1f MiB), %u textures held under another part (%.1f MiB), "
           "%u other (%.1f MiB; of them %u of a texture seen before, %.1f MiB)\n", (unsigned)g->missPicture, g->missPictureBytes / 1048576.0,
@@ -701,6 +704,11 @@ static int prepare(void) {
   if (takenLimits.stagetime && takenLimits.cache) {
     xenos_gpu_exec_stagetime(1);
     SAY("display: stagetime: staging's parts per paced update (hash, write, alloc, free, arena), measurement only\n");
+  }
+  if (takenLimits.whole) {
+    xenos_compose_whole_textures = 1;
+    SAY("display: whole (r15): copies of textures up to %u texels staged whole, one key per texture and update\n",
+        (unsigned)XC_WHOLE_MAX_TEXELS);
   }
   if (takenLimits.layers) {
     xenos_compose_max_layers = XC_MAX_LAYERS;

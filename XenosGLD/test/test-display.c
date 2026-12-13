@@ -503,6 +503,42 @@ static void rest(void) {
         expect(e.counts.differences[want][0] == 15 * 10, "the limit of a faded copy", e.counts.differences[want][0], k);
         xenos_display_end(&e);
       }
+      {                                    /* r15: whole textures: one copy shared while the parts are unchanged, a second after a change */
+        XenosDisplay e;
+        XenosGLDVertex f[4];
+        XenosShownWhy w2;
+        int z;
+        xenos_compose_whole_textures = 1;
+        xenos_display_init(&e, &hooks, XD_CHECK, 10, 10000);
+        xenos_display_attach(&e, 1);
+        xenos_display_stock(&e, 2);
+        xenos_display_draw(&e, XC_SLOT_QUADS, v, 4, &s, &t);
+        memcpy(f, v, sizeof f);
+        for (z = 0; z < 4; z++) f[z].s += 10;          /* another part of the same texture */
+        xenos_display_draw(&e, XC_SLOT_QUADS, f, 4, &s, &t);
+        texels[9 * 64 + 10] ^= 0x00010203u;            /* inside the first part */
+        xenos_display_draw(&e, XC_SLOT_QUADS, v, 4, &s, &t);
+        expect(e.layerCount == 3 && e.layers[0].whole && e.layers[0].wholeOwn && e.layers[0].wholeGen == 0,
+               "r15: the first part's whole copy", e.layerCount, e.layers[0].wholeOwn);
+        expect(e.layers[1].whole == e.layers[0].whole && !e.layers[1].wholeOwn && e.layers[1].layer.srcX == e.layers[0].layer.srcX + 10,
+               "r15: another part shares it", e.layers[1].wholeOwn, (long)e.layers[1].layer.srcX);
+        expect(e.layers[2].whole && e.layers[2].whole != e.layers[0].whole && e.layers[2].wholeOwn && e.layers[2].wholeGen == 1,
+               "r15: a changed part gets a second copy", e.layers[2].wholeOwn, e.layers[2].wholeGen);
+        expect(e.layers[0].whole[9 * 64 + 10] != texels[9 * 64 + 10] && e.layers[2].whole[9 * 64 + 10] == texels[9 * 64 + 10] &&
+               e.layers[2].whole[63 * 64 + 63] == texels[63 * 64 + 63] && e.counts.wholeTaken == 2 && e.counts.wholeShared == 1,
+               "r15: the copies hold the texture as it was", (long)e.counts.wholeTaken, (long)e.counts.wholeShared);
+        texels[9 * 64 + 10] ^= 0x00010203u;
+        xenos_display_flush(&e, &w2);
+        xenos_display_end(&e);
+        xenos_compose_whole_textures = 0;
+        xenos_display_init(&e, &hooks, XD_CHECK, 10, 10000);
+        xenos_display_attach(&e, 1);
+        xenos_display_stock(&e, 2);
+        xenos_display_draw(&e, XC_SLOT_QUADS, v, 4, &s, &t);
+        expect(e.layerCount == 1 && e.layers[0].whole == NULL && e.counts.wholeTaken == 0, "r15: off by default: no whole copy", e.layerCount, 0);
+        xenos_display_flush(&e, &w2);
+        xenos_display_end(&e);
+      }
       failMalloc = 1;                      /* no memory for the texels: the update is software's */
       {
         XenosDisplay e;

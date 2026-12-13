@@ -353,6 +353,7 @@ static int drawLayers(const XenosDisplayLayer *layers, uint32_t count, const Xen
    instead of batches with uploads between them (b11-6: Dock updates 35 to 126 ms). Same memory and cache use as before:
    the arena's staging grew over the whole update already, and copies used in this update are not evicted (xtc). */
 static Xenos2DSurface stagedSrc[XC_MAX_LAYERS];
+static unsigned char stagedWhole[XC_MAX_LAYERS];   /* r15: staged from the whole texture (xenos_compose_op_whole) */
 static int clipCopies(const Xenos2DSurface *from, const Xenos2DSurface *to, const XenosRect *clips, uint32_t clipCount,
                       uint32_t *lastFence) {
   Xenos2DOp op;
@@ -384,12 +385,22 @@ static int drawLayersClipped(const XenosDisplayLayer *layers, uint32_t count, co
     const XenosComposeLayer *l = &layers[i].layer;
     Xenos2DSurface *src = &stagedSrc[i];
     int needed = 0, staged = 0;
+    /* r15: the whole texture's texels if the display took them (whole-texture keys on), once per copy in the update */
+    const int whole = xenos_compose_whole_textures && layers[i].whole != NULL;
+    const uint32_t *texels = whole ? layers[i].whole : layers[i].texels;
     memset(src, 0, sizeof *src);
+    stagedWhole[i] = 0;
     if (l->kind != XC_COPY) continue;
     for (c = 0; c < clipCount && !needed; c++)
       needed = xenos_compose_op_clipped(l, originX, originY, clips[c].x, clips[c].y, clips[c].x + clips[c].w,
                                         clips[c].y + clips[c].h, &op);
     if (!needed) continue;
+    if (whole) {
+      uint32_t j;
+      for (j = 0; j < i; j++)
+        if (stagedWhole[j] && layers[j].whole == layers[i].whole) break;
+      if (j < i) { *src = stagedSrc[j]; stagedWhole[i] = 1; continue; }
+    }
     if (texCacheOn) {
       uint32_t w, h, gpu = 0, pitch = 0;
       XtcKey key;
@@ -398,10 +409,15 @@ static int drawLayersClipped(const XenosDisplayLayer *layers, uint32_t count, co
       key.word[3] = l->srcX; key.word[4] = l->srcY; key.word[5] = (uint32_t)l->source; key.word[6] = (uint32_t)l->scaled;
       key.word[7] = l->srcW; key.word[8] = l->srcH; key.word[9] = l->texture.format; key.word[10] = l->texture.type;
       xenos_compose_source_size(l, &w, &h);
+      if (whole) {                    /* r15: one key per texture and copy in the update; no part in it */
+        w = l->texture.width; h = l->texture.height;
+        key.word[3] = 0xfffff000u | layers[i].wholeGen; key.word[4] = 0xffffffffu; key.word[6] = 0;
+        key.word[7] = w; key.word[8] = h;
+      }
       {
         const uint32_t writtenBefore = texCache.counts.bandsWritten, keptBefore = texCache.counts.bandsKept, missesBefore = texCache.counts.misses;
         t0 = now();
-        if (xtc_use(&texCache, &key, layers[i].texels, w, h, &gpu, &pitch) && xenos_2d_linear_init(src, gpu, w, h, pitch, XENOS_2D_ARGB))
+        if (xtc_use(&texCache, &key, texels, w, h, &gpu, &pitch) && xenos_2d_linear_init(src, gpu, w, h, pitch, XENOS_2D_ARGB))
           staged = 1;
         xenos_gpu_exec_seconds[0] += now() - t0;
         if (texLogOn && !l->fromPicture) texLogUse(key.word, l->texture.revision, writtenBefore, keptBefore, w * h * 4);
@@ -412,15 +428,17 @@ static int drawLayersClipped(const XenosDisplayLayer *layers, uint32_t count, co
       uint32_t w, h, pitch, bytes;
       volatile uint32_t *to = arena.cpu + used / 4;
       xenos_compose_source_size(l, &w, &h);
+      if (whole) { w = l->texture.width; h = l->texture.height; }
       pitch = (w + 63) & ~63u;
       bytes = (pitch * 4 * h + 4095) & ~4095u;
       if (used + bytes > kArena || !xenos_2d_linear_init(src, arena.gpu + used, w, h, pitch, XENOS_2D_ARGB)) return refuse();
       t0 = now();
-      for (y = 0; y < h; y++) xtc_copy_row(to + y * pitch, layers[i].texels + y * w, w);
+      for (y = 0; y < h; y++) xtc_copy_row(to + y * pitch, texels + y * w, w);
       arenaSeconds += now() - t0;
       xenos_gpu_exec_seconds[0] += now() - t0;
       used += bytes;
     }
+    stagedWhole[i] = (unsigned char)whole;
   }
   xenos_gpu_exec_pace.stagedUS = (uint32_t)((now() - stageStart) * 1e6);
   if (stageTimeOn) {
@@ -447,7 +465,10 @@ static int drawLayersClipped(const XenosDisplayLayer *layers, uint32_t count, co
                                     clips[c].y + clips[c].h, &op)) continue;
       if (op.rect.right > target->width || op.rect.bottom > target->height) return refuse();
       op.dst = *target;
-      if (l->kind == XC_COPY) op.src = stagedSrc[i];
+      if (l->kind == XC_COPY) {
+        op.src = stagedSrc[i];
+        if (stagedWhole[i]) xenos_compose_op_whole(l, &op);
+      }
       {
         const int r = submitOp(&op, i, lastFence);
         if (r != XD_GPU_OK) return r;
