@@ -1017,7 +1017,21 @@ mid-line, and `dmesg` holds only `XenonPE::handleFramebufferTimer` lines
    - `leo-kext-try2.sh` (`34fb202`, folder `2026-12-13-leo-net-try2`) unloads
      the instance-less driver and loads it with `IOKitDebug` 535, so IOKit logs
      each step. It changes nothing lasting and has no install. It went to the
-     lead at 22:45; the owner decides. Next: read its record.
+     lead at 22:45; the owner decides.
+   - Run 2 ran 22:47:27 to 22:48:32 (the owner's "Second Leopard round").
+     U1 PASS (nothing loaded before), E1 to E3 PASS: one XenonEthernet, one
+     IOEthernetInterface, `en3`. E4 FAIL: the interface was not up, because no
+     Leopard service switches it on; my criteria asked too early. E7 PASS.
+   - IOKit logged "Matching service count = 1", the probe, and "match category
+     exists, skipping …start". So the boot archive's personality started the
+     instance, and the debug one was skipped.
+   - Since nothing was unloaded, the non-duplicate personality alone made IOKit
+     match the device. Cause (a) is shown by the contrast with run 1.
+   - The lead's `leo-net-up.sh` (DHCP, then UP and the link) is reviewed; I
+     added `ifconfig up` as a fallback.
+   - Proposed for every Leopard start (A): an archive without our two drivers,
+     plus installed copies and a saved service. Next: on the lead's word,
+     compose (A) on the G5.
    `nw5c` passed (queue 41); `network/main-counters` is ready for the lead's
    check and merge.
 1. The `nw1s` sitting (queue entry 28, formerly `nw1r`): ready; its start
