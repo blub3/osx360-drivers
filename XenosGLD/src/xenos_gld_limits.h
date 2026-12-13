@@ -25,8 +25,8 @@
    pixels whose centres they cover, xenos_compose_fractional; direct only; linear ones need "filter"), then "warp" (r12: quads with w other than 1, the Dock's
    genie, drawn by the GPU as the CPU path draws them, xenos_compose_warp; direct only; needs "filter"), then "layers" (r14: up to XC_MAX_LAYERS layers per update in place of XC_DEFAULT_LAYERS,
    xenos_compose_max_layers; direct only), then "whole" (r15, decision 36: whole-texture keys, xenos_compose_whole_textures;
-   direct only). */
-typedef struct { int mode; uint32_t updates, pixels, starts; int paced, cache, lazy, priv, shrink, pictures, alphazero, texlog, doubles, stagetime, reuse, quick, filter, frac, warp, layers, whole; } XenosLimits;     /* mode as XenosDisplayMode */
+   direct only), then "shear" (r16: sheared or off-pixel textured quads of w 1 as warps, xenos_compose_shear; needs "warp"). */
+typedef struct { int mode; uint32_t updates, pixels, starts; int paced, cache, lazy, priv, shrink, pictures, alphazero, texlog, doubles, stagetime, reuse, quick, filter, frac, warp, layers, whole, shear; } XenosLimits;     /* mode as XenosDisplayMode */
 enum { XL_SAME_BOOT = 60 };
 typedef enum { XL_OK = 0, XL_NO_FILE, XL_FORM, XL_NO_STARTS, XL_WRITE, XL_OFF, XL_UNSAFE, XL_REASONS } XenosLimitsReason;
 const char *xenos_limits_name(XenosLimitsReason reason);

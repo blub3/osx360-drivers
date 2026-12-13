@@ -53,16 +53,26 @@ static uint32_t roundUp(uint32_t v, uint32_t a) { return (v + a - 1) / a * a; }
 
 typedef struct { XenosGLDVertex v[4]; XenosGLDState s; XenosGLDTexture t; } Draw;
 
+/* r16: every w 1 (the word "shear"), and half of the strips screen rectangles whose bottom row's s is moved (the genie's
+   strips in 78's Dock: rectangles on screen, sheared in the texture) */
+static int unitW;
+static unsigned shearedRects;
 static void makeStrip(Draw *d, int shape) {
   const int half = rnd(3) == 0;
   double ytop = uniform(-5, H + 5), hh = uniform(0.3, 40), xl = uniform(-10, W - 20), wt = uniform(0.5, 120);
   double xb = xl + uniform(-20, 20), wb = fmax(0.5, wt + uniform(-20, 20)), s0 = uniform(0, 5), s1 = s0 + uniform(1, TW - 6);
   double t0 = uniform(0, 10), t1 = t0 + uniform(-10, 35);
   double xs[4] = { xl, xl + wt, xb + wb, xb }, ys[4] = { ytop, ytop, ytop - hh, ytop - hh };
-  const double ss[4] = { s0, s1, s1, s0 }, ts[4] = { t0, t0, t1, t1 };
+  double ss[4] = { s0, s1, s1, s0 }, ts[4] = { t0, t0, t1, t1 };
   const uint32_t alpha = rnd(3) ? 255 : rnd(256);
   int i, k, order = rnd(2);
   if (shape) for (i = 0; i < 4; i++) ys[i] += uniform(-3, 3);         /* any convex quad (mostly) */
+  if (unitW && !shape && rnd(2)) {                                    /* r16: a screen rectangle, sheared in the texture */
+    const double shift = uniform(-5, 5);
+    xs[2] = xs[1]; xs[3] = xs[0];
+    ss[2] += shift; ss[3] += shift;
+    shearedRects++;
+  }
   memset(d, 0, sizeof *d);
   for (i = 0; i < 4; i++) {
     const int j = order ? (4 - i) % 4 : i;                            /* the other turn */
@@ -75,6 +85,7 @@ static void makeStrip(Draw *d, int shape) {
     for (k = 0; k < 4; k++) d->v[i].color[k] = alpha / 255.0f;
   }
   d->v[0].w = 0.97f;
+  if (unitW) for (i = 0; i < 4; i++) d->v[i].w = 1.0f;
   d->s.colorMask = 15;
   d->s.shade = 0x1d01;
   d->s.polygonFront = d->s.polygonBack = 0x1b02;
@@ -326,6 +337,28 @@ int main(int argc, char **argv) {
   xenos_compose_warp = 1;
   for (n = 0; n < count; n++) one(n % 4 == 3);
   refusals();
+  {                                      /* r16: the same with every w 1, through "shear"; refused without it */
+    const unsigned takenBefore = taken;
+    XenosCompose c;
+    Draw d;
+    unitW = 1;
+    xenos_compose_fractional = 1;        /* "frac", as in every Dock line */
+    xenos_compose_shear = 0;
+    for (n = 0; n < 200; n++) {
+      makeStrip(&d, n % 4 == 3);
+      xenos_compose_begin(&c, W, H);
+      const XenosComposeReason r = xenos_compose_draw(&c, XC_SLOT_QUADS, d.v, 4, &d.s, &d.t);
+      expect(r != XC_OK || c.count == 0 || !c.layer[0].warp, "r16: no warp of w 1 without shear", r, n);
+    }
+    xenos_compose_shear = 1;
+    for (n = 0; n < count; n++) one(n % 4 == 3);
+    expect((taken - takenBefore) * 2 > count && shearedRects > count / 8, "r16: too few warps of w 1 taken", taken - takenBefore, shearedRects);
+    printf("shear (r16): %u of %u quads of w 1 taken as warps, %u of them screen rectangles sheared in the texture\n",
+           taken - takenBefore, count, shearedRects);
+    xenos_compose_shear = 0;
+    xenos_compose_fractional = 0;
+    unitW = 0;
+  }
   expect(taken * 2 > count, "too few warps taken", taken, count);
   /* Limits: GL's sampling within 1 of the CPU path (one rounding against two); the filter shader's model within 2 (C3: 1 step
      at the texels' own precision, and one more for the blending's rounding). */

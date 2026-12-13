@@ -705,6 +705,10 @@ static int prepare(void) {
     xenos_gpu_exec_stagetime(1);
     SAY("display: stagetime: staging's parts per paced update (hash, write, alloc, free, arena), measurement only\n");
   }
+  if (takenLimits.shear) {
+    xenos_compose_shear = 1;
+    SAY("display: shear (r16): textured quads of w 1 with sheared coordinates or off-pixel corners drawn as warps\n");
+  }
   if (takenLimits.whole) {
     xenos_compose_whole_textures = 1;
     SAY("display: whole (r15): copies of textures up to %u texels staged whole, one key per texture and update\n",

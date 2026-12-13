@@ -154,6 +154,7 @@ static int modulates(const XenosGLDState *s, int *opaqueAlpha) {
    RGBA or RGB texels, linear both ways, clamped to the edge, one colour at every corner; both triangles of the same turn (so
    that they do not overlap); at most kWarpRows rows. */
 int xenos_compose_warp = 0;
+int xenos_compose_shear = 0;
 uint32_t xenos_compose_max_layers = XC_DEFAULT_LAYERS;
 enum { kWarpRows = 192 };
 static XenosComposeReason warp(XenosCompose *c, const XenosGLDVertex *v, const XenosGLDState *s, const XenosGLDTexture *t) {
@@ -282,14 +283,15 @@ static XenosComposeReason decide(XenosCompose *c, uint32_t slot, const XenosGLDV
       fractional = 1;                    /* r11: decided below, once every w is known to be 1 */
     }
   }
-  if (fractional && !fractionalRect(v, (double)c->height, x, y)) return XC_PIXELS;
+  if (fractional && !fractionalRect(v, (double)c->height, x, y))
+    return xenos_compose_shear && xenos_compose_warp && s->targets[0] ? warp(c, v, s, t) : XC_PIXELS;   /* r16 */
   /* A rectangle, with its corners in order around it. */
   x0 = x[0] < x[2] ? x[0] : x[2];
   x1 = x[0] < x[2] ? x[2] : x[0];
   y0 = y[0] < y[2] ? y[0] : y[2];
   y1 = y[0] < y[2] ? y[2] : y[0];
   if (!((x[1] == x[2] && y[1] == y[0] && x[3] == x[0] && y[3] == y[2]) || (x[1] == x[0] && y[1] == y[2] && x[3] == x[2] && y[3] == y[0])))
-    return XC_SHAPE;
+    return xenos_compose_shear && xenos_compose_warp && s->targets[0] ? warp(c, v, s, t) : XC_SHAPE;      /* r16 */
   if (x0 == x1 || y0 == y1) return XC_OK;                /* no area: GL draws nothing */
   for (k = 0; k < 4; k++) {
     if (!level(v[0].color[k], &color[k])) return XC_COLOR;
@@ -386,8 +388,8 @@ static XenosComposeReason decide(XenosCompose *c, uint32_t slot, const XenosGLDV
       for (i = 0; i < 4; i++) {
         int k;
         for (k = 0; k < 4; k++) {
-          if (x[i] == x[k] && fabs((double)v[i].s - v[k].s) > 1e-3) return XC_TEXTURE_COORDINATES;
-          if (y[i] == y[k] && fabs((double)v[i].t - v[k].t) > 1e-3) return XC_TEXTURE_COORDINATES;
+          if ((x[i] == x[k] && fabs((double)v[i].s - v[k].s) > 1e-3) || (y[i] == y[k] && fabs((double)v[i].t - v[k].t) > 1e-3))
+            return xenos_compose_shear && xenos_compose_warp ? warp(c, v, s, t) : XC_TEXTURE_COORDINATES;     /* r16: sheared */
         }
         if (x[i] < x[l]) l = i;
         if (x[i] > x[r]) r = i;

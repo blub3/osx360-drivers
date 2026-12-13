@@ -161,6 +161,12 @@ int main(int argc, char **argv) {
   expect(xenos_limits_parse("direct 1 2 3 layers", &l) && l.whole == 0, "r15: off by default", "");
   expect(!xenos_limits_parse("direct 1 2 3 whole layers", &l), "r15: whole before layers refused", "");
   expect(!xenos_limits_parse("software 1 2 3 whole", &l), "r15: whole direct only", "");
+  /* r16: "shear", after whole, needs warp */
+  expect(xenos_limits_parse("direct 2147483647 2073600 3 paced cache lazy private pictures alphazero texlog reuse quick filter frac warp layers shear", &l) &&
+         l.shear == 1 && l.whole == 0 && l.warp == 1, "r16: shear last", "");
+  expect(xenos_limits_parse("direct 1 2 3 warp layers whole shear", &l) && l.shear == 1 && l.whole == 1, "r16: after whole", "");
+  expect(!xenos_limits_parse("direct 1 2 3 shear", &l), "r16: shear without warp refused", "");
+  expect(xenos_limits_parse("direct 1 2 3 warp", &l) && l.shear == 0, "r16: off by default", "");
   expect(!xenos_limits_parse("show 1 2 3 layers", &l), "r14: layers outside direct refused", "");
   expect(!xenos_limits_parse("direct 1 2 3 frac filter", &l) && !xenos_limits_parse("show 1 2 3 filter", &l) &&
          !xenos_limits_parse("check 1 2 3 frac", &l) && !xenos_limits_parse("direct 1 2 3 filter quick", &l) &&

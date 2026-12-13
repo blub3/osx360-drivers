@@ -96,6 +96,11 @@ extern uint32_t xenos_compose_max_layers;
    the GPU path stages those under one key per texture and draws the part from them. The part's samples reach only its
    own texels (C2's margin; at the texture's edge the clamping is the texture's), so the texels read are the same. */
 extern int xenos_compose_whole_textures;
+/* r16 (decision 36, the refused drawings inside large updates; 78's Dock: 76 genie strips refused for "texture coordinates",
+   42 tiles for "not at whole pixels"): a textured quad of w 1 refused for sheared texture coordinates (s along y or t along
+   x) or for corners that are not a rectangle on whole or clear pixel edges goes to the warp (r12) instead, whose coverage
+   and per-triangle sampling are GL's. Needs xenos_compose_warp. */
+extern int xenos_compose_shear;
 enum { XC_WHOLE_MAX_TEXELS = 512 * 512, XC_WHOLE_MAX_TAKES = 4 };
 int xenos_compose_whole_wanted(const XenosComposeLayer *layer);
 /* the whole texture's texels as the layer's source makes them (width x height words) */
