@@ -649,22 +649,30 @@ static void screenDirect(void) {
       r = xenos_gpu_exec_screen_compose_clipped(layers, 3, -30, 100, clips, 2, &fence);
       expect(r == XD_GPU_OK && g->keptSame > was.keptSame && g->changedSame == 0 && g->changedNew == 0 && g->keptNew == 0,
              "texlog: unchanged at the same revision", (long)(g->keptSame - was.keptSame), (long)g->changedSame);
+      expect(g->hashKeptSame > was.hashKeptSame && g->hashChangedSame == 0 && g->hashChangedNew == 0,
+             "texlog hash (r22): equal texels at the same revision", (long)(g->hashKeptSame - was.hashKeptSame), (long)g->hashChangedSame);
       was = *g;
       texels[3 * 90 + 5] ^= 0x00102030u;
       r = xenos_gpu_exec_screen_compose_clipped(layers, 3, -30, 100, clips, 2, &fence);
       expect(r == XD_GPU_OK && g->changedSame == was.changedSame + 1 && g->lastBands == 1, "texlog: a change at the same revision counted",
              (long)(g->changedSame - was.changedSame), (long)g->lastBands);
+      expect(g->hashChangedSame == was.hashChangedSame + 1 && g->hashLastName == g->lastName,
+             "texlog hash (r22): changed texels at the same revision", (long)(g->hashChangedSame - was.hashChangedSame), 0);
       was = *g;
       for (i = 0; i < 3; i++) layers[i].layer.texture.revision++;
       texels[40 * 90 + 7] ^= 0x00102030u;
       r = xenos_gpu_exec_screen_compose_clipped(layers, 3, -30, 100, clips, 2, &fence);
       expect(r == XD_GPU_OK && g->changedNew == was.changedNew + 1 && g->changedSame == was.changedSame, "texlog: a change at a new revision",
              (long)(g->changedNew - was.changedNew), 0);
+      expect(g->hashChangedNew == was.hashChangedNew + 1 && g->hashChangedSame == was.hashChangedSame,
+             "texlog hash (r22): changed texels at a new revision", (long)(g->hashChangedNew - was.hashChangedNew), 0);
       was = *g;
       for (i = 0; i < 3; i++) layers[i].layer.texture.revision++;
       r = xenos_gpu_exec_screen_compose_clipped(layers, 3, -30, 100, clips, 2, &fence);
       expect(r == XD_GPU_OK && g->keptNew == was.keptNew + 1 && g->changedSame == was.changedSame && g->changedNew == was.changedNew,
              "texlog: unchanged at a new revision", (long)(g->keptNew - was.keptNew), 0);
+      expect(g->hashKeptNew == was.hashKeptNew + 1 && g->hashChangedSame == was.hashChangedSame,
+             "texlog hash (r22): equal texels at a new revision", (long)(g->hashKeptNew - was.hashKeptNew), 0);
       {                                  /* r14: a miss for another part of a texture the cache holds */
         was = *g;
         for (i = 0; i < 3; i++)
