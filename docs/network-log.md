@@ -1030,8 +1030,19 @@ mid-line, and `dmesg` holds only `XenonPE::handleFramebufferTimer` lines
    - The lead's `leo-net-up.sh` (DHCP, then UP and the link) is reviewed; I
      added `ifconfig up` as a fallback.
    - Proposed for every Leopard start (A): an archive without our two drivers,
-     plus installed copies and a saved service. Next: on the lead's word,
-     compose (A) on the G5.
+     plus installed copies and a saved service.
+   - (A) composed at 22:56 on the lead's yes: `XLNA.MKE` `f5272971…`
+     (293,280 bytes) is `XLAP.MKE` without XenonEthernet and XenonAudio, made
+     by `mkext_remove.py` (`788d5fa`). Leopard's `mkextunpack` on the G5 gives
+     exit 0 and 6 kexts, with 12 of 12 files identical to XLAP's.
+   - The archive is kept in G5 `~/osx360-build/network/leo/xlna-out/`, with
+     `MD5SUMS` one folder up.
+   - The au11 XenonAudio to be installed (`5b64665b…`) passes Leopard's
+     checks: loadable, link exit 0.
+   - Entry `lna1` and its names were reserved by the lead at 22:55. Queue row
+     100 was written at 22:58; the lead combines it with `platform`'s rows
+     98/99. Nothing is staged. Next: the row's start, when the lead and the
+     owner take it.
    `nw5c` passed (queue 41); `network/main-counters` is ready for the lead's
    check and merge.
 1. The `nw1s` sitting (queue entry 28, formerly `nw1r`): ready; its start
