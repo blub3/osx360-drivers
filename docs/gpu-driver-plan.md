@@ -133,6 +133,18 @@ The tasks of `docs/GPU-DRIVER-ROADMAP.md`. Update a row exactly as the rows abov
 
 Newest first.
 
+- **2026-12-13 12:51, today's five Dock logs recut by updates shown per second** (the lead after 79: the owner's eye follows the frames shown, not the count of slow updates). `dock-cut.py` now prints the updates shown per second over the action, and the median and max over the marker windows (about 5 to 10 s) with any update, which stand for the genies:
+
+  | run | shown per s | busy windows median, max | whole over 100 ms per min | the owner |
+  | --- | --- | --- | --- | --- |
+  | 76 | 1.14 | 1.75, 3.00 | 13.7 | slow |
+  | 77 | 1.50 | 2.60, 4.67 | 16.7 | "as slow as last time" |
+  | 78 (`layers`) | 2.01 | 3.00, 6.80 | 20.2 | "a little bit better and faster" |
+  | 79 (a), 78's line | at most 1.81 (whole log over the Dock's 112 s; no markers) | | | "a little bit better" |
+  | 79 (b), plus `whole` | 1.12 | 1.33, 3.83 | 11.7 | "a little bit worse" |
+
+  - The frames shown order the runs as the owner did; the count of slow updates does not (78 had the most). 78's line, with `layers`, is the best so far.
+  - Even 78 shows about 2 to 3 updates per second during a genie, against the 60 Apple's animation asks for. From now on, every Dock criterion also names the updates shown per second.
 - **2026-12-13 12:50, queue 79 on the `l2b` start of 12:42:13 (GLD r15 `bb95cf54`). Tested on Xbox 360 Slim running Mac OS X 10.4.11.** The Dock twice on one boot: (a) 78's line, (b) the same plus `whole`.
   - **Verdicts:** (a) "a little bit better but its still slow. Perhaps a little bit more of the animation is now visible." (b) "I would say this is in between the last run and the run before that. I think its a little bit worse than the last run."
   - **Data caveat:** (a)'s log was `xenos-display.387.1.log`. WindowServer had PID 387 again, as on 78's boot, and the GLD adds `.1` to a taken name. My script followed the old file, so (a)'s markers missed, and (a) is judged over its whole log (174 s, the Dock 112 s). Scripts must pick the newest display log by time, not by PID.
