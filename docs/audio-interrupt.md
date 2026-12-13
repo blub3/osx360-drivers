@@ -1940,8 +1940,39 @@ named (desk state line); the television on HDMI at the normal setting.
   nothing reached the Xbox (the only calls were `ssh -G`, a configuration query). The dry model
   is not order-aware: it shows the audio-clock line before the round too.
 
-### Next step
+### Next step (superseded at 06:48 below)
 
 The lead: reserve `XAU11.MKE`, `AU11.ELF`, entry `au11`; queue 70 (proposed). Then T0 on the next
 free Tiger boot, the stick by the lead, and the sitting with the owner. The merge of
 `audio/main-au10` waits for the lead's check in the morning and does not depend on `au11`.
+
+### 2026-12-13 06:48: T0 PASS
+
+On the lead's word of 06:47 ("Your word NOW for T0 only"), on the `hw26` boot of 06:42:40 (the
+owner's eject after the night's hang; one processor, cache boot, no `panic.log`; the owner asleep:
+no stick change, no restart, no sound). Claim 06:47:35 to the release 06:47:49, checks 06:47:35 to
+06:47:44, in `~/osx360-audio/au11/`:
+
+- `XAU11.MKE` `3b60369a6dea69c9efc782951fbc5325`; the stick's `XRSN.MKE`
+  `92025222f2581801b7bb043fd36d4149` (only read).
+- Tiger's `mkextunpack`: exit 0 for both; 8 and 8 kexts, 16 and 16 files, **14 identical**; only
+  XenonAudio's executable `5b64665b…` and plist `1d3b846c…` differ (the default's: `1b5beed2…`,
+  `dad0817c…`).
+- The plist as unpacked by Tiger: GainTop 20, IdleSignal 4, KeepRunning 1, SampleSwap 1,
+  TimerWrap 1, **no TestKnobs**; the default's XenonAudio plist has none of the keys.
+- `kextload -n -t -z`: "appears to be valid", **exit 0**. The no-load link check against the
+  addresses of 33 loaded kexts: **exit 0**, `fish.goldfish64.osx360.XenonAudio.sym` 47,352 bytes.
+- Nothing loaded (XenonAudio loaded once, as booted), no sound, nothing in `/System`, nothing
+  written to the stick.
+
+**A correction to `au10`'s T0 (2026-12-12 21:18 above):** the two "exit 0" figures there were the
+exit of `tail` in a pipe, not of `kextload`. The results stand on kextload's own output: "appears
+to be valid", and the symbol file of XenonAudio (47,352 bytes), which the no-load link writes only
+when the link succeeds. The `au11` script takes `kextload`'s exit status itself.
+
+### Next step
+
+The start of `au11` (queue 70) with the owner's ears, when the lead stages `AU11.ELF` and
+`XAU11.MKE` and gives the word: the lead's health, then `sched11.sh` (check, guard, tb; the round
+`R11-base 5` at a host-clock time sent 45 s ahead; tb, ticks, health), release, the verdict by K0
+to K4. The merge of `audio/main-au10` is the lead's check, apart from `au11`.
