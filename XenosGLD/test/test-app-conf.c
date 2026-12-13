@@ -37,6 +37,15 @@ int main(void) {
   conf("program /Users/Shared/gl-check\nrows middle\n", P, XAC_BAD_LINE, "rows middle");
   conf("program /Users/Shared/gl-check\nrows top\ndepth on\n", P, XAC_DEPTH, "depth on refused");
   conf("program /Users/Shared/gl-check\nrows top\ndepth off\n", P, XAC_OK, "depth off");
+  {   /* r20 */
+    XenosAppConf c;
+    expect(xenos_app_conf_parse("program /Users/Shared/gl-check\nrows top\ndepth shadow\n", P, &c) == XAC_OK && c.depthShadow == 1,
+           "depth shadow", (long)c.depthShadow, 1);
+    expect(xenos_app_conf_parse("program /Users/Shared/gl-check\nrows top\ndepth shadow\ndepth off\n", P, &c) == XAC_OK && c.depthShadow == 0,
+           "depth off after shadow", (long)c.depthShadow, 0);
+    expect(xenos_app_conf_parse("program /Users/Shared/gl-check\nrows top\n", P, &c) == XAC_OK && c.depthShadow == 0,
+           "no depth line: no shadow", (long)c.depthShadow, 0);
+  }
   conf("program /Users/Shared/gl-check\nrows top\nenter 0\n", P, XAC_BAD_LINE, "enter 0");
   conf("program /Users/Shared/gl-check\nrows top\nenter -1\n", P, XAC_BAD_LINE, "enter -1");
   conf("program /Users/Shared/gl-check\nrows top\nenter 9x\n", P, XAC_BAD_LINE, "enter 9x");

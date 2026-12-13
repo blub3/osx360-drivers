@@ -35,6 +35,12 @@ typedef struct {
   uint32_t enter, backoffCap, forgive;
   int allowDepth;
   int textures;                      /* A1b: hand unit 0's texture to the recorder (else textured frames stay Apple's) */
+  /* r20, "depth shadow" (with allowDepth): in a GPU frame each drawing that writes depth, and each clear of the depth, also
+     goes to Apple's renderer, the drawing with GLEngine's colour mask zeroed for the call (restored before GLEngine sees it
+     again), the clear with the depth bit alone. Apple's depth stays its own (U2, queue 88: float32 rows from the top), so a
+     move in a depth frame needs only the colour. If the mask is not honoured, Apple also draws colour: the GPU's picture
+     replaces it at the frame's end or the move, so the pictures are the same; only the cost differs. */
+  int depthShadow;
 } XgaHooks;
 
 void xenos_gld_app_setup(const XgaHooks *hooks);

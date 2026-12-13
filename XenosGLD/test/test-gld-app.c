@@ -24,9 +24,16 @@ enum { kSlots = 33, kLog = 4096 };
 static struct { uint32_t slot, context; } logged[kLog];
 static unsigned logCount;
 static uint32_t lastClearMask;
+static uint32_t maskSeen[33];          /* r20: GLEngine's colour mask (8 red .. 1 alpha) as Apple's function saw it */
+static uint32_t maskOf(uint32_t record) {
+  const uint8_t *r = (const uint8_t *)(uintptr_t)record, *st;
+  st = (const uint8_t *)(uintptr_t)((uint32_t)r[XGS_C_STATE] << 24 | (uint32_t)r[XGS_C_STATE + 1] << 16 | (uint32_t)r[XGS_C_STATE + 2] << 8 | r[XGS_C_STATE + 3]);
+  return (st[XGS_S_COLOR_MASK] ? 8u : 0) | (st[XGS_S_COLOR_MASK + 1] ? 4u : 0) | (st[XGS_S_COLOR_MASK + 2] ? 2u : 0) | (st[XGS_S_COLOR_MASK + 3] ? 1u : 0);
+}
 #define FAKE(n) static uint32_t f##n(uint32_t a, uint32_t b, uint32_t c, uint32_t d, uint32_t e, uint32_t f, uint32_t g, uint32_t h) { \
     (void)c; (void)d; (void)e; (void)f; (void)g; (void)h; \
     if (n == 1) lastClearMask = b; \
+    maskSeen[n] = maskOf(a); \
     if (logCount < kLog) { logged[logCount].slot = n; logged[logCount].context = a; logCount++; } return 0x5a5a; }
 FAKE(0) FAKE(1) FAKE(2) FAKE(3) FAKE(4) FAKE(5) FAKE(6) FAKE(7) FAKE(8) FAKE(9) FAKE(10) FAKE(11) FAKE(12) FAKE(13) FAKE(14)
 FAKE(15) FAKE(16) FAKE(17) FAKE(18) FAKE(19) FAKE(20) FAKE(21) FAKE(22) FAKE(23) FAKE(24) FAKE(25) FAKE(26) FAKE(27) FAKE(28)
@@ -113,12 +120,14 @@ static uint32_t clockHook(void) { static uint32_t t; return t += 1000; }
 static void line(char kind, const char *name, const uint32_t *words, unsigned count) { (void)kind; (void)name; (void)words; (void)count; }
 
 static int setupTextures;                    /* A1b: "textures on" */
+static int setupShadow;                      /* r20: "depth shadow" */
 static void setup(int allowDepth) {
   XgsHooks sh = {isStock, line, clockHook};
   XgaHooks ah;
   memset(&ah, 0, sizeof ah);
   ah.memory = memory; ah.drawable = drawable; ah.submit = submit; ah.move = move; ah.line = line;
   ah.enter = 2; ah.backoffCap = 16; ah.forgive = 64; ah.allowDepth = allowDepth; ah.textures = setupTextures;
+  ah.depthShadow = setupShadow;
   xenos_gld_slots_setup(&sh);
   xenos_gld_app_setup(&ah);
 }
@@ -190,6 +199,44 @@ int main(void) {
   ctxA.state[XGS_S_DEPTH_TEST] = 1;
   for (int f = 0; f < 20; f++) { clear(&ctxA); triangles(&ctxA, 1); flush(&ctxA); }
   expect(submits == 0 && moves == 0 && stockCalls(XR_SLOT_TRIANGLES, A) == 20, "depth on, depth off: all Apple's", (long)submits, (long)moves);
+
+  /* 3b. r20, depth shadow: depth frames on the GPU; each depth-writing drawing also reaches Apple's with the colour masked,
+     each depth clear as a depth-only clear; a move in a depth frame takes the colour only */
+  setupShadow = 1; setup(1);
+  reset(&ctxA);
+  ctxA.state[XGS_S_DEPTH_TEST] = 1;
+  for (int f = 0; f < 6; f++) {
+    const unsigned before = logCount;
+    uint32_t rc, rt, rf;
+    lastClearMask = 0; maskSeen[XR_SLOT_TRIANGLES] = 99;
+    rc = clear(&ctxA); rt = triangles(&ctxA, 2); rf = flush(&ctxA);
+    if (f < 2) { expect(rc == 0x5a5a && rt == 0x5a5a && logCount - before == 3, "shadow: Apple's first frames", f, (long)(logCount - before)); continue; }
+    expect(rc == 0, "shadow: the clear is the GPU's", f, (long)rc);
+    expect(lastClearMask == XR_CLEAR_DEPTH, "shadow: Apple clears its depth alone", f, (long)lastClearMask);
+    expect(rt == 0x5a5a && maskSeen[XR_SLOT_TRIANGLES] == 0, "shadow: Apple drew the triangles with the colour masked", f, (long)maskSeen[XR_SLOT_TRIANGLES]);
+    expect(maskOf(A) == 15, "shadow: the colour mask is back after the call", f, (long)maskOf(A));
+    expect(rf == 0x5a5a && logCount - before == 3, "shadow: Apple's calls (depth clear, triangles, flush)", f, (long)(logCount - before));
+  }
+  expect(submits == 4 && moves == 0 && badFrames == 0, "shadow: 4 submits", (long)submits, (long)moves);
+  {   /* a refused call in a depth GPU frame: a move with depth, no redo clear */
+    const unsigned clears = stockCalls(XR_SLOT_CLEAR, A);
+    clear(&ctxA); triangles(&ctxA, 1); lines(&ctxA); triangles(&ctxA, 1); flush(&ctxA);
+    expect(moves == 1 && moveDepths == 1, "shadow: the move carries depth", (long)moves, (long)moveDepths);
+    expect(stockCalls(XR_SLOT_CLEAR, A) == clears + 1, "shadow: only the shadow's depth clear, no redo", (long)(stockCalls(XR_SLOT_CLEAR, A) - clears), 1);
+    expect(maskSeen[XR_SLOT_TRIANGLES] == 15 && maskOf(A) == 15, "shadow: after the move Apple draws in colour", (long)maskSeen[XR_SLOT_TRIANGLES], 15);
+  }
+  {   /* depth test on, depth writes off: the GPU's alone, no shadow */
+    reset(&ctxA);
+    ctxA.state[XGS_S_DEPTH_TEST] = 1; ctxA.state[XGS_S_DEPTH_MASK] = 0;
+    for (int f = 0; f < 4; f++) { clear(&ctxA); triangles(&ctxA, 1); flush(&ctxA); }
+    expect(stockCalls(XR_SLOT_TRIANGLES, A) == 2 && submits == 2, "shadow: no depth writes, no shadow drawing", (long)stockCalls(XR_SLOT_TRIANGLES, A), (long)submits);
+  }
+  {   /* no depth test: as before, nothing reaches Apple's but the flush (the clear still writes depth: shadowed) */
+    reset(&ctxA);
+    for (int f = 0; f < 4; f++) { clear(&ctxA); triangles(&ctxA, 1); flush(&ctxA); }
+    expect(stockCalls(XR_SLOT_TRIANGLES, A) == 2 && submits == 2, "shadow: no depth test, no shadow drawing", (long)stockCalls(XR_SLOT_TRIANGLES, A), (long)submits);
+  }
+  setupShadow = 0; setup(0);
 
   /* 4. a toggle every frame (lines in every second frame): never the GPU's, never a move */
   reset(&ctxA);

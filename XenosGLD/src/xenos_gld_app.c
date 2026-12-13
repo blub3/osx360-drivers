@@ -15,6 +15,9 @@ typedef struct {
   uint32_t clearThird;               /* the frame's clear: its third argument (constant in g03r; not known), for a depth redo */
   XenosAppPolicy policy;
   XenosRaster *frame;                /* G-03's recorder (large: allocated once per context) */
+  uint32_t shadowStock;              /* r20: Apple's function for the shadow call the stub jumps to next (shadowCall) */
+  uint8_t *shadowMask;               /* r20: GLEngine's colour mask (4 bytes) for that call */
+  uint32_t shadows;                  /* r20: shadow calls in the frame */
 } AppContext;
 
 static XgaHooks hooks;
@@ -56,6 +59,29 @@ static void fail(AppContext *x, const char *what) {
   x->failed = 1;
   OSAtomicIncrement32(&failures);
   if (hooks.line) hooks.line('D', what, words, 1);
+}
+
+/* r20: the stub jumps here in place of Apple's drawing function, with GLEngine's arguments as they came (r3 to r10, and the
+   caller's stack for more: twelve words are passed on; integer code only, so f1 to f13 reach Apple's function untouched).
+   Apple's function runs with the colour mask zeroed, so it writes depth alone. */
+typedef uint32_t (*XgaWide)(uint32_t, uint32_t, uint32_t, uint32_t, uint32_t, uint32_t, uint32_t, uint32_t, uint32_t, uint32_t,
+                            uint32_t, uint32_t);
+static uint32_t shadowCall(uint32_t a, uint32_t b, uint32_t c, uint32_t d, uint32_t e, uint32_t f, uint32_t g, uint32_t h,
+                           uint32_t i, uint32_t j, uint32_t k, uint32_t l) {
+  AppContext *x = find(a, 0);
+  XgaWide stock;
+  uint8_t saved[4], *mask;
+  uint32_t result;
+  if (x == NULL || x->shadowStock == 0) return 0;      /* not reached: enter sets both before it returns this function */
+  stock = (XgaWide)(uintptr_t)x->shadowStock;
+  mask = x->shadowMask;
+  x->shadowStock = 0;
+  memcpy(saved, mask, 4);
+  memset(mask, 0, 4);
+  result = stock(a, b, c, d, e, f, g, h, i, j, k, l);
+  memcpy(mask, saved, 4);
+  x->shadows++;
+  return result;
 }
 
 /* G-03's view of a drawing slot: 1 if it is one xenos_raster_draw takes, and its vertices. */
@@ -140,8 +166,8 @@ uint32_t xenos_gld_app_enter(uint32_t index, const uint32_t *args) {
     }
     if (xenos_app_end(&x->policy) == XA_END_SUBMIT) {
       if (hooks.line) {                                /* A1b: which frames the GPU drew, and with how many textures */
-        const uint32_t words[4] = {context, x->policy.frames, x->frame->textures, x->frame->textureBytes};
-        hooks.line('D', "app frame", words, 4);
+        const uint32_t words[5] = {context, x->policy.frames, x->frame->textures, x->frame->textureBytes, x->shadows};
+        hooks.line('D', "app frame", words, 5);
       }
       if (hooks.submit == NULL || hooks.submit(context, x->frame) != 0) fail(x, "app submit failed");
     }
@@ -157,26 +183,42 @@ uint32_t xenos_gld_app_enter(uint32_t index, const uint32_t *args) {
       xenos_raster_begin(x->frame, width, height);
       xenos_app_begin(&x->policy);
       x->clearThird = args[2];
+      x->shadows = 0;
     }
     if (state == NULL) return act(x, xenos_app_call(&x->policy, 1, 0), stock);
     xenos_gld_read_state(state, &s);
     xenos_gld_read_raster(state, &rs);
     why = xenos_raster_clear(x->frame, args[1], &s, &rs);
-    return act(x, xenos_app_call(&x->policy, why != XR_OK, (args[1] & XR_CLEAR_DEPTH) != 0), stock);
+    {
+      const uint32_t to = act(x, xenos_app_call(&x->policy, why != XR_OK, (args[1] & XR_CLEAR_DEPTH) != 0), stock);
+      if (to == 0 && hooks.depthShadow && (args[1] & XR_CLEAR_DEPTH)) {   /* r20: Apple clears its depth too */
+        ((XenosGLDFunction)(uintptr_t)stock)(context, XR_CLEAR_DEPTH, args[2], args[3], args[4], args[5], args[6], args[7]);
+        x->shadows++;
+      }
+      return to;
+    }
   }
   if (!x->policy.inFrame) return stock;                /* no clear yet: Apple's, as G-03 says */
   {
     const uint8_t **list = pointers[x - contexts];
     XenosRasterUnit tu;
     uint32_t count = 0;
-    int refused = 1, depth = 0;
+    int refused = 1, depth = 0, writes = 0;
+    uint32_t to;
     if (state != NULL && vertices(slot, args, list, &count)) {
       xenos_gld_read_state(state, &s);
       xenos_gld_read_raster(state, &rs);
       depth = s.depthTest != 0;
+      writes = depth && s.depthMask;
       refused = xenos_raster_draw(x->frame, slot, list, count, &s, &rs, unitOf(state, &s, &tu)) != XR_OK || (depth && !hooks.allowDepth);
     }
-    return act(x, xenos_app_call(&x->policy, refused || x->frame->reason != XR_OK, depth), stock);
+    to = act(x, xenos_app_call(&x->policy, refused || x->frame->reason != XR_OK, depth), stock);
+    if (to == 0 && hooks.depthShadow && writes) {      /* r20: Apple draws its depth, colour masked, through shadowCall */
+      x->shadowStock = stock;
+      x->shadowMask = (uint8_t *)(uintptr_t)state + XGS_S_COLOR_MASK;
+      return (uint32_t)(uintptr_t)shadowCall;
+    }
+    return to;
   }
 }
 

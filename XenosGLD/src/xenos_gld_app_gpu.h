@@ -14,7 +14,9 @@
  *   program /absolute/path      a program whose contexts may draw on the GPU (one line each, at least one)
  *   rows top|bottom             where the drawable's first row is (U1: not measured; required, no default)
  *   enter N, backoff N, forgive N   xenos_app_policy's settings (defaults 2, 256, 64)
- *   depth off                   the only value until U2 is read (a frame with the depth test on stays Apple's)
+ *   depth off|shadow            off: a drawing with the depth test on is refused (its frame moves to Apple's); shadow (r20,
+ *                               U2 read in queue 88): such drawings go to the GPU, and those that write depth, and depth
+ *                               clears, also to Apple's renderer with its colour writes masked (xenos_gld_app.h)
  *   textures on|off             A1b (2026-12-13): unit 0's 2D or rectangle texture handed to G-03's recorder and converted
  *                               into texture memory at build (default off: a textured frame stays Apple's, as before)
  *   nearest N                   N/65536 texel added to s and t of NEAREST triangles (-65536 to 65536; default 0)
@@ -34,6 +36,7 @@ typedef struct {
   uint32_t enter, backoff, forgive;
   int textures;                      /* A1b: "textures on" */
   int32_t nearest;                   /* A1b: "nearest N", N/65536 texel added to NEAREST coordinates (signed; default 0) */
+  int depthShadow;                   /* r20: "depth shadow" */
   uint32_t badLine;                  /* the line number of XAC_BAD_LINE */
 } XenosAppConf;
 

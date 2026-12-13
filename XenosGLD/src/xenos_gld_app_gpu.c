@@ -157,9 +157,9 @@ done:
 }
 
 static int submitHook(uint32_t context, XenosRaster *frame) { return draw(context, frame); }
-/* A move with depth: U2 (Apple's depth buffer) is not read, and depth is off in every configuration, so the glue redoes depth
-   with Apple's clear and never asks for it here. */
-static int moveHook(uint32_t context, XenosRaster *frame, int depth) { return depth ? -1 : draw(context, frame); }
+/* A move with depth: U2 (Apple's depth buffer) is not read. With depth off the glue redoes depth with Apple's clear and never
+   asks for it here; with "depth shadow" (r20) Apple's depth is already its own, so the colour is all a move needs. */
+static int moveHook(uint32_t context, XenosRaster *frame, int depth) { return depth && !conf.depthShadow ? -1 : draw(context, frame); }
 
 static char *readConf(XenosAppConfReason *why) {
   struct stat st;
@@ -192,7 +192,8 @@ int xenos_gld_app_gpu_setup(const char *program, void (*line)(char, const char *
   hooks.move = moveHook;
   hooks.line = line;
   hooks.enter = conf.enter; hooks.backoffCap = conf.backoff; hooks.forgive = conf.forgive;
-  hooks.allowDepth = 0;
+  hooks.allowDepth = conf.depthShadow;
+  hooks.depthShadow = conf.depthShadow;
   hooks.textures = conf.textures;
   xenos_raster_nearest_offset = conf.nearest / 65536.0;
   xenos_gld_app_setup(&hooks);

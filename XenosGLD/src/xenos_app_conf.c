@@ -7,7 +7,7 @@
 
 const char *xenos_app_conf_name(XenosAppConfReason reason) {
   static const char *names[XAC_REASONS] = {"ok", "no file", "an unsafe file", "a wrong line", "no rows line", "program not named",
-                                           "depth other than off"};
+                                           "depth other than off or shadow"};
   return (unsigned)reason < XAC_REASONS ? names[reason] : "?";
 }
 
@@ -50,7 +50,9 @@ XenosAppConfReason xenos_app_conf_parse(const char *text, const char *program, X
       else { out->badLine = n; return XAC_BAD_LINE; }
       rows = 1;
     } else if (!strcmp(word, "depth")) {
-      if (strcmp(value, "off")) return XAC_DEPTH;
+      if (!strcmp(value, "shadow")) out->depthShadow = 1;   /* r20 */
+      else if (!strcmp(value, "off")) out->depthShadow = 0;
+      else return XAC_DEPTH;
     } else if (!strcmp(word, "enter")) {
       if (!number(value, &out->enter)) { out->badLine = n; return XAC_BAD_LINE; }
     } else if (!strcmp(word, "backoff")) {
