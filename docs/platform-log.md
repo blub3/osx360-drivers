@@ -4,6 +4,8 @@ Non-GPU platform work on Mac OS X 10.4.11 for the Xbox 360 Slim. GPU results sta
 
 ## Next step
 
+**06:48 (2026-12-13): E47's photos decoded; Tiger's checks of `XH27.MKE` PASS (06:46:17); desk released 06:46:28** (entry "E47's photos decoded"). Holder PIR 1 at place 8, stage 3. PIR 2 ran the watch for at least 52 checks while four stood. No pre-scan in any of the 32 samples. Next: my recommendation for the next night is a third long run of the four without PIR 1 (PIR 0, 2, 3, 5), then `hw27`. Queue 71 and `hw27` wait for the owner's words.
+
 **02:18 (2026-12-13): the pre-scan test is prepared** (entry "the pre-scan test prepared"): `XH27.MKE` `ee805c6d…` (only `XenonPmapFastScan` false, decision 34 checked, every executable byte-identical on the G5), `e15p.sh`/`next11.sh` dry-run behind a fake ssh, `xh27-tiger-check.sh` with `--dry` PASS, and the criteria and the owner's question written before any run. `HW27.ELF` is `firmware`'s: one byte from `HW26.ELF` (expected `fe06f3e2…`). Queue 72 holds the console part. Next, in the morning: the photo decode, then Tiger's check of `XH27.MKE` and queue 71 on the first one-processor boot, with the claim still mine.
 
 **02:10 (2026-12-13): E47 hung after 113.3 minutes** (the five with B from 00:14:31, the last answer at 02:07:49; the network too; the watch fired nothing). By the criteria it is not shown either way (6.4 % if B did nothing; A gave 279.4). The claim stays with platform, and nothing is done to the Xbox until the owner's photo of the bottom rows. Next: decode the photo, then the power cycle and `stick-hw26.sh restore` (the lead's, on the owner's go). Then queue 71 on `rfsen`, and the pre-scan test (`hw27`) to build in the day.
@@ -570,6 +572,58 @@ make -C XenonPlatform OSX_VERSION=tiger DARLING_SHELL= AS=/usr/bin/as \
 ```
 
 - Firmware passes no boot-args and the console has no working NVRAM. Test builds enable a feature with a personality property in the test mkext, for example `XenonPmapStats`.
+
+## 2026-12-13: E47's photos decoded: PIR 1 holds the lock at place 8, stage 3; PIR 2 kept running the watch for 52 checks while four stood; no pre-scan in any sample; Tiger's checks of `XH27.MKE` PASS (Xbox 06:45 to 06:46, host after; the lead's word of 06:46; one processor)
+
+**Tiger's checks of `XH27.MKE`, PASS** (06:46:17, platform's claim from 06:45). The boot was the `hw26` one of 06:42:40, started by the owner's eject: a cache boot (64654 free pages), one processor, the seven default drivers, nothing loaded by hand.
+- The copies on the Xbox were `ee805c6d…` (XH27) and `08f47253…` (XH26).
+- Tiger's `mkextunpack` gives 16 files and 8 kexts each. The only differing file is XenonPlatform's Info.plist, and its diff is the one line (`XenonPmapFastScan` `<true/>` to `<false/>`). Every executable is byte-identical (XenonPlatform `8729cba5…`).
+- `kextload -n -t` valid (exit 0); the no-load link with the 33 loaded kexts exits 0.
+- `/tmp/xh27` removed; nothing loaded, nothing in `/System`, nothing on the stick. Released 06:46:28. The output is in `session-baseline/2026-12-13-hw27/check-*.txt`.
+- Before that, the night's claim was released with E47's end state (the runner had stopped at 02:08:24, and no process of it was left).
+
+**The photo.** The source is `session-baseline/2026-12-13-e47-photo/photo-text.txt`: the lead's text of the owner's three photos.
+- The names come from `nm` on the G5: kernel `def99c6e…`, and XenonPlatform `8729cba5…` at 0x18075000 on that boot (`E47/kextstat.txt`), so kext offset = address − 0x18076000 as before.
+- Single hex digits can be misread (the lead's note).
+
+- **The holder:** L = 0x0156f083 = logical 1's per_proc (`E47/ppt.txt` line 2, phys 0x0156f000) + place 8, stage 3. That is PIR 1, cpu0's sibling.
+  - It was held 3 checks at record 1 (check 5283), 27 at record 4 (check 5307) and 55 at the alive line (c5335), about 74 s at 1.34 s a check.
+  - That makes six named holders, all threads of core 0 (PIR 0 four times, PIR 1 twice). All five hangs with the marks stood at place 8, stage 3.
+- **New: the record, and a processor that kept running.**
+  - PIR 2 (core 1's first thread) still took its decrementers ("still 0", age 0 ms; t at the alive line: 134 for logical 2, 0 for the others). It ran the watch from record 1 to the alive line, at least 52 checks.
+  - PIR 0, 1, 3 and 5 had none for 2 periods.
+  - PIR 2's 8 samples are all XenonSMPIdle +0x19c with LR `idle_thread` +0x88: the idle spin, which takes no TLB lock.
+  - So the stop is no stop of the whole chip. The four that stood are those that wait (with EE off) on something PIR 1 does not finish; PIR 1 itself takes no decrementer inside place 8.
+  - In D24s no processor ran on (r0). Why one did this time is not known; being idle is the visible difference.
+- **Lost by that:** the record screen replaced the live row and the observer's rows. So this photo has no per-PIR SIGP words, no observer passes and no `i` history, unlike D24s's.
+  - The alive line's `i o o o o - o` says that all were outside the idle spin at that check. That includes PIR 2, which was then in the watch. It is not the same as D24s's `i I2515 I2541 o o` at the last check.
+- **The samples** (newest first; k = kernel, u = user):
+  - **PIR 1 (the holder):** `shandler` +0xe8 / +0xb0, then 7 user samples (perl).
+    - +0xe8 is the first instruction after the system call handler's `mtmsr` turns EE on (+0xe4), so a pending decrementer lands there [read: `otool`].
+    - The sample says only that PIR 1's last decrementer came as it entered a system call (thread 624:perl). It does not say where it stood later. The same pair was PIR 3's live-row PC in D24s.
+  - **PIR 0:**
+    - `xhw_live_copy` +0xd8 with LR `XenonPE::hangWatchCopyMark` +0x48: the hang watch's own live-row copy;
+    - then `ml_set_interrupts_enabled` +0x70 with LR `thread_continue` +0x84;
+    - 4 user (perl);
+    - `refreshCopyRows` +0x274 with LR `XenonPE::handleFramebufferTimer` +0x298 (the screen copy) ×2.
+    - The last vector was 0x2c (OHCI0). PIR 0 took 1,167,275 externals against about 50,000 (IPIs only) on each of the others.
+  - **PIR 3:** `mach_msg_overwrite_trap` +0xe0 / +0xd8 (79:lookupd), then 7 user.
+  - **PIR 5:**
+    - two commpage samples (0xffff893c and 0xffff8948, LR 0x903e08b8);
+    - `mutex_try` +0x18 with LR `tws_insert` +0x2c;
+    - user;
+    - `vm_fault_unwire` +0x210;
+    - user.
+  - **The hook:** 0x1807b334 = `_xenon_hw_hook`.
+- **The pre-scan:** `xenonPageHasDcbz` is in none of E47's 32 samples. In D24s it was 1 of PIR 0's 5. Its support stays one sample in one photo, and the `hw27` test (prepared, Tiger's checks PASS) has a weaker reason than at 22:44.
+- **Against D24s:** the same place and stage; the holder on core 0 again; the other thread of core 0 stopped too.
+  - D24s showed the pre-scan and `hw_map_seg` / `hw_protect` on the holder. E47's holder samples show only the system call entry and user code: nothing of the pmap path, which a decrementer sample cannot catch once EE is off.
+
+**What changes for the next test:**
+- The cause's picture is the same: one thread of core 0 does not finish place 8's section after `tlbsync`. The others then wait, and an idle processor can run on.
+- The pre-scan lost its only support's weight. I would still run `hw27` only if nothing better is ready, because it is prepared and changes one thing.
+- Better supported by numbers is the run without cpu0's sibling: 643 clean minutes in two runs, against hangs in every run of four or five with PIR 1. A third long night of the four (PIR 0, 2, 3, 5) would move "four processors without PIR 1" toward daily use (1,063 minutes with another 420). It answers the owner's "move forward", but it is not a test of the cause.
+- My recommendation for the next night: that run. The pre-scan test follows after it.
 
 ## 2026-12-13: the pre-scan test prepared: `XH27.MKE` (only `XenonPmapFastScan` false), its runner, its criteria and the owner's question; queue 72; what the morning's photos should show (host lane and G5, 02:11 to 02:18 by `date`; the lead's task after E47's hang; nothing on the Xbox, which is hung)
 
