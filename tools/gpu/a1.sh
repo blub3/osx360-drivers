@@ -25,6 +25,10 @@ case $APP in *[!A-Za-z0-9._/-]*|/*) echo "a1: A1_APP is a plain path under ~"; e
 EXTRA=${A1_EXTRA:-}; CORNER=${A1_CORNER:-0}
 case $EXTRA in *[!a-z0-9\ \;]*) echo "a1: A1_EXTRA is words, numbers, spaces and ';'"; exit 2;; esac
 case $CORNER in [0-9]) ;; *) echo "a1: A1_CORNER is one digit"; exit 2;; esac
+# A1_FILTERED: scenes judged by D-01 (e.g. 03,05); A1_TIES=1: scene 2's texel-boundary ties (a1-compare.py says how)
+FILTERED=${A1_FILTERED:-}; TIES=${A1_TIES:-0}
+case $FILTERED in *[!0-9,]*) echo "a1: A1_FILTERED is scene numbers and commas"; exit 2;; esac
+CMPX=""; [ -n "$FILTERED" ] && CMPX="filtered=$FILTERED"; [ "$TIES" = 1 ] && CMPX="$CMPX ties"
 EXTRA_LINES=$(printf '%s' "$EXTRA" | tr ';' '\n' | sed 's/$/\\n/' | tr -d '\n')
 case ${A1_OUT:-a1} in *[!A-Za-z0-9._-]*) echo "a1: A1_OUT is a plain folder name"; exit 2;; esac
 # 2026-12-13: gl-check with GL_CHECK_RENDERER (tools/gpu/gl-check.c), built alone in the gpu folder on the G5 with make-gld.sh's
@@ -89,8 +93,8 @@ if [ $DRY = 0 ]; then
 fi
 cleanup; trap - EXIT
 say "6) compare"
-[ $DRY = 1 ] && { echo "DRY a1-compare.py $out/r-control $out/r-app $CORNER"; exit 0; }
+[ $DRY = 1 ] && { echo "DRY a1-compare.py $out/r-control $out/r-app $CORNER $CMPX"; exit 0; }
 [ -s "$out/r-control.out" ] && [ -s "$out/r-app.out" ] || { echo "a1: no output of the runs fetched"; exit 1; }
 cmp -s <(grep -v "^scene" "$out/r-control.out") <(grep -v "^scene" "$out/r-app.out") && echo "text (without the hash lines): equal" || echo "text: differs"
-python3 -I "$here/tools/gpu/a1-compare.py" "$out/r-control" "$out/r-app" "$CORNER" | tee "$out/compare.txt"
+python3 -I "$here/tools/gpu/a1-compare.py" "$out/r-control" "$out/r-app" "$CORNER" $CMPX | tee "$out/compare.txt"
 echo "the app's lines:"; grep -a -c "app " "$out/r-app-lines.txt"; grep -a "app on\|app off\|app client\|app drawable\|failed\|refused" "$out/r-app-lines.txt" | head -12
