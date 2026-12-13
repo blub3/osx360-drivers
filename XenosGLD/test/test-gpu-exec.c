@@ -246,7 +246,7 @@ static void run(int cached, uint32_t w, uint32_t h, int withFill) {
   expect(wrong == 0, cached ? "read back from the cached buffer" : "read back from the arena as before", (long)wrong, (long)w);
   if (cached) {
     /* before went into the arena as rows (the staging copy's source), pitch rounded to 64 pixels */
-    const uint32_t pitch = (w + 63) & ~63u, base = (0x10000 + 65536) / 4;
+    const uint32_t pitch = (w + 63) & ~63u, base = (0x10000 + XENOS_2D_SCRATCH) / 4;   /* r19: the scratch is 256 KiB */
     unsigned rows = 0;
     for (y = 0; y < h; y++) rows += arenaCPU[base + y * pitch] == before[y * w] && arenaCPU[base + y * pitch + w - 1] == before[y * w + w - 1];
     expect(rows == h, "before copied in as rows", (long)rows, (long)h);

@@ -19,7 +19,7 @@ D=; [ $DRY = 1 ] && D=--dry
 GLDA=osx360-build/gpu/r16-out/GLDriverXenos-direct; GLDAMD5=381e1642537298dca1f8b131daa5e240
 GLDB=osx360-build/gpu/r19-out/GLDriverXenos-direct; GLDBMD5=${Q83_GLDB_MD5:-unknown}   # set when r19 is built
 PLUG=osx360-build/tools-out/null2d/XenosNull2D.plugin; PLUGMD5=9ebd189035ec3f384871720f9d1a2270
-LINEA='direct 2147483647 2073600 3 paced cache lazy private pictures alphazero texlog reuse quick filter frac warp layers'
+LINEA='direct 2147483647 2073600 9 paced cache lazy private pictures alphazero texlog reuse quick filter frac warp layers'
 CONF=/Library/OSX360/XenosGLD.conf; OFF=/Library/OSX360/GPU-OFF
 S="-o IgnoreUnknown=UseKeychain -o BatchMode=yes -o ConnectTimeout=15"
 case $phase in cut) ;; round|remove)
