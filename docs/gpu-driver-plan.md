@@ -133,13 +133,25 @@ The tasks of `docs/GPU-DRIVER-ROADMAP.md`. Update a row exactly as the rows abov
 
 Newest first.
 
+- **2026-12-13 17:55, the window-texture study, part 1: where a slow genie update's GPU path goes (80's logs, host only).**
+  - In the updates over 100 ms the GPU draws for 4 to 8 ms ("drawn after the wait"). The GPU path is the rest, in two halves:
+
+    | round | updates | GPU path | staged (CPU copy, hash, writes) | rest | rest per submitted batch |
+    | --- | --- | --- | --- | --- | --- |
+    | 80a | 25 | 8.3 s | 4.2 s | 3.9 s | 2.53 ms (intercept -2.5 ms) |
+    | 80b | 36 | 11.1 s | 5.3 s | 5.6 s | 2.56 ms (intercept -2.6 ms) |
+
+  - So each batch of up to 4,096 command words (the checker's limit, kept) costs about 2.5 ms in the kernel, and a slow update has 20 batches at the median, up to 191. Update 86 of 80b: 191 batches, 388 ms staged, 8 ms drawn, 877 ms in all.
+  - The batches come from operations per layer and per clip rectangle (the shape had 30 rectangles). Fewer words per update (each layer once with a scissor, or fewer layers) would cut the second half. Keeping a window's texture on the GPU by its GL identity would cut the first.
+  - Still to measure: the words per operation and per update, and staging's own split (the word `stagetime`: hash, write, alloc, free, arena); the CPU copy of a layer's texels at draw time, which is outside both.
+- **Next step:** row 81 when the lead gives a start. The study goes on after 19:00: the words per update, how GLEngine marks a changed texture (the revision word at 0xd4 per level), what Apple's GLDs do as far as the G5 and public sources show, the NEAREST strips; then a plan with these numbers and the build. Then the System Profiler probe.
 - **2026-12-13 17:53, A1b: App GLD r17 (`b96b3119`) and row 81 (the lead after 80: the owner wants progress this evening; A1 first).**
   - **Why 78 had no GPU frame at scene 1:** the policy gives every context's first frame to Apple's renderer (`enter` is at least 1, the shadow must see one frame), and 78's `enter 2` needed two takeable frames in a row, which the textured scenes 2 and 3 and the depth scene 4 broke. 78's counts: 14 frames, 2 whole GPU frames over 2 entries, 1 moved by depth, the context not failed. By their pixels the GPU frames were scenes 9 (within 1) and 13.
   - **Scene 13's FAIL was rounding:** the GPU cleared (0.1, 0.2, 0.3) to 1a 33 4d, Apple's renderer to 19 33 4c (25.5 and 76.5 up against down), every pixel 1 apart. A swapped byte order would be 51 apart. a1-compare takes a corner limit now (`A1_CORNER`, default 0). Over 78's pictures it gives FAIL with 0 (as recorded) and PASS with 1.
   - **A refused frame:** it already went to Apple's renderer by a move without failing the context (78). With `enter 1, backoff 1` a move costs one Apple frame, then the GPU again.
   - **Textures (r17):** the conf item `textures on` (off by default) hands unit 0's container (state 4e00, or 4dfc for the rectangle), the LOD bias (3200) and the environment colour (31c4) to G-03's recorder. The App GLD gives the build a texture buffer, grown and kept. An `app frame` line per GPU frame names its textures.
   - **Tests:** test-gld-app adds two cases: an unreadable container stays Apple's without failing the context, and a 4 x 4 RGBA texture goes to the GPU with its texture in the table. The first G5 build failed that case because the test's state had no texture mode (xenos_fragment_key refuses mode 0); the reproducer on the host showed it, and the fix is in `27810a7`. G5 17:43 to 17:53: 34 PASS, 0 FAIL.
-- **Next step:** row 81 when the lead gives a start (claim only, no restart). Then the study the lead asked for before any further Dock build: keeping a window's texture on the GPU by its GL identity across updates, what Apple's GLDs do there, and the NEAREST strips. Then the System Profiler probe.
+- **Was next step:** row 81 when the lead gives a start (claim only, no restart). Then the study the lead asked for before any further Dock build: keeping a window's texture on the GPU by its GL identity across updates, what Apple's GLDs do there, and the NEAREST strips. Then the System Profiler probe.
 - **2026-12-13 17:19, queue 80 on the `l2b` start of 17:12:15 (GLD r16 `381e1642`). Tested on Xbox 360 Slim running Mac OS X 10.4.11.** The Dock twice on one boot: (a) 78's line, (b) plus `shear`.
   - **Verdicts:** (a) "Not good, as expected." (b) "I can't tell a difference. Looks the same, perhaps a little bit faster, but this could be imagined."
 
