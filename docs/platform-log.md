@@ -4,6 +4,8 @@ Non-GPU platform work on Mac OS X 10.4.11 for the Xbox 360 Slim. GPU results sta
 
 ## Next step
 
+**08:19 (2026-12-13): queue 71 PASS** (entry "queue 71 (part D) on `rfsen`"). TSCR `0x001D0000` and TTR `0x1000` on all six threads: the forward-progress timer is on, the same on every core, so this lead is dropped as written. CTRL and TSRR confirm that core 0 = PIR 0 + PIR 1. Desk released 08:17:33. Next: the next night's run on the owner's words (my recommendation: the four without PIR 1; then `hw27`).
+
 **06:48 (2026-12-13): E47's photos decoded; Tiger's checks of `XH27.MKE` PASS (06:46:17); desk released 06:46:28** (entry "E47's photos decoded"). Holder PIR 1 at place 8, stage 3. PIR 2 ran the watch for at least 52 checks while four stood. No pre-scan in any of the 32 samples. Next: my recommendation for the next night is a third long run of the four without PIR 1 (PIR 0, 2, 3, 5), then `hw27`. Queue 71 and `hw27` wait for the owner's words.
 
 **02:18 (2026-12-13): the pre-scan test is prepared** (entry "the pre-scan test prepared"): `XH27.MKE` `ee805c6d…` (only `XenonPmapFastScan` false, decision 34 checked, every executable byte-identical on the G5), `e15p.sh`/`next11.sh` dry-run behind a fake ssh, `xh27-tiger-check.sh` with `--dry` PASS, and the criteria and the owner's question written before any run. `HW27.ELF` is `firmware`'s: one byte from `HW26.ELF` (expected `fe06f3e2…`). Queue 72 holds the console part. Next, in the morning: the photo decode, then Tiger's check of `XH27.MKE` and queue 71 on the first one-processor boot, with the claim still mine.
@@ -572,6 +574,50 @@ make -C XenonPlatform OSX_VERSION=tiger DARLING_SHELL= AS=/usr/bin/as \
 ```
 
 - Firmware passes no boot-args and the console has no working NVRAM. Test builds enable a feature with a personality property in the test mkext, for example `XenonPmapStats`.
+
+## 2026-12-13: queue 71 (part D) on `rfsen`: the six threads' TSCR, TTR, CTRL, TSRL and TSRR read. The forward-progress timer is on, the same on all three cores; the lead is dropped as written; PASS (08:16:46 to 08:17:33 by `date`; the owner's words of 07:00:55 and 07:53:34 by the lead's word of 08:16; the owner at the console; one processor throughout)
+
+- **The run:** `q71-spr.sh` (`b0efefd7…`), XenonSMPProbe 0.0.6d2 (`244da101…`, plist `56d56969…`).
+  - The boot: `rfsen` of 08:15:08 by the owner's eject, a cache boot (64679 free pages), one processor, nothing loaded by hand.
+  - Claim, announcement, 5 s. Tiger's link check: valid, link exit 0.
+  - `kextload` 08:17:13. "SPR probe by the mailbox loop: 0x60 7c210b78, code at 0x07e00d80, enter 48000d20, leave 7c210b78".
+  - 7 records. "after the read 0x60 7c210b78 (as before), mailboxes not 0: 0". "SPR probe done, threads parked, areas restored".
+  - `kextunload`: left 0, ncpu 1. HEALTH PASS: the Ethernet 8 MiB round trip matched, `say` returned 0, 17 crash logs, unchanged.
+  - Released 08:17:33. The output is in `session-baseline/2026-12-13-q71/OUT-081646/`.
+- **The pass criteria** (2026-12-12, entry "the forward-progress timer", written before the read), all met:
+  - Six records, PIR 0 to 5.
+  - HID6 `0001803800000000` in each.
+  - Each secondary's TB within 0x1000 ticks of PIR 0's: 0x1e to 0xe4.
+  - The word at 0x60 as before. The criterion said `48000000`; with 0.0.6d2 it is the loop's own word, `7c210b78`.
+  - "areas restored", one processor, no panic, health PASS.
+- **The values** (64-bit, as read):
+
+  | PIR | MSR | TSCR | TTR | CTRL | TSRL | TSRR |
+  |---|---|---|---|---|---|---|
+  | 0 (first) | 1000000000001030 | 001d0000 | 1000 | 80c00000 | 0010000000001000 | 0008000000000ffd |
+  | 0 (after) | 1000000000001030 | 001d0000 | 1000 | 80c00000 | 0010000000001000 | 0008000000000ff3 |
+  | 1 | 9000000002003000 | 001d0000 | 1000 | 40c00000 | 0008000000000ff9 | 0010000000001000 |
+  | 2 | 9000000002003000 | 001d0000 | 1000 | 80c00000 | 0008000000000ffe | 0008000000001000 |
+  | 3 | 9000000002003000 | 001d0000 | 1000 | 40c00000 | 0008000000000fff | 0008000000001000 |
+  | 4 | 9000000002003000 | 001d0000 | 1000 | 80c00000 | 0008000000000ffe | 0008000000001000 |
+  | 5 | 9000000002003000 | 001d0000 | 1000 | 40c00000 | 0008000000000fff | 0008000000001000 |
+
+  HID6 is `0001803800000000` in all seven records.
+- **What the values say** (field layouts from the handbook, 10.4: CTRL l. 18038 to 18060, TSRL and TSRR l. 18079 to 18103, TSCR l. 18118):
+  - **TSCR `0x001D0000` on all six:** WEXT, PBUMP, FPCF and PSCTP set, DISP_CNT 0 (= 32). **TTR `0x1000` on all six.**
+    - That is XeLL's `init_regs` exactly. The forward-progress flush is on, with TTIM 4096, on all three cores, core 0 included.
+  - **CTRL:** CT (bits 0:1) is `10` (thread 0 is reading) on PIR 0, 2 and 4, and `01` (thread 1) on PIR 1, 3 and 5. TE (bits 8:9) is `11`, both threads enabled, on every core.
+  - **TSRL and TSRR:** TP (bits 11:12) is `10` on PIR 0 (Tiger's medium) and `01` (low) on the waiting threads, which wait at `or 1,1,1`. FWDP (bits 44:63) is 0xff3 to 0x1000, near TTIM.
+    - Each thread's TSRR equals its sibling's TSRL: PIR 1's TSRR = PIR 0's TSRL; PIR 0's TSRR is PIR 1's TSRL a moment apart, with FWDP counting.
+    - That holds within (0, 1), (2, 3) and (4, 5) [measured]. **Core 0 is PIR 0 and PIR 1**, as assumed for every holder named so far.
+  - **The MSRs:** PIR 0, Tiger's kernel with EE off for the read, has HV, ME, IR and DR. The waiting threads have SF, HV, VEC, FP and ME, in real mode.
+  - Whether TSCR and TTR are one register per core or one per thread is not shown: all six are equal.
+- **Against the outcomes written before the read:** "**All equal, timer on** (FPCF 1, TTIM `0x1000`; the source's prediction)".
+  - The timer has been on everywhere through every hang. Core 0 does not differ from cores 1 and 2.
+  - With correction 6 (`ptesync` holds at issue and stops both threads of the core, so FWDP does not count), the timer is not the missing piece. **Drop this lead**, as written.
+- **What it means for the hang:**
+  - The holder's core is stuck where the handbook says the forward-progress timer cannot act: at an issue stall such as `ptesync`, which stops both threads. Place 8, stage 3 fits that reading; it is not proven by it.
+  - No register difference marks core 0. What singles out core 0 is what runs there: PIR 0 takes all device interrupts (E47: 1,167,275 externals against about 50,000 IPIs elsewhere), and both its threads take part in every hang.
 
 ## 2026-12-13: E47's photos decoded: PIR 1 holds the lock at place 8, stage 3; PIR 2 kept running the watch for 52 checks while four stood; no pre-scan in any sample; Tiger's checks of `XH27.MKE` PASS (Xbox 06:45 to 06:46, host after; the lead's word of 06:46; one processor)
 
