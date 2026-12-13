@@ -4,6 +4,8 @@ Non-GPU platform work on Mac OS X 10.4.11 for the Xbox 360 Slim. GPU results sta
 
 ## Next step
 
+**02:18 (2026-12-13): the pre-scan test is prepared** (entry "the pre-scan test prepared"): `XH27.MKE` `ee805c6d…` (only `XenonPmapFastScan` false, decision 34 checked, every executable byte-identical on the G5), `e15p.sh`/`next11.sh` dry-run behind a fake ssh, `xh27-tiger-check.sh` with `--dry` PASS, and the criteria and the owner's question written before any run. `HW27.ELF` is `firmware`'s: one byte from `HW26.ELF` (expected `fe06f3e2…`). Queue 72 holds the console part. Next, in the morning: the photo decode, then Tiger's check of `XH27.MKE` and queue 71 on the first one-processor boot, with the claim still mine.
+
 **02:10 (2026-12-13): E47 hung after 113.3 minutes** (the five with B from 00:14:31, the last answer at 02:07:49; the network too; the watch fired nothing). By the criteria it is not shown either way (6.4 % if B did nothing; A gave 279.4). The claim stays with platform, and nothing is done to the Xbox until the owner's photo of the bottom rows. Next: decode the photo, then the power cycle and `stick-hw26.sh restore` (the lead's, on the owner's go). Then queue 71 on `rfsen`, and the pre-scan test (`hw27`) to build in the day.
 
 **00:40 (2026-12-13): host work during E47 done:** XenonSMPProbe 0.0.6d2 (the SPR read by XenonPlatform's mailbox loop) is built and passed the host checks. Queue 71 is proposed with criteria, `q71-spr.sh` passed its dry and stub runs, and the pre-scan test's recipe and two morning lines are written (entry "XenonSMPProbe 0.0.6d2…"). Next: E47's end. Then queue 71 on the next `rfsen` boot with the owner at the console; the pre-scan test only after B's result.
@@ -568,6 +570,75 @@ make -C XenonPlatform OSX_VERSION=tiger DARLING_SHELL= AS=/usr/bin/as \
 ```
 
 - Firmware passes no boot-args and the console has no working NVRAM. Test builds enable a feature with a personality property in the test mkext, for example `XenonPmapStats`.
+
+## 2026-12-13: the pre-scan test prepared: `XH27.MKE` (only `XenonPmapFastScan` false), its runner, its criteria and the owner's question; queue 72; what the morning's photos should show (host lane and G5, 02:11 to 02:18 by `date`; the lead's task after E47's hang; nothing on the Xbox, which is hung)
+
+**The archive** (`session-baseline/2026-12-13-hw27/`; the archive itself holds Apple's IOGraphicsFamily, so it lives only in the scratchpad `hw27/` folder and in the G5's `osx360-build/platform/hw27-mkext/`, with `MD5SUMS`):
+- **`XH27.MKE` `ee805c6d06ba00448a077eccd8e3365e`, 511,520 bytes.** That is inside the window of earlier boots (479,840 to 556,288) and 1,056 bytes more than `XH26.MKE`.
+  - It is `XH26.MKE` (`08f47253…`) with only XenonPlatform's Info.plist replaced, by `mk-xh27.py` (`2cfa195c…`; it uses `repack_platform.py`'s reader and writer).
+  - The plist is appended. The executable's entry is left pointing at XH26's bytes, so no second copy of the binary goes in (`repack_kext.py` would have added 269 KB).
+- **The plist:** `Info.plist.hw27` `489e5b6a…` = `Info.plist.hw26` (`8c471c17…`, the tested one, byte for byte XH26's) with one line changed: after `XenonPmapFastScan`, `<true/>` becomes `<false/>`.
+- **Decision 34:** `plist-keys.py` (`gpu/xenos-driver` `48c600e`) finds 1 difference, "personality XenonPE: XenonPmapFastScan differs (tested True, candidate False)". With that key ignored, SAME, across all 3 personalities (XenonCPU, XenonInterruptController, XenonPE). Every other kext's plist is byte-identical.
+- **On the G5:**
+  - Leopard's `mkextunpack` of both archives gives 8 kexts and 16 files each.
+  - `diff -r` shows only that one plist line.
+  - Every executable is byte-identical; XenonPlatform is `8729cba5…`, the others `79b73d0c` (IOGraphicsFamily), `1b5beed2`, `7b58cbf1`, `4cd97a61`, `8fdc57f9`, `34385a84` and `ee7fc9cc`.
+  - The host's reader agrees: 7 kexts byte-identical, XenonPlatform's plist replaced and its binary byte-identical.
+- **What the key does** [read, `XenonPE_Patcher.cpp`]: false leaves `sPmapFastScanEnabled` off.
+  - Every executable user page mapped through the hook is then scanned for `dcbz` with 1024 `ml_phys_read`s instead of by `xenonPageHasDcbz`, which runs with EE and DR off.
+  - ioreg shows the key under XenonPE: an earlier dump has `"XenonPmapFastScan" = Yes` there, at `session-baseline/2026-12-05-xell-low-load/ref-gpudev/ioservice.txt` line 47.
+
+**The ELF (`firmware`'s; not made by me):**
+- `HW27.ELF` = `HW26.ELF` (`15d0bf6d…`, `firmware-builds/hw26-b0d742c-local/for-hw26-profile/`) with the archive name `XH26.MKE` changed to `XH27.MKE` by `firmware-builds/tools/xbox360-profile-elf.py`, as `HW26.ELF` came from `RFSEN.ELF`.
+- The name occurs once, at 0x42A1D. So one byte differs, at 0x42A20 (`6` → `7`).
+- A copy made the same way in my scratchpad, for the check only and not for the stick, has MD5 `fe06f3e2d3ed6d12f9d23169d93d4d5c` and 722,228 bytes.
+- The names `XH27.MKE`, `HW27.ELF` and `hw27` are in none of the menus of `session-baseline/2026-12-11-hw26-low-priority/menus/` and none of `coordination/xbox/*.md`. The newest stick list I have is 12-11's (t12): the lead reserves the names.
+
+**The runner** (`session-baseline/2026-12-10-evening/`):
+- **`next11.sh` `c20932bd…`** = `next10.sh` (`9f32f209…`) with two changes only:
+  - `PROFILE` names the profile in the desk's texts.
+  - With `PMAPFAST` set, it stops before anything is written or started unless `ioreg -c XenonPE` shows `"XenonPmapFastScan" = No`.
+- **`e15p.sh` `ce257c6a…`:** `PROFILE=hw27 PMAPFAST=No PARTS=15`, run name PS15. PIR 1, 2, 3 and 5 are started after PIR 0's 120 s (PIR 4 stays the observer's), at most 420 minutes, `NO_ARM=0`.
+- **Dry runs behind a fake ssh** (`dry15`, 02:16 to 02:17):
+  - With the key at No: O6 PASS for value 15 (25 words), O4, O1, O2 (ratio 1.002) and O3 PASS. "starts now on hw27". r3-start called with +420. The stub's RESULT is not judged.
+  - With the key at Yes, or the key absent: "FAIL: XenonPmapFastScan is …, want No; nothing done". The run folder stays empty and there is no announcement.
+- **Tiger's checks:** `session-baseline/2026-12-13-hw27/xh27-tiger-check.sh` (`2325e905…`, from `xlgr-tiger-check.sh`), with `--dry` PASS.
+  - It copies both archives from the G5 to `/tmp/xh27`, unpacks them with Tiger's `mkextunpack`, compares every file, diffs XenonPlatform's plist (expected: the one line), runs `kextload -n -t` and the no-load link of XenonPlatform.
+
+**The criteria, written before any run** (the base is the five with parts 15: 4.6 minutes on `hw23` (T11) and 33.7 on `hw26` (D24a); the chance of a clean t minutes if the key changed nothing is (1 + t/38.3)^-2):
+- **Starts:** the key check, O6, O4, O1, O2 and O3 PASS, each start checked; any FAIL means nothing started.
+- **A hang within about 20 minutes:** the pre-scan is not needed for the hang. Whether it adds to the hang is not shown.
+- **No hang for 133 minutes:** 5 %. **For 345 minutes:** 1 %. **A clean 420 minutes:** 0.7 %.
+  - Any of these means the pre-scan path or the slower scan that replaces it is involved. One run cannot separate the two.
+  - A second run, or a variant that keeps the fast scan but changes its EE/DR window, is then needed. That variant needs a new build.
+- **A hang between 20 and 133 minutes:** not shown either way (as for E47).
+- **After a hang:** nothing is done until the owner's photo; no second try. **After a clean end:** park, health, release; no shutdown.
+
+**What the test can and cannot separate:**
+- The pre-scan appeared once in one photo: one of PIR 0's five samples in D24s (`xenonPageHasDcbz` +0x64, the `isync` after the MSR comes back). It is one observation.
+- Whether PIR 0 ran it before or while taking the TLB lock is not known.
+- The key changes two things at once: the window with EE and DR off goes away, and every executable mapping takes a slower scan with translation on. Under the quick load (forks and execs every 2 s) that also changes the timing.
+- So a quick hang says the pre-scan is not necessary. A long clean run says something in that path matters, not which part.
+- It runs without B and without A (parts 15), one change against the base.
+
+**The owner's question, in plain words:**
+"May we run five of the six processors (0, 1, 2, 3 and 5) for up to 7 hours tonight under the quick load, as in the last nights, but with one speed-up in our memory code switched off (the fast scan of program pages) and without the switches A and B? It needs a new start entry `hw27` and the stick's default at `hw27` until the morning.
+- If the Xbox hangs within about 20 minutes, that speed-up is not the cause.
+- If it runs 133 minutes without a hang, it is probably involved (5 % chance otherwise); a clean 7 hours (0.7 %) would need a second night to tell the speed-up from the slower scan that replaces it.
+- After a hang: your photo of the bottom rows in the morning, then the power cycle."
+
+**For the lead's reading of the morning's photos** (E47, boot 00:09:28):
+- **The PerProcTable:** `session-baseline/2026-12-10-evening/E47/ppt.txt`, lines 1 to 6, the same in `ppt-run.txt` (read with all running).
+  - Logical 0 phys 0x00366000, 1 0x0156f000, 2 0x01395000, 3 0x01397000, 4 0x01399000, 5 0x013d9000.
+- **If the holder is a thread of core 0 again** (PIR 0 or PIR 1; the lock word is the per_proc's physical address plus place × 0x10 plus stage):
+  - L reads 0x00366083 ("h 0p 8 3") for PIR 0, or 0x0156f083 ("h 1p 8 3") for PIR 1, if it stood at place 8, stage 3 like the four hangs with marks.
+  - Another place shows as 0x…3s, 0x…4s or 0x…6s.
+- **The other rows:**
+  - Logical 0 to 2's `d` last changed at the lock word's pass (all stopped within one pass, as in D24n, D24a and D24s).
+  - The alive row shows r0, because the hang watch fired nothing up to 02:07:43.
+  - `e` as in D24s (`2c`, OHCI0, in the first column).
+  - In D24s, PIR 0 and PIR 1 were in the idle spin at the last check (`i I…`). The same here would be a second time.
+- A word naming another core's thread (0x01395083 or 0x01397083, or PIR 5's per_proc) would be the first holder outside core 0.
 
 ## 2026-12-13: E47 on `hw26`: PIR 0, 1, 2, 3, 5 with switch B (parts 47) under the quick load hung after 113.3 minutes, the network too; nothing done to the Xbox (written 02:10 by `date`)
 
