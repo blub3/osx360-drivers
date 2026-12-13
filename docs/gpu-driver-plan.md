@@ -133,6 +133,23 @@ The tasks of `docs/GPU-DRIVER-ROADMAP.md`. Update a row exactly as the rows abov
 
 Newest first.
 
+- **2026-12-13 12:50, queue 79 on the `l2b` start of 12:42:13 (GLD r15 `bb95cf54`). Tested on Xbox 360 Slim running Mac OS X 10.4.11.** The Dock twice on one boot: (a) 78's line, (b) the same plus `whole`.
+  - **Verdicts:** (a) "a little bit better but its still slow. Perhaps a little bit more of the animation is now visible." (b) "I would say this is in between the last run and the run before that. I think its a little bit worse than the last run."
+  - **Data caveat:** (a)'s log was `xenos-display.387.1.log`. WindowServer had PID 387 again, as on 78's boot, and the GLD adds `.1` to a taken name. My script followed the old file, so (a)'s markers missed, and (a) is judged over its whole log (174 s, the Dock 112 s). Scripts must pick the newest display log by time, not by PID.
+  - **Both rounds:** the direct check was exact with 0 give-ups (PASS); `whole`'s warp layers drew exactly on the hardware.
+
+    | | (a) 78's line | (b) plus `whole` | criterion for (b) | |
+    | --- | --- | --- | --- | --- |
+    | whole updates over 100 ms | 38 (20.4/min if all in the Dock) | 20 in 103 s (11.7/min) | at most 7.2/min, fewer than (a) | FAIL (fewer, not enough) |
+    | longest update | 1,814 ms | 2,695 ms | not longer than (a) | FAIL |
+    | GPU part median, p90 | 33.3, 172.8 ms | 45.7, 117.9 ms | (recorded) | |
+    | staging per update median, p90, sum | 12.0, 123, 7.2 s | 19.9, 57, 4.3 s | (recorded) | |
+    | CPU part | 8.2 s | 8.4 s | (recorded) | |
+    | updates | about 200 | 115 in 103 s | (recorded) | |
+
+  - **"Another part" share:** for (a), 142 of 210 MiB (68 %). The "other" split: 963 of 1,136 were textures seen before, i.e. evictions. For (b) it was not measured: under 200 composes, so no texlog line was printed.
+  - **Where `whole`'s time went:** the big staging spikes are gone (p90 halved), but every update now hashes whole textures (median up). The CPU copy of each whole texture is made while WindowServer draws, outside the measured path. The result is fewer updates per second, which fits the owner's "a little worse". `whole` stays off.
+- **Next step:** by decision 36, the refused drawings inside large updates ("not at whole pixels" 79, "texture coordinates" 34 in (b)): what they are and whether the GPU path can take them. Then A1's textured frames. Also: pick the display log by time in the run scripts, and print the texlog lines at the stop.
 - **2026-12-13 12:39, GLD r15 (`75879ba`, direct `bb95cf54f94abe85c025f26e121e0298`), built from clean on the G5 12:30 to 12:39, 34 PASS, 0 FAIL.** The owner's word of 12:18:55 lifted the pause (decision 36's order).
   - **What "other" is:** a miss where the cache held no part of the texture at all. That is a texture never drawn before, or one whose parts were all evicted (78: 6,376 evictions over 256 entries). r15's texlog line splits "other" into "seen before" and "never seen"; the seen list starts empty when texlog is switched on.
   - **The word `whole`** (whole-texture keys, off by default):
@@ -146,7 +163,7 @@ Newest first.
     - test-limits: the word parses, after `layers`, direct only.
   - The first two G5 builds failed only my own texlog-split test (it assumed misses that the cache had already absorbed; then the static seen list). Fixed in `ea2d348` and `75879ba`.
   - Row 79 written (criteria before the run); `q79-run.sh` dry-run behind a fake ssh.
-- **Next step:** queue 79 (the owner agreed at 12:30:42); then, by decision 36, the refused drawings inside large updates, then A1's textured frames.
+- **Was next step:** queue 79 (the owner agreed at 12:30:42); then, by decision 36, the refused drawings inside large updates, then A1's textured frames.
 - **2026-12-13 12:16, queue 78 on the `l2b` start of 12:09:27 (GLD r14b `65e286cb`, App GLD r13b `27cbddad`). Tested on Xbox 360 Slim running Mac OS X 10.4.11.**
   - **(b) the Dock with `texlog layers`, 89 s** (the owner: "I think it is a little bit better and faster but overall its still slow."):
     | | measured | criterion | 77 | |
