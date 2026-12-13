@@ -17,6 +17,7 @@
 
 #include "XenonPE.hpp"
 #include "XenonSMP.hpp"
+#include "XenonInterruptController.hpp"   // d25
 #include "XenosRegs.hpp"
 #include <pexpert/ppc/boot.h>
 
@@ -155,6 +156,7 @@ static UInt32 obsPhys(UInt32 va) {
 // d15: Tiger's cpu_signal(target, signal, p1, p2), found at run time (no new import).
 typedef unsigned int (*XenonCpuSignalFunc)(int target, unsigned int signal, unsigned int p1, unsigned int p2);
 static XenonCpuSignalFunc sHangCpuSignal = NULL;
+static char sDevirqText[1024];   // d25: XenonDeviceInterruptState (at most about 700, test/devirq_test.c)
 
 extern "C" unsigned int xenonHangWatchProbe(unsigned int cpu) {
   return (sHangCpuSignal != NULL) ? sHangCpuSignal((int) cpu, 0 /* SIGPast */, 0, 0) : 0xffffffffU;
@@ -1188,6 +1190,20 @@ IOReturn XenonPE::setProperties(OSObject *properties) {
     UInt32 value = lmp->unsigned32BitValue();
     sLockMarkSetWhy = lockMarksSet(value);
     XESYSLOG("Hang watch lock marks parts %u: %s", (unsigned) value, sLockMarkSetWhy);
+    handled = true;
+  }
+  // d25 (I1): XenonDeviceInterruptPIR N moves the device interrupts (XenonInterruptController,
+  // refused without the personality key XenonDeviceInterruptMove); ...Show only reports; ...Read
+  // reports with the 16 bridge words read back. The text: XenonDeviceInterruptState.
+  OSNumber *dip = OSDynamicCast(OSNumber, dict->getObject("XenonDeviceInterruptPIR"));
+  bool dshow = (dict->getObject("XenonDeviceInterruptShow") != NULL);
+  bool dread = (dict->getObject("XenonDeviceInterruptRead") != NULL);
+  if ((dip != NULL || dshow || dread) && gXenonInterruptController != NULL) {
+    if (dip != NULL) {
+      gXenonInterruptController->moveDeviceInterrupts(dip->unsigned32BitValue());
+    }
+    gXenonInterruptController->deviceInterruptText(sDevirqText, sizeof(sDevirqText), dread);
+    setProperty("XenonDeviceInterruptState", sDevirqText);
     handled = true;
   }
   if (dict->getObject("XenonHangWatchTest") != NULL) {

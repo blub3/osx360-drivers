@@ -15,7 +15,12 @@
 
 extern "C" {
 #include "xenon_hw.h"
+#include "xenon_devirq.h"
 }
+
+// d25: Tiger's cpu_signal(logical CPU, SIGPast), resolved by the hang watch (XenonPE_HangWatch.cpp).
+extern "C" unsigned int xenonHangWatchProbe(unsigned int cpu);
+extern "C" boolean_t ml_set_interrupts_enabled(boolean_t enable);
 
 OSDefineMetaClassAndStructors(XenonInterruptController, super);
 
@@ -43,16 +48,52 @@ static bool            sXenonGPURouting = false;
 static volatile UInt32 sXenonGPUUnclaimed = 0;
 
 //
+// d25 (I1): the PCI bridge's device interrupts on another hardware thread (xenon_devirq.h). Without the
+// personality key XenonDeviceInterruptMove, sDevPermitted stays 0 and every request is refused: the
+// bridge words are d24's (target thread 0), no secondary opens, and the handler takes d24's paths.
+//   sDevPIR       the thread the bridge words target (0 as before)
+//   sDevOpenWant  the secondary that sets priority 0 instead of 0x74 at its EOIs, so it takes device
+//                 vectors; it stays open after a move back until it parks (parkCPUBlock)
+//   sDevOpen[n]   1 while secondary n is at priority 0 between interrupts; written only by n
+//
+static UInt32          sDevPermitted = 0;
+static volatile UInt32 sDevPIR = 0;
+static volatile UInt32 sDevOpenWant = 0;
+static volatile UInt32 sDevOpen[kXenonSMPMaxThreads];
+static volatile UInt32 sDevHandled[kXenonSMPMaxThreads];
+static volatile UInt32 sDevGPU[kXenonSMPMaxThreads];
+static UInt32          sDevShadow[kXenonPCIBridgeVectorCount];
+static UInt32          sDevMoves = 0, sDevRefusals = 0, sDevOpenWaitTB = 0, sDevMasked = 0;
+static const char     *sDevLast = NULL;
+
+UInt32 XenonDeviceInterruptPIR(void) {
+  return sDevPIR;
+}
+
+static inline UInt32 devTimeBase(void) {
+  UInt32 t;
+  __asm__ volatile ("mftb %0" : "=r" (t));
+  return t;
+}
+
+//
 // Ends an interrupt on a secondary thread. EOI with auto-update reopened the block (priority 0
 // afterwards), so the Xenos vector, which is held toward PIR 2, fired continuously: about
 // 294,000 external interrupts per second on CPU 1 and no decrementer ticks (2026-11-24). Use a
 // plain EOI and put the IPI-only priority back explicitly.
+// d25: the secondary named by sDevOpenWant puts priority 0 back instead, explicitly as well; with
+// sDevOpenWant 0 (always, without XenonDeviceInterruptMove) this is d24's sequence, and sDevOpen
+// is not written.
 //
-#define kXenonSecondaryEOI(pir)                                         \
-  do {                                                                    \
-    writeICReg64((pir), kXenonICRegEndOfInterrupt, 0);                    \
-    writeICReg64((pir), kXenonICRegPriority, kXenonSecondaryPriority);    \
-    readICReg64((pir), kXenonICRegPriority);                              \
+#define kXenonSecondaryEOI(pir)                                                         \
+  do {                                                                                    \
+    UInt32 openNow = ((pir) == sDevOpenWant) ? 1 : 0;                                     \
+    writeICReg64((pir), kXenonICRegEndOfInterrupt, 0);                                    \
+    writeICReg64((pir), kXenonICRegPriority, openNow ? 0 : kXenonSecondaryPriority);      \
+    readICReg64((pir), kXenonICRegPriority);                                              \
+    if (sDevOpen[(pir)] != openNow) {                                                     \
+      sDevOpen[(pir)] = openNow;                                                          \
+    }                                                                                     \
   } while (0)
 
 //
@@ -83,6 +124,13 @@ bool XenonInterruptController::start(IOService *provider) {
   sXenonGPURouting = xenonPE->gpuInterruptRouting();
   if (sXenonGPURouting) {
     XESYSLOG("GPU vector 0x%X is dispatched to its driver on thread 0", kXenonVectorXenos);
+  }
+  OSNumber *devMove = OSDynamicCast(OSNumber, xenonPE->getProperty("XenonDeviceInterruptMove"));   // d25 (I1)
+  if (devMove != NULL) {
+    UInt32 value = devMove->unsigned32BitValue();
+    sDevPermitted = ((value >= 1) && (value < kXenonSMPMaxThreads)) ? value : 0;
+    XESYSLOG("Device interrupts may move to PIR %u (XenonDeviceInterruptMove %u; xhwbeat devirq)",
+             (unsigned) sDevPermitted, (unsigned) value);
   }
 
   // Fill out interrupt map table.
@@ -281,11 +329,18 @@ IOReturn XenonInterruptController::handleInterrupt(void *refCon, IOService *nub,
 
   //
   // Device interrupts are routed to thread 0 only. Drop anything else a secondary receives.
+  // d25: unless that secondary is open (sDevOpen), after a move with XenonDeviceInterruptMove.
   //
-  if (pir != 0) {
+  if ((pir != 0) && !sDevOpen[pir]) {
     sXenonSecondaryStrayVectors++;
     kXenonSecondaryEOI(pir);
     return kIOReturnSuccess;
+  }
+  if (sDevPermitted != 0) {   // d25: per thread, written only by that thread
+    sDevHandled[pir] = sDevHandled[pir] + 1;
+    if (vectorIndex == kXenonVectorXenos) {
+      sDevGPU[pir] = sDevGPU[pir] + 1;
+    }
   }
 
   switch (vectorIndex) {
@@ -342,7 +397,11 @@ IOReturn XenonInterruptController::handleInterrupt(void *refCon, IOService *nub,
   sync();
   vector->interruptActive = 0;
 
-  // EOI it.
+  // EOI it. d25: an open secondary ends it as its IPIs (priority 0 put back explicitly).
+  if (pir != 0) {
+    kXenonSecondaryEOI(pir);
+    return kIOReturnSuccess;
+  }
   writeICReg64(pir, kXenonICRegEndOfInterrupt, 0);
   writeICReg64(pir, kXenonICRegEndOfInterruptAutoUpd, 0);
   readICReg64(pir, kXenonICRegPriority);
@@ -375,6 +434,7 @@ void XenonInterruptController::disableVectorHard(IOInterruptVectorNumber vectorN
   }
 
   writeBridgeReg32(kXenonPCIBridgeRegIntBase + (pciIrq * sizeof(UInt32)), 0);
+  sDevShadow[pciIrq] = 0;   // d25
 }
 
 //
@@ -395,9 +455,12 @@ void XenonInterruptController::enableVector(IOInterruptVectorNumber vectorNumber
     return;
   }
 
-  // Configure interrupt to route to CPU0 only.
-  irqState = kXenonPCIBridgeRegIntEnabled | (1 << kXenonPCIBridgeRegIntTargetCPUShift) | 0x80 | (vectorNumber >> kXenonPCIBridgeRegIntCPUIRQShift);
+  // Configure interrupt to route to CPU0 only. d25: to sDevPIR, 0 unless moved; for 0 the word is d24's
+  // (kXenonPCIBridgeRegIntEnabled | (1 << kXenonPCIBridgeRegIntTargetCPUShift) | 0x80 | (vector >> 2);
+  // test/devirq_test.c compares the two for every vector).
+  irqState = xdi_bridge_word(vectorNumber, sDevPIR);
   writeBridgeReg32(kXenonPCIBridgeRegIntBase + (pciIrq * sizeof(UInt32)), irqState);
+  sDevShadow[pciIrq] = irqState;
 }
 
 //
@@ -429,6 +492,14 @@ void XenonInterruptController::parkCPUBlock(UInt32 pir) {
   writeICReg64(pir, kXenonICRegPriority, 0x7C);
   readICReg64(pir, kXenonICRegPriority);
   eieio();
+  if (pir < kXenonSMPMaxThreads) {   // d25: a parked thread is closed; it opens again only by a new move
+    if (sDevOpenWant == pir) {
+      sDevOpenWant = 0;
+    }
+    if (sDevOpen[pir] != 0) {
+      sDevOpen[pir] = 0;
+    }
+  }
 }
 
 //
@@ -438,4 +509,127 @@ void XenonInterruptController::sendIPI(UInt32 fromPIR, UInt32 toPIR) {
   writeICReg64(fromPIR, kXenonICRegIPIGeneration,
                ((UInt64) (1U << toPIR) << kXenonICIPITargetShift) | kXenonIPIVector);
   eieio();
+}
+
+//
+// d25 (I1): moves the device interrupts to hardware thread want (0: back to thread 0). Called from
+// XenonPE::setProperties (xhwbeat devirq N), in the caller's thread, interrupts on. Returns NULL when
+// moved, else why not (nothing changed then). One caller at a time (the run script).
+//   1. The new thread opens its own block: it sets priority 0 at its next EOI (kXenonSecondaryEOI),
+//      and an AST signal through Tiger's cpu_signal gives it an IPI now. Up to 1 s (50 MHz time base).
+//   2. sDevPIR changes first, so a source Tiger enables from now on goes to the new thread.
+//   3. Every enabled source is masked; the old thread takes what was already delivered to it, for
+//      10 ms (it stays at its priority and handles device vectors: PIR 0 always, an open secondary
+//      too). Then each source still enabled in the shadow is connected to the new thread.
+// The words are not read here (xhwbeat devirq read does that); the shadow is what was written.
+//
+const char *XenonInterruptController::moveDeviceInterrupts(UInt32 want) {
+  UInt32 inTiger = 0;
+  for (UInt32 p = 0; p < kXenonSMPMaxThreads; p++) {
+    if (XenonSMPPIRInTiger(p)) {
+      inTiger |= 1U << p;
+    }
+  }
+  const char *why = xdi_move_check(want, sDevPermitted, sDevPIR, inTiger, gXenonSMPObserverPIR,
+                                   sXenonGPURouting ? 1 : 0,
+                                   vectors[kXenonVectorXenos].interruptRegistered ? 1 : 0);
+  if (why == NULL && want != 0 && !sDevOpen[want]) {
+    sDevOpenWant = want;
+    sync();
+    UInt32 start = devTimeBase(), now = start;
+    // As the hang watch's probe, with interrupts off (it has only ever been called from its hook).
+    boolean_t sigInts = ml_set_interrupts_enabled(FALSE);
+    UInt32 sent = (XenonSMPCurrentPIR() == want) ? 0 : xenonHangWatchProbe(XenonSMPLogicalForPIR(want));
+    ml_set_interrupts_enabled(sigInts);
+    if (sent == 0xFFFFFFFFU) {
+      why = "refused: Tiger's cpu_signal was not found (the hang watch resolves it)";
+    } else {
+      do {
+        // If this thread runs on want itself, it opens its own block (interrupts off for the check).
+        boolean_t ints = ml_set_interrupts_enabled(FALSE);
+        if (XenonSMPCurrentPIR() == want) {
+          writeICReg64(want, kXenonICRegPriority, 0);
+          readICReg64(want, kXenonICRegPriority);
+          sDevOpen[want] = 1;
+        }
+        ml_set_interrupts_enabled(ints);
+        now = devTimeBase();
+      } while (!sDevOpen[want] && (now - start) < 50000000U);
+      sDevOpenWaitTB = now - start;
+      if (!sDevOpen[want]) {
+        why = "refused: that PIR did not open within 1 s";
+      }
+    }
+    if (why != NULL) {
+      sDevOpenWant = 0;   // it closes again at its next EOI if it opened late
+      sync();
+    }
+  }
+  if (why != NULL) {
+    sDevRefusals++;
+    sDevLast = why;
+    XESYSLOG("Device interrupts to PIR %u: %s", (unsigned) want, why);
+    return why;
+  }
+
+  UInt32 from = sDevPIR;
+  sDevPIR = want;
+  sync();
+  UInt32 masked = 0;
+  for (UInt32 i = 0; i < kXenonPCIBridgeVectorCount; i++) {
+    if (sDevShadow[i] & XDI_ENABLED) {
+      writeBridgeReg32(kXenonPCIBridgeRegIntBase + (i * sizeof(UInt32)), 0);
+      masked |= 1U << i;
+    }
+  }
+  eieio();
+  sync();
+  UInt32 start = devTimeBase();
+  while ((devTimeBase() - start) < 500000U) {   // 10 ms
+  }
+  for (UInt32 i = 0; i < kXenonPCIBridgeVectorCount; i++) {
+    UInt32 word = sDevShadow[i];
+    if ((masked & (1U << i)) && (word & XDI_ENABLED)) {   // not disabled by Tiger meanwhile
+      word = xdi_retarget(word, want);
+      writeBridgeReg32(kXenonPCIBridgeRegIntBase + (i * sizeof(UInt32)), word);
+      sDevShadow[i] = word;
+    }
+  }
+  eieio();
+  sDevMasked = masked;
+  sDevMoves++;
+  sDevLast = (want != 0) ? "moved" : "moved back";
+  XESYSLOG("Device interrupts moved from PIR %u to PIR %u (bridge IRQs 0x%04x)", (unsigned) from,
+           (unsigned) want, (unsigned) masked);
+  return NULL;
+}
+
+//
+// d25: the state as one text (xenon_devirq.c); with readBridge, the 16 bridge words read back too.
+// No source read reads these registers (Linux and the firmware only write them), so the read is
+// a separate request (xhwbeat devirq read), never part of a move.
+//
+UInt32 XenonInterruptController::deviceInterruptText(char *buffer, UInt32 max, bool readBridge) {
+  struct xdi_state s;
+  unsigned int hw[kXenonPCIBridgeVectorCount];   // UInt32 is unsigned long in this SDK
+
+  bzero(&s, sizeof(s));
+  s.device_pir   = sDevPIR;
+  s.permitted    = sDevPermitted;
+  s.open_want    = sDevOpenWant;
+  s.moves        = sDevMoves;
+  s.refusals     = sDevRefusals;
+  s.open_wait_tb = sDevOpenWaitTB;
+  s.masked       = sDevMasked;
+  s.last         = sDevLast;
+  for (UInt32 p = 0; p < kXenonSMPMaxThreads; p++) {
+    s.open[p]    = (p == 0) ? 1 : sDevOpen[p];
+    s.handled[p] = sDevHandled[p];
+    s.gpu[p]     = sDevGPU[p];
+  }
+  for (UInt32 i = 0; i < kXenonPCIBridgeVectorCount; i++) {
+    s.shadow[i] = sDevShadow[i];
+    hw[i] = readBridge ? readBridgeReg32(kXenonPCIBridgeRegIntBase + (i * sizeof(UInt32))) : 0;
+  }
+  return xdi_format(buffer, max, &s, readBridge ? hw : NULL);
 }

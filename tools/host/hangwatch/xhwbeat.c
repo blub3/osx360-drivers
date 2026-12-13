@@ -17,6 +17,11 @@
  *                          while a second processor runs Tiger), then prints XenonHangWatchLockMarksState: the value,
  *                          the last set's result and the 16 words read back (4 places x li, tlbsync, two stores;
  *                          d24: 25, with each place's wait loop entry and word after the take, and the group lock's)
+ *   xhwbeat devirq [N | show | read]
+ *                          d25 (I1): N moves the device interrupts to PIR N (0: back to thread 0; XenonPE refuses
+ *                          any other N than its key XenonDeviceInterruptMove), then prints XenonDeviceInterruptState;
+ *                          exit 0 only if moved there. show (the default) only prints the state; read prints it with
+ *                          the 16 bridge words read back from the hardware (a separate request: no source reads them)
  *
  * Build on the G5 against the 10.4 SDK (a Leopard-linked build dies on Tiger):
  *   MACOSX_DEPLOYMENT_TARGET=10.4 gcc -O1 -arch ppc -mcpu=G3 -force_cpusubtype_ALL -isysroot /Developer/SDKs/MacOSX10.4u.sdk \
@@ -70,8 +75,46 @@ int main(int argc, char **argv)
     time_t end;
 
     if (pe == 0 || argc < 2) {
-        fprintf(stderr, pe ? "usage: xhwbeat MINUTES | test | observe | show | locktest VALUE | lt | parts [VALUE]\n" : "xhwbeat: no XenonPE\n");
+        fprintf(stderr, pe ? "usage: xhwbeat MINUTES | test | observe | show | locktest VALUE | lt | parts [VALUE] | devirq [N | show | read]\n" : "xhwbeat: no XenonPE\n");
         return 2;
+    }
+    if (strcmp(argv[1], "devirq") == 0) {   /* d25 (I1) */
+        CFMutableDictionaryRef all = NULL;
+        CFTypeRef t = NULL;
+        char buf[1024], want_text[48], *end = NULL;
+        const char *mode = (argc >= 3) ? argv[2] : "show";
+        unsigned long want = 0;
+        kern_return_t kr;
+        int move = 0, ok = 0;
+
+        if (strcmp(mode, "show") == 0) {
+            kr = set_number(pe, "XenonDeviceInterruptShow", 1);
+        } else if (strcmp(mode, "read") == 0) {
+            kr = set_number(pe, "XenonDeviceInterruptRead", 1);
+        } else {
+            want = strtoul(mode, &end, 0);
+            if (end == mode || *end != 0 || want > 5) {
+                fprintf(stderr, "usage: xhwbeat devirq [N | show | read], N from 0 to 5\n");
+                return 2;
+            }
+            move = 1;
+            kr = set_number(pe, "XenonDeviceInterruptPIR", (unsigned int) want);
+        }
+        printf("%ld xhwbeat devirq %s: set 0x%x\n", (long) time(NULL), mode, kr);
+        if (IORegistryEntryCreateCFProperties(pe, &all, NULL, 0) == KERN_SUCCESS && all != NULL) {
+            t = CFDictionaryGetValue(all, CFSTR("XenonDeviceInterruptState"));
+        }
+        if (t != NULL && CFGetTypeID(t) == CFStringGetTypeID() &&
+            CFStringGetCString((CFStringRef) t, buf, sizeof(buf), kCFStringEncodingASCII)) {
+            printf("%s", buf);
+            snprintf(want_text, sizeof(want_text), "devirq: device PIR %lu;", want);
+            ok = (kr == KERN_SUCCESS) && (!move || (strncmp(buf, want_text, strlen(want_text)) == 0 &&
+                                                    strstr(buf, "; last: moved") != NULL));
+        } else {
+            printf("XenonDeviceInterruptState: none (no hang watch, or no XenonPlatform 0.0.5d25)\n");
+        }
+        if (all != NULL) CFRelease(all);
+        return ok ? 0 : 1;
     }
     if (strcmp(argv[1], "parts") == 0) {   /* d23 */
         CFMutableDictionaryRef all = NULL;

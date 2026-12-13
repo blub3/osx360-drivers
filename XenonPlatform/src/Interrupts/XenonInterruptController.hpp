@@ -38,6 +38,11 @@ public:
   void parkCPUBlock(UInt32 pir);
   void sendIPI(UInt32 fromPIR, UInt32 toPIR);
 
+  // d25 (I1): the device interrupts to another hardware thread and back (xenon_devirq.h); off
+  // unless the XenonPE personality has XenonDeviceInterruptMove.
+  const char *moveDeviceInterrupts(UInt32 want);
+  UInt32 deviceInterruptText(char *buffer, UInt32 max, bool readBridge);
+
 private:
   volatile void       *_mmioMem;
   IOMemoryMap         *_bridgeMmioMap;
@@ -62,5 +67,8 @@ private:
 
 // The single controller instance, set once its registers are mapped.
 extern XenonInterruptController *gXenonInterruptController;
+
+// d25: the hardware thread the device interrupts go to (0 unless moved).
+UInt32 XenonDeviceInterruptPIR(void);
 
 #endif

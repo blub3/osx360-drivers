@@ -280,6 +280,11 @@ void XenonCPU::haltCPU(void) {
   if (_isBootCPU || (gXenonProcessorExitAddr == 0) || (gXenonPerProcTable == 0)) {
     return;
   }
+  // d25 (I1): never stop the thread the device interrupts go to (xhwbeat devirq 0 first).
+  if (_pir == XenonDeviceInterruptPIR()) {
+    XESYSLOG("Not stopping CPU PIR %u: the device interrupts go to it (xhwbeat devirq 0 first)", _pir);
+    return;
+  }
   XESYSLOG("Stopping CPU PIR %u", _pir);
   kern_return_t result = reinterpret_cast<ProcessorExitFunc>(gXenonProcessorExitAddr)(machProcessor);
   XESYSLOG("processor_exit returned 0x%X for PIR %u, state %lu", result, _pir, getCPUState());
