@@ -336,6 +336,12 @@ static XenosComposeReason decide(XenosCompose *c, uint32_t slot, const XenosGLDV
     }
     if (!oneToOne && !fractional && t->minFilter == GL_NEAREST_ && t->magFilter == GL_NEAREST_ && nearestShift(v, (double)c->height, &sx0, &sy0))
       oneToOne = shifted = 1;
+    /* r13 (2026-12-13, the Dock look: 31 drawings of a window's tiles, 256 x 55 at x 16.036, 8.6 s of CPU and 72 % with their
+       catch-ups): a linear one-to-one copy off whole pixels was refused below ("not at whole pixels"); it is a stretched copy
+       of scale 1, which C2's linear path draws from the float corners as GL interpolates them. Only with "frac" and "filter". */
+    if (oneToOne && offset > kTolerance && (t->minFilter != GL_NEAREST_ || t->magFilter != GL_NEAREST_) && xenos_compose_fractional &&
+        xenos_compose_shader_filter)
+      oneToOne = 0;
     if (oneToOne) {
       /* With point sampling and no vertex fade, alpha is already an exact UNORM8 value. Faded, the test is dropped for valid
          premultiplied texels (B-04, see droppedTest). */

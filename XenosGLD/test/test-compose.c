@@ -484,7 +484,8 @@ static void stretched(unsigned updates, int filter, int shrink) {
    (GL's tie rule decides those); nothing else may be. */
 static void fractionalStretch(unsigned updates, int filter) {
   unsigned n, taken = 0, linearTaken = 0, fills = 0, ties = 0, refusedLinear = 0, refusedShrinking = 0, refusedAlpha = 0;
-  unsigned hist[4] = { 0, 0, 0, 0 }, edges = 0, pixels = 0, exactOnes = 0, shrinkingLinear = 0;
+  unsigned hist[4] = { 0, 0, 0, 0 }, edges = 0, pixels = 0, exactOnes = 0, shrinkingLinear = 0, oneToOneCases = 0, oneToOneTaken = 0;
+  int oneToOneCase = 0;
   gFilter = xenos_compose_shader_filter = filter;
   xenos_compose_fractional = 1;
   for (n = 0; n < updates; n++) {
@@ -503,14 +504,37 @@ static void fractionalStretch(unsigned updates, int filter) {
     for (i = 0; i < 4; i++) {
       minX = fmin(minX, d.v[i].x); maxX = fmax(maxX, d.v[i].x); minY = fmin(minY, d.v[i].y); maxY = fmax(maxY, d.v[i].y);
     }
+    /* r13: now and then a copy at scale 1 with whole texture coordinates (one texel per pixel), as the Dock look's window tiles
+       (256 x 55 at x 16.036), moved off whole pixels below as one piece */
+    oneToOneCase = d.textured && rnd(3) == 0;
+    if (oneToOneCase) {
+      /* offsets of 0 or beyond 0.025: up to kTolerance (0.02) a linear copy counts as exact, a known limit since r3 (GLEngine
+         moves edges by about 0.002 pixels), which a random texture at full contrast turns into up to 5 steps */
+      double s0, t0, shift = (double)rnd(1000) / 1000 - 0.5, shiftY = (double)rnd(1000) / 1000 - 0.5;
+      if (rnd(3) == 0) shift = (0.025 + (double)rnd(1000) / 1000 * (1.0 / 16 - 0.03)) * (rnd(2) ? 1 : -1);   /* the Dock tiles' band */
+      if (fabs(shift) < 0.025) shift = 0;
+      if (fabs(shiftY) < 0.025) shiftY = 0;
+      for (i = 0; i < 4; i++) {
+        d.v[i].x = (float)(floor(d.v[i].x + 0.5)); d.v[i].y = (float)(floor(d.v[i].y + 0.5));
+      }
+      minX = 1e9; maxX = -1e9; minY = 1e9; maxY = -1e9;
+      for (i = 0; i < 4; i++) { minX = fmin(minX, d.v[i].x); maxX = fmax(maxX, d.v[i].x); minY = fmin(minY, d.v[i].y); maxY = fmax(maxY, d.v[i].y); }
+      s0 = (double)rnd((uint32_t)(TW - (maxX - minX)) + 1);                  /* the copy inside the texture */
+      t0 = (double)rnd((uint32_t)(TH - (maxY - minY)) + 1);
+      for (i = 0; i < 4; i++) { d.v[i].s = (float)(s0 + d.v[i].x - minX); d.v[i].t = (float)(t0 + maxY - d.v[i].y); }
+      ex[0] = ex[1] = shift; ey[0] = ey[1] = shiftY;
+      oneToOneCases++;
+    }
     for (i = 0; i < 4; i++) {
       d.v[i].x = (float)(d.v[i].x + (d.v[i].x == minX ? ex[0] : ex[1]));
       d.v[i].y = (float)(d.v[i].y + (d.v[i].y == minY ? ey[0] : ey[1]));
     }
     xenos_compose_begin(&c, W, H);
     r = xenos_compose_draw(&c, d.slot, d.v, 4, &d.s, d.textured ? &d.t : NULL);
+    if ((r == XC_PIXELS || r == XC_ALPHA_TEST) && oneToOneCase && linear && !filter) { refusedLinear++; continue; }   /* r13: only with the filter */
     if (r == XC_PIXELS) { ties++; continue; }
-    if (d.textured && linear && !filter && !(r == XC_OK && c.count == 0)) {      /* (no pixel centre covered: nothing to draw) */
+    if (r == XC_OK && oneToOneCase && linear) oneToOneTaken++;
+    if (d.textured && linear && !filter && !(r == XC_OK && (c.count == 0 || oneToOneCase))) {   /* r13: at whole pixels an exact copy */      /* (no pixel centre covered: nothing to draw) */
       expect(r == XC_LINEAR_STRETCH, "r11: a linear fractional copy without the filter", n, r);
       refusedLinear++;
       continue;
@@ -520,7 +544,7 @@ static void fractionalStretch(unsigned updates, int filter) {
     expect(r == XC_OK, xenos_compose_name(r), n, 0);
     if (r != XC_OK) continue;
     if (c.count == 1 && d.textured) {
-      expect(c.layer[0].scaled == 1, "r11: a fractional copy is a stretched layer", n, 0);
+      expect(c.layer[0].scaled == 1 || oneToOneCase, "r11: a fractional copy is a stretched layer", n, 0);   /* r13: at scale 1 exact or stretched */
       if (filter && linear) {
         static uint32_t region[ROW * TH];
         uint32_t sw, sh;
@@ -554,8 +578,9 @@ static void fractionalStretch(unsigned updates, int filter) {
   }
   expect(taken > updates / 3 && ties < updates / 50 + 2 && edges * 500 < pixels && (!filter || linearTaken > updates / 6) && exactOnes > updates / 40,
          "r11: too few fractional rectangles taken", taken, ties);
-  printf("fractional%s: %u taken (%u linear, %u of them shrinking; %u fills, %u exact alone), %u ties and %u linear, %u shrinking, %u alpha refused; worst 0/1/2/3+: %u %u %u %u; %u edge samples left out of %u\n",
-         filter ? " (filter)" : "", taken, linearTaken, shrinkingLinear, fills, exactOnes, ties, refusedLinear, refusedShrinking, refusedAlpha,
+  expect(!filter || oneToOneTaken > oneToOneCases / 8, "r13: too few linear one-to-one copies off whole pixels taken", oneToOneTaken, oneToOneCases);
+  printf("fractional%s: %u one-to-one at a fraction (%u linear ones taken); %u taken (%u linear, %u of them shrinking; %u fills, %u exact alone), %u ties and %u linear, %u shrinking, %u alpha refused; worst 0/1/2/3+: %u %u %u %u; %u edge samples left out of %u\n",
+         filter ? " (filter)" : "", oneToOneCases, oneToOneTaken, taken, linearTaken, shrinkingLinear, fills, exactOnes, ties, refusedLinear, refusedShrinking, refusedAlpha,
          hist[0], hist[1], hist[2], hist[3], edges, pixels);
   gFilter = xenos_compose_shader_filter = 0;
   xenos_compose_fractional = 0;
