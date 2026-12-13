@@ -89,9 +89,12 @@ static uint32_t chunkRows(const Xenos2DOp *op) {
 }
 
 /* r12: a warp is drawn kWarpRows rows at a time, each row as at most two rectangles one pixel high (one per triangle), six
-   vertices each: kWarpSegments fit into the chunk's 1 KiB of scratch (UVs at kWarpUVs, positions at kWarpPositions, the load
-   quad at 0 and the resolve rectangle at kWarpResolve). */
-enum { kWarpRows = 3, kWarpSegments = 2 * kWarpRows, kWarpResolve = 96, kWarpUVs = 192, kWarpPositions = 480 };
+   vertices each: kWarpSegments fit into the chunk's scratch (UVs at kWarpUVs, 48 bytes a segment; positions at kWarpPositions,
+   72 bytes a segment; the load quad at 0 and the resolve rectangle at kWarpResolve). r19: 16 rows in 4 KiB (was 3 in 1 KiB);
+   16 rows lie within two blocks of kBlock rows, which the chunk's area (chunkRows at least 2 * kBlock) holds. */
+enum { kWarpRows = 16, kWarpSegments = 2 * kWarpRows, kWarpResolve = 96, kWarpUVs = 192, kWarpPositions = 1792 };
+typedef char kWarpScratchFits[(kWarpUVs + 48 * kWarpSegments <= kWarpPositions &&
+                               kWarpPositions + 72 * kWarpSegments <= XENOS_2D_SCRATCH_CHUNK && kWarpRows <= kBlock) ? 1 : -1];
 
 /* The rows [top, bottom) of the rectangle in chunk n, from the top. */
 static void chunkSpan(const Xenos2DOp *op, uint32_t n, uint32_t *top, uint32_t *bottom) {

@@ -80,7 +80,9 @@ extern int xenos_2d_shader_filter;
 
 /* Where the vertices go: one allocation, 4 KiB aligned, at least XENOS_2D_SCRATCH bytes; chunk n uses its own part. */
 typedef struct { uint32_t gpu; volatile uint32_t *cpu; } Xenos2DScratch;
-enum { XENOS_2D_SCRATCH_CHUNK = 1024, XENOS_2D_MAX_CHUNKS = 64, XENOS_2D_SCRATCH = XENOS_2D_SCRATCH_CHUNK * XENOS_2D_MAX_CHUNKS };
+/* r19 (2026-12-13): 4 KiB a chunk (was 1 KiB), so that a warp's chunk holds 16 rows: a slow genie update's command words were
+   about 389 a chunk whatever its rows (queue 80: 191 batches of 4,096 words in one update). */
+enum { XENOS_2D_SCRATCH_CHUNK = 4096, XENOS_2D_MAX_CHUNKS = 64, XENOS_2D_SCRATCH = XENOS_2D_SCRATCH_CHUNK * XENOS_2D_MAX_CHUNKS };
 
 /* Fills in pitch and rows. Returns the surface's bytes, 0 if the size is 0 or larger than 8,192. */
 uint32_t xenos_2d_surface_init(Xenos2DSurface *surface, uint32_t gpu, uint32_t width, uint32_t height);

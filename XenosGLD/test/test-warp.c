@@ -140,6 +140,9 @@ static void cpuDraw(const Draw *d, uint32_t *target, int coverage) {
   xenos_cpu_draw(&t, &s, v, 4, 3);
 }
 
+/* r19: libxenos' warp layout (xenos_2d.c kWarpRows, kWarpUVs, kWarpPositions): 16 rows a chunk in 4 KiB (r12: 3 in 1 KiB). */
+enum { kTestWarpRows = 16, kTestWarpUVs = 192, kTestWarpPositions = 1792 };
+
 /* 2 and 3: every chunk recorded, its commands checked, its segments decoded and compared. */
 static void gpuGeometry(const XenosComposeLayer *l, const Xenos2DOp *op0) {
   Xenos2DOp op = *op0;
@@ -151,11 +154,12 @@ static void gpuGeometry(const XenosComposeLayer *l, const Xenos2DOp *op0) {
   expect(xenos_2d_surface_init(&op.dst, kDst, W, H) != 0, "dst surface", 0, 0);
   expect(xenos_2d_linear_init(&op.src, kSrc, l->srcW, l->srcH, pitch, XENOS_2D_ARGB) != 0, "src surface", l->srcW, l->srcH);
   chunks = xenos_2d_chunks(&op);
-  expect(chunks == (l->bottom - l->top + 2) / 3, "the warp's chunks", chunks, l->bottom - l->top);
+  expect(chunks == (l->bottom - l->top + kTestWarpRows - 1) / kTestWarpRows, "the warp's chunks", chunks, l->bottom - l->top);
   for (n = 0; n < chunks; n++) {
     XenosCmd cmd = { commands, 0, kWords, 0 };
     XenosCheckResult result;
-    const uint32_t top = l->top + 3 * n, bottom = top + 3 < l->bottom ? top + 3 : l->bottom, base = top / 32 * 32;
+    const uint32_t top = l->top + kTestWarpRows * n, bottom = top + kTestWarpRows < l->bottom ? top + kTestWarpRows : l->bottom,
+                   base = top / 32 * 32;
     const uint32_t areaBottom = roundUp(bottom, 8), clipW = powerOfTwo(roundUp(l->right, 8)), clipH = powerOfTwo(roundUp(areaBottom - base, 32));
     const uint32_t at = n * XENOS_2D_SCRATCH_CHUNK;
     uint32_t segment = 0, y, tri;
@@ -169,10 +173,10 @@ static void gpuGeometry(const XenosComposeLayer *l, const Xenos2DOp *op0) {
         if (!xenos_warp_span(&op, tri, y, &left, &right)) continue;
         for (int i = 0; i < 3; i++) {
           const uint32_t k = 6 * segment + (uint32_t)i;
-          px[i] = (decode(scratchWords[(at + 480 + 12 * k) / 4]) + 1) * (float)clipW / 2;
-          py[i] = (1 - decode(scratchWords[(at + 480 + 12 * k + 4) / 4])) * (float)clipH / 2 + (float)base;
-          u[i] = decode(scratchWords[(at + 192 + 8 * k) / 4]);
-          v[i] = decode(scratchWords[(at + 192 + 8 * k + 4) / 4]);
+          px[i] = (decode(scratchWords[(at + kTestWarpPositions + 12 * k) / 4]) + 1) * (float)clipW / 2;
+          py[i] = (1 - decode(scratchWords[(at + kTestWarpPositions + 12 * k + 4) / 4])) * (float)clipH / 2 + (float)base;
+          u[i] = decode(scratchWords[(at + kTestWarpUVs + 8 * k) / 4]);
+          v[i] = decode(scratchWords[(at + kTestWarpUVs + 8 * k + 4) / 4]);
         }
         expect(fabsf(px[0] - (float)left) < 1e-3f && fabsf(px[1] - (float)right) < 1e-3f && fabsf(px[2] - (float)left) < 1e-3f,
                "a segment's x", px[0], left);
@@ -189,7 +193,7 @@ static void gpuGeometry(const XenosComposeLayer *l, const Xenos2DOp *op0) {
         segment++;
         segmentsSeen++;
       }
-    expect(segment <= 6, "segments in a chunk", segment, 6);
+    expect(segment <= 2 * kTestWarpRows, "segments in a chunk", segment, 2 * kTestWarpRows);
   }
 }
 
