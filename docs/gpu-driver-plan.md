@@ -133,6 +133,19 @@ The tasks of `docs/GPU-DRIVER-ROADMAP.md`. Update a row exactly as the rows abov
 
 Newest first.
 
+- **2026-12-13 11:53, item 1 (the Dock's GPU half), from 77's log: what is known, one hypothesis ruled out, a measurement built (GLD r14, `524b6a4`).**
+  - **The 30 updates over 100 ms (108 s):**
+    - 13 carry CPU work (picture layers and CPU slots). They hold all 10.4 s of the CPU path.
+    - 17 are GPU only: regions of 0.2 to 1.45 million pixels, staging 34 to 213 ms each. Drawing takes 0.2 s in all 30.
+  - **The cache over the boot:** 5,543 misses against 3,222 hits; 4,324 of the misses under a new key (1,219 under the same key at another size); 5,287 evictions; the pool released nothing for the budget; 243 MiB written, 92 MiB kept.
+  - **Ruled out on the host:** the 256-entry limit. Within one update the cache never evicts an entry used in it, so uses beyond 256 are refused, not cycled (77: 127 refusals). The change was written, its test showed this, and it was not committed.
+  - **The likely cause:** the key holds a layer's part of its texture (srcX, srcY, srcW, srcH). A window texture drawn in other parts from update to update is then a new key each time, and all of it is staged again. Texture names do repeat (41 across the span's logged drawings).
+  - **The other candidate:** copies of the CPU picture (`pictures`), whose contents change every update.
+  - **r14 measures which one, under the log-only word `texlog`:** every miss is counted as a copy of the CPU picture, as another part of a texture the cache already holds, or as another texture, with bytes. test-gpu-exec on the G5: PASS (391).
+  - **The change, if "another part" dominates:** key a texture by itself (name, picture, row, format, type, its whole size); stage it whole once; the layers address their part inside it.
+  - **Prediction (written now, the split not yet known):** if at least two thirds of the missed bytes are "another part", the 17 GPU-only slow updates fall under 100 ms and whole updates over 100 ms go from 16.7 to at most 7.2 per minute (the 13 with CPU work stay). If picture copies dominate, this change gains little, and the lever is item 2 (fewer refused drawings, so fewer picture copies).
+  - **A run to get the split (proposed):** about 3 minutes of the Dock on a level-2 start with r14 and the line `direct 2147483647 2073600 3 paced cache lazy private pictures alphazero texlog stagetime reuse quick filter frac warp` (log only beyond 77's line; 116 characters).
+- **Next step (host):** item 2 ("too many layers": 289 drawings, the 320-layer limit) while r14 builds; then A1 from `004e932`.
 - **2026-12-13 11:47, queue 77 on the `l2b` start of 11:40:16 (GLD r13 `5a8f9c33`, warp-test r13c `6f538519`): (a) PASS twice, (b) FAIL 2 of 3.**
   - **(a) Tested on Xbox 360 Slim running Mac OS X 10.4.11:**
     - Seed 69 (75's cases): 40 of 40 PASS, 0 pixels at 2 from two roundings. The GPU repeated 75 to the pixel (108 at 2 from the old model).
@@ -150,7 +163,7 @@ Newest first.
     - **Where the time went:** the CPU half dropped (10.4 s in 108 s), but the GPU half is as large (10.1 s). On the boot, paced staging took 7.0 s against 0.6 s of drawing. 289 drawings still went to the CPU as "too many layers", 45 for texture coordinates, 37 "not at whole pixels".
     - My prediction missed because it priced only the CPU half: the drawings r13 moved to the GPU brought their staging with them.
   - **Way back:** `back` (57's line, start 3), `remove` (Configuration.plist the original `a98e6de1`, the folder time unchanged), next-boot WITH THE CACHE, HEALTH PASS with `--no-gpu-suite` (the GLD still held), released 11:47:30.
-- **Next step (host):** the lead's order of 11:47: (1) why window pictures are staged again on every Dock update, the change, and a prediction for whole updates over 100 ms; (2) "too many layers"; (3) A1 from `004e932`.
+- **Was next step (host):** the lead's order of 11:47: (1) why window pictures are staged again on every Dock update, the change, and a prediction for whole updates over 100 ms; (2) "too many layers"; (3) A1 from `004e932`.
 - **2026-12-13 11:36, 75's cause found on the host (the model was wrong, not the shader); A1's likely cause fixed; queue 77 prepared.**
   - **75:** warp-test's cases come from a fixed seed, so the host rebuilt 75's 19 failed cases and compared them with the saved GPU pictures. The replay gave the Xbox's model.raw to the pixel (389,120 of 389,120).
     | Model, against the GPU | pixels 1 off | 2 off |
