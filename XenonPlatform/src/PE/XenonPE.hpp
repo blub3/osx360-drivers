@@ -41,6 +41,7 @@ public:
   const char *deleteList(void);
   const char *excludeList(void);
   bool getMachineName(char *name, int maxLength);
+  void PMRegisterDevice(IOService *theNub, IOService *theDevice);
   long getGMTTimeOfDay(void);
   IOByteCount savePanicInfo(UInt8 *buffer, IOByteCount length);
 
