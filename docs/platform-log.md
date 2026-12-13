@@ -594,6 +594,13 @@ Source: the lead's text of two stills, `session-baseline/2026-12-13-pmtree-lead/
 - **The root:** "Got boot device = …/usb@4,1/AppleUSB…/TOSHIBA MK3255GSXF Media/IOApplePartitionScheme/Untitled@3", then **"BSD root: disk2s3, major 14, minor 5"**. Queue 74's L is met: the flat power tree was the cause of X2's stop, and the key fixes it.
 - **After it:** one refresh line ("copy 535257 us per screen in 68 bursts"), a cursor, no further text.
 - **Then the console's own error screen,** not Mac OS X's: "System Error", code **E 68**, a red light (the owner's words). What reset the machine is not known, and I add no reading here.
+- **Two runs, not one** (the owner's desk note of 11:22:37; the stills' file has it at its end):
+  - The stills are from the second run.
+  - Of the first run, only the owner's words are recorded: the last line on the display before the error was "Continue", and their guess is that Leopard "wants to start the desktop and fails".
+  - Both runs ended in E 68. Whether the first reached "BSD root" is not recorded.
+  - Which program prints "Continue" there is not known.
+  - Tiger was back on `lgp1` (the SSD) at 11:17:14, with no error screen; HEALTH PASS 11:21:47.
+  - The stick's default is `au11` again (`kboot.conf` `d8b4d183…`, 11:21), and the desk was released 11:22.
 - **Status:**
   - Leopard is parked on the owner's desk note of 11:20:38 ("Let us concentrate on the graphics driver").
   - `lap1` was not tried.
