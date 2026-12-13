@@ -2073,8 +2073,33 @@ hides clicks and every sentence sounds alike. Pure tones and silence show faults
 - **Kept from speech:** one spoken sentence at the end, because speech is what the owner will
   hear most, and it ties the new test to the 15 runs so far.
 
-### Next step
+### Next step (superseded at 07:38 below)
 
 The owner's yes or no to `au11` as the default (asked by the lead after the Leopard step). On the
 lead's word: the test files and the player (host and G5 only), then the tone test in a later
 sitting. The merge of `audio/main-au10` is the lead's check.
+
+## 2026-12-13 07:38: the owner's yes to `au11` as the default; `audio/main-au11` prepared, not merged
+
+The owner (desk note 07:37:20, from the lead): "Yes, make the new sound driver the default." The
+lead switches the stick's default at the end of today's sitting.
+
+- **For `main`: `audio/main-au11` `8e108b0`** = `audio/main-au10` `2054f34` (the merge of
+  `audio/au10-clock` into `main` `9cdabb8`, every key off) plus one commit that puts the five keys
+  into `XenonAudio/Info.plist` (GainTop 20, IdleSignal 4, KeepRunning 1, SampleSwap 1, TimerWrap
+  1, after IOProviderClass; no TestKnobs). Nothing else changes.
+- **G5, from clean** (`~/osx360-build/audio/main-au11/build`): XenonAudio executable
+  **`5b64665b7596173372687b18ecfda1b6`** (102,984 bytes, the one known warning) and plist
+  **`1d3b846c802c43a66adc1fbfed57b6e8`** (1,633 bytes): both byte-identical with `XAU11.MKE`'s
+  tested files. (The build fills the placeholders; without the keys it gives the default's
+  `dad0817c…`.)
+- Names search of decision 32 over the whole tree of `8e108b0`: 0 hits.
+- With this merged, `main`'s source builds the default's sound; `audio/main-au10` (keys off) and
+  `audio/main-au9` are not needed beside it.
+- **The page count of an `au11` cache boot:** not in my records (my scripts do not read the
+  `vm_page_bootstrap` line); the lead reads it at the next `au11` boot.
+
+### Next step
+
+The lead's merge check of `audio/main-au11`. On the lead's word: the tone test's files and player
+(host and G5 only).
