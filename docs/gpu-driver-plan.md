@@ -144,7 +144,7 @@ Newest first.
   - **r14 measures which one, under the log-only word `texlog`:** every miss is counted as a copy of the CPU picture, as another part of a texture the cache already holds, or as another texture, with bytes. test-gpu-exec on the G5: PASS (391).
   - **The change, if "another part" dominates:** key a texture by itself (name, picture, row, format, type, its whole size); stage it whole once; the layers address their part inside it.
   - **Prediction (written now, the split not yet known):** if at least two thirds of the missed bytes are "another part", the 17 GPU-only slow updates fall under 100 ms and whole updates over 100 ms go from 16.7 to at most 7.2 per minute (the 13 with CPU work stay). If picture copies dominate, this change gains little, and the lever is item 2 (fewer refused drawings, so fewer picture copies).
-  - **A run to get the split (proposed):** about 3 minutes of the Dock on a level-2 start with r14 and the line `direct 2147483647 2073600 3 paced cache lazy private pictures alphazero texlog stagetime reuse quick filter frac warp` (log only beyond 77's line; 116 characters).
+  - **A run to get the split (proposed):** about 3 minutes of the Dock on a level-2 start with r14 and the line `direct 2147483647 2073600 3 paced cache lazy private pictures alphazero texlog stagetime reuse quick filter frac warp` (log only beyond 77's line; 117 characters, under the 120 that setline allows).
 - **Next step (host):** item 2 ("too many layers": 289 drawings, the 320-layer limit) while r14 builds; then A1 from `004e932`.
 - **2026-12-13 11:47, queue 77 on the `l2b` start of 11:40:16 (GLD r13 `5a8f9c33`, warp-test r13c `6f538519`): (a) PASS twice, (b) FAIL 2 of 3.**
   - **(a) Tested on Xbox 360 Slim running Mac OS X 10.4.11:**
