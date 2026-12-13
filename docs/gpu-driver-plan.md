@@ -133,6 +133,13 @@ The tasks of `docs/GPU-DRIVER-ROADMAP.md`. Update a row exactly as the rows abov
 
 Newest first.
 
+- **2026-12-13 17:53, A1b: App GLD r17 (`b96b3119`) and row 81 (the lead after 80: the owner wants progress this evening; A1 first).**
+  - **Why 78 had no GPU frame at scene 1:** the policy gives every context's first frame to Apple's renderer (`enter` is at least 1, the shadow must see one frame), and 78's `enter 2` needed two takeable frames in a row, which the textured scenes 2 and 3 and the depth scene 4 broke. 78's counts: 14 frames, 2 whole GPU frames over 2 entries, 1 moved by depth, the context not failed. By their pixels the GPU frames were scenes 9 (within 1) and 13.
+  - **Scene 13's FAIL was rounding:** the GPU cleared (0.1, 0.2, 0.3) to 1a 33 4d, Apple's renderer to 19 33 4c (25.5 and 76.5 up against down), every pixel 1 apart. A swapped byte order would be 51 apart. a1-compare takes a corner limit now (`A1_CORNER`, default 0). Over 78's pictures it gives FAIL with 0 (as recorded) and PASS with 1.
+  - **A refused frame:** it already went to Apple's renderer by a move without failing the context (78). With `enter 1, backoff 1` a move costs one Apple frame, then the GPU again.
+  - **Textures (r17):** the conf item `textures on` (off by default) hands unit 0's container (state 4e00, or 4dfc for the rectangle), the LOD bias (3200) and the environment colour (31c4) to G-03's recorder. The App GLD gives the build a texture buffer, grown and kept. An `app frame` line per GPU frame names its textures.
+  - **Tests:** test-gld-app adds two cases: an unreadable container stays Apple's without failing the context, and a 4 x 4 RGBA texture goes to the GPU with its texture in the table. The first G5 build failed that case because the test's state had no texture mode (xenos_fragment_key refuses mode 0); the reproducer on the host showed it, and the fix is in `27810a7`. G5 17:43 to 17:53: 34 PASS, 0 FAIL.
+- **Next step:** row 81 when the lead gives a start (claim only, no restart). Then the study the lead asked for before any further Dock build: keeping a window's texture on the GPU by its GL identity across updates, what Apple's GLDs do there, and the NEAREST strips. Then the System Profiler probe.
 - **2026-12-13 17:19, queue 80 on the `l2b` start of 17:12:15 (GLD r16 `381e1642`). Tested on Xbox 360 Slim running Mac OS X 10.4.11.** The Dock twice on one boot: (a) 78's line, (b) plus `shear`.
   - **Verdicts:** (a) "Not good, as expected." (b) "I can't tell a difference. Looks the same, perhaps a little bit faster, but this could be imagined."
 
@@ -148,7 +155,7 @@ Newest first.
 
   - `shear` took every "not at whole pixels" drawing and a third of the strips. The 42 left are NEAREST-filtered genie strips (filter 2600), which the warp does not take (it is linear only).
   - **What takes the time now:** in (b)'s updates over 100 ms, the GPU part is 10.4 s against 4.1 s of CPU. The big genie updates (about 1.35 Mpx, 650 to 880 ms on the GPU, most of it staging) carry the time, and the one CPU fallback that remains (the nearest strips, about 2 s in the longest update) sets the worst update. The frames shown did not rise: the CPU time saved went into more GPU work per update. `shear` stays off until the GPU part falls.
-- **Next step (from 19:00):**
+- **Was next step (from 19:00):**
   1. The warp for NEAREST-filtered strips (the 42 left): the CPU path's 2 s in the longest update.
   2. Why a genie update stages 1.35 Mpx: whether the updates' regions are the whole moving window each frame, and whether the GPU path can draw only the changed rectangle. This is the GPU part's 650 to 880 ms.
   3. Then `whole`'s hidden CPU copy, and A1's textured frames.
