@@ -4,6 +4,8 @@ Non-GPU platform work on Mac OS X 10.4.11 for the Xbox 360 Slim. GPU results sta
 
 ## Next step
 
+**19:58 (2026-12-13): I1 built (entry "I1 built"): XenonPlatform 0.0.5d25 (`platform/hw1-hangwatch` `3f2edc9`), `XI1.MKE` `4820a562…` (G5 `osx360-build/platform/i1-mkext/`), `next12.sh` dry-run in 15 cases; the devices go to PIR 3. Not run.** Next: Tiger's checks and the ELF at a free desk (the lead, `firmware`); the run on another night with the owner's own words. Tonight the `a3p` sitting if the owner takes it.
+
 **19:24 (2026-12-13): the hang's cause: I1 proposed (entry "the hang's cause, next test proposed: I1"): move every device interrupt from PIR 0 to PIR 2 at run time, then the five under the storm; the holder's core tells H-dev (the device load on a core with both threads in Tiger) from H-core0. Nothing built; it waits for the lead's word.** Next: build I1 (XenonPlatform 0.0.5d25) on the lead's word; at 22:00 the `a3p` sitting if the owner takes it.
 
 **19:20 (2026-12-13): the 22:00 sheet for `a3p` is written (entry "`a3p` for 22:00"): `a3p-boot-check.sh` (B1 to B5, dry-run in five cases), the run's command line, what a photo must show.** The run is not decided: the owner's words at about 22:00. Next: the hang's cause (host only) until then.
@@ -592,6 +594,107 @@ make -C XenonPlatform OSX_VERSION=tiger DARLING_SHELL= AS=/usr/bin/as \
 ```
 
 - Firmware passes no boot-args and the console has no working NVRAM. Test builds enable a feature with a personality property in the test mkext, for example `XenonPmapStats`.
+
+## 2026-12-13: I1 built: XenonPlatform 0.0.5d25 and `XI1.MKE`, the runner dry-run; not run (host lane, 19:25 to 19:58 by `date`)
+
+The lead's "yes, build I1" (after 19:24) asked for four things. This entry answers them in order, and the run's criteria are written before any run. The run needs the owner's own words; the lead puts it to the owner.
+
+**What changed from the 19:24 proposal:** the devices go to **PIR 3**, not PIR 2. Vector 0x58 (the GPU's) is held toward PIR 2 and fired there at priority 0 on 11-24 [measured]. PIR 3 is core 1's other thread, so H-dev's prediction is unchanged: a holder on core 1 (PIR 2 or 3). Whether 0x58 is held toward PIR 3 as well is not known; if it is, it gets the handling thread 0 gives it (below).
+
+### 1. Where the routing register comes from
+- **Linux** [read] (`arch/powerpc/platforms/xenon/interrupt.c` in Free60's `patch-7.3-xenon0.30.diff`, saved 12-11, `session-baseline/2026-12-11-linux-tlbie-src/`): `connect_pci_irq(prio, target_cpu)` writes `bridge_base (0xea000000) + 0x10 + 4 × bridge IRQ` with the bits of its comment:
+  - 0x00800000 "enable(?)", 0x00200000 "latched", 0x00003F00 "cpu target" = `(1 << target_cpu) << 8`, 0x00000080 "level sensitive", 0x0000007F the vector >> 2.
+  - `iic_unmask` always passes `target_cpu` 0. Linux 3.10.7 (`patch-3.10.7-xbox0.11.1.diff`) writes `0x0800180 | vector/4`, also thread 0.
+  - `disconnect_pci_irq` writes 0. Linux never reads these registers.
+  - Each thread's controller block (`iic_base + cpu × 0x1000`) is set up by that thread itself: `xenon_init_irq_on_cpu` from `smp_xenon_setup_cpu`, with priority 0 and WHOAMI `1 << cpu`.
+- **The firmware** [read] (`openbios_osx360`, `arch/ppc/xbox360/init.c`, the arch init after `ob_pci_init`): writes 0 to all 16 bridge registers, then acknowledges thread 0's block until 0x7C and EOIs it.
+- **Tiger with d24** [read]: `XenonInterruptController::start` writes 0 to all 16. `enableVector` writes `BIT23 | (1 << 8) | 0x80 | vector >> 2`, Linux's word for target 0. `disableVectorHard` writes 0. Every secondary block runs at priority 0x74 (IPIs only).
+- **Where the sources are silent** [unknown]:
+  - whether a target other than thread 0 works (no source writes one);
+  - whether the registers read back what was written (no source reads them);
+  - what the bridge does with a level source that is still asserted when its target changes.
+  - The firmware's order (disconnect, then acknowledge) suggests that a delivered vector stays in a block after a disconnect [inferred].
+
+### 2. Read-back, the way back, and an interrupt pending at the move
+- **Read-back:** `xhwbeat devirq read` reads the 16 words through the mapped bridge and prints them next to the shadow, the last word d25 wrote. It is a request of its own, never part of a move, because no source reads these registers.
+  - The run makes it D0, on one processor, before anything starts. A read that differs from the shadow is recorded, and the read after the move is then not judged.
+- **The way back:** `xhwbeat devirq 0` is the same procedure toward thread 0. It is always allowed.
+  - The secondary stays at priority 0 until it parks, so anything still delivered to it is handled.
+  - XenonCPU refuses to stop the thread that has the devices.
+- **Pending at the move** (d25's order, `moveDeviceInterrupts`):
+  1. The new thread opens first, then `sDevPIR` changes, so any source Tiger enables from then on goes to the new thread.
+  2. Every enabled source is masked (0), and the code waits 10 ms of time base. The old thread keeps priority 0 and takes what was already delivered to it; PIR 0 and an open secondary both handle device vectors.
+  3. Each source that Tiger has not disabled meanwhile is reconnected to the new thread.
+  - All sources are level-sensitive (bit 0x80), so one still asserted is delivered again after the reconnect [inferred from "level sensitive"; not shown].
+  - Not excluded [unknown]: one source handled on two threads at once, if the bridge redelivers before the old thread's EOI. D1b's "PIR 0 +0" would show any delivery to PIR 0 after the move.
+
+### 3. What runs the handlers on PIR 3, from the code
+- **`XenonInterruptController::handleInterrupt` had two PIR-0 assumptions; d25 changes both:**
+  - the stray test (`pir != 0` drops device vectors): an open secondary now handles them;
+  - the final EOI (EOI plus EOI-auto-update, as on thread 0): an open secondary now ends with a plain EOI and priority 0 written explicitly, as its IPIs. The auto-update reopened a secondary to 0 on 11-24 [measured]; d25 does not rely on that.
+  - The acknowledge register is already per thread: `readICReg64(pir, Ack)` in the taking thread's own block. Unchanged.
+- **`enableVector` wrote target thread 0:** it now writes `sDevPIR`. Without this, Tiger's re-enable of a level source (SATA and Ethernet disable and re-enable on every interrupt through `IOInterruptEventSource`) would send it back to PIR 0.
+- **XenonSATA and XenonEthernet:** `IOInterruptEventSource`, whose actions run on the work loop. No CPU number or PIR in their code (grep).
+- **XenonSMC:** `IOFilterInterruptEventSource`. The filter reads the message and takes `_lock` with `IOSimpleLockLockDisableInterrupt`, so it is safe on any processor [read].
+- **XenonAudio:** a filter that acknowledges at the controller and counts against a time-base window. All six time bases are synchronized (`XenonSMPNoTimebaseSync`). Its counters are written only in the filter, one delivery at a time.
+- **USB (OHCI/EHCI):** Apple's drivers, not ours. Whether they have ever taken an interrupt on a second processor is not known. D1b counts the root disk's EHCI traffic, and D2's health check exercises it.
+- **Vector 0x58** (not a bridge interrupt; the controller cannot mask it): on an open secondary it takes thread 0's path, silenced at the GPU when no driver is registered. The move is refused if `XenonGPUInterrupt` is off (that path panics) or a driver is registered on 0x58 (its handler on another thread is untested). hw26 has `XenonGPUInterrupt` on and no XenosGPU.
+- **The hang watch:** counts external interrupts per PIR (`xhw_marks[pir]`) and has no PIR-0 assumption for them. PIR 0 keeps the decrementer and its IPIs.
+
+### Build and archive [measured]
+- **Code:** `platform/hw1-hangwatch` `3f2edc9`, XenonPlatform 0.0.5d25, on d24 `68edb45`. `main`'s 56 newer commits touch no XenonPlatform file.
+- **Host tests:**
+  - `test/devirq_test.c` all passed: the word equals d24's for every vector 0 to 127, and Linux 7.3's for every vector and target 0 to 5. The refusals pass. The text is at most 681 characters and never runs past its buffer.
+  - `xhw_test` PASS, 0 failures.
+- **G5 builds:** two clean builds (`d25a`, `d25b`), identical `0c6bb9f6ade6e0864922bedaea26c0a4`, 0 warnings. The G5 source equals the commit (24 files). 502 imports, the list identical to d24's. No 64-bit division. The d24 reference build reproduces hw26's `8729cba5…`.
+- **`xhwbeat-d25` `737f8a7f…`** (G5, 10.4 SDK, `-Wall` clean): the same libraries as the tested `xhwbeat-d23`.
+- **`XI1.MKE` `4820a56275dbc0a7c936cf4ebf813257`**, 510,464 bytes, exactly `XH26.MKE`'s length:
+  - Built by `mk-xi1.py` (`e6bca0b7…`) from `XH26.MKE` `08f47253…`, using `repack_platform.py` (`832bbd16…`) to append, then laid out without dead bytes and padded with zeros to XH26's length.
+  - Every entry was read back. The other 7 kexts are byte-identical (executables and plists); XenonPlatform's executable is d25's.
+  - Leopard's `mkextunpack` on the G5 agrees (7 identical, XenonPlatform different).
+- **Decision 34:** `Info.plist.i1` `96fdb233…` = `Info.plist.hw26` (`8c471c17…`, the tested one) with one key added: XenonPE's `XenonDeviceInterruptMove` = 3. XenonCPU's and XenonInterruptController's personalities and the top-level keys are unchanged.
+- **Where it is:** G5 `osx360-build/platform/i1-mkext/` with `MD5SUMS`.
+- **Left for the lead and `firmware` at a free desk:**
+  - Tiger's `mkextunpack` and the no-load link check;
+  - the ELF. `xbox360-profile-elf.py` takes the shorter name `XI1.MKE` (it pads with NULs).
+  - Names proposed, the lead's to reserve: entry `i1`, `I1.ELF`, `XI1.MKE`, `kboot.conf.before-i1.bak`.
+
+### 4. The run (`session-baseline/2026-12-13-i1/next12.sh` `8ebd4834…`): criteria written before any run
+Use: `OWNER_WORDS='…' PARTS=15 NO_ARM=0 ./next12.sh I1 "1 2 3 5" "5 3 2 1"`, on a fresh `i1` boot with the desk held by `platform`. It is next11.sh (hw26's five, T11's set, the observer on PIR 4, the marks at 15) with these additions:
+- **Boot:** ioreg shows `"XenonDeviceInterruptMove" = 3`; otherwise nothing is done.
+- **D0, on one processor after O6, O4, O1 and O2:**
+  - `devirq read` gives device PIR 0, permitted 3, only PIR 0 open, no move yet, every enabled word to thread 0, and a read line present.
+  - The read-back's equality is recorded, not judged. Any FAIL: nothing started.
+- **D1, at five up after O3's reads, no load** (`storm-after5d.sh` `8dd2c147…` waits for `devirq.go`):
+  - **D1a,** `devirq 3`: exit 0, device PIR 3, last "moved", PIR 3 open, the same sources as D0, all masked and reconnected to PIR 3.
+  - **D1b,** two `devirq show` 30 s apart: handled on PIR 3 +60 or more (the runner's pings alone are 5 a second), on every other PIR +0, vector 0x58 +0.
+  - **D1c,** `devirq read`: read = shadow and each word to PIR 3; not judged if D0's read differed.
+- **D2,** `xbox-health.sh --no-gpu-suite` (SSH, the desktop, an 8 MiB Ethernet round trip, audio): HEALTH PASS, the handled count rising on PIR 3 only, and the hang watch's fires unchanged over D1 and D2.
+- **GO, only if D1a, D1b, D1c and D2 all pass:** the storm for 120 min from GO, then the run ends (`.endnow`).
+  - **NO GO** (any FAIL): `devirq 0`, no storm, the run ends; the record says why.
+  - So a dead network or a refused move shows before the 120 minutes.
+- **END (not a hang):** the storm stopped, `devirq 0` (BACK: device PIR 0, all words to thread 0), PIR 3 stopped last (it is left out of RSTOPS), then the health check.
+- **A STOP:** nothing is done; the photos as for T11.
+- **Dry runs** 19:46 to 19:56, behind a fake ssh fed with D24a's recorded reads and with `devirq` texts made by `xdi_format` itself; 15 cases, each as intended:
+  - the full pass (GO, the way back, PIR 3's stop);
+  - NO GO for a PIR-0 leak, a 0x58 on PIR 3, too few interrupts, a health FAIL, a hang-watch fire, a refused move, and a dead network after the move;
+  - GO with D1c NOT JUDGED after a differing D0 read;
+  - a hang after GO (nothing done after it);
+  - nothing started for a wrong key, a wrong `xhwbeat-d25`, a desk held by another thread, and no owner words.
+
+**What each outcome means:**
+- **A hang with the holder on core 1 (PIR 2 or 3), place 8, stage 3:** the hang followed the device load to the core with both threads in Tiger. H-dev is supported; the device interrupts on a two-thread core are part of the cause.
+- **A hang with the holder on core 0 (PIR 0 or 1), as all six before:** the device load is not needed on the holder's core. H-core0: something of core 0 itself, the boot thread or its firmware state (PIR 0 still takes the decrementer and its IPIs).
+- **No hang in 120 min of storm:** the device load on core 0 is needed for the hang.
+  - At the rate of the five with the marks alone (T11 4.6 min, D24's 33.7 min: 2 hangs in 38.3 min) a clean 120 min has a chance of 0.19 %.
+  - Even at the slowest rate seen with five (all four hangs, the switch runs included: 431.0 min, 4 hangs) it is 33 %.
+  - Next would be 0, 2, 3 with the devices on PIR 3, to see whether core 1 then hangs.
+- **A NO GO:** no answer on the hang. The record names the step (a refused or failed move, a source left on PIR 0, 0x58 on PIR 3, or a dead network or audio).
+
+**Not covered:**
+- the observer's slots name only PIR 0, 1, 2, so a holder on PIR 3 is named from L and the PerProcTable, as in T11;
+- the boot itself is hw26's except for XenonPlatform (key and code), so a hang in the first 120 s on one processor would be d25's and not the move's;
+- one run is a weak rate, as for every five so far.
 
 ## 2026-12-13: the hang's cause, next test proposed: I1, the device interrupts moved from core 0 to PIR 2 (host only; nothing built, nothing run)
 
