@@ -1,6 +1,6 @@
 /*
  * gl-check.c
- * Draws 14 scenes with OpenGL into an off-screen 256 x 256 buffer (software renderer) and writes each
+ * Draws 15 scenes with OpenGL into an off-screen 256 x 256 buffer (software renderer) and writes each
  * picture to OUTDIR/scene-NN.raw; the printed text and the pictures are compared between renderer
  * installations (GPU plan step 4.1b). OUTDIR must exist.   gl-check OUTDIR
  *
@@ -123,6 +123,18 @@ static void textured(void) {
   name = texture(64, 1, GL_NEAREST);
   quad(8, 8, 200, 220, 2, 2);
   end(2, "texture");
+  glDeleteTextures(1, &name);
+}
+
+/* Scene 15 (decision 37, 2026-12-13): scene 2's texture at its scale (1.5 pixels per texel, NEAREST) on a 192 x 192 quad moved
+   by a quarter pixel, so that no sample lies nearer than 1/6 texel to a texel boundary: a sampler whose rule is right away
+   from ties matches Apple's renderer here exactly, with no tie pixel. */
+static void guard(void) {
+  GLuint name;
+  begin();
+  name = texture(64, 1, GL_NEAREST);
+  quad(8.25f, 8.25f, 200.25f, 200.25f, 2, 2);
+  end(15, "guard");
   glDeleteTextures(1, &name);
 }
 
@@ -449,6 +461,7 @@ int main(int argc, char **argv) {
   programs();
   framebuffer();
   objects();
+  guard();                           /* in the main context, before shared() makes its second one */
   shared();
   CGLSetCurrentContext(NULL);
   CGLDestroyContext(context);

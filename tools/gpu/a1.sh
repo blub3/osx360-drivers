@@ -33,7 +33,8 @@ EXTRA_LINES=$(printf '%s' "$EXTRA" | tr ';' '\n' | sed 's/$/\\n/' | tr -d '\n')
 case ${A1_OUT:-a1} in *[!A-Za-z0-9._-]*) echo "a1: A1_OUT is a plain folder name"; exit 2;; esac
 # 2026-12-13: gl-check with GL_CHECK_RENDERER (tools/gpu/gl-check.c), built alone in the gpu folder on the G5 with make-gld.sh's
 # flags (-arch ppc, the 10.4u SDK; without them run 4 at 07:43 got "Bad CPU type in executable")
-CHECK=osx360-build/gpu/a1probe/gl-check; CHECK_MD5=77eea232536943d9114a6edf50d0f3ce
+CHECK=${A1_CHECK:-osx360-build/gpu/a1probe/gl-check}; CHECK_MD5=${A1_CHECK_MD5:-77eea232536943d9114a6edf50d0f3ce}   # A1_CHECK: decision 37's gl-check with scene 15
+case $CHECK in *[!A-Za-z0-9._/-]*|/*) echo "a1: A1_CHECK is a plain path under ~"; exit 2;; esac
 PROBE=osx360-build/gpu/a1probe/a1-format-probe; PROBE_MD5=7fa51d023f529f59d5f9cf718ddd682b   # tools/gpu/a1-format-probe.c
 CONF=/Library/OSX360/XenosGLDApp.conf; OFF=/Library/OSX360/GPU-OFF
 xbox() { if [ $DRY = 1 ]; then echo "DRY xbox: $1" | head -2; else timeout 180 ssh $SO -n xbox "$1"; fi; }
