@@ -133,7 +133,7 @@ The tasks of `docs/GPU-DRIVER-ROADMAP.md`. Update a row exactly as the rows abov
 
 Newest first.
 
-- **2026-12-13 21:45, host work while the Xbox is on a Leopard try: a windowed GL frame's way to the screen, and the resident-texture log check.**
+- **2026-12-13 21:37, host work while the Xbox is on a Leopard try: a windowed GL frame's way to the screen, and the resident-texture log check.**
   - **Tiger's path** (the 10.4u SDK's libGLSystem keeps its object names and imports):
     - Apple's generic renderer leaves the window to libGLSystem. GLDriver's window imports are only gls* (glsAssignDrawable, glsAttachColorBuffer, glsSwapBuffers).
     - gls_drawable makes the GL surface a private window server window of its own (CGSNewWindow, CGSSetWindowDepth, CGSSetWindowShape, CGSBindSurface).
