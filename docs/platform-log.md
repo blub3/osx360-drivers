@@ -4,6 +4,8 @@ Non-GPU platform work on Mac OS X 10.4.11 for the Xbox 360 Slim. GPU results sta
 
 ## Next step
 
+**08:44 (2026-12-13): Leopard's root-disk stop read** (entry "Leopard's stop at \"Still waiting for root device\""). The base platform expert hangs every power-managed object under the root domain, so the EHCI is never held On by its root hub. The fix proposed: XenonPE overrides `PMRegisterDevice` (key `XenonPMTreeByNub`, off by default; `_gIOPowerPlane` resolved at run time), criteria H1, H2, T1, T2 and L written, nothing built. Next, on the lead's word: build it (branch from the archive the next Leopard start uses), H1 and H2; T1 at the next Tiger look.
+
 **08:19 (2026-12-13): queue 71 PASS** (entry "queue 71 (part D) on `rfsen`"). TSCR `0x001D0000` and TTR `0x1000` on all six threads: the forward-progress timer is on, the same on every core, so this lead is dropped as written. CTRL and TSRR confirm that core 0 = PIR 0 + PIR 1. Desk released 08:17:33. Next: the next night's run on the owner's words (my recommendation: the four without PIR 1; then `hw27`).
 
 **06:48 (2026-12-13): E47's photos decoded; Tiger's checks of `XH27.MKE` PASS (06:46:17); desk released 06:46:28** (entry "E47's photos decoded"). Holder PIR 1 at place 8, stage 3. PIR 2 ran the watch for at least 52 checks while four stood. No pre-scan in any of the 32 samples. Next: my recommendation for the next night is a third long run of the four without PIR 1 (PIR 0, 2, 3, 5), then `hw27`. Queue 71 and `hw27` wait for the owner's words.
@@ -574,6 +576,93 @@ make -C XenonPlatform OSX_VERSION=tiger DARLING_SHELL= AS=/usr/bin/as \
 ```
 
 - Firmware passes no boot-args and the console has no working NVRAM. Test builds enable a feature with a personality property in the test mkext, for example `XenonPmapStats`.
+
+## 2026-12-13: Leopard's stop at "Still waiting for root device" (queue 73, X2) read in Apple's source: the base platform expert puts every power-managed object straight under the root domain, so Leopard's EHCI is never held On by its root hub. The fix belongs in XenonPE; a plan with criteria, nothing built (08:44 by `date`; host only, the Xbox in the lead's sitting)
+
+The lead's word of 08:33 and the photo's text (`session-baseline/2026-12-13-morning/lgx/x2-photo-text.txt`).
+
+**The sources read.** All are public text at github.com/apple-oss-distributions, saved as text in scratchpad folders and never run.
+- **IOUSBFamily-349.4.3** (family 3.4.9, EHCI 3.4.6).
+  - The G5's 10.5.8 has family 3.5.2 (SourceVersion 3520400, not published) and EHCI 3.4.6.
+  - The photo's error line is 349.4.3's format string word for word.
+  - Which IOUSBFamily the Leopard disk carries is not known: taken as 10.5.8's.
+- **IOPCIFamily-110**: the G5's 2.6, SourceVersion 1100000.
+- **xnu-1228.15.4** (Leopard's kernel) and **xnu-792.24.17** (Tiger's).
+
+**1. What `CheckPowerModeBeforeGatedCall` checks** (`IOUSBControllerV3.cpp` l. 702 to 755) **[read]**
+- It passes at once if the controller's own state `_myPowerState` is On (4).
+- If not, it returns `kIOReturnNotResponding` = `iokit_common_err(0x2ed)` = **0xe00002ed** (xnu `IOReturn.h` l. 112) in two cases:
+  - at once, when a power change to a state other than On is under way;
+  - after waiting 100 × 10 ms for On, when the caller is not on the controller's work loop.
+- `AcquireDeviceZero` (l. 1258) calls it and prints the photo's line.
+- `DeviceRequest` (l. 1295), the path the hub uses for port status, first calls `changePowerStateTo(On)` and afterwards `changePowerStateTo(LowPower)`. `AcquireDeviceZero` does neither.
+  - That fits the photo: the root hubs saw the connections, but enumeration at address 0 found the controller not On.
+  - **[inferred]** Which of the two failing cases produced the five lines (1 to 27 ms apart) is not known. The at-once case fits directly. The 1 s wait fits only if the calls ran in parallel, one per port.
+
+**What keeps the controller On** **[read]**
+- The controller's states On and LowPower both need `IOPMPowerOn` from its power parent. That parent is the root domain here (below), which gives it.
+- `InitForPM` (l. 670) starts the controller On. It then lowers its own wish to LowPower, "now that we know the child will be in charge". The child is the root hub's `IOUSBHubPolicyMaker`. Its On state needs `IOPMPowerOn` from its parent, which only the controller's On state gives.
+- The hub joins with `_bus->joinPMtree(this)`, with Apple's comment "since this is a root hub, we attach to the controller in the power tree" (`IOUSBHubPolicyMaker.cpp` l. 207 to 213).
+- `IOService::joinPMtree` (xnu-1228 `IOServicePM.cpp` l. 539) calls `platform->PMRegisterDevice(this, driver)`.
+- **The base `IOPlatformExpert::PMRegisterDevice` ignores the nub: `root->addPowerChild(theDevice)`.** This is xnu-1228 `IOPlatformExpert.cpp` l. 447, and the same in xnu-792 l. 431. Its comment says a platform-specific subclass overrides it where that is wrong.
+- XenonPE (an `IODTPlatformExpert`) does not override it. No kext of ours calls `PMRegisterDevice` or `addPowerChild`.
+- **So on the Xbox the root hub is a power child of the root domain, not of its controller.** Nothing raises the controller to On. It stays at LowPower, except for the moments of each `DeviceRequest`.
+- **On the G5** (`ioreg -p IOPower`, 08:40) the plane is a tree: `usb@B` (`IOPCIDevice`) → `AppleUSBOHCI` → `AppleUSBHub`, under `IOPCI2PCIBridge`. That is the Mac platform expert's override at work.
+- **[inferred, not seen]** The Xbox's power plane is flat under Tiger too, since xnu-792 has the same base code. Tiger's IOUSBFamily 2.8.1 has no `IOUSBControllerV3` (V3 first appears in the 3.0 sources), so Tiger never needed the tree.
+- **Side finding:** the photo's addresses are consistent. Apple's `AppleUSBEHCI::CheckSleepCapability` prints "AppleUSBOHCI[%p]::CheckSleepCapability - controller will be unloaded across sleep" (`AppleUSBEHCI_PwrMgmt.cpp`, a copy-and-paste slip in Apple's text).
+  - So 0x13eb800 and 0x13d7800 are the two EHCIs (with no `AAPL,clock-id`, so they cannot sleep), and 0x138a800 and 0x1399800 are the two OHCIs.
+  - That "cannot sleep" only affects the Sleep state's requirement, not On.
+
+**2. Our two lines** **[read]**
+- **"XenonPE: grade_binary not routed (kernel version 9)"** is expected and wanted.
+  - Since `f8286ad` (`platform/leo1-grade`), `grade_binary` is routed on Tiger only. With the route, the wrapper grades Leopard's 7400 slices 0 and `/sbin/launchd`'s exec fails (errno 86).
+- **"XenonPE::setupSMP(): SMP disabled: cpu_sync_timebase does not match"** is the guard working, not a fault.
+  - `XLGR.MKE`'s XenonPE personality asks for threads 1 to 5 (`XenonSMPThread1..5`, `XenonSMPDeferStart`, `XenonSMPIdleLow` true; read from the archive before 08:44). Leopard's `cpu_sync_timebase` does not begin with Tiger's four words, so the release routine and the timebase route are not installed.
+  - Leopard runs on one processor, and the five other threads stay in the firmware's parking loop.
+  - Because threads were asked for, the low-priority park is skipped too. That park uses only physical memory and no kernel symbol (`XenonSMPInstallLowPriorityPark`), so it would work under Leopard.
+  - **[inferred, not measured]** So PIR 1 spins at the firmware's priority beside PIR 0 on core 0, and PIR 0 may run slower than under Tiger.
+  - For a Leopard archive, no thread keys plus `XenonParkLowPriority` would park them low. That is not needed for the root disk.
+
+**3. The smallest change, and the plan**
+- **Where:** XenonPlatform (XenonPE), about 20 lines. Override `PMRegisterDevice(IOService *theNub, IOService *theDevice)`:
+  - If the new key **`XenonPMTreeByNub`** is true, and `theNub` is in the power plane, then `theNub->addPowerChild(theDevice)`, as a Mac does.
+  - Otherwise `root->addPowerChild(theDevice)`, exactly the base code (`root` is protected in `IOPlatformExpert.h` l. 81, so there is no call to the base's symbol).
+  - The key is off by default, so every existing archive behaves as before (CLAUDE.md 2.5).
+- **The kernel-symbol rule:**
+  - `addPowerChild` and `inPlane` are virtual. Every Xenon kext in `XLGR.MKE` already lists them (`nm -u` on the G5).
+  - **No kext imports `_gIOPowerPlane` or `getPlane`**, so the plane is taken at run time with XenonPE's `resolveKernelSymbol("_gIOPowerPlane")`. If that fails, the root, as today, with a log line.
+  - A count line at the first timer tick: so many under their nub, so many under the root.
+- **Expected tree with the key on** (as on the G5):
+  - XenonPCI under the root (its provider is a device-tree nub outside the power plane);
+  - each `IOPCIDevice` under XenonPCI (`IOPCIDevice::attach` joins via its bridge, IOPCIFamily-110 l. 97 to 105);
+  - each USB controller under its `IOPCIDevice` (`IOUSBController.cpp` l. 344 to 345);
+  - each root hub under its controller.
+- **Criteria written now, before anything is built or run:**
+  - **H1:** the G5 build from clean, with no new warnings. `nm -u` of the new XenonPlatform equals `XLGR.MKE`'s XenonPlatform's list.
+  - **H2:** Tiger's checks as for `XLGR.MKE`: `mkextunpack`, the seven other executables byte-identical, `kextload -n -t`, the no-load link. Decision 34's key comparison: only the new key and the version differ. Then the 10.5.8 link check on the G5 as in L1 (`f5ace3d`).
+  - **T1, a look under Tiger** (no claim needed unless quiet; on the next Tiger boot): `ioreg -p IOPower -w0`. **Prediction:** `AppleUSBEHCI`, `AppleUSBOHCI`, their `IOPCIDevice`s and `AppleUSBHub` all directly under `IOPMrootDomain`. A tree instead means this reading is wrong: stop and read again.
+  - **T2, under Tiger with the key on** (a sitting: the Tiger SSD with the new archive, as entry 65's dry run). Pass criteria:
+    - Tiger starts to SSH and HEALTH PASS (the root disk is on USB, so this covers Tiger's USB under the new tree);
+    - one processor;
+    - `ioreg -p IOPower` shows `AppleUSBHub` under `AppleUSBEHCI` under its `IOPCIDevice` under XenonPCI;
+    - the count line names more than 0 objects under their nub.
+    - Fail: Tiger does not reach SSH within 5 minutes → restore by `.bak`, as section 10 says.
+  - **What Tiger cannot show:** `IOUSBControllerV3`'s states (Tiger's family is 2.8.1), whether Leopard's EHCI reaches On, and whether the root mounts.
+  - **L, under Leopard** (entry `lgx1`'s firmware with the new archive, key on). Pass criteria:
+    - no line "CheckPowerModeBeforeGatedCall returned";
+    - a "BSD root: disk…" line, and no "Still waiting for root device" within 60 s of the first USBF line;
+    - the next stop is entry 65's (e) or later.
+    - Recorded, not judged: whether the verbose text stays on screen (the framebuffer's power parent may change too).
+- **Limits:**
+  - Leopard's USB verbose log cannot be raised for the next try. 349.4.3's `gKernelDebugLevel` is 1, with no boot-arg (`IOUSBLog.cpp`).
+  - If the controller then reaches On and something else stops (EHCI interrupts, doze), the next photo shows only `USBError` lines.
+  - A narrower variant (only when `theNub` is a USB controller) is possible. The general rule is what the G5's Leopard does.
+- **What the start needs after the root mount:**
+  - (a) **The two families.** Before the root, only the archive's kexts exist, hence "cannot be found". After the root, Leopard's kextd loads XenonEthernet and XenonAudio only if they are installed on the Leopard disk's `/System/Library/Extensions` (not known; the owner's disk).
+    - Or the archive carries Leopard's `IONetworkingFamily` and `IOAudioFamily` from the G5's 10.5.8 (the same kernel, 9.8.0). These are Apple binaries: on the stick and the G5 only, as `IOGraphicsFamily` already is.
+    - The seven kexts link under 10.5.8 (L1). Without XenonEthernet there is no SSH: the owner's question "Is the Xbox reachable via ssh?" is answered no for now (no root, no user space, no Ethernet driver).
+  - (b) **AltiVec hidden** (entry 65's (e), `altivec`'s count of 12-12 14:01): with the root mounted, the G4 slices meet AltiVec at once. `/bin/launchctl` dies of SIGILL at its first `launch_msg()` at the latest, unless the AltiVec route (`platform/leo3-avhook` `210416d`) or a firmware with AltiVec visible (`LGX2`, `LGX3`) is used. That is the `altivec` and `firmware` threads' choice.
+  - (c) The Leopard disk's own state (sshd, accounts) is unknown here.
 
 ## 2026-12-13: queue 71 (part D) on `rfsen`: the six threads' TSCR, TTR, CTRL, TSRL and TSRR read. The forward-progress timer is on, the same on all three cores; the lead is dropped as written; PASS (08:16:46 to 08:17:33 by `date`; the owner's words of 07:00:55 and 07:53:34 by the lead's word of 08:16; the owner at the console; one processor throughout)
 
