@@ -101,15 +101,17 @@ static int texLogOn;
 static XenosTexLogCounts texLog;
 static TexLogSource texLogSource[TEXLOG_SOURCES];
 static uint32_t texLogClock;
+enum { TEXLOG_SEEN = 1024 };
+static uint32_t texLogSeen[TEXLOG_SEEN][5], texLogSeenCount, texLogSeenNext;
 void xenos_gpu_exec_texlog(int on) {
   texLogOn = on != 0;
   memset(&texLog, 0, sizeof texLog);
   memset(texLogSource, 0, sizeof texLogSource);
   texLogClock = 0;
+  texLogSeenCount = texLogSeenNext = 0;     /* r15: "seen before" means in this log */
 }
 const XenosTexLogCounts *xenos_gpu_exec_texlog_counts(void) { return texLogOn ? &texLog : NULL; }
 /* r14: a miss, by what it staged (XenosTexLogCounts) */
-enum { TEXLOG_SEEN = 1024 };
 static void texLogMiss(const uint32_t key[11], int fromPicture, uint32_t bytes) {
   uint32_t i, k;
   if (fromPicture) { texLog.missPicture++; texLog.missPictureBytes += bytes; return; }
@@ -127,14 +129,13 @@ static void texLogMiss(const uint32_t key[11], int fromPicture, uint32_t bytes) 
   /* r15: "other" split: a texture (name, picture, row, format, type) seen before in this log (all its entries gone since:
      evicted or replaced), or never */
   {
-    static uint32_t seen[TEXLOG_SEEN][5], seenCount, seenNext;
-    for (i = 0; i < seenCount; i++)
-      if (seen[i][0] == key[0] && seen[i][1] == key[1] && seen[i][2] == key[2] && seen[i][3] == key[9] && seen[i][4] == key[10]) {
+    for (i = 0; i < texLogSeenCount; i++)
+      if (texLogSeen[i][0] == key[0] && texLogSeen[i][1] == key[1] && texLogSeen[i][2] == key[2] && texLogSeen[i][3] == key[9] && texLogSeen[i][4] == key[10]) {
         texLog.missOtherSeen++; texLog.missOtherSeenBytes += bytes; return;
       }
-    seen[seenNext][0] = key[0]; seen[seenNext][1] = key[1]; seen[seenNext][2] = key[2]; seen[seenNext][3] = key[9]; seen[seenNext][4] = key[10];
-    seenNext = (seenNext + 1) % TEXLOG_SEEN;
-    if (seenCount < TEXLOG_SEEN) seenCount++;
+    texLogSeen[texLogSeenNext][0] = key[0]; texLogSeen[texLogSeenNext][1] = key[1]; texLogSeen[texLogSeenNext][2] = key[2]; texLogSeen[texLogSeenNext][3] = key[9]; texLogSeen[texLogSeenNext][4] = key[10];
+    texLogSeenNext = (texLogSeenNext + 1) % TEXLOG_SEEN;
+    if (texLogSeenCount < TEXLOG_SEEN) texLogSeenCount++;
   }
 }
 
