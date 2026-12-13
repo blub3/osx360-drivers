@@ -4,6 +4,8 @@ Non-GPU platform work on Mac OS X 10.4.11 for the Xbox 360 Slim. GPU results sta
 
 ## Next step
 
+**19:13 (2026-12-13): `a3p` ready for the 22:00 sitting: `XA3P.MKE` `67243c9d…` (the default `au11` with XenonPE's mask 0x15: PIR 0, 2, 4 from the boot; plist only, executable the default's own; decision 34, the G5's and Tiger's `mkextunpack` PASS) and `a3p-start.sh` (dry-run: guards, end, hang). PIR 0, 2, 4 cannot run on `hw26` (its observer holds PIR 4).** Recommended for tonight: the a3p run; D24g by `night4b.sh` stays ready (fallback, or another night). Next: `A3P.ELF` from `firmware` and the staging by the lead with the owner; the boot check, then `a3p-start.sh` on the owner's words. Meanwhile, host only: the hang's cause; Leopard's E 68 (reading only).
+
 **11:22 (2026-12-13): L of queue 74 ran on `lgp1` (11:14): Leopard found and mounted its root ("BSD root: disk2s3"), the power-tree fix shown; then the console's own E 68 screen, cause not known. Leopard parked on the owner's 11:20:38 note; `lap1` not tried.** Next: tonight D24g by `night4b.sh` on a fresh `hw26` boot, on the owner's words; after 19:00, host only, when the budget allows: what could reset the machine right after the root mount under 10.5.8 (AltiVec hidden), and what the next archive should log.
 
 **11:09 (2026-12-13): T2 of queue 74 PASS by the lead's run (power plane `usb@4/5(,1)` → OHCI/EHCI; no hub line in Tiger's plane); L (the Leopard disk on `lgp1`) started 11:08:52, the photo's text comes from the lead.** Next: read L's photo text against L1 to L4 (queue 74); if Leopard still stops at the root device, check whether the EHCI's power state reaches On (the hub child's pull); `lap1` only after `lgp1`'s L. Tonight D24g by `night4b.sh` on a fresh `hw26` boot, on the owner's words.
@@ -584,6 +586,107 @@ make -C XenonPlatform OSX_VERSION=tiger DARLING_SHELL= AS=/usr/bin/as \
 ```
 
 - Firmware passes no boot-args and the console has no working NVRAM. Test builds enable a feature with a personality property in the test mkext, for example `XenonPmapStats`.
+
+## 2026-12-13: `a3p`, three processors (PIR 0, 2, 4) from the boot on the default's drivers: `XA3P.MKE` composed and checked; the runner `a3p-start.sh` dry-run; tonight's two runs side by side (the lead's request of 19:03; host and G5, one look)
+
+**What three processors as the default needs** [read: `XenonPE::setupSMP`, `XenonCPU::start` in the default's XenonPlatform source]:
+- **No new code is needed.** The default `au11` already asks for all five extra threads, and they stay parked:
+  - Its XenonPE personality (`XAU11.MKE` `3b60369a…`, XenonPlatform `b8b590fa…`, read from the archive at 19:05) has `XenonSMPThread1` to `5` true, `XenonSMPDeferStart` true and `XenonSMPIdleLow` true.
+  - `XenonSMPDeferStart` registers each extra processor stopped; until now every run started them by hand (`xenon-cpu-start`).
+  - Without `XenonSMPDeferStart`, the boot processor's `XenonCPU::start` calls `processor_start` for each thread in the mask during boot.
+  - So "off by default" (section 2.5) is the deferred start the default already has, and a plist change is enough.
+- **`XA3P.MKE` `67243c9d…`** (446,176 bytes) = `XAU11.MKE` with only XenonPlatform's `Info.plist` replaced (`d4c5bd18…`):
+  - **The change:** `XenonSMPThread1`, `XenonSMPThread3`, `XenonSMPThread5` and `XenonSMPDeferStart` true → false. `XenonSMPThread2` and `XenonSMPThread4` stay true, so the thread mask is 0x15. PIR 2 and PIR 4 start during boot as logical 1 and 2; PIR 1, 3, 5 stay in OpenBIOS's wait.
+  - **The executable is the default's own** (`b8b590fa…`): the binary's entry keeps pointing at XAU11's bytes. The other 7 kexts are byte-identical.
+  - **Made by** `mk-xa3p.py` (`9da4613f…`; on the G5 with the archive, `~/osx360-build/platform/a3p/`, `MD5SUMS`). It asserts the source's and the executable's MD5s, the four replaced values, the mask 0x15, and every other kext byte-identical.
+  - **Decision 34's comparison** (`plist-keys.py`, the default's plist against the candidate's): exactly those 4 keys differ.
+  - **The G5's `mkextunpack`:** 16 files each, only XenonPlatform's `Info.plist` differs.
+  - **Tiger's check, as a look** (`session-baseline/2026-12-13-a3p/a3p-tiger-check.sh`; 19:08:54 to 19:09:31; `gpu`'s claim with quiet=no; the `l2b` boot of 17:12:15, one processor):
+    - Tiger's `mkextunpack` reads 16 files in each archive, and only that plist differs, by the four values.
+    - The executable is `b8b590fa…`, and `kextload -n -t` says "appears to be valid".
+    - Nothing was loaded; `/tmp/a3p` was removed. The no-load link is not repeated: the executable is the one the default loads at every boot.
+- **What a3p is not yet:**
+  - The start during boot with more than one extra thread has not run since stage 1a: on 2026-11-24, `smp1c` started PIR 2 alone during boot.
+  - The `au11` drivers (the new sound) have never run with more than one processor.
+  - No run of PIR 0, 2, 4 has been on the default's drivers. The earlier ones were `hw18` (480 min, the older load; 20 min under `fork-storm.sh`).
+  - XenosGPU and level 2 have never run with more than one.
+  - The hang's cause is still not known.
+- **Names to reserve:** entry `a3p`; `A3P.ELF` (from `firmware`: the `au11` ELF with the archive name `XA3P.MKE`); `XA3P.MKE`; `kboot.conf.before-a3p.bak`.
+- **Without the hang watch, on purpose:**
+  - **The question is the default.** The default's XenonPlatform has no hang watch. A run with the hang watch's executable (0.0.5d24) would test another XenonPlatform, and its marks change the hang's timing: three with PIR 1 hung after 8.0 min on average without them, and ran 140 min with them.
+  - **`hw26`'s observer holds PIR 4.** `XenonSMPReleaseThread` refuses the observer's thread, so PIR 0, 2, 4 cannot run on `hw26` at all.
+  - **What still records a hang:** the KW stream (the TLB lock word every 0.5 s by network), the recorder's last line, the heartbeat and the ping. The lock word's holder is not named without the marks.
+
+**Tonight's long run, ready both ways** (the owner chooses at the console):
+
+*(a) D24g by `night4b.sh`: PIR 0, 2, 3, 5 on `hw26`, marks only (parts 15), `fork-storm.sh`, 420 min.*
+- **Ready:** `night4b.sh` `8b78b121…` and `next11.sh` `c20932bd…` are unchanged since their dry run of 08:59 (entry "Tiger's checks of `XLGP.MKE` and `XLAP.MKE` PASS"). That dry run went through the start, a STOP, a clean end and the key guard.
+- **Needs:** a fresh `hw26` boot (the lead stages it; the default is `au11`) and the owner's words.
+- **Before the start** (in the runner; any FAIL stops it before a processor starts):
+  - O6 (parts 15 set, its 25 words);
+  - O4, O1, O2;
+  - O3 fails on the check side, as known.
+- **Pass:** 420 min without a STOP. Then the four without PIR 1 have run 1,063.2 min clean. At the rate of the four with PIR 1 (one hang in 316.3 min) that has a chance of 3.5 %; it is 13.1 % now.
+- **A hang would show:**
+  - the first hang without PIR 1, so PIR 1 is not needed for it;
+  - the lock word's holder, place and stage in the owner's photo (the marks).
+- **It would not show:** why PIR 1 matters; anything about the default's drivers or three processors.
+
+*(b) The a3p run by `a3p-start.sh`: PIR 0, 2, 4 from the boot on `XA3P.MKE` (the default's drivers), `fork-storm.sh`, 420 min.*
+- **Ready:** `a3p-start.sh` is in `tools/host/smp6r` (this commit). It is dry-run behind a fake ssh, scp and ping, with the real `smp6r-run.sh` (results below).
+- **Needs:**
+  - `A3P.ELF` from `firmware`;
+  - the staging of `a3p` by the lead with the owner (the boot safety protocol: a new entry, `kboot.conf.before-a3p.bak`, the checksums);
+  - an eject start, a cache boot;
+  - the owner's words.
+- **The boot itself is the first check** (written before it):
+  - SSH within 5 minutes;
+  - `hw.ncpu` 3 and `hw.availcpu` 3;
+  - "SMP enabled for thread mask 0x15" in `system.log`;
+  - HEALTH PASS (`tools/host/xbox-health.sh`: SSH, WindowServer, Finder, Dock, an Ethernet transfer, audio playback).
+  - If the boot hangs: the owner's photo, then `kboot.conf` back from the `.bak` and a cold boot.
+- **Before the start** (A1 to A5 in the runner; any FAIL: nothing started):
+  - A1 the XenonPE keys of an a3p boot;
+  - A2 the mask line 0x15, 0 to 600 s after the boot;
+  - A3 `hw.ncpu` and `hw.availcpu` 3;
+  - A4 WindowServer, loginwindow, Dock, Finder; no panic.log; no Xenos kext;
+  - A5 the four Xbox-side scripts by MD5.
+- **Pass:** 420 min without a STOP (no heartbeat gap of 30 s); then HEALTH PASS.
+  - Alone that is not strong: at the rate of the four with PIR 1 a clean 420 has a chance of 26.5 %.
+  - It does put the mean time to a hang of PIR 0, 2, 4 under the storm above 140 min (95 %). With `hw18`'s 20 min under the storm, 147 min.
+  - Against the three with PIR 1 without marks (8.0 min on average) a clean 420 would be decisive (a chance of 1.6e-23).
+- **A hang would show:** three processors on three cores, without PIR 1, hang on the default's drivers. Then not a default, and the PIR 1 idea falls.
+  - The records: the KW stream's last lock-word value (0/1), the recorder's and the load's last lines, the heartbeat and ping gaps.
+  - No holder: the default has no marks.
+- **It would not show:**
+  - XenosGPU, level 2 or the new sound's load with three (XenosGPU is not loaded: A4);
+  - more than one boot's start;
+  - the hang's cause.
+
+**My recommendation for tonight: (b), the a3p run.**
+- **It answers the owner's question of 17:10 directly.** It is the first long run on the default's drivers with more than one processor, and the first start with two extra threads during boot since 11-24. If it passes, the default question moves on to the GPU and sound with three.
+- **(a) adds one more night to a result that already stands at 13.1 %** (it would bring it to 3.5 %).
+- **(a) stays ready for another night.** Its runner and its dry run are unchanged.
+- **Should a3p's boot fail at the 22:00 sitting,** (a) is the fallback for the night on a fresh `hw26` boot.
+
+**`a3p-start.sh`'s dry run** (19:06 to 19:12):
+- **Setup:** behind a fake ssh, scp and ping and a stub desk, in a fresh scratch folder.
+  - The real `smp6r-run.sh` ran behind them (`CPUS=none START_AV=3 LOAD=storm-after.sh KW=1`).
+  - The fakes' loops end at the run's `.stop`. Nothing reached the Xbox or the network, and nothing was left running.
+- **Guards** (nothing started, and a desk note for each failed check):
+  - the desk held by another thread;
+  - a default `au11` boot (A1 keys, A2 mask 0x3F, A3 `6 1` all FAIL);
+  - a differing script (A5);
+  - XenosGPU loaded (A4);
+  - less than 10 min;
+  - no owner's words.
+- **The end path (E1):** A1 to A5 PASS, the announcement and 5 s, "3 RUNNING", the storm line, the KW stream's first read.
+  - Ended by `.endnow` after 110 s: "END NOW", "TIME UP", S1, SUMMARY (53 heartbeats, longest gap 3 s, KW 210 reads all 0), exit 0, the desk note "a3p run END".
+  - The end check `smp6r-check.py` failed on the fake's recorder lines (no `cN=a/b` fields). On lines of the real format with av=3 it reads logical 0, 1, 2 as moving and 3 to 5 as not started.
+- **The hang path (E2):** heartbeat and ping stopped after 100 s.
+  - "STOP: no heartbeat for 31 s … Pings still answered in the last 10 s: 0", exit 3.
+  - The desk note "a3p run HANG: … nothing more until the owner's photo".
+- **Under mask 0x15, logical n is not PIR n.** Logical 1 is PIR 2 and logical 2 is PIR 4 (the recorder's c1 and c2, `PerProcTable` 1 and 2).
 
 ## 2026-12-13: L of queue 74 (`lgp1`, the Leopard disk): Leopard mounts its root; then the console's E 68 (the lead's sitting; the owner's video of 11:14; recorded 11:22)
 
