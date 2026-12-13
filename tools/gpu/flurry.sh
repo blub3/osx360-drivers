@@ -25,14 +25,21 @@ xbox "rm -rf /tmp/fl && mkdir -p /tmp/fl/f-app && cd /tmp/fl && for b in /System
 if [ $DRY = 1 ]; then echo "DRY copy g5:$APP to xbox:/tmp/fl/f-app/GLDriverXenosApp.bundle/GLDriverXenosApp ($APP_MD5)"; else
   (set -o pipefail; timeout 60 ssh $S -n g5 "cat $APP" | timeout 60 ssh $S xbox "cat > /tmp/fl/f-app/GLDriverXenosApp.bundle/GLDriverXenosApp && [ \$(md5 -q /tmp/fl/f-app/GLDriverXenosApp.bundle/GLDriverXenosApp) = $APP_MD5 ]") || { echo "flurry: App GLD copy"; exit 1; }
 fi
+# FL_OPEN=1 (queue 86): ScreenSaverEngine started in the console session by `open` on a wrapper application in /tmp/fl, whose
+# script sets GL_RESOURCES and execs it (84: started from SSH it got no drawable). Otherwise from SSH, as 84.
+if [ "${FL_OPEN:-0}" = 1 ]; then
+  xbox "mkdir -p /tmp/fl/FlurryRun.app/Contents/MacOS && printf '#!/bin/sh\nGL_RESOURCES=/tmp/fl/f-app/ exec $ENGINE -module Flurry > /tmp/fl/open.out 2>&1\n' > /tmp/fl/FlurryRun.app/Contents/MacOS/FlurryRun && chmod 755 /tmp/fl/FlurryRun.app/Contents/MacOS/FlurryRun && printf '<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<!DOCTYPE plist PUBLIC \"-//Apple Computer//DTD PLIST 1.0//EN\" \"http://www.apple.com/DTDs/PropertyList-1.0.dtd\">\n<plist version=\"1.0\"><dict><key>CFBundleExecutable</key><string>FlurryRun</string><key>CFBundleIdentifier</key><string>org.osx360.flurryrun</string><key>CFBundlePackageType</key><string>APPL</string></dict></plist>\n' > /tmp/fl/FlurryRun.app/Contents/Info.plist && echo wrapper"
+fi
 say "2) GPU-OFF + GUI restart (the desktop on software)"
 xbox "sudo touch $OFF" || exit 1
 [ $DRY = 1 ] || "$here/tools/host/xbox-gui.sh" restart | tail -1
 run() {   # NAME 'CONF EXTRA LINES': 20 s of Flurry
+  if [ "${FL_OPEN:-0}" = 1 ]; then START='open /tmp/fl/FlurryRun.app'; else START="(GL_RESOURCES=/tmp/fl/f-app/ $ENGINE -module Flurry > /tmp/fl/$1.out 2>&1 &)"; fi
   say "3) $1: the configuration, then Flurry for 20 s"
   xbox "printf 'program $ENGINE\nrows top\ndepth off\n$2' > /tmp/fl/conf && sudo mkdir -p /Library/OSX360 && sudo cp /tmp/fl/conf $CONF && sudo chown root:wheel $CONF && sudo chmod 644 $CONF && cat $CONF" | tee -a "$out/steps.txt"
-  xbox "ls /var/tmp/xenos-gld.*.log 2>/dev/null | sort > /tmp/fl/before-$1.txt; (GL_RESOURCES=/tmp/fl/f-app/ $ENGINE -module Flurry > /tmp/fl/$1.out 2>&1 &) ; sleep 20; killall ScreenSaverEngine; sleep 2; ps -ax | grep -c '[S]creenSaverEngine' | sed 's/^/still running: /'; ls /var/tmp/xenos-gld.*.log 2>/dev/null | sort | comm -13 /tmp/fl/before-$1.txt - > /tmp/fl/logs-$1.txt; for f in \`cat /tmp/fl/logs-$1.txt\`; do echo \"== \$f\"; head -1 \"\$f\"; grep -a ' app ' \"\$f\"; done > /tmp/fl/lines-$1.txt; wc -l < /tmp/fl/lines-$1.txt | sed 's/^/lines: /'; cat /tmp/fl/$1.out | head -5" | tee -a "$out/steps.txt"
+  xbox "ls /var/tmp/xenos-gld.*.log 2>/dev/null | sort > /tmp/fl/before-$1.txt; $START; sleep 20; killall ScreenSaverEngine; sleep 2; ps -ax | grep -c '[S]creenSaverEngine' | sed 's/^/still running: /'; ls /var/tmp/xenos-gld.*.log 2>/dev/null | sort | comm -13 /tmp/fl/before-$1.txt - > /tmp/fl/logs-$1.txt; for f in \`cat /tmp/fl/logs-$1.txt\`; do echo \"== \$f\"; head -1 \"\$f\"; grep -a ' app ' \"\$f\"; done > /tmp/fl/lines-$1.txt; wc -l < /tmp/fl/lines-$1.txt | sed 's/^/lines: /'; cat /tmp/fl/$1.out | head -5" | tee -a "$out/steps.txt"
   [ $DRY = 1 ] || timeout 60 ssh $S -n xbox "cat /tmp/fl/lines-$1.txt" > "$out/lines-$1.txt"
+  [ $DRY = 1 ] || timeout 60 ssh $S -n xbox 'for f in `cat /tmp/fl/logs-'$1'.txt`; do cat "$f"; done' > "$out/gld-$1.log"
 }
 run control 'enter 1000000\n'
 run app 'textures on\nenter 1\nbackoff 1\nnearest 64\n'
@@ -44,4 +51,10 @@ for n in control app; do
   [ -f "$out/lines-$n.txt" ] || continue
   printf '%s: on %s, frames GPU %s, Apple %s, failures %s\n' $n "$(grep -c 'app on' "$out/lines-$n.txt")" "$(grep -c 'app frame ' "$out/lines-$n.txt")" \
     "$(grep -c 'app apple frame' "$out/lines-$n.txt")" "$(grep -c 'failed' "$out/lines-$n.txt")" | tee -a "$out/steps.txt"
+done
+for n in control app; do   # window drawables take no GPU frame: the frames from the GLD's own call lines
+  [ -f "$out/gld-$n.log" ] || continue
+  printf '%s: attach %s, drawable %s, flush %s, swap %s, finish %s, last call at %s us\n' $n "$(grep -c ' gldAttachDrawable ' "$out/gld-$n.log")" \
+    "$(grep -a 'app drawable' "$out/gld-$n.log" | head -1 | cut -d' ' -f4-)" "$(grep -c '^C .* gldFlush ' "$out/gld-$n.log")" \
+    "$(grep -c '^C .* gldSwapBuffers ' "$out/gld-$n.log")" "$(grep -c '^C .* gldFinish ' "$out/gld-$n.log")" "$(tail -1 "$out/gld-$n.log" | cut -d' ' -f3)" | tee -a "$out/steps.txt"
 done
