@@ -133,6 +133,15 @@ The tasks of `docs/GPU-DRIVER-ROADMAP.md`. Update a row exactly as the rows abov
 
 Newest first.
 
+- **2026-12-13 17:59, queue 81 (A1b) on the `l2b` start of 17:12:15 (App GLD r17 `b96b3119`, `textures on, enter 1, backoff 1`). Tested on Xbox 360 Slim running Mac OS X 10.4.11.** FAIL by two of four criteria.
+  - **(1) PASS:** the context did not fail: 14 frames, 3 moves, 0 failures.
+  - **(2) PASS:** 6 of 14 frames on the GPU (78: 2). Scenes 2 (one texture, 16 KiB) and 3 (four levels) were the first textured application frames on the GPU.
+  - **(3) FAIL:** scene 2 (64 x 64 NEAREST at 1.5 px per texel) has 6.44 % of its pixels more than 2 apart, all on exact texel boundaries (every third pixel); there the GPU takes the neighbouring texel where GL's floor rule takes the next one. Scene 3 (trilinear) has 1.09 % over 2, largest 4. The other 12 scenes are equal or within 1.
+  - **(4) FAIL by its words, desktop not harmed:** Quartz Extreme is off after the way back. WindowServer 791 still had the level-2 GLD in memory after 80's `remove`, and a1's GUI restart made the removal take effect. HEALTH PASS.
+- **Next step (after 19:00, host only):**
+  1. NEAREST on exact texel boundaries: a coordinate offset small enough to round as GL's floor does, checked against the model (test-raster counts these as edges and leaves them out; they must be counted now).
+  2. Scene 3's trilinear rounding.
+  3. The window-texture study as above.
 - **2026-12-13 17:55, the window-texture study, part 1: where a slow genie update's GPU path goes (80's logs, host only).**
   - In the updates over 100 ms the GPU draws for 4 to 8 ms ("drawn after the wait"). The GPU path is the rest, in two halves:
 
@@ -144,7 +153,7 @@ Newest first.
   - So each batch of up to 4,096 command words (the checker's limit, kept) costs about 2.5 ms in the kernel, and a slow update has 20 batches at the median, up to 191. Update 86 of 80b: 191 batches, 388 ms staged, 8 ms drawn, 877 ms in all.
   - The batches come from operations per layer and per clip rectangle (the shape had 30 rectangles). Fewer words per update (each layer once with a scissor, or fewer layers) would cut the second half. Keeping a window's texture on the GPU by its GL identity would cut the first.
   - Still to measure: the words per operation and per update, and staging's own split (the word `stagetime`: hash, write, alloc, free, arena); the CPU copy of a layer's texels at draw time, which is outside both.
-- **Next step:** row 81 when the lead gives a start. The study goes on after 19:00: the words per update, how GLEngine marks a changed texture (the revision word at 0xd4 per level), what Apple's GLDs do as far as the G5 and public sources show, the NEAREST strips; then a plan with these numbers and the build. Then the System Profiler probe.
+- **Was next step:** row 81 when the lead gives a start. The study goes on after 19:00: the words per update, how GLEngine marks a changed texture (the revision word at 0xd4 per level), what Apple's GLDs do as far as the G5 and public sources show, the NEAREST strips; then a plan with these numbers and the build. Then the System Profiler probe.
 - **2026-12-13 17:53, A1b: App GLD r17 (`b96b3119`) and row 81 (the lead after 80: the owner wants progress this evening; A1 first).**
   - **Why 78 had no GPU frame at scene 1:** the policy gives every context's first frame to Apple's renderer (`enter` is at least 1, the shadow must see one frame), and 78's `enter 2` needed two takeable frames in a row, which the textured scenes 2 and 3 and the depth scene 4 broke. 78's counts: 14 frames, 2 whole GPU frames over 2 entries, 1 moved by depth, the context not failed. By their pixels the GPU frames were scenes 9 (within 1) and 13.
   - **Scene 13's FAIL was rounding:** the GPU cleared (0.1, 0.2, 0.3) to 1a 33 4d, Apple's renderer to 19 33 4c (25.5 and 76.5 up against down), every pixel 1 apart. A swapped byte order would be 51 apart. a1-compare takes a corner limit now (`A1_CORNER`, default 0). Over 78's pictures it gives FAIL with 0 (as recorded) and PASS with 1.
