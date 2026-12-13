@@ -133,13 +133,35 @@ The tasks of `docs/GPU-DRIVER-ROADMAP.md`. Update a row exactly as the rows abov
 
 Newest first.
 
+- **2026-12-13 12:16, queue 78 on the `l2b` start of 12:09:27 (GLD r14b `65e286cb`, App GLD r13b `27cbddad`). Tested on Xbox 360 Slim running Mac OS X 10.4.11.**
+  - **(b) the Dock with `texlog layers`, 89 s** (the owner: "I think it is a little bit better and faster but overall its still slow."):
+    | | measured | criterion | 77 | |
+    | --- | --- | --- | --- | --- |
+    | direct check, give-ups | exact, 0 | exact, 0 | exact, 0 | PASS |
+    | longest update | 2,525 ms | under 1,000 | 2,891 | FAIL |
+    | CPU path | 4.9 s/min | at most 1.5 | 5.8 | FAIL |
+    | CPU updates over 100 ms | 4.7/min | (recorded) | 3.9 | |
+    | whole updates over 100 ms | 20.2/min | (recorded) | 16.7 | |
+    | GPU part median, p90, max | 38.1, 170.0, 749 ms | (recorded) | 38.7, 141.8, 621 | |
+    - "Too many layers" went from 6 updates to 0. Those updates (1.35 Mpx) now take 650 to 750 ms on the GPU, and still 0.7 to 1.8 s of CPU work for the drawings they refuse (76 texture coordinates, 42 not at whole pixels).
+    - My prediction missed: it assumed the layers past 320 were drawable. They contain refused drawings, which is the risk named before the run.
+  - **Item 1's split of the missed bytes** (start 2 to the end, mostly the Dock): another part of a held texture 128.7 MiB (65 %), other textures 68.3 MiB, copies of the CPU picture 0.2 MiB. Just under the two-thirds line, so the lead decides. Picture copies are ruled out as the cause.
+  - **(c) A1:**
+    - The attach was type `0x35`, result 2, as found on the host. gl-check's context: 14 frames, **2 drawn by the GPU** (the first application frames on our path), 12 on Apple's renderer. The context did not fail, so my reading that scene 2 would end it was wrong.
+    - FAIL by the written criteria: no GPU frame at scene 1, and a1-compare fails scene 13 on its byte-order corner rule (largest difference 1, 0 pixels over 2). Scene 9 is within 1.
+    - The way back: Quartz Extreme on, 19 updates on the GPU, 0 in software.
+  - **Way back:** remove, the original Configuration.plist, next-boot WITH THE CACHE, HEALTH PASS (`--no-gpu-suite`), released 12:15:47.
+- **Next step (after 19:00, or on the lead's word):**
+  - The Dock's refused drawings in the big updates ("texture coordinates" 76, "not at whole pixels" 42): what they are, and whether the GPU path can take them. They now hold the CPU path.
+  - Whole-texture keys if the lead decides for them (65 % of the missed bytes).
+  - A1: which scenes were the GPU frames (9 and 13 by their differences); the corner rule against a difference of 1.
 - **2026-12-13 11:57, item 3 (A1 after the attach fix `004e932`): what the next A1 run should show, and the next obstacle, read on the host.**
   - With an attach answered 0 to 4 taken, a frame begins at gl-check's first clear, if the drawable is an off-screen one (`0x35` with width, height, row bytes and address). The new `app attach` line names the type and the result, so the run shows this directly.
   - **Scene 1** ("gradient", no texture) is the first chance of a GPU frame.
   - **Scene 2** ("texture") will end the context's GPU use: the App GLD's `draw` refuses any frame with texture bytes (it has no texture upload yet), the glue counts that as "app submit failed", and a failed context stays on Apple's renderer. So scenes 5 to 8 (blending, arrays, buffers, list) would also stay on Apple's renderer, although they could be drawn.
   - **The next change (not made):** a refused textured frame counts as Apple's for that frame and does not fail the context. Apple's renderer runs every call anyway; the glue returns the stock function in every case. This needs the glue's submit result to tell "refused" from "failed", with test-gld-app cases. Then texture upload.
   - **An A1 run** with r13b's App GLD (`27cbddad`, G5 `r13b-out`) would show the attach and scene 1; it is not queued.
-- **Next step:** r14b's build, then the run for items 1 and 2 when the lead gives a slot (its scripts from q77-run.sh). Host meanwhile: the textured-frame change for A1 (above), then the System Profiler probe and the 96-pixel fault.
+- **Was next step:** r14b's build, then the run for items 1 and 2 when the lead gives a slot (its scripts from q77-run.sh). Host meanwhile: the textured-frame change for A1 (above), then the System Profiler probe and the 96-pixel fault.
 - **2026-12-13 11:56, item 2 ("too many layers"): the largest single cost of 77's Dock, and the word `layers` (GLD r14 step 2, `8961764`).**
   - **77's span (108 s):** six updates were refused for "too many layers" (more than 320 layers) and shown wholly in software, at 1,352, 2,891, 1,668, 986, 1,429 and 1,333 ms. That is 9.7 s of the 10.4 s CPU path, and the stalls of one to three seconds the owner sees as "slow".
   - **The change:** `XC_MAX_LAYERS` is now the arrays' size (640). The limit in use is `xenos_compose_max_layers`: 320, unless the new limits word `layers` (direct only, after `warp`) sets 640 in compose, the display and the GPU path alike. Host: test-compose PASS (320 by default, 640 with the word, one more refused), test-display PASS (400 layers refused at 320, taken at 640), test-limits PASS. r14b building on the G5.
