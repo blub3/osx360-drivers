@@ -151,10 +151,12 @@ Newest first.
     - FAIL by the written criteria: no GPU frame at scene 1, and a1-compare fails scene 13 on its byte-order corner rule (largest difference 1, 0 pixels over 2). Scene 9 is within 1.
     - The way back: Quartz Extreme on, 19 updates on the GPU, 0 in software.
   - **Way back:** remove, the original Configuration.plist, next-boot WITH THE CACHE, HEALTH PASS (`--no-gpu-suite`), released 12:15:47.
-- **Next step (after 19:00, or on the lead's word):**
-  - The Dock's refused drawings in the big updates ("texture coordinates" 76, "not at whole pixels" 42): what they are, and whether the GPU path can take them. They now hold the CPU path.
-  - Whole-texture keys if the lead decides for them (65 % of the missed bytes).
-  - A1: which scenes were the GPU frames (9 and 13 by their differences); the corner rule against a difference of 1.
+- **Next step (from 19:00; decision 36 of the lead, after 78):**
+  1. Whole-texture keys for the Dock, behind a word of their own, off by default, with exactness tests: a texture drawn in other parts each frame stays exact against `xenos_raster`; the edge clamping and filtering; the warp and filter offsets; the GPU storage and the pool's limits. Say what the 68.3 MiB "other" is, before the build or with it.
+  2. Then the refused drawings inside large updates ("texture coordinates" 76, "not at whole pixels" 42 in 78's Dock).
+  3. Then A1's textured frames. A1 is on record as FAIL by its row, with the first two application frames on the GPU seen.
+  - From now on every Dock criterion is the whole update: the count over 100 ms and the longest one. The CPU and GPU parts are recorded only. `warp` and `layers` stay words of a run line.
+  - Nothing on the Xbox until then; tonight the desk is `platform`'s.
 - **2026-12-13 11:57, item 3 (A1 after the attach fix `004e932`): what the next A1 run should show, and the next obstacle, read on the host.**
   - With an attach answered 0 to 4 taken, a frame begins at gl-check's first clear, if the drawable is an off-screen one (`0x35` with width, height, row bytes and address). The new `app attach` line names the type and the result, so the run shows this directly.
   - **Scene 1** ("gradient", no texture) is the first chance of a GPU frame.
