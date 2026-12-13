@@ -586,10 +586,10 @@ make -C XenonPlatform OSX_VERSION=tiger DARLING_SHELL= AS=/usr/bin/as \
 
   | Run | Switch | Minutes |
   |---|---|---|
-  | D24n | parts 15 | 4.6 |
-  | T11 | parts 15 | 33.7 |
-  | D24a | A | 279.4 |
-  | E47 | B | 113.3 |
+  | T11 (`hw23`) | the marks | 4.6 |
+  | D24a (`hw26`) | parts 15 | 33.7 |
+  | D24n (`hw26`) | A (parts 31) | 279.4 |
+  | E47 (`hw26`) | B (parts 47) | 113.3 |
 
 - **For the morning:** first the owner's photo of the bottom rows (P1, then P2 at least 30 s later), then the power cycle. The stick's default stays `hw26` until the owner's go for `stick-hw26.sh restore` (the lead's).
 - **What the photo should show:** the holder named in the lock word (place and stage). All five holders so far were threads of core 0, and the four hangs with marks stood at place 8, stage 3. I decode it as for D24s.
