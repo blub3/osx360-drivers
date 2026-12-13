@@ -1009,8 +1009,15 @@ mid-line, and `dmesg` holds only `XenonPE::handleFramebufferTimer` lines
      personality is a duplicate (xnu-1228.15.4 `IOCatalogue::addDrivers`).
    - Proposed instead: a Leopard archive without our XenonEthernet and
      XenonAudio, so kextd loads the installed ones; or the archive with
-     Leopard's IONetworkingFamily. Next: read the try's record when the lead
-     names it.
+     Leopard's IONetworkingFamily.
+   - The first try ran at 22:32 on the owner's hands (row 97): E1, E2 and E7
+     PASS, E3 FAIL. The module was loaded, but no instance came and no line was
+     logged. Likely cause [inferred]: the personality was an exact duplicate of
+     the archive's, so `addDrivers` started no matching.
+   - `leo-kext-try2.sh` (`34fb202`, folder `2026-12-13-leo-net-try2`) unloads
+     the instance-less driver and loads it with `IOKitDebug` 535, so IOKit logs
+     each step. It changes nothing lasting and has no install. It went to the
+     lead at 22:45; the owner decides. Next: read its record.
    `nw5c` passed (queue 41); `network/main-counters` is ready for the lead's
    check and merge.
 1. The `nw1s` sitting (queue entry 28, formerly `nw1r`): ready; its start
