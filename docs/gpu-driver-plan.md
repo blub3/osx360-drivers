@@ -133,6 +133,28 @@ The tasks of `docs/GPU-DRIVER-ROADMAP.md`. Update a row exactly as the rows abov
 
 Newest first.
 
+### 2026-12-14 21:50–22:25: App GLD r42, GL_CLAMP with a linear filter on the GPU (host and G5)
+
+- **r42** (`b8c774d`): "border gpu" (or "gpu-opaque") sends GL_CLAMP with a linear filter to the fetch constant's clamp
+  mode 4 (Xenia's kClampToHalfway). It does so when GL's border colour, converted to the texture's base (GL 2.1 p. 176),
+  is white or the hardware's black. Default cpu. Xenia does not name the hardware black's alpha, so "gpu" takes it as 0
+  and "gpu-opaque" as 1. The model and test-raster's reference know mode 4. The reference now converts the border to
+  the base (before, it took the raw RGBA).
+- **Host and G5:** test-raster PASS, 3,678 checks: 816 GL_CLAMP drawings in 178 frames, compared with GL's reference.
+  test-texture, test-fragment, test-gld-app and test-app-conf PASS. The G5 build (`23319a8b`) has 35 PASS lines and
+  0 FAIL. Fixed on the way: an alpha-tested texel on a level boundary now marks its pixel unsure before the test.
+  Seen once and not chased: seed 13021 under the old generator, one pixel 2 off in alpha after four GL_BLEND layers.
+  That frame had no GL_CLAMP drawing.
+- **clamp-edge** (`9d2805d`, G5 `e9664e13`): the console scene. It has three kinds of frame: black border, black
+  border with the alpha test, and white border. The alpha-test frame tells the black's alpha from the picture (self-test:
+  3,072 edge pixels drawn against 30,720). mf.sh runs either program (MF_NAME). Dry run: 0 ssh calls.
+- **Queue rows 150 (C1, the scene) and 151 (Q6, Quake 3 on r42 with the border line row 150 picks)** are written with
+  their criteria. Never run on the hardware yet.
+- **Next step:** row 150 when the lead names the slot (after input's row 149). Run it from the frozen copy
+  scratchpad/frozen/c1-150 with MF_APP and MF_BIN quoted as '~/osx360-build/gpu/...' (the G5's home). Then row 151 with
+  the border line that row 150 picks. Then decision 43(d), the model taking the chip's level rule, and the owner's eye
+  on the game (2 minutes' notice to the lead).
+
 ### 2026-12-14 21:20–21:47: decisions 42 and 43, the G5's reference, rows 147 and 148
 
 - **Decision 42** (the lead): the band's share is reported, not a gate; the gate is the calibration scene. **Decision 43**
@@ -151,7 +173,7 @@ Newest first.
   no scatter. Apple's renderer: 0.000 %, 0.007 %, 0.728 %. GPU frames 22.3 to 23.4 ms.
 - **Row 148** (21:43, FAIL on (1)): Quake 3 with `mipmaps gpu`: still 1 GPU frame, but the refusal moved from
   XT_PERSPECTIVE to XT_BORDER: GL_CLAMP with a LINEAR filter.
-- **Next step:** (1) GL_CLAMP with LINEAR filtering on the GPU: the fetch constant's "clamp to halfway" mode and its
+- **Was next step:** (1) GL_CLAMP with LINEAR filtering on the GPU: the fetch constant's "clamp to halfway" mode and its
   border colour (Xenia's `xenos.h`), off by default, with the host model and the reference; a calibration scene on the
   console (a clamped texture's edges against Apple's renderer) before Quake 3 again. (2) Decision 43(d): the host model
   takes the chip's measured level rule. (3) The owner's eye on the game. (4) The timed Chess row; the edge rows of 136
