@@ -28,6 +28,9 @@ case $EXTRA in *[!a-z0-9\ \;]*) echo "a1: A1_EXTRA is words, numbers, spaces and
 case $CORNER in [0-9]) ;; *) echo "a1: A1_CORNER is one digit"; exit 2;; esac
 # A1_FILTERED: scenes judged by D-01 (e.g. 03,05); A1_TIES=1: scene 2's texel-boundary ties (a1-compare.py says how)
 FILTERED=${A1_FILTERED:-}; TIES=${A1_TIES:-0}
+# A1_WINDOW=1 (r23, 2026-12-14): a1-run.sh's window mode (gl-check's scenes in a window, the App GLD wrapping Apple's generic
+# renderer: A1_APP names a GLDriverXenosAppG build, A1_CHECK a gl-check with GL_CHECK_WINDOW)
+WINDOW_WORD=; [ "${A1_WINDOW:-0}" = 1 ] && WINDOW_WORD=window
 case $FILTERED in *[!0-9,]*) echo "a1: A1_FILTERED is scene numbers and commas"; exit 2;; esac
 CMPX=""; [ -n "$FILTERED" ] && CMPX="filtered=$FILTERED"; [ "$TIES" = 1 ] && CMPX="$CMPX ties"
 EXTRA_LINES=$(printf '%s' "$EXTRA" | tr ';' '\n' | sed 's/$/\\n/' | tr -d '\n')
@@ -88,7 +91,7 @@ say "3) the configuration"
 xbox "printf 'program /private/tmp/a1/gl-check\nrows top\ndepth off\n$EXTRA_LINES' > /tmp/a1/conf && sudo mkdir -p /Library/OSX360 &&
   sudo cp /tmp/a1/conf $CONF && sudo chown root:wheel $CONF && sudo chmod 644 $CONF && ls -l $CONF && cat $CONF" | tee -a "$out/steps.txt"
 say "4) a1-run.sh (control first)"
-xbox 'cd /tmp/a1 && ./a1-run.sh' | tee -a "$out/steps.txt"
+xbox "cd /tmp/a1 && ./a1-run.sh $WINDOW_WORD" | tee -a "$out/steps.txt"
 if [ $DRY = 0 ]; then
   timeout 120 ssh $SO -n xbox 'cd /tmp/a1 && tar cf - r-*' | (cd "$out" && tar xf -)
   ls "$out"/r-control | wc -l | sed 's/^/control pictures: /'; ls "$out"/r-app | wc -l | sed 's/^/app pictures: /'

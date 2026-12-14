@@ -4,7 +4,8 @@
  * xenos_gld_app.c needs from the GPU and from GLEngine in a GLD bundle (GLDriverXenosApp):
  *   - memory: GLEngine's memory is the GLD's own (the address itself);
  *   - the drawable: an off-screen drawable (gldAttachDrawable type 0x35: width, height, row bytes, address) remembered per
- *     context; any other kind of drawable gives no GPU frame (the window's drawable is not read yet);
+ *     context; a window (0x50, r23, 2026-12-14): its colour buffer looked up at each frame from GLEngine's context (where
+ *     queue 109 found it; xenos_gld_app_gpu.c); any other kind of drawable gives no GPU frame;
  *   - submit and move: the frame built with xenos_raster_build_part, each part submitted through XenosGPU's client and waited
  *     for, then the resolved picture copied into the drawable's memory (uncached reads: U3);
  *   - the configuration /Library/OSX360/XenosGLDApp.conf (root's, not writable by group or others, not a link). Without it, or

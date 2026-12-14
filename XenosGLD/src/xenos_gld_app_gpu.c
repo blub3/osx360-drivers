@@ -5,6 +5,7 @@
 #include "xenos_cmd.h"
 #include "XenosCommandCheck.h"
 #include <fcntl.h>
+#include <mach/mach.h>
 #include <pthread.h>
 #include <stdlib.h>
 #include <string.h>
@@ -17,7 +18,22 @@
 
 enum { kCommandBytes = kXenosCheckMaxWords * 4, kVertexBytes = 1 << 20, kConfMax = 64 << 10, kWaitMS = 1000 };
 
-typedef struct { uint32_t context, width, height, rowBytes, address; } Drawable;
+/* window (r23, 2026-12-14): a window drawable (0x50), whose colour buffer is Apple's own memory, found at every frame from
+   GLEngine's context (refreshWindow); windowState: 0 not looked at yet, 1 found, -1 refused (each change logged once) */
+typedef struct { uint32_t context, width, height, rowBytes, address; int window, windowState; } Drawable;
+
+/* Where a window's colour buffer is (queue 109, gl-winbuf on the Xbox, 2026-12-14; five window shapes, double and single):
+   the renderer's context (the first argument of every gld function) has the GL state at +0xd8 and GLEngine's context at
+   +0x82b4; GLEngine's context has the same GL state at +0x160c, the drawable's type (0x50) at +0x1624, width +0x161c,
+   height +0x1620, row length in pixels +0x1648 and the buffer +0x1674 (32 bits a pixel); width and height again at +0x1668
+   and +0x166c. Measured on Tiger 10.4.11's OpenGL.framework 1.4.7 only (GLEngine.bundle's executable md5
+   c194524d2c3fab0d374e0eaa670c9b53, GLDriver.bundle's 5e18bc98ebb9032852e4c02496c37438): another build may lay its
+   context out otherwise. Read only through vm_read_overwrite, and used only when the two state pointers agree, the type is
+   0x50, the two copies of width and height agree and the sizes are sane; otherwise no GPU frame for the window (a frame
+   not yet begun is Apple's; at a frame's end the frame's size must equal the window's too, see draw). */
+enum { kRendererState = 0xd8, kRendererEngine = 0x82b4, kEngineState = 0x160c, kEngineWidth = 0x161c, kEngineHeight = 0x1620,
+       kEngineType = 0x1624, kEngineRowPixels = 0x1648, kEngineBuffer = 0x1674, kEngineWidth2 = 0x1668, kEngineHeight2 = 0x166c,
+       kWindowType = 0x50 };
 
 static pthread_mutex_t lock = PTHREAD_MUTEX_INITIALIZER;     /* the client, its buffers and the drawables */
 static Drawable drawables[XGA_CONTEXTS];
@@ -39,6 +55,35 @@ static const uint8_t *memoryOf(uint32_t address, uint32_t bytes) {
 }
 static const uint8_t *rasterMemory(void *context, uint32_t address) { (void)context; return memoryOf(address, 0); }
 
+static int safeWord(uint32_t address, uint32_t *value) {
+  vm_size_t got = 0;
+  if (address < 0x1000 || (address & 3)) return 0;
+  return vm_read_overwrite(mach_task_self(), address, 4, (vm_address_t)(uintptr_t)value, &got) == KERN_SUCCESS && got == 4;
+}
+
+/* A window drawable's buffer, looked up again (it can move or change size between frames); the lock is held. */
+static void refreshWindow(Drawable *d) {
+  uint32_t engine = 0, state = 0, engineState = 0, type = 0, w = 0, h = 0, w2 = 0, h2 = 0, rowPixels = 0, address = 0;
+  const uint32_t before = d->address, sizeBefore = d->width << 16 | d->height;
+  int ok;
+  if (!d->window) return;
+  ok = safeWord(d->context + kRendererState, &state) && state && safeWord(d->context + kRendererEngine, &engine) &&
+       safeWord(engine + kEngineState, &engineState) && engineState == state && safeWord(engine + kEngineType, &type) &&
+       type == kWindowType && safeWord(engine + kEngineWidth, &w) && safeWord(engine + kEngineHeight, &h) &&
+       safeWord(engine + kEngineRowPixels, &rowPixels) && safeWord(engine + kEngineBuffer, &address) &&
+       safeWord(engine + kEngineWidth2, &w2) && safeWord(engine + kEngineHeight2, &h2) && w2 == w && h2 == h &&
+       w && h && w <= 2048 && h <= 2048 && rowPixels >= w && rowPixels <= 4096 && address >= 0x1000 && !(address & 3);
+  if (!ok) {
+    d->address = 0;
+    if (d->windowState != -1) note("app window refused", d->context, type);
+    d->windowState = -1;
+    return;
+  }
+  d->width = w; d->height = h; d->rowBytes = rowPixels * 4; d->address = address;
+  if (d->windowState != 1 || address != before || (w << 16 | h) != sizeBefore) note("app window", w << 16 | h, address);
+  d->windowState = 1;
+}
+
 static Drawable *findDrawable(uint32_t context, int make) {
   unsigned i;
   for (i = 0; i < XGA_CONTEXTS; i++) if (drawables[i].context == context) return &drawables[i];
@@ -51,7 +96,8 @@ static uint32_t pictureSumOf(uint32_t context) {
   Drawable *d;
   uint32_t sum = 0, y, x;
   pthread_mutex_lock(&lock);
-  if ((d = findDrawable(context, 0)) != NULL && d->address)
+  if ((d = findDrawable(context, 0)) != NULL) refreshWindow(d);
+  if (d != NULL && d->address)
     for (y = 0; y < d->height; y++) {
       const uint32_t *row = (const uint32_t *)(uintptr_t)(d->address + y * d->rowBytes);
       for (x = 0; x < d->width; x++) sum = sum * 31 + row[x];
@@ -64,7 +110,8 @@ static int drawableOf(uint32_t context, uint32_t *width, uint32_t *height) {
   Drawable *d;
   int ok = 0;
   pthread_mutex_lock(&lock);
-  if ((d = findDrawable(context, 0)) != NULL && d->address) { *width = d->width; *height = d->height; ok = 1; }
+  if ((d = findDrawable(context, 0)) != NULL) refreshWindow(d);
+  if (d != NULL && d->address) { *width = d->width; *height = d->height; ok = 1; }
   pthread_mutex_unlock(&lock);
   return ok;
 }
@@ -76,6 +123,7 @@ void xenos_gld_app_gpu_attach(uint32_t context, uint32_t type, uint32_t words) {
   d = findDrawable(context, 1);
   if (d != NULL) {
     d->address = 0;                                    /* any other kind: no GPU frame */
+    d->window = type == kWindowType; d->windowState = 0;   /* r23: a window's buffer is looked up at each frame */
     /* an off-screen drawable as the stock renderer takes it (docs/gpu-tiger-gl-stack.md): at most 2048 square, row bytes at
        least width times 4 */
     if (type == 0x35 && w != NULL && w[0] && w[1] && w[0] <= 2048 && w[1] <= 2048 && w[2] >= w[0] * 4 && w[3]) {
@@ -83,7 +131,7 @@ void xenos_gld_app_gpu_attach(uint32_t context, uint32_t type, uint32_t words) {
     }
   }
   pthread_mutex_unlock(&lock);
-  note("app drawable", context, d && d->address ? d->width << 16 | d->height : 0);
+  note("app drawable", context, d && d->address ? d->width << 16 | d->height : d && d->window ? kWindowType : 0);
 }
 
 void xenos_gld_app_gpu_forget(uint32_t context) {
@@ -130,6 +178,7 @@ static int draw(uint32_t context, XenosRaster *r) {
   pthread_mutex_lock(&lock);
   {
     Drawable *found = findDrawable(context, 0);
+    if (found != NULL) refreshWindow(found);
     if (found == NULL || !found->address || found->width != r->width || found->height != r->height) goto done;
     d = *found;
   }

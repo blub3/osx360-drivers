@@ -18,13 +18,17 @@ case $SECONDS_RUN in [1-9]|[1-9][0-9]) ;; *) echo "chess: CH_SECONDS 1 to 99"; e
 S="-o IgnoreUnknown=UseKeychain -o BatchMode=yes -o ConnectTimeout=15"
 APP=${CH_APP:-osx360-build/gpu/r21-out/GLDriverXenosApp}; APP_MD5=${CH_APP_MD5:-41247d69d3f1b98c108b0897df4ebad3}
 PROG=/Applications/Chess.app/Contents/MacOS/Chess
+# CH_LEFT (r23, 2026-12-14): the Apple bundle the folder leaves out, the one CH_APP wraps (GLDriver.bundle for a
+# GLDriverXenosAppG build, which wraps the generic renderer that windows get; default GLRendererFloat.bundle)
+LEFT=${CH_LEFT:-GLRendererFloat.bundle}
+case $LEFT in GLRendererFloat.bundle|GLDriver.bundle) ;; *) echo "chess: CH_LEFT is GLRendererFloat.bundle or GLDriver.bundle"; exit 2;; esac
 CONF=/Library/OSX360/XenosGLDApp.conf; OFF=/Library/OSX360/GPU-OFF
 xbox() { if [ $DRY = 1 ]; then echo "DRY xbox: $1" | cut -c1-220; else timeout 180 ssh $S -n xbox "$1"; fi; }
 say() { echo "== $(date +%H:%M:%S) $*" | tee -a "$out/steps.txt"; }
 [ $DRY = 1 ] && out=$(mktemp -d)
 mkdir -p "$out"
 say "1) stage /tmp/ch (renderer folder and wrapper)"
-xbox "ps -axco command | grep -qx Chess && { echo 'Chess already runs'; exit 1; }; rm -rf /tmp/ch && mkdir -p /tmp/ch/f-app && cd /tmp/ch && for b in /System/Library/Frameworks/OpenGL.framework/Resources/*.bundle; do n=\`basename \$b\`; case \$n in GLRendererFloat.bundle|GLDriverXenos*.bundle) ;; *) ln -s \"\$b\" f-app/\$n;; esac; done && mkdir f-app/GLDriverXenosApp.bundle && mkdir -p ChessRun.app/Contents/MacOS && printf '#!/bin/sh\\nGL_RESOURCES=/tmp/ch/f-app/ exec $PROG > /tmp/ch/run.out 2>&1\\n' > ChessRun.app/Contents/MacOS/ChessRun && chmod 755 ChessRun.app/Contents/MacOS/ChessRun && printf '<?xml version=\\\"1.0\\\" encoding=\\\"UTF-8\\\"?>\\n<plist version=\\\"1.0\\\"><dict><key>CFBundleExecutable</key><string>ChessRun</string><key>CFBundleIdentifier</key><string>org.osx360.chessrun</string><key>CFBundlePackageType</key><string>APPL</string></dict></plist>\\n' > ChessRun.app/Contents/Info.plist && echo staged" || exit 1
+xbox "ps -axco command | grep -qx Chess && { echo 'Chess already runs'; exit 1; }; rm -rf /tmp/ch && mkdir -p /tmp/ch/f-app && cd /tmp/ch && for b in /System/Library/Frameworks/OpenGL.framework/Resources/*.bundle; do n=\`basename \$b\`; case \$n in $LEFT|GLDriverXenos*.bundle) ;; *) ln -s \"\$b\" f-app/\$n;; esac; done && mkdir f-app/GLDriverXenosApp.bundle && mkdir -p ChessRun.app/Contents/MacOS && printf '#!/bin/sh\\nGL_RESOURCES=/tmp/ch/f-app/ exec $PROG > /tmp/ch/run.out 2>&1\\n' > ChessRun.app/Contents/MacOS/ChessRun && chmod 755 ChessRun.app/Contents/MacOS/ChessRun && printf '<?xml version=\\\"1.0\\\" encoding=\\\"UTF-8\\\"?>\\n<plist version=\\\"1.0\\\"><dict><key>CFBundleExecutable</key><string>ChessRun</string><key>CFBundleIdentifier</key><string>org.osx360.chessrun</string><key>CFBundlePackageType</key><string>APPL</string></dict></plist>\\n' > ChessRun.app/Contents/Info.plist && echo staged" || exit 1
 if [ $DRY = 1 ]; then echo "DRY copy g5:$APP to xbox:/tmp/ch/f-app/GLDriverXenosApp.bundle/GLDriverXenosApp ($APP_MD5)"; else
   (set -o pipefail; timeout 60 ssh $S -n g5 "cat $APP" | timeout 60 ssh $S xbox "cat > /tmp/ch/f-app/GLDriverXenosApp.bundle/GLDriverXenosApp && [ \$(md5 -q /tmp/ch/f-app/GLDriverXenosApp.bundle/GLDriverXenosApp) = $APP_MD5 ]") || { echo "chess: App GLD copy"; exit 1; }
 fi

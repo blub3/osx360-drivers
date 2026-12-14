@@ -7,11 +7,18 @@
  * Build (G5): gcc -std=c99 -Wall -arch ppc -mmacosx-version-min=10.4 -isysroot
  *   /Developer/SDKs/MacOSX10.4u.sdk -framework OpenGL -o gl-check tools/gpu/gl-check.c
  * Exit: 0 all scenes drawn, 1 a GL or CGL error, 2 usage.
+ *
+ * GL_CHECK_WINDOW=1 (r23, 2026-12-14): the scenes in a GLUT window of 256 x 256 (double-buffered, alpha 8, depth) in place of
+ * the off-screen buffer, each read back with glReadPixels from the back buffer and then swapped, so that a renderer that
+ * draws windows (Apple's generic one, or the App GLD wrapping it) is compared the same way; scene 14 (a second, shared
+ * context set off-screen) is left out. Build with -framework GLUT as well. Started from the console session (a wrapper
+ * application), not over SSH.
  */
 
 #include <OpenGL/OpenGL.h>
 #include <OpenGL/gl.h>
 #include <OpenGL/glext.h>
+#include <GLUT/glut.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -25,6 +32,7 @@ static const char *outDir, *extensions;
 static int failures;
 static CGLPixelFormatObj format;
 static CGLContextObj context;
+static int windowMode;                /* GL_CHECK_WINDOW */
 
 static void fail(const char *what, int code) {
   printf("ERROR %s 0x%x\n", what, code);
@@ -79,6 +87,8 @@ static void end(int number, const char *name) {
     fail("writing the picture", number);
   if (file)
     fclose(file);
+  if (windowMode)
+    glutSwapBuffers();
 }
 
 static void quad(float x0, float y0, float x1, float y1, float s, float t) {
@@ -395,6 +405,10 @@ static void rendererRecords(void) {
   CGLDestroyRendererInfo(info);
 }
 
+static int runScenes(void);
+static void windowDisplay(void);
+static void windowScenes(int value);
+
 int main(int argc, char **argv) {
   CGLPixelFormatAttribute attributes[] = {
     kCGLPFAOffScreen, kCGLPFAColorSize, (CGLPixelFormatAttribute)32, kCGLPFAAlphaSize,
@@ -411,6 +425,20 @@ int main(int argc, char **argv) {
     return 2;
   outDir = argv[1];
   setvbuf(stdout, NULL, _IOLBF, 0);
+  if (getenv("GL_CHECK_WINDOW") != NULL && *getenv("GL_CHECK_WINDOW")) {
+    int one = 1;
+    windowMode = 1;
+    glutInit(&one, argv);
+    glutInitDisplayMode(GLUT_RGBA | GLUT_ALPHA | GLUT_DOUBLE | GLUT_DEPTH);
+    glutInitWindowSize(SIDE, SIDE);
+    glutInitWindowPosition(1400, 560);
+    glutCreateWindow("gl-check");
+    printf("window mode, renderer %s\n", (const char *)glGetString(GL_RENDERER));
+    glutDisplayFunc(windowDisplay);
+    glutTimerFunc(1500, windowScenes, 0);   /* let the window come up first */
+    glutMainLoop();
+    return 1;
+  }
   if (asked != NULL && *asked) {
     char *end = NULL;
     const unsigned long id = strtoul(asked, &end, 16);
@@ -441,10 +469,20 @@ int main(int argc, char **argv) {
     fail("CGLSetOffScreen", (int)error);
     return 1;
   }
+  if (!runScenes())
+    return 1;
+  CGLSetCurrentContext(NULL);
+  CGLDestroyContext(context);
+  CGLDestroyPixelFormat(format);
+  printf("%s\n", failures ? "FAIL" : "PASS");
+  return failures != 0;
+}
+
+static int runScenes(void) {
   extensions = (const char *)glGetString(GL_EXTENSIONS);
   if (extensions == NULL) {
     fail("glGetString", (int)glGetError());
-    return 1;
+    return 0;
   }
   printf("vendor %s\nrenderer %s\nversion %s\nextensions %s\n", (const char *)glGetString(GL_VENDOR),
          (const char *)glGetString(GL_RENDERER), (const char *)glGetString(GL_VERSION), extensions);
@@ -462,10 +500,17 @@ int main(int argc, char **argv) {
   framebuffer();
   objects();
   guard();                           /* in the main context, before shared() makes its second one */
-  shared();
-  CGLSetCurrentContext(NULL);
-  CGLDestroyContext(context);
-  CGLDestroyPixelFormat(format);
+  if (!windowMode)
+    shared();
+  return 1;
+}
+
+static void windowDisplay(void) { }
+
+static void windowScenes(int value) {
+  (void)value;
+  if (!runScenes())
+    exit(1);
   printf("%s\n", failures ? "FAIL" : "PASS");
-  return failures != 0;
+  exit(failures != 0);
 }
