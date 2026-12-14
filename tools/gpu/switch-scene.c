@@ -5,8 +5,9 @@
  * textures (8 x 8: RGB, RGBA with alpha varying, LUMINANCE, a second RGB), an environment mode (REPLACE, MODULATE, DECAL,
  * BLEND, ADD; DECAL never on LUMINANCE, where GL leaves it undefined) and a vertex colour, chosen by the quad's place and the
  * frame's kind so that nearly every quad switches the shaders; the environment colour changes only every eight quads, so
- * most switches come with unchanged constants. GL_NEAREST, 4 pixels a texel, pixel centres never on a texel's edge. Blending
- * and the alpha test off: the fragment's alpha is written.
+ * most switches come with unchanged constants. GL_NEAREST, 4 pixels a texel, pixel centres never on a texel's edge. Rows 1
+ * and 5 blend on the source alpha (SRC_ALPHA, ONE_MINUS_SRC_ALPHA), rows 3 and 7 have the alpha test GREATER 0.4, the
+ * others neither: the texture's alpha reaches the picture's colours (the lead's check on row 158).
  *   kind 1, 2, 3: three assignments of texture and mode to the quads
  * drawn in the order 1 2 3 1 2 3 (through the App GLD with "enter 3": the first three Apple's renderer, the control, the
  * last three the GPU's), each read back with glReadPixels (rows from the bottom, GL_BGRA 8888_REV) into OUTDIR/frame-n.raw.
@@ -65,8 +66,6 @@ static void draw(int kind) {
   int q;
   glClearColor(16 / 255.0f, 32 / 255.0f, 48 / 255.0f, 1);
   glClear(GL_COLOR_BUFFER_BIT);
-  glDisable(GL_BLEND);
-  glDisable(GL_ALPHA_TEST);
   glEnable(GL_TEXTURE_2D);
   for (q = 0; q < GRID * GRID; q++) {
     const int gx = q % GRID, gy = q / GRID;
@@ -75,6 +74,11 @@ static void draw(int kind) {
     const float x0 = -1 + 2.0f * gx / GRID, y0 = -1 + 2.0f * gy / GRID, x1 = x0 + 2.0f / GRID, y1 = y0 + 2.0f / GRID;
     const GLfloat env[4] = {((gy * 3 + kind) % 8) / 7.0f, ((gy * 5 + 1) % 8) / 7.0f, ((gy + kind * 3) % 8) / 7.0f, ((gy + 2) % 4) / 3.0f};
     if (t == 2 && mode == GL_DECAL) mode = GL_MODULATE;
+    /* the texture's alpha into the colours: rows 1 and 5 blend on the source alpha, rows 3 and 7 test it (GREATER 0.4); kinds
+       1 and 3 put RGB and LUMINANCE quads in every row, where GL's As is 1 (2.1, table 3.20), so a texel alpha other than 1
+       under "programs shared" changes the picture's RGB */
+    if (gy % 4 == 1) { glEnable(GL_BLEND); glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA); } else glDisable(GL_BLEND);
+    if (gy % 4 == 3) { glEnable(GL_ALPHA_TEST); glAlphaFunc(GL_GREATER, 0.4f); } else glDisable(GL_ALPHA_TEST);
     glBindTexture(GL_TEXTURE_2D, names[t]);
     glTexEnvi(GL_TEXTURE_ENV, GL_TEXTURE_ENV_MODE, mode);
     glTexEnvfv(GL_TEXTURE_ENV, GL_TEXTURE_ENV_COLOR, env);   /* the same for a row of eight quads */
