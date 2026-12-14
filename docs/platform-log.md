@@ -625,6 +625,25 @@ make -C XenonPlatform OSX_VERSION=tiger DARLING_SHELL= AS=/usr/bin/as \
 
 - Firmware passes no boot-args and the console has no working NVRAM. Test builds enable a feature with a personality property in the test mkext, for example `XenonPmapStats`.
 
+## 2026-12-14: the lead's answer of 10:15: the temperature look during the owner's level 2 session; I1 as tonight's proposal (row 107); hw27 not next (host and a look; 10:16 to 10:21 by `date`)
+
+**The look (the lead's yes of 10:15):**
+- `tools/host/sc1/sc1-look.sh` reads the temperatures (one `ioreg -c XenonSMC` every 10 s through `smc-sensors.sh -n 1`, nothing else). It runs `desk.sh status` before each read, skips while the claim says quiet=yes, and writes every change of holder or quiet.
+- It ends when `gpu` releases after its claim, at the stop file, or after 120 min.
+- Dry-run with a stub desk and stub sensors at 10:17:17: reads while free or not quiet, a SKIP while quiet, the END at gpu's release and at the stop file, as intended.
+- It runs from a frozen copy since 10:17:34 into `session-baseline/2026-12-14-sc1b/look.txt`:
+  - the first read at 10:17:35: CPU 70.38, GPU 66.89, eDRAM 62.16, chassis 40.50 °C, fan target 27;
+  - the desk: the lead from 10:15 (the owner's television, a GUI restart), free 10:18:14, `gpu` from 10:20:04.
+- Row 105 now says that G1 shrinks by what this look covers.
+
+**Row 107, I1, written for the owner's yes or no** (the lead puts it to the owner for tonight):
+- five in Tiger (PIR 0 from the boot, then 1, 2, 3, 5), PIR 4 the observer; the devices moved to PIR 3 before the load;
+- `fork-storm.sh` for 420 min from GO, using the runner's existing setting `STORMMIN=420`;
+- what each outcome means, the stop, and what the owner does after a hang (the photos, the pointer, a power-off, an eject start on `i1` with one processor, the lead's stick).
+- The dry run with `STORMMIN=420` reached the run's start with the main watch at +445 min (`r3-env.txt`, case `G1-night420`). The full pass to GO, case `G2-night420` (10:20:19 to the cut at 330 s, behind the fake ssh of 2026-12-13): D1 PASS (moved to PIR 3, handled over 30 s [0, 0, 0, 412, 0, 0], 0x58 none, 9 words read back), D2 HEALTH PASS, then "GO 10:20:39 … the storm for 420 min on five with the devices on PIR 3"; cut by its time limit while waiting, as intended; no process left. `next12.sh` unchanged (`8ebd4834…`).
+
+**Row 72 (hw27):** marked NOT NEXT, with the reason: the pmap fast scan runs the same on every processor and cannot explain why only core 0 hangs. It is kept as built.
+
 ## 2026-12-14: the lead's four items of 10:06: SC-1 with three processors, the processors' next run, CP-6's smallest step, the time bases; `smp6r-check.py` counts across midnight (host, one look; 10:06 to 10:16 by `date`)
 
 The answers went to the lead at 10:13 (a message). The owner is back. Leopard is set aside until the owner says, so rows 98 and 99 wait. Nothing here is a go for the Xbox.
