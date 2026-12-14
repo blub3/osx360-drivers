@@ -141,7 +141,7 @@ Marks: [measured], [read], [inferred], [unknown], as in `docs/input-controller-s
 
 I1 passed (21:13, row 144). I2 ran (21:34, row 145): a pad read under Tiger; the triggers were not tried (the owner, 21:50).
 
-1. **P1, the text on Tiger** (the lead's slot after `gpu`'s two rows, no owner, no device touched): the replay window
+1. **P1, the text on Tiger** (queue row 152, `XenonInput/tools/padview-pic.sh`, rehearsed on the G5; the commit `8c9738c` names it row 150 by mistake, but 150 and 151 are `gpu`'s; the lead's slot after `gpu`'s two rows, no owner, no device touched): the replay window
    of the owner's app as it is (`4394df10`) and of the fix (`01cf6c4d`), each pictured by `screencapture` and by
    `--shot`.
    - Pass: the first shows the large text; the second shows every label inside its shape, as on the G5.

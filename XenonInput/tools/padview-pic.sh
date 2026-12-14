@@ -1,5 +1,5 @@
 #!/bin/bash
-# padview-pic.sh: P1's picture test of padview's text on Tiger (docs/input-padview-plan.md; queue row 150). No device
+# padview-pic.sh: P1's picture test of padview's text on Tiger (docs/input-padview-plan.md; queue row 152). No device
 # is touched: both windows are replays of tonight's I2 packets. Under the input thread's claim, nobody needed:
 #   0  the fixed padview from the G5 (md5 pinned)
 #   1  a look: no padview running, no screen saver, the console login, the receiver's interfaces
