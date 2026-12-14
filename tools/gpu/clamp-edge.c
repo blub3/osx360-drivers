@@ -14,9 +14,12 @@
  * Build (G5): gcc -std=c99 -Wall -arch ppc -mmacosx-version-min=10.4 -isysroot /Developer/SDKs/MacOSX10.4u.sdk
  *   -framework OpenGL -framework GLUT -o clamp-edge tools/gpu/clamp-edge.c
  * Started from the console session (a wrapper application), not over SSH.   clamp-edge OUTDIR
+ * CLAMP_EDGE_FBO=1 (the G5's reference run, where the screen saver may cover the window): the frames are drawn into a
+ * framebuffer object of 256 x 256 (GL_EXT_framebuffer_object) and read from it; the window only holds the context.
  * Exit: 0 drawn, 1 a GL error or a file not written, 2 usage.
  */
 #include <OpenGL/gl.h>
+#include <OpenGL/glext.h>
 #include <GLUT/glut.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -58,6 +61,21 @@ static void frames(int value) {
   int n;
   GLenum error;
   (void)value;
+  if (getenv("CLAMP_EDGE_FBO") != NULL && *getenv("CLAMP_EDGE_FBO")) {
+    GLuint frame, colour;
+    glGenFramebuffersEXT(1, &frame);
+    glBindFramebufferEXT(GL_FRAMEBUFFER_EXT, frame);
+    glGenRenderbuffersEXT(1, &colour);
+    glBindRenderbufferEXT(GL_RENDERBUFFER_EXT, colour);
+    glRenderbufferStorageEXT(GL_RENDERBUFFER_EXT, GL_RGBA8, SIDE, SIDE);
+    glFramebufferRenderbufferEXT(GL_FRAMEBUFFER_EXT, GL_COLOR_ATTACHMENT0_EXT, GL_RENDERBUFFER_EXT, colour);
+    if (glCheckFramebufferStatusEXT(GL_FRAMEBUFFER_EXT) != GL_FRAMEBUFFER_COMPLETE_EXT) {
+      printf("ERROR framebuffer object not complete\nFAIL\n");
+      exit(1);
+    }
+    glViewport(0, 0, SIDE, SIDE);
+    printf("framebuffer object %d x %d\n", SIDE, SIDE);
+  }
   for (n = 1; n <= FRAMES; n++) {
     const int kind = (n - 1) % 3 + 1;
     char path[1024];
