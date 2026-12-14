@@ -16,6 +16,10 @@
                                           the health check: "HEALTH PASS"; handled on DEVPIR rose, every other PIR +0.
   devirq-check.py back DEVPIR BACK        the way back: exit 0, device PIR 0, every enabled word to thread 0; after a
                                           move also last "moved back" and open[DEVPIR] still 1 (open until it parks).
+d26 (2026-12-14, I2: XenonPlatform 0.0.5d26): the text may have "; from the bridge ..." after the 0x58 counts and a
+"proof:" line; texts without them (d25) are judged as before. With a proof line: d1a also wants the last proof
+proved ("last took N tb"); back also takes the kernel's own way back ("moved back: no device vector ...", shown
+by `devirq show` after a D1a whose proof found none).
 Prints one line, "PASS ...", "NOT JUDGED ..." or "FAIL ..."; exit 0 for PASS and NOT JUDGED, 1 for FAIL."""
 import re
 import sys
@@ -41,6 +45,12 @@ def parse(path):
     s["shadow"] = [int(x, 16) for x in m.group(1).split()] if m else None
     m = re.search(r"\nread  ((?: [0-9a-f]{8}){16})", text)
     s["read"] = [int(x, 16) for x in m.group(1).split()] if m else None
+    m = re.search(r"; from the bridge ([\d,]+)", text)   # d26
+    s["bridge"] = [int(x) for x in m.group(1).split(",")] if m else None
+    m = re.search(r"\nproof: within (\d+) tb; last took (no proof yet|none|(\d+) tb); proved (\d+), moved back (\d+)", text)
+    s["proof"] = None if not m else {"limit": int(m.group(1)), "took": m.group(2),
+                                      "tb": int(m.group(3)) if m.group(3) else None,
+                                      "proved": int(m.group(4)), "back": int(m.group(5))}
     m = re.search(r"^exit (\d+)$", text, re.M)
     s["exit"] = int(m.group(1)) if m else None
     return s
@@ -92,8 +102,12 @@ def main():
         if enabled(s["shadow"]) != want_set: bad.append("enabled %s, D0 %s" % (enabled(s["shadow"]), want_set))
         if [i for i in range(16) if s["masked"] >> i & 1] != want_set: bad.append("masked 0x%04x" % s["masked"])
         if not targets_ok(s["shadow"], devpir): bad.append("a word not to PIR %d" % devpir)
-        out(not bad, "D1a moved to PIR %d in %d tb (%.3f ms), sources %s, masked 0x%04x%s" % (
-            s["pir"], s["took"], s["took"] / 50000.0, enabled(s["shadow"]), s["masked"],
+        pf = s["proof"]   # d26
+        if pf is not None and pf["tb"] is None: bad.append("proof: %s" % pf["took"])
+        proof = "" if pf is None else ", proved after %s" % (
+            "%d tb (%.3f ms)" % (pf["tb"], pf["tb"] / 50000.0) if pf["tb"] is not None else pf["took"])
+        out(not bad, "D1a moved to PIR %d in %d tb (%.3f ms)%s, sources %s, masked 0x%04x%s" % (
+            s["pir"], s["took"], s["took"] / 50000.0, proof, enabled(s["shadow"]), s["masked"],
             "; bad: " + ", ".join(bad) if bad else ""))
     if mode == "d1b":
         a, b = st
@@ -131,7 +145,8 @@ def main():
         s = st[0]
         if s["exit"] != 0: bad.append("exit %s" % s["exit"])
         if s["pir"] != 0: bad.append("device PIR %d" % s["pir"])
-        if s["moves"] and s["last"] != "moved back": bad.append("last '%s'" % s["last"])
+        if s["moves"] and not (s["last"] == "moved back" or s["last"].startswith("moved back: ")):   # d26: the kernel's own
+            bad.append("last '%s'" % s["last"])
         if not targets_ok(s["shadow"], 0): bad.append("a word not to thread 0")
         if s["moves"] and s["open"][devpir] != 1: bad.append("PIR %d not open (it stays open until it parks)" % devpir)
         out(not bad, "BACK device PIR %d, sources %s to thread 0, handled %s%s" % (
