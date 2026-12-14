@@ -13,6 +13,11 @@
 enum { XGS_VERTEX_BYTES = 256, XGS_V_WINDOW = 0x00, XGS_V_COLOR = 0x30, XGS_V_TEX0 = 0x80 };
 /* The renderer's context. */
 enum { XGS_C_TEXTURE0 = 0x00, XGS_C_TEXTURE1 = 0x04, XGS_C_STATE = 0xd8 };
+/* r24 (2026-12-14): where the wrapped renderer's context keeps the GL state pointer, per build: GLRendererFloat +0xd8 (the
+   default), GLDriver (the generic renderer, GLDriverXenosAppG) +0x0c (g1a; queue 110 refused every window with +0xd8) */
+#ifndef XENOS_GLD_STATE_AT
+#define XENOS_GLD_STATE_AT XGS_C_STATE
+#endif
 /* GLEngine's state (0x8000 bytes are known to be readable). */
 enum {
   XGS_S_SCISSOR_X = 0x3180, XGS_S_SCISSOR_Y = 0x3184, XGS_S_SCISSOR_W = 0x3188, XGS_S_SCISSOR_H = 0x318c, XGS_S_SCISSOR_ON = 0x3190,

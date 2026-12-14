@@ -5,7 +5,9 @@
 #include "xenos_cmd.h"
 #include "XenosCommandCheck.h"
 #include <fcntl.h>
+#include <dlfcn.h>
 #include <mach/mach.h>
+#include "xenos_gld_state.h"
 #include <pthread.h>
 #include <stdlib.h>
 #include <string.h>
@@ -23,15 +25,18 @@ enum { kCommandBytes = kXenosCheckMaxWords * 4, kVertexBytes = 1 << 20, kConfMax
 typedef struct { uint32_t context, width, height, rowBytes, address; int window, windowState; } Drawable;
 
 /* Where a window's colour buffer is (queue 109, gl-winbuf on the Xbox, 2026-12-14; five window shapes, double and single):
-   the renderer's context (the first argument of every gld function) has the GL state at +0xd8 and GLEngine's context at
-   +0x82b4; GLEngine's context has the same GL state at +0x160c, the drawable's type (0x50) at +0x1624, width +0x161c,
+   GLEngine's context is the program's current CGL context (CGLGetCurrentContext, looked up with dlsym: no new import; r24,
+   after queue 110 refused every window: the generic renderer's context is not laid out as the one gl-winbuf found, which
+   held the state at +0xd8 and GLEngine's context at +0x82b4: most likely GLRendererFloat's, also made for the window's
+   pixel format); the renderer's context (the first argument of every gld function) has the GL state at
+   XENOS_GLD_STATE_AT; GLEngine's context has the same GL state at +0x160c, the drawable's type (0x50) at +0x1624, width +0x161c,
    height +0x1620, row length in pixels +0x1648 and the buffer +0x1674 (32 bits a pixel); width and height again at +0x1668
    and +0x166c. Measured on Tiger 10.4.11's OpenGL.framework 1.4.7 only (GLEngine.bundle's executable md5
    c194524d2c3fab0d374e0eaa670c9b53, GLDriver.bundle's 5e18bc98ebb9032852e4c02496c37438): another build may lay its
    context out otherwise. Read only through vm_read_overwrite, and used only when the two state pointers agree, the type is
    0x50, the two copies of width and height agree and the sizes are sane; otherwise no GPU frame for the window (a frame
    not yet begun is Apple's; at a frame's end the frame's size must equal the window's too, see draw). */
-enum { kRendererState = 0xd8, kRendererEngine = 0x82b4, kEngineState = 0x160c, kEngineWidth = 0x161c, kEngineHeight = 0x1620,
+enum { kEngineState = 0x160c, kEngineWidth = 0x161c, kEngineHeight = 0x1620,
        kEngineType = 0x1624, kEngineRowPixels = 0x1648, kEngineBuffer = 0x1674, kEngineWidth2 = 0x1668, kEngineHeight2 = 0x166c,
        kWindowType = 0x50 };
 
@@ -55,6 +60,15 @@ static const uint8_t *memoryOf(uint32_t address, uint32_t bytes) {
 }
 static const uint8_t *rasterMemory(void *context, uint32_t address) { (void)context; return memoryOf(address, 0); }
 
+/* refused reasons in the "app window refused" line: 1 no state, 2 no current context, 3 the two states differ, 4 not a
+   window, 5 the sizes */
+static uint32_t currentEngine(void) {
+  static void *(*current)(void);
+  static int looked;
+  if (!looked) { looked = 1; current = (void *(*)(void))dlsym(RTLD_DEFAULT, "CGLGetCurrentContext"); }
+  return current ? (uint32_t)(uintptr_t)current() : 0;
+}
+
 static int safeWord(uint32_t address, uint32_t *value) {
   vm_size_t got = 0;
   if (address < 0x1000 || (address & 3)) return 0;
@@ -65,17 +79,21 @@ static int safeWord(uint32_t address, uint32_t *value) {
 static void refreshWindow(Drawable *d) {
   uint32_t engine = 0, state = 0, engineState = 0, type = 0, w = 0, h = 0, w2 = 0, h2 = 0, rowPixels = 0, address = 0;
   const uint32_t before = d->address, sizeBefore = d->width << 16 | d->height;
+  uint32_t why = 0;
   int ok;
   if (!d->window) return;
-  ok = safeWord(d->context + kRendererState, &state) && state && safeWord(d->context + kRendererEngine, &engine) &&
-       safeWord(engine + kEngineState, &engineState) && engineState == state && safeWord(engine + kEngineType, &type) &&
-       type == kWindowType && safeWord(engine + kEngineWidth, &w) && safeWord(engine + kEngineHeight, &h) &&
+  engine = currentEngine();
+  if (!safeWord(d->context + XENOS_GLD_STATE_AT, &state) || !state) why = 1;
+  else if (!engine) why = 2;
+  else if (!safeWord(engine + kEngineState, &engineState) || engineState != state) why = 3;
+  else if (!safeWord(engine + kEngineType, &type) || type != kWindowType) why = 4;
+  ok = !why && safeWord(engine + kEngineWidth, &w) && safeWord(engine + kEngineHeight, &h) &&
        safeWord(engine + kEngineRowPixels, &rowPixels) && safeWord(engine + kEngineBuffer, &address) &&
        safeWord(engine + kEngineWidth2, &w2) && safeWord(engine + kEngineHeight2, &h2) && w2 == w && h2 == h &&
        w && h && w <= 2048 && h <= 2048 && rowPixels >= w && rowPixels <= 4096 && address >= 0x1000 && !(address & 3);
   if (!ok) {
     d->address = 0;
-    if (d->windowState != -1) note("app window refused", d->context, type);
+    if (d->windowState != -1) note("app window refused", d->context, why ? why : 5);
     d->windowState = -1;
     return;
   }

@@ -188,7 +188,7 @@ uint32_t xenos_gld_app_enter(uint32_t index, const uint32_t *args) {
     return stock;                                      /* Apple's finish, flush or swap runs in every case */
   }
 
-  state = hooks.memory(word(context + XGS_C_STATE), kStateBytes);
+  state = hooks.memory(word(context + XENOS_GLD_STATE_AT), kStateBytes);
   if (slot == XR_SLOT_CLEAR) {
     XenosRasterReason why;
     uint32_t width = 0, height = 0;

@@ -233,7 +233,7 @@ for f in xenos_gld_app xenos_app_policy xenos_raster xenos_texture xenos_fragmen
 done
 for f in xenos_bands xenos_band_tests; do gcc $sdk -std=gnu99 -O2 $I -c -o "$out/app/$f.o" "$1/libxenos/$f.c"; done
 gcc $sdk -bundle -Wl,-exported_symbols_list,"$src/exports.txt" -framework IOKit -framework CoreFoundation -o "$out/GLDriverXenosApp" \
-  "$out/stubs.o" "$out/slots.o" "$out/app_stubs.o" $(ls "$out"/app/*.o | grep -v /generic-log.o) "$check"/xenos_gld_state.o "$check"/xenos_cmd.o "$check"/xenos_state.o \
+  "$out/stubs.o" "$out/slots.o" "$out/app_stubs.o" "$out"/app/*.o "$check"/xenos_gld_state.o "$check"/xenos_cmd.o "$check"/xenos_state.o \
   "$check"/xenos_shader.o "$check"/xenos_vertex_tests.o "$check"/xenos_edram.o "$check"/xenos_client.o "$check"/XenosCommandCheck.o
 nm -u "$out/GLDriverXenosApp" | grep -v "^_\(dyld\|_\)" > "$out/app/undefined.txt" || true
 gcc $sdk -std=gnu99 -Wall -Wextra -O2 $I -o "$out/t/test-app-conf" "$src/test/test-app-conf.c" "$out/app/xenos_app_conf.o" \
@@ -243,9 +243,11 @@ gcc $sdk -std=gnu99 -Wall -Wextra -O2 $I -o "$out/t/test-app-conf" "$src/test/te
 # r23 (2026-12-14): the same app variant on Apple's generic renderer (GLDriver, 0x20200), which windows get: GLDriverXenosAppG
 # (in a renderer folder without Apple's GLDriver.bundle, as chess-gen.sh's)
 generic=/System/Library/Frameworks/OpenGL.framework/Resources/GLDriver.bundle/GLDriver
-gcc $sdk -std=gnu99 -Wall -Wextra -O2 $I -DXENOS_GLD_SLOTS -DXENOS_GLD_APP -DXENOS_GLD_STOCK=\"$generic\" -c -o "$out/app/generic-log.o" "$src/src/xenos_gld_log.c"
+mkdir -p "$out/app-g"   # r24: the generic renderer keeps the GL state at +0x0c of its context (GLRendererFloat: +0xd8)
+gcc $sdk -std=gnu99 -Wall -Wextra -O2 $I -DXENOS_GLD_SLOTS -DXENOS_GLD_APP -DXENOS_GLD_STOCK=\"$generic\" -DXENOS_GLD_STATE_AT=0x0c -c -o "$out/app-g/generic-log.o" "$src/src/xenos_gld_log.c"
+for f in xenos_gld_app xenos_gld_app_gpu; do gcc $sdk -std=gnu99 -Wall -Wextra -O2 $I -DXENOS_GLD_STATE_AT=0x0c -c -o "$out/app-g/$f.o" "$src/src/$f.c"; done
 gcc $sdk -bundle -Wl,-exported_symbols_list,"$src/exports.txt" -framework IOKit -framework CoreFoundation -o "$out/GLDriverXenosAppG" \
-  "$out/stubs.o" "$out/slots.o" "$out/app_stubs.o" $(ls "$out"/app/*.o | grep -v -e /alog.o -e /generic-log.o) "$out/app/generic-log.o" \
+  "$out/stubs.o" "$out/slots.o" "$out/app_stubs.o" $(ls "$out"/app/*.o | grep -v -e /alog.o -e /xenos_gld_app.o -e /xenos_gld_app_gpu.o) "$out"/app-g/*.o \
   "$check"/xenos_gld_state.o "$check"/xenos_cmd.o "$check"/xenos_state.o \
   "$check"/xenos_shader.o "$check"/xenos_vertex_tests.o "$check"/xenos_edram.o "$check"/xenos_client.o "$check"/XenosCommandCheck.o
 nm -u "$out/GLDriverXenosAppG" | grep -v "^_\(dyld\|_\)" | diff - "$out/app/undefined.txt" > /dev/null && echo "app G: PASS, the same imports as GLDriverXenosApp" || echo "app G: FAIL, other imports"
