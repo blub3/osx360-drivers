@@ -10,6 +10,7 @@
 #                             dock-burst 300, health (the strip at the Dock's place ~20 s twice).
 #   b20-run.sh --dry          prints this and the desk.
 # Results in gpu-work/b20/<route>. XenosGPU stays loaded until the next restart (one start per boot).
+case " $* " in *" --dry "*) ;; *) "$(dirname "$0")/../gpu/one-cpu.sh" --cpu-only || exit 1;; esac   # 2026-12-14: the default has three processors; this script loads XenosGPU by hand
 set -u
 export LC_ALL=C
 here=$(cd "$(dirname "$0")/../.." && pwd); top=$(cd "$here/.." && pwd); work=$top/gpu-work/b20

@@ -133,6 +133,120 @@ The tasks of `docs/GPU-DRIVER-ROADMAP.md`. Update a row exactly as the rows abov
 
 Newest first.
 
+- **2026-12-14 07:37–09:14, queue 103: level 2 r19 on three processors (l3p, PIR 0, 2, 4), without the owner: PASS.**
+  - The owner's words of 07:30:30 ("When the level 2 on three processors can be done without me, please do."); the l3p start of 07:33:21 (the cache); `tools/gpu/l3p-run.sh`.
+  - Run 1 ended in a minute through my script: desk-drive was copied through `ssh -n` (nothing arrived) after the level-2 GUI restart, and I edited the script while it ran (bash reads it as it goes: a syntax error before its GUI restart). Fixed in 32a14db: staging with an MD5 per file before anything changes; the fake ssh refuses `-n`. Run 2 ran from a frozen copy.
+  - **Run 2:** level 2 from 07:41:15 to 09:13:11 on one WindowServer: 6 passes of A-02's scenes 02 to 09 by desk-drive, then genie.sh 45 sixteen times (720 cycles). 13,017 updates, all GPU shown ok, none on software; 0 give-ups; 0 XenosGPU failure lines; 6 direct checks, each 0 pixels over 2; no hang. GPU path p50 30.6, p90 122.9, max 394.7 ms (three processors: not comparable with one).
+  - **The screen saver gap:** from about 08:12 (20 minutes after the scenes' last posted input; genie's AppleScript posts none) the screen saver ran and WindowServer did not call the GLD; seen as a direct-check count that stopped rising and a display log that stood still at 3.1 of 16 MiB. WindowServer itself idle and well (a 2 s sample: its server loop; 0.4 % CPU). A desk-drive pointer move dismissed it at 08:33; the GLD drew at once; a move once a minute kept it away. So level 2 was exercised about 71 of the 92 minutes. For any later unattended run: post an input event at least every 15 minutes from the start.
+  - Nothing in the run points at a one-processor assumption in XenosGPU, XenosAccel or the GLD (the code reading of 07:21–07:29 above).
+- **Next step:** host work: why the same revision carries new texels (per name from r22's log), then a resident-texture design guarded by the hash; l3p-run.sh gets the pointer move built in.
+
+- **2026-12-14 07:19–07:25, host: level 2 on three processors, from the code (the lead's question; the stick's default is a3p with PIR 0, 2, 4 since 07:20).**
+  - **Kernel:** every XenosGPU action on the ring, the registers, flips, the screen, the pointer hold and the scanout test runs through its IOCommandGate (one work loop: a mutex across processors); allocations under `_heapLock` (also inside submit); waitFence only reads the fence page. XenosAccel's surface and query state under its `_lock` (the `lock()`/`unlock()` wrappers; first missed and reported as a gap at 07:21, corrected at 07:25). b23's cursor lock is lwarx/stwcx. with isync and sync, correct on several processors, and gives up after about 1 ms. XenonPE's screen copy is on its own work loop; the hand-over to direct composition is runAction on it.
+  - **GLD:** one pthread mutex around collect(), shown() (the submit) and context take/forget; Apple's renderer runs outside it.
+  - **No one-processor assumption found:** the interrupts-off sections (flipDuringVBlank, flipOff's fallback, the screen copy) are for timing only, their callers are under the gate or on the PE loop; no per-CPU data, no GPU interrupt. The pacing reads the time base on whichever processor runs the thread: its numbers are not comparable across processor counts.
+  - **Guards:** `tools/gpu/one-cpu.sh` (1 processor and XenosGPU loaded) in chess.sh, flurry.sh, a1.sh and q83-run.sh (round, eye); `--cpu-only` in the 13 tools/host scripts that load XenosGPU by hand; ONE_CPU_OK=1 only for a run the owner's words cleared. Queue 102 (the long r19 session on l2b) and 103 (level 2 on l3p, three processors) written.
+- **Was next step:** host work: why the same revision carries new texels (which textures: per name from r22's log), then a resident-texture design guarded by the hash; the App GLD over the generic renderer for Chess (window, depth 16).
+
+- **2026-12-13 23:15–23:30, queue 94, 95, 96 on the `l2b` start of 23:13:28 (the cache, one processor), the owner at the console.**
+  - **94, PASS:** a plain GLUT window on the software desktop shows every frame: 6 of 6 with swaps, 6 of 6 single-buffered with glFlush, 102400 of 102400 px each; each of the 6 CGSFlushSurface calls per run returned 0. So Tiger's software GL window path reaches the screen, and Chess's missing updates come from Chess's own way of ending a frame (it does no flush or swap that we counted).
+  - **95, PASS:** the eye survey under level 2 r19 with 87's line plus shear: direct check exact, 1,880 updates all GPU shown ok, 0 give-ups. The owner, for all eleven actions (drag, resize, Exposé, Dashboard, menus, a sheet, zoom, QuickTime, Safari scroll, Dock, typing): "Everything worked, even the QuickTime video." Defect list (d): none named by the owner; the speed remarks of 87 (faster, not yet smooth) stand.
+  - **96, PASS:** r22 under the owner's Dock use, 249 updates, direct check exact, 0 give-ups. Texels changed at the same GL texture revision 1,095 times (769 at a new one); equal at the same revision 2,971 (577 at a new one). So GLEngine's revision does not follow every texel change: a resident-texture cache keyed on the revision alone would show stale pictures. Step B has to keep the hash (or a cheaper per-band check) as the guard.
+  - Level 2 removed, GUI restart onto software at 23:29:59, HEALTH PASS 23:30:25, next start with the cache, released 23:30:25.
+- **Was next step:** host work: why the same revision carries new texels (which textures: name 30 was the last; per name from r22's log), then a resident-texture design guarded by the hash; the App GLD over the generic renderer for Chess (window, depth 16).
+
+- **2026-12-13 21:37, host work while the Xbox is on a Leopard try: a windowed GL frame's way to the screen, and the resident-texture log check.**
+  - **Tiger's path** (the 10.4u SDK's libGLSystem keeps its object names and imports):
+    - Apple's generic renderer leaves the window to libGLSystem. GLDriver's window imports are only gls* (glsAssignDrawable, glsAttachColorBuffer, glsSwapBuffers).
+    - gls_drawable makes the GL surface a private window server window of its own (CGSNewWindow, CGSSetWindowDepth, CGSSetWindowShape, CGSBindSurface).
+    - gls_swap locks that window's bits (CGSLockWindowBits), copies the frame in, unlocks, and calls CGSFlushSurface.
+    - So a frame reaches the screen only when the window server shows that surface window on the flush.
+  - **Without level 2** (the owner's Chess look): a move of the window shows the right position, so the bits are current. The flush is what fails: either the swap does not reach CGSFlushSurface, or the window server does not redraw on it.
+  - **With level 2** (display log of 21:26 to 21:29): Chess's window came as updates 497 and 498 (640x583 and 640x605 at 350,92; 2 and 3 batches; direct check exact), with no texture of the surface's size among the logged drawings. Our compositor composed Chess's main window (white) and never received the surface window's bits.
+  - **XenonCoreGraphics' accelerator** (a diagnostic surface client) is in `smp6c` only, so it is not involved.
+  - **New probe, queue 94** (waits for the Xbox back on Tiger): `gl-swaps` (a colour per swap, each counted in Tiger's framebuffer) with `cgs-spy.dylib` (libGLSystem's window server calls logged with their results); `tools/gpu/swaps.sh`. `gl-cube`'s 12-04 "window shown" checked only the last frame, 500 ms after its last swap.
+  - **The resident-texture log check (step A's question: is GLEngine's revision word a complete change signal?): not decidable from the logs.**
+    - texlog's "changed" means cache bands written, and a miss writes every band.
+    - So "changed at the same revision" counts re-staged evictions too. In q79's Dock: 1,120 changed at the same revision against 6,576 misses of textures held under another part or seen before. In 81's A1: 1,499 against 7,426. Every same-revision change can be a miss.
+    - Step A needs a hash per GL texture kept across evictions (in TexLogSource) and compared at each use, whatever the cache did. That is a small logging-only change.
+- **Was next step:** queue 94 when the Xbox is back on Tiger; then step A's per-texture hash (host), and the App GLD over the generic renderer.
+- **2026-12-13 21:30, queue 87 (the owner's blind Dock A/B, r19 against r16, both with shear). Tested on Xbox 360 Slim running Mac OS X 10.4.11.** The owner preferred r19, blind.
+  - **The owner's words:** r19 (X) "definitely faster but still not smooth. But better than the runs before."; r16 (Y) "Not that fast and unsmoother as the last one but faster as the earlier tries."
+  - **Numbers,** over a minute of the owner's genies each:
+
+    | | r19 | r16 |
+    |---|---|---|
+    | Shown per second | 1.64 | 1.54 |
+    | Batches | 2,050 (-39 %) | 3,359 |
+    | Most batches in one update | 71 | 204 |
+    | GPU path, longest | 420 ms | 865 ms |
+    | GPU path, p90 | 205.5 ms | 245.9 ms |
+
+  - **Checks:** the direct check was exact in both, with 0 give-ups.
+  - **Criteria:** (2), no update over 60 batches, failed narrowly (5 updates). (3) could not be computed, because the log keeps no staging time.
+  - **r19 is the better display GLD by the owner's eye and by the numbers.** The rest of the slowness is the per-update CPU work.
+- **The same sitting, the owner's looks** (recorded, not criteria):
+  - **System Profiler** lists the GPU as "xenos" (8 MB, 0x1414/0x5841, 1920x1080). With level 2 on, Quartz Extreme reads Supported (Core Image not).
+  - **Chess, Apple's renderer alone:** the board draws once, and a move does not show until the window is moved ("No it is not updated at all", "moving the window redraws the field correct").
+  - **Chess with level 2 on:** a white window. Its frame and title are drawn, the content stays empty, and moving it or a new game does not help.
+  - **What this means:** a windowed GL surface's way to the screen is missing in both. Without level 2 the surface reaches the screen only on a recompose; with level 2, never. This is the first item for application OpenGL, before the App GLD over the generic renderer (queue 93).
+- **Was next step:** how a windowed GL surface reaches the screen on Tiger (the surface flush between GLEngine, CoreGraphics and WindowServer), first without level 2 (Chess's missing updates), then with it (the white window); then r19 for main with the Dock A/B as its eye test.
+- **2026-12-13 21:00, queue 93 (Chess on Apple's generic renderer, logged). Tested on Xbox 360 Slim running Mac OS X 10.4.11.** PASS, user space only.
+  - **Loading:** in a GL_RESOURCES folder a GLD bundle loads only in the flat form (the executable alone in the .bundle folder); the Contents form was skipped without a word.
+  - **Chess attaches its window to the generic renderer 0x20200** (type 0x50, depth 16). It draws when the board changes, not continuously: 211 gldUpdateDispatch in 0.8 s, then nothing for 28 s.
+  - **Its drawing, by slot:** clear 2, triangles 29, strips 106, quads 59, quad strips 571, pointers (arrays) 101. All are slots the recorder knows. No flush, finish or swap slot and no gldFlush were seen, so how its window is shown is still open.
+  - **Order for A1, from a real program:**
+    1. The App GLD wraps the generic renderer too (a window with depth 16).
+    2. A frame's end without flush or swap.
+    3. Then the states per drawing: lighting, textures, depth.
+- **Was next step:** queue 87 with the owner; then the App GLD over the generic renderer, starting with how Chess's window is shown.
+- **2026-12-13 20:54, queue 92 (Chess.app through the App GLD r21, in the console session). Tested on Xbox 360 Slim running Mac OS X 10.4.11.** FAIL by its first criterion; the question changed.
+  - **What happened:** Chess reached the App GLD in both runs (by its real path, `app on`). It made its context and textures (54 textures, 165 levels, 110 modifications), then called nothing on our renderer: no attach, no flush in 30 s. It quit cleanly; HEALTH PASS.
+  - **Why, most likely:**
+    - Its first pixel-format requests ask for a window (attribute 0x50) with 16-bit depth, and the wrapped float renderer 0x20400 (depth 32 only) answers with no format.
+    - A1's folder also holds Apple's generic renderer 0x20200 (depths with 16 bits), so CGL most likely gave the window that one, and Chess drew there, unseen by us. Flurry in 84 and 86 is likely the same.
+  - **The A1 order changes:** a real program reaches the App GLD only if it also wraps the generic renderer, or answers window and 16-bit-depth requests itself. The next host step is a log-only wrap of 0x20200, to list what Chess really calls and with which states. Then depth (the cheap shadow through `gldUpdateDispatch`), the hold after a move, and textures, in the order that list shows.
+- **Was next step:** queue 87 with the owner; then the log-only wrap of the generic renderer for Chess.
+- **2026-12-13 20:49, queue 91 (`mask-probe`, user space only). Tested on Xbox 360 Slim running Mac OS X 10.4.11.** PASS.
+  - **Where things are:** the GLD's context is the CGL context + 0x1600, and its +0xd8 holds the state block.
+  - **What `glColorMask` touches:** exactly one word in the CGL context, the record and the state block, the mask itself at state + 0x2e40.
+  - **What the next drawing touches:** it re-derives the pipeline, 29 words: pointers at state + 0x4528, + 0x4540, + 0x4d00 and + 0x4d28, counters at + 0x4544 and + 0x4d2c.
+  - **So r20 cannot be cheap as built:** GLEngine validates before it calls the renderer's slot, and a mask zeroed inside the slot comes too late. That is why queue 90 saw Apple draw colour.
+  - **The candidate for a change notice:** in gl-check's own GLD log GLEngine calls the renderer's `gldUpdateDispatch` 34 times, at state changes, with the context, two fixed addresses (0x2466b8, 0x242330) and a word that varies (0 or 2). A cheap shadow would zero the mask, call it as GLEngine does, call the slot the renderer then chooses, and restore both.
+  - **Study first:** the arguments' meaning from logs around known state changes (gl-check scenes), and whether the renderer rewrites the dispatch words the slots table took over. No build before that.
+- **Was next step:** queue 87 with the owner (the Dock A/B), then the `gldUpdateDispatch` study for a cheap depth shadow.
+- **2026-12-13 20:48, queue 90 (A1 round 4) on the same start: App GLD r21 `41247d69`, `depth shadow` with the mask check. Tested on Xbox 360 Slim running Mac OS X 10.4.11.** PASS by its criteria, with the same results as 89 (9 of 15 frames on the GPU, a1-compare 15 of 15, HEALTH PASS).
+  - **The finding:** all 4 checked shadow calls changed Apple's colour buffer. Apple's renderer ignores GLEngine's colour mask when it is zeroed in the state block behind GLEngine's back; it presumably draws from state it validated earlier.
+  - **So:** depth shadow is correct (the pictures pass, and Apple's depth is its own), but each depth drawing costs a whole Apple drawing. Depth frames on the GPU save no CPU yet. `depth shadow` stays a correctness step and stays off by default.
+  - **The cheap shadow** needs GLEngine's own change notice for the mask: the state bits through which the renderer learns that state changed. That is a study (GLEngine's state block and the renderer's update entry, read from logs and the state block, no disassembly committed) before any build.
+- **Was next step:** the 21:45 summary; queue 87 with the owner; then the mask's change-notice study.
+- **2026-12-13 20:35, queue 89 (A1 round 3) on the `l2b` start of 17:12:15: App GLD r20 `7f4efa19` with `depth shadow`. Tested on Xbox 360 Slim running Mac OS X 10.4.11.** PASS on all five criteria.
+  - **9 of 15 frames on the GPU** (82: 7); the context did not fail. The depth scene (4) is on the GPU, with 9 shadow calls: Apple drew its depth clear and its 8 triangles with the colour masked. The blending scene (5) followed it, no longer held back by a move.
+  - **a1-compare PASS on all 15 scenes.** Scene 4 has 39 pixels over 2 (0.06 %, within the rule):
+    - 10 of them are 82's own, from when Apple drew the scene;
+    - 29 lie on the triangles' intersection lines, where the GPU's 24-bit depth orders two nearly equal depths differently from Apple's float. If a later rule asks for depth-exact pictures, these 29 are the price of a GPU depth test.
+  - **What depth shadow costs:** Apple's software renderer still rasterises every depth-writing drawing (depth only, if the zeroed mask is honoured; that is not yet measured). The GPU saves the colour work (shading, texturing, blending) and none of the depth work.
+  - **r20:** shadowCall is the function the stub jumps to. It uses integer code only (checked in the G5's disassembly: no float register), and its only calls are `find` and Apple's function. A depth clear in a GPU frame also runs as Apple's clear, with the depth bit alone.
+- **Was next step:** the 21:45 summary. Then queue 87 with the owner. Then the shadow's cost: time per frame with and without shadow, and a check that the zeroed mask is honoured (Apple's colour buffer untouched during a shadow call).
+- **2026-12-13 19:19 to 19:50, queues 83 to 88 on the `l2b` start of 17:12:15 (the owner's frame of 19:00; no restart, nobody at the console). Tested on Xbox 360 Slim running Mac OS X 10.4.11.**
+  - **r19** (d4546a9, 45996dd; direct GLD `1e927978`, 34 PASS on the G5): a warp chunk draws 16 rows in 4 KiB of scratch, where it drew 3 rows in 1 KiB. test-warp needs 4,817 chunks for its 2,855 warps, against 19,015 before.
+  - **The Dock by numbers (83, 85; scripted genie, `genie.sh 5`, Finder's minimise and restore, 35 s spans):** r19 against r16:
+    - all batches 765 against 1,009 with `shear`, 644 against 961 without;
+    - the most batches in one update 39 against 88 and 87;
+    - the GPU path −12 % and −22 %; the longest update 221 against 372 ms.
+    - FAIL by the rows' bars: the scripted genie's slow updates hold about 40 batches, against 80b's up to 204, so the median does not move. In 80b, 11 updates had more than 60 batches, and their GPU path minus staging had a median of about 470 ms. Those are what r19 cuts.
+    - 83's line had no `shear` (the question was not reached there). Level 2 can be made active on a running start by install plus a GUI restart. Each GUI restart uses one of the boot's GLD starts; the line now allows 9.
+  - **A real GL program (84, 86):** Flurry.saver in ScreenSaverEngine through the App GLD.
+    - The GLD names its program by realpath (`.../ScreenSaver.framework/Versions/A/...`).
+    - Started by hand, from SSH or by `open`, ScreenSaverEngine makes a context, 33 textures and 2 programs, then calls only `gldGetError` (no attach, no flush), so it draws no frame. A frame rate needs the screen saver started by the system: an install, a sitting of its own.
+  - **U2 answered (88):** Apple's float renderer keeps an off-screen context's depth as W x H float32 words, rows from the top, with exact window depths. Its address is at the renderer's context + 0xc0 and at the attach description + 0x30. Both held at 200 x 120 and 640 x 480.
+  - **What U2 means for depth frames:** a move inside a depth frame must leave in that buffer exactly what Apple would have computed.
+    - The GPU's depth (24-bit fixed or 20e4 float, and libxenos has no depth resolve yet) cannot be exact against float32.
+    - So the exact routes are: (a) Apple draws each taken depth drawing's depth only (colour writes masked in GLEngine's state for that call): exact, at a CPU cost to be measured;
+    - or (b) our CPU rasterises the taken drawings' depth into the buffer, exact only if it matches Apple's interpolation. u2-probe can now measure that directly, scene by scene.
+    - Either needs a host build and an A1 round. Until then `depth off` stays.
+  - **Found for the platform thread:** System Profiler's graphics pane is empty, and `ioreg -l` stops at IODTNVRAM ("can't obtain properties"). Written to the thread's notes.
+- **Was next step:** queue 87 with the owner (the blind A/B of r16 and r19 on the owner's own Dock). On the host: route (b)'s measurement, a u2-probe variant that draws gl-check's depth scenes and compares a CPU depth with Apple's buffer word by word. Then the choice between (a) and (b) for depth frames.
 - **2026-12-13 19:17, queue 82 (A1 round 2) on the `l2b` start of 17:12:15 (App GLD r18 `bcf42b5c`, `textures on, enter 1, backoff 1, nearest 64`; gl-check with the guard scene 15, `dcc5758b`). Tested on Xbox 360 Slim running Mac OS X 10.4.11.** PASS on all five criteria.
   - **(1, 2):** the context did not fail. 7 of 15 frames on the GPU, 3 of them textured (scenes 2, 3 and 15).
   - **(3):** a1-compare PASS on all 15 scenes, judged by decision 37 (ties from exact geometry) and D-01 for scene 3. Scene 2's 14,080 tie pixels all equal a texel at their boundary. The guard scene 15 has no tie, is drawn on the GPU, and is within 1.
@@ -144,7 +258,7 @@ Newest first.
     - frame 9: a texture level changed inside the frame (scene 9, texture updates);
     - frame 11: the shadow after scene 10, whose pixel calls the recorder does not take.
   - **(5):** software as before, HEALTH PASS.
-- **Next:** r19 (the warp's 16 rows per 4 KiB chunk) for the Dock, then A1's depth (U2) and the texture updates inside a frame.
+- **Was next:** r19 (the warp's 16 rows per 4 KiB chunk) for the Dock, then A1's depth (U2) and the texture updates inside a frame.
 - **2026-12-13 19:14, the window-texture study, part 2 (a read-only subagent's report, checked where marked; full text in gpu-work/study-window-textures.md, not committed).**
   - **The change signal is open again.** GLEngine's revision word (container +0xd4 + 0x18 per level) moved with glTexSubImage2D and not with plain draws in the gl-draws recording (test-gld-state.py:81-85). The texlog's "changed" count is confounded, because a cache miss writes every band, so a re-staged eviction counts as a change. Whether WindowServer changes texels without moving the revision is not known.
   - **Words (checked in libxenos):** a warp is drawn `kWarpRows` = 3 rows per chunk, because a chunk has 1 KiB of scratch (xenos_2d.c:91-94), and one chunk costs about 389 command words whatever its rows. Update 86 of 80b had about 0.67 M words, which is its 191 batches. So more rows per chunk cuts the batches several-fold without touching the checker: the subagent's estimate is 191 to about 40 at 16 rows (4 KiB of scratch per chunk). The warp's rows must also stay within two blocks of the chunk's EDRAM rows (xenos_2d.c:139).
