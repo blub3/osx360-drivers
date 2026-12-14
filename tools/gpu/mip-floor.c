@@ -1,0 +1,118 @@
+/*
+ * mip-floor.c (2026-12-14, decision 41 condition 4): the chip's own choice of mip level, measured. A floor in perspective
+ * in a GLUT window of 384 x 384, its texture 256 x 256 with all nine levels, each level one flat colour (GL_REPLACE,
+ * GL_LINEAR_MIPMAP_NEAREST as Quake 3 sets it, GL_LINEAR magnification, GL_REPEAT), on a dark clear. Two poses: A, the floor
+ * level (y = -1) straight ahead; B, the same floor turned 35 degrees about y and rolled 20 degrees about z, so both screen
+ * axes see it at a slant. Each pose is drawn in four frames (glClear, the floor as one quad, glFinish), and each frame is
+ * read back from the back buffer with glReadPixels (rows from the bottom, GL_BGRA 8888_REV) into OUTDIR/frame-N.raw, then
+ * swapped. Through the App GLD with "enter 2", frames 1 and 2 are Apple's renderer (the control) and frames 3 to 8 the
+ * GPU's; tools/gpu/mip-floor.py reads the colours back as levels and compares them with GL's rule, computed exactly from the
+ * geometry printed in the "geometry" line.
+ *
+ * Build (G5): gcc -std=c99 -Wall -arch ppc -mmacosx-version-min=10.4 -isysroot /Developer/SDKs/MacOSX10.4u.sdk
+ *   -framework OpenGL -framework GLUT -o mip-floor tools/gpu/mip-floor.c
+ * Started from the console session (a wrapper application), not over SSH.   mip-floor OUTDIR
+ * Exit: 0 drawn, 1 a GL error or a file not written, 2 usage.
+ */
+#include <OpenGL/gl.h>
+#include <GLUT/glut.h>
+#include <stdint.h>
+#include <stdio.h>
+#include <stdlib.h>
+
+enum { SIDE = 384, TEX = 256, LEVELS = 9, FRAMES_PER_POSE = 4 };
+
+/* The levels' colours (R, G, B): far apart, none near the clear colour (32, 32, 32). mip-floor.py has the same table. */
+static const unsigned char kColour[LEVELS][3] = {
+  {255, 0, 0}, {0, 255, 0}, {0, 0, 255}, {255, 255, 0}, {255, 0, 255}, {0, 255, 255}, {255, 255, 255}, {255, 128, 0}, {128, 0, 255}
+};
+/* The frustum (near 1), the floor (model y = -1, x from -40 to 40, z from -1.5 to -120), texture coordinates per model unit,
+   and the poses' rotations (degrees, glRotatef(roll, 0, 0, 1) then glRotatef(yaw, 0, 1, 0)). */
+static const double kHalf = 0.6, kNear = 1, kFar = 300, kX = 40, kZnear = -1.5, kZfar = -120, kScale = 0.5;
+static const double kYaw[2] = {0, 35}, kRoll[2] = {0, 20};
+
+static const char *outDir;
+static uint32_t pixels[SIDE * SIDE];
+static unsigned char level[TEX * TEX * 4];
+static int failures;
+
+static void drawPose(int pose) {
+  glClearColor(32 / 255.0f, 32 / 255.0f, 32 / 255.0f, 1);
+  glClear(GL_COLOR_BUFFER_BIT);
+  glMatrixMode(GL_PROJECTION);
+  glLoadIdentity();
+  glFrustum(-kHalf, kHalf, -kHalf, kHalf, kNear, kFar);
+  glMatrixMode(GL_MODELVIEW);
+  glLoadIdentity();
+  glRotatef((float)kRoll[pose], 0, 0, 1);
+  glRotatef((float)kYaw[pose], 0, 1, 0);
+  glEnable(GL_TEXTURE_2D);
+  glColor4f(1, 1, 1, 1);
+  glBegin(GL_QUADS);
+  glTexCoord2d(-kX * kScale, kZnear * kScale); glVertex3d(-kX, -1, kZnear);
+  glTexCoord2d(kX * kScale, kZnear * kScale); glVertex3d(kX, -1, kZnear);
+  glTexCoord2d(kX * kScale, kZfar * kScale); glVertex3d(kX, -1, kZfar);
+  glTexCoord2d(-kX * kScale, kZfar * kScale); glVertex3d(-kX, -1, kZfar);
+  glEnd();
+}
+
+static void frames(int value) {
+  int pose, f, n = 0;
+  GLenum error;
+  (void)value;
+  for (pose = 0; pose < 2; pose++)
+    for (f = 0; f < FRAMES_PER_POSE; f++) {
+      char path[1024];
+      FILE *file;
+      n++;
+      drawPose(pose);
+      glFinish();
+      glReadPixels(0, 0, SIDE, SIDE, GL_BGRA, GL_UNSIGNED_INT_8_8_8_8_REV, pixels);
+      if ((error = glGetError()) != 0) { printf("ERROR frame %d GL 0x%x\n", n, (unsigned)error); failures++; }
+      snprintf(path, sizeof path, "%s/frame-%d.raw", outDir, n);
+      file = fopen(path, "wb");
+      if (file == NULL || fwrite(pixels, 4, SIDE * SIDE, file) != SIDE * SIDE) { printf("ERROR writing %s\n", path); failures++; }
+      if (file) fclose(file);
+      printf("frame %d pose %c written\n", n, pose ? 'B' : 'A');
+      glutSwapBuffers();
+    }
+  printf("%s\n", failures ? "FAIL" : "PASS");
+  exit(failures != 0);
+}
+
+static void display(void) { }
+
+int main(int argc, char **argv) {
+  int one = 1, k;
+  GLuint name;
+  if (argc != 2) return 2;
+  outDir = argv[1];
+  setvbuf(stdout, NULL, _IOLBF, 0);
+  glutInit(&one, argv);
+  glutInitDisplayMode(GLUT_RGBA | GLUT_ALPHA | GLUT_DOUBLE | GLUT_DEPTH);
+  glutInitWindowSize(SIDE, SIDE);
+  glutInitWindowPosition(1400, 560);
+  glutCreateWindow("mip-floor");
+  printf("renderer %s\n", (const char *)glGetString(GL_RENDERER));
+  printf("geometry side %d tex %d levels %d half %g near %g far %g x %g znear %g zfar %g scale %g yawA %g rollA %g yawB %g rollB %g\n",
+         SIDE, TEX, LEVELS, kHalf, kNear, kFar, kX, kZnear, kZfar, kScale, kYaw[0], kRoll[0], kYaw[1], kRoll[1]);
+  glGenTextures(1, &name);
+  glBindTexture(GL_TEXTURE_2D, name);
+  for (k = 0; k < LEVELS; k++) {
+    const int side = TEX >> k;
+    int i;
+    for (i = 0; i < side * side; i++) {
+      level[4 * i] = kColour[k][0]; level[4 * i + 1] = kColour[k][1]; level[4 * i + 2] = kColour[k][2]; level[4 * i + 3] = 255;
+    }
+    glTexImage2D(GL_TEXTURE_2D, k, GL_RGBA8, side, side, 0, GL_RGBA, GL_UNSIGNED_BYTE, level);
+  }
+  glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR_MIPMAP_NEAREST);
+  glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+  glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_REPEAT);
+  glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_REPEAT);
+  glTexEnvi(GL_TEXTURE_ENV, GL_TEXTURE_ENV_MODE, GL_REPLACE);
+  glutDisplayFunc(display);
+  glutTimerFunc(1500, frames, 0);   /* let the window come up first */
+  glutMainLoop();
+  return 1;
+}
