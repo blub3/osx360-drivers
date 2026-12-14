@@ -578,7 +578,10 @@ void XenonAudioDevice::noteWrap(UInt32 now) {
 // tick that sees them (au8's mode 1, crackle 1 of 5 there), and the next run of 9 wraps or more
 // tries again, every run until one counts; the first 8 refusals of a boot are logged with the
 // reason. Once set, it holds for the boot. Mode 2 of KeepRunning uses it too (and needs mode 1 to
-// learn it). 32-bit division only.
+// learn it). 32-bit division only. The result is also published in the registry, so a look reads
+// it without the log: XenonAudioTimeBase (ticks per second, in steps of 375) and
+// XenonAudioTimeBaseWrapPeriod (the mean wrap period in ticks: ticks per second = period * 375 /
+// 128, finer than the steps). Both are absent until a run counts.
 //
 void XenonAudioDevice::learnTimeBase(void) {
   UInt32 mean;
@@ -619,6 +622,8 @@ void XenonAudioDevice::learnTimeBase(void) {
     return;
   }
   _ticksPerSecond = perSecond;
+  setProperty("XenonAudioTimeBase", perSecond, 32);
+  setProperty("XenonAudioTimeBaseWrapPeriod", mean, 32);
   XESYSLOG("Time base from the audio clock: %u ticks/s (run %u, %u wraps, mean period %u ticks, longest tick gap %u); the boot's delay figures %u and %u ticks/s",
            perSecond, _tbTries, _wrapSeen, mean, _diagMaxGap, _delayTicksPerSecond[0], _delayTicksPerSecond[1]);
 }
