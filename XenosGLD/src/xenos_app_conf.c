@@ -1,4 +1,5 @@
 /* xenos_app_conf.c: the pure parts of the app variant's hooks (xenos_gld_app_gpu.h): the configuration and the copy. */
+#include <errno.h>
 #include "xenos_gld_app_gpu.h"
 #include "xenos_band_tests.h"
 #include <stdio.h>
@@ -63,7 +64,12 @@ XenosAppConfReason xenos_app_conf_parse(const char *text, const char *program, X
       if (*value == 0 || *end != 0 || v < -65536 || v > 65536) { out->badLine = n; return XAC_BAD_LINE; }
       out->nearest = (int32_t)v;
     } else if (!strcmp(word, "zscale")) {               /* r25: window z in depth-buffer units, divided by N */
-      if (!number(value, &out->zscale) || out->zscale == 0) { out->badLine = n; return XAC_BAD_LINE; }
+      char *end;                                         /* its own parse: number() stops at 1000000 (queue 112 run 2) */
+      unsigned long v = 0;
+      errno = 0;
+      if (*value >= '0' && *value <= '9') v = strtoul(value, &end, 10);
+      if (v == 0 || errno == ERANGE || *end != 0 || v > 0xffffffffUL) { out->badLine = n; return XAC_BAD_LINE; }
+      out->zscale = (uint32_t)v;
     } else if (!strcmp(word, "textures")) {             /* A1b */
       if (!strcmp(value, "on")) out->textures = 1;
       else if (!strcmp(value, "off")) out->textures = 0;
