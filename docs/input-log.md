@@ -51,10 +51,20 @@ Marks: [measured], [read], [inferred], [unknown], as in `docs/input-controller-s
 - **The lead's conditions:** each run in a slot the lead names, I1 and I2 under the claim, each with its row and criteria first and a dry run behind a fake ssh; I2 and I3 need the owner with a pad at the console, announced by the lead; I2's row carries the receiver's state after the first write and what happens if a call does not return; nothing to the system controller; nothing in /System, no kext, no restart; no slot before `network`'s sitting ends (about 21:45, the lead's word then).
 - Row 144 updated: the owner's go; the base is the boot the lead names (at 20:56 the Xbox ran `network`'s test entry `nw1l`, not `l3s`); about 2 minutes on the Xbox, a slot of 5.
 
+## 2026-12-14 20:58 to 21:12: I2 prepared on the host (padread, row 145)
+
+- **Read** (IOUSBFamily-281.4.1 through `gh api`, nothing saved): `IOUSBDevice::SetConfiguration` (needs the device open; removes the interfaces synchronously, then SET_CONFIGURATION with a 5 s timeout; configuration 0 makes no interfaces); `IOUSBDeviceUserClient::clientDied` and `IOUSBInterfaceUserClient::clientClose` (a process that ends has the device, its pipes and interfaces closed); `IOUSBDeviceClass::CreateInterfaceIterator` (needs only an attached device). Study 7.1 updated from inferred to read where it applies.
+- **Made** (`066273c`, pushed):
+  - `padproto.h`: the decoder in plain C (presence, report, info, status; 15 named buttons; the LED command). An info packet differs per pad and is never printed raw. `padproto-test.c`: 48 of 48 checks on Linux and on the G5 (PowerPC, big-endian) [measured].
+  - `padread.c`: open, SetConfiguration(1) only if the receiver has no interfaces, the pad interfaces (255/93/129) read for N s, one LED command per join, the put-back in study 7.1's order, the interface count checked after. A step line and a 10 s watchdog before each IOKit call; SIGHUP, SIGPIPE, SIGTERM, SIGINT end the reading and the put-back still runs. Built on the G5: no warnings, md5 `1760de03315c1025645196b3d2c58e7a`, 27,672 bytes. Run on the G5 (no receiver there): exit 1, nothing changed; bad arguments exit 2 [measured]. Never run against a receiver.
+  - `i2-run.sh` and `i2-fake-test.sh`: 17 of 17 cases. Three deliberate faults in a throwaway copy: two caught at once; the third (C5 not checking that the leave came after the join) passed all 16 cases, so a 17th case (a leave before the join) was added and catches it [measured on the host].
+  - `i1-run.sh` also records the kexts whose plists name vendor 1118 (any could take an interface once I2 configures the receiver); not a criterion. Fake test 13 of 13 again; on the G5 the listing found 2 of 412 kexts [measured].
+- **Queue row 145** (I2) written at 21:09: the owner at the console with a pad already paired with this console; the state left and what happens if a call does not return are in the row, as the lead asked; criteria C1 to C7; after row 144. Row 144 names the runner change.
+
 ## Next step
 
-I1 is ready on the host (queue row 144, `9dcf953`); nothing is waiting on the Xbox for `input` before the lead names a slot.
+I1 (row 144) and I2 (row 145) are ready on the host; nothing runs on the Xbox before the lead names a slot (not before `network`'s sitting ends, about 21:45).
 
-1. **I1:** in the lead's slot (the owner's go is given), under the claim: `XenonInput/tools/i1-run.sh --go` (under 1 minute, then the health check), result into this log and row 144, release with "/tmp/osx360-input removed" or what remains.
-2. **I2 on the host:** `padread` (open, configuration 1, the pad interfaces read, a join's LED command, the way back of study 7.1), built on the G5, its row with criteria and the put-back, a fake-ssh dry run. Its endpoints come from I1's descriptors; the tool finds them at run time. D5 only if I2 finds no join.
-3. **Before I2 is built:** read `IOUSBDeviceUserClient.cpp` and `IOUSBInterfaceUserClient.cpp` (281.4.1) again for what is closed when the process ends (study 7.1 marks it inferred), and write I2's row from I1's descriptors.
+1. **I1:** in the lead's slot, under the claim: `XenonInput/tools/i1-run.sh --go` (about 2 minutes), result into this log and row 144; release with what remains.
+2. **I2:** after I1, and only if its interfaces are 255/93/129 as expected (else row 145 rewritten first): in the slot the lead announces to the owner, under the claim: `i2-run.sh --go` (about 5 minutes, the owner with a paired pad).
+3. **I3 on the host:** `padkeys` (I2's reader posting key and mouse events from a mapping file, in the console user's session, as `desk-drive` does), its mapping written down, its row and a fake-ssh dry run.
