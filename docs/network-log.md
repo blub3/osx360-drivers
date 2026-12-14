@@ -1228,7 +1228,7 @@ processors (CLAUDE.md, rule 12), a restart, and the owner at the console.
    - Names reserved 15:42. `XN1L.MKE` `cc155032…` and `NW1L.ELF`
      `23018fdb…` are in G5 `~/osx360-build/network/nw1l/`, and row 127 is
      PROPOSED.
-   - The lead said yes at 15:5x to Tiger's checks and part A in one claim,
+   - The lead said yes (before 15:51) to Tiger's checks and part A in one claim,
      once `gpu` frees the Xbox (about 17:00; the lead sends word). Part A is
      `XenonEthernet/tools/l3s-base.sh`: recorded only, `eth-measure.sh now`
      (never `cycle`). Its guard was tested with a fake `ssh` and no desk: it
