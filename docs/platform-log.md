@@ -4,6 +4,8 @@ Non-GPU platform work on Mac OS X 10.4.11 for the Xbox 360 Slim. GPU results sta
 
 ## Next step
 
+**15:24 (2026-12-14): the temperature look through `gpu`'s OpenGL session ended at 15:22:14, 30 min after `gpu`'s release for the owner's Quake install. Over 1,650 reads the highest values were CPU 74.06, GPU 70.13, eDRAM 64.86 and chassis 43.07 °C, with the fan target 27 to 28. No stop limit was reached. Row 105's G1 did not come together (13.4 min of level 2 on `l3s`, 5.4 on `l3p`), so it stays at 30 min. The values went to the lead. Next: on the lead's word, the look again at `gpu`'s next claim (row 124). Row 107 (I1) waits for the owner. On the lead's word for row 105, write `sc1-temps.sh` and dry-run it.**
+
 **10:27 (2026-12-14): the temperature look during the owner's level 2 session ended at gpu's release (10:26:14). It found no measurable rise in 5.4 min (GPU at most 66.88 °C while drawing, fan target 27), and the values went to the lead. Row 107 (I1, tonight) is written for the owner, and its runner was dry-run to GO with `STORMMIN=420`. Row 72 is marked not next. Row 105 keeps G1 at 30 min and can run on the `l3s` start (row 104). Next: if the owner says yes to row 107, Tiger's checks of `XI1.MKE` under a short claim at a free desk; `firmware` makes `I1.ELF`, and the lead stages it. On the lead's word for row 105, write `sc1-temps.sh` (`sc1-look.sh` plus the stop limits and the storm's end) and dry-run it.**
 
 **10:16 (2026-12-14): the lead's four items of 10:06 answered (entry "the lead's four items of 10:06"). SC-1 with three processors is measured (R1: CPU at most 72.62 °C; idle at 10:11 71.31 °C). Row 105 (SC-1b, the GPU drawing) is proposed. Recommendation: I1 for one night. `smp6r-check.py` now counts across midnight. Next: on the lead's word, write `sc1-temps.sh` (reads every 10 s, the stop limits, a stop file for gpu's loop, the storm's end) and dry-run it behind a fake ssh. The look during the owner's level 2 waits for the lead's yes. Rows 98 and 99 wait until the owner returns to Leopard.**
@@ -626,6 +628,31 @@ make -C XenonPlatform OSX_VERSION=tiger DARLING_SHELL= AS=/usr/bin/as \
 ```
 
 - Firmware passes no boot-args and the console has no working NVRAM. Test builds enable a feature with a personality property in the test mkext, for example `XenonPmapStats`.
+
+## 2026-12-14: the temperature look through `gpu`'s OpenGL session ended; row 105's G1 stays at 30 min (host and looks; 10:47:12 to 15:22:14 by the log, written 15:24 by `date`)
+
+- **`look3.txt` (the lead's yes of 10:42).** 1,650 reads every 10 s, from 10:47:13 to 15:22:05. None was skipped (no quiet claim), there were no gaps and no stop limit was reached. Write failures stayed at 0. The largest rise within 60 s was 1.04 °C (GPU, 14:27:03 to 14:27:43).
+- **The end:** 15:22:14 (the log's END line), 30 min after `gpu`'s release at 14:52:14. `gpu` released because the owner asked for the console at 14:52:08 to install Quake 3 Arena. The lead has held the desk for the owner since 14:52 (quiet=no, looks allowed), so the last 179 reads fell in the lead's hold and not in a claim of `gpu`'s. The lead's terms said "ends at gpu's last release"; the keep mode's 30 min tail went past that.
+- **The highest values, by phase** (°C; the time of the highest read in brackets):
+
+| Phase (desk) | Reads | CPU | GPU | eDRAM | Chassis | Fan target |
+| --- | --- | --- | --- | --- | --- | --- |
+| `gpu` rows 108 to 120 (10:47 to 13:12) | 871 | 71.53 to 73.58 (13:05:03) | 67.78 to 69.96 (13:06:23) | 63.18 to 64.64 | 41.45 to 42.71 | 27, 28 |
+| free (13:12 to 13:23) | 68 | 72.86 to 72.94 | 69.53 to 69.64 | 64.46 to 64.55 | 42.66 to 42.83 | 27 |
+| `gpu` row 121 (13:23 to 13:26) | 19 | 72.83 to 73.58 | 69.64 to 69.90 | 64.44 to 64.77 | 42.78 to 42.94 | 27 |
+| free (13:26 to 13:45) | 111 | 73.08 to 73.43 | 69.74 to 69.87 | 64.67 to 64.77 | 42.91 to 43.07 (13:33:02) | 27 |
+| `gpu` rows 122, 123 (13:45 to 14:52) | 402 | 72.48 to **74.06** (13:46:33) | 68.68 to **70.13** (14:03:42) | 64.06 to **64.86** (13:47:32) | 42.72 to 42.96 | 27, 28 |
+| the lead's hold for the owner (14:52 to 15:22) | 179 | 70.96 to 73.17 | 67.62 to 69.64 | 62.63 to 64.57 | 40.24 to 42.76 | 27 |
+| **All of `look3`** | 1,650 | **74.06** | **70.13** | **64.86** | **43.07** | 27 (28 in 14 reads, 11:13 to 14:32) |
+
+- **What it shows:**
+  - The App GLD runs added no measurable heat. During `gpu`'s claims the GPU's mean was 69.00, 69.78 and 69.54 °C; in the free gaps between them it was 69.58 and 69.81.
+  - Over the afternoon the level rose slowly. The GPU went from 64.99 at the fresh boot (10:30) to about 69.8 by 13:30, then fell to 67.62 during the owner's hold. Why it fell is not known.
+  - On `l3s` the GPU sits about 2 °C above R1's highest on `a3p` (67.75, under the storm, at night). Whether that comes from the Xenos drivers being loaded or from the afternoon's room is not separated.
+  - Every value stayed 5.9 °C or more below row 105's stop limits. The closest was the CPU's 74.06 against 80.00.
+- **Row 104's numbers once more (`look2.txt`).** While level 2 was on (10:31:09 to 10:44:30, 80 reads) the GPU's highest was 68.71 (10:44:23). The look's highest was 68.77 (10:44:52), on software after the GUI restart. My message to the lead at 10:47 said "68.54", which was the last read, not the highest.
+- **Row 105's G1 (30 min of level 2 drawing by `gpu`'s loop): it did not come together.** Level 2 drew with reads for 13.4 min on `l3s` (row 104, the owner's use) and 5.4 min on `l3p` (10:20 to 10:25). Neither reaches the 15 min the row set for a shorter G1. From 10:44:30 on, level 2 was off: `gpu`'s afternoon was OpenGL in application windows, run in short bursts. That is GPU work, but not the steady level 2 load G1 means. So G1 stays at 30 min. The afternoon gives I0 a reference instead: an `l3s` boot at three to five hours sits at CPU 72 to 74 and GPU 69 to 70 °C.
+- A side reading for `firmware`'s row 106: the sensor poll's own time stamp (the Xbox's clock) agreed with this computer's at 10:31:13 and was 44 s behind at 15:22:05. That is about 2,500 ppm slow (the poll can be up to 10 s old, so about ±600 ppm). It matches R0's -2,512.4 ppm.
 
 ## 2026-12-14: the temperature look during row 104 (`l3s`) and through `gpu`'s OpenGL session; `sc1-look.sh` with a keep mode and row 105's stop limits (host and looks; 10:30 to 10:47 by `date`)
 
