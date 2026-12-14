@@ -151,7 +151,12 @@ Newest first.
   under the flat namespace).
 - **Stop:** during queue 124 (Chess, r33, 16:25) the Xbox's SSH went silent (TCP connects, no banner; ping answers).
   Desk note HANG 16:32:51; nothing more done.
-- **Next step:** wait for the owner's look at the Xbox. Then, on the host: (1) for Quake 3, a window check that does not
+- **After the stop:** the owner restarted the Xbox (boot 16:57:51, l3s). My GUI restart of 16:25 had left /etc/ttys's console line
+  `off` (its stop step; the stall came before its start step), so the boot started no loginwindow: HEALTH FAIL until
+  `xbox-gui.sh start` (the lead's word, 17:03:26: desktop after 8.1 s; HEALTH PASS 17:03:49). GPU-OFF removed; vm_stat free
+  16,279, wired 9,677 pages after the GUI start. The stall's cause is open (the lead: the disk path is a candidate). q3.sh and
+  chess.sh now record vm_stat, chess.sh the GUI restart's whole output (`f053b63`). Desk released 17:04.
+- **Next step:** no Xbox work until the lead names a slot. On the host: (1) for Quake 3, a window check that does not
   need the current context (the GLEngine context found from the renderer context or the drawable, U2-style probe on
   Chess first) and a frame end from the GLD's own CGLFlushDrawable path (or the dispatch's swap slot); (2) for Chess, row
   124 again (which calls are refused); (3) the U2 probe and the would-be-move count (decision 40) before any S2 code.
