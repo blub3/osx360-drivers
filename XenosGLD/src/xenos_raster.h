@@ -94,6 +94,8 @@ typedef struct {
   XenosRasterReason reason;          /* XR_OK while everything so far is taken */
   uint32_t drawn, refusedAt;         /* drawings given; the one that gave the reason, from 1 */
   int cleared, clearedDepth, usesDepth;
+  int clearedStencil, usesStencil;   /* S1 (2026-12-14): a stencil clear in the frame; a drawing with the stencil test */
+  uint32_t clearStencil;             /* S1: the clear's value, 8 bits */
   uint32_t clearColor;               /* ARGB */
   float clearDepth;
   uint32_t vertices, batches;

@@ -38,6 +38,10 @@ typedef struct {
      does not run vertex shaders; the test says what the one it loads delivers). A triangle list with 32-byte vertices and
      coordinates then goes through the loaded program. */
   int colorAndUV;
+  /* S1 (2026-12-14): the stencil bits of the D24S8 depth surface, one byte per EDRAM pixel beside the depth word (the model
+     keeps depth as a float word); a test that sets it gives XENOS_EDRAM_TILES * kTilePixels bytes. NULL: stencil is not
+     modelled, as before S1 (the band tests' clears write RB_DEPTHCONTROL 0x8777, stencil on, and never read it back) */
+  uint8_t *stencil;
   /* G-05: textures as GL samples them (sampleGL): tiled 8888, wrap, mirror or clamp, point or bilinear, at any coordinate; a
      program's fetch uses the fetch constant its instruction names. */
   int glTextures;
@@ -428,6 +432,32 @@ static uint32_t blendPixel(Model *m, uint32_t source, uint32_t destination) {
   return result;
 }
 
+/* S1: a stencil operation (XENOS_STENCIL_* order: keep, zero, replace, incr clamp, decr clamp, invert, incr wrap, decr wrap)
+   on the stored byte, through the write mask. */
+static void stencilApply(uint8_t *stored, uint32_t op, uint32_t ref, uint32_t writeMask) {
+  const uint32_t old = *stored;
+  uint32_t next = old;
+  switch (op) {
+    case 1: next = 0; break;
+    case 2: next = ref; break;
+    case 3: next = old == 255 ? 255 : old + 1; break;
+    case 4: next = old == 0 ? 0 : old - 1; break;
+    case 5: next = ~old & 0xff; break;
+    case 6: next = (old + 1) & 0xff; break;
+    case 7: next = (old - 1) & 0xff; break;
+    default: break;
+  }
+  *stored = (uint8_t)((old & ~writeMask) | (next & writeMask));
+}
+
+/* S1: RB_COLOR_MASK's bits 0 to 3 (R, G, B, A, libxenos's xenos_state.h) on an ARGB pixel: the masked channels keep the old
+   value [guess for the hardware: libxenos's order, not seen on hardware]. */
+static uint32_t maskedPixel(uint32_t value, uint32_t old, uint32_t colorMask) {
+  const uint32_t keep = (colorMask & 1 ? 0 : 0x00ff0000u) | (colorMask & 2 ? 0 : 0x0000ff00u) | (colorMask & 4 ? 0 : 0x000000ffu) |
+                        (colorMask & 8 ? 0 : 0xff000000u);
+  return (value & ~keep) | (old & keep);
+}
+
 static void rasterize(Model *m, const Vertex v[3], int textured) {
   uint32_t scissorL = m->regs[0x2081] & 0x7FFF, scissorT = m->regs[0x2081] >> 16 & 0x7FFF;
   uint32_t scissorR = m->regs[0x2082] & 0x7FFF, scissorB = m->regs[0x2082] >> 16 & 0x7FFF;
@@ -539,20 +569,42 @@ static void rasterize(Model *m, const Vertex v[3], int textured) {
         float z = (float)(w[0] * v[0].z + w[1] * v[1].z + w[2] * v[2].z);
         uint32_t zBits, func = control >> 4 & 7;
         uint32_t *depth = tilePixel(m, depthBase, pitch, x, y, 2);
+        uint8_t *stencil = NULL;
         memcpy(&zBits, &z, 4);
         if (depth == NULL) return;
+        if ((control & 1) && m->stencil != NULL) {
+          /* S1: RB_DEPTHCONTROL's STENCIL_ENABLE (bit 0), STENCILFUNC (8), STENCILFAIL (11), STENCILZPASS (14), STENCILZFAIL
+             (17) and RB_STENCILREFMASK's ref, mask and write mask (bits 0, 8, 16), as D3D9 and GL define them: (ref & mask)
+             FUNC (stored & mask), before the depth test [guess for the hardware: libxenos's encoding, from XenosController,
+             whose stencil test ran on hardware; the operations on hardware not seen] */
+          const uint32_t refMask = m->regs[0x210d], ref = refMask & 0xff, mask = refMask >> 8 & 0xff;
+          const uint32_t sFunc = control >> 8 & 7, a = ref & mask;
+          uint32_t b;
+          int sPass;
+          stencil = &m->stencil[depth - &m->edram[0][0]];
+          b = *stencil & mask;
+          sPass = sFunc == 7 || (sFunc == 1 && a < b) || (sFunc == 2 && a == b) || (sFunc == 3 && a <= b) || (sFunc == 4 && a > b) ||
+                  (sFunc == 5 && a != b) || (sFunc == 6 && a >= b);
+          if (!sPass) { stencilApply(stencil, control >> 11 & 7, ref, refMask >> 16 & 0xff); continue; }
+        }
         {                                                /* G-03: every function, as GL's (the stored value is the float written) */
           const float stored = asFloat(*depth);
           const int pass = func == 7 || (func == 1 && z < stored) || (func == 2 && z == stored) || (func == 3 && z <= stored) ||
                            (func == 4 && z > stored) || (func == 5 && z != stored) || (func == 6 && z >= stored);
-          if (!pass) continue;
+          if (!pass) {
+            if (stencil) stencilApply(stencil, control >> 17 & 7, m->regs[0x210d] & 0xff, m->regs[0x210d] >> 16 & 0xff);
+            continue;
+          }
         }
+        if (stencil) stencilApply(stencil, control >> 14 & 7, m->regs[0x210d] & 0xff, m->regs[0x210d] >> 16 & 0xff);
         if (control & 4) *depth = zBits;
-      }
+      } else if ((control & 1) && m->stencil != NULL) { fail(m, "stencil without Z_ENABLE"); return; }
       uint32_t *pixel = tilePixel(m, colorBase, pitch, x, y, 1);
       if (pixel == NULL || m->error) return;
-      if (colorMask == 0xF) *pixel = textured && m->faded ? fadedPixel(m, source, *pixel, replace) : replace ? source : blendPixel(m, source, *pixel);
-      else fail(m, "colour mask");
+      {
+        const uint32_t value = textured && m->faded ? fadedPixel(m, source, *pixel, replace) : replace ? source : blendPixel(m, source, *pixel);
+        *pixel = maskedPixel(value, *pixel, colorMask);
+      }
     }
   }
 }

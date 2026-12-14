@@ -244,6 +244,51 @@ int main(void) {
     for (int f = 0; f < 4; f++) { clear(&ctxA); triangles(&ctxA, 1); flush(&ctxA); }
     expect(stockCalls(XR_SLOT_TRIANGLES, A) == 2 && submits == 2, "shadow: no depth test, no shadow drawing", (long)stockCalls(XR_SLOT_TRIANGLES, A), (long)submits);
   }
+  {   /* S1: Chess's stencil mark (queue 121): ALWAYS, KEEP/KEEP/REPLACE, depth off. The stencil clear reaches Apple's with the
+         depth clear, the stencil-writing drawing is shadowed (colour masked); a stencil test that keeps (all KEEP) is not */
+    static const uint16_t front[4] = {0x207, 0x1e00, 0x1e00, 0x1e01};
+    reset(&ctxA);
+    ctxA.state[XGS_S_STENCIL_TEST] = 1;
+    for (int k = 0; k < 4; k++)
+      for (int side = 0; side < 2; side++) {
+        uint8_t *p = ctxA.state + XGS_S_STENCIL_FUNC + 2 * k + side * XGS_S_STENCIL_BACK;
+        p[0] = (uint8_t)(front[k] >> 8); p[1] = (uint8_t)front[k];
+      }
+    put32(ctxA.state + XGS_S_STENCIL_VALUE_MASK, 0xff); put32(ctxA.state + XGS_S_STENCIL_WRITE_MASK, 0xff);
+    for (int f = 0; f < 6; f++) {
+      uint32_t rc, rt;
+      lastClearMask = 0; maskSeen[XR_SLOT_TRIANGLES] = 99;
+      rc = call(&ctxA, XR_SLOT_CLEAR, XR_CLEAR_COLOR | XR_CLEAR_DEPTH | XR_CLEAR_STENCIL, 0); rt = triangles(&ctxA, 1); flush(&ctxA);
+      if (f < 2) continue;
+      expect(rc == 0 && lastClearMask == (XR_CLEAR_DEPTH | XR_CLEAR_STENCIL), "S1: the clear the GPU's, Apple clears depth and stencil",
+             f, (long)lastClearMask);
+      expect(rt == 0x5a5a && maskSeen[XR_SLOT_TRIANGLES] == 0 && maskOf(A) == 15, "S1: Apple drew the stencil mark with the colour masked",
+             f, (long)maskSeen[XR_SLOT_TRIANGLES]);
+    }
+    expect(submits == 4 && moves == 0 && badFrames == 0, "S1: 4 stencil frames submitted", (long)submits, (long)moves);
+    ctxA.state[XGS_S_STENCIL_PASS + 1] = ctxA.state[XGS_S_STENCIL_PASS + XGS_S_STENCIL_BACK + 1] = 0x00;   /* all KEEP: writes nothing */
+    {
+      const unsigned before = stockCalls(XR_SLOT_TRIANGLES, A), s0 = submits;
+      for (int f = 0; f < 2; f++) { call(&ctxA, XR_SLOT_CLEAR, XR_CLEAR_COLOR | XR_CLEAR_DEPTH | XR_CLEAR_STENCIL, 0); triangles(&ctxA, 1); flush(&ctxA); }
+      expect(stockCalls(XR_SLOT_TRIANGLES, A) == before && submits == s0 + 2, "S1: a stencil test that keeps, no shadow drawing",
+             (long)(stockCalls(XR_SLOT_TRIANGLES, A) - before), (long)(submits - s0));
+    }
+  }
+  {   /* S1: without the shadow a stencil frame is never the GPU's (Apple's stencil would fall behind for a move) */
+    static const uint16_t front[4] = {0x207, 0x1e00, 0x1e00, 0x1e01};
+    setupShadow = 0; setup(0);
+    reset(&ctxA);
+    ctxA.state[XGS_S_STENCIL_TEST] = 1;
+    for (int k = 0; k < 4; k++)
+      for (int side = 0; side < 2; side++) {
+        uint8_t *p = ctxA.state + XGS_S_STENCIL_FUNC + 2 * k + side * XGS_S_STENCIL_BACK;
+        p[0] = (uint8_t)(front[k] >> 8); p[1] = (uint8_t)front[k];
+      }
+    put32(ctxA.state + XGS_S_STENCIL_VALUE_MASK, 0xff); put32(ctxA.state + XGS_S_STENCIL_WRITE_MASK, 0xff);
+    for (int f = 0; f < 6; f++) { call(&ctxA, XR_SLOT_CLEAR, XR_CLEAR_COLOR | XR_CLEAR_DEPTH | XR_CLEAR_STENCIL, 0); triangles(&ctxA, 1); flush(&ctxA); }
+    expect(submits == 0 && stockCalls(XR_SLOT_TRIANGLES, A) == 6, "S1: no shadow, stencil frames all Apple's", (long)submits,
+           (long)stockCalls(XR_SLOT_TRIANGLES, A));
+  }
   setupShadow = 0; setup(0);
 
   /* 4. a toggle every frame (lines in every second frame): never the GPU's, never a move */

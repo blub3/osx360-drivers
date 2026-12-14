@@ -163,6 +163,11 @@ static void plainState(XenosGLDState *s, XenosGLDRaster *rs) {
   rs->depthMask = 1;
   rs->equationRGB = rs->equationAlpha = 0x8006;
   rs->depthFar = 1;
+  /* S1: GL's stencil defaults (ALWAYS, reference 0, all mask bits, KEEP), the back set the same */
+  rs->stencilFunc = rs->backStencilFunc = 0x207;
+  rs->stencilFail = rs->stencilDepthFail = rs->stencilPass = 0x1e00;
+  rs->backStencilFail = rs->backStencilDepthFail = rs->backStencilPass = 0x1e00;
+  rs->stencilValueMask = rs->stencilWriteMask = 0xffffffffu;
 }
 
 /* ---- The reference: GL's rules ---- */
@@ -173,6 +178,30 @@ static unsigned gTexPerspective, gTexPerspectiveRefused, gTexPerspectiveTaken, g
 static unsigned gAlphaDrawings, gAlphaPixels, gAlphaKilled, gAlphaTies, gTexturedPixels, gTexelEdges, gPerspectiveDrawings, gPerspectivePixels, gPerspectiveHalves, gPerspectiveAffine;
 static uint32_t *refColor;
 static float *refDepth;
+static uint8_t *refStencil;                                /* S1: GL's 8 stencil bits */
+static int gStencil;                                       /* S1: the stencil phase (frames clear stencil, drawings test it) */
+static unsigned gStencilFrames, gStencilDrawings, gStencilPixels, gStencilFailed, gStencilDepthFailed, gStencilChanged, gMaskDrawings;
+
+/* S1: GL's stencil operation on 8 bits (GL 1.5 4.1.5; INCR_WRAP and DECR_WRAP from EXT_stencil_wrap), written from the spec */
+static uint32_t stencilOpRef(uint32_t op, uint32_t old, uint32_t ref) {
+  switch (op) {
+    case 0x1e00: return old;
+    case 0: return 0;
+    case 0x1e01: return ref;
+    case 0x1e02: return old == 255 ? 255 : old + 1;
+    case 0x1e03: return old == 0 ? 0 : old - 1;
+    case 0x150a: return ~old & 255;
+    case 0x8507: return (old + 1) & 255;
+    case 0x8508: return (old - 1) & 255;
+    default: return old;
+  }
+}
+
+static void stencilWrite(uint32_t at, uint32_t op, const XenosGLDRaster *rs, uint32_t ref) {
+  const uint32_t old = refStencil[at], wm = rs->stencilWriteMask & 255, next = stencilOpRef(op, old, ref);
+  refStencil[at] = (uint8_t)((old & ~wm) | (next & wm));
+  if (refStencil[at] != old) gStencilChanged++;
+}
 static uint8_t *refUnsure;                                 /* a depth decision too close to call: not compared */
 
 static int64_t snap16(double v) { return (int64_t)floor(v * 16 + 0.5); }
@@ -313,18 +342,38 @@ static void refTriangle(uint32_t width, uint32_t height, const Corner c[3], cons
                          (f == 5 && a8 != r8) || (f == 6 && a8 >= r8);
         if (!pass) { gAlphaKilled++; continue; }
       }
+      /* S1: GL's stencil test after the alpha test, before the depth test (GL 1.5 4.1.5): (ref & mask) FUNC (stored & mask),
+         the reference clamped to the 8 bits; its fail, depth-fail and pass operations through the write mask */
+      const int32_t ref32 = (int32_t)rs->stencilRef;
+      const uint32_t sref = ref32 < 0 ? 0 : ref32 > 255 ? 255 : (uint32_t)ref32;
+      if (s->stencilTest) {
+        const uint32_t vm = rs->stencilValueMask & 255, a = sref & vm, b = refStencil[at] & vm, f = rs->stencilFunc - 0x200;
+        const int pass = f == 7 || (f == 1 && a < b) || (f == 2 && a == b) || (f == 3 && a <= b) || (f == 4 && a > b) ||
+                         (f == 5 && a != b) || (f == 6 && a >= b);
+        gStencilPixels++;
+        if (!pass) { gStencilFailed++; stencilWrite(at, rs->stencilFail, rs, sref); continue; }
+      }
       if (s->depthTest) {
         const float z = (float)(w[0] * c[0].z + w[1] * c[1].z + w[2] * c[2].z), stored = refDepth[at];
         const uint32_t f = rs->depthFunc - 0x200;
-        if (fabsf(z - stored) < 2e-6f) refUnsure[at] = 1;
+        if (fabsf(z - stored) < 2e-6f) refUnsure[at] = 1;     /* also its stencil, and everything later at this pixel */
         const int pass = f == 7 || (f == 1 && z < stored) || (f == 2 && z == stored) || (f == 3 && z <= stored) ||
                          (f == 4 && z > stored) || (f == 5 && z != stored) || (f == 6 && z >= stored);
-        if (!pass) continue;
+        if (!pass) {
+          if (s->stencilTest) { gStencilDepthFailed++; stencilWrite(at, rs->stencilDepthFail, rs, sref); }
+          continue;
+        }
         if (rs->depthMask) refDepth[at] = z;
       }
+      if (s->stencilTest) stencilWrite(at, rs->stencilPass, rs, sref);
       if (texelEdge) { refUnsure[at] = 1; gTexelEdges++; }       /* the fragment survived the alpha and depth tests */
       if (colourTie) { refUnsure[at] = 1; gPerspectiveHalves++; }
-      refColor[at] = blendRef(src, refColor[at], s);
+      {
+        /* S1: GL's colour mask (state bits R 8, G 4, B 2, A 1): the masked channels keep their value */
+        const uint32_t keep = (s->colorMask & 8 ? 0 : 0x00ff0000u) | (s->colorMask & 4 ? 0 : 0x0000ff00u) |
+                              (s->colorMask & 2 ? 0 : 0x000000ffu) | (s->colorMask & 1 ? 0 : 0xff000000u);
+        refColor[at] = (blendRef(src, refColor[at], s) & ~keep) | (refColor[at] & keep);
+      }
     }
 }
 
@@ -386,6 +435,7 @@ static unsigned gTexFrames, gTexDrawings, gTexRefused[XT_REASONS], gTexBatches, 
 static XenosRaster gRaster;
 static Model gModel;
 static uint32_t (*gEdram)[kTilePixels];
+static uint8_t *gStencilMemory;               /* S1: the model's stencil bytes beside EDRAM */
 static unsigned gFrames, gPixels, gUnsure, gTriangles, gTaken, gDepthFrames, gBands2, gOffsets;
 
 typedef struct { uint32_t slot, n; In v[16]; XenosGLDState s; XenosGLDRaster rs; int textured; TexUse use; } Drawing;
@@ -436,6 +486,24 @@ static void randomDrawing(Drawing *d, uint32_t width, uint32_t height, int depth
     d->rs.offsetFill = 1;
     d->rs.offsetFactor = ((float)rnd(9) - 4) / 2;
     d->rs.offsetUnits = ((float)rnd(2001) - 1000) * 200;
+  }
+  if (gStencil) {
+    /* S1: the stencil test at most drawings, every function and operation, references off the 8 bits too, masks full, empty or
+       random; the colour mask now and then (Chess: none, and no alpha) */
+    static const uint32_t ops[8] = {0x1e00, 0, 0x1e01, 0x1e02, 0x1e03, 0x150a, 0x8507, 0x8508};
+    if (rnd(4) != 0) {
+      const uint32_t fail = ops[rnd(8)], zfail = ops[rnd(8)], pass = ops[rnd(8)];
+      d->s.stencilTest = 1;
+      d->rs.stencilFunc = d->rs.backStencilFunc = 0x200 + rnd(8);
+      d->rs.stencilFail = d->rs.backStencilFail = fail;
+      d->rs.stencilDepthFail = d->rs.backStencilDepthFail = zfail;
+      d->rs.stencilPass = d->rs.backStencilPass = pass;
+      d->rs.stencilRef = rnd(8) == 0 ? (uint32_t)((int32_t)rnd(3) * 300 - 300) : rnd(4);     /* mostly small: equal often */
+      d->rs.stencilValueMask = rnd(3) ? 0xffffffffu : rnd(256);
+      d->rs.stencilWriteMask = rnd(3) ? 0xffffffffu : rnd(2) ? 0 : rnd(256);
+      gStencilDrawings++;
+    }
+    if (rnd(4) == 0) { d->s.colorMask = rnd(16); gMaskDrawings++; }
   }
   d->textured = 0;
   if (gTexturing && gTexCount && rnd(2)) {
@@ -508,6 +576,12 @@ static const char *frame(uint32_t width, uint32_t height, uint32_t seed) {
   plainState(&s, &rs);
   rs.clearColor[0] = colorValue(); rs.clearColor[1] = colorValue(); rs.clearColor[2] = colorValue(); rs.clearColor[3] = colorValue();
   rs.clearDepth = depthFrame ? 1.0 - rnd(3) * 0.25 : 1.0;
+  if (gStencil) {                                        /* S1: a stencil clear of its own first, as Chess does (queue 121) */
+    rs.clearStencil = rnd(2) ? rnd(4) : rnd(256) | (rnd(2) ? 0xff00u : 0);   /* bits above the 8 are cut */
+    if (xenos_raster_clear(&gRaster, XR_CLEAR_STENCIL, &s, &rs) != XR_OK) return "stencil clear refused";
+    for (uint32_t i = 0; i < width * height; i++) refStencil[i] = (uint8_t)(rs.clearStencil & 255);
+    gStencilFrames++;
+  }
   if (xenos_raster_clear(&gRaster, XR_CLEAR_COLOR | (depthFrame ? XR_CLEAR_DEPTH : 0), &s, &rs) != XR_OK) return "clear refused";
   const uint32_t clear = (uint32_t)floor(rs.clearColor[3] * 255.0f + 0.5f) << 24 | (uint32_t)floor(rs.clearColor[0] * 255.0f + 0.5f) << 16 |
                          (uint32_t)floor(rs.clearColor[1] * 255.0f + 0.5f) << 8 | (uint32_t)floor(rs.clearColor[2] * 255.0f + 0.5f);
@@ -564,7 +638,7 @@ static const char *frame(uint32_t width, uint32_t height, uint32_t seed) {
   if (depthFrame) gDepthFrames++;
 
   XenosBands plan;
-  xenos_bands_plan(&plan, width, height, gRaster.usesDepth || gRaster.clearedDepth);
+  xenos_bands_plan(&plan, width, height, gRaster.usesDepth || gRaster.clearedDepth || gRaster.usesStencil || gRaster.clearedStencil);
   if (plan.bands > 1) gBands2++;
   memset(gMemory, 0, gMemoryWords * 4);
   XenosRasterMemory m = {0x08210000 + kVertexOffset, 0x08210000 + gPictureOffset, gMemory + kVertexOffset / 4, kCommandOffset - kVertexOffset,
@@ -612,6 +686,7 @@ static const char *frame(uint32_t width, uint32_t height, uint32_t seed) {
   gModel.gpu = 0x08210000;
   gModel.words = gMemoryWords;
   gModel.edram = gEdram;
+  if (gStencil) { gModel.stencil = gStencilMemory; memset(gStencilMemory, 0xA5, XENOS_EDRAM_TILES * kTilePixels); }   /* S1 */
   gModel.exactPositions = 1;                 /* every vertex on the 1/16 grid exactly, as the hardware needs (c3b) */
   gModel.colorAndUV = gModel.glTextures = gTexturing;   /* G-04/G-05: colour and coordinates into the program, GL's sampling */
   if (gTexturing) {
@@ -652,6 +727,7 @@ static const char *frame(uint32_t width, uint32_t height, uint32_t seed) {
       memset(gModel.regs, 0, sizeof gModel.regs);
       memset(gModel.fetch, 0, sizeof gModel.fetch);
       memset(gEdram, 0x5A, XENOS_EDRAM_TILES * sizeof *gEdram);
+      if (gStencil) memset(gStencilMemory, 0x5A, XENOS_EDRAM_TILES * kTilePixels);
     }
     runModel(&gModel, gMemory + kCommandOffset / 4, words);
     if (gModel.error) return gModel.error;
@@ -716,10 +792,33 @@ static void reasons(void) {
   CASE("alpha test ALWAYS", (s.alphaTest = 1, s.alphaFunc = 0x207), XR_SLOT_QUADS, 4, XR_OK);
   CASE("fog", s.fog = 1, XR_SLOT_QUADS, 4, XR_FOG);
   CASE("logic op", s.logicOp = 1, XR_SLOT_QUADS, 4, XR_LOGIC_OP);
-  CASE("stencil", s.stencilTest = 1, XR_SLOT_QUADS, 4, XR_STENCIL);
+  CASE("stencil without a stencil clear", s.stencilTest = 1, XR_SLOT_QUADS, 4, XR_NO_CLEAR);
   CASE("polygon mode line", s.polygonFront = 0x1b01, XR_SLOT_QUADS, 4, XR_POLYGON_MODE);
   CASE("back polygon mode point", s.polygonBack = 0x1b00, XR_SLOT_QUADS, 4, XR_POLYGON_MODE);
-  CASE("colour mask", s.colorMask = 0xE, XR_SLOT_QUADS, 4, XR_MASK);
+  CASE("colour mask without alpha (S1)", s.colorMask = 0xE, XR_SLOT_QUADS, 4, XR_OK);
+  CASE("no colour at all (S1)", s.colorMask = 0, XR_SLOT_QUADS, 4, XR_OK);
+  {                                                  /* S1: the stencil's own refusals, after a stencil clear */
+    static const struct { const char *name; int what; XenosRasterReason want; } cases[] = {
+      {"stencil after its clear (S1)", 0, XR_OK}, {"an unknown stencil operation (S1)", 1, XR_STENCIL},
+      {"an unknown stencil function (S1)", 2, XR_STENCIL}, {"two-sided stencil (S1)", 3, XR_STENCIL},
+      {"a stencil clear through a partial write mask (S1)", 4, XR_CLEAR}};
+    for (unsigned k = 0; k < sizeof cases / sizeof cases[0]; k++) {
+      XenosRasterReason got;
+      plainState(&s, &rs);
+      xenos_raster_begin(&gRaster, 64, 64);
+      if (cases[k].what == 4) rs.stencilWriteMask = 0x7f;
+      got = xenos_raster_clear(&gRaster, XR_CLEAR_COLOR | XR_CLEAR_STENCIL, &s, &rs);
+      if (got == XR_OK) {
+        rs.stencilWriteMask = 0xffffffffu;
+        s.stencilTest = 1;
+        if (cases[k].what == 1) rs.stencilPass = rs.backStencilPass = 0x1234;
+        if (cases[k].what == 2) rs.stencilFunc = rs.backStencilFunc = 0x208;
+        if (cases[k].what == 3) rs.backStencilFail = 0x1e01;
+        got = xenos_raster_draw(&gRaster, XR_SLOT_QUADS, p, 4, &s, &rs, NULL);
+      }
+      expect(got == cases[k].want && xenos_raster_end(&gRaster) == cases[k].want, cases[k].name, got, cases[k].want);
+    }
+  }
   CASE("constant colour factor", (s.blendOn = 1, s.srcRGB = 0x8001), XR_SLOT_QUADS, 4, XR_BLEND);
   CASE("saturate", (s.blendOn = 1, s.srcRGB = 0x308), XR_SLOT_QUADS, 4, XR_BLEND);
   CASE("unknown equation", (s.blendOn = 1, rs.equationAlpha = 0x1234), XR_SLOT_QUADS, 4, XR_BLEND);
@@ -898,6 +997,8 @@ int main(void) {
   refColor = malloc(1920 * 1088 * 4);
   refDepth = malloc(1920 * 1088 * 4);
   refUnsure = malloc(1920 * 1088);
+  refStencil = malloc(1920 * 1088);
+  gStencilMemory = malloc(XENOS_EDRAM_TILES * kTilePixels);
   reasons();
   handChecks();
   handTextures();
@@ -994,6 +1095,32 @@ int main(void) {
     printf("\n");
     expect(gRectTaken >= 200 && gRectOdd * 2 > gRectDrawings && gRectLinear * 3 > gRectDrawings, "enough rectangle drawings",
            gRectTaken, gRectOdd);
+  }
+  /* S1: stencil and colour masks: their own seeds, after the others (whose frames stay as they were) */
+  {
+    const unsigned framesBefore = gFrames, pixelsBefore = gPixels, unsureBefore = gUnsure;
+    gStencil = 1;
+    for (uint32_t i = 0; i < sizeof sizes / sizeof sizes[0]; i++)
+      for (uint32_t seed = 1; seed <= 60; seed++) {
+        const char *problem = frame(sizes[i][0], sizes[i][1], 8000 + seed);
+        if (problem) printf("  stencil %ux%u seed %u: %s\n", sizes[i][0], sizes[i][1], 8000 + seed, problem);
+        expect(problem == NULL, "a stencil frame", seed, i);
+      }
+    for (uint32_t seed = 1; seed <= 4; seed++) {
+      const char *problem = frame(1920, 1080, 9000 + seed);
+      if (problem) printf("  stencil 1920x1080 seed %u: %s\n", 9000 + seed, problem);
+      expect(problem == NULL, "a stencil 1080p frame", seed, 0);
+    }
+    gStencil = 0;
+    printf("stencil (S1): frames %u compared, drawings with the test %u, with a colour mask %u; pixels tested %u, failing the stencil "
+           "test %u, failing the depth test after it %u, stencil values changed %u; pixels compared %u, not compared %u\n",
+           gFrames - framesBefore, gStencilDrawings, gMaskDrawings, gStencilPixels, gStencilFailed, gStencilDepthFailed, gStencilChanged,
+           gPixels - pixelsBefore - (gUnsure - unsureBefore), gUnsure - unsureBefore);
+    expect(gFrames - framesBefore >= 250, "enough stencil frames", gFrames - framesBefore, 0);
+    expect(gStencilDrawings >= 1000 && gMaskDrawings >= 300, "enough stencil and mask drawings", gStencilDrawings, gMaskDrawings);
+    expect(gStencilFailed * 10 >= gStencilPixels && (gStencilPixels - gStencilFailed) * 10 >= gStencilPixels,
+           "stencil tests that pass and fail often", gStencilFailed, gStencilPixels);
+    expect(gStencilDepthFailed >= 1000 && gStencilChanged >= 10000, "depth failures and stencil changes", gStencilDepthFailed, gStencilChanged);
   }
   printf("test-raster: %s (%u checks, %u failures)\n", gFailures ? "FAIL" : "PASS", gChecks, gFailures);
   return gFailures != 0;

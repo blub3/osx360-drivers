@@ -45,6 +45,8 @@ void xenos_raster_begin(XenosRaster *r, uint32_t width, uint32_t height) {
   r->reason = width == 0 || height == 0 || width > XENOS_BANDS_MAX_SIDE || height > XENOS_BANDS_MAX_SIDE ? XR_SIZE : XR_OK;
   r->drawn = r->refusedAt = 0;
   r->cleared = r->clearedDepth = r->usesDepth = 0;
+  r->clearedStencil = r->usesStencil = 0;
+  r->clearStencil = 0;
   r->clearColor = 0;
   r->clearDepth = 1;
   r->vertices = r->batches = 0;
@@ -123,7 +125,27 @@ XenosRasterReason xenos_raster_clear(XenosRaster *r, uint32_t mask, const XenosG
     r->clearedDepth = 1;
     r->clearDepth = rs->clearDepth < 0 ? 0.0f : rs->clearDepth > 1 ? 1.0f : (float)rs->clearDepth;
   }
+  if (mask & XR_CLEAR_STENCIL) {                     /* S1: the 8 bits of the GPU's D24S8 (a part masked off: refused) */
+    if ((rs->stencilWriteMask & 0xff) != 0xff) return refuse(r, XR_CLEAR);
+    r->clearedStencil = 1;
+    r->clearStencil = rs->clearStencil & 0xff;
+  }
   return XR_OK;
+}
+
+/* S1: GL's stencil operation as the GPU's (XENOS_STENCIL_*), or -1. */
+static int stencilOp(uint32_t gl) {
+  switch (gl) {
+    case 0x1e00: return XENOS_STENCIL_KEEP;
+    case 0: return XENOS_STENCIL_ZERO;
+    case 0x1e01: return XENOS_STENCIL_REPLACE;
+    case 0x1e02: return XENOS_STENCIL_INCR_CLAMP;
+    case 0x1e03: return XENOS_STENCIL_DECR_CLAMP;
+    case 0x150a: return XENOS_STENCIL_INVERT;
+    case 0x8507: return XENOS_STENCIL_INCR_WRAP;      /* EXT_stencil_wrap */
+    case 0x8508: return XENOS_STENCIL_DECR_WRAP;
+    default: return -1;
+  }
 }
 
 /* The state of a drawing, or a reason. */
@@ -133,12 +155,32 @@ static XenosRasterReason stateOf(XenosRaster *r, const XenosGLDState *s, const X
     return XR_TEXTURE;
   if (s->fog) return XR_FOG;
   if (s->logicOp) return XR_LOGIC_OP;
-  if (s->stencilTest) return XR_STENCIL;
   if (s->polygonFront != 0x1b02 || s->polygonBack != 0x1b02) return XR_POLYGON_MODE;
-  if (s->colorMask != 0xF) return XR_MASK;
   memset(out, 0, sizeof *out);                  /* batches are compared with memcmp: no stray padding */
   xenos_state_default(out, r->width, r->height);
   out->directXClip = 1;
+  /* S1: GL's colour mask (state bits R 8, G 4, B 2, A 1) as RB_COLOR_MASK's (R 1, G 2, B 4, A 8, libxenos's xenos_state.h);
+     Chess draws its board's stencil mark with none and its reflection without alpha (queue 121) */
+  out->colorMask = (uint8_t)((s->colorMask & 8 ? 1 : 0) | (s->colorMask & 4 ? 2 : 0) | (s->colorMask & 2 ? 4 : 0) | (s->colorMask & 1 ? 8 : 0));
+  if (s->stencilTest) {
+    /* S1: GL's stencil test on the GPU's 8 stencil bits: the functions in GL's order are the GPU's (0x200 + n), the
+       operations mapped; one set for both faces (a back set that differs, two-sided stencil, refused); the reference clamped
+       to 0..255 as GL clamps it to the buffer's bits, the masks cut to 8 bits. The frame must clear its stencil first (as
+       depth). That the drawable has 8 stencil bits is assumed [open: a pixel format without stencil passes every test in GL]. */
+    const int fail = stencilOp(rs->stencilFail), zfail = stencilOp(rs->stencilDepthFail), pass = stencilOp(rs->stencilPass);
+    const int32_t ref = (int32_t)rs->stencilRef;
+    if (rs->stencilFunc < 0x200 || rs->stencilFunc > 0x207 || fail < 0 || zfail < 0 || pass < 0) return XR_STENCIL;
+    if (rs->backStencilFunc != rs->stencilFunc || rs->backStencilFail != rs->stencilFail ||
+        rs->backStencilDepthFail != rs->stencilDepthFail || rs->backStencilPass != rs->stencilPass) return XR_STENCIL;
+    if (!r->clearedStencil) return XR_NO_CLEAR;
+    out->stencil = 1;
+    out->stencilFunc = (uint8_t)(rs->stencilFunc - 0x200);
+    out->stencilFail = (uint8_t)fail; out->stencilDepthFail = (uint8_t)zfail; out->stencilPass = (uint8_t)pass;
+    out->stencilRef = (uint8_t)(ref < 0 ? 0 : ref > 255 ? 255 : ref);
+    out->stencilReadMask = (uint8_t)(rs->stencilValueMask & 0xff);
+    out->stencilWriteMask = (uint8_t)(rs->stencilWriteMask & 0xff);
+    r->usesStencil = 1;
+  }
   if (s->blendOn) {
     const int cs = factor(s->srcRGB), cd = factor(s->dstRGB), as = factor(s->srcA), ad = factor(s->dstA);
     const int ce = equation(rs->equationRGB), ae = equation(rs->equationAlpha);
@@ -437,13 +479,21 @@ static uint32_t buildPart(const XenosRaster *r, const XenosRasterMemory *m, Xeno
   const uint32_t uvOffset = positionBytes(r), uvGpu = m->vertexGpu + uvOffset;
   if (r->reason != XR_OK || !r->cleared || m->vertexBytes < xenos_raster_vertex_bytes(r)) return 0;
   if (r->textures && (m->textureBytes < r->textureBytes || m->memory == NULL || m->textureCpu == NULL)) return 0;
-  if (!xenos_bands_plan(&plan, r->width, r->height, r->usesDepth || r->clearedDepth) || *bandAt >= plan.bands) return 0;
+  if (!xenos_bands_plan(&plan, r->width, r->height, r->usesDepth || r->clearedDepth || r->usesStencil || r->clearedStencil) ||
+      *bandAt >= plan.bands) return 0;
   xenos_state_default(&base, r->width, plan.bandRows);
   base.directXClip = 1;
   clearing = base;
   if (plan.depth) {
     clearing.depthTest = clearing.depthWrite = 1;
     clearing.depthFunc = XENOS_FUNC_ALWAYS;
+    if (r->clearedStencil) {              /* S1: the clear quad writes the clear's stencil value everywhere */
+      clearing.stencil = 1;
+      clearing.stencilFunc = XENOS_FUNC_ALWAYS;
+      clearing.stencilFail = clearing.stencilDepthFail = clearing.stencilPass = XENOS_STENCIL_REPLACE;
+      clearing.stencilRef = (uint8_t)r->clearStencil;
+      clearing.stencilReadMask = clearing.stencilWriteMask = 0xff;
+    }
   }
   if (*bandAt == 0) {
     /* The textures: each level the frame uses, if it is still what it was at its drawing (its revision in the container). */

@@ -264,9 +264,10 @@ uint32_t xenos_gld_app_enter(uint32_t index, const uint32_t *args) {
     if (xenos_gld_app_census_frame && x->policy.frames == xenos_gld_app_census_frame) censusAdd(slot, &s, &rs, args[1], 0);
     why = xenos_raster_clear(x->frame, args[1], &s, &rs);
     {
-      const uint32_t to = act(x, xenos_app_call(&x->policy, why != XR_OK, (args[1] & XR_CLEAR_DEPTH) != 0), stock);
-      if (to == 0 && hooks.depthShadow && (args[1] & XR_CLEAR_DEPTH)) {   /* r20: Apple clears its depth too */
-        ((XenosGLDFunction)(uintptr_t)stock)(context, XR_CLEAR_DEPTH, args[2], args[3], args[4], args[5], args[6], args[7]);
+      const uint32_t kept = args[1] & (XR_CLEAR_DEPTH | XR_CLEAR_STENCIL);    /* S1: Apple's stencil kept in step as its depth */
+      const uint32_t to = act(x, xenos_app_call(&x->policy, why != XR_OK, kept != 0), stock);
+      if (to == 0 && hooks.depthShadow && kept) {      /* r20: Apple clears its depth too; S1: and its stencil */
+        ((XenosGLDFunction)(uintptr_t)stock)(context, kept, args[2], args[3], args[4], args[5], args[6], args[7]);
         x->shadows++;
       }
       return to;
@@ -283,8 +284,12 @@ uint32_t xenos_gld_app_enter(uint32_t index, const uint32_t *args) {
       xenos_gld_read_state(state, &s);
       xenos_gld_read_raster(state, &rs);
       if (xenos_gld_app_census_frame && x->policy.frames == xenos_gld_app_census_frame) censusAdd(slot, &s, &rs, 0, count);
-      depth = s.depthTest != 0;
-      writes = depth && rs.depthMask;
+      /* S1: a stencil test counts as depth for the policy (a frame using it is taken only with the shadow on), and a drawing
+         that can change stencil (the test on, a write mask, an operation other than KEEP) is shadowed as a depth write */
+      depth = s.depthTest != 0 || s.stencilTest != 0;
+      writes = (s.depthTest && rs.depthMask) ||
+               (s.stencilTest && (rs.stencilWriteMask & 0xff) &&
+                (rs.stencilFail != 0x1e00 || rs.stencilDepthFail != 0x1e00 || rs.stencilPass != 0x1e00));
       refused = xenos_raster_draw(x->frame, slot, list, count, &s, &rs, unitOf(state, &s, &tu)) != XR_OK || (depth && !hooks.allowDepth);
     }
     to = act(x, xenos_app_call(&x->policy, refused || x->frame->reason != XR_OK, depth), stock);
