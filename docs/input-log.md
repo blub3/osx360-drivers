@@ -51,7 +51,7 @@ Marks: [measured], [read], [inferred], [unknown], as in `docs/input-controller-s
 - **The lead's conditions:** each run in a slot the lead names, I1 and I2 under the claim, each with its row and criteria first and a dry run behind a fake ssh; I2 and I3 need the owner with a pad at the console, announced by the lead; I2's row carries the receiver's state after the first write and what happens if a call does not return; nothing to the system controller; nothing in /System, no kext, no restart; no slot before `network`'s sitting ends (about 21:45, the lead's word then).
 - Row 144 updated: the owner's go; the base is the boot the lead names (at 20:56 the Xbox ran `network`'s test entry `nw1l`, not `l3s`); about 2 minutes on the Xbox, a slot of 5.
 
-## 2026-12-14 20:58 to 21:12: I2 prepared on the host (padread, row 145)
+## 2026-12-14 20:58 to 21:10: I2 prepared on the host (padread, row 145)
 
 - **Read** (IOUSBFamily-281.4.1 through `gh api`, nothing saved): `IOUSBDevice::SetConfiguration` (needs the device open; removes the interfaces synchronously, then SET_CONFIGURATION with a 5 s timeout; configuration 0 makes no interfaces); `IOUSBDeviceUserClient::clientDied` and `IOUSBInterfaceUserClient::clientClose` (a process that ends has the device, its pipes and interfaces closed); `IOUSBDeviceClass::CreateInterfaceIterator` (needs only an attached device). Study 7.1 updated from inferred to read where it applies.
 - **Made** (`066273c`, pushed):
@@ -67,4 +67,4 @@ I1 (row 144) and I2 (row 145) are ready on the host; nothing runs on the Xbox be
 
 1. **I1:** in the lead's slot, under the claim: `XenonInput/tools/i1-run.sh --go` (about 2 minutes), result into this log and row 144; release with what remains.
 2. **I2:** after I1, and only if its interfaces are 255/93/129 as expected (else row 145 rewritten first): in the slot the lead announces to the owner, under the claim: `i2-run.sh --go` (about 5 minutes, the owner with a paired pad).
-3. **I3 on the host:** `padkeys` (I2's reader posting key and mouse events from a mapping file, in the console user's session, as `desk-drive` does), its mapping written down, its row and a fake-ssh dry run.
+3. **I3 on the host** (paused at 21:11: the 5-hour usage window stood at 90 %, reset at about 21:30, and `network`'s sitting with the owner comes first): `padkeys` (I2's reader posting key and mouse events from a mapping file, in the console user's session, as `desk-drive` does), its mapping written down, its row and a fake-ssh dry run.
