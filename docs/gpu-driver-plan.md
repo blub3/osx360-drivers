@@ -144,8 +144,8 @@ Newest first.
 - **r32/r33 (`ad10acb`):** `app refused call` lines; quoted program paths in the conf.
 - **Quake 3 (the owner's words of 15:38:38):** `tools/gpu/q3.sh`. Queue 125: Quake3.app 1.32c starts windowed at 640x480 on
   Apple's Generic renderer (r_allowSoftwareGL 1, r_fullscreen 0; the source's full-screen fallback switches the display mode
-  first, so q3-pfcheck checks the windowed format before). Queue 126/127: demo four plays correctly at 1.33 frames per
-  second (692 ms a frame, the back end). Queues 128–131: the App GLD sees the window drawable but refuses it ("app window
+  first, so q3-pfcheck checks the windowed format before). Queue 126/127b (the lead renumbered gpu's 127: network's came first; commits `ad10acb` and `ea4d8d5` say 127): demo four
+  plays correctly at 1.33 frames per second (692 ms a frame, the back end). Queues 128–131: the App GLD sees the window drawable but refuses it ("app window
   refused 3"): the game draws by CGL macros, never makes its context current and swaps with CGLFlushDrawable; neither
   keeping the context current in the flushBuffer helper nor a flat-namespace CGLFlushDrawable worked (the game did not run
   under the flat namespace).
