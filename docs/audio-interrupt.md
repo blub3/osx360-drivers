@@ -2350,10 +2350,76 @@ the Xbox, my claim, the owner in the room, the volume as set.**
   three processors, 44.1 kHz music through iTunes, several minutes, and "before the time base is
   known" were all heard clean once, informally.
 
-### Next step
+### Next step (superseded at 20:37 below)
 
 - **Waiting for the lead's slot:** A (T0 of au12, no sound) and B (the tone test, sound, the
   owner's ear), each under my claim between `gpu`'s rows. Run from frozen copies.
 - au12 in a boot of its own (C): only when a restart happens anyway, or with the next XenonAudio
   change. The names are with the lead.
+- A small script fix to consider: the guard step's "driver:" grep should read only this boot.
+
+## 2026-12-14 20:33: the tone test (B) and T0 of au12 (A), run
+
+The owner's words (20:30:12, from the lead): "Yes, I am at the television". That was the go for
+B, with A in the same claim and B first. The boot was the default `l3s` of 16:57:51 (three
+processors; XenonAudio of `au11`). Claimed 20:33:39, released 20:36:49. The 5 s announcement
+went to the lead at 20:33:4x.
+
+**B, the tone test:**
+
+- **First try, 20:33:54, aborted before any sound.** `tone-play` arrived without its execute
+  bit: I had fetched it from the G5 with `cat`. The silent try failed, so the script aborted as
+  designed. Fix: `audio-tone.sh` now runs `chmod 755` on the player after the copy.
+- **Second try, 20:34:10:**
+  - Before the sound: no player process (`iTunesHelper` matched the pattern but plays nothing),
+    the engine stopped (state 0, no clients), 9 copies matching the host's MD5.
+  - The silent try on Tiger: z48 handed over 2.009 s, exit 0.
+  - Sound from 20:34:28 to 20:35:57.
+
+| Part | File | In the file | Handed over | Exit | Clip errors |
+| --- | --- | --- | --- | --- | --- |
+| 1 | p1-48 | 6.000 s | 5.997 s | 0 | 0 |
+| 2 | p2-48 | 6.000 s | 5.997 s | 0 | 0 |
+| 3 | p3-48 | 10.000 s | 9.984 s | 0 | 0 |
+| 4 | p4-48 | 5.000 s | 4.999 s | 0 | 0 |
+| 5 | p5-48 | 4.000 s | 4.005 s | 0 | 0 |
+| 6 | p1-44, p3-44 | 6.000 s, 10.000 s | 5.997 s, 9.983 s | 0 | 0 |
+| 7 | the sentence | | | | 0 in all |
+
+- WindowServer, Finder and Dock were all up afterwards.
+- **By program, B's criteria pass**: the silent try exit 0; every part exit 0 and within 0.1 s
+  (the most is 0.017 s); 0 clip errors; no "not used" line; the desktop up.
+- **The owner's seven answers are still to come** (asked through the lead at 20:36). The verdict
+  of B waits for them.
+- **The time base on this boot:** "Time base from the audio clock: 49873500 ticks/s (run 1, 19
+  wraps, mean period 17023586 ticks, longest tick gap 23872)". The Xbox clock read 20:34:06,
+  about 31 s behind the host, so this was the end of part 1.
+  - Period × 375 / 128 = 49,873,787 ticks/s, bound 23,872 / (18 × 17,023,586) = 78 ppm. That is
+    25 ppm below R-AU, within the bound.
+  - So part 1 played before the time base was known, and parts 2 to 7 after.
+  - No sound of this boot before mine had made a run that counted, `gpu`'s health sounds
+    included. On three processors the engine stops within a second of a sound's end (R-AU: 0.79
+    s), so a short sound stays under 9 wraps. That is an inference from two runs.
+
+**A, T0 of au12: PASS** (no sound, 20:36:23 to 20:36:40):
+
+- `XAU12.MKE` `0c3562bb…` and the stick's `XL3S.MKE` `e50f827d…` have the expected checksums.
+- Tiger's `mkextunpack`: 20 and 20 files, 19 identical; the only difference is XenonAudio's
+  executable (`5b64665b` → `21bf7db3`).
+- The plist is identical: the five keys, no TestKnobs.
+- `kextload -n -t -z`: "appears to be valid", exit 0.
+- The no-load link against the addresses of 35 loaded kexts exits 0
+  (`fish.goldfish64.osx360.XenonAudio.sym` 47,536 bytes).
+- XenonAudio was still loaded, once.
+
+**Left on the Xbox:** `~/osx360-audio/tone` (`tone-play` and 8 WAV files) and
+`~/osx360-audio/au12` (`XAU12.MKE` and the unpacked copies). Nothing was loaded, nothing changed
+in `/System` or on the stick, and the lead's two python processes were left alone.
+
+### Next step
+
+- **The owner's seven answers to the tone test**, from the lead. Then the verdict of B goes here
+  and to the lead.
+- au12 in a boot of its own (C): T0 has passed. It runs only when a restart happens anyway, or
+  with the next XenonAudio change. The names are with the lead.
 - A small script fix to consider: the guard step's "driver:" grep should read only this boot.

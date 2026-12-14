@@ -31,6 +31,7 @@ if [ $DRY = 0 ] && ! echo "$e" | grep -q '"IOAudioEngineState" = 0'; then log "A
 x 'mkdir -p ~/osx360-audio/tone' >/dev/null
 if [ $DRY = 1 ]; then echo "[scp] tone-play and $FILES -> xbox:osx360-audio/tone/" >&2
 else (cd $T && scp -q -o IgnoreUnknown=UseKeychain tone-play $(for f in $FILES; do echo files/$f; done) xbox:osx360-audio/tone/); fi
+x 'chmod 755 ~/osx360-audio/tone/tone-play' >/dev/null
 remote=$(x "cd ~/osx360-audio/tone && for f in tone-play $FILES; do echo \"\$(md5 -q \$f)  \$f\"; done")
 if [ $DRY = 0 ] && [ "$(echo "$remote" | sort)" != "$(sed 's#files/##' $T/host.md5 | sort)" ]; then log "ABORT: copies differ"; echo "$remote"; exit 3; fi
 log "copies: $(echo "$remote" | wc -l) files match the host"
