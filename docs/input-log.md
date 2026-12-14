@@ -112,7 +112,7 @@ Marks: [measured], [read], [inferred], [unknown], as in `docs/input-controller-s
   - The real `--dry` prints the plan and contacts nothing.
 - Not tested: live reading in padview. The G5 has no receiver. The calls are `padread`'s from I2, in the same order, but the module is new code: V2 and V6 test it on the Xbox.
 
-## 2026-12-14 22:17 to 22:40: padview on the Xbox (row 149); the text fault; the plan
+## 2026-12-14 22:17 to 22:27: padview on the Xbox (row 149); the text fault; the plan
 
 - **Row 149** (claimed 22:18, released 22:25:08; record `docs/input-padview-2026-12-14.md`):
   - PASS: V1, V2, V3, V6, V7.
@@ -137,7 +137,7 @@ Marks: [measured], [read], [inferred], [unknown], as in `docs/input-controller-s
   `docs/input-padview-plan.md`: P1 text and triggers, P2 four slots with Identify and Rumble, P3 the mapping file, P4
   editing, P5 Send (padkeys inside padview: the receiver opens for one program at a time).
 
-## 2026-12-14 22:28 to 22:40: P1 on Tiger (row 152): the text fault pictured, the fix installed
+## 2026-12-14 22:28 to 22:34: P1 on Tiger (row 152): the text fault pictured, the fix installed
 
 - **The lead's privacy condition** (22:31): a picture of the Xbox's screen shows the owner's desktop.
   - So padview got `--crop` (build `fe7a9602`, 77,996 bytes; checked on the G5): `padview-pic.sh` cuts each screen
@@ -157,7 +157,7 @@ Marks: [measured], [read], [inferred], [unknown], as in `docs/input-controller-s
 - **Cause, confirmed:** the window's own context on Tiger has a text matrix that is not the identity. Resetting it
   before each label fixes the size. The fresh bitmaps of `cacheDisplayInRect` and of `--snap` never had the fault.
 
-## 2026-12-14 22:34 to 22:45: the owner's second look (row 149 again, the fixed build)
+## 2026-12-14 22:34 to 22:39: the owner's second look (row 149 again, the fixed build)
 
 - **The owner:**
   - 22:34:55: "Can you please show again".
@@ -175,7 +175,7 @@ Marks: [measured], [read], [inferred], [unknown], as in `docs/input-controller-s
   - The LED command, sent only on a join, was not sent. P2's Identify gives it by hand.
   - Why the pad was silent for 55 s is not known [unknown].
 
-## 2026-12-14 22:45 to 23:00: P2 written and drawn on the G5
+## 2026-12-14 22:39 to 22:44: P2 written and drawn on the G5
 
 - **`padusb_rumble`:** the 12-byte command [read: Linux xpad] on the slot's out pipe, with separate "on" and "off"
   buffers, so an "off" is never blocked by a pending "on". The completion finds its slot from the buffer: a
@@ -192,7 +192,7 @@ Marks: [measured], [read], [inferred], [unknown], as in `docs/input-controller-s
   - the window's `mouseDown:` path (no click can be posted on the G5 from here);
   - rumble on a pad.
 
-## 2026-12-14 22:51 to 23:00: P2 on the Xbox (row 154): PASS
+## 2026-12-14 22:51 to 22:56: P2 on the Xbox (row 154): PASS
 
 - **The owner:** 22:51:33, "Then run the padview test with Identify and Rumble". One pad.
 - **Run:** claimed 22:51, released 22:55:26; record `docs/input-p2-2026-12-14.md`.
@@ -205,7 +205,7 @@ Marks: [measured], [read], [inferred], [unknown], as in `docs/input-controller-s
   enabled.
 - **Packets:** the pad left at 7.7 s and joined at 13.7 s, so the LED was sent at the join as well.
 
-## 2026-12-14 23:00 to 23:15: P3, the mapping module
+## 2026-12-14 22:57 to 22:59: P3, the mapping module
 
 - **`XenonInput/tools/padmap.c/.h`:**
   - the mapping file's parser (`[profile NAME]`, `deadzone`, `threshold`, `CONTROL key NAME`, `CONTROL mouse
@@ -221,7 +221,7 @@ Marks: [measured], [read], [inferred], [unknown], as in `docs/input-controller-s
   - counted keys, the trigger threshold, the dead zone edge, the mouse scale and its kept fraction, the release;
   - eight parse errors with their line numbers; two profiles.
 
-## 2026-12-14 23:15 to 23:35: P3 in padview (host and G5 only)
+## 2026-12-14 22:59 to 23:03: P3 in padview (host and G5 only)
 
 - **padview with padmap:**
   - **The map file:** `padmap.txt` beside `padview.app`, written from the built-in profile when missing, or
@@ -246,7 +246,7 @@ Marks: [measured], [read], [inferred], [unknown], as in `docs/input-controller-s
   - the window's own clicks;
   - the Quake 3 binds against the Xbox's `q3config.cfg`.
 
-## 2026-12-14 23:35 to 23:55: Identify that cannot be missed (queue row 155)
+## 2026-12-14 23:03 to 23:06: Identify that cannot be missed (queue row 155)
 
 - **The owner** (about 23:01, through the lead): "I honestly didn't notice anything when I clicked identify. Can I try
   again?" So in row 154 the three LED commands returned 0x0, but the ring showed no change to the eye.
@@ -275,7 +275,7 @@ I1 passed (21:13, row 144). I2 ran (21:34, row 145): a pad read under Tiger; the
    - The two-pad row waits for a second pad: both boxes live, Identify tells them apart, one leaving leaves the other.
 2. **Row 155** (the Identify look, one pad, about 3 min): waits for the lead's slot. After it: the record, the RAN line,
    and the owner's words on the ring.
-3. **P3 next: the console row** (padview `af2ea60b` on the G5; the design and host results are in the entry of 23:15).
+3. **P3 next: the console row** (padview `af2ea60b` on the G5; the design and host results are in the entry of 22:59).
    - **The Quake 3 binds:** read the Xbox's `q3config.cfg` with a look, when the desk is free and not quiet, and
      correct `pm_quake3_text`. It lives where gpu's Quake 3 keeps it: ask gpu's note or the lead for the path.
    - **The runner:**
