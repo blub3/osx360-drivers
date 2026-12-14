@@ -62,6 +62,16 @@ state=$(xbox 'echo $(sysctl -n hw.availcpu) $(kextstat | grep -c "XenosGPU ") $(
 say "start check: 3 processors, XenosGPU and XenosAccel loaded"
 sysbase=$(xbox 'wc -l < /var/log/system.log' | tr -dc 0-9); [ -n "$sysbase" ] || sysbase=0
 
+# staging before anything changes on the Xbox (b7de7d9 copied through ssh -n: nothing arrived; a level-2 start was spent)
+xboxin() { timeout "${T:-60}" ssh $S xbox "$1"; }     # with standard input
+if [ $DRY = 1 ]; then echo "DRY copy g5:$DRIVE ($DRIVE_MD5) and tools/gpu/scenes/0[2-9]-*.txt to xbox:$R" >&2; else
+  (set -o pipefail; timeout 60 ssh $S g5 "cat $DRIVE" | xboxin "rm -rf $R && mkdir -p $R && cat > $R/desk-drive && chmod 700 $R/desk-drive && [ \$(md5 -q $R/desk-drive) = $DRIVE_MD5 ]") || { say "not started: copy or checksum of desk-drive"; exit 2; }
+  for f in "$here"/tools/gpu/scenes/0[2-9]-*.txt; do
+    xboxin "cat > $R/$(basename "$f") && [ \$(md5 -q $R/$(basename "$f")) = $(md5sum < "$f" | cut -c1-32) ]" < "$f" || { say "not started: copy of $(basename "$f")"; exit 2; }
+  done
+fi
+say "staged: desk-drive and scenes 02 to 09 in $R, checksums equal"
+
 # 2. level 2 r19 with the direct check
 note "GUI restart onto level 2 r19 now (q83-run.sh eye e, ONE_CPU_OK=1 for this run; nobody at the console)"
 D=; [ $DRY = 1 ] && D=--dry
@@ -94,10 +104,6 @@ request_check() { xbox "sudo touch /var/tmp/xenos-direct-check && sudo chown win
 if [ -z "$FAILED" ]; then
   watch "the start"
   # 3. the desktop by program in place of the owner's 10 minutes
-  if [ $DRY = 1 ]; then echo "DRY copy g5:$DRIVE ($DRIVE_MD5) and tools/gpu/scenes/0[2-9]-*.txt to xbox:$R" >&2; else
-    (set -o pipefail; timeout 60 ssh $S g5 "cat $DRIVE" | xbox "rm -rf $R && mkdir -p $R && cat > $R/desk-drive && chmod 700 $R/desk-drive && [ \$(md5 -q $R/desk-drive) = $DRIVE_MD5 ]") || fail "copy or checksum of desk-drive"
-    for f in "$here"/tools/gpu/scenes/0[2-9]-*.txt; do xbox "cat > $R/$(basename "$f")" < "$f" || fail "copy of $(basename "$f")"; done
-  fi
   end=$(( $(date +%s) + DRIVE_MIN * 60 )); pass=0
   while [ -z "$FAILED" ] && [ $(date +%s) -lt $end ]; do
     pass=$((pass + 1))
