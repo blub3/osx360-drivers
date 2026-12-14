@@ -93,15 +93,28 @@ Marks: [measured], [read], [inferred], [unknown], as in `docs/input-controller-s
 - So I2's C4 is **not tried**, not a decoding fault: the verdict stays FAIL as the criteria say, and the triggers are still owed. The LED command worked by the owner's eye (one quadrant lit). Row 145 says so.
 - **New task from the lead (from the owner's wish), before I3:** `padview`, a Tiger program in the console user's session that shows the pad: the 15 buttons lighting while pressed, the two sticks as moving dots, the two triggers as bars, the slot and the status from the packets. The lead's conditions: built on the G5 for Tiger on PowerPC (10.4 SDK; Cocoa or Carbon, verified on the G5 first); a replay mode first (recorded packets from tonight's run), which is also its test; the reader is `padread`'s code with the same open, configure and put-back, the put-back also on quit and on a signal; started in the console user's session as `gpu`'s tools start GUI programs (read only); nothing in /System or /Library, the app in a folder of `input`'s in the home folder; no kext; its row with criteria first; a fake-ssh dry run; then the minutes and the owner's steps to the lead. It is also the triggers' test.
 
+## 2026-12-14 21:51 to 22:08: padview built and tested on the G5; queue row 149
+
+- **Built** (on the G5 in `~/osx360-build/input/`, ppc, 10.4u SDK; md5 `4394df10cff7aa080b03aa1cc5e41767`, 73,480 bytes):
+  - `padusb.c`/`.h`: `padread`'s open, configure-if-unconfigured and put-back as a module, with the same step lines and the 10 s watchdog. `padread` itself is unchanged.
+  - `padview.m`: Cocoa without a nib. The drawing is Quartz, the same code for the window and for PNG pictures.
+  - `padview-bundle.sh` makes `padview.app`, which reads its arguments from `padview.args` next to it when started by `open`.
+- **How `gpu` starts GUI programs** (read only, `tools/gpu/chess.sh` on `gpu/xenos-driver`): a wrapper app started by `open` from SSH in the console session. padview is its own app, so it needs no wrapper.
+- **Tests on the G5** (Leopard, its console session) [measured]:
+  - Replay pictures (`--snap`, no screen), each checked by eye:
+    - tonight's I2 record at 0.2, 1, 46.75 (up lit), 57.2, 70.6, 84.9 and 87 s;
+    - a made-up file covering what I2 lacks: triggers 128/255 and 255/64, all 15 buttons at once, the sticks in the corners, and a second slot that changes the ring and stays shown after the first one leaves.
+  - The window: started by `open` with a replay, visible, key window, the app active, its own picture drawn through AppKit. `screencapture` over SSH writes nothing on Leopard, so `--shot`/`--end-shot` take the picture from inside.
+  - Quit at the time limit, on SIGTERM, and on a quit request (the same path as Cmd-Q): each ran the end (summary and `done, exit 0`), with no process left.
+  - The runner's replay step done by hand: passed.
+- **Runner** `padview-run.sh` (row 149):
+  - `padview-fake-test.sh`: 20 of 20 cases; three planted faults (trigger threshold, quit kind, window line) each caught.
+  - The real `--dry` prints the plan and contacts nothing.
+- Not tested: live reading in padview. The G5 has no receiver. The calls are `padread`'s from I2, in the same order, but the module is new code: V2 and V6 test it on the Xbox.
+
 ## Next step
 
 I1 passed (21:13, row 144). I2 ran (21:34, row 145): a pad read under Tiger; the triggers were not tried (the owner, 21:50).
 
-1. **padview** (the lead's task of 21:51, from the owner's wish). The plan:
-   - the reader moved out of `padread.c` into a shared `padusb.c` (open, configure only if unconfigured, the pad interfaces, async reads on a CFRunLoop, the put-back of study 7.1), used by padview and later padkeys; `padread` stays as tested;
-   - drawing in plain Quartz (CGContext), so the same code draws into the window and, headless, into a PNG (`--snapshot`), which is the test on the G5 over SSH: no window server needed;
-   - a replay mode that feeds recorded packets: tonight's report, join and leave lines from `docs/input-i2-2026-12-14.md`, encoded back into 29-byte packets;
-   - a Cocoa shell (NSApplication, one window, a custom view, a 30 Hz timer), no nib; quit, SIGTERM, SIGINT, SIGHUP and an auto-quit after N s all run the put-back; a summary (buttons seen, axes min and max, triggers max) at quit for the criteria;
-   - how `gpu` starts GUI programs on Tiger: read its tools first (`tools/gpu/*.sh`, `desk-drive`), read only;
-   - the app in `~/osx360-input/` on the Xbox; its row (the owner's view of each control; the state after quit equals before) and a fake-ssh dry run.
+1. **padview** (row 149): built, tested on the G5, dry-run; waits for the lead's slot with the owner (`padview-run.sh --go` under the claim, PV_START_AT for the time told to the owner; about 7 minutes). After it: the record `docs/input-padview-2026-12-14.md`, the owner's V8 words from the lead, row 149's RAN line.
 2. **I3** (`padkeys`) after padview, on the shared reader.

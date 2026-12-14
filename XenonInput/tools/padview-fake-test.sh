@@ -1,0 +1,209 @@
+#!/bin/bash
+# padview-fake-test.sh: runs padview-run.sh in its cases behind a fake ssh and a fake desk, as i2-fake-test.sh does
+# for i2-run.sh. Neither the Xbox nor the G5 is contacted: the fake ssh is first on PATH (checked before each case)
+# and answers from stubs by the remote script's first line ("# pv:<step>"); -n gives no input, as the real one does.
+#
+#   padview-fake-test.sh            all cases; exit 0 when every case passes
+#   padview-fake-test.sh CASE...    only these
+#   PV_FAKE_SHOW=1 padview-fake-test.sh ...   also print what the runner printed
+set -u
+here=$(cd "$(dirname "$0")" && pwd)
+runner=${PV_RUNNER:-$here/padview-run.sh}   # another runner only to show that the cases catch a fault
+work=$(mktemp -d) || exit 2
+trap 'rm -rf "$work"' EXIT
+fake=$work/bin
+mkdir -p "$fake"
+printf 'fake padview for padview-fake-test\n' > "$work/padview"
+printf 'another build\n' > "$work/padview-other"
+fixture_md5=$(md5sum < "$work/padview" | cut -d' ' -f1)
+
+cat > "$fake/ssh" <<'EOF'
+#!/bin/bash
+n=0; host=
+while [ $# -gt 0 ]; do
+  case $1 in
+    -n) n=1; shift ;;
+    -o|-i|-p|-l|-F) shift 2 ;;
+    -*) shift ;;
+    *) host=$1; shift; break ;;
+  esac
+done
+cmd="$*"
+first=$(printf '%s\n' "$cmd" | head -1)
+printf 'host=%s n=%s first=%s\n' "$host" "$n" "$first" >> "$FAKE_DIR/calls.log"
+[ $n = 1 ] && exec < /dev/null
+case $host in xbox|g5) ;; *) echo "fake ssh: unknown host '$host'" >&2; exit 255 ;; esac
+has() { case " $FAKE_CASE " in *" $1 "*) return 0 ;; esac; return 1; }
+
+state() {   # $1: before or after
+  echo "time 2026-12-14 22:30:00"
+  echo "system Mac OS X 10.4.11; processors running 3"
+  echo "22:30  up 1:19, 2 users, load averages: 0.40 0.30 0.20"
+  has no-device || echo 'node: "sessionID" = 42 "locationID" = 88080384 "USB Address" = 2'
+  if [ "$1" = after ] && has putback-fail; then echo "interfaces 4"; else echo "interfaces 0"; fi
+  echo "user clients 0"
+  echo "crash logs 20"
+  echo "system.log lines 3300"
+  echo "padview processes 0"
+  if has no-console; then echo "console login no"; else echo "console login yes"; fi
+  echo "WindowServer 1; loginwindow 1; Finder 1; Dock 1; ScreenSaverEngine 0; "
+}
+
+live_log() {
+  echo "padview: the receiver 045e:02aa, 300 s at most; never a reset, nothing to the system controller"
+  echo "   0.000 step: find the device 045e:02aa"
+  echo "   0.004   -> 0x00000000 ok"
+  echo "state before: interfaces 0 (not configured); configuration value 1"
+  echo "   0.013 step: SetConfiguration(1): the first write"
+  echo "   0.268   -> 0x00000000 ok"
+  echo "   0.300 reading on 4 slots"
+  echo "padview: padusb_open 0"
+  if ! has no-join; then
+    echo "   0.302 slot 0 join (08 80)"
+    echo "   0.302 slot 0 LED command sent: 00 00 08 42, 0x00000000"
+    echo "   6.000 slot 0 report: buttons up; lt 0 rt 0; left 0 0; right 0 0"
+  fi
+  echo "  10.000 window: visible 1, number 12, miniaturized 0, key 1, app active 1, frame 192 252 640 462; shot ~/osx360-input/run/live-10s.png written"
+  if has killed; then echo " 330.000 padview: a signal: quit"
+  elif has time-up; then echo " 300.000 padview: the time is up: quit"
+  else echo "  95.000 padview: quit (the menu, the window or a quit request)"; fi
+  echo "  95.010 window: visible 1, number 12, miniaturized 0, key 1, app active 1, frame 192 252 640 462; shot ~/osx360-input/run/live-end.png written"
+  echo "  95.020 put back: begin"
+  echo "  95.400 step: SetConfiguration(0): back to not configured"
+  if has putback-fail; then echo "  95.410   -> 0xe00002ed"; echo "state after: interfaces 4 (before 0): NOT as found"
+  else echo "  95.410   -> 0x00000000 ok"; echo "state after: interfaces 0 (before 0)"; fi
+  if ! has no-join; then
+    b="15 of 15 (up down left right start back lstick rstick lb rb xbox a b x y)"
+    has buttons-14 && b="14 of 15 (up down left right start back lstick rstick lb rb a b x y)"
+    lt=255; has triggers-low && lt=200
+    echo "summary slot 0: joins 1 leaves 0 reports 900 info 1 status 10 other 2 short 0"
+    echo "summary slot 0: buttons $b; lt max $lt rt max 254; left x -32768..32767 y -32768..32767; right x -32768..32767 y -32768..32767"
+  fi
+  if has putback-fail; then echo "padview: done, exit 2"; else echo "padview: done, exit 0"; fi
+}
+
+if [ "$host" = g5 ]; then
+  case $cmd in
+    "cat osx360-build/input/padview") if has g5-md5; then cat "$FAKE_DIR/padview-other"; else cat "$FAKE_DIR/padview"; fi; exit 0 ;;
+  esac
+  echo "UNEXPECTED g5: $first" >> "$FAKE_DIR/calls.log"; exit 97
+fi
+
+case $first in
+  "# pv:state") state before; exit 0 ;;
+  "# pv:after")
+    state after
+    if has usb-log; then echo "new usb lines 1"; echo "  log: Dec 14 22:31:01 <host> kernel[0]: USBF: an error"; else echo "new usb lines 0"; fi
+    exit 0 ;;
+  "# pv:copy "*)
+    if has copy-bad; then cat > /dev/null; echo 00000000000000000000000000000000; else md5sum | cut -d' ' -f1; fi
+    exit 0 ;;
+  "# pv:bundle")
+    echo "bundle: ./padview.app"
+    if has bundle-bad; then echo "bundle md5 ffffffffffffffffffffffffffffffff"; else echo "bundle md5 $FAKE_MD5"; fi
+    exit 0 ;;
+  "# pv:replay")
+    if has replay-hang; then sleep 10; exit 0; fi
+    echo "open exit 0"; echo "replay waited 23 s; padview processes 0"; echo "interfaces after the replay 0"; exit 0 ;;
+  "# pv:live")
+    if has live-hang; then sleep 10; exit 0; fi
+    echo "open exit 0"
+    if has killed; then echo "live waited 330 s; padview processes 1"; echo "still running: SIGTERM"; echo "padview processes 0"
+    else echo "live waited 96 s; padview processes 0"; fi
+    exit 0 ;;
+  "# pv:hang") echo "still running: pid 4242 state S"; echo "padview processes after the look 0"; exit 0 ;;
+  "# pv:fetch replay.log")
+    echo "padview: a replay, 22 s at most; no device touched"
+    echo "padview: replay of 534 packets from ~/osx360-input/replay-i2.txt"
+    echo "   0.302 slot 0 join (08 80)"
+    has replay-nowindow || echo "  18.000 window: visible 1, number 11, miniaturized 0, key 1, app active 1, frame 192 252 640 462; shot ~/osx360-input/run/replay-18s.png written"
+    echo "  22.010 padview: the time is up: quit"
+    echo "padview: done, exit 0"
+    exit 0 ;;
+  "# pv:fetch live.log") live_log; exit 0 ;;
+  "# pv:fetch "*.png) printf 'PNG fake\n'; exit 0 ;;
+  "# pv:clean") echo "clean: run files removed; kept: padview.app replay-i2.txt "; exit 0 ;;
+esac
+case $cmd in
+  "date; uptime") echo "Mon Dec 14 22:35:30 CET 2026"; echo "22:35  up 1:24, 2 users"; exit 0 ;;
+  "ps -axc -o command") echo COMMAND; echo WindowServer; echo loginwindow; echo Finder; has health-fail || echo Dock; exit 0 ;;
+  *CrashReporter*) echo 20; exit 0 ;;
+  "ls /Library/Logs/panic.log") exit 1 ;;
+  cat) cat; exit 0 ;;
+  say*) exit 0 ;;
+esac
+echo "UNEXPECTED xbox: $first" >> "$FAKE_DIR/calls.log"; exit 97
+EOF
+
+cat > "$fake/desk.sh" <<'EOF'
+#!/bin/bash
+case ${1:-} in
+  holder) [ -n "$FAKE_HOLDER" ] && echo "$FAKE_HOLDER" || exit 1 ;;
+  check)
+    c=$(( $(cat "$FAKE_DIR/checks" 2>/dev/null || echo 0) + 1 )); echo $c > "$FAKE_DIR/checks"
+    case " $FAKE_CASE " in *" claim-lost "*) [ $c -ge 2 ] && { echo "desk: the Xbox is free; '$2' has no claim" >&2; exit 1; } ;; esac
+    [ "${2:-}" = "$FAKE_HOLDER" ] || { echo "desk: the Xbox is held by '$FAKE_HOLDER', not by '${2:-}'" >&2; exit 1; } ;;
+  state) echo "booted 12-14 21:11:22; (fake desk)" ;;
+  *) echo "fake desk: $*" >&2; exit 2 ;;
+esac
+EOF
+chmod +x "$fake/ssh" "$fake/desk.sh"
+
+# case: name|mode|holder|exit|checks: +TEXT printed, -TEXT not printed, calls:PATTERN=N lines in the call log
+CASES=(
+  "pass|--go|input|0|+PADVIEW PASS by V1 to V7|+V1 PASS|+V2 PASS|+V3 PASS|+V4 PASS|+V5 PASS|+V6 PASS: ended by quit (the menu|+V7 PASS|+OWNER: the window|+pictures: live-10s.png live-end.png replay-18s.png|calls:n=0 first=# pv:copy=3|calls:first=# pv:replay=1|calls:first=# pv:live=1|calls:first=# pv:fetch=5|calls:first=# pv:clean=1|calls:first=say=1|calls:UNEXPECTED=0"
+  "dry|--dry|input|0|+--go would run|+# pv:live|+--seconds 300|calls:host==0"
+  "not-holder|--go|gpu|1|+refused|calls:host==0"
+  "g5-md5|--go|input|1|+PADVIEW NOT RUN: md5 differs from the pinned build|calls:host=xbox=0"
+  "no-device|--go|input|1|+PADVIEW NOT RUN: 0 devices|calls:first=# pv:copy=0"
+  "no-console|--go|input|1|+PADVIEW NOT RUN: nobody is logged in at the console|calls:first=# pv:copy=0"
+  "copy-bad|--go|input|1|+PADVIEW NOT RUN|calls:first=# pv:bundle=0|calls:first=# pv:replay=0|calls:first=# pv:clean=1|calls:first=say=1"
+  "bundle-bad|--go|input|1|+PADVIEW NOT RUN: the bundle was not made|calls:first=# pv:replay=0|calls:first=# pv:clean=1"
+  "replay-nowindow|--go|input|1|+V1 FAIL|+the live step is not run|+PADVIEW NO LIVE|calls:first=# pv:live=0|calls:first=# pv:after=1|calls:first=# pv:clean=1"
+  "replay-hang|--go|input|1|+HANG: the replay check gave no answer in 2 s|+V1 FAIL|calls:first=# pv:hang=1|calls:first=# pv:live=0|calls:first=# pv:clean=1"
+  "claim-lost|--go|input|1|+the claim is gone: no live step|+V1 PASS|calls:first=# pv:live=0|calls:first=# pv:clean=1"
+  "live-hang|--go|input|1|+HANG: no answer in 2 s|+V6 FAIL|+PADVIEW FAIL|calls:first=# pv:hang=1|calls:first=# pv:clean=1"
+  "no-join|--go|input|1|+V3 FAIL|+V4 FAIL|+PADVIEW FAIL|-PADVIEW PASS"
+  "buttons-14|--go|input|1|+V4 FAIL|+V5 PASS|+PADVIEW FAIL"
+  "triggers-low|--go|input|1|+V4 PASS|+V5 FAIL|+PADVIEW FAIL"
+  "killed|--go|input|1|+still running: SIGTERM|+V6 FAIL: ended by a signal: quit|+PADVIEW FAIL"
+  "time-up|--go|input|0|+V6 PASS: ended by the time is up: quit|+PADVIEW PASS"
+  "putback-fail|--go|input|1|+NOT as found|+V6 FAIL|+PADVIEW FAIL"
+  "usb-log|--go|input|1|+new usb lines 1|+V6 FAIL|+PADVIEW FAIL"
+  "health-fail|--go|input|1|+HEALTH FAIL: Dock not running|+V7 FAIL|+PADVIEW FAIL"
+)
+
+want=" $* "
+total=0; passed=0
+for c in "${CASES[@]}"; do
+  IFS='|' read -r -a f <<< "$c"
+  name=${f[0]} mode=${f[1]} holder=${f[2]} code=${f[3]}
+  [ $# -gt 0 ] && case $want in *" $name "*) ;; *) continue ;; esac
+  total=$((total + 1))
+  d=$work/$name; mkdir -p "$d/out"; cp "$work/padview" "$work/padview-other" "$d/"; : > "$d/calls.log"
+  if [ "$(PATH=$fake:$PATH command -v ssh)" != "$fake/ssh" ]; then echo "padview-fake-test: the fake ssh is not first on PATH; stopped" >&2; exit 2; fi
+  out=$(PATH=$fake:$PATH FAKE_DIR=$d FAKE_CASE=$name FAKE_HOLDER=$holder FAKE_MD5=$fixture_md5 OSX360_DESK_SH=$fake/desk.sh \
+        XBOX_TEST_OUT=$d/out PV_MD5=$fixture_md5 PV_LIVE_TIMEOUT=2 PV_REPLAY_TIMEOUT=2 PV_START_AT=$(date +%s) \
+        timeout 120 "$runner" "$mode" 2>&1)
+  rc=$?
+  sleep 0.2   # the runner's tee
+  [ -f "$(ls -d "$d"/out/pv-*/run.txt 2>/dev/null | head -1)" ] && out="$out
+$(cat "$d"/out/pv-*/run.txt)"
+  bad=""
+  [ "$rc" = "$code" ] || bad="$bad exit $rc (want $code);"
+  for chk in "${f[@]:4}"; do
+    case $chk in
+      +*) printf '%s\n' "$out" | grep -qF -- "${chk#+}" || bad="$bad missing '${chk#+}';" ;;
+      -*) printf '%s\n' "$out" | grep -qF -- "${chk#-}" && bad="$bad printed '${chk#-}';" ;;
+      calls:*)
+        spec=${chk#calls:}; pat=${spec%=*}; n=${spec##*=}
+        got=$(grep -cF -- "$pat" "$d/calls.log")
+        [ "$got" = "$n" ] || bad="$bad calls '$pat' $got (want $n);" ;;
+    esac
+  done
+  [ -n "${PV_FAKE_SHOW:-}" ] && printf '%s\n' "$out" | awk '!seen[$0]++' | sed 's/^/    | /'
+  if [ -z "$bad" ]; then passed=$((passed + 1)); echo "case $name: PASS (exit $rc, $(wc -l < "$d/calls.log") ssh calls)"
+  else echo "case $name: FAIL:$bad"; printf '%s\n' "$out" | awk '!seen[$0]++' | sed 's/^/    | /' | tail -30; fi
+done
+echo "padview-fake-test: $passed of $total cases passed"
+[ "$passed" = "$total" ]
