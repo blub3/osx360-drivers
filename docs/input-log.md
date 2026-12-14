@@ -209,8 +209,40 @@ Marks: [measured], [read], [inferred], [unknown], as in `docs/input-controller-s
 
 I1 passed (21:13, row 144). I2 ran (21:34, row 145): a pad read under Tiger; the triggers were not tried (the owner, 21:50).
 
-1. **P2 done** (row 154 PASS). Add the owner's eye and hand to the record when the lead passes them on. The two-pad row
-   waits for a second pad: both boxes live, Identify tells them apart, one leaving leaves the other.
-2. **P3, the mapping file** (`docs/input-padview-plan.md`): a text file in `~/osx360-input`, with a quake3 default
-   profile, read and shown in padview, no key sent yet.
+1. **P2 done.**
+   - Row 154 PASS. The owner, 22:55:17: "Padview worked, rumble worked. I closed the app we can continue". The rumble
+     was felt; the ring on Identify is not named in those words, so it stays open.
+   - The two-pad row waits for a second pad: both boxes live, Identify tells them apart, one leaving leaves the other.
+2. **P3, now on the host: the mapping from pad to keys and mouse, with a Quake 3 profile, and the Send switch** (the
+   lead, 22:56). The design to write in `padview.m` and a new `padmap.c/.h`:
+   - **File:** `~/osx360-input/padmap.txt`, plain text, one line per control: `<control> key <name>` or
+     `<control> mouse <dx|dy|button1|button2> [scale]`.
+     - Controls: the 15 buttons (`a b x y lb rb back start xbox lstick rstick up down left right`); `lt` and `rt` with
+       a threshold; the four stick axes, each with a dead zone.
+     - `[profile quake3]` sections, the first one the default.
+     - If the file is missing, padview writes the built-in quake3 profile there.
+   - **Quake 3 default** [to be checked against Quake 3's default binds]:
+     - left stick: w a s d;
+     - right stick: the mouse (dx, dy);
+     - rt: mouse button1 (fire);
+     - lt: mouse button2;
+     - a: space (jump);
+     - b: c (crouch);
+     - x: r;
+     - y: tab (scores);
+     - lb and rb: the previous and next weapon keys (`[` and `]`);
+     - start: escape;
+     - back: tab;
+     - d-pad: the 1 to 4 weapon keys.
+   - **In the window:** each control's mapped key or mouse action printed beside it (a small label); the profile's
+     name; a "Send: off" switch in the strip (off at each start).
+   - **Send on:** events through `CGPostKeyboardEvent` and `CGPostMouseEvent` (Tiger 10.4 API) to the front app, only
+     on changes. Key down and up pair up; on quit, on Send off, and on a leave, every key still down is released.
+   - **Host tests:**
+     - parse tests on the G5 (a fake file; the built-in profile written and read back);
+     - `--snap` pictures with the labels;
+     - a `--dry-send` that logs the events instead of posting them, so a replay checks the whole mapping
+       without posting anything.
+   - **The console row (later):** Send on with TextEdit in front, then Quake 3 if gpu's state allows. Needs the
+     owner and one pad.
 3. **P4 and P5** in the order of `docs/input-padview-plan.md`.
