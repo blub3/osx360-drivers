@@ -133,6 +133,25 @@ The tasks of `docs/GPU-DRIVER-ROADMAP.md`. Update a row exactly as the rows abov
 
 Newest first.
 
+### 2026-12-14 22:38–23:15: queue row 153 (Quake 3 on r43), the stop rule, App GLD r44
+
+- **Row 153** (r43, the owner at the console, from 22:56:21): the XT_BORDER refusal is gone. Frame 4 is now refused
+  with XT_LEVELS. On the way, two failure lines: "app build failed 0 1" and "app move failed". The drawings recorded
+  before the refusal were moved to the GPU, the build gave nothing for the frame's one band, and the context went back
+  to Apple's renderer. HEALTH PASS, wired 10,339. Under the night's stop rule, gpu's hardware rows stop until the line
+  is explained (one message to the lead, 22:59).
+- **Likely causes, both capacity limits:**
+  - A band longer than one submission: 4,096 words; a part ends only between bands (xenos_raster.h says so). Frame 4
+    had about 729 calls on slot 0x12, against frame 3's 137.
+  - XT_LEVELS: textureEntry and chainEntry refuse past XR_MAX_TEXTURES (64) a frame.
+- **r44** (`d8efe68`): the line names its cause and its counts: band, bands, why (XR_BUILD_*), the first batch that did
+  not fit, batches, textures. Host: test-raster PASS; the bands too long are named BAND_OVERFLOW, and one overflowed
+  after 41 textured batches (about 100 words each). The G5 build runs.
+- **Next step:** tell the lead r44's G5 result, and propose one diagnostic row (as 153, on r44) to read the line's
+  numbers. That row needs the lead's word under the stop rule. The fix is a design choice for the lead: a band over
+  several submissions (the EDRAM is not kept between submissions: another client may use it), smaller bands with
+  batches culled to their rows, fewer words a batch, and more than 64 textures a frame.
+
 ### 2026-12-14 22:28–22:36: decisions 45 and 46, queue row 151, App GLD r43
 
 - **Decisions 45 and 46** (the lead): row 150's (3) is judged against the G5 (section 11), and passes. `border gpu`,
@@ -144,7 +163,7 @@ Newest first.
   compared that with the hardware black (alpha 0). The fragment program never reads the texel's alpha for RGB and
   LUMINANCE (stage's rgbBase), so **r43** (`8154ba1`) compares only R, G, B there. Host: test-raster PASS, 837
   GL_CLAMP drawings taken (was 816); test-texture and test-fragment PASS. The G5 build runs.
-- **Next step:** after the G5 build passes, write its md5 into queue row 153 (Q7, Quake 3 on r43; input has row 152).
+- **Was next step:** after the G5 build passes, write its md5 into queue row 153 (Q7, Quake 3 on r43; input has row 152).
   Dry-run it from scratchpad/frozen/q3-153, run it in the slot the lead names, and send the lead one message. Then
   decision 43(d) on the host (the model takes the chip's level rule), then the owner's eye on the game, with 2 minutes'
   notice to the lead.
