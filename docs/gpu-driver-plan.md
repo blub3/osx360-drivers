@@ -133,6 +133,34 @@ The tasks of `docs/GPU-DRIVER-ROADMAP.md`. Update a row exactly as the rows abov
 
 Newest first.
 
+### 2026-12-14 20:55–21:20: decision 41 (the lead's yes to "mipmaps gpu"), mip-floor, r41
+
+- **Decision 41** (the lead, 20:33): yes to `mipmaps gpu`, with five conditions. (1) It is off by default. (2) Only
+  *_MIPMAP_NEAREST. (3) The band near a level switch is counted. (4) The chip's own level choice is measured first.
+  (5) In the game, the owner's eye judges.
+- **(2):** Quake 3's console says `texturemode: GL_LINEAR_MIPMAP_NEAREST` (rows 139 and 141), picmip 1.
+- **(3), a problem put to the lead (20:57):** on a perspective floor, GL's exact lambda alone puts about 10 % of the
+  pixels within 0.05 of a switch, so the 5 % threshold fails on any scene. Proposed instead: gate on the measured
+  disagreement from (4).
+- **r39 G5 fix** (`93736d3`): the first G5 run of r39 failed test-texture with 26 FAIL lines.
+  `xenos_texture_choose_w` never wrote r39's new choice fields, and a byte comparison saw stack garbage (zero on this
+  computer). It now clears the choice first.
+- **mip-floor** (`9542ac9`, `94c8a7a`; for (4)): a GLUT floor whose nine levels are each a flat colour,
+  LINEAR_MIPMAP_NEAREST, two poses.
+  - Frames 1 and 2 are Apple's renderer, as the control; frames 3 to 8 are the GPU's.
+  - `mip-floor.py` compares the level each pixel shows with GL's exact lambda. Its self-test measures shifts of 0.10
+    and 0.07 exactly.
+  - `mf.sh` runs it on the Xbox; its dry run makes 0 ssh calls.
+  - The floor is a trapezoid inside the frustum, so nothing is clipped.
+- **r41** (`fb17ed4`; for (3)): "app band" after each GPU frame that drew from a chain: chain pixels, and per mille
+  of them near a switch. It is estimated at n² sub-triangle centroids per triangle. Over 21 million pixels of random
+  perspective triangles it reads 8.38 % against 8.33 % counted per pixel; each block of 50 triangles is within 1
+  point.
+- **Next step:** (1) r41 and the new mip-floor on the G5. (2) When the lead says the Xbox is free (the network
+  sitting, then the new `l3s` boot): the mip-floor row (condition 4), then Quake 3 with `mipmaps gpu` (row 141's
+  configuration plus `mipmaps gpu` and `times on`), for the band and the GPU frames. (3) The owner's eye on the game
+  (condition 5). (4) The timed Chess row, and the edge rows of rows 136 and 138.
+
 ### 2026-12-14 20:28–20:55: row 141 (r38 on Quake 3), r39 (the GPU's mip chain) on the host
 
 - **r38 on the G5:** `de15b5a6`, 35 PASS lines, 0 FAIL.
@@ -153,7 +181,7 @@ Newest first.
   - Planted faults caught: offset 2 frames, bias 1 frame (weak but caught).
   - The model's lambda uses differences to the next pixel. The test compares both sides of the next row, as a frame
     may keep its rows either way (found by a failing frame, 333x271 seed 12059).
-- **Next step:**
+- **Was next step:**
   - (1) r39's G5 build; then, if the lead agrees to the comparison, a Quake 3 row with `mipmaps gpu` (row 139's conf
     plus that line, 120 s): GPU frames, the next refusal, a picture of the window (wrong levels would show as blur or
     garbage: the layout is a guess).
