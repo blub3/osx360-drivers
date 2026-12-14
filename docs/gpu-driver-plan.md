@@ -167,10 +167,24 @@ shown no stall for a GUI restart under the saver. main (`d0597a3`, the saver gua
   305 frames are Apple's with reason XR_NO_CLEAR: Quake 3 begins a frame without a colour clear. With the logging GLD the
   game ran 0.87 frames per second (1.32 without).
 
-- **Next step (host):** (1) frames that begin without a colour clear: the GPU frame starts from the drawable's present
-  picture (an upload of Apple's buffer as the frame's first layer; depth as Quake 3 clears it), host model first; (2) the
-  edge rows of row 136 in the model (the nudge's direction with rows top); (3) the recorder's cost per frame (0.87 against
-  1.32 frames per second). The night-run proposal to the lead.
+- **r36 design (host, 18:55; frames that begin without a colour clear, Quake 3's case):**
+  - When a frame's first drawing comes with no colour clear and the conf says `background on` (default off), the recorder
+    marks the frame `background` and counts it as colour-cleared. Depth and stencil keep their own rules (a depth test
+    without a depth clear stays XR_NO_CLEAR).
+  - At build, the clearing quad becomes a textured quad: the drawable's present picture (Apple's buffer: width, height,
+    row bytes, 32 bits, GL_BGRA with 8888_REV, the rows as the conf's `rows`) converted like a texture level into texture
+    memory, sampled NEAREST at texel centres (no nudge: w is 1), colour writes on, and depth written with the clear's
+    value where the frame cleared depth (depth ALWAYS), as the clearing quad does now.
+  - Not a GL texture: no container or revision check. The picture is read at build, before anything of this frame
+    reaches the drawable (in GPU mode Apple draws nothing of the frame; a frame that moves to Apple is refused anyway).
+  - Texture memory: +width x height x 4 (640x480: 1.2 MiB) within the frame's texture budget; over it: refused (a new
+    reason, XR_BACKGROUND).
+  - Tests: test-raster (a background frame in the model equals the old picture outside the drawings, both row orders,
+    the size limit), test-gld-app (background off: as before; on: taken), copy-check on the G5.
+  - Then a row: Quake 3 under r36 with `background on` and the GPU path on (Q2).
+- **Next step (host):** r36 as designed above; then (2) the edge rows of row 136 in the model (the nudge's direction with
+  rows top); (3) the recorder's cost per frame (0.87 against 1.32 frames per second). The night loop is ready
+  (`4730bdc`), waiting for the owner's go through the lead.
 
 ### 2026-12-14 17:06–17:20: the stall's evidence, the screen-saver guard, saver-wake, the Quake 3 plan (host only)
 
