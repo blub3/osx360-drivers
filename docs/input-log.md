@@ -196,17 +196,13 @@ Marks: [measured], [read], [inferred], [unknown], as in `docs/input-controller-s
 
 I1 passed (21:13, row 144). I2 ran (21:34, row 145): a pad read under Tiger; the triggers were not tried (the owner, 21:50).
 
-1. **P2 next:**
-   - `padview-run.sh`: add P2's recorded lines:
-     - the clicks;
-     - the LED and rumble completion results;
-     - "rumble off within 1 s" from the log's times.
-   - Add fake cases; pin `42450b0a` (or later).
-   - Write P2's row with one pad:
-     - its box live, the others "no pad";
-     - Identify: the quadrant by the owner's eye, the LED result 0x0;
-     - Rumble: felt by the owner, on and off 0x0, off within 1 s;
-     - the put-back as row 149.
-   - Tell the lead: minutes, one pad; the second pad later.
-   - The design is in the entry of 22:45 above (four boxes, Identify, Rumble).
+1. **P2, row 154:**
+   - The runner has P2's judged lines; `PV_P2=1` gives the verdict; build `42450b0a` is pinned; fake cases 25 of 25.
+   - Waits for the lead's slot with the owner and one pad.
+   - Found on the host: mawk under the host's locale reads 26.600 as 26, so decimal awk work runs under LC_ALL=C.
+   - After the run:
+     - the record `docs/input-p2-2026-12-14.md`;
+     - row 154's RAN line;
+     - the owner's eye and hand from the lead.
+   - Then the two-pad row when the owner has a second pad.
 2. **P3 to P5** in the order of `docs/input-padview-plan.md`.

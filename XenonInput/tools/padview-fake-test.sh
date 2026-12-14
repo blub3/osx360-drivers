@@ -58,12 +58,25 @@ live_log() {
   echo "   0.268   -> 0x00000000 ok"
   echo "   0.300 reading on 4 slots"
   echo "padview: padusb_open 0"
+  if has no-join && has p2; then
+    echo "  55.400 slot 0 report: buttons -; lt 0 rt 0; left 0 0; right 0 0"   # as at 22:37: reports with no join before them
+  fi
   if ! has no-join; then
     echo "   0.302 slot 0 join (08 80)"
     echo "   0.302 slot 0 LED command sent: 00 00 08 42, 0x00000000"
     echo "   6.000 slot 0 report: buttons up; lt 0 rt 0; left 0 0; right 0 0"
   fi
   echo "  10.000 window: visible 1, number 12, miniaturized 0, key 1, app active 1, frame 192 252 640 462; shot ~/osx360-input/run/live-10s.png written"
+  if has p2; then
+    echo "  20.000 click: slot 0 Identify"
+    echo "  20.001 slot 0 LED command sent: 00 00 08 42, 0x00000000"
+    if has led-error; then echo "  20.010 slot 0 LED command: 0xe00002ed"; else echo "  20.010 slot 0 LED command: 0x00000000"; fi
+    echo "  25.000 click: slot 0 Rumble"
+    echo "  25.001 slot 0 rumble sent: 00 01 0f c0 00 40 40 00 00 00 00 00, 0x00000000"
+    echo "  25.010 slot 0 rumble on: 0x00000000"
+    if has rumble-late; then echo "  26.600 slot 0 rumble off: 0x00000000"; else echo "  25.512 slot 0 rumble off: 0x00000000"; fi
+    has two-pads && echo "  30.000 slot 1 report: buttons a; lt 0 rt 0; left 0 0; right 0 0"
+  fi
   if has killed; then echo " 330.000 padview: a signal: quit"
   elif has time-up; then echo " 300.000 padview: the time is up: quit"
   else echo "  95.000 padview: quit (the menu, the window or a quit request)"; fi
@@ -171,18 +184,24 @@ CASES=(
   "putback-fail|--go|input|1|+NOT as found|+V6 FAIL|+PADVIEW FAIL"
   "usb-log|--go|input|1|+new usb lines 1|+V6 FAIL|+PADVIEW FAIL"
   "health-fail|--go|input|1|+HEALTH FAIL: Dock not running|+V7 FAIL|+PADVIEW FAIL"
+  "p2 pass|--go|input|0|+P2 PASS by V1, V2, V6, V7, P2a, P2b, P2c|+P2a PASS: Identify clicks 1, LED results 1|+P2b PASS: Rumble clicks 1, on 1, off 1|+P2c PASS|+OWNER: the window \"padview\" opens with four slot boxes"
+  "p2 led-error|--go|input|1|+P2a FAIL|+P2 FAIL"
+  "p2 rumble-late|--go|input|1|+P2b FAIL|+off later than 1 s 1|+P2 FAIL"
+  "p2 two-pads|--go|input|1|+P2c FAIL: slots that sent packets: 2|+P2 FAIL"
+  "p2 no-join|--go|input|0|+V3 FAIL|+P2 PASS by V1"
 )
 
 want=" $* "
 total=0; passed=0
 for c in "${CASES[@]}"; do
   IFS='|' read -r -a f <<< "$c"
-  name=${f[0]} mode=${f[1]} holder=${f[2]} code=${f[3]}
+  name=${f[0]// /-} words=${f[0]} mode=${f[1]} holder=${f[2]} code=${f[3]}
+  p2=0; case " $words " in *" p2 "*) p2=1 ;; esac
   [ $# -gt 0 ] && case $want in *" $name "*) ;; *) continue ;; esac
   total=$((total + 1))
   d=$work/$name; mkdir -p "$d/out"; cp "$work/padview" "$work/padview-other" "$d/"; : > "$d/calls.log"
   if [ "$(PATH=$fake:$PATH command -v ssh)" != "$fake/ssh" ]; then echo "padview-fake-test: the fake ssh is not first on PATH; stopped" >&2; exit 2; fi
-  out=$(PATH=$fake:$PATH FAKE_DIR=$d FAKE_CASE=$name FAKE_HOLDER=$holder FAKE_MD5=$fixture_md5 OSX360_DESK_SH=$fake/desk.sh \
+  out=$(PATH=$fake:$PATH FAKE_DIR=$d FAKE_CASE="$words" FAKE_HOLDER=$holder PV_P2=$p2 FAKE_MD5=$fixture_md5 OSX360_DESK_SH=$fake/desk.sh \
         XBOX_TEST_OUT=$d/out PV_MD5=$fixture_md5 PV_LIVE_TIMEOUT=2 PV_REPLAY_TIMEOUT=2 PV_START_AT=$(date +%s) \
         timeout 120 "$runner" "$mode" 2>&1)
   rc=$?

@@ -26,12 +26,13 @@ set -u
 
 VID=${PV_VID:-1118}   # 0x045e
 PID=${PV_PID:-682}    # 0x02aa
-MD5=${PV_MD5:-fe7a96026c62c354d6056c169ee9eb05}   # padview as built on the G5 on 2026-12-14 (77,996 bytes; the text fix, row 152)
+MD5=${PV_MD5:-42450b0ab6a5dbef815f65dcacb95fd8}   # padview as built on the G5 on 2026-12-14 (86,676 bytes; P2: slots, Identify, Rumble)
 SECS=${PV_SECONDS:-300}
 LIVE_TIMEOUT=${PV_LIVE_TIMEOUT:-$(( SECS + 120 ))}
 REPLAY_TIMEOUT=${PV_REPLAY_TIMEOUT:-90}
 APP=${PV_DIR:-osx360-input}   # under the home folder on the Xbox
 KEEP=${PV_KEEP:-1}
+P2=${PV_P2:-0}        # 1: P2's row (Identify, Rumble; one pad): its owner lines and its verdict
 
 RED='h=$(hostname -s 2>/dev/null); u=$(id -un 2>/dev/null)
 red() { sed "s|$HOME|~|g" | awk -v h="$h" -v u="$u" '"'"'{ if (length(h) >= 3) gsub(h, "<host>"); if (length(u) >= 3) gsub(u, "<user>"); print }'"'"' | grep -v -i serial; }
@@ -313,9 +314,15 @@ main() {
     local wait=5
     [ -n "${PV_START_AT:-}" ] && wait=$(( PV_START_AT - $(date +%s) ))
     echo "## 4 live: padview opens the receiver at $(date -d "@$(( $(date +%s) + (wait > 0 ? wait : 0) ))" '+%H:%M:%S') (${wait} s from now), up to ${SECS} s"
-    echo "OWNER: the window \"padview\" opens; the pad on; press every button (it lights while pressed), move both sticks"
-    echo "OWNER: to all four edges (the dots follow), pull both triggers fully and let go (the bars fill and empty);"
-    echo "OWNER: then Cmd-Q or close the window (it also ends by itself after ${SECS} s); say what you saw"
+    if [ "$P2" = 1 ]; then
+      echo "OWNER: the window \"padview\" opens with four slot boxes on top; the pad on, press a button (its box shows \"a pad\");"
+      echo "OWNER: click Identify in that box (that quadrant of the pad's ring flashes), then Rumble (the pad shakes for half a"
+      echo "OWNER: second and stops); then Cmd-Q (it also ends by itself after ${SECS} s); say what you saw and felt"
+    else
+      echo "OWNER: the window \"padview\" opens; the pad on; press every button (it lights while pressed), move both sticks"
+      echo "OWNER: to all four edges (the dots follow), pull both triggers fully and let go (the bars fill and empty);"
+      echo "OWNER: then Cmd-Q or close the window (it also ends by itself after ${SECS} s); say what you saw"
+    fi
     if [ "$wait" -gt 0 ]; then sleep "$wait"; else echo "the start time passed $(( -wait )) s ago: starting now"; fi
     echo "## 4 live ($(date '+%H:%M:%S'))"
     lout=$(X "$LIVE_TIMEOUT" -n xbox "$(live_script)" 2>&1 | grep -v -i serial; exit "${PIPESTATUS[0]}")
@@ -391,7 +398,26 @@ main() {
   echo "V6 $v6: ended by ${q:-no quit line}; ${st:-no state line}; node $([ "$nb" = "$na" ] && echo same || echo DIFFERENT); interfaces $ib / ${ia:-?}; user clients $ub / ${ua:-?}; padview processes after ${pa:-?}; new usb lines ${newusb:-?}$note"
   echo "V7 $v7: $clean; health exit $hrc ($(tail -1 "$out/health.txt" 2>/dev/null))"
   echo "V8 the owner's eye: each button lit while pressed, the dots followed the sticks, the bars filled and emptied, the ring showed the slot (asked by the lead)"
+  # P2 (recorded in every run; judged in P2's row): Identify, Rumble, one pad
+  local p2a p2b p2c ia ra np
+  ia=$(LC_ALL=C awk '/click: slot [0-9] Identify/ { c++ } / LED command: 0x/ { n++; if ($NF != "0x00000000") bad++ } END { print c + 0, n + 0, bad + 0 }' "$out/live.log")
+  ra=$(LC_ALL=C awk '/click: slot [0-9] Rumble/ { c++ } / rumble on: 0x/ { on++; t[$3] = $1; if ($NF != "0x00000000") bad++ }
+            / rumble off: 0x/ { off++; if ($NF != "0x00000000") bad++; if (($3 in t) && $1 - t[$3] > 1.0) late++ }
+            END { print c + 0, on + 0, off + 0, bad + 0, late + 0 }' "$out/live.log")
+  np=$(grep -o -E 'slot [0-3] (join|report|status|info|other)' "$out/live.log" | cut -d' ' -f2 | sort -u | wc -l | tr -d ' ')
+  set -- $ia; if [ "$1" -ge 1 ] && [ "$2" -ge 1 ] && [ "$3" = 0 ]; then p2a=PASS; else p2a=FAIL; fi
+  echo "P2a $p2a: Identify clicks $1, LED results $2, not 0x0 $3 (the quadrant: the owner's eye)"
+  set -- $ra; if [ "$1" -ge 1 ] && [ "$2" -ge 1 ] && [ "$3" -ge "$2" ] && [ "$4" = 0 ] && [ "$5" = 0 ]; then p2b=PASS; else p2b=FAIL; fi
+  echo "P2b $p2b: Rumble clicks $1, on $2, off $3, not 0x0 $4, off later than 1 s $5 (felt: the owner's hand)"
+  if [ "$np" = 1 ]; then p2c=PASS; else p2c=FAIL; fi
+  echo "P2c $p2c: slots that sent packets: $np (one pad: 1)"
   local all=$(( $(date +%s) - t0 ))
+  if [ "$P2" = 1 ]; then
+    if [ $v1 = PASS ] && [ $v2 = PASS ] && [ $v6 = PASS ] && [ $v7 = PASS ] && [ $p2a = PASS ] && [ $p2b = PASS ] && [ $p2c = PASS ]; then
+      echo "P2 PASS by V1, V2, V6, V7, P2a, P2b, P2c (${all} s; $(date '+%H:%M:%S'))"; return 0
+    fi
+    echo "P2 FAIL (${all} s; $(date '+%H:%M:%S'))"; return 1
+  fi
   if [ $v1 = PASS ] && [ $v2 = PASS ] && [ $v3 = PASS ] && [ $v4 = PASS ] && [ $v5 = PASS ] && [ $v6 = PASS ] && [ $v7 = PASS ]; then
     echo "PADVIEW PASS by V1 to V7 (${all} s; $(date '+%H:%M:%S'))"; return 0
   fi
