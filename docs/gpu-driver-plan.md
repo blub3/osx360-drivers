@@ -133,6 +133,21 @@ The tasks of `docs/GPU-DRIVER-ROADMAP.md`. Update a row exactly as the rows abov
 
 Newest first.
 
+### 2026-12-14 22:25–22:30: queue row 150 (GL_CLAMP on the GPU) and the G5's reference
+
+- **Row 150** (r42, `border gpu`, l3s boot of 21:11:22): the GPU's three frames are within 1 of GL's GL_CLAMP rule
+  everywhere. The hardware black has alpha 0 (the alpha-test frame drew GL's own 3,072 edge and 144 corner pixels).
+  0 refusals, 0 failure lines, HEALTH PASS, wired 10,241. Apple's generic renderer (the control) is off GL's rule at
+  the edges and corners, up to 81 off (192 under the alpha test). My own fallback said to judge the GPU against Apple's
+  frames, so (3) is with the lead.
+- **The G5** (Quadro FX 4500, clamp-edge in an FBO, `11e74d7`): within 1 of GL's rule, and within 1 of the Xbox GPU.
+  A real Mac and the Xbox agree; Apple's software renderer on Tiger is the odd one.
+- **Next step:** row 151 (Quake 3 on r42 with `border gpu`) when the lead decides on row 150's (3) and names a slot.
+  It runs from the frozen copy scratchpad/frozen/q3-151 (Q3_OUT=q3-151, Q3_APP quoted '~/osx360-build/gpu/r42-out/
+  GLDriverXenosAppG', md5 23319a8b). Then decision 43(d) on the host (the model takes the chip's level rule), and
+  counting the GL_CLAMP edge pixels apart in game rows if the lead agrees. Then the owner's eye on the game, with
+  2 minutes' notice to the lead.
+
 ### 2026-12-14 21:50–22:25: App GLD r42, GL_CLAMP with a linear filter on the GPU (host and G5)
 
 - **r42** (`b8c774d`): "border gpu" (or "gpu-opaque") sends GL_CLAMP with a linear filter to the fetch constant's clamp
@@ -150,7 +165,7 @@ Newest first.
   3,072 edge pixels drawn against 30,720). mf.sh runs either program (MF_NAME). Dry run: 0 ssh calls.
 - **Queue rows 150 (C1, the scene) and 151 (Q6, Quake 3 on r42 with the border line row 150 picks)** are written with
   their criteria. Never run on the hardware yet.
-- **Next step:** row 150 when the lead names the slot (after input's row 149). Run it from the frozen copy
+- **Was next step:** row 150 when the lead names the slot (after input's row 149). Run it from the frozen copy
   scratchpad/frozen/c1-150 with MF_APP and MF_BIN quoted as '~/osx360-build/gpu/...' (the G5's home). Then row 151 with
   the border line that row 150 picks. Then decision 43(d), the model taking the chip's level rule, and the owner's eye
   on the game (2 minutes' notice to the lead).
