@@ -3,7 +3,10 @@
 (or that were copied off the SSD after a hang) and prints the criteria T2, T3, T4, T6 and the
 screen saver record. Run it with python3 -I. AV (default 6): the processor count of the run's
 window (2026-12-09: two, then three); processors whose decrementer did not move in the window are
-listed as not started."""
+listed as not started.
+2026-12-14: the times of day in rec.txt, load.txt and copy-lines.txt are counted on across midnight (a
+step back of more than 12 h is a new day). Before, T2, T3, T4 and T6 kept only the lines up to 23:59:59
+when a run crossed midnight (R1 on a3p, 2026-12-13 23:37 to 2026-12-14 06:37: 1,442 of 25,221 lines)."""
 import re
 import sys
 
@@ -16,12 +19,32 @@ def secs(hms):
     return h * 3600 + m * 60 + s
 
 
-rec = []
+DAY = 86400
+
+
+def unwrap(times, ref=None, anchor=0):
+    """Times of day in seconds, in record order, made into one rising count across midnight: a step
+    back of more than 12 h starts a new day. With ref, the whole list moves by whole days so that the
+    element at index anchor lies within 12 h of ref (to put another file's times on rec.txt's days)."""
+    res, off, prev = [], 0, None
+    for t in times:
+        if prev is not None and t + off < prev - DAY // 2:
+            off += DAY
+        prev = t + off
+        res.append(prev)
+    if ref is not None and res:
+        shift = int(round(float(ref - res[anchor]) / DAY)) * DAY
+        res = [t + shift for t in res]
+    return res
+
+
+raw = []
 for line in open(out + '/rec.txt', errors='replace'):
     m = re.match(r'(\d\d:\d\d:\d\d) av=(\d+) (.*) ss=(\d+)', line)
     if m:
         cpus = [tuple(int(v) for v in c.split('=')[1].split('/')) for c in m.group(3).split()]
-        rec.append((secs(m.group(1)), m.group(1), int(m.group(2)), cpus, int(m.group(4))))
+        raw.append((secs(m.group(1)), m.group(1), int(m.group(2)), cpus, int(m.group(4))))
+rec = [(t,) + r[1:] for t, r in zip(unwrap([r[0] for r in raw]), raw)]
 print('CHECK rec.txt: %d lines, first %s, last %s' % (len(rec), rec[0][1] if rec else '-', rec[-1][1] if rec else '-'))
 six = [r for r in rec if r[2] == want]
 if not six:
@@ -50,14 +73,17 @@ print('CHECK screen saver stopped: %d times%s' % (len(kills), (', first %s, last
 print('CHECK last line: %s' % [l for l in open(out + '/rec.txt', errors='replace').read().strip().splitlines() if not l.startswith(('VM', 'TEMP'))][-1][:300])
 try:
     lines = open(out + '/load.txt', errors='replace').read().splitlines()
-    done = [l for l in lines if ' one=' in l and secs(l[:8]) >= start]
+    timed = [l for l in lines if re.match(r'\d\d:\d\d:\d\d', l)]
+    done = [l for l, t in zip(timed, unwrap([secs(l[:8]) for l in timed], rec[0][0], 0)) if ' one=' in l and t >= start]
     print('CHECK T4: cycles finished after the start: %d; last load line: %s' % (len(done), lines[-1] if lines else '-'))
     for l in done[:2] + done[-2:]:
         print('CHECK T4:   ' + l)
 except OSError:
     print('CHECK T4: no load.txt')
 try:
-    ct = [secs(l.split()[2]) for l in open(out + '/copy-lines.txt', errors='replace') if len(l.split()) >= 3]
+    ct = [secs(l.split()[2]) for l in open(out + '/copy-lines.txt', errors='replace')
+          if len(l.split()) >= 3 and re.match(r'\d\d:\d\d:\d\d$', l.split()[2])]
+    ct = unwrap(ct, rec[-1][0], -1)
     ct = [t for t in ct if t >= start - 60]
     cg = max((b - a for a, b in zip(ct, ct[1:])), default=-1)
     print('CHECK T6: copy lines from a minute before the start: %d, largest gap %d s' % (len(ct), cg))

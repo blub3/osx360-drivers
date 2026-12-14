@@ -4,6 +4,8 @@ Non-GPU platform work on Mac OS X 10.4.11 for the Xbox 360 Slim. GPU results sta
 
 ## Next step
 
+**10:16 (2026-12-14): the lead's four items of 10:06 answered (entry "the lead's four items of 10:06"). SC-1 with three processors is measured (R1: CPU at most 72.62 °C; idle at 10:11 71.31 °C). Row 105 (SC-1b, the GPU drawing) is proposed. Recommendation: I1 for one night. `smp6r-check.py` now counts across midnight. Next: on the lead's word, write `sc1-temps.sh` (reads every 10 s, the stop limits, a stop file for gpu's loop, the storm's end) and dry-run it behind a fake ssh. The look during the owner's level 2 waits for the lead's yes. Rows 98 and 99 wait until the owner returns to Leopard.**
+
 **07:26 (2026-12-14): `XL3P.MKE` `48c77e10…` (486,272 bytes) composed and checked for the lead (entry "`XL3P.MKE` composed"); nothing staged. The run's row is `gpu`'s. Open for me: `smp6r-run.sh`'s check T2 and T3 across midnight; rows 98 and 99 (d29, d30) as proposed.**
 
 **06:46 (2026-12-14): the `a3p` run R1 PASSED (420 min, PIR 0, 2, 4 from the boot under the storm, no hang, HEALTH PASS); the desk released 06:46 with the three still running, the stick's default `a3p` for the lead to restore. Open: `smp6r-run.sh`'s check T2 and T3 to count across midnight (host only); rows 98 and 99 (d29, d30) wait as proposed; what `a3p`'s result means for the default is the lead's and the owner's to decide.**
@@ -622,6 +624,62 @@ make -C XenonPlatform OSX_VERSION=tiger DARLING_SHELL= AS=/usr/bin/as \
 ```
 
 - Firmware passes no boot-args and the console has no working NVRAM. Test builds enable a feature with a personality property in the test mkext, for example `XenonPmapStats`.
+
+## 2026-12-14: the lead's four items of 10:06: SC-1 with three processors, the processors' next run, CP-6's smallest step, the time bases; `smp6r-check.py` counts across midnight (host, one look; 10:06 to 10:16 by `date`)
+
+The answers went to the lead at 10:13 (a message). The owner is back. Leopard is set aside until the owner says, so rows 98 and 99 wait. Nothing here is a go for the Xbox.
+
+**1. SC-1 with three processors (measured).**
+- **R1 on `a3p`** (`session-baseline/2026-12-13-a3p/R1/rec.txt`, `TEMP` lines every 10 s, 2,522 reads, 2026-12-13 23:36:00 to 2026-12-14 06:36:10; PIR 0, 2, 4 under `fork-storm.sh`):
+
+  | Sensor | Lowest | Highest | Mean | Largest rise within 60 s |
+  | --- | --- | --- | --- | --- |
+  | CPU | 70.67 | 72.62 (00:11:20) | 71.56 | 1.30 |
+  | GPU | 66.58 | 67.75 | 67.05 | 0.51 |
+  | eDRAM | 61.99 | 62.86 | 62.30 | 0.22 |
+  | chassis | 41.91 | 42.64 | 42.11 | 0.09 |
+
+  - The fan target was 27 in 1,966 reads, 28 in 453, 29 in 95 and 30 in 8.
+  - Every hour's highest CPU value lay between 72.10 and 72.62 °C; the level was flat from the first hour on.
+- **One look at 10:11:55** on the `l3p` boot (three processors, no load, the screen saver running, load average 0.98; desk free): CPU 71.31, GPU 67.36, eDRAM 62.92, chassis 41.57 °C, fan target 27.
+  - [inferred] On three processors the storm adds nothing measurable. The number of running threads sets the temperature (an idle thread spins).
+  - Not compared: one processor at idle (61.73 to 62.37 °C on 2026-12-07) was a different day and room.
+- **The fan:** no system-controller message reads the measured speed (W1, W3). Only the controller's own fan target byte exists.
+- **Missing: the GPU drawing.** Row 105 (SC-1b) is proposed in `coordination/xbox/queue.md`:
+  - four phases on the running `l3p` boot (no restart): 10 min idle, 30 min level 2 drawing (`gpu`'s loop), 15 min drawing plus the storm, 10 min cooling;
+  - stop limits CPU 80.00, GPU 76.00, eDRAM 71.00, chassis 50.00 °C, a rise over 5.00 °C within 60 s, no reply for 60 s;
+  - these limits are ours, from the measurements above: no source names the console's own limits;
+  - it needs `sc1-temps.sh` (not written yet), a stop hook in `gpu`'s loop, and the owner's words.
+- I asked the lead whether I may log the temperatures as a look during the owner's 15 min of level 2 (the owner's "Yes, switch level 2 on now" of 10:11:50). No answer yet.
+
+**2. The processors: recommendation (b), I1 as one night run, then (c) unless it shows a way to fix the hang.**
+- hw27 (row 72) switches off the pmap fast scan. That scan runs the same on every processor, so it cannot explain why only core 0 hangs. Core 1 with both threads in Tiger ran 683 min without a hang, and no run without PIR 1 has hung (over 1,600 min).
+- I1 moves what singles out core 0, the device interrupts. It is built: `XI1.MKE` `4820a562…`, XenonPlatform 0.0.5d25, `next12.sh` dry-run.
+- At the slowest rate seen with five processors (the mean of the four hangs, 108 min), a clean 420 min has e^(-420/108) = 2.0 %.
+- Either way, the practical step beyond three is five without PIR 1 (PIR 0, 2, 3, 4, 5). It has never run.
+
+**3. CP-6, the smallest step for hangs.**
+- In all five recent hangs the photos named the holder. None gave the other threads' state, or the last seconds in time order without the owner there.
+- With a wire: the observer's rows on the UART (FD-2 item 4, `coordination/notes/platform.md`). About 40 lines, no import, no firmware change. It needs PD-4: the owner's soldering, and the Slim's UART points are unknown.
+- Without a wire: waiter marks (PIR, place and time base per waiting thread, shown by the observer). Two stores per wait; they may change the timing.
+
+**4. The time bases (read and measured).**
+- XenonSMP never writes them:
+  - the trampoline skips `__start_cpu`'s three writes (`XenonSMP.cpp:73`);
+  - `cpu_sync_timebase` is routed to `XenonSMPNoTimebaseSync`, an empty function (`XenonPE.cpp:173-190`, `XenonSMP.cpp:204`).
+- The default's firmware writes none either (`codex/usb2-ssd-boot` `53a8944`, `arch/ppc`: no `mttb`).
+- Measured on 2026-11-24 (entry "SMP thread state and time base probe"): PIR 1 to 5, read back to back, trailed PIR 0's own read by 0x246 falling to 0x33 ticks in read order. That is read latency, so the time bases are equal to within 0x33 ticks (1.0 µs). Not measured again on `a3p`.
+- For XenosGPU's `screenWait()`, a wait that moves between processors sees an error of about 1 µs.
+- **The declared rate:** XenonPlatform reads none of it (`main` and `platform/hw1-hangwatch`). Its four tick constants count real ticks, and its timers go through Tiger. Nothing changes for `firmware`'s rebuild (note in `coordination/notes/firmware.md`, 10:15).
+
+**5. `smp6r-check.py` counts across midnight.**
+- The fix: the times of day in `rec.txt`, `load.txt` and `copy-lines.txt` become one rising count; a step back of more than 12 h starts a new day. `load.txt` is put on `rec.txt`'s days by its first line, and `copy-lines.txt` by its last line.
+- **Tests (measured):**
+  - R1 (`a3p`): T2 now runs from 23:35:58 to 06:36:18, 25,221 lines for 25,221 s, 0 gaps over 2 s (before: 1,442 lines, to 23:59:59). Every processor's decrementer advanced in every line. T6: 400 copy lines (before: 0).
+  - `D24f/OUT` (the four's night of 2026-12-11 to 12, PIR 0, 2, 3, 5): T2 runs from 23:52:21 to 07:51:11, 28,731 lines, 0 gaps over 2 s (before: 459 lines). The check cut that record at midnight too; the numbers in that night's entry are not checked again here.
+  - 32 other recorded runs that do not cross midnight: output byte for byte as before.
+  - A made-up record from 23:59:57 to 00:00:06: 10 lines, 7 load cycles, 8 copy lines; all correct.
+- Not changed: T3 calls a missing processor (`-1/-1`) "did not advance" instead of "not started". That is only cosmetic.
 
 ## 2026-12-14: `XL3P.MKE` composed and checked: level 2 (`XL2B.MKE`) with a3p's three processors (PIR 0, 2, 4 from the boot) (the lead's request of 07:23; host, G5, one short claim; 07:23 to 07:26 by `date`)
 
