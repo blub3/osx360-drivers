@@ -67,6 +67,9 @@ void xenos_surface(XenosCmd *cmd, uint32_t edramPitch, uint32_t tile);
 void xenos_resolve_target(XenosCmd *cmd, uint32_t address, uint32_t width, uint32_t height, uint32_t control,
                           uint32_t format);
 void xenos_vertices(XenosCmd *cmd, uint32_t positions, uint32_t positionBytes, uint32_t uvs, uint32_t uvBytes);
+/* r38 (2026-12-14): the same group with vertex fetch constant 62 (a third stream, e.g. the second texture unit's coordinates). */
+void xenos_vertices3(XenosCmd *cmd, uint32_t positions, uint32_t positionBytes, uint32_t uvs, uint32_t uvBytes, uint32_t uvs1,
+                     uint32_t uv1Bytes);
 void xenos_texture(XenosCmd *cmd, uint32_t address, uint32_t width, uint32_t height, uint32_t filter);
 void xenos_texture_pixel_shader(XenosCmd *cmd, int explicit2D);
 void xenos_draw(XenosCmd *cmd, uint32_t prim, uint32_t count);

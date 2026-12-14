@@ -87,6 +87,7 @@ static void makeCtx(Ctx *c) {
     putF(p, (float)(4 + (v % 3) * 20 + v % 7)); putF(p + 4, (float)(4 + (v / 3 % 3) * 18)); putF(p + 8, 0.5f); putF(p + 12, 1);
     for (int k = 0; k < 4; k++) putF(p + 0x30 + 4 * k, k == 3 ? 1.0f : (float)((v + k) % 4) / 3.0f);
     putF(p + 0x8c, 1);
+    putF(p + 0x9c, 1);                                 /* r38: unit 1's q */
     c->pointerList[v] = addr(p);
   }
 }
@@ -383,6 +384,35 @@ int main(void) {
     }
     expect(submits >= 3 && lastSubmitTextures == 1 && badFrames == 0 && (unsigned)xenos_gld_app_failures() == failedBefore,
            "A1b: textured frames on the GPU with their texture", (long)submits, (long)lastSubmitTextures);
+    /* r38: unit 1 on GL_TEXTURE_2D beside unit 0: without its container Apple's; with it (state 4e14) on the GPU, two textures */
+    {
+      static uint8_t box1[0x800], pic1[4 * 4 * 4];
+      memcpy(box1, box, sizeof box1);
+      put32(box1 + 0xe8, addr(pic1));
+      for (int with = 0; with < 2; with++) {
+        reset(&ctxA);
+        submits = 0;
+        for (int f = 0; f < 5; f++) {
+          clear(&ctxA);
+          put32(ctxA.state + XGS_S_TARGETS, XGS_TARGET_2D);
+          put32(ctxA.state + XGS_S_CONTAINER_2D, addr(box));
+          put32(ctxA.state + XGS_S_ENV, 0x2100u << 16);
+          put32(ctxA.state + XGS_S_TARGETS + XGS_S_UNIT, XGS_TARGET_2D);
+          put32(ctxA.state + XGS_S_CONTAINER_2D + XGS_S_CONTAINER_STEP, with ? addr(box1) : 0);
+          put32(ctxA.state + XGS_S_ENV + XGS_S_UNIT, 0x2100u << 16);
+          triangles(&ctxA, 1);
+          put32(ctxA.state + XGS_S_TARGETS, 0); put32(ctxA.state + XGS_S_ENV, 0);
+          put32(ctxA.state + XGS_S_TARGETS + XGS_S_UNIT, 0); put32(ctxA.state + XGS_S_ENV + XGS_S_UNIT, 0);
+          flush(&ctxA);
+        }
+        if (with)
+          expect(submits >= 3 && lastSubmitTextures == 2 && badFrames == 0 && (unsigned)xenos_gld_app_failures() == failedBefore,
+                 "r38: two units on the GPU with both textures", (long)submits, (long)lastSubmitTextures);
+        else
+          expect(submits == 0 && (unsigned)xenos_gld_app_failures() == failedBefore, "r38: unit 1 without its container stays Apple's",
+                 (long)submits, 0);
+      }
+    }
   }
   setupTextures = 0;
   setup(0);

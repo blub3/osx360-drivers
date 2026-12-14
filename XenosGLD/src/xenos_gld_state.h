@@ -10,7 +10,7 @@
 #include <stdint.h>
 
 /* A vertex (256 bytes): window position (y from the bottom), colour and the texture coordinates of unit 0. */
-enum { XGS_VERTEX_BYTES = 256, XGS_V_WINDOW = 0x00, XGS_V_COLOR = 0x30, XGS_V_TEX0 = 0x80 };
+enum { XGS_VERTEX_BYTES = 256, XGS_V_WINDOW = 0x00, XGS_V_COLOR = 0x30, XGS_V_TEX0 = 0x80, XGS_V_TEX1 = 0x90 };   /* TEX1: g1a */
 /* The renderer's context. */
 enum { XGS_C_TEXTURE0 = 0x00, XGS_C_TEXTURE1 = 0x04, XGS_C_STATE = 0xd8 };
 /* r24 (2026-12-14): where the wrapped renderer's context keeps the GL state pointer, per build: GLRendererFloat +0xd8 (the
@@ -66,6 +66,7 @@ typedef struct {
   uint32_t scissorX, scissorY, scissorW, scissorH, scissorOn;
   uint32_t blendOn, srcRGB, dstRGB, srcA, dstA, colorMask, alphaTest, depthTest, stencilTest, logicOp, fog, shade, polygonFront, polygonBack;
   uint32_t targets[3], env[XGS_S_ENV_WORDS];       /* env: the ten words from 31d8 on of unit 0 */
+  uint32_t env1;                                   /* r38: unit 1's first environment word (31d8 + 0x7c; mode in the high half) */
   uint32_t alphaFunc;
   float alphaRef, envAlpha;
 } XenosGLDState;

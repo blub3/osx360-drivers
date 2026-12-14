@@ -78,11 +78,14 @@ static uint32_t *memoryWord(Model *m, uint32_t address, const char *what) {
 }
 
 /* rw: 1/w of the vertex (G-03 perspective; 1 for every other path). */
-typedef struct { double x, y, z, u, v; float color[4]; double rw; } Vertex;
+typedef struct { double x, y, z, u, v; float color[4]; double rw; double u1, v1; } Vertex;   /* r38: u1, v1 the third stream */
+
+/* r38: the interpolators the program hands over (SQ_PROGRAM_CNTL's VS_EXPORT_COUNT, the count less one) */
+static uint32_t interpolatorsOf(const Model *m) { return (m->regs[0x2180] >> 20 & 0xF) + 1; }
 
 /* Vertex pair 60: positions (12 bytes) or position and colour (32 bytes); pair 61: texture coordinates. */
 static Vertex vertexAt(Model *m, uint32_t stride, uint32_t index, int uvs) {
-  Vertex v = { 0, 0, 0, 0, 0, { 0, 0, 0, 0 }, 1 };
+  Vertex v = { 0, 0, 0, 0, 0, { 0, 0, 0, 0 }, 1, 0, 0 };
   float p[8] = { 0, 0, 0, 1, 0, 0, 0, 0 };
   uint32_t values = stride == 12 ? 3 : 8, bytes = (m->fetch[121] >> 2 & 0xFFFFFF) * 4, base = m->fetch[120] & ~3U;
   if (index * stride + values * 4 > bytes) {
@@ -104,6 +107,18 @@ static Vertex vertexAt(Model *m, uint32_t stride, uint32_t index, int uvs) {
       uint32_t *w = memoryWord(m, uvBase + index * 8 + 4 * i, "texture coordinates outside the memory");
       if (w == NULL) return v;
       if (i == 0) v.u = asFloat(*w); else v.v = asFloat(*w);
+    }
+    if (m->colorAndUV && interpolatorsOf(m) >= 3) {   /* r38: the third stream, vertex fetch constant 62 */
+      uint32_t uv1Base = m->fetch[124] & ~3U, uv1Bytes = (m->fetch[125] >> 2 & 0xFFFFFF) * 4;
+      if (index * 8 + 8 > uv1Bytes) {
+        fail(m, "the third stream outside its buffer");
+        return v;
+      }
+      for (int i = 0; i < 2; i++) {
+        uint32_t *w = memoryWord(m, uv1Base + index * 8 + 4 * i, "the third stream outside the memory");
+        if (w == NULL) return v;
+        if (i == 0) v.u1 = asFloat(*w); else v.v1 = asFloat(*w);
+      }
     }
   }
   if (p[3] != 1.0f) {
@@ -314,7 +329,7 @@ static uint32_t sampleTexture(Model *m, const uint32_t *f, double u, double v);
 
 /* C3: runs the program for one pixel with r0 = (u, v, 1, 1); returns the colour export (red, green, blue, alpha, 0 to 1).
    G-04: with colorAndUV, r0 is the interpolated colour and r1 (u, v, 1, 1). */
-static int runProgram(Model *m, double u, double v, const double *vertexColor, float colour[4]) {
+static int runProgram(Model *m, double u, double v, double u1, double v1, const double *vertexColor, float colour[4]) {
   float r[64][4];
   int allocated = 0, exported = 0;
   const uint32_t registers = (m->regs[0x2180] >> 8 & 0x3F) + 1;
@@ -323,6 +338,10 @@ static int runProgram(Model *m, double u, double v, const double *vertexColor, f
     if (registers < 2 || vertexColor == NULL) { fail(m, "interpolators the program has no registers for"); return 0; }
     for (int k = 0; k < 4; k++) r[0][k] = (float)vertexColor[k];
     r[1][0] = (float)u; r[1][1] = (float)v; r[1][2] = 1; r[1][3] = 1;
+    if (interpolatorsOf(m) >= 3) {                       /* r38: the third interpolator in r2 */
+      if (registers < 3 || interpolatorsOf(m) > 3) { fail(m, "interpolators the program has no registers for"); return 0; }
+      r[2][0] = (float)u1; r[2][1] = (float)v1; r[2][2] = 1; r[2][3] = 1;
+    }
   } else {
     r[0][0] = (float)u; r[0][1] = (float)v; r[0][2] = 1; r[0][3] = 1;
   }
@@ -512,18 +531,20 @@ static void rasterize(Model *m, const Vertex v[3], int textured) {
       if (textured && m->program && m->glTextures) {     /* G-05: the program's export, as 8 bits, into the depth test and blending */
         float colour[4];
         const double u = cw[0] * v[0].u + cw[1] * v[1].u + cw[2] * v[2].u, t = cw[0] * v[0].v + cw[1] * v[1].v + cw[2] * v[2].v;
+        const double u1 = cw[0] * v[0].u1 + cw[1] * v[1].u1 + cw[2] * v[2].u1, t1 = cw[0] * v[0].v1 + cw[1] * v[1].v1 + cw[2] * v[2].v1;
         double interpolated[4];
         for (int k = 0; k < 4; k++) interpolated[k] = cw[0] * v[0].color[k] + cw[1] * v[1].color[k] + cw[2] * v[2].color[k];
-        if (!runProgram(m, u, t, interpolated, colour)) return;
+        if (!runProgram(m, u, t, u1, t1, interpolated, colour)) return;
         for (int i = 0; i < 4; i++) source |= (uint32_t)(fmin(fmax((double)colour[i], 0), 1) * 255.0 + 0.5) << (i == 3 ? 24 : 16 - 8 * i);
         alphaF = colour[3];                  /* unclamped: whether the GPU clamps the export before its alpha test is not known */
         fromProgram = 1;
       } else if (textured && m->program) {               /* C3: the colour from the program, alpha tested unrounded */
         float colour[4];
         const double u = cw[0] * v[0].u + cw[1] * v[1].u + cw[2] * v[2].u, t = cw[0] * v[0].v + cw[1] * v[1].v + cw[2] * v[2].v;
+        const double u1 = cw[0] * v[0].u1 + cw[1] * v[1].u1 + cw[2] * v[2].u1, t1 = cw[0] * v[0].v1 + cw[1] * v[1].v1 + cw[2] * v[2].v1;
         double interpolated[4];
         for (int k = 0; k < 4; k++) interpolated[k] = cw[0] * v[0].color[k] + cw[1] * v[1].color[k] + cw[2] * v[2].color[k];
-        if (!runProgram(m, u, t, interpolated, colour)) return;
+        if (!runProgram(m, u, t, u1, t1, interpolated, colour)) return;
         if (m->regs[0x2202] & 8) {
           if ((m->regs[0x2202] & 7) != 4 || m->regs[0x210e] != 0) { fail(m, "unexpected alpha test"); return; }
           if (!(colour[3] > 0)) continue;

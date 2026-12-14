@@ -108,6 +108,18 @@ void xenos_vertices(XenosCmd *cmd, uint32_t positions, uint32_t positionBytes, u
   xenos_put(cmd, 0);
 }
 
+void xenos_vertices3(XenosCmd *cmd, uint32_t positions, uint32_t positionBytes, uint32_t uvs, uint32_t uvBytes, uint32_t uvs1,
+                     uint32_t uv1Bytes) {
+  xenos_type3(cmd, XENOS_OP_SET_CONSTANT, 7);
+  xenos_put(cmd, (1 << 16) | 0x78);
+  xenos_put(cmd, positions | 3);
+  xenos_put(cmd, positionBytes | 2);
+  xenos_put(cmd, uvs | 3);
+  xenos_put(cmd, uvBytes | 2);
+  xenos_put(cmd, uvs1 | 3);
+  xenos_put(cmd, uv1Bytes | 2);
+}
+
 void xenos_texture(XenosCmd *cmd, uint32_t address, uint32_t width, uint32_t height, uint32_t filter) {
   uint32_t pitch = (width + 31) & ~31U;
   xenos_type3(cmd, XENOS_OP_SET_CONSTANT, 7);

@@ -184,6 +184,20 @@ static const XenosRasterUnit *unitOf(const uint8_t *state, const XenosGLDState *
   w = xgs32(state + XGS_S_UNIT_BIAS);
   memcpy(&tu->unitBias, &w, 4);
   for (k = 0; k < 4; k++) { w = xgs32(state + 0x31c4 + 4 * k); memcpy(&tu->envColor[k], &w, 4); }
+  /* r38: unit 1 (g1a, docs/gpu-tiger-gl-stack.md): its 2D container at 4e00 + 0x14 (the rectangles at 4dfc, 4e10, 4e24), colour
+     at 3240, LOD bias at 3200 + 0x7c (inferred: inside the unit's block of 0x7c, not seen);
+     read only while its GL_TEXTURE_2D is on, else the recorder never looks */
+  tu->id1 = 0;
+  tu->container1 = NULL;
+  if (s->targets[1] == XGS_TARGET_2D && s->targets[0] == XGS_TARGET_2D) {
+    const uint32_t id1 = xgs32(state + XGS_S_CONTAINER_2D + XGS_S_CONTAINER_STEP);
+    if (id1 != 0 && (tu->container1 = hooks.memory(id1, 0x200)) != NULL) {
+      tu->id1 = id1;
+      w = xgs32(state + XGS_S_UNIT_BIAS + XGS_S_UNIT);
+      memcpy(&tu->unitBias1, &w, 4);
+      for (k = 0; k < 4; k++) { w = xgs32(state + 0x31c4 + XGS_S_UNIT + 4 * k); memcpy(&tu->envColor1[k], &w, 4); }
+    }
+  }
   return tu;
 }
 

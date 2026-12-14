@@ -50,12 +50,13 @@ static void putBig(uint8_t *p, float f) {
   p[0] = (uint8_t)(w >> 24); p[1] = (uint8_t)(w >> 16); p[2] = (uint8_t)(w >> 8); p[3] = (uint8_t)w;
 }
 
-typedef struct { float x, y, z, w, c[4], s, t; } In;      /* window x, y from the bottom left; s, t unit 0's coordinates */
+typedef struct { float x, y, z, w, c[4], s, t, s1, t1; } In;   /* window x, y from the bottom left; s, t unit 0's coordinates; s1, t1 unit 1's (r38) */
 static void vertexBytes(uint8_t *out, const In *v) {
   memset(out, 0, 256);
   putBig(out, v->x); putBig(out + 4, v->y); putBig(out + 8, v->z); putBig(out + 12, v->w);
   for (int i = 0; i < 4; i++) putBig(out + 0x30 + 4 * i, v->c[i]);
   putBig(out + 0x80, v->s); putBig(out + 0x84, v->t); putBig(out + 0x8c, 1);
+  putBig(out + 0x90, v->s1); putBig(out + 0x94, v->t1); putBig(out + 0x9c, 1);   /* r38: unit 1 (g1a) */
 }
 
 /* ---- Textures (frames with textures only) ---- */
@@ -73,7 +74,9 @@ static TexSlot gTex[3];
 static uint32_t gTexCount;
 static int gRectangles;                      /* the rectangle phase: GL_TEXTURE_RECTANGLE_EXT textures (run g05t) */
 static unsigned gRectDrawings, gRectTaken, gRectOdd, gRectLinear, gRectClamp;
-typedef struct { const TexSlot *tex; uint32_t mode; float env[4], unitBias; } TexUse;
+typedef struct { const TexSlot *tex; uint32_t mode; float env[4], unitBias; const TexSlot *tex1; uint32_t mode1; float env1[4], unitBias1; } TexUse;
+static int gTwoUnits;                        /* r38: the two-unit phase */
+static unsigned gTwoDrawings, gTwoTaken, gTwoTrilinear, gTwoModes[5];
 static uint32_t gSharedMode;                 /* a frame's mode and environment colour some drawings share (batches alike but */
 static float gSharedEnv[4];                  /* for their texture) */
 
@@ -180,7 +183,7 @@ static void plainState(XenosGLDState *s, XenosGLDRaster *rs) {
 
 /* ---- The reference: GL's rules ---- */
 
-typedef struct { double x, y, z, s, t; float c[4]; double rw; } Corner;   /* picture coordinates from the top left; rw 1/w */
+typedef struct { double x, y, z, s, t; float c[4]; double rw; double s1, t1; } Corner;   /* picture coordinates from the top left; rw 1/w */
 static double gLastAlpha;                                  /* the fragment alpha texturedRef computed, unrounded */
 static unsigned gTexPerspective, gTexPerspectiveRefused, gTexPerspectiveTaken, gTexFramesMostlyUnsure;
 static unsigned gAlphaDrawings, gAlphaPixels, gAlphaKilled, gAlphaTies, gTexturedPixels, gTexelEdges, gPerspectiveDrawings, gPerspectivePixels, gPerspectiveHalves, gPerspectiveAffine;
@@ -265,6 +268,37 @@ static uint32_t texturedRef(const TexUse *use, const int64_t X[3], const int64_t
   }
   for (int k = 0; k < 4; k++) cc[k] = use->env[k];
   environment(use->mode, use->tex->base, f, tt, cc, out);
+  if (use->tex1) {                          /* r38: unit 1's environment over unit 0's result (GL 1.5 3.8.13), its own coordinates */
+    double s1[3], t1[3], q1[3], f1[4];
+    for (int d = 0; d < 3; d++) {
+      const int64_t ox = px + 16 * (d == 1), oy = py + 16 * (d == 2);
+      s1[d] = t1[d] = q1[d] = 0;
+      for (int i = 0; i < 3; i++) {
+        const int j = (i + 1) % 3, k = (i + 2) % 3;
+        const double b = (double)((X[j] - ox) * (Y[k] - oy) - (X[k] - ox) * (Y[j] - oy)) / (double)area;
+        s1[d] += b * c[i].s1 * (perspective ? c[i].rw : 1);
+        t1[d] += b * c[i].t1 * (perspective ? c[i].rw : 1);
+        q1[d] += b * c[i].rw;
+      }
+    }
+    if (perspective) {
+      const double s0 = s1[0] / q1[0], t0 = t1[0] / q1[0];
+      const double sx = (s1[1] - s1[0] - s0 * (q1[1] - q1[0])) / q1[0], sy = (s1[2] - s1[0] - s0 * (q1[2] - q1[0])) / q1[0];
+      const double tx = (t1[1] - t1[0] - t0 * (q1[1] - q1[0])) / q1[0], ty = (t1[2] - t1[0] - t0 * (q1[2] - q1[0])) / q1[0];
+      s1[0] = s0; t1[0] = t0;
+      s1[1] = s0 + sx; s1[2] = s0 + sy; t1[1] = t0 + tx; t1[2] = t0 + ty;
+    }
+    {
+      double texel[4];
+      int edge1 = 0;
+      referenceTexel(&use->tex1->t, use->tex1->levels, use->tex1->q, use->unitBias1, s1[0], t1[0], s1[1] - s1[0], s1[2] - s1[0],
+                     t1[1] - t1[0], t1[2] - t1[0], texel, &edge1);
+      if (edge1) *edge = 1;
+      for (int k = 0; k < 4; k++) tt[k] = texel[k] / 255.0;
+    }
+    for (int k = 0; k < 4; k++) { f1[k] = clampUnit(out[k]); cc[k] = use->env1[k]; }
+    environment(use->mode1, use->tex1->base, f1, tt, cc, out);
+  }
   gLastAlpha = clampUnit(out[3]);
   for (int k = 0; k < 4; k++) colour |= (uint32_t)floor(clampUnit(out[k]) * 255.0 + 0.5) << (k == 3 ? 24 : 16 - 8 * k);
   return colour;
@@ -424,6 +458,7 @@ static void refDraw(uint32_t width, uint32_t height, uint32_t slot, const In *v,
       const In *a = &v[list[t][k]];
       c[k].x = a->x; c[k].y = (double)height - a->y; c[k].z = a->z;
       c[k].s = a->s; c[k].t = a->t;                  /* the coordinates of each vertex, flat or smooth */
+      c[k].s1 = a->s1; c[k].t1 = a->t1;
       c[k].rw = a->w;
       memcpy(c[k].c, flat ? v[prov[t]].c : a->c, sizeof c[k].c);
     }
@@ -521,6 +556,33 @@ static void randomDrawing(Drawing *d, uint32_t width, uint32_t height, int depth
     uint32_t mode = shared ? gSharedMode : rnd(5);
     if (!x->usable) return;
     if (mode == 2 && x->base != XT_RGB && x->base != XT_RGBA) mode = 1;      /* DECAL: GL leaves it undefined for the others */
+    d->use.tex1 = NULL;
+    if (gTwoUnits && !gRectangles && rnd(4) != 0) {   /* r38: a second unit: another (or the same) texture, its own coordinates */
+      const TexSlot *x1 = &gTex[rnd(gTexCount)];
+      if (x1->usable) {
+        uint32_t mode1 = rnd(5);
+        if (mode == 4) mode = 1;                       /* unit 0's ADD is not taken with a unit 1 (GL clamps between them) */
+        if (mode1 == 2 && x1->base != XT_RGB && x1->base != XT_RGBA) mode1 = 1;
+        d->use.tex1 = x1;
+        d->use.mode1 = modes[mode1];
+        for (int k = 0; k < 4; k++) d->use.env1[k] = colorValue();
+        d->use.unitBias1 = rnd(3) ? 0 : (float)((int)rnd(5) - 2) / 4;
+        d->s.targets[1] = XGS_TARGET_2D;
+        d->s.env1 = modes[mode1] << 16;
+        gTwoDrawings++;
+        gTwoModes[mode1]++;
+        {
+          const double angle = unit() * 6.2832, kx = pow(2, unit() * 7 - 3), ky = rnd(2) ? kx : pow(2, unit() * 7 - 3);
+          const double bw = x1->t.width >> x1->t.base ? x1->t.width >> x1->t.base : 1, bh = x1->t.height >> x1->t.base ? x1->t.height >> x1->t.base : 1;
+          const double s0 = unit() * 4 - 2, t0 = unit() * 4 - 2;
+          for (uint32_t i = 0; i < d->n; i++) {
+            In *v = &d->v[i];
+            v->s1 = (float)(s0 + kx * (cos(angle) * v->x - sin(angle) * v->y) / bw);
+            v->t1 = (float)(t0 + ky * (sin(angle) * v->x + cos(angle) * v->y) / bh);
+          }
+        }
+      }
+    }
     gTexModes[mode]++;
     d->textured = 1;
     d->use.tex = x;
@@ -653,6 +715,13 @@ static const char *frame(uint32_t width, uint32_t height, uint32_t seed) {
       tu.container = d->use.tex->container;
       tu.unitBias = d->use.unitBias;
       memcpy(tu.envColor, d->use.env, sizeof tu.envColor);
+      tu.container1 = NULL;
+      if (d->use.tex1) {                                  /* r38 */
+        tu.id1 = d->use.tex1->id;
+        tu.container1 = d->use.tex1->container;
+        tu.unitBias1 = d->use.unitBias1;
+        memcpy(tu.envColor1, d->use.env1, sizeof tu.envColor1);
+      }
       gTexDrawings++;
       if (gRectangles) {
         const Texture *t = &d->use.tex->t;
@@ -671,6 +740,8 @@ static const char *frame(uint32_t width, uint32_t height, uint32_t seed) {
       gTexRefused[tr]++;
       int perspective = 0;
       for (uint32_t k = 0; k < d->n; k++) perspective |= d->v[k].w != 1.0f;
+      if (d->use.tex1 && tr == XT_TRILINEAR) { gTwoTrilinear++; return NULL; }   /* r38: no trilinear with two units */
+      if (d->use.tex1 && tr == XT_BORDER) return NULL;                          /* unit 1's GL_CLAMP with linear filtering */
       if (tr == XT_BORDER) expect(t->wrapS == 0x2900 || t->wrapT == 0x2900, "a border refusal without GL_CLAMP", t->wrapS, t->wrapT);
       else if (tr == XT_PERSPECTIVE) { expect(perspective, "a perspective refusal without perspective", 0, 0); gTexPerspectiveRefused++; }
       else expect(0, "a texture refusal of another kind", (uint32_t)tr, 0);
@@ -679,6 +750,7 @@ static const char *frame(uint32_t width, uint32_t height, uint32_t seed) {
     if (why != XR_OK) { printf("  reason %s at %u\n", xenos_raster_name(why), i); return "drawing refused"; }
     if (d->textured) for (uint32_t k = 0; k < d->n; k++) if (d->v[k].w != 1.0f) { gTexPerspectiveTaken++; break; }
     if (d->textured && gRectangles) gRectTaken++;
+    if (d->textured && d->use.tex1) gTwoTaken++;
     refDraw(width, height, d->slot, d->v, d->n, &d->s, &d->rs, d->textured ? &d->use : NULL);
   }
   if (xenos_raster_end(&gRaster) != XR_OK) return "frame refused";
@@ -1234,6 +1306,23 @@ int main(void) {
     expect(gLateDepth >= 30 && gLateColor >= 30, "r36: enough late clears", gLateDepth, gLateColor);
     expect(gFrames - framesBefore >= 100 && gBgTop1 * 3 > gBgFrames && gBgNoClear * 5 > gBgFrames, "r36: enough frames from the picture",
            gFrames - framesBefore, gBgTop1);
+  }
+  /* r38: two texture units (Quake 3's lightmaps, inferred): unit 1's environment over unit 0's, against GL's chain */
+  {
+    const unsigned framesBefore = gFrames, pixelsBefore = gPixels, unsureBefore = gUnsure;
+    gTexturing = gTwoUnits = 1;
+    for (uint32_t i = 0; i < 5; i++)
+      for (uint32_t seed = 1; seed <= 60; seed++) {
+        const char *problem = frame(sizes[i][0], sizes[i][1], 11000 + seed);
+        if (problem) printf("  two units %ux%u seed %u: %s\n", sizes[i][0], sizes[i][1], 11000 + seed, problem);
+        expect(problem == NULL, "r38: a frame with two units", seed, i);
+      }
+    gTexturing = gTwoUnits = 0;
+    printf("two units (r38): drawings %u, taken %u, refused for trilinear %u; unit 1's modes replace %u modulate %u decal %u blend %u "
+           "add %u; frames compared %u, pixels %u, not compared %u\n", gTwoDrawings, gTwoTaken, gTwoTrilinear, gTwoModes[0], gTwoModes[1],
+           gTwoModes[2], gTwoModes[3], gTwoModes[4], gFrames - framesBefore, gPixels - pixelsBefore, gUnsure - unsureBefore);
+    expect(gTwoTaken >= 300, "r38: enough two-unit drawings taken", gTwoTaken, 0);
+    for (int k = 0; k < 5; k++) expect(gTwoModes[k] >= 30, "r38: every mode of unit 1", (uint32_t)k, gTwoModes[k]);
   }
   printf("test-raster: %s (%u checks, %u failures)\n", gFailures ? "FAIL" : "PASS", gChecks, gFailures);
   return gFailures != 0;

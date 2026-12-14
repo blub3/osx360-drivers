@@ -71,7 +71,7 @@ enum { XR_MAX_VERTICES = 3 * 16384, XR_MAX_BATCHES = 512, XR_VERTEX_BYTES = 32, 
 enum { XR_CLEAR_COLOR = 0x4000, XR_CLEAR_DEPTH = 0x100, XR_CLEAR_STENCIL = 0x400 };
 
 /* One window vertex: x and y from the bottom left of the drawable, z window depth, colour 0 to 1, unit 0's coordinates. */
-typedef struct { float x, y, z, w, color[4], s, t, q; } XenosRasterVertex;    /* w: the vertex's +0x0c, which is 1/w (g03p) */
+typedef struct { float x, y, z, w, color[4], s, t, q, s1, t1, q1; } XenosRasterVertex;   /* r38: s1, t1, q1 unit 1's */    /* w: the vertex's +0x0c, which is 1/w (g03p) */
 void xenos_raster_read_vertex(const uint8_t *vertex, XenosRasterVertex *out);
 
 /* What the caller hands with a drawing while unit 0's GL_TEXTURE_2D (container at state 4e00) or GL_TEXTURE_RECTANGLE_EXT
@@ -81,6 +81,12 @@ typedef struct {
   const uint8_t *container;          /* GLEngine's container (at least 0x200 bytes) */
   float unitBias;                    /* the unit's LOD bias (state 3200) */
   float envColor[4];                 /* GL_TEXTURE_ENV_COLOR of unit 0 (state 31c4) */
+  /* r38: unit 1, read only while unit 1's GL_TEXTURE_2D is on with unit 0's (state targets): its container (state 4e14), LOD
+     bias (3200 + 0x7c), environment colour (3240); container1 NULL: such drawings are refused (XT_TARGET) */
+  uint32_t id1;
+  const uint8_t *container1;
+  float unitBias1;
+  float envColor1[4];
 } XenosRasterUnit;
 /* A level of a texture the frame uses: converted at build to texture memory + offset. */
 typedef struct { uint32_t id, levelNumber, revision, offset; XenosTextureLevel level; XenosTextureBase base; } XenosRasterTexture;
@@ -92,6 +98,9 @@ typedef struct {
   XenosTextureChoice choice;
   XenosFragmentKey key;
   float env[4];
+  uint32_t texture1;                 /* r38: unit 1's level (key.mode1 not 0) */
+  XenosTextureChoice choice1;
+  float env1[4];
 } XenosRasterBatch;
 typedef struct {
   uint32_t width, height;
@@ -112,6 +121,7 @@ typedef struct {
      if the caller named it (xenos_raster_picture); the picture is then the frame's first drawing, a rectangle texture */
   uint32_t bgAddress, bgRowBytes;
   int bgRowsTop, background;
+  int twoUnits;                                  /* r38: a batch with two units: a third vertex stream at build */
   uint8_t bgContainer[0x200];                    /* GLEngine's container layout describing the picture (xenos_texture_read) */
 } XenosRaster;
 

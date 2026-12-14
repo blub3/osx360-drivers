@@ -37,6 +37,9 @@ void xenos_raster_read_vertex(const uint8_t *v, XenosRasterVertex *out) {
   out->s = real(v + XGS_V_TEX0);
   out->t = real(v + XGS_V_TEX0 + 4);
   out->q = real(v + XGS_V_TEX0 + 12);
+  out->s1 = real(v + XGS_V_TEX1);
+  out->t1 = real(v + XGS_V_TEX1 + 4);
+  out->q1 = real(v + XGS_V_TEX1 + 12);
 }
 
 void xenos_raster_begin(XenosRaster *r, uint32_t width, uint32_t height) {
@@ -54,6 +57,7 @@ void xenos_raster_begin(XenosRaster *r, uint32_t width, uint32_t height) {
   r->textureReason = XT_OK;
   r->bgAddress = r->bgRowBytes = 0;
   r->bgRowsTop = r->background = 0;
+  r->twoUnits = 0;
 }
 
 void xenos_raster_picture(XenosRaster *r, uint32_t address, uint32_t rowBytes, int rowsTop) {
@@ -250,7 +254,9 @@ static int stencilOp(uint32_t gl) {
 /* The state of a drawing, or a reason. */
 static XenosRasterReason stateOf(XenosRaster *r, const XenosGLDState *s, const XenosGLDRaster *rs, XenosState *out) {
   uint32_t left, top, right, bottom;
-  if (s->targets[1] || s->targets[2] || (s->targets[0] && s->targets[0] != XGS_TARGET_2D && s->targets[0] != XGS_TARGET_RECTANGLE))
+  /* r38: unit 1 on GL_TEXTURE_2D with unit 0 on GL_TEXTURE_2D is taken (the second unit); unit 2 not */
+  if (s->targets[2] || (s->targets[1] && (s->targets[1] != XGS_TARGET_2D || s->targets[0] != XGS_TARGET_2D)) ||
+      (s->targets[0] && s->targets[0] != XGS_TARGET_2D && s->targets[0] != XGS_TARGET_RECTANGLE))
     return XR_TEXTURE;
   if (s->fog) return XR_FOG;
   if (s->logicOp) return XR_LOGIC_OP;
@@ -356,13 +362,15 @@ static XenosRasterReason addBatch(XenosRaster *r, XenosRasterBatch *b, uint32_t 
   XenosRasterBatch *last = r->batches ? &r->batch[r->batches - 1] : NULL;
   if (last && last->first + last->count == first && !memcmp(&last->state, &b->state, sizeof b->state) && last->textured == b->textured &&
       last->texture == b->texture && !memcmp(&last->choice, &b->choice, sizeof b->choice) && !memcmp(&last->key, &b->key, sizeof b->key) &&
-      !memcmp(last->env, b->env, sizeof b->env)) {
+      !memcmp(last->env, b->env, sizeof b->env) && last->texture1 == b->texture1 &&
+      !memcmp(&last->choice1, &b->choice1, sizeof b->choice1) && !memcmp(last->env1, b->env1, sizeof b->env1)) {
     last->count += count;
     return XR_OK;
   }
   if (r->batches == XR_MAX_BATCHES) return refuse(r, XR_TOO_MANY);
   b->first = first;
   b->count = count;
+  if (b->key.mode1) r->twoUnits = 1;
   r->batch[r->batches++] = *b;
   return XR_OK;
 }
@@ -378,6 +386,9 @@ XenosRasterReason xenos_raster_draw(XenosRaster *r, uint32_t slot, const uint8_t
   uint32_t triangles, t, i, first = r->vertices;
   const int flat = s->shade == 0x1d00, rectangle = s->targets[0] == XGS_TARGET_RECTANGLE;
   const int textured = s->targets[0] == XGS_TARGET_2D || rectangle;
+  const int two = textured && !rectangle && s->targets[1] == XGS_TARGET_2D;   /* r38 */
+  XenosTextureInfo info1;
+  XenosTextureBase textureBase1 = XT_RGBA;
   double scaleS = 1, scaleT = 1;             /* a rectangle's coordinates are in texels: divided by its size for the GPU */
   r->drawn++;
   if (r->reason != XR_OK) return r->reason;
@@ -425,6 +436,20 @@ XenosRasterReason xenos_raster_draw(XenosRaster *r, uint32_t slot, const uint8_t
     textureBase = (XenosTextureBase)b;
     batch.textured = 1;
     memcpy(batch.env, unit->envColor, sizeof batch.env);
+    if (two) {                                 /* r38: unit 1, GL_TEXTURE_2D only, its environment after unit 0's */
+      XenosFragmentKey k1;
+      uint32_t top1;
+      if (unit->container1 == NULL) return refuseTexture(r, XT_TARGET);
+      xenos_texture_read(unit->container1, &info1);
+      if ((tr = xenos_texture_check(&info1, &top1)) != XT_OK) return refuseTexture(r, tr);
+      if ((b = xenos_texture_base(info1.internal)) < 0 || !xenos_fragment_key(s->env1 >> 16, info1.internal, &k1))
+        return refuseTexture(r, XT_FORMAT);
+      textureBase1 = (XenosTextureBase)b;
+      batch.key.mode1 = k1.mode;
+      batch.key.base1 = k1.base;
+      if (!xenos_fragment_known(batch.key)) return refuseTexture(r, XT_FORMAT);
+      memcpy(batch.env1, unit->envColor1, sizeof batch.env1);
+    }
   }
   for (i = 0; i < count; i++) {
     xenos_raster_read_vertex(vertices[i], &v[i]);
@@ -439,6 +464,15 @@ XenosRasterReason xenos_raster_draw(XenosRaster *r, uint32_t slot, const uint8_t
         v[i].s /= v[i].q; v[i].t /= v[i].q; v[i].q = 1.0f;
       } else {
         xenos_raster_refused_z = v[i].q; xenos_raster_refused_w = v[i].w;   /* r27: its q; r28: and its 1/w */
+        return refuseTexture(r, XT_PROJECTIVE);
+      }
+    }
+    if (two && v[i].q1 != 1.0f) {             /* r38: unit 1's q by the same rule */
+      const float d = v[i].q1 - v[i].w;
+      if (xenos_raster_homogeneous && v[i].q1 > 1e-6f && (d < 0 ? -d : d) <= 1e-6f * v[i].w) {
+        v[i].s1 /= v[i].q1; v[i].t1 /= v[i].q1; v[i].q1 = 1.0f;
+      } else {
+        xenos_raster_refused_z = v[i].q1; xenos_raster_refused_w = v[i].w;
         return refuseTexture(r, XT_PROJECTIVE);
       }
     }
@@ -483,6 +517,9 @@ XenosRasterReason xenos_raster_draw(XenosRaster *r, uint32_t slot, const uint8_t
       out->s = rectangle ? (float)(in->s * scaleS) : in->s;
       out->t = rectangle ? (float)(in->t * scaleT) : in->t;
       out->q = 1;
+      out->s1 = two ? in->s1 : 0.0f;
+      out->t1 = two ? in->t1 : 0.0f;
+      out->q1 = 1;
     }
     if (textured) {
       /* GL's level and filter for this triangle, from the positions the GPU draws (the y flip leaves rho as it is). */
@@ -509,6 +546,14 @@ XenosRasterReason xenos_raster_draw(XenosRaster *r, uint32_t slot, const uint8_t
       if (batch.key.trilinear && (entry = textureEntry(r, unit->id, &info, batch.choice.level2, textureBase)) < 0) return refuseTexture(r, XT_LEVELS);
       batch.texture2 = (uint32_t)entry;
       batch.choice.lambda = 0;                 /* not part of the binding */
+      if (two) {                               /* r38: unit 1's level and filter from its own coordinates; no trilinear */
+        const float s1s[3] = {o[0].s1, o[1].s1, o[2].s1}, t1s[3] = {o[0].t1, o[1].t1, o[2].t1};
+        if ((tr = xenos_texture_choose_w(&info1, unit->unitBias1, xs, ys, s1s, t1s, rws, &batch.choice1)) != XT_OK) return refuseTexture(r, tr);
+        if (batch.key.trilinear || batch.choice1.fraction > 0) return refuseTexture(r, XT_TRILINEAR);
+        if ((entry = textureEntry(r, unit->id1, &info1, batch.choice1.level, textureBase1)) < 0) return refuseTexture(r, XT_LEVELS);
+        batch.texture1 = (uint32_t)entry;
+        batch.choice1.lambda = 0;
+      }
     }
     if ((why = addBatch(r, &batch, first + t * 3, 3)) != XR_OK) return why;
   }
@@ -535,7 +580,8 @@ static uint32_t power(uint32_t n) {
    resolve rectangle; each part 4 KiB aligned. */
 static uint32_t positionBytes(const XenosRaster *r) { return ((6 + r->vertices) * XR_VERTEX_BYTES + 4095) / 4096 * 4096; }
 static uint32_t uvBytes(const XenosRaster *r) { return (r->vertices * XR_UV_BYTES + 4095) / 4096 * 4096; }
-uint32_t xenos_raster_vertex_bytes(const XenosRaster *r) { return positionBytes(r) + uvBytes(r) + kRectBytes; }
+static uint32_t uv1Bytes(const XenosRaster *r) { return r->twoUnits ? uvBytes(r) : 0; }   /* r38: unit 1's, after unit 0's */
+uint32_t xenos_raster_vertex_bytes(const XenosRaster *r) { return positionBytes(r) + uvBytes(r) + uv1Bytes(r) + kRectBytes; }
 uint32_t xenos_raster_texture_bytes(const XenosRaster *r) { return r->textureBytes; }
 
 /* rw: the vertex's 1/w. Other than 1, the GPU gets (x, y, z, 1) times w and divides by w itself (PA_CL_VTE_CNTL 0x40F, as every
@@ -583,6 +629,7 @@ static uint32_t buildPart(const XenosRaster *r, const XenosRasterMemory *m, Xeno
   XenosState base, clearing;
   uint32_t i, band, b;
   const uint32_t uvOffset = positionBytes(r), uvGpu = m->vertexGpu + uvOffset;
+  const uint32_t uv1Offset = uvOffset + uvBytes(r), uv1Gpu = m->vertexGpu + uv1Offset;   /* r38: unit 1's stream */
   if (r->reason != XR_OK || !r->cleared || m->vertexBytes < xenos_raster_vertex_bytes(r)) return 0;
   if (r->textures && (m->textureBytes < r->textureBytes || m->memory == NULL || m->textureCpu == NULL)) return 0;
   if (!xenos_bands_plan(&plan, r->width, r->height, r->usesDepth || r->clearedDepth || r->usesStencil || r->clearedStencil) ||
@@ -618,6 +665,10 @@ static uint32_t buildPart(const XenosRaster *r, const XenosRasterMemory *m, Xeno
       putVertex(m, 6 + i, p, r->vertex[i].x, r->vertex[i].y, r->vertex[i].z, r->vertex[i].w, r->vertex[i].color);
       m->vertexCpu[uvOffset / 4 + 2 * i] = xenos_float(r->vertex[i].s);
       m->vertexCpu[uvOffset / 4 + 2 * i + 1] = xenos_float(r->vertex[i].t);
+      if (r->twoUnits) {
+        m->vertexCpu[uv1Offset / 4 + 2 * i] = xenos_float(r->vertex[i].s1);
+        m->vertexCpu[uv1Offset / 4 + 2 * i + 1] = xenos_float(r->vertex[i].t1);
+      }
     }
     for (i = 0; i < 12; i++) m->vertexCpu[rectOffset / 4 + i] = xenos_float(quad[i]);
     for (i = 0; i < 8; i++) m->vertexCpu[rectOffset / 4 + 16 + i] = xenos_float(uv[i]);
@@ -655,26 +706,32 @@ static uint32_t buildPart(const XenosRaster *r, const XenosRasterMemory *m, Xeno
         idle = 1;
         if (batch->textured) {
           if (!xenos_fragment_load_shaders(cmd, batch->key)) return 0;
-          xenos_fragment_constants(cmd, batch->env, batch->choice.fraction);
+          if (batch->key.mode1) xenos_fragment_constants2(cmd, batch->env, batch->env1);
+          else xenos_fragment_constants(cmd, batch->env, batch->choice.fraction);
           loaded = batch;
         } else {
           xenos_vertex_color_shaders(cmd);
           loaded = NULL;
         }
-      } else if (batch->textured && (memcmp(loaded->env, batch->env, sizeof batch->env) || loaded->choice.fraction != batch->choice.fraction)) {
+      } else if (batch->textured && (memcmp(loaded->env, batch->env, sizeof batch->env) || loaded->choice.fraction != batch->choice.fraction ||
+                                     memcmp(loaded->env1, batch->env1, sizeof batch->env1))) {
         xenos_wait_idle(cmd);                /* the same shaders, other constants: the GPU idle first, as for a switch */
         idle = 1;
-        xenos_fragment_constants(cmd, batch->env, batch->choice.fraction);
+        if (batch->key.mode1) xenos_fragment_constants2(cmd, batch->env, batch->env1);
+        else xenos_fragment_constants(cmd, batch->env, batch->choice.fraction);
         loaded = batch;
       }
       xenos_state_emit_changes(cmd, &s, &previous);
       previous = s;
       if (batch->textured) {
         uint32_t fetch[12], k;
-        const uint32_t words = batch->key.trilinear ? 12 : 6;
-        const XenosRasterTexture *x = &r->texture[batch->texture], *x2 = &r->texture[batch->texture2];
+        const uint32_t words = batch->key.trilinear || batch->key.mode1 ? 12 : 6;
+        const XenosRasterTexture *x = &r->texture[batch->texture];
+        const XenosRasterTexture *x2 = &r->texture[batch->key.mode1 ? batch->texture1 : batch->texture2];
         xenos_texture_fetch(m->textureGpu + x->offset, x->level.width, x->level.height, &batch->choice, fetch);
-        xenos_texture_fetch(m->textureGpu + x2->offset, x2->level.width, x2->level.height, &batch->choice, fetch + 6);
+        /* constant 1: the next level (trilinear) or r38's unit 1 with its own choice */
+        xenos_texture_fetch(m->textureGpu + x2->offset, x2->level.width, x2->level.height, batch->key.mode1 ? &batch->choice1 : &batch->choice,
+                            fetch + 6);
         if (setWords < words || memcmp(fetch, fetchSet, words * 4)) {
           /* Never a texture constant changed under a draw in flight: the 2D path waits for the GPU after every textured draw,
              and only vertex constants and state have been changed between draws without a wait on the hardware (the band
@@ -686,8 +743,13 @@ static uint32_t buildPart(const XenosRaster *r, const XenosRasterMemory *m, Xeno
           memcpy(fetchSet, fetch, words * 4);       /* constant 1 stays as it was when only 0 is set */
           if (setWords < words) setWords = words;
         }
-        xenos_vertices(cmd, m->vertexGpu + (6 + batch->first) * XR_VERTEX_BYTES, batch->count * XR_VERTEX_BYTES,
-                       uvGpu + batch->first * XR_UV_BYTES, batch->count * XR_UV_BYTES);
+        if (batch->key.mode1)
+          xenos_vertices3(cmd, m->vertexGpu + (6 + batch->first) * XR_VERTEX_BYTES, batch->count * XR_VERTEX_BYTES,
+                          uvGpu + batch->first * XR_UV_BYTES, batch->count * XR_UV_BYTES, uv1Gpu + batch->first * XR_UV_BYTES,
+                          batch->count * XR_UV_BYTES);
+        else
+          xenos_vertices(cmd, m->vertexGpu + (6 + batch->first) * XR_VERTEX_BYTES, batch->count * XR_VERTEX_BYTES,
+                         uvGpu + batch->first * XR_UV_BYTES, batch->count * XR_UV_BYTES);
       } else {
         xenos_vertices(cmd, m->vertexGpu + (6 + batch->first) * XR_VERTEX_BYTES, batch->count * XR_VERTEX_BYTES, rect + 0x40, 32);
       }
