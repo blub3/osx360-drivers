@@ -65,7 +65,7 @@ enum {
 /* r31 (2026-12-14, queue 122): XR_MAX_VERTICES 3 * 8192 to 3 * 16384, as Chess's frame needs about 32,500 (its board's and its
    reflection's quad strips as triangles); XR_GPU_VERTEX_BYTES, the GPU memory a full frame's vertices take at most (positions,
    coordinates and the clear's rectangle, xenos_raster_vertex_bytes), 1 MiB to 2 MiB. A draw's count is 16 bits: at most 65,535. */
-enum { XR_MAX_VERTICES = 3 * 16384, XR_MAX_BATCHES = 512, XR_VERTEX_BYTES = 32, XR_UV_BYTES = 8, XR_MAX_TEXTURES = 32,
+enum { XR_MAX_VERTICES = 3 * 16384, XR_MAX_BATCHES = 512, XR_VERTEX_BYTES = 32, XR_UV_BYTES = 8, XR_MAX_TEXTURES = 64,
        XR_GPU_VERTEX_BYTES = 2 << 20 };
 /* GL's clear mask bits. */
 enum { XR_CLEAR_COLOR = 0x4000, XR_CLEAR_DEPTH = 0x100, XR_CLEAR_STENCIL = 0x400 };
@@ -89,7 +89,13 @@ typedef struct {
   float envColor1[4];
 } XenosRasterUnit;
 /* A level of a texture the frame uses: converted at build to texture memory + offset. */
-typedef struct { uint32_t id, levelNumber, revision, offset; XenosTextureLevel level; XenosTextureBase base; } XenosRasterTexture;
+typedef struct {
+  uint32_t id, levelNumber, revision, offset; XenosTextureLevel level; XenosTextureBase base;
+  /* r39: a mip chain (levelNumber XR_CHAIN | base): levels base to top in chain[], levels 1 on from offset + mipOffset */
+  uint32_t top, mipOffset;
+  XenosTextureLevel chain[XT_MAX_LEVELS];
+} XenosRasterTexture;
+enum { XR_CHAIN = 0x100 };
 
 typedef struct {
   XenosState state;                  /* scissor in picture rows from the top */
@@ -162,6 +168,7 @@ extern double xenos_raster_z_scale;        /* r25: a vertex's z times this (1: a
 extern float xenos_raster_refused_z;       /* r25: the z (scaled, with offset) of the last vertex refused for its depth range;
                                               r27: also the q of the last vertex refused as projective */
 extern float xenos_raster_refused_w;       /* r28: that vertex's +0x0c word (1/w) */
+extern int xenos_raster_mip_gpu;           /* r39: XT_PERSPECTIVE drawings with the GPU's mip chain (conf `mipmaps gpu`) */
 extern int xenos_raster_homogeneous;       /* r28: q equal to 1/w divided out of s and t (conf `homogeneous on`) */
 /* Bytes of vertex memory and of texture memory the frame needs. */
 uint32_t xenos_raster_vertex_bytes(const XenosRaster *r);

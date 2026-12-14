@@ -46,6 +46,11 @@ typedef struct {
      program's fetch uses the fetch constant its instruction names. */
   int glTextures;
   int drawPending;               /* G-05: a draw since the last wait for idle (with glTextures, texture constants 0 and 1 must not change then) */
+  /* r39: the derivatives of interpolators 1 and 2 (u, v) at the pixel, d/dx then d/dy: (u(x+1) - u, v(x+1) - v, u(y+1) - u,
+     v(y+1) - v), for a fetch from a mip chain; gradKnown 0 outside a textured pixel. chainFetches counts such fetches. */
+  double grad[3][4];
+  int gradKnown;
+  unsigned chainFetches;
 } Model;
 
 static void fail(Model *m, const char *what) {
@@ -229,16 +234,58 @@ static uint32_t sampleGL(Model *m, const uint32_t *f, double x, double y) {
   }
 }
 
+/* r39: a fetch from the GPU's mip chain (xenos_texture_fetch_chain's words; Xenia's layout, packed_mips 0): the level and the
+   filter per pixel from the coordinates' derivatives by GL's rule (GL 2.0 3.8.8: rho the larger length of the scaled derivative
+   in x and in y, lambda = log2(rho) + the fetch constant's bias; magnification at lambda <= 0; a level by ceil(lambda + 0.5) - 1
+   past 0.5, at most the top). The hardware's own lambda and rounding are guesses: this is GL's rule, not the hardware's. */
+static uint32_t sampleChain(Model *m, const uint32_t *f, double u, double v, const double *g) {
+  const uint32_t width = (f[2] & 0x1FFF) + 1, height = (f[2] >> 13 & 0x1FFF) + 1, top = f[4] >> 6 & 15;
+  const uint32_t mag = f[3] >> 19 & 3, min = f[3] >> 21 & 3, mipFilter = f[3] >> 23 & 3, mip = f[5] & 0xFFFFF000u;
+  int32_t bias = (int32_t)(f[4] >> 12 & 0x3FF);
+  uint32_t level = 0, filter, g6[6];
+  double lambda, rho;
+  if (bias & 0x200) bias -= 0x400;
+  if (g == NULL) { fail(m, "a mip chain fetch without the coordinates' derivatives"); return 0; }
+  if ((f[4] & ~(15u << 6 | 0x3FFu << 12)) || (f[4] >> 2 & 15) || (f[5] & 0xFFF) != 0x200 || mipFilter != 0 || mag > 1 || min > 1) {
+    fail(m, "mip chain settings the model does not know"); return 0;
+  }
+  if ((width & (width - 1)) || (height & (height - 1)) || mip == 0) { fail(m, "a mip chain the model does not know"); return 0; }
+  rho = fmax(sqrt(g[0] * width * g[0] * width + g[1] * height * g[1] * height), sqrt(g[2] * width * g[2] * width + g[3] * height * g[3] * height));
+  lambda = (rho > 0 ? log2(rho) : -1e30) + bias / 32.0;
+  if (lambda <= 0) filter = mag;
+  else {
+    filter = min;
+    if (lambda > 0.5) level = (uint32_t)fmin(ceil(lambda + 0.5) - 1, (double)top);
+  }
+  memcpy(g6, f, sizeof g6);
+  if (level > 0) {
+    const uint32_t w = width >> level ? width >> level : 1, h = height >> level ? height >> level : 1;
+    uint32_t offset = 0;
+    for (uint32_t i = 1; i < level; i++) {
+      const uint32_t wi = width >> i ? width >> i : 1, hi = height >> i ? height >> i : 1;
+      offset += (((wi + 31) & ~31u) * ((hi + 31) & ~31u) * 4 + 4095) & ~4095u;
+    }
+    g6[0] = (f[0] & ~(0x1FFu << 22)) | (((w + 31) & ~31u) >> 5) << 22;
+    g6[1] = ((mip + offset) & 0xFFFFF000u) | (f[1] & 0xFFF);
+    g6[2] = (h - 1) << 13 | (w - 1);
+  }
+  g6[3] = (f[3] & ~(0x3Fu << 19)) | filter << 19 | filter << 21;
+  g6[4] = 0;
+  g6[5] = 0x200;
+  m->chainFetches++;
+  return sampleGL(m, g6, u * ((g6[2] & 0x1FFF) + 1), v * ((g6[2] >> 13 & 0x1FFF) + 1));
+}
+
 /* The texel at (u, v). Without clamping or filtering: point sampled, and a sample must lie well inside a texel of the texture.
    C2: clamp mode 2 (to the last texel) in x and y, with point (0) or bilinear (1) filtering for both magnification and
    minification, by GL's rule (u - 1/2, the four texels around it, each channel rounded); how the hardware does it is c2b's. */
-static uint32_t sampleTexture(Model *m, const uint32_t *f, double u, double v) {
+static uint32_t sampleTexture(Model *m, const uint32_t *f, double u, double v, const double *g) {
   uint32_t pitch = (f[0] >> 22 & 0x1FF) * 32, width = (f[2] & 0x1FFF) + 1;
   uint32_t height = (f[2] >> 13 & 0x1FFF) + 1, tiled = f[0] >> 31, format = f[1] & 0x3F;
   uint32_t endian = f[1] >> 6 & 3, clampX = f[0] >> 10 & 7, clampY = f[0] >> 13 & 7;
   uint32_t mag = f[3] >> 19 & 3, min = f[3] >> 21 & 3;
   double x = u * width, y = v * height;
-  if (m->glTextures) return sampleGL(m, f, x, y);
+  if (m->glTextures) return (f[4] || f[5] != 0x200) ? sampleChain(m, f, u, v, g) : sampleGL(m, f, x, y);
   if (format != 6 && format != 4 && format != 3) fail(m, "texture format the model does not know");
   if (format == 6 && endian != 0) fail(m, "8888 with a byte order other than 0");
   if (format != 6 && endian != 1) fail(m, "a 16-bit format with a byte order other than 1");
@@ -325,13 +372,14 @@ static float modelProduct(float a, float b) {
   return p;
 }
 
-static uint32_t sampleTexture(Model *m, const uint32_t *f, double u, double v);
+static uint32_t sampleTexture(Model *m, const uint32_t *f, double u, double v, const double *g);
 
 /* C3: runs the program for one pixel with r0 = (u, v, 1, 1); returns the colour export (red, green, blue, alpha, 0 to 1).
    G-04: with colorAndUV, r0 is the interpolated colour and r1 (u, v, 1, 1). */
 static int runProgram(Model *m, double u, double v, double u1, double v1, const double *vertexColor, float colour[4]) {
   float r[64][4];
   int allocated = 0, exported = 0;
+  uint64_t written = 0;                  /* r39: registers written by the program (their derivatives not known) */
   const uint32_t registers = (m->regs[0x2180] >> 8 & 0x3F) + 1;
   for (int i = 0; i < 64; i++) for (int k = 0; k < 4; k++) r[i][k] = NAN;    /* read before written: NaN reaches the colour */
   if (m->colorAndUV) {
@@ -357,7 +405,10 @@ static int runProgram(Model *m, double u, double v, double u1, double v1, const 
       }
       if (src >= registers || dst >= registers) { fail(m, "a fetch with a register SQ_PROGRAM_CNTL does not give it"); return 0; }
       if (m->glTextures) {
-        const uint32_t texel = sampleTexture(m, m->fetch + 6 * (w[0] >> 20 & 0x1F), r[src][swizzle & 3], r[src][swizzle >> 2 & 3]);
+        const double *g = m->gradKnown && (src == 1 || src == 2) && !(written >> src & 1) && (swizzle & 15) == (0 | 1 << 2) && m->colorAndUV
+                          ? m->grad[src] : NULL;
+        const uint32_t texel = sampleTexture(m, m->fetch + 6 * (w[0] >> 20 & 0x1F), r[src][swizzle & 3], r[src][swizzle >> 2 & 3], g);
+        written |= 1ull << dst;
         r[dst][0] = (float)(texel >> 16 & 255) / 255.0f; r[dst][1] = (float)(texel >> 8 & 255) / 255.0f;
         r[dst][2] = (float)(texel & 255) / 255.0f; r[dst][3] = (float)(texel >> 24) / 255.0f;
         m->fetches++;
@@ -369,7 +420,7 @@ static int runProgram(Model *m, double u, double v, double u1, double v1, const 
       {
         const double x = (double)r[src][swizzle & 3] * width, y = (double)r[src][swizzle >> 2 & 3] * height;
         if (!(fabs(x - floor(x) - 0.5) < 0.25 && fabs(y - floor(y) - 0.5) < 0.25)) { fail(m, "a filter fetch away from a texel centre"); return 0; }
-        const uint32_t texel = sampleTexture(m, m->fetch, x / width, y / height);
+        const uint32_t texel = sampleTexture(m, m->fetch, x / width, y / height, NULL);
         r[dst][0] = (float)(texel >> 16 & 255) / 255.0f; r[dst][1] = (float)(texel >> 8 & 255) / 255.0f;
         r[dst][2] = (float)(texel & 255) / 255.0f; r[dst][3] = (float)(texel >> 24) / 255.0f;
       }
@@ -398,6 +449,7 @@ static int runProgram(Model *m, double u, double v, double u1, double v1, const 
       } else {
         if (dest >= registers) { fail(m, "the shader writes a register SQ_PROGRAM_CNTL does not give it"); return 0; }
         for (int i = 0; i < 4; i++) if (mask >> i & 1) r[dest][i] = out[i];
+        if (mask) written |= 1ull << dest;
       }
     }
   }
@@ -477,6 +529,24 @@ static uint32_t maskedPixel(uint32_t value, uint32_t old, uint32_t colorMask) {
   return (value & ~keep) | (old & keep);
 }
 
+/* r39: interpolators 1 and 2 (u, v, u1, v1) at any point (cx, cy) of the triangle's plane, perspective-correct as the pixels'. */
+static void coordsAt(const Vertex v[3], double area, double cx, double cy, double out[4]) {
+  double w[3], cw[3];
+  for (int i = 0; i < 3; i++) {
+    const int j = (i + 1) % 3, k = (i + 2) % 3;
+    w[i] = ((v[j].x - cx) * (v[k].y - cy) - (v[k].x - cx) * (v[j].y - cy)) / area;
+    cw[i] = w[i];
+  }
+  if (v[0].rw != 1 || v[1].rw != 1 || v[2].rw != 1) {
+    const double sum = w[0] * v[0].rw + w[1] * v[1].rw + w[2] * v[2].rw;
+    for (int i = 0; i < 3; i++) cw[i] = w[i] * v[i].rw / sum;
+  }
+  out[0] = cw[0] * v[0].u + cw[1] * v[1].u + cw[2] * v[2].u;
+  out[1] = cw[0] * v[0].v + cw[1] * v[1].v + cw[2] * v[2].v;
+  out[2] = cw[0] * v[0].u1 + cw[1] * v[1].u1 + cw[2] * v[2].u1;
+  out[3] = cw[0] * v[0].v1 + cw[1] * v[1].v1 + cw[2] * v[2].v1;
+}
+
 static void rasterize(Model *m, const Vertex v[3], int textured) {
   uint32_t scissorL = m->regs[0x2081] & 0x7FFF, scissorT = m->regs[0x2081] >> 16 & 0x7FFF;
   uint32_t scissorR = m->regs[0x2082] & 0x7FFF, scissorB = m->regs[0x2082] >> 16 & 0x7FFF;
@@ -534,7 +604,17 @@ static void rasterize(Model *m, const Vertex v[3], int textured) {
         const double u1 = cw[0] * v[0].u1 + cw[1] * v[1].u1 + cw[2] * v[2].u1, t1 = cw[0] * v[0].v1 + cw[1] * v[1].v1 + cw[2] * v[2].v1;
         double interpolated[4];
         for (int k = 0; k < 4; k++) interpolated[k] = cw[0] * v[0].color[k] + cw[1] * v[1].color[k] + cw[2] * v[2].color[k];
+        {                                                /* r39: the derivatives for a mip chain fetch */
+          double here[4], right[4], below[4];
+          coordsAt(v, area, cx, cy, here); coordsAt(v, area, cx + 1, cy, right); coordsAt(v, area, cx, cy + 1, below);
+          for (int k = 0; k < 2; k++) {
+            m->grad[1 + k][0] = right[2 * k] - here[2 * k]; m->grad[1 + k][1] = right[2 * k + 1] - here[2 * k + 1];
+            m->grad[1 + k][2] = below[2 * k] - here[2 * k]; m->grad[1 + k][3] = below[2 * k + 1] - here[2 * k + 1];
+          }
+          m->gradKnown = 1;
+        }
         if (!runProgram(m, u, t, u1, t1, interpolated, colour)) return;
+        m->gradKnown = 0;
         for (int i = 0; i < 4; i++) source |= (uint32_t)(fmin(fmax((double)colour[i], 0), 1) * 255.0 + 0.5) << (i == 3 ? 24 : 16 - 8 * i);
         alphaF = colour[3];                  /* unclamped: whether the GPU clamps the export before its alpha test is not known */
         fromProgram = 1;
@@ -561,7 +641,7 @@ static void rasterize(Model *m, const Vertex v[3], int textured) {
         source = solid;
         alphaF = v[0].color[3];
       } else if (textured) {
-        source = sampleTexture(m, m->fetch, cw[0] * v[0].u + cw[1] * v[1].u + cw[2] * v[2].u, cw[0] * v[0].v + cw[1] * v[1].v + cw[2] * v[2].v);
+        source = sampleTexture(m, m->fetch, cw[0] * v[0].u + cw[1] * v[1].u + cw[2] * v[2].u, cw[0] * v[0].v + cw[1] * v[1].v + cw[2] * v[2].v, NULL);
         alphaF = (source >> 24) / 255.0;
       } else {
         source = 0;

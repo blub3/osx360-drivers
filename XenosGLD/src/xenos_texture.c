@@ -293,6 +293,69 @@ XenosTextureReason xenos_texture_choose_w(const XenosTextureInfo *t, float unitB
   return XT_OK;
 }
 
+static int power2(uint32_t n) { return n != 0 && (n & (n - 1)) == 0; }
+
+XenosTextureReason xenos_texture_choose_chain(const XenosTextureInfo *t, float unitBias, XenosTextureChoice *out) {
+  uint32_t q, b = t->base, magLinear, minLinear;
+  double bias;
+  XenosTextureReason r = xenos_texture_check(t, &q);
+  memset(out, 0, sizeof *out);
+  if (r != XT_OK) return r;
+  if (t->minFilter != GL_NEAREST_MIPMAP_NEAREST_ && t->minFilter != GL_LINEAR_MIPMAP_NEAREST_)
+    return t->minFilter == GL_NEAREST_MIPMAP_LINEAR_ || t->minFilter == GL_LINEAR_MIPMAP_LINEAR_ ? XT_TRILINEAR : XT_FILTER;
+  if (t->magFilter == GL_LINEAR_ && t->minFilter == GL_NEAREST_MIPMAP_NEAREST_) return XT_FILTER;   /* GL's switch at 0.5 */
+  if (!power2(t->level[b].width) || !power2(t->level[b].height) || q - b > 13) return XT_SIZE;
+  if (t->minLod > 0 || t->maxLod < (float)(q - b)) return XT_LOD;
+  bias = (double)t->bias + unitBias;
+  if (!(bias >= -16 && bias < 16)) return XT_LOD;
+  magLinear = t->magFilter == GL_LINEAR_;
+  minLinear = t->minFilter == GL_LINEAR_MIPMAP_NEAREST_;
+  if ((r = clampMode(t->wrapS, magLinear | minLinear, &out->clampS)) != XT_OK ||
+      (r = clampMode(t->wrapT, magLinear | minLinear, &out->clampT)) != XT_OK) return r;
+  out->chain = 1;
+  out->level = out->level2 = b;
+  out->top = q;
+  out->magFilter = magLinear;
+  out->filter = minLinear;
+  out->bias = (int32_t)floor(bias * 32 + 0.5);
+  if (out->bias > 511) out->bias = 511;
+  return XT_OK;
+}
+
+uint32_t xenos_texture_chain_offset(uint32_t width, uint32_t height, uint32_t k) {
+  uint32_t offset = 0, i;
+  for (i = 1; i < k; i++) {
+    const uint32_t w = width >> i ? width >> i : 1, h = height >> i ? height >> i : 1;
+    offset += (xenos_texture_bytes(w, h) + 4095) & ~4095u;
+  }
+  return offset;
+}
+
+uint32_t xenos_texture_chain_bytes(uint32_t width, uint32_t height) {
+  /* the checker's bound: every level 1 to 13 of whole 32 x 32 tiles, its rows at least the base pitch >> level */
+  const uint32_t pitch = xenos_texture_pitch(width);
+  uint32_t bytes = 0, i;
+  for (i = 1; i < 14; i++) {
+    uint32_t w = width >> i ? width >> i : 1, row = (w + 31) & ~31u;
+    const uint32_t h = height >> i ? height >> i : 1;
+    if ((pitch >> i) > row) row = pitch >> i;
+    bytes += row * ((h + 31) & ~31u) * 4;
+  }
+  return (bytes + 4095) & ~4095u;
+}
+
+void xenos_texture_fetch_chain(uint32_t gpu, uint32_t mip, uint32_t width, uint32_t height, const XenosTextureChoice *c, uint32_t out[6]) {
+  /* As xenos_texture_fetch, with the magnification and minification filters apart, the mip filter point (0), the levels 0 to
+     top - base (dword 4, bits 2-5 and 6-9), the LOD bias (dword 4, bits 12-21, 5 fractional bits), the mip address (dword 5,
+     bits 12-31), packed_mips 0 (Xenia's xenos.h; guesses) */
+  out[0] = 1u << 31 | (xenos_texture_pitch(width) >> 5) << 22 | (c->clampT & 7) << 13 | (c->clampS & 7) << 10;
+  out[1] = (gpu & 0xFFFFF000u) | 6;
+  out[2] = (height - 1) << 13 | (width - 1);
+  out[3] = 1u << 1 | 2u << 4 | 3u << 7 | 0u << 10 | (c->magFilter & 1) << 19 | (c->filter & 1) << 21;
+  out[4] = ((c->top - c->level) & 15) << 6 | ((uint32_t)c->bias & 0x3FF) << 12;
+  out[5] = (mip & 0xFFFFF000u) | 0x00000200;
+}
+
 void xenos_texture_fetch(uint32_t gpu, uint32_t width, uint32_t height, const XenosTextureChoice *c, uint32_t out[6]) {
   /* As libxenos' texture() for a tiled ARGB surface (format 6, byte order 0, channels Y Z W X), with GL's clamp modes and one
      filter for magnification and minification (the level is chosen already, so the GPU's own choice must not matter). */

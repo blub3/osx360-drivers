@@ -76,6 +76,8 @@ static int gRectangles;                      /* the rectangle phase: GL_TEXTURE_
 static unsigned gRectDrawings, gRectTaken, gRectOdd, gRectLinear, gRectClamp;
 typedef struct { const TexSlot *tex; uint32_t mode; float env[4], unitBias; const TexSlot *tex1; uint32_t mode1; float env1[4], unitBias1; } TexUse;
 static int gTwoUnits;                        /* r38: the two-unit phase */
+static int gMipGpu;                          /* r39: the mip chain phase (xenos_raster_mip_gpu) */
+static unsigned gChainFetches, gChainRefused[XT_REASONS], gChainTwoWays;
 static unsigned gTwoDrawings, gTwoTaken, gTwoTrilinear, gTwoModes[5];
 static uint32_t gSharedMode;                 /* a frame's mode and environment colour some drawings share (batches alike but */
 static float gSharedEnv[4];                  /* for their texture) */
@@ -251,6 +253,23 @@ static uint32_t texturedRef(const TexUse *use, const int64_t X[3], const int64_t
       qv[d] += b * c[i].rw;
     }
   }
+  /* r39: s, t differences to the next pixel right and to the next row (as the model takes them; the row above or below in GL's
+     window, as the frame keeps its rows): fd[0] the right, fd[1] the row below, fd[2] the row above, each (s, t) */
+  double fd[3][2] = {{0, 0}, {0, 0}, {0, 0}};
+  if (perspective && gMipGpu) {
+    const double s0 = sv[0] / qv[0], t0 = tv[0] / qv[0];
+    fd[0][0] = sv[1] / qv[1] - s0; fd[0][1] = tv[1] / qv[1] - t0;
+    fd[2][0] = sv[2] / qv[2] - s0; fd[2][1] = tv[2] / qv[2] - t0;
+    {
+      double sb = 0, tb = 0, qb = 0;
+      for (int i = 0; i < 3; i++) {
+        const int j = (i + 1) % 3, k = (i + 2) % 3;
+        const double b = (double)((X[j] - px) * (Y[k] - (py - 16)) - (X[k] - px) * (Y[j] - (py - 16))) / (double)area;
+        sb += b * c[i].s * c[i].rw; tb += b * c[i].t * c[i].rw; qb += b * c[i].rw;
+      }
+      fd[1][0] = sb / qb - s0; fd[1][1] = tb / qb - t0;
+    }
+  }
   if (perspective) {
     /* GL 2.0 3.8.8 with perspective: s = S/Q at the pixel, and rho from the exact derivatives ds/dx = (S_x - s Q_x) / Q (the
        planes' differences over one pixel are their exact gradients); written as "the neighbours' values" for referenceTexel. */
@@ -264,6 +283,17 @@ static uint32_t texturedRef(const TexUse *use, const int64_t X[3], const int64_t
     double texel[4];                        /* R, G, B, A, 0 to 255; trilinear: GL's blend of the two levels */
     referenceTexel(&use->tex->t, use->tex->levels, use->tex->q, use->unitBias, sv[0], tv[0], sv[1] - sv[0], sv[2] - sv[0], tv[1] - tv[0],
                    tv[2] - tv[0], texel, edge);
+    if (gMipGpu && perspective && !*edge) {
+      /* r39: GL allows rho by differences (3.8.8); where they and the exact derivatives give another texel, not compared */
+      double other[4];
+      int e2 = 0;
+      for (int side = 1; side <= 2 && !e2; side++) {
+        referenceTexel(&use->tex->t, use->tex->levels, use->tex->q, use->unitBias, sv[0], tv[0], fd[0][0], fd[side][0], fd[0][1],
+                       fd[side][1], other, &e2);
+        for (int k = 0; k < 4; k++) if (fabs(other[k] - texel[k]) > 0.5) e2 = 1;
+      }
+      if (e2) { *edge = 1; gChainTwoWays++; }
+    }
     for (int k = 0; k < 4; k++) tt[k] = texel[k] / 255.0;
   }
   for (int k = 0; k < 4; k++) cc[k] = use->env[k];
@@ -742,6 +772,10 @@ static const char *frame(uint32_t width, uint32_t height, uint32_t seed) {
       for (uint32_t k = 0; k < d->n; k++) perspective |= d->v[k].w != 1.0f;
       if (d->use.tex1 && tr == XT_TRILINEAR) { gTwoTrilinear++; return NULL; }   /* r38: no trilinear with two units */
       if (d->use.tex1 && tr == XT_BORDER) return NULL;                          /* unit 1's GL_CLAMP with linear filtering */
+      if (gMipGpu && perspective && (tr == XT_TRILINEAR || tr == XT_FILTER || tr == XT_LOD || tr == XT_BORDER)) {
+        gChainRefused[tr]++;                     /* r39: a chain refused for a reason xenos_texture_choose_chain names */
+        return NULL;
+      }
       if (tr == XT_BORDER) expect(t->wrapS == 0x2900 || t->wrapT == 0x2900, "a border refusal without GL_CLAMP", t->wrapS, t->wrapT);
       else if (tr == XT_PERSPECTIVE) { expect(perspective, "a perspective refusal without perspective", 0, 0); gTexPerspectiveRefused++; }
       else expect(0, "a texture refusal of another kind", (uint32_t)tr, 0);
@@ -859,6 +893,7 @@ static const char *frame(uint32_t width, uint32_t height, uint32_t seed) {
     if (gModel.dirty[at]) return "the picture not made visible to the CPU";
   if (firstCapacity < kXenosCheckMaxWords && parts != plan.bands) return "a part on purpose with more than one band";
   if (parts > gMostParts) gMostParts = parts;
+  gChainFetches += gModel.chainFetches;
   gFrames++;
   gTexFrames += gTexturing;
   uint32_t wrong = 0, first = 0, unsureBefore = gUnsure;
@@ -1323,6 +1358,32 @@ int main(void) {
            gTwoModes[2], gTwoModes[3], gTwoModes[4], gFrames - framesBefore, gPixels - pixelsBefore, gUnsure - unsureBefore);
     expect(gTwoTaken >= 300, "r38: enough two-unit drawings taken", gTwoTaken, 0);
     for (int k = 0; k < 5; k++) expect(gTwoModes[k] >= 30, "r38: every mode of unit 1", (uint32_t)k, gTwoModes[k]);
+  }
+  /* r39: the GPU's mip chain, its level chosen per pixel (the model: GL's rule from the coordinates' differences to the next
+     pixel), against GL's per-pixel choice; a pixel within 0.05 of a switch of GL's lambda is not compared */
+  {
+    const unsigned framesBefore = gFrames, pixelsBefore = gPixels, unsureBefore = gUnsure, takenBefore = gTexPerspectiveTaken;
+    const unsigned refusedBefore = gTexPerspectiveRefused;
+    gTexturing = gMipGpu = xenos_raster_mip_gpu = 1;
+    gRefLambdaBand = 0.05;
+    gRefBandPixels = 0;
+    for (uint32_t i = 0; i < 5; i++)
+      for (uint32_t seed = 1; seed <= 80; seed++) {
+        const char *problem = frame(sizes[i][0], sizes[i][1], 12000 + seed);
+        if (problem) printf("  mip chain %ux%u seed %u: %s\n", sizes[i][0], sizes[i][1], 12000 + seed, problem);
+        expect(problem == NULL, "r39: a frame with mip chains", seed, i);
+      }
+    gTexturing = gMipGpu = xenos_raster_mip_gpu = 0;
+    gRefLambdaBand = 1e-6;
+    printf("mip chains (r39): perspective drawings taken %u, still refused (XT_PERSPECTIVE) %u; chains refused: trilinear %u, "
+           "filter %u, lod %u, border %u; fetches from a chain %u; frames compared %u, pixels %u, not compared %u (near a level switch %u)\n",
+           gTexPerspectiveTaken - takenBefore, gTexPerspectiveRefused - refusedBefore, gChainRefused[XT_TRILINEAR], gChainRefused[XT_FILTER],
+           gChainRefused[XT_LOD], gChainRefused[XT_BORDER], gChainFetches, gFrames - framesBefore, gPixels - pixelsBefore,
+           gUnsure - unsureBefore, gRefBandPixels);
+    printf("  pixels where rho by differences gives another texel than GL's exact one (not compared) %u\n", gChainTwoWays);
+    expect(gChainFetches >= 40000, "r39: enough pixels sampled from a chain", gChainFetches, 0);
+    expect((gUnsure - unsureBefore) * 50 < gPixels - pixelsBefore, "r39: under 2 % of the pixels not compared", gUnsure - unsureBefore,
+           gPixels - pixelsBefore);
   }
   printf("test-raster: %s (%u checks, %u failures)\n", gFailures ? "FAIL" : "PASS", gChecks, gFailures);
   return gFailures != 0;

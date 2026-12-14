@@ -6,6 +6,7 @@
 double xenos_raster_z_scale = 1;
 float xenos_raster_refused_z, xenos_raster_refused_w;
 int xenos_raster_homogeneous;
+int xenos_raster_mip_gpu;
 double xenos_raster_nearest_offset = 0;   /* A1b: texels added to s and t of NEAREST triangles (0: none) */
 #include "xenos_bands.h"
 #include "xenos_vertex_tests.h"
@@ -357,6 +358,33 @@ static int textureEntry(XenosRaster *r, uint32_t id, const XenosTextureInfo *inf
   return (int)i;
 }
 
+/* r39: the entry of a texture's whole chain (levels base to top), the GPU choosing the level per pixel; -1 if the table is full or
+   a level changed since the entry was made in this frame. */
+static int chainEntry(XenosRaster *r, uint32_t id, const XenosTextureInfo *info, const XenosTextureChoice *c, XenosTextureBase base) {
+  const uint32_t key = XR_CHAIN | c->level, w = info->level[c->level].width, h = info->level[c->level].height;
+  uint32_t i, k;
+  for (i = 0; i < r->textures; i++)
+    if (r->texture[i].id == id && r->texture[i].levelNumber == key) {
+      if (r->texture[i].top != c->top) return -1;
+      for (k = c->level; k <= c->top; k++)
+        if (r->texture[i].chain[k].revision != info->level[k].revision || r->texture[i].chain[k].picture != info->level[k].picture) return -1;
+      return (int)i;
+    }
+  if (r->textures == XR_MAX_TEXTURES) return -1;
+  r->texture[i].id = id;
+  r->texture[i].levelNumber = key;
+  r->texture[i].revision = info->level[c->level].revision;
+  r->texture[i].level = info->level[c->level];
+  r->texture[i].base = base;
+  r->texture[i].top = c->top;
+  memcpy(r->texture[i].chain, info->level, sizeof r->texture[i].chain);
+  r->texture[i].offset = r->textureBytes;
+  r->texture[i].mipOffset = (xenos_texture_bytes(w, h) + 4095) & ~4095u;
+  r->textureBytes += r->texture[i].mipOffset + xenos_texture_chain_bytes(w, h);
+  r->textures++;
+  return (int)i;
+}
+
 /* Appends the triangles [first, first + count) of the vertex array under the batch b, joining the last batch if it is the same. */
 static XenosRasterReason addBatch(XenosRaster *r, XenosRasterBatch *b, uint32_t first, uint32_t count) {
   XenosRasterBatch *last = r->batches ? &r->batch[r->batches - 1] : NULL;
@@ -528,7 +556,13 @@ XenosRasterReason xenos_raster_draw(XenosRaster *r, uint32_t slot, const uint8_t
       const float ss[3] = {o[0].s, o[1].s, o[2].s}, ts[3] = {o[0].t, o[1].t, o[2].t}, rws[3] = {o[0].w, o[1].w, o[2].w};
       XenosTextureReason tr = xenos_texture_choose_w(&info, unit->unitBias, xs, ys, ss, ts, rws, &batch.choice);
       int entry;
+      if (tr == XT_PERSPECTIVE && xenos_raster_mip_gpu && !rectangle) tr = xenos_texture_choose_chain(&info, unit->unitBias, &batch.choice);
       if (tr != XT_OK) return refuseTexture(r, tr);
+      if (batch.choice.chain) {                /* r39: the GPU chooses the level per pixel */
+        if ((entry = chainEntry(r, unit->id, &info, &batch.choice, textureBase)) < 0) return refuseTexture(r, XT_LEVELS);
+        batch.texture = batch.texture2 = (uint32_t)entry;
+        batch.key.trilinear = 0;
+      } else {
       if (batch.choice.filter == 0 && xenos_raster_nearest_offset != 0) {
         /* A1b (queue 81, scene 2): on an exact texel boundary GL's NEAREST takes floor(u), the GPU the texel before it; a
            shift of the coordinates by a small part of a texel of the chosen level moves those samples over (the caller's
@@ -546,11 +580,15 @@ XenosRasterReason xenos_raster_draw(XenosRaster *r, uint32_t slot, const uint8_t
       if (batch.key.trilinear && (entry = textureEntry(r, unit->id, &info, batch.choice.level2, textureBase)) < 0) return refuseTexture(r, XT_LEVELS);
       batch.texture2 = (uint32_t)entry;
       batch.choice.lambda = 0;                 /* not part of the binding */
+      }
       if (two) {                               /* r38: unit 1's level and filter from its own coordinates; no trilinear */
         const float s1s[3] = {o[0].s1, o[1].s1, o[2].s1}, t1s[3] = {o[0].t1, o[1].t1, o[2].t1};
-        if ((tr = xenos_texture_choose_w(&info1, unit->unitBias1, xs, ys, s1s, t1s, rws, &batch.choice1)) != XT_OK) return refuseTexture(r, tr);
+        tr = xenos_texture_choose_w(&info1, unit->unitBias1, xs, ys, s1s, t1s, rws, &batch.choice1);
+        if (tr == XT_PERSPECTIVE && xenos_raster_mip_gpu) tr = xenos_texture_choose_chain(&info1, unit->unitBias1, &batch.choice1);
+        if (tr != XT_OK) return refuseTexture(r, tr);
         if (batch.key.trilinear || batch.choice1.fraction > 0) return refuseTexture(r, XT_TRILINEAR);
-        if ((entry = textureEntry(r, unit->id1, &info1, batch.choice1.level, textureBase1)) < 0) return refuseTexture(r, XT_LEVELS);
+        if ((entry = batch.choice1.chain ? chainEntry(r, unit->id1, &info1, &batch.choice1, textureBase1)
+                                         : textureEntry(r, unit->id1, &info1, batch.choice1.level, textureBase1)) < 0) return refuseTexture(r, XT_LEVELS);
         batch.texture1 = (uint32_t)entry;
         batch.choice1.lambda = 0;
       }
@@ -656,9 +694,21 @@ static uint32_t buildPart(const XenosRaster *r, const XenosRasterMemory *m, Xeno
       const uint8_t *container = x->id == XR_BACKGROUND_ID ? r->bgContainer : m->memory(m->context, x->id);
       const uint8_t *pixels = m->memory(m->context, x->level.picture);
       if (container == NULL || pixels == NULL ||
-          xgs32(container + XGS_T_REVISION + XGS_T_LEVEL_STEP * x->levelNumber) != x->revision ||
-          xgs32(container + XGS_T_PICTURE + XGS_T_LEVEL_STEP * x->levelNumber) != x->level.picture) return 0;
+          xgs32(container + XGS_T_REVISION + XGS_T_LEVEL_STEP * (x->levelNumber & 0xFF)) != x->revision ||
+          xgs32(container + XGS_T_PICTURE + XGS_T_LEVEL_STEP * (x->levelNumber & 0xFF)) != x->level.picture) return 0;
       xenos_texture_convert(&x->level, x->base, pixels, (uint32_t *)(uintptr_t)(m->textureCpu + x->offset / 4), xenos_texture_pitch(x->level.width));
+      if (x->levelNumber & XR_CHAIN) {         /* r39: levels base + 1 to top in the chain's layout */
+        const uint32_t b = x->levelNumber & 0xFF;
+        uint32_t k;
+        for (k = b + 1; k <= x->top; k++) {
+          const XenosTextureLevel *l = &x->chain[k];
+          const uint8_t *px = m->memory(m->context, l->picture);
+          if (px == NULL || xgs32(container + XGS_T_REVISION + XGS_T_LEVEL_STEP * k) != l->revision ||
+              xgs32(container + XGS_T_PICTURE + XGS_T_LEVEL_STEP * k) != l->picture) return 0;
+          xenos_texture_convert(l, x->base, px, (uint32_t *)(uintptr_t)(m->textureCpu + (x->offset + x->mipOffset +
+                                xenos_texture_chain_offset(x->level.width, x->level.height, k - b)) / 4), xenos_texture_pitch(l->width));
+        }
+      }
     }
     for (i = 0; i < 6; i++) putVertex(m, i, p, xs[i] * r->width, ys[i] * r->height, r->clearDepth, 1.0f, clear);
     for (i = 0; i < r->vertices; i++) {
@@ -728,10 +778,16 @@ static uint32_t buildPart(const XenosRaster *r, const XenosRasterMemory *m, Xeno
         const uint32_t words = batch->key.trilinear || batch->key.mode1 ? 12 : 6;
         const XenosRasterTexture *x = &r->texture[batch->texture];
         const XenosRasterTexture *x2 = &r->texture[batch->key.mode1 ? batch->texture1 : batch->texture2];
-        xenos_texture_fetch(m->textureGpu + x->offset, x->level.width, x->level.height, &batch->choice, fetch);
+        const XenosTextureChoice *c2 = batch->key.mode1 ? &batch->choice1 : &batch->choice;
+        if (batch->choice.chain)               /* r39 */
+          xenos_texture_fetch_chain(m->textureGpu + x->offset, m->textureGpu + x->offset + x->mipOffset, x->level.width, x->level.height,
+                                    &batch->choice, fetch);
+        else xenos_texture_fetch(m->textureGpu + x->offset, x->level.width, x->level.height, &batch->choice, fetch);
         /* constant 1: the next level (trilinear) or r38's unit 1 with its own choice */
-        xenos_texture_fetch(m->textureGpu + x2->offset, x2->level.width, x2->level.height, batch->key.mode1 ? &batch->choice1 : &batch->choice,
-                            fetch + 6);
+        if (c2->chain)
+          xenos_texture_fetch_chain(m->textureGpu + x2->offset, m->textureGpu + x2->offset + x2->mipOffset, x2->level.width, x2->level.height,
+                                    c2, fetch + 6);
+        else xenos_texture_fetch(m->textureGpu + x2->offset, x2->level.width, x2->level.height, c2, fetch + 6);
         if (setWords < words || memcmp(fetch, fetchSet, words * 4)) {
           /* Never a texture constant changed under a draw in flight: the 2D path waits for the GPU after every textured draw,
              and only vertex constants and state have been changed between draws without a wait on the hardware (the band
