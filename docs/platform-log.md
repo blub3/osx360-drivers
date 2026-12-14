@@ -4,7 +4,7 @@ Non-GPU platform work on Mac OS X 10.4.11 for the Xbox 360 Slim. GPU results sta
 
 ## Next step
 
-**16:36 (2026-12-14): STOP for everything on the Xbox (the lead, 16:35): `l3s` stalled at about 16:26:50 (user space gone, network input alive), not one of my runs. My logger is stopped (16:34:34); the hypotheses, the owner's console steps and the logs to read went to the lead (entry "the Quake-session look ended"). Waiting: the lead's word for I2's Tiger checks (`i2-tiger-check.sh`) and `I2.ELF`; nothing on the Xbox until then.**
+**17:03 (2026-12-14): the `l3s` stall (16:26, restarted by the owner 16:59) is read as a user-space stall with the kernel alive, memory or swap first suspect (entry "the `l3s` stall after the restart"). Waiting for the lead: its looks, the word on a stall logger, and a slot for I2's Tiger checks (`i2-tiger-check.sh`) and `I2.ELF`. No Xbox contact until the lead names a slot.**
 
 **15:56 (2026-12-14): d26 (`da6341c`) and `XI2.MKE` (`dbd86b10…`) are built and host-checked, and the I2 runner `next13.sh` is dry-run (entry "d26 and I2"). Next: Tiger's checks with `i2-tiger-check.sh` under a short claim after gpu's release (asked of the lead); `I2.ELF` from `firmware` (asked of the lead); then row 107 rewritten for I2. The temperature look for gpu's Quake session (`look4.txt`) runs until gpu's release or 17:09:54; then the five lines to the lead.**
 
@@ -632,6 +632,31 @@ make -C XenonPlatform OSX_VERSION=tiger DARLING_SHELL= AS=/usr/bin/as \
 ```
 
 - Firmware passes no boot-args and the console has no working NVRAM. Test builds enable a feature with a personality property in the test mkext, for example `XenonPmapStats`.
+
+## 2026-12-14: the `l3s` stall after the restart: my reading, the looks for the lead, what to record (host; 17:01 to 17:03 by `date`)
+
+- **The lead's facts (17:01):**
+  - **Ping:** answered without a gap from 16:26:44 to 16:56:26, 30 minutes. It missed 4 at the owner's restart and was back at 16:58:12.
+  - **The new boot:** 16:57:51, `l3s`, cache boot, no panic.log. The journal replay and "Removed 2 orphaned unlinked files" are a hard power-off's normal trace.
+  - **`system.log`:** the last line is at the Xbox's 16:23. Nothing of any source follows until the boot: not the GUI restart's lines, not `gpu`'s two sudo lines (16:25:02, 16:26:44).
+  - **The disk:** `gpu`'s `GPU-OFF` (written 16:25:02) is on it; its conf written at 16:26:44 is not. `gpu`'s GUI restart took 102 s, against 8 to 10 s in 42 earlier ones.
+  - **Other facts:** the Quake install medium was a USB disk, mounted 15:26 with KernelEventAgent "low disk" lines 15:26:14 to 15:26:38. No Quake or Chess process held XenosGPU memory. 2 minutes into the new boot `vm_stat` gave free 22,071, active 19,494, inactive 19,091 and wired 8,976 pages.
+- **My reading (sent 17:05):** user space stalled while the kernel stayed alive, from about 16:25. Not a processor hang: 30 minutes of ping against `hw14`'s at most 3.
+  - **The slow onset:** the 102-s GUI restart and no syslog line after 16:24 point to memory pressure (paging) more than a sudden disk death.
+  - **The disk:** `GPU-OFF` on the disk shows it still wrote at 16:25:02.
+  - **No GPU leak:** no XenosGPU memory was held.
+  - **First suspect:** the "low disk" lines at 15:26. If they were the system volume after the Quake install, swap could not grow, and user space would wait for pages forever while the kernel's network ran. [hypothesis; the looks below test it]
+- **Looks proposed (the lead does them):**
+  - `df -k /`, `sysctl vm.swapusage`, `ls -lT /private/var/vm/`;
+  - which volume KernelEventAgent called low;
+  - NULs at `system.log`'s end;
+  - the files written between the Xbox's 16:23 and 16:56 (`find -newer`);
+  - `console.log`'s tail and the CrashReporter folders by time.
+- **Recording proposed:**
+  - **Once a minute over SSH,** skipped under a quiet claim: `vm_stat`, `vm.swapusage`, `df`, the swap files, a timed 64-KB write with `sync`, and processes not in S or R with their `wchan`.
+  - **Every 10 s:** a banner test and ping.
+  - **Better:** syslogd forwarding to this computer. That is a persistent change and needs the owner's OK.
+  - I write the logger on the lead's word, dry-run first.
 
 ## 2026-12-14: the Quake-session look ended by the lead's STOP; a stall on `l3s` (not a platform run): the window and the hypotheses (host; 16:34 to 16:36 by `date`)
 
