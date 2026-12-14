@@ -133,6 +133,34 @@ The tasks of `docs/GPU-DRIVER-ROADMAP.md`. Update a row exactly as the rows abov
 
 Newest first.
 
+### 2026-12-14 20:28–20:55: row 141 (r38 on Quake 3), r39 (the GPU's mip chain) on the host
+
+- **r38 on the G5:** `de15b5a6`, 35 PASS lines, 0 FAIL.
+- **Row 141** (Quake 3, 120 s, r38), 20:28:47 to 20:31:19. FAIL on (1): still 1 GPU frame. PASS on (2) and (3):
+  0 failure lines, HEALTH PASS. The state check now passes. Every frame's first drawing is refused XT_PERSPECTIVE:
+  one mip level is not GL's choice over a whole perspective wall or floor.
+- **Put to the lead (20:36):** the level chosen per pixel by the GPU, off by default (`mipmaps gpu`). Not yet run on the
+  Xbox before the lead's answer.
+- **r39** (`5ffa292`): with `mipmaps gpu`, a drawing refused XT_PERSPECTIVE takes the texture as the GPU's mip chain.
+  - Taken: power-of-two base levels, *_MIPMAP_NEAREST filters, magnification switch at 0, LOD clamps wider than the
+    chain.
+  - Layout: Xenia's (`src/xenia/gpu/texture_util.cc`, GetGuestTextureLayout, packed_mips 0). Fetch fields from
+    Xenia's `xenos.h`. All are guesses, never run on the hardware.
+  - The command checker already bounds mip chains (every level 1 to 13 in whole 32 x 32 tiles); the recorder reserves
+    that much.
+  - Host: test-raster PASS, 2622 checks. The chain phase: 112 drawings, 61,161 chain pixels, 11.3 million pixels
+    compared, 0.5 % not compared (near a level switch, or where rho by differences picks another texel).
+  - Planted faults caught: offset 2 frames, bias 1 frame (weak but caught).
+  - The model's lambda uses differences to the next pixel. The test compares both sides of the next row, as a frame
+    may keep its rows either way (found by a failing frame, 333x271 seed 12059).
+- **Next step:**
+  - (1) r39's G5 build; then, if the lead agrees to the comparison, a Quake 3 row with `mipmaps gpu` (row 139's conf
+    plus that line, 120 s): GPU frames, the next refusal, a picture of the window (wrong levels would show as blur or
+    garbage: the layout is a guess).
+  - (2) The edge rows of rows 136 and 138.
+  - (3) The timed Chess row when the Xbox would otherwise idle.
+  - The screen saver may run at a row's start: saver-wake (`/tmp/sw`, staged) ends it first.
+
 ### 2026-12-14 19:58–20:15: r38 (the second texture unit) on the host; row 140 confirms the inference
 
 The owner's words of 19:56:40 (development runs through the night, user space only, the lead's terms).
@@ -147,7 +175,7 @@ The owner's words of 19:56:40 (development runs through the night, user space on
   refused-state lines: targets 8 8 0, environment 0x21000000 for each unit. So units 0 and 1 are GL_TEXTURE_2D with
   GL_MODULATE, and unit 2 is off: r38's case. Unit 1's q (+0x9c) equals unit 0's (+0x8c), the homogeneous form.
   Not yet seen: whether that q equals the +0x0c word (r28's rule). The r38 row will show it (XT_PROJECTIVE if not).
-- **Next step:**
+- **Was next step:**
   - (1) The G5 build of r38, then a Quake 3 row with r38 (row 139's conf, 120 s): GPU frames and the next refusal.
   - (2) Whatever the game refuses next.
   - (3) The edge rows of rows 136 and 138.
