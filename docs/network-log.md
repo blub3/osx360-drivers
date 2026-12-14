@@ -1225,6 +1225,13 @@ left alone.
     a guess).
 - The owner's "Yes, do ethernet" (20:38:16, the desk's log) is for row 127's
   sitting tonight, right after these checks; the lead runs the sheet.
+- **Dry run of part B** (`nw1-test.sh` `55db07fe…` from a frozen copy, with
+  `1 3`: one large and one small flood of 3 s; 20:43:05 to 20:45:05, on the
+  host only): behind a fake `ssh` with rising counters and a remote file,
+  and a fake `ping` and `nc`. Exit 0, failures 0, every step from the
+  pre-checks to P7c reached, no command the fakes did not know, every call
+  to `127.0.0.9`. `nw1-test.sh` has no desk guard of its own: it runs only
+  under a `network` claim checked by hand (the lead's sheet).
 
 ## Next step
 
