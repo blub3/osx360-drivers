@@ -37,7 +37,7 @@ bool XenosAccelQuery::start(IOService *provider) {
 }
 
 void XenosAccelQuery::closed() {
-  if (_accel != NULL && _accel->queryClosed(this) && _accel->logLine())
+  if (_accel != NULL && _accel->queryClosed(this))
     IOLog("XenosAccel: query of process %d closed, %lu calls\n", _process, (unsigned long)_calls);
 }
 
@@ -83,7 +83,7 @@ IOReturn XenosAccelQuery::shape(void *id, void *out, void *size, void *, void *,
   const IOReturn result = _accel->shapeFor(_task, theID, (unsigned char *)out, bytes);
   if (result != kIOReturnSuccess)
     *bytes = 0;
-  if (_calls++ < kLoggedQueries && _accel->logLine())
+  if (_calls++ < kLoggedQueries)
     IOLog("XenosAccel: query of process %d, ID 0x%lx: 0x%x\n", _process, (unsigned long)theID, result);
   return result;
 }

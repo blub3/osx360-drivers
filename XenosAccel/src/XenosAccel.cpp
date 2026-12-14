@@ -37,15 +37,6 @@ typedef char SurfaceType[kIOAccelSurfaceClientType == 0 ? 1 : -1];
 
 OSDefineMetaClassAndStructors(XenosAccel, IOAccelerator);
 
-bool XenosAccel::logLine() {
-  lock();
-  const UInt32 number = _logged < 0xffffffff ? ++_logged : _logged;
-  unlock();
-  if (number == _logLines + 1)
-    IOLog("XenosAccel: %lu per-client lines written, the rest left out (XenosAccelLogLines)\n", (unsigned long)_logLines);
-  return number <= _logLines;
-}
-
 bool XenosAccel::keySet(const char *key) {
   return getProperty(key) == kOSBooleanTrue;
 }
@@ -67,11 +58,6 @@ bool XenosAccel::start(IOService *provider) {
   _acceptSurface = keySet("XenosAccelSurface");
   _acceptShapes = _acceptSurface && keySet("XenosAccelSurfaceShape");
   _acceptQuery = _acceptShapes && keySet("XenosAccelSurfaceQuery");
-  {
-    OSNumber *lines = OSDynamicCast(OSNumber, getProperty("XenosAccelLogLines"));
-    _logLines = lines != NULL ? lines->unsigned32BitValue() : 8;
-    _logged = 0;
-  }
   if (_acceptSurface)
     IOLog("XenosAccel: surface client on, shapes %s%s\n", _acceptShapes ? "accepted" : "refused", _acceptQuery ? ", query client on" : "");
   if (!keySet("XenosAccelPublish")) {
@@ -301,8 +287,7 @@ IOReturn XenosAccel::openQuery(task_t task, void *token, UInt32 type, OSDictiona
     query->release();
     return kIOReturnError;
   }
-  if (logLine())
-    IOLog("XenosAccel: query client for process %d\n", proc_selfpid());
+  IOLog("XenosAccel: query client for process %d\n", proc_selfpid());
   *client = query;
   return kIOReturnSuccess;
 }
@@ -339,7 +324,7 @@ IOReturn XenosAccel::openSurface(task_t task, void *token, UInt32 type, OSDictio
     surface->release();
     return kIOReturnError;
   }
-  if (number <= 32 && logLine())
+  if (number <= 32)
     IOLog("XenosAccel: open %ld, surface client for process %d\n", (long)number, proc_selfpid());
   *client = surface;
   return kIOReturnSuccess;
@@ -360,7 +345,7 @@ IOReturn XenosAccel::newUserClient(task_t task, void *token, UInt32 type, OSDict
     result = openSurface(task, token, type, properties, number, client);
   else if (type == (UInt32)kXenosSurfaceQueryClient && _acceptQuery)
     result = openQuery(task, token, type, properties, client);
-  if (result != kIOReturnSuccess && number <= 32 && logLine())
+  if (result != kIOReturnSuccess && number <= 32)
     IOLog("XenosAccel: open %ld refused, type %lu, process %d, task %p: 0x%x\n", (long)number, (unsigned long)type,
           proc_selfpid(), task, result);
   return result;
