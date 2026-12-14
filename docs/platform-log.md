@@ -4,6 +4,8 @@ Non-GPU platform work on Mac OS X 10.4.11 for the Xbox 360 Slim. GPU results sta
 
 ## Next step
 
+**16:36 (2026-12-14): STOP for everything on the Xbox (the lead, 16:35): `l3s` stalled at about 16:26:50 (user space gone, network input alive), not one of my runs. My logger is stopped (16:34:34); the hypotheses, the owner's console steps and the logs to read went to the lead (entry "the Quake-session look ended"). Waiting: the lead's word for I2's Tiger checks (`i2-tiger-check.sh`) and `I2.ELF`; nothing on the Xbox until then.**
+
 **15:56 (2026-12-14): d26 (`da6341c`) and `XI2.MKE` (`dbd86b10…`) are built and host-checked, and the I2 runner `next13.sh` is dry-run (entry "d26 and I2"). Next: Tiger's checks with `i2-tiger-check.sh` under a short claim after gpu's release (asked of the lead); `I2.ELF` from `firmware` (asked of the lead); then row 107 rewritten for I2. The temperature look for gpu's Quake session (`look4.txt`) runs until gpu's release or 17:09:54; then the five lines to the lead.**
 
 **15:24 (2026-12-14): the temperature look through `gpu`'s OpenGL session ended at 15:22:14, 30 min after `gpu`'s release for the owner's Quake install. Over 1,650 reads the highest values were CPU 74.06, GPU 70.13, eDRAM 64.86 and chassis 43.07 °C, with the fan target 27 to 28. No stop limit was reached. Row 105's G1 did not come together (13.4 min of level 2 on `l3s`, 5.4 on `l3p`), so it stays at 30 min. The values went to the lead. Next: on the lead's word, the look again at `gpu`'s next claim (row 124). Row 107 (I1) waits for the owner. On the lead's word for row 105, write `sc1-temps.sh` and dry-run it.**
@@ -630,6 +632,25 @@ make -C XenonPlatform OSX_VERSION=tiger DARLING_SHELL= AS=/usr/bin/as \
 ```
 
 - Firmware passes no boot-args and the console has no working NVRAM. Test builds enable a feature with a personality property in the test mkext, for example `XenonPmapStats`.
+
+## 2026-12-14: the Quake-session look ended by the lead's STOP; a stall on `l3s` (not a platform run): the window and the hypotheses (host; 16:34 to 16:36 by `date`)
+
+- **The look (`look4.txt`, the lead's yes of 15:40):** 282 reads from 15:39:55 to 16:26:44, none skipped, no limit crossed.
+  - CPU 72.82 to 74.75 °C (highest 16:06:35, mean 73.75); GPU 69.12 to 70.60 (15:55:24); eDRAM at most 65.17; chassis at most 42.24; fan target 27 to 28; largest rise within 60 s 1.06.
+  - The last 5 min before the stall were flat: nothing thermal led up to it.
+- **The stall [measured]:** the read at 16:26:44 still worked (SSH ran `date` and `ioreg`; the Xbox's clock said 16:25:50). The next read, started 16:26:55, never got an SSH banner. So user space stopped between those two times, about 1 min 50 s after `gpu`'s row 124 started (16:24:59).
+  - The logger hung inside that read; I killed it at 16:34:34 on the lead's STOP (its stop file was written at 16:34:22).
+- **The lead's facts:** TCP port 22 still connects and ping answers. So the kernel's network input runs while user space does not answer.
+- **Hypotheses sent to the lead:**
+  - **The TLB-lock hang as seen: unlikely.** In all six such hangs ping died too, because the others spin with interrupts off at their next `tlbie`.
+  - **The disk path gone: fits** (USB SSD/EHCI or its interrupt). The network needs no disk; sshd's exec and every page-in wait.
+  - **Free memory exhausted: fits too.** For example, wired GPU memory not freed after Quake was killed by pid, then Chess with App GLD r33. Mbufs have their own pool.
+  - **A kernel lock held by a stuck GPU user client:** fits only if exec needs that lock.
+  - **A half-alive network path: unlikely.**
+  - **Telling the disk from memory:** the SSD's light, `gpu`'s memory records from the Quake hour, and USB or disk errors in `system.log`.
+- **The owner's steps, in order:** a photo as found (and whether the screen saver is on), the pointer, the clock after 60 s, Caps Lock's light, the SSD's light, Cmd-Option-Esc, then the power cycle.
+- **What to read after the start:** `system.log`, the CrashReporter folders, `/Library/Logs/Console/501/console.log`, and `windowserver*.log`. `/tmp`, the swap files and the message buffer are probably lost [inferred].
+- **The STOP holds for me:** no SSH, no look, no claim; I2's Tiger checks wait for the lead.
 
 ## 2026-12-14: d26 and I2: the device-interrupt move with its own way back (the lead's decision of 15:44; host and G5; 15:44 to 15:56 by `date`)
 
