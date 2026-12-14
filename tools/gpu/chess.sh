@@ -43,6 +43,9 @@ xbox() { if [ $DRY = 1 ]; then echo "DRY xbox: $1" | cut -c1-220; else timeout 1
 say() { echo "== $(date +%H:%M:%S) $*" | tee -a "$out/steps.txt"; }
 [ $DRY = 1 ] && out=$(mktemp -d)
 mkdir -p "$out"
+# The screen saver (the lead, 2026-12-14 17:06): never start under it; its state and vm_stat before the run
+[ $DRY = 1 ] || { ss=$(timeout 60 ssh $S -n xbox 'ps -axco command | grep -c "^ScreenSaverEngine$"'); echo "screen saver before: ${ss:-no answer}" | tee -a "$out/steps.txt"; [ "${ss:-1}" = 0 ] || { echo "the screen saver runs (or no answer); nothing done"; exit 1; }; }
+[ $DRY = 1 ] || timeout 60 ssh $S -n xbox "vm_stat" | awk '/Pages free/ {f=$3} /Pages inactive/ {i=$3} /Pages wired/ {w=$4} END {printf "vm_stat free %s inactive %s wired %s (pages of 4 KiB)\n", f, i, w}' | tr -d . | sed "s/^/before: /" | tee -a "$out/steps.txt"
 say "1) stage /tmp/ch (renderer folder and wrapper)"
 xbox "ps -axco command | grep -qx $NAME && { echo '$NAME already runs'; exit 1; }; rm -rf /tmp/ch && mkdir -p /tmp/ch/f-app && cd /tmp/ch && for b in /System/Library/Frameworks/OpenGL.framework/Resources/*.bundle; do n=\`basename \$b\`; case \$n in $LEFT|GLDriverXenos*.bundle) ;; *) ln -s \"\$b\" f-app/\$n;; esac; done && mkdir f-app/GLDriverXenosApp.bundle && mkdir -p ChessRun.app/Contents/MacOS && printf '#!/bin/sh\\n$SWAP_ENV GL_RESOURCES=/tmp/ch/f-app/ exec $PROG $DOCARG > /tmp/ch/run.out 2>&1\\n' > ChessRun.app/Contents/MacOS/ChessRun && chmod 755 ChessRun.app/Contents/MacOS/ChessRun && printf '<?xml version=\\\"1.0\\\" encoding=\\\"UTF-8\\\"?>\\n<plist version=\\\"1.0\\\"><dict><key>CFBundleExecutable</key><string>ChessRun</string><key>CFBundleIdentifier</key><string>org.osx360.chessrun</string><key>CFBundlePackageType</key><string>APPL</string></dict></plist>\\n' > ChessRun.app/Contents/Info.plist && echo staged" || exit 1
 if [ $DRY = 1 ]; then echo "DRY copy g5:$APP to xbox:/tmp/ch/f-app/GLDriverXenosApp.bundle/GLDriverXenosApp ($APP_MD5)"; else
@@ -68,7 +71,7 @@ say "4) the way back: conf and GPU-OFF removed, GUI restart"
 xbox "ps -axco command | grep -qx $NAME && echo '$NAME still runs' ; sudo rm -f $CONF $OFF; ls $CONF $OFF 2>&1 | grep -c 'No such' | sed 's/^/absent: /'"
 [ $DRY = 1 ] || "$here/tools/host/xbox-gui.sh" restart 2>&1 | tee -a "$out/steps.txt" | tail -1
 say "5) counts"
-[ $DRY = 1 ] || timeout 60 ssh $S -n xbox "vm_stat" | awk '/Pages free/ {f=$3} /Pages wired/ {w=$4} END {printf "vm_stat free %s wired %s (pages of 4 KiB)\n", f, w}' | tr -d . | tee -a "$out/steps.txt"
+[ $DRY = 1 ] || timeout 60 ssh $S -n xbox "vm_stat" | awk '/Pages free/ {f=$3} /Pages inactive/ {i=$3} /Pages wired/ {w=$4} END {printf "vm_stat free %s inactive %s wired %s (pages of 4 KiB)\n", f, i, w}' | tr -d . | tee -a "$out/steps.txt"; timeout 60 ssh $S -n xbox 'ps -axco command | grep -c "^ScreenSaverEngine$"' | sed "s/^/screen saver after: /" | tee -a "$out/steps.txt"
 for n in control app; do
   f="$out/gld-$n.log"; [ -s "$f" ] || { echo "$n: no GLD log" | tee -a "$out/steps.txt"; continue; }
   printf '%s: %s lines; app on %s; attach %s (%s); flush %s, finish %s; GPU frames %s, Apple frames %s, shadows %s; failures %s; first and last call at %s and %s us\n' $n \

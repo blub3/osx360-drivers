@@ -50,6 +50,9 @@ xbox() { if [ $DRY = 1 ]; then echo "DRY xbox: $1" | cut -c1-260; else timeout $
 say() { echo "== $(date +%H:%M:%S) $*" | tee -a "$out/steps.txt"; }
 [ $DRY = 1 ] && out=$(mktemp -d)
 mkdir -p "$out"
+# The screen saver (the lead, 2026-12-14 17:06): never start under it; its state and vm_stat before the run
+[ $DRY = 1 ] || { ss=$(timeout 60 ssh $S -n xbox 'ps -axco command | grep -c "^ScreenSaverEngine$"'); echo "screen saver before: ${ss:-no answer}" | tee -a "$out/steps.txt"; [ "${ss:-1}" = 0 ] || { echo "the screen saver runs (or no answer); nothing done"; exit 1; }; }
+[ $DRY = 1 ] || timeout 60 ssh $S -n xbox "vm_stat" | awk '/Pages free/ {f=$3} /Pages inactive/ {i=$3} /Pages wired/ {w=$4} END {printf "vm_stat free %s inactive %s wired %s (pages of 4 KiB)\n", f, i, w}' | tr -d . | sed "s/^/before: /" | tee -a "$out/steps.txt"
 say "1) stage /tmp/q3 (wrapper$( [ -n "$APP" ] && echo ', renderer folder'))"
 xbox "ps -axco command | grep -qx Quake3 && { echo 'Quake3 already runs'; exit 1; }; [ -x /tmp/q3/pfcheck ] && /tmp/q3/pfcheck | grep -q '^context made' || { echo 'pfcheck: the windowed pixel format or context is missing'; exit 1; }; cd /tmp/q3 && rm -rf Q3Run.app f-app && mkdir -p Q3Run.app/Contents/MacOS && printf '#!/bin/sh\\n$ENV exec \"$PROG\" $ARGS > /tmp/q3/console.txt 2>&1\\n' > Q3Run.app/Contents/MacOS/Q3Run && chmod 755 Q3Run.app/Contents/MacOS/Q3Run && printf '<?xml version=\\\"1.0\\\" encoding=\\\"UTF-8\\\"?>\\n<plist version=\\\"1.0\\\"><dict><key>CFBundleExecutable</key><string>Q3Run</string><key>CFBundleIdentifier</key><string>org.osx360.q3run.$MODE</string><key>CFBundlePackageType</key><string>APPL</string></dict></plist>\\n' > Q3Run.app/Contents/Info.plist && cat Q3Run.app/Contents/MacOS/Q3Run && echo staged" | tee -a "$out/steps.txt" | grep -q -e '^staged' -e '^DRY' || { echo "q3: staging"; exit 1; }
 if [ $DRY = 1 ]; then echo "DRY copy g5:$LINEBUF to xbox:/tmp/q3/linebuf.dylib ($LINEBUF_MD5)"; else
@@ -77,7 +80,7 @@ if [ $DRY = 0 ]; then
   timeout 60 ssh $S -n xbox "cat /tmp/q3/console.txt" > "$out/console-$MODE.txt"
   timeout 60 ssh $S -n xbox 'for f in `cat /tmp/q3/logs.txt`; do cat "$f"; done' > "$out/gld-$MODE.log"
   say "3) results"
-  timeout 60 ssh $S -n xbox "vm_stat" | awk '/Pages free/ {f=$3} /Pages wired/ {w=$4} END {printf "vm_stat free %s wired %s (pages of 4 KiB)\n", f, w}' | tr -d . | tee -a "$out/steps.txt"
+  timeout 60 ssh $S -n xbox "vm_stat" | awk '/Pages free/ {f=$3} /Pages inactive/ {i=$3} /Pages wired/ {w=$4} END {printf "vm_stat free %s inactive %s wired %s (pages of 4 KiB)\n", f, i, w}' | tr -d . | tee -a "$out/steps.txt"; timeout 60 ssh $S -n xbox 'ps -axco command | grep -c "^ScreenSaverEngine$"' | sed "s/^/screen saver after: /" | tee -a "$out/steps.txt"
   [ -n "$APP" ] && { grep -a -m1 -E ' app (on|off) ' "$out/gld-$MODE.log"; echo "app apple frames $(grep -a -c ' app apple frame ' "$out/gld-$MODE.log"), GPU frames $(grep -a -c ' app frame ' "$out/gld-$MODE.log")"; } | tee -a "$out/steps.txt"
   { grep -a -E 'Q3 1\.|GL_RENDERER|GL_VENDOR|PIXELFORMAT|pixel format|Could not|Error|frames, .* seconds' "$out/console-$MODE.txt" | head -20; } | tee -a "$out/steps.txt"
 fi
