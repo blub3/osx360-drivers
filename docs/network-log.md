@@ -1281,6 +1281,37 @@ copy, defaults (three large floods and one small, 30 s each), 20:56:34 to
   receiver until a restart (`nw1t`). Here 7201 full rings were each kicked
   and the link always came back within seconds.
 
+### 21:05 to 21:09: two more small floods on the same boot (the lead's yes)
+
+The lead's yes came after part B's result. Its reason: the run is inside the
+owner's "Yes, do ethernet", getting this boot again costs two eject presses,
+and the runs tell a leak per flood from a bounded hold. Script
+`XenonEthernet/tools/nw1-xflood.sh` (`e742ad6e`): P4's generator, unchanged.
+It was dry-run behind the fakes at 21:05:31 (exit 0, failures 0). It ran from a
+frozen copy under my claim from 21:05:53 to 21:09:37. The trace sampled every
+second.
+
+| | mbuf clusters in use / pool | RxFull | RxNoBuffer | RxSetFailed |
+| --- | --- | --- | --- | --- |
+| before (21:06:03) | 538 / 1618 | 7201 | 2708 | 802 |
+| after flood 1 and 60 s idle (21:07:41) | 542 / 1618 | 14187 | 4590 | 812 |
+| after flood 2 and 60 s idle (21:09:19) | 542 / 1618 | 21185 | 6470 | 826 |
+
+- Each flood: about 4,466,000 datagrams of 18 bytes in 30 s. Ping came back
+  after 1.5 s and SSH after 2.2 s both times. RxHalt 0 = RxRestart 0.
+- At the end: the 10 MiB check ok, ping, SSH; failures 0. The trace shows a
+  +4 step in flood 1's first seconds, then flat.
+- **Reading:** no leak per flood or per event. 14,000 full rings and 3,760
+  drops added 4 clusters, and the second flood added none. The count is a bounded
+  hold that reached its ceiling, about 190 above the boot's 350, once each kind
+  of traffic had run. It came as the pool grew from 724 to 1618. Where the
+  clusters sit (the driver, IONetworkingFamily's queues, or the kernel's
+  pool) is not known.
+- P5 stays FAIL as written: start + 32 assumed a pool that does not grow.
+  A criterion measured from a second, identical flood would separate the two.
+- Left at the release: nothing loaded by hand, no `nc`, no test files, the
+  trace ended and copied; the Xbox on `nw1l` for the lead's shutdown.
+
 ## Next step
 
 0. Leopard: `XenonEthernet/tools/leo-kext-try.sh` (`329f54a`) is the
@@ -1395,12 +1426,13 @@ copy, defaults (three large floods and one small, 30 s each), 20:56:34 to
    - **Ran tonight** (sections 20:40 and 20:56): Tiger's checks ok, part A
      11.2 MiB/s each way, part B every criterion PASS except P5 (mbuf
      clusters 538 against at most 382; three steps, then flat).
-   - **Next for NW-1:** read the receive paths on the host for anything that
-     keeps clusters per kind of traffic: the full-ring kick, the hold knob,
-     the replace and copy paths, the input queue's flush. Then, if the lead and
-     the owner want it, one more small flood on an `nw1l` boot: a fourth step
-     means a hold per traffic start; none means a ceiling. Until P5 is
-     understood, 0.0.6d10 is no default candidate.
+   - The extra floods (21:05 to 21:09, the same boot): 538, then 542, then
+     542. A bounded hold, no leak per flood.
+   - **Next for NW-1:** read the receive paths on the host for a fixed-size
+     hold: the full-ring kick, the hold knob, the replace and copy paths, the
+     input queue's flush. Propose a P5 measured from a second identical
+     flood. The default candidate (keys off) is the lead's and the owner's
+     call, with P5 explained.
    - If it passes: the counts and the hardening as a default candidate (keys
      off); then the kext of `network/nw4-panic-on-nw1` for `platform`.
 2. N6 (the flood on the default) only if the lead and the owner want it.
