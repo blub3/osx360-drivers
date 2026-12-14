@@ -55,11 +55,13 @@ int main(void) {
   s.buttons = 0x0010 | 0x0080 | 0x2000; step(&r, p, s, "");                /* back: tab again, counted */
   s.buttons = 0x0010 | 0x2000; step(&r, p, s, "");                         /* y up: back still holds tab */
   s.buttons = 0; step(&r, p, s, "key 48 up; key 49 up");                   /* ups in control order */
+  s.lt = 64; step(&r, p, s, "button 3 down");                              /* lt: mouse 3, +zoom */
+  s.lt = 0; step(&r, p, s, "button 3 up");
   s.rt = 63; step(&r, p, s, "");
   s.rt = 64; step(&r, p, s, "button 1 down");
   s.ly = 8000; step(&r, p, s, "");                                          /* on the dead zone: rest */
-  s.ly = 8001; step(&r, p, s, "key 126 down nochar");
-  s.ly = -20000; step(&r, p, s, "key 126 up nochar; key 125 down nochar");
+  s.ly = 8001; step(&r, p, s, "key 13 down");                             /* w */
+  s.ly = -20000; step(&r, p, s, "key 13 up; key 1 down");                 /* w up, s down */
   s.rx = 32767; step(&r, p, s, "move 14 0");
   s.rx = -32768; step(&r, p, s, "move -14 0");
   s.rx = 0; s.ry = 32767; step(&r, p, s, "move 0 -10");
@@ -68,7 +70,7 @@ int main(void) {
   step(&r, p, s, "move 0 -3");                                              /* -3.4992: -3, the kept rest counts */
   got[0] = '\0';
   pm_release(&r, emit, NULL);
-  if (strcmp(got, "key 125 up nochar; button 1 up")) { printf("FAIL release: \"%s\"\n", got); fails++; }
+  if (strcmp(got, "key 1 up; button 1 up")) { printf("FAIL release: \"%s\"\n", got); fails++; }
   s.ry = 0; s.ly = 0; s.rt = 0;
   step(&r, p, s, "");                                                       /* after a release: nothing twice */
   bad("a key w\n", "line 1: before the first");

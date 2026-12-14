@@ -25,22 +25,24 @@ static const struct { const char *name; int vk, ch; } keys[] = {
 static const char *halves[8] = {"lx-", "lx+", "ly-", "ly+", "rx-", "rx+", "ry-", "ry+"};
 static const char *axes[4] = {"lx", "ly", "rx", "ry"};
 
-/* The built-in profile. Quake 3's own default binds [from memory, to be checked against the Xbox's q3config.cfg]:
- * the arrows +forward/+back, comma and period +moveleft/+moveright, space +moveup (jump), c +movedown (crouch),
- * mouse1 +attack, [ and ] weapprev/weapnext, tab +scores, escape the menu, shift +speed, 1 to 9 the weapons. */
+/* The built-in profile, by the binds in the Xbox's q3config.cfg (Quake3.app 1.32c; its bind lines read on 2026-12-14
+ * 23:07, the copy in ~/Library and the one in /Applications/Quake 3/baseq3 the same): w a s d +forward +moveleft +back
+ * +moveright, space +moveup (jump), c +movedown (crouch), mouse1 and ctrl +attack, mouse2 +strafe (so no trigger on it),
+ * mouse3 +zoom, enter +button2 (use an item), tab +scores, escape togglemenu, [ and ] weapprev/weapnext, shift
+ * +speed, 1 to 9 the weapons. */
 const char pm_quake3_text[] =
     "# padview's mapping file: see padmap.h for the statements. Edit it, then restart padview.\n"
     "[profile quake3]\n"
     "deadzone 8000\n"
     "threshold 64\n"
-    "ly+ key uparrow\n"
-    "ly- key downarrow\n"
-    "lx- key comma\n"
-    "lx+ key period\n"
+    "ly+ key w\n"
+    "ly- key s\n"
+    "lx- key a\n"
+    "lx+ key d\n"
     "rx mouse dx 14\n"
     "ry mouse dy -10\n"
     "rt mouse button1\n"
-    "lt mouse button2\n"
+    "lt mouse button3\n"
     "a key space\n"
     "b key c\n"
     "x key return\n"

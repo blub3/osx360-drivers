@@ -26,13 +26,14 @@ set -u
 
 VID=${PV_VID:-1118}   # 0x045e
 PID=${PV_PID:-682}    # 0x02aa
-MD5=${PV_MD5:-1b6aca815af7621174ea74186eb91934}   # padview as built on the G5 on 2026-12-14 (108,652 bytes; P2 with the rotating Identify, P3 dry)
+MD5=${PV_MD5:-76f32616de3457edd2e9e25ffd7fe856}   # padview as built on the G5 on 2026-12-14 (108,652 bytes; the rotating Identify; P3 with the binds read in q3config.cfg)
 SECS=${PV_SECONDS:-300}
 LIVE_TIMEOUT=${PV_LIVE_TIMEOUT:-$(( SECS + 120 ))}
 REPLAY_TIMEOUT=${PV_REPLAY_TIMEOUT:-90}
 APP=${PV_DIR:-osx360-input}   # under the home folder on the Xbox
 KEEP=${PV_KEEP:-1}
 P2=${PV_P2:-0}        # 1: P2's row (Identify, Rumble; one pad): its owner lines and its verdict
+P3=${PV_P3:-0}        # 1: P3's row (Send into TextEdit; one pad): TextEdit opened first, its owner lines and its verdict
 
 RED='h=$(hostname -s 2>/dev/null); u=$(id -un 2>/dev/null)
 red() { sed "s|$HOME|~|g" | awk -v h="$h" -v u="$u" '"'"'{ if (length(h) >= 3) gsub(h, "<host>"); if (length(u) >= 3) gsub(u, "<user>"); print }'"'"' | grep -v -i serial; }
@@ -121,6 +122,11 @@ $RED
 [ "\$(pv_n)" = 0 ] || { echo "padview already runs"; exit 7; }
 rm -f "\$A/run/live.log" "\$A/run/live-10s.png" "\$A/run/live-end.png"
 printf '%s\n' --seconds $SECS --shot "10:\$A/run/live-10s.png" --end-shot "\$A/run/live-end.png" --log "\$A/run/live.log" > "\$A/padview.args"
+te0=1
+if [ $P3 = 1 ]; then
+  te0=\$(ps -axco command | grep -cx TextEdit)
+  open -a TextEdit; echo "TextEdit open exit \$? (running before: \$te0)"; sleep 3
+fi
 open "\$A/padview.app"; echo "open exit \$?"
 i=0
 while [ \$i -lt $(( SECS + 30 )) ]; do sleep 2; i=\$((i + 2)); grep -q '^padview: done' "\$A/run/live.log" 2>/dev/null && break; done
@@ -133,6 +139,10 @@ if [ "\$n" -gt 0 ]; then
   echo "padview processes \$(pv_n)"
 fi
 rm -f "\$A/padview.args"
+if [ "\$te0" = 0 ]; then
+  osascript -e 'tell application "TextEdit" to quit saving no' >/dev/null 2>&1; sleep 2
+  echo "TextEdit quit, not saved: processes \$(ps -axco command | grep -cx TextEdit)"
+fi
 EOF
 }
 
@@ -314,7 +324,11 @@ main() {
     local wait=5
     [ -n "${PV_START_AT:-}" ] && wait=$(( PV_START_AT - $(date +%s) ))
     echo "## 4 live: padview opens the receiver at $(date -d "@$(( $(date +%s) + (wait > 0 ? wait : 0) ))" '+%H:%M:%S') (${wait} s from now), up to ${SECS} s"
-    if [ "$P2" = 1 ]; then
+    if [ "$P3" = 1 ]; then
+      echo "OWNER: TextEdit opens, then \"padview\"; press a pad button (its box shows \"a pad\"); click \"Send: off\" (it turns on);"
+      echo "OWNER: click into TextEdit's page; press A, B, X, Y (space, c, return, tab), push the left stick (w a s d), move the"
+      echo "OWNER: right stick (the pointer moves); click into padview, click \"Send: on\" (off); Cmd-Q; say what TextEdit shows"
+    elif [ "$P2" = 1 ]; then
       echo "OWNER: the window \"padview\" opens with four slot boxes on top; the pad on, press a button (its box shows \"a pad\");"
       echo "OWNER: click Identify in that box and watch the pad's ring: it rotates for 2 s, then that quadrant blinks and stays"
       echo "OWNER: on (the box says the same); then Rumble (a half-second shake); leave \"Send\" off; then Cmd-Q (it also ends by"
@@ -412,7 +426,33 @@ main() {
   echo "P2b $p2b: Rumble clicks $1, on $2, off $3, not 0x0 $4, off later than 1 s $5 (felt: the owner's hand)"
   if [ "$np" = 1 ]; then p2c=PASS; else p2c=FAIL; fi
   echo "P2c $p2c: slots that sent packets: $np (one pad: 1)"
+  # P3 (recorded in every run; judged in P3's row): the mapping read, Send only by a click, keys paired, moves, no error
+  local p3a=FAIL p3b=FAIL p3c=FAIL p3d=FAIL p3e=FAIL sum kd mv
+  grep -q '^padmap: .*; profiles quake3' "$out/live.log" && ! grep -q 'Send stays off' "$out/live.log" && p3a=PASS
+  echo "P3a $p3a: $(grep -m1 '^padmap: ' "$out/live.log" | cut -c1-120)"
+  set -- $(LC_ALL=C awk '/click: Send$/ { clicked = 1; c++ } / send: on, / { on++; if (!clicked) bad++; clicked = 0 }
+                         END { print c + 0, on + 0, bad + 0 }' "$out/live.log")
+  [ "$2" -ge 1 ] && [ "$3" = 0 ] && p3b=PASS
+  echo "P3b $p3b: Send clicks $1, Send on $2, on without a click $3"
+  set -- $(LC_ALL=C awk '/ send: key [0-9]+ (down|up)$/ { k = $4; if ($5 == "down") d[k]++; else { d[k]--; if (d[k] < 0) neg++ } }
+                         / send: mouse button [0-9] (down|up)$/ { k = "b" $5; if ($6 == "down") d[k]++; else { d[k]--; if (d[k] < 0) neg++ } }
+                         END { for (k in d) if (d[k] != 0) open++; print open + 0, neg + 0 }' "$out/live.log")
+  sum=$(grep -m1 '^send summary: ' "$out/live.log")
+  kd=$(printf '%s\n' "$sum" | sed -n 's/.*key downs \([0-9]*\).*/\1/p'); mv=$(printf '%s\n' "$sum" | sed -n 's/.*moves \([0-9]*\).*/\1/p')
+  case "$sum" in "send summary: posted;"*) [ "$1" = 0 ] && [ "$2" = 0 ] && [ "${kd:-0}" -ge 4 ] && p3c=PASS ;; esac
+  echo "P3c $p3c: keys or buttons left down $1, ups without a down $2; ${sum:-no send summary}"
+  [ "${mv:-0}" -ge 1 ] && p3d=PASS
+  echo "P3d $p3d: pointer moves ${mv:-0} (at least 1)"
+  grep -q 'CGPost[A-Za-z]* error' "$out/live.log" || p3e=PASS
+  echo "P3e $p3e: post errors $(grep -c 'CGPost[A-Za-z]* error' "$out/live.log")"
   local all=$(( $(date +%s) - t0 ))
+  if [ "$P3" = 1 ]; then
+    if [ $v1 = PASS ] && [ $v2 = PASS ] && [ $v6 = PASS ] && [ $v7 = PASS ] && [ $p2c = PASS ] && [ $p3a = PASS ] && [ $p3b = PASS ] &&
+       [ $p3c = PASS ] && [ $p3d = PASS ] && [ $p3e = PASS ]; then
+      echo "P3 PASS by V1, V2, V6, V7, P2c, P3a to P3e (${all} s; $(date '+%H:%M:%S'))"; return 0
+    fi
+    echo "P3 FAIL (${all} s; $(date '+%H:%M:%S'))"; return 1
+  fi
   if [ "$P2" = 1 ]; then
     if [ $v1 = PASS ] && [ $v2 = PASS ] && [ $v6 = PASS ] && [ $v7 = PASS ] && [ $p2a = PASS ] && [ $p2b = PASS ] && [ $p2c = PASS ]; then
       echo "P2 PASS by V1, V2, V6, V7, P2a, P2b, P2c (${all} s; $(date '+%H:%M:%S'))"; return 0

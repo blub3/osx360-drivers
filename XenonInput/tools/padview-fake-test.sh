@@ -80,6 +80,19 @@ live_log() {
     if has rumble-late; then echo "  26.600 slot 0 rumble off: 0x00000000"; else echo "  25.512 slot 0 rumble off: 0x00000000"; fi
     has two-pads && echo "  30.000 slot 1 report: buttons a; lt 0 rt 0; left 0 0; right 0 0"
   fi
+  if has p3; then
+    if has map-error; then echo "padmap: padmap.txt: line 9: unknown key \"periodd\"; Send stays off"; else echo "padmap: padmap.txt; profiles quake3"; fi
+    has no-click || echo "  40.000 click: Send"
+    echo "  40.000 send: on, profile quake3"
+    for k in 49 8 36 48; do echo "  41.000 send: key $k down"; has unpaired && [ $k = 36 ] || echo "  41.200 send: key $k up"; done
+    has no-moves || echo "  45.000 send: move 14 0"
+    has post-error && echo "  45.000 send: CGPostMouseEvent error 1001"
+    echo "  50.000 click: Send"
+    echo "  50.000 send: off, profile quake3"
+    if has unpaired; then echo "send summary: posted; key downs 4, button downs 0, moves 1"
+    elif has no-moves; then echo "send summary: posted; key downs 4, button downs 0, moves 0"
+    else echo "send summary: posted; key downs 4, button downs 0, moves 31"; fi
+  fi
   if has killed; then echo " 330.000 padview: a signal: quit"
   elif has time-up; then echo " 300.000 padview: the time is up: quit"
   else echo "  95.000 padview: quit (the menu, the window or a quit request)"; fi
@@ -123,9 +136,11 @@ case $first in
     echo "open exit 0"; echo "replay waited 23 s; padview processes 0"; echo "interfaces after the replay 0"; exit 0 ;;
   "# pv:live")
     if has live-hang; then sleep 10; exit 0; fi
+    has p3 && echo "TextEdit open exit 0 (running before: 0)"
     echo "open exit 0"
     if has killed; then echo "live waited 330 s; padview processes 1"; echo "still running: SIGTERM"; echo "padview processes 0"
     else echo "live waited 96 s; padview processes 0"; fi
+    has p3 && echo "TextEdit quit, not saved: processes 0"
     exit 0 ;;
   "# pv:hang") echo "still running: pid 4242 state S"; echo "padview processes after the look 0"; exit 0 ;;
   "# pv:fetch replay.log")
@@ -192,6 +207,12 @@ CASES=(
   "p2 rumble-late|--go|input|1|+P2b FAIL|+off later than 1 s 1|+P2 FAIL"
   "p2 two-pads|--go|input|1|+P2c FAIL: slots that sent packets: 2|+P2 FAIL"
   "p2 no-join|--go|input|0|+V3 FAIL|+P2 PASS by V1"
+  "p3 pass|--go|input|0|+P3 PASS by V1, V2, V6, V7, P2c, P3a to P3e|+P3b PASS: Send clicks 2, Send on 1, on without a click 0|+P3c PASS: keys or buttons left down 0|+TextEdit open exit 0|+TextEdit quit, not saved|+OWNER: TextEdit opens"
+  "p3 map-error|--go|input|1|+P3a FAIL|+P3 FAIL"
+  "p3 no-click|--go|input|1|+P3b FAIL: Send clicks 1, Send on 1, on without a click 1|+P3 FAIL"
+  "p3 unpaired|--go|input|1|+P3c FAIL: keys or buttons left down 1|+P3 FAIL"
+  "p3 no-moves|--go|input|1|+P3d FAIL|+P3 FAIL"
+  "p3 post-error|--go|input|1|+P3e FAIL: post errors 1|+P3 FAIL"
 )
 
 want=" $* "
@@ -200,11 +221,12 @@ for c in "${CASES[@]}"; do
   IFS='|' read -r -a f <<< "$c"
   name=${f[0]// /-} words=${f[0]} mode=${f[1]} holder=${f[2]} code=${f[3]}
   p2=0; case " $words " in *" p2 "*) p2=1 ;; esac
+  p3=0; case " $words " in *" p3 "*) p3=1 ;; esac
   [ $# -gt 0 ] && case $want in *" $name "*) ;; *) continue ;; esac
   total=$((total + 1))
   d=$work/$name; mkdir -p "$d/out"; cp "$work/padview" "$work/padview-other" "$d/"; : > "$d/calls.log"
   if [ "$(PATH=$fake:$PATH command -v ssh)" != "$fake/ssh" ]; then echo "padview-fake-test: the fake ssh is not first on PATH; stopped" >&2; exit 2; fi
-  out=$(PATH=$fake:$PATH FAKE_DIR=$d FAKE_CASE="$words" FAKE_HOLDER=$holder PV_P2=$p2 FAKE_MD5=$fixture_md5 OSX360_DESK_SH=$fake/desk.sh \
+  out=$(PATH=$fake:$PATH FAKE_DIR=$d FAKE_CASE="$words" FAKE_HOLDER=$holder PV_P2=$p2 PV_P3=$p3 FAKE_MD5=$fixture_md5 OSX360_DESK_SH=$fake/desk.sh \
         XBOX_TEST_OUT=$d/out PV_MD5=$fixture_md5 PV_LIVE_TIMEOUT=2 PV_REPLAY_TIMEOUT=2 PV_START_AT=$(date +%s) \
         timeout 120 "$runner" "$mode" 2>&1)
   rc=$?

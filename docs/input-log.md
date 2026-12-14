@@ -265,6 +265,37 @@ Marks: [measured], [read], [inferred], [unknown], as in `docs/input-controller-s
   - P3's dry replay unchanged (5 key downs, 1 button down, 8 moves).
 - **The runner:** pinned to `1b6aca81`; the owner's line tells of the rotation; fake cases 25 of 25.
 
+## 2026-12-14 23:06 to 23:10: Quake 3's binds read; P3's runner (row 156)
+
+- **A look (the lead's words; the lead held the desk, quiet=no):**
+  - `find` by name: `q3config.cfg` in `/Applications/Quake 3/baseq3`, in `/Applications/Quake 3/Q2K5` (a mod), and in
+    the home folder's `Library/Application Support/Quake3/baseq3`.
+  - Only the bind lines were read: 50 lines, the home copy and the baseq3 copy the same.
+  - The binds [measured]:
+    - movement: w a s d (and the arrows);
+    - space +moveup, c +movedown;
+    - mouse1 and ctrl +attack, mouse2 +strafe, mouse3 +zoom;
+    - enter +button2, tab +scores, escape togglemenu;
+    - `[` and `]` weapprev/weapnext; shift +speed; 1 to 9 the weapons.
+  - My memory was wrong on comma and period (not bound).
+  - gpu's `q3.sh` (read on its branch) sets no binds, only video `+set` lines.
+- **The quake3 profile corrected:**
+  - left stick w a s d;
+  - LT mouse 3 (+zoom), not mouse 2 (+strafe).
+  - `padmap-test` PASS on Linux and the G5.
+  - G5 build `76f32616` (108,652 bytes): the dry replay gives w and a now.
+  - Row 155 moved to this build, so the `padmap.txt` it writes is the corrected one (`1b6aca81` is not to be used).
+- **`padview-run.sh PV_P3=1`:**
+  - The runner opens TextEdit before padview, and quits it unsaved afterwards, only if it opened it.
+  - Its checks:
+    - P3a: the mapping read;
+    - P3b: Send on only after a click;
+    - P3c: every key and button down has its up; at least 4 key downs; posted;
+    - P3d: at least 1 move;
+    - P3e: no CGPost error.
+- **`padview-fake-test.sh`:** 31 of 31, six P3 cases.
+- **Queue row 156** (TextEdit; one pad, about 5 min). Quake 3 is left for a second row: gpu's `q3.sh` is gpu's test.
+
 ## Next step
 
 I1 passed (21:13, row 144). I2 ran (21:34, row 145): a pad read under Tiger; the triggers were not tried (the owner, 21:50).
@@ -273,22 +304,12 @@ I1 passed (21:13, row 144). I2 ran (21:34, row 145): a pad read under Tiger; the
    - Row 154 PASS. The owner, 22:55:17: "Padview worked, rumble worked. I closed the app we can continue". The rumble
      was felt; the ring on Identify is not named in those words, so it stays open.
    - The two-pad row waits for a second pad: both boxes live, Identify tells them apart, one leaving leaves the other.
-2. **Row 155** (the Identify look, one pad, about 3 min): waits for the lead's slot. After it: the record, the RAN line,
-   and the owner's words on the ring.
-3. **P3 next: the console row** (padview `af2ea60b` on the G5; the design and host results are in the entry of 22:59).
-   - **The Quake 3 binds:** read the Xbox's `q3config.cfg` with a look, when the desk is free and not quiet, and
-     correct `pm_quake3_text`. It lives where gpu's Quake 3 keeps it: ask gpu's note or the lead for the path.
-   - **The runner:**
-     - `PV_P3=1`: pin the new md5;
-     - the bundle step also copies nothing else (padmap.txt is written by padview itself in `~/osx360-input`);
-     - criteria from the log: `padmap: ... profiles quake3`; `send: on` only after a `click: Send`; key downs and ups
-       paired (`send summary`, and every `down` has its `up` by the end); `send: release (quit)` before the put-back;
-       no CGPost error lines.
-     - Fake cases.
-   - **The row:** the owner, one pad.
-     1. TextEdit in front, Send on, a, b, x, y type space, c, return, tab into TextEdit.
-     2. The right stick moves the pointer.
-     3. Send off.
-     4. Quake 3 later, by gpu's state.
-     Before the build that needs the owner, tell the lead.
+2. **Rows 155 and 156** wait for the lead's slots with the owner and one pad:
+   - 155: the Identify look; build `76f32616`.
+   - 156: Send into TextEdit.
+   After each: the record, the RAN line, and the owner's words.
+3. **Then the Quake 3 row**, with gpu or by the lead's word: Send on in Quake 3's window on Apple's renderer, walk and
+   look around for a minute. Open questions [unknown]:
+   - whether Quake 3 takes posted mouse moves when it holds the pointer;
+   - whether its window must be in front for keys.
 4. **P4 and P5** in the order of `docs/input-padview-plan.md`.
