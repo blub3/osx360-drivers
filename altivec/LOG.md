@@ -1985,6 +1985,31 @@ processors; results `altivec/q3-bench` `befab15`, `altivec/results/q3scan-2026-1
 - `bench-dry.sh`, six cases behind a fake ssh, each as intended after one fix: the busy check read "3,0" under the PC's
   locale (now `LC_ALL=C`).
 
+**Row 143 ran: PASS** (the lead's word of about 21:50; claim 21:50:53, release 21:55:59; `l3s`, the boot of
+21:11:22, a cache boot, three processors; the lead's stall watch alongside; results `altivec/q3-bench` `1f8b207`,
+`altivec/results/bench-2026-12-14/`):
+
+- Times: the run 21:54:13 to 21:55:52 by `date`, the program 84 s, rc=0.
+- The criteria:
+  - (1) PASS: other processes 0.7 %, free + inactive pages 43,047.
+  - (2) PASS: the md5 matched; checksums agree across threads and repetitions.
+  - (3) PASS: all nine checksums equal the G5's, the three floating-point ones too.
+  - (4) PASS except the time: `/tmp/av-sb` removed, crash logs 20 and 20, HEALTH PASS. The claim lasted 5 min 6 s,
+    6 s over; the run itself took 1 min 39 s.
+- Two guard stops came first:
+  - 21:50:59: the look's own root `sshd` counted at 29.7 %, and Tiger's `ps` has no `comm`. The dry run had faked a
+    layout Tiger never prints. Fixed in both modes: the look's own chain and the `ps` are skipped. The dry run now
+    uses Tiger's real layout.
+  - 21:53:20: the screen saver was running. It was ended at 21:54:08 by `gpu`'s `saver-wake` `310a660e` (row 133's
+    binary, a pointer move); the copy was removed.
+- Best of 3 in ms, one thread / three: int-alu 1247.0/1254.5, int-crc 701.1/705.8, int-sort 1123.3/1183.0,
+  fp-mm 1995.0/2071.4, fp-xform 1681.6/1695.4, fp-mandel 3671.0/3703.9, mem-read 1529.2/1597.8, mem-write 548.4/782.3,
+  mem-chase 631.5/867.4.
+- Three cores scale 2.85 to 2.98 on computing; memory write and the chase scale 2.10 and 2.18.
+- The G5's timed part is still owed. The first waiter (20:38 to 21:54) could never have started it: it counted its
+  own `sshd` (about 20 %). It was replaced at 21:54 by one with the fixed check. At 21:55 a Carbon Copy Cloner backup
+  was running on the G5 (`rsync` 18 and 15 %).
+
 **3. Four lines for the owner** (from this log and the R3 proposal):
 
 - The default has AltiVec off, so the emulator costs nothing today.
@@ -2054,5 +2079,6 @@ processors; results `altivec/q3-bench` `befab15`, `altivec/results/q3scan-2026-1
   review. Nothing is composed or staged without the lead's word. Before any staging: a version name from platform
   and Tiger's `kextload -n` on the Xbox.
 - **2026-12-14, Quake 3 and the benchmark** (the lead, about 20:21): queue rows 142 (the scan) and 143 (the benchmark on
-  the Xbox) are written with criteria and dry-run; the lead names the slots. Row 142 ran at 20:39: PASS (above). The G5 part of the benchmark runs when the G5
-  is idle. Then: the comparison (`bench-compare.py`) and the answer for the owner.
+  the Xbox) are written with criteria and dry-run; the lead names the slots. Row 142 ran at 20:39: PASS (above).
+  Row 143 ran at 21:54: PASS (above). The G5's timed part runs when the G5 is idle (a backup at 21:55; the waiter
+  `g5-wait2`, at most 240 checks). Then: `bench-compare.py g5/out.tsv xbox/out.tsv` and the two ratios for the owner.
