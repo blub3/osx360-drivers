@@ -34,5 +34,6 @@ Marks: [measured], [read], [inferred], [unknown], as in `docs/input-controller-s
 
 ## Next step
 
-1. Send the lead the revised summary (at most 10 lines): the receiver, pairing, Quake 3, the plan, D2 to D5.
-2. After the owner's answers: step I1 (`usbdesc`, user space, read only), built on the G5 in `~/osx360-build/input/`; its run needs the claim. The interface and HID listing the look lost comes with I1's run (`input-look.sh` sections 3 and 4, fixed) if the lead wants it before.
+The revised summary went to the lead at 20:43. Waiting for the owner's answers to D2 to D4 (and D5 only if I2 needs it).
+
+1. After the owner's answers: step I1 (`usbdesc`, user space, read only), built on the G5 in `~/osx360-build/input/`; its run needs the claim. The interface and HID listing the look lost comes with I1's run (`input-look.sh` sections 3 and 4, fixed) if the lead wants it before.
