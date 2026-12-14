@@ -1,0 +1,8 @@
+21:54:07 wake start
+310a660e6e441394530be4fbfd6ec07c
+1
+saver-wake: moved at 420,729
+rc=0
+saver after 2 half-seconds: 0
+ls: /tmp/av-sw: No such file or directory
+21:54:10 wake end

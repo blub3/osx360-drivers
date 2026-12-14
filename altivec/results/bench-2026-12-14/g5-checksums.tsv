@@ -1,0 +1,50 @@
+f090f50303379e2cd95c6c5dd8cecb29
+{ 0.46 0.64 0.88 }
+I	hw.model	PowerMac11,2
+I	hw.machine	Power Macintosh
+I	hw.ncpu	2
+I	hw.availcpu	-
+I	hw.cpufrequency	2000000000
+I	hw.busfrequency	1000000000
+I	hw.tbfrequency	33330346
+I	hw.l1dcachesize	32768
+I	hw.l2cachesize	1048576
+I	hw.memsize	10200547328
+I	hw.physmem	2147483648
+I	hw.vectorunit	1
+I	hw.optional.altivec	1
+I	kern.osrelease	9.8.0
+I	kern.osversion	9L31a
+I	threads	1
+I	reps	1
+I	quick	0
+I	setup_s	0.36
+R	int-alu	1	0	546.4	fe6edfbe
+R	int-alu	1	0	552.0	fe6edfbe
+S	int-alu	546.4	552.0	0.99	fe6edfbe
+R	int-crc	1	0	758.1	7cf2773b
+R	int-crc	1	0	766.6	7cf2773b
+S	int-crc	758.1	766.6	0.99	7cf2773b
+R	int-sort	1	0	518.9	d60fe034
+R	int-sort	1	0	532.5	d60fe034
+S	int-sort	518.9	532.5	0.97	d60fe034
+R	fp-mm	1	0	666.3	af48ef23
+R	fp-mm	1	0	654.9	af48ef23
+S	fp-mm	666.3	654.9	1.02	af48ef23
+R	fp-xform	1	0	1006.5	439856dc
+R	fp-xform	1	0	1111.5	439856dc
+S	fp-xform	1006.5	1111.5	0.91	439856dc
+R	fp-mandel	1	0	1528.2	08e8e71c
+R	fp-mandel	1	0	1517.0	08e8e71c
+S	fp-mandel	1528.2	1517.0	1.01	08e8e71c
+R	mem-read	1	0	370.8	d8000000
+R	mem-read	1	0	364.4	d8000000
+S	mem-read	370.8	364.4	1.02	d8000000
+R	mem-write	1	0	606.7	6c6c6cb0
+R	mem-write	1	0	601.0	6c6c6cb0
+S	mem-write	606.7	601.0	1.01	6c6c6cb0
+R	mem-chase	1	0	551.8	00059f0a
+R	mem-chase	1	0	628.3	00059f0a
+S	mem-chase	551.8	628.3	0.88	00059f0a
+C	checksums agree	0
+Z	13.6

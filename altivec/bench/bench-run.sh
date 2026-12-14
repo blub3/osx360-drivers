@@ -8,7 +8,11 @@
 #                                  folder, then the health check without the GPU suite
 #   dry run: DRY=1 SSH=<fake ssh> WD=<work folder there> HEALTH=<stub> HOLDER_FILE=<fake> SB_ARGS="-t 3 -r 1 -q" \
 #            bench-run.sh xbox OUT   (bench-dry.sh)
-#   the rule "other processes": the top 7 by %CPU without kernel_task at most 10 % in all; kernel_task recorded
+#   the rule "other processes": the top 7 by %CPU without kernel_task at most 10 % in all; kernel_task recorded.
+#   The look's own connection is not counted: the state command prints "self SHELL SSHD SSHD-PARENT" and the
+#   shell, its sshd, that sshd's parent and the ps itself are skipped (on 12-14 21:50 the first try counted
+#   the look's own root sshd at 29.7 %: 0.20 s of key exchange in a process under a second old; Tiger's ps
+#   also has no keyword "comm", so the listing uses pid,pcpu,ucomm)
 set -u
 export LC_ALL=C
 here=$(cd "$(dirname "$0")" && pwd)
@@ -31,13 +35,22 @@ stop() { log "STOP: $*"; rm -f "$BIN"; exit 1; }
 O="-o IgnoreUnknown=UseKeychain -o BatchMode=yes -o ConnectTimeout=10"
 g5() { timeout "${XT:-60}" ssh $O g5 "$@"; }
 x() { timeout "${XT:-60}" "$SSH" $O xbox "$@"; }
+SELF='echo "self $$ $PPID $(ps -o ppid -p $PPID | tail -1)"'
+PSL='ps -axo pid,pcpu,ucomm -r'
+# load: prints "KERNEL_TASK_PCT OTHER_TOP7_SUM ABOVE5_COUNT" from a state file with a self line and a $PSL listing
+load() { awk '/^self / {sk[$2]; sk[$3]; sk[$4]; next}
+  /%CPU/ {f=1; next}
+  f && $3 == "kernel_task" {k = $2; next}
+  f && (($1 in sk) || $3 == "ps") {next}
+  f && n < 7 {s += $2; n++; if ($2 + 0 > 5) b++}
+  END {printf "%s %.1f %d\n", k + 0, s, b + 0}' "$1"; }
 
 log "bench-run start: $WHERE, DRY=$DRY"
 if [ "$WHERE" = g5 ]; then
   [ "$(g5 "md5 -q '$G5BIN'")" = "$BIN_MD5" ] || stop "the binary on the G5 is not $BIN_MD5"
-  g5 'uptime; sysctl -n vm.loadavg; ps -Ao pcpu,comm -r | head -6' > "$OUT/before.txt" 2>&1 || stop "SSH g5"
+  g5 "uptime; sysctl -n vm.loadavg; $SELF; $PSL | head -10" > "$OUT/before.txt" 2>&1 || stop "SSH g5"
   load=$(sed -n 2p "$OUT/before.txt" | awk '{print $2}')
-  busy=$(awk 'NR>3 && $1+0 > 5 {n++} END {print n+0}' "$OUT/before.txt")
+  busy=$(load "$OUT/before.txt" | awk '{print $3}')
   log "G5 load $load, processes above 5 %: $busy"
   awk -v l="$load" 'BEGIN {exit !(l <= 0.30)}' || stop "G5 load $load above 0.30"
   [ "$busy" = 0 ] || stop "a process above 5 % on the G5"
@@ -55,9 +68,8 @@ scp -q $O "g5:$G5BIN" "$BIN" || stop "the binary from the G5"
 [ "$(md5sum "$BIN" | cut -d' ' -f1)" = "$BIN_MD5" ] || stop "the binary here is not $BIN_MD5"
 procs=$(x 'ps -axc -o command') || stop "SSH (ps)"
 echo "$procs" | grep -Eqi 'quake|^chess$|ScreenSaverEngine' && stop "running: $(echo "$procs" | grep -Ei 'quake|^chess$|ScreenSaverEngine' | tr '\n' ' ')"
-x 'date; uptime; sysctl hw.ncpu hw.availcpu hw.cpufrequency; vm_stat | head -6; ps -Ao pcpu,comm -r | head -8' > "$OUT/before.txt" 2>&1 || stop "SSH (state)"
-other=$(awk '/%CPU/ {f=1; next} f && !/kernel_task/ {s += $1} END {printf "%.1f", s}' "$OUT/before.txt")
-ktask=$(awk '/%CPU/ {f=1; next} f && /kernel_task/ {print $1}' "$OUT/before.txt")
+x "$SELF; date; uptime; sysctl hw.ncpu hw.availcpu hw.cpufrequency; vm_stat | head -6; $PSL | head -12" > "$OUT/before.txt" 2>&1 || stop "SSH (state)"
+read -r ktask other _ <<< "$(load "$OUT/before.txt")"
 free=$(awk '/Pages free/ {gsub("\\.", "", $3); f=$3} /Pages inactive/ {gsub("\\.", "", $3); i=$3} END {print f + i}' "$OUT/before.txt")
 log "Xbox: kernel_task ${ktask:-0} % CPU, other processes ${other} % (top 7), free + inactive pages $free"
 awk -v o="$other" 'BEGIN {exit !(o <= 10.0)}' || stop "other processes use $other % CPU"

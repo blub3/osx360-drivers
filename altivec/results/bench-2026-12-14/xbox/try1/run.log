@@ -1,0 +1,3 @@
+21:50:57 bench-run start: xbox, DRY=0
+21:50:59 Xbox: kernel_task 0 % CPU, other processes 30.6 % (top 7), free + inactive pages 43051
+21:50:59 STOP: other processes use 30.6 % CPU

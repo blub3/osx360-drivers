@@ -1,0 +1,7 @@
+21:55  up 44 mins, 1 user, load averages: 1.93 0.80 0.43
+Mach Virtual Memory Statistics: (page size of 4096 bytes)
+Pages free:                    21966.
+Pages active:                  16237.
+Pages inactive:                21180.
+Pages wired down:              10250.
+"Translation faults":        2692779.

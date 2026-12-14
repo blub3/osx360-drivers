@@ -9,32 +9,38 @@ T=${1:?usage: bench-dry.sh SCRATCH_DIR}
 rm -rf "$T"; mkdir -p "$T/bin"
 G5HOME=$(ssh -o IgnoreUnknown=UseKeychain g5 'echo $HOME')
 
-state() {   # kernel_task %, other %, free pages
+state() {   # kernel_task %, WindowServer %, free pages; the layout is Tiger's own (12-14 21:50): a self line,
+            # ps -axo pid,pcpu,ucomm; the look's own root sshd at 32.6 % must not count (the first try's stop)
   cat <<EOF
-Mon Dec 14 21:00:00 CET 2026
-21:00  up 4:02, 2 users, load averages: 0.40 0.45 0.50
+self 6447 6446 6444
+Mon Dec 14 21:50:53 CET 2026
+21:50  up 40 mins, 1 user, load averages: 0.01 0.20 0.21
 hw.ncpu: 3
-hw.availcpu: 3
+hw.availcpu = 3
 hw.cpufrequency: 3200000000
 Mach Virtual Memory Statistics: (page size of 4096 bytes)
 Pages free:                    $3.
-Pages active:                  40000.
-Pages inactive:                10000.
-Pages wired down:              13000.
-"Translation faults":        1000000.
-  %CPU COMMAND
- $1 kernel_task
- $2 /System/Library/Frameworks/ApplicationServices.framework/Frameworks/CoreGraphics.framework/Resources/WindowServer
-  0.5 /usr/sbin/sshd
-  0.1 /sbin/launchd
-  0.0 /usr/sbin/syslogd
-  0.0 /usr/sbin/mDNSResponder
-  0.0 /usr/sbin/notifyd
+Pages active:                  16366.
+Pages inactive:                20979.
+Pages wired down:              10216.
+"Translation faults":        2353736.
+  PID %CPU UCOMM
+ 6444  32.6 sshd            
+    0  $1 kernel_task     
+  130  $2 WindowServer    
+   89   0.7 lookupd         
+ 6448   0.6 ps              
+ 1204   0.3 python          
+ 6446   0.3 sshd            
+ 1206   0.2 python          
+   39   0.0 syslogd         
+   40   0.0 usbmuxd         
+   42   0.0 configd         
 EOF
 }
-state 30.0 3.0 30000 > "$T/state-ok"
-state 30.0 25.0 30000 > "$T/state-busy"
-state 2.0 1.0 10000 > "$T/state-nomem"
+state 30.0 3.0 22072 > "$T/state-ok"
+state 30.0 25.0 22072 > "$T/state-busy"
+state 2.0 1.0 5000 > "$T/state-nomem"
 
 cat > "$T/bin/ssh" <<'EOF'
 #!/bin/bash
@@ -46,7 +52,7 @@ done
 [ $seen = 1 ] || { echo "fake ssh: refused, no host xbox: $*" >&2; exit 255; }
 case "$*" in
   *"ps -axc -o command"*) printf 'kernel_task\nWindowServer\nFinder\nDock\n%s' "${FAKE_PROC:-}"; exit 0 ;;
-  *"vm_stat | head -6; ps -Ao"*) cat "$FAKE_STATE"; exit 0 ;;
+  *"vm_stat | head -6; ps -axo"*) cat "$FAKE_STATE"; exit 0 ;;
 esac
 exec /usr/bin/ssh "${args[@]}"
 EOF

@@ -1,0 +1,24 @@
+self 6547 6546  6544
+Mon Dec 14 21:54:09 CET 2026
+21:54  up 43 mins, 1 user, load averages: 0.69 0.32 0.24
+hw.ncpu: 3
+hw.availcpu = 3
+hw.cpufrequency: 3200000000
+Mach Virtual Memory Statistics: (page size of 4096 bytes)
+Pages free:                    21971.
+Pages active:                  16362.
+Pages inactive:                21076.
+Pages wired down:              10224.
+"Translation faults":        2637462.
+  PID %CPU UCOMM
+ 6544  26.0 sshd            
+ 6547   3.8 bash            
+ 6546   2.1 sshd            
+   89   0.3 lookupd         
+   39   0.2 syslogd         
+   49   0.1 notifyd         
+    1   0.1 launchd         
+   43   0.0 coreaudiod      
+   45   0.0 diskarbitrationd
+   46   0.0 memberd         
+   48   0.0 securityd       

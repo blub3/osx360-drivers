@@ -1,0 +1,10 @@
+21:54:13 bench-run start: xbox, DRY=0
+21:54:15 Xbox: kernel_task 0 % CPU, other processes 0.7 % (top 7), free + inactive pages 43047
+21:54:16 crash logs before: 20
+21:54:17 copied, md5 there matches; the run starts
+21:55:41 run ended: rc=0, 84 s
+21:55:43 fetched: C	checksums agree	0 Z	83.1 
+21:55:44 /tmp/av-sb removed
+HEALTH PASS
+21:55:52 health: HEALTH PASS
+21:55:52 bench-run END: PASS
