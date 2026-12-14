@@ -4,7 +4,13 @@ Non-GPU platform work on Mac OS X 10.4.11 for the Xbox 360 Slim. GPU results sta
 
 ## Next step
 
-**17:08 (2026-12-14): the `l3s` stall is answered three times to the lead (the entries "the GUI-teardown hypothesis" and "the `l3s` stall after the restart"); my context is near its limit, further work to a fresh session. Open for platform: the lead's word on a stall logger; a slot for I2's Tiger checks (`session-baseline/2026-12-14-i2/i2-tiger-check.sh`) and `I2.ELF` from `firmware`; then row 107 rewritten for I2 (I1's files kept). No Xbox contact until the lead names a slot.**
+**17:12 (2026-12-14): this session ends here (the lead, 17:12). The `l3s` stall of 16:24 to 16:26 (entries "the GUI-teardown hypothesis" and "the `l3s` stall after the restart"), with three facts from the lead's looks after the restart:
+
+1. The root volume has 93.8 GB free; "low disk" was the Quake installer's volume `/Volumes/Q3A` only. The swap suspect is off.
+2. `system.log` has one run of 2,069 NUL bytes right after the Xbox's 16:23:16 and before the boot's first line. `/etc/ttys`, its backup and `windowserver_last.log` (16:24:10 to 16:24:12) have their data on disk; `gpu`'s conf of host 16:26:44 does not. So a sync at or after 16:24:12 never finished, and the write path stopped 5 to 35 s into the GUI stop [the lead's inference, one case].
+3. `/etc/syslog.conf` line 1 sends `*.err;kern.*;auth.notice` to `/dev/console`, so the console hypothesis stays open.
+
+Open for a fresh `platform` session: the disk-path question (did the USB SSD's write path stop when the GUI stopped, with the saver up?), and the once-a-minute stall logger if the owner agrees; a slot for I2's Tiger checks (`session-baseline/2026-12-14-i2/i2-tiger-check.sh`, dry-run done) and `I2.ELF` from `firmware`; then row 107 rewritten for I2 (I1's files kept). No Xbox contact until the lead names a slot.**
 
 **15:56 (2026-12-14): d26 (`da6341c`) and `XI2.MKE` (`dbd86b10…`) are built and host-checked, and the I2 runner `next13.sh` is dry-run (entry "d26 and I2"). Next: Tiger's checks with `i2-tiger-check.sh` under a short claim after gpu's release (asked of the lead); `I2.ELF` from `firmware` (asked of the lead); then row 107 rewritten for I2. The temperature look for gpu's Quake session (`look4.txt`) runs until gpu's release or 17:09:54; then the five lines to the lead.**
 
