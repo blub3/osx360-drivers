@@ -17,7 +17,11 @@ case $SECONDS_RUN in [1-9]|[1-9][0-9]) ;; *) echo "chess: CH_SECONDS 1 to 99"; e
 [ $DRY = 1 ] || "$(dirname "$0")/one-cpu.sh" || exit 1
 S="-o IgnoreUnknown=UseKeychain -o BatchMode=yes -o ConnectTimeout=15"
 APP=${CH_APP:-osx360-build/gpu/r21-out/GLDriverXenosApp}; APP_MD5=${CH_APP_MD5:-41247d69d3f1b98c108b0897df4ebad3}
-PROG=/Applications/Chess.app/Contents/MacOS/Chess
+# CH_PROG, CH_NAME, CH_DOC (2026-12-14, round (d)): another program than Chess (its executable, its process name, a document
+# it opens: copied to /tmp/ch/doc first and named on its command line, as Cocoa programs take it)
+PROG=${CH_PROG:-/Applications/Chess.app/Contents/MacOS/Chess}; NAME=${CH_NAME:-Chess}; DOC=${CH_DOC:-}
+case $NAME in *[!A-Za-z0-9]*|'') echo "chess: CH_NAME is letters and digits"; exit 2;; esac
+DOCARG=; [ -n "$DOC" ] && DOCARG=/tmp/ch/doc.${DOC##*.}
 # CH_LEFT (r23, 2026-12-14): the Apple bundle the folder leaves out, the one CH_APP wraps (GLDriver.bundle for a
 # GLDriverXenosAppG build, which wraps the generic renderer that windows get; default GLRendererFloat.bundle)
 LEFT=${CH_LEFT:-GLRendererFloat.bundle}
@@ -40,27 +44,28 @@ say() { echo "== $(date +%H:%M:%S) $*" | tee -a "$out/steps.txt"; }
 [ $DRY = 1 ] && out=$(mktemp -d)
 mkdir -p "$out"
 say "1) stage /tmp/ch (renderer folder and wrapper)"
-xbox "ps -axco command | grep -qx Chess && { echo 'Chess already runs'; exit 1; }; rm -rf /tmp/ch && mkdir -p /tmp/ch/f-app && cd /tmp/ch && for b in /System/Library/Frameworks/OpenGL.framework/Resources/*.bundle; do n=\`basename \$b\`; case \$n in $LEFT|GLDriverXenos*.bundle) ;; *) ln -s \"\$b\" f-app/\$n;; esac; done && mkdir f-app/GLDriverXenosApp.bundle && mkdir -p ChessRun.app/Contents/MacOS && printf '#!/bin/sh\\n$SWAP_ENV GL_RESOURCES=/tmp/ch/f-app/ exec $PROG > /tmp/ch/run.out 2>&1\\n' > ChessRun.app/Contents/MacOS/ChessRun && chmod 755 ChessRun.app/Contents/MacOS/ChessRun && printf '<?xml version=\\\"1.0\\\" encoding=\\\"UTF-8\\\"?>\\n<plist version=\\\"1.0\\\"><dict><key>CFBundleExecutable</key><string>ChessRun</string><key>CFBundleIdentifier</key><string>org.osx360.chessrun</string><key>CFBundlePackageType</key><string>APPL</string></dict></plist>\\n' > ChessRun.app/Contents/Info.plist && echo staged" || exit 1
+xbox "ps -axco command | grep -qx $NAME && { echo '$NAME already runs'; exit 1; }; rm -rf /tmp/ch && mkdir -p /tmp/ch/f-app && cd /tmp/ch && for b in /System/Library/Frameworks/OpenGL.framework/Resources/*.bundle; do n=\`basename \$b\`; case \$n in $LEFT|GLDriverXenos*.bundle) ;; *) ln -s \"\$b\" f-app/\$n;; esac; done && mkdir f-app/GLDriverXenosApp.bundle && mkdir -p ChessRun.app/Contents/MacOS && printf '#!/bin/sh\\n$SWAP_ENV GL_RESOURCES=/tmp/ch/f-app/ exec $PROG $DOCARG > /tmp/ch/run.out 2>&1\\n' > ChessRun.app/Contents/MacOS/ChessRun && chmod 755 ChessRun.app/Contents/MacOS/ChessRun && printf '<?xml version=\\\"1.0\\\" encoding=\\\"UTF-8\\\"?>\\n<plist version=\\\"1.0\\\"><dict><key>CFBundleExecutable</key><string>ChessRun</string><key>CFBundleIdentifier</key><string>org.osx360.chessrun</string><key>CFBundlePackageType</key><string>APPL</string></dict></plist>\\n' > ChessRun.app/Contents/Info.plist && echo staged" || exit 1
 if [ $DRY = 1 ]; then echo "DRY copy g5:$APP to xbox:/tmp/ch/f-app/GLDriverXenosApp.bundle/GLDriverXenosApp ($APP_MD5)"; else
   (set -o pipefail; timeout 60 ssh $S -n g5 "cat $APP" | timeout 60 ssh $S xbox "cat > /tmp/ch/f-app/GLDriverXenosApp.bundle/GLDriverXenosApp && [ \$(md5 -q /tmp/ch/f-app/GLDriverXenosApp.bundle/GLDriverXenosApp) = $APP_MD5 ]") || { echo "chess: App GLD copy"; exit 1; }
 fi
 if [ -n "$SWAP" ]; then if [ $DRY = 1 ]; then echo "DRY copy g5:$SWAP to xbox:/tmp/ch/swap-finish.dylib ($SWAP_MD5)"; else
   (set -o pipefail; timeout 60 ssh $S -n g5 "cat $SWAP" | timeout 60 ssh $S xbox "cat > /tmp/ch/swap-finish.dylib && [ \$(md5 -q /tmp/ch/swap-finish.dylib) = $SWAP_MD5 ]") || { echo "chess: swap helper copy"; exit 1; }
 fi; fi
+[ -n "$DOC" ] && { xbox "cp \"$DOC\" $DOCARG && ls $DOCARG | wc -l" || exit 1; }
 say "2) GPU-OFF + GUI restart (the desktop on software)"
 xbox "sudo touch $OFF" || exit 1
 [ $DRY = 1 ] || "$here/tools/host/xbox-gui.sh" restart | tail -1
 run() {   # NAME 'CONF EXTRA LINES' (each run its own wrapper copy: in queue 86 a second `open` of the same wrapper started nothing)
-  say "3) $1: the configuration, then Chess for $SECONDS_RUN s"
+  say "3) $1: the configuration, then $NAME for $SECONDS_RUN s"
   xbox "printf 'program $PROG\nrows top\ndepth off\n$2' > /tmp/ch/conf && sudo cp /tmp/ch/conf $CONF && sudo chown root:wheel $CONF && sudo chmod 644 $CONF && cat $CONF" | tee -a "$out/steps.txt"
-  xbox "cd /tmp/ch && cp -R ChessRun.app ChessRun-$1.app && sed -i '' s/org.osx360.chessrun/org.osx360.chessrun.$1/ ChessRun-$1.app/Contents/Info.plist && ls /var/tmp/xenos-gld.*.log 2>/dev/null | sort > /tmp/ch/before-$1.txt; open /tmp/ch/ChessRun-$1.app; sleep $SECONDS_RUN; screencapture -x /tmp/ch/shot-$1.png; ps -axco pid,command | awk '\$2 == \"Chess\" {print \$1}' > /tmp/ch/pid-$1; echo \"pid \$(cat /tmp/ch/pid-$1)\"; [ -s /tmp/ch/pid-$1 ] && { if [ $QUIT = 1 ]; then osascript -e 'tell application \"Chess\" to quit' >/dev/null 2>&1; sleep 3; ps -axco command | grep -qx Chess && kill \$(cat /tmp/ch/pid-$1); else kill \$(cat /tmp/ch/pid-$1); fi; }; sleep 2; ps -axco command | grep -cx Chess | sed 's/^/still running: /'; [ -f /tmp/ch/swaps.txt ] && { echo \"swap helper: \$(cat /tmp/ch/swaps.txt)\"; mv /tmp/ch/swaps.txt /tmp/ch/swaps-$1.txt; }; ls /var/tmp/xenos-gld.*.log 2>/dev/null | sort | comm -13 /tmp/ch/before-$1.txt - > /tmp/ch/logs-$1.txt; cat /tmp/ch/logs-$1.txt" | tee -a "$out/steps.txt"
+  xbox "cd /tmp/ch && cp -R ChessRun.app ChessRun-$1.app && sed -i '' s/org.osx360.chessrun/org.osx360.chessrun.$1/ ChessRun-$1.app/Contents/Info.plist && ls /var/tmp/xenos-gld.*.log 2>/dev/null | sort > /tmp/ch/before-$1.txt; open /tmp/ch/ChessRun-$1.app; sleep $SECONDS_RUN; screencapture -x /tmp/ch/shot-$1.png; ps -axco pid,command | awk '\$2 == \"$NAME\" {print \$1}' > /tmp/ch/pid-$1; echo \"pid \$(cat /tmp/ch/pid-$1)\"; [ -s /tmp/ch/pid-$1 ] && { if [ $QUIT = 1 ]; then osascript -e 'tell application \"$NAME\" to quit' >/dev/null 2>&1; sleep 3; ps -axco command | grep -qx $NAME && kill \$(cat /tmp/ch/pid-$1); else kill \$(cat /tmp/ch/pid-$1); fi; }; sleep 2; ps -axco command | grep -cx $NAME | sed 's/^/still running: /'; [ -f /tmp/ch/swaps.txt ] && { echo \"swap helper: \$(cat /tmp/ch/swaps.txt)\"; mv /tmp/ch/swaps.txt /tmp/ch/swaps-$1.txt; }; ls /var/tmp/xenos-gld.*.log 2>/dev/null | sort | comm -13 /tmp/ch/before-$1.txt - > /tmp/ch/logs-$1.txt; cat /tmp/ch/logs-$1.txt" | tee -a "$out/steps.txt"
   [ $DRY = 1 ] || timeout 60 ssh $S -n xbox "cat /tmp/ch/shot-$1.png" > "$out/shot-$1.png"
   [ $DRY = 1 ] || timeout 60 ssh $S -n xbox 'for f in `cat /tmp/ch/logs-'$1'.txt`; do cat "$f"; done' > "$out/gld-$1.log"
 }
 run control 'enter 1000000\n'
 run app "textures on\nenter 1\nbackoff 1\nnearest 64\ndepth shadow\n$EXTRA"
 say "4) the way back: conf and GPU-OFF removed, GUI restart"
-xbox "ps -axco command | grep -qx Chess && echo 'Chess still runs' ; sudo rm -f $CONF $OFF; ls $CONF $OFF 2>&1 | grep -c 'No such' | sed 's/^/absent: /'"
+xbox "ps -axco command | grep -qx $NAME && echo '$NAME still runs' ; sudo rm -f $CONF $OFF; ls $CONF $OFF 2>&1 | grep -c 'No such' | sed 's/^/absent: /'"
 [ $DRY = 1 ] || "$here/tools/host/xbox-gui.sh" restart | tail -1
 say "5) counts"
 for n in control app; do

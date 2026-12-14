@@ -133,13 +133,39 @@ The tasks of `docs/GPU-DRIVER-ROADMAP.md`. Update a row exactly as the rows abov
 
 Newest first.
 
+### 2026-12-14 11:27–13:12: windows on the GPU, Chess up to stencil (unattended session, queue 110 to 120)
+
+The owner's words of 10:42:19 ("the desktop is yours. Please proceed wherever possible regarding OpenGL"); the lead's
+frame (the App GLD in /tmp only, GUI restarts, user programs; level 2 off); l3s, three processors, nobody watching. Every
+run drew a correct picture, HEALTH PASS, 0 XenosGPU failure lines; the Xbox was left as found.
+
+- **Round (b), A1 in a window (queue 110 to 113): PASS on r25b.** Three things the window path needed, each found by a
+  failing but safe run: (1) the generic renderer (GLDriver, which windows get) keeps the GL state at +0x0c of its context,
+  not +0xd8; GLEngine's context is the current CGL context (r24, dlsym, no new link); (2) a window's vertex z runs 0 to
+  2^30 (r25 `zscale`; r25b: the conf parser's number() stopped at 1000000); (3) then 8 of 14 frames on the GPU (the set of
+  the off-screen queue 90), a1-compare 14 of 14. Route (1) as written in r23: the GPU frame copied into Apple's buffer.
+- **Round (c), Chess (queue 114 to 119): no GPU frame yet.** (1) A window's swap, -[NSOpenGLContext flushBuffer], passes
+  no dispatch slot: Chess called finish, flush and swap 0 times (r26's counts), so no frame ended. tools/gpu/swap-finish.c,
+  put into one test program by the wrapper (DYLD_INSERT_LIBRARIES), calls glFinish before each swap: interposing
+  CGLFlushDrawable caught nothing on Tiger (prebinding, most likely), replacing flushBuffer in the Objective-C runtime works;
+  its redraw timer gives about 31 frames in 30 s of a static program. (2) The generic renderer holds s, t and q times 1/w
+  (q == 1/w bit for bit, 32 of 32 frames; r28 `homogeneous on`). (3) Every Chess frame is then refused as XR_STENCIL:
+  Chess turns on the stencil test (most likely the board's reflection).
+- **Round (d), Grapher (queue 120):** its 3D view draws nothing on this machine even without our folder: no candidate.
+- **Builds:** r24 7ed498b, r25 9edeced, r25b af1aa5b, r26 adc774e, r27 + helper bf278b1, r28 76f7a81 (G5
+  GLDriverXenosAppG 3ced6cf5, helper df63b0eb); conf items `zscale N`, `homogeneous on|off` (both off by default).
+- **Next step:** stencil for Chess, on the host first: the recorder takes the stencil test and operations, the GPU's
+  stencil state from named sources, and Apple's stencil kept in step as depth shadow keeps its depth (or a frame that
+  writes stencil stays Apple's); a row with criteria before any run. Quake 3 notes went to the lead (13 lines,
+  12:11).
+
 - **2026-12-14 10:30–11:06: queue 104 (l3s, the owner's look with sound), then the unattended OpenGL session (the owner's words of about 10:42: "the desktop is yours. Please proceed wherever possible regarding OpenGL."). Tested on Xbox 360 Slim running Mac OS X 10.4.11, the l3s start of 10:29:33 (three processors, PIR 0, 2, 4; au11's sound).**
   - **Queue 104, PASS:** level 2 r19 from 10:31 to 10:44, 4,662 updates all on the GPU, the direct check exact at the start and the end, GPU path p50 4.6, p90 9.8 ms. The owner: "everything worked, sound was clean, way better than before especially from itunes with music in very good quality."
   - **Round (a), queue 108, PASS:** A1 (queue 90's form: App GLD r21, depth shadow, textures) on three processors gives the same as on one: 9 of 15 frames on the GPU, a1-compare 15 of 15, the app's lines equal line for line. A first try with a1.sh's default gl-check (14 scenes, no scene 15) is not counted; A1_CHECK must name a1probe2's.
   - **Round (b) part 1, queue 109: where a GL window's pixels are.** The App GLD drew GPU frames only for off-screen drawables (0x35); Chess and GLUT programs attach a window (0x50) to Apple's generic renderer, which draws into memory of its own. `gl-winbuf` (a GLUT window, a known clear colour, its own memory searched, pointers followed) found it in five window shapes, double and single buffered alike: one 32-bit buffer, rows padded to 16 pixels, drawn into before the swap; GLEngine's context (`CGLGetCurrentContext`) holds it at +0x1674 with width +0x161c, height +0x1620, row pixels +0x1648, the type 0x50 at +0x1624 and the GL state at +0x160c (its +0x2da0 the clear colour); the renderer's context (state at +0xd8) has GLEngine's context at +0x82b4. The first form of the probe read every readable region and was stopped at 40 s (criterion 1 FAIL); the fixed one takes 3 s.
   - **r23 (built, not run yet):** the App GLD takes a window's buffer from there at each frame, checked (the two state pointers equal, the type 0x50, sizes sane) and read through `vm_read_overwrite`; a build on the generic renderer (`GLDriverXenosAppG`); gl-check's window mode; `A1_WINDOW=1` in a1.sh. Queue 110 is its A1 run. The offsets are facts of OpenGL.framework 1.4.7 only (GLEngine.bundle executable md5 c194524d2c3fab0d374e0eaa670c9b53, GLDriver.bundle 5e18bc98ebb9032852e4c02496c37438); r23 also checks that the second copy of width and height (+0x1668/+0x166c) agrees, and writes nothing on any mismatch.
   - **Two routes for a window; r23 takes the first.** (1) The GPU draws the frame and the CPU copies the resolved picture into Apple's window buffer; Apple's swap or flush shows it (cost per frame: width x height x 4 bytes read from uncached GPU memory, 256 KiB for 256 x 256, 4 MiB for 1024 x 1024, plus Apple's own copy to the screen). (2) Not tried: our renderer answers the window request itself, with its own drawable and surface flush; it needs libGLSystem's surface calls (CGSLockWindowBits, CGSFlushSurface) inside the GLD and gives no fall-back to Apple's picture, so it waits until route (1) shows where the time goes.
-- **Next step:** queue 110 (A1 in a window on r23); then Chess on r23 (round (c)).
+- **Was next step:** queue 110 (A1 in a window on r23); then Chess on r23 (round (c)).
 
 - **2026-12-14 10:06–10:27: the owner's eye on level 2 with three processors (the running l3p boot), the R1 candidate, and r19 for main.**
   - **The eye session** (the owner's "Yes, switch level 2 on now" of 10:11:50, at the console): r19 from 10:20:18 to 10:25:42 on WindowServer 6452: 2,368 updates, all on the GPU; 0 give-ups; the direct check exact at the start and at the end; GPU path p50 4.8, p90 23.3, max 424.4 ms; 0 XenosGPU failure lines. The owner: "I am done, everything worked." Then removed, GUI on software, HEALTH PASS, next start with the cache. Criterion (5) of queue 103 (nobody judged a picture) is now covered by the owner's eye, for about 5 minutes.
