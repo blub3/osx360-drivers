@@ -1239,6 +1239,15 @@ processors (CLAUDE.md, rule 12), a restart, and the owner at the console.
        `l3s-base.sh`; release; send the lead one message with the numbers.
    - The counts-alone archive stays unnamed until the owner has heard both
      options (the lead).
+   - **16:35: the slot is off.** The Xbox stopped answering SSH at about
+     16:27 during `gpu`'s Chess run: ping answered, TCP port 22 connected, but
+     no banner came (the lead). No contact from this thread until the lead
+     says so.
+     - My answer to the lead, from records only: not a driver stop. Ping and a
+       SYN-ACK need the driver in both directions, and a stopped ring
+       answered neither on 12-06 (no ARP answer).
+     - The shape matches the lead's six-processor hangs of 2026-12-07
+       (banner timeout while pings were answered).
    - The start is the owner's.
    - If it passes: the counts and the hardening as a default candidate (keys
      off); then the kext of `network/nw4-panic-on-nw1` for `platform`.
