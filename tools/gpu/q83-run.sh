@@ -26,6 +26,7 @@ S="-o IgnoreUnknown=UseKeychain -o BatchMode=yes -o ConnectTimeout=15"
 case $phase in cut) ;; round|eye|eyestop|remove)
   [ $DRY = 1 ] || "$top/coordination/xbox/desk.sh" status | grep -q '^ *thread=gpu$' || { echo "q83-run: the desk is not held by gpu; nothing done"; exit 1; } ;;
   *) echo "q83-run: unknown phase $phase"; exit 2;; esac
+case $phase in round|eye) [ $DRY = 1 ] || "$(dirname "$0")/one-cpu.sh" || exit 1;; esac   # eyestop and remove must always work
 xbox() { if [ $DRY = 1 ]; then echo "DRY xbox: $1"; else timeout 120 ssh $S -n xbox "$1"; fi; }
 tool() { if [ $DRY = 1 ]; then echo "DRY $*"; else "$@"; fi; }
 stop() { echo "q83-run $phase: FAIL $*"; exit 1; }

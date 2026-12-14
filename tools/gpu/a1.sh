@@ -16,6 +16,7 @@ DRY=0; [ "${1:-}" = --dry ] && { DRY=1; shift; }
 top=$(cd "$(dirname "$0")/../../.." && pwd); here=$top/osx360-drivers; out=$top/gpu-work/${A1_OUT:-a1}
 # 2026-12-13 (A1b): run alone, not only inside a qNN-run.sh, so it checks gpu's claim itself
 [ $DRY = 1 ] || "$top/coordination/xbox/desk.sh" status | grep -q '^ *thread=gpu$' || { echo "a1: the desk is not held by gpu; nothing done"; exit 1; }
+[ $DRY = 1 ] || "$(dirname "$0")/one-cpu.sh" || exit 1
 SO="-o IgnoreUnknown=UseKeychain -o BatchMode=yes -o ConnectTimeout=15"
 APP=${A1_APP:-osx360-build/gpu/gapp3/out/GLDriverXenosApp}; APP_MD5=${A1_APP_MD5:-8a9abebe4c2583bb7b7765a432844914}
 # queue 78 and later: A1_APP / A1_APP_MD5 name another App GLD build, A1_OUT another folder under gpu-work (defaults: run 4's)

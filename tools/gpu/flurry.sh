@@ -11,6 +11,7 @@ set -u
 DRY=0; [ "${1:-}" = --dry ] && { DRY=1; shift; }
 top=$(cd "$(dirname "$0")/../../.." && pwd); here=$top/osx360-drivers; out=$top/gpu-work/${FL_OUT:-flurry}
 [ $DRY = 1 ] || "$top/coordination/xbox/desk.sh" status | grep -q '^ *thread=gpu$' || { echo "flurry: the desk is not held by gpu; nothing done"; exit 1; }
+[ $DRY = 1 ] || "$(dirname "$0")/one-cpu.sh" || exit 1
 S="-o IgnoreUnknown=UseKeychain -o BatchMode=yes -o ConnectTimeout=15"
 APP=osx360-build/gpu/r18-out/GLDriverXenosApp; APP_MD5=bcf42b5ce99a4c55d11eb97d967eeb94
 # the path as realpath gives it (the GLD names its program so; 84's first try named the Resources link: 'app off 5')

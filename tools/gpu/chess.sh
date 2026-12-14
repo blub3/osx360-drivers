@@ -14,6 +14,7 @@ top=$(cd "$(dirname "$0")/../../.." && pwd); here=$top/osx360-drivers; out=$top/
 SECONDS_RUN=${CH_SECONDS:-30}
 case $SECONDS_RUN in [1-9]|[1-9][0-9]) ;; *) echo "chess: CH_SECONDS 1 to 99"; exit 2;; esac
 [ $DRY = 1 ] || "$top/coordination/xbox/desk.sh" status | grep -q '^ *thread=gpu$' || { echo "chess: the desk is not held by gpu; nothing done"; exit 1; }
+[ $DRY = 1 ] || "$(dirname "$0")/one-cpu.sh" || exit 1
 S="-o IgnoreUnknown=UseKeychain -o BatchMode=yes -o ConnectTimeout=15"
 APP=${CH_APP:-osx360-build/gpu/r21-out/GLDriverXenosApp}; APP_MD5=${CH_APP_MD5:-41247d69d3f1b98c108b0897df4ebad3}
 PROG=/Applications/Chess.app/Contents/MacOS/Chess
