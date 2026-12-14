@@ -44,6 +44,25 @@ static uint32_t rnd(uint32_t n) { seedState = seedState * 1664525u + 1013904223u
 static double unit(void) { return rnd(1u << 20) / (double)(1u << 20); }
 #include "texture-ref.h"
 
+/* r45: the hardware (and the model) interpolate the coordinates as 32-bit floats: at a coordinate of N texels a float keeps
+   about N * 2^-23 of a texel, and the bilinear weights move by as much. Where moving s and t by a few such steps changes a
+   texel's 8-bit value, the pixel is too close to call (seed 14001: u -5819, v 11262 texels, one step in an intensity texel). */
+static unsigned gFloatEdges;
+static int floatEdge(const Texture *t, const Level *levels, uint32_t q, float bias, double s, double tc, double dsx, double dsy,
+                     double dtx, double dty, const double texel[4]) {
+  const double u = fabs(s * t->width) + fabs(tc * t->height);
+  if (u < 64) return 0;
+  const double es = u * 0x1p-21 / t->width, et = u * 0x1p-21 / t->height;
+  for (int k = 0; k < 4; k++) {
+    double other[4];
+    int e = 0;
+    referenceTexel(t, levels, q, bias, s + (k & 1 ? es : -es), tc + (k & 2 ? et : -et), dsx, dsy, dtx, dty, other, &e);
+    for (int c = 0; c < 4; c++)
+      if (e || floor(other[c] + 0.5) != floor(texel[c] + 0.5)) { gFloatEdges++; return 1; }
+  }
+  return 0;
+}
+
 /* ---- GLEngine-like input ---- */
 
 static void putBig(uint8_t *p, float f) {
@@ -326,6 +345,8 @@ static uint32_t texturedRef(const TexUse *use, const int64_t X[3], const int64_t
       }
       if (e2) { *edge = 1; gChainTwoWays++; }
     }
+    if (!*edge && floatEdge(&use->tex->t, use->tex->levels, use->tex->q, use->unitBias, sv[0], tv[0], sv[1] - sv[0], sv[2] - sv[0],
+                            tv[1] - tv[0], tv[2] - tv[0], texel)) *edge = 1;
     for (int k = 0; k < 4; k++) tt[k] = texel[k] / 255.0;
   }
   for (int k = 0; k < 4; k++) cc[k] = use->env[k];
@@ -355,6 +376,8 @@ static uint32_t texturedRef(const TexUse *use, const int64_t X[3], const int64_t
       int edge1 = 0;
       referenceTexel(&use->tex1->t, use->tex1->levels, use->tex1->q, use->unitBias1, s1[0], t1[0], s1[1] - s1[0], s1[2] - s1[0],
                      t1[1] - t1[0], t1[2] - t1[0], texel, &edge1);
+      if (!edge1 && floatEdge(&use->tex1->t, use->tex1->levels, use->tex1->q, use->unitBias1, s1[0], t1[0], s1[1] - s1[0], s1[2] - s1[0],
+                              t1[1] - t1[0], t1[2] - t1[0], texel)) edge1 = 1;
       if (edge1) *edge = 1;
       for (int k = 0; k < 4; k++) tt[k] = texel[k] / 255.0;
     }
@@ -1537,8 +1560,9 @@ int main(void) {
       }
       gTexturing = gMany = 0;
       gAliases = 0;
-      printf("a game's frame (r45): frames compared %u of 24, planned again with more bands %u times, still too long %u\n",
-             gFrames - framesBefore45, gMoreBands - moreBefore, gStillTooLong - stillBefore);
+      printf("a game's frame (r45): frames compared %u of 24, planned again with more bands %u times, still too long %u; "
+             "texels too close to call at float precision (all phases) %u\n", gFrames - framesBefore45, gMoreBands - moreBefore,
+             gStillTooLong - stillBefore, gFloatEdges);
       expect(gMoreBands - moreBefore >= 12, "r45: game frames planned again with more bands", gMoreBands - moreBefore, 12);
       expect(gFrames - framesBefore45 >= 18, "r45: most game frames compared", gFrames - framesBefore45, 18);
     }

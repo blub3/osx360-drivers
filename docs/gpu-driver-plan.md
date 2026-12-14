@@ -133,6 +133,31 @@ The tasks of `docs/GPU-DRIVER-ROADMAP.md`. Update a row exactly as the rows abov
 
 Newest first.
 
+### 2026-12-14 23:45–23:55: seed 14001 explained (float precision at huge coordinates); C designed
+
+- **Seed 14001:** the one drawing at 208,90 is a 32x4 INTENSITY texture with LINEAR filtering and REPLACE, s
+  CLAMP_TO_EDGE, t MIRRORED, at u -5819, v 11262 texels. A 32-bit float keeps about a thousandth of a texel there, so the
+  bilinear weights move enough to flip one 8-bit step: model 0xaf, reference 0xb0. test-raster now marks a texel too
+  close to call when moving s and t by 4 float steps (u * 2^-21) changes its 8-bit value (floatEdge, both units, only
+  above 64 texels). 472,986 such texels in all phases, printed. The picture failure is gone; one failure is left, the
+  game phase's own target (9 of 24 frames fit, at least 18 wanted).
+- **C, designed, not built:** an exact word count per 32-row strip at record time.
+  - A band's command stream is fixed by its member batches in order. Each batch's words depend only on the band's
+    previous member: the shaders loaded, the environment, the texture constants set, and the previous state.
+  - Factor buildPart's per-batch emission into emitBatch(r, m, cmd, BandState *).
+  - Keep a BandState and a word count per strip in XenosRaster (at most 34 strips at 1080 rows).
+  - In addBatch, run emitBatch into a scratch command buffer for each strip the batch (or a joined piece) reaches. When
+    a strip's words plus the band's own words (clear, begin, resolve: measured) pass 4,096, refuse with XR_TOO_LONG
+    before the batch is kept, so the move always fits. Count-only use needs no texture upload.
+- **Next step:**
+  1. Build C as above, with a test-raster check that no frame is "still too long" at build time, and the game phase
+     reporting fits and C's refusals instead of a fit target.
+  2. Measure in the game phase where a band's words go, and cut the largest part that needs no new chip behaviour.
+  3. The G5 build.
+  4. A queue row after 156 with decision 47's criteria and measurements: per frame the bands, the fullest band's
+     words, the batches in more than one band, and C's refusals (words wanted against words there).
+  No hardware row before that.
+
 ### 2026-12-14 23:35–23:45: decision 47; the shader sources; RGB batches on the RGBA program; seed 14001 not r45's
 
 - **Decision 47** (the lead, 23:21): B with C as backstop, XR_MAX_TEXTURES 256, r44's naming kept, A not built, the
@@ -152,7 +177,7 @@ Newest first.
 - **Seed 14001's 4 pixels** (1 to 2 steps off) are the same with culling off and the whole frame in one band (a scratch
   build with a large buffer and the checker skipped). They come from the model against the reference in a heavily
   overlapped frame, not from r45. Open, as seed 13021.
-- **Next step:**
+- **Was next step:**
   1. Seed 14001, the trace so far (a scratch build that prints the reference's writes at 208,90): one drawing only.
      It is source b0b0b0b0, blend SRC_ALPHA / ONE_MINUS_SRC_ALPHA, over the clear colour 573327b2, not marked unsure
      (no texel edge, no tie, no alpha test). Reference 89 86 b1, model 88 84 b0: the model is 1 to 2 lower in every
