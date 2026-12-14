@@ -194,9 +194,20 @@ uint32_t xenos_gld_app_enter(uint32_t index, const uint32_t *args) {
     XenosRasterReason why;
     uint32_t width = 0, height = 0;
     if (!x->policy.inFrame) {
-      if (state == NULL || hooks.drawable == NULL || !hooks.drawable(context, &width, &height)) return stock;
+      if (state == NULL || hooks.drawable == NULL || !hooks.drawable(context, &width, &height)) {
+        static int32_t told;                            /* r26: a clear that begins no frame, the first 4 */
+        if (hooks.line && OSAtomicIncrement32(&told) <= 4) {
+          const uint32_t words[3] = {context, state != NULL, hooks.drawable != NULL};
+          hooks.line('D', "app clear without drawable", words, 3);
+        }
+        return stock;
+      }
       xenos_raster_begin(x->frame, width, height);
       xenos_app_begin(&x->policy);
+      if (hooks.line && x->policy.frames <= 64) {      /* r26: each frame's begin (the first 64): Chess began none that ended */
+        const uint32_t words[4] = {context, x->policy.frames, width, height};
+        hooks.line('D', "app begin", words, 4);
+      }
       x->clearThird = args[2];
       x->shadows = 0;
     }

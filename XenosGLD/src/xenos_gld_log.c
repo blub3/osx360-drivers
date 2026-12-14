@@ -442,6 +442,9 @@ static uint32_t wrapDrawable(ARGS) {
     line('D', "app attach", words, 3);
     if (result <= 4) xenos_gld_app_gpu_attach(a, b, c);   /* the drawable the stock renderer took */
     else xenos_gld_app_gpu_attach(a, 0, 0);
+#ifdef XENOS_GLD_SLOTS
+    if (b == 0) xenos_gld_slots_report();   /* r26: a detach writes the slot counts (Chess quits without gldDestroyContext) */
+#endif
     errno = saved;
     return finish(kGLD_gldAttachDrawable, result);
   }
