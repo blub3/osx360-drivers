@@ -78,7 +78,7 @@ say "display log $log, WindowServer $ws"
 checks=0
 watch() {
   local r; [ $DRY = 1 ] && { echo "DRY watch after $1" >&2; return 0; }
-  r=$(xbox "sudo kill -0 $ws 2>/dev/null && echo 1 || echo 0; grep -ci 'give up\|gave up' $log; grep -c 'direct check: [0-9]* pixels differ\|direct check (stale' $log; w=\$(grep 'pixels differ' $log | sed -n 's/.* pixels differ, \([0-9]*\) by more than 2.*/\1/p' | sort -n | tail -1); echo \${w:-0}; sudo tail -n +$((sysbase + 1)) /var/log/system.log | grep 'XenosGPU' | grep -ci 'hang\|lost\|did not take\|no flip for\|failed)'; exit 0" 2>/dev/null) || { alive || hang "no answer after $1"; fail "the watch after $1 got no answer once (the Xbox answers again)"; return 0; }
+  r=$(xbox "sudo kill -0 $ws 2>/dev/null && echo 1 || echo 0; grep -ci 'give up\|gave up' $log; grep -c 'direct check: [0-9]* pixels differ\|direct check (stale' $log; w=\$(grep 'pixels differ' $log | sed -n 's/.* pixels differ, \([0-9]*\) by more than 2.*/\1/p' | sort -n | tail -1); echo \${w:-0}; sudo tail -n +$((sysbase + 1)) /var/log/system.log | grep 'kernel\[0\]' | grep 'XenosGPU' | grep -ci 'hang\|lost\|did not take\|no flip for\|failed)'; exit 0" 2>/dev/null) || { alive || hang "no answer after $1"; fail "the watch after $1 got no answer once (the Xbox answers again)"; return 0; }
   r=$(echo "$r" | tr '\n' ' ')
   local what="$1"; set -- $r
   local wsn=${1:-0} give=${2:-0} nchk=${3:-0} worst=${4:-0} gpuf=${5:-0}
