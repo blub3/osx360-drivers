@@ -35,10 +35,6 @@ public:
   void lock() { IOLockLock(_lock); }
   void unlock() { IOLockUnlock(_lock); }
   bool surfaceClosed(XenosAccelSurface *surface);   // true the first time for this client
-  // 2026-12-13 (decision 34: on a level 2 boot these lines pushed XenosGPU's gate and training lines and vm_page_bootstrap
-  // out of the kernel buffer): one budget for every per-client line (opens, refusals, calls, queries, closes), the
-  // personality's number XenosAccelLogLines (8 if absent); true while some is left, one line when it runs out.
-  bool logLine();
 
 private:
   static bool framebufferMatched(void *target, void *reference, IOService *service);
@@ -59,7 +55,6 @@ private:
   SInt32 _surfacesOpened, _surfacesClosed;
   SInt32 _queriesOpened, _queriesClosed;
   bool _acceptSurface, _acceptShapes, _acceptQuery; // the keys, read at start
-  UInt32 _logLines, _logged;          // XenosAccelLogLines and the per-client lines written (under _lock)
   OSDictionary *_plugIns;             // set and still ours: the dictionary we published
   OSObject *_revision;
   char _path[512];
