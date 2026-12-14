@@ -329,7 +329,7 @@ Marks: [measured], [read], [inferred], [unknown], as in `docs/input-controller-s
 - **Row 156** updated. Not on the Xbox yet: whether the receiver answers the inquiry with a join [unknown until the
   row].
 
-## 2026-12-14 23:20 to the end of the evening: a second Quake 3 profile; the rows for the morning
+## 2026-12-14 23:20 to 23:22: a second Quake 3 profile; the rows for the morning
 
 - **The owner went to bed at 23:18:07** (the lead): no console row tonight.
 - **`padmap.c`:**
