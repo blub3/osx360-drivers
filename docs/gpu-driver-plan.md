@@ -133,6 +133,29 @@ The tasks of `docs/GPU-DRIVER-ROADMAP.md`. Update a row exactly as the rows abov
 
 Newest first.
 
+### 2026-12-14 13:30–16:33: S1 (stencil), Chess's vertex count, Quake 3's first starts; a hang
+
+- **S1, App GLD r30 (`92b24ba`):** the recorder takes GL's stencil test on the GPU's 8 stencil bits (every function and
+  operation, one set for both faces, after a stencil clear) and colour masks; the stencil clear and stencil-changing
+  drawings are shadowed to Apple's as depth writes. Host: test-raster's stencil phase (364 frames) and test-gld-app PASS on
+  the G5. Queue 122: 0 of 32 Chess frames on the GPU, all XR_TOO_MANY (Chess needs about 32,500 vertices).
+- **r31 (`4904e8b`):** 49,152 vertices, 2 MiB of GPU vertex memory. Queue 123: still 0 frames, now with the recorder's
+  reason 0: the App GLD refuses a call before the recorder (likely triangle fans, about 56 a frame, absent from the census).
+- **r32/r33 (`ad10acb`):** `app refused call` lines; quoted program paths in the conf.
+- **Quake 3 (the owner's words of 15:38:38):** `tools/gpu/q3.sh`. Queue 125: Quake3.app 1.32c starts windowed at 640x480 on
+  Apple's Generic renderer (r_allowSoftwareGL 1, r_fullscreen 0; the source's full-screen fallback switches the display mode
+  first, so q3-pfcheck checks the windowed format before). Queue 126/127: demo four plays correctly at 1.33 frames per
+  second (692 ms a frame, the back end). Queues 128–131: the App GLD sees the window drawable but refuses it ("app window
+  refused 3"): the game draws by CGL macros, never makes its context current and swaps with CGLFlushDrawable; neither
+  keeping the context current in the flushBuffer helper nor a flat-namespace CGLFlushDrawable worked (the game did not run
+  under the flat namespace).
+- **Stop:** during queue 124 (Chess, r33, 16:25) the Xbox's SSH went silent (TCP connects, no banner; ping answers).
+  Desk note HANG 16:32:51; nothing more done.
+- **Next step:** wait for the owner's look at the Xbox. Then, on the host: (1) for Quake 3, a window check that does not
+  need the current context (the GLEngine context found from the renderer context or the drawable, U2-style probe on
+  Chess first) and a frame end from the GLD's own CGLFlushDrawable path (or the dispatch's swap slot); (2) for Chess, row
+  124 again (which calls are refused); (3) the U2 probe and the would-be-move count (decision 40) before any S2 code.
+
 ### 2026-12-14 11:27–13:12: windows on the GPU, Chess up to stencil (unattended session, queue 110 to 120)
 
 The owner's words of 10:42:19 ("the desktop is yours. Please proceed wherever possible regarding OpenGL"); the lead's
@@ -154,7 +177,7 @@ run drew a correct picture, HEALTH PASS, 0 XenosGPU failure lines; the Xbox was 
 - **Round (d), Grapher (queue 120):** its 3D view draws nothing on this machine even without our folder: no candidate.
 - **Builds:** r24 7ed498b, r25 9edeced, r25b af1aa5b, r26 adc774e, r27 + helper bf278b1, r28 76f7a81 (G5
   GLDriverXenosAppG 3ced6cf5, helper df63b0eb); conf items `zscale N`, `homogeneous on|off` (both off by default).
-- **Next step:** stencil for Chess, on the host first: the recorder takes the stencil test and operations, the GPU's
+- **Was next step:** stencil for Chess, on the host first: the recorder takes the stencil test and operations, the GPU's
   stencil state from named sources, and Apple's stencil kept in step as depth shadow keeps its depth (or a frame that
   writes stencil stays Apple's); a row with criteria before any run. Quake 3 notes went to the lead
   (12:11).
