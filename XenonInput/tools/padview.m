@@ -14,6 +14,7 @@
  *                                    --shot: at T s the window's view, drawn by AppKit, into a PNG (the window test);
  *                                    --end-shot: the same at the quit, before the put-back
  *   padview --replay FILE --snap T:OUT.png [--snap T:OUT.png ...] [--log F]  no window: PNG pictures at replay times
+ *   padview --crop IN.png X,Y,W,H OUT.png    a rectangle (Cocoa screen coordinates, origin bottom left) of a picture
  * Started by `open` on padview.app (no arguments), it reads its arguments from padview.args in the folder that holds
  * padview.app, one per line. --replay reads padread's output lines (join, leave, report, status, other, info) and
  * feeds them back as packets at their times; --snap is the test that needs no screen.
@@ -491,6 +492,43 @@ static int snapshots(void) {
   return bad;
 }
 
+/* ---- --crop: a rectangle of a PNG into another PNG (a screen picture cut to padview's window, on the Xbox, so the
+ * rest of the screen never leaves it). The rectangle is the window's frame as the log gives it: Cocoa's screen
+ * coordinates, the origin bottom left. ---- */
+
+static int crop_png(const char *in, const char *rect, const char *outp) {
+  double fx, fy, fw, fh;
+  CFURLRef u, uo;
+  CGImageSourceRef src;
+  CGImageRef img = NULL, part = NULL;
+  CGImageDestinationRef d = NULL;
+  int ok = 0;
+  if (sscanf(rect, "%lf,%lf,%lf,%lf", &fx, &fy, &fw, &fh) != 4 || fw <= 0 || fh <= 0) return 64;
+  u = CFURLCreateFromFileSystemRepresentation(NULL, (const UInt8 *)in, (CFIndex)strlen(in), false);
+  src = CGImageSourceCreateWithURL(u, NULL);
+  CFRelease(u);
+  if (src) img = CGImageSourceCreateImageAtIndex(src, 0, NULL);
+  if (img) part = CGImageCreateWithImageInRect(img, CGRectMake(fx, (double)CGImageGetHeight(img) - (fy + fh), fw, fh));
+  if (part) {
+    uo = CFURLCreateFromFileSystemRepresentation(NULL, (const UInt8 *)outp, (CFIndex)strlen(outp), false);
+    d = CGImageDestinationCreateWithURL(uo, CFSTR("public.png"), 1, NULL);
+    CFRelease(uo);
+    if (d) {
+      CGImageDestinationAddImage(d, part, NULL);
+      ok = CGImageDestinationFinalize(d);
+      CFRelease(d);
+    }
+    printf("crop %ldx%ld from %ldx%ld: %s\n", (long)CGImageGetWidth(part), (long)CGImageGetHeight(part),
+           (long)CGImageGetWidth(img), (long)CGImageGetHeight(img), ok ? "written" : "FAILED");
+    CGImageRelease(part);
+  } else {
+    printf("crop: FAILED (%s)\n", img ? "the rectangle" : "the picture not read");
+  }
+  if (img) CGImageRelease(img);
+  if (src) CFRelease(src);
+  return ok ? 0 : 1;
+}
+
 /* ---- the window ---- */
 
 @interface PVView : NSView
@@ -618,6 +656,7 @@ int main(int argc, char **argv) {
   int n = 0, i;
   struct sigaction sa;
 
+  if (argc == 5 && strcmp(argv[1], "--crop") == 0) return crop_png(argv[2], argv[3], argv[4]);
   for (i = 1; i < argc && n < 40; i++)
     if (strncmp(argv[i], "-psn_", 5) != 0) args[n++] = argv[i];
   if (n == 0) n = read_args_file(args, 40);

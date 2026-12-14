@@ -4,15 +4,16 @@
 #   0  the fixed padview from the G5 (md5 pinned)
 #   1  a look: no padview running, no screen saver, the console login, the receiver's interfaces
 #   2  the fix copied to ~/osx360-input/test and made into test/padview.app (padview-bundle.sh)
-#   A  the owner's app as it is (~/osx360-input/padview.app): a replay window for 12 s; at 8 s `screencapture -x`
-#      (the screen) and padview's own --shot
+#   A  the owner's app as it is (~/osx360-input/padview.app): a replay window for 12 s; at 8 s padview's own --shot,
+#      at 9 s `screencapture -x` (the screen), cut on the Xbox to padview's window (the fix's --crop, the frame from
+#      the log) and deleted there: only the window's rectangle leaves the Xbox (the lead's privacy condition)
 #   B  the same with test/padview.app (the fix)
 #   3  the logs and the four pictures back here; the receiver's interfaces again; no padview left
 #   --install (a later call, after the pictures were looked at): test/padview.app replaces the owner's app
 # Usage: padview-pic.sh --dry | --go | --install
 # Output: ${XBOX_TEST_OUT:-$HOME/xbox-test-logs}/pvpic-<date>-<time>/
 set -u
-MD5=${PV_MD5:-01cf6c4d75037d3aed49e9224a941038}   # the fix as built on the G5 on 2026-12-14 (73,616 bytes)
+MD5=${PV_MD5:-fe7a96026c62c354d6056c169ee9eb05}   # the fix (with --crop) as built on the G5 on 2026-12-14 (77,996 bytes)
 H=${PV_HOST:-xbox}            # another host only for a rehearsal (the G5, with PV_PIC_DIR under ~/osx360-build/input)
 DIRNAME=${PV_PIC_DIR:-osx360-input}   # under the home folder
 X() { local t=$1; shift; timeout "$t" ssh -o IgnoreUnknown=UseKeychain -o BatchMode=yes -o ConnectTimeout=10 "$@"; }
@@ -44,6 +45,10 @@ mkdir -p "\$A/test"; rm -f "\$A/test/$1-"*
 printf '%s\n' --replay "\$A/replay-i2.txt" --speed 4 --seconds 12 --shot "8:\$A/test/$1-shot.png" --log "\$A/test/$1.log" > "$d"
 open "$app"; echo "open exit \$?"
 sleep 9; screencapture -x "\$A/test/$1-screen.png"; echo "screencapture exit \$?"
+# The screen picture never leaves the Xbox (it shows the desktop): cut to padview's window here, then deleted.
+fr=\$(sed -n 's/.* frame \([0-9-]*\) \([0-9-]*\) \([0-9]*\) \([0-9]*\);.*/\1,\2,\3,\4/p' "\$A/test/$1.log" | head -1)
+if [ -n "\$fr" ] && [ -s "\$A/test/$1-screen.png" ]; then "\$A/test/padview.app/Contents/MacOS/padview" --crop "\$A/test/$1-screen.png" "\$fr" "\$A/test/$1-window.png"; else echo "crop: no frame or no screen picture"; fi
+rm -f "\$A/test/$1-screen.png"; echo "screen picture deleted: \$([ -e "\$A/test/$1-screen.png" ] && echo NO || echo yes)"
 i=0; while [ \$i -lt 20 ] && [ "\$(pv_n)" -gt 0 ]; do sleep 1; i=\$((i + 1)); done
 echo "padview processes \$(pv_n) after \$i s more"
 [ "\$(pv_n)" = 0 ] || { kill -TERM \$(ps -axc -o pid,command | awk '\$2 == "padview" { print \$1 }'); sleep 3; echo "SIGTERM; padview processes \$(pv_n)"; }
@@ -94,7 +99,7 @@ echo "copied $c1; test app $c2"
 for w in A B; do
   echo "## $w ($(date '+%H:%M:%S')): $([ $w = A ] && echo "the owner's app as it is" || echo "the fix")"
   X 90 -n "$H" "$(win_script $w)" 2>&1
-  for f in shot screen; do X 60 -n "$H" "$PRE"'; cat "$A/test/'"$w-$f"'.png"' > "$out/$w-$f.png" 2>/dev/null; done
+  for f in shot window; do X 60 -n "$H" "$PRE"'; cat "$A/test/'"$w-$f"'.png"' > "$out/$w-$f.png" 2>/dev/null; done
   echo "pictures: $(cd "$out" && ls -l $w-*.png 2>/dev/null | awk '{print $NF " " $5}' | tr '\n' ' ')"
 done
 echo "## after"
