@@ -31,8 +31,19 @@ tcp() { x 'netstat -s -p tcp' | awk '/^[ \t]*[0-9]+ packets sent$/ {s=$1} /^[ \t
 # ---- C1: what booted.
 VER=$(x 'kextstat' | sed -n 's/.*osx360\.XenonEthernet (\([^)]*\)).*/\1/p')
 BOOT=$(x "grep -h 'vm_page_bootstrap' /var/log/system.log | tail -1 | sed 's/^.*kernel\\[0\\]: //'")
-# Lines of this boot only: system.log starts each boot with the kernel's vm_page_bootstrap line.
-thisboot() { x "awk '/vm_page_bootstrap/ {n = 0} /$1/ {n++} END {print n + 0}' /var/log/system.log" 2>/dev/null; }
+# Lines of this boot only, by time: lines stamped at or after kern.boottime. (The vm_page_bootstrap
+# line used to mark a boot, but the default l3s loses the boot's first kernel lines: the lead,
+# 2026-12-14 14:16.) Month, day and time compared as one number; no year turn in system.log's span.
+thisboot() {
+  x "sh -s" 2>/dev/null <<EOF
+b=\$(sysctl -n kern.boottime | tail -1 | sed 's/.*sec = \([0-9]*\),.*/\1/')
+k=\$(date -r "\$b" '+%m %d %H%M%S')
+awk -v k="\$k" -v pat='$1' 'BEGIN { split(k, K, " "); bk = (K[1] * 100 + K[2]) * 1000000 + K[3] }
+{ m = (index("JanFebMarAprMayJunJulAugSepOctNovDec", \$1) + 2) / 3; split(\$3, t, ":")
+  if ((m * 100 + \$2) * 1000000 + t[1] * 10000 + t[2] * 100 + t[3] >= bk && \$0 ~ pat) n++ }
+END { print n + 0 }' /var/log/system.log
+EOF
+}
 NOBUF=$(thisboot 'No interface statistics buffer')
 DT=$(desktop)
 log "C1: XenonEthernet ${VER:-not loaded}; ${BOOT:-no vm_page_bootstrap line}; $DT; uptime: $(x uptime)"

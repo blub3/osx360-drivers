@@ -1110,6 +1110,36 @@ Risk:
 The run needs the owner's own words: this is another entry with three
 processors (CLAUDE.md, rule 12), a restart, and the owner at the console.
 
+### 15:42 to 15:55: names, ELF, decision 34, row 127
+
+- The lead reserved `XN1L.MKE`, `NW1L.ELF`, entry `nw1l` and
+  `kboot.conf.before-nw1l.bak` at 15:42. `work-nw1l.mkext` is renamed
+  `XN1L.MKE` (`cc155032…`) on the host and the G5.
+- The G5's `mkextunpack` lists both archives in `~/osx360-build/network/nw1l/lists.txt`:
+  18 of 20 files identical, the other two are XenonEthernet's.
+- `NW1L.ELF` `23018fdb7e63fc7e198257932e1f1574` (SHA-256 `8c3ebf40…`) is
+  `L3S.ELF` `1398ec6b…` through `xbox360-profile-elf.py`. Three bytes changed,
+  at 0x42A1E to 0x42A20: `XL3S.MKE` becomes `XN1L.MKE`.
+- **Decision 34.** The personality keys of the default (`9a1324e1`), d7's
+  `nw1s` (`fc1cd7ca`), d9's tested `nw5c` (`8d01c978`) and `XN1L.MKE`
+  (`71d8988c`) are the same five. `XN1L.MKE` adds the two test keys, and only
+  this entry has them.
+  - The new plist is `nw5c`'s with the version and the two keys, and `nw1s`'s
+    with the version. The top-level keys, libraries and OSBundleRequired are
+    the same in all four.
+- **The counts alone for the default** (the lead's question):
+  - `XL3S.MKE` with only XenonEthernet replaced by `nw5c`'s tested 0.0.6d9
+    (`c150f94e…` / `8d01c978…`). Composed under the working name
+    `work-cnt3.mkext` `ee5ac3209174b02125a7af2449e2b2a9` (517,376 bytes);
+    18 of 20 files identical.
+  - Not named, no ELF.
+  - `nw5-test.sh` now counts this boot's lines from `kern.boottime`, as the
+    default loses the `vm_page_bootstrap` line. Tested on the host with a fake
+    `sysctl`, `date` and log: 2 of 4 drop lines counted, as wanted.
+- Row 127 is written as PROPOSED. It says what the owner does and what a
+  stopped link looks like, and covers the counts-only option separately.
+  Row 28 is marked replaced.
+
 ## Next step
 
 0. Leopard: `XenonEthernet/tools/leo-kext-try.sh` (`329f54a`) is the
@@ -1195,8 +1225,9 @@ processors (CLAUDE.md, rule 12), a restart, and the owner at the console.
    - 0.0.6d10 `c65e08e8…` = NW-1 plus main's counts.
    - Composed from `XL3S.MKE` as `work-nw1l.mkext` `cc155032…`, with the
      criteria above.
-   - Waiting: the lead's yes to the names `XN1L.MKE`, `NW1L.ELF`, `nw1l` and
-     `kboot.conf.before-nw1l.bak`; then the ELF and the queue row.
+   - Names reserved 15:42. `XN1L.MKE` `cc155032…` and `NW1L.ELF`
+     `23018fdb…` are in G5 `~/osx360-build/network/nw1l/`, and row 127 is
+     PROPOSED.
    - Then, when the Xbox is free: Tiger's checks (`tiger-check.sh`) and
      part A, the base on three processors.
    - The start is the owner's.
