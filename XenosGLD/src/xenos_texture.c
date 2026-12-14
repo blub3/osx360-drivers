@@ -214,14 +214,19 @@ void xenos_texture_convert(const XenosTextureLevel *l, XenosTextureBase base, co
 }
 
 static XenosTextureReason clampMode(const XenosTextureInfo *t, uint32_t wrap, uint32_t filter, uint32_t *out, uint32_t *border) {
+  /* r43: for an RGB or LUMINANCE base the fragment program takes alpha from the fragment, never from the texel (GL 2.1 table
+     3.20; xenos_fragment.c's stage, rgbBase): the border's alpha is not seen, and GL's black (0, 0, 0, 1) is the hardware's
+     black (alpha 0, queue 150). Quake 3's RGB lightmaps clamp with a black border (queue 151: XT_BORDER). */
+  const int base = xenos_texture_base(t->internal);
+  const uint32_t keep = base == XT_RGB || base == XT_LUMINANCE ? 0xFF000000u : 0;
   uint32_t word;
   if (wrap == GL_REPEAT_) *out = kWrap;
   else if (wrap == GL_MIRRORED_REPEAT_) *out = kMirror;
   else if (wrap == GL_CLAMP_TO_EDGE_ || (wrap == GL_CLAMP_ && filter == 0)) *out = kClampLastTexel;
   else if (wrap == GL_CLAMP_ && xenos_texture_border_gpu && borderWord(t, &word) &&
-           (word == 0xFFFFFFFFu || word == xenos_texture_border_black)) {
+           ((word | keep) == 0xFFFFFFFFu || (word | keep) == (xenos_texture_border_black | keep))) {
     *out = kClampHalfway;                                       /* r42: GL_CLAMP with linear filtering, the border black or white */
-    *border = word == 0xFFFFFFFFu;
+    *border = (word | keep) == 0xFFFFFFFFu;
   } else return wrap == GL_CLAMP_ ? XT_BORDER : XT_WRAP;
   return XT_OK;
 }
