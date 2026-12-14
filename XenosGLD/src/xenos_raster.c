@@ -165,13 +165,54 @@ static void scissorRect(const XenosRaster *r, const XenosGLDState *s, uint32_t *
   }
 }
 
+/* r36: a clear after drawings, or of a part (frames with a picture named only): a drawing over the whole drawable under the
+   clear's scissor, colour (GL's colour mask applies to a clear) and depth (ALWAYS, the clear's value) as the mask says. */
+static XenosRasterReason drawClear(XenosRaster *r, uint32_t mask, const XenosGLDState *now, const XenosGLDRaster *rsNow, int full) {
+  uint8_t vtx[6][XGS_VERTEX_BYTES];
+  const uint8_t *list[6];
+  static const float corner[6][2] = {{0, 0}, {1, 0}, {1, 1}, {0, 0}, {1, 1}, {0, 1}};
+  XenosGLDState s = *now;
+  XenosGLDRaster rs = *rsNow;
+  const double depth = rs.clearDepth < 0 ? 0 : rs.clearDepth > 1 ? 1 : rs.clearDepth;
+  uint32_t i, k;
+  if (mask & XR_CLEAR_STENCIL) return refuse(r, XR_CLEAR);
+  if (mask & XR_CLEAR_DEPTH) {
+    if (!rsNow->depthMask) return refuse(r, XR_CLEAR);
+    if (!r->clearedDepth) {                     /* the frame's first depth clear: only over the whole drawable */
+      if (!full) return refuse(r, XR_CLEAR);
+      r->clearedDepth = 1;
+    }
+  }
+  s.blendOn = 0; s.alphaTest = 0; s.stencilTest = 0; s.logicOp = 0; s.fog = 0; s.shade = 0x1d01;
+  s.polygonFront = s.polygonBack = 0x1b02;
+  s.targets[0] = s.targets[1] = s.targets[2] = 0;
+  if (!(mask & XR_CLEAR_COLOR)) s.colorMask = 0;
+  s.depthTest = (mask & XR_CLEAR_DEPTH) != 0;
+  rs.depthFunc = 0x207; rs.depthMask = 1;                  /* ALWAYS, written */
+  rs.cullOn = 0; rs.offsetFill = 0;
+  for (i = 0; i < 6; i++) {
+    uint8_t *v = vtx[i];
+    memset(v, 0, XGS_VERTEX_BYTES);
+    putRealBe(v + XGS_V_WINDOW, corner[i][0] * r->width); putRealBe(v + XGS_V_WINDOW + 4, corner[i][1] * r->height);
+    putRealBe(v + XGS_V_WINDOW + 8, (float)(depth / xenos_raster_z_scale)); putRealBe(v + XGS_V_WINDOW + 12, 1);
+    for (k = 0; k < 4; k++) putRealBe(v + XGS_V_COLOR + 4 * k, rs.clearColor[k] < 0 ? 0.0f : rs.clearColor[k] > 1 ? 1.0f : rs.clearColor[k]);
+    list[i] = vtx[i];
+  }
+  r->drawn--;                                    /* the drawing counts as this clear */
+  return xenos_raster_draw(r, XR_SLOT_TRIANGLES, list, 6, &s, &rs, NULL);
+}
+
 XenosRasterReason xenos_raster_clear(XenosRaster *r, uint32_t mask, const XenosGLDState *s, const XenosGLDRaster *rs) {
   uint32_t left, top, right, bottom;
+  int full;
   r->drawn++;
   if (r->reason != XR_OK) return r->reason;
-  if (r->vertices != 0) return refuse(r, XR_CLEAR);                      /* a clear after drawings */
   scissorRect(r, s, &left, &top, &right, &bottom);
-  if (left != 0 || top != 0 || right != r->width || bottom != r->height) return refuse(r, XR_CLEAR);
+  full = left == 0 && top == 0 && right == r->width && bottom == r->height;
+  if (r->vertices != 0 || !full) {               /* a clear after drawings, or of a part */
+    if (!r->bgAddress) return refuse(r, XR_CLEAR);
+    return drawClear(r, mask, s, rs, full);
+  }
   if (mask & XR_CLEAR_COLOR) {
     if (s->colorMask != 0xF) return refuse(r, XR_CLEAR);
     r->cleared = 1;

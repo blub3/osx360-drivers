@@ -416,14 +416,15 @@ int main(void) {
     reset(&ctxA);
     s0 = submits; pictureAsks = 0;
     for (int f = 0; f < 6; f++) {
-      uint32_t rc = call(&ctxA, XR_SLOT_CLEAR, XR_CLEAR_DEPTH, 0), rt = triangles(&ctxA, 2), rf = flush(&ctxA);
+      uint32_t rc = call(&ctxA, XR_SLOT_CLEAR, XR_CLEAR_DEPTH, 0), rt = triangles(&ctxA, 2);
+      uint32_t rc2 = call(&ctxA, XR_SLOT_CLEAR, XR_CLEAR_DEPTH, 0), rt2 = triangles(&ctxA, 1), rf = flush(&ctxA);   /* a second view */
       const int gpu = on && f >= 2;
-      expect(rc == (gpu ? 0u : 0x5a5au) && rt == (gpu ? 0u : 0x5a5au) && rf == 0x5a5a,
+      expect(rc == (gpu ? 0u : 0x5a5au) && rt == (gpu ? 0u : 0x5a5au) && rc2 == rc && rt2 == rt && rf == 0x5a5a,
              on ? "r36 background on: a depth-only frame is taken from the third" : "r36 background off: a depth-only frame stays Apple's",
              f, (long)rt);
     }
-    expect(submits - s0 == (on ? 4u : 0u) && (!on || (lastSubmitVertices == 12 && lastSubmitTextures == 1)),
-           "r36: submits, the picture's 6 vertices and texture besides the drawing's", (long)(submits - s0), (long)lastSubmitVertices);
+    expect(submits - s0 == (on ? 4u : 0u) && (!on || (lastSubmitVertices == 6 + 6 + 6 + 3 && lastSubmitTextures == 1)),
+           "r36: submits; the picture, the drawings and the second clear's 6 vertices", (long)(submits - s0), (long)lastSubmitVertices);
     expect(on ? pictureAsks >= 4 : pictureAsks == 0, "r36: the picture asked for only with background on", on, (long)pictureAsks);
   }
   setupBackground = 0;

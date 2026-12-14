@@ -147,7 +147,7 @@ static void makeTexture(TexSlot *x, uint32_t index, int risky, int base) {
 enum { kBgAddress = 0x7f000000u };
 static int gBackground, gBgTop;
 static uint8_t *gBgBytes;
-static unsigned gBgFrames, gBgTop1, gBgNoClear;
+static unsigned gBgFrames, gBgTop1, gBgNoClear, gLateClears, gLateDepth, gLateColor;
 
 /* GLEngine's memory for xenos_raster_build: a container by its address, a level's picture by its address. */
 static const uint8_t *textureMemory(void *context, uint32_t address) {
@@ -614,6 +614,29 @@ static const char *frame(uint32_t width, uint32_t height, uint32_t seed) {
   }
   for (uint32_t i = 0; i < count; i++) {
     Drawing *d = &drawings[i];
+    if (gBackground && rnd(5) == 0) {          /* r36: a clear after drawings or of a part: colour, depth or both, in a scissor */
+      XenosGLDState cs;
+      XenosGLDRaster crs;
+      plainState(&cs, &crs);
+      const uint32_t mask = depthFrame ? (rnd(3) == 0 ? XR_CLEAR_COLOR : rnd(2) ? XR_CLEAR_DEPTH : XR_CLEAR_COLOR | XR_CLEAR_DEPTH) : XR_CLEAR_COLOR;
+      for (int k = 0; k < 4; k++) crs.clearColor[k] = colorValue();
+      crs.clearDepth = rnd(4) * 0.25;
+      cs.scissorOn = 1;
+      cs.scissorX = rnd(width); cs.scissorY = rnd(height); cs.scissorW = 1 + rnd(width); cs.scissorH = 1 + rnd(height);
+      if (xenos_raster_clear(&gRaster, mask, &cs, &crs) != XR_OK) return "late clear refused";
+      const int64_t x0 = cs.scissorX, x1 = x0 + cs.scissorW > width ? width : x0 + cs.scissorW;
+      const int64_t t = (int64_t)height - (cs.scissorY + cs.scissorH), top = t < 0 ? 0 : t, bottom = (int64_t)height - cs.scissorY;
+      const uint32_t value = (uint32_t)floor(crs.clearColor[3] * 255.0f + 0.5f) << 24 | (uint32_t)floor(crs.clearColor[0] * 255.0f + 0.5f) << 16 |
+                             (uint32_t)floor(crs.clearColor[1] * 255.0f + 0.5f) << 8 | (uint32_t)floor(crs.clearColor[2] * 255.0f + 0.5f);
+      for (int64_t y = top; y < bottom; y++)
+        for (int64_t x = x0; x < x1; x++) {
+          if (mask & XR_CLEAR_COLOR) refColor[y * width + x] = value;
+          if (mask & XR_CLEAR_DEPTH) { refDepth[y * width + x] = (float)crs.clearDepth; refUnsure[y * width + x] = 0; }
+        }
+      gLateClears++;
+      gLateDepth += (mask & XR_CLEAR_DEPTH) != 0;
+      gLateColor += (mask & XR_CLEAR_COLOR) != 0;
+    }
     randomDrawing(d, width, height, depthFrame);
     if (d->textured ? rnd(8) == 0 : rnd(3) == 0) {   /* perspective: w 1/2 to 20 at most vertices (textured: 1/2 to 2, fewer: a
                                                         refused drawing sends its whole frame to Apple's renderer), 1 at some */
@@ -1205,8 +1228,10 @@ int main(void) {
         }
     }
     gTexturing = gBackground = 0;
-    printf("background (r36): frames %u (rows top %u, without any clear %u), compared %u, pixels %u\n", gBgFrames, gBgTop1, gBgNoClear,
-           gFrames - framesBefore, gPixels - pixelsBefore);
+    printf("background (r36): frames %u (rows top %u, without any clear %u), compared %u, pixels %u; clears after drawings or of a "
+           "part %u (depth %u, colour %u)\n", gBgFrames, gBgTop1, gBgNoClear, gFrames - framesBefore, gPixels - pixelsBefore, gLateClears,
+           gLateDepth, gLateColor);
+    expect(gLateDepth >= 30 && gLateColor >= 30, "r36: enough late clears", gLateDepth, gLateColor);
     expect(gFrames - framesBefore >= 100 && gBgTop1 * 3 > gBgFrames && gBgNoClear * 5 > gBgFrames, "r36: enough frames from the picture",
            gFrames - framesBefore, gBgTop1);
   }
