@@ -23,6 +23,49 @@ typedef struct {
 
 static XgaHooks hooks;
 static AppContext contexts[XGA_CONTEXTS];
+
+/* r29: the census of one frame (conf `census N`, the context's frame N; 0: none). Every clear and drawing call of that frame
+   is put into a class by the state that decides stencil and depth (slot; stencil test, function, reference, masks, the
+   three operations, whether the back set differs; depth test, mask, function; colour mask; blending; the clear's mask), and
+   at the frame's end each class is one `app census` line, in the order of its first call: what a program does with stencil,
+   measured (queue 121, the lead's request of 13:08). */
+uint32_t xenos_gld_app_census_frame;
+enum { kCensusClasses = 24 };
+typedef struct { uint32_t key[14], calls, vertices, first; } CensusClass;
+static CensusClass census[kCensusClasses];
+static uint32_t censusClasses, censusCalls, censusLost;
+
+static void censusAdd(uint32_t slot, const XenosGLDState *s, const XenosGLDRaster *rs, uint32_t clearMask, uint32_t count) {
+  uint32_t key[14], i;
+  const int back = rs->backStencilFunc != rs->stencilFunc || rs->backStencilFail != rs->stencilFail ||
+                   rs->backStencilDepthFail != rs->stencilDepthFail || rs->backStencilPass != rs->stencilPass;
+  key[0] = slot; key[1] = s->stencilTest != 0; key[2] = rs->stencilFunc; key[3] = rs->stencilRef;
+  key[4] = rs->stencilValueMask; key[5] = rs->stencilWriteMask; key[6] = rs->stencilFail; key[7] = rs->stencilDepthFail;
+  key[8] = rs->stencilPass; key[9] = (uint32_t)back; key[10] = (s->depthTest != 0) | (rs->depthMask != 0) << 1 | rs->depthFunc << 16;
+  key[11] = s->colorMask; key[12] = s->blendOn != 0; key[13] = clearMask;
+  censusCalls++;
+  for (i = 0; i < censusClasses; i++)
+    if (!memcmp(census[i].key, key, sizeof key)) { census[i].calls++; census[i].vertices += count; return; }
+  if (censusClasses == kCensusClasses) { censusLost++; return; }
+  memcpy(census[censusClasses].key, key, sizeof key);
+  census[censusClasses].calls = 1; census[censusClasses].vertices = count; census[censusClasses].first = censusCalls;
+  censusClasses++;
+}
+
+static void censusReport(uint32_t context) {
+  uint32_t i;
+  if (hooks.line) {
+    const uint32_t head[5] = {context, xenos_gld_app_census_frame, censusClasses, censusCalls, censusLost};
+    hooks.line('D', "app census frame", head, 5);
+    for (i = 0; i < censusClasses; i++) {
+      uint32_t words[17];
+      words[0] = census[i].first; words[1] = census[i].calls; words[2] = census[i].vertices;
+      memcpy(words + 3, census[i].key, sizeof census[i].key);
+      hooks.line('D', "app census", words, 17);
+    }
+  }
+  censusClasses = censusCalls = censusLost = 0;
+}
 static pthread_mutex_t lock = PTHREAD_MUTEX_INITIALIZER;
 static int32_t failures;
 
@@ -169,6 +212,7 @@ uint32_t xenos_gld_app_enter(uint32_t index, const uint32_t *args) {
 
   if (slot == XGA_SLOT_FINISH || slot == XGA_SLOT_FLUSH || slot == XGA_SLOT_SWAP) {
     if (!x->policy.inFrame) return stock;
+    if (xenos_gld_app_census_frame && x->policy.frames == xenos_gld_app_census_frame) censusReport(context);   /* r29 */
     xenos_raster_end(x->frame);
     {
       const int wasGpu = x->policy.mode == XA_GPU && !x->policy.moved;
@@ -217,6 +261,7 @@ uint32_t xenos_gld_app_enter(uint32_t index, const uint32_t *args) {
     if (state == NULL) return act(x, xenos_app_call(&x->policy, 1, 0), stock);
     xenos_gld_read_state(state, &s);
     xenos_gld_read_raster(state, &rs);
+    if (xenos_gld_app_census_frame && x->policy.frames == xenos_gld_app_census_frame) censusAdd(slot, &s, &rs, args[1], 0);
     why = xenos_raster_clear(x->frame, args[1], &s, &rs);
     {
       const uint32_t to = act(x, xenos_app_call(&x->policy, why != XR_OK, (args[1] & XR_CLEAR_DEPTH) != 0), stock);
@@ -237,6 +282,7 @@ uint32_t xenos_gld_app_enter(uint32_t index, const uint32_t *args) {
     if (state != NULL && vertices(slot, args, list, &count)) {
       xenos_gld_read_state(state, &s);
       xenos_gld_read_raster(state, &rs);
+      if (xenos_gld_app_census_frame && x->policy.frames == xenos_gld_app_census_frame) censusAdd(slot, &s, &rs, 0, count);
       depth = s.depthTest != 0;
       writes = depth && rs.depthMask;
       refused = xenos_raster_draw(x->frame, slot, list, count, &s, &rs, unitOf(state, &s, &tu)) != XR_OK || (depth && !hooks.allowDepth);

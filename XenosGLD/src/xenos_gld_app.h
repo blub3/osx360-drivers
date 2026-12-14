@@ -20,6 +20,7 @@
 #include "xenos_app_policy.h"
 
 enum { XGA_CONTEXTS = 8 };
+extern uint32_t xenos_gld_app_census_frame;   /* r29: the frame whose calls are counted by class (0: none) */
 enum { XGA_SLOT_FINISH = 22, XGA_SLOT_FLUSH = 23, XGA_SLOT_SWAP = 24, XGA_SLOT_NOTHING = 25 };
 
 typedef struct {

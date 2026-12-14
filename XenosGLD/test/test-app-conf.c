@@ -74,6 +74,10 @@ int main(void) {
          c.homogeneous == 1, "r28: homogeneous on", (long)c.homogeneous, 1);
   expect(xenos_app_conf_parse("program /Users/Shared/gl-check\nrows top\nhomogeneous yes\n", P, &c) == XAC_BAD_LINE,
          "r28: homogeneous yes is a bad line", (long)c.badLine, 3);
+  expect(xenos_app_conf_parse("program /Users/Shared/gl-check\nrows top\ncensus 3\n", P, &c) == XAC_OK && c.census == 3,
+         "r29: census 3", (long)c.census, 3);
+  expect(xenos_app_conf_parse("program /Users/Shared/gl-check\nrows top\n", P, &c) == XAC_OK && c.census == 0,
+         "r29: no census by default", (long)c.census, 0);
   expect(xenos_app_conf_parse("program /Users/Shared/gl-check\nrows top\nnearest 70000\n", P, &c) == XAC_BAD_LINE,
          "A1b: nearest out of range refused", (long)c.badLine, 3);
   expect(xenos_app_conf_parse("program /Users/Shared/gl-check\nrows top\nnearest 3x\n", P, &c) == XAC_BAD_LINE,

@@ -280,6 +280,7 @@ int xenos_gld_app_gpu_setup(const char *program, void (*line)(char, const char *
   xenos_raster_nearest_offset = conf.nearest / 65536.0;
   xenos_raster_z_scale = 1.0 / conf.zscale;
   xenos_raster_homogeneous = conf.homogeneous;
+  xenos_gld_app_census_frame = conf.census;
   xenos_gld_app_setup(&hooks);
   return 1;
 }
