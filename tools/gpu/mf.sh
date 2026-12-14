@@ -13,7 +13,7 @@ DRY=0; [ "${1:-}" = --dry ] && { DRY=1; shift; }
 top=$(cd "$(dirname "$0")/../../.." && pwd); out=$top/gpu-work/${MF_OUT:-mf}; here=$(cd "$(dirname "$0")" && pwd)
 APP=${MF_APP:-}; APP_MD5=${MF_APP_MD5:-}; BIN=${MF_BIN:-}; BIN_MD5=${MF_BIN_MD5:-}
 [ -n "$APP" ] && [ -n "$APP_MD5" ] && [ -n "$BIN" ] && [ -n "$BIN_MD5" ] || { echo "mf: MF_APP, MF_APP_MD5, MF_BIN and MF_BIN_MD5 are needed"; exit 2; }
-CONF_LINES=${MF_CONF:-rows top;depth shadow;enter 2;textures on;zscale 1073741824;homogeneous on;mipmaps gpu;times on}
+CONF_LINES=${MF_CONF:-rows top;depth shadow;enter 3;textures on;zscale 1073741824;homogeneous on;background on;mipmaps gpu;times on}
 case $CONF_LINES in *[!A-Za-z0-9\ \;]*) echo "mf: MF_CONF: letters, digits, spaces and ';'"; exit 2;; esac
 [ $DRY = 1 ] || "$top/coordination/xbox/desk.sh" status | grep -q '^ *thread=gpu$' || { echo "mf: the desk is not held by gpu; nothing done"; exit 1; }
 S="-o IgnoreUnknown=UseKeychain -o BatchMode=yes -o ConnectTimeout=15"
@@ -35,12 +35,12 @@ copy "$BIN" /tmp/mf/mip-floor "$BIN_MD5"
 copy "$APP" /tmp/mf/f-app/GLDriverXenosApp.bundle/GLDriverXenosApp "$APP_MD5"
 LINES=$(printf '%s' "$CONF_LINES" | sed 's/;/\\n/g')
 xbox "printf 'program \"$PROG\"\\n$LINES\\n' > /tmp/mf/conf && sudo cp /tmp/mf/conf $CONF && sudo chown root:wheel $CONF && sudo chmod 644 $CONF && cat $CONF" | tee -a "$out/steps.txt"
-say "2) mip-floor (eight frames, 60 s at most)"
+say "2) mip-floor (twelve frames, 60 s at most)"
 xbox "ls /var/tmp/xenos-gld.*.log 2>/dev/null | sort > /tmp/mf/before.txt; open /tmp/mf/MFRun.app; t=0; while [ \$t -lt 60 ] && [ ! -s /tmp/mf/r/status ]; do sleep 2; t=\$((t + 2)); done; echo \"waited \$t s, status \$(cat /tmp/mf/r/status 2>/dev/null)\"; p=\$(ps -axco pid,command | awk '\$2 == \"mip-floor\" {print \$1}'); [ -n \"\$p\" ] && { echo \"still running: kill \$p\"; kill \$p; sleep 2; }; ps -axco command | grep -cx mip-floor | sed 's/^/still running: /'; ls /var/tmp/xenos-gld.*.log 2>/dev/null | sort | comm -13 /tmp/mf/before.txt - > /tmp/mf/logs.txt; cat /tmp/mf/logs.txt" | tee -a "$out/steps.txt"
 xbox "sudo rm -f $CONF; ls $CONF 2>&1 | grep -c 'No such' | sed 's/^/conf absent: /'" | tee -a "$out/steps.txt"
 if [ $DRY = 0 ]; then
   timeout 60 ssh $S -n xbox "cat /tmp/mf/r/out.txt" > "$out/out.txt"
-  for n in 1 2 3 4 5 6 7 8; do timeout 60 ssh $S -n xbox "cat /tmp/mf/r/frame-$n.raw" > "$out/frame-$n.raw"; done
+  for n in 1 2 3 4 5 6 7 8 9 10 11 12; do timeout 60 ssh $S -n xbox "cat /tmp/mf/r/frame-$n.raw" > "$out/frame-$n.raw"; done
   timeout 60 ssh $S -n xbox 'for f in `cat /tmp/mf/logs.txt`; do cat "$f"; done' > "$out/gld.log"
   say "3) results"
   timeout 60 ssh $S -n xbox "vm_stat" | awk '/Pages free/ {f=$3} /Pages inactive/ {i=$3} /Pages wired/ {w=$4} END {printf "vm_stat free %s inactive %s wired %s (pages of 4 KiB)\n", f, i, w}' | tr -d . | tee -a "$out/steps.txt"

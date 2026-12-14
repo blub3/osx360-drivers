@@ -1,21 +1,27 @@
 #!/usr/bin/env python3
-"""mip-floor.py (2026-12-14, decision 41 condition 4): reads mip-floor's frames and its geometry line, and compares the
-level each floor pixel shows (by its colour) with GL's rule (GL 2.0 3.8.8, LINEAR_MIPMAP_NEAREST: magnification at
-lambda <= 0, level 0 up to 0.5, then ceil(lambda + 0.5) - 1, at most 8), lambda computed exactly from the geometry
-(the ray through the pixel's centre meets the floor; the derivatives of s and t by central differences of 1e-3 pixel).
+"""mip-floor.py (2026-12-14, decisions 41 condition 4 and 42): reads mip-floor's frames and its geometry line, and
+compares the level each floor pixel shows (by its colour) with GL's rule. GL 2.1, section 3.8.8: lambda = log2(rho),
+rho by equation 3.21; for LINEAR_MIPMAP_NEAREST (c = 0, section 3.8.9) level 0 up to lambda 0.5, then
+ceil(lambda + 0.5) - 1, at most the top level (equation 3.27). The same section lets an implementation replace rho by f
+with max(m_u, m_v) <= f <= m_u + m_v, m_u = max(|du/dx|, |du/dy|) and m_v alike: the levels of that interval are the
+ones the specification allows. lambda is computed exactly from the geometry (the ray through the pixel's centre meets the
+floor; the derivatives of s and t by central differences of 1e-3 pixel).
 
-  mip-floor.py OUTPUT.txt FRAMEDIR [FRAME ...]     (default frames: all eight)
+  mip-floor.py OUTPUT.txt FRAMEDIR [FRAME ...]     (default frames: all twelve; frame n has pose "ABC"[(n - 1) % 3])
+  mip-floor.py --selftest GEOMETRY.txt              (synthetic frames)
 
-For each frame: floor pixels, pixels of each level, pixels whose level is not GL's, the largest difference in lambda
-(the distance from GL's lambda to the nearest lambda that gives the level shown; 0 where they agree), and the share of
-floor pixels within 0.05 of a switch of GL's lambda (decision 41's band). Pixels near the floor's edges (any neighbour
-off the floor) and colours not in the table are left out and counted."""
+For each frame, decision 42's numbers: (a) the largest difference in lambda between the level shown and GL's exact
+lambda (0 where they agree); (b) the share of floor pixels not at GL's level; (c) the share of floor pixels outside the
+band (GL's lambda 0.05 or more from a switch) not at GL's level. Also: the share within the band, and the pixels whose
+level is outside what the specification allows, with the largest distance in lambda outside that interval. Pixels at
+the floor's edges (any neighbour off the floor) and colours not in the table are left out and counted."""
 import math
 import re
 import sys
 
 COLOURS = [(255, 0, 0), (0, 255, 0), (0, 0, 255), (255, 255, 0), (255, 0, 255), (0, 255, 255), (255, 255, 255),
            (255, 128, 0), (128, 0, 255)]
+BAND = 0.05
 
 
 def geometry(text):
@@ -24,6 +30,15 @@ def geometry(text):
         sys.exit("mip-floor.py: no geometry line")
     words = m.group(1).split()
     return {words[i]: float(words[i + 1]) for i in range(0, len(words), 2)}
+
+
+def poses(g):
+    return [p for p in "ABC" if "roll" + p in g]
+
+
+def pose_of(g, f):
+    ps = poses(g)
+    return ps[(f - 1) % len(ps)]
 
 
 def rot(g, pose):
@@ -50,16 +65,21 @@ def st(g, m, x, y):
     return (p[0] * math.cos(a) - p[2] * math.sin(a)) * g["scale"], (p[0] * math.sin(a) + p[2] * math.cos(a)) * g["scale"]
 
 
+def log2(v):
+    return math.log2(v) if v > 0 else -1e30
+
+
 def lam(g, m, x, y):
+    """(GL's lambda, the specification's lowest, its highest) at window position (x, y), or None off the floor."""
     e = 1e-3
     a, b, c, d = st(g, m, x + e, y), st(g, m, x - e, y), st(g, m, x, y + e), st(g, m, x, y - e)
     if None in (a, b, c, d):
         return None
     tex = g["tex"]
-    rx = math.hypot((a[0] - b[0]) / (2 * e) * tex, (a[1] - b[1]) / (2 * e) * tex)
-    ry = math.hypot((c[0] - d[0]) / (2 * e) * tex, (c[1] - d[1]) / (2 * e) * tex)
-    rho = max(rx, ry)
-    return math.log2(rho) if rho > 0 else -1e30
+    ux, vx = (a[0] - b[0]) / (2 * e) * tex, (a[1] - b[1]) / (2 * e) * tex
+    uy, vy = (c[0] - d[0]) / (2 * e) * tex, (c[1] - d[1]) / (2 * e) * tex
+    mu, mv = max(abs(ux), abs(uy)), max(abs(vx), abs(vy))
+    return log2(max(math.hypot(ux, vx), math.hypot(uy, vy))), log2(max(mu, mv)), log2(mu + mv)
 
 
 def gl_level(lmb, top):
@@ -78,88 +98,103 @@ def interval(level, top):
 
 
 def grid(g, pose):
-    """GL's lambda at every pixel centre (None off the floor), rows from the bottom."""
+    """(GL, lowest, highest) lambda at every pixel centre (None off the floor), rows from the bottom."""
     m, side = rot(g, pose), int(g["side"])
     return [[lam(g, m, x + 0.5, y + 0.5) for x in range(side)] for y in range(side)]
 
 
-def synthetic(g, grids, frame, shift):
-    """A frame as a chip whose lambda is GL's plus shift would draw it (the self-test)."""
+def synthetic(g, grids, frame, kind, shift=0.0):
+    """A frame as a chip would draw it: kind 0 GL's lambda plus shift, 1 the specification's lowest, 2 its highest."""
     side, top = int(g["side"]), int(g["levels"]) - 1
     out = bytearray(side * side * 4)
+    L = grids[pose_of(g, frame)]
     for y in range(side):
         for x in range(side):
-            lmb = grids["A" if frame <= 4 else "B"][y][x]
-            rgb = (32, 32, 32) if lmb is None else COLOURS[gl_level(lmb + shift, top)]
+            v = L[y][x]
+            rgb = (32, 32, 32) if v is None else COLOURS[gl_level(v[kind] + shift, top)]
             out[4 * (y * side + x):4 * (y * side + x) + 4] = bytes((255,) + rgb)
     return bytes(out)
 
 
 def analyse(g, grids, f, raw):
     side, top = int(g["side"]), int(g["levels"]) - 1
-    pose = "A" if f <= 4 else "B"
+    pose = pose_of(g, f)
     L = grids[pose]
-    if True:
-        if len(raw) != side * side * 4:
-            sys.exit("mip-floor.py: frame %d has %d bytes" % (f, len(raw)))
-        floor = edge = unknown = wrong = band = 0
-        worst = 0.0
-        worst_at = None
-        per = [0] * (top + 1)
-        lambdas = {}
-        for y in range(side):
-            for x in range(side):
-                lmb = L[y][x]
-                if lmb is None:
-                    continue
-                if x in (0, side - 1) or y in (0, side - 1) or None in (L[y][x - 1], L[y][x + 1], L[y - 1][x], L[y + 1][x]):
-                    edge += 1
-                    continue
-                o = 4 * (y * side + x)                     # GL_BGRA 8888_REV in memory, big-endian word ARGB: bytes A R G B
-                word = int.from_bytes(raw[o:o + 4], "big")
-                rgb = (word >> 16 & 255, word >> 8 & 255, word & 255)
-                if rgb not in COLOURS:
-                    unknown += 1
-                    continue
-                floor += 1
-                shown = COLOURS.index(rgb)
-                per[shown] += 1
-                if any(abs(lmb - s) < 0.05 for s in [0] + [k + 0.5 for k in range(top)]):
-                    band += 1
-                lo, hi = interval(shown, top)
-                diff = 0.0 if lo < lmb <= hi else min(abs(lmb - lo), abs(lmb - hi))
-                if gl_level(lmb, top) != shown:
-                    wrong += 1
-                if diff > worst:
-                    worst, worst_at = diff, (x, y, lmb, shown)
-        line = ("frame %d pose %s: floor pixels %d (edge %d, colour not a level %d); levels %s; not GL's level %d (%.3f %%); "
-                "largest difference in lambda %.4f%s; within 0.05 of a switch %d (%.2f %%)" % (
-                    f, pose, floor, edge, unknown, " ".join("%d:%d" % (k, n) for k, n in enumerate(per) if n), wrong,
-                    100.0 * wrong / max(floor, 1), worst,
-                    " at x %d y %d (GL lambda %.4f, level shown %d)" % worst_at if worst_at else "", band,
-                    100.0 * band / max(floor, 1)))
-        return line, worst, wrong
+    if len(raw) != side * side * 4:
+        sys.exit("mip-floor.py: frame %d has %d bytes" % (f, len(raw)))
+    floor = edge = unknown = wrong = band = outside = wrong_outside = spec_wrong = 0
+    worst = spec_worst = 0.0
+    worst_at = None
+    per = [0] * (top + 1)
+    switches = [0.5 + k for k in range(top)]
+    for y in range(side):
+        for x in range(side):
+            v = L[y][x]
+            if v is None:
+                continue
+            if x in (0, side - 1) or y in (0, side - 1) or None in (L[y][x - 1], L[y][x + 1], L[y - 1][x], L[y + 1][x]):
+                edge += 1
+                continue
+            o = 4 * (y * side + x)                         # GL_BGRA 8888_REV in memory, big-endian word ARGB: bytes A R G B
+            word = int.from_bytes(raw[o:o + 4], "big")
+            rgb = (word >> 16 & 255, word >> 8 & 255, word & 255)
+            if rgb not in COLOURS:
+                unknown += 1
+                continue
+            lmb, lo_spec, hi_spec = v
+            floor += 1
+            shown = COLOURS.index(rgb)
+            per[shown] += 1
+            in_band = any(abs(lmb - s) < BAND for s in switches)
+            band += in_band
+            outside += not in_band
+            lo, hi = interval(shown, top)
+            diff = 0.0 if lo < lmb <= hi else min(abs(lmb - lo), abs(lmb - hi))
+            if gl_level(lmb, top) != shown:
+                wrong += 1
+                wrong_outside += not in_band
+            if diff > worst:
+                worst, worst_at = diff, (x, y, lmb, shown)
+            gap = max(0.0, lo - hi_spec, lo_spec - hi)     # between [lo_spec, hi_spec] and the shown level's lambdas
+            if gap > 0:
+                spec_wrong += 1
+                spec_worst = max(spec_worst, gap)
+    line = ("frame %d pose %s: floor pixels %d (edge %d, colour not a level %d); levels %s; (a) largest difference in "
+            "lambda %.4f%s; (b) not GL's level %d (%.3f %%); (c) outside the band not GL's level %d of %d (%.3f %%); "
+            "within %.2f of a switch %d (%.2f %%); outside the specification's levels %d (%.3f %%), by at most %.4f" % (
+                f, pose, floor, edge, unknown, " ".join("%d:%d" % (k, n) for k, n in enumerate(per) if n), worst,
+                " at x %d y %d (GL lambda %.4f, level shown %d)" % worst_at if worst_at else "", wrong,
+                100.0 * wrong / max(floor, 1), wrong_outside, outside, 100.0 * wrong_outside / max(outside, 1), BAND, band,
+                100.0 * band / max(floor, 1), spec_wrong, 100.0 * spec_wrong / max(floor, 1), spec_worst))
+    return line, {"worst": worst, "wrong": wrong, "spec_wrong": spec_wrong, "floor": floor, "unknown": unknown}
 
 
 def main():
     if len(sys.argv) >= 3 and sys.argv[1] == "--selftest":
         g = geometry(open(sys.argv[2]).read())
-        grids = {"A": grid(g, "A"), "B": grid(g, "B")}
-        for shift in (0.0, 0.1, -0.07):
-            for f in (1, 5):
-                line, worst, wrong = analyse(g, grids, f, synthetic(g, grids, f, shift))
-                print("shift %+.2f %s" % (shift, line))
-                if (shift == 0 and wrong) or (shift != 0 and abs(worst - abs(shift)) > 0.02):
-                    sys.exit("mip-floor.py: self-test FAIL")
-        print("mip-floor.py: self-test PASS")
-        return
+        grids = {p: grid(g, p) for p in poses(g)}
+        ok = True
+        for name, kind, shift in (("GL exact", 0, 0.0), ("GL +0.10", 0, 0.1), ("GL -0.07", 0, -0.07),
+                                  ("spec lowest", 1, 0.0), ("spec highest", 2, 0.0), ("spec highest +0.2", 2, 0.2)):
+            for f in range(1, len(grids) + 1):
+                line, r = analyse(g, grids, f, synthetic(g, grids, f, kind, shift))
+                print("%s: %s" % (name, line))
+                if kind == 0 and shift == 0:
+                    ok &= r["wrong"] == 0 and r["spec_wrong"] == 0
+                elif kind == 0:
+                    ok &= abs(r["worst"] - abs(shift)) <= 0.02
+                elif shift == 0:
+                    ok &= r["spec_wrong"] == 0
+                else:
+                    ok &= r["spec_wrong"] > 0
+        print("mip-floor.py: self-test %s" % ("PASS" if ok else "FAIL"))
+        sys.exit(0 if ok else 1)
     if len(sys.argv) < 3:
         sys.exit(__doc__)
     out, folder = sys.argv[1], sys.argv[2]
-    text = open(folder + "/out.txt").read()
-    g = geometry(text)
-    grids = {"A": grid(g, "A"), "B": grid(g, "B")}
-    frames = [int(f) for f in sys.argv[3:]] or list(range(1, 9))
+    g = geometry(open(folder + "/out.txt").read())
+    grids = {p: grid(g, p) for p in poses(g)}
+    frames = [int(f) for f in sys.argv[3:]] or list(range(1, 4 * len(grids) + 1))
     lines = []
     for f in frames:
         line = analyse(g, grids, f, open("%s/frame-%d.raw" % (folder, f), "rb").read())[0]
