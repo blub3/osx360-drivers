@@ -30,12 +30,18 @@
 static unsigned long swaps, flushes, redraws;
 static IMP flushOriginal;
 
+/* SWAP_FINISH_KEEP=1 (2026-12-14, queue 130): the flushed context stays current after the glFinish. Quake 3's Mac build draws
+   through CGL macros and never makes its context current, so the App GLD's window check (CGLGetCurrentContext's GLEngine
+   state against the renderer's) refused its window (queue 129, "app window refused 3"). */
+static int keep = -1;
+
 static void finishOn(CGLContextObj context) {
   CGLContextObj current = CGLGetCurrentContext();
   if (context == NULL) return;
+  if (keep < 0) { const char *k = getenv("SWAP_FINISH_KEEP"); keep = k != NULL && k[0] == '1'; }
   if (current != context) CGLSetCurrentContext(context);
   glFinish();
-  if (current != context) CGLSetCurrentContext(current);
+  if (current != context && !keep) CGLSetCurrentContext(current);
 }
 
 static CGLError finishThenFlush(CGLContextObj context) {

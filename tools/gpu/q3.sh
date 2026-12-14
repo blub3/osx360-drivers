@@ -39,8 +39,12 @@ LINEBUF=${Q3_LINEBUF:-osx360-build/gpu/q3/linebuf.dylib}; LINEBUF_MD5=${Q3_LINEB
 # Q3_SWAP / Q3_SWAP_MD5 (queue 127): the swap helper (tools/gpu/swap-finish.c, no redraw timer), glFinish before each
 # -[NSOpenGLContext flushBuffer], so the App GLD sees each frame's end
 SWAP=${Q3_SWAP:-}; SWAP_MD5=${Q3_SWAP_MD5:-}; [ -n "$SWAP" ] && [ -z "$SWAP_MD5" ] && { echo "q3: Q3_SWAP needs Q3_SWAP_MD5"; exit 2; }
-LIBS=/tmp/q3/linebuf.dylib; [ -n "$SWAP" ] && LIBS="$LIBS:/tmp/q3/swap-finish.dylib"
-ENV="DYLD_INSERT_LIBRARIES=$LIBS"; [ -n "$SWAP" ] && ENV="$ENV SWAP_FINISH_COUNT=/tmp/q3/swaps.txt SWAP_FINISH_REDRAW_MS=0"
+# Q3_FLUSH / Q3_FLUSH_MD5 (queue 131): q3-flush.c, a CGLFlushDrawable that makes the context current and calls glFinish first,
+# loaded with DYLD_FORCE_FLAT_NAMESPACE=1
+FLUSH=${Q3_FLUSH:-}; FLUSH_MD5=${Q3_FLUSH_MD5:-}; [ -n "$FLUSH" ] && [ -z "$FLUSH_MD5" ] && { echo "q3: Q3_FLUSH needs Q3_FLUSH_MD5"; exit 2; }
+LIBS=/tmp/q3/linebuf.dylib; [ -n "$SWAP" ] && LIBS="$LIBS:/tmp/q3/swap-finish.dylib"; [ -n "$FLUSH" ] && LIBS="$LIBS:/tmp/q3/q3-flush.dylib"
+ENV="DYLD_INSERT_LIBRARIES=$LIBS"; [ -n "$SWAP" ] && ENV="$ENV SWAP_FINISH_COUNT=/tmp/q3/swaps.txt SWAP_FINISH_REDRAW_MS=0 SWAP_FINISH_KEEP=${Q3_SWAP_KEEP:-0}"
+[ -n "$FLUSH" ] && ENV="$ENV DYLD_FORCE_FLAT_NAMESPACE=1 Q3_FLUSH_COUNT=/tmp/q3/flushes.txt"
 [ -n "$APP" ] && ENV="$ENV GL_RESOURCES=/tmp/q3/f-app/"
 xbox() { if [ $DRY = 1 ]; then echo "DRY xbox: $1" | cut -c1-260; else timeout $((SEC + 120)) ssh $S -n xbox "$1"; fi; }
 say() { echo "== $(date +%H:%M:%S) $*" | tee -a "$out/steps.txt"; }
@@ -54,21 +58,25 @@ fi
 if [ -n "$SWAP" ]; then if [ $DRY = 1 ]; then echo "DRY copy g5:$SWAP to xbox:/tmp/q3/swap-finish.dylib ($SWAP_MD5)"; else
   (set -o pipefail; timeout 60 ssh $S -n g5 "cat $SWAP" | timeout 60 ssh $S xbox "rm -f /tmp/q3/swaps.txt; cat > /tmp/q3/swap-finish.dylib && [ \$(md5 -q /tmp/q3/swap-finish.dylib) = $SWAP_MD5 ]") || { echo "q3: swap helper copy"; exit 1; }
 fi; fi
+if [ -n "$FLUSH" ]; then if [ $DRY = 1 ]; then echo "DRY copy g5:$FLUSH to xbox:/tmp/q3/q3-flush.dylib ($FLUSH_MD5)"; else
+  (set -o pipefail; timeout 60 ssh $S -n g5 "cat $FLUSH" | timeout 60 ssh $S xbox "rm -f /tmp/q3/flushes.txt; cat > /tmp/q3/q3-flush.dylib && [ \$(md5 -q /tmp/q3/q3-flush.dylib) = $FLUSH_MD5 ]") || { echo "q3: flush helper copy"; exit 1; }
+fi; fi
 if [ -n "$APP" ]; then
   xbox "mkdir -p /tmp/q3/f-app && cd /tmp/q3 && for b in /System/Library/Frameworks/OpenGL.framework/Resources/*.bundle; do n=\`basename \$b\`; case \$n in $LEFT|GLDriverXenos*.bundle) ;; *) ln -s \"\$b\" f-app/\$n;; esac; done && mkdir f-app/GLDriverXenosApp.bundle && echo folder" || exit 1
   if [ $DRY = 1 ]; then echo "DRY copy g5:$APP to xbox:/tmp/q3/f-app/GLDriverXenosApp.bundle/GLDriverXenosApp ($APP_MD5)"; else
     (set -o pipefail; timeout 60 ssh $S -n g5 "cat $APP" | timeout 60 ssh $S xbox "cat > /tmp/q3/f-app/GLDriverXenosApp.bundle/GLDriverXenosApp && [ \$(md5 -q /tmp/q3/f-app/GLDriverXenosApp.bundle/GLDriverXenosApp) = $APP_MD5 ]") || { echo "q3: App GLD copy"; exit 1; }
   fi
   LINES=$(printf '%s' "${Q3_CONF:-rows top;enter 1000000}" | sed 's/;/\\n/g')
-  xbox "printf 'program \\\"$PROG\\\"\\n$LINES\\n' > /tmp/q3/conf && sudo cp /tmp/q3/conf $CONF && sudo chown root:wheel $CONF && sudo chmod 644 $CONF && cat $CONF" | tee -a "$out/steps.txt"
+  xbox "printf 'program \"$PROG\"\\n$LINES\\n' > /tmp/q3/conf && sudo cp /tmp/q3/conf $CONF && sudo chown root:wheel $CONF && sudo chmod 644 $CONF && cat $CONF" | tee -a "$out/steps.txt"
 fi
 say "2) Quake 3 ($MODE) for $SEC s"
-xbox "ls /var/tmp/xenos-gld.*.log 2>/dev/null | sort > /tmp/q3/before.txt; open /tmp/q3/Q3Run.app; t=0; while [ \$t -lt $SEC ]; do sleep 5; t=\$((t + 5)); grep -q 'frames, .* seconds' /tmp/q3/console.txt 2>/dev/null && { sleep 3; break; }; done; echo \"waited \$t s\"; screencapture -x /tmp/q3/shot-$MODE.png; ps -axco pid,command | awk '\$2 == \"Quake3\" {print \$1}' > /tmp/q3/pid; echo \"pid \$(cat /tmp/q3/pid)\"; if [ -s /tmp/q3/pid ]; then osascript -e 'tell application \"$BUNDLE\" to quit' >/dev/null 2>&1; for i in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15; do ps -p \$(cat /tmp/q3/pid) >/dev/null || break; sleep 1; done; ps -p \$(cat /tmp/q3/pid) >/dev/null && { echo 'quit did not end it: kill'; kill \$(cat /tmp/q3/pid); sleep 2; }; fi; ps -axco command | grep -cx Quake3 | sed 's/^/still running: /'; [ -f /tmp/q3/swaps.txt ] && echo \"swap helper: \$(cat /tmp/q3/swaps.txt)\"; ls /var/tmp/xenos-gld.*.log 2>/dev/null | sort | comm -13 /tmp/q3/before.txt - > /tmp/q3/logs.txt; cat /tmp/q3/logs.txt" | tee -a "$out/steps.txt"
+xbox "ls /var/tmp/xenos-gld.*.log 2>/dev/null | sort > /tmp/q3/before.txt; open /tmp/q3/Q3Run.app; t=0; while [ \$t -lt $SEC ]; do sleep 5; t=\$((t + 5)); grep -q 'frames, .* seconds' /tmp/q3/console.txt 2>/dev/null && { sleep 3; break; }; done; echo \"waited \$t s\"; screencapture -x /tmp/q3/shot-$MODE.png; ps -axco pid,command | awk '\$2 == \"Quake3\" {print \$1}' > /tmp/q3/pid; echo \"pid \$(cat /tmp/q3/pid)\"; if [ -s /tmp/q3/pid ]; then osascript -e 'tell application \"$BUNDLE\" to quit' >/dev/null 2>&1; for i in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15; do ps -p \$(cat /tmp/q3/pid) >/dev/null || break; sleep 1; done; ps -p \$(cat /tmp/q3/pid) >/dev/null && { echo 'quit did not end it: kill'; kill \$(cat /tmp/q3/pid); sleep 2; }; fi; ps -axco command | grep -cx Quake3 | sed 's/^/still running: /'; [ -f /tmp/q3/swaps.txt ] && echo \"swap helper: \$(cat /tmp/q3/swaps.txt)\"; [ -f /tmp/q3/flushes.txt ] && echo \"flush helper: \$(cat /tmp/q3/flushes.txt)\"; ls /var/tmp/xenos-gld.*.log 2>/dev/null | sort | comm -13 /tmp/q3/before.txt - > /tmp/q3/logs.txt; cat /tmp/q3/logs.txt" | tee -a "$out/steps.txt"
 [ -n "$APP" ] && xbox "sudo rm -f $CONF; ls $CONF 2>&1 | grep -c 'No such' | sed 's/^/conf absent: /'" | tee -a "$out/steps.txt"
 if [ $DRY = 0 ]; then
   timeout 60 ssh $S -n xbox "cat /tmp/q3/shot-$MODE.png" > "$out/shot-$MODE.png"
   timeout 60 ssh $S -n xbox "cat /tmp/q3/console.txt" > "$out/console-$MODE.txt"
   timeout 60 ssh $S -n xbox 'for f in `cat /tmp/q3/logs.txt`; do cat "$f"; done' > "$out/gld-$MODE.log"
   say "3) results"
+  [ -n "$APP" ] && { grep -a -m1 -E ' app (on|off) ' "$out/gld-$MODE.log"; echo "app apple frames $(grep -a -c ' app apple frame ' "$out/gld-$MODE.log"), GPU frames $(grep -a -c ' app frame ' "$out/gld-$MODE.log")"; } | tee -a "$out/steps.txt"
   { grep -a -E 'Q3 1\.|GL_RENDERER|GL_VENDOR|PIXELFORMAT|pixel format|Could not|Error|frames, .* seconds' "$out/console-$MODE.txt" | head -20; } | tee -a "$out/steps.txt"
 fi
