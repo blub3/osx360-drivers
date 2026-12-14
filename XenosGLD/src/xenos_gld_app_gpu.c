@@ -18,7 +18,7 @@
 #define XENOS_GLD_APP_CONF_FILE "/Library/OSX360/XenosGLDApp.conf"
 #endif
 
-enum { kCommandBytes = kXenosCheckMaxWords * 4, kVertexBytes = 1 << 20, kConfMax = 64 << 10, kWaitMS = 1000 };
+enum { kCommandBytes = kXenosCheckMaxWords * 4, kVertexBytes = XR_GPU_VERTEX_BYTES, kConfMax = 64 << 10, kWaitMS = 1000 };
 
 /* window (r23, 2026-12-14): a window drawable (0x50), whose colour buffer is Apple's own memory, found at every frame from
    GLEngine's context (refreshWindow); windowState: 0 not looked at yet, 1 found, -1 refused (each change logged once) */

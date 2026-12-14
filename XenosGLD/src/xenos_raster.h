@@ -62,7 +62,11 @@ enum {
   XR_SLOT_CLEAR = 1, XR_SLOT_POLYGON = 10, XR_SLOT_TRIANGLES = 11, XR_SLOT_FAN = 12, XR_SLOT_STRIP = 13, XR_SLOT_QUADS = 14,
   XR_SLOT_QUAD_STRIP = 15, XR_SLOT_POINTERS = 18
 };
-enum { XR_MAX_VERTICES = 3 * 8192, XR_MAX_BATCHES = 512, XR_VERTEX_BYTES = 32, XR_UV_BYTES = 8, XR_MAX_TEXTURES = 32 };
+/* r31 (2026-12-14, queue 122): XR_MAX_VERTICES 3 * 8192 to 3 * 16384, as Chess's frame needs about 32,500 (its board's and its
+   reflection's quad strips as triangles); XR_GPU_VERTEX_BYTES, the GPU memory a full frame's vertices take at most (positions,
+   coordinates and the clear's rectangle, xenos_raster_vertex_bytes), 1 MiB to 2 MiB. A draw's count is 16 bits: at most 65,535. */
+enum { XR_MAX_VERTICES = 3 * 16384, XR_MAX_BATCHES = 512, XR_VERTEX_BYTES = 32, XR_UV_BYTES = 8, XR_MAX_TEXTURES = 32,
+       XR_GPU_VERTEX_BYTES = 2 << 20 };
 /* GL's clear mask bits. */
 enum { XR_CLEAR_COLOR = 0x4000, XR_CLEAR_DEPTH = 0x100, XR_CLEAR_STENCIL = 0x400 };
 

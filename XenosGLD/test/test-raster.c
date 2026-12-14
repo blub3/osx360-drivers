@@ -427,7 +427,7 @@ static void refDraw(uint32_t width, uint32_t height, uint32_t slot, const In *v,
 
 /* ---- One frame through xenos_raster, the check and the model ---- */
 
-enum { kVertexOffset = 0x10000, kCommandOffset = 0x10000 + (3 * 8192 + 64) * 40 + 0x3000, kMaxWords = 1 << 18, kTextureBytes = 1 << 20 };
+enum { kVertexOffset = 0x10000, kCommandOffset = 0x10000 + (XR_MAX_VERTICES + 64) * 40 + 0x3000, kMaxWords = 1 << 18, kTextureBytes = 1 << 20 };
 static uint32_t *gMemory, gMemoryWords, gPictureOffset, gTextureOffset;
 static int gTexturing;                     /* frames with textures */
 static unsigned gTexFrames, gTexDrawings, gTexRefused[XT_REASONS], gTexBatches, gTexModes[5], gTexBases[XT_BASES], gTexFilters[2],
@@ -889,6 +889,25 @@ static void reasons(void) {
   XenosRasterReason last = XR_OK;
   for (uint32_t i = 0; i <= XR_MAX_VERTICES / 6 && last == XR_OK; i++) last = xenos_raster_draw(&gRaster, XR_SLOT_QUADS, p, 4, &s, &rs, NULL);
   expect(last == XR_TOO_MANY, "too many vertices", last, gRaster.vertices);
+  /* r31: the full frame's vertex memory fits the GPU memory the App GLD has for it, and a draw's 16-bit count holds it */
+  expect(xenos_raster_vertex_bytes(&gRaster) <= XR_GPU_VERTEX_BYTES, "a full frame's vertices fit", xenos_raster_vertex_bytes(&gRaster),
+         XR_GPU_VERTEX_BYTES);
+  expect(XR_MAX_VERTICES <= 65535 && gRaster.vertices > XR_MAX_VERTICES - 6, "the limit reached", gRaster.vertices, XR_MAX_VERTICES);
+  /* r31: a frame of Chess's size (queue 121's census: 571 quad strips of 9.1 vertices on average, 626 of 11.5): 571 strips of
+     10 and 626 of 12, 32,484 triangle vertices, taken */
+  {
+    xenos_raster_begin(&gRaster, 64, 64);
+    xenos_raster_clear(&gRaster, XR_CLEAR_COLOR, &s, &rs);
+    last = XR_OK;
+    for (uint32_t i = 0; i < 1197 && last == XR_OK; i++) {
+      static uint8_t strip[12][256];
+      const uint8_t *q[12];
+      const uint32_t n = i < 571 ? 10 : 12;
+      for (uint32_t k = 0; k < n; k++) { memcpy(strip[k], p[k % 4 == 3 ? 2 : k % 4 == 2 ? 3 : k % 4], 256); q[k] = strip[k]; }
+      last = xenos_raster_draw(&gRaster, XR_SLOT_QUAD_STRIP, q, n, &s, &rs, NULL);
+    }
+    expect(last == XR_OK && gRaster.vertices > 24576, "a frame of Chess's size is taken", last, gRaster.vertices);
+  }
   /* Every reason has a name. */
   for (int i = 0; i < XR_REASONS; i++) expect(strcmp(xenos_raster_name((XenosRasterReason)i), "?") != 0, "a name", (uint32_t)i, 0);
 #undef CASE
