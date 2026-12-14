@@ -24,7 +24,8 @@
  *   census N                    r29: frame N's calls counted by their stencil and depth state (default none)
  *   homogeneous on|off          r28: a textured vertex's q equal to its 1/w divided out of s and t (default off)
  *   background on|off           r36: a frame whose first drawing comes without a colour clear starts from the window's
- *                                present picture (default off: such a frame stays Apple's, XR_NO_CLEAR)
+ *                                present picture, and a clear after drawings or of a part becomes a drawing in its
+ *                                scissor (default off: such frames stay Apple's, XR_NO_CLEAR or XR_CLEAR)
  *   zscale N                    r25: a vertex's z divided by N (1 to 4294967295; default 1): the generic renderer's window z
  *                               may be in depth-buffer units (queue 111 refused 12 of 14 frames for z outside 0 to 1)
  */
