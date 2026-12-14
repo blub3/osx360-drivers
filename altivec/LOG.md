@@ -1848,6 +1848,85 @@ The trap is in user mode on processor Q. L is the trap savearea's `SAVprev`, and
 
 So the alternative (refuse, and let Tiger make the context live first) is not needed. It would also need a stub: on the Xenon the 22 trap as illegal even with VEC off (G13).
 
+## 2026-12-14: the cold path on more than one processor, steps 2 and 3: the fix and its host tests (the lead, 16:00; host only, 16:07 to 16:34 by `date`)
+
+Branch `altivec/mp-cold-fix`, cut from platform's `168611a`; commit `26186eb`, pushed. It touches only the hook's
+files: `xenon_av_hook.c`, `xenon_av_hook.h`, the AltiVec install and publish in `XenonPE_Patcher.cpp`, and
+`test/xav_test.c`. The key stays off by default, and `KEXT_VERSION` stays 0.0.5d28 for platform to name.
+**Nothing is composed or staged.** Platform reviews it.
+
+### What the hook does now, by state (the table of step 1)
+
+| State | 0.0.5d28 | `altivec/mp-cold-fix` |
+|---|---|---|
+| A. P = Q | emulated, no lock | emulated under `VMXsync` |
+| B. live here | refused `LiveHere` | the same (read under the lock) |
+| C. P ≠ Q, P's owner another | refused `OtherCPU`: SIGILL | emulated under the lock; `VMXcpu` = Q (claim, `eieio`) |
+| D. P ≠ Q, P's owner = ctx | refused `OtherCPU`: SIGILL | as C, and P's `VMX_owner` compare-and-cleared |
+| E. live on P, never saved | refused | not reachable with `real_ncpus` > 1; it would land in F (no area at L) and be refused |
+| F. no area or another level | refused `NoSave`/`Level` | the same, read under the lock |
+| G. ctx 0 | refused `NoContext` | the same, before the lock |
+| (new) lock taken for 1 ms | — | refused `LockBusy`, nothing stored, the holder's lock left alone |
+| (new) `VMXcpu` ≥ 8 elsewhere | — | refused `BadCPU` |
+
+How it works:
+
+- **The lock.** The hook takes it as `vec_switch` does (`cswtch.s`:1318-1374): sniff, then `lwarx`; store 1 if the
+  word is 0, then `isync`. When the lock is held, it gives up the reservation by storing back the value read, where
+  `vec_switch` stores to `lgKillResv`.
+- **The release** is `sync` plus a store of 0. `vec_switch` uses `eieio`; `sync` is stronger.
+- **The claim and the clear** follow `vec_switch` :1508-1546. The clear is `toss_live_vec`'s loop: store 0 if the
+  word equals ctx, else store back what was read, and retry until the `stwcx.` holds.
+- **The words checked.** Before the key is honoured, the installer reads Tiger's own words:
+  - `vec_switch`'s first words must hold `addi r15,r22,0x1C` exactly once (`VMXsync` at 0x1C);
+  - `toss_live_vec` must hold its seven-word lookup exactly once;
+  - the lookup's `lis`/`ori` must equal `_PerProcTable`.
+
+  `_toss_live_vec` and `_PerProcTable` are resolved at run time. If anything differs, the cold key is cleared and
+  a log line says so.
+- **Read in place with `otool` on the G5, nothing stored** [m]: the same seven words in both kernels:
+  `81630018 3D800036 1D6B0010 618C5000 39400034 7D6C5A14 816B000C`. Leopard's differ only in `3D800042` and
+  `618CB000`. `addi r15,r22,0x1C` is `39F6001C` at word 12 of `vec_switch` in both.
+- **The wait.** It is bounded by `XAV_SYNC_TICKS` = 50,000 timebase ticks, 1 ms at the Xenon's 50 MHz [inferred].
+  A holder keeps the lock for a few hundred instructions with interrupts off [r]. `LockBusy` should therefore stay
+  at 0 on the Xbox. The host test's `LockBusy` counts come from its simulated timebase (7 ticks per call), not from
+  the kernel.
+
+### Results [m]
+
+| Check | Result |
+|---|---|
+| G5 builds (GCC 4.2.1, `ld_classic`, the SDK link the other threads use) | fix: two clean builds, both MD5 `a11ad6796acbe4dc8ab7ddc75469b788`; `168611a`: both `892d8e5334f79905ec68e10a0c31dd0f`. 0 warnings |
+| Imports | `nm -u` identical to `168611a`'s, 500 symbols |
+| 64-bit division, floating point | 0 `divd`/`divdu`; 0 FP instructions |
+| The built code (our own binary) | `xav_cold_lock`: `lwarx`/`cmpwi`/`stwcx.`/`isync`, kill path `stwcx.` of the read value. `xav_cold_take`: `sync` then `stw 0` on a refusal; `stw` `VMXcpu` then `eieio`; the clear loop. `xenon_av_hook`: `sync` then `stw 0` after the write |
+| Host test, this PC (x86-64; test 9 with C11 atomics) | XAV TEST PASS, 3 of 3. Test 9 with 3,000,000 passes: 2,242,258 claims seen whole, none in part |
+| Host test, the G5 (ppc, test 9 with the hook's own `lwarx`/`stwcx.` on two processors) | XAV TEST PASS, 3 of 3 (0.41 s real, 0.78 s user each). 3,000,000 passes: 581,871 claims seen whole, none in part, 582,092 lock waits |
+| The same test against a lock without the reservation (`lwz`/`stw`), the G5 | FAIL 3 of 3: 774,125, 831,561 and 849,401 passes saw part of the hook's work |
+| Eight broken copies of the hook (scratch, not committed) | all FAIL: no claim (24, incl. the round trip: back on 0 VEC on over the stale unit), claim without clear (19, incl. "1 processor names a freed context" after `toss_live_vec`), no lock (160), the 0.0.5d28 refusal (59), release before the write (123), the top read before the lock (8), the lock let go on a timeout (7), a clear without the compare (3) |
+| `xav_find_sync` on the kernels' own words (`otool -t` piped into the test, nothing stored) | Tiger (MD5 `def99c6e…`, the Xbox's): found, 0x365000. Leopard 10.5.8 (MD5 `ba94e897…`): found, 0x42B000. Another symbol: refused, both |
+
+New published properties:
+
+- `XenonAltiVecColdClaimed`: states C and D;
+- `XenonAltiVecColdOwnerCleared`: D;
+- `XenonAltiVecColdLockWaits`;
+- `XenonAltiVecColdRefusedLockBusy` and `XenonAltiVecColdRefusedBadCPU`;
+- `XenonAltiVecPerProcTable`: non-zero means the words were found.
+
+`XenonAltiVecColdRefusedOtherCPU` keeps its name and stays 0.
+
+### Not done, not known
+
+- **Nothing on the Xbox.** Tiger's no-load link check (`kextload -n`) has not run on this build. It is needed
+  before any staging (CLAUDE.md section 9).
+- **Not measured:**
+  - the cost of the lock per cold word (one `lwarx`/`stwcx.`/`isync` and a `sync`, on 2.3 µs);
+  - how often C and D occur with three processors;
+  - state F on three processors.
+- `XAV_SYNC_TICKS` assumes the 50 MHz timebase of the HookTicks numbers.
+- The model of Tiger's code in test 7 (`tiger_*`) is my reading of the source, not Tiger running.
+
 ## Next step
 
 - **2026-12-12, the Leopard count** (the lead, 13:38): done, see "AltiVec
@@ -1904,3 +1983,7 @@ So the alternative (refuse, and let Tiger make the context live first) is not ne
 - **2026-12-14, step 1 of the multi-processor cold path** (the lead, 16:00): the states are written (section "the cold
   path on more than one processor"). Next: step 2, the fix on `altivec/mp-cold-fix` from `168611a`, and step 3, the
   host tests on the PC and the G5.
+- **2026-12-14, steps 2 and 3 of the multi-processor cold path** (the lead, 16:00): the fix is on `altivec/mp-cold-fix`
+  `26186eb` (pushed) with its host tests, PASS on the PC and the G5 (section "steps 2 and 3"). Next: platform's
+  review. Nothing is composed or staged without the lead's word. Before any staging: a version name from platform
+  and Tiger's `kextload -n` on the Xbox.
