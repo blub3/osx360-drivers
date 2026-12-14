@@ -1341,6 +1341,42 @@ yet.
   full ring stops its receiver. This control decides only the transfer step.
 - Row 146 is PROPOSED; the lead names a slot between `gpu`'s rows.
 
+### 21:18 to 21:22: row 146, the control on the default's 0.0.6d1
+
+The lead's slot ("YOUR SLOT IS NOW", free at 21:18:00). My claim was
+21:18:14 on the default `l3s`, boot 21:11:22 (cache boot, three processors,
+XenonEthernet 0.0.6d1 as booted, 51 kexts). The lead's stall watch ran
+alongside: two python processes, 1204 and 1206, left alone.
+`l3s-clusters.sh` `4a46f006` ran from a frozen copy, 21:18:26 to 21:21:43.
+Released 21:22:02.
+
+| Point | Clusters in use / pool | Mbufs in use |
+| --- | --- | --- |
+| start (21:18:34) | 373 / 906 | 261 |
+| round 1: after the 20 ms ping (1500 of 1500, longest 8.4 ms) | 373 / 906 | 261 |
+| round 1: after `nc` 64 MiB up (all bytes) | 373 / 906 | 261 |
+| round 1: after `nc` 64 MiB down (all bytes) | 373 / 906 | 261 |
+| round 1: after the SSH copy, 16 MiB each way | 373 / 906 | 261 |
+| round 2: the same four | 373 / 906 each | 261 each |
+| after 60 s idle (21:21:39) | 373 / 906 | 261 |
+
+- The trace (164 samples) shows 373 to 378 during the transfers, with one
+  peak of 402 at 21:19:31, and 373 between them. Failures 0.
+- **The reading, by the rules written before the run.** (b) holds by its
+  letter: the count ends within its start + 5. Its premise does not hold:
+  the default never rose, because it was already at 373/906 when the run
+  began.
+  - That is the same plateau `nw1l` reached after P2's first transfers. Its
+    start (350/724) was taken on a boot 9 minutes old, after the lead's
+    checks.
+  - So this run does not decide the transfer step as planned. It is
+    recorded as it is.
+  - What it does show: the default's 0.0.6d1 holds 373/906 after a boot's
+    ordinary traffic and does not move with two more rounds. This suggests
+    (not shown) that the first step (350/724 to 373/906, with the pool's
+    growth) is the kernel's and not 0.0.6d10's.
+  - The flood steps (+93, +72) remain open.
+
 ## Next step
 
 0. Leopard: `XenonEthernet/tools/leo-kext-try.sh` (`329f54a`) is the
@@ -1457,13 +1493,60 @@ yet.
      clusters 538 against at most 382; three steps, then flat).
    - The extra floods (21:05 to 21:09, the same boot): 538, then 542, then
      542. A bounded hold, no leak per flood.
-   - **Next for NW-1:** read the receive paths on the host for a fixed-size
-     hold: the full-ring kick, the hold knob, the replace and copy paths, the
-     input queue's flush. Propose a P5 measured from a second identical
-     flood. The default candidate (keys off) is the lead's and the owner's
-     call, with P5 explained.
-   - If it passes: the counts and the hardening as a default candidate (keys
-     off); then the kext of `network/nw4-panic-on-nw1` for `platform`.
+   - Row 146, the control on the default's 0.0.6d1 (21:18 to 21:22): 373/906
+     at the start (the boot was 7 minutes old, with the lead's checks behind
+     it) and 373/906 after every step of both rounds and after 60 s idle.
+   - **HAND-OVER for a fresh `network` session (host only; the lead starts it):**
+     the host-side reading of the receive paths for P5. Branch
+     `network/nw1-rx-hardening` (latest commit at the end of this log). The
+     driver is 0.0.6d10, executable `c65e08e8…`.
+     - **The numbers to explain** (mbuf clusters in use / pool, `netstat -m`):
+       - `nw1l` (0.0.6d10, test keys on, boot 20:47:44): 350/724 at the start;
+         373/906 at P2's first transfers; 466/1618 at flood 1's start;
+         538/1618 in the small flood's first 8 s.
+       - Then flat: 538, 542, 542 through two more small floods (14,000 full
+         rings, about 3,760 drops). Short peaks up to 668 fell back within a
+         second. No socket queue held data.
+       - The default (0.0.6d1, boot 21:11:22): 373/906 at the start, the same
+         after two rounds of ping, `nc` and SSH traffic and 60 s idle.
+       - Records: the sections 20:56 and 21:05 above and row 146's below;
+         traces `trace-1214-2056.log`, `trace-xf-1214-2105.log` and
+         `trace-cl-1214-2118.log` in the PC's test-log folder (not committed).
+     - **What to read** (`XenonEthernet/src/XenonEthernet_TransmitReceive.cpp`):
+       - `allocateTxRxBuffers` and `initTransmitReceiveBuffers`: how many
+         clusters the ring owns (`_rxPackets`, `allocatePacket` at line 85).
+       - `handleRxInterrupt` (from line 249):
+         - the hold knob (line 259);
+         - the test knobs' no-mbuf and failed-set paths (line 281);
+         - `replaceOrCopyPacket` (line 296) and the `freePacket` at line 321:
+           is every path's old or new packet either kept in the ring or
+           freed?
+         - `inputPacket` with `kInputOptionQueuePacket` (line 344), and
+           whether every return reaches `flushInputQueue` (line 350);
+         - `kickReceiver` on a full ring (line 357).
+       - In `XenonEthernet.cpp`: the watchdog's kick, and `free` and `disable`
+         (they show what the driver believes it owns).
+       - Then IONetworkingFamily's input queue (the open source of
+         `IONetworkInterface::inputPacket` and `flushInputQueue`, Tiger's
+         IONetworkingFamily). Only public source, read under CLAUDE.md
+         section 8.
+     - **The question:** is there a fixed number of clusters that 0.0.6d10
+       keeps after a flood (for example, replacements made during the
+       holds and never given back to the pool), or is the step the
+       kernel's pool growing, as the default's 373/906 suggests for the
+       first step?
+       - Row 146 cannot answer that for the flood steps (+93, +72): 0.0.6d1
+         cannot take a flood.
+     - **The new P5, proposed for a new run** (not yet agreed; write it into
+       the run's criteria before the run, with this reason): measure from a
+       second, identical small flood on the same boot. Clusters after the
+       second flood and 60 s idle at most those after the first + 8. Pass
+       means no growth per flood. The first flood's step is recorded, not
+       judged.
+     - Row 127 keeps P5 FAIL as written.
+   - If P5 is explained (or the new P5 passes): the counts and the hardening
+     as a default candidate (keys off), the lead's and the owner's call; then
+     the kext of `network/nw4-panic-on-nw1` for `platform`.
 2. N6 (the flood on the default) only if the lead and the owner want it.
 3. NW-2's link events (row 19) and NW-3 (`nw3s`) after NW-1, both composed
    again on `l3s`.
