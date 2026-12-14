@@ -45,6 +45,10 @@ typedef struct {
   /* G-05: textures as GL samples them (sampleGL): tiled 8888, wrap, mirror or clamp, point or bilinear, at any coordinate; a
      program's fetch uses the fetch constant its instruction names. */
   int glTextures;
+  /* r42: clamp mode 4 (Xenia's kClampToHalfway, GL_CLAMP: the coordinate clamped to [0, 1], indices outside the image take
+     the border colour) with the border colour of fetch dword 5 bits 0-1: 0 black, as borderBlack (ARGB after the swizzle;
+     its alpha is not named by Xenia, a test sets it; 0 by default), 1 white (0xFFFFFFFF) */
+  uint32_t borderBlack;
   int drawPending;               /* G-05: a draw since the last wait for idle (with glTextures, texture constants 0 and 1 must not change then) */
   /* r39: the derivatives of interpolators 1 and 2 (u, v) at the pixel, d/dx then d/dy: (u(x+1) - u, v(x+1) - v, u(y+1) - u,
      v(y+1) - v), for a fetch from a mip chain; gradKnown 0 outside a textured pixel. chainFetches counts such fetches. */
@@ -203,7 +207,8 @@ static uint32_t clampTexel(double v, uint32_t size) {
    the texture, mode 1 never; the hardware's bilinear filter has 6-bit weights (c2b), so this is GL's rule, not the hardware's. */
 static uint32_t wrapTexel(double i, uint32_t size, uint32_t mode) {
   const double n = size;
-  if (mode == 2) return i < 0 ? 0 : i > n - 1 ? size - 1 : (uint32_t)i;
+  if (mode == 4 && (i < 0 || i > n - 1)) return 0xFFFFFFFFu;    /* r42: the border (sampleGL) */
+  if (mode == 2 || mode == 4) return i < 0 ? 0 : i > n - 1 ? size - 1 : (uint32_t)i;
   if (mode == 0) return (uint32_t)(i - n * floor(i / n));
   {
     const double k = i - 2 * n * floor(i / (2 * n)) - n;     /* (i mod 2n) - n */
@@ -215,16 +220,25 @@ static uint32_t sampleGL(Model *m, const uint32_t *f, double x, double y) {
   const uint32_t pitch = (f[0] >> 22 & 0x1FF) * 32, width = (f[2] & 0x1FFF) + 1, height = (f[2] >> 13 & 0x1FFF) + 1;
   const uint32_t clampX = f[0] >> 10 & 7, clampY = f[0] >> 13 & 7, mag = f[3] >> 19 & 3, min = f[3] >> 21 & 3;
   if (!(f[0] >> 31) || (f[1] & 0x3F) != 6 || (f[1] >> 6 & 3) != 0) { fail(m, "a GL texture that is not tiled 8888"); return 0; }
-  if (clampX > 2 || clampY > 2 || (f[0] & 0x3FF) || (f[0] >> 16 & 0x3F)) { fail(m, "a clamp mode the model does not know"); return 0; }
+  const uint32_t border = (f[5] & 3) == 1 ? 0xFFFFFFFFu : m->borderBlack;
+  if ((clampX > 2 && clampX != 4) || (clampY > 2 && clampY != 4) || (f[0] & 0x3FF) || (f[0] >> 16 & 0x3F)) { fail(m, "a clamp mode the model does not know"); return 0; }
   if (mag != min || mag > 1) { fail(m, "a filter the model does not know"); return 0; }
-  if (f[3] & ~(0xFFFu << 1 | 3u << 19 | 3u << 21) || f[4] || f[5] != 0x200) { fail(m, "texture settings the model does not know"); return 0; }
+  if (f[3] & ~(0xFFFu << 1 | 3u << 19 | 3u << 21) || f[4] || (f[5] & ~3u) != 0x200 || (f[5] & 3) > 1) { fail(m, "texture settings the model does not know"); return 0; }
   if (pitch < width) { fail(m, "texture pitch smaller than its width"); return 0; }
-  if (!mag) return texelAt(m, f, wrapTexel(floor(x), width, clampX), wrapTexel(floor(y), height, clampY));
+  /* r42: GL_CLAMP (mode 4) clamps the coordinate to [0, size] first; nearest at the far end takes the last texel (GL 2.1 3.23) */
+  if (clampX == 4) x = x < 0 ? 0 : x > width ? width : x;
+  if (clampY == 4) y = y < 0 ? 0 : y > height ? height : y;
+  if (!mag) {
+    const double nx = clampX == 4 && x >= width ? width - 1 : floor(x), ny = clampY == 4 && y >= height ? height - 1 : floor(y);
+    return texelAt(m, f, wrapTexel(nx, width, clampX), wrapTexel(ny, height, clampY));
+  }
   {
     const double a = x - 0.5 - floor(x - 0.5), b = y - 0.5 - floor(y - 0.5);
     const uint32_t i0 = wrapTexel(floor(x - 0.5), width, clampX), i1 = wrapTexel(floor(x - 0.5) + 1, width, clampX);
     const uint32_t j0 = wrapTexel(floor(y - 0.5), height, clampY), j1 = wrapTexel(floor(y - 0.5) + 1, height, clampY);
-    const uint32_t c00 = texelAt(m, f, i0, j0), c10 = texelAt(m, f, i1, j0), c01 = texelAt(m, f, i0, j1), c11 = texelAt(m, f, i1, j1);
+#define XM_AT(i, j) ((i) == 0xFFFFFFFFu || (j) == 0xFFFFFFFFu ? border : texelAt(m, f, i, j))
+    const uint32_t c00 = XM_AT(i0, j0), c10 = XM_AT(i1, j0), c01 = XM_AT(i0, j1), c11 = XM_AT(i1, j1);
+#undef XM_AT
     uint32_t out = 0;
     for (unsigned shift = 0; shift < 32; shift += 8) {
       const double c = (1 - a) * (1 - b) * (c00 >> shift & 255) + a * (1 - b) * (c10 >> shift & 255) + (1 - a) * b * (c01 >> shift & 255) + a * b * (c11 >> shift & 255);
@@ -246,7 +260,7 @@ static uint32_t sampleChain(Model *m, const uint32_t *f, double u, double v, con
   double lambda, rho;
   if (bias & 0x200) bias -= 0x400;
   if (g == NULL) { fail(m, "a mip chain fetch without the coordinates' derivatives"); return 0; }
-  if ((f[4] & ~(15u << 6 | 0x3FFu << 12)) || (f[4] >> 2 & 15) || (f[5] & 0xFFF) != 0x200 || mipFilter != 0 || mag > 1 || min > 1) {
+  if ((f[4] & ~(15u << 6 | 0x3FFu << 12)) || (f[4] >> 2 & 15) || (f[5] & 0xFFC) != 0x200 || mipFilter != 0 || mag > 1 || min > 1) {
     fail(m, "mip chain settings the model does not know"); return 0;
   }
   if ((width & (width - 1)) || (height & (height - 1)) || mip == 0) { fail(m, "a mip chain the model does not know"); return 0; }
@@ -271,7 +285,7 @@ static uint32_t sampleChain(Model *m, const uint32_t *f, double u, double v, con
   }
   g6[3] = (f[3] & ~(0x3Fu << 19)) | filter << 19 | filter << 21;
   g6[4] = 0;
-  g6[5] = 0x200;
+  g6[5] = 0x200 | (f[5] & 3);                                   /* r42: the border colour */
   m->chainFetches++;
   return sampleGL(m, g6, u * ((g6[2] & 0x1FFF) + 1), v * ((g6[2] >> 13 & 0x1FFF) + 1));
 }
@@ -285,7 +299,7 @@ static uint32_t sampleTexture(Model *m, const uint32_t *f, double u, double v, c
   uint32_t endian = f[1] >> 6 & 3, clampX = f[0] >> 10 & 7, clampY = f[0] >> 13 & 7;
   uint32_t mag = f[3] >> 19 & 3, min = f[3] >> 21 & 3;
   double x = u * width, y = v * height;
-  if (m->glTextures) return (f[4] || f[5] != 0x200) ? sampleChain(m, f, u, v, g) : sampleGL(m, f, x, y);
+  if (m->glTextures) return (f[4] || (f[5] & ~3u) != 0x200) ? sampleChain(m, f, u, v, g) : sampleGL(m, f, x, y);
   if (format != 6 && format != 4 && format != 3) fail(m, "texture format the model does not know");
   if (format == 6 && endian != 0) fail(m, "8888 with a byte order other than 0");
   if (format != 6 && endian != 1) fail(m, "a 16-bit format with a byte order other than 1");

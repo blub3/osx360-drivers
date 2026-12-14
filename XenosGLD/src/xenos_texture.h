@@ -77,7 +77,14 @@ typedef struct {
   /* r39 (the GPU's mip chain, xenos_texture_choose_chain): chain 1, level the base level, top the last, magFilter and filter
      (minification within a level) 0 nearest 1 linear, bias GL's texture and unit bias in 1/32 (the fetch constant's) */
   uint32_t chain, top, magFilter; int32_t bias;
+  /* r42: the border colour for clamp mode 4 (GL_CLAMP with linear filtering): 0 black, 1 white (fetch dword 5 bits 0-1) */
+  uint32_t border;
 } XenosTextureChoice;
+/* r42 (conf `border gpu`): GL_CLAMP with linear filtering taken as the fetch constant's clamp mode 4 when GL's border colour, as a
+   texel of the texture's base, is white or xenos_texture_border_black (the hardware's black as ARGB, conf `border black 0|1`:
+   its alpha; not named by Xenia). Off: refused XT_BORDER, as before. */
+extern int xenos_texture_border_gpu;
+extern uint32_t xenos_texture_border_black;
 /* x, y window positions, s, t texture coordinates (after the texture matrix, q 1) of the three corners; unitBias the unit's
    LOD bias (state 3200). */
 XenosTextureReason xenos_texture_choose(const XenosTextureInfo *t, float unitBias, const float x[3], const float y[3],

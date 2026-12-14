@@ -1,6 +1,7 @@
 /* xenos_gld_app_gpu.c: the app variant's hooks in the GLD bundle (xenos_gld_app_gpu.h). Built with XENOS_GLD_APP only. */
 #include "xenos_gld_app_gpu.h"
 #include "xenos_gld_app.h"
+#include "xenos_texture.h"
 #include "xenos_app_engine.h"
 #include "xenos_client.h"
 #include "xenos_cmd.h"
@@ -352,6 +353,8 @@ int xenos_gld_app_gpu_setup(const char *program, void (*line)(char, const char *
   xenos_raster_z_scale = 1.0 / conf.zscale;
   xenos_raster_homogeneous = conf.homogeneous;
   xenos_raster_mip_gpu = conf.mipmaps;
+  xenos_texture_border_gpu = conf.border != 0;
+  xenos_texture_border_black = conf.border == 2 ? 0xFF000000u : 0;
   xenos_gld_app_census_frame = conf.census;
   xenos_gld_app_setup(&hooks);
   return 1;

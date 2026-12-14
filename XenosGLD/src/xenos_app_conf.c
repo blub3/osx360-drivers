@@ -28,7 +28,7 @@ XenosAppConfReason xenos_app_conf_parse(const char *text, const char *program, X
   uint32_t n = 0;
   memset(out, 0, sizeof *out);
   out->enter = 2; out->backoff = 256; out->forgive = 64;
-  out->textures = 0; out->nearest = 0; out->zscale = 1; out->homogeneous = 0; out->census = 0; out->background = 0; out->mipmaps = 0; out->times = 0;
+  out->textures = 0; out->nearest = 0; out->zscale = 1; out->homogeneous = 0; out->census = 0; out->background = 0; out->mipmaps = 0; out->times = 0; out->border = 0;
   while (*text) {
     const char *end = strchr(text, '\n');
     size_t len = end ? (size_t)(end - text) : strlen(text);
@@ -89,6 +89,11 @@ XenosAppConfReason xenos_app_conf_parse(const char *text, const char *program, X
     } else if (!strcmp(word, "times")) {                /* r40 */
       if (!strcmp(value, "on")) out->times = 1;
       else if (!strcmp(value, "off")) out->times = 0;
+      else { out->badLine = n; return XAC_BAD_LINE; }
+    } else if (!strcmp(word, "border")) {               /* r42 */
+      if (!strcmp(value, "cpu")) out->border = 0;
+      else if (!strcmp(value, "gpu")) out->border = 1;
+      else if (!strcmp(value, "gpu-opaque")) out->border = 2;
       else { out->badLine = n; return XAC_BAD_LINE; }
     } else if (!strcmp(word, "mipmaps")) {              /* r39 */
       if (!strcmp(value, "gpu")) out->mipmaps = 1;

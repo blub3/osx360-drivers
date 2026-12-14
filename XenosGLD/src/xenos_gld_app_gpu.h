@@ -25,6 +25,9 @@
  *   homogeneous on|off          r28: a textured vertex's q equal to its 1/w divided out of s and t (default off)
  *   times on|off                r40: per frame an "app times" line (wall, glue, calls) and per GPU frame an "app gpu times"
  *                                line (build with the texture conversion, submit and wait, copy back; microseconds)
+ *   border cpu|gpu|gpu-opaque   r42: GL_CLAMP with linear filtering on the GPU (the fetch constant's clamp mode 4) when GL's
+ *                                border colour is white or the hardware's black, taken as (0, 0, 0, 0) by "gpu" and as
+ *                                (0, 0, 0, 1) by "gpu-opaque" (Xenia does not name its alpha); default cpu: refused
  *   mipmaps gpu|cpu             r39: where one level is not GL's choice over a whole triangle (perspective), the texture as
  *                                the GPU's mip chain and the level chosen per pixel by the GPU (default cpu: refused)
  *   background on|off           r36: a frame whose first drawing comes without a colour clear starts from the window's
@@ -51,6 +54,7 @@ typedef struct {
   uint32_t zscale;                   /* r25: "zscale N" (default 1) */
   int homogeneous;                   /* r28: "homogeneous on|off" (default off) */
   int mipmaps;                       /* r39: "mipmaps gpu|cpu" (default cpu, 0) */
+  int border;                        /* r42: "border cpu|gpu|gpu-opaque" (0, 1, 2; default cpu) */
   int times;                         /* r40: "times on|off" (default off) */
   int background;                    /* r36: "background on|off" (default off) */
   uint32_t census;                   /* r29: "census N" (1 to 1000000; default 0, none) */

@@ -99,6 +99,14 @@ int main(void) {
          "r39: mipmaps cpu", (long)c.mipmaps, 0);
   expect(xenos_app_conf_parse("program /Users/Shared/gl-check\nrows top\nmipmaps on\n", P, &c) == XAC_BAD_LINE && c.badLine == 3,
          "r39: mipmaps on is a bad line", (long)c.badLine, 3);
+  expect(xenos_app_conf_parse("program /Users/Shared/gl-check\nrows top\n", P, &c) == XAC_OK && c.border == 0,
+         "r42: border cpu by default", (long)c.border, 0);
+  expect(xenos_app_conf_parse("program /Users/Shared/gl-check\nrows top\nborder gpu\n", P, &c) == XAC_OK && c.border == 1,
+         "r42: border gpu", (long)c.border, 1);
+  expect(xenos_app_conf_parse("program /Users/Shared/gl-check\nrows top\nborder gpu-opaque\nborder cpu\nborder gpu-opaque\n", P, &c) == XAC_OK &&
+         c.border == 2, "r42: border gpu-opaque, the last line wins", (long)c.border, 2);
+  expect(xenos_app_conf_parse("program /Users/Shared/gl-check\nrows top\nborder on\n", P, &c) == XAC_BAD_LINE && c.badLine == 3,
+         "r42: border on is a bad line", (long)c.badLine, 3);
   expect(xenos_app_conf_parse("program /Users/Shared/gl-check\nrows top\n", P, &c) == XAC_OK && c.background == 0,
          "r36: background off by default", (long)c.background, 0);
   expect(xenos_app_conf_parse("program /Users/Shared/gl-check\nrows top\nbackground on\n", P, &c) == XAC_OK && c.background == 1,

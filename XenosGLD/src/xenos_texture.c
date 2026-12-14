@@ -15,7 +15,33 @@ enum {
   GL_NEAREST_MIPMAP_LINEAR_ = 0x2702, GL_LINEAR_MIPMAP_LINEAR_ = 0x2703,
   GL_CLAMP_ = 0x2900, GL_REPEAT_ = 0x2901, GL_CLAMP_TO_EDGE_ = 0x812f, GL_MIRRORED_REPEAT_ = 0x8370
 };
-enum { kWrap = 0, kMirror = 1, kClampLastTexel = 2 };      /* the fetch constant's clamp field [guess: a2xx names] */
+enum { kWrap = 0, kMirror = 1, kClampLastTexel = 2, kClampHalfway = 4 };  /* the fetch constant's clamp field [guess: a2xx
+   names; 4 Xenia's kClampToHalfway, by Xenia's D3D12 comment GL_CLAMP: half edge, half border] */
+
+int xenos_texture_border_gpu;
+uint32_t xenos_texture_border_black;
+
+/* r42: GL's border colour (GL 2.1 3.8.8) as the texel word xenos_texture_texel would give for the texture's base: 1, or 0 when a
+   component is not exactly 0 or 1 (the hardware has only black and white) */
+static int borderWord(const XenosTextureInfo *t, uint32_t *word) {
+  uint32_t c[4];
+  int k;
+  for (k = 0; k < 4; k++) {
+    if (t->border[k] == 0.0f) c[k] = 0;
+    else if (t->border[k] == 1.0f) c[k] = 255;
+    else return 0;
+  }
+  switch (xenos_texture_base(t->internal)) {
+    case XT_ALPHA: *word = c[3] << 24; break;
+    case XT_LUMINANCE: *word = 0xFF000000u | c[0] << 16 | c[0] << 8 | c[0]; break;
+    case XT_LUMINANCE_ALPHA: *word = c[3] << 24 | c[0] << 16 | c[0] << 8 | c[0]; break;
+    case XT_INTENSITY: *word = c[0] << 24 | c[0] << 16 | c[0] << 8 | c[0]; break;
+    case XT_RGB: *word = 0xFF000000u | c[0] << 16 | c[1] << 8 | c[2]; break;
+    case XT_RGBA: *word = c[3] << 24 | c[0] << 16 | c[1] << 8 | c[2]; break;
+    default: return 0;
+  }
+  return 1;
+}
 
 static const char *const names[XT_REASONS] = {
   "ok", "not a 2D texture", "format", "size", "levels", "wrap mode", "border colour", "filter", "trilinear", "projective", "LOD range",
@@ -187,11 +213,16 @@ void xenos_texture_convert(const XenosTextureLevel *l, XenosTextureBase base, co
           xenos_texture_texel(l->format, l->type, base, pixels + (y * l->row + x) * bytes);
 }
 
-static XenosTextureReason clampMode(uint32_t wrap, uint32_t filter, uint32_t *out) {
+static XenosTextureReason clampMode(const XenosTextureInfo *t, uint32_t wrap, uint32_t filter, uint32_t *out, uint32_t *border) {
+  uint32_t word;
   if (wrap == GL_REPEAT_) *out = kWrap;
   else if (wrap == GL_MIRRORED_REPEAT_) *out = kMirror;
   else if (wrap == GL_CLAMP_TO_EDGE_ || (wrap == GL_CLAMP_ && filter == 0)) *out = kClampLastTexel;
-  else return wrap == GL_CLAMP_ ? XT_BORDER : XT_WRAP;
+  else if (wrap == GL_CLAMP_ && xenos_texture_border_gpu && borderWord(t, &word) &&
+           (word == 0xFFFFFFFFu || word == xenos_texture_border_black)) {
+    *out = kClampHalfway;                                       /* r42: GL_CLAMP with linear filtering, the border black or white */
+    *border = word == 0xFFFFFFFFu;
+  } else return wrap == GL_CLAMP_ ? XT_BORDER : XT_WRAP;
   return XT_OK;
 }
 
@@ -290,7 +321,8 @@ XenosTextureReason xenos_texture_choose_w(const XenosTextureInfo *t, float unitB
   out->fraction = (float)fraction;
   out->filter = filter;
   out->lambda = (float)lambda;
-  if ((r = clampMode(t->wrapS, filter, &out->clampS)) != XT_OK || (r = clampMode(t->wrapT, filter, &out->clampT)) != XT_OK) return r;
+  if ((r = clampMode(t, t->wrapS, filter, &out->clampS, &out->border)) != XT_OK ||
+      (r = clampMode(t, t->wrapT, filter, &out->clampT, &out->border)) != XT_OK) return r;
   return XT_OK;
 }
 
@@ -311,8 +343,8 @@ XenosTextureReason xenos_texture_choose_chain(const XenosTextureInfo *t, float u
   if (!(bias >= -16 && bias < 16)) return XT_LOD;
   magLinear = t->magFilter == GL_LINEAR_;
   minLinear = t->minFilter == GL_LINEAR_MIPMAP_NEAREST_;
-  if ((r = clampMode(t->wrapS, magLinear | minLinear, &out->clampS)) != XT_OK ||
-      (r = clampMode(t->wrapT, magLinear | minLinear, &out->clampT)) != XT_OK) return r;
+  if ((r = clampMode(t, t->wrapS, magLinear | minLinear, &out->clampS, &out->border)) != XT_OK ||
+      (r = clampMode(t, t->wrapT, magLinear | minLinear, &out->clampT, &out->border)) != XT_OK) return r;
   out->chain = 1;
   out->level = out->level2 = b;
   out->top = q;
@@ -403,7 +435,7 @@ void xenos_texture_fetch_chain(uint32_t gpu, uint32_t mip, uint32_t width, uint3
   out[2] = (height - 1) << 13 | (width - 1);
   out[3] = 1u << 1 | 2u << 4 | 3u << 7 | 0u << 10 | (c->magFilter & 1) << 19 | (c->filter & 1) << 21;
   out[4] = ((c->top - c->level) & 15) << 6 | ((uint32_t)c->bias & 0x3FF) << 12;
-  out[5] = (mip & 0xFFFFF000u) | 0x00000200;
+  out[5] = (mip & 0xFFFFF000u) | 0x00000200 | (c->border & 1);   /* r42: the border colour (Xenia: dword 5 bits 0-1) */
 }
 
 void xenos_texture_fetch(uint32_t gpu, uint32_t width, uint32_t height, const XenosTextureChoice *c, uint32_t out[6]) {
@@ -414,5 +446,5 @@ void xenos_texture_fetch(uint32_t gpu, uint32_t width, uint32_t height, const Xe
   out[2] = (height - 1) << 13 | (width - 1);
   out[3] = 1u << 1 | 2u << 4 | 3u << 7 | 0u << 10 | (c->filter & 1) << 19 | (c->filter & 1) << 21;
   out[4] = 0;
-  out[5] = 0x00000200;
+  out[5] = 0x00000200 | (c->border & 1);                        /* r42: the border colour (Xenia: dword 5 bits 0-1) */
 }

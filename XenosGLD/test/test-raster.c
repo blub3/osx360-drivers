@@ -77,6 +77,22 @@ static unsigned gRectDrawings, gRectTaken, gRectOdd, gRectLinear, gRectClamp;
 typedef struct { const TexSlot *tex; uint32_t mode; float env[4], unitBias; const TexSlot *tex1; uint32_t mode1; float env1[4], unitBias1; } TexUse;
 static int gTwoUnits;                        /* r38: the two-unit phase */
 static int gMipGpu;                          /* r39: the mip chain phase (xenos_raster_mip_gpu) */
+static int gBorderPhase;                     /* r42: GL_CLAMP with linear filtering on the GPU (xenos_texture_border_gpu) */
+static unsigned gBorderTaken, gBorderFetchFrames;   /* r42: drawings taken with GL_CLAMP and a linear filter; frames with one */
+
+/* r42: GL's border colour as a texel of the base (GL 2.1 3.8.8: "to match the texture's internal format", table 3.15) */
+static uint32_t borderOfBase(int base, const float b[4]) {
+  const uint32_t r = (uint32_t)floor(b[0] * 255 + 0.5), g = (uint32_t)floor(b[1] * 255 + 0.5), bl = (uint32_t)floor(b[2] * 255 + 0.5),
+                 a = (uint32_t)floor(b[3] * 255 + 0.5);
+  switch (base) {
+    case XT_ALPHA: return a << 24;
+    case XT_LUMINANCE: return 0xFF000000u | r << 16 | r << 8 | r;
+    case XT_LUMINANCE_ALPHA: return a << 24 | r << 16 | r << 8 | r;
+    case XT_INTENSITY: return r << 24 | r << 16 | r << 8 | r;
+    case XT_RGB: return 0xFF000000u | r << 16 | g << 8 | bl;
+    default: return a << 24 | r << 16 | g << 8 | bl;
+  }
+}
 static unsigned gChainFetches, gChainRefused[XT_REASONS], gChainTwoWays;
 static unsigned gTwoDrawings, gTwoTaken, gTwoTrilinear, gTwoModes[5];
 static uint32_t gSharedMode;                 /* a frame's mode and environment colour some drawings share (batches alike but */
@@ -128,6 +144,11 @@ static void makeTexture(TexSlot *x, uint32_t index, int risky, int base) {
   t->bias = rnd(2) ? 0 : (float)((int)rnd(9) - 4) / 4;
   }
   for (int k = 0; k < 4; k++) t->border[k] = (float)rnd(256) / 255;
+  if (gBorderPhase && rnd(4)) {                /* r42: mostly the borders the hardware has: 0, (0, 0, 0, 1), 1 */
+    const uint32_t kind = rnd(3);
+    for (int k = 0; k < 4; k++) t->border[k] = kind == 2 ? 1.0f : 0.0f;
+    if (kind == 1) t->border[3] = 1.0f;
+  }
   t->pictureBase = 0x10000 * (index + 1);
   x->id = 0x100000 * (index + 1);
   for (uint32_t k = 0; k < t->levels; k++) {
@@ -139,8 +160,7 @@ static void makeTexture(TexSlot *x, uint32_t index, int risky, int base) {
     for (uint32_t yy = 0; yy < h; yy++)
       for (uint32_t xx = 0; xx < w; xx++) x->texels[k][yy * w + xx] = texel(t->source, x->base, x->pictures[k] + (yy * row + xx) * t->source->bytes);
     x->levels[k].width = (int)w; x->levels[k].height = (int)h; x->levels[k].texels = x->texels[k];
-    x->levels[k].border = (uint32_t)floor(t->border[3] * 255 + 0.5) << 24 | (uint32_t)floor(t->border[0] * 255 + 0.5) << 16 |
-                          (uint32_t)floor(t->border[1] * 255 + 0.5) << 8 | (uint32_t)floor(t->border[2] * 255 + 0.5);
+    x->levels[k].border = borderOfBase(x->base, t->border);   /* r42: converted as GL says (was the raw RGBA, never drawn) */
   }
   container(t, x->container);
   xenos_texture_read(x->container, &info);
@@ -410,6 +430,9 @@ static void refTriangle(uint32_t width, uint32_t height, const Corner c[3], cons
         const uint32_t f = s->alphaFunc - 0x200;
         gAlphaPixels++;
         if (fabs(a * 255 - floor(a * 255) - 0.5) < 1e-3) { refUnsure[at] = 1; gAlphaTies++; }
+        /* r42: a texel on a boundary (or a colour tie) can decide the test either way: the pixel is unsure even when GL's
+           fragment fails it (seed 13215: an alpha-tested texel at a level switch, the model's other texel passed) */
+        if (texelEdge || colourTie) refUnsure[at] = 1;
         const int pass = f == 7 || (f == 1 && a8 < r8) || (f == 2 && a8 == r8) || (f == 3 && a8 <= r8) || (f == 4 && a8 > r8) ||
                          (f == 5 && a8 != r8) || (f == 6 && a8 >= r8);
         if (!pass) { gAlphaKilled++; continue; }
@@ -660,10 +683,11 @@ static const char *frame(uint32_t width, uint32_t height, uint32_t seed) {
   XenosGLDRaster rs;
   seedState = seed * 2654435761u + 7;
   const int depthFrame = rnd(3) != 0;
+  int borderFrame = 0;                         /* r42: a drawing with GL_CLAMP and a linear filter taken */
   const uint32_t count = 1 + rnd(seed % 5 == 0 ? 48 : 12);
   gTexCount = 0;
   if (gTexturing) {
-    const int risky = rnd(4) == 0, base = rnd(2) ? (int)rnd(XT_BASES) : -1;
+    const int risky = gBorderPhase ? rnd(4) != 0 : rnd(4) == 0, base = rnd(2) ? (int)rnd(XT_BASES) : -1;   /* r42: GL_CLAMP often */
     gTexCount = 1 + rnd(3);
     gSharedMode = rnd(5);
     for (int k = 0; k < 4; k++) gSharedEnv[k] = colorValue();
@@ -785,12 +809,20 @@ static const char *frame(uint32_t width, uint32_t height, uint32_t seed) {
     if (d->textured) for (uint32_t k = 0; k < d->n; k++) if (d->v[k].w != 1.0f) { gTexPerspectiveTaken++; break; }
     if (d->textured && gRectangles) gRectTaken++;
     if (d->textured && d->use.tex1) gTwoTaken++;
+    if (d->textured && gBorderPhase) {
+      const Texture *t = &d->use.tex->t;
+      if ((t->wrapS == 0x2900 || t->wrapT == 0x2900) && (t->magFilter == 0x2601 || t->minFilter == 0x2601 || t->minFilter == 0x2701 || t->minFilter == 0x2703)) {
+        gBorderTaken++;
+        borderFrame = 1;
+      }
+    }
     refDraw(width, height, d->slot, d->v, d->n, &d->s, &d->rs, d->textured ? &d->use : NULL);
   }
   if (xenos_raster_end(&gRaster) != XR_OK) return "frame refused";
   gTaken++;
   gTriangles += gRaster.vertices / 3;
   if (depthFrame) gDepthFrames++;
+  if (borderFrame) gBorderFetchFrames++;
 
   XenosBands plan;
   xenos_bands_plan(&plan, width, height, gRaster.usesDepth || gRaster.clearedDepth || gRaster.usesStencil || gRaster.clearedStencil);
@@ -843,6 +875,7 @@ static const char *frame(uint32_t width, uint32_t height, uint32_t seed) {
   gModel.edram = gEdram;
   if (gStencil) { gModel.stencil = gStencilMemory; memset(gStencilMemory, 0xA5, XENOS_EDRAM_TILES * kTilePixels); }   /* S1 */
   gModel.exactPositions = 1;                 /* every vertex on the 1/16 grid exactly, as the hardware needs (c3b) */
+  gModel.borderBlack = xenos_texture_border_black;                     /* r42 */
   gModel.colorAndUV = gModel.glTextures = gTexturing || gBackground;   /* G-04/G-05: colour and coordinates into the program, GL's sampling */
   if (gTexturing) {
     int textured = 0, plain = 0;
@@ -1432,6 +1465,33 @@ int main(void) {
            100 * estimate / area, 100 * dense / area, large, worst);
     expect(fabs(estimate - dense) / area < 0.015, "r41: the band estimate over the whole", (uint32_t)(estimate), (uint32_t)dense);
     expect(worst <= 2, "r41: the band estimate per block of 50 triangles", worst, large);
+  }
+  /* r42: GL_CLAMP with linear filtering on the GPU (clamp mode 4, the border black or white), the hardware's black taken as
+     (0, 0, 0, 0) and as (0, 0, 0, 1) in turn, with and without the mip chains; the reference samples GL's border converted
+     to the texture's base */
+  {
+    const unsigned framesBefore = gFrames, pixelsBefore = gPixels;
+    for (int black = 0; black < 2; black++)
+      for (int mips = 0; mips < 2; mips++) {
+        gTexturing = gBorderPhase = xenos_texture_border_gpu = 1;
+        gMipGpu = xenos_raster_mip_gpu = mips;
+        gRefLambdaBand = mips ? 0.05 : 1e-6;
+        xenos_texture_border_black = black ? 0xFF000000u : 0;
+        for (uint32_t i = 0; i < 5; i++)
+          for (uint32_t seed = 1; seed <= 40; seed++) {
+            const uint32_t s = 13000 + 100 * (2 * black + mips) + seed;
+            const char *problem = frame(sizes[i][0], sizes[i][1], s);
+            if (problem) printf("  border %ux%u seed %u: %s\n", sizes[i][0], sizes[i][1], s, problem);
+            expect(problem == NULL, "r42: a frame with GL_CLAMP on the GPU", s, i);
+          }
+      }
+    gTexturing = gBorderPhase = xenos_texture_border_gpu = gMipGpu = xenos_raster_mip_gpu = 0;
+    xenos_texture_border_black = 0;
+    gRefLambdaBand = 1e-6;
+    printf("GL_CLAMP on the GPU (r42): drawings taken with GL_CLAMP and a linear filter %u, in %u frames; frames compared %u, "
+           "pixels %u; refused XT_BORDER %u (a border neither black nor white)\n", gBorderTaken, gBorderFetchFrames,
+           gFrames - framesBefore, gPixels - pixelsBefore, gTexRefused[XT_BORDER]);
+    expect(gBorderTaken >= 200, "r42: enough GL_CLAMP drawings taken", gBorderTaken, 0);
   }
   /* r39: the GPU's mip chain, its level chosen per pixel (the model: GL's rule from the coordinates' differences to the next
      pixel), against GL's per-pixel choice; a pixel within 0.05 of a switch of GL's lambda is not compared */
