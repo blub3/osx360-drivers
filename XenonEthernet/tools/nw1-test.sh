@@ -137,6 +137,9 @@ if [ "$VER" != "$WANT" ] || [ -z "$(ev "$E0" TestStall)" ] || [ -z "$(ev "$E0" $
   exit 1
 fi
 log "desktop: $(desktop); panic.log: $(panicked && echo present || echo none)"
+NCPU=$(x 'sysctl -n hw.availcpu' 2>/dev/null)
+log "processors running (hw.availcpu): ${NCPU:-?}"
+if [ "${BASE:-l3s}" = l3s ] && [ "$NCPU" != 3 ]; then fail "P1a processors running ${NCPU:-?} (3 wanted on l3s's drivers)"; fi
 C0=$(clusters)
 log "mbuf clusters in use at start: $C0"
 # en3's counts (0.0.6d9 and later count them): "Ipkts Ierrs Ibytes Opkts Oerrs Obytes" of the link

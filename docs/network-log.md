@@ -997,6 +997,119 @@ mid-line, and `dmesg` holds only `XenonPE::handleFramebufferTimer` lines
    1.6.1 (an Apple binary, stick and G5 only). Its entry is used only with
    the Leopard disk, so a Tiger start never sees two versions of the family.
 
+## 2026-12-14 15:40 to 16:00: NW-1 prepared again, for the default `l3s` (host only)
+
+The lead's task of 15:41 (the owner: "proceed on the grand plan wherever
+possible"). Host lane only: `gpu` held the Xbox, and nothing was put on the
+stick.
+
+**Why NW-1 is the next step on `l3s`.** The default now runs three
+processors (PIR 0, 2, 4), and NW-1 brings the barriers of the SMP audit's
+finding 6 to both rings. NW-2's link events, NW-3 and NW-4 wait behind it.
+The counts (NW-2's first part, `nw5c`) are in `main` (0.0.6d9) but not in the
+default: `XL3S.MKE` carries 0.0.6d1 `7b58cbf1…`, so `en3` still shows 0
+packets. This build has both.
+
+**Build.**
+- `main` `85f9a83` merged into `network/nw1-rx-hardening` (`d3c3e41`).
+- One conflict, in `handleRxInterrupt`'s hand-over. It is resolved so that a
+  frame is counted first (a dropped frame is an input error) and only a real
+  packet is passed up, never NULL.
+- G5 `~/osx360-build/network/nw1l/`, `KEXT_VERSION=0.0.6d10`, from clean with
+  the command of `docs/handoff-gpu.md`: 0 warnings. Executable
+  `c65e08e8666dac68c61acfd81c8bbcc8` (76,808 bytes), plist `ffd5a2de…`. A
+  second clean build gave both sums again.
+
+**Imports** against `XL3S.MKE`'s 10 kexts (1523 distinct imports): 492
+against 490.
+- Added, and already in the archive's union: `IOTimerEventSource::timerEventSource`
+  and `kOSBooleanTrue` (NW-1's, as in `nw1s`).
+- Added, and in no kext of the archive: `IONetworkInterface::getParameter`.
+  It is exported by IONetworkingFamily, a kext of Tiger's start set, not by
+  the kernel, and `nw5c` booted and passed with the same import outside
+  `XRSN.MKE`'s union (`mkext-diff.py XRSN.MKE XN5C.MKE`; 2026-12-11).
+- Dropped: `IONetworkController::configureInterface` (the counts override
+  it).
+
+**Decision 34, the personality keys.**
+- The built plist equals `XL3S.MKE`'s XenonEthernet plist (`9a1324e1…`)
+  except for the version in its two places.
+- The test plist `71d8988c…` is that plist with the version 0.0.6d10 and the
+  two keys `XenonEthernetRxRestart` and `XenonEthernetTestKnobs` true in the
+  personality. That is byte for byte `nw1s`'s plist (`fc1cd7ca…`) with its
+  version changed.
+- Personality keys: the default's five (CFBundleIdentifier, IOClass,
+  IOPCIMatch `0x580A1414`, IOProbeScore 1000, IOProviderClass) plus the two
+  test keys. Nothing else.
+
+**Archive.**
+- `repack_kext.py` on `XL3S.MKE` (`e50f827d…`, the lead's copy) under the
+  working name `work-nw1l.mkext`: `cc15503288746cc80575c99384336da3`, 520,256
+  bytes.
+- `mkext-diff.py`: XenonEthernet differs; the 9 others identical (plist and
+  executable).
+- The G5's (Leopard's) `mkextunpack`: exit 0; 18 of 20 files identical to
+  `XL3S.MKE`'s, the two different ones being XenonEthernet's.
+- **Open before staging (needs the Xbox):** Tiger's own checks with
+  `tiger-check.sh` on an `l3s` boot (`mkextunpack` against the stick's
+  `XL3S.MKE`, `kextload -n -t -z`, and the link at that boot's addresses), and
+  the names and the ELF (asked of the lead).
+
+**Script.** `nw1-test.sh` (`a6b617c`) expects 0.0.6d10, takes `l3s` as P0's
+base, and gets P7 for the counts.
+
+**What must be measured again on three processors** (nothing of this thread
+has been measured there):
+- the `nc` throughput (9.45 and 9.63 MiB/s on `rfsh1`, one processor);
+- the longest 20 ms ping reply at rest (9 ms) and beside the transfers
+  (23 ms);
+- SSH's rates;
+- `nw5c`'s C1 to C6;
+- Tiger's link checks (the old ones used `rfsen`'s addresses).
+
+The audit measured Ethernet 25 to 35 % slower with two processors. So my
+prediction for `l3s`, recorded and not judged, is 6 to 9.5 MiB/s each way.
+
+### Criteria for `nw1l` (written before the run, 2026-12-14 16:00)
+
+Part A, on a running `l3s` boot before the restart (the claim, no restart,
+about 5 minutes): the base on three processors, recorded, not judged.
+- A 20 ms ping at rest, 1500 pings: the longest reply.
+- `eth-measure.sh now 64 3`: each way, three runs.
+- The 20 ms ping beside the transfers.
+- SSH's rates.
+- The prediction is 6 to 9.5 MiB/s each way.
+
+Part B, the start of `nw1l`, then `nw1-test.sh` (3 floods of 30 s plus the
+small one):
+
+| No. | Criterion |
+| --- | --- |
+| P0 | 20 ms ping at rest, 750 pings: longest reply at most 30 ms. The refresh line is recorded only, since `l3s` loses the boot's first kernel lines |
+| P1a | `kextstat`: XenonEthernet 0.0.6d10. Registry: both keys `Yes`, and the `XenonEth*` counts including `TestStall` and `RxFull`. SSH works. `sysctl hw.availcpu` = 3 (as `desk.sh state` reads it). The "Receiver restart is on" and "Test knobs are on" lines: recorded, not required |
+| P1b | 20 s without a command: ping answers within 3 s, an SSH command within 30 s |
+| P2 | 64 MiB up and down: both MD5 sums equal. `TestNoBuffer` +40 or more, `TestSetFailed` +20 or more. `RxNoBuffer` and `RxSetFailed` rise at least as much |
+| P3 | After each flood: ping within 5 s, SSH within 30 s, `RxRestart` rises exactly as much as `RxHalt`, and a 10 MiB round trip has equal sums. Over all floods `RxFull` +1 or more |
+| P4 | Three floods of 1400-byte datagrams at 8500/s for 30 s, and one of minimum-size frames as fast as the host sends: each meets P3 |
+| P5 | 60 s after the last flood: mbuf clusters at most start + 32; no `panic.log`; WindowServer, Finder, Dock 1 each; a 10 MiB round trip with equal sums; `RxWatchKick` 1 or more |
+| P6 | `xbox-health.sh`: HEALTH PASS (SSH, the desktop, an Ethernet transfer, audio playback) |
+| P7a | `en3`'s Ipkts and Opkts each +44,000 or more over P0 to P2. 64 MiB is at least 46,345 frames of 1448 bytes |
+| P7b | Ierrs over P0 to P2 rises at least as much as `RxNoBuffer` in P2, and at most `RxNoBuffer` + `RxSetFailed` + 20 |
+| P7c | Oerrs +0 over the whole run |
+
+Risk:
+- The floods can stop the link if the kick does not work. Then the owner
+  power-cycles the console; the stick's default is `l3s` again right after
+  staging.
+- No race in the driver is known with three processors: the TX ring is taken
+  through `IOGatedOutputQueue` on the work loop, and the counts are changed
+  only there.
+- A panic leaves nothing behind. So `nw1-test.sh` writes a state line with
+  sync before each step, and `eth-trace.sh` writes the counts every second.
+
+The run needs the owner's own words: this is another entry with three
+processors (CLAUDE.md, rule 12), a restart, and the owner at the console.
+
 ## Next step
 
 0. Leopard: `XenonEthernet/tools/leo-kext-try.sh` (`329f54a`) is the
@@ -1074,11 +1187,21 @@ mid-line, and `dmesg` holds only `XenonPE::handleFramebufferTimer` lines
      `7b58cbf1…`.
    - Not for XenonAudio: the archive's old personality could win the start.
    - Next: read that start's record. Row 100 (`lna1`) stays the clean way.
-   `nw5c` passed (queue 41); `network/main-counters` is ready for the lead's
-   check and merge.
-1. The `nw1s` sitting (queue entry 28, formerly `nw1r`): ready; its start
-   is the owner's. If it passes: the kext of `network/nw4-panic-on-nw1` for
-   `platform` (decision 4), composed on `XRSN.MKE`.
+   `nw5c` passed (queue 41), and `network/main-counters` is in `main`
+   (0.0.6d9). The default `l3s` still carries 0.0.6d1.
+   - Leopard is parked by the owner (10:07 on 2026-12-14), and row 100 is
+     marked so.
+1. NW-1 on the default `l3s` (2026-12-14), which replaces `nw1s` (row 28):
+   - 0.0.6d10 `c65e08e8…` = NW-1 plus main's counts.
+   - Composed from `XL3S.MKE` as `work-nw1l.mkext` `cc155032…`, with the
+     criteria above.
+   - Waiting: the lead's yes to the names `XN1L.MKE`, `NW1L.ELF`, `nw1l` and
+     `kboot.conf.before-nw1l.bak`; then the ELF and the queue row.
+   - Then, when the Xbox is free: Tiger's checks (`tiger-check.sh`) and
+     part A, the base on three processors.
+   - The start is the owner's.
+   - If it passes: the counts and the hardening as a default candidate (keys
+     off); then the kext of `network/nw4-panic-on-nw1` for `platform`.
 2. N6 (the flood on the default) only if the lead and the owner want it.
-3. NW-2 on the fixed code (queue entry 19); NW-3's sitting on `nw3s` after
-   `nw1s`.
+3. NW-2's link events (row 19) and NW-3 (`nw3s`) after NW-1, both composed
+   again on `l3s`.
