@@ -133,6 +133,35 @@ The tasks of `docs/GPU-DRIVER-ROADMAP.md`. Update a row exactly as the rows abov
 
 Newest first.
 
+### 2026-12-14 23:35–23:45: decision 47; the shader sources; RGB batches on the RGBA program; seed 14001 not r45's
+
+- **Decision 47** (the lead, 23:21): B with C as backstop, XR_MAX_TEXTURES 256, r44's naming kept, A not built, the
+  kernel limit untouched tonight. The next Quake 3 row may run once host and G5 pass. Criteria first: no unnamed failure
+  line; a named texture-revision line, or any other named line, ends hardware rows again. The row measures B per
+  frame: bands, the fullest band's words, batches in more than one band, and C's refusals (words wanted against
+  words there). My estimate, sent: B alone does not fit game frames, so cut the words a batch first.
+- **The sources** (Xenia's command_processor.cc and register_table.inc, read as text; Mesa's a2xx pages not found):
+  - IM_LOAD_IMMEDIATE dword1 is start << 16 | size in dwords; Xenia asserts start == 0.
+  - Nothing selects a program already loaded: Xenia keeps one active VS and one active PS, each set by a load.
+  - Xenia's INVALIDATE_STATE reads its mask and does nothing.
+  - So "loaded once, selected by place" is not named: not built.
+- **r45 step 2 (host):** batches with RGB or LUMINANCE textures take the RGBA program in MODULATE, DECAL, BLEND and ADD.
+  Their texel alpha is 255, and GL 2.1 tables 3.21 and 3.22 then agree. Not REPLACE, and not at a black clamp-to-halfway
+  edge. It cuts shader switches in Quake's mix, but the test's game phase is unchanged (9 of 24 fit). Also fixed: since
+  r42, test-raster wrote past gTexClamps[3] for clamp mode 4.
+- **Seed 14001's 4 pixels** (1 to 2 steps off) are the same with culling off and the whole frame in one band (a scratch
+  build with a large buffer and the checker skipped). They come from the model against the reference in a heavily
+  overlapped frame, not from r45. Open, as seed 13021.
+- **Next step:**
+  1. Seed 14001: find the drawing and operation at 208,90 (blend, alpha or texture rounding) and fix the model or the
+     reference's unsure marks, so test-raster can pass.
+  2. Measure where a game-phase band's words go (shader switches, constants, textures, state) and cut the largest
+     part that needs no new chip behaviour.
+  3. C, the backstop: a record-time word estimate per 32-row band, refusing cleanly (XR_TOO_LONG).
+  4. G5 build.
+  5. A queue row (after 156) with decision 47's criteria and measurements.
+  No hardware row before that.
+
 ### 2026-12-14 23:15–23:35: the lead's night order renewed; r44 on the G5; r45 in progress (more bands), not finished
 
 - **r44** on the G5 (`d8efe68`, md5 a466efca): 35 PASS lines, 0 FAIL.
@@ -150,7 +179,7 @@ Newest first.
   game frames fit and are compared; one has 4 pixels 1 to 2 steps off (seed 14001, not explained); 15 are still too
   long at 15 bands. More bands alone do not carry a game frame when nearly every batch switches texture, state or
   shader. test-raster FAILS (2 failures, both in this phase); not built on the G5; never on the hardware.
-- **Next step:** (1) Find seed 14001's 4 pixels (a tie the reference does not mark, or a culling error: compare with
+- **Was next step:** (1) Find seed 14001's 4 pixels (a tie the reference does not mark, or a culling error: compare with
   culling off). (2) Cut the words a switch costs. Ideas, unproven on the hardware: no constants reload when the
   environment is unchanged; fewer shader variants (RGB against RGBA by the fetch constant's swizzle, named in Xenia);
   shaders kept in instruction memory. Each needs a console check, so it goes to the lead first. (3) C, the backstop:

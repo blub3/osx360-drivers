@@ -539,7 +539,7 @@ enum { kVertexOffset = 0x10000, kCommandOffset = 0x10000 + (XR_MAX_VERTICES + 64
 static uint32_t *gMemory, gMemoryWords, gPictureOffset, gTextureOffset;
 static int gTexturing;                     /* frames with textures */
 static unsigned gTexFrames, gTexDrawings, gTexRefused[XT_REASONS], gTexBatches, gTexModes[5], gTexBases[XT_BASES], gTexFilters[2],
-    gTexLevels[XT_MAX_LEVELS], gTexClamps[3], gTexMixed, gTexUnusable, gTexSplit, gTexBandTooLong, gTexWords, gTexTrilinear, gForcedSplit, gMostParts;
+    gTexLevels[XT_MAX_LEVELS], gTexClamps[5], gTexMixed, gTexUnusable, gTexSplit, gTexBandTooLong, gTexWords, gTexTrilinear, gForcedSplit, gMostParts;
 static XenosRaster gRaster;
 static Model gModel;
 static uint32_t (*gEdram)[kTilePixels];
@@ -1297,7 +1297,8 @@ int main(void) {
     for (int b = 0; b < XT_BASES; b++) printf(" %u", gTexBases[b]);
     printf("; nearest %u linear %u; levels", gTexFilters[0], gTexFilters[1]);
     for (int k = 0; k < XT_MAX_LEVELS; k++) if (gTexLevels[k]) printf(" %d:%u", k, gTexLevels[k]);
-    printf("; clamp S wrap %u mirror %u last texel %u; textures not usable %u\n", gTexClamps[0], gTexClamps[1], gTexClamps[2], gTexUnusable);
+    printf("; clamp S wrap %u mirror %u last texel %u halfway %u; textures not usable %u\n", gTexClamps[0], gTexClamps[1], gTexClamps[2],
+           gTexClamps[4], gTexUnusable);
     printf("  trilinear batches %u\n", gTexTrilinear);
     printf("  textured perspective drawings %u: taken %u, refused (level or filter would change) %u\n", gTexPerspective,
            gTexPerspectiveTaken, gTexPerspectiveRefused);

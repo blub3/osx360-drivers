@@ -388,8 +388,18 @@ static int chainEntry(XenosRaster *r, uint32_t id, const XenosTextureInfo *info,
 }
 
 /* Appends the triangles [first, first + count) of the vertex array under the batch b, joining the last batch if it is the same. */
+/* r45: an RGB or LUMINANCE texture's texel words have alpha 255 (xenos_texture_texel), so At is 1 and GL's RGBA rules give GL's
+   RGB rules in MODULATE, DECAL, BLEND and ADD (GL 2.1 tables 3.21 and 3.22: Av = Ap At = Ap; DECAL Cv = Cs). Such a batch takes the
+   RGBA program: fewer shader switches (62 + 66 words each). Not REPLACE (Av = As against Ap), and not with the clamp to
+   halfway and the black border, whose alpha is 0 (queue 150). */
+static int blackEdge(const XenosTextureChoice *c) { return (c->clampS == 4 || c->clampT == 4) && !(c->border & 1); }
+
 static XenosRasterReason addBatch(XenosRaster *r, XenosRasterBatch *b, uint32_t first, uint32_t count) {
-  XenosRasterBatch *last = r->batches ? &r->batch[r->batches - 1] : NULL;
+  XenosRasterBatch *last;
+  if (b->textured && b->key.base == XF_BASE_RGB && b->key.mode != XF_REPLACE && !blackEdge(&b->choice)) b->key.base = XF_BASE_RGBA;
+  if (b->textured && b->key.mode1 && b->key.base1 == XF_BASE_RGB && b->key.mode1 != XF_REPLACE && !blackEdge(&b->choice1))
+    b->key.base1 = XF_BASE_RGBA;
+  last = r->batches ? &r->batch[r->batches - 1] : NULL;
   if (last && last->first + last->count == first && !memcmp(&last->state, &b->state, sizeof b->state) && last->textured == b->textured &&
       last->texture == b->texture && !memcmp(&last->choice, &b->choice, sizeof b->choice) && !memcmp(&last->key, &b->key, sizeof b->key) &&
       !memcmp(last->env, b->env, sizeof b->env) && last->texture1 == b->texture1 &&
