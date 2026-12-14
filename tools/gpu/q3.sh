@@ -77,6 +77,7 @@ if [ $DRY = 0 ]; then
   timeout 60 ssh $S -n xbox "cat /tmp/q3/console.txt" > "$out/console-$MODE.txt"
   timeout 60 ssh $S -n xbox 'for f in `cat /tmp/q3/logs.txt`; do cat "$f"; done' > "$out/gld-$MODE.log"
   say "3) results"
+  timeout 60 ssh $S -n xbox "vm_stat" | awk '/Pages free/ {f=$3} /Pages wired/ {w=$4} END {printf "vm_stat free %s wired %s (pages of 4 KiB)\n", f, w}' | tr -d . | tee -a "$out/steps.txt"
   [ -n "$APP" ] && { grep -a -m1 -E ' app (on|off) ' "$out/gld-$MODE.log"; echo "app apple frames $(grep -a -c ' app apple frame ' "$out/gld-$MODE.log"), GPU frames $(grep -a -c ' app frame ' "$out/gld-$MODE.log")"; } | tee -a "$out/steps.txt"
   { grep -a -E 'Q3 1\.|GL_RENDERER|GL_VENDOR|PIXELFORMAT|pixel format|Could not|Error|frames, .* seconds' "$out/console-$MODE.txt" | head -20; } | tee -a "$out/steps.txt"
 fi

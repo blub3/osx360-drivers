@@ -54,7 +54,7 @@ fi; fi
 [ -n "$DOC" ] && { xbox "cp \"$DOC\" $DOCARG && ls $DOCARG | wc -l" || exit 1; }
 say "2) GPU-OFF + GUI restart (the desktop on software)"
 xbox "sudo touch $OFF" || exit 1
-[ $DRY = 1 ] || "$here/tools/host/xbox-gui.sh" restart | tail -1
+[ $DRY = 1 ] || "$here/tools/host/xbox-gui.sh" restart 2>&1 | tee -a "$out/steps.txt" | tail -1
 run() {   # NAME 'CONF EXTRA LINES' (each run its own wrapper copy: in queue 86 a second `open` of the same wrapper started nothing)
   say "3) $1: the configuration, then $NAME for $SECONDS_RUN s"
   xbox "printf 'program $PROG\nrows top\ndepth off\n$2' > /tmp/ch/conf && sudo cp /tmp/ch/conf $CONF && sudo chown root:wheel $CONF && sudo chmod 644 $CONF && cat $CONF" | tee -a "$out/steps.txt"
@@ -66,8 +66,9 @@ run control 'enter 1000000\n'
 run app "textures on\nenter 1\nbackoff 1\nnearest 64\ndepth shadow\n$EXTRA"
 say "4) the way back: conf and GPU-OFF removed, GUI restart"
 xbox "ps -axco command | grep -qx $NAME && echo '$NAME still runs' ; sudo rm -f $CONF $OFF; ls $CONF $OFF 2>&1 | grep -c 'No such' | sed 's/^/absent: /'"
-[ $DRY = 1 ] || "$here/tools/host/xbox-gui.sh" restart | tail -1
+[ $DRY = 1 ] || "$here/tools/host/xbox-gui.sh" restart 2>&1 | tee -a "$out/steps.txt" | tail -1
 say "5) counts"
+[ $DRY = 1 ] || timeout 60 ssh $S -n xbox "vm_stat" | awk '/Pages free/ {f=$3} /Pages wired/ {w=$4} END {printf "vm_stat free %s wired %s (pages of 4 KiB)\n", f, w}' | tr -d . | tee -a "$out/steps.txt"
 for n in control app; do
   f="$out/gld-$n.log"; [ -s "$f" ] || { echo "$n: no GLD log" | tee -a "$out/steps.txt"; continue; }
   printf '%s: %s lines; app on %s; attach %s (%s); flush %s, finish %s; GPU frames %s, Apple frames %s, shadows %s; failures %s; first and last call at %s and %s us\n' $n \
