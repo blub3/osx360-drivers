@@ -135,6 +135,8 @@ extern double xenos_raster_nearest_offset;
 extern double xenos_raster_z_scale;        /* r25: a vertex's z times this (1: as given) */
 extern float xenos_raster_refused_z;       /* r25: the z (scaled, with offset) of the last vertex refused for its depth range;
                                               r27: also the q of the last vertex refused as projective */
+extern float xenos_raster_refused_w;       /* r28: that vertex's +0x0c word (1/w) */
+extern int xenos_raster_homogeneous;       /* r28: q equal to 1/w divided out of s and t (conf `homogeneous on`) */
 /* Bytes of vertex memory and of texture memory the frame needs. */
 uint32_t xenos_raster_vertex_bytes(const XenosRaster *r);
 uint32_t xenos_raster_texture_bytes(const XenosRaster *r);

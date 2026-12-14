@@ -21,6 +21,7 @@
  *   textures on|off             A1b (2026-12-13): unit 0's 2D or rectangle texture handed to G-03's recorder and converted
  *                               into texture memory at build (default off: a textured frame stays Apple's, as before)
  *   nearest N                   N/65536 texel added to s and t of NEAREST triangles (-65536 to 65536; default 0)
+ *   homogeneous on|off          r28: a textured vertex's q equal to its 1/w divided out of s and t (default off)
  *   zscale N                    r25: a vertex's z divided by N (1 to 4294967295; default 1): the generic renderer's window z
  *                               may be in depth-buffer units (queue 111 refused 12 of 14 frames for z outside 0 to 1)
  */
@@ -40,6 +41,7 @@ typedef struct {
   int textures;                      /* A1b: "textures on" */
   int32_t nearest;                   /* A1b: "nearest N", N/65536 texel added to NEAREST coordinates (signed; default 0) */
   uint32_t zscale;                   /* r25: "zscale N" (default 1) */
+  int homogeneous;                   /* r28: "homogeneous on|off" (default off) */
   int depthShadow;                   /* r20: "depth shadow" */
   uint32_t badLine;                  /* the line number of XAC_BAD_LINE */
 } XenosAppConf;

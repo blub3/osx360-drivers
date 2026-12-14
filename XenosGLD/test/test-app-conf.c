@@ -68,6 +68,12 @@ int main(void) {
          "r25: zscale 0 is a bad line", (long)c.badLine, 3);
   expect(xenos_app_conf_parse("program /Users/Shared/gl-check\nrows top\nzscale 4294967296\n", P, &c) == XAC_BAD_LINE,
          "r25: zscale above 32 bits is a bad line", (long)c.badLine, 3);
+  expect(xenos_app_conf_parse("program /Users/Shared/gl-check\nrows top\n", P, &c) == XAC_OK && c.homogeneous == 0,
+         "r28: homogeneous off by default", (long)c.homogeneous, 0);
+  expect(xenos_app_conf_parse("program /Users/Shared/gl-check\nrows top\nhomogeneous on\n", P, &c) == XAC_OK &&
+         c.homogeneous == 1, "r28: homogeneous on", (long)c.homogeneous, 1);
+  expect(xenos_app_conf_parse("program /Users/Shared/gl-check\nrows top\nhomogeneous yes\n", P, &c) == XAC_BAD_LINE,
+         "r28: homogeneous yes is a bad line", (long)c.badLine, 3);
   expect(xenos_app_conf_parse("program /Users/Shared/gl-check\nrows top\nnearest 70000\n", P, &c) == XAC_BAD_LINE,
          "A1b: nearest out of range refused", (long)c.badLine, 3);
   expect(xenos_app_conf_parse("program /Users/Shared/gl-check\nrows top\nnearest 3x\n", P, &c) == XAC_BAD_LINE,

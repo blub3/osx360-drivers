@@ -4,7 +4,8 @@
 #include "xenos_raster.h"
 
 double xenos_raster_z_scale = 1;
-float xenos_raster_refused_z;
+float xenos_raster_refused_z, xenos_raster_refused_w;
+int xenos_raster_homogeneous;
 double xenos_raster_nearest_offset = 0;   /* A1b: texels added to s and t of NEAREST triangles (0: none) */
 #include "xenos_bands.h"
 #include "xenos_vertex_tests.h"
@@ -282,7 +283,17 @@ XenosRasterReason xenos_raster_draw(XenosRaster *r, uint32_t slot, const uint8_t
     /* +0x0c is 1/w (g03p). w other than 1 (work-ahead): colours and texture coordinates perspective-correct; a textured
        triangle only where one level and filter are GL's choice over all of it (xenos_texture_choose_w, else XT_PERSPECTIVE). */
     if (v[i].w != 1.0f && (!(v[i].w > 1e-6f) || !(v[i].w < 1e6f))) return refuse(r, XR_PERSPECTIVE);
-    if (textured && v[i].q != 1.0f) { xenos_raster_refused_z = v[i].q; return refuseTexture(r, XT_PROJECTIVE); }   /* r27: its q */
+    if (textured && v[i].q != 1.0f) {
+      /* r28: the generic renderer's window vertices (queue 118: Chess, q 1/280 in every frame) may hold s, t and q times
+         1/w, the +0x0c word; with `homogeneous on`, a q equal to that word within 1e-6 of it is divided out */
+      const float d = v[i].q - v[i].w;
+      if (xenos_raster_homogeneous && v[i].q > 1e-6f && (d < 0 ? -d : d) <= 1e-6f * v[i].w) {
+        v[i].s /= v[i].q; v[i].t /= v[i].q; v[i].q = 1.0f;
+      } else {
+        xenos_raster_refused_z = v[i].q; xenos_raster_refused_w = v[i].w;   /* r27: its q; r28: and its 1/w */
+        return refuseTexture(r, XT_PROJECTIVE);
+      }
+    }
   }
   for (t = 0; t < triangles; t++) {
     uint32_t k[3], provoking, j;
