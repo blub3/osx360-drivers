@@ -175,33 +175,38 @@ Marks: [measured], [read], [inferred], [unknown], as in `docs/input-controller-s
   - The LED command, sent only on a join, was not sent. P2's Identify gives it by hand.
   - Why the pad was silent for 55 s is not known [unknown].
 
+## 2026-12-14 22:45 to 23:00: P2 written and drawn on the G5
+
+- **`padusb_rumble`:** the 12-byte command [read: Linux xpad] on the slot's out pipe, with separate "on" and "off"
+  buffers, so an "off" is never blocked by a pending "on". The completion finds its slot from the buffer: a
+  completion's arg0 is the byte count.
+- **padview:**
+  - a strip of four slot boxes above the pad (window 640 x 520);
+  - Identify (`padusb_led`) and Rumble (0x40/0x40, off after 0.5 s; every rumbling slot is stopped before the put-back);
+  - a click on a box holds that slot in the picture;
+  - `--click T:X,Y` for the snapshot test.
+- **G5 build `42450b0a`** (86,676 bytes): a four-slot replay with three clicks. Slot 1 Identify and Rumble and slot 2 held
+  act as their rectangles say. The picture was checked by eye. The quadrant marks are at TL, TR, BL, BR for slots 0
+  to 3, measured from the picture after one fix.
+- **Not tested:**
+  - the window's `mouseDown:` path (no click can be posted on the G5 from here);
+  - rumble on a pad.
+
 ## Next step
 
 I1 passed (21:13, row 144). I2 ran (21:34, row 145): a pad read under Tiger; the triggers were not tried (the owner, 21:50).
 
-1. **P2, four slots** (host first; the lead's word of 22:37: build on the host, tell the lead before anything needs the owner, and how many pads). The design, in `padview.m`:
-   - **Window:** grows to about 640 x 520. A strip of four slot boxes across the top. Each box shows:
-     - "slot N (light N+1)";
-     - present or not; "no join seen" when a report came first;
-     - the seconds since the last packet;
-     - the reports per second over the last 2 s (a ring of the last 64 report times per slot);
-     - its ring quadrant;
-     - two buttons, Identify and Rumble.
-   - **Picture:** the pad below shows the selected slot (a click on a box); by default, the last that sent.
-   - **Clicks:** an NSView `mouseDown:` with hit rectangles kept from the drawing. No NSButton, so the drawing stays one
-     Quartz function that `--snap` can also picture.
-   - **Identify:** `padusb_led(slot)`. Allowed without a join; padusb's `led` checks only that the slot is open.
-   - **Rumble:** a new `padusb_rumble(slot, large, small)` writes 12 bytes `00 01 0f c0 00 L S 00 00 00 00 00`
-     [read: Linux xpad, not yet tried] on the slot's interrupt-out pipe. A one-shot timer 0.5 s later writes it again
-     with 0 and 0. The quit path also writes 0 and 0 to every slot that rumbled, before the put-back.
-   - **Strength:** low (0x40 and 0x40).
-   - **Replay and `--snap`:** a made-up four-slot file draws all four boxes. `--click X,Y` in `--snap` mode tests the
-     hit rectangles without a device.
-   - **Log lines:** `slot N identify: ...`, `slot N rumble on/off: 0x...`.
-   - **Criteria for its row:**
-     - with one pad: its box shows present, the time and the rate; the three other boxes show "no pad"; Identify
-       lights its quadrant (the owner's eye); Rumble is felt and stops by itself within 1 s (the owner's hand); the
-       put-back as row 149;
-     - with two pads: both boxes live; Identify tells them apart; a leave on one leaves the other.
-     - First row with one pad; the second pad when the owner has one at hand (the lead asks).
+1. **P2 next:**
+   - `padview-run.sh`: add P2's recorded lines:
+     - the clicks;
+     - the LED and rumble completion results;
+     - "rumble off within 1 s" from the log's times.
+   - Add fake cases; pin `42450b0a` (or later).
+   - Write P2's row with one pad:
+     - its box live, the others "no pad";
+     - Identify: the quadrant by the owner's eye, the LED result 0x0;
+     - Rumble: felt by the owner, on and off 0x0, off within 1 s;
+     - the put-back as row 149.
+   - Tell the lead: minutes, one pad; the second pad later.
+   - The design is in the entry of 22:45 above (four boxes, Identify, Rumble).
 2. **P3 to P5** in the order of `docs/input-padview-plan.md`.

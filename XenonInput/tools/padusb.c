@@ -23,7 +23,8 @@ struct uslot {
   int index, opened, reading, writing, errors;
   UInt8 number, in_pipe, out_pipe;
   UInt16 in_max;
-  UInt8 buf[64], led[12];
+  int rwriting[2];
+  UInt8 buf[64], led[12], rum[2][12]; /* rum[1]: "on", rum[0]: "off", each its own buffer so "off" is never blocked */
 };
 
 static struct uslot slots[MAX_SLOTS];
@@ -98,6 +99,37 @@ static void led_done(void *refcon, IOReturn result, void *arg0) {
   (void)arg0;
   s->writing = 0;
   fprintf(lg, "%8.3f slot %d LED command: 0x%08x\n", now(), s->index, result);
+}
+
+static void rum_done(void *refcon, IOReturn result, void *arg0) {
+  UInt8 *b = (UInt8 *)refcon; /* the buffer written; arg0 is the byte count */
+  int k, slot = -1, on = 0;
+  (void)arg0;
+  for (k = 0; k < nslots; k++) {
+    if (b == slots[k].rum[0]) { slot = k; on = 0; }
+    if (b == slots[k].rum[1]) { slot = k; on = 1; }
+  }
+  if (slot >= 0) slots[slot].rwriting[on] = 0;
+  fprintf(lg, "%8.3f slot %d rumble %s: 0x%08x\n", now(), slot, on ? "on" : "off", result);
+}
+
+/* The rumble command of the wireless pad: 00 01 0f c0 00 LARGE SMALL 00 00 00 00 00 (12 bytes) on the slot's
+ * interrupt-out pipe [read: Linux xpad, xpad360w; first tried by padview]. large = small = 0 stops it. */
+int padusb_rumble(int slot, int large, int small) {
+  struct uslot *s;
+  IOReturn kr;
+  int on = large || small;
+  UInt8 *b;
+  if (slot < 0 || slot >= nslots || closing) return -1;
+  s = &slots[slot];
+  if (!s->opened || !s->out_pipe || s->rwriting[on]) return -1;
+  b = s->rum[on];
+  memset(b, 0, 12);
+  b[1] = 0x01; b[2] = 0x0f; b[3] = 0xc0; b[5] = (UInt8)large; b[6] = (UInt8)small;
+  kr = (*s->intf)->WritePipeAsync(s->intf, s->out_pipe, b, 12, rum_done, b);
+  if (kr == kIOReturnSuccess) s->rwriting[on] = 1;
+  fprintf(lg, "%8.3f slot %d rumble sent: 00 01 0f c0 00 %02x %02x 00 00 00 00 00, 0x%08x\n", now(), s->index, b[5], b[6], kr);
+  return kr == kIOReturnSuccess ? 0 : -1;
 }
 
 int padusb_led(int slot) {

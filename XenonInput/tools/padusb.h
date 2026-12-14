@@ -6,6 +6,7 @@
  *                 interfaces (255/93/129, at most four) and starts a read on each; the reads complete on the current
  *                 CFRunLoop (common modes), and each packet goes to the callback with its slot (0 to 3)
  *   padusb_led    sends a slot's LED command once (12 bytes on its interrupt-out pipe)
+ *   padusb_rumble sends a slot's rumble command once (12 bytes on the same pipe; [read: Linux xpad])
  *   padusb_close  the put-back: aborts the pipes, closes the interfaces, SetConfiguration(0) only when padusb_open set
  *                 a configuration, USBDeviceClose; then checks that the interface count equals the one before
  * Every IOKit call is announced on the log first, with a 10 s watchdog (exit 3). Never a reset or re-enumeration;
@@ -23,6 +24,8 @@ typedef void (*padusb_packet_fn)(void *ctx, int slot, const uint8_t *p, unsigned
  * 4 more than one device, 5 the device is open by someone else. The log gets one line per step. */
 int padusb_open(FILE *log, padusb_packet_fn fn, void *ctx);
 int padusb_led(int slot);
+/* Sends a slot's rumble command once: large and small 0 to 255; 0 and 0 stops it (never blocked by a pending "on"). */
+int padusb_rumble(int slot, int large, int small);
 /* Returns 0 when every put-back step returned ok and the interfaces are as found. Safe to call twice. */
 int padusb_close(void);
 /* The number of slots reading, and the interfaces counted before the open. */

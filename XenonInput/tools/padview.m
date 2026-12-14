@@ -3,6 +3,9 @@
  * from the owner's wish of 21:50). The 15 buttons light while pressed, the two sticks are moving dots (with the box
  * of every place they reached), the two triggers are bars (with their highest value), the ring shows the slots that
  * have a pad, and the bottom lines show the values, the buttons seen at least once and the status packets.
+ * Above the pad (P2 of docs/input-padview-plan.md): a box per slot (present or not, "no join seen" when a report came
+ * first, the time since its last packet, its reports per second, its quadrant), with Identify (the slot's LED
+ * command) and Rumble (0.5 s at a low strength, then off). A click on a box holds that slot in the picture.
  *
  * The reader is padusb.c: padread's open, configure-if-unconfigured and put-back (study 7.1, run in I2). The put-back
  * runs on Quit (Cmd-Q), on closing the window, at the end of --seconds, and on SIGTERM, SIGINT, SIGHUP and SIGPIPE.
@@ -13,7 +16,9 @@
  *                                    [--end-shot OUT.png]
  *                                    --shot: at T s the window's view, drawn by AppKit, into a PNG (the window test);
  *                                    --end-shot: the same at the quit, before the put-back
- *   padview --replay FILE --snap T:OUT.png [--snap T:OUT.png ...] [--log F]  no window: PNG pictures at replay times
+ *   padview --replay FILE --snap T:OUT.png [--snap T:OUT.png ...] [--click T:X,Y ...] [--log F]
+ *                                    no window: PNG pictures at replay times; --click: a click at replay time T (the
+ *                                    picture's coordinates, origin bottom left), to test the slot strip
  *   padview --crop IN.png X,Y,W,H OUT.png    a rectangle (Cocoa screen coordinates, origin bottom left) of a picture
  * Started by `open` on padview.app (no arguments), it reads its arguments from padview.args in the folder that holds
  * padview.app, one per line. --replay reads padread's output lines (join, leave, report, status, other, info) and
@@ -39,7 +44,8 @@
 
 #define STICK_STEP 2048 /* as padread: a report line only when a stick moved more than this */
 #define W 640
-#define H 440
+#define H 520     /* the slot strip (80) above the pad picture (440) */
+#define PIC_H 440
 #define MAX_SECONDS 1800
 
 struct slotview {
@@ -50,6 +56,11 @@ struct slotview {
   struct pad_seen seen;
   uint8_t status4[4], other4[4];
   int have_status, have_other;
+  double last_t;            /* the last packet of any kind, -1 none */
+  double rtimes[64];        /* the last 64 report times, for the rate */
+  int rhead, rcount, no_join;
+  int rumbling;             /* a rumble "on" sent; off at rumble_off */
+  double rumble_off, flash_until;
 };
 
 static struct slotview sv[4];
@@ -70,6 +81,9 @@ static int nev, next_ev;
 struct snap { double t; const char *path; };
 static struct snap snaps[16];
 static int nsnaps;
+struct click { double t, x, y; };
+static struct click clicks[16];
+static int nclicks, pinned = -1; /* pinned: the slot clicked, shown whatever sends; -1 the last that sent */
 
 static double now(void) {
   struct timeval t;
@@ -90,6 +104,7 @@ static void on_packet(void *ctx, int slot, const uint8_t *p, unsigned n) {
   (void)ctx;
   if (slot < 0 || slot > 3) return;
   v = &sv[slot];
+  v->last_t = t;
   switch (pad_classify(p, n)) {
     case PAD_JOIN:
       v->seen.joins++;
@@ -97,7 +112,7 @@ static void on_packet(void *ctx, int slot, const uint8_t *p, unsigned n) {
       v->join_t = t;
       memset(&v->st, 0, sizeof v->st);
       v->have_logged = 0;
-      shown = slot;
+      if (pinned < 0) shown = slot;
       fprintf(lg, "%8.3f slot %d join (08 %02x)\n", t, slot, p[1]);
       if (live) padusb_led(slot);
       break;
@@ -107,7 +122,7 @@ static void on_packet(void *ctx, int slot, const uint8_t *p, unsigned n) {
       v->leave_t = t;
       memset(&v->st, 0, sizeof v->st);
       for (i = 0; i < 4; i++) /* show a pad that is still there */
-        if (sv[i].present) { shown = (int)i; break; }
+        if (sv[i].present && pinned < 0) { shown = (int)i; break; }
       fprintf(lg, "%8.3f slot %d leave (08 %02x)\n", t, slot, p[1]);
       break;
     case PAD_REPORT: {
@@ -115,8 +130,11 @@ static void on_packet(void *ctx, int slot, const uint8_t *p, unsigned n) {
       v->seen.reports++;
       pad_decode(p + 4, &v->st);
       pad_seen_add(&v->seen, &v->st);
-      if (!v->present) { v->present = v->ever = 1; v->join_t = t; }
-      shown = slot;
+      if (!v->present) { v->present = v->ever = 1; v->join_t = t; v->no_join = v->seen.joins == 0; }
+      v->rtimes[v->rhead] = t;
+      v->rhead = (v->rhead + 1) % 64;
+      if (v->rcount < 64) v->rcount++;
+      if (pinned < 0) shown = slot;
       if (!v->have_logged || pad_changed(&v->logged, &v->st, STICK_STEP)) {
         pad_button_names(v->st.buttons, names, sizeof names);
         fprintf(lg, "%8.3f slot %d report: buttons %s; lt %u rt %u; left %d %d; right %d %d\n", t, slot, names, v->st.lt,
@@ -325,7 +343,127 @@ static void trigger(CGContextRef c, double x, double y0, double y1, unsigned v, 
   text(c, x, y0 - 14, 10, 0, C_LIT.r, C_LIT.g, C_LIT.b, s);
 }
 
+/* ---- the slot strip (P2): four boxes, each with Identify and Rumble ---- */
+
+static void strip_rects(int i, CGRect *box, CGRect *ident, CGRect *rumble) {
+  double x = 12 + i * 156, y = PIC_H + 6;
+  *box = CGRectMake(x, y, 148, 70);
+  *ident = CGRectMake(x + 6, y + 5, 64, 17);
+  *rumble = CGRectMake(x + 78, y + 5, 64, 17);
+}
+
+static double rate(const struct slotview *v, double t) {
+  int k, n = 0;
+  for (k = 0; k < v->rcount; k++)
+    if (v->rtimes[k] > t - 2 && v->rtimes[k] <= t) n++;
+  return n / 2.0;
+}
+
+static void small_button(CGContextRef c, CGRect r, int on, int enabled, const char *label) {
+  path_rrect(c, r.origin.x, r.origin.y, r.origin.x + r.size.width, r.origin.y + r.size.height, 6);
+  if (on) CGContextSetRGBFillColor(c, C_ON.r, C_ON.g, C_ON.b, 1);
+  else CGContextSetRGBFillColor(c, 0.22, 0.22, 0.26, 1);
+  CGContextSetRGBStrokeColor(c, enabled ? 0.7 : 0.35, enabled ? 0.7 : 0.35, enabled ? 0.75 : 0.38, 1);
+  CGContextSetLineWidth(c, 1);
+  CGContextDrawPath(c, kCGPathFillStroke);
+  text(c, r.origin.x + r.size.width / 2, r.origin.y + 5, 10, 0, on ? 0.08 : (enabled ? 0.9 : 0.45),
+       on ? 0.08 : (enabled ? 0.9 : 0.45), on ? 0.08 : (enabled ? 0.9 : 0.48), label);
+}
+
+static void draw_strip(CGContextRef c, double w, double h) {
+  int i;
+  double t = pkt_now();
+  CGContextSetRGBFillColor(c, 0.08, 0.08, 0.1, 1);
+  CGContextFillRect(c, CGRectMake(0, PIC_H, w, h - PIC_H));
+  for (i = 0; i < 4; i++) {
+    const struct slotview *v = &sv[i];
+    CGRect box, id, ru;
+    char line[96];
+    int enabled = live && open_rc == 0 && i < padusb_slots();
+    static const double qa[4] = {90, 0, 180, 270}; /* the ring's quadrants: 1 top left, 2 top right, 3 and 4 below */
+    double qa0 = qa[i];
+    strip_rects(i, &box, &id, &ru);
+    path_rrect(c, box.origin.x, box.origin.y, box.origin.x + box.size.width, box.origin.y + box.size.height, 8);
+    if (t < v->flash_until) CGContextSetRGBFillColor(c, 0.2, 0.32, 0.2, 1);
+    else CGContextSetRGBFillColor(c, 0.13, 0.13, 0.16, 1);
+    if (i == shown) CGContextSetRGBStrokeColor(c, 0.35, 0.6, 0.9, 1);
+    else CGContextSetRGBStrokeColor(c, 0.3, 0.3, 0.34, 1);
+    CGContextSetLineWidth(c, i == shown ? 2.5 : 1);
+    CGContextDrawPath(c, kCGPathFillStroke);
+    /* the slot's quadrant of the ring, small, top right */
+    CGContextBeginPath(c);
+    CGContextAddArc(c, box.origin.x + box.size.width - 18, box.origin.y + box.size.height - 17, 8, (qa0 + 8) * M_PI / 180,
+                    (qa0 + 82) * M_PI / 180, 0);
+    if (v->present) CGContextSetRGBStrokeColor(c, C_ON.r, C_ON.g, C_ON.b, 1);
+    else CGContextSetRGBStrokeColor(c, 0.35, 0.35, 0.4, 1);
+    CGContextSetLineWidth(c, 4);
+    CGContextStrokePath(c);
+    snprintf(line, sizeof line, "slot %d (light %d)%s", i, i + 1, i == pinned ? ", held" : "");
+    text(c, box.origin.x + 8, box.origin.y + 54, 11, -1, C_LIT.r, C_LIT.g, C_LIT.b, line);
+    if (v->present) snprintf(line, sizeof line, "a pad%s", v->no_join ? " (no join seen)" : "");
+    else snprintf(line, sizeof line, v->ever ? "the pad left" : "no pad");
+    text(c, box.origin.x + 8, box.origin.y + 40, 10, -1, v->present ? C_ON.r : C_DIM.r, v->present ? C_ON.g : C_DIM.g,
+         v->present ? C_ON.b : C_DIM.b, line);
+    if (v->last_t >= 0) snprintf(line, sizeof line, "last %.1f s ago, %.0f reports/s", t - v->last_t, rate(v, t));
+    else snprintf(line, sizeof line, "nothing received");
+    text(c, box.origin.x + 8, box.origin.y + 27, 9, -1, C_DIM.r, C_DIM.g, C_DIM.b, line);
+    small_button(c, id, t < v->flash_until, enabled, "Identify");
+    small_button(c, ru, v->rumbling, enabled, "Rumble");
+  }
+}
+
+static void draw_pad(CGContextRef c, double w, double h);
+
 static void draw_scene(CGContextRef c, double w, double h) {
+  draw_pad(c, w, PIC_H);
+  draw_strip(c, w, h);
+}
+
+/* A click (view coordinates, y up): a box pins its slot (again: unpins); Identify and Rumble act on the slot. */
+static void slot_identify(int i) {
+  sv[i].flash_until = pkt_now() + 1.0;
+  if (live && open_rc == 0) padusb_led(i);
+  else fprintf(lg, "%8.3f slot %d identify (no device: nothing sent)\n", pkt_now(), i);
+}
+
+static void slot_rumble(int i) {
+  if (sv[i].rumbling) return;
+  sv[i].rumbling = 1;
+  sv[i].rumble_off = pkt_now() + 0.5;
+  if (live && open_rc == 0) padusb_rumble(i, 0x40, 0x40);
+  else fprintf(lg, "%8.3f slot %d rumble on (no device: nothing sent)\n", pkt_now(), i);
+}
+
+static void rumble_check(double t) {
+  int i;
+  for (i = 0; i < 4; i++)
+    if (sv[i].rumbling && t >= sv[i].rumble_off) {
+      sv[i].rumbling = 0;
+      if (live && open_rc == 0) padusb_rumble(i, 0, 0);
+      else fprintf(lg, "%8.3f slot %d rumble off (no device: nothing sent)\n", t, i);
+      dirty = 1;
+    }
+}
+
+static void handle_click(double x, double y) {
+  int i;
+  CGPoint p = CGPointMake(x, y);
+  for (i = 0; i < 4; i++) {
+    CGRect box, id, ru;
+    strip_rects(i, &box, &id, &ru);
+    if (CGRectContainsPoint(id, p)) { fprintf(lg, "%8.3f click: slot %d Identify\n", pkt_now(), i); slot_identify(i); break; }
+    if (CGRectContainsPoint(ru, p)) { fprintf(lg, "%8.3f click: slot %d Rumble\n", pkt_now(), i); slot_rumble(i); break; }
+    if (CGRectContainsPoint(box, p)) {
+      pinned = pinned == i ? -1 : i;
+      if (pinned >= 0) shown = i;
+      fprintf(lg, "%8.3f click: slot %d %s\n", pkt_now(), i, pinned >= 0 ? "held in the picture" : "let go");
+      break;
+    }
+  }
+  dirty = 1;
+}
+
+static void draw_pad(CGContextRef c, double w, double h) {
   const struct slotview *v = &sv[shown];
   const struct pad_state *s = &v->st;
   char line[256];
@@ -424,7 +562,13 @@ static int finish(void) {
   char names[128];
   if (finished) return 0;
   finished = 1;
-  if (live && open_rc == 0) putback_rc = padusb_close();
+  if (live && open_rc == 0) {
+    int r = 0;
+    for (i = 0; i < 4; i++)
+      if (sv[i].rumbling) { sv[i].rumbling = 0; padusb_rumble(i, 0, 0); r = 1; }
+    if (r) CFRunLoopRunInMode(kCFRunLoopDefaultMode, 0.2, false); /* the "off" written before the put-back */
+    putback_rc = padusb_close();
+  }
   for (i = 0; i < 4; i++) {
     const struct pad_seen *z = &sv[i].seen;
     int nb = 0, k;
@@ -483,7 +627,18 @@ static int snapshots(void) {
   int i, bad = 0;
   qsort(snaps, (size_t)nsnaps, sizeof snaps[0], snap_cmp);
   for (i = 0; i < nsnaps; i++) {
+    int k;
+    for (k = 0; k < nclicks; k++)
+      if (clicks[k].t >= 0 && clicks[k].t <= snaps[i].t) {
+        feed_until(clicks[k].t, 1);
+        replay_clock = clicks[k].t;
+        rumble_check(clicks[k].t);
+        handle_click(clicks[k].x, clicks[k].y);
+        clicks[k].t = -1;
+      }
     feed_until(snaps[i].t, 1);
+    replay_clock = snaps[i].t;
+    rumble_check(snaps[i].t);
     replay_clock = snaps[i].t;
     if (write_png(snaps[i].path) != 0) bad = 1;
     fprintf(lg, "snap %.3f %s %s\n", snaps[i].t, snaps[i].path, bad ? "FAILED" : "written");
@@ -535,6 +690,12 @@ static int crop_png(const char *in, const char *rect, const char *outp) {
 @end
 @implementation PVView
 - (BOOL)isOpaque { return YES; }
+- (BOOL)acceptsFirstMouse:(NSEvent *)e { (void)e; return YES; }
+- (void)mouseDown:(NSEvent *)e {
+  NSPoint p = [self convertPoint:[e locationInWindow] fromView:nil];
+  handle_click(p.x, p.y);
+  [self setNeedsDisplay:YES];
+}
 - (void)drawRect:(NSRect)r {
   NSRect b = [self bounds];
   (void)r;
@@ -604,6 +765,7 @@ static int crop_png(const char *in, const char *rect, const char *outp) {
     return;
   }
   if (!live) feed_until(e * speed, 0);
+  rumble_check(pkt_now());
   if (shot_path && shot_t >= 0 && e >= shot_t) {
     shot_t = -1;
     [self shot:shot_path];
@@ -646,7 +808,7 @@ static int read_args_file(char **out, int max) {
 
 static int usage(void) {
   fprintf(stderr, "usage: padview [--seconds N] [--log FILE] [--replay FILE [--speed X]] [--shot T:OUT.png] [--end-shot OUT.png]\n"
-                  "       padview --replay FILE --snap T:OUT.png [--snap T:OUT.png ...] [--log FILE]\n");
+                  "       padview --replay FILE --snap T:OUT.png [--snap T:OUT.png ...] [--click T:X,Y ...] [--log FILE]\n");
   return 64;
 }
 
@@ -671,6 +833,10 @@ int main(int argc, char **argv) {
       snaps[nsnaps].path = strchr(v, ':') + 1;
       nsnaps++;
       i++;
+    } else if (strcmp(a, "--click") == 0 && v && nclicks < 16 &&
+               sscanf(v, "%lf:%lf,%lf", &clicks[nclicks].t, &clicks[nclicks].x, &clicks[nclicks].y) == 3) {
+      nclicks++;
+      i++;
     } else if (strcmp(a, "--end-shot") == 0 && v) {
       end_shot_path = v;
       i++;
@@ -681,7 +847,7 @@ int main(int argc, char **argv) {
     } else return usage();
   }
   if (seconds <= 0 || seconds > MAX_SECONDS || speed <= 0 || (nsnaps && !replay_path)) return usage();
-  for (i = 0; i < 4; i++) pad_seen_init(&sv[i].seen);
+  for (i = 0; i < 4; i++) { pad_seen_init(&sv[i].seen); sv[i].last_t = -1; }
   lg = stdout;
   if (log_path && !(lg = fopen(log_path, "w"))) { fprintf(stderr, "padview: cannot write %s\n", log_path); return 66; }
   setvbuf(lg, NULL, _IOLBF, 0);
