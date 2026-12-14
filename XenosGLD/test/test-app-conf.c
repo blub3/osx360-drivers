@@ -109,6 +109,12 @@ int main(void) {
          "r45: programs rgb by default", (long)c.rgbShared, 0);
   expect(xenos_app_conf_parse("program /Users/Shared/gl-check\nrows top\nprograms shared\n", P, &c) == XAC_OK && c.rgbShared == 1,
          "r45: programs shared", (long)c.rgbShared, 1);
+  expect(xenos_app_conf_parse("program /Users/Shared/gl-check\nrows top\n", P, &c) == XAC_OK && c.keepConstants == 0,
+         "r45: constants send by default", (long)c.keepConstants, 0);
+  expect(xenos_app_conf_parse("program /Users/Shared/gl-check\nrows top\nconstants keep\n", P, &c) == XAC_OK && c.keepConstants == 1,
+         "r45: constants keep", (long)c.keepConstants, 1);
+  expect(xenos_app_conf_parse("program /Users/Shared/gl-check\nrows top\nconstants on\n", P, &c) == XAC_BAD_LINE && c.badLine == 3,
+         "r45: constants on is a bad line", (long)c.badLine, 3);
   expect(xenos_app_conf_parse("program /Users/Shared/gl-check\nrows top\nprograms on\n", P, &c) == XAC_BAD_LINE && c.badLine == 3,
          "r45: programs on is a bad line", (long)c.badLine, 3);
   expect(xenos_app_conf_parse("program /Users/Shared/gl-check\nrows top\nborder on\n", P, &c) == XAC_BAD_LINE && c.badLine == 3,

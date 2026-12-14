@@ -55,6 +55,7 @@ typedef struct {
   int homogeneous;                   /* r28: "homogeneous on|off" (default off) */
   int mipmaps;                       /* r39: "mipmaps gpu|cpu" (default cpu, 0) */
   int border;                        /* r42: "border cpu|gpu|gpu-opaque" (0, 1, 2; default cpu) */
+  int keepConstants;                 /* r45: "constants send|keep" (0, 1; default send) */
   int rgbShared;                     /* r45: "programs rgb|shared" (0, 1; default rgb): RGB batches on the RGBA program */
   int times;                         /* r40: "times on|off" (default off) */
   int background;                    /* r36: "background on|off" (default off) */

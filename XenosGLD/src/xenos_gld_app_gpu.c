@@ -385,6 +385,7 @@ int xenos_gld_app_gpu_setup(const char *program, void (*line)(char, const char *
   xenos_raster_mip_gpu = conf.mipmaps;
   xenos_texture_border_gpu = conf.border != 0;
   xenos_raster_rgb_shared = conf.rgbShared;      /* r45 */
+  xenos_raster_keep_constants = conf.keepConstants;
   xenos_texture_border_black = conf.border == 2 ? 0xFF000000u : 0;
   xenos_gld_app_census_frame = conf.census;
   xenos_gld_app_setup(&hooks);

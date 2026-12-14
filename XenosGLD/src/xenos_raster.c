@@ -389,7 +389,7 @@ static int chainEntry(XenosRaster *r, uint32_t id, const XenosTextureInfo *info,
 }
 
 /* Appends the triangles [first, first + count) of the vertex array under the batch b, joining the last batch if it is the same. */
-int xenos_raster_rgb_shared;
+int xenos_raster_rgb_shared, xenos_raster_keep_constants;
 
 /* r45: an RGB or LUMINANCE texture's texel words have alpha 255 (xenos_texture_texel), so At is 1 and GL's RGBA rules give GL's
    RGB rules in MODULATE, DECAL, BLEND and ADD (GL 2.1 tables 3.21 and 3.22: Av = Ap At = Ap; DECAL Cv = Cs). Such a batch takes the
@@ -822,6 +822,21 @@ static void uploadSyncs(XenosCmd *cmd, const XenosRaster *r, const XenosRasterMe
   if (textures) xenos_sync_memory(cmd, m->textureGpu, r->textureBytes, XENOS_COHER_VERTEX_AND_TEXTURE);
 }
 
+/* The fragment constants of a textured batch, as xenos_fragment_constants and xenos_fragment_constants2 send them (a whole group
+   of 16 at XF_CONSTANT_BASE); sent unless r45's keep is on and the band last sent the same. */
+static void sendConstants(XenosCmd *cmd, XenosRasterBandState *st, const XenosRasterBatch *batch) {
+  uint32_t words[64], i;
+  for (i = 0; i < 64; i++)
+    words[i] = xenos_float(i < 4 ? batch->env[i] : batch->key.mode1 ? (i >= 8 && i < 12 ? batch->env1[i - 8] : 0.0f)
+                                                                    : (i < 8 ? batch->choice.fraction : 0.0f));
+  if (xenos_raster_keep_constants && st->constantsSet && !memcmp(words, st->constants, sizeof words)) return;
+  xenos_type3(cmd, XENOS_OP_SET_CONSTANT, 1 + 64);
+  xenos_put(cmd, XF_CONSTANT_BASE * 4);
+  for (i = 0; i < 64; i++) xenos_put(cmd, words[i]);
+  memcpy(st->constants, words, sizeof words);
+  st->constantsSet = 1;
+}
+
 /* One batch in the band [top, top + rows) whose batches reach rows [bt, bb): 0 if it has no row in the band (scissor, or with
    cull its triangles' rows), -1 if its shaders are unknown, else 1 with its words in cmd and st moved on. */
 static int emitBatch(const XenosRaster *r, const XenosRasterMemory *m, XenosCmd *cmd, XenosRasterBandState *st,
@@ -842,8 +857,7 @@ static int emitBatch(const XenosRaster *r, const XenosRasterMemory *m, XenosCmd 
     idle = 1;
     if (batch->textured) {
       if (!xenos_fragment_load_shaders(cmd, batch->key)) return -1;
-      if (batch->key.mode1) xenos_fragment_constants2(cmd, batch->env, batch->env1);
-      else xenos_fragment_constants(cmd, batch->env, batch->choice.fraction);
+      sendConstants(cmd, st, batch);
       st->loaded = batch;
     } else {
       xenos_vertex_color_shaders(cmd);
@@ -854,8 +868,7 @@ static int emitBatch(const XenosRaster *r, const XenosRasterMemory *m, XenosCmd 
                                  memcmp(st->loaded->env1, batch->env1, sizeof batch->env1))) {
     xenos_wait_idle(cmd);                /* the same shaders, other constants: the GPU idle first, as for a switch */
     idle = 1;
-    if (batch->key.mode1) xenos_fragment_constants2(cmd, batch->env, batch->env1);
-    else xenos_fragment_constants(cmd, batch->env, batch->choice.fraction);
+    sendConstants(cmd, st, batch);
     st->loaded = batch;
   }
   xenos_state_emit_changes(cmd, &s, &st->previous);
@@ -965,6 +978,7 @@ static uint32_t buildPart(const XenosRaster *r, const XenosRasterMemory *m, Xeno
     st.loaded = NULL;                         /* the shaders loaded: NULL the vertex-colour pair, else the batch whose key and env */
     st.setWords = 0;                          /* texture constants 0 and 1 as set in this band: the first setWords words */
     st.previous = clearing;
+    st.constantsSet = 0;
     bandOpen(cmd, &plan, band, p, &clearing, m->vertexGpu, rect);
     for (b = 0; b < r->batches; b++) {
       const XenosRasterBatch *batch = &r->batch[b];
@@ -1028,6 +1042,7 @@ static XenosRasterReason stripsTake(XenosRaster *r, const XenosRasterBatch *b, u
       r->strip[k].at.loaded = NULL;
       r->strip[k].at.setWords = 0;
       r->strip[k].at.previous = clearing;
+      r->strip[k].at.constantsSet = 0;
       r->strip[k].words = r->strip[k].last = 0;
     }
   }
