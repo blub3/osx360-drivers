@@ -1228,8 +1228,17 @@ processors (CLAUDE.md, rule 12), a restart, and the owner at the console.
    - Names reserved 15:42. `XN1L.MKE` `cc155032…` and `NW1L.ELF`
      `23018fdb…` are in G5 `~/osx360-build/network/nw1l/`, and row 127 is
      PROPOSED.
-   - Then, when the Xbox is free: Tiger's checks (`tiger-check.sh`) and
-     part A, the base on three processors.
+   - The lead said yes at 15:5x to Tiger's checks and part A in one claim,
+     once `gpu` frees the Xbox (about 17:00; the lead sends word). Part A is
+     `XenonEthernet/tools/l3s-base.sh`: recorded only, `eth-measure.sh now`
+     (never `cycle`). Its guard was tested with a fake `ssh` and no desk: it
+     stopped before any contact with the Xbox.
+     - The plan: claim; copy `XN1L.MKE` and `tiger-check.sh` to
+       `~/osx360-network/nw1l/`; check that the stick is mounted; run
+       `tiger-check.sh` against the stick's `XL3S.MKE` (only read); run
+       `l3s-base.sh`; release; send the lead one message with the numbers.
+   - The counts-alone archive stays unnamed until the owner has heard both
+     options (the lead).
    - The start is the owner's.
    - If it passes: the counts and the hardening as a default candidate (keys
      off); then the kext of `network/nw4-panic-on-nw1` for `platform`.
