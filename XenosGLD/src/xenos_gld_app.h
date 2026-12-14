@@ -28,6 +28,9 @@ typedef struct {
   const uint8_t *(*memory)(uint32_t address, uint32_t bytes);
   /* the context's drawable size (from gldAttachDrawable); 0 if none */
   int (*drawable)(uint32_t context, uint32_t *width, uint32_t *height);
+  /* r36: the drawable's present picture (address, row bytes; rows as rowsTop); 0 if none. Used only with background. */
+  int (*picture)(uint32_t context, uint32_t *address, uint32_t *rowBytes);
+  int background, rowsTop;
   /* a whole GPU frame at its end: build, submit, wait, read the colour back into Apple's drawable. 0: done */
   int (*submit)(uint32_t context, XenosRaster *frame);
   /* a move: the same for what the frame holds so far (frame->reason is XR_OK during the call), the depth too if depth */

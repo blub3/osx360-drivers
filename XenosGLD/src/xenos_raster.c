@@ -52,6 +52,64 @@ void xenos_raster_begin(XenosRaster *r, uint32_t width, uint32_t height) {
   r->vertices = r->batches = 0;
   r->textures = r->textureBytes = 0;
   r->textureReason = XT_OK;
+  r->bgAddress = r->bgRowBytes = 0;
+  r->bgRowsTop = r->background = 0;
+}
+
+void xenos_raster_picture(XenosRaster *r, uint32_t address, uint32_t rowBytes, int rowsTop) {
+  r->bgAddress = rowBytes >= r->width * 4 && !(rowBytes & 3) ? address : 0;
+  r->bgRowBytes = rowBytes;
+  r->bgRowsTop = rowsTop;
+}
+
+static void put16be(uint8_t *p, uint32_t v) { p[0] = (uint8_t)(v >> 8); p[1] = (uint8_t)v; }
+static void put32be(uint8_t *p, uint32_t v) { put16be(p, v >> 16); put16be(p + 2, v); }
+static void putRealBe(uint8_t *p, float f) { uint32_t u; memcpy(&u, &f, 4); put32be(p, u); }
+
+/* r36: the picture as the frame's first drawing: two triangles over the whole drawable, a rectangle texture (one level, the
+   drawable's memory as GL_BGRA with 8888_REV: ARGB in memory), NEAREST at texel centres, GL_REPLACE, no blend, no depth
+   (a depth clear of the frame is the clearing quad's, drawn before it), colour writes on, no scissor. */
+static XenosRasterReason drawPicture(XenosRaster *r, const XenosGLDState *now, const XenosGLDRaster *rsNow) {
+  uint8_t vtx[6][XGS_VERTEX_BYTES];
+  const uint8_t *list[6];
+  static const float corner[6][2] = {{0, 0}, {1, 0}, {1, 1}, {0, 0}, {1, 1}, {0, 1}};   /* GL window x, y over w and h */
+  XenosGLDState s = *now;
+  XenosGLDRaster rs = *rsNow;
+  XenosRasterUnit unit;
+  uint8_t *c = r->bgContainer;
+  uint32_t i;
+  memset(c, 0, sizeof r->bgContainer);
+  put16be(c + XGS_T_INTERNAL, 0x8058);                     /* GL_RGBA8 */
+  put16be(c + XGS_T_WRAP_S, 0x812f); put16be(c + XGS_T_WRAP_T, 0x812f);   /* CLAMP_TO_EDGE */
+  put16be(c + XGS_T_MIN, 0x2600); put16be(c + XGS_T_MAG, 0x2600);         /* NEAREST */
+  putRealBe(c + XGS_T_MIN_LOD, -1000); putRealBe(c + XGS_T_MAX_LOD, 1000);
+  put32be(c + XGS_T_REVISION, 1);
+  put16be(c + XGS_T_WIDTH, r->width); put16be(c + XGS_T_HEIGHT, r->height);
+  put16be(c + XGS_T_ROW, r->bgRowBytes / 4);
+  put16be(c + XGS_T_FORMAT, 0x80e1); put16be(c + XGS_T_TYPE, 0x8367);    /* GL_BGRA, GL_UNSIGNED_INT_8_8_8_8_REV */
+  put32be(c + XGS_T_PICTURE, r->bgAddress);
+  memset(&unit, 0, sizeof unit);
+  unit.id = XR_BACKGROUND_ID;
+  unit.container = c;
+  s.scissorOn = 0; s.blendOn = 0; s.colorMask = 0xF; s.alphaTest = 0; s.depthTest = 0; s.stencilTest = 0; s.logicOp = 0;
+  s.fog = 0; s.shade = 0x1d01; s.polygonFront = s.polygonBack = 0x1b02;
+  s.targets[0] = XGS_TARGET_RECTANGLE; s.targets[1] = s.targets[2] = 0;
+  memset(s.env, 0, sizeof s.env);
+  s.env[0] = 0x1e01u << 16;                                /* GL_REPLACE */
+  rs.cullOn = 0; rs.offsetFill = 0;
+  for (i = 0; i < 6; i++) {
+    const float x = corner[i][0] * r->width, y = corner[i][1] * r->height;
+    uint8_t *v = vtx[i];
+    memset(v, 0, XGS_VERTEX_BYTES);
+    putRealBe(v + XGS_V_WINDOW, x); putRealBe(v + XGS_V_WINDOW + 4, y);
+    putRealBe(v + XGS_V_WINDOW + 8, 0); putRealBe(v + XGS_V_WINDOW + 12, 1);
+    putRealBe(v + XGS_V_COLOR, 1); putRealBe(v + XGS_V_COLOR + 4, 1); putRealBe(v + XGS_V_COLOR + 8, 1); putRealBe(v + XGS_V_COLOR + 12, 1);
+    /* in texels: the picture's row for GL's window y (y up) is height - y with its first row the top, else y */
+    putRealBe(v + XGS_V_TEX0, x); putRealBe(v + XGS_V_TEX0 + 4, r->bgRowsTop ? r->height - y : y);
+    putRealBe(v + XGS_V_TEX0 + 12, 1);
+    list[i] = vtx[i];
+  }
+  return xenos_raster_draw(r, XR_SLOT_TRIANGLES, list, 6, &s, &rs, &unit);
 }
 
 static XenosRasterReason refuse(XenosRaster *r, XenosRasterReason reason) {
@@ -282,7 +340,14 @@ XenosRasterReason xenos_raster_draw(XenosRaster *r, uint32_t slot, const uint8_t
   double scaleS = 1, scaleT = 1;             /* a rectangle's coordinates are in texels: divided by its size for the GPU */
   r->drawn++;
   if (r->reason != XR_OK) return r->reason;
-  if (!r->cleared) return refuse(r, XR_NO_CLEAR);
+  if (!r->cleared) {
+    XenosRasterReason why0;
+    if (!r->bgAddress) return refuse(r, XR_NO_CLEAR);
+    r->cleared = r->background = 1;              /* r36: the picture first, then this drawing */
+    r->drawn--;                                  /* the picture's drawing counts as this one: drawn stays as GL's count */
+    if ((why0 = drawPicture(r, s, rs)) != XR_OK) return why0;
+    first = r->vertices;                         /* this drawing's vertices come after the picture's */
+  }
   switch (slot) {
     case XR_SLOT_TRIANGLES: triangles = count / 3; break;
     case XR_SLOT_QUADS: triangles = count / 4 * 2; break;
@@ -499,7 +564,9 @@ static uint32_t buildPart(const XenosRaster *r, const XenosRasterMemory *m, Xeno
     /* The textures: each level the frame uses, if it is still what it was at its drawing (its revision in the container). */
     for (i = 0; i < r->textures; i++) {
       const XenosRasterTexture *x = &r->texture[i];
-      const uint8_t *container = m->memory(m->context, x->id), *pixels = m->memory(m->context, x->level.picture);
+      /* r36: the drawable's picture has no GL container: the frame's own description of it stands in */
+      const uint8_t *container = x->id == XR_BACKGROUND_ID ? r->bgContainer : m->memory(m->context, x->id);
+      const uint8_t *pixels = m->memory(m->context, x->level.picture);
       if (container == NULL || pixels == NULL ||
           xgs32(container + XGS_T_REVISION + XGS_T_LEVEL_STEP * x->levelNumber) != x->revision ||
           xgs32(container + XGS_T_PICTURE + XGS_T_LEVEL_STEP * x->levelNumber) != x->level.picture) return 0;

@@ -142,9 +142,17 @@ static void makeTexture(TexSlot *x, uint32_t index, int risky, int base) {
   x->usable = xenos_texture_check(&info, &x->q) == XT_OK;
 }
 
+/* r36: the background phase: frames without a colour clear start from a drawable's picture (ARGB bytes, rows of gBgRow
+   bytes, its first row the top if gBgTop) at kBgAddress */
+enum { kBgAddress = 0x7f000000u };
+static int gBackground, gBgTop;
+static uint8_t *gBgBytes;
+static unsigned gBgFrames, gBgTop1, gBgNoClear;
+
 /* GLEngine's memory for xenos_raster_build: a container by its address, a level's picture by its address. */
 static const uint8_t *textureMemory(void *context, uint32_t address) {
   (void)context;
+  if (gBackground && address == kBgAddress) return gBgBytes;
   for (uint32_t i = 0; i < gTexCount; i++) {
     if (address == gTex[i].id) return gTex[i].container;
     if (address > gTex[i].t.pictureBase && address <= gTex[i].t.pictureBase + gTex[i].t.levels) return gTex[i].pictures[address - gTex[i].t.pictureBase - 1];
@@ -427,7 +435,7 @@ static void refDraw(uint32_t width, uint32_t height, uint32_t slot, const In *v,
 
 /* ---- One frame through xenos_raster, the check and the model ---- */
 
-enum { kVertexOffset = 0x10000, kCommandOffset = 0x10000 + (XR_MAX_VERTICES + 64) * 40 + 0x3000, kMaxWords = 1 << 18, kTextureBytes = 1 << 20 };
+enum { kVertexOffset = 0x10000, kCommandOffset = 0x10000 + (XR_MAX_VERTICES + 64) * 40 + 0x3000, kMaxWords = 1 << 18, kTextureBytes = 1 << 22 };   /* r36: 4 MiB, a 640x480 picture besides */
 static uint32_t *gMemory, gMemoryWords, gPictureOffset, gTextureOffset;
 static int gTexturing;                     /* frames with textures */
 static unsigned gTexFrames, gTexDrawings, gTexRefused[XT_REASONS], gTexBatches, gTexModes[5], gTexBases[XT_BASES], gTexFilters[2],
@@ -582,10 +590,28 @@ static const char *frame(uint32_t width, uint32_t height, uint32_t seed) {
     for (uint32_t i = 0; i < width * height; i++) refStencil[i] = (uint8_t)(rs.clearStencil & 255);
     gStencilFrames++;
   }
+  if (gBackground) {                                     /* r36: the picture, then a depth clear alone (or none), as Quake 3 */
+    const uint32_t rowBytes = width * 4 + 4 * rnd(3);
+    gBgTop = (int)(seed & 1);
+    for (uint32_t y = 0; y < height; y++)
+      for (uint32_t x = 0; x < width; x++) {
+        uint8_t *p = gBgBytes + (size_t)(gBgTop ? y : height - 1 - y) * rowBytes + x * 4;
+        const uint32_t argb = rnd(256) << 24 | rnd(256) << 16 | rnd(256) << 8 | rnd(256);
+        p[0] = (uint8_t)(argb >> 24); p[1] = (uint8_t)(argb >> 16); p[2] = (uint8_t)(argb >> 8); p[3] = (uint8_t)argb;
+        refColor[y * width + x] = argb;
+        refDepth[y * width + x] = (float)rs.clearDepth; refUnsure[y * width + x] = 0;
+      }
+    xenos_raster_picture(&gRaster, kBgAddress, rowBytes, gBgTop);
+    if (depthFrame && xenos_raster_clear(&gRaster, XR_CLEAR_DEPTH, &s, &rs) != XR_OK) return "depth clear refused";
+    if (!depthFrame) gBgNoClear++;
+    gBgFrames++;
+    gBgTop1 += (unsigned)gBgTop;
+  } else {
   if (xenos_raster_clear(&gRaster, XR_CLEAR_COLOR | (depthFrame ? XR_CLEAR_DEPTH : 0), &s, &rs) != XR_OK) return "clear refused";
   const uint32_t clear = (uint32_t)floor(rs.clearColor[3] * 255.0f + 0.5f) << 24 | (uint32_t)floor(rs.clearColor[0] * 255.0f + 0.5f) << 16 |
                          (uint32_t)floor(rs.clearColor[1] * 255.0f + 0.5f) << 8 | (uint32_t)floor(rs.clearColor[2] * 255.0f + 0.5f);
   for (uint32_t i = 0; i < width * height; i++) { refColor[i] = clear; refDepth[i] = (float)rs.clearDepth; refUnsure[i] = 0; }
+  }
   for (uint32_t i = 0; i < count; i++) {
     Drawing *d = &drawings[i];
     randomDrawing(d, width, height, depthFrame);
@@ -646,7 +672,7 @@ static const char *frame(uint32_t width, uint32_t height, uint32_t seed) {
   XenosCmd cmd;
   xenos_cmd_init(&cmd, gMemory + kCommandOffset / 4, kXenosCheckMaxWords);   /* one submission, as the GLD's buffers */
   uint32_t words = xenos_raster_build(&gRaster, &m, &cmd);
-  if (words == 0 && !(cmd.overflow && gTexturing)) return "build";
+  if (words == 0 && !(cmd.overflow && (gTexturing || gBackground))) return "build";
   /* Several submissions (xenos_raster_build_part): a frame longer than one, and every second frame of two bands or more cut
      on purpose, its first part given the least room it builds in (so it holds one band), the split tested on plain frames too. */
   int split = words == 0;
@@ -688,7 +714,7 @@ static const char *frame(uint32_t width, uint32_t height, uint32_t seed) {
   gModel.edram = gEdram;
   if (gStencil) { gModel.stencil = gStencilMemory; memset(gStencilMemory, 0xA5, XENOS_EDRAM_TILES * kTilePixels); }   /* S1 */
   gModel.exactPositions = 1;                 /* every vertex on the 1/16 grid exactly, as the hardware needs (c3b) */
-  gModel.colorAndUV = gModel.glTextures = gTexturing;   /* G-04/G-05: colour and coordinates into the program, GL's sampling */
+  gModel.colorAndUV = gModel.glTextures = gTexturing || gBackground;   /* G-04/G-05: colour and coordinates into the program, GL's sampling */
   if (gTexturing) {
     int textured = 0, plain = 0;
     for (uint32_t b = 0; b < gRaster.batches; b++) {
@@ -710,7 +736,7 @@ static const char *frame(uint32_t width, uint32_t height, uint32_t seed) {
     if (split) {
       xenos_cmd_init(&cmd, gMemory + kCommandOffset / 4, parts ? kXenosCheckMaxWords : firstCapacity);
       words = xenos_raster_build_part(&gRaster, &m, &cmd, &band);
-      if (words == 0 && cmd.overflow && gTexturing) { gTexBandTooLong++; return NULL; }  /* one band longer than a submission */
+      if (words == 0 && cmd.overflow && (gTexturing || gBackground)) { gTexBandTooLong++; return NULL; }  /* one band longer than a submission */
       if (words == 0 || band <= from) return "build part";
       if (gTexturing && words > gTexWords) gTexWords = words;
     } else {
@@ -1140,6 +1166,49 @@ int main(void) {
     expect(gStencilFailed * 10 >= gStencilPixels && (gStencilPixels - gStencilFailed) * 10 >= gStencilPixels,
            "stencil tests that pass and fail often", gStencilFailed, gStencilPixels);
     expect(gStencilDepthFailed >= 1000 && gStencilChanged >= 10000, "depth failures and stencil changes", gStencilDepthFailed, gStencilChanged);
+  }
+  /* r36: frames without a colour clear, started from the drawable's picture: their own seeds, after the others */
+  {
+    static uint8_t v[3][256];
+    const uint8_t *list[3] = {v[0], v[1], v[2]};
+    XenosGLDState s;
+    XenosGLDRaster rs;
+    const unsigned framesBefore = gFrames, pixelsBefore = gPixels;
+    In corner[3] = {{0}};
+    plainState(&s, &rs);
+    corner[1].x = 10; corner[2].y = 10;
+    for (int k = 0; k < 3; k++) { corner[k].w = 1; corner[k].c[0] = corner[k].c[3] = 1; vertexBytes(v[k], &corner[k]); }
+    /* without a picture named: refused as before; a picture with too few row bytes is not taken */
+    xenos_raster_begin(&gRaster, 64, 64);
+    expect(xenos_raster_draw(&gRaster, XR_SLOT_TRIANGLES, list, 3, &s, &rs, NULL) == XR_NO_CLEAR, "r36: no picture: XR_NO_CLEAR", 0, 0);
+    xenos_raster_begin(&gRaster, 64, 64);
+    xenos_raster_picture(&gRaster, kBgAddress, 64 * 4 - 4, 1);
+    expect(xenos_raster_draw(&gRaster, XR_SLOT_TRIANGLES, list, 3, &s, &rs, NULL) == XR_NO_CLEAR, "r36: short rows: XR_NO_CLEAR", 0, 0);
+    xenos_raster_begin(&gRaster, 64, 64);
+    xenos_raster_picture(&gRaster, kBgAddress, 64 * 4, 1);
+    const XenosRasterReason first = xenos_raster_draw(&gRaster, XR_SLOT_TRIANGLES, list, 3, &s, &rs, NULL);
+    if (first != XR_OK) printf("  r36 first drawing: %s (texture %d)\n", xenos_raster_name(first), (int)gRaster.textureReason);
+    expect(first == XR_OK && gRaster.background &&
+           gRaster.textures == 1 && gRaster.batches == 2 && gRaster.vertices == 9 && gRaster.drawn == 1,
+           "r36: the picture is the first batch", gRaster.batches, gRaster.vertices);
+    s.depthTest = 1;
+    expect(xenos_raster_draw(&gRaster, XR_SLOT_TRIANGLES, list, 3, &s, &rs, NULL) == XR_NO_CLEAR, "r36: depth without its clear", 0, 0);
+    gBgBytes = malloc((size_t)(640 * 4 + 8) * 480);
+    gBackground = 1;
+    for (int phase = 0; phase < 2; phase++) {
+      gTexturing = phase;
+      for (uint32_t i = 0; i < sizeof sizes / sizeof sizes[0]; i++)
+        for (uint32_t seed = 1; seed <= 12; seed++) {
+          const char *problem = frame(sizes[i][0], sizes[i][1], 9000 + 100 * phase + seed);
+          if (problem) printf("  background %ux%u seed %u: %s\n", sizes[i][0], sizes[i][1], 9000 + 100 * phase + seed, problem);
+          expect(problem == NULL, "r36: a frame from the picture", seed, i);
+        }
+    }
+    gTexturing = gBackground = 0;
+    printf("background (r36): frames %u (rows top %u, without any clear %u), compared %u, pixels %u\n", gBgFrames, gBgTop1, gBgNoClear,
+           gFrames - framesBefore, gPixels - pixelsBefore);
+    expect(gFrames - framesBefore >= 100 && gBgTop1 * 3 > gBgFrames && gBgNoClear * 5 > gBgFrames, "r36: enough frames from the picture",
+           gFrames - framesBefore, gBgTop1);
   }
   printf("test-raster: %s (%u checks, %u failures)\n", gFailures ? "FAIL" : "PASS", gChecks, gFailures);
   return gFailures != 0;

@@ -23,6 +23,8 @@
  *   nearest N                   N/65536 texel added to s and t of NEAREST triangles (-65536 to 65536; default 0)
  *   census N                    r29: frame N's calls counted by their stencil and depth state (default none)
  *   homogeneous on|off          r28: a textured vertex's q equal to its 1/w divided out of s and t (default off)
+ *   background on|off           r36: a frame whose first drawing comes without a colour clear starts from the window's
+ *                                present picture (default off: such a frame stays Apple's, XR_NO_CLEAR)
  *   zscale N                    r25: a vertex's z divided by N (1 to 4294967295; default 1): the generic renderer's window z
  *                               may be in depth-buffer units (queue 111 refused 12 of 14 frames for z outside 0 to 1)
  */
@@ -43,6 +45,7 @@ typedef struct {
   int32_t nearest;                   /* A1b: "nearest N", N/65536 texel added to NEAREST coordinates (signed; default 0) */
   uint32_t zscale;                   /* r25: "zscale N" (default 1) */
   int homogeneous;                   /* r28: "homogeneous on|off" (default off) */
+  int background;                    /* r36: "background on|off" (default off) */
   uint32_t census;                   /* r29: "census N" (1 to 1000000; default 0, none) */
   int depthShadow;                   /* r20: "depth shadow" */
   uint32_t badLine;                  /* the line number of XAC_BAD_LINE */

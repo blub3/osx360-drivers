@@ -170,6 +170,16 @@ static int drawableOf(uint32_t context, uint32_t *width, uint32_t *height) {
   return ok;
 }
 
+/* r36: the drawable's buffer as drawableOf found it (refreshed there at the same frame begin) */
+static int pictureOf(uint32_t context, uint32_t *address, uint32_t *rowBytes) {
+  Drawable *d;
+  int ok = 0;
+  pthread_mutex_lock(&lock);
+  if ((d = findDrawable(context, 0)) != NULL && d->address) { *address = d->address; *rowBytes = d->rowBytes; ok = 1; }
+  pthread_mutex_unlock(&lock);
+  return ok;
+}
+
 void xenos_gld_app_gpu_attach(uint32_t context, uint32_t type, uint32_t words) {
   const uint32_t *w = (const uint32_t *)(uintptr_t)words;
   Drawable *d;
@@ -306,6 +316,9 @@ int xenos_gld_app_gpu_setup(const char *program, void (*line)(char, const char *
   memset(&hooks, 0, sizeof hooks);
   hooks.memory = memoryOf;
   hooks.drawable = drawableOf;
+  hooks.picture = pictureOf;
+  hooks.background = conf.background;
+  hooks.rowsTop = conf.rowsTop;
   hooks.submit = submitHook;
   hooks.move = moveHook;
   hooks.line = line;

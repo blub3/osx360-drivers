@@ -106,6 +106,11 @@ static uint32_t flush(Ctx *c) { return call(c, XGA_SLOT_FLUSH, 0, 0); }
 /* ---- hooks ---- */
 static const uint8_t *memory(uint32_t address, uint32_t bytes) { (void)bytes; return (const uint8_t *)(uintptr_t)address; }
 static int drawable(uint32_t context, uint32_t *w, uint32_t *h) { (void)context; *w = 64; *h = 64; return 1; }
+static uint8_t windowPicture[64 * 64 * 4];   /* r36: the drawable's buffer */
+static unsigned pictureAsks;
+static int picture(uint32_t context, uint32_t *address, uint32_t *rowBytes) {
+  (void)context; pictureAsks++; *address = addr(windowPicture); *rowBytes = 64 * 4; return 1;
+}
 static unsigned submits, moves, moveDepths, lastMoveVertices, lastSubmitVertices, badFrames;
 static int failSubmit;
 static unsigned lastSubmitTextures;
@@ -126,6 +131,7 @@ static void line(char kind, const char *name, const uint32_t *words, unsigned co
 
 static int setupTextures;                    /* A1b: "textures on" */
 static int setupShadow;                      /* r20: "depth shadow" */
+static int setupBackground;                  /* r36: "background on" */
 static unsigned sums;
 static uint32_t pictureSum(uint32_t context) { (void)context; sums++; return 7; }   /* r20b: the check's path, unchanged picture */
 static void setup(int allowDepth) {
@@ -136,6 +142,7 @@ static void setup(int allowDepth) {
   ah.enter = 2; ah.backoffCap = 16; ah.forgive = 64; ah.allowDepth = allowDepth; ah.textures = setupTextures;
   ah.depthShadow = setupShadow;
   ah.pictureSum = setupShadow ? pictureSum : NULL;
+  ah.picture = picture; ah.background = setupBackground; ah.rowsTop = 1;
   xenos_gld_slots_setup(&sh);
   xenos_gld_app_setup(&ah);
 }
@@ -400,6 +407,27 @@ int main(void) {
       if (f >= 2) expect(rt == 0x5a5a, "fans: a rest count of 0 or above 4095 is refused (Apple's)", f, (long)rt);
     }
   }
+  /* r36: Quake 3's frames: a depth clear alone, then drawings. Background off: Apple's every time (XR_NO_CLEAR); on: taken
+     from the third frame, the window's picture the frame's first batch */
+  for (int on = 0; on < 2; on++) {
+    unsigned s0;
+    setupBackground = on;
+    setup(0);
+    reset(&ctxA);
+    s0 = submits; pictureAsks = 0;
+    for (int f = 0; f < 6; f++) {
+      uint32_t rc = call(&ctxA, XR_SLOT_CLEAR, XR_CLEAR_DEPTH, 0), rt = triangles(&ctxA, 2), rf = flush(&ctxA);
+      const int gpu = on && f >= 2;
+      expect(rc == (gpu ? 0u : 0x5a5au) && rt == (gpu ? 0u : 0x5a5au) && rf == 0x5a5a,
+             on ? "r36 background on: a depth-only frame is taken from the third" : "r36 background off: a depth-only frame stays Apple's",
+             f, (long)rt);
+    }
+    expect(submits - s0 == (on ? 4u : 0u) && (!on || (lastSubmitVertices == 12 && lastSubmitTextures == 1)),
+           "r36: submits, the picture's 6 vertices and texture besides the drawing's", (long)(submits - s0), (long)lastSubmitVertices);
+    expect(on ? pictureAsks >= 4 : pictureAsks == 0, "r36: the picture asked for only with background on", on, (long)pictureAsks);
+  }
+  setupBackground = 0;
+  setup(0);
   printf("test-gld-app: %s, %u checks\n", failures ? "FAIL" : "PASS", checks);
   return failures ? 1 : 0;
 }

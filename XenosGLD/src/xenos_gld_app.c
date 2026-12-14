@@ -260,6 +260,10 @@ uint32_t xenos_gld_app_enter(uint32_t index, const uint32_t *args) {
         return stock;
       }
       xenos_raster_begin(x->frame, width, height);
+      if (hooks.background && hooks.picture != NULL) {   /* r36: the picture a frame without a colour clear starts from */
+        uint32_t address = 0, rowBytes = 0;
+        if (hooks.picture(context, &address, &rowBytes)) xenos_raster_picture(x->frame, address, rowBytes, hooks.rowsTop);
+      }
       xenos_app_begin(&x->policy);
       if (hooks.line && x->policy.frames <= 64) {      /* r26: each frame's begin (the first 64): Chess began none that ended */
         const uint32_t words[4] = {context, x->policy.frames, width, height};

@@ -108,12 +108,22 @@ typedef struct {
   uint32_t textures, textureBytes;
   XenosRasterTexture texture[XR_MAX_TEXTURES];
   XenosTextureReason textureReason;              /* why a texture was refused (XT_OK if none was) */
+  /* r36 (2026-12-14): a frame whose first drawing comes without a colour clear starts from the drawable's present picture,
+     if the caller named it (xenos_raster_picture); the picture is then the frame's first drawing, a rectangle texture */
+  uint32_t bgAddress, bgRowBytes;
+  int bgRowsTop, background;
+  uint8_t bgContainer[0x200];                    /* GLEngine's container layout describing the picture (xenos_texture_read) */
 } XenosRaster;
 
 /* GL's polygon offset unit for the GPU's depth buffer [guess: 24 bits]. */
 extern const float xenos_raster_depth_unit;
 
 void xenos_raster_begin(XenosRaster *r, uint32_t width, uint32_t height);
+/* r36: the drawable's present picture (32 bits a pixel, ARGB, row bytes; rowsTop: its first row is the top), named for a
+   frame that may begin without a colour clear; after xenos_raster_begin, before the first drawing. Address 0: none. */
+void xenos_raster_picture(XenosRaster *r, uint32_t address, uint32_t rowBytes, int rowsTop);
+/* The texture id that marks the picture (no GL container behind it). */
+enum { XR_BACKGROUND_ID = 0xfffffff0u };
 /* The clear slot: mask as GL's; colour, depth and the scissor from the state. Only a clear that begins the frame is taken. */
 XenosRasterReason xenos_raster_clear(XenosRaster *r, uint32_t mask, const XenosGLDState *s, const XenosGLDRaster *rs);
 /* A drawing slot with count vertices (each a 256-byte GLEngine vertex; vertices[i] points to vertex i); unit as above. */

@@ -28,7 +28,7 @@ XenosAppConfReason xenos_app_conf_parse(const char *text, const char *program, X
   uint32_t n = 0;
   memset(out, 0, sizeof *out);
   out->enter = 2; out->backoff = 256; out->forgive = 64;
-  out->textures = 0; out->nearest = 0; out->zscale = 1; out->homogeneous = 0; out->census = 0;
+  out->textures = 0; out->nearest = 0; out->zscale = 1; out->homogeneous = 0; out->census = 0; out->background = 0;
   while (*text) {
     const char *end = strchr(text, '\n');
     size_t len = end ? (size_t)(end - text) : strlen(text);
@@ -82,6 +82,10 @@ XenosAppConfReason xenos_app_conf_parse(const char *text, const char *program, X
       out->zscale = (uint32_t)v;
     } else if (!strcmp(word, "census")) {               /* r29 */
       if (!number(value, &out->census)) { out->badLine = n; return XAC_BAD_LINE; }
+    } else if (!strcmp(word, "background")) {           /* r36 */
+      if (!strcmp(value, "on")) out->background = 1;
+      else if (!strcmp(value, "off")) out->background = 0;
+      else { out->badLine = n; return XAC_BAD_LINE; }
     } else if (!strcmp(word, "homogeneous")) {          /* r28 */
       if (!strcmp(value, "on")) out->homogeneous = 1;
       else if (!strcmp(value, "off")) out->homogeneous = 0;
