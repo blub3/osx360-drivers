@@ -1,0 +1,85 @@
+#!/bin/bash
+# bench-run.sh: scalarbench on the G5 or on the Xbox, the same binary (built on the G5, md5 below).
+#   bench-run.sh g5 OUT_DIR        on the G5 with 2 threads; waits for nothing: it refuses when the load
+#                                  is above 0.30 or a process other than the benchmark uses more than 5 %
+#   bench-run.sh xbox OUT_DIR      the altivec queue row: refuses unless the desk's holder is altivec; no
+#                                  Quake, Chess or screen saver running; copies the binary to /tmp/av-sb,
+#                                  runs it with 3 threads (at most 240 s), fetches the output, removes the
+#                                  folder, then the health check without the GPU suite
+#   dry run: DRY=1 SSH=<fake ssh> WD=<work folder there> HEALTH=<stub> HOLDER_FILE=<fake> SB_ARGS="-t 3 -r 1 -q" \
+#            bench-run.sh xbox OUT   (bench-dry.sh)
+#   the rule "other processes": the top 7 by %CPU without kernel_task at most 10 % in all; kernel_task recorded
+set -u
+export LC_ALL=C
+here=$(cd "$(dirname "$0")" && pwd)
+WHERE=${1:?usage: bench-run.sh g5|xbox OUT_DIR}
+OUT=${2:?usage: bench-run.sh g5|xbox OUT_DIR}
+DRY=${DRY:-0}
+SSH=${SSH:-ssh}
+WD=${WD:-/tmp/av-sb}
+COORD=${COORD:-$HOME/Documents/Development/osx360/coordination}
+HOLDER_FILE=${HOLDER_FILE:-$COORD/xbox/HOLDER}
+HEALTH=${HEALTH:-$here/../../tools/host/xbox-health.sh}
+G5BIN=osx360-build/altivec/bench/scalarbench
+BIN_MD5=f090f50303379e2cd95c6c5dd8cecb29      # scalarbench.c built on the G5, gcc-4.0 -arch ppc -mcpu=G3 -O2, 10.4u SDK
+BIN=$OUT/scalarbench.ppc
+
+mkdir -p "$OUT"
+LOG=$OUT/run.log
+log() { echo "$(date +%H:%M:%S) $*" | tee -a "$LOG" >&2; }
+stop() { log "STOP: $*"; rm -f "$BIN"; exit 1; }
+O="-o IgnoreUnknown=UseKeychain -o BatchMode=yes -o ConnectTimeout=10"
+g5() { timeout "${XT:-60}" ssh $O g5 "$@"; }
+x() { timeout "${XT:-60}" "$SSH" $O xbox "$@"; }
+
+log "bench-run start: $WHERE, DRY=$DRY"
+if [ "$WHERE" = g5 ]; then
+  [ "$(g5 "md5 -q '$G5BIN'")" = "$BIN_MD5" ] || stop "the binary on the G5 is not $BIN_MD5"
+  g5 'uptime; sysctl -n vm.loadavg; ps -Ao pcpu,comm -r | head -6' > "$OUT/before.txt" 2>&1 || stop "SSH g5"
+  load=$(sed -n 2p "$OUT/before.txt" | awk '{print $2}')
+  busy=$(awk 'NR>3 && $1+0 > 5 {n++} END {print n+0}' "$OUT/before.txt")
+  log "G5 load $load, processes above 5 %: $busy"
+  awk -v l="$load" 'BEGIN {exit !(l <= 0.30)}' || stop "G5 load $load above 0.30"
+  [ "$busy" = 0 ] || stop "a process above 5 % on the G5"
+  XT=400 g5 "'$G5BIN' -t 2 -r 3" > "$OUT/out.tsv" 2>&1
+  log "G5 run: $(grep '^[CZ]' "$OUT/out.tsv" | tr '\n' ' ')"
+  g5 'uptime' >> "$OUT/after.txt" 2>&1
+  grep -q '^C	checksums agree' "$OUT/out.tsv" && { log "bench-run END: done"; exit 0; }
+  log "bench-run END: checksums or run failed"; exit 1
+fi
+
+[ "$WHERE" = xbox ] || stop "g5 or xbox"
+holder=$(sed -n 's/^thread=//p' "$HOLDER_FILE" 2>/dev/null)
+[ "$holder" = altivec ] || stop "the desk's holder is '${holder:-nobody}', not altivec"
+scp -q $O "g5:$G5BIN" "$BIN" || stop "the binary from the G5"
+[ "$(md5sum "$BIN" | cut -d' ' -f1)" = "$BIN_MD5" ] || stop "the binary here is not $BIN_MD5"
+procs=$(x 'ps -axc -o command') || stop "SSH (ps)"
+echo "$procs" | grep -Eqi 'quake|^chess$|ScreenSaverEngine' && stop "running: $(echo "$procs" | grep -Ei 'quake|^chess$|ScreenSaverEngine' | tr '\n' ' ')"
+x 'date; uptime; sysctl hw.ncpu hw.availcpu hw.cpufrequency; vm_stat | head -6; ps -Ao pcpu,comm -r | head -8' > "$OUT/before.txt" 2>&1 || stop "SSH (state)"
+other=$(awk '/%CPU/ {f=1; next} f && !/kernel_task/ {s += $1} END {printf "%.1f", s}' "$OUT/before.txt")
+ktask=$(awk '/%CPU/ {f=1; next} f && /kernel_task/ {print $1}' "$OUT/before.txt")
+free=$(awk '/Pages free/ {gsub("\\.", "", $3); f=$3} /Pages inactive/ {gsub("\\.", "", $3); i=$3} END {print f + i}' "$OUT/before.txt")
+log "Xbox: kernel_task ${ktask:-0} % CPU, other processes ${other} % (top 7), free + inactive pages $free"
+awk -v o="$other" 'BEGIN {exit !(o <= 10.0)}' || stop "other processes use $other % CPU"
+[ "${free:-0}" -ge 28800 ] || stop "free + inactive pages $free below 28800"
+crashes=$(x 'ls ~/Library/Logs/CrashReporter /Library/Logs/CrashReporter 2>/dev/null | grep -c crash') || true
+log "crash logs before: $crashes"
+x "mkdir -p '$WD' && cat > '$WD/scalarbench'" < "$BIN" || stop "copy"
+[ "$(x "chmod 755 '$WD/scalarbench' && md5 -q '$WD/scalarbench'")" = "$BIN_MD5" ] || stop "md5 there"
+log "copied, md5 there matches; the run starts"
+t0=$(date +%s)
+rc=$(XT=240 x "cd '$WD' && ./scalarbench ${SB_ARGS:--t 3 -r 3} > out.tsv 2> err.txt; echo rc=\$?")
+log "run ended: ${rc:-no answer}, $(( $(date +%s) - t0 )) s"
+x "cat '$WD/out.tsv'" > "$OUT/out.tsv" || log "FAIL fetch out.tsv"
+x "cat '$WD/err.txt'" > "$OUT/err.txt" || log "FAIL fetch err.txt"
+log "fetched: $(grep '^[CZ]' "$OUT/out.tsv" | tr '\n' ' ')"
+x "rm -rf '$WD'" || log "FAIL remove $WD"
+x "ls -d '$WD'" >/dev/null 2>&1 && log "FAIL $WD still there" || log "$WD removed"
+x 'uptime; vm_stat | head -6' > "$OUT/after.txt" 2>&1
+"$HEALTH" --no-gpu-suite --crashes "$crashes" "$OUT/health.txt" >> "$LOG" 2>&1
+rm -f "$BIN"
+log "health: $(tail -1 "$OUT/health.txt" 2>/dev/null)"
+[ "$rc" = rc=0 ] && grep -q '^C	checksums agree' "$OUT/out.tsv" && grep -q 'HEALTH PASS' "$OUT/health.txt" 2>/dev/null &&
+  ! grep -q FAIL "$LOG" && { log "bench-run END: PASS"; exit 0; }
+log "bench-run END: not all steps passed"
+exit 1
