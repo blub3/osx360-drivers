@@ -4,6 +4,8 @@ Non-GPU platform work on Mac OS X 10.4.11 for the Xbox 360 Slim. GPU results sta
 
 ## Next step
 
+**06:46 (2026-12-14): the `a3p` run R1 PASSED (420 min, PIR 0, 2, 4 from the boot under the storm, no hang, HEALTH PASS); the desk released 06:46 with the three still running, the stick's default `a3p` for the lead to restore. Open: `smp6r-run.sh`'s check T2 and T3 to count across midnight (host only); rows 98 and 99 (d29, d30) wait as proposed; what `a3p`'s result means for the default is the lead's and the owner's to decide.**
+
 **23:38 (2026-12-13): the a3p run `R1` is running (three processors since 23:37:02, the main watch until 06:37:17 on 2026-12-14; claim quiet). When it ends: read `R1/exit.code` and `run.log`'s SUMMARY. If it reached the limit: the run's records and check, HEALTH, no restart, no shutdown, no processor stopped or started (the three keep running until the owner decides); release with "three processors still running (PIR 0, 2, 4 from the boot); the stick's default a3p, the lead restores it" and one line to the lead, then log the result. The owner's words for this, through the lead: "Run a3p please." (desk note 23:36:43, after the B3 report) and "Yes, restore au11" (23:41:26, the lead restores the stick under its own claim after the run). On a hang: nothing on the Xbox; the owner's photo first, then the records. The waiting shell can be resumed with `a3p-start.sh --wait session-baseline/2026-12-13-a3p/R1`.**
 
 **23:18 (2026-12-13): the owner's words for tonight's long run (desk note, arrived 23:17:42): "Run a3p. …", to the lead's question about the three processors on `a3p` after the graphics tests. The lead does the stick default, the shutdown, the eject start and `a3p-boot-check.sh`; on its release line: claim, then `OWNER_WORDS=… tools/host/smp6r/a3p-start.sh session-baseline/2026-12-13-a3p/R1 +420` (the scripts are the dry-run versions of `57baa8c`, unchanged; R1 is empty), and the start time to the lead. The `hw26` fallback is not covered by these words. Nothing on the Xbox until then (`gpu` holds it until about 23:40).**
@@ -618,6 +620,40 @@ make -C XenonPlatform OSX_VERSION=tiger DARLING_SHELL= AS=/usr/bin/as \
 ```
 
 - Firmware passes no boot-args and the console has no working NVRAM. Test builds enable a feature with a personality property in the test mkext, for example `XenonPmapStats`.
+
+## 2026-12-14: the `a3p` run PASSED: three processors (PIR 0, 2, 4 from the boot) on the default's drivers ran 420 min under `fork-storm.sh` without a hang (2026-12-13 23:37:02 to 2026-12-14 06:37:18)
+
+**State.**
+- Entry `a3p` (`XA3P.MKE` `67243c9d…`: the default `au11` with only XenonPE's thread mask 0x15 in the plist), booted 2026-12-13 23:33:13 from the eject button, with the cache (64,670 free pages).
+- Kexts: XenonPlatform 0.0.5, XenonPCI 0.0.5, XenonFramebufferTest 0.0.5d3, XenonSATA 0.0.5, XenonEthernet 0.0.6d1, XenonAudio 0.0.5. No Xenos kext, no hang watch, no marks.
+- The owner's words: "Run a3p." (desk note 23:17:42) and "Run a3p please." (23:36:43, after the B3 report).
+
+**Result (measured; `session-baseline/2026-12-13-a3p/R1`):**
+- **TIME UP: 420 min with 3, exit 0.** No STOP.
+- Heartbeats: 12,365, longest gap 3 s. Ping: 122,645 replies, longest reply gap 0.2 s. Stalls 0.
+- The recorder: 25,221 lines from 23:35:58 to 06:36:18 (one a second, 0 gaps over 2 s, `av=3` in every line). Every processor's decrementer advanced in every line: final counts 6,763,217, 6,070,508 and 6,061,187. PIR 1, 3 and 5 stayed parked (0 decrementers).
+- The load: 12,389 bursts of six forks in the watched 420 min. The storm ran on by its own timer to "STORM END 12550 bursts" at 06:41:57 on the Xbox's clock, which is about a minute behind the PC's.
+- The screen saver ran from 23:55:34 to the end and was never stopped. The lock word at 0x5180, read 50,324 times, was not 0 in 55 reads, never twice in a row.
+- **HEALTH PASS** at 06:38 (WindowServer, Finder, Dock, loginwindow; an 8 MiB Ethernet round trip; audio). No panic.log; 3 and 3 processors; up 7:04.
+- **A flaw in the check, not in the run:** `smp6r-run.sh`'s T2 and T3 compare times of day, so they stopped at midnight (1,442 lines from 23:35:58 to 23:59:59). The figures above are counted again over the whole record across midnight.
+
+**What it shows:**
+- **The comparisons:**
+
+  | Compared with | Chance of a clean 420 min |
+  | --- | --- |
+  | The rate of the four with PIR 1 (one hang in 316.3 min) | 26.5 % |
+  | The three with PIR 1, without marks (8.0 min on average, six runs) | 1.6e-23 |
+
+- The mean time to a hang of PIR 0, 2, 4 under the storm is above 140 min (95 %). With `hw18`'s 20 min it is above 147 min.
+- Every hang so far had PIR 0 and PIR 1 both running. This run had no PIR 1, ran on the default's own XenonPlatform (no hang watch, no marks), and did not hang.
+- One run is not a proof: rule 12 still needs the owner's own words for more than one processor.
+
+**Left:**
+- The run's load and recorder ended by their own timers. The storm ended at 06:41:57 on the Xbox's clock; the recorder was gone by 06:46:16 on the PC's. At 06:45 on the Xbox's clock: load averages 1.52 2.89 3.77, 3 and 3 processors, up 7:12.
+- The three processors still run on the `a3p` boot. Nothing was stopped or started, no restart, no shutdown.
+- The stick's default is `a3p`; the lead restores `au11` under its claim (the owner's "Yes, restore au11" of 23:41:26).
+- Not the base state: the base needs a shutdown and an eject start.
 
 ## 2026-12-13: the long run on `a3p` started (three processors PIR 0, 2, 4 from the boot, under `fork-storm.sh`, up to 420 min); the boot check's B3 criterion was wrong and is corrected (23:33 to 23:38 by `date`)
 
