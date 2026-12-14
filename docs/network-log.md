@@ -1178,6 +1178,54 @@ with the Xbox.
   the module speaks the same protocol.
 - Beyond NW-6 by looks (2026-12-06) nothing was done on the wireless module.
 
+## 2026-12-14 20:40: Tiger's checks of `XN1L.MKE` pass; part A, the base on three processors
+
+The lead's slot of 20:37, after `audio` and `altivec` (row 142, released
+20:39:50). My waiter looked at the desk every 90 s from 20:37:28 and claimed
+at 20:40:28. The boot is `l3s` of 16:57:51 (cache boot, BootXCacheHits
+`0xc3`), three processors, 51 kexts, XenonEthernet 0.0.6d1 as booted. The
+stick's `XL3S.MKE` is `e50f827d…`. The Xbox's clock was 32 s behind the PC's.
+The lead's disk probe ran alongside: two python processes, 4020 and 4024,
+left alone.
+
+- **Tiger's checks** (`tiger-check.sh` `09616b47…`, 20:40:48 to 20:40:53),
+  `XN1L.MKE` `cc155032…` against the stick's `XL3S.MKE` (only read):
+  - `mkextunpack`: 10 kexts each; the 9 others identical with `diff -r`,
+    XenonEthernet differs (0.0.6d10, executable `c65e08e8…`).
+  - `kextload -n -t -z`: exit 0, "appears to be valid".
+  - `kextload -n -z -s` at this boot's addresses (IONetworkingFamily
+    `0x1e318000`, IOPCIFamily `0x19285000`, XenonEthernet `0x1e341000`):
+    exit 0, 0 lines naming undefined symbols, 9 symbol files. So
+    `IONetworkInterface::getParameter` links against the running
+    IONetworkingFamily on `l3s` too.
+  - Nothing loaded: 51 kexts before and after, XenonEthernet 0.0.6d1.
+  - **TIGER-CHECK ok.** Files on the Xbox in `~/osx360-network/nw1l/`.
+- **Part A** (`l3s-base.sh` `a614eecf…` from a frozen copy, 20:41:00 to
+  20:43:17; recorded, not judged; the lead's disk probe ran alongside):
+  - A0: XenonEthernet 0.0.6d1, three processors, both Xenos kexts loaded,
+    WindowServer, Finder and Dock 1 each, no screen saver.
+  - A1, 20 ms ping at rest: 1500 of 1500 answered, no deaf window, longest
+    reply 0 ms.
+  - A2, `eth-measure.sh now 64 3`: `nc` **11.20 up and 11.21 down MiB/s**, the
+    three runs alike (22 s each). That is the limit of TCP on 100 Mbit/s
+    (about 11.2), as on 2026-11-25. It is above the prediction (6 to 9.5) and
+    above `rfsh1`'s one processor (9.45, 9.63). SSH 7.54 up, 7.49 down
+    (`rfsh1`: 5.12, 5.22). `top` during `nc`: 70.6 % idle up, 79.6 % down.
+    Processor 0 took about 10,840 external interrupts a second, processor 1
+    4 to 6.
+  - A3, the 20 ms ping beside the transfers: 4841 of 4841, no deaf window,
+    longest reply 6 ms.
+  - A4: SSH works after the transfers. Fails 0.
+  - Released 20:43:31. Nothing loaded; no `nc`; no test files in `/tmp`; the
+    lead's python processes untouched; `~/osx360-network/nw1l/` holds the
+    archive, `tiger-check.sh` and `chk/` (3.8 MB).
+  - The prediction was wrong on the low side: the one-processor numbers it
+    came from were not at the wire's limit, and three processors are. Why
+    one processor was slower on `rfsh1` is not known (the screen copy then is
+    a guess).
+- The owner's "Yes, do ethernet" (20:38:16, the desk's log) is for row 127's
+  sitting tonight, right after these checks; the lead runs the sheet.
+
 ## Next step
 
 0. Leopard: `XenonEthernet/tools/leo-kext-try.sh` (`329f54a`) is the
