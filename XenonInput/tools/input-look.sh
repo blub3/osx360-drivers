@@ -16,6 +16,8 @@
 # dropped, on the Xbox and again here; the Xbox's host name and the account name are replaced by <host>
 # and <user> on the Xbox before anything is printed.
 #
+# Tiger's ioreg has no -r option (the look of 2026-12-14 20:37 lost sections 3 and 4 to it): -c only.
+#
 # Rules: osx360/CLAUDE.md section 4 (a look needs no claim, never while quiet=yes); the `input` thread
 # runs it once, at a time the lead names (docs/threads/input.md).
 set -u
@@ -42,10 +44,10 @@ echo "## 1 system: Mac OS X $(sw_vers -productVersion), kernel $(uname -r); $(da
 uptime | red
 echo "## 2 USB plane (ioreg -p IOUSB -l -w0), named keys only"
 ioreg -p IOUSB -l -w0 | grep -E '\+-o |"(idVendor|idProduct|bcdDevice|bDeviceClass|bDeviceSubClass|bDeviceProtocol|bNumConfigurations|bMaxPacketSize0|Device Speed|locationID|PortNum|USB Address|USB Product Name|USB Vendor Name|Requested Power|Bus Power Available)" = ' | red
-echo "## 3 USB interfaces and the drivers on them (ioreg -r -c IOUSBInterface -l -w0)"
-ioreg -r -c IOUSBInterface -l -w0 | grep -E '\+-o |"(bInterfaceNumber|bInterfaceClass|bInterfaceSubClass|bInterfaceProtocol|bNumEndpoints|bConfigurationValue|idVendor|idProduct)" = ' | red
-echo "## 4 HID devices (ioreg -r -c IOHIDDevice -l -w0)"
-ioreg -r -c IOHIDDevice -l -w0 | grep -E '\+-o |"(Product|Manufacturer|VendorID|ProductID|PrimaryUsagePage|PrimaryUsage|Transport|LocationID|VersionNumber)" = ' | red
+echo "## 3 USB devices, interfaces and the drivers on them (ioreg -c IOUSBInterface -l -w0; USB and HID nodes only)"
+ioreg -c IOUSBInterface -l -w0 | grep -E '\+-o .*<class (IOUSB|IOHID|AppleUSB)|"(bInterfaceNumber|bInterfaceClass|bInterfaceSubClass|bInterfaceProtocol|bNumEndpoints|bConfigurationValue)" = ' | red
+echo "## 4 HID devices (ioreg -c IOHIDDevice -l -w0; HID nodes only)"
+ioreg -c IOHIDDevice -l -w0 | grep -E '\+-o .*<class (IOHID|IOUSBHID)|"(Product|Manufacturer|VendorID|ProductID|PrimaryUsagePage|PrimaryUsage|Transport|LocationID|VersionNumber)" = ' | red
 echo "## 5 system_profiler SPUSBDataType, named lines only"
 system_profiler SPUSBDataType 2>/dev/null | grep -E '^ *(USB( High-Speed)? Bus:|Host Controller (Location|Driver):|PCI Device ID:|Bus Number:|Product ID:|Vendor ID:|Version:|Speed:|Manufacturer:|Location ID:|Current (Available|Required) \(mA\):)|^        [^ ].*:$' | red
 echo "## 6 USB and HID kexts loaded"
@@ -65,7 +67,7 @@ for f in "/Applications/Quake 3/"*.app/Contents/MacOS/*; do
   grep -a -o -E 'in_joystick|joy_[a-z]+|j_(pitch|yaw|side|forward)|IOHIDDevice|IOCreatePlugInInterfaceForService|IOServiceMatching|InputSprocket|ISpInit|ISpStartup|SDL_Joystick[A-Za-z]*|CGGetLastMouseDelta' "$f" | sort | uniq -c
 done
 echo "## 11 what Apple's USB drivers match (IOClass, provider, class keys)"
-for k in IOUSBHIDDriver AppleUSBComposite; do
+for k in IOUSBHIDDriver IOUSBCompositeDriver; do
   p=/System/Library/Extensions/IOUSBFamily.kext/Contents/PlugIns/$k.kext/Contents/Info.plist
   [ -f "$p" ] || { echo "# $k: no plist"; continue; }
   echo "# $k"
