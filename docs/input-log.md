@@ -87,10 +87,21 @@ Marks: [measured], [read], [inferred], [unknown], as in `docs/input-controller-s
 - **Open:** the triggers. The pad left 2 s after the last stick movement, so they may not have been pulled; if they were, the trigger bytes are not where the sources put them (byte 4 and 5 of the report), although buttons (bytes 2, 3) and sticks (6 to 13) of the same report decode correctly. Asked of the owner through the lead at 21:38.
 - Reported to the lead at about 21:38 in 8 lines.
 
+## 2026-12-14 21:50: the owner on I2, and a new task: padview
+
+- **The owner, 21:50:14** (desk note, relayed by the lead): "Sorry, I think I forgot the triggers, The ring of light showed one connected controller. A small tool with all buttons shown and lighting up when pressed would be perfect. I will be away for some minutes. Please continue on everything".
+- So I2's C4 is **not tried**, not a decoding fault: the verdict stays FAIL as the criteria say, and the triggers are still owed. The LED command worked by the owner's eye (one quadrant lit). Row 145 says so.
+- **New task from the lead (from the owner's wish), before I3:** `padview`, a Tiger program in the console user's session that shows the pad: the 15 buttons lighting while pressed, the two sticks as moving dots, the two triggers as bars, the slot and the status from the packets. The lead's conditions: built on the G5 for Tiger on PowerPC (10.4 SDK; Cocoa or Carbon, verified on the G5 first); a replay mode first (recorded packets from tonight's run), which is also its test; the reader is `padread`'s code with the same open, configure and put-back, the put-back also on quit and on a signal; started in the console user's session as `gpu`'s tools start GUI programs (read only); nothing in /System or /Library, the app in a folder of `input`'s in the home folder; no kext; its row with criteria first; a fake-ssh dry run; then the minutes and the owner's steps to the lead. It is also the triggers' test.
+
 ## Next step
 
-I1 passed on the Xbox at 21:13 (row 144). I2 ran at 21:34 (row 145): a pad read under Tiger, all but the triggers; the triggers wait for the owner's word on whether they were pulled.
+I1 passed (21:13, row 144). I2 ran (21:34, row 145): a pad read under Tiger; the triggers were not tried (the owner, 21:50).
 
-1. **I1:** done, PASS (21:13).
-2. **I2:** ran 21:34 (C4 FAIL on the triggers only). On the owner's answer: if the triggers were not pulled, a short run for the triggers alone (`I2_SECONDS=60`, its row first); if they were, read the raw report bytes while a trigger is pulled (a `padread` that prints the raw report on change), on the host first.
-3. **I3 on the host:** `padkeys` (I2's reader posting key and mouse events from a mapping file, in the console user's session, as `desk-drive` does), its mapping written down, its row and a fake-ssh dry run.
+1. **padview** (the lead's task of 21:51, from the owner's wish). The plan:
+   - the reader moved out of `padread.c` into a shared `padusb.c` (open, configure only if unconfigured, the pad interfaces, async reads on a CFRunLoop, the put-back of study 7.1), used by padview and later padkeys; `padread` stays as tested;
+   - drawing in plain Quartz (CGContext), so the same code draws into the window and, headless, into a PNG (`--snapshot`), which is the test on the G5 over SSH: no window server needed;
+   - a replay mode that feeds recorded packets: tonight's report, join and leave lines from `docs/input-i2-2026-12-14.md`, encoded back into 29-byte packets;
+   - a Cocoa shell (NSApplication, one window, a custom view, a 30 Hz timer), no nib; quit, SIGTERM, SIGINT, SIGHUP and an auto-quit after N s all run the put-back; a summary (buttons seen, axes min and max, triggers max) at quit for the criteria;
+   - how `gpu` starts GUI programs on Tiger: read its tools first (`tools/gpu/*.sh`, `desk-drive`), read only;
+   - the app in `~/osx360-input/` on the Xbox; its row (the owner's view of each control; the state after quit equals before) and a fake-ssh dry run.
+2. **I3** (`padkeys`) after padview, on the shared reader.
