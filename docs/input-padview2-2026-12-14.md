@@ -3,7 +3,7 @@
 `XenonInput/tools/padview-run.sh --go` (at `6a288b4`, padview build `fe7a96026c62c354d6056c169ee9eb05`: the text fix of
 row 152), under the claim of 22:34. The owner was at the console ("Can you please show again", 22:34:55). The default
 `l3s`, boot 21:11:22.
-**The owner's eye** (22:36:38, through the lead): "The text is right now, everything reacts". And about 22:42 (desk note):
+**The owner's eye** (22:36:38, through the lead): "The text is right now, everything reacts". And at 22:44:04 (desk note):
 "I tested it again after I send the message. Everything worked." That covers the controls used after 22:36:38: the 12
 buttons, both triggers and the sticks in the record below.
 **Result:**
