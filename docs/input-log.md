@@ -311,7 +311,7 @@ Marks: [measured], [read], [inferred], [unknown], as in `docs/input-controller-s
 - **If the owner saw nothing again:** the next build shows the bytes sent and their result in the slot's box (the
   lead's word).
 
-## 2026-12-14 23:17 to 23:24: the owner's two wishes in the P3 build (row 156)
+## 2026-12-14 23:17 to 23:19: the owner's two wishes in the P3 build (row 156)
 
 - **`padusb_presence(slot)`:** Linux xpad's presence inquiry, `08 00 0f c0 00 ...` (12 bytes on the slot's OUT pipe),
   with its own buffer and completion line.
