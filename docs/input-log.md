@@ -192,17 +192,25 @@ Marks: [measured], [read], [inferred], [unknown], as in `docs/input-controller-s
   - the window's `mouseDown:` path (no click can be posted on the G5 from here);
   - rumble on a pad.
 
+## 2026-12-14 22:51 to 23:00: P2 on the Xbox (row 154): PASS
+
+- **The owner:** 22:51:33, "Then run the padview test with Identify and Rumble". One pad.
+- **Run:** claimed 22:51, released 22:55:26; record `docs/input-p2-2026-12-14.md`.
+- **Result: P2 PASS.**
+  - Identify: 3 clicks, LED 0x0.
+  - Rumble: 6 clicks, on and off 0x0, each off 0.51 to 0.53 s after its on. These were the first rumble writes
+    [measured: the pipe took them; the shake is the owner's to say].
+  - Only slot 0 sent packets.
+- **The Tiger window's own picture:** slot 0 "a pad", slots 1 to 3 "no pad, nothing received", Identify and Rumble
+  enabled.
+- **Packets:** the pad left at 7.7 s and joined at 13.7 s, so the LED was sent at the join as well.
+
 ## Next step
 
 I1 passed (21:13, row 144). I2 ran (21:34, row 145): a pad read under Tiger; the triggers were not tried (the owner, 21:50).
 
-1. **P2, row 154:**
-   - The runner has P2's judged lines; `PV_P2=1` gives the verdict; build `42450b0a` is pinned; fake cases 25 of 25.
-   - Waits for the lead's slot with the owner and one pad.
-   - Found on the host: mawk under the host's locale reads 26.600 as 26, so decimal awk work runs under LC_ALL=C.
-   - After the run:
-     - the record `docs/input-p2-2026-12-14.md`;
-     - row 154's RAN line;
-     - the owner's eye and hand from the lead.
-   - Then the two-pad row when the owner has a second pad.
-2. **P3 to P5** in the order of `docs/input-padview-plan.md`.
+1. **P2 done** (row 154 PASS). Add the owner's eye and hand to the record when the lead passes them on. The two-pad row
+   waits for a second pad: both boxes live, Identify tells them apart, one leaving leaves the other.
+2. **P3, the mapping file** (`docs/input-padview-plan.md`): a text file in `~/osx360-input`, with a quake3 default
+   profile, read and shown in padview, no key sent yet.
+3. **P4 and P5** in the order of `docs/input-padview-plan.md`.
