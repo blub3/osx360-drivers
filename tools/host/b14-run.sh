@@ -8,6 +8,7 @@
 #   5. dock-burst 300 private, dock-burst 300, health. The kernel's XenosGPU lines of the runs kept.
 #   6. Release, with what is loaded.
 #   b14-run.sh [--dry]
+case " $* " in *" --dry "*) ;; *) "$(dirname "$0")/../gpu/one-cpu.sh" --cpu-only || exit 1;; esac   # 2026-12-14: the default has three processors; this script loads XenosGPU by hand
 set -u
 here=$(cd "$(dirname "$0")/../.." && pwd); top=$(cd "$here/.." && pwd); work=$top/gpu-work/b14
 desk=$top/coordination/xbox/desk.sh
