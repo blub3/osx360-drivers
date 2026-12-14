@@ -28,6 +28,8 @@ int padusb_led(int slot);
 int padusb_led_cmd(int slot, int command);
 /* Sends a slot's rumble command once: large and small 0 to 255; 0 and 0 stops it (never blocked by a pending "on"). */
 int padusb_rumble(int slot, int large, int small);
+/* Asks the receiver whether a pad is linked on the slot (Linux xpad's presence inquiry): a linked pad sends its join. */
+int padusb_presence(int slot);
 /* Returns 0 when every put-back step returned ok and the interfaces are as found. Safe to call twice. */
 int padusb_close(void);
 /* The number of slots reading, and the interfaces counted before the open. */

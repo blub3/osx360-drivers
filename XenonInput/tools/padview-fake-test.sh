@@ -81,6 +81,10 @@ live_log() {
     has two-pads && echo "  30.000 slot 1 report: buttons a; lt 0 rt 0; left 0 0; right 0 0"
   fi
   if has p3; then
+    echo "   0.290 presence inquiry on 4 slots (the start)"
+    for k in 0 1 2 3; do echo "   0.300 slot $k presence inquiry: 0x00000000"; done
+    has no-answer || echo "   0.450 slot 0 join (08 80)"
+    echo "   5.000 slot 0 Xbox button: its box lights"
     if has map-error; then echo "padmap: padmap.txt: line 9: unknown key \"periodd\"; Send stays off"; else echo "padmap: padmap.txt; profiles quake3"; fi
     has no-click || echo "  40.000 click: Send"
     echo "  40.000 send: on, profile quake3"
@@ -207,12 +211,13 @@ CASES=(
   "p2 rumble-late|--go|input|1|+P2b FAIL|+off later than 1 s 1|+P2 FAIL"
   "p2 two-pads|--go|input|1|+P2c FAIL: slots that sent packets: 2|+P2 FAIL"
   "p2 no-join|--go|input|0|+V3 FAIL|+P2 PASS by V1"
-  "p3 pass|--go|input|0|+P3 PASS by V1, V2, V6, V7, P2c, P3a to P3e|+P3b PASS: Send clicks 2, Send on 1, on without a click 0|+P3c PASS: keys or buttons left down 0|+TextEdit open exit 0|+TextEdit quit, not saved|+OWNER: TextEdit opens"
+  "p3 pass|--go|input|0|+P3 PASS by V1, V2, V6, V7, P2c, P3a to P3f|+P3f PASS: presence inquiry on 4 slots at the start, results 4, not 0x0 0; a join 0.16 s after it|+Xbox button presses: 1|+P3b PASS: Send clicks 2, Send on 1, on without a click 0|+P3c PASS: keys or buttons left down 0|+TextEdit open exit 0|+TextEdit quit, not saved|+OWNER: the pad ON before the start"
   "p3 map-error|--go|input|1|+P3a FAIL|+P3 FAIL"
   "p3 no-click|--go|input|1|+P3b FAIL: Send clicks 1, Send on 1, on without a click 1|+P3 FAIL"
   "p3 unpaired|--go|input|1|+P3c FAIL: keys or buttons left down 1|+P3 FAIL"
   "p3 no-moves|--go|input|1|+P3d FAIL|+P3 FAIL"
   "p3 post-error|--go|input|1|+P3e FAIL: post errors 1|+P3 FAIL"
+  "p3 no-answer|--go|input|1|+P3f FAIL: presence inquiry on 4 slots at the start, results 4, not 0x0 0; a join none s|+P3 FAIL"
 )
 
 want=" $* "

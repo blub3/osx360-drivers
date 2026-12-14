@@ -68,6 +68,7 @@ struct slotview {
   int rumbling;             /* a rumble "on" sent; off at rumble_off */
   double rumble_off, flash_until;
   int ident;                /* 1: the ring rotates (Identify), until ident_end; then the quadrant again */
+  double guide_until;       /* the pad's Xbox button was pressed: its box lights until then */
   double ident_end, back_until;
 };
 
@@ -143,8 +144,13 @@ static void on_packet(void *ctx, int slot, const uint8_t *p, unsigned n) {
       break;
     case PAD_REPORT: {
       char names[128];
+      uint16_t before = v->st.buttons;
       v->seen.reports++;
       pad_decode(p + 4, &v->st);
+      if ((v->st.buttons & 0x0004) && !(before & 0x0004)) { /* the Xbox button: the pad's box lights (which pad is which) */
+        v->guide_until = t + 1.5;
+        fprintf(lg, "%8.3f slot %d Xbox button: its box lights\n", t, slot);
+      }
       pad_seen_add(&v->seen, &v->st);
       if (!v->present) { v->present = v->ever = 1; v->join_t = t; v->no_join = v->seen.joins == 0; }
       v->rtimes[v->rhead] = t;
@@ -482,6 +488,14 @@ static void map_load(void) {
   free(text);
 }
 
+/* A pad that is already linked shows at once: the presence inquiry on every slot (at the start and by "Rescan"). */
+static void rescan(const char *why) {
+  int i;
+  fprintf(lg, "%8.3f presence inquiry on %d slots (%s)\n", pkt_now(), live && open_rc == 0 ? padusb_slots() : 0, why);
+  if (!(live && open_rc == 0)) { fprintf(lg, "%8.3f rescan (no device: nothing sent)\n", pkt_now()); return; }
+  for (i = 0; i < padusb_slots() && i < 4; i++) padusb_presence(i);
+}
+
 /* ---- the slot strip (P2): four boxes, each with Identify and Rumble ---- */
 
 static void strip_rects(int i, CGRect *box, CGRect *ident, CGRect *rumble) {
@@ -523,7 +537,8 @@ static void draw_strip(CGContextRef c, double w, double h) {
     double qa0 = qa[i];
     strip_rects(i, &box, &id, &ru);
     path_rrect(c, box.origin.x, box.origin.y, box.origin.x + box.size.width, box.origin.y + box.size.height, 8);
-    if (t < v->flash_until) CGContextSetRGBFillColor(c, 0.2, 0.32, 0.2, 1);
+    if (t < v->guide_until) CGContextSetRGBFillColor(c, 0.16, 0.3, 0.55, 1);
+    else if (t < v->flash_until) CGContextSetRGBFillColor(c, 0.2, 0.32, 0.2, 1);
     else CGContextSetRGBFillColor(c, 0.13, 0.13, 0.16, 1);
     if (i == shown) CGContextSetRGBStrokeColor(c, 0.35, 0.6, 0.9, 1);
     else CGContextSetRGBStrokeColor(c, 0.3, 0.3, 0.34, 1);
@@ -543,11 +558,12 @@ static void draw_strip(CGContextRef c, double w, double h) {
     else snprintf(line, sizeof line, v->ever ? "the pad left" : "no pad");
     text(c, box.origin.x + 8, box.origin.y + 40, 10, -1, v->present ? C_ON.r : C_DIM.r, v->present ? C_ON.g : C_DIM.g,
          v->present ? C_ON.b : C_DIM.b, line);
-    if (v->ident) snprintf(line, sizeof line, "ring: rotating, %.1f s more", v->ident_end - t);
+    if (t < v->guide_until) snprintf(line, sizeof line, "Xbox button: this pad");
+    else if (v->ident) snprintf(line, sizeof line, "ring: rotating, %.1f s more", v->ident_end - t);
     else if (t < v->back_until) snprintf(line, sizeof line, "ring: light %d again", i + 1);
     else if (v->last_t >= 0) snprintf(line, sizeof line, "last %.1f s ago, %.0f reports/s", t - v->last_t, rate(v, t));
     else snprintf(line, sizeof line, "nothing received");
-    if (v->ident || t < v->back_until) text(c, box.origin.x + 8, box.origin.y + 27, 10, -1, 1, 1, 1, line);
+    if (v->ident || t < v->back_until || t < v->guide_until) text(c, box.origin.x + 8, box.origin.y + 27, 10, -1, 1, 1, 1, line);
     else text(c, box.origin.x + 8, box.origin.y + 27, 9, -1, C_DIM.r, C_DIM.g, C_DIM.b, line);
     small_button(c, id, t < v->flash_until, enabled, "Identify");
     small_button(c, ru, v->rumbling, enabled, "Rumble");
@@ -562,8 +578,9 @@ static void draw_strip(CGContextRef c, double w, double h) {
     text(c, 108, PIC_H + 10, 10, -1, pm_ok ? C_LIT.r : 1, pm_ok ? C_LIT.g : 0.5, pm_ok ? C_LIT.b : 0.4, line);
     if (send_on) {
       snprintf(line, sizeof line, "%s%s", dry_send ? "dry, " : "", send_last[0] ? send_last : "nothing sent yet");
-      text(c, w - 12, PIC_H + 10, 10, 1, C_DIM.r, C_DIM.g, C_DIM.b, line);
+      text(c, w - 104, PIC_H + 10, 10, 1, C_DIM.r, C_DIM.g, C_DIM.b, line);
     }
+    small_button(c, CGRectMake(w - 92, PIC_H + 5, 80, 18), 0, live && open_rc == 0, "Rescan");
   }
 }
 
@@ -647,6 +664,12 @@ static void handle_click(double x, double y) {
   if (CGRectContainsPoint(CGRectMake(12, PIC_H + 5, 84, 18), p)) {
     fprintf(lg, "%8.3f click: Send\n", pkt_now());
     send_set(!send_on);
+    dirty = 1;
+    return;
+  }
+  if (CGRectContainsPoint(CGRectMake(W - 92, PIC_H + 5, 80, 18), p)) {
+    fprintf(lg, "%8.3f click: Rescan\n", pkt_now());
+    rescan("Rescan");
     dirty = 1;
     return;
   }
@@ -945,6 +968,7 @@ static int crop_png(const char *in, const char *rect, const char *outp) {
   if (live) {
     open_rc = padusb_open(lg, on_packet, NULL);
     fprintf(lg, "padview: padusb_open %d\n", open_rc);
+    if (open_rc == 0) rescan("the start");
     fflush(lg);
   }
   t = [NSTimer scheduledTimerWithTimeInterval:1.0 / 30 target:self selector:@selector(tick:) userInfo:nil repeats:YES];

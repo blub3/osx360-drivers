@@ -311,6 +311,24 @@ Marks: [measured], [read], [inferred], [unknown], as in `docs/input-controller-s
 - **If the owner saw nothing again:** the next build shows the bytes sent and their result in the slot's box (the
   lead's word).
 
+## 2026-12-14 23:17 to 23:24: the owner's two wishes in the P3 build (row 156)
+
+- **`padusb_presence(slot)`:** Linux xpad's presence inquiry, `08 00 0f c0 00 ...` (12 bytes on the slot's OUT pipe),
+  with its own buffer and completion line.
+- **padview:**
+  - sends the presence inquiry to every slot right after the configure, and on a "Rescan" button (the send row's right
+    end);
+  - a report with the Xbox button newly pressed lights that pad's box blue for 1.5 s ("Xbox button: this pad").
+- **G5 build `924b8497`** (112,820 bytes):
+  - a replay with an Xbox button press lit slot 1's box; a Rescan click in a replay logged "nothing sent";
+  - the picture was checked by eye;
+  - P3's dry replay is unchanged.
+- **`padview-run.sh`:** pinned to `924b8497`, with P3f: the inquiry's results 0x0 and a join within 3 s; the owner
+  switches the pad on before the start.
+- **`padview-fake-test.sh`:** 32 of 32.
+- **Row 156** updated. Not on the Xbox yet: whether the receiver answers the inquiry with a join [unknown until the
+  row].
+
 ## Next step
 
 I1 passed (21:13, row 144). I2 ran (21:34, row 145): a pad read under Tiger; the triggers were not tried (the owner, 21:50).
@@ -319,21 +337,8 @@ I1 passed (21:13, row 144). I2 ran (21:34, row 145): a pad read under Tiger; the
    - Row 154 PASS. The owner, 22:55:17: "Padview worked, rumble worked. I closed the app we can continue". The rumble
      was felt; the ring on Identify is not named in those words, so it stays open.
    - The two-pad row waits for a second pad: both boxes live, Identify tells them apart, one leaving leaves the other.
-2. **Row 155 PASS**, the rotation seen (the owner, 23:14:27: "Now everything works."). **Now: two wishes of the owner
-   into the P3 build, then row 156** (the lead, 23:1x: build both, test on the host and the G5, tell the lead with the
-   row's number).
-   - **A pad already linked shows at once:**
-     - Linux xpad's `xpad_inquiry_pad_presence` (read in the source: 1470 to 1497 and 1871 to 1882) sends 12 bytes
-       `08 00 0f c0 00 00 00 00 00 00 00 00` on the slot's OUT pipe when the input starts. Its comment says this
-       "will force the controller to resend connection packets".
-     - `padusb_presence(slot)`, with its own buffer; padview sends it to the four slots right after the configure, and
-       again on a "Rescan" button in the send row. Log `slot N presence inquiry sent/result`.
-     - A join that answers gets its LED as now. Record what comes back.
-     - Runner: P3f, a join within 3 s of the inquiry when the pad is on and linked at the start (the owner switches
-       it on before).
-   - **The Xbox button lights its box:** a report with bit 0x0004 newly set marks the slot for 1.5 s (the box blue,
-     "Xbox button"). Log `slot N Xbox button`.
-   - Then: rebuild, re-pin, replay pictures, fake cases, row 156's text updated, and tell the lead.
+2. **Row 156** (presence inquiry, the Xbox button's box, Send into TextEdit; build `924b8497`) waits for the lead's
+   slot with the owner and one pad (ON before the start). After it: the record, the RAN line, and the owner's words.
 3. **Then the Quake 3 row**, with gpu or by the lead's word: Send on in Quake 3's window on Apple's renderer, walk and
    look around for a minute. Open questions [unknown]:
    - whether Quake 3 takes posted mouse moves when it holds the pointer;

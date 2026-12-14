@@ -26,7 +26,7 @@ set -u
 
 VID=${PV_VID:-1118}   # 0x045e
 PID=${PV_PID:-682}    # 0x02aa
-MD5=${PV_MD5:-76f32616de3457edd2e9e25ffd7fe856}   # padview as built on the G5 on 2026-12-14 (108,652 bytes; the rotating Identify; P3 with the binds read in q3config.cfg)
+MD5=${PV_MD5:-924b8497ed5da758a322ec1b7f56a6b2}   # padview as built on the G5 on 2026-12-14 (112,820 bytes; P3, the presence inquiry and Rescan, the Xbox button's box)
 SECS=${PV_SECONDS:-300}
 LIVE_TIMEOUT=${PV_LIVE_TIMEOUT:-$(( SECS + 120 ))}
 REPLAY_TIMEOUT=${PV_REPLAY_TIMEOUT:-90}
@@ -325,7 +325,8 @@ main() {
     [ -n "${PV_START_AT:-}" ] && wait=$(( PV_START_AT - $(date +%s) ))
     echo "## 4 live: padview opens the receiver at $(date -d "@$(( $(date +%s) + (wait > 0 ? wait : 0) ))" '+%H:%M:%S') (${wait} s from now), up to ${SECS} s"
     if [ "$P3" = 1 ]; then
-      echo "OWNER: TextEdit opens, then \"padview\"; press a pad button (its box shows \"a pad\"); click \"Send: off\" (it turns on);"
+      echo "OWNER: the pad ON before the start (no battery pull); TextEdit opens, then \"padview\": the pad's box shows \"a pad\" by itself;"
+      echo "OWNER: press the pad's Xbox button (its box lights blue); click \"Send: off\" (it turns on);"
       echo "OWNER: click into TextEdit's page; press A, B, X, Y (space, c, return, tab), push the left stick (w a s d), move the"
       echo "OWNER: right stick (the pointer moves); click into padview, click \"Send: on\" (off); Cmd-Q; say what TextEdit shows"
     elif [ "$P2" = 1 ]; then
@@ -445,11 +446,20 @@ main() {
   echo "P3d $p3d: pointer moves ${mv:-0} (at least 1)"
   grep -q 'CGPost[A-Za-z]* error' "$out/live.log" || p3e=PASS
   echo "P3e $p3e: post errors $(grep -c 'CGPost[A-Za-z]* error' "$out/live.log")"
+  # P3f: the presence inquiry at the start (Linux xpad's), and a pad already linked answering with its join within 3 s
+  local p3f=FAIL
+  set -- $(LC_ALL=C awk '/presence inquiry on [0-9]+ slots \(the start\)/ { t0 = $1; n = $5 }
+                         / presence inquiry: 0x/ { r++; if ($NF != "0x00000000") bad++ }
+                         / slot [0-3] join / { if (t0 != "" && j == "" && $1 - t0 <= 3.0) j = $1 - t0 }
+                         END { printf "%s %d %d %s\n", (n == "" ? 0 : n), r, bad, (j == "" ? "none" : sprintf("%.2f", j)) }' "$out/live.log")
+  [ "$1" -ge 1 ] && [ "$2" -ge "$1" ] && [ "$3" = 0 ] && [ "$4" != none ] && p3f=PASS
+  echo "P3f $p3f: presence inquiry on $1 slots at the start, results $2, not 0x0 $3; a join $4 s after it (within 3 s)"
+  echo "Xbox button presses: $(grep -c ' Xbox button: its box lights' "$out/live.log"); Rescan clicks: $(grep -c 'click: Rescan$' "$out/live.log")"
   local all=$(( $(date +%s) - t0 ))
   if [ "$P3" = 1 ]; then
     if [ $v1 = PASS ] && [ $v2 = PASS ] && [ $v6 = PASS ] && [ $v7 = PASS ] && [ $p2c = PASS ] && [ $p3a = PASS ] && [ $p3b = PASS ] &&
-       [ $p3c = PASS ] && [ $p3d = PASS ] && [ $p3e = PASS ]; then
-      echo "P3 PASS by V1, V2, V6, V7, P2c, P3a to P3e (${all} s; $(date '+%H:%M:%S'))"; return 0
+       [ $p3c = PASS ] && [ $p3d = PASS ] && [ $p3e = PASS ] && [ $p3f = PASS ]; then
+      echo "P3 PASS by V1, V2, V6, V7, P2c, P3a to P3f (${all} s; $(date '+%H:%M:%S'))"; return 0
     fi
     echo "P3 FAIL (${all} s; $(date '+%H:%M:%S'))"; return 1
   fi

@@ -23,7 +23,8 @@ struct uslot {
   int index, opened, reading, writing, errors;
   UInt8 number, in_pipe, out_pipe;
   UInt16 in_max;
-  int rwriting[2];
+  int rwriting[2], pwriting;
+  UInt8 pres[12];
   UInt8 buf[64], led[12], rum[2][12]; /* rum[1]: "on", rum[0]: "off", each its own buffer so "off" is never blocked */
 };
 
@@ -149,6 +150,30 @@ int padusb_led_cmd(int slot, int command) {
 }
 
 int padusb_led(int slot) { return padusb_led_cmd(slot, 2 + slot); }
+
+static void pres_done(void *refcon, IOReturn result, void *arg0) {
+  struct uslot *s = (struct uslot *)refcon;
+  (void)arg0;
+  s->pwriting = 0;
+  fprintf(lg, "%8.3f slot %d presence inquiry: 0x%08x\n", now(), s->index, result);
+}
+
+/* The presence inquiry of Linux xpad (xpad_inquiry_pad_presence: 08 00 0f c0 00 ... , 12 bytes on the slot's OUT pipe;
+ * "This will force the controller to resend connection packets") [read in the source on 2026-12-14]: a pad that is
+ * already linked answers with its join, so it shows without being switched off and on. */
+int padusb_presence(int slot) {
+  struct uslot *s;
+  IOReturn kr;
+  if (slot < 0 || slot >= nslots || closing) return -1;
+  s = &slots[slot];
+  if (!s->opened || !s->out_pipe || s->pwriting) return -1;
+  memset(s->pres, 0, sizeof s->pres);
+  s->pres[0] = 0x08; s->pres[2] = 0x0f; s->pres[3] = 0xc0;
+  kr = (*s->intf)->WritePipeAsync(s->intf, s->out_pipe, s->pres, sizeof s->pres, pres_done, s);
+  if (kr == kIOReturnSuccess) s->pwriting = 1;
+  fprintf(lg, "%8.3f slot %d presence inquiry sent: 08 00 0f c0 00 00 00 00 00 00 00 00, 0x%08x\n", now(), s->index, kr);
+  return kr == kIOReturnSuccess ? 0 : -1;
+}
 
 static int count_interfaces(void) {
   IOUSBFindInterfaceRequest req;
