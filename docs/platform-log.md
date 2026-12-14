@@ -641,7 +641,7 @@ make -C XenonPlatform OSX_VERSION=tiger DARLING_SHELL= AS=/usr/bin/as \
   - **`system.log`:** the last line is at the Xbox's 16:23. Nothing of any source follows until the boot: not the GUI restart's lines, not `gpu`'s two sudo lines (16:25:02, 16:26:44).
   - **The disk:** `gpu`'s `GPU-OFF` (written 16:25:02) is on it; its conf written at 16:26:44 is not. `gpu`'s GUI restart took 102 s, against 8 to 10 s in 42 earlier ones.
   - **Other facts:** the Quake install medium was a USB disk, mounted 15:26 with KernelEventAgent "low disk" lines 15:26:14 to 15:26:38. No Quake or Chess process held XenosGPU memory. 2 minutes into the new boot `vm_stat` gave free 22,071, active 19,494, inactive 19,091 and wired 8,976 pages.
-- **My reading (sent 17:05):** user space stalled while the kernel stayed alive, from about 16:25. Not a processor hang: 30 minutes of ping against `hw14`'s at most 3.
+- **My reading (sent before 17:03 by `date`; the message's header said 17:05, my estimate):** user space stalled while the kernel stayed alive, from about 16:25. Not a processor hang: 30 minutes of ping against `hw14`'s at most 3.
   - **The slow onset:** the 102-s GUI restart and no syslog line after 16:24 point to memory pressure (paging) more than a sudden disk death.
   - **The disk:** `GPU-OFF` on the disk shows it still wrote at 16:25:02.
   - **No GPU leak:** no XenosGPU memory was held.
