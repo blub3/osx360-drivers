@@ -157,11 +157,51 @@ Marks: [measured], [read], [inferred], [unknown], as in `docs/input-controller-s
 - **Cause, confirmed:** the window's own context on Tiger has a text matrix that is not the identity. Resetting it
   before each label fixes the size. The fresh bitmaps of `cacheDisplayInRect` and of `--snap` never had the fault.
 
+## 2026-12-14 22:34 to 22:45: the owner's second look (row 149 again, the fixed build)
+
+- **The owner:**
+  - 22:34:55: "Can you please show again".
+  - 22:36:38: "The text is right now, everything reacts".
+- **Run:** claimed 22:34, released 22:38:15; record `docs/input-padview2-2026-12-14.md`.
+- **Result:**
+  - V1, V2, V6, V7 PASS. Ended by the owner's Cmd-Q at 76.9 s; interfaces 0 before and after.
+  - Both triggers 255.
+  - 12 of 15 buttons: the Xbox button and both stick clicks not pressed.
+  - Left y reached only -13143; right x only -12118..1806.
+- **Finding** [measured]: after `SetConfiguration(1)` the pad, already on, sent nothing for 55.4 s. Then it sent reports
+  with no join packet and no info packet before them. In I2 and in row 149 the join came at 0.3 s and 4.4 s.
+  - So padview must not wait for a join: a slot is present from its first report. padview already does this, so the
+    window showed the pad.
+  - The LED command, sent only on a join, was not sent. P2's Identify gives it by hand.
+  - Why the pad was silent for 55 s is not known [unknown].
+
 ## Next step
 
 I1 passed (21:13, row 144). I2 ran (21:34, row 145): a pad read under Tiger; the triggers were not tried (the owner, 21:50).
 
-1. **P1, the owner's second look** (the lead names the slot): `padview-run.sh --go` with the fixed build, with both
-   triggers and every button this time. Or the owner opens `~/osx360-input/padview.app` by hand: it reads for 300 s,
-   and Cmd-Q puts the receiver back.
-2. **P2 to P5** in the order of `docs/input-padview-plan.md`; each console run gets its own row.
+1. **P2, four slots** (host first; the lead's word of 22:37: build on the host, tell the lead before anything needs the owner, and how many pads). The design, in `padview.m`:
+   - **Window:** grows to about 640 x 520. A strip of four slot boxes across the top. Each box shows:
+     - "slot N (light N+1)";
+     - present or not; "no join seen" when a report came first;
+     - the seconds since the last packet;
+     - the reports per second over the last 2 s (a ring of the last 64 report times per slot);
+     - its ring quadrant;
+     - two buttons, Identify and Rumble.
+   - **Picture:** the pad below shows the selected slot (a click on a box); by default, the last that sent.
+   - **Clicks:** an NSView `mouseDown:` with hit rectangles kept from the drawing. No NSButton, so the drawing stays one
+     Quartz function that `--snap` can also picture.
+   - **Identify:** `padusb_led(slot)`. Allowed without a join; padusb's `led` checks only that the slot is open.
+   - **Rumble:** a new `padusb_rumble(slot, large, small)` writes 12 bytes `00 01 0f c0 00 L S 00 00 00 00 00`
+     [read: Linux xpad, not yet tried] on the slot's interrupt-out pipe. A one-shot timer 0.5 s later writes it again
+     with 0 and 0. The quit path also writes 0 and 0 to every slot that rumbled, before the put-back.
+   - **Strength:** low (0x40 and 0x40).
+   - **Replay and `--snap`:** a made-up four-slot file draws all four boxes. `--click X,Y` in `--snap` mode tests the
+     hit rectangles without a device.
+   - **Log lines:** `slot N identify: ...`, `slot N rumble on/off: 0x...`.
+   - **Criteria for its row:**
+     - with one pad: its box shows present, the time and the rate; the three other boxes show "no pad"; Identify
+       lights its quadrant (the owner's eye); Rumble is felt and stops by itself within 1 s (the owner's hand); the
+       put-back as row 149;
+     - with two pads: both boxes live; Identify tells them apart; a leave on one leaves the other.
+     - First row with one pad; the second pad when the owner has one at hand (the lead asks).
+2. **P3 to P5** in the order of `docs/input-padview-plan.md`.
