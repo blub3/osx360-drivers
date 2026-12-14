@@ -34,6 +34,17 @@ int main(void) {
   conf("program /Users/Shared/gl-check-old\nrows top\n", P, XAC_NOT_NAMED, "a longer name is another program");
   conf("program gl-check\nrows top\n", P, XAC_BAD_LINE, "a relative path");
   conf("program /Users/Shared/gl-check extra\nrows top\n", P, XAC_BAD_LINE, "a third word");
+  /* r33: a quoted path with spaces */
+  conf("program \"/Applications/Quake 3/Quake3.app/Contents/MacOS/Quake3\"\nrows top\n", "/Applications/Quake 3/Quake3.app/Contents/MacOS/Quake3",
+       XAC_OK, "a quoted path with a space");
+  conf("program \"/Applications/Quake 3/Quake3.app/Contents/MacOS/Quake3\"  \nrows top\n", "/Applications/Quake 3/Quake3.app/Contents/MacOS/Quake3",
+       XAC_OK, "spaces after the quote");
+  conf("program \"/Applications/Quake 3/Quake3\"\nrows top\n", "/Applications/Quake 3/Quake3.app/Contents/MacOS/Quake3", XAC_NOT_NAMED,
+       "a quoted path of another program");
+  conf("program \"/Applications/Quake 3/Quake3\nrows top\n", P, XAC_BAD_LINE, "no closing quote");
+  conf("program \"/Applications/Quake 3/Quake3\" x\nrows top\n", P, XAC_BAD_LINE, "a word after the quote");
+  conf("program \"Quake 3/Quake3\"\nrows top\n", P, XAC_BAD_LINE, "a quoted relative path");
+  conf("program \"/Users/Shared/gl-check\"\nrows top\n", P, XAC_OK, "a quoted path without spaces");
   conf("program /Users/Shared/gl-check\nrows middle\n", P, XAC_BAD_LINE, "rows middle");
   conf("program /Users/Shared/gl-check\nrows top\ndepth on\n", P, XAC_DEPTH, "depth on refused");
   conf("program /Users/Shared/gl-check\nrows top\ndepth off\n", P, XAC_OK, "depth off");

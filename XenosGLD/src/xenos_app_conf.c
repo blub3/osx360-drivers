@@ -40,6 +40,16 @@ XenosAppConfReason xenos_app_conf_parse(const char *text, const char *program, X
     text += len + (end ? 1 : 0);
     if (strchr(line, '#')) *strchr(line, '#') = 0;
     got = sscanf(line, "%31s %999s %1s", word, value, extra);
+    if (got >= 2 && !strcmp(word, "program") && value[0] == '"') {
+      /* r33 (2026-12-14, Quake 3 in "/Applications/Quake 3"): a program path in double quotes may hold spaces; nothing but
+         spaces after the closing quote, no quote inside */
+      const char *open = strchr(line, '"'), *close = strchr(open + 1, '"');
+      size_t k;
+      if (close == NULL || (size_t)(close - open - 1) >= sizeof value) { out->badLine = n; return XAC_BAD_LINE; }
+      for (k = 1; close[k]; k++) if (close[k] != ' ' && close[k] != '\t' && close[k] != '\r') { out->badLine = n; return XAC_BAD_LINE; }
+      memcpy(value, open + 1, (size_t)(close - open - 1)); value[close - open - 1] = 0;
+      got = 2;
+    }
     if (got <= 0) continue;                                 /* empty */
     if (got != 2) { out->badLine = n; return XAC_BAD_LINE; }
     if (!strcmp(word, "program")) {

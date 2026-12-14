@@ -292,6 +292,16 @@ uint32_t xenos_gld_app_enter(uint32_t index, const uint32_t *args) {
                 (rs.stencilFail != 0x1e00 || rs.stencilDepthFail != 0x1e00 || rs.stencilPass != 0x1e00));
       refused = xenos_raster_draw(x->frame, slot, list, count, &s, &rs, unitOf(state, &s, &tu)) != XR_OK || (depth && !hooks.allowDepth);
     }
+    if (refused && hooks.line) {
+      /* r32 (queue 123): a refused drawing, the first 16 of the program: its slot and arguments, whether its vertices were read,
+         the recorder's reason, depth (Chess's frames were refused with the recorder's reason 0) */
+      static int32_t told;
+      if (OSAtomicIncrement32(&told) <= 16) {
+        const uint32_t words[9] = {context, x->policy.frames, slot, args[1], args[2], args[3], count, (uint32_t)x->frame->reason,
+                                   (uint32_t)depth | (uint32_t)hooks.allowDepth << 1};
+        hooks.line('D', "app refused call", words, 9);
+      }
+    }
     to = act(x, xenos_app_call(&x->policy, refused || x->frame->reason != XR_OK, depth), stock);
     if (to == 0 && hooks.depthShadow && writes) {      /* r20: Apple draws its depth, colour masked, through shadowCall */
       x->shadowStock = stock;
