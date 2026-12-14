@@ -133,6 +133,50 @@ The tasks of `docs/GPU-DRIVER-ROADMAP.md`. Update a row exactly as the rows abov
 
 Newest first.
 
+### 2026-12-14 17:06–17:20: the stall's evidence, the screen-saver guard, saver-wake, the Quake 3 plan (host only)
+
+- **The stall (the lead's reading of the Xbox's disk, 17:12; inferred, one case):** system.log holds 2,069 NUL bytes after
+  the sudo line of the Xbox's 16:23:16; /etc/ttys, its backup and windowserver_last.log (16:24:10 to 16:24:12) reached the
+  disk, my conf of host 16:26:44 did not. So most likely a sync at or after 16:24:12 never finished and no write reached
+  the disk after it; programs ran from memory until they needed the disk. The GUI stop began at the Xbox's 16:24:10, with
+  the screen saver probably running since 15:58:25. Whether the GUI stop or the saver caused it is not shown. The root
+  volume had 93.8 GB free.
+- **Guard (`2c4a87d`, `shared:`):** xbox-gui.sh's stop and restart refuse while ScreenSaverEngine runs; XBOX_GUI_WAKE
+  is tried first. chess.sh (`f053b63`) and flurry.sh (`e293a61`) keep the restart's whole output; q3.sh and chess.sh
+  record vm_stat's free and wired pages. Queue rows 126 to 131 carry the saver note.
+- **saver-wake (`tools/gpu/saver-wake.c`):** the pointer one pixel aside and back, 50 ms apart, as the console user over
+  SSH (as desk-drive). For `XBOX_GUI_WAKE=~/saver-wake` once it is on the Xbox. G5 build from clean (10.4u SDK, -Wall
+  -Werror) `0ee3e51576756ce2cba3833efb99fc27`, `~/osx360-build/gpu/wake/`; imports CGEventCreate, CGEventGetLocation,
+  CGPostMouseEvent (ApplicationServices, Tiger's 10.4 API) and libSystem; usage exit 2 checked on the G5. Not run on the
+  Xbox: whether a posted move ends Tiger's saver is to be measured (row W below).
+- **Quake 3's context and swap path (plan; from the GPL source 1.32 and our App GLD):**
+  - Known: the game never makes its context current, uses the CGL macros (each GL call goes to the context's dispatch
+    directly) and ends a frame with CGLFlushDrawable. The App GLD's window check (`refreshWindow`,
+    xenos_gld_app_gpu.c:79) needs GLEngine's context and takes it from CGLGetCurrentContext; rows 129 and 130 refused the
+    window with reason 3 (the current context's state is not the game's).
+  - The frame end needs no helper: CGLFlushDrawable goes through GLEngine to the GLD's flush or swap slot, where the App
+    GLD already ends its frame (xenos_gld_app.c:212-236). q3-flush and the flat namespace are dropped (row 131: the game
+    did not run under it). To be confirmed by the slot counts of row Q1.
+  - The change (GLD r34, host): find GLEngine's context without the current context. At the GLD's create-context call,
+    and at a drawable's first refresh, look for a word that points to a GLEngine context: among create-context's
+    arguments, then in the first 256 bytes of the renderer's context; a candidate E counts only if E+0x160c holds the same
+    GL state and E+0x1624 is 0x50 (all reads through vm_read_overwrite, as now). Keep it per drawable; use it when the
+    current context is missing or differs (reasons 2 and 3). New log line "app engine" (context, where found: argument
+    i or offset o, E). Host test: fake layouts (found by argument, by offset, not found, a wrong state), and the existing
+    tests unchanged. No new import.
+  - Rows not yet written (each needs a slot; the screen saver off and checked before each, vm_stat in the records):
+    - **W:** saver-wake under a running saver (the owner at the console or the saver started by the test): ScreenSaverEngine
+      gone within 10 s, pointer where it was. Then xbox-gui.sh with XBOX_GUI_WAKE.
+    - **E1:** gl-winbuf (makes its context current) under r34, logging only: in all five window shapes the engine found
+      by the new search equals CGLGetCurrentContext's.
+    - **Q0:** Quake 3's timedemo on Apple's renderer again, with the saver off (127b's 1.33 fps may include the saver).
+    - **Q1:** Quake 3 windowed through r34, logging only: an "app engine" line, "app window" and no window refusal;
+      the counts of the finish, flush and swap slots per frame (the frame end).
+    - **Q2 (after Q1):** the GPU path on, as Chess's rows: which calls are refused, then frames on the GPU.
+
+- **Next step:** no Xbox work until the lead names a slot. On the host: GLD r34 (the engine search above) with its
+  tests; then the U2 probe and the would-be-move count (decision 40) before any S2 code.
+
 ### 2026-12-14 13:30–16:33: S1 (stencil), Chess's vertex count, Quake 3's first starts; a hang
 
 - **S1, App GLD r30 (`92b24ba`):** the recorder takes GL's stencil test on the GPU's 8 stencil bits (every function and
@@ -156,7 +200,7 @@ Newest first.
   `xbox-gui.sh start` (the lead's word, 17:03:26: desktop after 8.1 s; HEALTH PASS 17:03:49). GPU-OFF removed; vm_stat free
   16,279, wired 9,677 pages after the GUI start. The stall's cause is open (the lead: the disk path is a candidate). q3.sh and
   chess.sh now record vm_stat, chess.sh the GUI restart's whole output (`f053b63`). Desk released 17:04.
-- **Next step:** no Xbox work until the lead names a slot. On the host: (1) for Quake 3, a window check that does not
+- **Was next step:** no Xbox work until the lead names a slot. On the host: (1) for Quake 3, a window check that does not
   need the current context (the GLEngine context found from the renderer context or the drawable, U2-style probe on
   Chess first) and a frame end from the GLD's own CGLFlushDrawable path (or the dispatch's swap slot); (2) for Chess, row
   124 again (which calls are refused); (3) the U2 probe and the would-be-move count (decision 40) before any S2 code.
