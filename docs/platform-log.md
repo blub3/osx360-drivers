@@ -642,7 +642,7 @@ make -C XenonPlatform OSX_VERSION=tiger DARLING_SHELL= AS=/usr/bin/as \
   - The logger hung inside that read; I killed it at 16:34:34 on the lead's STOP (its stop file was written at 16:34:22).
 - **The lead's facts:** TCP port 22 still connects and ping answers. So the kernel's network input runs while user space does not answer.
 - **Hypotheses sent to the lead:**
-  - **The TLB-lock hang as seen: unlikely.** In all six such hangs ping died too, because the others spin with interrupts off at their next `tlbie`.
+  - **The TLB-lock hang as seen: unlikely** (sent at 16:36). **Corrected at 16:41 (the lead's correction, checked against my records):** not excluded. In `hw14`'s hang (six processors, 2026-12-08, entry "`hw14` Part 2: HANG") the last user-space line was at 18:01:24 and the SSH banner timed out at 18:01:43, but pings were still answered at 18:01:58; my ping from 18:04:30 got none. That hang took user space first and the network 34 s to about 3 min later. Here pings answered for 8+ min. If they stop before the owner's look, the picture is `hw14`'s; if they last, the disk, memory or a held lock is more likely.
   - **The disk path gone: fits** (USB SSD/EHCI or its interrupt). The network needs no disk; sshd's exec and every page-in wait.
   - **Free memory exhausted: fits too.** For example, wired GPU memory not freed after Quake was killed by pid, then Chess with App GLD r33. Mbufs have their own pool.
   - **A kernel lock held by a stuck GPU user client:** fits only if exec needs that lock.
