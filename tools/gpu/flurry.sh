@@ -33,7 +33,7 @@ if [ "${FL_OPEN:-0}" = 1 ]; then
 fi
 say "2) GPU-OFF + GUI restart (the desktop on software)"
 xbox "sudo touch $OFF" || exit 1
-[ $DRY = 1 ] || "$here/tools/host/xbox-gui.sh" restart | tail -1
+[ $DRY = 1 ] || "$here/tools/host/xbox-gui.sh" restart 2>&1 | tee -a "$out/steps.txt" | tail -1
 run() {   # NAME 'CONF EXTRA LINES': 20 s of Flurry
   if [ "${FL_OPEN:-0}" = 1 ]; then START='open /tmp/fl/FlurryRun.app'; else START="(GL_RESOURCES=/tmp/fl/f-app/ $ENGINE -module Flurry > /tmp/fl/$1.out 2>&1 &)"; fi
   say "3) $1: the configuration, then Flurry for 20 s"
@@ -46,7 +46,7 @@ run control 'enter 1000000\n'
 run app 'textures on\nenter 1\nbackoff 1\nnearest 64\n'
 say "4) the way back: conf and GPU-OFF removed, GUI restart"
 xbox "sudo rm -f $CONF $OFF; ls $CONF $OFF 2>&1 | grep -c 'No such' | sed 's/^/absent: /'"
-[ $DRY = 1 ] || "$here/tools/host/xbox-gui.sh" restart | tail -1
+[ $DRY = 1 ] || "$here/tools/host/xbox-gui.sh" restart 2>&1 | tee -a "$out/steps.txt" | tail -1
 say "5) counts"
 for n in control app; do
   [ -f "$out/lines-$n.txt" ] || continue
