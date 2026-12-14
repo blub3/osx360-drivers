@@ -28,23 +28,32 @@ EXTRA=$(printf '%s' "${CH_EXTRA:-}" | sed 's/;/\\n/g'); [ -n "$EXTRA" ] && EXTRA
 # CH_QUIT=1 (2026-12-14): Chess is asked to quit by an Apple Event (then gldDestroyContext and gldTerminateLibrary write the
 # slot counts, which a kill loses); killed if it still runs 3 s later
 QUIT=${CH_QUIT:-0}; case $QUIT in 0|1) ;; *) echo "chess: CH_QUIT is 0 or 1"; exit 2;; esac
+# CH_SWAP and CH_SWAP_MD5 (2026-12-14, queue 117): the swap helper (tools/gpu/swap-finish.c) on the G5; the wrapper then puts it
+# into Chess (both runs) by DYLD_INSERT_LIBRARIES: glFinish before each CGLFlushDrawable, so the App GLD sees each frame's end
+# CH_REDRAW_MS (queue 118): the helper's redraw timer, each visible window redrawn every N ms (0: none)
+SWAP=${CH_SWAP:-}; SWAP_MD5=${CH_SWAP_MD5:-}; SWAP_ENV=; REDRAW=${CH_REDRAW_MS:-0}
+case $REDRAW in 0|[2-9][0-9]|[1-9][0-9][0-9]|[1-9][0-9][0-9][0-9]) ;; *) echo "chess: CH_REDRAW_MS 0 or 20 to 9999"; exit 2;; esac
+[ -n "$SWAP" ] && { [ -n "$SWAP_MD5" ] || { echo "chess: CH_SWAP needs CH_SWAP_MD5"; exit 2; }; SWAP_ENV="DYLD_INSERT_LIBRARIES=/tmp/ch/swap-finish.dylib SWAP_FINISH_COUNT=/tmp/ch/swaps.txt SWAP_FINISH_REDRAW_MS=$REDRAW"; }
 CONF=/Library/OSX360/XenosGLDApp.conf; OFF=/Library/OSX360/GPU-OFF
 xbox() { if [ $DRY = 1 ]; then echo "DRY xbox: $1" | cut -c1-220; else timeout 180 ssh $S -n xbox "$1"; fi; }
 say() { echo "== $(date +%H:%M:%S) $*" | tee -a "$out/steps.txt"; }
 [ $DRY = 1 ] && out=$(mktemp -d)
 mkdir -p "$out"
 say "1) stage /tmp/ch (renderer folder and wrapper)"
-xbox "ps -axco command | grep -qx Chess && { echo 'Chess already runs'; exit 1; }; rm -rf /tmp/ch && mkdir -p /tmp/ch/f-app && cd /tmp/ch && for b in /System/Library/Frameworks/OpenGL.framework/Resources/*.bundle; do n=\`basename \$b\`; case \$n in $LEFT|GLDriverXenos*.bundle) ;; *) ln -s \"\$b\" f-app/\$n;; esac; done && mkdir f-app/GLDriverXenosApp.bundle && mkdir -p ChessRun.app/Contents/MacOS && printf '#!/bin/sh\\nGL_RESOURCES=/tmp/ch/f-app/ exec $PROG > /tmp/ch/run.out 2>&1\\n' > ChessRun.app/Contents/MacOS/ChessRun && chmod 755 ChessRun.app/Contents/MacOS/ChessRun && printf '<?xml version=\\\"1.0\\\" encoding=\\\"UTF-8\\\"?>\\n<plist version=\\\"1.0\\\"><dict><key>CFBundleExecutable</key><string>ChessRun</string><key>CFBundleIdentifier</key><string>org.osx360.chessrun</string><key>CFBundlePackageType</key><string>APPL</string></dict></plist>\\n' > ChessRun.app/Contents/Info.plist && echo staged" || exit 1
+xbox "ps -axco command | grep -qx Chess && { echo 'Chess already runs'; exit 1; }; rm -rf /tmp/ch && mkdir -p /tmp/ch/f-app && cd /tmp/ch && for b in /System/Library/Frameworks/OpenGL.framework/Resources/*.bundle; do n=\`basename \$b\`; case \$n in $LEFT|GLDriverXenos*.bundle) ;; *) ln -s \"\$b\" f-app/\$n;; esac; done && mkdir f-app/GLDriverXenosApp.bundle && mkdir -p ChessRun.app/Contents/MacOS && printf '#!/bin/sh\\n$SWAP_ENV GL_RESOURCES=/tmp/ch/f-app/ exec $PROG > /tmp/ch/run.out 2>&1\\n' > ChessRun.app/Contents/MacOS/ChessRun && chmod 755 ChessRun.app/Contents/MacOS/ChessRun && printf '<?xml version=\\\"1.0\\\" encoding=\\\"UTF-8\\\"?>\\n<plist version=\\\"1.0\\\"><dict><key>CFBundleExecutable</key><string>ChessRun</string><key>CFBundleIdentifier</key><string>org.osx360.chessrun</string><key>CFBundlePackageType</key><string>APPL</string></dict></plist>\\n' > ChessRun.app/Contents/Info.plist && echo staged" || exit 1
 if [ $DRY = 1 ]; then echo "DRY copy g5:$APP to xbox:/tmp/ch/f-app/GLDriverXenosApp.bundle/GLDriverXenosApp ($APP_MD5)"; else
   (set -o pipefail; timeout 60 ssh $S -n g5 "cat $APP" | timeout 60 ssh $S xbox "cat > /tmp/ch/f-app/GLDriverXenosApp.bundle/GLDriverXenosApp && [ \$(md5 -q /tmp/ch/f-app/GLDriverXenosApp.bundle/GLDriverXenosApp) = $APP_MD5 ]") || { echo "chess: App GLD copy"; exit 1; }
 fi
+if [ -n "$SWAP" ]; then if [ $DRY = 1 ]; then echo "DRY copy g5:$SWAP to xbox:/tmp/ch/swap-finish.dylib ($SWAP_MD5)"; else
+  (set -o pipefail; timeout 60 ssh $S -n g5 "cat $SWAP" | timeout 60 ssh $S xbox "cat > /tmp/ch/swap-finish.dylib && [ \$(md5 -q /tmp/ch/swap-finish.dylib) = $SWAP_MD5 ]") || { echo "chess: swap helper copy"; exit 1; }
+fi; fi
 say "2) GPU-OFF + GUI restart (the desktop on software)"
 xbox "sudo touch $OFF" || exit 1
 [ $DRY = 1 ] || "$here/tools/host/xbox-gui.sh" restart | tail -1
 run() {   # NAME 'CONF EXTRA LINES' (each run its own wrapper copy: in queue 86 a second `open` of the same wrapper started nothing)
   say "3) $1: the configuration, then Chess for $SECONDS_RUN s"
   xbox "printf 'program $PROG\nrows top\ndepth off\n$2' > /tmp/ch/conf && sudo cp /tmp/ch/conf $CONF && sudo chown root:wheel $CONF && sudo chmod 644 $CONF && cat $CONF" | tee -a "$out/steps.txt"
-  xbox "cd /tmp/ch && cp -R ChessRun.app ChessRun-$1.app && sed -i '' s/org.osx360.chessrun/org.osx360.chessrun.$1/ ChessRun-$1.app/Contents/Info.plist && ls /var/tmp/xenos-gld.*.log 2>/dev/null | sort > /tmp/ch/before-$1.txt; open /tmp/ch/ChessRun-$1.app; sleep $SECONDS_RUN; screencapture -x /tmp/ch/shot-$1.png; ps -axco pid,command | awk '\$2 == \"Chess\" {print \$1}' > /tmp/ch/pid-$1; echo \"pid \$(cat /tmp/ch/pid-$1)\"; [ -s /tmp/ch/pid-$1 ] && { if [ $QUIT = 1 ]; then osascript -e 'tell application \"Chess\" to quit' >/dev/null 2>&1; sleep 3; ps -axco command | grep -qx Chess && kill \$(cat /tmp/ch/pid-$1); else kill \$(cat /tmp/ch/pid-$1); fi; }; sleep 2; ps -axco command | grep -cx Chess | sed 's/^/still running: /'; ls /var/tmp/xenos-gld.*.log 2>/dev/null | sort | comm -13 /tmp/ch/before-$1.txt - > /tmp/ch/logs-$1.txt; cat /tmp/ch/logs-$1.txt" | tee -a "$out/steps.txt"
+  xbox "cd /tmp/ch && cp -R ChessRun.app ChessRun-$1.app && sed -i '' s/org.osx360.chessrun/org.osx360.chessrun.$1/ ChessRun-$1.app/Contents/Info.plist && ls /var/tmp/xenos-gld.*.log 2>/dev/null | sort > /tmp/ch/before-$1.txt; open /tmp/ch/ChessRun-$1.app; sleep $SECONDS_RUN; screencapture -x /tmp/ch/shot-$1.png; ps -axco pid,command | awk '\$2 == \"Chess\" {print \$1}' > /tmp/ch/pid-$1; echo \"pid \$(cat /tmp/ch/pid-$1)\"; [ -s /tmp/ch/pid-$1 ] && { if [ $QUIT = 1 ]; then osascript -e 'tell application \"Chess\" to quit' >/dev/null 2>&1; sleep 3; ps -axco command | grep -qx Chess && kill \$(cat /tmp/ch/pid-$1); else kill \$(cat /tmp/ch/pid-$1); fi; }; sleep 2; ps -axco command | grep -cx Chess | sed 's/^/still running: /'; [ -f /tmp/ch/swaps.txt ] && { echo \"swap helper: \$(cat /tmp/ch/swaps.txt)\"; mv /tmp/ch/swaps.txt /tmp/ch/swaps-$1.txt; }; ls /var/tmp/xenos-gld.*.log 2>/dev/null | sort | comm -13 /tmp/ch/before-$1.txt - > /tmp/ch/logs-$1.txt; cat /tmp/ch/logs-$1.txt" | tee -a "$out/steps.txt"
   [ $DRY = 1 ] || timeout 60 ssh $S -n xbox "cat /tmp/ch/shot-$1.png" > "$out/shot-$1.png"
   [ $DRY = 1 ] || timeout 60 ssh $S -n xbox 'for f in `cat /tmp/ch/logs-'$1'.txt`; do cat "$f"; done' > "$out/gld-$1.log"
 }

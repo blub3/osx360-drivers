@@ -133,7 +133,8 @@ typedef struct {
    set by the App GLD from its configuration ("nearest N", N/65536 texel). */
 extern double xenos_raster_nearest_offset;
 extern double xenos_raster_z_scale;        /* r25: a vertex's z times this (1: as given) */
-extern float xenos_raster_refused_z;       /* r25: the z (scaled, with offset) of the last vertex refused for its depth range */
+extern float xenos_raster_refused_z;       /* r25: the z (scaled, with offset) of the last vertex refused for its depth range;
+                                              r27: also the q of the last vertex refused as projective */
 /* Bytes of vertex memory and of texture memory the frame needs. */
 uint32_t xenos_raster_vertex_bytes(const XenosRaster *r);
 uint32_t xenos_raster_texture_bytes(const XenosRaster *r);

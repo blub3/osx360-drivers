@@ -175,7 +175,8 @@ uint32_t xenos_gld_app_enter(uint32_t index, const uint32_t *args) {
       if (!wasGpu && hooks.line) {                     /* A1b: an Apple frame and the recorder's reasons (G-03's, texture) */
         uint32_t words[6] = {context, x->policy.frames, (uint32_t)x->frame->reason, (uint32_t)x->frame->textureReason,
                              (uint32_t)x->policy.moved, 0};
-        if (x->frame->reason == XR_DEPTH_RANGE) memcpy(&words[5], &xenos_raster_refused_z, 4);   /* r25: the z's float bits */
+        if (x->frame->reason == XR_DEPTH_RANGE || (x->frame->reason == XR_TEXTURE && x->frame->textureReason == XT_PROJECTIVE))
+          memcpy(&words[5], &xenos_raster_refused_z, 4);   /* r25: the z's float bits; r27: the q's */
         hooks.line('D', "app apple frame", words, 6);
       }
     }

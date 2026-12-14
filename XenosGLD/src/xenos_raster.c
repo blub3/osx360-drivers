@@ -282,7 +282,7 @@ XenosRasterReason xenos_raster_draw(XenosRaster *r, uint32_t slot, const uint8_t
     /* +0x0c is 1/w (g03p). w other than 1 (work-ahead): colours and texture coordinates perspective-correct; a textured
        triangle only where one level and filter are GL's choice over all of it (xenos_texture_choose_w, else XT_PERSPECTIVE). */
     if (v[i].w != 1.0f && (!(v[i].w > 1e-6f) || !(v[i].w < 1e6f))) return refuse(r, XR_PERSPECTIVE);
-    if (textured && v[i].q != 1.0f) return refuseTexture(r, XT_PROJECTIVE);
+    if (textured && v[i].q != 1.0f) { xenos_raster_refused_z = v[i].q; return refuseTexture(r, XT_PROJECTIVE); }   /* r27: its q */
   }
   for (t = 0; t < triangles; t++) {
     uint32_t k[3], provoking, j;
