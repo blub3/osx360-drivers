@@ -319,10 +319,21 @@ I1 passed (21:13, row 144). I2 ran (21:34, row 145): a pad read under Tiger; the
    - Row 154 PASS. The owner, 22:55:17: "Padview worked, rumble worked. I closed the app we can continue". The rumble
      was felt; the ring on Identify is not named in those words, so it stays open.
    - The two-pad row waits for a second pad: both boxes live, Identify tells them apart, one leaving leaves the other.
-2. **Row 155 ran (P2 PASS)**; the owner's word on the ring is open. If the ring did not rotate: the bytes and results
-   go into the slot's box (next build), and the cause is open [unknown: the pad's firmware, or the LED command]. **Row
-   156** (Send into TextEdit) waits for the lead's slot with the owner and one pad; the runner and its build
-   `76f32616` are ready.
+2. **Row 155 PASS**, the rotation seen (the owner, 23:14:27: "Now everything works."). **Now: two wishes of the owner
+   into the P3 build, then row 156** (the lead, 23:1x: build both, test on the host and the G5, tell the lead with the
+   row's number).
+   - **A pad already linked shows at once:**
+     - Linux xpad's `xpad_inquiry_pad_presence` (read in the source: 1470 to 1497 and 1871 to 1882) sends 12 bytes
+       `08 00 0f c0 00 00 00 00 00 00 00 00` on the slot's OUT pipe when the input starts. Its comment says this
+       "will force the controller to resend connection packets".
+     - `padusb_presence(slot)`, with its own buffer; padview sends it to the four slots right after the configure, and
+       again on a "Rescan" button in the send row. Log `slot N presence inquiry sent/result`.
+     - A join that answers gets its LED as now. Record what comes back.
+     - Runner: P3f, a join within 3 s of the inquiry when the pad is on and linked at the start (the owner switches
+       it on before).
+   - **The Xbox button lights its box:** a report with bit 0x0004 newly set marks the slot for 1.5 s (the box blue,
+     "Xbox button"). Log `slot N Xbox button`.
+   - Then: rebuild, re-pin, replay pictures, fake cases, row 156's text updated, and tell the lead.
 3. **Then the Quake 3 row**, with gpu or by the lead's word: Send on in Quake 3's window on Apple's renderer, walk and
    look around for a minute. Open questions [unknown]:
    - whether Quake 3 takes posted mouse moves when it holds the pointer;

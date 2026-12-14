@@ -16,7 +16,9 @@ default `l3s`, boot 21:11:22.
   0, button downs 0, moves 0".
 - A pair of "other" packets, `00 f8 01 00` then `00 f8 02 00`, came at 24, 61, 111 and 217 s (not interpreted).
 **End:** the owner's Cmd-Q at 224 s; interfaces 0 before and after; HEALTH PASS.
-**The owner's eye** on the ring: through the lead, added below when said.
+**The owner** (23:14:27, desk note): "Now everything works." So the rotation was seen. Two wishes came with it:
+- a pad that is already linked when padview opens should show at once, without taking the battery out;
+- pressing a pad's Xbox button should light its box.
 
 The runner's output follows; the home folder is written `~`, and the reports that changed are left out.
 
