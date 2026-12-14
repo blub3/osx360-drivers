@@ -44,6 +44,12 @@ public:
   UInt32 deviceInterruptText(char *buffer, UInt32 max, bool readBridge);
 
 private:
+  // d26 (I2): xenon_devirq.c's callbacks for the move's words and its proof (XenonInterruptController.cpp).
+  static void devWriteWord(void *ctx, unsigned int irq, unsigned int word);
+  static void devDrain(void *ctx);
+  static unsigned int devTimeBaseRead(void *ctx);
+  static unsigned int devProveCount(void *ctx);
+
   volatile void       *_mmioMem;
   IOMemoryMap         *_bridgeMmioMap;
   IOMemoryMap         *_biuMmioMap;

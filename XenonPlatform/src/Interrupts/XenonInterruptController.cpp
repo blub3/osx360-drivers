@@ -62,8 +62,10 @@ static volatile UInt32 sDevOpenWant = 0;
 static volatile UInt32 sDevOpen[kXenonSMPMaxThreads];
 static volatile UInt32 sDevHandled[kXenonSMPMaxThreads];
 static volatile UInt32 sDevGPU[kXenonSMPMaxThreads];
-static UInt32          sDevShadow[kXenonPCIBridgeVectorCount];
+static volatile UInt32 sDevBridge[kXenonSMPMaxThreads];   // d26: of the handled, from a bridge source (the proof)
+static volatile unsigned int sDevShadow[kXenonPCIBridgeVectorCount];   // d26: unsigned int for xenon_devirq.c
 static UInt32          sDevMoves = 0, sDevRefusals = 0, sDevOpenWaitTB = 0, sDevMasked = 0;
+static UInt32          sDevProveTB = 0, sDevProved = 0, sDevUnproved = 0;   // d26 (I2)
 static const char     *sDevLast = NULL;
 
 UInt32 XenonDeviceInterruptPIR(void) {
@@ -340,6 +342,8 @@ IOReturn XenonInterruptController::handleInterrupt(void *refCon, IOService *nub,
     sDevHandled[pir] = sDevHandled[pir] + 1;
     if (vectorIndex == kXenonVectorXenos) {
       sDevGPU[pir] = sDevGPU[pir] + 1;
+    } else if (pciIrq != kXenonVectorInvalid) {   // d26: a bridge source, one word (the proof reads it alone)
+      sDevBridge[pir] = sDevBridge[pir] + 1;
     }
   }
 
@@ -521,6 +525,12 @@ void XenonInterruptController::sendIPI(UInt32 fromPIR, UInt32 toPIR) {
 //   3. Every enabled source is masked; the old thread takes what was already delivered to it, for
 //      10 ms (it stays at its priority and handles device vectors: PIR 0 always, an open secondary
 //      too). Then each source still enabled in the shadow is connected to the new thread.
+// d26 (I2): steps 3 and 4 are xenon_devirq.c's xdi_retarget_all (host-tested), and a move to another
+// thread proves itself here:
+//   4. Up to 5 s (XDI_PROVE_LIMIT_TB) for a vector from a bridge source handled on want (sDevBridge,
+//      one word per thread, counted in handleInterrupt). The run's ping every 0.2 s makes one come.
+//   5. None: the same sequence back to thread 0 in this call, and "moved back: ..." is returned and
+//      shown. The way back needs no request over the network and no disk read.
 // The words are not read here (xhwbeat devirq read does that); the shadow is what was written.
 //
 const char *XenonInterruptController::moveDeviceInterrupts(UInt32 want) {
@@ -573,35 +583,70 @@ const char *XenonInterruptController::moveDeviceInterrupts(UInt32 want) {
   }
 
   UInt32 from = sDevPIR;
+  UInt32 base = (want != 0) ? sDevBridge[want] : 0;   // d26: before any word changes
   sDevPIR = want;
   sync();
-  UInt32 masked = 0;
-  for (UInt32 i = 0; i < kXenonPCIBridgeVectorCount; i++) {
-    if (sDevShadow[i] & XDI_ENABLED) {
-      writeBridgeReg32(kXenonPCIBridgeRegIntBase + (i * sizeof(UInt32)), 0);
-      masked |= 1U << i;
-    }
-  }
-  eieio();
-  sync();
-  UInt32 start = devTimeBase();
-  while ((devTimeBase() - start) < 500000U) {   // 10 ms
-  }
-  for (UInt32 i = 0; i < kXenonPCIBridgeVectorCount; i++) {
-    UInt32 word = sDevShadow[i];
-    if ((masked & (1U << i)) && (word & XDI_ENABLED)) {   // not disabled by Tiger meanwhile
-      word = xdi_retarget(word, want);
-      writeBridgeReg32(kXenonPCIBridgeRegIntBase + (i * sizeof(UInt32)), word);
-      sDevShadow[i] = word;
-    }
-  }
+  UInt32 masked = xdi_retarget_all(sDevShadow, want, devWriteWord, devDrain, this);
   eieio();
   sDevMasked = masked;
   sDevMoves++;
   sDevLast = (want != 0) ? "moved" : "moved back";
   XESYSLOG("Device interrupts moved from PIR %u to PIR %u (bridge IRQs 0x%04x)", (unsigned) from,
            (unsigned) want, (unsigned) masked);
-  return NULL;
+  if (want == 0) {
+    return NULL;
+  }
+
+  // d26 (I2): the proof, in this call. A vector from a bridge source handled on want within 5 s
+  // (the run's ping every 0.2 s makes one come); else the way back right here, the same sequence
+  // to thread 0, so no request over the network or a disk read is needed for it.
+  UInt32 took = xdi_prove_wait(devTimeBaseRead, devProveCount, (void *) (unsigned long) want, base,
+                               XDI_PROVE_LIMIT_TB);
+  sDevProveTB = took;
+  if (took != XDI_PROVE_NONE) {
+    sDevProved++;
+    XESYSLOG("Device interrupts on PIR %u: a bridge vector after %u tb", (unsigned) want, (unsigned) took);
+    return NULL;
+  }
+  sDevUnproved++;
+  sDevPIR = 0;
+  sync();
+  masked = xdi_retarget_all(sDevShadow, 0, devWriteWord, devDrain, this);
+  eieio();
+  sDevMasked = masked;
+  sDevMoves++;
+  sDevLast = "moved back: no device vector from the bridge on the new PIR within 5 s (d26)";
+  XESYSLOG("Device interrupts to PIR %u: no bridge vector within 5 s, moved back to PIR 0 (bridge IRQs 0x%04x)",
+           (unsigned) want, (unsigned) masked);
+  return sDevLast;
+}
+
+//
+// d26: xenon_devirq.c's callbacks. devWriteWord writes bridge IRQ irq's word; devDrain lets the old
+// thread take what was delivered to it (10 ms, as d25); devTimeBaseRead and devProveCount (ctx: the
+// PIR) feed the proof's wait.
+//
+void XenonInterruptController::devWriteWord(void *ctx, unsigned int irq, unsigned int word) {
+  static_cast<XenonInterruptController *>(ctx)->writeBridgeReg32(kXenonPCIBridgeRegIntBase + (irq * sizeof(UInt32)),
+                                                                  word);
+}
+
+void XenonInterruptController::devDrain(void *ctx) {
+  (void) ctx;
+  eieio();
+  sync();
+  UInt32 start = devTimeBase();
+  while ((devTimeBase() - start) < 500000U) {   // 10 ms
+  }
+}
+
+unsigned int XenonInterruptController::devTimeBaseRead(void *ctx) {
+  (void) ctx;
+  return devTimeBase();
+}
+
+unsigned int XenonInterruptController::devProveCount(void *ctx) {
+  return sDevBridge[(unsigned long) ctx];
 }
 
 //
@@ -622,10 +667,15 @@ UInt32 XenonInterruptController::deviceInterruptText(char *buffer, UInt32 max, b
   s.open_wait_tb = sDevOpenWaitTB;
   s.masked       = sDevMasked;
   s.last         = sDevLast;
+  s.prove_limit_tb = XDI_PROVE_LIMIT_TB;   // d26
+  s.prove_tb     = sDevProveTB;
+  s.proved       = sDevProved;
+  s.unproved     = sDevUnproved;
   for (UInt32 p = 0; p < kXenonSMPMaxThreads; p++) {
     s.open[p]    = (p == 0) ? 1 : sDevOpen[p];
     s.handled[p] = sDevHandled[p];
     s.gpu[p]     = sDevGPU[p];
+    s.bridge[p]  = sDevBridge[p];   // d26
   }
   for (UInt32 i = 0; i < kXenonPCIBridgeVectorCount; i++) {
     s.shadow[i] = sDevShadow[i];

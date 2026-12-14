@@ -1,5 +1,5 @@
 /*
- * xenon_devirq.c: d25 (I1), see xenon_devirq.h. No library calls, no 64-bit arithmetic.
+ * xenon_devirq.c: d25 (I1) and d26 (I2), see xenon_devirq.h. No library calls, no 64-bit arithmetic.
  */
 #include "xenon_devirq.h"
 
@@ -47,6 +47,46 @@ const char *xdi_move_check(unsigned int want, unsigned int permitted, unsigned i
         return "refused: a driver handles vector 0x58 (not tested on another PIR)";
     }
     return 0;
+}
+
+unsigned int xdi_retarget_all(volatile unsigned int *shadow, unsigned int pir, xdi_write_fn write,
+                              xdi_drain_fn drain, void *ctx)
+{
+    unsigned int i, word, masked = 0;
+
+    for (i = 0; i < XDI_BRIDGE_COUNT; i++) {
+        if (shadow[i] & XDI_ENABLED) {
+            write(ctx, i, 0);
+            masked |= 1u << i;
+        }
+    }
+    drain(ctx);
+    for (i = 0; i < XDI_BRIDGE_COUNT; i++) {
+        word = shadow[i];
+        if ((masked & (1u << i)) && (word & XDI_ENABLED)) {   /* not disabled by Tiger meanwhile */
+            word = xdi_retarget(word, pir);
+            write(ctx, i, word);
+            shadow[i] = word;
+        }
+    }
+    return masked;
+}
+
+unsigned int xdi_prove_wait(xdi_read_fn tb, xdi_read_fn count, void *ctx, unsigned int base,
+                            unsigned int limit)
+{
+    unsigned int start = tb(ctx), now, c;
+
+    for (;;) {
+        c = count(ctx);
+        now = tb(ctx);
+        if (c != base) {
+            return now - start;
+        }
+        if (now - start >= limit) {
+            return (count(ctx) != base) ? now - start : XDI_PROVE_NONE;
+        }
+    }
 }
 
 static unsigned int put(char *b, unsigned int n, unsigned int max, const char *s)
@@ -152,6 +192,22 @@ unsigned int xdi_format(char *b, unsigned int max, const struct xdi_state *s, co
     n = put(b, n, max, s->last != 0 ? s->last : "none");
     n = putlist(b, n, max, "\nhandled", s->handled, XDI_MAX_PIR);
     n = putlist(b, n, max, "; of them 0x58", s->gpu, XDI_MAX_PIR);
+    n = putlist(b, n, max, "; from the bridge", s->bridge, XDI_MAX_PIR);   /* d26 */
+    n = put(b, n, max, "\nproof: within ");                                  /* d26 */
+    n = putdec(b, n, max, s->prove_limit_tb);
+    n = put(b, n, max, " tb; last took ");
+    if (s->proved == 0 && s->unproved == 0) {
+        n = put(b, n, max, "no proof yet");
+    } else if (s->prove_tb == XDI_PROVE_NONE) {
+        n = put(b, n, max, "none");
+    } else {
+        n = putdec(b, n, max, s->prove_tb);
+        n = put(b, n, max, " tb");
+    }
+    n = put(b, n, max, "; proved ");
+    n = putdec(b, n, max, s->proved);
+    n = put(b, n, max, ", moved back ");
+    n = putdec(b, n, max, s->unproved);
     n = putwords(b, n, max, "\nshadow", s->shadow);
     if (hw != 0) {
         n = putwords(b, n, max, "\nread  ", hw);
