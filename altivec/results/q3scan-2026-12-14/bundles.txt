@@ -1,0 +1,4 @@
+/Applications/Quake 3/Quake3 10.1.app
+/Applications/Quake 3/Quake3 10.2 G4.app
+/Applications/Quake 3/Quake3 10.2.app
+/Applications/Quake 3/Quake3.app

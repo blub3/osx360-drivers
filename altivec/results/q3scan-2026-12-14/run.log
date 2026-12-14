@@ -1,0 +1,15 @@
+20:39:21 q3scan-run start, DRY=0, GAME=/Applications/Quake 3, WD=/tmp/av-q3
+20:39:22 no Quake process
+Mon Dec 14 20:38:49 CET 2026
+20:38  up  3:41, 1 user, load averages: 0.15 0.31 0.40
+20:39:23 crash logs before: 20
+20:39:24 bundles: 4
+20:39:26 copied, md5 there match
+20:39:26 scan starts
+20:39:38 scan ended: rc=0, 12 s
+20:39:39 fetched: 503 lines, err.txt 0 bytes; Z	10.54	89	102754431	errors=0
+20:39:40 /tmp/av-q3 removed
+20:39:41 no Quake process after
+HEALTH PASS
+20:39:50 health: HEALTH PASS
+20:39:50 q3scan-run END: PASS

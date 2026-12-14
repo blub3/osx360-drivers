@@ -1,0 +1,503 @@
+T	vmhaddshs	vmhraddshs	vmladduhm	vmsumubm	vmsummbm	vmsumuhm	vmsumuhs	vmsumshm	vmsumshs	vmuleub	vmulesb	vmuleuh	vmulesh	vmuloub	vmulosb	vmulouh	vmulosh	vsum4ubs	vsum4sbs	vsum4shs	vsum2sws	vsumsws
+F	MacQuake3	pef	ppc	0	190360	6	0	0	0	0	0	0	0	0	0	0	-	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0
+D	Quake3 10.1.app/Contents/MacOS/Quake3	/usr/lib/dyld
+D	Quake3 10.1.app/Contents/MacOS/Quake3	/System/Library/Frameworks/OpenGL.framework/Versions/A/OpenGL
+D	Quake3 10.1.app/Contents/MacOS/Quake3	/System/Library/Frameworks/AppKit.framework/Versions/C/AppKit
+D	Quake3 10.1.app/Contents/MacOS/Quake3	/System/Library/Frameworks/Foundation.framework/Versions/C/Foundation
+D	Quake3 10.1.app/Contents/MacOS/Quake3	/System/Library/Frameworks/CoreAudio.framework/Versions/A/CoreAudio
+D	Quake3 10.1.app/Contents/MacOS/Quake3	/System/Library/Frameworks/IOKit.framework/Versions/A/IOKit
+D	Quake3 10.1.app/Contents/MacOS/Quake3	/System/Library/Frameworks/Carbon.framework/Versions/A/Carbon
+D	Quake3 10.1.app/Contents/MacOS/Quake3	/usr/lib/libSystem.B.dylib
+F	Quake3 10.1.app/Contents/MacOS/Quake3	prog	ppc:0	2	268813	24	0	0	0	24	3	0	0	0	0	0	-	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0
+D	Quake3 10.2 G4.app/Contents/MacOS/Quake3 G4	/usr/lib/dyld
+D	Quake3 10.2 G4.app/Contents/MacOS/Quake3 G4	/System/Library/Frameworks/OpenGL.framework/Versions/A/OpenGL
+D	Quake3 10.2 G4.app/Contents/MacOS/Quake3 G4	/System/Library/Frameworks/AppKit.framework/Versions/C/AppKit
+D	Quake3 10.2 G4.app/Contents/MacOS/Quake3 G4	/System/Library/Frameworks/Foundation.framework/Versions/C/Foundation
+D	Quake3 10.2 G4.app/Contents/MacOS/Quake3 G4	/System/Library/Frameworks/CoreAudio.framework/Versions/A/CoreAudio
+D	Quake3 10.2 G4.app/Contents/MacOS/Quake3 G4	/System/Library/Frameworks/IOKit.framework/Versions/A/IOKit
+D	Quake3 10.2 G4.app/Contents/MacOS/Quake3 G4	/System/Library/Frameworks/Carbon.framework/Versions/A/Carbon
+D	Quake3 10.2 G4.app/Contents/MacOS/Quake3 G4	/usr/lib/libSystem.B.dylib
+F	Quake3 10.2 G4.app/Contents/MacOS/Quake3 G4	prog	ppc:0	2	221416	170	4	4	0	102	14	0	0	0	0	0	-	0	0	0	0	0	0	0	0	0	0	0	0	2	0	0	0	2	0	0	0	0	0
+D	Quake3 10.2.app/Contents/MacOS/Quake3	/usr/lib/dyld
+D	Quake3 10.2.app/Contents/MacOS/Quake3	/System/Library/Frameworks/OpenGL.framework/Versions/A/OpenGL
+D	Quake3 10.2.app/Contents/MacOS/Quake3	/System/Library/Frameworks/AppKit.framework/Versions/C/AppKit
+D	Quake3 10.2.app/Contents/MacOS/Quake3	/System/Library/Frameworks/Foundation.framework/Versions/C/Foundation
+D	Quake3 10.2.app/Contents/MacOS/Quake3	/System/Library/Frameworks/CoreAudio.framework/Versions/A/CoreAudio
+D	Quake3 10.2.app/Contents/MacOS/Quake3	/System/Library/Frameworks/IOKit.framework/Versions/A/IOKit
+D	Quake3 10.2.app/Contents/MacOS/Quake3	/System/Library/Frameworks/Carbon.framework/Versions/A/Carbon
+D	Quake3 10.2.app/Contents/MacOS/Quake3	/usr/lib/libSystem.B.dylib
+F	Quake3 10.2.app/Contents/MacOS/Quake3	prog	ppc:0	2	221264	24	0	0	0	24	2	0	0	0	0	0	-	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0
+D	Quake3.app/Contents/MacOS/Quake3	/usr/lib/dyld
+D	Quake3.app/Contents/MacOS/Quake3	/System/Library/Frameworks/OpenGL.framework/Versions/A/OpenGL
+D	Quake3.app/Contents/MacOS/Quake3	/System/Library/Frameworks/AppKit.framework/Versions/C/AppKit
+D	Quake3.app/Contents/MacOS/Quake3	/System/Library/Frameworks/Foundation.framework/Versions/C/Foundation
+D	Quake3.app/Contents/MacOS/Quake3	/System/Library/Frameworks/CoreAudio.framework/Versions/A/CoreAudio
+D	Quake3.app/Contents/MacOS/Quake3	/System/Library/Frameworks/IOKit.framework/Versions/A/IOKit
+D	Quake3.app/Contents/MacOS/Quake3	/System/Library/Frameworks/Carbon.framework/Versions/A/Carbon
+D	Quake3.app/Contents/MacOS/Quake3	/usr/lib/libstdc++.6.dylib
+D	Quake3.app/Contents/MacOS/Quake3	/usr/lib/libgcc_s.1.dylib
+D	Quake3.app/Contents/MacOS/Quake3	/usr/lib/libSystem.B.dylib
+F	Quake3.app/Contents/MacOS/Quake3	prog	ppc:0	2	210546	0	0	0	0	0	0	0	0	0	0	0	-	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0
+D	pb/pbag.mac	/usr/lib/libSystem.B.dylib
+F	pb/pbag.mac	bundle	ppc:0	8	19122	24	0	0	0	24	2	0	0	0	0	0	-	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0
+D	pb/pbcl.mac	/usr/lib/libSystem.B.dylib
+F	pb/pbcl.mac	bundle	ppc:0	8	42510	24	0	0	0	24	2	0	0	0	0	0	-	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0
+D	pb/pbsv.mac	/usr/lib/libSystem.B.dylib
+F	pb/pbsv.mac	bundle	ppc:0	8	48688	24	0	0	0	24	2	0	0	0	0	0	-	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0
+N	137	664565467
+L	/usr/lib/dyld	dyld	ppc:0	7	69666	3	0	0	0	3	3	0	0	0	0	0	-	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0
+X	/usr/lib/dyld	1	16777234
+D	/System/Library/Frameworks/OpenGL.framework/Versions/A/OpenGL	/System/Library/Frameworks/ApplicationServices.framework/Versions/A/ApplicationServices
+D	/System/Library/Frameworks/OpenGL.framework/Versions/A/OpenGL	/System/Library/Frameworks/IOKit.framework/Versions/A/IOKit
+D	/System/Library/Frameworks/OpenGL.framework/Versions/A/OpenGL	/System/Library/Frameworks/CoreFoundation.framework/Versions/A/CoreFoundation
+D	/System/Library/Frameworks/OpenGL.framework/Versions/A/OpenGL	/System/Library/Frameworks/OpenGL.framework/Versions/A/Libraries/libGLU.dylib
+D	/System/Library/Frameworks/OpenGL.framework/Versions/A/OpenGL	/System/Library/Frameworks/OpenGL.framework/Versions/A/Libraries/libGL.dylib
+D	/System/Library/Frameworks/OpenGL.framework/Versions/A/OpenGL	/usr/lib/libSystem.B.dylib
+L	/System/Library/Frameworks/OpenGL.framework/Versions/A/OpenGL	lib	ppc:0	6	11389	0	0	0	0	0	0	0	0	0	0	0	-	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0
+D	/System/Library/Frameworks/AppKit.framework/Versions/C/AppKit	/System/Library/Frameworks/ApplicationServices.framework/Versions/A/ApplicationServices
+D	/System/Library/Frameworks/AppKit.framework/Versions/C/AppKit	/System/Library/Frameworks/Carbon.framework/Versions/A/Frameworks/HIToolbox.framework/Versions/A/HIToolbox
+D	/System/Library/Frameworks/AppKit.framework/Versions/C/AppKit	/usr/lib/libz.1.dylib
+D	/System/Library/Frameworks/AppKit.framework/Versions/C/AppKit	/System/Library/Frameworks/Foundation.framework/Versions/C/Foundation
+D	/System/Library/Frameworks/AppKit.framework/Versions/C/AppKit	/System/Library/Frameworks/Carbon.framework/Versions/A/Frameworks/SpeechRecognition.framework/Versions/A/SpeechRecognition
+D	/System/Library/Frameworks/AppKit.framework/Versions/C/AppKit	/System/Library/Frameworks/AudioToolbox.framework/Versions/A/AudioToolbox
+D	/System/Library/Frameworks/AppKit.framework/Versions/C/AppKit	/System/Library/Frameworks/AudioUnit.framework/Versions/A/AudioUnit
+D	/System/Library/Frameworks/AppKit.framework/Versions/C/AppKit	/System/Library/Frameworks/Security.framework/Versions/A/Security
+D	/System/Library/Frameworks/AppKit.framework/Versions/C/AppKit	/System/Library/PrivateFrameworks/DesktopServicesPriv.framework/Versions/A/DesktopServicesPriv
+D	/System/Library/Frameworks/AppKit.framework/Versions/C/AppKit	/System/Library/Frameworks/IOKit.framework/Versions/A/IOKit
+D	/System/Library/Frameworks/AppKit.framework/Versions/C/AppKit	/usr/lib/libauto.dylib
+D	/System/Library/Frameworks/AppKit.framework/Versions/C/AppKit	/System/Library/Frameworks/CoreData.framework/Versions/A/CoreData
+D	/System/Library/Frameworks/AppKit.framework/Versions/C/AppKit	/System/Library/Frameworks/QuartzCore.framework/Versions/A/QuartzCore
+D	/System/Library/Frameworks/AppKit.framework/Versions/C/AppKit	/usr/lib/libxml2.2.dylib
+D	/System/Library/Frameworks/AppKit.framework/Versions/C/AppKit	/usr/lib/libicucore.A.dylib
+D	/System/Library/Frameworks/AppKit.framework/Versions/C/AppKit	/usr/lib/libSystem.B.dylib
+L	/System/Library/Frameworks/AppKit.framework/Versions/C/AppKit	lib	ppc:0	6	1388155	24	0	0	0	24	2	0	0	0	0	0	-	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0
+D	/System/Library/Frameworks/Foundation.framework/Versions/C/Foundation	/usr/lib/libxml2.2.dylib
+D	/System/Library/Frameworks/Foundation.framework/Versions/C/Foundation	/System/Library/Frameworks/CoreServices.framework/Versions/A/CoreServices
+D	/System/Library/Frameworks/Foundation.framework/Versions/C/Foundation	/System/Library/Frameworks/SystemConfiguration.framework/Versions/A/SystemConfiguration
+D	/System/Library/Frameworks/Foundation.framework/Versions/C/Foundation	/System/Library/Frameworks/CoreFoundation.framework/Versions/A/CoreFoundation
+D	/System/Library/Frameworks/Foundation.framework/Versions/C/Foundation	/usr/lib/libicucore.A.dylib
+D	/System/Library/Frameworks/Foundation.framework/Versions/C/Foundation	/usr/lib/libauto.dylib
+D	/System/Library/Frameworks/Foundation.framework/Versions/C/Foundation	/usr/lib/libobjc.A.dylib
+D	/System/Library/Frameworks/Foundation.framework/Versions/C/Foundation	/usr/lib/libSystem.B.dylib
+L	/System/Library/Frameworks/Foundation.framework/Versions/C/Foundation	lib	ppc:0	6	427030	0	0	0	0	0	0	0	0	0	0	0	-	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0
+D	/System/Library/Frameworks/CoreAudio.framework/Versions/A/CoreAudio	/System/Library/Frameworks/CoreFoundation.framework/Versions/A/CoreFoundation
+D	/System/Library/Frameworks/CoreAudio.framework/Versions/A/CoreAudio	/System/Library/Frameworks/IOKit.framework/Versions/A/IOKit
+D	/System/Library/Frameworks/CoreAudio.framework/Versions/A/CoreAudio	/usr/lib/libSystem.B.dylib
+L	/System/Library/Frameworks/CoreAudio.framework/Versions/A/CoreAudio	lib	ppc:0	6	107553	24	0	0	0	24	2	0	0	0	0	0	-	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0
+D	/System/Library/Frameworks/IOKit.framework/Versions/A/IOKit	/System/Library/Frameworks/SystemConfiguration.framework/Versions/A/SystemConfiguration
+D	/System/Library/Frameworks/IOKit.framework/Versions/A/IOKit	/System/Library/Frameworks/CoreFoundation.framework/Versions/A/CoreFoundation
+D	/System/Library/Frameworks/IOKit.framework/Versions/A/IOKit	/usr/lib/libz.1.dylib
+D	/System/Library/Frameworks/IOKit.framework/Versions/A/IOKit	/usr/lib/libgcc_s.1.dylib
+D	/System/Library/Frameworks/IOKit.framework/Versions/A/IOKit	/usr/lib/libSystem.B.dylib
+L	/System/Library/Frameworks/IOKit.framework/Versions/A/IOKit	lib	ppc:0	6	100014	0	0	0	0	0	0	0	0	0	0	0	-	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0
+D	/System/Library/Frameworks/Carbon.framework/Versions/A/Carbon	/System/Library/Frameworks/Carbon.framework/Versions/A/Frameworks/ImageCapture.framework/Versions/A/ImageCapture
+D	/System/Library/Frameworks/Carbon.framework/Versions/A/Carbon	/System/Library/Frameworks/Carbon.framework/Versions/A/Frameworks/SpeechRecognition.framework/Versions/A/SpeechRecognition
+D	/System/Library/Frameworks/Carbon.framework/Versions/A/Carbon	/System/Library/Frameworks/Carbon.framework/Versions/A/Frameworks/SecurityHI.framework/Versions/A/SecurityHI
+D	/System/Library/Frameworks/Carbon.framework/Versions/A/Carbon	/System/Library/Frameworks/Carbon.framework/Versions/A/Frameworks/Ink.framework/Versions/A/Ink
+D	/System/Library/Frameworks/Carbon.framework/Versions/A/Carbon	/System/Library/Frameworks/ApplicationServices.framework/Versions/A/ApplicationServices
+D	/System/Library/Frameworks/Carbon.framework/Versions/A/Carbon	/System/Library/Frameworks/Carbon.framework/Versions/A/Frameworks/Help.framework/Versions/A/Help
+D	/System/Library/Frameworks/Carbon.framework/Versions/A/Carbon	/System/Library/Frameworks/Carbon.framework/Versions/A/Frameworks/OpenScripting.framework/Versions/A/OpenScripting
+D	/System/Library/Frameworks/Carbon.framework/Versions/A/Carbon	/System/Library/Frameworks/Carbon.framework/Versions/A/Frameworks/Print.framework/Versions/A/Print
+D	/System/Library/Frameworks/Carbon.framework/Versions/A/Carbon	/System/Library/Frameworks/Carbon.framework/Versions/A/Frameworks/HTMLRendering.framework/Versions/A/HTMLRendering
+D	/System/Library/Frameworks/Carbon.framework/Versions/A/Carbon	/System/Library/Frameworks/Carbon.framework/Versions/A/Frameworks/NavigationServices.framework/Versions/A/NavigationServices
+D	/System/Library/Frameworks/Carbon.framework/Versions/A/Carbon	/System/Library/Frameworks/Carbon.framework/Versions/A/Frameworks/CarbonSound.framework/Versions/A/CarbonSound
+D	/System/Library/Frameworks/Carbon.framework/Versions/A/Carbon	/System/Library/Frameworks/Carbon.framework/Versions/A/Frameworks/CommonPanels.framework/Versions/A/CommonPanels
+D	/System/Library/Frameworks/Carbon.framework/Versions/A/Carbon	/System/Library/Frameworks/Carbon.framework/Versions/A/Frameworks/HIToolbox.framework/Versions/A/HIToolbox
+D	/System/Library/Frameworks/Carbon.framework/Versions/A/Carbon	/usr/lib/libSystem.B.dylib
+L	/System/Library/Frameworks/Carbon.framework/Versions/A/Carbon	lib	ppc:0	6	52	0	0	0	0	0	0	0	0	0	0	0	-	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0
+D	/usr/lib/libSystem.B.dylib	/usr/lib/system/libmathCommon.A.dylib
+L	/usr/lib/libSystem.B.dylib	lib	ppc:0	6	426155	108	0	0	0	108	18	0	3	0	2	0	-	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0
+X	/usr/lib/libSystem.B.dylib	1	16777234
+X	/usr/lib/libstdc++.6.dylib	0	16777234
+D	/usr/lib/libstdc++.6.dylib	/usr/lib/libSystem.B.dylib
+D	/usr/lib/libstdc++.6.dylib	/usr/lib/libgcc_s.1.dylib
+L	/usr/lib/libstdc++.6.dylib	lib	ppc:0	6	91627	0	0	0	0	0	0	0	0	0	0	0	-	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0
+D	/usr/lib/libgcc_s.1.dylib	/usr/lib/libSystem.B.dylib
+L	/usr/lib/libgcc_s.1.dylib	lib	ppc:0	6	10448	0	0	0	0	0	0	0	0	0	0	0	-	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0
+D	/System/Library/Frameworks/ApplicationServices.framework/Versions/A/ApplicationServices	/System/Library/Frameworks/ApplicationServices.framework/Versions/A/Frameworks/AE.framework/Versions/A/AE
+D	/System/Library/Frameworks/ApplicationServices.framework/Versions/A/ApplicationServices	/System/Library/Frameworks/ApplicationServices.framework/Versions/A/Frameworks/ATS.framework/Versions/A/ATS
+D	/System/Library/Frameworks/ApplicationServices.framework/Versions/A/ApplicationServices	/System/Library/Frameworks/ApplicationServices.framework/Versions/A/Frameworks/ColorSync.framework/Versions/A/ColorSync
+D	/System/Library/Frameworks/ApplicationServices.framework/Versions/A/ApplicationServices	/System/Library/Frameworks/ApplicationServices.framework/Versions/A/Frameworks/CoreGraphics.framework/Versions/A/CoreGraphics
+D	/System/Library/Frameworks/ApplicationServices.framework/Versions/A/ApplicationServices	/System/Library/Frameworks/ApplicationServices.framework/Versions/A/Frameworks/CoreText.framework/Versions/A/CoreText
+D	/System/Library/Frameworks/ApplicationServices.framework/Versions/A/ApplicationServices	/System/Library/Frameworks/CoreServices.framework/Versions/A/CoreServices
+D	/System/Library/Frameworks/ApplicationServices.framework/Versions/A/ApplicationServices	/System/Library/Frameworks/ApplicationServices.framework/Versions/A/Frameworks/PrintCore.framework/Versions/A/PrintCore
+D	/System/Library/Frameworks/ApplicationServices.framework/Versions/A/ApplicationServices	/System/Library/Frameworks/ApplicationServices.framework/Versions/A/Frameworks/QD.framework/Versions/A/QD
+D	/System/Library/Frameworks/ApplicationServices.framework/Versions/A/ApplicationServices	/System/Library/Frameworks/ApplicationServices.framework/Versions/A/Frameworks/HIServices.framework/Versions/A/HIServices
+D	/System/Library/Frameworks/ApplicationServices.framework/Versions/A/ApplicationServices	/System/Library/Frameworks/ApplicationServices.framework/Versions/A/Frameworks/LangAnalysis.framework/Versions/A/LangAnalysis
+D	/System/Library/Frameworks/ApplicationServices.framework/Versions/A/ApplicationServices	/System/Library/Frameworks/ApplicationServices.framework/Versions/A/Frameworks/FindByContent.framework/Versions/A/FindByContent
+D	/System/Library/Frameworks/ApplicationServices.framework/Versions/A/ApplicationServices	/System/Library/Frameworks/ApplicationServices.framework/Versions/A/Frameworks/LaunchServices.framework/Versions/A/LaunchServices
+D	/System/Library/Frameworks/ApplicationServices.framework/Versions/A/ApplicationServices	/System/Library/Frameworks/ApplicationServices.framework/Versions/A/Frameworks/SpeechSynthesis.framework/Versions/A/SpeechSynthesis
+D	/System/Library/Frameworks/ApplicationServices.framework/Versions/A/ApplicationServices	/System/Library/Frameworks/ApplicationServices.framework/Versions/A/Frameworks/ImageIO.framework/Versions/A/ImageIO
+D	/System/Library/Frameworks/ApplicationServices.framework/Versions/A/ApplicationServices	/usr/lib/libSystem.B.dylib
+L	/System/Library/Frameworks/ApplicationServices.framework/Versions/A/ApplicationServices	lib	ppc:0	6	52	0	0	0	0	0	0	0	0	0	0	0	-	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0
+D	/System/Library/Frameworks/CoreFoundation.framework/Versions/A/CoreFoundation	/usr/lib/libicucore.A.dylib
+D	/System/Library/Frameworks/CoreFoundation.framework/Versions/A/CoreFoundation	/usr/lib/libauto.dylib
+D	/System/Library/Frameworks/CoreFoundation.framework/Versions/A/CoreFoundation	/usr/lib/libobjc.A.dylib
+D	/System/Library/Frameworks/CoreFoundation.framework/Versions/A/CoreFoundation	/usr/lib/libSystem.B.dylib
+L	/System/Library/Frameworks/CoreFoundation.framework/Versions/A/CoreFoundation	lib	ppc:0	6	182646	0	0	0	0	0	0	0	0	0	0	0	-	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0
+D	/System/Library/Frameworks/OpenGL.framework/Versions/A/Libraries/libGLU.dylib	/System/Library/Frameworks/OpenGL.framework/Versions/A/Libraries/libGL.dylib
+D	/System/Library/Frameworks/OpenGL.framework/Versions/A/Libraries/libGLU.dylib	/usr/lib/libSystem.B.dylib
+L	/System/Library/Frameworks/OpenGL.framework/Versions/A/Libraries/libGLU.dylib	lib	ppc:0	6	86262	24	0	0	0	24	2	0	0	0	0	0	-	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0
+D	/System/Library/Frameworks/OpenGL.framework/Versions/A/Libraries/libGL.dylib	/usr/lib/libSystem.B.dylib
+L	/System/Library/Frameworks/OpenGL.framework/Versions/A/Libraries/libGL.dylib	lib	ppc:0	6	31082	0	0	0	0	0	0	0	0	0	0	0	-	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0
+D	/System/Library/Frameworks/Carbon.framework/Versions/A/Frameworks/HIToolbox.framework/Versions/A/HIToolbox	/System/Library/Frameworks/CoreFoundation.framework/Versions/A/CoreFoundation
+D	/System/Library/Frameworks/Carbon.framework/Versions/A/Frameworks/HIToolbox.framework/Versions/A/HIToolbox	/System/Library/Frameworks/Carbon.framework/Versions/A/Frameworks/CarbonSound.framework/Versions/A/CarbonSound
+D	/System/Library/Frameworks/Carbon.framework/Versions/A/Frameworks/HIToolbox.framework/Versions/A/HIToolbox	/System/Library/Frameworks/IOKit.framework/Versions/A/IOKit
+D	/System/Library/Frameworks/Carbon.framework/Versions/A/Frameworks/HIToolbox.framework/Versions/A/HIToolbox	/System/Library/Frameworks/ApplicationServices.framework/Versions/A/ApplicationServices
+D	/System/Library/Frameworks/Carbon.framework/Versions/A/Frameworks/HIToolbox.framework/Versions/A/HIToolbox	/System/Library/Frameworks/Foundation.framework/Versions/C/Foundation
+D	/System/Library/Frameworks/Carbon.framework/Versions/A/Frameworks/HIToolbox.framework/Versions/A/HIToolbox	/System/Library/PrivateFrameworks/DesktopServicesPriv.framework/Versions/A/DesktopServicesPriv
+D	/System/Library/Frameworks/Carbon.framework/Versions/A/Frameworks/HIToolbox.framework/Versions/A/HIToolbox	/usr/lib/libSystem.B.dylib
+L	/System/Library/Frameworks/Carbon.framework/Versions/A/Frameworks/HIToolbox.framework/Versions/A/HIToolbox	lib	ppc:0	6	747856	24	0	0	0	24	2	0	0	0	0	0	-	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0
+D	/usr/lib/libz.1.dylib	/usr/lib/libSystem.B.dylib
+L	/usr/lib/libz.1.dylib	lib	ppc:0	6	10687	0	0	0	0	0	0	0	0	0	0	0	-	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0
+D	/System/Library/Frameworks/Carbon.framework/Versions/A/Frameworks/SpeechRecognition.framework/Versions/A/SpeechRecognition	/System/Library/Frameworks/ApplicationServices.framework/Versions/A/ApplicationServices
+D	/System/Library/Frameworks/Carbon.framework/Versions/A/Frameworks/SpeechRecognition.framework/Versions/A/SpeechRecognition	/usr/lib/libSystem.B.dylib
+L	/System/Library/Frameworks/Carbon.framework/Versions/A/Frameworks/SpeechRecognition.framework/Versions/A/SpeechRecognition	lib	ppc:0	6	13137	24	0	0	0	24	2	0	0	0	0	0	-	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0
+D	/System/Library/Frameworks/AudioToolbox.framework/Versions/A/AudioToolbox	/System/Library/Frameworks/CoreAudio.framework/Versions/A/CoreAudio
+D	/System/Library/Frameworks/AudioToolbox.framework/Versions/A/AudioToolbox	/System/Library/Frameworks/CoreServices.framework/Versions/A/CoreServices
+D	/System/Library/Frameworks/AudioToolbox.framework/Versions/A/AudioToolbox	/System/Library/Frameworks/AudioUnit.framework/Versions/A/AudioUnit
+D	/System/Library/Frameworks/AudioToolbox.framework/Versions/A/AudioToolbox	/usr/lib/libSystem.B.dylib
+L	/System/Library/Frameworks/AudioToolbox.framework/Versions/A/AudioToolbox	lib	ppc:0	6	173270	3321	0	40	40	1282	50	0	0	0	0	0	-	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0
+D	/System/Library/Frameworks/AudioUnit.framework/Versions/A/AudioUnit	/System/Library/Frameworks/CoreServices.framework/Versions/A/CoreServices
+D	/System/Library/Frameworks/AudioUnit.framework/Versions/A/AudioUnit	/usr/lib/libSystem.B.dylib
+L	/System/Library/Frameworks/AudioUnit.framework/Versions/A/AudioUnit	lib	ppc:0	6	629	0	0	0	0	0	0	0	0	0	0	0	-	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0
+D	/System/Library/Frameworks/Security.framework/Versions/A/Security	/System/Library/Frameworks/CoreFoundation.framework/Versions/A/CoreFoundation
+D	/System/Library/Frameworks/Security.framework/Versions/A/Security	/usr/lib/libSystem.B.dylib
+L	/System/Library/Frameworks/Security.framework/Versions/A/Security	lib	ppc:0	6	365851	24	0	0	0	24	2	0	0	0	0	0	-	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0
+D	/System/Library/PrivateFrameworks/DesktopServicesPriv.framework/Versions/A/DesktopServicesPriv	/System/Library/Frameworks/ApplicationServices.framework/Versions/A/ApplicationServices
+D	/System/Library/PrivateFrameworks/DesktopServicesPriv.framework/Versions/A/DesktopServicesPriv	/System/Library/Frameworks/Security.framework/Versions/A/Security
+D	/System/Library/PrivateFrameworks/DesktopServicesPriv.framework/Versions/A/DesktopServicesPriv	/System/Library/Frameworks/SystemConfiguration.framework/Versions/A/SystemConfiguration
+D	/System/Library/PrivateFrameworks/DesktopServicesPriv.framework/Versions/A/DesktopServicesPriv	/System/Library/Frameworks/IOKit.framework/Versions/A/IOKit
+D	/System/Library/PrivateFrameworks/DesktopServicesPriv.framework/Versions/A/DesktopServicesPriv	/System/Library/Frameworks/CoreServices.framework/Versions/A/CoreServices
+D	/System/Library/PrivateFrameworks/DesktopServicesPriv.framework/Versions/A/DesktopServicesPriv	/usr/lib/libSystem.B.dylib
+L	/System/Library/PrivateFrameworks/DesktopServicesPriv.framework/Versions/A/DesktopServicesPriv	lib	ppc:0	6	116361	24	0	0	0	24	2	0	0	0	0	0	-	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0
+D	/usr/lib/libauto.dylib	/usr/lib/libSystem.B.dylib
+L	/usr/lib/libauto.dylib	lib	ppc:0	6	17878	13	0	0	0	9	6	0	0	0	0	0	-	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0
+D	/System/Library/Frameworks/CoreData.framework/Versions/A/CoreData	/System/Library/Frameworks/Foundation.framework/Versions/C/Foundation
+D	/System/Library/Frameworks/CoreData.framework/Versions/A/CoreData	/System/Library/Frameworks/CoreFoundation.framework/Versions/A/CoreFoundation
+D	/System/Library/Frameworks/CoreData.framework/Versions/A/CoreData	/usr/lib/libsqlite3.0.dylib
+D	/System/Library/Frameworks/CoreData.framework/Versions/A/CoreData	/usr/lib/libicucore.A.dylib
+D	/System/Library/Frameworks/CoreData.framework/Versions/A/CoreData	/usr/lib/libSystem.B.dylib
+L	/System/Library/Frameworks/CoreData.framework/Versions/A/CoreData	lib	ppc:0	6	96916	24	0	0	0	24	2	0	0	0	0	0	-	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0
+D	/System/Library/Frameworks/QuartzCore.framework/Versions/A/QuartzCore	/System/Library/Frameworks/ApplicationServices.framework/Versions/A/ApplicationServices
+D	/System/Library/Frameworks/QuartzCore.framework/Versions/A/QuartzCore	/usr/lib/libobjc.A.dylib
+D	/System/Library/Frameworks/QuartzCore.framework/Versions/A/QuartzCore	/System/Library/Frameworks/OpenGL.framework/Versions/A/OpenGL
+D	/System/Library/Frameworks/QuartzCore.framework/Versions/A/QuartzCore	/System/Library/Frameworks/IOKit.framework/Versions/A/IOKit
+D	/System/Library/Frameworks/QuartzCore.framework/Versions/A/QuartzCore	/System/Library/Frameworks/OpenGL.framework/Versions/A/Libraries/libGLImage.dylib
+D	/System/Library/Frameworks/QuartzCore.framework/Versions/A/QuartzCore	/System/Library/Frameworks/Foundation.framework/Versions/C/Foundation
+D	/System/Library/Frameworks/QuartzCore.framework/Versions/A/QuartzCore	/System/Library/Frameworks/Accelerate.framework/Versions/A/Accelerate
+D	/System/Library/Frameworks/QuartzCore.framework/Versions/A/QuartzCore	/System/Library/Frameworks/CoreVideo.framework/Versions/A/CoreVideo
+D	/System/Library/Frameworks/QuartzCore.framework/Versions/A/QuartzCore	/usr/lib/libSystem.B.dylib
+L	/System/Library/Frameworks/QuartzCore.framework/Versions/A/QuartzCore	lib	ppc:0	6	319522	10321	188	188	0	3171	286	0	0	0	0	0	-	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	188	0	0	0	0	0	0
+D	/usr/lib/libxml2.2.dylib	/usr/lib/libSystem.B.dylib
+D	/usr/lib/libxml2.2.dylib	/usr/lib/libz.1.dylib
+D	/usr/lib/libxml2.2.dylib	/usr/lib/libiconv.2.dylib
+L	/usr/lib/libxml2.2.dylib	lib	ppc:0	6	199991	0	0	0	0	0	0	0	0	0	0	0	-	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0
+D	/usr/lib/libicucore.A.dylib	/usr/lib/libSystem.B.dylib
+L	/usr/lib/libicucore.A.dylib	lib	ppc:0	6	250594	24	0	0	0	24	2	0	0	0	0	0	-	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0
+D	/System/Library/Frameworks/CoreServices.framework/Versions/A/CoreServices	/usr/lib/system/libmathCommon.A.dylib
+D	/System/Library/Frameworks/CoreServices.framework/Versions/A/CoreServices	/System/Library/Frameworks/CoreServices.framework/Versions/A/Frameworks/CarbonCore.framework/Versions/A/CarbonCore
+D	/System/Library/Frameworks/CoreServices.framework/Versions/A/CoreServices	/System/Library/Frameworks/CoreFoundation.framework/Versions/A/CoreFoundation
+D	/System/Library/Frameworks/CoreServices.framework/Versions/A/CoreServices	/System/Library/Frameworks/CoreServices.framework/Versions/A/Frameworks/OSServices.framework/Versions/A/OSServices
+D	/System/Library/Frameworks/CoreServices.framework/Versions/A/CoreServices	/System/Library/Frameworks/CoreServices.framework/Versions/A/Frameworks/CFNetwork.framework/Versions/A/CFNetwork
+D	/System/Library/Frameworks/CoreServices.framework/Versions/A/CoreServices	/System/Library/Frameworks/CoreServices.framework/Versions/A/Frameworks/WebServicesCore.framework/Versions/A/WebServicesCore
+D	/System/Library/Frameworks/CoreServices.framework/Versions/A/CoreServices	/System/Library/Frameworks/CoreServices.framework/Versions/A/Frameworks/SearchKit.framework/Versions/A/SearchKit
+D	/System/Library/Frameworks/CoreServices.framework/Versions/A/CoreServices	/System/Library/Frameworks/CoreServices.framework/Versions/A/Frameworks/Metadata.framework/Versions/A/Metadata
+D	/System/Library/Frameworks/CoreServices.framework/Versions/A/CoreServices	/usr/lib/libSystem.B.dylib
+L	/System/Library/Frameworks/CoreServices.framework/Versions/A/CoreServices	lib	ppc:0	6	52	0	0	0	0	0	0	0	0	0	0	0	-	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0
+D	/System/Library/Frameworks/SystemConfiguration.framework/Versions/A/SystemConfiguration	/System/Library/Frameworks/CoreFoundation.framework/Versions/A/CoreFoundation
+D	/System/Library/Frameworks/SystemConfiguration.framework/Versions/A/SystemConfiguration	/usr/lib/libSystem.B.dylib
+L	/System/Library/Frameworks/SystemConfiguration.framework/Versions/A/SystemConfiguration	lib	ppc:0	6	36822	0	0	0	0	0	0	0	0	0	0	0	-	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0
+D	/usr/lib/libobjc.A.dylib	/usr/lib/libauto.dylib
+D	/usr/lib/libobjc.A.dylib	/usr/lib/libSystem.B.dylib
+L	/usr/lib/libobjc.A.dylib	lib	ppc:0	6	20327	0	0	0	0	0	0	0	0	0	0	0	-	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0
+D	/System/Library/Frameworks/Carbon.framework/Versions/A/Frameworks/ImageCapture.framework/Versions/A/ImageCapture	/System/Library/Frameworks/CoreFoundation.framework/Versions/A/CoreFoundation
+D	/System/Library/Frameworks/Carbon.framework/Versions/A/Frameworks/ImageCapture.framework/Versions/A/ImageCapture	/System/Library/Frameworks/Carbon.framework/Versions/A/Frameworks/HIToolbox.framework/Versions/A/HIToolbox
+D	/System/Library/Frameworks/Carbon.framework/Versions/A/Frameworks/ImageCapture.framework/Versions/A/ImageCapture	/System/Library/Frameworks/ApplicationServices.framework/Versions/A/ApplicationServices
+D	/System/Library/Frameworks/Carbon.framework/Versions/A/Frameworks/ImageCapture.framework/Versions/A/ImageCapture	/System/Library/Frameworks/CoreServices.framework/Versions/A/CoreServices
+D	/System/Library/Frameworks/Carbon.framework/Versions/A/Frameworks/ImageCapture.framework/Versions/A/ImageCapture	/usr/lib/libSystem.B.dylib
+L	/System/Library/Frameworks/Carbon.framework/Versions/A/Frameworks/ImageCapture.framework/Versions/A/ImageCapture	lib	ppc:0	6	15298	24	0	0	0	24	2	0	0	0	0	0	-	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0
+D	/System/Library/Frameworks/Carbon.framework/Versions/A/Frameworks/SecurityHI.framework/Versions/A/SecurityHI	/System/Library/Frameworks/Carbon.framework/Versions/A/Frameworks/HIToolbox.framework/Versions/A/HIToolbox
+D	/System/Library/Frameworks/Carbon.framework/Versions/A/Frameworks/SecurityHI.framework/Versions/A/SecurityHI	/System/Library/Frameworks/CoreServices.framework/Versions/A/CoreServices
+D	/System/Library/Frameworks/Carbon.framework/Versions/A/Frameworks/SecurityHI.framework/Versions/A/SecurityHI	/System/Library/Frameworks/Security.framework/Versions/A/Security
+D	/System/Library/Frameworks/Carbon.framework/Versions/A/Frameworks/SecurityHI.framework/Versions/A/SecurityHI	/usr/lib/libSystem.B.dylib
+L	/System/Library/Frameworks/Carbon.framework/Versions/A/Frameworks/SecurityHI.framework/Versions/A/SecurityHI	lib	ppc:0	6	17421	24	0	0	0	24	2	0	0	0	0	0	-	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0
+D	/System/Library/Frameworks/Carbon.framework/Versions/A/Frameworks/Ink.framework/Versions/A/Ink	/System/Library/Frameworks/CoreFoundation.framework/Versions/A/CoreFoundation
+D	/System/Library/Frameworks/Carbon.framework/Versions/A/Frameworks/Ink.framework/Versions/A/Ink	/System/Library/Frameworks/ApplicationServices.framework/Versions/A/ApplicationServices
+D	/System/Library/Frameworks/Carbon.framework/Versions/A/Frameworks/Ink.framework/Versions/A/Ink	/System/Library/Frameworks/CoreServices.framework/Versions/A/CoreServices
+D	/System/Library/Frameworks/Carbon.framework/Versions/A/Frameworks/Ink.framework/Versions/A/Ink	/System/Library/Frameworks/Carbon.framework/Versions/A/Frameworks/HIToolbox.framework/Versions/A/HIToolbox
+D	/System/Library/Frameworks/Carbon.framework/Versions/A/Frameworks/Ink.framework/Versions/A/Ink	/System/Library/Frameworks/IOKit.framework/Versions/A/IOKit
+D	/System/Library/Frameworks/Carbon.framework/Versions/A/Frameworks/Ink.framework/Versions/A/Ink	/usr/lib/libSystem.B.dylib
+L	/System/Library/Frameworks/Carbon.framework/Versions/A/Frameworks/Ink.framework/Versions/A/Ink	lib	ppc:0	6	120531	0	0	0	0	0	0	0	0	0	0	0	-	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0
+D	/System/Library/Frameworks/Carbon.framework/Versions/A/Frameworks/Help.framework/Versions/A/Help	/usr/lib/libSystem.B.dylib
+D	/System/Library/Frameworks/Carbon.framework/Versions/A/Frameworks/Help.framework/Versions/A/Help	/System/Library/Frameworks/ApplicationServices.framework/Versions/A/ApplicationServices
+D	/System/Library/Frameworks/Carbon.framework/Versions/A/Frameworks/Help.framework/Versions/A/Help	/System/Library/Frameworks/CoreFoundation.framework/Versions/A/CoreFoundation
+D	/System/Library/Frameworks/Carbon.framework/Versions/A/Frameworks/Help.framework/Versions/A/Help	/System/Library/Frameworks/Carbon.framework/Versions/A/Frameworks/HIToolbox.framework/Versions/A/HIToolbox
+L	/System/Library/Frameworks/Carbon.framework/Versions/A/Frameworks/Help.framework/Versions/A/Help	lib	ppc:0	6	9799	24	0	0	0	24	2	0	0	0	0	0	-	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0
+D	/System/Library/Frameworks/Carbon.framework/Versions/A/Frameworks/OpenScripting.framework/Versions/A/OpenScripting	/System/Library/Frameworks/ApplicationServices.framework/Versions/A/ApplicationServices
+D	/System/Library/Frameworks/Carbon.framework/Versions/A/Frameworks/OpenScripting.framework/Versions/A/OpenScripting	/System/Library/Frameworks/CoreServices.framework/Versions/A/CoreServices
+D	/System/Library/Frameworks/Carbon.framework/Versions/A/Frameworks/OpenScripting.framework/Versions/A/OpenScripting	/System/Library/Frameworks/Carbon.framework/Versions/A/Frameworks/HIToolbox.framework/Versions/A/HIToolbox
+D	/System/Library/Frameworks/Carbon.framework/Versions/A/Frameworks/OpenScripting.framework/Versions/A/OpenScripting	/usr/lib/libSystem.B.dylib
+L	/System/Library/Frameworks/Carbon.framework/Versions/A/Frameworks/OpenScripting.framework/Versions/A/OpenScripting	lib	ppc:0	6	39228	24	0	0	0	24	2	0	0	0	0	0	-	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0
+D	/System/Library/Frameworks/Carbon.framework/Versions/A/Frameworks/Print.framework/Versions/A/Print	/System/Library/Frameworks/ApplicationServices.framework/Versions/A/ApplicationServices
+D	/System/Library/Frameworks/Carbon.framework/Versions/A/Frameworks/Print.framework/Versions/A/Print	/System/Library/Frameworks/Security.framework/Versions/A/Security
+D	/System/Library/Frameworks/Carbon.framework/Versions/A/Frameworks/Print.framework/Versions/A/Print	/System/Library/Frameworks/Carbon.framework/Versions/A/Frameworks/HIToolbox.framework/Versions/A/HIToolbox
+D	/System/Library/Frameworks/Carbon.framework/Versions/A/Frameworks/Print.framework/Versions/A/Print	/System/Library/Frameworks/IOKit.framework/Versions/A/IOKit
+D	/System/Library/Frameworks/Carbon.framework/Versions/A/Frameworks/Print.framework/Versions/A/Print	/usr/lib/libcups.2.dylib
+D	/System/Library/Frameworks/Carbon.framework/Versions/A/Frameworks/Print.framework/Versions/A/Print	/System/Library/Frameworks/CoreFoundation.framework/Versions/A/CoreFoundation
+D	/System/Library/Frameworks/Carbon.framework/Versions/A/Frameworks/Print.framework/Versions/A/Print	/usr/lib/libSystem.B.dylib
+L	/System/Library/Frameworks/Carbon.framework/Versions/A/Frameworks/Print.framework/Versions/A/Print	lib	ppc:0	6	12296	24	0	0	0	24	2	0	0	0	0	0	-	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0
+D	/System/Library/Frameworks/Carbon.framework/Versions/A/Frameworks/HTMLRendering.framework/Versions/A/HTMLRendering	/usr/lib/libSystem.B.dylib
+D	/System/Library/Frameworks/Carbon.framework/Versions/A/Frameworks/HTMLRendering.framework/Versions/A/HTMLRendering	/System/Library/Frameworks/ApplicationServices.framework/Versions/A/ApplicationServices
+D	/System/Library/Frameworks/Carbon.framework/Versions/A/Frameworks/HTMLRendering.framework/Versions/A/HTMLRendering	/System/Library/Frameworks/CoreServices.framework/Versions/A/CoreServices
+D	/System/Library/Frameworks/Carbon.framework/Versions/A/Frameworks/HTMLRendering.framework/Versions/A/HTMLRendering	/System/Library/Frameworks/Carbon.framework/Versions/A/Frameworks/HIToolbox.framework/Versions/A/HIToolbox
+D	/System/Library/Frameworks/Carbon.framework/Versions/A/Frameworks/HTMLRendering.framework/Versions/A/HTMLRendering	/System/Library/Frameworks/CoreFoundation.framework/Versions/A/CoreFoundation
+L	/System/Library/Frameworks/Carbon.framework/Versions/A/Frameworks/HTMLRendering.framework/Versions/A/HTMLRendering	lib	ppc:0	6	90188	24	0	0	0	24	2	0	0	0	0	0	-	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0
+D	/System/Library/Frameworks/Carbon.framework/Versions/A/Frameworks/NavigationServices.framework/Versions/A/NavigationServices	/System/Library/Frameworks/ApplicationServices.framework/Versions/A/ApplicationServices
+D	/System/Library/Frameworks/Carbon.framework/Versions/A/Frameworks/NavigationServices.framework/Versions/A/NavigationServices	/System/Library/Frameworks/Carbon.framework/Versions/A/Frameworks/HIToolbox.framework/Versions/A/HIToolbox
+D	/System/Library/Frameworks/Carbon.framework/Versions/A/Frameworks/NavigationServices.framework/Versions/A/NavigationServices	/System/Library/PrivateFrameworks/DesktopServicesPriv.framework/Versions/A/DesktopServicesPriv
+D	/System/Library/Frameworks/Carbon.framework/Versions/A/Frameworks/NavigationServices.framework/Versions/A/NavigationServices	/System/Library/Frameworks/Carbon.framework/Versions/A/Frameworks/SecurityHI.framework/Versions/A/SecurityHI
+D	/System/Library/Frameworks/Carbon.framework/Versions/A/Frameworks/NavigationServices.framework/Versions/A/NavigationServices	/System/Library/Frameworks/Carbon.framework/Versions/A/Frameworks/CarbonSound.framework/Versions/A/CarbonSound
+D	/System/Library/Frameworks/Carbon.framework/Versions/A/Frameworks/NavigationServices.framework/Versions/A/NavigationServices	/System/Library/Frameworks/CoreFoundation.framework/Versions/A/CoreFoundation
+D	/System/Library/Frameworks/Carbon.framework/Versions/A/Frameworks/NavigationServices.framework/Versions/A/NavigationServices	/usr/lib/libSystem.B.dylib
+L	/System/Library/Frameworks/Carbon.framework/Versions/A/Frameworks/NavigationServices.framework/Versions/A/NavigationServices	lib	ppc:0	6	77352	24	0	0	0	24	2	0	0	0	0	0	-	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0
+D	/System/Library/Frameworks/Carbon.framework/Versions/A/Frameworks/CarbonSound.framework/Versions/A/CarbonSound	/System/Library/Frameworks/CoreServices.framework/Versions/A/CoreServices
+D	/System/Library/Frameworks/Carbon.framework/Versions/A/Frameworks/CarbonSound.framework/Versions/A/CarbonSound	/System/Library/Frameworks/CoreAudio.framework/Versions/A/CoreAudio
+D	/System/Library/Frameworks/Carbon.framework/Versions/A/Frameworks/CarbonSound.framework/Versions/A/CarbonSound	/usr/lib/libSystem.B.dylib
+L	/System/Library/Frameworks/Carbon.framework/Versions/A/Frameworks/CarbonSound.framework/Versions/A/CarbonSound	lib	ppc:0	6	25611	24	0	0	0	24	2	0	0	0	0	0	-	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0
+D	/System/Library/Frameworks/Carbon.framework/Versions/A/Frameworks/CommonPanels.framework/Versions/A/CommonPanels	/System/Library/Frameworks/ApplicationServices.framework/Versions/A/ApplicationServices
+D	/System/Library/Frameworks/Carbon.framework/Versions/A/Frameworks/CommonPanels.framework/Versions/A/CommonPanels	/System/Library/Frameworks/Carbon.framework/Versions/A/Frameworks/HIToolbox.framework/Versions/A/HIToolbox
+D	/System/Library/Frameworks/Carbon.framework/Versions/A/Frameworks/CommonPanels.framework/Versions/A/CommonPanels	/System/Library/Frameworks/Carbon.framework/Versions/A/Frameworks/CarbonSound.framework/Versions/A/CarbonSound
+D	/System/Library/Frameworks/Carbon.framework/Versions/A/Frameworks/CommonPanels.framework/Versions/A/CommonPanels	/System/Library/Frameworks/CoreFoundation.framework/Versions/A/CoreFoundation
+D	/System/Library/Frameworks/Carbon.framework/Versions/A/Frameworks/CommonPanels.framework/Versions/A/CommonPanels	/System/Library/Frameworks/CoreServices.framework/Versions/A/CoreServices
+D	/System/Library/Frameworks/Carbon.framework/Versions/A/Frameworks/CommonPanels.framework/Versions/A/CommonPanels	/usr/lib/libSystem.B.dylib
+L	/System/Library/Frameworks/Carbon.framework/Versions/A/Frameworks/CommonPanels.framework/Versions/A/CommonPanels	lib	ppc:0	6	10966	24	0	0	0	24	2	0	0	0	0	0	-	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0
+L	/usr/lib/system/libmathCommon.A.dylib	lib	ppc:0	6	2518	0	0	0	0	0	0	0	0	0	0	0	-	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0
+X	/usr/lib/system/libmathCommon.A.dylib	1	16777234
+D	/System/Library/Frameworks/ApplicationServices.framework/Versions/A/Frameworks/AE.framework/Versions/A/AE	/System/Library/Frameworks/CoreFoundation.framework/Versions/A/CoreFoundation
+D	/System/Library/Frameworks/ApplicationServices.framework/Versions/A/Frameworks/AE.framework/Versions/A/AE	/System/Library/Frameworks/CoreServices.framework/Versions/A/CoreServices
+D	/System/Library/Frameworks/ApplicationServices.framework/Versions/A/Frameworks/AE.framework/Versions/A/AE	/System/Library/Frameworks/ApplicationServices.framework/Versions/A/Frameworks/CoreGraphics.framework/Versions/A/CoreGraphics
+D	/System/Library/Frameworks/ApplicationServices.framework/Versions/A/Frameworks/AE.framework/Versions/A/AE	/System/Library/Frameworks/Security.framework/Versions/A/Security
+D	/System/Library/Frameworks/ApplicationServices.framework/Versions/A/Frameworks/AE.framework/Versions/A/AE	/System/Library/Frameworks/SystemConfiguration.framework/Versions/A/SystemConfiguration
+D	/System/Library/Frameworks/ApplicationServices.framework/Versions/A/Frameworks/AE.framework/Versions/A/AE	/usr/lib/libSystem.B.dylib
+L	/System/Library/Frameworks/ApplicationServices.framework/Versions/A/Frameworks/AE.framework/Versions/A/AE	lib	ppc:0	6	53141	24	0	0	0	24	2	0	0	0	0	0	-	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0
+D	/System/Library/Frameworks/ApplicationServices.framework/Versions/A/Frameworks/ATS.framework/Versions/A/ATS	/usr/lib/libicucore.A.dylib
+D	/System/Library/Frameworks/ApplicationServices.framework/Versions/A/Frameworks/ATS.framework/Versions/A/ATS	/System/Library/Frameworks/CoreFoundation.framework/Versions/A/CoreFoundation
+D	/System/Library/Frameworks/ApplicationServices.framework/Versions/A/Frameworks/ATS.framework/Versions/A/ATS	/System/Library/Frameworks/CoreServices.framework/Versions/A/CoreServices
+D	/System/Library/Frameworks/ApplicationServices.framework/Versions/A/Frameworks/ATS.framework/Versions/A/ATS	/System/Library/Frameworks/IOKit.framework/Versions/A/IOKit
+D	/System/Library/Frameworks/ApplicationServices.framework/Versions/A/Frameworks/ATS.framework/Versions/A/ATS	/System/Library/Frameworks/ApplicationServices.framework/Versions/A/Frameworks/CoreGraphics.framework/Versions/A/CoreGraphics
+D	/System/Library/Frameworks/ApplicationServices.framework/Versions/A/Frameworks/ATS.framework/Versions/A/ATS	/usr/lib/libSystem.B.dylib
+L	/System/Library/Frameworks/ApplicationServices.framework/Versions/A/Frameworks/ATS.framework/Versions/A/ATS	lib	ppc:0	6	163990	263	43	44	0	104	8	0	0	0	0	0	-	0	0	0	0	0	0	0	0	30	0	0	0	0	1	0	0	0	0	0	0	0	12
+D	/System/Library/Frameworks/ApplicationServices.framework/Versions/A/Frameworks/ColorSync.framework/Versions/A/ColorSync	/usr/lib/libcrypto.0.9.7.dylib
+D	/System/Library/Frameworks/ApplicationServices.framework/Versions/A/Frameworks/ColorSync.framework/Versions/A/ColorSync	/System/Library/Frameworks/CoreServices.framework/Versions/A/CoreServices
+D	/System/Library/Frameworks/ApplicationServices.framework/Versions/A/Frameworks/ColorSync.framework/Versions/A/ColorSync	/System/Library/Frameworks/CoreFoundation.framework/Versions/A/CoreFoundation
+D	/System/Library/Frameworks/ApplicationServices.framework/Versions/A/Frameworks/ColorSync.framework/Versions/A/ColorSync	/System/Library/Frameworks/ApplicationServices.framework/Versions/A/Frameworks/CoreGraphics.framework/Versions/A/CoreGraphics
+D	/System/Library/Frameworks/ApplicationServices.framework/Versions/A/Frameworks/ColorSync.framework/Versions/A/ColorSync	/System/Library/Frameworks/ApplicationServices.framework/Versions/A/Frameworks/LaunchServices.framework/Versions/A/LaunchServices
+D	/System/Library/Frameworks/ApplicationServices.framework/Versions/A/Frameworks/ColorSync.framework/Versions/A/ColorSync	/System/Library/Frameworks/IOKit.framework/Versions/A/IOKit
+D	/System/Library/Frameworks/ApplicationServices.framework/Versions/A/Frameworks/ColorSync.framework/Versions/A/ColorSync	/usr/lib/libSystem.B.dylib
+L	/System/Library/Frameworks/ApplicationServices.framework/Versions/A/Frameworks/ColorSync.framework/Versions/A/ColorSync	lib	ppc:0	6	148410	797	48	51	2	255	34	0	0	0	0	0	-	0	0	0	0	0	0	0	0	0	0	0	0	24	0	0	24	0	0	0	0	0	0
+D	/System/Library/Frameworks/ApplicationServices.framework/Versions/A/Frameworks/CoreGraphics.framework/Versions/A/CoreGraphics	/usr/lib/libz.1.dylib
+D	/System/Library/Frameworks/ApplicationServices.framework/Versions/A/Frameworks/CoreGraphics.framework/Versions/A/CoreGraphics	/usr/lib/libbsm.dylib
+D	/System/Library/Frameworks/ApplicationServices.framework/Versions/A/Frameworks/CoreGraphics.framework/Versions/A/CoreGraphics	/System/Library/Frameworks/IOKit.framework/Versions/A/IOKit
+D	/System/Library/Frameworks/ApplicationServices.framework/Versions/A/Frameworks/CoreGraphics.framework/Versions/A/CoreGraphics	/System/Library/Frameworks/CoreServices.framework/Versions/A/CoreServices
+D	/System/Library/Frameworks/ApplicationServices.framework/Versions/A/Frameworks/CoreGraphics.framework/Versions/A/CoreGraphics	/System/Library/Frameworks/CoreFoundation.framework/Versions/A/CoreFoundation
+D	/System/Library/Frameworks/ApplicationServices.framework/Versions/A/Frameworks/CoreGraphics.framework/Versions/A/CoreGraphics	/usr/lib/libSystem.B.dylib
+L	/System/Library/Frameworks/ApplicationServices.framework/Versions/A/Frameworks/CoreGraphics.framework/Versions/A/CoreGraphics	lib	ppc:0	6	890238	6090	465	596	73	1401	119	0	0	0	0	0	-	69	171	40	0	12	0	0	0	30	49	0	9	4	50	0	9	9	0	0	0	0	13
+D	/System/Library/Frameworks/ApplicationServices.framework/Versions/A/Frameworks/CoreText.framework/Versions/A/CoreText	/System/Library/Frameworks/ApplicationServices.framework/Versions/A/Frameworks/ATS.framework/Versions/A/ATS
+D	/System/Library/Frameworks/ApplicationServices.framework/Versions/A/Frameworks/CoreText.framework/Versions/A/CoreText	/System/Library/Frameworks/ApplicationServices.framework/Versions/A/Frameworks/CoreGraphics.framework/Versions/A/CoreGraphics
+D	/System/Library/Frameworks/ApplicationServices.framework/Versions/A/Frameworks/CoreText.framework/Versions/A/CoreText	/System/Library/Frameworks/CoreFoundation.framework/Versions/A/CoreFoundation
+D	/System/Library/Frameworks/ApplicationServices.framework/Versions/A/Frameworks/CoreText.framework/Versions/A/CoreText	/System/Library/Frameworks/CoreServices.framework/Versions/A/CoreServices
+D	/System/Library/Frameworks/ApplicationServices.framework/Versions/A/Frameworks/CoreText.framework/Versions/A/CoreText	/usr/lib/libicucore.A.dylib
+D	/System/Library/Frameworks/ApplicationServices.framework/Versions/A/Frameworks/CoreText.framework/Versions/A/CoreText	/usr/lib/libobjc.A.dylib
+D	/System/Library/Frameworks/ApplicationServices.framework/Versions/A/Frameworks/CoreText.framework/Versions/A/CoreText	/usr/lib/libSystem.B.dylib
+L	/System/Library/Frameworks/ApplicationServices.framework/Versions/A/Frameworks/CoreText.framework/Versions/A/CoreText	lib	ppc:0	6	74834	24	0	0	0	24	2	0	0	0	0	0	-	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0
+D	/System/Library/Frameworks/ApplicationServices.framework/Versions/A/Frameworks/PrintCore.framework/Versions/A/PrintCore	/System/Library/Frameworks/CoreServices.framework/Versions/A/CoreServices
+D	/System/Library/Frameworks/ApplicationServices.framework/Versions/A/Frameworks/PrintCore.framework/Versions/A/PrintCore	/System/Library/Frameworks/ApplicationServices.framework/Versions/A/Frameworks/LaunchServices.framework/Versions/A/LaunchServices
+D	/System/Library/Frameworks/ApplicationServices.framework/Versions/A/Frameworks/PrintCore.framework/Versions/A/PrintCore	/System/Library/Frameworks/ApplicationServices.framework/Versions/A/Frameworks/ColorSync.framework/Versions/A/ColorSync
+D	/System/Library/Frameworks/ApplicationServices.framework/Versions/A/Frameworks/PrintCore.framework/Versions/A/PrintCore	/System/Library/Frameworks/ApplicationServices.framework/Versions/A/Frameworks/CoreGraphics.framework/Versions/A/CoreGraphics
+D	/System/Library/Frameworks/ApplicationServices.framework/Versions/A/Frameworks/PrintCore.framework/Versions/A/PrintCore	/System/Library/Frameworks/ApplicationServices.framework/Versions/A/Frameworks/QD.framework/Versions/A/QD
+D	/System/Library/Frameworks/ApplicationServices.framework/Versions/A/Frameworks/PrintCore.framework/Versions/A/PrintCore	/System/Library/Frameworks/CoreFoundation.framework/Versions/A/CoreFoundation
+D	/System/Library/Frameworks/ApplicationServices.framework/Versions/A/Frameworks/PrintCore.framework/Versions/A/PrintCore	/System/Library/Frameworks/ApplicationServices.framework/Versions/A/Frameworks/AE.framework/Versions/A/AE
+D	/System/Library/Frameworks/ApplicationServices.framework/Versions/A/Frameworks/PrintCore.framework/Versions/A/PrintCore	/System/Library/Frameworks/Security.framework/Versions/A/Security
+D	/System/Library/Frameworks/ApplicationServices.framework/Versions/A/Frameworks/PrintCore.framework/Versions/A/PrintCore	/usr/lib/libcups.2.dylib
+D	/System/Library/Frameworks/ApplicationServices.framework/Versions/A/Frameworks/PrintCore.framework/Versions/A/PrintCore	/usr/lib/libSystem.B.dylib
+L	/System/Library/Frameworks/ApplicationServices.framework/Versions/A/Frameworks/PrintCore.framework/Versions/A/PrintCore	lib	ppc:0	6	114280	24	0	0	0	24	2	0	0	0	0	0	-	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0
+D	/System/Library/Frameworks/ApplicationServices.framework/Versions/A/Frameworks/QD.framework/Versions/A/QD	/System/Library/Frameworks/CoreServices.framework/Versions/A/CoreServices
+D	/System/Library/Frameworks/ApplicationServices.framework/Versions/A/Frameworks/QD.framework/Versions/A/QD	/System/Library/Frameworks/CoreFoundation.framework/Versions/A/CoreFoundation
+D	/System/Library/Frameworks/ApplicationServices.framework/Versions/A/Frameworks/QD.framework/Versions/A/QD	/System/Library/Frameworks/ApplicationServices.framework/Versions/A/Frameworks/AE.framework/Versions/A/AE
+D	/System/Library/Frameworks/ApplicationServices.framework/Versions/A/Frameworks/QD.framework/Versions/A/QD	/System/Library/Frameworks/ApplicationServices.framework/Versions/A/Frameworks/ATS.framework/Versions/A/ATS
+D	/System/Library/Frameworks/ApplicationServices.framework/Versions/A/Frameworks/QD.framework/Versions/A/QD	/System/Library/Frameworks/ApplicationServices.framework/Versions/A/Frameworks/ColorSync.framework/Versions/A/ColorSync
+D	/System/Library/Frameworks/ApplicationServices.framework/Versions/A/Frameworks/QD.framework/Versions/A/QD	/System/Library/Frameworks/ApplicationServices.framework/Versions/A/Frameworks/CoreGraphics.framework/Versions/A/CoreGraphics
+D	/System/Library/Frameworks/ApplicationServices.framework/Versions/A/Frameworks/QD.framework/Versions/A/QD	/System/Library/Frameworks/IOKit.framework/Versions/A/IOKit
+D	/System/Library/Frameworks/ApplicationServices.framework/Versions/A/Frameworks/QD.framework/Versions/A/QD	/usr/lib/libicucore.A.dylib
+D	/System/Library/Frameworks/ApplicationServices.framework/Versions/A/Frameworks/QD.framework/Versions/A/QD	/usr/lib/libSystem.B.dylib
+L	/System/Library/Frameworks/ApplicationServices.framework/Versions/A/Frameworks/QD.framework/Versions/A/QD	lib	ppc:0	6	163691	24	0	0	0	24	2	0	0	0	0	0	-	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0
+D	/System/Library/Frameworks/ApplicationServices.framework/Versions/A/Frameworks/HIServices.framework/Versions/A/HIServices	/System/Library/Frameworks/ApplicationServices.framework/Versions/A/Frameworks/AE.framework/Versions/A/AE
+D	/System/Library/Frameworks/ApplicationServices.framework/Versions/A/Frameworks/HIServices.framework/Versions/A/HIServices	/System/Library/Frameworks/CoreServices.framework/Versions/A/CoreServices
+D	/System/Library/Frameworks/ApplicationServices.framework/Versions/A/Frameworks/HIServices.framework/Versions/A/HIServices	/System/Library/Frameworks/CoreFoundation.framework/Versions/A/CoreFoundation
+D	/System/Library/Frameworks/ApplicationServices.framework/Versions/A/Frameworks/HIServices.framework/Versions/A/HIServices	/System/Library/Frameworks/ApplicationServices.framework/Versions/A/Frameworks/CoreGraphics.framework/Versions/A/CoreGraphics
+D	/System/Library/Frameworks/ApplicationServices.framework/Versions/A/Frameworks/HIServices.framework/Versions/A/HIServices	/System/Library/Frameworks/ApplicationServices.framework/Versions/A/Frameworks/LaunchServices.framework/Versions/A/LaunchServices
+D	/System/Library/Frameworks/ApplicationServices.framework/Versions/A/Frameworks/HIServices.framework/Versions/A/HIServices	/System/Library/Frameworks/ApplicationServices.framework/Versions/A/Frameworks/QD.framework/Versions/A/QD
+D	/System/Library/Frameworks/ApplicationServices.framework/Versions/A/Frameworks/HIServices.framework/Versions/A/HIServices	/System/Library/Frameworks/ApplicationServices.framework/Versions/A/Frameworks/ATS.framework/Versions/A/ATS
+D	/System/Library/Frameworks/ApplicationServices.framework/Versions/A/Frameworks/HIServices.framework/Versions/A/HIServices	/System/Library/Frameworks/SystemConfiguration.framework/Versions/A/SystemConfiguration
+D	/System/Library/Frameworks/ApplicationServices.framework/Versions/A/Frameworks/HIServices.framework/Versions/A/HIServices	/System/Library/Frameworks/IOKit.framework/Versions/A/IOKit
+D	/System/Library/Frameworks/ApplicationServices.framework/Versions/A/Frameworks/HIServices.framework/Versions/A/HIServices	/System/Library/Frameworks/ApplicationServices.framework/Versions/A/Frameworks/ColorSync.framework/Versions/A/ColorSync
+D	/System/Library/Frameworks/ApplicationServices.framework/Versions/A/Frameworks/HIServices.framework/Versions/A/HIServices	/usr/lib/libSystem.B.dylib
+L	/System/Library/Frameworks/ApplicationServices.framework/Versions/A/Frameworks/HIServices.framework/Versions/A/HIServices	lib	ppc:0	6	87243	24	0	0	0	24	2	0	0	0	0	0	-	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0
+D	/System/Library/Frameworks/ApplicationServices.framework/Versions/A/Frameworks/LangAnalysis.framework/Versions/A/LangAnalysis	/System/Library/Frameworks/CoreServices.framework/Versions/A/CoreServices
+D	/System/Library/Frameworks/ApplicationServices.framework/Versions/A/Frameworks/LangAnalysis.framework/Versions/A/LangAnalysis	/System/Library/Frameworks/CoreFoundation.framework/Versions/A/CoreFoundation
+D	/System/Library/Frameworks/ApplicationServices.framework/Versions/A/Frameworks/LangAnalysis.framework/Versions/A/LangAnalysis	/System/Library/Frameworks/ApplicationServices.framework/Versions/A/Frameworks/CoreGraphics.framework/Versions/A/CoreGraphics
+D	/System/Library/Frameworks/ApplicationServices.framework/Versions/A/Frameworks/LangAnalysis.framework/Versions/A/LangAnalysis	/System/Library/Frameworks/ApplicationServices.framework/Versions/A/Frameworks/AE.framework/Versions/A/AE
+D	/System/Library/Frameworks/ApplicationServices.framework/Versions/A/Frameworks/LangAnalysis.framework/Versions/A/LangAnalysis	/System/Library/Frameworks/SystemConfiguration.framework/Versions/A/SystemConfiguration
+D	/System/Library/Frameworks/ApplicationServices.framework/Versions/A/Frameworks/LangAnalysis.framework/Versions/A/LangAnalysis	/usr/lib/libSystem.B.dylib
+L	/System/Library/Frameworks/ApplicationServices.framework/Versions/A/Frameworks/LangAnalysis.framework/Versions/A/LangAnalysis	lib	ppc:0	6	30659	24	0	0	0	24	2	0	0	0	0	0	-	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0
+D	/System/Library/Frameworks/ApplicationServices.framework/Versions/A/Frameworks/FindByContent.framework/Versions/A/FindByContent	/System/Library/Frameworks/CoreServices.framework/Versions/A/CoreServices
+D	/System/Library/Frameworks/ApplicationServices.framework/Versions/A/Frameworks/FindByContent.framework/Versions/A/FindByContent	/System/Library/Frameworks/CoreFoundation.framework/Versions/A/CoreFoundation
+D	/System/Library/Frameworks/ApplicationServices.framework/Versions/A/Frameworks/FindByContent.framework/Versions/A/FindByContent	/System/Library/Frameworks/ApplicationServices.framework/Versions/A/Frameworks/LaunchServices.framework/Versions/A/LaunchServices
+D	/System/Library/Frameworks/ApplicationServices.framework/Versions/A/Frameworks/FindByContent.framework/Versions/A/FindByContent	/System/Library/Frameworks/ApplicationServices.framework/Versions/A/Frameworks/AE.framework/Versions/A/AE
+D	/System/Library/Frameworks/ApplicationServices.framework/Versions/A/Frameworks/FindByContent.framework/Versions/A/FindByContent	/System/Library/Frameworks/ApplicationServices.framework/Versions/A/Frameworks/CoreGraphics.framework/Versions/A/CoreGraphics
+D	/System/Library/Frameworks/ApplicationServices.framework/Versions/A/Frameworks/FindByContent.framework/Versions/A/FindByContent	/usr/lib/libSystem.B.dylib
+L	/System/Library/Frameworks/ApplicationServices.framework/Versions/A/Frameworks/FindByContent.framework/Versions/A/FindByContent	lib	ppc:0	6	32531	24	0	0	0	24	2	0	0	0	0	0	-	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0
+D	/System/Library/Frameworks/ApplicationServices.framework/Versions/A/Frameworks/LaunchServices.framework/Versions/A/LaunchServices	/System/Library/Frameworks/CoreServices.framework/Versions/A/CoreServices
+D	/System/Library/Frameworks/ApplicationServices.framework/Versions/A/Frameworks/LaunchServices.framework/Versions/A/LaunchServices	/System/Library/Frameworks/ApplicationServices.framework/Versions/A/Frameworks/AE.framework/Versions/A/AE
+D	/System/Library/Frameworks/ApplicationServices.framework/Versions/A/Frameworks/LaunchServices.framework/Versions/A/LaunchServices	/System/Library/Frameworks/ApplicationServices.framework/Versions/A/Frameworks/CoreGraphics.framework/Versions/A/CoreGraphics
+D	/System/Library/Frameworks/ApplicationServices.framework/Versions/A/Frameworks/LaunchServices.framework/Versions/A/LaunchServices	/usr/lib/libSystem.B.dylib
+L	/System/Library/Frameworks/ApplicationServices.framework/Versions/A/Frameworks/LaunchServices.framework/Versions/A/LaunchServices	lib	ppc:0	6	61918	24	0	0	0	24	2	0	0	0	0	0	-	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0
+D	/System/Library/Frameworks/ApplicationServices.framework/Versions/A/Frameworks/SpeechSynthesis.framework/Versions/A/SpeechSynthesis	/System/Library/Frameworks/CoreServices.framework/Versions/A/CoreServices
+D	/System/Library/Frameworks/ApplicationServices.framework/Versions/A/Frameworks/SpeechSynthesis.framework/Versions/A/SpeechSynthesis	/System/Library/Frameworks/ApplicationServices.framework/Versions/A/Frameworks/CoreGraphics.framework/Versions/A/CoreGraphics
+D	/System/Library/Frameworks/ApplicationServices.framework/Versions/A/Frameworks/SpeechSynthesis.framework/Versions/A/SpeechSynthesis	/System/Library/Frameworks/ApplicationServices.framework/Versions/A/Frameworks/LaunchServices.framework/Versions/A/LaunchServices
+D	/System/Library/Frameworks/ApplicationServices.framework/Versions/A/Frameworks/SpeechSynthesis.framework/Versions/A/SpeechSynthesis	/System/Library/Frameworks/ApplicationServices.framework/Versions/A/Frameworks/HIServices.framework/Versions/A/HIServices
+D	/System/Library/Frameworks/ApplicationServices.framework/Versions/A/Frameworks/SpeechSynthesis.framework/Versions/A/SpeechSynthesis	/usr/lib/libSystem.B.dylib
+L	/System/Library/Frameworks/ApplicationServices.framework/Versions/A/Frameworks/SpeechSynthesis.framework/Versions/A/SpeechSynthesis	lib	ppc:0	6	17090	24	0	0	0	24	2	0	0	0	0	0	-	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0
+D	/System/Library/Frameworks/ApplicationServices.framework/Versions/A/Frameworks/ImageIO.framework/Versions/A/ImageIO	/System/Library/Frameworks/CoreFoundation.framework/Versions/A/CoreFoundation
+D	/System/Library/Frameworks/ApplicationServices.framework/Versions/A/Frameworks/ImageIO.framework/Versions/A/ImageIO	/System/Library/Frameworks/ApplicationServices.framework/Versions/A/Frameworks/ImageIO.framework/Versions/A/Resources/libJPEG.dylib
+D	/System/Library/Frameworks/ApplicationServices.framework/Versions/A/Frameworks/ImageIO.framework/Versions/A/ImageIO	/System/Library/Frameworks/ApplicationServices.framework/Versions/A/Frameworks/ImageIO.framework/Versions/A/Resources/libJP2.dylib
+D	/System/Library/Frameworks/ApplicationServices.framework/Versions/A/Frameworks/ImageIO.framework/Versions/A/ImageIO	/System/Library/Frameworks/ApplicationServices.framework/Versions/A/Frameworks/ImageIO.framework/Versions/A/Resources/libGIF.dylib
+D	/System/Library/Frameworks/ApplicationServices.framework/Versions/A/Frameworks/ImageIO.framework/Versions/A/ImageIO	/System/Library/Frameworks/ApplicationServices.framework/Versions/A/Frameworks/ImageIO.framework/Versions/A/Resources/libRaw.dylib
+D	/System/Library/Frameworks/ApplicationServices.framework/Versions/A/Frameworks/ImageIO.framework/Versions/A/ImageIO	/System/Library/Frameworks/ApplicationServices.framework/Versions/A/Frameworks/ImageIO.framework/Versions/A/Resources/libPng.dylib
+D	/System/Library/Frameworks/ApplicationServices.framework/Versions/A/Frameworks/ImageIO.framework/Versions/A/ImageIO	/System/Library/Frameworks/ApplicationServices.framework/Versions/A/Frameworks/ImageIO.framework/Versions/A/Resources/libRadiance.dylib
+D	/System/Library/Frameworks/ApplicationServices.framework/Versions/A/Frameworks/ImageIO.framework/Versions/A/ImageIO	/System/Library/Frameworks/CoreServices.framework/Versions/A/CoreServices
+D	/System/Library/Frameworks/ApplicationServices.framework/Versions/A/Frameworks/ImageIO.framework/Versions/A/ImageIO	/usr/lib/libxml2.2.dylib
+D	/System/Library/Frameworks/ApplicationServices.framework/Versions/A/Frameworks/ImageIO.framework/Versions/A/ImageIO	/System/Library/Frameworks/ApplicationServices.framework/Versions/A/Frameworks/ImageIO.framework/Versions/A/Resources/libTIFF.dylib
+D	/System/Library/Frameworks/ApplicationServices.framework/Versions/A/Frameworks/ImageIO.framework/Versions/A/ImageIO	/System/Library/Frameworks/Accelerate.framework/Versions/A/Accelerate
+D	/System/Library/Frameworks/ApplicationServices.framework/Versions/A/Frameworks/ImageIO.framework/Versions/A/ImageIO	/System/Library/Frameworks/ApplicationServices.framework/Versions/A/Frameworks/CoreGraphics.framework/Versions/A/CoreGraphics
+D	/System/Library/Frameworks/ApplicationServices.framework/Versions/A/Frameworks/ImageIO.framework/Versions/A/ImageIO	/System/Library/Frameworks/ApplicationServices.framework/Versions/A/Frameworks/ColorSync.framework/Versions/A/ColorSync
+D	/System/Library/Frameworks/ApplicationServices.framework/Versions/A/Frameworks/ImageIO.framework/Versions/A/ImageIO	/usr/lib/libSystem.B.dylib
+L	/System/Library/Frameworks/ApplicationServices.framework/Versions/A/Frameworks/ImageIO.framework/Versions/A/ImageIO	lib	ppc:0	6	63137	0	0	0	0	0	0	0	0	0	0	0	-	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0
+D	/usr/lib/libsqlite3.0.dylib	/usr/lib/libSystem.B.dylib
+L	/usr/lib/libsqlite3.0.dylib	lib	ppc:0	6	56958	0	0	0	0	0	0	0	0	0	0	0	-	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0
+D	/System/Library/Frameworks/OpenGL.framework/Versions/A/Libraries/libGLImage.dylib	/usr/lib/libSystem.B.dylib
+L	/System/Library/Frameworks/OpenGL.framework/Versions/A/Libraries/libGLImage.dylib	lib	ppc:0	6	81170	4033	0	295	237	1419	193	0	0	0	0	0	-	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0
+D	/System/Library/Frameworks/Accelerate.framework/Versions/A/Accelerate	/System/Library/Frameworks/Accelerate.framework/Versions/A/Frameworks/vImage.framework/Versions/A/vImage
+D	/System/Library/Frameworks/Accelerate.framework/Versions/A/Accelerate	/System/Library/Frameworks/Accelerate.framework/Versions/A/Frameworks/vecLib.framework/Versions/A/vecLib
+D	/System/Library/Frameworks/Accelerate.framework/Versions/A/Accelerate	/usr/lib/libgcc_s.1.dylib
+D	/System/Library/Frameworks/Accelerate.framework/Versions/A/Accelerate	/usr/lib/libSystem.B.dylib
+L	/System/Library/Frameworks/Accelerate.framework/Versions/A/Accelerate	lib	ppc:0	6	52	0	0	0	0	0	0	0	0	0	0	0	-	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0
+X	/System/Library/Frameworks/Accelerate.framework/Versions/A/Accelerate	1	16777234
+D	/System/Library/Frameworks/CoreVideo.framework/Versions/A/CoreVideo	/System/Library/Frameworks/ApplicationServices.framework/Versions/A/ApplicationServices
+D	/System/Library/Frameworks/CoreVideo.framework/Versions/A/CoreVideo	/usr/lib/libobjc.A.dylib
+D	/System/Library/Frameworks/CoreVideo.framework/Versions/A/CoreVideo	/System/Library/Frameworks/OpenGL.framework/Versions/A/OpenGL
+D	/System/Library/Frameworks/CoreVideo.framework/Versions/A/CoreVideo	/System/Library/Frameworks/IOKit.framework/Versions/A/IOKit
+D	/System/Library/Frameworks/CoreVideo.framework/Versions/A/CoreVideo	/usr/lib/libgcc_s.1.dylib
+D	/System/Library/Frameworks/CoreVideo.framework/Versions/A/CoreVideo	/usr/lib/libSystem.B.dylib
+L	/System/Library/Frameworks/CoreVideo.framework/Versions/A/CoreVideo	lib	ppc:0	6	23187	0	0	0	0	0	0	0	0	0	0	0	-	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0
+X	/System/Library/Frameworks/CoreVideo.framework/Versions/A/CoreVideo	1	7
+D	/usr/lib/libiconv.2.dylib	/usr/lib/libSystem.B.dylib
+L	/usr/lib/libiconv.2.dylib	lib	ppc:0	6	20928	0	0	0	0	0	0	0	0	0	0	0	-	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0
+D	/System/Library/Frameworks/CoreServices.framework/Versions/A/Frameworks/CarbonCore.framework/Versions/A/CarbonCore	/System/Library/Frameworks/IOKit.framework/Versions/A/IOKit
+D	/System/Library/Frameworks/CoreServices.framework/Versions/A/Frameworks/CarbonCore.framework/Versions/A/CarbonCore	/System/Library/Frameworks/CoreFoundation.framework/Versions/A/CoreFoundation
+D	/System/Library/Frameworks/CoreServices.framework/Versions/A/Frameworks/CarbonCore.framework/Versions/A/CarbonCore	/usr/lib/libicucore.A.dylib
+D	/System/Library/Frameworks/CoreServices.framework/Versions/A/Frameworks/CarbonCore.framework/Versions/A/CarbonCore	/usr/lib/libz.1.dylib
+D	/System/Library/Frameworks/CoreServices.framework/Versions/A/Frameworks/CarbonCore.framework/Versions/A/CarbonCore	/System/Library/Frameworks/Security.framework/Versions/A/Security
+D	/System/Library/Frameworks/CoreServices.framework/Versions/A/Frameworks/CarbonCore.framework/Versions/A/CarbonCore	/System/Library/Frameworks/DiskArbitration.framework/Versions/A/DiskArbitration
+D	/System/Library/Frameworks/CoreServices.framework/Versions/A/Frameworks/CarbonCore.framework/Versions/A/CarbonCore	/usr/lib/libbsm.dylib
+D	/System/Library/Frameworks/CoreServices.framework/Versions/A/Frameworks/CarbonCore.framework/Versions/A/CarbonCore	/usr/lib/libSystem.B.dylib
+L	/System/Library/Frameworks/CoreServices.framework/Versions/A/Frameworks/CarbonCore.framework/Versions/A/CarbonCore	lib	ppc:0	6	234676	24	0	0	0	24	2	0	0	0	0	0	hw.optional.altivec	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0
+D	/System/Library/Frameworks/CoreServices.framework/Versions/A/Frameworks/OSServices.framework/Versions/A/OSServices	/System/Library/Frameworks/IOKit.framework/Versions/A/IOKit
+D	/System/Library/Frameworks/CoreServices.framework/Versions/A/Frameworks/OSServices.framework/Versions/A/OSServices	/System/Library/Frameworks/Security.framework/Versions/A/Security
+D	/System/Library/Frameworks/CoreServices.framework/Versions/A/Frameworks/OSServices.framework/Versions/A/OSServices	/System/Library/Frameworks/SystemConfiguration.framework/Versions/A/SystemConfiguration
+D	/System/Library/Frameworks/CoreServices.framework/Versions/A/Frameworks/OSServices.framework/Versions/A/OSServices	/System/Library/Frameworks/CoreFoundation.framework/Versions/A/CoreFoundation
+D	/System/Library/Frameworks/CoreServices.framework/Versions/A/Frameworks/OSServices.framework/Versions/A/OSServices	/System/Library/Frameworks/CoreServices.framework/Versions/A/Frameworks/CarbonCore.framework/Versions/A/CarbonCore
+D	/System/Library/Frameworks/CoreServices.framework/Versions/A/Frameworks/OSServices.framework/Versions/A/OSServices	/usr/lib/libSystem.B.dylib
+L	/System/Library/Frameworks/CoreServices.framework/Versions/A/Frameworks/OSServices.framework/Versions/A/OSServices	lib	ppc:0	6	105535	24	0	0	0	24	2	0	0	0	0	0	-	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0
+D	/System/Library/Frameworks/CoreServices.framework/Versions/A/Frameworks/CFNetwork.framework/Versions/A/CFNetwork	/System/Library/Frameworks/CoreFoundation.framework/Versions/A/CoreFoundation
+D	/System/Library/Frameworks/CoreServices.framework/Versions/A/Frameworks/CFNetwork.framework/Versions/A/CFNetwork	/System/Library/Frameworks/SystemConfiguration.framework/Versions/A/SystemConfiguration
+D	/System/Library/Frameworks/CoreServices.framework/Versions/A/Frameworks/CFNetwork.framework/Versions/A/CFNetwork	/System/Library/Frameworks/Security.framework/Versions/A/Security
+D	/System/Library/Frameworks/CoreServices.framework/Versions/A/Frameworks/CFNetwork.framework/Versions/A/CFNetwork	/usr/lib/libSystem.B.dylib
+L	/System/Library/Frameworks/CoreServices.framework/Versions/A/Frameworks/CFNetwork.framework/Versions/A/CFNetwork	lib	ppc:0	6	63771	0	0	0	0	0	0	0	0	0	0	0	-	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0
+D	/System/Library/Frameworks/CoreServices.framework/Versions/A/Frameworks/WebServicesCore.framework/Versions/A/WebServicesCore	/System/Library/Frameworks/CoreFoundation.framework/Versions/A/CoreFoundation
+D	/System/Library/Frameworks/CoreServices.framework/Versions/A/Frameworks/WebServicesCore.framework/Versions/A/WebServicesCore	/System/Library/Frameworks/CoreServices.framework/Versions/A/Frameworks/CFNetwork.framework/Versions/A/CFNetwork
+D	/System/Library/Frameworks/CoreServices.framework/Versions/A/Frameworks/WebServicesCore.framework/Versions/A/WebServicesCore	/usr/lib/libSystem.B.dylib
+L	/System/Library/Frameworks/CoreServices.framework/Versions/A/Frameworks/WebServicesCore.framework/Versions/A/WebServicesCore	lib	ppc:0	6	21772	24	0	0	0	24	2	0	0	0	0	0	-	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0
+D	/System/Library/Frameworks/CoreServices.framework/Versions/A/Frameworks/SearchKit.framework/Versions/A/SearchKit	/System/Library/Frameworks/CoreFoundation.framework/Versions/A/CoreFoundation
+D	/System/Library/Frameworks/CoreServices.framework/Versions/A/Frameworks/SearchKit.framework/Versions/A/SearchKit	/usr/lib/libicucore.A.dylib
+D	/System/Library/Frameworks/CoreServices.framework/Versions/A/Frameworks/SearchKit.framework/Versions/A/SearchKit	/System/Library/Frameworks/CoreServices.framework/Versions/A/Frameworks/CarbonCore.framework/Versions/A/CarbonCore
+D	/System/Library/Frameworks/CoreServices.framework/Versions/A/Frameworks/SearchKit.framework/Versions/A/SearchKit	/usr/lib/libSystem.B.dylib
+L	/System/Library/Frameworks/CoreServices.framework/Versions/A/Frameworks/SearchKit.framework/Versions/A/SearchKit	lib	ppc:0	6	106327	24	0	0	0	24	2	0	0	0	0	0	-	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0
+D	/System/Library/Frameworks/CoreServices.framework/Versions/A/Frameworks/Metadata.framework/Versions/A/Metadata	/System/Library/Frameworks/CoreFoundation.framework/Versions/A/CoreFoundation
+D	/System/Library/Frameworks/CoreServices.framework/Versions/A/Frameworks/Metadata.framework/Versions/A/Metadata	/System/Library/Frameworks/CoreServices.framework/Versions/A/Frameworks/CarbonCore.framework/Versions/A/CarbonCore
+D	/System/Library/Frameworks/CoreServices.framework/Versions/A/Frameworks/Metadata.framework/Versions/A/Metadata	/usr/lib/libSystem.B.dylib
+L	/System/Library/Frameworks/CoreServices.framework/Versions/A/Frameworks/Metadata.framework/Versions/A/Metadata	lib	ppc:0	6	34630	24	0	0	0	24	2	0	0	0	0	0	-	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0
+D	/usr/lib/libcups.2.dylib	/usr/lib/libSystem.B.dylib
+D	/usr/lib/libcups.2.dylib	/System/Library/Frameworks/CoreFoundation.framework/Versions/A/CoreFoundation
+L	/usr/lib/libcups.2.dylib	lib	ppc:0	6	19123	0	0	0	0	0	0	0	0	0	0	0	-	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0
+D	/usr/lib/libcrypto.0.9.7.dylib	/usr/lib/libSystem.B.dylib
+L	/usr/lib/libcrypto.0.9.7.dylib	lib	ppc:0	6	179206	72	0	0	0	72	4	0	0	0	0	0	-	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0
+D	/usr/lib/libbsm.dylib	/usr/lib/libSystem.B.dylib
+L	/usr/lib/libbsm.dylib	lib	ppc:0	6	8361	0	0	0	0	0	0	0	0	0	0	0	-	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0
+D	/System/Library/Frameworks/ApplicationServices.framework/Versions/A/Frameworks/ImageIO.framework/Versions/A/Resources/libJPEG.dylib	/usr/lib/libSystem.B.dylib
+L	/System/Library/Frameworks/ApplicationServices.framework/Versions/A/Frameworks/ImageIO.framework/Versions/A/Resources/libJPEG.dylib	lib	ppc:0	6	28518	1131	154	156	2	188	14	0	0	0	0	0	-	0	100	8	0	0	0	0	0	0	6	0	0	18	4	0	0	18	0	0	0	0	0
+D	/System/Library/Frameworks/ApplicationServices.framework/Versions/A/Frameworks/ImageIO.framework/Versions/A/Resources/libJP2.dylib	/System/Library/Frameworks/CoreFoundation.framework/Versions/A/CoreFoundation
+D	/System/Library/Frameworks/ApplicationServices.framework/Versions/A/Frameworks/ImageIO.framework/Versions/A/Resources/libJP2.dylib	/usr/lib/libSystem.B.dylib
+L	/System/Library/Frameworks/ApplicationServices.framework/Versions/A/Frameworks/ImageIO.framework/Versions/A/Resources/libJP2.dylib	lib	ppc:0	6	156326	24	0	0	0	24	2	0	0	0	0	0	-	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0
+D	/System/Library/Frameworks/ApplicationServices.framework/Versions/A/Frameworks/ImageIO.framework/Versions/A/Resources/libGIF.dylib	/usr/lib/libSystem.B.dylib
+L	/System/Library/Frameworks/ApplicationServices.framework/Versions/A/Frameworks/ImageIO.framework/Versions/A/Resources/libGIF.dylib	lib	ppc:0	6	4472	0	0	0	0	0	0	0	0	0	0	0	-	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0
+D	/System/Library/Frameworks/ApplicationServices.framework/Versions/A/Frameworks/ImageIO.framework/Versions/A/Resources/libRaw.dylib	/System/Library/Frameworks/CoreFoundation.framework/Versions/A/CoreFoundation
+D	/System/Library/Frameworks/ApplicationServices.framework/Versions/A/Frameworks/ImageIO.framework/Versions/A/Resources/libRaw.dylib	/System/Library/Frameworks/CoreServices.framework/Versions/A/CoreServices
+D	/System/Library/Frameworks/ApplicationServices.framework/Versions/A/Frameworks/ImageIO.framework/Versions/A/Resources/libRaw.dylib	/System/Library/Frameworks/Accelerate.framework/Versions/A/Accelerate
+D	/System/Library/Frameworks/ApplicationServices.framework/Versions/A/Frameworks/ImageIO.framework/Versions/A/Resources/libRaw.dylib	/usr/lib/libSystem.B.dylib
+L	/System/Library/Frameworks/ApplicationServices.framework/Versions/A/Frameworks/ImageIO.framework/Versions/A/Resources/libRaw.dylib	lib	ppc:0	6	106476	4733	485	485	0	1388	67	0	0	0	0	0	-	0	0	1	0	0	340	0	0	50	0	0	44	0	0	0	50	0	0	0	0	0	0
+D	/System/Library/Frameworks/ApplicationServices.framework/Versions/A/Frameworks/ImageIO.framework/Versions/A/Resources/libPng.dylib	/usr/lib/libz.1.dylib
+D	/System/Library/Frameworks/ApplicationServices.framework/Versions/A/Frameworks/ImageIO.framework/Versions/A/Resources/libPng.dylib	/usr/lib/libSystem.B.dylib
+L	/System/Library/Frameworks/ApplicationServices.framework/Versions/A/Frameworks/ImageIO.framework/Versions/A/Resources/libPng.dylib	lib	ppc:0	6	24490	24	0	0	0	24	2	0	0	0	0	0	-	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0
+D	/System/Library/Frameworks/ApplicationServices.framework/Versions/A/Frameworks/ImageIO.framework/Versions/A/Resources/libRadiance.dylib	/usr/lib/libSystem.B.dylib
+L	/System/Library/Frameworks/ApplicationServices.framework/Versions/A/Frameworks/ImageIO.framework/Versions/A/Resources/libRadiance.dylib	lib	ppc:0	6	2678	0	0	0	0	0	0	0	0	0	0	0	-	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0
+D	/System/Library/Frameworks/ApplicationServices.framework/Versions/A/Frameworks/ImageIO.framework/Versions/A/Resources/libTIFF.dylib	/usr/lib/libz.1.dylib
+D	/System/Library/Frameworks/ApplicationServices.framework/Versions/A/Frameworks/ImageIO.framework/Versions/A/Resources/libTIFF.dylib	/usr/lib/libSystem.B.dylib
+L	/System/Library/Frameworks/ApplicationServices.framework/Versions/A/Frameworks/ImageIO.framework/Versions/A/Resources/libTIFF.dylib	lib	ppc:0	6	33840	250	0	0	0	50	12	0	0	0	0	0	-	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0
+D	/System/Library/Frameworks/Accelerate.framework/Versions/A/Frameworks/vImage.framework/Versions/A/vImage	/usr/lib/libgcc_s.1.dylib
+D	/System/Library/Frameworks/Accelerate.framework/Versions/A/Frameworks/vImage.framework/Versions/A/vImage	/usr/lib/libSystem.B.dylib
+L	/System/Library/Frameworks/Accelerate.framework/Versions/A/Frameworks/vImage.framework/Versions/A/vImage	lib	ppc:0	6	231050	39712	857	894	0	16301	530	0	0	0	0	0	-	12	120	53	24	24	2	0	240	36	81	0	12	64	101	0	16	64	0	0	0	0	8
+X	/System/Library/Frameworks/Accelerate.framework/Versions/A/Frameworks/vImage.framework/Versions/A/vImage	1	16777234
+X	/System/Library/Frameworks/Accelerate.framework/Versions/A/Frameworks/vecLib.framework/Versions/A/vecLib	0	16777234
+D	/System/Library/Frameworks/Accelerate.framework/Versions/A/Frameworks/vecLib.framework/Versions/A/vecLib	/usr/lib/libSystem.B.dylib
+D	/System/Library/Frameworks/Accelerate.framework/Versions/A/Frameworks/vecLib.framework/Versions/A/vecLib	/System/Library/Frameworks/Accelerate.framework/Versions/A/Frameworks/vecLib.framework/Versions/A/libvMisc.dylib
+D	/System/Library/Frameworks/Accelerate.framework/Versions/A/Frameworks/vecLib.framework/Versions/A/vecLib	/System/Library/Frameworks/Accelerate.framework/Versions/A/Frameworks/vecLib.framework/Versions/A/libvDSP.dylib
+D	/System/Library/Frameworks/Accelerate.framework/Versions/A/Frameworks/vecLib.framework/Versions/A/vecLib	/System/Library/Frameworks/Accelerate.framework/Versions/A/Frameworks/vecLib.framework/Versions/A/libBLAS.dylib
+D	/System/Library/Frameworks/Accelerate.framework/Versions/A/Frameworks/vecLib.framework/Versions/A/vecLib	/System/Library/Frameworks/Accelerate.framework/Versions/A/Frameworks/vecLib.framework/Versions/A/libLAPACK.dylib
+D	/System/Library/Frameworks/Accelerate.framework/Versions/A/Frameworks/vecLib.framework/Versions/A/vecLib	/usr/lib/libgcc_s.1.dylib
+L	/System/Library/Frameworks/Accelerate.framework/Versions/A/Frameworks/vecLib.framework/Versions/A/vecLib	lib	ppc:0	6	53	0	0	0	0	0	0	0	0	0	0	0	-	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0
+D	/System/Library/Frameworks/DiskArbitration.framework/Versions/A/DiskArbitration	/System/Library/Frameworks/CoreFoundation.framework/Versions/A/CoreFoundation
+D	/System/Library/Frameworks/DiskArbitration.framework/Versions/A/DiskArbitration	/System/Library/Frameworks/IOKit.framework/Versions/A/IOKit
+D	/System/Library/Frameworks/DiskArbitration.framework/Versions/A/DiskArbitration	/System/Library/Frameworks/Security.framework/Versions/A/Security
+D	/System/Library/Frameworks/DiskArbitration.framework/Versions/A/DiskArbitration	/usr/lib/libSystem.B.dylib
+L	/System/Library/Frameworks/DiskArbitration.framework/Versions/A/DiskArbitration	lib	ppc:0	6	8856	0	0	0	0	0	0	0	0	0	0	0	-	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0
+D	/System/Library/Frameworks/Accelerate.framework/Versions/A/Frameworks/vecLib.framework/Versions/A/libvMisc.dylib	/usr/lib/libSystem.B.dylib
+L	/System/Library/Frameworks/Accelerate.framework/Versions/A/Frameworks/vecLib.framework/Versions/A/libvMisc.dylib	lib	ppc:0	6	105689	35079	151	484	3	11391	702	0	0	0	0	0	-	0	0	2	0	0	90	0	0	0	1	1	3	0	1	1	20	14	0	0	0	0	18
+X	/System/Library/Frameworks/Accelerate.framework/Versions/A/Frameworks/vecLib.framework/Versions/A/libvMisc.dylib	1	16777234
+D	/System/Library/Frameworks/Accelerate.framework/Versions/A/Frameworks/vecLib.framework/Versions/A/libvDSP.dylib	/System/Library/Frameworks/Accelerate.framework/Versions/A/Frameworks/vecLib.framework/Versions/A/libvMisc.dylib
+D	/System/Library/Frameworks/Accelerate.framework/Versions/A/Frameworks/vecLib.framework/Versions/A/libvDSP.dylib	/usr/lib/libgcc_s.1.dylib
+D	/System/Library/Frameworks/Accelerate.framework/Versions/A/Frameworks/vecLib.framework/Versions/A/libvDSP.dylib	/usr/lib/libSystem.B.dylib
+L	/System/Library/Frameworks/Accelerate.framework/Versions/A/Frameworks/vecLib.framework/Versions/A/libvDSP.dylib	lib	ppc:0	6	129391	18533	34	109	27	9315	398	0	0	0	0	0	-	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	34
+D	/System/Library/Frameworks/Accelerate.framework/Versions/A/Frameworks/vecLib.framework/Versions/A/libBLAS.dylib	/System/Library/Frameworks/Accelerate.framework/Versions/A/Frameworks/vecLib.framework/Versions/A/libvMisc.dylib
+D	/System/Library/Frameworks/Accelerate.framework/Versions/A/Frameworks/vecLib.framework/Versions/A/libBLAS.dylib	/usr/lib/libgcc_s.1.dylib
+D	/System/Library/Frameworks/Accelerate.framework/Versions/A/Frameworks/vecLib.framework/Versions/A/libBLAS.dylib	/usr/lib/libSystem.B.dylib
+L	/System/Library/Frameworks/Accelerate.framework/Versions/A/Frameworks/vecLib.framework/Versions/A/libBLAS.dylib	lib	ppc:0	6	1443406	16542	0	87	0	6731	297	0	0	0	0	0	-	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0
+X	/System/Library/Frameworks/Accelerate.framework/Versions/A/Frameworks/vecLib.framework/Versions/A/libBLAS.dylib	1	16777234
+D	/System/Library/Frameworks/Accelerate.framework/Versions/A/Frameworks/vecLib.framework/Versions/A/libLAPACK.dylib	/System/Library/Frameworks/Accelerate.framework/Versions/A/Frameworks/vecLib.framework/Versions/A/libBLAS.dylib
+D	/System/Library/Frameworks/Accelerate.framework/Versions/A/Frameworks/vecLib.framework/Versions/A/libLAPACK.dylib	/System/Library/Frameworks/Accelerate.framework/Versions/A/Frameworks/vecLib.framework/Versions/A/libvMisc.dylib
+D	/System/Library/Frameworks/Accelerate.framework/Versions/A/Frameworks/vecLib.framework/Versions/A/libLAPACK.dylib	/usr/lib/libgcc_s.1.dylib
+D	/System/Library/Frameworks/Accelerate.framework/Versions/A/Frameworks/vecLib.framework/Versions/A/libLAPACK.dylib	/usr/lib/libSystem.B.dylib
+L	/System/Library/Frameworks/Accelerate.framework/Versions/A/Frameworks/vecLib.framework/Versions/A/libLAPACK.dylib	lib	ppc:0	6	825882	0	0	0	0	0	0	0	0	0	0	0	-	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0
+X	/System/Library/Frameworks/Accelerate.framework/Versions/A/Frameworks/vecLib.framework/Versions/A/libLAPACK.dylib	1	16777234
+Z	10.54	89	102754431	errors=0
