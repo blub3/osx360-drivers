@@ -4,6 +4,8 @@ Non-GPU platform work on Mac OS X 10.4.11 for the Xbox 360 Slim. GPU results sta
 
 ## Next step
 
+**07:26 (2026-12-14): `XL3P.MKE` `48c77e10…` (486,272 bytes) composed and checked for the lead (entry "`XL3P.MKE` composed"); nothing staged. The run's row is `gpu`'s. Open for me: `smp6r-run.sh`'s check T2 and T3 across midnight; rows 98 and 99 (d29, d30) as proposed.**
+
 **06:46 (2026-12-14): the `a3p` run R1 PASSED (420 min, PIR 0, 2, 4 from the boot under the storm, no hang, HEALTH PASS); the desk released 06:46 with the three still running, the stick's default `a3p` for the lead to restore. Open: `smp6r-run.sh`'s check T2 and T3 to count across midnight (host only); rows 98 and 99 (d29, d30) wait as proposed; what `a3p`'s result means for the default is the lead's and the owner's to decide.**
 
 **23:38 (2026-12-13): the a3p run `R1` is running (three processors since 23:37:02, the main watch until 06:37:17 on 2026-12-14; claim quiet). When it ends: read `R1/exit.code` and `run.log`'s SUMMARY. If it reached the limit: the run's records and check, HEALTH, no restart, no shutdown, no processor stopped or started (the three keep running until the owner decides); release with "three processors still running (PIR 0, 2, 4 from the boot); the stick's default a3p, the lead restores it" and one line to the lead, then log the result. The owner's words for this, through the lead: "Run a3p please." (desk note 23:36:43, after the B3 report) and "Yes, restore au11" (23:41:26, the lead restores the stick under its own claim after the run). On a hang: nothing on the Xbox; the owner's photo first, then the records. The waiting shell can be resumed with `a3p-start.sh --wait session-baseline/2026-12-13-a3p/R1`.**
@@ -620,6 +622,46 @@ make -C XenonPlatform OSX_VERSION=tiger DARLING_SHELL= AS=/usr/bin/as \
 ```
 
 - Firmware passes no boot-args and the console has no working NVRAM. Test builds enable a feature with a personality property in the test mkext, for example `XenonPmapStats`.
+
+## 2026-12-14: `XL3P.MKE` composed and checked: level 2 (`XL2B.MKE`) with a3p's three processors (PIR 0, 2, 4 from the boot) (the lead's request of 07:23; host, G5, one short claim; 07:23 to 07:26 by `date`)
+
+Context: the owner's words noted 07:20:39, "Can we do three processors the default?"; the stick's default has been `a3p` since 07:20:55 (the lead). `gpu` judged level 2 on PIR 0, 2, 4 ready to try. This entry is the archive only: nothing was staged or run, and it is not the owner's go for anything.
+
+**First, the check the lead asked for (measured):**
+- **XL2B's XenonPlatform is a3p's:** the executable is `b8b590fa…` in `XL2B.MKE`, `XA3P.MKE` and `XAU11.MKE` alike, so it has the boot-time start of PIR 2 and 4.
+- XL2B's XenonPlatform plist is the default's, byte for byte (`61534ef0…`). Its three personalities have the same keys as `au11`'s.
+- **XL2B is not `au11` plus graphics, in one more place:** its XenonAudio is the older driver (plist `dad0817c…`, executable `1b5beed2…`), the same as in `XRSN.MKE` (the copy in `~/osx360-build/audio/au7`), not `au11`'s new sound driver (`1d3b846c…`/`5b64665b…`).
+  - So `l3p` would run three processors with the earlier sound driver. The a3p run R1 had `au11`'s.
+  - It also adds XenosGPU (`0855491e…`/`d4c6b686…`) and XenosAccel (`9b9abc70…`/`2b786aec…`). The other 6 kexts are `au11`'s.
+
+**`XL3P.MKE` `48c77e10d932f6dffc5ab1857b50bfc3`, 486,272 bytes:**
+- It is `XL2B.MKE` (`361bead6…`, 485,312 bytes) with only XenonPlatform's `Info.plist` replaced by a3p's tested one (`d4c5bd18…`).
+- That plist is the default's with `XenonSMPThread1`, `XenonSMPThread3`, `XenonSMPThread5` and `XenonSMPDeferStart` true → false, giving the thread mask 0x15.
+- **Made by** `mk-xl3p.py` (`ebd09d15…`; in the scratchpad and on the G5, `~/osx360-build/platform/l3p/` with `MD5SUMS`; from `mk-xa3p.py`). It asserts:
+  - XL2B's MD5;
+  - the old plist's and executable's MD5s;
+  - that a3p's plist is XL2B's with exactly those four values;
+  - the mask 0x15;
+  - every other kext's plist and executable byte-identical after the repack.
+- The output went into the lead's scratchpad (`platform-l3p/`), because the archive holds Apple's IOGraphicsFamily.
+
+**Checks (all PASS):**
+- **The G5's `mkextunpack`:** 20 files in each archive; only `XenonPlatform.kext/Contents/Info.plist` differs.
+- **Decision 34** (`plist-keys.py --versions`):
+  - against a3p's tested plist: SAME (3 personalities);
+  - against XL2B's: exactly the 4 keys above.
+- **Tiger's check** (`session-baseline/2026-12-14-l3p/l3p-tiger-check.sh`, dry-run first; under platform's claim 07:25:20 to 07:25:38, quiet=no; on the a3p boot of 2026-12-13 23:33:13 with three processors):
+  - Tiger's `mkextunpack` reads 20 files in each; only that plist differs, by the four values.
+  - The executable is `b8b590fa…`; `kextload -n -t` says "appears to be valid".
+  - Nothing was loaded; `/tmp/l3p` was removed.
+  - The no-load link is not repeated: the executable is the one every `au11` and `a3p` boot loads.
+
+**What `l3p` is not yet:**
+- XenosGPU and level 2 have never run with more than one processor.
+- The older sound driver has not run under `a3p`'s start during boot.
+- The R1 pass was without XenosGPU. XenosGPU was loaded in the run of 2026-12-09 that hung with PIR 0, 1, 2, though the GPU driver was later shown not to be needed for that hang.
+
+**Names:** `XL3P.MKE`, `L3P.ELF` (from `firmware`), entry `l3p`. `gpu` writes the run's row and criteria; the lead stages on the owner's go.
 
 ## 2026-12-14: the `a3p` run PASSED: three processors (PIR 0, 2, 4 from the boot) on the default's drivers ran 420 min under `fork-storm.sh` without a hang (2026-12-13 23:37:02 to 2026-12-14 06:37:18)
 
