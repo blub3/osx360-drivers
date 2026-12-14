@@ -3,11 +3,12 @@
 #
 # Runs on the Linux host, after the Xbox booted a test profile: the default's drivers with only
 # XenonEthernet replaced, keys XenonEthernetRxRestart and XenonEthernetTestKnobs on. Since
-# 2026-12-09 that is nw1s (NW1S.ELF + XN1S.MKE: rfsen's drivers, the default since 2026-12-07,
-# with XenonEthernet 0.0.6d7: full-ring kick and receive watchdog). Before it nw1r (the same
-# kext on rfsh1's drivers), nw1u (on gdvfix's; neither run) and nw1t (0.0.6d2, WANT_VER=0.0.6d2). The desk is
-# claimed and the stick's default is already back on the default profile (so that a restart
-# after a lost link boots it). BASE=gdvfix gives the old judgment of P0 (recorded only).
+# 2026-12-14 that is nw1l (NW1L.ELF + XN1L.MKE: the default l3s's drivers, three processors PIR 0,
+# 2, 4, with XenonEthernet 0.0.6d10 = 0.0.6d7's full-ring kick and receive watchdog plus main's
+# packet counts). Before it nw1s (0.0.6d7 on rfsen's drivers, WANT_VER=0.0.6d7 BASE=rfsen), nw1r,
+# nw1u (none run) and nw1t (0.0.6d2, WANT_VER=0.0.6d2). The desk is claimed and the stick's
+# default is already back on the default profile (so that a restart after a lost link boots
+# it). BASE=gdvfix gives the old judgment of P0 (recorded only).
 #
 # Usage: nw1-test.sh [floods] [flood-seconds]      (defaults: 3 floods of 30 s)
 # Log: $XBOX_TEST_OUT/nw1-test.log (default ~/xbox-test-logs). Pass criteria: docs/network-log.md.
@@ -129,7 +130,7 @@ VER=$(x 'kextstat' | sed -n 's/.*osx360\.XenonEthernet (\([^)]*\)).*/\1/p')
 E0=$(events)
 KEYS=$(x 'ioreg -c XenonEthernet -w0' | grep -c -e '"XenonEthernetRxRestart" = Yes' -e '"XenonEthernetTestKnobs" = Yes')
 log "Xbox $XBOX_IP; XenonEthernet $VER; keys on: $KEYS of 2; uptime: $(x uptime); events: $E0"
-WANT=${WANT_VER:-0.0.6d7}
+WANT=${WANT_VER:-0.0.6d10}
 NEWEV=RxFull; [ "$WANT" = 0.0.6d2 ] && NEWEV=TestStall
 if [ "$VER" != "$WANT" ] || [ -z "$(ev "$E0" TestStall)" ] || [ -z "$(ev "$E0" $NEWEV)" ] || [ "${KEYS:-0}" -ne 2 ]; then
   log "ABORT: not the test driver (want $WANT, XenonEthTestStall and XenonEth$NEWEV, both keys Yes in the registry)"
@@ -138,6 +139,17 @@ fi
 log "desktop: $(desktop); panic.log: $(panicked && echo present || echo none)"
 C0=$(clusters)
 log "mbuf clusters in use at start: $C0"
+# en3's counts (0.0.6d9 and later count them): "Ipkts Ierrs Ibytes Opkts Oerrs Obytes" of the link
+# row of `netstat -inb`, named by the header, counted from the right (as nw5-test.sh).
+stats() {
+  x 'netstat -inb -I en3' | awk '
+    NR == 1 { for (i = 1; i <= NF; i++) h[$i] = NF - i; next }
+    /<Link/ { print $(NF-h["Ipkts"]), $(NF-h["Ierrs"]), $(NF-h["Ibytes"]), $(NF-h["Opkts"]), $(NF-h["Oerrs"]), $(NF-h["Obytes"]); exit }'
+}
+# One of stats()'s six numbers: st "$s" N (1 Ipkts, 2 Ierrs, 4 Opkts, 5 Oerrs).
+st() { echo "$1" | awk -v n="$2" '{ print $n + 0 }'; }
+COUNTS=no; case "$WANT" in 0.0.6d2|0.0.6d7) ;; *) COUNTS=yes ;; esac
+S0=$(stats); log "en3 counts at start (Ipkts Ierrs Ibytes Opkts Oerrs Obytes): ${S0:-none}"
 
 # ---- P0: the base. The old screen copy (gdvfix) held interrupts off for 0.3 to 0.7 s and filled
 # the ring at the flood's rate in every window (the lead's finding, 2026-12-06 16:40). rfsh1's
@@ -146,14 +158,20 @@ log "mbuf clusters in use at start: $C0"
 # XenonSMC changed (the sensor poll). So P0 checks that the base has rfsh1's copy: the kernel's
 # refresh line, and the longest reply at rest at most 30 ms (the ring at 8500 frames/s).
 # Then the floods fill the ring only on the test knob's holds (and the small flood's bursts).
+# l3s (the default since 2026-12-14 10:44) has rfsen's copy too, but its boot loses the first
+# kernel lines in system.log (the lead, 14:16), XenonPE's refresh line among them: there P0
+# records the line if it is there and judges only the longest reply at rest.
 GAPS="python3 -I $(dirname "$0")/ping-gaps.py 20"
 log "screen mode of this boot: $(x "grep -h 'XenonFramebufferTest: \(attached to\|probe rejected\|probe score\)' /var/log/system.log | tail -2 | cut -c1-160" | tr '\n' ' ')"
 REFRESH=$(x "grep -h 'kernel\\[0\\]:.*refresh candidates' /var/log/system.log | tail -1 | sed 's/^.*kernel\\[0\\]: //' | cut -c1-160")
 log "XenonPE: ${REFRESH:-no refresh line}"
 ping -i 0.02 -c 750 -W 1 "$XBOX_IP" > "$D/nw1-ping20-rest.txt" 2>&1
 g=$($GAPS < "$D/nw1-ping20-rest.txt"); log "20 ms ping at rest: $g"
-if [ "${BASE:-rfsen}" = rfsen ] || [ "$BASE" = rfsh1 ]; then
-  m=$(echo "$g" | sed -n 's/.*replies at most \([0-9]*\) ms.*/\1/p')
+m=$(echo "$g" | sed -n 's/.*replies at most \([0-9]*\) ms.*/\1/p')
+if [ "${BASE:-l3s}" = l3s ]; then
+  [ -n "$REFRESH" ] || log "P0 XenonPE's refresh line: not shown (l3s loses the boot's first kernel lines)"
+  [ "${m:-999}" -le 30 ] || fail "P0 longest reply at rest ${m:-?} ms (at most 30 wanted)"
+elif [ "$BASE" = rfsen ] || [ "$BASE" = rfsh1 ]; then
   [ -n "$REFRESH" ] || fail "P0 no refresh line of XenonPE in system.log: not rfsh1's copy"
   [ "${m:-999}" -le 30 ] || fail "P0 longest reply at rest ${m:-?} ms (at most 30 wanted; rfsh1's base 9 ms)"
 fi
@@ -177,7 +195,7 @@ trace_end() {   # stop the trace and copy it here (only while the link works)
 }
 # Ends the run when the link does not come back: the trace stays on the Xbox.
 lost() {
-  fail "$1: link not back; the owner restarts the console (default gdvfix)"
+  fail "$1: link not back; the owner restarts the console (the default profile)"
   ping20_end
   log "trace stays on the Xbox: ~/$TRACE (it ends by itself after 1200 s); read it after the restart"
   log "SUMMARY failures=$(failures) (stopped: link lost)"
@@ -220,6 +238,17 @@ log "P2: injected no-mbuf $INJ_NB, failed-set $INJ_SF; handled RxNoBuffer +$RX_N
 [ "$INJ_SF" -ge 20 ] || fail "P2 fewer than 20 injected failed sets ($INJ_SF)"
 [ "$RX_NB" -ge "$INJ_NB" ] || fail "P2 RxNoBuffer +$RX_NB below the injected $INJ_NB"
 [ "$RX_SF" -ge "$INJ_SF" ] || fail "P2 RxSetFailed +$RX_SF below the injected $INJ_SF"
+if [ $COUNTS = yes ]; then
+  # P7a/P7b: 64 MiB each way is at least 46,345 full frames (1448 bytes of TCP data each); a
+  # dropped frame (no mbuf, or a replaced frame whose set failed) is an input error.
+  S2=$(stats)
+  dI=$(( $(st "$S2" 1) - $(st "$S0" 1) )); dO=$(( $(st "$S2" 4) - $(st "$S0" 4) ))
+  dIE=$(( $(st "$S2" 2) - $(st "$S0" 2) )); dOE=$(( $(st "$S2" 5) - $(st "$S0" 5) ))
+  log "P7 counts over P0 to P2: Ipkts +$dI, Opkts +$dO, Ierrs +$dIE, Oerrs +$dOE (RxNoBuffer +$RX_NB, RxSetFailed +$RX_SF in P2); now: $S2"
+  [ "$dI" -ge 44000 ] || fail "P7a Ipkts +$dI over the transfers (at least 44000 wanted)"
+  [ "$dO" -ge 44000 ] || fail "P7a Opkts +$dO over the transfers (at least 44000 wanted)"
+  [ "$dIE" -ge "$RX_NB" ] && [ "$dIE" -le $((RX_NB + RX_SF + 20)) ] || fail "P7b Ierrs +$dIE outside RxNoBuffer +$RX_NB to RxNoBuffer + RxSetFailed + 20"
+fi
 
 # ---- P3/P4: floods that fill the ring. Large datagrams paced to about 95 Mbit/s, then one
 # flood of minimum-size frames as fast as the host can send (not paced).
@@ -239,7 +268,7 @@ for i in $(seq 1 $((FLOODS + 1))); do
   wait $png 2>/dev/null
   sshok=""; for s in $(seq 1 6); do if XT=10 x true 2>/dev/null; then sshok=$(secs $tend $(now)); break; fi; sleep 5; done
   if [ -z "$back" ] || [ -z "$sshok" ]; then
-    fail "P3 flood $i ($kind): link not back (ping ${back:-never}, ssh ${sshok:-never} s after the flood); the owner restarts the console (default gdvfix)"
+    fail "P3 flood $i ($kind): link not back (ping ${back:-never}, ssh ${sshok:-never} s after the flood); the owner restarts the console (the default profile)"
     log "trace stays on the Xbox: ~/$TRACE (it ends by itself after 1200 s); read it after the restart"
     ping20_end
     log "SUMMARY failures=$(failures) (stopped: link lost)"
@@ -291,6 +320,11 @@ log "system.log lines of this boot: $(x 'grep -c "XenonEthernet: " /var/log/syst
 x 'grep "XenonEthernet: " /var/log/system.log | tail -25' | tee -a "$LOG" >&2
 E3=$(events)
 log "events at the end: $E3"
+if [ $COUNTS = yes ]; then
+  S3=$(stats); dOE=$(( $(st "$S3" 5) - $(st "$S0" 5) ))
+  log "P7c en3 counts at the end: $S3 (Oerrs +$dOE over the run)"
+  [ "$dOE" = 0 ] || fail "P7c Oerrs +$dOE over the run (0 wanted: no frame failed to map)"
+fi
 [ -n "$(ev "$E3" IntStatusSeen)" ] && log "interrupt status bits seen: $(printf '0x%X' "$(ev "$E3" IntStatusSeen)")"
 trace_end
 ping20_end
