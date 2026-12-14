@@ -72,6 +72,7 @@ case $first in
       if has usb-log; then echo "new usb lines 1"; echo "  log: Dec 14 21:00:01 <host> kernel[0]: USBF: an error"; else echo "new usb lines 0"; fi
     fi
     exit 0 ;;
+  "# i1:kexts") echo "kexts looked at: 412"; exit 0 ;;
   "# i1:copy")
     if has copy-bad; then cat > /dev/null; echo 00000000000000000000000000000000; else md5sum | cut -d' ' -f1; fi
     exit 0 ;;
@@ -123,7 +124,7 @@ chmod +x "$fake/ssh" "$fake/desk.sh"
 # case: mode, holder, expected exit, then checks: +TEXT (printed), -TEXT (not printed), calls:PATTERN=N (lines in the
 # call log matching PATTERN)
 CASES=(
-  "pass|--go|input|0|+I1 PASS|+C1 PASS|+C4 PASS|+C5 PASS|calls:first=# i1:copy=1|calls:n=0 first=# i1:copy=1|calls:first=# i1:run=1|calls:first=# i1:clean=1|calls:first=say=1|calls:UNEXPECTED=0"
+  "pass|--go|input|0|+I1 PASS|+C1 PASS|+C4 PASS|+C5 PASS|calls:first=# i1:copy=1|calls:n=0 first=# i1:copy=1|calls:first=# i1:run=1|calls:first=# i1:clean=1|calls:first=say=1|calls:first=# i1:kexts=1|+kexts looked at: 412|calls:UNEXPECTED=0"
   "dry|--dry|input|0|+--go would run|+# i1:run|calls:host==0"
   "not-holder|--go|gpu|1|+refused|calls:host==0"
   "g5-md5|--go|input|1|+I1 NOT RUN: md5 differs from the pinned build|calls:host=xbox=0"

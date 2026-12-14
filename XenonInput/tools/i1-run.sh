@@ -10,7 +10,8 @@
 # Steps of --go:
 #   0  the desk; usbdesc fetched from the G5 (~/osx360-build/input/usbdesc), its md5 pinned (I1_MD5)
 #   1  before: the system, the device's node in the USB plane (address, location, sessionID), its interfaces,
-#      the user clients of USB devices, the crash-log count, system.log's length
+#      the user clients of USB devices, the crash-log count, system.log's length; and (recorded, not judged) the
+#      kexts whose plists name vendor 1118, any of which could take an interface once I2 configures the receiver
 #   2  usbdesc copied to /tmp/osx360-input on the Xbox (ssh without -n: the file is its input), its md5 checked there
 #   3  usbdesc run once (its own watchdog: 10 s; ssh under `timeout` here: I1_RUN_TIMEOUT, 30 s), timed on the Xbox
 #   4  after: as 1, and system.log's new lines that contain "usb"
@@ -75,6 +76,21 @@ echo "usbdesc processes \$(ps -axc -o command | grep -c '^usbdesc\$')"
 EOF
 }
 
+# The kexts whose plists name vendor 1118 (Microsoft): one of them could take an interface once I2 configures the
+# receiver. Recorded, not judged.
+kexts_script() {
+  cat <<'EOF'
+# i1:kexts
+for f in /System/Library/Extensions/*.kext/Contents/Info.plist /System/Library/Extensions/*.kext/Contents/PlugIns/*.kext/Contents/Info.plist /Library/Extensions/*.kext/Contents/Info.plist; do
+  [ -f "$f" ] || continue
+  grep -q '<integer>1118</integer>' "$f" || continue
+  k=${f%/Contents/Info.plist}; k=${k##*/}
+  if grep -q '<integer>682</integer>' "$f"; then echo "kext naming vendor 1118 and product 682: $k"; else echo "kext naming vendor 1118: $k"; fi
+done
+echo "kexts looked at: $(ls -d /System/Library/Extensions/*.kext /System/Library/Extensions/*.kext/Contents/PlugIns/*.kext /Library/Extensions/*.kext 2>/dev/null | wc -l | tr -d ' ')"
+EOF
+}
+
 copy_script() {
   cat <<EOF
 # i1:copy
@@ -133,9 +149,9 @@ main() {
     --dry|--go) ;;
     --print)
       case "${2:-}" in
-        state) state_script ;; copy) copy_script ;; run) run_script ;; after) after_script "${3:-100}" ;;
+        state) state_script ;; kexts) kexts_script ;; copy) copy_script ;; run) run_script ;; after) after_script "${3:-100}" ;;
         hang) hang_script ;; clean) clean_script ;;
-        *) echo "usage: $0 --print state|copy|run|after [LINES]|hang|clean" >&2; return 2 ;;
+        *) echo "usage: $0 --print state|kexts|copy|run|after [LINES]|hang|clean" >&2; return 2 ;;
       esac
       return 0 ;;
     *) echo "usage: $0 --dry | --go | --print NAME" >&2; return 2 ;;
@@ -162,6 +178,7 @@ main() {
     echo "output: ${XBOX_TEST_OUT:-$HOME/xbox-test-logs}/i1-<date>-<time>/"
     echo "0 ssh -n g5 'cat osx360-build/input/usbdesc' > OUT/usbdesc (md5 checked)"
     echo "1 ssh -n xbox:"; state_script | sed 's/^/    /'
+    echo "1b ssh -n xbox (recorded, not judged):"; kexts_script | sed 's/^/    /'
     echo "2 ssh xbox (stdin: OUT/usbdesc, no -n):"; copy_script | sed 's/^/    /'
     echo "3 timeout $RUN_TIMEOUT ssh -n xbox:"; run_script | sed 's/^/    /'
     echo "  if no answer: ssh -n xbox:"; hang_script | sed 's/^/    /'
@@ -200,6 +217,8 @@ main() {
   crash_b=$(printf '%s\n' "$before" | val 'crash logs')
   log_b=$(printf '%s\n' "$before" | val 'system.log lines')
   case "$crash_b" in ''|*[!0-9]*) echo "I1 NOT RUN: crash-log count not read"; return 1 ;; esac
+  echo "## 1b kexts that name vendor 1118 (recorded, not judged)"
+  X 60 -n xbox "$(kexts_script)" 2>&1 | grep -v -i serial
 
   echo "## 2 copy"
   local copied
