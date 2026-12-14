@@ -133,6 +133,42 @@ The tasks of `docs/GPU-DRIVER-ROADMAP.md`. Update a row exactly as the rows abov
 
 Newest first.
 
+### 2026-12-14 19:14–19:55: rows 138 and 139 with the owner at the console; r36 built and run
+
+- **r36** (`09aa48c`, `91e6a82`, `db495b2`; G5 `ff5827ba739f7a2dbb972366bb3765e1`, 35 PASS lines, 0 FAIL):
+  - With `background on`, a frame whose first drawing comes without a colour clear starts from the window's present
+    picture (a rectangle texture of Apple's buffer, NEAREST, GL_REPLACE).
+  - In such frames a clear after drawings, or of a part, becomes a drawing in its scissor: colour under GL's colour
+    mask, depth ALWAYS. Row 137's census showed 3 depth clears per Quake 3 frame.
+  - Host model: 113 frames from the picture with 231 such clears match GL's rules.
+  - Two slips found by the model: a drawing's first vertex taken before the picture was inserted, and the drawn count.
+- **Row 138** (Chess, r35, the owner's eye; Tested on Xbox 360 Slim running Mac OS X 10.4.11):
+  - 95 of 96 frames on the GPU, 0 failure lines, HEALTH PASS.
+  - The owner (19:36:01): "Both looked the same for me."
+  - During the pawn move: Apple 0.70 s per frame (median), the GPU 0.80 s.
+  - Picture: 0.37 % of the view off by more than 8, mostly the two edge rows of row 136.
+- **Row 139** (Quake 3, r36; Tested on Xbox 360 Slim running Mac OS X 10.4.11):
+  - 1 GPU frame (loading), 308 Apple frames, 0 failure lines, HEALTH PASS.
+  - XR_NO_CLEAR is gone. Every game frame is refused XR_TEXTURE with texture reason 0.
+- **"Lightmaps on unit 1" is inferred, not shown.** What is known:
+  - In the recorder, XR_TEXTURE with texture reason 0 comes only from the state check (`stateOf`): unit 1 or 2
+    enabled (`targets[1]`, `targets[2]`), or unit 0 on a target other than 2D or rectangle. A missing unit for a
+    textured drawing gives XT_TARGET instead.
+  - Row 139's log cannot say which. The Apple-frame line carries only the reasons, and no census ran.
+  - The GPL source draws lightmaps with GL_ARB_multitexture when the renderer offers it. That is the reason for
+    the guess.
+  - What would confirm it: a refused-state line (logging only) on the first refused drawing of a frame, with the
+    three target words, unit 1's environment mode and its container's texture size. Then a Quake 3 row with it. The
+    line goes into the next build before any second-unit code is trusted.
+- **Next step (host):**
+  - (1) The refused-state line.
+  - (2) The second texture unit, host model first: GL_MODULATE (and REPLACE) of unit 1 over unit 0, two fetches, the
+    shaders.
+  - (3) The edge rows of rows 136 and 138 (the nudge's direction with rows top).
+  - (4) For tomorrow, a row (the lead's request, 19:53): a timed Chess run that splits the 590 ms before the GPU work
+    (Chess's own calls, the recorder, vertex work) from the GPU part (staging, textures, draw, copy back).
+  - The night loop (`4730bdc`) waits for the owner's word through the lead.
+
 ### 2026-12-14 18:02–18:47: rows 133 to 137 on the Xbox (the lead's slot; the lead's stall watch alongside), r34 on the host
 
 The lead's slot of 17:59 (the owner's go 17:31:23), l3s boot of 16:57:51, three processors; the lead's T1 (queue 132) had
@@ -182,7 +218,7 @@ shown no stall for a GUI restart under the saver. main (`d0597a3`, the saver gua
   - Tests: test-raster (a background frame in the model equals the old picture outside the drawings, both row orders,
     the size limit), test-gld-app (background off: as before; on: taken), copy-check on the G5.
   - Then a row: Quake 3 under r36 with `background on` and the GPU path on (Q2).
-- **Next step (host):** r36 as designed above; then (2) the edge rows of row 136 in the model (the nudge's direction with
+- **Was next step (host):** r36 as designed above; then (2) the edge rows of row 136 in the model (the nudge's direction with
   rows top); (3) the recorder's cost per frame (0.87 against 1.32 frames per second). The night loop is ready
   (`4730bdc`), waiting for the owner's go through the lead.
 
