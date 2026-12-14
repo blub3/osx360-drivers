@@ -32,9 +32,9 @@ Marks: [measured], [read], [inferred], [unknown], as in `docs/input-controller-s
 - **Read since** (study section 10; lead's notes 20:41): our `XenonSMC` gets the sync button as event `0x83 0x13` and only logs it [read]; the SMC drives the front board over a two-wire link, with commands that switch the radio and begin syncing [read: drtrinity]; free60's SMC table has no such command [read]. Play & Charge: Colin Munro says it only charges; the USB ID list names `045e:028f` "Wireless Controller via Plug & Charge Cable" and Linux `xpad` drives `028f` as a pad: open [read].
 - **Study changed:** receiver at the centre; section 2.3 (pairing and the radio), 2.4 (options); Tiger's look in 2.1 and 4.1; I2 now starts with a pad paired under Aurora; decision D5 (the SMC pairing command) only if I2 finds no join.
 
-## 2026-12-14 20:44 to 20:56: I1 prepared on the host; the standing rule for the SMC
+## 2026-12-14 about 20:42 to 20:56: I1 prepared on the host; the standing rule for the SMC
 
-- **The lead's orders** (20:39, 20:44): prepare I1 on the host only (write `usbdesc`, build it on the G5, write its queue row, dry-run its runner behind a fake ssh); not run on the Xbox, not even as a dry run against the real host; it waits for the owner's word and the lead's slot. No look tonight: the Xbox is in `network`'s sitting from about 20:50 to 21:45. Nothing ran on the Xbox in this block.
+- **The lead's orders** (sent at about 20:38 and 20:42; the lead's messages said 20:39 and 20:44, times not read from `date`, corrected by the lead at 20:57): prepare I1 on the host only (write `usbdesc`, build it on the G5, write its queue row, dry-run its runner behind a fake ssh); not run on the Xbox, not even as a dry run against the real host; it waits for the owner's word and the lead's slot. No look tonight: the Xbox is in `network`'s sitting from about 20:50 to 21:45. Nothing ran on the Xbox in this block.
 - **The standing rule, written into the study (section 8) as the lead gave it:** no message that sets anything is ever sent to the system controller on this console (a rule since the fan and power work; the named commands `0x88`, `0x89`/`0x94` and `0x9A` are forbidden outright), and `XenonSMC` is never unloaded or reloaded on a running boot. D5 now asks only whether to read sources and put one named command to the owner, who decides in their own words.
 - **Found while reading for D5:** `XenonSMC` logs "Sync button pressed" with `XEDBGLOG`, which prints only when the kernel argument `-xesmcdbg` is set (`include/XenonCommon.hpp`); this console has no boot-args. On the default the sync button leaves no trace that user space can read [read: `main`'s source]. Making it visible is a change to `XenonSMC` (the `platform` thread) and a new boot archive: not proposed, a note only.
 - **Made** (`9dcf953`, pushed):
@@ -45,10 +45,16 @@ Marks: [measured], [read], [inferred], [unknown], as in `docs/input-controller-s
 - **Queue row 144** (I1) written at 20:54 with criteria C1 to C5, base the running `l3s` boot, no one at the console, waiting for the owner's word and the lead's slot.
 - **Study:** section 7.1, I2's first write to the receiver and the way back (close the interfaces, `SetConfiguration(0)`, close the device; I1's state reading must match; never a reset or re-enumeration; if a call does not return: step lines, watchdog, host timeout, one look, one `killall -9`, no second try, the state left for the next restart in a sitting). I2's fallback no longer "checks the `XenonSMC` event": the default logs none.
 
+## 2026-12-14 20:57: the owner's go for I1 to I3
+
+- **The owner, 20:43:03** (desk log, the lead's question): "Yes, go ahead with I1 to I3", with D2, D3 and D4 as proposed: user space first; our own code, the GPL drivers as references only; Quake 3 as installed first. Relayed by the lead at 20:57 and checked in `coordination/xbox/log.md`. Study section 9 updated.
+- **The lead's conditions:** each run in a slot the lead names, I1 and I2 under the claim, each with its row and criteria first and a dry run behind a fake ssh; I2 and I3 need the owner with a pad at the console, announced by the lead; I2's row carries the receiver's state after the first write and what happens if a call does not return; nothing to the system controller; nothing in /System, no kext, no restart; no slot before `network`'s sitting ends (about 21:45, the lead's word then).
+- Row 144 updated: the owner's go; the base is the boot the lead names (at 20:56 the Xbox ran `network`'s test entry `nw1l`, not `l3s`); about 2 minutes on the Xbox, a slot of 5.
+
 ## Next step
 
 I1 is ready on the host (queue row 144, `9dcf953`); nothing is waiting on the Xbox for `input` before the lead names a slot.
 
-1. **I1:** after the owner's word and the lead's slot, under the claim: `XenonInput/tools/i1-run.sh --go` (under 1 minute, then the health check), result into this log and row 144, release with "/tmp/osx360-input removed" or what remains.
-2. **The owner's answers to D2 to D4** (asked by the lead at 20:41) decide what follows I1; D5 only if I2 finds no join.
+1. **I1:** in the lead's slot (the owner's go is given), under the claim: `XenonInput/tools/i1-run.sh --go` (under 1 minute, then the health check), result into this log and row 144, release with "/tmp/osx360-input removed" or what remains.
+2. **I2 on the host:** `padread` (open, configuration 1, the pad interfaces read, a join's LED command, the way back of study 7.1), built on the G5, its row with criteria and the put-back, a fake-ssh dry run. Its endpoints come from I1's descriptors; the tool finds them at run time. D5 only if I2 finds no join.
 3. **Before I2 is built:** read `IOUSBDeviceUserClient.cpp` and `IOUSBInterfaceUserClient.cpp` (281.4.1) again for what is closed when the process ends (study 7.1 marks it inferred), and write I2's row from I1's descriptors.

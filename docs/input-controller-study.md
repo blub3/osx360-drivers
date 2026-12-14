@@ -218,7 +218,7 @@ Not in this plan: the headset (the odd interfaces), the chatpad, rumble through 
 
 ### 7.1 I2: the first write to the receiver, and how it is put back
 
-Opening the receiver and setting its configuration is the first write to that device under Tiger (the lead, 2026-12-14 20:39). Written before I2 is built:
+Opening the receiver and setting its configuration is the first write to that device under Tiger (the lead, about 20:38 on 2026-12-14). Written before I2 is built:
 
 - **What I2 changes, in order.**
   1. `USBDeviceOpen`: the tool's user client takes the device; nothing goes on the bus [read: Tiger's IOUSBLib].
@@ -236,7 +236,7 @@ Opening the receiver and setting its configuration is the first write to that de
 
 ## 8. Risks on this hardware
 
-- **The standing rule for the system controller (the lead, 2026-12-14 20:44).** No message that sets anything is ever sent to the SMC on this console. This has been a rule since the fan and power work; the named commands `0x88`, `0x89`/`0x94` and `0x9A` are forbidden outright. `XenonSMC` is never unloaded or reloaded on a running boot.
+- **The standing rule for the system controller (the lead, about 20:42 on 2026-12-14).** No message that sets anything is ever sent to the SMC on this console. This has been a rule since the fan and power work; the named commands `0x88`, `0x89`/`0x94` and `0x9A` are forbidden outright. `XenonSMC` is never unloaded or reloaded on a running boot.
   - So pairing is never looked for by trying commands, by `input` or by `platform`.
   - What `XenonSMC` already logs may be read. For the sync button (`0x83 0x13`) that is nothing on the default: its line needs the kernel argument `-xesmcdbg` [read].
   - Making the press visible would be a change to `XenonSMC` itself, and so a new boot archive: a sitting. Not part of this plan (a note to `platform`).
@@ -258,9 +258,9 @@ Opening the receiver and setting its configuration is the first write to that de
 | | Question | Proposal | Why |
 | --- | --- | --- | --- |
 | **D1** | Which controllers? | Answered: "Wireless only" (the owner, 20:25, quoted by the lead) | |
-| **D2** | User space first (I1 to I3: no kernel code, no restart); the kernel driver (I4) only later, and only if HID-aware software matters? | Yes | I1 to I3 give Quake 3 a pad with no risk to the system; I4 is kernel code on a machine where a panic leaves nothing |
-| **D3** | Our own code under the repository's BSD licence, with 360Controller and Linux `xpad` (both GPL) read as references only? | Yes | GPL code in a BSD kext would make that kext GPL; the protocol facts are enough to write it |
-| **D4** | Stay with Quake 3 1.32c (the pad as keyboard and mouse), or also build ioquake3 of the SDL 1.2 time for analog sticks (I5)? | 1.32c first; I5 only after I4, and only if you want analog control | I5 needs I4, and puts a second game executable in front of the GPU work |
+| **D2** | User space first (I1 to I3: no kernel code, no restart); the kernel driver (I4) only later, and only if HID-aware software matters? | **Answered: yes.** The owner, 20:43:03 (desk log): "Yes, go ahead with I1 to I3", with D2 to D4 as proposed | I1 to I3 give Quake 3 a pad with no risk to the system; I4 is kernel code on a machine where a panic leaves nothing |
+| **D3** | Our own code under the repository's BSD licence, with 360Controller and Linux `xpad` (both GPL) read as references only? | **Answered: yes** (the owner, 20:43:03, as D2) | GPL code in a BSD kext would make that kext GPL; the protocol facts are enough to write it |
+| **D4** | Stay with Quake 3 1.32c (the pad as keyboard and mouse), or also build ioquake3 of the SDL 1.2 time for analog sticks (I5)? | **Answered: 1.32c first** (the owner, 20:43:03, as D2); I5 only after I4, and only if you want analog control | I5 needs I4, and puts a second game executable in front of the GPU work |
 | **D5** (only if I2 finds no join) | Should `input` read sources for the host command that starts pairing, write down what it would do, and put one named command to you? Or stop at "pads paired elsewhere do not join under Tiger"? | Decide after I2 | The standing rule (section 8): no message that sets anything goes to the SMC, and `XenonSMC` is never reloaded on a running boot. So it cannot be looked for by trying commands. A named command is sent only if you decide on it in your own words |
 
 ## 10. Sources read
