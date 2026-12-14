@@ -162,7 +162,7 @@ Newest first.
     line goes into the next build before any second-unit code is trusted.
 - **r37** (`bcb4b22`, logging only): "app refused state" (the texture reason, the three units' target and environment
   words) and "app refused vertex" (the first refused vertex's 16 words from 0x80), the first 16 of a program each.
-- **r38 design (second texture unit, 19:57).** Known from g1a (docs/gpu-tiger-gl-stack.md): unit 1's coordinates at
+- **r38 design (second texture unit, 19:54).** Known from g1a (docs/gpu-tiger-gl-stack.md): unit 1's coordinates at
   vertex +0x90, its 2D container at state 0x4e00 + 0x14, its environment at 0x31d8 + 0x7c, its colour at 0x3240.
   - Recorder: a drawing with units 0 and 1 both on GL_TEXTURE_2D (unit 2 off) is taken. Each unit gets its own level
     and filter choice per triangle from its own coordinates. Trilinear on either unit is refused at first (Quake 3's
