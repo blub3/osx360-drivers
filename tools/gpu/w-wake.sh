@@ -10,7 +10,7 @@
 set -u
 DRY=0; [ "${1:-}" = --dry ] && DRY=1
 top=$(cd "$(dirname "$0")/../../.." && pwd); here=$top/osx360-drivers; out=$top/gpu-work/${W_OUT:-w-wake}
-WAKE_BIN=osx360-build/gpu/wake/saver-wake; WAKE_MD5=0ee3e51576756ce2cba3833efb99fc27
+WAKE_BIN=osx360-build/gpu/wake/saver-wake; WAKE_MD5=310a660e6e441394530be4fbfd6ec07c
 ENGINE_APP=/System/Library/Frameworks/ScreenSaver.framework/Versions/A/Resources/ScreenSaverEngine.app
 S="-o IgnoreUnknown=UseKeychain -o BatchMode=yes -o ConnectTimeout=15"
 [ $DRY = 1 ] || "$top/coordination/xbox/desk.sh" status | grep -q '^ *thread=gpu$' || { echo "w-wake: the desk is not held by gpu; nothing done"; exit 1; }
