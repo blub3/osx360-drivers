@@ -1233,6 +1233,54 @@ left alone.
   to `127.0.0.9`. `nw1-test.sh` has no desk guard of its own: it runs only
   under a `network` claim checked by hand (the lead's sheet).
 
+## 2026-12-14 20:56 to 21:03: row 127 part B on `nw1l`: all PASS except P5 (mbuf clusters)
+
+The sitting: the owner's "Yes, do ethernet" (20:38:16). The lead staged
+`nw1l`, the owner's eject started it at 20:47:44 (cache boot, BootXCacheHits
+`0xc3`, three processors), the lead put `default=l3s` back at 20:55:59 and
+released at 20:56. The lead's go came about 20:56; my claim 20:56:22. The
+lead's disk probe did not run on this boot; the Xbox ran about 8 minutes
+untouched before the test (no ping record of the start: the lead's wait
+pinged a name that did not resolve). `nw1-test.sh` `55db07fe…` from a frozen
+copy, defaults (three large floods and one small, 30 s each), 20:56:34 to
+21:02:18; then `xbox-health.sh --no-gpu-suite`.
+
+| Criterion | Result | |
+| --- | --- | --- |
+| P0 | 20 ms ping at rest: 749 of 750, longest reply 0 ms (at most 30); no refresh line (l3s loses it) | PASS |
+| P1a | 0.0.6d10, both keys Yes, `hw.availcpu` 3, SSH | PASS |
+| P1b | after 20 s quiet: ping and SSH at once (RxWatchKick +0: the 20 ms ping beside brings a frame every second) | PASS |
+| P2 | 64 MiB up in 8.8 s, down in 6.3 s, MD5 equal; injected no-mbuf 70, failed sets 55; RxNoBuffer +70, RxSetFailed +55 | PASS |
+| P3/P4 | three large floods (254,990 to 254,996 datagrams of 1400 bytes in 30 s) and one small (4,464,000 of 18 bytes): after each, ping back in 0.0 s, SSH in 2.7, 2.7, 3.8 and 2.7 s, 10 MiB equal; RxFull +45, +45, +45, +7066 (7201 in all); RxHalt +0 = RxRestart +0. Ping loss during the floods 10.3 %, 10.8 %, 10.3 %, 56.1 % | PASS |
+| P5 | mbuf clusters 538 after 60 s idle, start 350 (at most 382 wanted); no `panic.log`; WindowServer, Finder, Dock 1 each; 10 MiB equal; RxWatchKick 153 in all | **FAIL** (clusters) |
+| P6 | HEALTH PASS 21:02:52 (crash logs 20, as before; 8 MiB round trip; `say` returned 0) | PASS |
+| P7 | Ipkts +75,540, Opkts +76,569 over P0 to P2 (at least 44,000); Ierrs +133 (70 to 145); Oerrs +0 over the run | PASS |
+
+- The 20 ms ping during the whole run: 13,867 of 15,354 answered, longest
+  reply 104 ms; its losses are the floods' (by design).
+- **The clusters, from the trace** (`trace-1214-2056.log`, one sync'd sample
+  a second, 270 samples): 350 in use of 724 at the start. Three steps, each
+  at the start of a new kind of traffic, each as the pool grew:
+  - P2's start (20:57:26): 350 → 373, pool 724 → 906;
+  - flood 1's start (20:58:14): 373 → 466, pool → 1618;
+  - the small flood's first 8 s (21:00:21 to 21:00:32): 466 → 538.
+- After each step the count stays flat (short peaks of up to 668 fall back
+  within a second). From 21:00:32 to 21:03:46 it stayed at 538 while the driver
+  handled 5,000 more full rings, about 1,000 more injected drops and failed
+  sets, and the health check's 8 MiB. `netstat -an`: no socket queue holds
+  data (SSH's 40 bytes only). `netstat -m`: 262 mbufs in use, 258 of them
+  data.
+- So the count does not grow per event. A bounded hold somewhere (the
+  driver or IONetworkingFamily) or a kernel cache cannot be told apart from
+  these records. **Not yet known.** The criterion was written before the run
+  and stands: P5 FAIL.
+- Left at the release (21:03:51): the Xbox on `nw1l` for the lead's shutdown,
+  nothing loaded by hand, the trace ended and copied to the PC, no `nc`, no
+  test files in `/tmp`.
+- **What NW-1 is for holds:** on 2026-12-06 one full ring stopped the
+  receiver until a restart (`nw1t`). Here 7201 full rings were each kicked
+  and the link always came back within seconds.
+
 ## Next step
 
 0. Leopard: `XenonEthernet/tools/leo-kext-try.sh` (`329f54a`) is the
@@ -1344,7 +1392,15 @@ left alone.
    - 20:21: the lead asks again for Tiger's checks and part A tonight between
      `gpu`'s rows, without a restart. Part A's dry run passed at 20:25; about
      10 minutes of Xbox time asked. The lead names the slot.
-   - The start is the owner's.
+   - **Ran tonight** (sections 20:40 and 20:56): Tiger's checks ok, part A
+     11.2 MiB/s each way, part B every criterion PASS except P5 (mbuf
+     clusters 538 against at most 382; three steps, then flat).
+   - **Next for NW-1:** read the receive paths on the host for anything that
+     keeps clusters per kind of traffic: the full-ring kick, the hold knob,
+     the replace and copy paths, the input queue's flush. Then, if the lead and
+     the owner want it, one more small flood on an `nw1l` boot: a fourth step
+     means a hold per traffic start; none means a ceiling. Until P5 is
+     understood, 0.0.6d10 is no default candidate.
    - If it passes: the counts and the hardening as a default candidate (keys
      off); then the kext of `network/nw4-panic-on-nw1` for `platform`.
 2. N6 (the flood on the default) only if the lead and the owner want it.
