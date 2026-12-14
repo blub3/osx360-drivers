@@ -27,6 +27,8 @@
 #include "XenosCommandCheck.h"
 
 static unsigned gChecks, gFailures;
+static uint32_t gTooLong, gTooLongMost, gTooLongTaken, gFullest, gMultiBand, gMultiBatches;   /* r45 C: refusals, the most words
+   one wanted, the drawings taken before them; the fullest strip, batches in more than one strip, the batches */
 static uint32_t gMoreBands, gMostBands, gStillTooLong;   /* r45: frames planned again with more bands, the most, still too long */
 static uint32_t gFewestOver = 0xFFFFFFFFu;   /* r44: the fewest batches before one that did not fit */
 static void expect(int ok, const char *what, uint32_t a, uint32_t b) {
@@ -840,6 +842,16 @@ static const char *frame(uint32_t width, uint32_t height, uint32_t seed) {
       else expect(0, "a texture refusal of another kind", (uint32_t)tr, 0);
       return NULL;
     }
+    if (why == XR_TOO_LONG) {
+      /* r45 C: as the glue's move (xenos_gld_app.c): the frame taken so far is built, Apple's renderer draws the rest */
+      expect(gRaster.tooLongWanted > XR_PART_WORDS && gRaster.tooLongStrip < gRaster.strips, "r45 C: a refusal names its band",
+             gRaster.tooLongWanted, gRaster.tooLongStrip);
+      gTooLong++;
+      gTooLongTaken += i;
+      if (gRaster.tooLongWanted > gTooLongMost) gTooLongMost = gRaster.tooLongWanted;
+      gRaster.reason = XR_OK;
+      break;
+    }
     if (why != XR_OK) { printf("  reason %s at %u\n", xenos_raster_name(why), i); return "drawing refused"; }
     if (d->textured) for (uint32_t k = 0; k < d->n; k++) if (d->v[k].w != 1.0f) { gTexPerspectiveTaken++; break; }
     if (d->textured && gRectangles) gRectTaken++;
@@ -855,6 +867,13 @@ static const char *frame(uint32_t width, uint32_t height, uint32_t seed) {
   }
   if (xenos_raster_end(&gRaster) != XR_OK) return "frame refused";
   gTaken++;
+  {                                                      /* r45 C: the strips as counted */
+    const uint32_t fullest = xenos_raster_fullest_strip(&gRaster);
+    if (fullest > gFullest) gFullest = fullest;
+    expect(fullest <= XR_PART_WORDS, "r45 C: every strip fits a submission", fullest, XR_PART_WORDS);
+    gMultiBand += gRaster.stripMembers - gRaster.batches;
+    gMultiBatches += gRaster.batches;
+  }
   gTriangles += gRaster.vertices / 3;
   if (depthFrame) gDepthFrames++;
   if (borderFrame) gBorderFetchFrames++;
@@ -1550,7 +1569,7 @@ int main(void) {
       /* r45: a game's frame (queue 153: Quake 3's frame 4, about 729 calls): 300 to 449 drawings at 640 x 480 with up to 120
          textures (aliases of the three), so a band is longer than one submission and the frame is planned again with more
          bands, each building only the batches that reach it. */
-      const unsigned moreBefore = gMoreBands, stillBefore = gStillTooLong, framesBefore45 = gFrames;
+      const unsigned moreBefore = gMoreBands, stillBefore = gStillTooLong, framesBefore45 = gFrames, longBefore = gTooLong;
       gTexturing = gMany = 1;
       gAliases = 40;
       for (uint32_t seed = 1; seed <= 24; seed++) {
@@ -1561,10 +1580,13 @@ int main(void) {
       gTexturing = gMany = 0;
       gAliases = 0;
       printf("a game's frame (r45): frames compared %u of 24, planned again with more bands %u times, still too long %u; "
+             "refused at record time as too long (C) %u, drawings taken before them %u, the most words a band wanted %u; "
+             "the fullest band taken %u words; extra bands batches reach (a batch in k bands counts k - 1) %u, batches %u (all phases); "
              "texels too close to call at float precision (all phases) %u\n", gFrames - framesBefore45, gMoreBands - moreBefore,
-             gStillTooLong - stillBefore, gFloatEdges);
-      expect(gMoreBands - moreBefore >= 12, "r45: game frames planned again with more bands", gMoreBands - moreBefore, 12);
-      expect(gFrames - framesBefore45 >= 18, "r45: most game frames compared", gFrames - framesBefore45, 18);
+             gStillTooLong - stillBefore, gTooLong - longBefore, gTooLongTaken, gTooLongMost, gFullest, gMultiBand, gMultiBatches,
+             gFloatEdges);
+      expect(gFrames - framesBefore45 == 24, "r45: every game frame compared (whole, or C's part)", gFrames - framesBefore45, 24);
+      expect(gStillTooLong - stillBefore == 0, "r45 C: no game frame too long at build", gStillTooLong - stillBefore, 0);
     }
     printf("GL_CLAMP on the GPU (r42): drawings taken with GL_CLAMP and a linear filter %u, in %u frames; frames compared %u, "
            "pixels %u; refused XT_BORDER %u (a border neither black nor white)\n", gBorderTaken, gBorderFetchFrames,
@@ -1597,6 +1619,7 @@ int main(void) {
     expect((gUnsure - unsureBefore) * 50 < gPixels - pixelsBefore, "r39: under 2 % of the pixels not compared", gUnsure - unsureBefore,
            gPixels - pixelsBefore);
   }
+  expect(gStillTooLong == 0, "r45 C: no frame too long at build (all phases)", gStillTooLong, 0);
   printf("test-raster: %s (%u checks, %u failures)\n", gFailures ? "FAIL" : "PASS", gChecks, gFailures);
   return gFailures != 0;
 }

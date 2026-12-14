@@ -21,6 +21,8 @@
 #define XENOS_GLD_APP_CONF_FILE "/Library/OSX360/XenosGLDApp.conf"
 #endif
 
+/* r45 C: the recorder counts its bands against one submission's words */
+typedef char xenosPartWordsCheck[XR_PART_WORDS == kXenosCheckMaxWords ? 1 : -1];
 enum { kCommandBytes = kXenosCheckMaxWords * 4, kVertexBytes = XR_GPU_VERTEX_BYTES, kConfMax = 64 << 10, kWaitMS = 1000 };
 
 /* window (r23, 2026-12-14): a window drawable (0x50), whose colour buffer is Apple's own memory, found at every frame from
@@ -306,6 +308,18 @@ static int draw(uint32_t context, XenosRaster *r) {
     }
     if (conf.times) tWait += nowMicroseconds() - t0;
     parts++;
+  }
+  {
+    /* r45 (decision 47 c): the frame's bands, parts, the fullest band at the finest plan (words, with its own and the margin),
+       the bands batches reach beyond their first, the batches, and C's refusal (the words its band wanted, the band; 0 0: none);
+       every frame of the first 256, then every 32nd */
+    static uint32_t framesTold;
+    if (say && (framesTold < 256 || framesTold % 32 == 0)) {
+      const uint32_t w[9] = {context, framesTold, plan.bands, parts, xenos_raster_fullest_strip(r), r->stripMembers - r->batches, r->batches,
+                             r->tooLongWanted, r->tooLongStrip};
+      say('D', "app bands", w, 9);
+    }
+    framesTold++;
   }
   if (conf.times) t0 = nowMicroseconds();
   xenos_app_copy_picture(&plan, picture.cpu, (uint8_t *)(uintptr_t)d.address, d.rowBytes, conf.rowsTop);

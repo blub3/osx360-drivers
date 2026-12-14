@@ -17,7 +17,7 @@ const float xenos_raster_depth_unit = 1.0f / 16777216.0f;
 
 static const char *const names[XR_REASONS] = {
   "ok", "slot", "vertices", "perspective", "texture", "alpha test", "fog", "logic operation", "stencil", "polygon mode",
-  "colour mask", "blending", "depth out of range", "no clear first", "clear", "too many", "size"};
+  "colour mask", "blending", "depth out of range", "no clear first", "clear", "too many", "size", "too long"};
 
 const char *xenos_raster_name(XenosRasterReason reason) { return reason < XR_REASONS ? names[reason] : "?"; }
 
@@ -49,6 +49,7 @@ void xenos_raster_begin(XenosRaster *r, uint32_t width, uint32_t height) {
   r->reason = width == 0 || height == 0 || width > XENOS_BANDS_MAX_SIDE || height > XENOS_BANDS_MAX_SIDE ? XR_SIZE : XR_OK;
   r->drawn = r->refusedAt = 0;
   r->bands = 0;                                  /* r45 */
+  r->strips = r->stripRows = r->stripMembers = r->tooLongWanted = r->tooLongStrip = 0;   /* r45 C */
   r->cleared = r->clearedDepth = r->usesDepth = 0;
   r->clearedStencil = r->usesStencil = 0;
   r->clearStencil = 0;
@@ -394,6 +395,8 @@ static int chainEntry(XenosRaster *r, uint32_t id, const XenosTextureInfo *info,
    halfway and the black border, whose alpha is 0 (queue 150). */
 static int blackEdge(const XenosTextureChoice *c) { return (c->clampS == 4 || c->clampT == 4) && !(c->border & 1); }
 
+static XenosRasterReason stripsTake(XenosRaster *r, const XenosRasterBatch *b, uint32_t index, uint32_t first, uint32_t count, int join);
+
 static XenosRasterReason addBatch(XenosRaster *r, XenosRasterBatch *b, uint32_t first, uint32_t count) {
   XenosRasterBatch *last;
   if (b->textured && b->key.base == XF_BASE_RGB && b->key.mode != XF_REPLACE && !blackEdge(&b->choice)) b->key.base = XF_BASE_RGBA;
@@ -404,19 +407,45 @@ static XenosRasterReason addBatch(XenosRaster *r, XenosRasterBatch *b, uint32_t 
       last->texture == b->texture && !memcmp(&last->choice, &b->choice, sizeof b->choice) && !memcmp(&last->key, &b->key, sizeof b->key) &&
       !memcmp(last->env, b->env, sizeof b->env) && last->texture1 == b->texture1 &&
       !memcmp(&last->choice1, &b->choice1, sizeof b->choice1) && !memcmp(last->env1, b->env1, sizeof b->env1)) {
+    XenosRasterBatch grown = *last;
+    XenosRasterReason why;
+    grown.count += count;
+    if ((why = stripsTake(r, &grown, r->batches - 1, first, count, 1)) != XR_OK) return why;   /* r45 C */
     last->count += count;
     return XR_OK;
   }
   if (r->batches == XR_MAX_BATCHES) return refuse(r, XR_TOO_MANY);
   b->first = first;
   b->count = count;
+  {
+    const XenosRasterReason why = stripsTake(r, b, r->batches, first, count, 0);   /* r45 C */
+    if (why != XR_OK) return why;
+  }
   if (b->key.mode1) r->twoUnits = 1;
   r->batch[r->batches++] = *b;
   return XR_OK;
 }
 
+static XenosRasterReason drawOne(XenosRaster *r, uint32_t slot, const uint8_t *const *vertices, uint32_t count,
+                                 const XenosGLDState *s, const XenosGLDRaster *rs, const XenosRasterUnit *unit);
+
+/* r45: a drawing refused partway (C, too many batches, a texture of a later triangle) leaves none of its triangles in the
+   batches: r->vertices never counted them, and a move (xenos_gld_app.c) builds the frame as it stands. */
 XenosRasterReason xenos_raster_draw(XenosRaster *r, uint32_t slot, const uint8_t *const *vertices, uint32_t count,
                                     const XenosGLDState *s, const XenosGLDRaster *rs, const XenosRasterUnit *unit) {
+  XenosRasterReason why;
+  r->keepBatches = r->batches;
+  r->keepCount = r->batches ? r->batch[r->batches - 1].count : 0;
+  why = drawOne(r, slot, vertices, count, s, rs, unit);
+  if (why != XR_OK && r->batches >= r->keepBatches) {
+    r->batches = r->keepBatches;
+    if (r->batches) r->batch[r->batches - 1].count = r->keepCount;
+  }
+  return why;
+}
+
+static XenosRasterReason drawOne(XenosRaster *r, uint32_t slot, const uint8_t *const *vertices, uint32_t count,
+                                 const XenosGLDState *s, const XenosGLDRaster *rs, const XenosRasterUnit *unit) {
   XenosRasterVertex v[XR_MAX_VERTICES < 1024 ? XR_MAX_VERTICES : 1024];
   XenosState state;
   XenosRasterReason why;
@@ -439,6 +468,8 @@ XenosRasterReason xenos_raster_draw(XenosRaster *r, uint32_t slot, const uint8_t
     r->drawn--;                                  /* the picture's drawing counts as this one: drawn stays as GL's count */
     if ((why0 = drawPicture(r, s, rs)) != XR_OK) return why0;
     first = r->vertices;                         /* this drawing's vertices come after the picture's */
+    r->keepBatches = r->batches;                 /* r45: the picture stays if this drawing is refused */
+    r->keepCount = r->batches ? r->batch[r->batches - 1].count : 0;
   }
   switch (slot) {
     case XR_SLOT_TRIANGLES: triangles = count / 3; break;
@@ -704,22 +735,168 @@ int xenos_raster_more_bands(XenosRaster *r) {
 }
 
 /* r45: the picture rows a batch's triangles can touch: from its vertices' y (picture coordinates from the top, clipped by
-   GLEngine), widened by a row each way. */
-static void batchRows(const XenosRaster *r, const XenosRasterBatch *b, uint32_t *top, uint32_t *bottom) {
-  float lo = 1e30f, hi = -1e30f;
-  uint32_t i;
-  for (i = b->first; i < b->first + b->count && i < r->vertices; i++) {
-    if (r->vertex[i].y < lo) lo = r->vertex[i].y;
-    if (r->vertex[i].y > hi) hi = r->vertex[i].y;
-  }
-  if (hi < lo || lo != lo || hi != hi) { *top = 0; *bottom = r->height; return; }    /* none, or not a number: every row */
+   GLEngine), widened by a row each way; nan: a y that is not a number (every row). */
+static void rowsFrom(const XenosRaster *r, float lo, float hi, int nan, uint32_t *top, uint32_t *bottom) {
+  if (nan || hi < lo) { *top = 0; *bottom = r->height; return; }    /* none, or not a number: every row */
   *top = lo < 1 ? 0 : lo >= (float)r->height ? r->height : (uint32_t)lo - 1;
   *bottom = hi + 2 >= (float)r->height ? r->height : hi < 0 ? 0 : (uint32_t)hi + 2;
+}
+
+static void vertexRows(const XenosRaster *r, uint32_t first, uint32_t count, float *lo, float *hi, int *nan) {
+  uint32_t i;
+  for (i = first; i < first + count; i++) {
+    const float y = r->vertex[i].y;
+    if (y != y) *nan = 1;
+    if (y < *lo) *lo = y;
+    if (y > *hi) *hi = y;
+  }
+}
+
+static void batchRows(const XenosRaster *r, const XenosRasterBatch *b, uint32_t *top, uint32_t *bottom) {
+  float lo = 1e30f, hi = -1e30f;
+  int nan = 0;
+  vertexRows(r, b->first, b->first + b->count <= r->vertices ? b->count : r->vertices > b->first ? r->vertices - b->first : 0, &lo, &hi,
+             &nan);
+  rowsFrom(r, lo, hi, nan, top, bottom);
 }
 
 /* r44: a 0 from buildPart says why in xenos_raster_build_why (XR_BUILD_*), and for a band that does not fit, the first batch
    whose words did not fit in xenos_raster_build_batch (r->batches: it was the band's end) */
 #define BUILD_FAIL(why) do { xenos_raster_build_why = (why); return 0; } while (0)
+
+/* The state a band starts from (base: the picture's, for the resolve; clearing: the clear quad's). */
+static void bandStates(const XenosRaster *r, const XenosBands *plan, XenosState *base, XenosState *clearing) {
+  xenos_state_default(base, r->width, plan->bandRows);
+  base->directXClip = 1;
+  *clearing = *base;
+  if (plan->depth) {
+    clearing->depthTest = clearing->depthWrite = 1;
+    clearing->depthFunc = XENOS_FUNC_ALWAYS;
+    if (r->clearedStencil) {              /* S1: the clear quad writes the clear's stencil value everywhere */
+      clearing->stencil = 1;
+      clearing->stencilFunc = XENOS_FUNC_ALWAYS;
+      clearing->stencilFail = clearing->stencilDepthFail = clearing->stencilPass = XENOS_STENCIL_REPLACE;
+      clearing->stencilRef = (uint8_t)r->clearStencil;
+      clearing->stencilReadMask = clearing->stencilWriteMask = 0xff;
+    }
+  }
+}
+
+/* A band's start: the vertex-colour shaders, the clear quad's state, the band's surface and viewport, the clear quad drawn. */
+static void bandOpen(XenosCmd *cmd, const XenosBands *plan, uint32_t band, float p, const XenosState *clearing, uint32_t vertexGpu,
+                     uint32_t rect) {
+  xenos_vertex_color_shaders(cmd);
+  xenos_reg(cmd, XENOS_REG_RB_COPY_CONTROL, 0);
+  xenos_reg(cmd, kHiZReg, 0);
+  xenos_state_emit(cmd, clearing);
+  bandBegin(cmd, plan, band, p);
+  xenos_vertices(cmd, vertexGpu, 6 * XR_VERTEX_BYTES, rect + 0x40, 32);
+  xenos_draw(cmd, XENOS_PRIM_TRILIST, 6);
+}
+
+/* A band's end: the resolve into the picture, and after the last band the picture made visible. */
+static void bandClose(XenosCmd *cmd, const XenosBands *plan, uint32_t band, const XenosState *base, const XenosState *previous,
+                      uint32_t rect, uint32_t pictureGpu) {
+  xenos_wait_idle(cmd);
+  xenos_state_emit_changes(cmd, base, previous);
+  xenos_vertices(cmd, rect, 48, rect + 0x40, 32);
+  xenos_display_shaders(cmd);
+  xenos_band_resolve(cmd, plan, band, pictureGpu);
+  if (band + 1 == plan->bands) {
+    xenos_type3(cmd, XENOS_OP_EVENT_WRITE, 1);
+    xenos_put(cmd, 6);
+    xenos_reg(cmd, XENOS_REG_COHER_DEST_BASE_1, 0);
+    xenos_sync_memory(cmd, pictureGpu, plan->destBytes, XENOS_COHER_RESOLVE);
+    xenos_wait_idle(cmd);
+  }
+}
+
+/* The first part's syncs after the CPU work (vertices, rectangle, textures). */
+static void uploadSyncs(XenosCmd *cmd, const XenosRaster *r, const XenosRasterMemory *m, int textures) {
+  const uint32_t rectOffset = xenos_raster_vertex_bytes(r) - kRectBytes;
+  xenos_wait_idle(cmd);
+  xenos_sync_memory(cmd, m->vertexGpu, rectOffset, XENOS_COHER_VERTEX_CACHE);
+  xenos_sync_memory(cmd, m->vertexGpu + rectOffset, kRectBytes, XENOS_COHER_VERTEX_CACHE);
+  if (textures) xenos_sync_memory(cmd, m->textureGpu, r->textureBytes, XENOS_COHER_VERTEX_AND_TEXTURE);
+}
+
+/* One batch in the band [top, top + rows) whose batches reach rows [bt, bb): 0 if it has no row in the band (scissor, or with
+   cull its triangles' rows), -1 if its shaders are unknown, else 1 with its words in cmd and st moved on. */
+static int emitBatch(const XenosRaster *r, const XenosRasterMemory *m, XenosCmd *cmd, XenosRasterBandState *st,
+                     const XenosRasterBatch *batch, uint32_t top, uint32_t rows, int cull, uint32_t bt, uint32_t bb) {
+  const uint32_t rect = m->vertexGpu + xenos_raster_vertex_bytes(r) - kRectBytes;
+  const uint32_t uvGpu = m->vertexGpu + positionBytes(r), uv1Gpu = uvGpu + uvBytes(r);   /* r38: unit 1's stream */
+  XenosState s = batch->state;
+  const uint32_t t = s.scissorTop > top ? s.scissorTop : top, e = s.scissorBottom < top + rows ? s.scissorBottom : top + rows;
+  int idle;
+  if (t >= e || s.scissorLeft >= s.scissorRight) return 0;
+  if (cull && (bb <= top || bt >= top + rows)) return 0;   /* r45: its triangles do not reach this band's rows */
+  s.scissorTop = (uint16_t)(t - top);
+  s.scissorBottom = (uint16_t)(e - top);
+  /* The shaders, switched only between batches that need others; the GPU idle first [to optimize later: the wait]. */
+  idle = 0;
+  if (batch->textured ? st->loaded == NULL || memcmp(&st->loaded->key, &batch->key, sizeof batch->key) : st->loaded != NULL) {
+    xenos_wait_idle(cmd);
+    idle = 1;
+    if (batch->textured) {
+      if (!xenos_fragment_load_shaders(cmd, batch->key)) return -1;
+      if (batch->key.mode1) xenos_fragment_constants2(cmd, batch->env, batch->env1);
+      else xenos_fragment_constants(cmd, batch->env, batch->choice.fraction);
+      st->loaded = batch;
+    } else {
+      xenos_vertex_color_shaders(cmd);
+      st->loaded = NULL;
+    }
+  } else if (batch->textured && (memcmp(st->loaded->env, batch->env, sizeof batch->env) ||
+                                 st->loaded->choice.fraction != batch->choice.fraction ||
+                                 memcmp(st->loaded->env1, batch->env1, sizeof batch->env1))) {
+    xenos_wait_idle(cmd);                /* the same shaders, other constants: the GPU idle first, as for a switch */
+    idle = 1;
+    if (batch->key.mode1) xenos_fragment_constants2(cmd, batch->env, batch->env1);
+    else xenos_fragment_constants(cmd, batch->env, batch->choice.fraction);
+    st->loaded = batch;
+  }
+  xenos_state_emit_changes(cmd, &s, &st->previous);
+  st->previous = s;
+  if (batch->textured) {
+    uint32_t fetch[12], k;
+    const uint32_t words = batch->key.trilinear || batch->key.mode1 ? 12 : 6;
+    const XenosRasterTexture *x = &r->texture[batch->texture];
+    const XenosRasterTexture *x2 = &r->texture[batch->key.mode1 ? batch->texture1 : batch->texture2];
+    const XenosTextureChoice *c2 = batch->key.mode1 ? &batch->choice1 : &batch->choice;
+    if (batch->choice.chain)               /* r39 */
+      xenos_texture_fetch_chain(m->textureGpu + x->offset, m->textureGpu + x->offset + x->mipOffset, x->level.width, x->level.height,
+                                &batch->choice, fetch);
+    else xenos_texture_fetch(m->textureGpu + x->offset, x->level.width, x->level.height, &batch->choice, fetch);
+    /* constant 1: the next level (trilinear) or r38's unit 1 with its own choice */
+    if (c2->chain)
+      xenos_texture_fetch_chain(m->textureGpu + x2->offset, m->textureGpu + x2->offset + x2->mipOffset, x2->level.width, x2->level.height,
+                                c2, fetch + 6);
+    else xenos_texture_fetch(m->textureGpu + x2->offset, x2->level.width, x2->level.height, c2, fetch + 6);
+    if (st->setWords < words || memcmp(fetch, st->fetchSet, words * 4)) {
+      /* Never a texture constant changed under a draw in flight: the 2D path waits for the GPU after every textured draw,
+         and only vertex constants and state have been changed between draws without a wait on the hardware (the band
+         tests); whether the GPU keeps the old texture constant for a draw in flight is not known [to optimize later]. */
+      if (!idle && st->setWords) xenos_wait_idle(cmd);
+      xenos_type3(cmd, XENOS_OP_SET_CONSTANT, 1 + words);
+      xenos_put(cmd, 0x00010000);
+      for (k = 0; k < words; k++) xenos_put(cmd, fetch[k]);
+      memcpy(st->fetchSet, fetch, words * 4);       /* constant 1 stays as it was when only 0 is set */
+      if (st->setWords < words) st->setWords = words;
+    }
+    if (batch->key.mode1)
+      xenos_vertices3(cmd, m->vertexGpu + (6 + batch->first) * XR_VERTEX_BYTES, batch->count * XR_VERTEX_BYTES,
+                      uvGpu + batch->first * XR_UV_BYTES, batch->count * XR_UV_BYTES, uv1Gpu + batch->first * XR_UV_BYTES,
+                      batch->count * XR_UV_BYTES);
+    else
+      xenos_vertices(cmd, m->vertexGpu + (6 + batch->first) * XR_VERTEX_BYTES, batch->count * XR_VERTEX_BYTES,
+                     uvGpu + batch->first * XR_UV_BYTES, batch->count * XR_UV_BYTES);
+  } else {
+    xenos_vertices(cmd, m->vertexGpu + (6 + batch->first) * XR_VERTEX_BYTES, batch->count * XR_VERTEX_BYTES, rect + 0x40, 32);
+  }
+  xenos_draw(cmd, XENOS_PRIM_TRILIST, batch->count);
+  return 1;
+}
 
 static uint32_t buildPart(const XenosRaster *r, const XenosRasterMemory *m, XenosCmd *cmd, uint32_t *bandAt, int whole) {
   static const float quad[] = {-1, -1, 0, 1, -1, 0, -1, 1, 0, 1, 1, 0}, uv[] = {0, 1, 1, 1, 0, 0, 1, 0};
@@ -731,27 +908,14 @@ static uint32_t buildPart(const XenosRaster *r, const XenosRasterMemory *m, Xeno
   XenosBands plan;
   XenosState base, clearing;
   uint32_t i, band, b;
-  const uint32_t uvOffset = positionBytes(r), uvGpu = m->vertexGpu + uvOffset;
-  const uint32_t uv1Offset = uvOffset + uvBytes(r), uv1Gpu = m->vertexGpu + uv1Offset;   /* r38: unit 1's stream */
+  const uint32_t uvOffset = positionBytes(r);
+  const uint32_t uv1Offset = uvOffset + uvBytes(r);   /* r38: unit 1's stream */
   xenos_raster_build_why = XR_BUILD_OK;
   xenos_raster_build_batch = 0;
   if (r->reason != XR_OK || !r->cleared || m->vertexBytes < xenos_raster_vertex_bytes(r)) BUILD_FAIL(XR_BUILD_FRAME);
   if (r->textures && (m->textureBytes < r->textureBytes || m->memory == NULL || m->textureCpu == NULL)) BUILD_FAIL(XR_BUILD_TEXTURE_ROOM);
   if (!xenos_raster_plan(r, &plan) || *bandAt >= plan.bands) BUILD_FAIL(XR_BUILD_PLAN);
-  xenos_state_default(&base, r->width, plan.bandRows);
-  base.directXClip = 1;
-  clearing = base;
-  if (plan.depth) {
-    clearing.depthTest = clearing.depthWrite = 1;
-    clearing.depthFunc = XENOS_FUNC_ALWAYS;
-    if (r->clearedStencil) {              /* S1: the clear quad writes the clear's stencil value everywhere */
-      clearing.stencil = 1;
-      clearing.stencilFunc = XENOS_FUNC_ALWAYS;
-      clearing.stencilFail = clearing.stencilDepthFail = clearing.stencilPass = XENOS_STENCIL_REPLACE;
-      clearing.stencilRef = (uint8_t)r->clearStencil;
-      clearing.stencilReadMask = clearing.stencilWriteMask = 0xff;
-    }
-  }
+  bandStates(r, &plan, &base, &clearing);
   if (*bandAt == 0) {
     /* The textures: each level the frame uses, if it is still what it was at its drawing (its revision in the container). */
     for (i = 0; i < r->textures; i++) {
@@ -788,114 +952,26 @@ static uint32_t buildPart(const XenosRaster *r, const XenosRasterMemory *m, Xeno
     }
     for (i = 0; i < 12; i++) m->vertexCpu[rectOffset / 4 + i] = xenos_float(quad[i]);
     for (i = 0; i < 8; i++) m->vertexCpu[rectOffset / 4 + 16 + i] = xenos_float(uv[i]);
-    xenos_wait_idle(cmd);
-    xenos_sync_memory(cmd, m->vertexGpu, rectOffset, XENOS_COHER_VERTEX_CACHE);
-    xenos_sync_memory(cmd, rect, kRectBytes, XENOS_COHER_VERTEX_CACHE);
-    if (r->textures) xenos_sync_memory(cmd, m->textureGpu, r->textureBytes, XENOS_COHER_VERTEX_AND_TEXTURE);
+    uploadSyncs(cmd, r, m, r->textures != 0);
   }
   if (cmd->overflow) BUILD_FAIL(XR_BUILD_UPLOAD_OVERFLOW);
   for (band = *bandAt; band < plan.bands; band++) {
     const uint32_t mark = cmd->count;
     const uint32_t top = xenos_band_top(&plan, band), rows = xenos_band_height(&plan, band);
-    XenosState previous = clearing;
-    xenos_vertex_color_shaders(cmd);
-    xenos_reg(cmd, XENOS_REG_RB_COPY_CONTROL, 0);
-    xenos_reg(cmd, kHiZReg, 0);
-    xenos_state_emit(cmd, &clearing);
-    bandBegin(cmd, &plan, band, p);
-    xenos_vertices(cmd, m->vertexGpu, 6 * XR_VERTEX_BYTES, rect + 0x40, 32);
-    xenos_draw(cmd, XENOS_PRIM_TRILIST, 6);
-    const XenosRasterBatch *loaded = NULL;   /* the shaders loaded: NULL the vertex-colour pair, else the batch whose key and env */
-    uint32_t fetchSet[12], setWords = 0;     /* texture constants 0 and 1 as set in this band: the first setWords words */
+    XenosRasterBandState st;
     uint32_t firstOver = r->batches;          /* r44: the first batch whose words did not fit */
-    int idle;
+    st.loaded = NULL;                         /* the shaders loaded: NULL the vertex-colour pair, else the batch whose key and env */
+    st.setWords = 0;                          /* texture constants 0 and 1 as set in this band: the first setWords words */
+    st.previous = clearing;
+    bandOpen(cmd, &plan, band, p, &clearing, m->vertexGpu, rect);
     for (b = 0; b < r->batches; b++) {
       const XenosRasterBatch *batch = &r->batch[b];
-      XenosState s = batch->state;
-      const uint32_t t = s.scissorTop > top ? s.scissorTop : top, e = s.scissorBottom < top + rows ? s.scissorBottom : top + rows;
-      if (t >= e || s.scissorLeft >= s.scissorRight) continue;
-      if (plan.bands > 1) {                  /* r45: a batch whose triangles do not reach this band's rows is not built here */
-        uint32_t bt, bb;
-        batchRows(r, batch, &bt, &bb);
-        if (bb <= top || bt >= top + rows) continue;
-      }
-      s.scissorTop = (uint16_t)(t - top);
-      s.scissorBottom = (uint16_t)(e - top);
-      /* The shaders, switched only between batches that need others; the GPU idle first [to optimize later: the wait]. */
-      idle = 0;
-      if (batch->textured ? loaded == NULL || memcmp(&loaded->key, &batch->key, sizeof batch->key) : loaded != NULL) {
-        xenos_wait_idle(cmd);
-        idle = 1;
-        if (batch->textured) {
-          if (!xenos_fragment_load_shaders(cmd, batch->key)) BUILD_FAIL(XR_BUILD_SHADERS);
-          if (batch->key.mode1) xenos_fragment_constants2(cmd, batch->env, batch->env1);
-          else xenos_fragment_constants(cmd, batch->env, batch->choice.fraction);
-          loaded = batch;
-        } else {
-          xenos_vertex_color_shaders(cmd);
-          loaded = NULL;
-        }
-      } else if (batch->textured && (memcmp(loaded->env, batch->env, sizeof batch->env) || loaded->choice.fraction != batch->choice.fraction ||
-                                     memcmp(loaded->env1, batch->env1, sizeof batch->env1))) {
-        xenos_wait_idle(cmd);                /* the same shaders, other constants: the GPU idle first, as for a switch */
-        idle = 1;
-        if (batch->key.mode1) xenos_fragment_constants2(cmd, batch->env, batch->env1);
-        else xenos_fragment_constants(cmd, batch->env, batch->choice.fraction);
-        loaded = batch;
-      }
-      xenos_state_emit_changes(cmd, &s, &previous);
-      previous = s;
-      if (batch->textured) {
-        uint32_t fetch[12], k;
-        const uint32_t words = batch->key.trilinear || batch->key.mode1 ? 12 : 6;
-        const XenosRasterTexture *x = &r->texture[batch->texture];
-        const XenosRasterTexture *x2 = &r->texture[batch->key.mode1 ? batch->texture1 : batch->texture2];
-        const XenosTextureChoice *c2 = batch->key.mode1 ? &batch->choice1 : &batch->choice;
-        if (batch->choice.chain)               /* r39 */
-          xenos_texture_fetch_chain(m->textureGpu + x->offset, m->textureGpu + x->offset + x->mipOffset, x->level.width, x->level.height,
-                                    &batch->choice, fetch);
-        else xenos_texture_fetch(m->textureGpu + x->offset, x->level.width, x->level.height, &batch->choice, fetch);
-        /* constant 1: the next level (trilinear) or r38's unit 1 with its own choice */
-        if (c2->chain)
-          xenos_texture_fetch_chain(m->textureGpu + x2->offset, m->textureGpu + x2->offset + x2->mipOffset, x2->level.width, x2->level.height,
-                                    c2, fetch + 6);
-        else xenos_texture_fetch(m->textureGpu + x2->offset, x2->level.width, x2->level.height, c2, fetch + 6);
-        if (setWords < words || memcmp(fetch, fetchSet, words * 4)) {
-          /* Never a texture constant changed under a draw in flight: the 2D path waits for the GPU after every textured draw,
-             and only vertex constants and state have been changed between draws without a wait on the hardware (the band
-             tests); whether the GPU keeps the old texture constant for a draw in flight is not known [to optimize later]. */
-          if (!idle && setWords) xenos_wait_idle(cmd);
-          xenos_type3(cmd, XENOS_OP_SET_CONSTANT, 1 + words);
-          xenos_put(cmd, 0x00010000);
-          for (k = 0; k < words; k++) xenos_put(cmd, fetch[k]);
-          memcpy(fetchSet, fetch, words * 4);       /* constant 1 stays as it was when only 0 is set */
-          if (setWords < words) setWords = words;
-        }
-        if (batch->key.mode1)
-          xenos_vertices3(cmd, m->vertexGpu + (6 + batch->first) * XR_VERTEX_BYTES, batch->count * XR_VERTEX_BYTES,
-                          uvGpu + batch->first * XR_UV_BYTES, batch->count * XR_UV_BYTES, uv1Gpu + batch->first * XR_UV_BYTES,
-                          batch->count * XR_UV_BYTES);
-        else
-          xenos_vertices(cmd, m->vertexGpu + (6 + batch->first) * XR_VERTEX_BYTES, batch->count * XR_VERTEX_BYTES,
-                         uvGpu + batch->first * XR_UV_BYTES, batch->count * XR_UV_BYTES);
-      } else {
-        xenos_vertices(cmd, m->vertexGpu + (6 + batch->first) * XR_VERTEX_BYTES, batch->count * XR_VERTEX_BYTES, rect + 0x40, 32);
-      }
-      xenos_draw(cmd, XENOS_PRIM_TRILIST, batch->count);
+      uint32_t bt = 0, bb = r->height;
+      if (plan.bands > 1) batchRows(r, batch, &bt, &bb);
+      if (emitBatch(r, m, cmd, &st, batch, top, rows, plan.bands > 1, bt, bb) < 0) BUILD_FAIL(XR_BUILD_SHADERS);
       if (cmd->overflow && firstOver == r->batches) firstOver = b;
     }
-    xenos_wait_idle(cmd);
-    xenos_state_emit_changes(cmd, &base, &previous);
-    xenos_vertices(cmd, rect, 48, rect + 0x40, 32);
-    xenos_display_shaders(cmd);
-    xenos_band_resolve(cmd, &plan, band, m->pictureGpu);
-    if (band + 1 == plan.bands) {
-      xenos_type3(cmd, XENOS_OP_EVENT_WRITE, 1);
-      xenos_put(cmd, 6);
-      xenos_reg(cmd, XENOS_REG_COHER_DEST_BASE_1, 0);
-      xenos_sync_memory(cmd, m->pictureGpu, plan.destBytes, XENOS_COHER_RESOLVE);
-      xenos_wait_idle(cmd);
-    }
+    bandClose(cmd, &plan, band, &base, &st.previous, rect, m->pictureGpu);
     if (cmd->overflow) {
       /* This band (with the end, for the last) does not fit: the part ends before it, if it has a band; else nothing fits. */
       if (whole || band == *bandAt) { xenos_raster_build_batch = firstOver; BUILD_FAIL(XR_BUILD_BAND_OVERFLOW); }
@@ -906,6 +982,98 @@ static uint32_t buildPart(const XenosRaster *r, const XenosRasterMemory *m, Xeno
   }
   *bandAt = band;
   return cmd->count;
+}
+
+/* r45 C: the finest plan's bands (the last xenos_raster_more_bands gives), with the frame's depth as it is now. */
+static int finestPlan(const XenosRaster *r, XenosBands *plan) {
+  const int depth = r->usesDepth || r->clearedDepth || r->usesStencil || r->clearedStencil;
+  return xenos_bands_plan_forced(plan, r->width, r->height, depth, (r->height + 31) / 32);
+}
+
+/* r45 C: the words of a strip that are not its batches': the band's start and end (with the end after its last band, the
+   first part's syncs before band 0), and the margin. */
+static uint32_t stripOwn(const XenosRaster *r, const XenosBands *plan, uint32_t k, const XenosState *previous) {
+  static const XenosRasterMemory none;
+  uint32_t buf[512];
+  XenosCmd cmd;
+  XenosState base, clearing;
+  XenosBands worst;
+  if (!xenos_bands_plan_forced(&worst, r->width, r->height, 1, plan->bands)) worst = *plan;   /* depth's surface word counted */
+  xenos_cmd_init(&cmd, buf, 512);
+  bandStates(r, plan, &base, &clearing);
+  if (k == 0) uploadSyncs(&cmd, r, &none, 1);
+  bandOpen(&cmd, &worst, k, 1, &clearing, 0, 0);
+  bandClose(&cmd, plan, k, &base, previous, 0, 0);
+  return cmd.overflow ? XR_PART_WORDS : cmd.count + XR_STRIP_MARGIN;
+}
+
+/* r45 C: takes the batch *b (the next batch, or with join the last batch grown by the triangles [first, first + count)) into the
+   strips its rows reach, if every one of them still fits one submission; else the frame is refused there (XR_TOO_LONG) and
+   nothing of b is kept. index: the batch's place in r->batch. */
+static XenosRasterReason stripsTake(XenosRaster *r, const XenosRasterBatch *b, uint32_t index, uint32_t first, uint32_t count, int join) {
+  static const XenosRasterMemory none;
+  XenosBands plan;
+  float lo = join ? r->lastLo : 1e30f, hi = join ? r->lastHi : -1e30f;
+  int nan = join ? r->lastNaN : 0;
+  uint32_t bt, bb, k, pass;
+  if (!finestPlan(r, &plan)) return XR_OK;        /* no plan: buildPart says so at build */
+  if (r->strips == 0) {
+    XenosState base, clearing;
+    bandStates(r, &plan, &base, &clearing);
+    r->strips = plan.bands > XR_MAX_STRIPS ? XR_MAX_STRIPS : plan.bands;
+    r->stripRows = plan.bandRows;
+    for (k = 0; k < r->strips; k++) {
+      r->strip[k].at.loaded = NULL;
+      r->strip[k].at.setWords = 0;
+      r->strip[k].at.previous = clearing;
+      r->strip[k].words = r->strip[k].last = 0;
+    }
+  }
+  vertexRows(r, first, count, &lo, &hi, &nan);
+  rowsFrom(r, lo, hi, nan, &bt, &bb);
+  for (pass = 0; pass < 2; pass++) {             /* 0: does every strip fit? 1: keep it */
+    for (k = 0; k < r->strips; k++) {
+      const uint32_t top = k * r->stripRows, rows = top + r->stripRows > r->height ? r->height - top : r->stripRows;
+      XenosRasterStrip *strip = &r->strip[k];
+      XenosRasterBandState st = strip->at;
+      uint32_t buf[1024];
+      XenosCmd cmd;
+      int got;
+      if (join && strip->last == index + 1) continue;   /* the batch is in it already: its words do not change */
+      xenos_cmd_init(&cmd, buf, 1024);
+      got = emitBatch(r, &none, &cmd, &st, b, top, rows, r->strips > 1, bt, bb);
+      if (got <= 0) continue;                    /* not in it; or shaders unknown: buildPart refuses at build */
+      if (pass == 0) {
+        const uint32_t want = cmd.overflow ? XR_PART_WORDS + 1 : strip->words + cmd.count + stripOwn(r, &plan, k, &st.previous);
+        if (want > XR_PART_WORDS) {
+          r->tooLongWanted = want;
+          r->tooLongStrip = k;
+          return refuse(r, XR_TOO_LONG);
+        }
+      } else {
+        if (st.loaded == b) st.loaded = &r->batch[index];
+        strip->at = st;
+        strip->words += cmd.count;
+        strip->last = index + 1;
+        r->stripMembers++;
+      }
+    }
+  }
+  r->lastLo = lo;
+  r->lastHi = hi;
+  r->lastNaN = nan;
+  return XR_OK;
+}
+
+uint32_t xenos_raster_fullest_strip(const XenosRaster *r) {
+  XenosBands plan;
+  uint32_t k, most = 0;
+  if (!finestPlan(r, &plan)) return 0;
+  for (k = 0; k < r->strips; k++) {
+    const uint32_t w = r->strip[k].words + stripOwn(r, &plan, k, &r->strip[k].at.previous);
+    if (w > most) most = w;
+  }
+  return most;
 }
 
 uint32_t xenos_raster_build(const XenosRaster *r, const XenosRasterMemory *m, XenosCmd *cmd) {

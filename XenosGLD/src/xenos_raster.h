@@ -54,7 +54,7 @@
 
 typedef enum {
   XR_OK = 0, XR_SLOT, XR_VERTICES, XR_PERSPECTIVE, XR_TEXTURE, XR_ALPHA_TEST, XR_FOG, XR_LOGIC_OP, XR_STENCIL, XR_POLYGON_MODE,
-  XR_MASK, XR_BLEND, XR_DEPTH_RANGE, XR_NO_CLEAR, XR_CLEAR, XR_TOO_MANY, XR_SIZE, XR_REASONS
+  XR_MASK, XR_BLEND, XR_DEPTH_RANGE, XR_NO_CLEAR, XR_CLEAR, XR_TOO_MANY, XR_SIZE, XR_TOO_LONG, XR_REASONS
 } XenosRasterReason;
 const char *xenos_raster_name(XenosRasterReason reason);
 
@@ -109,6 +109,20 @@ typedef struct {
   XenosTextureChoice choice1;
   float env1[4];
 } XenosRasterBatch;
+/* r45 C (decision 47): a band as built so far: the shaders loaded (NULL the vertex-colour pair; else the batch whose key and
+   constants are loaded), texture constants 0 and 1 as set (the first setWords words), the last state sent. */
+typedef struct {
+  const XenosRasterBatch *loaded;
+  uint32_t fetchSet[12], setWords;
+  XenosState previous;
+} XenosRasterBandState;
+/* r45 C: one band of the finest plan (rows of 32), as its batches would build it: the words of its batches, and the last batch
+   in it (its index + 1; 0 none). */
+typedef struct { XenosRasterBandState at; uint32_t words, last; } XenosRasterStrip;
+/* One submission's words (kXenosCheckMaxWords, the kernel's limit; the GLD checks that they are equal); the strips' count at
+   most; the words kept free in each strip for what the count does not know at the time (a later depth or stencil clear changes
+   the clear's state, and with it the first batch's state changes). */
+enum { XR_PART_WORDS = 4096, XR_MAX_STRIPS = (XENOS_BANDS_MAX_SIDE + 31) / 32, XR_STRIP_MARGIN = 64 };
 typedef struct {
   uint32_t width, height;
   XenosRasterReason reason;          /* XR_OK while everything so far is taken */
@@ -133,6 +147,16 @@ typedef struct {
   double chainArea, bandArea;                    /* r41: pixels drawn from a GPU mip chain, and of them estimated within 0.05
                                                     of a switch of GL's lambda (xenos_texture_band_share; per unit) */
   uint8_t bgContainer[0x200];                    /* GLEngine's container layout describing the picture (xenos_texture_read) */
+  /* r45 C (decision 47): the frame counted at record time in the bands of the finest plan (xenos_raster_more_bands' last), so
+     that every band the frame has taken fits one submission: a batch that would make one too long is refused (XR_TOO_LONG)
+     and the frame taken so far still builds. strips 0: not planned yet. */
+  uint32_t strips, stripRows;
+  float lastLo, lastHi;                          /* the last batch's vertex rows, for a triangle that joins it */
+  int lastNaN;
+  uint32_t stripMembers;                         /* the batches' bands summed: more than batches when one reaches two bands */
+  uint32_t tooLongWanted, tooLongStrip;          /* XR_TOO_LONG: the words the band would have needed, and which band */
+  uint32_t keepBatches, keepCount;               /* r45: the batches before the drawing being taken, and the last one's count */
+  XenosRasterStrip strip[XR_MAX_STRIPS];
 } XenosRaster;
 
 /* GL's polygon offset unit for the GPU's depth buffer [guess: 24 bits]. */
@@ -151,6 +175,9 @@ XenosRasterReason xenos_raster_draw(XenosRaster *r, uint32_t slot, const uint8_t
                                     const XenosGLDState *s, const XenosGLDRaster *rs, const XenosRasterUnit *unit);
 /* The frame's end: XR_OK if the whole frame is taken (then build it), else its reason. */
 XenosRasterReason xenos_raster_end(XenosRaster *r);
+/* r45 C: the fullest strip's words (with the band's own and the margin) and the number of batches that reach more than one
+   strip is stripMembers - batches. */
+uint32_t xenos_raster_fullest_strip(const XenosRaster *r);
 
 /* Where the batch puts things: vertices (XR_VERTEX_BYTES each, then the 4 KiB resolve rectangle), the picture (tiled, rows
    of destPitch pixels, as xenos_bands plans it). The CPU addresses are for writing the vertices. */
