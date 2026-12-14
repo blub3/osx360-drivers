@@ -133,6 +133,27 @@ The tasks of `docs/GPU-DRIVER-ROADMAP.md`. Update a row exactly as the rows abov
 
 Newest first.
 
+### 2026-12-14 19:58–20:15: r38 (the second texture unit) on the host; row 140 confirms the inference
+
+The owner's words of 19:56:40 (development runs through the night, user space only, the lead's terms).
+
+- **r38** (`9b3ea89`): units 0 and 1 on GL_TEXTURE_2D are taken (unit 2 not). Recorder: unit 1's coordinates
+  (+0x90), container (4e14), environment (31d8 + 0x7c), colour (3240), LOD bias (3200 + 0x7c, inferred); its own
+  level per triangle; trilinear on either unit and unit 0's ADD refused. Shaders: a third stream and interpolator, two
+  fetches, the environments chained; program control 0x10230704 (a guess). Model: the third stream and interpolator.
+  Host: test-raster PASS (2160 checks, 590 two-unit drawings, 465 taken, 7.0 million pixels against GL's chain);
+  two planted faults caught (65 and 58 failures). test-fragment PASS. G5 build running.
+- **Row 140** (r37, G5 `c66d06fa`, 35 PASS, 0 FAIL), 20:10:26 to 20:12:58, PASS on its three criteria. All 16
+  refused-state lines: targets 8 8 0, environment 0x21000000 for each unit. So units 0 and 1 are GL_TEXTURE_2D with
+  GL_MODULATE, and unit 2 is off: r38's case. Unit 1's q (+0x9c) equals unit 0's (+0x8c), the homogeneous form.
+  Not yet seen: whether that q equals the +0x0c word (r28's rule). The r38 row will show it (XT_PROJECTIVE if not).
+- **Next step:**
+  - (1) The G5 build of r38, then a Quake 3 row with r38 (row 139's conf, 120 s): GPU frames and the next refusal.
+  - (2) Whatever the game refuses next.
+  - (3) The edge rows of rows 136 and 138.
+  - (4) The timed Chess row (the lead's request, 19:53) when the Xbox would otherwise idle.
+  - The screen saver may run at a row's start: saver-wake (`/tmp/sw`, staged) ends it first.
+
 ### 2026-12-14 19:14–19:53: rows 138 and 139 with the owner at the console; r36 built and run
 
 - **r36** (`09aa48c`, `91e6a82`, `db495b2`; G5 `ff5827ba739f7a2dbb972366bb3765e1`, 35 PASS lines, 0 FAIL):
@@ -175,7 +196,7 @@ Newest first.
   - Model: tools/gpu/gpu-model.h reads the third stream and runs the pixel program with both coordinates;
     test-raster gets a two-unit phase against GL's rules.
   - Then: G5 build, and a Quake 3 row (r38, background on).
-- **Next step (host):**
+- **Was next step (host):**
   - (1) The refused-state line.
   - (2) The second texture unit, host model first: GL_MODULATE (and REPLACE) of unit 1 over unit 0, two fetches, the
     shaders.
