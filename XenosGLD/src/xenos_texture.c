@@ -216,6 +216,7 @@ XenosTextureReason xenos_texture_choose_w(const XenosTextureInfo *t, float unitB
   const int perspective = rw[0] != 1.0f || rw[1] != 1.0f || rw[2] != 1.0f;
   XenosTextureReason r = xenos_texture_check(t, &q);
   double area, lambda = -1e30, c, fraction = 0;
+  memset(out, 0, sizeof *out);                                  /* r39's fields (chain, top, magFilter, bias) 0: no chain */
   if (r != XT_OK) return r;
   area = ((double)x[1] - x[0]) * ((double)y[2] - y[0]) - ((double)x[2] - x[0]) * ((double)y[1] - y[0]);
   if (area != 0 && perspective) {
