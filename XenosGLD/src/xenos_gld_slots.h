@@ -38,6 +38,8 @@ void xenos_gld_slots_report(void);
 /* The counts (for the tests). */
 uint32_t xenos_gld_slots_count(uint32_t slot);
 
+/* G-07's app glue: the stock function of a context's slot (NULL if the context's slots are not taken). */
+XenosGLDFunction xenos_gld_slots_original(uint32_t context, uint32_t slot);
 /* Called by stub number index (context * XGS_SLOTS + slot): counts and returns the stock function to jump to. */
 XenosGLDFunction xenos_gld_slot_enter(uint32_t index);
 /* The stubs' addresses, in index order (gld_slot_stubs.s). */

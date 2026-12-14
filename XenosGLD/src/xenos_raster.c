@@ -2,6 +2,8 @@
  * xenos_raster.c: see xenos_raster.h (roadmap G-03, first form).
  */
 #include "xenos_raster.h"
+
+double xenos_raster_nearest_offset = 0;   /* A1b: texels added to s and t of NEAREST triangles (0: none) */
 #include "xenos_bands.h"
 #include "xenos_vertex_tests.h"
 #include <math.h>
@@ -328,6 +330,17 @@ XenosRasterReason xenos_raster_draw(XenosRaster *r, uint32_t slot, const uint8_t
       XenosTextureReason tr = xenos_texture_choose_w(&info, unit->unitBias, xs, ys, ss, ts, rws, &batch.choice);
       int entry;
       if (tr != XT_OK) return refuseTexture(r, tr);
+      if (batch.choice.filter == 0 && xenos_raster_nearest_offset != 0) {
+        /* A1b (queue 81, scene 2): on an exact texel boundary GL's NEAREST takes floor(u), the GPU the texel before it; a
+           shift of the coordinates by a small part of a texel of the chosen level moves those samples over (the caller's
+           setting, 0: none) */
+        const XenosTextureLevel *lv = &info.level[batch.choice.level];
+        uint32_t j2;
+        for (j2 = 0; j2 < 3 && lv->width && lv->height; j2++) {
+          r->vertex[r->vertices + t * 3 + j2].s += (float)(xenos_raster_nearest_offset / lv->width);
+          r->vertex[r->vertices + t * 3 + j2].t += (float)(xenos_raster_nearest_offset / lv->height);
+        }
+      }
       if ((entry = textureEntry(r, unit->id, &info, batch.choice.level, textureBase)) < 0) return refuseTexture(r, XT_LEVELS);
       batch.texture = (uint32_t)entry;
       batch.key.trilinear = batch.choice.fraction > 0;

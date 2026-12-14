@@ -5,6 +5,7 @@
 
 #include "xenos_2d.h"
 #include "xenos_sample.h"
+#include "xenos_warp.h"
 #include <math.h>
 #include <stddef.h>
 #include "xenos_2d_probe.h"
@@ -87,9 +88,22 @@ static uint32_t chunkRows(const Xenos2DOp *op) {
   return roundDown(XENOS_EDRAM_TILES / across * XENOS_EDRAM_TILE_HEIGHT, kBlock);
 }
 
+/* r12: a warp is drawn kWarpRows rows at a time, each row as at most two rectangles one pixel high (one per triangle), six
+   vertices each: kWarpSegments fit into the chunk's scratch (UVs at kWarpUVs, 48 bytes a segment; positions at kWarpPositions,
+   72 bytes a segment; the load quad at 0 and the resolve rectangle at kWarpResolve). r19: 16 rows in 4 KiB (was 3 in 1 KiB);
+   16 rows lie within two blocks of kBlock rows, which the chunk's area (chunkRows at least 2 * kBlock) holds. */
+enum { kWarpRows = 16, kWarpSegments = 2 * kWarpRows, kWarpResolve = 96, kWarpUVs = 192, kWarpPositions = 1792 };
+typedef char kWarpScratchFits[(kWarpUVs + 48 * kWarpSegments <= kWarpPositions &&
+                               kWarpPositions + 72 * kWarpSegments <= XENOS_2D_SCRATCH_CHUNK && kWarpRows <= kBlock) ? 1 : -1];
+
 /* The rows [top, bottom) of the rectangle in chunk n, from the top. */
 static void chunkSpan(const Xenos2DOp *op, uint32_t n, uint32_t *top, uint32_t *bottom) {
   uint32_t rows = chunkRows(op), first = roundDown(op->rect.top, kBlock) + n * rows;
+  if (op->warp) {
+    *top = op->rect.top + n * kWarpRows;
+    *bottom = *top + kWarpRows < op->rect.bottom ? *top + kWarpRows : op->rect.bottom;
+    return;
+  }
   *top = first > op->rect.top ? first : op->rect.top;
   *bottom = first + rows < op->rect.bottom ? first + rows : op->rect.bottom;
 }
@@ -123,6 +137,13 @@ uint32_t xenos_2d_chunks(const Xenos2DOp *op) {
     if (xenos_2d_pixel_bytes(op->src.format) == 2 && op->mode != XENOS_2D_REPLACE) return 0;
   }
   if (chunkRows(op) == 0) return 0;
+  if (op->warp) {                        /* r12: through the filter shader only; three rows may straddle two blocks of rows */
+    if (!shaderFiltered(op) || op->warpHeight == 0 || chunkRows(op) < 2 * kBlock) return 0;
+    for (unsigned i = 0; i < 4; i++)
+      if (!(fabsf(op->wx[i]) < 65536 && fabsf(op->wy[i]) < 65536 && fabsf(op->ws[i]) < 65536 && fabsf(op->wt[i]) < 65536)) return 0;
+    count = (op->rect.bottom - op->rect.top + kWarpRows - 1) / kWarpRows;
+    return count <= XENOS_2D_MAX_CHUNKS ? count : 0;
+  }
   count = roundUp(op->rect.bottom - roundDown(op->rect.top, kBlock), chunkRows(op)) / chunkRows(op);
   return count <= XENOS_2D_MAX_CHUNKS ? count : 0;
 }
@@ -135,6 +156,26 @@ static uint32_t powerOfTwo(uint32_t v) {
 
 static void putFloat(const Xenos2DScratch *scratch, uint32_t at, float value) {
   scratch->cpu[at / 4] = xenos_float(value);
+}
+
+/* Segment n of a warp's chunk: pixels [left, right) of row y of triangle tri, as two triangles of six vertices, the UVs (in
+   src's texels, for the filter shader) from the triangle's planes at the rectangle's corners. */
+static void putWarpSegment(const Xenos2DScratch *scratch, uint32_t at, uint32_t n, const Xenos2DOp *op, uint32_t tri,
+                           uint32_t left, uint32_t right, uint32_t y, uint32_t base, float viewWidth, float viewHeight) {
+  const uint32_t xs[6] = { left, right, left, right, right, left }, ys[6] = { y, y, y + 1, y, y + 1, y + 1 };
+  WarpTriangle w;
+  double ps[3], pt[3];
+  warpTriangle(op, tri, &w);
+  warpPlanes(op, tri, &w, ps, pt);
+  for (uint32_t i = 0; i < 6; i++) {
+    const uint32_t v = 6 * n + i;
+    const double gx = warpX(op, (double)xs[i]), gy = warpY(op, (double)ys[i]);
+    putFloat(scratch, at + kWarpPositions + 12 * v, 2.0f * (float)xs[i] / viewWidth - 1.0f);
+    putFloat(scratch, at + kWarpPositions + 12 * v + 4, 1.0f - 2.0f * (float)(ys[i] - base) / viewHeight);
+    putFloat(scratch, at + kWarpPositions + 12 * v + 8, 0);
+    putFloat(scratch, at + kWarpUVs + 8 * v, (float)(ps[0] * gx + ps[1] * gy + ps[2] - (double)op->warpS));
+    putFloat(scratch, at + kWarpUVs + 8 * v + 4, (float)(pt[0] * gx + pt[1] * gy + pt[2] - (double)op->warpT));
+  }
 }
 
 /* A quad: triangle strip of four, positions (clip space, 12 bytes each) at 0 and UVs (8 bytes each) at 64. */
@@ -259,6 +300,8 @@ int xenos_2d_record(XenosCmd *cmd, const Xenos2DOp *op, uint32_t chunk, const Xe
   int opaque = op->mode == XENOS_2D_REPLACE && !op->alphaTest;
   const int filtered = shaderFiltered(op);
   int load = !opaque || areaLeft != op->rect.left || areaRight != op->rect.right || areaTop != top || areaBottom != bottom;
+  const uint32_t resolveAt = op->warp ? kWarpResolve : 384;
+  uint32_t segments = 0;
   XenosState base2, state;
 
   /* Scratch: 0 load quad, 128 operation, 384 resolve rectangle (positions then UVs at 0x40). */
@@ -266,7 +309,19 @@ int xenos_2d_record(XenosCmd *cmd, const Xenos2DOp *op, uint32_t chunk, const Xe
     putQuad(scratch, at, (float)areaLeft, (float)(areaTop - base), (float)areaRight, (float)(areaBottom - base), w, h,
             (float)areaLeft / op->dst.pitch, (float)areaTop / op->dst.rows, (float)areaRight / op->dst.pitch,
             (float)areaBottom / op->dst.rows);
-  if (op->kind == XENOS_2D_FILL) {
+  if (op->warp) {
+    /* r12: the rect's pixels that are not the warp's keep what the destination has */
+    load = 1;
+    putQuad(scratch, at, (float)areaLeft, (float)(areaTop - base), (float)areaRight, (float)(areaBottom - base), w, h,
+            (float)areaLeft / op->dst.pitch, (float)areaTop / op->dst.rows, (float)areaRight / op->dst.pitch,
+            (float)areaBottom / op->dst.rows);
+    for (uint32_t y = top; y < bottom; y++)
+      for (uint32_t tri = 0; tri < 2; tri++) {
+        uint32_t l, r;
+        if (segments < kWarpSegments && xenos_warp_span(op, tri, y, &l, &r))
+          putWarpSegment(scratch, at, segments++, op, tri, l, r, y, base, w, h);
+      }
+  } else if (op->kind == XENOS_2D_FILL) {
     putColorQuad(scratch, at + 128, left, yTop, right, yBottom, w, h, op->color);
   } else {
     float u0 = (float)op->srcX / op->src.pitch, u1 = (float)(op->srcX + op->rect.right - op->rect.left) / op->src.pitch;
@@ -284,11 +339,11 @@ int xenos_2d_record(XenosCmd *cmd, const Xenos2DOp *op, uint32_t chunk, const Xe
   {
     const float xs[3] = { (float)areaLeft, (float)areaRight, (float)areaLeft }, ys[3] = { (float)(areaBottom - base), (float)(areaBottom - base), (float)(areaTop - base) };
     for (uint32_t i = 0; i < 3; i++) {
-      putFloat(scratch, at + 384 + 12 * i, 2.0f * xs[i] / w - 1.0f);
-      putFloat(scratch, at + 384 + 12 * i + 4, 1.0f - 2.0f * ys[i] / h);
-      putFloat(scratch, at + 384 + 12 * i + 8, 0);
+      putFloat(scratch, at + resolveAt + 12 * i, 2.0f * xs[i] / w - 1.0f);
+      putFloat(scratch, at + resolveAt + 12 * i + 4, 1.0f - 2.0f * ys[i] / h);
+      putFloat(scratch, at + resolveAt + 12 * i + 8, 0);
     }
-    for (uint32_t i = 0; i < 8; i++) putFloat(scratch, at + 384 + 0x40 + 4 * i, 0);
+    for (uint32_t i = 0; i < 8; i++) putFloat(scratch, at + resolveAt + 0x40 + 4 * i, 0);
   }
 
   xenos_wait_idle(cmd);
@@ -330,6 +385,15 @@ int xenos_2d_record(XenosCmd *cmd, const Xenos2DOp *op, uint32_t chunk, const Xe
     xenos_vertices(cmd, scratch->gpu + at + 128, 192, scratch->gpu + at + 384 + 0x40, 32);
     xenos_draw(cmd, XENOS_PRIM_TRILIST, 6);
     xenos_wait_idle(cmd);
+  } else if (op->warp) {
+    filterPixelShader(cmd, op);
+    texture(cmd, &op->src, op, 1);
+    if (segments) {
+      xenos_vertices(cmd, scratch->gpu + at + kWarpPositions, 72 * segments, scratch->gpu + at + kWarpUVs, 48 * segments);
+      xenos_draw(cmd, XENOS_PRIM_TRILIST, 6 * segments);
+      xenos_wait_idle(cmd);
+    }
+    xenos_const(cmd, 0x2308, 0x000E0120);    /* as XenosGPU sets it */
   } else {
     if (xenos_2d_probe) xenos_2d_probe_shader(cmd, xenos_2d_probe);
     else if (filtered) filterPixelShader(cmd, op);
@@ -345,7 +409,7 @@ int xenos_2d_record(XenosCmd *cmd, const Xenos2DOp *op, uint32_t chunk, const Xe
   xenos_display_shaders(cmd);
   xenos_edram_mode(cmd, XENOS_EDRAM_COPY);
   xenos_scissors(cmd, viewWidth, viewHeight);
-  xenos_vertices(cmd, scratch->gpu + at + 384, 36, scratch->gpu + at + 384 + 0x40, 32);
+  xenos_vertices(cmd, scratch->gpu + at + resolveAt, 36, scratch->gpu + at + resolveAt + 0x40, 32);
   xenos_resolve_target(cmd, op->dst.gpu + base * op->dst.pitch * 4, op->dst.pitch, viewHeight, XENOS_RESOLVE_CONVERT,
                        op->dst.format == XENOS_2D_SCANOUT ? XENOS_RESOLVE_SCANOUT_FORMAT : XENOS_RESOLVE_FORMAT);
   xenos_draw(cmd, XENOS_PRIM_RECTLIST, 3);
@@ -359,6 +423,10 @@ int xenos_2d_record(XenosCmd *cmd, const Xenos2DOp *op, uint32_t chunk, const Xe
 }
 
 uint32_t xenos_2d_sample(const Xenos2DOp *op, const uint32_t *texels, uint32_t row, uint32_t x, uint32_t y) {
+  if (op->warp) {                        /* r12: 0 where the warp has no pixel */
+    double ws, wt;
+    return xenos_warp_covers(op, x, y, &ws, &wt) ? xenos_sample(texels, row, op->src.width, op->src.height, 1, ws, wt) : 0;
+  }
   const double s = (double)op->s0 + ((double)x + 0.5 - (double)op->rect.left) * (double)op->ds;
   const double t = (double)op->t0 + ((double)y + 0.5 - (double)op->rect.top) * (double)op->dt;
   return xenos_sample(texels, row, op->src.width, op->src.height, op->linear, s, t);
@@ -389,10 +457,16 @@ void xenos_2d_filter_texels(const uint32_t *texels, uint32_t row, uint32_t width
 }
 
 uint32_t xenos_2d_filtered(const Xenos2DOp *op, const uint32_t *texels, uint32_t row, uint32_t x, uint32_t y, uint32_t destination) {
-  const float s = (float)((double)op->s0 + ((double)x + 0.5 - (double)op->rect.left) * (double)op->ds);
-  const float t = (float)((double)op->t0 + ((double)y + 0.5 - (double)op->rect.top) * (double)op->dt);
+  float s = (float)((double)op->s0 + ((double)x + 0.5 - (double)op->rect.left) * (double)op->ds);
+  float t = (float)((double)op->t0 + ((double)y + 0.5 - (double)op->rect.top) * (double)op->dt);
   float c[4];
   uint32_t result = 0;
+  if (op->warp) {                        /* r12: the destination where the warp has no pixel */
+    double ws, wt;
+    if (!xenos_warp_covers(op, x, y, &ws, &wt)) return destination;
+    s = (float)ws;
+    t = (float)wt;
+  }
   xenos_2d_filter_texels(texels, row, op->src.width, op->src.height, s, t, c);
   if (op->fade)
     for (unsigned k = 0; k < 4; k++) c[k] = product(c[k], (float)(255 - op->fade) / 255.0f);

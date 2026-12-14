@@ -8,6 +8,7 @@
 #     KEXT_MD5, PROBE_MD5   what must be installed on the Xbox (/Library/OSX360Dev/XenosAccel.kext, ~/surface-probe)
 #     RESULT_DIR            new folder on this computer for the logs
 # Needs on the Xbox: accel-probe, surface-probe (home folder). Stops at the first failure. Last line: VERDICT.
+case " $* " in *" --dry "*) ;; *) "$(dirname "$0")/../gpu/one-cpu.sh" --cpu-only || exit 1;; esac   # 2026-12-14: the default has three processors; this script loads XenosGPU by hand
 set -u
 S="-o IgnoreUnknown=UseKeychain -o BatchMode=yes -o ConnectTimeout=10"
 HERE=$(cd "$(dirname "$0")/../.." && pwd)

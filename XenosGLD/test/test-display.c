@@ -366,6 +366,28 @@ static void rest(void) {
   software(&d);
   expect(xenos_display_flush(&d, &why) == XD_SHOWN_SOFTWARE && why == XD_WHY_COMPOSE, "more than XC_MAX_LAYERS layers", why, 0);
   xenos_display_end(&d);
+  /* r14: 400 layers, refused at the default limit and taken with "layers" (xenos_compose_max_layers = XC_MAX_LAYERS) */
+  {
+    unsigned limit;
+    for (limit = 0; limit < 2; limit++) {
+      XenosShownWhy w2;
+      XenosShown shown;
+      xenos_compose_max_layers = limit ? XC_MAX_LAYERS : XC_DEFAULT_LAYERS;
+      xenos_display_init(&d, &hooks, XD_CHECK, 100, 10000);
+      clearScreen();
+      for (i = 0; i < 400; i++) {
+        if (i == 0) xenos_display_attach(&d, 1);
+        if (i == 0) xenos_display_stock(&d, 2);
+        drawFill(&d, 1, 1, 5, 5, 0xff0000ffu, XC_SLOT_QUADS);
+      }
+      software(&d);
+      shown = xenos_display_flush(&d, &w2);
+      if (!limit) expect(shown == XD_SHOWN_SOFTWARE && w2 == XD_WHY_COMPOSE, "r14: 400 layers refused at 320", shown, w2);
+      else expect(w2 != XD_WHY_COMPOSE && shown != XD_SHOWN_NOTHING, "r14: 400 layers taken with layers (check mode shows software, why CHECK)", shown, w2);
+      xenos_display_end(&d);
+    }
+    xenos_compose_max_layers = XC_DEFAULT_LAYERS;
+  }
   /* the limit of updates: done counts only those that drew */
   xenos_display_init(&d, &hooks, XD_CHECK, 2, 10000);
   for (i = 0; i < 5; i++) {
@@ -479,6 +501,42 @@ static void rest(void) {
           xenos_display_flush(&e, &w2);
         }
         expect(e.counts.differences[want][0] == 15 * 10, "the limit of a faded copy", e.counts.differences[want][0], k);
+        xenos_display_end(&e);
+      }
+      {                                    /* r15: whole textures: one copy shared while the parts are unchanged, a second after a change */
+        XenosDisplay e;
+        XenosGLDVertex f[4];
+        XenosShownWhy w2;
+        int z;
+        xenos_compose_whole_textures = 1;
+        xenos_display_init(&e, &hooks, XD_CHECK, 10, 10000);
+        xenos_display_attach(&e, 1);
+        xenos_display_stock(&e, 2);
+        xenos_display_draw(&e, XC_SLOT_QUADS, v, 4, &s, &t);
+        memcpy(f, v, sizeof f);
+        for (z = 0; z < 4; z++) f[z].s += 10;          /* another part of the same texture */
+        xenos_display_draw(&e, XC_SLOT_QUADS, f, 4, &s, &t);
+        texels[9 * 64 + 10] ^= 0x00010203u;            /* inside the first part */
+        xenos_display_draw(&e, XC_SLOT_QUADS, v, 4, &s, &t);
+        expect(e.layerCount == 3 && e.layers[0].whole && e.layers[0].wholeOwn && e.layers[0].wholeGen == 0,
+               "r15: the first part's whole copy", e.layerCount, e.layers[0].wholeOwn);
+        expect(e.layers[1].whole == e.layers[0].whole && !e.layers[1].wholeOwn && e.layers[1].layer.srcX == e.layers[0].layer.srcX + 10,
+               "r15: another part shares it", e.layers[1].wholeOwn, (long)e.layers[1].layer.srcX);
+        expect(e.layers[2].whole && e.layers[2].whole != e.layers[0].whole && e.layers[2].wholeOwn && e.layers[2].wholeGen == 1,
+               "r15: a changed part gets a second copy", e.layers[2].wholeOwn, e.layers[2].wholeGen);
+        expect(e.layers[0].whole[9 * 64 + 10] != texels[9 * 64 + 10] && e.layers[2].whole[9 * 64 + 10] == texels[9 * 64 + 10] &&
+               e.layers[2].whole[63 * 64 + 63] == texels[63 * 64 + 63] && e.counts.wholeTaken == 2 && e.counts.wholeShared == 1,
+               "r15: the copies hold the texture as it was", (long)e.counts.wholeTaken, (long)e.counts.wholeShared);
+        texels[9 * 64 + 10] ^= 0x00010203u;
+        xenos_display_flush(&e, &w2);
+        xenos_display_end(&e);
+        xenos_compose_whole_textures = 0;
+        xenos_display_init(&e, &hooks, XD_CHECK, 10, 10000);
+        xenos_display_attach(&e, 1);
+        xenos_display_stock(&e, 2);
+        xenos_display_draw(&e, XC_SLOT_QUADS, v, 4, &s, &t);
+        expect(e.layerCount == 1 && e.layers[0].whole == NULL && e.counts.wholeTaken == 0, "r15: off by default: no whole copy", e.layerCount, 0);
+        xenos_display_flush(&e, &w2);
         xenos_display_end(&e);
       }
       failMalloc = 1;                      /* no memory for the texels: the update is software's */
@@ -740,6 +798,26 @@ static void lazy(void) {
   xenos_display_flush(&d, &why);
   expect(xenos_display_cpu_time(&d, 0.2) == 2 && d.slowLatched && d.slowRegions == XD_SLOW_REGIONS, "slow: one region too many latches", d.slowLatched, d.slowRegions);
   expect(xenos_display_cpu_time(&d, 0.5) == 0, "slow: only once", 0, 0);
+  /* r11 (E2): slowFirstFree, the first taken update over the limit makes no region; the second does */
+  {
+    XenosDisplay f;
+    xenos_display_init(&f, &hooks, XD_SHOW, 100, 10000);
+    f.cpuLimitSeconds = 0.1;
+    f.slowFirstFree = 1;
+    setShape(0, 0, 100, 80, 40);
+    expect(xenos_display_attach(&f, 1) == XD_TAKEN && xenos_display_stock(&f, 2), "r11: the first update taken", 0, 0);
+    drawFill(&f, 1, 1, 10, 10, 0xff203040u, XC_SLOT_QUADS);
+    software(&f);
+    xenos_display_flush(&f, &why);
+    expect(xenos_display_cpu_time(&f, 7.3) == 5 && f.slowRegions == 0 && !f.slowLatched, "r11: the first update makes no slow region", f.slowRegions, 0);
+    setShape(0, 0, 100, 80, 41);
+    expect(xenos_display_attach(&f, 1) == XD_TAKEN && xenos_display_stock(&f, 2), "r11: the same bounds taken after it", 0, 0);
+    drawFill(&f, 1, 1, 10, 10, 0xff203040u, XC_SLOT_QUADS);
+    software(&f);
+    xenos_display_flush(&f, &why);
+    expect(xenos_display_cpu_time(&f, 0.3) == 1 && f.slowRegions == 1, "r11: the second update over the limit makes its region", f.slowRegions, 0);
+    xenos_display_end(&f);
+  }
   setShape(300, 100, 10, 10, 31);
   expect(xenos_display_attach(&d, 1) == XD_SLOW, "slow: after the latch nothing is taken", 0, 0);
   expect(strcmp(xenos_attach_name(XD_SLOW), "the CPU path was too slow before") == 0 &&

@@ -32,9 +32,17 @@ void xenos_display_init(XenosDisplay *d, const XenosDisplayHooks *hooks, XenosDi
   d->limitPixels = limitPixels;
 }
 
+static void freeLayer(XenosDisplayLayer *l) {
+  free(l->texels);
+  l->texels = NULL;
+  if (l->wholeOwn) free(l->whole);
+  l->whole = NULL;
+  l->wholeOwn = 0;
+}
+
 static void dropLayers(XenosDisplay *d) {
   uint32_t i;
-  for (i = 0; i < d->layerCount; i++) free(d->layers[i].texels);
+  for (i = 0; i < d->layerCount; i++) freeLayer(&d->layers[i]);
   d->layerCount = 0;
 }
 
@@ -228,6 +236,7 @@ int xenos_display_cpu_time(XenosDisplay *d, double seconds) {
     return 3;
   }
   if (!(seconds > d->cpuLimitSeconds)) return 0;
+  if (d->slowFirstFree && d->counts.taken == 1) return 5;   /* r11: the first update, the whole screen as a rule */
   if (d->slowRegions == XD_SLOW_REGIONS) { d->slowLatched = 1; return 2; }
   i = d->slowRegions++;
   d->slowRegion[i] = d->shape.bounds;
@@ -259,15 +268,44 @@ int xenos_display_cpu_needed(XenosDisplay *d, uint32_t layersBefore) {
   return 1;
 }
 
-static int takeTexels(XenosDisplayLayer *to, const XenosComposeLayer *l) {
+/* r15: the whole texture's texels for to (its own texels taken): an earlier layer's copy of the same texture if it holds
+   to's texels unchanged, else a new copy (at most XC_WHOLE_MAX_TAKES per texture and update); without one, to stays a part. */
+static void takeWhole(XenosDisplay *d, XenosDisplayLayer *to) {
+  const XenosComposeLayer *l = &to->layer;
+  const uint32_t tw = l->texture.width, th = l->texture.height;
+  uint32_t w, h, j, y, takes = 0;
+  xenos_compose_source_size(l, &w, &h);
+  for (j = 0; j < d->layerCount; j++) {
+    const XenosDisplayLayer *o = &d->layers[j];
+    const XenosComposeLayer *k = &o->layer;
+    if (!o->whole || k->texture.name != l->texture.name || k->texture.picture != l->texture.picture ||
+        k->texture.row != l->texture.row || k->texture.width != tw || k->texture.height != th ||
+        k->texture.format != l->texture.format || k->texture.type != l->texture.type || k->source != l->source) continue;
+    if (o->wholeGen + 1 > takes) takes = o->wholeGen + 1;
+    for (y = 0; y < h; y++)
+      if (memcmp(o->whole + (size_t)(l->srcY + y) * tw + l->srcX, to->texels + (size_t)y * w, (size_t)w * 4) != 0) break;
+    if (y == h) { to->whole = o->whole; to->wholeGen = o->wholeGen; d->counts.wholeShared++; return; }
+  }
+  if (takes >= XC_WHOLE_MAX_TAKES || (to->whole = malloc((size_t)tw * th * 4)) == NULL) { d->counts.wholeNot++; return; }
+  xenos_compose_copy_whole(l, to->whole);
+  to->wholeGen = takes;
+  to->wholeOwn = 1;
+  d->counts.wholeTaken++;
+}
+
+static int takeTexels(XenosDisplay *d, XenosDisplayLayer *to, const XenosComposeLayer *l) {
   uint32_t w, h, y;
   xenos_compose_source_size(l, &w, &h);
   to->layer = *l;
   to->texels = NULL;
+  to->whole = NULL;
+  to->wholeGen = 0;
+  to->wholeOwn = 0;
   if (l->kind != XC_COPY) return 1;
   to->texels = malloc((size_t)w * h * 4);
   if (to->texels == NULL) return 0;
   for (y = 0; y < h; y++) xenos_compose_copy_row(l, y, to->texels + (size_t)y * w);
+  if (xenos_compose_whole_wanted(l)) takeWhole(d, to);
   return 1;
 }
 
@@ -334,9 +372,10 @@ void xenos_display_drawn(XenosDisplay *d) {
     return;
   }
   if (xenos_compose_add_picture(&d->compose, (uint32_t)b.x, (uint32_t)b.y, (uint32_t)(b.x + b.w), (uint32_t)(b.y + b.h)) != XC_OK) return;
-  if (d->layerCount >= XC_MAX_LAYERS) { d->tooBig = 1; return; }
+  if (d->layerCount >= xenos_compose_max_layers || d->layerCount >= XC_MAX_LAYERS) { d->tooBig = 1; return; }
   to = &d->layers[d->layerCount];
   to->layer = d->compose.layer[d->compose.count - 1];
+  to->whole = NULL; to->wholeGen = 0; to->wholeOwn = 0;
   to->texels = malloc((size_t)b.w * (size_t)b.h * 4);
   if (to->texels == NULL) { d->tooBig = 1; return; }
   for (y = 0; y < (uint32_t)b.h; y++)
@@ -364,13 +403,12 @@ void xenos_display_draw(XenosDisplay *d, uint32_t slot, const XenosGLDVertex *v,
     return;
   }
   if (d->compose.reason == XC_OK && d->compose.count == had + 1) {
-    if (d->layerCount < XC_MAX_LAYERS && takeTexels(&d->layers[d->layerCount], &d->compose.layer[had])) {
+    if (d->layerCount < xenos_compose_max_layers && d->layerCount < XC_MAX_LAYERS && takeTexels(d, &d->layers[d->layerCount], &d->compose.layer[had])) {
       if (d->compose.layer[had].alphaZero) {
         /* decision 16, route 1: the test may be dropped only if every texel of alpha 0 has colour 0; else as before the
            route: a picture layer the CPU path draws (with "pictures"), or the update refused */
         if (!xenos_compose_alpha_zero_holds(&d->compose.layer[had], d->layers[d->layerCount].texels)) {
-          free(d->layers[d->layerCount].texels);
-          d->layers[d->layerCount].texels = NULL;
+          freeLayer(&d->layers[d->layerCount]);
           d->counts.alphaZeroCpu++;
           d->compose.count = had;
           if (xenos_display_picture_layers && v != NULL) {
@@ -385,7 +423,7 @@ void xenos_display_draw(XenosDisplay *d, uint32_t slot, const XenosGLDVertex *v,
         d->counts.alphaZeroTaken++;
       }
       if (xenos_compose_texels_taken(&d->compose, d->layers[d->layerCount].texels)) d->layerCount++;
-      else { free(d->layers[d->layerCount].texels); d->layers[d->layerCount].texels = NULL; }   /* C3: the update refused */
+      else freeLayer(&d->layers[d->layerCount]);   /* C3: the update refused */
     } else d->tooBig = 1;
   }
 }
@@ -413,6 +451,7 @@ static void compare(XenosDisplay *d) {
       for (i = 0; i < d->layerCount; i++) {
         const XenosComposeLayer *l = &d->layers[i].layer;
         if (x < l->left || x >= l->right || y < l->top || y >= l->bottom) continue;
+        if (l->warp && !xenos_compose_covers(l, x, y)) continue;      /* r12 */
         if (l->alphaTest) {
           const uint32_t source = l->kind == XC_FILL ? l->color : xenos_compose_texel(l, d->layers[i].texels, x, y);
           if (!(source >> 24)) continue;

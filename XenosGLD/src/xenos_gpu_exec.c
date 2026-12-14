@@ -101,13 +101,44 @@ static int texLogOn;
 static XenosTexLogCounts texLog;
 static TexLogSource texLogSource[TEXLOG_SOURCES];
 static uint32_t texLogClock;
+enum { TEXLOG_SEEN = 1024 };
+static uint32_t texLogSeen[TEXLOG_SEEN][5], texLogSeenCount, texLogSeenNext;
 void xenos_gpu_exec_texlog(int on) {
   texLogOn = on != 0;
   memset(&texLog, 0, sizeof texLog);
   memset(texLogSource, 0, sizeof texLogSource);
   texLogClock = 0;
+  texLogSeenCount = texLogSeenNext = 0;     /* r15: "seen before" means in this log */
 }
 const XenosTexLogCounts *xenos_gpu_exec_texlog_counts(void) { return texLogOn ? &texLog : NULL; }
+/* r14: a miss, by what it staged (XenosTexLogCounts) */
+static void texLogMiss(const uint32_t key[11], int fromPicture, uint32_t bytes) {
+  uint32_t i, k;
+  if (fromPicture) { texLog.missPicture++; texLog.missPictureBytes += bytes; return; }
+  for (i = 0; i < XTC_MAX_ENTRIES; i++) {
+    const XtcEntry *e = &texCache.entry[i];
+    int part = 0;
+    if (!e->used || e->key.word[0] != key[0] || e->key.word[1] != key[1] || e->key.word[2] != key[2] || e->key.word[9] != key[9] ||
+        e->key.word[10] != key[10])
+      continue;
+    for (k = 3; k <= 8; k++) part |= e->key.word[k] != key[k];
+    if (part) { texLog.missHeld++; texLog.missHeldBytes += bytes; return; }
+  }
+  texLog.missOther++;
+  texLog.missOtherBytes += bytes;
+  /* r15: "other" split: a texture (name, picture, row, format, type) seen before in this log (all its entries gone since:
+     evicted or replaced), or never */
+  {
+    for (i = 0; i < texLogSeenCount; i++)
+      if (texLogSeen[i][0] == key[0] && texLogSeen[i][1] == key[1] && texLogSeen[i][2] == key[2] && texLogSeen[i][3] == key[9] && texLogSeen[i][4] == key[10]) {
+        texLog.missOtherSeen++; texLog.missOtherSeenBytes += bytes; return;
+      }
+    texLogSeen[texLogSeenNext][0] = key[0]; texLogSeen[texLogSeenNext][1] = key[1]; texLogSeen[texLogSeenNext][2] = key[2]; texLogSeen[texLogSeenNext][3] = key[9]; texLogSeen[texLogSeenNext][4] = key[10];
+    texLogSeenNext = (texLogSeenNext + 1) % TEXLOG_SEEN;
+    if (texLogSeenCount < TEXLOG_SEEN) texLogSeenCount++;
+  }
+}
+
 static void texLogUse(const uint32_t key[11], uint32_t revision, uint32_t bandsWrittenBefore, uint32_t bandsKeptBefore, uint32_t bytes) {
   TexLogSource *found = NULL, *oldest = &texLogSource[0];
   const uint32_t written = texCache.counts.bandsWritten - bandsWrittenBefore, kept = texCache.counts.bandsKept - bandsKeptBefore;
@@ -294,6 +325,7 @@ static int drawLayers(const XenosDisplayLayer *layers, uint32_t count, const Xen
     op.dst = *target;
     op.rect.left += originX; op.rect.top += originY;
     op.rect.right += originX; op.rect.bottom += originY;
+    op.warpLeft = (int32_t)originX; op.warpTop = (int32_t)originY;      /* r12 */
     if (l->kind == XC_COPY) {
       uint32_t w, h, pitch, bytes;
       volatile uint32_t *to = arena.cpu + used / 4;
@@ -322,6 +354,7 @@ static int drawLayers(const XenosDisplayLayer *layers, uint32_t count, const Xen
    instead of batches with uploads between them (b11-6: Dock updates 35 to 126 ms). Same memory and cache use as before:
    the arena's staging grew over the whole update already, and copies used in this update are not evicted (xtc). */
 static Xenos2DSurface stagedSrc[XC_MAX_LAYERS];
+static unsigned char stagedWhole[XC_MAX_LAYERS];   /* r15: staged from the whole texture (xenos_compose_op_whole) */
 static int clipCopies(const Xenos2DSurface *from, const Xenos2DSurface *to, const XenosRect *clips, uint32_t clipCount,
                       uint32_t *lastFence) {
   Xenos2DOp op;
@@ -348,17 +381,27 @@ static int drawLayersClipped(const XenosDisplayLayer *layers, uint32_t count, co
   uint32_t i, c, y, span = 0;
   double t0, stageStart = now(), arenaSeconds = 0;
   const XtcCounts partsBefore = texCache.counts;
-  if (count > XC_MAX_LAYERS) return refuse();
+  if (count > xenos_compose_max_layers || count > XC_MAX_LAYERS) return refuse();
   for (i = 0; i < count; i++) {                     /* pass 1: stage */
     const XenosComposeLayer *l = &layers[i].layer;
     Xenos2DSurface *src = &stagedSrc[i];
     int needed = 0, staged = 0;
+    /* r15: the whole texture's texels if the display took them (whole-texture keys on), once per copy in the update */
+    const int whole = xenos_compose_whole_textures && layers[i].whole != NULL;
+    const uint32_t *texels = whole ? layers[i].whole : layers[i].texels;
     memset(src, 0, sizeof *src);
+    stagedWhole[i] = 0;
     if (l->kind != XC_COPY) continue;
     for (c = 0; c < clipCount && !needed; c++)
       needed = xenos_compose_op_clipped(l, originX, originY, clips[c].x, clips[c].y, clips[c].x + clips[c].w,
                                         clips[c].y + clips[c].h, &op);
     if (!needed) continue;
+    if (whole) {
+      uint32_t j;
+      for (j = 0; j < i; j++)
+        if (stagedWhole[j] && layers[j].whole == layers[i].whole) break;
+      if (j < i) { *src = stagedSrc[j]; stagedWhole[i] = 1; continue; }
+    }
     if (texCacheOn) {
       uint32_t w, h, gpu = 0, pitch = 0;
       XtcKey key;
@@ -367,28 +410,36 @@ static int drawLayersClipped(const XenosDisplayLayer *layers, uint32_t count, co
       key.word[3] = l->srcX; key.word[4] = l->srcY; key.word[5] = (uint32_t)l->source; key.word[6] = (uint32_t)l->scaled;
       key.word[7] = l->srcW; key.word[8] = l->srcH; key.word[9] = l->texture.format; key.word[10] = l->texture.type;
       xenos_compose_source_size(l, &w, &h);
+      if (whole) {                    /* r15: one key per texture and copy in the update; no part in it */
+        w = l->texture.width; h = l->texture.height;
+        key.word[3] = 0xfffff000u | layers[i].wholeGen; key.word[4] = 0xffffffffu; key.word[6] = 0;
+        key.word[7] = w; key.word[8] = h;
+      }
       {
-        const uint32_t writtenBefore = texCache.counts.bandsWritten, keptBefore = texCache.counts.bandsKept;
+        const uint32_t writtenBefore = texCache.counts.bandsWritten, keptBefore = texCache.counts.bandsKept, missesBefore = texCache.counts.misses;
         t0 = now();
-        if (xtc_use(&texCache, &key, layers[i].texels, w, h, &gpu, &pitch) && xenos_2d_linear_init(src, gpu, w, h, pitch, XENOS_2D_ARGB))
+        if (xtc_use(&texCache, &key, texels, w, h, &gpu, &pitch) && xenos_2d_linear_init(src, gpu, w, h, pitch, XENOS_2D_ARGB))
           staged = 1;
         xenos_gpu_exec_seconds[0] += now() - t0;
         if (texLogOn && !l->fromPicture) texLogUse(key.word, l->texture.revision, writtenBefore, keptBefore, w * h * 4);
+        if (texLogOn && texCache.counts.misses != missesBefore) texLogMiss(key.word, l->fromPicture, w * h * 4);
       }
     }
     if (!staged) {
       uint32_t w, h, pitch, bytes;
       volatile uint32_t *to = arena.cpu + used / 4;
       xenos_compose_source_size(l, &w, &h);
+      if (whole) { w = l->texture.width; h = l->texture.height; }
       pitch = (w + 63) & ~63u;
       bytes = (pitch * 4 * h + 4095) & ~4095u;
       if (used + bytes > kArena || !xenos_2d_linear_init(src, arena.gpu + used, w, h, pitch, XENOS_2D_ARGB)) return refuse();
       t0 = now();
-      for (y = 0; y < h; y++) xtc_copy_row(to + y * pitch, layers[i].texels + y * w, w);
+      for (y = 0; y < h; y++) xtc_copy_row(to + y * pitch, texels + y * w, w);
       arenaSeconds += now() - t0;
       xenos_gpu_exec_seconds[0] += now() - t0;
       used += bytes;
     }
+    stagedWhole[i] = (unsigned char)whole;
   }
   xenos_gpu_exec_pace.stagedUS = (uint32_t)((now() - stageStart) * 1e6);
   if (stageTimeOn) {
@@ -415,7 +466,10 @@ static int drawLayersClipped(const XenosDisplayLayer *layers, uint32_t count, co
                                     clips[c].y + clips[c].h, &op)) continue;
       if (op.rect.right > target->width || op.rect.bottom > target->height) return refuse();
       op.dst = *target;
-      if (l->kind == XC_COPY) op.src = stagedSrc[i];
+      if (l->kind == XC_COPY) {
+        op.src = stagedSrc[i];
+        if (stagedWhole[i]) xenos_compose_op_whole(l, &op);
+      }
       {
         const int r = submitOp(&op, i, lastFence);
         if (r != XD_GPU_OK) return r;
@@ -521,7 +575,7 @@ int xenos_gpu_exec_scanout(const XenosDisplayLayer *layers, uint32_t count, uint
   int result;
   kern_return_t kr;
   *fence = 0;
-  if (!layers || count == 0 || count > XC_MAX_LAYERS || scanoutLeased) return XD_GPU_REFUSED;
+  if (!layers || count == 0 || count > xenos_compose_max_layers || count > XC_MAX_LAYERS || scanoutLeased) return XD_GPU_REFUSED;
   /* The first layer initializes the whole visible surface on the GPU. */
   const XenosComposeLayer *first = &layers[0].layer;
   if (first->kind != XC_FILL || first->mode != XC_REPLACE || first->alphaTest || first->fade ||
@@ -612,7 +666,7 @@ int xenos_gpu_exec_screen_compose(const XenosDisplayLayer *layers, uint32_t coun
                                   uint32_t *fence) {
   uint32_t i;
   *fence = 0;
-  if (!screenOpen || !layers || count == 0 || count > XC_MAX_LAYERS) return XD_GPU_REFUSED;
+  if (!screenOpen || !layers || count == 0 || count > xenos_compose_max_layers || count > XC_MAX_LAYERS) return XD_GPU_REFUSED;
   for (i = 0; i < count; i++) {
     const XenosComposeLayer *l = &layers[i].layer;
     if (l->left >= l->right || l->top >= l->bottom || originX + l->right > screenSurface.width ||
@@ -691,7 +745,7 @@ int xenos_gpu_exec_screen_compose_clipped(const XenosDisplayLayer *layers, uint3
                                           const XenosRect *clips, uint32_t clipCount, uint32_t *fence) {
   uint32_t i, lost = 0, frames = 0, completed = 0;
   *fence = 0;
-  if (!screenOpen || !layers || count == 0 || count > XC_MAX_LAYERS || clipCount > XP_MAX_RECTS) return XD_GPU_REFUSED;
+  if (!screenOpen || !layers || count == 0 || count > xenos_compose_max_layers || count > XC_MAX_LAYERS || clipCount > XP_MAX_RECTS) return XD_GPU_REFUSED;
   for (i = 0; i < count; i++) {
     const XenosComposeLayer *l = &layers[i].layer;
     if (l->left >= l->right || l->top >= l->bottom || (l->kind == XC_COPY && !layers[i].texels)) return XD_GPU_REFUSED;

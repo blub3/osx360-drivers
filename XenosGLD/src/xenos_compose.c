@@ -3,6 +3,7 @@
  */
 #include "xenos_compose_op.h"
 #include "xenos_sample.h"
+#include "xenos_warp.h"
 #include <math.h>
 #include <string.h>
 
@@ -29,6 +30,44 @@ int xenos_compose_alpha_zero = 0;
    copies that do not shrink). c2c's shift of 0.11 texel came before c3b's fix of the quad's edges [guess: that was its
    cause]. Off by default; the limits word "shrink" switches it on. */
 int xenos_compose_shrink_nearest = 0;
+
+/* r11 (2026-12-13, the owner's "animations are missing"): the Dock's and the Finder's window animations draw tiles as
+   axis-aligned rectangles a fraction of a pixel off whole positions (E1b: 425 of 1,136 drawings refused as "not at whole
+   pixels", 72 % of the CPU path's pixels). GL covers the pixels whose centres are inside; with corners an edge's own pixel
+   centres apart that is a whole rectangle again, mapped from the float corners as C2's stretched copies are. Edges within
+   kCentreMargin of a pixel centre are refused (which side takes the centre is GL's tie rule). Off by default; the limits word
+   "frac" switches it on. A linear one needs the filter shader (xenos_compose_shader_filter, the word "filter"). */
+int xenos_compose_fractional = 0;
+static const double kCentreMargin = 1.0 / 1024;
+static int coverEdge(double edge, int32_t *out) {      /* the first pixel whose centre is right of (below) the edge */
+  const double c = edge - 0.5, f = c - floor(c);
+  if (!(edge > -100000 && edge < 100000) || f < kCentreMargin || f > 1 - kCentreMargin) return 0;
+  *out = (int32_t)ceil(c);
+  return 1;
+}
+/* The corners as two x and two y values (window y from the top), each corner one of the four; then the covered pixels'
+   edges in x and y, the way decide() wants its whole corners. */
+static int fractionalRect(const XenosGLDVertex *v, double height, int32_t *x, int32_t *y) {
+  double xa = v[0].x, xb = v[0].x, ya = height - v[0].y, yb = height - v[0].y;
+  int32_t ia, ib, ja, jb, i;
+  for (i = 1; i < 4; i++) {
+    const double vx = v[i].x, vy = height - v[i].y;
+    if (vx < xa) xa = vx;
+    if (vx > xb) xb = vx;
+    if (vy < ya) ya = vy;
+    if (vy > yb) yb = vy;
+  }
+  for (i = 0; i < 4; i++) {
+    const double vx = v[i].x, vy = height - v[i].y;
+    if (!(fabs(vx - xa) < 1e-3 || fabs(vx - xb) < 1e-3) || !(fabs(vy - ya) < 1e-3 || fabs(vy - yb) < 1e-3)) return 0;
+  }
+  if (!coverEdge(xa, &ia) || !coverEdge(xb, &ib) || !coverEdge(ya, &ja) || !coverEdge(yb, &jb)) return 0;
+  for (i = 0; i < 4; i++) {
+    x[i] = fabs((double)v[i].x - xa) < 1e-3 ? ia : ib;
+    y[i] = fabs(height - v[i].y - ya) < 1e-3 ? ja : jb;
+  }
+  return 1;
+}
 
 
 const char *xenos_compose_name(XenosComposeReason reason) {
@@ -108,6 +147,121 @@ static int modulates(const XenosGLDState *s, int *opaqueAlpha) {
   return 0;
 }
 
+/* r12 (limits word "warp", off by default): a quad with w other than 1, which the CPU path draws as two triangles (0,1,2) and
+   (0,2,3) with s and t interpolated without perspective (xenos_cpu_draw.c), taken as a warp (xenos_2d.h): the same triangles,
+   pixels and coordinates, drawn by the GPU row by row through C3's filter shader. In queue 69's part 4 the Dock's genie sent
+   2,772 such quads to the CPU path in 217 s, 6.9 of its 8.1 Mpx. Only what a linear stretched copy may be: one texture of
+   RGBA or RGB texels, linear both ways, clamped to the edge, one colour at every corner; both triangles of the same turn (so
+   that they do not overlap); at most kWarpRows rows. */
+int xenos_compose_warp = 0;
+int xenos_compose_shear = 0;
+uint32_t xenos_compose_max_layers = XC_DEFAULT_LAYERS;
+enum { kWarpRows = 192 };
+static XenosComposeReason warp(XenosCompose *c, const XenosGLDVertex *v, const XenosGLDState *s, const XenosGLDTexture *t) {
+  XenosComposeLayer layer;
+  uint32_t color[4], k, i;
+  int opaqueAlpha = 0, mode = XC_REPLACE;
+  double minX = 1e30, maxX = -1e30, minY = 1e30, maxY = -1e30, a1, a2, smin = 1e30, smax = -1e30, tmin = 1e30, tmax = -1e30;
+  int32_t x0, x1, y0, y1, ix0, ix1, iy0, iy1;
+  if (!xenos_compose_shader_filter) return XC_W;
+  for (k = 0; k < 4; k++) {
+    if (!level(v[0].color[k], &color[k])) return XC_COLOR;
+    for (i = 1; i < 4; i++) if (fabsf(v[i].color[k] - v[0].color[k]) > 0.0005f) return XC_COLOR;
+  }
+  for (i = 0; i < 4; i++) {
+    if (!(fabsf(v[i].x) < 65536 && fabsf(v[i].y) < 65536 && fabsf(v[i].s) < 65536 && fabsf(v[i].t) < 65536)) return XC_W;
+    minX = fmin(minX, v[i].x); maxX = fmax(maxX, v[i].x);
+    minY = fmin(minY, v[i].y); maxY = fmax(maxY, v[i].y);
+  }
+  a1 = ((double)v[1].x - v[0].x) * ((double)v[2].y - v[0].y) - ((double)v[2].x - v[0].x) * ((double)v[1].y - v[0].y);
+  a2 = ((double)v[2].x - v[0].x) * ((double)v[3].y - v[0].y) - ((double)v[3].x - v[0].x) * ((double)v[2].y - v[0].y);
+  if (a1 * a2 < 0) return XC_SHAPE;                       /* the triangles would overlap */
+  if (s->targets[0] != XGS_TARGET_RECTANGLE) return s->targets[0] ? XC_TARGET : XC_W;
+  if (s->blendOn) {
+    if (s->srcRGB != s->srcA || s->dstRGB != s->dstA || s->dstRGB != GL_INV_SRC_ALPHA_ || s->srcRGB != GL_ONE_) return XC_BLEND;
+    mode = XC_PREMULTIPLIED;
+  }
+  if (!modulates(s, &opaqueAlpha)) return XC_ENVIRONMENT;
+  if (t == NULL) return XC_TEXTURE_MISSING;
+  if (color[0] != color[1] || color[0] != color[2] || color[0] != color[3]) return XC_COLOR;
+  if ((t->internal != GL_RGBA8_ && t->internal != GL_RGB8_) || t->format != GL_BGRA_ || t->type != GL_8888_REV_) return XC_TEXTURE_FORMAT;
+  if (t->width == 0 || t->height == 0 || t->width > 8192 || t->height > 8192 || t->row < t->width || t->row > 8192 || t->picture == 0)
+    return XC_TEXTURE_SIZE;
+  if (t->minFilter != GL_LINEAR_ || t->magFilter != GL_LINEAR_ || t->wrapS != GL_CLAMP_TO_EDGE_ || t->wrapT != GL_CLAMP_TO_EDGE_)
+    return XC_TEXTURE_COORDINATES;
+  memset(&layer, 0, sizeof layer);
+  layer.kind = XC_COPY;
+  layer.mode = (XenosComposeMode)mode;
+  layer.source = opaqueAlpha || t->internal == GL_RGB8_ ? XC_SOURCE_OPAQUE : XC_SOURCE_ARGB;
+  layer.alphaTest = s->alphaTest != 0;
+  /* as a linear stretched copy's (C3): filtered alpha is tested unrounded, so premultiplied only (xenos_compose_texels_taken) */
+  if (layer.alphaTest && (color[3] != 255 || (layer.source != XC_SOURCE_OPAQUE && mode != XC_PREMULTIPLIED))) return XC_ALPHA_TEST;
+  /* The pixels whose centres can be inside, within the scissor and the picture (y from the top). */
+  x0 = (int32_t)floor(minX - 0.5); x1 = (int32_t)ceil(maxX + 0.5);
+  y0 = (int32_t)floor((double)c->height - maxY - 0.5); y1 = (int32_t)ceil((double)c->height - minY + 0.5);
+  if (s->scissorOn) {
+    const int32_t sl = (int32_t)s->scissorX, sr = sl + (int32_t)s->scissorW, sb = (int32_t)c->height - (int32_t)s->scissorY, st = sb - (int32_t)s->scissorH;
+    if ((s->scissorX | s->scissorY | s->scissorW | s->scissorH) > 65535) return XC_AREA;
+    if (sl > x0) x0 = sl;
+    if (sr < x1) x1 = sr;
+    if (st > y0) y0 = st;
+    if (sb < y1) y1 = sb;
+  }
+  if (x0 < 0) x0 = 0;
+  if (y0 < 0) y0 = 0;
+  if (x1 > (int32_t)c->width) x1 = (int32_t)c->width;
+  if (y1 > (int32_t)c->height) y1 = (int32_t)c->height;
+  if (x0 >= x1 || y0 >= y1 || (a1 == 0 && a2 == 0)) return XC_OK;          /* nothing of it can be seen */
+  if (y1 - y0 > kWarpRows) return XC_W;
+  /* The texels its samples can reach: s and t are linear over each triangle, so at most and at least at the rectangle's
+     corners; one more on each side for linear filtering. Clamping inside them is the texture's, as for a stretched copy. */
+  for (k = 0; k < 2; k++) {
+    const uint32_t j[3] = { 0, 1 + k, 2 + k };
+    const double area = k ? a2 : a1;
+    double ps[3], pt[3];
+    if (area == 0) continue;
+    #define PLANE(p, f) \
+      p[0] = (((double)v[j[1]].f - v[j[0]].f) * ((double)v[j[2]].y - v[j[0]].y) - ((double)v[j[2]].f - v[j[0]].f) * ((double)v[j[1]].y - v[j[0]].y)) / area; \
+      p[1] = (((double)v[j[2]].f - v[j[0]].f) * ((double)v[j[1]].x - v[j[0]].x) - ((double)v[j[1]].f - v[j[0]].f) * ((double)v[j[2]].x - v[j[0]].x)) / area; \
+      p[2] = (double)v[j[0]].f - p[0] * v[j[0]].x - p[1] * v[j[0]].y
+    PLANE(ps, s);
+    PLANE(pt, t);
+    #undef PLANE
+    for (i = 0; i < 4; i++) {
+      const double gx = i & 1 ? x1 : x0, gy = (double)c->height - (i & 2 ? y1 : y0);
+      smin = fmin(smin, ps[0] * gx + ps[1] * gy + ps[2]); smax = fmax(smax, ps[0] * gx + ps[1] * gy + ps[2]);
+      tmin = fmin(tmin, pt[0] * gx + pt[1] * gy + pt[2]); tmax = fmax(tmax, pt[0] * gx + pt[1] * gy + pt[2]);
+    }
+  }
+  if (!(smin > -65536 && smax < 65536 && tmin > -65536 && tmax < 65536)) return XC_TEXTURE_COORDINATES;
+  ix0 = (int32_t)floor(smin) - 1; ix1 = (int32_t)floor(smax) + 2;
+  iy0 = (int32_t)floor(tmin) - 1; iy1 = (int32_t)floor(tmax) + 2;
+  if (ix0 < 0) ix0 = 0;
+  if (iy0 < 0) iy0 = 0;
+  if (ix1 > (int32_t)t->width) ix1 = (int32_t)t->width;
+  if (iy1 > (int32_t)t->height) iy1 = (int32_t)t->height;
+  if (ix0 >= ix1) { ix0 = ix0 >= (int32_t)t->width ? (int32_t)t->width - 1 : 0; ix1 = ix0 + 1; }
+  if (iy0 >= iy1) { iy0 = iy0 >= (int32_t)t->height ? (int32_t)t->height - 1 : 0; iy1 = iy0 + 1; }
+  layer.scaled = layer.linear = layer.warp = 1;
+  layer.srcX = (uint32_t)ix0;
+  layer.srcY = (uint32_t)iy0;
+  layer.srcW = (uint32_t)(ix1 - ix0);
+  layer.srcH = (uint32_t)(iy1 - iy0);
+  for (i = 0; i < 4; i++) {
+    layer.wx[i] = v[i].x; layer.wy[i] = v[i].y; layer.ws[i] = v[i].s; layer.wt[i] = v[i].t;
+  }
+  layer.warpHeight = c->height;
+  layer.fade = 255 - color[3];
+  layer.texture = *t;
+  if (c->count >= xenos_compose_max_layers || c->count >= XC_MAX_LAYERS) return XC_TOO_MANY;
+  layer.left = (uint32_t)x0;
+  layer.right = (uint32_t)x1;
+  layer.top = (uint32_t)y0;
+  layer.bottom = (uint32_t)y1;
+  c->layer[c->count++] = layer;
+  return XC_OK;
+}
+
 static XenosComposeReason decide(XenosCompose *c, uint32_t slot, const XenosGLDVertex *v, uint32_t count, const XenosGLDState *s,
                                  const XenosGLDTexture *t) {
   XenosComposeReason reason;
@@ -117,22 +271,27 @@ static XenosComposeReason decide(XenosCompose *c, uint32_t slot, const XenosGLDV
   uint32_t color[4], k;
   double scaledDs = 0, scaledDt = 0, scaledSl = 0, scaledTt = 0;   /* C2: the mapping of a stretched copy */
   int wrapsInside = 0;                   /* B-04: a wrap mode other than CLAMP_TO_EDGE, taken if every sample stays inside */
+  int fractional = 0;                    /* r11: corners off whole pixels, covered pixels from their centres (fractionalRect) */
   double offset = 0;                       /* the largest distance of a corner or texture coordinate from a whole number */
   if (slot != XC_SLOT_QUADS && slot != XC_SLOT_POLYGON && slot != XC_SLOT_POINTERS) return XC_SLOT;
   if (count != 4) return XC_VERTICES;
   if ((reason = tests(s)) != XC_OK) return reason;
   for (i = 0; i < 4; i++) {
-    if (!(fabs((double)v[i].w - 1) < 1e-4)) return XC_W;
-    if (!wholeWithin(v[i].x, kNearTolerance, &x[i], &offset) || !wholeWithin((double)c->height - v[i].y, kNearTolerance, &y[i], &offset))
-      return XC_PIXELS;
+    if (!(fabs((double)v[i].w - 1) < 1e-4)) return xenos_compose_warp ? warp(c, v, s, t) : XC_W;
+    if (!fractional && (!wholeWithin(v[i].x, kNearTolerance, &x[i], &offset) || !wholeWithin((double)c->height - v[i].y, kNearTolerance, &y[i], &offset))) {
+      if (!xenos_compose_fractional) return XC_PIXELS;
+      fractional = 1;                    /* r11: decided below, once every w is known to be 1 */
+    }
   }
+  if (fractional && !fractionalRect(v, (double)c->height, x, y))
+    return xenos_compose_shear && xenos_compose_warp && s->targets[0] ? warp(c, v, s, t) : XC_PIXELS;   /* r16 */
   /* A rectangle, with its corners in order around it. */
   x0 = x[0] < x[2] ? x[0] : x[2];
   x1 = x[0] < x[2] ? x[2] : x[0];
   y0 = y[0] < y[2] ? y[0] : y[2];
   y1 = y[0] < y[2] ? y[2] : y[0];
   if (!((x[1] == x[2] && y[1] == y[0] && x[3] == x[0] && y[3] == y[2]) || (x[1] == x[0] && y[1] == y[2] && x[3] == x[2] && y[3] == y[0])))
-    return XC_SHAPE;
+    return xenos_compose_shear && xenos_compose_warp && s->targets[0] ? warp(c, v, s, t) : XC_SHAPE;      /* r16 */
   if (x0 == x1 || y0 == y1) return XC_OK;                /* no area: GL draws nothing */
   for (k = 0; k < 4; k++) {
     if (!level(v[0].color[k], &color[k])) return XC_COLOR;
@@ -169,7 +328,8 @@ static XenosComposeReason decide(XenosCompose *c, uint32_t slot, const XenosGLDV
     if (t->width == 0 || t->height == 0 || t->width > 8192 || t->height > 8192 || t->row < t->width || t->row > 8192 || t->picture == 0)
       return XC_TEXTURE_SIZE;
     /* One texel per pixel, the same way round: texture minus window position is the same at every corner. */
-    {
+    if (fractional) oneToOne = 0;          /* r11: always the stretched copy's mapping from the float corners */
+    else {
       double texOffset = offset;
       oneToOne = wholeWithin(v[0].s, kNearTolerance, &s0, &texOffset) && wholeWithin(v[0].t, kNearTolerance, &t0, &texOffset);
       for (i = 1; i < 4 && oneToOne; i++)
@@ -177,8 +337,14 @@ static XenosComposeReason decide(XenosCompose *c, uint32_t slot, const XenosGLDV
                    sa - x[i] == s0 - x[0] && ta - y[i] == t0 - y[0];
       if (oneToOne) offset = texOffset;
     }
-    if (!oneToOne && t->minFilter == GL_NEAREST_ && t->magFilter == GL_NEAREST_ && nearestShift(v, (double)c->height, &sx0, &sy0))
+    if (!oneToOne && !fractional && t->minFilter == GL_NEAREST_ && t->magFilter == GL_NEAREST_ && nearestShift(v, (double)c->height, &sx0, &sy0))
       oneToOne = shifted = 1;
+    /* r13 (2026-12-13, the Dock look: 31 drawings of a window's tiles, 256 x 55 at x 16.036, 8.6 s of CPU and 72 % with their
+       catch-ups): a linear one-to-one copy off whole pixels was refused below ("not at whole pixels"); it is a stretched copy
+       of scale 1, which C2's linear path draws from the float corners as GL interpolates them. Only with "frac" and "filter". */
+    if (oneToOne && offset > kTolerance && (t->minFilter != GL_NEAREST_ || t->magFilter != GL_NEAREST_) && xenos_compose_fractional &&
+        xenos_compose_shader_filter)
+      oneToOne = 0;
     if (oneToOne) {
       /* With point sampling and no vertex fade, alpha is already an exact UNORM8 value. Faded, the test is dropped for valid
          premultiplied texels (B-04, see droppedTest). */
@@ -222,8 +388,8 @@ static XenosComposeReason decide(XenosCompose *c, uint32_t slot, const XenosGLDV
       for (i = 0; i < 4; i++) {
         int k;
         for (k = 0; k < 4; k++) {
-          if (x[i] == x[k] && fabs((double)v[i].s - v[k].s) > 1e-3) return XC_TEXTURE_COORDINATES;
-          if (y[i] == y[k] && fabs((double)v[i].t - v[k].t) > 1e-3) return XC_TEXTURE_COORDINATES;
+          if ((x[i] == x[k] && fabs((double)v[i].s - v[k].s) > 1e-3) || (y[i] == y[k] && fabs((double)v[i].t - v[k].t) > 1e-3))
+            return xenos_compose_shear && xenos_compose_warp ? warp(c, v, s, t) : XC_TEXTURE_COORDINATES;     /* r16: sheared */
         }
         if (x[i] < x[l]) l = i;
         if (x[i] > x[r]) r = i;
@@ -301,7 +467,7 @@ static XenosComposeReason decide(XenosCompose *c, uint32_t slot, const XenosGLDV
     layer.srcX = (uint32_t)(sx0 + x0);
     layer.srcY = (uint32_t)(sy0 + y0);
   }
-  if (c->count == XC_MAX_LAYERS) return XC_TOO_MANY;
+  if (c->count >= xenos_compose_max_layers || c->count >= XC_MAX_LAYERS) return XC_TOO_MANY;
   layer.left = (uint32_t)x0;
   layer.right = (uint32_t)x1;
   layer.top = (uint32_t)y0;
@@ -316,6 +482,12 @@ void xenos_compose_source_size(const XenosComposeLayer *layer, uint32_t *width, 
 }
 
 uint32_t xenos_compose_texel(const XenosComposeLayer *layer, const uint32_t *texels, uint32_t x, uint32_t y) {
+  if (layer->warp) {                     /* r12: GL's sample at the CPU path's coordinates; 0 where the warp has no pixel */
+    Xenos2DOp op;
+    double s, t;
+    xenos_compose_op(layer, &op);
+    return xenos_warp_covers(&op, x, y, &s, &t) ? xenos_sample(texels, layer->srcW, layer->srcW, layer->srcH, 1, s, t) : 0;
+  }
   if (!layer->scaled) return texels[(y - layer->top) * (layer->right - layer->left) + x - layer->left];
   return xenos_sample(texels, layer->srcW, layer->srcW, layer->srcH, layer->linear,
                       (double)layer->s0 + ((double)x + 0.5 - layer->left) * layer->ds,
@@ -333,6 +505,24 @@ void xenos_compose_op(const XenosComposeLayer *layer, Xenos2DOp *op) {
   op->scaled = layer->scaled;
   op->linear = layer->linear;
   op->s0 = layer->s0; op->t0 = layer->t0; op->ds = layer->ds; op->dt = layer->dt;
+  if (layer->warp) {                     /* r12: the picture at the destination's top left; src from (srcX, srcY) of the texture */
+    op->warp = 1;
+    memcpy(op->wx, layer->wx, sizeof op->wx); memcpy(op->wy, layer->wy, sizeof op->wy);
+    memcpy(op->ws, layer->ws, sizeof op->ws); memcpy(op->wt, layer->wt, sizeof op->wt);
+    op->warpHeight = layer->warpHeight;
+    op->warpS = (float)layer->srcX;
+    op->warpT = (float)layer->srcY;
+    op->s0 = op->t0 = op->ds = op->dt = 0;
+  }
+}
+
+int xenos_compose_covers(const XenosComposeLayer *layer, uint32_t x, uint32_t y) {
+  Xenos2DOp op;
+  double s, t;
+  if (x < layer->left || x >= layer->right || y < layer->top || y >= layer->bottom) return 0;
+  if (!layer->warp) return 1;
+  xenos_compose_op(layer, &op);
+  return xenos_warp_covers(&op, x, y, &s, &t) != 0;
 }
 
 int xenos_compose_op_clipped(const XenosComposeLayer *layer, int32_t originX, int32_t originY, int32_t left, int32_t top,
@@ -343,6 +533,9 @@ int xenos_compose_op_clipped(const XenosComposeLayer *layer, int32_t originX, in
   if (left < 0 || top < 0 || cl >= cr || ct >= cb) return 0;
   xenos_compose_op(layer, op);
   op->rect.left = (uint32_t)cl; op->rect.top = (uint32_t)ct; op->rect.right = (uint32_t)cr; op->rect.bottom = (uint32_t)cb;
+  op->warpLeft = originX;                /* r12: a warp's corners stay where they are; only what is drawn is clipped */
+  op->warpTop = originY;
+  if (layer->warp) return 1;
   if (layer->kind == XC_COPY && !layer->scaled) {
     op->srcX += (uint32_t)(cl - l);
     op->srcY += (uint32_t)(ct - t);
@@ -400,7 +593,7 @@ XenosComposeReason xenos_compose_add_picture(XenosCompose *c, uint32_t left, uin
   if (right > c->width) right = c->width;
   if (bottom > c->height) bottom = c->height;
   if (left >= right || top >= bottom) return XC_OK;
-  if (c->count == XC_MAX_LAYERS) {
+  if (c->count >= xenos_compose_max_layers || c->count >= XC_MAX_LAYERS) {
     c->reason = XC_TOO_MANY;
     c->refusedAt = c->drawn;
     c->count = 0;
@@ -433,4 +626,35 @@ XenosComposeReason xenos_compose_draw(XenosCompose *c, uint32_t slot, const Xeno
     c->count = 0;
   }
   return reason;
+}
+
+/* r15 (decision 36): whole-texture keys */
+int xenos_compose_whole_textures = 0;
+
+int xenos_compose_whole_wanted(const XenosComposeLayer *layer) {
+  uint32_t w, h;
+  const uint32_t tw = layer->texture.width, th = layer->texture.height;
+  if (!xenos_compose_whole_textures || layer->kind != XC_COPY || layer->fromPicture) return 0;
+  if (tw == 0 || th == 0 || tw > 4096 || th > 4096 || tw * th > XC_WHOLE_MAX_TEXELS || layer->texture.row < tw) return 0;
+  xenos_compose_source_size(layer, &w, &h);
+  if (layer->srcX + w > tw || layer->srcY + h > th) return 0;
+  return w != tw || h != th;
+}
+
+void xenos_compose_copy_whole(const XenosComposeLayer *layer, uint32_t *out) {
+  XenosComposeLayer whole = *layer;
+  uint32_t y;
+  whole.scaled = 1;
+  whole.srcX = whole.srcY = 0;
+  whole.srcW = layer->texture.width;
+  whole.srcH = layer->texture.height;
+  for (y = 0; y < whole.srcH; y++) xenos_compose_copy_row(&whole, y, out + (size_t)y * whole.srcW);
+}
+
+void xenos_compose_op_whole(const XenosComposeLayer *layer, Xenos2DOp *op) {
+  if (layer->kind != XC_COPY) return;
+  if (layer->warp) { op->warpS = op->warpT = 0; return; }      /* the warp's coordinates are the texture's already */
+  if (!layer->scaled) { op->srcX += layer->srcX; op->srcY += layer->srcY; return; }
+  op->s0 = (float)((double)op->s0 + layer->srcX);
+  op->t0 = (float)((double)op->t0 + layer->srcY);
 }

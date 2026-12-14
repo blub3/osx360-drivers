@@ -56,6 +56,11 @@ public:
     return _gainTop;
   }
 
+  // Byte-order candidate: true = store the samples little-endian, as the hardware reads them.
+  inline bool getSampleSwap(void) {
+    return _sampleSwap != 0;
+  }
+
 private:
   IOPCIDevice                   *_pciParent;
   IOMemoryMap                   *_mmioMap;
@@ -72,6 +77,11 @@ private:
   UInt32                        _intWindowStart;
   UInt32                        _intWindowCount;
   UInt32                        _ticksPerSecond;
+  // The boot's delay figures, logged only (au10: the audio clock is the only source of
+  // _ticksPerSecond), and the interrupt study's own storm guard window.
+  UInt32                        _delayTicksPerSecond[2];
+  UInt32                        _delayTries;
+  UInt32                        _stormTicksPerSecond;
   volatile UInt32               _intCount;
 
   // Test switches. Defaults: acknowledge 0x1C, position fix and interrupt mode as configured.
@@ -93,6 +103,11 @@ private:
   // AU-3 candidate (XenonAudioGainTop personality key, absent by default; XenonAudio_Regs.hpp).
   volatile UInt32               _gainTop;
 
+  // Byte-order candidate (XenonAudioSampleSwap personality key, 0 by default; XenonAudio_Regs.hpp).
+  // _idleFilledSwap: the byte order the idle buffer was last filled in.
+  volatile UInt32               _sampleSwap;
+  UInt32                        _idleFilledSwap;
+
   // Timer study (XenonAudioTimerWrap personality key, 0 by default; XenonAudio_Regs.hpp) and its
   // counters for one engine run, written to the log at the engine stop with the test switches.
   volatile UInt32               _timerWrap;
@@ -102,6 +117,14 @@ private:
   UInt32                        _diagMaxGap;
   UInt32                        _diagWraps;
   UInt32                        _diagLost;
+  // The time between stamped wraps in one engine run (time base ticks at the tick that saw the
+  // wrap), and the time base learned from it (wrap mode 1, while the boot's measurement is 0).
+  UInt32                        _wrapSeen;
+  UInt32                        _wrapFirst;
+  UInt32                        _wrapLast;
+  UInt32                        _wrapMin;
+  UInt32                        _wrapMax;
+  UInt32                        _tbTries;
 
   // Descriptor and sample buffers.
   UInt32                      *_descBuffer;
@@ -135,6 +158,8 @@ private:
   void alignToHardware(void);
   void stampWrap(void);
   void logTimerDiag(void);
+  void noteWrap(UInt32 now);
+  void learnTimeBase(void);
   void measureTimeBase(void);
   UInt32 readKeyNumber(const char *key, UInt32 max);
   bool setAudioMute(bool mute);
