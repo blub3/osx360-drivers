@@ -1,0 +1,20 @@
+Darwin Kernel Version 8.11.0: Wed Oct 10 18:26:00 PDT 2007; 
+def99c6ef0231ea3c2a627dd26201371
+e9a59185deb9cac47ed578f440f6f20d
+a1ae226ca90c4e8255aaecfb337b0424
+--- kextload -n -t -z
+kextload: extension AVCensus.kext appears to be valid
+exit 0
+--- kextload -n -z -s sym
+enter the hexadecimal load addresses for these modules:
+fish.goldfish64.osx360.AVCensus: kextload: error getting load addresses
+ (run kextload with -t for diagnostic output)
+exit 1
+0
+--- kextload -n -z -s sym -a fish.goldfish64.osx360.AVCensus@0x1e4bd000
+exit 0
+total 544
+-rw-r--r--   1 <user>  <user>  184532 Dec  6 12:22 com.apple.kernel.6.0.sym
+-rw-r--r--   1 <user>  <user>   89988 Dec  6 12:22 fish.goldfish64.osx360.AVCensus.sym
+0
+12:22:56

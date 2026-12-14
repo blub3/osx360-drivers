@@ -1,0 +1,6 @@
+# scene 6: Dock magnification sweep along the bottom edge (Dock at the bottom, magnification on)
+move 600 1060 300
+move 1320 1060 3000
+move 600 1060 3000
+move 960 800 300
+move 1915 700 200

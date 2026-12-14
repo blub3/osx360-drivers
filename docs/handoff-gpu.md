@@ -2,6 +2,8 @@
 
 Written by Claude for the next GPU work (ChatGPT/Codex). As of 2026-11-25, `main` holds the platform work (SMP, audio, SMC) and the tested GPU drivers in one tree. Continue GPU work on a new branch from `main`, or merge `main` into your branch first.
 
+**GPU work now follows [`docs/gpu-driver-plan.md`](gpu-driver-plan.md) on branch `gpu/xenos-driver`.** Claude and ChatGPT/Codex take turns on that branch, never at the same time. Start with its "Taking over" section and status table.
+
 ## What is in `main` now
 
 | Merge | Content |
@@ -42,7 +44,7 @@ Decide whether these belong in the repository plists. Claude did not change GPU 
 
 - **Kernel imports:** never add a kernel symbol import that no kext in the booting mkext already imports; Tiger's offline link check accepts it but the boot fails. Resolve extra kernel functions at runtime (`resolveKernelSymbolExact` in XenonPlatform).
 - **No boot-args, no NVRAM, no `panic.log`:** switch features with personality keys in the profile's mkext. A panic shows the grey screen and leaves nothing behind; log important state before risky steps.
-- Shut the Xbox down over SSH (`sudo shutdown -h now`).
+- Shut the Xbox down over SSH (`sudo shutdown -h now`). Every restart lands in the Aurora dashboard and needs the owner to start XeLL by hand; restart only the GUI (`tools/host/xbox-gui.sh restart`) where possible.
 
 ## Build and test
 

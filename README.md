@@ -4,62 +4,96 @@
 
 # OSX360 drivers for Mac OS X Tiger
 
-This fork of [osx360/osx360-drivers](https://github.com/osx360/osx360-drivers) extends the Xbox 360 kernel extensions from the original [OSX360 project](https://github.com/osx360). The fork focuses on Ethernet reliability, native HDMI mode switching, SMP and a GPU driver for the Xenos chip. Hardware results below are from an Xbox 360 Slim running PowerPC Mac OS X Tiger 10.4.11.
+This fork of [osx360/osx360-drivers](https://github.com/osx360/osx360-drivers) extends the Xbox 360 kernel extensions from the original [OSX360 project](https://github.com/osx360). The project runs PowerPC Mac OS X Tiger 10.4.11 on the Xbox 360 Slim. The fork works on Ethernet reliability, native HDMI, a GPU driver for the Xenos chip, the system controller's sensors, audio, AltiVec, and more than one processor. All hardware results on this page are from one Xbox 360 Slim.
 
 ## Where the project stands
 
-State on 2026-12-04. The fork began on 2026-11-21, on top of the original drivers written between June and October 2026. In its first five days it brought the Ethernet fix, native HDMI modes, the dcbz patcher, six-thread SMP and the audio fix into `main`. Since 2026-11-25 the work is a GPU driver of its own for the Xenos chip, on the branch [`gpu/xenos-driver`](https://github.com/blub3/osx360-drivers/tree/gpu/xenos-driver). Its goal is Quartz Extreme, where Tiger's WindowServer composes the desktop on the GPU, and after that OpenGL for applications.
+State on 2026-12-13. The fork began on 2026-11-21, on top of the original drivers written between June and October 2026. Tiger boots to the desktop on **one processor**, which is the standard. More than one processor still ends in a stop of the whole console after minutes to hours; that is the largest open problem. The GPU driver is in `main` and draws the desktop on the GPU in tests; it is not part of the default boot yet. On 2026-12-13 **Mac OS X Leopard (10.5.8) reached its desktop on the console for the first time, and its Ethernet works with our driver**. It is a test, not part of the default boot: Leopard is slow, runs on one processor with software graphics, and is not usable day to day yet. Earlier the same day its kernel had started and found its root disk, in runs that then ended in the console's own error screen (E 68).
+
+| Area | State | Last shown on the console |
+| --- | --- | --- |
+| Boot to the desktop, one processor | Works. The default profile is `au11` since 2026-12-13 (08:36): the drivers of the earlier default `rfsen` with the new `XenonAudio`. Its first start as the default was at 17:08 the same day. | 2026-12-13 |
+| Start from the eject button, without the Aurora dashboard | Works. | 2026-12-13 |
+| USB SSD with the Tiger system, USB boot stick | Works. | 2026-12-13 |
+| Ethernet, Tiger | Works. Transmit fault fixed; tested with 72 MiB in one SSH session. | 2026-12-13 (in each run's health check) |
+| HDMI at 720p and 1080p, chosen at boot | Works. A TV confirmed both modes. | 2026-11-21 (both), 2026-12-12 (1080p) |
+| Audio, Tiger | Works. The new `XenonAudio` is in `main` and in the default profile since 2026-12-13. In listening rounds five of five test sentences were whole and clean, on 2026-12-12 and 2026-12-13. With the older driver the first 0.5–1 s after silence was not heard. Not tested: a sentence as the first sound of a boot. | 2026-12-13 |
+| Temperatures of CPU, GPU, EDRAM and chassis | Works. Read from the system controller. | 2026-12-07 |
+| dcbz patcher | Works, fast scan on. | 2026-11-24 |
+| GPU, accelerated desktop with the driver loaded by hand (level 1) | Works on the test scenes. 95.6 % of their updates drawn fully on the GPU. Window moves of 800 × 600 and larger stay on WindowServer's own path. | 2026-12-11 |
+| GPU, desktop on the GPU from the first login (level 2) | In test. Five of five starts passed in a test profile. Not the default. A watched test on 2026-12-13 with a newer plug-in and its filter setting: dragging and resizing better, the drive windows' animation mostly visible. The Dock's genie animation is still slow: every build of the day was pixel-exact, and under 2 updates were shown per second in five test rounds. In a later watched survey of eleven actions (23:15 to 23:30) the owner reported that everything worked, QuickTime video included; speed is still not smooth. | 2026-12-13 |
+| AltiVec | In progress. Of 175 AltiVec instruction forms tried on the Xenon, 150 work, 22 trap and 3 differ as the manual allows. The 22 trapping forms are emulated in the kernel by `XenonPlatform`, switched on by a key in test profiles (not in `main`): on 2026-12-07 a Tiger desktop ran 889 s with 32.2 million emulated instructions and 0 mismatches counted, and on 2026-12-13 the Leopard desktop came up with it switched on. | 2026-12-07 (Tiger), 2026-12-13 (Leopard) |
+| More than one processor | **Open.** Every setting with more than one processor has stopped in a test, or has not run long enough to be trusted. | 2026-12-13 (a stop) |
+| OpenGL for applications on the GPU | **In test, not passed.** The first application frames drawn by our own GPU driver came on 2026-12-13: 2 of 14 test scenes in the morning, 6 of 14 at 17:56 to 17:58, among them the first textured ones. 12 of 14 scenes match Apple's renderer's picture; two do not yet (texture sampling on texel boundaries; a small filtering difference). A set of 14 test scenes, not a real application; the check did not pass as a whole. | 2026-12-13 |
+| Mac OS X Leopard | **At the desktop and on the network, in test; not usable day to day yet.** On 2026-12-13 Leopard (10.5.8) came up to its desktop on the console from a Leopard disk, in a test profile (`lap1`; login at the console at 21:38; the owner reported that after some time nearly all of the desktop came up). One processor, software graphics. Earlier test runs of the day had found the root disk ("BSD root: disk2s3") and then ended in the console's own error screen (E 68). The reading of the day, not proved, is that Leopard's first process died on an AltiVec instruction; in `lap1` the kernel emulates such instructions, and there was no illegal-instruction line and no crash report. **Ethernet works** with our `XenonEthernet`: loaded by hand on the running system (22:57), one interface at 100 Mbit full duplex, an address by DHCP in 1 s, the router answered 3 of 3, then an SSH login from the development PC. It had not loaded at the start because its driver family is not in Leopard's start set, so the copy in the boot archive cannot link before the root disk. The driver is now installed on Leopard's disk; that it loads by itself at the next start is expected, not shown. **Sound:** our sound driver loads and plays without an error; whether it can be heard is not checked yet. **Limits:** slow, with 272 MB for the system and heavy paging; one processor; software graphics only, no GPU acceleration; no NVRAM; no host UUID (several background programs log an error); the boot messages are lost in a flooded message buffer. Fixes for two of these are built and wait for a start. The platform changes for Leopard are on test branches (`platform/leo5-pmtree-av`, `platform/leo6-refresh-uuid`), not in `main`. See the [firmware page](https://github.com/blub3/openbios). | 2026-12-13 |
+| Installing Tiger from DVD onto the console's USB SSD | **Open.** The installer sees and formats the disk. Installing onto it remains open. | not tested again |
+| Internal SATA disk and DVD drive, Wi-Fi, game controllers | **Open.** The SATA driver is the original project's and was not tested by this fork. Wi-Fi and controllers have no driver. | – |
+
+**How the work is done.** [blub3](https://github.com/blub3) owns the console, starts every boot by hand (Aurora, XeLL, OpenBIOS, Tiger), watches the runs that need eyes and takes the decisions. The code and the documents are written with AI coding agents: Codex for the first three days, Claude since 2026-11-23. Several agents work at the same time, each on its own part. A result counts only when it was measured on the Xbox against criteria written down before the run. Results from the build host or a software model are named as such.
+
+## The open problem: more than one processor
+
+Tiger can start the other five hardware threads, and they run work in parallel (six busy processes took 3.8 s each against 2.5 s for one, on 2026-11-25). But the console then stops, all of it at once, the network too:
+
+- Six processors: stops after 25 to 48 minutes in four runs on 2026-12-07 and 2026-12-08. A run of 121 minutes on 2026-11-25 could not be repeated.
+- Three, four or five processors that include both threads of the first core: stops after 2 to 316 minutes in most runs. Exceptions: the first core's two threads alone ran 120 minutes, and in a profile with extra marks in the lock word three processors ran 20 and 120 minutes (five still stopped after 4.6 minutes with the marks).
+- Without the first core's second thread no run has stopped: two processors ran 120 minutes, three on three cores ran 480 minutes once, four ran 480 and 163 minutes. Three of these runs, on profiles that record state for the analysis, add up to about 19 hours. Every stop so far had both threads of the first core running. A run is not a proof.
+- On 2026-12-13 a read of the thread control and priority registers and the forward-progress timer gave the same values on every core, the first core included. What sets the first core apart is its load: all device interrupts go to it.
+- In the stops where it could be read, the lock Tiger takes around the TLB flush (`tlbie`, `tlbsync`, `ptesync`) was held by a thread of the first core. Why that thread does not leave the lock is not known.
+
+One processor is the standard until the cause is found. [Processor log](https://github.com/blub3/osx360-drivers/blob/main/docs/platform-log.md) · [SMP design](https://github.com/blub3/osx360-drivers/blob/main/docs/smp-design.md)
+
+## Latest milestones
+
+Newest first. Each one has its numbers in the commit or the document it links to.
+
+| Date | Milestone |
+| --- | --- |
+| 2026-12-13 | **Level 2: a watched survey of eleven actions** on the desktop drawn by the GPU, in a test profile (23:15 to 23:30): drag, resize, Exposé, Dashboard, menus, a sheet, zoom, QuickTime video, Safari scrolling, the Dock, typing. The owner reported that everything worked, the QuickTime video included, and named no defect. The check: 1,880 updates, all drawn by the GPU, the direct check exact, none given up. Speed is still not smooth. In test; the plug-in version of this run is not in `main`. |
+| 2026-12-13 | **Ethernet works under Leopard with our `XenonEthernet`** (22:57, loaded by hand on the running system): one interface at 100 Mbit full duplex, an address by DHCP in 1 s, the router answered 3 of 3; an SSH login from the development PC followed. It had not loaded at the start because its driver family is not in Leopard's start set. The driver is now on Leopard's disk; loading by itself at the next start is expected, not shown. Sound: our driver loads and plays without an error; the listening check is owed. |
+| 2026-12-13 | **Mac OS X Leopard reached its desktop on the Xbox 360 for the first time** (login at the console, 21:38), in a test profile with the AltiVec emulation switched on in the kernel. The owner reported that after some time nearly all of the desktop came up. One processor, software graphics, slow (272 MB for the system, heavy paging). Not usable day to day yet. |
+| 2026-12-13 | **First application frames drawn by our own GPU driver** (17:56 to 17:58): 6 of 14 scenes of a test set, among them the first textured ones (2 of 14 in the morning). 12 of 14 scenes match Apple's renderer's picture; two do not yet (texture sampling on texel boundaries; a small filtering difference). A test set, not a real application; the check did not pass as a whole. |
+| 2026-12-13 | The Dock under Quartz Extreme on the GPU, in a test profile: every build of the day was pixel-exact, and the genie animation is still slow, under 2 updates shown per second in five test rounds. The cause as read so far: each update copies the window's picture to the GPU again. Not the default; not in `main`. |
+| 2026-12-13 | **Leopard found its root disk** (about 11:10, test profile `lgp1`, two runs): the kernel text ends "BSD root: disk2s3, major 14, minor 5". The fix registers power-managed devices under their own nub (key `XenonPMTreeByNub`, off by default, branch `platform/leo4-pmtree`). Then each run ended in the console's own error screen (E 68) shortly after; the cause was not known then. No desktop in these runs. |
+| 2026-12-13 | The default boot profile is `au11`: the drivers of `rfsen` with the new `XenonAudio`, set at 08:36. |
+| 2026-12-13 | **Leopard's kernel started on the Xbox 360 for the first time** (08:32). The firmware had sent every USB disk command with a wrong length byte; with that corrected, in a test firmware, it read the Leopard disk and BootX loaded the kernel. Our platform, screen and sensor drivers start under it. It stops at "Still waiting for root device", because Apple's USB 2.0 driver reports an error on both controllers. In test; ran once. ([firmware page](https://github.com/blub3/openbios)) |
+| 2026-12-13 | A watched level 2 test with a newer GLD plug-in and its filter setting: dragging and resizing better than the evening before, the drive windows' animation mostly visible, the Dock still slow. In test, not in `main`. |
+| 2026-12-13 | `XenonAudio` `au11` merged into `main`: work on the lost start of a sound after silence, the time base from the audio clock, and five settings on in the plist. Two listening rounds on one processor (2026-12-12 and 2026-12-13): five of five test sentences whole and clean each time. [Merge](https://github.com/blub3/osx360-drivers/commit/14f6f04) |
+| 2026-12-13 | The firmware waits for a USB disk plugged in after XeLL. Tiger started from an SSD plugged in at that moment. In test, on firmware branches. |
+| 2026-12-12 | Level 2: in a test profile the GPU driver is part of the boot archive and Tiger's desktop is drawn by the GPU from the first login. Five of five starts passed the check, for example 136 of 136 updates shown by the GPU in the fifth. By eye, dragging and resizing are slow but usable, and parts of the Dock and Finder animations are missing. |
+| 2026-12-11 | The GPU driver `XenosGPU` (b23), the OpenGL plug-in `XenosGLD` and `XenosAccel` merged into `main`. Level 1 passed on the test scenes: 95.6 % of the updates drawn fully on the GPU. In a watched run on 2026-12-07 nothing tore, flickered or drew half. [Merge](https://github.com/blub3/osx360-drivers/commit/ae60570) · [Level 1 result](https://github.com/blub3/osx360-drivers/commit/a52188e) · [b23](https://github.com/blub3/osx360-drivers/commit/c5b75d0) |
+| 2026-12-11 | Also merged: `XenonStats`, a menu bar tool for load, memory, network and temperatures; packet counts for `netstat -i` (not in the default archive); the start without the white display error (`XenonFBSwitchFirst`, off by default); the AltiVec test program, the G5's reference and the emulator. [XenonStats](https://github.com/blub3/osx360-drivers/commit/575751c) · [AltiVec](https://github.com/blub3/osx360-drivers/commit/38171ab) |
+| 2026-12-07 | Default profile `rfsen`: the screen copy in bands (measured on 2026-12-06: longest ping answer 8.4 ms, 290 ms before, at 720p) and the temperature poll. [Screen copy](https://github.com/blub3/osx360-drivers/commit/8cf146b) · [Temperatures](https://github.com/blub3/osx360-drivers/commit/57f49da) |
+| 2026-12-06 | The eject button starts Mac OS X from "off", without the dashboard. XenonSMC reads the temperatures (idle: CPU 65.0, GPU 61.2, EDRAM 56.7, chassis 37.8 °C). |
+| 2026-12-04 | GPU: the compositor draws into a GPU surface that is shown without reading it back. |
+| 2026-11-25 | Six-thread start, the audio fix and the first GPU test drivers merged into `main`. |
+| 2026-11-24 | dcbz patcher: pre-scan cut the scan time from 405 µs to 10 µs per page. |
+| 2026-11-21 | Ethernet transmit fix and native HDMI switching. |
 
 ```mermaid
 gantt
     title OSX360 drivers fork, 2026
     dateFormat YYYY-MM-DD
     axisFormat %d %b
-    section Platform (in main)
-    Ethernet transmit fix                          :milestone, 2026-11-21, 0d
-    Native HDMI 720p and 1080p                     :milestone, 2026-11-21, 0d
-    dcbz patcher fast scan                         :milestone, 2026-11-24, 0d
-    Audio play position fix                        :milestone, 2026-11-25, 0d
-    SMP on six hardware threads                    :milestone, 2026-11-25, 0d
-    section GPU tests (in main)
-    Xenos bring-up and WindowServer repaint tests  :milestone, 2026-11-23, 0d
-    Test drivers merged                            :milestone, 2026-11-25, 0d
-    section GPU driver (branch)
-    Ground work and kernel driver XenosGPU         :done, 2026-11-25, 6d
-    libxenos with EDRAM bands and 2D operations    :done, 2026-11-30, 1d
-    GLD in WindowServer and compositor with readback :done, 2026-11-30, 4d
-    Audit and new roadmap                          :milestone, 2026-12-04, 0d
-    Direct composition (in work)                   :active, 2026-12-04, 1d
+    section Platform
+    Ethernet fix and native HDMI                    :milestone, 2026-11-21, 0d
+    dcbz patcher fast scan                          :milestone, 2026-11-24, 0d
+    Audio fix and six-thread start                  :milestone, 2026-11-25, 0d
+    Temperatures and eject start                    :milestone, 2026-12-06, 0d
+    Default rfsen                                   :milestone, 2026-12-07, 0d
+    Default au11 and first Leopard kernel start     :milestone, 2026-12-13, 0d
+    Leopard at the desktop, Ethernet works          :milestone, 2026-12-13, 0d
+    Search for the cause of the stop                :active, 2026-12-05, 2026-12-13
+    section GPU
+    Driver written on a branch                      :done, 2026-11-25, 2026-12-11
+    Merged into main with level 1                   :milestone, 2026-12-11, 0d
+    Level 2 starts on the GPU                       :milestone, 2026-12-12, 0d
+    Animations and OpenGL for applications          :active, 2026-12-12, 2026-12-13
 ```
-
-| Effort up to 2026-12-04 | |
-| --- | --- |
-| Fork commits in `main` | 97 since 2026-11-21, on top of 41 upstream commits |
-| Commits on `gpu/xenos-driver` | 489 in eight working days |
-| Added by the GPU branch | About 54,500 lines of code, tools and tests in 297 files, and about 7,900 lines of documents |
-| Recorded steps and hardware runs | 350 dated log entries, each with its pass criteria and its numbers |
-| Host tests | 23 test programs and a software model of the GPU, run before anything reaches the console |
-
-**How the work is done.** [blub3](https://github.com/blub3) owns the console, starts every boot by hand (Aurora, XeLL, OpenBIOS, Tiger), watches the runs that need eyes and takes the decisions. The code and the documents are written with AI coding agents: Codex for the first three days, Claude since 2026-11-23. A result counts only when it was measured on the Xbox against criteria written down before the run. Results from the build host or the software model are named as such.
-
-## What's working
-
-| Area | Verified result |
-| --- | --- |
-| Ethernet | Fixed the transmit descriptor ring wrap marker for single- and multi-segment packets. The Slim transferred 72 MiB in one SSH session, answered 185 of 185 concurrent pings, and accepted a fresh SSH login. [Tested change](https://github.com/blub3/osx360-drivers/commit/87fd30a) |
-| Native HDMI | Paired OpenBIOS and Tiger drivers switch the physical HDMI output between 720p and 1080p. A TV confirmed both timings, and iTunes audio was audible in both modes. [Tested change](https://github.com/blub3/osx360-drivers/commit/c4b62b4) |
-| Xenos rendering | Hardware tests cover command-ring completion, offscreen drawing, texture sampling and filtering, alpha blending, depth, scissor and stencil, render-to-texture, and queued VBlank flips. |
-| Tiger apps | Tests passed for reusable surfaces, shared drawables, concurrent client submissions, and process-local CGL/AGL rendering with pixel readback, buffer swaps, resizing and clipping. Tiger's stock CGL also discovered the native diagnostic GLD. |
-| WindowServer | `gpuwinauto` passed two unarmed single-tile moves. `gpuwinoverlap` passed two unarmed overlapping moves with eight ordered WindowServer-owned GPU fences each. Per move, all 7,252 clipped pixels and 6,912 independently checked display pixels matched. |
-| dcbz patcher | XenonPlatform rewrites the G5's 32-byte `dcbz` into an emulated form before a user page is mapped. A fast physical pre-scan, now on by default, cut scan time from 405 µs to 10 µs per page, so warm app launches got 10–18% faster with the same 41 instructions patched. A survey of all 4,454 PowerPC Mach-O slices on the Slim found real `dcbz` code outside `__TEXT,__text` (GLEngine, libGLImage), so the patcher keeps scanning whole executable pages. An optional commpage hook makes `dcbz` in generated code clear 32 bytes instead of 128. [Platform log](https://github.com/blub3/osx360-drivers/blob/main/docs/platform-log.md) |
-| SMP | Tiger runs on all six of Xenon's hardware threads. XenonPlatform releases the secondary threads from the OpenBIOS parking loop into XNU's own CPU start path, at boot or later with `xenon-cpu-start`, and can stop and restart them. Waiting and idle threads run at low thread priority, and secondary threads take only IPIs. Six busy processes run in parallel in 3.8 s each against 2.5 s for one. A two-hour test with six CPUs passed with no missed heartbeat, the desktop up and 13 of 13 Ethernet checksum round trips. Off by default, enabled per profile. [SMP design](https://github.com/blub3/osx360-drivers/blob/main/docs/smp-design.md) · [Platform log](https://github.com/blub3/osx360-drivers/blob/main/docs/platform-log.md) |
-| Audio | XenonAudio restarts its DMA channel at every engine start and reports the real play position, so sounds no longer repeat their end. The first 0.5–1 s after silence is still not heard. [Audio notes](https://github.com/blub3/osx360-drivers/blob/main/docs/audio-interrupt.md) |
-
-**Quartz Extreme is still disabled in `main`.** The WindowServer result is a controlled repaint test. The remaining milestones are native WindowServer acceleration and an accelerated desktop smoke test, which are the work of the GPU driver branch described next. The tracker records the acceptance criteria, individual hardware runs and outstanding SMP checks. [GPU milestone tracker](https://github.com/blub3/osx360-drivers/blob/main/docs/gpu-milestones.md)
 
 ## Xenos GPU driver
 
-The branch [`gpu/xenos-driver`](https://github.com/blub3/osx360-drivers/tree/gpu/xenos-driver) replaces the test drivers with a driver stack of its own. Nothing of it is in `main` yet.
+The driver stack is in `main` since 2026-12-11. The default boot does not load it: the drivers are loaded by hand after the login, and Quartz Extreme is switched on by a script for each run. Only the level 2 test profile (`l2b`) has them in its boot archive.
 
 | Part | What it does |
 | --- | --- |
@@ -69,43 +103,35 @@ The branch [`gpu/xenos-driver`](https://github.com/blub3/osx360-drivers/tree/gpu
 | `libxenos` | User-space library for render state, shaders, EDRAM bands and textures. |
 | `XenosTestBench` | A Tiger app that runs the hardware tests and keeps their pictures. |
 
-Verified on the console, in the order it was reached:
-
-| Date | Result |
-| --- | --- |
-| 2026-11-26 | `XenosGPU` loads at run time, starts the GPU and presents the desktop for 10 min 21 s without a stall (41,452 frames), with Ethernet and audio clean. The GPU memory manager works on the 127 MiB of RAM that Tiger does not use. |
-| 2026-11-29 | Command submission with an address check: 17 of 17 bad batches are refused with a reason, and three processes with 200 runs each complete every test in order. An injected GPU hang is detected in about 3 s and contained. |
-| 2026-11-30 | 1080p with depth is drawn in two EDRAM bands in about 4 ms with every pixel right. Fill, copy and blending pass in four source formats. WindowServer creates an OpenGL context through `XenosAccel` and `XenosGLD`. |
-| 2026-12-03 | Compositor operations are drawn by the GPU and compared pixel by pixel with the software result. A tiled surface is shown directly on the screen. |
-| 2026-12-04 | Direct composition: WindowServer's compositor draws into a GPU surface that is shown without reading it back. The surface was presented 39,555 times in 11 minutes, and every pixel check was exact for updates of up to 4,400 pixels. A paced test picture shows no tearing by eye. |
-
-On 2026-12-04 the whole GPU project was audited and its plan replaced by a roadmap of 43 tasks. The audit's main finding was measured the same day: without texture uploads a frame costs 5 to 9 ms on the direct path, against 27 to 460 ms on the earlier path that read every frame back. With today's uploads it is still 24 to 253 ms, which the texture cache is meant to remove.
-
-**What is not there yet.** The desktop is not faster yet. Updates larger than 4,400 pixels still go through the CPU, Quartz Extreme is switched on only for test runs, and the driver is loaded by hand after boot. OpenGL for applications runs only against the software model of the GPU. The GPU can be started once per boot, and a stalled GPU needs a restart of the console.
-
-| Level | Meaning | State on 2026-12-04 |
+| Level | Meaning | State on 2026-12-13 |
 | --- | --- | --- |
-| 1 | Accelerated desktop, with the driver loaded by hand and Quartz Extreme switched by one script | In work. Of the 11 steps on its critical path, 3 are done and 6 are under way. |
-| 2 | Accelerated from the first login, stable for hours, merged into `main` | Begun with the test bench groups. |
-| 3 | OpenGL for applications on the GPU | Begun. Rasterization, generated shaders and textures are built and tested against the model only. |
+| 1 | Accelerated desktop, driver loaded by hand | Passed on the test scenes on 2026-12-11. The limit of 480,000 pixels per update is fitted to those scenes. |
+| 2 | Accelerated from the first login, stable for hours, default boot | The first login on the GPU passed five of five starts in a test profile. Hours of use and the default profile are not shown. By the logs, large changing regions cost 40 to 120 ms per update on the GPU, where the CPU path is quicker; some Dock and Finder animations are missing. With the newer plug-in's filter setting (2026-12-13, by eye) the drive windows' animation is mostly visible. The Dock's genie is still slow, under 2 updates shown per second; the cause as read so far is that each update copies the window's picture to the GPU again. A watched survey of eleven actions on 2026-12-13 (drag, resize, Exposé, Dashboard, menus, a sheet, zoom, QuickTime video, Safari scrolling, the Dock, typing) showed no fault by the owner's report; speed is still not smooth. |
+| 3 | OpenGL for applications on the GPU | Rasterization, generated shaders and textures are built and tested against the model. On the console the first application frames drawn by our GPU driver came on 2026-12-13 (6 of 14 test scenes at the latest check, 12 of 14 scenes matching Apple's renderer); the check did not pass as a whole. |
 | 4 | Release quality | Not started. |
 
-Of the 43 tasks, 8 are done, 14 are in work or built and waiting for a hardware run, and 21 are not started. [Roadmap](https://github.com/blub3/osx360-drivers/blob/gpu/xenos-driver/docs/GPU-DRIVER-ROADMAP.md) · [Progress report](https://github.com/blub3/osx360-drivers/blob/gpu/xenos-driver/docs/GPU-DRIVER-PROGRESS-REPORT.md) · [Architecture](https://github.com/blub3/osx360-drivers/blob/gpu/xenos-driver/docs/GPU-DRIVER-ARCHITECTURE.md) · [Technical audit](https://github.com/blub3/osx360-drivers/blob/gpu/xenos-driver/docs/GPU-DRIVER-TECHNICAL-AUDIT.md) · [Test strategy](https://github.com/blub3/osx360-drivers/blob/gpu/xenos-driver/docs/GPU-DRIVER-TEST-STRATEGY.md) · [Risk register](https://github.com/blub3/osx360-drivers/blob/gpu/xenos-driver/docs/GPU-DRIVER-RISK-REGISTER.md) · [Plan and log](https://github.com/blub3/osx360-drivers/blob/gpu/xenos-driver/docs/gpu-driver-plan.md)
+[Roadmap](https://github.com/blub3/osx360-drivers/blob/main/docs/GPU-DRIVER-ROADMAP.md) (written 2026-12-04, its task counts are out of date) · [Architecture](https://github.com/blub3/osx360-drivers/blob/main/docs/GPU-DRIVER-ARCHITECTURE.md) · [Test strategy](https://github.com/blub3/osx360-drivers/blob/main/docs/GPU-DRIVER-TEST-STRATEGY.md) · [Plan and log](https://github.com/blub3/osx360-drivers/blob/main/docs/gpu-driver-plan.md)
 
-## Branches and boot profiles
+## How the console boots
 
-- [`main`](https://github.com/blub3/osx360-drivers/tree/main) carries the tested Ethernet and native HDMI fixes, the dcbz patcher, the audio fix, SMP, and XenonCoreGraphics `0.0.5d48` with XenonFramebufferTest `0.0.5d3`. [GPU handoff](https://github.com/blub3/osx360-drivers/blob/main/docs/handoff-gpu.md)
-- [`gpu/xenos-driver`](https://github.com/blub3/osx360-drivers/tree/gpu/xenos-driver) is where the GPU driver is written. It started from `main` on 2026-11-25 and will be merged back after the level 2 acceptance.
-- [`gpu/quartz-extreme`](https://github.com/blub3/osx360-drivers/tree/gpu/quartz-extreme) contains the GPU drivers merged into `main` and, only there, the GPU test source, plug-ins and build recipes under `gpu/lab`. The latest verified profile is [`gpu-0.0.5d48-gpuwinoverlap`](https://github.com/blub3/osx360-drivers/tree/gpu-0.0.5d48-gpuwinoverlap).
-- [`claude/smp`](https://github.com/blub3/osx360-drivers/tree/claude/smp) holds the history of the SMP work, merged into `main`.
+1. The Xbox starts XeLL, from the Aurora dashboard or, since 2026-12-06, from the console's flash by the eject button when the console is off. A restart from Mac OS X still ends in the dashboard.
+2. XeLL loads the OpenBIOS firmware file from the USB stick. [Firmware](https://github.com/blub3/openbios)
+3. OpenBIOS starts Tiger from the USB SSD with the drivers archive (`mkext`) of the chosen profile.
 
-Each experimental boot entry pairs a specific OpenBIOS ELF with a driver archive. The profile index lists the pairing, component versions, source tags and recorded checksums. Keep the working XeLL entry and the 720p rollback when testing a new profile. [Boot profile index](https://github.com/blub3/osx360-drivers/blob/main/docs/gpu-boot-profiles.md) · [SHA-256 manifest](https://github.com/blub3/osx360-drivers/blob/main/docs/gpu-boot-checksums.txt)
+Each boot profile pairs one firmware file with one driver archive. The default is `au11`. [Boot profile index](https://github.com/blub3/osx360-drivers/blob/main/docs/gpu-boot-profiles.md) (the GPU test profiles as read on 2026-11-23; later profiles are named in the plan log) · [SHA-256 manifest](https://github.com/blub3/osx360-drivers/blob/main/docs/gpu-boot-checksums.txt)
+
+## Branches
+
+- [`main`](https://github.com/blub3/osx360-drivers/tree/main) carries what was tested on the console and approved: the Ethernet and HDMI fixes, the dcbz patcher, the audio fix, the processor start code, the sensor poll, the GPU driver stack, `XenonStats` and the AltiVec work in [`altivec/`](https://github.com/blub3/osx360-drivers/tree/main/altivec). Risky features are off by default and switched on by keys in a profile's archive.
+- [`gpu/xenos-driver`](https://github.com/blub3/osx360-drivers/tree/gpu/xenos-driver) is where the GPU driver is written, ahead of `main`.
+- [`gpu/quartz-extreme`](https://github.com/blub3/osx360-drivers/tree/gpu/quartz-extreme) holds the older GPU test source and build recipes under `gpu/lab`.
+- [`claude/smp`](https://github.com/blub3/osx360-drivers/tree/claude/smp) holds the history of the first processor work.
+
+## Read more
+
+[Handoff note of 2026-11-25](https://github.com/blub3/osx360-drivers/blob/main/docs/handoff-gpu.md) (boot stick rules, build and test; its list of open items is older than this page) · [Processor log](https://github.com/blub3/osx360-drivers/blob/main/docs/platform-log.md) · [Audio notes](https://github.com/blub3/osx360-drivers/blob/main/docs/audio-interrupt.md) · [AltiVec work](https://github.com/blub3/osx360-drivers/blob/main/altivec/README.md) · [XenonStats](https://github.com/blub3/osx360-drivers/blob/main/tools/stats/README.md) · [GPU milestone tracker](https://github.com/blub3/osx360-drivers/blob/main/docs/gpu-milestones.md) (until 2026-11-23) · [Companion OpenBIOS fork](https://github.com/blub3/openbios)
 
 ## Build and boot
-
-The WindowServer test download contains the project portions of the two verified mkexts and a tool that restores each byte-for-byte using your local Tiger graphics component. The OpenBIOS download supplies the matching ELFs. [Driver prerelease](https://github.com/blub3/osx360-drivers/releases/tag/gpu-0.0.5d48-gpuwinoverlap) · [Firmware prerelease](https://github.com/blub3/openbios/releases/tag/gpu-fw-windowserver)
-
-The boot chain is XeLL → OpenBIOS → Tiger on a console that can run XeLL. Start with the original project's installation guide and use the matching firmware and mkext from the branch or profile you intend to test. The companion firmware fork documents the verified Tiger USB SSD autoboot setup. [Upstream installation guide](https://github.com/osx360/osx360-drivers#installation) · [Upstream support matrix](https://github.com/osx360/osx360-drivers#support-status) · [Companion OpenBIOS fork](https://github.com/blub3/openbios)
 
 The standard driver build uses Linux with Darling and the legacy Xcode toolchain. With the prerequisites installed, run the following from the repository root. [Driver build instructions](BUILDING.md)
 
@@ -114,7 +140,13 @@ make
 make package
 ```
 
-Historical GPU tests use their own PowerPC build, Tiger link and archive packaging recipes. Use the GPU work index for the required SDK, reference inputs and verification steps. [GPU test source and rebuild guide](https://github.com/blub3/osx360-drivers/tree/gpu/quartz-extreme/gpu)
+The binaries that were tested on the console are built on a Power Mac G5 with GCC 4.2.1 and the classic PowerPC linker. Only the kext under test is replaced in an archive, and every other kext is checked to be byte for byte the same. See "Build and test" in the [handoff note](https://github.com/blub3/osx360-drivers/blob/main/docs/handoff-gpu.md).
+
+The WindowServer test download contains the project portions of two verified mkexts and a tool that restores each byte-for-byte using your local Tiger graphics component. The OpenBIOS download supplies the matching ELFs. [Driver prerelease](https://github.com/blub3/osx360-drivers/releases/tag/gpu-0.0.5d48-gpuwinoverlap) · [Firmware prerelease](https://github.com/blub3/openbios/releases/tag/gpu-fw-windowserver)
+
+For a first setup, start with the original project's installation guide and use the matching firmware and mkext from the branch or profile you intend to test. Keep a working XeLL entry and a rollback on the boot stick. [Upstream installation guide](https://github.com/osx360/osx360-drivers#installation) · [Upstream support matrix](https://github.com/osx360/osx360-drivers#support-status)
+
+Historical GPU tests use their own PowerPC build, Tiger link and archive packaging recipes. [GPU test source and rebuild guide](https://github.com/blub3/osx360-drivers/tree/gpu/quartz-extreme/gpu)
 
 ## Credits and license
 

@@ -102,6 +102,7 @@ public:
   // IONetworkController overrides.
   IOReturn enable(IONetworkInterface *interface);
   IOReturn disable(IONetworkInterface *interface);
+  bool configureInterface(IONetworkInterface *netif);
   UInt32 outputPacket(mbuf_t m, void *param);
   bool createWorkLoop(void);
   IOWorkLoop* getWorkLoop(void) const;
@@ -126,6 +127,10 @@ private:
   IOWorkLoop              *_workLoop;
   IOEthernetInterface     *_ethInterface;
   IOInterruptEventSource  *_intEventSource;
+
+  // The interface's packet and error counts (IONetworkStats), which IONetworkInterface
+  // hands to the BSD interface as changes since its last look; NULL if not found.
+  IONetworkStats          *_netStats;
 
   // Transmit descriptors.
   XenonEthernetDescriptor     *_txDesc;

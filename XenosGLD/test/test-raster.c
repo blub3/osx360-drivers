@@ -1,0 +1,1000 @@
+/*
+ * test-raster: host test of XenosGLD's rasterization core (xenos_raster.c, roadmap G-03 first form). Random frames of
+ * GLEngine-like drawings (triangles, strips, fans, quads, quad strips, polygons, polygons by pointers; smooth and flat; depth
+ * with every function and mask; blending; scissor; polygon offset) go through xenos_raster, XenosGPU's command check and the
+ * GPU model (tools/gpu/gpu-model.h); the model's picture is compared with a rasterizer written here from GL's rules (pixel
+ * centres, the top-left rule the model uses, colour and depth interpolated across the window, GL's provoking vertices, GL's
+ * polygon offset, GL's blending). Then every refusal by its reason. A result of the model is not proof for hardware.
+ *
+ * Frames with textures (G-05 joined to G-03, 2026-12-04, work-ahead): up to three of GLEngine's 2D textures per frame
+ * (texture-ref.h: random formats, types, bases, sizes, levels, filters, wrap modes, LOD clamps and biases), half the drawings
+ * textured with one of them in a random environment mode and colour; the reference adds GL's texel per pixel (GL's lambda from
+ * the neighbouring pixels' coordinates) and GL's texture environment (tables 3.22, 3.23). Drawings xenos_raster refuses
+ * (GL_CLAMP with linear filtering) leave their frame out, counted by reason. Trilinear filtering (2026-12-04): two levels blended
+ * by G-04's shader, against GL's blend of the two levels' samples.
+ *
+ *   gcc -std=c99 -Wall -Wextra -O2 -I XenosGLD/src -I libxenos -I XenosGPU/src -I tools/gpu -o test-raster XenosGLD/test/test-raster.c \
+ *     XenosGLD/src/xenos_raster.c XenosGLD/src/xenos_texture.c XenosGLD/src/xenos_fragment.c XenosGLD/src/xenos_gld_state.c libxenos/xenos_bands.c libxenos/xenos_band_tests.c libxenos/xenos_cmd.c libxenos/xenos_state.c \
+ *     libxenos/xenos_shader.c libxenos/xenos_vertex_tests.c libxenos/xenos_edram.c XenosGPU/src/XenosCommandCheck.c -lm
+ */
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include "xenos_raster.h"
+#include "xenos_bands.h"
+#include "xenos_edram.h"
+#include "xenos_band_tests.h"
+#include "XenosCommandCheck.h"
+
+static unsigned gChecks, gFailures;
+static void expect(int ok, const char *what, uint32_t a, uint32_t b) {
+  gChecks++;
+  if (!ok) {
+    if (gFailures < 25) printf("FAIL: %s (%u, %u)\n", what, a, b);
+    gFailures++;
+  }
+}
+
+#include "gpu-model.h"
+
+static uint32_t seedState;
+static uint32_t rnd(uint32_t n) { seedState = seedState * 1664525u + 1013904223u; return (seedState >> 8) % n; }
+static double unit(void) { return rnd(1u << 20) / (double)(1u << 20); }
+#include "texture-ref.h"
+
+/* ---- GLEngine-like input ---- */
+
+static void putBig(uint8_t *p, float f) {
+  uint32_t w;
+  memcpy(&w, &f, 4);
+  p[0] = (uint8_t)(w >> 24); p[1] = (uint8_t)(w >> 16); p[2] = (uint8_t)(w >> 8); p[3] = (uint8_t)w;
+}
+
+typedef struct { float x, y, z, w, c[4], s, t; } In;      /* window x, y from the bottom left; s, t unit 0's coordinates */
+static void vertexBytes(uint8_t *out, const In *v) {
+  memset(out, 0, 256);
+  putBig(out, v->x); putBig(out + 4, v->y); putBig(out + 8, v->z); putBig(out + 12, v->w);
+  for (int i = 0; i < 4; i++) putBig(out + 0x30 + 4 * i, v->c[i]);
+  putBig(out + 0x80, v->s); putBig(out + 0x84, v->t); putBig(out + 0x8c, 1);
+}
+
+/* ---- Textures (frames with textures only) ---- */
+
+typedef struct {
+  Texture t;
+  Level levels[XT_MAX_LEVELS];
+  uint8_t pictures[XT_MAX_LEVELS][64 * 64 * 4 + 64];
+  uint32_t texels[XT_MAX_LEVELS][64 * 64];
+  uint8_t container[0x800];
+  uint32_t id, q;
+  int base, usable;
+} TexSlot;
+static TexSlot gTex[3];
+static uint32_t gTexCount;
+static int gRectangles;                      /* the rectangle phase: GL_TEXTURE_RECTANGLE_EXT textures (run g05t) */
+static unsigned gRectDrawings, gRectTaken, gRectOdd, gRectLinear, gRectClamp;
+typedef struct { const TexSlot *tex; uint32_t mode; float env[4], unitBias; } TexUse;
+static uint32_t gSharedMode;                 /* a frame's mode and environment colour some drawings share (batches alike but */
+static float gSharedEnv[4];                  /* for their texture) */
+
+/* A random texture of GLEngine's (as test-texture.c's); risky: GL_CLAMP, which xenos_raster refuses with linear filtering, is
+   taken only then. */
+static void makeTexture(TexSlot *x, uint32_t index, int risky, int base) {
+  static const uint32_t wraps[3] = {0x2901, 0x812f, 0x8370}, mins[6] = {0x2600, 0x2601, 0x2700, 0x2701, 0x2702, 0x2703};
+  Texture *t = &x->t;
+  XenosTextureInfo info;
+  uint32_t p = 0;
+  memset(t, 0, sizeof *t);
+  if (gRectangles) {
+    /* A rectangle (ARB_texture_rectangle, as gl-rect made them in run g05t): any size, one level, NEAREST or LINEAR, the clamp
+       modes; GL's defaults for the rest (base 0, LOD limits wide, no bias) as GLEngine keeps them. CLAMP_TO_BORDER is not
+       taken (xenos_texture_check: XT_WRAP), so it comes seldom. */
+    static const uint32_t clamps[3] = {0x812f, 0x812f, 0x812d};
+    t->rectangle = 1;
+    t->width = 1 + rnd(64); t->height = 1 + rnd(64);
+    t->minFilter = 0x2600 + rnd(2);
+    t->magFilter = 0x2600 + rnd(2);
+    t->levels = 1;
+    t->source = &kSources[rnd(kSourceCount)];
+    x->base = base >= 0 ? base : (int)rnd(XT_BASES);
+    t->internal = kInternal[x->base];
+    t->client = (int)rnd(3) == 0 && t->source->bytes != 3;
+    t->maxLevel = 1000;
+    t->wrapS = risky && rnd(3) == 0 ? 0x2900 : rnd(8) == 0 ? clamps[2] : clamps[rnd(2)];
+    t->wrapT = risky && rnd(3) == 0 ? 0x2900 : rnd(8) == 0 ? clamps[2] : clamps[rnd(2)];
+    t->minLod = -1000;
+    t->maxLod = 1000;
+  } else {
+  t->width = 1u << rnd(7); t->height = 1u << rnd(7);
+  while ((t->width > t->height ? t->width : t->height) >> (p + 1)) p++;
+  t->minFilter = mins[rnd(6)];
+  t->magFilter = 0x2600 + rnd(2);
+  t->levels = t->minFilter >= 0x2700 || rnd(2) ? p + 1 : 1;
+  t->source = &kSources[rnd(kSourceCount)];
+  x->base = base >= 0 ? base : (int)rnd(XT_BASES);
+  t->internal = kInternal[x->base];
+  t->client = (int)rnd(3) == 0 && t->source->bytes != 3;
+  t->base = t->levels > 1 && rnd(3) == 0 ? 1 : 0;
+  t->maxLevel = rnd(3) ? 1000 : t->base + rnd(p + 1);
+  t->wrapS = risky && rnd(3) == 0 ? 0x2900 : wraps[rnd(3)];
+  t->wrapT = risky && rnd(3) == 0 ? 0x2900 : wraps[rnd(3)];
+  t->minLod = rnd(4) ? -1000 : (float)((int)rnd(9) - 4) / 2;
+  t->maxLod = rnd(4) ? 1000 : t->minLod + (float)rnd(9) / 2;
+  t->bias = rnd(2) ? 0 : (float)((int)rnd(9) - 4) / 4;
+  }
+  for (int k = 0; k < 4; k++) t->border[k] = (float)rnd(256) / 255;
+  t->pictureBase = 0x10000 * (index + 1);
+  x->id = 0x100000 * (index + 1);
+  for (uint32_t k = 0; k < t->levels; k++) {
+    const uint32_t w = t->width >> k ? t->width >> k : 1, h = t->height >> k ? t->height >> k : 1;
+    const uint32_t row = t->client ? (w * t->source->bytes + 3) / 4 * 4 / t->source->bytes : w;   /* client: 4-byte rows */
+    t->row[k] = row;
+    t->picture[k] = x->pictures[k];
+    for (uint32_t i = 0; i < row * h * t->source->bytes; i++) x->pictures[k][i] = (uint8_t)rnd(256);
+    for (uint32_t yy = 0; yy < h; yy++)
+      for (uint32_t xx = 0; xx < w; xx++) x->texels[k][yy * w + xx] = texel(t->source, x->base, x->pictures[k] + (yy * row + xx) * t->source->bytes);
+    x->levels[k].width = (int)w; x->levels[k].height = (int)h; x->levels[k].texels = x->texels[k];
+    x->levels[k].border = (uint32_t)floor(t->border[3] * 255 + 0.5) << 24 | (uint32_t)floor(t->border[0] * 255 + 0.5) << 16 |
+                          (uint32_t)floor(t->border[1] * 255 + 0.5) << 8 | (uint32_t)floor(t->border[2] * 255 + 0.5);
+  }
+  container(t, x->container);
+  xenos_texture_read(x->container, &info);
+  x->usable = xenos_texture_check(&info, &x->q) == XT_OK;
+}
+
+/* GLEngine's memory for xenos_raster_build: a container by its address, a level's picture by its address. */
+static const uint8_t *textureMemory(void *context, uint32_t address) {
+  (void)context;
+  for (uint32_t i = 0; i < gTexCount; i++) {
+    if (address == gTex[i].id) return gTex[i].container;
+    if (address > gTex[i].t.pictureBase && address <= gTex[i].t.pictureBase + gTex[i].t.levels) return gTex[i].pictures[address - gTex[i].t.pictureBase - 1];
+  }
+  return NULL;
+}
+
+static void plainState(XenosGLDState *s, XenosGLDRaster *rs) {
+  memset(s, 0, sizeof *s);
+  memset(rs, 0, sizeof *rs);
+  s->colorMask = 0xF;
+  s->polygonFront = s->polygonBack = 0x1b02;
+  s->shade = 0x1d01;
+  s->srcRGB = s->srcA = 1;
+  rs->depthFunc = 0x201;
+  rs->depthMask = 1;
+  rs->equationRGB = rs->equationAlpha = 0x8006;
+  rs->depthFar = 1;
+}
+
+/* ---- The reference: GL's rules ---- */
+
+typedef struct { double x, y, z, s, t; float c[4]; double rw; } Corner;   /* picture coordinates from the top left; rw 1/w */
+static double gLastAlpha;                                  /* the fragment alpha texturedRef computed, unrounded */
+static unsigned gTexPerspective, gTexPerspectiveRefused, gTexPerspectiveTaken, gTexFramesMostlyUnsure;
+static unsigned gAlphaDrawings, gAlphaPixels, gAlphaKilled, gAlphaTies, gTexturedPixels, gTexelEdges, gPerspectiveDrawings, gPerspectivePixels, gPerspectiveHalves, gPerspectiveAffine;
+static uint32_t *refColor;
+static float *refDepth;
+static uint8_t *refUnsure;                                 /* a depth decision too close to call: not compared */
+
+static int64_t snap16(double v) { return (int64_t)floor(v * 16 + 0.5); }
+
+static uint32_t blendRef(uint32_t src, uint32_t dst, const XenosGLDState *s) {
+  if (!s->blendOn) return src;
+  uint32_t out = 0;
+  const double as = (src >> 24) / 255.0;
+  for (int k = 0; k < 4; k++) {
+    const unsigned shift = k == 3 ? 24 : 16 - 8 * k;
+    const double sc = (src >> shift & 255) / 255.0, dc = (dst >> shift & 255) / 255.0;
+    const uint32_t sf = k == 3 ? s->srcA : s->srcRGB, df = k == 3 ? s->dstA : s->dstRGB;
+    const double fs = sf == 0 ? 0 : sf == 1 ? 1 : as, fd = df == 0 ? 0 : df == 1 ? 1 : 1 - as;   /* the model's set */
+    double v = sc * fs + dc * fd;
+    if (v > 1) v = 1;
+    out |= (uint32_t)floor(v * 255 + 0.5) << shift;
+  }
+  return out;
+}
+
+/* GL's colour of a textured fragment: the texel GL samples at the pixel (lambda from the pixel's right and lower neighbours'
+   coordinates, all on the plane of the triangle), the texture environment; *edge when a choice is too close to call. */
+static uint32_t texturedRef(const TexUse *use, const int64_t X[3], const int64_t Y[3], int64_t area, const Corner c[3], int64_t px,
+                            int64_t py, const double f[4], int *edge) {
+  double sv[3], tv[3], qv[3], tt[4], cc[4], out[4];
+  uint32_t colour = 0;
+  const int perspective = c[0].rw != 1 || c[1].rw != 1 || c[2].rw != 1;
+  for (int d = 0; d < 3; d++) {
+    const int64_t ox = px + 16 * (d == 1), oy = py + 16 * (d == 2);
+    sv[d] = tv[d] = qv[d] = 0;
+    for (int i = 0; i < 3; i++) {
+      const int j = (i + 1) % 3, k = (i + 2) % 3;
+      const double b = (double)((X[j] - ox) * (Y[k] - oy) - (X[k] - ox) * (Y[j] - oy)) / (double)area;
+      sv[d] += b * c[i].s * (perspective ? c[i].rw : 1);
+      tv[d] += b * c[i].t * (perspective ? c[i].rw : 1);
+      qv[d] += b * c[i].rw;
+    }
+  }
+  if (perspective) {
+    /* GL 2.0 3.8.8 with perspective: s = S/Q at the pixel, and rho from the exact derivatives ds/dx = (S_x - s Q_x) / Q (the
+       planes' differences over one pixel are their exact gradients); written as "the neighbours' values" for referenceTexel. */
+    const double s0 = sv[0] / qv[0], t0 = tv[0] / qv[0];
+    const double sx = (sv[1] - sv[0] - s0 * (qv[1] - qv[0])) / qv[0], sy = (sv[2] - sv[0] - s0 * (qv[2] - qv[0])) / qv[0];
+    const double tx = (tv[1] - tv[0] - t0 * (qv[1] - qv[0])) / qv[0], ty = (tv[2] - tv[0] - t0 * (qv[2] - qv[0])) / qv[0];
+    sv[0] = s0; tv[0] = t0;
+    sv[1] = s0 + sx; sv[2] = s0 + sy; tv[1] = t0 + tx; tv[2] = t0 + ty;
+  }
+  {
+    double texel[4];                        /* R, G, B, A, 0 to 255; trilinear: GL's blend of the two levels */
+    referenceTexel(&use->tex->t, use->tex->levels, use->tex->q, use->unitBias, sv[0], tv[0], sv[1] - sv[0], sv[2] - sv[0], tv[1] - tv[0],
+                   tv[2] - tv[0], texel, edge);
+    for (int k = 0; k < 4; k++) tt[k] = texel[k] / 255.0;
+  }
+  for (int k = 0; k < 4; k++) cc[k] = use->env[k];
+  environment(use->mode, use->tex->base, f, tt, cc, out);
+  gLastAlpha = clampUnit(out[3]);
+  for (int k = 0; k < 4; k++) colour |= (uint32_t)floor(clampUnit(out[k]) * 255.0 + 0.5) << (k == 3 ? 24 : 16 - 8 * k);
+  return colour;
+}
+
+static void refTriangle(uint32_t width, uint32_t height, const Corner c[3], const XenosGLDState *s, const XenosGLDRaster *rs,
+                        const TexUse *use) {
+  int64_t X[3], Y[3];
+  for (int i = 0; i < 3; i++) { X[i] = snap16(c[i].x); Y[i] = snap16(c[i].y); }
+  const int64_t area = (X[1] - X[0]) * (Y[2] - Y[0]) - (X[2] - X[0]) * (Y[1] - Y[0]);
+  if (area == 0) return;
+  uint32_t left = 0, top = 0, right = width, bottom = height;
+  if (s->scissorOn) {
+    int64_t x0 = (int32_t)s->scissorX, y0 = (int32_t)s->scissorY, x1 = x0 + s->scissorW, y1 = y0 + s->scissorH;
+    int64_t t = (int64_t)height - y1, b = (int64_t)height - y0;
+    left = x0 < 0 ? 0 : (uint32_t)(x0 > width ? width : x0);
+    right = x1 < (int64_t)left ? left : (uint32_t)(x1 > width ? width : x1);
+    top = t < 0 ? 0 : (uint32_t)(t > height ? height : t);
+    bottom = b < (int64_t)top ? top : (uint32_t)(b > height ? height : b);
+  }
+  for (uint32_t y = top; y < bottom; y++)
+    for (uint32_t x = left; x < right; x++) {
+      const int64_t px = 16 * (int64_t)x + 8, py = 16 * (int64_t)y + 8;
+      double w[3];
+      int inside = 1;
+      for (int i = 0; i < 3 && inside; i++) {
+        const int j = (i + 1) % 3, k = (i + 2) % 3;
+        const int64_t e = (X[j] - px) * (Y[k] - py) - (X[k] - px) * (Y[j] - py);
+        w[i] = (double)e / (double)area;
+        if ((e > 0) == (area > 0) && e != 0) continue;
+        if (e != 0) { inside = 0; break; }
+        /* exactly on the edge from j to k: a top or a left edge only (the model's rule, y down) */
+        const int64_t ex = area > 0 ? X[k] - X[j] : X[j] - X[k], ey = area > 0 ? Y[k] - Y[j] : Y[j] - Y[k];
+        inside = (ey == 0 && ex > 0) || ey < 0;
+      }
+      if (!inside) continue;
+      const uint32_t at = y * width + x;
+      double fragmentAlpha = 0;
+      int texelEdge = 0, colourTie = 0;
+      uint32_t src = 0;
+      if (use) {
+        double f[4];
+        int edge = 0;
+        if (c[0].rw != 1 || c[1].rw != 1 || c[2].rw != 1) {          /* the colour perspective-correct, as for plain drawings */
+          const double sum = w[0] * c[0].rw + w[1] * c[1].rw + w[2] * c[2].rw;
+          for (int k = 0; k < 4; k++) f[k] = (w[0] * c[0].rw * c[0].c[k] + w[1] * c[1].rw * c[1].c[k] + w[2] * c[2].rw * c[2].c[k]) / sum;
+        } else {
+          for (int k = 0; k < 4; k++) f[k] = w[0] * c[0].c[k] + w[1] * c[1].c[k] + w[2] * c[2].c[k];
+        }
+        src = texturedRef(use, X, Y, area, c, px, py, f, &edge);
+        gTexturedPixels++;
+        texelEdge = edge;                   /* marked only if the fragment survives the alpha and depth tests */
+      } else if (c[0].rw != 1 || c[1].rw != 1 || c[2].rw != 1) {
+        /* GL 2.0 3.5.1: perspective-correct, the weights divided by each vertex's w (Tiger's renderer does it, g03p). */
+        const double sum = w[0] * c[0].rw + w[1] * c[1].rw + w[2] * c[2].rw;
+        int affineDiffers = 0;
+        for (int k = 0; k < 4; k++) {
+          const double v = (w[0] * c[0].rw * c[0].c[k] + w[1] * c[1].rw * c[1].c[k] + w[2] * c[2].rw * c[2].c[k]) / sum;
+          const double affine = w[0] * c[0].c[k] + w[1] * c[1].c[k] + w[2] * c[2].c[k];
+          if (fabs(v * 255.0 - floor(v * 255.0) - 0.5) < 1e-4) colourTie = 1;     /* a rounding tie */
+          if ((uint32_t)(v * 255.0 + 0.5) != (uint32_t)(affine * 255.0 + 0.5)) affineDiffers = 1;
+          src |= (uint32_t)(v * 255.0 + 0.5) << (k == 3 ? 24 : 16 - 8 * k);
+          if (k == 3) fragmentAlpha = v;
+        }
+        gPerspectivePixels++;
+        gPerspectiveAffine += (unsigned)affineDiffers;
+      } else {
+        for (int k = 0; k < 4; k++) {
+          const double v = w[0] * c[0].c[k] + w[1] * c[1].c[k] + w[2] * c[2].c[k];
+          src |= (uint32_t)(v * 255.0 + 0.5) << (k == 3 ? 24 : 16 - 8 * k);
+          if (k == 3) fragmentAlpha = v;
+        }
+      }
+      if (s->alphaTest) {
+        /* GL's alpha test at the framebuffer's 8 bits (r3c, the CPU path's alphaPasses); a fragment alpha within 1e-3 of a
+           rounding tie is too close to call (the GPU compares its float with a reference half a step away). */
+        const double a = use ? gLastAlpha : fragmentAlpha;
+        const int64_t a8 = (int64_t)floor(a * 255 + 0.5), r8 = (int64_t)floor(fmin(fmax(s->alphaRef, 0), 1) * 255 + 0.5);
+        const uint32_t f = s->alphaFunc - 0x200;
+        gAlphaPixels++;
+        if (fabs(a * 255 - floor(a * 255) - 0.5) < 1e-3) { refUnsure[at] = 1; gAlphaTies++; }
+        const int pass = f == 7 || (f == 1 && a8 < r8) || (f == 2 && a8 == r8) || (f == 3 && a8 <= r8) || (f == 4 && a8 > r8) ||
+                         (f == 5 && a8 != r8) || (f == 6 && a8 >= r8);
+        if (!pass) { gAlphaKilled++; continue; }
+      }
+      if (s->depthTest) {
+        const float z = (float)(w[0] * c[0].z + w[1] * c[1].z + w[2] * c[2].z), stored = refDepth[at];
+        const uint32_t f = rs->depthFunc - 0x200;
+        if (fabsf(z - stored) < 2e-6f) refUnsure[at] = 1;
+        const int pass = f == 7 || (f == 1 && z < stored) || (f == 2 && z == stored) || (f == 3 && z <= stored) ||
+                         (f == 4 && z > stored) || (f == 5 && z != stored) || (f == 6 && z >= stored);
+        if (!pass) continue;
+        if (rs->depthMask) refDepth[at] = z;
+      }
+      if (texelEdge) { refUnsure[at] = 1; gTexelEdges++; }       /* the fragment survived the alpha and depth tests */
+      if (colourTie) { refUnsure[at] = 1; gPerspectiveHalves++; }
+      refColor[at] = blendRef(src, refColor[at], s);
+    }
+}
+
+/* GL's assembly, written from the spec's table (not from xenos_raster.c): the triangles of a primitive and the vertex whose
+   colour a flat primitive takes. */
+static uint32_t assemble(uint32_t slot, uint32_t n, uint32_t list[][3], uint32_t *prov) {
+  uint32_t count = 0;
+  if (slot == XR_SLOT_TRIANGLES) for (uint32_t i = 0; i + 2 < n; i += 3) { list[count][0] = i; list[count][1] = i + 1; list[count][2] = i + 2; prov[count++] = i + 2; }
+  if (slot == XR_SLOT_STRIP) for (uint32_t i = 0; i + 2 < n; i++) { list[count][0] = i; list[count][1] = i + 1; list[count][2] = i + 2; prov[count++] = i + 2; }
+  if (slot == XR_SLOT_FAN) for (uint32_t i = 1; i + 1 < n; i++) { list[count][0] = 0; list[count][1] = i; list[count][2] = i + 1; prov[count++] = i + 1; }
+  if (slot == XR_SLOT_POLYGON || slot == XR_SLOT_POINTERS) for (uint32_t i = 1; i + 1 < n; i++) { list[count][0] = 0; list[count][1] = i; list[count][2] = i + 1; prov[count++] = 0; }
+  if (slot == XR_SLOT_QUADS) for (uint32_t i = 0; i + 3 < n; i += 4) {
+    list[count][0] = i; list[count][1] = i + 1; list[count][2] = i + 2; prov[count++] = i + 3;
+    list[count][0] = i; list[count][1] = i + 2; list[count][2] = i + 3; prov[count++] = i + 3;
+  }
+  if (slot == XR_SLOT_QUAD_STRIP) for (uint32_t i = 0; i + 3 < n; i += 2) {
+    list[count][0] = i; list[count][1] = i + 1; list[count][2] = i + 3; prov[count++] = i + 3;
+    list[count][0] = i; list[count][1] = i + 3; list[count][2] = i + 2; prov[count++] = i + 3;
+  }
+  return count;
+}
+
+/* GL 1.5, 3.5.5: o = m * factor + r * units, m the larger depth slope of the triangle in window space. */
+static double offsetOf(const In *a, const In *b, const In *d, const XenosGLDRaster *rs) {
+  const double det = ((double)b->x - a->x) * ((double)d->y - a->y) - ((double)d->x - a->x) * ((double)b->y - a->y);
+  if (!rs->offsetFill || det == 0) return 0;
+  const double zx = (((double)b->z - a->z) * ((double)d->y - a->y) - ((double)d->z - a->z) * ((double)b->y - a->y)) / det;
+  const double zy = (((double)b->x - a->x) * ((double)d->z - a->z) - ((double)d->x - a->x) * ((double)b->z - a->z)) / det;
+  return rs->offsetFactor * fmax(fabs(zx), fabs(zy)) + rs->offsetUnits / 16777216.0;
+}
+
+static void refDraw(uint32_t width, uint32_t height, uint32_t slot, const In *v, uint32_t n, const XenosGLDState *s,
+                    const XenosGLDRaster *rs, const TexUse *use) {
+  const int flat = s->shade == 0x1d00;
+  uint32_t list[3 * 64][3], prov[3 * 64], count = assemble(slot, n, list, prov);
+  for (uint32_t t = 0; t < count; t++) {
+    Corner c[3];
+    double o;
+    for (int k = 0; k < 3; k++) {
+      const In *a = &v[list[t][k]];
+      c[k].x = a->x; c[k].y = (double)height - a->y; c[k].z = a->z;
+      c[k].s = a->s; c[k].t = a->t;                  /* the coordinates of each vertex, flat or smooth */
+      c[k].rw = a->w;
+      memcpy(c[k].c, flat ? v[prov[t]].c : a->c, sizeof c[k].c);
+    }
+    o = offsetOf(&v[list[t][0]], &v[list[t][1]], &v[list[t][2]], rs);
+    for (int k = 0; k < 3; k++) c[k].z = (float)(c[k].z + o);
+    refTriangle(width, height, c, s, rs, use);
+  }
+}
+
+/* ---- One frame through xenos_raster, the check and the model ---- */
+
+enum { kVertexOffset = 0x10000, kCommandOffset = 0x10000 + (3 * 8192 + 64) * 40 + 0x3000, kMaxWords = 1 << 18, kTextureBytes = 1 << 20 };
+static uint32_t *gMemory, gMemoryWords, gPictureOffset, gTextureOffset;
+static int gTexturing;                     /* frames with textures */
+static unsigned gTexFrames, gTexDrawings, gTexRefused[XT_REASONS], gTexBatches, gTexModes[5], gTexBases[XT_BASES], gTexFilters[2],
+    gTexLevels[XT_MAX_LEVELS], gTexClamps[3], gTexMixed, gTexUnusable, gTexSplit, gTexBandTooLong, gTexWords, gTexTrilinear, gForcedSplit, gMostParts;
+static XenosRaster gRaster;
+static Model gModel;
+static uint32_t (*gEdram)[kTilePixels];
+static unsigned gFrames, gPixels, gUnsure, gTriangles, gTaken, gDepthFrames, gBands2, gOffsets;
+
+typedef struct { uint32_t slot, n; In v[16]; XenosGLDState s; XenosGLDRaster rs; int textured; TexUse use; } Drawing;
+
+static float colorValue(void) { return rnd(4) == 0 ? (float)rnd(256) / 255 : (float)rnd(100001) / 100000; }
+
+static void randomDrawing(Drawing *d, uint32_t width, uint32_t height, int depthFrame) {
+  static const uint32_t slots[7] = {XR_SLOT_TRIANGLES, XR_SLOT_STRIP, XR_SLOT_FAN, XR_SLOT_QUADS, XR_SLOT_QUAD_STRIP, XR_SLOT_POLYGON, XR_SLOT_POINTERS};
+  static const uint32_t srcs[3] = {0, 1, 0x302}, dsts[3] = {0, 1, 0x303};
+  plainState(&d->s, &d->rs);
+  d->slot = slots[rnd(7)];
+  d->n = d->slot == XR_SLOT_TRIANGLES ? 3 * (1 + rnd(4)) : d->slot == XR_SLOT_QUADS ? 4 * (1 + rnd(3)) :
+         d->slot == XR_SLOT_QUAD_STRIP ? 4 + 2 * rnd(4) : 3 + rnd(6);
+  const float cx = (float)rnd(width), cy = (float)rnd(height), size = (float)(4 + rnd(width / 2 + 4)), z0 = (float)rnd(1001) / 1000;
+  for (uint32_t i = 0; i < d->n; i++) {
+    In *v = &d->v[i];
+    float x = cx + ((float)rnd(2001) / 1000 - 1) * size, y = cy + ((float)rnd(2001) / 1000 - 1) * size;
+    if (rnd(3) == 0) { x = floorf(x) + (float)rnd(16) / 16; y = floorf(y) + (float)rnd(16) / 16; }   /* sometimes on the grid */
+    v->x = x < 0 ? 0 : x > (float)width ? (float)width : x;          /* GLEngine has clipped to the viewport */
+    v->y = y < 0 ? 0 : y > (float)height ? (float)height : y;
+    v->z = z0 + ((float)rnd(201) / 1000 - 0.1f);
+    v->z = v->z < 0 ? 0 : v->z > 1 ? 1 : v->z;
+    v->w = 1;
+    for (int k = 0; k < 4; k++) v->c[k] = colorValue();
+  }
+  if (d->slot == XR_SLOT_POINTERS) d->s.shade = 0x1d01; else if (rnd(3) == 0) d->s.shade = 0x1d00;
+  if (rnd(4) == 0) {                     /* GL's alpha test: the functions the GPU path takes, references on and off the 8-bit steps */
+    static const uint32_t funcs[6] = {0x200, 0x201, 0x203, 0x204, 0x206, 0x207};
+    d->s.alphaTest = 1;
+    d->s.alphaFunc = funcs[rnd(6)];
+    d->s.alphaRef = rnd(3) == 0 ? (float)rnd(256) / 255 : rnd(8) == 0 ? (float)rnd(2) * 1.5f - 0.25f : (float)rnd(100001) / 100000;
+    gAlphaDrawings++;
+  }
+  if (rnd(3) == 0) {
+    d->s.blendOn = 1;
+    d->s.srcRGB = srcs[rnd(3)]; d->s.dstRGB = dsts[rnd(3)]; d->s.srcA = srcs[rnd(3)]; d->s.dstA = dsts[rnd(3)];
+  }
+  if (depthFrame && rnd(4) != 0) {
+    d->s.depthTest = 1;
+    d->rs.depthFunc = 0x200 + rnd(8);
+    d->rs.depthMask = rnd(4) != 0;
+  }
+  if (rnd(4) == 0) {
+    d->s.scissorOn = 1;
+    d->s.scissorX = rnd(width); d->s.scissorY = rnd(height); d->s.scissorW = rnd(width); d->s.scissorH = rnd(height);
+  }
+  if (rnd(5) == 0) {
+    d->rs.offsetFill = 1;
+    d->rs.offsetFactor = ((float)rnd(9) - 4) / 2;
+    d->rs.offsetUnits = ((float)rnd(2001) - 1000) * 200;
+  }
+  d->textured = 0;
+  if (gTexturing && gTexCount && rnd(2)) {
+    static const uint32_t modes[5] = {0x1e01, 0x2100, 0x2101, 0x0be2, 0x0104};
+    const TexSlot *x = &gTex[rnd(gTexCount)];
+    const int shared = rnd(3) == 0;
+    uint32_t mode = shared ? gSharedMode : rnd(5);
+    if (!x->usable) return;
+    if (mode == 2 && x->base != XT_RGB && x->base != XT_RGBA) mode = 1;      /* DECAL: GL leaves it undefined for the others */
+    gTexModes[mode]++;
+    d->textured = 1;
+    d->use.tex = x;
+    d->use.mode = modes[mode];
+    for (int k = 0; k < 4; k++) d->use.env[k] = shared ? gSharedEnv[k] : colorValue();
+    d->use.unitBias = rnd(3) ? 0 : (float)((int)rnd(5) - 2) / 4;
+    d->s.targets[0] = gRectangles ? XGS_TARGET_RECTANGLE : XGS_TARGET_2D;
+    d->s.env[0] = modes[mode] << 16;
+    {
+      /* Coordinates: mostly a rotation and scale over the window (1/8 to 16 texels of the base level per pixel, each axis) and an
+         offset; sometimes each vertex its own. */
+      const double angle = unit() * 6.2832, kx = pow(2, unit() * 7 - 3), ky = rnd(2) ? kx : pow(2, unit() * 7 - 3);
+      const double bw = x->t.width >> x->t.base ? x->t.width >> x->t.base : 1, bh = x->t.height >> x->t.base ? x->t.height >> x->t.base : 1;
+      const double s0 = unit() * 4 - 2, t0 = unit() * 4 - 2;
+      const int own = rnd(4) == 0;
+      const double us = gRectangles ? bw : 1, ut = gRectangles ? bh : 1;      /* a rectangle's coordinates: in texels */
+      for (uint32_t i = 0; i < d->n; i++) {
+        In *v = &d->v[i];
+        if (own) { v->s = (float)((unit() * 4 - 2) * us); v->t = (float)((unit() * 4 - 2) * ut); continue; }
+        v->s = (float)((s0 + kx * (cos(angle) * v->x - sin(angle) * v->y) / bw) * us);
+        v->t = (float)((t0 + ky * (sin(angle) * v->x + cos(angle) * v->y) / bh) * ut);
+      }
+    }
+  }
+}
+
+/* GL's clipping keeps z inside [0, 1]; an offset may leave it (refused by xenos_raster): such a drawing is made without it. */
+static int offsetLeaves(const Drawing *d) {
+  uint32_t list[3 * 64][3], prov[3 * 64], count = assemble(d->slot, d->n, list, prov);
+  for (uint32_t t = 0; t < count; t++) {
+    const double o = offsetOf(&d->v[list[t][0]], &d->v[list[t][1]], &d->v[list[t][2]], &d->rs);
+    for (int k = 0; k < 3; k++) {
+      const double z = d->v[list[t][k]].z + o;
+      if (z < 0 || z > 1) return 1;
+    }
+  }
+  return 0;
+}
+
+static const char *frame(uint32_t width, uint32_t height, uint32_t seed) {
+  static Drawing drawings[48];
+  static uint8_t bytes[16][256];
+  const uint8_t *pointers[16];
+  XenosGLDState s;
+  XenosGLDRaster rs;
+  seedState = seed * 2654435761u + 7;
+  const int depthFrame = rnd(3) != 0;
+  const uint32_t count = 1 + rnd(seed % 5 == 0 ? 48 : 12);
+  gTexCount = 0;
+  if (gTexturing) {
+    const int risky = rnd(4) == 0, base = rnd(2) ? (int)rnd(XT_BASES) : -1;
+    gTexCount = 1 + rnd(3);
+    gSharedMode = rnd(5);
+    for (int k = 0; k < 4; k++) gSharedEnv[k] = colorValue();
+    for (uint32_t i = 0; i < gTexCount; i++) {
+      makeTexture(&gTex[i], i, risky, base);
+      if (!gTex[i].usable) gTexUnusable++;
+    }
+  }
+  xenos_raster_begin(&gRaster, width, height);
+  plainState(&s, &rs);
+  rs.clearColor[0] = colorValue(); rs.clearColor[1] = colorValue(); rs.clearColor[2] = colorValue(); rs.clearColor[3] = colorValue();
+  rs.clearDepth = depthFrame ? 1.0 - rnd(3) * 0.25 : 1.0;
+  if (xenos_raster_clear(&gRaster, XR_CLEAR_COLOR | (depthFrame ? XR_CLEAR_DEPTH : 0), &s, &rs) != XR_OK) return "clear refused";
+  const uint32_t clear = (uint32_t)floor(rs.clearColor[3] * 255.0f + 0.5f) << 24 | (uint32_t)floor(rs.clearColor[0] * 255.0f + 0.5f) << 16 |
+                         (uint32_t)floor(rs.clearColor[1] * 255.0f + 0.5f) << 8 | (uint32_t)floor(rs.clearColor[2] * 255.0f + 0.5f);
+  for (uint32_t i = 0; i < width * height; i++) { refColor[i] = clear; refDepth[i] = (float)rs.clearDepth; refUnsure[i] = 0; }
+  for (uint32_t i = 0; i < count; i++) {
+    Drawing *d = &drawings[i];
+    randomDrawing(d, width, height, depthFrame);
+    if (d->textured ? rnd(8) == 0 : rnd(3) == 0) {   /* perspective: w 1/2 to 20 at most vertices (textured: 1/2 to 2, fewer: a
+                                                        refused drawing sends its whole frame to Apple's renderer), 1 at some */
+      for (uint32_t k = 0; k < d->n; k++)
+        if (rnd(4) != 0) d->v[k].w = d->textured ? (float)(500 + rnd(1501)) / 1000 : (float)(50 + rnd(1951)) / 1000;
+      if (d->textured) gTexPerspective++; else gPerspectiveDrawings++;
+    }
+    if (offsetLeaves(d)) d->rs.offsetFill = 0;
+    if (d->rs.offsetFill && d->s.depthTest) gOffsets++;
+    for (uint32_t k = 0; k < d->n; k++) { vertexBytes(bytes[k], &d->v[k]); pointers[k] = bytes[k]; }
+    XenosRasterUnit tu;
+    if (d->textured) {
+      tu.id = d->use.tex->id;
+      tu.container = d->use.tex->container;
+      tu.unitBias = d->use.unitBias;
+      memcpy(tu.envColor, d->use.env, sizeof tu.envColor);
+      gTexDrawings++;
+      if (gRectangles) {
+        const Texture *t = &d->use.tex->t;
+        gRectDrawings++;
+        gRectOdd += (t->width & (t->width - 1)) || (t->height & (t->height - 1));
+        gRectLinear += t->minFilter == 0x2601 || t->magFilter == 0x2601;
+        gRectClamp += t->wrapS == 0x2900 || t->wrapT == 0x2900;
+      }
+    }
+    XenosRasterReason why = xenos_raster_draw(&gRaster, d->slot, pointers, d->n, &d->s, &d->rs, d->textured ? &tu : NULL);
+    if (why == XR_DEPTH_RANGE && d->rs.offsetFill) return "offset left the depth range";   /* rare; reported, not hidden */
+    if (why == XR_TEXTURE && d->textured) {
+      /* Refused for a reason G-05 names: the frame goes to Apple's renderer. Only GL_CLAMP with linear filtering. */
+      const XenosTextureReason tr = gRaster.textureReason;
+      const Texture *t = &d->use.tex->t;
+      gTexRefused[tr]++;
+      int perspective = 0;
+      for (uint32_t k = 0; k < d->n; k++) perspective |= d->v[k].w != 1.0f;
+      if (tr == XT_BORDER) expect(t->wrapS == 0x2900 || t->wrapT == 0x2900, "a border refusal without GL_CLAMP", t->wrapS, t->wrapT);
+      else if (tr == XT_PERSPECTIVE) { expect(perspective, "a perspective refusal without perspective", 0, 0); gTexPerspectiveRefused++; }
+      else expect(0, "a texture refusal of another kind", (uint32_t)tr, 0);
+      return NULL;
+    }
+    if (why != XR_OK) { printf("  reason %s at %u\n", xenos_raster_name(why), i); return "drawing refused"; }
+    if (d->textured) for (uint32_t k = 0; k < d->n; k++) if (d->v[k].w != 1.0f) { gTexPerspectiveTaken++; break; }
+    if (d->textured && gRectangles) gRectTaken++;
+    refDraw(width, height, d->slot, d->v, d->n, &d->s, &d->rs, d->textured ? &d->use : NULL);
+  }
+  if (xenos_raster_end(&gRaster) != XR_OK) return "frame refused";
+  gTaken++;
+  gTriangles += gRaster.vertices / 3;
+  if (depthFrame) gDepthFrames++;
+
+  XenosBands plan;
+  xenos_bands_plan(&plan, width, height, gRaster.usesDepth || gRaster.clearedDepth);
+  if (plan.bands > 1) gBands2++;
+  memset(gMemory, 0, gMemoryWords * 4);
+  XenosRasterMemory m = {0x08210000 + kVertexOffset, 0x08210000 + gPictureOffset, gMemory + kVertexOffset / 4, kCommandOffset - kVertexOffset,
+                         0x08210000 + gTextureOffset, kTextureBytes, gMemory + gTextureOffset / 4, textureMemory, NULL};
+  XenosCmd cmd;
+  xenos_cmd_init(&cmd, gMemory + kCommandOffset / 4, kXenosCheckMaxWords);   /* one submission, as the GLD's buffers */
+  uint32_t words = xenos_raster_build(&gRaster, &m, &cmd);
+  if (words == 0 && !(cmd.overflow && gTexturing)) return "build";
+  /* Several submissions (xenos_raster_build_part): a frame longer than one, and every second frame of two bands or more cut
+     on purpose, its first part given the least room it builds in (so it holds one band), the split tested on plain frames too. */
+  int split = words == 0;
+  uint32_t firstCapacity = kXenosCheckMaxWords;
+  if (split) gTexSplit++;
+  else if (plan.bands > 1 && seed % 2 == 0) {
+    /* The first part's room: halfway between the least that holds one band and the least that holds them all, so it holds
+       fewer bands than all and the band that does not fit is cut off partway (both found by search with build_part). */
+    uint32_t least[2];
+    for (int all = 0; all < 2; all++) {
+      uint32_t low = 1, high = words + 1;               /* high holds, low - 1 does not */
+      while (low < high) {
+        const uint32_t mid = (low + high) / 2;
+        uint32_t b0 = 0;
+        xenos_cmd_init(&cmd, gMemory + kCommandOffset / 4, mid);
+        if (xenos_raster_build_part(&gRaster, &m, &cmd, &b0) && (!all || b0 == plan.bands)) high = mid; else low = mid + 1;
+      }
+      least[all] = low;
+    }
+    if (least[1] <= least[0] + 1) return "a band of no length";
+    split = 1;
+    firstCapacity = (least[0] + least[1] - 1) / 2;
+    gForcedSplit++;
+  }
+  if (split) {
+    /* What the first part writes: none of it left from the builds before. */
+    memset(gMemory + kVertexOffset / 4, 0, kCommandOffset - kVertexOffset);
+    memset(gMemory + gTextureOffset / 4, 0, kTextureBytes);
+  }
+  if (gTexturing && words > gTexWords) gTexWords = words;
+  XenosCheckRegion region = {0x08210000, gMemoryWords * 4};
+  XenosCheckContext context = {1920, 1080, &region, 1, NULL};
+  XenosCheckResult check;
+  memset(&gModel, 0, sizeof gModel);
+  memset(gEdram, 0xA5, XENOS_EDRAM_TILES * sizeof *gEdram);
+  gModel.memory = gMemory;
+  gModel.gpu = 0x08210000;
+  gModel.words = gMemoryWords;
+  gModel.edram = gEdram;
+  gModel.exactPositions = 1;                 /* every vertex on the 1/16 grid exactly, as the hardware needs (c3b) */
+  gModel.colorAndUV = gModel.glTextures = gTexturing;   /* G-04/G-05: colour and coordinates into the program, GL's sampling */
+  if (gTexturing) {
+    int textured = 0, plain = 0;
+    for (uint32_t b = 0; b < gRaster.batches; b++) {
+      const XenosRasterBatch *x = &gRaster.batch[b];
+      if (!x->textured) { plain = 1; continue; }
+      textured = 1;
+      gTexBatches++;
+      gTexFilters[x->choice.filter]++;
+      gTexTrilinear += x->key.trilinear;
+      gTexLevels[gRaster.texture[x->texture].levelNumber]++;
+      gTexClamps[x->choice.clampS]++;
+      gTexBases[gRaster.texture[x->texture].base]++;
+    }
+    gTexMixed += textured && plain;
+  }
+  uint32_t band = 0, parts = 0, resolves = 0;
+  while (band < plan.bands) {
+    const uint32_t from = band;
+    if (split) {
+      xenos_cmd_init(&cmd, gMemory + kCommandOffset / 4, parts ? kXenosCheckMaxWords : firstCapacity);
+      words = xenos_raster_build_part(&gRaster, &m, &cmd, &band);
+      if (words == 0 && cmd.overflow && gTexturing) { gTexBandTooLong++; return NULL; }  /* one band longer than a submission */
+      if (words == 0 || band <= from) return "build part";
+      if (gTexturing && words > gTexWords) gTexWords = words;
+    } else {
+      band = plan.bands;
+    }
+    if (xenosCheckCommands(gMemory + kCommandOffset / 4, words, &context, &check) != kXenosCheckOK) {
+      printf("  check reason %d at word %u (part %u)\n", (int)check.reason, (unsigned)check.word, parts);
+      return "command check";
+    }
+    if (check.resolves != band - from) return "resolves";
+    resolves += check.resolves;
+    if (parts) {
+      /* A later part inherits nothing but memory: the registers, texture constants and EDRAM as another client may leave them. */
+      memset(gModel.regs, 0, sizeof gModel.regs);
+      memset(gModel.fetch, 0, sizeof gModel.fetch);
+      memset(gEdram, 0x5A, XENOS_EDRAM_TILES * sizeof *gEdram);
+    }
+    runModel(&gModel, gMemory + kCommandOffset / 4, words);
+    if (gModel.error) return gModel.error;
+    parts++;
+  }
+  if (resolves != plan.bands) return "resolves";
+  for (uint32_t at = gPictureOffset / 4096; at < (gPictureOffset + plan.destBytes + 4095) / 4096 && at < sizeof gModel.dirty; at++)
+    if (gModel.dirty[at]) return "the picture not made visible to the CPU";
+  if (firstCapacity < kXenosCheckMaxWords && parts != plan.bands) return "a part on purpose with more than one band";
+  if (parts > gMostParts) gMostParts = parts;
+  gFrames++;
+  gTexFrames += gTexturing;
+  uint32_t wrong = 0, first = 0, unsureBefore = gUnsure;
+  for (uint32_t y = 0; y < height; y++)
+    for (uint32_t x = 0; x < width; x++) {
+      const uint32_t at = y * width + x, got = gMemory[gPictureOffset / 4 + xenos_band_word(&plan, x, y)], want = refColor[at];
+      gPixels++;
+      if (refUnsure[at]) { gUnsure++; continue; }
+      int bad = 0;
+      for (unsigned shift = 0; shift < 32; shift += 8) {
+        const int a = (int)(got >> shift & 255), b = (int)(want >> shift & 255);
+        if (abs(a - b) > 1) bad = 1;
+      }
+      if (bad && wrong++ == 0) first = at;
+    }
+  if (gTexturing && (gUnsure - unsureBefore) * 10 > width * height) gTexFramesMostlyUnsure++;
+  if (wrong) {
+    printf("  %ux%u seed %u: %u pixels wrong, first at %u,%u: model %08x reference %08x\n", width, height, seed, wrong, first % width,
+           first / width, gMemory[gPictureOffset / 4 + xenos_band_word(&plan, first % width, first / width)], refColor[first]);
+    return "picture";
+  }
+  return NULL;
+}
+
+/* ---- Refusals ---- */
+
+static void reasons(void) {
+  XenosGLDState s;
+  XenosGLDRaster rs;
+  uint8_t bytes[4][256];
+  const uint8_t *p[4] = {bytes[0], bytes[1], bytes[2], bytes[3]};
+  In v[4] = {{1, 1, 0.5f, 1, {1, 0, 0, 1}, 0, 0}, {50, 1, 0.5f, 1, {0, 1, 0, 1}, 0, 0}, {1, 40, 0.5f, 1, {0, 0, 1, 1}, 0, 0}, {50, 40, 0.5f, 1, {1, 1, 1, 1}, 0, 0}};
+  for (int i = 0; i < 4; i++) vertexBytes(bytes[i], &v[i]);
+#define CASE(name, change, slot, n, want)                                                    \
+  do {                                                                                        \
+    plainState(&s, &rs);                                                                      \
+    xenos_raster_begin(&gRaster, 64, 64);                                                     \
+    xenos_raster_clear(&gRaster, XR_CLEAR_COLOR | XR_CLEAR_DEPTH, &s, &rs);                   \
+    change;                                                                                   \
+    XenosRasterReason got = xenos_raster_draw(&gRaster, slot, p, n, &s, &rs, NULL);                 \
+    expect(got == want && xenos_raster_end(&gRaster) == want, name, got, want);               \
+  } while (0)
+  CASE("plain is taken", (void)0, XR_SLOT_TRIANGLES, 3, XR_OK);
+  CASE("lines refused", (void)0, 7, 2, XR_SLOT);
+  CASE("points refused", (void)0, 6, 1, XR_SLOT);
+  CASE("texture", s.targets[0] = 4, XR_SLOT_QUADS, 4, XR_TEXTURE);
+  CASE("texture unit 2", s.targets[2] = 1, XR_SLOT_QUADS, 4, XR_TEXTURE);
+  CASE("alpha test EQUAL", (s.alphaTest = 1, s.alphaFunc = 0x202), XR_SLOT_QUADS, 4, XR_ALPHA_TEST);
+  CASE("alpha test NOTEQUAL", (s.alphaTest = 1, s.alphaFunc = 0x205), XR_SLOT_QUADS, 4, XR_ALPHA_TEST);
+  CASE("alpha test unknown function", (s.alphaTest = 1, s.alphaFunc = 0x208), XR_SLOT_QUADS, 4, XR_ALPHA_TEST);
+  CASE("alpha test GREATER", (s.alphaTest = 1, s.alphaFunc = 0x204, s.alphaRef = 0.5f), XR_SLOT_QUADS, 4, XR_OK);
+  CASE("alpha test ALWAYS", (s.alphaTest = 1, s.alphaFunc = 0x207), XR_SLOT_QUADS, 4, XR_OK);
+  CASE("fog", s.fog = 1, XR_SLOT_QUADS, 4, XR_FOG);
+  CASE("logic op", s.logicOp = 1, XR_SLOT_QUADS, 4, XR_LOGIC_OP);
+  CASE("stencil", s.stencilTest = 1, XR_SLOT_QUADS, 4, XR_STENCIL);
+  CASE("polygon mode line", s.polygonFront = 0x1b01, XR_SLOT_QUADS, 4, XR_POLYGON_MODE);
+  CASE("back polygon mode point", s.polygonBack = 0x1b00, XR_SLOT_QUADS, 4, XR_POLYGON_MODE);
+  CASE("colour mask", s.colorMask = 0xE, XR_SLOT_QUADS, 4, XR_MASK);
+  CASE("constant colour factor", (s.blendOn = 1, s.srcRGB = 0x8001), XR_SLOT_QUADS, 4, XR_BLEND);
+  CASE("saturate", (s.blendOn = 1, s.srcRGB = 0x308), XR_SLOT_QUADS, 4, XR_BLEND);
+  CASE("unknown equation", (s.blendOn = 1, rs.equationAlpha = 0x1234), XR_SLOT_QUADS, 4, XR_BLEND);
+  CASE("every GL factor the GPU has", (s.blendOn = 1, s.srcRGB = 0x306, s.dstRGB = 0x305, s.srcA = 0x301, s.dstA = 0x307, rs.equationRGB = 0x800b, rs.equationAlpha = 0x8008), XR_SLOT_QUADS, 4, XR_OK);
+  CASE("flat polygon by pointers", s.shade = 0x1d00, XR_SLOT_POINTERS, 4, XR_SLOT);
+  CASE("too few", (void)0, XR_SLOT_TRIANGLES, 2, XR_VERTICES);
+  CASE("strip of 2", (void)0, XR_SLOT_STRIP, 2, XR_VERTICES);
+  CASE("empty is fine", (void)0, XR_SLOT_TRIANGLES, 0, XR_OK);
+  CASE("offset out of range", (rs.offsetFill = 1, rs.offsetUnits = 16777216.0f), XR_SLOT_TRIANGLES, 3, XR_DEPTH_RANGE);
+  CASE("bad depth function", (s.depthTest = 1, rs.depthFunc = 0x208), XR_SLOT_TRIANGLES, 3, XR_DEPTH_RANGE);
+  {                                     /* perspective: a coloured vertex with w other than 1 is taken; 1/w not above 0 is not */
+    In q = v[1];
+    q.w = 0.5f;
+    vertexBytes(bytes[1], &q);
+    CASE("perspective", (void)0, XR_SLOT_TRIANGLES, 3, XR_OK);
+    q.w = 0;
+    vertexBytes(bytes[1], &q);
+    CASE("1/w of 0", (void)0, XR_SLOT_TRIANGLES, 3, XR_PERSPECTIVE);
+    q.w = -0.5f;
+    vertexBytes(bytes[1], &q);
+    CASE("negative w", (void)0, XR_SLOT_TRIANGLES, 3, XR_PERSPECTIVE);
+    vertexBytes(bytes[1], &v[1]);
+  }
+  /* Frames: no clear first; a clear after a drawing; a scissored clear; depth used without a depth clear; clears combined. */
+  plainState(&s, &rs);
+  xenos_raster_begin(&gRaster, 64, 64);
+  expect(xenos_raster_draw(&gRaster, XR_SLOT_TRIANGLES, p, 3, &s, &rs, NULL) == XR_NO_CLEAR && gRaster.refusedAt == 1, "no clear first", gRaster.reason, 0);
+  xenos_raster_begin(&gRaster, 64, 64);
+  expect(xenos_raster_end(&gRaster) == XR_NO_CLEAR, "nothing at all", gRaster.reason, 0);
+  xenos_raster_begin(&gRaster, 64, 64);
+  xenos_raster_clear(&gRaster, XR_CLEAR_COLOR, &s, &rs);
+  xenos_raster_draw(&gRaster, XR_SLOT_TRIANGLES, p, 3, &s, &rs, NULL);
+  expect(xenos_raster_clear(&gRaster, XR_CLEAR_COLOR, &s, &rs) == XR_CLEAR && gRaster.refusedAt == 3, "clear after a drawing", gRaster.reason, gRaster.refusedAt);
+  xenos_raster_begin(&gRaster, 64, 64);
+  s.scissorOn = 1; s.scissorX = 0; s.scissorY = 0; s.scissorW = 32; s.scissorH = 64;
+  expect(xenos_raster_clear(&gRaster, XR_CLEAR_COLOR, &s, &rs) == XR_CLEAR, "scissored clear", gRaster.reason, 0);
+  s.scissorW = 64;
+  xenos_raster_begin(&gRaster, 64, 64);
+  expect(xenos_raster_clear(&gRaster, XR_CLEAR_COLOR, &s, &rs) == XR_OK, "a scissor as large as the picture", gRaster.reason, 0);
+  s.scissorOn = 0;
+  xenos_raster_begin(&gRaster, 64, 64);
+  xenos_raster_clear(&gRaster, XR_CLEAR_COLOR, &s, &rs);
+  s.depthTest = 1;
+  expect(xenos_raster_draw(&gRaster, XR_SLOT_TRIANGLES, p, 3, &s, &rs, NULL) == XR_NO_CLEAR, "depth without a depth clear", gRaster.reason, 0);
+  xenos_raster_begin(&gRaster, 64, 64);
+  xenos_raster_clear(&gRaster, XR_CLEAR_COLOR, &s, &rs);
+  expect(xenos_raster_clear(&gRaster, XR_CLEAR_DEPTH, &s, &rs) == XR_OK && xenos_raster_draw(&gRaster, XR_SLOT_TRIANGLES, p, 3, &s, &rs, NULL) == XR_OK,
+         "colour, then depth, then a depth-tested drawing", gRaster.reason, 0);
+  rs.depthMask = 0;
+  xenos_raster_begin(&gRaster, 64, 64);
+  expect(xenos_raster_clear(&gRaster, XR_CLEAR_COLOR | XR_CLEAR_DEPTH, &s, &rs) == XR_CLEAR, "depth clear with the depth mask off", gRaster.reason, 0);
+  rs.depthMask = 1;
+  s.depthTest = 0;
+  xenos_raster_begin(&gRaster, 0, 64);
+  expect(xenos_raster_clear(&gRaster, XR_CLEAR_COLOR, &s, &rs) == XR_SIZE, "size 0", gRaster.reason, 0);
+  /* Batches: the same state continues one, a change begins another. */
+  xenos_raster_begin(&gRaster, 64, 64);
+  xenos_raster_clear(&gRaster, XR_CLEAR_COLOR, &s, &rs);
+  xenos_raster_draw(&gRaster, XR_SLOT_TRIANGLES, p, 3, &s, &rs, NULL);
+  xenos_raster_draw(&gRaster, XR_SLOT_QUADS, p, 4, &s, &rs, NULL);
+  s.blendOn = 1;
+  xenos_raster_draw(&gRaster, XR_SLOT_QUADS, p, 4, &s, &rs, NULL);
+  expect(gRaster.batches == 2 && gRaster.batch[0].count == 9 && gRaster.batch[1].count == 6 && gRaster.vertices == 15, "batches", gRaster.batches, gRaster.vertices);
+  /* Too many vertices. */
+  xenos_raster_begin(&gRaster, 64, 64);
+  s.blendOn = 0;
+  xenos_raster_clear(&gRaster, XR_CLEAR_COLOR, &s, &rs);
+  XenosRasterReason last = XR_OK;
+  for (uint32_t i = 0; i <= XR_MAX_VERTICES / 6 && last == XR_OK; i++) last = xenos_raster_draw(&gRaster, XR_SLOT_QUADS, p, 4, &s, &rs, NULL);
+  expect(last == XR_TOO_MANY, "too many vertices", last, gRaster.vertices);
+  /* Every reason has a name. */
+  for (int i = 0; i < XR_REASONS; i++) expect(strcmp(xenos_raster_name((XenosRasterReason)i), "?") != 0, "a name", (uint32_t)i, 0);
+#undef CASE
+}
+
+/* Flat shading and polygon offset of single drawings, against values worked out by hand. */
+static void handChecks(void) {
+  XenosGLDState s;
+  XenosGLDRaster rs;
+  uint8_t bytes[4][256];
+  const uint8_t *p[4] = {bytes[0], bytes[1], bytes[2], bytes[3]};
+  In v[4] = {{0, 0, 0.25f, 1, {1, 0, 0, 1}, 0, 0}, {64, 0, 0.5f, 1, {0, 1, 0, 1}, 0, 0}, {64, 32, 0.75f, 1, {0, 0, 1, 1}, 0, 0}, {0, 32, 0.5f, 1, {1, 1, 0, 1}, 0, 0}};
+  for (int i = 0; i < 4; i++) vertexBytes(bytes[i], &v[i]);
+  plainState(&s, &rs);
+  s.shade = 0x1d00;
+  xenos_raster_begin(&gRaster, 64, 64);
+  xenos_raster_clear(&gRaster, XR_CLEAR_COLOR, &s, &rs);
+  xenos_raster_draw(&gRaster, XR_SLOT_QUADS, p, 4, &s, &rs, NULL);         /* flat quad: the fourth vertex's colour (yellow) */
+  int yellow = gRaster.vertices == 6;
+  for (uint32_t i = 0; i < gRaster.vertices; i++) yellow = yellow && gRaster.vertex[i].color[0] == 1 && gRaster.vertex[i].color[1] == 1 && gRaster.vertex[i].color[2] == 0;
+  expect(yellow, "flat quad takes the fourth vertex", gRaster.vertices, 0);
+  xenos_raster_begin(&gRaster, 64, 64);
+  xenos_raster_clear(&gRaster, XR_CLEAR_COLOR, &s, &rs);
+  xenos_raster_draw(&gRaster, XR_SLOT_POLYGON, p, 4, &s, &rs, NULL);       /* flat polygon: the first vertex's colour (red) */
+  int red = gRaster.vertices == 6;
+  for (uint32_t i = 0; i < gRaster.vertices; i++) red = red && gRaster.vertex[i].color[0] == 1 && gRaster.vertex[i].color[1] == 0;
+  expect(red, "flat polygon takes the first vertex", gRaster.vertices, 0);
+  xenos_raster_begin(&gRaster, 64, 64);
+  xenos_raster_clear(&gRaster, XR_CLEAR_COLOR, &s, &rs);
+  xenos_raster_draw(&gRaster, XR_SLOT_TRIANGLES, p, 3, &s, &rs, NULL);     /* flat triangle: the third vertex (blue) */
+  expect(gRaster.vertex[0].color[2] == 1 && gRaster.vertex[1].color[2] == 1 && gRaster.vertex[0].color[0] == 0, "flat triangle takes the third vertex", 0, 0);
+  /* Offset: dz/dx = 0.25/64, dz/dy = 0.25/32 on the triangle (0,0), (64,0), (64,32); factor 2: + 2 * 0.25/32; units 4: + 4/2^24. */
+  s.shade = 0x1d01;
+  rs.offsetFill = 1; rs.offsetFactor = 2; rs.offsetUnits = 4;
+  xenos_raster_begin(&gRaster, 64, 64);
+  xenos_raster_clear(&gRaster, XR_CLEAR_COLOR, &s, &rs);
+  xenos_raster_draw(&gRaster, XR_SLOT_TRIANGLES, p, 3, &s, &rs, NULL);
+  const double o = 2 * 0.25 / 32 + 4.0 / 16777216.0;
+  expect(fabs(gRaster.vertex[0].z - (0.25 + o)) < 1e-7 && fabs(gRaster.vertex[2].z - (0.75 + o)) < 1e-7, "polygon offset", 0, 0);
+  /* Positions: y flipped into picture rows, on the 1/16 grid. */
+  expect(gRaster.vertex[0].y == 64 && gRaster.vertex[2].y == 32 && gRaster.vertex[1].x == 64, "picture coordinates", 0, 0);
+  v[0].x = 10.03f; v[0].y = 20.97f;
+  vertexBytes(bytes[0], &v[0]);
+  rs.offsetFill = 0;
+  xenos_raster_begin(&gRaster, 64, 64);
+  xenos_raster_clear(&gRaster, XR_CLEAR_COLOR, &s, &rs);
+  xenos_raster_draw(&gRaster, XR_SLOT_TRIANGLES, p, 3, &s, &rs, NULL);
+  expect(gRaster.vertex[0].x == 10.0f && gRaster.vertex[0].y == 43.0f, "the 1/16 grid", 0, 0);
+}
+
+/* Two drawings alike but for their texture (same mode, colour, level, filter, clamps): two batches, one per texture. */
+static void handTextures(void) {
+  XenosGLDState s;
+  XenosGLDRaster rs;
+  uint8_t bytes[3][256];
+  const uint8_t *p[3] = {bytes[0], bytes[1], bytes[2]};
+  In v[3] = {{0, 0, 0.5f, 1, {1, 1, 1, 1}, 0, 0}, {32, 0, 0.5f, 1, {1, 1, 1, 1}, 1, 0}, {0, 32, 0.5f, 1, {1, 1, 1, 1}, 0, 1}};
+  XenosRasterUnit u[2];
+  seedState = 99;
+  gTexCount = 2;
+  for (uint32_t i = 0; i < 2; i++) {
+    TexSlot *x = &gTex[i];
+    XenosTextureInfo info;
+    makeTexture(x, i, 0, XT_RGBA);
+    x->t.wrapS = x->t.wrapT = 0x2901;
+    x->t.minFilter = x->t.magFilter = 0x2600;
+    x->t.base = 0;
+    container(&x->t, x->container);
+    xenos_texture_read(x->container, &info);
+    x->usable = xenos_texture_check(&info, &x->q) == XT_OK;
+    u[i].id = x->id; u[i].container = x->container; u[i].unitBias = 0;
+    u[i].envColor[0] = u[i].envColor[1] = u[i].envColor[2] = u[i].envColor[3] = 0.5f;
+  }
+  for (int i = 0; i < 3; i++) vertexBytes(bytes[i], &v[i]);
+  plainState(&s, &rs);
+  s.targets[0] = XGS_TARGET_2D;
+  s.env[0] = 0x2100u << 16;
+  xenos_raster_begin(&gRaster, 64, 64);
+  xenos_raster_clear(&gRaster, XR_CLEAR_COLOR, &s, &rs);
+  const XenosRasterReason a = xenos_raster_draw(&gRaster, XR_SLOT_TRIANGLES, p, 3, &s, &rs, &u[0]);
+  const XenosRasterReason b = xenos_raster_draw(&gRaster, XR_SLOT_TRIANGLES, p, 3, &s, &rs, &u[1]);
+  expect(gTex[0].usable && gTex[1].usable && a == XR_OK && b == XR_OK, "two textured drawings taken", (uint32_t)a, (uint32_t)b);
+  expect(gRaster.batches == 2 && gRaster.batch[0].texture != gRaster.batch[1].texture, "one batch per texture", gRaster.batches, 0);
+  expect(gRaster.batches == 2 && !memcmp(&gRaster.batch[0].choice, &gRaster.batch[1].choice, sizeof gRaster.batch[0].choice),
+         "the two batches alike but for their texture", gRaster.batches, 0);
+  {                                      /* a textured drawing with w other than 1: taken, or refused for its level only */
+    In q = v[2];
+    q.w = 0.5f;
+    vertexBytes(bytes[2], &q);
+    const XenosRasterReason c = xenos_raster_draw(&gRaster, XR_SLOT_TRIANGLES, p, 3, &s, &rs, &u[0]);
+    expect(c == XR_OK || (c == XR_TEXTURE && gRaster.textureReason == XT_PERSPECTIVE), "a textured perspective drawing taken or "
+           "refused only for its level", (uint32_t)c, 0);
+    vertexBytes(bytes[2], &v[2]);
+  }
+  gTexCount = 0;
+}
+
+int main(void) {
+  static const uint32_t sizes[][2] = {{64, 64}, {100, 90}, {160, 200}, {320, 240}, {333, 271}, {640, 480}};
+  gPictureOffset = kCommandOffset + kMaxWords * 4;
+  gPictureOffset = (gPictureOffset + 4095) / 4096 * 4096;
+  gTextureOffset = gPictureOffset + 4 * 1920 * 1088;
+  gMemoryWords = (gTextureOffset + kTextureBytes) / 4;
+  gMemory = malloc(gMemoryWords * 4);
+  gEdram = malloc(XENOS_EDRAM_TILES * sizeof *gEdram);
+  refColor = malloc(1920 * 1088 * 4);
+  refDepth = malloc(1920 * 1088 * 4);
+  refUnsure = malloc(1920 * 1088);
+  reasons();
+  handChecks();
+  handTextures();
+  for (uint32_t i = 0; i < sizeof sizes / sizeof sizes[0]; i++)
+    for (uint32_t seed = 1; seed <= 60; seed++) {
+      const char *problem = frame(sizes[i][0], sizes[i][1], seed);
+      if (problem) printf("  %ux%u seed %u: %s\n", sizes[i][0], sizes[i][1], seed, problem);
+      expect(problem == NULL, "a frame", seed, i);
+    }
+  for (uint32_t seed = 1; seed <= 8; seed++) {                     /* the real sizes: with depth, two bands */
+    const char *problem = frame(1920, 1080, 1000 + seed);
+    if (problem) printf("  1920x1080 seed %u: %s\n", 1000 + seed, problem);
+    expect(problem == NULL, "a 1080p frame", seed, 0);
+  }
+  printf("frames %u (taken %u, with depth %u, in two bands or more %u), triangles %u, depth-tested drawings with an offset %u, pixels %u, "
+         "not compared (depth too close) %u\n", gFrames, gTaken, gDepthFrames, gBands2, gTriangles, gOffsets, gPixels, gUnsure);
+  expect(gOffsets >= 100, "enough offsets", gOffsets, 0);
+  printf("frames built in parts on purpose %u (most parts in one frame %u)\n", gForcedSplit, gMostParts);
+  expect(gForcedSplit >= 3 && gMostParts == 2, "frames built in two parts", gForcedSplit, gMostParts);
+  expect(gUnsure * 1000 < gPixels, "few pixels too close to call", gUnsure, gPixels);
+  printf("alpha test: drawings %u, pixels tested %u, of them failing it %u, ties not compared %u\n", gAlphaDrawings, gAlphaPixels,
+         gAlphaKilled, gAlphaTies);
+  expect(gAlphaDrawings >= 500 && gAlphaKilled * 10 >= gAlphaPixels && (gAlphaPixels - gAlphaKilled) * 10 >= gAlphaPixels,
+         "alpha tests that pass and fail often", gAlphaKilled, gAlphaPixels);
+  expect(gAlphaTies * 200 < gAlphaPixels, "few alpha ties (the window of 1e-3 takes about 0.2 %)", gAlphaTies, gAlphaPixels);
+  printf("perspective: drawings %u, pixels %u, of them differing from affine interpolation %u, rounding ties not compared %u\n",
+         gPerspectiveDrawings, gPerspectivePixels, gPerspectiveAffine, gPerspectiveHalves);
+  expect(gPerspectiveDrawings >= 300, "enough perspective drawings", gPerspectiveDrawings, 0);
+  expect(gPerspectiveAffine * 20 >= gPerspectivePixels, "perspective that an affine GPU would get wrong", gPerspectiveAffine, gPerspectivePixels);
+  expect(gPerspectiveHalves * 1000 < gPerspectivePixels, "few perspective ties", gPerspectiveHalves, gPerspectivePixels);
+  /* Frames with textures: their own seeds, so the frames above stay as they were. */
+  {
+    const unsigned untexturedFrames = gFrames, untexturedPixels = gPixels, untexturedUnsure = gUnsure;
+    gTexturing = 1;
+    for (uint32_t i = 0; i < 5; i++)
+      for (uint32_t seed = 1; seed <= 80; seed++) {
+        const char *problem = frame(sizes[i][0], sizes[i][1], 5000 + seed);
+        if (problem) printf("  textured %ux%u seed %u: %s\n", sizes[i][0], sizes[i][1], 5000 + seed, problem);
+        expect(problem == NULL, "a textured frame", seed, i);
+      }
+    for (uint32_t seed = 1; seed <= 4; seed++) {
+      const char *problem = frame(1920, 1080, 6000 + seed);
+      if (problem) printf("  textured 1920x1080 seed %u: %s\n", 6000 + seed, problem);
+      expect(problem == NULL, "a textured 1080p frame", seed, 0);
+    }
+    gTexturing = 0;
+    printf("textured frames %u compared (drawings textured %u, batches %u, frames mixing textured and plain batches %u), pixels %u, "
+           "textured pixels %u, not compared %u (of them a texel choice too close to call %u)\n", gFrames - untexturedFrames, gTexDrawings,
+           gTexBatches, gTexMixed, gPixels - untexturedPixels, gTexturedPixels, gUnsure - untexturedUnsure, gTexelEdges);
+    printf("  frames longer than one submission (split between bands) %u, with one band longer than a submission (not taken) %u, "
+           "largest submission %u words\n  frames refused:", gTexSplit, gTexBandTooLong, gTexWords);
+    for (int r = 1; r < XT_REASONS; r++) if (gTexRefused[r]) printf(" %s %u", xenos_texture_name((XenosTextureReason)r), gTexRefused[r]);
+    printf("; modes replace %u modulate %u decal %u blend %u add %u; bases", gTexModes[0], gTexModes[1], gTexModes[2], gTexModes[3], gTexModes[4]);
+    for (int b = 0; b < XT_BASES; b++) printf(" %u", gTexBases[b]);
+    printf("; nearest %u linear %u; levels", gTexFilters[0], gTexFilters[1]);
+    for (int k = 0; k < XT_MAX_LEVELS; k++) if (gTexLevels[k]) printf(" %d:%u", k, gTexLevels[k]);
+    printf("; clamp S wrap %u mirror %u last texel %u; textures not usable %u\n", gTexClamps[0], gTexClamps[1], gTexClamps[2], gTexUnusable);
+    printf("  trilinear batches %u\n", gTexTrilinear);
+    printf("  textured perspective drawings %u: taken %u, refused (level or filter would change) %u\n", gTexPerspective,
+           gTexPerspectiveTaken, gTexPerspectiveRefused);
+    expect(gTexPerspectiveTaken >= 50 && gTexPerspectiveRefused >= 20, "textured perspective taken and refused", gTexPerspectiveTaken,
+           gTexPerspectiveRefused);
+    expect(gTexTrilinear >= 100, "enough trilinear batches", gTexTrilinear, 0);
+    expect(gTexFrames >= 250, "enough textured frames", gTexFrames, 0);
+    expect(gTexBandTooLong * 10 < gTexFrames, "few frames with a band longer than one submission", gTexBandTooLong, gTexFrames);
+    expect(gTexMixed >= 100, "enough frames switching shaders", gTexMixed, 0);
+    /* Per frame (2026-12-04; before: 2 %, then 3 % of all textured frames' pixels). Nearest samples are too close to call within
+       four float steps of a texel edge, |u| 4.8e-7: in 1080p frames with 16 texels a pixel that is a few per cent of a large
+       drawing, and a few such drawings made the share swing between 0.5 and 5 % with the random sequence. */
+    printf("  textured frames with more than 10 %% not compared %u of %u (all textured frames' pixels not compared: %.2f %%)\n",
+           gTexFramesMostlyUnsure, gFrames - untexturedFrames, 100.0 * (gUnsure - untexturedUnsure) / (gPixels - untexturedPixels));
+    expect(gTexFramesMostlyUnsure * 20 < gFrames - untexturedFrames, "few textured frames mostly too close to call", gTexFramesMostlyUnsure, 0);
+    for (int k = 0; k < 5; k++) expect(gTexModes[k] > 50, "every mode", (uint32_t)k, gTexModes[k]);
+    for (int b = 0; b < XT_BASES; b++) expect(gTexBases[b] > 50, "every base", (uint32_t)b, gTexBases[b]);
+  }
+  /* Rectangle textures (run g05t): their own seeds, after the 2D ones. */
+  {
+    const unsigned framesBefore = gFrames, splitBefore = gTexSplit, bandBefore = gTexBandTooLong;
+    unsigned refusedBefore[XT_REASONS];
+    memcpy(refusedBefore, gTexRefused, sizeof refusedBefore);
+    gTexturing = gRectangles = 1;
+    for (uint32_t i = 0; i < 5; i++)
+      for (uint32_t seed = 1; seed <= 40; seed++) {
+        const char *problem = frame(sizes[i][0], sizes[i][1], 7000 + seed);
+        if (problem) printf("  rectangle %ux%u seed %u: %s\n", sizes[i][0], sizes[i][1], 7000 + seed, problem);
+        expect(problem == NULL, "a frame with rectangle textures", seed, i);
+      }
+    gTexturing = gRectangles = 0;
+    printf("rectangle textures: frames compared %u, drawings %u (sizes not powers of two %u, a linear filter %u, GL_CLAMP %u), "
+           "taken %u; frames split %u, with a band too long %u; refused:", gFrames - framesBefore, gRectDrawings, gRectOdd, gRectLinear,
+           gRectClamp, gRectTaken, gTexSplit - splitBefore, gTexBandTooLong - bandBefore);
+    for (int r = 1; r < XT_REASONS; r++)
+      if (gTexRefused[r] != refusedBefore[r]) printf(" %s %u", xenos_texture_name((XenosTextureReason)r), gTexRefused[r] - refusedBefore[r]);
+    printf("\n");
+    expect(gRectTaken >= 200 && gRectOdd * 2 > gRectDrawings && gRectLinear * 3 > gRectDrawings, "enough rectangle drawings",
+           gRectTaken, gRectOdd);
+  }
+  printf("test-raster: %s (%u checks, %u failures)\n", gFailures ? "FAIL" : "PASS", gChecks, gFailures);
+  return gFailures != 0;
+}

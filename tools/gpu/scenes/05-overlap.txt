@@ -1,0 +1,19 @@
+# scene 5: three overlapping windows, each brought to the front by a click on its title bar
+osa tell application "Finder" to activate
+osa tell application "Finder" to make new Finder window
+osa tell application "Finder" to set bounds of front Finder window to {300, 150, 900, 500}
+osa tell application "Finder" to make new Finder window
+osa tell application "Finder" to set bounds of front Finder window to {450, 230, 1050, 580}
+osa tell application "Finder" to make new Finder window
+osa tell application "Finder" to set bounds of front Finder window to {600, 310, 1200, 660}
+sleep 800
+click 400 161
+sleep 600
+click 1000 241
+sleep 600
+click 1100 321
+sleep 600
+osa tell application "Finder" to close front Finder window
+osa tell application "Finder" to close front Finder window
+osa tell application "Finder" to close front Finder window
+move 1915 700 200

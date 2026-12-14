@@ -1,0 +1,15 @@
+# scene 8: Expose, all windows, in and out (F9), with two windows open
+osa tell application "Finder" to activate
+osa tell application "Finder" to make new Finder window
+osa tell application "Finder" to set bounds of front Finder window to {300, 150, 900, 500}
+osa tell application "Finder" to make new Finder window
+osa tell application "Finder" to set bounds of front Finder window to {1000, 200, 1600, 550}
+sleep 1000
+move 960 540 200
+key f9
+sleep 2500
+key f9
+sleep 2500
+osa tell application "Finder" to close front Finder window
+osa tell application "Finder" to close front Finder window
+move 1915 700 200

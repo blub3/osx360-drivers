@@ -1,0 +1,4 @@
+rsvcheck format 1
+# self-test: one bit of record 5's expected registers flipped
+mfvscr   bit15  0x10610604 v3 word 3: emulator 00010001 G5 00010000
+rsvcheck words=88 taken=88 equal=87 bad=1

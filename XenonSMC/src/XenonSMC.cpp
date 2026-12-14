@@ -91,6 +91,13 @@ bool XenonSMC::start(IOService *provider) {
   PE_halt_restart           = XenonSMC::peHaltRestart;
   PE_read_write_time_of_day = XenonSMC::peReadWriteTimeDay;
 
+  //
+  // Sensor poll, off by default: only a test profile's mkext sets the key.
+  //
+  if (getProperty(kXenonSMCSensorPollKey) == kOSBooleanTrue) {
+    startSensorPoll();
+  }
+
   publishResource("IORTC", this);
   registerService();
 
@@ -105,6 +112,14 @@ bool XenonSMC::start(IOService *provider) {
 void XenonSMC::free(void) {
   _gXenonSMC = NULL;
 
+  if (_sensorTimer != NULL) {
+    _sensorTimer->cancelTimeout();
+    IOWorkLoop *workLoop = getWorkLoop();
+    if (workLoop != NULL) {
+      workLoop->removeEventSource(_sensorTimer);
+    }
+    OSSafeReleaseNULL(_sensorTimer);
+  }
   OSSafeReleaseNULL(_intEventSource);
   if (_hdmiI2CLock != NULL)
     IOLockFree(_hdmiI2CLock);
