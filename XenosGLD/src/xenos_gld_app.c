@@ -144,6 +144,16 @@ static uint32_t shadowCall(uint32_t a, uint32_t b, uint32_t c, uint32_t d, uint3
 /* G-03's view of a drawing slot: 1 if it is one xenos_raster_draw takes, and its vertices. */
 static int vertices(uint32_t slot, const uint32_t *args, const uint8_t **out, uint32_t *count) {
   uint32_t n = args[2], i;
+  if (slot == XR_SLOT_FAN && n > kMaxPointers && args[3] != 0 && args[3] < kMaxPointers) {
+    /* r34 (queue 135, Chess on the generic renderer): GLEngine gives a fan as (centre vertex, the rest, the rest's count):
+       args[1] stayed, args[2] was args[1] + 1 or 2 vertices, args[3] 2 or 16. The centre first, then the rest. */
+    const uint8_t *centre = hooks.memory(args[1], kVertexBytes), *rest = hooks.memory(args[2], args[3] * kVertexBytes);
+    if (centre == NULL || rest == NULL) return 0;
+    out[0] = centre;
+    for (i = 0; i < args[3]; i++) out[i + 1] = rest + i * kVertexBytes;
+    *count = args[3] + 1;
+    return 1;
+  }
   if (slot >= XR_SLOT_POLYGON && slot <= XR_SLOT_QUAD_STRIP) {
     const uint8_t *base;
     if (n == 0 || n > kMaxPointers || (base = hooks.memory(args[1], n * kVertexBytes)) == NULL) return 0;

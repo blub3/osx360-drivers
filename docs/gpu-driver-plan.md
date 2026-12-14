@@ -133,6 +133,29 @@ The tasks of `docs/GPU-DRIVER-ROADMAP.md`. Update a row exactly as the rows abov
 
 Newest first.
 
+### 2026-12-14 18:02–18:23: rows 133 to 135 on the Xbox (the lead's slot; the lead's stall watch alongside), r34 on the host
+
+The lead's slot of 17:59 (the owner's go 17:31:23), l3s boot of 16:57:51, three processors; the lead's T1 (queue 132) had
+shown no stall for a GUI restart under the saver. main (`d0597a3`, the saver guard) merged (`08bd0e5`).
+
+- **Row 133 (W), PASS with saver-wake v2.** The guard refused a restart under the saver ("FAIL screen saver running", pids
+  unchanged). saver-wake v1 (one pixel at x 0) was posted but did not end Tiger's saver; v2 (`fbaea3d`, G5 `310a660e`: 50
+  pixels in 20 steps 10 ms apart, and back) ended it at once, the pointer back where it was. Restart with
+  `XBOX_GUI_WAKE=v2`: "screen saver ended by WAKE", down 0.9 s, desktop 6.3 s, HEALTH PASS.
+- **Row 134 (Q0), PASS:** Quake 3's timedemo on Apple's renderer with the saver off: median 696 ms a frame, 1.32 frames per
+  second over the last 100 (127b: 692 ms, 1.33). The saver did not change 127b's number. The game ignored the quit event
+  again (killed after 15 s).
+- **Row 135 (row 124 again), PASS, and the answer:** every refused Chess call is a triangle fan (slot 0xc) that the
+  generic renderer gets as (centre vertex, the rest, the rest's count); `vertices()` read the second word, an address, as
+  the count. Pictures 0.0038 % apart; GUI restarts 7.0 and 6.1 s.
+- **r34 (host, building on the G5):** the fan's three-word form (xenos_gld_app.c `vertices()`, test-gld-app: both forms
+  taken from the third frame, 3 triangles from 5 vertices; a rest count of 0 or above 4095 refused); GLEngine's context
+  from gldCreateContext's first argument (xenos_app_engine.h, test-app-engine 9 checks PASS on the host), used when the
+  current context is missing or differs; new lines "app created" and "app engine".
+
+- **Next step:** r34's G5 build and tests; then rows E1 (gl-winbuf: the new engine equals the current one), a Chess row
+  with r34 (fans on the GPU?), Q1 (Quake 3 under r34, logging); the night-run proposal to the lead by 21:30.
+
 ### 2026-12-14 17:06–17:20: the stall's evidence, the screen-saver guard, saver-wake, the Quake 3 plan (host only)
 
 - **The stall (the lead's reading of the Xbox's disk, 17:12; inferred, one case):** system.log holds 2,069 NUL bytes after
@@ -174,7 +197,7 @@ Newest first.
       the counts of the finish, flush and swap slots per frame (the frame end).
     - **Q2 (after Q1):** the GPU path on, as Chess's rows: which calls are refused, then frames on the GPU.
 
-- **Next step:** no Xbox work until the lead names a slot. On the host: GLD r34 (the engine search above) with its
+- **Was next step:** no Xbox work until the lead names a slot. On the host: GLD r34 (the engine search above) with its
   tests; then the U2 probe and the would-be-move count (decision 40) before any S2 code.
 
 ### 2026-12-14 13:30–16:33: S1 (stencil), Chess's vertex count, Quake 3's first starts; a hang

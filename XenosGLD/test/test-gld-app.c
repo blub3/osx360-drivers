@@ -95,6 +95,11 @@ static uint32_t call(Ctx *c, uint32_t slot, uint32_t b, uint32_t n) {
 }
 static uint32_t clear(Ctx *c) { return call(c, XR_SLOT_CLEAR, XR_CLEAR_COLOR | XR_CLEAR_DEPTH, 0); }
 static uint32_t triangles(Ctx *c, uint32_t n) { return call(c, XR_SLOT_TRIANGLES, addr(c->vertices), 3 * n); }
+/* r34: a fan in the generic renderer's three-word form (queue 135): the centre, the rest from vertex 1, the rest's count */
+static uint32_t fan3(Ctx *c, uint32_t rest) {
+  return ((XenosGLDFunction)(uintptr_t)c->table[XR_SLOT_FAN])(addr(c->record), addr(c->vertices), addr(c->vertices + 256), rest,
+                                                               0, 0, 0, 0);
+}
 static uint32_t lines(Ctx *c) { return call(c, 7, addr(c->vertices), 2); }
 static uint32_t flush(Ctx *c) { return call(c, XGA_SLOT_FLUSH, 0, 0); }
 
@@ -375,6 +380,26 @@ int main(void) {
   setupTextures = 0;
   setup(0);
 
+  /* r34: fans, both forms: frames 1 and 2 Apple's, then the GPU's; a fan of 5 vertices is 3 triangles */
+  reset(&ctxA);
+  {
+    const unsigned s0 = submits;
+    for (int f = 0; f < 6; f++) {
+      uint32_t rc = clear(&ctxA), rt = f % 2 ? fan3(&ctxA, 4) : call(&ctxA, XR_SLOT_FAN, addr(ctxA.vertices), 5), rf = flush(&ctxA);
+      const int gpu = f >= 2;
+      expect(rc == (gpu ? 0u : 0x5a5au) && rt == (gpu ? 0u : 0x5a5au) && rf == 0x5a5a, "fans: taken from the third frame", f, (long)rt);
+    }
+    expect(submits - s0 == 4 && lastSubmitVertices == 9, "fans: 4 submits of 3 triangles (9 vertices)", (long)(submits - s0),
+           (long)lastSubmitVertices);
+    reset(&ctxA);
+    for (int f = 0; f < 4; f++) {
+      uint32_t rt;
+      clear(&ctxA);
+      rt = fan3(&ctxA, f < 2 ? 4 : (f == 2 ? 0 : 5000));
+      flush(&ctxA);
+      if (f >= 2) expect(rt == 0x5a5a, "fans: a rest count of 0 or above 4095 is refused (Apple's)", f, (long)rt);
+    }
+  }
   printf("test-gld-app: %s, %u checks\n", failures ? "FAIL" : "PASS", checks);
   return failures ? 1 : 0;
 }

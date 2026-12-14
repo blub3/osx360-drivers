@@ -240,6 +240,9 @@ gcc $sdk -std=gnu99 -Wall -Wextra -O2 $I -o "$out/t/test-app-conf" "$src/test/te
   "$out/app/xenos_bands.o" "$out/app/xenos_band_tests.o" "$check"/xenos_cmd.o "$check"/xenos_state.o "$check"/xenos_shader.o \
   "$check"/xenos_vertex_tests.o "$check"/xenos_edram.o "$check"/XenosCommandCheck.o
 "$out/t/test-app-conf"
+# r34 (2026-12-14): which GLEngine context a window is read from (xenos_app_engine.h)
+gcc $sdk -std=gnu99 -Wall -Wextra -O2 -I "$src/src" -o "$out/t/test-app-engine" "$src/test/test-app-engine.c"
+"$out/t/test-app-engine"
 # r23 (2026-12-14): the same app variant on Apple's generic renderer (GLDriver, 0x20200), which windows get: GLDriverXenosAppG
 # (in a renderer folder without Apple's GLDriver.bundle, as chess-gen.sh's)
 generic=/System/Library/Frameworks/OpenGL.framework/Resources/GLDriver.bundle/GLDriver

@@ -1,6 +1,7 @@
 /* xenos_gld_app_gpu.c: the app variant's hooks in the GLD bundle (xenos_gld_app_gpu.h). Built with XENOS_GLD_APP only. */
 #include "xenos_gld_app_gpu.h"
 #include "xenos_gld_app.h"
+#include "xenos_app_engine.h"
 #include "xenos_client.h"
 #include "xenos_cmd.h"
 #include "XenosCommandCheck.h"
@@ -22,7 +23,11 @@ enum { kCommandBytes = kXenosCheckMaxWords * 4, kVertexBytes = XR_GPU_VERTEX_BYT
 
 /* window (r23, 2026-12-14): a window drawable (0x50), whose colour buffer is Apple's own memory, found at every frame from
    GLEngine's context (refreshWindow); windowState: 0 not looked at yet, 1 found, -1 refused (each change logged once) */
-typedef struct { uint32_t context, width, height, rowBytes, address; int window, windowState; } Drawable;
+typedef struct { uint32_t context, width, height, rowBytes, address; int window, windowState, engineFrom; } Drawable;
+
+/* r34: GLEngine's address of each renderer context, from gldCreateContext (xenos_app_engine.h) */
+typedef struct { uint32_t context, engine; } Created;
+static Created created[XGA_CONTEXTS];
 
 /* Where a window's colour buffer is (queue 109, gl-winbuf on the Xbox, 2026-12-14; five window shapes, double and single):
    GLEngine's context is the program's current CGL context (CGLGetCurrentContext, looked up with dlsym: no new import; r24,
@@ -75,6 +80,24 @@ static int safeWord(uint32_t address, uint32_t *value) {
   return vm_read_overwrite(mach_task_self(), address, 4, (vm_address_t)(uintptr_t)value, &got) == KERN_SUCCESS && got == 4;
 }
 
+static uint32_t createdEngine(uint32_t context) {
+  unsigned i;
+  for (i = 0; i < XGA_CONTEXTS; i++) if (created[i].context == context) return created[i].engine;
+  return 0;
+}
+
+/* r34: gldCreateContext stored a new renderer context at `where` (its first argument): remember the pair */
+void xenos_gld_app_gpu_created(uint32_t where) {
+  uint32_t context = 0;
+  unsigned i;
+  if (!safeWord(where, &context) || !context) return;
+  pthread_mutex_lock(&lock);
+  for (i = 0; i < XGA_CONTEXTS && created[i].context && created[i].context != context; i++) {}
+  if (i < XGA_CONTEXTS) { created[i].context = context; created[i].engine = where; }
+  pthread_mutex_unlock(&lock);
+  note("app created", context, where);
+}
+
 /* A window drawable's buffer, looked up again (it can move or change size between frames); the lock is held. */
 static void refreshWindow(Drawable *d) {
   uint32_t engine = 0, state = 0, engineState = 0, type = 0, w = 0, h = 0, w2 = 0, h2 = 0, rowPixels = 0, address = 0;
@@ -82,11 +105,12 @@ static void refreshWindow(Drawable *d) {
   uint32_t why = 0;
   int ok;
   if (!d->window) return;
-  engine = currentEngine();
+  XenosEngineFrom from = XE_NONE;
   if (!safeWord(d->context + XENOS_GLD_STATE_AT, &state) || !state) why = 1;
-  else if (!engine) why = 2;
-  else if (!safeWord(engine + kEngineState, &engineState) || engineState != state) why = 3;
-  else if (!safeWord(engine + kEngineType, &type) || type != kWindowType) why = 4;
+  else engine = xenos_app_pick_engine(currentEngine(), createdEngine(d->context), state, kEngineState, safeWord, &from, &why);
+  if (!why && (!safeWord(engine + kEngineType, &type) || type != kWindowType)) why = 4;
+  (void)engineState;
+  if (!why && (int)from != d->engineFrom) { note("app engine", engine, d->context << 4 | from); d->engineFrom = from; }
   ok = !why && safeWord(engine + kEngineWidth, &w) && safeWord(engine + kEngineHeight, &h) &&
        safeWord(engine + kEngineRowPixels, &rowPixels) && safeWord(engine + kEngineBuffer, &address) &&
        safeWord(engine + kEngineWidth2, &w2) && safeWord(engine + kEngineHeight2, &h2) && w2 == w && h2 == h &&
@@ -156,6 +180,7 @@ void xenos_gld_app_gpu_forget(uint32_t context) {
   Drawable *d;
   pthread_mutex_lock(&lock);
   if ((d = findDrawable(context, 0)) != NULL) memset(d, 0, sizeof *d);
+  { unsigned i; for (i = 0; i < XGA_CONTEXTS; i++) if (created[i].context == context) memset(&created[i], 0, sizeof created[i]); }
   pthread_mutex_unlock(&lock);
 }
 

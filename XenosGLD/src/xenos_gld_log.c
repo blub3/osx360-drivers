@@ -403,6 +403,14 @@ static uint32_t wrapContext(ARGS) {
     errno = saved;
     return finish(kGLD_gldCreateContext, result);
   }
+#elif defined(XENOS_GLD_APP)
+  {
+    uint32_t result = stock[kGLD_gldCreateContext](PASS);
+    int saved = errno;
+    if (result == 0) xenos_gld_app_gpu_created(a);   /* r34: where GLEngine keeps the renderer context (xenos_app_engine.h) */
+    errno = saved;
+    return finish(kGLD_gldCreateContext, result);
+  }
 #else
   return finish(kGLD_gldCreateContext, stock[kGLD_gldCreateContext](PASS));
 #endif

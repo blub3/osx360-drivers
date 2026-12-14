@@ -59,4 +59,5 @@ void xenos_app_copy_picture(const XenosBands *plan, const volatile uint32_t *pic
 int xenos_gld_app_gpu_setup(const char *program, void (*line)(char kind, const char *name, const uint32_t *words, unsigned count));
 void xenos_gld_app_gpu_attach(uint32_t context, uint32_t type, uint32_t words);
 void xenos_gld_app_gpu_forget(uint32_t context);
+void xenos_gld_app_gpu_created(uint32_t where);   /* r34: gldCreateContext's first argument, after it returned 0 */
 #endif
