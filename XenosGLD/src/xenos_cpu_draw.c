@@ -70,20 +70,39 @@ XenosCpuReason xenos_cpu_check(const XenosCpuState *s, uint32_t count) {
 
 static double clamp01(double v) { return v < 0 ? 0 : v > 1 ? 1 : v; }
 
+/* r13 (2026-12-13, the Dock look: 4.3 us per pixel on the Xbox, 1.46 on the G5): the same results with less work for a
+   PowerPC. A channel's value i / 255.0 from a table of those same doubles (no division); floor() of a value in range by a
+   32-bit conversion (no library call, no 64-bit conversion); the edge functions' signs without the division by the area. */
+static double kChannel[256];
+static int channelsMade;
+static void makeChannels(void) {
+  int i;
+  for (i = 0; i < 256; i++) kChannel[i] = i / 255.0;
+  channelsMade = 1;
+}
+static int64_t floorInt(double c) {     /* (int64_t)floor(c) */
+  if (c > -1e9 && c < 1e9) {
+    int32_t i = (int32_t)c;              /* towards zero; one less where that is above c */
+    if ((double)i > c) i--;
+    return i;
+  }
+  return (int64_t)floor(c);
+}
+
 static void texel(const XenosCpuTexture *t, int64_t x, int64_t y, double out[4]) {
   /* outside the texture (only with CLAMP and CLAMP_TO_BORDER): the border colour, which is (0, 0, 0, 0) */
   if (x < 0 || y < 0 || x >= (int64_t)t->width || y >= (int64_t)t->height) { out[0] = out[1] = out[2] = out[3] = 0; return; }
   const uint32_t index = (uint32_t)y * t->row + (uint32_t)x;
   if (t->format == XCD_TEX_ALPHA) {
     out[0] = out[1] = out[2] = 0;
-    out[3] = ((const uint8_t *)t->pixels)[index] / 255.0;
+    out[3] = kChannel[((const uint8_t *)t->pixels)[index]];
     return;
   }
   const uint32_t w = ((const uint32_t *)t->pixels)[index];
-  out[0] = (w >> 16 & 255) / 255.0;
-  out[1] = (w >> 8 & 255) / 255.0;
-  out[2] = (w & 255) / 255.0;
-  out[3] = (w >> 24) / 255.0;
+  out[0] = kChannel[w >> 16 & 255];
+  out[1] = kChannel[w >> 8 & 255];
+  out[2] = kChannel[w & 255];
+  out[3] = kChannel[w >> 24];
 }
 
 /* One coordinate made into texel indices. Rectangle textures are not normalised. */
@@ -91,7 +110,7 @@ static int64_t wrapNearest(double c, uint32_t size, uint32_t wrap) {
   int64_t i;
   if (wrap == XCD_CLAMP_TO_BORDER) { if (c < 0 || c >= size) return -1; }
   else c = c < 0 ? 0 : c > size ? size : c;
-  i = (int64_t)floor(c);
+  i = floorInt(c);
   if (wrap != XCD_CLAMP_TO_BORDER && i >= (int64_t)size) i = (int64_t)size - 1;
   return i;
 }
@@ -101,9 +120,9 @@ static void linearIndices(double c, uint32_t size, uint32_t wrap, int64_t *i0, i
   if (wrap == XCD_CLAMP_TO_EDGE) u = u < 0.5 ? 0.5 : u > size - 0.5 ? size - 0.5 : u;
   else if (wrap == XCD_CLAMP) u = u < 0 ? 0 : u > size ? size : u;
   u -= 0.5;
-  *i0 = (int64_t)floor(u);
+  *i0 = floorInt(u);
   *i1 = *i0 + 1;
-  *a = u - floor(u);
+  *a = u - (*i0 > -1000000000 && *i0 < 1000000000 ? (double)(int32_t)*i0 : floor(u));   /* r13: floor(u), without a 64-bit conversion */
   if (wrap == XCD_CLAMP_TO_EDGE) {
     if (*i0 < 0) *i0 = 0;
     if (*i1 > (int64_t)size - 1) *i1 = (int64_t)size - 1;
@@ -151,7 +170,7 @@ static double combine(uint32_t op, double a0, double a1, double a2) {
   }
 }
 
-static uint32_t channel8(double v) { return (uint32_t)floor(clamp01(v) * 255 + 0.5); }
+static uint32_t channel8(double v) { return (uint32_t)(int32_t)(clamp01(v) * 255 + 0.5); }   /* 0 to 255.5: truncation is floor */
 
 /* The alpha test compares at the framebuffer's 8 bits, as GLRendererFloat does (r3c, update 71: an alpha of 157.3/255 does not pass
    GREATER 157/255 there). */
@@ -205,19 +224,23 @@ static uint32_t triangle(const XenosCpuTarget *target, const XenosCpuState *s, c
   if (y0 < 0) y0 = 0;
   if (x1 > (int64_t)target->width) x1 = (int64_t)target->width;
   if (y1 > (int64_t)target->height) y1 = (int64_t)target->height;
-  for (py = y0; py < y1; py++)               /* py: window row from the bottom */
+  for (py = y0; py < y1; py++) {            /* py: window row from the bottom */
+    const double cy = (double)(int32_t)py + 0.5;    /* r13: whole numbers and halves are exact; no 64-bit conversion per pixel */
+    double cx = (double)(int32_t)x0 - 0.5;
     for (px = x0; px < x1; px++) {
-      const double cx = px + 0.5, cy = py + 0.5;
+      cx += 1;
       double e[3], frag[4], prev[4], tex[XCD_UNITS][4];
       const XenosCpuVertex *q[3] = {p0, p1, p2};
       int inside = 1, i;
       uint32_t *pixel, old, out;
-      /* the edge functions; centres exactly on an edge belong to the triangle if it is a top or a left edge */
+      /* the edge functions; centres exactly on an edge belong to the triangle if it is a top or a left edge. Only their
+         signs count: the sign of n / area is the sign of n times area's, and it is 0 exactly where n is (n's smallest size
+         and area's largest keep the quotient far from underflow). */
       for (i = 0; i < 3 && inside; i++) {
         const XenosCpuVertex *a = q[(i + 1) % 3], *b = q[(i + 2) % 3];
         double dx = b->x - a->x, dy = b->y - a->y;
-        e[i] = ((a->x - cx) * (b->y - cy) - (b->x - cx) * (a->y - cy)) / area;
-        if (e[i] < 0) inside = 0;
+        e[i] = (a->x - cx) * (b->y - cy) - (b->x - cx) * (a->y - cy);
+        if (e[i] != 0 && (e[i] < 0) != (area < 0)) inside = 0;
         else if (e[i] == 0) {
           if (area < 0) { dx = -dx; dy = -dy; }
           inside = dy > 0 || (dy == 0 && dx < 0);
@@ -269,7 +292,7 @@ static uint32_t triangle(const XenosCpuTarget *target, const XenosCpuState *s, c
       out = 0;
       for (k = 0; k < 4; k++) {
         const unsigned shift = k == 3 ? 24 : 16 - 8 * (unsigned)k, bit = k == 3 ? 1 : 8 >> k;
-        const double d = (old >> shift & 255) / 255.0;
+        const double d = kChannel[old >> shift & 255];
         double v = prev[k];
         if (s->blend) v = prev[k] * factor(k == 3 ? s->srcAlpha : s->srcRGB, prev[3]) + d * factor(k == 3 ? s->dstAlpha : s->dstRGB, prev[3]);
         out |= ((s->colorMask & bit) ? channel8(v) : (old >> shift & 255)) << shift;
@@ -277,6 +300,7 @@ static uint32_t triangle(const XenosCpuTarget *target, const XenosCpuState *s, c
       *pixel = out;
       written++;
     }
+  }
   return written;
 }
 
@@ -284,6 +308,7 @@ uint32_t xenos_cpu_draw(const XenosCpuTarget *target, const XenosCpuState *s, co
   uint32_t i, written = 0;
   double flatColor[4];
   if (xenos_cpu_check(s, count) != XCD_OK || provoking >= count) return 0;
+  if (!channelsMade) makeChannels();
   for (i = 0; i < 4; i++) flatColor[i] = clamp01(v[provoking].color[i]);
   for (i = 1; i + 1 < count; i++) written += triangle(target, s, &v[0], &v[i], &v[i + 1], s->flat ? flatColor : NULL);
   return written;

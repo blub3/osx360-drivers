@@ -14,6 +14,7 @@ int xenos_cpu_paint(const XenosDisplayLayer *layers, uint32_t count, const uint3
     if (l->right > width || l->bottom > height) return XD_GPU_REFUSED;
     for (y = l->top; y < l->bottom; y++)
       for (x = l->left; x < l->right; x++) {
+        if (l->warp && !xenos_compose_covers(l, x, y)) continue;      /* r12: only the warp's own pixels */
         const uint32_t source = l->kind == XC_COPY ? xenos_compose_texel(l, layers[i].texels, x, y) : 0;
         out[y * width + x] = xenos_2d_reference(&op, source, out[y * width + x]);
       }

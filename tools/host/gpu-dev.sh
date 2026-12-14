@@ -20,6 +20,7 @@
 # Import check: imports starting with ___ are compiler helpers (__udivdi3, __divdi3, shifts, float
 # conversions); the Tiger kernel exports none of them, and kextload -n -t does not catch it, so they
 # always fail. Imports outside tools/gpu/main6-boot-imports.txt are listed; --strict makes them fatal.
+case " $* " in *" --dry "*) ;; *) "$(dirname "$0")/../gpu/one-cpu.sh" --cpu-only || exit 1;; esac   # 2026-12-14: the default has three processors; this script loads XenosGPU by hand
 set -e
 S="-o IgnoreUnknown=UseKeychain -o BatchMode=yes -o ConnectTimeout=10"
 HERE=$(cd "$(dirname "$0")/../.." && pwd)

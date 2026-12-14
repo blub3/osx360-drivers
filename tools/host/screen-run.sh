@@ -7,6 +7,7 @@
 #   screen-run.sh [--dry] KEXT_MD5 QUERY_MD5 DRAW_MD5 GLD_MD5 RESULT_DIR
 # Needs on the Xbox: /Library/OSX360Dev/XenosAccel.kext, ~/accel-probe, ~/g2d/query-probe, ~/g2d/screen-draw,
 # ~/g2d/f/GLDriverXenosDisplay.bundle, XenosGPU loaded and the GPU running. Stops at the first failure. Last line: VERDICT.
+case " $* " in *" --dry "*) ;; *) "$(dirname "$0")/../gpu/one-cpu.sh" --cpu-only || exit 1;; esac   # 2026-12-14: the default has three processors; this script loads XenosGPU by hand
 set -u
 S="-o IgnoreUnknown=UseKeychain -o BatchMode=yes -o ConnectTimeout=10"
 HERE=$(cd "$(dirname "$0")/../.." && pwd)

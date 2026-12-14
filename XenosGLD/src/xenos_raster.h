@@ -129,6 +129,9 @@ typedef struct {
   const uint8_t *(*memory)(void *context, uint32_t address);
   void *context;
 } XenosRasterMemory;
+/* A1b (2026-12-13): a shift in texels of the chosen level, added to s and t of every triangle drawn with NEAREST (0: none);
+   set by the App GLD from its configuration ("nearest N", N/65536 texel). */
+extern double xenos_raster_nearest_offset;
 /* Bytes of vertex memory and of texture memory the frame needs. */
 uint32_t xenos_raster_vertex_bytes(const XenosRaster *r);
 uint32_t xenos_raster_texture_bytes(const XenosRaster *r);

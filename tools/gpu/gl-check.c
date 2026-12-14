@@ -1,6 +1,6 @@
 /*
  * gl-check.c
- * Draws 14 scenes with OpenGL into an off-screen 256 x 256 buffer (software renderer) and writes each
+ * Draws 15 scenes with OpenGL into an off-screen 256 x 256 buffer (software renderer) and writes each
  * picture to OUTDIR/scene-NN.raw; the printed text and the pictures are compared between renderer
  * installations (GPU plan step 4.1b). OUTDIR must exist.   gl-check OUTDIR
  *
@@ -123,6 +123,18 @@ static void textured(void) {
   name = texture(64, 1, GL_NEAREST);
   quad(8, 8, 200, 220, 2, 2);
   end(2, "texture");
+  glDeleteTextures(1, &name);
+}
+
+/* Scene 15 (decision 37, 2026-12-13): scene 2's texture at its scale (1.5 pixels per texel, NEAREST) on a 192 x 192 quad moved
+   by a quarter pixel, so that no sample lies nearer than 1/6 texel to a texel boundary: a sampler whose rule is right away
+   from ties matches Apple's renderer here exactly, with no tie pixel. */
+static void guard(void) {
+  GLuint name;
+  begin();
+  name = texture(64, 1, GL_NEAREST);
+  quad(8.25f, 8.25f, 200.25f, 200.25f, 2, 2);
+  end(15, "guard");
   glDeleteTextures(1, &name);
 }
 
@@ -384,16 +396,32 @@ static void rendererRecords(void) {
 }
 
 int main(int argc, char **argv) {
-  static const CGLPixelFormatAttribute attributes[] = {
+  CGLPixelFormatAttribute attributes[] = {
     kCGLPFAOffScreen, kCGLPFAColorSize, (CGLPixelFormatAttribute)32, kCGLPFAAlphaSize,
-    (CGLPixelFormatAttribute)8, kCGLPFADepthSize, (CGLPixelFormatAttribute)32, (CGLPixelFormatAttribute)0
+    (CGLPixelFormatAttribute)8, kCGLPFADepthSize, (CGLPixelFormatAttribute)32, (CGLPixelFormatAttribute)0,
+    (CGLPixelFormatAttribute)0, (CGLPixelFormatAttribute)0
   };
+  /* A1 (2026-12-13): GL_CHECK_RENDERER=0x20400 asks for that renderer alone. A1 run 3 had GLRendererFloat (through
+     GLDriverXenosApp) as the only renderer, and the framework dropped its format (0 formats); runs 1 and 2 had Apple's
+     generic renderer too, both formats were kept, and the context was the generic one's (the first). */
+  const char *asked = getenv("GL_CHECK_RENDERER");
   GLint count = 0;
   CGLError error;
   if (argc != 2)
     return 2;
   outDir = argv[1];
   setvbuf(stdout, NULL, _IOLBF, 0);
+  if (asked != NULL && *asked) {
+    char *end = NULL;
+    const unsigned long id = strtoul(asked, &end, 16);
+    if (end == asked || *end != 0 || id == 0 || id > 0xffffffffUL) {
+      printf("GL_CHECK_RENDERER: not a renderer ID: %s\n", asked);
+      return 2;
+    }
+    attributes[7] = kCGLPFARendererID;
+    attributes[8] = (CGLPixelFormatAttribute)id;
+    printf("renderer asked 0x%lx\n", id);
+  }
   rendererRecords();
   error = CGLChoosePixelFormat(attributes, &format, &count);
   printf("formats %d\n", (int)count);
@@ -433,6 +461,7 @@ int main(int argc, char **argv) {
   programs();
   framebuffer();
   objects();
+  guard();                           /* in the main context, before shared() makes its second one */
   shared();
   CGLSetCurrentContext(NULL);
   CGLDestroyContext(context);

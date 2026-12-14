@@ -25,12 +25,21 @@
 #ifdef XENOS_GLD_WINDOWSERVER
 #include "xenos_gld_limits.h"
 #include "../../include/XenosWindowAperture.h"
+#include <errno.h>
 #include <fcntl.h>
 #include <stdarg.h>
 #include <sys/time.h>
 #include <unistd.h>
+#include <sys/sysctl.h>
 #ifndef XENOS_GLD_LIMIT_FILE
 #define XENOS_GLD_LIMIT_FILE "/var/tmp/xenos-gld-limit"
+#endif
+/* C-05 (docs/gpu-c05-boot-plan.md, section 2.3): the permanent configuration, its off switch and the per-boot start count.
+   Without the configuration file the one-start file above is taken as before. */
+#ifndef XENOS_GLD_CONF_FILE
+#define XENOS_GLD_CONF_FILE "/Library/OSX360/XenosGLD.conf"
+#define XENOS_GLD_OFF_FILE "/Library/OSX360/GPU-OFF"
+#define XENOS_GLD_STARTS_FILE "/var/tmp/xenos-gld-starts"
 #endif
 int xenos_gld_is_compositor(void);       /* xenos_gld_log.c */
 #endif
@@ -102,12 +111,28 @@ int xenos_gld_display_arm(void) {
   char path[64];
   pthread_mutex_lock(&lock);
   if (displayLog < 0) {
+    int retry;
     snprintf(path, sizeof path, "/var/tmp/xenos-display.%d.log", (int)getpid());
     displayLog = open(path, O_WRONLY | O_CREAT | O_EXCL | O_APPEND | O_NOFOLLOW, 0644);
+    /* r11 (2026-12-12, starts 2 and 4: WindowServer got the PID of an earlier boot's log, and that boot had none): .PID.N.log */
+    for (retry = 1; displayLog < 0 && errno == EEXIST && retry <= 9; retry++) {
+      snprintf(path, sizeof path, "/var/tmp/xenos-display.%d.%d.log", (int)getpid(), retry);
+      displayLog = open(path, O_WRONLY | O_CREAT | O_EXCL | O_APPEND | O_NOFOLLOW, 0644);
+    }
     if (displayLog >= 0) fcntl(displayLog, F_SETFD, FD_CLOEXEC);
   }
   if (!limitsTaken) {
-    reason = xenos_limits_take(XENOS_GLD_LIMIT_FILE, &takenLimits);
+    int mib[2] = {CTL_KERN, KERN_BOOTTIME};
+    struct timeval booted;
+    size_t size = sizeof booted;
+    if (sysctl(mib, 2, &booted, &size, NULL, 0) != 0) booted.tv_sec = 0;
+    reason = xenos_limits_take_conf(XENOS_GLD_CONF_FILE, XENOS_GLD_OFF_FILE, XENOS_GLD_STARTS_FILE, 0,
+                                    (unsigned long)booted.tv_sec, &takenLimits);
+    if (reason == XL_NO_FILE) {
+      reason = xenos_limits_take(XENOS_GLD_LIMIT_FILE, &takenLimits);
+    } else {
+      SAY("display: configuration %s, boot %lu\n", XENOS_GLD_CONF_FILE, (unsigned long)booted.tv_sec);
+    }
     SAY("display: limits: %s", xenos_limits_name(reason));
     if (reason == XL_OK) SAY(", mode %d, %u updates, %u pixels, %u starts were left", takenLimits.mode, (unsigned)takenLimits.updates, (unsigned)takenLimits.pixels, (unsigned)takenLimits.starts);
     SAY("\n");
@@ -265,6 +290,14 @@ static void cacheReport(int when) {
           (unsigned)g->uses, (unsigned)g->first, (unsigned)g->changedSame, (unsigned)g->changedNew, (unsigned)g->keptSame,
           g->keptSameBytes / 1048576.0, (unsigned)g->keptNew, (unsigned)g->lastName, (unsigned)g->lastPicture, (unsigned)g->lastRevision,
           (unsigned)g->lastWas, (unsigned)g->lastBands);
+    if (xenos_compose_whole_textures)
+      SAY("display: whole (r15): %u whole textures copied, %u layers shared a copy, %u left as parts\n",
+          (unsigned)display.counts.wholeTaken, (unsigned)display.counts.wholeShared, (unsigned)display.counts.wholeNot);
+    if (g)
+      SAY("display: texlog misses (r14): %u copies of the CPU picture (%.1f MiB), %u textures held under another part (%.1f MiB), "
+          "%u other (%.1f MiB; of them %u of a texture seen before, %.1f MiB)\n", (unsigned)g->missPicture, g->missPictureBytes / 1048576.0,
+          (unsigned)g->missHeld, g->missHeldBytes / 1048576.0, (unsigned)g->missOther, g->missOtherBytes / 1048576.0,
+          (unsigned)g->missOtherSeen, g->missOtherSeenBytes / 1048576.0);
   }
 }
 /* B-03's next form: the pointer holds (b07) and the lazy direct counts, at the end (when = 1) and at a give-up of the screen
@@ -672,6 +705,19 @@ static int prepare(void) {
     xenos_gpu_exec_stagetime(1);
     SAY("display: stagetime: staging's parts per paced update (hash, write, alloc, free, arena), measurement only\n");
   }
+  if (takenLimits.shear) {
+    xenos_compose_shear = 1;
+    SAY("display: shear (r16): textured quads of w 1 with sheared coordinates or off-pixel corners drawn as warps\n");
+  }
+  if (takenLimits.whole) {
+    xenos_compose_whole_textures = 1;
+    SAY("display: whole (r15): copies of textures up to %u texels staged whole, one key per texture and update\n",
+        (unsigned)XC_WHOLE_MAX_TEXELS);
+  }
+  if (takenLimits.layers) {
+    xenos_compose_max_layers = XC_MAX_LAYERS;
+    SAY("display: layers (r14): up to %u layers per update in place of %u\n", (unsigned)XC_MAX_LAYERS, (unsigned)XC_DEFAULT_LAYERS);
+  }
   if (takenLimits.reuse && takenLimits.cache) {
     xenos_gpu_exec_reuse(1);
     SAY("display: reuse (decision 21): evicted GPU storage kept in a pool and reused after its last wait completed\n");
@@ -709,6 +755,33 @@ static int prepare(void) {
         (unsigned)XD_SLOW_WAIT_FIRST);
   } else if (takenLimits.quick) {
     SAY("display: quick asked, but lazy is off: off\n");
+  }
+  if (takenLimits.filter) {
+    /* r11: C3's filter shader (closed by the owner, D-03, 2026-12-04), only when the line says "filter"; the 2D path's
+       switch exists in the GPU-alone builds (direct) only */
+#ifdef XENOS_GLD_GPU_ALONE
+    xenos_2d_shader_filter = xenos_compose_shader_filter = 1;
+    SAY("display: filter (r11): linear stretched copies drawn through C3's filter shader\n");
+#else
+    SAY("display: filter (r11) asked, but this build has no 2D path: off\n");
+#endif
+  }
+  if (takenLimits.frac) {
+    xenos_compose_fractional = 1;
+    SAY("display: frac (r11): axis-aligned rectangles at fractional positions taken as stretched copies%s\n",
+        takenLimits.filter ? "" : " (nearest and fills only: linear ones need \"filter\")");
+  }
+  if (takenLimits.warp) {
+    /* r12: quads with w other than 1 (the Dock's genie) through the filter shader, so only together with "filter" */
+    xenos_compose_warp = takenLimits.filter && xenos_compose_shader_filter;
+    SAY("display: warp (r12): %s\n", xenos_compose_warp ? "quads with w other than 1 drawn row by row as the CPU path draws them"
+                                                         : "asked, but filter is off: off");
+  }
+  if (display.mode == XD_DIRECT && !display.directLazy) {
+    /* r11 (E2, 2026-12-12 23:45: without "lazy" the first update, the whole screen, took 7.3 s on the CPU path, became slow
+       region 1, and the 995 updates after it were all refused): the first update made no region slow */
+    display.slowFirstFree = 1;
+    SAY("display: direct without lazy: every update is drawn by the CPU path too; the first update makes no slow region\n");
   }
 #if defined(XENOS_GLD_GPU_ALONE) && (defined(XENOS_GLD_PRETEND) || defined(XENOS_GLD_SHADER_FILTER_ON))
   /* C3: linear stretched copies through the filter shader; the 2D path and the compose decision are switched together.
@@ -943,7 +1016,7 @@ static void collect(uint32_t slot, const uint32_t *args) {
           object ? (unsigned)t.wrapS : 0, object ? (unsigned)t.wrapT : 0, object ? (unsigned)t.minFilter : 0, object ? (unsigned)t.magFilter : 0,
           display.pendingDrawings != pendingHad ? "picture layer for " : "",
           xenos_compose_name(display.pendingDrawings != pendingHad ? display.lastPendingReason : display.compose.reason),
-          display.compose.reason == XC_OK && display.compose.count > had && display.compose.layer[display.compose.count - 1].scaled ? ", stretched" : "");
+          display.compose.reason == XC_OK && display.compose.count > had ? (display.compose.layer[display.compose.count - 1].warp ? ", warp" : display.compose.layer[display.compose.count - 1].scaled ? ", stretched" : "") : "");
 #endif
     }
   } else {
@@ -985,6 +1058,10 @@ static void shown(void) {
       SAY("display: update %u: CPU work %.1f ms, over %.0f ms: its region (%d, %d) %d x %d left to WindowServer (slow region %u of %u)\n",
           (unsigned)display.counts.taken, cpuUpdateSeconds * 1e3, display.cpuLimitSeconds * 1e3, (int)display.shape.bounds.x, (int)display.shape.bounds.y,
           (int)display.shape.bounds.w, (int)display.shape.bounds.h, (unsigned)display.slowRegions, (unsigned)XD_SLOW_REGIONS);
+      break;
+    case 5:
+      SAY("display: update %u: CPU work %.1f ms, over %.0f ms: the first update, no slow region (r11)\n", (unsigned)display.counts.taken,
+          cpuUpdateSeconds * 1e3, display.cpuLimitSeconds * 1e3);
       break;
     case 2:
       SAY("display: update %u: CPU work %.1f ms, over %.0f ms: no more updates taken (slow-CPU latch)\n", (unsigned)display.counts.taken,

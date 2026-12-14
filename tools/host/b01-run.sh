@@ -33,6 +33,7 @@
 # WindowServer GLD may have a cached readback target; the GLD uses it for surface reads in "lazy" mode only).
 # KEYS="XenosGPUXeGInitFirst ..." (b17): the stage also sets these personality keys to true.
 # Every step's output goes to ../gpu-work/b01/STEP.out.
+case " $* " in *" --dry "*) ;; *) "$(dirname "$0")/../gpu/one-cpu.sh" --cpu-only || exit 1;; esac   # 2026-12-14: the default has three processors; this script loads XenosGPU by hand
 set -u
 BUILD=${BUILD:-b01}; [[ "$BUILD" =~ ^b[0-9][0-9]$ ]] || { echo "BUILD must look like b02"; exit 2; }
 here=$(cd "$(dirname "$0")/../.." && pwd); work=$here/../gpu-work/$BUILD; mkdir -p "$work"

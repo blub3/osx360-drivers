@@ -13,6 +13,7 @@
 #     heap 120,768 KiB free with 0 allocations; stops otherwise. It stays loaded (as before; never unloaded by this script).
 #   c3b-run.sh --dry MD5 [BUILD] (stages and checks nothing on the Xbox: prints the steps, builds the analysis, analyses
 #                                 the G5's own --shader --selftest pictures)
+case " $* " in *" --dry "*) ;; *) "$(dirname "$0")/../gpu/one-cpu.sh" --cpu-only || exit 1;; esac   # 2026-12-14: the default has three processors; this script loads XenosGPU by hand
 set -u
 dry=0; load=0; [ "${1:-}" = --dry ] && { dry=1; shift; }; [ "${1:-}" = --load ] && { load=1; shift; }
 want=$1; build=${2:-c3b}

@@ -113,6 +113,12 @@ static void glDraw(const Draw *d) {
     if (d->v[i].x < d->v[low].x + 0.5 && d->v[i].y < d->v[low].y + 0.5) low = i;       /* the corner with the smallest x and y */
     if (d->v[i].x > d->v[high].x - 0.5 && d->v[i].y > d->v[high].y - 0.5) high = i;    /* and the opposite one */
   }
+  /* r11: a rectangle thinner than half a pixel (the window animations' strips) confuses the choice above; where a corner is
+     exactly at both minima (and one at both maxima) it is that one */
+  for (i = 0; i < 4; i++) {
+    if (d->v[i].x == minX && d->v[i].y == minY) low = i;
+    if (d->v[i].x == maxX && d->v[i].y == maxY) high = i;
+  }
   for (int py = 0; py < H; py++)
     for (int px = 0; px < W; px++) {
       const double wx = px + 0.5, wy = H - py - 0.5;
@@ -166,6 +172,52 @@ static void glDraw(const Draw *d) {
 
 /* The layers as the display paints them: the texels each one takes (as xenos_compose_copy_row would; the test's texture is
    not at the layer's picture address), then the 2D reference per pixel with xenos_compose_texel. */
+/* r15 (decision 36): a layer drawn from its own texels (its part, staged at 0, 0) and from the whole texture (staged at 0, 0,
+   the op moved by xenos_compose_op_whole), both through libxenos' model of the GPU's sampling (xenos_2d_sample, and
+   xenos_2d_filtered for the filter shader). Written before the first run: unscaled copies equal everywhere; stretched ones
+   at most 1 in a channel, on at most 0.1 % of their pixels (the moved origin is a float: s0 + srcX rounds differently). */
+static unsigned wholePixels, wholeDiffer, wholeWorst, wholeUnscaledDiffer;
+static uint32_t channelDiff(uint32_t a, uint32_t b) {
+  uint32_t k, worst = 0;
+  for (k = 0; k < 32; k += 8) {
+    const uint32_t d = (a >> k & 255) > (b >> k & 255) ? (a >> k & 255) - (b >> k & 255) : (b >> k & 255) - (a >> k & 255);
+    if (d > worst) worst = d;
+  }
+  return worst;
+}
+static void wholeCompare(const XenosComposeLayer *l, const Xenos2DOp *partOp, const uint32_t *region, uint32_t sw, uint32_t sh) {
+  static uint32_t whole[TW * TH];
+  Xenos2DOp part = *partOp, all = *partOp;
+  uint32_t x, y;
+  for (y = 0; y < TH; y++)
+    for (x = 0; x < TW; x++)
+      whole[y * TW + x] = l->source == XC_SOURCE_ALPHA ? texels[y * ROW + x] & 0xff000000u
+                                                        : texels[y * ROW + x] | (l->source == XC_SOURCE_OPAQUE ? 0xff000000u : 0);
+  part.src.width = sw; part.src.height = sh;
+  xenos_compose_op_whole(l, &all);
+  all.src.width = TW; all.src.height = TH;
+  for (y = l->top; y < l->bottom; y++)
+    for (x = l->left; x < l->right; x++) {
+      uint32_t a, b, d;
+      if (!l->scaled) {
+        a = region[(y - l->top) * sw + x - l->left];
+        b = whole[(all.srcY + y - l->top) * TW + all.srcX + x - l->left];
+        wholeUnscaledDiffer += a != b;
+      } else {
+        a = xenos_2d_sample(&part, region, sw, x, y);
+        b = xenos_2d_sample(&all, whole, TW, x, y);
+        if (l->linear) {
+          const uint32_t fa = xenos_2d_filtered(&part, region, sw, x, y, 0x80402010u), fb = xenos_2d_filtered(&all, whole, TW, x, y, 0x80402010u);
+          if (channelDiff(fa, fb) > channelDiff(a, b)) { a = fa; b = fb; }
+        }
+      }
+      d = channelDiff(a, b);
+      wholePixels++;
+      wholeDiffer += d != 0;
+      if (d > wholeWorst) wholeWorst = d;
+    }
+}
+
 static void layersDraw(const XenosCompose *c) {
   static uint32_t region[ROW * TH];
   for (uint32_t n = 0; n < c->count; n++) {
@@ -182,6 +234,7 @@ static void layersDraw(const XenosCompose *c) {
           region[y * sw + x] = l->source == XC_SOURCE_ALPHA ? texels[(l->srcY + y) * ROW + l->srcX + x] & 0xff000000u
                                                              : texels[(l->srcY + y) * ROW + l->srcX + x] | (l->source == XC_SOURCE_OPAQUE ? 0xff000000u : 0);
     }
+    if (l->kind == XC_COPY) wholeCompare(l, &op, region, sw, sh);
     for (uint32_t y = l->top; y < l->bottom; y++)
       for (uint32_t x = l->left; x < l->right; x++) {
         const uint32_t source = l->kind == XC_COPY ? xenos_compose_texel(l, region, x, y) : 0;
@@ -470,6 +523,141 @@ static void stretched(unsigned updates, int filter, int shrink) {
          filter ? " (C3 filter)" : "", scaled[0], scaled[1], shrinkingLinear, testedLinear, refusedLinear, refusedShrinking, hist[0], hist[1], hist[2], hist[3], edges, pixels);
   gFilter = xenos_compose_shader_filter = 0;
   xenos_compose_shrink_nearest = 0;
+}
+
+/* r11 (2026-12-13): stretched copies and fills whose corners are anywhere between whole pixels, as the window animations draw
+   them (E1b), with "frac" on; linear ones with the filter shader only. Judged against GL's own picture (glDraw: the pixels whose
+   centres are inside, the coordinate interpolated) with stretched()'s limits. Edges within 1/1024 of a pixel centre are refused
+   (GL's tie rule decides those); nothing else may be. */
+static void fractionalStretch(unsigned updates, int filter) {
+  unsigned n, taken = 0, linearTaken = 0, fills = 0, ties = 0, refusedLinear = 0, refusedShrinking = 0, refusedAlpha = 0;
+  unsigned hist[4] = { 0, 0, 0, 0 }, edges = 0, pixels = 0, exactOnes = 0, shrinkingLinear = 0, oneToOneCases = 0, oneToOneTaken = 0;
+  int oneToOneCase = 0;
+  gFilter = xenos_compose_shader_filter = filter;
+  xenos_compose_fractional = 1;
+  for (n = 0; n < updates; n++) {
+    XenosCompose c;
+    Draw d;
+    const int linear = (int)rnd(2), fill = rnd(8) == 0;
+    double ex[2], ey[2], minX = 1e9, maxX = -1e9, minY = 1e9, maxY = -1e9;
+    unsigned i, worst = 0, limit;
+    XenosComposeReason r;
+    for (i = 0; i < ROW * TH; i++) { const uint32_t a = rnd(4) ? 255 : rnd(256); texels[i] = a << 24 | rnd(a + 1) << 16 | rnd(a + 1) << 8 | rnd(a + 1); }
+    for (i = 0; i < W * H; i++) gl[i] = mine[i] = rnd(1 << 24);
+    memset(edge, 0, sizeof edge);
+    makeStretch(&d, linear);
+    if (fill) { d.textured = 0; d.s.targets[0] = 0; d.s.alphaTest = 0; }
+    for (i = 0; i < 2; i++) { ex[i] = (double)rnd(1000) / 1000 - 0.5; ey[i] = (double)rnd(1000) / 1000 - 0.5; }
+    for (i = 0; i < 4; i++) {
+      minX = fmin(minX, d.v[i].x); maxX = fmax(maxX, d.v[i].x); minY = fmin(minY, d.v[i].y); maxY = fmax(maxY, d.v[i].y);
+    }
+    /* r13: now and then a copy at scale 1 with whole texture coordinates (one texel per pixel), as the Dock look's window tiles
+       (256 x 55 at x 16.036), moved off whole pixels below as one piece */
+    oneToOneCase = d.textured && rnd(3) == 0;
+    if (oneToOneCase) {
+      /* offsets of 0 or beyond 0.025: up to kTolerance (0.02) a linear copy counts as exact, a known limit since r3 (GLEngine
+         moves edges by about 0.002 pixels), which a random texture at full contrast turns into up to 5 steps */
+      double s0, t0, shift = (double)rnd(1000) / 1000 - 0.5, shiftY = (double)rnd(1000) / 1000 - 0.5;
+      if (rnd(3) == 0) shift = (0.025 + (double)rnd(1000) / 1000 * (1.0 / 16 - 0.03)) * (rnd(2) ? 1 : -1);   /* the Dock tiles' band */
+      if (fabs(shift) < 0.025) shift = 0;
+      if (fabs(shiftY) < 0.025) shiftY = 0;
+      for (i = 0; i < 4; i++) {
+        d.v[i].x = (float)(floor(d.v[i].x + 0.5)); d.v[i].y = (float)(floor(d.v[i].y + 0.5));
+      }
+      minX = 1e9; maxX = -1e9; minY = 1e9; maxY = -1e9;
+      for (i = 0; i < 4; i++) { minX = fmin(minX, d.v[i].x); maxX = fmax(maxX, d.v[i].x); minY = fmin(minY, d.v[i].y); maxY = fmax(maxY, d.v[i].y); }
+      s0 = (double)rnd((uint32_t)(TW - (maxX - minX)) + 1);                  /* the copy inside the texture */
+      t0 = (double)rnd((uint32_t)(TH - (maxY - minY)) + 1);
+      for (i = 0; i < 4; i++) { d.v[i].s = (float)(s0 + d.v[i].x - minX); d.v[i].t = (float)(t0 + maxY - d.v[i].y); }
+      ex[0] = ex[1] = shift; ey[0] = ey[1] = shiftY;
+      oneToOneCases++;
+    }
+    for (i = 0; i < 4; i++) {
+      d.v[i].x = (float)(d.v[i].x + (d.v[i].x == minX ? ex[0] : ex[1]));
+      d.v[i].y = (float)(d.v[i].y + (d.v[i].y == minY ? ey[0] : ey[1]));
+    }
+    xenos_compose_begin(&c, W, H);
+    r = xenos_compose_draw(&c, d.slot, d.v, 4, &d.s, d.textured ? &d.t : NULL);
+    if ((r == XC_PIXELS || r == XC_ALPHA_TEST) && oneToOneCase && linear && !filter) { refusedLinear++; continue; }   /* r13: only with the filter */
+    if (r == XC_PIXELS) { ties++; continue; }
+    if (r == XC_OK && oneToOneCase && linear) oneToOneTaken++;
+    if (d.textured && linear && !filter && !(r == XC_OK && (c.count == 0 || oneToOneCase))) {   /* r13: at whole pixels an exact copy */      /* (no pixel centre covered: nothing to draw) */
+      expect(r == XC_LINEAR_STRETCH, "r11: a linear fractional copy without the filter", n, r);
+      refusedLinear++;
+      continue;
+    }
+    if (r == XC_SHRINKING_STRETCH) { expect(d.textured && !linear, "r11: shrinking refused but not nearest", n, r); refusedShrinking++; continue; }
+    if (r == XC_ALPHA_TEST) { expect(d.s.alphaTest && linear, "r11: alpha test refused but not linear", n, r); refusedAlpha++; continue; }
+    expect(r == XC_OK, xenos_compose_name(r), n, 0);
+    if (r != XC_OK) continue;
+    if (c.count == 1 && d.textured) {
+      expect(c.layer[0].scaled == 1 || oneToOneCase, "r11: a fractional copy is a stretched layer", n, 0);   /* r13: at scale 1 exact or stretched */
+      if (filter && linear) {
+        static uint32_t region[ROW * TH];
+        uint32_t sw, sh;
+        xenos_compose_source_size(&c.layer[0], &sw, &sh);
+        for (uint32_t y = 0; y < sh; y++) for (uint32_t x = 0; x < sw; x++) region[y * sw + x] = texels[(c.layer[0].srcY + y) * ROW + c.layer[0].srcX + x];
+        expect(xenos_compose_texels_taken(&c, region) && c.reason == XC_OK, "r11: premultiplied texels refused", n, 0);
+        if (c.reason != XC_OK) continue;
+        linearTaken++;
+        shrinkingLinear += stretchShrinks(&d);
+      }
+    }
+    taken++;
+    fills += fill;
+    glDraw(&d);
+    layersDraw(&c);
+    limit = c.count && c.layer[0].fade && c.layer[0].mode != XC_REPLACE ? 2 : 1;
+    for (i = 0; i < W * H; i++) {
+      if (edge[i]) { edges++; continue; }
+      for (unsigned shift = 0; shift < 24; shift += 8) {
+        const unsigned delta = (unsigned)abs((int)(gl[i] >> shift & 255) - (int)(mine[i] >> shift & 255));
+        if (delta > worst) worst = delta;
+      }
+      pixels++;
+    }
+    hist[worst > 3 ? 3 : worst]++;
+    expect(worst <= limit, "r11: a fractional update beyond the limit", n, worst);
+    if (c.count == 1 && (!d.textured || !c.layer[0].linear) && c.layer[0].mode == XC_REPLACE && !c.layer[0].fade) {
+      expect(worst == 0, "r11: an opaque nearest or filled fractional rectangle is not exact", n, worst);
+      exactOnes++;
+    }
+  }
+  expect(taken > updates / 3 && ties < updates / 50 + 2 && edges * 500 < pixels && (!filter || linearTaken > updates / 6) && exactOnes > updates / 40,
+         "r11: too few fractional rectangles taken", taken, ties);
+  expect(!filter || oneToOneTaken > oneToOneCases / 8, "r13: too few linear one-to-one copies off whole pixels taken", oneToOneTaken, oneToOneCases);
+  printf("fractional%s: %u one-to-one at a fraction (%u linear ones taken); %u taken (%u linear, %u of them shrinking; %u fills, %u exact alone), %u ties and %u linear, %u shrinking, %u alpha refused; worst 0/1/2/3+: %u %u %u %u; %u edge samples left out of %u\n",
+         filter ? " (filter)" : "", oneToOneCases, oneToOneTaken, taken, linearTaken, shrinkingLinear, fills, exactOnes, ties, refusedLinear, refusedShrinking, refusedAlpha,
+         hist[0], hist[1], hist[2], hist[3], edges, pixels);
+  gFilter = xenos_compose_shader_filter = 0;
+  xenos_compose_fractional = 0;
+}
+
+/* r11: with "frac" off, a fractional rectangle is still refused as before; with it on, a sheared quad or one with w not 1 too. */
+static void fractionalRefusals(void) {
+  Draw d;
+  XenosCompose c;
+  XenosComposeReason r;
+  makeStretch(&d, 0);
+  d.v[0].x += 0.3f; d.v[3].x += 0.3f;   /* the left edge, both its corners */
+  xenos_compose_begin(&c, W, H);
+  r = xenos_compose_draw(&c, d.slot, d.v, 4, &d.s, &d.t);
+  expect(r == XC_PIXELS, "r11: frac off, a fractional rectangle refused as not at whole pixels", r, 0);
+  xenos_compose_fractional = 1;
+  d.v[0].x += 0.2f;                      /* sheared: corner 0 alone moves */
+  xenos_compose_begin(&c, W, H);
+  r = xenos_compose_draw(&c, d.slot, d.v, 4, &d.s, &d.t);
+  expect(r == XC_PIXELS, "r11: a sheared quad refused", r, 0);
+  d.v[0].x -= 0.2f; d.v[1].w = 0.997f;
+  xenos_compose_begin(&c, W, H);
+  r = xenos_compose_draw(&c, d.slot, d.v, 4, &d.s, &d.t);
+  expect(r == XC_W, "r11: w not 1 refused as perspective", r, 0);
+  d.v[1].w = 1;
+  d.v[0].x = d.v[3].x = (float)(floor(d.v[0].x) + 0.5);   /* the left edge on pixel centres: GL's tie rule decides */
+  xenos_compose_begin(&c, W, H);
+  r = xenos_compose_draw(&c, d.slot, d.v, 4, &d.s, &d.t);
+  expect(r == XC_PIXELS, "r11: an edge on pixel centres refused", r, 0);
+  xenos_compose_fractional = 0;
 }
 
 /* B-04 (2026-12-04, b03-5's refusals "texture coordinates"): window shadows, nearest stretched copies of an ALPHA texture (black,
@@ -765,10 +953,17 @@ static void refusals(void) {
     memset(&d, 0, sizeof d);
     plainState(&d.s);
     for (i = 0; i < 4; i++) { d.v[i].x = i == 0 || i == 3 ? 1.0f : 5.0f; d.v[i].y = i < 2 ? 5.0f : 1.0f; d.v[i].w = 1; }
-    for (n = 0; n < XC_MAX_LAYERS; n++) full += xenos_compose_draw(&c, XC_SLOT_QUADS, d.v, 4, &d.s, NULL) == XC_OK;
-    expect(full == XC_MAX_LAYERS && c.count == XC_MAX_LAYERS, "XC_MAX_LAYERS layers", full, c.count);
+    for (n = 0; n < XC_DEFAULT_LAYERS; n++) full += xenos_compose_draw(&c, XC_SLOT_QUADS, d.v, 4, &d.s, NULL) == XC_OK;
+    expect(full == XC_DEFAULT_LAYERS && c.count == XC_DEFAULT_LAYERS, "XC_DEFAULT_LAYERS layers", full, c.count);
     expect(full >= 100, "C1: at least 100 layers (the magnified Dock drew up to 90, h9)", full, 100);
     expect(xenos_compose_draw(&c, XC_SLOT_QUADS, d.v, 4, &d.s, NULL) == XC_TOO_MANY && c.count == 0, "one layer more than the limit", 0, 0);
+    /* r14: "layers" raises the limit to XC_MAX_LAYERS (the Dock's six updates of queue 77) */
+    xenos_compose_max_layers = XC_MAX_LAYERS;
+    xenos_compose_begin(&c, W, H);
+    for (full = 0, n = 0; n < XC_MAX_LAYERS; n++) full += xenos_compose_draw(&c, XC_SLOT_QUADS, d.v, 4, &d.s, NULL) == XC_OK;
+    expect(full == XC_MAX_LAYERS && c.count == XC_MAX_LAYERS, "r14: XC_MAX_LAYERS layers with layers", full, c.count);
+    expect(xenos_compose_draw(&c, XC_SLOT_QUADS, d.v, 4, &d.s, NULL) == XC_TOO_MANY && c.count == 0, "r14: one more than XC_MAX_LAYERS", 0, 0);
+    xenos_compose_max_layers = XC_DEFAULT_LAYERS;
     xenos_compose_begin(&c, W, H);
     d.s.scissorOn = 1; d.s.scissorX = 70000; d.s.scissorW = 5;
     expect(xenos_compose_draw(&c, XC_SLOT_QUADS, d.v, 4, &d.s, NULL) == XC_AREA, "a scissor that is not one", 0, 0);
@@ -1055,6 +1250,13 @@ int main(int argc, char **argv) {
   b04Fade();
   b04Stretch(seeds);
   alphaZero();                           /* last: decision 16, route 1 */
+  fractionalRefusals();                  /* r11, after everything else, so the tests above keep their random sequences */
+  fractionalStretch(seeds, 0);
+  fractionalStretch(seeds, 1);
+  expect(wholePixels > 0 && wholeUnscaledDiffer == 0 && wholeWorst <= 1 && wholeDiffer * 1000u <= wholePixels,
+         "r15: layers drawn from the whole texture as from their part", (long)wholeDiffer, (long)wholeWorst);
+  printf("test-compose: r15 whole textures: %u pixels compared, %u differ (unscaled %u), worst %u\n", wholePixels, wholeDiffer,
+         wholeUnscaledDiffer, wholeWorst);
   printf("test-compose: %s (%u updates compared, %u checks, %u failures)\n", failures ? "FAIL" : "PASS", compared, checks, failures);
   return failures != 0;
 }

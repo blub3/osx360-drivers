@@ -37,7 +37,10 @@ enum { XD_GPU_OK = 0, XD_GPU_REFUSED = 1, XD_GPU_LOST = 2 };
 enum { XD_LIVE_X = 300, XD_LIVE_Y = 540, XD_LIVE_W = 48, XD_LIVE_H = 40, XD_LIVE_RIGHT_X = 388 };
 enum { XD_LIVE_STALE = -1, XD_LIVE_DONE, XD_LIVE_MORE };
 /* A layer with its texels taken out (copies), as the GPU gets it. texels is rows of (right - left) words, NULL for a fill. */
-typedef struct { XenosComposeLayer layer; uint32_t *texels; } XenosDisplayLayer;
+/* r15: whole, if not NULL, the whole texture's texels (texture.width x height words), taken when the layer was; one copy
+   shared by the update's layers of the same texture whose own texels it holds unchanged (wholeOwn on the first); wholeGen
+   counts the copies of one texture in the update (0 first). */
+typedef struct { XenosComposeLayer layer; uint32_t *texels; uint32_t *whole; uint32_t wholeGen; int wholeOwn; } XenosDisplayLayer;
 
 typedef struct {
   void *context;
@@ -75,6 +78,7 @@ typedef struct {
   uint32_t cpuCatchUps;                    /* updates whose CPU picture was painted afterwards from the GPU's layers */
   uint32_t gpuOnly;                        /* updates shown by the GPU without any CPU picture (nothing compared) */
   uint32_t pictureLayers, picturePixels;   /* B-05: drawings taken as copies of the CPU picture, and their pixels */
+  uint32_t wholeTaken, wholeShared, wholeNot;  /* r15: whole textures copied, shared by a later layer, not taken (memory, copies) */
   uint32_t alphaZeroTaken, alphaZeroCpu;    /* decision 16, route 1: alpha-tested copies taken without the test; left to the CPU */
   uint32_t direct, directUploads, directDetaches;   /* XD_DIRECT: drawn by the GPU, CPU pictures uploaded, surface given up */
   uint32_t directGpuOnly, staleRefused, staleLater, surfaceReads, surfaceReadFailures, writeBacks, writeBackFailures;   /* directLazy */
@@ -124,6 +128,7 @@ typedef struct {
      Dock's 9 single slow updates of 105 to 118 ms each refused 16, 144 in all; every try after them was under the limit).
      0: the waits as before (XD_SLOW_WAIT_FIRST, then doubled). */
   int slowQuick;
+  int slowFirstFree;                       /* r11: the first taken update makes no slow region (direct without lazy, E2) */
   XenosDisplayMode mode;
   uint32_t limitUpdates, limitPixels;      /* 0 updates: nothing is taken */
   uint32_t done;                           /* updates flushed */
@@ -196,7 +201,8 @@ void xenos_display_drawn(XenosDisplay *d);
 /* The slow-CPU limit: the CPU time of the update just flushed (its bounds are still d->shape.bounds). 0: under the limit (or
    off); 1: its bounds became a slow region; 2: that was one too many, nothing more is taken; directLazy, an update taken
    inside a slow region to try it again: 3: under the limit, the region dropped; 4: over it, the region kept, its wait
-   doubled (d->slowTried, d->slowTriedAfter say which and after how many refusals). */
+   doubled (d->slowTried, d->slowTriedAfter say which and after how many refusals); 5 (r11, slowFirstFree): the first taken
+   update was over the limit, no region made. */
 enum { XD_SLOW_REGIONS = 8, XD_SLOW_WAIT_FIRST = 16, XD_SLOW_WAIT_MOST = 1024 };
 int xenos_display_cpu_time(XenosDisplay *d, double seconds);
 /* GPU alone: a drawing of this update cannot be drawn; nothing of it is shown, and nothing more is taken. */
