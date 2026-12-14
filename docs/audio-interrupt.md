@@ -2416,10 +2416,54 @@ went to the lead at 20:33:4x.
 `~/osx360-audio/au12` (`XAU12.MKE` and the unpacked copies). Nothing was loaded, nothing changed
 in `/System` or on the stick, and the lead's two python processes were left alone.
 
-### Next step
+### Next step (superseded at 20:37 below)
 
 - **The owner's seven answers to the tone test**, from the lead. Then the verdict of B goes here
   and to the lead.
 - au12 in a boot of its own (C): T0 has passed. It runs only when a restart happens anyway, or
   with the next XenonAudio change. The names are with the lead.
 - A small script fix to consider: the guard step's "driver:" grep should read only this boot.
+
+## 2026-12-14 20:37: the owner's answers to the tone test; B PASS
+
+The owner, at 20:36:31 (desk note, from the lead): **"All seven clean and complete"**. So each of
+questions 1 to 7 is "clean" by the owner's ear. The run was on the default `l3s`, three
+processors, the boot of 16:57:51.
+
+| Part | What the owner heard clean | Clip errors | Time base |
+| --- | --- | --- | --- |
+| 1 | the 1 kHz tone full from its start, steady | 0 | not yet known (learned at the end of this part) |
+| 2 | the low tone left only, the high tone right only | 0 | known |
+| 3 | the sweep from 100 Hz to 10 kHz, smooth | 0 | known |
+| 4 | the second tone whole after 1 s of digital silence | 0 | known |
+| 5 | the faint tone (-40 dBFS), no hiss or crackle | 0 | known |
+| 6 | parts 1 and 3 from 44.1 kHz files, the same pitch | 0 | known |
+| 7 | the sentence, whole and clean | 0 in all | known |
+
+**B PASS** on every criterion written before the run: the silent try exit 0; every part exit 0
+and within 0.1 s (the most is 0.017 s); 0 clip errors; no "not used" line; the desktop up; the
+owner's "clean" for 1 to 7.
+
+What this adds to the speech rounds of au9 to au11:
+
+- the start of a sound is whole;
+- the channels are on the right sides;
+- a steady tone and a sweep have no fault that speech could hide;
+- a sound after digital silence starts whole (the AU-1 fault);
+- a quiet tone is clean;
+- 44.1 kHz sources play at the right pitch;
+- all of it on three processors, and part 1 before the boot's time base was known.
+
+**Still open for sound** (none of it blocks anything):
+
+- au12 in a boot of its own: T0 has passed. It runs only with a restart that happens anyway, or
+  with the next XenonAudio change.
+- The rear AV (analog) output: never heard; it needs the owner's cable, if the owner wants it.
+- Long playback by program (an hour or more): not measured. The owner's listening of minutes was
+  clean.
+- The Leopard listening check: set aside by the owner.
+
+### Next step
+
+Nothing of sound waits on the Xbox. The items above are on the lead's or the owner's word. A
+small script fix to consider: the guard step's "driver:" grep should read only this boot.
