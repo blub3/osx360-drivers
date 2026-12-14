@@ -1,9 +1,10 @@
 /*
  * mip-floor.c (2026-12-14, decision 41 condition 4): the chip's own choice of mip level, measured. A floor in perspective
  * in a GLUT window of 384 x 384, its texture 256 x 256 with all nine levels, each level one flat colour (GL_REPLACE,
- * GL_LINEAR_MIPMAP_NEAREST as Quake 3 sets it, GL_LINEAR magnification, GL_REPEAT), on a dark clear. Two poses: A, the floor
- * level (y = -1) straight ahead; B, the same floor turned 35 degrees about y and rolled 20 degrees about z, so both screen
- * axes see it at a slant. Each pose is drawn in four frames (glClear, the floor as one quad, glFinish), and each frame is
+ * GL_LINEAR_MIPMAP_NEAREST as Quake 3 sets it, GL_LINEAR magnification, GL_REPEAT), on a dark clear. The floor (y = -1)
+ * is a trapezoid that fills the frustum to 1.2 times its width at every depth, so every vertex is in front of the eye and
+ * within 2 in normalized coordinates (no clipping). Two poses: A, straight ahead; B, rolled 20 degrees about the view axis
+ * and its texture coordinates turned 35 degrees in the floor's plane, so both screen axes see the texels at a slant. Each pose is drawn in four frames (glClear, the floor as one quad, glFinish), and each frame is
  * read back from the back buffer with glReadPixels (rows from the bottom, GL_BGRA 8888_REV) into OUTDIR/frame-N.raw, then
  * swapped. Through the App GLD with "enter 2", frames 1 and 2 are Apple's renderer (the control) and frames 3 to 8 the
  * GPU's; tools/gpu/mip-floor.py reads the colours back as levels and compares them with GL's rule, computed exactly from the
@@ -16,6 +17,7 @@
  */
 #include <OpenGL/gl.h>
 #include <GLUT/glut.h>
+#include <math.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -26,10 +28,16 @@ enum { SIDE = 384, TEX = 256, LEVELS = 9, FRAMES_PER_POSE = 4 };
 static const unsigned char kColour[LEVELS][3] = {
   {255, 0, 0}, {0, 255, 0}, {0, 0, 255}, {255, 255, 0}, {255, 0, 255}, {0, 255, 255}, {255, 255, 255}, {255, 128, 0}, {128, 0, 255}
 };
-/* The frustum (near 1), the floor (model y = -1, x from -40 to 40, z from -1.5 to -120), texture coordinates per model unit,
-   and the poses' rotations (degrees, glRotatef(roll, 0, 0, 1) then glRotatef(yaw, 0, 1, 0)). */
-static const double kHalf = 0.6, kNear = 1, kFar = 300, kX = 40, kZnear = -1.5, kZfar = -120, kScale = 0.5;
-static const double kYaw[2] = {0, 35}, kRoll[2] = {0, 20};
+/* The frustum (near 1), the floor (model y = -1, |x| up to kSpread times -z, z from -1.5 to -120), texture coordinates per
+   model unit, turned by kTurn degrees in the floor's plane, and the poses' roll (degrees, glRotatef(roll, 0, 0, 1)). */
+static const double kHalf = 0.6, kNear = 1, kFar = 300, kSpread = 0.72, kZnear = -1.5, kZfar = -120, kScale = 0.5;
+static const double kTurn[2] = {0, 35}, kRoll[2] = {0, 20};
+
+static void corner(int pose, double x, double z) {
+  const double a = kTurn[pose] * 3.14159265358979323846 / 180;
+  glTexCoord2d((x * cos(a) - z * sin(a)) * kScale, (x * sin(a) + z * cos(a)) * kScale);
+  glVertex3d(x, -1, z);
+}
 
 static const char *outDir;
 static uint32_t pixels[SIDE * SIDE];
@@ -45,14 +53,13 @@ static void drawPose(int pose) {
   glMatrixMode(GL_MODELVIEW);
   glLoadIdentity();
   glRotatef((float)kRoll[pose], 0, 0, 1);
-  glRotatef((float)kYaw[pose], 0, 1, 0);
   glEnable(GL_TEXTURE_2D);
   glColor4f(1, 1, 1, 1);
   glBegin(GL_QUADS);
-  glTexCoord2d(-kX * kScale, kZnear * kScale); glVertex3d(-kX, -1, kZnear);
-  glTexCoord2d(kX * kScale, kZnear * kScale); glVertex3d(kX, -1, kZnear);
-  glTexCoord2d(kX * kScale, kZfar * kScale); glVertex3d(kX, -1, kZfar);
-  glTexCoord2d(-kX * kScale, kZfar * kScale); glVertex3d(-kX, -1, kZfar);
+  corner(pose, kSpread * kZnear, kZnear);
+  corner(pose, -kSpread * kZnear, kZnear);
+  corner(pose, -kSpread * kZfar, kZfar);
+  corner(pose, kSpread * kZfar, kZfar);
   glEnd();
 }
 
@@ -94,8 +101,8 @@ int main(int argc, char **argv) {
   glutInitWindowPosition(1400, 560);
   glutCreateWindow("mip-floor");
   printf("renderer %s\n", (const char *)glGetString(GL_RENDERER));
-  printf("geometry side %d tex %d levels %d half %g near %g far %g x %g znear %g zfar %g scale %g yawA %g rollA %g yawB %g rollB %g\n",
-         SIDE, TEX, LEVELS, kHalf, kNear, kFar, kX, kZnear, kZfar, kScale, kYaw[0], kRoll[0], kYaw[1], kRoll[1]);
+  printf("geometry side %d tex %d levels %d half %g near %g far %g spread %g znear %g zfar %g scale %g turnA %g rollA %g turnB %g rollB %g\n",
+         SIDE, TEX, LEVELS, kHalf, kNear, kFar, kSpread, kZnear, kZfar, kScale, kTurn[0], kRoll[0], kTurn[1], kRoll[1]);
   glGenTextures(1, &name);
   glBindTexture(GL_TEXTURE_2D, name);
   for (k = 0; k < LEVELS; k++) {

@@ -27,12 +27,10 @@ def geometry(text):
 
 
 def rot(g, pose):
-    """M = Rz(roll) Ry(yaw) as glRotatef(roll, 0, 0, 1); glRotatef(yaw, 0, 1, 0), rows."""
-    yaw, roll = math.radians(g["yaw" + pose]), math.radians(g["roll" + pose])
-    cy, sy, cr, sr = math.cos(yaw), math.sin(yaw), math.cos(roll), math.sin(roll)
-    ry = [[cy, 0, sy], [0, 1, 0], [-sy, 0, cy]]
-    rz = [[cr, -sr, 0], [sr, cr, 0], [0, 0, 1]]
-    return [[sum(rz[i][k] * ry[k][j] for k in range(3)) for j in range(3)] for i in range(3)]
+    """M = Rz(roll) as glRotatef(roll, 0, 0, 1), rows; the pose's texture turn rides along as m[3]."""
+    roll = math.radians(g["roll" + pose])
+    cr, sr = math.cos(roll), math.sin(roll)
+    return [[cr, -sr, 0], [sr, cr, 0], [0, 0, 1], math.radians(g["turn" + pose])]
 
 
 def st(g, m, x, y):
@@ -46,9 +44,10 @@ def st(g, m, x, y):
     t = -1 / nd                                            # n . (t d) = -1: the model's y = -1
     w = (t * d[0], t * d[1], t * d[2])
     p = [m[0][i] * w[0] + m[1][i] * w[1] + m[2][i] * w[2] for i in range(3)]   # M^T w
-    if not (-g["x"] <= p[0] <= g["x"] and g["zfar"] <= p[2] <= g["znear"]) or -w[2] > g["far"]:
+    if not (abs(p[0]) <= -g["spread"] * p[2] and g["zfar"] <= p[2] <= g["znear"]) or -w[2] > g["far"]:
         return None
-    return p[0] * g["scale"], p[2] * g["scale"]
+    a = m[3]
+    return (p[0] * math.cos(a) - p[2] * math.sin(a)) * g["scale"], (p[0] * math.sin(a) + p[2] * math.cos(a)) * g["scale"]
 
 
 def lam(g, m, x, y):
