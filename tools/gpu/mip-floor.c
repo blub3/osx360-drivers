@@ -13,9 +13,12 @@
  * Build (G5): gcc -std=c99 -Wall -arch ppc -mmacosx-version-min=10.4 -isysroot /Developer/SDKs/MacOSX10.4u.sdk
  *   -framework OpenGL -framework GLUT -o mip-floor tools/gpu/mip-floor.c
  * Started from the console session (a wrapper application), not over SSH.   mip-floor OUTDIR
+ * MIP_FLOOR_FBO=1 (the G5's reference run, where the screen saver may cover the window): the frames are drawn into a
+ * framebuffer object of 384 x 384 (GL_EXT_framebuffer_object) and read from it; the window only holds the context.
  * Exit: 0 drawn, 1 a GL error or a file not written, 2 usage.
  */
 #include <OpenGL/gl.h>
+#include <OpenGL/glext.h>
 #include <GLUT/glut.h>
 #include <math.h>
 #include <stdint.h>
@@ -42,7 +45,7 @@ static void corner(int pose, double x, double z) {
 static const char *outDir;
 static uint32_t pixels[SIDE * SIDE];
 static unsigned char level[TEX * TEX * 4];
-static int failures;
+static int failures, fbo;
 
 static void drawPose(int pose) {
   glClearColor(32 / 255.0f, 32 / 255.0f, 32 / 255.0f, 1);
@@ -67,6 +70,23 @@ static void frames(int value) {
   int pose, f, n = 0;
   GLenum error;
   (void)value;
+  if (getenv("MIP_FLOOR_FBO") != NULL && *getenv("MIP_FLOOR_FBO")) {
+    GLuint frame, colour;
+    glGenFramebuffersEXT(1, &frame);
+    glBindFramebufferEXT(GL_FRAMEBUFFER_EXT, frame);
+    glGenRenderbuffersEXT(1, &colour);
+    glBindRenderbufferEXT(GL_RENDERBUFFER_EXT, colour);
+    glRenderbufferStorageEXT(GL_RENDERBUFFER_EXT, GL_RGBA8, SIDE, SIDE);
+    glFramebufferRenderbufferEXT(GL_FRAMEBUFFER_EXT, GL_COLOR_ATTACHMENT0_EXT, GL_RENDERBUFFER_EXT, colour);
+    if (glCheckFramebufferStatusEXT(GL_FRAMEBUFFER_EXT) != GL_FRAMEBUFFER_COMPLETE_EXT) {
+      printf("ERROR framebuffer object not complete\n");
+      printf("FAIL\n");
+      exit(1);
+    }
+    glViewport(0, 0, SIDE, SIDE);
+    fbo = 1;
+    printf("framebuffer object %d x %d\n", SIDE, SIDE);
+  }
   for (pose = 0; pose < 2; pose++)
     for (f = 0; f < FRAMES_PER_POSE; f++) {
       char path[1024];
