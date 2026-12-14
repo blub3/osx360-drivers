@@ -1777,6 +1777,77 @@ Read in place on the G5 today (load 0.65; counts only, in `~/osx360-build/altive
 bundles and libraries hold **0 words of the 22**: GLEngine 108 AltiVec words, GLRendererFloat 32, libGLImage 4,033
 (295 of the 35), libGLU 24, libGLProgrammability 24.
 
+## 2026-12-14: the cold path on more than one processor, step 1: the states (the lead, 16:00; host only, reading, 16:00 to 16:07 by `date`)
+
+**Pages read** (public source, nothing saved). The tag is xnu-792.24.17, Tiger 10.4.11 ppc:
+
+- `osfmk/ppc/cswtch.s`, `hw_exception.s`, `pcb.c` and `cpu.c`, with line numbers by `curl | grep` and `sed`;
+- `osfmk/ppc/status.c`, `osfmk/kern/thread_act.c` and `bsd/dev/ppc/unix_signal.c`, through a fetch helper (no line numbers).
+
+All are under `https://raw.githubusercontent.com/apple-oss-distributions/xnu/xnu-792.24.17/`.
+
+### What Tiger does with a thread's vector context [r]
+
+1. **At a thread switch** (`machine_switch_context`, `pcb.c`:142-152; `machine_stack_handoff`, :606-616):
+   - If `real_ncpus > 1` and this processor's `VMX_owner` belongs to the leaving thread, Tiger calls `vec_save` on it.
+   - `vec_save` (`cswtch.s`:1089ff) saves only a context that is live on *this* processor (owner and `VMXcpu` both checked, then checked again under `VMXsync`).
+   - With VRSAVE ≠ 0 it pushes an area at the context's level and **keeps `VMX_owner`**. With VRSAVE = 0 it clears the owner and saves nothing.
+   - `real_ncpus` counts registered per_procs (`cpu.c`:271-276), not running ones. Whether XenonPE registers all six is not read.
+2. **`vec_switch`** (`cswtch.s`:1278-1610):
+   - It saves the old owner here under the old context's `VMXsync` (:1318-1475).
+   - It takes the new context's `VMXsync` (:1477-1503): value 1, a spin bounded by `LockTimeOut` that ends in a panic, `isync` after.
+   - It claims `VMXcpu` (:1513).
+   - It clears the `VMX_owner` of the processor named by the old `VMXcpu`, found through `PerProcTable` (:1527-1546). The clear is compare-and-clear with `lwarx`/`stwcx.`.
+   - It sets `VMXlevel` and this processor's owner (:1552).
+   - It loads the top area if that area is at the current level; otherwise it initialises every register to `0x7FFFDEAD` (:1558-1608).
+   - It unlocks with `eieio`, then a store of 0 (:1578-1580).
+   - **It never reads another processor's unit.** A context that was live elsewhere is taken as saved, by point 1.
+3. **`chkfac`** (`hw_exception.s`:1249-1372):
+   - On leaving the active level, it claims `VMXcpu` and clears the old processor's owner **without `VMXsync`** (:1261-1282), and drops that level's copy.
+   - VEC goes on only if three things hold: this processor's owner is the context, `VMXlevel` is the level being entered, and `VMXcpu` is this processor (:1333-1340).
+   - A copy at that level is then popped and released (:1343-1351): **the live unit is trusted over the copy.**
+4. **Every other writer of a context's chain** runs on the current thread or on a stopped one:
+   - `machine_thread_get_state`/`set_state` (`status.c`): `thread_act.c` holds and stops a thread that is not the current one first.
+   - `sendsig` and `sigreturn` run on the current thread.
+   - Or on a thread being torn down: `machine_thread_destroy`; `act_machine_sv_free`, which takes `VMXsync`.
+
+   So another processor touches a context's chain only as its `VMX_owner` with `VMXcpu` equal to itself, under `VMXsync`, after checking `VMXcpu` again.
+
+### The states when one of the 22 traps with VEC off
+
+The trap is in user mode on processor Q. L is the trap savearea's `SAVprev`, and P is the context's `VMXcpu`. Hook lines are `XenonPlatform/src/PE/AltiVec/xenon_av_hook.c` at `168611a`.
+
+| State | How it arises [r] | The hook today | What it must do |
+|---|---|---|---|
+| **A.** P = Q; Q's owner ≠ ctx; top area at L | Another thread took Q's unit after ctx was saved (`vec_switch` :1434ff) | Emulates on the area (:558, :566, :482-509) **without `VMXsync`** | The same, under `VMXsync` |
+| **B.** P = Q; Q's owner = ctx | Only with `VMXlevel` ≠ L; otherwise `chkfac` (:1333-1340) would have turned VEC on | Refused `LiveHere` (:62): SIGILL | Refuse as today. Measured 0 in 194 M emulated words on one processor |
+| **C.** P ≠ Q; P's owner ≠ ctx; top at L | The thread migrated, and P saved it when another thread took P's unit | Refused `OtherCPU` (:64): **SIGILL** | Under `VMXsync`: emulate on the area, claim `VMXcpu` = Q |
+| **D.** P ≠ Q; P's owner = ctx; top at L | The thread migrated after the switch-out save (`pcb.c`:142-152; `vec_save` keeps the owner). The likely common case with three processors | Refused `OtherCPU` (:64): **SIGILL** | Under `VMXsync`: emulate on the area, claim `VMXcpu` = Q, compare-and-clear P's owner, as `vec_switch` :1513-1546 does (reason below) |
+| **E.** P ≠ Q; P's owner = ctx; no area at L | Live on P and never saved. Not reachable while `real_ncpus > 1` (`pcb.c`:142) | Refused (`OtherCPU`, :64) | Refuse: P's unit cannot be read from Q |
+| **F.** No area, or the top at another level | VRSAVE was 0 at the save (`vec_save` clears the owner), or first use | Refused `NoSave` or `Level` (:66, :68) | Refuse as today (measured 0). `vec_switch` would initialise the registers, which needs `save_get` |
+| **G.** ctx = 0 | Not reachable (`pcb.c`:236) | Refused `NoContext` (:60) | As today |
+
+**Why D needs the claim.** Without it, the thread could later run on P with P's owner, level and `VMXcpu` all still matching. Then `vmxchkena` on P would pop the updated area and turn VEC on over P's stale registers (`hw_exception.s`:1333-1351). The emulated result would be lost without a trap.
+
+**The hypotheses:**
+
+- **H1: confirmed by the source.**
+  - C and D arise after any migration in which the first vector word on the new processor is one of the 22.
+  - `VMXcpu` changes only by a claim (`vec_switch` :1513, `chkfac` :1263). A claim needs a native vector word or a level exit.
+  - Both states are refused at :64 today, which gives a SIGILL. The rate is unknown.
+- **H2:**
+  - **For today's hook** (it writes only in state A): **open, narrow.** Another processor can be inside a `VMXsync` section on ctx only if it passed its `VMXcpu` check before `chkfac`'s lock-free claim on Q (`hw_exception.s`:1263). I found no path where it would then write ctx's area at L, and none that rules it out.
+  - **For any fix of C and D:** **confirmed as a hazard** unless the fix takes `VMXsync` and claims `VMXcpu`. P's `vec_switch` for the old owner pushes or pops ctx's chain under `VMXsync` (`cswtch.s`:1388-1475). And there is the loss described under D.
+
+**The lock from the trap path is safe in Tiger's own terms.**
+
+- `vec_switch` takes the same lock with interrupts off, in an exception handler (:1477-1503).
+- Holders do short work, with no wait on another processor.
+- A trap from user mode means this processor holds no kernel lock.
+- On a timeout the hook should refuse, with a reason of its own, instead of panicking.
+
+So the alternative (refuse, and let Tiger make the context live first) is not needed. It would also need a stub: on the Xenon the 22 trap as illegal even with VEC off (G13).
+
 ## Next step
 
 - **2026-12-12, the Leopard count** (the lead, 13:38): done, see "AltiVec
@@ -1830,3 +1901,6 @@ bundles and libraries hold **0 words of the 22**: GLEngine 108 AltiVec words, GL
   host that needs neither the owner nor the Xbox.
 - **2026-12-14, R3** (the lead, 15:41): the proposal is written (`altivec/r3-proposal` `f6cd3d4`). Next, only on the
   lead's word: G5 references for V2 (cold, yield, `avtest`), and a check of `platform`'s multi-processor fix.
+- **2026-12-14, step 1 of the multi-processor cold path** (the lead, 16:00): the states are written (section "the cold
+  path on more than one processor"). Next: step 2, the fix on `altivec/mp-cold-fix` from `168611a`, and step 3, the
+  host tests on the PC and the G5.
