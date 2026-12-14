@@ -627,6 +627,28 @@ make -C XenonPlatform OSX_VERSION=tiger DARLING_SHELL= AS=/usr/bin/as \
 
 - Firmware passes no boot-args and the console has no working NVRAM. Test builds enable a feature with a personality property in the test mkext, for example `XenonPmapStats`.
 
+## 2026-12-14: the temperature look during row 104 (`l3s`) and through `gpu`'s OpenGL session; `sc1-look.sh` with a keep mode and row 105's stop limits (host and looks; 10:30 to 10:47 by `date`)
+
+- **Row 104 (the lead's yes of 10:30; `look2.txt`).** `l3s` booted 10:29:33: three processors, the Xenos drivers from the archive, `au11`'s sound. `gpu` held the desk from 10:30, level 2 on, with the owner's look and sound.
+  - 99 reads from 10:30:43 to 10:47:03, none skipped: CPU 68.37 to 72.23 (10:45:03), GPU 64.99 to 68.77 (10:44:52), eDRAM 60.05 to 63.46, chassis 39.40 to 41.44 °C, fan target 27.
+  - The rise is the fresh boot warming up; the GPU's highest is about 1 °C above R1's 67.75.
+  - Stopped at 10:47:12 by its stop file, for the swap below.
+- **Through `gpu`'s session (the lead's yes of 10:42; `look3.txt` from 10:47:12).** `gpu` works alone for some hours on OpenGL for applications on the same boot (App GLD, GUI restarts, no level 2).
+  - `sc1-look.sh` now has `KEEP=1`: it does not end at a release, but 30 min after `gpu`'s last claim, at the stop file, or after 480 min.
+  - With `LIMITS=1` it checks row 105's stop limits on every read: CPU 80.00, GPU 76.00, eDRAM 71.00, chassis 50.00 °C, a rise over 5.00 °C within 60 s, or no good read for 60 s. At the first crossing it writes a LIMIT line and a desk note, then exits 4. Nothing else is done; I then tell the lead.
+  - `gpu` is not one of my linked sessions, so the lead passes the message on; the desk note reaches `gpu` too.
+- **Dry runs with a stub desk and stub sensors (10:43 to 10:47):**
+  - GPU 76.10: LIMIT, exit 4, desk note.
+  - CPU exactly 80.00: LIMIT.
+  - eDRAM 71.00: LIMIT.
+  - chassis 50.00: LIMIT.
+  - CPU +5.01 within 60 s: LIMIT. +5.00: no LIMIT.
+  - The sensor failing: LIMIT after 60 s.
+  - Keep mode across a release, a quiet claim (SKIP) and a re-claim: ended 1 min after the last release (`IDLEEND=1`).
+  - The old mode (no `KEEP`): ends at `gpu`'s release, as before.
+  - One stub fault (no default value once the list ran out) made a first keep-mode case fail on "no good read"; it passed after the stub was fixed.
+- The swap: `look2` ended 10:47:12 and `look3` started at 10:47:12. One logger runs at a time (`pgrep`), from the frozen copy `sc1-look.frozen2.sh` `5d3ce69a…`.
+
 ## 2026-12-14: the lead's answer of 10:15: the temperature look during the owner's level 2 session; I1 as tonight's proposal (row 107); hw27 not next (host and a look; 10:16 to 10:21 by `date`)
 
 **The look (the lead's yes of 10:15):**
