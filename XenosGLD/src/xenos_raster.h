@@ -47,6 +47,7 @@
 #define xenos_raster_h
 #include "xenos_gld_state.h"
 #include "xenos_cmd.h"
+#include "xenos_bands.h"
 #include "xenos_state.h"
 #include "xenos_texture.h"
 #include "xenos_fragment.h"
@@ -65,7 +66,7 @@ enum {
 /* r31 (2026-12-14, queue 122): XR_MAX_VERTICES 3 * 8192 to 3 * 16384, as Chess's frame needs about 32,500 (its board's and its
    reflection's quad strips as triangles); XR_GPU_VERTEX_BYTES, the GPU memory a full frame's vertices take at most (positions,
    coordinates and the clear's rectangle, xenos_raster_vertex_bytes), 1 MiB to 2 MiB. A draw's count is 16 bits: at most 65,535. */
-enum { XR_MAX_VERTICES = 3 * 16384, XR_MAX_BATCHES = 512, XR_VERTEX_BYTES = 32, XR_UV_BYTES = 8, XR_MAX_TEXTURES = 64,
+enum { XR_MAX_VERTICES = 3 * 16384, XR_MAX_BATCHES = 512, XR_VERTEX_BYTES = 32, XR_UV_BYTES = 8, XR_MAX_TEXTURES = 256,
        XR_GPU_VERTEX_BYTES = 2 << 20 };
 /* GL's clear mask bits. */
 enum { XR_CLEAR_COLOR = 0x4000, XR_CLEAR_DEPTH = 0x100, XR_CLEAR_STENCIL = 0x400 };
@@ -118,6 +119,7 @@ typedef struct {
   uint32_t clearColor;               /* ARGB */
   float clearDepth;
   uint32_t vertices, batches;
+  uint32_t bands;                    /* r45: 0 the band plan's own bands; else about this many (xenos_raster_more_bands) */
   XenosRasterVertex vertex[XR_MAX_VERTICES];   /* x, y in picture coordinates from the top left, on the 1/16 grid */
   XenosRasterBatch batch[XR_MAX_BATCHES];
   uint32_t textures, textureBytes;
@@ -185,6 +187,14 @@ uint32_t xenos_raster_texture_bytes(const XenosRaster *r);
 enum { XR_BUILD_OK, XR_BUILD_FRAME, XR_BUILD_TEXTURE_ROOM, XR_BUILD_PLAN, XR_BUILD_REVISION, XR_BUILD_CHAIN_REVISION,
        XR_BUILD_UPLOAD_OVERFLOW, XR_BUILD_SHADERS, XR_BUILD_BAND_OVERFLOW };
 extern uint32_t xenos_raster_build_why, xenos_raster_build_batch;
+
+/* r45: the frame's band plan (its own, or more bands after xenos_raster_more_bands), for the build and the picture's copy alike.
+   0 if no plan fits. */
+int xenos_raster_plan(const XenosRaster *r, XenosBands *plan);
+/* r45: a band longer than one submission (XR_BUILD_BAND_OVERFLOW): plan the frame again with about twice the bands, down to bands
+   of 32 rows; each band builds only the batches whose rows touch it. 1 if there are more bands now (build again from band 0),
+   0 if the bands are already the smallest. */
+int xenos_raster_more_bands(XenosRaster *r);
 
 uint32_t xenos_raster_build(const XenosRaster *r, const XenosRasterMemory *m, XenosCmd *cmd);
 /* The same over several submissions, split between bands: call with *band 0 for the first part (it writes the vertices and the

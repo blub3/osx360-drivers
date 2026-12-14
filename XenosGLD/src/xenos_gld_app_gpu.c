@@ -257,7 +257,8 @@ static int draw(uint32_t context, XenosRaster *r) {
     if (found == NULL || !found->address || found->width != r->width || found->height != r->height) goto done;
     d = *found;
   }
-  if (!xenos_bands_plan(&plan, r->width, r->height, r->usesDepth || r->clearedDepth)) goto done;
+  r->bands = 0;
+  if (!xenos_raster_plan(r, &plan)) goto done;             /* r45: the frame's plan, shared with the build */
   if (xenos_raster_vertex_bytes(r) > kVertexBytes || (xenos_raster_texture_bytes(r) != 0 && !conf.textures) || !ready(plan.destBytes) ||
       !textureRoom(xenos_raster_texture_bytes(r))) {
     if (xenos_raster_texture_bytes(r) != 0) note("app texture memory", xenos_raster_texture_bytes(r), textures.size);
@@ -282,6 +283,16 @@ static int draw(uint32_t context, XenosRaster *r) {
     if (conf.times) t0 = nowMicroseconds();
     words = xenos_raster_build_part(r, &m, &cmd, &band);
     if (conf.times) { t1 = nowMicroseconds(); tBuild += t1 - t0; t0 = t1; }
+    if ((words == 0 || band <= from) && xenos_raster_build_why == XR_BUILD_BAND_OVERFLOW && xenos_raster_more_bands(r) &&
+        xenos_raster_plan(r, &plan) && ready(plan.destBytes)) {      /* the picture's memory for the new plan too */
+      /* r45: a band longer than one submission: the whole frame again with more, smaller bands (the parts already done wrote
+         the picture in the old plan's layout; every band of the new plan writes it again) */
+      const uint32_t w[4] = {context, from, plan.bands, xenos_raster_build_batch};
+      if (say) say('D', "app more bands", w, 4);
+      m.pictureGpu = picture.gpu;                          /* ready may have given the picture new memory */
+      band = 0;
+      continue;
+    }
     if (words == 0 || band <= from) {
       /* r44: the band, the bands, why (XR_BUILD_*), the first batch that did not fit, the batches, the textures */
       const uint32_t w[6] = {from, plan.bands, xenos_raster_build_why, xenos_raster_build_batch, r->batches, r->textures};

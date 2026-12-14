@@ -27,6 +27,7 @@
 #include "XenosCommandCheck.h"
 
 static unsigned gChecks, gFailures;
+static uint32_t gMoreBands, gMostBands, gStillTooLong;   /* r45: frames planned again with more bands, the most, still too long */
 static uint32_t gFewestOver = 0xFFFFFFFFu;   /* r44: the fewest batches before one that did not fit */
 static void expect(int ok, const char *what, uint32_t a, uint32_t b) {
   gChecks++;
@@ -72,6 +73,8 @@ typedef struct {
   int base, usable;
 } TexSlot;
 static TexSlot gTex[3];
+static int gMany;                            /* r45: the many-drawings phase (a game's frame: hundreds of drawings) */
+static uint32_t gAliases;                    /* r45: texture ids per slot (0: one), each a texture of its own to the raster */
 static uint32_t gTexCount;
 static int gRectangles;                      /* the rectangle phase: GL_TEXTURE_RECTANGLE_EXT textures (run g05t) */
 static unsigned gRectDrawings, gRectTaken, gRectOdd, gRectLinear, gRectClamp;
@@ -150,6 +153,12 @@ static void makeTexture(TexSlot *x, uint32_t index, int risky, int base) {
     for (int k = 0; k < 4; k++) t->border[k] = kind == 2 ? 1.0f : 0.0f;
     if (kind == 1) t->border[3] = 1.0f;
   }
+  if (gMany) {                                 /* r45: a game's frame: textures the GPU takes (no GL_CLAMP, no level choice) */
+    if (t->wrapS == 0x2900) t->wrapS = 0x812F;
+    if (t->wrapT == 0x2900) t->wrapT = 0x812F;
+    if (t->minFilter != 0x2600 && t->minFilter != 0x2601) t->minFilter = 0x2601;
+    t->magFilter = t->minFilter;               /* no filter switch under perspective (XT_PERSPECTIVE) */
+  }
   t->pictureBase = 0x10000 * (index + 1);
   x->id = 0x100000 * (index + 1);
   for (uint32_t k = 0; k < t->levels; k++) {
@@ -181,6 +190,8 @@ static const uint8_t *textureMemory(void *context, uint32_t address) {
   if (gBackground && address == kBgAddress) return gBgBytes;
   for (uint32_t i = 0; i < gTexCount; i++) {
     if (address == gTex[i].id) return gTex[i].container;
+    if (gAliases && address > gTex[i].id && address < gTex[i].id + 0x100 * gAliases && (address - gTex[i].id) % 0x100 == 0)
+      return gTex[i].container;                                   /* r45: an alias of this texture */
     if (address > gTex[i].t.pictureBase && address <= gTex[i].t.pictureBase + gTex[i].t.levels) return gTex[i].pictures[address - gTex[i].t.pictureBase - 1];
   }
   return NULL;
@@ -546,7 +557,7 @@ static void randomDrawing(Drawing *d, uint32_t width, uint32_t height, int depth
   d->slot = slots[rnd(7)];
   d->n = d->slot == XR_SLOT_TRIANGLES ? 3 * (1 + rnd(4)) : d->slot == XR_SLOT_QUADS ? 4 * (1 + rnd(3)) :
          d->slot == XR_SLOT_QUAD_STRIP ? 4 + 2 * rnd(4) : 3 + rnd(6);
-  const float cx = (float)rnd(width), cy = (float)rnd(height), size = (float)(4 + rnd(width / 2 + 4)), z0 = (float)rnd(1001) / 1000;
+  const float cx = (float)rnd(width), cy = (float)rnd(height), size = (float)(4 + rnd(gMany ? 48 : width / 2 + 4)), z0 = (float)rnd(1001) / 1000;
   for (uint32_t i = 0; i < d->n; i++) {
     In *v = &d->v[i];
     float x = cx + ((float)rnd(2001) / 1000 - 1) * size, y = cy + ((float)rnd(2001) / 1000 - 1) * size;
@@ -606,7 +617,7 @@ static void randomDrawing(Drawing *d, uint32_t width, uint32_t height, int depth
   if (gTexturing && gTexCount && rnd(2)) {
     static const uint32_t modes[5] = {0x1e01, 0x2100, 0x2101, 0x0be2, 0x0104};
     const TexSlot *x = &gTex[rnd(gTexCount)];
-    const int shared = rnd(3) == 0;
+    const int shared = gMany || rnd(3) == 0;   /* r45: a game's frame draws in few modes (sorted by its shaders) */
     uint32_t mode = shared ? gSharedMode : rnd(5);
     if (!x->usable) return;
     if (mode == 2 && x->base != XT_RGB && x->base != XT_RGBA) mode = 1;      /* DECAL: GL leaves it undefined for the others */
@@ -677,7 +688,7 @@ static int offsetLeaves(const Drawing *d) {
 }
 
 static const char *frame(uint32_t width, uint32_t height, uint32_t seed) {
-  static Drawing drawings[48];
+  static Drawing drawings[480];                /* r45: up to 480 in the many-drawings phase (48 before) */
   static uint8_t bytes[16][256];
   const uint8_t *pointers[16];
   XenosGLDState s;
@@ -685,7 +696,7 @@ static const char *frame(uint32_t width, uint32_t height, uint32_t seed) {
   seedState = seed * 2654435761u + 7;
   const int depthFrame = rnd(3) != 0;
   int borderFrame = 0;                         /* r42: a drawing with GL_CLAMP and a linear filter taken */
-  const uint32_t count = 1 + rnd(seed % 5 == 0 ? 48 : 12);
+  const uint32_t count = gMany ? 300 + rnd(150) : 1 + rnd(seed % 5 == 0 ? 48 : 12);   /* r45: a game's frame in the many phase */
   gTexCount = 0;
   if (gTexturing) {
     const int risky = gBorderPhase ? rnd(4) != 0 : rnd(4) == 0, base = rnd(2) ? (int)rnd(XT_BASES) : -1;   /* r42: GL_CLAMP often */
@@ -766,7 +777,7 @@ static const char *frame(uint32_t width, uint32_t height, uint32_t seed) {
     for (uint32_t k = 0; k < d->n; k++) { vertexBytes(bytes[k], &d->v[k]); pointers[k] = bytes[k]; }
     XenosRasterUnit tu;
     if (d->textured) {
-      tu.id = d->use.tex->id;
+      tu.id = d->use.tex->id + (gAliases ? 0x100 * rnd(gAliases) : 0);   /* r45: one of many ids with the same pictures */
       tu.container = d->use.tex->container;
       tu.unitBias = d->use.unitBias;
       memcpy(tu.envColor, d->use.env, sizeof tu.envColor);
@@ -826,7 +837,8 @@ static const char *frame(uint32_t width, uint32_t height, uint32_t seed) {
   if (borderFrame) gBorderFetchFrames++;
 
   XenosBands plan;
-  xenos_bands_plan(&plan, width, height, gRaster.usesDepth || gRaster.clearedDepth || gRaster.usesStencil || gRaster.clearedStencil);
+  gRaster.bands = 0;
+  xenos_raster_plan(&gRaster, &plan);                    /* r45: the frame's plan, as the build's */
   if (plan.bands > 1) gBands2++;
   memset(gMemory, 0, gMemoryWords * 4);
   XenosRasterMemory m = {0x08210000 + kVertexOffset, 0x08210000 + gPictureOffset, gMemory + kVertexOffset / 4, kCommandOffset - kVertexOffset,
@@ -905,6 +917,18 @@ static const char *frame(uint32_t width, uint32_t height, uint32_t seed) {
         expect(xenos_raster_build_why == XR_BUILD_BAND_OVERFLOW && xenos_raster_build_batch <= gRaster.batches,
                "r44: a band too long is named (why, first batch)", xenos_raster_build_why, xenos_raster_build_batch);
         if (xenos_raster_build_batch < gFewestOver) gFewestOver = xenos_raster_build_batch;
+        /* r45: as the GLD: the whole frame again with more, smaller bands, each building only the batches that reach it */
+        if (xenos_raster_more_bands(&gRaster) && xenos_raster_plan(&gRaster, &plan)) {
+          gMoreBands++;
+          if (plan.bands > gMostBands) gMostBands = plan.bands;
+          band = 0;
+          parts = 0;
+          resolves = 0;
+          firstCapacity = kXenosCheckMaxWords;
+          memset(gModel.owner, 0, sizeof gModel.owner);   /* the new plan places colour and depth anew in EDRAM */
+          continue;
+        }
+        gStillTooLong++;
         return NULL;
       }
       if (words == 0 || band <= from) return "build part";
@@ -1265,8 +1289,9 @@ int main(void) {
            "textured pixels %u, not compared %u (of them a texel choice too close to call %u)\n", gFrames - untexturedFrames, gTexDrawings,
            gTexBatches, gTexMixed, gPixels - untexturedPixels, gTexturedPixels, gUnsure - untexturedUnsure, gTexelEdges);
     printf("  frames longer than one submission (split between bands) %u, with one band longer than a submission (not taken) %u, "
-           "largest submission %u words; the fewest batches before one that did not fit (r44) %u\n  frames refused:", gTexSplit,
-           gTexBandTooLong, gTexWords, gFewestOver);
+           "largest submission %u words; the fewest batches before one that did not fit (r44) %u; planned again with more bands (r45) "
+           "%u times, most bands %u, still too long %u\n  frames refused:", gTexSplit, gTexBandTooLong, gTexWords, gFewestOver,
+           gMoreBands, gMostBands, gStillTooLong);
     for (int r = 1; r < XT_REASONS; r++) if (gTexRefused[r]) printf(" %s %u", xenos_texture_name((XenosTextureReason)r), gTexRefused[r]);
     printf("; modes replace %u modulate %u decal %u blend %u add %u; bases", gTexModes[0], gTexModes[1], gTexModes[2], gTexModes[3], gTexModes[4]);
     for (int b = 0; b < XT_BASES; b++) printf(" %u", gTexBases[b]);
@@ -1497,6 +1522,25 @@ int main(void) {
     gTexturing = gBorderPhase = xenos_texture_border_gpu = gMipGpu = xenos_raster_mip_gpu = 0;
     xenos_texture_border_black = 0;
     gRefLambdaBand = 1e-6;
+    {
+      /* r45: a game's frame (queue 153: Quake 3's frame 4, about 729 calls): 300 to 449 drawings at 640 x 480 with up to 120
+         textures (aliases of the three), so a band is longer than one submission and the frame is planned again with more
+         bands, each building only the batches that reach it. */
+      const unsigned moreBefore = gMoreBands, stillBefore = gStillTooLong, framesBefore45 = gFrames;
+      gTexturing = gMany = 1;
+      gAliases = 40;
+      for (uint32_t seed = 1; seed <= 24; seed++) {
+        const char *problem = frame(640, 480, 14000 + seed);
+        if (problem) printf("  many 640x480 seed %u: %s\n", 14000 + seed, problem);
+        expect(problem == NULL, "r45: a game's frame", 14000 + seed, 0);
+      }
+      gTexturing = gMany = 0;
+      gAliases = 0;
+      printf("a game's frame (r45): frames compared %u of 24, planned again with more bands %u times, still too long %u\n",
+             gFrames - framesBefore45, gMoreBands - moreBefore, gStillTooLong - stillBefore);
+      expect(gMoreBands - moreBefore >= 12, "r45: game frames planned again with more bands", gMoreBands - moreBefore, 12);
+      expect(gFrames - framesBefore45 >= 18, "r45: most game frames compared", gFrames - framesBefore45, 18);
+    }
     printf("GL_CLAMP on the GPU (r42): drawings taken with GL_CLAMP and a linear filter %u, in %u frames; frames compared %u, "
            "pixels %u; refused XT_BORDER %u (a border neither black nor white)\n", gBorderTaken, gBorderFetchFrames,
            gFrames - framesBefore, gPixels - pixelsBefore, gTexRefused[XT_BORDER]);

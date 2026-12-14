@@ -133,6 +133,30 @@ The tasks of `docs/GPU-DRIVER-ROADMAP.md`. Update a row exactly as the rows abov
 
 Newest first.
 
+### 2026-12-14 23:15–23:35: the lead's night order renewed; r44 on the G5; r45 in progress (more bands), not finished
+
+- **r44** on the G5 (`d8efe68`, md5 a466efca): 35 PASS lines, 0 FAIL.
+- **Row 153 explained (host):** buildPart's other ways to give 0 are ruled out from the log and the code (the background
+  path sets the clear; texture room logs its own line). What is left: a band longer than one submission (most likely),
+  or a texture revised mid-frame. Words a batch: about 20 when nothing switches; about 150 with a shader switch (load
+  62, constants 66: a whole group of 16, as the 2D path was proven); 8 for a texture constant; 2 for a wait.
+- **Proposal sent to the lead (23:16), no answer yet:** B, more and smaller bands when a band does not fit, each band
+  building only the batches that reach its rows; C, a clean refusal as backstop; XR_MAX_TEXTURES 64 to 256.
+- **r45, uncommitted work, then committed as WIP (see git):** xenos_raster_plan (one plan for the build and the copy),
+  xenos_raster_more_bands (twice the bands, down to 32 rows), per-band culling by the batch's vertex rows; the GLD
+  restarts the frame with more bands on BAND_OVERFLOW (the picture's memory and address checked again).
+  XR_MAX_TEXTURES 256. test-raster: a "game's frame" phase (640x480, 300 to 449 local drawings, 120 texture ids).
+- **Found:** the test model kept EDRAM tile owners across a re-plan (fixed in the test). With local drawings, 9 of 24
+  game frames fit and are compared; one has 4 pixels 1 to 2 steps off (seed 14001, not explained); 15 are still too
+  long at 15 bands. More bands alone do not carry a game frame when nearly every batch switches texture, state or
+  shader. test-raster FAILS (2 failures, both in this phase); not built on the G5; never on the hardware.
+- **Next step:** (1) Find seed 14001's 4 pixels (a tie the reference does not mark, or a culling error: compare with
+  culling off). (2) Cut the words a switch costs. Ideas, unproven on the hardware: no constants reload when the
+  environment is unchanged; fewer shader variants (RGB against RGBA by the fetch constant's swizzle, named in Xenia);
+  shaders kept in instruction memory. Each needs a console check, so it goes to the lead first. (3) C, the backstop:
+  refuse a frame at record time when a band cannot fit even at 32 rows, so no failure line comes. No hardware row
+  before the lead's decision and a passing host and G5 build (night stop rule).
+
 ### 2026-12-14 22:38–23:15: queue row 153 (Quake 3 on r43), the stop rule, App GLD r44
 
 - **Row 153** (r43, the owner at the console, from 22:56:21): the XT_BORDER refusal is gone. Frame 4 is now refused
@@ -147,7 +171,7 @@ Newest first.
 - **r44** (`d8efe68`): the line names its cause and its counts: band, bands, why (XR_BUILD_*), the first batch that did
   not fit, batches, textures. Host: test-raster PASS; the bands too long are named BAND_OVERFLOW, and one overflowed
   after 41 textured batches (about 100 words each). The G5 build runs.
-- **Next step:** tell the lead r44's G5 result, and propose one diagnostic row (as 153, on r44) to read the line's
+- **Was next step:** tell the lead r44's G5 result, and propose one diagnostic row (as 153, on r44) to read the line's
   numbers. That row needs the lead's word under the stop rule. The fix is a design choice for the lead: a band over
   several submissions (the EDRAM is not kept between submissions: another client may use it), smaller bands with
   batches culled to their rows, fewer words a batch, and more than 64 textures a frame.

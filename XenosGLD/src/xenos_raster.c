@@ -48,6 +48,7 @@ void xenos_raster_begin(XenosRaster *r, uint32_t width, uint32_t height) {
   r->height = height;
   r->reason = width == 0 || height == 0 || width > XENOS_BANDS_MAX_SIDE || height > XENOS_BANDS_MAX_SIDE ? XR_SIZE : XR_OK;
   r->drawn = r->refusedAt = 0;
+  r->bands = 0;                                  /* r45 */
   r->cleared = r->clearedDepth = r->usesDepth = 0;
   r->clearedStencil = r->usesStencil = 0;
   r->clearStencil = 0;
@@ -671,6 +672,41 @@ static void bandBegin(XenosCmd *cmd, const XenosBands *plan, uint32_t band, floa
    that starts with a later band needs only the memory the first part wrote and synced. *band moves to the first band not built. */
 uint32_t xenos_raster_build_why, xenos_raster_build_batch;
 
+int xenos_raster_plan(const XenosRaster *r, XenosBands *plan) {
+  const int depth = r->usesDepth || r->clearedDepth || r->usesStencil || r->clearedStencil;
+  return r->bands ? xenos_bands_plan_forced(plan, r->width, r->height, depth, r->bands) : xenos_bands_plan(plan, r->width, r->height, depth);
+}
+
+int xenos_raster_more_bands(XenosRaster *r) {
+  XenosBands plan;
+  const uint32_t most = (r->height + 31) / 32;
+  uint32_t want;
+  if (!xenos_raster_plan(r, &plan) || plan.bands >= most) return 0;
+  want = plan.bands * 2 > most ? most : plan.bands * 2;
+  for (; want <= most; want++) {                 /* the forced plan gives about this many: the first that has more */
+    XenosBands next;
+    const uint32_t keep = r->bands;
+    r->bands = want;
+    if (xenos_raster_plan(r, &next) && next.bands > plan.bands) return 1;
+    r->bands = keep;
+  }
+  return 0;
+}
+
+/* r45: the picture rows a batch's triangles can touch: from its vertices' y (picture coordinates from the top, clipped by
+   GLEngine), widened by a row each way. */
+static void batchRows(const XenosRaster *r, const XenosRasterBatch *b, uint32_t *top, uint32_t *bottom) {
+  float lo = 1e30f, hi = -1e30f;
+  uint32_t i;
+  for (i = b->first; i < b->first + b->count && i < r->vertices; i++) {
+    if (r->vertex[i].y < lo) lo = r->vertex[i].y;
+    if (r->vertex[i].y > hi) hi = r->vertex[i].y;
+  }
+  if (hi < lo || lo != lo || hi != hi) { *top = 0; *bottom = r->height; return; }    /* none, or not a number: every row */
+  *top = lo < 1 ? 0 : lo >= (float)r->height ? r->height : (uint32_t)lo - 1;
+  *bottom = hi + 2 >= (float)r->height ? r->height : hi < 0 ? 0 : (uint32_t)hi + 2;
+}
+
 /* r44: a 0 from buildPart says why in xenos_raster_build_why (XR_BUILD_*), and for a band that does not fit, the first batch
    whose words did not fit in xenos_raster_build_batch (r->batches: it was the band's end) */
 #define BUILD_FAIL(why) do { xenos_raster_build_why = (why); return 0; } while (0)
@@ -691,8 +727,7 @@ static uint32_t buildPart(const XenosRaster *r, const XenosRasterMemory *m, Xeno
   xenos_raster_build_batch = 0;
   if (r->reason != XR_OK || !r->cleared || m->vertexBytes < xenos_raster_vertex_bytes(r)) BUILD_FAIL(XR_BUILD_FRAME);
   if (r->textures && (m->textureBytes < r->textureBytes || m->memory == NULL || m->textureCpu == NULL)) BUILD_FAIL(XR_BUILD_TEXTURE_ROOM);
-  if (!xenos_bands_plan(&plan, r->width, r->height, r->usesDepth || r->clearedDepth || r->usesStencil || r->clearedStencil) ||
-      *bandAt >= plan.bands) BUILD_FAIL(XR_BUILD_PLAN);
+  if (!xenos_raster_plan(r, &plan) || *bandAt >= plan.bands) BUILD_FAIL(XR_BUILD_PLAN);
   xenos_state_default(&base, r->width, plan.bandRows);
   base.directXClip = 1;
   clearing = base;
@@ -769,6 +804,11 @@ static uint32_t buildPart(const XenosRaster *r, const XenosRasterMemory *m, Xeno
       XenosState s = batch->state;
       const uint32_t t = s.scissorTop > top ? s.scissorTop : top, e = s.scissorBottom < top + rows ? s.scissorBottom : top + rows;
       if (t >= e || s.scissorLeft >= s.scissorRight) continue;
+      if (plan.bands > 1) {                  /* r45: a batch whose triangles do not reach this band's rows is not built here */
+        uint32_t bt, bb;
+        batchRows(r, batch, &bt, &bb);
+        if (bb <= top || bt >= top + rows) continue;
+      }
       s.scissorTop = (uint16_t)(t - top);
       s.scissorBottom = (uint16_t)(e - top);
       /* The shaders, switched only between batches that need others; the GPU idle first [to optimize later: the wait]. */
