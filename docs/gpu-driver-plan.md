@@ -167,7 +167,7 @@ shown no stall for a GUI restart under the saver. main (`d0597a3`, the saver gua
   305 frames are Apple's with reason XR_NO_CLEAR: Quake 3 begins a frame without a colour clear. With the logging GLD the
   game ran 0.87 frames per second (1.32 without).
 
-- **r36 design (host, 18:55; frames that begin without a colour clear, Quake 3's case):**
+- **r36 design (host, 18:50; frames that begin without a colour clear, Quake 3's case):**
   - When a frame's first drawing comes with no colour clear and the conf says `background on` (default off), the recorder
     marks the frame `background` and counts it as colour-cleared. Depth and stencil keep their own rules (a depth test
     without a depth clear stays XR_NO_CLEAR).
