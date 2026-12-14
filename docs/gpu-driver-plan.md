@@ -133,6 +133,37 @@ The tasks of `docs/GPU-DRIVER-ROADMAP.md`. Update a row exactly as the rows abov
 
 Newest first.
 
+### 2026-12-14 23:55 to 2026-12-15 00:30: C built; two word cuts behind switches; switch-scene; G5 r45 PASS
+
+- **C** (`9358494`): every batch is counted as it is taken, in the bands of the finest plan (32 rows), with the code
+  buildPart emits. buildPart's per-band and per-batch parts are factored out for that: bandOpen, bandClose, uploadSyncs,
+  emitBatch. A batch that would make a band longer than 4,096 words (with a 64-word margin) is refused as "too long" (reason
+  17), with the words wanted and the band, and the glue's move builds the frame taken so far. Found and fixed on the way,
+  older than r45: a drawing refused at a later triangle left its first triangles in the batches, and a move drew vertices
+  never written. xenos_raster_draw now puts the batches back. The GLD logs "app bands" per frame (bands, parts, the fullest
+  band, extra band memberships, batches, C's words wanted and band).
+- **Decision 48** (the lead, on the earlier report): seed 14001 before any game row (done: float precision); the words per
+  switch: first the GLD's own two cuts, each with a scene row, the part on against off, no word needed before; shaders kept in
+  instruction memory host only tonight (the sources name no way to select a loaded program: not built).
+- **The two cuts, each behind a configuration line, default off:**
+  - `programs shared` (`39b7ce3`): RGB and LUMINANCE batches take the RGBA program (r45 step 2).
+  - `constants keep` (`b3e051f`): the band remembers the constant image last sent and sends it only when it differs.
+    Unknown on the chip: whether INVALIDATE_STATE 0x300 or a shader load clears the ALU constants.
+  - Host, the made-up game frames: C refused 17 of 24 with both off, 3 with both on.
+- **switch-scene** (`fc217d2`): 8 x 8 textured quads switching base, mode and colour quad by quad, with the environment colour
+  held for each row; six frames through mf.sh; switch-scene.py compares two runs' GPU frames byte for byte. Built on the G5
+  (md5 5b0293d5); dry run behind the fake ssh: 0 calls.
+- **G5:** r45 (`9358494`) 35 PASS lines, 0 FAIL (test-raster PASS, 6,065 checks), 23:51 to 00:27 (test-raster takes most of
+  it). r45c (`fc217d2`) building from 00:27.
+- **Next step:**
+  1. When r45c passes on the G5, write queue rows 158 and 159 (read the last row first), criteria first:
+     - 158, switch-scene: three runs (both parts off, `programs shared`, `constants keep`); each part's GPU frames byte for
+       byte equal to off's.
+     - 159, Quake 3's timedemo on r45c, with the parts that passed on; criteria as decision 47 (b).
+     Dry-run, claim, run from frozen copies, release, one message to the lead after each.
+  2. Raise XR_MAX_BATCHES (512) if 159 shows "too many" as the next blocker.
+  3. Shaders in instruction memory: host only (decision 48 c).
+
 ### 2026-12-14 23:45–23:55: seed 14001 explained (float precision at huge coordinates); C designed
 
 - **Seed 14001:** the one drawing at 208,90 is a 32x4 INTENSITY texture with LINEAR filtering and REPLACE, s
@@ -149,7 +180,7 @@ Newest first.
   - In addBatch, run emitBatch into a scratch command buffer for each strip the batch (or a joined piece) reaches. When
     a strip's words plus the band's own words (clear, begin, resolve: measured) pass 4,096, refuse with XR_TOO_LONG
     before the batch is kept, so the move always fits. Count-only use needs no texture upload.
-- **Next step:**
+- **Was next step:**
   1. Build C as above, with a test-raster check that no frame is "still too long" at build time, and the game phase
      reporting fits and C's refusals instead of a fit target.
   2. Measure in the game phase where a band's words go, and cut the largest part that needs no new chip behaviour.
