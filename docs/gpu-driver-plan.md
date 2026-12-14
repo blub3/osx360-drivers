@@ -133,6 +133,22 @@ The tasks of `docs/GPU-DRIVER-ROADMAP.md`. Update a row exactly as the rows abov
 
 Newest first.
 
+### 2026-12-14 22:28–22:36: decisions 45 and 46, queue row 151, App GLD r43
+
+- **Decisions 45 and 46** (the lead): row 150's (3) is judged against the G5 (section 11), and passes. `border gpu`,
+  GL's rule, is the App GLD's edge rule; no clamp-to-edge variant. In game rows, the pixels of GL_CLAMP drawings within
+  one texel of an edge are counted apart.
+- **Row 151** (Quake 3 on r42 with `border gpu`): 1 GPU frame again, and frame 4 still refused XT_BORDER. 0 failure
+  lines, HEALTH PASS, wired 10,304.
+- **The cause:** Quake 3's lightmaps are RGB. For an RGB base GL turns the black border into (0, 0, 0, 1), and r42
+  compared that with the hardware black (alpha 0). The fragment program never reads the texel's alpha for RGB and
+  LUMINANCE (stage's rgbBase), so **r43** (`8154ba1`) compares only R, G, B there. Host: test-raster PASS, 837
+  GL_CLAMP drawings taken (was 816); test-texture and test-fragment PASS. The G5 build runs.
+- **Next step:** after the G5 build passes, write its md5 into queue row 153 (Q7, Quake 3 on r43; input has row 152).
+  Dry-run it from scratchpad/frozen/q3-153, run it in the slot the lead names, and send the lead one message. Then
+  decision 43(d) on the host (the model takes the chip's level rule), then the owner's eye on the game, with 2 minutes'
+  notice to the lead.
+
 ### 2026-12-14 22:25–22:30: queue row 150 (GL_CLAMP on the GPU) and the G5's reference
 
 - **Row 150** (r42, `border gpu`, l3s boot of 21:11:22): the GPU's three frames are within 1 of GL's GL_CLAMP rule
@@ -142,7 +158,7 @@ Newest first.
   frames, so (3) is with the lead.
 - **The G5** (Quadro FX 4500, clamp-edge in an FBO, `11e74d7`): within 1 of GL's rule, and within 1 of the Xbox GPU.
   A real Mac and the Xbox agree; Apple's software renderer on Tiger is the odd one.
-- **Next step:** row 151 (Quake 3 on r42 with `border gpu`) when the lead decides on row 150's (3) and names a slot.
+- **Was next step:** row 151 (Quake 3 on r42 with `border gpu`) when the lead decides on row 150's (3) and names a slot.
   It runs from the frozen copy scratchpad/frozen/q3-151 (Q3_OUT=q3-151, Q3_APP quoted '~/osx360-build/gpu/r42-out/
   GLDriverXenosAppG', md5 23319a8b). Then decision 43(d) on the host (the model takes the chip's level rule), and
   counting the GL_CLAMP edge pixels apart in game rows if the lead agrees. Then the owner's eye on the game, with
