@@ -133,6 +133,30 @@ The tasks of `docs/GPU-DRIVER-ROADMAP.md`. Update a row exactly as the rows abov
 
 Newest first.
 
+### 2026-12-14 21:20–21:47: decisions 42 and 43, the G5's reference, rows 147 and 148
+
+- **Decision 42** (the lead): the band's share is reported, not a gate; the gate is the calibration scene. **Decision 43**
+  (21:33): the gate is the interval GL allows for rho, with the G5's GPU as the reference.
+- **The specification's text** (GL 2.1, section 3.8.8, p. 174, the Khronos PDF, read as text only): rho may be replaced
+  by f, continuous and monotonically increasing in each derivative's size, with max(m_u, m_v) <= f <= m_u + m_v,
+  m_u = max(|du/dx|, |du/dy|). The level rule (3.27) and c = 0 for LINEAR_MIPMAP_NEAREST (3.8.9) are as the analysis had.
+- **mip-floor** (`71650b7`, `8791a45`): a third pose (rolled 45 degrees), twelve frames, the control per pose
+  (`enter 3`), decision 42's and 43's numbers per frame. Self-test PASS: a chip at either bound of the interval is 0
+  outside it.
+- **The G5's GPU** (Quadro FX 4500): outside the interval by more than 0.05 on 0.045 %, 0.145 %, 9.181 % of the floor
+  pixels (poses A, B, C). At 45 degrees it switches at GL lambda k - 0.05, beyond the interval's top. A real Mac fails a
+  0.1 % gate on two poses; told to the lead.
+- **Row 147** (21:39, PASS): the Xenos takes the mip chain; 0 pixels of a wrong colour; outside the interval by more
+  than 0.05 on 0.000 %, 0.003 %, 0.029 %; a steady early switch (about k + 0.42, k + 0.28 to 0.36 at the top levels),
+  no scatter. Apple's renderer: 0.000 %, 0.007 %, 0.728 %. GPU frames 22.3 to 23.4 ms.
+- **Row 148** (21:43, FAIL on (1)): Quake 3 with `mipmaps gpu`: still 1 GPU frame, but the refusal moved from
+  XT_PERSPECTIVE to XT_BORDER: GL_CLAMP with a LINEAR filter.
+- **Next step:** (1) GL_CLAMP with LINEAR filtering on the GPU: the fetch constant's "clamp to halfway" mode and its
+  border colour (Xenia's `xenos.h`), off by default, with the host model and the reference; a calibration scene on the
+  console (a clamped texture's edges against Apple's renderer) before Quake 3 again. (2) Decision 43(d): the host model
+  takes the chip's measured level rule. (3) The owner's eye on the game. (4) The timed Chess row; the edge rows of 136
+  and 138.
+
 ### 2026-12-14 20:55–21:20: decision 41 (the lead's yes to "mipmaps gpu"), mip-floor, r41
 
 - **Decision 41** (the lead, 20:33): yes to `mipmaps gpu`, with five conditions. (1) It is off by default. (2) Only
@@ -156,7 +180,7 @@ Newest first.
   of them near a switch. It is estimated at n² sub-triangle centroids per triangle. Over 21 million pixels of random
   perspective triangles it reads 8.38 % against 8.33 % counted per pixel; each block of 50 triangles is within 1
   point.
-- **Next step:** (1) r41 and the new mip-floor on the G5. (2) When the lead says the Xbox is free (the network
+- **Was next step:** (1) r41 and the new mip-floor on the G5. (2) When the lead says the Xbox is free (the network
   sitting, then the new `l3s` boot): the mip-floor row (condition 4), then Quake 3 with `mipmaps gpu` (row 141's
   configuration plus `mipmaps gpu` and `times on`), for the band and the GPU frames. (3) The owner's eye on the game
   (condition 5). (4) The timed Chess row, and the edge rows of rows 136 and 138.
