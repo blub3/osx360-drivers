@@ -156,8 +156,12 @@ Newest first.
   1. Seed 14001, the trace so far (a scratch build that prints the reference's writes at 208,90): one drawing only.
      It is source b0b0b0b0, blend SRC_ALPHA / ONE_MINUS_SRC_ALPHA, over the clear colour 573327b2, not marked unsure
      (no texel edge, no tie, no alpha test). Reference 89 86 b1, model 88 84 b0: the model is 1 to 2 lower in every
-     channel. Next, print the model's fragment colour for that drawing (the texture sample and the program's output)
-     and find which side rounds otherwise. Then fix the model or the reference, so test-raster can pass.
+     channel. Solved backwards, the model's result is exactly the blend of a source 0xafafafaf (reference 0xb0b0b0b0); both
+     blends are the same 8-bit math (blendChannel, blendRef). So the difference is one step in the fragment colour:
+     texture filtering or the program, not the blend. Next, print that drawing's mode, filter, texel values and
+     coordinates on both sides (the model's sampleGL/runProgram, the reference's texel). Find whether the reference
+     should mark it unsure (a texel-weight tie under the hardware's filter precision) or one side is wrong. Then fix
+     it, so test-raster can pass.
   2. Measure where a game-phase band's words go (shader switches, constants, textures, state) and cut the largest
      part that needs no new chip behaviour.
   3. C, the backstop: a record-time word estimate per 32-row band, refusing cleanly (XR_TOO_LONG).
