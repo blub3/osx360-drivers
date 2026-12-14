@@ -2146,10 +2146,55 @@ From the lead (not my run): on `lap1`, Leopard 10.5.8 on the Xbox, hand-loaded o
   23:29). What stands is what the machine showed: loaded, device and engine, the marked
   personality started, `say` and `afplay` exit 0, the time base learned.
 
-### Next step
+### Next step (superseded at 14:22 on 2026-12-14 below)
 
 **Owed: the listening check on Leopard** at a later Leopard start, with the owner's sound system
 confirmed on first (for example a sound under Tiger the same evening, heard by the owner). A queue
 row of mine for it: over SSH, the installed copy loaded by itself, the time base line, the round
 of five (whole and clean), and the tone test when it exists. The merge check of
 `audio/main-au11` is the lead's.
+
+## 2026-12-14 14:22: R-AU, the time base by one sound on the default `l3s` (firmware's row 106)
+
+The lead asked (14:17) why the `l3s` boot of 10:29:33 has no "Time base from the audio clock"
+line. The owner listened to sound on that boot from 10:35 to 10:42. My answer came from the source
+(`audio/main-au11` = main, exec `5b64665b`):
+
+- `learnTimeBase` runs at every engine stop (`stopAudio`) until a time base is known. It is not
+  behind TestKnobs.
+- A run counts only with all four of these: 9 to 200 wraps (3.1 to 68.3 s of engine run), no wrap
+  missed, the longest timer gap at most 1 % of the span, and a result of 45 to 55 M.
+- The first run that counts writes one line, once per boot. A refused run of 9 to 200 wraps
+  writes "run N not used" (the first 8 refusals only). A run under 9 or over 200 wraps writes
+  nothing.
+- So the likely cause on that boot: the movie and iTunes made runs over 200 wraps, and a lone
+  alert sound probably makes one under 9 wraps (not measured). It is also possible that the line
+  came early and was lost with the boot's first lines (`firmware`'s notes, 14:16).
+
+The lead's yes (after 14:17): one sound as my own test under my own claim when the desk is free.
+Nothing loaded, nothing changed, no key, the volume as set (the owner is away; the sound system may
+be on). The value goes to the lead and to `firmware`'s notes as R-AU.
+
+**Criteria, written before the run (14:22):**
+
+- **C1, a clean start:** no player process (iTunes, QuickTime Player, DVD Player, afplay, say,
+  Front Row), and XenonAudioEngine's `IOAudioEngineState` 0 before the sound; wait up to 20 s for a
+  run-on to end, otherwise abort.
+- **C2, the run's length:** one `say` (the fox sentence seven times, about 30 s), exit 0. The
+  engine stop is seen in `ioreg` 1 to 6 s after `say` ends. The engine run (from `say`'s start to
+  the stop) is 20 to 66 s, so 9 to 200 wraps.
+- **Result, one of three:**
+  - (a) a line "Time base from the audio clock: T ticks/s (run N, W wraps, mean period P …)" with
+    W within ±3 of the run's seconds / 0.3413. Then R-AU = P × 375 / 128 (finer than T, which
+    steps by 375).
+  - (b) a "not used" line: the reason is reported; no R-AU.
+  - (c) no line: the time base was learned earlier this boot and its line was lost. No R-AU on
+    this boot.
+- **C3, nothing broken:** WindowServer, Finder and Dock still run, and SSH answers.
+
+**The property for the next build (the lead: "keep it on a branch"):** `audio/au12-timebase-prop`
+`7aca2a4`, from main. When a run counts, it sets two properties on XenonAudioDevice:
+`XenonAudioTimeBase` (T) and `XenonAudioTimeBaseWrapPeriod` (P). A look with `ioreg` then reads
+them. On the G5 it builds clean: exec `21bf7db3`, 103,232 bytes. Its 562 undefined symbols are
+identical to au11's (the setProperty overload was already imported). The plist is unchanged
+(`1d3b846c`). No archive and no sitting for it alone.
