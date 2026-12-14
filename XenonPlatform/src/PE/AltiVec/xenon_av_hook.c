@@ -7,13 +7,18 @@
  *             low word at +4), save_vscr +0x1C0 (word 3 at +0x1CC)
  *   thread:   per_proc +0x200 (ACT_PER_PROC), curctx +0x1B0; SPRG1 is the current thread
  *   per_proc: cpu_number +0x0 (16 bits), spcFlags +0x14, VMX_owner +0x34
- *   facility_context: VMXcpu +0x18
+ *   facility_context: VMXsave +0x10, VMXlevel +0x14, VMXcpu +0x18, VMXsync +0x1C
+ *   PerProcTable: 16 bytes an entry, ppe_vaddr +0xC (the cold path on more than one processor;
+ *             checked in the kernel's own words by xav_find_sync before the key is honoured)
  * The registers are reached in the unit ("way 2"): the trapping code had MSR[VEC] on, and with
  * interrupts off nothing saves or changes the unit until the hook returns.
  *
  * No kernel import, no 64-bit division, no floating point. Built into the kext with the host
  * test (test/xav_test.c) compiling the same file with XAV_HOST_TEST and its own xav_hw_*.
  */
+#ifndef XAV_HOST_TEST
+#define XAV_SYNC_PRIMITIVES             /* xav_sync_* from xenon_av_hook.h: the lock, the claim, the clear */
+#endif
 #include "av_emu.h"
 #include "xenon_av_hook.h"
 
@@ -35,6 +40,13 @@
                                           (cswtch.s:1549, 2171: v31 = 0x7FFFDEAD in all four words) */
 
 #define XAV_PP_SPCFLAGS    0x14
+#define XAV_PP_VMXOWNER    0x34
+#define XAV_FC_VMXSAVE     0x10        /* thread.h: facility_context.VMXsave */
+#define XAV_FC_VMXCPU      0x18
+#define XAV_FC_VMXSYNC     0x1C        /* vec_switch: addi r15,r22,0x1C (la r15,VMXsync(r22)) */
+#define XAV_PPE_SIZE       16          /* PerProcTable entry (toss_live_vec: mulli r11,r11,0x10) */
+#define XAV_PPE_VADDR      0x0C        /* ppe_vaddr (toss_live_vec: lwz r11,0xC(r11)) */
+#define XAV_SYNC_TICKS     50000u      /* the longest wait for VMXsync: 1 ms of Xenon's 50 MHz timebase */
 
 #define XAV_SRR1_PRG_ILL   0x00080000u /* proc_reg.h: SRR1_PRG_ILL_INS, bit 12 */
 #define XAV_MSR_VEC        0x02000000u
@@ -50,8 +62,11 @@ struct xav_counters xav_count[XAV_MAX_CPUS];
 unsigned int        xav_cold_enabled = 0;
 
 /*
- * The cold case's conditions, pure: the context exists, is not this processor's VMX_owner, was
- * last live on this processor (so on no other), and its top VMXsave area is at the trap's level.
+ * The cold case's conditions, pure, read under the context's VMXsync: the context exists, is not
+ * this processor's VMX_owner, and its top VMXsave area is at the trap's level. VMXcpu may name
+ * another processor (the thread moved since its registers were saved): the caller claims the
+ * context then; only a number the per_proc table cannot hold is refused. (Up to 0.0.5d28 any
+ * other processor was refused as XAV_C_OTHER_CPU.)
  */
 unsigned long xav_cold_pick(unsigned int ctx, unsigned int owner, unsigned int ctx_cpu, unsigned int cpu,
                             unsigned int top, unsigned int top_level, unsigned int level, unsigned int *why)
@@ -60,12 +75,12 @@ unsigned long xav_cold_pick(unsigned int ctx, unsigned int owner, unsigned int c
         *why = XAV_C_NO_CONTEXT;
     else if (owner == ctx)
         *why = XAV_C_LIVE_HERE;
-    else if (ctx_cpu != cpu)
-        *why = XAV_C_OTHER_CPU;
     else if (top == 0)
         *why = XAV_C_NO_SAVE;
     else if (top_level != level)
         *why = XAV_C_LEVEL;
+    else if ((ctx_cpu != cpu) && (ctx_cpu >= XAV_MAX_CPUS))
+        *why = XAV_C_BAD_CPU;
     else
         return top;
     return 0;
@@ -134,12 +149,55 @@ int xav_find_thread_offsets(const volatile unsigned int *code, unsigned int *per
     return 1;
 }
 
+/* ------------------------------------- the lock and the per_proc table, from Tiger's words (pure) */
+
+/*
+ * vec_switch addresses the old owner's lock in its first words; toss_live_vec (cswtch.s:1724-1741,
+ * tlvnotours) finds the processor a context was live on in seven words in a row. Both read with
+ * otool on the G5 in Tiger's and Leopard 10.5.8's kernels, the same words but the table's address:
+ *   lwz r11,0x18(r3)     VMXcpu
+ *   lis r12,hi           PerProcTable (Tiger 0x0036, Leopard 0x0042)
+ *   mulli r11,r11,0x10   ppeSize
+ *   ori r12,r12,lo       PerProcTable (Tiger 0x5000, Leopard 0xB000)
+ *   li r10,0x34          VMXowner
+ *   add r11,r12,r11
+ *   lwz r11,0xC(r11)     ppe_vaddr
+ */
+unsigned int xav_per_proc_table = 0;
+
+#define XAV_W_ADDI_R15_R22_1C  0x39F6001Cu     /* addi r15,r22,0x1C: la r15,VMXsync(r22) */
+#define XAV_W_LWZ_R11_18_R3    0x81630018u     /* lwz r11,0x18(r3) */
+#define XAV_W_LIS_R12          0x3D800000u     /* lis r12,hi */
+#define XAV_W_MULLI_R11_10     0x1D6B0010u     /* mulli r11,r11,0x10 */
+#define XAV_W_ORI_R12_R12      0x618C0000u     /* ori r12,r12,lo */
+#define XAV_W_LI_R10_34        0x39400034u     /* li r10,0x34 */
+#define XAV_W_ADD_R11_R12_R11  0x7D6C5A14u     /* add r11,r12,r11 */
+#define XAV_W_LWZ_R11_C_R11    0x816B000Cu     /* lwz r11,0xC(r11) */
+#define XAV_TLV_WORDS          48              /* toss_live_vec is 40 words in both kernels */
+
+int xav_find_sync(const volatile unsigned int *vs, const volatile unsigned int *tlv,
+                  unsigned int per_proc_table_symbol, unsigned int *per_proc_table)
+{
+    unsigned int i, n_sync = 0, n_seq = 0, table = 0;
+
+    for (i = 0; i < XAV_VS_WORDS; i++)
+        n_sync += (vs[i] == XAV_W_ADDI_R15_R22_1C);
+    for (i = 0; i + 7 <= XAV_TLV_WORDS; i++)
+        if ((tlv[i] == XAV_W_LWZ_R11_18_R3) && ((tlv[i + 1] & 0xFFFF0000u) == XAV_W_LIS_R12) &&
+            (tlv[i + 2] == XAV_W_MULLI_R11_10) && ((tlv[i + 3] & 0xFFFF0000u) == XAV_W_ORI_R12_R12) &&
+            (tlv[i + 4] == XAV_W_LI_R10_34) && (tlv[i + 5] == XAV_W_ADD_R11_R12_R11) &&
+            (tlv[i + 6] == XAV_W_LWZ_R11_C_R11)) {
+            table = ((tlv[i + 1] & 0xFFFFu) << 16) | (tlv[i + 3] & 0xFFFFu);
+            n_seq++;
+        }
+    if ((n_sync != 1) || (n_seq != 1) || (table == 0) || (table != per_proc_table_symbol))
+        return 0;
+    *per_proc_table = table;
+    return 1;
+}
+
 #ifndef XAV_HOST_TEST
 /* ------------------------------------------------------------------ the hardware, PowerPC only */
-
-#define XAV_PP_VMXOWNER    0x34
-#define XAV_FC_VMXCPU      0x18
-#define XAV_FC_VMXSAVE     0x10        /* thread.h: facility_context.VMXsave */
 
 /*
  * Stubs, written as words so that nothing is compiled with -maltivec. Each table entry is two
@@ -327,24 +385,40 @@ static inline int xav_hw_owner(volatile unsigned char *pp)
            (R32(ctx, XAV_FC_VMXCPU) == xav_hw_cpu(pp));
 }
 
-/*
- * User mode, VEC off (the cold case): the thread's saved vector context, if vec_switch would load
- * it at this level (cswtch.s:1554-1559: the top VMXsave area's SAVlevel is the current level, the
- * trap savearea's SAVprev) and it is live nowhere (not this processor's VMX_owner, and VMXcpu is
- * this processor, so no other processor holds it). Otherwise 0, and the trap is refused as before.
- */
-static inline volatile unsigned char *xav_hw_cold_area(volatile unsigned char *pp, void *ssp, unsigned int *why)
+/* The cold case's memory: kernel addresses, 32 bits. */
+static inline unsigned int xav_hw_curctx(void)
 {
-    unsigned int ctx = R32(xav_hw_sprg1(), xav_act_curctx), top;
+    return R32(xav_hw_sprg1(), xav_act_curctx);
+}
 
-    if (ctx == 0) {
-        *why = XAV_C_NO_CONTEXT;
-        return 0;
-    }
-    top = R32(ctx, XAV_FC_VMXSAVE);
-    return (volatile unsigned char *) xav_cold_pick(ctx, R32(pp, XAV_PP_VMXOWNER), R32(ctx, XAV_FC_VMXCPU),
-                                                    xav_hw_cpu(pp), top, top ? R32(top, XAV_SAV_LEVEL) : 0,
-                                                    R32(ssp, XAV_SAV_PREV_LO), why);
+static inline unsigned int xav_hw_r32(unsigned int addr)
+{
+    return *(volatile unsigned int *) addr;
+}
+
+static inline volatile unsigned char *xav_hw_ptr(unsigned int addr)
+{
+    return (volatile unsigned char *) addr;
+}
+
+static inline int xav_hw_sync_try(unsigned int addr)
+{
+    return xav_sync_try((volatile unsigned int *) addr);
+}
+
+static inline void xav_hw_sync_release(unsigned int addr)
+{
+    xav_sync_release((volatile unsigned int *) addr);
+}
+
+static inline void xav_hw_claim(unsigned int addr, unsigned int cpu)
+{
+    xav_sync_claim((volatile unsigned int *) addr, cpu);
+}
+
+static inline int xav_hw_owner_clear(unsigned int addr, unsigned int ctx)
+{
+    return xav_sync_owner_clear((volatile unsigned int *) addr, ctx);
 }
 
 static inline unsigned int xav_hw_kernel_word(unsigned int addr)
@@ -366,7 +440,13 @@ void                        xav_hw_set_vscr(unsigned int *buf32, unsigned int vs
 volatile unsigned char     *xav_hw_per_proc(void);
 unsigned int                xav_hw_cpu(volatile unsigned char *pp);
 int                         xav_hw_owner(volatile unsigned char *pp);
-volatile unsigned char     *xav_hw_cold_area(volatile unsigned char *pp, void *ssp, unsigned int *why);
+unsigned int                xav_hw_curctx(void);
+unsigned int                xav_hw_r32(unsigned int addr);
+volatile unsigned char     *xav_hw_ptr(unsigned int addr);
+int                         xav_hw_sync_try(unsigned int addr);
+void                        xav_hw_sync_release(unsigned int addr);
+void                        xav_hw_claim(unsigned int addr, unsigned int cpu);
+int                         xav_hw_owner_clear(unsigned int addr, unsigned int ctx);
 unsigned int                xav_hw_kernel_word(unsigned int addr);
 #endif
 
@@ -403,6 +483,7 @@ void xav_sum_counters(struct xav_counters *sum)
     unsigned int c, r;
 
     sum->program = sum->emulated_kernel = sum->emulated_user = sum->emulated_cold = 0;
+    sum->cold_claimed = sum->cold_owner_cleared = sum->cold_lock_waits = 0;
     sum->ticks = 0;
     for (r = 0; r < XAV_R_COUNT; r++)
         sum->refused[r] = 0;
@@ -413,12 +494,87 @@ void xav_sum_counters(struct xav_counters *sum)
         sum->emulated_kernel += xav_count[c].emulated_kernel;
         sum->emulated_user   += xav_count[c].emulated_user;
         sum->emulated_cold   += xav_count[c].emulated_cold;
+        sum->cold_claimed    += xav_count[c].cold_claimed;
+        sum->cold_owner_cleared += xav_count[c].cold_owner_cleared;
+        sum->cold_lock_waits += xav_count[c].cold_lock_waits;
         for (r = 0; r < XAV_C_COUNT; r++)
             sum->cold_refused[r] += xav_count[c].cold_refused[r];
         sum->ticks           += xav_count[c].ticks;
         for (r = 0; r < XAV_R_COUNT; r++)
             sum->refused[r] += xav_count[c].refused[r];
     }
+}
+
+/* ------------------------------------------- the cold case on more than one processor: the lock */
+
+/*
+ * Takes the context's VMXsync as vec_switch takes it (cswtch.s:1318-1374): sniff the word, then
+ * lwarx and store 1 if it is 0, then isync. Where vec_switch panics after LockTimeOut, this gives
+ * up after XAV_SYNC_TICKS and returns 0 without storing anything.
+ * The hook may wait here: it runs with interrupts off from a user-mode trap, so this processor
+ * holds no kernel lock, and a holder elsewhere (vec_switch or vec_save on the processor the thread
+ * came from, act_machine_sv_free) keeps it for a few hundred instructions and takes no lock the
+ * hook holds. The hook holds only this one lock and waits for nothing while it holds it.
+ */
+static int xav_cold_lock(unsigned int sync, struct xav_counters *c)
+{
+    unsigned long long t0;
+
+    if (xav_hw_sync_try(sync))
+        return 1;
+    c->cold_lock_waits++;
+    t0 = xav_hw_timebase();
+    for (;;) {
+        if ((xav_hw_r32(sync) == 0) && xav_hw_sync_try(sync))
+            return 1;
+        if (xav_hw_timebase() - t0 > XAV_SYNC_TICKS)
+            return 0;
+    }
+}
+
+/*
+ * The cold case's saved context, on any number of processors. Under the context's VMXsync it reads
+ * what vec_switch reads again under that lock (VMXcpu, VMXsave, the top area's level) and picks the
+ * area (xav_cold_pick). If VMXcpu names another processor, the thread moved there since its
+ * registers were saved, and the context is claimed for this processor as vec_switch claims it
+ * (cswtch.s:1508-1546): VMXcpu = this processor, eieio, then that processor's VMX_owner cleared if
+ * it still names the context. After that only VMXcpu's processor may name the context as its owner,
+ * as Tiger keeps it: chkfac on the old processor cannot enable the stale registers still in its
+ * unit (vmxchkena, hw_exception.s:1333-1340, wants VMX_owner, VMXlevel and VMXcpu all to match),
+ * and toss_live_vec, which clears only VMXcpu's owner, leaves no processor naming a freed context.
+ * Returns the area with the lock held and *ctx_out set (the caller releases it after the write),
+ * or 0 with the lock free (or never taken) and *why set. Nothing is changed when it returns 0.
+ */
+static unsigned int xav_cold_take(volatile unsigned char *pp, unsigned int level, unsigned int *ctx_out,
+                                  unsigned int *why, struct xav_counters *c)
+{
+    unsigned int ctx = xav_hw_curctx(), cpu = xav_hw_cpu(pp), ctx_cpu, top, area, other;
+
+    if (ctx == 0) {
+        *why = XAV_C_NO_CONTEXT;
+        return 0;
+    }
+    if (!xav_cold_lock(ctx + XAV_FC_VMXSYNC, c)) {
+        *why = XAV_C_LOCK_BUSY;
+        return 0;
+    }
+    ctx_cpu = xav_hw_r32(ctx + XAV_FC_VMXCPU);
+    top     = xav_hw_r32(ctx + XAV_FC_VMXSAVE);
+    area    = (unsigned int) xav_cold_pick(ctx, R32(pp, XAV_PP_VMXOWNER), ctx_cpu, cpu, top,
+                                           top ? xav_hw_r32(top + XAV_SAV_LEVEL) : 0, level, why);
+    if (area == 0) {
+        xav_hw_sync_release(ctx + XAV_FC_VMXSYNC);
+        return 0;
+    }
+    if (ctx_cpu != cpu) {
+        other = xav_hw_r32(xav_per_proc_table + XAV_PPE_SIZE * ctx_cpu + XAV_PPE_VADDR);
+        xav_hw_claim(ctx + XAV_FC_VMXCPU, cpu);
+        c->cold_claimed++;
+        if ((other != 0) && xav_hw_owner_clear(other + XAV_PP_VMXOWNER, ctx))
+            c->cold_owner_cleared++;
+    }
+    *ctx_out = ctx;
+    return area;
 }
 
 /* ---------------------------------------------------------------------------------- the hook */
@@ -472,7 +628,7 @@ static void xav_emulate(void *ssp, unsigned int word)
 }
 
 /*
- * The cold case: emulates the word on the thread's saved vector context (xav_hw_cold_area). The
+ * The cold case: emulates the word on the thread's saved vector context (xav_cold_take). The
  * operands are what vec_switch would load: save_vrN where save_vrvalid AND the trap's VRSAVE have
  * bit N (top bit = v0), else 0x7FFFDEAD in all four words (cswtch.s:1549, 1570-1572, 2171). vD goes
  * back with its vrvalid bit set, so the next vec_switch loads it (if VRSAVE names it, as for any
@@ -515,7 +671,7 @@ int xenon_av_hook(int trapno, void *ssp, unsigned int dsisr, unsigned long long 
     struct xav_trap         t;
     unsigned long long      t0;
     unsigned int            msr = xav_hw_msr();     /* first: the state trap() called us in */
-    volatile unsigned char *area = 0;
+    unsigned int            area = 0, ctx = 0;  /* the cold case: the area, under ctx's VMXsync */
     unsigned int            why = XAV_C_COUNT;     /* XAV_C_COUNT: the cold case was not looked at */
     int                     r;
 
@@ -554,16 +710,21 @@ int xenon_av_hook(int trapno, void *ssp, unsigned int dsisr, unsigned long long 
         else if ((t.srr1 & XAV_MSR_IR_DR) == XAV_MSR_IR_DR)
             t.word_matches = (xav_hw_kernel_word(R32(ssp, XAV_SAVE_SRR0_LO)) == t.word);
     } else if ((t.srr1 & XAV_SRR1_PRG_ILL) && (t.srr1 & XAV_MSR_PR) && xav_cold_enabled) {
-        if (xav_hw_sprg2() & XAV_PF_ALTIVEC)
-            area = xav_hw_cold_area(pp, ssp, &why);
-        else
-            why = XAV_C_NO_FEATURE;
+        /* the context and its lock only for a word the cold path would take, nothing else refusing */
+        t.cold = 1;
+        if (xav_decide(&t) == XAV_R_EMULATE_COLD) {
+            if (xav_hw_sprg2() & XAV_PF_ALTIVEC)
+                area = xav_cold_take(pp, R32(ssp, XAV_SAV_PREV_LO), &ctx, &why, c);
+            else
+                why = XAV_C_NO_FEATURE;
+        }
         t.cold = (area != 0);
     }
 
-    r = xav_decide(&t);
+    r = (area != 0) ? XAV_R_EMULATE_COLD : xav_decide(&t);     /* an area: the lock is held, release it */
     if (r == XAV_R_EMULATE_COLD) {
-        xav_emulate_cold(ssp, area, t.word);
+        xav_emulate_cold(ssp, xav_hw_ptr(area), t.word);
+        xav_hw_sync_release(ctx + XAV_FC_VMXSYNC);
         c->emulated_user++;
         c->emulated_cold++;
         c->ticks += xav_hw_timebase() - t0;

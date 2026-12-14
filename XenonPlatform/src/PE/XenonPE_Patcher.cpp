@@ -427,7 +427,8 @@ static void installAltiVecEmulation(XenonPE *pe) {
     return;
   }
   // The cold case (user mode, VEC off: emulate on the saved vector context); off keeps 0.0.5d9's path.
-  // One processor only: the saved area is changed without the context's VMXsync (xenon_av_hook.h).
+  // Any number of processors (altivec/mp-cold-fix): the saved area is changed under the context's
+  // VMXsync, and the context claimed as vec_switch claims it; cleared below if the words are not found.
   xav_cold_enabled = (pe->getProperty("XenonAltiVecColdEmulate") == kOSBooleanTrue) ? 1 : 0;
 
   trapFunc = pe->resolveKernelSymbolExact("_trap");
@@ -452,6 +453,22 @@ static void installAltiVecEmulation(XenonPE *pe) {
     }
     xav_act_per_proc = perProc;
     xav_act_curctx   = curctx;
+
+    // The cold path's lock and per_proc table from vec_switch's and toss_live_vec's own words, the
+    // table checked against _PerProcTable (both resolved here at run time). Not found: cold path off.
+    if (xav_cold_enabled) {
+      UInt32       tossLiveVec  = pe->resolveKernelSymbolExact("_toss_live_vec");
+      UInt32       perProcTable = pe->resolveKernelSymbolExact("_PerProcTable");
+      unsigned int table = 0;
+      if ((tossLiveVec == 0) || (tossLiveVec & 3) ||
+          !xav_find_sync(reinterpret_cast<const volatile unsigned int*>(vecSwitch),
+                         reinterpret_cast<const volatile unsigned int*>(tossLiveVec), perProcTable, &table)) {
+        xav_cold_enabled = 0;
+        IOLog("XenonPE: AltiVec cold path off: vec_switch or toss_live_vec does not have the expected words\n");
+      } else {
+        xav_per_proc_table = table;
+      }
+    }
   }
 
   word = reinterpret_cast<volatile UInt32*>(sAltiVecHookAddr);
@@ -490,6 +507,12 @@ static void publishAltiVecEmulation(XenonPE *pe) {
   pe->setProperty("XenonAltiVecColdRefusedOtherCPU", sum.cold_refused[XAV_C_OTHER_CPU], 32);
   pe->setProperty("XenonAltiVecColdRefusedNoSave", sum.cold_refused[XAV_C_NO_SAVE], 32);
   pe->setProperty("XenonAltiVecColdRefusedLevel", sum.cold_refused[XAV_C_LEVEL], 32);
+  pe->setProperty("XenonAltiVecColdRefusedLockBusy", sum.cold_refused[XAV_C_LOCK_BUSY], 32);
+  pe->setProperty("XenonAltiVecColdRefusedBadCPU", sum.cold_refused[XAV_C_BAD_CPU], 32);
+  pe->setProperty("XenonAltiVecColdClaimed", sum.cold_claimed, 32);
+  pe->setProperty("XenonAltiVecColdOwnerCleared", sum.cold_owner_cleared, 32);
+  pe->setProperty("XenonAltiVecColdLockWaits", sum.cold_lock_waits, 32);
+  pe->setProperty("XenonAltiVecPerProcTable", xav_per_proc_table, 32);
   pe->setProperty("XenonAltiVecRefusedNotIllegal", sum.refused[XAV_R_NOT_ILLEGAL], 32);
   pe->setProperty("XenonAltiVecRefusedNotPassed", sum.refused[XAV_R_NOT_PASSED], 32);
   pe->setProperty("XenonAltiVecRefusedVM", sum.refused[XAV_R_VM], 32);
