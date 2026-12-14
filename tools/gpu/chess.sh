@@ -22,6 +22,12 @@ PROG=/Applications/Chess.app/Contents/MacOS/Chess
 # GLDriverXenosAppG build, which wraps the generic renderer that windows get; default GLRendererFloat.bundle)
 LEFT=${CH_LEFT:-GLRendererFloat.bundle}
 case $LEFT in GLRendererFloat.bundle|GLDriver.bundle) ;; *) echo "chess: CH_LEFT is GLRendererFloat.bundle or GLDriver.bundle"; exit 2;; esac
+# CH_EXTRA (r25, 2026-12-14): conf lines added to the app run, ';' between them ("zscale 1073741824" for GLDriverXenosAppG);
+# each run ends with a screen picture, shot-NAME.png, taken just before Chess is stopped
+EXTRA=$(printf '%s' "${CH_EXTRA:-}" | sed 's/;/\\n/g'); [ -n "$EXTRA" ] && EXTRA="$EXTRA\\n"
+# CH_QUIT=1 (2026-12-14): Chess is asked to quit by an Apple Event (then gldDestroyContext and gldTerminateLibrary write the
+# slot counts, which a kill loses); killed if it still runs 3 s later
+QUIT=${CH_QUIT:-0}; case $QUIT in 0|1) ;; *) echo "chess: CH_QUIT is 0 or 1"; exit 2;; esac
 CONF=/Library/OSX360/XenosGLDApp.conf; OFF=/Library/OSX360/GPU-OFF
 xbox() { if [ $DRY = 1 ]; then echo "DRY xbox: $1" | cut -c1-220; else timeout 180 ssh $S -n xbox "$1"; fi; }
 say() { echo "== $(date +%H:%M:%S) $*" | tee -a "$out/steps.txt"; }
@@ -38,11 +44,12 @@ xbox "sudo touch $OFF" || exit 1
 run() {   # NAME 'CONF EXTRA LINES' (each run its own wrapper copy: in queue 86 a second `open` of the same wrapper started nothing)
   say "3) $1: the configuration, then Chess for $SECONDS_RUN s"
   xbox "printf 'program $PROG\nrows top\ndepth off\n$2' > /tmp/ch/conf && sudo cp /tmp/ch/conf $CONF && sudo chown root:wheel $CONF && sudo chmod 644 $CONF && cat $CONF" | tee -a "$out/steps.txt"
-  xbox "cd /tmp/ch && cp -R ChessRun.app ChessRun-$1.app && sed -i '' s/org.osx360.chessrun/org.osx360.chessrun.$1/ ChessRun-$1.app/Contents/Info.plist && ls /var/tmp/xenos-gld.*.log 2>/dev/null | sort > /tmp/ch/before-$1.txt; open /tmp/ch/ChessRun-$1.app; sleep $SECONDS_RUN; ps -axco pid,command | awk '\$2 == \"Chess\" {print \$1}' > /tmp/ch/pid-$1; echo \"pid \$(cat /tmp/ch/pid-$1)\"; [ -s /tmp/ch/pid-$1 ] && kill \$(cat /tmp/ch/pid-$1); sleep 2; ps -axco command | grep -cx Chess | sed 's/^/still running: /'; ls /var/tmp/xenos-gld.*.log 2>/dev/null | sort | comm -13 /tmp/ch/before-$1.txt - > /tmp/ch/logs-$1.txt; cat /tmp/ch/logs-$1.txt" | tee -a "$out/steps.txt"
+  xbox "cd /tmp/ch && cp -R ChessRun.app ChessRun-$1.app && sed -i '' s/org.osx360.chessrun/org.osx360.chessrun.$1/ ChessRun-$1.app/Contents/Info.plist && ls /var/tmp/xenos-gld.*.log 2>/dev/null | sort > /tmp/ch/before-$1.txt; open /tmp/ch/ChessRun-$1.app; sleep $SECONDS_RUN; screencapture -x /tmp/ch/shot-$1.png; ps -axco pid,command | awk '\$2 == \"Chess\" {print \$1}' > /tmp/ch/pid-$1; echo \"pid \$(cat /tmp/ch/pid-$1)\"; [ -s /tmp/ch/pid-$1 ] && { if [ $QUIT = 1 ]; then osascript -e 'tell application \"Chess\" to quit' >/dev/null 2>&1; sleep 3; ps -axco command | grep -qx Chess && kill \$(cat /tmp/ch/pid-$1); else kill \$(cat /tmp/ch/pid-$1); fi; }; sleep 2; ps -axco command | grep -cx Chess | sed 's/^/still running: /'; ls /var/tmp/xenos-gld.*.log 2>/dev/null | sort | comm -13 /tmp/ch/before-$1.txt - > /tmp/ch/logs-$1.txt; cat /tmp/ch/logs-$1.txt" | tee -a "$out/steps.txt"
+  [ $DRY = 1 ] || timeout 60 ssh $S -n xbox "cat /tmp/ch/shot-$1.png" > "$out/shot-$1.png"
   [ $DRY = 1 ] || timeout 60 ssh $S -n xbox 'for f in `cat /tmp/ch/logs-'$1'.txt`; do cat "$f"; done' > "$out/gld-$1.log"
 }
 run control 'enter 1000000\n'
-run app 'textures on\nenter 1\nbackoff 1\nnearest 64\ndepth shadow\n'
+run app "textures on\nenter 1\nbackoff 1\nnearest 64\ndepth shadow\n$EXTRA"
 say "4) the way back: conf and GPU-OFF removed, GUI restart"
 xbox "ps -axco command | grep -qx Chess && echo 'Chess still runs' ; sudo rm -f $CONF $OFF; ls $CONF $OFF 2>&1 | grep -c 'No such' | sed 's/^/absent: /'"
 [ $DRY = 1 ] || "$here/tools/host/xbox-gui.sh" restart | tail -1
