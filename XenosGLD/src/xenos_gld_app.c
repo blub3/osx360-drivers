@@ -315,6 +315,28 @@ uint32_t xenos_gld_app_enter(uint32_t index, const uint32_t *args) {
                                    (uint32_t)depth | (uint32_t)hooks.allowDepth << 1};
         hooks.line('D', "app refused call", words, 9);
       }
+      /* r37: the texture state of a drawing refused XR_TEXTURE (the first 16 of the program): the three units' target words
+         and environment words (mode in the high half) as GLEngine's state holds them, and the texture reason; whether row
+         139's refusals are unit 1 (the lightmaps of Quake 3, inferred) is read from it */
+      if (state != NULL && x->frame->reason == XR_TEXTURE) {
+        static int32_t toldState;
+        if (OSAtomicIncrement32(&toldState) <= 16) {
+          uint32_t words[9], u;
+          words[0] = context; words[1] = x->policy.frames; words[2] = (uint32_t)x->frame->textureReason;
+          for (u = 0; u < 3; u++) {
+            words[3 + u] = xgs32(state + XGS_S_TARGETS + u * XGS_S_UNIT);
+            words[6 + u] = xgs32(state + XGS_S_ENV + u * XGS_S_UNIT);
+          }
+          hooks.line('D', "app refused state", words, 9);
+          if (count > 0 && list[0] != NULL) {          /* r37: the first vertex's words from 0x80 (unit 0's s, t, r, q at 0x80;
+                                                          where unit 1's coordinates lie is not known) */
+            uint32_t v[17];
+            v[0] = x->policy.frames;
+            for (u = 0; u < 16; u++) v[1 + u] = xgs32(list[0] + 0x80 + 4 * u);
+            hooks.line('D', "app refused vertex", v, 17);
+          }
+        }
+      }
     }
     to = act(x, xenos_app_call(&x->policy, refused || x->frame->reason != XR_OK, depth), stock);
     if (to == 0 && hooks.depthShadow && writes) {      /* r20: Apple draws its depth, colour masked, through shadowCall */
