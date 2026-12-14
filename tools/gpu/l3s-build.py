@@ -5,6 +5,8 @@ checked both ways: (a) XA3P plus exactly those two kexts, byte-identical; (b) XL
 Reads only the three archives; writes XL3S.MKE and the two kext folders under WORK. Nothing goes to the Xbox or the stick.
   l3s-build.py TOOLS_DIR WORK    (WORK/in holds XL3P.MKE 48c77e10, XA3P.MKE 67243c9d, XAU11.MKE 3b60369a)
 """
+import hashlib, plistlib, subprocess, sys
+from pathlib import Path
 from pathlib import Path
 tools = Path(sys.argv[1]); S = Path(sys.argv[2])
 src = (tools / "host" / "repack_platform.py").read_text().replace("\nmain()\n", "\n")
