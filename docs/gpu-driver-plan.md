@@ -133,7 +133,7 @@ The tasks of `docs/GPU-DRIVER-ROADMAP.md`. Update a row exactly as the rows abov
 
 Newest first.
 
-### 2026-12-14 18:02–18:23: rows 133 to 135 on the Xbox (the lead's slot; the lead's stall watch alongside), r34 on the host
+### 2026-12-14 18:02–18:47: rows 133 to 137 on the Xbox (the lead's slot; the lead's stall watch alongside), r34 on the host
 
 The lead's slot of 17:59 (the owner's go 17:31:23), l3s boot of 16:57:51, three processors; the lead's T1 (queue 132) had
 shown no stall for a GUI restart under the saver. main (`d0597a3`, the saver guard) merged (`08bd0e5`).
@@ -153,8 +153,24 @@ shown no stall for a GUI restart under the saver. main (`d0597a3`, the saver gua
   from gldCreateContext's first argument (xenos_app_engine.h, test-app-engine 9 checks PASS on the host), used when the
   current context is missing or differs; new lines "app created" and "app engine".
 
-- **Next step:** r34's G5 build and tests; then rows E1 (gl-winbuf: the new engine equals the current one), a Chess row
-  with r34 (fans on the GPU?), Q1 (Quake 3 under r34, logging); the night-run proposal to the lead by 21:30.
+- **Row 136 (Chess under r34, `f8e4708`, G5 `63095544`): Chess on the GPU, 30 of 31 frames, the first time** (the stencil
+  reflections included; HEALTH PASS). E1 failed: gldCreateContext's address (0x4ee5cc) is not GLEngine's context (the
+  current one, 0x1834c00); the generic renderer's context (0x1836200) lies inside it at +0x1600. Pictures: inside the view
+  46.95 % of pixels differ, nearly all by 1 to 7; 0.381 % by more than 8, above the 0.1 % bound. Most of those are two
+  horizontal edges one row off (view rows 292 and 545: the edge between ranks 4 and 5 and the board frame's lower edge),
+  the GPU's row taking the colour of the row on the other side. Likely the tie rule for edges exactly on pixel centres with
+  the rows flipped ("rows top"); `putVertex` nudges perspective vertices 1/64 pixel right and down (xenos_raster.c:440).
+  Not yet checked in the model.
+- **r35 (`c79024c`, G5 `acf774c7`):** GLEngine's context = the generic renderer's context minus 0x1600.
+- **Row 137 (Quake 3 timedemo through r35, logging only): PASS.** "app engine 2044600" from the new rule, "app window"
+  640x480, no refusal; 308 frame ends seen by the GLD without a helper (CGLFlushDrawable reaches it). The next blocker:
+  305 frames are Apple's with reason XR_NO_CLEAR: Quake 3 begins a frame without a colour clear. With the logging GLD the
+  game ran 0.87 frames per second (1.32 without).
+
+- **Next step (host):** (1) frames that begin without a colour clear: the GPU frame starts from the drawable's present
+  picture (an upload of Apple's buffer as the frame's first layer; depth as Quake 3 clears it), host model first; (2) the
+  edge rows of row 136 in the model (the nudge's direction with rows top); (3) the recorder's cost per frame (0.87 against
+  1.32 frames per second). The night-run proposal to the lead.
 
 ### 2026-12-14 17:06–17:20: the stall's evidence, the screen-saver guard, saver-wake, the Quake 3 plan (host only)
 
