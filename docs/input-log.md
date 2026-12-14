@@ -221,6 +221,31 @@ Marks: [measured], [read], [inferred], [unknown], as in `docs/input-controller-s
   - counted keys, the trigger threshold, the dead zone edge, the mouse scale and its kept fraction, the release;
   - eight parse errors with their line numbers; two profiles.
 
+## 2026-12-14 23:15 to 23:35: P3 in padview (host and G5 only)
+
+- **padview with padmap:**
+  - **The map file:** `padmap.txt` beside `padview.app`, written from the built-in profile when missing, or
+    `--map FILE`.
+  - **The window:** it grows to 640 x 548, with a send row above the slot strip: "Send: off/on", the profile (a click
+    moves to the next), and the last key or button sent. Every control's mapping is drawn small and blue beside it.
+  - **Send:** off at each start; in a live run only the owner's click turns it on (`--send-on` works in a replay only).
+    The shown pad's changes go out through `CGPostKeyboardEvent` and `CGPostMouseEvent`. A leave, another slot, Send
+    off, a profile change and quit release every key and button. A replay never posts; `--dry-send` logs and posts
+    nothing.
+  - **The log:** `send: key N down/up`, `send: mouse button N`, the first 40 moves, and `send summary: ...` at the
+    end.
+- **G5 build `af2ea60b`** (108,624 bytes), replay `p3.txt` with `--send-on`, checked in the log:
+  - a gave space; y and back together gave one tab down and one up (counted);
+  - rt 200 gave mouse 1; ly 20000 gave the up arrow; rx at the edge moved the mouse 14 a tick (8 ticks);
+  - lb gave `[`; lx -30000 gave the comma;
+  - the leave released both keys.
+  - A Send click in `--snap` turned Send on, and the keys held went down; quit released them.
+  - The picture, checked by eye: the labels beside every control, and the send row.
+- **Not tested:**
+  - posting itself (only on Tiger, with the owner);
+  - the window's own clicks;
+  - the Quake 3 binds against the Xbox's `q3config.cfg`.
+
 ## Next step
 
 I1 passed (21:13, row 144). I2 ran (21:34, row 145): a pad read under Tiger; the triggers were not tried (the owner, 21:50).
@@ -229,20 +254,20 @@ I1 passed (21:13, row 144). I2 ran (21:34, row 145): a pad read under Tiger; the
    - Row 154 PASS. The owner, 22:55:17: "Padview worked, rumble worked. I closed the app we can continue". The rumble
      was felt; the ring on Identify is not named in those words, so it stays open.
    - The two-pad row waits for a second pad: both boxes live, Identify tells them apart, one leaving leaves the other.
-2. **P3 next: padview uses padmap** (the module and its test are done, entry of 23:00). The rest of the design:
-   - **The file:** read `padmap.txt` next to `padview.app` (the folder `~/osx360-input`); if it is missing, write
-     `pm_quake3_text` there. A parse error is shown in the window and in the log, and Send stays off.
-   - **The window:** each control's label (`pm_label`, `pm_axis_label`) drawn small beside it; the profile's name; a
-     "Send: off/on" switch in the strip, off at each start; a click on the profile's name moves to the next profile.
-     Each change releases first.
-   - **The pad that sends:** only the selected slot (`shown`). On a leave of that slot, on Send off, and on quit
-     before the put-back: `pm_release`.
-   - **Posting:**
-     - keys with `CGPostKeyboardEvent(ch, vk, down)`;
-     - buttons and moves with `CGPostMouseEvent(pos, 1, 3, b1, b2, b3)`, from the cursor's position
-       (`[NSEvent mouseLocation]`, y turned for Quartz) plus dx, dy, clamped to the screen.
-   - **`--dry-send`:** the events go to the log as `send: key 49 down`, and nothing is posted. A replay with
-     `--dry-send --send-on` checks the mapping without a device. The snapshot test: labels in the pictures.
-   - **The console row (later):** Send on with TextEdit in front (letters typed), then Quake 3 when gpu's state
-     allows. The owner and one pad.
+2. **P3 next: the console row** (padview `af2ea60b` on the G5; the design and host results are in the entry of 23:15).
+   - **The Quake 3 binds:** read the Xbox's `q3config.cfg` with a look, when the desk is free and not quiet, and
+     correct `pm_quake3_text`. It lives where gpu's Quake 3 keeps it: ask gpu's note or the lead for the path.
+   - **The runner:**
+     - `PV_P3=1`: pin the new md5;
+     - the bundle step also copies nothing else (padmap.txt is written by padview itself in `~/osx360-input`);
+     - criteria from the log: `padmap: ... profiles quake3`; `send: on` only after a `click: Send`; key downs and ups
+       paired (`send summary`, and every `down` has its `up` by the end); `send: release (quit)` before the put-back;
+       no CGPost error lines.
+     - Fake cases.
+   - **The row:** the owner, one pad.
+     1. TextEdit in front, Send on, a, b, x, y type space, c, return, tab into TextEdit.
+     2. The right stick moves the pointer.
+     3. Send off.
+     4. Quake 3 later, by gpu's state.
+     Before the build that needs the owner, tell the lead.
 3. **P4 and P5** in the order of `docs/input-padview-plan.md`.

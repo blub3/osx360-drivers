@@ -6,6 +6,10 @@
  * Above the pad (P2 of docs/input-padview-plan.md): a box per slot (present or not, "no join seen" when a report came
  * first, the time since its last packet, its reports per second, its quadrant), with Identify (the slot's LED
  * command) and Rumble (0.5 s at a low strength, then off). A click on a box holds that slot in the picture.
+ * Above the strip (P3): the mapping (padmap.c; padmap.txt beside padview.app, written from the built-in quake3 profile
+ * when missing, or --map FILE) with its labels beside each control, and "Send": off at each start; on, the shown pad's
+ * changes are posted as keys and mouse to the front app; a leave, another slot, Send off and quit release every key.
+ * --dry-send logs the events and posts nothing; a replay never posts (--send-on turns Send on in a replay).
  *
  * The reader is padusb.c: padread's open, configure-if-unconfigured and put-back (study 7.1, run in I2). The put-back
  * runs on Quit (Cmd-Q), on closing the window, at the end of --seconds, and on SIGTERM, SIGINT, SIGHUP and SIGPIPE.
@@ -41,10 +45,12 @@
 #include <sys/time.h>
 #include "padproto.h"
 #include "padusb.h"
+#include "padmap.h"
 
 #define STICK_STEP 2048 /* as padread: a report line only when a stick moved more than this */
 #define W 640
-#define H 520     /* the slot strip (80) above the pad picture (440) */
+#define H 548     /* the send row (28) and the slot strip (80) above the pad picture (440) */
+#define STRIP_Y (PIC_H + 28)
 #define PIC_H 440
 #define MAX_SECONDS 1800
 
@@ -84,6 +90,14 @@ static int nsnaps;
 struct click { double t, x, y; };
 static struct click clicks[16];
 static int nclicks, pinned = -1; /* pinned: the slot clicked, shown whatever sends; -1 the last that sent */
+
+/* ---- the mapping (P3): padmap.c turns the shown pad into keys and mouse; Send is off at each start ---- */
+static struct pm_map pmap;
+static struct pm_run prun;
+static int pm_ok, pm_cur, send_on, dry_send, send_slot = -1, send_moves, send_keys, send_btns, mbtn[4];
+static const char *map_path;
+static char pm_msg[160], send_last[64];
+static double send_t;
 
 static double now(void) {
   struct timeval t;
@@ -343,10 +357,131 @@ static void trigger(CGContextRef c, double x, double y0, double y1, unsigned v, 
   text(c, x, y0 - 14, 10, 0, C_LIT.r, C_LIT.g, C_LIT.b, s);
 }
 
+/* ---- Send (P3) ---- */
+
+static void post_mouse(int dx, int dy) {
+  NSPoint m = [NSEvent mouseLocation];          /* Cocoa: origin bottom left of the main screen */
+  NSRect f = [[NSScreen mainScreen] frame];
+  CGPoint q;
+  CGError e;
+  q.x = m.x + dx;
+  q.y = f.size.height - m.y + dy;               /* Quartz: origin top left */
+  if (q.x < 0) q.x = 0;
+  if (q.x > f.size.width - 1) q.x = f.size.width - 1;
+  if (q.y < 0) q.y = 0;
+  if (q.y > f.size.height - 1) q.y = f.size.height - 1;
+  e = CGPostMouseEvent(q, 1, 3, mbtn[1], mbtn[2], mbtn[3]);
+  if (e) fprintf(lg, "%8.3f send: CGPostMouseEvent error %d\n", pkt_now(), (int)e);
+}
+
+static void send_emit(void *ctx, int type, int code, int a, int b) {
+  double t = pkt_now();
+  (void)ctx;
+  if (type == PM_EV_KEY) {
+    if (a) send_keys++;
+    snprintf(send_last, sizeof send_last, "key %d %s", code, a ? "down" : "up");
+  } else if (type == PM_EV_BUTTON) {
+    if (a) send_btns++;
+    snprintf(send_last, sizeof send_last, "mouse button %d %s", code, a ? "down" : "up");
+  }
+  if (type != PM_EV_MOVE) fprintf(lg, "%8.3f send: %s\n", t, send_last);
+  else if (++send_moves <= 40)
+    fprintf(lg, "%8.3f send: move %d %d%s\n", t, a, b, send_moves == 40 ? " (later moves are counted, not logged)" : "");
+  if (dry_send) return;
+  if (type == PM_EV_KEY) {
+    CGError e = CGPostKeyboardEvent((CGCharCode)b, (CGKeyCode)code, a != 0);
+    if (e) fprintf(lg, "%8.3f send: CGPostKeyboardEvent error %d\n", t, (int)e);
+  } else if (type == PM_EV_BUTTON) {
+    if (code >= 1 && code <= 3) mbtn[code] = a != 0;
+    post_mouse(0, 0);
+  } else post_mouse(a, b);
+}
+
+static void send_release(const char *why) {
+  if (send_slot >= 0) {
+    fprintf(lg, "%8.3f send: release (%s)\n", pkt_now(), why);
+    pm_release(&prun, send_emit, NULL);
+  }
+  send_slot = -1;
+}
+
+/* Once per tick: the shown pad's changes as keys and mouse. A leave, another slot or Send off release first. */
+static void send_tick(void) {
+  if (!send_on || !pm_ok) return;
+  if (shown < 0 || shown > 3 || !sv[shown].present) {
+    send_release("the pad left");
+    return;
+  }
+  if (send_slot != shown) {
+    send_release("another slot");
+    send_slot = shown;
+  }
+  pm_step(&prun, &pmap.prof[pm_cur], &sv[shown].st, send_emit, NULL);
+}
+
+static void send_set(int on) {
+  if (!on) send_release("Send off");
+  send_on = on && pm_ok;
+  fprintf(lg, "%8.3f send: %s, profile %s%s\n", pkt_now(), send_on ? "on" : "off", pm_ok ? pmap.prof[pm_cur].name : "none",
+          dry_send ? " (dry: logged, nothing posted)" : "");
+}
+
+static void profile_next(void) {
+  if (!pm_ok || pmap.n < 2) return;
+  send_release("profile change");
+  pm_cur = (pm_cur + 1) % pmap.n;
+  fprintf(lg, "%8.3f send: profile %s\n", pkt_now(), pmap.prof[pm_cur].name);
+}
+
+/* In a --snap replay: the ticks Send would have had, at 30 a second, up to t. */
+static void send_until(double t) {
+  while (send_t + 1.0 / 30 <= t) {
+    send_t += 1.0 / 30;
+    feed_until(send_t, 1);
+    replay_clock = send_t;
+    send_tick();
+  }
+}
+
+/* The mapping file: map_path (padmap.txt beside padview.app), written from the built-in profile when missing. */
+static void map_load(void) {
+  char err[128];
+  char *text = NULL;
+  const char *src = "the built-in profile";
+  if (map_path) {
+    FILE *f = fopen(map_path, "r");
+    if (f) {
+      size_t n;
+      text = calloc(1, 65537);
+      n = text ? fread(text, 1, 65536, f) : 0;
+      if (text) text[n] = '\0';
+      fclose(f);
+      src = "padmap.txt";
+    } else if ((f = fopen(map_path, "w"))) {
+      fputs(pm_quake3_text, f);
+      fclose(f);
+      fprintf(lg, "padmap: padmap.txt was not there: the built-in profile written to it\n");
+    } else fprintf(lg, "padmap: padmap.txt cannot be written: the built-in profile is used\n");
+  }
+  if (pm_parse(text ? text : pm_quake3_text, &pmap, err, sizeof err) == 0) {
+    int i;
+    pm_ok = 1;
+    snprintf(pm_msg, sizeof pm_msg, "map: %s (%s, %d profile%s)", pmap.prof[0].name, src, pmap.n, pmap.n == 1 ? "" : "s");
+    fprintf(lg, "padmap: %s; profiles", src);
+    for (i = 0; i < pmap.n; i++) fprintf(lg, " %s", pmap.prof[i].name);
+    fprintf(lg, "\n");
+  } else {
+    pm_ok = 0;
+    snprintf(pm_msg, sizeof pm_msg, "map: %s: %s (Send stays off)", src, err);
+    fprintf(lg, "padmap: %s: %s; Send stays off\n", src, err);
+  }
+  free(text);
+}
+
 /* ---- the slot strip (P2): four boxes, each with Identify and Rumble ---- */
 
 static void strip_rects(int i, CGRect *box, CGRect *ident, CGRect *rumble) {
-  double x = 12 + i * 156, y = PIC_H + 6;
+  double x = 12 + i * 156, y = STRIP_Y + 6;
   *box = CGRectMake(x, y, 148, 70);
   *ident = CGRectMake(x + 6, y + 5, 64, 17);
   *rumble = CGRectMake(x + 78, y + 5, 64, 17);
@@ -410,6 +545,44 @@ static void draw_strip(CGContextRef c, double w, double h) {
     small_button(c, id, t < v->flash_until, enabled, "Identify");
     small_button(c, ru, v->rumbling, enabled, "Rumble");
   }
+  /* the send row: the switch, the profile (a click: the next one), the last key or button sent */
+  {
+    char line[200];
+    small_button(c, CGRectMake(12, PIC_H + 5, 84, 18), send_on, pm_ok, send_on ? "Send: on" : "Send: off");
+    if (pm_ok)
+      snprintf(line, sizeof line, "map: %s (%d of %d)%s", pmap.prof[pm_cur].name, pm_cur + 1, pmap.n, pmap.n > 1 ? ", click: next" : "");
+    else snprintf(line, sizeof line, "%s", pm_msg);
+    text(c, 108, PIC_H + 10, 10, -1, pm_ok ? C_LIT.r : 1, pm_ok ? C_LIT.g : 0.5, pm_ok ? C_LIT.b : 0.4, line);
+    if (send_on) {
+      snprintf(line, sizeof line, "%s%s", dry_send ? "dry, " : "", send_last[0] ? send_last : "nothing sent yet");
+      text(c, w - 12, PIC_H + 10, 10, 1, C_DIM.r, C_DIM.g, C_DIM.b, line);
+    }
+  }
+}
+
+/* The mapping beside each control (small, blue); the halves of a stick and its clicks carry a word. */
+static void draw_labels(CGContextRef c) {
+  static const struct { int ctl; double x, y; int align; const char *pre; } lab[] = {
+      {0, 256, 168, -1, ""}, {1, 256, 112, -1, ""}, {2, 194, 140, 1, ""}, {3, 284, 140, -1, ""},
+      {4, 360, 216, 0, ""}, {5, 280, 216, 0, ""}, {6, 98, 192, 1, "click: "}, {7, 353, 120, 1, "click: "},
+      {8, 150, 302, 0, ""}, {9, 490, 302, 0, ""}, {10, 320, 306, 0, ""},
+      {11, 510, 192, -1, ""}, {12, 546, 228, -1, ""}, {13, 434, 228, 1, ""}, {14, 510, 264, -1, ""},
+      {PM_LT, 52, 294, 0, ""}, {PM_RT, 588, 294, 0, ""},
+      {PM_HALF0 + 0, 98, 228, 1, "left: "}, {PM_HALF0 + 1, 202, 228, -1, "right: "},
+      {PM_HALF0 + 2, 150, 162, 0, "down: "}, {PM_HALF0 + 3, 150, 284, 0, "up: "},
+      {PM_HALF0 + 4, 353, 158, 1, "left: "}, {PM_HALF0 + 5, 457, 158, -1, "right: "},
+      {PM_HALF0 + 6, 457, 120, -1, "down: "}, {PM_HALF0 + 7, 405, 208, 0, "up: "}};
+  const struct pm_profile *p = &pmap.prof[pm_cur];
+  char l[40], t[64];
+  unsigned i;
+  for (i = 0; i < sizeof lab / sizeof lab[0]; i++)
+    if (pm_label(p, lab[i].ctl, l, sizeof l)[0]) {
+      snprintf(t, sizeof t, "%s%s", lab[i].pre, l);
+      text(c, lab[i].x, lab[i].y, 8, lab[i].align, 0.45, 0.72, 1.0, t);
+    }
+  for (i = 0; i < 4; i++) /* an axis on the mouse */
+    if (pm_axis_label(p, (int)i, l, sizeof l)[0])
+      text(c, i < 2 ? 98 : 457, i < 2 ? (i ? 200 : 210) : (i == 2 ? 140 : 130), 8, i < 2 ? 1 : -1, 0.45, 0.72, 1.0, l);
 }
 
 static void draw_pad(CGContextRef c, double w, double h);
@@ -448,6 +621,18 @@ static void rumble_check(double t) {
 static void handle_click(double x, double y) {
   int i;
   CGPoint p = CGPointMake(x, y);
+  if (CGRectContainsPoint(CGRectMake(12, PIC_H + 5, 84, 18), p)) {
+    fprintf(lg, "%8.3f click: Send\n", pkt_now());
+    send_set(!send_on);
+    dirty = 1;
+    return;
+  }
+  if (CGRectContainsPoint(CGRectMake(104, PIC_H + 3, 300, 22), p)) {
+    fprintf(lg, "%8.3f click: the profile\n", pkt_now());
+    profile_next();
+    dirty = 1;
+    return;
+  }
   for (i = 0; i < 4; i++) {
     CGRect box, id, ru;
     strip_rects(i, &box, &id, &ru);
@@ -526,6 +711,7 @@ static void draw_pad(CGContextRef c, double w, double h) {
   button(c, 0, 238, 116, 28, 28, (s->buttons & 0x0200) != 0, C_LIT, "down", 8);
   button(c, 0, 210, 144, 28, 28, (s->buttons & 0x0400) != 0, C_LIT, "left", 8);
   button(c, 0, 266, 144, 28, 28, (s->buttons & 0x0800) != 0, C_LIT, "right", 8);
+  if (pm_ok) draw_labels(c);
 
   /* the values */
   snprintf(line, sizeof line, "left x %d y %d    right x %d y %d    LT %u (max %u)    RT %u (max %u)", s->lx, s->ly,
@@ -562,6 +748,9 @@ static int finish(void) {
   char names[128];
   if (finished) return 0;
   finished = 1;
+  send_release("quit");
+  fprintf(lg, "send summary: %s; key downs %d, button downs %d, moves %d\n",
+          dry_send ? "dry (nothing posted)" : "posted", send_keys, send_btns, send_moves);
   if (live && open_rc == 0) {
     int r = 0;
     for (i = 0; i < 4; i++)
@@ -630,12 +819,14 @@ static int snapshots(void) {
     int k;
     for (k = 0; k < nclicks; k++)
       if (clicks[k].t >= 0 && clicks[k].t <= snaps[i].t) {
+        send_until(clicks[k].t);
         feed_until(clicks[k].t, 1);
         replay_clock = clicks[k].t;
         rumble_check(clicks[k].t);
         handle_click(clicks[k].x, clicks[k].y);
         clicks[k].t = -1;
       }
+    send_until(snaps[i].t);
     feed_until(snaps[i].t, 1);
     replay_clock = snaps[i].t;
     rumble_check(snaps[i].t);
@@ -766,6 +957,7 @@ static int crop_png(const char *in, const char *rect, const char *outp) {
   }
   if (!live) feed_until(e * speed, 0);
   rumble_check(pkt_now());
+  send_tick();
   if (shot_path && shot_t >= 0 && e >= shot_t) {
     shot_t = -1;
     [self shot:shot_path];
@@ -808,6 +1000,7 @@ static int read_args_file(char **out, int max) {
 
 static int usage(void) {
   fprintf(stderr, "usage: padview [--seconds N] [--log FILE] [--replay FILE [--speed X]] [--shot T:OUT.png] [--end-shot OUT.png]\n"
+                  "               [--map FILE] [--dry-send] [--send-on (a replay only)]\n"
                   "       padview --replay FILE --snap T:OUT.png [--snap T:OUT.png ...] [--click T:X,Y ...] [--log FILE]\n");
   return 64;
 }
@@ -837,6 +1030,13 @@ int main(int argc, char **argv) {
                sscanf(v, "%lf:%lf,%lf", &clicks[nclicks].t, &clicks[nclicks].x, &clicks[nclicks].y) == 3) {
       nclicks++;
       i++;
+    } else if (strcmp(a, "--map") == 0 && v) {
+      map_path = v;
+      i++;
+    } else if (strcmp(a, "--dry-send") == 0) {
+      dry_send = 1;
+    } else if (strcmp(a, "--send-on") == 0) {
+      send_on = 1;                              /* a replay only (checked below) */
     } else if (strcmp(a, "--end-shot") == 0 && v) {
       end_shot_path = v;
       i++;
@@ -847,6 +1047,8 @@ int main(int argc, char **argv) {
     } else return usage();
   }
   if (seconds <= 0 || seconds > MAX_SECONDS || speed <= 0 || (nsnaps && !replay_path)) return usage();
+  if (send_on && !replay_path) return usage(); /* live, Send starts off: the owner's click turns it on */
+  if (replay_path) dry_send = 1;               /* a replay never posts */
   for (i = 0; i < 4; i++) { pad_seen_init(&sv[i].seen); sv[i].last_t = -1; }
   lg = stdout;
   if (log_path && !(lg = fopen(log_path, "w"))) { fprintf(stderr, "padview: cannot write %s\n", log_path); return 66; }
@@ -854,6 +1056,16 @@ int main(int argc, char **argv) {
   live = replay_path == NULL;
   fprintf(lg, "padview: %s, %.0f s at most; %s\n", live ? "the receiver 045e:02aa" : "a replay", seconds,
           live ? "never a reset, nothing to the system controller" : "no device touched");
+  if (!map_path && [[[NSBundle mainBundle] bundlePath] hasSuffix:@".app"]) {
+    NSString *d = [[[NSBundle mainBundle] bundlePath] stringByDeletingLastPathComponent];
+    map_path = strdup([[d stringByAppendingPathComponent:@"padmap.txt"] fileSystemRepresentation]);
+  }
+  map_load();
+  if (send_on) { /* before the clock starts: time 0 */
+    send_on = pm_ok;
+    fprintf(lg, "%8.3f send: %s, profile %s (a replay: logged, nothing posted)\n", 0.0, send_on ? "on" : "off",
+            pm_ok ? pmap.prof[pm_cur].name : "none");
+  }
   if (!live && load_replay(replay_path) != 0) return 66;
   if (nsnaps) return snapshots();
 
