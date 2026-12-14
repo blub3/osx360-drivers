@@ -4,6 +4,8 @@ Non-GPU platform work on Mac OS X 10.4.11 for the Xbox 360 Slim. GPU results sta
 
 ## Next step
 
+**10:27 (2026-12-14): the temperature look during the owner's level 2 session ended at gpu's release (10:26:14). It found no measurable rise in 5.4 min (GPU at most 66.88 °C while drawing, fan target 27), and the values went to the lead. Row 107 (I1, tonight) is written for the owner, and its runner was dry-run to GO with `STORMMIN=420`. Row 72 is marked not next. Row 105 keeps G1 at 30 min and can run on the `l3s` start (row 104). Next: if the owner says yes to row 107, Tiger's checks of `XI1.MKE` under a short claim at a free desk; `firmware` makes `I1.ELF`, and the lead stages it. On the lead's word for row 105, write `sc1-temps.sh` (`sc1-look.sh` plus the stop limits and the storm's end) and dry-run it.**
+
 **10:16 (2026-12-14): the lead's four items of 10:06 answered (entry "the lead's four items of 10:06"). SC-1 with three processors is measured (R1: CPU at most 72.62 °C; idle at 10:11 71.31 °C). Row 105 (SC-1b, the GPU drawing) is proposed. Recommendation: I1 for one night. `smp6r-check.py` now counts across midnight. Next: on the lead's word, write `sc1-temps.sh` (reads every 10 s, the stop limits, a stop file for gpu's loop, the storm's end) and dry-run it behind a fake ssh. The look during the owner's level 2 waits for the lead's yes. Rows 98 and 99 wait until the owner returns to Leopard.**
 
 **07:26 (2026-12-14): `XL3P.MKE` `48c77e10…` (486,272 bytes) composed and checked for the lead (entry "`XL3P.MKE` composed"); nothing staged. The run's row is `gpu`'s. Open for me: `smp6r-run.sh`'s check T2 and T3 across midnight; rows 98 and 99 (d29, d30) as proposed.**
@@ -635,6 +637,18 @@ make -C XenonPlatform OSX_VERSION=tiger DARLING_SHELL= AS=/usr/bin/as \
   - the first read at 10:17:35: CPU 70.38, GPU 66.89, eDRAM 62.16, chassis 40.50 °C, fan target 27;
   - the desk: the lead from 10:15 (the owner's television, a GUI restart), free 10:18:14, `gpu` from 10:20:04.
 - Row 105 now says that G1 shrinks by what this look covers.
+- **The look's result (measured).** It ended at 10:26:14, at `gpu`'s release (claim 10:20:04 to release 10:26:09). There were 52 reads with no gap over 11 s and none skipped. Times are the PC's; the phases come from the desk notes.
+
+  | Phase | Reads | CPU | GPU | eDRAM | chassis | fan target |
+  | --- | --- | --- | --- | --- | --- | --- |
+  | before level 2, desktop on software (10:17:35 to 10:20:18) | 17 | 69.93 to 70.63 | 66.46 to 66.92 | 61.73 to 62.16 | 40.00 to 40.50 | 27 |
+  | level 2 r19, the owner's use (10:20:18 to 10:25:42) | 32 | 69.87 to 70.50 | 66.44 to 66.88 | 61.63 to 61.90 | 39.69 to 39.97 | 27 |
+  | after, on software (10:25:42 to 10:26:14) | 3 | 70.03 to 70.47 | 66.87 to 66.94 | 61.85 to 61.96 | 39.74 to 39.80 | 27 |
+
+  - 5.4 min of the owner's level 2 use raised nothing measurably.
+  - It does not show the level after 30 min or more of continuous drawing, so row 105's G1 stays at 30 min.
+  - The values were sent to the lead at 10:26.
+  - [inferred] The CPU at 70 °C against 71.31 at 10:11 may be the screen saver's stop at the lead's GUI restart (10:15:31). Not separated from the room temperature.
 
 **Row 107, I1, written for the owner's yes or no** (the lead puts it to the owner for tonight):
 - five in Tiger (PIR 0 from the boot, then 1, 2, 3, 5), PIR 4 the observer; the devices moved to PIR 3 before the load;
