@@ -104,6 +104,12 @@ void xenos_texture_fetch(uint32_t gpu, uint32_t width, uint32_t height, const Xe
    XT_SIZE, XT_TRILINEAR); the caller keeps its per-triangle choice. Guesses: the hardware's lambda (GL's rho assumed) and its
    rounding to a level (GL's ceil(lambda + 0.5) - 1 assumed); a pixel near a switch may take the other level. */
 XenosTextureReason xenos_texture_choose_chain(const XenosTextureInfo *t, float unitBias, XenosTextureChoice *out);
+/* r41 (decision 41, condition 3): the share of a chain triangle's area where GL's exact lambda (with the choice's bias) lies
+   within band of a switch (magnification at 0, the levels at 0.5, 1.5, ... below the top), estimated at the centroids of the
+   n x n equal sub-triangles of its lattice of order n (n from 2 to 8, about one point per 100 pixels); its area in pixels
+   in *area. */
+double xenos_texture_band_share(const XenosTextureInfo *t, const XenosTextureChoice *c, const float x[3], const float y[3],
+                                const float s[3], const float tc[3], const float rw[3], double band, double *area);
 /* Byte offset from the mip address of chain level k (1 to 13) of a base level width x height; and the bytes the command checker
    bounds from the mip address (levels 1 to 13, XenosCommandCheck.c), which the caller reserves. */
 uint32_t xenos_texture_chain_offset(uint32_t width, uint32_t height, uint32_t k);

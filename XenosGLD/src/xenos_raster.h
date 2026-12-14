@@ -128,6 +128,8 @@ typedef struct {
   uint32_t bgAddress, bgRowBytes;
   int bgRowsTop, background;
   int twoUnits;                                  /* r38: a batch with two units: a third vertex stream at build */
+  double chainArea, bandArea;                    /* r41: pixels drawn from a GPU mip chain, and of them estimated within 0.05
+                                                    of a switch of GL's lambda (xenos_texture_band_share; per unit) */
   uint8_t bgContainer[0x200];                    /* GLEngine's container layout describing the picture (xenos_texture_read) */
 } XenosRaster;
 

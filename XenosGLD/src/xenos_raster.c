@@ -59,6 +59,7 @@ void xenos_raster_begin(XenosRaster *r, uint32_t width, uint32_t height) {
   r->bgAddress = r->bgRowBytes = 0;
   r->bgRowsTop = r->background = 0;
   r->twoUnits = 0;
+  r->chainArea = r->bandArea = 0;
 }
 
 void xenos_raster_picture(XenosRaster *r, uint32_t address, uint32_t rowBytes, int rowsTop) {
@@ -560,6 +561,12 @@ XenosRasterReason xenos_raster_draw(XenosRaster *r, uint32_t slot, const uint8_t
       if (tr != XT_OK) return refuseTexture(r, tr);
       if (batch.choice.chain) {                /* r39: the GPU chooses the level per pixel */
         if ((entry = chainEntry(r, unit->id, &info, &batch.choice, textureBase)) < 0) return refuseTexture(r, XT_LEVELS);
+        {                                      /* r41: decision 41's band, counted */
+          double area;
+          const double share = xenos_texture_band_share(&info, &batch.choice, xs, ys, ss, ts, rws, 0.05, &area);
+          r->chainArea += area;
+          r->bandArea += share * area;
+        }
         batch.texture = batch.texture2 = (uint32_t)entry;
         batch.key.trilinear = 0;
       } else {
@@ -587,6 +594,12 @@ XenosRasterReason xenos_raster_draw(XenosRaster *r, uint32_t slot, const uint8_t
         if (tr == XT_PERSPECTIVE && xenos_raster_mip_gpu) tr = xenos_texture_choose_chain(&info1, unit->unitBias1, &batch.choice1);
         if (tr != XT_OK) return refuseTexture(r, tr);
         if (batch.key.trilinear || batch.choice1.fraction > 0) return refuseTexture(r, XT_TRILINEAR);
+        if (batch.choice1.chain) {             /* r41 */
+          double area;
+          const double share = xenos_texture_band_share(&info1, &batch.choice1, xs, ys, s1s, t1s, rws, 0.05, &area);
+          r->chainArea += area;
+          r->bandArea += share * area;
+        }
         if ((entry = batch.choice1.chain ? chainEntry(r, unit->id1, &info1, &batch.choice1, textureBase1)
                                          : textureEntry(r, unit->id1, &info1, batch.choice1.level, textureBase1)) < 0) return refuseTexture(r, XT_LEVELS);
         batch.texture1 = (uint32_t)entry;

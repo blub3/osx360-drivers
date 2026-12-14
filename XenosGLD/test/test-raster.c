@@ -1359,6 +1359,80 @@ int main(void) {
     expect(gTwoTaken >= 300, "r38: enough two-unit drawings taken", gTwoTaken, 0);
     for (int k = 0; k < 5; k++) expect(gTwoModes[k] >= 30, "r38: every mode of unit 1", (uint32_t)k, gTwoModes[k]);
   }
+  /* r41: xenos_texture_band_share (4 to 64 points per triangle) against every pixel centre of 3,000 random perspective triangles:
+     the shares of the whole within 1.5 percentage points, and of each block of 50 triangles (a frame's worth; the GLD reports
+     the band per frame) within 2 (10 fixed points per triangle were 4 off here, and 39 for one large triangle alone). */
+  {
+    double estimate = 0, dense = 0, area = 0, blockEstimate = 0, blockDense = 0, blockArea = 0;
+    unsigned worst = 0, large = 0;
+    for (int n = 0; n < 3000; n++) {
+      XenosTextureInfo info;
+      XenosTextureChoice c;
+      float x[3], y[3], ss[3], ts[3], rw[3];
+      double a, share, inBand = 0, pixels = 0;
+      memset(&info, 0, sizeof info);
+      memset(&c, 0, sizeof c);
+      info.level[0].width = 1u << (2 + rnd(7)); info.level[0].height = 1u << (2 + rnd(7));
+      c.chain = 1; c.level = 0; c.top = 8; c.bias = (int32_t)rnd(33) - 16;
+      for (int k = 0; k < 3; k++) {
+        x[k] = (float)(unit() * 300); y[k] = (float)(unit() * 300); rw[k] = (float)(0.05 + unit() * 2);
+        ss[k] = (float)(unit() * 8 - 4); ts[k] = (float)(unit() * 8 - 4);
+      }
+      share = xenos_texture_band_share(&info, &c, x, y, ss, ts, rw, 0.05, &a);
+      if (n % 50 == 0 && blockArea > 0) {
+        const unsigned off = (unsigned)(fabs(blockEstimate - blockDense) / blockArea * 100 + 0.5);
+        large++;
+        if (off > worst) worst = off;
+        blockEstimate = blockDense = blockArea = 0;
+      }
+      if (a < 1) continue;
+      {
+        const double d = ((double)x[1] - x[0]) * ((double)y[2] - y[0]) - ((double)x[2] - x[0]) * ((double)y[1] - y[0]);
+        for (int py = 0; py < 300; py++)
+          for (int px = 0; px < 300; px++) {
+            const double cx = px + 0.5, cy = py + 0.5;
+            double b[3], q, sv, tv, lam, rho, l3[3][3];
+            int in = 1;
+            for (int i = 0; i < 3; i++) {
+              const int j = (i + 1) % 3, k = (i + 2) % 3;
+              b[i] = ((x[j] - cx) * (y[k] - cy) - (x[k] - cx) * (y[j] - cy)) / d;
+              if (b[i] < 0) in = 0;
+            }
+            if (!in) continue;
+            /* s, t at the centre and one pixel right and up, by the exact perspective rule, then the derivatives from a tiny step */
+            for (int m = 0; m < 3; m++) {
+              const double ex = m == 1 ? 1e-3 : 0, ey = m == 2 ? 1e-3 : 0;
+              double bb[3];
+              for (int i = 0; i < 3; i++) {
+                const int j = (i + 1) % 3, k = (i + 2) % 3;
+                bb[i] = ((x[j] - cx - ex) * (y[k] - cy - ey) - (x[k] - cx - ex) * (y[j] - cy - ey)) / d;
+              }
+              q = bb[0] * rw[0] + bb[1] * rw[1] + bb[2] * rw[2];
+              sv = (bb[0] * ss[0] * rw[0] + bb[1] * ss[1] * rw[1] + bb[2] * ss[2] * rw[2]) / q;
+              tv = (bb[0] * ts[0] * rw[0] + bb[1] * ts[1] * rw[1] + bb[2] * ts[2] * rw[2]) / q;
+              l3[m][0] = sv; l3[m][1] = tv;
+            }
+            rho = fmax(hypot((l3[1][0] - l3[0][0]) / 1e-3 * info.level[0].width, (l3[1][1] - l3[0][1]) / 1e-3 * info.level[0].height),
+                       hypot((l3[2][0] - l3[0][0]) / 1e-3 * info.level[0].width, (l3[2][1] - l3[0][1]) / 1e-3 * info.level[0].height));
+            lam = (rho > 0 ? log2(rho) : -1e30) + c.bias / 32.0;
+            {
+              int near = fabs(lam) < 0.05;
+              for (int k = 0; k < 8 && !near; k++) near = fabs(lam - (k + 0.5)) < 0.05;
+              inBand += near;
+            }
+            pixels++;
+          }
+      }
+      if (pixels < 1) continue;
+      estimate += share * pixels; dense += inBand; area += pixels;
+      blockEstimate += share * pixels; blockDense += inBand; blockArea += pixels;
+    }
+    printf("band estimate (r41): %.0f pixels of random perspective triangles, within 0.05 of a switch %.2f %% by the sample points per "
+           "triangle against %.2f %% by every pixel; %u blocks of 50 triangles, worst %u points off\n", area,
+           100 * estimate / area, 100 * dense / area, large, worst);
+    expect(fabs(estimate - dense) / area < 0.015, "r41: the band estimate over the whole", (uint32_t)(estimate), (uint32_t)dense);
+    expect(worst <= 2, "r41: the band estimate per block of 50 triangles", worst, large);
+  }
   /* r39: the GPU's mip chain, its level chosen per pixel (the model: GL's rule from the coordinates' differences to the next
      pixel), against GL's per-pixel choice; a pixel within 0.05 of a switch of GL's lambda is not compared */
   {

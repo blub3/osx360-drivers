@@ -323,6 +323,55 @@ XenosTextureReason xenos_texture_choose_chain(const XenosTextureInfo *t, float u
   return XT_OK;
 }
 
+/* GL's lambda at barycentric b (with the choice's bias) is within band of a switch: 1, else 0 */
+static int bandAt(const double b[3], const double S[3], const double T[3], const float rw[3], double g[3][2], double w, double h,
+                  int32_t bias, uint32_t switches, double band) {
+  const double q = b[0] * rw[0] + b[1] * rw[1] + b[2] * rw[2];
+  const double ss = (b[0] * S[0] + b[1] * S[1] + b[2] * S[2]) / q, tt = (b[0] * T[0] + b[1] * T[1] + b[2] * T[2]) / q;
+  const double dsdx = (g[0][0] - ss * g[2][0]) / q, dsdy = (g[0][1] - ss * g[2][1]) / q;
+  const double dtdx = (g[1][0] - tt * g[2][0]) / q, dtdy = (g[1][1] - tt * g[2][1]) / q;
+  const double rho = fmax(sqrt(dsdx * w * dsdx * w + dtdx * h * dtdx * h), sqrt(dsdy * w * dsdy * w + dtdy * h * dtdy * h));
+  const double lambda = (rho > 0 ? log2(rho) : -1e30) + bias / 32.0;
+  uint32_t k;
+  if (fabs(lambda) < band) return 1;
+  for (k = 0; k < switches; k++)
+    if (fabs(lambda - (k + 0.5)) < band) return 1;
+  return 0;
+}
+
+double xenos_texture_band_share(const XenosTextureInfo *t, const XenosTextureChoice *c, const float x[3], const float y[3],
+                                const float s[3], const float tc[3], const float rw[3], double band, double *area) {
+  const double w = t->level[c->level].width, h = t->level[c->level].height;
+  const double a = ((double)x[1] - x[0]) * ((double)y[2] - y[0]) - ((double)x[2] - x[0]) * ((double)y[1] - y[0]);
+  const uint32_t switches = c->top - c->level;
+  double S[3], T[3], Q[3], g[3][2], inside = 0;
+  const double *v[3];
+  int i, j, n;
+  *area = fabs(a) / 2;
+  if (a == 0) return 0;
+  for (i = 0; i < 3; i++) { S[i] = (double)s[i] * rw[i]; T[i] = (double)tc[i] * rw[i]; Q[i] = rw[i]; }
+  v[0] = S; v[1] = T; v[2] = Q;
+  for (i = 0; i < 3; i++) {
+    g[i][0] = ((v[i][1] - v[i][0]) * ((double)y[2] - y[0]) - (v[i][2] - v[i][0]) * ((double)y[1] - y[0])) / a;
+    g[i][1] = (((double)x[1] - x[0]) * (v[i][2] - v[i][0]) - ((double)x[2] - x[0]) * (v[i][1] - v[i][0])) / a;
+  }
+  /* the centroids of the n x n equal sub-triangles of the triangle's lattice of order n, n from 2 to 8 by area (one point
+     per 100 pixels or so) */
+  n = (int)ceil(sqrt(*area / 100));
+  if (n < 2) n = 2;
+  if (n > 8) n = 8;
+  for (i = 0; i < n; i++)
+    for (j = 0; i + j < n; j++) {
+      const double up[3] = {(i + 1 / 3.0) / n, (j + 1 / 3.0) / n, (n - 1 - i - j + 1 / 3.0) / n};
+      inside += bandAt(up, S, T, rw, g, w, h, c->bias, switches, band);
+      if (i + j < n - 1) {
+        const double down[3] = {(i + 2 / 3.0) / n, (j + 2 / 3.0) / n, (n - 2 - i - j + 2 / 3.0) / n};
+        inside += bandAt(down, S, T, rw, g, w, h, c->bias, switches, band);
+      }
+    }
+  return inside / ((double)n * n);
+}
+
 uint32_t xenos_texture_chain_offset(uint32_t width, uint32_t height, uint32_t k) {
   uint32_t offset = 0, i;
   for (i = 1; i < k; i++) {

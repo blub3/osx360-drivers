@@ -286,6 +286,11 @@ static uint32_t enterFrame(uint32_t index, const uint32_t *args) {
       if (hooks.line) {                                /* A1b: which frames the GPU drew, and with how many textures */
         const uint32_t words[5] = {context, x->policy.frames, x->frame->textures, x->frame->textureBytes, x->shadows};
         hooks.line('D', "app frame", words, 5);
+        if (x->frame->chainArea > 0) {               /* r41: decision 41's band: chain pixels, of them near a switch, per mille */
+          const uint32_t band[4] = {context, x->policy.frames, (uint32_t)(x->frame->chainArea + 0.5),
+                                    (uint32_t)(1000 * x->frame->bandArea / x->frame->chainArea + 0.5)};
+          hooks.line('D', "app band", band, 4);
+        }
       }
       if (hooks.submit == NULL || hooks.submit(context, x->frame) != 0) fail(x, "app submit failed");
     }
