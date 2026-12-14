@@ -4,6 +4,8 @@ Non-GPU platform work on Mac OS X 10.4.11 for the Xbox 360 Slim. GPU results sta
 
 ## Next step
 
+**15:56 (2026-12-14): d26 (`da6341c`) and `XI2.MKE` (`dbd86b10…`) are built and host-checked, and the I2 runner `next13.sh` is dry-run (entry "d26 and I2"). Next: Tiger's checks with `i2-tiger-check.sh` under a short claim after gpu's release (asked of the lead); `I2.ELF` from `firmware` (asked of the lead); then row 107 rewritten for I2. The temperature look for gpu's Quake session (`look4.txt`) runs until gpu's release or 17:09:54; then the five lines to the lead.**
+
 **15:24 (2026-12-14): the temperature look through `gpu`'s OpenGL session ended at 15:22:14, 30 min after `gpu`'s release for the owner's Quake install. Over 1,650 reads the highest values were CPU 74.06, GPU 70.13, eDRAM 64.86 and chassis 43.07 °C, with the fan target 27 to 28. No stop limit was reached. Row 105's G1 did not come together (13.4 min of level 2 on `l3s`, 5.4 on `l3p`), so it stays at 30 min. The values went to the lead. Next: on the lead's word, the look again at `gpu`'s next claim (row 124). Row 107 (I1) waits for the owner. On the lead's word for row 105, write `sc1-temps.sh` and dry-run it.**
 
 **10:27 (2026-12-14): the temperature look during the owner's level 2 session ended at gpu's release (10:26:14). It found no measurable rise in 5.4 min (GPU at most 66.88 °C while drawing, fan target 27), and the values went to the lead. Row 107 (I1, tonight) is written for the owner, and its runner was dry-run to GO with `STORMMIN=420`. Row 72 is marked not next. Row 105 keeps G1 at 30 min and can run on the `l3s` start (row 104). Next: if the owner says yes to row 107, Tiger's checks of `XI1.MKE` under a short claim at a free desk; `firmware` makes `I1.ELF`, and the lead stages it. On the lead's word for row 105, write `sc1-temps.sh` (`sc1-look.sh` plus the stop limits and the storm's end) and dry-run it.**
@@ -628,6 +630,36 @@ make -C XenonPlatform OSX_VERSION=tiger DARLING_SHELL= AS=/usr/bin/as \
 ```
 
 - Firmware passes no boot-args and the console has no working NVRAM. Test builds enable a feature with a personality property in the test mkext, for example `XenonPmapStats`.
+
+## 2026-12-14: d26 and I2: the device-interrupt move with its own way back (the lead's decision of 15:44; host and G5; 15:44 to 15:56 by `date`)
+
+- **Why.** d25's move (I1) has no way back without the network (entry "row 107 (I1) for the default `l3s`"). The lead decided: build the kernel check now, as its own archive.
+- **XenonPlatform 0.0.5d26** (`platform/hw1-hangwatch` `da6341c`, on d25 `3f2edc9`):
+  - After a move to another thread, `moveDeviceInterrupts` waits in the same call up to 5 s (`XDI_PROVE_LIMIT_TB`, 250,000,000 ticks) for a vector from a bridge source handled on the new thread. A new per-thread counter, `sDevBridge`, counts those in `handleInterrupt` (one word, so the proof never sees a half-counted 0x58).
+  - The run's ping every 0.2 s makes a vector come. If none comes, the same call moves everything back to thread 0 (mask, 10 ms drain, reconnect) and the state says "moved back: no device vector from the bridge on the new PIR within 5 s (d26)".
+  - The word sequence (`xdi_retarget_all`, used for both directions) and the wait (`xdi_prove_wait`) are plain C in `xenon_devirq.c` and host-tested.
+  - The state text gains "; from the bridge …" and a "proof:" line. The first line is unchanged.
+  - Still off unless XenonPE's personality has `XenonDeviceInterruptMove`.
+- **Host tests [measured]:** `devirq_test.c` all passed on this PC and on the G5 (big-endian, GCC 4.2). It covers:
+  - the word sequence on a model bridge: masks first, one drain, then the reconnects; a source Tiger disables during the drain stays off, one it enables is left alone; a move and the way back give d24's words again;
+  - the wait: a vector after 1 ms, none for the full 5 s, a wrapping time base, a vector at the very end, limit 0;
+  - the text: at most 865 of 1024 characters.
+  - `xhw_test` PASS, 0 failures.
+- **G5 [measured]:** two clean builds (`d26a`, `d26b`), identical `d08f7cb9a4e49c20d2435a709aefa78b`, 0 warnings. The G5 source equals the working tree (35 files). 502 imports, the list identical to d25's. No 64-bit division.
+- **`XI2.MKE` `dbd86b10513d6bab6891be9171b4c12c`**, 510,464 bytes (XI1's length):
+  - `mk-xi2.py` `3de3dfdd…` made it from `XI1.MKE` `4820a562…`, replacing only XenonPlatform's executable (d26's). XenonPlatform's plist stays XI1's (`Info.plist.i1` `96fdb233…`, `XenonDeviceInterruptMove` = 3). The other 7 kexts are byte-identical.
+  - Leopard's `mkextunpack` on the G5 agrees (`osx360-build/platform/i2-mkext`, with `MD5SUMS`).
+- **`devirq-check.py`** (`bb6141c`): reads d26's fields when present. With a proof line, D1a also wants the proof proved, and the way back also takes the kernel's own "moved back: …". d25 texts are judged as before.
+- **The runner `session-baseline/2026-12-14-i2/next13.sh` `90a9eb16…`** = `next12.sh` with five changes: `PROFILE` i2; D0 wants d26's proof line (an i1 boot is refused); after a D1a in which d26 moved back itself, the NO GO path reads the state with `devirq show` instead of sending `devirq 0`; the records folder; the texts name I2.
+  - Dry runs, 15:52 to 15:54, behind the fake ssh with texts from d26's own `xdi_format`:
+    - pass: GO and back;
+    - the kernel's move back: D1a FAIL, the way back PASS by `devirq show`, no `devirq 0` sent, no storm;
+    - a d25 boot: D0 FAIL, nothing started;
+    - a refused move: the way back by `devirq 0`.
+  - `next12.sh`'s pass case still passes with the new check script.
+- **Tiger's checks, ready:** `i2-tiger-check.sh` `f4a93495…` (same folder). It copies `XI2.MKE` and `XI1.MKE` to `~/osx360-platform/i2`, runs Tiger's `mkextunpack` on both (7 identical, XenonPlatform d26 and d25 with the same plist), `kextload -n -t -z`, and `kextload -n -z -s … -a …@0x1e4bd000` links for XI2 and, as a control, XI1. It refuses unless platform holds the desk.
+  - Dry-run behind a fake ssh: the pass case PASS 1 to 4; a wrong executable gives FAIL 2; without the desk REFUSED, with no contact.
+- I1's files are kept (`session-baseline/2026-12-13-i1`, `XI1.MKE`, `next12.sh` `8ebd4834…`). Row 107 says I1 stands until I2's checks pass.
 
 ## 2026-12-14: row 107 (I1) for the default `l3s`, and I1's way back if the move silences the devices (the lead's messages of 15:40 and 15:45; host; 15:40 to 15:44 by `date`)
 
