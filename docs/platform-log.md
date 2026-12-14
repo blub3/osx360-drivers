@@ -4,7 +4,7 @@ Non-GPU platform work on Mac OS X 10.4.11 for the Xbox 360 Slim. GPU results sta
 
 ## Next step
 
-**17:03 (2026-12-14): the `l3s` stall (16:26, restarted by the owner 16:59) is read as a user-space stall with the kernel alive, memory or swap first suspect (entry "the `l3s` stall after the restart"). Waiting for the lead: its looks, the word on a stall logger, and a slot for I2's Tiger checks (`i2-tiger-check.sh`) and `I2.ELF`. No Xbox contact until the lead names a slot.**
+**17:08 (2026-12-14): the `l3s` stall is answered three times to the lead (the entries "the GUI-teardown hypothesis" and "the `l3s` stall after the restart"); my context is near its limit, further work to a fresh session. Open for platform: the lead's word on a stall logger; a slot for I2's Tiger checks (`session-baseline/2026-12-14-i2/i2-tiger-check.sh`) and `I2.ELF` from `firmware`; then row 107 rewritten for I2 (I1's files kept). No Xbox contact until the lead names a slot.**
 
 **15:56 (2026-12-14): d26 (`da6341c`) and `XI2.MKE` (`dbd86b10…`) are built and host-checked, and the I2 runner `next13.sh` is dry-run (entry "d26 and I2"). Next: Tiger's checks with `i2-tiger-check.sh` under a short claim after gpu's release (asked of the lead); `I2.ELF` from `firmware` (asked of the lead); then row 107 rewritten for I2. The temperature look for gpu's Quake session (`look4.txt`) runs until gpu's release or 17:09:54; then the five lines to the lead.**
 
@@ -632,6 +632,25 @@ make -C XenonPlatform OSX_VERSION=tiger DARLING_SHELL= AS=/usr/bin/as \
 ```
 
 - Firmware passes no boot-args and the console has no working NVRAM. Test builds enable a feature with a personality property in the test mkext, for example `XenonPmapStats`.
+
+## 2026-12-14: the GUI-teardown hypothesis for the `l3s` stall, our kexts' close paths (host; to 17:08 by `date`)
+
+- **The lead's new facts (17:06):**
+  - The stall began inside `xbox-gui.sh stop`: `/etc/ttys` was edited at the Xbox's 16:24:10. WindowServer's last lines are teardown lines plus "can't set device gamma (e00002c7)".
+  - The stop waited about 100 s.
+  - syslogd wrote nothing from 16:24:10.
+  - This was the first stop with the screen saver up.
+- **My answer to the lead's hypothesis:**
+  - **It holds for the start.**
+  - **It does not explain syslogd's silence.** One mechanism that would: syslogd blocked on `/dev/console` while the kernel's console was handed back. [hypothesis; check `/etc/syslog.conf`]
+  - **A second event came before 16:26:55:** SSH and sudo still worked at 16:26:44. Ask `gpu` what that call ran.
+  - **The gamma lines:** check whether the 42 good restarts have them too.
+- **Our close paths [read on `gpu/xenos-driver` `41c343d`]:** none can wait forever by itself. Every loop is bounded, and none of the three kexts sleeps on a lock or event. The unbounded spins are only in `edram_init`, at start.
+  - **XenosGPU** (`XenosGPUClient.cpp:48`): `closeScanoutTest` under XenosGPU's gate (`XenosGPU_Flip.cpp:366`), then `flipOff`, which is bounded. Then `freeAllMemory`/`reapZombies` (`XenosGPU_Memory.cpp:220`).
+  - **The one cross-driver call:** `holdEnd` (`XenosGPU_Pointer.cpp:620`) takes the cursor by try-lock, then calls `IOFramebuffer::moveCursor` inside XenosGPU's gate. A deadlock there is possible only if IOGraphics calls XenosGPU's gate while holding something `moveCursor` waits on. Not shown.
+  - **XenosAccel** (`XenosAccelSurface.cpp:68`): a short lock. **XenonFramebufferTest** (`:160`): `terminate()` only.
+- **Proposed test, with the owner there:** a fresh `l3s` start, the saver up, then `xbox-gui.sh stop`, with a 10-s banner test and ping running. Control: the same on `a3p`.
+- **Proposed guard until then:** `xbox-gui.sh stop` refuses while ScreenSaverEngine runs. The saver is ended with a pointer move, not a kill.
 
 ## 2026-12-14: the `l3s` stall after the restart: my reading, the looks for the lead, what to record (host; 17:01 to 17:03 by `date`)
 
