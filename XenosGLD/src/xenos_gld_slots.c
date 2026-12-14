@@ -89,6 +89,16 @@ static Context *find(uint32_t context, int make) {
   return NULL;
 }
 
+XenosGLDFunction xenos_gld_slots_original(uint32_t context, uint32_t slot) {
+  XenosGLDFunction f = NULL;
+  Context *x;
+  if (slot >= XGS_SLOTS) return NULL;
+  pthread_mutex_lock(&lock);
+  if ((x = find(context, 0)) != NULL) f = x->original[slot];
+  pthread_mutex_unlock(&lock);
+  return f;
+}
+
 void xenos_gld_slots_take(uint32_t context, uint32_t *table) {
   uint32_t words[XGS_SLOTS], mask[2] = {0, 0};
   vm_size_t got = 0;

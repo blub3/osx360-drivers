@@ -5,9 +5,14 @@
 # gld_stubs.s does), has xenos_gld_slot_enter count the call and return the stock function, restores the registers and
 # jumps there. The caller's stack pointer and return address are unchanged, so arguments on the stack and results pass
 # through. The table _xenos_gld_slot_stub_table holds the stubs' addresses in order.
-contexts=${1:?contexts}; slots=${2:?slots}
+#   sh gld_slot_stubs.sh CONTEXTS SLOTS app > gld_app_stubs.s   (G-07's app variant, xenos_gld_app.c)
+# The app form calls xenos_gld_app_enter(n, the address of the saved r3 to r10) instead. If that returns 0 the call is not
+# passed on: the stub returns to the caller with r3 = 0 (the drawing slots return nothing GLEngine reads [guess]).
+contexts=${1:?contexts}; slots=${2:?slots}; form=${3:-count}
+case $form in count|app) ;; *) echo "gld_slot_stubs.sh: form count or app" >&2; exit 2;; esac
+body() {
 cat <<'EOF'
-; gld_slot_stubs.s, made by gld_slot_stubs.sh (do not edit)
+; gld_slot_stubs.s (FORM form), made by gld_slot_stubs.sh (do not edit)
 .set FRAME, 208
 .text
 .align 2
@@ -67,6 +72,14 @@ L_slot:
     mtlr r0
     bctr
 EOF
+}
+if [ $form = app ]; then
+  body | sed 's/FORM form/app form/' | awk '/^    bl _xenos_gld_slot_enter$/ {
+      print "    addi r4,r1,64"; print "    bl _xenos_gld_app_enter"; print "    cmpwi r3,0"; print "    beq L_skip"; next } { print }'
+  printf 'L_skip:\n    addi r1,r1,FRAME\n    lwz r0,8(r1)\n    mtlr r0\n    li r3,0\n    blr\n'
+else
+  body | sed 's/ (FORM form)//'
+fi
 awk -v n=$((contexts * slots)) 'BEGIN {
   for (i = 0; i < n; i++) printf "L_s%d:\n    li r12,%d\n    b L_slot\n", i, i
   print ".data"

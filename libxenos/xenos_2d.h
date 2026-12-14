@@ -58,6 +58,16 @@ typedef struct {
      edges), clamped to src's edges; linear: GL's bilinear filtering (u = s - 0.5), else nearest. srcX, srcY are not used. */
   int scaled, linear;
   float s0, t0, ds, dt;
+  /* r12: a warp, a stretched copy (scaled and linear, through the filter shader only) onto a quad of any shape, drawn as the
+     GLD's CPU path draws it (xenos_cpu_draw): two triangles (0,1,2) and (0,2,3), the pixels whose centres are inside by its edge
+     rule, s and t interpolated without perspective (w is not used). The corners are in a picture of warpHeight rows whose top
+     left pixel is (warpLeft, warpTop) in dst: wx from its left, wy from its BOTTOM, as GL's window coordinates; ws, wt in the
+     texture's texels, of which src holds those from (warpS, warpT) on. rect bounds what is drawn; s0 .. dt are not used. */
+  int warp;
+  float wx[4], wy[4], ws[4], wt[4];
+  int32_t warpLeft, warpTop;
+  uint32_t warpHeight;
+  float warpS, warpT;
 } Xenos2DOp;
 
 /* Off by default (0: an operation with fade has no chunks). Passed on the Xbox on 2026-12-01 with faded PREMULTIPLIED pixels at most 2 off; the first way of writing the constant had hung the GPU. 0: an operation with fade has no chunks. */
@@ -70,7 +80,9 @@ extern int xenos_2d_shader_filter;
 
 /* Where the vertices go: one allocation, 4 KiB aligned, at least XENOS_2D_SCRATCH bytes; chunk n uses its own part. */
 typedef struct { uint32_t gpu; volatile uint32_t *cpu; } Xenos2DScratch;
-enum { XENOS_2D_SCRATCH_CHUNK = 1024, XENOS_2D_MAX_CHUNKS = 64, XENOS_2D_SCRATCH = XENOS_2D_SCRATCH_CHUNK * XENOS_2D_MAX_CHUNKS };
+/* r19 (2026-12-13): 4 KiB a chunk (was 1 KiB), so that a warp's chunk holds 16 rows: a slow genie update's command words were
+   about 389 a chunk whatever its rows (queue 80: 191 batches of 4,096 words in one update). */
+enum { XENOS_2D_SCRATCH_CHUNK = 4096, XENOS_2D_MAX_CHUNKS = 64, XENOS_2D_SCRATCH = XENOS_2D_SCRATCH_CHUNK * XENOS_2D_MAX_CHUNKS };
 
 /* Fills in pitch and rows. Returns the surface's bytes, 0 if the size is 0 or larger than 8,192. */
 uint32_t xenos_2d_surface_init(Xenos2DSurface *surface, uint32_t gpu, uint32_t width, uint32_t height);
@@ -96,6 +108,7 @@ uint32_t xenos_2d_sample(const Xenos2DOp *op, const uint32_t *texels, uint32_t r
    test of the unrounded alpha, the blending in doubles and one rounding at the end. */
 uint32_t xenos_2d_filtered(const Xenos2DOp *op, const uint32_t *texels, uint32_t row, uint32_t x, uint32_t y, uint32_t destination);
 /* C3: the filter itself: channels (by byte: 0 blue, 1 green, 2 red, 3 alpha) 0 to 1 at (s, t), as the filter shader computes. */
+/* r12: a warp's pixels and coordinates: xenos_warp.h. */
 void xenos_2d_filter_texels(const uint32_t *texels, uint32_t row, uint32_t width, uint32_t height, float s, float t, float out[4]);
 
 #ifdef __cplusplus

@@ -135,6 +135,43 @@ int main(int argc, char **argv) {
          l.quick == 1 && l.stagetime == 1, "quick last", "");
   expect(xenos_limits_parse("direct 1 2 3 cache lazy reuse", &l) && l.quick == 0 && l.reuse == 1, "quick off by default", "");
   expect(!xenos_limits_parse("show 1 2 3 quick", &l) && !xenos_limits_parse("direct 1 2 3 quick reuse", &l), "a wrong quick line is taken", "");
+  /* r11: "filter" and "frac", direct only, after quick, in this order */
+  expect(xenos_limits_parse("direct 2147483647 2073600 3 paced cache lazy private pictures alphazero reuse quick filter frac", &l) &&
+         l.filter == 1 && l.frac == 1 && l.quick == 1 && l.pixels == 2073600, "r11: filter and frac last", "");
+  expect(xenos_limits_parse("direct 1 2 3 frac", &l) && l.frac == 1 && l.filter == 0, "r11: frac alone", "");
+  expect(xenos_limits_parse("direct 1 2 3 filter", &l) && l.frac == 0 && l.filter == 1, "r11: filter alone", "");
+  expect(xenos_limits_parse("direct 1 2 3 cache lazy reuse quick", &l) && l.filter == 0 && l.frac == 0, "r11: off by default", "");
+  /* r12: "warp", direct only, after frac */
+  expect(xenos_limits_parse("direct 2147483647 2073600 3 paced cache lazy private pictures alphazero reuse quick filter frac warp", &l) &&
+         l.warp == 1 && l.frac == 1 && l.filter == 1, "r12: warp last", "");
+  expect(xenos_limits_parse("direct 1 2 3 filter warp", &l) && l.warp == 1 && l.frac == 0, "r12: warp without frac", "");
+  expect(xenos_limits_parse("direct 1 2 3 filter frac", &l) && l.warp == 0, "r12: off by default", "");
+  expect(!xenos_limits_parse("direct 1 2 3 warp filter", &l), "r12: warp before filter refused", "");
+  expect(!xenos_limits_parse("show 1 2 3 warp", &l), "r12: warp outside direct refused", "");
+  /* r14: "layers", direct only, last */
+  expect(xenos_limits_parse("direct 2147483647 2073600 3 paced cache lazy private pictures alphazero texlog stagetime reuse quick filter frac warp layers", &l) &&
+         l.layers == 1 && l.warp == 1 && l.texlog == 1, "r14: layers last", "");
+  expect(xenos_limits_parse("direct 1 2 3 layers", &l) && l.layers == 1, "r14: layers alone", "");
+  expect(xenos_limits_parse("direct 1 2 3 warp", &l) && l.layers == 0, "r14: off by default", "");
+  expect(!xenos_limits_parse("direct 1 2 3 layers warp", &l), "r14: layers before warp refused", "");
+  /* r15: "whole", direct only, after layers */
+  expect(xenos_limits_parse("direct 2147483647 2073600 3 paced cache lazy private pictures alphazero reuse quick filter frac warp layers whole", &l) &&
+         l.whole == 1 && l.layers == 1 && l.warp == 1, "r15: whole last", "");
+  expect(xenos_limits_parse("direct 1 2 3 whole", &l) && l.whole == 1 && l.layers == 0, "r15: whole alone", "");
+  expect(xenos_limits_parse("direct 1 2 3 layers", &l) && l.whole == 0, "r15: off by default", "");
+  expect(!xenos_limits_parse("direct 1 2 3 whole layers", &l), "r15: whole before layers refused", "");
+  expect(!xenos_limits_parse("software 1 2 3 whole", &l), "r15: whole direct only", "");
+  /* r16: "shear", after whole, needs warp */
+  expect(xenos_limits_parse("direct 2147483647 2073600 3 paced cache lazy private pictures alphazero texlog reuse quick filter frac warp layers shear", &l) &&
+         l.shear == 1 && l.whole == 0 && l.warp == 1, "r16: shear last", "");
+  expect(xenos_limits_parse("direct 1 2 3 warp layers whole shear", &l) && l.shear == 1 && l.whole == 1, "r16: after whole", "");
+  expect(!xenos_limits_parse("direct 1 2 3 shear", &l), "r16: shear without warp refused", "");
+  expect(xenos_limits_parse("direct 1 2 3 warp", &l) && l.shear == 0, "r16: off by default", "");
+  expect(!xenos_limits_parse("show 1 2 3 layers", &l), "r14: layers outside direct refused", "");
+  expect(!xenos_limits_parse("direct 1 2 3 frac filter", &l) && !xenos_limits_parse("show 1 2 3 filter", &l) &&
+         !xenos_limits_parse("check 1 2 3 frac", &l) && !xenos_limits_parse("direct 1 2 3 filter quick", &l) &&
+         !xenos_limits_parse("direct 1 2 3 filterfrac", &l) && !xenos_limits_parse("direct 1 2 3 frac frac", &l),
+         "r11: a wrong filter or frac line is taken", "");
   put("direct 9 8 2 cache pictures alphazero\n");
   expect(xenos_limits_take(path, &l) == XL_OK && l.alphazero == 1 && l.pictures == 1, "alphazero start", "");
   {
@@ -228,6 +265,96 @@ int main(int argc, char **argv) {
     }
     unlink(text);
     rmdir(d2);
+  }
+  {                                      /* C-05: the permanent configuration, the crash guard and the off switch */
+    char conf[300], off[300], count[300], c2[300];
+    const unsigned me = (unsigned)getuid();
+    const char *line = "direct 2147483647 480000 3 paced cache lazy private pictures alphazero reuse quick\n";
+    FILE *f;
+    snprintf(conf, sizeof conf, "%s.conf", path);
+    snprintf(off, sizeof off, "%s.off", path);
+    snprintf(count, sizeof count, "%s.starts", path);
+    unlink(conf); unlink(off); unlink(count);
+    expect(xenos_limits_take_conf(conf, off, count, me, 1000, &l) == XL_NO_FILE, "conf: no file", "");
+    expect(access(count, F_OK) != 0, "conf: no file writes no count", "");
+    f = fopen(conf, "w"); fputs(line, f); fclose(f); chmod(conf, 0644);
+    memset(&l, 0, sizeof l);
+    expect(xenos_limits_take_conf(conf, off, count, me, 1000, &l) == XL_OK && l.mode == 3 && l.pixels == 480000 &&
+           l.reuse == 1 && l.quick == 1 && l.texlog == 0 && l.starts == 2, "conf: the first start of a boot", "");
+    expect(xenos_limits_take_conf(conf, off, count, me, 1000, &l) == XL_OK && l.starts == 1, "conf: the second start", "");
+    expect(xenos_limits_take_conf(conf, off, count, me, 1000, &l) == XL_OK && l.starts == 0, "conf: the third start", "");
+    marker = l;
+    expect(xenos_limits_take_conf(conf, off, count, me, 1000, &l) == XL_NO_STARTS && !memcmp(&l, &marker, sizeof l),
+           "conf: the fourth start of the same boot is refused", "");
+    {
+      FILE *g = fopen(count, "r");
+      char got[64] = {0};
+      if (g) { fread(got, 1, sizeof got - 1, g); fclose(g); }
+      expect(!strcmp(got, "1000 3\n"), "conf: the count after three starts", got);
+    }
+    expect(xenos_limits_take_conf(conf, off, count, me, 2000, &l) == XL_OK && l.starts == 2, "conf: a new boot starts again", "");
+    {
+      FILE *g = fopen(conf, "r");
+      char got[160] = {0};
+      if (g) { fread(got, 1, sizeof got - 1, g); fclose(g); }
+      expect(!strcmp(got, line), "conf: the configuration is never written", got);
+    }
+    f = fopen(count, "w"); fputs("garbage", f); fclose(f);
+    expect(xenos_limits_take_conf(conf, off, count, me, 2000, &l) == XL_OK && l.starts == 2, "conf: an unreadable count is 0", "");
+    f = fopen(count, "w"); fputs("2000 4000000000\n", f); fclose(f);
+    expect(xenos_limits_take_conf(conf, off, count, me, 2000, &l) == XL_NO_STARTS, "conf: a huge count refuses", "");
+    /* r11: kern.boottime moved by 1 s after the first WindowServer start (2026-12-12): within XL_SAME_BOOT seconds it is the same
+       boot, and the file keeps its first BOOT */
+    {
+      static const struct { unsigned long boot; int result; unsigned starts; const char *after; } steps[] = {
+        { 5001, XL_OK, 1, "5000 2\n" }, { 5060, XL_OK, 0, "5000 3\n" }, { 4941, XL_NO_STARTS, 0, "5000 3\n" },
+        { 5040, XL_NO_STARTS, 0, "5000 3\n" }, { 5061, XL_OK, 2, "5061 1\n" }, { 5000, XL_OK, 2, "5000 1\n" },
+        { 4999, XL_OK, 1, "5000 2\n" }
+      };
+      f = fopen(count, "w"); fputs("5000 1\n", f); fclose(f);
+      for (i = 0; i < sizeof steps / sizeof steps[0]; i++) {
+        FILE *g;
+        char got[64] = {0};
+        XenosLimitsReason r = xenos_limits_take_conf(conf, off, count, me, steps[i].boot, &l);
+        g = fopen(count, "r");
+        if (g) { fread(got, 1, sizeof got - 1, g); fclose(g); }
+        expect((int)r == steps[i].result && (r != XL_OK || l.starts == steps[i].starts) && !strcmp(got, steps[i].after),
+               "conf r11: the same boot within 60 s", got);
+      }
+    }
+    unlink(count);
+    f = fopen(off, "w"); fclose(f);
+    expect(xenos_limits_take_conf(conf, off, count, me, 3000, &l) == XL_OFF, "conf: the off switch", "");
+    expect(access(count, F_OK) != 0, "conf: the off switch writes no count", "");
+    unlink(off);
+    expect(mkdir(off, 0700) == 0 && xenos_limits_take_conf(conf, off, count, me, 3000, &l) == XL_OFF, "conf: an off directory", "");
+    rmdir(off);
+    f = fopen(off, "w"); fclose(f);
+    unlink(conf);
+    expect(xenos_limits_take_conf(conf, off, count, me, 3000, &l) == XL_OFF, "conf: the off switch without a configuration", "");
+    unlink(off);
+    f = fopen(conf, "w"); fputs(line, f); fclose(f);
+    chmod(conf, 0664);
+    expect(xenos_limits_take_conf(conf, off, count, me, 3000, &l) == XL_UNSAFE, "conf: group-writable is unsafe", "");
+    chmod(conf, 0646);
+    expect(xenos_limits_take_conf(conf, off, count, me, 3000, &l) == XL_UNSAFE, "conf: world-writable is unsafe", "");
+    chmod(conf, 0644);
+    expect(xenos_limits_take_conf(conf, off, count, me + 1, 3000, &l) == XL_UNSAFE, "conf: another owner is unsafe", "");
+    snprintf(c2, sizeof c2, "%s.conf2", path);
+    unlink(c2);
+    expect(symlink(conf, c2) == 0 && xenos_limits_take_conf(c2, off, count, me, 3000, &l) == XL_UNSAFE, "conf: a link is unsafe", "");
+    unlink(c2);
+    expect(access(count, F_OK) != 0, "conf: unsafe files write no count", "");
+    f = fopen(conf, "w"); fputs("direct 1 1 0\n", f); fclose(f); chmod(conf, 0644);
+    expect(xenos_limits_take_conf(conf, off, count, me, 3000, &l) == XL_FORM, "conf: zero starts per boot is a wrong line", "");
+    f = fopen(conf, "w"); fputs("direct 1 1 2 quick paced\n", f); fclose(f);
+    expect(xenos_limits_take_conf(conf, off, count, me, 3000, &l) == XL_FORM, "conf: a wrong line", "");
+    for (i = 0; i < sizeof bad / sizeof bad[0]; i++) {
+      f = fopen(conf, "w"); fputs(bad[i], f); fclose(f);
+      expect(xenos_limits_take_conf(conf, off, count, me, 3000, &l) != XL_OK, "conf: a bad line taken", bad[i]);
+    }
+    expect(access(count, F_OK) != 0, "conf: wrong lines write no count", "");
+    unlink(conf); unlink(count);
   }
   for (i = 0; i < XL_REASONS; i++) expect(xenos_limits_name((XenosLimitsReason)i)[0] != '?', "a reason without a name", "");
   expect(xenos_limits_name((XenosLimitsReason)99)[0] == '?', "an unknown reason", "");

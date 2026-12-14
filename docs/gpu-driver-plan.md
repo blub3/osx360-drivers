@@ -119,8 +119,8 @@ The tasks of `docs/GPU-DRIVER-ROADMAP.md`. Update a row exactly as the rows abov
 | G-03 Rasterization core | in progress (work-ahead; G-01's decision waits for the owner): reading part done (run g03r PASS); first form (coloured triangles, depth, blending, scissor, flat, offset) built, host-tested against the model, waits for hardware; perspective (w other than 1) for coloured drawings and the alpha test (all but EQUAL and NOTEQUAL) built the same way (guesses in the log); a frame longer than one submission split between bands (`xenos_raster_build_part`, a guess on memory kept between submissions) | Claude | this commit | `xenos_raster.[ch]`, `test-raster` |
 | G-04 Fragment pipeline as generated shaders | in progress (work-ahead): first form (five environment modes, RGBA and RGB) built, host-tested against the model, waits for G-03 and hardware | Claude | this commit | `xenos_fragment.[ch]`, `test-fragment` |
 | G-05 Textures | in progress (work-ahead): reading part done (run g05r); first form built and joined to G-03's frames, trilinear as two levels blended by the shader, rectangle textures (run g05t, coordinates in texels divided by the size), perspective triangles taken where one level and filter are GL's over all of it; host-tested against the model, waits for G-01's decision and hardware | Claude | this commit | test-texture 903,379, test-raster 962, test-fragment 14,781 checks PASS; levels chosen per triangle, no GPU mip chain |
-| G-06 Pixel paths | open | | | |
-| G-07 Fallback policy | open | | | |
+| G-06 Pixel paths | in progress (work-ahead): correct by G-07's move (every pixel slot moves a GPU frame first); speed (reads without a move) open | Claude | this commit | `docs/gpu-app-frames.md` |
+| G-07 Fallback policy | in progress (work-ahead, host only): first form built (shadow, enter, move, back-off), host-tested on this PC and the G5; the glue, the skip-capable stubs and the bundle GLDriverXenosApp (8a9abebe) built, test-gld-app 84 and test-app-conf 9,135,692 checks PASS on the G5; U1 (drawable row order, alpha) and U2 (Apple's depth buffer) open | Claude | this commit | `xenos_app_policy.[ch]`, `test-app-policy` 72,894,402 checks PASS, `docs/gpu-app-frames.md` |
 | G-08 Framebuffer objects and off-screen buffers | open | | | |
 | G-09 Fragment programs | open | | | |
 | G-10 Vertex processing on the GPU (optional) | open | | | |
@@ -132,6 +132,576 @@ The tasks of `docs/GPU-DRIVER-ROADMAP.md`. Update a row exactly as the rows abov
 ## Log
 
 Newest first.
+
+- **2026-12-13 19:17, queue 82 (A1 round 2) on the `l2b` start of 17:12:15 (App GLD r18 `bcf42b5c`, `textures on, enter 1, backoff 1, nearest 64`; gl-check with the guard scene 15, `dcc5758b`). Tested on Xbox 360 Slim running Mac OS X 10.4.11.** PASS on all five criteria.
+  - **(1, 2):** the context did not fail. 7 of 15 frames on the GPU, 3 of them textured (scenes 2, 3 and 15).
+  - **(3):** a1-compare PASS on all 15 scenes, judged by decision 37 (ties from exact geometry) and D-01 for scene 3. Scene 2's 14,080 tie pixels all equal a texel at their boundary. The guard scene 15 has no tie, is drawn on the GPU, and is within 1.
+  - **Ties:** `nearest 64` (1/1024 texel) makes our ties uniform, floor(u) in all 64 columns. Apple's renderer is not uniform: left in 39 columns, right in 24, mixed in 1. Neither is the G5's software renderer.
+  - **(4) Why each Apple frame is Apple's:**
+    - frame 1: a context's first frame (the policy);
+    - frames 4 and 6: depth (`depth off` until U2 is read);
+    - frames 5, 7 and 10: the one-frame hold after a move;
+    - frame 9: a texture level changed inside the frame (scene 9, texture updates);
+    - frame 11: the shadow after scene 10, whose pixel calls the recorder does not take.
+  - **(5):** software as before, HEALTH PASS.
+- **Next:** r19 (the warp's 16 rows per 4 KiB chunk) for the Dock, then A1's depth (U2) and the texture updates inside a frame.
+- **2026-12-13 19:14, the window-texture study, part 2 (a read-only subagent's report, checked where marked; full text in gpu-work/study-window-textures.md, not committed).**
+  - **The change signal is open again.** GLEngine's revision word (container +0xd4 + 0x18 per level) moved with glTexSubImage2D and not with plain draws in the gl-draws recording (test-gld-state.py:81-85). The texlog's "changed" count is confounded, because a cache miss writes every band, so a re-staged eviction counts as a change. Whether WindowServer changes texels without moving the revision is not known.
+  - **Words (checked in libxenos):** a warp is drawn `kWarpRows` = 3 rows per chunk, because a chunk has 1 KiB of scratch (xenos_2d.c:91-94), and one chunk costs about 389 command words whatever its rows. Update 86 of 80b had about 0.67 M words, which is its 191 batches. So more rows per chunk cuts the batches several-fold without touching the checker: the subagent's estimate is 191 to about 40 at 16 rows (4 KiB of scratch per chunk). The warp's rows must also stay within two blocks of the chunk's EDRAM rows (xenos_2d.c:139).
+  - **The 2.5 ms per batch** includes the previous batch's GPU time (the kernel waits for the ring before a submit), so the log cannot split submission from execution.
+  - **Apple's GLDs on the G5** (Leopard, stripped) export `gldModifyTexture`/`gldModifyTextureLevel` and `gldIsTextureResident`; their accelerators name dirty-texture paging. Names only; nothing was disassembled.
+  - **Order taken:** first the warp-rows build (it cuts the half of a slow update that resident textures cannot reach), with test-warp's exactness. Then step A, measuring only: a hash per source so a re-miss is compared with the last texels, and counting modify calls per texture. Step B, resident textures by GL identity with a revision re-check at flush, only if A shows the signal is complete.
+- **2026-12-13 17:59, queue 81 (A1b) on the `l2b` start of 17:12:15 (App GLD r17 `b96b3119`, `textures on, enter 1, backoff 1`). Tested on Xbox 360 Slim running Mac OS X 10.4.11.** FAIL by two of four criteria.
+  - **(1) PASS:** the context did not fail: 14 frames, 3 moves, 0 failures.
+  - **(2) PASS:** 6 of 14 frames on the GPU (78: 2). Scenes 2 (one texture, 16 KiB) and 3 (four levels) were the first textured application frames on the GPU.
+  - **(3) FAIL:** scene 2 (64 x 64 NEAREST at 1.5 px per texel) has 6.44 % of its pixels more than 2 apart, all on exact texel boundaries (every third pixel); there the GPU takes the neighbouring texel where GL's floor rule takes the next one. Scene 3 (trilinear) has 1.09 % over 2, largest 4. The other 12 scenes are equal or within 1.
+  - **(4) FAIL by its words, desktop not harmed:** Quartz Extreme is off after the way back. WindowServer 791 still had the level-2 GLD in memory after 80's `remove`, and a1's GUI restart made the removal take effect. HEALTH PASS.
+- **Next step (after 19:00, host only):**
+  1. NEAREST on exact texel boundaries: a coordinate offset small enough to round as GL's floor does, checked against the model (test-raster counts these as edges and leaves them out; they must be counted now).
+  2. Scene 3's trilinear rounding.
+  3. The window-texture study as above.
+- **2026-12-13 17:55, the window-texture study, part 1: where a slow genie update's GPU path goes (80's logs, host only).**
+  - In the updates over 100 ms the GPU draws for 4 to 8 ms ("drawn after the wait"). The GPU path is the rest, in two halves:
+
+    | round | updates | GPU path | staged (CPU copy, hash, writes) | rest | rest per submitted batch |
+    | --- | --- | --- | --- | --- | --- |
+    | 80a | 25 | 8.3 s | 4.2 s | 3.9 s | 2.53 ms (intercept -2.5 ms) |
+    | 80b | 36 | 11.1 s | 5.3 s | 5.6 s | 2.56 ms (intercept -2.6 ms) |
+
+  - So each batch of up to 4,096 command words (the checker's limit, kept) costs about 2.5 ms in the kernel, and a slow update has 20 batches at the median, up to 191. Update 86 of 80b: 191 batches, 388 ms staged, 8 ms drawn, 877 ms in all.
+  - The batches come from operations per layer and per clip rectangle (the shape had 30 rectangles). Fewer words per update (each layer once with a scissor, or fewer layers) would cut the second half. Keeping a window's texture on the GPU by its GL identity would cut the first.
+  - Still to measure: the words per operation and per update, and staging's own split (the word `stagetime`: hash, write, alloc, free, arena); the CPU copy of a layer's texels at draw time, which is outside both.
+- **Was next step:** row 81 when the lead gives a start. The study goes on after 19:00: the words per update, how GLEngine marks a changed texture (the revision word at 0xd4 per level), what Apple's GLDs do as far as the G5 and public sources show, the NEAREST strips; then a plan with these numbers and the build. Then the System Profiler probe.
+- **2026-12-13 17:53, A1b: App GLD r17 (`b96b3119`) and row 81 (the lead after 80: the owner wants progress this evening; A1 first).**
+  - **Why 78 had no GPU frame at scene 1:** the policy gives every context's first frame to Apple's renderer (`enter` is at least 1, the shadow must see one frame), and 78's `enter 2` needed two takeable frames in a row, which the textured scenes 2 and 3 and the depth scene 4 broke. 78's counts: 14 frames, 2 whole GPU frames over 2 entries, 1 moved by depth, the context not failed. By their pixels the GPU frames were scenes 9 (within 1) and 13.
+  - **Scene 13's FAIL was rounding:** the GPU cleared (0.1, 0.2, 0.3) to 1a 33 4d, Apple's renderer to 19 33 4c (25.5 and 76.5 up against down), every pixel 1 apart. A swapped byte order would be 51 apart. a1-compare takes a corner limit now (`A1_CORNER`, default 0). Over 78's pictures it gives FAIL with 0 (as recorded) and PASS with 1.
+  - **A refused frame:** it already went to Apple's renderer by a move without failing the context (78). With `enter 1, backoff 1` a move costs one Apple frame, then the GPU again.
+  - **Textures (r17):** the conf item `textures on` (off by default) hands unit 0's container (state 4e00, or 4dfc for the rectangle), the LOD bias (3200) and the environment colour (31c4) to G-03's recorder. The App GLD gives the build a texture buffer, grown and kept. An `app frame` line per GPU frame names its textures.
+  - **Tests:** test-gld-app adds two cases: an unreadable container stays Apple's without failing the context, and a 4 x 4 RGBA texture goes to the GPU with its texture in the table. The first G5 build failed that case because the test's state had no texture mode (xenos_fragment_key refuses mode 0); the reproducer on the host showed it, and the fix is in `27810a7`. G5 17:43 to 17:53: 34 PASS, 0 FAIL.
+- **Was next step:** row 81 when the lead gives a start (claim only, no restart). Then the study the lead asked for before any further Dock build: keeping a window's texture on the GPU by its GL identity across updates, what Apple's GLDs do there, and the NEAREST strips. Then the System Profiler probe.
+- **2026-12-13 17:19, queue 80 on the `l2b` start of 17:12:15 (GLD r16 `381e1642`). Tested on Xbox 360 Slim running Mac OS X 10.4.11.** The Dock twice on one boot: (a) 78's line, (b) plus `shear`.
+  - **Verdicts:** (a) "Not good, as expected." (b) "I can't tell a difference. Looks the same, perhaps a little bit faster, but this could be imagined."
+
+    | | (a) | (b) `shear` | criterion for (b) | |
+    | --- | --- | --- | --- | --- |
+    | direct check, give-ups | exact, 0 | exact, 0 | exact, 0 | PASS |
+    | updates shown per s (busy median, max) | 1.77 (2.20, 4.00) | 1.55 (1.80, 3.83) | at least 1.25 times (a) | FAIL (0.88) |
+    | longest whole update (its CPU part) | 2,731 ms (1,999) | 2,686 ms (1,996) | under 1,000 ms | FAIL |
+    | CPU path | 7.2 s/min | 2.7 s/min | at most 2.5 | FAIL (narrowly) |
+    | refused "not at whole pixels", "texture coordinates" | 70, 67 | 0, 42 | a tenth of (a) | FAIL (31 %) |
+    | whole updates over 100 ms | 23.4/min | 20.4/min | (recorded) | |
+    | GPU part median, p90 | 36.8, 253.8 ms | 38.1, 232.0 ms | (recorded) | |
+
+  - `shear` took every "not at whole pixels" drawing and a third of the strips. The 42 left are NEAREST-filtered genie strips (filter 2600), which the warp does not take (it is linear only).
+  - **What takes the time now:** in (b)'s updates over 100 ms, the GPU part is 10.4 s against 4.1 s of CPU. The big genie updates (about 1.35 Mpx, 650 to 880 ms on the GPU, most of it staging) carry the time, and the one CPU fallback that remains (the nearest strips, about 2 s in the longest update) sets the worst update. The frames shown did not rise: the CPU time saved went into more GPU work per update. `shear` stays off until the GPU part falls.
+- **Was next step (from 19:00):**
+  1. The warp for NEAREST-filtered strips (the 42 left): the CPU path's 2 s in the longest update.
+  2. Why a genie update stages 1.35 Mpx: whether the updates' regions are the whole moving window each frame, and whether the GPU path can draw only the changed rectangle. This is the GPU part's 650 to 880 ms.
+  3. Then `whole`'s hidden CPU copy, and A1's textured frames.
+- **2026-12-13 13:04, GLD r16 (`48ce9d7`, direct `381e1642537298dca1f8b131daa5e240`), built from clean on the G5 12:56 to 13:04, 34 PASS, 0 FAIL.** Decision 36's next item: the refused drawings inside large updates.
+  - **What they are:** the genie itself. The window's 256 x 256 tiles (textures 88 to 95 in 78) are clamped and linearly filtered.
+    - Slot 18, refused for "texture coordinates" (76 in 78): screen rectangles whose texture coordinates are sheared (s changes along y), so the stretched-copy branch refused them. They have w 1, so they never reached the r12 warp.
+    - Slot 14, refused for "not at whole pixels" (42 in 78): rectangles with an edge on a pixel centre (x 1130.500), which `coverEdge` refuses.
+  - **The word `shear`** (off by default, needs `warp`): a textured quad of w 1 that was refused for sheared coordinates, for off-pixel corners or as a non-rectangle goes to the r12 warp instead. The warp's coverage and per-triangle sampling are GL's.
+  - **Host tests** (on the G5 and on this computer, the same numbers): test-warp runs again with every w 1 through `shear`. 1,391 of 2,000 quads were taken, 817 of them screen rectangles sheared in the texture. Coverage equals the CPU path everywhere, GL's sampling is within 1 and the filter shader within 2 (r12's limits). None is taken without the word. test-limits: `shear` parses after `whole` and needs `warp`.
+  - **Row 80 written** (criteria before the run; the frames shown per second among them), and `q80-run.sh` dry-run behind a fake ssh. The display log is now the newest of WindowServer's PID.
+- **Was next step:** queue 80 when the lead gives a sitting. Host meanwhile, if the budget allows: `whole`'s hidden CPU copy measured (the lead: `whole` stays off until then), then A1's textured frames.
+- **2026-12-13 12:51, today's five Dock logs recut by updates shown per second** (the lead after 79: the owner's eye follows the frames shown, not the count of slow updates). `dock-cut.py` now prints the updates shown per second over the action, and the median and max over the marker windows (about 5 to 10 s) with any update, which stand for the genies:
+
+  | run | shown per s | busy windows median, max | whole over 100 ms per min | the owner |
+  | --- | --- | --- | --- | --- |
+  | 76 | 1.14 | 1.75, 3.00 | 13.7 | slow |
+  | 77 | 1.50 | 2.60, 4.67 | 16.7 | "as slow as last time" |
+  | 78 (`layers`) | 2.01 | 3.00, 6.80 | 20.2 | "a little bit better and faster" |
+  | 79 (a), 78's line | at most 1.81 (whole log over the Dock's 112 s; no markers) | | | "a little bit better" |
+  | 79 (b), plus `whole` | 1.12 | 1.33, 3.83 | 11.7 | "a little bit worse" |
+
+  - The frames shown order the runs as the owner did; the count of slow updates does not (78 had the most). 78's line, with `layers`, is the best so far.
+  - Even 78 shows about 2 to 3 updates per second during a genie, against the 60 Apple's animation asks for. From now on, every Dock criterion also names the updates shown per second.
+- **2026-12-13 12:50, queue 79 on the `l2b` start of 12:42:13 (GLD r15 `bb95cf54`). Tested on Xbox 360 Slim running Mac OS X 10.4.11.** The Dock twice on one boot: (a) 78's line, (b) the same plus `whole`.
+  - **Verdicts:** (a) "a little bit better but its still slow. Perhaps a little bit more of the animation is now visible." (b) "I would say this is in between the last run and the run before that. I think its a little bit worse than the last run."
+  - **Data caveat:** (a)'s log was `xenos-display.387.1.log`. WindowServer had PID 387 again, as on 78's boot, and the GLD adds `.1` to a taken name. My script followed the old file, so (a)'s markers missed, and (a) is judged over its whole log (174 s, the Dock 112 s). Scripts must pick the newest display log by time, not by PID.
+  - **Both rounds:** the direct check was exact with 0 give-ups (PASS); `whole`'s warp layers drew exactly on the hardware.
+
+    | | (a) 78's line | (b) plus `whole` | criterion for (b) | |
+    | --- | --- | --- | --- | --- |
+    | whole updates over 100 ms | 38 (20.4/min if all in the Dock) | 20 in 103 s (11.7/min) | at most 7.2/min, fewer than (a) | FAIL (fewer, not enough) |
+    | longest update | 1,814 ms | 2,695 ms | not longer than (a) | FAIL |
+    | GPU part median, p90 | 33.3, 172.8 ms | 45.7, 117.9 ms | (recorded) | |
+    | staging per update median, p90, sum | 12.0, 123, 7.2 s | 19.9, 57, 4.3 s | (recorded) | |
+    | CPU part | 8.2 s | 8.4 s | (recorded) | |
+    | updates | about 200 | 115 in 103 s | (recorded) | |
+
+  - **"Another part" share:** for (a), 142 of 210 MiB (68 %). The "other" split: 963 of 1,136 were textures seen before, i.e. evictions. For (b) it was not measured: under 200 composes, so no texlog line was printed.
+  - **Where `whole`'s time went:** the big staging spikes are gone (p90 halved), but every update now hashes whole textures (median up). The CPU copy of each whole texture is made while WindowServer draws, outside the measured path. The result is fewer updates per second, which fits the owner's "a little worse". `whole` stays off.
+- **Was next step:** by decision 36, the refused drawings inside large updates ("not at whole pixels" 79, "texture coordinates" 34 in (b)): what they are and whether the GPU path can take them. Then A1's textured frames. Also: pick the display log by time in the run scripts, and print the texlog lines at the stop.
+- **2026-12-13 12:39, GLD r15 (`75879ba`, direct `bb95cf54f94abe85c025f26e121e0298`), built from clean on the G5 12:30 to 12:39, 34 PASS, 0 FAIL.** The owner's word of 12:18:55 lifted the pause (decision 36's order).
+  - **What "other" is:** a miss where the cache held no part of the texture at all. That is a texture never drawn before, or one whose parts were all evicted (78: 6,376 evictions over 256 entries). r15's texlog line splits "other" into "seen before" and "never seen"; the seen list starts empty when texlog is switched on.
+  - **The word `whole`** (whole-texture keys, off by default):
+    - A texture of at most 512 x 512 texels is copied whole when a part of it is taken, once per update. The update's later parts share the copy while it holds their texels unchanged; a changed part gets a second copy, at most 4.
+    - The GPU path stages the copy under one key per texture and copy, and moves the drawing's source origin into it (`xenos_compose_op_whole`: srcX/srcY, s0/t0, or warpS/warpT 0).
+    - The part's samples reach only its own texels (C2's margin), so the texels read are the same.
+  - **Host tests:**
+    - test-compose draws every copy layer from its part and from the whole texture through libxenos' sampling model. 2,501,829 pixels, 101 differ by 1 (from the float rounding of the moved origin), unscaled copies 0. The criterion was written before: at most 1, at most 0.1 %. Warp layers are not in this compare.
+    - test-display: one copy shared, a second after a change, none when off.
+    - test-gpu-exec: two parts staged once, then hit in the next update.
+    - test-limits: the word parses, after `layers`, direct only.
+  - The first two G5 builds failed only my own texlog-split test (it assumed misses that the cache had already absorbed; then the static seen list). Fixed in `ea2d348` and `75879ba`.
+  - Row 79 written (criteria before the run); `q79-run.sh` dry-run behind a fake ssh.
+- **Was next step:** queue 79 (the owner agreed at 12:30:42); then, by decision 36, the refused drawings inside large updates, then A1's textured frames.
+- **2026-12-13 12:16, queue 78 on the `l2b` start of 12:09:27 (GLD r14b `65e286cb`, App GLD r13b `27cbddad`). Tested on Xbox 360 Slim running Mac OS X 10.4.11.**
+  - **(b) the Dock with `texlog layers`, 89 s** (the owner: "I think it is a little bit better and faster but overall its still slow."):
+    | | measured | criterion | 77 | |
+    | --- | --- | --- | --- | --- |
+    | direct check, give-ups | exact, 0 | exact, 0 | exact, 0 | PASS |
+    | longest update | 2,525 ms | under 1,000 | 2,891 | FAIL |
+    | CPU path | 4.9 s/min | at most 1.5 | 5.8 | FAIL |
+    | CPU updates over 100 ms | 4.7/min | (recorded) | 3.9 | |
+    | whole updates over 100 ms | 20.2/min | (recorded) | 16.7 | |
+    | GPU part median, p90, max | 38.1, 170.0, 749 ms | (recorded) | 38.7, 141.8, 621 | |
+    - "Too many layers" went from 6 updates to 0. Those updates (1.35 Mpx) now take 650 to 750 ms on the GPU, and still 0.7 to 1.8 s of CPU work for the drawings they refuse (76 texture coordinates, 42 not at whole pixels).
+    - My prediction missed: it assumed the layers past 320 were drawable. They contain refused drawings, which is the risk named before the run.
+  - **Item 1's split of the missed bytes** (start 2 to the end, mostly the Dock): another part of a held texture 128.7 MiB (65 %), other textures 68.3 MiB, copies of the CPU picture 0.2 MiB. Just under the two-thirds line, so the lead decides. Picture copies are ruled out as the cause.
+  - **(c) A1:**
+    - The attach was type `0x35`, result 2, as found on the host. gl-check's context: 14 frames, **2 drawn by the GPU** (the first application frames on our path), 12 on Apple's renderer. The context did not fail, so my reading that scene 2 would end it was wrong.
+    - FAIL by the written criteria: no GPU frame at scene 1, and a1-compare fails scene 13 on its byte-order corner rule (largest difference 1, 0 pixels over 2). Scene 9 is within 1.
+    - The way back: Quartz Extreme on, 19 updates on the GPU, 0 in software.
+  - **Way back:** remove, the original Configuration.plist, next-boot WITH THE CACHE, HEALTH PASS (`--no-gpu-suite`), released 12:15:47.
+- **Was next step (from 19:00; decision 36 of the lead, after 78):**
+  1. Whole-texture keys for the Dock, behind a word of their own, off by default, with exactness tests: a texture drawn in other parts each frame stays exact against `xenos_raster`; the edge clamping and filtering; the warp and filter offsets; the GPU storage and the pool's limits. Say what the 68.3 MiB "other" is, before the build or with it.
+  2. Then the refused drawings inside large updates ("texture coordinates" 76, "not at whole pixels" 42 in 78's Dock).
+  3. Then A1's textured frames. A1 is on record as FAIL by its row, with the first two application frames on the GPU seen.
+  - From now on every Dock criterion is the whole update: the count over 100 ms and the longest one. The CPU and GPU parts are recorded only. `warp` and `layers` stay words of a run line.
+  - Nothing on the Xbox until then; tonight the desk is `platform`'s.
+- **2026-12-13 11:57, item 3 (A1 after the attach fix `004e932`): what the next A1 run should show, and the next obstacle, read on the host.**
+  - With an attach answered 0 to 4 taken, a frame begins at gl-check's first clear, if the drawable is an off-screen one (`0x35` with width, height, row bytes and address). The new `app attach` line names the type and the result, so the run shows this directly.
+  - **Scene 1** ("gradient", no texture) is the first chance of a GPU frame.
+  - **Scene 2** ("texture") will end the context's GPU use: the App GLD's `draw` refuses any frame with texture bytes (it has no texture upload yet), the glue counts that as "app submit failed", and a failed context stays on Apple's renderer. So scenes 5 to 8 (blending, arrays, buffers, list) would also stay on Apple's renderer, although they could be drawn.
+  - **The next change (not made):** a refused textured frame counts as Apple's for that frame and does not fail the context. Apple's renderer runs every call anyway; the glue returns the stock function in every case. This needs the glue's submit result to tell "refused" from "failed", with test-gld-app cases. Then texture upload.
+  - **An A1 run** with r13b's App GLD (`27cbddad`, G5 `r13b-out`) would show the attach and scene 1; it is not queued.
+- **Was next step:** r14b's build, then the run for items 1 and 2 when the lead gives a slot (its scripts from q77-run.sh). Host meanwhile: the textured-frame change for A1 (above), then the System Profiler probe and the 96-pixel fault.
+- **2026-12-13 11:56, item 2 ("too many layers"): the largest single cost of 77's Dock, and the word `layers` (GLD r14 step 2, `8961764`).**
+  - **77's span (108 s):** six updates were refused for "too many layers" (more than 320 layers) and shown wholly in software, at 1,352, 2,891, 1,668, 986, 1,429 and 1,333 ms. That is 9.7 s of the 10.4 s CPU path, and the stalls of one to three seconds the owner sees as "slow".
+  - **The change:** `XC_MAX_LAYERS` is now the arrays' size (640). The limit in use is `xenos_compose_max_layers`: 320, unless the new limits word `layers` (direct only, after `warp`) sets 640 in compose, the display and the GPU path alike. Host: test-compose PASS (320 by default, 640 with the word, one more refused), test-display PASS (400 layers refused at 320, taken at 640), test-limits PASS. r14b building on the G5.
+  - **Not known:** what the layers after the 320th are. The first refusal ends compose, so nothing past it was examined. Some may be refused for another reason, and then become copies of the CPU picture.
+  - **Prediction for the same Dock action with `layers` (written before any run):**
+    - The CPU path falls from 5.8 to at most 1.5 s per minute.
+    - CPU updates over 100 ms fall from 3.9 to at most 1 per minute.
+    - The longest update falls from 2,891 ms to under 1,000 ms (the six become GPU updates of 300 to 640 layers; the GPU-only ones of 77 took up to 620 ms).
+    - Whole updates over 100 ms are not predicted to fall: the six stay over 100 ms on the GPU. Item 1's change is the one for that number.
+  - **One run for both items (proposed):** r14b on a level-2 start, the Dock for about 3 minutes, the line `direct 2147483647 2073600 3 paced cache lazy private pictures alphazero texlog reuse quick filter frac warp layers` (114 characters; `texlog` is log only, so this gives item 1's split of the misses in the same run). Pass: the direct check exact, 0 give-ups, and the numbers above.
+- **Was next step (host):** A1 from `004e932` (item 3); r14b's build and the run's scripts when it is done.
+- **2026-12-13 11:53, item 1 (the Dock's GPU half), from 77's log: what is known, one hypothesis ruled out, a measurement built (GLD r14, `524b6a4`).**
+  - **The 30 updates over 100 ms (108 s):**
+    - 13 carry CPU work (picture layers and CPU slots). They hold all 10.4 s of the CPU path.
+    - 17 are GPU only: regions of 0.2 to 1.45 million pixels, staging 34 to 213 ms each. Drawing takes 0.2 s in all 30.
+  - **The cache over the boot:** 5,543 misses against 3,222 hits; 4,324 of the misses under a new key (1,219 under the same key at another size); 5,287 evictions; the pool released nothing for the budget; 243 MiB written, 92 MiB kept.
+  - **Ruled out on the host:** the 256-entry limit. Within one update the cache never evicts an entry used in it, so uses beyond 256 are refused, not cycled (77: 127 refusals). The change was written, its test showed this, and it was not committed.
+  - **The likely cause:** the key holds a layer's part of its texture (srcX, srcY, srcW, srcH). A window texture drawn in other parts from update to update is then a new key each time, and all of it is staged again. Texture names do repeat (41 across the span's logged drawings).
+  - **The other candidate:** copies of the CPU picture (`pictures`), whose contents change every update.
+  - **r14 measures which one, under the log-only word `texlog`:** every miss is counted as a copy of the CPU picture, as another part of a texture the cache already holds, or as another texture, with bytes. test-gpu-exec on the G5: PASS (391).
+  - **The change, if "another part" dominates:** key a texture by itself (name, picture, row, format, type, its whole size); stage it whole once; the layers address their part inside it.
+  - **Prediction (written now, the split not yet known):** if at least two thirds of the missed bytes are "another part", the 17 GPU-only slow updates fall under 100 ms and whole updates over 100 ms go from 16.7 to at most 7.2 per minute (the 13 with CPU work stay). If picture copies dominate, this change gains little, and the lever is item 2 (fewer refused drawings, so fewer picture copies).
+  - **A run to get the split (proposed):** about 3 minutes of the Dock on a level-2 start with r14 and the line `direct 2147483647 2073600 3 paced cache lazy private pictures alphazero texlog stagetime reuse quick filter frac warp` (log only beyond 77's line; 117 characters, under the 120 that setline allows).
+- **Was next step (host):** item 2 ("too many layers": 289 drawings, the 320-layer limit) while r14 builds; then A1 from `004e932`.
+- **2026-12-13 11:47, queue 77 on the `l2b` start of 11:40:16 (GLD r13 `5a8f9c33`, warp-test r13c `6f538519`): (a) PASS twice, (b) FAIL 2 of 3.**
+  - **(a) Tested on Xbox 360 Slim running Mac OS X 10.4.11:**
+    - Seed 69 (75's cases): 40 of 40 PASS, 0 pixels at 2 from two roundings. The GPU repeated 75 to the pixel (108 at 2 from the old model).
+    - Seed 77 (new pictures, the real test): 40 of 40 PASS, 0 at 2 (12 within 1 only when moved; the old model would have had 88 at 2). Coverage exact, HEALTH PASS.
+    - 75's cause is confirmed on pictures the model was not fitted to: the GPU rounds the filtered source to 8 bits before the blend.
+  - **(b) the Dock under `filter frac warp`** (the owner's "1" 11:43:57, verdict 11:45:45: "The desktop, dock and finder look normal. But it was as slow as last time."):
+    - The direct check by hand: 0 pixels differ; give-ups 0. l2-scene's background step reads the stale CPU surface under lazy at the full cap, as in 76.
+    - **Against the predictions:**
+      | | measured | prediction | 76's look | |
+      | --- | --- | --- | --- | --- |
+      | CPU path | 5.8 s/min | at most 3.6 | 10.0 | FAIL |
+      | CPU updates over 100 ms | 3.9/min | at most 4 | 10.9 | PASS |
+      | whole updates over 100 ms | 16.7/min | at most 9 | 13.7 | FAIL |
+    - The GPU path: median 38.7 ms, p90 141.8, max 620.6 (730k pixels).
+    - **Where the time went:** the CPU half dropped (10.4 s in 108 s), but the GPU half is as large (10.1 s). On the boot, paced staging took 7.0 s against 0.6 s of drawing. 289 drawings still went to the CPU as "too many layers", 45 for texture coordinates, 37 "not at whole pixels".
+    - My prediction missed because it priced only the CPU half: the drawings r13 moved to the GPU brought their staging with them.
+  - **Way back:** `back` (57's line, start 3), `remove` (Configuration.plist the original `a98e6de1`, the folder time unchanged), next-boot WITH THE CACHE, HEALTH PASS with `--no-gpu-suite` (the GLD still held), released 11:47:30.
+- **Was next step (host):** the lead's order of 11:47: (1) why window pictures are staged again on every Dock update, the change, and a prediction for whole updates over 100 ms; (2) "too many layers"; (3) A1 from `004e932`.
+- **2026-12-13 11:36, 75's cause found on the host (the model was wrong, not the shader); A1's likely cause fixed; queue 77 prepared.**
+  - **75:** warp-test's cases come from a fixed seed, so the host rebuilt 75's 19 failed cases and compared them with the saved GPU pictures. The replay gave the Xbox's model.raw to the pixel (389,120 of 389,120).
+    | Model, against the GPU | pixels 1 off | 2 off |
+    | --- | --- | --- |
+    | today's (one rounding) | 31,129 | 108 |
+    | source rounded to 8 bits before the blend, the blend rounded again (two roundings) | 24,189 | 13 |
+    | two roundings, s and t moved up to 1/512 texel (best of 25) | 24,201 | 0 |
+    | source truncated | 36,192 | 1,595 |
+    | blend truncated | 29,075 | 21 |
+    | best blend bias (0.3125) | 20,572 | 13 |
+    | filter weights to 1/256 / 1/64 | 27,467 / 30,918 | 1,159 / 4,990 |
+    So the GPU rounds the filtered source to 8 bits, blends, rounds again, and samples within about 1/1000 texel of the model's position. The remaining 1-off pixels go both ways (no bias removes them), as a position difference would. warp-test (`45ecb36`) now judges against two roundings, a pixel over 1 judged again within 1/512 texel. It also has a seed word and `--judge DIR`: 75's 19 cases judge PASS (0 at 2; 13 within 1 only when moved). Selftest PASS with seeds 69 and 77. The GLD and libxenos are unchanged; the model in `xenos_2d_filtered` stays as it is for now (only warp-test judges with the new one).
+  - **A1** (`004e932`): the App GLD took a drawable only when the stock attach answered 0. GLEngine takes 0 to 4, and the stock renderer answered 2 in G1. Run 4's two drawables were logged as `app drawable <ctx> 0` and no frame began. Now 0 to 4 are taken, and the attach's type and result are logged (`app attach`). Not yet shown on the Xbox.
+- **Was next step (host):** queue 77 (r13c on the G5, its row and dry runs), then the System Profiler probe and the 96-pixel fault.
+- **2026-12-13 11:30, GLD r13 built on the G5 from clean (`d1abbe8`, 11:20 to 11:30): 34 PASS, 0 FAIL; `GLDriverXenos-direct` `5a8f9c338c2e22277a263030f125b946`.**
+  - **Step 2 found without a new log:** the 16-vertex drawings' first quads were refused by compose's third "not at whole pixels" rule. A linear one-to-one copy off whole pixels by more than 0.02 and at most 1/16 was refused; further off it is a fractional (stretched) copy. The Dock's window tiles are 0.036 off in x and 0.003 in y. r13 takes such a copy as a stretched copy of scale 1 (with `frac` and `filter` only). test-compose gained scale-1 copies at a fraction: PASS, 390 taken against 378 with r12's compose, every pixel within 1 of GL's picture. The full-precision quad log is no longer needed for this.
+  - **Found on the way, not changed:** a linear copy at most 0.02 off counts as exact (kTolerance since r3, for GLEngine's 0.002). At full contrast that can be up to 5 steps off GL; real windows were not seen there.
+  - **Prediction for the same Dock look with r13 and the same line (written before any run):**
+    - The 31 tile drawings go to the GPU; their updates lose the draws (8.6 s) and most of their catch-ups.
+    - The remaining CPU draws are 38 % cheaper.
+    - The CPU path falls from 24.9 s to at most 9 s in 149 s, and CPU updates over 100 ms from 10.9 to at most 4 per minute.
+    - Whole updates over 100 ms fall from 13.7 to at most 9 per minute; the GPU part is unchanged (median 36 ms).
+    - Whether the genie looks smooth is not predicted.
+  - **For a run (proposed, not queued):** the same install as 76 with r13 (`5a8f9c33`), the look's line, the owner's Dock action. Pass: the direct check exact (0 over 2), give-ups 0, and the numbers above, by `dock-cut.py`.
+- **Was next step (host):** A1 (OpenGL: an application's context on the App GLD shows 0 GPU frames), then 75's model (two roundings), the System Profiler probe, the 96-pixel fault.
+- **2026-12-13 11:17, optimisation (the owner's "XenonGPU can work on optimisation and OpenGL if possible", via the lead): where the Dock look's time went, and a first exact speed-up of the CPU rasterizer (r13, host and G5 only).**
+  - **Cost per stage, the look's Dock (11:01:38 to 11:04:07, 149 s, 170 updates):**
+    | Stage | Time | Share of the CPU path | Notes |
+    | --- | --- | --- | --- |
+    | CPU path in total | 24.9 s | 100 % | all of it in the 28 "slow region" updates; the other 179 updates 0.23 s together |
+    | CPU draws of picture layers and too-many-layers updates (`cpu slot` lines) | 11.9 s | 48 % | 4.3 us per pixel on the Xbox |
+    | of which 16-vertex drawings (four quads, axis-aligned at fractional x, "not at whole pixels") | 8.6 s | 34 % | 31 draws, 2.0 Mpx; `frac` takes only single quads, and a 16-vertex drawing goes whole to the CPU if any quad fails |
+    | of which "too many layers" | 2.6 s | 10 % | 220 drawings in 2 updates |
+    | the lazy path's catch-up (`timedPaint`: the CPU picture brought up to date before a picture layer) | 13.0 s | 52 % | the GPU's earlier layers painted again on the CPU |
+    | updates that hold a 16-vertex drawing | 18.0 s | 72 % | 10 updates (draws plus their catch-up) |
+    | the GPU path | median 36.3 ms, p90 124 ms, worst 627 ms | | per update; per-warp chunks and waits not yet split out |
+  - **Why 4.3 us per pixel:** the same drawing costs 0.078 us per pixel on this PC and 1.455 on the G5 (`tools/gpu/cpu-draw-bench.c`). So the code is heavy on PowerPC: about 23 floating-point divisions per pixel (edge functions by the area, every channel by 255.0) and five `floor` calls with 64-bit conversions (library calls on 32-bit PowerPC).
+  - **r13's first change, exact (`xenos_cpu_draw.c`):**
+    - the channels from a table of the same doubles;
+    - `floor` of in-range values by a 32-bit conversion;
+    - the edge functions' signs without the division;
+    - no 64-bit conversions per pixel.
+    `tools/gpu/cpu-draw-equal.c` against r12's file (`d3f91d9`): **0 of 768 million pixels differ on this PC, 0 of 153.6 million on the G5**. test-warp PASS. **G5: 1.455 to 0.909 us per pixel linear (-38 %), 1.217 to 0.787 nearest (-35 %).** Predicted on the Xbox: the CPU draws 11.9 s to about 7.5 s. The catch-up (`xenos_cpu_paint`, other code) is unchanged.
+  - **The change with the largest predicted gain, not yet made: the 16-vertex fractional drawings to the GPU.** They and their catch-ups hold 72 % of the CPU time. The log prints only the first quad, and that one passes `frac`'s rule, so which quad fails, and why (a centre tie within 1/1024, or not axis-aligned), is **not known**. Step 1 (r13, a log change): print every quad of a refused multi-quad drawing, with full precision. Step 2: take multi-quad drawings quad by quad, as compose already does, with ties decided by the CPU path's own rule, as r12's warps do. Prediction once both are in: the look's Dock CPU path from 24.9 s to at most 8 s, and CPU updates over 100 ms from 10.9 to at most 4 per minute. Checked by the same look's actions and `dock-cut.py`.
+  - **75's cause (the lead's item):** the GPU is 2 off where the model and the CPU path agree. Probable cause, not shown: the GPU rounds the filtered texel to 8 bits before the blend unit, then the blend again; the model and the CPU path blend in doubles and round once. If so, the model is the wrong one (the hardware's 8-bit step is fixed), and the fix is a model that rounds twice, keeping the limit of 1 against it. The check, on the host: recompute 75's failing pixels from their texels and destination both ways. That needs warp-test to save the texels and destination of a failed case, a small change for the next self-test.
+- **Was next step (host):** commit r13 step 1 (the full-precision quad log) and build r13 on the G5 from clean. Then the model's double rounding (75), then A1 (OpenGL), the System Profiler probe and the 96-pixel fault.
+- **2026-12-13 11:05, a look at the Dock with `warp` on, outside the record (75 stays FAIL, 76 not run), the same `l2b` start; the owner's "Yes switch on the new dock for testing" (desk note 10:58:52).**
+  - **System Profiler at the console (the same note), Quartz Extreme on:** "No Information found". So SSH is not the cause; the reporter finds no display it accepts here.
+  - **Start 3** at 10:59:28 with `direct 2147483647 2073600 3 paced cache lazy private pictures alphazero reuse quick filter frac warp` (start 1 logged 2 starts left, start 2 logged 1). The log has `display: warp (r12)`.
+  - **The tiny scene could not compare under this line.** The readback of its area (and a root `screencapture` of the whole screen) shows one flat colour, 0x426bad: no menu bar, no Dock, no desktop picture. The GLD meanwhile showed 22 updates by the GPU, with 0 give-ups. The reason: with `lazy` and cap 2,073,600, the full-screen desktop is drawn by the GPU with no CPU picture, so the readback sees the empty CPU surface. Under queue 69's cap of 480,000 that first update was refused and drawn by the CPU. **So `l2-scene.sh` needs a cap of 480,000 or `lazy` off for its comparison.**
+  - **The direct check under warp, by hand (a scene run to cause updates): exact.** "Stale framebuffer: the update's CPU picture against the surface: 0 pixels differ, 0 by more than 2, worst 0". 0 give-ups.
+  - **The owner's Dock action, "1" at 11:01:38, verdict at 11:04:07:** "Everything looks fine but the genie effect was super slow. Most of the animation is missing."
+  - **Numbers (`dock-cut.py`, 149 s, 170 updates; part 4's Dock in brackets):**
+    - Whole updates over 100 ms: 13.7 per minute (12.7).
+    - CPU updates over 100 ms: 10.9 per minute (6.6).
+    - The GPU part: median 36.3 ms, 90th percentile 124.1 ms, worst 627 ms (34.4, 108.8, 277).
+    - CPU sum 24.7 s in 149 s (37.0 s in 217 s).
+    - Give-ups 0, slow-region and cap refusals 0.
+    - Drawing lines: 0 "for perspective" (2,772), 220 "too many layers" (799), 81 "not at whole pixels", 20 "texture coordinates".
+    - The prediction (at most 2 CPU updates over 100 ms per minute) did not hold. The picture was right by eye.
+  - **The way out:** markers stopped 11:04:19, the display log copied (`gpu-work/q76`, 254,642 bytes), `remove` 11:04:21 (all four pieces absent, Apple's file the original, the folder's time back, next start with the cache). WindowServer keeps GLD r12 in memory until the shutdown, holding 322 GPU allocations, so xbox-health's heap check fails until then. Without the GPU suite: HEALTH PASS. Released 11:05.
+- **Was next step (host):** where the Dock's CPU time goes under warp. No "for perspective" lines are left, yet 24.7 s of CPU remain: the "too many layers" updates, the warps' CPU-side work, or the CPU picture. Read the log's updates against their drawings. Then 75's 2-step pixels, the System Profiler probe, and the lead's items 3 and 4.
+- **2026-12-13 10:54, queue 75 on the `l2b` start of 10:51:29 (the owner's "Yes, we can start", desk note 10:42:45; eject, cache boot, one processor; level 2 installed 10:49 with GLD r12 `f8af0f8a`, 57's line): FAIL by its criteria. So 76's Dock part was not run and `warp` stays off.**
+  - **The run:** `q76-run.sh off` 10:52:35 to 10:53:01: GPU-OFF, a GUI restart, Quartz Extreme off, the GL-off references in `gpu-work/l2/scene-ref`. Then `warp-run.sh q75-1` 10:53:07 to 10:53:46, with XenosGPU running (fence 331), the heap empty, 17 crash logs before and after. warp-test `f11c92bc` was staged and its md5 checked.
+  - **Results against the criteria:**
+    - Every case was taken as one warp: PASS.
+    - The 10 coverage cases were exact (0 pixels wrong): PASS.
+    - No submission was refused, and no fence failed: PASS.
+    - Red, green and blue at most 2 from the CPU path: PASS (785,950 pixels 0 off, 33,142 1 off, 108 2 off, 0 more).
+    - **At most 1 from the filter shader's model: FAIL**, the same 108 pixels 2 off, in 19 of the 40 cases.
+    - HEALTH PASS.
+  - **What the 108 are:** all in blended cases (all 10 Dock strips, 9 random ones), at most 22 per case. They differ in r, g and b, in both directions (of 54 in six cases: 40 at -2, 14 at +2). The model and the CPU path agree with each other there. **Probable cause (not shown):** the GPU rounds twice, after the filter and after the blend, while the model blends the filtered colour and rounds once. The criterion of 1 against the model came from C3's unblended copies. That is to be checked on the host against the pictures in `gpu-work/warp/q75-1`. Changing the limit is not mine to decide; the criterion stays as written.
+  - **The way back:** GPU-OFF removed, 57's line, a GUI restart at 10:54 (the GLD's start 2), Quartz Extreme on. `system_profiler SPDisplaysDataType` over SSH still gives 0 lines with Quartz Extreme on. The owner's look at the console follows.
+- **Was next step:** after the owner's System Profiler look: `q76-run.sh remove`, verify, next-boot, release. On the host: the 2-step pixels (the GPU's rounding of a blended filtered texel against the model), then the lead's items 3 and 4.
+- **2026-12-13 09:23, queue 75 and 76 accepted by the lead (09:18) with two additions to 76; both run scripts written and dry-run behind a fake ssh.**
+  - **Addition 1, a criterion for the whole update:** each of the Dock's updates in part 4 had a CPU part and a GPU part (283 of 283). Over 100 ms together: 46 of 283 in 217 s, **12.7 per minute** (the CPU part alone 6.6, the GPU part alone 8.3; the GPU path's median 34.4 ms, 90th percentile 108.8 ms). Criterion for 76: at most 12.7 per minute, so that the Dock is not slower as a whole than part 4. **Prediction: 4 to 25 per minute**; the CPU part falls, the GPU part rises, and which outweighs the other is what the run shows. So this criterion may FAIL even if the genie is drawn right.
+  - **Addition 2, the known frame fault:** the scene's only differing pixels exactly the known signature (96 beyond 2 on the moved window's 1-px frame at step 1) is called **KNOWN FRAME FAULT**: one more scene on the same start (`q76-run.sh again`); exact then, the correctness part passes with the fault counted. Anything else, or the fault twice, is a FAIL and the owner's Dock part is not run.
+  - **The order on one `l2b` start:** `install` (before the start), the start by eject (the GLD's start 1, 57's line), `off` (GPU-OFF, a GUI restart, the GL-off references; read in `xenos_limits_take_conf`: GPU-OFF returns before the start count, so this takes none of the three starts), **queue 75 there** (`warp-run.sh q75-1`, the desktop on software, so the self-test is alone on the GPU), `on` (the warp line, start 2, the scene and the direct check), `markers`, the owner's three actions, `back` (57's line, start 3), `remove`.
+  - **Scripts:** `tools/gpu/warp-run.sh` (75), `tools/gpu/q76-run.sh` (76's phases), `tools/gpu/dock-cut.py` (the numbers; gives part 4's 6.6, 2.4, 2,772 and 799 again from `gpu-work/p4`). Every phase run with `--dry` and the fake ssh first in PATH: 0 calls reached it; without gpu's claim both scripts stop before any step.
+- **Was next step:** 75 and 76 in the sitting the lead plans after the owner's return (about 09:50), with the owner opening System Profiler > Graphics/Displays once on that boot. On the host meanwhile: the System Profiler probe (b), then the lead's items 3 (the 96-pixel frame fault) and 4 (A1's 0 frames).
+- **2026-12-13 09:16, GLD r12 built: the Dock's genie quads drawn by the GPU as warps (the lead's item 1 of 08:39, the owner's "Please let graphics continue" of 08:47:37). Branch `gpu/xenos-driver`, `d3f91d9` (code and host tests).**
+  - **The design changed from 08:42's, before any code: no new vertex shader, no w on the GPU.** Our CPU path (`xenos_cpu_draw.c`), which draws these quads today and whose picture the owner has watched since 12-12, interpolates s and t **without perspective**: two triangles (0,1,2) and (0,2,3), pixel centres by its edge rule (top and left edges own a centre on them), attributes from planes. So the reference ignores w, and a GPU route with w would draw something other than what is shown now. And U2 (slanted-edge coverage) is avoided altogether. The CPU computes each row's pixels per triangle by the CPU path's own rule (the same doubles, the same order), and the GPU draws each row as one-pixel-high rectangles at whole pixels: the shape the 2D path has drawn exactly since C2. Each rectangle has the triangle's texture coordinates at its corners, and the drawing goes through C3's filter shader. Three rows per chunk (six rectangles, 36 vertices in the chunk's 1 KiB of scratch). No new shader, register, command or kernel call; U1 and U2 are gone, U3 is C3's known limit.
+  - **What the GPU takes (word `warp`, after `frac`; only with `filter`, off by default):** a quad with any w not within 1e-4 of 1, textured from a rectangle texture of RGBA8 or RGB8, linear both ways, clamped to the edge, one colour at every corner, both triangles of the same turn (no overlap), at most 192 rows, blended premultiplied or not blended; alpha-tested only as a linear stretched copy may be (premultiplied, unfaded). Everything else keeps its reason. The layer limit is now 320 (`XC_MAX_LAYERS`).
+  - **Files:** `libxenos/xenos_warp.h` (new, inline: the CPU path's triangle rule, a row's pixels, the coordinates), `libxenos/xenos_2d.[ch]` (the warp operation: chunks, the rectangles, the filter shader; the model `xenos_2d_filtered` and `xenos_2d_sample` know warps), `XenosGLD/src/xenos_compose.[ch]` (`warp()`, `xenos_compose_covers`), `xenos_cpu_paint.c` and `xenos_display.c` (only a warp's own pixels), `xenos_gpu_exec.c` (the warp's origin), `xenos_gld_limits.[ch]` and `xenos_gld_display.c` (the word, its log line, ", warp" on the drawing lines), `XenosGLD/test/test-warp.c` (new), `tools/gpu/warp-test.c` (new, the Xbox's self-test), `make-gld.sh` (both built and run).
+  - **Host tests on this PC (gcc; not hardware):** `test-warp 2000`: 1,464 strips taken (437 of any convex shape, 329 not visible, 170 alpha-tested ones refused by rule, 37 non-convex refused); in every pixel the coverage is the CPU path's, and each row's spans are exactly its pixels; the vertices the GPU would get, decoded from the scratch, sit at those spans, with coordinates within 1/1000 texel of the CPU path's at every centre; every chunk's commands pass XenosGPU's command check (9,796 chunks, 46,001 rectangles). Pictures against the CPU path: GL's sampling 0 off in 22,007,688 pixels and 1 off in 479,352; **the filter shader's model 0 off in 22,486,966 and 1 off in 74**. `warp-test --selftest`: 40 of 40 PASS. `test-compose 1000` PASS as before; `test-limits` 1,343 PASS.
+  - **G5 (`make-gld.sh` from clean in `~/osx360-build/gpu/r12-src`, 09:02 to 09:12):** exit 0; 14 warnings (r11's 12 and two in `test-warp.c`, "may be used uninitialized", test code only); 34 PASS lines (r11 32, plus test-warp and warp-test's selftest), 0 FAIL. On the big-endian G5, `test-warp` gives exactly this PC's numbers, and `warp-test --selftest` 40 of 40. copy-check, test-display 14,917, test-limits 1,343 and test-texture-cache 199,488 all PASS. **`GLDriverXenos-direct` `f8af0f8a77faa5aca4b550954fddf869`, `warp-test` `f11c92bc8df72b108a6d954943543e4e`.**
+  - **Known, not changed:** the CPU path's quads are without perspective, so the strips (w 0.94 to 1.0) are drawn as today, not as Apple's GL would draw them. With w at 0.943 that is up to about 1.5 texels across a 250-pixel strip. The owner judged this picture in part 4 and named nothing wrong.
+  - **Prediction for the Dock with `warp` (written before any run; E1b's actions, as in part 4):** the 2,772 perspective picture layers become warps. The 799 too-many-layers drawings (5 updates, at most 274) fit under 320. Our rasterizer's work in the Dock falls from 8.1 Mpx to at most 1.2 Mpx, and CPU updates over 100 ms fall from 6.6 to at most 2 per minute. Give-ups stay 0 and slow-region refusals at most part 4's 0 in the Dock. The GPU's cost per genie update rises: about 2 chunks per strip and up to 265 strips per update (each chunk loads, draws and resolves its blocks, with a wait). So the median GPU path of the Dock's updates goes from 34 ms to 30 to 150 ms. Whether the animation looks smooth depends on that, and it may not.
+  - **System Profiler (the lead's item 2, the owner's wish of 08:47:37), looks only (the desk free; 09:03 to 09:06 on `lgx1`):**
+    - Read on the G5 (10.5): the pane takes the card's PCI node: `model` "Quadro FX 4500", `vendor-id` 0x10de, `device-id` 0x009d, `revision-id` 0xa1, `rom-revision`, `VRAM,memsize`, `AAPL,slot-name`, `class-code` 0x030000, the PCIe link status. Then the framebuffer (`IOFBMemorySize`) and the display (`IODisplayEDID`). "Quartz Extreme: Supported" is a line per display.
+    - Read on the Xbox (Tiger): `system_profiler SPDisplaysDataType` gives zero items and no error, also as XML. The GPU's node `xenos@2` (class IOPCIDevice) has, from the firmware and the hardware: `model` and `name` "xenos", `vendor-id` 0x1414, `device-id` 0x5841, `revision-id` 1, `class-code` 0x038000 (other display controller), `device_type` "display", `AAPL,boot-display`, `AAPL,vram-memory`. It has no `VRAM,memsize` and no `rom-revision`. Below it are XenonFramebufferTest (`IOFBMemorySize` 8 MiB), `display0` and AppleDisplay. Tiger's ioreg `-l` stops at the NVRAM node (`options`), so a full listing needs `-n` or `-c`.
+    - Read in Tiger's reporter (`strings` of SPDisplaysReporter, no disassembly): it knows the keys `model`, `vendor-id`, `device-id`, `revision-id`, `rom-revision`, `class-code`, `VRAM,memsize` (also `ATY,`, `NVDA,`, `MNCA,memsize`), `IOFBMemorySize`, `IODisplayEDID`, the classes IOFramebuffer, IOPCIDevice, IOAGPDevice and IONDRVDevice, a class "other display controller", and the error "Not unique IOPCIDevice/IOAGPDevice".
+    - **Guessed, not shown:** the reporter goes from each IOFramebuffer to the IOPCIDevice above it. That chain exists here, so the empty result has another cause. Candidates: it is run over SSH (Tiger's displays seen from outside the console session); it needs a `VRAM,memsize`; or the class 0x0380 is listed but rejected.
+    - **Next, the smallest steps:** (a) the owner opens System Profiler > Graphics/Displays at the console once (one minute, any sitting), which separates SSH from the rest; (b) a probe of a few dozen lines run on the Xbox (no driver change) that repeats the reporter's walk and prints what it finds. Then the change: our framebuffer or XenosGPU publishes `VRAM,memsize` (the measured size of the GPU's share of memory, not a guess) on `xenos@2`, behind a key in the test profile's mkext if it touches matching. The name stays the firmware's "xenos", and the IDs stay the hardware's. "Quartz Extreme: Supported" should follow from CoreGraphics' own answer once the display is listed (level 2 has Quartz Extreme on); guessed.
+  - **Queue:** 75 (the self-test, about 5 min with XenosGPU loaded, no eye needed) and 76 (the Dock with `warp`, with the owner, only after 75 PASS), both proposed with their criteria.
+- **Was next step:** 75 and 76 when the lead gives them a slot. On the host meanwhile: the System Profiler probe (b), then the lead's items 3 (the 96-pixel frame fault) and 4 (A1's 0 frames).
+
+- **2026-12-13 08:42, r12's design: the genie's perspective strips on the GPU (the lead's item 1 of 08:39). Design only; no code yet: the weekly limit is at 86 % until 19:00 and the build is several hundred lines.** `main` d257d48 merged into the branch first (00e47e3).
+  - **What the strips are** (part 4's Dock, 217 s): 2,772 drawings, all quads (slot 14) with horizontal top and bottom edges and slanted sides at fractional x. A rectangle texture of 256x256 or 256x200, clamp to edge, linear filter. The printed w (vertex 0's only) runs from 0.943 to 1.0. Consecutive strips share an edge (one strip's bottom is the next one's top). Only vertex 0's w, s and t are logged, so the other three vertices' values are **not known (U1)**. The likely form: one 1/w per horizontal edge, as a texture is mapped onto a trapezoid. The design below does not rely on it.
+  - **How the CPU path does it now:** `xenos_raster.c` reads +0x0c as 1/w and interpolates colours and texture coordinates perspective-correct, quad split (0,1,2) (0,2,3). `xenos_compose.c` refuses any w not within 1e-4 of 1 (`XC_W`), so each strip becomes a picture layer drawn by our rasterizer.
+  - **What the GPU would draw (r12, limits word `warp`, off by default):**
+    1. libxenos: a second vertex shader, `kDisplayVS` with its position fetch as four floats (FMT_32_32_32_32_FLOAT, swizzle XYZW instead of XYZ1), built with `xenos_vfetch`. The command checker allows it as is (it checks the shader's structure and memory exports only), and no new register is written. `PA_CL_VTE_CNTL` stays 0x40F: its W0 bit (bit 10) already says that the exported w is 1/w. So the CPU writes each corner as (x_ndc / rhw, y_ndc / rhw, 0, rhw), and the GPU divides and interpolates perspective-correct.
+    2. libxenos: a 2D operation `XENOS_2D_WARP`: four corners (x, y, 1/w, s, t), drawn as a TRILIST of 6 vertices in GL's split (0,1,2) (0,2,3), so the diagonal is GL's. It uses C3's filter shader for linear and the texture shader for nearest. The scissor is the strip's rows and GL's scissor, and the strip must fit in one EDRAM chunk (else refused). The destination blocks are loaded and resolved as for a stretched copy.
+    3. compose: with `warp` on, an `XC_W` quad becomes a warp layer when everything else holds as for a stretched copy: textured from a rectangle texture, the same environment, blend and alpha rules, clamp to edge, 1/w in (1e-6, 1e6), every corner's colour equal. Still refused: non-quads, untextured perspective, wrap modes other than clamp, shrinking nearest (as now), and a texture coordinate q other than 1 (`XT_PROJECTIVE`).
+    4. The layer limit: the Dock's updates have a median of 18 drawings and a maximum of 274. Only 5 of 44 updates went over 256, and none over 512. So `XC_MAX_LAYERS` goes from 256 to 320 (the struct grows by 64 layers). That is cheap and comes in r12 with the rest.
+  - **Unknowns only hardware can settle:** (U2) the GPU's coverage on slanted edges against GL's pixel-centre rule (the same family as the 96-px frame fault); (U3) the GPU's per-pixel 1/w interpolation against GL's float, through the filter shader (C3's limit is 1 step per channel); (U1) the vertices' real values.
+  - **How correctness is checked:**
+    - **Host:** a model of the warp layer (per pixel: covered by GL's rule from pixel centres, s and t perspective-correct, GL's bilinear) against `xenos_raster` on synthetic strips built from the logged corners, with 1/w per edge and per vertex. It passes when every pixel is equal. This shows the layer says everything GL draws; it is not proof for the GPU.
+    - **Hardware:** a self-test in the 2D catalogue (as b04t): ten trapezoids from the Dock's log drawn by the GPU, compared to the CPU path pixel by pixel. Pass: no pixel more than 1 step off inside, and no edge pixel differing in coverage. If U2 fails, the fallback is a per-strip refusal of the fractional slanted edges (edges drawn by the CPU as picture layers), costed before any build.
+  - **Prediction (to be checked by the run, written before any run):** part 4's Dock with `warp`: the 2,772 perspective picture layers drop to 0, and the 799 too-many-layers drawings go to the GPU. Our rasterizer's work falls from 8.1 Mpx to about 0.6 Mpx in 217 s. CPU updates over 100 ms fall from 6.6 to at most 2 per minute. Give-ups stay at 0. Whether the genie then looks smooth depends on the GPU path's cost per update (median 34 ms now), which this does not change.
+  - **Criteria for the queue entry (proposed):** the self-test PASS first, in a sitting of its own. Then E1b's actions with `warp`: CPU updates over 100 ms in the Dock at most 2 per minute, give-ups and slow-region refusals no higher than part 4's, the tiny scene and the direct check exact (0 pixels over 2), HEALTH PASS. The owner judges the Dock and names any edge or colour fault.
+  - **Size:** the shader and the operation about 150 lines in libxenos; compose and the layer about 120; host model and tests about 250; the self-test about 80.
+- **Was next step:** build r12 in the order above when the usage allows (after 19:00), starting with the host model and its tests. Then the lead's items 2 (the 96-px frame fault) and 3 (A1's 0 frames).
+
+- **2026-12-13 08:12, queue 69 part 4: r11's `filter frac` on the `l2b` start of 07:58:40 (the owner's word on C3, desk note 07:53:34: "Yes please"), cap 2,073,600, start 2 of 3, display log `xenos-display.380.log` (2,550,083 bytes; `<PC>/osx360/gpu-work/p4`).** Installed 07:53:54, the line taken by a GUI restart at 08:00, the owner's actions 08:01:22 to 08:10:38, 57's line back at 08:11, the install removed and verified at 08:11:33, next start with the cache, HEALTH PASS, released 08:11:51.
+  | Action (s) | CPU updates over 100 ms per min (E1b) | give-ups per min (E1b) | slow-region refusals per min (E1b) | the owner |
+  | --- | --- | --- | --- | --- |
+  | Dock (217) | 6.6 (8.2) | 0 (3.9) | 0 (18.9) | "still super slow ... some more steps ... most of the animation is still missing" |
+  | drive windows (245) | 2.4 (6.9) | 1.7 (6.2) | 3.9 (17.2) | "super slow as well but most of the animation is visible"; the close starts after "a brief moment" |
+  | drag, resize (94) | 0 | 0 | 0 | "definitely better than the last run from yesterday evening ... still not smooth but we are getting close" |
+  - **Against the criteria (Dock and drives together, per minute): CPU updates over 100 ms 4.4, limit 4.1: FAIL (narrowly; E1b 7.7). Give-ups 0.9: PASS (limit 2.4). Slow-region refusals 2.1: PASS (limit 9.1). Drag and resize: 0 give-ups: PASS.** The owner named nothing soft, blurred or wrongly coloured.
+  - **What the Dock still spends its time on:** the genie's strips are perspective quads, w just off 1 (0.998 to 0.9999). 2,772 drawings, 6.9 of the 8.1 Mpx our rasterizer drew, 37 s of CPU in 217 s, at most 2.7 s per update. 799 more drawings went over the 256-layer limit. The fractional rectangles went to the GPU (583 "not at whole pixels" in E1b's Dock, 90 now).
+  - **My prediction was too optimistic for the Dock:** before r11 the pixel check came before the w check, so E1b's log filed many of these strips as "not at whole pixels". With `frac` on they reach the w check. The drive windows came closer to it (CPU updates over 100 ms -65 % per minute).
+  - **So for the animations:** the next step is perspective quads on the GPU (r12: w per vertex, a textured quad drawn by the GPU with perspective-correct coordinates, against GL's own picture in test-compose), and a look at the layer limit for the genie's updates.
+- **Was next step:** host: r12's perspective quads (design and tests), then A1's missing frame; the frame fault of criterion 7 needs a repeatable scene.
+
+- **2026-12-13 07:48, queue 69 on the `l2b` start of 07:35:13 (eject, cache boot, one processor; level 2 with GLD r11 `3813d7f6`, the line `direct 2147483647 480000 3 paced cache lazy private pictures alphazero reuse quick`; installed 07:30:53, removed 07:46:44). Part 4 (`filter frac`) not run: no word from the owner on C3.** Evidence `<PC>/osx360/gpu-work/l2/` (12-12's moved to `l2-1212`) and `a1`, `a1-run4-badcpu`.
+  - **(1) The start: PASS.** 109 paced updates, 0 over one refresh; Quartz Extreme on; HEALTH PASS. The gate, the training and `vm_page_bootstrap` NOT SHOWN (the old XenosAccel).
+  - **(3) Correctness (run before (2), since the guard uses up the starts the scene needs): run 2 PASS, the direct check PASS.** Run 1: 96 pixels on the moved window's 1-px frame at step 1 (reference black, run desktop blue), the same as 12-12's run 1. Run 2: all 5 steps exact. The direct check ran for the first time: 0 pixels differ, 0 over 2. **The frame fault now shows in 2 of 4 runs.**
+  - **(2) The guard: PASS, the fix shown.** The count file kept BOOT 1797143711 while `kern.boottime` read 1797143713 from the first look on (r10 would have reset the count). The off switch counted nothing. Starts 2 (07:37:48) and 3 (07:41:45) were taken; the 4th (07:42:17) was refused "no start left", Quartz Extreme off. Each start had its own display log (73, 451, 678, 1019, 1193); no PID collision, so the `.N` name is NOT SHOWN.
+  - **(5) A1 run 4: criteria 1 and 2 PASS, 3 to 5 FAIL, 6 FAIL for the guard.** The first try (07:43) did not start: "Bad CPU type in executable", because I built gl-check and the probe on the G5 without `make-gld.sh`'s flags (`72c763d` rebuilds them: gl-check `77eea232`, probe `7fa51d02`). The second (07:45): 14 of 14 pictures equal and the text equal. **New: the named gl-check's context went to `GLDriverXenosApp`, which got two drawables ("app drawable"), but its counts are all 0, so no GPU frame.** The probe on Tiger: GLRendererFloat (0x20400) reports offscreen and takes gl-check's request when asked by ID, with Apple's generic renderer in the folder. Criterion 6 could not pass on this boot: no start was left.
+  - **Way back:** the install removed and verified (Configuration.plist the original `a98e6de1`, the folder time 202612071056.32); `next-boot.sh`: with the cache; HEALTH PASS; released 07:47:03.
+- **Was next step:** A1: why the App GLD takes no frame of a drawable it has (its counts line, `xenos_gld_app_gpu.c`), host first. Then the frame fault (a repeatable scene). r11's animations wait for the owner's word on C3.
+
+- **2026-12-13 00:29, the night's list (the lead, 00:07 on 2026-12-13; the owner: "Let any other thread, especially the graphics thread work tonight"): the animations read from tonight's four logs; GLD r11 built (two conf words, off by default); the small fixes; A1's cause and fix; level 2's sheet as a whole; queue 69 (68 is firmware's). Host and G5 only: nothing reached the Xbox.**
+  - **(a) The animations, from the four logs** (use session `display-435.log` at cap 480,000; E1 `display-2258.log`, E2 `display-2822.log` and E1b `display-3576.log` at cap 2,073,600; all `direct ... paced cache lazy private pictures alphazero reuse quick`, E2 without `lazy`; cut by the 5-s marks and the owner's times; `<PC>/osx360/gpu-work/{use,e1,e2,e1b}`):
+    | Action | updates on the GPU path | GPU ms median / max | refused (slow region / cap) | gave up, write-backs | CPU path max | owner |
+    | --- | --- | --- | --- | --- | --- | --- |
+    | use: Dock (94 s) | 128 | 39.4 / 124 | 48 / 5 | 6, 5 = 1,261 ms | 1,644 ms | "most of the animation is missing" |
+    | use: Finder windows (132 s) | 183 | 4.4 / 91.0 | 1 / 2 | 3, 3 = 790 ms | 1,651 ms | "parts of the animation is missing" |
+    | E1: drag and resize (154 s) | 264 | 45.9 / 110 and 6.4 / 58.0 | 0 / 0 | 0 | 1,362 ms | "definitely better" |
+    | E2: everything (about 5 min) | 0 | – | 950 / 0 | 0 | (7,259 ms, the first update) | Dock and drives "nearly perfect", drag "a little bit worse, small squares" |
+    | E1b: Dock (124 s) | 105 | 38.3 / 147 | 39 / 0 | 8, 7 = 1,814 ms | 2,896 ms | "super slow and animations are missing" |
+    | E1b: drive windows (87 s) | 64 | 11.5 / 114 | 25 / 0 | 9, 5 = 1,264 ms | 2,529 ms | "This is bad as well" |
+    - **What an animation update looks like:** the Dock's genie and the windows' zoom draw the moving picture as many 256x256 (or 256x2, 16x256) tiles. They sit at fractional positions with the linear filter (0x2601), alpha-tested (GREATER 0), blended premultiplied. The genie adds sheared and perspective strips. None of these is a whole-pixel rectangle, so each becomes a **picture layer**: our CPU rasterizer draws it at about 4.3 µs per pixel. In E1b, 1,136 drawings were left to the CPU path: 425 axis-aligned fractional rectangles (7.34 Mpx, 72 % of the CPU path's 10.2 Mpx), 349 sheared quads (1.16 Mpx), 179 perspective strips (about 1.0 Mpx), 163 over the layer limit, 18 alpha-tested.
+    - **Where the time goes:** on the GPU path, 40 to 120 ms per update is the staging (median 13.3 ms, at most 131 ms in E1b's Dock) plus the compose and the paced wait. The same update's CPU path (its picture layers) costs **0.1 to 2.9 s**, 10 to 25 times more. One CPU update over 100 ms makes its bounds a slow region. The next updates there are refused, the surface is given up, and its write-back costs 257 ms (182 ms of it the surface read). WindowServer's animations are timed, so their frames in those seconds are skipped: "animations missing".
+    - **Why E1b looked worse than the use session:** the cap. At 480,000 the largest animation updates were refused at attach, and WindowServer drew them in software (a give-up, but no seconds of CPU). At 2,073,600 they were taken, and their picture layers cost our rasterizer up to 2.9 s per update (use session at most 1.65 s), with more slow regions behind them. The same cap is what made E1's drag and resize better: those updates have no picture layers (0 refusals, 0 give-ups).
+    - **Why E2 looked "nearly perfect":** E2 was not a test of `lazy` off. Its first update (the whole screen) took 7,259 ms on the CPU path and became slow region 1. All 950 later updates were refused, so E2 was WindowServer's own software for 5 minutes. Software does the animations well and drag and resize a little worse ("small squares").
+    - **So:** the GPU path is good for moves, resizes, scrolling and typing. Animations are slow only because their tiles go to our CPU rasterizer, and the slow-region rule then pushes them to give-ups.
+  - **(b) The design change: GLD r11** (`78368ff`, `2d0af10`; built by `make-gld.sh` on the G5 from clean in `~/osx360-build/gpu/r11-src`). Two words at the end of the conf line, both off by default:
+    - **`frac`:** an axis-aligned rectangle at fractional positions becomes a stretched copy over the pixels whose centres it covers, GL's own rule (the first pixel `ceil(edge - 0.5)`), mapped from the float corners as C2's stretched copies are. An edge within 1/1024 of a pixel centre is refused (GL's tie rule decides there). Sheared quads and w != 1 stay refused.
+    - **`filter`:** C3's filter shader switched on at run time, which the linear ones need. **C3 was closed by the owner (D-03, 2026-12-04). `filter` reopens it, so a hardware run with it needs the owner's word.** Without `filter`, `frac` takes the nearest copies and the fills only.
+    - **The prediction** (written at 00:27, before the build's result, `8dd57d2`), on E1b's actions with `filter frac`: our rasterizer's pixels -72 %; CPU updates over 100 ms 29 to at most 12; at most half the slow-region refusals and give-ups per minute. Upper bounds: the wrap mode is not in the log.
+    - **Not yet:** the genie's sheared and perspective strips (2.2 Mpx in E1b) need general textured quads on the GPU (r12). The other way, to step aside cleanly for a burst, is a cheaper give-up: write back only the changed bands, since the surface read is 182 of 257 ms. Both are for after r11's run.
+    - **Host tests (this PC):** test-compose PASS at 1,000. New: 369 fractional rectangles without the filter (all exact), 763 with it, worst 1 per channel, 4 and 7 ties refused; refusals of sheared quads, w != 1, edges on pixel centres and `frac` off. The test's old parts fail the same way at 5,000 and 20,000 updates without r11, and the build runs 1,000. test-limits PASS 1,218 checks; test-display PASS 14,917.
+    - **G5:** `make-gld.sh` from clean, 00:20 to 00:29: exit 0; the 12 old warnings (the same list as r10's); 32 PASS lines, 0 FAIL; copy-check PASS (22,848 copies); test-compose with the same fractional lines as this PC; test-limits 1,218; test-display 14,917. **`GLDriverXenos-direct` `3813d7f617053073c26a209e21f8e716`**; `GLDriverXenosApp` rebuilds to the tested `8a9abebe`. The first try stopped at a compile error (the filter switch in the display variant, which has no 2D path), fixed in `2d0af10`.
+  - **(c) The small fixes** (all in r11's GLD unless named):
+    1. **The guard's boot-time compare** (`xenos_gld_limits.c`): a BOOT within 60 s of `kern.boottime` is the same boot, and the file keeps its first BOOT, so a drift does not creep. test-limits: 7 new steps (5001, 5060, 4941 and 5040 the same boot; 5061 another; then 5000 and 4999 against 5061's file).
+    2. **The display log's name:** `xenos-display.PID.N.log` (N 1 to 9) when the PID's name is taken (starts 2 and 4 lost their logs to it).
+    3. **`l2-scene.sh`'s PIPESTATUS:** already fixed at 22:57 on 12-12 (`2632c7b`). The direct check has not run since.
+    4. **E2's trap:** direct without `lazy`, the first update makes no slow region (`slowFirstFree`, said in the log). test-display: the first update over the limit makes none, the second makes its region.
+    5. **Decision 34's key comparison:** `tools/gpu/plist-keys.py TESTED CANDIDATE` names every personality key that is missing, extra or different. `l2a-tiger-check.sh` brings the added kexts' plists back (`openssl base64`) and compares them with `L2_REF_PLISTS`, and refuses without references (`48c600e`). On XL2A's and XL2B's XenosGPU plists it names exactly the four missing keys.
+    6. **A quieter XenosAccel** (`9a0b61b`, prepared, no mkext): one budget for all per-client lines, the personality's number `XenosAccelLogLines`, 8 when absent (so XL2B's tested plist needs no change), one line when it runs out. G5 from clean: the old source gives XL2B's `2b786aec` byte for byte; the new one `edfd1f6a` (80,428 bytes), one more import (`OSNumber`'s metaClass), none outside the boot set. **What its mkext needs:** XL2B with only XenosAccel's executable replaced (a new 8.3 name, e.g. `XL2C.MKE`); `mkextunpack` showing every other executable and both plists unchanged; Tiger's `kextload -n -t` and the no-load link check; `l2a-tiger-check.sh` with `L2_REF_PLISTS` (the plists equal XL2B's); a profile of its own on the stick. Pass on a boot: at most 9 per-client XenosAccel lines, and the gate, training and `vm_page_bootstrap` lines in `system.log`.
+  - **(d) A1: why run 3 had no formats, and the fix** (`12d9bb9`):
+    - Run 3's GLD log: our `GLDriverXenosApp` answered `gldChoosePixelFormat` with a format for 0x20400 (result 0), and the framework dropped it (0 formats). In runs 1 and 2, Apple's generic renderer (GLDriver.bundle, 0x20200) was in the folder too. Both renderers' formats were kept, our App GLD got `gldCreateContext`, and the context in use was the generic one's, the first.
+    - On the G5 (Leopard) GLRendererFloat alone takes gl-check's request (offscreen 0x1), and an empty folder has no offscreen renderer. Leopard has no GLDriver.bundle, so the G5 cannot show Tiger's case. That float needs the generic renderer present on Tiger is my reading of runs 1 to 3, **not proven**.
+    - **The fix:** f-app keeps Apple's GLDriver.bundle, and gl-check asks for 0x20400 alone (`GL_CHECK_RENDERER`; gl-check `447fb981`; on the G5 with and without it: formats 1, scenes 1 to 14 PASS). `a1-run.sh` runs `a1-format-probe` first (twelve requests, each renderer's offscreen and window properties, into `r-probe.txt`). `a1.sh`'s display-log lookup no longer lists the home folder. Dry run behind a fake ssh: 0 calls.
+  - **(e) Level 2's sheet as a whole** (supersedes the 23:40 entry's (a); `l2b`, one processor):
+    | # | Criterion | Shown | NOT SHOWN |
+    | --- | --- | --- | --- |
+    | 1 | five starts | 5 of 5 to the desktop, no panic, no hang line; the gate on the Aurora starts 2 and 4 as b20's rule wants | the gate and training on the eject starts 1, 3, 5 (XenosAccel's lines; (c) 6) |
+    | 2 | first login on the GPU | starts 1, 3, 5: 118, 113, 136 of them GPU shown, 0 over one refresh | starts 2 and 4: no log (the PID's name; (c) 2) |
+    | 3 | health | 5 of 5 | |
+    | 4 | 5 of 5 on `l2b` | yes | |
+    | 5 | off switch | GPU-OFF and back, start 3 | |
+    | 6 | the default unchanged | `rfsen` 23:03:09: 0 Xenos kexts, Quartz Extreme off, health | `vm_page_bootstrap` not read |
+    | 7 | correctness | tiny scene run 2 exact | run 1: 96 pixels on a 1-px frame; the direct check never ran |
+    | 8 | the guard | 4th start refused on start 3 | the guard reset on starts 4 and 5 (1 s drift; (c) 1) |
+    | E | the experiments | E1: drag and resize better at cap 2,073,600 (0 refusals, 0 give-ups) | E2 was software, not `lazy` off; E1b: animations worse at that cap ((a)) |
+    | A1 | app frames | three runs safe: pictures equal, the way back with Quartz Extreme on | no GPU frame yet ((d)) |
+    - **For the merge, my proposal:** level 2's pieces with r11's GLD (`frac` and `filter` off, so the tested behaviour of r10 plus the guard, log and E2 fixes), after one short sitting that re-checks criteria 2, 7 (with the direct check) and 8 on r11. XenosAccel's quieter build goes into the archive only with its own Tiger checks.
+    - **For the conf line:** `direct 2147483647 480000 3 paced cache lazy private pictures alphazero reuse quick` stays the default line, because at 2,073,600 the animations got worse (E1b). Cap 2,073,600 is better only for drag and resize, and only while the animations' tiles go to our CPU rasterizer. If r11's run passes with `filter frac`, the line becomes `direct 2147483647 2073600 3 paced cache lazy private pictures alphazero reuse quick filter frac`, and the owner decides about `filter` (C3).
+    - **For the default:** `rfsen` until then.
+  - **(f) Queue 69** (proposed, coordination/xbox/queue.md): one sitting of about 35 minutes on a level-2 boot with r11 installed, in this order: the guard and log names (GUI restarts, no owner); correctness (the tiny scene and the direct check); r11's animations with `filter frac` (the owner's eye, only with the owner's word for C3); A1 run 4. Criteria in numbers there.
+- **Was next step:** queue 69 when the lead and the owner give it a slot. Host lane meanwhile: r12's choice between general quads and the band write-back, measured on these logs first.
+
+- **2026-12-13 00:27, GLD r11's prediction, written before the G5 build's result** (the night's list from the lead, item 1; the full entry follows when the build is in).
+  - **The change:** two conf words, both off by default. "frac" takes axis-aligned rectangles at fractional positions as stretched copies over the pixels whose centres they cover. "filter" switches on C3's filter shader, which linear ones need. **"filter" reopens C3, which the owner closed (D-03, 2026-12-04): any hardware run with it needs the owner's word for that.**
+  - **The numbers that must change**, on the same actions as E1b (Dock, then the drive windows; cap 2073600; `reuse quick`, plus `filter frac`), read from E1b's log `display-3576.log` with the r11 rules applied to each refused drawing:
+    1. **Picture-layer pixels drawn by our CPU rasterizer: -72 %** (10.2 to about 2.9 Mpx; the 425 axis-aligned fractional rectangles, 7.34 Mpx, go to the GPU).
+    2. **CPU updates over 100 ms: 29 to at most 12** (17 of the 29 had only such rectangles as CPU drawings); their CPU time 43.7 s to at most 22.7 s (-48 %).
+    3. **So fewer slow regions, refusals and give-ups:** E1b had 64 slow-region refusals and 17 give-ups (3.1 s of write-backs). Pass: at most half of each, per minute of the same actions.
+    - The use session's log gives the same direction: 14 of its 27 CPU updates over 100 ms would have no CPU drawing left (11.8 of 14.5 s).
+  - **Not touched by r11:** the Dock genie's sheared quads (349 drawings, 1.16 Mpx) and perspective strips (179, about 1.0 Mpx); updates over 256 layers (2 in E1b). r11 adds at most 30 layers to an update of E1b (90 % of them at most 12).
+  - **Unknown from the log:** the texture wrap mode. A linear copy with a wrap other than CLAMP_TO_EDGE stays refused ("texture coordinates"), so (1) and (2) are upper bounds.
+
+- **2026-12-12 23:40, C-05 level 2 (queue 57) over: `l2b` starts 1 to 5 and the `rfsen` start; the use session; A1 twice (no GPU frame); the install removed.**
+  - **(a) Level 2's sheet, criterion by criterion** (`l2b`, one processor; evidence `<PC>/osx360/gpu-work/l2/`):
+    - **1, the five starts:** 5 of 5 reached the desktop with XenosGPU and XenosAccel from the mkext, no `panic.log`, no stall or hang line (the only matches were `lookupd` "Hangup" and "network_change"). The gate: on the two Aurora starts (2 at 22:44:37, 4 at 23:11:44) "not all 0, not trained", as b20's rule wants. On the three eject starts (1 at 21:39:04, 3 at 22:50:11, 5 at 23:31:59) **NOT SHOWN**: XenosAccel's lines pushed them out of the kernel buffer (decision 34).
+    - **2, the first login on the GPU:** **PASS** on starts 1 (118 of 118 updates GPU shown), 3 (113 of 113) and 5 (136 of 136), each with 0 shown over one refresh. Quartz Extreme was on at all five. The counts are **NOT SHOWN** for starts 2 and 4: WindowServer got a PID whose display log already existed from an earlier boot. The log is opened with `O_EXCL` and has no retry name, so those boots had no log. Start 4 got a fresh log after old logs were renamed and the GUI restarted: 1,033 of 1,033 GPU shown in the use session.
+    - **3, health:** PASS on all five. The owner's eye on start 1: "It looks very good, no errors".
+    - **4, 5 of 5 on `l2b`:** PASS. The `l2a` start before it failed on my archive (21:44 entry) and was replaced by `l2b`, by the lead's decision.
+    - **5, the off switch (start 3):** PASS. GPU-OFF plus a GUI restart gave the software desktop ("off switch", Quartz Extreme off); removing it gave the GPU again.
+    - **6, the default unchanged (`rfsen`, eject, 23:03:09):** PASS. 0 Xenos kexts, Quartz Extreme off, the GLD idle (no display or GLD log), health PASS, a cache boot by BootX's hits. `vm_page_bootstrap` 64,679 was **NOT SHOWN** (not read).
+    - **7, correctness (start 3):** the tiny scene ran twice. Run 1 had 96 wrong pixels on the moved window's 1-px frame at step 1 (old red and desktop blue instead of black; my guess: the frame drawn one update late); run 2 was exact. The direct check (0 pixels over 2) was **NOT RUN**. So criterion 7 is half shown: run 2 PASS, run 1 FAIL on the frame.
+    - **8, the guard (start 3):** PASS. Starts 2 and 3 were taken; the 4th was refused with "no start left" and Quartz Extreme off, health PASS. **But the guard compares `kern.boottime` exactly, and that moved by 1 s after the first WindowServer start**, so the count reset once on starts 4 and 5 (from 1 to 1, 2 starts left). On those boots it would have allowed 4 starts, not 3.
+    - **My proposal:**
+      - **For the merge:** level 2's pieces as tested (XL2B's composition by `l2b-build.sh`, GLD r10 direct `ebd7cb2c`, `l2-install.sh`, the check scripts), after the guard and log-name fixes below. Those two touch only the GLD, and a short sitting re-checks criteria 2, 7 and 8.
+      - **For the default:** `rfsen` until then. Level 2 as the default only after that sitting, because of the guard's hole, the 255 ms stalls of (b), and the NOT SHOWN gate lines. The owner's "first real version, very good" holds, and this is about what a default must survive unattended.
+  - **(b) The use session** (start 4, after a GUI restart; log `xenos-display.435.log`, 618,781 bytes, cut by 131 marks every 5 s and the owner's notes in the desk log; tools/gpu/use-markers.sh):
+    | Action (start) | GPU updates | GPU ms median / max | refused (> 480,000 px / slow region) | gave up the surface | write-backs | owner |
+    | --- | --- | --- | --- | --- | --- | --- |
+    | 1 idle (23:14:41) | 1 | 3.7 / 3.7 | 0 / 0 | 0 | 0 | |
+    | 2 drag (23:15:46) | 181 | 28.6 / 119 | 15 / 0 | 8 | 7, 1,821 ms | "slow but ok, a little bit dragging behind" |
+    | 3 resize (23:16:57) | 56 | 38.6 / 54.8 | 84 / 0 | 2 | 2, 506 ms | "slow but ok" |
+    | 4 menus (23:18:24) | 43 | 9.0 / 41.7 | 0 / 0 | 0 | 0 | "fine" |
+    | 5 scroll (23:19:47) | 178 | 18.5 / 19.5 | 0 / 0 | 0 | 0 | "pretty good" |
+    | 6 Dock (23:20:51) | 128 | 39.4 / 124 | 5 / 48 | 6 | 5, 1,261 ms | "most of the animation is missing" |
+    | 7 TextEdit (23:22:25) | 241 | 3.3 / 48.7 | 0 / 0 | 0 | 0 | "very good" |
+    | 8 Finder windows (23:23:58) | 183 | 4.4 / 91.0 | 2 / 1 | 3 | 3, 790 ms | "parts of the animation is missing" |
+    - Where the owner saw no fault, no update was refused. Where the owner saw lag or missing animation, the driver gave the screen surface up.
+    - The chain: an update larger than the 480,000-pixel cap, or a region the CPU path was too slow for before, is refused. The surface is then given up, which writes the framebuffer back from the surface: **257 ms on average (17 times, 4.37 s; the surface read is 182 ms of it)**.
+    - The next updates then run on the CPU path (98 updates over 100 ms, the longest 1.65 s) until the surface is taken again. WindowServer's animations are timed, so the frames of those 257 ms and the slow CPU updates are skipped.
+    - Scrolling, menus and typing stay under the cap and were judged good.
+    - So the lag is not the GPU's speed (median 3 to 40 ms per update); it is the refusals and their write-back.
+  - **(c) A1, twice** (`docs/gpu-app-frames.md` section 4; results in `<PC>/osx360/gpu-work/a1-run1` and `a1`):
+    - **Run 1:** start 4, 23:26:23–23:27:54. **Run 2:** start 5, 23:33:11–23:34:40, `a1-run.sh` at `359711e`.
+    - Both runs: criteria 1, 2 and 6 PASS (14 + 14 pictures, all equal, the text equal; after the way back Quartz Extreme on, 13 of 13 GPU shown). Criteria 3 to 5 FAIL: no GPU frame. `GLDriverXenosApp` was loaded on Tiger for the first time and broke nothing.
+    - **Why:** each process wrote two GLD logs. Their headers carry different line limits:
+      - 200,000 is `make-gld.sh`'s direct build: level 2's `GLDriverXenosLog`, renderer 0x200, wrapping GLDriver;
+      - 20,000 is `GLDriverXenosApp`, renderer 0x400.
+    - Run 2 had no `GLDriverXenos*` bundle in the `GL_RESOURCES` folder, and still loaded the direct build. So it came from `/System`, most likely as the bundle that XenosAccel's accelerator names for its renderer. gl-check's pixel format names no renderer, CGL took the accelerated 0x200 first, and both `gldAttachDrawable` calls went there. Our bundle said "app on 0 0" (0: the configuration was read, no bad line) and was never given a drawable.
+    - My 23:29 reading (the folder link) was wrong. Proven now: the 0x200 instance is the direct build. Not proven: that it is loaded by way of the accelerator.
+    - **Next test (A1c):** `gl-check` gets an option that names renderer 0x20400 (`kCGLPFARendererID`), used in both halves, so the control and the app both go to the float renderer through our bundle; no change to the install or the kernel.
+      - Dry run: build it on the G5; run it there with and without the option; the pictures with the option must equal those without on Leopard's float renderer.
+      - On the Xbox it needs a level-2 boot with the install (now removed) and the owner's go.
+  - **(d) Fixes found tonight, by what the owner would notice first:**
+    1. **The refusal's write-back (b):** 257 ms per give-up, the lag and the missing animations. Two ways, each to measure first:
+       - read only the changed bands back (the surface read is 182 of the 257 ms);
+       - keep moves of large windows on the GPU above the cap, as the tested 1.5M cap did for moves (queue 44: correct, but staging 52 s).
+       Host work first: from this log, how many of the 157 refusals were moves.
+    2. **The 1-px frame one update late** (criterion 7, run 1): a frame line in the old colour during a move, rarely visible. Needs a repeatable scene first.
+    3. **The guard's boot-time compare:** within 60 s counts as the same boot. Invisible until a crash loop, then it decides whether the 4th start is refused.
+    4. **A quieter XenosAccel:** its per-surface lines only after the first 30 s, or counted. Invisible to the owner; it hides the gate and the boot's kind from every record.
+    5. **The display log's name:** add the boot time (or a retry suffix) to `xenos-display.<pid>.log`. Invisible; it cost two starts' counts tonight.
+    6. **`l2-scene.sh`'s PIPESTATUS:** fixed (2632c7b).
+  - **The install removed** at 23:35 on the lead's word (`l2-install.sh remove`, exit 0). Verify at 23:35:44: GLD, plug-in, conf and GPU-OFF absent; `Configuration.plist` the original `a98e6de1`; the Extensions folder's time put back to 202612071056.32.
+- **Was next step:** (d) 3 and 5 (GLD, host and G5 only), then (d) 1's measuring part from this log, then A1c's dry run; a short level-2 sitting re-checks criteria 2, 7 (with the direct check) and 8 with them, on the lead's word.
+
+- **2026-12-12 21:44, C-05 level 2 (queue 57), the sitting's part A: start 1 on `l2a` FAIL (my archive), start 1 on `l2b` PASS, the owner: "very good".**
+  - **`l2a`, start 1 (eject, 21:28:10): FAIL.** Health PASS and Quartz Extreme on, but 0 of 2,574 updates were shown by the GPU: "direct: screen surface attach failed (1)" from the first update.
+    - Cause: `XL2A.MKE`'s XenosGPU personality had only `XenosGPUEdramInit`. The kernel attaches the screen only for WindowServer with `XenosGPUScreen` (B-01). Queue 51/52 loaded b23 with plist `0855491e`, which also has `XenosGPUCursorTest`, `XenosGPUScreen`, `XenosGPUScreenTest` and `XenosGPUCachedReadbackWindowServer`. My H3 build did not carry them.
+    - Fix: `XL2B.MKE` `361bead6` (485,312 bytes, `tools/gpu/l2b-build.sh`) is `XL2A` with only that plist. Host: only XenosGPU's Info.plist differs. Tiger (21:34:58 on the `l2a` boot): the 8 kexts the same, the plist `0855491e`, the link checks exit 0: PASS.
+  - **The start check misread start 1:** XenosAccel's lines push a level-2 boot's first kernel lines out of the kernel buffer, so `system.log` has no `vm_page_bootstrap`, gate or training for it, and the script read the boot before.
+    - Fixed (51c433c): this boot's lines by `kern.boottime`, the state lines by name, the start count with sudo.
+    - Decision 34 (the lead): the gate, the training and the boot's kind are NOT SHOWN for this sitting, not FAIL. XenosGPU sets no registry property that would show them. A quieter XenosAccel comes after tonight.
+  - **The install:** installed 21:24:42 (after a first try that stopped before any copy: my `~` expanded on this PC), removed 21:35:40 on the lead's then-current word, installed again 21:36:46. Verify PASS each time; the Extensions folder's time stayed 202612071056.32.
+  - **`l2b`, start 1 (eject, 21:39:04): PASS** (checked 21:39:57–21:40:08).
+    - Boot set only; 1 processor; no panic; 0 hang or stall lines.
+    - Configuration taken (mode 3 direct, 480,000 pixels); start count 1. **118 of 118 updates shown by the GPU, 0 by software**; 116 paced, 0 over one refresh; Quartz Extreme on, 1920x1080; health PASS.
+    - The owner's eye (the lead's desk note): "It looks very good, no errors. Some actions are slow but this is alright, we will further optimize the driver. For a first real Versio, very good Job!" Which actions were slow is not known.
+  - Evidence: `<PC>/osx360/gpu-work/l2/start1` (`l2b`) and `start1-l2a`.
+- **Was next step:** level 2's remaining starts (2 Aurora, 3 eject with the off switch, scene and guard, 4 Aurora, 5 eject, then the `rfsen` start for criterion 6) when the lead gives the word. Then the install's removal on the lead's word. After tonight: a quieter XenosAccel (its per-surface lines), and a look at which actions are slow.
+
+- **2026-12-12 14:28, G-07: `GLDriverXenosApp` on GLRendererFloat; run A1 prepared (not run, nothing on the Xbox).**
+  - The bundle now wraps `GLRendererFloat`, the renderer G-03's state reader was measured on (g1a, g03r), not `GLDriver`. Full `make-gld.sh` on the G5: exit 0, the 12 old warnings only, every group PASS, `test-gld-app` 84, `test-app-conf` 9,135,692 checks. `GLDriverXenosApp` `8a9abebe4c2583bb7b7765a432844914`.
+  - **Run A1 prepared** (`docs/gpu-app-frames.md`, section 4): `tools/gpu/a1-run.sh` (`gl-check` twice via `GL_RESOURCES`: unnamed as the control, named for GPU frames), `tools/gpu/a1-compare.py` (self-tested on made-up pictures: equal, within, byte order swapped FAIL). Draft criteria with numbers in the doc, to be fixed with the lead before a queue entry.
+  - **G-06:** a read without a move needs the read-pixels slot's arguments (`+0x08`), "not read"; not guessed. A1 counts how often `gl-check` moves for it.
+- **Was next step:** after level 2 (queue 57): the lead fixes A1's criteria and gives it a queue number; then the read-pixels slot's arguments with the measuring GLD for G-06.
+
+- **2026-12-12 14:18, G-07: the app GLD bundle `GLDriverXenosApp` (block 3, host and G5 only), off without its configuration.**
+  - **`xenos_gld_app_gpu.c` (the bundle's hooks):**
+    - The off-screen drawable of each context (`gldAttachDrawable` type 0x35, when Apple's renderer took it). Any other kind gives no GPU frame.
+    - The frame built with `xenos_raster_build_part`, each part submitted and waited for (1 s) through XenosGPU's client, then the resolved picture copied into the drawable (`xenos_app_copy_picture`, word by word, uncached: U3).
+    - The configuration `/Library/OSX360/XenosGLDApp.conf`: root's, not group or other writable, not a link. It names the programs and the row order (`rows top|bottom`, required), and takes the policy's settings. Depth is `off` only.
+    - Without the file, or for a program it does not name, `gldInitDispatch` and `gldUpdateDispatch` take no slot: the bundle is the logging GLD on Apple's renderer.
+  - **Depth with depth off, without U2:** GL writes depth only with the depth test on, and such drawings are refused, so a move's depth is the frame's clear. The glue redoes it with Apple's own clear, depth bit only, with the clear's third argument as the frame gave it.
+    - [guess] The scissor of the redo is as at the frame's clear.
+    - `xenos_gld_slots_original` gives the stock clear for this.
+  - **U1, row order:** answered for off-screen drawables. Step 4.2e e1 (2026-12-01, `gl-offscreen` on the Xbox) measured the first row at the top. Whether the GPU's resolved words match Apple's byte order and alpha shows in the first run.
+  - **G-06:** read, draw and copy pixels, bitmaps and texture copies are refused slots, so a GPU frame moves before Apple's function touches the picture: correct already, at the cost of a move. G-06 is now about speed.
+  - **`gl-check` and `gl-persp` draw off-screen** (`CGLSetOffScreen`), so the bundle can take their frames. `gl-cube` uses a GLUT window: no GPU frames for it.
+  - **Tests:**
+    - `test-gld-app`: 84 checks. The new one: with depth off, the move's depth is redone by Apple's clear (depth bit) before Apple's next call; a colour-only clear gets no redo.
+    - `test-app-conf` (new, this PC and the G5): 9,135,692 checks over the configuration's lines and the copy at 36 sizes and row orders. Every pixel comes from its own word, and nothing outside the picture is written.
+  - **Full `make-gld.sh` on the G5** (`~/osx360-build/gpu/gapp3`): exit 0, the 12 old warnings only, every group PASS, 9 min 18 s.
+    - `GLDriverXenosApp` `5fb513a3…` (first build, wrapped GLDriver; replaced by `8a9abebe`, see the newer entry). Its undefined symbols are IOKit's, libc's and the dynamic loader's.
+    - The first try stopped on `PATH_MAX` (`limits.h`), fixed.
+- **Was next step:** a run proposal for the first application frames, after level 2 (queue 57): `GLDriverXenosApp` beside the installed GLDs, the configuration naming `gl-check`, its scenes without depth and texture. Criteria to write before it: the pictures, the counts, the byte order, and the regressions. Then G-06's speed if moves are frequent.
+
+- **2026-12-12 13:54, G-07's app glue, first form (block 2, host and G5 only): routing in `xenos_gld_app.[ch]`, skip-capable stubs, a fake-renderer test through the real stubs.**
+  - **Stubs:** `gld_slot_stubs.sh CONTEXTS SLOTS app` makes an app form.
+    - It calls `xenos_gld_app_enter(n, the saved r3 to r10)`. On 0 it returns to the caller with r3 = 0, without calling Apple's function.
+    - [guess] The drawing slots return nothing GLEngine reads.
+    - The count form (G-01's) is byte-identical to before (8 × 64, compared).
+  - **Glue** (`xenos_gld_app.c`):
+    - The clear slot begins a frame (`xenos_raster_begin`, `xenos_app_begin`, the drawable's size from a hook).
+    - The drawing slots +0x28 to +0x3c and +0x48 go to `xenos_raster_draw`, with the state through the context's word +0xd8.
+    - Every other slot that draws or reads is a refused call, among them points, lines, pixels, accum, the vertex and primitive buffers, and texture copies.
+    - Finish, flush and swap end the frame. Apple's finish, flush and swap always run.
+    - A move hands the hook what the frame holds so far, with the reason set to OK during the call.
+    - A failed hook leaves the context on Apple's renderer for good.
+    - The texture unit is not handed to G-03 yet (textured drawings refused). With depth off, a drawing with the depth test on counts as refused.
+    - [guess] Slots +0x68 to +0x70 (vertex array and the two unnamed ones) count as refused. A program that calls them every frame never reaches the GPU.
+  - **`test-gld-app`** (a fake Apple renderer that logs each call; GLEngine played by calling the table's words; G5, the real app stubs): PASS, 83 checks.
+    - All takeable: frames 1 and 2 are Apple's, then 18 GPU frames whose clear and triangles never reach Apple's.
+    - Lines in the middle of a GPU frame: one move with the 2 triangles before it, the depth carried (the frame's clear took depth); a colour-only clear moves without depth.
+    - The back-off brings the GPU back at the third frame.
+    - Depth test on with depth off, a toggle every frame, and drawings before any clear: all Apple's.
+    - Two contexts stay apart. Polygons by pointers are taken. A failed submit leaves the context on Apple's renderer.
+  - **Full `make-gld.sh` on the G5** (`~/osx360-build/gpu/gapp-full`): exit 0, every group PASS (test-gld-app and the policy test included), 9 min 13 s.
+    - 13 warnings: 12 old ones, and one new one in `xenos_gld_app.c` (a volatile counter for `OSAtomicIncrement32`), fixed after the run. The glue test was rebuilt with `-Wall -Wextra`: PASS, no warning.
+- **Was next step** (U3 read at the end of block 2: any process may open XenosGPU's client; the cached readback needs an administrator, so an ordinary program reads back uncached; `docs/gpu-app-frames.md`)**:** the `app` GLD bundle, host and G5: the hooks (memory; the drawable from `gldAttachDrawable`; submit and move through `xenos_gpu_exec` with `xenos_tile_read` into the drawable; the configuration naming the programs, off by default), then G-06's readback on top of it. Before any console step: U1 and U2 as readings, then a queue entry, after level 2 (queue 57, the owner's early evening).
+
+- **2026-12-12 12:41, G-07's first form (work-ahead, host only, the lead's task of 12:37): the fallback policy for application frames, and the list of what stands between G-03 to G-05 and a first application triangle (`docs/gpu-app-frames.md`).**
+  - **Why this first:** every refused frame depends on it, and the glue, the readback and the first console run all need its answer.
+    - G-02 is not needed for a first triangle: reading the GPU's picture back into Apple's drawable lets WindowServer compose the window as today. G-02 removes that readback later, for speed.
+  - **The policy** (`XenosGLD/src/xenos_app_policy.[ch]`, pure C):
+    - A context starts on Apple's renderer, with G-03's recorder in shadow.
+    - After `enter` takeable frames in a row, the next frame is the GPU's.
+    - A GPU frame that meets a refused call is moved once: build, submit, read back the colour (and the depth, if used so far), then Apple's renderer draws the rest.
+    - A back-off follows that doubles up to `backoffCap` and resets after `forgive` clean GPU frames. No move back is needed, since the next GPU frame begins with a clear.
+  - **Host test** (`XenosGLD/test/test-app-policy.c`, the two renderers' colour and depth as lists of calls, in `make-gld.sh`'s host tests): PASS, 72,894,402 checks, 0 wrong frames, on this PC and on the G5 with the same numbers.
+    - A toggle every frame (20 seeds × 10,000): 0 GPU frames, 0 moves.
+    - All takeable: GPU from frame `enter` on.
+    - Unsupported 1/1000 per call: 90.9 % of frames on the GPU, 9.5 moves per 1,000 frames.
+    - **72 to 82 % of the moves need depth** (at the rates up to 100/1000).
+    - The test's first form was too strict: it checked Apple's depth after submitted frames, where it is stale by design. Corrected to stock and moved frames.
+  - **Open, both readings with the measuring GLD:** U1, the drawable's row order and alpha byte; U2, where and in which form Apple keeps a context's depth.
+  - **Proposed first console step,** after level 2: the `app` variant for `gl-check` only, frames without depth or texture only.
+- **Was next step:** G-07's glue on the host (the `app` variant with a fake stock renderer, shadow and move), then G-06's readback. Before any console step: U1 and U2 as readings (a queue entry when level 2 is through). Level 2 (queue 57) waits for the owner.
+
+- **2026-12-11 13:54, C-05 H5: Tiger's checks of `XL2A.MKE` PASS; level 2's sitting is ready apart from the owner (queue 57).**
+  - On `rfsen` 13:49:47 (the owner's power cycle after T11, cache boot, one processor, nothing loaded), desk free, 13:53 to 13:54.
+  - `mkextunpack` of `XL2A.MKE` `852dac4b…` against the stick's `XRSN.MKE` `92025222…`: the 8 kexts byte-identical; XenosGPU `d4c6b686…` / plist `0767ea63…`, XenosAccel `2b786aec…` / plist `9b9abc70…`.
+  - `kextload -n -t -z`: valid for both. The no-load link: exit 0 for both, with every loaded kext's address from `kextstat` (33) and the kext's own pretend address.
+    - Two earlier tries were the tool's form, not the kexts: `-A` alone lacks the kext's own address ("missing load address during symbol generation"), and `-A` with `-a` is refused (usage). Kept in `gpu-work/l2a-tiger-check/`.
+  - Ready: `XL2A.MKE`, `L2A.ELF` `fcccd28a…`, `l2-install.sh`, `l2-start-check.sh`, `l2-scene.sh`, criteria 1 to 8, the run sheet (sections 4 and 7).
+- **Was next step:** the level-2 sitting on the owner's go (queue 57; the lead proposes it, likely 2026-12-12). Before it, if the owner makes `fsw1` the default, rebuild `XL2A.MKE` on `XFS1.MKE` and repeat these checks. After a pass, r10 and the install script go to `main` by a merge branch.
+
+- **2026-12-11 13:09, queue 35 (`fsw1`, decision 13) PASSED: the short display error at the start is gone with `XenonFBSwitchFirst`. Merge branch `gpu/main-fsw1` `1e24d06`.**
+  - **Criterion 1 (the owner's eye),** decided on the second watched start: shutdown 13:00:02, the owner's eject, booted 13:03:20 (the lead's record).
+    - The owner's words, 13:06: "I couldn't see the \"white\" display error in the start sequence, it wasn't there, your fix worked."
+    - The same-day reference: the watched `rfsen` start of 12:19 with the white error (the owner's description at 12:26).
+    - The first `fsw1` start (12:37:32) was not watched.
+  - **Criteria 2 to 4:** PASS, entry 12:40. The second start also had the switch-first line once, the cache boot (64665), one processor and health PASS (the lead).
+  - **Criterion 3's eye part** rests on those words, the health PASS and the first boot's refresh lines ("16 screens 1920x1080", three times). The owner gave no separate words on the resolution.
+  - **Merge branch:** `gpu/main-fsw1` `1e24d06` = `main` `575751c` plus `XenonPlatform/src/PE/XenonPE_GPU.cpp` as on `gpu/fb-switch-first` `56eb5cb`.
+    - `main`'s XenonPlatform is now the tree of `rfsen`'s `b8b590fa`, and the file's base is the same.
+    - A clean G5 build of the branch gives `76eaaaf7a9c21ad8e19bea8887eca2b1`, 0 warnings: the tested binary.
+    - **Where the tested binary came from (the lead's question, answered 13:12):** 12-07's build was G5 `~/osx360-build/gpu/fbswitch/fb-src`, the `gpu/xenos-driver` tree with only `XenonPE_GPU.cpp` replaced. It was not `56eb5cb`'s tree, which lacked the panic and heap files. All 14 XenonPlatform files of `1e24d06` equal `fb-src`'s by MD5. Today's build: G5 `~/osx360-build/gpu/fsw1-src`.
+  - **With the key off** (every profile but `fsw1`, the default included): one more property read, then the same calls and register writes in the same order. The archives on the stick are untouched by the merge.
+  - **Into the default:** the key must be on in the booting archive's XenonPlatform plist. The smallest step is `fsw1` itself as the default entry: `XFS1.MKE` is `XRSN.MKE` with only XenonPlatform changed (binary and plist, key on).
+    - That is the owner's decision (the stick's default).
+    - Once it is the default, the next profile archives (`l2a` among them) are built on `XFS1.MKE` instead of `XRSN.MKE`.
+
+- **2026-12-11 12:44, C-05 H5 drafted; the lead's answers.**
+  - **H5 (`180dfc8`):** the run sheet is `docs/gpu-c05-boot-plan.md` section 7, with `tools/gpu/l2-start-check.sh` (criteria 1 to 3 per start, 7's direct check with `--check`) and `tools/gpu/l2a-tiger-check.sh`. Neither has run on the Xbox.
+  - **The lead:** the archive's size is no objection (`XH22.MKE` and `XH23.MKE`, 505,248 bytes, booted today). `L2A.ELF` is ordered from `firmware`.
+  - **Tiger's checks of `XL2A.MKE`:** not before 14:00 today. They come at the first free desk after `platform`'s eight-hour run this evening, or when `desk.sh status` says free and no run is announced.
+  - `main` `575751c` merged into the branch.
+  - **Was next step (12:44, 2026-12-11):**
+    - Criterion 7's tiny scene with the installed pieces: `tools/gpu/l2-scene.sh`, from `ws-g3.sh`'s `capture_background`, `capture_scene`, `run_scene` and `ws-scene.py`.
+      - The GL-off references are captured in the off-switch phase of start 5 (GPU-OFF plus a GUI restart).
+      - The scene and the direct check run after GPU-OFF is removed plus a GUI restart.
+      - Three WindowServer starts on that boot, which is the limit.
+    - Then Tiger's checks at the first free desk.
+    - Then the sitting, on the owner's go.
+
+- **2026-12-11 12:40, queue 35 step 4 (looks, no claim, on the `fsw1` boot of 12:37:32) and H3 (`XL2A.MKE`).**
+  - **Queue 35, criteria 2 to 4 (written at 17:39 on 12-07):**
+    - **2 PASS:** "framebuffer: switch first: the second buffer shown before the conversion" exactly once. XenonPE's other lines match the `rfsen` boot of 12:19:08 line for line, with numbers masked. `vm_page_bootstrap` 64665 (the profile's own number) and `BootXCacheHits` c2: a cache boot.
+    - **3 PASS on what can be measured:** the lead's HEALTH PASS at 12:38:51, one processor, no `panic.log`. The 1920 x 1080 screen and a normal desktop are the owner's eye, through the lead.
+    - **4 PASS:** no start needed.
+    - Criterion 1 is the owner's answer to the question of 12:34.
+  - **H3:** `XL2A.MKE` `852dac4bf0d01aec4afc99c5d3f0bc97`, 485,248 bytes. It is `XRSN.MKE` plus b23 and XenosAccel with its 8 keys (`tools/gpu/l2a-build.sh`, reproducible). The G5's `mkextunpack` shows the 8 old kexts identical. No boot key is needed (XenonAudio's case). Tiger's checks come at the next free desk. Details in `docs/gpu-c05-boot-plan.md`, 6.3.
+  - **Was next step (12:40, 2026-12-11):**
+    - Tiger's checks of `XL2A.MKE`.
+    - H5, the level-2 sitting's run sheet (5 starts: 3 eject, 2 Aurora, with the off switch both ways).
+    - Then the owner's go for `l2-install.sh install`, the stick and the starts.
 
 - **2026-12-11 12:34, queue 35's reference (the owner's words on the watched `rfsen` start of 12:19:08, through the lead): a short white display error at the step where the yellow moment was seen on `rsnq1`. My reading: the same effect, and white is what it predicts on `rfsen`.** Reading only, not measured.
   - **The owner's words (desk log 12:26):** "the Apple logo appeared, but than text appeared and then the display got black, than text on the black display appeared, than a short display error (but white …), than again text on a black screen and than the Desktop appeared."
@@ -167,7 +737,7 @@ Newest first.
     - The GL driver and the plug-in were removed. `Configuration.plist` is the original. The desk was released at 12:33.
     - b23 stays loaded by hand until the next restart.
   - **What it means:** b23 can go into C-05's `l2a` archive (H3). Its import list fits the boot rule without relying on Apple's IOGraphicsFamily. b23 goes to `main` alone (the lead's way).
-  - **Next step (12:33, 2026-12-11):**
+  - **Was next step (12:33, 2026-12-11):**
     - A merge branch for b23 alone.
     - H3: the `l2a` archive (`XRSN.MKE` + b23 + XenosAccel with their keys), with Tiger's `mkextunpack` and the no-load link check.
     - H5: the sitting's run sheet.

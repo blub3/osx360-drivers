@@ -77,6 +77,12 @@ $cc -I "$src/src" -o "$out/copy-check" "$1/tools/gpu/copy-check.c" "$src/src/xen
 $cc -std=gnu99 -Wall -I "$1/libxenos" -I "$1/XenosGPU/src" -framework IOKit -framework CoreFoundation -framework OpenGL -o "$out/c2b-filter" \
   "$1/tools/gpu/c2b-filter.c" "$check"/xenos_2d.o "$check"/xenos_2d_probe.o "$check"/xenos_cmd.o "$check"/xenos_state.o \
   "$check"/xenos_shader.o "$check"/xenos_vertex_tests.o "$check"/xenos_edram.o "$check"/xenos_client.o "$check"/XenosCommandCheck.o
+# r12: the warps' self-test (run on the Xbox: --gpu DIR); here its selftest, the model in place of the GPU.
+$cc -std=gnu99 -Wall -I "$src/src" -I "$1/libxenos" -I "$1/XenosGPU/src" -framework IOKit -framework CoreFoundation -o "$out/warp-test" \
+  "$1/tools/gpu/warp-test.c" "$src/src/xenos_compose.c" "$src/src/xenos_cpu_draw.c" "$check"/xenos_2d.o "$check"/xenos_2d_probe.o \
+  "$check"/xenos_cmd.o "$check"/xenos_state.o "$check"/xenos_shader.o "$check"/xenos_vertex_tests.o "$check"/xenos_edram.o \
+  "$check"/xenos_client.o "$check"/XenosCommandCheck.o
+rm -rf "$out/t/warp-sel" && mkdir -p "$out/t/warp-sel" && "$out/warp-test" --selftest "$out/t/warp-sel"
 
 # The looking build (g2a): a surface drawable is answered with memory of its own.
 $cc -DXENOS_GLD_DRAW -DXENOS_GLD_DISPLAY -DXENOS_GLD_STOCK=\"$float\" -c -o "$out/alog.o" "$src/src/xenos_gld_log.c"
@@ -138,6 +144,8 @@ gcc $sdk -std=gnu99 -Wall -Wextra -I "$1/include" -I "$src/src" -I "$1/libxenos"
 # b06-4's fix: the software pointer taken out before the GLD reads or writes the framebuffer, against a model of the cursor.
 gcc $sdk -std=c99 -Wall -Wextra -O2 -I "$src/src" -I "$1/XenosGPU/src" -I "$1/include" -o "$out/t/test-pointer-guard" "$src/test/test-pointer-guard.c" "$src/src/xenos_present.c"
 "$out/t/test-pointer-guard"
+gcc $sdk -std=c99 -Wall -Wextra -O2 -I "$src/src" -o "$out/t/test-app-policy" "$src/test/test-app-policy.c" "$src/src/xenos_app_policy.c"   # G-07
+"$out/t/test-app-policy" | tail -1
 
 # The WindowServer build (G3): hybrid, display and decision on GLRendererFloat; and the same made for pretend (g3-0).
 for variant in ws pretend; do
@@ -162,6 +170,9 @@ gcc $sdk -std=c99 -Wall -Wextra -O2 -I "$src/src" -o "$out/t/test-gld-cpu" "$src
 # g1c's compose decision against GL's own pixel loop, with h8b's near-whole positions.
 gcc $sdk -std=c99 -Wall -O2 -I "$src/src" -I "$1/libxenos" -I "$1/XenosGPU/src" -o "$out/t/test-compose" "$src/test/test-compose.c" "$src/src/xenos_compose.c" "$check"/xenos_2d.o "$check"/xenos_2d_probe.o "$check"/xenos_cmd.o "$check"/xenos_state.o "$check"/xenos_shader.o "$check"/xenos_vertex_tests.o "$check"/xenos_edram.o "$check"/XenosCommandCheck.o
 "$out/t/test-compose" 1000
+# r12: the warps (the genie's quads with w other than 1) against the CPU path, pixel by pixel
+gcc $sdk -std=c99 -Wall -O2 -I "$src/src" -I "$1/libxenos" -I "$1/XenosGPU/src" -o "$out/t/test-warp" "$src/test/test-warp.c" "$src/src/xenos_compose.c" "$src/src/xenos_cpu_draw.c" "$check"/xenos_2d.o "$check"/xenos_2d_probe.o "$check"/xenos_cmd.o "$check"/xenos_state.o "$check"/xenos_shader.o "$check"/xenos_vertex_tests.o "$check"/xenos_edram.o "$check"/XenosCommandCheck.o
+"$out/t/test-warp" 2000
 # h6: the tile-order read, and xenos_gpu_exec with a stand-in client whose every batch goes through the real address check.
 gcc $sdk -std=c99 -Wall -Wextra -O2 -I "$src/src" -I "$1/libxenos" -I "$1/XenosGPU/src" -o "$out/t/test-tile-read" "$src/test/test-tile-read.c" "$src/src/xenos_tile_read.c" "$check"/xenos_2d.o "$check"/xenos_2d_probe.o "$check"/xenos_cmd.o "$check"/xenos_state.o "$check"/xenos_shader.o "$check"/xenos_vertex_tests.o "$check"/xenos_edram.o "$check"/XenosCommandCheck.o
 "$out/t/test-tile-read"
@@ -203,6 +214,32 @@ $cc -DXENOS_GLD_SLOTS -c -o "$out/slog.o" "$src/src/xenos_gld_log.c"
 gcc $sdk -bundle -Wl,-exported_symbols_list,"$src/exports.txt" -o "$out/GLDriverXenosSlots" "$out/stubs.o" "$out/slog.o" "$out/slots.o" "$out/slot_stubs.o"
 gcc $sdk -std=gnu99 -Wall -Wextra -O2 -I "$src/src" -o "$out/t/test-gld-slots" "$src/test/test-gld-slots.c" "$out/slots.o" "$out/slot_stubs.o"
 "$out/t/test-gld-slots"
+# G-07's app glue through the app form of the stubs, with a fake renderer (test-gld-app, 2026-12-12)
+sh "$src/src/gld_slot_stubs.sh" 8 64 app > "$out/app_stubs.s"
+gcc $sdk -x assembler -force_cpusubtype_ALL -c -o "$out/app_stubs.o" "$out/app_stubs.s"
+gcc $sdk -std=gnu99 -Wall -Wextra -O2 -I "$src/src" -I "$1/libxenos" -I "$1/XenosGPU/src" -I "$1/tools/gpu" -o "$out/t/test-gld-app" \
+  "$src/test/test-gld-app.c" "$src/src/xenos_gld_app.c" "$src/src/xenos_app_policy.c" "$src/src/xenos_gld_slots.c" "$src/src/xenos_raster.c" \
+  "$src/src/xenos_texture.c" "$src/src/xenos_fragment.c" "$src/src/xenos_gld_state.c" "$1/libxenos/xenos_bands.c" "$1/libxenos/xenos_band_tests.c" \
+  "$check"/xenos_cmd.o "$check"/xenos_state.o "$check"/xenos_shader.o "$check"/xenos_vertex_tests.o "$check"/xenos_edram.o \
+  "$check"/XenosCommandCheck.o "$out/app_stubs.o"
+"$out/t/test-gld-app"
+# G-07's app variant (GLDriverXenosApp, 2026-12-12): the logging GLD with the app stubs and hooks, for the programs
+# /Library/OSX360/XenosGLDApp.conf names (off without it); and the hooks' pure parts' test
+I="-I $src/src -I $1/libxenos -I $1/XenosGPU/src -I $1/tools/gpu"
+mkdir -p "$out/app"
+gcc $sdk -std=gnu99 -Wall -Wextra -O2 $I -DXENOS_GLD_SLOTS -DXENOS_GLD_APP -DXENOS_GLD_STOCK=\"$float\" -c -o "$out/app/alog.o" "$src/src/xenos_gld_log.c"
+for f in xenos_gld_app xenos_app_policy xenos_raster xenos_texture xenos_fragment xenos_app_conf xenos_gld_app_gpu; do
+  gcc $sdk -std=gnu99 -Wall -Wextra -O2 $I -c -o "$out/app/$f.o" "$src/src/$f.c"
+done
+for f in xenos_bands xenos_band_tests; do gcc $sdk -std=gnu99 -O2 $I -c -o "$out/app/$f.o" "$1/libxenos/$f.c"; done
+gcc $sdk -bundle -Wl,-exported_symbols_list,"$src/exports.txt" -framework IOKit -framework CoreFoundation -o "$out/GLDriverXenosApp" \
+  "$out/stubs.o" "$out/slots.o" "$out/app_stubs.o" "$out"/app/*.o "$check"/xenos_gld_state.o "$check"/xenos_cmd.o "$check"/xenos_state.o \
+  "$check"/xenos_shader.o "$check"/xenos_vertex_tests.o "$check"/xenos_edram.o "$check"/xenos_client.o "$check"/XenosCommandCheck.o
+nm -u "$out/GLDriverXenosApp" | grep -v "^_\(dyld\|_\)" > "$out/app/undefined.txt" || true
+gcc $sdk -std=gnu99 -Wall -Wextra -O2 $I -o "$out/t/test-app-conf" "$src/test/test-app-conf.c" "$out/app/xenos_app_conf.o" \
+  "$out/app/xenos_bands.o" "$out/app/xenos_band_tests.o" "$check"/xenos_cmd.o "$check"/xenos_state.o "$check"/xenos_shader.o \
+  "$check"/xenos_vertex_tests.o "$check"/xenos_edram.o "$check"/XenosCommandCheck.o
+"$out/t/test-app-conf"
 
 # The rectangle build (r1): on GLDriver, the rectangle limit raised, drawings kept from GLDriver, a CPU painter.
 ro="$out/rect"; mkdir -p "$ro"
