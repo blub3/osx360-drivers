@@ -112,9 +112,38 @@ Marks: [measured], [read], [inferred], [unknown], as in `docs/input-controller-s
   - The real `--dry` prints the plan and contacts nothing.
 - Not tested: live reading in padview. The G5 has no receiver. The calls are `padread`'s from I2, in the same order, but the module is new code: V2 and V6 test it on the Xbox.
 
+## 2026-12-14 22:17 to 22:40: padview on the Xbox (row 149); the text fault; the plan
+
+- **Row 149** (claimed 22:18, released 22:25:08; record `docs/input-padview-2026-12-14.md`):
+  - PASS: V1, V2, V3, V6, V7.
+  - FAIL: V4 (8 of 15 buttons pressed) and V5 (on the right stick only).
+  - Both triggers reached 255: the trigger bytes decode right, and I2's C4 is answered.
+  - The replay window appeared on Tiger.
+  - The pad joined 4.4 s after the open.
+  - The put-back ran at the time limit: interfaces 0 before and after.
+  - Kept as the owner's tool: `~/osx360-input/padview.app` (build `4394df10`) and the replay.
+- **The owner's eye, 22:21:18:** "It is working. I pressed buttons and used the joysticks. But the font is to large."
+  The lead read the photo: every label was about five times too large, and the shapes were right.
+- **Found** [measured]: the run's own pictures, drawn by AppKit's `cacheDisplayInRect` (a fresh bitmap), show the text
+  right on Tiger. So that path cannot show the fault.
+- **Cause** [inference]: the window's own context on Tiger has a text matrix that is not the identity, and my code
+  assumed the identity (Leopard's case).
+- **Fix** (build `01cf6c4d`, 73,616 bytes):
+  - the text matrix is reset before each label;
+  - `--shot` and `--end-shot` read the window's own pixels (`initWithFocusedViewRect`), the same as the screen shows.
+  Checked on Leopard; not yet on Tiger.
+- **The owner, 22:24:05:** "the pad view application can we use and develop further, especially for configuring the
+  xbox controller and checking the connection of more than one." The lead's reading went into
+  `docs/input-padview-plan.md`: P1 text and triggers, P2 four slots with Identify and Rumble, P3 the mapping file, P4
+  editing, P5 Send (padkeys inside padview: the receiver opens for one program at a time).
+
 ## Next step
 
 I1 passed (21:13, row 144). I2 ran (21:34, row 145): a pad read under Tiger; the triggers were not tried (the owner, 21:50).
 
-1. **padview** (row 149): built, tested on the G5, dry-run; waits for the lead's slot with the owner (`padview-run.sh --go` under the claim, PV_START_AT for the time told to the owner; about 7 minutes). After it: the record `docs/input-padview-2026-12-14.md`, the owner's V8 words from the lead, row 149's RAN line.
-2. **I3** (`padkeys`) after padview, on the shared reader.
+1. **P1, the text on Tiger** (the lead's slot after `gpu`'s two rows, no owner, no device touched): the replay window
+   of the owner's app as it is (`4394df10`) and of the fix (`01cf6c4d`), each pictured by `screencapture` and by
+   `--shot`.
+   - Pass: the first shows the large text; the second shows every label inside its shape, as on the G5.
+   - Then the fixed app replaces the owner's, and the owner takes a short second look.
+2. **P2 to P5** in the order of `docs/input-padview-plan.md`; each console run gets its own row.

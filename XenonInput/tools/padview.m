@@ -233,6 +233,9 @@ static void path_circle(CGContextRef c, double x, double y, double r) {
 
 static double text_width(CGContextRef c, double size, const char *s) {
   CGPoint p;
+  /* The text matrix is not part of the graphics state: AppKit on Tiger leaves its own in the window's context (the
+   * labels came out about five times too large on the Xbox, 2026-12-14 22:21), so set it each time. */
+  CGContextSetTextMatrix(c, CGAffineTransformIdentity);
   CGContextSelectFont(c, "Helvetica", size, kCGEncodingMacRoman);
   CGContextSetTextDrawingMode(c, kCGTextInvisible);
   CGContextShowTextAtPoint(c, 0, 0, s, strlen(s));
@@ -534,17 +537,22 @@ static int snapshots(void) {
   [[NSRunLoop currentRunLoop] addTimer:t forMode:NSModalPanelRunLoopMode];
   dirty = 1;
 }
-/* The window's view, drawn by AppKit, into a PNG, and the window's state on the log: the window test. */
+/* The window's own pixels (what the screen shows) into a PNG, and the window's state on the log: the window test.
+ * Not cacheDisplayInRect: that draws afresh into a new bitmap, and on Tiger it showed the text right while the
+ * window showed it five times too large (2026-12-14 22:21). */
 - (void)shot:(const char *)path {
-  NSRect b = [view bounds];
-  NSBitmapImageRep *rep = [view bitmapImageRepForCachingDisplayInRect:b];
+  NSBitmapImageRep *rep;
   NSData *png;
-  [view cacheDisplayInRect:b toBitmapImageRep:rep];
+  [view display];
+  [view lockFocus];
+  rep = [[NSBitmapImageRep alloc] initWithFocusedViewRect:[view bounds]];
+  [view unlockFocus];
   png = [rep representationUsingType:NSPNGFileType properties:nil];
   fprintf(lg, "%8.3f window: visible %d, number %ld, miniaturized %d, key %d, app active %d, frame %.0f %.0f %.0f %.0f; "
           "shot %s %s\n", now(), [win isVisible], (long)[win windowNumber], [win isMiniaturized], [win isKeyWindow],
           [NSApp isActive], [win frame].origin.x, [win frame].origin.y, [win frame].size.width, [win frame].size.height,
           path, [png writeToFile:[NSString stringWithUTF8String:path] atomically:NO] ? "written" : "FAILED");
+  [rep release];
 }
 - (void)tick:(NSTimer *)t {
   static double last_draw;
