@@ -1927,6 +1927,46 @@ New published properties:
 - `XAV_SYNC_TICKS` assumes the 50 MHz timebase of the HookTicks numbers.
 - The model of Tiger's code in test 7 (`tiger_*`) is my reading of the source, not Tiger running.
 
+## 2026-12-14: Quake 3 and the 22 forms; one Xbox core against one G5 core (the lead, about 20:21; host part 20:22 to 20:38 by `date`)
+
+The owner asked whether three Xbox processors are on par with a dual G5, and whether the AltiVec work is that demanding.
+At 20:21:37 the owner said "Yes please" to two measurements. Both are mine; the tools are on `altivec/q3-bench`.
+
+**1. The scan (queue row 142, S1), ready, waiting for a slot.**
+
+- `q3scan` (`16d4e81`) counts AltiVec words as `vecscan.py` does: per Mach-O ppc slice or PEF code section, and in the
+  system libraries the files load. It prints counts and paths only. A file whose name contains "key" is never opened.
+  Any other file is read whole only when its first 8 bytes are a Mach-O, fat or PEF header. Links are not followed.
+- Checks on the G5: two builds `c13fa3eb`, 0 warnings, 0 AltiVec words in itself. On the G5's Tiger volume, 124 start
+  files and 67 OpenGL-closure files: 0 differences from `vecscan.py` in every column and in each of the 22. The planted
+  test file shows each of the 22 once. Fat (i386 slice skipped) and PEF are handled (68 code words, as an independent
+  parse). Two key files with mode 000 were not opened.
+- Runner `q3scan-run.sh`, dry run 20:31 behind a fake ssh (xbox to the G5), five cases, each as intended.
+- What the census already says for the libraries a Carbon/OpenGL game loads:
+  - Tiger's OpenGL has none of the 22.
+  - Tiger's start set holds 2,592 of the 22: vImage 857, libRaw 485, CoreGraphics 465, QuartzCore 188, libJPEG 154,
+    libvMisc 151, QuickTime 124, ColorSync 48, ATS 43, ATSServer 43, libvDSP 34.
+  - All of it runs only when Tiger reports a vector unit. On `l3s` it reports none.
+
+**2. The benchmark (queue row 143, B1, and the G5 part).**
+
+- `scalarbench` (`a4af0f1`): nine tests with fixed work and checksums, one thread and N threads, 3 repetitions each.
+- Built on the G5: `f090f503` twice, 0 warnings, 0 AltiVec words, no library call in a timed part, no 64-bit
+  instruction.
+- The G5: PowerMac11,2, one dual-core 970MP at 2.0 GHz, 1 MiB L2 per core.
+- At 20:25 to 20:37 the G5's load was 2 to 4: gpu's tests, Spotlight, a Carbon Copy Cloner rsync. The G5 part runs
+  when the load stays at or below 0.30 twice a minute apart (a waiter in the background since 20:38).
+- `bench-dry.sh`, six cases behind a fake ssh, each as intended after one fix: the busy check read "3,0" under the PC's
+  locale (now `LC_ALL=C`).
+
+**3. Four lines for the owner** (from this log and the R3 proposal):
+
+- The default has AltiVec off, so the emulator costs nothing today.
+- With AltiVec on, the hook alone costs 2.28 to 2.37 µs per word (console, measured). The whole trap is not measured.
+- 31,800 words/s is the `avcold` desktop rate with one processor: 7.5 % of it in the hook.
+- The multi-processor fix (`26186eb`) touches only the cold path (3.6 words/s on `avcold`). The cost of one lock take
+  is not measured.
+
 ## Next step
 
 - **2026-12-12, the Leopard count** (the lead, 13:38): done, see "AltiVec
@@ -1987,3 +2027,6 @@ New published properties:
   `26186eb` (pushed) with its host tests, PASS on the PC and the G5 (section "steps 2 and 3"). Next: platform's
   review. Nothing is composed or staged without the lead's word. Before any staging: a version name from platform
   and Tiger's `kextload -n` on the Xbox.
+- **2026-12-14, Quake 3 and the benchmark** (the lead, about 20:21): queue rows 142 (the scan) and 143 (the benchmark on
+  the Xbox) are written with criteria and dry-run; the lead names the slots. The G5 part of the benchmark runs when the G5
+  is idle. Then: the comparison (`bench-compare.py`) and the answer for the owner.
