@@ -221,7 +221,35 @@ static uint32_t act(AppContext *x, XenosAppAction a, uint32_t stock) {
   return stock;
 }
 
+/* r40 ("times on"): the frame's time split. From the first call after a frame's end to its end (wall), the part spent inside
+   this glue's own work on those calls (hooks: the recorder and the policy; Apple's function runs after the glue returns, so it
+   is not in it), and the calls. One accumulator for all contexts: a program with one GL context (Chess, Quake 3) is what it
+   is for. */
+static uint32_t timesStart, timesHooks, timesCalls;
+static int timesOpen;
+static uint32_t enterFrame(uint32_t index, const uint32_t *args);
+
 uint32_t xenos_gld_app_enter(uint32_t index, const uint32_t *args) {
+  uint32_t t0, result;
+  if (!hooks.times || hooks.microseconds == NULL) return enterFrame(index, args);
+  t0 = hooks.microseconds();
+  if (!timesOpen) { timesOpen = 1; timesStart = t0; timesHooks = timesCalls = 0; }
+  result = enterFrame(index, args);
+  if (timesOpen) { timesHooks += hooks.microseconds() - t0; timesCalls++; }
+  return result;
+}
+
+static void timesEnd(uint32_t context, uint32_t frames, int gpu) {
+  uint32_t now, words[6];
+  if (!hooks.times || hooks.microseconds == NULL || !timesOpen || hooks.line == NULL) return;
+  now = hooks.microseconds();
+  words[0] = context; words[1] = frames; words[2] = (uint32_t)gpu; words[3] = now - timesStart;
+  words[4] = timesHooks; words[5] = timesCalls;
+  hooks.line('D', "app times", words, 6);
+  timesOpen = 0;                                       /* the frame's end call and its submit belong to no frame */
+}
+
+static uint32_t enterFrame(uint32_t index, const uint32_t *args) {
   const uint32_t slot = index % XGS_SLOTS, context = args[0];
   const uint32_t stock = (uint32_t)(uintptr_t)xenos_gld_slot_enter(index);   /* counts the call too */
   static const uint8_t *pointers[XGA_CONTEXTS][kMaxPointers];
@@ -249,6 +277,10 @@ uint32_t xenos_gld_app_enter(uint32_t index, const uint32_t *args) {
           memcpy(&words[6], &xenos_raster_refused_w, 4);   /* r28: and its 1/w */
         hooks.line('D', "app apple frame", words, 7);
       }
+    }
+    {
+      const int gpuNext = x->policy.mode == XA_GPU && !x->policy.moved;
+      timesEnd(context, x->policy.frames, gpuNext);
     }
     if (xenos_app_end(&x->policy) == XA_END_SUBMIT) {
       if (hooks.line) {                                /* A1b: which frames the GPU drew, and with how many textures */

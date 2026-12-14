@@ -128,7 +128,16 @@ static int move(uint32_t context, XenosRaster *r, int depth) {
   return 0;
 }
 static uint32_t clockHook(void) { static uint32_t t; return t += 1000; }
-static void line(char kind, const char *name, const uint32_t *words, unsigned count) { (void)kind; (void)name; (void)words; (void)count; }
+/* r40: the "app times" lines: their count and the last one's words */
+static unsigned timesLines;
+static uint32_t timesWords[6];
+static void line(char kind, const char *name, const uint32_t *words, unsigned count) {
+  (void)kind;
+  if (!strcmp(name, "app times") && count == 6) { timesLines++; memcpy(timesWords, words, sizeof timesWords); }
+}
+static uint32_t fakeNow;
+static uint32_t fakeMicroseconds(void) { return fakeNow += 7; }   /* each reading 7 later */
+static int setupTimes;
 
 static int setupTextures;                    /* A1b: "textures on" */
 static int setupShadow;                      /* r20: "depth shadow" */
@@ -144,6 +153,7 @@ static void setup(int allowDepth) {
   ah.depthShadow = setupShadow;
   ah.pictureSum = setupShadow ? pictureSum : NULL;
   ah.picture = picture; ah.background = setupBackground; ah.rowsTop = 1;
+  ah.microseconds = setupTimes ? fakeMicroseconds : NULL; ah.times = setupTimes;
   xenos_gld_slots_setup(&sh);
   xenos_gld_app_setup(&ah);
 }
@@ -416,6 +426,23 @@ int main(void) {
   }
   setupTextures = 0;
   setup(0);
+
+  /* r40: times on: one "app times" line per frame (context, frame, GPU, wall, glue, calls); off: none */
+  {
+    reset(&ctxA);
+    timesLines = 0;
+    for (int f = 0; f < 4; f++) { clear(&ctxA); triangles(&ctxA, 2); flush(&ctxA); }
+    expect(timesLines == 0, "r40: no times lines when off", (long)timesLines, 0);
+    setupTimes = 1;
+    setup(0);
+    reset(&ctxA);
+    for (int f = 0; f < 4; f++) { clear(&ctxA); triangles(&ctxA, 2); flush(&ctxA); }
+    /* calls of a frame: clear, triangles, flush (the flush ends it, its own time not counted); each call two readings, 7 apart */
+    expect(timesLines == 4 && timesWords[1] == 4 && timesWords[2] == 1 && timesWords[5] == 2 && timesWords[4] == 14 &&
+           timesWords[3] >= timesWords[4], "r40: times lines on", (long)timesLines, (long)timesWords[4]);
+    setupTimes = 0;
+    setup(0);
+  }
 
   /* r34: fans, both forms: frames 1 and 2 Apple's, then the GPU's; a fan of 5 vertices is 3 triangles */
   reset(&ctxA);

@@ -85,6 +85,12 @@ int main(void) {
          c.homogeneous == 1, "r28: homogeneous on", (long)c.homogeneous, 1);
   expect(xenos_app_conf_parse("program /Users/Shared/gl-check\nrows top\nhomogeneous yes\n", P, &c) == XAC_BAD_LINE,
          "r28: homogeneous yes is a bad line", (long)c.badLine, 3);
+  expect(xenos_app_conf_parse("program /Users/Shared/gl-check\nrows top\n", P, &c) == XAC_OK && c.times == 0,
+         "r40: times off by default", (long)c.times, 0);
+  expect(xenos_app_conf_parse("program /Users/Shared/gl-check\nrows top\ntimes on\n", P, &c) == XAC_OK && c.times == 1,
+         "r40: times on", (long)c.times, 1);
+  expect(xenos_app_conf_parse("program /Users/Shared/gl-check\nrows top\ntimes 1\n", P, &c) == XAC_BAD_LINE && c.badLine == 3,
+         "r40: times 1 is a bad line", (long)c.badLine, 3);
   expect(xenos_app_conf_parse("program /Users/Shared/gl-check\nrows top\n", P, &c) == XAC_OK && c.mipmaps == 0,
          "r39: mipmaps cpu by default", (long)c.mipmaps, 0);
   expect(xenos_app_conf_parse("program /Users/Shared/gl-check\nrows top\nmipmaps gpu\n", P, &c) == XAC_OK && c.mipmaps == 1,

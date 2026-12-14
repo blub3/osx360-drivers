@@ -6,6 +6,7 @@
 #include "xenos_cmd.h"
 #include "XenosCommandCheck.h"
 #include <fcntl.h>
+#include <sys/time.h>
 #include <dlfcn.h>
 #include <mach/mach.h>
 #include "xenos_gld_state.h"
@@ -233,8 +234,16 @@ static int textureRoom(uint32_t bytes) {
   return 1;
 }
 
+/* r40: the clock of "times on" (wraps every 71 minutes; differences only) */
+static uint32_t nowMicroseconds(void) {
+  struct timeval tv;
+  gettimeofday(&tv, NULL);
+  return (uint32_t)tv.tv_sec * 1000000u + (uint32_t)tv.tv_usec;
+}
+
 /* Build, submit and wait part by part, then copy the picture into the drawable. 0: done. */
 static int draw(uint32_t context, XenosRaster *r) {
+  uint32_t tBuild = 0, tWait = 0, parts = 0, t0 = 0, t1;
   XenosBands plan;
   XenosRasterMemory m;
   Drawable d;
@@ -269,15 +278,25 @@ static int draw(uint32_t context, XenosRaster *r) {
     XenosCmd cmd;
     uint32_t words;
     xenos_cmd_init(&cmd, (uint32_t *)work.cpu, kXenosCheckMaxWords);
+    if (conf.times) t0 = nowMicroseconds();
     words = xenos_raster_build_part(r, &m, &cmd, &band);
+    if (conf.times) { t1 = nowMicroseconds(); tBuild += t1 - t0; t0 = t1; }
     if (words == 0 || band <= from) { note("app build failed", from, plan.bands); goto done; }
     if (xenos_submit(&client, &work, 0, words, &sequence, &reason, &word) != KERN_SUCCESS) { note("app submit refused", reason, word); goto done; }
     if (xenos_wait(&client, sequence, kWaitMS, &completed, &elapsed) != KERN_SUCCESS || completed < sequence) {
       note("app wait failed", sequence, completed);
       goto done;
     }
+    if (conf.times) tWait += nowMicroseconds() - t0;
+    parts++;
   }
+  if (conf.times) t0 = nowMicroseconds();
   xenos_app_copy_picture(&plan, picture.cpu, (uint8_t *)(uintptr_t)d.address, d.rowBytes, conf.rowsTop);
+  if (conf.times) {
+    const uint32_t words[6] = {context, tBuild, tWait, nowMicroseconds() - t0, parts, xenos_raster_texture_bytes(r)};
+
+    if (say) say('D', "app gpu times", words, 6);
+  }
   result = 0;
 done:
   pthread_mutex_unlock(&lock);
@@ -317,6 +336,8 @@ int xenos_gld_app_gpu_setup(const char *program, void (*line)(char, const char *
   hooks.memory = memoryOf;
   hooks.drawable = drawableOf;
   hooks.picture = pictureOf;
+  hooks.microseconds = nowMicroseconds;               /* r40 */
+  hooks.times = conf.times;
   hooks.background = conf.background;
   hooks.rowsTop = conf.rowsTop;
   hooks.submit = submitHook;
