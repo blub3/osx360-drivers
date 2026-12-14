@@ -629,6 +629,18 @@ make -C XenonPlatform OSX_VERSION=tiger DARLING_SHELL= AS=/usr/bin/as \
 
 - Firmware passes no boot-args and the console has no working NVRAM. Test builds enable a feature with a personality property in the test mkext, for example `XenonPmapStats`.
 
+## 2026-12-14: row 107 (I1) for the default `l3s`, and I1's way back if the move silences the devices (the lead's messages of 15:40 and 15:45; host; 15:40 to 15:44 by `date`)
+
+- **The stick steps for `l3s`.** Before staging `i1`: `stick-l3s.sh restore`, so `kboot.conf.before-i1.bak` is the 21-entry file `7cc608c9…`. After the run: that `.bak`, then `stick-l3s.sh default`, which writes only over exactly that 21-entry file. The extra eject start after the run is for `l3s`, not `a3p`. Nothing else in row 107 depends on the default: `next12.sh` names `i1` itself (`PROFILE` defaults to i1), and i1's drivers are `hw26`'s.
+- **The way back (the lead's question of 15:45).** d25 has none without the network. `moveDeviceInterrupts` (XenonInterruptController.cpp:526 to 604 at `3f2edc9`) writes the bridge words and returns; nothing watches PIR 3 afterwards. The way back, `devirq 0`, goes over SSH (`next12.sh`:280). If PIR 3 takes no device vector, Ethernet, the disk and USB go silent, and the run watch reports a HANG within 30 s.
+  - The one I would trust is a check in the kernel, in the same call. It waits up to 5 s on the time base for PIR 3's device count to rise; the run watch pings every 0.2 s (`smp6r-run.sh`:109), so a vector must come. If none comes, the same call masks, drains and moves back to PIR 0, and D1a fails with the network up.
+  - It costs d26, a new archive with its checks, a new ELF, re-staging and a runner copy: about 2.5 to 3 h of host work. Its way back would first run on the night itself, so it is not for tonight.
+  - A dead-man in user space is not trusted: any page it touches after the move may need the disk, whose interrupt is the missing one.
+- **The split (the lead's proposal).** The move and D0 to D2 run with the owner at the console, and the storm alone runs unattended. Nothing in `next12.sh` stands against that: GO follows D2's PASS by itself (:285), about 3 to 5 min after five are up.
+  - A pause for the owner's word would need a runner copy. `storm-after5d.sh` gives up 1200 s after FIVE UP without `devirq.go`, and the main watch's backstop is STORMMIN + 25 min from the start (:94), so a pause over about 15 min ends the storm early.
+  - Recommended: no pause. D2 is the "it works" in numbers.
+- Both are in row 107.
+
 ## 2026-12-14: the temperature look through `gpu`'s OpenGL session ended; row 105's G1 stays at 30 min (host and looks; 10:47:12 to 15:22:14 by the log, written 15:24 by `date`)
 
 - **`look3.txt` (the lead's yes of 10:42).** 1,650 reads every 10 s, from 10:47:13 to 15:22:05. None was skipped (no quiet claim), there were no gaps and no stop limit was reached. Write failures stayed at 0. The largest rise within 60 s was 1.04 °C (GPU, 14:27:03 to 14:27:43).
