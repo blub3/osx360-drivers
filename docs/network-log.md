@@ -1140,6 +1140,44 @@ processors (CLAUDE.md, rule 12), a restart, and the owner at the console.
   stopped link looks like, and covers the counts-only option separately.
   Row 28 is marked replaced.
 
+## 2026-12-14 20:21 to 20:30: tonight's slot, row 127's sitting, the wireless module (host only)
+
+The lead's task of 20:21 passed on the owner's words of 20:21:37 (noted in
+`coordination/xbox/log.md`): "when possible between the graphics run we can do
+sound and Ethernet as well. Regarding ethernet, what about the wireless
+module." `main` `7013d3e` is merged into this branch (`168f601`). No contact
+with the Xbox.
+
+- **Dry run of part A** (`l3s-base.sh`, 20:25:49, behind a fake `ssh`,
+  `ping`, `nc` and desk in the scratchpad, logs in the scratchpad): exit 0,
+  fails 0, 14 s. Every call went to the fakes (`127.0.0.9`); the only
+  command the fake did not know is `eth-measure.sh`'s interrupt-counter read
+  from `/dev/kmem` (read only; "rates=unavailable"). A first try stopped
+  because a fake `ping` written in bash cannot catch the INT the script sends
+  (a background job of a script ignores INT); the real `ping` sets its own
+  handler, as `rfsh1-net.sh` and `nw1-test.sh` showed on the Xbox.
+- **Xbox time, from earlier runs:** Tiger's checks took one minute for three
+  archives on 2026-12-09 (07:59 to 08:00); `eth-measure.sh now 64 3` took
+  1 min 46 s at about 9.5 MiB/s on one processor. With the copy, the stick's
+  mount check, A0, A1's 30 s and slower transfers: about 8 minutes, 10 asked.
+  Neither script restarts the GUI or calls `xbox-gui.sh`; the only kill on
+  the Xbox is `killall nc`. Part A writes two small files in `/tmp`; Tiger's
+  checks unpack about 1 MiB into `~/osx360-network/nw1l/chk`.
+- **The wireless module, a fact from the lead's Leopard record**
+  (`session-baseline/2026-12-13-lap1-leopard/.../10-ioreg-class-IOUSBInterface.txt`,
+  22:06 on 2026-12-13): Leopard's IOUSBCompositeDriver set configuration 1
+  of `045e:0765`, so its interface shows: one interface, "Wireless LAN
+  Interface", class, subclass and protocol 255 (vendor specific), 6
+  endpoints, no driver on it. Tiger set no configuration (12-06), so this is
+  new. Endpoint types and sizes are not in the registry.
+- Read again (public source, `torvalds/linux` master,
+  `drivers/net/wireless/marvell/mwifiex/usb.h` and `usb.c`): `mwifiex` looks
+  for up to five endpoint roles on its USB chips (command and event in and
+  out, data in, data out on two channels) and first downloads firmware
+  (`USB8XXX_FW_DNLD`). Six endpoints are close to that; this is no proof that
+  the module speaks the same protocol.
+- Beyond NW-6 by looks (2026-12-06) nothing was done on the wireless module.
+
 ## Next step
 
 0. Leopard: `XenonEthernet/tools/leo-kext-try.sh` (`329f54a`) is the
@@ -1248,6 +1286,9 @@ processors (CLAUDE.md, rule 12), a restart, and the owner at the console.
        answered neither on 12-06 (no ARP answer).
      - The shape matches the lead's six-processor hangs of 2026-12-07
        (banner timeout while pings were answered).
+   - 20:21: the lead asks again for Tiger's checks and part A tonight between
+     `gpu`'s rows, without a restart. Part A's dry run passed at 20:25; about
+     10 minutes of Xbox time asked. The lead names the slot.
    - The start is the owner's.
    - If it passes: the counts and the hardening as a default candidate (keys
      off); then the kext of `network/nw4-panic-on-nw1` for `platform`.
