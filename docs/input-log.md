@@ -137,13 +137,31 @@ Marks: [measured], [read], [inferred], [unknown], as in `docs/input-controller-s
   `docs/input-padview-plan.md`: P1 text and triggers, P2 four slots with Identify and Rumble, P3 the mapping file, P4
   editing, P5 Send (padkeys inside padview: the receiver opens for one program at a time).
 
+## 2026-12-14 22:28 to 22:40: P1 on Tiger (row 152): the text fault pictured, the fix installed
+
+- **The lead's privacy condition** (22:31): a picture of the Xbox's screen shows the owner's desktop.
+  - So padview got `--crop` (build `fe7a9602`, 77,996 bytes; checked on the G5): `padview-pic.sh` cuts each screen
+    picture to padview's window on the Xbox, using the frame from the log, and deletes the full picture there.
+  - No screen picture is committed. The window rectangles stay in `~/xbox-test-logs/pvpic-20261214-223217`.
+- **My slip:** rows 149 and 152 had been written with real line breaks inside the queue table, and row 149's RAN line
+  had landed mid-row. Repaired at 22:31: each is one row again (`<br>` between its items), and every other row was
+  checked unchanged.
+- **Row 152** (claimed 22:32, released 22:33:35) [measured]:
+  - **P1a PASS:** the owner's app as it was (`4394df10`) shows on the real screen labels many times too large: the
+    LB label 80 px tall where 8 is meant.
+  - **P1b PASS:** the fix (`fe7a9602`) shows every label in its shape. In 7 label regions height and width equal the
+    G5's to the pixel, and the shot is pixel-identical to the screen in 6 regions.
+  - **P1c PASS:** interfaces 0 before and after, no padview left, HEALTH PASS.
+  - **Installed** as `~/osx360-input/padview.app`.
+  - `padview-run.sh` is pinned to `fe7a9602` (fake cases pass, dry and replay-nowindow rerun).
+- **Cause, confirmed:** the window's own context on Tiger has a text matrix that is not the identity. Resetting it
+  before each label fixes the size. The fresh bitmaps of `cacheDisplayInRect` and of `--snap` never had the fault.
+
 ## Next step
 
 I1 passed (21:13, row 144). I2 ran (21:34, row 145): a pad read under Tiger; the triggers were not tried (the owner, 21:50).
 
-1. **P1, the text on Tiger** (queue row 152, `XenonInput/tools/padview-pic.sh`, rehearsed on the G5; the commit `8c9738c` names it row 150 by mistake, but 150 and 151 are `gpu`'s; the lead's slot after `gpu`'s two rows, no owner, no device touched): the replay window
-   of the owner's app as it is (`4394df10`) and of the fix (`01cf6c4d`), each pictured by `screencapture` and by
-   `--shot`.
-   - Pass: the first shows the large text; the second shows every label inside its shape, as on the G5.
-   - Then the fixed app replaces the owner's, and the owner takes a short second look.
+1. **P1, the owner's second look** (the lead names the slot): `padview-run.sh --go` with the fixed build, with both
+   triggers and every button this time. Or the owner opens `~/osx360-input/padview.app` by hand: it reads for 300 s,
+   and Cmd-Q puts the receiver back.
 2. **P2 to P5** in the order of `docs/input-padview-plan.md`; each console run gets its own row.

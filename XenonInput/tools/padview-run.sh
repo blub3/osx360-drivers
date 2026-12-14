@@ -26,7 +26,7 @@ set -u
 
 VID=${PV_VID:-1118}   # 0x045e
 PID=${PV_PID:-682}    # 0x02aa
-MD5=${PV_MD5:-4394df10cff7aa080b03aa1cc5e41767}   # padview as built on the G5 on 2026-12-14 (73,480 bytes)
+MD5=${PV_MD5:-fe7a96026c62c354d6056c169ee9eb05}   # padview as built on the G5 on 2026-12-14 (77,996 bytes; the text fix, row 152)
 SECS=${PV_SECONDS:-300}
 LIVE_TIMEOUT=${PV_LIVE_TIMEOUT:-$(( SECS + 120 ))}
 REPLAY_TIMEOUT=${PV_REPLAY_TIMEOUT:-90}
