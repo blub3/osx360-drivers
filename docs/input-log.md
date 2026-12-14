@@ -61,10 +61,21 @@ Marks: [measured], [read], [inferred], [unknown], as in `docs/input-controller-s
   - `i1-run.sh` also records the kexts whose plists name vendor 1118 (any could take an interface once I2 configures the receiver); not a criterion. Fake test 13 of 13 again; on the G5 the listing found 2 of 412 kexts [measured].
 - **Queue row 145** (I2) written at 21:09: the owner at the console with a pad already paired with this console; the state left and what happens if a call does not return are in the row, as the lead asked; criteria C1 to C7; after row 144. Row 144 names the runner change.
 
+## 2026-12-14 21:13: I1 on the Xbox, PASS (queue row 144)
+
+- **The slot:** the lead's "input: I1 now" (after `network`'s sitting; the owner's go 20:43:03). The default `l3s`, boot 21:11:22 by the owner's eject, three processors, cache boot (BootXCacheHits 0xc3), the nine drivers from the archive, no panic.log. Claimed 21:13, released 21:13:34. The lead's stall watch ran alongside (left alone).
+- **Run** (`i1-run.sh --go` at `c5c6b71`, 21:13:05 to 21:13:26, record `docs/input-i1-2026-12-14.md`) [measured]:
+  - C1 PASS: exit 0 in 0.054 s. C2 PASS: one device, one configuration, walk 321 bytes = wTotalLength 321.
+  - C3 PASS: the node (USB address 2, locationID 0x05400000, sessionID unchanged), 0 interfaces, 0 user clients before and after; no usbdesc process. C4 PASS: no new usb line in system.log (3210 lines before and after). C5 PASS: folder removed, crash logs 20 unchanged, HEALTH PASS.
+  - Not judged: both state readings printed one line "ioreg: error: can't obtain properties." (Tiger's `ioreg` on some object; the same before and after; the counts printed). Which command printed it is not known; I2's runner reads the same way.
+- **What the receiver is** [measured]: one configuration (value 1, 260 mA, bus-powered); interfaces 0, 2, 4, 6 are 255/93/129 with interrupt IN 0x81/0x83/0x85/0x87 (32 bytes, 1 ms) and OUT 0x01/0x03/0x05/0x07 (32 bytes, 8 ms); interfaces 1, 3, 5, 7 are 255/93/130 (IN every 2 ms, OUT every 4 ms); a vendor descriptor of type 0x22 in each. The PC receiver's layout as the sources give it [read]; libxenon's pad interfaces 0, 2, 4, 6 [read]. Row 145 (I2) stands as written: `padread` opens the protocol-129 interfaces.
+- **Recorded:** of 314 kexts on the Xbox only `BroadcomUSBBluetoothHCIController` names vendor 1118, none product 682.
+- Reported to the lead at about 21:14 in 5 lines.
+
 ## Next step
 
-I1 (row 144) and I2 (row 145) are ready on the host; nothing runs on the Xbox before the lead names a slot (not before `network`'s sitting ends, about 21:45).
+I1 passed on the Xbox at 21:13 (row 144). I2 (row 145) is ready on the host and waits for the lead's slot with the owner and a pad.
 
-1. **I1:** in the lead's slot, under the claim: `XenonInput/tools/i1-run.sh --go` (about 2 minutes), result into this log and row 144; release with what remains.
-2. **I2:** after I1, and only if its interfaces are 255/93/129 as expected (else row 145 rewritten first): in the slot the lead announces to the owner, under the claim: `i2-run.sh --go` (about 5 minutes, the owner with a paired pad).
+1. **I1:** done, PASS (21:13).
+2. **I2:** I1's interfaces are 255/93/129 as expected, so row 145 stands. In the slot the lead announces to the owner, under the claim: `i2-run.sh --go` (about 5 minutes, the owner with a paired pad; the owner's five lines are with the lead).
 3. **I3 on the host** (paused at 21:11: the 5-hour usage window stood at 90 %, reset at about 21:30, and `network`'s sitting with the owner comes first): `padkeys` (I2's reader posting key and mouse events from a mapping file, in the console user's session, as `desk-drive` does), its mapping written down, its row and a fake-ssh dry run.
