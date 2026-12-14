@@ -72,10 +72,25 @@ Marks: [measured], [read], [inferred], [unknown], as in `docs/input-controller-s
 - **Recorded:** of 314 kexts on the Xbox only `BroadcomUSBBluetoothHCIController` names vendor 1118, none product 682.
 - Reported to the lead at about 21:14 in 5 lines.
 
+## 2026-12-14 21:32 to 21:38: I2 on the Xbox (queue row 145): a pad read; C4 FAIL on the triggers
+
+- **The slot:** the owner's "yes" of 21:32:29 (desk note) and the lead's "I2 now"; the owner had the five steps since 21:14. The default `l3s`, boot 21:11:22 by the owner's eject, three processors, cache boot. Claimed 21:33, released 21:38:19. The lead's stall watch ran alongside (left alone).
+- **Changed before the run:** `i2-run.sh` got `I2_START_AT` (start at a time told to the owner); fake cases pass, hang, no-join and the start-time path passed again (21:33). The lead had "input: I2 listens from 21:34:34 to 21:37:34" at about 21:33:56.
+- **Run** (21:33:54 to 21:37:45, record `docs/input-i2-2026-12-14.md`) [measured]:
+  - USBDeviceOpen, then **SetConfiguration(1) ok in 0.255 s**: the first write to the receiver under Tiger. Four pad interfaces (0, 2, 4, 6) opened; pipes as I1 found them.
+  - **Join `08 80` on slot 0 at 0.302 s** (21:34:34.3): the pad was on already and joined as soon as the receiver was configured. The info packet at once; the LED command `00 00 08 42` sent and completed (0x0). No sync button, nothing to the SMC.
+  - 1,321 reports. The 15 buttons in the given order from 46.7 s (up) to 70.6 s (the Xbox button); the sticks from 70.6 s to 85.0 s, each axis to -32768 and +32767. **Both triggers 0 in every report.** Leave `08 00` at 86.8 s.
+  - Also: 265 status packets `00 00 00 f0` (the first 19 at 12.2 to 14.0 s), 5 packets `00 f8 02 00` (kind unknown), no read error.
+  - Put-back: 4 aborts, 4 interface closes, SetConfiguration(0) (0.034 s) and USBDeviceClose all 0x0; "state after: interfaces 0 (before 0)".
+  - C1 PASS, C2 PASS, C3 PASS (15 of 15), **C4 FAIL (triggers max 0; the four stick axes passed)**, C5 PASS, C6 PASS (node, sessionID, interfaces 0/0, user clients 0/0, no new usb line), C7 PASS (HEALTH PASS 21:37:45, crash logs 20). Verdict I2 FAIL as written.
+- **What it settles** [measured]: under Tiger, from user space, the console's receiver works: configured, a pad paired before joins at once, every button and both sticks arrive in the documented report layout, and the receiver goes back to not configured. The radio is on after an eject start, when the console's own system never ran. D5 is not needed for a pad paired before.
+- **Open:** the triggers. The pad left 2 s after the last stick movement, so they may not have been pulled; if they were, the trigger bytes are not where the sources put them (byte 4 and 5 of the report), although buttons (bytes 2, 3) and sticks (6 to 13) of the same report decode correctly. Asked of the owner through the lead at 21:38.
+- Reported to the lead at about 21:38 in 8 lines.
+
 ## Next step
 
-I1 passed on the Xbox at 21:13 (row 144). I2 (row 145) is ready on the host and waits for the lead's slot with the owner and a pad.
+I1 passed on the Xbox at 21:13 (row 144). I2 ran at 21:34 (row 145): a pad read under Tiger, all but the triggers; the triggers wait for the owner's word on whether they were pulled.
 
 1. **I1:** done, PASS (21:13).
-2. **I2:** I1's interfaces are 255/93/129 as expected, so row 145 stands. In the slot the lead announces to the owner, under the claim: `i2-run.sh --go` (about 5 minutes, the owner with a paired pad; the owner's five lines are with the lead).
-3. **I3 on the host** (paused at 21:11: the 5-hour usage window stood at 90 %, reset at about 21:30, and `network`'s sitting with the owner comes first): `padkeys` (I2's reader posting key and mouse events from a mapping file, in the console user's session, as `desk-drive` does), its mapping written down, its row and a fake-ssh dry run.
+2. **I2:** ran 21:34 (C4 FAIL on the triggers only). On the owner's answer: if the triggers were not pulled, a short run for the triggers alone (`I2_SECONDS=60`, its row first); if they were, read the raw report bytes while a trigger is pulled (a `padread` that prints the raw report on change), on the host first.
+3. **I3 on the host:** `padkeys` (I2's reader posting key and mouse events from a mapping file, in the console user's session, as `desk-drive` does), its mapping written down, its row and a fake-ssh dry run.

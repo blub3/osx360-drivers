@@ -13,7 +13,8 @@
 #   1  before: as I1 (the device's node, its interfaces, the user clients, crash logs, system.log's length), and the
 #      kexts whose plists name vendor 1118 (recorded)
 #   2  padread copied to /tmp/osx360-input on the Xbox (ssh without -n), its md5 checked there
-#   3  a line for the owner, 5 s, then padread I2_SECONDS (180) under `timeout` (I2_SECONDS + 60 here)
+#   3  a line for the owner, then padread I2_SECONDS (180) under `timeout` (I2_SECONDS + 60 here), 5 s later or at
+#      I2_START_AT (seconds since 1970), a time told to the owner beforehand
 #   4  after: as 1, and system.log's new lines that contain "usb"
 #   5  /tmp/osx360-input removed; tools/host/xbox-health.sh --no-gpu-suite --crashes N
 #   6  the criteria, written before the run (the queue's row I2):
@@ -243,10 +244,13 @@ main() {
     "$desk" check input || { echo "I2 NOT RUN: the claim is gone"; verdict="NOT RUN"; }
   fi
   if [ -z "$verdict" ]; then
-    echo "## 3 run: padread reads ${SECONDS_READ} s from $(date -d '+5 seconds' '+%H:%M:%S' 2>/dev/null || date '+%H:%M:%S') (5 s from now)"
+    # I2_START_AT (seconds since 1970): start then, for a time told to the owner beforehand; else 5 s from now.
+    local wait=5
+    [ -n "${I2_START_AT:-}" ] && wait=$(( I2_START_AT - $(date +%s) ))
+    echo "## 3 run: padread reads ${SECONDS_READ} s from $(date -d "@$(( $(date +%s) + (wait > 0 ? wait : 0) ))" '+%H:%M:%S') (${wait} s from now)"
     echo "OWNER: switch the pad on; press up, down, left, right, start, back, left stick, right stick, LB, RB, A, B, X, Y,"
     echo "OWNER: then the Xbox button briefly; move both sticks to all four edges; pull both triggers fully; switch the pad off"
-    sleep 5
+    if [ "$wait" -gt 0 ]; then sleep "$wait"; else echo "the start time passed $(( -wait )) s ago: starting now"; fi
     echo "## 3 run ($(date '+%H:%M:%S'))"
     runout=$(X "$RUN_TIMEOUT" -n xbox "$(run_script)" 2>&1 | grep -v -i serial; exit "${PIPESTATUS[0]}")
     rrc=$?
