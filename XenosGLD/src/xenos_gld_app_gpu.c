@@ -43,7 +43,7 @@ static Created created[XGA_CONTEXTS];
    not yet begun is Apple's; at a frame's end the frame's size must equal the window's too, see draw). */
 enum { kEngineState = 0x160c, kEngineWidth = 0x161c, kEngineHeight = 0x1620,
        kEngineType = 0x1624, kEngineRowPixels = 0x1648, kEngineBuffer = 0x1674, kEngineWidth2 = 0x1668, kEngineHeight2 = 0x166c,
-       kWindowType = 0x50 };
+       kWindowType = 0x50, kEmbedded = 0x1600 };
 
 static pthread_mutex_t lock = PTHREAD_MUTEX_INITIALIZER;     /* the client, its buffers and the drawables */
 static Drawable drawables[XGA_CONTEXTS];
@@ -86,6 +86,18 @@ static uint32_t createdEngine(uint32_t context) {
   return 0;
 }
 
+/* r35 (queue 136, Chess: the current context 0x1834c00, the renderer context 0x1836200): the generic renderer's context lies
+   inside GLEngine's at +0x1600, so GLEngine's is the renderer's address minus 0x1600 (the generic renderer only:
+   XENOS_GLD_STATE_AT 0x0c). The state check is then the same word read twice; the type 0x50 and the two copies of width
+   and height must still agree (refreshWindow). gldCreateContext's address (r34) was not it: logged only. */
+static uint32_t embeddedEngine(uint32_t context) {
+#if XENOS_GLD_STATE_AT == 0x0c
+  return context > kEmbedded ? context - kEmbedded : 0;
+#else
+  return createdEngine(context);
+#endif
+}
+
 /* r34: gldCreateContext stored a new renderer context at `where` (its first argument): remember the pair */
 void xenos_gld_app_gpu_created(uint32_t where) {
   uint32_t context = 0;
@@ -107,7 +119,7 @@ static void refreshWindow(Drawable *d) {
   if (!d->window) return;
   XenosEngineFrom from = XE_NONE;
   if (!safeWord(d->context + XENOS_GLD_STATE_AT, &state) || !state) why = 1;
-  else engine = xenos_app_pick_engine(currentEngine(), createdEngine(d->context), state, kEngineState, safeWord, &from, &why);
+  else engine = xenos_app_pick_engine(currentEngine(), embeddedEngine(d->context), state, kEngineState, safeWord, &from, &why);
   if (!why && (!safeWord(engine + kEngineType, &type) || type != kWindowType)) why = 4;
   (void)engineState;
   if (!why && (int)from != d->engineFrom) { note("app engine", engine, d->context << 4 | from); d->engineFrom = from; }

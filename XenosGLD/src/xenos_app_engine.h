@@ -9,6 +9,10 @@
  * is most likely the CGL context itself, which the window check reads as GLEngine's context. Not measured yet: queue row E1
  * compares the two on a program that makes its context current.
  *
+ * r35: queue 136 (Chess) showed the guess wrong: gldCreateContext's address was 0x4ee5cc, the current context 0x1834c00,
+ * the renderer context 0x1836200: the generic renderer's context lies inside GLEngine's at +0x1600. The second candidate
+ * (XE_CREATED here) is now that address minus 0x1600 (xenos_gld_app_gpu.c, embeddedEngine).
+ *
  * Either candidate counts only if it holds the same GL state as the renderer context at kEngineState (as before); the
  * current context is tried first, so programs that worked before take the same path.
  */
