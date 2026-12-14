@@ -160,6 +160,21 @@ Newest first.
   - What would confirm it: a refused-state line (logging only) on the first refused drawing of a frame, with the
     three target words, unit 1's environment mode and its container's texture size. Then a Quake 3 row with it. The
     line goes into the next build before any second-unit code is trusted.
+- **r37** (`bcb4b22`, logging only): "app refused state" (the texture reason, the three units' target and environment
+  words) and "app refused vertex" (the first refused vertex's 16 words from 0x80), the first 16 of a program each.
+- **r38 design (second texture unit, 19:57).** Known from g1a (docs/gpu-tiger-gl-stack.md): unit 1's coordinates at
+  vertex +0x90, its 2D container at state 0x4e00 + 0x14, its environment at 0x31d8 + 0x7c, its colour at 0x3240.
+  - Recorder: a drawing with units 0 and 1 both on GL_TEXTURE_2D (unit 2 off) is taken. Each unit gets its own level
+    and filter choice per triangle from its own coordinates. Trilinear on either unit is refused at first (Quake 3's
+    default GL_LINEAR_MIPMAP_NEAREST needs none), so unit 1 can take fetch slot 1.
+  - Batch: a second texture entry, choice and environment; the key gains unit 1's mode and base.
+  - Vertices: s1, t1 in a third stream (2 floats a vertex, vertex fetch constant 62).
+  - Shaders: the vertex shader fetches the third stream and exports a third interpolator. The pixel shader fetches
+    slot 1 at it and applies unit 1's environment to unit 0's result (GL 1.5's chain). The program control word
+    gains an interpolator. Guesses, like G-04's: the model does not run vertex shaders.
+  - Model: tools/gpu/gpu-model.h reads the third stream and runs the pixel program with both coordinates;
+    test-raster gets a two-unit phase against GL's rules.
+  - Then: G5 build, and a Quake 3 row (r38, background on).
 - **Next step (host):**
   - (1) The refused-state line.
   - (2) The second texture unit, host model first: GL_MODULATE (and REPLACE) of unit 1 over unit 0, two fetches, the
