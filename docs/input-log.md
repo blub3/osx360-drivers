@@ -296,6 +296,21 @@ Marks: [measured], [read], [inferred], [unknown], as in `docs/input-controller-s
 - **`padview-fake-test.sh`:** 31 of 31, six P3 cases.
 - **Queue row 156** (TextEdit; one pad, about 5 min). Quake 3 is left for a second row: gpu's `q3.sh` is gpu's test.
 
+## 2026-12-14 23:10 to 23:17: row 155 on the Xbox, Identify that rotates: P2 PASS
+
+- **The owner:**
+  - 23:03:02: "Can I try again?"
+  - 23:08:34, after a try with the old build: "I could not see anything while pushing identify."
+- **Run:** claimed 23:10, released 23:16:13; record `docs/input-identify-2026-12-14.md`.
+- **Result: P2 PASS.**
+  - Two Identify clicks; each sent rotate `4a`, then `42` 2.0 s later, every result 0x0 [measured: the pipe took
+    them].
+  - Whether the ring rotated: the owner's word, through the lead.
+  - Every stick axis reached its ends (V5 PASS).
+  - `padmap.txt` was written with the corrected profile; Send was not clicked.
+- **If the owner saw nothing again:** the next build shows the bytes sent and their result in the slot's box (the
+  lead's word).
+
 ## Next step
 
 I1 passed (21:13, row 144). I2 ran (21:34, row 145): a pad read under Tiger; the triggers were not tried (the owner, 21:50).
@@ -304,10 +319,10 @@ I1 passed (21:13, row 144). I2 ran (21:34, row 145): a pad read under Tiger; the
    - Row 154 PASS. The owner, 22:55:17: "Padview worked, rumble worked. I closed the app we can continue". The rumble
      was felt; the ring on Identify is not named in those words, so it stays open.
    - The two-pad row waits for a second pad: both boxes live, Identify tells them apart, one leaving leaves the other.
-2. **Rows 155 and 156** wait for the lead's slots with the owner and one pad:
-   - 155: the Identify look; build `76f32616`.
-   - 156: Send into TextEdit.
-   After each: the record, the RAN line, and the owner's words.
+2. **Row 155 ran (P2 PASS)**; the owner's word on the ring is open. If the ring did not rotate: the bytes and results
+   go into the slot's box (next build), and the cause is open [unknown: the pad's firmware, or the LED command]. **Row
+   156** (Send into TextEdit) waits for the lead's slot with the owner and one pad; the runner and its build
+   `76f32616` are ready.
 3. **Then the Quake 3 row**, with gpu or by the lead's word: Send on in Quake 3's window on Apple's renderer, walk and
    look around for a minute. Open questions [unknown]:
    - whether Quake 3 takes posted mouse moves when it holds the pointer;
