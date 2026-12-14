@@ -5,7 +5,8 @@
 # GLDriver.bundle, the App GLD wrapping Apple's generic renderer, its configuration in /Library/OSX360/XenosGLDApp.conf for
 # the run only.
 #   MF_APP / MF_APP_MD5   the App GLD build on the G5 (GLDriverXenosAppG)
-#   MF_NAME               mip-floor (twelve frames, mip-floor.py) or clamp-edge (r42: six frames, clamp-edge.py)
+#   MF_NAME               mip-floor (twelve frames, mip-floor.py), clamp-edge (r42: six frames, clamp-edge.py) or
+#                         switch-scene (r45: six frames, switch-scene.py; two runs compared with switch-scene.py --pair)
 #   MF_BIN / MF_BIN_MD5   that program built on the G5
 #   MF_CONF               configuration lines after the program line, ';' between them
 #   mf.sh [--dry]         results in gpu-work/${MF_OUT:-mf}; --dry prints the steps and touches neither the Xbox nor the G5
@@ -13,7 +14,7 @@ set -u
 DRY=0; [ "${1:-}" = --dry ] && { DRY=1; shift; }
 top=$(cd "$(dirname "$0")/../../.." && pwd); out=$top/gpu-work/${MF_OUT:-mf}; here=$(cd "$(dirname "$0")" && pwd)
 NAME=${MF_NAME:-mip-floor}
-case $NAME in mip-floor) FRAMES="1 2 3 4 5 6 7 8 9 10 11 12";; clamp-edge) FRAMES="1 2 3 4 5 6";; *) echo "mf: MF_NAME mip-floor or clamp-edge"; exit 2;; esac
+case $NAME in mip-floor) FRAMES="1 2 3 4 5 6 7 8 9 10 11 12";; clamp-edge|switch-scene) FRAMES="1 2 3 4 5 6";; *) echo "mf: MF_NAME mip-floor, clamp-edge or switch-scene"; exit 2;; esac
 APP=${MF_APP:-}; APP_MD5=${MF_APP_MD5:-}; BIN=${MF_BIN:-}; BIN_MD5=${MF_BIN_MD5:-}
 [ -n "$APP" ] && [ -n "$APP_MD5" ] && [ -n "$BIN" ] && [ -n "$BIN_MD5" ] || { echo "mf: MF_APP, MF_APP_MD5, MF_BIN and MF_BIN_MD5 are needed"; exit 2; }
 CONF_LINES=${MF_CONF:-rows top;depth shadow;enter 3;textures on;zscale 1073741824;homogeneous on;background on;mipmaps gpu;times on}
