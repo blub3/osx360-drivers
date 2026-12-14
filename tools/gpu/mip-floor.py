@@ -13,7 +13,8 @@ floor; the derivatives of s and t by central differences of 1e-3 pixel).
 For each frame, decision 42's numbers: (a) the largest difference in lambda between the level shown and GL's exact
 lambda (0 where they agree); (b) the share of floor pixels not at GL's level; (c) the share of floor pixels outside the
 band (GL's lambda 0.05 or more from a switch) not at GL's level. Also: the share within the band, and the pixels whose
-level is outside what the specification allows, with the largest distance in lambda outside that interval. Pixels at
+level is outside what the specification allows, with the largest distance in lambda outside that interval, and those
+outside it by more than 0.05 (decision 43's gate: at most 0.1 % of the floor pixels). Pixels at
 the floor's edges (any neighbour off the floor) and colours not in the table are left out and counted."""
 import math
 import re
@@ -122,7 +123,7 @@ def analyse(g, grids, f, raw):
     L = grids[pose]
     if len(raw) != side * side * 4:
         sys.exit("mip-floor.py: frame %d has %d bytes" % (f, len(raw)))
-    floor = edge = unknown = wrong = band = outside = wrong_outside = spec_wrong = 0
+    floor = edge = unknown = wrong = band = outside = wrong_outside = spec_wrong = spec_far = 0
     worst = spec_worst = 0.0
     worst_at = None
     per = [0] * (top + 1)
@@ -158,15 +159,18 @@ def analyse(g, grids, f, raw):
             gap = max(0.0, lo - hi_spec, lo_spec - hi)     # between [lo_spec, hi_spec] and the shown level's lambdas
             if gap > 0:
                 spec_wrong += 1
+                spec_far += gap > 0.05                     # decision 43: 0.05 of tolerance at the interval's ends
                 spec_worst = max(spec_worst, gap)
     line = ("frame %d pose %s: floor pixels %d (edge %d, colour not a level %d); levels %s; (a) largest difference in "
             "lambda %.4f%s; (b) not GL's level %d (%.3f %%); (c) outside the band not GL's level %d of %d (%.3f %%); "
-            "within %.2f of a switch %d (%.2f %%); outside the specification's levels %d (%.3f %%), by at most %.4f" % (
+            "within %.2f of a switch %d (%.2f %%); outside the specification's levels %d (%.3f %%), by at most %.4f; "
+            "by more than 0.05 %d (%.3f %%)" % (
                 f, pose, floor, edge, unknown, " ".join("%d:%d" % (k, n) for k, n in enumerate(per) if n), worst,
                 " at x %d y %d (GL lambda %.4f, level shown %d)" % worst_at if worst_at else "", wrong,
                 100.0 * wrong / max(floor, 1), wrong_outside, outside, 100.0 * wrong_outside / max(outside, 1), BAND, band,
-                100.0 * band / max(floor, 1), spec_wrong, 100.0 * spec_wrong / max(floor, 1), spec_worst))
-    return line, {"worst": worst, "wrong": wrong, "spec_wrong": spec_wrong, "floor": floor, "unknown": unknown}
+                100.0 * band / max(floor, 1), spec_wrong, 100.0 * spec_wrong / max(floor, 1), spec_worst, spec_far,
+                100.0 * spec_far / max(floor, 1)))
+    return line, {"worst": worst, "wrong": wrong, "spec_wrong": spec_wrong, "spec_far": spec_far, "floor": floor, "unknown": unknown}
 
 
 def main():
@@ -186,7 +190,7 @@ def main():
                 elif shift == 0:
                     ok &= r["spec_wrong"] == 0
                 else:
-                    ok &= r["spec_wrong"] > 0
+                    ok &= r["spec_far"] > 0
         print("mip-floor.py: self-test %s" % ("PASS" if ok else "FAIL"))
         sys.exit(0 if ok else 1)
     if len(sys.argv) < 3:

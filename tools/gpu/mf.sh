@@ -1,5 +1,5 @@
 #!/bin/bash
-# mf.sh (2026-12-14, decision 41 condition 4): tools/gpu/mip-floor.c on the Xbox through an App GLD, its eight frames read
+# mf.sh (2026-12-14, decision 41 condition 4): tools/gpu/mip-floor.c on the Xbox through an App GLD, its twelve frames read
 # back, and tools/gpu/mip-floor.py over them: the level per pixel the chip chose against GL's rule. As q3.sh: a wrapper
 # application in /tmp/mf started in the console session, a renderer folder (GL_RESOURCES) with Apple's bundles but
 # GLDriver.bundle, the App GLD wrapping Apple's generic renderer, its configuration in /Library/OSX360/XenosGLDApp.conf for
