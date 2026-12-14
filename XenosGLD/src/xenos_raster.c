@@ -3,6 +3,8 @@
  */
 #include "xenos_raster.h"
 
+double xenos_raster_z_scale = 1;
+float xenos_raster_refused_z;
 double xenos_raster_nearest_offset = 0;   /* A1b: texels added to s and t of NEAREST triangles (0: none) */
 #include "xenos_bands.h"
 #include "xenos_vertex_tests.h"
@@ -300,8 +302,9 @@ XenosRasterReason xenos_raster_draw(XenosRaster *r, uint32_t slot, const uint8_t
       default: k[0] = 0; k[1] = t + 1; k[2] = t + 2; provoking = 0; break;          /* polygon: the first vertex */
     }
     if (rs->offsetFill) {                    /* GL's polygon offset: factor times the larger depth slope, plus units steps */
-      const double x0 = v[k[0]].x, y0 = v[k[0]].y, z0 = v[k[0]].z, x1 = v[k[1]].x, y1 = v[k[1]].y, z1 = v[k[1]].z;
-      const double x2 = v[k[2]].x, y2 = v[k[2]].y, z2 = v[k[2]].z, area = (x1 - x0) * (y2 - y0) - (x2 - x0) * (y1 - y0);
+      const double zs = xenos_raster_z_scale;
+      const double x0 = v[k[0]].x, y0 = v[k[0]].y, z0 = v[k[0]].z * zs, x1 = v[k[1]].x, y1 = v[k[1]].y, z1 = v[k[1]].z * zs;
+      const double x2 = v[k[2]].x, y2 = v[k[2]].y, z2 = v[k[2]].z * zs, area = (x1 - x0) * (y2 - y0) - (x2 - x0) * (y1 - y0);
       if (area != 0) {
         const double dzdx = ((z1 - z0) * (y2 - y0) - (z2 - z0) * (y1 - y0)) / area;
         const double dzdy = ((x1 - x0) * (z2 - z0) - (x2 - x0) * (z1 - z0)) / area;
@@ -311,8 +314,8 @@ XenosRasterReason xenos_raster_draw(XenosRaster *r, uint32_t slot, const uint8_t
     for (j = 0; j < 3; j++) {
       XenosRasterVertex *out = &r->vertex[r->vertices + t * 3 + j];
       const XenosRasterVertex *in = &v[k[j]];
-      const double z = in->z + offset;
-      if (z < -1e-6 || z > 1 + 1e-6) return refuse(r, XR_DEPTH_RANGE);
+      const double z = in->z * xenos_raster_z_scale + offset;
+      if (z < -1e-6 || z > 1 + 1e-6) { xenos_raster_refused_z = (float)z; return refuse(r, XR_DEPTH_RANGE); }
       out->x = grid(in->x);
       out->y = grid((double)r->height - in->y);
       out->z = z < 0 ? 0.0f : z > 1 ? 1.0f : (float)z;

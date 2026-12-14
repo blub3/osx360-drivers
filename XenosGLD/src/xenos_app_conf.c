@@ -27,7 +27,7 @@ XenosAppConfReason xenos_app_conf_parse(const char *text, const char *program, X
   uint32_t n = 0;
   memset(out, 0, sizeof *out);
   out->enter = 2; out->backoff = 256; out->forgive = 64;
-  out->textures = 0; out->nearest = 0;
+  out->textures = 0; out->nearest = 0; out->zscale = 1;
   while (*text) {
     const char *end = strchr(text, '\n');
     size_t len = end ? (size_t)(end - text) : strlen(text);
@@ -62,6 +62,8 @@ XenosAppConfReason xenos_app_conf_parse(const char *text, const char *program, X
       const long v = strtol(value, &end, 10);
       if (*value == 0 || *end != 0 || v < -65536 || v > 65536) { out->badLine = n; return XAC_BAD_LINE; }
       out->nearest = (int32_t)v;
+    } else if (!strcmp(word, "zscale")) {               /* r25: window z in depth-buffer units, divided by N */
+      if (!number(value, &out->zscale) || out->zscale == 0) { out->badLine = n; return XAC_BAD_LINE; }
     } else if (!strcmp(word, "textures")) {             /* A1b */
       if (!strcmp(value, "on")) out->textures = 1;
       else if (!strcmp(value, "off")) out->textures = 0;
