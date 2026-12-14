@@ -2198,3 +2198,62 @@ be on). The value goes to the lead and to `firmware`'s notes as R-AU.
 them. On the G5 it builds clean: exec `21bf7db3`, 103,232 bytes. Its 562 undefined symbols are
 identical to au11's (the setProperty overload was already imported). The plist is unchanged
 (`1d3b846c`). No archive and no sitting for it alone.
+
+## 2026-12-14 15:39: R-AU run on `l3s` (the lead's GO of 15:39; the owner away)
+
+The default `l3s`, booted 10:29:33 (from the driver cache; three processors PIR 0, 2, 4;
+XenonAudio of `au11`, exec `5b64665b`). Claimed 15:39, released 15:41.
+
+- **First try, 15:39:13, aborted before any sound.** The guard read the engine with
+  `ioreg -c XenonAudioEngine -w0 -l`. Tiger's `ioreg` does not take `-c` together with `-l`
+  ("can't obtain properties"), so the guard saw no state and aborted as designed. The fixed form
+  is `ioreg -w0 -c XenonAudioEngine`. Nothing played.
+- **Second try, 15:40:05:**
+  - Before the sound: no player process; `IOAudioEngineState` 0 and
+    `IOAudioEngineNumActiveUserClients` 0; `system.log` with 0 time-base lines.
+  - `say` (the fox sentence seven times) ran 15:40:09 to 15:40:35, 25.59 s, exit 0. The engine
+    was seen stopped 0.79 s after `say` ended.
+  - The new line (Xbox clock 15:39:48): **"Time base from the audio clock: 49875000 ticks/s
+    (run 1, 69 wraps, mean period 17024019 ticks, longest tick gap 28590); the boot's delay
+    figures 50306000 and 50358000 ticks/s"**.
+  - Afterwards WindowServer, Finder and Dock all ran, and SSH answered.
+- **The Xbox clock reads 47.1 s behind the host** (measured 15:40:41 host). So 15:39:48 on the
+  Xbox is 15:40:35 on the host: the line came as the `say` ended.
+
+**Verdict against the criteria of 14:22:**
+
+- **C1 PASS.**
+- **C2 FAIL as written on one item, PASS in substance.**
+  - `say` exit 0 and the stop seen within 0.79 s both pass.
+  - The criterion took the engine run from `say`'s start on the host. That predicts about 77
+    wraps, and 69 lies outside 77 ± 3. My mistake: the engine starts only after the SSH
+    connection and the speech synthesis start (about 2.6 s here).
+  - The line is this run's all the same: there were 0 lines before it, it says run 1, and it
+    came at the `say`'s end.
+- **Result (a): R-AU = 17,024,019 × 375 / 128 = 49,875,056 ticks/s.**
+  - Bound: 28,590 / (68 × 17,024,019) = 24.7 ppm, assuming the audio clock is exactly 48 kHz.
+  - That is −2,498.9 ppm against the declared 50,000,000.
+  - It agrees with `au10`'s mean period (49,874,520, one processor) to 10.8 ppm.
+- **C3 PASS.**
+
+**What this says about the morning's missing line:** "run 1" means no run of 9 to 200 wraps
+had ended on this boot before mine. No line was lost early. The owner's sounds of 10:35 to 10:42
+were all outside the window: the movie and iTunes over 200 wraps, the alert sounds under 9 (an
+inference from the source; not measured one by one). With three processors the longest tick
+gap was 28,590 ticks (0.57 ms). On one processor it was 442,774 to 483,056 (9 ms).
+
+Sent to the lead (15:41) and into `coordination/notes/firmware.md` (15:41) as R-AU for row 106.
+The time base now holds for the rest of this boot. That is the driver's normal state after the
+first counting run of any boot.
+
+### Next step
+
+- **Owed: the listening check on Leopard** at a later Leopard start, with the owner's sound
+  system confirmed on first (for example a sound under Tiger the same evening, heard by the
+  owner). A queue row of mine for it: over SSH, the installed copy loaded by itself, the time
+  base line, the round of five (whole and clean), and the tone test when it exists.
+- **`audio/au12-timebase-prop` (`7aca2a4`)** waits for my next XenonAudio build (the lead: no
+  archive and no sitting for it alone). With it, a look with `ioreg` reads the rate.
+- **A small script fix to consider:** the guard step's "driver:" grep should read only this boot.
+- **On the lead's word:** the tone test's files (host Python, 48 and 44.1 kHz) and the NSSound
+  player built on the G5.
