@@ -1309,8 +1309,37 @@ second.
   pool) is not known.
 - P5 stays FAIL as written: start + 32 assumed a pool that does not grow.
   A criterion measured from a second, identical flood would separate the two.
+  That bound was written before the run without knowing that the cluster
+  pool grows under a flood; a new P5 belongs to a new run, written before it
+  with its reason (the lead, in a message after 21:11:22; row 127 says so).
 - Left at the release: nothing loaded by hand, no `nc`, no test files, the
   trace ended and copied; the Xbox on `nw1l` for the lead's shutdown.
+
+### 21:14 to 21:17: the control for P5 on the default, prepared (row 146, host only)
+
+The lead's task after the sitting: the same count on the default's own
+XenonEthernet 0.0.6d1, around traffic it can take, without a flood or a
+restart. Part A (20:41) recorded no `netstat -m`, so none of it is measured
+yet.
+
+- `XenonEthernet/tools/l3s-clusters.sh`: two identical rounds of a 20 ms
+  ping (1500), `nc` 64 MiB up, `nc` 64 MiB down and an SSH copy of 16 MiB
+  each way. It takes `netstat -m` (clusters in use / pool, mbufs in use) at
+  the start, after each kind and after 60 s idle. The Xbox's trace samples
+  it every second. About 4 minutes; nothing loaded.
+- Dry run behind fakes (21:16:41, 71 s): exit 0, failures 0, no command the
+  fakes did not know. Its guards: without my claim it stops with exit 3
+  before any contact; on any driver but 0.0.6d1 it stops with exit 1.
+- **Reading, written before the run:**
+  - (a) The default rises by 15 or more at the first `nc` transfers and
+    keeps it (round 2 and the 60 s idle within 5 of round 1's end): the
+    transfer step is the kernel's or IONetworkingFamily's, not 0.0.6d10's.
+  - (b) It ends within its start + 5 after 60 s idle: `nw1l`'s transfer step
+    (350 to 373) was 0.0.6d10's (its injections or the hold knob).
+  - Anything else is recorded as it is.
+- Limit: the flood steps (+93, +72) cannot be repeated on 0.0.6d1, because a
+  full ring stops its receiver. This control decides only the transfer step.
+- Row 146 is PROPOSED; the lead names a slot between `gpu`'s rows.
 
 ## Next step
 
