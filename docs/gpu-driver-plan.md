@@ -133,7 +133,7 @@ The tasks of `docs/GPU-DRIVER-ROADMAP.md`. Update a row exactly as the rows abov
 
 Newest first.
 
-### 2026-12-14 19:14–19:55: rows 138 and 139 with the owner at the console; r36 built and run
+### 2026-12-14 19:14–19:53: rows 138 and 139 with the owner at the console; r36 built and run
 
 - **r36** (`09aa48c`, `91e6a82`, `db495b2`; G5 `ff5827ba739f7a2dbb972366bb3765e1`, 35 PASS lines, 0 FAIL):
   - With `background on`, a frame whose first drawing comes without a colour clear starts from the window's present
