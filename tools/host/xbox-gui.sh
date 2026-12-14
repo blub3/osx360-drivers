@@ -14,6 +14,8 @@
 # with that respawn and was not reliable. With the console line off nothing respawns; WindowServer is
 # started first (it waits until loginwindow connects), then the console line goes back on.
 # Tested 2026-11-25 on main6: 5 restarts in a row, desktop back after 8.5-9.1 s each.
+# stop and restart refuse while ScreenSaverEngine runs ("FAIL screen saver running"); XBOX_GUI_WAKE='command' (run on the
+# Xbox, e.g. a tool that posts a pointer move) is tried first, then 10 s for the saver to end.
 # Open applications are quit without saving. If the desktop does not come back: ssh xbox sudo reboot,
 # then the owner has to start XeLL from the Aurora dashboard (a reboot is never unattended).
 S="-o IgnoreUnknown=UseKeychain -o BatchMode=yes -o ConnectTimeout=10"
@@ -29,7 +31,16 @@ pids() { ps -axww -o pid,command | awk '$2 ~ /\/CoreGraphics.framework\/Resource
 field() { echo "$1" | sed -n "s/.*$2=\([0-9]*\).*/\1/p"; }
 desktop() { p=$(pids); [ -n "$(field "$p" finder)" ] && [ -n "$(field "$p" dock)" ]; }
 gui_down() { p=$(pids); [ -z "$(field "$p" ws)" ] && [ -z "$(field "$p" lw)" ]; }
+saver() { ps -axco command | grep -c '^ScreenSaverEngine$'; }
 stop() {
+  # Never stop the GUI under a running screen saver (the stall of 2026-12-14 about 16:24 began in a stop with the saver
+  # probably running; not shown). WAKE, if set, is a command run on the Xbox to end the saver (a posted pointer move, not
+  # a kill); then up to 10 s for ScreenSaverEngine to go. Otherwise, or if it stays: refuse, and change nothing.
+  if [ "$(saver)" != 0 ]; then
+    [ -z "$WAKE" ] || { sh -c "$WAKE" >/dev/null 2>&1; i=0; while [ "$(saver)" != 0 ] && [ $i -lt 20 ]; do nap; i=$((i+1)); done; }
+    [ "$(saver)" = 0 ] || { echo "FAIL screen saver running: GUI left as it is"; return 1; }
+    echo "screen saver ended by WAKE"
+  fi
   [ -f /etc/ttys.osx360-gui.bak ] || sudo cp -p /etc/ttys /etc/ttys.osx360-gui.bak
   sudo sed -i '' "s|^\($LW\)on |\1off |" /etc/ttys
   grep -q "^${LW}off " /etc/ttys || { echo "FAIL ttys edit"; return 1; }
@@ -64,4 +75,4 @@ case "$CMD" in
 esac
 EOF
 )
-timeout 240 ssh $S xbox "CMD=$cmd; $remote"
+timeout 240 ssh $S xbox "CMD=$cmd; WAKE='${XBOX_GUI_WAKE:-}'; $remote"
