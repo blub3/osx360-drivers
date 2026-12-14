@@ -1761,6 +1761,22 @@ the kernel hook is only on `platform/av6-cold`, not in `main`. Apple's
 kernel and the kexts above hold none of the 22, so in a start the
 supervisor path is not needed for Apple's code (inferred).
 
+## 2026-12-14: R3 proposal, AltiVec in Tiger's default (the lead, 15:41; host only, written)
+
+The proposal is `altivec/R3-DEFAULT-PROPOSAL.md` on the branch `altivec/r3-proposal` (`f6cd3d4`, made from `main`
+`85f9a83`). Nothing was built, and nothing ran on the Xbox.
+
+Read for it:
+
+- `platform`'s log (`platform/sc1-sensors`): `avemu`, `avtold`, `avcold` and d26;
+- the hook's source at `168611a`;
+- the lead's Leopard collection of 12-13;
+- my 12-12 tables.
+
+Read in place on the G5 today (load 0.65; counts only, in `~/osx360-build/altivec/vecscan/gltiger2/`): Tiger's OpenGL
+bundles and libraries hold **0 words of the 22**: GLEngine 108 AltiVec words, GLRendererFloat 32, libGLImage 4,033
+(295 of the 35), libGLU 24, libGLProgrammability 24.
+
 ## Next step
 
 - **2026-12-12, the Leopard count** (the lead, 13:38): done, see "AltiVec
@@ -1812,3 +1828,5 @@ supervisor path is not needed for Apple's code (inferred).
   the G5's recorded registers is part of the host tests now. Not merged.
   The census bundles are unaffected. Nothing else for this thread on the
   host that needs neither the owner nor the Xbox.
+- **2026-12-14, R3** (the lead, 15:41): the proposal is written (`altivec/r3-proposal` `f6cd3d4`). Next, only on the
+  lead's word: G5 references for V2 (cold, yield, `avtest`), and a check of `platform`'s multi-processor fix.
