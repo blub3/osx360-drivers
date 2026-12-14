@@ -2246,7 +2246,7 @@ Sent to the lead (15:41) and into `coordination/notes/firmware.md` (15:41) as R-
 The time base now holds for the rest of this boot. That is the driver's normal state after the
 first counting run of any boot.
 
-### Next step
+### Next step (superseded at 20:28 below)
 
 - **Owed: the listening check on Leopard** at a later Leopard start, with the owner's sound
   system confirmed on first (for example a sound under Tiger the same evening, heard by the
@@ -2257,3 +2257,103 @@ first counting run of any boot.
 - **A small script fix to consider:** the guard step's "driver:" grep should read only this boot.
 - **On the lead's word:** the tone test's files (host Python, 48 and 44.1 kHz) and the NSSound
   player built on the G5.
+
+## 2026-12-14 20:28: sound for tonight between `gpu`'s rows, prepared, nothing run
+
+The owner (20:21:37, from the lead): "when possible between the graphics run we can do sound and
+Ethernet as well." The Xbox is `gpu`'s tonight. The lead's disk probe runs all night (python on
+the Xbox is not to be killed), and the stall of 16:25 is in rule 12 of `CLAUDE.md`. The lead
+asked me to prepare and dry-run. Nothing runs before the lead names a slot. `main` `7013d3e` is
+merged into this branch (`d627a59`) and into `audio/au12-timebase-prop` (`41cfab1`). That merge
+changes nothing in `XenonAudio`, `include` or `common`, so the au12 build stands.
+
+**A. T0 of au12: no sound, about 2 minutes of the Xbox, my claim, the stick mounted (read
+only).**
+
+- `XAU12.MKE` `0c3562bba206531c08ce4ba3a632f988` (531,168 bytes) is `XL3S.MKE`
+  `e50f827d…` with only XenonAudio replaced by `audio/au12-timebase-prop`'s build. It was made
+  with `tools/host/repack_kext.py` and is byte-identical when made again.
+- On the G5 with Leopard's `mkextunpack`: 20 files in each archive, 19 identical. The only
+  difference is the XenonAudio executable, `5b64665b` → `21bf7db3`. The plist is identical
+  (`1d3b846c`, the five keys), so the personality keys are the same (decision 34).
+- **Criteria for T0:**
+  - `XAU12.MKE` and the stick's `XL3S.MKE` have the checksums above.
+  - Tiger's `mkextunpack` gives the same 20 / 19 / one file.
+  - `kextload -n -t -z` on the kext exits 0.
+  - The no-load link check against the loaded kexts' addresses exits 0 and writes the `.sym`.
+  - XenonAudio stays loaded as it was (one entry).
+  - Nothing is loaded; only `~/osx360-audio/au12` is written.
+- Scripts in the scratchpad (`au12/au12-tiger.sh` with `--dry` and the claim guard, and
+  `au12/tiger-check-au12.sh` from au11's). The dry run is done, and the guard refused without my
+  claim.
+
+**B. The tone test (the proposal of 2026-12-13): SOUND for the owner's ear, about 3 minutes of
+the Xbox, my claim, the owner in the room, the volume as set.**
+
+- **The files:** `tools/host/tone/gen-tones.py` (standard library only) makes them as 16-bit
+  stereo WAV:
+  - p1: 1 s of silence, then a 1 kHz tone at -12 dBFS that starts at once;
+  - p2: 440 Hz on the left only, then 660 Hz on the right only (checked: 0 on the other side);
+  - p3: a sweep from 100 Hz to 10 kHz over 10 s;
+  - p4: tone, then 1 s of exact digital zero, then tone (checked);
+  - p5: 1 kHz at -40 dBFS;
+  - p1 and p3 again at 44.1 kHz;
+  - z48: 2 s of zeros, for a silent try.
+- **The player:** `tools/host/tone/tone-play.c`. Tiger has no command-line player, so it plays
+  through CoreAudio's default output unit, the way `say` reaches the device over SSH. It is built
+  on the G5 with `gcc-4.0 -arch ppc` against the 10.4u SDK, with no warnings under `-Wall`:
+  14,228 bytes, `d0a0351c`. On the G5 it played the silent files at 48 and 44.1 kHz to the end
+  (2.000 s files, 2.010 s handed over, exit 0); a missing file gives exit 1.
+- **The run:** `tools/host/audio-tone.sh` (`TONE_DIR`, `--dry`, the claim guard) does this:
+  - checks the host's copies, then that nothing plays (no player process, engine state 0);
+  - copies the files and compares their MD5;
+  - runs the silent try on Tiger, and aborts before any audible sound if it fails;
+  - says "SOUND IN 5 s" and waits 5 s;
+  - plays six parts, each announced by `say "Part N."`, then one sentence;
+  - counts the clip errors per part and the new XenonAudio lines;
+  - checks WindowServer, Finder and Dock, and prints the owner's seven questions.
+
+  The dry runs are done (the scratchpad copy and this committed one). All three guards refused:
+  without `DESK`, without my claim, and when the committed copy found the desk by itself.
+- **Criteria for B, written before the run:**
+  - the silent try exits 0;
+  - every part's `tone-play` exits 0, with the time handed over within 0.1 s of the files'
+    length;
+  - 0 clip errors in every part;
+  - no "not used" line;
+  - WindowServer, Finder and Dock up afterwards;
+  - **the owner's answer "clean" for parts 1 to 7** (part 2: the low tone left, the high tone
+    right).
+
+  A part the owner hears as faulty fails B. The parts tell the fault apart: the start of a sound,
+  the sides, the sweep, the tone after silence, the quiet tone, 44.1 kHz.
+
+**C. au12 in a boot of its own (not tonight unless a restart happens anyway).**
+
+- Names to reserve: entry `au12`, `AU12.ELF` (L3S's firmware rebuilt with the archive name
+  `XAU12.MKE`, the way `AU1.ELF` was made, by the lead), `XAU12.MKE` (mine, above),
+  `kboot.conf.before-au12.bak`.
+- In the sitting, after the start:
+  - `ioreg` shows no `XenonAudioTimeBase` before the first sound;
+  - one `say` of 20 to 60 s;
+  - the line, and the two properties equal to it (`XenonAudioTimeBase` = T,
+    `XenonAudioTimeBaseWrapPeriod` = P);
+  - HEALTH PASS.
+- About 5 minutes of my program on the boot. The owner gives the start and judges nothing.
+
+**What the owner's ear still owes (the owner set the Leopard check aside):**
+
+- The tone test (B).
+- The rear AV (analog) output was never heard; that needs the cable, if the owner wants it.
+- New from R-AU: the owner's listening on `l3s` from 10:35 to 10:42 (alert sounds, a movie,
+  iTunes) all came before the boot's time base was known. It was learned only at 15:40, run 1. So
+  three processors, 44.1 kHz music through iTunes, several minutes, and "before the time base is
+  known" were all heard clean once, informally.
+
+### Next step
+
+- **Waiting for the lead's slot:** A (T0 of au12, no sound) and B (the tone test, sound, the
+  owner's ear), each under my claim between `gpu`'s rows. Run from frozen copies.
+- au12 in a boot of its own (C): only when a restart happens anyway, or with the next XenonAudio
+  change. The names are with the lead.
+- A small script fix to consider: the guard step's "driver:" grep should read only this boot.
