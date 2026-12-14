@@ -71,7 +71,7 @@ say "4) the way back: conf and GPU-OFF removed, GUI restart"
 xbox "ps -axco command | grep -qx $NAME && echo '$NAME still runs' ; sudo rm -f $CONF $OFF; ls $CONF $OFF 2>&1 | grep -c 'No such' | sed 's/^/absent: /'"
 [ $DRY = 1 ] || "$here/tools/host/xbox-gui.sh" restart 2>&1 | tee -a "$out/steps.txt" | tail -1
 say "5) counts"
-[ $DRY = 1 ] || timeout 60 ssh $S -n xbox "vm_stat" | awk '/Pages free/ {f=$3} /Pages inactive/ {i=$3} /Pages wired/ {w=$4} END {printf "vm_stat free %s inactive %s wired %s (pages of 4 KiB)\n", f, i, w}' | tr -d . | tee -a "$out/steps.txt"; timeout 60 ssh $S -n xbox 'ps -axco command | grep -c "^ScreenSaverEngine$"' | sed "s/^/screen saver after: /" | tee -a "$out/steps.txt"
+[ $DRY = 1 ] || timeout 60 ssh $S -n xbox "vm_stat" | awk '/Pages free/ {f=$3} /Pages inactive/ {i=$3} /Pages wired/ {w=$4} END {printf "vm_stat free %s inactive %s wired %s (pages of 4 KiB)\n", f, i, w}' | tr -d . | tee -a "$out/steps.txt"; [ $DRY = 1 ] || timeout 60 ssh $S -n xbox 'ps -axco command | grep -c "^ScreenSaverEngine$"' | sed "s/^/screen saver after: /" | tee -a "$out/steps.txt"
 for n in control app; do
   f="$out/gld-$n.log"; [ -s "$f" ] || { echo "$n: no GLD log" | tee -a "$out/steps.txt"; continue; }
   printf '%s: %s lines; app on %s; attach %s (%s); flush %s, finish %s; GPU frames %s, Apple frames %s, shadows %s; failures %s; first and last call at %s and %s us\n' $n \
