@@ -156,8 +156,8 @@ run drew a correct picture, HEALTH PASS, 0 XenosGPU failure lines; the Xbox was 
   GLDriverXenosAppG 3ced6cf5, helper df63b0eb); conf items `zscale N`, `homogeneous on|off` (both off by default).
 - **Next step:** stencil for Chess, on the host first: the recorder takes the stencil test and operations, the GPU's
   stencil state from named sources, and Apple's stencil kept in step as depth shadow keeps its depth (or a frame that
-  writes stencil stays Apple's); a row with criteria before any run. Quake 3 notes went to the lead (13 lines,
-  12:11).
+  writes stencil stays Apple's); a row with criteria before any run. Quake 3 notes went to the lead
+  (12:11).
 
 - **2026-12-14 10:30–11:06: queue 104 (l3s, the owner's look with sound), then the unattended OpenGL session (the owner's words of about 10:42: "the desktop is yours. Please proceed wherever possible regarding OpenGL."). Tested on Xbox 360 Slim running Mac OS X 10.4.11, the l3s start of 10:29:33 (three processors, PIR 0, 2, 4; au11's sound).**
   - **Queue 104, PASS:** level 2 r19 from 10:31 to 10:44, 4,662 updates all on the GPU, the direct check exact at the start and the end, GPU path p50 4.6, p90 9.8 ms. The owner: "everything worked, sound was clean, way better than before especially from itunes with music in very good quality."
