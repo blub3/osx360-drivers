@@ -1948,6 +1948,32 @@ At 20:21:37 the owner said "Yes please" to two measurements. Both are mine; the 
     libvMisc 151, QuickTime 124, ColorSync 48, ATS 43, ATSServer 43, libvDSP 34.
   - All of it runs only when Tiger reports a vector unit. On `l3s` it reports none.
 
+**Row 142 ran: PASS** (the lead's go of 20:37; claim 20:39, release 20:39:54; `l3s`, the boot of 16:57:51, three
+processors; results `altivec/q3-bench` `befab15`, `altivec/results/q3scan-2026-12-14/`):
+
+- Times: 20:39:21 to 20:39:50 by `date`; the scan took 12 s, rc=0, errors=0, 89 code files read.
+- The criteria:
+  - (1) PASS.
+  - (2) PASS: all 4 bundles counted.
+  - (3) PASS: no Quake process before or after, only `out.tsv` and `err.txt` fetched, and no file name in the folder
+    contains "key".
+  - (4) PASS: `/tmp/av-q3` removed, crash logs 20 before and after, HEALTH PASS.
+
+| Code file | AltiVec words | Of the 22 |
+|---|---:|---|
+| Quake3.app | 0 | 0 |
+| Quake3 10.2.app | 24 (all moves) | 0 |
+| Quake3 10.1.app | 24 (all moves) | 0 |
+| Quake3 10.2 G4.app | 170 (102 moves) | 4: vmulesh 2, vmulosh 2; no AltiVec check found in the file |
+| MacQuake3 (PEF) | 6 | 0 |
+| PunkBuster pbag, pbcl, pbsv | 24 each (moves) | 0 |
+
+- The closure: 81 system libraries, 141,817 AltiVec words, 2,425 of the 22.
+  - All 2,425 are in vImage 857, libRaw 485, CoreGraphics 465, QuartzCore 188, libJPEG 154, libvMisc 151, ColorSync 48,
+    ATS 43 and libvDSP 34.
+  - OpenGL, libGL, libGLU and libGLImage hold none.
+  - Every library's counts equal the G5's census of Tiger: 0 differences in 81.
+
 **2. The benchmark (queue row 143, B1, and the G5 part).**
 
 - `scalarbench` (`a4af0f1`): nine tests with fixed work and checksums, one thread and N threads, 3 repetitions each.
@@ -2028,5 +2054,5 @@ At 20:21:37 the owner said "Yes please" to two measurements. Both are mine; the 
   review. Nothing is composed or staged without the lead's word. Before any staging: a version name from platform
   and Tiger's `kextload -n` on the Xbox.
 - **2026-12-14, Quake 3 and the benchmark** (the lead, about 20:21): queue rows 142 (the scan) and 143 (the benchmark on
-  the Xbox) are written with criteria and dry-run; the lead names the slots. The G5 part of the benchmark runs when the G5
+  the Xbox) are written with criteria and dry-run; the lead names the slots. Row 142 ran at 20:39: PASS (above). The G5 part of the benchmark runs when the G5
   is idle. Then: the comparison (`bench-compare.py`) and the answer for the owner.
