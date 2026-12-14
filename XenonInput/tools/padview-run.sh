@@ -26,7 +26,7 @@ set -u
 
 VID=${PV_VID:-1118}   # 0x045e
 PID=${PV_PID:-682}    # 0x02aa
-MD5=${PV_MD5:-924b8497ed5da758a322ec1b7f56a6b2}   # padview as built on the G5 on 2026-12-14 (112,820 bytes; P3, the presence inquiry and Rescan, the Xbox button's box)
+MD5=${PV_MD5:-92ebea097a184832c5edb8e36f04211c}   # padview as built on the G5 on 2026-12-14 (112,820 bytes; P3 with two quake3 profiles, the presence inquiry and Rescan, the Xbox button's box)
 SECS=${PV_SECONDS:-300}
 LIVE_TIMEOUT=${PV_LIVE_TIMEOUT:-$(( SECS + 120 ))}
 REPLAY_TIMEOUT=${PV_REPLAY_TIMEOUT:-90}
@@ -122,6 +122,11 @@ $RED
 [ "\$(pv_n)" = 0 ] || { echo "padview already runs"; exit 7; }
 rm -f "\$A/run/live.log" "\$A/run/live-10s.png" "\$A/run/live-end.png"
 printf '%s\n' --seconds $SECS --shot "10:\$A/run/live-10s.png" --end-shot "\$A/run/live-end.png" --log "\$A/run/live.log" > "\$A/padview.args"
+# padmap.txt still the old built-in text of the build 76f32616 (one profile): removed, so padview writes the new one;
+# a file the owner changed is kept
+if [ "\$(md5 -q "\$A/padmap.txt" 2>/dev/null)" = 3c3fc6451fd71487da262525374210fa ]; then
+  rm -f "\$A/padmap.txt"; echo "padmap.txt: the old built-in text (unchanged) removed; padview writes the new one"
+fi
 te0=1
 if [ $P3 = 1 ]; then
   te0=\$(ps -axco command | grep -cx TextEdit)

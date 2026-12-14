@@ -329,6 +329,24 @@ Marks: [measured], [read], [inferred], [unknown], as in `docs/input-controller-s
 - **Row 156** updated. Not on the Xbox yet: whether the receiver answers the inquiry with a join [unknown until the
   row].
 
+## 2026-12-14 23:20 to the end of the evening: a second Quake 3 profile; the rows for the morning
+
+- **The owner went to bed at 23:18:07** (the lead): no console row tonight.
+- **`padmap.c`:**
+  - new keys: home, pageup, forwarddelete, end, pagedown;
+  - a second built-in profile `quake3-keys`: the right stick turns with the arrows and looks with page down
+    (`+lookup`) and forward delete (`+lookdown`) [assumed: Quake 3's PGDN and DEL on a Mac keyboard]; its click is
+    `end` (centerview). This is in case Quake 3 takes no posted mouse moves while it holds the pointer [unknown].
+  - `padmap-test` PASS on Linux and the G5, with turn and look in the second profile.
+- **G5 build `92ebea09`** (112,820 bytes): a replay wrote the new two-profile file into a fresh folder, and a click on
+  the profile switched to `quake3-keys` (held keys released, then pressed again). The picture was checked by eye.
+- **`padview-run.sh`:** pinned to `92ebea09`. It removes `padmap.txt` only if it is still the unchanged built-in text of
+  `76f32616` (md5 `3c3fc645`), so padview writes the new one; a file the owner changed is kept.
+- **`padview-fake-test.sh`:** 32 of 32.
+- **Queue:**
+  - row 156 (TextEdit; build `92ebea09`) is first;
+  - row 157 (Quake 3 with the pad; who starts the game is the lead's word) is second.
+
 ## Next step
 
 I1 passed (21:13, row 144). I2 ran (21:34, row 145): a pad read under Tiger; the triggers were not tried (the owner, 21:50).
@@ -337,10 +355,14 @@ I1 passed (21:13, row 144). I2 ran (21:34, row 145): a pad read under Tiger; the
    - Row 154 PASS. The owner, 22:55:17: "Padview worked, rumble worked. I closed the app we can continue". The rumble
      was felt; the ring on Identify is not named in those words, so it stays open.
    - The two-pad row waits for a second pad: both boxes live, Identify tells them apart, one leaving leaves the other.
-2. **Row 156** (presence inquiry, the Xbox button's box, Send into TextEdit; build `924b8497`) waits for the lead's
-   slot with the owner and one pad (ON before the start). After it: the record, the RAN line, and the owner's words.
-3. **Then the Quake 3 row**, with gpu or by the lead's word: Send on in Quake 3's window on Apple's renderer, walk and
-   look around for a minute. Open questions [unknown]:
-   - whether Quake 3 takes posted mouse moves when it holds the pointer;
-   - whether its window must be in front for keys.
-4. **P4 and P5** in the order of `docs/input-padview-plan.md`.
+2. **The morning, with the owner and one pad** (the owner went to bed at 23:18:07; no console row before):
+   - **Row 156 first:** the pad ON before the start; presence inquiry (P3f); the Xbox button lights its box; Send into
+     TextEdit (P3a to P3e). Build `92ebea09`, runner `PV_P3=1`.
+     - Before it: `desk.sh status`, the claim, a dry run (`PV_P3=1 padview-run.sh --dry`).
+     - After it: the record, the RAN line, and the owner's words.
+     - If P3f fails (no join after the inquiry): record what came back; Rescan with the pad on; the battery pull as
+       before.
+   - **Row 157 second:** Quake 3 with the pad, started as the lead says; profile `quake3` (mouse look), else
+     `quake3-keys`.
+   - Then the two-pad row when the owner has a second pad.
+3. **P4 and P5** in the order of `docs/input-padview-plan.md`.

@@ -19,7 +19,8 @@ static const struct { const char *name; int vk, ch; } keys[] = {
     {"slash", 44, '/'}, {"n", 45, 'n'}, {"m", 46, 'm'}, {"period", 47, '.'}, {"tab", 48, 9}, {"space", 49, ' '},
     {"grave", 50, '`'}, {"delete", 51, 8}, {"escape", 53, 27}, {"command", 55, 0}, {"shift", 56, 0},
     {"capslock", 57, 0}, {"option", 58, 0}, {"control", 59, 0}, {"f1", 122, 0}, {"f2", 120, 0}, {"f3", 99, 0},
-    {"f4", 118, 0}, {"leftarrow", 123, 0}, {"rightarrow", 124, 0}, {"downarrow", 125, 0}, {"uparrow", 126, 0}};
+    {"f4", 118, 0}, {"home", 115, 0}, {"pageup", 116, 0}, {"forwarddelete", 117, 0}, {"end", 119, 0},
+    {"pagedown", 121, 0}, {"leftarrow", 123, 0}, {"rightarrow", 124, 0}, {"downarrow", 125, 0}, {"uparrow", 126, 0}};
 #define NKEYS ((int)(sizeof keys / sizeof keys[0]))
 
 static const char *halves[8] = {"lx-", "lx+", "ly-", "ly+", "rx-", "rx+", "ry-", "ry+"};
@@ -29,7 +30,9 @@ static const char *axes[4] = {"lx", "ly", "rx", "ry"};
  * 23:07, the copy in ~/Library and the one in /Applications/Quake 3/baseq3 the same): w a s d +forward +moveleft +back
  * +moveright, space +moveup (jump), c +movedown (crouch), mouse1 and ctrl +attack, mouse2 +strafe (so no trigger on it),
  * mouse3 +zoom, enter +button2 (use an item), tab +scores, escape togglemenu, [ and ] weapprev/weapnext, shift
- * +speed, 1 to 9 the weapons. */
+ * +speed, 1 to 9 the weapons; the arrows left and right +left/+right (turn), PGDN +lookup, DEL +lookdown, END
+ * centerview. The second profile turns and looks with those keys, in case the game takes no posted mouse moves
+ * [unknown until a row]: on Mac keyboards PGDN is page down and DEL the forward delete [assumed]. */
 const char pm_quake3_text[] =
     "# padview's mapping file: see padmap.h for the statements. Edit it, then restart padview.\n"
     "[profile quake3]\n"
@@ -51,6 +54,35 @@ const char pm_quake3_text[] =
     "rb key rightbracket\n"
     "lstick key shift\n"
     "rstick none\n"
+    "start key escape\n"
+    "back key tab\n"
+    "up key 1\n"
+    "right key 2\n"
+    "down key 3\n"
+    "left key 4\n"
+    "xbox none\n"
+    "\n"
+    "[profile quake3-keys]\n"
+    "deadzone 8000\n"
+    "threshold 64\n"
+    "ly+ key w\n"
+    "ly- key s\n"
+    "lx- key a\n"
+    "lx+ key d\n"
+    "rx- key leftarrow\n"
+    "rx+ key rightarrow\n"
+    "ry+ key pagedown\n"
+    "ry- key forwarddelete\n"
+    "rstick key end\n"
+    "rt mouse button1\n"
+    "lt mouse button3\n"
+    "a key space\n"
+    "b key c\n"
+    "x key return\n"
+    "y key tab\n"
+    "lb key leftbracket\n"
+    "rb key rightbracket\n"
+    "lstick key shift\n"
     "start key escape\n"
     "back key tab\n"
     "up key 1\n"

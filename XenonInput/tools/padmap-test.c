@@ -86,6 +86,18 @@ int main(void) {
     printf("FAIL two profiles: %s\n", err);
     fails++;
   }
+  if (pm_parse(pm_quake3_text, &m, err, sizeof err) || m.n != 2 || strcmp(m.prof[1].name, "quake3-keys") ||
+      m.prof[1].dig[pm_control("rx-")].code != 123 || m.prof[1].dig[pm_control("ry+")].code != 121 ||
+      m.prof[1].dig[pm_control("ry-")].code != 117 || m.prof[1].axis_mouse[2] != 0) {
+    printf("FAIL the second built-in profile: %s\n", err);
+    fails++;
+  } else {
+    struct pm_run r2;
+    memset(&r2, 0, sizeof r2);
+    memset(&s, 0, sizeof s);
+    s.rx = 20000; step(&r2, &m.prof[1], s, "key 124 down nochar");          /* turn right, no mouse move */
+    s.rx = 0; s.ry = 20000; step(&r2, &m.prof[1], s, "key 124 up nochar; key 121 down nochar");
+  }
   printf("padmap-test: %s (%d failed)\n", fails ? "FAIL" : "PASS", fails);
   return fails != 0;
 }
