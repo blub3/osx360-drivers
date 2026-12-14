@@ -1550,7 +1550,7 @@ int main(void) {
     const unsigned framesBefore = gFrames, pixelsBefore = gPixels;
     for (int black = 0; black < 2; black++)
       for (int mips = 0; mips < 2; mips++) {
-        gTexturing = gBorderPhase = xenos_texture_border_gpu = 1;
+        gTexturing = gBorderPhase = xenos_texture_border_gpu = xenos_raster_rgb_shared = 1;   /* r45: shared programs here and in the game phase */
         gMipGpu = xenos_raster_mip_gpu = mips;
         gRefLambdaBand = mips ? 0.05 : 1e-6;
         xenos_texture_border_black = black ? 0xFF000000u : 0;
@@ -1563,6 +1563,7 @@ int main(void) {
           }
       }
     gTexturing = gBorderPhase = xenos_texture_border_gpu = gMipGpu = xenos_raster_mip_gpu = 0;
+    xenos_raster_rgb_shared = 1;
     xenos_texture_border_black = 0;
     gRefLambdaBand = 1e-6;
     {
@@ -1577,7 +1578,7 @@ int main(void) {
         if (problem) printf("  many 640x480 seed %u: %s\n", 14000 + seed, problem);
         expect(problem == NULL, "r45: a game's frame", 14000 + seed, 0);
       }
-      gTexturing = gMany = 0;
+      gTexturing = gMany = xenos_raster_rgb_shared = 0;
       gAliases = 0;
       printf("a game's frame (r45): frames compared %u of 24, planned again with more bands %u times, still too long %u; "
              "refused at record time as too long (C) %u, drawings taken before them %u, the most words a band wanted %u; "
