@@ -669,6 +669,12 @@ static void bandBegin(XenosCmd *cmd, const XenosBands *plan, uint32_t band, floa
    as fit in cmd (a band is drawn and resolved in one submission: the EDRAM does not keep it), and after the last band the
    picture made visible. Each band starts from nothing it inherits (shaders, state in full, texture constants set anew), so a part
    that starts with a later band needs only the memory the first part wrote and synced. *band moves to the first band not built. */
+uint32_t xenos_raster_build_why, xenos_raster_build_batch;
+
+/* r44: a 0 from buildPart says why in xenos_raster_build_why (XR_BUILD_*), and for a band that does not fit, the first batch
+   whose words did not fit in xenos_raster_build_batch (r->batches: it was the band's end) */
+#define BUILD_FAIL(why) do { xenos_raster_build_why = (why); return 0; } while (0)
+
 static uint32_t buildPart(const XenosRaster *r, const XenosRasterMemory *m, XenosCmd *cmd, uint32_t *bandAt, int whole) {
   static const float quad[] = {-1, -1, 0, 1, -1, 0, -1, 1, 0, 1, 1, 0}, uv[] = {0, 1, 1, 1, 0, 0, 1, 0};
   const float p = (float)power(r->width > r->height ? r->width : r->height);
@@ -681,10 +687,12 @@ static uint32_t buildPart(const XenosRaster *r, const XenosRasterMemory *m, Xeno
   uint32_t i, band, b;
   const uint32_t uvOffset = positionBytes(r), uvGpu = m->vertexGpu + uvOffset;
   const uint32_t uv1Offset = uvOffset + uvBytes(r), uv1Gpu = m->vertexGpu + uv1Offset;   /* r38: unit 1's stream */
-  if (r->reason != XR_OK || !r->cleared || m->vertexBytes < xenos_raster_vertex_bytes(r)) return 0;
-  if (r->textures && (m->textureBytes < r->textureBytes || m->memory == NULL || m->textureCpu == NULL)) return 0;
+  xenos_raster_build_why = XR_BUILD_OK;
+  xenos_raster_build_batch = 0;
+  if (r->reason != XR_OK || !r->cleared || m->vertexBytes < xenos_raster_vertex_bytes(r)) BUILD_FAIL(XR_BUILD_FRAME);
+  if (r->textures && (m->textureBytes < r->textureBytes || m->memory == NULL || m->textureCpu == NULL)) BUILD_FAIL(XR_BUILD_TEXTURE_ROOM);
   if (!xenos_bands_plan(&plan, r->width, r->height, r->usesDepth || r->clearedDepth || r->usesStencil || r->clearedStencil) ||
-      *bandAt >= plan.bands) return 0;
+      *bandAt >= plan.bands) BUILD_FAIL(XR_BUILD_PLAN);
   xenos_state_default(&base, r->width, plan.bandRows);
   base.directXClip = 1;
   clearing = base;
@@ -708,7 +716,7 @@ static uint32_t buildPart(const XenosRaster *r, const XenosRasterMemory *m, Xeno
       const uint8_t *pixels = m->memory(m->context, x->level.picture);
       if (container == NULL || pixels == NULL ||
           xgs32(container + XGS_T_REVISION + XGS_T_LEVEL_STEP * (x->levelNumber & 0xFF)) != x->revision ||
-          xgs32(container + XGS_T_PICTURE + XGS_T_LEVEL_STEP * (x->levelNumber & 0xFF)) != x->level.picture) return 0;
+          xgs32(container + XGS_T_PICTURE + XGS_T_LEVEL_STEP * (x->levelNumber & 0xFF)) != x->level.picture) BUILD_FAIL(XR_BUILD_REVISION);
       xenos_texture_convert(&x->level, x->base, pixels, (uint32_t *)(uintptr_t)(m->textureCpu + x->offset / 4), xenos_texture_pitch(x->level.width));
       if (x->levelNumber & XR_CHAIN) {         /* r39: levels base + 1 to top in the chain's layout */
         const uint32_t b = x->levelNumber & 0xFF;
@@ -717,7 +725,7 @@ static uint32_t buildPart(const XenosRaster *r, const XenosRasterMemory *m, Xeno
           const XenosTextureLevel *l = &x->chain[k];
           const uint8_t *px = m->memory(m->context, l->picture);
           if (px == NULL || xgs32(container + XGS_T_REVISION + XGS_T_LEVEL_STEP * k) != l->revision ||
-              xgs32(container + XGS_T_PICTURE + XGS_T_LEVEL_STEP * k) != l->picture) return 0;
+              xgs32(container + XGS_T_PICTURE + XGS_T_LEVEL_STEP * k) != l->picture) BUILD_FAIL(XR_BUILD_CHAIN_REVISION);
           xenos_texture_convert(l, x->base, px, (uint32_t *)(uintptr_t)(m->textureCpu + (x->offset + x->mipOffset +
                                 xenos_texture_chain_offset(x->level.width, x->level.height, k - b)) / 4), xenos_texture_pitch(l->width));
         }
@@ -740,7 +748,7 @@ static uint32_t buildPart(const XenosRaster *r, const XenosRasterMemory *m, Xeno
     xenos_sync_memory(cmd, rect, kRectBytes, XENOS_COHER_VERTEX_CACHE);
     if (r->textures) xenos_sync_memory(cmd, m->textureGpu, r->textureBytes, XENOS_COHER_VERTEX_AND_TEXTURE);
   }
-  if (cmd->overflow) return 0;
+  if (cmd->overflow) BUILD_FAIL(XR_BUILD_UPLOAD_OVERFLOW);
   for (band = *bandAt; band < plan.bands; band++) {
     const uint32_t mark = cmd->count;
     const uint32_t top = xenos_band_top(&plan, band), rows = xenos_band_height(&plan, band);
@@ -754,6 +762,7 @@ static uint32_t buildPart(const XenosRaster *r, const XenosRasterMemory *m, Xeno
     xenos_draw(cmd, XENOS_PRIM_TRILIST, 6);
     const XenosRasterBatch *loaded = NULL;   /* the shaders loaded: NULL the vertex-colour pair, else the batch whose key and env */
     uint32_t fetchSet[12], setWords = 0;     /* texture constants 0 and 1 as set in this band: the first setWords words */
+    uint32_t firstOver = r->batches;          /* r44: the first batch whose words did not fit */
     int idle;
     for (b = 0; b < r->batches; b++) {
       const XenosRasterBatch *batch = &r->batch[b];
@@ -768,7 +777,7 @@ static uint32_t buildPart(const XenosRaster *r, const XenosRasterMemory *m, Xeno
         xenos_wait_idle(cmd);
         idle = 1;
         if (batch->textured) {
-          if (!xenos_fragment_load_shaders(cmd, batch->key)) return 0;
+          if (!xenos_fragment_load_shaders(cmd, batch->key)) BUILD_FAIL(XR_BUILD_SHADERS);
           if (batch->key.mode1) xenos_fragment_constants2(cmd, batch->env, batch->env1);
           else xenos_fragment_constants(cmd, batch->env, batch->choice.fraction);
           loaded = batch;
@@ -823,6 +832,7 @@ static uint32_t buildPart(const XenosRaster *r, const XenosRasterMemory *m, Xeno
         xenos_vertices(cmd, m->vertexGpu + (6 + batch->first) * XR_VERTEX_BYTES, batch->count * XR_VERTEX_BYTES, rect + 0x40, 32);
       }
       xenos_draw(cmd, XENOS_PRIM_TRILIST, batch->count);
+      if (cmd->overflow && firstOver == r->batches) firstOver = b;
     }
     xenos_wait_idle(cmd);
     xenos_state_emit_changes(cmd, &base, &previous);
@@ -838,7 +848,7 @@ static uint32_t buildPart(const XenosRaster *r, const XenosRasterMemory *m, Xeno
     }
     if (cmd->overflow) {
       /* This band (with the end, for the last) does not fit: the part ends before it, if it has a band; else nothing fits. */
-      if (whole || band == *bandAt) return 0;
+      if (whole || band == *bandAt) { xenos_raster_build_batch = firstOver; BUILD_FAIL(XR_BUILD_BAND_OVERFLOW); }
       cmd->count = mark;
       cmd->overflow = 0;
       break;

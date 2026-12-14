@@ -27,6 +27,7 @@
 #include "XenosCommandCheck.h"
 
 static unsigned gChecks, gFailures;
+static uint32_t gFewestOver = 0xFFFFFFFFu;   /* r44: the fewest batches before one that did not fit */
 static void expect(int ok, const char *what, uint32_t a, uint32_t b) {
   gChecks++;
   if (!ok) {
@@ -898,7 +899,14 @@ static const char *frame(uint32_t width, uint32_t height, uint32_t seed) {
     if (split) {
       xenos_cmd_init(&cmd, gMemory + kCommandOffset / 4, parts ? kXenosCheckMaxWords : firstCapacity);
       words = xenos_raster_build_part(&gRaster, &m, &cmd, &band);
-      if (words == 0 && cmd.overflow && (gTexturing || gBackground)) { gTexBandTooLong++; return NULL; }  /* one band longer than a submission */
+      if (words == 0 && cmd.overflow && (gTexturing || gBackground)) {    /* one band longer than a submission */
+        gTexBandTooLong++;
+        /* r44: the build says so, and names the first batch that did not fit */
+        expect(xenos_raster_build_why == XR_BUILD_BAND_OVERFLOW && xenos_raster_build_batch <= gRaster.batches,
+               "r44: a band too long is named (why, first batch)", xenos_raster_build_why, xenos_raster_build_batch);
+        if (xenos_raster_build_batch < gFewestOver) gFewestOver = xenos_raster_build_batch;
+        return NULL;
+      }
       if (words == 0 || band <= from) return "build part";
       if (gTexturing && words > gTexWords) gTexWords = words;
     } else {
@@ -1257,7 +1265,8 @@ int main(void) {
            "textured pixels %u, not compared %u (of them a texel choice too close to call %u)\n", gFrames - untexturedFrames, gTexDrawings,
            gTexBatches, gTexMixed, gPixels - untexturedPixels, gTexturedPixels, gUnsure - untexturedUnsure, gTexelEdges);
     printf("  frames longer than one submission (split between bands) %u, with one band longer than a submission (not taken) %u, "
-           "largest submission %u words\n  frames refused:", gTexSplit, gTexBandTooLong, gTexWords);
+           "largest submission %u words; the fewest batches before one that did not fit (r44) %u\n  frames refused:", gTexSplit,
+           gTexBandTooLong, gTexWords, gFewestOver);
     for (int r = 1; r < XT_REASONS; r++) if (gTexRefused[r]) printf(" %s %u", xenos_texture_name((XenosTextureReason)r), gTexRefused[r]);
     printf("; modes replace %u modulate %u decal %u blend %u add %u; bases", gTexModes[0], gTexModes[1], gTexModes[2], gTexModes[3], gTexModes[4]);
     for (int b = 0; b < XT_BASES; b++) printf(" %u", gTexBases[b]);

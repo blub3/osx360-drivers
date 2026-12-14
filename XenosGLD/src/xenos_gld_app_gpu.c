@@ -282,7 +282,12 @@ static int draw(uint32_t context, XenosRaster *r) {
     if (conf.times) t0 = nowMicroseconds();
     words = xenos_raster_build_part(r, &m, &cmd, &band);
     if (conf.times) { t1 = nowMicroseconds(); tBuild += t1 - t0; t0 = t1; }
-    if (words == 0 || band <= from) { note("app build failed", from, plan.bands); goto done; }
+    if (words == 0 || band <= from) {
+      /* r44: the band, the bands, why (XR_BUILD_*), the first batch that did not fit, the batches, the textures */
+      const uint32_t w[6] = {from, plan.bands, xenos_raster_build_why, xenos_raster_build_batch, r->batches, r->textures};
+      if (say) say('D', "app build failed", w, 6);
+      goto done;
+    }
     if (xenos_submit(&client, &work, 0, words, &sequence, &reason, &word) != KERN_SUCCESS) { note("app submit refused", reason, word); goto done; }
     if (xenos_wait(&client, sequence, kWaitMS, &completed, &elapsed) != KERN_SUCCESS || completed < sequence) {
       note("app wait failed", sequence, completed);

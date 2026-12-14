@@ -177,6 +177,15 @@ uint32_t xenos_raster_vertex_bytes(const XenosRaster *r);
 uint32_t xenos_raster_texture_bytes(const XenosRaster *r);
 /* Writes the vertices and the whole batch (every band: clear, the batches, resolve; then the picture made visible to the CPU).
    Returns the number of words, 0 on overflow, too little vertex memory or a frame not taken. */
+/* r44: why the last build (or part) gave 0: XR_BUILD_FRAME the frame refused, not cleared or its vertices too large;
+   TEXTURE_ROOM the texture memory; PLAN no band plan, or the band past the last; REVISION / CHAIN_REVISION a level changed since
+   its drawing; UPLOAD_OVERFLOW the uploads' synchronisation did not fit; SHADERS a fragment program not built; BAND_OVERFLOW one
+   band's commands longer than one submission, xenos_raster_build_batch the first batch that did not fit (batches: the band's end).
+   Set by every build; read under the caller's lock. */
+enum { XR_BUILD_OK, XR_BUILD_FRAME, XR_BUILD_TEXTURE_ROOM, XR_BUILD_PLAN, XR_BUILD_REVISION, XR_BUILD_CHAIN_REVISION,
+       XR_BUILD_UPLOAD_OVERFLOW, XR_BUILD_SHADERS, XR_BUILD_BAND_OVERFLOW };
+extern uint32_t xenos_raster_build_why, xenos_raster_build_batch;
+
 uint32_t xenos_raster_build(const XenosRaster *r, const XenosRasterMemory *m, XenosCmd *cmd);
 /* The same over several submissions, split between bands: call with *band 0 for the first part (it writes the vertices and the
    textures), then with the *band it left, each part in its own command buffer submitted after the one before, until *band is the
