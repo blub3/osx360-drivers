@@ -7,7 +7,8 @@
 #
 # What it reads: the USB plane, USB interfaces, HID devices, `system_profiler SPUSBDataType`, the USB and
 # HID kexts loaded, whether any controller driver is installed, the game input frameworks, whether a
-# compiler is on the Xbox, and which joystick or HID names the Quake 3 executables contain.
+# compiler is on the Xbox, which joystick or HID names the Quake 3 executables contain, and what Apple's
+# HID and composite USB drivers match.
 # What it changes: nothing. No driver is loaded, no USB request is sent (ioreg and system_profiler read
 # the registry), nothing is written on the Xbox.
 #
@@ -62,6 +63,13 @@ for f in "/Applications/Quake 3/"*.app/Contents/MacOS/*; do
   [ -f "$f" ] || continue
   echo "# ${f#/Applications/Quake 3/} $(wc -c < "$f" | tr -d ' ') bytes"
   grep -a -o -E 'in_joystick|joy_[a-z]+|j_(pitch|yaw|side|forward)|IOHIDDevice|IOCreatePlugInInterfaceForService|IOServiceMatching|InputSprocket|ISpInit|ISpStartup|SDL_Joystick[A-Za-z]*|CGGetLastMouseDelta' "$f" | sort | uniq -c
+done
+echo "## 11 what Apple's USB drivers match (IOClass, provider, class keys)"
+for k in IOUSBHIDDriver AppleUSBComposite; do
+  p=/System/Library/Extensions/IOUSBFamily.kext/Contents/PlugIns/$k.kext/Contents/Info.plist
+  [ -f "$p" ] || { echo "# $k: no plist"; continue; }
+  echo "# $k"
+  grep -A1 -E '<key>(IOClass|IOProviderClass|bDeviceClass|bDeviceSubClass|bInterfaceClass|bInterfaceSubClass)</key>' "$p" | sed -e 's/<[^>]*>/ /g' | tr -s ' \t' '  ' | grep -v '^ *-* *$' | paste -d ' ' - - | red
 done
 echo "## end"
 EOF
