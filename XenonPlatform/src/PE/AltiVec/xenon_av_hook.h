@@ -40,7 +40,8 @@ struct xav_trap {
     int          owner;         /* user mode: VMX_owner is this thread's context on this processor */
     int          word_matches;  /* kernel mode: the word at SRR0 equals save_misc2 */
     int          cold;          /* user mode, VEC off: the key is on, pfAltivec, and the thread's saved
-                                   vector context is at this level and live nowhere (xav_hw_cold_area) */
+                                   vector context is at this level, not live here, and held under its
+                                   VMXsync lock (xav_cold_take in xenon_av_hook.c) */
 };
 
 /* Why a cold word (user mode, VEC off, a word av_emu knows, key on) was still refused as "no vec". */
@@ -48,9 +49,13 @@ enum {
     XAV_C_NO_FEATURE = 0,   /* pfAltivec off: VSCR is not in the savearea */
     XAV_C_NO_CONTEXT,       /* curctx is 0 */
     XAV_C_LIVE_HERE,        /* curctx is this processor's VMX_owner (VEC off for another reason) */
-    XAV_C_OTHER_CPU,        /* VMXcpu is another processor: the context may be live there */
+    XAV_C_OTHER_CPU,        /* up to 0.0.5d28 only: VMXcpu named another processor. Since the
+                               multi-processor fix the context is claimed instead; never counted */
     XAV_C_NO_SAVE,          /* no VMXsave area: vec_switch would initialise, there is nothing to change */
     XAV_C_LEVEL,            /* the top VMXsave area belongs to another level */
+    XAV_C_LOCK_BUSY,        /* the context's VMXsync stayed taken for XAV_SYNC_TICKS (vec_switch would
+                               panic after LockTimeOut); nothing was changed */
+    XAV_C_BAD_CPU,          /* VMXcpu names another processor at or above XAV_MAX_CPUS */
     XAV_C_COUNT
 };
 
@@ -60,6 +65,11 @@ struct xav_counters {
     unsigned int       emulated_kernel;
     unsigned int       emulated_user;       /* the cold ones included */
     unsigned int       emulated_cold;       /* of emulated_user: on the saved context */
+    unsigned int       cold_claimed;        /* of emulated_cold: VMXcpu named another processor, and
+                                               the context was claimed for this one (states C and D) */
+    unsigned int       cold_owner_cleared;  /* of cold_claimed: that processor's VMX_owner still named
+                                               the context and was cleared (state D) */
+    unsigned int       cold_lock_waits;     /* cold words that found the context's VMXsync taken */
     unsigned int       cold_refused[XAV_C_COUNT];   /* of refused[XAV_R_NO_VEC], key on only */
     unsigned int       refused[XAV_R_COUNT];
     unsigned long long ticks;               /* timebase ticks inside the hook, emulated words only */
@@ -67,10 +77,11 @@ struct xav_counters {
 
 /*
  * The key XenonAltiVecColdEmulate: set by XenonPE before the hook is installed; 0 keeps 0.0.5d9's path.
- * ONE PROCESSOR ONLY: the cold path changes a saved vector area without taking the context's
- * VMXsync lock (vec_switch and vec_save take it). With one processor running, interrupts off in
- * the hook and the thread itself trapping, nothing else can touch the area; with more it could.
- * CLAUDE.md section 12 keeps every AltiVec profile at one processor.
+ * ANY NUMBER OF PROCESSORS (altivec/mp-cold-fix; up to 0.0.5d28 one processor only): the cold path
+ * changes the saved vector area under the context's VMXsync lock, taken as vec_switch takes it,
+ * and claims the context for this processor as vec_switch does when VMXcpu names another one
+ * (xav_cold_take in xenon_av_hook.c, and altivec/LOG.md, "the cold path on more than one
+ * processor"). XenonPE clears the key when xav_find_sync() does not find the lock's words.
  */
 extern unsigned int xav_cold_enabled;
 
@@ -81,6 +92,80 @@ extern unsigned int xav_cold_enabled;
  */
 extern unsigned int xav_act_per_proc, xav_act_curctx;
 int  xav_find_thread_offsets(const volatile unsigned int *code, unsigned int *per_proc, unsigned int *curctx);
+
+/*
+ * The lock and the per_proc table for the cold path (altivec/mp-cold-fix), checked in Tiger's own
+ * words before the key is honoured: vec_switch's first words address VMXsync at 0x1C of the context
+ * (addi r15,r22,0x1C), and toss_live_vec reaches the processor a context was live on through
+ * PerProcTable with entries of 16 bytes, ppe_vaddr at 0xC and VMX_owner at 0x34 of the per_proc,
+ * the table's address in its lis/ori equal to the symbol _PerProcTable. Returns 1 and the table's
+ * address, or 0 if any word differs. Tiger 0x365000, Leopard 10.5.8 0x42B000 (otool, the G5).
+ */
+extern unsigned int xav_per_proc_table;
+int  xav_find_sync(const volatile unsigned int *vec_switch, const volatile unsigned int *toss_live_vec,
+                   unsigned int per_proc_table_symbol, unsigned int *per_proc_table);
+
+#if defined(XAV_SYNC_PRIMITIVES) && defined(__ppc__)
+/*
+ * The lock, the claim and the compare-and-clear as Tiger does them (xnu-792.24.17 cswtch.s; the same
+ * words in Tiger's and Leopard's kernels on the G5). Used by the hook in the kernel, and by the host
+ * test on the G5 with two threads on two processors. No kernel symbol, nothing privileged.
+ */
+
+/* One try at a VMXsync word (vec_switch, cswtch.s:1495-1503): lwarx; if 0, stwcx. 1 and isync.
+   Returns 1 if taken. If held, 0, and the reservation is given up by storing back the value read
+   (stwcx. stores only if nothing else stored since the lwarx), where vec_switch stores to
+   lgKillResv. */
+static __inline__ int xav_sync_try(volatile unsigned int *w)
+{
+    unsigned int old;
+
+    __asm__ __volatile__ (
+        "1:     lwarx   %0,0,%2\n"
+        "       cmpwi   %0,0\n"
+        "       bne-    2f\n"
+        "       stwcx.  %1,0,%2\n"
+        "       bne-    1b\n"
+        "       isync\n"
+        "       b       3f\n"
+        "2:     stwcx.  %0,0,%2\n"
+        "3:\n"
+        : "=&r" (old) : "r" (1u), "r" (w) : "cr0", "memory");
+    return old == 0;
+}
+
+/* Release (vec_switch, cswtch.s:1578-1580, has eieio; sync also orders the area's loads). */
+static __inline__ void xav_sync_release(volatile unsigned int *w)
+{
+    __asm__ __volatile__ ("sync" : : : "memory");
+    *w = 0;
+}
+
+/* The claim (vec_switch, cswtch.s:1513: "Claim context for us", stw VMXcpu then eieio). */
+static __inline__ void xav_sync_claim(volatile unsigned int *vmxcpu, unsigned int cpu)
+{
+    *vmxcpu = cpu;
+    __asm__ __volatile__ ("eieio" : : : "memory");
+}
+
+/* VMX_owner cleared if it is ctx, else stored back unchanged, retried until the stwcx. holds: the
+   loop of vswinvothr and tlvinvothr (cswtch.s:1538-1546, 1733-1741). Returns 1 if it was ctx. */
+static __inline__ int xav_sync_owner_clear(volatile unsigned int *owner, unsigned int ctx)
+{
+    unsigned int old, keep;
+
+    __asm__ __volatile__ (
+        "1:     lwarx   %0,0,%3\n"
+        "       li      %1,0\n"
+        "       cmplw   %0,%2\n"
+        "       beq-    2f\n"
+        "       mr      %1,%0\n"
+        "2:     stwcx.  %1,0,%3\n"
+        "       bne-    1b\n"
+        : "=&r" (old), "=&r" (keep) : "r" (ctx), "r" (owner) : "cr0", "memory");
+    return old == ctx;
+}
+#endif
 
 int  xav_decide(const struct xav_trap *t);
 void xav_emulate_cold(void *ssp, volatile unsigned char *area, unsigned int word);
