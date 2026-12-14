@@ -24,6 +24,8 @@ typedef void (*padusb_packet_fn)(void *ctx, int slot, const uint8_t *p, unsigned
  * 4 more than one device, 5 the device is open by someone else. The log gets one line per step. */
 int padusb_open(FILE *log, padusb_packet_fn fn, void *ctx);
 int padusb_led(int slot);
+/* Sends LED command 0 to 15 of the table in Linux xpad (10: rotate; 2 + slot: that quadrant blinks, then on). */
+int padusb_led_cmd(int slot, int command);
 /* Sends a slot's rumble command once: large and small 0 to 255; 0 and 0 stops it (never blocked by a pending "on"). */
 int padusb_rumble(int slot, int large, int small);
 /* Returns 0 when every put-back step returned ok and the interfaces are as found. Safe to call twice. */

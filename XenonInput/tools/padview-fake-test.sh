@@ -69,8 +69,11 @@ live_log() {
   echo "  10.000 window: visible 1, number 12, miniaturized 0, key 1, app active 1, frame 192 252 640 462; shot ~/osx360-input/run/live-10s.png written"
   if has p2; then
     echo "  20.000 click: slot 0 Identify"
-    echo "  20.001 slot 0 LED command sent: 00 00 08 42, 0x00000000"
+    echo "  20.001 slot 0 LED command sent: 00 00 08 4a, 0x00000000"
+    echo "  20.000 slot 0 identify: the ring rotates 2 s (LED command 10), then light 1 (command 2)"
     if has led-error; then echo "  20.010 slot 0 LED command: 0xe00002ed"; else echo "  20.010 slot 0 LED command: 0x00000000"; fi
+    echo "  22.000 slot 0 LED command sent: 00 00 08 42, 0x00000000"
+    echo "  22.010 slot 0 LED command: 0x00000000"
     echo "  25.000 click: slot 0 Rumble"
     echo "  25.001 slot 0 rumble sent: 00 01 0f c0 00 40 40 00 00 00 00 00, 0x00000000"
     echo "  25.010 slot 0 rumble on: 0x00000000"
@@ -184,7 +187,7 @@ CASES=(
   "putback-fail|--go|input|1|+NOT as found|+V6 FAIL|+PADVIEW FAIL"
   "usb-log|--go|input|1|+new usb lines 1|+V6 FAIL|+PADVIEW FAIL"
   "health-fail|--go|input|1|+HEALTH FAIL: Dock not running|+V7 FAIL|+PADVIEW FAIL"
-  "p2 pass|--go|input|0|+P2 PASS by V1, V2, V6, V7, P2a, P2b, P2c|+P2a PASS: Identify clicks 1, LED results 1|+P2b PASS: Rumble clicks 1, on 1, off 1|+P2c PASS|+OWNER: the window \"padview\" opens with four slot boxes"
+  "p2 pass|--go|input|0|+P2 PASS by V1, V2, V6, V7, P2a, P2b, P2c|+P2a PASS: Identify clicks 1, LED results 2|+P2b PASS: Rumble clicks 1, on 1, off 1|+P2c PASS|+OWNER: the window \"padview\" opens with four slot boxes|+it rotates for 2 s"
   "p2 led-error|--go|input|1|+P2a FAIL|+P2 FAIL"
   "p2 rumble-late|--go|input|1|+P2b FAIL|+off later than 1 s 1|+P2 FAIL"
   "p2 two-pads|--go|input|1|+P2c FAIL: slots that sent packets: 2|+P2 FAIL"

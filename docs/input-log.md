@@ -246,6 +246,25 @@ Marks: [measured], [read], [inferred], [unknown], as in `docs/input-controller-s
   - the window's own clicks;
   - the Quake 3 binds against the Xbox's `q3config.cfg`.
 
+## 2026-12-14 23:35 to 23:55: Identify that cannot be missed (queue row 155)
+
+- **The owner** (about 23:01, through the lead): "I honestly didn't notice anything when I clicked identify. Can I try
+  again?" So in row 154 the three LED commands returned 0x0, but the ring showed no change to the eye.
+- **Read in Linux xpad's source** (`xpad_send_led_command`, the wireless case):
+  - byte 3 = `0x40 + command`;
+  - command 2 + slot is "that quadrant blinks, then on"; on a ring already showing it, that looks like no change;
+  - command 10 is "rotate";
+  - the rumble bytes there match padusb's.
+- **The change:**
+  - `padusb_led_cmd(slot, command)`.
+  - Identify now sends 10 (rotate) for 2 s, then 2 + slot.
+  - The box says "ring: rotating, N s more", then "ring: light N again", in white.
+  - A second click within the 2 s is ignored; a quit within the 2 s sends 2 + slot before the put-back.
+- **G5 build `1b6aca81`** (108,652 bytes; it also carries P3):
+  - a replay picture of both phases, checked by eye;
+  - P3's dry replay unchanged (5 key downs, 1 button down, 8 moves).
+- **The runner:** pinned to `1b6aca81`; the owner's line tells of the rotation; fake cases 25 of 25.
+
 ## Next step
 
 I1 passed (21:13, row 144). I2 ran (21:34, row 145): a pad read under Tiger; the triggers were not tried (the owner, 21:50).
@@ -254,7 +273,9 @@ I1 passed (21:13, row 144). I2 ran (21:34, row 145): a pad read under Tiger; the
    - Row 154 PASS. The owner, 22:55:17: "Padview worked, rumble worked. I closed the app we can continue". The rumble
      was felt; the ring on Identify is not named in those words, so it stays open.
    - The two-pad row waits for a second pad: both boxes live, Identify tells them apart, one leaving leaves the other.
-2. **P3 next: the console row** (padview `af2ea60b` on the G5; the design and host results are in the entry of 23:15).
+2. **Row 155** (the Identify look, one pad, about 3 min): waits for the lead's slot. After it: the record, the RAN line,
+   and the owner's words on the ring.
+3. **P3 next: the console row** (padview `af2ea60b` on the G5; the design and host results are in the entry of 23:15).
    - **The Quake 3 binds:** read the Xbox's `q3config.cfg` with a look, when the desk is free and not quiet, and
      correct `pm_quake3_text`. It lives where gpu's Quake 3 keeps it: ask gpu's note or the lead for the path.
    - **The runner:**
@@ -270,4 +291,4 @@ I1 passed (21:13, row 144). I2 ran (21:34, row 145): a pad read under Tiger; the
      3. Send off.
      4. Quake 3 later, by gpu's state.
      Before the build that needs the owner, tell the lead.
-3. **P4 and P5** in the order of `docs/input-padview-plan.md`.
+4. **P4 and P5** in the order of `docs/input-padview-plan.md`.

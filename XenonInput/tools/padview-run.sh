@@ -26,7 +26,7 @@ set -u
 
 VID=${PV_VID:-1118}   # 0x045e
 PID=${PV_PID:-682}    # 0x02aa
-MD5=${PV_MD5:-42450b0ab6a5dbef815f65dcacb95fd8}   # padview as built on the G5 on 2026-12-14 (86,676 bytes; P2: slots, Identify, Rumble)
+MD5=${PV_MD5:-1b6aca815af7621174ea74186eb91934}   # padview as built on the G5 on 2026-12-14 (108,652 bytes; P2 with the rotating Identify, P3 dry)
 SECS=${PV_SECONDS:-300}
 LIVE_TIMEOUT=${PV_LIVE_TIMEOUT:-$(( SECS + 120 ))}
 REPLAY_TIMEOUT=${PV_REPLAY_TIMEOUT:-90}
@@ -316,8 +316,9 @@ main() {
     echo "## 4 live: padview opens the receiver at $(date -d "@$(( $(date +%s) + (wait > 0 ? wait : 0) ))" '+%H:%M:%S') (${wait} s from now), up to ${SECS} s"
     if [ "$P2" = 1 ]; then
       echo "OWNER: the window \"padview\" opens with four slot boxes on top; the pad on, press a button (its box shows \"a pad\");"
-      echo "OWNER: click Identify in that box (that quadrant of the pad's ring flashes), then Rumble (the pad shakes for half a"
-      echo "OWNER: second and stops); then Cmd-Q (it also ends by itself after ${SECS} s); say what you saw and felt"
+      echo "OWNER: click Identify in that box and watch the pad's ring: it rotates for 2 s, then that quadrant blinks and stays"
+      echo "OWNER: on (the box says the same); then Rumble (a half-second shake); leave \"Send\" off; then Cmd-Q (it also ends by"
+      echo "OWNER: itself after ${SECS} s); say what you saw and felt"
     else
       echo "OWNER: the window \"padview\" opens; the pad on; press every button (it lights while pressed), move both sticks"
       echo "OWNER: to all four edges (the dots follow), pull both triggers fully and let go (the bars fill and empty);"

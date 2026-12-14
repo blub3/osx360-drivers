@@ -67,6 +67,8 @@ struct slotview {
   int rhead, rcount, no_join;
   int rumbling;             /* a rumble "on" sent; off at rumble_off */
   double rumble_off, flash_until;
+  int ident;                /* 1: the ring rotates (Identify), until ident_end; then the quadrant again */
+  double ident_end, back_until;
 };
 
 static struct slotview sv[4];
@@ -433,12 +435,14 @@ static void profile_next(void) {
   fprintf(lg, "%8.3f send: profile %s\n", pkt_now(), pmap.prof[pm_cur].name);
 }
 
+static void rumble_check(double t);
 /* In a --snap replay: the ticks Send would have had, at 30 a second, up to t. */
 static void send_until(double t) {
   while (send_t + 1.0 / 30 <= t) {
     send_t += 1.0 / 30;
     feed_until(send_t, 1);
     replay_clock = send_t;
+    rumble_check(send_t);
     send_tick();
   }
 }
@@ -539,9 +543,12 @@ static void draw_strip(CGContextRef c, double w, double h) {
     else snprintf(line, sizeof line, v->ever ? "the pad left" : "no pad");
     text(c, box.origin.x + 8, box.origin.y + 40, 10, -1, v->present ? C_ON.r : C_DIM.r, v->present ? C_ON.g : C_DIM.g,
          v->present ? C_ON.b : C_DIM.b, line);
-    if (v->last_t >= 0) snprintf(line, sizeof line, "last %.1f s ago, %.0f reports/s", t - v->last_t, rate(v, t));
+    if (v->ident) snprintf(line, sizeof line, "ring: rotating, %.1f s more", v->ident_end - t);
+    else if (t < v->back_until) snprintf(line, sizeof line, "ring: light %d again", i + 1);
+    else if (v->last_t >= 0) snprintf(line, sizeof line, "last %.1f s ago, %.0f reports/s", t - v->last_t, rate(v, t));
     else snprintf(line, sizeof line, "nothing received");
-    text(c, box.origin.x + 8, box.origin.y + 27, 9, -1, C_DIM.r, C_DIM.g, C_DIM.b, line);
+    if (v->ident || t < v->back_until) text(c, box.origin.x + 8, box.origin.y + 27, 10, -1, 1, 1, 1, line);
+    else text(c, box.origin.x + 8, box.origin.y + 27, 9, -1, C_DIM.r, C_DIM.g, C_DIM.b, line);
     small_button(c, id, t < v->flash_until, enabled, "Identify");
     small_button(c, ru, v->rumbling, enabled, "Rumble");
   }
@@ -593,10 +600,18 @@ static void draw_scene(CGContextRef c, double w, double h) {
 }
 
 /* A click (view coordinates, y up): a box pins its slot (again: unpins); Identify and Rumble act on the slot. */
+/* Identify: the ring rotates for 2 s (LED command 10), then the slot's quadrant blinks and stays on (2 + slot): unlike
+ * "blink, then on" alone, which looks the same as before on a ring that already shows the quadrant. */
+#define IDENT_S 2.0
 static void slot_identify(int i) {
-  sv[i].flash_until = pkt_now() + 1.0;
-  if (live && open_rc == 0) padusb_led(i);
-  else fprintf(lg, "%8.3f slot %d identify (no device: nothing sent)\n", pkt_now(), i);
+  double t = pkt_now();
+  if (sv[i].ident) return;
+  sv[i].ident = 1;
+  sv[i].ident_end = sv[i].flash_until = t + IDENT_S;
+  fprintf(lg, "%8.3f slot %d identify: the ring rotates %.0f s (LED command 10), then light %d (command %d)\n", t, i,
+          IDENT_S, i + 1, 2 + i);
+  if (live && open_rc == 0) padusb_led_cmd(i, 10);
+  else fprintf(lg, "%8.3f slot %d identify (no device: nothing sent)\n", t, i);
 }
 
 static void slot_rumble(int i) {
@@ -609,6 +624,14 @@ static void slot_rumble(int i) {
 
 static void rumble_check(double t) {
   int i;
+  for (i = 0; i < 4; i++)
+    if (sv[i].ident && t >= sv[i].ident_end) {
+      sv[i].ident = 0;
+      sv[i].back_until = t + 2;
+      if (live && open_rc == 0) padusb_led_cmd(i, 2 + i);
+      else fprintf(lg, "%8.3f slot %d identify end (no device: nothing sent)\n", t, i);
+      dirty = 1;
+    }
   for (i = 0; i < 4; i++)
     if (sv[i].rumbling && t >= sv[i].rumble_off) {
       sv[i].rumbling = 0;
@@ -755,6 +778,8 @@ static int finish(void) {
     int r = 0;
     for (i = 0; i < 4; i++)
       if (sv[i].rumbling) { sv[i].rumbling = 0; padusb_rumble(i, 0, 0); r = 1; }
+    for (i = 0; i < 4; i++) /* a ring still rotating: its quadrant again */
+      if (sv[i].ident) { sv[i].ident = 0; padusb_led_cmd(i, 2 + i); r = 1; }
     if (r) CFRunLoopRunInMode(kCFRunLoopDefaultMode, 0.2, false); /* the "off" written before the put-back */
     putback_rc = padusb_close();
   }

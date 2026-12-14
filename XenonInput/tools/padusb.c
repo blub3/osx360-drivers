@@ -132,18 +132,23 @@ int padusb_rumble(int slot, int large, int small) {
   return kr == kIOReturnSuccess ? 0 : -1;
 }
 
-int padusb_led(int slot) {
+/* Any LED command of the table in Linux xpad's xpad_send_led_command (byte 3 = 0x40 + command, 0 to 15), e.g.
+ * 10 rotate, 2 + slot "that quadrant blinks, then stays on" [read in the source on 2026-12-14]. */
+int padusb_led_cmd(int slot, int command) {
   struct uslot *s;
   IOReturn kr;
   if (slot < 0 || slot >= nslots || closing) return -1;
   s = &slots[slot];
   if (!s->opened || !s->out_pipe || s->writing) return -1;
   pad_led_command((unsigned)s->index, s->led);
+  s->led[3] = (UInt8)(0x40 + (command & 15));
   kr = (*s->intf)->WritePipeAsync(s->intf, s->out_pipe, s->led, sizeof s->led, led_done, s);
   if (kr == kIOReturnSuccess) s->writing = 1;
   fprintf(lg, "%8.3f slot %d LED command sent: 00 00 08 %02x, 0x%08x\n", now(), s->index, s->led[3], kr);
   return kr == kIOReturnSuccess ? 0 : -1;
 }
+
+int padusb_led(int slot) { return padusb_led_cmd(slot, 2 + slot); }
 
 static int count_interfaces(void) {
   IOUSBFindInterfaceRequest req;
