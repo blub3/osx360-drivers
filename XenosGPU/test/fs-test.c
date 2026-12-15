@@ -20,7 +20,7 @@
  * Build (G5, as gs1-submit):
  *   gcc -arch ppc -mlong-double-64 -static-libgcc -mmacosx-version-min=10.4 -isysroot /Developer/SDKs/MacOSX10.4u.sdk \
  *       -std=gnu99 -Wall -Wextra -O2 -I libxenos -I XenosGPU/src -I XenosGPU/test -o fs-test XenosGPU/test/fs-test.c \
- *       libxenos/xenos_client.c libxenos/xenos_2d.c libxenos/xenos_2d_probe.c libxenos/xenos_cmd.c libxenos/xenos_state.c \
+ *       XenosGPU/src/XenosCommandCheck.c libxenos/xenos_client.c libxenos/xenos_2d.c libxenos/xenos_2d_probe.c libxenos/xenos_cmd.c libxenos/xenos_state.c \
  *       libxenos/xenos_shader.c libxenos/xenos_vertex_tests.c -framework IOKit -framework CoreFoundation
  */
 #include <stdio.h>
