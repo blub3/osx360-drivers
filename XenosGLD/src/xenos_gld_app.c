@@ -2,6 +2,7 @@
 #include "xenos_gld_app.h"
 #include "xenos_gld_slots.h"
 #include "xenos_gld_state.h"
+#include "xenos_texture.h"   /* r46x: the border settings in a recording */
 #include <libkern/OSAtomic.h>
 #include <pthread.h>
 #include <stddef.h>
@@ -37,7 +38,8 @@ uint32_t xenos_gld_app_census_frame;
 /* r46s: the recording of one frame (conf `record N`, the context's frame N; 0: none) for host replay (tools/gpu/raster-replay.c):
    every raster call of the frame with its inputs and its answer, to /var/tmp/xenos-record.<pid>.<N>.bin. Big-endian words
    throughout, field by field (GLEngine's own bytes, the containers and the vertices, as they are), so it reads anywhere:
-   header  'XRC1', 1, N, the state's words, the raster's words before clearDepth, then the raster settings
+   header  'XRC1', 2, N, the state's words, the raster's words before clearDepth, then the raster settings and (version 2, r46x)
+           the texture border settings (xenos_texture_border_gpu, xenos_texture_border_black)
    'B'     width, height, picture given (0/1), its address, row bytes, rows top
    'C'     slot, mask, state, raster, the answer
    'D'     slot, count, state, raster, unit (0/1) [id, unitBias, envColor[4], id1, unitBias1, envColor1[4], container 0x200 bytes,
@@ -72,13 +74,14 @@ static void recordOpen(uint32_t context, const XenosRaster *r, int pictured) {
   snprintf(path, sizeof path, "/var/tmp/xenos-record.%d.%u.bin", (int)getpid(), xenos_gld_app_record_frame);
   if ((recordFile = fopen(path, "wb")) == NULL) return;
   recordContext = context;
-  rec32(0x58524331); rec32(1); rec32(xenos_gld_app_record_frame);
+  rec32(0x58524331); rec32(2); rec32(xenos_gld_app_record_frame);   /* r46x: version 2 adds the border settings */
   rec32((uint32_t)(sizeof(XenosGLDState) / 4)); rec32((uint32_t)(offsetof(XenosGLDRaster, clearDepth) / 4));
   memcpy(&q, &xenos_raster_nearest_offset, 8); rec32((uint32_t)(q >> 32)); rec32((uint32_t)q);
   memcpy(&q, &xenos_raster_z_scale, 8); rec32((uint32_t)(q >> 32)); rec32((uint32_t)q);
   rec32((uint32_t)xenos_raster_homogeneous); rec32((uint32_t)xenos_raster_mip_gpu); rec32((uint32_t)xenos_raster_rgb_shared);
   rec32((uint32_t)xenos_raster_keep_constants); rec32((uint32_t)xenos_raster_convert_blocks);
   rec32(xenos_raster_strip_margin); rec32(xenos_raster_strip_limit);
+  rec32((uint32_t)xenos_texture_border_gpu); rec32(xenos_texture_border_black);   /* version 2 */
   rec32('B'); rec32(r->width); rec32(r->height); rec32((uint32_t)pictured); rec32(r->bgAddress); rec32(r->bgRowBytes);
   rec32((uint32_t)r->bgRowsTop);
 }

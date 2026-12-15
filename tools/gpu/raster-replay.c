@@ -18,6 +18,7 @@
  * Run:   raster-replay RECORDING [PART_WORDS [PLAYS]]
  */
 #include "xenos_raster.h"
+#include "xenos_texture.h"
 #include <stddef.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -119,6 +120,7 @@ int main(int argc, char **argv) {
   uint32_t *commands, *vertexMemory, *textureMemory;
   uint32_t hashWords = 2166136261u, words = 0, parts = 0, again = 0, differ = 0, reasonFirst = 0;
   int play;
+  uint32_t version;
   if (argc < 2 || (f = fopen(argv[1], "rb")) == NULL) { fprintf(stderr, "usage: raster-replay RECORDING [PART_WORDS [PLAYS]]\n"); return 2; }
   fseek(f, 0, SEEK_END);
   size = (size_t)ftell(f);
@@ -127,7 +129,7 @@ int main(int argc, char **argv) {
   if (fread(file, 1, size, f) != size) { fprintf(stderr, "replay: short read\n"); return 2; }
   fclose(f);
   data = file;
-  if (get32() != 0x58524331 || get32() != 1) { fprintf(stderr, "replay: not a recording (XRC1, 1)\n"); return 2; }
+  if (get32() != 0x58524331 || ((version = get32()) != 1 && version != 2)) { fprintf(stderr, "replay: not a recording (XRC1, 1 or 2)\n"); return 2; }
   frame = get32();
   stateWords = get32();
   rasterWords = get32();
@@ -147,6 +149,15 @@ int main(int argc, char **argv) {
   xenos_raster_convert_blocks = (int)get32();
   xenos_raster_strip_margin = get32();
   xenos_raster_strip_limit = get32();
+  if (version >= 2) {                                /* r46x: the border settings (conf `border`) */
+    xenos_texture_border_gpu = (int)get32();
+    xenos_texture_border_black = get32();
+  } else {                                           /* version 1 did not record them: RASTER_REPLAY_BORDER as conf `border` (0, 1, 2) */
+    const char *b = getenv("RASTER_REPLAY_BORDER");
+    const int border = b != NULL ? atoi(b) : 0;
+    xenos_texture_border_gpu = border != 0;
+    xenos_texture_border_black = border == 2 ? 0xFF000000u : 0;
+  }
   xenos_raster_clock = NULL;
   if (get32() != 'B') { fprintf(stderr, "replay: no begin\n"); return 2; }
   width = get32(); height = get32(); pictured = get32(); bgAddress = get32(); bgRowBytes = get32(); bgRowsTop = get32();
@@ -181,9 +192,10 @@ int main(int argc, char **argv) {
     }
     c->answer = get32();
   }
-  printf("recording: frame %u, %ux%u, %u calls, picture %u; settings mip %d shared %d keep %d blocks %d margin %u limit %u; part %u words\n",
+  printf("recording: frame %u, %ux%u, %u calls, picture %u; settings mip %d shared %d keep %d blocks %d margin %u limit %u border %d %08x; part %u words\n",
          frame, width, height, calls, pictured, xenos_raster_mip_gpu, xenos_raster_rgb_shared, xenos_raster_keep_constants,
-         xenos_raster_convert_blocks, xenos_raster_strip_margin, xenos_raster_strip_limit, partWords);
+         xenos_raster_convert_blocks, xenos_raster_strip_margin, xenos_raster_strip_limit, xenos_texture_border_gpu,
+         xenos_texture_border_black, partWords);
   zeros = calloc(16u << 20, 1);
   commands = malloc(partWords * 4 + 64);
   vertexMemory = malloc(32u << 20);
