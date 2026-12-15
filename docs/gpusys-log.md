@@ -10,6 +10,52 @@ and `xenos_types.h`, the archive's plist keys of the two Xenos kexts, and `docs/
 
 Newest first. Clock times from `date`.
 
+## 2026-12-15, 17:29 to 17:32: readings for Quake 3's full-screen start (the lead's decision 56, (2) and (3))
+
+Sources: our `XenonFramebufferTest.cpp` (the default's framebuffer, `4cd97a61` in XL3S.MKE) and Apple's IOGraphics
+179.2.1. The lead matched that tag to the Xbox's IOGraphicsFamily 1.4.2 on 12-07; it is saved as text in `gpu-work/web/`.
+Nothing on the Xbox was changed; one look found no "native HDMI" line in its system logs.
+
+- **(2) The mode list.**
+  - Mode 100 is 1920 x 1080 at 60 Hz, 32-bit direct (masks 0xFF0000, 0xFF00, 0xFF), rowBytes 7,680. It is valid, safe
+    and the default.
+  - Mode 101 is 1280 x 720, valid, offered only when the firmware's HDMI profile in `/chosen` and the live scan-out
+    registers pass `prepareNativeModes`' check. It ran once, on 2026-11-30 (gpu-driver-plan 3a).
+  - Whether today's default offers it is **not known**. The boot's "native HDMI switching available/disabled" line
+    would show it, but l3s's boots lose their early lines. A `CGDisplayAvailableModes` list from a small tool would show
+    it at any time.
+  - There is no 640 x 480 or other mode, so r_mode 3 finds no matching mode. Only r_mode -1 with 1920 x 1080 (or
+    1280 x 720 if offered) matches.
+- **A switch to the current mode, by source:**
+  - `IOFramebuffer::extSetDisplayMode` always calls our `setDisplayMode`; there is no same-mode test in 179.2.1. Our
+    `setDisplayMode` returns success at once for `mode == currentMode` and touches no register.
+  - Around it, IOFramebuffer delivers `kIOFBNotifyDisplayModeWillChange`. If this framebuffer is still the console, it
+    calls `setConsoleInfo(kPEDisableScreen)`. It then runs `setupForCurrentConfig`, which re-reads the mode, the pixel
+    information and the aperture. None of our drivers registers for framebuffer notifications.
+  - So the scan-out is not touched, and a full-screen test attached at the time goes on.
+  - Whether CoreGraphics calls the kernel at all for a switch to the current mode is **not known** (closed source). A
+    log line in our `setDisplayMode` would show it.
+- **A switch to 720p while attached:** `applyScanout` writes the timing and the surface's end Y. XenosGPU's tick then
+  finds `tiledTestMode()` false (active height 720) and ends the test with "the display changed under it". In 720p the
+  attach is refused for the same reason. So the full-screen path as built needs 1920 x 1080.
+- **(3) CGDisplayCapture**, as far as IOGraphics shows it, reaches the framebuffer as
+  `setAttribute(kIOCapturedAttribute)`. Our framebuffer does not override it, so IOFramebuffer's own code answers:
+  - The bit `kIOCaptureDisableDisplayChange` sets `captured` on this framebuffer and its dependents. The flag only holds
+    back connection-change handling (`checkConnectionChange`), and we have no connection-change interrupt.
+  - The bit `kIOCaptureDisableDisplayDimming` goes to the power root domain's `setAggressiveness`.
+  - On release, IOFramebuffer asks `getAttributeForConnection(0, kConnectionChanged)` (our class does not override it;
+    the base answers unsupported) and then `checkConnectionChange`, which does nothing with no change counted.
+  - The answer is success. **By source, capture asks nothing of our code and cannot fail there.**
+  - The header's only duty for a driver (disable hot-plug interrupts while captured) does not apply: we have none.
+  - What WindowServer does around the call (a shielding window, the other programs' drawing) is closed and **not
+    known** from source. A capture and a release by a small tool on the Xbox, with WindowServer's PID and the screen
+    before and after, would show it.
+- **gpu's needs (`coordination/notes/gpusys.md`, 17:24) against the attach as built** (answered in
+  `coordination/notes/gpu.md`):
+  - The call, the format, the tiling, the present and the end match what gpu asks for.
+  - The one gap: the attach gives GPU addresses only, no CPU mapping of the shown buffer. The App GLD's copy path would
+    need it; a resolve by the GPU does not.
+
 ## 2026-12-15, 17:02 to 17:28: the full-screen test built (fs1); archive XFT1.MKE checked by Tiger; queue row 173
 
 - Basis: the owner's words of 16:37:54 ("just for a test, it doesn't need to go live") and the lead's GO on the plan
