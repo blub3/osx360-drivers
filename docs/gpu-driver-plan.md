@@ -133,6 +133,26 @@ The tasks of `docs/GPU-DRIVER-ROADMAP.md`. Update a row exactly as the rows abov
 
 Newest first.
 
+### 2026-12-15 09:40–10:00: r46h (background last) and r46i (C's counting with half the emits) on the host
+
+- **r46h** (`82bced8`) `background last`: after a GPU frame the drawable holds its picture, and with rows top the resolved
+  picture in GPU memory is word for word the converted background (the same tiling and pitch, ARGB words). The glue keeps
+  two pictures and alternates; the background is read from the last one while nothing else wrote the drawable (no Apple
+  frame, no move, no Apple drawing before a clear: the new hook appleDrew) and 64 sampled pixels match; else converted as
+  before. test-raster: the background phases again from the drawable's words in the resolve's layout, the texture place
+  spoilt: 113 frames, all GL's; a fetch ignoring it fails. Saves row 161 (c)'s 80 ms of build if it holds on the Xbox.
+- **r46i** (`b8f6b57`): the hooks' 33 us a call is, by the host's profile, almost all C's strip counting: each strip's
+  batch was emitted twice and the band's own words once more per strip. Now one emit per strip, and the band's own words
+  bounded once a frame (the state emitted whole), exact only where the bound would not fit: the same decisions, test-raster's
+  output line for line; emitBatch calls 2.0 M -> 1.15 M, stripOwn 102 k -> 47.5 k.
+- **G5:** r46i building (09:56; r46h's build stopped, r46i holds it).
+- **Next step:**
+  1. G5 r46i, then queue 165 (one run: row 161 (c) with `background last`; the frames below the text must be row 161 (c)'s
+     byte for byte; build at most 20 ms, hooks at most 50 ms).
+  2. Then by the numbers: the hooks' emit counted without writing (most of emitBatch is shader code and constants written
+     only to be counted), or the frame's build, wait and copy on a second processor (one frame late).
+  3. Frame 4's band over two submissions.
+
 ### 2026-12-15 09:24–09:36: queue 161 on r46g: the shadow was half a second; Quake 3 at 302 ms a frame on the GPU path
 
 - **Queue 161** (four timedemo runs on r46g, boot 08:17:13, HEALTH PASS 09:34:56): PASS (1) to (7) and (9); (8) FAIL as
@@ -155,7 +175,7 @@ Newest first.
   build, copy and background leaves at best about 140 ms a frame (7 a second) on this path; the rest is Apple's GLEngine
   and our hooks per call. 30 a second needs the hooks' 33 us a call cut and much of GLEngine's work bypassed. To be
   weighed with the lead.
-- **Next step:**
+- **Was next step:**
   1. The background without conversion: when the drawable still holds this context's last GPU picture (no Apple frame or
      move since), draw the background from that picture in GPU memory (80 ms a frame).
   2. The hooks: where 33 us a call go (1,784 calls a frame), timed by part on the host and the G5.
