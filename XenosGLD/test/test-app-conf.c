@@ -205,6 +205,14 @@ int main(void) {
          c.badLine == 3, "r36: background maybe is a bad line", (long)c.badLine, 3);
   expect(xenos_app_conf_parse("program /Users/Shared/gl-check\nrows top\ncensus 3\n", P, &c) == XAC_OK && c.census == 3,
          "r29: census 3", (long)c.census, 3);
+  expect(xenos_app_conf_parse("program /Users/Shared/gl-check\nrows top\n", P, &c) == XAC_OK && c.fullScreen == 0,
+         "r46v: full screen off by default", (long)c.fullScreen, 0);
+  expect(xenos_app_conf_parse("program /Users/Shared/gl-check\nrows top\nfullscreen on\n", P, &c) == XAC_OK && c.fullScreen == 1,
+         "r46v: fullscreen on", (long)c.fullScreen, 1);
+  expect(xenos_app_conf_parse("program /Users/Shared/gl-check\nrows top\nfullscreen 300\n", P, &c) == XAC_OK && c.fullScreen == 300,
+         "r46v: fullscreen 300", (long)c.fullScreen, 300);
+  expect(xenos_app_conf_parse("program /Users/Shared/gl-check\nrows top\nfullscreen 0\n", P, &c) == XAC_BAD_LINE,
+         "r46v: fullscreen 0 refused", (long)c.fullScreen, 0);
   expect(xenos_app_conf_parse("program /Users/Shared/gl-check\nrows top\nrecord 20\n", P, &c) == XAC_OK && c.record == 20,
          "r46s: record 20", (long)c.record, 20);
   expect(xenos_app_conf_parse("program /Users/Shared/gl-check\nrows top\nrecord 0\n", P, &c) == XAC_BAD_LINE,

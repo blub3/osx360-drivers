@@ -245,7 +245,8 @@ done
 for f in xenos_bands xenos_band_tests; do gcc $sdk -std=gnu99 -O2 $I -c -o "$out/app/$f.o" "$1/libxenos/$f.c"; done
 gcc $sdk -bundle -Wl,-exported_symbols_list,"$src/exports.txt" -framework IOKit -framework CoreFoundation -o "$out/GLDriverXenosApp" \
   "$out/stubs.o" "$out/slots.o" "$out/app_stubs.o" "$out"/app/*.o "$check"/xenos_gld_state.o "$check"/xenos_cmd.o "$check"/xenos_state.o \
-  "$check"/xenos_shader.o "$check"/xenos_vertex_tests.o "$check"/xenos_edram.o "$check"/xenos_client.o "$check"/XenosCommandCheck.o
+  "$check"/xenos_shader.o "$check"/xenos_vertex_tests.o "$check"/xenos_edram.o "$check"/xenos_client.o "$check"/XenosCommandCheck.o \
+  "$check"/xenos_2d.o "$check"/xenos_2d_probe.o   # r46v: the full-screen copy
 nm -u "$out/GLDriverXenosApp" | grep -v "^_\(dyld\|_\)" > "$out/app/undefined.txt" || true
 gcc $sdk -std=gnu99 -Wall -Wextra -O2 $I -o "$out/t/test-app-conf" "$src/test/test-app-conf.c" "$out/app/xenos_app_conf.o" \
   "$out/app/xenos_bands.o" "$out/app/xenos_band_tests.o" "$check"/xenos_cmd.o "$check"/xenos_state.o "$check"/xenos_shader.o \
@@ -263,7 +264,8 @@ for f in xenos_gld_app xenos_gld_app_gpu; do gcc $sdk -std=gnu99 -Wall -Wextra -
 gcc $sdk -bundle -Wl,-exported_symbols_list,"$src/exports.txt" -framework IOKit -framework CoreFoundation -o "$out/GLDriverXenosAppG" \
   "$out/stubs.o" "$out/slots.o" "$out/app_stubs.o" $(ls "$out"/app/*.o | grep -v -e /alog.o -e /xenos_gld_app.o -e /xenos_gld_app_gpu.o) "$out"/app-g/*.o \
   "$check"/xenos_gld_state.o "$check"/xenos_cmd.o "$check"/xenos_state.o \
-  "$check"/xenos_shader.o "$check"/xenos_vertex_tests.o "$check"/xenos_edram.o "$check"/xenos_client.o "$check"/XenosCommandCheck.o
+  "$check"/xenos_shader.o "$check"/xenos_vertex_tests.o "$check"/xenos_edram.o "$check"/xenos_client.o "$check"/XenosCommandCheck.o \
+  "$check"/xenos_2d.o "$check"/xenos_2d_probe.o   # r46v: the full-screen copy
 nm -u "$out/GLDriverXenosAppG" | grep -v "^_\(dyld\|_\)" | diff - "$out/app/undefined.txt" > /dev/null && echo "app G: PASS, the same imports as GLDriverXenosApp" || echo "app G: FAIL, other imports"
 
 # The rectangle build (r1): on GLDriver, the rectangle limit raised, drawings kept from GLDriver, a CPU painter.

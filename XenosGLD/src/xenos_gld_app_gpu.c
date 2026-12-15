@@ -6,6 +6,8 @@
 #include "xenos_app_engine.h"
 #include "xenos_client.h"
 #include "xenos_cmd.h"
+#include "xenos_2d.h"
+#include "XenosGPUProtocol.h"   /* r46v: the screen operations */
 #include "XenosCommandCheck.h"
 #include <fcntl.h>
 #include <stdio.h>
@@ -64,6 +66,20 @@ static XenosBuffer work, picture;    /* work: commands, then vertices */
    was copied into; valid only while nothing but that copy has written the drawable since (no Apple frame, no move, no Apple
    drawing outside a frame); drew: a GPU frame was copied since the last frame end */
 static XenosBuffer pictureOld;
+
+/* r46v (the lead, 12-15 18:39: Quake 3's picture on the whole screen): with `fullscreen on` each GPU frame's picture is copied
+   by the GPU, stretched (bilinear) to 1440 x 1080 in the middle of the 1920 x 1080 screen (the frame's 4:3; black at the
+   sides), into the back buffer of XenosGPU's full-screen attach (gpusys, rows 173 and 175: two scanout buffers, Present(fence)
+   flips at the first blank after the fence and gives the next back buffer; detach, the client's close or 3 s without a
+   present bring the desktop back by themselves), instead of the CPU's copy into the drawable. The attach is made at the first
+   GPU frame; a refusal or a failed present ends the try for the process (the CPU copy as before). */
+#ifndef kXenosFullScreenAttach
+#define kXenosFullScreenAttach 1u
+#endif
+enum { kFsWidth = 1920, kFsHeight = 1080, kFsCommands = 64 << 10, kFsBytes = (64 << 10) + XENOS_2D_SCRATCH };
+static XenosBuffer fsBuffer;
+static int fsState;                  /* 0 not tried, 1 attached, -1 given up */
+static uint32_t fsBack, fsFrames, fsSeen;
 static struct { uint32_t context, address, width, height, rowBytes; int valid, drew; } last;
 static uint32_t lastUsed, lastDiffers;
 static XenosBuffer textures;         /* A1b: the frame's texture levels (grown, kept) */
@@ -316,6 +332,66 @@ static uint32_t nowMicroseconds(void) {
 }
 
 /* Build, submit and wait part by part, then copy the picture into the drawable. 0: done. */
+/* r46v: picture (the frame just drawn, tiled ARGB, width x height, rows top) onto the full screen; 1 if presented */
+static int fullScreenFrame(uint32_t width, uint32_t height) {
+  Xenos2DSurface src, dst;
+  Xenos2DScratch scratch;
+  Xenos2DOp op[3];
+  XenosCmd cmd;
+  uint32_t o, c, chunks, slot = 0, sequence = 0, reason = 0, word = 0, next = 0, inner, left;
+  kern_return_t kr;
+  if (fsState < 0) return 0;
+  if (fsState == 0 && ++fsSeen < (uint32_t)conf.fullScreen) return 0;   /* attach at the N-th GPU frame (after the level load) */
+  if (fsBuffer.size == 0 && xenos_alloc(&client, kFsBytes, &fsBuffer) != KERN_SUCCESS) {
+    memset(&fsBuffer, 0, sizeof fsBuffer);
+    fsState = -1;
+    note("app fullscreen no memory", kFsBytes, 0);
+    return 0;
+  }
+  if (fsState == 0) {
+    kr = xenos_screen(&client, kXenosGPUScreenAttach, kXenosFullScreenAttach, &fsBack);
+    if (kr != KERN_SUCCESS) { fsState = -1; note("app fullscreen attach refused", (uint32_t)kr, fsBack); return 0; }
+    fsState = 1;
+    note("app fullscreen attached", fsBack, 0);
+  }
+  if (!xenos_2d_surface_init(&src, picture.gpu, width, height) || !xenos_2d_surface_init(&dst, fsBack, kFsWidth, kFsHeight)) return 0;
+  dst.format = XENOS_2D_SCANOUT;
+  inner = width * kFsHeight / height;                /* the frame's shape at the screen's height */
+  if (inner > kFsWidth) inner = kFsWidth;
+  left = (kFsWidth - inner) / 2;
+  memset(op, 0, sizeof op);
+  op[0].kind = op[1].kind = XENOS_2D_FILL;
+  op[0].dst = op[1].dst = op[2].dst = dst;
+  op[0].color = op[1].color = 0xFF000000u;
+  op[0].rect.right = left; op[0].rect.bottom = kFsHeight;
+  op[1].rect.left = left + inner; op[1].rect.right = kFsWidth; op[1].rect.bottom = kFsHeight;
+  op[2].kind = XENOS_2D_COPY;
+  op[2].src = src;
+  op[2].rect.left = left; op[2].rect.right = left + inner; op[2].rect.bottom = kFsHeight;
+  op[2].scaled = op[2].linear = 1;
+  op[2].ds = (float)width / inner;
+  op[2].dt = (float)height / kFsHeight;
+  xenos_cmd_init(&cmd, (uint32_t *)fsBuffer.cpu, xenos_submit_words(&client) < kFsCommands / 4 ? xenos_submit_words(&client) : kFsCommands / 4);
+  for (o = 0; o < 3; o++) {
+    if (op[o].rect.left >= op[o].rect.right) continue;   /* no side bars at 16:9 */
+    chunks = xenos_2d_chunks(&op[o]);
+    if (chunks == 0 || slot + chunks > XENOS_2D_MAX_CHUNKS) { note("app fullscreen chunks", o, chunks); return 0; }
+    scratch.gpu = fsBuffer.gpu + kFsCommands + slot * XENOS_2D_SCRATCH_CHUNK;
+    scratch.cpu = fsBuffer.cpu + (kFsCommands + slot * XENOS_2D_SCRATCH_CHUNK) / 4;
+    for (c = 0; c < chunks; c++)
+      if (!xenos_2d_record(&cmd, &op[o], c, &scratch)) { note("app fullscreen record", o, c); return 0; }
+    slot += chunks;
+  }
+  if (cmd.overflow) { note("app fullscreen overflow", cmd.count, 0); return 0; }
+  kr = xenos_submit(&client, &fsBuffer, 0, cmd.count, &sequence, &reason, &word);
+  if (kr != KERN_SUCCESS) { fsState = -1; note("app fullscreen submit refused", reason, word); return 0; }
+  kr = xenos_screen(&client, kXenosGPUScreenPresent, sequence, &next);
+  if (kr != KERN_SUCCESS) { fsState = -1; note("app fullscreen present failed", (uint32_t)kr, fsFrames); return 0; }
+  fsBack = next;
+  fsFrames++;
+  return 1;
+}
+
 static int draw(uint32_t context, XenosRaster *r) {
   uint32_t tBuild = 0, tWait = 0, parts = 0, t0 = 0, t1, tAgain = 0, again = 0;
   int placing = 0, written = 0;        /* r46: xtp_place called; the textures not placed converted */
@@ -373,7 +449,10 @@ static int draw(uint32_t context, XenosRaster *r) {
     if (conf.cacheMiB) { xtp_place(&place, r, textures.gpu, textures.size); placing = 1; }   /* r46 */
   }
   if (conf.backgroundLast) {                         /* r46: the background from the last picture, if the drawable still holds it */
-    if (r->background && last.valid && conf.rowsTop && last.context == context && last.address == d.address &&
+    if (fsState == 1 && r->background && last.valid && last.context == context && last.width == r->width && last.height == r->height) {
+      m.backgroundGpu = pictureOld.gpu;              /* r46v: on the whole screen the last GPU picture is the background */
+      lastUsed++;
+    } else if (r->background && last.valid && conf.rowsTop && last.context == context && last.address == d.address &&
         last.width == r->width && last.height == r->height && last.rowBytes == d.rowBytes) {
       if (xenos_app_picture_matches(&plan, pictureOld.cpu, (const uint8_t *)(uintptr_t)d.address, d.rowBytes, conf.rowsTop, 64)) {
         m.backgroundGpu = pictureOld.gpu;
@@ -434,7 +513,9 @@ static int draw(uint32_t context, XenosRaster *r) {
     framesTold++;
   }
   if (conf.times) t0 = nowMicroseconds();
-  if (conf.copyBlock) xenos_app_copy_picture_shared(&plan, picture.cpu, (uint8_t *)(uintptr_t)d.address, d.rowBytes, conf.rowsTop);   /* r46k */
+  if (conf.fullScreen && conf.rowsTop && fullScreenFrame(r->width, r->height)) {
+    /* r46v: on the whole screen; the drawable is not written (the window behind keeps an older picture) */
+  } else if (conf.copyBlock) xenos_app_copy_picture_shared(&plan, picture.cpu, (uint8_t *)(uintptr_t)d.address, d.rowBytes, conf.rowsTop);   /* r46k */
   else xenos_app_copy_picture(&plan, picture.cpu, (uint8_t *)(uintptr_t)d.address, d.rowBytes, conf.rowsTop);
   if (conf.backgroundLast) {                         /* r46: this picture is the last one; the next frame resolves into the other */
     const XenosBuffer was = picture;

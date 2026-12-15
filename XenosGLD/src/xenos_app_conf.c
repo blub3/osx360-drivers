@@ -29,7 +29,7 @@ XenosAppConfReason xenos_app_conf_parse(const char *text, const char *program, X
   uint32_t n = 0;
   memset(out, 0, sizeof *out);
   out->enter = 2; out->backoff = 256; out->forgive = 64;
-  out->textures = 0; out->nearest = 0; out->zscale = 1; out->homogeneous = 0; out->census = 0; out->record = 0; out->background = 0; out->mipmaps = 0; out->times = 0; out->border = 0; out->rgbShared = 0; out->keepConstants = 0; out->uploadsOnce = 0; out->convertTile = 0; out->copyBlock = 0; out->depthGpu = 0; out->cacheMiB = 0; out->captures = 0; out->margin = 64; out->backgroundLast = 0; out->copiers = 1; out->count = 0; out->submitKernel = 0;
+  out->textures = 0; out->nearest = 0; out->zscale = 1; out->homogeneous = 0; out->census = 0; out->record = 0; out->fullScreen = 0; out->background = 0; out->mipmaps = 0; out->times = 0; out->border = 0; out->rgbShared = 0; out->keepConstants = 0; out->uploadsOnce = 0; out->convertTile = 0; out->copyBlock = 0; out->depthGpu = 0; out->cacheMiB = 0; out->captures = 0; out->margin = 64; out->backgroundLast = 0; out->copiers = 1; out->count = 0; out->submitKernel = 0;
   while (*text) {
     const char *end = strchr(text, '\n');
     size_t len = end ? (size_t)(end - text) : strlen(text);
@@ -90,6 +90,12 @@ XenosAppConfReason xenos_app_conf_parse(const char *text, const char *program, X
       if (!strcmp(value, "on")) out->background = 1, out->backgroundLast = 0;
       else if (!strcmp(value, "last")) out->background = 1, out->backgroundLast = 1;   /* r46 (G-2) */
       else if (!strcmp(value, "off")) out->background = 0, out->backgroundLast = 0;
+      else { out->badLine = n; return XAC_BAD_LINE; }
+    } else if (!strcmp(word, "fullscreen")) {           /* r46v */
+      uint32_t at = 0;
+      if (!strcmp(value, "on")) out->fullScreen = 1;
+      else if (!strcmp(value, "off")) out->fullScreen = 0;
+      else if (number(value, &at) && at >= 1 && at <= 1000000) out->fullScreen = (int)at;   /* attach at GPU frame N */
       else { out->badLine = n; return XAC_BAD_LINE; }
     } else if (!strcmp(word, "times")) {                /* r40 */
       if (!strcmp(value, "on")) out->times = 1;
