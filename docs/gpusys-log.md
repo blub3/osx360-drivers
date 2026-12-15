@@ -10,6 +10,38 @@ and `xenos_types.h`, the archive's plist keys of the two Xenos kexts, and `docs/
 
 Newest first. Clock times from `date`.
 
+## 2026-12-15, 16:34 to 17:00: queue row 170 on `sl1`, the surface log: 0 further surface clients; PASS
+
+- The owner's go "I am ready, go ahead." (16:34:15, the lead's record). The lead staged `sl1` (`SL1.ELF`, `XSL1.MKE`
+  `9ecca299…`); the owner's eject; SSH 16:37:33; three processors. gpusys looked under its claim (16:38:43 to 16:42:59,
+  16:59:07 to 16:59:35); `gpu` ran `q3.sh` and level 2 r19 under its own claim. Raw records: `gpu-work/gpusys-row170`.
+- P1 PASS:
+  - Versions: XenosAccel 0.0.5d1 and XenosGPU 0.0.5. The row named XenosGPU "0.0.6d2", which was my error: the
+    archive carries `XL3S.MKE`'s XenosGPU, as composed and checked.
+  - The "surface log on" line was lost with the start's early lines, as usual on this default.
+  - The log is shown on by "surface log: open 1, WindowServer 1602: the held surface client" and the held surface's ID
+    0x1, mode 0x24 (16:53:25, level 2 on).
+  - HEALTH PASS at 16:39:21 and 16:59:35: 31 runs, 0 failed, crash logs 20 both times.
+- P2 PASS:
+  - No panic or hang.
+  - WindowServer was pid 60 through part A and 1602 through part B (only `gpu`'s GUI restarts), then 2819.
+  - 0 new XenosGPU stall lines (32 from earlier boots); 3 surface log lines in all.
+- P3 PASS: there was nothing to close.
+- Part A, level 2 off:
+  - Chess was opened, moved three times and covered twice by the owner.
+  - Quake 3 (Apple's renderer, windowed) could not be moved: the game holds the pointer. It was covered with Safari.
+  - **No client of any type was opened on XenosAccel before 16:53:25**: WindowServer's surface then was open number 1,
+    and the number counts every `newUserClient` call (`XenosAccel.cpp:451`).
+- Part B, level 2 on (Chess; Quake 3 with the App GLD r46p):
+  - **No further surface client.** That line is not under the 8-line budget (`XenosAccel.cpp:428-431`).
+  - Opens of other types are not shown: decision 34's 8 per-client lines were used up at 16:53:29.
+  - Both program windows were empty on level 2 (Chess white; Quake 3 "No picture"). That is `gpu`'s side: nothing went
+    through XenosAccel.
+  - The held surface closed after 707 calls at the GUI restart (16:58:35). After level 2's removal WindowServer opened
+    no surface.
+- Decision rule of the row: Tiger's WindowServer does not bind an accelerator surface for a program's GL window with our
+  XenosAccel as it is. The surface route waits; the smaller route of `docs/gpusys-app-present.md` stands.
+
 ## 2026-12-15, 15:57 to 16:04: a Linux driver's rules; switching the scan-out address (section 6)
 
 - The lead's two items after decision 54, read in source, nothing saved or run: `github.com/arelyx/xenos-linux-gpu`
@@ -328,11 +360,10 @@ Newest first. Clock times from `date`.
 
 ## Next step
 
-Wait for the lead's check of the surface log's archive (`9ecca299…`) and of the name `XSL1.MKE`; the lead stages it
-and puts row 170 to the owner. Section 6 (the Linux driver's rules, the scan-out address) waits for the lead's reading;
-(g) and (h) need `gpu`'s answers first. At the sitting: the run sheet of row 170, then read the XenosAccel lines. The proposals of
-decision 53 (the kernel's time split, a short poll in `waitFence`, a present tick retried soon) and (d) to (f) wait for
-the lead's word and the next kernel build.
+Row 170 is done (`sl1` still running; the lead's restart into `gs1` next). Next: the owner's words of 16:37:54 ("You can
+do the kernel work for full screen in parallel, just for a test, it doesn't need to go live"): proposal (k) becomes a
+test build, off by default, never for the default. Plan it first and send the plan to the lead. For any repeat of row
+170: a count of clients by type (or a larger `XenosAccelLogLines`) so that opens of other types are shown too.
 
 Also open: fix `gs1-part0.sh`'s ioreg line for any repeat of part 0 (Tiger's ioreg has no `-r` or `-d`, and it stops
 at the IODTNVRAM entry before XenosGPU anyway: rely on the tool's own registry read).
