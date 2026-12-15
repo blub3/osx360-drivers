@@ -10,7 +10,7 @@ and `xenos_types.h`, the archive's plist keys of the two Xenos kexts, and `docs/
 
 Newest first. Clock times from `date`.
 
-## 2026-12-15, 14:42 to 14:51: part 1 of queue row 166 on gs1: FAIL by its criteria (no hang, nothing lost)
+## 2026-12-15, 14:42 to 14:50: part 1 of queue row 166 on gs1: FAIL by its criteria (no hang, nothing lost)
 
 - State: `gs1` (`XGS1.MKE` `8721af6e…`), the eject start of 14:40:50 (the owner's "Go" 14:36:32, the lead's record),
   three processors, stallbeacon running (pid 272; decision 51). The boot before: `l3t`, 13:28:23.
@@ -38,7 +38,7 @@ Newest first. Clock times from `date`.
 - Script mistakes found by the run: Tiger's `date` has no `-j` (the time stamps were empty, so 8 passed wrongly and
   2b had no groups); 4-7 and 12 read the other tool's PASS line. Fixed in `2886c98` (awk; tested with the G5's awk
   and behind the fakes in three cases).
-- The results went to the lead at 14:48 in one message.
+- The results went to the lead in one message, between 14:46:53 and 14:49:51 (`date` before and after).
 
 ## 2026-12-15, 13:13 to 13:22: part 1's run script; the client half (the lead's message of 13:13)
 
