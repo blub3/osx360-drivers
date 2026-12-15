@@ -1,0 +1,150 @@
+/*
+ * test-full-screen.cpp: the full-screen test's state (XenosFullScreen.h) on the host. No Xbox needed.
+ *   c++ -Wall -Wextra -I XenosGPU/src -o /tmp/test-full-screen XenosGPU/test/test-full-screen.cpp && /tmp/test-full-screen
+ * Covers: the watchdog key's clamp; the compare's places; attach; Present's answers (bad fence, busy, after the way back
+ * began); flips alternate the two buffers; the watchdog exactly at its time, also with a flip pending and across the time
+ * base's wrap; the way back in one step (the second buffer shown) and in two (the desktop's buffer shown), waiting for a
+ * drained ring and for each fence; the forced end after the limit; the compare's three answers; the longest wait for a
+ * blank. The kernel's own glue (XenosGPU_FullScreen.cpp) is checked by the G5's build and on the Xbox.
+ */
+#include "../src/XenosFullScreen.h"
+#include <stdio.h>
+
+static unsigned failures, checks;
+
+static void check(bool ok, const char *what) {
+  checks++;
+  if (!ok) {
+    failures++;
+    printf("FAIL: %s\n", what);
+  }
+}
+
+static const uint32_t T = 50000;              // ticks a millisecond
+static const uint32_t kDesktop = 0x1F800000u, kSecond = 0x0F800000u;
+
+int main() {
+  XenosFullScreen fs;
+
+  // The key.
+  check(xenosFullScreenWatchdogMS(0, 0) == 3000, "no key: 3000 ms");
+  check(xenosFullScreenWatchdogMS(0, 99999) == 3000, "no key, any value: 3000 ms");
+  check(xenosFullScreenWatchdogMS(1, 0) == 500 && xenosFullScreenWatchdogMS(1, 499) == 500, "below 500: 500");
+  check(xenosFullScreenWatchdogMS(1, 500) == 500 && xenosFullScreenWatchdogMS(1, 1234) == 1234, "in range: as given");
+  check(xenosFullScreenWatchdogMS(1, 30000) == 30000 && xenosFullScreenWatchdogMS(1, 30001) == 30000, "above 30000: 30000");
+
+  // The places.
+  check(xenosFullScreenPlace(0) == 518400 && xenosFullScreenPlace(1) == 2592000 && xenosFullScreenPlace(2) == 4665600 &&
+        xenosFullScreenPlace(3) == 6739200, "places at 1/16, 5/16, 9/16, 13/16");
+  for (uint32_t p = 0; p < kXenosFullScreenPlaces; p++) {
+    check(xenosFullScreenPlace(p) % 16 == 0 &&
+          xenosFullScreenPlace(p) + 4 * kXenosFullScreenPlaceWords <= kXenosFullScreenFrameBytes, "a place inside the frame");
+  }
+
+  // Attach and present.
+  fs.reset();
+  check(fs.present(1, 1, 0) == XenosFullScreen::Gone, "present before attach: gone");
+  check(fs.next(0, true, true) == XenosFullScreen::None, "off: nothing to do");
+  uint32_t now = 1000;
+  fs.attach(kDesktop, kSecond, now, 3000 * T, 200 * T, false);
+  check(fs.on && fs.front == kDesktop && fs.back() == kSecond, "attach: the desktop shown, the second buffer back");
+  check(fs.present(0, 5, now) == XenosFullScreen::BadFence, "fence 0: bad");
+  check(fs.present(6, 5, now) == XenosFullScreen::BadFence, "a fence not yet given: bad");
+  check(!fs.pending && fs.presents == 0, "bad fences change nothing");
+  check(fs.next(now, true, false) == XenosFullScreen::None, "nothing pending: nothing to do");
+  now += 16 * T;
+  check(fs.present(5, 5, now) == XenosFullScreen::OK && fs.pending && fs.target == kSecond, "present: a flip to the second");
+  check(fs.present(5, 5, now) == XenosFullScreen::Busy && fs.busy == 1, "a second present before the flip: busy");
+  check(fs.next(now, false, false) == XenosFullScreen::None, "fence not done: wait");
+  check(fs.next(now + T, false, true) == XenosFullScreen::Flip, "fence done: flip");
+  check(fs.next(now + 3 * T, false, true) == XenosFullScreen::Flip, "flip not yet taken: flip again");
+  check(!fs.flipped(now + 6 * T) && fs.front == kSecond && fs.back() == kDesktop && fs.flips == 1, "flipped to the second");
+  check(fs.longestWait == 5 * T, "the wait for a blank, from the fence seen done to the flip: 5 ms");
+  now += 20 * T;
+  check(fs.present(6, 6, now) == XenosFullScreen::OK && fs.target == kDesktop, "next present: a flip to the desktop's buffer");
+  check(fs.next(now, true, true) == XenosFullScreen::Flip, "flip");
+  check(!fs.flipped(now + T) && fs.front == kDesktop && fs.flips == 2, "flipped back to the desktop's buffer");
+  check(fs.longestWait == 5 * T, "a shorter wait does not replace the longest");
+
+  // The watchdog: from the last present, exactly at its time.
+  const uint32_t last = now;
+  check(fs.next(last + 3000 * T - 1, true, false) == XenosFullScreen::None, "watchdog: not a tick early");
+  check(fs.next(last + 3000 * T, true, false) == XenosFullScreen::Watchdog, "watchdog: at 3000 ms");
+  check(fs.present(7, 7, last + 100 * T) == XenosFullScreen::OK, "a present (the fence never completes)");
+  check(fs.next(last + 100 * T + 2999 * T, false, false) == XenosFullScreen::None, "watchdog with a flip pending: not yet");
+  check(fs.next(last + 100 * T + 3000 * T, false, false) == XenosFullScreen::Watchdog, "watchdog with a flip pending");
+
+  // The way back from the desktop's buffer shown: two steps.
+  now = last + 3100 * T;
+  check(fs.end(now) && fs.returning && !fs.pending, "end: the way back begins, the pending flip dropped");
+  check(!fs.end(now), "end twice: nothing");
+  check(fs.present(8, 8, now) == XenosFullScreen::Gone, "present on the way back: gone");
+  check(fs.next(now, false, false) == XenosFullScreen::None, "way back: the ring not drained, wait");
+  check(fs.next(now + T, true, false) == XenosFullScreen::Record, "way back: drained, record the desktop");
+  fs.recorded(9);
+  check(fs.pending && fs.target == kSecond && fs.fence == 9, "step 1: the desktop into the second buffer");
+  check(fs.next(now + 2 * T, true, false) == XenosFullScreen::None, "step 1: its fence not done");
+  check(fs.next(now + 3 * T, true, true) == XenosFullScreen::Flip, "step 1: flip");
+  check(!fs.flipped(now + 10 * T) && fs.front == kSecond && fs.on, "step 1 done: the second buffer shows the desktop");
+  check(fs.flips == 2, "the way back's flips are not the program's");
+  check(fs.next(now + 11 * T, true, false) == XenosFullScreen::Record, "step 2: record");
+  fs.recorded(10);
+  check(fs.target == kDesktop, "step 2: the desktop into its own buffer");
+  check(fs.next(now + 13 * T, true, true) == XenosFullScreen::Flip, "step 2: flip");
+  check(fs.flipped(now + 27 * T) && !fs.on && fs.front == kDesktop && fs.returnSteps == 2, "the way back done in two steps");
+  check(fs.next(now + 28 * T, true, true) == XenosFullScreen::None, "after the way back: nothing");
+
+  // The way back from the second buffer shown: one step; across the time base's wrap.
+  now = 0xFFFFFFFFu - 1000 * T;
+  fs.attach(kDesktop, kSecond, now, 3000 * T, 200 * T, false);
+  check(fs.present(3, 3, now) == XenosFullScreen::OK && fs.next(now, true, true) == XenosFullScreen::Flip, "present, flip");
+  fs.flipped(now + T);
+  check(fs.next(now + 2999 * T, true, false) == XenosFullScreen::None, "wrap: not early");
+  check(fs.next(now + 3000 * T, true, false) == XenosFullScreen::Watchdog, "wrap: the watchdog at 3000 ms");
+  now += 3000 * T;
+  fs.end(now);
+  check(fs.next(now, true, false) == XenosFullScreen::Record, "record");
+  fs.recorded(4);
+  check(fs.target == kDesktop, "one step: the desktop into its own buffer");
+  check(fs.next(now + T, true, true) == XenosFullScreen::Flip && fs.flipped(now + 2 * T) && !fs.on, "the way back in one step");
+
+  // The forced end.
+  now = 5000;
+  fs.attach(kDesktop, kSecond, now, 3000 * T, 200 * T, false);
+  fs.end(now);
+  check(fs.next(now + 199 * T, false, false) == XenosFullScreen::None, "forced: not before 200 ms");
+  check(fs.next(now + 200 * T, false, false) == XenosFullScreen::ForceOff, "forced: at 200 ms, ring busy");
+  fs.recorded(2);
+  check(fs.next(now + 250 * T, true, false) == XenosFullScreen::ForceOff, "forced: at 250 ms, a step pending");
+
+  // The compare.
+  uint32_t words[16];
+  fs.attach(kDesktop, kSecond, 0, 3000 * T, 200 * T, true);
+  check(!fs.wantCompare(), "compare: nothing pending, nothing to read");
+  fs.present(1, 1, 0);
+  check(fs.wantCompare(), "compare: a flip pending, read it");
+  for (int i = 0; i < 16; i++) words[i] = 0x11223344;
+  check(fs.compareWords(words) == XenosFullScreen::Same && !fs.wantCompare(), "one colour: same; read once per flip");
+  fs.flipped(T);
+  fs.present(2, 2, 2 * T);
+  for (int i = 0; i < 16; i++) words[i] = 0x55667788;
+  check(fs.compareWords(words) == XenosFullScreen::Same, "the desktop's buffer: its own first word");
+  fs.flipped(3 * T);
+  fs.present(3, 3, 4 * T);
+  for (int i = 0; i < 16; i++) words[i] = 0x11223344;
+  check(fs.compareWords(words) == XenosFullScreen::Stale && fs.stale == 1, "the second buffer's colour of two flips ago: stale");
+  fs.flipped(5 * T);
+  fs.present(4, 4, 6 * T);
+  for (int i = 0; i < 16; i++) words[i] = 0x99AABBCC;
+  words[13] = 0x55667788;
+  check(fs.compareWords(words) == XenosFullScreen::Mixed && fs.mixed == 1, "one word of another colour: mixed");
+  check(fs.comparisons == 4, "four compares counted");
+  fs.end(7 * T);
+  check(!fs.wantCompare(), "compare: not on the way back");
+  fs.attach(kDesktop, kSecond, 0, 3000 * T, 200 * T, false);
+  fs.present(1, 1, 0);
+  check(!fs.wantCompare(), "compare off: never");
+
+  printf("test-full-screen: %u checks, %u failed: %s\n", checks, failures, failures ? "FAIL" : "PASS");
+  return failures != 0;
+}

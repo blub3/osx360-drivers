@@ -1,0 +1,286 @@
+//
+//  XenosGPU_FullScreen.cpp
+//  The full-screen test (docs/gpusys-fullscreen-test-plan.md; XenosFullScreen.h has the rules). A test build only, never for
+//  the default: nothing here runs unless an administrator client attaches with kXenosFullScreenAttach while the personality
+//  keys XenosGPUScreenTest and XenosGPUFullScreenTest are both true (XenosGPUClient::screen). Until then _fullScreen stays
+//  false, and every path of XenosGPU outside this file is the one of 0.0.6d2 (the places that test _fullScreen are listed
+//  in docs/gpusys-log.md, 2026-12-15).
+//
+//  The state is the screen surface's (B-01: the lease, the owner, _flipOn with _flipTiledTest), so that every other user
+//  of the second buffer stays out while attached, and flipOff(), which a GPU hang, a display change and the stop call,
+//  ends this test as it ends B-01.
+//
+
+#include "XenosGPU.hpp"
+
+static const UInt32 kTicksPerMS = 50000;    // the Xenon time base runs at 50 MHz (as XenosGPU.cpp)
+static const UInt32 kFsHangMS = 2000;       // as kHangMS in XenosGPU.cpp: the present's hang measurement, kept here
+
+static inline UInt32 fsTimeBase(void) {
+  UInt32 value;
+  __asm__ volatile ("mftb %0" : "=r" (value));
+  return value;
+}
+
+//
+// Attach (gated). argument: kXenosFullScreenAttach, with kXenosFullScreenCompare for the read-back. out: the first back
+// buffer (the second scanout buffer). The conditions are the screen surface's (screenAction's attach).
+//
+IOReturn XenosGPU::fullScreenAttach(void *client, UInt32 argument, UInt32 *value) {
+  *value = 0;
+  if (_gate == NULL) return kIOReturnNotReady;
+  return _gate->runAction(&XenosGPU::fullScreenAttachAction, client, (void *)(uintptr_t)argument, value);
+}
+
+IOReturn XenosGPU::fullScreenAttachAction(OSObject *owner, void *client, void *argumentArg, void *valueArg, void *) {
+  XenosGPU *self = (XenosGPU *)owner;
+  const UInt32 argument = (UInt32)(uintptr_t)argumentArg;
+  UInt32 *value = (UInt32 *)valueArg;
+  if (self->_gpuLost) return kIOReturnNotResponding;
+  if (self->_flipOn || self->_displayChanged) return kIOReturnBusy;
+  self->reapScanoutTest();
+  if (self->_scanoutTestLeased) return kIOReturnBusy;
+  if (!self->_presenting || self->_timer == NULL || self->_displayTimer == NULL || self->_fence == NULL ||
+      self->_flipBuffer != kXenosGPUScreenAddress || !self->tiledTestMode() ||
+      !self->flipScanoutAt((UInt32)self->_scanoutPhys)) {
+    return kIOReturnNotReady;
+  }
+  OSNumber *number = OSDynamicCast(OSNumber, self->getProperty("XenosGPUFullScreenWatchdogMS"));
+  const UInt32 watchdogMS = xenosFullScreenWatchdogMS(number != NULL, number != NULL ? number->unsigned32BitValue() : 0);
+  const bool compare = (argument & kXenosFullScreenCompare) != 0;
+  if (compare && !self->fullScreenMap()) return kIOReturnNoMemory;
+  const UInt32 now = fsTimeBase();
+  self->_scanoutTestLeased = true;
+  self->_scanoutLive = true;                 // flipOff then clears the owner and reaps, as for the screen surface
+  self->_screenAttached = true;
+  self->_screenPresents = 0;
+  self->_scanoutTestOwner = client;
+  self->_scanoutTestFence = self->_fenceSubmitted;
+  self->_fs.attach((UInt32)self->_scanoutPhys, self->_flipBuffer, now, watchdogMS * kTicksPerMS,
+                   kXenosFullScreenReturnMS * kTicksPerMS, compare);
+  self->_fsWhy = "not ended";
+  self->_fsTicks = 0;
+  self->_flips = self->_flipLate = self->_flipFailed = self->_flipRetries = self->_flipLine = 0;
+  self->_flipFront = 0;                      // 1 once the program's first frame is shown (ScreenStatus 2)
+  self->_flipFrameReady = false;
+  self->_flipNeedActive = true;
+  self->_flipLast = now;
+  self->_flipTiledTest = true;
+  self->_flipOn = true;
+  self->_fullScreen = true;
+  *value = self->_fs.back();
+  IOLog("XenosGPU: full screen test attached: the program draws into 0x%08lx and 0x%08lx, the desktop's present stops; "
+        "watchdog %lu ms, compare %s\n", (unsigned long)self->_fs.second, (unsigned long)self->_fs.desktop,
+        (unsigned long)watchdogMS, compare ? "on" : "off");
+  return kIOReturnSuccess;
+}
+
+//
+// Present: the gated part asks for the flip, then this thread waits for it outside the gate (as screenWait waits), so
+// that the client draws its next frame only into a buffer not shown. out: the next back buffer, which is the buffer shown
+// when the flip was asked for: taken under the gate, so that this thread reads nothing of the state the work loop changes
+// at the flip but the count (three processors run on the default).
+//
+IOReturn XenosGPU::fullScreenPresentAction(OSObject *owner, void *client, void *fenceArg, void *beforeArg, void *) {
+  XenosGPU *self = (XenosGPU *)owner;
+  const UInt32 fence = (UInt32)(uintptr_t)fenceArg;
+  if (!self->_fullScreen || self->_scanoutTestOwner != client) return kIOReturnNotPermitted;
+  if (self->_gpuLost) return kIOReturnNotResponding;
+  switch (self->_fs.present(fence, self->_fenceSubmitted, fsTimeBase())) {
+    case XenosFullScreen::OK:
+      break;
+    case XenosFullScreen::Busy:
+      return kIOReturnBusy;
+    case XenosFullScreen::BadFence:
+      return kIOReturnBadArgument;
+    default:
+      return kIOReturnNotPermitted;
+  }
+  self->_screenPresents++;
+  ((UInt32 *)beforeArg)[0] = self->_fs.flips;
+  ((UInt32 *)beforeArg)[1] = self->_fs.front;
+  self->_timer->setTimeoutUS(1);             // the flip is looked at now, not at the next 15 ms tick
+  return kIOReturnSuccess;
+}
+
+IOReturn XenosGPU::fullScreenPresent(void *client, UInt32 fence, UInt32 *value) {
+  *value = 0;
+  if (_gate == NULL) return kIOReturnNotReady;
+  UInt32 before[2] = { 0, 0 };              // the flips so far, the next back buffer
+  IOReturn result = _gate->runAction(&XenosGPU::fullScreenPresentAction, client, (void *)(uintptr_t)fence, before);
+  if (result != kIOReturnSuccess) return result;
+  const UInt32 started = fsTimeBase();
+  while (*(volatile UInt32 *)&_fs.flips == before[0]) {
+    if (!*(volatile bool *)&_fullScreen || *(volatile bool *)&_fs.returning) return kIOReturnAborted;
+    if (fsTimeBase() - started >= kXenosFullScreenPresentWaitMS * kTicksPerMS) return kIOReturnTimeout;
+    IOSleep(1);
+  }
+  *value = before[1];
+  return kIOReturnSuccess;
+}
+
+//
+// The way back starts (gated or on the work loop): the client loses its buffers and its calls at once.
+//
+void XenosGPU::fullScreenEnd(const char *why) {
+  if (!_fullScreen || !_fs.end(fsTimeBase())) return;
+  _fsWhy = why;
+  _scanoutTestOwner = NULL;
+  IOLog("XenosGPU: full screen test ends (%s) after %lu presents and %lu flips; the desktop comes back\n", why,
+        (unsigned long)_fs.presents, (unsigned long)_fs.flips);
+  if (_timer != NULL) _timer->setTimeoutUS(1);
+}
+
+// The desktop's present (the screen surface's seed, XenosGPU_Flip.cpp), resolved into the buffer not shown.
+void XenosGPU::fullScreenRecordDesktop(void) {
+  ringPacket0(0x05C8, 1);  // WAIT_UNTIL: 3D idle and clean
+  ring(1 << 17);
+  ringConstant(REG_A2XX_RB_COPY_DEST_BASE, _fs.back());
+  recordPresent();
+  ringPacket0(0x05C8, 1);
+  ring(1 << 17);
+  ringConstant(REG_A2XX_RB_COPY_DEST_BASE, _scanoutPhys);
+  const UInt32 fence = recordFence();
+  submit();
+  _fs.recorded(fence);
+}
+
+//
+// The present timer while attached (present() calls it in place of the desktop's present).
+//
+void XenosGPU::fullScreenTick(IOTimerEventSource *sender) {
+  const UInt32 now = fsTimeBase();
+  // 1. The present's hang measurement (XenosGPU.cpp): the ring's read pointer standing still while work is queued.
+  const bool drained = ringDrained();
+  if (!drained) {
+    _busyTicks++;
+    const UInt32 readPtr = readReg(kXenosRegCpRbReadPtr);
+    if (readPtr != _lastReadPtr) {
+      _lastReadPtr = readPtr;
+      _stillSince = now;
+    } else if (now - _stillSince >= kFsHangMS * kTicksPerMS) {
+      declareHang((now - _stillSince) / kTicksPerMS);   // flipOff ends the test; the timer is not armed again
+      return;
+    }
+  } else {
+    _lastReadPtr = 0xFFFFFFFF;
+  }
+  // 2. The display as the test set it.
+  if (!tiledTestMode() || !flipScanoutAt(_fs.front)) {
+    flipOff("the display changed under it");
+    sender->setTimeoutMS(_presentMS);
+    return;
+  }
+  if ((++_fsTicks & 63) == 0) reapZombies();
+  // 3. The step.
+  UInt32 delayUS = _presentMS * 1000;
+  for (int pass = 0; pass < 2; pass++) {
+    const bool fenceDone = _fs.pending && fenceCompleted(_fs.fence);
+    const XenosFullScreen::Step step = _fs.next(now, drained, fenceDone);
+    if (step == XenosFullScreen::Watchdog) {
+      IOLog("XenosGPU: full screen test: no present for %lu ms (the watchdog's %lu ms)\n",
+            (unsigned long)((now - _fs.lastPresent) / kTicksPerMS), (unsigned long)(_fs.watchdog / kTicksPerMS));
+      fullScreenEnd("the watchdog");
+      continue;                              // the way back's first step in this tick
+    }
+    if (step == XenosFullScreen::ForceOff) {
+      flipOff("the way back took too long: the desktop's buffer at once");
+      sender->setTimeoutMS(_presentMS);
+      return;
+    }
+    if (step == XenosFullScreen::Record) {
+      fullScreenRecordDesktop();
+      delayUS = 1000;
+    } else if (step == XenosFullScreen::Flip) {
+      if (_fs.wantCompare()) fullScreenCompare();
+      bool failed = false;
+      if (flipDuringVBlank(_fs.target, &failed)) {
+        const bool returning = _fs.returning;
+        if (_fs.flipped(now)) {
+          _scanoutTestFence = _fs.fence;
+          flipOff(_fsWhy);                   // the desktop's buffer shows the desktop: the 15 ms present again
+          sender->setTimeoutMS(_presentMS);
+          return;
+        }
+        if (!returning) {
+          _flipFront = 1;
+          if (_fs.flips % kXenosFullScreenLogFlips == 0) {
+            IOLog("XenosGPU: full screen test: %lu flips (%lu late, %lu retries), %lu presents, %lu busy; compared %lu, "
+                  "%lu mixed, %lu stale; longest wait for a blank %lu us\n", (unsigned long)_fs.flips,
+                  (unsigned long)_flipLate, (unsigned long)_flipRetries, (unsigned long)_fs.presents,
+                  (unsigned long)_fs.busy, (unsigned long)_fs.comparisons, (unsigned long)_fs.mixed,
+                  (unsigned long)_fs.stale, (unsigned long)(_fs.longestWait / (kTicksPerMS / 1000)));
+          }
+        }
+        delayUS = 1000;
+      } else if (failed) {
+        flipOff("the display did not take the address");
+        sender->setTimeoutMS(_presentMS);
+        return;
+      } else {
+        delayUS = flipPollUS();
+      }
+    } else if (_fs.pending || _fs.returning) {
+      delayUS = 1000;                        // a fence or a drained ring to wait for
+    }
+    break;
+  }
+  sender->setTimeoutUS(delayUS);
+}
+
+//
+// The compare (the plan's item 4): kXenosFullScreenPlaces x kXenosFullScreenPlaceWords words of the frame to be shown,
+// read uncached after its fence and before its flip. Counted, not repaired.
+//
+void XenosGPU::fullScreenCompare(void) {
+  IOMemoryMap *map = _fsMap[_fs.target == _fs.desktop ? 0 : 1];
+  if (map == NULL) return;
+  volatile const UInt32 *base = (volatile const UInt32 *)map->getVirtualAddress();
+  UInt32 words[kXenosFullScreenPlaces * kXenosFullScreenPlaceWords];
+  for (UInt32 p = 0; p < kXenosFullScreenPlaces; p++) {
+    for (UInt32 w = 0; w < kXenosFullScreenPlaceWords; w++) {
+      words[p * kXenosFullScreenPlaceWords + w] = base[xenosFullScreenPlace(p) / 4 + w];
+    }
+  }
+  _fs.compareWords(words);
+}
+
+bool XenosGPU::fullScreenMap(void) {
+  const UInt32 address[2] = { (UInt32)_scanoutPhys, _flipBuffer };
+  for (int i = 0; i < 2; i++) {
+    if (_fsMap[i] != NULL) continue;
+    IODeviceMemory *memory = IODeviceMemory::withRange(address[i], kXenosFullScreenFrameBytes);
+    if (memory != NULL) {
+      _fsMap[i] = memory->map(kIOMapInhibitCache);
+      memory->release();
+    }
+    if (_fsMap[i] == NULL) {
+      fullScreenUnmap();
+      return false;
+    }
+  }
+  return true;
+}
+
+void XenosGPU::fullScreenUnmap(void) {
+  for (int i = 0; i < 2; i++) {
+    if (_fsMap[i] != NULL) {
+      _fsMap[i]->release();
+      _fsMap[i] = NULL;
+    }
+  }
+}
+
+//
+// From flipOff(), whatever ended the test (the way back's last flip, a forced return, a GPU hang, a display change, the
+// stop): the counts, and the read-back's maps.
+//
+void XenosGPU::fullScreenOff(const char *why) {
+  _fullScreen = false;
+  _fs.on = false;
+  IOLog("XenosGPU: full screen test off (%s): %lu presents, %lu flips, %lu busy, %lu steps back; compared %lu, %lu mixed, "
+        "%lu stale; longest wait for a blank %lu us\n", why, (unsigned long)_fs.presents, (unsigned long)_fs.flips,
+        (unsigned long)_fs.busy, (unsigned long)_fs.returnSteps, (unsigned long)_fs.comparisons, (unsigned long)_fs.mixed,
+        (unsigned long)_fs.stale, (unsigned long)(_fs.longestWait / (kTicksPerMS / 1000)));
+  fullScreenUnmap();
+}

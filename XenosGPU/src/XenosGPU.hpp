@@ -24,6 +24,7 @@
 #include "XenosGPUDebugProtocol.h"
 #include "XenosGPUProtocol.h"
 #include "XenosLiveScanoutGrant.h"
+#include "XenosFullScreen.h"
 #include "XenosDrawnPointer.h"
 
 class IODeviceMemory;
@@ -89,6 +90,8 @@ public:
   IOReturn scanoutTest(void *client, UInt32 operation, UInt32 argument, UInt32 windowServerPID);
   IOReturn screen(void *client, UInt32 operation, UInt32 argument, UInt32 *value, bool allowed);
   IOReturn screenWait(void *client, UInt32 span, UInt32 *value);
+  // The full-screen test (XenosGPU_FullScreen.cpp; only with XenosGPUFullScreenTest, never in a default archive).
+  IOReturn fullScreenAttach(void *client, UInt32 argument, UInt32 *value);
   IOReturn pointerHold(void *client, UInt32 operation, UInt32 xy, UInt32 wh, UInt32 *value);   // b07
   void closeScanoutTest(void *client);
 
@@ -230,6 +233,22 @@ private:
   UInt32                    _scanoutSeedFence;
   bool                      _cursorTestOn;           // E-01 (c): a cursor test enabled the cursor
   bool                      _screenAttached;         // B-01: the lease above is the screen surface
+  // The full-screen test (XenosFullScreen.h, XenosGPU_FullScreen.cpp): the lease above with both buffers the program's.
+  bool                      _fullScreen;
+  XenosFullScreen           _fs;
+  const char                *_fsWhy;
+  UInt32                    _fsTicks;
+  IOMemoryMap               *_fsMap[2];              // the compare's uncached maps: the desktop's buffer, the second buffer
+  static IOReturn fullScreenAttachAction(OSObject *owner, void *client, void *argument, void *value, void *);
+  static IOReturn fullScreenPresentAction(OSObject *owner, void *client, void *fence, void *before, void *);
+  IOReturn fullScreenPresent(void *client, UInt32 fence, UInt32 *value);
+  void fullScreenEnd(const char *why);
+  void fullScreenTick(IOTimerEventSource *sender);
+  void fullScreenRecordDesktop(void);
+  void fullScreenCompare(void);
+  bool fullScreenMap(void);
+  void fullScreenUnmap(void);
+  void fullScreenOff(const char *why);
   UInt32                    _screenPresents;
   // B-02, first form (b03): the pointer watch while the screen surface is attached (XenosGPU_Pointer.cpp)
   enum { kPointerWords = 9 };

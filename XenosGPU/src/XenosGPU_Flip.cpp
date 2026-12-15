@@ -152,6 +152,7 @@ bool XenosGPU::tiledTestMode(void) {
 }
 
 const char *XenosGPU::tiledTestName(void) {
+  if (_fullScreen) return "full screen test";
   if (_screenAttached) return "screen surface";
   if (_scanoutLive) return "live compositor scanout test";
   return _scanoutTestLeased ? "compositor scanout test" : "tiled scanout test";
@@ -227,6 +228,7 @@ void XenosGPU::flipOff(const char *why) {
         tiledTest ? tiledTestName() : "page flips", why,
         (unsigned long)_flips, (unsigned long)_flipLate, (unsigned long)_flipFailed,
         (unsigned long)readReg(kRegSurface), (unsigned long)readReg(kRegDisplayBase));
+  if (_fullScreen) fullScreenOff(why);   // the full-screen test (XenosGPU_FullScreen.cpp)
   if (tiledTest && _scanoutLive) {
     if (_screenAttached) {
       IOLog("XenosGPU: screen surface detached (%s) after %lu presents\n", why, (unsigned long)_screenPresents);
@@ -348,6 +350,10 @@ IOReturn XenosGPU::closeScanoutTestAction(OSObject *owner, void *client, void *,
   }
   if (self->_holdLastClient == client) self->_holdLastClient = NULL;
   if (self->_scanoutTestOwner == client) {
+    if (self->_fullScreen) {                         // the full-screen test: the way back (XenosGPU_FullScreen.cpp)
+      self->fullScreenEnd("its client closed");
+      return kIOReturnSuccess;
+    }
     if (self->_screenAttached) {
       if (self->_flipOn) {
         self->flipOff("screen client closed");        // shows the desktop's buffer at once, clears the owner
@@ -437,6 +443,11 @@ IOReturn XenosGPU::screenAction(OSObject *owner, void *client, void *operationAr
     *value = !self->_screenAttached ? 0 : (self->_flipOn && self->_flipFront == 1 ? 2 : 1);
     return kIOReturnSuccess;
   }
+  if (operation == kXenosGPUScreenDetach && self->_fullScreen) {   // the full-screen test (XenosGPU_FullScreen.cpp)
+    if (self->_scanoutTestOwner != client) return kIOReturnNotPermitted;
+    self->fullScreenEnd("detached by its client");
+    return kIOReturnSuccess;
+  }
   if (operation == kXenosGPUScreenDetach) {
     if (!self->_screenAttached || self->_scanoutTestOwner != client) return kIOReturnNotPermitted;
     if (self->_flipOn) {
@@ -448,6 +459,10 @@ IOReturn XenosGPU::screenAction(OSObject *owner, void *client, void *operationAr
       IOLog("XenosGPU: screen surface detached by its client before its first present\n");
     }
     return kIOReturnSuccess;
+  }
+  if (self->_fullScreen && (operation == kXenosGPUScreenPresent || operation == kXenosGPUScreenStale ||
+                            operation == kXenosGPUScreenLift)) {
+    return operation == kXenosGPUScreenPresent ? kIOReturnNotPermitted : kIOReturnUnsupported;   // Present: screen()
   }
   if (operation == kXenosGPUScreenPresent) {
     if (!self->_screenAttached || self->_scanoutTestOwner != client) return kIOReturnNotPermitted;
@@ -561,6 +576,7 @@ IOReturn XenosGPU::screenWait(void *client, UInt32 span, UInt32 *value) {
 IOReturn XenosGPU::screen(void *client, UInt32 operation, UInt32 argument, UInt32 *value, bool allowed) {
   if (operation == kXenosGPUScreenAttach && !allowed) return kIOReturnNotPermitted;
   if (operation == kXenosGPUScreenWait) return screenWait(client, argument, value);
+  if (operation == kXenosGPUScreenPresent && _fullScreen) return fullScreenPresent(client, argument, value);
   if (_gate == NULL) return kIOReturnNotReady;
   return _gate->runAction(&XenosGPU::screenAction, client, (void *)(uintptr_t)operation, (void *)(uintptr_t)argument, value);
 }

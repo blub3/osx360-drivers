@@ -143,6 +143,12 @@ IOReturn XenosGPU::submitAction(OSObject *target, void *requestArg, void *, void
     regions[regionCount].size = kXenosFramebufferLength;
     self->_submitSlots[regionCount++] = kXenosGPUMaxAllocations;  // fixed scanout reservation, no heap slot
   }
+  // The full-screen test (XenosGPU_FullScreen.cpp): the desktop's own buffer is the program's other buffer.
+  if (self->_fullScreen && self->_scanoutTestOwner == request->owner && regionCount < kXenosGPUMaxAllocations) {
+    regions[regionCount].base = (uint32_t)self->_scanoutPhys;
+    regions[regionCount].size = kXenosFramebufferLength;
+    self->_submitSlots[regionCount++] = kXenosGPUMaxAllocations;
+  }
 
   // 2. The address check.
   XenosCheckContext context;

@@ -92,6 +92,13 @@ IOReturn XenosGPUClient::scanoutTest(void *operation, void *fence, void *, void 
 // XenosGPUScreenTest; the other operations are checked against the owner in the kernel.
 IOReturn XenosGPUClient::screen(void *operation, void *argument, void *value, void *, void *, void *) {
   const UInt32 op = (UInt32)(uintptr_t)operation;
+  // The full-screen test (XenosGPU_FullScreen.cpp): only with XenosGPUFullScreenTest; without it, the attach as before.
+  if (op == kXenosGPUScreenAttach && ((UInt32)(uintptr_t)argument & kXenosFullScreenAttach) != 0 &&
+      _gpu->getProperty("XenosGPUFullScreenTest") == kOSBooleanTrue) {
+    *(UInt32 *)value = 0;
+    if (!_screenAdministrator || _gpu->getProperty("XenosGPUScreenTest") != kOSBooleanTrue) return kIOReturnNotPermitted;
+    return _gpu->fullScreenAttach(this, (UInt32)(uintptr_t)argument, (UInt32 *)value);
+  }
   bool allowed = false;
   if (op == kXenosGPUScreenAttach) {
     const bool windowServer = _screenWindowServerPID != 0 && _screenWindowServerPID == (UInt32)proc_selfpid() &&

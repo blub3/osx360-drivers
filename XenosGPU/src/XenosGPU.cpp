@@ -97,6 +97,11 @@ bool XenosGPU::start(IOService *provider) {
   _scanoutLiveGrant.reset();
   _scanoutSeedFence = 0;
   _screenAttached = false;
+  _fullScreen = false;                       // the full-screen test (XenosGPU_FullScreen.cpp)
+  _fs.reset();
+  _fsWhy = "";
+  _fsTicks = 0;
+  _fsMap[0] = _fsMap[1] = NULL;
   _pointerFramebuffer = NULL;
   _pointerPending = _pointerRepresents = 0;
   _pointerOff = true;
@@ -234,6 +239,7 @@ void XenosGPU::stop(IOService *provider) {
     _surfaceMap->release();
     _surfaceMap = NULL;
   }
+  fullScreenUnmap();                         // the full-screen test's maps, if any (flipOff at stop released them)
   if (_mmio != NULL) {
     cursorTestOff();
     dumpRegisters("at stop");                // roadmap E-05
@@ -383,6 +389,10 @@ void XenosGPU::present(IOTimerEventSource *sender) {
   }
   reapScanoutTest();
   holdTick();                       // b07: a pointer hold never outlives 100 ms
+  if (_fullScreen) {                // the full-screen test: no desktop present while attached (XenosGPU_FullScreen.cpp)
+    fullScreenTick(sender);
+    return;
+  }
   if (_flipOn) {
     if (!_flipTiledTest) {
       presentFlip(sender);
