@@ -32,6 +32,7 @@ import argparse, os, re, select, signal, socket, subprocess, sys, time
 
 # A hardware address in a kernel line never reaches a file: six hex pairs with colons or dashes are replaced.
 HWADDR = re.compile(r"\b[0-9A-Fa-f]{2}([:-])[0-9A-Fa-f]{2}(?:\1[0-9A-Fa-f]{2}){4}\b")
+HOMEDIR = re.compile(r"/(Users|home)/[^/\s:,;\"')]+")      # a kernel line can name a path: no account name in a file
 
 
 def now_s():
@@ -102,6 +103,7 @@ class Receiver:
             self.last_ping_text = None
             self.active.pop("SILENT", None)
         text = HWADDR.sub("(hw-address)", text.rstrip("\r\n"))
+        text = HOMEDIR.sub(r"/\1/(user)", text)
         self.f_log.write("%s %s\n" % (self.last_rx_wall, text))
         w = text.split()
         if len(w) < 2 or w[0] != "SB1":

@@ -1,27 +1,32 @@
 #!/bin/bash
-# console-test.sh (platform, 2026-12-15): the stall beacon's first run on the Xbox, judged by criteria C1 to C8.
+# console-test.sh (platform, 2026-12-15): the stall beacon's first run on the Xbox, judged by criteria C1 to C9.
 #
 #   console-test.sh [--dry] OUTDIR
 #
 # Needs platform's claim (stall-beacon.sh refuses without it). No restart, nothing loaded, nobody at the console.
 # The steps: start; 60 s; status; idle to IDLE_S (600); hold for HOLD_S (60) and resume; pause (SIGSTOP) for
-# PAUSE_S (30) and cont; SETTLE_S (120) idle; status; stop. About 15 minutes. The result goes to
-# OUTDIR/console-test.txt. --dry prints the steps and every Xbox command and makes no connection.
+# PAUSE_S (30) and cont; SETTLE_S (120) idle; status; stop. Then the passive mode (PROBE=off: no probe thread, no
+# probe file, no write of its own after the pid file): start; PASSIVE_S (60); status; stop. About 17 minutes. The
+# result goes to OUTDIR/console-test.txt, the passive part's records to OUTDIR/passive/. OUTDIR belongs outside the
+# repository (session-baseline/): the records hold program names and kernel lines from the Xbox. --dry prints the steps and every Xbox command and makes no connection.
 # BIN and BIN_MD5 as for stall-beacon.sh. NCPU (3) and KMEM_NOTE (kmem=msg:on,irq:on) are what C1 expects.
 set -u; export LC_ALL=C
 DRY=0; [ "${1:-}" = --dry ] && { DRY=1; shift; }
 out=${1:?usage: console-test.sh [--dry] OUTDIR}
 B=$(cd "$(dirname "$0")" && pwd)
 IDLE_S=${IDLE_S:-600}; HOLD_S=${HOLD_S:-60}; PAUSE_S=${PAUSE_S:-30}; SETTLE_S=${SETTLE_S:-120}; FIRST_S=${FIRST_S:-60}
+PASSIVE_S=${PASSIVE_S:-60}
 export INTERVAL=${INTERVAL:-5} FSYNC=${FSYNC:-10} FULL=${FULL:-60} PROBE=on KMEM=${KMEM:-1}
 NCPU=${NCPU:-3}; KMEM_NOTE=${KMEM_NOTE:-kmem=msg:on,irq:on}
 sb() { bash "$B/stall-beacon.sh" "$@"; }
+sbp() { PROBE=off bash "$B/stall-beacon.sh" "$@"; }      # the passive mode
 
 if [ $DRY = 1 ]; then
-  echo "DRY console-test: start; ${FIRST_S} s; status; idle to ${IDLE_S} s; hold ${HOLD_S} s; resume; pause ${PAUSE_S} s; cont; ${SETTLE_S} s; status; stop"
+  echo "DRY console-test: start; ${FIRST_S} s; status; idle to ${IDLE_S} s; hold ${HOLD_S} s; resume; pause ${PAUSE_S} s; cont; ${SETTLE_S} s; status; stop; passive: start; ${PASSIVE_S} s; status; stop"
   for c in start status hold resume pause cont status stop; do
     case $c in start|status|stop) sb --dry $c "$out";; *) sb --dry $c;; esac
   done
+  for c in start status stop; do sbp --dry $c "$out/passive"; done
   exit 0
 fi
 
@@ -101,6 +106,22 @@ else no "C7 cost: cpu $c1 to $c2 s in $((t2 - t1)) s; memory '$r1' to '$r2' KiB;
 
 # C8: the stop
 grep -q 'PASS stop' "$R" && ok "C8 stop: ended on SIGTERM, END line, nothing left" || no "C8 stop"
+
+# C9: the passive mode: the line without a probe thread, a probe file or a write of its own
+po=$out/passive
+sbp start "$po" 2>&1 | tee -a "$R"
+if [ "$(grep -c 'PASS start' "$R")" = 2 ]; then
+  sleep "$PASSIVE_S"; s3=$(sbp status "$po" 2>&1 | grep 'beacon: pid'); say "status 3 (passive): $s3"
+  sbp stop "$po" 2>&1 | tee -a "$R"
+  pst=$(grep ' SB1 START ' "$po/beacon.log" | tail -1); psum=$(sbp summary "$po" | head -1)
+  pl=$(grep -c ' SB1 n=' "$po/beacon.log"); pf=$(grep ' SB1 n=' "$po/beacon.log" | grep -vc ' fs=off ff=off ')
+  pa=$(awk '$3 == "BEGIN" && $4 != "UWAIT" { print $4 }' "$po/alerts.log" 2> /dev/null | sort | uniq -c | tr '\n' ' ')
+  if echo "$pst" | grep -q ' probe=off ' && echo "$pst" | grep -q ' lockfail=0 ' && echo "$pst" | grep -q ' threads=10$' \
+     && [ "$pl" -ge $((PASSIVE_S / INTERVAL - 1)) ] && [ "$pf" = 0 ] && echo "$psum" | grep -q ' lost=0 ' && echo "$psum" | grep -q ' send_errors=0 ' \
+     && [ "$(field "$s3" probe_file)" = no ] && [ "$(field "$s3" threads)" = 2 ] && [ -z "$pa" ] && [ "$(grep -c 'PASS stop' "$R")" = 2 ]; then
+    ok "C9 passive: $pl lines in $PASSIVE_S s, none lost, no probe thread (2 threads), no probe file, no alarm, the stop clean"
+  else no "C9 passive: START '$(echo "$pst" | cut -d' ' -f5-)'; lines $pl (want at least $((PASSIVE_S / INTERVAL - 1))), with a probe field $pf; status '$s3'; alarms '$pa'; $psum"; fi
+else no "C9 passive: the start"; sbp stop "$po" >> "$R" 2>&1; fi
 
 say "recorded: $(grep -c ' BEGIN UWAIT' "$out/alerts.log") UWAIT alarms; kernel lines $(grep -c . "$out/kernel.log" 2> /dev/null); first and last line's interrupts: $(grep ' SB1 n=' "$out/beacon.log" | sed -n '3p;$p' | sed 's/.* ki=\([^ ]*\).*/\1/' | tr '\n' ' ')"
 say "END console-test: $pass PASS, $fail FAIL"

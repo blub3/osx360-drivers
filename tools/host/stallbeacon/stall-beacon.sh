@@ -166,7 +166,7 @@ status)
   need_out
   [ $DRY = 1 ] || may_look
   r=$(XT=30 x "p=\$(cat $RPID 2> /dev/null); if [ -z \"\$p\" ] || ! ps -p \$p > /dev/null 2>&1; then echo 'beacon: not running'; else
-      echo \"beacon: pid \$p \$(ps -p \$p -o time=,rss=,vsz=,state= | awk '{ print \"cpu\", \$1, \"rss_kb\", \$2, \"vsz_kb\", \$3, \"state\", \$4 }') \$(top -l 1 | awk -v p=\$p '\$1 == p { print \"threads\", \$5, \"ports\", \$6 }')\"; fi")
+      echo \"beacon: pid \$p \$(ps -p \$p -o time=,rss=,vsz=,state= | awk '{ print \"cpu\", \$1, \"rss_kb\", \$2, \"vsz_kb\", \$3, \"state\", \$4 }') \$(top -l 1 | awk -v p=\$p '\$1 == p { print \"threads\", \$5, \"ports\", \$6 }') probe_file \$([ -e $RPROBE ] && echo yes || echo no)\"; fi")
   [ $DRY = 1 ] || { say "$r"; recv_alive && say "receiver: running (pid $(cat "$out/receiver.pid"))" || say "receiver: not running"; [ -f "$out/status.txt" ] && cat "$out/status.txt"; summary; }
   ;;
 hold|resume|pause|cont)

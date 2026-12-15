@@ -98,9 +98,11 @@ check "5f no address in the receiver's files" test "$(cat "$T"/udp/* | grep -c '
   echo "SB1 n=1 t=6.000 up=10 late=0 vm=20000/1/20000/9000 pg=1/1 ct=1500/9 sm=2:0.1:idle:0.1 fs=off ff=off pe=0 se=0 hold=0 | load=0.10,0.10,0.10"
   echo "SB1 n=5 t=26.000 up=30 late=0 vm=20000/1/20000/9000 pg=1/1 ct=1500/9 sm=6:0.1:idle:0.1 fs=off ff=off pe=0 se=0 hold=0 | load=0.10,0.10,0.10"
   echo "SB1 K k=0 Ethernet address 00:11:22:aa:bb:cc and 00-11-22-AA-BB-CC, time 12:34:56"
+  echo "SB1 K k=1 exec of /Users/somebody/bin/tool failed; /Users/somebody: ok"
   echo "SB1 END n=6 reason=signal15"; } | $RECV "$T/craft" --stdin --no-ping > "$T/craft.out" 2>&1
 check "6a lost lines are counted" has "$T/craft/alerts.log" 'LOST n=2..4 (3 lines)'
 check "6b a hardware address is replaced in every file, a clock time is not" test "$(cat "$T"/craft/* | grep -ci '00.11.22.aa.bb.cc')/$(grep -c '(hw-address) and (hw-address), time 12:34:56' "$T/craft/kernel.log")" = 0/1
+check "6c a home folder's name is replaced in every file" test "$(cat "$T"/craft/* | grep -c somebody)/$(grep -c '/Users/(user)/bin/tool failed; /Users/(user): ok' "$T/craft/kernel.log")" = 0/1
 
 # ---- 7. the control script behind a fake ssh, a fake scp and a fake desk -------------------------------
 F=$T/fake; mkdir -p "$F/bin" "$F/home" "$F/tmp"
@@ -131,7 +133,13 @@ esac
 EOS
 printf '#!/bin/bash\nexec "$@"\n' > "$F/bin/sudo"
 printf '#!/bin/bash\n[ "$1" = -q ] && shift\nmd5sum < "$1" | cut -c1-32\n' > "$F/bin/md5"
-printf '#!/bin/bash\necho "PID COMMAND %%CPU TIME #TH #PRTS"\necho "$(cat "$FAKE_TMP/osx360-platform-stallbeacon.pid" 2> /dev/null) stallbeacon 0.0%% 0:00.01 3 20 32"\n' > "$F/bin/top"
+cat > "$F/bin/top" <<'EOS'
+#!/bin/bash
+# fake top: the beacon's row with its real thread count
+p=$(cat "$FAKE_TMP/osx360-platform-stallbeacon.pid" 2> /dev/null)
+echo "PID COMMAND %CPU TIME #TH #PRTS"
+echo "$p stallbeacon 0.0% 0:00.01 $(awk '/^Threads:/ { print $2 }' /proc/$p/status 2> /dev/null) 20 32"
+EOS
 chmod 755 "$F/ssh" "$F/scp" "$F/desk" "$F/bin/"*
 export FAKE_LOG=$F/calls.log FAKE_HOME=$F/home FAKE_BIN=$F/bin FAKE_TMP=$F/tmp FAKE_HOLDER="" FAKE_QUIET=no
 sb() { SSH=$F/ssh SCP=$F/scp DESK=$F/desk BIN=$FB RTMP=$F/tmp PORT=${TEST_PORT2:-47312} INTERVAL=1 FSYNC=1 FULL=3 bash "$B/stall-beacon.sh" "$@"; }
@@ -164,13 +172,13 @@ check "7k a stop with nothing running says so and fails" test "$r1/$(grep -c 'no
 
 # ---- 8. the console test's script behind the same fakes, with short times ---------------------------------
 ct() { SSH=$F/ssh SCP=$F/scp DESK=$F/desk BIN=$FB RTMP=$F/tmp PORT=${TEST_PORT2:-47312} INTERVAL=1 FSYNC=1 FULL=3 KMEM_NOTE=kmem=on LOGFILE=$FB \
-       FIRST_S=3 IDLE_S=8 HOLD_S=6 PAUSE_S=8 SETTLE_S=6 bash "$B/console-test.sh" "$@"; }
+       FIRST_S=3 IDLE_S=8 HOLD_S=6 PAUSE_S=8 SETTLE_S=6 PASSIVE_S=6 bash "$B/console-test.sh" "$@"; }
 : > "$FAKE_LOG"; ct --dry "$F/ct-dry" > "$F/ct-dry.out" 2>&1
-check "8a console-test --dry: 0 calls, the eight steps printed" test "$(calls)/$(grep -c '^DRY xbox:' "$F/ct-dry.out" | awk '{ print ($1 >= 8) }')" = 0/1
+check "8a console-test --dry: 0 calls, the eleven steps printed" test "$(calls)/$(grep -c '^DRY xbox:' "$F/ct-dry.out" | awk '{ print ($1 >= 11) }')" = 0/1
 export FAKE_HOLDER=""; : > "$FAKE_LOG"; ct "$F/ct-noclaim" > "$F/ct-noclaim.out" 2>&1; r1=$?
 check "8b console-test without the claim: ends at the start, 0 calls" test "$r1/$(calls)/$(grep -c 'FAIL C1 the start' "$F/ct-noclaim.out")" = 1/0/1
 export FAKE_HOLDER=platform; ct "$F/ct" > "$F/ct.out" 2>&1; r1=$?
-check "8c console-test under the claim: 8 PASS, 0 FAIL, nothing left" test "$r1/$(grep -c 'END console-test: 8 PASS, 0 FAIL' "$F/ct.out")/$(ls "$F/tmp" | wc -l)" = 0/1/0
+check "8c console-test under the claim: 9 PASS, 0 FAIL (the passive mode among them), nothing left" test "$r1/$(grep -c 'END console-test: 9 PASS, 0 FAIL' "$F/ct.out")/$(ls "$F/tmp" | wc -l)" = 0/1/0
 [ "$r1" = 0 ] || grep -E 'FAIL|summary' "$F/ct.out" | cut -c1-300
 
 echo "host tests: $pass passed, $fail failed"

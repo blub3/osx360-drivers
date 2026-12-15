@@ -12,8 +12,8 @@ Nothing in that path needs the Xbox's disk, a login or `syslogd`.
 | `stallbeacon.c` | the sender (Mac OS X 10.4, PowerPC; on Linux it builds with a fake machine for the tests) |
 | `stall-recv.py` | the receiver: `beacon.log`, `kernel.log`, `alerts.log`, `status.txt` in a folder |
 | `stall-beacon.sh` | start, stop, status, hold, resume, pause, cont, summary; `--dry`; refuses without the desk's claim |
-| `console-test.sh` | the first run on the Xbox with its criteria C1 to C8 (the queue row) |
-| `test-host.sh` | 35 host tests: no Xbox, no G5 |
+| `console-test.sh` | the first run on the Xbox with its criteria C1 to C9 (the queue row) |
+| `test-host.sh` | 36 host tests: no Xbox, no G5 |
 
 ## How it stays alive when the disk does not
 
@@ -71,7 +71,7 @@ answers" is the picture of 2026-12-14), LOST, LATE, SAMPLER, FSYNC, FULLFSYNC, S
 PROCESSORn, UWAIT, DISKERR, WSTOP, MEMORY, PROBE. It writes no address of either machine to a file
 and replaces anything shaped like a hardware address in a kernel line.
 
-## Cost and the disk kept busy
+## Cost
 
 Measured on the G5 (Leopard 10.5.8, the real program, 2026-12-15 09:08 to 09:23): a line every
 second for 900 s with `fsync` every 5 s and the full one every 20 s took 2.60 s of processor
@@ -79,10 +79,35 @@ second for 900 s with `fsync` every 5 s and the full one every 20 s took 2.60 s 
 3 threads, 20 ports and 32 regions at both ends; 900 of 900 lines arrived over the network, none
 late; the slowest `fsync` 3.8 ms, the slowest full one 13.6 ms. The Xbox's number is criterion C7.
 
-The probe writes 4 KiB every 10 s and asks for a full flush every 60 s. That keeps the disk from
-ever being idle for more than 10 s, as the lead's watch does every 5 s: a cause that needs an idle
-disk cannot appear under either. So the periods are settings (`FSYNC`, `FULL`, `PROBE=off`), and
-`hold` stops probe and scans while the line goes on.
+## Two modes: with the probe, and passive
+
+- **With the probe (`PROBE=on`, the default):** the probe thread writes 4 KiB every 10 s and asks for a full
+  flush every 60 s. It measures the write path itself, and it keeps the disk from ever being idle for more than
+  10 s, as the lead's watch does every 5 s: a cause that needs an idle disk cannot appear under either.
+- **Passive (`PROBE=off`):** no probe thread, no probe file. After its start the program writes nothing to any
+  disk and opens no file: the line then shows `fs=off ff=off`, and the disk is watched only from outside (the
+  block driver's counters, processes in an uninterruptible wait, the size of `system.log` by `stat`, which reads
+  no block while `syslogd` holds the file open). What it wrote at the start: its pid file (one line in `/tmp`).
+
+Which mode a night runs in decides what that night can show, so nights of both kinds are needed. `hold` (with the
+probe) stops probe and scans for a while as the line goes on; `FSYNC` and `FULL` set the periods.
+
+## What runs as root, and what it touches
+
+One process, `stallbeacon`, started by `sudo` from the control script. Root is needed for two things only:
+`task_for_pid` on other processes (their threads' wait states, as `ps` and `top` read them) and opening
+`/dev/kmem` **read-only** (the kernel's message ring and the per-processor interrupt counts, as Tiger's `dmesg`
+and this project's counter scripts read it). It writes to no kernel memory, loads nothing, changes no setting and
+sends no signal. Files it writes: the pid file, and with the probe on the 4 KiB probe file, both in `/tmp`, both
+removed at the stop. It listens on no port; it sends UDP to the one address given at its start.
+
+## What the lines can carry, and where the records go
+
+Program names in `un=` are the kernel's short command name (the last part of the program's path, at most 16
+characters, letters, digits, `.` and `-` only): never a path. Kernel lines are sent as the kernel wrote them; the
+receiver replaces anything shaped like a hardware address and the name after `/Users/` before a line reaches a
+file. The sender's address is never written. Still, the records are the Xbox's own words: **the receiver's folder
+belongs under `session-baseline/`, outside the repository, and is never committed.**
 
 ## Build and use
 
@@ -97,11 +122,11 @@ tools/host/stallbeacon/stall-beacon.sh stop <folder>
 
 ## What is tested, and what is not
 
-- **Host (`test-host.sh`, 35 of 35):** the kernel ring reader (9 cases with wrap and overflow); six
+- **Host (`test-host.sh`, 36 of 36):** the kernel ring reader (9 cases with wrap and overflow); six
   stall pictures through the fake machine (an `fsync` that never returns, a process scan that never
   returns, a stopped processor, falling memory, a disk that completes no write, kernel lines), each
   raising its alarm while the line goes on; a stopped sender over UDP (SILENT, "ping answers",
-  LATE); hold; SIGTERM; lost lines; the replaced hardware address; the control script and the
+  LATE); hold; SIGTERM; lost lines; the replaced hardware address and home folder; the passive mode; the control script and the
   console test behind a fake ssh, a fake scp and a fake desk (`--dry` makes 0 calls; no claim, no
   call; another thread's quiet claim, no look).
 - **G5:** the real program built against the 10.4 SDK and run as an ordinary user (numbers above);
