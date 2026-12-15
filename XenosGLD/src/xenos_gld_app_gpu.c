@@ -57,6 +57,12 @@ static XenosAppConf conf;
 static XenosClient client;
 static int clientState;              /* 0 not opened, 1 open, -1 failed */
 static XenosBuffer work, picture;    /* work: commands, then vertices */
+/* r46 (conf `background last`): the last GPU picture (picture and pictureOld change places after each GPU frame), and what it
+   was copied into; valid only while nothing but that copy has written the drawable since (no Apple frame, no move, no Apple
+   drawing outside a frame); drew: a GPU frame was copied since the last frame end */
+static XenosBuffer pictureOld;
+static struct { uint32_t context, address, width, height, rowBytes; int valid, drew; } last;
+static uint32_t lastUsed, lastDiffers;
 static XenosBuffer textures;         /* A1b: the frame's texture levels (grown, kept) */
 static XenosTexturePlace place;      /* r46 (conf `cache N`): the copies kept in textures between frames */
 static void (*say)(char, const char *, const uint32_t *, unsigned);
@@ -173,6 +179,12 @@ static uint32_t pictureSumOf(uint32_t context) {
 static void captureHook(uint32_t context, uint32_t frame) {
   Drawable *d;
   uint32_t i, k, written = 0, head[4], w = 0, h = 0;
+  if (conf.backgroundLast) {                         /* r46: a frame end without a GPU picture copied: Apple's frame */
+    pthread_mutex_lock(&lock);
+    if (!last.drew) last.valid = 0;
+    last.drew = 0;
+    pthread_mutex_unlock(&lock);
+  }
   for (k = 0; k < conf.captures; k++)
     if (conf.capture[k] == frame) break;
   if (k == conf.captures) return;
@@ -260,6 +272,12 @@ static int ready(uint32_t pictureBytes) {
     memset(&picture, 0, sizeof picture);
     if (xenos_alloc(&client, (pictureBytes + 4095) & ~4095u, &picture) != KERN_SUCCESS) { memset(&picture, 0, sizeof picture); return 0; }
   }
+  if (conf.backgroundLast && pictureOld.size < pictureBytes) {   /* r46: the second picture, the last one lost */
+    last.valid = 0;
+    if (pictureOld.size) xenos_free(&client, &pictureOld);
+    memset(&pictureOld, 0, sizeof pictureOld);
+    if (xenos_alloc(&client, (pictureBytes + 4095) & ~4095u, &pictureOld) != KERN_SUCCESS) { memset(&pictureOld, 0, sizeof pictureOld); return 0; }
+  }
   return 1;
 }
 
@@ -317,6 +335,19 @@ static int draw(uint32_t context, XenosRaster *r) {
     m.textureBytes = textures.size;
     if (conf.cacheMiB) { xtp_place(&place, r, textures.gpu, textures.size); placing = 1; }   /* r46 */
   }
+  if (conf.backgroundLast) {                         /* r46: the background from the last picture, if the drawable still holds it */
+    if (r->background && last.valid && conf.rowsTop && last.context == context && last.address == d.address &&
+        last.width == r->width && last.height == r->height && last.rowBytes == d.rowBytes) {
+      if (xenos_app_picture_matches(&plan, pictureOld.cpu, (const uint8_t *)(uintptr_t)d.address, d.rowBytes, conf.rowsTop, 64)) {
+        m.backgroundGpu = pictureOld.gpu;
+        lastUsed++;
+      } else if (say && ++lastDiffers <= 16) {
+        const uint32_t w[3] = {context, lastUsed, lastDiffers};
+        say('D', "app background differs", w, 3);
+      }
+    }
+    last.valid = 0;                                  /* until this frame's picture is in the drawable */
+  }
   while (band < plan.bands) {
     const uint32_t from = band;
     XenosCmd cmd;
@@ -368,6 +399,13 @@ static int draw(uint32_t context, XenosRaster *r) {
   if (conf.times) t0 = nowMicroseconds();
   if (conf.copyBlock) xenos_app_copy_picture_blocks(&plan, picture.cpu, (uint8_t *)(uintptr_t)d.address, d.rowBytes, conf.rowsTop);
   else xenos_app_copy_picture(&plan, picture.cpu, (uint8_t *)(uintptr_t)d.address, d.rowBytes, conf.rowsTop);
+  if (conf.backgroundLast) {                         /* r46: this picture is the last one; the next frame resolves into the other */
+    const XenosBuffer was = picture;
+    picture = pictureOld;
+    pictureOld = was;
+    last.context = context; last.address = d.address; last.width = r->width; last.height = r->height; last.rowBytes = d.rowBytes;
+    last.valid = last.drew = 1;
+  }
   if (conf.times) {
     const uint32_t words[6] = {context, tBuild, tWait, nowMicroseconds() - t0, parts, xenos_raster_texture_bytes(r)};
 
@@ -377,6 +415,12 @@ static int draw(uint32_t context, XenosRaster *r) {
                                 again, parts};
     if (say) say('D', "app gpu times", words, 6);
     if (say) say('D', "app build times", split, 8);
+    if (say && conf.backgroundLast) {
+      /* r46: the background read from the last picture in this frame (1) or not (0), and since the start: frames so, frames
+         whose drawable no longer matched the last picture */
+      const uint32_t b[4] = {context, m.backgroundGpu != 0, lastUsed, lastDiffers};
+      say('D', "app background last", b, 4);
+    }
     if (say && placing) {
       /* r46: the texture copies: this frame's found and made, the MiB found (not converted), and since the start: the
          times every copy was dropped for room, the frames not placed */
@@ -395,7 +439,19 @@ static int submitHook(uint32_t context, XenosRaster *frame) { return draw(contex
 /* A move with depth: U2 (Apple's depth buffer) is not read. With depth off the glue redoes depth with Apple's clear and never
    asks for it here; with "depth shadow" (r20) Apple's depth is already its own, so the colour is all a move needs. */
 static int moveHook(uint32_t context, XenosRaster *frame, int depth) {
-  return depth && !conf.depthShadow && !conf.depthGpu ? -1 : draw(context, frame);
+  const int result = depth && !conf.depthShadow && !conf.depthGpu ? -1 : draw(context, frame);
+  pthread_mutex_lock(&lock);
+  last.valid = last.drew = 0;                        /* r46: Apple draws on over the moved picture */
+  pthread_mutex_unlock(&lock);
+  return result;
+}
+
+/* r46: an Apple drawing outside a frame changes the drawable */
+static void appleDrewHook(uint32_t context) {
+  (void)context;
+  pthread_mutex_lock(&lock);
+  last.valid = 0;
+  pthread_mutex_unlock(&lock);
 }
 
 static char *readConf(XenosAppConfReason *why) {
@@ -438,7 +494,8 @@ int xenos_gld_app_gpu_setup(const char *program, void (*line)(char, const char *
   hooks.depthShadow = conf.depthShadow;
   hooks.depthGpu = conf.depthGpu;                     /* r46 */
   hooks.pictureSum = pictureSumOf;
-  hooks.capture = conf.captures ? captureHook : NULL;   /* r46 */
+  hooks.capture = conf.captures || conf.backgroundLast ? captureHook : NULL;   /* r46 */
+  hooks.appleDrew = conf.backgroundLast ? appleDrewHook : NULL;
   hooks.textures = conf.textures;
   xenos_raster_nearest_offset = conf.nearest / 65536.0;
   xenos_raster_z_scale = 1.0 / conf.zscale;

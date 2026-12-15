@@ -12,6 +12,7 @@
 #include <string.h>
 
 static unsigned long checks, failures;
+static unsigned gMatchTried, gMatchFound;   /* r46 */
 static void expect(int ok, const char *what, long a, long b) {
   checks++;
   if (!ok && failures++ < 20) printf("FAIL: %s (%ld, %ld)\n", what, a, b);
@@ -129,6 +130,12 @@ int main(void) {
          XAC_BAD_LINE && c.badLine == 7, "r46: a fifth capture is a bad line", (long)c.badLine, 7);
   expect(xenos_app_conf_parse("program /Users/Shared/gl-check\nrows top\n", P, &c) == XAC_OK && c.captures == 0, "r46: no capture by default",
          (long)c.captures, 0);
+  expect(xenos_app_conf_parse("program /Users/Shared/gl-check\nrows top\nbackground last\n", P, &c) == XAC_OK && c.background == 1 &&
+         c.backgroundLast == 1, "r46: background last", (long)c.backgroundLast, 1);
+  expect(xenos_app_conf_parse("program /Users/Shared/gl-check\nrows top\nbackground last\nbackground on\n", P, &c) == XAC_OK &&
+         c.background == 1 && c.backgroundLast == 0, "r46: background on after last", (long)c.backgroundLast, 0);
+  expect(xenos_app_conf_parse("program /Users/Shared/gl-check\nrows top\nbackground on\n", P, &c) == XAC_OK && c.backgroundLast == 0,
+         "r46: background on is not last", (long)c.backgroundLast, 0);
   expect(xenos_app_conf_parse("program /Users/Shared/gl-check\nrows top\n", P, &c) == XAC_OK && c.margin == 64, "r46: margin 64 by default",
          (long)c.margin, 64);
   expect(xenos_app_conf_parse("program /Users/Shared/gl-check\nrows top\nmargin 8\n", P, &c) == XAC_OK && c.margin == 8, "r46: margin 8",
@@ -216,8 +223,38 @@ int main(void) {
         expect(wrong == 0, "the copy: every pixel from its word", (long)w, (long)wrong);
         expect(outside == 0, "the copy: nothing outside the picture", (long)w, (long)outside);
         }
+        /* r46: the drawable after the copy matches the picture at every sample count; one pixel changed (a corner, or each pixel
+           in turn for the smaller sizes) is found once it is sampled; a picture of the other row order does not match */
+        expect(xenos_app_picture_matches(&plan, picture, drawable, rowBytes, top, 64), "r46: the copied drawable matches", (long)w, (long)h);
+        expect(xenos_app_picture_matches(&plan, picture, drawable, rowBytes, top, 0), "r46: no samples match", (long)w, (long)h);
+        for (int corner = 0; corner < 4; corner++) {
+          const uint32_t x = corner & 1 ? w - 1 : 0, r = corner & 2 ? h - 1 : 0;
+          const uint32_t y = top ? r : h - 1 - r;
+          uint32_t *p = (uint32_t *)(void *)(drawable + (size_t)r * rowBytes) + x;
+          (void)y;
+          *p ^= 1;
+          expect(!xenos_app_picture_matches(&plan, picture, drawable, rowBytes, top, 4), "r46: a changed corner found", (long)w, corner);
+          *p ^= 1;
+        }
+        if (h > 1) expect(!xenos_app_picture_matches(&plan, picture, drawable, rowBytes, !top, 4), "r46: the other row order differs",
+                          (long)w, (long)h);
+        {
+          /* every pixel changed in turn: found by 4096 samples in most cases (all for small sizes) */
+          unsigned found = 0, tried = 0;
+          for (uint32_t r = 0; r < h && tried < 4096; r += 1 + h / 32)
+            for (uint32_t x = 0; x < w && tried < 4096; x += 1 + w / 32) {
+              uint32_t *p = (uint32_t *)(void *)(drawable + (size_t)r * rowBytes) + x;
+              *p ^= 0x00010000u;
+              found += !xenos_app_picture_matches(&plan, picture, drawable, rowBytes, top, 4096);
+              tried++;
+              *p ^= 0x00010000u;
+            }
+          if ((uint64_t)w * h <= 256) expect(found == tried, "r46: every changed pixel of a small picture found", (long)found, (long)tried);
+          gMatchTried += tried; gMatchFound += found;
+        }
         free(picture); free(drawable);
       }
+  printf("r46 picture match: %u single pixels changed, %u found by 4096 samples\n", gMatchTried, gMatchFound);
   printf("test-app-conf: %s, %lu checks (%u planned sizes and orders)\n", failures ? "FAIL" : "PASS", checks, planned);
   return failures ? 1 : 0;
 }

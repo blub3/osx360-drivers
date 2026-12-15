@@ -197,6 +197,10 @@ typedef struct {
   void *context;
   int uploaded;                      /* r46 (conf `uploads once`): this frame's textures and vertices are written already (a frame
                                         built again with more bands): the first part only checks the textures' revisions */
+  /* r46 (conf `background last`): when not 0, the frame's background (the drawable's picture, XR_BACKGROUND_ID) is read from
+     here instead of being converted: a tiled ARGB picture of the frame's size and of pitch xenos_texture_pitch(width) (the
+     previous GPU frame's picture, which the caller knows to be the drawable's bytes in the drawable's row order) */
+  uint32_t backgroundGpu;
 } XenosRasterMemory;
 /* A1b (2026-12-13): a shift in texels of the chosen level, added to s and t of every triangle drawn with NEAREST (0: none);
    set by the App GLD from its configuration ("nearest N", N/65536 texel). */

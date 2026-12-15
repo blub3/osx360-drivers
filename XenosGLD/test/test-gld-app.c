@@ -145,6 +145,9 @@ static int setupTextures;                    /* A1b: "textures on" */
 static int setupShadow;                      /* r20: "depth shadow" */
 static int setupDepthGpu;                    /* r46: "depth gpu" */
 static int setupCapture;                     /* r46: "capture N" */
+static int setupAppleDrew;                   /* r46: "background last" */
+static unsigned appleDrewCalls;
+static void appleDrewHook(uint32_t context) { (void)context; appleDrewCalls++; }
 static unsigned captureCalls;
 static uint32_t captureFrames[8];
 static void captureHook(uint32_t context, uint32_t frame) { (void)context; if (captureCalls < 8) captureFrames[captureCalls] = frame; captureCalls++; }
@@ -160,6 +163,7 @@ static void setup(int allowDepth) {
   ah.depthShadow = setupShadow;
   ah.depthGpu = setupDepthGpu;
   ah.capture = setupCapture ? captureHook : NULL;
+  ah.appleDrew = setupAppleDrew ? appleDrewHook : NULL;
   ah.pictureSum = setupShadow ? pictureSum : NULL;
   ah.picture = picture; ah.background = setupBackground; ah.rowsTop = 1;
   ah.microseconds = setupTimes ? fakeMicroseconds : NULL; ah.times = setupTimes;
@@ -469,6 +473,21 @@ int main(void) {
   setupTextures = 0;
   setup(0);
 
+  /* r46: appleDrew: called for a drawing before a frame's clear (Apple's), never for one inside a frame */
+  {
+    setupAppleDrew = 1; setup(0);
+    reset(&ctxA);
+    appleDrewCalls = 0;
+    triangles(&ctxA, 2);
+    expect(appleDrewCalls == 1, "r46: a drawing outside a frame told", (long)appleDrewCalls, 1);
+    clear(&ctxA); triangles(&ctxA, 2); flush(&ctxA);
+    expect(appleDrewCalls == 1, "r46: a drawing inside a frame not told", (long)appleDrewCalls, 1);
+    setupAppleDrew = 0; setup(0);
+    reset(&ctxA);
+    appleDrewCalls = 0;
+    triangles(&ctxA, 2);
+    expect(appleDrewCalls == 0, "r46: none when off", (long)appleDrewCalls, 0);
+  }
   /* r46: capture: called once at each frame's end, with the frames' numbers in order */
   {
     setupCapture = 1; setup(0);

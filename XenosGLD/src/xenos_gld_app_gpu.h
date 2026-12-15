@@ -68,7 +68,9 @@ typedef struct {
   int convertTile;                   /* r46: "convert texel|tile" (0, 1; default texel): textures converted a 32x32 tile at a time
                                         in cached memory, then stored in order */
   int times;                         /* r40: "times on|off" (default off) */
-  int background;                    /* r36: "background on|off" (default off) */
+  int background;                    /* r36: "background on|off|last" (default off) */
+  int backgroundLast;                /* r46: "background last": the background read from the last GPU picture when the drawable
+                                        still holds it (xenos_app_picture_matches), else converted as "on" */
   uint32_t census;                   /* r29: "census N" (1 to 1000000; default 0, none) */
   int depthShadow;                   /* r20: "depth shadow" */
   int depthGpu;                      /* r46: "depth gpu": depth frames on the GPU without Apple's shadow (XgaHooks.depthGpu) */
@@ -84,6 +86,10 @@ void xenos_app_copy_picture(const XenosBands *plan, const volatile uint32_t *pic
 /* r46 (conf `copy block`): the same, the picture read a 32 x 32 block at a time in address order (picture 8-byte aligned) */
 void xenos_app_copy_picture_blocks(const XenosBands *plan, const volatile uint32_t *picture, uint8_t *drawable, uint32_t rowBytes,
                                    int rowsTop);
+/* r46 (conf `background last`): 1 if the drawable holds the picture at samples places (the four corners, then spread by a
+   fixed sequence), as xenos_app_copy_picture would have left it; 0 at the first that differs */
+int xenos_app_picture_matches(const XenosBands *plan, const volatile uint32_t *picture, const uint8_t *drawable, uint32_t rowBytes,
+                              int rowsTop, uint32_t samples);
 
 /* The bundle's side (XENOS_GLD_APP only). setup: reads the configuration for this program; 1 if the app glue is set up. */
 int xenos_gld_app_gpu_setup(const char *program, void (*line)(char kind, const char *name, const uint32_t *words, unsigned count));

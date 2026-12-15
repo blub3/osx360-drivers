@@ -211,6 +211,10 @@ static void makeTexture(TexSlot *x, uint32_t index, int risky, int base) {
    bytes, its first row the top if gBgTop) at kBgAddress */
 enum { kBgAddress = 0x7f000000u };
 static int gBackground, gBgTop;
+static int gLast;                          /* r46 (`background last`): the background read from a tiled copy of the drawable */
+static uint32_t gLastOffset;
+static unsigned gLastFrames;
+enum { kLastBytes = 640 * 480 * 4 };
 static uint8_t *gBgBytes;
 static unsigned gBgFrames, gBgTop1, gBgNoClear, gLateClears, gLateDepth, gLateColor;
 
@@ -921,6 +925,25 @@ static const char *frame(uint32_t width, uint32_t height, uint32_t seed) {
     gPlacedTextures += placed;
     gPlaceFrames++;
   }
+  if (gLast && gRaster.background) {
+    /* r46: the drawable's words laid out as a resolve writes the picture and the GLD's copy reads it back with rows top (the
+       word of memory row y, pixel x at xenos_band_word's place), elsewhere in memory; the background read from there, and its
+       place in the texture area spoilt, so the pictures compared show that the copy is the converted background word for word */
+    const uint32_t pitch = xenos_texture_pitch(width);
+    uint32_t *to = gMemory + gLastOffset / 4;
+    memset(to, 0x5A, kLastBytes);
+    for (uint32_t y = 0; y < height; y++)
+      for (uint32_t x = 0; x < width; x++) {
+        const uint8_t *p = gBgBytes + (size_t)y * gRaster.bgRowBytes + x * 4;
+        to[((y / 32) * (pitch / 32) + x / 32) * 1024 + xenos_tile_word(x % 32, y % 32)] =
+          (uint32_t)p[0] << 24 | (uint32_t)p[1] << 16 | (uint32_t)p[2] << 8 | p[3];
+      }
+    m.backgroundGpu = 0x08210000 + gLastOffset;
+    for (uint32_t i = 0; i < gRaster.textures; i++)
+      if (gRaster.texture[i].id == XR_BACKGROUND_ID)
+        memset(gMemory + (gTextureOffset + gRaster.texture[i].offset) / 4, 0xC3, xenos_texture_bytes(width, height));
+    gLastFrames++;
+  }
   XenosCmd cmd;
   xenos_cmd_init(&cmd, gMemory + kCommandOffset / 4, kXenosCheckMaxWords);   /* one submission, as the GLD's buffers */
   uint32_t words = xenos_raster_build(&gRaster, &m, &cmd);
@@ -1318,7 +1341,8 @@ int main(void) {
   gPictureOffset = kCommandOffset + kMaxWords * 4;
   gPictureOffset = (gPictureOffset + 4095) / 4096 * 4096;
   gTextureOffset = gPictureOffset + 4 * 1920 * 1088;
-  gMemoryWords = (gTextureOffset + kTextureBytes) / 4;
+  gLastOffset = gTextureOffset + kTextureBytes;   /* r46 */
+  gMemoryWords = (gLastOffset + kLastBytes) / 4;
   gMemory = malloc(gMemoryWords * 4);
   gEdram = malloc(XENOS_EDRAM_TILES * sizeof *gEdram);
   refColor = malloc(1920 * 1088 * 4);
@@ -1480,16 +1504,19 @@ int main(void) {
     expect(xenos_raster_draw(&gRaster, XR_SLOT_TRIANGLES, list, 3, &s, &rs, NULL) == XR_NO_CLEAR, "r36: depth without its clear", 0, 0);
     gBgBytes = malloc((size_t)(640 * 4 + 8) * 480);
     gBackground = 1;
-    for (int phase = 0; phase < 2; phase++) {
-      gTexturing = phase;
+    for (int phase = 0; phase < 4; phase++) {   /* r46: phases 2 and 3 as 0 and 1 with the background from a copy (gLast) */
+      gTexturing = phase & 1;
+      gLast = phase >= 2;
       for (uint32_t i = 0; i < sizeof sizes / sizeof sizes[0]; i++)
         for (uint32_t seed = 1; seed <= 12; seed++) {
-          const char *problem = frame(sizes[i][0], sizes[i][1], 9000 + 100 * phase + seed);
-          if (problem) printf("  background %ux%u seed %u: %s\n", sizes[i][0], sizes[i][1], 9000 + 100 * phase + seed, problem);
+          const char *problem = frame(sizes[i][0], sizes[i][1], 9000 + 100 * (phase & 1) + seed);
+          if (problem) printf("  background %ux%u seed %u: %s\n", sizes[i][0], sizes[i][1], 9000 + 100 * (phase & 1) + seed, problem);
           expect(problem == NULL, "r36: a frame from the picture", seed, i);
         }
     }
-    gTexturing = gBackground = 0;
+    gTexturing = gBackground = gLast = 0;
+    printf("background (r46): frames read from the copy of the drawable %u\n", gLastFrames);
+    expect(gLastFrames >= 100, "r46: frames with the background from the copy", gLastFrames, 100);
     printf("background (r36): frames %u (rows top %u, without any clear %u), compared %u, pixels %u; clears after drawings or of a "
            "part %u (depth %u, colour %u)\n", gBgFrames, gBgTop1, gBgNoClear, gFrames - framesBefore, gPixels - pixelsBefore, gLateClears,
            gLateDepth, gLateColor);

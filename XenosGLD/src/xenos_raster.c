@@ -827,6 +827,13 @@ static void uploadSyncs(XenosCmd *cmd, const XenosRaster *r, const XenosRasterMe
   xenos_sync_memory(cmd, m->vertexGpu, rectOffset, XENOS_COHER_VERTEX_CACHE);
   xenos_sync_memory(cmd, m->vertexGpu + rectOffset, kRectBytes, XENOS_COHER_VERTEX_CACHE);
   if (textures) xenos_sync_memory(cmd, m->textureGpu, r->textureBytes, XENOS_COHER_VERTEX_AND_TEXTURE);
+  if (textures && r->background && m->backgroundGpu)   /* r46: the last picture as the background, through the texture cache */
+    xenos_sync_memory(cmd, m->backgroundGpu, xenos_texture_bytes(r->width, r->height), XENOS_COHER_VERTEX_AND_TEXTURE);
+}
+
+/* r46: where a texture's base level is read: its place in the texture memory, or for the background the last picture */
+static uint32_t textureAt(const XenosRasterMemory *m, const XenosRasterTexture *x) {
+  return x->id == XR_BACKGROUND_ID && m->backgroundGpu ? m->backgroundGpu : m->textureGpu + x->offset;
 }
 
 /* The fragment constants of a textured batch, as xenos_fragment_constants and xenos_fragment_constants2 send them (a whole group
@@ -889,12 +896,12 @@ static int emitBatch(const XenosRaster *r, const XenosRasterMemory *m, XenosCmd 
     if (batch->choice.chain)               /* r39 */
       xenos_texture_fetch_chain(m->textureGpu + x->offset, m->textureGpu + x->offset + x->mipOffset, x->level.width, x->level.height,
                                 &batch->choice, fetch);
-    else xenos_texture_fetch(m->textureGpu + x->offset, x->level.width, x->level.height, &batch->choice, fetch);
+    else xenos_texture_fetch(textureAt(m, x), x->level.width, x->level.height, &batch->choice, fetch);
     /* constant 1: the next level (trilinear) or r38's unit 1 with its own choice */
     if (c2->chain)
       xenos_texture_fetch_chain(m->textureGpu + x2->offset, m->textureGpu + x2->offset + x2->mipOffset, x2->level.width, x2->level.height,
                                 c2, fetch + 6);
-    else xenos_texture_fetch(m->textureGpu + x2->offset, x2->level.width, x2->level.height, c2, fetch + 6);
+    else xenos_texture_fetch(textureAt(m, x2), x2->level.width, x2->level.height, c2, fetch + 6);
     if (st->setWords < words || memcmp(fetch, st->fetchSet, words * 4)) {
       /* Never a texture constant changed under a draw in flight: the 2D path waits for the GPU after every textured draw,
          and only vertex constants and state have been changed between draws without a wait on the hardware (the band
@@ -966,7 +973,8 @@ static uint32_t buildPart(const XenosRaster *r, const XenosRasterMemory *m, Xeno
           xgs32(container + XGS_T_PICTURE + XGS_T_LEVEL_STEP * (x->levelNumber & 0xFF)) != x->level.picture) BUILD_FAIL(XR_BUILD_REVISION);
       /* r46: inside the texture memory (xenos_texture_place may put it anywhere in it) */
       if (x->offset % 4096 || x->offset > m->textureBytes || textureSpan(x) > m->textureBytes - x->offset) BUILD_FAIL(XR_BUILD_TEXTURE_ROOM);
-      if (!m->uploaded && !x->placed) convertLevel(&x->level, x->base, pixels, m->textureCpu + x->offset / 4);
+      if (!m->uploaded && !x->placed && !(x->id == XR_BACKGROUND_ID && m->backgroundGpu))   /* r46: the last picture instead */
+        convertLevel(&x->level, x->base, pixels, m->textureCpu + x->offset / 4);
       if (x->levelNumber & XR_CHAIN) {         /* r39: levels base + 1 to top in the chain's layout */
         const uint32_t b = x->levelNumber & 0xFF;
         uint32_t k;
@@ -1046,7 +1054,7 @@ static int finestPlan(const XenosRaster *r, XenosBands *plan) {
 /* r45 C: the words of a strip that are not its batches': the band's start and end (with the end after its last band, the
    first part's syncs before band 0), and the margin. */
 static uint32_t stripOwn(const XenosRaster *r, const XenosBands *plan, uint32_t k, const XenosState *previous) {
-  static const XenosRasterMemory none;
+  static const XenosRasterMemory none, last = {.backgroundGpu = 1u << 12};   /* r46: background's sync counted */
   uint32_t buf[512];
   XenosCmd cmd;
   XenosState base, clearing;
@@ -1054,7 +1062,7 @@ static uint32_t stripOwn(const XenosRaster *r, const XenosBands *plan, uint32_t 
   if (!xenos_bands_plan_forced(&worst, r->width, r->height, 1, plan->bands)) worst = *plan;   /* depth's surface word counted */
   xenos_cmd_init(&cmd, buf, 512);
   bandStates(r, plan, &base, &clearing);
-  if (k == 0) uploadSyncs(&cmd, r, &none, 1);
+  if (k == 0) uploadSyncs(&cmd, r, r->background ? &last : &none, 1);
   bandOpen(&cmd, &worst, k, 1, &clearing, 0, 0);
   bandClose(&cmd, plan, k, &base, previous, 0, 0);
   return cmd.overflow ? XR_PART_WORDS : cmd.count + xenos_raster_strip_margin;

@@ -355,7 +355,10 @@ static uint32_t enterFrame(uint32_t index, const uint32_t *args) {
       return to;
     }
   }
-  if (!x->policy.inFrame) return stock;                /* no clear yet: Apple's, as G-03 says */
+  if (!x->policy.inFrame) {                            /* no clear yet: Apple's, as G-03 says */
+    if (hooks.appleDrew) hooks.appleDrew(context);     /* r46 */
+    return stock;
+  }
   {
     const uint8_t **list = pointers[x - contexts];
     XenosRasterUnit tu;

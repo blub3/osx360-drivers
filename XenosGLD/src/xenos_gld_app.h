@@ -59,6 +59,9 @@ typedef struct {
   /* r46 (conf `capture N`): called at each frame's end (finish, flush or swap) with the frame's number (as "app apple frame"
      gives it), after a GPU frame's picture is in the drawable and before Apple's finish, flush or swap runs; NULL: none */
   void (*capture)(uint32_t context, uint32_t frame);
+  /* r46 (conf `background last`): called when a drawing outside a frame (before its clear) goes to Apple's renderer, which
+     draws it into the drawable; NULL: none */
+  void (*appleDrew)(uint32_t context);
 } XgaHooks;
 
 void xenos_gld_app_setup(const XgaHooks *hooks);

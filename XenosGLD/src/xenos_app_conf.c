@@ -28,7 +28,7 @@ XenosAppConfReason xenos_app_conf_parse(const char *text, const char *program, X
   uint32_t n = 0;
   memset(out, 0, sizeof *out);
   out->enter = 2; out->backoff = 256; out->forgive = 64;
-  out->textures = 0; out->nearest = 0; out->zscale = 1; out->homogeneous = 0; out->census = 0; out->background = 0; out->mipmaps = 0; out->times = 0; out->border = 0; out->rgbShared = 0; out->keepConstants = 0; out->uploadsOnce = 0; out->convertTile = 0; out->copyBlock = 0; out->depthGpu = 0; out->cacheMiB = 0; out->captures = 0; out->margin = 64;
+  out->textures = 0; out->nearest = 0; out->zscale = 1; out->homogeneous = 0; out->census = 0; out->background = 0; out->mipmaps = 0; out->times = 0; out->border = 0; out->rgbShared = 0; out->keepConstants = 0; out->uploadsOnce = 0; out->convertTile = 0; out->copyBlock = 0; out->depthGpu = 0; out->cacheMiB = 0; out->captures = 0; out->margin = 64; out->backgroundLast = 0;
   while (*text) {
     const char *end = strchr(text, '\n');
     size_t len = end ? (size_t)(end - text) : strlen(text);
@@ -84,8 +84,9 @@ XenosAppConfReason xenos_app_conf_parse(const char *text, const char *program, X
     } else if (!strcmp(word, "census")) {               /* r29 */
       if (!number(value, &out->census)) { out->badLine = n; return XAC_BAD_LINE; }
     } else if (!strcmp(word, "background")) {           /* r36 */
-      if (!strcmp(value, "on")) out->background = 1;
-      else if (!strcmp(value, "off")) out->background = 0;
+      if (!strcmp(value, "on")) out->background = 1, out->backgroundLast = 0;
+      else if (!strcmp(value, "last")) out->background = 1, out->backgroundLast = 1;   /* r46 (G-2) */
+      else if (!strcmp(value, "off")) out->background = 0, out->backgroundLast = 0;
       else { out->badLine = n; return XAC_BAD_LINE; }
     } else if (!strcmp(word, "times")) {                /* r40 */
       if (!strcmp(value, "on")) out->times = 1;
@@ -180,4 +181,23 @@ void xenos_app_copy_picture_blocks(const XenosBands *plan, const volatile uint32
         for (x = 0; x < w; x++) row[x] = block.w[map[x]];
       }
     }
+}
+
+int xenos_app_picture_matches(const XenosBands *plan, const volatile uint32_t *picture, const uint8_t *drawable, uint32_t rowBytes,
+                              int rowsTop, uint32_t samples) {
+  uint32_t k, seed = 0x9E3779B9u;
+  for (k = 0; k < samples; k++) {
+    uint32_t x, y;
+    const uint32_t *row;
+    if (k < 4) {                                         /* the four corners first */
+      x = k & 1 ? plan->width - 1 : 0;
+      y = k & 2 ? plan->height - 1 : 0;
+    } else {
+      seed = seed * 1664525u + 1013904223u; x = (seed >> 8) % plan->width;
+      seed = seed * 1664525u + 1013904223u; y = (seed >> 8) % plan->height;
+    }
+    row = (const uint32_t *)(const void *)(drawable + (size_t)(rowsTop ? y : plan->height - 1 - y) * rowBytes);
+    if (row[x] != picture[xenos_band_word(plan, x, y)]) return 0;
+  }
+  return 1;
 }
