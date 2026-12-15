@@ -133,6 +133,34 @@ The tasks of `docs/GPU-DRIVER-ROADMAP.md`. Update a row exactly as the rows abov
 
 Newest first.
 
+### 2026-12-15 17:10–17:50: r46r, r46s, the frame recorder, fs-probe, the one-GLD plan (decision 56)
+
+- **Where the hooks' time goes** (row 171's run k, 892 samples): xenos_raster_draw 345. Of those, band_share 102 (bandAt 76),
+  choose_w 50, stripsTake 38 (finestPlan 18), read_vertex 17, memcmp 14, grid 13, choose_chain 12, texture_read 12,
+  chainEntry 11. Outside it the frame end dominates: the copy 93, kernel waits 59.
+- **r46r** (`02cb0ad`): decision 41's band counted with squared bounds made once per triangle, no square root or log2 per
+  point. The same share as r41 on 200,000 of 200,000 random host triangles; test-raster's output is HEAD's.
+- **r46s** (`43b9986`, `078c2b3`, `60710bd`):
+  - A drawing's texture is chosen once (a memo). Per perspective triangle, only rho squared is compared with 4^(c − bias); the
+    full rule runs within a relative 1e-9 of the bound.
+  - The finest band plan is kept for the frame.
+  - The texture table entries are found once per drawing.
+  - Host: the memo is equal to choose_w and choose_chain on 400,000 of 400,000 triangles; test-raster's output is identical.
+- **The recorder** (`70b81ca`): conf `record N` writes frame N's raster calls with every input and answer, big-endian field by
+  field. `tools/gpu/raster-replay` plays a recording through this tree on the host or the G5: the answers, the end's counts,
+  the built frame's hashes, and the times.
+  - G5: test-gld-app PASS 187 (record 3).
+  - The replay: 0 answers differ, with the same hashes on the G5 and on this computer.
+  - For host work while the Xbox is off.
+- **fs-probe** (`4d994b9`): the renderers that offer a full-screen format for the main display. On the G5: the ATI renderer
+  yes, the generic one no. The Xbox's answer comes in row 172.
+- **docs/gpu-one-gld-plan.md** (`0b187cc`): one GLD for the display and programs, chosen at load. A plan only.
+- **Queue:** rows 172 (r46r with fs-probe) and 174 (r46s with `record 50`) are written and dry-run. Row 173 is gpusys's
+  full-screen sitting: my 173 was renumbered 174.
+- **Next step:** after the lead's "ROW 173 DONE": rows 172 and 174 on the gs1 boot; then host work on the recording. The
+  recording covers the per-call path (read_vertex, memcmp, grid, the rest of band_share, stripsTake), checked by equal replay
+  hashes and timed on the G5. Then the window lock in the swap and the copy.
+
 ### 2026-12-15 16:43–16:59: queue 170 (gpusys's surface log on sl1): gpu's parts
 
 - **Part A** (Apple's renderer, level 2 off): Quake 3's menu windowed 90 s, then again 120 s at the owner's request; both
@@ -146,7 +174,7 @@ Newest first.
   frames in 22.4 s), probably frames not drawn to the window. q3.sh's App GLD needs level 2 off, or the App GLD in the
   display's renderer.
 - Level 2 removed and verified, next start with the cache, HEALTH PASS, GUI on software.
-- **Next step:** the per-call hooks (57 ms of r46q's 127 ms frame), then the window lock in the swap and the copy.
+- **Was next step:** the per-call hooks (57 ms of r46q's 127 ms frame), then the window lock in the swap and the copy.
 
 ### 2026-12-15 15:09–16:31: queues 169 and 171: the profile, and r46q: a frame 193 -> 127 ms
 
