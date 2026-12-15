@@ -37,21 +37,29 @@ g5() { timeout "${XT:-60}" ssh $O g5 "$@"; }
 x() { timeout "${XT:-60}" "$SSH" $O xbox "$@"; }
 SELF='echo "self $$ $PPID $(ps -o ppid -p $PPID | tail -1)"'
 PSL='ps -axo pid,pcpu,ucomm -r'
-# load: prints "KERNEL_TASK_PCT OTHER_TOP7_SUM ABOVE5_COUNT" from a state file with a self line and a $PSL listing
-load() { awk '/^self / {sk[$2]; sk[$3]; sk[$4]; next}
+# load: prints "KERNEL_TASK_PCT OTHER_TOP7_SUM ABOVE5_COUNT ALLOWED" from a state file with a self line and a $PSL
+# listing. ALLOW (G5 mode only, empty by default) names one process (ucomm, its start) that may stand above 5 % up to
+# ALLOW_PCT without counting as busy; it is still summed and reported (ALLOWED: its %CPU, or -). Written 12-15 01:58:
+# Carbon Copy Cloner's app stayed at about 8 % for 6 hours after its backup, the G5's only process above 5 %.
+ALLOW=${ALLOW:-}; ALLOW_PCT=${ALLOW_PCT:-0}
+[ "$WHERE" = g5 ] || ALLOW=
+load() { awk -v al="$ALLOW" -v ap="$ALLOW_PCT" '/^self / {sk[$2]; sk[$3]; sk[$4]; next}
   /%CPU/ {f=1; next}
   f && $3 == "kernel_task" {k = $2; next}
   f && (($1 in sk) || $3 == "ps") {next}
-  f && n < 7 {s += $2; n++; if ($2 + 0 > 5) b++}
-  END {printf "%s %.1f %d\n", k + 0, s, b + 0}' "$1"; }
+  f && n < 7 {nm = $3; for (i = 4; i <= NF; i++) nm = nm " " $i
+    s += $2; n++
+    if (al != "" && index(nm, al) == 1 && $2 + 0 <= ap + 0) {a = $2; next}
+    if ($2 + 0 > 5) b++}
+  END {printf "%s %.1f %d %s\n", k + 0, s, b + 0, (a == "" ? "-" : a)}' "$1"; }
 
 log "bench-run start: $WHERE, DRY=$DRY"
 if [ "$WHERE" = g5 ]; then
   [ "$(g5 "md5 -q '$G5BIN'")" = "$BIN_MD5" ] || stop "the binary on the G5 is not $BIN_MD5"
   g5 "uptime; sysctl -n vm.loadavg; $SELF; $PSL | head -10" > "$OUT/before.txt" 2>&1 || stop "SSH g5"
   load=$(sed -n 2p "$OUT/before.txt" | awk '{print $2}')
-  busy=$(load "$OUT/before.txt" | awk '{print $3}')
-  log "G5 load $load, processes above 5 %: $busy"
+  read -r _ _ busy allowed <<< "$(load "$OUT/before.txt")"
+  log "G5 load $load, processes above 5 %: $busy; allowed '${ALLOW:-none}' (at most ${ALLOW_PCT} %): $allowed"
   awk -v l="$load" 'BEGIN {exit !(l <= 0.30)}' || stop "G5 load $load above 0.30"
   [ "$busy" = 0 ] || stop "a process above 5 % on the G5"
   XT=400 g5 "'$G5BIN' -t 2 -r 3" > "$OUT/out.tsv" 2>&1
