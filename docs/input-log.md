@@ -430,6 +430,18 @@ Marks: [measured], [read], [inferred], [unknown], as in `docs/input-controller-s
   - Whether the inquiry or the pads' own search brought them in is not separated.
 - **Open:** step 5 alone again (about 3 minutes), on the lead's slot.
 
+## 2026-12-15 08:52 to 08:55: row 162's rerun of step 5: T5 PASS; row 162 complete
+
+- **The owner:** "Yes we can do the rerun" (08:52:02). Claimed 08:52:14, released 08:54:41. `PV_TWO=1
+  PV_SECONDS=180`, from 08:52:41 to 08:54:35.
+- **T5 PASS:**
+  - A pressed 10 times on each pad, each released;
+  - the pairs 0.000 to 0.101 s apart (median 0.012 s);
+  - 0 read errors, 0 short packets;
+  - 147 and 151 reports, both slots in the same second for 25 seconds.
+- **T0 and T1 PASS again;** T2 to T4 were not asked for in the rerun.
+- **Row 162 complete:** T0 to T4 from 08:40, T5 from 08:52 (`docs/input-two-2026-12-15.md`).
+
 ## Next step
 
 I1 passed (21:13, row 144). I2 ran (21:34, row 145): a pad read under Tiger; the triggers were not tried (the owner, 21:50).
@@ -448,7 +460,8 @@ I1 passed (21:13, row 144). I2 ran (21:34, row 145): a pad read under Tiger; the
    slot, and the clicks reached their own slot. T5 was not exercised, because A was not pressed together.
    - The owner: "Everything I tested worked" (T2 to T4).
    - Finding: after a fresh boot the pads link only with the receiver's first configure, within 0.05 s of it.
-   - Next, on the lead's slot: step 5 alone again (about 3 minutes; `PV_TWO=1 padview-run.sh --go`).
+   - The rerun of step 5 (08:52 to 08:55): T5 PASS. A was pressed together 10 times and seen 10 times on each pad;
+     0 read errors. **Row 162 complete.**
 4. **On the host, when there is room** (no console work until the lead names a slot):
    - The mapping's defaults wired into padview (the built-in `quake3` and `quake3-keys` profiles and the dead zone):
      decide what should be set in the app rather than in `padmap.txt`.
