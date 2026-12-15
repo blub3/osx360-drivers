@@ -212,6 +212,16 @@ Newest first.
   the replay with two players (hashes the same) on the G5 and the Xbox. (2) small: the texture read and check per drawing
   kept per unit while the container's 0x200 bytes are unchanged (a memcmp; about 4 ms). Not chosen first: the cache loss
   (Quake's own use of the shared 1 MiB L2; no cheap lever).
+- **r48f** (`efe6441`, stage 3, conf `raster pair`): two raster threads, each with its own queue and frame, take alternate
+  frames; the ends are submitted in the order they were handed (a turn number). Replay mode 3: the same hashes on the G5
+  and the Xbox (Xbox replay 109 -> 91 ms a frame). test-gld-app PASS in all modes.
+- **Row 195** (r48f, speed conf, PASS): **21.7 fps, 37 ms** over frames 300 to 1260 (row 194: 46), 35 over all. 0 failures,
+  pictures byte for byte, no logger alert. Blanks: 1: 78, 2: 582, 3: 247, 4: 46, 5 or more: 7.
+- **The logger's 21:47 alert** (row 193): two scans caught the present thread's flip `IOSleep` (at most a frame,
+  uninterruptible) while the game thread waited in user space; the speed line's own waits are condition waits.
+- Full-screen line over the demo: 118 -> ... -> 52 -> 53 -> 42 -> **35** ms.
+- **Next step:** re-profile on `raster pair` (which thread is the limit now: the game thread's ~23 ms of work, or the two
+  raster threads sharing the L2 with the game); then the largest cut by the numbers.
 
 ### 2026-12-15 18:39–19:11: Quake 3 on the whole screen (r46v, r46w; rows 177, 178)
 
