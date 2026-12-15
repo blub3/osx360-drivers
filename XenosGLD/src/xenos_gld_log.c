@@ -572,7 +572,8 @@ XenosGLDFunction xenos_gld_enter(uint32_t index, const uint32_t *args, uint32_t 
     line('L', names[index], &count, 1);
   }
 #ifdef XENOS_GLD_APP
-  xenos_gld_app_quiet();                               /* r48d: no GLD entry overlaps the queue's build */
+  if (index != kGLD_gldUpdateDispatch)                 /* r48e: about 50 a frame (row 193); only the call table, never read by the build */
+    xenos_gld_app_quiet();                             /* r48d: no GLD entry overlaps the queue's build */
 #endif
 #ifdef XENOS_GLD_DRAW
   if (strstr(names[index], "Texture") || index == kGLD_gldCreateContext || index == kGLD_gldAttachDrawable)
