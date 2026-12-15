@@ -204,6 +204,14 @@ Newest first.
   xenos_texture_check 3.6 %, memo 1.5 % (textures about 17 %)**, mach_msg_trap 9.1 % (the build's submit), putVertex 8.4 %,
   xenos_raster_read_vertex 4.9 %, stripsTake 4.8 %, grid 4.3 %. First cut: the texture read per drawing (keep a texture's
   result while its container's revision is unchanged), replay-proven.
+  **Choice by expected ms (22:0x):** (1) the largest: **two raster threads taking alternate frames** (frame N on A, N+1 on
+  B, each its own XenosRaster; the builds submitted in frame order under app_gpu's lock; the game thread up to two frames
+  ahead): the raster stage (40 to 50 ms) halves per frame, the frame then limited by the game thread (about 23 ms of work)
+  and the shared L2; expected 46 -> 30 to 35 ms. Needs first: an audit of xenos_raster's and xenos_texture's globals
+  (xenos_raster_spent, xenos_raster_texels, xenos_raster_build_*, any static scratch) and of the texture cache per frame;
+  the replay with two players (hashes the same) on the G5 and the Xbox. (2) small: the texture read and check per drawing
+  kept per unit while the container's 0x200 bytes are unchanged (a memcmp; about 4 ms). Not chosen first: the cache loss
+  (Quake's own use of the shared 1 MiB L2; no cheap lever).
 
 ### 2026-12-15 18:39–19:11: Quake 3 on the whole screen (r46v, r46w; rows 177, 178)
 
