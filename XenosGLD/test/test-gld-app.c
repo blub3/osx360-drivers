@@ -129,11 +129,12 @@ static int move(uint32_t context, XenosRaster *r, int depth) {
 }
 static uint32_t clockHook(void) { static uint32_t t; return t += 1000; }
 /* r40: the "app times" lines: their count and the last one's words */
-static unsigned timesLines, shadowLines;
+static unsigned timesLines, shadowLines, depthMoveLines;
 static uint32_t timesWords[6], shadowWords[4];
 static void line(char kind, const char *name, const uint32_t *words, unsigned count) {
   (void)kind;
   if (!strcmp(name, "app times") && count == 6) { timesLines++; memcpy(timesWords, words, sizeof timesWords); }
+  if (!strcmp(name, "app depth move") && count == 3) depthMoveLines++;   /* r46 */
   if (!strcmp(name, "app shadow times") && count == 4) { shadowLines++; memcpy(shadowWords, words, sizeof shadowWords); }   /* r46 */
 }
 static uint32_t fakeNow;
@@ -142,6 +143,7 @@ static int setupTimes;
 
 static int setupTextures;                    /* A1b: "textures on" */
 static int setupShadow;                      /* r20: "depth shadow" */
+static int setupDepthGpu;                    /* r46: "depth gpu" */
 static int setupBackground;                  /* r36: "background on" */
 static unsigned sums;
 static uint32_t pictureSum(uint32_t context) { (void)context; sums++; return 7; }   /* r20b: the check's path, unchanged picture */
@@ -152,6 +154,7 @@ static void setup(int allowDepth) {
   ah.memory = memory; ah.drawable = drawable; ah.submit = submit; ah.move = move; ah.line = line;
   ah.enter = 2; ah.backoffCap = 16; ah.forgive = 64; ah.allowDepth = allowDepth; ah.textures = setupTextures;
   ah.depthShadow = setupShadow;
+  ah.depthGpu = setupDepthGpu;
   ah.pictureSum = setupShadow ? pictureSum : NULL;
   ah.picture = picture; ah.background = setupBackground; ah.rowsTop = 1;
   ah.microseconds = setupTimes ? fakeMicroseconds : NULL; ah.times = setupTimes;
@@ -297,6 +300,39 @@ int main(void) {
       expect(stockCalls(XR_SLOT_TRIANGLES, A) == before && submits == s0 + 2, "S1: a stencil test that keeps, no shadow drawing",
              (long)(stockCalls(XR_SLOT_TRIANGLES, A) - before), (long)(submits - s0));
     }
+  }
+  {   /* r46, depth gpu: depth frames on the GPU with no call of Apple's for them (no shadow, no depth clear); a move in one
+         redoes Apple's depth clear and says so; a stencil test is refused */
+    setupShadow = 0; setupDepthGpu = 1; setup(1);
+    reset(&ctxA);
+    ctxA.state[XGS_S_DEPTH_TEST] = 1;
+    depthMoveLines = 0;
+    for (int f = 0; f < 6; f++) {
+      const unsigned before = logCount;
+      uint32_t rc, rt, rf;
+      rc = clear(&ctxA); rt = triangles(&ctxA, 2); rf = flush(&ctxA);
+      if (f < 2) { expect(rc == 0x5a5a && rt == 0x5a5a, "depth gpu: Apple's first frames", f, (long)(logCount - before)); continue; }
+      expect(rc == 0 && rt == 0, "depth gpu: the clear and the triangles are the GPU's", f, (long)rt);
+      expect(rf == 0x5a5a && logCount - before == 1, "depth gpu: Apple's calls (the flush alone)", f, (long)(logCount - before));
+    }
+    expect(submits == 4 && moves == 0 && badFrames == 0 && depthMoveLines == 0, "depth gpu: 4 submits", (long)submits, (long)moves);
+    {   /* a refused call in a depth GPU frame: a move without depth, Apple's depth clear redone, one "app depth move" line */
+      const unsigned clears = stockCalls(XR_SLOT_CLEAR, A);
+      lastClearMask = 0;
+      clear(&ctxA); triangles(&ctxA, 1); lines(&ctxA); triangles(&ctxA, 1); flush(&ctxA);
+      expect(moves == 1 && moveDepths == 0, "depth gpu: the move carries no depth", (long)moves, (long)moveDepths);
+      expect(stockCalls(XR_SLOT_CLEAR, A) == clears + 1 && lastClearMask == XR_CLEAR_DEPTH, "depth gpu: Apple's depth clear redone",
+             (long)(stockCalls(XR_SLOT_CLEAR, A) - clears), (long)lastClearMask);
+      expect(depthMoveLines == 1, "depth gpu: the move said", (long)depthMoveLines, 1);
+    }
+    {   /* a stencil test: refused, the frame Apple's */
+      reset(&ctxA);
+      ctxA.state[XGS_S_STENCIL_TEST] = 1;
+      const unsigned s0 = submits;
+      for (int f = 0; f < 6; f++) { clear(&ctxA); triangles(&ctxA, 1); flush(&ctxA); }
+      expect(submits == s0, "depth gpu: no stencil frame on the GPU", (long)(submits - s0), 0);
+    }
+    setupDepthGpu = 0; setup(0);
   }
   {   /* S1: without the shadow a stencil frame is never the GPU's (Apple's stencil would fall behind for a move) */
     static const uint16_t front[4] = {0x207, 0x1e00, 0x1e00, 0x1e01};

@@ -48,6 +48,12 @@ typedef struct {
      move in a depth frame needs only the colour. If the mask is not honoured, Apple also draws colour: the GPU's picture
      replaces it at the frame's end or the move, so the pictures are the same; only the cost differs. */
   int depthShadow;
+  /* r46 (G-2), "depth gpu" (with allowDepth, without depthShadow): depth frames on the GPU and Apple's renderer not drawing their
+     depth at all. A move in such a frame cannot give Apple the depth of what the GPU drew: Apple's depth is cleared to the
+     frame's clear value (as depth off's redo), so drawings after the move are not hidden by the moved part. Each such move
+     writes "app depth move" (a row counts them: 0 means every frame's picture is GL's). A stencil test is refused (Apple's
+     stencil would not follow). */
+  int depthGpu;
   /* r20b: a sum over Apple's colour buffer; the first 4 shadow calls of a context log whether it changed ("app shadow") */
   uint32_t (*pictureSum)(uint32_t context);
 } XgaHooks;

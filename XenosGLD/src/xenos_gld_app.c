@@ -211,7 +211,7 @@ static uint32_t act(AppContext *x, XenosAppAction a, uint32_t stock) {
   if (a == XA_MOVE) {
     XenosRaster *r = x->frame;
     const XenosRasterReason why = r->reason;
-    const int redo = x->policy.moveDepth && !hooks.allowDepth;
+    const int redo = x->policy.moveDepth && (!hooks.allowDepth || hooks.depthGpu);   /* r46: depth gpu redoes Apple's clear too */
     int bad;
     r->reason = XR_OK;                                 /* what the frame holds so far, built as a frame */
     bad = hooks.move == NULL || hooks.move(x->context, r, x->policy.moveDepth && !redo) != 0;
@@ -222,6 +222,11 @@ static uint32_t act(AppContext *x, XenosAppAction a, uint32_t stock) {
       else clear(x->context, XR_CLEAR_DEPTH, x->clearThird, 0, 0, 0, 0, 0);
     }
     if (bad) fail(x, "app move failed");
+    else if (hooks.depthGpu && x->policy.moveDepth && hooks.line) {
+      /* r46: the moved part's depth is the GPU's alone: the context, the frame, the recorder's reason */
+      const uint32_t words[3] = {x->context, x->policy.frames, (uint32_t)why};
+      hooks.line('D', "app depth move", words, 3);
+    }
   }
   return stock;
 }
@@ -365,7 +370,8 @@ static uint32_t enterFrame(uint32_t index, const uint32_t *args) {
       writes = (s.depthTest && rs.depthMask) ||
                (s.stencilTest && (rs.stencilWriteMask & 0xff) &&
                 (rs.stencilFail != 0x1e00 || rs.stencilDepthFail != 0x1e00 || rs.stencilPass != 0x1e00));
-      refused = xenos_raster_draw(x->frame, slot, list, count, &s, &rs, unitOf(state, &s, &tu)) != XR_OK || (depth && !hooks.allowDepth);
+      refused = xenos_raster_draw(x->frame, slot, list, count, &s, &rs, unitOf(state, &s, &tu)) != XR_OK || (depth && !hooks.allowDepth) ||
+                (s.stencilTest && hooks.depthGpu);     /* r46: depth gpu takes no stencil */
     }
     if (refused && hooks.line) {
       /* r32 (queue 123): a refused drawing, the first 16 of the program: its slot and arguments, whether its vertices were read,

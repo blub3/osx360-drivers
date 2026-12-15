@@ -28,7 +28,7 @@ XenosAppConfReason xenos_app_conf_parse(const char *text, const char *program, X
   uint32_t n = 0;
   memset(out, 0, sizeof *out);
   out->enter = 2; out->backoff = 256; out->forgive = 64;
-  out->textures = 0; out->nearest = 0; out->zscale = 1; out->homogeneous = 0; out->census = 0; out->background = 0; out->mipmaps = 0; out->times = 0; out->border = 0; out->rgbShared = 0; out->keepConstants = 0; out->uploadsOnce = 0; out->convertTile = 0; out->copyBlock = 0;
+  out->textures = 0; out->nearest = 0; out->zscale = 1; out->homogeneous = 0; out->census = 0; out->background = 0; out->mipmaps = 0; out->times = 0; out->border = 0; out->rgbShared = 0; out->keepConstants = 0; out->uploadsOnce = 0; out->convertTile = 0; out->copyBlock = 0; out->depthGpu = 0;
   while (*text) {
     const char *end = strchr(text, '\n');
     size_t len = end ? (size_t)(end - text) : strlen(text);
@@ -61,8 +61,9 @@ XenosAppConfReason xenos_app_conf_parse(const char *text, const char *program, X
       else { out->badLine = n; return XAC_BAD_LINE; }
       rows = 1;
     } else if (!strcmp(word, "depth")) {
-      if (!strcmp(value, "shadow")) out->depthShadow = 1;   /* r20 */
-      else if (!strcmp(value, "off")) out->depthShadow = 0;
+      if (!strcmp(value, "shadow")) { out->depthShadow = 1; out->depthGpu = 0; }   /* r20 */
+      else if (!strcmp(value, "gpu")) { out->depthShadow = 0; out->depthGpu = 1; }  /* r46 (G-2) */
+      else if (!strcmp(value, "off")) out->depthShadow = out->depthGpu = 0;
       else return XAC_DEPTH;
     } else if (!strcmp(word, "enter")) {
       if (!number(value, &out->enter)) { out->badLine = n; return XAC_BAD_LINE; }

@@ -66,6 +66,7 @@ typedef struct {
   int background;                    /* r36: "background on|off" (default off) */
   uint32_t census;                   /* r29: "census N" (1 to 1000000; default 0, none) */
   int depthShadow;                   /* r20: "depth shadow" */
+  int depthGpu;                      /* r46: "depth gpu": depth frames on the GPU without Apple's shadow (XgaHooks.depthGpu) */
   uint32_t badLine;                  /* the line number of XAC_BAD_LINE */
 } XenosAppConf;
 

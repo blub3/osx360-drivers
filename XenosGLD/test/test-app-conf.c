@@ -52,6 +52,12 @@ int main(void) {
     XenosAppConf c;
     expect(xenos_app_conf_parse("program /Users/Shared/gl-check\nrows top\ndepth shadow\n", P, &c) == XAC_OK && c.depthShadow == 1,
            "depth shadow", (long)c.depthShadow, 1);
+    expect(xenos_app_conf_parse("program /Users/Shared/gl-check\nrows top\ndepth gpu\n", P, &c) == XAC_OK && c.depthGpu == 1 && c.depthShadow == 0,
+           "r46: depth gpu", (long)c.depthGpu, 1);
+    expect(xenos_app_conf_parse("program /Users/Shared/gl-check\nrows top\ndepth gpu\ndepth shadow\n", P, &c) == XAC_OK && c.depthGpu == 0 &&
+           c.depthShadow == 1, "r46: depth shadow after gpu", (long)c.depthGpu, 0);
+    expect(xenos_app_conf_parse("program /Users/Shared/gl-check\nrows top\n", P, &c) == XAC_OK && c.depthGpu == 0, "r46: no depth gpu by default",
+           (long)c.depthGpu, 0);
     expect(xenos_app_conf_parse("program /Users/Shared/gl-check\nrows top\ndepth shadow\ndepth off\n", P, &c) == XAC_OK && c.depthShadow == 0,
            "depth off after shadow", (long)c.depthShadow, 0);
     expect(xenos_app_conf_parse("program /Users/Shared/gl-check\nrows top\n", P, &c) == XAC_OK && c.depthShadow == 0,
