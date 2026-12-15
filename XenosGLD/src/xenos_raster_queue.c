@@ -80,7 +80,14 @@ static void *player(void *own) {
       pthread_mutex_lock(&q->lock);
       q->playerSleeps = 1;
       BARRIER();
-      while (read == q->written) pthread_cond_wait(&q->wake, &q->lock);
+      while (read == q->written) {                     /* r48h: at most 1 ms: a wake-up the drawing thread missed costs no more */
+        struct timeval now;
+        struct timespec until;
+        gettimeofday(&now, NULL);
+        until.tv_sec = now.tv_sec + (now.tv_usec + 1000) / 1000000;
+        until.tv_nsec = (long)((now.tv_usec + 1000) % 1000000) * 1000;
+        pthread_cond_timedwait(&q->wake, &q->lock, &until);
+      }
       q->playerSleeps = 0;
       pthread_mutex_unlock(&q->lock);
       continue;
@@ -171,7 +178,8 @@ static void waitFor(int (*ok)(uint32_t), uint32_t n) {
 static void publish(uint32_t need) {
   STORES();                                            /* the call is complete before it is published (r48g: lwsync) */
   q->written += need;
-  BARRIER();
+  /* r48h: no sync here (row 197: publish 5 % of the game thread): a stale sleep flag only delays the player, whose sleep
+     ends after 1 ms at the latest */
   if (q->playerSleeps) {
     pthread_mutex_lock(&q->lock);
     pthread_cond_signal(&q->wake);
