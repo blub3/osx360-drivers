@@ -133,6 +133,35 @@ The tasks of `docs/GPU-DRIVER-ROADMAP.md`. Update a row exactly as the rows abov
 
 Newest first.
 
+### 2026-12-15 09:24–09:36: queue 161 on r46g: the shadow was half a second; Quake 3 at 302 ms a frame on the GPU path
+
+- **Queue 161** (four timedemo runs on r46g, boot 08:17:13, HEALTH PASS 09:34:56): PASS (1) to (7) and (9); (8) FAIL as
+  written: (a) and (b) differ in the top 48 rows only, the com_speeds text; below it (a), (b) and (c) are byte for byte the
+  same at frames 20, 50 and 80. The cuts and `depth gpu` change no pixel of the scene.
+- **Quake's frame (com_speeds median):** (a) old settings 1,053 ms; (b) the cuts 771 ms; (c) the cuts with `depth gpu`
+  302 ms; Apple's renderer 781 ms. The GPU path is now 3.5 times faster than yesterday and 2.6 times faster than Apple's.
+- **Where (c)'s 302 ms go:** 137 ms from the frame's first call to its end (hooks 59 ms over 1,784 calls, so about 78 ms
+  GLEngine and the game); build 87 ms, of which 80 ms convert the background picture (307,200 texels a frame; the other
+  textures come from the cache: 70 found, 0 made); wait 9 ms; copy 34 ms; the rest (about 35 ms) Apple's flush and the
+  game's own.
+- (a)'s shadow: 507.8 ms over 808 calls a frame, 80 % of its 630.7 ms. Build 320.7 -> 86.7 ms, copy 74.0 -> 33.6 ms with
+  the cuts.
+- **Against Apple's picture** (below the text): 25 to 29 % the same, 66 to 70 % 1 to 2 off, 4 to 6 % 3 to 8 off, 0.5 to
+  0.7 % 9 to 32 off, 18 to 76 pixels above 32.
+- **`margin 8` did not take frame 4:** C refuses at the first batch that makes a band too long; a smaller margin moves the
+  refusal to a later batch (4,102 words wanted). The frame needs more than one submission in one band. Under `depth gpu`
+  such a frame moves to Apple (4 frames in (c), each written down).
+- **What 30 frames a second needs (33 ms):** the GLEngine side alone is about 78 ms today; with the hooks 137 ms. Cutting
+  build, copy and background leaves at best about 140 ms a frame (7 a second) on this path; the rest is Apple's GLEngine
+  and our hooks per call. 30 a second needs the hooks' 33 us a call cut and much of GLEngine's work bypassed. To be
+  weighed with the lead.
+- **Next step:**
+  1. The background without conversion: when the drawable still holds this context's last GPU picture (no Apple frame or
+     move since), draw the background from that picture in GPU memory (80 ms a frame).
+  2. The hooks: where 33 us a call go (1,784 calls a frame), timed by part on the host and the G5.
+  3. Build, wait and copy of frame N on a second processor while the game draws frame N + 1 (one frame late).
+  4. Frame 4's band: split a band that is too long over two submissions in the build (C counts per submission).
+
 ### 2026-12-15 07:50–08:15: queue 160 PASS (1 to 4); the owner's mark 30 frames a second; r46b to r46e on the host
 
 - **Queue 160** (the owner's look, r45c as row 159), 07:50:37 to 07:53:09: 93 GPU frames, 0 failure lines, HEALTH PASS;
@@ -164,7 +193,7 @@ Newest first.
   too long at build). Frame 4 of rows 159 and 160 (4,104 words with 64) is 4,048 at margin 8, inside one submission.
 - **G5:** r46g building (08:24; r46f's build stopped, r46g holds it).
 - **Was next step (08:15):** G5 r46e, then queue 161; then C's "too long"; then a frame capture.
-- **Next step:**
+- **Was next step:**
   1. G5 r46g, then queue 161 (rewritten for r46g, four runs: the old settings timed; the cuts with `margin 8`; the cuts with
      `depth gpu`; Apple's renderer; frames 20, 50 and 80 captured in each and compared). It needs pfcheck staged again (the
      Leopard sitting makes a new boot).
