@@ -97,8 +97,8 @@ int main(void) {
     /* A batch of nothing and a batch too long. */
     reason = xenosCheckCommands(commands, 0, &context, &result);
     expect(reason == kXenosCheckEmpty, "empty batch", reason, &result);
-    reason = xenosCheckCommands(commands, kXenosCheckMaxWords + 1, &context, &result);
-    expect(reason == kXenosCheckTruncated, "batch over 4096 words", reason, &result);
+    reason = xenosCheckCommands(commands, kXenosCheckLimitWords + 1, &context, &result);   /* refused before any word is read */
+    expect(reason == kXenosCheckTruncated, "batch over 7680 words", reason, &result);
     /* A client without allocations cannot resolve anywhere. */
     XenosCheckContext none = { 1920, 1080, regions, 0, NULL };
     xenos_cmd_init(&cmd, commands, XENOS_TEST_COMMAND_WORDS);
