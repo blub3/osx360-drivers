@@ -103,6 +103,12 @@ check "5f no address in the receiver's files" test "$(cat "$T"/udp/* | grep -c '
 check "6a lost lines are counted" has "$T/craft/alerts.log" 'LOST n=2..4 (3 lines)'
 check "6b a hardware address is replaced in every file, a clock time is not" test "$(cat "$T"/craft/* | grep -ci '00.11.22.aa.bb.cc')/$(grep -c '(hw-address) and (hw-address), time 12:34:56' "$T/craft/kernel.log")" = 0/1
 check "6c a home folder's name is replaced in every file" test "$(cat "$T"/craft/* | grep -c somebody)/$(grep -c '/Users/(user)/bin/tool failed; /Users/(user): ok' "$T/craft/kernel.log")" = 0/1
+printf '#!/bin/bash\necho "$*" >> "%s"\n' "$T/notes.txt" > "$T/note-cmd"; chmod 755 "$T/note-cmd"
+{ echo "SB1 START pid=1 interval_ms=5000 ncpu=3 hz=100 page=4096 boot=1 probe=on fsync_ms=10000 full_ms=60000 kmem=1 locked=1 lockfail=0 threads=11"
+  for k in 0 1 2 3 4; do pe=0; [ $k = 1 ] || [ $k = 3 ] && pe=5
+    echo "SB1 n=$k t=$((k * 5)).000 up=$((k * 5)) late=0 vm=20000/1/20000/9000 pg=1/1 ct=1500/9 sm=$((k + 1)):0.1:idle:0.1 fs=1:1.0:1.0:0.0 ff=0:0.0:-:0.0 pe=$pe se=0 hold=0 | load=0.10,0.10,0.10"; done
+  echo "SB1 END n=5 reason=signal15"; } | $RECV "$T/noted" --stdin --no-ping --note-cmd "$T/note-cmd platform" > "$T/noted.out" 2>&1
+check "6d an alarm is noted once (the same alarm again within the gap is not), with the receiver's words" test "$(grep -c 'BEGIN PROBE' "$T/noted/alerts.log")/$(grep -c . "$T/notes.txt")/$(grep -c '^platform ALARM stallbeacon: PROBE errno 5' "$T/notes.txt")" = 2/1/1
 
 # ---- 7. the control script behind a fake ssh, a fake scp and a fake desk -------------------------------
 F=$T/fake; mkdir -p "$F/bin" "$F/home" "$F/tmp"

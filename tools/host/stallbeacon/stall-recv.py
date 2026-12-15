@@ -28,7 +28,7 @@ The conditions (limits are options, the defaults in brackets):
 The sender's address is kept in memory only and written to no file. Anything shaped like a hardware
 address (six hex pairs) in a line is replaced by "(hw-address)" before the line is written.
 """
-import argparse, os, re, select, signal, socket, subprocess, sys, time
+import argparse, os, re, select, shlex, signal, socket, subprocess, sys, threading, time
 
 # A hardware address in a kernel line never reaches a file: six hex pairs with colons or dashes are replaced.
 HWADDR = re.compile(r"\b[0-9A-Fa-f]{2}([:-])[0-9A-Fa-f]{2}(?:\1[0-9A-Fa-f]{2}){4}\b")
@@ -65,12 +65,45 @@ class Receiver:
         self.w_ops = None
         self.w_since = None
         self.count = 0
+        self.noted = {}                 # condition -> monotonic time of its last note
+        self.silent_note_due = False
 
     # ---- output ----
     def alert(self, text):
         line = "%s %s" % (now_s(), text)
         self.f_al.write(line + "\n")
         print(line, flush=True)
+        self.note(text)
+
+    # ---- an alarm as one note elsewhere (--note-cmd): once per alarm, at most once per --note-gap per condition ----
+    def note(self, text):
+        if not self.a.note_cmd:
+            return
+        if text.startswith("BEGIN SILENT"):
+            self.silent_note_due = True         # noted with the first ping's answer, which follows at once
+            return
+        if text.startswith("SILENT for") and self.silent_note_due:
+            name, body = "SILENT", text
+            self.silent_note_due = False
+        elif text.startswith("BEGIN "):
+            name = text.split()[1]
+            body = text[len("BEGIN "):]
+        else:
+            if text.startswith("END SILENT"):
+                self.silent_note_due = False
+            return
+        t = time.monotonic()
+        if name in self.noted and t - self.noted[name] < self.a.note_gap:
+            return
+        self.noted[name] = t
+        msg = "ALARM stallbeacon: " + HOMEDIR.sub(r"/\1/(user)", HWADDR.sub("(hw-address)", body))[:200]
+        def run():
+            try:
+                subprocess.run(shlex.split(self.a.note_cmd) + [msg], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                               stderr=subprocess.DEVNULL, timeout=60)
+            except (OSError, subprocess.TimeoutExpired):
+                pass
+        threading.Thread(target=run).start()
 
     def cond(self, name, on, text=""):
         if on and name not in self.active:
@@ -274,6 +307,9 @@ def main():
     ap.add_argument("--low-pages", type=float, default=3000)
     ap.add_argument("--silence-extra", type=float, default=2.0)
     ap.add_argument("--ping-every", type=float, default=10.0)
+    ap.add_argument("--note-cmd", default="", help="a command that gets each alarm's text as its last argument, once per "
+                    "alarm (a silence: with the first ping's answer), e.g. 'bash desk.sh note platform'")
+    ap.add_argument("--note-gap", type=float, default=1800.0, help="seconds before the same condition is noted again")
     a = ap.parse_args()
 
     r = Receiver(a)

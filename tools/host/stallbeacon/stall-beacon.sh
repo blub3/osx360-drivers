@@ -14,7 +14,8 @@
 #
 # Settings (environment): BIN (the program built on the G5) and BIN_MD5 (its expected MD5; start refuses another),
 # PORT (47236), INTERVAL (5), PROBE (on|off), FSYNC (10), FULL (60; 0 = never), KMEM (1|0), LOGFILE (the file whose
-# size the line reports; default /var/log/system.log), THREAD, DESK,
+# size the line reports; default /var/log/system.log), NOTE_CMD (the receiver's --note-cmd: each alarm once, e.g.
+# "bash <desk.sh> note platform"), THREAD, DESK,
 # SSH and SCP (for a fake ssh), XHOST (xbox), RDIR (osx360-platform/stallbeacon), RTMP (/tmp).
 # (Three things Tiger does differently, each seen on the Xbox on 2026-12-15: "ps -p PID" exits 0 for a process that
 # does not exist, so "kill -0" asks; a background list "a && b &" keeps a shell that holds the ssh session open
@@ -109,9 +110,9 @@ start)
   # 2. the receiver here
   mkdir -p "$out"
   if recv_alive; then say "the receiver is already running (pid $(cat "$out/receiver.pid"))"
-  elif [ $DRY = 1 ]; then echo "DRY here: python3 $B/stall-recv.py $out --port $PORT" >&2
+  elif [ $DRY = 1 ]; then echo "DRY here: python3 $B/stall-recv.py $out --port $PORT${NOTE_CMD:+ --note-cmd '$NOTE_CMD'}" >&2
   else
-    setsid nohup python3 "$B/stall-recv.py" "$out" --port "$PORT" > "$out/receiver.out" 2>&1 < /dev/null &
+    setsid nohup python3 "$B/stall-recv.py" "$out" --port "$PORT" ${NOTE_CMD:+--note-cmd "$NOTE_CMD"} > "$out/receiver.out" 2>&1 < /dev/null &
     sleep 1
     recv_alive || { echo "STOP: the receiver did not start: $(tail -2 "$out/receiver.out")"; exit 1; }
     say "receiver started (pid $(cat "$out/receiver.pid"), UDP port $PORT)"
@@ -184,6 +185,6 @@ summary)
   need_out; summary
   ;;
 *)
-  sed -n '2,26p' "$0" | sed 's/^# \{0,1\}//'; exit 2
+  sed -n '2,27p' "$0" | sed 's/^# \{0,1\}//'; exit 2
   ;;
 esac

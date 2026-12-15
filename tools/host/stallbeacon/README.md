@@ -13,7 +13,7 @@ Nothing in that path needs the Xbox's disk, a login or `syslogd`.
 | `stall-recv.py` | the receiver: `beacon.log`, `kernel.log`, `alerts.log`, `status.txt` in a folder |
 | `stall-beacon.sh` | start, stop, status, hold, resume, pause, cont, summary; `--dry`; refuses without the desk's claim |
 | `console-test.sh` | the first run on the Xbox with its criteria C1 to C9 (the queue row) |
-| `test-host.sh` | 36 host tests: no Xbox, no G5 |
+| `test-host.sh` | 37 host tests: no Xbox, no G5 |
 
 ## How it stays alive when the disk does not
 
@@ -66,7 +66,10 @@ what `/dev/kmem` gave), `SB1 K k=N text` (**new lines of the kernel's message ri
 `/dev/kmem` as Tiger's `dmesg` does: on 2026-12-14 these were lost with the power cycle, and a USB
 or journal error would have been among them) and `SB1 END`.
 
-The receiver's alarms (`stall-recv.py`, top of the file): SILENT with its own ping ("silent, ping
+With `--note-cmd` (`NOTE_CMD` for `stall-beacon.sh`) the receiver hands each alarm once to a command, for
+example `bash coordination/xbox/desk.sh note platform`: a silence with the first ping's answer, every other
+alarm at its BEGIN, the same condition again only after 30 minutes (`--note-gap`). The receiver's alarms
+(`stall-recv.py`, top of the file): SILENT with its own ping ("silent, ping
 answers" is the picture of 2026-12-14), LOST, LATE, SAMPLER, FSYNC, FULLFSYNC, SLOWFSYNC, TICKS,
 PROCESSORn, UWAIT, DISKERR, WSTOP, MEMORY, PROBE. It writes no address of either machine to a file
 and replaces anything shaped like a hardware address in a kernel line.
@@ -122,7 +125,7 @@ tools/host/stallbeacon/stall-beacon.sh stop <folder>
 
 ## What is tested, and what is not
 
-- **Host (`test-host.sh`, 36 of 36; the fake ssh returns only when nothing holds its output, and the fake
+- **Host (`test-host.sh`, 37 of 37; the fake ssh returns only when nothing holds its output, and the fake
   `sh` and `ps` behave as Tiger's, after the first start on the Xbox showed both):** the kernel ring reader (9 cases with wrap and overflow); six
   stall pictures through the fake machine (an `fsync` that never returns, a process scan that never
   returns, a stopped processor, falling memory, a disk that completes no write, kernel lines), each
