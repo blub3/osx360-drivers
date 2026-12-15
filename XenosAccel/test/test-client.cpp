@@ -1,5 +1,9 @@
 // XenosAccel and its surface client against stand-ins for the kernel classes (fake/): opening, closing, process
-// death, refusals, reference counts, withdrawal. test-client.sh builds and runs it. Not a test of the kernel.
+// death, refusals, reference counts, withdrawal, the log budgets and the surface log. test-client.sh builds and runs
+// it. Not a test of the kernel.
+#define XENOS_ACCEL_TICKS
+static unsigned fakeTicks;                       // the time base, 50 MHz
+static inline unsigned accelTicks(void) { return fakeTicks; }
 #include "../src/XenosAccel.cpp"
 #include "../src/XenosAccelSurface.cpp"
 #include "../src/XenosAccelQuery.cpp"
@@ -15,6 +19,12 @@ FakePlane gIOServicePlane, gIOMatchedNotification;
 IOService *framebuffer;
 static int process = 100;
 extern "C" int proc_selfpid(void) { return process; }
+static const char *processName = "WindowServer";
+extern "C" void proc_selfname(char *buf, int size) {   // as Tiger's: strncpy of p_comm (16 characters at most)
+  char comm[17] = {0};
+  strncpy(comm, processName, 16);
+  strncpy(buf, comm, (size_t)size);
+}
 
 void IOLog(const char *format, ...) {
   char line[600];
@@ -60,10 +70,13 @@ static IOReturn structure(IOUserClient *c, UInt32 index, uintptr_t a, uintptr_t 
   return (target->*m->func)((void *)a, (void *)b, (void *)data, (void *)(uintptr_t)length, 0, 0);
 }
 
-static XenosAccel *load(const char *k1, const char *k2, const char *k3, const char *k4 = NULL) {
+// lines: XenosAccelLogLines; the tests written before that budget (decision 34) see all their lines, 0 leaves it out.
+static XenosAccel *load(const char *k1, const char *k2, const char *k3, const char *k4 = NULL, unsigned lines = 100000,
+                        const char *k5 = NULL) {
   XenosAccel *a = new XenosAccel;
-  const char *keys[] = {k1, k2, k3, k4};
-  for (int i = 0; i < 4; i++) if (keys[i]) a->setProperty(keys[i], kOSBooleanTrue);
+  const char *keys[] = {k1, k2, k3, k4, k5};
+  for (int i = 0; i < 5; i++) if (keys[i]) a->setProperty(keys[i], kOSBooleanTrue);
+  if (lines) a->setProperty("XenosAccelLogLines", (unsigned long long)lines, 32);
   kernelLog = "";
   return a;
 }
@@ -262,6 +275,198 @@ static void queryTests(IOService &provider) {
   }
 }
 
+// The surface log (decision 54): without its key nothing changes; with it further surface clients are taken with any
+// ID and mode, logged under their own budget and rate, never become the held one; the held one and the query as before.
+static void surfaceLogTests(IOService &provider) {
+  const int before = live;
+  const unsigned second = 50000000;
+  static const unsigned char two[28] = {0, 0, 0, 2, 0, 3, 0, 4, 0, 10, 0, 11, 0, 3, 0, 4, 0, 10, 0, 1, 0, 5, 0, 6, 0, 7, 0, 8};
+  unsigned char out[5000];
+  UInt32 size;
+
+  // the key alone, or without XenosAccelSurface: as before
+  for (int i = 0; i < 2; i++) {
+    XenosAccel *a = load(i ? "XenosAccelSurfaceShape" : NULL, "XenosAccelSurfaceLog", NULL);
+    CHECK(a->attach(&provider) && a->start(&provider));
+    open(a, TASK(1), kIOReturnUnsupported);
+    open(a, TASK(1), kIOReturnUnsupported);
+    CHECK(lines("surface log") == 0);
+    unload(a);
+    CHECK(lines("surface log") == 0);
+  }
+  // all keys but this one: a second client is refused, and no surface log line anywhere
+  {
+    XenosAccel *a = load("XenosAccelSurface", "XenosAccelSurfaceShape", "XenosAccelSurfaceQuery");
+    CHECK(a->attach(&provider) && a->start(&provider));
+    IOUserClient *c = open(a, TASK(1), kIOReturnSuccess);
+    open(a, TASK(1), kIOReturnExclusiveAccess);
+    open(a, TASK(2), kIOReturnExclusiveAccess);
+    currentTask = TASK(1);
+    CHECK(scalar(c, 7, 1, 0x24, 2) == kIOReturnSuccess && structure(c, 9, 5, 0, goodShape, 20) == kIOReturnSuccess);
+    close(c);
+    unload(a);
+    CHECK(lines("surface log") == 0 && lines("further") == 0);
+  }
+  // decision 34's budget: 8 per-client lines when XenosAccelLogLines is absent
+  {
+    XenosAccel *a = load("XenosAccelSurface", NULL, NULL, NULL, 0);
+    CHECK(a->attach(&provider) && a->start(&provider));
+    for (int i = 0; i < 20; i++) close(open(a, TASK(1), kIOReturnSuccess));
+    CHECK(lines("XenosAccel: open ") + lines("closed, ") + lines("method ") == 8);
+    CHECK(lines("8 per-client lines written, the rest left out") == 1);
+    unload(a);
+  }
+
+  // with the key
+  fakeTicks = 1000;
+  processName = "WindowServer";
+  XenosAccel *a = load("XenosAccelSurface", "XenosAccelSurfaceShape", "XenosAccelSurfaceQuery", "XenosAccelSurfaceLog");
+  CHECK(a->attach(&provider) && a->start(&provider));
+  CHECK(lines("surface log on: further surface clients taken with any ID and mode, 400 lines, 10 a second") == 1);
+  IOUserClient *held = open(a, TASK(1), kIOReturnSuccess);
+  CHECK(lines("open 1, WindowServer 100: the held surface client") == 1);
+  currentTask = TASK(1);
+  CHECK(scalar(held, 7, 1, 0x20, 2) == kIOReturnUnsupported);              // the held one's checks as before
+  CHECK(lines("the held surface's ID 0x1, mode 0x20: 0x" ) == 1);
+  CHECK(scalar(held, 7, 1, 0x24, 2) == kIOReturnSuccess);
+  CHECK(lines("the held surface's ID") == 1);                               // once
+  CHECK(structure(held, 9, 5, 0, two, 28) == kIOReturnSuccess);
+  CHECK(lines("surface log: open 1, WindowServer 100: call") == 0);         // its calls are not in the surface log
+  IOUserClient *q = open(a, TASK(1), kIOReturnSuccess, kXenosSurfaceQueryClient);
+
+  processName = "ProgramNameLongerThanSixteen";
+  process = 200;
+  IOUserClient *f1 = open(a, TASK(1), kIOReturnSuccess);                   // a further client of the same task
+  CHECK(lines("ProgramNameLonge 200: a further surface client (1 open)") == 1);
+  CHECK(lines("ProgramNameLonger") == 0);
+  process = 300;
+  processName = "Quake3";
+  IOUserClient *f2 = open(a, TASK(2), kIOReturnSuccess);                   // and of another task
+  CHECK(lines("Quake3 300: a further surface client (2 open)") == 1);
+  currentTask = TASK(1);
+  CHECK(scalar(f1, 7, 0x1234, 0x2, 2) == kIOReturnSuccess);                 // any ID and mode
+  CHECK(lines("call 1, ID 0x1234, mode 0x2: 0x0") == 1);
+  CHECK(scalar(f1, 7, 5, 0x24, 2) == kIOReturnBusy);
+  CHECK(scalar(f1, 7, 5, 0x24, 1) == kIOReturnBadArgument);                 // the kernel's count check, not logged
+  CHECK(structure(f1, 9, 5, 0, goodShape, 20) == kIOReturnSuccess);
+  CHECK(lines("call 3, shape options 0x5, index 0, check 0, 1 rectangles, bounds (3, 4) 10 x 11: 0x0") == 1);
+  CHECK(structure(f1, 9, 5, 1, goodShape, 20) == kIOReturnBadArgument);     // as the held one's check
+  CHECK(lines("call 4, shape options 0x5, index 1, check ") == 1);
+  CHECK(scalar(f1, 14, 0, 0, 2) == kIOReturnUnsupported && scalar(f1, 17, 0, 0, 2) == kIOReturnUnsupported);
+  CHECK(lines("call 5, method 14 refused") == 1 && lines("call 6, method 17 refused") == 1);
+  {
+    IOMemoryDescriptor *m = (IOMemoryDescriptor *)0x1; IOOptionBits o = 0;
+    CHECK(f1->clientMemoryForType(0, &o, &m) == kIOReturnUnsupported && m == NULL);
+  }
+  CHECK(lines("surface log: open") == 10);                                  // ten in this second
+  currentTask = TASK(2);
+  CHECK(scalar(f1, 7, 1, 0x24, 2) == kIOReturnUnsupported);                 // only its own task
+  CHECK(scalar(f2, 7, 0, 0, 2) == kIOReturnSuccess);                        // the rate leaves this line out
+  CHECK(lines("Quake3 300: call 1") == 0);
+  fakeTicks += second;
+  CHECK(structure(f2, 9, 2, 0, two, 28) == kIOReturnSuccess);
+  CHECK(lines("surface log: 1 lines left out (10 a second at most)") == 1);
+  CHECK(lines("Quake3 300: call 2, shape options 0x2, index 0, check 0, 2 rectangles, bounds (3, 4) 10 x 11") == 1);
+
+  // the query still answers with the held surface only
+  currentTask = TASK(1);
+  size = sizeof out;
+  CHECK(query(q, 1, out, &size) == kIOReturnSuccess && word(out + 8) == 2 && word(out + 4) == 5);
+  size = sizeof out;
+  CHECK(query(q, 0x1234, out, &size) == kIOReturnBadArgument);              // not the further client's ID
+  close(q);
+  open(a, TASK(2), kIOReturnNotPermitted, kXenosSurfaceQueryClient);        // a further client gives no query
+  q = open(a, TASK(1), kIOReturnSuccess, kXenosSurfaceQueryClient);
+
+  // the rate: 10 lines a second, then one line with the number left out
+  fakeTicks += 2 * second;
+  kernelLog = "";
+  currentTask = TASK(2);
+  for (int i = 0; i < 100; i++) structure(f2, 9, 2, 0, two, 28);
+  CHECK(lines("surface log: open") == 10);
+  fakeTicks += second / 2;
+  structure(f2, 9, 2, 0, two, 28);
+  CHECK(lines("surface log: open") == 10);                                  // the same second
+  fakeTicks += second / 2;
+  structure(f2, 9, 2, 0, two, 28);
+  CHECK(lines("surface log: 91 lines left out (10 a second at most)") == 1 && lines("surface log: open") == 11);
+  fakeTicks += 0x80000000u;                                                 // the 32-bit time base wraps
+  fakeTicks += 0x80000000u;
+  fakeTicks += second;
+  structure(f2, 9, 2, 0, two, 28);
+  CHECK(lines("surface log: open") == 12);
+
+  // the held one's close and a new held one: never a further client
+  kernelLog = "";
+  currentTask = TASK(1);
+  processName = "WindowServer";
+  process = 100;
+  fakeTicks += second;
+  close(held);
+  CHECK(lines("WindowServer 100: the held surface closed after 3 calls") == 1);
+  size = sizeof out;
+  CHECK(query(q, 1, out, &size) == kIOReturnNotReady);                      // the further ones do not stand in
+  IOUserClient *held2 = open(a, TASK(1), kIOReturnSuccess);
+  CHECK(lines("the held surface client") == 1 && lines("a further surface client") == 0);
+  CHECK(scalar(held2, 7, 2, 0x2, 2) == kIOReturnUnsupported);              // the held one: mode 0x24 only, as before
+  CHECK(scalar(held2, 7, 2, 0x24, 2) == kIOReturnSuccess);
+  CHECK(structure(held2, 9, 5, 0, goodShape, 20) == kIOReturnSuccess);
+  size = sizeof out;
+  CHECK(query(q, 2, out, &size) == kIOReturnSuccess && word(out + 8) == 1);
+
+  // closes: one line each, also when closed twice or stopped later
+  kernelLog = "";
+  fakeTicks += second;
+  f1->clientClose();
+  f1->clientClose();
+  CHECK(lines("ProgramNameLonge 200: the further surface closed after 6 calls (7: 2, 9: 2, others: 2)") == 1);
+  f1->release();
+  later = true;
+  f2->clientClose();
+  f2->release();
+  terminations();
+  later = false;
+  CHECK(lines("Quake3 300: the further surface closed after 105 calls (7: 1, 9: 104, others: 0)") == 1);
+  // failures on the way: nothing stays claimed, the counts stay even
+  failNew = 1; open(a, TASK(1), kIOReturnNoMemory); failNew = 0;
+  failInit = 1; open(a, TASK(1), kIOReturnNotPermitted); failInit = 0;
+  failAttach = 1; open(a, TASK(1), kIOReturnError); failAttach = 0;
+  failStart = 1; open(a, TASK(1), kIOReturnError); failStart = 0;
+  for (int i = 0; i < 30; i++) close(open(a, TASK(3), kIOReturnSuccess));
+  IOUserClient *f3 = open(a, TASK(3), kIOReturnSuccess);                   // open at unload
+  close(q);
+  kernelLog = "";
+  fakeTicks += second;
+  unload(a);
+  CHECK(lines("further surface clients opened 35, closed 35;") == 1);
+  CHECK(lines("the held surface closed") == 1 && lines("the further surface closed") == 1);
+  open(a, TASK(1), kIOReturnExclusiveAccess);                               // inactive: gives out nothing
+  close(f3);
+  close(held2);
+  CHECK(live == before);
+
+  // the budget: XenosAccelSurfaceLogLines, then nothing more
+  {
+    XenosAccel *b = load("XenosAccelSurface", "XenosAccelSurfaceShape", "XenosAccelSurfaceLog");
+    b->setProperty("XenosAccelSurfaceLogLines", 25ULL, 32);
+    CHECK(b->attach(&provider) && b->start(&provider));
+    CHECK(lines(", 25 lines, 10 a second") == 1);
+    IOUserClient *h = open(b, TASK(1), kIOReturnSuccess);
+    IOUserClient *f = open(b, TASK(1), kIOReturnSuccess);
+    currentTask = TASK(1);
+    CHECK(scalar(f, 7, 9, 9, 2) == kIOReturnSuccess);
+    for (int i = 0; i < 200; i++) { fakeTicks += second / 20; structure(f, 9, 5, 0, goodShape, 20); }
+    CHECK(lines("surface log: open") == 25);
+    CHECK(lines("the next line is the last of 25") == 1);
+    close(f);
+    close(h);
+    kernelLog = "";
+    unload(b);
+    CHECK(lines("further surface clients opened 1, closed 1; 25 lines written, 180 left out") == 1);
+  }
+  CHECK(live == before);
+}
+
 int main() {
   IOService provider;
   const int before = live;
@@ -391,6 +596,7 @@ int main() {
   framebuffer = NULL;
 
   queryTests(provider);
+  surfaceLogTests(provider);
 
   failLock = 1;
   {

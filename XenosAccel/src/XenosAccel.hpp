@@ -39,6 +39,13 @@ public:
   // out of the kernel buffer): one budget for every per-client line (opens, refusals, calls, queries, closes), the
   // personality's number XenosAccelLogLines (8 if absent); true while some is left, one line when it runs out.
   bool logLine();
+  // 2026-12-15 (decision 54, the surface log; off unless XenosAccelSurfaceLog is set with XenosAccelSurface): further
+  // surface clients are taken while one is held, with any ID and mode, and only logged. Their lines have a budget of
+  // their own, XenosAccelSurfaceLogLines (400 if absent), at most kSurfaceLogPerSecond a second; true if this one may
+  // be written (after a line that says how many the rate left out, if any).
+  bool surfaceLog() const { return _logSurfaces; }
+  bool surfaceLogLine();
+  bool furtherClosed(XenosAccelSurface *surface);   // true the first time for this further client
 
 private:
   static bool framebufferMatched(void *target, void *reference, IOService *service);
@@ -60,6 +67,10 @@ private:
   SInt32 _queriesOpened, _queriesClosed;
   bool _acceptSurface, _acceptShapes, _acceptQuery; // the keys, read at start
   UInt32 _logLines, _logged;          // XenosAccelLogLines and the per-client lines written (under _lock)
+  bool _logSurfaces;                  // XenosAccelSurfaceLog (with XenosAccelSurface), read at start
+  UInt32 _surfaceLogLines, _surfaceLogged, _surfaceLogDropped, _surfaceLogSkipped;  // under _lock
+  UInt32 _surfaceLogWindow, _surfaceLogInWindow;                                    // time base, lines in it
+  SInt32 _furtherOpened, _furtherClosed;
   OSDictionary *_plugIns;             // set and still ours: the dictionary we published
   OSObject *_revision;
   char _path[512];
@@ -84,6 +95,13 @@ public:
   IOReturn setShape(void *options, void *index, void *region, void *length, void *, void *);
 
   task_t owner() const { return _task; }
+  // The surface log (only with the accelerator's XenosAccelSurfaceLog): called once, in the opening task, before the
+  // client is given out. further: opened while another surface client is held.
+  void logAs(SInt32 number, bool further);
+  bool further() const { return _further; }
+  const char *name() const { return _name; }
+  int process() const { return _process; }
+  bool endFurther();                    // with the accelerator's lock held: true the first time
   // With the accelerator's lock held: the answer for the query client. Its bytes, or 0.
   IOReturn describe(UInt32 id, unsigned char *out, UInt32 *size);
 
@@ -100,6 +118,9 @@ private:
   UInt32 _regionBytes, _sequence;
   XenosSurfaceShape _shape;
   UInt32 _calls, _perMethod[kXenosSurfaceMethods + 1];  // the last one: all other numbers
+  bool _logged, _further, _furtherOpen, _idLogged;      // the surface log (all false without it)
+  SInt32 _number;                       // the open's number
+  char _name[17];                       // the opening process's name (p_comm, 16 characters at most)
 };
 
 // Type kXenosSurfaceQueryClient: says the shape of the surface that its own task holds. No memory, nothing is changed.
