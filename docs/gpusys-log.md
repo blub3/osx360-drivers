@@ -10,6 +10,27 @@ and `xenos_types.h`, the archive's plist keys of the two Xenos kexts, and `docs/
 
 Newest first. Clock times from `date`.
 
+## 2026-12-15, 13:13 to 13:22: part 1's run script; the client half (the lead's message of 13:13)
+
+- Paused from 10:45 to 13:13 (the lead: the account's usage).
+- `88a2f6e`: `XenosGPU/test/gs1-part1.sh` (`931fa538…`), part 1 of queue row 166, under gpusys's claim. It loads
+  nothing and ends with the health check (with the GPU suite).
+  - The log parsing was tested on the G5 with a made-up `system.log`.
+  - The dry run behind a fake ssh, desk and health check: the good answers PASS; six failure cases FAIL in the right
+    criterion and release; a quiet claim or a held desk stops it with no ssh call.
+  - About 5 minutes; at most about 20 (the watchdogs). The Xbox's times are not known yet.
+- `ab3fae6`: the client half.
+  - `xenos_open` reads `XenosGPUSubmitWords`; `xenos_submit_words()` gives 4,096 to 7,680.
+  - `xenos_submit` refuses above it before the kernel.
+  - `gs1-submit.c`'s criterion 5 now calls the kernel's method directly. Row 166 keeps the binary `7ba5605a…` from
+    `86c7414`.
+  - `test-client-words` on the G5: 18 checks PASS with gcc 4.0.1 (10.4 SDK) and gcc 4.2.1.
+- The lead asked whether anything in gs1 speaks against running on it for hours. Told the lead: nothing known.
+  - The room wait is only in the debug client's paths, and logs at most 10 lines.
+  - The kept start line is one more of 12.
+  - The copy buffer is allocated once at the start, 14 KiB more wired.
+  - But gs1 has run 0 minutes on the Xbox; it rests on part 1.
+
 ## 2026-12-15, 10:44 to 10:45: part 0 of queue row 166 PASS (the lead's slot: "go now if the desk is free")
 
 - Ran on `l3s`, the boot of 12-15 08:17:13, with stallbeacon running in probe mode (pid 3624; decision 51; seen by a
@@ -167,9 +188,7 @@ Newest first. Clock times from `date`.
 
 ## Next step
 
-Paused until 13:10 (the lead's word: the account's usage). After 13:10:
-- the client's half of section 6 (`xenos_open` reads `XenosGPUSubmitWords`, `xenos_submit_words()`);
-- part 1's run script with its dry run behind a fake ssh. It covers: health with the GPU suite, `ioreg -c XenosGPU -l`,
-  the start lines, `gs1-submit 1000`, `sudo gs1-submit --fences 5`, health again, and `system.log`'s refused, hang,
-  stall and "ring room:" lines, plus `vm_stat`;
-- fix `gs1-part0.sh`'s ioreg line in the same way, for any repeat of part 0.
+Part 1 of queue row 166 in the sitting the lead names (after l3t). When the lead says gs1 is up, run
+`XenosGPU/test/gs1-part1.sh --run` from a frozen copy; give the lead 1 to 12 in one message.
+
+Also open: fix `gs1-part0.sh`'s ioreg line for any repeat of part 0 (Tiger's ioreg has no `-r` or `-d`).
