@@ -10,6 +10,23 @@ and `xenos_types.h`, the archive's plist keys of the two Xenos kexts, and `docs/
 
 Newest first. Clock times from `date`.
 
+## 2026-12-15, 18:47 to 18:49: the named calls for gpu's App GLD tonight; part 0 may run on ft3
+
+The lead's 18:47, after the owner's frame of 18:42: Quake 3 on the full screen tonight. The Xbox runs ft3 (0.0.6d5) and
+is gpu's.
+
+- **The calls alone:** branch `gpusys/fullscreen-calls`, commit `ee0d3bf`, from main. It touches only
+  `libxenos/xenos_client.[ch]` and is the same lines as in `6c29764`. It cherry-picks cleanly onto `gpu/xenos-driver`
+  71a786e (checked with git merge-tree); a merge would not do, because main is not in gpu's branch. No protocol change,
+  so it works on ft3.
+- **The worked example for gpu** is in `coordination/notes/gpu.md`. It covers one client for the attach, the source,
+  the submit and the present; the source allocation with rows rounded up to 32; the copy (stretched with nearest texel)
+  into the back buffer; Present's answers; and what row 175 measured.
+- **`fs4-part0.sh` runs on ft3 too.** There `--property` answers 0, so the root run of `short` is skipped (it would
+  attach). The login user's refusals are checked against that boot's keys (needs root; XenosGPUFullScreenUser is not
+  true). It loads nothing and attaches nothing.
+  - Dry runs: ft3-like PASS; with a root run on a keyed boot, FAIL; gs1 PASS as before.
+
 ## 2026-12-15, 18:36 to 18:46: 0.0.6d6 built (the user key, attach again, named calls); XFT4 checked on the G5; queue row 176
 
 The lead's GO of 18:36 (decision 59). Commit `6c29764`. Host lane only; nothing staged, nothing on the Xbox.
@@ -675,7 +692,7 @@ Nothing on the Xbox was changed; one look found no "native HDMI" line in its sys
 
 ## Next step
 
-XFT4's part 0 on a `gs1` boot (`XenosGPU/test/fs4-part0.sh --run`, about 1 minute, from a frozen copy) as soon as the desk
+XFT4's part 0 on the running boot, ft3 or gs1 (`XenosGPU/test/fs4-part0.sh --run`, about 1 minute, from a frozen copy) as soon as the desk
 is free, by 12-16 morning at the latest. Then tell the lead "XFT4 checked". Row 176's sitting needs the owner at the
 console on 12-16, before the Xbox is shut down for the week. Steps from a frozen `fs1-run.sh` with
 `FS1_VERSION=0.0.6d6 FS1_TOOL=b35b264bc2fa3cfe695ab6c5abc0be9d FS1_TOOLPATH=fs4/fs-test`.

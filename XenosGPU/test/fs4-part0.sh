@@ -1,7 +1,9 @@
 #!/bin/bash
 # fs4-part0.sh --dry | --run   (2026-12-15, gpusys; fs3-part0.sh for XenosGPU 0.0.6d6 (the key XenosGPUFullScreenUser) and fs-test with memcpy, again and user): Tiger's own checks of the full-screen test's
 # archive XFT4.MKE (docs/gpusys-fullscreen-test-plan.md) against gs1's XGS1.MKE, on the boot that runs (no restart).
-# --run only when the desk is free, on a boot whose XenosGPU lacks XenosGPUFullScreenTest (gs1): on ft1 fs-test would attach.
+# --run only when the desk is free. On gs1 (no full-screen key) fs-test "short" runs as root and must refuse; on a boot
+# with the full-screen keys (ft3) that run is skipped, since fs-test would attach there, and the other refusals are checked
+# against that boot's keys (the lead's 18:47: the check may need a short slot on ft3).
 # - Claims the desk for gpusys (refuses if a claim says quiet=yes or the desk is not free); releases at the end in every case.
 # - Copies XFT4.MKE, XGS1.MKE and fs-test from the G5 (~/osx360-build/gpusys) to /tmp/osx360-gpusys-fs4check on the Xbox.
 # - Unpacks both archives with Tiger's mkextunpack and compares every file: only XenosGPU's executable and plist may
@@ -88,9 +90,10 @@ ls -l sym | awk 'NR > 1 {print "symbol file: " $5 " " $9}'
 echo "== plist new"; openssl base64 < n/XenosGPU.kext/Contents/Info.plist; echo "== end"
 echo "== plist old"; openssl base64 < u/XenosGPU.kext/Contents/Info.plist; echo "== end"
 chmod 755 fs-test
-./fs-test --property; echo "fs-test --property: exit $?"
+./fs-test --property; prop=$?; echo "fs-test --property: exit $prop"
 ./fs-test short; echo "fs-test short (login user): exit $?"
-sudo ./fs-test short 2>&1 | grep -v sudo:; echo "fs-test short (root): exit ${PIPESTATUS[0]}"
+if [ $prop = 0 ]; then echo "fs-test short (root): skipped: this boot has the full-screen keys"
+else sudo ./fs-test short 2>&1 | grep -v sudo:; echo "fs-test short (root): exit ${PIPESTATUS[0]}"; fi
 ./fs-test user; echo "fs-test user (login user): exit $?"
 kextstat | awk '/fish.goldfish64.osx360/ {print $6, $7}' > kexts-after.txt
 if cmp -s kexts-before.txt kexts-after.txt; then echo "kexts: same before and after ($(wc -l < kexts-after.txt | tr -d ' '))"
@@ -115,10 +118,18 @@ crit "two differ"    "[ \$(grep -c '^differing: ' $c) = 2 ] && grep -q 'differin
 crit "link check"    "grep -q 'XenosGPU.kext appears to be valid' $c"
 crit "no-load link"  "grep -q 'no-load link: exit 0' $c && grep -q '^symbol file: ' $c"
 crit "plist keys"    "grep -q 'plist keys: 3 DIFFERENCES' $c && grep -q 'CFBundleVersion differs' $c && grep -q 'XenosGPUFullScreenTest extra' $c && grep -q 'XenosGPUFullScreenUser extra' $c"
+if grep -q 'fs-test --property: exit 0' $c; then     # a boot with the full-screen keys (ft3, 0.0.6d5: no user key)
+  echo "this boot has the full-screen keys: fs-test's root run skipped"
+  crit "fs-test --property: the keys of this boot" "grep -q 'XenosGPUFullScreenTest true, XenosGPUScreenTest true' $c"
+  crit "fs-test refuses: login user"  "grep -q 'fs-test short (login user): exit 2' $c && grep -q 'REFUSED, nothing attached: needs root' $c"
+  crit "fs-test root run skipped"     "grep -q 'fs-test short (root): skipped: this boot has the full-screen keys' $c"
+  crit "fs-test refuses: user"        "grep -q 'fs-test user (login user): exit 2' $c && grep -q 'fs-test user: REFUSED, nothing attached: XenosGPUFullScreenUser is not true' $c"
+else
 crit "fs-test refuses: --property"  "grep -q 'fs-test --property: exit 2' $c && grep -q 'XenosGPUFullScreenTest absent' $c"
 crit "fs-test refuses: login user"  "grep -q 'fs-test short (login user): exit 2' $c && grep -q 'REFUSED, nothing attached: needs root' $c"
 crit "fs-test refuses: root"        "grep -q 'fs-test short (root): exit 2' $c && grep -q 'REFUSED, nothing attached: XenosGPUFullScreenTest is not true' $c"
 crit "fs-test refuses: user"        "grep -q 'fs-test user (login user): exit 2' $c && grep -q 'fs-test user: REFUSED, nothing attached: XenosGPUFullScreenTest is not true' $c"
+fi
 crit "kexts unchanged"              "grep -q 'kexts: same before and after' $c"
 echo "fs4 part 0: $([ $fail = 0 ] && echo PASS || echo FAIL)"
 exit $fail
