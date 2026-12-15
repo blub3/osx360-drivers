@@ -133,6 +133,38 @@ The tasks of `docs/GPU-DRIVER-ROADMAP.md`. Update a row exactly as the rows abov
 
 Newest first.
 
+### 2026-12-15 20:30–21:05: r47b, the G5 reference, Apple's MP engine, r48a (the raster thread); rows 187 to 189
+
+- **r47b** (`59d44da`, row 187, PASS): the vertex read without a store and reload, the batch keys compared word by word,
+  vertex floats stored as floats. Replay hashes unchanged on both machines. In game: median 69 ms over frames 300 to 1260
+  (row 186: 73), 64 over the demo; the GLD's build 5.8 -> 4.6 ms.
+- **The G5 reference** (`tools/gpu/q3-g5-reference.sh`, decision 63 (4)): the same Quake3.app and demo in a window on the
+  G5 (Quadro FX 4500, Leopard 10.5.8): 122.4 fps; medians all 8, cl 5 to 6, rf 0, bk 2 ms. The Xbox (row 186): 68, 9, 1, 58.
+  The game's own work is 1.5 times the G5's; the frame is almost all GL path. A GL_RESOURCES folder did not force Apple's
+  software renderer on Leopard.
+- **Apple's multithreaded engine** (`tools/gpu/mp-probe.c`, decision 63 (3a)): `CGLEnable(ctx, 313)` answers 10010
+  (invalid enumeration) on Tiger 10.4.11 (8S165); enabled on Leopard. Not available here.
+- **Row 188** (PASS): the play conf as a demo (r47b, `lod gpu`, `present thread`, no `hide window`, no `times on`): 84 ms
+  over frames 300 to 1260 (predicted 80 to 86), 10.8 fps; `glsSwapBuffers` 21.4 % of the sample. Row 183 (play) is
+  re-frozen with exactly this conf (the lead's pick (a): a click must not reach the desktop under a hidden window).
+- **r48a** (`0e3ca9f`; decisions 63 (3b), 64; `docs/gpu-raster-thread-plan.md`, stage 1): conf `raster thread`.
+  - The drawings of a GPU frame are copied into a 4 MiB arena (`xenos_raster_queue`) and answered at once; one thread
+    plays them through the unchanged `xenos_raster_draw`. Clears, drawings in line, the frame's end and a context's end
+    wait for it first. A refusal found then skips the frame (`app late refusal`, counted; neither moved nor submitted).
+  - The handshake needs a full `sync` on PowerPC: with `OSMemoryBarrier` both threads slept at once on the G5.
+  - Replay, frame 50: the same answers and hashes as one thread on the G5 and the Xbox; Xbox player 17.9 ms a frame.
+  - G5: test-gld-app PASS 187 with and without the thread (63 drawings through it); no host test refuses late yet.
+- **Row 189** (r48a, row 187's conf + `raster thread`, PASS): **56 ms** over frames 300 to 1260 (row 187: 69), 52 over the
+  demo, 15.7 fps. 0 late refusals; pictures byte for byte row 187's.
+  - The thread's counts per frame: about 2,500 drawings, the player busy about 33 ms, the game thread waiting about 12 ms
+    at the drains. The 4 MiB arena was full 19 to 95 times per 300 frames (a drain in mid-frame each time).
+  - The attach ended at 53.6 s with 0xe00002e2 and was answered busy for 7.2 s before the re-attach (rows 186 and 187:
+    0xe00002c2 at about 60.5 s, re-attached in 0.2 s). Why the end came earlier, and why the way back took longer: open.
+- Full-screen line: 118 -> 117 -> 100 -> 83 -> 68 -> 64 -> **52** ms (over the demo).
+- **Next step:** r48b: an 8 MiB arena (no mid-frame drains) and the game thread's copies cheaper; then stage 2 (the build
+  on the thread too, so the frame end does not wait). The texture state once per container per frame and play without
+  `times on` folded into that row. Row 183 waits for the owner's word.
+
 ### 2026-12-15 18:39–19:11: Quake 3 on the whole screen (r46v, r46w; rows 177, 178)
 
 - **Row 172** (gs1, r46r): frames identical, 125 ms. band_share did not get cheaper (104 samples): its `exp2` and `fmax` are
@@ -237,9 +269,6 @@ Newest first.
     - Outside our hooks (the game, GLEngine): 25 %, about 17 ms.
   - So the per-function excesses together are only about 2 ms. The larger potential is the 12 ms the raster loses inside
     the game (working set, cache), the 3.6 ms of texture check and choice per drawing, and `times on` in play.
-- **Next step:** the cuts in this order: the vertex read without a store and reload; the batch compare word by word
-  instead of `memcmp`; the texture state read once per container per frame. Each measured by replay (G5 and Xbox) and then
-  in a row. Then row 183 (play) re-frozen with r47a, `lod gpu`, `present thread` and `hide window`, without `times on`.
 
 ### 2026-12-15 17:10–17:50: r46r, r46s, the frame recorder, fs-probe, the one-GLD plan (decision 56)
 
