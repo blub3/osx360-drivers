@@ -10,6 +10,74 @@ and `xenos_types.h`, the archive's plist keys of the two Xenos kexts, and `docs/
 
 Newest first. Clock times from `date`.
 
+## 2026-12-15, 17:02 to 17:28: the full-screen test built (fs1); archive XFT1.MKE checked by Tiger; queue row 173
+
+- Basis: the owner's words of 16:37:54 ("just for a test, it doesn't need to go live") and the lead's GO on the plan
+  `82b67e7`. The lead added one condition, a watchdog: a client that presents nothing for a few seconds gets the
+  desktop back without asking, with one log line.
+- Built (commits `350e75e`, `e1c94a8`, `15424a0`; the scripts in the commit after this entry):
+  - `XenosFullScreen.h`: the state, so that the host can test it. `XenosGPU_FullScreen.cpp`: the kernel's glue. Both
+    scan-out buffers belong to the program: the second buffer `0x0F800000` and the desktop's own `0x1F800000`.
+  - Present(fence) flips at the first blank after the fence. It waits for its flip outside the gate (at most 250 ms)
+    and returns the next back buffer, read under the gate when the flip was asked for (three processors).
+  - While attached, the desktop's 15 ms present is replaced by the test's tick, which keeps the present's hang
+    measurement.
+  - **The watchdog: 3,000 ms** (key `XenosGPUFullScreenWatchdogMS`, 500 to 30,000; absent in the test archive). Why:
+    - the row's stop rule ends a sitting after 5 s of a standing picture, so the desktop must be back well before that;
+    - the test's frames come every 17 to 33 ms, so 3 s is about 100 missed frames and not a slow frame;
+    - the GPU path's slowest measured frame today is 302 ms (G-2), ten of which fit in 3 s;
+    - the hang measurement (2,000 ms) catches a stuck GPU first.
+  - The way back (detach, close, watchdog): the client loses its buffers and calls at once. The desktop is presented
+    into the buffer not shown and flipped in at a blank, once or twice, until the desktop's own buffer shows the
+    desktop. Then the 15 ms present runs again; the pointer is the desktop's own. After 200 ms the desktop's buffer is
+    shown at once. A GPU hang or a display change shows it at once.
+  - The read-back compare (the plan's item 4) needs bit 1 of the attach.
+- **Key off = 0.0.6d2, by the code path:** against `82b67e7`, `XenosGPU/src` has 535 lines added and none removed or
+  changed. `_fullScreen` is set only in `fullScreenAttachAction`. That is reached only from `XenosGPUClient::screen`
+  when `XenosGPUFullScreenTest` is true, the argument has bit 0, and the client is an administrator with
+  `XenosGPUScreenTest`. Every change in an existing file is one of these:
+  - `XenosGPU.cpp:100` sets the new members at the start.
+  - `XenosGPU.cpp:242`: `fullScreenUnmap()` at stop does nothing while both maps are NULL.
+  - `XenosGPU.cpp:392`: `if (_fullScreen)` in `present()`.
+  - `XenosGPU_Flip.cpp:155`: `tiledTestName`. `:231`: `flipOff`. `:353`: the close. `:446`: Detach. `:463`: Present,
+    Stale and Lift. `:579`: `screen()`. Each tests `_fullScreen`.
+  - `XenosGPU_Submit.cpp:147`: the desktop buffer's region, behind `_fullScreen`.
+  - `XenosGPUClient.cpp:95-101`: the attach branch, behind the key and bit 0. Without them the attach goes on as before.
+- Host tests:
+  - `test-full-screen.cpp`: 66 checks PASS here and on the G5. It covers the clamp, the places, Present's answers, the
+    alternation, the watchdog to the tick (also across the time base's wrap), the way back in one and in two steps, the
+    forced end, the compare's three answers and the longest wait.
+  - `test-fs-frame.c`: 12 checks PASS here and on the G5. A frame is 222 or 444 words. The check accepts frames into
+    both buffers with the two regions, and refuses the desktop's buffer without its region. The compare's 16 words lie
+    in rows up to 874 of 1,080 (by libxenos' tiled layout).
+- G5 (load 0.60 to 1.19), from clean (`fs1-src` from `e1c94a8`, the documented make line with
+  `KEXT_VERSION=0.0.6d3`):
+  - XenosGPU `683c05ed4446bd7014d141b8a8fcafcb`, 338,996 bytes, no warnings.
+  - `nm -u`: 418 imports, the same set as gs1's XenosGPU (`1a9afae3…`).
+  - The first build stopped at a `UInt32 *` passed as `uint32_t *` (the kernel's UInt32 is a long); fixed in
+    `e1c94a8`.
+  - `fs-test` `4d021f8559be2cd6ceb06177e819402d`, 74,768 bytes. Its first link lacked `XenosCommandCheck.c` (fixed in
+    `15424a0`). On the G5 it refuses (exit 2).
+- Archive: G5 `~/osx360-build/gpusys/fs1/XFT1.MKE` `19d4f9705b1fb76acfeaa72afcf949b4`, 499,584 bytes, composed with
+  `tools/host/mkext_edit.py` from `XGS1.MKE` (as gs1 was):
+  - nine kexts byte-identical;
+  - XenosGPU's executable and plist (`4e7748f3…`: gs1's with CFBundleVersion 0.0.6d3 and `XenosGPUFullScreenTest`
+    true) replaced;
+  - `plist-keys.py --versions`: exactly those two;
+  - the G5's `mkextunpack`: 20 files each, the same names, the two expected differ.
+  - First written as `XFST1.MKE`. It was renamed because the ELF's archive name is changed in place, at the same length
+    as `XL3S.MKE`.
+- Tiger, part 0 (`XenosGPU/test/fs1-part0.sh`, dry-tested behind fakes in eight cases), 17:23:36 to 17:23:56 on the gs1
+  boot of 17:08, after the lead's "ROW 170 DONE" (17:10), under gpusys's claim, **PASS 11 of 11**:
+  - Tiger's `mkextunpack`: 20 files each, only XenosGPU's two differ.
+  - `kextload -n -t -z` valid; the no-load link exit 0.
+  - `fs-test` refused with `--property`, as the login user and as root; nothing was attached.
+  - The kexts were the same before and after. The desk was released.
+- `XenosGPU/test/fs1-run.sh` runs the sitting's steps: `boot`, `short`, `compare`, `kill`, `stall`, `long`, `end`. It
+  was dry-tested behind fakes, each step good and seven failure cases.
+- Queue row 173 (written 17:28, not staged): two restarts (into `ft1` and back into the default `l3t`); criteria P1
+  to P7 in numbers; the stop rule. Names proposed to the lead: entry `ft1`, `XFT1.MKE`, and `FT1.ELF` from `L3T.ELF`.
+
 ## 2026-12-15, 16:34 to 17:00: queue row 170 on `sl1`, the surface log: 0 further surface clients; PASS
 
 - The owner's go "I am ready, go ahead." (16:34:15, the lead's record). The lead staged `sl1` (`SL1.ELF`, `XSL1.MKE`
@@ -360,10 +428,12 @@ Newest first. Clock times from `date`.
 
 ## Next step
 
-Row 170 is done (`sl1` still running; the lead's restart into `gs1` next). Next: the owner's words of 16:37:54 ("You can
-do the kernel work for full screen in parallel, just for a test, it doesn't need to go live"): proposal (k) becomes a
-test build, off by default, never for the default. Plan it first and send the plan to the lead. For any repeat of row
-170: a count of clients by type (or a larger `XenosAccelLogLines`) so that opens of other types are shown too.
+The full-screen test is built and checked; queue row 173 waits for the lead and the owner (gpusys stages nothing). Next,
+the lead's question (c) of 17:10: which properties XenosAccel publishes (`AccelCaps`, `IOCFPlugInTypes`) against public
+registry dumps of 10.4 Macs, and whether they decide if Tiger's WindowServer binds hardware surfaces for programs (row
+170's result). For row 173's sitting: `fs1-run.sh boot` first, then the steps in the row's order, each the owner watches
+announced through the lead 5 s before.
 
-Also open: fix `gs1-part0.sh`'s ioreg line for any repeat of part 0 (Tiger's ioreg has no `-r` or `-d`, and it stops
-at the IODTNVRAM entry before XenosGPU anyway: rely on the tool's own registry read).
+Also open: fix `gs1-part0.sh`'s ioreg line for any repeat of part 0. Tiger's ioreg has no `-r` or `-d`, and it stops at
+the IODTNVRAM entry before XenosGPU anyway: rely on the tool's own registry read. For any repeat of row 170: a count of
+clients by type, or a larger `XenosAccelLogLines`.

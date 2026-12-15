@@ -118,3 +118,18 @@ Criteria, to be written into the queue row before the run:
   Tiger checks.
 - Then one sitting of about 20 minutes.
 - Nothing here needs `gpu` before the sitting. After it, `gpu` decides on the App GLD's full-screen path.
+
+## 7. As built (2026-12-15, `350e75e` to `15424a0`; docs/gpusys-log.md)
+
+- The lead's condition: **a watchdog**. With no present for 3,000 ms (key `XenosGPUFullScreenWatchdogMS`, 500 to
+  30,000), the driver takes the way back by itself and logs one line ("no present for …"). fs-test's `stall` mode tests
+  it.
+- **The way back** (detach, close, watchdog) differs from item 3 above. The desktop is presented into the buffer *not
+  shown* and flipped in at a blank, once or twice, until the desktop's own buffer shows the desktop. So no frame is torn
+  and no stale frame is shown. After 200 ms the desktop's buffer is shown at once.
+- **Present waits** outside the gate until its flip has happened (at most 250 ms) and returns the next back buffer. A
+  second Present before the flip answers busy.
+- **Names:** archive `XFT1.MKE` (`19d4f970…`), proposed entry `ft1` with `FT1.ELF` from the default's `L3T.ELF`; the
+  plan's "0.0.6d3" stands.
+- **Run:** queue row 173 with `XenosGPU/test/fs1-run.sh`; part 0 (Tiger's checks) PASSED 17:23 on 12-15.
+

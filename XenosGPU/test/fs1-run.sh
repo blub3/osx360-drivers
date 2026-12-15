@@ -1,0 +1,135 @@
+#!/bin/bash
+# fs1-run.sh --dry | STEP   (2026-12-15, gpusys): one step of the full-screen test's sitting (docs/gpusys-fullscreen-test-plan.md,
+# the queue row), on the boot of the test entry, under gpusys's claim (the script checks it and claims nothing itself).
+# STEP: boot | short | compare | kill | stall | long | end. The steps the owner watches (short, kill, stall, long) are
+# announced through the lead first, then started 5 s later by hand; this script does not wait for anyone.
+#   boot     the boot's XenosGPU (0.0.6d3), fs-test copied from the G5 to /tmp/osx360-gpusys-fs1 (MD5), fs-test --property
+#            (both keys true), WindowServer's PID kept, health
+#   short    sudo fs-test short (600 frames);  compare: sudo fs-test compare (600 frames);  kill: sudo fs-test kill (10 rounds)
+#   stall    sudo fs-test stall;  long: sudo fs-test long 600
+#   end      health, WindowServer's PID against the boot's, the kernel's stall and hang lines of this boot
+# Each step: the program under a time limit, system.log's XenosGPU lines of the step, its criteria PASS or FAIL.
+# Results in gpu-work/gpusys-fs1/STEP.txt (never committed). Fakes for the dry tests: FS1_SSH, FS1_DESK, FS1_OUT, FS1_HEALTH.
+set -u
+step=${1:-}
+here=$(cd "$(dirname "$0")" && pwd)
+top=$here; while [ "$top" != / ] && [ ! -f "$top/coordination/xbox/desk.sh" ]; do top=$(dirname "$top"); done
+DESK=${FS1_DESK:-$top/coordination/xbox/desk.sh}
+SSH=${FS1_SSH:-ssh}
+OUT=${FS1_OUT:-$top/gpu-work/gpusys-fs1}
+HEALTH=${FS1_HEALTH:-$here/../../tools/host/xbox-health.sh}
+S="$SSH -o IgnoreUnknown=UseKeychain -o BatchMode=yes -o ConnectTimeout=15"
+D=/tmp/osx360-gpusys-fs1
+TOOL=4d021f8559be2cd6ceb06177e819402d
+case $step in
+  --dry)
+    echo "DRY: every step: desk status (stop on quiet=yes by another), 'desk.sh check gpusys' (stop unless gpusys holds it)"
+    echo "DRY: boot: kextstat (XenosGPU 0.0.6d3), copy g5:~/osx360-build/gpusys/fs1/fs-test ($TOOL) to xbox:$D, fs-test --property"
+    echo "DRY:   (exit 0: XenosGPUFullScreenTest and XenosGPUScreenTest true), WindowServer's PID to $OUT/ws-pid.txt, health"
+    echo "DRY: short 120 s, compare 120 s, kill 240 s, stall 60 s, long 700 s: 'sudo ./fs-test MODE' in $D under that limit,"
+    echo "DRY:   system.log's XenosGPU lines of the step, WindowServer's PID before and after, the step's criteria"
+    echo "DRY: end: health, WindowServer's PID against the boot's, stall and hang lines of this boot; results in $OUT"
+    exit 0;;
+  boot|short|compare|kill|stall|long|end) ;;
+  *) echo "usage: fs1-run.sh --dry | boot | short | compare | kill | stall | long | end"; exit 2;;
+esac
+st=$("$DESK" status 2>&1)
+"$DESK" check gpusys > /dev/null 2>&1 || { echo "FS1 STOP: gpusys does not hold the desk"; echo "$st" | head -3; exit 1; }
+mkdir -p "$OUT" || exit 1
+R=$OUT/$step.txt
+fail=0
+crit() { local label=$1; if eval "$2"; then echo "PASS $label" | tee -a "$R"; else echo "FAIL $label" | tee -a "$R"; fail=1; fi; }
+echo "== fs1 $step, host $(date '+%Y-%m-%d %H:%M:%S')" > "$R"
+
+if [ "$step" = boot ] || [ "$step" = end ]; then
+  { printf 'D=%s\nSTEP=%s\n' "$D" "$step"; cat <<'EOT'
+echo "uptime: $(uptime)"
+echo "boot: $(sysctl -n kern.boottime | sed 's/.*sec = \([0-9]*\).*/\1/')"
+kextstat | awk '/fish.goldfish64.osx360.Xenos/ {print "kext: " $6 " " $7}'
+echo "WindowServer: $(ps -axc -o pid,command | awk '$2 == "WindowServer" {print $1}')"
+echo "stall or hang lines this boot: $(grep -c -e 'XenosGPU: stall after' -e 'XenosGPU: GPU hang' /var/log/system.log)"
+if [ "$STEP" = boot ]; then
+  sudo rm -rf "$D" && mkdir "$D" && echo "folder: $D"
+fi
+EOT
+  } | $S xbox 'bash -s' >> "$R" 2>&1 || { echo "FS1 STOP: no answer from the Xbox" | tee -a "$R"; exit 1; }
+  if [ "$step" = boot ]; then
+    $S g5 "cat ~/osx360-build/gpusys/fs1/fs-test" < /dev/null | $S xbox "cat > $D/fs-test" || { echo "FS1 STOP: copy failed"; exit 1; }
+    $S xbox "cd $D && chmod 755 fs-test && echo \"tool: \$(md5 -q fs-test)\" && ./fs-test --property; echo \"fs-test --property: exit \$?\"" \
+      < /dev/null >> "$R" 2>&1
+    awk '/^WindowServer: / {print $2}' "$R" > "$OUT/ws-pid.txt"
+  fi
+  bash "$HEALTH" "$OUT/health-$step.txt" > "$OUT/health-$step.out" 2>&1
+  grep -e 'HEALTH' -e 'crash logs' "$OUT/health-$step.out" "$OUT/health-$step.txt" 2>/dev/null | sed 's/^[^:]*://' | sort -u >> "$R"
+  cat "$R"
+  crit "XenosGPU 0.0.6d3"   "grep -q '^kext: fish.goldfish64.osx360.XenosGPU (0.0.6d3)' $R"
+  crit "health"             "grep -q 'HEALTH PASS' $R"
+  if [ "$step" = boot ]; then
+    crit "fs-test copied"   "grep -q 'tool: $TOOL' $R"
+    crit "both keys true"   "grep -q 'fs-test --property: exit 0' $R"
+  else
+    crit "WindowServer as at the boot ($(cat "$OUT/ws-pid.txt" 2>/dev/null))" \
+         "[ -s $OUT/ws-pid.txt ] && grep -q \"^WindowServer: \$(cat $OUT/ws-pid.txt)\$\" $R"
+  fi
+  echo "fs1 $step: $([ $fail = 0 ] && echo PASS || echo FAIL)" | tee -a "$R"
+  exit $fail
+fi
+
+case $step in
+  short) args="short"; limit=120;;
+  compare) args="compare"; limit=120;;
+  kill) args="kill"; limit=240;;
+  stall) args="stall"; limit=60;;
+  long) args="long 600"; limit=700;;
+esac
+{ printf 'D=%s\nARGS="%s"\nLIMIT=%s\nMODE=%s\n' "$D" "$args" "$limit" "$step"; cat <<'EOT'
+cd "$D" || { echo "REMOTE STOP: no $D (run the step boot first)"; exit 1; }
+L=/var/log/system.log
+off=$(wc -c < $L | tr -d ' ')
+ws0=$(ps -axc -o pid,command | awk '$2 == "WindowServer" {print $1}')
+t0=$(date +%s)
+sudo ./fs-test $ARGS > $MODE.out 2>&1 &
+p=$!
+( sleep $LIMIT; sudo kill $p 2>/dev/null && echo "TIME LIMIT: fs-test killed after $LIMIT s" >> $MODE.out ) > /dev/null 2>&1 &
+w=$!
+wait $p; e=$?
+kill $w 2>/dev/null; wait $w 2>/dev/null
+t1=$(date +%s)
+sleep 3                                   # the kernel's lines reach system.log through syslogd
+now=$(wc -c < $L | tr -d ' ')
+if [ $now -ge $off ]; then tail -c +$((off + 1)) $L | grep 'XenosGPU' > $MODE.log; else echo "LOG ROTATED" > $MODE.log; fi
+ws1=$(ps -axc -o pid,command | awk '$2 == "WindowServer" {print $1}')
+echo "== $MODE: exit $e, $((t1 - t0)) s, WindowServer $ws0 -> $ws1"
+cat $MODE.out
+echo "== kernel lines"
+grep -e 'full screen test' -e 'stall after' -e 'GPU hang' -e 'refused a batch' -e 'display restored' $MODE.log | sed 's/^.*kernel\[0\]: //'
+echo "== counts: attached $(grep -c 'full screen test attached' $MODE.log), ends $(grep -c 'full screen test ends' $MODE.log), off $(grep -c 'full screen test off' $MODE.log), watchdog $(grep -c 'full screen test: no present for' $MODE.log), stall $(grep -c 'stall after' $MODE.log), hang $(grep -c 'GPU hang' $MODE.log), refused $(grep -c 'refused a batch' $MODE.log)"
+EOT
+} | $S xbox 'bash -s' >> "$R" 2>&1 || { echo "FS1 STOP: no answer from the Xbox" | tee -a "$R"; exit 1; }
+cat "$R"
+count() { sed -n 's/^== counts: .*'"$1"' \([0-9]*\).*/\1/p' "$R" | head -1; }
+# The display's flips of the last full-screen attach (flipOff's line: "N flips, L late, F failed"), summed over the step.
+flips=$(awk '/full screen test off .* flips, .* late, .* failed/ {for (i = 1; i <= NF; i++) {if ($(i+1) == "flips,") f += $i; if ($(i+1) == "late,") l += $i; if ($(i+1) == "failed,") x += $i}} END {print f + 0, l + 0, x + 0}' "$R")
+set -- $flips; nflips=$1; nlate=$2; nfailed=$3
+echo "display flips $nflips, late $nlate, failed $nfailed" | tee -a "$R"
+ws=$(sed -n 's/^== .*WindowServer \([0-9]*\) -> \([0-9]*\)$/\1 \2/p' "$R")
+crit "fs-test $step: PASS"     "grep -q '^fs-test $step: PASS' $R"
+crit "no stall, hang or refusal line" "[ '$(count stall)' = 0 ] && [ '$(count hang)' = 0 ] && [ '$(count refused)' = 0 ]"
+crit "WindowServer the same ($ws)" "set -- $ws; [ \$# = 2 ] && [ \$1 = \$2 ] && [ \"\$1\" = \"\$(cat $OUT/ws-pid.txt 2>/dev/null)\" ]"
+crit "display: 0 failed flips"  "[ $nfailed = 0 ]"
+if [ "$step" != stall ]; then                 # stall: two or three flips in all, recorded only
+  crit "display: late at most 5 % of the flips" "[ $nflips -gt 0 ] && [ \$(( nlate * 20 )) -le $nflips ]"
+fi
+case $step in
+  short|compare|long)
+    crit "one attach, one end by detach, one off" "[ '$(count attached)' = 1 ] && [ '$(count ends)' = 1 ] && [ '$(count off)' -ge 1 ] && grep -q 'ends (detached by its client)' $R";;
+  kill)
+    crit "10 attaches, 10 ends by close" "[ '$(count attached)' = 10 ] && [ \$(grep -c 'ends (its client closed)' $R) = 10 ]";;
+  stall)
+    crit "one watchdog line, one end by the watchdog" "[ '$(count watchdog)' = 1 ] && [ '$(count attached)' = 1 ] && grep -q 'ends (the watchdog)' $R";;
+esac
+if [ "$step" = compare ]; then
+  sed -n 's/^.*full screen test off (.*): .* presents,.*compared \([0-9]*\), \([0-9]*\) mixed, \([0-9]*\) stale.*/compare (recorded, not judged): compared \1, mixed \2, stale \3/p' "$R" | tee -a "$R"
+fi
+echo "fs1 $step: $([ $fail = 0 ] && echo PASS || echo FAIL)" | tee -a "$R"
+exit $fail
