@@ -411,6 +411,18 @@ Marks: [measured], [read], [inferred], [unknown], as in `docs/input-controller-s
 - **`padview-fake-test.sh`:** 46 of 46, eight of them new two-pad cases; three of them fail against the runner before.
 - **Queue row 162** is written with the criteria first, about 5 minutes; the lead names the slot.
 
+## 2026-12-15 08:39 to 08:47: row 162 on the Xbox, two pads: T0 to T4 PASS, T5 not exercised
+
+- **The owner at the console with two pads** (08:39:16). Claimed 08:39:44, released 08:46:03; `l3s`, the new boot
+  of 08:17:13. Runner `f259bc2` with `PV_TWO=1`, from 08:40:34 to 08:45:55.
+- **TWO FAIL on T5 alone** (`docs/input-two-2026-12-15.md`):
+  - The inquiry found both pads that were already on: slots 0 and 1 joined 0.017 s after it.
+  - Identify, Rumble and the Xbox button each reached their own slot, with all results 0x0.
+  - 0 read errors, 0 short packets.
+  - But A was pressed once per pad, 23.1 s apart: the owner tried the buttons on one pad after the other. So the
+    lost-report part was not exercised.
+- **The lead:** asked for a 3-minute rerun of step 5 alone, and for the owner's eye for T2 to T4.
+
 ## Next step
 
 I1 passed (21:13, row 144). I2 ran (21:34, row 145): a pad read under Tiger; the triggers were not tried (the owner, 21:50).
@@ -425,8 +437,10 @@ I1 passed (21:13, row 144). I2 ran (21:34, row 145): a pad read under Tiger; the
    - input claims with the purpose naming q3.sh's start and quit times;
    - then `PV_P3=1 PV_TEXTEDIT=0 PV_SECONDS=360 padview-run.sh --go`;
    - profile `quake3` (mouse look), else `quake3-keys`.
-3. **Row 162, the two-pad row** (written 08:34; the owner has a second pad): `PV_TWO=1 padview-run.sh --go`, build
-   `92ebea09`, runner `f259bc2`. It waits for the lead's slot with the owner and both pads on.
+3. **Row 162, the two-pad row:** ran 08:40 to 08:46 on 12-15. T0 to T4 PASS: both pads were found, each in its own
+   slot, and the clicks reached their own slot. T5 was not exercised, because A was not pressed together.
+   - Next, on the lead's slot: step 5 alone again (about 3 minutes; `PV_TWO=1 padview-run.sh --go`), and the
+     owner's eye for T2 to T4.
 4. **On the host, when there is room** (no console work until the lead names a slot):
    - The mapping's defaults wired into padview (the built-in `quake3` and `quake3-keys` profiles and the dead zone):
      decide what should be set in the app rather than in `padmap.txt`.
