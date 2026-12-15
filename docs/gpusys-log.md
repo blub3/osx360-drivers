@@ -10,6 +10,39 @@ and `xenos_types.h`, the archive's plist keys of the two Xenos kexts, and `docs/
 
 Newest first. Clock times from `date`.
 
+## 2026-12-15, 18:14 to 18:31: queue row 175 on `ft3`, P1 to P6 PASS; the planned way back shown; copy 12.0/s, scaled 30.0/s
+
+The owner chose this evening (the lead, 18:06); the owner's "Yes" 18:11:02 (the lead's record). The lead staged `ft3`
+(FT3.ELF, XFT3.MKE: XenosGPU 0.0.6d5), boot 1797354763, SSH 18:13:05, three processors, the stick's default `gs1`.
+The steps ran under gpusys's claim (18:14:23 to 18:30:32) from a frozen `fs1-run.sh`; the lead gave GO for each watched
+step after announcing it to the owner. Raw: `gpu-work/gpusys-fs3`.
+
+| Step | Numbers |
+| --- | --- |
+| P1 boot 18:14:23 | 0.0.6d5, both keys true, watchdog 3,000 ms, HEALTH PASS, WindowServer 75 |
+| P2 stall 18:14:54 | the watchdog at 3,003 ms; **1 step back by the planned way**, not forced; the desktop back 3,016.9 ms after the child's frame; child refused afterwards |
+| P3 short 18:15:20 | 600 frames at 57.4/s; Present median 16.25, max 33.0 ms; 602 flips, 0 late, 0 failed; desktop back 34.0 ms |
+| P3 kill 18:16:02 | 10 of 10, desktop back 33.3 to 34.2 ms; 1,220 flips, 0 late |
+| P4 copy 18:18:56 | 300 frames at **12.0/s**; frame median 83.3 ms; the CPU's drawing median **70.2 ms** (84 %); Present median 12.7 ms; 0 refused |
+| P4 scaled 18:19:45 | 300 frames at **30.0/s**; frame median 33.3 ms; the CPU's drawing median **17.6 ms** (53 %); Present median 15.5 ms; 0 refused |
+| P5 long 18:20 to 18:30:10 | 35,385 frames in 600 s (59.0/s); Present max 33.0 ms; 35,386 flips, 0 late, 0 failed; desktop back 17.5 ms |
+| P6 end 18:30:17 | HEALTH PASS, WindowServer 75 as at the boot; no stall or hang line of this boot |
+
+- **P2 shows the fix `b30288e`**: row 173 took the forced path at once; this time the watchdog's end flipped the desktop
+  in one step at a blank.
+- **The first copy (18:16:55) was refused** at frame 0: reason 10 at word 120, the texture's 1088 rows reach past a
+  source that fs-test allocated with 1080 rows. The kernel's check was right. The desktop was back in 20.6 ms; nothing
+  was drawn. fs-test `086925c1` (`2ca570b`) allocates the rows rounded up to 32. The G5 shows that size equals
+  xenos_2d_linear_init's: 8,355,840 and 2,088,960 bytes. The lead's GO 18:18:13 for the repeat. Tools: `980c1268` for
+  stall, short and kill; `086925c1` for copy, scaled and long.
+- **The 30 fps rule** (at least 30/s and the CPU at most 8 ms) is met by neither path. scaled reaches 30/s with 17.6 ms of
+  CPU drawing. fs-test's drawing writes every pixel, with a test per pixel, into uncached memory, so it bounds a plain
+  copy of a frame from above (inference). The GPU side of a frame is small: copy's Present median 12.7 ms includes the
+  wait for the blank. What the game's GLD spends to put its frame into a source is not measured here.
+- **UWAIT:** fs-test's own states were U 0 of 576 in long, 0 of 49 in kill, 0 of 25 in copy and 0 of 10 in scaled. In
+  short the sampler took 0 samples: its loop tested `kill -0` on sudo's root process. It was fixed to `ps -p` between
+  the steps, in the frozen copy and in `2ca570b`. The stall logger's lines come from the lead's record.
+
 ## 2026-12-15, 18:05 to 18:08: question (c), first part: our accelerator's registry against a real Quartz Extreme Mac
 
 - New read-only reader `XenosAccel/test/accel-values.c` (G5 `accel/accel-values` `781283fa`): every property of each
@@ -567,13 +600,10 @@ Nothing on the Xbox was changed; one look found no "native HDMI" line in its sys
 
 ## Next step
 
-Row 175's part 0 passed (18:02). The sitting on `ft3` waits for the lead's staging (`stick-ft3.sh`) and the owner's
-go, proposed for 12-16 before the Xbox is shut down. Run the steps from a frozen copy with `FS1_VERSION=0.0.6d5
-FS1_TOOL=980c12682dddf1693853ce09aafc7fa1 FS1_TOOLPATH=fs3/fs-test`: boot, stall, short, kill, copy, scaled, long, end.
-
-Then the lead's question (c): XenosAccel's `AccelCaps` and `IOCFPlugInTypes` against public registry dumps of 10.4 Macs.
-The first look on ft1 returned no properties (`ioreg -c XenosAccel -l` failed with "can't obtain properties"); try
-`ioreg -n` or `-c IOAccelerator` on `gs1` while the Xbox is on (until 12-16).
+Row 175 ran (P1 to P6 PASS; the 30 fps rule not met). The stall logger's UWAIT lines for its steps are still to come from
+the lead, then the row is complete. Then question (c), second part: public 10.4 registry dumps and the published source
+for a program window's bind type. Candidates for a test build from part 1: XenosAccel registered for "IOAccelerator"
+matching, AccelCaps as a number, IOAccelRevision and IOCFPlugInTypes on the accelerator too.
 
 Also open: fix `gs1-part0.sh`'s ioreg line for any repeat of part 0. Tiger's ioreg has no `-r` or `-d`, and it stops at
 the IODTNVRAM entry before XenosGPU anyway: rely on the tool's own registry read. For any repeat of row 170: a count of
