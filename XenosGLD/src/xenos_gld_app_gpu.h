@@ -57,6 +57,10 @@ typedef struct {
   int border;                        /* r42: "border cpu|gpu|gpu-opaque" (0, 1, 2; default cpu) */
   int keepConstants;                 /* r45: "constants send|keep" (0, 1; default send) */
   int rgbShared;                     /* r45: "programs rgb|shared" (0, 1; default rgb): RGB batches on the RGBA program */
+  int uploadsOnce;                   /* r46: "uploads again|once" (0, 1; default again): a frame built again with more bands does
+                                        not convert its textures and write its vertices again */
+  int convertTile;                   /* r46: "convert texel|tile" (0, 1; default texel): textures converted a 32x32 tile at a time
+                                        in cached memory, then stored in order */
   int times;                         /* r40: "times on|off" (default off) */
   int background;                    /* r36: "background on|off" (default off) */
   uint32_t census;                   /* r29: "census N" (1 to 1000000; default 0, none) */

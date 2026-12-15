@@ -28,7 +28,7 @@ XenosAppConfReason xenos_app_conf_parse(const char *text, const char *program, X
   uint32_t n = 0;
   memset(out, 0, sizeof *out);
   out->enter = 2; out->backoff = 256; out->forgive = 64;
-  out->textures = 0; out->nearest = 0; out->zscale = 1; out->homogeneous = 0; out->census = 0; out->background = 0; out->mipmaps = 0; out->times = 0; out->border = 0; out->rgbShared = 0; out->keepConstants = 0;
+  out->textures = 0; out->nearest = 0; out->zscale = 1; out->homogeneous = 0; out->census = 0; out->background = 0; out->mipmaps = 0; out->times = 0; out->border = 0; out->rgbShared = 0; out->keepConstants = 0; out->uploadsOnce = 0; out->convertTile = 0;
   while (*text) {
     const char *end = strchr(text, '\n');
     size_t len = end ? (size_t)(end - text) : strlen(text);
@@ -98,6 +98,14 @@ XenosAppConfReason xenos_app_conf_parse(const char *text, const char *program, X
     } else if (!strcmp(word, "constants")) {            /* r45 (decision 48 b) */
       if (!strcmp(value, "send")) out->keepConstants = 0;
       else if (!strcmp(value, "keep")) out->keepConstants = 1;
+      else { out->badLine = n; return XAC_BAD_LINE; }
+    } else if (!strcmp(word, "uploads")) {              /* r46 (G-2) */
+      if (!strcmp(value, "again")) out->uploadsOnce = 0;
+      else if (!strcmp(value, "once")) out->uploadsOnce = 1;
+      else { out->badLine = n; return XAC_BAD_LINE; }
+    } else if (!strcmp(word, "convert")) {              /* r46 (G-2) */
+      if (!strcmp(value, "texel")) out->convertTile = 0;
+      else if (!strcmp(value, "tile")) out->convertTile = 1;
       else { out->badLine = n; return XAC_BAD_LINE; }
     } else if (!strcmp(word, "programs")) {             /* r45 (decision 48 b) */
       if (!strcmp(value, "rgb")) out->rgbShared = 0;

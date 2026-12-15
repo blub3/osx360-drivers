@@ -29,6 +29,8 @@
 static unsigned gChecks, gFailures;
 static uint32_t gTooLong, gTooLongMost, gTooLongTaken, gFullest, gMultiBand, gMultiBatches;   /* r45 C: refusals, the most words
    one wanted, the drawings taken before them; the fullest strip, batches in more than one strip, the batches */
+static int gUploadsOnce;                 /* r46: as the GLD's `uploads once`: a frame planned again does not write its textures and vertices again */
+static uint32_t gUploadsKept;            /* r46: restarts that kept the first attempt's textures and vertices */
 static uint32_t gMoreBands, gMostBands, gStillTooLong;   /* r45: frames planned again with more bands, the most, still too long */
 static uint32_t gFewestOver = 0xFFFFFFFFu;   /* r44: the fewest batches before one that did not fit */
 static void expect(int ok, const char *what, uint32_t a, uint32_t b) {
@@ -884,7 +886,7 @@ static const char *frame(uint32_t width, uint32_t height, uint32_t seed) {
   if (plan.bands > 1) gBands2++;
   memset(gMemory, 0, gMemoryWords * 4);
   XenosRasterMemory m = {0x08210000 + kVertexOffset, 0x08210000 + gPictureOffset, gMemory + kVertexOffset / 4, kCommandOffset - kVertexOffset,
-                         0x08210000 + gTextureOffset, kTextureBytes, gMemory + gTextureOffset / 4, textureMemory, NULL};
+                         0x08210000 + gTextureOffset, kTextureBytes, gMemory + gTextureOffset / 4, textureMemory, NULL, 0};
   XenosCmd cmd;
   xenos_cmd_init(&cmd, gMemory + kCommandOffset / 4, kXenosCheckMaxWords);   /* one submission, as the GLD's buffers */
   uint32_t words = xenos_raster_build(&gRaster, &m, &cmd);
@@ -962,6 +964,7 @@ static const char *frame(uint32_t width, uint32_t height, uint32_t seed) {
         /* r45: as the GLD: the whole frame again with more, smaller bands, each building only the batches that reach it */
         if (xenos_raster_more_bands(&gRaster) && xenos_raster_plan(&gRaster, &plan)) {
           gMoreBands++;
+          if (gUploadsOnce && (xenos_raster_build_uploaded || m.uploaded)) { m.uploaded = 1; gUploadsKept++; }   /* r46 */
           if (plan.bands > gMostBands) gMostBands = plan.bands;
           band = 0;
           parts = 0;
@@ -1551,6 +1554,7 @@ int main(void) {
     for (int black = 0; black < 2; black++)
       for (int mips = 0; mips < 2; mips++) {
         gTexturing = gBorderPhase = xenos_texture_border_gpu = xenos_raster_rgb_shared = xenos_raster_keep_constants = 1;   /* r45: shared programs here and in the game phase */
+        gUploadsOnce = xenos_raster_convert_blocks = 1;   /* r46: the build's two cuts here and in the game phase */
         gMipGpu = xenos_raster_mip_gpu = mips;
         gRefLambdaBand = mips ? 0.05 : 1e-6;
         xenos_texture_border_black = black ? 0xFF000000u : 0;
@@ -1564,6 +1568,7 @@ int main(void) {
       }
     gTexturing = gBorderPhase = xenos_texture_border_gpu = gMipGpu = xenos_raster_mip_gpu = 0;
     xenos_raster_rgb_shared = xenos_raster_keep_constants = 1;
+    gUploadsOnce = xenos_raster_convert_blocks = 1;
     xenos_texture_border_black = 0;
     gRefLambdaBand = 1e-6;
     {
@@ -1579,7 +1584,10 @@ int main(void) {
         expect(problem == NULL, "r45: a game's frame", 14000 + seed, 0);
       }
       gTexturing = gMany = xenos_raster_rgb_shared = xenos_raster_keep_constants = 0;
+      gUploadsOnce = xenos_raster_convert_blocks = 0;
       gAliases = 0;
+      printf("r46: restarts that kept the first attempt's textures and vertices (uploads once) %u\n", gUploadsKept);
+      expect(gUploadsKept > 0, "r46: uploads once was used by a restart", gUploadsKept, 0);
       printf("a game's frame (r45): frames compared %u of 24, planned again with more bands %u times, still too long %u; "
              "refused at record time as too long (C) %u, drawings taken before them %u, the most words a band wanted %u; "
              "the fullest band taken %u words; extra bands batches reach (a batch in k bands counts k - 1) %u, batches %u (all phases); "

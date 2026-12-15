@@ -192,6 +192,8 @@ typedef struct {
   volatile uint32_t *textureCpu;
   const uint8_t *(*memory)(void *context, uint32_t address);
   void *context;
+  int uploaded;                      /* r46 (conf `uploads once`): this frame's textures and vertices are written already (a frame
+                                        built again with more bands): the first part only checks the textures' revisions */
 } XenosRasterMemory;
 /* A1b (2026-12-13): a shift in texels of the chosen level, added to s and t of every triangle drawn with NEAREST (0: none);
    set by the App GLD from its configuration ("nearest N", N/65536 texel). */
@@ -202,6 +204,12 @@ extern float xenos_raster_refused_z;       /* r25: the z (scaled, with offset) o
 extern float xenos_raster_refused_w;       /* r28: that vertex's +0x0c word (1/w) */
 extern int xenos_raster_keep_constants;   /* r45 (conf `constants keep`, decision 48 b): the fragment constants not sent again
                                              after a shader switch when they are what the band last sent (0: off) */
+/* r46 (G-2): a clock in microseconds (NULL: nothing timed); the time xenos_raster_build_part spent since the caller last zeroed
+   these: [0] the textures (the revision checks and the conversion), [1] the vertices, [2] the bands' commands; the texels
+   converted; and xenos_raster_build_uploaded, 1 when the last call wrote the textures and the vertices. */
+extern uint32_t (*xenos_raster_clock)(void);
+extern uint32_t xenos_raster_spent[3], xenos_raster_texels, xenos_raster_build_uploaded;
+extern int xenos_raster_convert_blocks;   /* r46 (conf `convert tile`): xenos_texture_convert_blocks (0: xenos_texture_convert) */
 extern int xenos_raster_rgb_shared;       /* r45 (conf `programs shared`, decision 48 b): RGB batches on the RGBA program (0: off) */
 extern int xenos_raster_mip_gpu;           /* r39: XT_PERSPECTIVE drawings with the GPU's mip chain (conf `mipmaps gpu`) */
 extern int xenos_raster_homogeneous;       /* r28: q equal to 1/w divided out of s and t (conf `homogeneous on`) */

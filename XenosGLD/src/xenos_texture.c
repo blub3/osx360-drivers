@@ -213,6 +213,47 @@ void xenos_texture_convert(const XenosTextureLevel *l, XenosTextureBase base, co
           xenos_texture_texel(l->format, l->type, base, pixels + (y * l->row + x) * bytes);
 }
 
+/* r46: one texel of 8-bit RGBA, BGRA or RGB as RGB or RGBA makes it (xenos_texture_texel's rule), else that function's. */
+static uint32_t texelQuick(uint32_t format, uint32_t type, XenosTextureBase base, const uint8_t *p) {
+  if (type == GL_UNSIGNED_BYTE_ && (base == XT_RGB || base == XT_RGBA)) {
+    const uint32_t a = base == XT_RGB ? 0xFF000000u : 0;
+    switch (format) {
+      case GL_RGBA_: return (a ? a : (uint32_t)p[3] << 24) | (uint32_t)p[0] << 16 | (uint32_t)p[1] << 8 | p[2];
+      case GL_BGRA_: return (a ? a : (uint32_t)p[3] << 24) | (uint32_t)p[2] << 16 | (uint32_t)p[1] << 8 | p[0];
+      case GL_RGB_: return 0xFF000000u | (uint32_t)p[0] << 16 | (uint32_t)p[1] << 8 | p[2];
+      default: break;
+    }
+  }
+  return xenos_texture_texel(format, type, base, p);
+}
+
+uint32_t xenos_texture_convert_blocks(const XenosTextureLevel *l, XenosTextureBase base, const uint8_t *pixels,
+                                      volatile uint32_t *tiled, uint32_t pitch) {
+  static uint16_t where[1024];                 /* the word of (x, y) within a block: xenos_tile_word, made once */
+  static int made;
+  union { double d[512]; uint32_t w[1024]; } block;
+  const uint32_t bytes = xenos_texture_pixel_bytes(l->format, l->type);
+  uint32_t bx, by, x, y, i;
+  if (!made) {
+    for (y = 0; y < 32; y++)
+      for (x = 0; x < 32; x++) where[y * 32 + x] = (uint16_t)xenos_tile_word(x, y);
+    made = 1;
+  }
+  for (by = 0; by < l->height; by += 32)
+    for (bx = 0; bx < l->width; bx += 32) {
+      const uint32_t w = l->width - bx < 32 ? l->width - bx : 32, h = l->height - by < 32 ? l->height - by : 32;
+      volatile double *to = (volatile double *)(tiled + ((by / 32) * (pitch / 32) + bx / 32) * 1024);
+      if (w < 32 || h < 32) memset(block.w, 0, sizeof block.w);
+      for (y = 0; y < h; y++) {
+        const uint8_t *from = pixels + ((by + y) * l->row + bx) * bytes;
+        const uint16_t *at = where + y * 32;
+        for (x = 0; x < w; x++, from += bytes) block.w[at[x]] = texelQuick(l->format, l->type, base, from);
+      }
+      for (i = 0; i < 512; i++) to[i] = block.d[i];
+    }
+  return l->width * l->height;
+}
+
 static XenosTextureReason clampMode(const XenosTextureInfo *t, uint32_t wrap, uint32_t filter, uint32_t *out, uint32_t *border) {
   /* r43: for an RGB or LUMINANCE base the fragment program takes alpha from the fragment, never from the texel (GL 2.1 table
      3.20; xenos_fragment.c's stage, rgbBase): the border's alpha is not seen, and GL's black (0, 0, 0, 1) is the hardware's

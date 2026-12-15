@@ -246,7 +246,7 @@ static uint32_t nowMicroseconds(void) {
 
 /* Build, submit and wait part by part, then copy the picture into the drawable. 0: done. */
 static int draw(uint32_t context, XenosRaster *r) {
-  uint32_t tBuild = 0, tWait = 0, parts = 0, t0 = 0, t1;
+  uint32_t tBuild = 0, tWait = 0, parts = 0, t0 = 0, t1, tAgain = 0, again = 0;
   XenosBands plan;
   XenosRasterMemory m;
   Drawable d;
@@ -267,6 +267,8 @@ static int draw(uint32_t context, XenosRaster *r) {
     goto done;
   }
   memset(&m, 0, sizeof m);
+  memset(xenos_raster_spent, 0, sizeof xenos_raster_spent);     /* r46 */
+  xenos_raster_texels = 0;
   m.vertexGpu = work.gpu + kCommandBytes;
   m.vertexCpu = work.cpu + kCommandBytes / 4;
   m.vertexBytes = kVertexBytes;
@@ -291,6 +293,9 @@ static int draw(uint32_t context, XenosRaster *r) {
          the picture in the old plan's layout; every band of the new plan writes it again) */
       const uint32_t w[4] = {context, from, plan.bands, xenos_raster_build_batch};
       if (say) say('D', "app more bands", w, 4);
+      if (conf.times) tAgain = tBuild;              /* r46: the build time so far is spent on plans given up */
+      again++;
+      if (conf.uploadsOnce && (xenos_raster_build_uploaded || m.uploaded)) m.uploaded = 1;   /* r46 */
       m.pictureGpu = picture.gpu;                          /* ready may have given the picture new memory */
       band = 0;
       continue;
@@ -326,7 +331,12 @@ static int draw(uint32_t context, XenosRaster *r) {
   if (conf.times) {
     const uint32_t words[6] = {context, tBuild, tWait, nowMicroseconds() - t0, parts, xenos_raster_texture_bytes(r)};
 
+    /* r46 (G-2): the build's parts: the textures, the texels converted, the vertices, the commands, the time in plans given up
+       (the build time before the last "app more bands"), the builds again, the parts */
+    const uint32_t split[8] = {context, xenos_raster_spent[0], xenos_raster_texels, xenos_raster_spent[1], xenos_raster_spent[2], tAgain,
+                                again, parts};
     if (say) say('D', "app gpu times", words, 6);
+    if (say) say('D', "app build times", split, 8);
   }
   result = 0;
 done:
@@ -386,6 +396,8 @@ int xenos_gld_app_gpu_setup(const char *program, void (*line)(char, const char *
   xenos_texture_border_gpu = conf.border != 0;
   xenos_raster_rgb_shared = conf.rgbShared;      /* r45 */
   xenos_raster_keep_constants = conf.keepConstants;
+  xenos_raster_convert_blocks = conf.convertTile;   /* r46 */
+  xenos_raster_clock = conf.times ? nowMicroseconds : NULL;
   xenos_texture_border_black = conf.border == 2 ? 0xFF000000u : 0;
   xenos_gld_app_census_frame = conf.census;
   xenos_gld_app_setup(&hooks);

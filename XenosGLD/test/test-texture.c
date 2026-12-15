@@ -139,6 +139,26 @@ static unsigned gPixels, gOff1, gBoundary, gFrames, gReasons[XT_REASONS], gLevel
 
 static void putFloat(uint32_t offset, float v) { gMemory[offset / 4] = xenos_float(v); }
 
+
+/* r46: xenos_texture_convert_blocks against xenos_texture_convert, every word of the level's tiled surface: the texels the same,
+   the words outside the level 0 (xenos_texture_convert leaves them as they were: 0 here) */
+static unsigned gBlockLevels, gBlockTexels;
+static void blocksSame(const XenosTextureLevel *l, XenosTextureBase base, const uint8_t *pixels) {
+  const uint32_t pitch = xenos_texture_pitch(l->width), bytes = xenos_texture_bytes(l->width, l->height);
+  uint32_t *a = calloc(1, bytes), *b = malloc(bytes), differ = 0, first = 0, texels;
+  memset(b, 0x5A, bytes);
+  xenos_texture_convert(l, base, pixels, a, pitch);
+  texels = xenos_texture_convert_blocks(l, base, pixels, b, pitch);
+  for (uint32_t i = 0; i < bytes / 4; i++)
+    if (a[i] != b[i]) { if (!differ) first = i; differ++; }
+  expect(differ == 0, "r46: blocks and texel by texel the same", differ, first);
+  expect(texels == l->width * l->height, "r46: texels converted by blocks", texels, l->width * l->height);
+  gBlockLevels++;
+  gBlockTexels += texels;
+  free(a);
+  free(b);
+}
+
 static const char *frame(uint32_t seed) {
   static const uint32_t wraps[4] = {0x2901, 0x2900, 0x812f, 0x8370}, mins[6] = {0x2600, 0x2601, 0x2700, 0x2701, 0x2702, 0x2703};
   static uint8_t pictures[XT_MAX_LEVELS][64 * 64 * 4 + 64];
@@ -222,6 +242,7 @@ static const char *frame(uint32_t seed) {
     const XenosTextureLevel *l = &info.level[choice.level];
     XenosTextureLevel copy = *l;
     xenos_texture_convert(&copy, (XenosTextureBase)base, pictures[choice.level], gMemory + kTexture / 4, xenos_texture_pitch(l->width));
+    blocksSame(&copy, (XenosTextureBase)base, pictures[choice.level]);
   }
   if (choice.fraction > 0) {                   /* trilinear: the next level as texture constant 1 */
     const XenosTextureLevel *l = &info.level[choice.level2];
@@ -434,6 +455,31 @@ int main(void) {
     unsigned deeper = 0;
     for (int k = 1; k < XT_MAX_LEVELS; k++) deeper += gLevels[k];
     expect(deeper >= 300, "levels other than 0 drawn often", deeper, 0);
+  }
+  {
+    /* r46: every format, type and base, at sizes of whole, partial and single blocks, rows with padding, random bytes */
+    static const uint32_t formats[6] = {0x1906, 0x1907, 0x1908, 0x1909, 0x190a, 0x80e1};
+    static const uint32_t types[9] = {0x1401, 0x8033, 0x8034, 0x8035, 0x8363, 0x8364, 0x8365, 0x8366, 0x8367};
+    static const uint32_t sizes[6][2] = {{1, 1}, {32, 32}, {33, 7}, {64, 96}, {5, 70}, {100, 33}};
+    unsigned combos = 0, rng = 12345;
+    for (int f = 0; f < 6; f++)
+      for (int t = 0; t < 9; t++) {
+        const uint32_t bytes = xenos_texture_pixel_bytes(formats[f], types[t]);
+        if (bytes == 0) continue;
+        for (int b = 0; b < XT_BASES; b++)
+          for (int z = 0; z < 6; z++) {
+            XenosTextureLevel l;
+            memset(&l, 0, sizeof l);
+            l.width = sizes[z][0]; l.height = sizes[z][1]; l.row = l.width + (z & 1) * 3; l.format = formats[f]; l.type = types[t];
+            uint8_t *px = malloc(l.row * l.height * bytes);
+            for (uint32_t i = 0; i < l.row * l.height * bytes; i++) { rng = rng * 1103515245u + 12345u; px[i] = (uint8_t)(rng >> 16); }
+            blocksSame(&l, (XenosTextureBase)b, px);
+            free(px);
+            combos++;
+          }
+      }
+    printf("r46 blocks: %u levels compared (%u texels), %u of them format, type, base and size combinations\n", gBlockLevels, gBlockTexels,
+           combos);
   }
   printf("%s: %u checks, %u failures\n", gFailures ? "FAIL" : "PASS", gChecks, gFailures);
   return gFailures != 0;

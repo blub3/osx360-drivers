@@ -390,6 +390,9 @@ static int chainEntry(XenosRaster *r, uint32_t id, const XenosTextureInfo *info,
 
 /* Appends the triangles [first, first + count) of the vertex array under the batch b, joining the last batch if it is the same. */
 int xenos_raster_rgb_shared, xenos_raster_keep_constants;
+uint32_t (*xenos_raster_clock)(void);
+uint32_t xenos_raster_spent[3], xenos_raster_texels, xenos_raster_build_uploaded;
+int xenos_raster_convert_blocks;
 
 /* r45: an RGB or LUMINANCE texture's texel words have alpha 255 (xenos_texture_texel), so At is 1 and GL's RGBA rules give GL's
    RGB rules in MODULATE, DECAL, BLEND and ADD (GL 2.1 tables 3.21 and 3.22: Av = Ap At = Ap; DECAL Cv = Cs). Such a batch takes the
@@ -913,6 +916,13 @@ static int emitBatch(const XenosRaster *r, const XenosRasterMemory *m, XenosCmd 
   return 1;
 }
 
+/* r46: one level into its tiled surface, by blocks (conf `convert tile`) or texel by texel */
+static void convertLevel(const XenosTextureLevel *l, XenosTextureBase base, const uint8_t *pixels, volatile uint32_t *to) {
+  if (xenos_raster_convert_blocks) xenos_texture_convert_blocks(l, base, pixels, to, xenos_texture_pitch(l->width));
+  else xenos_texture_convert(l, base, pixels, (uint32_t *)(uintptr_t)to, xenos_texture_pitch(l->width));
+  xenos_raster_texels += l->width * l->height;
+}
+
 static uint32_t buildPart(const XenosRaster *r, const XenosRasterMemory *m, XenosCmd *cmd, uint32_t *bandAt, int whole) {
   static const float quad[] = {-1, -1, 0, 1, -1, 0, -1, 1, 0, 1, 1, 0}, uv[] = {0, 1, 1, 1, 0, 0, 1, 0};
   const float p = (float)power(r->width > r->height ? r->width : r->height);
@@ -922,17 +932,20 @@ static uint32_t buildPart(const XenosRaster *r, const XenosRasterMemory *m, Xeno
   const float xs[6] = {0, 1, 0, 1, 1, 0}, ys[6] = {0, 0, 1, 0, 1, 1};
   XenosBands plan;
   XenosState base, clearing;
-  uint32_t i, band, b;
+  uint32_t i, band, b, tc;
   const uint32_t uvOffset = positionBytes(r);
   const uint32_t uv1Offset = uvOffset + uvBytes(r);   /* r38: unit 1's stream */
   xenos_raster_build_why = XR_BUILD_OK;
   xenos_raster_build_batch = 0;
+  xenos_raster_build_uploaded = 0;
   if (r->reason != XR_OK || !r->cleared || m->vertexBytes < xenos_raster_vertex_bytes(r)) BUILD_FAIL(XR_BUILD_FRAME);
   if (r->textures && (m->textureBytes < r->textureBytes || m->memory == NULL || m->textureCpu == NULL)) BUILD_FAIL(XR_BUILD_TEXTURE_ROOM);
   if (!xenos_raster_plan(r, &plan) || *bandAt >= plan.bands) BUILD_FAIL(XR_BUILD_PLAN);
   bandStates(r, &plan, &base, &clearing);
   if (*bandAt == 0) {
-    /* The textures: each level the frame uses, if it is still what it was at its drawing (its revision in the container). */
+    uint32_t t0 = xenos_raster_clock ? xenos_raster_clock() : 0, t1;
+    /* The textures: each level the frame uses, if it is still what it was at its drawing (its revision in the container); r46:
+       converted only if this frame has not written them already (m->uploaded) */
     for (i = 0; i < r->textures; i++) {
       const XenosRasterTexture *x = &r->texture[i];
       /* r36: the drawable's picture has no GL container: the frame's own description of it stands in */
@@ -941,7 +954,7 @@ static uint32_t buildPart(const XenosRaster *r, const XenosRasterMemory *m, Xeno
       if (container == NULL || pixels == NULL ||
           xgs32(container + XGS_T_REVISION + XGS_T_LEVEL_STEP * (x->levelNumber & 0xFF)) != x->revision ||
           xgs32(container + XGS_T_PICTURE + XGS_T_LEVEL_STEP * (x->levelNumber & 0xFF)) != x->level.picture) BUILD_FAIL(XR_BUILD_REVISION);
-      xenos_texture_convert(&x->level, x->base, pixels, (uint32_t *)(uintptr_t)(m->textureCpu + x->offset / 4), xenos_texture_pitch(x->level.width));
+      if (!m->uploaded) convertLevel(&x->level, x->base, pixels, m->textureCpu + x->offset / 4);
       if (x->levelNumber & XR_CHAIN) {         /* r39: levels base + 1 to top in the chain's layout */
         const uint32_t b = x->levelNumber & 0xFF;
         uint32_t k;
@@ -950,11 +963,13 @@ static uint32_t buildPart(const XenosRaster *r, const XenosRasterMemory *m, Xeno
           const uint8_t *px = m->memory(m->context, l->picture);
           if (px == NULL || xgs32(container + XGS_T_REVISION + XGS_T_LEVEL_STEP * k) != l->revision ||
               xgs32(container + XGS_T_PICTURE + XGS_T_LEVEL_STEP * k) != l->picture) BUILD_FAIL(XR_BUILD_CHAIN_REVISION);
-          xenos_texture_convert(l, x->base, px, (uint32_t *)(uintptr_t)(m->textureCpu + (x->offset + x->mipOffset +
-                                xenos_texture_chain_offset(x->level.width, x->level.height, k - b)) / 4), xenos_texture_pitch(l->width));
+          if (!m->uploaded)
+            convertLevel(l, x->base, px, m->textureCpu + (x->offset + x->mipOffset + xenos_texture_chain_offset(x->level.width, x->level.height, k - b)) / 4);
         }
       }
     }
+    if (xenos_raster_clock) { t1 = xenos_raster_clock(); xenos_raster_spent[0] += t1 - t0; t0 = t1; }
+    if (!m->uploaded) {
     for (i = 0; i < 6; i++) putVertex(m, i, p, xs[i] * r->width, ys[i] * r->height, r->clearDepth, 1.0f, clear);
     for (i = 0; i < r->vertices; i++) {
       putVertex(m, 6 + i, p, r->vertex[i].x, r->vertex[i].y, r->vertex[i].z, r->vertex[i].w, r->vertex[i].color);
@@ -967,9 +982,13 @@ static uint32_t buildPart(const XenosRaster *r, const XenosRasterMemory *m, Xeno
     }
     for (i = 0; i < 12; i++) m->vertexCpu[rectOffset / 4 + i] = xenos_float(quad[i]);
     for (i = 0; i < 8; i++) m->vertexCpu[rectOffset / 4 + 16 + i] = xenos_float(uv[i]);
+    }
+    if (xenos_raster_clock) xenos_raster_spent[1] += xenos_raster_clock() - t0;
+    xenos_raster_build_uploaded = 1;
     uploadSyncs(cmd, r, m, r->textures != 0);
   }
   if (cmd->overflow) BUILD_FAIL(XR_BUILD_UPLOAD_OVERFLOW);
+  tc = xenos_raster_clock ? xenos_raster_clock() : 0;
   for (band = *bandAt; band < plan.bands; band++) {
     const uint32_t mark = cmd->count;
     const uint32_t top = xenos_band_top(&plan, band), rows = xenos_band_height(&plan, band);
@@ -990,12 +1009,17 @@ static uint32_t buildPart(const XenosRaster *r, const XenosRasterMemory *m, Xeno
     bandClose(cmd, &plan, band, &base, &st.previous, rect, m->pictureGpu);
     if (cmd->overflow) {
       /* This band (with the end, for the last) does not fit: the part ends before it, if it has a band; else nothing fits. */
-      if (whole || band == *bandAt) { xenos_raster_build_batch = firstOver; BUILD_FAIL(XR_BUILD_BAND_OVERFLOW); }
+      if (whole || band == *bandAt) {
+        if (xenos_raster_clock) xenos_raster_spent[2] += xenos_raster_clock() - tc;
+        xenos_raster_build_batch = firstOver;
+        BUILD_FAIL(XR_BUILD_BAND_OVERFLOW);
+      }
       cmd->count = mark;
       cmd->overflow = 0;
       break;
     }
   }
+  if (xenos_raster_clock) xenos_raster_spent[2] += xenos_raster_clock() - tc;
   *bandAt = band;
   return cmd->count;
 }

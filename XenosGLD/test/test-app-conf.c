@@ -113,6 +113,14 @@ int main(void) {
          "r45: constants send by default", (long)c.keepConstants, 0);
   expect(xenos_app_conf_parse("program /Users/Shared/gl-check\nrows top\nconstants keep\n", P, &c) == XAC_OK && c.keepConstants == 1,
          "r45: constants keep", (long)c.keepConstants, 1);
+  expect(xenos_app_conf_parse("program /Users/Shared/gl-check\nrows top\n", P, &c) == XAC_OK && c.uploadsOnce == 0 && c.convertTile == 0,
+         "r46: uploads again and convert texel by default", (long)(c.uploadsOnce + c.convertTile), 0);
+  expect(xenos_app_conf_parse("program /Users/Shared/gl-check\nrows top\nuploads once\nconvert tile\n", P, &c) == XAC_OK &&
+         c.uploadsOnce == 1 && c.convertTile == 1, "r46: uploads once, convert tile", (long)(c.uploadsOnce + c.convertTile), 2);
+  expect(xenos_app_conf_parse("program /Users/Shared/gl-check\nrows top\nuploads twice\n", P, &c) == XAC_BAD_LINE,
+         "r46: uploads twice is a bad line", 0, 0);
+  expect(xenos_app_conf_parse("program /Users/Shared/gl-check\nrows top\nconvert fast\n", P, &c) == XAC_BAD_LINE,
+         "r46: convert fast is a bad line", 0, 0);
   expect(xenos_app_conf_parse("program /Users/Shared/gl-check\nrows top\nconstants on\n", P, &c) == XAC_BAD_LINE && c.badLine == 3,
          "r45: constants on is a bad line", (long)c.badLine, 3);
   expect(xenos_app_conf_parse("program /Users/Shared/gl-check\nrows top\nprograms on\n", P, &c) == XAC_BAD_LINE && c.badLine == 3,

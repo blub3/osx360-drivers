@@ -68,6 +68,11 @@ uint32_t xenos_texture_bytes(uint32_t width, uint32_t height);
 uint32_t xenos_texture_texel(uint32_t format, uint32_t type, XenosTextureBase base, const uint8_t *pixel);
 /* The level's picture (rows of level->row pixels) into the tiled surface of pitch texels. */
 void xenos_texture_convert(const XenosTextureLevel *level, XenosTextureBase base, const uint8_t *pixels, uint32_t *tiled, uint32_t pitch);
+/* r46 (G-2, conf `convert tile`): the same, each 32 x 32 block made in cached memory and then stored in address order with 8-byte
+   stores (tiled 8-byte aligned); the block's words outside the level are 0. Texels as xenos_texture_convert's. Returns the texels
+   converted. */
+uint32_t xenos_texture_convert_blocks(const XenosTextureLevel *level, XenosTextureBase base, const uint8_t *pixels,
+                                      volatile uint32_t *tiled, uint32_t pitch);
 
 /* GL's choice for one triangle: the level and the filter within it (0 nearest, 1 linear), and the clamp modes per axis;
    with *_MIPMAP_LINEAR between two levels (trilinear, 2026-12-04) also the next level and its weight, GL's frac(lambda), in
