@@ -154,15 +154,25 @@ Newest first.
     drawable's picture and client storage never kept; every copy dropped when they and a frame do not fit.
     test-texture-place (a simulated area, 4,000 frames) and test-raster (frames drawn again from the kept copies) PASS,
     planted bugs caught.
-- **G5:** r46 PASS (its tests through test-raster); r46e building (r46b to r46d builds stopped, r46e holds them).
+- **G5:** r46 PASS (its tests through test-raster); r46e's build stopped at test-raster's link (make-gld.sh did not link
+  xenos_texture_place there; fixed, `64d1bdd`), its tests before that PASS (test-texture-place 326,009 checks).
+- **r46f** (`e8df6f3`) `capture N`: the drawable's rows at frame N's end to /var/tmp/xenos-capture.<pid>.<N>.raw, the same N in
+  a GPU run and an Apple run (`enter 1000000`); tools/gpu/capture-compare.py counts pixels by their largest R, G, B difference
+  and draws where they differ. For the picture comparison of fixed timedemo frames.
+- **r46g** (`0770fe4`) `margin N` (2 to 64, default 64): C's margin per strip. test-raster compares C's count of each band
+  without the margin with the words built for it: never below, at margins 64, 8 and 2 (215 bands at the finest plan; no band
+  too long at build). Frame 4 of rows 159 and 160 (4,104 words with 64) is 4,048 at margin 8, inside one submission.
+- **G5:** r46g building (08:24; r46f's build stopped, r46g holds it).
+- **Was next step (08:15):** G5 r46e, then queue 161; then C's "too long"; then a frame capture.
 - **Next step:**
-  1. G5 r46e, then queue 161 (rewritten for r46e, three runs: the old settings timed; the four cuts; and the cuts with
-     `depth gpu`). It needs pfcheck staged again (the Leopard sitting makes a new boot).
-  2. If the shadow is the large part: remove C's "too long" refusals (a band over two submissions, or narrower bands),
-     so `depth gpu` never moves a frame. Then the time from the first call to the frame's end without the shadow says
+  1. G5 r46g, then queue 161 (rewritten for r46g, four runs: the old settings timed; the cuts with `margin 8`; the cuts with
+     `depth gpu`; Apple's renderer; frames 20, 50 and 80 captured in each and compared). It needs pfcheck staged again (the
+     Leopard sitting makes a new boot).
+  2. If the shadow is the large part: `depth gpu` with `margin 8` (no frame of rows 159 and 160 is then too long). Then the time from the first call to the frame's end without the shadow says
      what GLEngine and the hooks cost, which decides how near 30 frames a second this path can come.
-  3. A frame capture for the picture comparison (the drawable's bytes at the swap of given frames). XR_MAX_BATCHES
-     when "too many" shows.
+  3. With three processors on the default since 12-14: the build, wait and copy of frame N (about 400 ms in row 160) on a
+     thread of their own while the game draws frame N + 1, the picture shown one frame late. A design step, after 161's
+     numbers. XR_MAX_BATCHES when "too many" shows.
 
 ### 2026-12-15 07:30–08:00: queue 160 (the owner's look) ready; r46: the build timed by parts, two cuts behind switches
 
