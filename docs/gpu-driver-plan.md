@@ -220,8 +220,13 @@ Newest first.
 - **The logger's 21:47 alert** (row 193): two scans caught the present thread's flip `IOSleep` (at most a frame,
   uninterruptible) while the game thread waited in user space; the speed line's own waits are condition waits.
 - Full-screen line over the demo: 118 -> ... -> 52 -> 53 -> 42 -> **35** ms.
-- **Next step:** re-profile on `raster pair` (which thread is the limit now: the game thread's ~23 ms of work, or the two
-  raster threads sharing the L2 with the game); then the largest cut by the numbers.
+- **Row 195's game thread** (835 samples): no waiting (waitFor 0.1 %); xenos_gld_slot_enter 36 % (queue_draw 13.9 %,
+  memcpy 6.7 %, publish 4.8 %, xenos_gld_read_raster 4.6 %, gettimeofday 3.7 % from `times on`); Quake's interpreted VM
+  (VM_CallInterpreted) 24 %. A batched publish (32 entries a barrier pair) was tried by replay: the game thread's work
+  5.5-5.75 -> 6.2-6.3 ms, dropped (not committed).
+- **Row 196** (r48f without `times on`, PASS): 21.7 fps, 36 ms over 300 to 1260, 34 over all.
+- **Next step:** the game thread is the limit. Driver side: the copies into the queue (queue_draw 13.9 %: vertex spans
+  and container copies). Game side (asked of the lead first): Quake's VM runs interpreted (24 %).
 
 ### 2026-12-15 18:39–19:11: Quake 3 on the whole screen (r46v, r46w; rows 177, 178)
 
