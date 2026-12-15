@@ -1134,6 +1134,14 @@ static XenosRasterReason stripsTake(XenosRaster *r, const XenosRasterBatch *b, u
       int got;
       in[k] = 0;
       if (join && strip->last == index + 1) continue;   /* the batch is in it already: its words do not change */
+      {
+        /* r46m: emitBatch's own two tests for a strip the batch does not reach, before the band state's copy (360 bytes, for
+           most strips of most calls) */
+        const XenosState *bs = &b->state;
+        const uint32_t t = bs->scissorTop > top ? bs->scissorTop : top, e = bs->scissorBottom < top + rows ? bs->scissorBottom : top + rows;
+        if (t >= e || bs->scissorLeft >= bs->scissorRight) continue;
+        if (r->strips > 1 && (bb <= top || bt >= top + rows)) continue;
+      }
       after[k] = strip->at;
       xenos_cmd_init(&cmd, buf, 1024);
       got = emitBatch(r, &none, &cmd, &after[k], b, top, rows, r->strips > 1, bt, bb);
