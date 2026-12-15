@@ -133,6 +133,37 @@ The tasks of `docs/GPU-DRIVER-ROADMAP.md`. Update a row exactly as the rows abov
 
 Newest first.
 
+### 2026-12-15 07:50–08:15: queue 160 PASS (1 to 4); the owner's mark 30 frames a second; r46b to r46e on the host
+
+- **Queue 160** (the owner's look, r45c as row 159), 07:50:37 to 07:53:09: 93 GPU frames, 0 failure lines, HEALTH PASS;
+  build 319 ms, wait 7 ms, copy 74 ms, as row 159. The owner gave no words on the picture itself; the owner's words of
+  07:54:56 put the pad in Quake 3 (input's row 157) after "at least 30fps in the game". **30 frames a second on the GPU
+  path is the owner's mark for G-2.**
+- **Where a GPU frame's time goes** (row 160, by the GLD's clock about 1.05 s a frame): 630 ms from the frame's first
+  call to its end, of which the hooks 54 ms over 1,534 calls; then build 319 ms, wait 7 ms, copy 74 ms (the submit is
+  after the frame's end, outside the 630 ms). Under `depth shadow`, Apple's renderer draws the depth of every depth-
+  writing drawing (1,795 shadow calls a frame), outside the hooks' time: likely most of the 576 ms, not yet timed.
+- **Built and host-tested, all off by default:**
+  - r46b (`58a1014`) `copy block`: the tiled picture read a 32x32 block at a time in order with 8-byte loads (the copy
+    read one scattered uncached word per pixel).
+  - r46c (`e031c69`) "app shadow times": the microseconds and calls of Apple's depth drawing per frame.
+  - r46d (`5d9940b`) `depth gpu`: depth frames on the GPU with no call of Apple's for them; a move in one redoes Apple's
+    depth clear and writes "app depth move" (that frame's picture is not GL's after the move); a stencil test refused.
+  - r46e (`77618dd`) `cache N`: xenos_texture_place keeps converted levels in an N MiB area between frames, keyed by
+    the container, level, base and every level's revision, picture, size, row, format, type and client flag; the
+    drawable's picture and client storage never kept; every copy dropped when they and a frame do not fit.
+    test-texture-place (a simulated area, 4,000 frames) and test-raster (frames drawn again from the kept copies) PASS,
+    planted bugs caught.
+- **G5:** r46 PASS (its tests through test-raster); r46e building (r46b to r46d builds stopped, r46e holds them).
+- **Next step:**
+  1. G5 r46e, then queue 161 (rewritten for r46e, three runs: the old settings timed; the four cuts; and the cuts with
+     `depth gpu`). It needs pfcheck staged again (the Leopard sitting makes a new boot).
+  2. If the shadow is the large part: remove C's "too long" refusals (a band over two submissions, or narrower bands),
+     so `depth gpu` never moves a frame. Then the time from the first call to the frame's end without the shadow says
+     what GLEngine and the hooks cost, which decides how near 30 frames a second this path can come.
+  3. A frame capture for the picture comparison (the drawable's bytes at the swap of given frames). XR_MAX_BATCHES
+     when "too many" shows.
+
 ### 2026-12-15 07:30–08:00: queue 160 (the owner's look) ready; r46: the build timed by parts, two cuts behind switches
 
 - **The night:** the session stood from 01:12 to 07:30 (my turn ended after recording row 159 instead of going on with
@@ -151,7 +182,7 @@ Newest first.
     results as without them.
 - **Queue 161** (written, criteria first): the timedemo on r46, (a) the cuts off, (b) both on. It runs after the
   morning's looks.
-- **Next step:**
+- **Was next step:**
   1. G5 r46, then queue 161; read the parts. If the textures still lead after the cuts: a texture cache keyed by id,
      level and revision (no conversion of an unchanged level). If the commands lead: commands built in cached memory and
      copied, and the first plan from C's counts.
