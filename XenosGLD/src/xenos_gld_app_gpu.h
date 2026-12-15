@@ -61,6 +61,7 @@ typedef struct {
                                         not convert its textures and write its vertices again */
   uint32_t cacheMiB;                 /* r46: "cache N" (1 to 96; default 0, none): the texture area kept between frames, N MiB
                                         (xenos_texture_place: a level already converted there is not converted again) */
+  uint32_t capture[4], captures;     /* r46: "capture N" (up to 4 lines): the drawable written to /var/tmp at frame N's end */
   int copyBlock;                     /* r46: "copy pixel|block" (0, 1; default pixel): xenos_app_copy_picture_blocks */
   int convertTile;                   /* r46: "convert texel|tile" (0, 1; default texel): textures converted a 32x32 tile at a time
                                         in cached memory, then stored in order */

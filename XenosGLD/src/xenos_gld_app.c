@@ -279,6 +279,7 @@ static uint32_t enterFrame(uint32_t index, const uint32_t *args) {
 
   if (slot == XGA_SLOT_FINISH || slot == XGA_SLOT_FLUSH || slot == XGA_SLOT_SWAP) {
     if (!x->policy.inFrame) return stock;
+    const uint32_t number = x->policy.frames;          /* r46: the frame's number for capture */
     if (xenos_gld_app_census_frame && x->policy.frames == xenos_gld_app_census_frame) censusReport(context);   /* r29 */
     xenos_raster_end(x->frame);
     {
@@ -309,6 +310,7 @@ static uint32_t enterFrame(uint32_t index, const uint32_t *args) {
       }
       if (hooks.submit == NULL || hooks.submit(context, x->frame) != 0) fail(x, "app submit failed");
     }
+    if (hooks.capture) hooks.capture(context, number);   /* r46 */
     return stock;                                      /* Apple's finish, flush or swap runs in every case */
   }
 

@@ -8,6 +8,7 @@
 #include "xenos_cmd.h"
 #include "XenosCommandCheck.h"
 #include <fcntl.h>
+#include <stdio.h>
 #include <sys/time.h>
 #include <dlfcn.h>
 #include <mach/mach.h>
@@ -164,6 +165,38 @@ static uint32_t pictureSumOf(uint32_t context) {
     }
   pthread_mutex_unlock(&lock);
   return sum;
+}
+
+/* r46 (conf `capture N`): at frame N's end the drawable's rows as they are in memory, to
+   /var/tmp/xenos-capture.<pid>.<frame>.raw: "XCAP", width, height, row bytes (big-endian words), then height rows of width
+   ARGB words (the drawable's first row first); a line "app capture" says it (context, frame, width, height, bytes written) */
+static void captureHook(uint32_t context, uint32_t frame) {
+  Drawable *d;
+  uint32_t i, k, written = 0, head[4], w = 0, h = 0;
+  for (k = 0; k < conf.captures; k++)
+    if (conf.capture[k] == frame) break;
+  if (k == conf.captures) return;
+  pthread_mutex_lock(&lock);
+  if ((d = findDrawable(context, 0)) != NULL) refreshWindow(d);
+  if (d != NULL && d->address) {
+    char path[96];
+    int fd;
+    snprintf(path, sizeof path, "/var/tmp/xenos-capture.%d.%u.raw", (int)getpid(), (unsigned)frame);
+    fd = open(path, O_WRONLY | O_CREAT | O_TRUNC, 0644);
+    w = d->width; h = d->height;
+    if (fd >= 0) {
+      head[0] = 0x58434150u; head[1] = w; head[2] = h; head[3] = d->rowBytes;
+      if (write(fd, head, sizeof head) == (ssize_t)sizeof head) written += sizeof head;
+      for (i = 0; i < h; i++)
+        if (write(fd, (const void *)(uintptr_t)(d->address + i * d->rowBytes), w * 4) == (ssize_t)(w * 4)) written += w * 4;
+      close(fd);
+    }
+  }
+  pthread_mutex_unlock(&lock);
+  if (say) {
+    const uint32_t words[5] = {context, frame, w, h, written};
+    say('D', "app capture", words, 5);
+  }
 }
 
 static int drawableOf(uint32_t context, uint32_t *width, uint32_t *height) {
@@ -405,6 +438,7 @@ int xenos_gld_app_gpu_setup(const char *program, void (*line)(char, const char *
   hooks.depthShadow = conf.depthShadow;
   hooks.depthGpu = conf.depthGpu;                     /* r46 */
   hooks.pictureSum = pictureSumOf;
+  hooks.capture = conf.captures ? captureHook : NULL;   /* r46 */
   hooks.textures = conf.textures;
   xenos_raster_nearest_offset = conf.nearest / 65536.0;
   xenos_raster_z_scale = 1.0 / conf.zscale;

@@ -56,6 +56,9 @@ typedef struct {
   int depthGpu;
   /* r20b: a sum over Apple's colour buffer; the first 4 shadow calls of a context log whether it changed ("app shadow") */
   uint32_t (*pictureSum)(uint32_t context);
+  /* r46 (conf `capture N`): called at each frame's end (finish, flush or swap) with the frame's number (as "app apple frame"
+     gives it), after a GPU frame's picture is in the drawable and before Apple's finish, flush or swap runs; NULL: none */
+  void (*capture)(uint32_t context, uint32_t frame);
 } XgaHooks;
 
 void xenos_gld_app_setup(const XgaHooks *hooks);

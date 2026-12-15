@@ -123,6 +123,12 @@ int main(void) {
          "r46: uploads again and convert texel by default", (long)(c.uploadsOnce + c.convertTile), 0);
   expect(xenos_app_conf_parse("program /Users/Shared/gl-check\nrows top\nuploads once\nconvert tile\n", P, &c) == XAC_OK &&
          c.uploadsOnce == 1 && c.convertTile == 1, "r46: uploads once, convert tile", (long)(c.uploadsOnce + c.convertTile), 2);
+  expect(xenos_app_conf_parse("program /Users/Shared/gl-check\nrows top\ncapture 100\ncapture 250\n", P, &c) == XAC_OK && c.captures == 2 &&
+         c.capture[0] == 100 && c.capture[1] == 250, "r46: two captures", (long)c.captures, 2);
+  expect(xenos_app_conf_parse("program /Users/Shared/gl-check\nrows top\ncapture 1\ncapture 2\ncapture 3\ncapture 4\ncapture 5\n", P, &c) ==
+         XAC_BAD_LINE && c.badLine == 7, "r46: a fifth capture is a bad line", (long)c.badLine, 7);
+  expect(xenos_app_conf_parse("program /Users/Shared/gl-check\nrows top\n", P, &c) == XAC_OK && c.captures == 0, "r46: no capture by default",
+         (long)c.captures, 0);
   expect(xenos_app_conf_parse("program /Users/Shared/gl-check\nrows top\ncache 32\n", P, &c) == XAC_OK && c.cacheMiB == 32, "r46: cache 32",
          (long)c.cacheMiB, 32);
   expect(xenos_app_conf_parse("program /Users/Shared/gl-check\nrows top\n", P, &c) == XAC_OK && c.cacheMiB == 0, "r46: no cache by default",

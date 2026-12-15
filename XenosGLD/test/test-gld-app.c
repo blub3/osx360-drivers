@@ -144,6 +144,10 @@ static int setupTimes;
 static int setupTextures;                    /* A1b: "textures on" */
 static int setupShadow;                      /* r20: "depth shadow" */
 static int setupDepthGpu;                    /* r46: "depth gpu" */
+static int setupCapture;                     /* r46: "capture N" */
+static unsigned captureCalls;
+static uint32_t captureFrames[8];
+static void captureHook(uint32_t context, uint32_t frame) { (void)context; if (captureCalls < 8) captureFrames[captureCalls] = frame; captureCalls++; }
 static int setupBackground;                  /* r36: "background on" */
 static unsigned sums;
 static uint32_t pictureSum(uint32_t context) { (void)context; sums++; return 7; }   /* r20b: the check's path, unchanged picture */
@@ -155,6 +159,7 @@ static void setup(int allowDepth) {
   ah.enter = 2; ah.backoffCap = 16; ah.forgive = 64; ah.allowDepth = allowDepth; ah.textures = setupTextures;
   ah.depthShadow = setupShadow;
   ah.depthGpu = setupDepthGpu;
+  ah.capture = setupCapture ? captureHook : NULL;
   ah.pictureSum = setupShadow ? pictureSum : NULL;
   ah.picture = picture; ah.background = setupBackground; ah.rowsTop = 1;
   ah.microseconds = setupTimes ? fakeMicroseconds : NULL; ah.times = setupTimes;
@@ -464,6 +469,20 @@ int main(void) {
   setupTextures = 0;
   setup(0);
 
+  /* r46: capture: called once at each frame's end, with the frames' numbers in order */
+  {
+    setupCapture = 1; setup(0);
+    reset(&ctxA);
+    captureCalls = 0;
+    for (int f = 0; f < 4; f++) { clear(&ctxA); triangles(&ctxA, 2); flush(&ctxA); }
+    expect(captureCalls == 4 && captureFrames[1] == captureFrames[0] + 1 && captureFrames[3] == captureFrames[0] + 3,
+           "r46: capture at each frame's end", (long)captureCalls, (long)captureFrames[0]);
+    setupCapture = 0; setup(0);
+    reset(&ctxA);
+    captureCalls = 0;
+    for (int f = 0; f < 2; f++) { clear(&ctxA); triangles(&ctxA, 2); flush(&ctxA); }
+    expect(captureCalls == 0, "r46: no capture when off", (long)captureCalls, 0);
+  }
   /* r40: times on: one "app times" line per frame (context, frame, GPU, wall, glue, calls); off: none */
   {
     reset(&ctxA);
