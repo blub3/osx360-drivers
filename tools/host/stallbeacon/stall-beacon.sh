@@ -16,6 +16,8 @@
 # PORT (47236), INTERVAL (5), PROBE (on|off), FSYNC (10), FULL (60; 0 = never), KMEM (1|0), LOGFILE (the file whose
 # size the line reports; default /var/log/system.log), THREAD, DESK,
 # SSH and SCP (for a fake ssh), XHOST (xbox), RDIR (osx360-platform/stallbeacon), RTMP (/tmp).
+# (ps is asked for its columns with their header and the second line is read: Tiger's ps prints an empty header
+# line for "time=" and then only the first column; seen on the Xbox on 2026-12-15.)
 # On the Xbox: ~/osx360-platform/stallbeacon/stallbeacon, /tmp/osx360-platform-stallbeacon.{pid,probe,err}.
 # Nothing is installed, nothing starts by itself at a boot, and nothing is written outside those paths.
 # This computer's address goes to the Xbox as an argument of the program and into no file here.
@@ -149,7 +151,7 @@ stop)
   need_out
   [ $DRY = 1 ] || need_claim
   r=$(XT=30 x "p=\$(cat $RPID 2> /dev/null); if [ -z \"\$p\" ] || ! ps -p \$p > /dev/null 2>&1; then echo not-running; else
-      ps -p \$p -o time=,rss=,vsz= | awk '{ print \"cpu\", \$1, \"rss_kb\", \$2, \"vsz_kb\", \$3 }'
+      ps -p \$p -o time,rss,vsz | awk 'NR == 2 { print \"cpu\", \$1, \"rss_kb\", \$2, \"vsz_kb\", \$3 }'
       sudo kill -TERM \$p; i=0; while ps -p \$p > /dev/null 2>&1 && [ \$i -lt 10 ]; do sleep 1; i=\$((i + 1)); done
       if ps -p \$p > /dev/null 2>&1; then echo still-running; else echo ended after \${i}s; fi; fi
       echo left: \$(ls $RPID $RPROBE 2> /dev/null | wc -l); sudo rm -f $RERR")
@@ -166,7 +168,7 @@ status)
   need_out
   [ $DRY = 1 ] || may_look
   r=$(XT=30 x "p=\$(cat $RPID 2> /dev/null); if [ -z \"\$p\" ] || ! ps -p \$p > /dev/null 2>&1; then echo 'beacon: not running'; else
-      echo \"beacon: pid \$p \$(ps -p \$p -o time=,rss=,vsz=,state= | awk '{ print \"cpu\", \$1, \"rss_kb\", \$2, \"vsz_kb\", \$3, \"state\", \$4 }') \$(top -l 1 | awk -v p=\$p '\$1 == p { print \"threads\", \$5, \"ports\", \$6 }') probe_file \$([ -e $RPROBE ] && echo yes || echo no)\"; fi")
+      echo \"beacon: pid \$p \$(ps -p \$p -o time,rss,vsz,state | awk 'NR == 2 { print \"cpu\", \$1, \"rss_kb\", \$2, \"vsz_kb\", \$3, \"state\", \$4 }') \$(top -l 1 | awk -v p=\$p '\$1 == p { print \"threads\", \$5, \"ports\", \$6 }') probe_file \$([ -e $RPROBE ] && echo yes || echo no)\"; fi")
   [ $DRY = 1 ] || { say "$r"; recv_alive && say "receiver: running (pid $(cat "$out/receiver.pid"))" || say "receiver: not running"; [ -f "$out/status.txt" ] && cat "$out/status.txt"; summary; }
   ;;
 hold|resume|pause|cont)
@@ -179,6 +181,6 @@ summary)
   need_out; summary
   ;;
 *)
-  sed -n '2,21p' "$0" | sed 's/^# \{0,1\}//'; exit 2
+  sed -n '2,23p' "$0" | sed 's/^# \{0,1\}//'; exit 2
   ;;
 esac
