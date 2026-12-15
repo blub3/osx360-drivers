@@ -1052,7 +1052,9 @@ restart:   // reached a second time only after the stream pass (XenosGPUXeGInitF
       return "page-cross-marker";
     }
   }
+  UInt32 displayStart = _ringWrite;
   initDisplayState();
+  _displayStateWords = (_ringWrite - displayStart) & (kXenosRingbufferLength - 1);   // A1: every submission's suffix
   submit();
   if (!waitForRingDrain()) {
     return "display-state";

@@ -183,6 +183,8 @@ private:
   UInt8                     *_submitUsed;
   UInt32                    _submitted;
   UInt32                    _refused;
+  UInt32                    _displayStateWords;   // A1: initDisplayState's ring words, counted at the start
+  UInt32                    _submitLimit;         // A1: the most words a submission may have (XenosSubmitLimit.h)
   IOReturn initSubmit(void);
   void freeSubmit(void);
   static IOReturn submitAction(OSObject *target, void *request, void *, void *, void *);

@@ -79,6 +79,7 @@ bool XenosGPU::start(IOService *provider) {
   _submitSlots = NULL;
   _submitUsed = NULL;
   _submitted = _refused = 0;
+  _displayStateWords = _submitLimit = 0;
   _presenting = _platformStopped = false;
   _frames = _busyTicks = _busyRun = 0;
   _stallLogged = false;
@@ -198,6 +199,13 @@ bool XenosGPU::start(IOService *provider) {
     IOLog("XenosGPU: no GPU memory manager (no heap)\n");
   } else if (initSubmit() != kIOReturnSuccess) {
     IOLog("XenosGPU: no command submission (no memory)\n");
+  } else {
+    // A1 (decision 50): what one submission may have. Programs that send more than kXenosCheckMaxWords read it here;
+    // without it they send at most kXenosCheckMaxWords (docs/gpusys-larger-submission.md, section 6).
+    setProperty("XenosGPUSubmitWords", (unsigned long long)_submitLimit, 32);
+    snprintf(line, sizeof(line), "command submission: up to %lu words (display state %lu ring words)",
+             (unsigned long)_submitLimit, (unsigned long)_displayStateWords);
+    startLine(line);   // kept for frame 50
   }
   pointerFind();                     // B-02: the framebuffer whose shared cursor memory the pointer watch reads
   registerService();
