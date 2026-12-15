@@ -346,6 +346,7 @@ private:
   bool resetGraphicsBlocks(const char *when);
   bool ringDrained(void);
   bool waitForRingDrain(void);
+  bool waitForRingRoom(UInt32 words);       // A1: for the writers that do not wait for a drained ring
   void submit(void);
   bool runMarker(const char *phase);
   void initMicroEngine(void);

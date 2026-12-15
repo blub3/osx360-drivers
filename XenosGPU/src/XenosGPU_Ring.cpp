@@ -10,6 +10,7 @@
 
 #include "XenosGPU.hpp"
 #include "XenosTiledTestPattern.h"
+#include "XenosSubmitLimit.h"
 #include "../../XenonCoreGraphics/src/XenosFirmware.hpp"
 #include <IOKit/IOPlatformExpert.h>
 #include <IOKit/IODeviceMemory.h>
@@ -264,6 +265,27 @@ bool XenosGPU::waitForRingDrain(void) {
     IODelay(10);
   }
   return false;
+}
+
+// A1: until the command processor has read far enough that words more fit behind the write position. For the
+// writers that do not wait for a drained ring (the debug client's fence, GPU write and hang test): behind a submission
+// of the limit's size only 135 ring words are free. 100 ms at most. The first waits are logged ("ring room:"), so a test
+// can tell whether it reached a full ring.
+static const UInt32 kRoomWaitLogLimit = 10;
+static UInt32 gRoomWaits = 0;
+bool XenosGPU::waitForRingRoom(UInt32 words) {
+  UInt32 polls;
+  for (polls = 0; polls < 2 * kDrainPolls; polls++) {
+    if (xenosRingRoom(kXenosRingbufferLength, readReg(kXenosRegCpRbReadPtr), _ringWrite) >= words) {
+      break;
+    }
+    IODelay(10);
+  }
+  if (polls != 0 && ++gRoomWaits <= kRoomWaitLogLimit) {
+    IOLog("XenosGPU: ring room: wait %lu: %lu polls of 10 us for %lu words, %s\n", (unsigned long)gRoomWaits,
+          (unsigned long)polls, (unsigned long)words, polls == 2 * kDrainPolls ? "no room, busy" : "room came");
+  }
+  return polls < 2 * kDrainPolls;
 }
 
 void XenosGPU::submit(void) {

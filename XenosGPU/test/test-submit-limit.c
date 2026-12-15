@@ -7,7 +7,7 @@
  *   refused for another reason); 0 words are empty; a packet that runs past the end of a 7,680-word buffer is refused.
  * H2, the ring: xenosSubmitLimit for the display state XenosGPU writes (165 words) and for others; for every start
  *   position of a drained ring of 8,192 words, a submission of the limit's size writes no ring word twice and does
- *   not leave the write pointer at the start; one word more would.
+ *   not leave the write pointer at the start; one word more would. xenosRingRoom at the edges.
  * H3 is test-display-state-words.py.
  */
 #include <stdio.h>
@@ -107,6 +107,13 @@ int main(void) {
     expect(bad == 0, "the limit fits from all 8192 starts (4 display sizes; misfits)", bad, 0);
     expect(badPlusOne == 0, "one word over a ring-bound limit never fits (fits)", badPlusOne, 0);
   }
+  expect(xenosRingRoom(kRingWords, 100, 100) == 8191, "room on a drained ring 8191", xenosRingRoom(kRingWords, 100, 100), 8191);
+  expect(xenosRingRoom(kRingWords, 100, 99) == 0, "room with the writer one behind the reader 0",
+         xenosRingRoom(kRingWords, 100, 99), 0);
+  expect(xenosRingRoom(kRingWords, 0, 8191) == 0, "room across the wrap 0", xenosRingRoom(kRingWords, 0, 8191), 0);
+  expect(xenosRingRoom(kRingWords, 10, 8000) == 201, "room across the wrap 201", xenosRingRoom(kRingWords, 10, 8000), 201);
+  expect(xenosRingRoom(kRingWords, 5000, 5000 + 8056 - 8192) == 135,
+         "room behind a 7680-word submission 135", xenosRingRoom(kRingWords, 5000, 5000 + 8056 - 8192), 135);
 
   printf("test-submit-limit: %u checks, %u failures: %s\n", checks, failures, failures ? "FAIL" : "PASS");
   return failures ? 1 : 0;

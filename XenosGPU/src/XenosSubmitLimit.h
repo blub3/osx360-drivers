@@ -40,4 +40,9 @@ static inline uint32_t xenosSubmitLimit(uint32_t ringWords, uint32_t savedRegist
   return room < kXenosCheckLimitWords ? room : kXenosCheckLimitWords;
 }
 
+/* Free ring words between the write pointer and the command processor's read pointer (ringWords a power of 2). */
+static inline uint32_t xenosRingRoom(uint32_t ringWords, uint32_t readPointer, uint32_t writePointer) {
+  return (readPointer - writePointer - 1) & (ringWords - 1);
+}
+
 #endif
