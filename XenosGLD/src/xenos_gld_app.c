@@ -468,7 +468,13 @@ static uint32_t enterFrame(uint32_t index, const uint32_t *args) {
   if (slot == XR_SLOT_CLEAR) {
     XenosRasterReason why;
     uint32_t width = 0, height = 0;
-    settle();                                          /* r48 */
+    /* r48b (row 189's sample: 15.6 % of the game thread waited at Quake 3's second view's clear): a clear inside a frame
+       whose drawings are queued is queued too; others settle first */
+    const int queueable = xenos_gld_app_raster_thread && x->policy.inFrame && x->policy.mode == XA_GPU && !x->policy.moved &&
+                          queuedBy == x && state != NULL && recordFile == NULL &&
+                          !(xenos_gld_app_census_frame && x->policy.frames == xenos_gld_app_census_frame);
+    int queued = 0;
+    if (!queueable) settle();                          /* r48 */
     if (x->late && x->policy.inFrame) return 0;        /* r48: the rest of a skipped frame */
     if (!x->policy.inFrame) {
       if (state == NULL || hooks.drawable == NULL || !hooks.drawable(context, &width, &height)) {
@@ -499,7 +505,11 @@ static uint32_t enterFrame(uint32_t index, const uint32_t *args) {
     xenos_gld_read_state(state, &s);
     xenos_gld_read_raster(state, &rs);
     if (xenos_gld_app_census_frame && x->policy.frames == xenos_gld_app_census_frame) censusAdd(slot, &s, &rs, args[1], 0);
-    why = xenos_raster_clear(x->frame, args[1], &s, &rs);
+    if (queueable) {                                   /* r48b: answered "taken"; a refusal comes late */
+      queued = xenos_raster_queue_clear(x->frame, args[1], &s, &rs, NULL);
+      if (!queued) { settle(); if (x->late) return 0; }
+    }
+    why = queued ? XR_OK : xenos_raster_clear(x->frame, args[1], &s, &rs);
     if (recordFile && recordContext == context) { rec32('C'); rec32(slot); rec32(args[1]); recState(&s, &rs); rec32((uint32_t)why); }
     {
       const uint32_t kept = args[1] & (XR_CLEAR_DEPTH | XR_CLEAR_STENCIL);    /* S1: Apple's stencil kept in step as its depth */
@@ -539,7 +549,7 @@ static uint32_t enterFrame(uint32_t index, const uint32_t *args) {
         XenosRasterReason drew;
         if (xenos_gld_app_raster_thread && x->policy.mode == XA_GPU && !x->policy.moved && !stateRefused && recordFile == NULL &&
             !(xenos_gld_app_census_frame && x->policy.frames == xenos_gld_app_census_frame) && (queuedBy == x || queuedBy == NULL) &&
-            xenos_raster_queue_start(4u << 20) == 0) {   /* r48: queued, answered "taken"; settled later */
+            xenos_raster_queue_start(8u << 20) == 0) {   /* r48: queued, answered "taken"; settled later; r48b: 8 MiB (row 189: 4 MiB full) */
           int put = xenos_raster_queue_draw(x->frame, slot, list, count, &s, &rs, u, NULL);
           if (!put) { settle(); if (!x->late) put = xenos_raster_queue_draw(x->frame, slot, list, count, &s, &rs, u, NULL); }
           if (x->late) return 0;

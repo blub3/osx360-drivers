@@ -123,6 +123,7 @@ int main(int argc, char **argv) {
      after a drain), the answers compared after the drain; the time of the calls is then this thread's (copies and waits) */
   const int threaded = getenv("RASTER_REPLAY_THREAD") != NULL && atoi(getenv("RASTER_REPLAY_THREAD")) != 0;
   XenosRasterReason *answers = NULL;
+  int queuedAny = 0;                                 /* r48b: a drawing of this play was queued */
   XenosRasterQueueCounts qc;
   uint32_t *commands, *vertexMemory, *textureMemory;
   uint32_t hashWords = 2166136261u, words = 0, parts = 0, again = 0, differ = 0, reasonFirst = 0;
@@ -221,6 +222,7 @@ int main(int argc, char **argv) {
     XenosRasterMemory m;
     uint32_t band = 0;
     containers = 0;
+    queuedAny = 0;
     t0 = seconds();
     xenos_raster_begin(&raster, width, height);
     if (pictured) xenos_raster_picture(&raster, bgAddress, bgRowBytes, (int)bgRowsTop);
@@ -228,6 +230,8 @@ int main(int argc, char **argv) {
       const Call *c = &call[k];
       XenosRasterReason why;
       if (c->type == 'C') {
+        /* r48b: as the GLD, a clear after a queued drawing is queued too; the frame's first clears in line */
+        if (threaded && queuedAny && xenos_raster_queue_clear(&raster, c->arg, &c->s, &c->rs, &answers[k])) continue;
         if (threaded) xenos_raster_queue_drain();     /* r48: a clear touches the frame: the player first */
         why = xenos_raster_clear(&raster, c->arg, &c->s, &c->rs);
       } else {
@@ -237,6 +241,7 @@ int main(int argc, char **argv) {
         }
         if (threaded) {                                /* r48: queued; its answer after the next drain */
           const XenosRasterUnit *u = c->hasUnit ? &c->unit : NULL;
+          queuedAny = 1;
           if (xenos_raster_queue_draw(&raster, c->slot, c->list, c->arg, &c->s, &c->rs, u, &answers[k])) continue;
           xenos_raster_queue_drain();
           if (xenos_raster_queue_draw(&raster, c->slot, c->list, c->arg, &c->s, &c->rs, u, &answers[k])) continue;

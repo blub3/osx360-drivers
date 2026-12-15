@@ -15,7 +15,7 @@
 #include "xenos_raster.h"
 
 typedef struct {
-  uint32_t calls;        /* drawings played by the thread */
+  uint32_t calls;        /* drawings and clears played by the thread */
   uint32_t refused;      /* of them answered other than XR_OK */
   uint32_t drains;       /* xenos_raster_queue_drain calls that had to wait */
   uint32_t full;         /* calls that did not fit (the caller drained) */
@@ -31,6 +31,9 @@ int xenos_raster_queue_start(uint32_t arenaBytes);
 int xenos_raster_queue_draw(XenosRaster *r, uint32_t slot, const uint8_t *const *vertices, uint32_t count,
                             const XenosGLDState *s, const XenosGLDRaster *rs, const XenosRasterUnit *unit,
                             XenosRasterReason *answer);
+/* r48b: a clear inside a frame, queued the same way (xenos_raster_clear on the player); 1 queued, 0 no room. */
+int xenos_raster_queue_clear(XenosRaster *r, uint32_t mask, const XenosGLDState *s, const XenosGLDRaster *rs,
+                             XenosRasterReason *answer);
 /* 1 if calls are queued that the player has not finished. */
 int xenos_raster_queue_pending(void);
 /* Waits until the player has played every queued call; empties the arena. */

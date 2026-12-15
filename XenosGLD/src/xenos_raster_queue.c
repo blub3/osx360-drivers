@@ -26,7 +26,7 @@
 enum { kVertexSpan = XGS_V_TEX1 + 16, kContainerBytes = 0x200, kAlign = 16 };
 
 typedef struct {
-  uint32_t bytes, slot, count, hasUnit;
+  uint32_t bytes, slot, count, hasUnit;          /* r48b: hasUnit 2: a clear, count its mask */
   XenosRaster *r;
   XenosRasterReason *answer;
   const uint8_t **list;
@@ -50,6 +50,7 @@ static uint32_t microseconds(void) {
   return (uint32_t)tv.tv_sec * 1000000u + (uint32_t)tv.tv_usec;
 }
 static uint32_t up(uint32_t n) { return (n + kAlign - 1) & ~(uint32_t)(kAlign - 1); }
+static void publish(uint32_t need);
 
 static void *player(void *unused) {
   uint32_t read = 0;
@@ -69,7 +70,8 @@ static void *player(void *unused) {
     t0 = microseconds();
     while (read != to) {
       Head *h = (Head *)(arena + (read - base));
-      const XenosRasterReason why = xenos_raster_draw(h->r, h->slot, h->list, h->count, &h->s, &h->rs, h->hasUnit ? &h->unit : NULL);
+      const XenosRasterReason why = h->hasUnit == 2 ? xenos_raster_clear(h->r, h->count, &h->s, &h->rs)
+                                    : xenos_raster_draw(h->r, h->slot, h->list, h->count, &h->s, &h->rs, h->hasUnit ? &h->unit : NULL);
       if (h->answer) *h->answer = why;
       counts.calls++;
       if (why != XR_OK) counts.refused++;
@@ -137,7 +139,12 @@ int xenos_raster_queue_draw(XenosRaster *r, uint32_t slot, const uint8_t *const 
     p += kVertexSpan;
   }
   if (at + need > counts.bytes) counts.bytes = at + need;
-  BARRIER();                                /* the call is complete before it is published */
+  publish(need);
+  return 1;
+}
+
+static void publish(uint32_t need) {
+  BARRIER();                                         /* the call is complete before it is published */
   written += need;
   BARRIER();
   if (playerSleeps) {
@@ -145,6 +152,19 @@ int xenos_raster_queue_draw(XenosRaster *r, uint32_t slot, const uint8_t *const 
     pthread_cond_signal(&wake);
     pthread_mutex_unlock(&lock);
   }
+}
+
+int xenos_raster_queue_clear(XenosRaster *r, uint32_t mask, const XenosGLDState *s, const XenosGLDRaster *rs,
+                             XenosRasterReason *answer) {
+  const uint32_t at = written - base, need = up(sizeof(Head));
+  Head *h;
+  if (!started || need > arenaBytes - at) { if (started) counts.full++; return 0; }
+  h = (Head *)(arena + at);
+  h->bytes = need; h->slot = 0; h->count = mask; h->hasUnit = 2;
+  h->r = r; h->answer = answer; h->list = NULL;
+  h->s = *s; h->rs = *rs;
+  if (at + need > counts.bytes) counts.bytes = at + need;
+  publish(need);
   return 1;
 }
 
