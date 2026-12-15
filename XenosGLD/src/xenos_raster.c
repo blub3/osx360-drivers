@@ -46,6 +46,7 @@ void xenos_raster_read_vertex(const uint8_t *v, XenosRasterVertex *out) {
 void xenos_raster_begin(XenosRaster *r, uint32_t width, uint32_t height) {
   r->width = width;
   r->height = height;
+  r->finestDepth = -1;                           /* r46s */
   r->reason = width == 0 || height == 0 || width > XENOS_BANDS_MAX_SIDE || height > XENOS_BANDS_MAX_SIDE ? XR_SIZE : XR_OK;
   r->drawn = r->refusedAt = 0;
   r->bands = 0;                                  /* r45 */
@@ -1055,6 +1056,18 @@ static int finestPlan(const XenosRaster *r, XenosBands *plan) {
   return xenos_bands_plan_forced(plan, r->width, r->height, depth, (r->height + 31) / 32);
 }
 
+/* r46s: finestPlan kept in the raster: a pure function of the frame's size (fixed from xenos_raster_begin on) and its depth word,
+   made again only when that word changes (queue 171: xenos_bands_plan per drawn triangle, 2 % of Quake 3's main thread) */
+static int finestPlanKept(XenosRaster *r, XenosBands *plan) {
+  const int depth = r->usesDepth || r->clearedDepth || r->usesStencil || r->clearedStencil;
+  if (r->finestDepth != depth) {
+    r->finestOk = finestPlan(r, &r->finest);
+    r->finestDepth = depth;
+  }
+  *plan = r->finest;
+  return r->finestOk;
+}
+
 /* r45 C: the words of a strip that are not its batches': the band's start and end (with the end after its last band, the
    first part's syncs before band 0), and the margin. */
 static uint32_t stripOwn(const XenosRaster *r, const XenosBands *plan, uint32_t k, const XenosState *previous) {
@@ -1107,7 +1120,7 @@ static XenosRasterReason stripsTake(XenosRaster *r, const XenosRasterBatch *b, u
   float lo = join ? r->lastLo : 1e30f, hi = join ? r->lastHi : -1e30f;
   int nan = join ? r->lastNaN : 0;
   uint32_t bt, bb, k;
-  if (!finestPlan(r, &plan)) return XR_OK;        /* no plan: buildPart says so at build */
+  if (!finestPlanKept(r, &plan)) return XR_OK;    /* no plan: buildPart says so at build */
   if (r->strips == 0) {
     XenosState base, clearing;
     bandStates(r, &plan, &base, &clearing);
