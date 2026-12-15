@@ -237,13 +237,18 @@ static int drawMode(const char *mode, uint32_t frames, double seconds, int compa
   }
   memset(&source, 0, sizeof source);
   if (sourceWidth != 0) {
+    /* The kernel's check counts a texture's rows rounded up to 32 (1080 -> 1088, 540 -> 544): the allocation must
+       hold them, or the copy is refused with reason 10 (row 175, 18:16). */
     const uint32_t height = sourceWidth * kFsHeight / kFsWidth, pitch = (sourceWidth + 63) & ~63u;
-    kr = xenos_alloc(&client, pitch * height * 4, &source);
-    if (kr != KERN_SUCCESS || xenos_2d_linear_init(&src, source.gpu, sourceWidth, height, pitch, XENOS_2D_ARGB) == 0) {
-      printf("source allocation 0x%08x (%u x %u)\n", kr, sourceWidth, height);
+    const uint32_t bytes = pitch * ((height + 31) & ~31u) * 4;
+    uint32_t needed = 0;
+    kr = xenos_alloc(&client, bytes, &source);
+    if (kr != KERN_SUCCESS ||
+        (needed = xenos_2d_linear_init(&src, source.gpu, sourceWidth, height, pitch, XENOS_2D_ARGB)) == 0 || needed > bytes) {
+      printf("source allocation 0x%08x (%u x %u, %u bytes, %u needed)\n", kr, sourceWidth, height, bytes, needed);
       return verdict(mode, 0);
     }
-    printf("source: %u x %u, linear ARGB at 0x%08x, %u bytes\n", sourceWidth, height, source.gpu, pitch * height * 4);
+    printf("source: %u x %u, linear ARGB at 0x%08x, %u bytes (%u needed)\n", sourceWidth, height, source.gpu, bytes, needed);
   }
   if (!draw(&client, &buffer, compare, frames, seconds, 0, -1, &run, &back, &sequence, sourceWidth != 0 ? &src : NULL,
             sourceWidth != 0 ? (volatile uint32_t *)source.cpu : NULL))

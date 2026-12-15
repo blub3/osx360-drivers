@@ -99,7 +99,7 @@ p=$!
 ( sleep $LIMIT; sudo kill $p 2>/dev/null && echo "TIME LIMIT: fs-test killed after $LIMIT s" >> $MODE.out ) > /dev/null 2>&1 &
 w=$!
 # fs3: fs-test's process states every second (ps's first letter: U uninterruptible, the stall logger's UWAIT; S, R, ...).
-( while kill -0 $p 2>/dev/null; do ps -axco stat,command | awk '$2 == "fs-test" {print substr($1, 1, 1)}'; sleep 1; done ) \
+( while ps -p $p > /dev/null 2>&1; do ps -axco stat,command | awk '$2 == "fs-test" {print substr($1, 1, 1)}'; sleep 1; done ) \
   > $MODE.ps 2>/dev/null &
 q=$!
 wait $p; e=$?
