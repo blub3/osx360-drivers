@@ -154,7 +154,18 @@ Newest first.
      - the first plan from C's strip counts instead of the default plan;
      - textures converted only when their revision changed since the last frame (a cache keyed by id, level and revision).
   3. XR_MAX_BATCHES 512 when "too many" shows.
-  4. The owner's eye on the game: a later row, with 2 minutes' notice to the lead.
+  4. The owner's eye on the game: a later row, with 2 minutes' notice to the lead. The lead plans the same timedemo with
+     the owner at the television in the morning: r45c with row 159's Q3_CONF is the known-good state to return to.
+  5. The lead, after row 159, for the next game row:
+     - A picture comparison of two or three fixed timedemo frames (the same frame numbers on both renderers), GPU against
+       Apple's, with mip and GL_CLAMP edge pixels counted apart (decisions 43 d and 46 c). The row must say how depth is
+       handled (`depth shadow`: Apple keeps its own depth; the GPU's depth exists only inside a band). It needs a way to
+       capture a given frame on both runs (open: Quake's own screenshot command at a frame, or a read-back in the GLD
+       at frame N).
+     - Frame 4 (4,104 words wanted, with the margin of 64): C refuses at record time against the finest plan, whatever
+       plan the build starts from. So a first plan from C's counts saves builds, but does not change frame 4. Without the
+       margin its band is 4,040 words. What fits it is fewer words a band, or a smaller margin, sized from the measured
+       difference between C's count and the band built.
 
 ### 2026-12-14 23:55 to 2026-12-15 00:30: C built; two word cuts behind switches; switch-scene; G5 r45 PASS
 
