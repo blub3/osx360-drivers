@@ -85,7 +85,12 @@ typedef struct {
 } XenosGLDRaster;
 
 static inline uint32_t xgs16(const uint8_t *p) { return (uint32_t)p[0] << 8 | p[1]; }
+#if defined(__BIG_ENDIAN__)
+/* r46t: GLEngine's order is the PowerPC's own: one load (queue 171: the vertex reader 17 samples of 892, byte by byte) */
+static inline uint32_t xgs32(const uint8_t *p) { uint32_t v; __builtin_memcpy(&v, p, 4); return v; }
+#else
 static inline uint32_t xgs32(const uint8_t *p) { return xgs16(p) << 16 | xgs16(p + 2); }
+#endif
 
 void xenos_gld_read_vertex(const uint8_t *vertex, XenosGLDVertex *out);
 void xenos_gld_read_state(const uint8_t *state, XenosGLDState *out);

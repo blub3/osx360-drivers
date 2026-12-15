@@ -336,7 +336,18 @@ static XenosRasterReason stateOf(XenosRaster *r, const XenosGLDState *s, const X
   return XR_OK;
 }
 
-static float grid(double v) { return (float)(floor(v * 16 + 0.5) / 16); }
+/* r46t: floor by the integer conversion where it is exact (|x| below 2^30; floor is a library call on the PowerPC: queue 171,
+   13 samples of 892), floor itself elsewhere and for NaN. x is never -0 (v * 16 = -0.5 gives +0), so the sign of a zero
+   result is floor's. */
+static float grid(double v) {
+  const double x = v * 16 + 0.5;
+  if (x > -1073741824.0 && x < 1073741824.0) {
+    int32_t i = (int32_t)x;                      /* toward zero */
+    if ((double)i > x) i--;
+    return (float)((double)i / 16);
+  }
+  return (float)(floor(x) / 16);
+}
 
 static XenosRasterReason refuseTexture(XenosRaster *r, XenosTextureReason why) {
   if (r->reason == XR_OK) r->textureReason = why;
