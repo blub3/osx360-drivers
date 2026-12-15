@@ -154,9 +154,13 @@ Newest first.
 - **What it adds up to** [inferred]: with the build's 80 ms gone (r46h), the hooks halved (r46i) and the copy split three ways
   (r46k), a frame would be about 175 ms (5.7 fps). GLEngine's 78 ms and the 36 ms are untouched by any of it; 30 fps needs
   them gone, which this path (GLEngine's transformed vertices through the GLD's hooks) cannot do alone.
-- **G5:** r46l building (10:40); r46j's and r46k's builds stopped for it.
+- **r46m** (`d3cee41`): stripsTake skips a strip the batch does not reach (emitBatch's own two tests) before copying its
+  360-byte band state; test-raster's output byte for byte r46l's.
+- **G5:** r46m built 10:43 to 11:19: 36 PASS lines, 0 FAIL; GLDriverXenosAppG `80c5ca58…`; row 165's frozen script points at
+  it, dry run 0 ssh calls. Paused at 11:20 on the lead's usage note of 10:32 (until 13:10).
 - **Next step:**
-  1. G5 r46l, then queue 165 (runs e with one copier and f with three; the criteria in the row).
+  1. After 13:10: queue 165 on r46m (runs e with one copier and f with three; the criteria in the row; the frozen script
+     `frozen/q3-165/run165.sh` in the session's scratch, stage-q3 first if the boot is new).
   2. By the numbers: the hooks' remaining cost (counted emits without writing them), or the copy one frame late.
   3. The question for the lead and the owner, with row 165's numbers: what of GLEngine's work per call could be skipped
      (G-2's floor).
