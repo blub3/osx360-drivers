@@ -10,6 +10,18 @@ and `xenos_types.h`, the archive's plist keys of the two Xenos kexts, and `docs/
 
 Newest first. Clock times from `date`.
 
+## 2026-12-15, until 15:35: a reading: a program's GL picture to the screen without the processor's copy (decision 53)
+
+- The lead's task: one page, no build, no Xbox work. `docs/gpusys-app-present.md`.
+- Read Apple's IOKitUser `IOAccelSurfaceControl.c`/`.h` (`IOKitUser-388`, a later version than Tiger's, with the same 22
+  functions as the 10.4u SDK's IOKit exports: `nm` on the G5) and IOGraphics-193.2's three accelerator headers (web, nothing
+  saved); our XenosAccel and XenosGPU; `gpu`'s earlier reading of Tiger's binaries.
+- Answer, short: a program's context cannot get a surface from XenosAccel today (one surface client, taken by
+  WindowServer's display surface; mode `0x24` and ID 1 to 256 only; the query client only for the holding task). Whether
+  Tiger's WindowServer would bind a surface for Quake 3's window, which shapes it would send and whether it leaves that
+  area alone are not known. Recommended first: a logging-only XenosAccel (more surface clients, any mode, under a key off
+  by default) with `gpu`'s reading of libGLSystem's window or surface choice.
+
 ## 2026-12-15, 14:50 to 15:08: part 1's script fixed; part 1b (queue row 168) PASS: the 1 ms step is the wait's IOSleep(1)
 
 - The lead's message of 14:50 (decision 52). `f1f3eae`: part 1's criterion 2 by the tool's own registry read, ioreg a note.
@@ -254,9 +266,8 @@ Newest first. Clock times from `date`.
 
 ## Next step
 
-Wait for the lead's reading of row 168 and its decision on the proposals: the kernel's own time split (a build and a
-start); a short poll in `waitFence` before its first IOSleep(1); a present tick retried soon when it finds the ring
-busy. Build nothing until then.
+Wait for the lead's reading of `docs/gpusys-app-present.md` and of row 168; the proposals of decision 53 (the kernel's time
+split, a short poll in `waitFence`, a present tick retried soon) wait for the next kernel build. Build nothing until then.
 
 Also open: fix `gs1-part0.sh`'s ioreg line for any repeat of part 0 (Tiger's ioreg has no `-r` or `-d`, and it stops
 at the IODTNVRAM entry before XenosGPU anyway: rely on the tool's own registry read).
