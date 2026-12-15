@@ -10,6 +10,36 @@ and `xenos_types.h`, the archive's plist keys of the two Xenos kexts, and `docs/
 
 Newest first. Clock times from `date`.
 
+## 2026-12-15, 14:42 to 14:51: part 1 of queue row 166 on gs1: FAIL by its criteria (no hang, nothing lost)
+
+- State: `gs1` (`XGS1.MKE` `8721af6e…`), the eject start of 14:40:50 (the owner's "Go" 14:36:32, the lead's record),
+  three processors, stallbeacon running (pid 272; decision 51). The boot before: `l3t`, 13:28:23.
+- Ran `gs1-part1.sh --run` (`9a8baf25…`, committed as run in `44f9160`) from a frozen copy, under gpusys's claim,
+  14:43:42 to 14:45:01. Released "gs1 still running"; nothing loaded or unloaded (9 project kexts before = after);
+  the tool's folder removed. Kept in `gpusys-work/gs1-part1-run1/` (not committed).
+- 1/11 health with the GPU suite: PASS before and after. 0 the tool `7ba5605a…`: PASS.
+- 2a ioreg: FAIL by its letter. `ioreg -c XenosGPU -l` exit 1, 137 lines, in three tries 10 s apart: it stops at
+  `options <class IODTNVRAM>` with "can't obtain properties" before XenosGPU. gs1-submit's own registry read gives
+  `XenosGPUSubmitWords = 7680`: the property is there. The same stop was recorded by `gpu` on `l2b` on 12-13 19:26.
+- 2b and 3 (the kept start lines, the limit's start line): not shown. No "again at frame 50" line is in `system.log`
+  for any of today's boots (08:17, 13:28, 14:41); `sudo dmesg` (a look, 14:46) held 33 lines, only stall dumps.
+- 4 PASS (1000 of 1000 accepted and completed within 100 ms at 1, 4096, 4097, 6144 and 7680 words; Status lost 0);
+  5 PASS (7681 refused, `0xe00002c2`); 5b PASS (one refusal line, reason 2 at word 7000); 6 PASS (38.9 frames/s).
+- 7 FAIL: median 4030.6 us for 7680 NOP words, against at most 2 x 1684.9 us. Medians 165.2 / 1684.9 / 1683.9 /
+  3453.5 / 4030.6 us at 1 / 4096 / 4097 / 6144 / 7680 words: about 0.37 us a word below 4097 and from 6144 to 7680,
+  and a step of about 1.0 ms between them. Cause not known; the same timing at 4608, 5120 and 5632 words, and the
+  kernel path's own time split (copy, check, ring, GPU), would show it.
+- 12: 6 of 6 rounds PASS (200 of 200 GPUWrite+fence pairs, busy answers 0, slots 200 of 200, pixels 9 of 9, lost 0).
+  12b FAIL: 0 room waits, so the full ring was not reached and the room wait not exercised; no overwrite seen.
+- 8: 0 GPU hang lines since 03:15. 2 stall lines, both under the tests (14:44:41 and 14:44:47), none on the 08:17
+  and 13:28 boots: FAIL by the letter. A stall line is a log line only (`XenosGPU.cpp:439`: the present timer found
+  the ring busy 10 ticks running); no reset follows. Whether `l3s` writes them under the same load is not known.
+- 9: wired pages 10575 before, 10583 after.
+- Script mistakes found by the run: Tiger's `date` has no `-j` (the time stamps were empty, so 8 passed wrongly and
+  2b had no groups); 4-7 and 12 read the other tool's PASS line. Fixed in `2886c98` (awk; tested with the G5's awk
+  and behind the fakes in three cases).
+- The results went to the lead at 14:48 in one message.
+
 ## 2026-12-15, 13:13 to 13:22: part 1's run script; the client half (the lead's message of 13:13)
 
 - Paused from 10:45 to 13:13 (the lead: the account's usage).
@@ -188,7 +218,9 @@ Newest first. Clock times from `date`.
 
 ## Next step
 
-Part 1 of queue row 166 in the sitting the lead names (after l3t). When the lead says gs1 is up, run
-`XenosGPU/test/gs1-part1.sh --run` from a frozen copy; give the lead 1 to 12 in one message.
+Row 166 waits for the lead's reading of part 1 (criteria 2b, 3, 7, 8 and 12b by their letter). Open, if the lead
+wants them: the timing at 4608, 5120 and 5632 words with the kernel's own split (criterion 7's step); a ring test
+that reaches the full ring (more pairs per round); a source for the start line other than `system.log`.
 
-Also open: fix `gs1-part0.sh`'s ioreg line for any repeat of part 0 (Tiger's ioreg has no `-r` or `-d`).
+Also open: fix `gs1-part0.sh`'s ioreg line for any repeat of part 0 (Tiger's ioreg has no `-r` or `-d`, and it stops
+at the IODTNVRAM entry before XenosGPU anyway: rely on the tool's own registry read).
