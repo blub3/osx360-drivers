@@ -10,6 +10,60 @@ and `xenos_types.h`, the archive's plist keys of the two Xenos kexts, and `docs/
 
 Newest first. Clock times from `date`.
 
+## 2026-12-15, 17:42 to 17:58: queue row 173 on `ft1`, P1 to P7 PASS; the watchdog's forced way back found and fixed; fs3 built (row 175)
+
+**Row 173** ran on `ft1` (XFT1.MKE, XenosGPU 0.0.6d3, three processors, boot 1797352822). It started on the owner's
+"Yes" of 17:33:32 and the lead's GO for each watched step. It ran from 17:42:09 to 17:55:45 under gpusys's claim
+(`XenosGPU/test/fs1-run.sh`, frozen copy) and was released "ft1 still running". **P1 to P7 PASS by the row**:
+
+| Step | Numbers | The owner |
+| --- | --- | --- |
+| P1 boot 17:42:23 | XenosGPU 0.0.6d3, both keys true, watchdog 3,000 ms, HEALTH PASS, WindowServer 67 | |
+| P2 short | 600 frames, 59.2/s; Present median 14.2, max 31.4 ms; 602 flips, 0 late, 0 failed; desktop back 33.0 ms | "super smooth" |
+| P3 kill | 10 of 10; desktop back 33.2 to 33.4 ms after SIGKILL; 1,220 flips, 0 late | "super smooth", the desktop between |
+| P4 stall | desktop back 3,005.1 ms after the child's frame (watchdog line 3,009 ms); child's Present 0xe00002e2, frame 0xe00002c2 | the bar stood, then the desktop |
+| P5 compare | 600 frames, 59.5/s; compared 600, 0 mixed, **0 stale** | |
+| P6 long | 35,628 frames in 600 s (59.4/s); Present max 31.4 ms; 35,630 flips, 0 late, 0 failed; desktop back 33.0 ms | |
+| P7 end | HEALTH PASS, WindowServer 67 as at the boot; no panic log | |
+
+- No stall or hang line of this boot; the two in system.log are of 14:44.
+- **P5's answer:** the GPU's writes of a frame are in memory when its fence has passed; no extra flush is needed before
+  a flip.
+- **The finding (P4):** on the watchdog the kernel logged "the way back took too long: the desktop's buffer at once"
+  with 0 steps back. Detach and kill took the planned way, 2 steps.
+  - Cause: the tick reads its time first. The watchdog's end then stamps a later time, and the same tick's `next()`
+    computed the difference unsigned, so it wrapped past the 200 ms limit.
+  - The desktop still came back at once: its own buffer still held the desktop from before the attach, then the 15 ms
+    present ran again. A program that had drawn into that buffer would have shown one old frame for up to about 15 ms.
+  - Fixed in `b30288e`, signed compares. Five host checks run in the kernel's order; two of them fail against the old
+    header.
+- **The script's flaw (P4):** its own extra criterion "no refusal line" printed FAIL on the one refusal that stall
+  expects (the child's frame). Fixed in `e3098c5`: stall expects exactly one.
+
+**fs3, the next test build** (the lead's 17:50 items 2 and 3; commits `b34aa47`, `d322e8c`):
+- XenosGPU 0.0.6d5: the signed compare, and Present waits for its flip inside the gate, interruptibly.
+  - It uses `commandSleep(event, THREAD_INTERRUPTIBLE)`, without the deadline form, which no kext in the archive uses.
+    The work loop wakes it at a flip, at the way back's start, at the end and at every tick (the 250 ms limit). A
+    signal ends it with kIOReturnAborted.
+  - 0.0.6d3 waited outside the gate with `IOSleep(1)`, which the stall logger showed as UWAIT.
+  - `commandSleep` and `commandWakeup` are virtual calls: the 418 imports are 0.0.6d3's.
+- **fs-test `copy` and `scaled`, the game's path:** the CPU draws each frame into a linear ARGB source in fs-test's own
+  allocation (1920 x 1080, or 960 x 540), and the GPU copies it (stretched for scaled) into the buffer not shown.
+  - This is how the App GLD can show a frame of Apple's renderer. No CPU mapping of the shown buffers is needed (gpu's
+    note of 17:24, point 1).
+  - test-fs-frame, 21 checks PASS: each copy is 222 words, accepted with the source's region and refused without it.
+- G5, from clean:
+  - XenosGPU `a899e416`, 339,348 bytes, no warnings; fs-test `19e2db79`.
+  - `XFT3.MKE` `d6b13922`, 499,744 bytes = XGS1.MKE with only XenosGPU replaced. Plist `47ebb845`; plist-keys.py shows
+    the version and the key only; the G5's mkextunpack shows only the two files differ.
+  - XFT2 (0.0.6d4 alone, `c929e5a2`) was built and checked on the G5 but is replaced by XFT3 and was never staged.
+- Scripts:
+  - `fs3-part0.sh` (Tiger's check, on `gs1`): dry PASS 11 of 11.
+  - `fs1-run.sh` gains `copy` and `scaled`, the fs3 tool by parameter, a sample of fs-test's process state each second
+    (the share of U answers the UWAIT question), and a check that fails any step whose way back was forced.
+- **Queue row 175** (written 17:58, not staged): part 0 on `gs1`, then a sitting on `ft3` (two restarts), criteria
+  P1 to P6 and the stop rule. The lead proposes it for 12-16, before the Xbox is shut down for a week.
+
 ## 2026-12-15, 17:29 to 17:32: readings for Quake 3's full-screen start (the lead's decision 56, (2) and (3))
 
 Sources: our `XenonFramebufferTest.cpp` (the default's framebuffer, `4cd97a61` in XL3S.MKE) and Apple's IOGraphics
@@ -474,11 +528,13 @@ Nothing on the Xbox was changed; one look found no "native HDMI" line in its sys
 
 ## Next step
 
-The full-screen test is built and checked; queue row 173 waits for the lead and the owner (gpusys stages nothing). Next,
-the lead's question (c) of 17:10: which properties XenosAccel publishes (`AccelCaps`, `IOCFPlugInTypes`) against public
-registry dumps of 10.4 Macs, and whether they decide if Tiger's WindowServer binds hardware surfaces for programs (row
-170's result). For row 173's sitting: `fs1-run.sh boot` first, then the steps in the row's order, each the owner watches
-announced through the lead 5 s before.
+Row 175 waits for the lead: first part 0 of XFT3 on `gs1` (`XenosGPU/test/fs3-part0.sh --run`, about 1 minute, in a slot
+agreed at the desk between gpu's rows), then its sitting on `ft3`, proposed for 12-16. Run the steps from a frozen copy
+with `FS1_VERSION=0.0.6d5 FS1_TOOL=19e2db796cb971ad74fe9dd1e323eee0 FS1_TOOLPATH=fs3/fs-test`.
+
+Then the lead's question (c): XenosAccel's `AccelCaps` and `IOCFPlugInTypes` against public registry dumps of 10.4 Macs.
+The first look on ft1 returned no properties (`ioreg -c XenosAccel -l` failed with "can't obtain properties"); try
+`ioreg -n` or `-c IOAccelerator` on `gs1` while the Xbox is on (until 12-16).
 
 Also open: fix `gs1-part0.sh`'s ioreg line for any repeat of part 0. Tiger's ioreg has no `-r` or `-d`, and it stops at
 the IODTNVRAM entry before XenosGPU anyway: rely on the tool's own registry read. For any repeat of row 170: a count of
