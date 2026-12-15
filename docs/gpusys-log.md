@@ -7,6 +7,16 @@ writing and the lead writes it into `THREADS.md`, this thread owns nothing in th
 
 Newest first. Clock times from `date`.
 
+## 2026-12-15, 10:03 to 10:08: task 2, a larger submission (proposal only)
+
+- `docs/gpusys-larger-submission.md`: what depends on the 4,096 words, what a Quake 3 band needs by row 161's logs (the
+  fullest strip at most 4,095 words; four bands refused at 4,101 to 4,109, lower bounds only), ways A1, A2, B, C, D
+  and a larger ring with their risks, the host and G5 tests, the archive by the composition rule and decision 34
+  (`XGS1.MKE`, `GS1.ELF`, entry `gs1` proposed for the lead to reserve), and a draft queue row with numbers.
+- Proposed: A1, the kernel takes up to 7,680 words in the present 32 KiB ring and publishes `XenosGPUSubmitWords`.
+  4,096 stays the size every program may count on, so no program changes until `gpu` chooses A2.
+- Nothing built, staged or run. A1's files are `gpu`'s until the boundary is confirmed.
+
 ## 2026-12-15, until 10:03: task 1, the interface written down
 
 - Branch `gpusys/interface` from `gpu/xenos-driver` at `82bced8`. Nothing built, run, loaded or staged; no look at the
@@ -29,6 +39,7 @@ Newest first. Clock times from `date`.
 
 ## Next step
 
-Task 2: `docs/gpusys-larger-submission.md` on this branch (a proposal only: what depends on the 4,096 words, the size a
-Quake 3 band needs from row 161, two or three ways with their risks, the host and G5 tests, the archive by the
-composition rule and decision 34, a draft queue row). Then the second message to the lead.
+Wait for the lead's word on both tasks and for `gpu`'s answers to the five questions of `docs/gpusys-interface.md`,
+section 12; above all question 3, the whole words of the four refused bands, which says whether 7,680 is enough. If
+A1 is chosen: the lead reserves the names, and whoever owns `XenosGPU/src` then makes A1 and runs H1 to H3 and G1 to G3
+of the proposal.
