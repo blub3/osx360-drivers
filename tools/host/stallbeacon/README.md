@@ -112,7 +112,7 @@ belongs under `session-baseline/`, outside the repository, and is never committe
 ## Build and use
 
 ```
-# on the G5, in ~/osx360-build/platform/stallbeacon/ (two clean builds gave the same MD5)
+# on the G5, in ~/osx360-build/platform/stallbeacon/ (two clean builds give eadf351cf49e3264ac5c203d748860ec)
 gcc -std=gnu99 -O2 -Wall -Werror -arch ppc -isysroot /Developer/SDKs/MacOSX10.4u.sdk \
     -mmacosx-version-min=10.4 -o stallbeacon stallbeacon.c -framework IOKit -framework CoreFoundation
 # on this computer, under platform's claim
@@ -122,7 +122,8 @@ tools/host/stallbeacon/stall-beacon.sh stop <folder>
 
 ## What is tested, and what is not
 
-- **Host (`test-host.sh`, 36 of 36):** the kernel ring reader (9 cases with wrap and overflow); six
+- **Host (`test-host.sh`, 36 of 36; the fake ssh returns only when nothing holds its output, and the fake
+  `sh` and `ps` behave as Tiger's, after the first start on the Xbox showed both):** the kernel ring reader (9 cases with wrap and overflow); six
   stall pictures through the fake machine (an `fsync` that never returns, a process scan that never
   returns, a stopped processor, falling memory, a disk that completes no write, kernel lines), each
   raising its alarm while the line goes on; a stopped sender over UDP (SILENT, "ping answers",

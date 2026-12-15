@@ -114,7 +114,9 @@ echo "ssh $*" >> "$FAKE_LOG"
 n=0; while [ $# -gt 0 ]; do case $1 in -o) shift 2;; -n) n=1; shift;; -*) shift;; *) break;; esac; done
 [ $n = 1 ] || { echo "fake ssh: a command without -n" >&2; exit 98; }
 shift
-cd "$FAKE_HOME" && HOME=$FAKE_HOME PATH=$FAKE_BIN:$PATH bash -c "$*" < /dev/null
+# As sshd does, the call returns only when nothing started by the command holds its output any more.
+{ { cd "$FAKE_HOME" && HOME=$FAKE_HOME PATH=$FAKE_BIN:$PATH bash -c "$*" < /dev/null 2>&1 1>&3 3>&- | cat >&2 3>&-; exit ${PIPESTATUS[0]}; } 3>&1; } | cat
+exit ${PIPESTATUS[0]}
 EOS
 cat > "$F/scp" <<'EOS'
 #!/bin/bash
@@ -132,6 +134,8 @@ case $1 in
 esac
 EOS
 printf '#!/bin/bash\nexec "$@"\n' > "$F/bin/sudo"
+printf '#!/bin/bash\n# fake sh: bash, as on Tiger (it keeps a shell for a background list, where dash would not)\nexec bash "$@"\n' > "$F/bin/sh"
+printf '#!/bin/bash\n# fake ps: as on Tiger, exit 0 also when the process does not exist\n%s "$@"\nexit 0\n' "$(command -v ps)" > "$F/bin/ps"
 printf '#!/bin/bash\n[ "$1" = -q ] && shift\nmd5sum < "$1" | cut -c1-32\n' > "$F/bin/md5"
 cat > "$F/bin/top" <<'EOS'
 #!/bin/bash

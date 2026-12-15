@@ -16,7 +16,10 @@
 # PORT (47236), INTERVAL (5), PROBE (on|off), FSYNC (10), FULL (60; 0 = never), KMEM (1|0), LOGFILE (the file whose
 # size the line reports; default /var/log/system.log), THREAD, DESK,
 # SSH and SCP (for a fake ssh), XHOST (xbox), RDIR (osx360-platform/stallbeacon), RTMP (/tmp).
-# (ps is asked for its columns with their header and the second line is read: Tiger's ps prints an empty header
+# (Three things Tiger does differently, each seen on the Xbox on 2026-12-15: "ps -p PID" exits 0 for a process that
+# does not exist, so "kill -0" asks; a background list "a && b &" keeps a shell that holds the ssh session open
+# until b ends, so the start redirects the whole group; and
+# ps is asked for its columns with their header and the second line is read: Tiger's ps prints an empty header
 # line for "time=" and then only the first column; seen on the Xbox on 2026-12-15.)
 # On the Xbox: ~/osx360-platform/stallbeacon/stallbeacon, /tmp/osx360-platform-stallbeacon.{pid,probe,err}.
 # Nothing is installed, nothing starts by itself at a boot, and nothing is written outside those paths.
@@ -98,7 +101,7 @@ start)
     [ -n "$me" ] || { echo "STOP: no IPv4 address of this computer toward the Xbox found (set ME)"; exit 1; }
   fi
   # 1. nothing of an earlier run
-  r=$(x "p=\$(cat $RPID 2> /dev/null); if [ -n \"\$p\" ] && ps -p \$p > /dev/null 2>&1; then echo running \$p; else echo none; fi; ls $RPROBE 2> /dev/null")
+  r=$(x "p=\$(cat $RPID 2> /dev/null); if [ -n \"\$p\" ] && sudo kill -0 \$p 2> /dev/null; then echo running \$p; else echo none; fi; ls $RPROBE 2> /dev/null")
   if [ $DRY = 0 ]; then
     case $r in running*) echo "STOP: a beacon is already running on the Xbox ($r); stop it first"; exit 1;; esac
     echo "$r" | grep -q "$RPROBE" && say "note: a probe file of an earlier run is on the Xbox (a beacon that ended inside a disk call leaves it)"
@@ -131,7 +134,7 @@ start)
   [ "$KMEM" = 1 ] && opt="$opt -k"
   [ -n "${LOGFILE:-}" ] && opt="$opt -L $LOGFILE"
   before=$(grep -c ' SB1 START ' "$out/beacon.log" 2> /dev/null); before=${before:-0}
-  x "sudo sh -c 'cd / && nohup \$0 $opt > /dev/null 2> $RERR < /dev/null &' \$HOME/$RDIR/stallbeacon" || { echo "STOP: the start command failed"; exit 1; }
+  x "sudo sh -c '(cd / && exec nohup \$0 $opt) > /dev/null 2> $RERR < /dev/null &' \$HOME/$RDIR/stallbeacon" || { echo "STOP: the start command failed"; exit 1; }
   [ $DRY = 1 ] && { echo "DRY: would wait for START and the first line in $out/beacon.log"; exit 0; }
   ok=0
   for i in $(seq 1 $((INTERVAL * 2 + 10))); do
@@ -143,17 +146,17 @@ start)
     say "PASS start: $(grep ' SB1 START ' "$out/beacon.log" | tail -1 | cut -d' ' -f4-)"
     say "            $(grep ' SB1 NOTE ' "$out/beacon.log" | tail -1 | cut -d' ' -f4-)"
   else
-    say "FAIL start: no line arrived in $((INTERVAL * 2 + 10)) s; the program's words: $(x "cat $RERR 2> /dev/null | head -3; p=\$(cat $RPID 2> /dev/null); [ -n \"\$p\" ] && ps -p \$p > /dev/null 2>&1 && echo \"(it runs, pid \$p: the lines do not reach this computer)\"")"
+    say "FAIL start: no line arrived in $((INTERVAL * 2 + 10)) s; the program's words: $(x "cat $RERR 2> /dev/null | head -3; p=\$(cat $RPID 2> /dev/null); [ -n \"\$p\" ] && sudo kill -0 \$p 2> /dev/null && echo \"(it runs, pid \$p: the lines do not reach this computer)\"")"
     exit 1
   fi
   ;;
 stop)
   need_out
   [ $DRY = 1 ] || need_claim
-  r=$(XT=30 x "p=\$(cat $RPID 2> /dev/null); if [ -z \"\$p\" ] || ! ps -p \$p > /dev/null 2>&1; then echo not-running; else
+  r=$(XT=30 x "p=\$(cat $RPID 2> /dev/null); if [ -z \"\$p\" ] || ! sudo kill -0 \$p 2> /dev/null; then echo not-running; else
       ps -p \$p -o time,rss,vsz | awk 'NR == 2 { print \"cpu\", \$1, \"rss_kb\", \$2, \"vsz_kb\", \$3 }'
-      sudo kill -TERM \$p; i=0; while ps -p \$p > /dev/null 2>&1 && [ \$i -lt 10 ]; do sleep 1; i=\$((i + 1)); done
-      if ps -p \$p > /dev/null 2>&1; then echo still-running; else echo ended after \${i}s; fi; fi
+      sudo kill -TERM \$p; i=0; while sudo kill -0 \$p 2> /dev/null && [ \$i -lt 10 ]; do sleep 1; i=\$((i + 1)); done
+      if sudo kill -0 \$p 2> /dev/null; then echo still-running; else echo ended after \${i}s; fi; fi
       echo left: \$(ls $RPID $RPROBE 2> /dev/null | wc -l); sudo rm -f $RERR")
   [ $DRY = 1 ] || say "beacon: $(echo "$r" | tr '\n' ';')"
   if [ $DRY = 1 ]; then echo "DRY here: wait for END, then end the receiver of $out" >&2; exit 0; fi
@@ -167,7 +170,7 @@ stop)
 status)
   need_out
   [ $DRY = 1 ] || may_look
-  r=$(XT=30 x "p=\$(cat $RPID 2> /dev/null); if [ -z \"\$p\" ] || ! ps -p \$p > /dev/null 2>&1; then echo 'beacon: not running'; else
+  r=$(XT=30 x "p=\$(cat $RPID 2> /dev/null); if [ -z \"\$p\" ] || ! sudo kill -0 \$p 2> /dev/null; then echo 'beacon: not running'; else
       echo \"beacon: pid \$p \$(ps -p \$p -o time,rss,vsz,state | awk 'NR == 2 { print \"cpu\", \$1, \"rss_kb\", \$2, \"vsz_kb\", \$3, \"state\", \$4 }') \$(top -l 1 | awk -v p=\$p '\$1 == p { print \"threads\", \$5, \"ports\", \$6 }') probe_file \$([ -e $RPROBE ] && echo yes || echo no)\"; fi")
   [ $DRY = 1 ] || { say "$r"; recv_alive && say "receiver: running (pid $(cat "$out/receiver.pid"))" || say "receiver: not running"; [ -f "$out/status.txt" ] && cat "$out/status.txt"; summary; }
   ;;
@@ -181,6 +184,6 @@ summary)
   need_out; summary
   ;;
 *)
-  sed -n '2,23p' "$0" | sed 's/^# \{0,1\}//'; exit 2
+  sed -n '2,26p' "$0" | sed 's/^# \{0,1\}//'; exit 2
   ;;
 esac

@@ -590,7 +590,11 @@ static int m_load(uint32_t milli[3]) {
 
 static int m_swap(uint32_t *used_mb, uint32_t *total_mb) {
   struct xsw_usage x; size_t n = sizeof x;
-  if (sysctlbyname("vm.swapusage", &x, &n, NULL, 0) != 0) return -1;
+  int mib[2] = { CTL_VM, VM_SWAPUSAGE };            /* xnu-792 knows this one by number only: by name it is not found */
+  if (sysctl(mib, 2, &x, &n, NULL, 0) != 0) {
+    n = sizeof x;
+    if (sysctlbyname("vm.swapusage", &x, &n, NULL, 0) != 0) return -1;
+  }
   *used_mb = (uint32_t)(x.xsu_used >> 20); *total_mb = (uint32_t)(x.xsu_total >> 20);
   return 0;
 }
