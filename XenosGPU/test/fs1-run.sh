@@ -1,12 +1,14 @@
 #!/bin/bash
 # fs1-run.sh --dry | STEP   (2026-12-15, gpusys): one step of the full-screen test's sitting (docs/gpusys-fullscreen-test-plan.md,
 # the queue row), on the boot of the test entry, under gpusys's claim (the script checks it and claims nothing itself).
-# STEP: boot | short | compare | kill | stall | long | end. The steps the owner watches (short, kill, stall, long) are
+# STEP: boot | short | compare | kill | stall | long | copy | scaled | end. The steps the owner watches (short, kill, stall, long) are
 # announced through the lead first, then started 5 s later by hand; this script does not wait for anyone.
 #   boot     the boot's XenosGPU (0.0.6d3), fs-test copied from the G5 to /tmp/osx360-gpusys-fs1 (MD5), fs-test --property
 #            (both keys true), WindowServer's PID kept, health
 #   short    sudo fs-test short (600 frames);  compare: sudo fs-test compare (600 frames);  kill: sudo fs-test kill (10 rounds)
 #   stall    sudo fs-test stall;  long: sudo fs-test long 600
+#   copy     (fs3) sudo fs-test copy (300 frames the CPU draws, the GPU copies);  scaled: sudo fs-test scaled (960 x 540)
+# fs3 (ft3): FS1_VERSION=0.0.6d5 FS1_TOOL=19e2db796cb971ad74fe9dd1e323eee0 FS1_TOOLPATH=fs3/fs-test.
 #   end      health, WindowServer's PID against the boot's, the kernel's stall and hang lines of this boot
 # Each step: the program under a time limit, system.log's XenosGPU lines of the step, its criteria PASS or FAIL.
 # Results in gpu-work/gpusys-fs1/STEP.txt (never committed). Fakes for the dry tests: FS1_SSH, FS1_DESK, FS1_OUT, FS1_HEALTH.
@@ -20,19 +22,20 @@ OUT=${FS1_OUT:-$top/gpu-work/gpusys-fs1}
 HEALTH=${FS1_HEALTH:-$here/../../tools/host/xbox-health.sh}
 S="$SSH -o IgnoreUnknown=UseKeychain -o BatchMode=yes -o ConnectTimeout=15"
 D=/tmp/osx360-gpusys-fs1
-TOOL=4d021f8559be2cd6ceb06177e819402d
+TOOL=${FS1_TOOL:-4d021f8559be2cd6ceb06177e819402d}  # fs-test: ft1 4d021f85 (fs1/fs-test); ft3 19e2db79 (fs3/fs-test)
+TOOLPATH=${FS1_TOOLPATH:-fs1/fs-test}
 VERSION=${FS1_VERSION:-0.0.6d3}           # XenosGPU of the test entry: ft1 0.0.6d3, ft2 0.0.6d4 (the signed-time fix)
 case $step in
   --dry)
     echo "DRY: every step: desk status (stop on quiet=yes by another), 'desk.sh check gpusys' (stop unless gpusys holds it)"
-    echo "DRY: boot: kextstat (XenosGPU $VERSION), copy g5:~/osx360-build/gpusys/fs1/fs-test ($TOOL) to xbox:$D, fs-test --property"
+    echo "DRY: boot: kextstat (XenosGPU $VERSION), copy g5:~/osx360-build/gpusys/$TOOLPATH ($TOOL) to xbox:$D, fs-test --property"
     echo "DRY:   (exit 0: XenosGPUFullScreenTest and XenosGPUScreenTest true), WindowServer's PID to $OUT/ws-pid.txt, health"
     echo "DRY: short 120 s, compare 120 s, kill 240 s, stall 60 s, long 700 s: 'sudo ./fs-test MODE' in $D under that limit,"
     echo "DRY:   system.log's XenosGPU lines of the step, WindowServer's PID before and after, the step's criteria"
     echo "DRY: end: health, WindowServer's PID against the boot's, stall and hang lines of this boot; results in $OUT"
     exit 0;;
-  boot|short|compare|kill|stall|long|end) ;;
-  *) echo "usage: fs1-run.sh --dry | boot | short | compare | kill | stall | long | end"; exit 2;;
+  boot|short|compare|kill|stall|long|copy|scaled|end) ;;
+  *) echo "usage: fs1-run.sh --dry | boot | short | compare | kill | stall | long | copy | scaled | end"; exit 2;;
 esac
 st=$("$DESK" status 2>&1)
 "$DESK" check gpusys > /dev/null 2>&1 || { echo "FS1 STOP: gpusys does not hold the desk"; echo "$st" | head -3; exit 1; }
@@ -55,7 +58,7 @@ fi
 EOT
   } | $S xbox 'bash -s' >> "$R" 2>&1 || { echo "FS1 STOP: no answer from the Xbox" | tee -a "$R"; exit 1; }
   if [ "$step" = boot ]; then
-    $S g5 "cat ~/osx360-build/gpusys/fs1/fs-test" < /dev/null | $S xbox "cat > $D/fs-test" || { echo "FS1 STOP: copy failed"; exit 1; }
+    $S g5 "cat ~/osx360-build/gpusys/$TOOLPATH" < /dev/null | $S xbox "cat > $D/fs-test" || { echo "FS1 STOP: copy failed"; exit 1; }
     $S xbox "cd $D && chmod 755 fs-test && echo \"tool: \$(md5 -q fs-test)\" && ./fs-test --property; echo \"fs-test --property: exit \$?\"" \
       < /dev/null >> "$R" 2>&1
     awk '/^WindowServer: / {print $2}' "$R" > "$OUT/ws-pid.txt"
@@ -78,6 +81,8 @@ fi
 
 case $step in
   short) args="short"; limit=120;;
+  copy) args="copy"; limit=240;;          # fs3: the CPU draws, the GPU copies (fs-test 19e2db79 on)
+  scaled) args="scaled"; limit=240;;
   compare) args="compare"; limit=120;;
   kill) args="kill"; limit=240;;
   stall) args="stall"; limit=60;;
@@ -93,8 +98,12 @@ sudo ./fs-test $ARGS > $MODE.out 2>&1 &
 p=$!
 ( sleep $LIMIT; sudo kill $p 2>/dev/null && echo "TIME LIMIT: fs-test killed after $LIMIT s" >> $MODE.out ) > /dev/null 2>&1 &
 w=$!
+# fs3: fs-test's process states every second (ps's first letter: U uninterruptible, the stall logger's UWAIT; S, R, ...).
+( while kill -0 $p 2>/dev/null; do ps -axco stat,command | awk '$2 == "fs-test" {print substr($1, 1, 1)}'; sleep 1; done ) \
+  > $MODE.ps 2>/dev/null &
+q=$!
 wait $p; e=$?
-kill $w 2>/dev/null; wait $w 2>/dev/null
+kill $w $q 2>/dev/null; wait $w $q 2>/dev/null
 t1=$(date +%s)
 sleep 3                                   # the kernel's lines reach system.log through syslogd
 now=$(wc -c < $L | tr -d ' ')
@@ -104,6 +113,7 @@ echo "== $MODE: exit $e, $((t1 - t0)) s, WindowServer $ws0 -> $ws1"
 cat $MODE.out
 echo "== kernel lines"
 grep -e 'full screen test' -e 'stall after' -e 'GPU hang' -e 'refused a batch' -e 'display restored' $MODE.log | sed 's/^.*kernel\[0\]: //'
+echo "== process states of fs-test, one a second: $(sort $MODE.ps | uniq -c | awk '{printf "%s %s, ", $2, $1}')samples $(wc -l < $MODE.ps | tr -d ' ')"
 echo "== counts: attached $(grep -c 'full screen test attached' $MODE.log), ends $(grep -c 'full screen test ends' $MODE.log), off $(grep -c 'full screen test off' $MODE.log), watchdog $(grep -c 'full screen test: no present for' $MODE.log), stall $(grep -c 'stall after' $MODE.log), hang $(grep -c 'GPU hang' $MODE.log), refused $(grep -c 'refused a batch' $MODE.log)"
 EOT
 } | $S xbox 'bash -s' >> "$R" 2>&1 || { echo "FS1 STOP: no answer from the Xbox" | tee -a "$R"; exit 1; }
@@ -121,11 +131,13 @@ refusals=0; [ "$step" = stall ] && refusals=1
 crit "no stall or hang line, $refusals refusal(s)" "[ '$(count stall)' = 0 ] && [ '$(count hang)' = 0 ] && [ '$(count refused)' = $refusals ]"
 crit "WindowServer the same ($ws)" "set -- $ws; [ \$# = 2 ] && [ \$1 = \$2 ] && [ \"\$1\" = \"\$(cat $OUT/ws-pid.txt 2>/dev/null)\" ]"
 crit "display: 0 failed flips"  "[ $nfailed = 0 ]"
+# fs3: the way back always by the desktop's present and a flip, never forced (row 173's stall was forced: b30288e).
+crit "the way back not forced"  "! grep -q 'the way back took too long' $R"
 if [ "$step" != stall ]; then                 # stall: two or three flips in all, recorded only
   crit "display: late at most 5 % of the flips" "[ $nflips -gt 0 ] && [ \$(( nlate * 20 )) -le $nflips ]"
 fi
 case $step in
-  short|compare|long)
+  short|compare|long|copy|scaled)
     crit "one attach, one end by detach, one off" "[ '$(count attached)' = 1 ] && [ '$(count ends)' = 1 ] && [ '$(count off)' -ge 1 ] && grep -q 'ends (detached by its client)' $R";;
   kill)
     crit "10 attaches, 10 ends by close" "[ '$(count attached)' = 10 ] && [ \$(grep -c 'ends (its client closed)' $R) = 10 ]";;
