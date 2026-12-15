@@ -90,3 +90,83 @@ Built as 0.0.6d6 (`XFT4.MKE`, queue row 176):
 0.0.6d6 with item 1 (the user key, off by default) and item 6 (attach again after a watchdog end), plus fs-test modes
 `memcpy` (item 4) and `user` (the attach as the login user). The library wrappers (item 7) come in the same commit.
 `gpu` answers items 2 and 3.
+
+## 19:43: a second thread for the copy and Present (a), and an asynchronous Present (b): the lead's questions
+
+From the code of 0.0.6d6 (no build, no Xbox). Quake 3 ran on the full screen through the attach (rows 177 and 178):
+118 ms a frame, of which the GLD's thread spends 10 ms waiting for the GPU and 11.6 ms in the copy and Present.
+
+### (a) The copy's submit and Present from a second thread of the same client
+
+**Allowed and correct, under three rules for the GLD.** What the kernel guarantees:
+- **Whole batches in order:** submit, Present, attach, detach and status all run inside the work loop's gate
+  (`runAction`). Two threads' submits never interleave: each batch is copied, checked and written to the ring whole,
+  with its own fence. Fences grow in the order the threads enter the gate, and the GPU runs the ring in that order
+  (each batch starts with a wait until 3D is idle and clean).
+- **Present does not block submits:** Present sleeps with `commandSleep`, which gives the gate up, so the other
+  thread's submits go on while it waits for the flip.
+- **The fence wait does not hold the gate:** `xenos_wait` (`waitFence`, IOSleep(1) polls) runs outside it.
+- **Shared state is locked:** allocations and their maps are under the heap lock. The libxenos client struct is
+  read-only after `xenos_open`. The only per-client field two threads can mix is `lastRefusal`'s detail, a diagnostic.
+- Whether Tiger's IOKit serializes two calls on one connection is **not known** (not read). Nothing above depends on it.
+
+The GLD's rules:
+1. **The copy must read a finished picture.** The gate orders the ring by who enters first, not by frame. If the
+   drawing thread's next batch into the same picture reaches the ring before the copy, the screen shows a half-drawn
+   frame. Use two pictures (the GLD has picture and pictureOld), or make the drawing thread wait for the copy's
+   submit.
+2. **Present gets the copy's own fence or a later one.** The kernel checks only fence <= submitted. An earlier fence
+   flips before the copy is done.
+3. **Only the presenting thread writes into `back`.**
+
+What breaks or costs:
+- **The submit's drain wait.** A submit waits for an empty ring by spinning `IODelay(10)` inside the gate, up to
+  100 ms (`kSubmitDrainPolls`), then answers busy. While it spins, the work loop's timer cannot run: no flip, no
+  watchdog tick. If the presenting thread submits the copy while the frame's last batch is still on the GPU, it holds
+  a processor and the work loop for up to about 10 ms, and a flip due then is late by a blank.
+  - So the presenting thread keeps today's order: wait for the frame's last fence (`xenos_wait`), submit the copy,
+    Present. The drawing thread's next submit then spins only while the copy runs.
+- **A detach or close from the other thread while Present sleeps:**
+  - `fullScreenEnd` clears the owner and wakes the sleeper. That Present answers kIOReturnAborted (0xe00002eb), not
+    "not permitted", so the GLD reads the status after Aborted to tell an end from a signal.
+  - The next Present answers kIOReturnNotPermitted.
+  - A copy submitted after the end is refused by the check (bad argument): the scanout buffers are no longer the
+    client's.
+  - The way back records the desktop only once the ring is drained, so a copy already in flight finishes first.
+  - The connection object stays alive while a call is inside it [inference: the call holds a reference through its
+    port; not read in xnu-792].
+- **The gain:** the drawing thread no longer waits through the 10 ms GPU wait and the 11.6 ms copy and Present: at
+  most about 21.6 of the 118 ms, if it has that much work of its own.
+
+### (b) An asynchronous Present with the two buffers: a plan for 0.0.6d7 (no build until the lead says so)
+
+- **An attach flag**, `kXenosFullScreenAsync` (bit 2), off by default; the synchronous Present stays as it is.
+- **Present:** if the previous flip is still pending, it sleeps in today's loop (`commandSleep` on the flip count)
+  until that flip is done, where it answers busy today. Then it queues the flip (fence, target) and returns at once.
+  `next` is the buffer shown now, which becomes the back buffer at the flip.
+- **A submit into that buffer before its flip:** the kernel can tell, because the check marks each region a batch uses
+  and the two scanout buffers have their own bases.
+  - `submitAction` must not sleep: it works in shared scratch (`_submitWords`, `_submitRegions`, `_submitUsed`), which
+    another thread's submit would overwrite while the gate is free.
+  - So it refuses such a batch with an answer of its own. A new screen operation, "wait for the flip" (Present's wait
+    loop alone), lets `xenos_fullscreen_submit` in libxenos wait and submit again.
+  - The GLD sees one blocking call that waits only when the flip is not yet done.
+- **Unchanged:** the watchdog (stamped at every Present), the way back, the forced return and the reap.
+  `fullScreenEnd`, `fullScreenOff` and every tick already wake each sleeper on the flip count. The new wait counts in
+  `_fsWaiters` and has Present's 250 ms limit.
+- **Size:** about 60 lines in the kernel (the flag, the Present branch, the refusal in the submit, the wait operation).
+  About 10 checks of the state machine in `test-full-screen`; in libxenos the flag, the wait and the submit wrapper;
+  fs-test `async` and a step for `fs1-run.sh`. No new kernel import (`commandSleep` is used already). Built, composed
+  and given its part 0 as XFT4 was: about two hours on the host.
+- **Risk for the way back: low.** Its code is unchanged, and the one new sleeper wakes at the same points as Present.
+  - What is new: the client holds the buffer still on screen as its next back buffer for up to one blank. A GPU write
+    into it before the flip is refused. A CPU write is not possible: the scanout buffers are not a client's
+    allocations, so no client maps them.
+- **The lead's reasoning on two buffers holds.** From the copy's submit to its flip is the copy plus the wait for a
+  blank: Present measured 9.8 ms at least and 33 ms at most, a late flip included. At 118 ms a frame the flip is done
+  about 80 ms before the next copy, so nothing waits.
+  - Two buffers stop being enough only when frames come faster than about 30 ms (above about 30 a second). There the
+    next copy would wait for the previous flip, and a third buffer (item 5) would matter.
+- **With (a) in the GLD, (b) adds nothing for Quake 3 at 118 ms:** the presenting thread absorbs the wait. (b) is for a
+  GLD that stays single-threaded. Advice: (a) first. It needs no kernel change and runs on ft3 and ft4 as they are.
+
