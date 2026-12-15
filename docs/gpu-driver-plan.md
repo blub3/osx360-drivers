@@ -230,6 +230,11 @@ Newest first.
   Checked (22:2x): the copies are near their minimum: a texture container is read up to 0x1f4 of its 0x200 bytes (level
   11's picture word), the state structs are about 300 bytes, a vertex 64 bytes; memcpy is 6.7 % of the game thread with
   Quake's own share in it. Each driver cut left on the game thread is worth a few percent; the VM is 24 %.
+- **Quake's VM (decision 65, the lead: one row with the compiled VM):** not run; the console of row 196 says why it
+  interprets: the game first loads native code (`ui.bundle`, `cgame.bundle`: "Error loading dll: No such file or
+  directory", not in this installation), then the QVM files, and this Mac build has no PowerPC code generator
+  ("Compiled VMs not supported on this platform"). `+set vm_* 2` would change nothing. Native bundles would be a download
+  (the owner's OK). The 24 % stays the game's.
 
 ### 2026-12-15 18:39–19:11: Quake 3 on the whole screen (r46v, r46w; rows 177, 178)
 
