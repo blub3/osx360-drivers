@@ -97,7 +97,8 @@ XenosAppConfReason xenos_app_conf_parse(const char *text, const char *program, X
       else { out->badLine = n; return XAC_BAD_LINE; }
     } else if (!strcmp(word, "raster")) {               /* r48 */
       if (!strcmp(value, "thread")) out->rasterThread = 1;
-      else if (!strcmp(value, "pipeline")) out->rasterThread = 2;   /* r48c: the whole frame on the thread, one frame ahead */
+      else if (!strcmp(value, "pipeline")) out->rasterThread = 2;
+      else if (!strcmp(value, "pair")) out->rasterThread = 3;   /* r48f: two raster threads on alternate frames */   /* r48c: the whole frame on the thread, one frame ahead */
       else if (!strcmp(value, "inline")) out->rasterThread = 0;
       else { out->badLine = n; return XAC_BAD_LINE; }
     } else if (!strcmp(word, "present")) {              /* r46z */

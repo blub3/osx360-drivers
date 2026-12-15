@@ -552,7 +552,7 @@ static int draw(uint32_t context, XenosRaster *r) {
   int result = -1, handOver = 0;
   pthread_mutex_lock(&lock);
   presentIdle();                                     /* r46z: the last frame's copy and Present done */
-  if (conf.rasterThread != 2) windowsOut(fsState == 1);   /* r47a; r48c: under `raster pipeline` from frameEndHook */
+  if (conf.rasterThread < 2) windowsOut(fsState == 1);   /* r47a; r48c: under `raster pipeline` from frameEndHook */
   {
     Drawable *found = findDrawable(context, 0);
     if (found != NULL) refreshWindow(found);
@@ -781,7 +781,7 @@ int xenos_gld_app_gpu_setup(const char *program, void (*line)(char, const char *
   hooks.pictureSum = pictureSumOf;
   hooks.capture = conf.captures || conf.backgroundLast ? captureHook : NULL;   /* r46 */
   hooks.appleDrew = conf.backgroundLast ? appleDrewHook : NULL;
-  hooks.frameEnd = conf.rasterThread == 2 && conf.hideWindow ? frameEndHook : NULL;   /* r48c */
+  hooks.frameEnd = conf.rasterThread >= 2 && conf.hideWindow ? frameEndHook : NULL;   /* r48c */
   hooks.textures = conf.textures;
   xenos_raster_nearest_offset = conf.nearest / 65536.0;
   xenos_raster_z_scale = 1.0 / conf.zscale;

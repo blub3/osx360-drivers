@@ -110,6 +110,8 @@ int main(void) {
          "r48: raster thread", (long)c.rasterThread, 1);
   expect(xenos_app_conf_parse("program /Users/Shared/gl-check\nrows top\nraster pipeline\n", P, &c) == XAC_OK && c.rasterThread == 2,
          "r48c: raster pipeline", (long)c.rasterThread, 2);
+  expect(xenos_app_conf_parse("program /Users/Shared/gl-check\nrows top\nraster pair\n", P, &c) == XAC_OK && c.rasterThread == 3,
+         "r48f: raster pair", (long)c.rasterThread, 3);
   expect(xenos_app_conf_parse("program /Users/Shared/gl-check\nrows top\nraster maybe\n", P, &c) == XAC_BAD_LINE,
          "r48: raster maybe refused", 0, 0);
   expect(xenos_app_conf_parse("program /Users/Shared/gl-check\nrows top\n", P, &c) == XAC_OK && c.presentThread == 0,

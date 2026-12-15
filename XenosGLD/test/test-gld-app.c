@@ -410,8 +410,10 @@ int main(void) {
   failSubmit = 0;
   /* r48c: under `raster pipeline` the failure is seen when the queue's thread has built: up to one frame later, that frame tried
      too or withheld (1 or 2 submits, 8 or 9 of Apple's, by the threads' timing); one failure either way */
-  expect(xenos_gld_app_raster_thread == 2 ? submits >= 1 && submits <= 2 && xenos_gld_app_failures() == 1 &&
-                                            stockCalls(XR_SLOT_TRIANGLES, A) >= 8 && stockCalls(XR_SLOT_TRIANGLES, A) <= 9
+  /* r48f: under `raster pair` up to two frames later (1 to 3 submits, 7 to 9 of Apple's) */
+  expect(xenos_gld_app_raster_thread >= 2 ? submits >= 1 && (long)submits <= (long)xenos_gld_app_raster_thread && xenos_gld_app_failures() == 1 &&
+                                            (long)stockCalls(XR_SLOT_TRIANGLES, A) >= 10 - (long)xenos_gld_app_raster_thread &&
+                                            stockCalls(XR_SLOT_TRIANGLES, A) <= 9
                                           : submits == 1 && xenos_gld_app_failures() == 1 && stockCalls(XR_SLOT_TRIANGLES, A) == 9,
          "a failed submit: Apple's from then on",
          (long)submits, (long)stockCalls(XR_SLOT_TRIANGLES, A));
