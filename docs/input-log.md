@@ -387,21 +387,30 @@ Marks: [measured], [read], [inferred], [unknown], as in `docs/input-controller-s
 - **The owner's eye:** 07:41:11 "It wrote text and moved"; 07:42:34 "Yes it shows itself and yes the light blue
   appeared. All windows closed". Both wishes work.
 
+## 2026-12-15 07:43 to 07:55: row 157 postponed by the owner
+
+- **The owner** (desk note 07:54:56): "The test controlling quake 3 with the controller we can postpone until we have
+  at least 30fps in the game." And on the morning's work: "You are doing a great job so far. I love our progress."
+- **Queue row 157** is marked POSTPONED: kept as written, not run.
+- **Ready when it comes:** build `92ebea09`, and runner `dfb0c44` with `PV_TEXTEDIT=0`.
+
 ## Next step
 
 I1 passed (21:13, row 144). I2 ran (21:34, row 145): a pad read under Tiger; the triggers were not tried (the owner, 21:50).
 
-1. **P2 done.**
-   - Row 154 PASS. The owner, 22:55:17: "Padview worked, rumble worked. I closed the app we can continue". The rumble
-     was felt; the ring on Identify is not named in those words, so it stays open.
-   - The two-pad row waits for a second pad: both boxes live, Identify tells them apart, one leaving leaves the other.
-2. **The morning, with the owner and one pad** (the owner went to bed at 23:18:07; no console row before):
-   - **Row 156 done:** P3 PASS (07:37:43 to 07:41:57), with the owner's eye (07:41:11, 07:42:34). Both wishes
-     work.
-   - **Row 157 next, after gpu's row 160, on the lead's word:** Quake 3 with the pad.
-     - The handover as the row says: gpu starts q3.sh and releases; input claims with the purpose naming q3.sh's start
-       and quit times.
-     - Then `PV_P3=1 PV_TEXTEDIT=0 PV_SECONDS=360 padview-run.sh --go`.
-     - Profile `quake3` (mouse look), else `quake3-keys`.
-   - Then the two-pad row when the owner has a second pad.
-3. **P4 and P5** in the order of `docs/input-padview-plan.md`.
+1. **Done:**
+   - P2: row 154 PASS, and row 155 with the rotating Identify ("Now everything works").
+   - P3: row 156 PASS on 12-15. The owner's eye: "It wrote text and moved"; "Yes it shows itself and yes the light
+     blue appeared". Both wishes of 12-14 23:14:27 work.
+2. **Row 157 (Quake 3 with the pad): postponed by the owner** (07:54:56 on 12-15) until Quake 3 runs at 30 frames a
+   second or more. When it comes, as the row says:
+   - gpu starts q3.sh with a map and releases;
+   - input claims with the purpose naming q3.sh's start and quit times;
+   - then `PV_P3=1 PV_TEXTEDIT=0 PV_SECONDS=360 padview-run.sh --go`;
+   - profile `quake3` (mouse look), else `quake3-keys`.
+3. **On the host, when there is room** (no console work until the lead names a slot):
+   - The two-pad row's text: both boxes live, Identify tells them apart, one leaving leaves the other. It needs a
+     second pad, which the owner has not been asked for yet.
+   - The mapping's defaults wired into padview (the built-in `quake3` and `quake3-keys` profiles and the dead zone):
+     decide what should be set in the app rather than in `padmap.txt`.
+4. **P4 and P5** in the order of `docs/input-padview-plan.md`.
