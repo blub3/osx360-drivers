@@ -184,9 +184,19 @@ Newest first.
   The raster thread is now the slower one (busy 40 to 50 ms a frame); the game thread waits 9 to 12 ms a frame for it and
   copies 10 %.
 - Full-screen line over the demo: 118 -> 117 -> 100 -> 83 -> 68 -> 64 -> 52 -> 53 -> **42** ms.
-- **Next step:** row 192, the play conf with `raster pipeline` (no `hide window`, no `times on`) as a demo, then row 183
-  re-frozen with it if it passes. Then the raster thread's own time (33 ms in the game against 18 in the replay: the cache;
-  the build's 10 ms could go to the copiers). Row 183 waits for the owner's word.
+- **Row 192** (r48c, the play conf with the pipeline): 16.1 fps, 54 ms (row 188: 84), but one `app build failed` (why 4,
+  the revision check) at the quit: the raster thread built the last frame while the game thread deleted its textures.
+  **r48d** (`1518bac`): every GLD entry first waits for the queue's thread. **Row 193**: the race gone, but 66 ms: the
+  wait came about 50 times a frame, nearly all gldUpdateDispatch (the call table only). **r48e** (`6402d49`): that entry
+  exempt. **Row 194** (r48e, speed conf, PASS): 18.3 fps, 46 ms over 300 to 1260, 42 over all, 0 build failures, one
+  quiet drain (at the quit).
+- **The lead (21:4x), the owner's words:** no play run before the owner's return (row 183 parked); all Xbox time to frames
+  on the speed line; the largest expected ms first, replay-proven, rows unattended.
+- **Next step:** the raster thread is the limit (busy 40 to 50 ms a frame; in the replay draw 18 + build 10 on the Xbox).
+  Candidates by expected ms: (a) the build (about 10 ms) on a third thread (the third processor's spare time), a second
+  queue stage; (b) the cache loss in the game (draw 33 ms against 18 in the replay); (c) cheaper copies on the game thread
+  (10 %). Measure first which part of the raster thread's 40 to 50 ms is draw and which is build (`times on` already logs
+  the build: read row 194's `app times` lines).
 
 ### 2026-12-15 18:39–19:11: Quake 3 on the whole screen (r46v, r46w; rows 177, 178)
 
