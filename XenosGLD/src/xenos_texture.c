@@ -420,12 +420,34 @@ XenosTextureReason xenos_texture_choose_chain(const XenosTextureInfo *t, float u
 /* r46s: one drawing's texture chosen for many triangles (queue 171: xenos_texture_choose_w, its check, its square roots and its
    log2, and choose_chain were 7 % of Quake 3's main thread, for answers that under perspective depend on the triangle only
    through "lambda <= c"). */
+void xenos_texture_cache_reset(XenosTextureCache *cache) { memset(cache, 0, sizeof *cache); }
+
+/* r46x: exp2(x) through the cache (exactly exp2's value) */
+static double cachedExp2(XenosTextureCache *cache, double x) {
+  uint32_t i;
+  double v;
+  if (cache == NULL) return exp2(x);
+  for (i = 0; i < XT_CACHE_ENTRIES; i++)
+    if (cache->e[i].ready && cache->e[i].x == x) { cache->hits++; return cache->e[i].value; }
+  cache->misses++;
+  v = exp2(x);
+  i = cache->nextE++ % XT_CACHE_ENTRIES;
+  cache->e[i].ready = 1; cache->e[i].x = x; cache->e[i].value = v;
+  return v;
+}
+
 void xenos_texture_memo_start(XenosTextureMemo *m, const XenosTextureInfo *t, float unitBias) {
-  uint32_t q = 0;
+  xenos_texture_memo_start_cached(m, t, unitBias, NULL, NULL);
+}
+
+void xenos_texture_memo_start_cached(XenosTextureMemo *m, const XenosTextureInfo *t, float unitBias, XenosTextureCache *cache,
+                                     const uint32_t *checkedTop) {
+  uint32_t q = checkedTop != NULL ? *checkedTop : 0;
   memset(m, 0, sizeof *m);
   m->t = t;
   m->unitBias = unitBias;
-  m->check = xenos_texture_check(t, &q);
+  m->cache = cache;
+  m->check = checkedTop != NULL ? XT_OK : xenos_texture_check(t, &q);   /* r46x: the caller's check of the same info */
   if (m->check != XT_OK) return;
   m->top = q;
   /* under perspective the answer for "lambda <= c" and for "lambda > c": neither depends on the value of lambda (only out's
@@ -441,7 +463,7 @@ void xenos_texture_memo_start(XenosTextureMemo *m, const XenosTextureInfo *t, fl
   m->magAlways = !m->magNever && t->maxLod <= m->c;
   /* unclamped lambda = log2(rho) + biasSum <= c exactly when rho squared <= 4^(c - biasSum); a bias beyond 1000 levels takes
      the full rule */
-  m->bound = fabs(m->biasSum) < 1000 ? exp2(2 * (m->c - m->biasSum)) : 0;
+  m->bound = fabs(m->biasSum) < 1000 ? cachedExp2(cache, 2 * (m->c - m->biasSum)) : 0;
   m->fast = m->bound > 1e-300 && m->bound < 1e300;
 }
 
@@ -554,7 +576,28 @@ double xenos_texture_band_share(const XenosTextureInfo *t, const XenosTextureCho
 double xenos_texture_memo_band_share(XenosTextureMemo *m, const XenosTextureChoice *c, const float x[3], const float y[3],
                                      const float s[3], const float tc[3], const float rw[3], double band, double *area) {
   if (!m->boundsReady || m->boundsBand != band || m->boundsLevel != c->level || m->boundsTop != c->top || m->boundsBias != c->bias) {
-    m->bounds = bandBounds(c, band, m->lo, m->hi);
+    XenosTextureCache *k = m->cache;
+    const uint32_t switches = c->top - c->level;
+    uint32_t i = XT_CACHE_ENTRIES;
+    if (k != NULL) {                                 /* r46x: bandBounds depends on the band, top - level and the bias only */
+      for (i = 0; i < XT_CACHE_ENTRIES; i++)
+        if (k->b[i].ready && k->b[i].band == band && k->b[i].switches == switches && k->b[i].bias == c->bias) break;
+    }
+    if (i < XT_CACHE_ENTRIES) {
+      k->hits++;
+      m->bounds = k->b[i].bounds;
+      memcpy(m->lo, k->b[i].lo, sizeof m->lo);
+      memcpy(m->hi, k->b[i].hi, sizeof m->hi);
+    } else {
+      m->bounds = bandBounds(c, band, m->lo, m->hi);
+      if (k != NULL) {
+        k->misses++;
+        i = k->nextB++ % XT_CACHE_ENTRIES;
+        k->b[i].ready = 1; k->b[i].band = band; k->b[i].switches = switches; k->b[i].bias = c->bias; k->b[i].bounds = m->bounds;
+        memcpy(k->b[i].lo, m->lo, sizeof m->lo);
+        memcpy(k->b[i].hi, m->hi, sizeof m->hi);
+      }
+    }
     m->boundsBand = band;
     m->boundsLevel = c->level;
     m->boundsTop = c->top;

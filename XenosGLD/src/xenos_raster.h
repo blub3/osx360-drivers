@@ -146,6 +146,7 @@ typedef struct {
   uint32_t bgAddress, bgRowBytes;
   int bgRowsTop, background;
   int twoUnits;                                  /* r38: a batch with two units: a third vertex stream at build */
+  XenosTextureCache textureCache;                /* r46x: shared by the frame's drawings (reset at begin) */
   int finestDepth, finestOk;                     /* r46s: finestPlan kept for the frame (its depth word; -1: none yet) */
   XenosBands finest;
   double chainArea, bandArea;                    /* r41: pixels drawn from a GPU mip chain, and of them estimated within 0.05

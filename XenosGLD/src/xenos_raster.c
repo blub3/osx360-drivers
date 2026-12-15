@@ -46,7 +46,8 @@ void xenos_raster_read_vertex(const uint8_t *v, XenosRasterVertex *out) {
 void xenos_raster_begin(XenosRaster *r, uint32_t width, uint32_t height) {
   r->width = width;
   r->height = height;
-  r->finestDepth = -1;                           /* r46s */
+  r->finestDepth = -1;
+  xenos_texture_cache_reset(&r->textureCache);   /* r46x */
   r->reason = width == 0 || height == 0 || width > XENOS_BANDS_MAX_SIDE || height > XENOS_BANDS_MAX_SIDE ? XR_SIZE : XR_OK;
   r->drawn = r->refusedAt = 0;
   r->bands = 0;                                  /* r45 */
@@ -529,7 +530,7 @@ static XenosRasterReason drawOne(XenosRaster *r, uint32_t slot, const uint8_t *c
       scaleT = 1.0 / info.level[0].height;
     }
     if ((tr = xenos_texture_check(&info, &top)) != XT_OK) return refuseTexture(r, tr);
-    xenos_texture_memo_start(&memo, &info, unit->unitBias);
+    xenos_texture_memo_start_cached(&memo, &info, unit->unitBias, &r->textureCache, &top);
     if ((b = xenos_texture_base(info.internal)) < 0 || !xenos_fragment_key(s->env[0] >> 16, info.internal, &batch.key))
       return refuseTexture(r, XT_FORMAT);
     textureBase = (XenosTextureBase)b;
@@ -541,7 +542,7 @@ static XenosRasterReason drawOne(XenosRaster *r, uint32_t slot, const uint8_t *c
       if (unit->container1 == NULL) return refuseTexture(r, XT_TARGET);
       xenos_texture_read(unit->container1, &info1);
       if ((tr = xenos_texture_check(&info1, &top1)) != XT_OK) return refuseTexture(r, tr);
-      xenos_texture_memo_start(&memo1, &info1, unit->unitBias1);
+      xenos_texture_memo_start_cached(&memo1, &info1, unit->unitBias1, &r->textureCache, &top1);
       if ((b = xenos_texture_base(info1.internal)) < 0 || !xenos_fragment_key(s->env1 >> 16, info1.internal, &k1))
         return refuseTexture(r, XT_FORMAT);
       textureBase1 = (XenosTextureBase)b;

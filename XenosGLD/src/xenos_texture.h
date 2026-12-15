@@ -121,9 +121,20 @@ XenosTextureReason xenos_texture_choose_chain(const XenosTextureInfo *t, float u
    choice's lambda, which is 0 under perspective (the raster zeroes it in any case), and xenos_texture_memo_choose_chain gives
    xenos_texture_choose_chain's, worked out once. Under perspective only "lambda <= c" depends on the triangle: rho squared
    against 4^(c - bias), and the full rule wherever rounding could decide (a relative 1e-9) or a value is not finite. */
+/* r46x: values the memos of one context's drawings share (queue 180: Quake 3's ~1,400 drawings a frame, few triangles each,
+   made the per-drawing bounds again each time: exp2 29 samples of 892). Each entry holds exactly what the function gives. */
+enum { XT_CACHE_ENTRIES = 8 };
+typedef struct {
+  struct { int ready; double band; uint32_t switches; int32_t bias; uint32_t bounds; double lo[16], hi[16]; } b[XT_CACHE_ENTRIES];
+  struct { int ready; double x, value; } e[XT_CACHE_ENTRIES];
+  uint32_t nextB, nextE, hits, misses;
+} XenosTextureCache;
+void xenos_texture_cache_reset(XenosTextureCache *cache);
+
 typedef struct {
   const XenosTextureInfo *t;
   float unitBias;
+  XenosTextureCache *cache;          /* r46x: NULL: nothing shared */
   XenosTextureReason check, magR, minR, chainR;
   uint32_t top;
   int magNever, magAlways, fast, chainDone;
@@ -136,6 +147,10 @@ typedef struct {
   double boundsBand, lo[16], hi[16];
 } XenosTextureMemo;
 void xenos_texture_memo_start(XenosTextureMemo *m, const XenosTextureInfo *t, float unitBias);
+/* r46x: the same with values shared through cache (may be NULL); checkedTop: xenos_texture_check(t) gave XT_OK with this top
+   (NULL: the memo checks) */
+void xenos_texture_memo_start_cached(XenosTextureMemo *m, const XenosTextureInfo *t, float unitBias, XenosTextureCache *cache,
+                                     const uint32_t *checkedTop);
 XenosTextureReason xenos_texture_memo_choose_w(XenosTextureMemo *m, const float x[3], const float y[3], const float s[3],
                                                const float tc[3], const float rw[3], XenosTextureChoice *out);
 XenosTextureReason xenos_texture_memo_choose_chain(XenosTextureMemo *m, XenosTextureChoice *out);
