@@ -4,7 +4,8 @@
  * need to go live"). Nothing of it runs unless the personality key XenosGPUFullScreenTest is true; no default archive has it.
  *
  * A program attaches the screen surface with kXenosFullScreenAttach in the attach's argument (an administrator client, with
- * XenosGPUScreenTest and XenosGPUFullScreenTest both true). It then owns two buffers, the second scanout buffer and the
+ * XenosGPUScreenTest and XenosGPUFullScreenTest both true; from 0.0.6d6 also a console user's client with
+ * XenosGPUFullScreenUser: xenosFullScreenMayAttach). It then owns two buffers, the second scanout buffer and the
  * desktop's own, and draws whole frames into the one not shown: the "back" buffer, whose address the attach and every
  * present return. Present(fence) asks for a flip to the back buffer at the first vertical blank after the fence has
  * completed; the call returns once the flip happened (or after kXenosFullScreenPresentWaitMS). While attached the desktop
@@ -45,6 +46,16 @@ static inline uint32_t xenosFullScreenWatchdogMS(int found, uint32_t value) {
   if (value < kXenosFullScreenWatchdogMinMS) return kXenosFullScreenWatchdogMinMS;
   if (value > kXenosFullScreenWatchdogMaxMS) return kXenosFullScreenWatchdogMaxMS;
   return value;
+}
+
+/* 0.0.6d6: who may attach the full screen (XenosGPUClient::screen), besides the keys XenosGPUScreenTest and
+   XenosGPUFullScreenTest. administrator: Tiger's kIOClientPrivilegeAdministrator, the client task's uid is 0 (root).
+   consoleUser: Tiger's kIOClientPrivilegeLocalUser (xnu-792.25.20, IOUserClient::clientHasPrivilege): the task's uid has an
+   entry (kIOConsoleSessionUIDKey) in the registry root's IOConsoleUsers list, that is a user logged in at the login window,
+   on the console or switched out; any process of that uid passes, an SSH login of the same user too; root passes only if
+   root has such an entry. userKey: the personality key XenosGPUFullScreenUser, absent in every archive but a test one. */
+static inline int xenosFullScreenMayAttach(int administrator, int consoleUser, int userKey) {
+  return administrator || (consoleUser && userKey);
 }
 
 /* The compare's place p (0 to 3): byte offsets 1/16, 5/16, 9/16 and 13/16 into the frame, 16-byte aligned. Each word there

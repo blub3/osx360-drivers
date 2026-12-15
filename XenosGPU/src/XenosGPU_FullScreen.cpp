@@ -1,7 +1,8 @@
 //
 //  XenosGPU_FullScreen.cpp
 //  The full-screen test (docs/gpusys-fullscreen-test-plan.md; XenosFullScreen.h has the rules). A test build only, never for
-//  the default: nothing here runs unless an administrator client attaches with kXenosFullScreenAttach while the personality
+//  the default: nothing here runs unless an administrator client (from 0.0.6d6 also a console user's, with the key
+//  XenosGPUFullScreenUser: xenosFullScreenMayAttach) attaches with kXenosFullScreenAttach while the personality
 //  keys XenosGPUScreenTest and XenosGPUFullScreenTest are both true (XenosGPUClient::screen). Until then _fullScreen stays
 //  false, and every path of XenosGPU outside this file is the one of 0.0.6d2 (the places that test _fullScreen are listed
 //  in docs/gpusys-log.md, 2026-12-15).

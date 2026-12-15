@@ -30,12 +30,14 @@ case $step in
     echo "DRY: every step: desk status (stop on quiet=yes by another), 'desk.sh check gpusys' (stop unless gpusys holds it)"
     echo "DRY: boot: kextstat (XenosGPU $VERSION), copy g5:~/osx360-build/gpusys/$TOOLPATH ($TOOL) to xbox:$D, fs-test --property"
     echo "DRY:   (exit 0: XenosGPUFullScreenTest and XenosGPUScreenTest true), WindowServer's PID to $OUT/ws-pid.txt, health"
-    echo "DRY: short 120 s, compare 120 s, kill 240 s, stall 60 s, long 700 s: 'sudo ./fs-test MODE' in $D under that limit,"
+    echo "DRY: short 120 s, compare 120 s, kill 240 s, stall 60 s, long 700 s, copy/scaled/memcpy/memcpyh 240 s, again 120 s:"
+    echo "DRY:   'sudo ./fs-test MODE' in $D under that limit; user 120 s: './fs-test user 300' as the login user (no sudo),"
     echo "DRY:   system.log's XenosGPU lines of the step, WindowServer's PID before and after, the step's criteria"
     echo "DRY: end: health, WindowServer's PID against the boot's, stall and hang lines of this boot; results in $OUT"
     exit 0;;
-  boot|short|compare|kill|stall|long|copy|scaled|end) ;;
-  *) echo "usage: fs1-run.sh --dry | boot | short | compare | kill | stall | long | copy | scaled | end"; exit 2;;
+  boot|short|compare|kill|stall|long|copy|scaled|memcpy|memcpyh|again|user|end) ;;
+  *) echo "usage: fs1-run.sh --dry | boot | short | compare | kill | stall | long | copy | scaled | memcpy | memcpyh | again |"\
+          "user | end"; exit 2;;
 esac
 st=$("$DESK" status 2>&1)
 "$DESK" check gpusys > /dev/null 2>&1 || { echo "FS1 STOP: gpusys does not hold the desk"; echo "$st" | head -3; exit 1; }
@@ -79,8 +81,13 @@ EOT
   exit $fail
 fi
 
+RUNAS=sudo
 case $step in
   short) args="short"; limit=120;;
+  memcpy) args="memcpy 300 1920"; limit=240;;   # fs4: drawn in ordinary memory, one memcpy into the source, the GPU copies
+  memcpyh) args="memcpy 300 960"; limit=240;;   # fs4: the same at 960 x 540, stretched
+  again) args="again 300"; limit=120;;          # fs4: frames, the watchdog's end, the same client attaches again
+  user) args="user 300"; limit=120; RUNAS=;;    # fs4: as the login user (XenosGPUFullScreenUser)
   copy) args="copy"; limit=240;;          # fs3: the CPU draws, the GPU copies (fs-test 980c1268 on)
   scaled) args="scaled"; limit=240;;
   compare) args="compare"; limit=120;;
@@ -88,13 +95,13 @@ case $step in
   stall) args="stall"; limit=60;;
   long) args="long 600"; limit=700;;
 esac
-{ printf 'D=%s\nARGS="%s"\nLIMIT=%s\nMODE=%s\n' "$D" "$args" "$limit" "$step"; cat <<'EOT'
+{ printf 'D=%s\nARGS="%s"\nLIMIT=%s\nMODE=%s\nRUNAS=%s\n' "$D" "$args" "$limit" "$step" "$RUNAS"; cat <<'EOT'
 cd "$D" || { echo "REMOTE STOP: no $D (run the step boot first)"; exit 1; }
 L=/var/log/system.log
 off=$(wc -c < $L | tr -d ' ')
 ws0=$(ps -axc -o pid,command | awk '$2 == "WindowServer" {print $1}')
 t0=$(date +%s)
-sudo ./fs-test $ARGS > $MODE.out 2>&1 &
+$RUNAS ./fs-test $ARGS > $MODE.out 2>&1 &
 p=$!
 ( sleep $LIMIT; sudo kill $p 2>/dev/null && echo "TIME LIMIT: fs-test killed after $LIMIT s" >> $MODE.out ) > /dev/null 2>&1 &
 w=$!
@@ -112,7 +119,7 @@ ws1=$(ps -axc -o pid,command | awk '$2 == "WindowServer" {print $1}')
 echo "== $MODE: exit $e, $((t1 - t0)) s, WindowServer $ws0 -> $ws1"
 cat $MODE.out
 echo "== kernel lines"
-grep -e 'full screen test' -e 'stall after' -e 'GPU hang' -e 'refused a batch' -e 'display restored' $MODE.log | sed 's/^.*kernel\[0\]: //'
+grep -e 'full screen test' -e 'full screen attach by' -e 'stall after' -e 'GPU hang' -e 'refused a batch' -e 'display restored' $MODE.log | sed 's/^.*kernel\[0\]: //'
 echo "== process states of fs-test, one a second: $(sort $MODE.ps | uniq -c | awk '{printf "%s %s, ", $2, $1}')samples $(wc -l < $MODE.ps | tr -d ' ')"
 echo "== counts: attached $(grep -c 'full screen test attached' $MODE.log), ends $(grep -c 'full screen test ends' $MODE.log), off $(grep -c 'full screen test off' $MODE.log), watchdog $(grep -c 'full screen test: no present for' $MODE.log), stall $(grep -c 'stall after' $MODE.log), hang $(grep -c 'GPU hang' $MODE.log), refused $(grep -c 'refused a batch' $MODE.log)"
 EOT
@@ -124,7 +131,8 @@ flips=$(awk '/full screen test off .* flips, .* late, .* failed/ {for (i = 1; i 
 set -- $flips; nflips=$1; nlate=$2; nfailed=$3
 echo "display flips $nflips, late $nlate, failed $nfailed" | tee -a "$R"
 ws=$(sed -n 's/^== .*WindowServer \([0-9]*\) -> \([0-9]*\)$/\1 \2/p' "$R")
-crit "fs-test $step: PASS"     "grep -q '^fs-test $step: PASS' $R"
+fsmode=${args%% *}                            # memcpyh runs fs-test's mode memcpy
+crit "fs-test $fsmode: PASS"   "grep -q '^fs-test $fsmode: PASS' $R"
 # stall: exactly one refusal is expected, the child's frame into the desktop's buffer after the watchdog (fs-test checks
 # its 0xe00002c2; row 173, 12-15 17:44). Every other step: none.
 refusals=0; [ "$step" = stall ] && refusals=1
@@ -137,7 +145,7 @@ if [ "$step" != stall ]; then                 # stall: two or three flips in all
   crit "display: late at most 5 % of the flips" "[ $nflips -gt 0 ] && [ \$(( nlate * 20 )) -le $nflips ]"
 fi
 case $step in
-  short|compare|long|copy|scaled)
+  short|compare|long|copy|scaled|memcpy|memcpyh|user)
     crit "one attach, one end by detach, one off" "[ '$(count attached)' = 1 ] && [ '$(count ends)' = 1 ] && [ '$(count off)' -ge 1 ] && grep -q 'ends (detached by its client)' $R";;
   kill)
     crit "10 attaches, 10 ends by close" "[ '$(count attached)' = 10 ] && [ \$(grep -c 'ends (its client closed)' $R) = 10 ]";;
@@ -151,12 +159,24 @@ case $step in
     crit "row 175: the desktop back 2950 to 3100 ms"  "[ -n '$back' ] && [ '${back:-0}' -ge 2950 ] && [ '${back:-0}' -le 3100 ]"
     crit "row 175: the watchdog at 3000 to 3020 ms"   "[ -n '$fired' ] && [ '${fired:-0}' -ge 3000 ] && [ '${fired:-0}' -le 3020 ]"
     crit "row 175: 1 or 2 steps back"                 "[ '${steps:-0}' = 1 ] || [ '${steps:-0}' = 2 ]";;
+  again)
+    # fs4: the first attach ends by the watchdog (the planned way back), the second by the detach.
+    crit "two attaches, one end by the watchdog, one by detach" "[ '$(count attached)' = 2 ] && [ '$(count watchdog)' = 1 ] && [ \$(grep -c 'ends (the watchdog)' $R) = 1 ] && [ \$(grep -c 'ends (detached by its client)' $R) = 1 ]"
+    fired=$(sed -n 's/.*full screen test: no present for \([0-9]*\) ms.*/\1/p' "$R" | head -1)
+    steps=$(sed -n 's/.*full screen test off (the watchdog): .* \([0-9]*\) steps back;.*/\1/p' "$R" | head -1)
+    echo "again: the watchdog at ${fired:-?} ms, ${steps:-?} steps back" | tee -a "$R"
+    crit "the watchdog at 3000 to 3020 ms, 1 or 2 steps back" "[ -n '$fired' ] && [ '${fired:-0}' -ge 3000 ] && [ '${fired:-0}' -le 3020 ] && { [ '${steps:-0}' = 1 ] || [ '${steps:-0}' = 2 ]; }";;
 esac
-if [ "$step" = copy ] || [ "$step" = scaled ]; then
+if [ "$step" = user ]; then
+  crit "the kernel: the attach by a console user's process" "grep -q \"full screen attach by a console user's process (pid [0-9]*, XenosGPUFullScreenUser): 0x00000000\" $R"
+fi
+if [ "$step" = copy ] || [ "$step" = scaled ] || [ "$step" = memcpy ] || [ "$step" = memcpyh ]; then
   # fs3 (row 175 P4): the decision's numbers, recorded; the 30 fps rule: at least 30 a second and the CPU at most 8 ms.
-  fps=$(sed -n "s/^$step: [0-9]* frames in [0-9.]* s (\([0-9.]*\) a second).*/\1/p" "$R" | head -1)
-  fmed=$(sed -n "s/^$step: frame ms: min [0-9.]*, median \([0-9.]*\),.*/\1/p" "$R" | head -1)
-  cmed=$(sed -n "s/^$step: the CPU's drawing ms (recorded, not judged): min [0-9.]*, median \([0-9.]*\),.*/\1/p" "$R" | head -1)
+  fps=$(sed -n "s/^$fsmode: [0-9]* frames in [0-9.]* s (\([0-9.]*\) a second).*/\1/p" "$R" | head -1)
+  fmed=$(sed -n "s/^$fsmode: frame ms: min [0-9.]*, median \([0-9.]*\),.*/\1/p" "$R" | head -1)
+  cmed=$(sed -n "s/^$fsmode: the CPU's drawing ms (recorded, not judged): min [0-9.]*, median \([0-9.]*\),.*/\1/p" "$R" | head -1)
+  mmed=$(sed -n "s/^$fsmode: the memcpy ms (recorded, not judged): min [0-9.]*, median \([0-9.]*\),.*/\1/p" "$R" | head -1)
+  [ -n "$mmed" ] && echo "$step: the memcpy median $mmed ms of the CPU's $cmed ms ($(awk -v m="$mmed" 'BEGIN { printf "%.0f", 100 * m / 33.3 }') % of a 30 fps frame)" | tee -a "$R"
   share=$(awk -v c="${cmed:-0}" -v f="${fmed:-0}" 'BEGIN { if (f > 0) printf "%.0f", 100 * c / f; else print "?" }')
   rule=$(awk -v r="${fps:-0}" -v c="${cmed:-99}" 'BEGIN { print (r >= 30 && c <= 8) ? "meets" : "does not meet" }')
   echo "$step: ${fps:-?} frames a second, frame median ${fmed:-?} ms, the CPU's drawing median ${cmed:-?} ms (${share} % of the frame): $rule the 30 fps rule" | tee -a "$R"

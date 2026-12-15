@@ -36,6 +36,19 @@ kern_return_t xenos_alloc_readback(XenosClient *client, uint32_t bytes, int cach
 kern_return_t xenos_scanout_test(XenosClient *client, uint32_t operation, uint32_t fence);
 /* B-01: the screen surface (kXenosGPUScreen*: attach, present, detach, status). value may be NULL. */
 kern_return_t xenos_screen(XenosClient *client, uint32_t operation, uint32_t argument, uint32_t *value);
+/* XenosGPU 0.0.6d6: the full-screen path (XenosGPU/src/XenosFullScreen.h), named calls over xenos_screen. Only with the
+   test keys XenosGPUScreenTest and XenosGPUFullScreenTest, from root, or from a console user's process with the key
+   XenosGPUFullScreenUser too. attach: flags 0 or XENOS_FULLSCREEN_COMPARE (the attach bit is added); out: the first back
+   buffer's GPU address, a 1920 x 1080 tiled 32-bit ARGB surface (XENOS_2D_SCANOUT, 8 MiB). present: the fence of the frame
+   drawn into the back buffer; returns once that frame is shown, with the next back buffer. kIOReturnNotPermitted once the
+   full screen has ended (the watchdog: no present for 3 s), kIOReturnBusy while the way back runs: attach again after it.
+   detach: the way back to the desktop. status: 0 the desktop, 1 attached, 2 the program's frame shown. */
+#define XENOS_FULLSCREEN_ATTACH  1u
+#define XENOS_FULLSCREEN_COMPARE 2u
+kern_return_t xenos_fullscreen_attach(XenosClient *client, uint32_t flags, uint32_t *back);
+kern_return_t xenos_fullscreen_present(XenosClient *client, uint32_t fence, uint32_t *next);
+kern_return_t xenos_fullscreen_detach(XenosClient *client);
+kern_return_t xenos_fullscreen_status(XenosClient *client, uint32_t *status);
 kern_return_t xenos_pointer(XenosClient *client, uint32_t operation, uint32_t xy, uint32_t wh, uint32_t *value);
 kern_return_t xenos_unmap(XenosClient *client, XenosBuffer *buffer);
 kern_return_t xenos_free(XenosClient *client, XenosBuffer *buffer);      /* unmaps first */

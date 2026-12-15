@@ -53,7 +53,39 @@ Xbox; **[source]** read in our code; **[not known]** with what would show it.
 8. **The test keys.** `XenosGPUScreenTest` and `XenosGPUFullScreenTest` are on only in the test archive. The game's
    sitting needs a test entry with them, plus item 1's key, as `ft3` has them now.
 
-## The next kernel build, if the lead agrees
+## Item 5 in numbers: a third buffer (a note, no build)
+
+- **With two buffers a frame takes its work rounded up to the next blank (16.7 ms steps)** [measured, row 175]:
+  - scaled: CPU drawing 17.6 ms, Present minimum 9.8 ms; frame median 33.3 ms (two blanks, 30.0/s).
+  - copy: CPU 70.2 ms, Present minimum 11.5 ms; frame median 83.3 ms (five blanks, 12.0/s).
+  - The wait inside Present is idle time, not work: in scaled, 15.5 of 33.3 ms.
+- **With a third buffer a frame would take its work alone** [inference]: the CPU part plus the GPU part. The GPU part is
+  at most Present's minimum (its copy, the fence and the shortest wait for a blank).
+  - scaled: at most 17.6 + 9.8 = 27.4 ms, so at least 36/s instead of 30.
+  - copy: at most 70.2 + 11.5 = 81.7 ms, so about 12/s as now.
+  - The gain is largest when the work is just above a multiple of 16.7 ms. A game whose frame takes 35 ms would show
+    about 28/s instead of 20.
+- **The cost:** 8 MiB more of physically contiguous memory, aligned as the two scanout buffers are. Where they would come
+  from is **not known**: the two buffers today are fixed places (0x0F800000 and 0x1F800000), and how much of the GPU heap
+  is free during a game is not measured.
+- **Conclusion:** the CPU's part decides first (item 4). A third buffer is worth a build only once a frame's work is near
+  33 ms and above it.
+
+## The next kernel build (the lead's GO of 18:36)
+
+Built as 0.0.6d6 (`XFT4.MKE`, queue row 176):
+- Item 1: the key `XenosGPUFullScreenUser`. With it, a client whose task's uid has an entry in the registry root's
+  IOConsoleUsers list may attach too. That is Tiger's `kIOClientPrivilegeLocalUser`, read in xnu-792.25.20: a user logged
+  in at the login window, on the console or switched out; any process of that uid passes, an SSH login of the same user
+  included. Every other non-root process is refused as before.
+- Item 6 needs no kernel change. After a watchdog end the kernel keeps no mark on the client: its lease is freed once
+  the way back is done (`reapScanoutTest`), and its next attach is taken as any other. fs-test's mode `again` shows it.
+  This keeps the owner's guarantee (the desktop is back within 3 s of the last present, at every attach). A longer
+  watchdog would not: the screen would stand for up to 30 s.
+- Item 7: `xenos_fullscreen_attach`, `_present`, `_detach` and `_status` in `xenos_client.[ch]`.
+- fs-test modes `memcpy` (item 4), `again` (item 6) and `user` (item 1).
+
+## The next kernel build, if the lead agrees (as proposed at 18:36)
 
 0.0.6d6 with item 1 (the user key, off by default) and item 6 (attach again after a watchdog end), plus fs-test modes
 `memcpy` (item 4) and `user` (the attach as the login user). The library wrappers (item 7) come in the same commit.

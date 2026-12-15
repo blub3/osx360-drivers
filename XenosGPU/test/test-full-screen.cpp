@@ -33,6 +33,12 @@ int main() {
   check(xenosFullScreenWatchdogMS(1, 500) == 500 && xenosFullScreenWatchdogMS(1, 1234) == 1234, "in range: as given");
   check(xenosFullScreenWatchdogMS(1, 30000) == 30000 && xenosFullScreenWatchdogMS(1, 30001) == 30000, "above 30000: 30000");
 
+  // 0.0.6d6: who may attach (XenosGPUClient::screen; the two test keys are checked beside it).
+  check(xenosFullScreenMayAttach(1, 0, 0) && xenosFullScreenMayAttach(1, 1, 0), "root: with or without the user key");
+  check(!xenosFullScreenMayAttach(0, 1, 0), "a console user without XenosGPUFullScreenUser: refused (0.0.6d5's rule)");
+  check(xenosFullScreenMayAttach(0, 1, 1), "a console user with XenosGPUFullScreenUser: admitted");
+  check(!xenosFullScreenMayAttach(0, 0, 1) && !xenosFullScreenMayAttach(0, 0, 0), "any other uid: refused, key or not");
+
   // The places.
   check(xenosFullScreenPlace(0) == 518400 && xenosFullScreenPlace(1) == 2592000 && xenosFullScreenPlace(2) == 4665600 &&
         xenosFullScreenPlace(3) == 6739200, "places at 1/16, 5/16, 9/16, 13/16");

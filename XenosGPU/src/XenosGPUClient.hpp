@@ -44,6 +44,7 @@ private:
   UInt32    _windowServerPID;
   UInt32    _screenWindowServerPID;   // B-01: set for the WindowServer process whatever the test keys say
   bool      _screenAdministrator;
+  bool      _screenConsoleUser;       // 0.0.6d6: kIOClientPrivilegeLocalUser (XenosFullScreen.h, xenosFullScreenMayAttach)
   XenosCachedReadbackPolicy _cachedReadback;   /* who may allocate cached-readback memory (G4b, h5) */
 };
 
