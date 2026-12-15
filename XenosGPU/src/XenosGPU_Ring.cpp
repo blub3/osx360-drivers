@@ -10,6 +10,7 @@
 
 #include "XenosGPU.hpp"
 #include "XenosTiledTestPattern.h"
+#include "XenosSubmitLimit.h"
 #include "../../XenonCoreGraphics/src/XenosFirmware.hpp"
 #include <IOKit/IOPlatformExpert.h>
 #include <IOKit/IODeviceMemory.h>
@@ -259,6 +260,19 @@ bool XenosGPU::ringDrained(void) {
 bool XenosGPU::waitForRingDrain(void) {
   for (UInt32 i = 0; i < kDrainPolls; i++) {
     if (ringDrained()) {
+      return true;
+    }
+    IODelay(10);
+  }
+  return false;
+}
+
+// A1: until the command processor has read far enough that words more fit behind the write position. For the
+// writers that do not wait for a drained ring (the debug client's fence, GPU write and hang test): behind a submission
+// of the limit's size only 135 ring words are free. 100 ms at most.
+bool XenosGPU::waitForRingRoom(UInt32 words) {
+  for (UInt32 i = 0; i < 2 * kDrainPolls; i++) {
+    if (xenosRingRoom(kXenosRingbufferLength, readReg(kXenosRegCpRbReadPtr), _ringWrite) >= words) {
       return true;
     }
     IODelay(10);
@@ -1052,7 +1066,9 @@ restart:   // reached a second time only after the stream pass (XenosGPUXeGInitF
       return "page-cross-marker";
     }
   }
+  UInt32 displayStart = _ringWrite;
   initDisplayState();
+  _displayStateWords = (_ringWrite - displayStart) & (kXenosRingbufferLength - 1);   // A1: every submission's suffix
   submit();
   if (!waitForRingDrain()) {
     return "display-state";

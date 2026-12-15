@@ -12,9 +12,13 @@
 //    5. note the fence sequence on every allocation the batch references, so none of them can be
 //       freed (or handed to someone else) before the GPU is done with it.
 //
+//  A1 (decision 50): a submission may have up to _submitLimit words, at most kXenosCheckLimitWords (7,680), so that
+//  prefix, words and suffix fit in the drained ring (XenosSubmitLimit.h); the property XenosGPUSubmitWords says it.
+//
 
 #include "XenosGPU.hpp"
 #include "XenosCommandCheck.h"
+#include "XenosSubmitLimit.h"
 #include <IOKit/IODeviceMemory.h>
 
 static const UInt32 kFenceSwap8In32 = 2;
@@ -22,6 +26,7 @@ static const UInt32 kWaitUntil = 0x05C8;
 static const UInt32 kWait3dIdleClean = 1 << 17;
 static const UInt32 kSubmitDrainPolls = 10000;      // 10 us each: 100 ms
 static const UInt32 kRefusalLogLimit = 20;
+static bool gRingCountLogged = false;               // A1: a submission that wrote other than the limit's arithmetic
 
 // Registers a batch may change that initDisplayState does not set; restored to their values at load.
 static const UInt16 kSavedRegisters[kXenosSavedRegisters] = {
@@ -39,7 +44,8 @@ IOReturn XenosGPU::initSubmit(void) {
   for (UInt32 i = 0; i < kXenosSavedRegisters; i++) {
     _savedRegisters[i] = readReg(kSavedRegisters[i] * 4);
   }
-  _submitWords = (UInt32 *)IOMalloc(kXenosCheckMaxWords * sizeof(UInt32));
+  _submitLimit = xenosSubmitLimit(kXenosRingbufferLength, kXenosSavedRegisters, _displayStateWords);
+  _submitWords = (UInt32 *)IOMalloc(kXenosCheckLimitWords * sizeof(UInt32));
   _submitRegions = IOMalloc(kXenosGPUMaxAllocations * sizeof(XenosCheckRegion));
   _submitSlots = (UInt16 *)IOMalloc(kXenosGPUMaxAllocations * sizeof(UInt16));
   _submitUsed = (UInt8 *)IOMalloc(kXenosGPUMaxAllocations);
@@ -53,7 +59,7 @@ IOReturn XenosGPU::initSubmit(void) {
 
 void XenosGPU::freeSubmit(void) {
   if (_submitWords != NULL) {
-    IOFree(_submitWords, kXenosCheckMaxWords * sizeof(UInt32));
+    IOFree(_submitWords, kXenosCheckLimitWords * sizeof(UInt32));
     _submitWords = NULL;
   }
   if (_submitRegions != NULL) {
@@ -85,7 +91,7 @@ IOReturn XenosGPU::submitAction(OSObject *target, void *requestArg, void *, void
   if (!self->_presenting || self->_fence == NULL || self->_allocations == NULL || self->_submitWords == NULL) {
     return kIOReturnNotReady;
   }
-  if (request->words == 0 || request->words > kXenosCheckMaxWords || (request->offset & 3) != 0) {
+  if (request->words == 0 || request->words > self->_submitLimit || (request->offset & 3) != 0) {
     return kIOReturnBadArgument;
   }
 
@@ -168,6 +174,7 @@ IOReturn XenosGPU::submitAction(OSObject *target, void *requestArg, void *, void
   }
 
   // 4. Prefix, batch, display state, fence.
+  const UInt32 ringStart = self->_ringWrite;
   self->ringPacket0(kWaitUntil, 1);
   self->ring(kWait3dIdleClean);
   self->ringPacket3(CP_SET_CONSTANT, 1 + kXenosCheckFetchWords);
@@ -191,6 +198,14 @@ IOReturn XenosGPU::submitAction(OSObject *target, void *requestArg, void *, void
   self->ring(sequence);
   self->submit();
   self->_submitted++;
+  const UInt32 written = (self->_ringWrite - ringStart) & (kXenosRingbufferLength - 1);
+  const UInt32 expected = kXenosSubmitPrefixWords + request->words + xenosSubmitSuffixWords(kXenosSavedRegisters) +
+                          self->_displayStateWords;
+  if (written != expected && !gRingCountLogged) {
+    gRingCountLogged = true;
+    IOLog("XenosGPU: a submission of %lu words wrote %lu ring words, the limit counts %lu\n",
+          (unsigned long)request->words, (unsigned long)written, (unsigned long)expected);
+  }
 
   // 5. Every referenced allocation stays allocated until this fence.
   IOLockLock(self->_heapLock);

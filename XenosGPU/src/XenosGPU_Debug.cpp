@@ -105,6 +105,9 @@ IOReturn XenosGPU::fenceAction(OSObject *owner, void *sequence, void *, void *, 
   if (!self->_presenting || self->_fence == NULL) {
     return kIOReturnNotReady;
   }
+  if (!self->waitForRingRoom(3)) {
+    return kIOReturnBusy;            // A1: the ring is full behind a large submission
+  }
   *(UInt32 *)sequence = self->recordFence();
   self->submit();
   return kIOReturnSuccess;
@@ -163,6 +166,9 @@ IOReturn XenosGPU::injectHangAction(OSObject *owner, void *magic, void *sequence
   }
   if (!self->_presenting || self->_fence == NULL) {
     return kIOReturnNotReady;
+  }
+  if (!self->waitForRingRoom(7)) {
+    return kIOReturnBusy;            // A1: the ring is full behind a large submission
   }
   UInt32 seq = ++self->_fenceSubmitted;
   self->ringPacket3(CP_WAIT_REG_EQ, 4);
