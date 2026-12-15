@@ -133,6 +133,25 @@ The tasks of `docs/GPU-DRIVER-ROADMAP.md`. Update a row exactly as the rows abov
 
 Newest first.
 
+### 2026-12-15 15:09–16:31: queues 169 and 171: the profile, and r46q: a frame 193 -> 127 ms
+
+- **Queue 169** (r46p, gs1): Tiger's `sample` on Quake 3 for 10 s per run. 41 % of the main thread was our own
+  xenos_gld_slots_take: GLEngine's 64-word dispatch table read by 64 single vm_read_overwrite calls at each dispatch
+  update (glBegin 38 %, glClear 3.5 %), about 77 ms of a 193 ms frame, outside "hooks". What row 165 called
+  "GLEngine between the calls, about 83 ms" was mostly this.
+- **The game's drawing path:** without GL_EXT_compiled_vertex_array (not in the string, under Apple's renderer and ours)
+  id's source draws strips by one glArrayElement per vertex; `+set r_primitives 2` gives glDrawElements per batch
+  (census: strips 745 -> triangles 430): -4 % (185 against 193 ms). The extension string comes from GLEngine; from what
+  is not known.
+- **r46q** (`893e494`): a table its context read whole before is read with memcpy; a new or short table word by word as
+  before (G5 test with a guard page). Queue 171: vm_read_overwrite 40.8 -> 0.2 %; **frame (com_speeds median) 193 ->
+  127 ms (r_primitives 0), 185 -> 123 ms (2)**; 715 frames in 120 s against 454; pictures byte for byte.
+- **The split now (k, 127 ms):** per-call hooks 57.3 ms over 2,212 calls (26 µs each), GLEngine about 9.5, before the
+  first call 27.5, the frame end 31.6 (copy 13.0, wait 8.4, build 7.5); in sample: the window lock in glsSwapBuffers
+  (CGSLockWindowRectBits) 16.7 %, about 21 ms.
+- **Next step:** the per-call hooks (57 ms: bandAt, sqrt, log2, putVertex, the texture checks per call), then the window
+  lock in the swap (21 ms) and the copy (13 ms).
+
 ### 2026-12-15 14:59–15:04: queue 167 on gs1 (r46p, A2): PASS; no frame leaves the GPU, median 189 ms
 
 - **Run** on the gs1 boot of 14:40:50 (XenosGPU 0.0.6d2, 7,680 words). g = 165 f + `submit kernel`, h = g + `count on;census 50`.
@@ -145,7 +164,7 @@ Newest first.
 - **Census (h, frame 50):** 1,443 calls: slot 13 745, slot 18 694, clear 3, swap 1.
 - **What is left of 189 ms:** first call to end 131.6 (hooks 47.7 over 1,914 calls, GLEngine about 84), before the first
   call 28.1, the frame end 26.9 (copy 13.0, wait 7.7, build 5.5).
-- **Next step:** the lead's three checks of 14:57 toward GLEngine's time: the game's extension lines and the census
+- **Was next step:** the lead's three checks of 14:57 toward GLEngine's time: the game's extension lines and the census
   slots by name; how the App GLD receives the calls; a `sample` profile with Tiger's own tool (no Shark).
 
 ### 2026-12-15 13:22–14:44: the lead's steps 1 to 4 built (r46n, r46o, r46p); queue 167 written for the gs1 boot
