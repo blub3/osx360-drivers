@@ -14,10 +14,17 @@
 typedef struct {
   io_connect_t connection;
   volatile uint32_t *fence;          /* fence page, read-only: word 0 = last completed sequence */
+  uint32_t submitWords;              /* A1: the most words one submit may have; read it with xenos_submit_words */
 } XenosClient;
 
 
+/* Also reads the kernel's XenosGPUSubmitWords (A1, decision 50): its value, at most kXenosCheckLimitWords; absent or below
+   kXenosCheckMaxWords (a kernel without A1): kXenosCheckMaxWords, 4,096, which every XenosGPU takes. */
 kern_return_t xenos_open(XenosClient *client);
+/* The most words one xenos_submit may have on this kernel: 4,096 to 7,680. A client not opened by xenos_open: 4,096. */
+uint32_t xenos_submit_words(const XenosClient *client);
+/* The rule above, for a property found (1) or not (0) with its value; for tests. */
+uint32_t xenos_submit_words_for(int found, long long value);
 void xenos_close(XenosClient *client);
 kern_return_t xenos_alloc(XenosClient *client, uint32_t bytes, XenosBuffer *buffer);
 /* Decision 21 (measurement only): with a clock set, every allocation adds the seconds of its kernel call (the heap, zeroing)
@@ -32,7 +39,9 @@ kern_return_t xenos_screen(XenosClient *client, uint32_t operation, uint32_t arg
 kern_return_t xenos_pointer(XenosClient *client, uint32_t operation, uint32_t xy, uint32_t wh, uint32_t *value);
 kern_return_t xenos_unmap(XenosClient *client, XenosBuffer *buffer);
 kern_return_t xenos_free(XenosClient *client, XenosBuffer *buffer);      /* unmaps first */
-/* Submits words already written at byte offset in buffer. reason and word explain a refusal. */
+/* Submits words already written at byte offset in buffer. reason and word explain a refusal. More words than
+   xenos_submit_words: kIOReturnBadArgument with reason 0 and word 0, as the kernel answers it, but without a kernel call
+   (so LastRefusal is not changed either). */
 kern_return_t xenos_submit(XenosClient *client, const XenosBuffer *buffer, uint32_t offset, uint32_t words,
                            uint32_t *sequence, uint32_t *reason, uint32_t *word);
 /* After a refused submit: why (kXenosCheck*), where, and the offending value. */
