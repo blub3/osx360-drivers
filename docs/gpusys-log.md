@@ -10,6 +10,24 @@ and `xenos_types.h`, the archive's plist keys of the two Xenos kexts, and `docs/
 
 Newest first. Clock times from `date`.
 
+## 2026-12-15, 18:05 to 18:08: question (c), first part: our accelerator's registry against a real Quartz Extreme Mac
+
+- New read-only reader `XenosAccel/test/accel-values.c` (G5 `accel/accel-values` `781283fa`): every property of each
+  framebuffer and of its accelerator, with values. Run on the G5 (Leopard 10.5.8, GeForce: a real Mac, but not 10.4)
+  and, as a look, on the `gs1` boot of 17:58 at 18:06:50 (raw: `gpu-work/gpusys-accel-values-gs1.txt`).
+- **Differences, ours against the G5's NVKernel:**
+  1. `IOServiceMatching("IOAccelerator")` finds **0** services on the Xbox, 1 on the G5. IOAccelFindAccelerator still
+     finds XenosAccel through `IOAccelTypes`. The cause (no `registerService`, or the matching category) is not checked.
+  2. `AccelCaps` is **data** `<00000001>` on ours, a **number 3** on the G5. What bit 2 means is not known.
+  3. The G5's accelerator also carries `IOAccelRevision` 2, `IOCFPlugInTypes` and `IOMatchCategory` "IOAccelerator";
+     ours has them only on the framebuffer, or not at all. Ours hangs under IOResources, not under the GPU's PCI device.
+  4. The G5's accelerator has its user clients as children (NV2DContext, NV30GLContext, NV40Surface) and a
+     `SurfaceList` with each surface's pid. Ours had no child at 18:06 (level 2 off).
+  5. The same on both: `IOAccelTypes`, `IOAccelIndex` 0, `IOFramebufferOpenGLIndex` 0, `IOAccelRevision` 2 on the
+     framebuffer.
+- Not done yet (usage limit): public 10.4 dumps (ATI and NVIDIA) and Apple's source for who chooses a program window's
+  bind type.
+
 ## 2026-12-15, 18:00 to 18:03: XFT3's Tiger check PASS on gs1; fs-test no longer waits uninterruptibly; row 175's criteria in numbers
 
 - **Part 0 of XFT3, twice on the `gs1` boot of 17:58** (the lead's slot: "take the free desk"), under gpusys's claim,
