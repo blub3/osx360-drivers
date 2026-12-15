@@ -30,7 +30,11 @@ extern "C" {
 #endif
 
 enum {
-  kXenosCheckMaxWords = 4096,        /* one submission: 16 KiB of commands */
+  kXenosCheckMaxWords = 4096,        /* one submission every XenosGPU takes: 16 KiB of commands. A program sends
+                                        more only when the kernel's property XenosGPUSubmitWords says so
+                                        (docs/gpusys-larger-submission.md, section 6) */
+  kXenosCheckLimitWords = 7680,      /* the longest buffer the check reads: 30 KiB (A1, decision 50); XenosGPU
+                                        publishes what it takes, at most this, as XenosGPUSubmitWords */
   kXenosCheckFetchWords = 192,       /* 32 fetch constants of 6 words */
   kXenosCheckAluWords = 2048,
   kXenosCheckBoolWords = 8,
@@ -40,7 +44,8 @@ enum {
 /* Why a command buffer was refused (also in XenosGPUProtocol.h for the tools). */
 enum {
   kXenosCheckOK = 0,
-  kXenosCheckTruncated = 1,          /* a packet runs past the end of the buffer */
+  kXenosCheckTruncated = 1,          /* a packet runs past the end of the buffer, or the buffer is longer
+                                        than kXenosCheckLimitWords */
   kXenosCheckPacketType = 2,         /* type 1 packet, or type 3 with predicate bits */
   kXenosCheckOpcode = 3,             /* type 3 opcode not allowed */
   kXenosCheckRegister = 4,           /* register not allowed */
