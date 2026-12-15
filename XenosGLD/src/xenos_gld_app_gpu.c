@@ -389,6 +389,12 @@ static int fullScreenFrame(uint32_t width, uint32_t height) {
   if (kr != KERN_SUCCESS) { fsState = -1; note("app fullscreen present failed", (uint32_t)kr, fsFrames); return 0; }
   fsBack = next;
   fsFrames++;
+  if (fsFrames == 1) {                               /* 2: shown (gpusys: any client may ask) */
+    uint32_t status = 0;
+    const kern_return_t s = xenos_screen(&client, kXenosGPUScreenStatus, 0, &status);
+    note("app fullscreen first frame, status", (uint32_t)s, status);
+  }
+  if (fsFrames % 300 == 0) note("app fullscreen frames", fsFrames, 0);
   return 1;
 }
 
