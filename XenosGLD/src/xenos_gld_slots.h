@@ -36,6 +36,8 @@ void xenos_gld_slots_forget(uint32_t context);
 /* S lines for every slot whose count changed since the last report. */
 void xenos_gld_slots_report(void);
 /* The counts (for the tests). */
+/* r46q: how many dispatch updates read a known table directly (no kernel call) */
+uint32_t xenos_gld_slots_direct_reads(void);
 uint32_t xenos_gld_slots_count(uint32_t slot);
 
 /* G-07's app glue: the stock function of a context's slot (NULL if the context's slots are not taken). */

@@ -9,6 +9,8 @@
 #include "xenos_gld_slots.h"
 #include <stdio.h>
 #include <string.h>
+#include <sys/mman.h>
+#include <unistd.h>
 
 static unsigned checks, failures;
 static void expect(int ok, const char *what, long a, long b) {
@@ -134,6 +136,8 @@ int main(void) {
   expect(AT(F11, 1)(1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11) == s11(1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11), "update: the others kept", 0, 0);
   xenos_gld_slots_take(0x5000, table);
   expect(lineLike("D taken 5000 1 0") != NULL && lineCount == 1, "taking again changes nothing", (long)lineCount, 0);
+  /* r46q: the first take read the whole table by kernel reads; the two updates of it read it directly */
+  expect(xenos_gld_slots_direct_reads() == 2, "r46q: updates of a known table read directly", (long)xenos_gld_slots_direct_reads(), 2);
 
   /* a second context gets its own stubs, with its own functions in the same slot */
   memset(other, 0, sizeof other);
@@ -168,6 +172,36 @@ int main(void) {
   lineCount = 0;
   xenos_gld_slots_report();
   expect(lineLike("S slot ffffffff 1") != NULL, "lost calls reported", 0, 0);
+
+  /* r46q: a table that ends 8 words before unreadable memory is read word by word every time (a direct read would fault
+     here), its 8 words taken; the same context's table moved to readable memory is then read whole and remembered */
+  {
+    const long page = sysconf(_SC_PAGESIZE);
+    uint8_t *m = mmap(NULL, (size_t)page * 2, PROT_READ | PROT_WRITE, MAP_ANON | MAP_PRIVATE, -1, 0);
+    uint32_t *shortTable, before;
+    static uint32_t moved[XGS_SLOTS];
+    expect(m != MAP_FAILED && mprotect(m + page, (size_t)page, PROT_NONE) == 0, "r46q: a guard page", 0, 0);
+    shortTable = (uint32_t *)(m + page) - 8;
+    memset(shortTable, 0, 8 * 4);
+    shortTable[0] = (uint32_t)(uintptr_t)s8;
+    shortTable[7] = (uint32_t)(uintptr_t)s0;
+    xenos_gld_slots_forget(0x9000);
+    before = xenos_gld_slots_direct_reads();
+    xenos_gld_slots_take(0xa000, shortTable);
+    shortTable[0] = (uint32_t)(uintptr_t)alt8;
+    xenos_gld_slots_take(0xa000, shortTable);
+    expect(xenos_gld_slots_direct_reads() == before, "r46q: a short table never read directly", (long)xenos_gld_slots_direct_reads(), (long)before);
+    expect(isStock(shortTable[0]) == 0 && ((F8)(uintptr_t)shortTable[0])(1, 2, 3, 4, 5, 6, 7, 8) == alt8(1, 2, 3, 4, 5, 6, 7, 8) &&
+           isStock(shortTable[7]) == 0, "r46q: a short table's words taken", 0, 0);
+    moved[0] = (uint32_t)(uintptr_t)s8;
+    xenos_gld_slots_take(0xa000, moved);
+    xenos_gld_slots_take(0xa000, moved);
+    expect(xenos_gld_slots_direct_reads() == before + 1 && isStock(moved[0]) == 0, "r46q: a moved table read whole, then directly",
+           (long)xenos_gld_slots_direct_reads(), (long)before + 1);
+    xenos_gld_slots_take(0xa000, shortTable);
+    expect(xenos_gld_slots_direct_reads() == before + 1, "r46q: back to the short table: word by word again",
+           (long)xenos_gld_slots_direct_reads(), (long)before + 1);
+  }
   printf("test-gld-slots: %s (%u checks, %u failures)\n", failures ? "FAIL" : "PASS", checks, failures);
   return failures != 0;
 }

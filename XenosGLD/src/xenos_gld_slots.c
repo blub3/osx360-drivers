@@ -10,6 +10,7 @@
 typedef struct {
   uint32_t context;                                  /* 0: free */
   int tableLogged;
+  const uint32_t *readable;                          /* r46q: a table read whole before, so read directly */
   XenosGLDFunction original[XGS_SLOTS];
 } Context;
 
@@ -19,6 +20,7 @@ static pthread_mutex_t lock = PTHREAD_MUTEX_INITIALIZER;
 static int32_t counts[XGS_SLOTS], lost;
 static uint32_t reported[XGS_SLOTS], lostReported, lastReport;
 static int fullLogged;
+static uint32_t directReads;
 
 void xenos_gld_slots_setup(const XgsHooks *h) { hooks = *h; }
 
@@ -56,6 +58,8 @@ void xenos_gld_slots_report(void) {
   if (hooks.microseconds) lastReport = hooks.microseconds();
   pthread_mutex_unlock(&lock);
 }
+
+uint32_t xenos_gld_slots_direct_reads(void) { return directReads; }
 
 uint32_t xenos_gld_slots_count(uint32_t slot) { return slot < XGS_SLOTS ? (uint32_t)counts[slot] : (uint32_t)lost; }
 
@@ -116,11 +120,21 @@ void xenos_gld_slots_take(uint32_t context, uint32_t *table) {
     return;
   }
   c = (unsigned)(x - contexts);
-  /* the table as far as it can be read (it may end before XGS_SLOTS words, at the end of its memory) */
-  for (n = 0; n < XGS_SLOTS; n++) {
-    if (vm_read_overwrite(mach_task_self(), (vm_address_t)(uintptr_t)(table + n), 4, (vm_address_t)(uintptr_t)&words[n], &got) ||
-        got != 4)
-      break;
+  /* the table as far as it can be read (it may end before XGS_SLOTS words, at the end of its memory). r46q (queue 169:
+     the 64 single reads were 41 % of Quake 3's main thread, as GLEngine updates the dispatch at most glBegin and glClear
+     calls): a table this context had read whole before is read directly, as it is written below anyway; a new or short
+     table is read word by word as before, and a whole one is then remembered. */
+  if (table == x->readable) {
+    memcpy(words, table, sizeof words);
+    n = XGS_SLOTS;
+    directReads++;
+  } else {
+    for (n = 0; n < XGS_SLOTS; n++) {
+      if (vm_read_overwrite(mach_task_self(), (vm_address_t)(uintptr_t)(table + n), 4, (vm_address_t)(uintptr_t)&words[n],
+                            &got) || got != 4)
+        break;
+    }
+    x->readable = n == XGS_SLOTS ? table : NULL;
   }
   if (!x->tableLogged) {
     uint32_t line[1 + XGS_SLOTS];
