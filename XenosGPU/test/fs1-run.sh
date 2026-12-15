@@ -21,10 +21,11 @@ HEALTH=${FS1_HEALTH:-$here/../../tools/host/xbox-health.sh}
 S="$SSH -o IgnoreUnknown=UseKeychain -o BatchMode=yes -o ConnectTimeout=15"
 D=/tmp/osx360-gpusys-fs1
 TOOL=4d021f8559be2cd6ceb06177e819402d
+VERSION=${FS1_VERSION:-0.0.6d3}           # XenosGPU of the test entry: ft1 0.0.6d3, ft2 0.0.6d4 (the signed-time fix)
 case $step in
   --dry)
     echo "DRY: every step: desk status (stop on quiet=yes by another), 'desk.sh check gpusys' (stop unless gpusys holds it)"
-    echo "DRY: boot: kextstat (XenosGPU 0.0.6d3), copy g5:~/osx360-build/gpusys/fs1/fs-test ($TOOL) to xbox:$D, fs-test --property"
+    echo "DRY: boot: kextstat (XenosGPU $VERSION), copy g5:~/osx360-build/gpusys/fs1/fs-test ($TOOL) to xbox:$D, fs-test --property"
     echo "DRY:   (exit 0: XenosGPUFullScreenTest and XenosGPUScreenTest true), WindowServer's PID to $OUT/ws-pid.txt, health"
     echo "DRY: short 120 s, compare 120 s, kill 240 s, stall 60 s, long 700 s: 'sudo ./fs-test MODE' in $D under that limit,"
     echo "DRY:   system.log's XenosGPU lines of the step, WindowServer's PID before and after, the step's criteria"
@@ -62,7 +63,7 @@ EOT
   bash "$HEALTH" "$OUT/health-$step.txt" > "$OUT/health-$step.out" 2>&1
   grep -e 'HEALTH' -e 'crash logs' "$OUT/health-$step.out" "$OUT/health-$step.txt" 2>/dev/null | sed 's/^[^:]*://' | sort -u >> "$R"
   cat "$R"
-  crit "XenosGPU 0.0.6d3"   "grep -q '^kext: fish.goldfish64.osx360.XenosGPU (0.0.6d3)' $R"
+  crit "XenosGPU $VERSION"   "grep -q '^kext: fish.goldfish64.osx360.XenosGPU ($VERSION)' $R"
   crit "health"             "grep -q 'HEALTH PASS' $R"
   if [ "$step" = boot ]; then
     crit "fs-test copied"   "grep -q 'tool: $TOOL' $R"
