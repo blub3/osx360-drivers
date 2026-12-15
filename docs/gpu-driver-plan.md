@@ -240,6 +240,18 @@ Newest first.
   the clock gone from the game thread's sample (4 % -> 0.2 %); publish unchanged (lwsync no gain). One logger UWAIT
   (22:31:01 to :11, mid-demo, no pause in the GLD log): the present thread's flip IOSleep, as row 193.
 - Full-screen line over the demo: 118 -> ... -> 42 -> 35 -> 34 -> **32** ms.
+- **r48h** (`01bb01b`): the queue's publish without its second sync (the player's sleep a 1 ms timed wait). **Row 198**
+  (PASS, no gain): 22.7 fps, 34 ms over 300 to 1260, 32 over all. publish 5.1 -> 1.8 % and the GLD's per-call share
+  31.6 -> 26.5 % of the game thread, but the frame time unchanged; the game thread waits 1.2 % now: the game thread and the
+  two raster threads are about balanced on the three processors (the presenter and Quake's sound share them).
+- **Stopped for the night 22:4x** (the lead's orders: stop cleanly when the gains run out; the Xbox is shut down
+  tomorrow). The speed line: `raster pair` on r48h, 22.7 to 22.9 fps on the full screen (row 188's play conf: 11.9).
+- **Next step:** (1) for the owner's return: the play row (183) re-frozen with r48h, `raster pair`, `present thread`,
+  `lod gpu`, without `hide window` and `times on` (row 192's lesson: run it as a demo first). (2) The next speed lever is
+  the balance on three processors: a profile of all threads together (the sample of row 198 has them) to see which
+  processor is the limit; Quake's VM (24 %) is the game's (no compiler in this build, no native bundles). (3) For
+  `gpusys`: the flip IOSleep as an interruptible sleep (three logger alerts tonight, none a stall). (4) The branch for
+  the lead: r48a to r48h, with rows 189 to 198.
 
 ### 2026-12-15 18:39–19:11: Quake 3 on the whole screen (r46v, r46w; rows 177, 178)
 
