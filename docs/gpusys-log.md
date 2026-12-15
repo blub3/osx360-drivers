@@ -10,6 +10,44 @@ and `xenos_types.h`, the archive's plist keys of the two Xenos kexts, and `docs/
 
 Newest first. Clock times from `date`.
 
+## 2026-12-15, 18:36 to 18:46: 0.0.6d6 built (the user key, attach again, named calls); XFT4 checked on the G5; queue row 176
+
+The lead's GO of 18:36 (decision 59). Commit `6c29764`. Host lane only; nothing staged, nothing on the Xbox.
+
+- **Item 1, the key `XenosGPUFullScreenUser`.** With it, a client whose task's uid has an entry
+  (`kIOConsoleSessionUIDKey`) in the registry root's `IOConsoleUsers` list may attach. That is Tiger's
+  `kIOClientPrivilegeLocalUser`, read in xnu-792.25.20's `IOUserClient::clientHasPrivilege` through the web reader
+  (public source, nothing saved).
+  - It admits a user logged in at the login window, on the console or switched out: any process of that uid, an SSH
+    login of the same user included.
+  - Root is admitted as before. Any other uid is refused.
+  - The rule is `xenosFullScreenMayAttach`; the host checks cover 4 cases. The kernel logs each such attach.
+  - It is the same `clientHasPrivilege` call as before: the 418 imports are 0.0.6d5's.
+- **Item 6, attach again after a watchdog end: no kernel change.**
+  - After the end the client loses its calls (`_scanoutTestOwner` NULL). `reapScanoutTest` frees the lease once the way
+    back is done and the fence has passed; the next attach is taken as any other.
+  - The lead's preference holds: every attach keeps the 3 s watchdog, so the desktop is back by itself within seconds of
+    the last present. A 30 s watchdog would let a stuck game stand that long.
+  - fs-test's mode `again` shows it on the Xbox.
+- **Item 7:** `xenos_fullscreen_attach`, `_present`, `_detach` and `_status`; fs-test uses them.
+- **fs-test `b35b264b`:**
+  - `memcpy [FRAMES] [1920|960]`: drawn in ordinary memory, then one memcpy into the source, timed apart.
+  - `again [FRAMES]`.
+  - `user [FRAMES]`: not as root; it needs the key.
+  - The step script has steps memcpy, memcpyh, again and user. user runs without sudo.
+- **Item 5:** a note with numbers in `docs/gpusys-fullscreen-next.md`, no build. A third buffer would lift scaled from
+  30/s to at least 36/s and copy not at all [inference]. It costs 8 MiB of contiguous memory; where from is not known.
+- **G5, from clean:**
+  - XenosGPU `c3cb64a8`, 339,972 bytes, no warnings.
+  - `XFT4.MKE` `f6d484cd`, 500,064 bytes = XGS1 with only XenosGPU replaced. Plist `2f0ba912`; plist-keys.py against
+    XFT3's shows CFBundleVersion and `XenosGPUFullScreenUser` only.
+  - The G5's mkextunpack: 20 files each; only XenosGPU's two differ.
+- **Dry runs behind fakes:**
+  - `fs4-part0.sh`: 12 of 12 PASS; FAIL with XFT3's plist (no key).
+  - The new steps PASS. user FAILs without the kernel's user line; again FAILs with 0 steps back.
+- **Queue row 176** (entry `ft4`, `FT4.ELF` = `L3T.ELF` with `XL3S.MKE` changed to `XFT4.MKE`): WRITTEN, NOT STAGED.
+  Part 0 is not run yet (the Xbox is `gpu`'s for the evening and the night).
+
 ## 2026-12-15, 18:40 to 18:37: question (c), second part: a public ATI dump; what the published source decides
 
 - **A public ATI dump** (`johannes.sipsolutions.net/PowerBook/ioreg/`, read through the web reader, nothing saved):
@@ -637,10 +675,12 @@ Nothing on the Xbox was changed; one look found no "native HDMI" line in its sys
 
 ## Next step
 
-Row 175 is done (P1 to P6 PASS, 0 stall logger alerts; the 30 fps rule not met). The list for gpu is
-`docs/gpusys-fullscreen-next.md`; its 0.0.6d6 proposal waits for the lead. Question (c) is answered (above); its test
-build (XenosAccel registered as an "IOAccelerator", the keys on the accelerator, AccelCaps as a number) waits for the
-lead's word and for `gpu`'s reading of libGLSystem's bind type.
+XFT4's part 0 on a `gs1` boot (`XenosGPU/test/fs4-part0.sh --run`, about 1 minute, from a frozen copy) as soon as the desk
+is free, by 12-16 morning at the latest. Then tell the lead "XFT4 checked". Row 176's sitting needs the owner at the
+console on 12-16, before the Xbox is shut down for the week. Steps from a frozen `fs1-run.sh` with
+`FS1_VERSION=0.0.6d6 FS1_TOOL=b35b264bc2fa3cfe695ab6c5abc0be9d FS1_TOOLPATH=fs4/fs-test`.
+
+(c) is answered (18:40 entry). Its test build waits for the lead and for `gpu`'s reading of libGLSystem's bind type.
 
 Also open: fix `gs1-part0.sh`'s ioreg line for any repeat of part 0. Tiger's ioreg has no `-r` or `-d`, and it stops at
 the IODTNVRAM entry before XenosGPU anyway: rely on the tool's own registry read. For any repeat of row 170: a count of
