@@ -259,3 +259,115 @@ what its authors implemented, not what the chip does; it is marked **[Xenia]**.
 - **If it is not:** a smaller route keeps the window drawable and has the chip write into the locked backing store. That
   saves only the copy (6 %), not the lock (10 %). It would need the kernel to wire a program's pages for the chip, which
   XenosGPU's client has no method for today [source: its method table].
+
+## 6. A Linux driver's rules, and switching the scan-out address (the lead's two items after decision 54)
+
+Read on 2026-12-15, nothing saved or run:
+- `github.com/arelyx/xenos-linux-gpu` at `e7a8941`: `docs/hardware-rules.md`, `docs/glamor.md`,
+  `kernel/xegpu/xegpu.c`, `kernel/xegpu/xenos_drm.c`.
+- libxenon `6be28d94`: `drivers/xenos/xenos.c` and `xenos.h`.
+- Our XenosGPU and the check at `13ae473`.
+
+Marks: [source] is read in source, [theirs] is their measurement as their page states it, [inferred] is our
+inference.
+
+**The project exists.** It is a Linux kernel module (`xegpu.ko`, libxenon's GPU code in a kernel module) plus Mesa's
+freedreno a2xx with a Xenos variant, on a Trinity slim. Its README says three things to weigh: the code was written by an
+AI agent and not reviewed; its "hardware rules" are "measurements on one console, not documentation"; and where a rule
+says something is impossible, it means "we didn't find a way".
+
+### 6.1 Its rules against ours
+
+| Their rule (`hardware-rules.md`) | Ours | Kept? |
+| --- | --- | --- |
+| 3. ALU constants only in whole 16-constant blocks (64 dwords); 3 constants wedged the GPU [theirs] | The kernel writes no ALU constants: every `SET_CONSTANT` it sends is a register or a fetch constant (`XenosGPU_Ring.cpp`, `XenosGPU_Submit.cpp:180`). The check accepts any ALU range inside the file (`XenosCommandCheck.c:323-324`) [source] | Kernel: yes. Check: **no** |
+| 4. Fetch constants only in whole 6-dword groups. A 2-dword write did **not** hang; later resolves "wrote nowhere" [theirs]. The outside answer's "the command processor stops silently" is their rule 3, not 4 | The kernel's two fetch writes are whole groups (`XenosGPU_Ring.cpp:357-366`, `:476-483`, the comment there says the SQ latches the group), and the prefix zeroes all 32 groups (`XenosGPU_Submit.cpp:180-183`). The check accepts a part of a group (`XenosCommandCheck.c:325-333`) [source] | Kernel: yes. Check: **no** |
+| 11. Nothing smaller than 8 x 8: render target, tile, screen scissor, window scissor; else a wedge. 15: resolves write 32 x 32 tiles [theirs] | The kernel draws and resolves the whole display, 32-aligned (`XenosGPU_Ring.cpp:471-473`). The check rounds the destination to 32 and bounds the scissor by it, but has no minimum (`XenosCommandCheck.c:138-163`) [source] | Kernel: yes. Check: **no minimum** |
+| 12. No copy-destination offset: a bin not at (0, 0) resolved to the corner [theirs] | The check forces `PA_SC_WINDOW_OFFSET` and `RB_COPY_DEST_PIXEL_OFFSET` to 0 (`XenosCommandCheck.c:260-262`) [source]. It agrees with the lead's verdict on 5.C | yes |
+| 17 and 24. After a resolve: `CACHE_FLUSH`, `COHER_STATUS_HOST` 0x03000100, a wait, else "the fence can pass before the pixels reach memory" [theirs] | The present's resolve has none (`XenosGPU.cpp:369-378`). It is shown without a fence, so at worst part of one frame is old [inferred]. A client may send them (`XenosCommandCheck.c:400-408`) [source] | Present: no; matters only for a flip after a fence (6.2) |
+| 18. Fence: `WAIT_UNTIL` idle plus `MEM_WRITE`; `EVENT_WRITE_SHD` with `CACHE_FLUSH_TS` wedged the memory hub [theirs] | Our fence is exactly that (`XenosGPU_Submit.cpp:187-198`). The check allows only `EVENT_WRITE` `CACHE_FLUSH`(`_AND_INV`) and refuses every other opcode, 0x58 and 0x59 included (`XenosCommandCheck.c:400-402`, `:414`) [source] | yes |
+| 19. Indirect buffers nest two deep at most [theirs] | We send none; the check refuses 0x3F [source]. Proposal (d) is one level: ring to buffer. Their kernel submits every batch that way: 3 ring words, up to 0xFFFFF words a batch, a 32 KiB ring (`xegpu.c:61`, `:278`, `:325`) [source] | n/a |
+| 20. The fence interrupt is raised by `CP_INTERRUPT` opcode 0x40 with `CP_INT_CNTL` = RB_INT; Xenia's 0x54 raised nothing [theirs] | We send no interrupt packet. The debug interrupt only registers 0x58 and acknowledges (`XenosGPU_Debug.cpp:209-246`). Their registers (`CP_INT_CNTL` 0x07C8, `RBBM_INT_STATUS` 0x0ED4, `ACK` 0x0ED8) are ours [source: `xegpu.c:75-80`, ours `XenosGPU_Debug.cpp:20-25`] | not used; for E-04 |
+| 21. `RBBM_SOFT_RESET` bit 8 takes the console down; bit 0 (CP) recovers a stuck command processor; the other bits are each safe; a runaway shader still needs a power cycle [theirs] | Our 3D reset writes 0x8064 and 0x11800: neither has bit 0 or bit 8 (`XenosGPU_Ring.cpp:517-521`). Our "all ones hangs the console" (2026-11-25) fits their bit 8. The outside answer's "no reset without a power cycle" is too strong: their CP-only reset worked | yes; bit 0 unused |
+| 22. MMIO only as aligned 32-bit accesses [theirs] | The debug read refuses unaligned offsets (`XenosGPU_Debug.cpp:29`) [source] | yes |
+| 2. After libxenon's `Xe_Init`, pixel shaders get 16 GPRs (`SQ_GPR_MANAGEMENT` 0x70100); a 17th wedges; a direct MMIO write to it had no effect, only the ring form worked [theirs] | Our one write is MMIO, in `libxenonInit1` (`XenosGPU_Ring.cpp:817-819`), behind `XenosGPUXeInit1`. That key is not in the default's plist [source: `XL3S.MKE`'s XenosGPU plist]. We read 0x00070100 there once after libxenon's stream (b17, 2026-12-06, `docs/gpu-driver-plan.md:2213`) [measured by us]. On `l3s` the value is **not known**; a read of 0x3400 through the debug client would show it | not known |
+| 40. With the split VS base 0x20 / PS base 0x120, size 0xE0, a pixel shader's relative (a0) constant reads returned nothing; 0 / 0x100 with 256 each worked [theirs] | The kernel sets exactly the first split (`SQ_VS_CONST` 0x00100020, `SQ_PS_CONST` 0x000E0120, `XenosGPU_Ring.cpp:400-401`) after every batch. A client may set its own (`XenosCommandCheck.c:54`) [source] | matters only if a GLD pixel shader indexes constants: `gpu`'s to say |
+
+Their rules on shaders, vertex fetch, blend, formats, textures and depth (5 to 10, 13 to 16, 23, 25 to 39, 41, 42) are
+the GLDs' (`gpu`'s). The check does not model them.
+
+**About a present under long batches** [source]:
+- Their display update (a recorded libxenon blit through the same ring) waits up to 500 ms for its fence
+  (`xenos_drm.c:155-159`). After one failure it falls back to the processor's copy for good (`:352-356`).
+- A full-screen GL buffer is shown by writing the scan-out address, with no GPU work at all (`:313-328`).
+- Nothing else keeps a present going while a batch runs. They never needed it: their ring holds only pointers.
+
+### 6.2 Switching the scan-out address instead of copying
+
+**What libxenon and the Linux driver do** [source]:
+- libxenon writes `D1GRPH_PRIMARY_SURFACE_ADDRESS` (0x6110) and 0x2840 only when it sets a mode
+  (`xenos.c:366-384`, `:468`). In the mode setting it brackets them with `D1GRPH_UPDATE` (0x6144, `xenos.h:26`) = 1
+  before and 0 after, and sets `D1GRPH_FLIP_CONTROL` (0x6148) to 1 (`xenos.c:395`). That is "set once".
+- The Linux driver writes 0x6110 alone at each update that shows a full-size tiled GL buffer: no 0x2840, no lock, no
+  wait for the blank (`xenos_drm.c:313-328`). The front buffer is scanned out in place under X (`glamor.md`, line 17).
+
+**We already have both kinds of flip** [source]:
+- **Page flips at the blank** (`XenosGPU_Flip.cpp:47-145`), a debug switch with a time limit:
+  - the present draws into the buffer not shown;
+  - in the first 12 blank lines, with interrupts off, it writes 0x2840 and 0x6110, applies with 0x60EC, and checks the
+    result;
+  - it waits while 0x6144 bit 0 is set but never writes 0x6144 (`:60`).
+- **The screen surface** (B-01), which is level 2's:
+  - The second scan-out buffer (`0x0F800000`, 1920 x 1080 only, `XenosGPUDebugProtocol.h:33-35`) is granted to one
+    client as its resolve target.
+  - It is shown by one flip once the client's fence has passed. That flip does not wait for the ring to drain (b07,
+    `XenosGPU_Flip.cpp:168-187`).
+  - The flip back is `flipOff` (`:205-238`).
+  - Measured by us (2026-12-04, `docs/gpu-driver-plan.md:3041`): shown after 2 frames (18 ms); 39,555 presents in
+    660 s; 10 of 10 kills with the desktop back after 0 ms.
+
+**Would a flip between two resolved buffers remove the skipped present ticks? No** [inferred from source]:
+- A tick is skipped because the next present needs the GPU, to draw and resolve, while the ring still holds a batch.
+  The flip present has the same gate (`XenosGPU.cpp:400`, `:429`; `XenosGPU_Flip.cpp:112`, `:138`).
+- The chip runs one ring in order, so nothing can be drawn while a batch runs, flipped or not. A flip removes tearing,
+  not this wait.
+- The gaps shrink only in two ways:
+  - **Shorter batches on the GPU:** the kernel's time split, decision 53.
+  - **A present queued behind the batch:** gate it on the last present's fence instead of an empty ring. That saves at
+    most the rest of one tick (15 ms) after each batch, and shows nothing during it.
+
+**What a full-screen program's picture would need**, shown as the Linux driver shows a GL buffer
+[inferred, each from the source named]:
+1. **The right buffer.** Its last resolve goes into a buffer the display reads as it is: the display's size (1920 x 1080
+   today, since `tiledTestMode` allows only that), tiled, in the scan-out's byte order (`RB_COPY_DEST_INFO` 0x1000A80,
+   `XenosGPU_Ring.cpp:451`). The screen surface is such a buffer. A program would need the grant instead of
+   WindowServer's GLD, since there is one grant. At another size the display's scaler is needed: **not known** on
+   this chip.
+2. **The pixels in memory before the flip:** a fence after the resolve, as b07 waits for, and before it their rule 17's
+   cache flush and wait. Our present never sends them.
+3. **No second writer.** Proposal (f) applies: the pointer's re-present draws into the shown surface
+   (`XenosGPU.cpp:406`), so it would land in the game's picture. While the surface is shown, the tick resolves the
+   desktop elsewhere (`XenosGPU.cpp:398`).
+4. **Two buffers for the program**, or it tears while drawing into the shown one, as the GLD does today. That means two
+   1920 x 1080 x 4 buffers (8.3 MB each, about 16.6 MB together). While the program covers the screen, the
+   desktop's buffer could be one of them. The second fixed buffer is the only other one today.
+5. **Back to the desktop** when the program ends, crashes or leaves full screen: the grant's end at close and
+   `flipOff`, as for B-01.
+
+A windowed program is not helped: the display shows one surface, and a window has to be composited into it (question 3).
+
+**Proposals added (nothing built):**
+- **(g) The check: three rules from 6.1, as one `shared:` change.**
+  - Rules: ALU constants only as whole aligned 64-dword blocks; fetch constants only as whole 6-dword groups; no
+    surface, scissor or resolve smaller than 8 x 8.
+  - Only after `gpu` shows that its GLDs keep them: a refused batch turns its drawing off.
+  - First run recorded batches through the new check on the host.
+- **(h) Two facts before any shader grows.**
+  - `SQ_GPR_MANAGEMENT` on the default: a look, reading 0x3400.
+  - From `gpu`: its pixel shaders' register counts, and whether any pixel shader indexes constants.
+- **(i) For E-04:** the interrupt packet is `CP_INTERRUPT` 0x40 with `CP_INT_CNTL` RB_INT [theirs]. Still after the
+  question of which thread receives 0x58 (e).
+- **(j) The present gated on its own fence, not on an empty ring.** Measure the gaps of part 1b again. This goes before
+  any flip work; a flip does not shorten them.
+- **(k) A full-screen program by the screen surface's grant**, with the five conditions above. Only after question 3
+  shows what WindowServer does with a program's window, and only for programs at the display's size.

@@ -10,6 +10,22 @@ and `xenos_types.h`, the archive's plist keys of the two Xenos kexts, and `docs/
 
 Newest first. Clock times from `date`.
 
+## 2026-12-15, 15:57 to 16:04: a Linux driver's rules; switching the scan-out address (section 6)
+
+- The lead's two items after decision 54, read in source, nothing saved or run: `github.com/arelyx/xenos-linux-gpu`
+  at `e7a8941` (exists: a Linux kernel module plus Mesa, AI-written, unreviewed, its rules measured on one Trinity),
+  libxenon `6be28d94`, our XenosGPU and the check. Section 6 of `docs/gpusys-app-present.md`.
+- Their rules against ours: the kernel keeps 3, 4, 11, 12, 18, 21, 22. The check does not keep 3 (ALU constants
+  in whole 16-blocks), 4 (fetch constants in whole 6-word groups; a part did not hang there, resolves went nowhere)
+  or 11 (nothing under 8 x 8). Not known on `l3s`: `SQ_GPR_MANAGEMENT` (16 pixel registers after libxenon's stream).
+  The kernel sets the constant split with which they saw a pixel shader's relative reads fail. Their CP-only reset
+  (bit 0) recovered a stuck command processor; the outside answer's "no reset without a power cycle" is too strong.
+- Scan-out: libxenon sets the address once, at the mode, inside `D1GRPH_UPDATE` 1/0; the Linux driver writes it alone
+  to show a full-size GL buffer. We already flip at the blank (debug) and show the screen surface by a flip after the
+  client's fence (B-01). A flip does not remove the skipped ticks (the same ring gate); a present gated on its own
+  fence saves at most one tick after a batch. A full-screen program's picture needs five things (6.2).
+- Proposals (g) to (k) added.
+
 ## 2026-12-15, 15:41 to 15:56: the surface log built (decision 54); archive checked by Tiger; queue row 170
 
 - The lead's order (decision 54, step 2): a logging-only XenosAccel behind a key, off by default. Commit `575068e`
@@ -313,7 +329,8 @@ Newest first. Clock times from `date`.
 ## Next step
 
 Wait for the lead's check of the surface log's archive (`9ecca299…`) and of the name `XSL1.MKE`; the lead stages it
-and puts row 170 to the owner. At the sitting: the run sheet of row 170, then read the XenosAccel lines. The proposals of
+and puts row 170 to the owner. Section 6 (the Linux driver's rules, the scan-out address) waits for the lead's reading;
+(g) and (h) need `gpu`'s answers first. At the sitting: the run sheet of row 170, then read the XenosAccel lines. The proposals of
 decision 53 (the kernel's time split, a short poll in `waitFence`, a present tick retried soon) and (d) to (f) wait for
 the lead's word and the next kernel build.
 
