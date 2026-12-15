@@ -384,7 +384,8 @@ Marks: [measured], [read], [inferred], [unknown], as in `docs/input-controller-s
   - 0 post errors.
 - **The Xbox button** lit slot 0's box both times (the second wish).
 - **The quit:** Cmd-Q with Send on released everything. Put back as found; HEALTH PASS.
-- **The owner's eye:** relayed by the lead.
+- **The owner's eye:** 07:41:11 "It wrote text and moved"; 07:42:34 "Yes it shows itself and yes the light blue
+  appeared. All windows closed". Both wishes work.
 
 ## Next step
 
@@ -395,9 +396,9 @@ I1 passed (21:13, row 144). I2 ran (21:34, row 145): a pad read under Tiger; the
      was felt; the ring on Identify is not named in those words, so it stays open.
    - The two-pad row waits for a second pad: both boxes live, Identify tells them apart, one leaving leaves the other.
 2. **The morning, with the owner and one pad** (the owner went to bed at 23:18:07; no console row before):
-   - **Row 156 done:** P3 PASS (07:37:43 to 07:41:57); the inquiry found the pad that was already on. The owner's
-     eye comes from the lead.
-   - **Row 157 second:** Quake 3 with the pad.
+   - **Row 156 done:** P3 PASS (07:37:43 to 07:41:57), with the owner's eye (07:41:11, 07:42:34). Both wishes
+     work.
+   - **Row 157 next, after gpu's row 160, on the lead's word:** Quake 3 with the pad.
      - The handover as the row says: gpu starts q3.sh and releases; input claims with the purpose naming q3.sh's start
        and quit times.
      - Then `PV_P3=1 PV_TEXTEDIT=0 PV_SECONDS=360 padview-run.sh --go`.
