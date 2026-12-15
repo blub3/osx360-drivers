@@ -327,7 +327,8 @@ static int draw(uint32_t context, XenosRaster *r) {
     framesTold++;
   }
   if (conf.times) t0 = nowMicroseconds();
-  xenos_app_copy_picture(&plan, picture.cpu, (uint8_t *)(uintptr_t)d.address, d.rowBytes, conf.rowsTop);
+  if (conf.copyBlock) xenos_app_copy_picture_blocks(&plan, picture.cpu, (uint8_t *)(uintptr_t)d.address, d.rowBytes, conf.rowsTop);
+  else xenos_app_copy_picture(&plan, picture.cpu, (uint8_t *)(uintptr_t)d.address, d.rowBytes, conf.rowsTop);
   if (conf.times) {
     const uint32_t words[6] = {context, tBuild, tWait, nowMicroseconds() - t0, parts, xenos_raster_texture_bytes(r)};
 

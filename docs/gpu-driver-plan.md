@@ -133,6 +133,32 @@ The tasks of `docs/GPU-DRIVER-ROADMAP.md`. Update a row exactly as the rows abov
 
 Newest first.
 
+### 2026-12-15 07:30–08:00: queue 160 (the owner's look) ready; r46: the build timed by parts, two cuts behind switches
+
+- **The night:** the session stood from 01:12 to 07:30 (my turn ended after recording row 159 instead of going on with
+  G-2). Nothing ran in that time.
+- **Queue 160** (the owner's look at Quake 3's timedemo, r45c exactly as row 159) is written and dry-run (0 ssh calls). It
+  waits for the lead's "gpu: go" with the owner's words. The picture comparison of fixed frames is not in it: there is
+  no frame capture yet.
+- **r46** (`19fd66d`): "app build times" per GPU frame under `times on` (the textures, the texels converted, the vertices,
+  the commands, the time in plans given up, the builds again, the parts). Two switches, both off by default:
+  - `uploads once`: a frame built again with more bands does not convert its textures and write its vertices again;
+  - `convert tile`: 32x32 blocks are converted in cached memory, then stored in address order with 8-byte stores. The
+    GPU memory is mapped cache-inhibited (kIOMapInhibitCache), so the old path makes one scattered uncached store per
+    texel.
+  - Host PASS: the blocks are equal to the old conversion in every word (3,010 levels, all 720 combinations of format,
+    type, base and size; two planted bugs caught). test-raster's border and game phases with both cuts give the same
+    results as without them.
+- **Queue 161** (written, criteria first): the timedemo on r46, (a) the cuts off, (b) both on. It runs after the
+  morning's looks.
+- **Next step:**
+  1. G5 r46, then queue 161; read the parts. If the textures still lead after the cuts: a texture cache keyed by id,
+     level and revision (no conversion of an unchanged level). If the commands lead: commands built in cached memory and
+     copied, and the first plan from C's counts.
+  2. A frame capture for the picture comparison: the App GLD writes the drawable's bytes at the swap of given frame
+     numbers. That works for both renderers, since both end in the drawable. Host design first.
+  3. XR_MAX_BATCHES 512 when "too many" shows. Frame 4's margin from the measured difference.
+
 ### 2026-12-15 01:04–01:12: r45c on the G5; queue 158 and 159 PASS: Quake 3's frames on the GPU (G-1)
 
 - **G5:** r45c (`fc217d2`, App G md5 7b75ebbe): 35 PASS lines, 0 FAIL, 00:27 to 01:04.
@@ -146,7 +172,7 @@ Newest first.
   - Bands 1 to 15, the fullest band median 1,949 words, batches median 144; 97 frames built again with more bands.
   - Not faster: about 790 ms a frame, as Apple's renderer. Per GPU frame: build 320 ms on the processor, GPU wait 7 ms,
     copy 74 ms, hooks 54 ms.
-- **Next step (G-2, the processor's work per frame; host first):**
+- **Was next step (G-2, the processor's work per frame; host first):**
   1. Measure the build's parts on the console with `times on` (a row): texture conversion, vertex writes, command
      building, the builds again with more bands.
   2. Likely cuts, each behind a switch, host and G5 first:

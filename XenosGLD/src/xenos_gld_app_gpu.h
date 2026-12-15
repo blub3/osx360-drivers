@@ -59,6 +59,7 @@ typedef struct {
   int rgbShared;                     /* r45: "programs rgb|shared" (0, 1; default rgb): RGB batches on the RGBA program */
   int uploadsOnce;                   /* r46: "uploads again|once" (0, 1; default again): a frame built again with more bands does
                                         not convert its textures and write its vertices again */
+  int copyBlock;                     /* r46: "copy pixel|block" (0, 1; default pixel): xenos_app_copy_picture_blocks */
   int convertTile;                   /* r46: "convert texel|tile" (0, 1; default texel): textures converted a 32x32 tile at a time
                                         in cached memory, then stored in order */
   int times;                         /* r40: "times on|off" (default off) */
@@ -74,6 +75,9 @@ XenosAppConfReason xenos_app_conf_parse(const char *text, const char *program, X
    bottom. Words are copied as they are (U1: the alpha byte and the byte order not measured). */
 void xenos_app_copy_picture(const XenosBands *plan, const volatile uint32_t *picture, uint8_t *drawable, uint32_t rowBytes,
                             int rowsTop);
+/* r46 (conf `copy block`): the same, the picture read a 32 x 32 block at a time in address order (picture 8-byte aligned) */
+void xenos_app_copy_picture_blocks(const XenosBands *plan, const volatile uint32_t *picture, uint8_t *drawable, uint32_t rowBytes,
+                                   int rowsTop);
 
 /* The bundle's side (XENOS_GLD_APP only). setup: reads the configuration for this program; 1 if the app glue is set up. */
 int xenos_gld_app_gpu_setup(const char *program, void (*line)(char kind, const char *name, const uint32_t *words, unsigned count));

@@ -28,7 +28,7 @@ XenosAppConfReason xenos_app_conf_parse(const char *text, const char *program, X
   uint32_t n = 0;
   memset(out, 0, sizeof *out);
   out->enter = 2; out->backoff = 256; out->forgive = 64;
-  out->textures = 0; out->nearest = 0; out->zscale = 1; out->homogeneous = 0; out->census = 0; out->background = 0; out->mipmaps = 0; out->times = 0; out->border = 0; out->rgbShared = 0; out->keepConstants = 0; out->uploadsOnce = 0; out->convertTile = 0;
+  out->textures = 0; out->nearest = 0; out->zscale = 1; out->homogeneous = 0; out->census = 0; out->background = 0; out->mipmaps = 0; out->times = 0; out->border = 0; out->rgbShared = 0; out->keepConstants = 0; out->uploadsOnce = 0; out->convertTile = 0; out->copyBlock = 0;
   while (*text) {
     const char *end = strchr(text, '\n');
     size_t len = end ? (size_t)(end - text) : strlen(text);
@@ -103,6 +103,10 @@ XenosAppConfReason xenos_app_conf_parse(const char *text, const char *program, X
       if (!strcmp(value, "again")) out->uploadsOnce = 0;
       else if (!strcmp(value, "once")) out->uploadsOnce = 1;
       else { out->badLine = n; return XAC_BAD_LINE; }
+    } else if (!strcmp(word, "copy")) {                 /* r46 (G-2) */
+      if (!strcmp(value, "pixel")) out->copyBlock = 0;
+      else if (!strcmp(value, "block")) out->copyBlock = 1;
+      else { out->badLine = n; return XAC_BAD_LINE; }
     } else if (!strcmp(word, "convert")) {              /* r46 (G-2) */
       if (!strcmp(value, "texel")) out->convertTile = 0;
       else if (!strcmp(value, "tile")) out->convertTile = 1;
@@ -141,4 +145,31 @@ void xenos_app_copy_picture(const XenosBands *plan, const volatile uint32_t *pic
     uint32_t *row = (uint32_t *)(void *)(drawable + (size_t)(rowsTop ? y : plan->height - 1 - y) * rowBytes);
     for (x = 0; x < plan->width; x++) row[x] = picture[xenos_band_word(plan, x, y)];
   }
+}
+
+/* r46 (conf `copy block`): as xenos_app_copy_picture, each 32 x 32 block read in address order with 8-byte loads into cached
+   memory, then placed in the drawable's rows */
+void xenos_app_copy_picture_blocks(const XenosBands *plan, const volatile uint32_t *picture, uint8_t *drawable, uint32_t rowBytes,
+                                   int rowsTop) {
+  static uint16_t where[1024];
+  static int made;
+  union { double d[512]; uint32_t w[1024]; } block;
+  uint32_t bx, by, x, y, i;
+  if (!made) {
+    for (y = 0; y < 32; y++)
+      for (x = 0; x < 32; x++) where[y * 32 + x] = (uint16_t)xenos_tile_word(x, y);
+    made = 1;
+  }
+  for (by = 0; by < plan->height; by += 32)
+    for (bx = 0; bx < plan->width; bx += 32) {
+      const volatile double *from = (const volatile double *)(picture + ((by / 32) * (plan->destPitch / 32) + bx / 32) * 1024);
+      const uint32_t w = plan->width - bx < 32 ? plan->width - bx : 32, h = plan->height - by < 32 ? plan->height - by : 32;
+      for (i = 0; i < 512; i++) block.d[i] = from[i];
+      for (y = 0; y < h; y++) {
+        const uint32_t at = by + y;
+        uint32_t *row = (uint32_t *)(void *)(drawable + (size_t)(rowsTop ? at : plan->height - 1 - at) * rowBytes) + bx;
+        const uint16_t *map = where + y * 32;
+        for (x = 0; x < w; x++) row[x] = block.w[map[x]];
+      }
+    }
 }

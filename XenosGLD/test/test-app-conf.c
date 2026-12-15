@@ -117,6 +117,11 @@ int main(void) {
          "r46: uploads again and convert texel by default", (long)(c.uploadsOnce + c.convertTile), 0);
   expect(xenos_app_conf_parse("program /Users/Shared/gl-check\nrows top\nuploads once\nconvert tile\n", P, &c) == XAC_OK &&
          c.uploadsOnce == 1 && c.convertTile == 1, "r46: uploads once, convert tile", (long)(c.uploadsOnce + c.convertTile), 2);
+  expect(xenos_app_conf_parse("program /Users/Shared/gl-check\nrows top\ncopy block\n", P, &c) == XAC_OK && c.copyBlock == 1,
+         "r46: copy block", (long)c.copyBlock, 1);
+  expect(xenos_app_conf_parse("program /Users/Shared/gl-check\nrows top\n", P, &c) == XAC_OK && c.copyBlock == 0,
+         "r46: copy pixel by default", (long)c.copyBlock, 0);
+  expect(xenos_app_conf_parse("program /Users/Shared/gl-check\nrows top\ncopy fast\n", P, &c) == XAC_BAD_LINE, "r46: copy fast is a bad line", 0, 0);
   expect(xenos_app_conf_parse("program /Users/Shared/gl-check\nrows top\nuploads twice\n", P, &c) == XAC_BAD_LINE,
          "r46: uploads twice is a bad line", 0, 0);
   expect(xenos_app_conf_parse("program /Users/Shared/gl-check\nrows top\nconvert fast\n", P, &c) == XAC_BAD_LINE,
@@ -170,7 +175,10 @@ int main(void) {
             expect(picture[at] == 0xeeeeeeeeu, "every pixel its own word", (long)x, (long)y);
             picture[at] = 0x80000000u | y << 12 | x;
           }
-        xenos_app_copy_picture(&plan, picture, drawable, rowBytes, top);
+        for (int blocks = 0; blocks < 2; blocks++) {       /* r46: texel by texel, then by blocks */
+        memset(drawable, 0x77, (size_t)rowBytes * h + 64);
+        if (blocks) xenos_app_copy_picture_blocks(&plan, picture, drawable, rowBytes, top);
+        else xenos_app_copy_picture(&plan, picture, drawable, rowBytes, top);
         unsigned wrong = 0, outside = 0;
         for (uint32_t r = 0; r < h; r++) {
           const uint32_t y = top ? r : h - 1 - r;
@@ -181,6 +189,7 @@ int main(void) {
         for (uint32_t b = 0; b < 64; b++) outside += drawable[(size_t)rowBytes * h + b] != 0x77;
         expect(wrong == 0, "the copy: every pixel from its word", (long)w, (long)wrong);
         expect(outside == 0, "the copy: nothing outside the picture", (long)w, (long)outside);
+        }
         free(picture); free(drawable);
       }
   printf("test-app-conf: %s, %lu checks (%u planned sizes and orders)\n", failures ? "FAIL" : "PASS", checks, planned);
