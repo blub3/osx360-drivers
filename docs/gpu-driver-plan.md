@@ -133,6 +133,34 @@ The tasks of `docs/GPU-DRIVER-ROADMAP.md`. Update a row exactly as the rows abov
 
 Newest first.
 
+### 2026-12-15 18:39–19:11: Quake 3 on the whole screen (r46v, r46w; rows 177, 178)
+
+- **Row 172** (gs1, r46r): frames identical, 125 ms. band_share did not get cheaper (104 samples): its `exp2` and `fmax` are
+  library calls on the PowerPC. **r46u** (`71a786e`) makes the bounds once per drawing and drops `fmax`.
+- **fs-probe on the Xbox:** two renderers, neither offers full screen. So the game stays windowed for Tiger, and our GLD
+  puts its own frame on the screen (the lead, decision 56).
+- **r46v** (`eca5b14`, `dfabff3`): conf `fullscreen N`. At the N-th GPU frame the App GLD attaches through XenosGPU 0.0.6d5's
+  full-screen attach (gpusys). After that, each GPU frame is handled like this:
+  - The GPU copies the frame (libxenos 2D, bilinear) to 1440 x 1080 in the middle of the screen, with black at the sides,
+    into the attach's back buffer.
+  - Present then shows it, with that copy's fence.
+  - The window lock and the CPU copy are gone.
+- **Running as root:** the attach is root-only in 0.0.6d5, so q3.sh's `Q3_ROOT=1` (`ac08e4e`) runs the game as root with
+  the user's HOME. The game ends itself (`+set nextdemo quit`).
+- **Row 177** (ft3, r46v): the attach and the status 2 (shown) were seen, with 900+ full-screen frames and no failure. The
+  median is 117 ms against 125 over the same frames. The pictures were not shown: the capture read the window.
+- **r46w** (`b014934`, `527b30b`):
+  - After a watchdog end (0xe00002e2, 0xe00002c2) the GLD attaches again (gpusys's advice).
+  - On the whole screen, the capture reads the GPU picture shown.
+- **Row 178** (ft3, r46w): PASS, all seven criteria.
+  - A 5 s stop of the game gave one end and one attach again, then the game ran on in full screen.
+  - Frames 20, 50, 80 byte for byte the same.
+  - The demo ended by itself: 1260 frames, 169.9 s, median 118 ms.
+- **Row 179** (the owner watches) is written and dry-run; it waits for the lead's GO.
+- **Row 180** (the r46q base and r46w in the window, with the frame-50 recording) runs.
+- **Next step:** the result of row 180, then row 179 at the lead's GO. Before the owner plays, re-check that the attach is
+  given back when the game quits. Tomorrow on the host: replay the recording against the next cuts (read_vertex, memcmp).
+
 ### 2026-12-15 17:10–17:50: r46r, r46s, the frame recorder, fs-probe, the one-GLD plan (decision 56)
 
 - **Where the hooks' time goes** (row 171's run k, 892 samples): xenos_raster_draw 345. Of those, band_share 102 (bandAt 76),
@@ -157,7 +185,7 @@ Newest first.
 - **docs/gpu-one-gld-plan.md** (`0b187cc`): one GLD for the display and programs, chosen at load. A plan only.
 - **Queue:** rows 172 (r46r with fs-probe) and 174 (r46s with `record 50`) are written and dry-run. Row 173 is gpusys's
   full-screen sitting: my 173 was renumbered 174.
-- **Next step:** after the lead's "ROW 173 DONE": rows 172 and 174 on the gs1 boot; then host work on the recording. The
+- **Was next step:** after the lead's "ROW 173 DONE": rows 172 and 174 on the gs1 boot; then host work on the recording. The
   recording covers the per-call path (read_vertex, memcmp, grid, the rest of band_share, stripsTake), checked by equal replay
   hashes and timed on the G5. Then the window lock in the swap and the copy.
 
