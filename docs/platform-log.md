@@ -4,6 +4,12 @@ Non-GPU platform work on Mac OS X 10.4.11 for the Xbox 360 Slim. GPU results sta
 
 ## Next step
 
+**13:33 (2026-12-15): the beacon runs on the `l3t` boot of 13:28:23 (decision 51), started 13:32:14 in probe mode, records `watch-2`; the run folder starts and stops it by itself.** Next:
+
+1. The kernel-line reader is shown: two real XenosGPU lines (13:16:54 and 13:19:30) reached `watch-1/kernel.log`. No line maker is needed.
+2. A night of each kind, proposed with numbers (item 2 of 10:21 below), when the lead asks.
+3. Proposed, not built: a count per bridge interrupt line in XenonPlatform.
+
 **10:21 (2026-12-15): the beacon runs (decision 51), started 10:20:12 in probe mode until the next restart; alarms go to the desk as notes. Not before 13:10 (the lead: usage), then:**
 
 1. **The kernel-line reader shown with a real line.** First a look, which changes nothing: `sudo dmesg | tail` on the Xbox against `watch-1/kernel.log`; a line in the ring dated after 10:20:12 and missing from the log is a fault of the reader. If the ring has had no new line, a maker: attach and detach a 1 MB disk image in `/tmp` (`hdiutil create`, `attach`, `detach`); that this prints a kernel line on Tiger is my guess, to be checked first on the G5 and by `dmesg` on the Xbox. Under a short claim; nothing else changes.
@@ -659,6 +665,13 @@ make -C XenonPlatform OSX_VERSION=tiger DARLING_SHELL= AS=/usr/bin/as \
 ```
 
 - Firmware passes no boot-args and the console has no working NVRAM. Test builds enable a feature with a personality property in the test mkext, for example `XenonPmapStats`.
+
+## 2026-12-15: the beacon again on the `l3t` boot; the run folder made self-contained (host and Xbox; 13:30 to 13:33 by `date`)
+
+- The lead stopped the beacon for the sitting at 13:26:26 (2,228 lines, 0 lost, 0 alarms, fsync max 12.4 ms, full fsync max 78.7 ms, its numbers). Its own start after the boot failed before any call to the Xbox: `run-1beee50` held no program, so `stall-beacon.sh` stopped at "no program".
+- Now `run-1beee50` holds the program (`eadf351c…`), `stallbeacon.md5` and `beacon.sh`: it sets `BIN` and `BIN_MD5` from the folder, the desk note command from the desk script above it, and runs the frozen `stall-beacon.sh` unchanged. Checked: a dry start passes; a wrong MD5 is refused ("STOP: the program is eadf351c…, expected 0000…").
+- The open point "a new kernel line reaches the receiver" is closed by `watch-1/kernel.log`: two XenosGPU lines, "client closed holding 4 allocations; freed once idle and unmapped", at 13:16:54 and 13:19:30.
+- Under platform's claim (13:32, released 13:32:33): START 13:32:14, Xbox pid 518, ncpu=3, kmem=msg:on,irq:on, locked=10, lockfail=0, threads=11, probe=on; the first lines arrived with late=0; the receiver runs here in its own session, records `watch-2`. Stop: under a claim, `THREAD=<holder> bash session-baseline/2026-12-15-stallbeacon/run-1beee50/beacon.sh stop session-baseline/2026-12-15-stallbeacon/watch-2`.
 
 ## 2026-12-15: the beacon started for the threads' work (decision 51; host and Xbox; to 10:21 by `date`)
 
