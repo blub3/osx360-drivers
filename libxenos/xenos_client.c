@@ -5,8 +5,34 @@
 
 #include "xenos_client.h"
 #include "XenosGPUProtocol.h"
+#include "XenosCommandCheck.h"
+#include <CoreFoundation/CoreFoundation.h>
 #include <mach/mach.h>
 #include <string.h>
+
+uint32_t xenos_submit_words_for(int found, long long value) {
+  if (!found || value < kXenosCheckMaxWords) {
+    return kXenosCheckMaxWords;
+  }
+  return value > kXenosCheckLimitWords ? kXenosCheckLimitWords : (uint32_t)value;
+}
+
+uint32_t xenos_submit_words(const XenosClient *client) {
+  return xenos_submit_words_for(client->submitWords != 0, client->submitWords);
+}
+
+/* XenosGPUSubmitWords, as xenos_submit_words_for takes it. */
+static uint32_t readSubmitWords(io_service_t service) {
+  CFTypeRef property = IORegistryEntryCreateCFProperty(service, CFSTR("XenosGPUSubmitWords"), kCFAllocatorDefault, 0);
+  long long value = 0;
+  int found = 0;
+  if (property != NULL) {
+    found = CFGetTypeID(property) == CFNumberGetTypeID() &&
+            CFNumberGetValue((CFNumberRef)property, kCFNumberLongLongType, &value);
+    CFRelease(property);
+  }
+  return xenos_submit_words_for(found, value);
+}
 
 kern_return_t xenos_open(XenosClient *client) {
   memset(client, 0, sizeof(*client));
@@ -15,6 +41,9 @@ kern_return_t xenos_open(XenosClient *client) {
     return kIOReturnNotFound;
   }
   kern_return_t kr = IOServiceOpen(service, mach_task_self(), kXenosGPUClientType, &client->connection);
+  if (kr == KERN_SUCCESS) {
+    client->submitWords = readSubmitWords(service);
+  }
   IOObjectRelease(service);
   if (kr != KERN_SUCCESS) {
     return kr;
@@ -114,6 +143,9 @@ kern_return_t xenos_free(XenosClient *client, XenosBuffer *buffer) {
 kern_return_t xenos_submit(XenosClient *client, const XenosBuffer *buffer, uint32_t offset, uint32_t words,
                            uint32_t *sequence, uint32_t *reason, uint32_t *word) {
   *sequence = *reason = *word = 0;
+  if (words > xenos_submit_words(client)) {
+    return kIOReturnBadArgument;     /* A1: refused before the kernel, as the kernel would refuse it (reason 0) */
+  }
   return IOConnectMethodScalarIScalarO(client->connection, kXenosGPUSubmit, 3, 3, buffer->handle, offset, words,
                                        sequence, reason, word);
 }

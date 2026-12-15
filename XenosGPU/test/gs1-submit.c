@@ -313,8 +313,12 @@ int main(int argc, char **argv) {
            kXenosCheckMaxWords, median[1]);
   criterion(median[4] <= 2.0 * median[1], "7", line);
 
-  /* (5): one word over the limit, refused before the check. */
-  kr = xenos_submit(&client, &buffer, 0, limit + 1, &sequence, &reason, &word);
+  /* (5): one word over the limit, refused before the check. Straight to the kernel: libxenos since the client half of A1
+     refuses it itself, without a kernel call. (Row 166's binary, 7ba5605a..., was built from 86c7414 with the client
+     before that half, which passed it to the kernel the same way.) */
+  sequence = reason = word = 0;
+  kr = IOConnectMethodScalarIScalarO(client.connection, kXenosGPUSubmit, 3, 3, buffer.handle, 0, limit + 1, &sequence,
+                                     &reason, &word);
   xenos_last_refusal(&client, &reason, &word, &detail);
   snprintf(line, sizeof(line), "%u words: 0x%08x (kIOReturnBadArgument 0x%08x), LastRefusal %u/%u/0x%08x (0/0/0)",
            limit + 1, kr, kIOReturnBadArgument, reason, word, detail);
