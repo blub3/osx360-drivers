@@ -24,7 +24,7 @@ KEYS=$here/../../tools/gpu/plist-keys.py
 S="$SSH -o IgnoreUnknown=UseKeychain -o BatchMode=yes -o ConnectTimeout=15"
 D=/tmp/osx360-gpusys-fs3check
 G5=osx360-build/gpusys
-XFT3=d6b13922881c92b16f7d576b86cf3a7d; XGS1=8721af6e66d8f89929d689a9f8e3ac17; TOOL=19e2db796cb971ad74fe9dd1e323eee0
+XFT3=d6b13922881c92b16f7d576b86cf3a7d; XGS1=8721af6e66d8f89929d689a9f8e3ac17; TOOL=980c12682dddf1693853ce09aafc7fa1
 NEW_EXE=a899e4162f4534d40338ee247dc10f3d; NEW_PLIST=47ebb84542ca72105f5d7549aacbf78e
 
 case $mode in

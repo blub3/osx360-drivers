@@ -8,7 +8,7 @@
 #   short    sudo fs-test short (600 frames);  compare: sudo fs-test compare (600 frames);  kill: sudo fs-test kill (10 rounds)
 #   stall    sudo fs-test stall;  long: sudo fs-test long 600
 #   copy     (fs3) sudo fs-test copy (300 frames the CPU draws, the GPU copies);  scaled: sudo fs-test scaled (960 x 540)
-# fs3 (ft3): FS1_VERSION=0.0.6d5 FS1_TOOL=19e2db796cb971ad74fe9dd1e323eee0 FS1_TOOLPATH=fs3/fs-test.
+# fs3 (ft3): FS1_VERSION=0.0.6d5 FS1_TOOL=980c12682dddf1693853ce09aafc7fa1 FS1_TOOLPATH=fs3/fs-test.
 #   end      health, WindowServer's PID against the boot's, the kernel's stall and hang lines of this boot
 # Each step: the program under a time limit, system.log's XenosGPU lines of the step, its criteria PASS or FAIL.
 # Results in gpu-work/gpusys-fs1/STEP.txt (never committed). Fakes for the dry tests: FS1_SSH, FS1_DESK, FS1_OUT, FS1_HEALTH.
@@ -22,7 +22,7 @@ OUT=${FS1_OUT:-$top/gpu-work/gpusys-fs1}
 HEALTH=${FS1_HEALTH:-$here/../../tools/host/xbox-health.sh}
 S="$SSH -o IgnoreUnknown=UseKeychain -o BatchMode=yes -o ConnectTimeout=15"
 D=/tmp/osx360-gpusys-fs1
-TOOL=${FS1_TOOL:-4d021f8559be2cd6ceb06177e819402d}  # fs-test: ft1 4d021f85 (fs1/fs-test); ft3 19e2db79 (fs3/fs-test)
+TOOL=${FS1_TOOL:-4d021f8559be2cd6ceb06177e819402d}  # fs-test: ft1 4d021f85 (fs1/fs-test); ft3 980c1268 (fs3/fs-test)
 TOOLPATH=${FS1_TOOLPATH:-fs1/fs-test}
 VERSION=${FS1_VERSION:-0.0.6d3}           # XenosGPU of the test entry: ft1 0.0.6d3, ft2 0.0.6d4 (the signed-time fix)
 case $step in
@@ -81,7 +81,7 @@ fi
 
 case $step in
   short) args="short"; limit=120;;
-  copy) args="copy"; limit=240;;          # fs3: the CPU draws, the GPU copies (fs-test 19e2db79 on)
+  copy) args="copy"; limit=240;;          # fs3: the CPU draws, the GPU copies (fs-test 980c1268 on)
   scaled) args="scaled"; limit=240;;
   compare) args="compare"; limit=120;;
   kill) args="kill"; limit=240;;
@@ -142,8 +142,25 @@ case $step in
   kill)
     crit "10 attaches, 10 ends by close" "[ '$(count attached)' = 10 ] && [ \$(grep -c 'ends (its client closed)' $R) = 10 ]";;
   stall)
-    crit "one watchdog line, one end by the watchdog" "[ '$(count watchdog)' = 1 ] && [ '$(count attached)' = 1 ] && grep -q 'ends (the watchdog)' $R";;
+    crit "one watchdog line, one end by the watchdog" "[ '$(count watchdog)' = 1 ] && [ '$(count attached)' = 1 ] && grep -q 'ends (the watchdog)' $R"
+    # fs3 (row 175 P2): the planned way back, in numbers.
+    back=$(sed -n 's/.*the desktop back after \([0-9]*\)\.[0-9]* ms (the watchdog.*/\1/p' "$R" | head -1)
+    fired=$(sed -n 's/.*full screen test: no present for \([0-9]*\) ms.*/\1/p' "$R" | head -1)
+    steps=$(sed -n 's/.*full screen test off (.*): .* \([0-9]*\) steps back;.*/\1/p' "$R" | head -1)
+    echo "stall: the desktop back after ${back:-?} ms, the watchdog at ${fired:-?} ms, ${steps:-?} steps back" | tee -a "$R"
+    crit "row 175: the desktop back 2950 to 3100 ms"  "[ -n '$back' ] && [ '${back:-0}' -ge 2950 ] && [ '${back:-0}' -le 3100 ]"
+    crit "row 175: the watchdog at 3000 to 3020 ms"   "[ -n '$fired' ] && [ '${fired:-0}' -ge 3000 ] && [ '${fired:-0}' -le 3020 ]"
+    crit "row 175: 1 or 2 steps back"                 "[ '${steps:-0}' = 1 ] || [ '${steps:-0}' = 2 ]";;
 esac
+if [ "$step" = copy ] || [ "$step" = scaled ]; then
+  # fs3 (row 175 P4): the decision's numbers, recorded; the 30 fps rule: at least 30 a second and the CPU at most 8 ms.
+  fps=$(sed -n "s/^$step: [0-9]* frames in [0-9.]* s (\([0-9.]*\) a second).*/\1/p" "$R" | head -1)
+  fmed=$(sed -n "s/^$step: frame ms: min [0-9.]*, median \([0-9.]*\),.*/\1/p" "$R" | head -1)
+  cmed=$(sed -n "s/^$step: the CPU's drawing ms (recorded, not judged): min [0-9.]*, median \([0-9.]*\),.*/\1/p" "$R" | head -1)
+  share=$(awk -v c="${cmed:-0}" -v f="${fmed:-0}" 'BEGIN { if (f > 0) printf "%.0f", 100 * c / f; else print "?" }')
+  rule=$(awk -v r="${fps:-0}" -v c="${cmed:-99}" 'BEGIN { print (r >= 30 && c <= 8) ? "meets" : "does not meet" }')
+  echo "$step: ${fps:-?} frames a second, frame median ${fmed:-?} ms, the CPU's drawing median ${cmed:-?} ms (${share} % of the frame): $rule the 30 fps rule" | tee -a "$R"
+fi
 if [ "$step" = compare ]; then
   sed -n 's/^.*full screen test off (.*): .* presents,.*compared \([0-9]*\), \([0-9]*\) mixed, \([0-9]*\) stale.*/compare (recorded, not judged): compared \1, mixed \2, stale \3/p' "$R" | tee -a "$R"
 fi

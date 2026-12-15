@@ -16,8 +16,9 @@
  *                             the game's path, a frame of Apple's renderer (gpu's note of 2026-12-15 17:24)
  *   fs-test scaled [FRAMES]   (fs2) the same from a 960 x 540 source, stretched by the GPU to the whole screen
  *
- * A frame: fs-frame.h, recorded into the buffer not shown (the attach's and each present's answer), submitted, waited for,
- * then Present, which returns once the frame is shown. Each mode prints its numbers and "fs-test MODE: PASS" or "FAIL" by
+ * A frame: fs-frame.h, recorded into the buffer not shown (the attach's and each present's answer), submitted, then
+ * Present with its fence, which returns once the frame is shown (fs3: the kernel waits for the fence and the blank; with
+ * FS_TEST_WAIT=1 fs-test first waits for the fence itself, as in row 173). Each mode prints its numbers and "fs-test MODE: PASS" or "FAIL" by
  * the limits below (the queue row's criteria); exit 0 PASS, 1 FAIL, 2 refused before anything was attached (not root, no
  * XenosGPU, XenosGPUFullScreenTest not true, or the screen surface not free).
  *
@@ -155,11 +156,16 @@ static int draw(XenosClient *client, XenosBuffer *buffer, int compare, uint32_t 
       run->refused++;
       break;
     }
-    kr = xenos_wait(client, *sequence, 2000, &completed, &elapsed);
-    if (kr != KERN_SUCCESS) {
-      printf("frame %u: wait 0x%08x\n", run->frames, kr);
-      run->waitFailed++;
-      break;
+    /* fs3: Present waits for the frame's fence itself, in the kernel's interruptible sleep. The fence wait (xenos_wait)
+       sleeps uninterruptibly for every client, which the stall logger reports as UWAIT; FS_TEST_WAIT=1 waits first, as
+       row 173's fs-test did. */
+    if (getenv("FS_TEST_WAIT") != NULL) {
+      kr = xenos_wait(client, *sequence, 2000, &completed, &elapsed);
+      if (kr != KERN_SUCCESS) {
+        printf("frame %u: wait 0x%08x\n", run->frames, kr);
+        run->waitFailed++;
+        break;
+      }
     }
     p0 = now();
     kr = xenos_screen(client, kXenosGPUScreenPresent, *sequence, &next);
