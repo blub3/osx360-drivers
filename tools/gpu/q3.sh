@@ -17,13 +17,17 @@
 #   Q3_APP / Q3_APP_MD5: an App GLD build on the G5 put in a renderer folder (GL_RESOURCES) beside Apple's bundles but
 #     Q3_LEFT (default GLDriver.bundle, the generic renderer that windows get); with Q3_CONF its configuration
 #     (/Library/OSX360/XenosGLDApp.conf, removed after; lines separated by ';'). Without Q3_APP: Apple's renderer alone.
+#   Q3_MODE=play      (r46w, the lead's decision 61 (3)) for the owner to play: no demo; the script waits until the game has
+#                     ended (the owner's quit in the game's menu), at most Q3_SECONDS (default 1800); 20 s after the start it
+#                     reads which application is frontmost (System Events: keyboard and mouse go there)
 #   q3.sh [--dry]     results in gpu-work/$Q3_OUT (default q3)
 set -u
 DRY=0; [ "${1:-}" = --dry ] && { DRY=1; shift; }
 top=$(cd "$(dirname "$0")/../../.." && pwd); out=$top/gpu-work/${Q3_OUT:-q3}
 MODE=${Q3_MODE:-menu}
-case $MODE in menu) SEC=${Q3_SECONDS:-40}; GAME='';; timedemo) SEC=${Q3_SECONDS:-240}; GAME='+set timedemo 1 +demo four';; *) echo "q3: Q3_MODE menu or timedemo"; exit 2;; esac
-case $SEC in [1-9]|[1-9][0-9]|[1-5][0-9][0-9]) ;; *) echo "q3: Q3_SECONDS 1 to 599"; exit 2;; esac
+case $MODE in menu) SEC=${Q3_SECONDS:-40}; GAME='';; timedemo) SEC=${Q3_SECONDS:-240}; GAME='+set timedemo 1 +demo four';;
+  play) SEC=${Q3_SECONDS:-1800}; GAME='';; *) echo "q3: Q3_MODE menu, timedemo or play"; exit 2;; esac
+case $SEC in [1-9]|[1-9][0-9]|[1-9][0-9][0-9]|[1-3][0-9][0-9][0-9]) ;; *) echo "q3: Q3_SECONDS 1 to 3999"; exit 2;; esac
 APP=${Q3_APP:-}; APP_MD5=${Q3_APP_MD5:-}; LEFT=${Q3_LEFT:-GLDriver.bundle}
 [ -n "$APP" ] && [ -z "$APP_MD5" ] && { echo "q3: Q3_APP needs Q3_APP_MD5"; exit 2; }
 case $LEFT in GLRendererFloat.bundle|GLDriver.bundle) ;; *) echo "q3: Q3_LEFT is GLRendererFloat.bundle or GLDriver.bundle"; exit 2;; esac
@@ -50,7 +54,12 @@ ENV="DYLD_INSERT_LIBRARIES=$LIBS"; [ -n "$SWAP" ] && ENV="$ENV SWAP_FINISH_COUNT
 # sudo, with the login user's HOME (its own files the same); it must end itself (Q3_EXTRA "+set nextdemo quit": the game's own
 # quit after the timedemo), as a quit by AppleScript could start a second copy as the user; the kill is by sudo
 ROOT=${Q3_ROOT:-0}; case $ROOT in 0) PRE="$ENV exec"; KILL=kill; SUDO=;; 1) PRE='exec sudo env HOME=$HOME '"$ENV"; KILL="sudo kill"; SUDO=sudo;; *) echo "q3: Q3_ROOT 0 or 1"; exit 2;; esac
-[ $ROOT = 1 ] && case $EXTRA in *"+set nextdemo quit"*) ;; *) echo "q3: Q3_ROOT=1 needs +set nextdemo quit in Q3_EXTRA"; exit 2;; esac
+[ $ROOT = 1 ] && [ $MODE != play ] && case $EXTRA in *"+set nextdemo quit"*) ;; *) echo "q3: Q3_ROOT=1 needs +set nextdemo quit in Q3_EXTRA"; exit 2;; esac
+# play: the frontmost application at 20 s, and the end of the wait when the game has ended
+PLAYWAIT=; [ $MODE = play ] && PLAYWAIT=$(cat <<'PLAY'
+[ $t = 20 ] && echo "frontmost at 20 s: $(osascript -e 'tell application "System Events" to get name of first process whose frontmost is true' 2>&1)"; [ $t -gt 15 ] && ! ps -axco command | grep -qx Quake3 && { echo 'the game has ended'; break; };
+PLAY
+)
 xbox() { if [ $DRY = 1 ]; then echo "DRY xbox: $1" | cut -c1-260; else timeout $((SEC + 120)) ssh $S -n xbox "$1"; fi; }
 say() { echo "== $(date +%H:%M:%S) $*" | tee -a "$out/steps.txt"; }
 [ $DRY = 1 ] && out=$(mktemp -d)
@@ -78,7 +87,7 @@ if [ -n "$APP" ]; then
   xbox "printf 'program \"$PROG\"\\n$LINES\\n' > /tmp/q3/conf && sudo cp /tmp/q3/conf $CONF && sudo chown root:wheel $CONF && sudo chmod 644 $CONF && cat $CONF" | tee -a "$out/steps.txt"
 fi
 say "2) Quake 3 ($MODE) for $SEC s"
-xbox "ls /var/tmp/xenos-gld.*.log 2>/dev/null | sort > /tmp/q3/before.txt; open /tmp/q3/Q3Run.app; t=0; while [ \$t -lt $SEC ]; do sleep 5; t=\$((t + 5)); grep -q 'frames, .* seconds' /tmp/q3/console.txt 2>/dev/null && { sleep 3; break; }; done; echo \"waited \$t s\"; screencapture -x /tmp/q3/shot-$MODE.png; ps -axco pid,command | awk '\$2 == \"Quake3\" {print \$1}' > /tmp/q3/pid; echo \"pid \$(cat /tmp/q3/pid)\"; if [ -s /tmp/q3/pid ]; then [ $ROOT = 1 ] || osascript -e 'tell application \"$BUNDLE\" to quit' >/dev/null 2>&1; for i in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15; do ps -p \$(cat /tmp/q3/pid) >/dev/null || break; sleep 1; done; ps -p \$(cat /tmp/q3/pid) >/dev/null && { echo 'quit did not end it: kill'; $KILL \$(cat /tmp/q3/pid); sleep 2; }; fi; ps -axco command | grep -cx Quake3 | sed 's/^/still running: /'; [ -f /tmp/q3/swaps.txt ] && echo \"swap helper: \$(cat /tmp/q3/swaps.txt)\"; [ -f /tmp/q3/flushes.txt ] && echo \"flush helper: \$(cat /tmp/q3/flushes.txt)\"; ls /var/tmp/xenos-gld.*.log 2>/dev/null | sort | comm -13 /tmp/q3/before.txt - > /tmp/q3/logs.txt; cat /tmp/q3/logs.txt" | tee -a "$out/steps.txt"
+xbox "ls /var/tmp/xenos-gld.*.log 2>/dev/null | sort > /tmp/q3/before.txt; open /tmp/q3/Q3Run.app; t=0; while [ \$t -lt $SEC ]; do sleep 5; t=\$((t + 5)); grep -q 'frames, .* seconds' /tmp/q3/console.txt 2>/dev/null && { sleep 3; break; }; $PLAYWAIT done; echo \"waited \$t s\"; screencapture -x /tmp/q3/shot-$MODE.png; ps -axco pid,command | awk '\$2 == \"Quake3\" {print \$1}' > /tmp/q3/pid; echo \"pid \$(cat /tmp/q3/pid)\"; if [ -s /tmp/q3/pid ]; then [ $ROOT = 1 ] || osascript -e 'tell application \"$BUNDLE\" to quit' >/dev/null 2>&1; for i in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15; do ps -p \$(cat /tmp/q3/pid) >/dev/null || break; sleep 1; done; ps -p \$(cat /tmp/q3/pid) >/dev/null && { echo 'quit did not end it: kill'; $KILL \$(cat /tmp/q3/pid); sleep 2; }; fi; ps -axco command | grep -cx Quake3 | sed 's/^/still running: /'; [ -f /tmp/q3/swaps.txt ] && echo \"swap helper: \$(cat /tmp/q3/swaps.txt)\"; [ -f /tmp/q3/flushes.txt ] && echo \"flush helper: \$(cat /tmp/q3/flushes.txt)\"; ls /var/tmp/xenos-gld.*.log 2>/dev/null | sort | comm -13 /tmp/q3/before.txt - > /tmp/q3/logs.txt; cat /tmp/q3/logs.txt" | tee -a "$out/steps.txt"
 [ -n "$APP" ] && xbox "sudo rm -f $CONF; ls $CONF 2>&1 | grep -c 'No such' | sed 's/^/conf absent: /'" | tee -a "$out/steps.txt"
 if [ $DRY = 0 ]; then
   timeout 60 ssh $S -n xbox "cat /tmp/q3/shot-$MODE.png" > "$out/shot-$MODE.png"
