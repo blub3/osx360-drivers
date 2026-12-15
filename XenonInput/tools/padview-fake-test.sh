@@ -98,6 +98,36 @@ live_log() {
     elif has no-moves; then echo "send summary: posted; key downs 4, button downs 0, moves 0"
     else echo "send summary: posted; key downs 4, button downs 0, moves 31"; fi
   fi
+  if has two; then   # two pads: slots 0 and 1
+    echo "   0.290 presence inquiry on 4 slots (the start)"
+    for k in 0 1 2 3; do echo "   0.300 slot $k presence inquiry: 0x00000000"; done
+    echo "   0.311 slot 0 join (08 80)"
+    has no-second || echo "   0.313 slot 1 join (08 80)"
+    echo "   0.312 slot 2 leave (08 00)"; echo "   0.312 slot 3 leave (08 00)"
+    pads="0 1"; has no-second && pads=0
+    for k in $pads; do
+      echo "  12.00$k slot $k report: buttons xbox; lt 0 rt 0; left 0 0; right 0 0"
+      has xbox-one && [ $k = 1 ] || echo "  12.00$k slot $k Xbox button: its box lights"
+      echo "  12.50$k slot $k report: buttons -; lt 0 rt 0; left 0 0; right 0 0"
+      echo "  20.00$k click: slot $k Identify"
+      echo "  20.00$k slot $k LED command sent: 00 00 08 4a, 0x00000000"
+      echo "  20.01$k slot $k LED command: 0x00000000"
+      has rumble-one && [ $k = 1 ] && continue
+      echo "  25.00$k click: slot $k Rumble"
+      echo "  25.01$k slot $k rumble on: 0x00000000"
+      echo "  25.51$k slot $k rumble off: 0x00000000"
+    done
+    for i in 1 2 3 4 5 6 7 8 9 10; do
+      t=$((40 + i))
+      for k in $pads; do
+        has a-lost && [ $k = 1 ] && [ $i = 5 ] && continue
+        off=0.0$k; has apart && [ $k = 1 ] && off=0.8
+        LC_ALL=C awk -v t=$t -v o=$off -v k=$k 'BEGIN { printf "%8.3f slot %s report: buttons a; lt 0 rt 0; left 0 0; right 0 0\n%8.3f slot %s report: buttons -; lt 0 rt 0; left 0 0; right 0 0\n", t + o, k, t + o + 0.15, k }'
+      done
+    done
+    has read-error && echo "  55.000 slot 1 read error 0xe000404f (1)"
+    for k in $pads; do echo "summary slot $k: joins 1 leaves 0 reports 400 info 1 status 10 other 2 short 0"; done
+  fi
   if has killed; then echo " 330.000 padview: a signal: quit"
   elif has time-up; then echo " 300.000 padview: the time is up: quit"
   else echo "  95.000 padview: quit (the menu, the window or a quit request)"; fi
@@ -110,7 +140,7 @@ live_log() {
     b="15 of 15 (up down left right start back lstick rstick lb rb xbox a b x y)"
     has buttons-14 && b="14 of 15 (up down left right start back lstick rstick lb rb a b x y)"
     lt=255; has triggers-low && lt=200
-    echo "summary slot 0: joins 1 leaves 0 reports 900 info 1 status 10 other 2 short 0"
+    has two || echo "summary slot 0: joins 1 leaves 0 reports 900 info 1 status 10 other 2 short 0"
     echo "summary slot 0: buttons $b; lt max $lt rt max 254; left x -32768..32767 y -32768..32767; right x -32768..32767 y -32768..32767"
   fi
   if has putback-fail; then echo "padview: done, exit 2"; else echo "padview: done, exit 0"; fi
@@ -225,6 +255,14 @@ CASES=(
   "p3 game no-moves keys|--go|input|0|+P3d NOT-JUDGED: pointer moves 0 (at least 1); the look ran on quake3-keys (row 157)|+P3 PASS by V1, V2, V6, V7, P2c, P3a to P3f (P3d not judged: the look on quake3-keys)"
   "p3 game dry|--dry|input|0|+row: P2 0, P3 1, TextEdit first 0|+# TextEdit is not opened (PV_TEXTEDIT=0)|-open -a TextEdit|calls:host==0"
   "p3 dry|--dry|input|0|+row: P2 0, P3 1, TextEdit first 1|+open -a TextEdit|calls:host==0"
+  "two pass|--go|input|0|+TWO PASS by V1, V2, V6, V7, T0 to T5|+T0 PASS: slots that sent packets: 2 (two pads: 2); slots with reports: 0 1|+T1 PASS: presence inquiry on 4 slots, results 4, not 0x0 0; slots joined within 3 s of it: 2 (slots 0,1; the last 0.02 s after it)|+T2 PASS|+T3 PASS|+T4 PASS|+per pad slot (Identify clicks/Rumble clicks/rumble on/rumble off/Xbox button presses): 0:1/1/1/1/1,1:1/1/1/1/1|+T5 PASS: read errors 0, short packets 0; A presses slot 0 10 and slot 1 10 (the same, 8 or more), releases 10 and 10; pairs more than 0.5 s apart 0|+OWNER: both pads ON before the start|-TextEdit open exit"
+  "two no-second|--go|input|1|+T0 FAIL: slots that sent packets: 1|+T1 FAIL|+T5 FAIL|+TWO FAIL"
+  "two xbox-one|--go|input|1|+T4 FAIL: pad slots without an Xbox button press 1|+T2 PASS|+T3 PASS|+TWO FAIL"
+  "two rumble-one|--go|input|1|+T3 FAIL: pad slots without a Rumble click, its on and its off 1|+T4 PASS|+TWO FAIL"
+  "two a-lost|--go|input|1|+T5 FAIL: read errors 0, short packets 0; A presses slot 0 10 and slot 1 9|+TWO FAIL"
+  "two apart|--go|input|1|+T5 FAIL|+pairs more than 0.5 s apart 10|+TWO FAIL"
+  "two read-error|--go|input|1|+T5 FAIL: read errors 1|+TWO FAIL"
+  "two dry|--dry|input|0|+row: P2 0, P3 0, TextEdit first 0, two pads 1|-open -a TextEdit|calls:host==0"
 )
 
 want=" $* "
@@ -235,11 +273,12 @@ for c in "${CASES[@]}"; do
   p2=0; case " $words " in *" p2 "*) p2=1 ;; esac
   p3=0; case " $words " in *" p3 "*) p3=1 ;; esac
   te=; case " $words " in *" game "*) te=0 ;; esac   # row 157: PV_TEXTEDIT=0
+  two=0; case " $words " in *" two "*) two=1 ;; esac   # row 162: PV_TWO=1
   [ $# -gt 0 ] && case $want in *" $name "*) ;; *) continue ;; esac
   total=$((total + 1))
   d=$work/$name; mkdir -p "$d/out"; cp "$work/padview" "$work/padview-other" "$d/"; : > "$d/calls.log"
   if [ "$(PATH=$fake:$PATH command -v ssh)" != "$fake/ssh" ]; then echo "padview-fake-test: the fake ssh is not first on PATH; stopped" >&2; exit 2; fi
-  out=$(PATH=$fake:$PATH FAKE_DIR=$d FAKE_CASE="$words" FAKE_HOLDER=$holder PV_P2=$p2 PV_P3=$p3 PV_TEXTEDIT=$te FAKE_MD5=$fixture_md5 OSX360_DESK_SH=$fake/desk.sh \
+  out=$(PATH=$fake:$PATH FAKE_DIR=$d FAKE_CASE="$words" FAKE_HOLDER=$holder PV_P2=$p2 PV_P3=$p3 PV_TEXTEDIT=$te PV_TWO=$two FAKE_MD5=$fixture_md5 OSX360_DESK_SH=$fake/desk.sh \
         XBOX_TEST_OUT=$d/out PV_MD5=$fixture_md5 PV_LIVE_TIMEOUT=2 PV_REPLAY_TIMEOUT=2 PV_START_AT=$(date +%s) \
         timeout 120 "$runner" "$mode" 2>&1)
   rc=$?

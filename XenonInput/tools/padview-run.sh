@@ -38,6 +38,9 @@ TE=${PV_TEXTEDIT:-$P3}   # 1: TextEdit opened before padview (the default in P3'
                          # front, started by gpu): no TextEdit, the game's owner lines, and P3d not judged when the look
                          # ran on the profile quake3-keys (keys, no pointer moves)
 case $TE in 0|1) ;; *) echo "padview-run: PV_TEXTEDIT 0 or 1" >&2; exit 2 ;; esac
+TWO=${PV_TWO:-0}      # 1: the two-pad row (queue 162): two pads on before the start; its owner lines and its verdict (T0 to T5)
+case $TWO in 0|1) ;; *) echo "padview-run: PV_TWO 0 or 1" >&2; exit 2 ;; esac
+[ $(( P2 + P3 + TWO )) -le 1 ] || { echo "padview-run: one of PV_P2, PV_P3 and PV_TWO at a time" >&2; exit 2; }
 if [ "$TE" = 1 ]; then
   TE_OPEN='te0=$(ps -axco command | grep -cx TextEdit)
 open -a TextEdit; echo "TextEdit open exit $? (running before: $te0)"; sleep 3'
@@ -249,7 +252,7 @@ main() {
     echo "padview-run --dry: the Xbox and the G5 are not contacted"
     echo "desk: ${h:-free}${h:+ holds the Xbox}; --go would $([ "$h" = input ] && echo run || echo "be refused (input does not hold the Xbox)")"
     echo "device ${VID}:${PID}; padview md5 $MD5; live up to ${SECS} s (ssh timeout ${LIVE_TIMEOUT} s); replay ssh timeout ${REPLAY_TIMEOUT} s; keep the app: $KEEP"
-    echo "row: P2 $P2, P3 $P3, TextEdit first $TE"
+    echo "row: P2 $P2, P3 $P3, TextEdit first $TE, two pads $TWO"
     echo "output: ${XBOX_TEST_OUT:-$HOME/xbox-test-logs}/pv-<date>-<time>/"
     echo "0 ssh -n g5 'cat osx360-build/input/padview' > OUT/padview (md5 checked); the replay: docs/input-i2-2026-12-14.md"
     echo "1 ssh -n xbox:"; state_script | sed 's/^/    /'
@@ -337,7 +340,13 @@ main() {
     local wait=5
     [ -n "${PV_START_AT:-}" ] && wait=$(( PV_START_AT - $(date +%s) ))
     echo "## 4 live: padview opens the receiver at $(date -d "@$(( $(date +%s) + (wait > 0 ? wait : 0) ))" '+%H:%M:%S') (${wait} s from now), up to ${SECS} s"
-    if [ "$P3" = 1 ] && [ "$TE" = 0 ]; then
+    if [ "$TWO" = 1 ]; then
+      echo "OWNER: both pads ON before the start (no battery pull); \"padview\" opens: two boxes show \"a pad\" by themselves;"
+      echo "OWNER: press the Xbox button on one pad, then on the other (that pad's box lights blue); in each pad's box click"
+      echo "OWNER: Identify (that pad's ring rotates), then Rumble (that pad shakes); then a pad in each hand: press A on both"
+      echo "OWNER: together ten times, then move both left sticks round together for 10 s; Send stays off; Cmd-Q; say which"
+      echo "OWNER: pad answered each click and which box lit for each pad"
+    elif [ "$P3" = 1 ] && [ "$TE" = 0 ]; then
       echo "OWNER: Quake 3 runs in its window; then \"padview\" opens: the pad's box shows \"a pad\"; click \"Send: off\" (on);"
       echo "OWNER: click into Quake 3's window and play: left stick walks, right stick looks, RT fires, A jumps, LB/RB weapons;"
       echo "OWNER: if looking does nothing: click into padview, click the profile (quake3-keys), back into the game, try again;"
@@ -475,7 +484,61 @@ main() {
   [ "$1" -ge 1 ] && [ "$2" -ge "$1" ] && [ "$3" = 0 ] && [ "$4" != none ] && p3f=PASS
   echo "P3f $p3f: presence inquiry on $1 slots at the start, results $2, not 0x0 $3; a join $4 s after it (within 3 s)"
   echo "Xbox button presses: $(grep -c ' Xbox button: its box lights' "$out/live.log"); Rescan clicks: $(grep -c 'click: Rescan$' "$out/live.log")"
+  # T (recorded in every run; judged in the two-pad row, queue 162): two pads, each answering in its own slot
+  local t0r t1r t2r t3r t4r t5r pads p1 p2s
+  pads=$(grep -o -E ' slot [0-3] report: ' "$out/live.log" | cut -d' ' -f3 | sort -u | tr '\n' ' ' | sed 's/ $//')
+  if [ "$np" = 2 ]; then t0r=PASS; else t0r=FAIL; fi
+  echo "T0 $t0r: slots that sent packets: $np (two pads: 2); slots with reports: ${pads:-none}"
+  set -- $(LC_ALL=C awk '/presence inquiry on [0-9]+ slots \(the start\)/ { t0 = $1; n = $5 }
+                         / presence inquiry: 0x/ { r++; if ($NF != "0x00000000") bad++ }
+                         / slot [0-3] join / { if (t0 != "" && $1 - t0 <= 3.0 && !($3 in j)) { j[$3] = 1; nj++; s = s "," $3; last = $1 - t0 } }
+                         END { printf "%d %d %d %d %s %s\n", n, r, bad, nj, (nj ? sprintf("%.2f", last) : "none"), (s == "" ? "-" : substr(s, 2)) }' "$out/live.log")
+  if [ "$1" -ge 1 ] && [ "$2" -ge "$1" ] && [ "$3" = 0 ] && [ "$4" -ge 2 ]; then t1r=PASS; else t1r=FAIL; fi
+  echo "T1 $t1r: presence inquiry on $1 slots, results $2, not 0x0 $3; slots joined within 3 s of it: $4 (slots $6; the last $5 s after it)"
+  # per pad slot: Identify clicks, Rumble clicks / on / off, Xbox button presses; all results 0x0, every off within 1 s
+  set -- $(LC_ALL=C awk -v pads="$pads" 'BEGIN { np = split(pads, P, " ") }
+      /click: slot [0-3] Identify$/ { ic[$4]++ }
+      /click: slot [0-3] Rumble$/ { rc[$4]++ }
+      / slot [0-3] LED command: 0x/ { if ($NF != "0x00000000") bad++ }
+      / slot [0-3] rumble on: 0x/ { on[$3]++; t[$3] = $1; if ($NF != "0x00000000") bad++ }
+      / slot [0-3] rumble off: 0x/ { off[$3]++; if ($NF != "0x00000000") bad++; if (($3 in t) && $1 - t[$3] > 1.0) late++ }
+      / slot [0-3] Xbox button: its box lights/ { xb[$3]++ }
+      END { mi = mr = mx = 0
+            for (i = 1; i <= np; i++) { k = P[i]; if (!ic[k]) mi++; if (!rc[k] || !on[k] || off[k] < on[k]) mr++; if (!xb[k]) mx++
+                                        d = d sprintf("%s%s:%d/%d/%d/%d/%d", (i > 1 ? "," : ""), k, ic[k], rc[k], on[k], off[k], xb[k]) }
+            printf "%d %d %d %d %d %s\n", mi, mr, mx, bad + 0, late + 0, (d == "" ? "-" : d) }' "$out/live.log")
+  if [ "$np" -ge 2 ] && [ "$1" = 0 ] && [ "$4" = 0 ]; then t2r=PASS; else t2r=FAIL; fi
+  if [ "$np" -ge 2 ] && [ "$2" = 0 ] && [ "$4" = 0 ] && [ "$5" = 0 ]; then t3r=PASS; else t3r=FAIL; fi
+  if [ "$np" -ge 2 ] && [ "$3" = 0 ]; then t4r=PASS; else t4r=FAIL; fi
+  echo "T2 $t2r: pad slots without an Identify click $1; LED and rumble results not 0x0 $4 (the ring of the clicked pad: the owner's eye)"
+  echo "T3 $t3r: pad slots without a Rumble click, its on and its off $2; rumble off later than 1 s $5 (the clicked pad shook: the owner's hand)"
+  echo "T4 $t4r: pad slots without an Xbox button press $3 (the box of the pad in hand lit: the owner's eye)"
+  echo "   per pad slot (Identify clicks/Rumble clicks/rumble on/rumble off/Xbox button presses): $6"
+  # both at once: no read error, no short packet; A pressed together on both pads, the same count (8 or more) on each,
+  # every press with its release, the n-th presses of the two slots within 0.5 s of each other
+  p1=${pads%% *}; p2s=${pads#* }; [ "$p2s" = "$pads" ] && p2s=""
+  set -- $(LC_ALL=C awk -v a="${p1:-9}" -v b="${p2s:-9}" '
+      / slot [0-3] read error / { err++ }
+      /^summary slot [0-3]: joins / { sh += $NF }
+      / slot [0-3] report: buttons / { s = $3; x = $0; sub(/.*report: buttons /, "", x); sub(/;.*/, "", x)
+                                       h = (" " x " " ~ / a /); if (h && !held[s]) { d[s]++; dt[s, d[s]] = $1 } if (!h && held[s]) u[s]++
+                                       held[s] = h; sec[s, int($1)] = 1; secs[int($1)] = 1 }
+      END { for (k in secs) if (((a, k) in sec) && ((b, k) in sec)) both++
+            n = (d[a] < d[b] ? d[a] : d[b]); far = 0; worst = 0
+            for (i = 1; i <= n; i++) { g = dt[a, i] - dt[b, i]; if (g < 0) g = -g; if (g > 0.5) far++; if (g > worst) worst = g }
+            printf "%d %d %d %d %d %d %d %.3f %d\n", err, sh, d[a], d[b], u[a], u[b], far, worst, both }' "$out/live.log")
+  if [ -n "$p2s" ] && [ "$1" = 0 ] && [ "$2" = 0 ] && [ "$3" -ge 8 ] && [ "$3" = "$4" ] && [ "$5" = "$3" ] && [ "$6" = "$4" ] && [ "$7" = 0 ]; then
+    t5r=PASS; else t5r=FAIL; fi
+  echo "T5 $t5r: read errors $1, short packets $2; A presses slot ${p1:-?} $3 and slot ${p2s:-?} $4 (the same, 8 or more), releases $5 and $6; pairs more than 0.5 s apart $7 (the widest $8 s); seconds with reports from both $9"
+  echo "   reports per slot: $(sed -n 's/^summary slot \([0-3]\): joins .* reports \([0-9]*\) .*/\1: \2/p' "$out/live.log" | tr '\n' ';' | sed 's/;$//; s/;/; /g')"
   local all=$(( $(date +%s) - t0 ))
+  if [ "$TWO" = 1 ]; then
+    if [ $v1 = PASS ] && [ $v2 = PASS ] && [ $v6 = PASS ] && [ $v7 = PASS ] && [ $t0r = PASS ] && [ $t1r = PASS ] && [ $t2r = PASS ] &&
+       [ $t3r = PASS ] && [ $t4r = PASS ] && [ $t5r = PASS ]; then
+      echo "TWO PASS by V1, V2, V6, V7, T0 to T5 (${all} s; $(date '+%H:%M:%S'))"; return 0
+    fi
+    echo "TWO FAIL (${all} s; $(date '+%H:%M:%S'))"; return 1
+  fi
   if [ "$P3" = 1 ]; then
     if [ $v1 = PASS ] && [ $v2 = PASS ] && [ $v6 = PASS ] && [ $v7 = PASS ] && [ $p2c = PASS ] && [ $p3a = PASS ] && [ $p3b = PASS ] &&
        [ $p3c = PASS ] && { [ $p3d = PASS ] || [ $p3d = NOT-JUDGED ]; } && [ $p3e = PASS ] && [ $p3f = PASS ]; then
