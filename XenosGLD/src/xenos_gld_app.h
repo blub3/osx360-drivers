@@ -21,6 +21,7 @@
 
 enum { XGA_CONTEXTS = 8 };
 extern uint32_t xenos_gld_app_record_frame;   /* r46s: the frame whose raster calls are written out (0: none) */
+extern int xenos_gld_app_raster_thread;          /* r48: conf `raster thread` (xenos_raster_queue) */
 extern uint32_t xenos_gld_app_census_frame;   /* r29: the frame whose calls are counted by class (0: none) */
 enum { XGA_SLOT_FINISH = 22, XGA_SLOT_FLUSH = 23, XGA_SLOT_SWAP = 24, XGA_SLOT_NOTHING = 25 };
 

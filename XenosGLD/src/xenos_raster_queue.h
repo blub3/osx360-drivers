@@ -1,0 +1,41 @@
+/* xenos_raster_queue (r48, the lead's decisions 63 (3b) and 64, 2026-12-15): the raster's drawing calls on a thread of their own.
+ *
+ * Stage 1 of docs/gpu-raster-thread-plan.md: the game's thread copies a drawing call's inputs (the state, the texture unit with
+ * its containers, and of each vertex the 64 bytes the raster reads) into a queue and goes on; one player thread runs the
+ * unchanged xenos_raster_draw on the copies, in order. Everything else that touches a frame (begin, clear, end, build, a move)
+ * stays on the caller's thread after xenos_raster_queue_drain. The caller learns a drawing's answer only after a drain: a
+ * refusal found there is a late refusal (decision 64: such a frame is skipped, counted and logged, never drawn wrong).
+ *
+ * One producer (the caller, under its own lock) and one player. The queue is an arena of fixed size: when a call does not fit,
+ * xenos_raster_queue_draw answers 0 and the caller drains (which empties the arena) and asks again, or draws in line.
+ */
+#ifndef XENOS_RASTER_QUEUE_H
+#define XENOS_RASTER_QUEUE_H
+
+#include "xenos_raster.h"
+
+typedef struct {
+  uint32_t calls;        /* drawings played by the thread */
+  uint32_t refused;      /* of them answered other than XR_OK */
+  uint32_t drains;       /* xenos_raster_queue_drain calls that had to wait */
+  uint32_t full;         /* calls that did not fit (the caller drained) */
+  uint32_t waitUs;       /* the caller's time waiting in drains */
+  uint32_t busyUs;       /* the player's time playing */
+  uint32_t bytes;        /* the most arena bytes one frame used */
+} XenosRasterQueueCounts;
+
+/* The arena's size and the player thread, once; 0 when it runs. */
+int xenos_raster_queue_start(uint32_t arenaBytes);
+/* Copies the call and queues it: 1 queued, 0 no room (or not started). answer: where the player puts the call's answer (it
+   is written before the drain that waits for it returns), or NULL. */
+int xenos_raster_queue_draw(XenosRaster *r, uint32_t slot, const uint8_t *const *vertices, uint32_t count,
+                            const XenosGLDState *s, const XenosGLDRaster *rs, const XenosRasterUnit *unit,
+                            XenosRasterReason *answer);
+/* 1 if calls are queued that the player has not finished. */
+int xenos_raster_queue_pending(void);
+/* Waits until the player has played every queued call; empties the arena. */
+void xenos_raster_queue_drain(void);
+/* The counts since the last take, then zero. */
+void xenos_raster_queue_take(XenosRasterQueueCounts *out);
+
+#endif

@@ -10,6 +10,7 @@
  */
 #include "xenos_gld_app.h"
 #include "xenos_gld_slots.h"
+#include "xenos_raster_queue.h"   /* r48 */
 #include <stddef.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -192,6 +193,7 @@ static void reset(Ctx *c) {
 int main(void) {
   uint32_t A;
   setup(0);
+  if (getenv("TEST_RASTER_THREAD") && atoi(getenv("TEST_RASTER_THREAD"))) xenos_gld_app_raster_thread = 1;   /* r48 */
   makeCtx(&ctxA); makeCtx(&ctxB);
   A = addr(ctxA.record);
 
@@ -647,6 +649,11 @@ int main(void) {
   }
   setupBackground = 0;
   setup(0);
+  if (xenos_gld_app_raster_thread) {                  /* r48: the thread's share of the drawings */
+    XenosRasterQueueCounts q;
+    xenos_raster_queue_take(&q);
+    printf("test-gld-app: raster thread: %u drawings played, %u refused late, %u drains that waited\n", q.calls, q.refused, q.drains);
+  }
   printf("test-gld-app: %s, %u checks\n", failures ? "FAIL" : "PASS", checks);
   return failures ? 1 : 0;
 }

@@ -222,14 +222,15 @@ gcc $sdk -std=gnu99 -Wall -Wextra -O2 -I "$src/src" -o "$out/t/test-gld-slots" "
 sh "$src/src/gld_slot_stubs.sh" 8 64 app > "$out/app_stubs.s"
 gcc $sdk -x assembler -force_cpusubtype_ALL -c -o "$out/app_stubs.o" "$out/app_stubs.s"
 gcc $sdk -std=gnu99 -Wall -Wextra -O2 -I "$src/src" -I "$1/libxenos" -I "$1/XenosGPU/src" -I "$1/tools/gpu" -o "$out/t/test-gld-app" \
-  "$src/test/test-gld-app.c" "$src/src/xenos_gld_app.c" "$src/src/xenos_app_policy.c" "$src/src/xenos_gld_slots.c" "$src/src/xenos_raster.c" \
+  "$src/test/test-gld-app.c" "$src/src/xenos_gld_app.c" "$src/src/xenos_app_policy.c" "$src/src/xenos_gld_slots.c" "$src/src/xenos_raster.c" "$src/src/xenos_raster_queue.c" \
   "$src/src/xenos_texture.c" "$src/src/xenos_fragment.c" "$src/src/xenos_gld_state.c" "$1/libxenos/xenos_bands.c" "$1/libxenos/xenos_band_tests.c" \
   "$check"/xenos_cmd.o "$check"/xenos_state.o "$check"/xenos_shader.o "$check"/xenos_vertex_tests.o "$check"/xenos_edram.o \
   "$check"/XenosCommandCheck.o "$out/app_stubs.o"
 TEST_RECORD="$out/t/record-3.bin" "$out/t/test-gld-app"
+TEST_RASTER_THREAD=1 TEST_RECORD="$out/t/record-3t.bin" "$out/t/test-gld-app"   # r48: the same checks with `raster thread`
 # r46s: a recorded frame (test-gld-app's record 3) played again by raster-replay: every answer and the end's counts the same
 gcc $sdk -std=gnu99 -Wall -Wextra -O2 -I "$src/src" -I "$1/libxenos" -I "$1/XenosGPU/src" -I "$1/tools/gpu" -o "$out/t/raster-replay" \
-  "$1/tools/gpu/raster-replay.c" "$src/src/xenos_raster.c" "$src/src/xenos_texture.c" "$src/src/xenos_texture_place.c" "$src/src/xenos_fragment.c" \
+  "$1/tools/gpu/raster-replay.c" "$src/src/xenos_raster.c" "$src/src/xenos_raster_queue.c" "$src/src/xenos_texture.c" "$src/src/xenos_texture_place.c" "$src/src/xenos_fragment.c" \
   "$src/src/xenos_gld_state.c" "$1/libxenos/xenos_bands.c" "$1/libxenos/xenos_band_tests.c" "$check"/xenos_cmd.o "$check"/xenos_state.o \
   "$check"/xenos_shader.o "$check"/xenos_vertex_tests.o "$check"/xenos_edram.o "$check"/XenosCommandCheck.o
 "$out/t/raster-replay" "$out/t/record-3.bin" 7680 3 > "$out/t/replay-3.txt"; cat "$out/t/replay-3.txt"
@@ -239,7 +240,7 @@ grep -q '^answers that differ: 0 ' "$out/t/replay-3.txt" && grep -q '(the same)'
 I="-I $src/src -I $1/libxenos -I $1/XenosGPU/src -I $1/tools/gpu"
 mkdir -p "$out/app"
 gcc $sdk -std=gnu99 -Wall -Wextra -O2 $I -DXENOS_GLD_SLOTS -DXENOS_GLD_APP -DXENOS_GLD_STOCK=\"$float\" -c -o "$out/app/alog.o" "$src/src/xenos_gld_log.c"
-for f in xenos_gld_app xenos_app_policy xenos_raster xenos_texture xenos_texture_place xenos_fragment xenos_app_conf xenos_gld_app_gpu; do
+for f in xenos_gld_app xenos_app_policy xenos_raster xenos_raster_queue xenos_texture xenos_texture_place xenos_fragment xenos_app_conf xenos_gld_app_gpu; do
   gcc $sdk -std=gnu99 -Wall -Wextra -O2 $I -c -o "$out/app/$f.o" "$src/src/$f.c"
 done
 for f in xenos_bands xenos_band_tests; do gcc $sdk -std=gnu99 -O2 $I -c -o "$out/app/$f.o" "$1/libxenos/$f.c"; done

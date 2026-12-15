@@ -29,7 +29,7 @@ XenosAppConfReason xenos_app_conf_parse(const char *text, const char *program, X
   uint32_t n = 0;
   memset(out, 0, sizeof *out);
   out->enter = 2; out->backoff = 256; out->forgive = 64;
-  out->textures = 0; out->nearest = 0; out->zscale = 1; out->homogeneous = 0; out->census = 0; out->record = 0; out->fullScreen = 0; out->presentThread = 0; out->hideWindow = 0; out->background = 0; out->mipmaps = 0; out->lodGpu = 0; out->times = 0; out->border = 0; out->rgbShared = 0; out->keepConstants = 0; out->uploadsOnce = 0; out->convertTile = 0; out->copyBlock = 0; out->depthGpu = 0; out->cacheMiB = 0; out->captures = 0; out->margin = 64; out->backgroundLast = 0; out->copiers = 1; out->count = 0; out->submitKernel = 0;
+  out->textures = 0; out->nearest = 0; out->zscale = 1; out->homogeneous = 0; out->census = 0; out->record = 0; out->fullScreen = 0; out->presentThread = 0; out->rasterThread = 0; out->hideWindow = 0; out->background = 0; out->mipmaps = 0; out->lodGpu = 0; out->times = 0; out->border = 0; out->rgbShared = 0; out->keepConstants = 0; out->uploadsOnce = 0; out->convertTile = 0; out->copyBlock = 0; out->depthGpu = 0; out->cacheMiB = 0; out->captures = 0; out->margin = 64; out->backgroundLast = 0; out->copiers = 1; out->count = 0; out->submitKernel = 0;
   while (*text) {
     const char *end = strchr(text, '\n');
     size_t len = end ? (size_t)(end - text) : strlen(text);
@@ -94,6 +94,10 @@ XenosAppConfReason xenos_app_conf_parse(const char *text, const char *program, X
     } else if (!strcmp(word, "hide")) {                 /* r47a */
       if (!strcmp(value, "window")) out->hideWindow = 1;
       else if (!strcmp(value, "none")) out->hideWindow = 0;
+      else { out->badLine = n; return XAC_BAD_LINE; }
+    } else if (!strcmp(word, "raster")) {               /* r48 */
+      if (!strcmp(value, "thread")) out->rasterThread = 1;
+      else if (!strcmp(value, "inline")) out->rasterThread = 0;
       else { out->badLine = n; return XAC_BAD_LINE; }
     } else if (!strcmp(word, "present")) {              /* r46z */
       if (!strcmp(value, "thread")) out->presentThread = 1;

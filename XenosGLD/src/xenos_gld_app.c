@@ -3,6 +3,7 @@
 #include "xenos_gld_slots.h"
 #include "xenos_gld_state.h"
 #include "xenos_texture.h"   /* r46x: the border settings in a recording */
+#include "xenos_raster_queue.h"   /* r48: conf `raster thread` */
 #include <libkern/OSAtomic.h>
 #include <pthread.h>
 #include <stddef.h>
@@ -23,6 +24,8 @@ typedef struct {
   uint8_t *shadowMask;               /* r20: GLEngine's colour mask (4 bytes) for that call */
   uint32_t shadows;                  /* r20: shadow calls in the frame */
   uint32_t shadowChecks;             /* r20b: shadow calls checked against Apple's colour buffer (the first 4) */
+  int queued;                        /* r48: drawings of this frame on the raster thread not yet settled */
+  int late;                          /* r48: a refusal found when they were settled: the frame is skipped (decision 64) */
 } AppContext;
 
 static XgaHooks hooks;
@@ -34,6 +37,18 @@ static AppContext contexts[XGA_CONTEXTS];
    at the frame's end each class is one `app census` line, in the order of its first call: what a program does with stencil,
    measured (queue 121, the lead's request of 13:08). */
 uint32_t xenos_gld_app_census_frame;
+
+/* r48 (the lead's decisions 63 (3b) and 64; docs/gpu-raster-thread-plan.md, stage 1; conf `raster thread`, default off): in a
+   GPU frame that has not moved, a drawing whose state the policy takes (no depth refused, no stencil under depth gpu) is copied
+   to xenos_raster_queue and answered "taken" at once; the queue's thread runs xenos_raster_draw on the copy. Everything else
+   that touches a frame (a clear, a drawing that is not queued, the frame's end, a context's end) first settles: waits until the
+   thread has played the queued drawings. A refusal among them is late: Apple's renderer has not seen those drawings, so the frame
+   is not drawn at all; the rest of its calls are swallowed, its end neither submits nor moves (the screen keeps the previous
+   picture), the policy counts it as refused (Apple's frames next, with its back-off), and it is logged (`app late refusal`).
+   One drawing thread only (the queue has one producer); the build and texture reads stay on the drawing thread. */
+int xenos_gld_app_raster_thread;
+static AppContext *queuedBy;
+static uint32_t lateFrames, threadFrames;
 
 /* r46s: the recording of one frame (conf `record N`, the context's frame N; 0: none) for host replay (tools/gpu/raster-replay.c):
    every raster call of the frame with its inputs and its answer, to /var/tmp/xenos-record.<pid>.<N>.bin. Big-endian words
@@ -181,6 +196,23 @@ static AppContext *find(uint32_t context, int make) {
     }
   pthread_mutex_unlock(&lock);
   return found;
+}
+
+/* r48: the queued drawings played; a late refusal marked */
+static void settle(void) {
+  AppContext *x = queuedBy;
+  if (x == NULL) return;
+  xenos_raster_queue_drain();
+  queuedBy = NULL;
+  x->queued = 0;
+  if (x->frame->reason != XR_OK && !x->late) {
+    x->late = 1;
+    lateFrames++;
+    if (hooks.line) {
+      const uint32_t words[5] = {x->context, x->policy.frames, (uint32_t)x->frame->reason, (uint32_t)x->frame->textureReason, lateFrames};
+      hooks.line('D', "app late refusal", words, 5);
+    }
+  }
 }
 
 static void fail(AppContext *x, const char *what) {
@@ -375,8 +407,18 @@ static uint32_t enterFrame(uint32_t index, const uint32_t *args) {
   if (x == NULL || x->failed) return stock;
 
   if (slot == XGA_SLOT_FINISH || slot == XGA_SLOT_FLUSH || slot == XGA_SLOT_SWAP) {
+    settle();                                          /* r48 */
     if (!x->policy.inFrame) return stock;
     const uint32_t number = x->policy.frames;          /* r46: the frame's number for capture */
+    if (x->late) (void)xenos_app_call(&x->policy, 1, 0);   /* r48: a late refusal: refused, neither moved nor submitted */
+    if (xenos_gld_app_raster_thread && ++threadFrames % 300 == 0 && hooks.line) {   /* r48: the thread's counts */
+      XenosRasterQueueCounts q;
+      xenos_raster_queue_take(&q);
+      {
+        const uint32_t words[9] = {x->policy.frames, lateFrames, q.calls, q.refused, q.drains, q.full, q.waitUs, q.busyUs, q.bytes};
+        hooks.line('D', "app raster thread", words, 9);
+      }
+    }
     if (xenos_gld_app_census_frame && x->policy.frames == xenos_gld_app_census_frame) {
       censusReport(context);                           /* r29 */
       censusSlots(context, x->policy.frames);          /* r46o */
@@ -426,6 +468,8 @@ static uint32_t enterFrame(uint32_t index, const uint32_t *args) {
   if (slot == XR_SLOT_CLEAR) {
     XenosRasterReason why;
     uint32_t width = 0, height = 0;
+    settle();                                          /* r48 */
+    if (x->late && x->policy.inFrame) return 0;        /* r48: the rest of a skipped frame */
     if (!x->policy.inFrame) {
       if (state == NULL || hooks.drawable == NULL || !hooks.drawable(context, &width, &height)) {
         static int32_t told;                            /* r26: a clear that begins no frame, the first 4 */
@@ -442,6 +486,7 @@ static uint32_t enterFrame(uint32_t index, const uint32_t *args) {
         if (hooks.picture(context, &address, &rowBytes)) xenos_raster_picture(x->frame, address, rowBytes, hooks.rowsTop), pictured = 1;
       }
       xenos_app_begin(&x->policy);
+      x->late = 0;                                     /* r48 */
       if (xenos_gld_app_record_frame && x->policy.frames == xenos_gld_app_record_frame) recordOpen(context, x->frame, pictured);
       if (hooks.line && x->policy.frames <= 64) {      /* r26: each frame's begin (the first 64): Chess began none that ended */
         const uint32_t words[4] = {context, x->policy.frames, width, height};
@@ -466,7 +511,9 @@ static uint32_t enterFrame(uint32_t index, const uint32_t *args) {
       return to;
     }
   }
+  if (x->late && x->policy.inFrame) return 0;          /* r48: the rest of a skipped frame */
   if (!x->policy.inFrame) {                            /* no clear yet: Apple's, as G-03 says */
+    settle();                                          /* r48 */
     if (hooks.appleDrew) hooks.appleDrew(context);     /* r46 */
     return stock;
   }
@@ -488,8 +535,31 @@ static uint32_t enterFrame(uint32_t index, const uint32_t *args) {
                 (rs.stencilFail != 0x1e00 || rs.stencilDepthFail != 0x1e00 || rs.stencilPass != 0x1e00));
       {
         const XenosRasterUnit *u = unitOf(state, &s, &tu);
-        const XenosRasterReason drew = xenos_raster_draw(x->frame, slot, list, count, &s, &rs, u);
-        refused = drew != XR_OK || (depth && !hooks.allowDepth) || (s.stencilTest && hooks.depthGpu);   /* r46: depth gpu takes no stencil */
+        const int stateRefused = (depth && !hooks.allowDepth) || (s.stencilTest && hooks.depthGpu);   /* r46: depth gpu takes no stencil */
+        XenosRasterReason drew;
+        if (xenos_gld_app_raster_thread && x->policy.mode == XA_GPU && !x->policy.moved && !stateRefused && recordFile == NULL &&
+            !(xenos_gld_app_census_frame && x->policy.frames == xenos_gld_app_census_frame) && (queuedBy == x || queuedBy == NULL) &&
+            xenos_raster_queue_start(4u << 20) == 0) {   /* r48: queued, answered "taken"; settled later */
+          int put = xenos_raster_queue_draw(x->frame, slot, list, count, &s, &rs, u, NULL);
+          if (!put) { settle(); if (!x->late) put = xenos_raster_queue_draw(x->frame, slot, list, count, &s, &rs, u, NULL); }
+          if (x->late) return 0;
+          if (put) {
+            queuedBy = x; x->queued = 1;
+            {
+              const uint32_t to = act(x, xenos_app_call(&x->policy, 0, depth), stock);
+              if (to == 0 && hooks.depthShadow && writes) {
+                x->shadowStock = stock;
+                x->shadowMask = (uint8_t *)(uintptr_t)state + XGS_S_COLOR_MASK;
+                return (uint32_t)(uintptr_t)shadowCall;
+              }
+              return to;
+            }
+          }
+        }
+        settle();                                      /* r48: in line; the frame's queued drawings first */
+        if (x->late) return 0;
+        drew = xenos_raster_draw(x->frame, slot, list, count, &s, &rs, u);
+        refused = drew != XR_OK || stateRefused;
         if (recordFile && recordContext == context) {   /* r46s */
           uint32_t k;
           rec32('D'); rec32(slot); rec32(count); recState(&s, &rs); rec32(u != NULL);
@@ -505,6 +575,8 @@ static uint32_t enterFrame(uint32_t index, const uint32_t *args) {
         }
       }
     }
+    settle();                                          /* r48: no state or no vertices: in line, after the queued drawings */
+    if (x->late) return 0;
     if (refused && hooks.line) {
       /* r32 (queue 123): a refused drawing, the first 16 of the program: its slot and arguments, whether its vertices were read,
          the recorder's reason, depth (Chess's frames were refused with the recorder's reason 0) */
@@ -555,6 +627,7 @@ const XenosAppPolicy *xenos_gld_app_policy(uint32_t context) {
 void xenos_gld_app_forget(uint32_t context) {
   AppContext *x = find(context, 0);
   if (x == NULL) return;
+  settle();                                            /* r48 */
   if (hooks.line) {
     const XenosAppPolicy *p = &x->policy;
     const uint32_t words[7] = {context, p->frames, p->gpuFrames, p->stockFrames, p->moves, p->depthMoves, p->entries};

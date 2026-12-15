@@ -10,7 +10,7 @@
  * texels; the texture hash does, and compares versions only). Settings (mipmaps gpu, programs shared, ...) come from the
  * recording; the submission size from the second argument (default 7680, the gs1 boot's).
  *
- * Build: cc -std=gnu99 -O2 -I XenosGLD/src -I libxenos -I XenosGPU/src -I tools/gpu -o raster-replay tools/gpu/raster-replay.c \
+ * Build: cc -std=gnu99 -O2 -I XenosGLD/src -I libxenos -I XenosGPU/src -I tools/gpu -o raster-replay tools/gpu/raster-replay.c XenosGLD/src/xenos_raster_queue.c \
  *          XenosGLD/src/xenos_raster.c XenosGLD/src/xenos_texture.c XenosGLD/src/xenos_texture_place.c \
  *          XenosGLD/src/xenos_fragment.c XenosGLD/src/xenos_gld_state.c libxenos/xenos_bands.c libxenos/xenos_band_tests.c \
  *          libxenos/xenos_cmd.c libxenos/xenos_state.c libxenos/xenos_shader.c libxenos/xenos_vertex_tests.c \
@@ -19,6 +19,7 @@
  */
 #include "xenos_raster.h"
 #include "xenos_texture.h"
+#include "xenos_raster_queue.h"   /* r48: RASTER_REPLAY_THREAD=1, the drawings on the queue's player thread */
 #include <stddef.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -118,6 +119,11 @@ int main(int argc, char **argv) {
   Call *call = NULL;
   uint8_t *file;
   double bestCalls = 1e30, bestBuild = 1e30;
+  /* r48: RASTER_REPLAY_THREAD=1: the drawings through xenos_raster_queue (copied, played by its thread; clears and the end
+     after a drain), the answers compared after the drain; the time of the calls is then this thread's (copies and waits) */
+  const int threaded = getenv("RASTER_REPLAY_THREAD") != NULL && atoi(getenv("RASTER_REPLAY_THREAD")) != 0;
+  XenosRasterReason *answers = NULL;
+  XenosRasterQueueCounts qc;
   uint32_t *commands, *vertexMemory, *textureMemory;
   uint32_t hashWords = 2166136261u, words = 0, parts = 0, again = 0, differ = 0, reasonFirst = 0;
   int play;
@@ -203,6 +209,9 @@ int main(int argc, char **argv) {
          xenos_raster_convert_blocks, xenos_raster_strip_margin, xenos_raster_strip_limit, xenos_texture_border_gpu,
          xenos_texture_border_black, partWords);
   zeros = calloc(16u << 20, 1);
+  answers = calloc(calls ? calls : 1, sizeof *answers);
+  if (threaded && xenos_raster_queue_start(16u << 20) != 0) { fprintf(stderr, "replay: no queue thread\n"); return 2; }
+  if (threaded) xenos_raster_queue_take(&qc);
   commands = malloc(partWords * 4 + 64);
   vertexMemory = malloc(32u << 20);
   textureMemory = calloc(1, (size_t)(endTextureBytes ? endTextureBytes : 4096) + (4u << 20));
@@ -218,15 +227,29 @@ int main(int argc, char **argv) {
     for (k = 0; k < calls; k++) {
       const Call *c = &call[k];
       XenosRasterReason why;
-      if (c->type == 'C') why = xenos_raster_clear(&raster, c->arg, &c->s, &c->rs);
-      else {
+      if (c->type == 'C') {
+        if (threaded) xenos_raster_queue_drain();     /* r48: a clear touches the frame: the player first */
+        why = xenos_raster_clear(&raster, c->arg, &c->s, &c->rs);
+      } else {
         if (c->hasUnit) {
           keepContainer(c->unit.id, c->unit.container);
           if (c->unit.container1) keepContainer(c->unit.id1, c->unit.container1);
         }
+        if (threaded) {                                /* r48: queued; its answer after the next drain */
+          const XenosRasterUnit *u = c->hasUnit ? &c->unit : NULL;
+          if (xenos_raster_queue_draw(&raster, c->slot, c->list, c->arg, &c->s, &c->rs, u, &answers[k])) continue;
+          xenos_raster_queue_drain();
+          if (xenos_raster_queue_draw(&raster, c->slot, c->list, c->arg, &c->s, &c->rs, u, &answers[k])) continue;
+        }
         why = xenos_raster_draw(&raster, c->slot, c->list, c->arg, &c->s, &c->rs, c->hasUnit ? &c->unit : NULL);
       }
-      if (play == 0 && (uint32_t)why != c->answer && differ++ < 5) {
+      answers[k] = why;
+    }
+    if (threaded) xenos_raster_queue_drain();
+    for (k = 0; k < calls && play == 0; k++) {
+      const Call *c = &call[k];
+      const XenosRasterReason why = answers[k];
+      if ((uint32_t)why != c->answer && differ++ < 5) {
         if (!reasonFirst) reasonFirst = k + 1;
         printf("call %u (%c, slot %u): answer %u, recorded %u\n", k, (int)c->type, c->slot, (unsigned)why, c->answer);
       }
@@ -276,6 +299,12 @@ int main(int argc, char **argv) {
              fnv(2166136261u, textureMemory, raster.textureBytes));
   }
   printf("answers that differ: %u (first at call %u)\n", differ, reasonFirst);
+  if (threaded) {
+    xenos_raster_queue_take(&qc);
+    printf("thread: %u drawings played, %u refused, %u drains that waited, %u calls that did not fit, most bytes %u; a play: "
+           "player %.2f ms, this thread's wait %.2f ms\n", qc.calls, qc.refused, qc.drains, qc.full, qc.bytes,
+           qc.busyUs / 1e3 / plays, qc.waitUs / 1e3 / plays);
+  }
   printf("time, best of %d plays: calls %.2f ms (%.2f us a call), build %.2f ms\n", plays, bestCalls * 1e3,
          calls ? bestCalls * 1e6 / calls : 0.0, bestBuild < 1e29 ? bestBuild * 1e3 : 0.0);
   return differ != 0;
