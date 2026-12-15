@@ -10,6 +10,21 @@ and `xenos_types.h`, the archive's plist keys of the two Xenos kexts, and `docs/
 
 Newest first. Clock times from `date`.
 
+## 2026-12-15, until 15:41: the reading's addition: indirect buffers, waiting without the sleep, a resolve at the window's place
+
+- The lead's addition to decision 53 (three points from an outside answer the owner brought; each to be read in source
+  first). Section 5 of `docs/gpusys-app-present.md`. Read libxenon (`drivers/xenos/xe.c`, `xe_internal.h`, `xenos.c` at
+  `6be28d94`) and Xenia (`command_processor.cc`, `xenos.h`, `graphics_system.cc`, `draw_util.cc`, master), in the built-in
+  browser; nothing saved. Our XenosGPU, XenonPlatform and the G5's unpacked `XL3S.MKE` (`XenonGPUInterrupt` on).
+- A: libxenon submits through indirect buffers (`0xC0013F00, address, length`, `xe.c:113-114`); our check refuses them in
+  client words, our kernel never emitted one. It would remove the ring copy and the 7,680 limit, not the first copy;
+  against it today: the present skips its tick while the ring is busy (part 1b's 162 ms gaps).
+- B: fences are a memory write polled with `IOSleep(1)`; no interrupt used. libxenon polls too (scratch write-back);
+  Xenia models a VBlank source and a stream packet with a CPU mask, not the chip's registers. On `l3s` a `0x58` aimed at
+  PIR 2 would be dropped by the platform. E-04 first.
+- C: a resolve copies 8 x 8 blocks of one rectangle at the same place in a tiled destination; the 15 ms present and the
+  pointer's re-present would overwrite a picture resolved into the shown buffer. Proposals (d) to (f) added.
+
 ## 2026-12-15, until 15:35: a reading: a program's GL picture to the screen without the processor's copy (decision 53)
 
 - The lead's task: one page, no build, no Xbox work. `docs/gpusys-app-present.md`.
