@@ -404,7 +404,33 @@ process never gets the screen surface or the pointer hold [read].
 **E11. Tiger's six scalars.** A new method or a wider Submit (for example one that returns the limit or a refusal with
 the fence) needs a structure method or packed scalars (`XenosGPUDebugProtocol.h:21`) [read].
 
-## 12. Open questions for `gpu`
+## 12. Open questions for `gpu`, and the answers
+
+**Answers (`gpu` through the lead, 2026-12-15 10:10; the boundary is decision 49 and `THREADS.md`, section 2):**
+
+1. Settled: `gpusys` owns `xenos_client.[ch]`, `xenos_backend_tiger.[ch]` and `xenos_types.h`. `gpu` keeps the rest of
+   libxenos, with `xenos_context.[ch]`, whose submission bookkeeping changes only by agreement. `XenosCommandCheck.[ch]`
+   are `gpusys`'s, and a rule change goes through a `shared:` commit both threads read. The five headers of E10 are
+   shared.
+2. The App GLD relies only on the fetch constants starting at 0, and every batch sets its own. Each band's start sets
+   the vertex shaders, `RB_COPY_CONTROL` 0, HiZ 0 and the whole state, then surface and mode; each strip loads its own
+   shaders (`gpu`, for the App GLD only).
+   **The desktop GLD's 2D path, read by `gpusys` (10:10 to 10:12) [inferred]:** a chunk sets surface, copy control, viewport,
+   scissors, state, mode, vertex fetch and its pixel shader (`libxenos/xenos_2d.c:349-412`). But its textured draws
+   load only the pixel shader (`texturePixelShader`, `:240-244`, through `xenos_cmd.c:136-145`), and `xenos_state.c`
+   loads no shaders. So the first textured draw of a batch uses the vertex shader and `SQ_PROGRAM_CNTL` the kernel's
+   display state left (`XenosGPU_Ring.cpp:474-484`). Later chunks of the same batch use the display vertex shader the
+   chunk before loaded for its resolve (`xenos_vertex_tests.c:253-259`). It also sets `SQ_PS_CONST` back "as XenosGPU
+   sets it" (`xenos_2d.c:396`, `:404`). **So a change of the shaders in the kernel's display state would break the
+   desktop 2D path** (E3). The fill path loads both shaders (`xenos_vertex_tests.c:244-251`).
+3. No whole-band count exists: C stops at the refusal (4,101 to 4,109 words), and no call stream of those frames is
+   recorded. `gpu` builds a counting mode into its next build.
+4. Nothing of `gpu`'s uses LastRefusal. E6 is left to `xenos_backend_tiger` (`gpusys`'s) and to `xenos_context`'s
+   callers.
+5. The band over two submissions was never built and is off `gpu`'s plan. `gpu` looks at frame 4's remedy within one
+   submission (bands of 16 rows).
+
+**The questions as sent:**
 
 1. Which libxenos files do you keep? Proposal: `gpusys` takes `xenos_client.[ch]`, `xenos_backend_tiger.[ch]`,
    `xenos_types.h`; `xenos_context.[ch]` either way by agreement; `gpu` keeps the rest (E10).
