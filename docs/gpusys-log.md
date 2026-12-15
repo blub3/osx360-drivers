@@ -10,6 +10,22 @@ and `xenos_types.h`, the archive's plist keys of the two Xenos kexts, and `docs/
 
 Newest first. Clock times from `date`.
 
+## 2026-12-15, 18:52: XFT4's part 0 PASS on ft3 (12 of 12)
+
+- **When and how:** in gpu's slot (its note of 18:52), under gpusys's claim from 18:52:26 to the release at 18:52:46.
+  The boot was `ft3` of 18:45:42 (XenosGPU 0.0.6d5 with the full-screen keys). The script was a frozen copy of
+  `fs4-part0.sh` (813dcf7); results are in `gpu-work/gpusys-fs4-part0`.
+- **Copies:** XFT4 `f6d484cd`, XGS1 `8721af6e`, fs-test `b35b264b`.
+- **The archive:** Tiger's mkextunpack gives 20 files each, with the same names. Only XenosGPU's executable (`c3cb64a8`)
+  and plist (`2f0ba912`) differ.
+- **Link checks:** the link check says valid, and the no-load link exits 0 with 4 symbol files.
+- **Plist keys:** 3 differences: CFBundleVersion, `XenosGPUFullScreenTest` extra and `XenosGPUFullScreenUser` extra.
+- **fs-test on this boot:** `--property` answered true/true, so the root run was skipped. The login user was refused
+  twice before any GPU client opened ("needs root"; "XenosGPUFullScreenUser is not true").
+- **Nothing changed:** the 9 project kexts were the same before and after; nothing was loaded or attached.
+- **Was anything tied to gs1?** Only the root run, which is skipped on a keyed boot. The archive comparison is against
+  XGS1 from the G5, whatever runs, and the no-load link uses the loaded kexts of the running boot.
+
 ## 2026-12-15, 18:47 to 18:49: the named calls for gpu's App GLD tonight; part 0 may run on ft3
 
 The lead's 18:47, after the owner's frame of 18:42: Quake 3 on the full screen tonight. The Xbox runs ft3 (0.0.6d5) and
@@ -692,10 +708,9 @@ Nothing on the Xbox was changed; one look found no "native HDMI" line in its sys
 
 ## Next step
 
-XFT4's part 0 on the running boot, ft3 or gs1 (`XenosGPU/test/fs4-part0.sh --run`, about 1 minute, from a frozen copy) as soon as the desk
-is free, by 12-16 morning at the latest. Then tell the lead "XFT4 checked". Row 176's sitting needs the owner at the
-console on 12-16, before the Xbox is shut down for the week. Steps from a frozen `fs1-run.sh` with
-`FS1_VERSION=0.0.6d6 FS1_TOOL=b35b264bc2fa3cfe695ab6c5abc0be9d FS1_TOOLPATH=fs4/fs-test`.
+Row 176 (`ft4`) waits for the owner: 12-16, or this evening's return if the lead puts it there. Its part 0 passed on
+ft3 at 18:52. Run the steps from a frozen `fs1-run.sh` with `FS1_VERSION=0.0.6d6
+FS1_TOOL=b35b264bc2fa3cfe695ab6c5abc0be9d FS1_TOOLPATH=fs4/fs-test`. Help gpu with the full-screen calls when it asks.
 
 (c) is answered (18:40 entry). Its test build waits for the lead and for `gpu`'s reading of libGLSystem's bind type.
 
