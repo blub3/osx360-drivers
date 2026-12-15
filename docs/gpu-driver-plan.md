@@ -133,6 +133,21 @@ The tasks of `docs/GPU-DRIVER-ROADMAP.md`. Update a row exactly as the rows abov
 
 Newest first.
 
+### 2026-12-15 16:43–16:59: queue 170 (gpusys's surface log on sl1): gpu's parts
+
+- **Part A** (Apple's renderer, level 2 off): Quake 3's menu windowed 90 s, then again 120 s at the owner's request; both
+  ended, q3config.cfg put back.
+- **Part B** (level 2 r19 for the session, ONE_CPU_OK under the owner's go for row 170): installed (the first try stopped
+  at Apple's settings file: the frozen copy lacked the cg-config-backup link; the folder's time put back by hand), direct
+  check exact, 0 give-ups. Chess on level 2: white window, as on 12-13 (queue 87): libGLSystem's private surface window
+  never reaches our compositor.
+- **Quake 3 with level 2 installed does not reach the App GLD:** the game loaded the display GLD (GLDriverXenosLog) as its
+  renderer; the App GLD in q3.sh's renderer folder was initialised only (0 frames); the timedemo said 56.1 fps (1,260
+  frames in 22.4 s), probably frames not drawn to the window. q3.sh's App GLD needs level 2 off, or the App GLD in the
+  display's renderer.
+- Level 2 removed and verified, next start with the cache, HEALTH PASS, GUI on software.
+- **Next step:** the per-call hooks (57 ms of r46q's 127 ms frame), then the window lock in the swap and the copy.
+
 ### 2026-12-15 15:09–16:31: queues 169 and 171: the profile, and r46q: a frame 193 -> 127 ms
 
 - **Queue 169** (r46p, gs1): Tiger's `sample` on Quake 3 for 10 s per run. 41 % of the main thread was our own
@@ -149,7 +164,7 @@ Newest first.
 - **The split now (k, 127 ms):** per-call hooks 57.3 ms over 2,212 calls (26 µs each), GLEngine about 9.5, before the
   first call 27.5, the frame end 31.6 (copy 13.0, wait 8.4, build 7.5); in sample: the window lock in glsSwapBuffers
   (CGSLockWindowRectBits) 16.7 %, about 21 ms.
-- **Next step:** the per-call hooks (57 ms: bandAt, sqrt, log2, putVertex, the texture checks per call), then the window
+- **Was next step:** the per-call hooks (57 ms: bandAt, sqrt, log2, putVertex, the texture checks per call), then the window
   lock in the swap (21 ms) and the copy (13 ms).
 
 ### 2026-12-15 14:59–15:04: queue 167 on gs1 (r46p, A2): PASS; no frame leaves the GPU, median 189 ms
