@@ -28,7 +28,7 @@ XenosAppConfReason xenos_app_conf_parse(const char *text, const char *program, X
   uint32_t n = 0;
   memset(out, 0, sizeof *out);
   out->enter = 2; out->backoff = 256; out->forgive = 64;
-  out->textures = 0; out->nearest = 0; out->zscale = 1; out->homogeneous = 0; out->census = 0; out->background = 0; out->mipmaps = 0; out->times = 0; out->border = 0; out->rgbShared = 0; out->keepConstants = 0; out->uploadsOnce = 0; out->convertTile = 0; out->copyBlock = 0; out->depthGpu = 0; out->cacheMiB = 0; out->captures = 0;
+  out->textures = 0; out->nearest = 0; out->zscale = 1; out->homogeneous = 0; out->census = 0; out->background = 0; out->mipmaps = 0; out->times = 0; out->border = 0; out->rgbShared = 0; out->keepConstants = 0; out->uploadsOnce = 0; out->convertTile = 0; out->copyBlock = 0; out->depthGpu = 0; out->cacheMiB = 0; out->captures = 0; out->margin = 64;
   while (*text) {
     const char *end = strchr(text, '\n');
     size_t len = end ? (size_t)(end - text) : strlen(text);
@@ -107,6 +107,8 @@ XenosAppConfReason xenos_app_conf_parse(const char *text, const char *program, X
     } else if (!strcmp(word, "capture")) {              /* r46: a frame whose drawable is written out (up to 4) */
       if (out->captures == 4 || !number(value, &out->capture[out->captures])) { out->badLine = n; return XAC_BAD_LINE; }
       out->captures++;
+    } else if (!strcmp(word, "margin")) {               /* r46 (G-2): C's margin per strip, words (2 to 64) */
+      if (!number(value, &out->margin) || out->margin < 2 || out->margin > 64) { out->margin = 64; out->badLine = n; return XAC_BAD_LINE; }
     } else if (!strcmp(word, "cache")) {                /* r46 (G-2): the texture area kept between frames, MiB (1 to 96) */
       if (!number(value, &out->cacheMiB) || out->cacheMiB > 96) { out->cacheMiB = 0; out->badLine = n; return XAC_BAD_LINE; }
     } else if (!strcmp(word, "copy")) {                 /* r46 (G-2) */

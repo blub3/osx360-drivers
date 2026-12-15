@@ -180,6 +180,8 @@ XenosRasterReason xenos_raster_end(XenosRaster *r);
 /* r45 C: the fullest strip's words (with the band's own and the margin) and the number of batches that reach more than one
    strip is stripMembers - batches. */
 uint32_t xenos_raster_fullest_strip(const XenosRaster *r);
+/* r46: strip k's words as C counts them (its batches' words and its own, the margin included); 0 past the strips */
+uint32_t xenos_raster_strip_count(const XenosRaster *r, uint32_t k);
 
 /* Where the batch puts things: vertices (XR_VERTEX_BYTES each, then the 4 KiB resolve rectangle), the picture (tiled, rows
    of destPitch pixels, as xenos_bands plans it). The CPU addresses are for writing the vertices. */
@@ -210,7 +212,13 @@ extern int xenos_raster_keep_constants;   /* r45 (conf `constants keep`, decisio
    converted; and xenos_raster_build_uploaded, 1 when the last call wrote the textures and the vertices. */
 extern uint32_t (*xenos_raster_clock)(void);
 extern uint32_t xenos_raster_spent[3], xenos_raster_texels, xenos_raster_build_uploaded;
-extern int xenos_raster_convert_blocks;   /* r46 (conf `convert tile`): xenos_texture_convert_blocks (0: xenos_texture_convert) */
+extern int xenos_raster_convert_blocks;
+/* r46: the words each band of the last build took (band 0 with the first part's uploads and syncs before it), as C counts a
+   strip without its margin; for tests (test-raster compares them with C's counts at the finest plan) */
+extern uint32_t xenos_raster_band_words[XR_MAX_STRIPS];
+/* r46 (conf `margin N`): the words C adds to each strip's count before comparing with XR_PART_WORDS (XR_STRIP_MARGIN by default);
+   test-raster finds C's count without the margin equal to the built band's words, or one more */
+extern uint32_t xenos_raster_strip_margin;   /* r46 (conf `convert tile`): xenos_texture_convert_blocks (0: xenos_texture_convert) */
 extern int xenos_raster_rgb_shared;       /* r45 (conf `programs shared`, decision 48 b): RGB batches on the RGBA program (0: off) */
 extern int xenos_raster_mip_gpu;           /* r39: XT_PERSPECTIVE drawings with the GPU's mip chain (conf `mipmaps gpu`) */
 extern int xenos_raster_homogeneous;       /* r28: q equal to 1/w divided out of s and t (conf `homogeneous on`) */

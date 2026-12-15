@@ -28,6 +28,8 @@
 #include "XenosCommandCheck.h"
 
 static unsigned gChecks, gFailures;
+static int32_t gSlackLeast = 1 << 30, gSlackMost = -(1 << 30);   /* r46: C's count less the margin, less the band's built words */
+static uint32_t gSlackBands;
 static uint32_t gTooLong, gTooLongMost, gTooLongTaken, gFullest, gMultiBand, gMultiBatches;   /* r45 C: refusals, the most words
    one wanted, the drawings taken before them; the fullest strip, batches in more than one strip, the batches */
 static int gPlace;                       /* r46: as the GLD's `cache N` (xenos_texture_place) */
@@ -1031,6 +1033,13 @@ static const char *frame(uint32_t width, uint32_t height, uint32_t seed) {
     parts++;
   }
   if (resolves != plan.bands) return "resolves";
+  if (gRaster.strips == plan.bands && plan.bands == (height + 31) / 32)   /* r46: the finest plan built: C's counts against the words */
+    for (uint32_t k = 0; k < plan.bands; k++) {
+      const int32_t slack = (int32_t)xenos_raster_strip_count(&gRaster, k) - (int32_t)xenos_raster_strip_margin - (int32_t)xenos_raster_band_words[k];
+      if (slack < gSlackLeast) gSlackLeast = slack;
+      if (slack > gSlackMost) gSlackMost = slack;
+      gSlackBands++;
+    }
   for (uint32_t at = gPictureOffset / 4096; at < (gPictureOffset + plan.destBytes + 4095) / 4096 && at < sizeof gModel.dirty; at++)
     if (gModel.dirty[at]) return "the picture not made visible to the CPU";
   if (firstCapacity < kXenosCheckMaxWords && parts != plan.bands) return "a part on purpose with more than one band";
@@ -1305,6 +1314,7 @@ static void handTextures(void) {
 
 int main(void) {
   static const uint32_t sizes[][2] = {{64, 64}, {100, 90}, {160, 200}, {320, 240}, {333, 271}, {640, 480}};
+  if (getenv("XR_MARGIN")) xenos_raster_strip_margin = (uint32_t)atoi(getenv("XR_MARGIN"));   /* r46: a run with another margin */
   gPictureOffset = kCommandOffset + kMaxWords * 4;
   gPictureOffset = (gPictureOffset + 4095) / 4096 * 4096;
   gTextureOffset = gPictureOffset + 4 * 1920 * 1088;
@@ -1629,6 +1639,9 @@ int main(void) {
              "texels too close to call at float precision (all phases) %u\n", gFrames - framesBefore45, gMoreBands - moreBefore,
              gStillTooLong - stillBefore, gTooLong - longBefore, gTooLongTaken, gTooLongMost, gFullest, gMultiBand, gMultiBatches,
              gFloatEdges);
+      printf("r46 C's count against the words built, the finest plan, all phases so far: bands %u, count less margin less built: least %d, most %d\n",
+             gSlackBands, gSlackLeast, gSlackMost);
+      expect(gSlackBands > 0 && gSlackLeast >= 0, "r46: C never counts a band below its built words", gSlackLeast, 0);
       expect(gFrames - framesBefore45 == 24, "r45: every game frame compared (whole, or C's part)", gFrames - framesBefore45, 24);
       expect(gStillTooLong - stillBefore == 0, "r45 C: no game frame too long at build", gStillTooLong - stillBefore, 0);
     }

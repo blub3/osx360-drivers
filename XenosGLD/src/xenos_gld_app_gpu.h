@@ -59,6 +59,8 @@ typedef struct {
   int rgbShared;                     /* r45: "programs rgb|shared" (0, 1; default rgb): RGB batches on the RGBA program */
   int uploadsOnce;                   /* r46: "uploads again|once" (0, 1; default again): a frame built again with more bands does
                                         not convert its textures and write its vertices again */
+  uint32_t margin;                   /* r46: "margin N" (2 to 64; default 64): the words C adds to each strip's count
+                                        (xenos_raster_strip_margin) */
   uint32_t cacheMiB;                 /* r46: "cache N" (1 to 96; default 0, none): the texture area kept between frames, N MiB
                                         (xenos_texture_place: a level already converted there is not converted again) */
   uint32_t capture[4], captures;     /* r46: "capture N" (up to 4 lines): the drawable written to /var/tmp at frame N's end */

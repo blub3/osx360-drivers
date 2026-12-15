@@ -395,6 +395,8 @@ int xenos_raster_rgb_shared, xenos_raster_keep_constants;
 uint32_t (*xenos_raster_clock)(void);
 uint32_t xenos_raster_spent[3], xenos_raster_texels, xenos_raster_build_uploaded;
 int xenos_raster_convert_blocks;
+uint32_t xenos_raster_band_words[XR_MAX_STRIPS];
+uint32_t xenos_raster_strip_margin = XR_STRIP_MARGIN;
 
 /* r45: an RGB or LUMINANCE texture's texel words have alpha 255 (xenos_texture_texel), so At is 1 and GL's RGBA rules give GL's
    RGB rules in MODULATE, DECAL, BLEND and ADD (GL 2.1 tables 3.21 and 3.22: Av = Ap At = Ap; DECAL Cv = Cs). Such a batch takes the
@@ -1000,7 +1002,7 @@ static uint32_t buildPart(const XenosRaster *r, const XenosRasterMemory *m, Xeno
   if (cmd->overflow) BUILD_FAIL(XR_BUILD_UPLOAD_OVERFLOW);
   tc = xenos_raster_clock ? xenos_raster_clock() : 0;
   for (band = *bandAt; band < plan.bands; band++) {
-    const uint32_t mark = cmd->count;
+    const uint32_t mark = cmd->count, counted = band == 0 ? 0 : mark;   /* r46: band 0 counted with the uploads before it */
     const uint32_t top = xenos_band_top(&plan, band), rows = xenos_band_height(&plan, band);
     XenosRasterBandState st;
     uint32_t firstOver = r->batches;          /* r44: the first batch whose words did not fit */
@@ -1017,6 +1019,7 @@ static uint32_t buildPart(const XenosRaster *r, const XenosRasterMemory *m, Xeno
       if (cmd->overflow && firstOver == r->batches) firstOver = b;
     }
     bandClose(cmd, &plan, band, &base, &st.previous, rect, m->pictureGpu);
+    if (band < XR_MAX_STRIPS) xenos_raster_band_words[band] = cmd->count - counted;
     if (cmd->overflow) {
       /* This band (with the end, for the last) does not fit: the part ends before it, if it has a band; else nothing fits. */
       if (whole || band == *bandAt) {
@@ -1054,7 +1057,7 @@ static uint32_t stripOwn(const XenosRaster *r, const XenosBands *plan, uint32_t 
   if (k == 0) uploadSyncs(&cmd, r, &none, 1);
   bandOpen(&cmd, &worst, k, 1, &clearing, 0, 0);
   bandClose(&cmd, plan, k, &base, previous, 0, 0);
-  return cmd.overflow ? XR_PART_WORDS : cmd.count + XR_STRIP_MARGIN;
+  return cmd.overflow ? XR_PART_WORDS : cmd.count + xenos_raster_strip_margin;
 }
 
 /* r45 C: takes the batch *b (the next batch, or with join the last batch grown by the triangles [first, first + count)) into the
@@ -1114,6 +1117,12 @@ static XenosRasterReason stripsTake(XenosRaster *r, const XenosRasterBatch *b, u
   r->lastHi = hi;
   r->lastNaN = nan;
   return XR_OK;
+}
+
+uint32_t xenos_raster_strip_count(const XenosRaster *r, uint32_t k) {
+  XenosBands plan;
+  if (k >= r->strips || !finestPlan(r, &plan)) return 0;
+  return r->strip[k].words + stripOwn(r, &plan, k, &r->strip[k].at.previous);
 }
 
 uint32_t xenos_raster_fullest_strip(const XenosRaster *r) {

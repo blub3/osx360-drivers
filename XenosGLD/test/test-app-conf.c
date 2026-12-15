@@ -129,6 +129,14 @@ int main(void) {
          XAC_BAD_LINE && c.badLine == 7, "r46: a fifth capture is a bad line", (long)c.badLine, 7);
   expect(xenos_app_conf_parse("program /Users/Shared/gl-check\nrows top\n", P, &c) == XAC_OK && c.captures == 0, "r46: no capture by default",
          (long)c.captures, 0);
+  expect(xenos_app_conf_parse("program /Users/Shared/gl-check\nrows top\n", P, &c) == XAC_OK && c.margin == 64, "r46: margin 64 by default",
+         (long)c.margin, 64);
+  expect(xenos_app_conf_parse("program /Users/Shared/gl-check\nrows top\nmargin 8\n", P, &c) == XAC_OK && c.margin == 8, "r46: margin 8",
+         (long)c.margin, 8);
+  expect(xenos_app_conf_parse("program /Users/Shared/gl-check\nrows top\nmargin 1\n", P, &c) == XAC_BAD_LINE && c.badLine == 3,
+         "r46: margin 1 a bad line", (long)c.badLine, 3);
+  expect(xenos_app_conf_parse("program /Users/Shared/gl-check\nrows top\nmargin 65\n", P, &c) == XAC_BAD_LINE && c.badLine == 3,
+         "r46: margin 65 a bad line", (long)c.badLine, 3);
   expect(xenos_app_conf_parse("program /Users/Shared/gl-check\nrows top\ncache 32\n", P, &c) == XAC_OK && c.cacheMiB == 32, "r46: cache 32",
          (long)c.cacheMiB, 32);
   expect(xenos_app_conf_parse("program /Users/Shared/gl-check\nrows top\n", P, &c) == XAC_OK && c.cacheMiB == 0, "r46: no cache by default",
