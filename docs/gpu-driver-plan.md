@@ -157,9 +157,20 @@ Newest first.
   - Frames 20, 50, 80 byte for byte the same.
   - The demo ended by itself: 1260 frames, 169.9 s, median 118 ms.
 - **Row 179** (the owner watches) is written and dry-run; it waits for the lead's GO.
-- **Row 180** (the r46q base and r46w in the window, with the frame-50 recording) runs.
-- **Next step:** the result of row 180, then row 179 at the lead's GO. Before the owner plays, re-check that the attach is
-  given back when the game quits. Tomorrow on the host: replay the recording against the next cuts (read_vertex, memcmp).
+- **Row 180** (ft3, in the window): base r46q against r46w.
+  - Median 132 against 125 ms; the whole demo 191.6 against 178.0 s; the pictures byte for byte the same.
+  - band_share fell only from 106 to 81 samples: the bounds were kept per drawing, and Quake 3 makes ~1,400 small drawings a
+    frame.
+  - The recording first replayed with every textured drawing refused: its header lacked the border settings. Recordings
+    are now version 2 (`5008e9f`), and a version-1 recording takes `RASTER_REPLAY_BORDER`.
+- **r46x** (`6b34d22`): the frame's drawings share the band bounds and the memo's exp2 (a cache in the raster, reset per
+  frame), and the texture check runs once per drawing.
+- **Row 181** (ft3, r46x, in the window): PASS.
+  - Median 122 ms; band_share 52 samples, exp2 0.
+  - On each recording, r46w's code and r46x's give the same hashes.
+- **Next step:** row 179 at the lead's GO (r46w on the whole screen, for the owner's eye). Before the owner plays, check
+  that the attach is given back when the game quits. Then the next cuts, from frame 50's replay profiled on the G5:
+  stripsTake 37, memo_choose_w 35, the texture check 17, memcmp 15 samples of 873.
 
 ### 2026-12-15 17:10–17:50: r46r, r46s, the frame recorder, fs-probe, the one-GLD plan (decision 56)
 
