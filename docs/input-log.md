@@ -421,7 +421,14 @@ Marks: [measured], [read], [inferred], [unknown], as in `docs/input-controller-s
   - 0 read errors, 0 short packets.
   - But A was pressed once per pad, 23.1 s apart: the owner tried the buttons on one pad after the other. So the
     lost-report part was not exercised.
-- **The lead:** asked for a 3-minute rerun of step 5 alone, and for the owner's eye for T2 to T4.
+- **The owner:** 08:40:23 "They keep blinking." (before the start); 08:44:35 "Everything I tested worked." That
+  covers steps 2 to 4, plus every button, both triggers and both sticks on each pad in turn.
+- **Finding:** after a fresh boot the pads link only with the receiver's first configure.
+  - SetConfiguration(1) ended at 0.271 s, the inquiry went out at 0.300 s, and both pads joined at 0.317 s.
+  - That is 0.046 s after the configure and 0.017 s after the inquiry, the same as row 156's pad, which was already
+    linked.
+  - Whether the inquiry or the pads' own search brought them in is not separated.
+- **Open:** step 5 alone again (about 3 minutes), on the lead's slot.
 
 ## Next step
 
@@ -439,8 +446,9 @@ I1 passed (21:13, row 144). I2 ran (21:34, row 145): a pad read under Tiger; the
    - profile `quake3` (mouse look), else `quake3-keys`.
 3. **Row 162, the two-pad row:** ran 08:40 to 08:46 on 12-15. T0 to T4 PASS: both pads were found, each in its own
    slot, and the clicks reached their own slot. T5 was not exercised, because A was not pressed together.
-   - Next, on the lead's slot: step 5 alone again (about 3 minutes; `PV_TWO=1 padview-run.sh --go`), and the
-     owner's eye for T2 to T4.
+   - The owner: "Everything I tested worked" (T2 to T4).
+   - Finding: after a fresh boot the pads link only with the receiver's first configure, within 0.05 s of it.
+   - Next, on the lead's slot: step 5 alone again (about 3 minutes; `PV_TWO=1 padview-run.sh --go`).
 4. **On the host, when there is room** (no console work until the lead names a slot):
    - The mapping's defaults wired into padview (the built-in `quake3` and `quake3-keys` profiles and the dead zone):
      decide what should be set in the app rather than in `padmap.txt`.
