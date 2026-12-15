@@ -159,6 +159,11 @@ typedef struct {
   uint32_t tooLongWanted, tooLongStrip;          /* XR_TOO_LONG: the words the band would have needed, and which band */
   uint32_t keepBatches, keepCount;               /* r45: the batches before the drawing being taken, and the last one's count */
   XenosRasterStrip strip[XR_MAX_STRIPS];
+  /* r46: stripsTake's scratch (each strip's state and words after the batch, whether the batch reaches it) */
+  XenosRasterBandState stripAfter[XR_MAX_STRIPS];
+  uint32_t stripAdd[XR_MAX_STRIPS];
+  uint8_t stripIn[XR_MAX_STRIPS];
+  uint32_t stripOwnMost[XR_MAX_STRIPS];          /* r46: an upper bound of stripOwn for any state before the band's close */
 } XenosRaster;
 
 /* GL's polygon offset unit for the GPU's depth buffer [guess: 24 bits]. */

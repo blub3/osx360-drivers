@@ -884,6 +884,9 @@ static const char *frame(uint32_t width, uint32_t height, uint32_t seed) {
     const uint32_t fullest = xenos_raster_fullest_strip(&gRaster);
     if (fullest > gFullest) gFullest = fullest;
     expect(fullest <= XR_PART_WORDS, "r45 C: every strip fits a submission", fullest, XR_PART_WORDS);
+    for (uint32_t k = 0; k < gRaster.strips; k++)   /* r46: the bound of a strip's own words holds at the frame's end */
+      expect(xenos_raster_strip_count(&gRaster, k) <= gRaster.strip[k].words + gRaster.stripOwnMost[k], "r46: stripOwn within its bound",
+             xenos_raster_strip_count(&gRaster, k), gRaster.strip[k].words + gRaster.stripOwnMost[k]);
     gMultiBand += gRaster.stripMembers - gRaster.batches;
     gMultiBatches += gRaster.batches;
   }

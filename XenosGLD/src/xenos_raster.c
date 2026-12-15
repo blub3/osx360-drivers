@@ -1068,6 +1068,32 @@ static uint32_t stripOwn(const XenosRaster *r, const XenosBands *plan, uint32_t 
   return cmd.overflow ? XR_PART_WORDS : cmd.count + xenos_raster_strip_margin;
 }
 
+/* r46 (G-2): an upper bound of stripOwn(r, plan, k, previous) for every previous: the close's state emitted whole (emit with no
+   previous state writes every register group, a superset of any change), and band 0's syncs with the background's */
+static uint32_t stripOwnMost(const XenosRaster *r, const XenosBands *plan, uint32_t k) {
+  static const XenosRasterMemory last = {.backgroundGpu = 1u << 12};
+  uint32_t buf[512];
+  XenosCmd cmd;
+  XenosState base, clearing;
+  XenosBands worst;
+  if (!xenos_bands_plan_forced(&worst, r->width, r->height, 1, plan->bands)) worst = *plan;
+  xenos_cmd_init(&cmd, buf, 512);
+  bandStates(r, plan, &base, &clearing);
+  if (k == 0) uploadSyncs(&cmd, r, &last, 1);
+  bandOpen(&cmd, &worst, k, 1, &clearing, 0, 0);
+  {                                              /* the close of either plan, the larger (depth may come later in the frame) */
+    uint32_t a[256], b[256];
+    XenosCmd ca, cb;
+    xenos_cmd_init(&ca, a, 256);
+    xenos_cmd_init(&cb, b, 256);
+    bandClose(&ca, plan, k, &base, NULL, 0, 0);
+    bandClose(&cb, &worst, k, &base, NULL, 0, 0);
+    if (ca.overflow || cb.overflow) return XR_PART_WORDS;
+    cmd.count += ca.count > cb.count ? ca.count : cb.count;
+  }
+  return cmd.overflow || cmd.count > 512 ? XR_PART_WORDS : cmd.count + xenos_raster_strip_margin;
+}
+
 /* r45 C: takes the batch *b (the next batch, or with join the last batch grown by the triangles [first, first + count)) into the
    strips its rows reach, if every one of them still fits one submission; else the frame is refused there (XR_TOO_LONG) and
    nothing of b is kept. index: the batch's place in r->batch. */
@@ -1076,7 +1102,7 @@ static XenosRasterReason stripsTake(XenosRaster *r, const XenosRasterBatch *b, u
   XenosBands plan;
   float lo = join ? r->lastLo : 1e30f, hi = join ? r->lastHi : -1e30f;
   int nan = join ? r->lastNaN : 0;
-  uint32_t bt, bb, k, pass;
+  uint32_t bt, bb, k;
   if (!finestPlan(r, &plan)) return XR_OK;        /* no plan: buildPart says so at build */
   if (r->strips == 0) {
     XenosState base, clearing;
@@ -1089,36 +1115,51 @@ static XenosRasterReason stripsTake(XenosRaster *r, const XenosRasterBatch *b, u
       r->strip[k].at.previous = clearing;
       r->strip[k].at.constantsSet = 0;
       r->strip[k].words = r->strip[k].last = 0;
+      r->stripOwnMost[k] = stripOwnMost(r, &plan, k);   /* r46 */
     }
   }
   vertexRows(r, first, count, &lo, &hi, &nan);
   rowsFrom(r, lo, hi, nan, &bt, &bb);
-  for (pass = 0; pass < 2; pass++) {             /* 0: does every strip fit? 1: keep it */
+  {
+    /* r46 (G-2): each strip's emit made once: checked against the room in a first loop, kept in a second (the emit was made
+       twice before, once per pass: about half the hooks' time on the Xbox, by the host's profile) */
+    XenosRasterBandState *after = r->stripAfter;
+    uint32_t *words = r->stripAdd;
+    uint8_t *in = r->stripIn;
     for (k = 0; k < r->strips; k++) {
       const uint32_t top = k * r->stripRows, rows = top + r->stripRows > r->height ? r->height - top : r->stripRows;
       XenosRasterStrip *strip = &r->strip[k];
-      XenosRasterBandState st = strip->at;
       uint32_t buf[1024];
       XenosCmd cmd;
       int got;
+      in[k] = 0;
       if (join && strip->last == index + 1) continue;   /* the batch is in it already: its words do not change */
+      after[k] = strip->at;
       xenos_cmd_init(&cmd, buf, 1024);
-      got = emitBatch(r, &none, &cmd, &st, b, top, rows, r->strips > 1, bt, bb);
+      got = emitBatch(r, &none, &cmd, &after[k], b, top, rows, r->strips > 1, bt, bb);
       if (got <= 0) continue;                    /* not in it; or shaders unknown: buildPart refuses at build */
-      if (pass == 0) {
-        const uint32_t want = cmd.overflow ? XR_PART_WORDS + 1 : strip->words + cmd.count + stripOwn(r, &plan, k, &st.previous);
+      {
+        /* r46: the exact count of the band's own words only when the bound would not fit (the same decisions, fewer emits) */
+        const uint32_t want = cmd.overflow ? XR_PART_WORDS + 1 :
+                              strip->words + cmd.count + r->stripOwnMost[k] <= XR_PART_WORDS ? 0 :
+                              strip->words + cmd.count + stripOwn(r, &plan, k, &after[k].previous);
         if (want > XR_PART_WORDS) {
           r->tooLongWanted = want;
           r->tooLongStrip = k;
           return refuse(r, XR_TOO_LONG);
         }
-      } else {
-        if (st.loaded == b) st.loaded = &r->batch[index];
-        strip->at = st;
-        strip->words += cmd.count;
-        strip->last = index + 1;
-        r->stripMembers++;
       }
+      in[k] = 1;
+      words[k] = cmd.count;
+    }
+    for (k = 0; k < r->strips; k++) {
+      XenosRasterStrip *strip = &r->strip[k];
+      if (!in[k]) continue;
+      if (after[k].loaded == b) after[k].loaded = &r->batch[index];
+      strip->at = after[k];
+      strip->words += words[k];
+      strip->last = index + 1;
+      r->stripMembers++;
     }
   }
   r->lastLo = lo;
