@@ -23,6 +23,9 @@ Newest first. Clock times from `date`.
 - **fs-test on this boot:** `--property` answered true/true, so the root run was skipped. The login user was refused
   twice before any GPU client opened ("needs root"; "XenosGPUFullScreenUser is not true").
 - **Nothing changed:** the 9 project kexts were the same before and after; nothing was loaded or attached.
+- **The stall logger** (watch-10, the lead's record) had one alert in the slot: UWAIT from 18:52:41.356 to 18:52:51.356,
+  naming `kextload`. That was this check's no-load link, and it ended by itself. The lead calls it the known alarm of
+  that check.
 - **Was anything tied to gs1?** Only the root run, which is skipped on a keyed boot. The archive comparison is against
   XGS1 from the G5, whatever runs, and the no-load link uses the loaded kexts of the running boot.
 
