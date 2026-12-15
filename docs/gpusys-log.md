@@ -10,6 +10,37 @@ and `xenos_types.h`, the archive's plist keys of the two Xenos kexts, and `docs/
 
 Newest first. Clock times from `date`.
 
+## 2026-12-15, 15:41 to 15:58: the surface log built (decision 54); archive checked by Tiger; queue row 170
+
+- The lead's order (decision 54, step 2): a logging-only XenosAccel behind a key, off by default. Commit `575068e`
+  (XenosAccel 0.0.5d1). With `XenosAccelSurfaceLog` true, a surface client opened while one is held is taken as a
+  further client: any ID and mode, shapes accepted as the held one's, every other method refused, no memory, nothing
+  drawn, never the held one (the query and level 2 see only the display surface). Lines "XenosAccel: surface log: open
+  N, NAME PID: ..." for the open, every call (method; ID and mode; a shape's options, rectangle count, bounds) and the
+  close with its calls per method; 10 a second at most (the time base, no new import), `XenosAccelSurfaceLogLines`
+  in all (400 if absent); the held client's open, first ID and close too. The process name is `proc_selfname`.
+- Key off: every new branch needs `_logSurfaces` (read only from the key) or flags set only by `logAs` (called only with
+  it), so the path is the branch's. That branch includes decision 34's 8-line budget (`9a0b61b`), which is in no archive
+  yet: against `l3s`'s `2b786aec` the old per-client lines stop after 8; nothing else differs.
+- Host test (fake IOKit): test-surface 93,430 checks, test-client 6,323 checks, 0 failures; the new tests cover the
+  further client, the rate, the budget and the key off. The fake `OSNumber` needed `unsigned32BitValue` since `9a0b61b`.
+- G5: clean build from `git archive 575068e` in `~/osx360-build/gpusys/xal-src`, the SDK's 799 headers the same as
+  `12b9fac`'s; executable `633a9d6d0deb443a008b0c8fef4f1916`, 86,476 bytes; one warning, in code that was there before.
+  Imports 407 against `l3s`'s 405: `_proc_selfname` (XenosGPU, XenonFramebufferTest import it) and
+  `OSNumber::metaClass` (IOGraphicsFamily, XenonAudio, XenonSMC, XenosGPU).
+- Archive: `XL3S.MKE` (`e50f827d…`) with only XenosAccel replaced (`tools/host/repack_kext.py`), G5
+  `~/osx360-build/gpusys/xal/candidate.mkext` `9ecca2994d4e9b98f544f175ca429fe5`, 523,712 bytes. Plist
+  `32bdb9d9a407106ceb0fa8aa412e9fdc` = `XL3S`'s XenosAccel plist with CFBundleVersion 0.0.5d1,
+  `XenosAccelSurfaceLog` true, `XenosAccelSurfaceLogLines` 1500; `plist-keys.py --versions`: exactly those three.
+  A first form without the budget key (`bdb3d634…`) was checked at 15:52 and replaced.
+- Tiger's check under gpusys's claim, 15:53:51 to 15:54:11 (`XenosAccel/test/xal-tiger-check.sh`): `mkextunpack` of
+  both, 20 files each, the same names, only XenosAccel's plist and executable differ; `kextload -n -t` valid for the old
+  and the new XenosAccel. Nothing loaded, `/tmp/osx360-gpusys-xal` removed, the desk released. Nothing staged.
+- Name proposed to the lead (THREADS.md section 6 is the lead's): entry `sl1`, `XSL1.MKE`, `SL1.ELF`.
+- Queue row 170: a sitting; Chess and Quake 3 in windows, moved and covered, level 2 off then on; criteria P1 to P3 in
+  numbers, the results recorded, a decision rule, a stop rule. Not known: what WindowServer does with a window whose
+  surface is refused locks and flush (it may stay empty).
+
 ## 2026-12-15, until 15:41: the reading's addition: indirect buffers, waiting without the sleep, a resolve at the window's place
 
 - The lead's addition to decision 53 (three points from an outside answer the owner brought; each to be read in source
@@ -281,8 +312,10 @@ Newest first. Clock times from `date`.
 
 ## Next step
 
-Wait for the lead's reading of `docs/gpusys-app-present.md` and of row 168; the proposals of decision 53 (the kernel's time
-split, a short poll in `waitFence`, a present tick retried soon) wait for the next kernel build. Build nothing until then.
+Wait for the lead's check of the surface log's archive (`9ecca299…`) and of the name `XSL1.MKE`; the lead stages it
+and puts row 170 to the owner. At the sitting: the run sheet of row 170, then read the XenosAccel lines. The proposals of
+decision 53 (the kernel's time split, a short poll in `waitFence`, a present tick retried soon) and (d) to (f) wait for
+the lead's word and the next kernel build.
 
 Also open: fix `gs1-part0.sh`'s ioreg line for any repeat of part 0 (Tiger's ioreg has no `-r` or `-d`, and it stops
 at the IODTNVRAM entry before XenosGPU anyway: rely on the tool's own registry read).
