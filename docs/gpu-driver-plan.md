@@ -183,8 +183,27 @@ Newest first.
   Neither `__interpose` (queue 117) nor a flat namespace (row 131) works on Tiger, and no binary imports the name, so
   there is no pointer to patch. Row 182's samples show first whether the wait is there on the full screen.
 - **Play mode:** q3.sh `Q3_MODE=play` (`ba0e45e`); the run is frozen as `frozen/q3-play`.
-- **Next step:** at the lead's word, row 179 (the owner's eye), the owner's play run, then row 182 (r46y: a against b, with
-  samples). After that, noswap's way from row 182's samples. The present thread waits for gpusys.
+- **Rows 182 to 185** (ft3, on the whole screen, unattended; the owner watched 182: "The demos looked awesome."):
+
+  | Row | Build and conf | Median | Demo |
+  | --- | --- | --- | --- |
+  | 182 a | r46y, default path | 117 ms | 169.7 s |
+  | 182 b | `lod gpu` | 100 ms | 141.0 s |
+  | 184 | `lod gpu`, the game hidden at 30 s | 83 ms | 120.2 s |
+  | 185 | r46z `present thread` added | 68 ms | 101.9 s, 12.4 fps |
+
+  - `lod gpu` also cut the command build from 4.0 to 0.3 ms and the GPU wait from 10.1 to 6.1 ms: 262 batches became 49.
+  - The hide removes Apple's window-lock wait: `glsSwapBuffers` fell from 167 samples to 2. But it takes the keyboard from
+    the game, so it is a measuring step, not a play setting.
+  - Pictures: below row 48, frames 20/50/80 of rows 184 and 185 are byte for byte the same as row 171 k's exact path. All
+    the differences lie in rows 2 to 46: `com_speeds`' timing text in the console lines.
+  - 0 refusals and 0 CPU fallbacks in every run. Each run had one attach end (`e00002c2`, about 36 s in) and a re-attach.
+  - r46z (`f7ba2d3`): the frame's last GPU wait, the copy and the Present run on a helper thread, under gpusys's three
+    rules.
+  - The raster is now 49 % of the game's thread.
+- **Next step:** a play-safe hide (the GLD orders the game's window out while attached, and the app keeps the keyboard).
+  Then row 183, the play run, with all three, on the owner's word. Then the raster's next cuts (strips, vertex read)
+  toward 30 fps.
 
 ### 2026-12-15 17:10–17:50: r46r, r46s, the frame recorder, fs-probe, the one-GLD plan (decision 56)
 
