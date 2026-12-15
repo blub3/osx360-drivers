@@ -227,6 +227,9 @@ Newest first.
 - **Row 196** (r48f without `times on`, PASS): 21.7 fps, 36 ms over 300 to 1260, 34 over all.
 - **Next step:** the game thread is the limit. Driver side: the copies into the queue (queue_draw 13.9 %: vertex spans
   and container copies). Game side (asked of the lead first): Quake's VM runs interpreted (24 %).
+  Checked (22:2x): the copies are near their minimum: a texture container is read up to 0x1f4 of its 0x200 bytes (level
+  11's picture word), the state structs are about 300 bytes, a vertex 64 bytes; memcpy is 6.7 % of the game thread with
+  Quake's own share in it. Each driver cut left on the game thread is worth a few percent; the VM is 24 %.
 
 ### 2026-12-15 18:39–19:11: Quake 3 on the whole screen (r46v, r46w; rows 177, 178)
 
