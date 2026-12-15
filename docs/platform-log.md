@@ -4,6 +4,13 @@ Non-GPU platform work on Mac OS X 10.4.11 for the Xbox 360 Slim. GPU results sta
 
 ## Next step
 
+**10:10 (2026-12-15): rows 163 and 164 passed; the beacon is ready for nights.** `platform/stall-1214` at `447cd31`. Next:
+
+1. The lead decides with `gpu` whether the beacon runs during `gpu`'s sessions and overnight; when asked, a night of each kind: with the probe (`stall-beacon.sh start`, defaults) and passive (`PROBE=off`). Records under `session-baseline/`, never committed. A start at every boot stays the owner's.
+2. That a new kernel line reaches the receiver is not shown (none in 16 minutes): the first night will show it, or a look at the ring's write position before and after.
+3. Proposed, not built: a count per bridge interrupt line in XenonPlatform.
+4. The rule-12 wording for the 12-14 stall is with the lead (message of this block).
+
 **09:33 (2026-12-15): the stall of 12-14 has its analysis and a logger; both wait for the console.** Branch `platform/stall-1214`, commit `2a671dd`: `docs/platform-stall-2026-12-14.md` and `tools/host/stallbeacon/`. Next, in this order:
 
 1. **Queue row 163** (the lead names the slot; about 20 minutes, no restart, nobody at the console): `BIN=<outer folder>/session-baseline/2026-12-15-stallbeacon/stallbeacon BIN_MD5=93c188b07217cac371bfd1d23edbcdae tools/host/stallbeacon/console-test.sh <folder>` from a frozen copy, under platform's claim, then `xbox-health.sh`. Criteria C1 to C9 are in the row. What has run nowhere yet: the scan of other processes' threads as root and the two `/dev/kmem` parts. If C3 fails on TICKS at idle, the assumption "each processor counts 100 ticks a second" is wrong on Tiger: fix the receiver's expectation, not the sender.
@@ -646,6 +653,18 @@ make -C XenonPlatform OSX_VERSION=tiger DARLING_SHELL= AS=/usr/bin/as \
 ```
 
 - Firmware passes no boot-args and the console has no working NVRAM. Test builds enable a feature with a personality property in the test mkext, for example `XenonPmapStats`.
+
+## 2026-12-15: queue rows 163 (stallbeacon on the Xbox) and 164 (Tiger's checks of `XI2.MKE`): both PASS (Xbox, under platform's claim 09:40 to 10:09; to 10:10 by `date`)
+
+The lead's slot of 09:34 (after `gpu`'s row 161, released 09:35). The boot of 08:17:13, the default `l3s`, three processors; `gpu`'s level-2 GLD not installed (a look at 09:40: four `GLDriverXenos*` bundles of earlier work in `/System/Library/Extensions`, none of them the level-2 plug-in, which `gpu`'s scripts install for a session).
+
+- **Before the run, from the lead's design points (`f66d69e`):** the passive mode as a second part of the console test (C9); what runs as root and what it writes, in the README and the row; the receiver also hides a home folder's name; records under `session-baseline/`.
+- **A look under the claim (09:41) found:** Tiger's `ps -o time=,rss=` prints an empty header and the first column only; fixed (`3ed26f9`).
+- **The first start (09:44:49) hung in the control script:** the beacon ran 60 s on Tiger and was right (START as C1 asks, 11 lines, none lost, 6 fsyncs, slowest 3.3 ms), but the start's ssh never returned: Tiger's `sh` keeps a shell for `a && b &`, holding the session open. Also `ps -p` exits 0 for a missing process on Tiger, and `vm.swapusage` is not found by name in xnu-792. Fixed in `55905a0` (`(cd / && exec nohup ...) &`, `kill -0`, swap by number; program `eadf351c`, two clean G5 builds); the fakes now behave as Tiger (host tests 36 of 36).
+- **Row 163, second start 09:52:58 to 10:08:36: 9 PASS, 0 FAIL, then HEALTH PASS 10:08:57.** C1 ncpu=3, `kmem=msg:on,irq:on`, locked=10, lockfail=0, threads=11 (the root-only parts ran for the first time anywhere). C2 166 lines, 0 lost, 0 send errors, one late line 28,308 ms (the pause). C3 64 fsyncs, slowest 5.1 ms; 14 full, slowest 15.9 ms. C4 164 of 164 whole. C5 "ping answers" twice, SILENT ended after 33.4 s. C6 12 hold lines, 0 fsyncs in the hold. C7 1.31 s of processor in 796 s (0.16 %), memory 2,116 KiB both times, 20 ports, 3 threads. C8 ended 1 s after SIGTERM, nothing left. C9 passive: 13 lines in 60 s, 2 threads, no probe file.
+- **Recorded, not judged:** 0 kernel lines in 16 minutes; 0 processes in an uninterruptible wait; processor 0 57.6 device interrupts a second, PIR 2 and 4 about 0.05; decrementers 248 to 280 a second each (at hz 100); 409 disk writes at 11.6 ms each; the screen saver from about 09:53 (33 % of all ticks busy, about one processor; it ran at 95 % at 10:09).
+- **Row 164, 10:09:14 to 10:09:35: 1 to 5 PASS** (script `f4a93495` from a frozen copy): both archives by MD5; 8 kexts each, 7 identical, XenonPlatform d26 (XI2) and d25 (XI1) with the same plist; `kextload -n -t -z` "appears to be valid"; linked with no undefined symbol (XenonPlatform.sym 219,164 bytes for XI2, 216,828 for XI1); kextstat the same before and after.
+- **Released 10:09:49.** Left on the Xbox: `~/osx360-platform/stallbeacon/stallbeacon` (not running, starts at no boot), `~/osx360-platform/i2` (3.9 MB); nothing loaded, nothing in `/tmp`.
 
 ## 2026-12-15: the stall of 12-14: the analysis, and stallbeacon, a logger that needs no disk (host and G5; two looks on the Xbox; to 09:33 by `date`)
 
