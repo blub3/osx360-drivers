@@ -133,6 +133,23 @@ The tasks of `docs/GPU-DRIVER-ROADMAP.md`. Update a row exactly as the rows abov
 
 Newest first.
 
+### 2026-12-15 13:22–14:44: the lead's steps 1 to 4 built (r46n, r46o, r46p); queue 167 written for the gs1 boot
+
+- **1.** gpusys's `28eff66` (XenosCommandCheck, limit 7,680) picked as `b998ed0`; test-command-check asks for
+  kXenosCheckLimitWords + 1 ("batch over 7680 words") in `d9798b9`; host ASan PASS, 176 ok.
+- **2. r46n** (`6cbdbda`, `count on`): C refuses no band as too long; "app count" gives each GPU frame's fullest band; a
+  frame over one part is not built and keeps the last picture, the context stays on the GPU. Host: the 3 game frames over
+  4,096 are the 3 refused without it; the fullest band 4,210 words.
+- **3. r46o** (`85b627a`, `census N`): frame N's calls by GLEngine slot, "app census slot" per slot called.
+- **4. r46p** (`6be84e8`, `submit kernel`): the part size and C's limit from xenos_submit_words() (gpusys's `ab3fae6`
+  picked as `137ce7b`, without gs1-submit.c). The command area is 30 KiB on every path. Host test-raster: at 7,680 words
+  all 24 game frames built whole, none refused.
+- **G5 build of r46p** 13:35 to 14:41: 29 PASS lines, 0 failures; test-gld-app PASS 182 checks; appG `eab31b45…`.
+- **Queue 167** (on gs1 only): run g = row 165 f + `submit kernel`, run h = g + `count on;census 50`; seven criteria in
+  the row; frozen script dry-run with 0 ssh calls.
+- **Next step:** queue 167 in the slot the lead names on the gs1 boot. Then, from h's census and g's split, the largest
+  part left: Apple's GLEngine between the calls (about 83 ms) and the hooks (44 ms).
+
 ### 2026-12-15 13:14–13:21: queue 165 on r46m: PASS; a frame 302 -> 197.5 ms
 
 - **Run** on the boot of 08:17:13 (l3s), e with one copier, f with three; all eight criteria PASS (queue 165).
@@ -142,7 +159,7 @@ Newest first.
   of the frames, no "differs".
 - **Copy:** three copiers 33.6 -> 13.0 ms: uncached reads from three processors at once do scale (2.6x).
 - **Largest part now:** Apple's GLEngine between our calls (42 %), then the hooks (22 %).
-- **Next step** (the lead's order of 13:14): 1. gpusys's `shared:` commit 28eff66 merged, with test-command-check asking for
+- **Was next step** (the lead's order of 13:14): 1. gpusys's `shared:` commit 28eff66 merged, with test-command-check asking for
   kXenosCheckLimitWords + 1; 2. the counting mode (a frame's bands counted to its end without refusing); 3. a census of the
   calls by name for one frame; 4. A2 (the part size from xenos_submit_words(), 4,096 without the property).
 
