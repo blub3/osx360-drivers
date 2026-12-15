@@ -656,7 +656,7 @@ make -C XenonPlatform OSX_VERSION=tiger DARLING_SHELL= AS=/usr/bin/as \
 
 ## 2026-12-15: queue rows 163 (stallbeacon on the Xbox) and 164 (Tiger's checks of `XI2.MKE`): both PASS (Xbox, under platform's claim 09:40 to 10:09; to 10:10 by `date`)
 
-The lead's slot of 09:34 (after `gpu`'s row 161, released 09:35). The boot of 08:17:13, the default `l3s`, three processors; `gpu`'s level-2 GLD not installed (a look at 09:40: four `GLDriverXenos*` bundles of earlier work in `/System/Library/Extensions`, none of them the level-2 plug-in, which `gpu`'s scripts install for a session).
+The lead's slot of 09:34 (after `gpu`'s row 161, released 09:35). The boot of 08:17:13, the default `l3s`, three processors; `gpu`'s level-2 GLD not installed (a look at 09:40: `GLDriverXenosLog.bundle`, the name `l2-install.sh` installs, absent from `/System/Library/Extensions`; four other `GLDriverXenos*` bundles of earlier work are there: Compositor, CompositorRetry, Native, WSProbe).
 
 - **Before the run, from the lead's design points (`f66d69e`):** the passive mode as a second part of the console test (C9); what runs as root and what it writes, in the README and the row; the receiver also hides a home folder's name; records under `session-baseline/`.
 - **A look under the claim (09:41) found:** Tiger's `ps -o time=,rss=` prints an empty header and the first column only; fixed (`3ed26f9`).
