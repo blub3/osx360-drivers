@@ -161,9 +161,20 @@ Newest first.
   - The attach ended at 53.6 s with 0xe00002e2 and was answered busy for 7.2 s before the re-attach (rows 186 and 187:
     0xe00002c2 at about 60.5 s, re-attached in 0.2 s). Why the end came earlier, and why the way back took longer: open.
 - Full-screen line: 118 -> 117 -> 100 -> 83 -> 68 -> 64 -> **52** ms (over the demo).
-- **Next step:** r48b: an 8 MiB arena (no mid-frame drains) and the game thread's copies cheaper; then stage 2 (the build
-  on the thread too, so the frame end does not wait). The texture state once per container per frame and play without
-  `times on` folded into that row. Row 183 waits for the owner's word.
+- **The 7.2 s busy after the end** was the sampler: the run script samples 60 s after the game's start for about 10 s
+  (21:02:07 to 21:02:17), the kernel's watchdog end and re-attach (the lead's kernel log) fall in it. Every frame after the
+  30th was on the whole screen.
+- **r48b** (`a09f1e0`, row 190): row 189's sample showed the game thread waiting 24 %, 15.6 % at a clear inside the frame
+  (Quake 3's second view). Such clears are now queued too; the arena is 8 MiB. Replay: the same answers and hashes on both
+  machines, one waiting drain a play instead of three.
+- **Row 190** (PASS on safety and pictures; no gain): 57 ms over frames 300 to 1260 (row 189: 56), 15.6 fps. The wait is
+  now all at the frame's end and still about 12 ms a frame: the player (34 to 37 ms a frame in the game, 18 in the replay)
+  ends about 12 ms after the game's last call, then the build (about 10 ms) runs with the player idle.
+- **Next step:** stage 2, the build overlapped with the next frame's recording: two XenosRaster per context (one recorded,
+  one built), the player (or the present thread) builds frame n while the game records n+1. Its cost to watch: texture
+  pixels read at the build while the game may change them (the build's revision checks refuse such a frame). Expected:
+  the frame at the slower thread's time, about 40 to 45 ms. Waits for the lead's word (usage). Row 183 waits for the
+  owner's word.
 
 ### 2026-12-15 18:39–19:11: Quake 3 on the whole screen (r46v, r46w; rows 177, 178)
 
