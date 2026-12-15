@@ -133,6 +133,21 @@ The tasks of `docs/GPU-DRIVER-ROADMAP.md`. Update a row exactly as the rows abov
 
 Newest first.
 
+### 2026-12-15 14:59–15:04: queue 167 on gs1 (r46p, A2): PASS; no frame leaves the GPU, median 189 ms
+
+- **Run** on the gs1 boot of 14:40:50 (XenosGPU 0.0.6d2, 7,680 words). g = 165 f + `submit kernel`, h = g + `count on;census 50`.
+  All seven criteria PASS; 0 XenosGPU stall lines during the runs; health PASS after.
+- **A2:** depth moves 5 -> 0: f's five were bands too long. Parts per frame median 3 -> 1, build 10.4 -> 5.5 ms, wait
+  9.9 -> 7.7, the frame end's call 33.4 -> 26.9 ms. Pictures byte for byte f's.
+- **Frame (com_speeds median all):** g 189 ms, h 191, f 197.5; the mean 303.5 -> 207.1 ms (no slow frames on Apple's
+  path); 522 frames in 120 s against 370. So gs1's 2.39x cost of a full NOP batch does not show in the game.
+- **Counting (h):** 537 frames, fullest band median 2,705 words, 90 % 3,916, max 5,427; 36 over 4,096, 0 over 7,680.
+- **Census (h, frame 50):** 1,443 calls: slot 13 745, slot 18 694, clear 3, swap 1.
+- **What is left of 189 ms:** first call to end 131.6 (hooks 47.7 over 1,914 calls, GLEngine about 84), before the first
+  call 28.1, the frame end 26.9 (copy 13.0, wait 7.7, build 5.5).
+- **Next step:** the lead's three checks of 14:57 toward GLEngine's time: the game's extension lines and the census
+  slots by name; how the App GLD receives the calls; a `sample` profile with Tiger's own tool (no Shark).
+
 ### 2026-12-15 13:22–14:44: the lead's steps 1 to 4 built (r46n, r46o, r46p); queue 167 written for the gs1 boot
 
 - **1.** gpusys's `28eff66` (XenosCommandCheck, limit 7,680) picked as `b998ed0`; test-command-check asks for
@@ -147,7 +162,7 @@ Newest first.
 - **G5 build of r46p** 13:35 to 14:41: 29 PASS lines, 0 failures; test-gld-app PASS 182 checks; appG `eab31b45…`.
 - **Queue 167** (on gs1 only): run g = row 165 f + `submit kernel`, run h = g + `count on;census 50`; seven criteria in
   the row; frozen script dry-run with 0 ssh calls.
-- **Next step:** queue 167 in the slot the lead names on the gs1 boot. Then, from h's census and g's split, the largest
+- **Was next step:** queue 167 in the slot the lead names on the gs1 boot. Then, from h's census and g's split, the largest
   part left: Apple's GLEngine between the calls (about 83 ms) and the hooks (44 ms).
 
 ### 2026-12-15 13:14–13:21: queue 165 on r46m: PASS; a frame 302 -> 197.5 ms
