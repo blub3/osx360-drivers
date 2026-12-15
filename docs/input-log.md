@@ -370,6 +370,22 @@ Marks: [measured], [read], [inferred], [unknown], as in `docs/input-controller-s
   - `padview-fake-test.sh`: 38 of 38. The four game and dry cases fail against the old runner.
 - **Queue:** row 157 holds the handover; row 156 names the runner `dfb0c44`.
 
+## 2026-12-15 07:36 to 07:42: row 156 on the Xbox, P3 into TextEdit: PASS
+
+- **The owner at the console** (07:33:57: "I am at the television"); the lead's "input: row 156 now".
+- **The desk:** claimed 07:36:46, released 07:42:07; `l3s`, the boot of 12-14 21:11:22. Runner `dfb0c44` with
+  `PV_P3=1`, build `92ebea09`, 07:37:43 to 07:41:57.
+- **P3 PASS** by V1, V2, V6, V7, P2c, P3a to P3f (`docs/input-p3-2026-12-15.md`).
+- **The presence inquiry** found the pad that was already on: slot 0's join came 0.017 s after it, and slots 1 to 3
+  answered leave. No battery pull, the owner's first wish of 23:14:27.
+- **Sent:**
+  - 9 key downs, all paired (space, c, return, tab, w, a, d, a, s);
+  - 26 pointer moves;
+  - 0 post errors.
+- **The Xbox button** lit slot 0's box both times (the second wish).
+- **The quit:** Cmd-Q with Send on released everything. Put back as found; HEALTH PASS.
+- **The owner's eye:** relayed by the lead.
+
 ## Next step
 
 I1 passed (21:13, row 144). I2 ran (21:34, row 145): a pad read under Tiger; the triggers were not tried (the owner, 21:50).
@@ -379,12 +395,8 @@ I1 passed (21:13, row 144). I2 ran (21:34, row 145): a pad read under Tiger; the
      was felt; the ring on Identify is not named in those words, so it stays open.
    - The two-pad row waits for a second pad: both boxes live, Identify tells them apart, one leaving leaves the other.
 2. **The morning, with the owner and one pad** (the owner went to bed at 23:18:07; no console row before):
-   - **Row 156 first:** the pad ON before the start; presence inquiry (P3f); the Xbox button lights its box; Send into
-     TextEdit (P3a to P3e). Build `92ebea09`, runner `dfb0c44` with `PV_P3=1`.
-     - Before it: `desk.sh status`, the claim, a dry run (`PV_P3=1 padview-run.sh --dry`).
-     - After it: the record, the RAN line, and the owner's words.
-     - If P3f fails (no join after the inquiry): record what came back; Rescan with the pad on; the battery pull as
-       before.
+   - **Row 156 done:** P3 PASS (07:37:43 to 07:41:57); the inquiry found the pad that was already on. The owner's
+     eye comes from the lead.
    - **Row 157 second:** Quake 3 with the pad.
      - The handover as the row says: gpu starts q3.sh and releases; input claims with the purpose naming q3.sh's start
        and quit times.
