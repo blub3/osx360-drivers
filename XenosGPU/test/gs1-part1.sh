@@ -9,7 +9,8 @@
 #   (decision 51) and names it in the claim; claims for gpusys (desk.sh adds the state); releases at the end in every case;
 # - xbox-health.sh with the GPU suite (criteria 1, 11);
 # - copies gs1-submit from the G5 to /tmp/osx360-gpusys-gs1run and checks its MD5;
-# - ioreg -c XenosGPU -l: XenosGPUSubmitWords = 7680 (2); this boot's start lines "again at frame 50" against the boot
+# - XenosGPUSubmitWords = 7680 by gs1-submit's own registry read (2; ioreg -c XenosGPU -l only as a note: it stops at
+#   the IODTNVRAM entry before XenosGPU); this boot's start lines "again at frame 50" against the boot
 #   before's (2, 3); vm_stat's wired pages (9);
 # - gs1-submit 1000 (4, 5, 5b, 6, 7) and sudo gs1-submit --fences 5 (12), each under a watchdog, each with its window of
 #   system.log ("refused a batch", "ring room:");
@@ -156,7 +157,9 @@ l=$OUT/local.txt
 echo "== criteria"
 c "1/11 health with the GPU suite before" "grep -q '^health before: exit 0\$' $l && grep -q 'HEALTH PASS' $OUT/health-before.out"
 c "0 the tool's copy by MD5" "grep -q '^tool: $TOOL\$' $f"
-c "2 ioreg: XenosGPUSubmitWords = 7680" "grep -q '^ioreg: exit 0, XenosGPU objects [1-9]' $f && grep -q '^ioreg property: \"XenosGPUSubmitWords\" = 7680\$' $f && grep -q '^XenosGPUSubmitWords = 7680\$' $f"
+c "2 XenosGPUSubmitWords = 7680 by the tool's own registry read" "grep -q '^XenosGPUSubmitWords = 7680\$' $f && grep -q '^gs1-submit --property: exit 0\$' $f"
+# ioreg only as a note: Tiger's ioreg stops at the IODTNVRAM entry before XenosGPU (gpu 2026-12-13; part 1, 14:44).
+echo "  note ioreg: $(grep -c '^ioreg property: "XenosGPUSubmitWords" = 7680$' $f) property lines; $(grep '^ioreg: exit' $f | head -1)"
 c "2 the kept start lines as the boot before's (numbers aside), all kept" "[ -s $OUT/kinds-before.txt ] && cmp -s $OUT/kinds-this.txt $OUT/kinds-before.txt && ! grep -q 'start lines not kept' $f"
 c "3 the start line of the limit" "grep -q '^this boot: .*command submission: up to 7680 words (display state 165 ring words)\$' $f"
 c "4-7 gs1-submit 1000: PASS" "grep -q '^== submit: exit 0\$' $f && sed -n '/^== submit: exit/,/^== submit: system.log/p' $f | grep -q '^gs1-submit: PASS\$' && ! grep -q '^WATCHDOG' $f"
