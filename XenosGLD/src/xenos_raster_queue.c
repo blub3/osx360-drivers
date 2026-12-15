@@ -17,11 +17,16 @@
    commpage, which on the G5 gave a lost wakeup (both threads in cond_wait, sampled 12-15 20:5x), as lwsync orders no store
    before a load; Apple's GCC 4.2.1 for PowerPC has no __sync builtins */
 #define BARRIER() __asm__ __volatile__("sync" : : : "memory")
+/* r48g: stores before stores only (a call's bytes before `written`): lwsync, encoded as a word (the assembler's default
+   processor has no lwsync; a processor without it runs it as sync) */
+#define STORES() __asm__ __volatile__(".long 0x7c2004ac" : : : "memory")
 #elif defined(__APPLE__)
 #include <libkern/OSAtomic.h>
 #define BARRIER() OSMemoryBarrier()
+#define STORES() OSMemoryBarrier()
 #else
 #define BARRIER() __sync_synchronize()
+#define STORES() __sync_synchronize()
 #endif
 
 enum { kVertexSpan = XGS_V_TEX1 + 16, kContainerBytes = 0x200, kAlign = 16 };
@@ -164,7 +169,7 @@ static void waitFor(int (*ok)(uint32_t), uint32_t n) {
 }
 
 static void publish(uint32_t need) {
-  BARRIER();                                           /* the call is complete before it is published */
+  STORES();                                            /* the call is complete before it is published (r48g: lwsync) */
   q->written += need;
   BARRIER();
   if (q->playerSleeps) {

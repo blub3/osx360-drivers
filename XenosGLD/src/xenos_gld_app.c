@@ -182,9 +182,13 @@ static uint32_t word(uint32_t address) {
 }
 
 /* The context's record, made at its first clear (a context gets one only when it begins a frame). */
+static AppContext *lastFound;                        /* r48g: the last context found (row 195: find's lock 2 % of the game) */
+
 static AppContext *find(uint32_t context, int make) {
-  AppContext *found = NULL;
+  AppContext *found = lastFound;
   unsigned i;
+  if (found != NULL && context != 0 && found->context == context) return found;
+  found = NULL;
   pthread_mutex_lock(&lock);
   for (i = 0; i < XGA_CONTEXTS && !found; i++)
     if (contexts[i].context == context) found = &contexts[i];
@@ -201,6 +205,7 @@ static AppContext *find(uint32_t context, int make) {
       xenos_app_init(&contexts[i].policy, hooks.enter, hooks.backoffCap, hooks.forgive);
       found = &contexts[i];
     }
+  if (found != NULL) lastFound = found;
   pthread_mutex_unlock(&lock);
   return found;
 }

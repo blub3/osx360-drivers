@@ -70,9 +70,10 @@ XenosGLDFunction xenos_gld_slot_enter(uint32_t index) {
     OSAtomicIncrement32(&lost);
     return nothing;
   }
-  OSAtomicIncrement32(&counts[slot]);
-  /* every 2 s a report, by whichever thread finds the lock free (a drawing thread never waits for it) */
-  if (hooks.microseconds && hooks.microseconds() - lastReport > 2000000u && pthread_mutex_trylock(&lock) == 0) {
+  /* every 2 s a report, by whichever thread finds the lock free (a drawing thread never waits for it); r48g: the clock read
+     at every 32nd call of a slot only (row 195: the clock 2.5 % of the game thread) */
+  if ((OSAtomicIncrement32(&counts[slot]) & 31) == 0 && hooks.microseconds && hooks.microseconds() - lastReport > 2000000u &&
+      pthread_mutex_trylock(&lock) == 0) {
     report();
     lastReport = hooks.microseconds();
     pthread_mutex_unlock(&lock);
