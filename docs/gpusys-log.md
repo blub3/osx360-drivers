@@ -10,6 +10,24 @@ and `xenos_types.h`, the archive's plist keys of the two Xenos kexts, and `docs/
 
 Newest first. Clock times from `date`.
 
+## 2026-12-15, 10:44 to 10:45: part 0 of queue row 166 PASS (the lead's slot: "go now if the desk is free")
+
+- Ran on `l3s`, the boot of 12-15 08:17:13, with stallbeacon running in probe mode (pid 3624; decision 51; seen by a
+  look after `desk.sh status` read free). It was named at the desk in a note.
+- Ran `gs1-part0.sh --run` (`19bdf761…`) from a frozen copy, under gpusys's claim, 10:44:34 to 10:44:46. Released;
+  nothing loaded or unloaded; `/tmp/osx360-gpusys-gs1check` removed.
+- 0.1 to 0.7 all ok:
+  - the copies by MD5; the stick's `XL3S.MKE` is the default's;
+  - 20 files each, only XenosGPU's executable and plist differ;
+  - `kextload -n -t -z`: valid;
+  - the no-load link: exit 0, a symbol file of 258,576 bytes;
+  - personality keys SAME;
+  - `gs1-submit` refuses in all three modes (exit 2);
+  - the project's 9 loaded kexts are the same before and after.
+- **A weakness found:** `ioreg -r -c XenosGPU -l -d 1` printed Tiger's usage text (Tiger's `ioreg` has no `-r` and no
+  `-d`), so 0.6's ioreg half counted nothing. 0.6 rests on `gs1-submit --property`, which read the registry itself:
+  XenosGPU present, `XenosGPUSubmitWords` absent. Part 1's script uses `ioreg -c XenosGPU -l`.
+
 ## 2026-12-15, 10:32 to 10:43: the lead's three conditions for the room wait; branch `gpusys/a1-submit-words`
 
 - Condition 1 (the room wait a commit of its own). `gpusys/gs1` is pushed and is not rewritten. The new branch
@@ -149,13 +167,9 @@ Newest first. Clock times from `date`.
 
 ## Next step
 
-Wait for the lead's slot for part 0 of queue row 166, then run `XenosGPU/test/gs1-part0.sh --run` from a frozen copy
-(branch `gpusys/a1-submit-words`). Before the sitting:
-- write part 1's run script and dry-run it behind a fake ssh. It covers: health with the GPU suite, `ioreg`, the start
-  lines, `gs1-submit 1000`, `sudo gs1-submit --fences 5`, health again, and `system.log`'s refused, hang, stall and
-  "ring room:" lines, plus `vm_stat`.
-
-Also open:
-- the client's half of section 6 (`xenos_open` reads `XenosGPUSubmitWords`, `xenos_submit_words()`); the lead allows it
-  to land first;
-- `gpu`'s two lines in `tools/gpu/test-command-check.c:100-101`, sent to the lead.
+Paused until 13:10 (the lead's word: the account's usage). After 13:10:
+- the client's half of section 6 (`xenos_open` reads `XenosGPUSubmitWords`, `xenos_submit_words()`);
+- part 1's run script with its dry run behind a fake ssh. It covers: health with the GPU suite, `ioreg -c XenosGPU -l`,
+  the start lines, `gs1-submit 1000`, `sudo gs1-submit --fences 5`, health again, and `system.log`'s refused, hang,
+  stall and "ring room:" lines, plus `vm_stat`;
+- fix `gs1-part0.sh`'s ioreg line in the same way, for any repeat of part 0.
