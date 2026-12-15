@@ -11,9 +11,8 @@
 # - Runs Tiger's link check (kextload -n -t -z) and the no-load link (kextload -n -z -a ... -s) of the new XenosGPU;
 #   loads nothing.
 # - Brings both plists back for plist-keys.py (decision 34): exactly CFBundleVersion, XenosGPUFullScreenTest and XenosGPUFullScreenUser differ.
-# - fs-test on this boot (its XenosGPU has no XenosGPUFullScreenTest): --property, then "short" as the login user and as
-#   root, and "user" as the login user; all four must refuse (exit 2) before any GPU client is opened, so nothing is
-#   attached.
+# - fs-test on this boot: --property, then "short" as the login user and as root (gs1 only), and "user" as the login
+#   user; each must refuse (exit 2) before any GPU client is opened, so nothing is attached.
 # - kextstat's project kexts before = after; removes the folder. Results in gpu-work/gpusys-fs4-part0 (never committed).
 # Fakes for the dry tests: FS1_SSH, FS1_DESK, FS1_OUT.
 set -u
@@ -36,8 +35,8 @@ case $mode in
     echo "DRY: copy g5:~/$G5/fs4/XFT4.MKE ($XFT4), g5:~/$G5/gs1/XGS1.MKE ($XGS1), g5:~/$G5/fs4/fs-test ($TOOL) to xbox:$D"
     echo "DRY: Tiger's mkextunpack of both; every file compared; only XenosGPU's executable ($NEW_EXE) and plist ($NEW_PLIST) differ"
     echo "DRY: kextload -n -t -z and kextload -n -z -a <loaded> -a XenosGPU@0x5a000000 -s of the new XenosGPU.kext"
-    echo "DRY: the two plists back, plist-keys.py: CFBundleVersion and XenosGPUFullScreenTest only"
-    echo "DRY: fs-test --property, fs-test short (login user), sudo fs-test short: each exit 2, nothing attached"
+    echo "DRY: the two plists back, plist-keys.py: CFBundleVersion, XenosGPUFullScreenTest and XenosGPUFullScreenUser only"
+    echo "DRY: fs-test --property, fs-test short (login user), sudo fs-test short (skipped where the full-screen keys are on), fs-test user (login user): each refuses, nothing attached"
     echo "DRY: kextstat's project kexts before = after; remove $D; results in $OUT"
     exit 0;;
   --run) ;;
@@ -48,7 +47,7 @@ st=$("$DESK" status 2>&1)
 echo "$st" | grep -q 'quiet=yes' && { echo "FS1 STOP: a claim says quiet=yes"; echo "$st" | head -3; exit 1; }
 echo "$st" | head -1 | grep -q '^free' || { echo "FS1 STOP: the desk is not free"; echo "$st" | head -3; exit 1; }
 mkdir -p "$OUT" || exit 1
-"$DESK" claim gpusys "fs4 part 0: Tiger's checks of XFT4.MKE (mkextunpack, kextload -n), fs-test's refusals on this boot; loads nothing; about 3 min" | tail -1
+"$DESK" claim gpusys "fs4 part 0: Tiger's checks of XFT4.MKE (mkextunpack, kextload -n), fs-test's refusals on this boot; loads nothing, attaches nothing; about 2 min" | tail -1
 done_=0
 finish() {
   [ $done_ = 1 ] && return; done_=1
