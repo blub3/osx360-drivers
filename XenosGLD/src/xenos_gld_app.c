@@ -110,13 +110,17 @@ static void fail(AppContext *x, const char *what) {
    Apple's function runs with the colour mask zeroed, so it writes depth alone. */
 typedef uint32_t (*XgaWide)(uint32_t, uint32_t, uint32_t, uint32_t, uint32_t, uint32_t, uint32_t, uint32_t, uint32_t, uint32_t,
                             uint32_t, uint32_t);
+static int timesOpen;
+static uint32_t timesShadow, timesShadowCalls;   /* r46 (G-2): the time in Apple's depth drawing (shadowCall) and its calls */
 static uint32_t shadowCall(uint32_t a, uint32_t b, uint32_t c, uint32_t d, uint32_t e, uint32_t f, uint32_t g, uint32_t h,
                            uint32_t i, uint32_t j, uint32_t k, uint32_t l) {
   AppContext *x = find(a, 0);
   XgaWide stock;
   uint8_t saved[4], *mask;
   uint32_t result;
+  uint32_t t0 = 0;
   if (x == NULL || x->shadowStock == 0) return 0;      /* not reached: enter sets both before it returns this function */
+  if (hooks.times && hooks.microseconds && timesOpen) t0 = hooks.microseconds();
   stock = (XgaWide)(uintptr_t)x->shadowStock;
   mask = x->shadowMask;
   x->shadowStock = 0;
@@ -138,6 +142,7 @@ static uint32_t shadowCall(uint32_t a, uint32_t b, uint32_t c, uint32_t d, uint3
     memcpy(mask, saved, 4);
   }
   x->shadows++;
+  if (t0) { timesShadow += hooks.microseconds() - t0; timesShadowCalls++; }
   return result;
 }
 
@@ -226,14 +231,13 @@ static uint32_t act(AppContext *x, XenosAppAction a, uint32_t stock) {
    is not in it), and the calls. One accumulator for all contexts: a program with one GL context (Chess, Quake 3) is what it
    is for. */
 static uint32_t timesStart, timesHooks, timesCalls;
-static int timesOpen;
 static uint32_t enterFrame(uint32_t index, const uint32_t *args);
 
 uint32_t xenos_gld_app_enter(uint32_t index, const uint32_t *args) {
   uint32_t t0, result;
   if (!hooks.times || hooks.microseconds == NULL) return enterFrame(index, args);
   t0 = hooks.microseconds();
-  if (!timesOpen) { timesOpen = 1; timesStart = t0; timesHooks = timesCalls = 0; }
+  if (!timesOpen) { timesOpen = 1; timesStart = t0; timesHooks = timesCalls = timesShadow = timesShadowCalls = 0; }
   result = enterFrame(index, args);
   if (timesOpen) { timesHooks += hooks.microseconds() - t0; timesCalls++; }
   return result;
@@ -246,6 +250,12 @@ static void timesEnd(uint32_t context, uint32_t frames, int gpu) {
   words[0] = context; words[1] = frames; words[2] = (uint32_t)gpu; words[3] = now - timesStart;
   words[4] = timesHooks; words[5] = timesCalls;
   hooks.line('D', "app times", words, 6);
+  {
+    /* r46 (G-2): Apple's depth drawing under `depth shadow` (shadowCall: Apple's own function, colour masked), outside the hooks'
+       time: the context, the frames, its microseconds, its calls */
+    const uint32_t shadow[4] = {context, frames, timesShadow, timesShadowCalls};
+    hooks.line('D', "app shadow times", shadow, 4);
+  }
   timesOpen = 0;                                       /* the frame's end call and its submit belong to no frame */
 }
 

@@ -129,11 +129,12 @@ static int move(uint32_t context, XenosRaster *r, int depth) {
 }
 static uint32_t clockHook(void) { static uint32_t t; return t += 1000; }
 /* r40: the "app times" lines: their count and the last one's words */
-static unsigned timesLines;
-static uint32_t timesWords[6];
+static unsigned timesLines, shadowLines;
+static uint32_t timesWords[6], shadowWords[4];
 static void line(char kind, const char *name, const uint32_t *words, unsigned count) {
   (void)kind;
   if (!strcmp(name, "app times") && count == 6) { timesLines++; memcpy(timesWords, words, sizeof timesWords); }
+  if (!strcmp(name, "app shadow times") && count == 4) { shadowLines++; memcpy(shadowWords, words, sizeof shadowWords); }   /* r46 */
 }
 static uint32_t fakeNow;
 static uint32_t fakeMicroseconds(void) { return fakeNow += 7; }   /* each reading 7 later */
@@ -430,9 +431,10 @@ int main(void) {
   /* r40: times on: one "app times" line per frame (context, frame, GPU, wall, glue, calls); off: none */
   {
     reset(&ctxA);
-    timesLines = 0;
+    timesLines = shadowLines = 0;
     for (int f = 0; f < 4; f++) { clear(&ctxA); triangles(&ctxA, 2); flush(&ctxA); }
     expect(timesLines == 0, "r40: no times lines when off", (long)timesLines, 0);
+    expect(shadowLines == 0, "r46: no shadow times lines when off", (long)shadowLines, 0);
     setupTimes = 1;
     setup(0);
     reset(&ctxA);
@@ -440,6 +442,9 @@ int main(void) {
     /* calls of a frame: clear, triangles, flush (the flush ends it, its own time not counted); each call two readings, 7 apart */
     expect(timesLines == 4 && timesWords[1] == 4 && timesWords[2] == 1 && timesWords[5] == 2 && timesWords[4] == 14 &&
            timesWords[3] >= timesWords[4], "r40: times lines on", (long)timesLines, (long)timesWords[4]);
+    /* r46: a shadow times line with each (no depth shadow here: 0 microseconds, 0 calls) */
+    expect(shadowLines == 4 && shadowWords[1] == 4 && shadowWords[2] == 0 && shadowWords[3] == 0, "r46: shadow times lines on",
+           (long)shadowLines, (long)shadowWords[3]);
     setupTimes = 0;
     setup(0);
   }
