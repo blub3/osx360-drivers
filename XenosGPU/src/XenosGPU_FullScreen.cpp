@@ -110,7 +110,7 @@ IOReturn XenosGPU::fullScreenPresent(void *client, UInt32 fence, UInt32 *value) 
   IOReturn result = _gate->runAction(&XenosGPU::fullScreenPresentAction, client, (void *)(uintptr_t)fence, before);
   if (result != kIOReturnSuccess) return result;
   const UInt32 started = fsTimeBase();
-  while (*(volatile UInt32 *)&_fs.flips == before[0]) {
+  while (*(volatile uint32_t *)&_fs.flips == before[0]) {
     if (!*(volatile bool *)&_fullScreen || *(volatile bool *)&_fs.returning) return kIOReturnAborted;
     if (fsTimeBase() - started >= kXenosFullScreenPresentWaitMS * kTicksPerMS) return kIOReturnTimeout;
     IOSleep(1);
@@ -236,7 +236,7 @@ void XenosGPU::fullScreenCompare(void) {
   IOMemoryMap *map = _fsMap[_fs.target == _fs.desktop ? 0 : 1];
   if (map == NULL) return;
   volatile const UInt32 *base = (volatile const UInt32 *)map->getVirtualAddress();
-  UInt32 words[kXenosFullScreenPlaces * kXenosFullScreenPlaceWords];
+  uint32_t words[kXenosFullScreenPlaces * kXenosFullScreenPlaceWords];   // uint32_t: the kernel's UInt32 is a long
   for (UInt32 p = 0; p < kXenosFullScreenPlaces; p++) {
     for (UInt32 w = 0; w < kXenosFullScreenPlaceWords; w++) {
       words[p * kXenosFullScreenPlaceWords + w] = base[xenosFullScreenPlace(p) / 4 + w];
