@@ -281,9 +281,12 @@ XenosTextureReason xenos_texture_choose(const XenosTextureInfo *t, float unitBia
 /* An upper bound of |(W (S_x - s Q_x), H (T_x - t Q_x))| / Q over the triangle for one direction (gS = S_x, gT = T_x, gQ = Q_x):
    s and t take their extremes at the corners (each a ratio of affine functions with Q > 0), the numerators are linear in s
    and t, and Q is at least its smallest corner value. */
+/* r46u: C99's fmax without the library call (queue 172: fmax 12 samples of 896 on the PowerPC): a NaN gives the other value */
+static inline double maxOf(double a, double b) { return a != a ? b : b != b ? a : a > b ? a : b; }
+
 static double perspectiveScale(double gS, double gT, double gQ, const double sr[2], const double tr[2], double w, double h,
                                double qMin) {
-  const double a = fmax(fabs(gS - sr[0] * gQ), fabs(gS - sr[1] * gQ)), b = fmax(fabs(gT - tr[0] * gQ), fabs(gT - tr[1] * gQ));
+  const double a = maxOf(fabs(gS - sr[0] * gQ), fabs(gS - sr[1] * gQ)), b = maxOf(fabs(gT - tr[0] * gQ), fabs(gT - tr[1] * gQ));
   return sqrt(a * w * a * w + b * h * b * h) / qMin;
 }
 
@@ -477,11 +480,11 @@ XenosTextureReason xenos_texture_memo_choose_w(XenosTextureMemo *m, const float 
         }
       }
       /* perspectiveScale squared, for d/dx and d/dy */
-      a = fmax(fabs(g[0][0] - sr[0] * g[2][0]), fabs(g[0][0] - sr[1] * g[2][0]));
-      b = fmax(fabs(g[1][0] - tr[0] * g[2][0]), fabs(g[1][0] - tr[1] * g[2][0]));
+      a = maxOf(fabs(g[0][0] - sr[0] * g[2][0]), fabs(g[0][0] - sr[1] * g[2][0]));
+      b = maxOf(fabs(g[1][0] - tr[0] * g[2][0]), fabs(g[1][0] - tr[1] * g[2][0]));
       ax = a * w * a * w + b * h * b * h;
-      a = fmax(fabs(g[0][1] - sr[0] * g[2][1]), fabs(g[0][1] - sr[1] * g[2][1]));
-      b = fmax(fabs(g[1][1] - tr[0] * g[2][1]), fabs(g[1][1] - tr[1] * g[2][1]));
+      a = maxOf(fabs(g[0][1] - sr[0] * g[2][1]), fabs(g[0][1] - sr[1] * g[2][1]));
+      b = maxOf(fabs(g[1][1] - tr[0] * g[2][1]), fabs(g[1][1] - tr[1] * g[2][1]));
       ay = a * w * a * w + b * h * b * h;
       rho2 = (ax > ay ? ax : ay) / (qMin * qMin);
       /* within a relative 1e-9 of the bound (rounding could decide), or not a finite positive number: the full rule */
@@ -515,30 +518,62 @@ static int bandAt(const double b[3], const double S[3], const double T[3], const
   const double ss = (b[0] * S[0] + b[1] * S[1] + b[2] * S[2]) / q, tt = (b[0] * T[0] + b[1] * T[1] + b[2] * T[2]) / q;
   const double dsdx = (g[0][0] - ss * g[2][0]) / q * w, dsdy = (g[0][1] - ss * g[2][1]) / q * w;
   const double dtdx = (g[1][0] - tt * g[2][0]) / q * h, dtdy = (g[1][1] - tt * g[2][1]) / q * h;
-  const double rho2 = fmax(dsdx * dsdx + dtdx * dtdx, dsdy * dsdy + dtdy * dtdy);
+  const double rho2 = maxOf(dsdx * dsdx + dtdx * dtdx, dsdy * dsdy + dtdy * dtdy);
   uint32_t k;
   for (k = 0; k < bounds; k++)
     if (rho2 > lo[k] && rho2 < hi[k]) return 1;
   return 0;
 }
 
-double xenos_texture_band_share(const XenosTextureInfo *t, const XenosTextureChoice *c, const float x[3], const float y[3],
-                                const float s[3], const float tc[3], const float rw[3], double band, double *area) {
-  const double w = t->level[c->level].width, h = t->level[c->level].height;
-  const double a = ((double)x[1] - x[0]) * ((double)y[2] - y[0]) - ((double)x[2] - x[0]) * ((double)y[1] - y[0]);
+/* r46u: the squared bounds of a choice and a band (r46r's, made per triangle there: queue 172, exp2 38 samples of 896) */
+static uint32_t bandBounds(const XenosTextureChoice *c, double band, double lo[], double hi[]) {
   const uint32_t switches = c->top - c->level;
-  double S[3], T[3], Q[3], g[3][2], inside = 0, lo[kBandBounds], hi[kBandBounds];
-  const double *v[3];
   uint32_t bounds = 0, k;
-  int i, j, n;
-  *area = fabs(a) / 2;
-  if (a == 0) return 0;
   for (k = 0; k <= switches && bounds < kBandBounds; k++) {   /* r46r: centre 0, then k - 0.5 for k = 1 .. switches */
     const double centre = k == 0 ? 0 : k - 0.5, b0 = c->bias / 32.0;
     lo[bounds] = exp2(2 * (centre - band - b0));
     hi[bounds] = exp2(2 * (centre + band - b0));
     bounds++;
   }
+  return bounds;
+}
+
+static double bandShare(const XenosTextureInfo *t, const XenosTextureChoice *c, const float x[3], const float y[3],
+                        const float s[3], const float tc[3], const float rw[3], const double lo[], const double hi[],
+                        uint32_t bounds, double *area);
+
+double xenos_texture_band_share(const XenosTextureInfo *t, const XenosTextureChoice *c, const float x[3], const float y[3],
+                                const float s[3], const float tc[3], const float rw[3], double band, double *area) {
+  double lo[kBandBounds], hi[kBandBounds];
+  const double a = ((double)x[1] - x[0]) * ((double)y[2] - y[0]) - ((double)x[2] - x[0]) * ((double)y[1] - y[0]);
+  if (a == 0) { *area = 0; return 0; }
+  return bandShare(t, c, x, y, s, tc, rw, lo, hi, bandBounds(c, band, lo, hi), area);
+}
+
+/* r46u: the same with the bounds made once for the memo's chain choice and the band */
+double xenos_texture_memo_band_share(XenosTextureMemo *m, const XenosTextureChoice *c, const float x[3], const float y[3],
+                                     const float s[3], const float tc[3], const float rw[3], double band, double *area) {
+  if (!m->boundsReady || m->boundsBand != band || m->boundsLevel != c->level || m->boundsTop != c->top || m->boundsBias != c->bias) {
+    m->bounds = bandBounds(c, band, m->lo, m->hi);
+    m->boundsBand = band;
+    m->boundsLevel = c->level;
+    m->boundsTop = c->top;
+    m->boundsBias = c->bias;
+    m->boundsReady = 1;
+  }
+  return bandShare(m->t, c, x, y, s, tc, rw, m->lo, m->hi, m->bounds, area);
+}
+
+static double bandShare(const XenosTextureInfo *t, const XenosTextureChoice *c, const float x[3], const float y[3],
+                        const float s[3], const float tc[3], const float rw[3], const double lo[], const double hi[],
+                        uint32_t bounds, double *area) {
+  const double w = t->level[c->level].width, h = t->level[c->level].height;
+  const double a = ((double)x[1] - x[0]) * ((double)y[2] - y[0]) - ((double)x[2] - x[0]) * ((double)y[1] - y[0]);
+  double S[3], T[3], Q[3], g[3][2], inside = 0;
+  const double *v[3];
+  int i, j, n;
+  *area = fabs(a) / 2;
+  if (a == 0) return 0;
   for (i = 0; i < 3; i++) { S[i] = (double)s[i] * rw[i]; T[i] = (double)tc[i] * rw[i]; Q[i] = rw[i]; }
   v[0] = S; v[1] = T; v[2] = Q;
   for (i = 0; i < 3; i++) {

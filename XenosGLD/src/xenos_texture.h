@@ -129,11 +129,19 @@ typedef struct {
   int magNever, magAlways, fast, chainDone;
   double biasSum, c, bound;
   XenosTextureChoice mag, min, chain;
+  /* r46u: the band's squared bounds (xenos_texture_memo_band_share), made for the last choice and band asked */
+  int boundsReady;
+  uint32_t bounds, boundsLevel, boundsTop;
+  int32_t boundsBias;
+  double boundsBand, lo[16], hi[16];
 } XenosTextureMemo;
 void xenos_texture_memo_start(XenosTextureMemo *m, const XenosTextureInfo *t, float unitBias);
 XenosTextureReason xenos_texture_memo_choose_w(XenosTextureMemo *m, const float x[3], const float y[3], const float s[3],
                                                const float tc[3], const float rw[3], XenosTextureChoice *out);
 XenosTextureReason xenos_texture_memo_choose_chain(XenosTextureMemo *m, XenosTextureChoice *out);
+/* r46u: xenos_texture_band_share with the bounds made once per choice and band (the memo's texture) */
+double xenos_texture_memo_band_share(XenosTextureMemo *m, const XenosTextureChoice *c, const float x[3], const float y[3],
+                                     const float s[3], const float tc[3], const float rw[3], double band, double *area);
 
 /* r41 (decision 41, condition 3): the share of a chain triangle's area where GL's exact lambda (with the choice's bias) lies
    within band of a switch (magnification at 0, the levels at 0.5, 1.5, ... below the top), estimated at the centroids of the

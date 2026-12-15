@@ -635,7 +635,7 @@ static XenosRasterReason drawOne(XenosRaster *r, uint32_t slot, const uint8_t *c
         if ((entry = chainKept) < 0) return refuseTexture(r, XT_LEVELS);
         {                                      /* r41: decision 41's band, counted */
           double area;
-          const double share = xenos_texture_band_share(&info, &batch.choice, xs, ys, ss, ts, rws, 0.05, &area);
+          const double share = xenos_texture_memo_band_share(&memo, &batch.choice, xs, ys, ss, ts, rws, 0.05, &area);
           r->chainArea += area;
           r->bandArea += share * area;
         }
@@ -672,7 +672,7 @@ static XenosRasterReason drawOne(XenosRaster *r, uint32_t slot, const uint8_t *c
         if (batch.key.trilinear || batch.choice1.fraction > 0) return refuseTexture(r, XT_TRILINEAR);
         if (batch.choice1.chain) {             /* r41 */
           double area;
-          const double share = xenos_texture_band_share(&info1, &batch.choice1, xs, ys, s1s, t1s, rws, 0.05, &area);
+          const double share = xenos_texture_memo_band_share(&memo1, &batch.choice1, xs, ys, s1s, t1s, rws, 0.05, &area);
           r->chainArea += area;
           r->bandArea += share * area;
         }

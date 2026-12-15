@@ -1627,6 +1627,14 @@ int main(void) {
       }
       s1 = refBandShare(&info, &c, x, y, ss, ts, rw, band, &a1, &points);
       s2 = xenos_texture_band_share(&info, &c, x, y, ss, ts, rw, band, &a2);
+      {                                        /* r46u: the memo's form, its bounds kept across calls, the same share */
+        static XenosTextureMemo memo;
+        double a3, s3;
+        xenos_texture_memo_start(&memo, &info, 0);
+        s3 = xenos_texture_memo_band_share(&memo, &c, x, y, ss, ts, rw, band, &a3);
+        s3 = xenos_texture_memo_band_share(&memo, &c, x, y, ss, ts, rw, band, &a3);
+        expect(s3 == s2 && a3 == a2, "r46u: the memo's band share as band_share's", n, 0);
+      }
       all++; pointsAll += points;
       expect(a1 == a2, "r46r: the same area", n, 0);
       if (s1 == s2) same++;
