@@ -401,19 +401,22 @@ XenosTextureReason xenos_texture_choose_chain(const XenosTextureInfo *t, float u
   return XT_OK;
 }
 
-/* GL's lambda at barycentric b (with the choice's bias) is within band of a switch: 1, else 0 */
+/* GL's lambda at barycentric b (with the choice's bias) is within band of a switch: 1, else 0. r46r: lambda = log2(rho) +
+   bias / 32 is within band of a centre c exactly when rho squared lies strictly between 2^(2 (c - band - bias / 32)) and
+   2^(2 (c + band - bias / 32)), so the caller gives those squared bounds once per triangle (centre 0, then k + 0.5 for each
+   switch) and no square root or logarithm is taken per point (queue 171: sqrt and log2 here were 7 % of Quake 3's main
+   thread). rho squared is the larger of the two squared lengths; 0, an infinity or a NaN is inside no bound. */
+enum { kBandBounds = 16 };
 static int bandAt(const double b[3], const double S[3], const double T[3], const float rw[3], double g[3][2], double w, double h,
-                  int32_t bias, uint32_t switches, double band) {
+                  const double lo[], const double hi[], uint32_t bounds) {
   const double q = b[0] * rw[0] + b[1] * rw[1] + b[2] * rw[2];
   const double ss = (b[0] * S[0] + b[1] * S[1] + b[2] * S[2]) / q, tt = (b[0] * T[0] + b[1] * T[1] + b[2] * T[2]) / q;
-  const double dsdx = (g[0][0] - ss * g[2][0]) / q, dsdy = (g[0][1] - ss * g[2][1]) / q;
-  const double dtdx = (g[1][0] - tt * g[2][0]) / q, dtdy = (g[1][1] - tt * g[2][1]) / q;
-  const double rho = fmax(sqrt(dsdx * w * dsdx * w + dtdx * h * dtdx * h), sqrt(dsdy * w * dsdy * w + dtdy * h * dtdy * h));
-  const double lambda = (rho > 0 ? log2(rho) : -1e30) + bias / 32.0;
+  const double dsdx = (g[0][0] - ss * g[2][0]) / q * w, dsdy = (g[0][1] - ss * g[2][1]) / q * w;
+  const double dtdx = (g[1][0] - tt * g[2][0]) / q * h, dtdy = (g[1][1] - tt * g[2][1]) / q * h;
+  const double rho2 = fmax(dsdx * dsdx + dtdx * dtdx, dsdy * dsdy + dtdy * dtdy);
   uint32_t k;
-  if (fabs(lambda) < band) return 1;
-  for (k = 0; k < switches; k++)
-    if (fabs(lambda - (k + 0.5)) < band) return 1;
+  for (k = 0; k < bounds; k++)
+    if (rho2 > lo[k] && rho2 < hi[k]) return 1;
   return 0;
 }
 
@@ -422,11 +425,18 @@ double xenos_texture_band_share(const XenosTextureInfo *t, const XenosTextureCho
   const double w = t->level[c->level].width, h = t->level[c->level].height;
   const double a = ((double)x[1] - x[0]) * ((double)y[2] - y[0]) - ((double)x[2] - x[0]) * ((double)y[1] - y[0]);
   const uint32_t switches = c->top - c->level;
-  double S[3], T[3], Q[3], g[3][2], inside = 0;
+  double S[3], T[3], Q[3], g[3][2], inside = 0, lo[kBandBounds], hi[kBandBounds];
   const double *v[3];
+  uint32_t bounds = 0, k;
   int i, j, n;
   *area = fabs(a) / 2;
   if (a == 0) return 0;
+  for (k = 0; k <= switches && bounds < kBandBounds; k++) {   /* r46r: centre 0, then k - 0.5 for k = 1 .. switches */
+    const double centre = k == 0 ? 0 : k - 0.5, b0 = c->bias / 32.0;
+    lo[bounds] = exp2(2 * (centre - band - b0));
+    hi[bounds] = exp2(2 * (centre + band - b0));
+    bounds++;
+  }
   for (i = 0; i < 3; i++) { S[i] = (double)s[i] * rw[i]; T[i] = (double)tc[i] * rw[i]; Q[i] = rw[i]; }
   v[0] = S; v[1] = T; v[2] = Q;
   for (i = 0; i < 3; i++) {
@@ -441,10 +451,10 @@ double xenos_texture_band_share(const XenosTextureInfo *t, const XenosTextureCho
   for (i = 0; i < n; i++)
     for (j = 0; i + j < n; j++) {
       const double up[3] = {(i + 1 / 3.0) / n, (j + 1 / 3.0) / n, (n - 1 - i - j + 1 / 3.0) / n};
-      inside += bandAt(up, S, T, rw, g, w, h, c->bias, switches, band);
+      inside += bandAt(up, S, T, rw, g, w, h, lo, hi, bounds);
       if (i + j < n - 1) {
         const double down[3] = {(i + 2 / 3.0) / n, (j + 2 / 3.0) / n, (n - 2 - i - j + 2 / 3.0) / n};
-        inside += bandAt(down, S, T, rw, g, w, h, c->bias, switches, band);
+        inside += bandAt(down, S, T, rw, g, w, h, lo, hi, bounds);
       }
     }
   return inside / ((double)n * n);

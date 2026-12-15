@@ -52,6 +52,54 @@ static void expect(int ok, const char *what, uint32_t a, uint32_t b) {
 static uint32_t seedState;
 static uint32_t rnd(uint32_t n) { seedState = seedState * 1664525u + 1013904223u; return (seedState >> 8) % n; }
 static double unit(void) { return rnd(1u << 20) / (double)(1u << 20); }
+
+/* r46r: r41's band share as it was (a square root per derivative, log2 per point), the reference for r46r's squared bounds */
+static int refBandAt(const double b[3], const double S[3], const double T[3], const float rw[3], double g[3][2], double w, double h,
+                     int32_t bias, uint32_t switches, double band) {
+  const double q = b[0] * rw[0] + b[1] * rw[1] + b[2] * rw[2];
+  const double ss = (b[0] * S[0] + b[1] * S[1] + b[2] * S[2]) / q, tt = (b[0] * T[0] + b[1] * T[1] + b[2] * T[2]) / q;
+  const double dsdx = (g[0][0] - ss * g[2][0]) / q, dsdy = (g[0][1] - ss * g[2][1]) / q;
+  const double dtdx = (g[1][0] - tt * g[2][0]) / q, dtdy = (g[1][1] - tt * g[2][1]) / q;
+  const double rho = fmax(sqrt(dsdx * w * dsdx * w + dtdx * h * dtdx * h), sqrt(dsdy * w * dsdy * w + dtdy * h * dtdy * h));
+  const double lambda = (rho > 0 ? log2(rho) : -1e30) + bias / 32.0;
+  uint32_t k;
+  if (fabs(lambda) < band) return 1;
+  for (k = 0; k < switches; k++)
+    if (fabs(lambda - (k + 0.5)) < band) return 1;
+  return 0;
+}
+static double refBandShare(const XenosTextureInfo *t, const XenosTextureChoice *c, const float x[3], const float y[3],
+                           const float s[3], const float tc[3], const float rw[3], double band, double *area, uint32_t *points) {
+  const double w = t->level[c->level].width, h = t->level[c->level].height;
+  const double a = ((double)x[1] - x[0]) * ((double)y[2] - y[0]) - ((double)x[2] - x[0]) * ((double)y[1] - y[0]);
+  const uint32_t switches = c->top - c->level;
+  double S[3], T[3], Q[3], g[3][2], inside = 0;
+  const double *v[3];
+  int i, j, n;
+  *area = fabs(a) / 2;
+  *points = 0;
+  if (a == 0) return 0;
+  for (i = 0; i < 3; i++) { S[i] = (double)s[i] * rw[i]; T[i] = (double)tc[i] * rw[i]; Q[i] = rw[i]; }
+  v[0] = S; v[1] = T; v[2] = Q;
+  for (i = 0; i < 3; i++) {
+    g[i][0] = ((v[i][1] - v[i][0]) * ((double)y[2] - y[0]) - (v[i][2] - v[i][0]) * ((double)y[1] - y[0])) / a;
+    g[i][1] = (((double)x[1] - x[0]) * (v[i][2] - v[i][0]) - ((double)x[2] - x[0]) * (v[i][1] - v[i][0])) / a;
+  }
+  n = (int)ceil(sqrt(*area / 100));
+  if (n < 2) n = 2;
+  if (n > 8) n = 8;
+  for (i = 0; i < n; i++)
+    for (j = 0; i + j < n; j++) {
+      const double up[3] = {(i + 1 / 3.0) / n, (j + 1 / 3.0) / n, (n - 1 - i - j + 1 / 3.0) / n};
+      inside += refBandAt(up, S, T, rw, g, w, h, c->bias, switches, band);
+      if (i + j < n - 1) {
+        const double down[3] = {(i + 2 / 3.0) / n, (j + 2 / 3.0) / n, (n - 2 - i - j + 2 / 3.0) / n};
+        inside += refBandAt(down, S, T, rw, g, w, h, c->bias, switches, band);
+      }
+    }
+  *points = (uint32_t)(n * n);                       /* the share's denominator: one point is 1 / (n * n) */
+  return inside / ((double)n * n);
+}
 #include "texture-ref.h"
 
 /* r45: the hardware (and the model) interpolate the coordinates as 32-bit floats: at a coordinate of N texels a float keeps
@@ -1551,6 +1599,48 @@ int main(void) {
            gTwoModes[2], gTwoModes[3], gTwoModes[4], gFrames - framesBefore, gPixels - pixelsBefore, gUnsure - unsureBefore);
     expect(gTwoTaken >= 300, "r38: enough two-unit drawings taken", gTwoTaken, 0);
     for (int k = 0; k < 5; k++) expect(gTwoModes[k] >= 30, "r38: every mode of unit 1", (uint32_t)k, gTwoModes[k]);
+  }
+  /* r46r: the squared bounds against r41's square root and log2, point for point: 200,000 random perspective triangles (sizes
+     from under a pixel to the whole frame, every bias from -16 to 16, 1 to 13 switches, bands 0.05 and 0.3, a quarter of them
+     with an edge-on w near 0), own generator so the rest of the test is unchanged. The share may differ only where a point
+     lies within 1e-9 of a bound (rounding), so: equal in all but 1 in 10,000 triangles, never by more than one point. */
+  {
+    uint32_t seed = 46, same = 0, differ = 0, worse = 0, all = 0;
+    double pointsAll = 0;
+#define R46R_RND(n) ((seed = seed * 1664525u + 1013904223u), (seed >> 8) % (n))
+#define R46R_UNIT() (R46R_RND(1u << 20) / (double)(1u << 20))
+    for (int n = 0; n < 200000; n++) {
+      XenosTextureInfo info;
+      XenosTextureChoice c;
+      float x[3], y[3], ss[3], ts[3], rw[3];
+      const double size = R46R_RND(4) == 0 ? 2 : R46R_RND(2) ? 300 : 1920, band = R46R_RND(4) == 0 ? 0.3 : 0.05;
+      double a1, a2, s1, s2;
+      uint32_t points;
+      memset(&info, 0, sizeof info);
+      memset(&c, 0, sizeof c);
+      info.level[0].width = 1u << (R46R_RND(11)); info.level[0].height = 1u << (R46R_RND(11));
+      c.chain = 1; c.level = 0; c.top = 1 + R46R_RND(13); c.bias = (int32_t)R46R_RND(33) - 16;
+      for (int k = 0; k < 3; k++) {
+        x[k] = (float)(R46R_UNIT() * size); y[k] = (float)(R46R_UNIT() * size);
+        rw[k] = (float)(R46R_RND(4) == 0 ? 1e-4 + R46R_UNIT() * 1e-3 : 0.05 + R46R_UNIT() * 2);
+        ss[k] = (float)(R46R_UNIT() * 16 - 8); ts[k] = (float)(R46R_UNIT() * 16 - 8);
+      }
+      s1 = refBandShare(&info, &c, x, y, ss, ts, rw, band, &a1, &points);
+      s2 = xenos_texture_band_share(&info, &c, x, y, ss, ts, rw, band, &a2);
+      all++; pointsAll += points;
+      expect(a1 == a2, "r46r: the same area", n, 0);
+      if (s1 == s2) same++;
+      else {
+        differ++;
+        if (fabs(s1 - s2) * points > 1 + 1e-9) worse++;
+      }
+    }
+#undef R46R_RND
+#undef R46R_UNIT
+    printf("r46r band bounds: %u triangles, %.0f n squared, the same share %u, differ %u (more than one point %u)\n", all, pointsAll,
+           same, differ, worse);
+    expect(differ * 10000u <= all, "r46r: squared bounds equal to r41's share in all but 1 in 10,000 triangles", differ, all);
+    expect(worse == 0, "r46r: never more than one point apart", worse, 0);
   }
   /* r41: xenos_texture_band_share (4 to 64 points per triangle) against every pixel centre of 3,000 random perspective triangles:
      the shares of the whole within 1.5 percentage points, and of each block of 50 triangles (a frame's worth; the GLD reports
