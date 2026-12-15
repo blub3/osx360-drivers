@@ -10,6 +10,27 @@ and `xenos_types.h`, the archive's plist keys of the two Xenos kexts, and `docs/
 
 Newest first. Clock times from `date`.
 
+## 2026-12-15, 18:00 to 18:03: XFT3's Tiger check PASS on gs1; fs-test no longer waits uninterruptibly; row 175's criteria in numbers
+
+- **Part 0 of XFT3, twice on the `gs1` boot of 17:58** (the lead's slot: "take the free desk"), under gpusys's claim,
+  nothing loaded:
+  - From the 18:00 claim to 18:00:42, with fs-test `19e2db79`: PASS 11 of 11.
+  - 18:01:52 to 18:02:02, with fs-test `980c1268`: PASS 11 of 11.
+  - Tiger's mkextunpack: 20 files each; only XenosGPU's plist (`47ebb845`) and executable (`a899e416`) differ from
+    XGS1. kextload -n -t valid; the no-load link exit 0; fs-test refused three times; kexts unchanged.
+- **Why fs-test changed:** the kernel's fence wait (`waitFence`, `XenosGPU_Debug.cpp`) sleeps with `IOSleep(1)`, which
+  is uninterruptible, for every client. It must stay as 0.0.6d2 has it with the key off. Present already waits for its
+  frame's fence (the flip comes only after it), so fs-test `980c1268` calls Present right after the submit. Its waits
+  are then all inside 0.0.6d5's interruptible sleep. `FS_TEST_WAIT=1` keeps row 173's order. The App GLD can do the same.
+- **Row 175 rewritten** (`d238621` has the step script's checks):
+  - **P2, the watchdog's way back:** the watchdog at 3,000 to 3,020 ms; 1 or 2 steps back; no "took too long"; the
+    desktop back 2,950 to 3,100 ms after the child's frame.
+  - **P4, copy and scaled:** frames a second, frame and CPU medians, and the CPU's share. **The 30 fps rule:** at least
+    30 frames a second and the CPU's drawing median at most 8 ms, a quarter of 33.3 ms. If scaled meets it and copy
+    does not, the game renders at 960 x 540 and the GPU stretches it.
+  - **P5:** no stall beacon alarm "UWAIT … fs-test" in the desk log during the steps; fs-test's U share is recorded.
+  - Stop rule as row 173's.
+
 ## 2026-12-15, 17:42 to 17:58: queue row 173 on `ft1`, P1 to P7 PASS; the watchdog's forced way back found and fixed; fs3 built (row 175)
 
 **Row 173** ran on `ft1` (XFT1.MKE, XenosGPU 0.0.6d3, three processors, boot 1797352822). It started on the owner's
@@ -528,9 +549,9 @@ Nothing on the Xbox was changed; one look found no "native HDMI" line in its sys
 
 ## Next step
 
-Row 175 waits for the lead: first part 0 of XFT3 on `gs1` (`XenosGPU/test/fs3-part0.sh --run`, about 1 minute, in a slot
-agreed at the desk between gpu's rows), then its sitting on `ft3`, proposed for 12-16. Run the steps from a frozen copy
-with `FS1_VERSION=0.0.6d5 FS1_TOOL=19e2db796cb971ad74fe9dd1e323eee0 FS1_TOOLPATH=fs3/fs-test`.
+Row 175's part 0 passed (18:02). The sitting on `ft3` waits for the lead's staging (`stick-ft3.sh`) and the owner's
+go, proposed for 12-16 before the Xbox is shut down. Run the steps from a frozen copy with `FS1_VERSION=0.0.6d5
+FS1_TOOL=980c12682dddf1693853ce09aafc7fa1 FS1_TOOLPATH=fs3/fs-test`: boot, stall, short, kill, copy, scaled, long, end.
 
 Then the lead's question (c): XenosAccel's `AccelCaps` and `IOCFPlugInTypes` against public registry dumps of 10.4 Macs.
 The first look on ft1 returned no properties (`ioreg -c XenosAccel -l` failed with "can't obtain properties"); try
