@@ -65,6 +65,8 @@ typedef struct {
                                         (xenos_texture_place: a level already converted there is not converted again) */
   uint32_t capture[4], captures;     /* r46: "capture N" (up to 4 lines): the drawable written to /var/tmp at frame N's end */
   int copyBlock;                     /* r46: "copy pixel|block" (0, 1; default pixel): xenos_app_copy_picture_blocks */
+  uint32_t copiers;                  /* r46k: "copiers N" (1 to 3; default 1): with copy block, the block rows shared by the
+                                        frame's thread and N - 1 copy threads, all done before the frame end returns */
   int convertTile;                   /* r46: "convert texel|tile" (0, 1; default texel): textures converted a 32x32 tile at a time
                                         in cached memory, then stored in order */
   int times;                         /* r40: "times on|off" (default off) */
@@ -86,6 +88,18 @@ void xenos_app_copy_picture(const XenosBands *plan, const volatile uint32_t *pic
 /* r46 (conf `copy block`): the same, the picture read a 32 x 32 block at a time in address order (picture 8-byte aligned) */
 void xenos_app_copy_picture_blocks(const XenosBands *plan, const volatile uint32_t *picture, uint8_t *drawable, uint32_t rowBytes,
                                    int rowsTop);
+/* r46k (conf `copiers`): the block rows part, part + parts, ... of the same copy; the parts together write what
+   xenos_app_copy_picture_blocks writes. xenos_app_copy_blocks_prepare once before any part (not thread-safe itself). */
+void xenos_app_copy_blocks_prepare(void);
+/* r46k (conf `copiers N`): starts N - 1 copy threads once (at most 2; fewer if a start fails); the threads in all, the caller
+   counted. Later calls start nothing and return the same. Not thread-safe itself: one caller. */
+uint32_t xenos_app_copiers_start(uint32_t copiers);
+/* r46k: xenos_app_copy_picture_blocks shared by block rows between the caller and the started threads (all of it by the caller
+   if none); returns when every part is written. One caller at a time. */
+void xenos_app_copy_picture_shared(const XenosBands *plan, const volatile uint32_t *picture, uint8_t *drawable, uint32_t rowBytes,
+                                   int rowsTop);
+void xenos_app_copy_picture_blocks_part(const XenosBands *plan, const volatile uint32_t *picture, uint8_t *drawable, uint32_t rowBytes,
+                                        int rowsTop, uint32_t part, uint32_t parts);
 /* r46 (conf `background last`): 1 if the drawable holds the picture at samples places (the four corners, then spread by a
    fixed sequence), as xenos_app_copy_picture would have left it; 0 at the first that differs */
 int xenos_app_picture_matches(const XenosBands *plan, const volatile uint32_t *picture, const uint8_t *drawable, uint32_t rowBytes,

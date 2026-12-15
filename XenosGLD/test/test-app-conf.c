@@ -144,6 +144,20 @@ int main(void) {
          "r46: margin 1 a bad line", (long)c.badLine, 3);
   expect(xenos_app_conf_parse("program /Users/Shared/gl-check\nrows top\nmargin 65\n", P, &c) == XAC_BAD_LINE && c.badLine == 3,
          "r46: margin 65 a bad line", (long)c.badLine, 3);
+  /* r46k: copiers 1 to 3, 1 by default */
+  expect(xenos_app_conf_parse("program /Users/Shared/gl-check\nrows top\n", P, &c) == XAC_OK && c.copiers == 1, "r46k: copiers 1 by default",
+         (long)c.copiers, 1);
+  for (uint32_t k = 1; k <= 3; k++) {
+    char text[96];
+    snprintf(text, sizeof text, "program /Users/Shared/gl-check\nrows top\ncopy block\ncopiers %u\n", (unsigned)k);
+    expect(xenos_app_conf_parse(text, P, &c) == XAC_OK && c.copiers == k && c.copyBlock == 1, "r46k: copiers k", (long)c.copiers, (long)k);
+  }
+  expect(xenos_app_conf_parse("program /Users/Shared/gl-check\nrows top\ncopiers 0\n", P, &c) == XAC_BAD_LINE && c.badLine == 3 && c.copiers == 1,
+         "r46k: copiers 0 a bad line", (long)c.badLine, 3);
+  expect(xenos_app_conf_parse("program /Users/Shared/gl-check\nrows top\ncopiers 4\n", P, &c) == XAC_BAD_LINE && c.badLine == 3 && c.copiers == 1,
+         "r46k: copiers 4 a bad line", (long)c.badLine, 3);
+  expect(xenos_app_conf_parse("program /Users/Shared/gl-check\nrows top\ncopiers two\n", P, &c) == XAC_BAD_LINE && c.badLine == 3,
+         "r46k: copiers two a bad line", (long)c.badLine, 3);
   expect(xenos_app_conf_parse("program /Users/Shared/gl-check\nrows top\ncache 32\n", P, &c) == XAC_OK && c.cacheMiB == 32, "r46: cache 32",
          (long)c.cacheMiB, 32);
   expect(xenos_app_conf_parse("program /Users/Shared/gl-check\nrows top\n", P, &c) == XAC_OK && c.cacheMiB == 0, "r46: no cache by default",
@@ -208,9 +222,14 @@ int main(void) {
             expect(picture[at] == 0xeeeeeeeeu, "every pixel its own word", (long)x, (long)y);
             picture[at] = 0x80000000u | y << 12 | x;
           }
-        for (int blocks = 0; blocks < 2; blocks++) {       /* r46: texel by texel, then by blocks */
+        for (int blocks = 0; blocks < 5; blocks++) {       /* r46: texel by texel, then by blocks; r46k: then in 1, 2, 3 parts,
+                                                              the last part first */
         memset(drawable, 0x77, (size_t)rowBytes * h + 64);
-        if (blocks) xenos_app_copy_picture_blocks(&plan, picture, drawable, rowBytes, top);
+        if (blocks >= 2) {
+          const uint32_t parts = (uint32_t)blocks - 1;
+          xenos_app_copy_blocks_prepare();
+          for (uint32_t k = parts; k-- > 0;) xenos_app_copy_picture_blocks_part(&plan, picture, drawable, rowBytes, top, k, parts);
+        } else if (blocks) xenos_app_copy_picture_blocks(&plan, picture, drawable, rowBytes, top);
         else xenos_app_copy_picture(&plan, picture, drawable, rowBytes, top);
         unsigned wrong = 0, outside = 0;
         for (uint32_t r = 0; r < h; r++) {
@@ -255,6 +274,45 @@ int main(void) {
         free(picture); free(drawable);
       }
   printf("r46 picture match: %u single pixels changed, %u found by 4096 samples\n", gMatchTried, gMatchFound);
+  /* r46k: the shared copy, first with no thread started (the caller copies it all), then with the threads of copiers 3: every
+     pixel from its word, nothing outside; many copies of changing pictures (a thread must not copy an old job or miss one) */
+  unsigned sharedCopies = 0, sharedThreads = 0;
+  for (int started = 0; started < 2; started++) {
+    if (started) {
+      sharedThreads = xenos_app_copiers_start(3);
+      expect(sharedThreads == 3, "r46k: three copiers", (long)sharedThreads, 3);
+      expect(xenos_app_copiers_start(2) == sharedThreads, "r46k: started once", (long)xenos_app_copiers_start(2), (long)sharedThreads);
+    }
+    for (unsigned i = 0; i < sizeof sizes / sizeof sizes[0]; i++)
+      for (int top = 0; top < 2; top++) {
+        XenosBands plan;
+        const uint32_t w = sizes[i][0], h = sizes[i][1], rowBytes = w * 4 + 12;
+        const unsigned rounds = started && (w == 640 || w == 257 || w == 33) ? 120 : 2;
+        if (!xenos_bands_plan(&plan, w, h, 1)) continue;
+        uint32_t *picture = calloc(plan.destBytes / 4, 4);
+        uint8_t *drawable = malloc((size_t)rowBytes * h + 64);
+        for (unsigned round = 0; round < rounds; round++) {
+          const uint32_t mark = (round * 2654435761u) & 0x7f000000u;
+          for (uint32_t y = 0; y < h; y++)
+            for (uint32_t x = 0; x < w; x++) picture[xenos_band_word(&plan, x, y)] = mark | y << 12 | x;
+          memset(drawable, 0x77, (size_t)rowBytes * h + 64);
+          xenos_app_copy_picture_shared(&plan, picture, drawable, rowBytes, top);
+          sharedCopies++;
+          unsigned wrong = 0, outside = 0;
+          for (uint32_t r = 0; r < h; r++) {
+            const uint32_t y = top ? r : h - 1 - r;
+            const uint32_t *row = (const uint32_t *)(void *)(drawable + (size_t)r * rowBytes);
+            for (uint32_t x = 0; x < w; x++) wrong += row[x] != (mark | y << 12 | x);
+            for (uint32_t b = w * 4; b < rowBytes; b++) outside += drawable[(size_t)r * rowBytes + b] != 0x77;
+          }
+          for (uint32_t b = 0; b < 64; b++) outside += drawable[(size_t)rowBytes * h + b] != 0x77;
+          expect(wrong == 0, "r46k: the shared copy: every pixel from its word", (long)w, (long)wrong);
+          expect(outside == 0, "r46k: the shared copy: nothing outside the picture", (long)w, (long)outside);
+        }
+        free(picture); free(drawable);
+      }
+  }
+  printf("r46k shared copy: %u copies, %u threads in all\n", sharedCopies, sharedThreads);
   printf("test-app-conf: %s, %lu checks (%u planned sizes and orders)\n", failures ? "FAIL" : "PASS", checks, planned);
   return failures ? 1 : 0;
 }

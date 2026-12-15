@@ -1,4 +1,5 @@
 /* xenos_app_conf.c: the pure parts of the app variant's hooks (xenos_gld_app_gpu.h): the configuration and the copy. */
+#include <pthread.h>
 #include <errno.h>
 #include "xenos_gld_app_gpu.h"
 #include "xenos_band_tests.h"
@@ -28,7 +29,7 @@ XenosAppConfReason xenos_app_conf_parse(const char *text, const char *program, X
   uint32_t n = 0;
   memset(out, 0, sizeof *out);
   out->enter = 2; out->backoff = 256; out->forgive = 64;
-  out->textures = 0; out->nearest = 0; out->zscale = 1; out->homogeneous = 0; out->census = 0; out->background = 0; out->mipmaps = 0; out->times = 0; out->border = 0; out->rgbShared = 0; out->keepConstants = 0; out->uploadsOnce = 0; out->convertTile = 0; out->copyBlock = 0; out->depthGpu = 0; out->cacheMiB = 0; out->captures = 0; out->margin = 64; out->backgroundLast = 0;
+  out->textures = 0; out->nearest = 0; out->zscale = 1; out->homogeneous = 0; out->census = 0; out->background = 0; out->mipmaps = 0; out->times = 0; out->border = 0; out->rgbShared = 0; out->keepConstants = 0; out->uploadsOnce = 0; out->convertTile = 0; out->copyBlock = 0; out->depthGpu = 0; out->cacheMiB = 0; out->captures = 0; out->margin = 64; out->backgroundLast = 0; out->copiers = 1;
   while (*text) {
     const char *end = strchr(text, '\n');
     size_t len = end ? (size_t)(end - text) : strlen(text);
@@ -116,6 +117,8 @@ XenosAppConfReason xenos_app_conf_parse(const char *text, const char *program, X
       if (!strcmp(value, "pixel")) out->copyBlock = 0;
       else if (!strcmp(value, "block")) out->copyBlock = 1;
       else { out->badLine = n; return XAC_BAD_LINE; }
+    } else if (!strcmp(word, "copiers")) {              /* r46k (G-2): threads that copy the picture with `copy block` (1 to 3) */
+      if (!number(value, &out->copiers) || out->copiers < 1 || out->copiers > 3) { out->copiers = 1; out->badLine = n; return XAC_BAD_LINE; }
     } else if (!strcmp(word, "convert")) {              /* r46 (G-2) */
       if (!strcmp(value, "texel")) out->convertTile = 0;
       else if (!strcmp(value, "tile")) out->convertTile = 1;
@@ -158,18 +161,29 @@ void xenos_app_copy_picture(const XenosBands *plan, const volatile uint32_t *pic
 
 /* r46 (conf `copy block`): as xenos_app_copy_picture, each 32 x 32 block read in address order with 8-byte loads into cached
    memory, then placed in the drawable's rows */
+static uint16_t where[1024];
+static int made;
+
+void xenos_app_copy_blocks_prepare(void) {
+  uint32_t x, y;
+  if (made) return;
+  for (y = 0; y < 32; y++)
+    for (x = 0; x < 32; x++) where[y * 32 + x] = (uint16_t)xenos_tile_word(x, y);
+  made = 1;
+}
+
 void xenos_app_copy_picture_blocks(const XenosBands *plan, const volatile uint32_t *picture, uint8_t *drawable, uint32_t rowBytes,
                                    int rowsTop) {
-  static uint16_t where[1024];
-  static int made;
+  xenos_app_copy_blocks_prepare();
+  xenos_app_copy_picture_blocks_part(plan, picture, drawable, rowBytes, rowsTop, 0, 1);
+}
+
+/* r46k: the block rows part, part + parts, part + 2 parts, ... (rows of 32 blocks); xenos_app_copy_blocks_prepare first */
+void xenos_app_copy_picture_blocks_part(const XenosBands *plan, const volatile uint32_t *picture, uint8_t *drawable, uint32_t rowBytes,
+                                        int rowsTop, uint32_t part, uint32_t parts) {
   union { double d[512]; uint32_t w[1024]; } block;
   uint32_t bx, by, x, y, i;
-  if (!made) {
-    for (y = 0; y < 32; y++)
-      for (x = 0; x < 32; x++) where[y * 32 + x] = (uint16_t)xenos_tile_word(x, y);
-    made = 1;
-  }
-  for (by = 0; by < plan->height; by += 32)
+  for (by = part * 32; by < plan->height; by += parts * 32)
     for (bx = 0; bx < plan->width; bx += 32) {
       const volatile double *from = (const volatile double *)(picture + ((by / 32) * (plan->destPitch / 32) + bx / 32) * 1024);
       const uint32_t w = plan->width - bx < 32 ? plan->width - bx : 32, h = plan->height - by < 32 ? plan->height - by : 32;
@@ -181,6 +195,77 @@ void xenos_app_copy_picture_blocks(const XenosBands *plan, const volatile uint32
         for (x = 0; x < w; x++) row[x] = block.w[map[x]];
       }
     }
+}
+
+/* r46k (conf `copiers N`): copy threads, started once; each copy is shared by block rows between the calling thread (part 0)
+   and them (parts 1 to N - 1), all done before xenos_app_copy_picture_shared returns. A job is a new generation; each thread
+   copies its part and counts itself finished. */
+static pthread_mutex_t copyLock = PTHREAD_MUTEX_INITIALIZER;
+static pthread_cond_t copyGo = PTHREAD_COND_INITIALIZER, copyDone = PTHREAD_COND_INITIALIZER;
+static uint32_t copyThreads, copyStarted, copyGeneration, copyFinished, copyStart[3];
+static struct {
+  XenosBands plan;
+  const volatile uint32_t *picture;
+  uint8_t *drawable;
+  uint32_t rowBytes, parts;
+  int rowsTop;
+} copyJob;
+
+static void *copier(void *arg) {
+  const uint32_t part = (uint32_t)(uintptr_t)arg;
+  uint32_t seen;
+  pthread_mutex_lock(&copyLock);
+  seen = copyStart[part];                  /* the generation when it was started: only later jobs are its */
+  for (;;) {
+    while (copyGeneration == seen) pthread_cond_wait(&copyGo, &copyLock);
+    seen = copyGeneration;
+    {
+      const XenosBands plan = copyJob.plan;
+      const volatile uint32_t *from = copyJob.picture;
+      uint8_t *to = copyJob.drawable;
+      const uint32_t rowBytes = copyJob.rowBytes, parts = copyJob.parts;
+      const int rowsTop = copyJob.rowsTop;
+      pthread_mutex_unlock(&copyLock);
+      if (part < parts) xenos_app_copy_picture_blocks_part(&plan, from, to, rowBytes, rowsTop, part, parts);
+      pthread_mutex_lock(&copyLock);
+    }
+    copyFinished++;
+    pthread_cond_signal(&copyDone);
+  }
+  return NULL;
+}
+
+uint32_t xenos_app_copiers_start(uint32_t copiers) {
+  uint32_t k;
+  if (copyStarted) return copyThreads + 1;
+  copyStarted = 1;
+  xenos_app_copy_blocks_prepare();
+  pthread_mutex_lock(&copyLock);
+  for (k = 1; k < copiers && k < 3; k++) {
+    pthread_t thread;
+    copyStart[k] = copyGeneration;
+    if (pthread_create(&thread, NULL, copier, (void *)(uintptr_t)k) != 0) break;
+    pthread_detach(thread);
+    copyThreads++;
+  }
+  pthread_mutex_unlock(&copyLock);
+  return copyThreads + 1;
+}
+
+void xenos_app_copy_picture_shared(const XenosBands *plan, const volatile uint32_t *picture, uint8_t *drawable, uint32_t rowBytes,
+                                   int rowsTop) {
+  if (copyThreads == 0) { xenos_app_copy_picture_blocks(plan, picture, drawable, rowBytes, rowsTop); return; }
+  pthread_mutex_lock(&copyLock);
+  copyJob.plan = *plan; copyJob.picture = picture; copyJob.drawable = drawable; copyJob.rowBytes = rowBytes; copyJob.rowsTop = rowsTop;
+  copyJob.parts = copyThreads + 1;
+  copyFinished = 0;
+  copyGeneration++;
+  pthread_cond_broadcast(&copyGo);
+  pthread_mutex_unlock(&copyLock);
+  xenos_app_copy_picture_blocks_part(plan, picture, drawable, rowBytes, rowsTop, 0, copyThreads + 1);
+  pthread_mutex_lock(&copyLock);
+  while (copyFinished < copyThreads) pthread_cond_wait(&copyDone, &copyLock);
+  pthread_mutex_unlock(&copyLock);
 }
 
 int xenos_app_picture_matches(const XenosBands *plan, const volatile uint32_t *picture, const uint8_t *drawable, uint32_t rowBytes,

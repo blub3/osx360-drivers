@@ -257,6 +257,15 @@ void xenos_gld_app_gpu_forget(uint32_t context) {
   pthread_mutex_unlock(&lock);
 }
 
+/* r46k (conf `copiers N`, with `copy block`): the copy threads, started once (xenos_app_copiers_start) */
+static uint32_t copyTried;
+
+static void copiersStart(void) {
+  if (copyTried || !conf.copyBlock || conf.copiers < 2) return;
+  copyTried = 1;
+  note("app copiers", conf.copiers, xenos_app_copiers_start(conf.copiers));
+}
+
 static int ready(uint32_t pictureBytes) {
   if (clientState == 0) {
     clientState = -1;
@@ -278,6 +287,7 @@ static int ready(uint32_t pictureBytes) {
     memset(&pictureOld, 0, sizeof pictureOld);
     if (xenos_alloc(&client, (pictureBytes + 4095) & ~4095u, &pictureOld) != KERN_SUCCESS) { memset(&pictureOld, 0, sizeof pictureOld); return 0; }
   }
+  copiersStart();                                    /* r46k */
   return 1;
 }
 
@@ -397,7 +407,7 @@ static int draw(uint32_t context, XenosRaster *r) {
     framesTold++;
   }
   if (conf.times) t0 = nowMicroseconds();
-  if (conf.copyBlock) xenos_app_copy_picture_blocks(&plan, picture.cpu, (uint8_t *)(uintptr_t)d.address, d.rowBytes, conf.rowsTop);
+  if (conf.copyBlock) xenos_app_copy_picture_shared(&plan, picture.cpu, (uint8_t *)(uintptr_t)d.address, d.rowBytes, conf.rowsTop);   /* r46k */
   else xenos_app_copy_picture(&plan, picture.cpu, (uint8_t *)(uintptr_t)d.address, d.rowBytes, conf.rowsTop);
   if (conf.backgroundLast) {                         /* r46: this picture is the last one; the next frame resolves into the other */
     const XenosBuffer was = picture;
