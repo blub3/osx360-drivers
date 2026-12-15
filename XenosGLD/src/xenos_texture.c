@@ -287,12 +287,15 @@ static double perspectiveScale(double gS, double gT, double gQ, const double sr[
   return sqrt(a * w * a * w + b * h * b * h) / qMin;
 }
 
+static XenosTextureReason fromLambda(const XenosTextureInfo *t, float unitBias, int perspective, double lambda, uint32_t q,
+                                     XenosTextureChoice *out);
+
 XenosTextureReason xenos_texture_choose_w(const XenosTextureInfo *t, float unitBias, const float x[3], const float y[3],
                                           const float s[3], const float tc[3], const float rw[3], XenosTextureChoice *out) {
-  uint32_t q, b = t->base, level, filter;
+  uint32_t q, b = t->base;
   const int perspective = rw[0] != 1.0f || rw[1] != 1.0f || rw[2] != 1.0f;
   XenosTextureReason r = xenos_texture_check(t, &q);
-  double area, lambda = -1e30, c, fraction = 0;
+  double area, lambda = -1e30;
   memset(out, 0, sizeof *out);                                  /* r39's fields (chain, top, magFilter, bias) 0: no chain */
   if (r != XT_OK) return r;
   area = ((double)x[1] - x[0]) * ((double)y[2] - y[0]) - ((double)x[2] - x[0]) * ((double)y[1] - y[0]);
@@ -337,6 +340,16 @@ XenosTextureReason xenos_texture_choose_w(const XenosTextureInfo *t, float unitB
     const double rho = ax > ay ? ax : ay;
     if (rho > 0) lambda = log2(rho);
   }
+  return fromLambda(t, unitBias, perspective, lambda, q, out);
+}
+
+/* choose_w's rule from the triangle's lambda (before the bias) on; r46s: also the memo's (xenos_texture_memo_start) */
+static XenosTextureReason fromLambda(const XenosTextureInfo *t, float unitBias, int perspective, double lambda, uint32_t q,
+                                     XenosTextureChoice *out) {
+  const uint32_t b = t->base;
+  uint32_t level, filter;
+  double c, fraction = 0;
+  XenosTextureReason r;
   lambda += (double)t->bias + unitBias;                         /* [guess: no limit on the bias] */
   if (lambda > t->maxLod) lambda = t->maxLod;
   if (lambda < t->minLod) lambda = t->minLod;
@@ -399,6 +412,95 @@ XenosTextureReason xenos_texture_choose_chain(const XenosTextureInfo *t, float u
   out->bias = (int32_t)floor(bias * 32 + 0.5);
   if (out->bias > 511) out->bias = 511;
   return XT_OK;
+}
+
+/* r46s: one drawing's texture chosen for many triangles (queue 171: xenos_texture_choose_w, its check, its square roots and its
+   log2, and choose_chain were 7 % of Quake 3's main thread, for answers that under perspective depend on the triangle only
+   through "lambda <= c"). */
+void xenos_texture_memo_start(XenosTextureMemo *m, const XenosTextureInfo *t, float unitBias) {
+  uint32_t q = 0;
+  memset(m, 0, sizeof *m);
+  m->t = t;
+  m->unitBias = unitBias;
+  m->check = xenos_texture_check(t, &q);
+  if (m->check != XT_OK) return;
+  m->top = q;
+  /* under perspective the answer for "lambda <= c" and for "lambda > c": neither depends on the value of lambda (only out's
+     lambda, which the caller zeroes and the memo leaves 0) */
+  m->magR = fromLambda(t, unitBias, 1, -1e30, q, &m->mag);
+  m->minR = fromLambda(t, unitBias, 1, 1e30, q, &m->min);
+  m->mag.lambda = m->min.lambda = 0;
+  m->biasSum = (double)t->bias + unitBias;
+  m->c = t->magFilter == GL_LINEAR_ && (t->minFilter == GL_NEAREST_MIPMAP_NEAREST_ || t->minFilter == GL_NEAREST_MIPMAP_LINEAR_) ? 0.5 : 0;
+  /* GL's clamp (lambda to [minLod, maxLod], minLod <= maxLod by the check) then "<= c": never if minLod > c, always if maxLod
+     <= c, else exactly when the unclamped lambda is <= c */
+  m->magNever = !(t->minLod <= m->c);
+  m->magAlways = !m->magNever && t->maxLod <= m->c;
+  /* unclamped lambda = log2(rho) + biasSum <= c exactly when rho squared <= 4^(c - biasSum); a bias beyond 1000 levels takes
+     the full rule */
+  m->bound = fabs(m->biasSum) < 1000 ? exp2(2 * (m->c - m->biasSum)) : 0;
+  m->fast = m->bound > 1e-300 && m->bound < 1e300;
+}
+
+XenosTextureReason xenos_texture_memo_choose_w(XenosTextureMemo *m, const float x[3], const float y[3], const float s[3],
+                                               const float tc[3], const float rw[3], XenosTextureChoice *out) {
+  const XenosTextureInfo *t = m->t;
+  double area, rho2;
+  int mag, i;
+  if (m->check != XT_OK || (rw[0] == 1.0f && rw[1] == 1.0f && rw[2] == 1.0f))
+    return xenos_texture_choose_w(t, m->unitBias, x, y, s, tc, rw, out);   /* a refusal or no perspective: the full rule */
+  area = ((double)x[1] - x[0]) * ((double)y[2] - y[0]) - ((double)x[2] - x[0]) * ((double)y[1] - y[0]);
+  if (area == 0) mag = !m->magNever;                            /* choose_w's lambda -1e30 */
+  else {
+    const double w = t->level[t->base].width, h = t->level[t->base].height;
+    double S[3], T[3], g[3][2], sr[2] = {s[0], s[0]}, tr[2] = {tc[0], tc[0]}, qMin = rw[0], ax, ay, a, b;
+    for (i = 0; i < 3; i++) {
+      if (!(rw[i] > 0)) { memset(out, 0, sizeof *out); return XT_PERSPECTIVE; }   /* as choose_w */
+      S[i] = (double)s[i] * rw[i];
+      T[i] = (double)tc[i] * rw[i];
+      if (s[i] < sr[0]) sr[0] = s[i];
+      if (s[i] > sr[1]) sr[1] = s[i];
+      if (tc[i] < tr[0]) tr[0] = tc[i];
+      if (tc[i] > tr[1]) tr[1] = tc[i];
+      if (rw[i] < qMin) qMin = rw[i];
+    }
+    if (m->magAlways || m->magNever) mag = m->magAlways;
+    else {
+      if (!m->fast) return xenos_texture_choose_w(t, m->unitBias, x, y, s, tc, rw, out);
+      {
+        const double *v[3] = {S, T, NULL};
+        const double Q[3] = {rw[0], rw[1], rw[2]};
+        v[2] = Q;
+        for (i = 0; i < 3; i++) {
+          g[i][0] = ((v[i][1] - v[i][0]) * ((double)y[2] - y[0]) - (v[i][2] - v[i][0]) * ((double)y[1] - y[0])) / area;
+          g[i][1] = (((double)x[1] - x[0]) * (v[i][2] - v[i][0]) - ((double)x[2] - x[0]) * (v[i][1] - v[i][0])) / area;
+        }
+      }
+      /* perspectiveScale squared, for d/dx and d/dy */
+      a = fmax(fabs(g[0][0] - sr[0] * g[2][0]), fabs(g[0][0] - sr[1] * g[2][0]));
+      b = fmax(fabs(g[1][0] - tr[0] * g[2][0]), fabs(g[1][0] - tr[1] * g[2][0]));
+      ax = a * w * a * w + b * h * b * h;
+      a = fmax(fabs(g[0][1] - sr[0] * g[2][1]), fabs(g[0][1] - sr[1] * g[2][1]));
+      b = fmax(fabs(g[1][1] - tr[0] * g[2][1]), fabs(g[1][1] - tr[1] * g[2][1]));
+      ay = a * w * a * w + b * h * b * h;
+      rho2 = (ax > ay ? ax : ay) / (qMin * qMin);
+      /* within a relative 1e-9 of the bound (rounding could decide), or not a finite positive number: the full rule */
+      if (!(rho2 > 0 && rho2 < 1e300) || fabs(rho2 - m->bound) <= 1e-9 * m->bound)
+        return xenos_texture_choose_w(t, m->unitBias, x, y, s, tc, rw, out);
+      mag = rho2 < m->bound;
+    }
+  }
+  *out = mag ? m->mag : m->min;
+  return mag ? m->magR : m->minR;
+}
+
+XenosTextureReason xenos_texture_memo_choose_chain(XenosTextureMemo *m, XenosTextureChoice *out) {
+  if (!m->chainDone) {
+    m->chainR = xenos_texture_choose_chain(m->t, m->unitBias, &m->chain);
+    m->chainDone = 1;
+  }
+  *out = m->chain;
+  return m->chainR;
 }
 
 /* GL's lambda at barycentric b (with the choice's bias) is within band of a switch: 1, else 0. r46r: lambda = log2(rho) +

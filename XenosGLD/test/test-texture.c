@@ -431,11 +431,77 @@ static void partPerspective(void) {
   expect(promised >= 2000 && refused >= 2000, "both answers often", promised, refused);
 }
 
+/* r46s: xenos_texture_memo_choose_w and _choose_chain against xenos_texture_choose_w and _choose_chain as the raster calls them
+   (the chain when choose_w says XT_PERSPECTIVE), triangle by triangle: the same reason and the same choice with lambda set to 0
+   in both (the raster zeroes it). 4,000 textures (every filter pair, mipmapped chains, LOD clamps around the switch, biases and
+   unit biases, a few that the check refuses), 100 triangles each (all 1/w 1, perspective, a 1/w of 0 or below, no area, tiny
+   and huge scales), own generator, so the rest of the test is unchanged. */
+static uint32_t memoSeed = 46;
+static uint32_t memoRnd(uint32_t n) { memoSeed = memoSeed * 1664525u + 1013904223u; return (memoSeed >> 8) % n; }
+static double memoUnit(void) { return memoRnd(1u << 20) / (double)(1u << 20); }
+static void partMemo(void) {
+  static const uint32_t mins[6] = {0x2600, 0x2601, 0x2700, 0x2701, 0x2702, 0x2703}, mags[2] = {0x2600, 0x2601};
+  unsigned compared = 0, perspective = 0, mag = 0, chain = 0, refusals = 0, differ = 0;
+  for (uint32_t n = 0; n < 4000; n++) {
+    XenosTextureInfo t;
+    XenosTextureMemo m;
+    const uint32_t w0 = 1u << memoRnd(9), h0 = 1u << memoRnd(9);
+    const float unitBias = memoRnd(3) ? 0 : (float)(memoUnit() * 6 - 3);
+    memset(&t, 0, sizeof t);
+    t.internal = 0x1908; t.wrapS = t.wrapT = memoRnd(2) ? 0x2901 : 0x812f; t.base = 0; t.maxLevel = 1000;
+    t.minLod = -1000; t.maxLod = 1000;
+    if (memoRnd(4) == 0) { t.minLod = (float)(memoUnit() * 2 - 1); t.maxLod = t.minLod + (float)(memoUnit() * 2); }
+    t.bias = memoRnd(2) ? 0 : (float)(memoUnit() * 8 - 4);
+    t.magFilter = mags[memoRnd(2)]; t.minFilter = mins[memoRnd(6)];
+    for (uint32_t k = 0; k < XT_MAX_LEVELS; k++) {
+      const uint32_t w = w0 >> k ? w0 >> k : 1, h = h0 >> k ? h0 >> k : 1;
+      t.level[k].width = t.level[k].row = w; t.level[k].height = h;
+      t.level[k].format = 0x1908; t.level[k].type = 0x1401; t.level[k].picture = 1;
+      if (w == 1 && h == 1) break;
+    }
+    if (memoRnd(50) == 0) t.level[0].picture = 0;                       /* the check refuses */
+    xenos_texture_memo_start(&m, &t, unitBias);
+    for (uint32_t k = 0; k < 100; k++) {
+      float x[3], y[3], s[3], tc[3], rw[3];
+      XenosTextureChoice a, b;
+      XenosTextureReason ra, rb;
+      const double scale = memoRnd(5) == 0 ? 1e-3 : memoRnd(5) == 0 ? 50 : 1;
+      const uint32_t kind = memoRnd(20);
+      for (int i = 0; i < 3; i++) {
+        x[i] = (float)(memoUnit() * 400); y[i] = (float)(memoUnit() * 400);
+        s[i] = (float)((memoUnit() * 4 - 2) * scale); tc[i] = (float)((memoUnit() * 4 - 2) * scale);
+        rw[i] = kind == 0 ? 1.0f : (float)(0.02 + memoUnit() * 2);
+      }
+      if (kind == 1) rw[memoRnd(3)] = memoRnd(2) ? 0.0f : -0.5f;
+      if (kind == 2) { x[2] = x[0]; y[2] = y[0]; }                      /* no area */
+      memset(&a, 0x55, sizeof a); memset(&b, 0xaa, sizeof b);
+      ra = xenos_texture_choose_w(&t, unitBias, x, y, s, tc, rw, &a);
+      if (ra == XT_PERSPECTIVE) ra = xenos_texture_choose_chain(&t, unitBias, &a);
+      rb = xenos_texture_memo_choose_w(&m, x, y, s, tc, rw, &b);
+      if (rb == XT_PERSPECTIVE) { rb = xenos_texture_memo_choose_chain(&m, &b); chain++; }
+      a.lambda = b.lambda = 0;
+      compared++;
+      perspective += kind != 0;
+      mag += rb == XT_OK && !b.chain;
+      refusals += rb != XT_OK;
+      if (ra != rb || memcmp(&a, &b, sizeof a)) {
+        if (differ++ < 5) printf("r46s memo differs: texture %u triangle %u reasons %d %d levels %u %u filters %u %u\n", n, k, (int)ra,
+                                 (int)rb, a.level, b.level, a.filter, b.filter);
+      }
+    }
+  }
+  printf("r46s memo: %u triangles (%u with perspective), chain asked %u, a choice without chain %u, refusals %u, differ %u\n",
+         compared, perspective, chain, mag, refusals, differ);
+  expect(differ == 0, "r46s: the memo answers as choose_w and choose_chain", differ, 0);
+  expect(chain >= 20000 && mag >= 20000 && refusals >= 5000, "r46s: every answer often", chain, mag);
+}
+
 int main(void) {
   gEdram = malloc(XENOS_EDRAM_TILES * sizeof *gEdram);
   partTexels();
   partReader();
   partPerspective();
+  partMemo();
   for (uint32_t seed = 1; seed <= 3000; seed++) {
     const char *e = frame(seed);
     expect(e == NULL, e ? e : "", seed, 0);

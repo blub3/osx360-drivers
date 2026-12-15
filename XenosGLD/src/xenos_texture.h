@@ -116,6 +116,25 @@ void xenos_texture_fetch(uint32_t gpu, uint32_t width, uint32_t height, const Xe
    XT_SIZE, XT_TRILINEAR); the caller keeps its per-triangle choice. Guesses: the hardware's lambda (GL's rho assumed) and its
    rounding to a level (GL's ceil(lambda + 0.5) - 1 assumed); a pixel near a switch may take the other level. */
 XenosTextureReason xenos_texture_choose_chain(const XenosTextureInfo *t, float unitBias, XenosTextureChoice *out);
+/* r46s: one drawing's texture for many triangles. xenos_texture_memo_start once per drawing (the info must not change until the
+   last choice), then xenos_texture_memo_choose_w per triangle gives xenos_texture_choose_w's reason and choice, except the
+   choice's lambda, which is 0 under perspective (the raster zeroes it in any case), and xenos_texture_memo_choose_chain gives
+   xenos_texture_choose_chain's, worked out once. Under perspective only "lambda <= c" depends on the triangle: rho squared
+   against 4^(c - bias), and the full rule wherever rounding could decide (a relative 1e-9) or a value is not finite. */
+typedef struct {
+  const XenosTextureInfo *t;
+  float unitBias;
+  XenosTextureReason check, magR, minR, chainR;
+  uint32_t top;
+  int magNever, magAlways, fast, chainDone;
+  double biasSum, c, bound;
+  XenosTextureChoice mag, min, chain;
+} XenosTextureMemo;
+void xenos_texture_memo_start(XenosTextureMemo *m, const XenosTextureInfo *t, float unitBias);
+XenosTextureReason xenos_texture_memo_choose_w(XenosTextureMemo *m, const float x[3], const float y[3], const float s[3],
+                                               const float tc[3], const float rw[3], XenosTextureChoice *out);
+XenosTextureReason xenos_texture_memo_choose_chain(XenosTextureMemo *m, XenosTextureChoice *out);
+
 /* r41 (decision 41, condition 3): the share of a chain triangle's area where GL's exact lambda (with the choice's bias) lies
    within band of a switch (magnification at 0, the levels at 0.5, 1.5, ... below the top), estimated at the centroids of the
    n x n equal sub-triangles of its lattice of order n (n from 2 to 8, about one point per 100 pixels); its area in pixels

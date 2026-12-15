@@ -468,6 +468,7 @@ static XenosRasterReason drawOne(XenosRaster *r, uint32_t slot, const uint8_t *c
   const int two = textured && !rectangle && s->targets[1] == XGS_TARGET_2D;   /* r38 */
   XenosTextureInfo info1;
   XenosTextureBase textureBase1 = XT_RGBA;
+  XenosTextureMemo memo, memo1;                /* r46s: the drawing's textures chosen once for all its triangles */
   double scaleS = 1, scaleT = 1;             /* a rectangle's coordinates are in texels: divided by its size for the GPU */
   r->drawn++;
   if (r->reason != XR_OK) return r->reason;
@@ -512,6 +513,7 @@ static XenosRasterReason drawOne(XenosRaster *r, uint32_t slot, const uint8_t *c
       scaleT = 1.0 / info.level[0].height;
     }
     if ((tr = xenos_texture_check(&info, &top)) != XT_OK) return refuseTexture(r, tr);
+    xenos_texture_memo_start(&memo, &info, unit->unitBias);
     if ((b = xenos_texture_base(info.internal)) < 0 || !xenos_fragment_key(s->env[0] >> 16, info.internal, &batch.key))
       return refuseTexture(r, XT_FORMAT);
     textureBase = (XenosTextureBase)b;
@@ -523,6 +525,7 @@ static XenosRasterReason drawOne(XenosRaster *r, uint32_t slot, const uint8_t *c
       if (unit->container1 == NULL) return refuseTexture(r, XT_TARGET);
       xenos_texture_read(unit->container1, &info1);
       if ((tr = xenos_texture_check(&info1, &top1)) != XT_OK) return refuseTexture(r, tr);
+      xenos_texture_memo_start(&memo1, &info1, unit->unitBias1);
       if ((b = xenos_texture_base(info1.internal)) < 0 || !xenos_fragment_key(s->env1 >> 16, info1.internal, &k1))
         return refuseTexture(r, XT_FORMAT);
       textureBase1 = (XenosTextureBase)b;
@@ -607,9 +610,9 @@ static XenosRasterReason drawOne(XenosRaster *r, uint32_t slot, const uint8_t *c
       const XenosRasterVertex *o = &r->vertex[r->vertices + t * 3];
       const float xs[3] = {o[0].x, o[1].x, o[2].x}, ys[3] = {o[0].y, o[1].y, o[2].y};
       const float ss[3] = {o[0].s, o[1].s, o[2].s}, ts[3] = {o[0].t, o[1].t, o[2].t}, rws[3] = {o[0].w, o[1].w, o[2].w};
-      XenosTextureReason tr = xenos_texture_choose_w(&info, unit->unitBias, xs, ys, ss, ts, rws, &batch.choice);
+      XenosTextureReason tr = xenos_texture_memo_choose_w(&memo, xs, ys, ss, ts, rws, &batch.choice);
       int entry;
-      if (tr == XT_PERSPECTIVE && xenos_raster_mip_gpu && !rectangle) tr = xenos_texture_choose_chain(&info, unit->unitBias, &batch.choice);
+      if (tr == XT_PERSPECTIVE && xenos_raster_mip_gpu && !rectangle) tr = xenos_texture_memo_choose_chain(&memo, &batch.choice);
       if (tr != XT_OK) return refuseTexture(r, tr);
       if (batch.choice.chain) {                /* r39: the GPU chooses the level per pixel */
         if ((entry = chainEntry(r, unit->id, &info, &batch.choice, textureBase)) < 0) return refuseTexture(r, XT_LEVELS);
@@ -642,8 +645,8 @@ static XenosRasterReason drawOne(XenosRaster *r, uint32_t slot, const uint8_t *c
       }
       if (two) {                               /* r38: unit 1's level and filter from its own coordinates; no trilinear */
         const float s1s[3] = {o[0].s1, o[1].s1, o[2].s1}, t1s[3] = {o[0].t1, o[1].t1, o[2].t1};
-        tr = xenos_texture_choose_w(&info1, unit->unitBias1, xs, ys, s1s, t1s, rws, &batch.choice1);
-        if (tr == XT_PERSPECTIVE && xenos_raster_mip_gpu) tr = xenos_texture_choose_chain(&info1, unit->unitBias1, &batch.choice1);
+        tr = xenos_texture_memo_choose_w(&memo1, xs, ys, s1s, t1s, rws, &batch.choice1);
+        if (tr == XT_PERSPECTIVE && xenos_raster_mip_gpu) tr = xenos_texture_memo_choose_chain(&memo1, &batch.choice1);
         if (tr != XT_OK) return refuseTexture(r, tr);
         if (batch.key.trilinear || batch.choice1.fraction > 0) return refuseTexture(r, XT_TRILINEAR);
         if (batch.choice1.chain) {             /* r41 */
