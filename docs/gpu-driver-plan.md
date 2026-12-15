@@ -133,6 +133,29 @@ The tasks of `docs/GPU-DRIVER-ROADMAP.md`. Update a row exactly as the rows abov
 
 Newest first.
 
+### 2026-12-15 01:04–01:12: r45c on the G5; queue 158 and 159 PASS: Quake 3's frames on the GPU (G-1)
+
+- **G5:** r45c (`fc217d2`, App G md5 7b75ebbe): 35 PASS lines, 0 FAIL, 00:27 to 01:04.
+- **Queue 158 PASS** (switch-scene `0da6606`, three runs through mf.sh). Both parts give GPU frames byte for byte equal to off's
+  (0 pixels differ). Both acted (frame 0's fullest band: off 3,848 words in 8 bands, `programs shared` 3,715,
+  `constants keep` 2,462 in 2 bands). So the constants survive INVALIDATE_STATE 0x300 and the shader loads, as far as this
+  scene tells. The screen saver ran at the first try; saver-wake v2 ended it by a pointer move.
+- **Queue 159 PASS** (Quake 3's timedemo, r45c with both parts):
+  - 94 GPU frames (row 153: 1), 0 failure lines. Frame 4 was refused by C ("too long", a band wanted 4,104 words) and its
+    part moved cleanly; from frame 7 on, every frame was the GPU's.
+  - Bands 1 to 15, the fullest band median 1,949 words, batches median 144; 97 frames built again with more bands.
+  - Not faster: about 790 ms a frame, as Apple's renderer. Per GPU frame: build 320 ms on the processor, GPU wait 7 ms,
+    copy 74 ms, hooks 54 ms.
+- **Next step (G-2, the processor's work per frame; host first):**
+  1. Measure the build's parts on the console with `times on` (a row): texture conversion, vertex writes, command
+     building, the builds again with more bands.
+  2. Likely cuts, each behind a switch, host and G5 first:
+     - on a build again with more bands, the textures and vertices are not converted again (only the syncs);
+     - the first plan from C's strip counts instead of the default plan;
+     - textures converted only when their revision changed since the last frame (a cache keyed by id, level and revision).
+  3. XR_MAX_BATCHES 512 when "too many" shows.
+  4. The owner's eye on the game: a later row, with 2 minutes' notice to the lead.
+
 ### 2026-12-14 23:55 to 2026-12-15 00:30: C built; two word cuts behind switches; switch-scene; G5 r45 PASS
 
 - **C** (`9358494`): every batch is counted as it is taken, in the bands of the finest plan (32 rows), with the code
@@ -155,7 +178,7 @@ Newest first.
   (md5 5b0293d5); dry run behind the fake ssh: 0 calls.
 - **G5:** r45 (`9358494`) 35 PASS lines, 0 FAIL (test-raster PASS, 6,065 checks), 23:51 to 00:27 (test-raster takes most of
   it). r45c (`fc217d2`) building from 00:27.
-- **Next step:**
+- **Was next step:**
   1. When r45c passes on the G5, write queue rows 158 and 159 (read the last row first), criteria first:
      - 158, switch-scene: three runs (both parts off, `programs shared`, `constants keep`); each part's GPU frames byte for
        byte equal to off's.
