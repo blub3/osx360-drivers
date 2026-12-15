@@ -34,6 +34,16 @@ APP=${PV_DIR:-osx360-input}   # under the home folder on the Xbox
 KEEP=${PV_KEEP:-1}
 P2=${PV_P2:-0}        # 1: P2's row (Identify, Rumble; one pad): its owner lines and its verdict
 P3=${PV_P3:-0}        # 1: P3's row (Send into TextEdit; one pad): TextEdit opened first, its owner lines and its verdict
+TE=${PV_TEXTEDIT:-$P3}   # 1: TextEdit opened before padview (the default in P3's row). 0 with PV_P3=1: row 157 (Quake 3 in
+                         # front, started by gpu): no TextEdit, the game's owner lines, and P3d not judged when the look
+                         # ran on the profile quake3-keys (keys, no pointer moves)
+case $TE in 0|1) ;; *) echo "padview-run: PV_TEXTEDIT 0 or 1" >&2; exit 2 ;; esac
+if [ "$TE" = 1 ]; then
+  TE_OPEN='te0=$(ps -axco command | grep -cx TextEdit)
+open -a TextEdit; echo "TextEdit open exit $? (running before: $te0)"; sleep 3'
+else
+  TE_OPEN='# TextEdit is not opened (PV_TEXTEDIT=0)'
+fi
 
 RED='h=$(hostname -s 2>/dev/null); u=$(id -un 2>/dev/null)
 red() { sed "s|$HOME|~|g" | awk -v h="$h" -v u="$u" '"'"'{ if (length(h) >= 3) gsub(h, "<host>"); if (length(u) >= 3) gsub(u, "<user>"); print }'"'"' | grep -v -i serial; }
@@ -128,10 +138,7 @@ if [ "\$(md5 -q "\$A/padmap.txt" 2>/dev/null)" = 3c3fc6451fd71487da262525374210f
   rm -f "\$A/padmap.txt"; echo "padmap.txt: the old built-in text (unchanged) removed; padview writes the new one"
 fi
 te0=1
-if [ $P3 = 1 ]; then
-  te0=\$(ps -axco command | grep -cx TextEdit)
-  open -a TextEdit; echo "TextEdit open exit \$? (running before: \$te0)"; sleep 3
-fi
+$TE_OPEN
 open "\$A/padview.app"; echo "open exit \$?"
 i=0
 while [ \$i -lt $(( SECS + 30 )) ]; do sleep 2; i=\$((i + 2)); grep -q '^padview: done' "\$A/run/live.log" 2>/dev/null && break; done
@@ -242,6 +249,7 @@ main() {
     echo "padview-run --dry: the Xbox and the G5 are not contacted"
     echo "desk: ${h:-free}${h:+ holds the Xbox}; --go would $([ "$h" = input ] && echo run || echo "be refused (input does not hold the Xbox)")"
     echo "device ${VID}:${PID}; padview md5 $MD5; live up to ${SECS} s (ssh timeout ${LIVE_TIMEOUT} s); replay ssh timeout ${REPLAY_TIMEOUT} s; keep the app: $KEEP"
+    echo "row: P2 $P2, P3 $P3, TextEdit first $TE"
     echo "output: ${XBOX_TEST_OUT:-$HOME/xbox-test-logs}/pv-<date>-<time>/"
     echo "0 ssh -n g5 'cat osx360-build/input/padview' > OUT/padview (md5 checked); the replay: docs/input-i2-2026-12-14.md"
     echo "1 ssh -n xbox:"; state_script | sed 's/^/    /'
@@ -329,7 +337,12 @@ main() {
     local wait=5
     [ -n "${PV_START_AT:-}" ] && wait=$(( PV_START_AT - $(date +%s) ))
     echo "## 4 live: padview opens the receiver at $(date -d "@$(( $(date +%s) + (wait > 0 ? wait : 0) ))" '+%H:%M:%S') (${wait} s from now), up to ${SECS} s"
-    if [ "$P3" = 1 ]; then
+    if [ "$P3" = 1 ] && [ "$TE" = 0 ]; then
+      echo "OWNER: Quake 3 runs in its window; then \"padview\" opens: the pad's box shows \"a pad\"; click \"Send: off\" (on);"
+      echo "OWNER: click into Quake 3's window and play: left stick walks, right stick looks, RT fires, A jumps, LB/RB weapons;"
+      echo "OWNER: if looking does nothing: click into padview, click the profile (quake3-keys), back into the game, try again;"
+      echo "OWNER: at the end: click into padview, click \"Send: on\" (off); Cmd-Q; say what worked and with which profile"
+    elif [ "$P3" = 1 ]; then
       echo "OWNER: the pad ON before the start (no battery pull); TextEdit opens, then \"padview\": the pad's box shows \"a pad\" by itself;"
       echo "OWNER: press the pad's Xbox button (its box lights blue); click \"Send: off\" (it turns on);"
       echo "OWNER: click into TextEdit's page; press A, B, X, Y (space, c, return, tab), push the left stick (w a s d), move the"
@@ -448,7 +461,9 @@ main() {
   case "$sum" in "send summary: posted;"*) [ "$1" = 0 ] && [ "$2" = 0 ] && [ "${kd:-0}" -ge 4 ] && p3c=PASS ;; esac
   echo "P3c $p3c: keys or buttons left down $1, ups without a down $2; ${sum:-no send summary}"
   [ "${mv:-0}" -ge 1 ] && p3d=PASS
-  echo "P3d $p3d: pointer moves ${mv:-0} (at least 1)"
+  # row 157 (PV_TEXTEDIT=0): no pointer moves are expected when the look ran on quake3-keys
+  [ $p3d = FAIL ] && [ "$TE" = 0 ] && grep -q ' send: profile quake3-keys$' "$out/live.log" && p3d=NOT-JUDGED
+  echo "P3d $p3d: pointer moves ${mv:-0} (at least 1)$([ $p3d = NOT-JUDGED ] && echo "; the look ran on quake3-keys (row 157)")"
   grep -q 'CGPost[A-Za-z]* error' "$out/live.log" || p3e=PASS
   echo "P3e $p3e: post errors $(grep -c 'CGPost[A-Za-z]* error' "$out/live.log")"
   # P3f: the presence inquiry at the start (Linux xpad's), and a pad already linked answering with its join within 3 s
@@ -463,8 +478,8 @@ main() {
   local all=$(( $(date +%s) - t0 ))
   if [ "$P3" = 1 ]; then
     if [ $v1 = PASS ] && [ $v2 = PASS ] && [ $v6 = PASS ] && [ $v7 = PASS ] && [ $p2c = PASS ] && [ $p3a = PASS ] && [ $p3b = PASS ] &&
-       [ $p3c = PASS ] && [ $p3d = PASS ] && [ $p3e = PASS ] && [ $p3f = PASS ]; then
-      echo "P3 PASS by V1, V2, V6, V7, P2c, P3a to P3f (${all} s; $(date '+%H:%M:%S'))"; return 0
+       [ $p3c = PASS ] && { [ $p3d = PASS ] || [ $p3d = NOT-JUDGED ]; } && [ $p3e = PASS ] && [ $p3f = PASS ]; then
+      echo "P3 PASS by V1, V2, V6, V7, P2c, P3a to P3f$([ $p3d = NOT-JUDGED ] && echo " (P3d not judged: the look on quake3-keys)") (${all} s; $(date '+%H:%M:%S'))"; return 0
     fi
     echo "P3 FAIL (${all} s; $(date '+%H:%M:%S'))"; return 1
   fi

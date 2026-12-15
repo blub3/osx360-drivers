@@ -88,6 +88,7 @@ live_log() {
     if has map-error; then echo "padmap: padmap.txt: line 9: unknown key \"periodd\"; Send stays off"; else echo "padmap: padmap.txt; profiles quake3"; fi
     has no-click || echo "  40.000 click: Send"
     echo "  40.000 send: on, profile quake3"
+    has keys && echo "  44.000 send: profile quake3-keys"
     for k in 49 8 36 48; do echo "  41.000 send: key $k down"; has unpaired && [ $k = 36 ] || echo "  41.200 send: key $k up"; done
     has no-moves || echo "  45.000 send: move 14 0"
     has post-error && echo "  45.000 send: CGPostMouseEvent error 1001"
@@ -140,11 +141,11 @@ case $first in
     echo "open exit 0"; echo "replay waited 23 s; padview processes 0"; echo "interfaces after the replay 0"; exit 0 ;;
   "# pv:live")
     if has live-hang; then sleep 10; exit 0; fi
-    has p3 && echo "TextEdit open exit 0 (running before: 0)"
+    te=0; case $cmd in *"open -a TextEdit"*) te=1; echo "TextEdit open exit 0 (running before: 0)" ;; esac   # by the script's text
     echo "open exit 0"
     if has killed; then echo "live waited 330 s; padview processes 1"; echo "still running: SIGTERM"; echo "padview processes 0"
     else echo "live waited 96 s; padview processes 0"; fi
-    has p3 && echo "TextEdit quit, not saved: processes 0"
+    [ $te = 1 ] && echo "TextEdit quit, not saved: processes 0"
     exit 0 ;;
   "# pv:hang") echo "still running: pid 4242 state S"; echo "padview processes after the look 0"; exit 0 ;;
   "# pv:fetch replay.log")
@@ -218,6 +219,12 @@ CASES=(
   "p3 no-moves|--go|input|1|+P3d FAIL|+P3 FAIL"
   "p3 post-error|--go|input|1|+P3e FAIL: post errors 1|+P3 FAIL"
   "p3 no-answer|--go|input|1|+P3f FAIL: presence inquiry on 4 slots at the start, results 4, not 0x0 0; a join none s|+P3 FAIL"
+  "p3 no-moves keys|--go|input|1|+P3d FAIL: pointer moves 0|+P3 FAIL|-NOT-JUDGED"
+  "p3 game|--go|input|0|+P3 PASS by V1, V2, V6, V7, P2c, P3a to P3f (|+P3d PASS: pointer moves 31|+OWNER: click into Quake 3's window|-TextEdit open exit|-TextEdit quit|-OWNER: click into TextEdit|-not judged"
+  "p3 game no-moves|--go|input|1|+P3d FAIL: pointer moves 0 (at least 1)|+P3 FAIL|-NOT-JUDGED"
+  "p3 game no-moves keys|--go|input|0|+P3d NOT-JUDGED: pointer moves 0 (at least 1); the look ran on quake3-keys (row 157)|+P3 PASS by V1, V2, V6, V7, P2c, P3a to P3f (P3d not judged: the look on quake3-keys)"
+  "p3 game dry|--dry|input|0|+row: P2 0, P3 1, TextEdit first 0|+# TextEdit is not opened (PV_TEXTEDIT=0)|-open -a TextEdit|calls:host==0"
+  "p3 dry|--dry|input|0|+row: P2 0, P3 1, TextEdit first 1|+open -a TextEdit|calls:host==0"
 )
 
 want=" $* "
@@ -227,11 +234,12 @@ for c in "${CASES[@]}"; do
   name=${f[0]// /-} words=${f[0]} mode=${f[1]} holder=${f[2]} code=${f[3]}
   p2=0; case " $words " in *" p2 "*) p2=1 ;; esac
   p3=0; case " $words " in *" p3 "*) p3=1 ;; esac
+  te=; case " $words " in *" game "*) te=0 ;; esac   # row 157: PV_TEXTEDIT=0
   [ $# -gt 0 ] && case $want in *" $name "*) ;; *) continue ;; esac
   total=$((total + 1))
   d=$work/$name; mkdir -p "$d/out"; cp "$work/padview" "$work/padview-other" "$d/"; : > "$d/calls.log"
   if [ "$(PATH=$fake:$PATH command -v ssh)" != "$fake/ssh" ]; then echo "padview-fake-test: the fake ssh is not first on PATH; stopped" >&2; exit 2; fi
-  out=$(PATH=$fake:$PATH FAKE_DIR=$d FAKE_CASE="$words" FAKE_HOLDER=$holder PV_P2=$p2 PV_P3=$p3 FAKE_MD5=$fixture_md5 OSX360_DESK_SH=$fake/desk.sh \
+  out=$(PATH=$fake:$PATH FAKE_DIR=$d FAKE_CASE="$words" FAKE_HOLDER=$holder PV_P2=$p2 PV_P3=$p3 PV_TEXTEDIT=$te FAKE_MD5=$fixture_md5 OSX360_DESK_SH=$fake/desk.sh \
         XBOX_TEST_OUT=$d/out PV_MD5=$fixture_md5 PV_LIVE_TIMEOUT=2 PV_REPLAY_TIMEOUT=2 PV_START_AT=$(date +%s) \
         timeout 120 "$runner" "$mode" 2>&1)
   rc=$?
