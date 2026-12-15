@@ -88,6 +88,23 @@ kern_return_t xenos_screen(XenosClient *client, uint32_t operation, uint32_t arg
   return kr;
 }
 
+/* 0.0.6d6: the full-screen path (xenos_client.h). */
+kern_return_t xenos_fullscreen_attach(XenosClient *client, uint32_t flags, uint32_t *back) {
+  return xenos_screen(client, kXenosGPUScreenAttach, XENOS_FULLSCREEN_ATTACH | (flags & XENOS_FULLSCREEN_COMPARE), back);
+}
+
+kern_return_t xenos_fullscreen_present(XenosClient *client, uint32_t fence, uint32_t *next) {
+  return xenos_screen(client, kXenosGPUScreenPresent, fence, next);
+}
+
+kern_return_t xenos_fullscreen_detach(XenosClient *client) {
+  return xenos_screen(client, kXenosGPUScreenDetach, 0, NULL);
+}
+
+kern_return_t xenos_fullscreen_status(XenosClient *client, uint32_t *status) {
+  return xenos_screen(client, kXenosGPUScreenStatus, 0, status);
+}
+
 /* b07: the pointer hold (XenosGPUProtocol.h); area as x << 16 | y (signed 16 bits each) and w << 16 | h. */
 kern_return_t xenos_pointer(XenosClient *client, uint32_t operation, uint32_t xy, uint32_t wh, uint32_t *value) {
   uint32_t out = 0;
