@@ -212,7 +212,28 @@ static void captureHook(uint32_t context, uint32_t frame) {
     if (conf.capture[k] == frame) break;
   if (k == conf.captures) return;
   pthread_mutex_lock(&lock);
-  if ((d = findDrawable(context, 0)) != NULL) refreshWindow(d);
+  if (fsState == 1 && last.valid && last.context == context) {
+    /* r46w: on the whole screen the drawable is not written: the GPU picture just shown (tiled, rows top) instead */
+    const XenosBuffer *shown = conf.backgroundLast ? &pictureOld : &picture;
+    const uint32_t pitch = (last.width + 31) & ~31u;
+    uint32_t *row = malloc(last.width * 4), x;
+    char path[96];
+    int fd;
+    w = last.width; h = last.height;
+    snprintf(path, sizeof path, "/var/tmp/xenos-capture.%d.%u.raw", (int)getpid(), (unsigned)frame);
+    fd = row != NULL && shown->cpu != NULL ? open(path, O_WRONLY | O_CREAT | O_TRUNC, 0644) : -1;
+    if (fd >= 0) {
+      head[0] = 0x58434150u; head[1] = w; head[2] = h; head[3] = w * 4;
+      if (write(fd, head, sizeof head) == (ssize_t)sizeof head) written += sizeof head;
+      for (i = 0; i < h; i++) {
+        for (x = 0; x < w; x++) row[x] = shown->cpu[((i / 32) * (pitch / 32) + x / 32) * 1024 + xenos_tile_word(x % 32, i % 32)];
+        if (write(fd, row, w * 4) == (ssize_t)(w * 4)) written += w * 4;
+      }
+      close(fd);
+    }
+    free(row);
+    d = NULL;
+  } else if ((d = findDrawable(context, 0)) != NULL) refreshWindow(d);
   if (d != NULL && d->address) {
     char path[96];
     int fd;
