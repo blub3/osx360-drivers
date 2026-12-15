@@ -394,6 +394,23 @@ Marks: [measured], [read], [inferred], [unknown], as in `docs/input-controller-s
 - **Queue row 157** is marked POSTPONED: kept as written, not run.
 - **Ready when it comes:** build `92ebea09`, and runner `dfb0c44` with `PV_TEXTEDIT=0`.
 
+## 2026-12-15 08:30 to 08:35: the two-pad row written (queue 162)
+
+- **The owner has a second wireless pad** (desk note 08:29:38, "Yes to all", the lead's question 2).
+- **`padview-run.sh` `PV_TWO=1`** (`f259bc2`): the two-pad row's owner lines and verdict "TWO PASS by V1, V2, V6, V7,
+  T0 to T5":
+  - T0: 2 slots with packets.
+  - T1: the inquiry finds both, each in its own slot, within 3 s.
+  - T2: Identify on each pad slot.
+  - T3: Rumble on each pad slot, the off within 1 s.
+  - T4: the Xbox button on each pad slot.
+  - T5: 0 read errors, 0 short packets, and A pressed together on both pads. Each slot must show the same count, 8 or
+    more, each with its release, and the n-th presses within 0.5 s. A lost report would show as a press missing on
+    one slot (the reports carry no counter, so a missing press is what can be counted).
+- **No new padview build:** `92ebea09` logs every button change.
+- **`padview-fake-test.sh`:** 46 of 46, eight of them new two-pad cases; three of them fail against the runner before.
+- **Queue row 162** is written with the criteria first, about 5 minutes; the lead names the slot.
+
 ## Next step
 
 I1 passed (21:13, row 144). I2 ran (21:34, row 145): a pad read under Tiger; the triggers were not tried (the owner, 21:50).
@@ -408,9 +425,9 @@ I1 passed (21:13, row 144). I2 ran (21:34, row 145): a pad read under Tiger; the
    - input claims with the purpose naming q3.sh's start and quit times;
    - then `PV_P3=1 PV_TEXTEDIT=0 PV_SECONDS=360 padview-run.sh --go`;
    - profile `quake3` (mouse look), else `quake3-keys`.
-3. **On the host, when there is room** (no console work until the lead names a slot):
-   - The two-pad row's text: both boxes live, Identify tells them apart, one leaving leaves the other. It needs a
-     second pad, which the owner has not been asked for yet.
+3. **Row 162, the two-pad row** (written 08:34; the owner has a second pad): `PV_TWO=1 padview-run.sh --go`, build
+   `92ebea09`, runner `f259bc2`. It waits for the lead's slot with the owner and both pads on.
+4. **On the host, when there is room** (no console work until the lead names a slot):
    - The mapping's defaults wired into padview (the built-in `quake3` and `quake3-keys` profiles and the dead zone):
      decide what should be set in the app rather than in `padmap.txt`.
-4. **P4 and P5** in the order of `docs/input-padview-plan.md`.
+5. **P4 and P5** in the order of `docs/input-padview-plan.md`.
