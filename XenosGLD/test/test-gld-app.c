@@ -131,7 +131,8 @@ static uint32_t clockHook(void) { static uint32_t t; return t += 1000; }
 /* r40: the "app times" lines: their count and the last one's words */
 static unsigned timesLines, shadowLines, depthMoveLines;
 static uint32_t timesWords[8], shadowWords[4];
-static unsigned timesNoGap;                    /* r46l: lines with no frame end before them */
+static unsigned timesNoGap;
+static uint32_t censusSlotCalls[64], censusSlotLines, censusSlotFrame;   /* r46o */                    /* r46l: lines with no frame end before them */
 static void line(char kind, const char *name, const uint32_t *words, unsigned count) {
   (void)kind;
   if (!strcmp(name, "app times") && count == 8) {
@@ -139,6 +140,9 @@ static void line(char kind, const char *name, const uint32_t *words, unsigned co
     timesNoGap += words[6] == 0xFFFFFFFFu && words[7] == 0xFFFFFFFFu;
   }
   if (!strcmp(name, "app depth move") && count == 3) depthMoveLines++;   /* r46 */
+  if (!strcmp(name, "app census slot") && count == 4 && words[2] < 64) {   /* r46o */
+    censusSlotLines++; censusSlotCalls[words[2]] += words[3]; censusSlotFrame = words[1];
+  }
   if (!strcmp(name, "app shadow times") && count == 4) { shadowLines++; memcpy(shadowWords, words, sizeof shadowWords); }   /* r46 */
 }
 static uint32_t fakeNow;
@@ -509,6 +513,21 @@ int main(void) {
     captureCalls = 0;
     for (int f = 0; f < 2; f++) { clear(&ctxA); triangles(&ctxA, 2); flush(&ctxA); }
     expect(captureCalls == 0, "r46: no capture when off", (long)captureCalls, 0);
+  }
+  /* r46o: census 3: frame 3's calls by slot, the frame's end call counted: clear 1, triangles 2, flush 1; nothing else */
+  {
+    reset(&ctxA);
+    memset(censusSlotCalls, 0, sizeof censusSlotCalls);
+    censusSlotLines = censusSlotFrame = 0;
+    xenos_gld_app_census_frame = 3;
+    for (int f = 0; f < 4; f++) { clear(&ctxA); triangles(&ctxA, 2); triangles(&ctxA, 1); flush(&ctxA); }
+    xenos_gld_app_census_frame = 0;
+    expect(censusSlotLines == 3 && censusSlotFrame == 3 && censusSlotCalls[XR_SLOT_CLEAR] == 1 && censusSlotCalls[XR_SLOT_TRIANGLES] == 2 &&
+           censusSlotCalls[XGA_SLOT_FLUSH] == 1, "r46o: the census frame's calls by slot", (long)censusSlotLines,
+           (long)censusSlotCalls[XR_SLOT_TRIANGLES]);
+    censusSlotLines = 0;
+    for (int f = 0; f < 2; f++) { clear(&ctxA); triangles(&ctxA, 2); flush(&ctxA); }
+    expect(censusSlotLines == 0, "r46o: no census lines without a census", (long)censusSlotLines, 0);
   }
   /* r40: times on: one "app times" line per frame (context, frame, GPU, wall, glue, calls); off: none */
   {

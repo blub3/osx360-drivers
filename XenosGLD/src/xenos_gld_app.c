@@ -66,6 +66,35 @@ static void censusReport(uint32_t context) {
   }
   censusClasses = censusCalls = censusLost = 0;
 }
+
+/* r46o (conf `census N`): the calls of frame N by GLEngine's slot (every slot of the dispatch table, not only the drawings):
+   the slot counts are noted at every frame's end while a census is asked for, and at frame N's end each slot called since the
+   frame before is one `app census slot` line (the context, the frame, the slot, its calls; the frame's end call counted) */
+static uint32_t censusSlotsAt[XGS_SLOTS];
+static int censusSlotsNoted;
+
+static void censusSlots(uint32_t context, uint32_t frame) {
+  uint32_t slot;
+  if (hooks.line == NULL) return;
+  if (!censusSlotsNoted) {
+    const uint32_t words[2] = {context, frame};
+    hooks.line('D', "app census slots unknown", words, 2);   /* no frame's end before it */
+    return;
+  }
+  for (slot = 0; slot < XGS_SLOTS; slot++) {
+    const uint32_t calls = xenos_gld_slots_count(slot) - censusSlotsAt[slot];
+    if (calls) {
+      const uint32_t words[4] = {context, frame, slot, calls};
+      hooks.line('D', "app census slot", words, 4);
+    }
+  }
+}
+
+static void censusSlotsNote(void) {
+  uint32_t slot;
+  for (slot = 0; slot < XGS_SLOTS; slot++) censusSlotsAt[slot] = xenos_gld_slots_count(slot);
+  censusSlotsNoted = 1;
+}
 static pthread_mutex_t lock = PTHREAD_MUTEX_INITIALIZER;
 static int32_t failures;
 
@@ -292,7 +321,11 @@ static uint32_t enterFrame(uint32_t index, const uint32_t *args) {
   if (slot == XGA_SLOT_FINISH || slot == XGA_SLOT_FLUSH || slot == XGA_SLOT_SWAP) {
     if (!x->policy.inFrame) return stock;
     const uint32_t number = x->policy.frames;          /* r46: the frame's number for capture */
-    if (xenos_gld_app_census_frame && x->policy.frames == xenos_gld_app_census_frame) censusReport(context);   /* r29 */
+    if (xenos_gld_app_census_frame && x->policy.frames == xenos_gld_app_census_frame) {
+      censusReport(context);                           /* r29 */
+      censusSlots(context, x->policy.frames);          /* r46o */
+    }
+    if (xenos_gld_app_census_frame) censusSlotsNote();   /* r46o */
     xenos_raster_end(x->frame);
     {
       const int wasGpu = x->policy.mode == XA_GPU && !x->policy.moved;
