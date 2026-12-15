@@ -133,6 +133,34 @@ The tasks of `docs/GPU-DRIVER-ROADMAP.md`. Update a row exactly as the rows abov
 
 Newest first.
 
+### 2026-12-15 10:10–10:40: the boundary with gpusys; r46j, r46k (copy threads), r46l (the gap in "app times")
+
+- **gpusys's interface file** (`origin/gpusys/interface`) read; the boundary confirmed to the lead at 10:10: gpusys takes
+  XenosGPU, XenosAccel, the checker, and of libxenos `xenos_client`, `xenos_backend_tiger`, `xenos_types.h`; gpu keeps the
+  GLDs, `tools/gpu` and libxenos' builders; the protocol headers are shared files. Its E4 settles the band question: EDRAM keeps
+  nothing between two submissions, so no band over two submissions (withdrawn from this plan).
+- **r46j** (`fc07e9a`): r46i's G5 build failed test-gld-app's two new appleDrew checks (a context is known only from its first
+  clear, so the test now draws a frame first); the glue unchanged.
+- **r46k** (`0c3620d`) `copiers N` (1 to 3): with `copy block` the picture's copy (row 161 (c): 33.5 ms, about 37 MB/s from
+  uncached memory) is shared by block rows between the frame's thread and N - 1 threads started once; every part is written
+  before the frame end returns. The threads live in `xenos_app_conf.c`, so test-app-conf runs them (780 shared copies, the
+  parts equal to the whole for 36 sizes and orders, ThreadSanitizer quiet). Whether uncached reads from three processors at once
+  go faster is the open question.
+- **r46l** (`007be7f`): "app times" gets two words: the gap from the last frame end's return to this frame's first call, and the
+  last frame end's whole call. **Why:** com_speeds puts 292 of row 161 (c)'s 302 ms in the renderer backend (`bk`), only 8 ms in
+  the game (`cl`). Of the 302: hooks 59, GLEngine between the calls about 78 (137 less 59), the frame end's build, wait and copy
+  129, and about 36 ms unmeasured (Apple's flush, the game, Apple's work before the first call) [inferred from the log's
+  medians; r46l measures the last].
+- **What it adds up to** [inferred]: with the build's 80 ms gone (r46h), the hooks halved (r46i) and the copy split three ways
+  (r46k), a frame would be about 175 ms (5.7 fps). GLEngine's 78 ms and the 36 ms are untouched by any of it; 30 fps needs
+  them gone, which this path (GLEngine's transformed vertices through the GLD's hooks) cannot do alone.
+- **G5:** r46l building (10:40); r46j's and r46k's builds stopped for it.
+- **Next step:**
+  1. G5 r46l, then queue 165 (runs e with one copier and f with three; the criteria in the row).
+  2. By the numbers: the hooks' remaining cost (counted emits without writing them), or the copy one frame late.
+  3. The question for the lead and the owner, with row 165's numbers: what of GLEngine's work per call could be skipped
+     (G-2's floor).
+
 ### 2026-12-15 09:40–10:00: r46h (background last) and r46i (C's counting with half the emits) on the host
 
 - **r46h** (`82bced8`) `background last`: after a GPU frame the drawable holds its picture, and with rows top the resolved
@@ -146,7 +174,7 @@ Newest first.
   bounded once a frame (the state emitted whole), exact only where the bound would not fit: the same decisions, test-raster's
   output line for line; emitBatch calls 2.0 M -> 1.15 M, stripOwn 102 k -> 47.5 k.
 - **G5:** r46i building (09:56; r46h's build stopped, r46i holds it).
-- **Next step:**
+- **Was next step:**
   1. G5 r46i, then queue 165 (one run: row 161 (c) with `background last`; the frames below the text must be row 161 (c)'s
      byte for byte; build at most 20 ms, hooks at most 50 ms).
   2. Then by the numbers: the hooks' emit counted without writing (most of emitBatch is shader code and constants written
