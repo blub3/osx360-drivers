@@ -235,6 +235,11 @@ Newest first.
   directory", not in this installation), then the QVM files, and this Mac build has no PowerPC code generator
   ("Compiled VMs not supported on this platform"). `+set vm_* 2` would change nothing. Native bundles would be a download
   (the owner's OK). The 24 % stays the game's.
+- **r48g** (`bf83bdd`): the slots' clock read every 32nd call, the app's find() without its lock for the last context,
+  lwsync before `written`. **Row 197** (PASS): **22.9 fps, 34 ms** over 300 to 1260 (row 196: 36), 32 over all. find and
+  the clock gone from the game thread's sample (4 % -> 0.2 %); publish unchanged (lwsync no gain). One logger UWAIT
+  (22:31:01 to :11, mid-demo, no pause in the GLD log): the present thread's flip IOSleep, as row 193.
+- Full-screen line over the demo: 118 -> ... -> 42 -> 35 -> 34 -> **32** ms.
 
 ### 2026-12-15 18:39–19:11: Quake 3 on the whole screen (r46v, r46w; rows 177, 178)
 
