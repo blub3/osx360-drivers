@@ -133,6 +133,19 @@ The tasks of `docs/GPU-DRIVER-ROADMAP.md`. Update a row exactly as the rows abov
 
 Newest first.
 
+### 2026-12-15 13:14–13:21: queue 165 on r46m: PASS; a frame 302 -> 197.5 ms
+
+- **Run** on the boot of 08:17:13 (l3s), e with one copier, f with three; all eight criteria PASS (queue 165).
+- **Frame (com_speeds median):** (c) 302, e 213.0, f 197.5 ms (5.1 fps). f: GLEngine between the calls about 82.6, hooks 44.2
+  over 1,812 calls, before the first call 27.5 (r46l), the frame end 33.4 (copy 13.0, build 10.4, wait 9.9).
+- **Pictures:** frames 20, 50, 80 below row 48 byte for byte (c)'s in both runs; the background from the last picture in 98 %
+  of the frames, no "differs".
+- **Copy:** three copiers 33.6 -> 13.0 ms: uncached reads from three processors at once do scale (2.6x).
+- **Largest part now:** Apple's GLEngine between our calls (42 %), then the hooks (22 %).
+- **Next step** (the lead's order of 13:14): 1. gpusys's `shared:` commit 28eff66 merged, with test-command-check asking for
+  kXenosCheckLimitWords + 1; 2. the counting mode (a frame's bands counted to its end without refusing); 3. a census of the
+  calls by name for one frame; 4. A2 (the part size from xenos_submit_words(), 4,096 without the property).
+
 ### 2026-12-15 10:10–10:40: the boundary with gpusys; r46j, r46k (copy threads), r46l (the gap in "app times")
 
 - **gpusys's interface file** (`origin/gpusys/interface`) read; the boundary confirmed to the lead at 10:10: gpusys takes
@@ -158,7 +171,7 @@ Newest first.
   360-byte band state; test-raster's output byte for byte r46l's.
 - **G5:** r46m built 10:43 to 11:19: 36 PASS lines, 0 FAIL; GLDriverXenosAppG `80c5ca58…`; row 165's frozen script points at
   it, dry run 0 ssh calls. Paused at 11:20 on the lead's usage note of 10:32 (until 13:10).
-- **Next step:**
+- **Was next step:**
   1. After 13:10: queue 165 on r46m (runs e with one copier and f with three; the criteria in the row; the frozen script
      `frozen/q3-165/run165.sh` in the session's scratch, stage-q3 first if the boot is new).
   2. By the numbers: the hooks' remaining cost (counted emits without writing them), or the copy one frame late.
