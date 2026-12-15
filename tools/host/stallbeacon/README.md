@@ -132,12 +132,13 @@ tools/host/stallbeacon/stall-beacon.sh stop <folder>
   call; another thread's quiet claim, no look).
 - **G5:** the real program built against the 10.4 SDK and run as an ordinary user (numbers above);
   with `-k` it reports that `/dev/kmem` cannot be opened there and goes on.
-- **Not run anywhere before the console test:** the scan of *other* processes' threads (it needs
-  root; `ps` and `top` use the same calls), the two `/dev/kmem` parts (the symbols `_msgbufp` and
-  `_PerProcTable` by `nlist`, each checked before use, each off on its own if it fails), and the
-  program on Tiger itself. Looks of 2026-12-15 on the Xbox: `/dev/kmem` exists, the registry has
-  the block driver's "Statistics", `update` runs, no process sat in an uninterruptible wait in two
-  looks 6 s apart.
+- **Xbox (queue row 163, 2026-12-15 09:52:58 to 10:08:36, the default `l3s`, three processors):** the
+  console test 9 PASS, 0 FAIL, then HEALTH PASS. Both `/dev/kmem` parts and the scan of other processes
+  ran as root (`kmem=msg:on,irq:on`, `nr=0`); 166 lines, none lost; `fsync` at most 5.1 ms, full fsync
+  at most 15.9 ms; the silent test said "ping answers"; 1.31 s of processor in 796 s (0.16 %), memory
+  and ports flat; the passive mode 13 lines in 60 s with 2 threads and no probe file. Not shown: that a
+  new kernel line arrives (none was written in those 16 minutes). Measured on the side: processor 0
+  takes about 58 device interrupts a second at rest, PIR 2 and 4 almost none.
 - **It cannot see:** which line of a driver a thread stands in (only that it stands, and in which
   call of ours); interrupts per source (the kernel counts them per processor only: a count per
   bridge line would be a change in XenonPlatform, proposed, not built); anything at all if
