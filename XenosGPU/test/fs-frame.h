@@ -66,4 +66,46 @@ static inline int fs_record_frame(XenosCmd *cmd, const Xenos2DSurface *dst, cons
   return !cmd->overflow;
 }
 
+/*
+ * fs2 (2026-12-15, the game's path: gpu's note of 17:24): a frame the CPU draws, as Apple's renderer leaves a frame in
+ * memory, copied by the GPU into the buffer not shown. The source is linear 32-bit ARGB in the client's own allocation
+ * (pitch a multiple of 64 pixels); scaled: a smaller picture stretched to the whole screen (nearest texel).
+ */
+
+/* The CPU's picture of frame n: the background and the bar, scaled to width (the bar kFsBar * width / kFsWidth wide). */
+static inline void fs_draw_linear(volatile uint32_t *words, uint32_t width, uint32_t height, uint32_t pitch, uint32_t frame) {
+  const uint32_t bar = kFsBar * width / kFsWidth, left = fs_bar_x(frame) * width / kFsWidth;
+  uint32_t x, y;
+  for (y = 0; y < height; y++) {
+    volatile uint32_t *row = words + y * pitch;
+    for (x = 0; x < width; x++) row[x] = (x >= left && x < left + bar) ? kFsBarColor : kFsBackground;
+  }
+}
+
+/* Records the copy of src (linear ARGB, src->width x src->height) onto the whole of dst after what cmd holds. Returns 1,
+   0 if it does not fit. */
+static inline int fs_record_copy(XenosCmd *cmd, const Xenos2DSurface *dst, const Xenos2DSurface *src,
+                                 const Xenos2DScratch *scratch) {
+  Xenos2DOp op;
+  uint32_t c, chunks;
+  memset(&op, 0, sizeof op);
+  op.kind = XENOS_2D_COPY;
+  op.mode = XENOS_2D_REPLACE;
+  op.dst = *dst;
+  op.src = *src;
+  op.rect.right = kFsWidth;
+  op.rect.bottom = kFsHeight;
+  if (src->width != kFsWidth || src->height != kFsHeight) {
+    op.scaled = 1;
+    op.ds = (float)src->width / kFsWidth;
+    op.dt = (float)src->height / kFsHeight;
+  }
+  chunks = xenos_2d_chunks(&op);
+  if (chunks == 0 || chunks > XENOS_2D_MAX_CHUNKS) return 0;
+  for (c = 0; c < chunks; c++) {
+    if (!xenos_2d_record(cmd, &op, c, scratch)) return 0;
+  }
+  return !cmd->overflow;
+}
+
 #endif /* fs_frame_h */

@@ -66,6 +66,51 @@ int main(void) {
   reason = checkFrame(kSecond, 1, 2, &words, &resolves);
   expect(reason == kXenosCheckOK, "the second buffer with its region only (B-01's): accepted", reason, words);
 
+  /* fs2: a frame the CPU drew (linear ARGB in the client's allocation), copied by the GPU; full size and stretched. */
+  {
+    enum { kSourceGpu = 0x0A000000 };
+    const uint32_t sizes[2][2] = { { kFsWidth, kFsHeight }, { 960, 540 } };
+    uint32_t s;
+    for (s = 0; s < 2; s++) {
+      for (b = 0; b < 2; b++) {
+        Xenos2DSurface dst, src;
+        Xenos2DScratch scratch = { kScratchGpu, gScratch };
+        XenosCmd cmd;
+        XenosCheckResult result;
+        uint32_t srcBytes, n;
+        char what[112];
+        fs_surface(&dst, buffers[b]);
+        srcBytes = xenos_2d_linear_init(&src, kSourceGpu, sizes[s][0], sizes[s][1], (sizes[s][0] + 63) & ~63u, XENOS_2D_ARGB);
+        for (n = 0; n < 2; n++) {           /* with the source's region, then without it */
+          XenosCheckRegion regions[4] = { { kScratchGpu, kScratchBytes }, { kSecond, 0x800000 }, { kDesktop, 0x800000 },
+                                          { kSourceGpu, srcBytes } };
+          uint8_t used[4];
+          XenosCheckContext context = { 1920, 1080, regions, n == 0 ? 4u : 3u, used };
+          xenos_cmd_init(&cmd, gWords, kWords);
+          const int fits = srcBytes != 0 && fs_record_copy(&cmd, &dst, &src, &scratch);
+          memset(&result, 0, sizeof result);
+          reason = fits ? xenosCheckCommands(gWords, cmd.count, &context, &result) : 0xFFFFFFFF;
+          snprintf(what, sizeof what, "copy %ux%u into 0x%08x, %s: %s (reason, words)", sizes[s][0], sizes[s][1], buffers[b],
+                   n == 0 ? "the source's region" : "no source region", n == 0 ? "accepted" : "refused");
+          expect(fits && (n == 0 ? reason == kXenosCheckOK : reason != kXenosCheckOK) && cmd.count <= kWords, what, reason,
+                 cmd.count);
+        }
+      }
+    }
+  }
+  {
+    static uint32_t pixels[960 * 540];
+    uint32_t x, y, bad = 0;
+    fs_draw_linear(pixels, 960, 540, 960, 7);
+    for (y = 0; y < 540; y += 17) {
+      for (x = 0; x < 960; x++) {
+        const int inBar = x >= fs_bar_x(7) / 2 && x < fs_bar_x(7) / 2 + kFsBar / 2;
+        bad += pixels[y * 960 + x] != (inBar ? kFsBarColor : kFsBackground);
+      }
+    }
+    expect(bad == 0, "fs_draw_linear 960x540: the bar at half the place and width (wrong pixels, 0)", bad, 0);
+  }
+
   /* The compare's places against libxenos' tiled layout: which pixel each word is. */
   {
     Xenos2DSurface surface;

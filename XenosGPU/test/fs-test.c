@@ -11,6 +11,10 @@
  *                             time until ScreenStatus is 0 (the desktop's buffer shows the desktop again)
  *   fs-test stall             a child attaches, presents one frame and stops; the time until ScreenStatus is 0 (the
  *                             watchdog); then the child's Present and a frame into its old buffer must both be refused
+ *   fs-test copy [FRAMES]     (fs2) FRAMES frames (300) with the bar, each drawn by the CPU into a linear 1920 x 1080
+ *                             source in this program's own allocation and copied by the GPU into the buffer not shown:
+ *                             the game's path, a frame of Apple's renderer (gpu's note of 2026-12-15 17:24)
+ *   fs-test scaled [FRAMES]   (fs2) the same from a 960 x 540 source, stretched by the GPU to the whole screen
  *
  * A frame: fs-frame.h, recorded into the buffer not shown (the attach's and each present's answer), submitted, waited for,
  * then Present, which returns once the frame is shown. Each mode prints its numbers and "fs-test MODE: PASS" or "FAIL" by
@@ -106,7 +110,7 @@ static double untilDesktop(XenosClient *client, double t0, double limitS) {
 typedef struct {
   uint32_t frames, refused, waitFailed, presentFailed, timeouts, busy, wrong, slow, firstShown;
   kern_return_t lastPresent;
-  double *present, *frame;           /* ms, one per frame */
+  double *present, *frame, *cpu;     /* ms, one per frame; cpu: the CPU's drawing of a copied frame */
   uint32_t capacity;
   double seconds;
 } Run;
@@ -114,7 +118,8 @@ typedef struct {
 /* The drawing loop: attach, then frames until maxFrames or maxSeconds or a failure. At frame reportAt (if > 0) one byte
    is written to reportFd. Returns 1 if attached; *back is the next buffer to draw into, *sequence the last fence. */
 static int draw(XenosClient *client, XenosBuffer *buffer, int compare, uint32_t maxFrames, double maxSeconds, uint32_t reportAt,
-                int reportFd, Run *run, uint32_t *back, uint32_t *sequence) {
+                int reportFd, Run *run, uint32_t *back, uint32_t *sequence, const Xenos2DSurface *src,
+                volatile uint32_t *srcWords) {
   const Xenos2DScratch scratch = { buffer->gpu + kCommands, buffer->cpu + kCommands / 4 };
   const uint32_t argument = kXenosFullScreenAttach | (compare ? kXenosFullScreenCompare : 0);
   kern_return_t kr = xenos_screen(client, kXenosGPUScreenAttach, argument, back);
@@ -128,9 +133,17 @@ static int draw(XenosClient *client, XenosBuffer *buffer, int compare, uint32_t 
     uint32_t reason = 0, word = 0, detail = 0, completed = 0, elapsed = 0, next = 0;
     const double f0 = now();
     double p0, ms;
+    int fits;
     fs_surface(&dst, *back);
     xenos_cmd_init(&cmd, (uint32_t *)buffer->cpu, xenos_submit_words(client));
-    if (!fs_record_frame(&cmd, &dst, &scratch, run->frames, !compare)) {
+    if (src != NULL) {                       /* fs2: the CPU draws the frame, the GPU copies it */
+      fs_draw_linear(srcWords, src->width, src->height, src->pitch, run->frames);
+      if (run->cpu != NULL && run->frames < run->capacity) run->cpu[run->frames] = (now() - f0) * 1e3;
+      fits = fs_record_copy(&cmd, &dst, src, &scratch);
+    } else {
+      fits = fs_record_frame(&cmd, &dst, &scratch, run->frames, !compare);
+    }
+    if (!fits) {
       printf("frame %u: does not fit\n", run->frames);
       run->refused++;
       break;
@@ -194,10 +207,12 @@ static int verdict(const char *mode, int ok) {
   return ok ? 0 : 1;
 }
 
-/* short, long, compare. */
-static int drawMode(const char *mode, uint32_t frames, double seconds, int compare) {
+/* short, long, compare; copy and scaled (sourceWidth 1920 or 960: the CPU draws, the GPU copies). */
+static int drawMode(const char *mode, uint32_t frames, double seconds, int compare, uint32_t sourceWidth) {
   XenosClient client;
-  XenosBuffer buffer;
+  XenosBuffer buffer, source;
+  Xenos2DSurface src;
+  double c[5] = { 0, 0, 0, 0, 0 };
   Run run;
   uint32_t back = 0, sequence = 0;
   double p[5], f[5], back0, toDesktop;
@@ -206,29 +221,48 @@ static int drawMode(const char *mode, uint32_t frames, double seconds, int compa
   run.capacity = frames != 0xFFFFFFFFu ? frames : (uint32_t)(seconds * 70);
   run.present = calloc(run.capacity, sizeof(double));
   run.frame = calloc(run.capacity, sizeof(double));
-  if (run.present == NULL || run.frame == NULL || xenos_open(&client) != KERN_SUCCESS) return verdict(mode, 0);
+  run.cpu = sourceWidth != 0 ? calloc(run.capacity, sizeof(double)) : NULL;
+  if (run.present == NULL || run.frame == NULL || (sourceWidth != 0 && run.cpu == NULL) || xenos_open(&client) != KERN_SUCCESS)
+    return verdict(mode, 0);
   kr = xenos_alloc(&client, kAllocBytes, &buffer);
   if (kr != KERN_SUCCESS) {
     printf("allocation 0x%08x\n", kr);
     return verdict(mode, 0);
   }
-  if (!draw(&client, &buffer, compare, frames, seconds, 0, -1, &run, &back, &sequence)) return verdict(mode, 0);
+  memset(&source, 0, sizeof source);
+  if (sourceWidth != 0) {
+    const uint32_t height = sourceWidth * kFsHeight / kFsWidth, pitch = (sourceWidth + 63) & ~63u;
+    kr = xenos_alloc(&client, pitch * height * 4, &source);
+    if (kr != KERN_SUCCESS || xenos_2d_linear_init(&src, source.gpu, sourceWidth, height, pitch, XENOS_2D_ARGB) == 0) {
+      printf("source allocation 0x%08x (%u x %u)\n", kr, sourceWidth, height);
+      return verdict(mode, 0);
+    }
+    printf("source: %u x %u, linear ARGB at 0x%08x, %u bytes\n", sourceWidth, height, source.gpu, pitch * height * 4);
+  }
+  if (!draw(&client, &buffer, compare, frames, seconds, 0, -1, &run, &back, &sequence, sourceWidth != 0 ? &src : NULL,
+            sourceWidth != 0 ? (volatile uint32_t *)source.cpu : NULL))
+    return verdict(mode, 0);
   printf("status before the detach %u\n", screenStatus(&client));
   back0 = now();
   kr = xenos_screen(&client, kXenosGPUScreenDetach, 0, NULL);
   toDesktop = untilDesktop(&client, back0, 1.0);
+  if (sourceWidth != 0) xenos_free(&client, &source);
   xenos_free(&client, &buffer);
   xenos_close(&client);
   {
     const uint32_t n = run.frames < run.capacity ? run.frames : run.capacity;
     percentiles(run.present, n, p);
     percentiles(run.frame, n, f);
+    if (run.cpu != NULL) percentiles(run.cpu, n, c);
   }
   printf("%s: %u frames in %.1f s (%.1f a second); shown after the first frame: %s\n", mode, run.frames, run.seconds,
          run.seconds > 0 ? run.frames / run.seconds : 0, run.firstShown ? "yes" : "no");
   printf("%s: present (the wait for its blank) ms: min %.2f, median %.2f, p90 %.2f, p99 %.2f, max %.2f; over %.0f ms: %u\n",
          mode, p[0], p[1], p[2], p[3], p[4], kPresentLimitMS, run.slow);
   printf("%s: frame ms: min %.2f, median %.2f, p90 %.2f, p99 %.2f, max %.2f\n", mode, f[0], f[1], f[2], f[3], f[4]);
+  if (run.cpu != NULL)
+    printf("%s: the CPU's drawing ms (recorded, not judged): min %.2f, median %.2f, p90 %.2f, p99 %.2f, max %.2f\n", mode,
+           c[0], c[1], c[2], c[3], c[4]);
   printf("%s: refused %u, waits failed %u, presents failed %u (busy %u, timeouts %u), wrong next buffer %u\n", mode,
          run.refused, run.waitFailed, run.presentFailed, run.busy, run.timeouts, run.wrong);
   printf("%s: detach 0x%08x, the desktop back after %.1f ms (limit %.0f)\n", mode, kr, toDesktop * 1e3, kDetachLimitMS);
@@ -281,10 +315,10 @@ static int childMain(const char *mode, int fd) {
   memset(&run, 0, sizeof run);
   if (xenos_open(&client) != KERN_SUCCESS || xenos_alloc(&client, kAllocBytes, &buffer) != KERN_SUCCESS) return 1;
   if (strcmp(mode, "kill") == 0) {
-    draw(&client, &buffer, 0, 0xFFFFFFFFu, 3600, kKillFrame, fd, &run, &back, &sequence);
+    draw(&client, &buffer, 0, 0xFFFFFFFFu, 3600, kKillFrame, fd, &run, &back, &sequence, NULL, NULL);
     return 1;                                /* only if drawing ended by itself */
   }
-  if (!draw(&client, &buffer, 0, 1, 10, 0, -1, &run, &back, &sequence) || run.frames != 1) return 1;
+  if (!draw(&client, &buffer, 0, 1, 10, 0, -1, &run, &back, &sequence, NULL, NULL) || run.frames != 1) return 1;
   if (write(fd, "P\n", 2) != 2) return 1;
   usleep((useconds_t)(wait + 1000) * 1000);  /* stands still past the watchdog */
   {
@@ -391,8 +425,9 @@ int main(int argc, char **argv) {
     return full == 1 && screen == 1 ? 0 : 2;
   }
   if (strcmp(mode, "short") != 0 && strcmp(mode, "long") != 0 && strcmp(mode, "compare") != 0 &&
-      strcmp(mode, "kill") != 0 && strcmp(mode, "stall") != 0) {
-    printf("usage: fs-test --property | short [FRAMES] | long SECONDS | compare [FRAMES] | kill [ROUNDS] | stall\n");
+      strcmp(mode, "kill") != 0 && strcmp(mode, "stall") != 0 && strcmp(mode, "copy") != 0 && strcmp(mode, "scaled") != 0) {
+    printf("usage: fs-test --property | short [FRAMES] | long SECONDS | compare [FRAMES] | kill [ROUNDS] | stall | "
+           "copy [FRAMES] | scaled [FRAMES]\n");
     return 2;
   }
   {
@@ -419,7 +454,15 @@ int main(int argc, char **argv) {
       printf("fs-test %s: REFUSED: 1 to 36000 frames\n", mode);
       return 2;
     }
-    return drawMode(mode, frames, 3600, strcmp(mode, "compare") == 0);
+    return drawMode(mode, frames, 3600, strcmp(mode, "compare") == 0, 0);
+  }
+  if (strcmp(mode, "copy") == 0 || strcmp(mode, "scaled") == 0) {
+    const uint32_t frames = argc > 2 ? (uint32_t)strtoul(argv[2], NULL, 10) : 300;
+    if (frames < 1 || frames > 36000) {
+      printf("fs-test %s: REFUSED: 1 to 36000 frames\n", mode);
+      return 2;
+    }
+    return drawMode(mode, frames, 3600, 0, strcmp(mode, "copy") == 0 ? kFsWidth : 960);
   }
   if (strcmp(mode, "long") == 0) {
     const uint32_t seconds = argc > 2 ? (uint32_t)strtoul(argv[2], NULL, 10) : 0;
@@ -427,7 +470,7 @@ int main(int argc, char **argv) {
       printf("fs-test long: REFUSED: 1 to 3600 seconds\n");
       return 2;
     }
-    return drawMode(mode, 0xFFFFFFFFu, seconds, 0);
+    return drawMode(mode, 0xFFFFFFFFu, seconds, 0, 0);
   }
   if (strcmp(mode, "kill") == 0) {
     const uint32_t rounds = argc > 2 ? (uint32_t)strtoul(argv[2], NULL, 10) : 10;

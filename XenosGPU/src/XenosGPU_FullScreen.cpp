@@ -76,12 +76,20 @@ IOReturn XenosGPU::fullScreenAttachAction(OSObject *owner, void *client, void *a
 }
 
 //
-// Present: the gated part asks for the flip, then this thread waits for it outside the gate (as screenWait waits), so
-// that the client draws its next frame only into a buffer not shown. out: the next back buffer, which is the buffer shown
-// when the flip was asked for: taken under the gate, so that this thread reads nothing of the state the work loop changes
-// at the flip but the count (three processors run on the default).
+// Present: asks for the flip, then waits for it inside the gate in an interruptible sleep (commandSleep gives the gate up
+// while it sleeps), so that the client draws its next frame only into a buffer not shown. fs2 (2026-12-15): 0.0.6d3 waited
+// outside the gate with IOSleep(1), an uninterruptible wait that the stall logger cannot tell from a stuck process (UWAIT).
+// The work loop wakes the waiter at a flip, at the way back's start, at the end and at every tick (the 250 ms limit). A
+// signal ends the wait with kIOReturnAborted; the flip asked for still comes, and a Present before it answers busy.
+// commandSleep(event, interruptible) without a deadline: IOGraphicsFamily in the same archive calls it already; the
+// deadline form is avoided (no kext of the archive uses it). out: the next back buffer, the buffer shown when the flip
+// was asked for.
 //
-IOReturn XenosGPU::fullScreenPresentAction(OSObject *owner, void *client, void *fenceArg, void *beforeArg, void *) {
+void XenosGPU::fullScreenWake(void) {
+  if (_fsWaiters != 0 && _gate != NULL) _gate->commandWakeup(&_fs.flips, false);
+}
+
+IOReturn XenosGPU::fullScreenPresentAction(OSObject *owner, void *client, void *fenceArg, void *nextArg, void *) {
   XenosGPU *self = (XenosGPU *)owner;
   const UInt32 fence = (UInt32)(uintptr_t)fenceArg;
   if (!self->_fullScreen || self->_scanoutTestOwner != client) return kIOReturnNotPermitted;
@@ -97,26 +105,38 @@ IOReturn XenosGPU::fullScreenPresentAction(OSObject *owner, void *client, void *
       return kIOReturnNotPermitted;
   }
   self->_screenPresents++;
-  ((UInt32 *)beforeArg)[0] = self->_fs.flips;
-  ((UInt32 *)beforeArg)[1] = self->_fs.front;
+  const UInt32 flipsBefore = self->_fs.flips;
+  const UInt32 next = self->_fs.front;
   self->_timer->setTimeoutUS(1);             // the flip is looked at now, not at the next 15 ms tick
-  return kIOReturnSuccess;
+  const UInt32 started = fsTimeBase();
+  IOReturn result = kIOReturnSuccess;
+  self->_fsWaiters++;
+  while (self->_fs.flips == flipsBefore) {
+    if (!self->_fullScreen || self->_fs.returning || self->_scanoutTestOwner != client) {
+      result = kIOReturnAborted;
+      break;
+    }
+    if ((int32_t)(fsTimeBase() - started) >= (int32_t)(kXenosFullScreenPresentWaitMS * kTicksPerMS)) {
+      result = kIOReturnTimeout;
+      break;
+    }
+    if ((int)self->_gate->commandSleep(&self->_fs.flips, THREAD_INTERRUPTIBLE) == THREAD_INTERRUPTED) {
+      result = kIOReturnAborted;
+      break;
+    }
+  }
+  self->_fsWaiters--;
+  if (result == kIOReturnSuccess) *(UInt32 *)nextArg = next;
+  return result;
 }
 
 IOReturn XenosGPU::fullScreenPresent(void *client, UInt32 fence, UInt32 *value) {
   *value = 0;
   if (_gate == NULL) return kIOReturnNotReady;
-  UInt32 before[2] = { 0, 0 };              // the flips so far, the next back buffer
-  IOReturn result = _gate->runAction(&XenosGPU::fullScreenPresentAction, client, (void *)(uintptr_t)fence, before);
-  if (result != kIOReturnSuccess) return result;
-  const UInt32 started = fsTimeBase();
-  while (*(volatile uint32_t *)&_fs.flips == before[0]) {
-    if (!*(volatile bool *)&_fullScreen || *(volatile bool *)&_fs.returning) return kIOReturnAborted;
-    if (fsTimeBase() - started >= kXenosFullScreenPresentWaitMS * kTicksPerMS) return kIOReturnTimeout;
-    IOSleep(1);
-  }
-  *value = before[1];
-  return kIOReturnSuccess;
+  UInt32 next = 0;
+  const IOReturn result = _gate->runAction(&XenosGPU::fullScreenPresentAction, client, (void *)(uintptr_t)fence, &next);
+  if (result == kIOReturnSuccess) *value = next;
+  return result;
 }
 
 //
@@ -126,6 +146,7 @@ void XenosGPU::fullScreenEnd(const char *why) {
   if (!_fullScreen || !_fs.end(fsTimeBase())) return;
   _fsWhy = why;
   _scanoutTestOwner = NULL;
+  fullScreenWake();                          // a waiting Present answers aborted
   IOLog("XenosGPU: full screen test ends (%s) after %lu presents and %lu flips; the desktop comes back\n", why,
         (unsigned long)_fs.presents, (unsigned long)_fs.flips);
   if (_timer != NULL) _timer->setTimeoutUS(1);
@@ -150,6 +171,7 @@ void XenosGPU::fullScreenRecordDesktop(void) {
 //
 void XenosGPU::fullScreenTick(IOTimerEventSource *sender) {
   const UInt32 now = fsTimeBase();
+  fullScreenWake();                          // a waiting Present looks at its 250 ms limit at every tick
   // 1. The present's hang measurement (XenosGPU.cpp): the ring's read pointer standing still while work is queued.
   const bool drained = ringDrained();
   if (!drained) {
@@ -196,7 +218,9 @@ void XenosGPU::fullScreenTick(IOTimerEventSource *sender) {
       bool failed = false;
       if (flipDuringVBlank(_fs.target, &failed)) {
         const bool returning = _fs.returning;
-        if (_fs.flipped(now)) {
+        const bool back = _fs.flipped(now);
+        fullScreenWake();                    // the waiting Present returns at once
+        if (back) {
           _scanoutTestFence = _fs.fence;
           flipOff(_fsWhy);                   // the desktop's buffer shows the desktop: the 15 ms present again
           sender->setTimeoutMS(_presentMS);
@@ -278,6 +302,7 @@ void XenosGPU::fullScreenUnmap(void) {
 void XenosGPU::fullScreenOff(const char *why) {
   _fullScreen = false;
   _fs.on = false;
+  fullScreenWake();
   IOLog("XenosGPU: full screen test off (%s): %lu presents, %lu flips, %lu busy, %lu steps back; compared %lu, %lu mixed, "
         "%lu stale; longest wait for a blank %lu us\n", why, (unsigned long)_fs.presents, (unsigned long)_fs.flips,
         (unsigned long)_fs.busy, (unsigned long)_fs.returnSteps, (unsigned long)_fs.comparisons, (unsigned long)_fs.mixed,

@@ -100,6 +100,7 @@ bool XenosGPU::start(IOService *provider) {
   _fullScreen = false;                       // the full-screen test (XenosGPU_FullScreen.cpp)
   _fs.reset();
   _fsWhy = "";
+  _fsWaiters = 0;
   _fsTicks = 0;
   _fsMap[0] = _fsMap[1] = NULL;
   _pointerFramebuffer = NULL;

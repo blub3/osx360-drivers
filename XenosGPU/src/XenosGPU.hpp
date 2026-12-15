@@ -238,10 +238,12 @@ private:
   XenosFullScreen           _fs;
   const char                *_fsWhy;
   UInt32                    _fsTicks;
+  UInt32                    _fsWaiters;      // Presents asleep in the gate (fs2)
   IOMemoryMap               *_fsMap[2];              // the compare's uncached maps: the desktop's buffer, the second buffer
   static IOReturn fullScreenAttachAction(OSObject *owner, void *client, void *argument, void *value, void *);
-  static IOReturn fullScreenPresentAction(OSObject *owner, void *client, void *fence, void *before, void *);
+  static IOReturn fullScreenPresentAction(OSObject *owner, void *client, void *fence, void *next, void *);
   IOReturn fullScreenPresent(void *client, UInt32 fence, UInt32 *value);
+  void fullScreenWake(void);
   void fullScreenEnd(const char *why);
   void fullScreenTick(IOTimerEventSource *sender);
   void fullScreenRecordDesktop(void);
