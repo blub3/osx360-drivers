@@ -170,11 +170,23 @@ Newest first.
 - **Row 190** (PASS on safety and pictures; no gain): 57 ms over frames 300 to 1260 (row 189: 56), 15.6 fps. The wait is
   now all at the frame's end and still about 12 ms a frame: the player (34 to 37 ms a frame in the game, 18 in the replay)
   ends about 12 ms after the game's last call, then the build (about 10 ms) runs with the player idle.
-- **Next step:** stage 2, the build overlapped with the next frame's recording: two XenosRaster per context (one recorded,
-  one built), the player (or the present thread) builds frame n while the game records n+1. Its cost to watch: texture
-  pixels read at the build while the game may change them (the build's revision checks refuse such a frame). Expected:
-  the frame at the slower thread's time, about 40 to 45 ms. Waits for the lead's word (usage). Row 183 waits for the
-  owner's word.
+- **The blank question** (the lead): the frame time is not tied to the blank. In row 190 the game thread never waited for
+  the presenter (0 samples), the presenter idled 80 %, and the frame times spread over 20 to 100 ms.
+- **r48c** (`fa79463`, stage 2, conf `raster pipeline`): the frame's begin (drawable, picture), end, build, submit and
+  capture run on the raster thread in the calls' order; the game thread queues them and runs one frame ahead at most. A
+  refusal or failed build found there is seen at the game thread's next call (the frame it is in is skipped too). The window
+  hide stays on the game thread (hooks.frameEnd). The queue is a ring (16 MiB); the player wakes a waiting caller only at
+  the position it needs (a signal per call had made the threads take turns: G5 player 6.3 -> 16.5 ms).
+  - Replay modes 0, 1, 2: the same answers and hashes on the G5 and the Xbox; no hang on the refused frame.
+  - test-gld-app PASS 187 in all modes (ten of ten in the pipeline; a failed build is seen up to a frame later).
+- **Row 191** (r48c, PASS): **46 ms** over frames 300 to 1260 (row 190: 57), 42 over the demo, **18.3 fps**. 0 frames
+  dropped, 0 failed builds, pictures byte for byte. In blanks (rounded): 1: 47, 2: 336, 3: 321, 4: 221, 5 or more: 35.
+  The raster thread is now the slower one (busy 40 to 50 ms a frame); the game thread waits 9 to 12 ms a frame for it and
+  copies 10 %.
+- Full-screen line over the demo: 118 -> 117 -> 100 -> 83 -> 68 -> 64 -> 52 -> 53 -> **42** ms.
+- **Next step:** row 192, the play conf with `raster pipeline` (no `hide window`, no `times on`) as a demo, then row 183
+  re-frozen with it if it passes. Then the raster thread's own time (33 ms in the game against 18 in the replay: the cache;
+  the build's 10 ms could go to the copiers). Row 183 waits for the owner's word.
 
 ### 2026-12-15 18:39–19:11: Quake 3 on the whole screen (r46v, r46w; rows 177, 178)
 
