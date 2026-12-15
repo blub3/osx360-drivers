@@ -81,8 +81,17 @@ echo "boot: $b $(date -r $b)"
 echo "tool: $(md5 -q gs1-submit)"
 chmod 755 gs1-submit
 kextstat | awk '/fish.goldfish64.osx360/ {print $6, $7}' > kexts-before.txt
-ioreg -c XenosGPU -l > ioreg.txt 2>&1; echo "ioreg: exit $?, XenosGPU objects $(grep -c 'class XenosGPU,' ioreg.txt)"
+# Up to three tries 10 s apart: once ioreg printed "can't obtain properties" for a while after a boot (the lead, 14:41).
+for a in 1 2 3; do
+  ioreg -c XenosGPU -l > ioreg.txt 2>&1; e=$?
+  echo "ioreg try $a: exit $e, lines $(wc -l < ioreg.txt | tr -d ' '), errors $(grep -c "can't obtain" ioreg.txt), SubmitWords lines $(grep -c '"XenosGPUSubmitWords"' ioreg.txt)"
+  grep -B2 -A1 "can't obtain" ioreg.txt | head -8 | sed 's/^/ioreg error context: /'
+  grep -q '"XenosGPUSubmitWords"' ioreg.txt && break
+  sleep 10
+done
+echo "ioreg: exit $e, XenosGPU objects $(grep -c 'class XenosGPU,' ioreg.txt)"
 grep '"XenosGPUSubmitWords"' ioreg.txt | sed 's/^[ |]*/ioreg property: /' | head -2
+sed 's/^/ioreg raw: /' ioreg.txt | head -200
 ./gs1-submit --property; echo "gs1-submit --property: exit $?"
 # The start lines kept and printed again at frame 50 (start and EDRAM training), of this boot and of the boot before.
 stamp() { while IFS= read -r l; do t=$(date -j -f "%b %d %H:%M:%S" "${l:0:15}" +%s 2>/dev/null) && echo "$t $l"; done; }
