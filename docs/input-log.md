@@ -347,6 +347,29 @@ Marks: [measured], [read], [inferred], [unknown], as in `docs/input-controller-s
   - row 156 (TextEdit; build `92ebea09`) is first;
   - row 157 (Quake 3 with the pad; who starts the game is the lead's word) is second.
 
+## 2026-12-15 07:30 to 07:36: ready for row 156; the switch for row 157
+
+- **The owner is up** (desk note 07:28:59, the lead). Nothing run on the Xbox: rows 156 and 157 wait for the lead's
+  "input: row 156 now".
+- **Checked on the host at 07:30:** the branch at `54c2fbf` (= GitHub); the G5's `padview` md5 `92ebea09`, 112,820
+  bytes (the runner's pin); the runner's host-only `--dry` as left; `padview-fake-test.sh` 32 of 32.
+- **Row 157's handover** (the lead accepted it, on one condition):
+  - gpu claims and starts q3.sh in the background with a map, then releases, naming the quit time;
+  - input claims with the purpose "row 157; gpu's q3.sh, started under gpu's claim at HH:MM, still runs until
+    HH:MM:SS";
+  - input runs padview;
+  - q3.sh's quit and results then run on under input's claim.
+  - The reason: q3.sh needs the desk to name gpu (it checks only at its start), and padview-run.sh needs input; q3.sh
+    quits the game itself after Q3_SECONDS (at most 599).
+- **`padview-run.sh` `PV_TEXTEDIT`** (`dfb0c44`, the lead's yes):
+  - Default: PV_P3. With PV_P3=1 and PV_TEXTEDIT=0 (row 157):
+    - no TextEdit;
+    - the game's owner lines;
+    - P3d NOT-JUDGED when the pointer moved 0 times and the log shows `send: profile quake3-keys`.
+  - Row 156's live commands are unchanged (diffed).
+  - `padview-fake-test.sh`: 38 of 38. The four game and dry cases fail against the old runner.
+- **Queue:** row 157 holds the handover; row 156 names the runner `dfb0c44`.
+
 ## Next step
 
 I1 passed (21:13, row 144). I2 ran (21:34, row 145): a pad read under Tiger; the triggers were not tried (the owner, 21:50).
@@ -357,12 +380,15 @@ I1 passed (21:13, row 144). I2 ran (21:34, row 145): a pad read under Tiger; the
    - The two-pad row waits for a second pad: both boxes live, Identify tells them apart, one leaving leaves the other.
 2. **The morning, with the owner and one pad** (the owner went to bed at 23:18:07; no console row before):
    - **Row 156 first:** the pad ON before the start; presence inquiry (P3f); the Xbox button lights its box; Send into
-     TextEdit (P3a to P3e). Build `92ebea09`, runner `PV_P3=1`.
+     TextEdit (P3a to P3e). Build `92ebea09`, runner `dfb0c44` with `PV_P3=1`.
      - Before it: `desk.sh status`, the claim, a dry run (`PV_P3=1 padview-run.sh --dry`).
      - After it: the record, the RAN line, and the owner's words.
      - If P3f fails (no join after the inquiry): record what came back; Rescan with the pad on; the battery pull as
        before.
-   - **Row 157 second:** Quake 3 with the pad, started as the lead says; profile `quake3` (mouse look), else
-     `quake3-keys`.
+   - **Row 157 second:** Quake 3 with the pad.
+     - The handover as the row says: gpu starts q3.sh and releases; input claims with the purpose naming q3.sh's start
+       and quit times.
+     - Then `PV_P3=1 PV_TEXTEDIT=0 PV_SECONDS=360 padview-run.sh --go`.
+     - Profile `quake3` (mouse look), else `quake3-keys`.
    - Then the two-pad row when the owner has a second pad.
 3. **P4 and P5** in the order of `docs/input-padview-plan.md`.
