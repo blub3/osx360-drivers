@@ -200,6 +200,10 @@ Newest first.
   game thread: 23.3 ms from a frame's first call to its end, 11.9 ms before the first call, 11.1 ms in the end's call (the
   wait for the raster thread). So (a) moves only about 5 ms; the drawings' 35 ms are the target: their profile in row
   194's sample.txt (the raster thread's leaves), then the cache loss or a split of the drawings over two threads.
+  **Row 194's raster thread** (Thread_1303, 854 samples, self time): xenos_raster_draw 16.5 %, **xenos_texture_read 11.5 %,
+  xenos_texture_check 3.6 %, memo 1.5 % (textures about 17 %)**, mach_msg_trap 9.1 % (the build's submit), putVertex 8.4 %,
+  xenos_raster_read_vertex 4.9 %, stripsTake 4.8 %, grid 4.3 %. First cut: the texture read per drawing (keep a texture's
+  result while its container's revision is unchanged), replay-proven.
 
 ### 2026-12-15 18:39–19:11: Quake 3 on the whole screen (r46v, r46w; rows 177, 178)
 
