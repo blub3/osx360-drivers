@@ -475,9 +475,12 @@ int main(void) {
 
   /* r46: appleDrew: called for a drawing before a frame's clear (Apple's), never for one inside a frame */
   {
+    /* a context is known from its first clear on: one frame first, then a drawing after its end and before the next clear */
     setupAppleDrew = 1; setup(0);
     reset(&ctxA);
     appleDrewCalls = 0;
+    clear(&ctxA); triangles(&ctxA, 2); flush(&ctxA);
+    expect(appleDrewCalls == 0, "r46: a frame's drawings not told", (long)appleDrewCalls, 0);
     triangles(&ctxA, 2);
     expect(appleDrewCalls == 1, "r46: a drawing outside a frame told", (long)appleDrewCalls, 1);
     clear(&ctxA); triangles(&ctxA, 2); flush(&ctxA);
@@ -485,6 +488,7 @@ int main(void) {
     setupAppleDrew = 0; setup(0);
     reset(&ctxA);
     appleDrewCalls = 0;
+    clear(&ctxA); triangles(&ctxA, 2); flush(&ctxA);
     triangles(&ctxA, 2);
     expect(appleDrewCalls == 0, "r46: none when off", (long)appleDrewCalls, 0);
   }
