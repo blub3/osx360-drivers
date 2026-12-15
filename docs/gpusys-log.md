@@ -41,7 +41,8 @@ step after announcing it to the owner. Raw: `gpu-work/gpusys-fs3`.
   wait for the blank. What the game's GLD spends to put its frame into a source is not measured here.
 - **UWAIT:** fs-test's own states were U 0 of 576 in long, 0 of 49 in kill, 0 of 25 in copy and 0 of 10 in scaled. In
   short the sampler took 0 samples: its loop tested `kill -0` on sudo's root process. It was fixed to `ps -p` between
-  the steps, in the frozen copy and in `2ca570b`. The stall logger's lines come from the lead's record.
+  the steps, in the frozen copy and in `2ca570b`. The stall logger (watch-8, 18:13:33 to 18:30:57, the lead's record) raised **0 alerts** on this boot, so no UWAIT naming fs-test (row 173's boot had 13). **P5's UWAIT criterion PASS.**
+- **The owner** (18:30:52, the lead's record): "The copied were remarkable slower than the smooth one. About the stretched one I am not sure I think I missed them, sorry." The lead booted `gs1` again at 18:33 (the stick's default l3t); ROW 175 DONE 18:34.
 
 ## 2026-12-15, 18:05 to 18:08: question (c), first part: our accelerator's registry against a real Quartz Extreme Mac
 
@@ -600,8 +601,8 @@ Nothing on the Xbox was changed; one look found no "native HDMI" line in its sys
 
 ## Next step
 
-Row 175 ran (P1 to P6 PASS; the 30 fps rule not met). The stall logger's UWAIT lines for its steps are still to come from
-the lead, then the row is complete. Then question (c), second part: public 10.4 registry dumps and the published source
+Row 175 is done (P1 to P6 PASS, 0 stall logger alerts; the 30 fps rule not met). Next: the list for gpu of what is still
+missing between fs-test's path and the App GLD (`docs/gpusys-fullscreen-next.md`), then question (c), second part: public 10.4 registry dumps and the published source
 for a program window's bind type. Candidates for a test build from part 1: XenosAccel registered for "IOAccelerator"
 matching, AccelCaps as a number, IOAccelRevision and IOCFPlugInTypes on the accelerator too.
 
