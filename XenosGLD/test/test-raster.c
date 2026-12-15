@@ -21,6 +21,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include "xenos_raster.h"
+#include "xenos_texture_place.h"
 #include "xenos_bands.h"
 #include "xenos_edram.h"
 #include "xenos_band_tests.h"
@@ -29,6 +30,9 @@
 static unsigned gChecks, gFailures;
 static uint32_t gTooLong, gTooLongMost, gTooLongTaken, gFullest, gMultiBand, gMultiBatches;   /* r45 C: refusals, the most words
    one wanted, the drawings taken before them; the fullest strip, batches in more than one strip, the batches */
+static int gPlace;                       /* r46: as the GLD's `cache N` (xenos_texture_place) */
+static XenosTexturePlace gPlaceState;
+static uint32_t gPlacedTextures, gPlaceFrames;
 static int gUploadsOnce;                 /* r46: as the GLD's `uploads once`: a frame planned again does not write its textures and vertices again */
 static uint32_t gUploadsKept;            /* r46: restarts that kept the first attempt's textures and vertices */
 static uint32_t gMoreBands, gMostBands, gStillTooLong;   /* r45: frames planned again with more bands, the most, still too long */
@@ -195,6 +199,7 @@ static void makeTexture(TexSlot *x, uint32_t index, int risky, int base) {
     x->levels[k].width = (int)w; x->levels[k].height = (int)h; x->levels[k].texels = x->texels[k];
     x->levels[k].border = borderOfBase(x->base, t->border);   /* r42: converted as GL says (was the raw RGBA, never drawn) */
   }
+  gRevisionBase += 100;                        /* r46: a texture made again never repeats a revision */
   container(t, x->container);
   xenos_texture_read(x->container, &info);
   x->usable = xenos_texture_check(&info, &x->q) == XT_OK;
@@ -887,6 +892,33 @@ static const char *frame(uint32_t width, uint32_t height, uint32_t seed) {
   memset(gMemory, 0, gMemoryWords * 4);
   XenosRasterMemory m = {0x08210000 + kVertexOffset, 0x08210000 + gPictureOffset, gMemory + kVertexOffset / 4, kCommandOffset - kVertexOffset,
                          0x08210000 + gTextureOffset, kTextureBytes, gMemory + gTextureOffset / 4, textureMemory, NULL, 0};
+  if (gPlace && gRaster.textures) {
+    /* r46 (`cache N`): the frame built once, which writes its textures into the kept area; then all memory but the texture
+       area wiped and the frame placed again: every texture that may be kept is found, and the builds below convert only the
+       others (the drawable's picture, client storage), so the pictures compared are drawn from the kept copies. */
+    XenosCmd warm;
+    uint32_t b0 = 0, keepable = 0, placed = 0;
+    xtp_place(&gPlaceState, &gRaster, m.textureGpu, m.textureBytes);
+    xenos_cmd_init(&warm, gMemory + kCommandOffset / 4, kXenosCheckMaxWords);
+    xenos_raster_build_part(&gRaster, &m, &warm, &b0);
+    const int uploaded = (int)xenos_raster_build_uploaded;
+    xtp_done(&gPlaceState, uploaded);
+    memset(gMemory, 0, gTextureOffset);
+    memset(gMemory + (gTextureOffset + kTextureBytes) / 4, 0, gMemoryWords * 4 - gTextureOffset - kTextureBytes);
+    xtp_place(&gPlaceState, &gRaster, m.textureGpu, m.textureBytes);
+    xtp_done(&gPlaceState, 1);
+    for (uint32_t i = 0; i < gRaster.textures; i++) {
+      const XenosRasterTexture *x = &gRaster.texture[i];
+      int never = x->id == XR_BACKGROUND_ID || x->level.client;
+      if (x->levelNumber & XR_CHAIN)
+        for (uint32_t k = x->levelNumber & 0xFF; k <= x->top; k++) never |= x->chain[k].client;
+      keepable += !never;
+      placed += x->placed;
+    }
+    if (uploaded) expect(placed == keepable, "r46: every texture that may be kept found in the area", placed, keepable);
+    gPlacedTextures += placed;
+    gPlaceFrames++;
+  }
   XenosCmd cmd;
   xenos_cmd_init(&cmd, gMemory + kCommandOffset / 4, kXenosCheckMaxWords);   /* one submission, as the GLD's buffers */
   uint32_t words = xenos_raster_build(&gRaster, &m, &cmd);
@@ -918,7 +950,7 @@ static const char *frame(uint32_t width, uint32_t height, uint32_t seed) {
   if (split) {
     /* What the first part writes: none of it left from the builds before. */
     memset(gMemory + kVertexOffset / 4, 0, kCommandOffset - kVertexOffset);
-    memset(gMemory + gTextureOffset / 4, 0, kTextureBytes);
+    if (!gPlace) memset(gMemory + gTextureOffset / 4, 0, kTextureBytes);   /* r46: the kept copies stay */
   }
   if (gTexturing && words > gTexWords) gTexWords = words;
   XenosCheckRegion region = {0x08210000, gMemoryWords * 4};
@@ -1554,7 +1586,7 @@ int main(void) {
     for (int black = 0; black < 2; black++)
       for (int mips = 0; mips < 2; mips++) {
         gTexturing = gBorderPhase = xenos_texture_border_gpu = xenos_raster_rgb_shared = xenos_raster_keep_constants = 1;   /* r45: shared programs here and in the game phase */
-        gUploadsOnce = xenos_raster_convert_blocks = 1;   /* r46: the build's two cuts here and in the game phase */
+        gUploadsOnce = xenos_raster_convert_blocks = gPlace = 1;   /* r46: the build's cuts here and in the game phase */
         gMipGpu = xenos_raster_mip_gpu = mips;
         gRefLambdaBand = mips ? 0.05 : 1e-6;
         xenos_texture_border_black = black ? 0xFF000000u : 0;
@@ -1568,7 +1600,7 @@ int main(void) {
       }
     gTexturing = gBorderPhase = xenos_texture_border_gpu = gMipGpu = xenos_raster_mip_gpu = 0;
     xenos_raster_rgb_shared = xenos_raster_keep_constants = 1;
-    gUploadsOnce = xenos_raster_convert_blocks = 1;
+    gUploadsOnce = xenos_raster_convert_blocks = gPlace = 1;
     xenos_texture_border_black = 0;
     gRefLambdaBand = 1e-6;
     {
@@ -1584,8 +1616,11 @@ int main(void) {
         expect(problem == NULL, "r45: a game's frame", 14000 + seed, 0);
       }
       gTexturing = gMany = xenos_raster_rgb_shared = xenos_raster_keep_constants = 0;
-      gUploadsOnce = xenos_raster_convert_blocks = 0;
+      gUploadsOnce = xenos_raster_convert_blocks = gPlace = 0;
       gAliases = 0;
+      printf("r46: texture copies kept between builds: frames %u, textures found in the area %u, every copy dropped %u times\n",
+             gPlaceFrames, gPlacedTextures, gPlaceState.resets);
+      expect(gPlacedTextures > 0, "r46: textures were found in the area", gPlacedTextures, 0);
       printf("r46: restarts that kept the first attempt's textures and vertices (uploads once) %u\n", gUploadsKept);
       expect(gUploadsKept > 0, "r46: uploads once was used by a restart", gUploadsKept, 0);
       printf("a game's frame (r45): frames compared %u of 24, planned again with more bands %u times, still too long %u; "

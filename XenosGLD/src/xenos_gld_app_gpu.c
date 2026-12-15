@@ -2,6 +2,7 @@
 #include "xenos_gld_app_gpu.h"
 #include "xenos_gld_app.h"
 #include "xenos_texture.h"
+#include "xenos_texture_place.h"
 #include "xenos_app_engine.h"
 #include "xenos_client.h"
 #include "xenos_cmd.h"
@@ -56,6 +57,7 @@ static XenosClient client;
 static int clientState;              /* 0 not opened, 1 open, -1 failed */
 static XenosBuffer work, picture;    /* work: commands, then vertices */
 static XenosBuffer textures;         /* A1b: the frame's texture levels (grown, kept) */
+static XenosTexturePlace place;      /* r46 (conf `cache N`): the copies kept in textures between frames */
 static void (*say)(char, const char *, const uint32_t *, unsigned);
 
 static void note(const char *what, uint32_t a, uint32_t b) {
@@ -247,6 +249,7 @@ static uint32_t nowMicroseconds(void) {
 /* Build, submit and wait part by part, then copy the picture into the drawable. 0: done. */
 static int draw(uint32_t context, XenosRaster *r) {
   uint32_t tBuild = 0, tWait = 0, parts = 0, t0 = 0, t1, tAgain = 0, again = 0;
+  int placing = 0, written = 0;        /* r46: xtp_place called; the textures not placed converted */
   XenosBands plan;
   XenosRasterMemory m;
   Drawable d;
@@ -262,7 +265,8 @@ static int draw(uint32_t context, XenosRaster *r) {
   r->bands = 0;
   if (!xenos_raster_plan(r, &plan)) goto done;             /* r45: the frame's plan, shared with the build */
   if (xenos_raster_vertex_bytes(r) > kVertexBytes || (xenos_raster_texture_bytes(r) != 0 && !conf.textures) || !ready(plan.destBytes) ||
-      !textureRoom(xenos_raster_texture_bytes(r))) {
+      !textureRoom(xenos_raster_texture_bytes(r) != 0 && conf.cacheMiB && xenos_raster_texture_bytes(r) < conf.cacheMiB << 20 ?
+                   conf.cacheMiB << 20 : xenos_raster_texture_bytes(r))) {
     if (xenos_raster_texture_bytes(r) != 0) note("app texture memory", xenos_raster_texture_bytes(r), textures.size);
     goto done;
   }
@@ -278,6 +282,7 @@ static int draw(uint32_t context, XenosRaster *r) {
     m.textureGpu = textures.gpu;
     m.textureCpu = textures.cpu;
     m.textureBytes = textures.size;
+    if (conf.cacheMiB) { xtp_place(&place, r, textures.gpu, textures.size); placing = 1; }   /* r46 */
   }
   while (band < plan.bands) {
     const uint32_t from = band;
@@ -286,6 +291,7 @@ static int draw(uint32_t context, XenosRaster *r) {
     xenos_cmd_init(&cmd, (uint32_t *)work.cpu, kXenosCheckMaxWords);
     if (conf.times) t0 = nowMicroseconds();
     words = xenos_raster_build_part(r, &m, &cmd, &band);
+    written |= (int)xenos_raster_build_uploaded;
     if (conf.times) { t1 = nowMicroseconds(); tBuild += t1 - t0; t0 = t1; }
     if ((words == 0 || band <= from) && xenos_raster_build_why == XR_BUILD_BAND_OVERFLOW && xenos_raster_more_bands(r) &&
         xenos_raster_plan(r, &plan) && ready(plan.destBytes)) {      /* the picture's memory for the new plan too */
@@ -338,9 +344,16 @@ static int draw(uint32_t context, XenosRaster *r) {
                                 again, parts};
     if (say) say('D', "app gpu times", words, 6);
     if (say) say('D', "app build times", split, 8);
+    if (say && placing) {
+      /* r46: the texture copies: this frame's found and made, the MiB found (not converted), and since the start: the
+         times every copy was dropped for room, the frames not placed */
+      const uint32_t c[6] = {context, place.frameHits, place.frameMisses, place.frameBytesKept >> 20, place.resets, place.unplaced};
+      say('D', "app texture cache", c, 6);
+    }
   }
   result = 0;
 done:
+  if (placing) xtp_done(&place, written);
   pthread_mutex_unlock(&lock);
   return result;
 }

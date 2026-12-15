@@ -123,6 +123,12 @@ int main(void) {
          "r46: uploads again and convert texel by default", (long)(c.uploadsOnce + c.convertTile), 0);
   expect(xenos_app_conf_parse("program /Users/Shared/gl-check\nrows top\nuploads once\nconvert tile\n", P, &c) == XAC_OK &&
          c.uploadsOnce == 1 && c.convertTile == 1, "r46: uploads once, convert tile", (long)(c.uploadsOnce + c.convertTile), 2);
+  expect(xenos_app_conf_parse("program /Users/Shared/gl-check\nrows top\ncache 32\n", P, &c) == XAC_OK && c.cacheMiB == 32, "r46: cache 32",
+         (long)c.cacheMiB, 32);
+  expect(xenos_app_conf_parse("program /Users/Shared/gl-check\nrows top\n", P, &c) == XAC_OK && c.cacheMiB == 0, "r46: no cache by default",
+         (long)c.cacheMiB, 0);
+  expect(xenos_app_conf_parse("program /Users/Shared/gl-check\nrows top\ncache 97\n", P, &c) == XAC_BAD_LINE, "r46: cache 97 is a bad line", 0, 0);
+  expect(xenos_app_conf_parse("program /Users/Shared/gl-check\nrows top\ncache 0\n", P, &c) == XAC_BAD_LINE, "r46: cache 0 is a bad line", 0, 0);
   expect(xenos_app_conf_parse("program /Users/Shared/gl-check\nrows top\ncopy block\n", P, &c) == XAC_OK && c.copyBlock == 1,
          "r46: copy block", (long)c.copyBlock, 1);
   expect(xenos_app_conf_parse("program /Users/Shared/gl-check\nrows top\n", P, &c) == XAC_OK && c.copyBlock == 0,

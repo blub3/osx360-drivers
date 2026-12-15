@@ -95,6 +95,7 @@ typedef struct {
   /* r39: a mip chain (levelNumber XR_CHAIN | base): levels base to top in chain[], levels 1 on from offset + mipOffset */
   uint32_t top, mipOffset;
   XenosTextureLevel chain[XT_MAX_LEVELS];
+  int placed;                        /* r46 (xenos_texture_place): its texels are at offset already; the build does not convert it */
 } XenosRasterTexture;
 enum { XR_CHAIN = 0x100 };
 

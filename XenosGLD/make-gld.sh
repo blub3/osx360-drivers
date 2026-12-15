@@ -183,6 +183,10 @@ gcc $sdk -std=c99 -Wall -framework GLUT -framework OpenGL -framework Application
 # B-06, first form: the texture cache on its own (GPU copies in plain memory, every use compared word for word)
 gcc $sdk -std=gnu99 -Wall -Wextra -O2 -I "$src/src" -o "$out/t/test-texture-cache" "$src/test/test-texture-cache.c" "$src/src/xenos_texture_cache.c"
 "$out/t/test-texture-cache"
+# r46 (2026-12-15, G-2): the App GLD's texture copies kept between frames (conf `cache N`), against a simulated area
+gcc $sdk -std=c99 -Wall -Wextra -O2 -I "$src/src" -I "$1/libxenos" -o "$out/t/test-texture-place" "$src/test/test-texture-place.c" \
+  "$src/src/xenos_texture_place.c" "$src/src/xenos_texture.c" "$check"/xenos_cmd.o
+"$out/t/test-texture-place"
 # B-02, second form (b06): the pointer XenosGPU draws into the screen surface (XenosDrawnPointer.h, the kernel's pure part)
 $cc -I "$1/libxenos" -I "$1/XenosGPU/src" -framework IOKit -framework CoreFoundation -o "$out/t/test-drawn-pointer" \
   "$1/XenosGPU/test/test-drawn-pointer.c" "$check"/xenos_2d.o "$check"/xenos_2d_probe.o "$check"/xenos_cmd.o \
@@ -228,7 +232,7 @@ gcc $sdk -std=gnu99 -Wall -Wextra -O2 -I "$src/src" -I "$1/libxenos" -I "$1/Xeno
 I="-I $src/src -I $1/libxenos -I $1/XenosGPU/src -I $1/tools/gpu"
 mkdir -p "$out/app"
 gcc $sdk -std=gnu99 -Wall -Wextra -O2 $I -DXENOS_GLD_SLOTS -DXENOS_GLD_APP -DXENOS_GLD_STOCK=\"$float\" -c -o "$out/app/alog.o" "$src/src/xenos_gld_log.c"
-for f in xenos_gld_app xenos_app_policy xenos_raster xenos_texture xenos_fragment xenos_app_conf xenos_gld_app_gpu; do
+for f in xenos_gld_app xenos_app_policy xenos_raster xenos_texture xenos_texture_place xenos_fragment xenos_app_conf xenos_gld_app_gpu; do
   gcc $sdk -std=gnu99 -Wall -Wextra -O2 $I -c -o "$out/app/$f.o" "$src/src/$f.c"
 done
 for f in xenos_bands xenos_band_tests; do gcc $sdk -std=gnu99 -O2 $I -c -o "$out/app/$f.o" "$1/libxenos/$f.c"; done

@@ -355,6 +355,7 @@ static int textureEntry(XenosRaster *r, uint32_t id, const XenosTextureInfo *inf
   r->texture[i].revision = l->revision;
   r->texture[i].level = *l;
   r->texture[i].base = base;
+  r->texture[i].placed = 0;
   r->texture[i].offset = r->textureBytes;
   r->textureBytes += xenos_texture_bytes(l->width, l->height);
   r->textures++;
@@ -380,6 +381,7 @@ static int chainEntry(XenosRaster *r, uint32_t id, const XenosTextureInfo *info,
   r->texture[i].level = info->level[c->level];
   r->texture[i].base = base;
   r->texture[i].top = c->top;
+  r->texture[i].placed = 0;
   memcpy(r->texture[i].chain, info->level, sizeof r->texture[i].chain);
   r->texture[i].offset = r->textureBytes;
   r->texture[i].mipOffset = (xenos_texture_bytes(w, h) + 4095) & ~4095u;
@@ -916,6 +918,12 @@ static int emitBatch(const XenosRaster *r, const XenosRasterMemory *m, XenosCmd 
   return 1;
 }
 
+/* r46: the bytes a texture takes in the texture memory (as xtp_bytes) */
+static uint32_t textureSpan(const XenosRasterTexture *x) {
+  if (x->levelNumber & XR_CHAIN) return x->mipOffset + xenos_texture_chain_bytes(x->level.width, x->level.height);
+  return xenos_texture_bytes(x->level.width, x->level.height);
+}
+
 /* r46: one level into its tiled surface, by blocks (conf `convert tile`) or texel by texel */
 static void convertLevel(const XenosTextureLevel *l, XenosTextureBase base, const uint8_t *pixels, volatile uint32_t *to) {
   if (xenos_raster_convert_blocks) xenos_texture_convert_blocks(l, base, pixels, to, xenos_texture_pitch(l->width));
@@ -954,7 +962,9 @@ static uint32_t buildPart(const XenosRaster *r, const XenosRasterMemory *m, Xeno
       if (container == NULL || pixels == NULL ||
           xgs32(container + XGS_T_REVISION + XGS_T_LEVEL_STEP * (x->levelNumber & 0xFF)) != x->revision ||
           xgs32(container + XGS_T_PICTURE + XGS_T_LEVEL_STEP * (x->levelNumber & 0xFF)) != x->level.picture) BUILD_FAIL(XR_BUILD_REVISION);
-      if (!m->uploaded) convertLevel(&x->level, x->base, pixels, m->textureCpu + x->offset / 4);
+      /* r46: inside the texture memory (xenos_texture_place may put it anywhere in it) */
+      if (x->offset % 4096 || x->offset > m->textureBytes || textureSpan(x) > m->textureBytes - x->offset) BUILD_FAIL(XR_BUILD_TEXTURE_ROOM);
+      if (!m->uploaded && !x->placed) convertLevel(&x->level, x->base, pixels, m->textureCpu + x->offset / 4);
       if (x->levelNumber & XR_CHAIN) {         /* r39: levels base + 1 to top in the chain's layout */
         const uint32_t b = x->levelNumber & 0xFF;
         uint32_t k;
@@ -963,7 +973,7 @@ static uint32_t buildPart(const XenosRaster *r, const XenosRasterMemory *m, Xeno
           const uint8_t *px = m->memory(m->context, l->picture);
           if (px == NULL || xgs32(container + XGS_T_REVISION + XGS_T_LEVEL_STEP * k) != l->revision ||
               xgs32(container + XGS_T_PICTURE + XGS_T_LEVEL_STEP * k) != l->picture) BUILD_FAIL(XR_BUILD_CHAIN_REVISION);
-          if (!m->uploaded)
+          if (!m->uploaded && !x->placed)
             convertLevel(l, x->base, px, m->textureCpu + (x->offset + x->mipOffset + xenos_texture_chain_offset(x->level.width, x->level.height, k - b)) / 4);
         }
       }

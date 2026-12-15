@@ -74,6 +74,8 @@ static void put32(uint8_t *p, uint32_t v) { put16(p, v >> 16); put16(p + 2, v); 
 static void putReal(uint8_t *p, float v) { uint32_t w; memcpy(&w, &v, 4); put32(p, w); }
 
 /* The container; picture addresses are pictureBase plus the index of the level plus one (the reader keeps them as words). */
+static uint32_t gRevisionBase;   /* r46: added to every level's revision (test-raster raises it per texture made, so a texture
+                                    made again with other texels never repeats a revision, as GLEngine's counters) */
 static void container(const Texture *t, uint8_t c[0x800]) {
   memset(c, 0xEE, 0x800);
   put16(c + 0x44, t->wrapS); put16(c + 0x46, t->wrapT); put16(c + 0x4a, t->minFilter); put16(c + 0x4c, t->magFilter);
@@ -84,7 +86,7 @@ static void container(const Texture *t, uint8_t c[0x800]) {
     uint8_t *l = c + 0xd4 + 0x18 * k;
     memset(l, 0, 0x18);
     if (k >= t->levels) continue;
-    put32(l, 1000 + k);
+    put32(l, 1000 + k + gRevisionBase);
     put16(l + 4, t->width >> k ? t->width >> k : 1); put16(l + 6, t->height >> k ? t->height >> k : 1);
     put32(l + 8, (uint32_t)t->client);
     put16(l + 0xc, t->row[k]); put16(l + 0xe, t->height >> k ? t->height >> k : 1);
