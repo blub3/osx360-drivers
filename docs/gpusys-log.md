@@ -10,7 +10,7 @@ and `xenos_types.h`, the archive's plist keys of the two Xenos kexts, and `docs/
 
 Newest first. Clock times from `date`.
 
-## 2026-12-15, 15:41 to 15:58: the surface log built (decision 54); archive checked by Tiger; queue row 170
+## 2026-12-15, 15:41 to 15:56: the surface log built (decision 54); archive checked by Tiger; queue row 170
 
 - The lead's order (decision 54, step 2): a logging-only XenosAccel behind a key, off by default. Commit `575068e`
   (XenosAccel 0.0.5d1). With `XenosAccelSurfaceLog` true, a surface client opened while one is held is taken as a
