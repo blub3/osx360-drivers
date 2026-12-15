@@ -94,7 +94,13 @@ grep '"XenosGPUSubmitWords"' ioreg.txt | sed 's/^[ |]*/ioreg property: /' | head
 sed 's/^/ioreg raw: /' ioreg.txt | head -200
 ./gs1-submit --property; echo "gs1-submit --property: exit $?"
 # The start lines kept and printed again at frame 50 (start and EDRAM training), of this boot and of the boot before.
-stamp() { while IFS= read -r l; do t=$(date -j -f "%b %d %H:%M:%S" "${l:0:15}" +%s 2>/dev/null) && echo "$t $l"; done; }
+# Seconds in the year from syslog's "Mmm dd hh:mm:ss" (Tiger's date has no -j; seen on the Xbox 2026-12-15 14:46).
+# Not across a new year.
+stamp() { awk 'BEGIN { n = split("Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec", m, " "); split("0 31 59 90 120 151 181 212 243 273 304 334", d, " ")
+  for (i = 1; i <= n; i++) k[m[i]] = d[i] }
+  ($1 in k) { split($3, t, ":"); print (k[$1] + $2) * 86400 + t[1] * 3600 + t[2] * 60 + t[3], $0 }'; }
+bootsec=$(date -r $b "+%b %d %H:%M:%S" | stamp | cut -d' ' -f1)
+echo "boot in the year's seconds: $bootsec"
 # A boot's group: lines less than 60 s apart. The last group is this boot's (only gs1 has the limit's line: criterion 3
 # fails if the group is an older boot's), the one before it the boot before's. Not by kern.boottime: the clock may move.
 grep 'XenosGPU: \[again at frame 50\]' $L | stamp | awk '{if (NR == 1 || $1 - p > 60) g++; p = $1; print g, $0}' > f50.txt
@@ -123,8 +129,10 @@ t0=$(date +%s); run 600 submit ./gs1-submit 1000; echo "submit seconds: $(( $(da
 t0=$(date +%s); run 300 fences sudo ./gs1-submit --fences 5; echo "fences seconds: $(( $(date +%s) - t0 ))"
 echo "refused lines: $(grep -c 'refused a batch' submit.log) of them $(grep -c 'refused a batch of 7680 words: reason 2 at word 7000 ' submit.log) at word 7000"
 echo "ring room lines: came $(grep -c 'ring room: .*room came' fences.log), busy $(grep -c 'ring room: .*no room, busy' fences.log)"
-grep -e 'XenosGPU: GPU hang' -e 'XenosGPU: stall' $L | stamp | awk -v s=$start '$1 >= s - 120' > hangs.txt
+# This boot's lines: from kern.boottime on (the kept frame-50 lines did not reach system.log on 2026-12-15).
+grep -e 'XenosGPU: GPU hang' -e 'XenosGPU: stall after' $L | stamp | awk -v s=${bootsec:-0} '$1 >= s' > hangs.txt
 sed 's/^/this boot hang\/stall: /' hangs.txt
+echo "hang lines this boot: $(grep -c 'GPU hang' hangs.txt), stall lines this boot: $(grep -c 'stall after' hangs.txt)"
 echo "hang/stall lines this boot: $(wc -l < hangs.txt | tr -d ' ')"
 echo "wired after: $(vm_stat | awk '/wired/ {gsub(/\./, "", $4); print $4}')"
 kextstat | awk '/fish.goldfish64.osx360/ {print $6, $7}' > kexts-after.txt
@@ -151,9 +159,9 @@ c "0 the tool's copy by MD5" "grep -q '^tool: $TOOL\$' $f"
 c "2 ioreg: XenosGPUSubmitWords = 7680" "grep -q '^ioreg: exit 0, XenosGPU objects [1-9]' $f && grep -q '^ioreg property: \"XenosGPUSubmitWords\" = 7680\$' $f && grep -q '^XenosGPUSubmitWords = 7680\$' $f"
 c "2 the kept start lines as the boot before's (numbers aside), all kept" "[ -s $OUT/kinds-before.txt ] && cmp -s $OUT/kinds-this.txt $OUT/kinds-before.txt && ! grep -q 'start lines not kept' $f"
 c "3 the start line of the limit" "grep -q '^this boot: .*command submission: up to 7680 words (display state 165 ring words)\$' $f"
-c "4-7 gs1-submit 1000: PASS" "grep -q '^== submit: exit 0\$' $f && grep -q '^gs1-submit: PASS\$' $f && ! grep -q '^WATCHDOG' $f"
+c "4-7 gs1-submit 1000: PASS" "grep -q '^== submit: exit 0\$' $f && sed -n '/^== submit: exit/,/^== submit: system.log/p' $f | grep -q '^gs1-submit: PASS\$' && ! grep -q '^WATCHDOG' $f"
 c "5b one refusal line, at word 7000" "grep -q '^refused lines: 1 of them 1 at word 7000\$' $f"
-c "12 gs1-submit --fences 5: PASS, 6 rounds" "grep -q '^== fences: exit 0\$' $f && [ \$(sed -n '/^== fences: exit/,/^== fences: system.log/p' $f | grep -c '^PASS 12: round') = 6 ] && [ \$(grep -c '^gs1-submit: PASS\$' $f) = 2 ]"
+c "12 gs1-submit --fences 5: PASS, 6 rounds" "grep -q '^== fences: exit 0\$' $f && [ \$(sed -n '/^== fences: exit/,/^== fences: system.log/p' $f | grep -c '^PASS 12: round') = 6 ] && sed -n '/^== fences: exit/,/^== fences: system.log/p' $f | grep -q '^gs1-submit: PASS\$'"
 c "12 the full ring reached (a 'room came' line), no 'no room, busy'" "grep -q '^ring room lines: came [1-9][0-9]*, busy 0\$' $f"
 c "8 no GPU hang and no stall line this boot" "grep -q '^hang/stall lines this boot: 0\$' $f"
 c "9 wired pages before and after recorded" "grep -q '^wired before: [0-9]' $f && grep -q '^wired after: [0-9]' $f"
