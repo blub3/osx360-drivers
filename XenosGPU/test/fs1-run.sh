@@ -47,7 +47,7 @@ echo "uptime: $(uptime)"
 echo "boot: $(sysctl -n kern.boottime | sed 's/.*sec = \([0-9]*\).*/\1/')"
 kextstat | awk '/fish.goldfish64.osx360.Xenos/ {print "kext: " $6 " " $7}'
 echo "WindowServer: $(ps -axc -o pid,command | awk '$2 == "WindowServer" {print $1}')"
-echo "stall or hang lines this boot: $(grep -c -e 'XenosGPU: stall after' -e 'XenosGPU: GPU hang' /var/log/system.log)"
+echo "stall or hang lines in system.log (all boots it holds): $(grep -c -e 'XenosGPU: stall after' -e 'XenosGPU: GPU hang' /var/log/system.log)"
 if [ "$STEP" = boot ]; then
   sudo rm -rf "$D" && mkdir "$D" && echo "folder: $D"
 fi
@@ -114,7 +114,10 @@ set -- $flips; nflips=$1; nlate=$2; nfailed=$3
 echo "display flips $nflips, late $nlate, failed $nfailed" | tee -a "$R"
 ws=$(sed -n 's/^== .*WindowServer \([0-9]*\) -> \([0-9]*\)$/\1 \2/p' "$R")
 crit "fs-test $step: PASS"     "grep -q '^fs-test $step: PASS' $R"
-crit "no stall, hang or refusal line" "[ '$(count stall)' = 0 ] && [ '$(count hang)' = 0 ] && [ '$(count refused)' = 0 ]"
+# stall: exactly one refusal is expected, the child's frame into the desktop's buffer after the watchdog (fs-test checks
+# its 0xe00002c2; row 173, 12-15 17:44). Every other step: none.
+refusals=0; [ "$step" = stall ] && refusals=1
+crit "no stall or hang line, $refusals refusal(s)" "[ '$(count stall)' = 0 ] && [ '$(count hang)' = 0 ] && [ '$(count refused)' = $refusals ]"
 crit "WindowServer the same ($ws)" "set -- $ws; [ \$# = 2 ] && [ \$1 = \$2 ] && [ \"\$1\" = \"\$(cat $OUT/ws-pid.txt 2>/dev/null)\" ]"
 crit "display: 0 failed flips"  "[ $nfailed = 0 ]"
 if [ "$step" != stall ]; then                 # stall: two or three flips in all, recorded only
