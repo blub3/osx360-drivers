@@ -1,0 +1,4 @@
+02:15:08 bench-run start: g5, DRY=0
+02:15:08 G5 load 0.06, processes above 5 %: 0; allowed 'Carbon Copy Clon' (at most 10 %): 6.3
+02:15:48 G5 run: C	checksums agree	0 Z	39.5 
+02:15:48 bench-run END: done

@@ -1,0 +1,84 @@
+I	hw.model	PowerMac11,2
+I	hw.machine	Power Macintosh
+I	hw.ncpu	2
+I	hw.availcpu	-
+I	hw.cpufrequency	2000000000
+I	hw.busfrequency	1000000000
+I	hw.tbfrequency	33330346
+I	hw.l1dcachesize	32768
+I	hw.l2cachesize	1048576
+I	hw.memsize	10200547328
+I	hw.physmem	2147483648
+I	hw.vectorunit	1
+I	hw.optional.altivec	1
+I	kern.osrelease	9.8.0
+I	kern.osversion	9L31a
+I	threads	2
+I	reps	3
+I	quick	0
+I	setup_s	0.61
+R	int-alu	1	0	522.2	fe6edfbe
+R	int-alu	1	1	523.7	fe6edfbe
+R	int-alu	1	2	525.6	fe6edfbe
+R	int-alu	2	0	554.9	fe6edfbe
+R	int-alu	2	1	558.8	fe6edfbe
+R	int-alu	2	2	555.5	fe6edfbe
+S	int-alu	522.2	554.9	1.88	fe6edfbe
+R	int-crc	1	0	728.8	7cf2773b
+R	int-crc	1	1	727.6	7cf2773b
+R	int-crc	1	2	729.7	7cf2773b
+R	int-crc	2	0	779.3	7cf2773b
+R	int-crc	2	1	755.5	7cf2773b
+R	int-crc	2	2	776.8	7cf2773b
+S	int-crc	727.6	755.5	1.93	7cf2773b
+R	int-sort	1	0	489.5	d60fe034
+R	int-sort	1	1	484.0	d60fe034
+R	int-sort	1	2	489.1	d60fe034
+R	int-sort	2	0	514.3	d60fe034
+R	int-sort	2	1	522.9	d60fe034
+R	int-sort	2	2	507.6	d60fe034
+S	int-sort	484.0	507.6	1.91	d60fe034
+R	fp-mm	1	0	626.4	af48ef23
+R	fp-mm	1	1	621.8	af48ef23
+R	fp-mm	1	2	627.1	af48ef23
+R	fp-mm	2	0	664.0	af48ef23
+R	fp-mm	2	1	692.1	af48ef23
+R	fp-mm	2	2	649.1	af48ef23
+S	fp-mm	621.8	649.1	1.92	af48ef23
+R	fp-xform	1	0	946.2	439856dc
+R	fp-xform	1	1	940.4	439856dc
+R	fp-xform	1	2	940.3	439856dc
+R	fp-xform	2	0	996.8	439856dc
+R	fp-xform	2	1	997.4	439856dc
+R	fp-xform	2	2	996.7	439856dc
+S	fp-xform	940.3	996.7	1.89	439856dc
+R	fp-mandel	1	0	1432.3	08e8e71c
+R	fp-mandel	1	1	1430.7	08e8e71c
+R	fp-mandel	1	2	1434.9	08e8e71c
+R	fp-mandel	2	0	1524.6	08e8e71c
+R	fp-mandel	2	1	1590.8	08e8e71c
+R	fp-mandel	2	2	1508.4	08e8e71c
+S	fp-mandel	1430.7	1508.4	1.90	08e8e71c
+R	mem-read	1	0	345.4	d8000000
+R	mem-read	1	1	341.0	d8000000
+R	mem-read	1	2	341.4	d8000000
+R	mem-read	2	0	528.5	d8000000
+R	mem-read	2	1	524.8	d8000000
+R	mem-read	2	2	527.1	d8000000
+S	mem-read	341.0	524.8	1.30	d8000000
+R	mem-write	1	0	562.2	6c6c6cb0
+R	mem-write	1	1	557.2	6c6c6cb0
+R	mem-write	1	2	561.1	6c6c6cb0
+R	mem-write	2	0	696.1	6c6c6cb0
+R	mem-write	2	1	684.5	6c6c6cb0
+R	mem-write	2	2	686.2	6c6c6cb0
+S	mem-write	557.2	684.5	1.63	6c6c6cb0
+R	mem-chase	1	0	508.4	00059f0a
+R	mem-chase	1	1	506.0	00059f0a
+R	mem-chase	1	2	506.5	00059f0a
+R	mem-chase	2	0	574.8	00059f0a
+R	mem-chase	2	1	557.2	00059f0a
+R	mem-chase	2	2	556.6	00059f0a
+S	mem-chase	506.0	556.6	1.82	00059f0a
+C	checksums agree	0
+Z	39.5

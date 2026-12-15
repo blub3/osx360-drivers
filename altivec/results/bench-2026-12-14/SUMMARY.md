@@ -1,7 +1,9 @@
 # Queue row 143 (B1): scalarbench on the Xbox, 2026-12-14
 
 The owner's question (about 20:1x): can three Xenon cores above 3 GHz keep up with a G5 Dual? The G5 here is one
-dual-core 970MP at 2.0 GHz (PowerMac11,2), so "a G5 Dual" is answered for that machine.
+dual-core 970MP at 2.0 GHz (PowerMac11,2), so "a G5 Dual" is answered for that machine. **Answer (scalar code): one
+Xenon core does 0.51 of one G5 core's work, three Xenon cores 0.78 of two G5 cores' (geometric means of nine tests;
+the G5's part ran 2026-12-15 02:15, below).**
 
 **Ran 21:54:13 to 21:55:52 by `date` (the program 84 s): PASS**, under altivec's claim from 21:50:53 to 21:55:59.
 Base: the default `l3s`, the boot of 21:11:22 (a cache boot, BootXCacheHits 0x000000c3), three processors (PIR 0, 2, 4),
@@ -49,13 +51,62 @@ The spread of the three repetitions: one thread at most 0.8 %; three threads at 
 repetition, 1392.1 against 1254.5). Three cores scale almost fully on computing (2.85 to 2.98); writes to memory and
 the dependent chase scale 2.10 and 2.18 (the shared L2 and the memory path).
 
-## The G5
+## The G5 (2026-12-15 02:15:08 to 02:15:48 by `date`)
 
-`g5-checksums.tsv`: one thread, one repetition, `nice 10`, at 21:56:20 with a Carbon Copy Cloner backup running
-(load 0.46): only for the checksums of criterion 3. **Its times are not a measurement** (the G5 part's own criteria:
-load at most 0.30, no process above 5 %). The G5 part (`bench-run.sh g5`, two threads, three repetitions) is still
-owed; a waiter starts it when the G5 is idle twice in a row. The two ratios the owner asked for (one Xbox core
-against one G5 core, three against two) come from `bench-compare.py g5/out.tsv xbox/out.tsv` then.
+The G5: PowerMac11,2, one dual-core 970MP at 2.0 GHz, `hw.ncpu` 2, Leopard 10.5.8 (9L31a); the same binary,
+`bench-run.sh g5`: two threads, three repetitions, 39.5 s. Checksums agree, and all nine equal the Xbox's.
+
+- **The criterion was revised before the run** (queue row 143, 2026-12-15 01:57). The first two waiters (20:38 to
+  01:55, 240 looks) found no idle G5. A Carbon Copy Cloner backup's `rsync` ran until 00:42 and gpu's `test-raster`
+  until 01:00. Since 01:12 the only process above 5 % was Carbon Copy Cloner's app: the owner's, open since 20:02, a
+  steady 2 s of CPU every 20 s with its disk image mounted. It was not quit.
+  - The revised criterion: the 1-minute load at most 0.30, and nothing above 5 % except that app at no more than 10 %,
+    on two looks a minute apart.
+  - The rest of what the looks showed is the look's own work: DirectoryService at about 28 % in every second look,
+    0.12 s after a login and nothing after; `update`, the 30-second disk flush (0.13 s per 20 s), in bursts.
+- At the start: load 0.06 and the app at 6.3 %. Its cost is at most about 10 % of one of the two cores. The G5's own
+  two-thread scaling on computing is 1.88 to 1.93 (2.00 would be perfect). So the G5's two-core numbers may be up to
+  about 5 % slow, and "three against two" up to about 5 % too kind to the Xbox.
+- The repetitions spread at most 6.6 % (fp-mm, two threads).
+- `g5-checksums.tsv` (2026-12-14 21:56, one thread, one repetition, `nice 10`, under the backup) was only for
+  criterion 3. Its times are not a measurement; they are 4 to 9 % slower than these.
+
+## One Xbox core against one G5 core, three against two (`compare.md`)
+
+Each value is the work done per time: above 1 the Xbox is faster. "Three against two": each of the Xbox's three
+threads and each of the G5's two did the one thread's work.
+
+| Test | G5 1 core ms | Xbox 1 core ms | Xbox core / G5 core | G5 2 cores ms | Xbox 3 cores ms | Xbox 3 / G5 2 |
+|---|---:|---:|---:|---:|---:|---:|
+| int-alu | 522.2 | 1247.0 | 0.42 | 554.9 | 1254.5 | 0.66 |
+| int-crc | 727.6 | 701.1 | 1.04 | 755.5 | 705.8 | 1.61 |
+| int-sort | 484.0 | 1123.3 | 0.43 | 507.6 | 1183.0 | 0.64 |
+| fp-mm | 621.8 | 1995.0 | 0.31 | 649.1 | 2071.4 | 0.47 |
+| fp-xform | 940.3 | 1681.6 | 0.56 | 996.7 | 1695.4 | 0.88 |
+| fp-mandel | 1430.7 | 3671.0 | 0.39 | 1508.4 | 3703.9 | 0.61 |
+| mem-read | 341.0 | 1529.2 | 0.22 | 524.8 | 1597.8 | 0.49 |
+| mem-write | 557.2 | 548.4 | 1.02 | 684.5 | 782.3 | 1.31 |
+| mem-chase | 506.0 | 631.5 | 0.80 | 556.6 | 867.4 | 0.96 |
+
+Geometric means:
+
+| Group | One core against one | Three cores against two |
+|---|---:|---:|
+| Integer | 0.57 | 0.88 |
+| Floating point | 0.41 | 0.63 |
+| Memory | 0.57 | 0.85 |
+| **All nine** | **0.51** | **0.78** |
+
+**For the owner's question:** in scalar code, one Xenon core at 3.2 GHz does about half the work of one 970MP core at
+2.0 GHz (0.51; from 0.22 for streaming memory reads to 1.04 for CRC-32). Three Xenon cores together do about three
+quarters of what the two G5 cores do (0.78; from 0.47 for the double-precision matrix product to 1.61 for CRC-32).
+
+Not covered by this test:
+- AltiVec. The G5 has it and the Xbox's default reports none, so code that uses it on the G5 (vImage, CoreGraphics'
+  vector routines) widens the gap.
+- The compiler's scheduling. The binary is `-mcpu=G3` code; GCC 4.0 has no scheduling model for an in-order core
+  like the Xenon, which may lose more to that than the out-of-order 970 does (not measured).
+- The operating system. Leopard on the G5 and Tiger on the Xbox; the timed parts make no system call.
 
 Not judged: `hw.availcpu` and `kern.osrelease` read "-" in the program's I lines on Tiger (`before.txt` has
 `hw.availcpu = 3`).

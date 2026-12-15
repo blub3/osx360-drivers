@@ -1,0 +1,13 @@
+ 2:15  up 5 days, 19:08, 2 users, load averages: 0.06 0.13 0.15
+{ 0.06 0.13 0.15 }
+self 39429 39428 39425
+  PID %CPU UCOMM
+39425  24.5 sshd            
+19966   6.3 Carbon Copy Clon
+   11   1.7 DirectoryService
+   69   0.7 launchd         
+   97   0.6 Finder          
+   96   0.5 SystemUIServer  
+    1   0.4 launchd         
+   13   0.3 syslogd         
+   12   0.3 notifyd         
