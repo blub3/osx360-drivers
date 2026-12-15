@@ -5,6 +5,8 @@
  *   gs1-submit [COUNT]                 COUNT batches of each size (default 1000)
  *   gs1-submit --property              only reads XenosGPUSubmitWords and says what it found
  *   sudo gs1-submit --fences [ROUNDS]  the ring test (the lead's condition 3; default 5 rounds), below
+ *   gs1-submit --sizes LIST COUNT      part 1b (decision 52): COUNT NOP batches at each size of LIST, the times split
+ *                                      (the submit call, the kernel's wait) and the longest time without a new frame
  *
  * It refuses to run (exit 2, nothing submitted) unless XenosGPU publishes XenosGPUSubmitWords between 4,096 and 7,680:
  * on a kernel without A1 (the default l3s) the property is absent. Then, through the GPU client (libxenos):
@@ -208,6 +210,98 @@ static unsigned fences(XenosClient *client, uint32_t limit, uint32_t rounds) {
   return failures - before;
 }
 
+/* --sizes LIST COUNT (part 1b of row 166, decision 52): COUNT batches of type-2 NOPs at each size of LIST (comma-separated,
+   1 to the limit), back to back as in the main run. Per batch: the submit call's time, the kernel's own time inside
+   waitFence (its "elapsed": a fence not yet done at the first look costs an IOSleep(1), so 1,000 us or more), and the
+   time from submit to the wait's return; after each batch, outside the timed part, Status's frame counter, for the longest
+   time without a new frame (to the resolution of one batch). One "1b" line per size: all accepted, all completed within
+   kWaitMS, lost 0. The times are recorded, not judged. */
+static void percentiles(double *v, uint32_t n, double *out) {   /* min, p10, median, p90, max */
+  qsort(v, n, sizeof(double), compare);
+  out[0] = v[0]; out[1] = v[n / 10]; out[2] = v[n / 2]; out[3] = v[n * 9 / 10]; out[4] = v[n - 1];
+}
+
+static int sizesRun(XenosClient *client, uint32_t limit, const char *list, uint32_t count) {
+  XenosBuffer buffer;
+  double *total = malloc(count * sizeof(double)), *sub = malloc(count * sizeof(double)), *kern = malloc(count * sizeof(double));
+  double p[5], ps[5], pk[5];
+  uint32_t sizes[16], n = 0, i, s, sequence, reason, word, elapsed, completed, lost = 0, frames, lastFrames;
+  char line[200];
+  const char *c = list;
+  while (*c != '\0' && n < 16) {
+    sizes[n] = (uint32_t)strtoul(c, NULL, 10);
+    if (sizes[n] == 0 || sizes[n] > limit) {
+      printf("gs1-submit --sizes: REFUSED, nothing submitted: size %u outside 1..%u\n", sizes[n], limit);
+      return 2;
+    }
+    n++;
+    while (*c != '\0' && *c != ',') c++;
+    if (*c == ',') c++;
+  }
+  if (n == 0 || total == NULL || sub == NULL || kern == NULL || xenos_alloc(client, (limit + 1) * 4, &buffer) != KERN_SUCCESS) {
+    printf("gs1-submit --sizes: FAIL: no sizes, or no memory\n");
+    return 1;
+  }
+  for (i = 0; i <= limit; i++) buffer.cpu[i] = kNop;
+  __asm__ volatile("sync" ::: "memory");
+  for (s = 0; s < n; s++) {
+    uint32_t accepted = 0, waited = 0, above = 0, slept = 0, framesStart;
+    uint64_t start = mach_absolute_time(), lastNew = start, gap = 0;
+    xenos_status(client, &lost, &framesStart, &completed);
+    lastFrames = framesStart;
+    for (i = 0; i < count; i++) {
+      uint64_t t0 = mach_absolute_time(), t1, t2, now;
+      elapsed = 0;
+      kern_return_t kr = xenos_submit(client, &buffer, 0, sizes[s], &sequence, &reason, &word);
+      t1 = mach_absolute_time();
+      if (kr == KERN_SUCCESS) {
+        accepted++;
+        if (xenos_wait(client, sequence, kWaitMS, &completed, &elapsed) == KERN_SUCCESS &&
+            (int32_t)(completed - sequence) >= 0) {
+          waited++;
+        }
+      }
+      t2 = mach_absolute_time();
+      total[i] = toUS(t2 - t0);
+      sub[i] = toUS(t1 - t0);
+      kern[i] = (double)elapsed;
+      if (elapsed >= 1000) slept++;
+      xenos_status(client, &lost, &frames, &completed);
+      now = mach_absolute_time();
+      if (frames != lastFrames) {
+        if (now - lastNew > gap) gap = now - lastNew;
+        lastFrames = frames;
+        lastNew = now;
+      }
+      if (lost != 0) break;
+    }
+    uint64_t end = mach_absolute_time();
+    if (end - lastNew > gap) gap = end - lastNew;
+    double seconds = toUS(end - start) / 1e6;
+    uint32_t done = i < count ? i + 1 : count;
+    percentiles(total, done, p);
+    for (i = 0; i < done; i++) if (total[i] > p[0] + 500.0) above++;
+    percentiles(sub, done, ps);
+    percentiles(kern, done, pk);
+    printf("%5u words: %u of %u accepted, %u completed within %u ms, lost %u\n", sizes[s], accepted, count, waited, kWaitMS,
+           lost);
+    printf("  submit to the wait's return, us: min %.1f p10 %.1f median %.1f p90 %.1f max %.1f; above min + 500 us: %u\n",
+           p[0], p[1], p[2], p[3], p[4], above);
+    printf("  the submit call, us: min %.1f median %.1f p90 %.1f max %.1f\n", ps[0], ps[2], ps[3], ps[4]);
+    printf("  the kernel's wait, us: min %.0f median %.0f p90 %.0f max %.0f; 1000 us or more: %u\n", pk[0], pk[2], pk[3],
+           pk[4], slept);
+    printf("  frames %u in %.2f s (%.1f a second); the longest time without a new frame: %.1f ms\n", lastFrames - framesStart,
+           seconds, (lastFrames - framesStart) / seconds, toUS(gap) / 1000.0);
+    snprintf(line, sizeof(line), "%u words: %u accepted, %u completed within %u ms, of %u, lost %u", sizes[s], accepted,
+             waited, kWaitMS, count, lost);
+    criterion(accepted == count && waited == count && lost == 0, "1b", line);
+    if (lost != 0) break;
+  }
+  xenos_free(client, &buffer);
+  free(total); free(sub); free(kern);
+  return failures ? 1 : 0;
+}
+
 int main(int argc, char **argv) {
   XenosClient client;
   XenosBuffer buffer;
@@ -240,6 +334,24 @@ int main(int argc, char **argv) {
     xenos_status(&client, &lost, &frames1, &completed);
     criterion(lost == 0, "12", (snprintf(line, sizeof(line), "Status lost %u after the ring test", lost), line));
     xenos_close(&client);
+    printf("gs1-submit: %s\n", failures ? "FAIL" : "PASS");
+    return failures ? 1 : 0;
+  }
+  if (argc > 1 && strcmp(argv[1], "--sizes") == 0) {
+    uint32_t n = argc > 3 ? (uint32_t)strtoul(argv[3], NULL, 10) : 0;
+    if (found != 1 || limit < kXenosCheckMaxWords || limit > kXenosCheckLimitWords || argc != 4 || n == 0 || n > 100000) {
+      printf("gs1-submit --sizes: REFUSED, nothing submitted: %s\n", found != 1 ? "XenosGPUSubmitWords absent" :
+             limit < kXenosCheckMaxWords || limit > kXenosCheckLimitWords ? "XenosGPUSubmitWords outside 4096..7680" :
+             "usage: gs1-submit --sizes LIST COUNT (COUNT 1..100000)");
+      return 2;
+    }
+    if (xenos_open(&client) != KERN_SUCCESS) {
+      printf("FAIL open\ngs1-submit: FAIL\n");
+      return 1;
+    }
+    int r = sizesRun(&client, limit, argv[2], n);
+    xenos_close(&client);
+    if (r == 2) return 2;
     printf("gs1-submit: %s\n", failures ? "FAIL" : "PASS");
     return failures ? 1 : 0;
   }
