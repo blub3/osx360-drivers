@@ -64,6 +64,7 @@ typedef struct {
   /* r46 (conf `background last`): called when a drawing outside a frame (before its clear) goes to Apple's renderer, which
      draws it into the drawable; NULL: none */
   void (*appleDrew)(uint32_t context);
+  void (*frameEnd)(uint32_t context);   /* r48c (`raster pipeline`): a frame's end on the drawing thread (the window hide) */
 } XgaHooks;
 
 void xenos_gld_app_setup(const XgaHooks *hooks);

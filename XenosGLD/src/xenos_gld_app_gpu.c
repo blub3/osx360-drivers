@@ -552,7 +552,7 @@ static int draw(uint32_t context, XenosRaster *r) {
   int result = -1, handOver = 0;
   pthread_mutex_lock(&lock);
   presentIdle();                                     /* r46z: the last frame's copy and Present done */
-  windowsOut(fsState == 1);                          /* r47a */
+  if (conf.rasterThread != 2) windowsOut(fsState == 1);   /* r47a; r48c: under `raster pipeline` from frameEndHook */
   {
     Drawable *found = findDrawable(context, 0);
     if (found != NULL) refreshWindow(found);
@@ -719,6 +719,8 @@ done:
 }
 
 static int submitHook(uint32_t context, XenosRaster *frame) { return draw(context, frame); }
+/* r48c: under `raster pipeline` draw runs on the queue's thread: AppKit's windows are ordered on the drawing thread instead */
+static void frameEndHook(uint32_t context) { (void)context; windowsOut(fsState == 1); }
 /* A move with depth: U2 (Apple's depth buffer) is not read. With depth off the glue redoes depth with Apple's clear and never
    asks for it here; with "depth shadow" (r20) Apple's depth is already its own, so the colour is all a move needs. */
 static int moveHook(uint32_t context, XenosRaster *frame, int depth) {
@@ -779,6 +781,7 @@ int xenos_gld_app_gpu_setup(const char *program, void (*line)(char, const char *
   hooks.pictureSum = pictureSumOf;
   hooks.capture = conf.captures || conf.backgroundLast ? captureHook : NULL;   /* r46 */
   hooks.appleDrew = conf.backgroundLast ? appleDrewHook : NULL;
+  hooks.frameEnd = conf.rasterThread == 2 && conf.hideWindow ? frameEndHook : NULL;   /* r48c */
   hooks.textures = conf.textures;
   xenos_raster_nearest_offset = conf.nearest / 65536.0;
   xenos_raster_z_scale = 1.0 / conf.zscale;

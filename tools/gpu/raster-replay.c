@@ -108,27 +108,92 @@ static uint32_t fnv(uint32_t h, const volatile void *p, size_t n) {
 }
 
 static XenosRaster raster;
+/* r48c: the end and the build, a function of their own (RASTER_REPLAY_THREAD=2 runs them on the queue's player) */
+static uint32_t endAnswer, endBatches, endVertices, endTextures, endTextureBytes, partWords;
+static int callsOnly;
+static double bestBuild = 1e30, endAt;
+static uint32_t *commands, *vertexMemory, *textureMemory;
+static uint32_t hashWords = 2166136261u, words, parts, again;
+
+static void endBuild(void *unused, uint32_t play, uint32_t unused2) {
+  XenosBands plan;
+  XenosRasterMemory m;
+  uint32_t band = 0;
+  double t1, t2;
+  (void)unused; (void)unused2;
+  xenos_raster_end(&raster);
+  t1 = seconds();
+  if (play == 0) {
+    printf("end: answer %u batches %u vertices %u textures %u texture bytes %u; recorded %u %u %u %u %u%s\n", (unsigned)raster.reason,
+           raster.batches, raster.vertices, raster.textures, raster.textureBytes, endAnswer, endBatches, endVertices, endTextures,
+           endTextureBytes, (uint32_t)raster.reason == endAnswer && raster.batches == endBatches && raster.vertices == endVertices &&
+           raster.textures == endTextures && raster.textureBytes == endTextureBytes ? " (the same)" : " (DIFFER)");
+  }
+  endAt = t1;
+  if (raster.reason != XR_OK) { if (play == 0) printf("the frame was refused: no build\n"); return; }
+  if (play > 0 && callsOnly) return;               /* RASTER_REPLAY_CALLS_ONLY=1: the build once, then the calls alone */
+  raster.bands = 0;
+  if (!xenos_raster_plan(&raster, &plan)) { if (play == 0) printf("no plan: no build\n"); return; }
+  memset(&m, 0, sizeof m);
+  m.vertexGpu = 0x10000000; m.vertexCpu = vertexMemory; m.vertexBytes = 32u << 20;
+  m.pictureGpu = 0x18000000;
+  m.memory = memoryAt;
+  if (raster.textureBytes) { m.textureGpu = 0x20000000; m.textureCpu = textureMemory; m.textureBytes = raster.textureBytes + (4u << 20); }
+  if (play == 0) words = parts = again = 0;
+  while (band < plan.bands) {
+    const uint32_t from = band;
+    XenosCmd cmd;
+    uint32_t n;
+    xenos_cmd_init(&cmd, commands, partWords);
+    n = xenos_raster_build_part(&raster, &m, &cmd, &band);
+    if ((n == 0 || band <= from) && xenos_raster_build_why == XR_BUILD_BAND_OVERFLOW && xenos_raster_more_bands(&raster) &&
+        xenos_raster_plan(&raster, &plan)) {
+      if (play == 0) again++;
+      band = 0;
+      continue;
+    }
+    if (n == 0 || band <= from) {
+      if (play == 0) printf("build failed at band %u of %u: why %u batch %u\n", from, plan.bands, xenos_raster_build_why, xenos_raster_build_batch);
+      break;
+    }
+    if (play == 0) { hashWords = fnv(hashWords, commands, n * 4); words += n; parts++; }
+  }
+  t2 = seconds();
+  if (t2 - t1 < bestBuild) bestBuild = t2 - t1;
+  if (play == 0)
+    printf("build: %u bands, %u parts, %u words, %u plans given up; hashes: commands %08x vertices %08x textures %08x\n", plan.bands,
+           parts, words, again, hashWords, fnv(2166136261u, vertexMemory, xenos_raster_vertex_bytes(&raster)),
+           fnv(2166136261u, textureMemory, raster.textureBytes));
+}
+
+/* r48c: the frame's begin on the player (mode 2) */
+static uint32_t beginWidth, beginHeight, beginPictured, beginAddress, beginRowBytes, beginRowsTop;
+static void beginFrame(void *unused, uint32_t a, uint32_t b) {
+  (void)unused; (void)a; (void)b;
+  xenos_raster_begin(&raster, beginWidth, beginHeight);
+  if (beginPictured) xenos_raster_picture(&raster, beginAddress, beginRowBytes, (int)beginRowsTop);
+}
 
 int main(int argc, char **argv) {
   FILE *f;
   uint32_t frame, width, height, pictured, bgAddress, bgRowBytes, bgRowsTop, calls = 0, room = 0, k;
-  uint32_t endAnswer = 0, endBatches = 0, endVertices = 0, endTextures = 0, endTextureBytes = 0;
-  const uint32_t partWords = argc > 2 ? (uint32_t)strtoul(argv[2], NULL, 10) : 7680;
   const int plays = argc > 3 ? atoi(argv[3]) : 20;
-  const int callsOnly = getenv("RASTER_REPLAY_CALLS_ONLY") != NULL && atoi(getenv("RASTER_REPLAY_CALLS_ONLY")) != 0;   /* G5 against Xbox */
   Call *call = NULL;
   uint8_t *file;
-  double bestCalls = 1e30, bestBuild = 1e30;
+  double bestCalls = 1e30, playsStart;
   /* r48: RASTER_REPLAY_THREAD=1: the drawings through xenos_raster_queue (copied, played by its thread; clears and the end
      after a drain), the answers compared after the drain; the time of the calls is then this thread's (copies and waits) */
-  const int threaded = getenv("RASTER_REPLAY_THREAD") != NULL && atoi(getenv("RASTER_REPLAY_THREAD")) != 0;
+  /* r48c: RASTER_REPLAY_THREAD=2: the whole frame on the player (begin, calls, end and build), this thread one frame ahead at
+     most, as the GLD's `raster pipeline`; the answers compared after the last play */
+  const int threaded = getenv("RASTER_REPLAY_THREAD") != NULL ? atoi(getenv("RASTER_REPLAY_THREAD")) : 0;
   XenosRasterReason *answers = NULL;
   int queuedAny = 0;                                 /* r48b: a drawing of this play was queued */
   XenosRasterQueueCounts qc;
-  uint32_t *commands, *vertexMemory, *textureMemory;
-  uint32_t hashWords = 2166136261u, words = 0, parts = 0, again = 0, differ = 0, reasonFirst = 0;
+  uint32_t differ = 0, reasonFirst = 0;
   int play;
   uint32_t version;
+  partWords = argc > 2 ? (uint32_t)strtoul(argv[2], NULL, 10) : 7680;
+  callsOnly = getenv("RASTER_REPLAY_CALLS_ONLY") != NULL && atoi(getenv("RASTER_REPLAY_CALLS_ONLY")) != 0;   /* G5 against Xbox */
   if (argc < 2 || (f = fopen(argv[1], "rb")) == NULL) { fprintf(stderr, "usage: raster-replay RECORDING [PART_WORDS [PLAYS]]\n"); return 2; }
   fseek(f, 0, SEEK_END);
   size = (size_t)ftell(f);
@@ -216,16 +281,18 @@ int main(int argc, char **argv) {
   commands = malloc(partWords * 4 + 64);
   vertexMemory = malloc(32u << 20);
   textureMemory = calloc(1, (size_t)(endTextureBytes ? endTextureBytes : 4096) + (4u << 20));
+  beginWidth = width; beginHeight = height; beginPictured = pictured; beginAddress = bgAddress; beginRowBytes = bgRowBytes;
+  beginRowsTop = bgRowsTop;
+  playsStart = seconds();
   for (play = 0; play < plays; play++) {
-    double t0, t1, t2;
-    XenosBands plan;
-    XenosRasterMemory m;
-    uint32_t band = 0;
-    containers = 0;
+    double t0;
+    if (threaded != 2) containers = 0;               /* r48c: in mode 2 the player's build reads the table: kept (the same) */
     queuedAny = 0;
     t0 = seconds();
-    xenos_raster_begin(&raster, width, height);
-    if (pictured) xenos_raster_picture(&raster, bgAddress, bgRowBytes, (int)bgRowsTop);
+    if (threaded == 2) {
+      xenos_raster_queue_call(beginFrame, NULL, 0, 0, 0);
+      queuedAny = 1;
+    } else beginFrame(NULL, 0, 0);
     for (k = 0; k < calls; k++) {
       const Call *c = &call[k];
       XenosRasterReason why;
@@ -250,6 +317,11 @@ int main(int argc, char **argv) {
       }
       answers[k] = why;
     }
+    if (threaded == 2) {                               /* r48c: the end and build queued; at most one frame ahead */
+      xenos_raster_queue_call(endBuild, NULL, (uint32_t)play, 0, 1);
+      xenos_raster_queue_ahead(1);
+      continue;
+    }
     if (threaded) xenos_raster_queue_drain();
     for (k = 0; k < calls && play == 0; k++) {
       const Call *c = &call[k];
@@ -259,55 +331,25 @@ int main(int argc, char **argv) {
         printf("call %u (%c, slot %u): answer %u, recorded %u\n", k, (int)c->type, c->slot, (unsigned)why, c->answer);
       }
     }
-    xenos_raster_end(&raster);
-    t1 = seconds();
-    if (play == 0) {
-      printf("end: answer %u batches %u vertices %u textures %u texture bytes %u; recorded %u %u %u %u %u%s\n", (unsigned)raster.reason,
-             raster.batches, raster.vertices, raster.textures, raster.textureBytes, endAnswer, endBatches, endVertices, endTextures,
-             endTextureBytes, (uint32_t)raster.reason == endAnswer && raster.batches == endBatches && raster.vertices == endVertices &&
-             raster.textures == endTextures && raster.textureBytes == endTextureBytes ? " (the same)" : " (DIFFER)");
-    }
-    if (t1 - t0 < bestCalls) bestCalls = t1 - t0;
-    if (raster.reason != XR_OK) { if (play == 0) printf("the frame was refused: no build\n"); continue; }
-    if (play > 0 && callsOnly) continue;             /* RASTER_REPLAY_CALLS_ONLY=1: the build once, then the calls alone */
-    raster.bands = 0;
-    if (!xenos_raster_plan(&raster, &plan)) { if (play == 0) printf("no plan: no build\n"); continue; }
-    memset(&m, 0, sizeof m);
-    m.vertexGpu = 0x10000000; m.vertexCpu = vertexMemory; m.vertexBytes = 32u << 20;
-    m.pictureGpu = 0x18000000;
-    m.memory = memoryAt;
-    if (raster.textureBytes) { m.textureGpu = 0x20000000; m.textureCpu = textureMemory; m.textureBytes = raster.textureBytes + (4u << 20); }
-    if (play == 0) words = parts = again = 0;
-    while (band < plan.bands) {
-      const uint32_t from = band;
-      XenosCmd cmd;
-      uint32_t n;
-      xenos_cmd_init(&cmd, commands, partWords);
-      n = xenos_raster_build_part(&raster, &m, &cmd, &band);
-      if ((n == 0 || band <= from) && xenos_raster_build_why == XR_BUILD_BAND_OVERFLOW && xenos_raster_more_bands(&raster) &&
-          xenos_raster_plan(&raster, &plan)) {
-        if (play == 0) again++;
-        band = 0;
-        continue;
+    endBuild(NULL, (uint32_t)play, 0);
+    if (endAt - t0 < bestCalls) bestCalls = endAt - t0;
+  }
+  if (threaded == 2) {                                 /* r48c: the last frames, then the answers (the same in every play) */
+    xenos_raster_queue_drain();
+    for (k = 0; k < calls; k++) {
+      const Call *c = &call[k];
+      if ((uint32_t)answers[k] != c->answer && differ++ < 5) {
+        if (!reasonFirst) reasonFirst = k + 1;
+        printf("call %u (%c, slot %u): answer %u, recorded %u\n", k, (int)c->type, c->slot, (unsigned)answers[k], c->answer);
       }
-      if (n == 0 || band <= from) {
-        if (play == 0) printf("build failed at band %u of %u: why %u batch %u\n", from, plan.bands, xenos_raster_build_why, xenos_raster_build_batch);
-        break;
-      }
-      if (play == 0) { hashWords = fnv(hashWords, commands, n * 4); words += n; parts++; }
     }
-    t2 = seconds();
-    if (t2 - t1 < bestBuild) bestBuild = t2 - t1;
-    if (play == 0)
-      printf("build: %u bands, %u parts, %u words, %u plans given up; hashes: commands %08x vertices %08x textures %08x\n", plan.bands,
-             parts, words, again, hashWords, fnv(2166136261u, vertexMemory, xenos_raster_vertex_bytes(&raster)),
-             fnv(2166136261u, textureMemory, raster.textureBytes));
+    printf("pipeline: %d plays in %.1f ms, %.2f ms a frame\n", plays, (seconds() - playsStart) * 1e3, (seconds() - playsStart) * 1e3 / plays);
   }
   printf("answers that differ: %u (first at call %u)\n", differ, reasonFirst);
   if (threaded) {
     xenos_raster_queue_take(&qc);
-    printf("thread: %u drawings played, %u refused, %u drains that waited, %u calls that did not fit, most bytes %u; a play: "
-           "player %.2f ms, this thread's wait %.2f ms\n", qc.calls, qc.refused, qc.drains, qc.full, qc.bytes,
+    printf("thread: %u drawings played, %u refused, %u callbacks, %u waits, %u wraps, most bytes %u; a play: "
+           "player %.2f ms, this thread's wait %.2f ms\n", qc.calls, qc.refused, qc.callbacks, qc.drains, qc.full, qc.bytes,
            qc.busyUs / 1e3 / plays, qc.waitUs / 1e3 / plays);
   }
   printf("time, best of %d plays: calls %.2f ms (%.2f us a call), build %.2f ms\n", plays, bestCalls * 1e3,

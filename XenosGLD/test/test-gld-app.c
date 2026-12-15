@@ -18,10 +18,13 @@
 #include <unistd.h>
 
 static unsigned checks, failures;
-static void expect(int ok, const char *what, long a, long b) {
+static void expectNow(int ok, const char *what, long a, long b) {
   checks++;
   if (!ok && failures++ < 25) printf("FAIL: %s (%ld, %ld)\n", what, a, b);
 }
+/* r48c: under `raster pipeline` (TEST_RASTER_THREAD=2) the queue's thread plays the last frame's end and build after the frame's
+   end returns: every check first lets it finish (the comma sequences the drain before the condition is evaluated) */
+#define expect(ok, what, a, b) (xenos_raster_queue_drain(), expectNow((ok), (what), (a), (b)))
 
 /* ---- the fake renderer ---- */
 enum { kSlots = 33, kLog = 4096 };
@@ -193,7 +196,7 @@ static void reset(Ctx *c) {
 int main(void) {
   uint32_t A;
   setup(0);
-  if (getenv("TEST_RASTER_THREAD") && atoi(getenv("TEST_RASTER_THREAD"))) xenos_gld_app_raster_thread = 1;   /* r48 */
+  if (getenv("TEST_RASTER_THREAD")) xenos_gld_app_raster_thread = atoi(getenv("TEST_RASTER_THREAD"));   /* r48; r48c: 2 the pipeline */
   makeCtx(&ctxA); makeCtx(&ctxB);
   A = addr(ctxA.record);
 
@@ -405,7 +408,12 @@ int main(void) {
   failSubmit = 1;
   for (int f = 0; f < 10; f++) { clear(&ctxA); triangles(&ctxA, 1); flush(&ctxA); }
   failSubmit = 0;
-  expect(submits == 1 && xenos_gld_app_failures() == 1 && stockCalls(XR_SLOT_TRIANGLES, A) == 9, "a failed submit: Apple's from then on",
+  /* r48c: under `raster pipeline` the failure is seen when the queue's thread has built: up to one frame later, that frame tried
+     too or withheld (1 or 2 submits, 8 or 9 of Apple's, by the threads' timing); one failure either way */
+  expect(xenos_gld_app_raster_thread == 2 ? submits >= 1 && submits <= 2 && xenos_gld_app_failures() == 1 &&
+                                            stockCalls(XR_SLOT_TRIANGLES, A) >= 8 && stockCalls(XR_SLOT_TRIANGLES, A) <= 9
+                                          : submits == 1 && xenos_gld_app_failures() == 1 && stockCalls(XR_SLOT_TRIANGLES, A) == 9,
+         "a failed submit: Apple's from then on",
          (long)submits, (long)stockCalls(XR_SLOT_TRIANGLES, A));
 
   /* 9. A1b, "textures on": a textured frame whose container cannot be read (id 0, then a container of zeros) stays Apple's;

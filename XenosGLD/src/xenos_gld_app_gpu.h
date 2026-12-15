@@ -85,8 +85,9 @@ typedef struct {
   int fullScreen;                    /* r46v: "fullscreen on" or "fullscreen N" (attach at the N-th GPU frame; on = 1): GPU frames shown on the whole screen through XenosGPU's full-screen
                                         attach (an administrator client, the test keys on); default off */
   int hideWindow;                    /* r47a: "hide window" (default off): the program's windows ordered out while shown on the whole screen */
-  int rasterThread;                  /* r48 (decisions 63 (3b), 64): "raster thread" (default off): the drawings' raster on a thread of
-                                        its own (xenos_raster_queue); a refusal found late skips the frame (counted, logged) */
+  int rasterThread;                  /* r48 (decisions 63 (3b), 64): "raster thread" (1; default off): the drawings' raster on a thread
+                                        of its own (xenos_raster_queue); a refusal found late skips the frame (counted, logged);
+                                        r48c "raster pipeline" (2): the frame's begin, end, build and capture on it too */
   int presentThread;                 /* r46z (decision 61 (iii)): "present thread" (default off): copy and Present on a helper thread */
   int depthShadow;                   /* r20: "depth shadow" */
   int depthGpu;                      /* r46: "depth gpu": depth frames on the GPU without Apple's shadow (XgaHooks.depthGpu) */
