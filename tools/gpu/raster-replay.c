@@ -114,6 +114,7 @@ int main(int argc, char **argv) {
   uint32_t endAnswer = 0, endBatches = 0, endVertices = 0, endTextures = 0, endTextureBytes = 0;
   const uint32_t partWords = argc > 2 ? (uint32_t)strtoul(argv[2], NULL, 10) : 7680;
   const int plays = argc > 3 ? atoi(argv[3]) : 20;
+  const int callsOnly = getenv("RASTER_REPLAY_CALLS_ONLY") != NULL && atoi(getenv("RASTER_REPLAY_CALLS_ONLY")) != 0;   /* G5 against Xbox */
   Call *call = NULL;
   uint8_t *file;
   double bestCalls = 1e30, bestBuild = 1e30;
@@ -240,6 +241,7 @@ int main(int argc, char **argv) {
     }
     if (t1 - t0 < bestCalls) bestCalls = t1 - t0;
     if (raster.reason != XR_OK) { if (play == 0) printf("the frame was refused: no build\n"); continue; }
+    if (play > 0 && callsOnly) continue;             /* RASTER_REPLAY_CALLS_ONLY=1: the build once, then the calls alone */
     raster.bands = 0;
     if (!xenos_raster_plan(&raster, &plan)) { if (play == 0) printf("no plan: no build\n"); continue; }
     memset(&m, 0, sizeof m);

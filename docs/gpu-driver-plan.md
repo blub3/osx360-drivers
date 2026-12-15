@@ -201,9 +201,45 @@ Newest first.
   - r46z (`f7ba2d3`): the frame's last GPU wait, the copy and the Present run on a helper thread, under gpusys's three
     rules.
   - The raster is now 49 % of the game's thread.
-- **Next step:** a play-safe hide (the GLD orders the game's window out while attached, and the app keeps the keyboard).
-  Then row 183, the play run, with all three, on the owner's word. Then the raster's next cuts (strips, vertex read)
-  toward 30 fps.
+- **Row 186** (r47a `ce96571`, conf `hide window`: the GLD orders the game's window out while shown): PASS.
+  - Median 68 ms (73 over frames 300 to 1260, as row 185); `glsSwapBuffers` 0.3 % of samples.
+  - At 45 s Quake3 was frontmost and visible: the keyboard stays with the game.
+  - The window came back at the attach's one end and went out again at the re-attach. Below row 48 the frames are byte
+    for byte row 185's.
+- **G5 against Xbox** (the owner's question, 20:2x): the same raster-replay binary (built on the G5, 10.4u SDK, md5
+  cb769b56) on the same recorded frame (frame 50, `lod gpu`, calls only: `RASTER_REPLAY_CALLS_ONLY=1`).
+  - Time for one frame's calls, best of plays: G5 6.30 ms (200 plays, twice); Xbox 19.61 ms (100 plays, twice, ft3,
+    one processor's time). The typical ratio is 3.1.
+  - Profiles: G5 `sample` 8,440 samples; Xbox Tiger's `sample` 952.
+
+  | Part | G5 ms | Xbox ms | Ratio | Xbox ms above 3.1 x G5 |
+  | --- | --- | --- | --- | --- |
+  | vertex read (read_vertex, real) | 0.53 | 2.82 | 5.3 | +1.16 |
+  | state compare (memcmp) | 0.36 | 1.71 | 4.8 | +0.59 |
+  | texture state read (texture_read, keepContainer) | 0.75 | 2.66 | 3.6 | +0.33 |
+  | position rounding (grid) | 0.52 | 1.57 | 3.0 | -0.04 |
+  | raster draw, own code | 0.95 | 2.90 | 3.1 | -0.05 |
+  | strips (stripsTake, rowsFrom, vertexRows) | 0.70 | 1.96 | 2.8 | -0.22 |
+  | the rest | 0.54 | 1.34 | 2.5 | -0.35 |
+  | memory copy and clear | 0.56 | 1.09 | 2.0 | -0.65 |
+  | texture check and choice | 1.39 | 3.56 | 2.6 | -0.77 |
+
+  - What I suspect (not proven):
+    - Vertex read: a word stored and loaded again as a float (load-hit-store on an in-order core), and float-to-double
+      conversions.
+    - `memcmp`: Tiger's byte-wise libc compare of the batch keys, short and full of branches.
+    - Texture state read: loads scattered over GLEngine's texture objects (cache misses).
+  - In the game (row 186's sample, 884 samples, 68 ms median):
+    - `xenos_raster_draw` is 46.7 %, about 32 ms: 1.6 times the replay's 19.6 ms. Our data loses the caches to the game
+      and GLEngine.
+    - The rest of the GLD's hooks are 28 %, about 19 ms: the build, `putVertex`, the state reads, `mach_msg`.
+      `gettimeofday` for `times on` is about 3.8 %, about 2.5 ms.
+    - Outside our hooks (the game, GLEngine): 25 %, about 17 ms.
+  - So the per-function excesses together are only about 2 ms. The larger potential is the 12 ms the raster loses inside
+    the game (working set, cache), the 3.6 ms of texture check and choice per drawing, and `times on` in play.
+- **Next step:** the cuts in this order: the vertex read without a store and reload; the batch compare word by word
+  instead of `memcmp`; the texture state read once per container per frame. Each measured by replay (G5 and Xbox) and then
+  in a row. Then row 183 (play) re-frozen with r47a, `lod gpu`, `present thread` and `hide window`, without `times on`.
 
 ### 2026-12-15 17:10–17:50: r46r, r46s, the frame recorder, fs-probe, the one-GLD plan (decision 56)
 
