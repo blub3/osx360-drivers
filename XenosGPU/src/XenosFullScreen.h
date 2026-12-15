@@ -127,11 +127,13 @@ struct XenosFullScreen {
   Step next(uint32_t now, bool ringDrained, bool fenceDone) {
     if (!on) return None;
     if (returning) {
-      if (now - returnStart >= returnLimit) return ForceOff;
+      // Signed: the watchdog's end stamps returnStart after the tick read its own now (row 173's stall, 12-15 17:44:
+      // unsigned, the difference wrapped and the way back was forced at once). Both limits are far below 2^31 ticks.
+      if ((int32_t)(now - returnStart) >= (int32_t)returnLimit) return ForceOff;
       if (!pending) return ringDrained ? Record : None;
       return fenceDone ? Flip : None;
     }
-    if (now - lastPresent >= watchdog) return Watchdog;
+    if ((int32_t)(now - lastPresent) >= (int32_t)watchdog) return Watchdog;
     if (!pending || !fenceDone) return None;
     if (!ready) {
       ready = true;

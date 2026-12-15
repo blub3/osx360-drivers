@@ -117,6 +117,20 @@ int main() {
   fs.recorded(2);
   check(fs.next(now + 250 * T, true, false) == XenosFullScreen::ForceOff, "forced: at 250 ms, a step pending");
 
+  // The kernel's order (row 173's stall): the tick reads now, the watchdog's end stamps a later time, the same tick
+  // asks next() with its older now. The way back must record, not force; and a present stamped after the tick's now
+  // must not fire the watchdog.
+  now = 0xFFFFFFFFu - 2 * T;
+  fs.attach(kDesktop, kSecond, now - 3000 * T, 3000 * T, 200 * T, false);
+  check(fs.next(now, true, false) == XenosFullScreen::Watchdog, "kernel order: the watchdog");
+  fs.end(now + 5 * T);
+  check(fs.next(now, true, false) == XenosFullScreen::Record, "kernel order: the end stamped later records, not forced");
+  check(fs.next(now + 5 * T + 199 * T, false, false) == XenosFullScreen::None, "kernel order: not forced before 200 ms");
+  check(fs.next(now + 5 * T + 200 * T, false, false) == XenosFullScreen::ForceOff, "kernel order: forced at 200 ms");
+  fs.attach(kDesktop, kSecond, now, 3000 * T, 200 * T, false);
+  check(fs.present(1, 1, now + 3 * T) == XenosFullScreen::OK && fs.next(now, true, false) == XenosFullScreen::None,
+        "kernel order: a present stamped later is no watchdog");
+
   // The compare.
   uint32_t words[16];
   fs.attach(kDesktop, kSecond, 0, 3000 * T, 200 * T, true);
