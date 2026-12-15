@@ -104,6 +104,7 @@ typedef struct {
 static TexSlot gTex[3];
 static int gCount;                           /* r46n: `count on`: C's limit raised, a frame over one submission skipped */
 static unsigned gCountOver, gCountMost;
+static uint32_t gPartWords = kXenosCheckMaxWords;   /* r46p (A2): one submission's words, as the GLD takes it from the kernel */
 static int gMany;                            /* r45: the many-drawings phase (a game's frame: hundreds of drawings) */
 static uint32_t gAliases;                    /* r45: texture ids per slot (0: one), each a texture of its own to the raster */
 static uint32_t gTexCount;
@@ -885,12 +886,12 @@ static const char *frame(uint32_t width, uint32_t height, uint32_t seed) {
   if (gCount) {                                          /* r46n: as the glue under `count on` */
     const uint32_t fullest = xenos_raster_fullest_strip(&gRaster);
     if (fullest > gCountMost) gCountMost = fullest;
-    if (fullest > XR_PART_WORDS) { gCountOver++; return NULL; }
+    if (fullest > gPartWords) { gCountOver++; return NULL; }
   }
   {                                                      /* r45 C: the strips as counted */
     const uint32_t fullest = xenos_raster_fullest_strip(&gRaster);
     if (fullest > gFullest) gFullest = fullest;
-    expect(fullest <= XR_PART_WORDS, "r45 C: every strip fits a submission", fullest, XR_PART_WORDS);
+    expect(fullest <= gPartWords, "r45 C: every strip fits a submission", fullest, gPartWords);   /* r46p: the part size */
     for (uint32_t k = 0; k < gRaster.strips; k++)   /* r46: the bound of a strip's own words holds at the frame's end */
       expect(xenos_raster_strip_count(&gRaster, k) <= gRaster.strip[k].words + gRaster.stripOwnMost[k], "r46: stripOwn within its bound",
              xenos_raster_strip_count(&gRaster, k), gRaster.strip[k].words + gRaster.stripOwnMost[k]);
@@ -915,7 +916,7 @@ static const char *frame(uint32_t width, uint32_t height, uint32_t seed) {
     XenosCmd warm;
     uint32_t b0 = 0, keepable = 0, placed = 0;
     xtp_place(&gPlaceState, &gRaster, m.textureGpu, m.textureBytes);
-    xenos_cmd_init(&warm, gMemory + kCommandOffset / 4, kXenosCheckMaxWords);
+    xenos_cmd_init(&warm, gMemory + kCommandOffset / 4, gPartWords);
     xenos_raster_build_part(&gRaster, &m, &warm, &b0);
     const int uploaded = (int)xenos_raster_build_uploaded;
     xtp_done(&gPlaceState, uploaded);
@@ -955,13 +956,13 @@ static const char *frame(uint32_t width, uint32_t height, uint32_t seed) {
     gLastFrames++;
   }
   XenosCmd cmd;
-  xenos_cmd_init(&cmd, gMemory + kCommandOffset / 4, kXenosCheckMaxWords);   /* one submission, as the GLD's buffers */
+  xenos_cmd_init(&cmd, gMemory + kCommandOffset / 4, gPartWords);   /* one submission, as the GLD's buffers */
   uint32_t words = xenos_raster_build(&gRaster, &m, &cmd);
   if (words == 0 && !(cmd.overflow && (gTexturing || gBackground))) return "build";
   /* Several submissions (xenos_raster_build_part): a frame longer than one, and every second frame of two bands or more cut
      on purpose, its first part given the least room it builds in (so it holds one band), the split tested on plain frames too. */
   int split = words == 0;
-  uint32_t firstCapacity = kXenosCheckMaxWords;
+  uint32_t firstCapacity = gPartWords;
   if (split) gTexSplit++;
   else if (plan.bands > 1 && seed % 2 == 0) {
     /* The first part's room: halfway between the least that holds one band and the least that holds them all, so it holds
@@ -1020,7 +1021,7 @@ static const char *frame(uint32_t width, uint32_t height, uint32_t seed) {
   while (band < plan.bands) {
     const uint32_t from = band;
     if (split) {
-      xenos_cmd_init(&cmd, gMemory + kCommandOffset / 4, parts ? kXenosCheckMaxWords : firstCapacity);
+      xenos_cmd_init(&cmd, gMemory + kCommandOffset / 4, parts ? gPartWords : firstCapacity);
       words = xenos_raster_build_part(&gRaster, &m, &cmd, &band);
       if (words == 0 && cmd.overflow && (gTexturing || gBackground)) {    /* one band longer than a submission */
         gTexBandTooLong++;
@@ -1036,7 +1037,7 @@ static const char *frame(uint32_t width, uint32_t height, uint32_t seed) {
           band = 0;
           parts = 0;
           resolves = 0;
-          firstCapacity = kXenosCheckMaxWords;
+          firstCapacity = gPartWords;
           memset(gModel.owner, 0, sizeof gModel.owner);   /* the new plan places colour and depth anew in EDRAM */
           continue;
         }
@@ -1075,7 +1076,7 @@ static const char *frame(uint32_t width, uint32_t height, uint32_t seed) {
     }
   for (uint32_t at = gPictureOffset / 4096; at < (gPictureOffset + plan.destBytes + 4095) / 4096 && at < sizeof gModel.dirty; at++)
     if (gModel.dirty[at]) return "the picture not made visible to the CPU";
-  if (firstCapacity < kXenosCheckMaxWords && parts != plan.bands) return "a part on purpose with more than one band";
+  if (firstCapacity < gPartWords && parts != plan.bands) return "a part on purpose with more than one band";
   if (parts > gMostParts) gMostParts = parts;
   gChainFetches += gModel.chainFetches;
   gFrames++;
@@ -1705,6 +1706,29 @@ int main(void) {
         expect(gCountOver == refusedBefore && gCountOver > 0, "r46n: the frames over are those refused without it", gCountOver, refusedBefore);
         expect(gFrames - framesCount == 24 - gCountOver, "r46n: every other frame compared", gFrames - framesCount, 24 - gCountOver);
         expect(gStillTooLong == stillCount, "r46n: none too long at build", gStillTooLong - stillCount, 0);
+      }
+      {
+        /* r46p (A2): the same 24 game frames with a kernel that takes 7,680 words (gs1): C's limit and the parts that size;
+           none refused as too long, every frame built and compared */
+        const unsigned longA2 = gTooLong, framesA2 = gFrames, stillA2 = gStillTooLong, moreA2 = gMoreBands;
+        gPartWords = kXenosCheckLimitWords; xenos_raster_strip_limit = kXenosCheckLimitWords;
+        gTexturing = gMany = xenos_raster_rgb_shared = xenos_raster_keep_constants = 1;
+        gUploadsOnce = xenos_raster_convert_blocks = gPlace = 1;
+        gAliases = 40;
+        for (uint32_t seed = 1; seed <= 24; seed++) {
+          const char *problem = frame(640, 480, 14000 + seed);
+          if (problem) printf("  A2 640x480 seed %u: %s\n", 14000 + seed, problem);
+          expect(problem == NULL, "r46p: a game's frame at 7680 words", 14000 + seed, 0);
+        }
+        gPartWords = kXenosCheckMaxWords; xenos_raster_strip_limit = XR_PART_WORDS;
+        gTexturing = gMany = xenos_raster_rgb_shared = xenos_raster_keep_constants = 0;
+        gUploadsOnce = xenos_raster_convert_blocks = gPlace = 0;
+        gAliases = 0;
+        printf("r46p A2 at %u words: game frames compared %u of 24, refused as too long %u, too long at build %u, planned again with "
+               "more bands %u\n", (unsigned)kXenosCheckLimitWords, gFrames - framesA2, gTooLong - longA2, gStillTooLong - stillA2,
+               gMoreBands - moreA2);
+        expect(gTooLong == longA2 && gFrames - framesA2 == 24 && gStillTooLong == stillA2, "r46p: every game frame at 7680 words whole",
+               gTooLong - longA2, gFrames - framesA2);
       }
     }
     printf("GL_CLAMP on the GPU (r42): drawings taken with GL_CLAMP and a linear filter %u, in %u frames; frames compared %u, "

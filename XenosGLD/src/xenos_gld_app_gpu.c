@@ -26,7 +26,9 @@
 /* r45 C: the recorder counts its bands against one submission's words */
 typedef char xenosPartWordsCheck[XR_PART_WORDS == kXenosCheckMaxWords ? 1 : -1];
 enum { kCountLimit = 1u << 20 };   /* r46n: C's limit under `count on`: no band of a frame comes near it */
-enum { kCommandBytes = kXenosCheckMaxWords * 4, kVertexBytes = XR_GPU_VERTEX_BYTES, kConfMax = 64 << 10, kWaitMS = 1000 };
+static uint32_t partWords = XR_PART_WORDS;   /* r46p (A2, conf `submit kernel`): one submission's words, from the kernel */
+enum { kCommandBytes = kXenosCheckLimitWords * 4,   /* r46p: room for the most words a kernel takes (A2) */
+       kVertexBytes = XR_GPU_VERTEX_BYTES, kConfMax = 64 << 10, kWaitMS = 1000 };
 
 /* window (r23, 2026-12-14): a window drawable (0x50), whose colour buffer is Apple's own memory, found at every frame from
    GLEngine's context (refreshWindow); windowState: 0 not looked at yet, 1 found, -1 refused (each change logged once) */
@@ -275,6 +277,11 @@ static int ready(uint32_t pictureBytes) {
       else xenos_close(&client);
     }
     note("app client", clientState == 1, 0);
+    if (clientState == 1 && conf.submitKernel) {      /* r46p (A2): the kernel's XenosGPUSubmitWords, 4,096 without it */
+      partWords = xenos_submit_words(&client);
+      if (!conf.count) xenos_raster_strip_limit = partWords;
+      note("app submit words", partWords, xenos_raster_strip_limit);
+    }
   }
   if (clientState != 1) return 0;
   if (picture.size < pictureBytes) {
@@ -334,10 +341,10 @@ static int draw(uint32_t context, XenosRaster *r) {
       if (w > most) { most = w; at = k; }
     }
     {
-      const uint32_t w[7] = {context, countFrames++, most, at, r->strips, r->batches, most > XR_PART_WORDS};
+      const uint32_t w[7] = {context, countFrames++, most, at, r->strips, r->batches, most > partWords};
       if (say) say('D', "app count", w, 7);
     }
-    if (most > XR_PART_WORDS) {
+    if (most > partWords) {
       last.valid = 0;                                  /* the drawable keeps the last picture, but no frame of it is known */
       result = 0;
       goto done;
@@ -382,7 +389,7 @@ static int draw(uint32_t context, XenosRaster *r) {
     const uint32_t from = band;
     XenosCmd cmd;
     uint32_t words;
-    xenos_cmd_init(&cmd, (uint32_t *)work.cpu, kXenosCheckMaxWords);
+    xenos_cmd_init(&cmd, (uint32_t *)work.cpu, partWords);   /* r46p */
     if (conf.times) t0 = nowMicroseconds();
     words = xenos_raster_build_part(r, &m, &cmd, &band);
     written |= (int)xenos_raster_build_uploaded;

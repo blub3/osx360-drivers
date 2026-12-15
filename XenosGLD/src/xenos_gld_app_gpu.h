@@ -65,6 +65,9 @@ typedef struct {
                                         (xenos_texture_place: a level already converted there is not converted again) */
   uint32_t capture[4], captures;     /* r46: "capture N" (up to 4 lines): the drawable written to /var/tmp at frame N's end */
   int copyBlock;                     /* r46: "copy pixel|block" (0, 1; default pixel): xenos_app_copy_picture_blocks */
+  int submitKernel;                  /* r46p (A2): "submit kernel|fixed" (default fixed): one submission's words from the kernel's
+                                        XenosGPUSubmitWords (xenos_submit_words: 4,096 to 7,680; 4,096 without it), C's limit
+                                        the same (not under count on); fixed: 4,096 */
   int count;                         /* r46n: "count on|off" (default off): C refuses no frame as too long; each GPU frame's
                                         bands counted to its end ("app count"); a frame with a band over XR_PART_WORDS is not
                                         drawn (the drawable keeps the last picture for that frame) */

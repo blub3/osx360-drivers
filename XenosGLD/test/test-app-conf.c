@@ -144,6 +144,15 @@ int main(void) {
          "r46: margin 1 a bad line", (long)c.badLine, 3);
   expect(xenos_app_conf_parse("program /Users/Shared/gl-check\nrows top\nmargin 65\n", P, &c) == XAC_BAD_LINE && c.badLine == 3,
          "r46: margin 65 a bad line", (long)c.badLine, 3);
+  /* r46p: submit fixed by default, kernel and fixed taken, anything else a bad line */
+  expect(xenos_app_conf_parse("program /Users/Shared/gl-check\nrows top\n", P, &c) == XAC_OK && c.submitKernel == 0, "r46p: submit fixed by default",
+         (long)c.submitKernel, 0);
+  expect(xenos_app_conf_parse("program /Users/Shared/gl-check\nrows top\nsubmit kernel\n", P, &c) == XAC_OK && c.submitKernel == 1,
+         "r46p: submit kernel", (long)c.submitKernel, 1);
+  expect(xenos_app_conf_parse("program /Users/Shared/gl-check\nrows top\nsubmit kernel\nsubmit fixed\n", P, &c) == XAC_OK && c.submitKernel == 0,
+         "r46p: submit fixed", (long)c.submitKernel, 0);
+  expect(xenos_app_conf_parse("program /Users/Shared/gl-check\nrows top\nsubmit 7680\n", P, &c) == XAC_BAD_LINE && c.badLine == 3,
+         "r46p: submit 7680 a bad line", (long)c.badLine, 3);
   /* r46n: count off by default, on and off taken, anything else a bad line */
   expect(xenos_app_conf_parse("program /Users/Shared/gl-check\nrows top\n", P, &c) == XAC_OK && c.count == 0, "r46n: count off by default",
          (long)c.count, 0);
