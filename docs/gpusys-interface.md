@@ -344,6 +344,11 @@ kernel but not rebuilt into the tools makes the precheck and the kernel disagree
 and five registers written after, the mode the checker assumes (section 5.5). Every builder in libxenos and the GLD
 relies on it (for example every fetch constant set again in every batch). A kernel change of the prefix or suffix
 changes what every batch finds [inferred].
+The desktop GLD's 2D path also relies on the display state's shaders. Its textured draws load only a pixel shader, so
+the first one in a batch runs on the vertex shader and `SQ_PROGRAM_CNTL` that `initDisplayState` left (section 12,
+answer 2) [inferred].
+**Rule for `gpusys` (the lead, 2026-12-15):** a kernel change does not touch the display state or its shaders unless
+`gpu` has agreed to it. A1 (`gs1`) changes neither; it only counts the display state's words.
 
 **E4. EDRAM does not survive between submissions; a band is one submission.** The 15 ms present overwrites EDRAM from
 base 0 whenever the ring is empty (section 5.5). So a 32-row strip that needs more than 4,096 words cannot be drawn on

@@ -10,6 +10,95 @@ and `xenos_types.h`, the archive's plist keys of the two Xenos kexts, and `docs/
 
 Newest first. Clock times from `date`.
 
+## 2026-12-15, 10:32 to 10:43: the lead's three conditions for the room wait; branch `gpusys/a1-submit-words`
+
+- Condition 1 (the room wait a commit of its own). `gpusys/gs1` is pushed and is not rewritten. The new branch
+  `gpusys/a1-submit-words` from `28eff66` has:
+  - `e3ee005` A1 without the room wait (host: test-submit-limit 20 checks PASS);
+  - `9e19eea` the room wait, with a log line for the first 10 waits ("XenosGPU: ring room: wait N: P polls of 10 us
+    for W words, room came" or "no room, busy"); test-submit-limit 25 checks PASS;
+  - `86c7414` the tool with `--fences`, `gs1-batch.h`, `test-gs1-batch.c` and `gs1-part0.sh`;
+  - then this log and the E3 rule.
+  Against `gpusys/gs1`'s kernel the only difference is that log line (`XenosGPU_Ring.cpp`).
+- Condition 2 (callers of the three debug paths, read at `82bced8`):
+  - Only `tools/gpu/xenos-gpu.c` calls them, by hand; no script calls them.
+    - `fence [N]` waits up to 1 s for each fence before the next; on an error it prints the code and exits 1.
+    - `mem test` does a GPU write, a fence and a wait per step; an error counts as a FAIL of that step. Its two
+      refused writes outside the heap never reach the ring.
+    - `hang confirm` runs alone; on an error it prints and exits 1.
+  - Each keeps at most 6 of its own words in the ring and waits for them. Behind 4,096 words 3,719 are free, behind
+    7,680 words 135, so none can get `kIOReturnBusy` in today's use. None retries.
+  - The health check's GPU suite (`xenos-test status` and `run all`, `xenos-gpu mem stats`) uses the GPU client and the
+    debug Statistics only.
+- Condition 3: `gs1-submit --fences` (root).
+  - Per round: a 7,680-word batch of 34 fills of a 1920 x 1080 surface, then at once 200 debug GPU writes, each
+    followed by a fence.
+  - Pass: every pair accepted (a busy answer is tried again and counted), the fences increasing, all slots written, the
+    surface in the round's last colour, lost 0.
+  - The row says how an overwrite would show. Row 166 gets criteria 11 (the health GPU suite before and after) and 12
+    (the ring test, with at least one "room came" line, or "not reached").
+- `test-gs1-batch`: 6 checks PASS, on this computer and on the G5. The batch is 34 fills of 222 words and 132 NOPs; the
+  check accepts it with the two allocations and refuses it without the surface.
+- G5, load 1.00 at 10:36, from clean:
+  - XenosGPU `1a9afae3892d9d6df0f184266ef4e36b`, 324,492 bytes, no warnings;
+  - G1: 418 imports, the same as `XL3S.MKE`'s (IOLog was already imported).
+  - The tool is `7ba5605ad321789e28e1dc8d737a8f57`, with warnings only in `libxenos/xenos_state.c`. On the G5 it
+    refuses in all three modes (exit 2).
+- `XGS1.MKE` `8721af6e66d8f89929d689a9f8e3ac17`, 493,792 bytes, G5 `~/osx360-build/gpusys/gs1/`:
+  - nine kexts byte-identical; XenosGPU's executable and plist (0.0.6d2, `0aef149c…`) replaced;
+  - `plist-keys.py`: SAME;
+  - the G5's `mkextunpack`: 2 of 20 files differ, the two expected.
+  - The earlier archive `12906cb1…` is kept there as `XGS1-a.MKE`, not for staging.
+- `gs1-part0.sh` (`19bdf761…`) was dry-run behind a fake ssh and desk:
+  - the good answers: PASS, 10 ssh calls, no -n;
+  - without the `--fences` refusal: FAIL 0.6, released;
+  - a quiet claim: no ssh call, no claim.
+- Queue row 166 is revised (10:42). No Xbox look in this block; nothing staged or run.
+
+## 2026-12-15, 10:15 to 10:31: gs1 (A1) built, archive XGS1.MKE, part 0 ready (decision 50; the lead's message, read at 10:15)
+
+- Branch `gpusys/gs1` from `82bced8`; `origin/gpu/xenos-driver` (`8cc2dd2`) has the same kernel files. Worktree
+  `worktrees/drivers-gpusys-gs1`. Commits:
+  - `28eff66` **shared:** `XenosCommandCheck.[ch]`: `kXenosCheckLimitWords` = 7,680, the check refuses above it;
+    `kXenosCheckMaxWords` stays 4,096 (the floor).
+  - `2de9345` XenosGPU:
+    - the display state's ring words counted at the start;
+    - the limit from `XenosSubmitLimit.h` (7,680 with 165 words);
+    - a 30 KiB copy buffer;
+    - the property `XenosGPUSubmitWords` and a kept start line;
+    - a check of each submission's ring words;
+    - a room wait in the debug client's Fence, GPU write and hang test.
+  - `537b732` the tool `gs1-submit` and `gs1-part0.sh`.
+- Found in the code, not in the proposal: the debug client (root) appends to the ring without a drain: Fence 3 words,
+  GPU write 3, hang test 7. Behind a 7,680-word submission only 135 ring words stay free (3,719 behind 4,096). Fixed by
+  the room wait. Told the lead in one line before 10:21 (the G5's clock at the next build).
+- `gpu`'s `tools/gpu/test-command-check.c:100-101` must ask for `kXenosCheckLimitWords + 1`. Measured on the host:
+  - as it is: 175 ok, 1 FAIL;
+  - with that line: 176 ok, as the base.
+  The line goes to `gpu` through the lead.
+- Host:
+  - H1 and H2 PASS (25 checks): 7,681 refused before reading; the limit fits from all 8,192 starts with 165 to 600
+    display words.
+  - H3: 165 words.
+- G5 (`~/osx360-build/gpusys`, load 1.0 to 1.4):
+  - The base `82bced8` builds to `d4c6b686…`, `XL3S.MKE`'s own XenosGPU.
+  - gs1 builds to `8dad1ed6…`, without warnings.
+  - G1: 418 imports, the same as the default's XenosGPU.
+  - G2 PASS with gcc 4.0.1 and 4.2.1.
+  - G3: time per word at 7,680 against 4,096 words 0.93 (NOPs) and 1.00 (register writes, 64 ns a word).
+- `XGS1.MKE` `12906cb1ca1f8a552fb17a23415c97fb`, G5 `~/osx360-build/gpusys/gs1/`, composed with
+  `tools/host/mkext_edit.py`:
+  - nine kexts byte-identical; XenosGPU's executable and plist (CFBundleVersion 0.0.6d1) replaced;
+  - `plist-keys.py`: SAME;
+  - the G5's `mkextunpack`: 2 of 20 files differ, the two expected.
+- `gs1-submit` (`1ab72527…`) refuses without the property (on the G5: exit 2).
+- `gs1-part0.sh` was dry-run behind a fake ssh and desk in seven cases. Queue row 166 is written: part 0, part 1 (the
+  sitting) and part 2 (the way back), with criteria.
+- **A slip, 10:23:** one `ssh xbox true` was sent from a command that listed the archive's versions on the G5, without
+  `desk.sh status` first. It ran nothing else. The desk had been free since platform's release of 10:20 (quiet=no); read
+  at 10:24.
+- Nothing staged, nothing run on the Xbox otherwise.
+
 ## 2026-12-15, 10:09 to 10:14: task 2 revised on the lead's message (gpu's answers, the boundary)
 
 - `docs/gpusys-larger-submission.md`, revised:
@@ -60,11 +149,13 @@ Newest first. Clock times from `date`.
 
 ## Next step
 
-Wait for the lead's word: is decision 50 (a), "A1 is built now", the word to build, or does the message's "build
-nothing before my word" stand? With the word, do the following on a new branch `gpusys/a1-submit-words` from the latest
-`gpu/xenos-driver`:
-1. A1's steps 1 to 5 (proposal, section 7), with the step of `gpu`'s checker test agreed with `gpu`.
-2. H1 to H4 on the host, G1 to G3 on the G5.
-3. The submission test tool in `XenosGPU/test/`.
-4. `XGS1.MKE` by the composition rule.
-5. Part 0 under a claim in the lead's slot.
+Wait for the lead's slot for part 0 of queue row 166, then run `XenosGPU/test/gs1-part0.sh --run` from a frozen copy
+(branch `gpusys/a1-submit-words`). Before the sitting:
+- write part 1's run script and dry-run it behind a fake ssh. It covers: health with the GPU suite, `ioreg`, the start
+  lines, `gs1-submit 1000`, `sudo gs1-submit --fences 5`, health again, and `system.log`'s refused, hang, stall and
+  "ring room:" lines, plus `vm_stat`.
+
+Also open:
+- the client's half of section 6 (`xenos_open` reads `XenosGPUSubmitWords`, `xenos_submit_words()`); the lead allows it
+  to land first;
+- `gpu`'s two lines in `tools/gpu/test-command-check.c:100-101`, sent to the lead.
