@@ -22,11 +22,33 @@ static const char *const names[XR_REASONS] = {
 
 const char *xenos_raster_name(XenosRasterReason reason) { return reason < XR_REASONS ? names[reason] : "?"; }
 
+/* r47b (G5 against Xbox, 12-15: memcmp 4.8 times the G5's time against 3.1 for all): the batch's parts, each a whole number of
+   words and zeroed before they are filled (no stray padding), compared word by word, inline; the same answer as memcmp's == 0 */
+typedef uint32_t __attribute__((may_alias)) XrWord;
+static inline int sameWords(const void *a, const void *b, size_t bytes) {
+  const XrWord *x = (const XrWord *)a, *y = (const XrWord *)b;
+  size_t i, n = bytes / 4;
+  if (bytes % 4 || ((uintptr_t)a | (uintptr_t)b) % 4) return !memcmp(a, b, bytes);
+  for (i = 0; i < n; i++) if (x[i] != y[i]) return 0;
+  return 1;
+}
+
+#if defined(__BIG_ENDIAN__) && __BIG_ENDIAN__
+typedef float __attribute__((may_alias)) XrNativeFloat;   /* r47b: GLEngine's words are this processor's floats */
+#endif
 static float real(const uint8_t *p) {
-  const uint32_t word = xgs32(p);
-  float value;
-  memcpy(&value, &word, 4);
-  return value;
+#if defined(__BIG_ENDIAN__) && __BIG_ENDIAN__
+  /* r47b (G5 against Xbox, 12-15: the vertex read 5.3 times the G5's time against 3.1 for all): the word put together from
+     bytes and then copied into a float is a store and a load of the same word, slow on the Xbox's in-order core; on a
+     big-endian processor an aligned float is loaded as it is (the same value) */
+  if (((uintptr_t)p & 3) == 0) return *(const XrNativeFloat *)p;
+#endif
+  {
+    const uint32_t word = xgs32(p);
+    float value;
+    memcpy(&value, &word, 4);
+    return value;
+  }
 }
 
 void xenos_raster_read_vertex(const uint8_t *v, XenosRasterVertex *out) {
@@ -427,10 +449,10 @@ static XenosRasterReason addBatch(XenosRaster *r, XenosRasterBatch *b, uint32_t 
   if (xenos_raster_rgb_shared && b->textured && b->key.mode1 && b->key.base1 == XF_BASE_RGB && b->key.mode1 != XF_REPLACE && !blackEdge(&b->choice1))
     b->key.base1 = XF_BASE_RGBA;
   last = r->batches ? &r->batch[r->batches - 1] : NULL;
-  if (last && last->first + last->count == first && !memcmp(&last->state, &b->state, sizeof b->state) && last->textured == b->textured &&
-      last->texture == b->texture && !memcmp(&last->choice, &b->choice, sizeof b->choice) && !memcmp(&last->key, &b->key, sizeof b->key) &&
-      !memcmp(last->env, b->env, sizeof b->env) && last->texture1 == b->texture1 &&
-      !memcmp(&last->choice1, &b->choice1, sizeof b->choice1) && !memcmp(last->env1, b->env1, sizeof b->env1)) {
+  if (last && last->first + last->count == first && sameWords(&last->state, &b->state, sizeof b->state) && last->textured == b->textured &&
+      last->texture == b->texture && sameWords(&last->choice, &b->choice, sizeof b->choice) && sameWords(&last->key, &b->key, sizeof b->key) &&
+      sameWords(last->env, b->env, sizeof b->env) && last->texture1 == b->texture1 &&
+      sameWords(&last->choice1, &b->choice1, sizeof b->choice1) && sameWords(last->env1, b->env1, sizeof b->env1)) {
     XenosRasterBatch grown = *last;
     XenosRasterReason why;
     grown.count += count;
@@ -731,12 +753,17 @@ uint32_t xenos_raster_texture_bytes(const XenosRaster *r) { return r->textureByt
    path: VTX_XY_FMT and VTX_Z_FMT 0, W0 is w), and interpolates the colour with perspective correction [guess, not seen on
    hardware]. Its division is not exact, and the hardware cuts positions down to 1/16 pixel, so such a vertex goes 1/64 pixel
    right of and below its grid position: the quotient stays above the grid point and is cut down to it. */
+/* r47b: a float stored into the vertex memory as a float: the same bytes as its bit pattern stored as a word (xenos_float), without
+   a store and a load of the same word (slow on the Xbox's in-order core) and without the call */
+typedef volatile float __attribute__((may_alias)) XrVertexFloat;
+#define XR_PUT_FLOAT(m, word, value) (((XrVertexFloat *)(m)->vertexCpu)[word] = (value))
+
 static void putVertex(const XenosRasterMemory *m, uint32_t index, float p, float x, float y, float z, float rw, const float color[4]) {
   const double w = rw == 1.0f ? 1.0 : 1.0 / rw, nudge = rw == 1.0f ? 0 : 1.0 / 64;
   const float values[8] = {(float)((2 * (x + nudge) - p) / p * w), (float)((p - 2 * (y + nudge)) / p * w), (float)(z * w), (float)w,
                            color[0], color[1], color[2], color[3]};
   uint32_t i;
-  for (i = 0; i < 8; i++) m->vertexCpu[index * 8 + i] = xenos_float(values[i]);
+  for (i = 0; i < 8; i++) XR_PUT_FLOAT(m, index * 8 + i, values[i]);
 }
 
 /* As xenos_band_begin, with a viewport of a power of two P >= the picture's sides: x_clip = (2x - P) / P is exact for
@@ -1034,11 +1061,11 @@ static uint32_t buildPart(const XenosRaster *r, const XenosRasterMemory *m, Xeno
     for (i = 0; i < 6; i++) putVertex(m, i, p, xs[i] * r->width, ys[i] * r->height, r->clearDepth, 1.0f, clear);
     for (i = 0; i < r->vertices; i++) {
       putVertex(m, 6 + i, p, r->vertex[i].x, r->vertex[i].y, r->vertex[i].z, r->vertex[i].w, r->vertex[i].color);
-      m->vertexCpu[uvOffset / 4 + 2 * i] = xenos_float(r->vertex[i].s);
-      m->vertexCpu[uvOffset / 4 + 2 * i + 1] = xenos_float(r->vertex[i].t);
+      XR_PUT_FLOAT(m, uvOffset / 4 + 2 * i, r->vertex[i].s);
+      XR_PUT_FLOAT(m, uvOffset / 4 + 2 * i + 1, r->vertex[i].t);
       if (r->twoUnits) {
-        m->vertexCpu[uv1Offset / 4 + 2 * i] = xenos_float(r->vertex[i].s1);
-        m->vertexCpu[uv1Offset / 4 + 2 * i + 1] = xenos_float(r->vertex[i].t1);
+        XR_PUT_FLOAT(m, uv1Offset / 4 + 2 * i, r->vertex[i].s1);
+        XR_PUT_FLOAT(m, uv1Offset / 4 + 2 * i + 1, r->vertex[i].t1);
       }
     }
     for (i = 0; i < 12; i++) m->vertexCpu[rectOffset / 4 + i] = xenos_float(quad[i]);
