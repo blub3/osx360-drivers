@@ -195,8 +195,11 @@ Newest first.
 - **Next step:** the raster thread is the limit (busy 40 to 50 ms a frame; in the replay draw 18 + build 10 on the Xbox).
   Candidates by expected ms: (a) the build (about 10 ms) on a third thread (the third processor's spare time), a second
   queue stage; (b) the cache loss in the game (draw 33 ms against 18 in the replay); (c) cheaper copies on the game thread
-  (10 %). Measure first which part of the raster thread's 40 to 50 ms is draw and which is build (`times on` already logs
-  the build: read row 194's `app times` lines).
+  (10 %). **Measured in row 194** (medians, frames 300 on): the build on the raster thread 5.2 ms (`app gpu times`), so
+  the drawings take about 35 to 40 ms of its 40 to 50 (the replay: 18 ms for the same frame's drawings on the Xbox). The
+  game thread: 23.3 ms from a frame's first call to its end, 11.9 ms before the first call, 11.1 ms in the end's call (the
+  wait for the raster thread). So (a) moves only about 5 ms; the drawings' 35 ms are the target: their profile in row
+  194's sample.txt (the raster thread's leaves), then the cache loss or a split of the drawings over two threads.
 
 ### 2026-12-15 18:39–19:11: Quake 3 on the whole screen (r46v, r46w; rows 177, 178)
 
