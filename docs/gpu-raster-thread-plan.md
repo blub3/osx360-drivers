@@ -77,3 +77,22 @@ The game and GLEngine reuse their memory after the call returns.
    and the raster thread's time must be measured.
 3. Xbox: a row behind a conf word (`raster thread`, off by default). It is measured against row 187, with byte-for-byte
    pictures below row 48 and 0 late refusals.
+
+## Stage 3: two raster threads on alternate frames (designed 2026-12-15 22:1x, after row 194)
+
+Row 194: the raster thread is busy 40 to 50 ms a frame (build 5.2 ms of it), the game thread about 23 ms. Two raster
+threads, each with its own queue and its own XenosRaster, take alternate frames; the builds are submitted in frame order.
+
+- **Audit (done):** while drawing, xenos_raster writes no global but `xenos_raster_refused_z/w` (a statistic on a
+  refusal); the shader tables (xenos_fragment_shader) are filled lazily only in the build, which runs in app_gpu's draw()
+  under its lock; the texture cache (`r->textureCache`) is per XenosRaster. So two frames can be drawn at once.
+- **Queue:** the file's statics become a struct, two instances; the game thread selects the current one
+  (`xenos_raster_queue_select(i)`); each player gets its own; drain and pending cover both.
+- **Glue (conf `raster pair`, value 3):** AppContext gets two frames; each GPU frame's begin picks the next queue and frame
+  (alternating); the callbacks get {x, frame} slots instead of x. Every queued end takes a sequence number on the game thread;
+  endOnPlayer waits until all earlier sequence numbers are submitted (or skipped as late), then submits and advances it.
+  So every queued end advances the sequence, refused or not. appleDrew and every sync path settle both queues first.
+  `queue_ahead(1)` per queue: the game thread is at most two frames ahead.
+- **Proof:** the replay with two players (RASTER_REPLAY_THREAD=3; the same hashes for every play), test-gld-app with
+  TEST_RASTER_THREAD=3, then a row on the speed conf. Expected 46 -> 30 to 35 ms (the game thread's work and the shared L2
+  the limit).
