@@ -199,6 +199,7 @@ static uint32_t pictureSumOf(uint32_t context) {
 /* r46 (conf `capture N`): at frame N's end the drawable's rows as they are in memory, to
    /var/tmp/xenos-capture.<pid>.<frame>.raw: "XCAP", width, height, row bytes (big-endian words), then height rows of width
    ARGB words (the drawable's first row first); a line "app capture" says it (context, frame, width, height, bytes written) */
+static void presentIdle(void);                       /* r46z */
 static void captureHook(uint32_t context, uint32_t frame) {
   Drawable *d;
   uint32_t i, k, written = 0, head[4], w = 0, h = 0;
@@ -212,6 +213,7 @@ static void captureHook(uint32_t context, uint32_t frame) {
     if (conf.capture[k] == frame) break;
   if (k == conf.captures) return;
   pthread_mutex_lock(&lock);
+  presentIdle();                                     /* r46z: the picture drawn and shown */
   if (fsState == 1 && last.valid && last.context == context) {
     /* r46w: on the whole screen the drawable is not written: the GPU picture just shown (tiled, rows top) instead */
     const XenosBuffer *shown = conf.backgroundLast ? &pictureOld : &picture;
@@ -366,7 +368,7 @@ static int ended(uint32_t why) {
 }
 
 /* r46v: picture (the frame just drawn, tiled ARGB, width x height, rows top) onto the full screen; 1 if presented */
-static int fullScreenFrame(uint32_t width, uint32_t height) {
+static int fullScreenFrame(uint32_t pictureGpu, uint32_t width, uint32_t height) {
   Xenos2DSurface src, dst;
   Xenos2DScratch scratch;
   Xenos2DOp op[3];
@@ -388,7 +390,7 @@ static int fullScreenFrame(uint32_t width, uint32_t height) {
     fsState = 1;
     note("app fullscreen attached", fsBack, fsAgain);
   }
-  if (!xenos_2d_surface_init(&src, picture.gpu, width, height) || !xenos_2d_surface_init(&dst, fsBack, kFsWidth, kFsHeight)) return 0;
+  if (!xenos_2d_surface_init(&src, pictureGpu, width, height) || !xenos_2d_surface_init(&dst, fsBack, kFsWidth, kFsHeight)) return 0;
   dst.format = XENOS_2D_SCANOUT;
   inner = width * kFsHeight / height;                /* the frame's shape at the screen's height */
   if (inner > kFsWidth) inner = kFsWidth;
@@ -442,6 +444,55 @@ static int fullScreenFrame(uint32_t width, uint32_t height) {
   return 1;
 }
 
+/* r46z (decision 61 (iii), conf `present thread`): the presenter. On the whole screen with `background last`, the drawing thread
+   submits the frame's last part without waiting and hands it over: this thread waits for its fence, copies the picture onto the
+   screen and presents (gpusys's rules, docs/gpusys-fullscreen-next.md: one presenting thread writes `back`; Present gets the
+   copy's own fence; the next GPU frame draws into the other picture). The drawing thread waits until the presenter is idle before
+   it builds the next frame (the command and vertex memory are reused), before a capture and before the picture's memory changes.
+   The presenter never takes `lock`. */
+static pthread_mutex_t presentLock = PTHREAD_MUTEX_INITIALIZER;
+static pthread_cond_t presentChange = PTHREAD_COND_INITIALIZER;
+static int presentState;                             /* 0 not started, 1 running, -1 refused */
+static int presentBusy;
+static uint32_t presentSequence, presentPicture, presentWidth, presentHeight, presentHanded, presentLate;
+
+static void *presenter(void *unused) {
+  (void)unused;
+  for (;;) {
+    uint32_t sequence, pictureGpu, width, height, completed = 0, elapsed = 0;
+    pthread_mutex_lock(&presentLock);
+    while (!presentBusy) pthread_cond_wait(&presentChange, &presentLock);
+    sequence = presentSequence; pictureGpu = presentPicture; width = presentWidth; height = presentHeight;
+    pthread_mutex_unlock(&presentLock);
+    if (xenos_wait(&client, sequence, kWaitMS, &completed, &elapsed) != KERN_SUCCESS || completed < sequence)
+      note("app present wait failed", sequence, completed);
+    else if (!fullScreenFrame(pictureGpu, width, height))
+      presentLate++;                                 /* not shown (an end, a refusal): its note says why */
+    pthread_mutex_lock(&presentLock);
+    presentBusy = 0;
+    pthread_cond_broadcast(&presentChange);
+    pthread_mutex_unlock(&presentLock);
+  }
+  return NULL;
+}
+
+static void presentIdle(void) {
+  if (presentState != 1) return;
+  pthread_mutex_lock(&presentLock);
+  while (presentBusy) pthread_cond_wait(&presentChange, &presentLock);
+  pthread_mutex_unlock(&presentLock);
+}
+
+static int presentStart(void) {
+  if (presentState == 0) {
+    pthread_t t;
+    presentState = pthread_create(&t, NULL, presenter, NULL) == 0 ? 1 : -1;
+    if (presentState == 1) pthread_detach(t);
+    note("app present thread", presentState == 1, 0);
+  }
+  return presentState == 1;
+}
+
 static int draw(uint32_t context, XenosRaster *r) {
   uint32_t tBuild = 0, tWait = 0, parts = 0, t0 = 0, t1, tAgain = 0, again = 0;
   int placing = 0, written = 0;        /* r46: xtp_place called; the textures not placed converted */
@@ -449,8 +500,9 @@ static int draw(uint32_t context, XenosRaster *r) {
   XenosRasterMemory m;
   Drawable d;
   uint32_t band = 0, sequence = 0, reason = 0, word = 0, completed = 0, elapsed = 0;
-  int result = -1;
+  int result = -1, handOver = 0;
   pthread_mutex_lock(&lock);
+  presentIdle();                                     /* r46z: the last frame's copy and Present done */
   {
     Drawable *found = findDrawable(context, 0);
     if (found != NULL) refreshWindow(found);
@@ -543,6 +595,11 @@ static int draw(uint32_t context, XenosRaster *r) {
       goto done;
     }
     if (xenos_submit(&client, &work, 0, words, &sequence, &reason, &word) != KERN_SUCCESS) { note("app submit refused", reason, word); goto done; }
+    if (band >= plan.bands && conf.presentThread && conf.fullScreen && conf.rowsTop && conf.backgroundLast && fsState == 1 && presentStart()) {
+      handOver = 1;                                  /* r46z: the last part's wait is the presenter's */
+      parts++;
+      break;
+    }
     if (xenos_wait(&client, sequence, kWaitMS, &completed, &elapsed) != KERN_SUCCESS || completed < sequence) {
       note("app wait failed", sequence, completed);
       goto done;
@@ -563,7 +620,15 @@ static int draw(uint32_t context, XenosRaster *r) {
     framesTold++;
   }
   if (conf.times) t0 = nowMicroseconds();
-  if (conf.fullScreen && conf.rowsTop && fullScreenFrame(r->width, r->height)) {
+  if (handOver) {                                    /* r46z: the presenter waits, copies and presents */
+    pthread_mutex_lock(&presentLock);
+    presentSequence = sequence; presentPicture = picture.gpu; presentWidth = r->width; presentHeight = r->height;
+    presentBusy = 1;
+    presentHanded++;
+    pthread_cond_broadcast(&presentChange);
+    pthread_mutex_unlock(&presentLock);
+    if (presentHanded % 300 == 0) note("app present handed", presentHanded, presentLate);
+  } else if (conf.fullScreen && conf.rowsTop && fullScreenFrame(picture.gpu, r->width, r->height)) {
     /* r46v: on the whole screen; the drawable is not written (the window behind keeps an older picture) */
   } else if (conf.copyBlock) xenos_app_copy_picture_shared(&plan, picture.cpu, (uint8_t *)(uintptr_t)d.address, d.rowBytes, conf.rowsTop);   /* r46k */
   else xenos_app_copy_picture(&plan, picture.cpu, (uint8_t *)(uintptr_t)d.address, d.rowBytes, conf.rowsTop);
