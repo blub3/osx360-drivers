@@ -10,6 +10,42 @@ and `xenos_types.h`, the archive's plist keys of the two Xenos kexts, and `docs/
 
 Newest first. Clock times from `date`.
 
+## 2026-12-15, 14:50 to 15:08: part 1's script fixed; part 1b (queue row 168) PASS: the 1 ms step is the wait's IOSleep(1)
+
+- The lead's message of 14:50 (decision 52). `f1f3eae`: part 1's criterion 2 by the tool's own registry read, ioreg a note.
+  Row 166's state set as decision 52 says.
+- `b99b5b4`: `gs1-submit --sizes LIST COUNT` (G5 `a1af15fc…`) and `gs1-part1b.sh` (`29b2d338…`); row 168 written 14:58
+  with criteria and reading rules; dry run behind fakes (the good answers PASS; 4 refusals before any claim; 7 failure
+  cases FAIL in their criterion and release).
+- Ran 15:05:41 to 15:06:37 after gpu's release of row 167 (15:05), on the gs1 boot of 14:40:50 (stallbeacon pid 272),
+  under gpusys's claim; released "gs1 still running"; nothing loaded or unloaded. Kept in `gpusys-work/gs1-part1b-run1/`.
+- All 15 criteria PASS: health before and after; the tool; this boot; the property 7680; 200 of 200 at 4608, 5120,
+  5632 and 6144 words, 1000 of 1000 at 4096 and at 7680, lost 0, no watchdog; 6144 words' median 3469.3 us (part 1:
+  3453.5); no hang line this boot; wired 10200 / 10221; 9 kexts the same.
+- Per size (submit to the wait's return, median; the submit call, median; batches whose kernel wait slept, of all;
+  frames a second; the longest time without a new frame):
+  - 4096: 1695.8; 1684.4; 4 of 1000; 64.6; 30.8 ms
+  - 4608: 2894.8; 1874.4; 164 of 200; 54.8; 33.0 ms
+  - 5120: 3080.9; 2059.0; 186 of 200; 61.1; 30.0 ms
+  - 5632: 3275.1; 2257.3; 162 of 200; 43.5; 61.9 ms
+  - 6144: 3469.3; 2447.1; 187 of 200; 46.7; 52.3 ms
+  - 7680: 4036.7; 3012.3; 1000 of 1000; 22.0; 162.1 ms
+  The kernel's wait, when it slept: 1009 to 1025 us.
+- Reading (W), by the rule written before the run: holds. At every size the batches above min + 500 us are exactly
+  those whose kernel wait slept (164/164, 186/186, 162/162, 187/187, 4/4; at 7680 all 1000 slept, so the min slept
+  too). The submit call is 167 + 0.37 us a word, with no step (0.361 to 0.387 us a word between neighbours). The step
+  is one IOSleep(1) in `waitFence` (`XenosGPU_Debug.cpp:138`): the fence is not yet done at its first look.
+- Why the fence is done at the first look at 4096 words (996 of 1000) and mostly not from 4608 on (81 to 100 %,
+  not rising with the size) is not known. It is the GPU's own time against the time to the first look, which this
+  wait shows only to 1 ms; the kernel's split would show it.
+- Reading (S): no stall line in any window (L, C, T), so by the rule not shown. Under the same back-to-back load
+  the frames differ: 64.6 a second and at most 30.8 ms without a new frame at 4096 words, 22.0 and 162.1 ms at 7680.
+  This boot's stall lines are still part 1's two, so gpu's row 167 (14:58 to 15:04) left none.
+- The present timer and submissions share one work loop (`XenosGPU.cpp:164` to `194`): a tick that comes during a
+  submission runs right after it, just after the kick; if the batch is not done then, the tick is busy and its present
+  skipped (`XenosGPU.cpp:428`). The code bounds a standstill only by the hang rule (the read pointer still for 2 s).
+- The results went to the lead in one message, between 15:07:54 and 15:08:28 (`date` before and after).
+
 ## 2026-12-15, 14:42 to 14:50: part 1 of queue row 166 on gs1: FAIL by its criteria (no hang, nothing lost)
 
 - State: `gs1` (`XGS1.MKE` `8721af6e…`), the eject start of 14:40:50 (the owner's "Go" 14:36:32, the lead's record),
@@ -218,9 +254,9 @@ Newest first. Clock times from `date`.
 
 ## Next step
 
-Row 166 waits for the lead's reading of part 1 (criteria 2b, 3, 7, 8 and 12b by their letter). Open, if the lead
-wants them: the timing at 4608, 5120 and 5632 words with the kernel's own split (criterion 7's step); a ring test
-that reaches the full ring (more pairs per round); a source for the start line other than `system.log`.
+Wait for the lead's reading of row 168 and its decision on the proposals: the kernel's own time split (a build and a
+start); a short poll in `waitFence` before its first IOSleep(1); a present tick retried soon when it finds the ring
+busy. Build nothing until then.
 
 Also open: fix `gs1-part0.sh`'s ioreg line for any repeat of part 0 (Tiger's ioreg has no `-r` or `-d`, and it stops
 at the IODTNVRAM entry before XenosGPU anyway: rely on the tool's own registry read).
