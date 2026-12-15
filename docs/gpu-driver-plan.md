@@ -168,9 +168,23 @@ Newest first.
 - **Row 181** (ft3, r46x, in the window): PASS.
   - Median 122 ms; band_share 52 samples, exp2 0.
   - On each recording, r46w's code and r46x's give the same hashes.
-- **Next step:** row 179 at the lead's GO (r46w on the whole screen, for the owner's eye). Before the owner plays, check
-  that the attach is given back when the game quits. Then the next cuts, from frame 50's replay profiled on the G5:
-  stripsTake 37, memo_choose_w 35, the texture check 17, memcmp 15 samples of 873.
+- **Where a full-screen frame's 118 ms go** (row 178's timers, row 181's profile):
+  - The game's own work: about 10 ms. Per-call hooks: about 50 ms (the raster about 40). Frame end: build 9, GPU wait 10,
+    copy and present 11.6 ms. Apple's swap: about 20 ms in the window (a wait on WindowServer). The rest: about 10 ms.
+  - 30 fps is not reachable by cuts like tonight's. It needs a pipelined frame end, the swap skipped, and the raster
+    lighter or on another processor.
+- **Decision 61** (the lead) orders three conf words, off by default, each measured alone: `lod gpu`, `noswap`, the
+  present on a helper thread (after gpusys's answer).
+- **r46y** (`3c602f8`): conf `lod gpu`. A mipmapped texture the GPU's chain can take is drawn with it, with no CPU level
+  choice and no band count. Recordings are version 3.
+  - Replay of frame 50 on the G5: calls 8.3 -> 6.5 ms, batches 262 -> 49, 0 answers differ. The level choice is only a
+    quarter of the raster. My estimate on the Xbox: 9 to 12 ms.
+- **noswap:** the wait is `glsSwapBuffers` -> `CGSLockWindowRectBits` (libGLSystem), inside Apple's `CGLFlushDrawable`.
+  Neither `__interpose` (queue 117) nor a flat namespace (row 131) works on Tiger, and no binary imports the name, so
+  there is no pointer to patch. Row 182's samples show first whether the wait is there on the full screen.
+- **Play mode:** q3.sh `Q3_MODE=play` (`ba0e45e`); the run is frozen as `frozen/q3-play`.
+- **Next step:** at the lead's word, row 179 (the owner's eye), the owner's play run, then row 182 (r46y: a against b, with
+  samples). After that, noswap's way from row 182's samples. The present thread waits for gpusys.
 
 ### 2026-12-15 17:10–17:50: r46r, r46s, the frame recorder, fs-probe, the one-GLD plan (decision 56)
 
