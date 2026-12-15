@@ -151,7 +151,9 @@ Newest first.
      byte for byte; build at most 20 ms, hooks at most 50 ms).
   2. Then by the numbers: the hooks' emit counted without writing (most of emitBatch is shader code and constants written
      only to be counted), or the frame's build, wait and copy on a second processor (one frame late).
-  3. Frame 4's band over two submissions.
+  3. Frame 4's band within one submission (narrower bands, or fewer words a band). **Not** over two submissions: EDRAM keeps
+     nothing between two (the kernel's present draws into it whenever the ring is empty; gpusys's interface file, E4; the
+     lead's note of 10:03). The earlier steps naming two submissions are withdrawn.
 
 ### 2026-12-15 09:24–09:36: queue 161 on r46g: the shadow was half a second; Quake 3 at 302 ms a frame on the GPU path
 
