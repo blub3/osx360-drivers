@@ -98,6 +98,12 @@ int main(void) {
          "r40: times on", (long)c.times, 1);
   expect(xenos_app_conf_parse("program /Users/Shared/gl-check\nrows top\ntimes 1\n", P, &c) == XAC_BAD_LINE && c.badLine == 3,
          "r40: times 1 is a bad line", (long)c.badLine, 3);
+  expect(xenos_app_conf_parse("program /Users/Shared/gl-check\nrows top\n", P, &c) == XAC_OK && c.hideWindow == 0,
+         "r47a: hide none by default", (long)c.hideWindow, 0);
+  expect(xenos_app_conf_parse("program /Users/Shared/gl-check\nrows top\nhide window\n", P, &c) == XAC_OK && c.hideWindow == 1,
+         "r47a: hide window", (long)c.hideWindow, 1);
+  expect(xenos_app_conf_parse("program /Users/Shared/gl-check\nrows top\nhide all\n", P, &c) == XAC_BAD_LINE,
+         "r47a: hide all refused", 0, 0);
   expect(xenos_app_conf_parse("program /Users/Shared/gl-check\nrows top\n", P, &c) == XAC_OK && c.presentThread == 0,
          "r46z: present inline by default", (long)c.presentThread, 0);
   expect(xenos_app_conf_parse("program /Users/Shared/gl-check\nrows top\npresent thread\n", P, &c) == XAC_OK && c.presentThread == 1,

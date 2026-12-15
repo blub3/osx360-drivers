@@ -493,6 +493,55 @@ static int presentStart(void) {
   return presentState == 1;
 }
 
+/* r47a (conf `hide window`): while the frames are shown on the whole screen, the program's visible windows are ordered out, so
+   Apple's swap (glsSwapBuffers) does not wait on the WindowServer for a window nobody sees (row 184: 16 to 19 ms a frame); the
+   application stays active and keeps the keyboard (row 184's hide of the whole application took it). Ordered back in when the
+   frames are no longer shown. Called on the drawing thread (the program's main thread for Quake 3, r_smp 0); AppKit through
+   the Objective-C runtime found by dlsym (no new import). */
+typedef void *(*MsgSend)(void *, void *);
+typedef void *(*MsgSendObject)(void *, void *, void *);
+typedef void *(*MsgSendIndex)(void *, void *, unsigned long);
+typedef signed char (*MsgSendBool)(void *, void *);
+enum { kHiddenMost = 4 };
+static void *hidden[kHiddenMost];
+static uint32_t hiddenCount, hideTried, hideSwitches;
+static void *(*getClass)(const char *);
+static void *(*getSel)(const char *);
+static void *msgSend;
+
+static void windowsOut(int out) {
+  if (!conf.hideWindow || (out != 0) == (hiddenCount != 0 || (hideTried & 2))) return;
+  if (!(hideTried & 1)) {
+    hideTried |= 1;
+    getClass = (void *(*)(const char *))dlsym(RTLD_DEFAULT, "objc_getClass");
+    getSel = (void *(*)(const char *))dlsym(RTLD_DEFAULT, "sel_getUid");
+    msgSend = dlsym(RTLD_DEFAULT, "objc_msgSend");
+    note("app hide window runtime", getClass != NULL && getSel != NULL, msgSend != NULL);
+  }
+  if (getClass == NULL || getSel == NULL || msgSend == NULL) return;
+  if (out) {
+    void *app = getClass("NSApplication") ? ((MsgSend)msgSend)(getClass("NSApplication"), getSel("sharedApplication")) : NULL;
+    void *windows = app ? ((MsgSend)msgSend)(app, getSel("windows")) : NULL;
+    unsigned long i, n = windows ? (unsigned long)((MsgSend)msgSend)(windows, getSel("count")) : 0;
+    for (i = 0; i < n && hiddenCount < kHiddenMost; i++) {
+      void *w = ((MsgSendIndex)msgSend)(windows, getSel("objectAtIndex:"), i);
+      if (w && ((MsgSendBool)msgSend)(w, getSel("isVisible"))) {
+        ((MsgSendObject)msgSend)(w, getSel("orderOut:"), NULL);
+        hidden[hiddenCount++] = w;
+      }
+    }
+    hideTried |= 2;                                  /* tried while shown: once per showing, even with no window found */
+  } else {
+    uint32_t i;
+    for (i = 0; i < hiddenCount; i++) ((MsgSendObject)msgSend)(hidden[i], getSel("orderFront:"), NULL);
+    if (hiddenCount) ((MsgSend)msgSend)(hidden[0], getSel("makeKeyWindow"));
+    hiddenCount = 0;
+    hideTried &= ~2u;
+  }
+  hideSwitches++;
+  note(out ? "app hide window out" : "app hide window in", hiddenCount, hideSwitches);
+}
+
 static int draw(uint32_t context, XenosRaster *r) {
   uint32_t tBuild = 0, tWait = 0, parts = 0, t0 = 0, t1, tAgain = 0, again = 0;
   int placing = 0, written = 0;        /* r46: xtp_place called; the textures not placed converted */
@@ -503,6 +552,7 @@ static int draw(uint32_t context, XenosRaster *r) {
   int result = -1, handOver = 0;
   pthread_mutex_lock(&lock);
   presentIdle();                                     /* r46z: the last frame's copy and Present done */
+  windowsOut(fsState == 1);                          /* r47a */
   {
     Drawable *found = findDrawable(context, 0);
     if (found != NULL) refreshWindow(found);
