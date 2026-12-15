@@ -4,6 +4,12 @@ Non-GPU platform work on Mac OS X 10.4.11 for the Xbox 360 Slim. GPU results sta
 
 ## Next step
 
+**10:21 (2026-12-15): the beacon runs (decision 51), started 10:20:12 in probe mode until the next restart; alarms go to the desk as notes. Not before 13:10 (the lead: usage), then:**
+
+1. **The kernel-line reader shown with a real line.** First a look, which changes nothing: `sudo dmesg | tail` on the Xbox against `watch-1/kernel.log`; a line in the ring dated after 10:20:12 and missing from the log is a fault of the reader. If the ring has had no new line, a maker: attach and detach a 1 MB disk image in `/tmp` (`hdiutil create`, `attach`, `detach`); that this prints a kernel line on Tiger is my guess, to be checked first on the G5 and by `dmesg` on the Xbox. Under a short claim; nothing else changes.
+2. **A night of each kind, proposed with numbers** (8 h each, line every 5 s = 5,760 lines): A with the probe (2,880 fsyncs, 480 full fsyncs), B passive. Judged both: lines lost at most 6 (0.1 %), the beacon's processor time at most 0.5 %, its memory and ports flat, no alarm but UWAIT and the planned ones; A also every fsync at most 1 s. A night without GUI restarts shows mainly that the logger holds: the stall of 12-14 came in a GUI restart (1 in 43). With one GUI restart every 15 minutes (32 a night; `xbox-gui.sh restart`, the screen saver ended first) a night has about a 53 % chance to meet one more stall if the rate is 1 in 43; that is a row of its own, under a claim, and the lead's decision.
+3. Proposed, not built: a count per bridge interrupt line in XenonPlatform.
+
 **10:10 (2026-12-15): rows 163 and 164 passed; the beacon is ready for nights.** `platform/stall-1214` at `447cd31`. Next:
 
 1. The lead decides with `gpu` whether the beacon runs during `gpu`'s sessions and overnight; when asked, a night of each kind: with the probe (`stall-beacon.sh start`, defaults) and passive (`PROBE=off`). Records under `session-baseline/`, never committed. A start at every boot stays the owner's.
@@ -653,6 +659,12 @@ make -C XenonPlatform OSX_VERSION=tiger DARLING_SHELL= AS=/usr/bin/as \
 ```
 
 - Firmware passes no boot-args and the console has no working NVRAM. Test builds enable a feature with a personality property in the test mkext, for example `XenonPmapStats`.
+
+## 2026-12-15: the beacon started for the threads' work (decision 51; host and Xbox; to 10:21 by `date`)
+
+- `1beee50` on `platform/stall-1214`: the receiver hands each alarm once to a command (`--note-cmd`; `NOTE_CMD` for `stall-beacon.sh`): a silence with the first ping's answer, every other alarm at its BEGIN, the same condition again after 30 minutes at most. Host tests 37 of 37; on loopback a 13 s silence gave one note, "ALARM stallbeacon: SILENT for 5 s; ping answers (0.032 ms)".
+- Claim 10:20 to 10:20:30: started from the frozen copy `run-1beee50` with `NOTE_CMD="bash coordination/xbox/desk.sh note platform"`; START 10:20:12 (pid 3624 on the Xbox), probe on, `kmem=msg:on,irq:on`, lockfail=0. The receiver runs in its own session on this computer (it outlives this session's turns); records in `session-baseline/2026-12-15-stallbeacon/watch-1/`.
+- The release names it and how to stop it (`stall-beacon.sh stop` from `run-1beee50` under a claim). A restart or shutdown will make it note one SILENT. For a row that needs the disk quiet, `hold`/`resume` (probe and scans only, the line goes on) rather than `pause`, which notes a SILENT.
 
 ## 2026-12-15: queue rows 163 (stallbeacon on the Xbox) and 164 (Tiger's checks of `XI2.MKE`): both PASS (Xbox, under platform's claim 09:40 to 10:09; to 10:10 by `date`)
 
