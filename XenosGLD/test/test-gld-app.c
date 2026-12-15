@@ -10,8 +10,11 @@
  */
 #include "xenos_gld_app.h"
 #include "xenos_gld_slots.h"
+#include <stddef.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
+#include <unistd.h>
 
 static unsigned checks, failures;
 static void expect(int ok, const char *what, long a, long b) {
@@ -528,6 +531,54 @@ int main(void) {
     censusSlotLines = 0;
     for (int f = 0; f < 2; f++) { clear(&ctxA); triangles(&ctxA, 2); flush(&ctxA); }
     expect(censusSlotLines == 0, "r46o: no census lines without a census", (long)censusSlotLines, 0);
+  }
+  /* r46s: record 3: frame 3's raster calls in /var/tmp/xenos-record.<pid>.3.bin, in order: the header, begin, the clear, two
+     drawings (2 and 1 triangles: 6 and 3 vertices), the end; the setting cleared after it; kept as $TEST_RECORD for
+     raster-replay if set, else removed */
+  {
+    char path[96];
+    FILE *f;
+    uint8_t *b = NULL;
+    long n = 0;
+    reset(&ctxA);
+    xenos_gld_app_record_frame = 3;
+    for (int f2 = 0; f2 < 4; f2++) { clear(&ctxA); triangles(&ctxA, 2); triangles(&ctxA, 1); flush(&ctxA); }
+    expect(xenos_gld_app_record_frame == 0, "r46s: record cleared after its frame", (long)xenos_gld_app_record_frame, 0);
+    snprintf(path, sizeof path, "/var/tmp/xenos-record.%d.3.bin", (int)getpid());
+    if ((f = fopen(path, "rb")) != NULL) {
+      fseek(f, 0, SEEK_END); n = ftell(f); fseek(f, 0, SEEK_SET);
+      b = malloc((size_t)n + 4);
+      if (fread(b, 1, (size_t)n, f) != (size_t)n) n = 0;
+      fclose(f);
+    }
+    expect(b != NULL && n > 0, "r46s: the recording written", n, 0);
+    if (b != NULL && n > 0) {
+#define RW(o) ((uint32_t)b[o] << 24 | (uint32_t)b[(o) + 1] << 16 | (uint32_t)b[(o) + 2] << 8 | b[(o) + 3])
+      const uint32_t sw = RW(12), rw = RW(16), stateBytes = 4 * (sw + rw + 2);
+      long at = 64;
+      char order[16];
+      uint32_t k = 0, counts[2] = {0, 0}, d = 0;
+      expect(RW(0) == 0x58524331 && RW(4) == 1 && RW(8) == 3, "r46s: the recording's header", (long)RW(0), (long)RW(8));
+      expect(sw == sizeof(XenosGLDState) / 4 && rw == offsetof(XenosGLDRaster, clearDepth) / 4, "r46s: the state's words", (long)sw, (long)rw);
+      while (at + 4 <= n && k < 15) {
+        const uint32_t t = RW(at);
+        order[k++] = (char)t;
+        if (t == 'B') at += 28;
+        else if (t == 'C') at += 12 + stateBytes + 4;
+        else if (t == 'D') {
+          const uint32_t count = RW(at + 8), unit = RW(at + 12 + stateBytes);
+          if (d < 2) counts[d++] = count;
+          at += 16 + stateBytes + (unit ? 48 + 0x200 + 4 + (RW(at + 16 + stateBytes + 48 + 0x200) ? 0x200 : 0) : 0) + count * (0x90 + 16) + 4;
+        } else if (t == 'E') { at += 24; break; }
+        else break;
+      }
+      order[k] = 0;
+      expect(!strcmp(order, "BCDDE") && at == n && counts[0] == 6 && counts[1] == 3, "r46s: begin, clear, two drawings, end, nothing more",
+             (long)k, (long)(n - at));
+#undef RW
+    }
+    free(b);
+    if (getenv("TEST_RECORD") == NULL || rename(path, getenv("TEST_RECORD")) != 0) remove(path);
   }
   /* r40: times on: one "app times" line per frame (context, frame, GPU, wall, glue, calls); off: none */
   {

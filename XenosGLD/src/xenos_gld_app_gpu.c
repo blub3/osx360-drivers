@@ -547,6 +547,7 @@ int xenos_gld_app_gpu_setup(const char *program, void (*line)(char, const char *
   xenos_raster_clock = conf.times ? nowMicroseconds : NULL;
   xenos_texture_border_black = conf.border == 2 ? 0xFF000000u : 0;
   xenos_gld_app_census_frame = conf.census;
+  xenos_gld_app_record_frame = conf.record;      /* r46s */
   xenos_gld_app_setup(&hooks);
   return 1;
 }

@@ -4,8 +4,11 @@
 #include "xenos_gld_state.h"
 #include <libkern/OSAtomic.h>
 #include <pthread.h>
+#include <stddef.h>
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <unistd.h>
 
 enum { kStateBytes = 0x8000, kVertexBytes = 256, kMaxPointers = 4096 };
 
@@ -30,6 +33,55 @@ static AppContext contexts[XGA_CONTEXTS];
    at the frame's end each class is one `app census` line, in the order of its first call: what a program does with stencil,
    measured (queue 121, the lead's request of 13:08). */
 uint32_t xenos_gld_app_census_frame;
+
+/* r46s: the recording of one frame (conf `record N`, the context's frame N; 0: none) for host replay (tools/gpu/raster-replay.c):
+   every raster call of the frame with its inputs and its answer, to /var/tmp/xenos-record.<pid>.<N>.bin. Big-endian words
+   throughout, field by field (GLEngine's own bytes, the containers and the vertices, as they are), so it reads anywhere:
+   header  'XRC1', 1, N, the state's words, the raster's words before clearDepth, then the raster settings
+   'B'     width, height, picture given (0/1), its address, row bytes, rows top
+   'C'     slot, mask, state, raster, the answer
+   'D'     slot, count, state, raster, unit (0/1) [id, unitBias, envColor[4], id1, unitBias1, envColor1[4], container 0x200 bytes,
+           container1 given (0/1) [0x200 bytes]], count vertices of XR_RECORD_VERTEX bytes, the answer
+   'E'     the end's answer, batches, vertices, textures, texture bytes
+   Recording costs that frame's time; nothing else changes. */
+uint32_t xenos_gld_app_record_frame;
+enum { XR_RECORD_VERTEX = XGS_V_TEX1 + 16, XR_RECORD_CONTAINER = 0x200 };
+static FILE *recordFile;
+static uint32_t recordContext;
+static void rec32(uint32_t v) {
+  const unsigned char b[4] = {(unsigned char)(v >> 24), (unsigned char)(v >> 16), (unsigned char)(v >> 8), (unsigned char)v};
+  fwrite(b, 1, 4, recordFile);
+}
+static void recF(float f) { uint32_t w; memcpy(&w, &f, 4); rec32(w); }
+static void recWords(const void *p, size_t bytes) {
+  size_t i;
+  for (i = 0; i + 4 <= bytes; i += 4) { uint32_t w; memcpy(&w, (const uint8_t *)p + i, 4); rec32(w); }
+}
+static void recState(const XenosGLDState *s, const XenosGLDRaster *rs) {
+  uint64_t q;
+  recWords(s, sizeof *s);
+  recWords(rs, offsetof(XenosGLDRaster, clearDepth));
+  memcpy(&q, &rs->clearDepth, 8);
+  rec32((uint32_t)(q >> 32));
+  rec32((uint32_t)q);
+}
+static void recordOpen(uint32_t context, const XenosRaster *r, int pictured) {
+  char path[96];
+  uint64_t q;
+  if (recordFile) return;
+  snprintf(path, sizeof path, "/var/tmp/xenos-record.%d.%u.bin", (int)getpid(), xenos_gld_app_record_frame);
+  if ((recordFile = fopen(path, "wb")) == NULL) return;
+  recordContext = context;
+  rec32(0x58524331); rec32(1); rec32(xenos_gld_app_record_frame);
+  rec32((uint32_t)(sizeof(XenosGLDState) / 4)); rec32((uint32_t)(offsetof(XenosGLDRaster, clearDepth) / 4));
+  memcpy(&q, &xenos_raster_nearest_offset, 8); rec32((uint32_t)(q >> 32)); rec32((uint32_t)q);
+  memcpy(&q, &xenos_raster_z_scale, 8); rec32((uint32_t)(q >> 32)); rec32((uint32_t)q);
+  rec32((uint32_t)xenos_raster_homogeneous); rec32((uint32_t)xenos_raster_mip_gpu); rec32((uint32_t)xenos_raster_rgb_shared);
+  rec32((uint32_t)xenos_raster_keep_constants); rec32((uint32_t)xenos_raster_convert_blocks);
+  rec32(xenos_raster_strip_margin); rec32(xenos_raster_strip_limit);
+  rec32('B'); rec32(r->width); rec32(r->height); rec32((uint32_t)pictured); rec32(r->bgAddress); rec32(r->bgRowBytes);
+  rec32((uint32_t)r->bgRowsTop);
+}
 enum { kCensusClasses = 24 };
 typedef struct { uint32_t key[14], calls, vertices, first; } CensusClass;
 static CensusClass census[kCensusClasses];
@@ -327,6 +379,13 @@ static uint32_t enterFrame(uint32_t index, const uint32_t *args) {
     }
     if (xenos_gld_app_census_frame) censusSlotsNote();   /* r46o */
     xenos_raster_end(x->frame);
+    if (recordFile && recordContext == context) {      /* r46s */
+      rec32('E'); rec32((uint32_t)x->frame->reason); rec32(x->frame->batches); rec32(x->frame->vertices); rec32(x->frame->textures);
+      rec32(x->frame->textureBytes);
+      fclose(recordFile);
+      recordFile = NULL;
+      xenos_gld_app_record_frame = 0;
+    }
     {
       const int wasGpu = x->policy.mode == XA_GPU && !x->policy.moved;
       if (!wasGpu && hooks.line) {                     /* A1b: an Apple frame and the recorder's reasons (G-03's, texture) */
@@ -372,12 +431,14 @@ static uint32_t enterFrame(uint32_t index, const uint32_t *args) {
         }
         return stock;
       }
+      int pictured = 0;
       xenos_raster_begin(x->frame, width, height);
       if (hooks.background && hooks.picture != NULL) {   /* r36: the picture a frame without a colour clear starts from */
         uint32_t address = 0, rowBytes = 0;
-        if (hooks.picture(context, &address, &rowBytes)) xenos_raster_picture(x->frame, address, rowBytes, hooks.rowsTop);
+        if (hooks.picture(context, &address, &rowBytes)) xenos_raster_picture(x->frame, address, rowBytes, hooks.rowsTop), pictured = 1;
       }
       xenos_app_begin(&x->policy);
+      if (xenos_gld_app_record_frame && x->policy.frames == xenos_gld_app_record_frame) recordOpen(context, x->frame, pictured);
       if (hooks.line && x->policy.frames <= 64) {      /* r26: each frame's begin (the first 64): Chess began none that ended */
         const uint32_t words[4] = {context, x->policy.frames, width, height};
         hooks.line('D', "app begin", words, 4);
@@ -390,6 +451,7 @@ static uint32_t enterFrame(uint32_t index, const uint32_t *args) {
     xenos_gld_read_raster(state, &rs);
     if (xenos_gld_app_census_frame && x->policy.frames == xenos_gld_app_census_frame) censusAdd(slot, &s, &rs, args[1], 0);
     why = xenos_raster_clear(x->frame, args[1], &s, &rs);
+    if (recordFile && recordContext == context) { rec32('C'); rec32(slot); rec32(args[1]); recState(&s, &rs); rec32((uint32_t)why); }
     {
       const uint32_t kept = args[1] & (XR_CLEAR_DEPTH | XR_CLEAR_STENCIL);    /* S1: Apple's stencil kept in step as its depth */
       const uint32_t to = act(x, xenos_app_call(&x->policy, why != XR_OK, kept != 0), stock);
@@ -420,8 +482,24 @@ static uint32_t enterFrame(uint32_t index, const uint32_t *args) {
       writes = (s.depthTest && rs.depthMask) ||
                (s.stencilTest && (rs.stencilWriteMask & 0xff) &&
                 (rs.stencilFail != 0x1e00 || rs.stencilDepthFail != 0x1e00 || rs.stencilPass != 0x1e00));
-      refused = xenos_raster_draw(x->frame, slot, list, count, &s, &rs, unitOf(state, &s, &tu)) != XR_OK || (depth && !hooks.allowDepth) ||
-                (s.stencilTest && hooks.depthGpu);     /* r46: depth gpu takes no stencil */
+      {
+        const XenosRasterUnit *u = unitOf(state, &s, &tu);
+        const XenosRasterReason drew = xenos_raster_draw(x->frame, slot, list, count, &s, &rs, u);
+        refused = drew != XR_OK || (depth && !hooks.allowDepth) || (s.stencilTest && hooks.depthGpu);   /* r46: depth gpu takes no stencil */
+        if (recordFile && recordContext == context) {   /* r46s */
+          uint32_t k;
+          rec32('D'); rec32(slot); rec32(count); recState(&s, &rs); rec32(u != NULL);
+          if (u) {
+            rec32(u->id); recF(u->unitBias); for (k = 0; k < 4; k++) recF(u->envColor[k]);
+            rec32(u->id1); recF(u->unitBias1); for (k = 0; k < 4; k++) recF(u->envColor1[k]);
+            fwrite(u->container, 1, XR_RECORD_CONTAINER, recordFile);
+            rec32(u->container1 != NULL);
+            if (u->container1) fwrite(u->container1, 1, XR_RECORD_CONTAINER, recordFile);
+          }
+          for (k = 0; k < count; k++) fwrite(list[k], 1, XR_RECORD_VERTEX, recordFile);
+          rec32((uint32_t)drew);
+        }
+      }
     }
     if (refused && hooks.line) {
       /* r32 (queue 123): a refused drawing, the first 16 of the program: its slot and arguments, whether its vertices were read,

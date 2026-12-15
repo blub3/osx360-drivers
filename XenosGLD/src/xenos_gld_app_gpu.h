@@ -80,6 +80,7 @@ typedef struct {
   int backgroundLast;                /* r46: "background last": the background read from the last GPU picture when the drawable
                                         still holds it (xenos_app_picture_matches), else converted as "on" */
   uint32_t census;                   /* r29: "census N" (1 to 1000000; default 0, none) */
+  uint32_t record;                   /* r46s: "record N": frame N's raster calls written to /var/tmp (default 0, none) */
   int depthShadow;                   /* r20: "depth shadow" */
   int depthGpu;                      /* r46: "depth gpu": depth frames on the GPU without Apple's shadow (XgaHooks.depthGpu) */
   uint32_t badLine;                  /* the line number of XAC_BAD_LINE */

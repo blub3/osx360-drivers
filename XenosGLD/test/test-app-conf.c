@@ -205,7 +205,11 @@ int main(void) {
          c.badLine == 3, "r36: background maybe is a bad line", (long)c.badLine, 3);
   expect(xenos_app_conf_parse("program /Users/Shared/gl-check\nrows top\ncensus 3\n", P, &c) == XAC_OK && c.census == 3,
          "r29: census 3", (long)c.census, 3);
-  expect(xenos_app_conf_parse("program /Users/Shared/gl-check\nrows top\n", P, &c) == XAC_OK && c.census == 0,
+  expect(xenos_app_conf_parse("program /Users/Shared/gl-check\nrows top\nrecord 20\n", P, &c) == XAC_OK && c.record == 20,
+         "r46s: record 20", (long)c.record, 20);
+  expect(xenos_app_conf_parse("program /Users/Shared/gl-check\nrows top\nrecord 0\n", P, &c) == XAC_BAD_LINE,
+         "r46s: record 0 refused", 0, 0);
+  expect(xenos_app_conf_parse("program /Users/Shared/gl-check\nrows top\n", P, &c) == XAC_OK && c.census == 0 && c.record == 0,
          "r29: no census by default", (long)c.census, 0);
   expect(xenos_app_conf_parse("program /Users/Shared/gl-check\nrows top\nnearest 70000\n", P, &c) == XAC_BAD_LINE,
          "A1b: nearest out of range refused", (long)c.badLine, 3);

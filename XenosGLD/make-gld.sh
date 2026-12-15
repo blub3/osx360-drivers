@@ -226,7 +226,14 @@ gcc $sdk -std=gnu99 -Wall -Wextra -O2 -I "$src/src" -I "$1/libxenos" -I "$1/Xeno
   "$src/src/xenos_texture.c" "$src/src/xenos_fragment.c" "$src/src/xenos_gld_state.c" "$1/libxenos/xenos_bands.c" "$1/libxenos/xenos_band_tests.c" \
   "$check"/xenos_cmd.o "$check"/xenos_state.o "$check"/xenos_shader.o "$check"/xenos_vertex_tests.o "$check"/xenos_edram.o \
   "$check"/XenosCommandCheck.o "$out/app_stubs.o"
-"$out/t/test-gld-app"
+TEST_RECORD="$out/t/record-3.bin" "$out/t/test-gld-app"
+# r46s: a recorded frame (test-gld-app's record 3) played again by raster-replay: every answer and the end's counts the same
+gcc $sdk -std=gnu99 -Wall -Wextra -O2 -I "$src/src" -I "$1/libxenos" -I "$1/XenosGPU/src" -I "$1/tools/gpu" -o "$out/t/raster-replay" \
+  "$1/tools/gpu/raster-replay.c" "$src/src/xenos_raster.c" "$src/src/xenos_texture.c" "$src/src/xenos_texture_place.c" "$src/src/xenos_fragment.c" \
+  "$src/src/xenos_gld_state.c" "$1/libxenos/xenos_bands.c" "$1/libxenos/xenos_band_tests.c" "$check"/xenos_cmd.o "$check"/xenos_state.o \
+  "$check"/xenos_shader.o "$check"/xenos_vertex_tests.o "$check"/xenos_edram.o "$check"/XenosCommandCheck.o
+"$out/t/raster-replay" "$out/t/record-3.bin" 7680 3 > "$out/t/replay-3.txt"; cat "$out/t/replay-3.txt"
+grep -q '^answers that differ: 0 ' "$out/t/replay-3.txt" && grep -q '(the same)' "$out/t/replay-3.txt" && echo "raster-replay: PASS" || echo "raster-replay: FAIL"
 # G-07's app variant (GLDriverXenosApp, 2026-12-12): the logging GLD with the app stubs and hooks, for the programs
 # /Library/OSX360/XenosGLDApp.conf names (off without it); and the hooks' pure parts' test
 I="-I $src/src -I $1/libxenos -I $1/XenosGPU/src -I $1/tools/gpu"
