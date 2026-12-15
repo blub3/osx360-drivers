@@ -397,6 +397,7 @@ uint32_t xenos_raster_spent[3], xenos_raster_texels, xenos_raster_build_uploaded
 int xenos_raster_convert_blocks;
 uint32_t xenos_raster_band_words[XR_MAX_STRIPS];
 uint32_t xenos_raster_strip_margin = XR_STRIP_MARGIN;
+uint32_t xenos_raster_strip_limit = XR_PART_WORDS;   /* r46n */
 
 /* r45: an RGB or LUMINANCE texture's texel words have alpha 255 (xenos_texture_texel), so At is 1 and GL's RGBA rules give GL's
    RGB rules in MODULATE, DECAL, BLEND and ADD (GL 2.1 tables 3.21 and 3.22: Av = Ap At = Ap; DECAL Cv = Cs). Such a batch takes the
@@ -1148,10 +1149,11 @@ static XenosRasterReason stripsTake(XenosRaster *r, const XenosRasterBatch *b, u
       if (got <= 0) continue;                    /* not in it; or shaders unknown: buildPart refuses at build */
       {
         /* r46: the exact count of the band's own words only when the bound would not fit (the same decisions, fewer emits) */
-        const uint32_t want = cmd.overflow ? XR_PART_WORDS + 1 :
-                              strip->words + cmd.count + r->stripOwnMost[k] <= XR_PART_WORDS ? 0 :
+        const uint32_t limit = xenos_raster_strip_limit;   /* r46n: XR_PART_WORDS, or higher to count (conf `count on`) */
+        const uint32_t want = cmd.overflow ? limit + 1 :
+                              strip->words + cmd.count + r->stripOwnMost[k] <= limit ? 0 :
                               strip->words + cmd.count + stripOwn(r, &plan, k, &after[k].previous);
-        if (want > XR_PART_WORDS) {
+        if (want > limit) {
           r->tooLongWanted = want;
           r->tooLongStrip = k;
           return refuse(r, XR_TOO_LONG);

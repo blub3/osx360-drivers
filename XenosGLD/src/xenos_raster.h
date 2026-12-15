@@ -225,6 +225,9 @@ extern int xenos_raster_convert_blocks;
 /* r46: the words each band of the last build took (band 0 with the first part's uploads and syncs before it), as C counts a
    strip without its margin; for tests (test-raster compares them with C's counts at the finest plan) */
 extern uint32_t xenos_raster_band_words[XR_MAX_STRIPS];
+/* r46n (conf `count on`): C refuses a strip (XR_TOO_LONG) over this many words; XR_PART_WORDS by default. Set higher, C refuses
+   nothing as too long and xenos_raster_strip_count gives each band's whole count at the frame's end. */
+extern uint32_t xenos_raster_strip_limit;
 /* r46 (conf `margin N`): the words C adds to each strip's count before comparing with XR_PART_WORDS (XR_STRIP_MARGIN by default);
    test-raster finds C's count without the margin equal to the built band's words, or one more */
 extern uint32_t xenos_raster_strip_margin;   /* r46 (conf `convert tile`): xenos_texture_convert_blocks (0: xenos_texture_convert) */

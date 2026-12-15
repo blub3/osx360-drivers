@@ -144,6 +144,15 @@ int main(void) {
          "r46: margin 1 a bad line", (long)c.badLine, 3);
   expect(xenos_app_conf_parse("program /Users/Shared/gl-check\nrows top\nmargin 65\n", P, &c) == XAC_BAD_LINE && c.badLine == 3,
          "r46: margin 65 a bad line", (long)c.badLine, 3);
+  /* r46n: count off by default, on and off taken, anything else a bad line */
+  expect(xenos_app_conf_parse("program /Users/Shared/gl-check\nrows top\n", P, &c) == XAC_OK && c.count == 0, "r46n: count off by default",
+         (long)c.count, 0);
+  expect(xenos_app_conf_parse("program /Users/Shared/gl-check\nrows top\ncount on\n", P, &c) == XAC_OK && c.count == 1, "r46n: count on",
+         (long)c.count, 1);
+  expect(xenos_app_conf_parse("program /Users/Shared/gl-check\nrows top\ncount on\ncount off\n", P, &c) == XAC_OK && c.count == 0,
+         "r46n: count off", (long)c.count, 0);
+  expect(xenos_app_conf_parse("program /Users/Shared/gl-check\nrows top\ncount 1\n", P, &c) == XAC_BAD_LINE && c.badLine == 3,
+         "r46n: count 1 a bad line", (long)c.badLine, 3);
   /* r46k: copiers 1 to 3, 1 by default */
   expect(xenos_app_conf_parse("program /Users/Shared/gl-check\nrows top\n", P, &c) == XAC_OK && c.copiers == 1, "r46k: copiers 1 by default",
          (long)c.copiers, 1);

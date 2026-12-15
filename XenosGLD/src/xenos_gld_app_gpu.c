@@ -25,6 +25,7 @@
 
 /* r45 C: the recorder counts its bands against one submission's words */
 typedef char xenosPartWordsCheck[XR_PART_WORDS == kXenosCheckMaxWords ? 1 : -1];
+enum { kCountLimit = 1u << 20 };   /* r46n: C's limit under `count on`: no band of a frame comes near it */
 enum { kCommandBytes = kXenosCheckMaxWords * 4, kVertexBytes = XR_GPU_VERTEX_BYTES, kConfMax = 64 << 10, kWaitMS = 1000 };
 
 /* window (r23, 2026-12-14): a window drawable (0x50), whose colour buffer is Apple's own memory, found at every frame from
@@ -323,6 +324,25 @@ static int draw(uint32_t context, XenosRaster *r) {
     if (found == NULL || !found->address || found->width != r->width || found->height != r->height) goto done;
     d = *found;
   }
+  if (conf.count) {
+    /* r46n: the frame's bands as C counted them to its end (with their own words and the margin): the fullest, its band, the
+       bands, the batches; a frame whose fullest band is over one submission is not drawn (1 in the last word) */
+    static uint32_t countFrames;
+    uint32_t k, most = 0, at = 0;
+    for (k = 0; k < r->strips; k++) {
+      const uint32_t w = xenos_raster_strip_count(r, k);
+      if (w > most) { most = w; at = k; }
+    }
+    {
+      const uint32_t w[7] = {context, countFrames++, most, at, r->strips, r->batches, most > XR_PART_WORDS};
+      if (say) say('D', "app count", w, 7);
+    }
+    if (most > XR_PART_WORDS) {
+      last.valid = 0;                                  /* the drawable keeps the last picture, but no frame of it is known */
+      result = 0;
+      goto done;
+    }
+  }
   r->bands = 0;
   if (!xenos_raster_plan(r, &plan)) goto done;             /* r45: the frame's plan, shared with the build */
   if (xenos_raster_vertex_bytes(r) > kVertexBytes || (xenos_raster_texture_bytes(r) != 0 && !conf.textures) || !ready(plan.destBytes) ||
@@ -516,6 +536,7 @@ int xenos_gld_app_gpu_setup(const char *program, void (*line)(char, const char *
   xenos_raster_keep_constants = conf.keepConstants;
   xenos_raster_convert_blocks = conf.convertTile;
   xenos_raster_strip_margin = conf.margin;   /* r46 */
+  xenos_raster_strip_limit = conf.count ? kCountLimit : XR_PART_WORDS;   /* r46n */
   xenos_raster_clock = conf.times ? nowMicroseconds : NULL;
   xenos_texture_border_black = conf.border == 2 ? 0xFF000000u : 0;
   xenos_gld_app_census_frame = conf.census;

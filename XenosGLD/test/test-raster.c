@@ -102,6 +102,8 @@ typedef struct {
   int base, usable;
 } TexSlot;
 static TexSlot gTex[3];
+static int gCount;                           /* r46n: `count on`: C's limit raised, a frame over one submission skipped */
+static unsigned gCountOver, gCountMost;
 static int gMany;                            /* r45: the many-drawings phase (a game's frame: hundreds of drawings) */
 static uint32_t gAliases;                    /* r45: texture ids per slot (0: one), each a texture of its own to the raster */
 static uint32_t gTexCount;
@@ -880,6 +882,11 @@ static const char *frame(uint32_t width, uint32_t height, uint32_t seed) {
   }
   if (xenos_raster_end(&gRaster) != XR_OK) return "frame refused";
   gTaken++;
+  if (gCount) {                                          /* r46n: as the glue under `count on` */
+    const uint32_t fullest = xenos_raster_fullest_strip(&gRaster);
+    if (fullest > gCountMost) gCountMost = fullest;
+    if (fullest > XR_PART_WORDS) { gCountOver++; return NULL; }
+  }
   {                                                      /* r45 C: the strips as counted */
     const uint32_t fullest = xenos_raster_fullest_strip(&gRaster);
     if (fullest > gFullest) gFullest = fullest;
@@ -1674,6 +1681,31 @@ int main(void) {
       expect(gSlackBands > 0 && gSlackLeast >= 0, "r46: C never counts a band below its built words", gSlackLeast, 0);
       expect(gFrames - framesBefore45 == 24, "r45: every game frame compared (whole, or C's part)", gFrames - framesBefore45, 24);
       expect(gStillTooLong - stillBefore == 0, "r45 C: no game frame too long at build", gStillTooLong - stillBefore, 0);
+      {
+        /* r46n: `count on`: the same 24 game frames with C's limit raised: none refused as too long; the frames whose fullest
+           band is over one submission are the ones refused above, and are skipped as the glue does; the rest built and compared */
+        const unsigned refusedBefore = gTooLong - longBefore, longCount = gTooLong, framesCount = gFrames, stillCount = gStillTooLong;
+        gCount = 1; xenos_raster_strip_limit = 1u << 20;
+        gTexturing = gMany = xenos_raster_rgb_shared = xenos_raster_keep_constants = 1;
+        gUploadsOnce = xenos_raster_convert_blocks = gPlace = 1;
+        gAliases = 40;
+        for (uint32_t seed = 1; seed <= 24; seed++) {
+          const char *problem = frame(640, 480, 14000 + seed);
+          if (problem) printf("  count 640x480 seed %u: %s\n", 14000 + seed, problem);
+          expect(problem == NULL, "r46n: a game's frame counted", 14000 + seed, 0);
+        }
+        gCount = 0; xenos_raster_strip_limit = XR_PART_WORDS;
+        gTexturing = gMany = xenos_raster_rgb_shared = xenos_raster_keep_constants = 0;
+        gUploadsOnce = xenos_raster_convert_blocks = gPlace = 0;
+        gAliases = 0;
+        printf("r46n count on: game frames over one submission %u (refused as too long without it: %u), the fullest band %u words; "
+               "compared %u, too long at record time %u, at build %u\n", gCountOver, refusedBefore, gCountMost, gFrames - framesCount,
+               gTooLong - longCount, gStillTooLong - stillCount);
+        expect(gTooLong == longCount, "r46n: none refused as too long", gTooLong - longCount, 0);
+        expect(gCountOver == refusedBefore && gCountOver > 0, "r46n: the frames over are those refused without it", gCountOver, refusedBefore);
+        expect(gFrames - framesCount == 24 - gCountOver, "r46n: every other frame compared", gFrames - framesCount, 24 - gCountOver);
+        expect(gStillTooLong == stillCount, "r46n: none too long at build", gStillTooLong - stillCount, 0);
+      }
     }
     printf("GL_CLAMP on the GPU (r42): drawings taken with GL_CLAMP and a linear filter %u, in %u frames; frames compared %u, "
            "pixels %u; refused XT_BORDER %u (a border neither black nor white)\n", gBorderTaken, gBorderFetchFrames,
