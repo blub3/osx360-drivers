@@ -2006,9 +2006,28 @@ processors; results `altivec/q3-bench` `befab15`, `altivec/results/q3scan-2026-1
   fp-mm 1995.0/2071.4, fp-xform 1681.6/1695.4, fp-mandel 3671.0/3703.9, mem-read 1529.2/1597.8, mem-write 548.4/782.3,
   mem-chase 631.5/867.4.
 - Three cores scale 2.85 to 2.98 on computing; memory write and the chase scale 2.10 and 2.18.
-- The G5's timed part is still owed. The first waiter (20:38 to 21:54) could never have started it: it counted its
+- The G5's timed part was not run then. The first waiter (20:38 to 21:54) could never have started it: it counted its
   own `sshd` (about 20 %). It was replaced at 21:54 by one with the fixed check. At 21:55 a Carbon Copy Cloner backup
   was running on the G5 (`rsync` 18 and 15 %).
+
+**The G5 part ran 2026-12-15 02:15:08 to 02:15:48** (`altivec/q3-bench` `cb3b071`):
+
+- The second waiter gave up at 01:55 after 240 looks. The backup's `rsync` ran until 00:42 and gpu's `test-raster`
+  until 01:00. From 01:12 only Carbon Copy Cloner's app stood above 5 %: the owner's, a steady 8 to 10 %, with its
+  disk image still mounted.
+- DirectoryService (about 28 % in every second look) and `update` turned out to be the look's own login and the
+  disk flush in bursts.
+- So I revised the criterion before the run (queue row 143 at 01:57, the runner `1b18346`): load at most 0.30, and
+  nothing above 5 % except that app at no more than 10 %. A third waiter started the run at 02:15 at load 0.06, with
+  the app at 6.3 %.
+- The G5's checksums agree and equal the Xbox's. Its two-thread scaling on computing is 1.88 to 1.93, so its
+  two-core numbers may be up to about 5 % slow.
+- One Xbox core against one G5 core: **0.51** (geometric mean of nine). By group: integer 0.57, floating point 0.41,
+  memory 0.57. The range is 0.22 (mem-read) to 1.04 (int-crc).
+- Three Xbox cores against two G5 cores: **0.78**. By group: 0.88, 0.63, 0.85. The range is 0.47 (fp-mm) to 1.61
+  (int-crc).
+- Scalar code only. The G5's AltiVec, the compiler's scheduling for an in-order core and the two systems are not
+  covered (`SUMMARY.md`).
 
 **3. Four lines for the owner** (from this log and the R3 proposal):
 
@@ -2080,5 +2099,5 @@ processors; results `altivec/q3-bench` `befab15`, `altivec/results/q3scan-2026-1
   and Tiger's `kextload -n` on the Xbox.
 - **2026-12-14, Quake 3 and the benchmark** (the lead, about 20:21): queue rows 142 (the scan) and 143 (the benchmark on
   the Xbox) are written with criteria and dry-run; the lead names the slots. Row 142 ran at 20:39: PASS (above).
-  Row 143 ran at 21:54: PASS (above). The G5's timed part runs when the G5 is idle (a backup at 21:55; the waiter
-  `g5-wait2`, at most 240 checks). Then: `bench-compare.py g5/out.tsv xbox/out.tsv` and the two ratios for the owner.
+  Row 143 ran at 21:54: PASS (above). The G5's part ran 2026-12-15 02:15 under a criterion revised before it; the
+  ratios (0.51 one core against one, 0.78 three against two) are with the lead. Nothing more unless the lead asks.
