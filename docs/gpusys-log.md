@@ -10,6 +10,42 @@ and `xenos_types.h`, the archive's plist keys of the two Xenos kexts, and `docs/
 
 Newest first. Clock times from `date`.
 
+## 2026-12-15, 18:40 to 18:37: question (c), second part: a public ATI dump; what the published source decides
+
+- **A public ATI dump** (`johannes.sipsolutions.net/PowerBook/ioreg/`, read through the web reader, nothing saved):
+  - The machine is a PowerBook5,6 (ATI RV360, Radeon 9600); its line reads "IOKit Component Version 7.8 … Dec 22 2004".
+  - Darwin 7 is Panther 10.3, not 10.4: an inference from the major version (Tiger's IOKit is 8.x).
+  - The framebuffers (IONDRVFramebuffer) carry `IOAccelTypes` (the path of `ATIRadeon9700`), `IOAccelIndex` 0 and 1,
+    `IOAccelRevision` 2, and `IOCFPlugInTypes` = ATIRadeon9700GA.plugin.
+  - The accelerator `ATIRadeon9700` is registered and matched, with `IOMatchCategory` "IOAccelerator", provider
+    IOPCIDevice. It carries `IOGLBundleName` ATIRadeon9700GLDriver, `IOAccelRevision` 2, `IOCFPlugInTypes` (the same
+    plug-in) and **no `AccelCaps`**.
+  - Its children are ATIR3002DContext (2), ATIR300GLContext (2) and ATIR300Surface (1).
+- **Ours against both references** (ATI on Panther, GeForce on the G5's Leopard):
+  - XenosAccel never calls `registerService()` (`XenosAccel/src`, 0 calls), and its `IOMatchCategory` is "XenosAccel",
+    under IOResources. That is why `IOServiceMatching("IOAccelerator")` finds nothing on the Xbox.
+  - Both references are registered accelerators in category "IOAccelerator", under the GPU's PCI device. Both also carry
+    `IOAccelRevision` 2 and `IOCFPlugInTypes` on the accelerator itself.
+  - `AccelCaps`: absent on the ATI (Panther), the number 3 on the GeForce (Leopard), data 1 on ours. Tiger's
+    WindowServer accepted data 1 (s4a, 2026-12-01: it made its GL context). What other readers want is not known.
+- **The published source on binding a program window's surface:**
+  - IOKitUser's `IOAccelSurfaceControl.c` takes the ID and mode from its caller and asks the window server nothing
+    (`docs/gpusys-app-present.md`, read 15:32). IOGraphics' headers define only the methods.
+  - So no published source decides whether a program's window gets an accelerator surface. The decision is in Tiger's
+    binaries:
+    - WindowServer's `CGXBindSurface` with the mode from its caller.
+    - libGLSystem's `gls_drawable`: `CGSBindSurface` with a type chosen by the renderer's side; Apple's software
+      renderer binds type 1, which opens nothing.
+  - What makes libGLSystem or GLEngine choose type 2 for a renderer is **not known**. `gpu`'s reading of `gls_drawable`'s
+    type argument in libGLSystem would show it.
+- **What a test build could try, cheapest first**, each behind a key of its own, off by default:
+  1. `registerService()` with `IOMatchCategory` "IOAccelerator".
+  2. `IOAccelRevision` 2 and `IOCFPlugInTypes` on the accelerator too.
+  3. `AccelCaps` as a number.
+  - None of these is known to change row 170's answer; a row like 170 with the surface log would show it.
+  - Item 1 makes XenosAccel visible to every program that enumerates accelerators, including Apple's own code. That is
+    a risk at the boot: a test entry only.
+
 ## 2026-12-15, 18:14 to 18:31: queue row 175 on `ft3`, P1 to P6 PASS; the planned way back shown; copy 12.0/s, scaled 30.0/s
 
 The owner chose this evening (the lead, 18:06); the owner's "Yes" 18:11:02 (the lead's record). The lead staged `ft3`
@@ -601,10 +637,10 @@ Nothing on the Xbox was changed; one look found no "native HDMI" line in its sys
 
 ## Next step
 
-Row 175 is done (P1 to P6 PASS, 0 stall logger alerts; the 30 fps rule not met). Next: the list for gpu of what is still
-missing between fs-test's path and the App GLD (`docs/gpusys-fullscreen-next.md`), then question (c), second part: public 10.4 registry dumps and the published source
-for a program window's bind type. Candidates for a test build from part 1: XenosAccel registered for "IOAccelerator"
-matching, AccelCaps as a number, IOAccelRevision and IOCFPlugInTypes on the accelerator too.
+Row 175 is done (P1 to P6 PASS, 0 stall logger alerts; the 30 fps rule not met). The list for gpu is
+`docs/gpusys-fullscreen-next.md`; its 0.0.6d6 proposal waits for the lead. Question (c) is answered (above); its test
+build (XenosAccel registered as an "IOAccelerator", the keys on the accelerator, AccelCaps as a number) waits for the
+lead's word and for `gpu`'s reading of libGLSystem's bind type.
 
 Also open: fix `gs1-part0.sh`'s ioreg line for any repeat of part 0. Tiger's ioreg has no `-r` or `-d`, and it stops at
 the IODTNVRAM entry before XenosGPU anyway: rely on the tool's own registry read. For any repeat of row 170: a count of
