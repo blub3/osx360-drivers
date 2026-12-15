@@ -236,25 +236,37 @@ static uint32_t act(AppContext *x, XenosAppAction a, uint32_t stock) {
    is not in it), and the calls. One accumulator for all contexts: a program with one GL context (Chess, Quake 3) is what it
    is for. */
 static uint32_t timesStart, timesHooks, timesCalls;
+/* r46l: the last frame end's return (its call's whole time: the submit, the build, the wait and the copy), and the gap from it
+   to the next frame's first call (Apple's flush, the program's own work, Apple's work before that call) */
+static uint32_t timesEndAt, timesEndCost = 0xFFFFFFFFu, timesGap = 0xFFFFFFFFu;
+static int timesEnded;
 static uint32_t enterFrame(uint32_t index, const uint32_t *args);
 
 uint32_t xenos_gld_app_enter(uint32_t index, const uint32_t *args) {
   uint32_t t0, result;
   if (!hooks.times || hooks.microseconds == NULL) return enterFrame(index, args);
   t0 = hooks.microseconds();
-  if (!timesOpen) { timesOpen = 1; timesStart = t0; timesHooks = timesCalls = timesShadow = timesShadowCalls = 0; }
+  if (!timesOpen) {
+    timesOpen = 1; timesStart = t0; timesHooks = timesCalls = timesShadow = timesShadowCalls = 0;
+    timesGap = timesEnded ? t0 - timesEndAt : 0xFFFFFFFFu;   /* r46l */
+  }
   result = enterFrame(index, args);
   if (timesOpen) { timesHooks += hooks.microseconds() - t0; timesCalls++; }
+  else {                                               /* r46l: this call ended the frame */
+    const uint32_t t1 = hooks.microseconds();
+    timesEndCost = t1 - t0; timesEndAt = t1; timesEnded = 1;
+  }
   return result;
 }
 
 static void timesEnd(uint32_t context, uint32_t frames, int gpu) {
-  uint32_t now, words[6];
+  uint32_t now, words[8];
   if (!hooks.times || hooks.microseconds == NULL || !timesOpen || hooks.line == NULL) return;
   now = hooks.microseconds();
   words[0] = context; words[1] = frames; words[2] = (uint32_t)gpu; words[3] = now - timesStart;
   words[4] = timesHooks; words[5] = timesCalls;
-  hooks.line('D', "app times", words, 6);
+  words[6] = timesGap; words[7] = timesEndCost;        /* r46l: before this frame's first call, and the last frame end's call */
+  hooks.line('D', "app times", words, 8);
   {
     /* r46 (G-2): Apple's depth drawing under `depth shadow` (shadowCall: Apple's own function, colour masked), outside the hooks'
        time: the context, the frames, its microseconds, its calls */
