@@ -79,7 +79,11 @@ static XenosBuffer pictureOld;
 enum { kFsWidth = 1920, kFsHeight = 1080, kFsCommands = 64 << 10, kFsBytes = (64 << 10) + XENOS_2D_SCRATCH };
 static XenosBuffer fsBuffer;
 static int fsState;                  /* 0 not tried, 1 attached, -1 given up */
-static uint32_t fsBack, fsFrames, fsSeen;
+static uint32_t fsBack, fsFrames, fsSeen, fsAgain;
+/* r46w (gpusys via the lead, 12-15 18:5x): 0.0.6d5 ends the attach after 3 s without a present (a level load, a menu on the CPU
+   path) or a detach; Present then answers 0xe00002e2 and a frame into the old buffers 0xe00002c2, and the same client may
+   attach again once the way back is done (the attach answers busy, 0xe00002d5, until then) */
+enum { kFsEnded = 0xe00002e2u, kFsOldBuffer = 0xe00002c2u, kFsBusy = 0xe00002d5u, kFsAgainMost = 1000 };
 static struct { uint32_t context, address, width, height, rowBytes; int valid, drew; } last;
 static uint32_t lastUsed, lastDiffers;
 static XenosBuffer textures;         /* A1b: the frame's texture levels (grown, kept) */
@@ -332,6 +336,14 @@ static uint32_t nowMicroseconds(void) {
 }
 
 /* Build, submit and wait part by part, then copy the picture into the drawable. 0: done. */
+/* r46w: the attach was ended (the watchdog or a detach): attach again from the next GPU frame on, at most kFsAgainMost times */
+static int ended(uint32_t why) {
+  note("app fullscreen ended", why, fsFrames);
+  fsState = ++fsAgain > kFsAgainMost ? -1 : 0;
+  fsSeen = (uint32_t)conf.fullScreen;                /* no second wait for the N-th frame */
+  return 0;
+}
+
 /* r46v: picture (the frame just drawn, tiled ARGB, width x height, rows top) onto the full screen; 1 if presented */
 static int fullScreenFrame(uint32_t width, uint32_t height) {
   Xenos2DSurface src, dst;
@@ -350,9 +362,10 @@ static int fullScreenFrame(uint32_t width, uint32_t height) {
   }
   if (fsState == 0) {
     kr = xenos_screen(&client, kXenosGPUScreenAttach, kXenosFullScreenAttach, &fsBack);
+    if ((uint32_t)kr == kFsBusy && fsAgain > 0) return 0;   /* r46w: the way back of the last end is not done: the next frame */
     if (kr != KERN_SUCCESS) { fsState = -1; note("app fullscreen attach refused", (uint32_t)kr, fsBack); return 0; }
     fsState = 1;
-    note("app fullscreen attached", fsBack, 0);
+    note("app fullscreen attached", fsBack, fsAgain);
   }
   if (!xenos_2d_surface_init(&src, picture.gpu, width, height) || !xenos_2d_surface_init(&dst, fsBack, kFsWidth, kFsHeight)) return 0;
   dst.format = XENOS_2D_SCANOUT;
@@ -384,9 +397,19 @@ static int fullScreenFrame(uint32_t width, uint32_t height) {
   }
   if (cmd.overflow) { note("app fullscreen overflow", cmd.count, 0); return 0; }
   kr = xenos_submit(&client, &fsBuffer, 0, cmd.count, &sequence, &reason, &word);
-  if (kr != KERN_SUCCESS) { fsState = -1; note("app fullscreen submit refused", reason, word); return 0; }
+  if (kr != KERN_SUCCESS) {
+    if ((uint32_t)kr == kFsOldBuffer) return ended((uint32_t)kr);   /* r46w */
+    fsState = -1;
+    note("app fullscreen submit refused", reason, word);
+    return 0;
+  }
   kr = xenos_screen(&client, kXenosGPUScreenPresent, sequence, &next);
-  if (kr != KERN_SUCCESS) { fsState = -1; note("app fullscreen present failed", (uint32_t)kr, fsFrames); return 0; }
+  if (kr != KERN_SUCCESS) {
+    if ((uint32_t)kr == kFsEnded) return ended((uint32_t)kr);       /* r46w */
+    fsState = -1;
+    note("app fullscreen present failed", (uint32_t)kr, fsFrames);
+    return 0;
+  }
   fsBack = next;
   fsFrames++;
   if (fsFrames == 1) {                               /* 2: shown (gpusys: any client may ask) */
