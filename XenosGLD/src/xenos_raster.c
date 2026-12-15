@@ -7,6 +7,7 @@ double xenos_raster_z_scale = 1;
 float xenos_raster_refused_z, xenos_raster_refused_w;
 int xenos_raster_homogeneous;
 int xenos_raster_mip_gpu;
+int xenos_raster_lod_gpu;                    /* gpulod (decision 61): the GPU chooses the level for every mipmapped drawing */
 double xenos_raster_nearest_offset = 0;   /* A1b: texels added to s and t of NEAREST triangles (0: none) */
 #include "xenos_bands.h"
 #include "xenos_vertex_tests.h"
@@ -627,14 +628,18 @@ static XenosRasterReason drawOne(XenosRaster *r, uint32_t slot, const uint8_t *c
       const XenosRasterVertex *o = &r->vertex[r->vertices + t * 3];
       const float xs[3] = {o[0].x, o[1].x, o[2].x}, ys[3] = {o[0].y, o[1].y, o[2].y};
       const float ss[3] = {o[0].s, o[1].s, o[2].s}, ts[3] = {o[0].t, o[1].t, o[2].t}, rws[3] = {o[0].w, o[1].w, o[2].w};
-      XenosTextureReason tr = xenos_texture_memo_choose_w(&memo, xs, ys, ss, ts, rws, &batch.choice);
+      XenosTextureReason tr;
       int entry;
+      /* gpulod (decision 61): a mipmapped texture the GPU's chain can take is drawn with it, whatever GL's level per pixel
+         would be; no level is chosen on the CPU and decision 41's band is not counted. Others as before. */
+      const int lodGpu = xenos_raster_lod_gpu && !rectangle && xenos_texture_memo_choose_chain(&memo, &batch.choice) == XT_OK;
+      tr = lodGpu ? XT_OK : xenos_texture_memo_choose_w(&memo, xs, ys, ss, ts, rws, &batch.choice);
       if (tr == XT_PERSPECTIVE && xenos_raster_mip_gpu && !rectangle) tr = xenos_texture_memo_choose_chain(&memo, &batch.choice);
       if (tr != XT_OK) return refuseTexture(r, tr);
       if (batch.choice.chain) {                /* r39: the GPU chooses the level per pixel */
         if (chainKept < 0) chainKept = chainEntry(r, unit->id, &info, &batch.choice, textureBase);
         if ((entry = chainKept) < 0) return refuseTexture(r, XT_LEVELS);
-        {                                      /* r41: decision 41's band, counted */
+        if (!lodGpu) {                         /* r41: decision 41's band, counted */
           double area;
           const double share = xenos_texture_memo_band_share(&memo, &batch.choice, xs, ys, ss, ts, rws, 0.05, &area);
           r->chainArea += area;
@@ -667,11 +672,12 @@ static XenosRasterReason drawOne(XenosRaster *r, uint32_t slot, const uint8_t *c
       }
       if (two) {                               /* r38: unit 1's level and filter from its own coordinates; no trilinear */
         const float s1s[3] = {o[0].s1, o[1].s1, o[2].s1}, t1s[3] = {o[0].t1, o[1].t1, o[2].t1};
-        tr = xenos_texture_memo_choose_w(&memo1, xs, ys, s1s, t1s, rws, &batch.choice1);
+        const int lodGpu1 = xenos_raster_lod_gpu && xenos_texture_memo_choose_chain(&memo1, &batch.choice1) == XT_OK;
+        tr = lodGpu1 ? XT_OK : xenos_texture_memo_choose_w(&memo1, xs, ys, s1s, t1s, rws, &batch.choice1);
         if (tr == XT_PERSPECTIVE && xenos_raster_mip_gpu) tr = xenos_texture_memo_choose_chain(&memo1, &batch.choice1);
         if (tr != XT_OK) return refuseTexture(r, tr);
         if (batch.key.trilinear || batch.choice1.fraction > 0) return refuseTexture(r, XT_TRILINEAR);
-        if (batch.choice1.chain) {             /* r41 */
+        if (batch.choice1.chain && !lodGpu1) { /* r41 */
           double area;
           const double share = xenos_texture_memo_band_share(&memo1, &batch.choice1, xs, ys, s1s, t1s, rws, 0.05, &area);
           r->chainArea += area;

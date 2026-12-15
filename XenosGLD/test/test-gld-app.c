@@ -555,10 +555,10 @@ int main(void) {
     if (b != NULL && n > 0) {
 #define RW(o) ((uint32_t)b[o] << 24 | (uint32_t)b[(o) + 1] << 16 | (uint32_t)b[(o) + 2] << 8 | b[(o) + 3])
       const uint32_t sw = RW(12), rw = RW(16), stateBytes = 4 * (sw + rw + 2);
-      long at = 72;                                    /* r46x: version 2, the border settings after the strip limit */
+      long at = 76;                                    /* r46x: version 2, the border settings after the strip limit; r46y: 3, the lod */
       char order[16];
       uint32_t k = 0, counts[2] = {0, 0}, d = 0;
-      expect(RW(0) == 0x58524331 && RW(4) == 2 && RW(8) == 3, "r46s: the recording's header", (long)RW(0), (long)RW(8));
+      expect(RW(0) == 0x58524331 && RW(4) == 3 && RW(8) == 3, "r46s: the recording's header", (long)RW(0), (long)RW(8));
       expect(sw == sizeof(XenosGLDState) / 4 && rw == offsetof(XenosGLDRaster, clearDepth) / 4, "r46s: the state's words", (long)sw, (long)rw);
       while (at + 4 <= n && k < 15) {
         const uint32_t t = RW(at);

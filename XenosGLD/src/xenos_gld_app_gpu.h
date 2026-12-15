@@ -54,6 +54,7 @@ typedef struct {
   uint32_t zscale;                   /* r25: "zscale N" (default 1) */
   int homogeneous;                   /* r28: "homogeneous on|off" (default off) */
   int mipmaps;                       /* r39: "mipmaps gpu|cpu" (default cpu, 0) */
+  int lodGpu;                        /* r46y (decision 61): "lod gpu|cpu" (default cpu, 0): the GPU chooses every mipmapped level */
   int border;                        /* r42: "border cpu|gpu|gpu-opaque" (0, 1, 2; default cpu) */
   int keepConstants;                 /* r45: "constants send|keep" (0, 1; default send) */
   int rgbShared;                     /* r45: "programs rgb|shared" (0, 1; default rgb): RGB batches on the RGBA program */

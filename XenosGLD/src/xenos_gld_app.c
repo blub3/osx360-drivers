@@ -74,7 +74,7 @@ static void recordOpen(uint32_t context, const XenosRaster *r, int pictured) {
   snprintf(path, sizeof path, "/var/tmp/xenos-record.%d.%u.bin", (int)getpid(), xenos_gld_app_record_frame);
   if ((recordFile = fopen(path, "wb")) == NULL) return;
   recordContext = context;
-  rec32(0x58524331); rec32(2); rec32(xenos_gld_app_record_frame);   /* r46x: version 2 adds the border settings */
+  rec32(0x58524331); rec32(3); rec32(xenos_gld_app_record_frame);   /* r46x: version 2 adds the border settings; r46y: 3 the lod */
   rec32((uint32_t)(sizeof(XenosGLDState) / 4)); rec32((uint32_t)(offsetof(XenosGLDRaster, clearDepth) / 4));
   memcpy(&q, &xenos_raster_nearest_offset, 8); rec32((uint32_t)(q >> 32)); rec32((uint32_t)q);
   memcpy(&q, &xenos_raster_z_scale, 8); rec32((uint32_t)(q >> 32)); rec32((uint32_t)q);
@@ -82,6 +82,7 @@ static void recordOpen(uint32_t context, const XenosRaster *r, int pictured) {
   rec32((uint32_t)xenos_raster_keep_constants); rec32((uint32_t)xenos_raster_convert_blocks);
   rec32(xenos_raster_strip_margin); rec32(xenos_raster_strip_limit);
   rec32((uint32_t)xenos_texture_border_gpu); rec32(xenos_texture_border_black);   /* version 2 */
+  rec32((uint32_t)xenos_raster_lod_gpu);   /* version 3: conf `lod` */
   rec32('B'); rec32(r->width); rec32(r->height); rec32((uint32_t)pictured); rec32(r->bgAddress); rec32(r->bgRowBytes);
   rec32((uint32_t)r->bgRowsTop);
 }

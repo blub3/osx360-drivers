@@ -129,7 +129,7 @@ int main(int argc, char **argv) {
   if (fread(file, 1, size, f) != size) { fprintf(stderr, "replay: short read\n"); return 2; }
   fclose(f);
   data = file;
-  if (get32() != 0x58524331 || ((version = get32()) != 1 && version != 2)) { fprintf(stderr, "replay: not a recording (XRC1, 1 or 2)\n"); return 2; }
+  if (get32() != 0x58524331 || ((version = get32()) < 1 || version > 3)) { fprintf(stderr, "replay: not a recording (XRC1, 1 to 3)\n"); return 2; }
   frame = get32();
   stateWords = get32();
   rasterWords = get32();
@@ -157,6 +157,11 @@ int main(int argc, char **argv) {
     const int border = b != NULL ? atoi(b) : 0;
     xenos_texture_border_gpu = border != 0;
     xenos_texture_border_black = border == 2 ? 0xFF000000u : 0;
+  }
+  if (version >= 3) xenos_raster_lod_gpu = (int)get32();   /* r46y: conf `lod` */
+  {                                                  /* decision 61: RASTER_REPLAY_LOD (0, 1) overrides it */
+    const char *l = getenv("RASTER_REPLAY_LOD");
+    if (l != NULL) xenos_raster_lod_gpu = atoi(l) != 0;
   }
   xenos_raster_clock = NULL;
   if (get32() != 'B') { fprintf(stderr, "replay: no begin\n"); return 2; }

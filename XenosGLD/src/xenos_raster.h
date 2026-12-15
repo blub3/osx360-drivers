@@ -235,6 +235,7 @@ extern uint32_t xenos_raster_strip_limit;
    test-raster finds C's count without the margin equal to the built band's words, or one more */
 extern uint32_t xenos_raster_strip_margin;   /* r46 (conf `convert tile`): xenos_texture_convert_blocks (0: xenos_texture_convert) */
 extern int xenos_raster_rgb_shared;       /* r45 (conf `programs shared`, decision 48 b): RGB batches on the RGBA program (0: off) */
+extern int xenos_raster_lod_gpu;           /* gpulod (decision 61): conf `lod gpu`, default off */
 extern int xenos_raster_mip_gpu;           /* r39: XT_PERSPECTIVE drawings with the GPU's mip chain (conf `mipmaps gpu`) */
 extern int xenos_raster_homogeneous;       /* r28: q equal to 1/w divided out of s and t (conf `homogeneous on`) */
 /* Bytes of vertex memory and of texture memory the frame needs. */
