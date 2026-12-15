@@ -72,6 +72,9 @@ void xenos_gld_app_setup(const XgaHooks *hooks);
 uint32_t xenos_gld_app_enter(uint32_t index, const uint32_t *args);
 /* gldDestroyContext: the context's frame and policy go (after xenos_gld_slots_forget). A line with its counts. */
 void xenos_gld_app_forget(uint32_t context);
+/* r48d: under `raster pipeline`, before any of the GLD's own entries (textures, drawables, contexts): the queue's thread
+   finished, so the build of the frame before never reads what the entry changes (row 192: a texture deleted during it) */
+void xenos_gld_app_quiet(void);
 /* For the tests: the context's policy (NULL if none). */
 const XenosAppPolicy *xenos_gld_app_policy(uint32_t context);
 /* Hook failures (submit or move not done): the context stays on Apple's renderer from then on. */

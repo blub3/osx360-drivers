@@ -723,6 +723,18 @@ const XenosAppPolicy *xenos_gld_app_policy(uint32_t context) {
   return x ? &x->policy : NULL;
 }
 
+static uint32_t quietDrains;
+
+void xenos_gld_app_quiet(void) {
+  if (xenos_gld_app_raster_thread != 2 || !xenos_raster_queue_pending() || xenos_raster_queue_on_player()) return;
+  quietDrains++;
+  xenos_raster_queue_drain();
+  if (hooks.line && (quietDrains & (quietDrains - 1)) == 0) {          /* 1, 2, 4, 8, ...: how often it waits */
+    const uint32_t words[1] = {quietDrains};
+    hooks.line('D', "app quiet drain", words, 1);
+  }
+}
+
 void xenos_gld_app_forget(uint32_t context) {
   AppContext *x = find(context, 0);
   if (x == NULL) return;

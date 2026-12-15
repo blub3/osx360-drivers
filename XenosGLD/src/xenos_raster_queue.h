@@ -46,6 +46,7 @@ void xenos_raster_queue_ahead(uint32_t ends);
 int xenos_raster_queue_pending(void);
 /* Waits until the player has played every queued call; empties the arena. */
 void xenos_raster_queue_drain(void);
+int xenos_raster_queue_on_player(void);     /* r48d: called on the queue's own thread */
 /* The counts since the last take, then zero (the player's counts are read while it may run: statistics only). */
 void xenos_raster_queue_take(XenosRasterQueueCounts *out);
 

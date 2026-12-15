@@ -106,6 +106,10 @@ static void *player(void *unused) {
   return NULL;
 }
 
+static pthread_t playerThread;
+/* r48d: the queue's own thread (a drain from it would wait for itself) */
+int xenos_raster_queue_on_player(void) { return started && pthread_equal(pthread_self(), playerThread); }
+
 int xenos_raster_queue_start(uint32_t bytes) {
   pthread_t thread;
   pthread_attr_t attr;
@@ -119,6 +123,7 @@ int xenos_raster_queue_start(uint32_t bytes) {
   pthread_attr_setdetachstate(&attr, PTHREAD_CREATE_DETACHED);
   if (pthread_create(&thread, &attr, player, NULL) != 0) { pthread_attr_destroy(&attr); free(arena); arena = NULL; return -1; }
   pthread_attr_destroy(&attr);
+  playerThread = thread;
   started = 1;
   return 0;
 }
