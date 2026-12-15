@@ -4,6 +4,14 @@ Non-GPU platform work on Mac OS X 10.4.11 for the Xbox 360 Slim. GPU results sta
 
 ## Next step
 
+**09:33 (2026-12-15): the stall of 12-14 has its analysis and a logger; both wait for the console.** Branch `platform/stall-1214`, commit `2a671dd`: `docs/platform-stall-2026-12-14.md` and `tools/host/stallbeacon/`. Next, in this order:
+
+1. **Queue row 163** (the lead names the slot; about 20 minutes, no restart, nobody at the console): `BIN=<outer folder>/session-baseline/2026-12-15-stallbeacon/stallbeacon BIN_MD5=93c188b07217cac371bfd1d23edbcdae tools/host/stallbeacon/console-test.sh <folder>` from a frozen copy, under platform's claim, then `xbox-health.sh`. Criteria C1 to C9 are in the row. What has run nowhere yet: the scan of other processes' threads as root and the two `/dev/kmem` parts. If C3 fails on TICKS at idle, the assumption "each processor counts 100 ticks a second" is wrong on Tiger: fix the receiver's expectation, not the sender.
+2. **Queue row 164**: Tiger's checks of `XI2.MKE` with `session-baseline/2026-12-14-i2/i2-tiger-check.sh` (3 minutes; it can share row 163's claim).
+3. After row 163 passes: propose to the lead that the beacon runs during `gpu`'s sessions (GUI restarts happen there). A start at every boot is a persistent change: the owner's decision, not built.
+4. Proposed, not built: a count per bridge interrupt line in XenonPlatform (EHCI against Ethernet), which the kernel's per-processor counts cannot give.
+5. `altivec/mp-cold-fix` `26186eb` is reviewed (`coordination/notes/lead.md`): no defect found; a row for it is a three-processor sitting and needs three facts first (the feature bit on PIR 2 and 4, `real_ncpus`, the base archive). Naming the kext's version for it is platform's when the lead asks.
+
 **17:12 (2026-12-14): this session ends here (the lead, 17:12). The `l3s` stall of 16:24 to 16:26 (entries "the GUI-teardown hypothesis" and "the `l3s` stall after the restart"), with three facts from the lead's looks after the restart:
 
 1. The root volume has 93.8 GB free; "low disk" was the Quake installer's volume `/Volumes/Q3A` only. The swap suspect is off.
@@ -638,6 +646,19 @@ make -C XenonPlatform OSX_VERSION=tiger DARLING_SHELL= AS=/usr/bin/as \
 ```
 
 - Firmware passes no boot-args and the console has no working NVRAM. Test builds enable a feature with a personality property in the test mkext, for example `XenonPmapStats`.
+
+## 2026-12-15: the stall of 12-14: the analysis, and stallbeacon, a logger that needs no disk (host and G5; two looks on the Xbox; to 09:33 by `date`)
+
+A fresh session, started by the lead after the owner's "Yes to all" of 08:29:38. Host lane only.
+
+- **The analysis** (`docs/platform-stall-2026-12-14.md` on `platform/stall-1214`): what stopped is the way from the file cache to the disk, from about Xbox 16:24:12. The records cannot decide between the disk's command path (H1) and a thread standing in the file system above a healthy disk (H2). Three readings added: (1) the restart's 102 s fit "stop passed, the start waited twice in vain" (160 polls at 0.55 s, measured), so the new GUI session failed first; (2) `gpu`'s conf was created at Xbox 16:25:51, so the journal's lock was free then and the 30-second sync was not finishing its rounds; (3) "length on the disk, bytes not" is ordinary for an appended file. Six hypotheses ranked with what confirms and what rules out each; every guess marked.
+- **stallbeacon** (`tools/host/stallbeacon/`): sender (three threads: heartbeat, sampler, fsync probe; memory locked; UDP), receiver with 14 alarms, control script with the desk's guard and `--dry`, console test with C1 to C8, host tests.
+- **Results (host):** `test-host.sh` 35 of 35. Two bugs found by it and fixed before the commit: an age that went below zero when the other thread's time stamp was newer than the tick's, and a write-stop alarm that did not start afresh after a hold.
+- **Results (G5, Leopard 10.5.8, the 10.4u SDK, GCC 4.0.1):** two clean builds, MD5 `93c188b07217cac371bfd1d23edbcdae`. The build before the last change (`d84a0a37`) ran 09:08:04 to 09:23:04: 900 of 900 lines over the network at a line a second, 0 lost, 0 late, 2.60 s of processor (0.29 %), memory 1,436 to 1,440 KiB, 3 threads, 20 ports and 32 regions at both ends, slowest `fsync` 3.8 ms, slowest full fsync 13.6 ms; the G5's load 0.06 to 0.30. The final build: 20 of 20 lines, and with `-k` it reports that `/dev/kmem` cannot be opened there and goes on.
+- **Found on the way:** the SSH alias of the G5 runs over IPv6, so `$SSH_CLIENT` is no IPv4 address; the script takes this computer's address from the route. The 10.4u SDK's `<nlist.h>` names the symbol `n_name`, later SDKs `n_un.n_name`.
+- **Two looks on the Xbox** (desk free; 09:08 and 09:10): `pmset` disksleep 0 and sleep 0; `/usr/sbin/update` runs; `/dev/kmem` exists (no `nm` on the Xbox, so the two symbols are proven only by the console test); Tiger's `ioreg` has no `-r`; the block driver's "Statistics" are there; no process in an uninterruptible wait in two looks 6 s apart; 10 polls of the GUI script 5.50 s; `net.local.dgram.recvspace` 4096.
+- **Queue:** rows 163 (the beacon's console test) and 164 (Tiger's checks of `XI2.MKE`) written, not run.
+- **Review** of `altivec/mp-cold-fix` `26186eb` sent to the lead (`coordination/notes/lead.md`): no defect found in the change; its host test passes 3 of 3 on this PC; ready for a row only as a three-processor sitting.
 
 ## 2026-12-14: the GUI-teardown hypothesis for the `l3s` stall, our kexts' close paths (host; to 17:08 by `date`)
 
