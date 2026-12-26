@@ -10,6 +10,64 @@ and `xenos_types.h`, the archive's plist keys of the two Xenos kexts, and `docs/
 
 Newest first. Clock times from `date`.
 
+## 2026-12-26, 23:23 to 23:46: decision 67: XenosGPU 0.0.6d8 (XFT6.MKE), libxenos' wait-again, row 176 for `ft6`
+
+- **The order:** the lead's message of 23:16, decision 67, "build both now":
+  1. 0.0.6d8 as XFT6.MKE (XFT5 with only XenosGPU changed);
+  2. libxenos' wait-again, with the commit to gpu;
+  3. `gpusys/main-fullscreen` at 0.0.6d8 with the same proof;
+  4. row 176 for `ft6` with a step for the counters after gpu's row, and the attach right tried every way it can
+     be. `ft5` is the way back. XFT5 and XMF1 stay; XMF1 is not staged.
+- **Tiger's "console" privilege, read in its source** (xnu-792.24.17, `IOUserClient::clientHasPrivilege` and
+  `IOKitKeysPrivate.h`, public source, read by the web reader, nothing saved).
+  - For every name but "secureprocess" the token is the task itself, and the uid comes from TASK_SECURITY_TOKEN.
+  - "console" (kIOClientPrivilegeConsoleUser) needs the uid's IOConsoleUsers entry (kCGSSessionUserIDKey) with
+    kCGSSessionOnConsoleKey true. "local" needs the entry only.
+- **XenosGPU 0.0.6d8 (`a9ea182`):**
+  - The full-screen attach reads root and, with XenosGPUFullScreenUser, "console" at the attach for
+    current_task(). A refused attach is logged (at most 20 a boot).
+  - The submit's drain wait is counted for the boot and for each attach. The six registry numbers are
+    XenosGPUDrainSubmits, -Waited, -Busy, -LongestUS, XenosGPUFullScreenAttaches and -Refusals. They are published
+    at the start, at a busy answer, at most once a second, and at each attach and off.
+  - The refusal log: the first 8 refused calls of each attach (submit, present, fence wait), with what they mean.
+  - A drain line after each off; the off line itself is unchanged.
+  - The answer numbers are checked against the SDK's IOReturn names at compile time.
+  - Host test: 93 checks PASS, here and on the G5 (g++ 4.0).
+- **The build:** two clean G5 builds are identical:
+  - executable `bc7172f282100b75ed402f610eef3079`, 355,776 bytes, 0 warnings;
+  - the same 418 imports as 0.0.6d7;
+  - plist `134e2c53`.
+- **XFT6.MKE:** G5 `fs6/XFT6.MKE`, `c6a94100a6d5a250771861de5d7754b8`, 505,952 bytes. It is XFT5.MKE with
+  XenosGPU's executable and its plist replaced; the plist is XFT5's (`48e7cb51`) with CFBundleVersion 0.0.6d8
+  (`d6cb1c32`).
+  - The G5's mkextunpack gives 20 files each, the same names, 10 executables; only those two differ.
+  - plist-keys against XFT5's: CFBundleVersion only.
+  - The names XFT6 and FT6 are free on the stick list of 12-26 (467 files) and in THREADS.md. gpu's row 201
+    already names `ft6` after decision 67.
+- **libxenos (`97851b0`):** `xenos_wait` waits again on 0xe00002eb for the rest of its limit.
+  - The loop is `xenos_wait_again` in `xenos_types.h` (no IOKit). No kernel source includes libxenos.
+  - test-wait-again: 9 PASS, here and on the G5.
+  - test-client-words: 18 PASS with gcc 4.0.1 (10.4 SDK) and with gcc 4.2.
+  - gpu was told in `coordination/notes/gpu.md` (23:37); no gpu session is in this family.
+- **`gpusys/main-fullscreen`:** now at `8ffd537`, with `XenosGPU/` and libxenos' three files byte for byte as on
+  `gpusys/a1-submit-words` `138a00a`. Its G5 build (`mf2-src`) gives executable `bc7172f2`, the same as XFT6's.
+  Its plist has 0 of the 7 test keys.
+- **Row 176 for `ft6`** (`fs6-steps.sh`, `138a00a`). It now has two more steps:
+  - `nouser`: fs-test user 30 as the uid nobody; refused at the attach with the kernel's line.
+  - `counters`: after gpu's row, the six numbers and the refusal, drain and attach lines since the boot step.
+    Tiger's ioreg cannot reach XenosGPU's properties, so a small read-only tool reads them: `fs-props`
+    `6647c4a7`, 9,780 bytes, linked like fs-test (`-Wl,-dead_strip_dylibs` drops an unused libgcc_s).
+  - Every attach step needs a drain line for each off.
+  - The attach right in four ways: root (the sudo steps); the login user over SSH (step `user`: expected to
+    attach, since the kernel cannot tell it from the console session); the login user's program in the console
+    session (gpu's play row, its line read by `counters`); nobody (refused). Not tried: a user switched away by
+    fast user switching.
+  - The dry runs behind fakes PASS, with their failure cases.
+- **Tiger's no-load check of XFT6** (`fs6-part0.sh`, `0296058`): dry run 12 of 12 PASS, FAIL with XFT5's plist in
+  its place. The run itself waits for a free Xbox. The desk is free, but the owner is copying and installing
+  Knights of the Old Republic (23:28:48: "You can check it and than start your tests"). Finder was in U at 23:35,
+  23:42 and 23:46.
+
 ## 2026-12-26, after the 23:00 job's report to 23:20: row 176 made ready for `ft5` (one sitting with gpu's play row, this row first)
 
 - **The order:** the lead's message of 23:03. The owner's words, noted at 23:06:53 on 12-26 (the desk log): "Wait and
@@ -819,19 +877,24 @@ Nothing on the Xbox was changed; one look found no "native HDMI" line in its sys
 
 ## Next step
 
-Row 176 on `ft5`, in one sitting with gpu's play row and first (the owner, 23:06:53 on 12-26), once the lead has staged
-`ft5` and gpu's menu fix has passed its host tests. Under gpusys's claim, `XenosGPU/test/fs5-steps.sh freeze` once,
-then `fs5-steps.sh` boot, user*, again*, memcpy*, memcpyh*, wait, stall, short, kill, end (* = announced through the
-lead, 5 s). Release with what is left: nothing attached, no folder, the keys of XFT5; the boot goes on to gpu's row.
-Help gpu with the re-attach when it asks (its notes of that run).
+1. When the owner's install is done (the desk's notes, or no Finder in U), run `XenosGPU/test/fs6-part0.sh --run`
+   from a frozen copy under gpusys's claim (about 2 minutes), and log its result. Then the XFT6 checksum
+   `c6a94100a6d5a250771861de5d7754b8` and the result go to the lead, who makes the entry `ft6`.
+2. Row 176 in one sitting with gpu's play row 201, this row first (the owner, 23:06:53 on 12-26):
+   - on `ft6` if every part of decision 67 has passed, else on `ft5`;
+   - on `ft6`: `fs6-steps.sh freeze` once, then boot, user*, again*, memcpy*, memcpyh*, wait, nouser, stall,
+     short, kill, end; gpu's row; then `counters` (* = announced through the lead, 5 s);
+   - on `ft5`: `fs5-steps.sh` without nouser and counters;
+   - release after `end` with what is left: nothing attached, no folder, the keys of the archive. Claim again for
+     `counters`.
+3. Help gpu with the re-attach when it asks (its notes of that run).
 
-After the hardware rows: the merge of `gpusys/main-fullscreen` is the lead's to put to the owner. XMF1.MKE's boot (an
-`l3t` start with it) waits for the lead's staging and the owner. 0.0.6d8 and libxenos' wait-again wait for the lead's
-word; build nothing of them before it, and never replace XFT5 or XMF1.
+After the hardware rows, the merge of `gpusys/main-fullscreen` is the lead's to put to the owner. The archive without
+the test keys is composed again from the version that passed the sitting (XMF1 is not staged).
 
 (c) is answered (18:40 entry). Its test build waits for the lead and for `gpu`'s reading of libGLSystem's bind type.
 
 Also open: fix `gs1-part0.sh`'s ioreg line for any repeat of part 0. Tiger's ioreg has no `-r` or `-d`, and it stops at
-the IODTNVRAM entry before XenosGPU anyway: rely on the tool's own registry read. For any repeat of row 170: a count of
-clients by type, or a larger `XenosAccelLogLines`. The heading "18:40 to 18:37" of question (c)'s second part has its
-times wrong; the right ones are not recorded.
+the IODTNVRAM entry before XenosGPU anyway: rely on the tool's own registry read (fs-props now does it for row 176).
+For any repeat of row 170: a count of clients by type, or a larger `XenosAccelLogLines`. The heading "18:40 to 18:37"
+of question (c)'s second part has its times wrong; the right ones are not recorded.
