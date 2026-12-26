@@ -4,6 +4,8 @@ Non-GPU platform work on Mac OS X 10.4.11 for the Xbox 360 Slim. GPU results sta
 
 ## Next step
 
+**23:47 (2026-12-26): I2's runner dry-run again (4 cases as designed, entry "I2's runner dry-run again"); row 202 complete for the owner's question, which the lead puts with the choice of tonight or tomorrow night. Nothing on the Xbox until the owner's own words reach me through the lead with their time.**
+
 **23:31 (2026-12-26): three hypotheses for the hang with more processors, and I2 proposed as the run that separates the best (entry "three hypotheses that fit every run"; queue row 202, PROPOSED; note to the lead). Next, on the lead's word: rebuild the fake-ssh kit and dry-run `next13.sh` once more; the stick steps for `l3t` with the lead; I2 with the owner's own words. Later: d27, a per-thread take counter, if H3 needs weighing.**
 
 **13:33 (2026-12-15): the beacon runs on the `l3t` boot of 13:28:23 (decision 51), started 13:32:14 in probe mode, records `watch-2`; the run folder starts and stops it by itself.** Next:
@@ -667,6 +669,30 @@ make -C XenonPlatform OSX_VERSION=tiger DARLING_SHELL= AS=/usr/bin/as \
 ```
 
 - Firmware passes no boot-args and the console has no working NVRAM. Test builds enable a feature with a personality property in the test mkext, for example `XenonPmapStats`.
+
+## 2026-12-26: I2's runner dry-run again behind a rebuilt fake ssh; decision 34; the morning in row 202 (host only; 23:34 to 23:47 by `date`; the lead's yes of 23:34)
+
+- **The kit** (`session-baseline/2026-12-26-i2dry/`, outside git; the old one was lost with this computer's restart):
+  - `bin/ssh` and `bin/scp`: fakes that answer from a state of their own and never reach a machine. `run-dry.sh` refuses unless they come first in `PATH`; the hosts used were only the fakes' `xbox` and `g5`.
+  - `sample26.c`: the device texts from d26's own `xdi_format`.
+  - stubs of the desk, the health check and `r3-start.sh`;
+  - per case a copy of the run folder, with `next13.sh` byte-identical (`90a9eb16…`).
+- **The runs [measured, 23:43 to 23:46]**, each with row 202's command line (`OWNER_WORDS='…' PARTS=15 NO_ARM=0 STORMMIN=420 … next13.sh I2 "1 2 3 5" "5 3 2 1"`); only the pass case had `STORMMIN=2`, to reach the end:
+  - **hang:** O6, O4, O1, O2, D0, O3, D1a (proved after 26,000 tb), D1b (PIR 3 +300 in 30 s, the others +0), D1c and D2 PASS, then GO for 420 min. After the stub's STOP: RESULT HANG, and no `devirq` or anything else was sent afterwards.
+  - **pass:** the same up to GO; the storm to its end (60 bursts); the way back by `devirq 0` PASS; PIR 3 stopped; HEALTH PASS; the records to the fake G5.
+  - **refused:** D1a FAIL, NO GO, no storm; the way back by `devirq 0` PASS.
+  - **kback** (d26 moved back by itself): D1a FAIL, NO GO, no storm; the state read by `devirq show`, and no `devirq 0` was sent.
+- **Three errors of the new kit**, fixed on the way; none was the runner's:
+  - the runner's `\"` inside its commands (the fake's matching);
+  - one counter where the real `grep` returns one, not three;
+  - a run-log line with "RSTOPS", read as a STOP by the runner's `grep STOP`.
+- **Decision 34 (records of 12-13 to 12-15):**
+  - Against hw26's tested `XH26.MKE` (`08f47253…`), `XI2.MKE` changes XenonPlatform only: the executable d26 (`d08f7cb9…`), and the plist `Info.plist.i1` (`96fdb233…`), which is hw26's `8c471c17…` plus XenonPE's `XenonDeviceInterruptMove` = 3.
+  - The other personalities and the top-level keys are unchanged, so the thread mask and the marks' boot value are hw26's.
+  - Parts 15 and the move to PIR 3 are set at run time. The other 7 kexts are byte-identical.
+- **Row 202** now has decision 34, the dry run, and the morning in both outcomes:
+  - **no hang:** the runner ends the load at GO + 420 min and moves the devices back; one processor is left on the i2 boot until the owner's shutdown and the lead's put-back of `l3t`;
+  - **a hang:** nothing is done until the owner's photos P1 and P2.
 
 ## 2026-12-26: the hang with more processors: three hypotheses that fit every run, and I2 as the run that separates the best one (host only; 23:22 to 23:31 by `date`; the lead's job of 23:19)
 
