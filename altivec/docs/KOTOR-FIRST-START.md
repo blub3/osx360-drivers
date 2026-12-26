@@ -8,7 +8,30 @@ Thread `altivec`, 2026-12-26, on the lead's order of 23:35.
 
 ## The copy on the Xbox
 
-(Filled in after the copy, below.)
+Read in looks from 23:36 to 00:05, every 2 to 3 minutes. Nothing was copied off the Xbox, and no data file or game
+text was opened.
+
+- **Where:** `/Applications/Knights of the Old Republic`, copied by Finder from a disc image (Toast). It was first seen
+  at 23:39:46. Its size was 1.30 GB at 23:44:35 and 4,477,648 KiB at 23:58:10. A second application appeared by
+  00:00:18. The folder was 4,484,812 KiB at both 00:00:18 and 00:02:33, with Finder idle, so the copy had ended.
+- **Two applications:** the folder has the G5's 14 top-level entries, plus one more application. The other entries'
+  sizes equal the G5's (`du -sk`).
+
+| Application on the Xbox | Version (`Info.plist`) | Executable | Against the G5's copy (`md5` per file; 64 KiB blocks of the executable) |
+|---|---|---|---|
+| `Knights of the Old Republic.app` | 1.03b | 5,507,392 bytes, Mach-O `ppc` | 150 files, not 160. The executable differs in blocks 0 to 73 of 85, its code section starts 292 bytes earlier and is 156 bytes longer: a different link of the program, not the same file. `Info.plist` differs in the two version keys and two text keys. |
+| `Knights of the Old Republic_orig.app` | 1.03 | 5,507,392 bytes, Mach-O `ppc` | 160 files. The executable differs in block 0 only (the first 64 KiB: the header and the start of the code, where the launcher's checks are); blocks 1 to 84 are the same. `Info.plist` differs in one text key, and the `InfoPlist.strings` differ. |
+
+- So **neither is the same file as on the G5**.
+- `_orig` is the G5's program except for its first 64 KiB, so its counts in the survey hold, apart from that block
+  (inferred; the block is counted below).
+- The 1.03b program needs its own count.
+
+**Counts in place** (below, `od` on the Xbox, no copy):
+- The method counts words of primary opcode 4 and the 22 forms (encodings from `instructions.tsv`) inside the code
+  section, whose range it reads from the file's own section header.
+- On the G5's file it gives 2 words of opcode 4 in the code section (`mfvscr`, `mtvscr`) and 0 of the 22, as the
+  survey's scan and disassembly do. The rest of the file holds 2,319 words that look like opcode 4, and they are data.
 
 ## The observation
 
