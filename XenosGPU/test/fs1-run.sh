@@ -9,7 +9,12 @@
 #   stall    sudo fs-test stall;  long: sudo fs-test long 600
 #   copy     (fs3) sudo fs-test copy (300 frames the CPU draws, the GPU copies);  scaled: sudo fs-test scaled (960 x 540)
 # fs3 (ft3): FS1_VERSION=0.0.6d5 FS1_TOOL=980c12682dddf1693853ce09aafc7fa1 FS1_TOOLPATH=fs3/fs-test.
-#   end      health, WindowServer's PID against the boot's, the kernel's stall and hang lines of this boot
+# fs5 (ft5, row 176): FS1_VERSION=0.0.6d7 FS1_TOOL=b35b264bc2fa3cfe695ab6c5abc0be9d FS1_TOOLPATH=fs4/fs-test (fs5-steps.sh sets them).
+#   wait     (fs5) sudo env FS_TEST_WAIT=1 fs-test short: fs-test waits for each frame's fence itself (xenos_wait), the
+#            0.0.6d7 fence sleep; fs-test's process state must never be U (uninterruptible) in the step's samples
+#   end      health, WindowServer's PID against the boot's, the kernel's stall and hang lines of this boot; (fs5) the
+#            full-screen attaches and offs since the boot step (nothing left attached), the keys (fs-test --property),
+#            then the folder removed
 # Each step: the program under a time limit, system.log's XenosGPU lines of the step, its criteria PASS or FAIL.
 # Results in gpu-work/gpusys-fs1/STEP.txt (never committed). Fakes for the dry tests: FS1_SSH, FS1_DESK, FS1_OUT, FS1_HEALTH.
 set -u
@@ -33,11 +38,13 @@ case $step in
     echo "DRY: short 120 s, compare 120 s, kill 240 s, stall 60 s, long 700 s, copy/scaled/memcpy/memcpyh 240 s, again 120 s:"
     echo "DRY:   'sudo ./fs-test MODE' in $D under that limit; user 120 s: './fs-test user 300' as the login user (no sudo),"
     echo "DRY:   system.log's XenosGPU lines of the step, WindowServer's PID before and after, the step's criteria"
-    echo "DRY: end: health, WindowServer's PID against the boot's, stall and hang lines of this boot; results in $OUT"
+    echo "DRY: wait 120 s: 'sudo env FS_TEST_WAIT=1 ./fs-test short' (the fence sleep), fs-test never in U"
+    echo "DRY: end: health, WindowServer's PID against the boot's, stall and hang lines of this boot, attaches = offs since"
+    echo "DRY:   the boot step, the keys (fs-test --property), $D removed; results in $OUT"
     exit 0;;
-  boot|short|compare|kill|stall|long|copy|scaled|memcpy|memcpyh|again|user|end) ;;
+  boot|short|compare|kill|stall|long|copy|scaled|memcpy|memcpyh|again|user|wait|end) ;;
   *) echo "usage: fs1-run.sh --dry | boot | short | compare | kill | stall | long | copy | scaled | memcpy | memcpyh | again |"\
-          "user | end"; exit 2;;
+          "user | wait | end"; exit 2;;
 esac
 st=$("$DESK" status 2>&1)
 "$DESK" check gpusys > /dev/null 2>&1 || { echo "FS1 STOP: gpusys does not hold the desk"; echo "$st" | head -3; exit 1; }
@@ -55,7 +62,18 @@ kextstat | awk '/fish.goldfish64.osx360.Xenos/ {print "kext: " $6 " " $7}'
 echo "WindowServer: $(ps -axc -o pid,command | awk '$2 == "WindowServer" {print $1}')"
 echo "stall or hang lines in system.log (all boots it holds): $(grep -c -e 'XenosGPU: stall after' -e 'XenosGPU: GPU hang' /var/log/system.log)"
 if [ "$STEP" = boot ]; then
-  sudo rm -rf "$D" && mkdir "$D" && echo "folder: $D"
+  sudo rm -rf "$D" && mkdir "$D" && echo "folder: $D" && wc -c < /var/log/system.log | tr -d ' ' > "$D/log-offset"
+fi
+if [ "$STEP" = end ]; then                # fs5: what the next row finds on this boot
+  off=$(cat "$D/log-offset" 2>/dev/null || echo 0); now=$(wc -c < /var/log/system.log | tr -d ' ')
+  if [ -s "$D/log-offset" ] && [ "$now" -ge "$off" ]; then
+    tail -c +$((off + 1)) /var/log/system.log > "$D/since-boot.log"
+    echo "since the boot step: attached $(grep -c 'full screen test attached' "$D/since-boot.log"), off $(grep -c 'full screen test off (.*): [0-9]* presents,' "$D/since-boot.log")"   # fullScreenOff's line: one per attach
+  else
+    echo "since the boot step: NOT KNOWN (no offset or the log rotated)"
+  fi
+  (cd "$D" && ./fs-test --property; echo "fs-test --property: exit $?")
+  cd / && sudo rm -rf "$D" && [ ! -e "$D" ] && echo "folder removed: $D"
 fi
 EOT
   } | $S xbox 'bash -s' >> "$R" 2>&1 || { echo "FS1 STOP: no answer from the Xbox" | tee -a "$R"; exit 1; }
@@ -76,6 +94,11 @@ EOT
   else
     crit "WindowServer as at the boot ($(cat "$OUT/ws-pid.txt" 2>/dev/null))" \
          "[ -s $OUT/ws-pid.txt ] && grep -q \"^WindowServer: \$(cat $OUT/ws-pid.txt)\$\" $R"
+    # fs5: the hand-over to the next row on this boot (gpu's play row): nothing attached, the keys as the archive has them.
+    crit "nothing left attached (attaches = offs since the boot step)" \
+         "grep -q '^since the boot step: attached [0-9]*, off [0-9]*$' $R && [ \"\$(sed -n 's/^since the boot step: attached \([0-9]*\), off \([0-9]*\)$/\1/p' $R)\" = \"\$(sed -n 's/^since the boot step: attached \([0-9]*\), off \([0-9]*\)$/\2/p' $R)\" ]"
+    crit "the keys: XenosGPUFullScreenTest and XenosGPUScreenTest true" "grep -q 'fs-test --property: exit 0' $R"
+    crit "the folder removed"  "grep -q '^folder removed: ' $R"
   fi
   echo "fs1 $step: $([ $fail = 0 ] && echo PASS || echo FAIL)" | tee -a "$R"
   exit $fail
@@ -88,6 +111,7 @@ case $step in
   memcpyh) args="memcpy 300 960"; limit=240;;   # fs4: the same at 960 x 540, stretched
   again) args="again 300"; limit=120;;          # fs4: frames, the watchdog's end, the same client attaches again
   user) args="user 300"; limit=120; RUNAS=;;    # fs4: as the login user (XenosGPUFullScreenUser)
+  wait) args="short"; limit=120; RUNAS="sudo env FS_TEST_WAIT=1";;   # fs5: the fence sleep of 0.0.6d7
   copy) args="copy"; limit=240;;          # fs3: the CPU draws, the GPU copies (fs-test 980c1268 on)
   scaled) args="scaled"; limit=240;;
   compare) args="compare"; limit=120;;
@@ -95,7 +119,7 @@ case $step in
   stall) args="stall"; limit=60;;
   long) args="long 600"; limit=700;;
 esac
-{ printf 'D=%s\nARGS="%s"\nLIMIT=%s\nMODE=%s\nRUNAS=%s\n' "$D" "$args" "$limit" "$step" "$RUNAS"; cat <<'EOT'
+{ printf 'D=%s\nARGS="%s"\nLIMIT=%s\nMODE=%s\nRUNAS="%s"\n' "$D" "$args" "$limit" "$step" "$RUNAS"; cat <<'EOT'
 cd "$D" || { echo "REMOTE STOP: no $D (run the step boot first)"; exit 1; }
 L=/var/log/system.log
 off=$(wc -c < $L | tr -d ' ')
@@ -145,7 +169,7 @@ if [ "$step" != stall ]; then                 # stall: two or three flips in all
   crit "display: late at most 5 % of the flips" "[ $nflips -gt 0 ] && [ \$(( nlate * 20 )) -le $nflips ]"
 fi
 case $step in
-  short|compare|long|copy|scaled|memcpy|memcpyh|user)
+  short|compare|long|copy|scaled|memcpy|memcpyh|user|wait)
     crit "one attach, one end by detach, one off" "[ '$(count attached)' = 1 ] && [ '$(count ends)' = 1 ] && [ '$(count off)' -ge 1 ] && grep -q 'ends (detached by its client)' $R";;
   kill)
     crit "10 attaches, 10 ends by close" "[ '$(count attached)' = 10 ] && [ \$(grep -c 'ends (its client closed)' $R) = 10 ]";;
@@ -167,6 +191,11 @@ case $step in
     echo "again: the watchdog at ${fired:-?} ms, ${steps:-?} steps back" | tee -a "$R"
     crit "the watchdog at 3000 to 3020 ms, 1 or 2 steps back" "[ -n '$fired' ] && [ '${fired:-0}' -ge 3000 ] && [ '${fired:-0}' -le 3020 ] && { [ '${steps:-0}' = 1 ] || [ '${steps:-0}' = 2 ]; }";;
 esac
+if [ "$step" = wait ]; then                    # fs5: 0.0.6d7's fence sleep is interruptible
+  states=$(sed -n 's/^== process states of fs-test, one a second: \(.*\)samples \([0-9]*\)$/\1|\2/p' "$R" | head -1)
+  echo "wait: fs-test's states ${states%|*}of ${states#*|} samples" | tee -a "$R"
+  crit "fs-test never in U (0.0.6d7's fence sleep)" "[ -n '$states' ] && [ '${states#*|}' -gt 0 ] && ! echo '${states%|*}' | grep -q '\(^\|, \)U '"
+fi
 if [ "$step" = user ]; then
   crit "the kernel: the attach by a console user's process" "grep -q \"full screen attach by a console user's process (pid [0-9]*, XenosGPUFullScreenUser): 0x00000000\" $R"
 fi
