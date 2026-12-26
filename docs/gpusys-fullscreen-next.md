@@ -354,3 +354,19 @@ What breaks or costs:
     privilege, which would be a new archive (XFT6) after the lead's word.
   - libxenos' wait-again on 0xe00002eb is a host change without an archive.
 
+
+## 2026-12-26 23:50: what of the review is built (decision 67)
+
+- **Built in XenosGPU 0.0.6d8** (`a9ea182`; archive XFT6.MKE `c6a94100`, for an entry `ft6`):
+  - point 3: the attach right is read at the attach, for the calling task, with Tiger's "console";
+  - point 1 (b): the refusal log, the first 8 refused calls of each attach;
+  - point 5: the drain counters, for the boot in the registry (read by `fs-props`, since Tiger's ioreg cannot reach
+    them) and for each attach in a line after its off.
+- **Built in libxenos** (`97851b0`): point 4 (a), the wait-again after 0xe00002eb.
+- **Not built:**
+  - point 2's narrowing of the grant to `back()`;
+  - point 5's sleep-based drain, which waits for the counters of a play row;
+  - points 1 (a), (c) and (d), which need no change.
+- **The proof** is row 176 on `ft6` (`fs6-steps.sh`): the steps of `ft5` plus `nouser` (a uid with no console
+  session is refused), a drain line for each off, and `counters` after gpu's play row. XMF1 is not staged: the
+  archive without the test keys is composed again from the version that passes the sitting.
