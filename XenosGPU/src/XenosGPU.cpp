@@ -85,6 +85,9 @@ bool XenosGPU::start(IOService *provider) {
   _stallLogged = false;
   _gpuLost = false;
   _displayTimer = NULL;
+  _fenceTimer = NULL;                        // 0.0.6d7
+  _fenceTimerArmed = _fenceTimerOff = false;
+  _fenceSleepers = 0;
   _displayChanged = _displaySecond = false;
   _savedControl = _savedSurface = _savedPitch = _savedSwap = 0;
   _flipBuffer = _flipFront = _flipLast = 0;
@@ -196,6 +199,13 @@ bool XenosGPU::start(IOService *provider) {
     _displayTimer->release();
     _displayTimer = NULL;
   }
+  // 0.0.6d7: the fence wait's timer (waitFence); without it the fence wait sleeps with IOSleep(1) as before.
+  _fenceTimer = IOTimerEventSource::timerEventSource(this,
+      OSMemberFunctionCast(IOTimerEventSource::Action, this, &XenosGPU::fenceTimeout));
+  if (_fenceTimer != NULL && _workLoop->addEventSource(_fenceTimer) != kIOReturnSuccess) {
+    _fenceTimer->release();
+    _fenceTimer = NULL;
+  }
   _gate = IOCommandGate::commandGate(this);
   if (_gate != NULL && _workLoop->addEventSource(_gate) != kIOReturnSuccess) {
     _gate->release();
@@ -250,6 +260,14 @@ void XenosGPU::stop(IOService *provider) {
     _displayTimer->disable();
     if (_workLoop != NULL) {
       _workLoop->removeEventSource(_displayTimer);
+    }
+  }
+  if (_fenceTimer != NULL) {                 // 0.0.6d7: no new fence sleep; the sleepers woken (they go on with IOSleep)
+    if (_gate != NULL) _gate->runAction(&XenosGPU::fenceTimerOffAction);
+    _fenceTimer->cancelTimeout();
+    _fenceTimer->disable();
+    if (_workLoop != NULL) {
+      _workLoop->removeEventSource(_fenceTimer);
     }
   }
   _presenting = false;
@@ -332,6 +350,10 @@ void XenosGPU::free(void) {
   if (_displayTimer != NULL) {
     _displayTimer->release();
     _displayTimer = NULL;
+  }
+  if (_fenceTimer != NULL) {
+    _fenceTimer->release();
+    _fenceTimer = NULL;
   }
   if (_workLoop != NULL) {
     _workLoop->release();

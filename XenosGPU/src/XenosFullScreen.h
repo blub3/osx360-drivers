@@ -58,6 +58,14 @@ static inline int xenosFullScreenMayAttach(int administrator, int consoleUser, i
   return administrator || (consoleUser && userKey);
 }
 
+/* 0.0.6d7: the fence wait's answer (XenosGPU::waitFence). The fence reached wins over everything; then a GPU declared lost
+   (that fence will never complete); then a signal during the interruptible sleep of the full screen; else the time limit. */
+enum { kXenosFenceWaitDone, kXenosFenceWaitLost, kXenosFenceWaitAborted, kXenosFenceWaitTimeout };
+static inline int xenosFenceWaitAnswer(int done, int gpuLost, int aborted) {
+  return done ? kXenosFenceWaitDone : gpuLost ? kXenosFenceWaitLost : aborted ? kXenosFenceWaitAborted
+                                                                             : kXenosFenceWaitTimeout;
+}
+
 /* The compare's place p (0 to 3): byte offsets 1/16, 5/16, 9/16 and 13/16 into the frame, 16-byte aligned. Each word there
    is a pixel of the frame's 1,080 rows, not of the tiled surface's padding (test-full-screen.cpp checks it against libxenos'
    tiled layout), so a frame filled in one colour covers them. */

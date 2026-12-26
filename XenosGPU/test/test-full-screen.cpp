@@ -37,6 +37,11 @@ int main() {
   check(xenosFullScreenMayAttach(1, 0, 0) && xenosFullScreenMayAttach(1, 1, 0), "root: with or without the user key");
   check(!xenosFullScreenMayAttach(0, 1, 0), "a console user without XenosGPUFullScreenUser: refused (0.0.6d5's rule)");
   check(xenosFullScreenMayAttach(0, 1, 1), "a console user with XenosGPUFullScreenUser: admitted");
+  // 0.0.6d7: the fence wait's answer.
+  check(xenosFenceWaitAnswer(1, 1, 1) == kXenosFenceWaitDone, "fence wait: the fence reached wins over a loss and a signal");
+  check(xenosFenceWaitAnswer(0, 1, 1) == kXenosFenceWaitLost, "fence wait: a lost GPU before a signal");
+  check(xenosFenceWaitAnswer(0, 0, 1) == kXenosFenceWaitAborted, "fence wait: a signal (the full screen's sleep)");
+  check(xenosFenceWaitAnswer(0, 0, 0) == kXenosFenceWaitTimeout, "fence wait: the time limit");
   check(!xenosFullScreenMayAttach(0, 0, 1) && !xenosFullScreenMayAttach(0, 0, 0), "any other uid: refused, key or not");
 
   // The places.

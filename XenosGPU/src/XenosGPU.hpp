@@ -239,6 +239,15 @@ private:
   const char                *_fsWhy;
   UInt32                    _fsTicks;
   UInt32                    _fsWaiters;      // Presents asleep in the gate (fs2)
+  // 0.0.6d7: the fence wait's interruptible 1 ms sleep while the full screen is on (XenosGPU_Debug.cpp, waitFence).
+  IOTimerEventSource        *_fenceTimer;    // wakes every fence sleeper 1 ms after it was armed
+  bool                      _fenceTimerArmed;
+  bool                      _fenceTimerOff;  // at stop: no new sleep, the sleepers woken
+  UInt32                    _fenceSleepers;  // fence waits asleep in the gate
+  IOReturn fenceSleep(void);
+  static IOReturn fenceSleepAction(OSObject *owner, void *, void *, void *, void *);
+  static IOReturn fenceTimerOffAction(OSObject *owner, void *, void *, void *, void *);
+  void fenceTimeout(IOTimerEventSource *sender);
   IOMemoryMap               *_fsMap[2];              // the compare's uncached maps: the desktop's buffer, the second buffer
   static IOReturn fullScreenAttachAction(OSObject *owner, void *client, void *argument, void *value, void *);
   static IOReturn fullScreenPresentAction(OSObject *owner, void *client, void *fence, void *next, void *);
