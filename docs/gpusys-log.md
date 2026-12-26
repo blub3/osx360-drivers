@@ -10,7 +10,33 @@ and `xenos_types.h`, the archive's plist keys of the two Xenos kexts, and `docs/
 
 Newest first. Clock times from `date`.
 
-## 2026-12-26, 23:00 to 23:20: the merge's branch `gpusys/main-fullscreen`, XMF1.MKE (13 of 13 on `l3t`), the five review points
+## 2026-12-26, after the 23:00 job's report to 23:20: row 176 made ready for `ft5` (one sitting with gpu's play row, this row first)
+
+- **The order:** the lead's message of 23:03. The owner's words, noted at 23:06:53 on 12-26 (the desk log): "Wait and
+  run it together with the play test". That decides the order only; it is no go for the stick or a restart. Row
+  176's steps must name ft5, XFT5.MKE and 0.0.6d7 everywhere, say how long the part takes and what the owner does,
+  and leave the boot as gpu's row needs it.
+- **`XenosGPU/test/fs5-steps.sh`** (fbe40fa; 4c756e3 on `gpusys/main-fullscreen`) runs every step from a frozen copy
+  of `fs1-run.sh`. `freeze` makes that copy once and refuses a second. It pins XenosGPU 0.0.6d7 and fs-test
+  `b35b264b` (`fs4/fs-test`), with results in `gpu-work/gpusys-fs5`.
+- **`fs1-run.sh`, new:**
+  - The step `wait`: `sudo env FS_TEST_WAIT=1 fs-test short`. fs-test waits for its own fences, which is the 0.0.6d7
+    sleep; the criterion is that fs-test is never in `U`.
+  - The end step's hand-over: the attaches equal the offs since the boot step (fullScreenOff's line, one per attach),
+    `--property` exit 0, and the step folder removed.
+- **Dry run** behind a fake ssh, desk and health:
+  - boot PASS; wait PASS with R and S, FAIL with one U; end PASS when clean, FAIL with an attach left and the folder
+    kept; 0 unexpected commands.
+  - The remote scripts pass bash -n. End's remote part, run on a fake folder, counted 1 attach against 1 off and
+    removed the folder.
+- **Queue row 176:** rewritten for `ft5`. It names XFT5.MKE, 0.0.6d7, fs-test b35b264b, FT5.ELF, the menu and
+  stick-ft5.sh (the lead's). It gives the steps in order (boot, user*, again*, memcpy*, memcpyh*, wait, stall, short,
+  kill, end), P1 to P7, the owner's part, and what gpu's play row finds after it.
+  - Time: about 10 minutes from boot to end, about 4 of them watched (steps 2 to 4). This is from row 175's steps on
+    12-15: 4 to 31 s each, about 30 s around each.
+  - The previous row text is kept outside the repository (the scratchpad), not in git.
+
+## 2026-12-26, 23:00 to after 23:12 (the report's time, given as 23:20, was not read from `date`): the merge's branch `gpusys/main-fullscreen`, XMF1.MKE (13 of 13 on `l3t`), the five review points
 
 - **The order:** the lead's of 23:00. (1) The kernel side alone on a branch from main, its XenosGPU byte-identical to
   XFT5's, the archive for a boot without the test keys under a free name, and Tiger's no-load check. (2) The five
@@ -793,10 +819,11 @@ Nothing on the Xbox was changed; one look found no "native HDMI" line in its sys
 
 ## Next step
 
-Row 176 now on `ft5`, once the lead has made FT5.ELF and the stick script from XFT5.MKE and the owner is at the
-console. Run the steps from a frozen `fs1-run.sh` with `FS1_VERSION=0.0.6d7 FS1_TOOL=b35b264bc2fa3cfe695ab6c5abc0be9d
-FS1_TOOLPATH=fs4/fs-test`. Add one look for the fence sleep: while the game or fs-test waits on the full screen, its
-process state is `S`, not `U`. Help gpu with the re-attach when it asks (its notes of that run).
+Row 176 on `ft5`, in one sitting with gpu's play row and first (the owner, 23:06:53 on 12-26), once the lead has staged
+`ft5` and gpu's menu fix has passed its host tests. Under gpusys's claim, `XenosGPU/test/fs5-steps.sh freeze` once,
+then `fs5-steps.sh` boot, user*, again*, memcpy*, memcpyh*, wait, stall, short, kill, end (* = announced through the
+lead, 5 s). Release with what is left: nothing attached, no folder, the keys of XFT5; the boot goes on to gpu's row.
+Help gpu with the re-attach when it asks (its notes of that run).
 
 After the hardware rows: the merge of `gpusys/main-fullscreen` is the lead's to put to the owner. XMF1.MKE's boot (an
 `l3t` start with it) waits for the lead's staging and the owner. 0.0.6d8 and libxenos' wait-again wait for the lead's
