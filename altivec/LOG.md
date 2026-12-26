@@ -2066,6 +2066,23 @@ middle; the G5's files were intact.
 - **Memory:** no RAM minimum and no video-memory query. 4.3 GB on disk; Tiger has 272 MiB here.
 - `altivec/tools/gestalt-calls.awk` decodes Gestalt selectors per function.
 
+## 2026-12-26/27: KOTOR on the Xbox, the copy checked and the first start's watcher ready (the lead, 23:35)
+
+Looks only, every 2 to 3 minutes; details in `altivec/docs/KOTOR-FIRST-START.md` on `altivec/kotor-survey` (`4342073`).
+
+- **The copy:** the folder in `/Applications`, copied by Finder from a disc image. It was 4,484,812 KiB at 00:00:18
+  and at 00:02:33.
+- **Two programs, neither the G5's file:**
+  - the main one is 1.03b, a different link: 74 of 85 blocks differ;
+  - `_orig` is 1.03: only the first 64 KiB block and one text key differ.
+- **Counts in place** (`od` on the Xbox, checked on the G5's file first): both have 0 of the 22 in their code and 2
+  words of opcode 4 (the VSCR moves), 3 s each. An awk-heavy count was too slow on Tiger: two ran past their time
+  limits, and I ended my leftover processes by pid at 00:09:53 and 00:16:19. The second ran into the lead's claim of
+  00:15 (quiet=no).
+- **The watcher:** `altivec/tools/kotor-watch.sh` (`9e1921f`), dry run passed behind a fake ssh.
+- **The expectations,** written before the start (`6d9c1de`): the display is the likely first stop (the program names
+  only 4:3 and 5:4 full-screen sizes, and the framebuffer offers 1920x1080 and 1280x720); no processor trap.
+
 ## Next step
 
 - **2026-12-12, the Leopard count** (the lead, 13:38): done, see "AltiVec
@@ -2133,3 +2150,6 @@ middle; the G5's files were intact.
 - **2026-12-26, Knights of the Old Republic** (the lead, 22:27): the static survey is done (above,
   `altivec/kotor-survey` `30f3ad9`). The running part is `gpu`'s. Open for the lead: the executable is not checked
   against the publisher's file (the note for the lead). Nothing more unless the lead asks.
+- **2026-12-27 00:17, KOTOR's first start:** run `kotor-watch.sh` from the osx360 folder when the lead passes the
+  owner's words for the start; afterwards compare the record with `KOTOR-FIRST-START.md`'s expectations. No look on
+  the Xbox while a claim says quiet=yes or during the play sitting's restart.
