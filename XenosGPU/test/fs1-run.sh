@@ -14,8 +14,10 @@
 #            0.0.6d7 fence sleep; fs-test's process state must never be U (uninterruptible) in the step's samples
 #   nouser   (fs6) fs-test user 30 as the uid nobody (sudo -u nobody), which has no console session: 0.0.6d8 refuses the
 #            attach (0xe00002e2) and logs "full screen attach refused ... not the console's user now"; nothing attached
-#   counters (fs6) after the next row on this boot (gpu's play row): ioreg's XenosGPUDrain* and XenosGPUFullScreen*
-#            numbers, the refusal, drain and attach lines since the boot step (its offset kept on the host), health
+#   counters (fs6) after the next row on this boot (gpu's play row): the XenosGPUDrain* and XenosGPUFullScreen* numbers
+#            by fs-props (FS1_PROPS, FS1_PROPSPATH; Tiger's ioreg cannot reach XenosGPU's properties), copied to its
+#            own folder and removed after; the refusal, drain and attach lines since the boot step (its offset kept on
+#            the host); health
 #   FS1_DRAIN=1 (fs6-steps.sh): every attach step also needs a drain line for each off line (0.0.6d8)
 #   end      health, WindowServer's PID against the boot's, the kernel's stall and hang lines of this boot; (fs5) the
 #            full-screen attaches and offs since the boot step (nothing left attached), the keys (fs-test --property),
@@ -45,7 +47,8 @@ case $step in
     echo "DRY:   system.log's XenosGPU lines of the step, WindowServer's PID before and after, the step's criteria"
     echo "DRY: wait 120 s: 'sudo env FS_TEST_WAIT=1 ./fs-test short' (the fence sleep), fs-test never in U"
     echo "DRY: nouser 60 s: 'sudo -u nobody ./fs-test user 30': refused at the attach (0xe00002e2), the kernel's refusal line"
-    echo "DRY: counters: ioreg -r -n XenosGPU (XenosGPUDrain*, XenosGPUFullScreen*), system.log since the boot step's offset"
+    echo "DRY: counters: g5:~/osx360-build/gpusys/${FS1_PROPSPATH:-fs6tool/fs-props} (${FS1_PROPS:-?}) to xbox:/tmp/osx360-gpusys-fs6cnt, its six"
+    echo "DRY:   numbers (XenosGPUDrain*, XenosGPUFullScreen*), the folder removed; system.log since the boot step's offset"
     echo "DRY:   ($OUT/log-offset.txt): refusal, drain and attach lines; health (FS1_DRAIN=${FS1_DRAIN:-0})"
     echo "DRY: end: health, WindowServer's PID against the boot's, stall and hang lines of this boot, attaches = offs since"
     echo "DRY:   the boot step, the keys (fs-test --property), $D removed; results in $OUT"
@@ -116,12 +119,17 @@ fi
 
 # fs6: the counters and the refusal log, after the next row on this boot. Reads only; nothing of $D is needed.
 if [ "$step" = counters ]; then
-  { printf 'OFF=%s\n' "$(cat "$OUT/log-offset.txt" 2>/dev/null)"; cat <<'EOT'
-L=/var/log/system.log; T=/tmp/osx360-gpusys-counters.log
+  C=/tmp/osx360-gpusys-fs6cnt
+  PROPS=${FS1_PROPS:-}; PROPSPATH=${FS1_PROPSPATH:-fs6tool/fs-props}
+  $S xbox "rm -rf $C && mkdir $C" < /dev/null || { echo "FS1 STOP: no answer from the Xbox" | tee -a "$R"; exit 1; }
+  $S g5 "cat ~/osx360-build/gpusys/$PROPSPATH" < /dev/null | $S xbox "cat > $C/fs-props" || { echo "FS1 STOP: copy failed"; exit 1; }
+  { printf 'OFF=%s\nC=%s\n' "$(cat "$OUT/log-offset.txt" 2>/dev/null)" "$C"; cat <<'EOT'
+L=/var/log/system.log; T=$C/since-boot.log
 echo "uptime: $(uptime)"
 kextstat | awk '/fish.goldfish64.osx360.Xenos/ {print "kext: " $6 " " $7}'
 echo "WindowServer: $(ps -axc -o pid,command | awk '$2 == "WindowServer" {print $1}')"
-ioreg -r -n XenosGPU -w0 2>/dev/null | sed -n 's/^[ |]*"\(XenosGPUDrain[A-Za-z]*\)" = \([0-9]*\)$/counter: \1 \2/p; s/^[ |]*"\(XenosGPUFullScreenAttaches\|XenosGPUFullScreenRefusals\)" = \([0-9]*\)$/counter: \1 \2/p'
+chmod 755 $C/fs-props && echo "props tool: $(md5 -q $C/fs-props)"
+$C/fs-props XenosGPUDrainSubmits XenosGPUDrainWaited XenosGPUDrainBusy XenosGPUDrainLongestUS XenosGPUFullScreenAttaches XenosGPUFullScreenRefusals; echo "fs-props: exit $?"
 now=$(wc -c < $L | tr -d ' ')
 if [ -n "$OFF" ] && [ "$now" -ge "$OFF" ]; then
   tail -c +$((OFF + 1)) $L | grep 'XenosGPU' > $T
@@ -129,10 +137,10 @@ if [ -n "$OFF" ] && [ "$now" -ge "$OFF" ]; then
   echo "== the lines"
   grep -e 'full screen test refusal' -e 'full screen test drain' -e 'full screen attach refused' -e 'full screen attach by' -e 'full screen test off (.*): [0-9]* presents,' $T | sed 's/^.*kernel\[0\]: //'
   echo "== end of the lines"
-  rm -f $T
 else
   echo "since the boot step: NOT KNOWN (no offset or the log rotated)"
 fi
+cd / && rm -rf "$C" && [ ! -e "$C" ] && echo "folder removed: $C"
 EOT
   } | $S xbox 'bash -s' >> "$R" 2>&1 || { echo "FS1 STOP: no answer from the Xbox" | tee -a "$R"; exit 1; }
   bash "$HEALTH" "$OUT/health-$step.txt" > "$OUT/health-$step.out" 2>&1
@@ -141,7 +149,9 @@ EOT
   since() { sed -n 's/^since the boot step: .*'"$1"' \([0-9]*\).*/\1/p' "$R" | head -1; }
   crit "XenosGPU $VERSION"   "grep -q '^kext: fish.goldfish64.osx360.XenosGPU ($VERSION)' $R"
   crit "health"             "grep -q 'HEALTH PASS' $R"
-  crit "the six numbers in the registry" "[ \$(grep -c '^counter: ' $R) = 6 ]"
+  crit "fs-props copied ($PROPS)" "[ -n '$PROPS' ] && grep -q '^props tool: $PROPS\$' $R && grep -q '^fs-props: exit 0' $R"
+  crit "the six numbers in the registry" "[ \$(grep -c '^counter: XenosGPU[A-Za-z]* [0-9][0-9]*\$' $R) = 6 ]"
+  crit "the folder removed" "grep -q '^folder removed: ' $R"
   crit "the log since the boot step read" "grep -q '^since the boot step: attached [0-9]*, ' $R"
   crit "a drain line for each off line"  "[ -n '$(since drain)' ] && [ '$(since drain)' = '$(since off)' ]"
   crit "no stall or hang line"           "[ '$(since stall)' = 0 ] && [ '$(since hang)' = 0 ]"
