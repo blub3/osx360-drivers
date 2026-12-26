@@ -133,6 +133,36 @@ The tasks of `docs/GPU-DRIVER-ROADMAP.md`. Update a row exactly as the rows abov
 
 Newest first.
 
+### 2026-12-26 22:30–23:30: why the play start of 12-15 failed; r49 (the menu on the GPU), r49b; row 201
+
+- **The cause** (both games' GLD logs, still in the Xbox's `/var/tmp`, copied to `gpu-work/lead-q3-play-2026-12-15/`;
+  the beacon's process count shows one game at a time):
+  - **Play icon** (pid 8774): every menu frame an Apple frame (reason XR_CLEAR, 2.4 a second in the 640x480 window).
+    The menu draws 2D before its first clear, and that clear is the depth of the 3D banner's viewport only. No GPU
+    frame, so no full screen. At 52 s a `vid_restart` with `r_fullscreen 1`: no 640x480 mode on this screen, and
+    Quake's GLimp has no windowed fallback ("Could not initialize OpenGL"). Nothing switches by itself: the G5 sat 3
+    minutes in the menu without it (a fresh settings folder), and row 170 sat 90 s; id's Mac source has no key for it.
+    So it was the game's own setting (Setup > System > Fullscreen), most probably.
+  - **Demo icon** (pid 8889): 93 GPU frames and 64 presents, then "Disconnected from server" (in a demo any key or a
+    left click is Escape). Then 79 s without a frame (the renderer's reload, the Xbox paging), and the menu as Apple
+    frames in a window hidden by `hide window`. gpusys's Busy candidate is not it: no `submit refused` line.
+  - The game as root (sudo) used root's own settings folder, not the user's.
+- **r49** (`d30ba1e`): conf `begin draw` (a frame may begin at its first drawing, the picture first) and `depth part` (a
+  frame's first depth clear may be of a part; a depth-tested drawing must then lie with its scissor inside that part).
+  test-gld-app 202 checks in all four modes (15 new); raster-replay of frame 50 unchanged in modes 0 to 3, with and
+  without `depth part` (8be61c82 / 73726c5c / f1ed4ff5, 0 answers differ).
+- **r49b** (`a7f036e`, App GLD `325fc115`, decision 67): Busy or a timeout on the full screen's submit or Present skips
+  a frame instead of ending the full screen; a wait ended by a signal (0.0.6d7) waits again.
+- **The launcher** (`q3-play-install.sh`, `q3-play-stage.sh`): both confs with the two words; the game as the login user
+  on 0.0.6d6 and later; a lock against a second start; the line buffer; a failure on the game's own full-screen setting
+  told in the Terminal window. Tried on the G5 with a throwaway HOME.
+- **Row 201** (written 23:25): the owner's play by the icon on `ft6`, criteria P1 to P7.
+- **Next step:** (1) row 201 in the sitting with the driver test (the owner's 23:06 word). (2) Before it, if the lead
+  agrees: a menu run on the default `l3t` under gpu's claim, without the full screen (`q3.sh Q3_MODE=menu` with r49b and
+  the two words), to see the menu's frames on the GPU before the owner's time is spent. (3) r49's test-raster result
+  (still running on the G5 at 23:25; earlier builds skipped it). (4) Build r49b again against gpusys's libxenos when
+  its wait-again lands. (5) The renderer reload under paging (79 s at 272 MiB) for the play after it.
+
 ### 2026-12-15 20:30–21:05: r47b, the G5 reference, Apple's MP engine, r48a (the raster thread); rows 187 to 189
 
 - **r47b** (`59d44da`, row 187, PASS): the vertex read without a store and reload, the batch keys compared word by word,
