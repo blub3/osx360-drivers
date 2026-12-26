@@ -10,6 +10,53 @@ and `xenos_types.h`, the archive's plist keys of the two Xenos kexts, and `docs/
 
 Newest first. Clock times from `date`.
 
+## 2026-12-26, 22:26 to 22:55: XenosGPU 0.0.6d7 (the fence wait interruptible in the full screen), XFT5.MKE, its part 0 PASS on `l3t`
+
+- **The order:** the lead's message of 22:26, repeated unchanged at 22:51 after this computer's restart of 22:42. Job 1
+  is 0.0.6d7 = 0.0.6d6 plus the present path's wait made interruptible, as XFT5.MKE from XFT4.MKE. Job 2 is what stands
+  between the full-screen path and main. main (de7e1a2) is merged into the branch (2bc4ea6).
+- **The wait changed is not the one the order named.**
+  - The order named `XenosGPU_Flip.cpp:554`. In 0.0.6d6 that IOSleep is screenWait's (line 569, the B-09 scanline
+    wait). Only level 2's `xenos_gpu_exec.c` calls it, so it is not on the game's path. It is unchanged.
+  - The game's present thread and raster thread wait in `xenos_wait`, which is `XenosGPU::waitFence`: an `IOSleep(1)`
+    loop, uninterruptible.
+  - Since 0.0.6d7, while `_fullScreen` is on, that loop sleeps in the gate with `commandSleep(THREAD_INTERRUPTIBLE)`. An
+    own IOTimerEventSource wakes it after 1 ms, the time limit is taken from the time base, and a signal ends the wait
+    with kIOReturnAborted. Otherwise it uses `IOSleep(1)` as before.
+  - No new import. The deadline form of commandSleep is in the SDK's reserved slot 0, but no kext of the archive uses
+    it, so whether Tiger's kernel has it there is not known: it is avoided.
+  - Only the user clients call waitFence, never from inside the gate, so the sleep cannot give up the gate under the
+    submit's shared scratch.
+- **Host:** test-full-screen 79 checks, 0 failed (4 new, `xenosFenceWaitAnswer`).
+- **G5 builds:**
+  - Built from clean twice, before the restart and at 22:52 from the committed tree in a fresh folder (`fs5b-src`).
+    Both gave the same executable `1edecfe166bf05d63063a37e2b0e587e`, 342,476 bytes, 0 warnings, 418 undefined
+    symbols (the same list as 0.0.6d6's).
+- **XFT5.MKE:**
+  - G5 `~/osx360-build/gpusys/fs5/XFT5.MKE`, `0b3951015cdb3b20c1327235adc5892c`, 500,896 bytes. Composed from XFT4.MKE
+    with `mkext_edit.py`.
+  - Its plist is XFT4's (`2f0ba912`) with only CFBundleVersion set to 0.0.6d7 (`48e7cb51`).
+  - The G5's mkextunpack: 20 files each, and only XenosGPU's executable and plist differ.
+  - plist-keys.py against XFT4's: 1 difference, CFBundleVersion (decision 34).
+  - The stick's list `osx360boot.2026-12-15-o-ft3-evening.md5` has no XFT5 or FT5.
+- **Part 0 (`fs5-part0.sh`):**
+  - Ran on the default `l3t` (boot 22:22:46) under gpusys's claim from 22:53 to the release at 22:53:31: **12 of 12
+    PASS**.
+  - The copies were checked, Tiger's mkextunpack gave 20 files each with only those two differing, and kextload -n
+    said valid, the no-load link exit 0.
+  - plist keys: CFBundleVersion only. fs-test refused all four ways, nothing attached, 9 project kexts before = after.
+  - `l3t`'s XenosGPU reads `XenosGPUScreenTest` true and `XenosGPUFullScreenTest` absent.
+  - Results in `gpu-work/gpusys-fs5-part0`. Queue row 176 says XFT5 is ready in place of XFT4.
+- **The play start of 12-15 23:02, from the kernel:** written to `coordination/notes/gpu.md`.
+  - Every one of the 64 Presents was answered and flipped. The last one came about 23:02:21.5, and nothing was busy,
+    late or failed.
+  - The kernel would have taken a second attach from 23:02:24.519 on.
+  - The GLD attaches again only after a Present answer of 0xe00002e2 or a copy answer of 0xe00002c2. It made no Present
+    after 23:02:21.5, so it stopped by itself: either no GPU frame reached it, or an earlier answer set `fsState = -1`.
+    Its own notes would tell which.
+  - The 23:01:45 play run never reached XenosGPU: the game's 640 x 480 full-screen mode request failed.
+- **Job 2:** `docs/gpusys-fullscreen-next.md`, the 12-26 section.
+
 ## 2026-12-15, 18:52: XFT4's part 0 PASS on ft3 (12 of 12)
 
 - **When and how:** in gpu's slot (its note of 18:52), under gpusys's claim from 18:52:26 to the release at 18:52:46.
@@ -711,12 +758,14 @@ Nothing on the Xbox was changed; one look found no "native HDMI" line in its sys
 
 ## Next step
 
-Row 176 (`ft4`) waits for the owner: 12-16, or this evening's return if the lead puts it there. Its part 0 passed on
-ft3 at 18:52. Run the steps from a frozen `fs1-run.sh` with `FS1_VERSION=0.0.6d6
-FS1_TOOL=b35b264bc2fa3cfe695ab6c5abc0be9d FS1_TOOLPATH=fs4/fs-test`. Help gpu with the full-screen calls when it asks.
+Row 176 now on `ft5`, once the lead has made FT5.ELF and the stick script from XFT5.MKE and the owner is at the
+console. Run the steps from a frozen `fs1-run.sh` with `FS1_VERSION=0.0.6d7 FS1_TOOL=b35b264bc2fa3cfe695ab6c5abc0be9d
+FS1_TOOLPATH=fs4/fs-test`. Add one look for the fence sleep: while the game or fs-test waits on the full screen, its
+process state is `S`, not `U`. Help gpu with the re-attach when it asks (its notes of that run).
 
 (c) is answered (18:40 entry). Its test build waits for the lead and for `gpu`'s reading of libGLSystem's bind type.
 
 Also open: fix `gs1-part0.sh`'s ioreg line for any repeat of part 0. Tiger's ioreg has no `-r` or `-d`, and it stops at
 the IODTNVRAM entry before XenosGPU anyway: rely on the tool's own registry read. For any repeat of row 170: a count of
-clients by type, or a larger `XenosAccelLogLines`.
+clients by type, or a larger `XenosAccelLogLines`. The heading "18:40 to 18:37" of question (c)'s second part has its
+times wrong; the right ones are not recorded.
