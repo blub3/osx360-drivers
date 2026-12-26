@@ -207,3 +207,150 @@ What breaks or costs:
   branch from main with only `XenosGPU/`, `libxenos/xenos_client.[ch]` and these documents, built and tested as an
   archive of its own.
 
+## 2026-12-26 23:12: the merge's branch and archive, and the five review points gone through
+
+### The branch for the kernel side alone: `gpusys/main-fullscreen`
+
+- **What it holds:** from main (de7e1a2), in commits of their own:
+  - a `shared:` commit with `XenosCommandCheck.[ch]` (A1's 7,680-word limit) and its host test;
+  - `XenosGPU/`, byte for byte as on `gpusys/a1-submit-words`;
+  - libxenos' `xenos_client.[ch]`;
+  - the six `docs/gpusys-*.md`.
+  - Not in it: gpu's App GLD, XenosAccel's logs, and libxenos' `xenos_cmd` (gpu's `xenos_vertices3`, which XenosGPU
+    does not use).
+- **A shared test was broken.** The limit change (shared commit 28eff66) had broken one case of gpu's
+  `tools/gpu/test-command-check.c`: "batch over 4096 words". That case is now one word over 7,680
+  (`shared:` 17cefa4); the test gives 176 ok, PASS. Only gpusys's branches carry 28eff66.
+- **Byte-identical build.** Built from clean on the G5 from the branch (`mf1-src`), XenosGPU's executable is
+  byte-identical to XFT5's: `1edecfe166bf05d63063a37e2b0e587e`, 342,476 bytes, 0 warnings, the same 418 imports. So
+  the hardware rows on ft5 count for this branch.
+- **The branch's plist has no test key.** The built `Info.plist` (`56f073a3`) has none of XenosGPUScreenTest,
+  XenosGPUFullScreenTest, XenosGPUFullScreenUser, XenosGPUFullScreenWatchdogMS, XenosGPUScreen, XenosGPUCursorTest
+  and XenosGPUCachedReadbackWindowServer (each counted: 0).
+
+### The "one boot without the test keys": XMF1.MKE
+
+- **The archive.** XMF1.MKE is the default's XL3S.MKE (`e50f827d`, XenosGPU 0.0.5) with only XenosGPU replaced:
+  - the executable `1edecfe1` (0.0.6d7);
+  - XL3S's own XenosGPU plist (`0855491e`) with CFBundleVersion set to 0.0.6d7 (`234e27fc`).
+  - So it has the default's keys: XenosGPUScreenTest, XenosGPUScreen, XenosGPUCursorTest and
+    XenosGPUCachedReadbackWindowServer true. It has none of the three full-screen keys, and without
+    XenosGPUFullScreenTest the full screen cannot be switched on.
+  - G5 `~/osx360-build/gpusys/mf1/XMF1.MKE`, `588f7714b112cbc1591f9d1a3940b462`, 500,864 bytes.
+  - The name is free: the stick list of 12-26 (`osx360boot.2026-12-26-p-first-l3t.md5`, 467 files) has no XMF1 or
+    MF1, and `THREADS.md` reserves neither.
+- **The G5 check:** mkextunpack gives 20 files each, the same names, 10 executables; only XenosGPU's executable and
+  plist differ from XL3S's.
+- **Decision 34:** plist-keys.py against XL3S's XenosGPU gives 1 difference, CFBundleVersion ('0.0.5' to '0.0.6d7').
+- **Tiger's check (`mf1-part0.sh`):** on `l3t` (boot 22:22:46) under gpusys's claim, released 23:07:49: 13 of 13
+  PASS.
+  - Tiger's mkextunpack: only the two differ.
+  - kextload -n: valid; the no-load link exit 0.
+  - plist keys: CFBundleVersion only; no XenosGPUFullScreen* key.
+  - fs-test refused four ways; 9 project kexts unchanged.
+- **What the boot itself would show:** an `l3t` start with XMF1 in place of XL3S. The checks are the default's own:
+  health, three processors, level 2 when `gpu` installs it. One look is added: XenosGPU 0.0.6d7 loaded, and
+  `XenosGPUSubmitWords` published (7,680). Staging it is the lead's (an entry `mf1`, `MF1.ELF` = `L3T.ELF` with the
+  archive name).
+
+### The five review points
+
+1. **The full-screen state (XenosGPU_FullScreen.cpp, XenosFullScreen.h).**
+   - *Checked:* every way out ends in `flipOff`. The client's close leads to `fullScreenEnd`, then the way back.
+     Detach, the watchdog, a hang, a display change and stop end the same way. The way back records the desktop
+     into the buffer not shown only once the ring is drained, so the client's last submissions are done first.
+     Then it flips once or twice (the logs' "2 steps back"), and the 200 ms force points the display at the
+     desktop's buffer at once. Present's sleep is interruptible, and a waiter is woken at its flip, at the end and at
+     every tick.
+   - *Found:*
+     - (a) Present answers a timeout after 250 ms while its flip still comes. gpu's r48h then gives up the full
+       screen (`fsState = -1`), though a status read would show it is still attached.
+     - (b) The kernel logs no refused call. For 12-15 23:02 a log line of a refused submit or Present would have
+       answered the question at once.
+     - (c) The time constants assume 50 MHz, while `l3t`'s time base is 49,875,000 Hz. The watchdog's 3,000 ms are
+       really 3,007.5 ms: harmless.
+     - (d) After a forced end the desktop's buffer can show the program's last frame for one 15 ms tick, until the
+       desktop's present has drawn it again (`_flipTargetDirty`): harmless.
+   - *Would change, in a 0.0.6d8:* (b), a log of the first refusals per attach (the call, the answer, the reason).
+     (a) is the GLD's to handle.
+2. **The submit's grant (XenosGPU_Submit.cpp).**
+   - *Checked:* while attached, the owner's submissions may address its own allocations plus both 1920 x 1080
+     scanout buffers. That holds only while `_fullScreen` is on and the owner is the caller. The owner is cleared at
+     the end's first step, so the grant ends there.
+   - *Found:*
+     - Drawing into the shown buffer only tears the program's own picture.
+     - The desktop is drawn again on the way back.
+     - No other client can reach either buffer: the lease is exclusive, and the second buffer is reaped only after
+       the fence and the display are back.
+     - The serial ring (each submit waits for a drained ring) orders a late submission of the old owner before
+       anything of a new owner.
+   - *Would change:* nothing for the test. Before the path stops being a test, the grant could be narrowed to
+     `back()` while no flip is pending. That would refuse a GLD's draw into the shown buffer (reason 7) instead of
+     letting it tear.
+3. **Who may attach (XenosGPUClient.cpp).**
+   - *Checked, in Tiger's own source:* xnu-792.24.17 (the Xbox's `uname -v`), `iokit/Kernel/IOUserClient.cpp`,
+     `clientHasPrivilege`.
+     - "root" (kIOClientPrivilegeAdministrator) means a security token uid of 0; no group is checked.
+     - "local" (kIOClientPrivilegeLocalUser) means only that the uid has a dictionary in the registry's
+       IOConsoleUsers. It has no check of `kCGSSessionOnConsoleKey`; only the private "console"
+       (kIOClientPrivilegeConsoleUser, `IOKitKeysPrivate.h`) checks that.
+   - *Found:*
+     - (a) With `XenosGPUFullScreenUser`, any process of any uid with a console session may attach: an SSH login of
+       that user, a background process, and also a user switched away by fast user switching.
+     - (b) The privilege is read once, when the client is opened (`initWithTask`). A process that opened XenosGPU
+       while its user was logged in keeps the right after the logout.
+     - (c) An attach takes the whole screen until the program stops presenting (then the watchdog ends it after
+       3 s) or closes. The desktop's present stops for that time, so the program can show a full-screen picture of
+       its own choosing.
+   - *Would change, in a 0.0.6d8:* read the privilege at the attach itself, with `current_task()` (the external
+     method runs in the caller's context; `clientHasPrivilege` and `current_task` are imported already), and use
+     "console" in place of "local". That limits it to the user on the console now, and it still admits that user's
+     SSH processes: the kernel cannot tell them apart. Without the key (the default) only root may attach, as
+     before.
+4. **The fence sleep (XenosGPU_Debug.cpp) and its timer at stop.**
+   - *Checked:*
+     - Only the user clients' wait methods call `waitFence`, never from inside the gate, so the sleep cannot give
+       up the gate under the submit's scratch.
+     - The timer is armed once for all sleepers, and every sleeper is woken (`commandWakeup(..., false)`).
+     - At stop, `fenceTimerOffAction` (in the gate) stops new sleeps and wakes the sleepers, who go on with
+       IOSleep(1); then the timer is cancelled, disabled and removed; `free` releases it.
+     - `setTimeoutUS` on the enabled timer cannot fail to arm it here.
+   - *Found:*
+     - (a) **A new answer.** With the full screen on, a signal ends `xenos_wait` with kIOReturnAborted (0xe00002eb),
+       which no XenosGPU answered before. gpu's r48h then drops the frame in its present thread ("app present wait
+       failed") or ends the frame in its raster thread ("app wait failed"). That is no stall, but it is a lost
+       frame per signal.
+     - (b) A sleeper woken while another thread holds the gate waits for the gate's lock, uninterruptibly. This is
+       bounded by the submit's drain spin (point 5), at most 100 ms.
+   - *Would change (libxenos, not the kernel):* `xenos_wait` in `xenos_client.c` waits again on 0xe00002eb, for the
+     rest of its time limit by the caller's own clock. The signal's handler runs on the return to user space before
+     the second wait, and a kill still ends the process. No new archive, but gpu's GLD gets it only when built
+     with it. Not made yet: it waits for the lead's word, since the play row's GLD is gpu's.
+5. **The submit's drain wait inside the gate (XenosGPU_Submit.cpp).**
+   - *Checked:* each submit copies the client's words into the shared scratch, checks them, then spins
+     `IODelay(10)` until the ring is drained, up to 10,000 polls (100 ms), all inside the gate. After 100 ms it
+     answers Busy (0xe00002d5). The scratch is why it cannot sleep there: a sleep gives up the gate, and the next
+     submit would overwrite the scratch.
+   - *Found:*
+     - (a) While it spins, nothing else of XenosGPU runs: no present tick (so no flip, no watchdog, no way back),
+       no Present, no other submit, no fence sleeper's return. The threads waiting for the gate wait uninterruptibly
+       on its lock. One processor spins for the time.
+     - (b) **A candidate for 23:02.** gpu's r48h gives up the full screen on a copy submit's Busy (`fsState = -1`)
+       and stops presenting, and the watchdog then ends it 3 s later: the pattern of 12-15 23:02 (64 presents,
+       then none). This is not shown: the kernel does not log Busy, and the GLD's notes were not saved.
+     - (c) The length of these spins in play is not known. The 32.8 ms "longest wait for a blank" of 23:02 could be
+       a spin or the tick's timing.
+   - *Would change, in two steps:*
+     - In 0.0.6d8, count: the submits that waited, the longest wait, and the Busy answers, in the full screen's off
+       line and in the refusal log of point 1 (b).
+     - Then, if the waits are long: wait for the drained ring before the scratch is used, sleeping in the gate in
+       1 ms steps (the fence sleep's timer), and do the copy, check and ring write after it without giving up the
+       gate. That keeps the gate free while the GPU works, but loses the overlap of the check with the GPU's last
+       batch.
+     - In gpu's GLD: on a copy submit's Busy, keep the full screen and try the next frame.
+- **Summary:**
+  - Nothing found needs a change before row 176 on ft5. 0.0.6d7 stays as built; XFT5 and XMF1 are not replaced.
+  - Proposed and not built: 0.0.6d8 with the refusal log, the drain counters, and the attach-time "console"
+    privilege, which would be a new archive (XFT6) after the lead's word.
+  - libxenos' wait-again on 0xe00002eb is a host change without an archive.
+

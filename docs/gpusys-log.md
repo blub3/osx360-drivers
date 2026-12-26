@@ -10,6 +10,41 @@ and `xenos_types.h`, the archive's plist keys of the two Xenos kexts, and `docs/
 
 Newest first. Clock times from `date`.
 
+## 2026-12-26, 23:00 to 23:20: the merge's branch `gpusys/main-fullscreen`, XMF1.MKE (13 of 13 on `l3t`), the five review points
+
+- **The order:** the lead's of 23:00. (1) The kernel side alone on a branch from main, its XenosGPU byte-identical to
+  XFT5's, the archive for a boot without the test keys under a free name, and Tiger's no-load check. (2) The five
+  review points gone through, each with what was checked, found and changed. Report once.
+- **`gpusys/main-fullscreen`** (from main de7e1a2, pushed):
+  - `4b05172`, `shared:`: XenosCommandCheck's 7,680-word limit with gpu's host test;
+  - `381ff49`: XenosGPU/;
+  - `4b2232b`: xenos_client.[ch];
+  - `9a56762`: docs/gpusys-*;
+  - `40aa3d1`: mf1-part0.sh.
+- **The broken test.** The shared commit 28eff66 (A1) had broken one case of gpu's `tools/gpu/test-command-check.c`
+  ("batch over 4096 words": FAIL, reason 7). Fixed by `shared:` 17cefa4 on this branch: one word over 7,680, PASS,
+  176 ok. On main's check the old test passes.
+- **The proof:** XenosGPU built from clean on the G5 from `gpusys/main-fullscreen` (`mf1-src`) is byte-identical to
+  XFT5's: `1edecfe1`, 342,476 bytes, 0 warnings, 418 imports. The branch's built plist (`56f073a3`) has none of the
+  seven screen and full-screen keys (each counted: 0).
+- **XMF1.MKE** `588f7714b112cbc1591f9d1a3940b462`, 500,864 bytes, at G5 `~/osx360-build/gpusys/mf1/`:
+  - The default's XL3S.MKE (`e50f827d`, XenosGPU 0.0.5) with only XenosGPU's executable (`1edecfe1`) and plist
+    replaced. The plist is XL3S's (`0855491e`) with CFBundleVersion 0.0.6d7 (`234e27fc`): the default's four keys,
+    none of the full-screen ones.
+  - G5 mkextunpack: 20 files each, only those two differ, 10 executables. plist-keys: CFBundleVersion only.
+  - The name is free on the stick list of 12-26 (467 files).
+- **Tiger's check `mf1-part0.sh`:** on `l3t`, claimed 23:07, released 23:07:49: **13 of 13 PASS**. The stall
+  logger's alarm "UWAIT ... kextload" at 22:53 was fs5's no-load kextload, as on 12-15.
+- **The five points:** `docs/gpusys-fullscreen-next.md`, 12-26 23:12. Tiger's `clientHasPrivilege` was read in
+  xnu-792.24.17 (the Xbox's `uname -v`; Apple's public source): "local" checks only that the uid has an entry in
+  IOConsoleUsers; the private "console" also checks the OnConsole key.
+  - Nothing found blocks row 176.
+  - Proposed, not built:
+    - 0.0.6d8: a refusal log, drain counters, and the attach-time "console" privilege (a new archive, XFT6);
+    - libxenos' `xenos_wait` waiting again on 0xe00002eb.
+  - Two findings for gpu's GLD, in `coordination/notes/gpu.md`: 0.0.6d7's new Aborted answer to `xenos_wait`, and
+    a copy submit's Busy giving up the full screen (a candidate for 12-15 23:02).
+
 ## 2026-12-26, 22:26 to 22:55: XenosGPU 0.0.6d7 (the fence wait interruptible in the full screen), XFT5.MKE, its part 0 PASS on `l3t`
 
 - **The order:** the lead's message of 22:26, repeated unchanged at 22:51 after this computer's restart of 22:42. Job 1
@@ -762,6 +797,10 @@ Row 176 now on `ft5`, once the lead has made FT5.ELF and the stick script from X
 console. Run the steps from a frozen `fs1-run.sh` with `FS1_VERSION=0.0.6d7 FS1_TOOL=b35b264bc2fa3cfe695ab6c5abc0be9d
 FS1_TOOLPATH=fs4/fs-test`. Add one look for the fence sleep: while the game or fs-test waits on the full screen, its
 process state is `S`, not `U`. Help gpu with the re-attach when it asks (its notes of that run).
+
+After the hardware rows: the merge of `gpusys/main-fullscreen` is the lead's to put to the owner. XMF1.MKE's boot (an
+`l3t` start with it) waits for the lead's staging and the owner. 0.0.6d8 and libxenos' wait-again wait for the lead's
+word; build nothing of them before it, and never replace XFT5 or XMF1.
 
 (c) is answered (18:40 entry). Its test build waits for the lead and for `gpu`'s reading of libGLSystem's bind type.
 
