@@ -44,5 +44,5 @@ else Q3_MODE=menu Q3_SECONDS=$SEC Q3_OUT=$OUT Q3_APP=$APP Q3_APP_MD5=$APP_MD5 Q3
 log "5) the settings file back, root's files, the install removed"
 xbox "sleep 2; ps -axco command | grep -c -x Quake3 | sed 's/^/Quake3 running: /'; if [ -f /tmp/q3/q3config.before ]; then a=\$(md5 -q \"$CFG\"); echo \"q3config after the game: \$a\"; cmp -s /tmp/q3/q3config.before \"$CFG\" || cp -p /tmp/q3/q3config.before \"$CFG\"; cmp -s /tmp/q3/q3config.before \"$CFG\" && echo 'q3config equal to before' || echo 'q3config DIFFERS'; fi; echo \"root-owned in the game's folder: \$(find \"\$HOME/Library/Application Support/Quake3\" -user root 2>/dev/null | wc -l)\"; ls /Library/OSX360/XenosGLDApp.conf 2>&1 | grep -c 'No such' | sed 's/^/conf absent: /'; rm -rf /tmp/q3/f-app /tmp/q3/pfcheck /tmp/q3/q3config.before /tmp/sw; ls -d /tmp/q3/f-app 2>&1 | grep -c 'No such' | sed 's/^/App GLD removed: /'" | tee -a "$out/check.txt"
 log "6) health"
-if [ $DRY = 1 ]; then echo "DRY xbox-health.sh"; else "$top/osx360-drivers/tools/host/xbox-health.sh" 2>&1 | tail -15 | tee -a "$out/check.txt"; fi
+if [ $DRY = 1 ]; then echo "DRY xbox-health.sh"; else "$top/osx360-drivers/tools/host/xbox-health.sh" "$out/health-after.txt" 2>&1 | tail -15 | tee -a "$out/check.txt"; fi
 log "done: $out"

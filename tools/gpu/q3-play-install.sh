@@ -26,7 +26,7 @@
 # the Terminal window.
 set -u
 P=/tmp/q3play
-APP_MD5=${Q3_PLAY_APP_MD5:-9e0dc9be5196acfcc618cd0a22bf9d13}
+APP_MD5=${Q3_PLAY_APP_MD5:-be78b569236fc650e905205335c9b307}
 ROOT=${Q3_PLAY_ROOT:-1}
 case $ROOT in 0|1) ;; *) echo "Q3_PLAY_ROOT 0 or 1"; exit 2;; esac
 if [ "${1:-}" = remove ]; then

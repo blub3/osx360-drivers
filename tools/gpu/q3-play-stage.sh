@@ -6,7 +6,7 @@
 # user (Q3_PLAY_ROOT=0, for XenosGPU 0.0.6d6 and later) or as root (1, for 0.0.6d5). Everything is in /tmp (a restart
 # removes it); `remove` takes the icons away again.
 #
-#   q3-play-stage.sh [--dry] APP_ON_G5 APP_MD5 [ROOT]     e.g. osx360-build/gpu/r49d-out/GLDriverXenosApp 9e0dc9be5196acfcc618cd0a22bf9d13 0
+#   q3-play-stage.sh [--dry] APP_ON_G5 APP_MD5 [ROOT]     e.g. osx360-build/gpu/r49e-out/GLDriverXenosApp be78b569236fc650e905205335c9b307 0
 #   q3-play-stage.sh [--dry] remove
 # --dry: prints what it would do and calls neither ssh nor the desk.
 set -u
@@ -17,7 +17,8 @@ xbox() { if [ $DRY = 1 ]; then echo "DRY xbox: $1" | cut -c1-240; else timeout 1
 held() { [ $DRY = 1 ] || "$top/coordination/xbox/desk.sh" status | grep -q '^ *thread=gpu$' || { echo "q3-play-stage: the desk is not held by gpu; nothing done"; exit 1; }; }
 if [ "${1:-}" = remove ]; then
   held
-  if [ $DRY = 1 ]; then echo "DRY xbox: bash -s remove < q3-play-install.sh"; else timeout 120 ssh $S xbox 'bash -s remove' < "$here/q3-play-install.sh"; fi
+  if [ $DRY = 1 ]; then echo "DRY xbox: bash -s remove < q3-play-install.sh"; else timeout 120 ssh $S xbox 'bash -s remove' < "$here/q3-play-install.sh" || exit 1; fi
+  xbox "ps -axco command | grep -qx Quake3 && { echo 'Quake3 runs: the renderer folder kept'; exit 1; }; rm -rf /tmp/q3/f-app /tmp/q3/linebuf.dylib; ls -d /tmp/q3/f-app 2>&1 | grep -c 'No such' | sed 's/^/App GLD removed: /'"
   exit $?
 fi
 APP=${1:-}; APP_MD5=${2:-}; ROOT=${3:-0}
@@ -34,6 +35,10 @@ echo "== $(date +%H:%M:%S) 1) the renderer folder /tmp/q3/f-app"
 xbox "ps -axco command | grep -qx Quake3 && { echo 'Quake3 runs: nothing staged'; exit 1; }; mkdir -p /tmp/q3 && cd /tmp/q3 && rm -rf f-app && mkdir f-app && for b in /System/Library/Frameworks/OpenGL.framework/Resources/*.bundle; do n=\`basename \$b\`; case \$n in GLDriver.bundle|GLDriverXenos*.bundle) ;; *) ln -s \"\$b\" f-app/\$n;; esac; done && mkdir f-app/GLDriverXenosApp.bundle && echo folder made" || exit 1
 copy "$APP" /tmp/q3/f-app/GLDriverXenosApp.bundle/GLDriverXenosApp "$APP_MD5"
 copy "$LINEBUF" /tmp/q3/linebuf.dylib "$LINEBUF_MD5"
+copy osx360-build/gpu/q3/pfcheck /tmp/q3/pfcheck befef6fa79614b20d23cb8da67d76c95
+echo "== $(date +%H:%M:%S) 1b) the pixel-format check with the renderer folder (no game; 12-27 00:06 on l3t: no pixel format)"
+if [ $DRY = 1 ]; then echo "DRY xbox: chmod 755 /tmp/q3/pfcheck; GL_RESOURCES=/tmp/q3/f-app/ /tmp/q3/pfcheck"
+else timeout 60 ssh $S -n xbox "chmod 755 /tmp/q3/pfcheck && GL_RESOURCES=/tmp/q3/f-app/ /tmp/q3/pfcheck 2>&1 | tail -3" | tee /dev/stderr | grep -q '^context made' || { echo "q3-play-stage: no context with the renderer folder: nothing installed (row 201 stops here)"; exit 1; }; fi
 echo "== $(date +%H:%M:%S) 2) the icons (game as $([ $ROOT = 1 ] && echo root || echo the login user))"
 if [ $DRY = 1 ]; then echo "DRY xbox: Q3_PLAY_APP_MD5=$APP_MD5 Q3_PLAY_ROOT=$ROOT bash -s < q3-play-install.sh"
 else timeout 120 ssh $S xbox "Q3_PLAY_APP_MD5=$APP_MD5 Q3_PLAY_ROOT=$ROOT bash -s" < "$here/q3-play-install.sh" || exit 1; fi
