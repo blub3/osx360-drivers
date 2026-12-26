@@ -4,6 +4,8 @@ Non-GPU platform work on Mac OS X 10.4.11 for the Xbox 360 Slim. GPU results sta
 
 ## Next step
 
+**23:31 (2026-12-26): three hypotheses for the hang with more processors, and I2 proposed as the run that separates the best (entry "three hypotheses that fit every run"; queue row 202, PROPOSED; note to the lead). Next, on the lead's word: rebuild the fake-ssh kit and dry-run `next13.sh` once more; the stick steps for `l3t` with the lead; I2 with the owner's own words. Later: d27, a per-thread take counter, if H3 needs weighing.**
+
 **13:33 (2026-12-15): the beacon runs on the `l3t` boot of 13:28:23 (decision 51), started 13:32:14 in probe mode, records `watch-2`; the run folder starts and stops it by itself.** Next:
 
 1. The kernel-line reader is shown: two real XenosGPU lines (13:16:54 and 13:19:30) reached `watch-1/kernel.log`. No line maker is needed.
@@ -665,6 +667,69 @@ make -C XenonPlatform OSX_VERSION=tiger DARLING_SHELL= AS=/usr/bin/as \
 ```
 
 - Firmware passes no boot-args and the console has no working NVRAM. Test builds enable a feature with a personality property in the test mkext, for example `XenonPmapStats`.
+
+## 2026-12-26: the hang with more processors: three hypotheses that fit every run, and I2 as the run that separates the best one (host only; 23:22 to 23:31 by `date`; the lead's job of 23:19)
+
+**Sources read tonight** (public source only, nothing saved or run):
+- xnu-792.24.17 `osfmk/ppc/hw_vm.s` (raw.githubusercontent.com/apple-oss-distributions/xnu). About 57 % was read verbatim; `hw_protect_gv` itself lies in the part not read.
+- Linux `arch/powerpc/include/asm/simple_spinlock.h`, `asm/cputable.h` and `kernel/cpu_specs_book3s_64.h` (torvalds/linux).
+- The Xbox 360 port `patch-6.18-xenon0.30.diff` (Free60Project/linux-kernel-xbox360), about 43 % verbatim.
+- Our own `xenon_hw.h` (d26).
+- Linux's `cell/pervasive.c` was not reached (404).
+
+**Facts read [read, where]:**
+1. **xnu's waiters.** On the 64-bit paths, a waiter for `tlbieLock` gives up its reservation and spins on a plain `lwz`, then retries `lwarx`, at normal thread priority: no `or 1,1,1` in the loop [`hw_vm.s`, `hrmPtlb64x`, `hrmBTLBlcn`, `hpfTLBIE63`].
+2. **The window after `tlbsync`.** Between `tlbsync` and the release there is only `ptesync`, one or two ALU instructions and the store. There is no load, no wait and no branch. No other lock is taken while `tlbieLock` is held at the six places read [`hw_vm.s`].
+3. **Stage 3.** Our stage-3 mark is the store right before Tiger's `ptesync` [`xenon_hw.h`: `XHW_LM_P_ST3`, "the sync stub's store before ptesync"]. So each of the six named holders stood in `ptesync`, or in the two instructions after it, and never stored the release. Interrupts are off there [inferred from `mapSetUp`'s comments; not read verbatim]. So only a system reset or a machine check could have taken the holder away.
+4. **Linux's waiters.** A Linux spin-lock waiter spins on a plain load at `HMT_low`, then retries [`simple_spinlock.h`]. Our switch A gave the TLB lock's waiters the same low priority. It delayed the hang (279.4 min against 4.6 and 33.7) and did not remove it (rule 12).
+5. **Linux on the Xenon.** The Xenon (PVR 0x00710000) gets `CPU_FTR_CTRL | CPU_FTR_SMT | CPU_FTR_CELL_TB_BUG`, without `PAUSE_ZERO`. Its MMU features have no `LOCKLESS_TLBIE`, so a global flush is a locked `tlbie; eieio; tlbsync; ptesync` with a `ptesync` before it. Local flushes use `tlbiel` [`cputable.h`, the port; my entry of 12-08].
+6. **Linux's device interrupts and thread start.** Linux sends every device interrupt to CPU 0 (`interrupt.c`: `connect_pci_irq(data->hwirq, 0)`), as Tiger does with our drivers. It sets the interrupt controller's priority to 0 for each thread. It starts the secondary threads with the generic kick and writes no HID, TSCR or CTRL register in `xenon/smp.c` [the port]. No erratum about SMT, `tlbie`, `sync` or the second thread was found in the part read.
+7. **Our start code.** XenonPlatform writes no HID, TSCR or CTRL register either [`grep` of `XenonPlatform/src/PE`]. What our firmware does per thread before Tiger was not read.
+8. **Not reached:** the Xenon's own hardware documentation, and any public measurement of Linux running six threads under a fork load.
+
+**What every hypothesis must fit (rule 12):**
+- every hang had PIR 0 and PIR 1 running, and at least one more processor;
+- no run without PIR 1 hung: PIR 0+2 120 min; PIR 0, 2, 4 920 min; PIR 0, 2, 3 40 min; PIR 0, 2, 3, 5 643 min, with core 1's two threads both running;
+- PIR 0+1 alone passed 120 min under the slow load and 20 min under the fast one, with one watch fire and a network gap of 0.54 s;
+- all six named holders are threads of core 0 (PIR 0 four times, PIR 1 twice), all at place 8, stage 3;
+- the marks cut the three's rate (140 min against a mean of 8.0) but not the five's; switches A and B delay the hang at most;
+- the lock's take itself is sound (403 million takes, none lost);
+- XenosGPU is not needed for the hang.
+
+**H1, the device interrupts' core (my best).**
+- **Mechanism [guess; nothing read for this chip]:** all device interrupts go to PIR 0. Core 0's work for them (cache-inhibited accesses to the interrupt controller and the PCI bridge, or a pending external interrupt), together with the core's second thread running and a broadcast `tlbie` from a thread of that core, can leave that thread's `ptesync` waiting forever.
+- **Fits:** the holder is always on core 0, the core of the interrupts; no hang without PIR 1 (core 0 then runs one thread); core 1's pair ran 643 min without the interrupts; the pair alone is rarer, with fewer threads taking the lock. Its one watch fire and 0.54-s gap may be a stall that recovered [inferred].
+- **Refuted by:** a hang after the device interrupts are proven on PIR 3, whose lock word names PIR 0 or PIR 1.
+
+**H2, core 0's own setup.**
+- **Mechanism:** something set only on the boot core leaves its two threads, running together, able to stall in `ptesync`, while cores 1 and 2 are set otherwise. Examples: what the firmware sets on thread 0 before Tiger, or how PIR 1 is started as the boot thread's sibling. [Facts 6 and 7: neither our kexts nor Linux write per-thread registers; the firmware's part is not read.]
+- **Fits:** every past run, exactly as H1 does.
+- **Refuted by:** a hang naming PIR 2 or PIR 3 in I2, or I2 passing 120 min.
+
+**H3, contention on any core pair, with core 0 the most exposed.**
+- **Mechanism [guess]:** any core whose two threads both take the lock can stall a holder in `ptesync` (fact 1: the waiters spin at normal priority). Core 0 is named only because its threads take the lock most often.
+- **Fits:** only if core 0's share of the takes is high. With equal shares, five hangs with both pairs running, all naming core 0, has a chance of 3 % ((1/2)^5). The 643 min of PIR 0, 2, 3, 5 without a hang is 13 % at the four's rate, so not against it.
+- **Refuted by:** lock-take counts per thread showing core 1's pair taking the lock as often as core 0's.
+- **I2:** H3 expects the holders to stay with the take shares. The move barely changes those, since the load's forks and faults run on every processor [inferred]. So H3 expects core 0 again, at the old rate.
+
+**The clock fix.** None of the three has a timer in the window (fact 2: `ptesync` and a store). The fix (49,875,000 Hz in place of the assumed 50,000,000) rescales every interval by 0.25 %: the load's 2 s, the watch's limits, the decrementer. So it cannot matter here. Earlier runs and runs on `l3t` can be pooled for these questions.
+- I2 keeps hw26's firmware (`I2.ELF` is `HW26.ELF` with the archive name `XI2.MKE`), so it compares with every earlier hang.
+- Linux's `CPU_FTR_CELL_TB_BUG` (fact 5; it reads the time base again when its low word reads 0) is a question for timers, not for this picture. Whether Tiger guards against it is still not read.
+
+**The experiment: I2 (queue row 202; row 107's design).**
+- **The run:** five processors, PIR 0, 1, 2, 3, 5, with the marks only (parts 15) and the device interrupts moved to PIR 3, under the fork storm.
+- **The five's record without the move:** they hung after 4.6 and 33.7 min with these marks (mean 19.15). Six of six holders were on core 0.
+- **What it separates:**
+  - **A, a hang naming PIR 0 or PIR 1:** H1 refuted.
+  - **B, a hang naming PIR 2 or PIR 3:** H2 refuted. H3 is very unlikely, since the take shares cannot have moved much.
+  - **C, no hang in 120 min:** chance 0.19 % if the move changed nothing (exp(-120/19.15)). H2 and H3 are refuted, and the move becomes a candidate way to run PIR 1.
+- **Everything is built and checked:**
+  - `XI2.MKE` `dbd86b10…`, Tiger's checks PASS 1 to 5 on 12-15 (row 164);
+  - `I2.ELF` `80a84ab3…` from `firmware` (12-14 15:57);
+  - the runner `session-baseline/2026-12-14-i2/next13.sh` `90a9eb16…`, rehearsed behind a fake ssh on 12-14: the pass case, the kernel's own move back, a d25 boot and a refused move.
+- **The rehearsal still holds:** the runner and everything it calls are unchanged since then (MD5; `git log` of `tools/host` on both platform branches; the health script unchanged since 12-04).
+- **The rehearsal kit itself was in the scratch folder and is gone with this computer's restart of 22:42;** a fresh dry run needs it rebuilt (about 30 min).
+- **Not measured in I2:** the take shares. A per-thread take counter at the four places is d27 material, not built.
 
 ## 2026-12-15: the beacon again on the `l3t` boot; the run folder made self-contained (host and Xbox; 13:30 to 13:33 by `date`)
 
