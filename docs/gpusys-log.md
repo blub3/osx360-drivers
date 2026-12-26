@@ -10,6 +10,39 @@ and `xenos_types.h`, the archive's plist keys of the two Xenos kexts, and `docs/
 
 Newest first. Clock times from `date`.
 
+## 2026-12-27, 00:57: the lead's question from row 201: can a full-screen client sleep past the end? (code only)
+
+- **The finding (the lead's, from row 201 on `ft6`, the game as the login user):**
+  - attach 19 at 00:47:12, 36 presents, then the watchdog's end at 00:47:20 (the menu drawn by Apple's renderer);
+  - no kernel line from 00:47:20 to 00:52:44;
+  - a thread sample at 00:52:40, then "refusal 1 of attach 19: submit 0xe00002c2 (reason 7 at word 198, detail
+    0x0f800000)" and a new attach.
+- **The waits, read in 0.0.6d8's code:**
+  - Present (`fullScreenPresentBody`): interruptible, 250 ms limit; woken at each flip, at each tick while attached,
+    and at the end (`fullScreenEnd` sets the owner to NULL: 0xe00002eb). After the end a present is answered
+    0xe00002e2 at once by `screenAction` (`XenosGPU_Flip.cpp:580`).
+  - Fence wait (`waitFence`): capped at 10,000 ms.
+    - While on: 1 ms interruptible sleeps that the fence timer always wakes.
+    - After the full screen is off: `IOSleep(1)`, uninterruptible, with the limit counted in sleeps (their real
+      length is not known).
+  - Screen wait (`screenWait`) and the submit's drain (100 ms): bounded.
+  - So no XenosGPU wait of a full-screen client outlasts the end.
+- **0.0.6d8's own record:** "refusal 1" came only at 00:52:44. `_fsRefusalClient` stays the game until it closes or
+  another attach, so a fence wait of the game ending in 0xe00002d6 or 0xe00002eb in that time would have been logged
+  first. None was.
+  - The first call after the sample drew into the old full-screen buffer (0x0f800000). So the thread had waited
+    since before the end and went on with stale state.
+  - The wait is most likely outside XenosGPU; which one is not known. gpu's sample of 00:52:40 (the present
+    thread's stack) is the record that names it.
+- **For counters:**
+  - refusal lines "wait 0xe00002d6" or "wait 0xe00002eb";
+  - XenosGPUFullScreenRefusals above the number of logged lines;
+  - XenosGPUDrainSubmits read twice a minute apart, to see whether the game still submits (on the lead's word;
+    counters reads once as written).
+- **For a later version, not the cause:**
+  - count `waitFence`'s limit from the time base in both branches;
+  - log a present refused after the end.
+
 ## 2026-12-27, 00:18 to 00:30: row 176 on `ft6` PASSED, steps 1 to 8 (P1 to P8)
 
 - **The sitting:** the owner's go of 00:15:37, "Yes, as you suggested" (desk log), to the lead's proposal: the stick
