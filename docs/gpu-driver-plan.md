@@ -158,7 +158,10 @@ At 23:41 the owner was at the console (5 s idle, Toast installing KOTOR): not st
   - In the GLD log, Apple's own GLDriver (md5 unchanged) answered differently from every earlier App GLD run: CGL's display
     mask 0x40 against 0x70, 0x400 against 0x200 in its version and renderer info, and 1 pixel format against 3.
   - H1: the display state changed tonight (the KOTOR install and its crashed first start). H2: today's build.
-  - The separating pfcheck runs (Apple's alone; with r48h; with r49c) wait for the lead's go.
+  - The separating pfcheck runs (decision 69, 00:19:45 to 00:19:57, no game): (a) Apple's renderers alone "context made";
+    (b) r48h (b76fbac8) and (c) r49c (9e0dc9be) "pixel format NOT FOUND", the same answers from Apple's GLDriver. So
+    **H1**: the display state that KOTOR's start left (it switched to 1280x720 and back, by the kernel's lines and the
+    owner's word), not the build. The menu check itself switched no mode (its full-screen fallback found no mode).
 - **Since:** q3-play-stage.sh checks the pixel format with the renderer folder before it puts the icons down (5d13ac7).
   App GLD r49e (be78b569: r49c with gpusys's libxenos 97851b0) PASS on the host. r49's test-raster: PASS, 423,534 checks.
 - **Next step:** the lead's answer on the separating test; row 201 on `ft6` with r49e (the staging check first); after a
