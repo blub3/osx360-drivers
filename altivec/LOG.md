@@ -2170,5 +2170,6 @@ The owner started 1.03b on `l3t` before the watcher was ready; it crashed at 23:
   owner's words for the start; afterwards compare the record with `KOTOR-FIRST-START.md`'s expectations. No look on
   the Xbox while a claim says quiet=yes or during the play sitting's restart.
 - **2026-12-27 00:33:** the next KOTOR start makes sense only on a renderer that answers `AGL_ACCELERATED` (gpu's
-  App GLD: gpu's check), or with a changed copy of the program (the owner's decision). Run `kotor-watch.sh` for it on
+  App GLD: gpu's check with the test in `KOTOR-FIRST-START.md`); nobody here changes the game's program (the lead,
+  00:28). After the sitting and the restart, on the lead's word only: the looks, then `kotor-watch.sh` for the next start, on
   the lead's word. Nothing more unless the lead asks.
