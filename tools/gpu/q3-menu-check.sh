@@ -22,9 +22,15 @@ copy() { if [ $DRY = 1 ]; then echo "DRY copy g5:$1 to xbox:$2 ($3)"; return 0; 
   (set -o pipefail; timeout 60 ssh $S -n g5 "cat $1" | timeout 60 ssh $S xbox "cat > $2 && chmod 755 $2 && [ \$(md5 -q $2) = $3 ]") || { log "the copy of $1 failed or its md5 differs: stopped"; exit 1; }; }
 CFG='$HOME/Library/Application Support/Quake3/baseq3/q3config.cfg'
 CONF="depth gpu;rows top;enter 2;textures on;zscale 1073741824;homogeneous on;background last;mipmaps gpu;border gpu;programs shared;constants keep;uploads once;convert tile;copy block;cache 32;margin 8;copiers 3;submit kernel;count on;lod gpu;present thread;raster pair;begin draw;depth part"
+# Q3_MENU_OWNER (the lead, 2026-12-27 00:03): an attended run. The owner watches and says what the menu looked like; the
+# owner's words and their time go here (logged); the idle condition is not asked, and the start is announced, then 5 s.
+OWNER=${Q3_MENU_OWNER:-}
+if [ -n "$OWNER" ]; then log "1) attended: the owner's word: $OWNER"
+else
 log "1) nobody at the console?"
 idle=$(xbox 'ss=$(ps -axco command | grep -c "^ScreenSaverEngine$"); i=$(ioreg -c IOHIDSystem | awk "/HIDIdleTime/ {print int(\$NF/1000000000); exit}"); echo "$ss $i"'); echo "screen saver, idle s: $idle" | tee -a "$out/check.txt"
 if [ $DRY = 0 ]; then set -- $idle; [ "${1:-0}" -ge 1 ] || [ "${2:-0}" -ge 600 ] || { log "the console is in use: nothing done"; exit 1; }; fi
+fi
 log "2) helpers, the settings file's copy"
 xbox "mkdir -p /tmp/q3 /tmp/sw && ps -axco command | grep -qx Quake3 && { echo 'Quake3 runs: stopped'; exit 1; }; [ -f \"$CFG\" ] && cp -p \"$CFG\" /tmp/q3/q3config.before && md5 -q /tmp/q3/q3config.before | sed 's/^/q3config before: /'" | tee -a "$out/check.txt"
 copy osx360-build/gpu/q3/pfcheck /tmp/q3/pfcheck befef6fa79614b20d23cb8da67d76c95
@@ -32,6 +38,7 @@ copy osx360-build/gpu/wake/saver-wake /tmp/sw/saver-wake 310a660e6e441394530be4f
 log "3) the screen saver ended by a pointer move, if it runs"
 xbox 'if ps -axco command | grep -qx ScreenSaverEngine; then /tmp/sw/saver-wake; for i in 1 2 3 4 5 6 7 8 9 10; do sleep 1; ps -axco command | grep -qx ScreenSaverEngine || break; done; fi; echo "screen saver now: $(ps -axco command | grep -c "^ScreenSaverEngine$")"' | tee -a "$out/check.txt"
 log "4) q3.sh menu for $SEC s (windowed, no full screen)"
+[ -n "$OWNER" ] && { log "ANNOUNCED: Quake 3 starts in a window in 5 s; its menu for $SEC s; please touch nothing until it has quit"; [ $DRY = 1 ] || sleep 5; }
 if [ $DRY = 1 ]; then echo "DRY q3.sh Q3_MODE=menu Q3_SECONDS=$SEC Q3_OUT=$OUT Q3_APP=$APP Q3_CONF=$CONF" | cut -c1-240
 else Q3_MODE=menu Q3_SECONDS=$SEC Q3_OUT=$OUT Q3_APP=$APP Q3_APP_MD5=$APP_MD5 Q3_CONF="$CONF" "$here/q3.sh" 2>&1 | tee -a "$out/check.txt"; fi
 log "5) the settings file back, root's files, the install removed"
