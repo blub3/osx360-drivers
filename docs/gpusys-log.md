@@ -1,0 +1,771 @@
+# gpusys: log
+
+The thread `gpusys`, the system part of graphics (`docs/threads/gpusys.md` in the coordination repository). Set up
+on 2026-12-15 with the owner's "Yes, set it up" (09:47:08, the lead's record). Since decision 49 (`gpu` confirmed the
+boundary in writing; `THREADS.md`, section 2) it owns `XenosGPU/`, `XenosAccel/` (with `XenosCommandCheck.[ch]`: a rule
+change goes through a `shared:` commit both threads read), libxenos' `xenos_client.[ch]`, `xenos_backend_tiger.[ch]`
+and `xenos_types.h`, the archive's plist keys of the two Xenos kexts, and `docs/gpusys-*`. Shared with `gpu`:
+`XenosGPUProtocol.h`, `XenosGPUDebugProtocol.h`, `XenosCommandCheck.h`, `include/XenosSurfaceQuery.h`,
+`include/XenosRegs.hpp`.
+
+Newest first. Clock times from `date`.
+
+## 2026-12-26, 22:26 to 22:55: XenosGPU 0.0.6d7 (the fence wait interruptible in the full screen), XFT5.MKE, its part 0 PASS on `l3t`
+
+- **The order:** the lead's message of 22:26, repeated unchanged at 22:51 after this computer's restart of 22:42. Job 1
+  is 0.0.6d7 = 0.0.6d6 plus the present path's wait made interruptible, as XFT5.MKE from XFT4.MKE. Job 2 is what stands
+  between the full-screen path and main. main (de7e1a2) is merged into the branch (2bc4ea6).
+- **The wait changed is not the one the order named.**
+  - The order named `XenosGPU_Flip.cpp:554`. In 0.0.6d6 that IOSleep is screenWait's (line 569, the B-09 scanline
+    wait). Only level 2's `xenos_gpu_exec.c` calls it, so it is not on the game's path. It is unchanged.
+  - The game's present thread and raster thread wait in `xenos_wait`, which is `XenosGPU::waitFence`: an `IOSleep(1)`
+    loop, uninterruptible.
+  - Since 0.0.6d7, while `_fullScreen` is on, that loop sleeps in the gate with `commandSleep(THREAD_INTERRUPTIBLE)`. An
+    own IOTimerEventSource wakes it after 1 ms, the time limit is taken from the time base, and a signal ends the wait
+    with kIOReturnAborted. Otherwise it uses `IOSleep(1)` as before.
+  - No new import. The deadline form of commandSleep is in the SDK's reserved slot 0, but no kext of the archive uses
+    it, so whether Tiger's kernel has it there is not known: it is avoided.
+  - Only the user clients call waitFence, never from inside the gate, so the sleep cannot give up the gate under the
+    submit's shared scratch.
+- **Host:** test-full-screen 79 checks, 0 failed (4 new, `xenosFenceWaitAnswer`).
+- **G5 builds:**
+  - Built from clean twice, before the restart and at 22:52 from the committed tree in a fresh folder (`fs5b-src`).
+    Both gave the same executable `1edecfe166bf05d63063a37e2b0e587e`, 342,476 bytes, 0 warnings, 418 undefined
+    symbols (the same list as 0.0.6d6's).
+- **XFT5.MKE:**
+  - G5 `~/osx360-build/gpusys/fs5/XFT5.MKE`, `0b3951015cdb3b20c1327235adc5892c`, 500,896 bytes. Composed from XFT4.MKE
+    with `mkext_edit.py`.
+  - Its plist is XFT4's (`2f0ba912`) with only CFBundleVersion set to 0.0.6d7 (`48e7cb51`).
+  - The G5's mkextunpack: 20 files each, and only XenosGPU's executable and plist differ.
+  - plist-keys.py against XFT4's: 1 difference, CFBundleVersion (decision 34).
+  - The stick's list `osx360boot.2026-12-15-o-ft3-evening.md5` has no XFT5 or FT5.
+- **Part 0 (`fs5-part0.sh`):**
+  - Ran on the default `l3t` (boot 22:22:46) under gpusys's claim from 22:53 to the release at 22:53:31: **12 of 12
+    PASS**.
+  - The copies were checked, Tiger's mkextunpack gave 20 files each with only those two differing, and kextload -n
+    said valid, the no-load link exit 0.
+  - plist keys: CFBundleVersion only. fs-test refused all four ways, nothing attached, 9 project kexts before = after.
+  - `l3t`'s XenosGPU reads `XenosGPUScreenTest` true and `XenosGPUFullScreenTest` absent.
+  - Results in `gpu-work/gpusys-fs5-part0`. Queue row 176 says XFT5 is ready in place of XFT4.
+- **The play start of 12-15 23:02, from the kernel:** written to `coordination/notes/gpu.md`.
+  - Every one of the 64 Presents was answered and flipped. The last one came about 23:02:21.5, and nothing was busy,
+    late or failed.
+  - The kernel would have taken a second attach from 23:02:24.519 on.
+  - The GLD attaches again only after a Present answer of 0xe00002e2 or a copy answer of 0xe00002c2. It made no Present
+    after 23:02:21.5, so it stopped by itself: either no GPU frame reached it, or an earlier answer set `fsState = -1`.
+    Its own notes would tell which.
+  - The 23:01:45 play run never reached XenosGPU: the game's 640 x 480 full-screen mode request failed.
+- **Job 2:** `docs/gpusys-fullscreen-next.md`, the 12-26 section.
+
+## 2026-12-15, 18:52: XFT4's part 0 PASS on ft3 (12 of 12)
+
+- **When and how:** in gpu's slot (its note of 18:52), under gpusys's claim from 18:52:26 to the release at 18:52:46.
+  The boot was `ft3` of 18:45:42 (XenosGPU 0.0.6d5 with the full-screen keys). The script was a frozen copy of
+  `fs4-part0.sh` (813dcf7); results are in `gpu-work/gpusys-fs4-part0`.
+- **Copies:** XFT4 `f6d484cd`, XGS1 `8721af6e`, fs-test `b35b264b`.
+- **The archive:** Tiger's mkextunpack gives 20 files each, with the same names. Only XenosGPU's executable (`c3cb64a8`)
+  and plist (`2f0ba912`) differ.
+- **Link checks:** the link check says valid, and the no-load link exits 0 with 4 symbol files.
+- **Plist keys:** 3 differences: CFBundleVersion, `XenosGPUFullScreenTest` extra and `XenosGPUFullScreenUser` extra.
+- **fs-test on this boot:** `--property` answered true/true, so the root run was skipped. The login user was refused
+  twice before any GPU client opened ("needs root"; "XenosGPUFullScreenUser is not true").
+- **Nothing changed:** the 9 project kexts were the same before and after; nothing was loaded or attached.
+- **The stall logger** (watch-10, the lead's record) had one alert in the slot: UWAIT from 18:52:41.356 to 18:52:51.356,
+  naming `kextload`. That was this check's no-load link, and it ended by itself. The lead calls it the known alarm of
+  that check.
+- **Was anything tied to gs1?** Only the root run, which is skipped on a keyed boot. The archive comparison is against
+  XGS1 from the G5, whatever runs, and the no-load link uses the loaded kexts of the running boot.
+
+## 2026-12-15, 18:47 to 18:49: the named calls for gpu's App GLD tonight; part 0 may run on ft3
+
+The lead's 18:47, after the owner's frame of 18:42: Quake 3 on the full screen tonight. The Xbox runs ft3 (0.0.6d5) and
+is gpu's.
+
+- **The calls alone:** branch `gpusys/fullscreen-calls`, commit `ee0d3bf`, from main. It touches only
+  `libxenos/xenos_client.[ch]` and is the same lines as in `6c29764`. It cherry-picks cleanly onto `gpu/xenos-driver`
+  71a786e (checked with git merge-tree); a merge would not do, because main is not in gpu's branch. No protocol change,
+  so it works on ft3.
+- **The worked example for gpu** is in `coordination/notes/gpu.md`. It covers one client for the attach, the source,
+  the submit and the present; the source allocation with rows rounded up to 32; the copy (stretched with nearest texel)
+  into the back buffer; Present's answers; and what row 175 measured.
+- **`fs4-part0.sh` runs on ft3 too.** There `--property` answers 0, so the root run of `short` is skipped (it would
+  attach). The login user's refusals are checked against that boot's keys (needs root; XenosGPUFullScreenUser is not
+  true). It loads nothing and attaches nothing.
+  - Dry runs: ft3-like PASS; with a root run on a keyed boot, FAIL; gs1 PASS as before.
+
+## 2026-12-15, 18:36 to 18:46: 0.0.6d6 built (the user key, attach again, named calls); XFT4 checked on the G5; queue row 176
+
+The lead's GO of 18:36 (decision 59). Commit `6c29764`. Host lane only; nothing staged, nothing on the Xbox.
+
+- **Item 1, the key `XenosGPUFullScreenUser`.** With it, a client whose task's uid has an entry
+  (`kIOConsoleSessionUIDKey`) in the registry root's `IOConsoleUsers` list may attach. That is Tiger's
+  `kIOClientPrivilegeLocalUser`, read in xnu-792.25.20's `IOUserClient::clientHasPrivilege` through the web reader
+  (public source, nothing saved).
+  - It admits a user logged in at the login window, on the console or switched out: any process of that uid, an SSH
+    login of the same user included.
+  - Root is admitted as before. Any other uid is refused.
+  - The rule is `xenosFullScreenMayAttach`; the host checks cover 4 cases. The kernel logs each such attach.
+  - It is the same `clientHasPrivilege` call as before: the 418 imports are 0.0.6d5's.
+- **Item 6, attach again after a watchdog end: no kernel change.**
+  - After the end the client loses its calls (`_scanoutTestOwner` NULL). `reapScanoutTest` frees the lease once the way
+    back is done and the fence has passed; the next attach is taken as any other.
+  - The lead's preference holds: every attach keeps the 3 s watchdog, so the desktop is back by itself within seconds of
+    the last present. A 30 s watchdog would let a stuck game stand that long.
+  - fs-test's mode `again` shows it on the Xbox.
+- **Item 7:** `xenos_fullscreen_attach`, `_present`, `_detach` and `_status`; fs-test uses them.
+- **fs-test `b35b264b`:**
+  - `memcpy [FRAMES] [1920|960]`: drawn in ordinary memory, then one memcpy into the source, timed apart.
+  - `again [FRAMES]`.
+  - `user [FRAMES]`: not as root; it needs the key.
+  - The step script has steps memcpy, memcpyh, again and user. user runs without sudo.
+- **Item 5:** a note with numbers in `docs/gpusys-fullscreen-next.md`, no build. A third buffer would lift scaled from
+  30/s to at least 36/s and copy not at all [inference]. It costs 8 MiB of contiguous memory; where from is not known.
+- **G5, from clean:**
+  - XenosGPU `c3cb64a8`, 339,972 bytes, no warnings.
+  - `XFT4.MKE` `f6d484cd`, 500,064 bytes = XGS1 with only XenosGPU replaced. Plist `2f0ba912`; plist-keys.py against
+    XFT3's shows CFBundleVersion and `XenosGPUFullScreenUser` only.
+  - The G5's mkextunpack: 20 files each; only XenosGPU's two differ.
+- **Dry runs behind fakes:**
+  - `fs4-part0.sh`: 12 of 12 PASS; FAIL with XFT3's plist (no key).
+  - The new steps PASS. user FAILs without the kernel's user line; again FAILs with 0 steps back.
+- **Queue row 176** (entry `ft4`, `FT4.ELF` = `L3T.ELF` with `XL3S.MKE` changed to `XFT4.MKE`): WRITTEN, NOT STAGED.
+  Part 0 is not run yet (the Xbox is `gpu`'s for the evening and the night).
+
+## 2026-12-15, 18:40 to 18:37: question (c), second part: a public ATI dump; what the published source decides
+
+- **A public ATI dump** (`johannes.sipsolutions.net/PowerBook/ioreg/`, read through the web reader, nothing saved):
+  - The machine is a PowerBook5,6 (ATI RV360, Radeon 9600); its line reads "IOKit Component Version 7.8 … Dec 22 2004".
+  - Darwin 7 is Panther 10.3, not 10.4: an inference from the major version (Tiger's IOKit is 8.x).
+  - The framebuffers (IONDRVFramebuffer) carry `IOAccelTypes` (the path of `ATIRadeon9700`), `IOAccelIndex` 0 and 1,
+    `IOAccelRevision` 2, and `IOCFPlugInTypes` = ATIRadeon9700GA.plugin.
+  - The accelerator `ATIRadeon9700` is registered and matched, with `IOMatchCategory` "IOAccelerator", provider
+    IOPCIDevice. It carries `IOGLBundleName` ATIRadeon9700GLDriver, `IOAccelRevision` 2, `IOCFPlugInTypes` (the same
+    plug-in) and **no `AccelCaps`**.
+  - Its children are ATIR3002DContext (2), ATIR300GLContext (2) and ATIR300Surface (1).
+- **Ours against both references** (ATI on Panther, GeForce on the G5's Leopard):
+  - XenosAccel never calls `registerService()` (`XenosAccel/src`, 0 calls), and its `IOMatchCategory` is "XenosAccel",
+    under IOResources. That is why `IOServiceMatching("IOAccelerator")` finds nothing on the Xbox.
+  - Both references are registered accelerators in category "IOAccelerator", under the GPU's PCI device. Both also carry
+    `IOAccelRevision` 2 and `IOCFPlugInTypes` on the accelerator itself.
+  - `AccelCaps`: absent on the ATI (Panther), the number 3 on the GeForce (Leopard), data 1 on ours. Tiger's
+    WindowServer accepted data 1 (s4a, 2026-12-01: it made its GL context). What other readers want is not known.
+- **The published source on binding a program window's surface:**
+  - IOKitUser's `IOAccelSurfaceControl.c` takes the ID and mode from its caller and asks the window server nothing
+    (`docs/gpusys-app-present.md`, read 15:32). IOGraphics' headers define only the methods.
+  - So no published source decides whether a program's window gets an accelerator surface. The decision is in Tiger's
+    binaries:
+    - WindowServer's `CGXBindSurface` with the mode from its caller.
+    - libGLSystem's `gls_drawable`: `CGSBindSurface` with a type chosen by the renderer's side; Apple's software
+      renderer binds type 1, which opens nothing.
+  - What makes libGLSystem or GLEngine choose type 2 for a renderer is **not known**. `gpu`'s reading of `gls_drawable`'s
+    type argument in libGLSystem would show it.
+- **What a test build could try, cheapest first**, each behind a key of its own, off by default:
+  1. `registerService()` with `IOMatchCategory` "IOAccelerator".
+  2. `IOAccelRevision` 2 and `IOCFPlugInTypes` on the accelerator too.
+  3. `AccelCaps` as a number.
+  - None of these is known to change row 170's answer; a row like 170 with the surface log would show it.
+  - Item 1 makes XenosAccel visible to every program that enumerates accelerators, including Apple's own code. That is
+    a risk at the boot: a test entry only.
+
+## 2026-12-15, 18:14 to 18:31: queue row 175 on `ft3`, P1 to P6 PASS; the planned way back shown; copy 12.0/s, scaled 30.0/s
+
+The owner chose this evening (the lead, 18:06); the owner's "Yes" 18:11:02 (the lead's record). The lead staged `ft3`
+(FT3.ELF, XFT3.MKE: XenosGPU 0.0.6d5), boot 1797354763, SSH 18:13:05, three processors, the stick's default `gs1`.
+The steps ran under gpusys's claim (18:14:23 to 18:30:32) from a frozen `fs1-run.sh`; the lead gave GO for each watched
+step after announcing it to the owner. Raw: `gpu-work/gpusys-fs3`.
+
+| Step | Numbers |
+| --- | --- |
+| P1 boot 18:14:23 | 0.0.6d5, both keys true, watchdog 3,000 ms, HEALTH PASS, WindowServer 75 |
+| P2 stall 18:14:54 | the watchdog at 3,003 ms; **1 step back by the planned way**, not forced; the desktop back 3,016.9 ms after the child's frame; child refused afterwards |
+| P3 short 18:15:20 | 600 frames at 57.4/s; Present median 16.25, max 33.0 ms; 602 flips, 0 late, 0 failed; desktop back 34.0 ms |
+| P3 kill 18:16:02 | 10 of 10, desktop back 33.3 to 34.2 ms; 1,220 flips, 0 late |
+| P4 copy 18:18:56 | 300 frames at **12.0/s**; frame median 83.3 ms; the CPU's drawing median **70.2 ms** (84 %); Present median 12.7 ms; 0 refused |
+| P4 scaled 18:19:45 | 300 frames at **30.0/s**; frame median 33.3 ms; the CPU's drawing median **17.6 ms** (53 %); Present median 15.5 ms; 0 refused |
+| P5 long 18:20 to 18:30:10 | 35,385 frames in 600 s (59.0/s); Present max 33.0 ms; 35,386 flips, 0 late, 0 failed; desktop back 17.5 ms |
+| P6 end 18:30:17 | HEALTH PASS, WindowServer 75 as at the boot; no stall or hang line of this boot |
+
+- **P2 shows the fix `b30288e`**: row 173 took the forced path at once; this time the watchdog's end flipped the desktop
+  in one step at a blank.
+- **The first copy (18:16:55) was refused** at frame 0: reason 10 at word 120, the texture's 1088 rows reach past a
+  source that fs-test allocated with 1080 rows. The kernel's check was right. The desktop was back in 20.6 ms; nothing
+  was drawn. fs-test `086925c1` (`2ca570b`) allocates the rows rounded up to 32. The G5 shows that size equals
+  xenos_2d_linear_init's: 8,355,840 and 2,088,960 bytes. The lead's GO 18:18:13 for the repeat. Tools: `980c1268` for
+  stall, short and kill; `086925c1` for copy, scaled and long.
+- **The 30 fps rule** (at least 30/s and the CPU at most 8 ms) is met by neither path. scaled reaches 30/s with 17.6 ms of
+  CPU drawing. fs-test's drawing writes every pixel, with a test per pixel, into uncached memory, so it bounds a plain
+  copy of a frame from above (inference). The GPU side of a frame is small: copy's Present median 12.7 ms includes the
+  wait for the blank. What the game's GLD spends to put its frame into a source is not measured here.
+- **UWAIT:** fs-test's own states were U 0 of 576 in long, 0 of 49 in kill, 0 of 25 in copy and 0 of 10 in scaled. In
+  short the sampler took 0 samples: its loop tested `kill -0` on sudo's root process. It was fixed to `ps -p` between
+  the steps, in the frozen copy and in `2ca570b`. The stall logger (watch-8, 18:13:33 to 18:30:57, the lead's record) raised **0 alerts** on this boot, so no UWAIT naming fs-test (row 173's boot had 13). **P5's UWAIT criterion PASS.**
+- **The owner** (18:30:52, the lead's record): "The copied were remarkable slower than the smooth one. About the stretched one I am not sure I think I missed them, sorry." The lead booted `gs1` again at 18:33 (the stick's default l3t); ROW 175 DONE 18:34.
+
+## 2026-12-15, 18:05 to 18:08: question (c), first part: our accelerator's registry against a real Quartz Extreme Mac
+
+- New read-only reader `XenosAccel/test/accel-values.c` (G5 `accel/accel-values` `781283fa`): every property of each
+  framebuffer and of its accelerator, with values. Run on the G5 (Leopard 10.5.8, GeForce: a real Mac, but not 10.4)
+  and, as a look, on the `gs1` boot of 17:58 at 18:06:50 (raw: `gpu-work/gpusys-accel-values-gs1.txt`).
+- **Differences, ours against the G5's NVKernel:**
+  1. `IOServiceMatching("IOAccelerator")` finds **0** services on the Xbox, 1 on the G5. IOAccelFindAccelerator still
+     finds XenosAccel through `IOAccelTypes`. The cause (no `registerService`, or the matching category) is not checked.
+  2. `AccelCaps` is **data** `<00000001>` on ours, a **number 3** on the G5. What bit 2 means is not known.
+  3. The G5's accelerator also carries `IOAccelRevision` 2, `IOCFPlugInTypes` and `IOMatchCategory` "IOAccelerator";
+     ours has them only on the framebuffer, or not at all. Ours hangs under IOResources, not under the GPU's PCI device.
+  4. The G5's accelerator has its user clients as children (NV2DContext, NV30GLContext, NV40Surface) and a
+     `SurfaceList` with each surface's pid. Ours had no child at 18:06 (level 2 off).
+  5. The same on both: `IOAccelTypes`, `IOAccelIndex` 0, `IOFramebufferOpenGLIndex` 0, `IOAccelRevision` 2 on the
+     framebuffer.
+- Not done yet (usage limit): public 10.4 dumps (ATI and NVIDIA) and Apple's source for who chooses a program window's
+  bind type.
+
+## 2026-12-15, 18:00 to 18:03: XFT3's Tiger check PASS on gs1; fs-test no longer waits uninterruptibly; row 175's criteria in numbers
+
+- **Part 0 of XFT3, twice on the `gs1` boot of 17:58** (the lead's slot: "take the free desk"), under gpusys's claim,
+  nothing loaded:
+  - From the 18:00 claim to 18:00:42, with fs-test `19e2db79`: PASS 11 of 11.
+  - 18:01:52 to 18:02:02, with fs-test `980c1268`: PASS 11 of 11.
+  - Tiger's mkextunpack: 20 files each; only XenosGPU's plist (`47ebb845`) and executable (`a899e416`) differ from
+    XGS1. kextload -n -t valid; the no-load link exit 0; fs-test refused three times; kexts unchanged.
+- **Why fs-test changed:** the kernel's fence wait (`waitFence`, `XenosGPU_Debug.cpp`) sleeps with `IOSleep(1)`, which
+  is uninterruptible, for every client. It must stay as 0.0.6d2 has it with the key off. Present already waits for its
+  frame's fence (the flip comes only after it), so fs-test `980c1268` calls Present right after the submit. Its waits
+  are then all inside 0.0.6d5's interruptible sleep. `FS_TEST_WAIT=1` keeps row 173's order. The App GLD can do the same.
+- **Row 175 rewritten** (`d238621` has the step script's checks):
+  - **P2, the watchdog's way back:** the watchdog at 3,000 to 3,020 ms; 1 or 2 steps back; no "took too long"; the
+    desktop back 2,950 to 3,100 ms after the child's frame.
+  - **P4, copy and scaled:** frames a second, frame and CPU medians, and the CPU's share. **The 30 fps rule:** at least
+    30 frames a second and the CPU's drawing median at most 8 ms, a quarter of 33.3 ms. If scaled meets it and copy
+    does not, the game renders at 960 x 540 and the GPU stretches it.
+  - **P5:** no stall beacon alarm "UWAIT … fs-test" in the desk log during the steps; fs-test's U share is recorded.
+  - Stop rule as row 173's.
+
+## 2026-12-15, 17:42 to 17:58: queue row 173 on `ft1`, P1 to P7 PASS; the watchdog's forced way back found and fixed; fs3 built (row 175)
+
+**Row 173** ran on `ft1` (XFT1.MKE, XenosGPU 0.0.6d3, three processors, boot 1797352822). It started on the owner's
+"Yes" of 17:33:32 and the lead's GO for each watched step. It ran from 17:42:09 to 17:55:45 under gpusys's claim
+(`XenosGPU/test/fs1-run.sh`, frozen copy) and was released "ft1 still running". **P1 to P7 PASS by the row**:
+
+| Step | Numbers | The owner |
+| --- | --- | --- |
+| P1 boot 17:42:23 | XenosGPU 0.0.6d3, both keys true, watchdog 3,000 ms, HEALTH PASS, WindowServer 67 | |
+| P2 short | 600 frames, 59.2/s; Present median 14.2, max 31.4 ms; 602 flips, 0 late, 0 failed; desktop back 33.0 ms | "super smooth" |
+| P3 kill | 10 of 10; desktop back 33.2 to 33.4 ms after SIGKILL; 1,220 flips, 0 late | "super smooth", the desktop between |
+| P4 stall | desktop back 3,005.1 ms after the child's frame (watchdog line 3,009 ms); child's Present 0xe00002e2, frame 0xe00002c2 | the bar stood, then the desktop |
+| P5 compare | 600 frames, 59.5/s; compared 600, 0 mixed, **0 stale** | |
+| P6 long | 35,628 frames in 600 s (59.4/s); Present max 31.4 ms; 35,630 flips, 0 late, 0 failed; desktop back 33.0 ms | |
+| P7 end | HEALTH PASS, WindowServer 67 as at the boot; no panic log | |
+
+- No stall or hang line of this boot; the two in system.log are of 14:44.
+- **P5's answer:** the GPU's writes of a frame are in memory when its fence has passed; no extra flush is needed before
+  a flip.
+- **The finding (P4):** on the watchdog the kernel logged "the way back took too long: the desktop's buffer at once"
+  with 0 steps back. Detach and kill took the planned way, 2 steps.
+  - Cause: the tick reads its time first. The watchdog's end then stamps a later time, and the same tick's `next()`
+    computed the difference unsigned, so it wrapped past the 200 ms limit.
+  - The desktop still came back at once: its own buffer still held the desktop from before the attach, then the 15 ms
+    present ran again. A program that had drawn into that buffer would have shown one old frame for up to about 15 ms.
+  - Fixed in `b30288e`, signed compares. Five host checks run in the kernel's order; two of them fail against the old
+    header.
+- **The script's flaw (P4):** its own extra criterion "no refusal line" printed FAIL on the one refusal that stall
+  expects (the child's frame). Fixed in `e3098c5`: stall expects exactly one.
+
+**fs3, the next test build** (the lead's 17:50 items 2 and 3; commits `b34aa47`, `d322e8c`):
+- XenosGPU 0.0.6d5: the signed compare, and Present waits for its flip inside the gate, interruptibly.
+  - It uses `commandSleep(event, THREAD_INTERRUPTIBLE)`, without the deadline form, which no kext in the archive uses.
+    The work loop wakes it at a flip, at the way back's start, at the end and at every tick (the 250 ms limit). A
+    signal ends it with kIOReturnAborted.
+  - 0.0.6d3 waited outside the gate with `IOSleep(1)`, which the stall logger showed as UWAIT.
+  - `commandSleep` and `commandWakeup` are virtual calls: the 418 imports are 0.0.6d3's.
+- **fs-test `copy` and `scaled`, the game's path:** the CPU draws each frame into a linear ARGB source in fs-test's own
+  allocation (1920 x 1080, or 960 x 540), and the GPU copies it (stretched for scaled) into the buffer not shown.
+  - This is how the App GLD can show a frame of Apple's renderer. No CPU mapping of the shown buffers is needed (gpu's
+    note of 17:24, point 1).
+  - test-fs-frame, 21 checks PASS: each copy is 222 words, accepted with the source's region and refused without it.
+- G5, from clean:
+  - XenosGPU `a899e416`, 339,348 bytes, no warnings; fs-test `19e2db79`.
+  - `XFT3.MKE` `d6b13922`, 499,744 bytes = XGS1.MKE with only XenosGPU replaced. Plist `47ebb845`; plist-keys.py shows
+    the version and the key only; the G5's mkextunpack shows only the two files differ.
+  - XFT2 (0.0.6d4 alone, `c929e5a2`) was built and checked on the G5 but is replaced by XFT3 and was never staged.
+- Scripts:
+  - `fs3-part0.sh` (Tiger's check, on `gs1`): dry PASS 11 of 11.
+  - `fs1-run.sh` gains `copy` and `scaled`, the fs3 tool by parameter, a sample of fs-test's process state each second
+    (the share of U answers the UWAIT question), and a check that fails any step whose way back was forced.
+- **Queue row 175** (written 17:58, not staged): part 0 on `gs1`, then a sitting on `ft3` (two restarts), criteria
+  P1 to P6 and the stop rule. The lead proposes it for 12-16, before the Xbox is shut down for a week.
+
+## 2026-12-15, 17:29 to 17:32: readings for Quake 3's full-screen start (the lead's decision 56, (2) and (3))
+
+Sources: our `XenonFramebufferTest.cpp` (the default's framebuffer, `4cd97a61` in XL3S.MKE) and Apple's IOGraphics
+179.2.1. The lead matched that tag to the Xbox's IOGraphicsFamily 1.4.2 on 12-07; it is saved as text in `gpu-work/web/`.
+Nothing on the Xbox was changed; one look found no "native HDMI" line in its system logs.
+
+- **(2) The mode list.**
+  - Mode 100 is 1920 x 1080 at 60 Hz, 32-bit direct (masks 0xFF0000, 0xFF00, 0xFF), rowBytes 7,680. It is valid, safe
+    and the default.
+  - Mode 101 is 1280 x 720, valid, offered only when the firmware's HDMI profile in `/chosen` and the live scan-out
+    registers pass `prepareNativeModes`' check. It ran once, on 2026-11-30 (gpu-driver-plan 3a).
+  - Whether today's default offers it is **not known**. The boot's "native HDMI switching available/disabled" line
+    would show it, but l3s's boots lose their early lines. A `CGDisplayAvailableModes` list from a small tool would show
+    it at any time.
+  - There is no 640 x 480 or other mode, so r_mode 3 finds no matching mode. Only r_mode -1 with 1920 x 1080 (or
+    1280 x 720 if offered) matches.
+- **A switch to the current mode, by source:**
+  - `IOFramebuffer::extSetDisplayMode` always calls our `setDisplayMode`; there is no same-mode test in 179.2.1. Our
+    `setDisplayMode` returns success at once for `mode == currentMode` and touches no register.
+  - Around it, IOFramebuffer delivers `kIOFBNotifyDisplayModeWillChange`. If this framebuffer is still the console, it
+    calls `setConsoleInfo(kPEDisableScreen)`. It then runs `setupForCurrentConfig`, which re-reads the mode, the pixel
+    information and the aperture. None of our drivers registers for framebuffer notifications.
+  - So the scan-out is not touched, and a full-screen test attached at the time goes on.
+  - Whether CoreGraphics calls the kernel at all for a switch to the current mode is **not known** (closed source). A
+    log line in our `setDisplayMode` would show it.
+- **A switch to 720p while attached:** `applyScanout` writes the timing and the surface's end Y. XenosGPU's tick then
+  finds `tiledTestMode()` false (active height 720) and ends the test with "the display changed under it". In 720p the
+  attach is refused for the same reason. So the full-screen path as built needs 1920 x 1080.
+- **(3) CGDisplayCapture**, as far as IOGraphics shows it, reaches the framebuffer as
+  `setAttribute(kIOCapturedAttribute)`. Our framebuffer does not override it, so IOFramebuffer's own code answers:
+  - The bit `kIOCaptureDisableDisplayChange` sets `captured` on this framebuffer and its dependents. The flag only holds
+    back connection-change handling (`checkConnectionChange`), and we have no connection-change interrupt.
+  - The bit `kIOCaptureDisableDisplayDimming` goes to the power root domain's `setAggressiveness`.
+  - On release, IOFramebuffer asks `getAttributeForConnection(0, kConnectionChanged)` (our class does not override it;
+    the base answers unsupported) and then `checkConnectionChange`, which does nothing with no change counted.
+  - The answer is success. **By source, capture asks nothing of our code and cannot fail there.**
+  - The header's only duty for a driver (disable hot-plug interrupts while captured) does not apply: we have none.
+  - What WindowServer does around the call (a shielding window, the other programs' drawing) is closed and **not
+    known** from source. A capture and a release by a small tool on the Xbox, with WindowServer's PID and the screen
+    before and after, would show it.
+- **gpu's needs (`coordination/notes/gpusys.md`, 17:24) against the attach as built** (answered in
+  `coordination/notes/gpu.md`):
+  - The call, the format, the tiling, the present and the end match what gpu asks for.
+  - The one gap: the attach gives GPU addresses only, no CPU mapping of the shown buffer. The App GLD's copy path would
+    need it; a resolve by the GPU does not.
+
+## 2026-12-15, 17:02 to 17:28: the full-screen test built (fs1); archive XFT1.MKE checked by Tiger; queue row 173
+
+- Basis: the owner's words of 16:37:54 ("just for a test, it doesn't need to go live") and the lead's GO on the plan
+  `82b67e7`. The lead added one condition, a watchdog: a client that presents nothing for a few seconds gets the
+  desktop back without asking, with one log line.
+- Built (commits `350e75e`, `e1c94a8`, `15424a0`; the scripts in the commit after this entry):
+  - `XenosFullScreen.h`: the state, so that the host can test it. `XenosGPU_FullScreen.cpp`: the kernel's glue. Both
+    scan-out buffers belong to the program: the second buffer `0x0F800000` and the desktop's own `0x1F800000`.
+  - Present(fence) flips at the first blank after the fence. It waits for its flip outside the gate (at most 250 ms)
+    and returns the next back buffer, read under the gate when the flip was asked for (three processors).
+  - While attached, the desktop's 15 ms present is replaced by the test's tick, which keeps the present's hang
+    measurement.
+  - **The watchdog: 3,000 ms** (key `XenosGPUFullScreenWatchdogMS`, 500 to 30,000; absent in the test archive). Why:
+    - the row's stop rule ends a sitting after 5 s of a standing picture, so the desktop must be back well before that;
+    - the test's frames come every 17 to 33 ms, so 3 s is about 100 missed frames and not a slow frame;
+    - the GPU path's slowest measured frame today is 302 ms (G-2), ten of which fit in 3 s;
+    - the hang measurement (2,000 ms) catches a stuck GPU first.
+  - The way back (detach, close, watchdog): the client loses its buffers and calls at once. The desktop is presented
+    into the buffer not shown and flipped in at a blank, once or twice, until the desktop's own buffer shows the
+    desktop. Then the 15 ms present runs again; the pointer is the desktop's own. After 200 ms the desktop's buffer is
+    shown at once. A GPU hang or a display change shows it at once.
+  - The read-back compare (the plan's item 4) needs bit 1 of the attach.
+- **Key off = 0.0.6d2, by the code path:** against `82b67e7`, `XenosGPU/src` has 535 lines added and none removed or
+  changed. `_fullScreen` is set only in `fullScreenAttachAction`. That is reached only from `XenosGPUClient::screen`
+  when `XenosGPUFullScreenTest` is true, the argument has bit 0, and the client is an administrator with
+  `XenosGPUScreenTest`. Every change in an existing file is one of these:
+  - `XenosGPU.cpp:100` sets the new members at the start.
+  - `XenosGPU.cpp:242`: `fullScreenUnmap()` at stop does nothing while both maps are NULL.
+  - `XenosGPU.cpp:392`: `if (_fullScreen)` in `present()`.
+  - `XenosGPU_Flip.cpp:155`: `tiledTestName`. `:231`: `flipOff`. `:353`: the close. `:446`: Detach. `:463`: Present,
+    Stale and Lift. `:579`: `screen()`. Each tests `_fullScreen`.
+  - `XenosGPU_Submit.cpp:147`: the desktop buffer's region, behind `_fullScreen`.
+  - `XenosGPUClient.cpp:95-101`: the attach branch, behind the key and bit 0. Without them the attach goes on as before.
+- Host tests:
+  - `test-full-screen.cpp`: 66 checks PASS here and on the G5. It covers the clamp, the places, Present's answers, the
+    alternation, the watchdog to the tick (also across the time base's wrap), the way back in one and in two steps, the
+    forced end, the compare's three answers and the longest wait.
+  - `test-fs-frame.c`: 12 checks PASS here and on the G5. A frame is 222 or 444 words. The check accepts frames into
+    both buffers with the two regions, and refuses the desktop's buffer without its region. The compare's 16 words lie
+    in rows up to 874 of 1,080 (by libxenos' tiled layout).
+- G5 (load 0.60 to 1.19), from clean (`fs1-src` from `e1c94a8`, the documented make line with
+  `KEXT_VERSION=0.0.6d3`):
+  - XenosGPU `683c05ed4446bd7014d141b8a8fcafcb`, 338,996 bytes, no warnings.
+  - `nm -u`: 418 imports, the same set as gs1's XenosGPU (`1a9afae3…`).
+  - The first build stopped at a `UInt32 *` passed as `uint32_t *` (the kernel's UInt32 is a long); fixed in
+    `e1c94a8`.
+  - `fs-test` `4d021f8559be2cd6ceb06177e819402d`, 74,768 bytes. Its first link lacked `XenosCommandCheck.c` (fixed in
+    `15424a0`). On the G5 it refuses (exit 2).
+- Archive: G5 `~/osx360-build/gpusys/fs1/XFT1.MKE` `19d4f9705b1fb76acfeaa72afcf949b4`, 499,584 bytes, composed with
+  `tools/host/mkext_edit.py` from `XGS1.MKE` (as gs1 was):
+  - nine kexts byte-identical;
+  - XenosGPU's executable and plist (`4e7748f3…`: gs1's with CFBundleVersion 0.0.6d3 and `XenosGPUFullScreenTest`
+    true) replaced;
+  - `plist-keys.py --versions`: exactly those two;
+  - the G5's `mkextunpack`: 20 files each, the same names, the two expected differ.
+  - First written as `XFST1.MKE`. It was renamed because the ELF's archive name is changed in place, at the same length
+    as `XL3S.MKE`.
+- Tiger, part 0 (`XenosGPU/test/fs1-part0.sh`, dry-tested behind fakes in eight cases), 17:23:36 to 17:23:56 on the gs1
+  boot of 17:08, after the lead's "ROW 170 DONE" (17:10), under gpusys's claim, **PASS 11 of 11**:
+  - Tiger's `mkextunpack`: 20 files each, only XenosGPU's two differ.
+  - `kextload -n -t -z` valid; the no-load link exit 0.
+  - `fs-test` refused with `--property`, as the login user and as root; nothing was attached.
+  - The kexts were the same before and after. The desk was released.
+- `XenosGPU/test/fs1-run.sh` runs the sitting's steps: `boot`, `short`, `compare`, `kill`, `stall`, `long`, `end`. It
+  was dry-tested behind fakes, each step good and seven failure cases.
+- Queue row 173 (written 17:28, not staged): two restarts (into `ft1` and back into the default `l3t`); criteria P1
+  to P7 in numbers; the stop rule. Names proposed to the lead: entry `ft1`, `XFT1.MKE`, and `FT1.ELF` from `L3T.ELF`.
+
+## 2026-12-15, 16:34 to 17:00: queue row 170 on `sl1`, the surface log: 0 further surface clients; PASS
+
+- The owner's go "I am ready, go ahead." (16:34:15, the lead's record). The lead staged `sl1` (`SL1.ELF`, `XSL1.MKE`
+  `9ecca299…`); the owner's eject; SSH 16:37:33; three processors. gpusys looked under its claim (16:38:43 to 16:42:59,
+  16:59:07 to 16:59:35); `gpu` ran `q3.sh` and level 2 r19 under its own claim. Raw records: `gpu-work/gpusys-row170`.
+- P1 PASS:
+  - Versions: XenosAccel 0.0.5d1 and XenosGPU 0.0.5. The row named XenosGPU "0.0.6d2", which was my error: the
+    archive carries `XL3S.MKE`'s XenosGPU, as composed and checked.
+  - The "surface log on" line was lost with the start's early lines, as usual on this default.
+  - The log is shown on by "surface log: open 1, WindowServer 1602: the held surface client" and the held surface's ID
+    0x1, mode 0x24 (16:53:25, level 2 on).
+  - HEALTH PASS at 16:39:21 and 16:59:35: 31 runs, 0 failed, crash logs 20 both times.
+- P2 PASS:
+  - No panic or hang.
+  - WindowServer was pid 60 through part A and 1602 through part B (only `gpu`'s GUI restarts), then 2819.
+  - 0 new XenosGPU stall lines (32 from earlier boots); 3 surface log lines in all.
+- P3 PASS: there was nothing to close.
+- Part A, level 2 off:
+  - Chess was opened, moved three times and covered twice by the owner.
+  - Quake 3 (Apple's renderer, windowed) could not be moved: the game holds the pointer. It was covered with Safari.
+  - **No client of any type was opened on XenosAccel before 16:53:25**: WindowServer's surface then was open number 1,
+    and the number counts every `newUserClient` call (`XenosAccel.cpp:451`).
+- Part B, level 2 on (Chess; Quake 3 with the App GLD r46p):
+  - **No further surface client.** That line is not under the 8-line budget (`XenosAccel.cpp:428-431`).
+  - Opens of other types are not shown: decision 34's 8 per-client lines were used up at 16:53:29.
+  - Both program windows were empty on level 2 (Chess white; Quake 3 "No picture"). That is `gpu`'s side: nothing went
+    through XenosAccel.
+  - The held surface closed after 707 calls at the GUI restart (16:58:35). After level 2's removal WindowServer opened
+    no surface.
+- Decision rule of the row: Tiger's WindowServer does not bind an accelerator surface for a program's GL window with our
+  XenosAccel as it is. The surface route waits; the smaller route of `docs/gpusys-app-present.md` stands.
+
+## 2026-12-15, 15:57 to 16:04: a Linux driver's rules; switching the scan-out address (section 6)
+
+- The lead's two items after decision 54, read in source, nothing saved or run: `github.com/arelyx/xenos-linux-gpu`
+  at `e7a8941` (exists: a Linux kernel module plus Mesa, AI-written, unreviewed, its rules measured on one Trinity),
+  libxenon `6be28d94`, our XenosGPU and the check. Section 6 of `docs/gpusys-app-present.md`.
+- Their rules against ours: the kernel keeps 3, 4, 11, 12, 18, 21, 22. The check does not keep 3 (ALU constants
+  in whole 16-blocks), 4 (fetch constants in whole 6-word groups; a part did not hang there, resolves went nowhere)
+  or 11 (nothing under 8 x 8). Not known on `l3s`: `SQ_GPR_MANAGEMENT` (16 pixel registers after libxenon's stream).
+  The kernel sets the constant split with which they saw a pixel shader's relative reads fail. Their CP-only reset
+  (bit 0) recovered a stuck command processor; the outside answer's "no reset without a power cycle" is too strong.
+- Scan-out: libxenon sets the address once, at the mode, inside `D1GRPH_UPDATE` 1/0; the Linux driver writes it alone
+  to show a full-size GL buffer. We already flip at the blank (debug) and show the screen surface by a flip after the
+  client's fence (B-01). A flip does not remove the skipped ticks (the same ring gate); a present gated on its own
+  fence saves at most one tick after a batch. A full-screen program's picture needs five things (6.2).
+- Proposals (g) to (k) added.
+
+## 2026-12-15, 15:41 to 15:56: the surface log built (decision 54); archive checked by Tiger; queue row 170
+
+- The lead's order (decision 54, step 2): a logging-only XenosAccel behind a key, off by default. Commit `575068e`
+  (XenosAccel 0.0.5d1). With `XenosAccelSurfaceLog` true, a surface client opened while one is held is taken as a
+  further client: any ID and mode, shapes accepted as the held one's, every other method refused, no memory, nothing
+  drawn, never the held one (the query and level 2 see only the display surface). Lines "XenosAccel: surface log: open
+  N, NAME PID: ..." for the open, every call (method; ID and mode; a shape's options, rectangle count, bounds) and the
+  close with its calls per method; 10 a second at most (the time base, no new import), `XenosAccelSurfaceLogLines`
+  in all (400 if absent); the held client's open, first ID and close too. The process name is `proc_selfname`.
+- Key off: every new branch needs `_logSurfaces` (read only from the key) or flags set only by `logAs` (called only with
+  it), so the path is the branch's. That branch includes decision 34's 8-line budget (`9a0b61b`), which is in no archive
+  yet: against `l3s`'s `2b786aec` the old per-client lines stop after 8; nothing else differs.
+- Host test (fake IOKit): test-surface 93,430 checks, test-client 6,323 checks, 0 failures; the new tests cover the
+  further client, the rate, the budget and the key off. The fake `OSNumber` needed `unsigned32BitValue` since `9a0b61b`.
+- G5: clean build from `git archive 575068e` in `~/osx360-build/gpusys/xal-src`, the SDK's 799 headers the same as
+  `12b9fac`'s; executable `633a9d6d0deb443a008b0c8fef4f1916`, 86,476 bytes; one warning, in code that was there before.
+  Imports 407 against `l3s`'s 405: `_proc_selfname` (XenosGPU, XenonFramebufferTest import it) and
+  `OSNumber::metaClass` (IOGraphicsFamily, XenonAudio, XenonSMC, XenosGPU).
+- Archive: `XL3S.MKE` (`e50f827d…`) with only XenosAccel replaced (`tools/host/repack_kext.py`), G5
+  `~/osx360-build/gpusys/xal/candidate.mkext` `9ecca2994d4e9b98f544f175ca429fe5`, 523,712 bytes. Plist
+  `32bdb9d9a407106ceb0fa8aa412e9fdc` = `XL3S`'s XenosAccel plist with CFBundleVersion 0.0.5d1,
+  `XenosAccelSurfaceLog` true, `XenosAccelSurfaceLogLines` 1500; `plist-keys.py --versions`: exactly those three.
+  A first form without the budget key (`bdb3d634…`) was checked at 15:52 and replaced.
+- Tiger's check under gpusys's claim, 15:53:51 to 15:54:11 (`XenosAccel/test/xal-tiger-check.sh`): `mkextunpack` of
+  both, 20 files each, the same names, only XenosAccel's plist and executable differ; `kextload -n -t` valid for the old
+  and the new XenosAccel. Nothing loaded, `/tmp/osx360-gpusys-xal` removed, the desk released. Nothing staged.
+- Name proposed to the lead (THREADS.md section 6 is the lead's): entry `sl1`, `XSL1.MKE`, `SL1.ELF`.
+- Queue row 170: a sitting; Chess and Quake 3 in windows, moved and covered, level 2 off then on; criteria P1 to P3 in
+  numbers, the results recorded, a decision rule, a stop rule. Not known: what WindowServer does with a window whose
+  surface is refused locks and flush (it may stay empty).
+
+## 2026-12-15, until 15:41: the reading's addition: indirect buffers, waiting without the sleep, a resolve at the window's place
+
+- The lead's addition to decision 53 (three points from an outside answer the owner brought; each to be read in source
+  first). Section 5 of `docs/gpusys-app-present.md`. Read libxenon (`drivers/xenos/xe.c`, `xe_internal.h`, `xenos.c` at
+  `6be28d94`) and Xenia (`command_processor.cc`, `xenos.h`, `graphics_system.cc`, `draw_util.cc`, master), in the built-in
+  browser; nothing saved. Our XenosGPU, XenonPlatform and the G5's unpacked `XL3S.MKE` (`XenonGPUInterrupt` on).
+- A: libxenon submits through indirect buffers (`0xC0013F00, address, length`, `xe.c:113-114`); our check refuses them in
+  client words, our kernel never emitted one. It would remove the ring copy and the 7,680 limit, not the first copy;
+  against it today: the present skips its tick while the ring is busy (part 1b's 162 ms gaps).
+- B: fences are a memory write polled with `IOSleep(1)`; no interrupt used. libxenon polls too (scratch write-back);
+  Xenia models a VBlank source and a stream packet with a CPU mask, not the chip's registers. On `l3s` a `0x58` aimed at
+  PIR 2 would be dropped by the platform. E-04 first.
+- C: a resolve copies 8 x 8 blocks of one rectangle at the same place in a tiled destination; the 15 ms present and the
+  pointer's re-present would overwrite a picture resolved into the shown buffer. Proposals (d) to (f) added.
+
+## 2026-12-15, until 15:35: a reading: a program's GL picture to the screen without the processor's copy (decision 53)
+
+- The lead's task: one page, no build, no Xbox work. `docs/gpusys-app-present.md`.
+- Read Apple's IOKitUser `IOAccelSurfaceControl.c`/`.h` (`IOKitUser-388`, a later version than Tiger's, with the same 22
+  functions as the 10.4u SDK's IOKit exports: `nm` on the G5) and IOGraphics-193.2's three accelerator headers (web, nothing
+  saved); our XenosAccel and XenosGPU; `gpu`'s earlier reading of Tiger's binaries.
+- Answer, short: a program's context cannot get a surface from XenosAccel today (one surface client, taken by
+  WindowServer's display surface; mode `0x24` and ID 1 to 256 only; the query client only for the holding task). Whether
+  Tiger's WindowServer would bind a surface for Quake 3's window, which shapes it would send and whether it leaves that
+  area alone are not known. Recommended first: a logging-only XenosAccel (more surface clients, any mode, under a key off
+  by default) with `gpu`'s reading of libGLSystem's window or surface choice.
+
+## 2026-12-15, 14:50 to 15:08: part 1's script fixed; part 1b (queue row 168) PASS: the 1 ms step is the wait's IOSleep(1)
+
+- The lead's message of 14:50 (decision 52). `f1f3eae`: part 1's criterion 2 by the tool's own registry read, ioreg a note.
+  Row 166's state set as decision 52 says.
+- `b99b5b4`: `gs1-submit --sizes LIST COUNT` (G5 `a1af15fc…`) and `gs1-part1b.sh` (`29b2d338…`); row 168 written 14:58
+  with criteria and reading rules; dry run behind fakes (the good answers PASS; 4 refusals before any claim; 7 failure
+  cases FAIL in their criterion and release).
+- Ran 15:05:41 to 15:06:37 after gpu's release of row 167 (15:05), on the gs1 boot of 14:40:50 (stallbeacon pid 272),
+  under gpusys's claim; released "gs1 still running"; nothing loaded or unloaded. Kept in `gpusys-work/gs1-part1b-run1/`.
+- All 15 criteria PASS: health before and after; the tool; this boot; the property 7680; 200 of 200 at 4608, 5120,
+  5632 and 6144 words, 1000 of 1000 at 4096 and at 7680, lost 0, no watchdog; 6144 words' median 3469.3 us (part 1:
+  3453.5); no hang line this boot; wired 10200 / 10221; 9 kexts the same.
+- Per size (submit to the wait's return, median; the submit call, median; batches whose kernel wait slept, of all;
+  frames a second; the longest time without a new frame):
+  - 4096: 1695.8; 1684.4; 4 of 1000; 64.6; 30.8 ms
+  - 4608: 2894.8; 1874.4; 164 of 200; 54.8; 33.0 ms
+  - 5120: 3080.9; 2059.0; 186 of 200; 61.1; 30.0 ms
+  - 5632: 3275.1; 2257.3; 162 of 200; 43.5; 61.9 ms
+  - 6144: 3469.3; 2447.1; 187 of 200; 46.7; 52.3 ms
+  - 7680: 4036.7; 3012.3; 1000 of 1000; 22.0; 162.1 ms
+  The kernel's wait, when it slept: 1009 to 1025 us.
+- Reading (W), by the rule written before the run: holds. At every size the batches above min + 500 us are exactly
+  those whose kernel wait slept (164/164, 186/186, 162/162, 187/187, 4/4; at 7680 all 1000 slept, so the min slept
+  too). The submit call is 167 + 0.37 us a word, with no step (0.361 to 0.387 us a word between neighbours). The step
+  is one IOSleep(1) in `waitFence` (`XenosGPU_Debug.cpp:138`): the fence is not yet done at its first look.
+- Why the fence is done at the first look at 4096 words (996 of 1000) and mostly not from 4608 on (81 to 100 %,
+  not rising with the size) is not known. It is the GPU's own time against the time to the first look, which this
+  wait shows only to 1 ms; the kernel's split would show it.
+- Reading (S): no stall line in any window (L, C, T), so by the rule not shown. Under the same back-to-back load
+  the frames differ: 64.6 a second and at most 30.8 ms without a new frame at 4096 words, 22.0 and 162.1 ms at 7680.
+  This boot's stall lines are still part 1's two, so gpu's row 167 (14:58 to 15:04) left none.
+- The present timer and submissions share one work loop (`XenosGPU.cpp:164` to `194`): a tick that comes during a
+  submission runs right after it, just after the kick; if the batch is not done then, the tick is busy and its present
+  skipped (`XenosGPU.cpp:428`). The code bounds a standstill only by the hang rule (the read pointer still for 2 s).
+- The results went to the lead in one message, between 15:07:54 and 15:08:28 (`date` before and after).
+
+## 2026-12-15, 14:42 to 14:50: part 1 of queue row 166 on gs1: FAIL by its criteria (no hang, nothing lost)
+
+- State: `gs1` (`XGS1.MKE` `8721af6e…`), the eject start of 14:40:50 (the owner's "Go" 14:36:32, the lead's record),
+  three processors, stallbeacon running (pid 272; decision 51). The boot before: `l3t`, 13:28:23.
+- Ran `gs1-part1.sh --run` (`9a8baf25…`, committed as run in `44f9160`) from a frozen copy, under gpusys's claim,
+  14:43:42 to 14:45:01. Released "gs1 still running"; nothing loaded or unloaded (9 project kexts before = after);
+  the tool's folder removed. Kept in `gpusys-work/gs1-part1-run1/` (not committed).
+- 1/11 health with the GPU suite: PASS before and after. 0 the tool `7ba5605a…`: PASS.
+- 2a ioreg: FAIL by its letter. `ioreg -c XenosGPU -l` exit 1, 137 lines, in three tries 10 s apart: it stops at
+  `options <class IODTNVRAM>` with "can't obtain properties" before XenosGPU. gs1-submit's own registry read gives
+  `XenosGPUSubmitWords = 7680`: the property is there. The same stop was recorded by `gpu` on `l2b` on 12-13 19:26.
+- 2b and 3 (the kept start lines, the limit's start line): not shown. No "again at frame 50" line is in `system.log`
+  for any of today's boots (08:17, 13:28, 14:41); `sudo dmesg` (a look, 14:46) held 33 lines, only stall dumps.
+- 4 PASS (1000 of 1000 accepted and completed within 100 ms at 1, 4096, 4097, 6144 and 7680 words; Status lost 0);
+  5 PASS (7681 refused, `0xe00002c2`); 5b PASS (one refusal line, reason 2 at word 7000); 6 PASS (38.9 frames/s).
+- 7 FAIL: median 4030.6 us for 7680 NOP words, against at most 2 x 1684.9 us. Medians 165.2 / 1684.9 / 1683.9 /
+  3453.5 / 4030.6 us at 1 / 4096 / 4097 / 6144 / 7680 words: about 0.37 us a word below 4097 and from 6144 to 7680,
+  and a step of about 1.0 ms between them. Cause not known; the same timing at 4608, 5120 and 5632 words, and the
+  kernel path's own time split (copy, check, ring, GPU), would show it.
+- 12: 6 of 6 rounds PASS (200 of 200 GPUWrite+fence pairs, busy answers 0, slots 200 of 200, pixels 9 of 9, lost 0).
+  12b FAIL: 0 room waits, so the full ring was not reached and the room wait not exercised; no overwrite seen.
+- 8: 0 GPU hang lines since 03:15. 2 stall lines, both under the tests (14:44:41 and 14:44:47), none on the 08:17
+  and 13:28 boots: FAIL by the letter. A stall line is a log line only (`XenosGPU.cpp:439`: the present timer found
+  the ring busy 10 ticks running); no reset follows. Whether `l3s` writes them under the same load is not known.
+- 9: wired pages 10575 before, 10583 after.
+- Script mistakes found by the run: Tiger's `date` has no `-j` (the time stamps were empty, so 8 passed wrongly and
+  2b had no groups); 4-7 and 12 read the other tool's PASS line. Fixed in `2886c98` (awk; tested with the G5's awk
+  and behind the fakes in three cases).
+- The results went to the lead in one message, between 14:46:53 and 14:49:51 (`date` before and after).
+
+## 2026-12-15, 13:13 to 13:22: part 1's run script; the client half (the lead's message of 13:13)
+
+- Paused from 10:45 to 13:13 (the lead: the account's usage).
+- `88a2f6e`: `XenosGPU/test/gs1-part1.sh` (`931fa538…`), part 1 of queue row 166, under gpusys's claim. It loads
+  nothing and ends with the health check (with the GPU suite).
+  - The log parsing was tested on the G5 with a made-up `system.log`.
+  - The dry run behind a fake ssh, desk and health check: the good answers PASS; six failure cases FAIL in the right
+    criterion and release; a quiet claim or a held desk stops it with no ssh call.
+  - About 5 minutes; at most about 20 (the watchdogs). The Xbox's times are not known yet.
+- `ab3fae6`: the client half.
+  - `xenos_open` reads `XenosGPUSubmitWords`; `xenos_submit_words()` gives 4,096 to 7,680.
+  - `xenos_submit` refuses above it before the kernel.
+  - `gs1-submit.c`'s criterion 5 now calls the kernel's method directly. Row 166 keeps the binary `7ba5605a…` from
+    `86c7414`.
+  - `test-client-words` on the G5: 18 checks PASS with gcc 4.0.1 (10.4 SDK) and gcc 4.2.1.
+- The lead asked whether anything in gs1 speaks against running on it for hours. Told the lead: nothing known.
+  - The room wait is only in the debug client's paths, and logs at most 10 lines.
+  - The kept start line is one more of 12.
+  - The copy buffer is allocated once at the start, 14 KiB more wired.
+  - But gs1 has run 0 minutes on the Xbox; it rests on part 1.
+
+## 2026-12-15, 10:44 to 10:45: part 0 of queue row 166 PASS (the lead's slot: "go now if the desk is free")
+
+- Ran on `l3s`, the boot of 12-15 08:17:13, with stallbeacon running in probe mode (pid 3624; decision 51; seen by a
+  look after `desk.sh status` read free). It was named at the desk in a note.
+- Ran `gs1-part0.sh --run` (`19bdf761…`) from a frozen copy, under gpusys's claim, 10:44:34 to 10:44:46. Released;
+  nothing loaded or unloaded; `/tmp/osx360-gpusys-gs1check` removed.
+- 0.1 to 0.7 all ok:
+  - the copies by MD5; the stick's `XL3S.MKE` is the default's;
+  - 20 files each, only XenosGPU's executable and plist differ;
+  - `kextload -n -t -z`: valid;
+  - the no-load link: exit 0, a symbol file of 258,576 bytes;
+  - personality keys SAME;
+  - `gs1-submit` refuses in all three modes (exit 2);
+  - the project's 9 loaded kexts are the same before and after.
+- **A weakness found:** `ioreg -r -c XenosGPU -l -d 1` printed Tiger's usage text (Tiger's `ioreg` has no `-r` and no
+  `-d`), so 0.6's ioreg half counted nothing. 0.6 rests on `gs1-submit --property`, which read the registry itself:
+  XenosGPU present, `XenosGPUSubmitWords` absent. Part 1's script uses `ioreg -c XenosGPU -l`.
+
+## 2026-12-15, 10:32 to 10:43: the lead's three conditions for the room wait; branch `gpusys/a1-submit-words`
+
+- Condition 1 (the room wait a commit of its own). `gpusys/gs1` is pushed and is not rewritten. The new branch
+  `gpusys/a1-submit-words` from `28eff66` has:
+  - `e3ee005` A1 without the room wait (host: test-submit-limit 20 checks PASS);
+  - `9e19eea` the room wait, with a log line for the first 10 waits ("XenosGPU: ring room: wait N: P polls of 10 us
+    for W words, room came" or "no room, busy"); test-submit-limit 25 checks PASS;
+  - `86c7414` the tool with `--fences`, `gs1-batch.h`, `test-gs1-batch.c` and `gs1-part0.sh`;
+  - then this log and the E3 rule.
+  Against `gpusys/gs1`'s kernel the only difference is that log line (`XenosGPU_Ring.cpp`).
+- Condition 2 (callers of the three debug paths, read at `82bced8`):
+  - Only `tools/gpu/xenos-gpu.c` calls them, by hand; no script calls them.
+    - `fence [N]` waits up to 1 s for each fence before the next; on an error it prints the code and exits 1.
+    - `mem test` does a GPU write, a fence and a wait per step; an error counts as a FAIL of that step. Its two
+      refused writes outside the heap never reach the ring.
+    - `hang confirm` runs alone; on an error it prints and exits 1.
+  - Each keeps at most 6 of its own words in the ring and waits for them. Behind 4,096 words 3,719 are free, behind
+    7,680 words 135, so none can get `kIOReturnBusy` in today's use. None retries.
+  - The health check's GPU suite (`xenos-test status` and `run all`, `xenos-gpu mem stats`) uses the GPU client and the
+    debug Statistics only.
+- Condition 3: `gs1-submit --fences` (root).
+  - Per round: a 7,680-word batch of 34 fills of a 1920 x 1080 surface, then at once 200 debug GPU writes, each
+    followed by a fence.
+  - Pass: every pair accepted (a busy answer is tried again and counted), the fences increasing, all slots written, the
+    surface in the round's last colour, lost 0.
+  - The row says how an overwrite would show. Row 166 gets criteria 11 (the health GPU suite before and after) and 12
+    (the ring test, with at least one "room came" line, or "not reached").
+- `test-gs1-batch`: 6 checks PASS, on this computer and on the G5. The batch is 34 fills of 222 words and 132 NOPs; the
+  check accepts it with the two allocations and refuses it without the surface.
+- G5, load 1.00 at 10:36, from clean:
+  - XenosGPU `1a9afae3892d9d6df0f184266ef4e36b`, 324,492 bytes, no warnings;
+  - G1: 418 imports, the same as `XL3S.MKE`'s (IOLog was already imported).
+  - The tool is `7ba5605ad321789e28e1dc8d737a8f57`, with warnings only in `libxenos/xenos_state.c`. On the G5 it
+    refuses in all three modes (exit 2).
+- `XGS1.MKE` `8721af6e66d8f89929d689a9f8e3ac17`, 493,792 bytes, G5 `~/osx360-build/gpusys/gs1/`:
+  - nine kexts byte-identical; XenosGPU's executable and plist (0.0.6d2, `0aef149c…`) replaced;
+  - `plist-keys.py`: SAME;
+  - the G5's `mkextunpack`: 2 of 20 files differ, the two expected.
+  - The earlier archive `12906cb1…` is kept there as `XGS1-a.MKE`, not for staging.
+- `gs1-part0.sh` (`19bdf761…`) was dry-run behind a fake ssh and desk:
+  - the good answers: PASS, 10 ssh calls, no -n;
+  - without the `--fences` refusal: FAIL 0.6, released;
+  - a quiet claim: no ssh call, no claim.
+- Queue row 166 is revised (10:42). No Xbox look in this block; nothing staged or run.
+
+## 2026-12-15, 10:15 to 10:31: gs1 (A1) built, archive XGS1.MKE, part 0 ready (decision 50; the lead's message, read at 10:15)
+
+- Branch `gpusys/gs1` from `82bced8`; `origin/gpu/xenos-driver` (`8cc2dd2`) has the same kernel files. Worktree
+  `worktrees/drivers-gpusys-gs1`. Commits:
+  - `28eff66` **shared:** `XenosCommandCheck.[ch]`: `kXenosCheckLimitWords` = 7,680, the check refuses above it;
+    `kXenosCheckMaxWords` stays 4,096 (the floor).
+  - `2de9345` XenosGPU:
+    - the display state's ring words counted at the start;
+    - the limit from `XenosSubmitLimit.h` (7,680 with 165 words);
+    - a 30 KiB copy buffer;
+    - the property `XenosGPUSubmitWords` and a kept start line;
+    - a check of each submission's ring words;
+    - a room wait in the debug client's Fence, GPU write and hang test.
+  - `537b732` the tool `gs1-submit` and `gs1-part0.sh`.
+- Found in the code, not in the proposal: the debug client (root) appends to the ring without a drain: Fence 3 words,
+  GPU write 3, hang test 7. Behind a 7,680-word submission only 135 ring words stay free (3,719 behind 4,096). Fixed by
+  the room wait. Told the lead in one line before 10:21 (the G5's clock at the next build).
+- `gpu`'s `tools/gpu/test-command-check.c:100-101` must ask for `kXenosCheckLimitWords + 1`. Measured on the host:
+  - as it is: 175 ok, 1 FAIL;
+  - with that line: 176 ok, as the base.
+  The line goes to `gpu` through the lead.
+- Host:
+  - H1 and H2 PASS (25 checks): 7,681 refused before reading; the limit fits from all 8,192 starts with 165 to 600
+    display words.
+  - H3: 165 words.
+- G5 (`~/osx360-build/gpusys`, load 1.0 to 1.4):
+  - The base `82bced8` builds to `d4c6b686…`, `XL3S.MKE`'s own XenosGPU.
+  - gs1 builds to `8dad1ed6…`, without warnings.
+  - G1: 418 imports, the same as the default's XenosGPU.
+  - G2 PASS with gcc 4.0.1 and 4.2.1.
+  - G3: time per word at 7,680 against 4,096 words 0.93 (NOPs) and 1.00 (register writes, 64 ns a word).
+- `XGS1.MKE` `12906cb1ca1f8a552fb17a23415c97fb`, G5 `~/osx360-build/gpusys/gs1/`, composed with
+  `tools/host/mkext_edit.py`:
+  - nine kexts byte-identical; XenosGPU's executable and plist (CFBundleVersion 0.0.6d1) replaced;
+  - `plist-keys.py`: SAME;
+  - the G5's `mkextunpack`: 2 of 20 files differ, the two expected.
+- `gs1-submit` (`1ab72527…`) refuses without the property (on the G5: exit 2).
+- `gs1-part0.sh` was dry-run behind a fake ssh and desk in seven cases. Queue row 166 is written: part 0, part 1 (the
+  sitting) and part 2 (the way back), with criteria.
+- **A slip, 10:23:** one `ssh xbox true` was sent from a command that listed the archive's versions on the G5, without
+  `desk.sh status` first. It ran nothing else. The desk had been free since platform's release of 10:20 (quiet=no); read
+  at 10:24.
+- Nothing staged, nothing run on the Xbox otherwise.
+
+## 2026-12-15, 10:09 to 10:14: task 2 revised on the lead's message (gpu's answers, the boundary)
+
+- `docs/gpusys-larger-submission.md`, revised:
+  - the limit near 7,800 against 7,680: the ring allows 7,815, which is 135 words (1.8 %) more and leaves no room
+    for the kernel's own words to grow, so 7,680 stays the proposal;
+  - what a larger ring would take: a ring constant of XenosGPU's own, because the shared `kXenosRingbufferLength` is
+    also `XenonCoreGraphics`'s ring size; `RB_CNTL`'s BUFSZ 13 or 14; the reserved 64 KiB laid out again (8 or 24
+    pages of the heap); a size never run on this console, and the failure would be soft (a boot without the GPU);
+  - how the plug-in learns the limit: the rule "4,096 is the floor, more only when the kernel says so at run time";
+    the property read once in `xenos_open`, with 4,096 when it is absent; the matrix of old and new kernels and
+    plug-ins; a "Limits" method as the other way;
+  - gpu's answers: no whole-band counts exist, and band D is off gpu's plan.
+- `docs/gpusys-interface.md`, section 12: gpu's answers recorded. Read by gpusys: the desktop GLD's 2D path loads only
+  its pixel shader for textured draws, so the first such draw in a batch uses the vertex shader and `SQ_PROGRAM_CNTL`
+  of the kernel's display state. A change of those shaders in the kernel would break the desktop (E3, inferred).
+- Seen in `coordination/decisions.md`: decision 50 (10:09) says "A1 is built now by `gpusys`". The lead's message says
+  "build nothing in the kernel before my word". Nothing built; asked the lead which stands.
+
+## 2026-12-15, 10:03 to 10:08: task 2, a larger submission (proposal only)
+
+- `docs/gpusys-larger-submission.md`: what depends on the 4,096 words, what a Quake 3 band needs by row 161's logs (the
+  fullest strip at most 4,095 words; four bands refused at 4,101 to 4,109, lower bounds only), ways A1, A2, B, C, D
+  and a larger ring with their risks, the host and G5 tests, the archive by the composition rule and decision 34
+  (`XGS1.MKE`, `GS1.ELF`, entry `gs1` proposed for the lead to reserve), and a draft queue row with numbers.
+- Proposed: A1, the kernel takes up to 7,680 words in the present 32 KiB ring and publishes `XenosGPUSubmitWords`.
+  4,096 stays the size every program may count on, so no program changes until `gpu` chooses A2.
+- Nothing built, staged or run. At that time A1's files were `gpu`'s.
+
+## 2026-12-15, until 10:03: task 1, the interface written down
+
+- Branch `gpusys/interface` from `gpu/xenos-driver` at `82bced8`. Nothing built, run, loaded or staged; no look at the
+  Xbox.
+- `docs/gpusys-interface.md`: every way the GL plug-in and the tools reach `XenosGPU` and `XenosAccel`: the client
+  types and methods, memory types, one submission step by step with its ring words, where the limit of 4,096 words is
+  set and checked, the command checker, GPU memory and its cost, what the kernel does on its own, and "Entangled" (E1
+  to E11) with five open questions for `gpu`. Every line cited was checked against `82bced8` before the commit.
+- Found on the way:
+  1. A submission adds 376 ring words of its own (196 before, 180 after, 165 of them the present's display state),
+     counted from `XenosGPU_Submit.cpp:170-192` and `XenosGPU_Ring.cpp:373-492`. The ring holds 8,192 words and is
+     drained before every submission.
+  2. EDRAM keeps nothing between two submissions (the 15 ms present draws over it), so `gpu`'s planned split of a band
+     over two submissions needs the kernel (E4).
+  3. A third driver on the plug-in's path: `XenonFramebufferTest`'s window client, used by the display GLD.
+  4. After any refused batch, a later plain bad argument is reported as that old refusal (E6, inferred).
+  5. The limit is one constant in a kernel header, copied as literals in libxenos, the desktop GLD and six tools, and
+     no program can ask the kernel for it (E1).
+- `gpu/xenos-driver` moved on meanwhile (`3276e92`: GLD r46i and the plan log); no kernel file changed.
+
+## Next step
+
+Row 176 now on `ft5`, once the lead has made FT5.ELF and the stick script from XFT5.MKE and the owner is at the
+console. Run the steps from a frozen `fs1-run.sh` with `FS1_VERSION=0.0.6d7 FS1_TOOL=b35b264bc2fa3cfe695ab6c5abc0be9d
+FS1_TOOLPATH=fs4/fs-test`. Add one look for the fence sleep: while the game or fs-test waits on the full screen, its
+process state is `S`, not `U`. Help gpu with the re-attach when it asks (its notes of that run).
+
+(c) is answered (18:40 entry). Its test build waits for the lead and for `gpu`'s reading of libGLSystem's bind type.
+
+Also open: fix `gs1-part0.sh`'s ioreg line for any repeat of part 0. Tiger's ioreg has no `-r` or `-d`, and it stops at
+the IODTNVRAM entry before XenosGPU anyway: rely on the tool's own registry read. For any repeat of row 170: a count of
+clients by type, or a larger `XenosAccelLogLines`. The heading "18:40 to 18:37" of question (c)'s second part has its
+times wrong; the right ones are not recorded.
