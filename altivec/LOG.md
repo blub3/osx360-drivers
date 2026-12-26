@@ -2083,6 +2083,22 @@ Looks only, every 2 to 3 minutes; details in `altivec/docs/KOTOR-FIRST-START.md`
 - **The expectations,** written before the start (`6d9c1de`): the display is the likely first stop (the program names
   only 4:3 and 5:4 full-screen sizes, and the framebuffer offers 1920x1080 and 1280x720); no processor trap.
 
+## 2026-12-27 00:10 to 00:33: KOTOR's first crash, read statically (the lead's order of 00:02)
+
+The owner started 1.03b on `l3t` before the watcher was ready; it crashed at 23:59:17 in `GLRender::RequestPool+52`.
+
+- **The cause (read in 1.03 on the G5; 1.03b inferred from the same instruction pair, found in place on the
+  Xbox):**
+  - The pool-manager pointer is null because `GLRender::InitExtensions` never ran.
+  - It runs only after `CAurInternalGL::Initialize` has a context.
+  - That function's pixel format always holds `AGL_ACCELERATED` and `AGL_NO_RECOVERY` (10.4u `agl.h`), with no
+    retry.
+  - On the default there is no accelerated renderer for applications, so no context is made, and the game goes on to
+    its main menu and dies.
+- **The settings:** `~/Library/Preferences/Knights of the Old Republic/swkotor.ini`. Its `Graphics Options` hold only
+  `EnableHardwareMouse=1`, and no key removes the attribute.
+- **Report:** `altivec/docs/KOTOR-FIRST-START.md` (`8ba6455`). Both points went to the lead at 00:26 and 00:33.
+
 ## Next step
 
 - **2026-12-12, the Leopard count** (the lead, 13:38): done, see "AltiVec
@@ -2153,3 +2169,6 @@ Looks only, every 2 to 3 minutes; details in `altivec/docs/KOTOR-FIRST-START.md`
 - **2026-12-27 00:17, KOTOR's first start:** run `kotor-watch.sh` from the osx360 folder when the lead passes the
   owner's words for the start; afterwards compare the record with `KOTOR-FIRST-START.md`'s expectations. No look on
   the Xbox while a claim says quiet=yes or during the play sitting's restart.
+- **2026-12-27 00:33:** the next KOTOR start makes sense only on a renderer that answers `AGL_ACCELERATED` (gpu's
+  App GLD: gpu's check), or with a changed copy of the program (the owner's decision). Run `kotor-watch.sh` for it on
+  the lead's word. Nothing more unless the lead asks.
