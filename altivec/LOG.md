@@ -2037,6 +2037,35 @@ processors; results `altivec/q3-bench` `befab15`, `altivec/results/q3scan-2026-1
 - The multi-processor fix (`26186eb`) touches only the cold path (3.6 words/s on `avcold`). The cost of one lock take
   is not measured.
 
+## 2026-12-26: Knights of the Old Republic, the static survey (the lead, 22:27; 22:29 to 22:54 by `date`)
+
+The owner's second game. Host lane, G5 only: the game not started, nothing in its folder changed or copied off, its
+data files not opened; the disassembly and strings stay in `~/osx360-build/altivec/kotor/`. The report is
+`altivec/docs/KOTOR-SURVEY.md` on `altivec/kotor-survey` (`30f3ad9`). This computer restarted at 22:42 in the
+middle; the G5's files were intact.
+
+- **The program:**
+  - Version 1.03. A `ppc`-only Mach-O executable (5.5 MB, symbols kept), the Bink library, and four PEF Miles
+    modules.
+  - Every framework it links exists on Tiger 10.4.11.
+  - No ReadMe is installed. The launcher's coded checks are system 10.2.0, QuickTime 4.0, Sound Manager 3.4, two
+    QuickTime components and free disk space.
+  - The CPU type and 500 MHz tests never fail in this file: unconditional branches.
+- **The 22:**
+  - None in the game's code.
+  - The executable's 28 AltiVec words are the CodeWarrior runtime's vector save in `__throw_vec` and its restore.
+    `___throw` takes that path only when `sysctl` {6, 13} (`hw.vectorunit`) answers non-zero, and the default
+    answers 0.
+  - The one word in Miles is data.
+  - Tiger's 80 closure libraries hold 2,361 of the 22 (vImage, libRaw, CoreGraphics, libJPEG, libvMisc, QuickTime,
+    ColorSync, ATS, libvDSP). 78 of them equal the census.
+- **OpenGL:**
+  - 121 gl and 20 AGL imports (pbuffers; no CGL) and 26 extension names.
+  - Program texts: 18 ARB and 17 NV vertex programs, 1 ATI text fragment shader, no GLSL.
+  - NV register combiners; named paths without shaders.
+- **Memory:** no RAM minimum and no video-memory query. 4.3 GB on disk; Tiger has 272 MiB here.
+- `altivec/tools/gestalt-calls.awk` decodes Gestalt selectors per function.
+
 ## Next step
 
 - **2026-12-12, the Leopard count** (the lead, 13:38): done, see "AltiVec
@@ -2101,3 +2130,6 @@ processors; results `altivec/q3-bench` `befab15`, `altivec/results/q3scan-2026-1
   the Xbox) are written with criteria and dry-run; the lead names the slots. Row 142 ran at 20:39: PASS (above).
   Row 143 ran at 21:54: PASS (above). The G5's part ran 2026-12-15 02:15 under a criterion revised before it; the
   ratios (0.51 one core against one, 0.78 three against two) are with the lead. Nothing more unless the lead asks.
+- **2026-12-26, Knights of the Old Republic** (the lead, 22:27): the static survey is done (above,
+  `altivec/kotor-survey` `30f3ad9`). The running part is `gpu`'s. Open for the lead: the executable is not checked
+  against the publisher's file (the note for the lead). Nothing more unless the lead asks.
