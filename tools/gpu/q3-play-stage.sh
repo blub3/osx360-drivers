@@ -6,7 +6,7 @@
 # user (Q3_PLAY_ROOT=0, for XenosGPU 0.0.6d6 and later) or as root (1, for 0.0.6d5). Everything is in /tmp (a restart
 # removes it); `remove` takes the icons away again.
 #
-#   q3-play-stage.sh [--dry] APP_ON_G5 APP_MD5 [ROOT]     e.g. osx360-build/gpu/r49e-out/GLDriverXenosApp be78b569236fc650e905205335c9b307 0
+#   q3-play-stage.sh [--dry] APP_ON_G5 APP_MD5 [ROOT]     e.g. osx360-build/gpu/r49e-out/GLDriverXenosAppG 1c633d278b9fe755453df1e16af782b0 0
 #   q3-play-stage.sh [--dry] remove
 # --dry: prints what it would do and calls neither ssh nor the desk.
 set -u
