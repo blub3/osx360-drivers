@@ -170,3 +170,40 @@ What breaks or costs:
 - **With (a) in the GLD, (b) adds nothing for Quake 3 at 118 ms:** the presenting thread absorbs the wait. (b) is for a
   GLD that stays single-threaded. Advice: (a) first. It needs no kernel change and runs on ft3 and ft4 as they are.
 
+## 2026-12-26 22:42: what stands between the full-screen path and main (gpusys's side)
+
+- **Off by default.** The path runs only when the personality has `XenosGPUScreenTest` and `XenosGPUFullScreenTest`
+  true. The repository's `XenosGPU/Info.plist` has neither, nor `XenosGPUFullScreenUser` or
+  `XenosGPUFullScreenWatchdogMS`: they exist only in the test archives' plists (XFT1 to XFT5).
+  - Without them `_fullScreen` never becomes true, and every hook takes 0.0.6d2's path: the submit's grant of the
+    scanout buffers, Present's dispatch, the present tick, `flipOff` and, from 0.0.6d7, the fence wait's sleep.
+  - What runs on every start: 0.0.6d7 creates the fence timer, which stays idle.
+- **Tested so far:** 0.0.6d5 on ft3 in rows 173 and 175 (fs-test) and in gpu's rows 177, 178 and 193 to 198 (Quake 3).
+- **Not yet on the Xbox:**
+  - 0.0.6d6 (row 176: the user key, attach again, memcpy).
+  - 0.0.6d7 (the fence sleep). Its Tiger check `fs5-part0.sh` is owed.
+- **Before a merge:**
+  - XFT5's part 0.
+  - Row 176's steps on ft5, and a play row with no UWAIT alert naming the game.
+  - A boot of the merged XenosGPU without the test keys, checked as `l3t` is (nothing changed).
+- **What a review should look at:**
+  1. `XenosGPU_FullScreen.cpp` with `XenosFullScreen.h`: the attach, Present's interruptible wait in the gate, the
+     watchdog, the way back with its 200 ms force, the reap.
+  2. The submit's grant (`XenosGPU_Submit.cpp`, the scanout regions): the owner may draw into both scanout buffers,
+     the one shown too. The kernel trusts the client to draw only into `back`.
+  3. Who may attach: root, and with `XenosGPUFullScreenUser` every process of a console user's uid, an SSH login of
+     that user included.
+  4. The fence sleep (`XenosGPU_Debug.cpp`) and the fence timer at stop.
+  5. The submit's drain wait, a spin of up to 100 ms inside the gate. It is old, but the full screen makes it matter:
+     it holds off flips.
+- **Still test-only:**
+  - Everything named `*Test`.
+  - Only 1920 x 1080 tiled: the client scales its frame itself.
+  - Present blocks: no asynchronous Present and no third buffer.
+  - The kernel logs no refused call.
+  - fs-test, the part-0 scripts and `fs1-run.sh` are test tools.
+- **The branch:** `gpusys/a1-submit-words` started from `gpu/xenos-driver` and carries 185 commits beyond main, among
+  them gpu's App GLD work, XenosAccel's logs and A1. For a merge of the kernel side alone, the next step would be a
+  branch from main with only `XenosGPU/`, `libxenos/xenos_client.[ch]` and these documents, built and tested as an
+  archive of its own.
+
