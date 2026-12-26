@@ -87,7 +87,7 @@ static uint32_t fsBack, fsFrames, fsSeen, fsAgain;
 enum { kFsEnded = 0xe00002e2u, kFsOldBuffer = 0xe00002c2u, kFsBusy = 0xe00002d5u, kFsAgainMost = 1000 };
 /* r49b (gpusys, notes 12-26 23:13): a Present that timed out, and a fence wait a signal ended (XenosGPU 0.0.6d7's
    interruptible wait with the full screen attached; the fence stays valid) */
-enum { kFsTimeout = 0xe00002d6u, kWaitAborted = 0xe00002ebu };
+enum { kFsTimeout = 0xe00002d6u, kWaitAborted = 0xe00002ebu, kGpuLost = 0xe00002edu };
 static struct { uint32_t context, address, width, height, rowBytes; int valid, drew; } last;
 static uint32_t lastUsed, lastDiffers;
 static XenosBuffer textures;         /* A1b: the frame's texture levels (grown, kept) */
@@ -392,6 +392,20 @@ static int skipped(const char *what, uint32_t kr, uint32_t count) {
   return 0;
 }
 
+/* r49c (gpusys's suggestion, notes 12-26 22:42; decision 67): any other answer while attached: the screen's status decides.
+   0 (not attached: the watchdog or a detach ended it) attaches again from the next GPU frame (as r46w's answers do); attached
+   or on the way back, or the GPU lost (0xe00002ed): the full screen is given up for the run, as before. */
+static int failedAnswer(const char *what, uint32_t kr, uint32_t a, uint32_t b) {
+  uint32_t status = 1;
+  if (kr != kGpuLost && xenos_screen(&client, kXenosGPUScreenStatus, 0, &status) == KERN_SUCCESS && status == 0) {
+    note(what, a, b);
+    return ended(kr);
+  }
+  fsState = -1;
+  note(what, a, b);
+  return 0;
+}
+
 /* r46v: picture (the frame just drawn, tiled ARGB, width x height, rows top) onto the full screen; 1 if presented */
 static int fullScreenFrame(uint32_t pictureGpu, uint32_t width, uint32_t height) {
   Xenos2DSurface src, dst;
@@ -448,17 +462,13 @@ static int fullScreenFrame(uint32_t pictureGpu, uint32_t width, uint32_t height)
   if (kr != KERN_SUCCESS) {
     if ((uint32_t)kr == kFsOldBuffer) return ended((uint32_t)kr);   /* r46w */
     if ((uint32_t)kr == kFsBusy || (uint32_t)kr == kFsTimeout) return skipped("app fullscreen submit busy", (uint32_t)kr, fsSkipped + 1);   /* r49b */
-    fsState = -1;
-    note("app fullscreen submit refused", reason, word);
-    return 0;
+    return failedAnswer("app fullscreen submit refused", (uint32_t)kr, reason, word);   /* r49c */
   }
   kr = xenos_screen(&client, kXenosGPUScreenPresent, sequence, &next);
   if (kr != KERN_SUCCESS) {
     if ((uint32_t)kr == kFsEnded) return ended((uint32_t)kr);       /* r46w */
     if ((uint32_t)kr == kFsBusy || (uint32_t)kr == kFsTimeout) return skipped("app fullscreen present busy", (uint32_t)kr, fsSkipped + 1);   /* r49b */
-    fsState = -1;
-    note("app fullscreen present failed", (uint32_t)kr, fsFrames);
-    return 0;
+    return failedAnswer("app fullscreen present failed", (uint32_t)kr, (uint32_t)kr, fsFrames);   /* r49c */
   }
   fsBack = next;
   fsFrames++;

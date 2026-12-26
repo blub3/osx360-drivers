@@ -26,7 +26,7 @@
 # the Terminal window.
 set -u
 P=/tmp/q3play
-APP_MD5=${Q3_PLAY_APP_MD5:-325fc11510bd3cefe4246556bf37e368}
+APP_MD5=${Q3_PLAY_APP_MD5:-9e0dc9be5196acfcc618cd0a22bf9d13}
 ROOT=${Q3_PLAY_ROOT:-1}
 case $ROOT in 0|1) ;; *) echo "Q3_PLAY_ROOT 0 or 1"; exit 2;; esac
 if [ "${1:-}" = remove ]; then
@@ -84,7 +84,8 @@ sudo rm -f /Library/OSX360/XenosGLDApp.conf
 [ -f $P/q3config.before ] && ! $S cmp -s "$CFG" $P/q3config.before && $S cp -p $P/q3config.before "$CFG"
 grep -a 'frames, .* seconds' $P/console-$W.txt 2>/dev/null | tail -1
 if grep -a -q 'Could not initialize OpenGL' $P/console-$W.txt 2>/dev/null; then
-  echo "Quake 3 stopped: its renderer could not start again (most likely the game's own full-screen setting)."
+  echo "Quake 3 stopped because its own full-screen setting (Setup > System > Fullscreen) does not work on this screen."
+  echo "Start it again with the icon: it always starts in a window, and the Xenos GPU puts the picture on the whole screen."
 elif grep -a -q 'Sys_Error' $P/console-$W.txt 2>/dev/null; then
   echo "Quake 3 stopped with an error: $(grep -a 'Sys_Error' $P/console-$W.txt | tail -1 | sed 's/^.*Sys_Error: //')"
 fi

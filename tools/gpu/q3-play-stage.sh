@@ -1,12 +1,12 @@
 #!/bin/bash
-# q3-play-stage.sh (gpu, 2026-12-26, r49): the play install for a sitting, staged on the Xbox from this computer under gpu's
+# q3-play-stage.sh (gpu, 2026-12-26, r49c): the play install for a sitting, staged on the Xbox from this computer under gpu's
 # claim. It copies the App GLD and the line buffer from the G5 (each checked by its md5), makes the renderer folder
 # /tmp/q3/f-app as q3.sh does (links to Apple's OpenGL bundles but GLDriver.bundle, and GLDriverXenosApp.bundle), then runs
 # q3-play-install.sh on the Xbox: the two desktop icons, the confs with `begin draw` and `depth part`, the game as the login
 # user (Q3_PLAY_ROOT=0, for XenosGPU 0.0.6d6 and later) or as root (1, for 0.0.6d5). Everything is in /tmp (a restart
 # removes it); `remove` takes the icons away again.
 #
-#   q3-play-stage.sh [--dry] APP_ON_G5 APP_MD5 [ROOT]     e.g. osx360-build/gpu/r49c-out/GLDriverXenosApp 0123... 0
+#   q3-play-stage.sh [--dry] APP_ON_G5 APP_MD5 [ROOT]     e.g. osx360-build/gpu/r49d-out/GLDriverXenosApp 9e0dc9be5196acfcc618cd0a22bf9d13 0
 #   q3-play-stage.sh [--dry] remove
 # --dry: prints what it would do and calls neither ssh nor the desk.
 set -u
