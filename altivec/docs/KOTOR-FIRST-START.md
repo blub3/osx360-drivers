@@ -135,3 +135,56 @@ The start goes through these steps in order. For each: what I expect, and which 
 So the first start most likely ends at step 2 with a dialog or message about the display. If the game has a windowed
 setting, the second start gets to the menu, drawn at well under one frame a second. These are predictions, not
 measurements.
+
+## The first start, and why it crashed (read statically, 2026-12-27 00:10 to 00:27)
+
+The owner started the game before the watcher was ready ("it crashed", desk note 00:01:30). It ran on `l3t`, the
+default at the time. The lead read the crash report (a look at 00:01):
+- 23:59:17, version 1.03b, `EXC_BAD_ACCESS` (`KERN_PROTECTION_FAILURE` at address 0);
+- in `GLRender::RequestPool(…) + 52`, under `Model::Model`, `Scene::Scene`, the main menu's scene, and
+  `CClientExoAppInternal::DisplayMainMenu`.
+
+My expectation 2 (a display-mode stop) was wrong. The game got past its display settings and died at its first
+drawing set-up.
+
+What follows was read in the G5's 1.03, whose functions sit 216 bytes later than 1.03b's: `RequestPool` is at
+0x311bd4 in 1.03 and at 0x311afc in 1.03b, by the crash report's +52. That 1.03b does the same is inferred.
+
+1. **The null pointer.** `RequestPool` loads a global pointer to the vertex-buffer pool manager (1.03: 0x4f4294) and
+   calls its third virtual method. With the pointer at 0, the vtable load at +52 faults at address 0.
+2. **Who sets it.** Only three functions store to it, all called from `GLRender::InitExtensions`:
+   - a manager for ARB vertex buffer objects if `AurVertexBufferObjectARBAvailable()`;
+   - else one for the APPLE vertex array range with fences if `AurRangeFenceAvailable()`;
+   - else a system-memory manager.
+
+   `InitExtensions` always creates one, so a null pointer means it never ran.
+3. **Why it never ran.** `InitExtensions` is called only from `CAurInternalGL::Initialize`, once an AGL context is
+   current. That function builds one fixed pixel-format list:
+   - `AGL_RGBA`, `AGL_DOUBLEBUFFER`, `AGL_NO_RECOVERY`, `AGL_ACCELERATED`;
+   - `AGL_DEPTH_SIZE`, `AGL_STENCIL_SIZE` 8, multisample attributes if anti-aliasing is set;
+   - `AGL_FULLSCREEN` only in full screen.
+
+   The constants were checked in the 10.4u SDK's `agl.h`. `AGL_ACCELERATED` is stored unconditionally, and the
+   instruction pair occurs once in the file, at the expected place. If `aglChoosePixelFormat` returns null, it calls
+   `aglCreateContext` with no pixel format twice. Both fail, and it returns 0 before `InitExtensions`. Nothing retries
+   without the attribute.
+4. **The default has no accelerated renderer for applications.** The Xenos GLD for applications is not installed
+   there, and Apple's software renderer is not hardware-accelerated. So the pixel format fails, the game goes on to
+   its main menu without a context, and it dies at the first pool request. This is inferred from the code and from
+   `agl.h`'s meaning of the attribute, not measured.
+5. **The display is not what stops it.** If no display mode matches the settings, 1.03's code clears its
+   full-screen flag and uses a window.
+
+**The settings** (names from the program's strings; values not read):
+- The file is `swkotor.ini` in the user's Preferences folder (`{kPreferencesFolderType}\swkotor.ini`).
+- Its section is `Graphics Options`, with the keys `FullScreen`, `AllowWindowedMode`, `Width`, `Height`,
+  `BitsPerPixel`, `RefreshRate`, `Frame Buffer` and `Disable Vertex Buffer Objects`.
+- There is also a display-preferences dialog (`RunGameDisplayPreferencesDialog`).
+- None of these removes `AGL_ACCELERATED`. The vertex-buffer key would at most choose another pool type (inferred,
+  not traced).
+
+**The ways in:**
+- a renderer that answers `AGL_ACCELERATED` with `AGL_NO_RECOVERY` (gpu's App GLD, if it reports itself
+  accelerated: gpu's question); or
+- a change of that one attribute in a copy of the program: the owner's decision, not this thread's. Without a GPU
+  renderer, that would draw on the software renderer.
