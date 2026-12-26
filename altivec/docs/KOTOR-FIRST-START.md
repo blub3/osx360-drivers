@@ -165,7 +165,8 @@ What follows was read in the G5's 1.03, whose functions sit 216 bytes later than
    - `AGL_FULLSCREEN` only in full screen.
 
    The constants were checked in the 10.4u SDK's `agl.h`. `AGL_ACCELERATED` is stored unconditionally, and the
-   instruction pair occurs once in the file, at the expected place. If `aglChoosePixelFormat` returns null, it calls
+   instruction pair occurs once in the file, at the expected place. It also occurs once in 1.03b on the Xbox, 304
+   bytes earlier (counted in place at 00:30:41), so 1.03b builds the same list (inferred from the pair). If `aglChoosePixelFormat` returns null, it calls
    `aglCreateContext` with no pixel format twice. Both fail, and it returns 0 before `InitExtensions`. Nothing retries
    without the attribute.
 4. **The default has no accelerated renderer for applications.** The Xenos GLD for applications is not installed
@@ -175,8 +176,14 @@ What follows was read in the G5's 1.03, whose functions sit 216 bytes later than
 5. **The display is not what stops it.** If no display mode matches the settings, 1.03's code clears its
    full-screen flag and uses a window.
 
-**The settings** (names from the program's strings; values not read):
-- The file is `swkotor.ini` in the user's Preferences folder (`{kPreferencesFolderType}\swkotor.ini`).
+**The settings** (names from the program's strings; the file read on the Xbox in a look at 00:32:51, only its section
+names and its `Graphics Options` section):
+- The file is `swkotor.ini` in the user's Preferences folder (`{kPreferencesFolderType}\swkotor.ini`). On the Xbox,
+  the first start left it in `~/Library/Preferences/Knights of the Old Republic/`: 78 lines, sections
+  `Sound Options`, `Game Options`, `Graphics Options` and `Keymapping`.
+- Its `Graphics Options` hold one key, `EnableHardwareMouse=1`. None of the display keys is in the file, so the
+  defaults in the code apply.
+- `com.aspyr.kotor.plist` holds one key, `ApplicationCrashedAfterRelaunch`.
 - Its section is `Graphics Options`, with the keys `FullScreen`, `AllowWindowedMode`, `Width`, `Height`,
   `BitsPerPixel`, `RefreshRate`, `Frame Buffer` and `Disable Vertex Buffer Objects`.
 - There is also a display-preferences dialog (`RunGameDisplayPreferencesDialog`).
