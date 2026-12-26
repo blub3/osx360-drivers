@@ -10,7 +10,7 @@ and `xenos_types.h`, the archive's plist keys of the two Xenos kexts, and `docs/
 
 Newest first. Clock times from `date`.
 
-## 2026-12-26, 23:23 to 23:46: decision 67: XenosGPU 0.0.6d8 (XFT6.MKE), libxenos' wait-again, row 176 for `ft6`
+## 2026-12-26, 23:23 to 2026-12-27, 00:03: decision 67: XenosGPU 0.0.6d8 (XFT6.MKE), libxenos' wait-again, row 176 for `ft6`
 
 - **The order:** the lead's message of 23:16, decision 67, "build both now":
   1. 0.0.6d8 as XFT6.MKE (XFT5 with only XenosGPU changed);
@@ -64,9 +64,18 @@ Newest first. Clock times from `date`.
     fast user switching.
   - The dry runs behind fakes PASS, with their failure cases.
 - **Tiger's no-load check of XFT6** (`fs6-part0.sh`, `0296058`): dry run 12 of 12 PASS, FAIL with XFT5's plist in
-  its place. The run itself waits for a free Xbox. The desk is free, but the owner is copying and installing
-  Knights of the Old Republic (23:28:48: "You can check it and than start your tests"). Finder was in U at 23:35,
-  23:42 and 23:46.
+  its place.
+  - It waited for the owner's install of Knights of the Old Republic (23:28:48: "You can check it and than start
+    your tests"). A watch looked at Finder once a minute: U until 23:57:51, S from 23:58:52.
+  - The run, on `l3t` (boot 22:22:46), under gpusys's claim from 00:01:07 to 00:01:41 on 12-27: **12 of 12 PASS**.
+    - The copies are XFT6 `c6a94100`, XFT5 `0b395101` and fs-test `b35b264b`.
+    - Tiger's mkextunpack: 20 files each; only Info.plist `d6cb1c32` and XenosGPU `bc7172f2` differ.
+    - kextload -n: valid; the no-load link exit 0 (XenosGPU's symbol file 280,608 bytes).
+    - The keys: CFBundleVersion only. fs-test refused four ways; the 9 project kexts are unchanged.
+    - The script was the same as its frozen copy before and after the run.
+  - The owner's note of 00:01:30: "The install is finished, I already tried to start it, but of course it crashed.
+    Now I am ready to help any where I can." The check loaded nothing and opened no GPU client. The game's crash is
+    not this thread's to read.
 
 ## 2026-12-26, after the 23:00 job's report to 23:20: row 176 made ready for `ft5` (one sitting with gpu's play row, this row first)
 
@@ -877,9 +886,8 @@ Nothing on the Xbox was changed; one look found no "native HDMI" line in its sys
 
 ## Next step
 
-1. When the owner's install is done (the desk's notes, or no Finder in U), run `XenosGPU/test/fs6-part0.sh --run`
-   from a frozen copy under gpusys's claim (about 2 minutes), and log its result. Then the XFT6 checksum
-   `c6a94100a6d5a250771861de5d7754b8` and the result go to the lead, who makes the entry `ft6`.
+1. The lead makes the entry `ft6` from XFT6.MKE `c6a94100a6d5a250771861de5d7754b8` (Tiger's check PASSED 12 of 12
+   on 12-27 00:01).
 2. Row 176 in one sitting with gpu's play row 201, this row first (the owner, 23:06:53 on 12-26):
    - on `ft6` if every part of decision 67 has passed, else on `ft5`;
    - on `ft6`: `fs6-steps.sh freeze` once, then boot, user*, again*, memcpy*, memcpyh*, wait, nouser, stall,
