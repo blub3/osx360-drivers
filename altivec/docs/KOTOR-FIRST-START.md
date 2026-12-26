@@ -173,8 +173,11 @@ What follows was read in the G5's 1.03, whose functions sit 216 bytes later than
    there, and Apple's software renderer is not hardware-accelerated. So the pixel format fails, the game goes on to
    its main menu without a context, and it dies at the first pool request. This is inferred from the code and from
    `agl.h`'s meaning of the attribute, not measured.
-5. **The display is not what stops it.** If no display mode matches the settings, 1.03's code clears its
-   full-screen flag and uses a window.
+5. **The display is not what stops it.** The owner saw the resolution change, and the kernel logged 1280x720 and
+   back (the lead's record of the start). In `Initialize` the display change comes before the pixel format: the game
+   chose a mode the display has (the Win32 shim `EnumDisplaySettingsA`, then `ChangeDisplaySettingsA`, read), and the
+   stop came after it. With no matching mode, 1.03's code clears its full-screen flag and uses a window (read). Either
+   way the same pixel format follows.
 
 **The settings** (names from the program's strings; the file read on the Xbox in a look at 00:32:51, only its section
 names and its `Graphics Options` section):
@@ -190,8 +193,32 @@ names and its `Graphics Options` section):
 - None of these removes `AGL_ACCELERATED`. The vertex-buffer key would at most choose another pool type (inferred,
   not traced).
 
-**The ways in:**
-- a renderer that answers `AGL_ACCELERATED` with `AGL_NO_RECOVERY` (gpu's App GLD, if it reports itself
-  accelerated: gpu's question); or
-- a change of that one attribute in a copy of the program: the owner's decision, not this thread's. Without a GPU
-  renderer, that would draw on the software renderer.
+**The way in: a renderer that passes this test.** This is the sequence of `CAurInternalGL::Initialize` in 1.03,
+read on the G5. The constants are from the 10.4u SDK's `agl.h`. 1.03b has the same attribute pair (counted in
+place); the rest is inferred.
+
+1. `aglChoosePixelFormat(&device, 1, list)` returns a format. `device` is the main display's GDevice
+   (`DMGetGDeviceByDisplayID` of `GameDisplay::GetDisplayID()`). The `list` is:
+   - `AGL_RGBA`, `AGL_DOUBLEBUFFER`, `AGL_NO_RECOVERY`, `AGL_ACCELERATED`;
+   - `AGL_DEPTH_SIZE` *d* (*d* is passed in by the caller, not traced: test 16, 24 and 32);
+   - only with anti-aliasing set: `AGL_SAMPLE_BUFFERS_ARB` 1, `AGL_SAMPLES_ARB` *n*;
+   - `AGL_STENCIL_SIZE` 8;
+   - only in full screen: `AGL_FULLSCREEN`;
+   - `AGL_NONE`.
+2. `aglCreateContext(format, NULL)` succeeds twice, once for each of the two contexts the game makes from the format.
+   On each it sets `aglSetInteger(ctx, AGL_BUFFER_NAME, 1)`.
+3. In full screen: `aglDisable(ctx, AGL_FS_CAPTURE_SINGLE)`, then `aglSetFullScreen(ctx, 0, 0, 0, 0)` returns true.
+   This is the current mode after the game's own mode change; on the console that was 1280x720. In a window:
+   `aglSetDrawable(ctx, GetWindowPort(window))` returns true.
+4. `aglSetCurrentContext(ctx)` returns true. Only then does the game read its extensions (`InitExtensions`) and set up
+   its buffer pool.
+
+On the default, step 1 fails (inferred: Apple's software renderer is not accelerated). Whether gpu's App GLD passes
+steps 1 to 4 is gpu's question. A small program can answer it without the game, in the way of gpu's
+`q3-pfcheck.m`. What the game needs after step 4 is in `kotor-gl-needs.md`.
+
+**Not a way:** no setting removes the attribute, and this project does not change the game's program.
+
+**1.03b was not read in full.** The only other copy of 1.03b within reach asks for a licence agreement when it is
+attached. This thread does not answer that, so nothing was attached, and 1.03b stays known through its counts and
+the instruction pair, read in place.
