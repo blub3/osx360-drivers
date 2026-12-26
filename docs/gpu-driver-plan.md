@@ -156,7 +156,19 @@ Newest first.
 - **The launcher** (`q3-play-install.sh`, `q3-play-stage.sh`): both confs with the two words; the game as the login user
   on 0.0.6d6 and later; a lock against a second start; the line buffer; a failure on the game's own full-screen setting
   told in the Terminal window. Tried on the G5 with a throwaway HOME.
-- **Row 201** (written 23:25): the owner's play by the icon on `ft6`, criteria P1 to P7.
+- **Row 201** (written 23:25): the owner's play by the icon on `ft6`, criteria P1 to P7; brought up to date at 23:38 for the lead's points of 22:55 (the 120 s
+  untouched start; the times without a picture with numbers, and what the owner sees meanwhile; memory recorded).
+- **r49c** (`65b0c78`, App GLD `9e0dc9be`): any other failed full-screen answer reads the screen's status and attaches
+  again when the attach is gone (gpusys's suggestion); given up only when the GPU is lost or still attached. Same host
+  results as r49b. The launcher's stop line in plain words.
+- **The command line wins:** on the G5 a settings file holding `r_fullscreen "1"` still gave a 640x480 window with
+  `+set r_fullscreen 0`, and the game wrote "0" back. The game's own switch cannot be made harmless without its files:
+  the game asks the display for the mode itself, before any GL call.
+- **The 79 s after the demo** (GLD log): no stall. The game called GL all through (the loading screen about 4 times a
+  second); only 49 textures were made, in its first half second. The same work took less than 19 s at the first start,
+  so the time went to paging (about 800 free pages). Where the memory goes is recorded in row 201 (free pages, the game's
+  resident size). The candidate: Apple's software renderer's own texture copies, which exist only for Apple frames, and
+  r49 removes those from the menu.
 - **Next step:** (1) row 201 in the sitting with the driver test (the owner's 23:06 word). (2) Before it, if the lead
   agrees: a menu run on the default `l3t` under gpu's claim, without the full screen (`q3.sh Q3_MODE=menu` with r49b and
   the two words), to see the menu's frames on the GPU before the owner's time is spent. (3) r49's test-raster result
