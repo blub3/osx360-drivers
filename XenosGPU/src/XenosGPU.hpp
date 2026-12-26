@@ -73,7 +73,9 @@ public:
   IOReturn debugWrite(UInt32 offset, UInt32 value);
   void cursorTestOff(void);                         // E-01 (c): at stop
   IOReturn submitFence(UInt32 *sequence);
-  IOReturn waitFence(UInt32 sequence, UInt32 timeoutMS, UInt32 *elapsedUS, UInt32 *completed);
+  // 0.0.6d8: client, the GPU client that waits (XenosGPUClient::wait), for the full screen's refusal log; NULL for the debug
+  // client.
+  IOReturn waitFence(UInt32 sequence, UInt32 timeoutMS, UInt32 *elapsedUS, UInt32 *completed, void *client = NULL);
   void debugStatistics(UInt32 *frames, UInt32 *busyTicks, UInt32 *fencesSubmitted, UInt32 *fenceCompleted,
                        UInt32 *interrupts, UInt32 *lastStatus);
   IOReturn setInterrupt(bool enable);
@@ -191,6 +193,14 @@ private:
   IOReturn initSubmit(void);
   void freeSubmit(void);
   static IOReturn submitAction(OSObject *target, void *request, void *, void *, void *);
+  static IOReturn submitActionBody(OSObject *target, void *request, void *, void *, void *);
+  // 0.0.6d8: the submit's wait for a drained ring, counted (XenosFullScreen.h, XenosDrainCount) and published at most once
+  // a second, at a busy answer and at the full screen's off as the registry numbers XenosGPUDrain*.
+  XenosDrainCount           _drainBoot;
+  XenosDrainCount           _drainAttach;          // the attached client's submits of the current or last attach
+  UInt32                    _drainPublished;       // the time base at the last publication
+  void drainNote(void *owner, bool waited, bool busy, UInt32 waitedUS);
+  void drainPublish(void);
 
   // Presentation.
   IOWorkLoop                *_workLoop;
@@ -251,6 +261,14 @@ private:
   IOMemoryMap               *_fsMap[2];              // the compare's uncached maps: the desktop's buffer, the second buffer
   static IOReturn fullScreenAttachAction(OSObject *owner, void *client, void *argument, void *value, void *);
   static IOReturn fullScreenPresentAction(OSObject *owner, void *client, void *fence, void *next, void *);
+  static IOReturn fullScreenPresentBody(OSObject *owner, void *client, void *fence, void *next, void *);
+  // 0.0.6d8: the refusal log of the client that attached last (XenosFullScreen.h, kXenosFullScreenRefusalLogLimit).
+  void                      *_fsRefusalClient;     // compared only, never used; cleared at its close
+  UInt32                    _fsAttaches;           // full-screen attaches of this boot
+  UInt32                    _fsRefusals;           // refused calls of the current or last attach
+  UInt32                    _fsRefusalTotal;       // of this boot
+  void fullScreenRefusal(void *client, int call, IOReturn answer, UInt32 reason, UInt32 word, UInt32 detail);
+  static IOReturn fullScreenRefusalAction(OSObject *owner, void *client, void *call, void *answer, void *);
   IOReturn fullScreenPresent(void *client, UInt32 fence, UInt32 *value);
   void fullScreenWake(void);
   void fullScreenEnd(const char *why);

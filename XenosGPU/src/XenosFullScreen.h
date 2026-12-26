@@ -49,11 +49,14 @@ static inline uint32_t xenosFullScreenWatchdogMS(int found, uint32_t value) {
 }
 
 /* 0.0.6d6: who may attach the full screen (XenosGPUClient::screen), besides the keys XenosGPUScreenTest and
-   XenosGPUFullScreenTest. administrator: Tiger's kIOClientPrivilegeAdministrator, the client task's uid is 0 (root).
-   consoleUser: Tiger's kIOClientPrivilegeLocalUser (xnu-792.25.20, IOUserClient::clientHasPrivilege): the task's uid has an
-   entry (kIOConsoleSessionUIDKey) in the registry root's IOConsoleUsers list, that is a user logged in at the login window,
-   on the console or switched out; any process of that uid passes, an SSH login of the same user too; root passes only if
-   root has such an entry. userKey: the personality key XenosGPUFullScreenUser, absent in every archive but a test one. */
+   XenosGPUFullScreenTest. userKey: the personality key XenosGPUFullScreenUser, absent in every archive but a test one.
+   0.0.6d8: both privileges are read at the attach itself, for the calling task (current_task(); the external method runs
+   in the caller's thread), no longer once at the client's open. Tiger's IOUserClient::clientHasPrivilege (xnu-792.24.17,
+   the Xbox's kernel) takes the task's uid from TASK_SECURITY_TOKEN. administrator: "root", the uid is 0. consoleUser:
+   "console" (kIOClientPrivilegeConsoleUser, IOKitKeysPrivate.h; 0.0.6d6-d7 used "local"): the uid has an entry
+   (kCGSSessionUserIDKey) in the registry root's IOConsoleUsers list AND that entry's kCGSSessionOnConsoleKey is true, so
+   the user is on the console now, not only logged in or switched out. Any process of that uid passes, an SSH login of
+   the same user too: the kernel looks at the uid's session, not at the process's. */
 static inline int xenosFullScreenMayAttach(int administrator, int consoleUser, int userKey) {
   return administrator || (consoleUser && userKey);
 }
@@ -64,6 +67,78 @@ enum { kXenosFenceWaitDone, kXenosFenceWaitLost, kXenosFenceWaitAborted, kXenosF
 static inline int xenosFenceWaitAnswer(int done, int gpuLost, int aborted) {
   return done ? kXenosFenceWaitDone : gpuLost ? kXenosFenceWaitLost : aborted ? kXenosFenceWaitAborted
                                                                              : kXenosFenceWaitTimeout;
+}
+
+/* 0.0.6d8: the submit's wait for a drained ring (XenosGPU_Submit.cpp, step 3), counted for the boot (the registry numbers
+   XenosGPUDrain*) and for the attached client's submits of each full-screen attach (the attach's "drain" line at the off).
+   waited: the ring was not drained at the first look; busy: still not drained after the 100 ms, answered busy; waitedUS:
+   the wait by the time base (ticks / 50, so 0.25 % long on the 49.875 MHz of l3t). */
+typedef struct {
+  uint32_t submits, waited, busy, longestUS;
+} XenosDrainCount;
+static inline void xenosDrainClear(XenosDrainCount *count) {
+  count->submits = count->waited = count->busy = count->longestUS = 0;
+}
+static inline void xenosDrainNote(XenosDrainCount *count, int waited, int busy, uint32_t waitedUS) {
+  count->submits++;
+  if (waited) count->waited++;
+  if (busy) count->busy++;
+  if (waited && waitedUS > count->longestUS) count->longestUS = waitedUS;
+}
+
+/* 0.0.6d8: the refusal log. Every call of the client that attached last (from its attach to its close or the next attach)
+   answered other than success is counted; the first kXenosFullScreenRefusalLogLimit of each attach are logged with the
+   call, the answer and what the answer means here. The answers are IOKit's (IOReturn.h; XenosGPU_FullScreen.cpp checks
+   these numbers against the SDK's names at compile time). */
+enum { kXenosFullScreenRefusalLogLimit = 8 };
+enum { kXenosCallSubmit = 0, kXenosCallPresent = 1, kXenosCallWait = 2 };
+/* Macros, not an enum: the numbers do not fit C's int, and fs-test.c includes this header as C. */
+#define kXenosAnswerNoMemory      0xe00002bdu
+#define kXenosAnswerBadArgument   0xe00002c2u
+#define kXenosAnswerBusy          0xe00002d5u
+#define kXenosAnswerTimeout       0xe00002d6u
+#define kXenosAnswerNotReady      0xe00002d8u
+#define kXenosAnswerNotPermitted  0xe00002e2u
+#define kXenosAnswerAborted       0xe00002ebu
+#define kXenosAnswerNotResponding 0xe00002edu
+#define kXenosAnswerNotFound      0xe00002f0u
+static inline const char *xenosFullScreenCallName(int call) {
+  return call == kXenosCallSubmit ? "submit" : call == kXenosCallPresent ? "present" : call == kXenosCallWait ? "fence wait"
+                                                                                                            : "call";
+}
+/* reason: the command check's reason of a submit (0: the check did not refuse it). */
+static inline const char *xenosFullScreenRefusalText(int call, uint32_t answer, uint32_t reason) {
+  if (answer == kXenosAnswerNotResponding) return "the GPU was declared lost";
+  if (call == kXenosCallSubmit) {
+    switch (answer) {
+      case kXenosAnswerBusy:         return "the ring was not drained in 100 ms";
+      case kXenosAnswerBadArgument:  return reason != 0 ? "the command check refused the batch" : "a bad length or offset";
+      case kXenosAnswerNotFound:     return "no allocation of this client with that handle";
+      case kXenosAnswerNotPermitted: return "the cached read-back allocation";
+      case kXenosAnswerNotReady:     return "the GPU is not presenting";
+      case kXenosAnswerNoMemory:     return "the batch could not be mapped";
+      default:                       return "another answer";
+    }
+  }
+  if (call == kXenosCallPresent) {
+    switch (answer) {
+      case kXenosAnswerBusy:         return "the flip asked for before has not happened";
+      case kXenosAnswerBadArgument:  return "a fence that was not submitted";
+      case kXenosAnswerNotPermitted: return "not attached (the full screen ended)";
+      case kXenosAnswerTimeout:      return "no flip in 250 ms (the flip asked for still comes)";
+      case kXenosAnswerAborted:      return "a signal, or the way back began";
+      default:                       return "another answer";
+    }
+  }
+  if (call == kXenosCallWait) {
+    switch (answer) {
+      case kXenosAnswerAborted:      return "a signal during the full screen's sleep";
+      case kXenosAnswerTimeout:      return "the fence was not reached in the time limit";
+      case kXenosAnswerNotReady:     return "no fence memory";
+      default:                       return "another answer";
+    }
+  }
+  return "another answer";
 }
 
 /* The compare's place p (0 to 3): byte offsets 1/16, 5/16, 9/16 and 13/16 into the frame, 16-byte aligned. Each word there
