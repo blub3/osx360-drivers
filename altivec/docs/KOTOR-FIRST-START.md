@@ -33,6 +33,24 @@ text was opened.
 - On the G5's file it gives 2 words of opcode 4 in the code section (`mfvscr`, `mtvscr`) and 0 of the 22, as the
   survey's scan and disassembly do. The rest of the file holds 2,319 words that look like opcode 4, and they are data.
 
+| Executable | Code section (offset, bytes) | Opcode 4 in it | Of the 22 in it | Whole file: opcode-4-like / 22-like words (data included) |
+|---|---|---:|---:|---|
+| the G5's (1.03) | 14,036, 3,721,048 | 2 | 0 | 2,321 / 123 |
+| Xbox `_orig` (1.03) | 14,036, 3,721,048 | 2 | 0 | 2,321 / 123 |
+| Xbox 1.03b | 13,744, 3,721,204 | 2 | 0 | 2,340 / 133 |
+
+- These were read on the Xbox at 00:13:20 and 00:13:34; each count took 3 s.
+- So **neither Xbox program has any of the 22 in its code**, and each has the G5 file's two VSCR moves.
+- The vector loads, stores and VRSAVE moves were counted on the G5's file only: `lvx` 12, `stvx` 12, `lvewx` 1,
+  `stvewx` 1, VRSAVE 2 + 4, as in the survey. On the Xbox, awk was too slow for the many primary-31 words: the count
+  was stopped by its time limit, and its leftover processes were ended at 00:16:19. These words work on the Xenon, so
+  they do not change the answer.
+- Not checked for 1.03b: whether its vector save is guarded by `hw.vectorunit` as in 1.03, which needs a disassembly,
+  and whether its launcher checks differ. I infer the guard is the same: it belongs to CodeWarrior's runtime, and both
+  links have the same two VSCR moves.
+- If the owner starts the game on another profile than `l3t` (the play sitting's `ft6`, with gpu's App GLD), steps 4
+  and 5 below are `gpu`'s question (`kotor-gl-needs.md`). Steps 1 to 3 and 6 stand.
+
 ## The observation
 
 `altivec/tools/kotor-watch.sh` (`9e1921f`) makes looks only, once a second, over one ssh session. Its output goes to
