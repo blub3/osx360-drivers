@@ -5,7 +5,7 @@
 #   freeze   once before the sitting: copies fs1-run.sh and tools/host/xbox-health.sh to gpu-work/gpusys-fs6-frozen/
 #            and prints their MD5s; refuses to overwrite an existing frozen copy
 #   STEP     boot | user | again | memcpy | memcpyh | wait | nouser | stall | short | kill | end | counters: the frozen
-#            fs1-run.sh STEP with FS1_DRAIN=1 FS1_VERSION=0.0.6d8 FS1_TOOL=b35b264bc2fa3cfe695ab6c5abc0be9d FS1_TOOLPATH=fs4/fs-test; results in
+#            fs1-run.sh STEP with FS1_PROPS=6647c4a7 (fs6tool/fs-props, for counters) FS1_DRAIN=1 FS1_VERSION=0.0.6d8 FS1_TOOL=b35b264bc2fa3cfe695ab6c5abc0be9d FS1_TOOLPATH=fs4/fs-test; results in
 #            gpu-work/gpusys-fs6 (never committed). Under gpusys's claim (fs1-run.sh checks it and claims nothing itself).
 # The order of the row: boot, user*, again*, memcpy*, memcpyh*, wait, nouser, stall, short, kill, end; then gpu's play row;
 # then counters (* = the owner watches: announced through the lead, started 5 s later by hand; this script waits for no one).
@@ -14,6 +14,7 @@ set -u
 here=$(cd "$(dirname "$0")" && pwd)
 top=$here; while [ "$top" != / ] && [ ! -f "$top/coordination/xbox/desk.sh" ]; do top=$(dirname "$top"); done
 FROZEN=${FS5_FROZEN:-$top/gpu-work/gpusys-fs6-frozen}
+export FS1_PROPS=6647c4a795e6243c706688a35a7853a6 FS1_PROPSPATH=fs6tool/fs-props
 export FS1_DRAIN=1 FS1_VERSION=0.0.6d8 FS1_TOOL=b35b264bc2fa3cfe695ab6c5abc0be9d FS1_TOOLPATH=fs4/fs-test
 export FS1_DESK=${FS1_DESK:-$top/coordination/xbox/desk.sh}
 export FS1_OUT=${FS1_OUT:-$top/gpu-work/gpusys-fs6}
