@@ -152,6 +152,17 @@ At 23:41 the owner was at the console (5 s idle, Toast installing KOTOR): not st
   ended before the start, so the frames are drawn with it off); free pages before and after; the screen picture.
 - **Afterwards:** the conf, the App GLD, pfcheck and saver-wake removed. /tmp/q3's wrapper and the line buffer stay in
   /tmp until the next start, and the GLD log stays in /var/tmp.
+- **RAN attended 2026-12-27 00:05:56 to 00:09:10** (the owner's "Run the quake menu check", noted 00:05:31; `gpu-work/menu-1227-0005`):
+  **M1 FAIL**, M2 to M6 PASS. The game found no pixel format ("Could not initialize OpenGL", 00:06:16) and drew 0 frames.
+  The owner saw the game's error box until the kill at 00:09. q3config was equal (29fc3df1); HEALTH PASS.
+  - In the GLD log, Apple's own GLDriver (md5 unchanged) answered differently from every earlier App GLD run: CGL's display
+    mask 0x40 against 0x70, 0x400 against 0x200 in its version and renderer info, and 1 pixel format against 3.
+  - H1: the display state changed tonight (the KOTOR install and its crashed first start). H2: today's build.
+  - The separating pfcheck runs (Apple's alone; with r48h; with r49c) wait for the lead's go.
+- **Since:** q3-play-stage.sh checks the pixel format with the renderer folder before it puts the icons down (5d13ac7).
+  App GLD r49e (be78b569: r49c with gpusys's libxenos 97851b0) PASS on the host. r49's test-raster: PASS, 423,534 checks.
+- **Next step:** the lead's answer on the separating test; row 201 on `ft6` with r49e (the staging check first); after a
+  fresh boot, H1 would be cleared.
 
 ### 2026-12-26 22:30–23:30: why the play start of 12-15 failed; r49 (the menu on the GPU), r49b; row 201
 
