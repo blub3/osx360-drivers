@@ -9,6 +9,7 @@
  */
 #include "../src/XenosFullScreen.h"
 #include <stdio.h>
+#include <string.h>
 
 static unsigned failures, checks;
 
@@ -169,6 +170,44 @@ int main() {
   fs.attach(kDesktop, kSecond, 0, 3000 * T, 200 * T, false);
   fs.present(1, 1, 0);
   check(!fs.wantCompare(), "compare off: never");
+
+  // 0.0.6d8: the drain count.
+  {
+    XenosDrainCount c;
+    c.submits = 9; c.longestUS = 9;
+    xenosDrainClear(&c);
+    check(c.submits == 0 && c.waited == 0 && c.busy == 0 && c.longestUS == 0, "drain: cleared");
+    xenosDrainNote(&c, 0, 0, 0);
+    check(c.submits == 1 && c.waited == 0 && c.longestUS == 0, "drain: a submit with a drained ring: counted, no wait");
+    xenosDrainNote(&c, 1, 0, 350);
+    xenosDrainNote(&c, 1, 0, 120);
+    check(c.submits == 3 && c.waited == 2 && c.longestUS == 350, "drain: two waits, the longest kept");
+    xenosDrainNote(&c, 1, 1, 100400);
+    check(c.busy == 1 && c.waited == 3 && c.longestUS == 100400, "drain: a busy answer is a wait and counts as busy");
+    xenosDrainNote(&c, 0, 0, 999999);
+    check(c.longestUS == 100400, "drain: no wait, no longest (a time without a wait is ignored)");
+  }
+  // 0.0.6d8: the refusal log's texts.
+  check(!strcmp(xenosFullScreenCallName(kXenosCallSubmit), "submit") &&
+        !strcmp(xenosFullScreenCallName(kXenosCallPresent), "present") &&
+        !strcmp(xenosFullScreenCallName(kXenosCallWait), "fence wait"), "refusal: the call names");
+  check(!strcmp(xenosFullScreenRefusalText(kXenosCallSubmit, 0xe00002d5u, 0), "the ring was not drained in 100 ms"),
+        "refusal: a submit's busy is the drain");
+  check(!strcmp(xenosFullScreenRefusalText(kXenosCallSubmit, 0xe00002c2u, 7), "the command check refused the batch") &&
+        !strcmp(xenosFullScreenRefusalText(kXenosCallSubmit, 0xe00002c2u, 0), "a bad length or offset"),
+        "refusal: a submit's bad argument, by the check or not");
+  check(!strcmp(xenosFullScreenRefusalText(kXenosCallPresent, 0xe00002d6u, 0),
+                "no flip in 250 ms (the flip asked for still comes)"), "refusal: a present's timeout");
+  check(!strcmp(xenosFullScreenRefusalText(kXenosCallPresent, 0xe00002e2u, 0), "not attached (the full screen ended)"),
+        "refusal: a present after the end");
+  check(!strcmp(xenosFullScreenRefusalText(kXenosCallWait, 0xe00002ebu, 0), "a signal during the full screen's sleep"),
+        "refusal: a fence wait's new answer of 0.0.6d7");
+  check(!strcmp(xenosFullScreenRefusalText(kXenosCallWait, 0xe00002edu, 0), "the GPU was declared lost") &&
+        !strcmp(xenosFullScreenRefusalText(kXenosCallSubmit, 0xe00002edu, 0), "the GPU was declared lost"),
+        "refusal: a lost GPU, whatever the call");
+  check(!strcmp(xenosFullScreenRefusalText(kXenosCallWait, 0xe00002bcu, 0), "another answer") &&
+        !strcmp(xenosFullScreenRefusalText(9, 0xe00002d5u, 0), "another answer"), "refusal: anything else named so");
+  check(kXenosFullScreenRefusalLogLimit == 8, "refusal: 8 logged per attach");
 
   printf("test-full-screen: %u checks, %u failed: %s\n", checks, failures, failures ? "FAIL" : "PASS");
   return failures != 0;

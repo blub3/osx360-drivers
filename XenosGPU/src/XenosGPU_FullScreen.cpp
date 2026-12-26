@@ -17,6 +17,17 @@
 static const UInt32 kTicksPerMS = 50000;    // the Xenon time base runs at 50 MHz (as XenosGPU.cpp)
 static const UInt32 kFsHangMS = 2000;       // as kHangMS in XenosGPU.cpp: the present's hang measurement, kept here
 
+// 0.0.6d8: the refusal log's answer numbers (XenosFullScreen.h) are IOKit's: checked against the SDK's names here.
+typedef char XenosAnswerNumbersMatch[(kIOReturnNoMemory == (IOReturn)kXenosAnswerNoMemory &&
+                                       kIOReturnBadArgument == (IOReturn)kXenosAnswerBadArgument &&
+                                       kIOReturnBusy == (IOReturn)kXenosAnswerBusy &&
+                                       kIOReturnTimeout == (IOReturn)kXenosAnswerTimeout &&
+                                       kIOReturnNotReady == (IOReturn)kXenosAnswerNotReady &&
+                                       kIOReturnNotPermitted == (IOReturn)kXenosAnswerNotPermitted &&
+                                       kIOReturnAborted == (IOReturn)kXenosAnswerAborted &&
+                                       kIOReturnNotResponding == (IOReturn)kXenosAnswerNotResponding &&
+                                       kIOReturnNotFound == (IOReturn)kXenosAnswerNotFound) ? 1 : -1];
+
 static inline UInt32 fsTimeBase(void) {
   UInt32 value;
   __asm__ volatile ("mftb %0" : "=r" (value));
@@ -69,6 +80,11 @@ IOReturn XenosGPU::fullScreenAttachAction(OSObject *owner, void *client, void *a
   self->_flipTiledTest = true;
   self->_flipOn = true;
   self->_fullScreen = true;
+  self->_fsAttaches++;                       // 0.0.6d8: the refusal log and the drain count start for this client
+  self->_fsRefusalClient = client;
+  self->_fsRefusals = 0;
+  xenosDrainClear(&self->_drainAttach);
+  self->drainPublish();
   *value = self->_fs.back();
   IOLog("XenosGPU: full screen test attached: the program draws into 0x%08lx and 0x%08lx, the desktop's present stops; "
         "watchdog %lu ms, compare %s\n", (unsigned long)self->_fs.second, (unsigned long)self->_fs.desktop,
@@ -90,7 +106,14 @@ void XenosGPU::fullScreenWake(void) {
   if (_fsWaiters != 0 && _gate != NULL) _gate->commandWakeup(&_fs.flips, false);
 }
 
+// 0.0.6d8: the present, then the refusal log of its answer.
 IOReturn XenosGPU::fullScreenPresentAction(OSObject *owner, void *client, void *fenceArg, void *nextArg, void *) {
+  const IOReturn result = fullScreenPresentBody(owner, client, fenceArg, nextArg, NULL);
+  ((XenosGPU *)owner)->fullScreenRefusal(client, kXenosCallPresent, result, 0, 0, 0);
+  return result;
+}
+
+IOReturn XenosGPU::fullScreenPresentBody(OSObject *owner, void *client, void *fenceArg, void *nextArg, void *) {
   XenosGPU *self = (XenosGPU *)owner;
   const UInt32 fence = (UInt32)(uintptr_t)fenceArg;
   if (!self->_fullScreen || self->_scanoutTestOwner != client) return kIOReturnNotPermitted;
@@ -138,6 +161,32 @@ IOReturn XenosGPU::fullScreenPresent(void *client, UInt32 fence, UInt32 *value) 
   const IOReturn result = _gate->runAction(&XenosGPU::fullScreenPresentAction, client, (void *)(uintptr_t)fence, &next);
   if (result == kIOReturnSuccess) *value = next;
   return result;
+}
+
+//
+// 0.0.6d8 (gated): the refusal log. A call of the client that attached last, answered other than success, is counted; the
+// first kXenosFullScreenRefusalLogLimit of an attach are logged. Calls of any other client are not looked at.
+//
+void XenosGPU::fullScreenRefusal(void *client, int call, IOReturn answer, UInt32 reason, UInt32 word, UInt32 detail) {
+  if (answer == kIOReturnSuccess || client == NULL || client != _fsRefusalClient) return;
+  _fsRefusalTotal++;
+  if (++_fsRefusals > kXenosFullScreenRefusalLogLimit) return;
+  if (call == kXenosCallSubmit && answer == kIOReturnBadArgument && reason != 0) {
+    IOLog("XenosGPU: full screen test refusal %lu of attach %lu: %s 0x%08x (%s: reason %lu at word %lu, detail 0x%08lx)\n",
+          (unsigned long)_fsRefusals, (unsigned long)_fsAttaches, xenosFullScreenCallName(call), answer,
+          xenosFullScreenRefusalText(call, (uint32_t)answer, reason), (unsigned long)reason, (unsigned long)word,
+          (unsigned long)detail);
+  } else {
+    IOLog("XenosGPU: full screen test refusal %lu of attach %lu: %s 0x%08x (%s)%s\n", (unsigned long)_fsRefusals,
+          (unsigned long)_fsAttaches, xenosFullScreenCallName(call), answer,
+          xenosFullScreenRefusalText(call, (uint32_t)answer, reason), _fullScreen ? "" : ", after the full screen's end");
+  }
+}
+
+// The fence wait's refusal (waitFence runs outside the gate).
+IOReturn XenosGPU::fullScreenRefusalAction(OSObject *owner, void *client, void *callArg, void *answerArg, void *) {
+  ((XenosGPU *)owner)->fullScreenRefusal(client, (int)(uintptr_t)callArg, (IOReturn)(uintptr_t)answerArg, 0, 0, 0);
+  return kIOReturnSuccess;
 }
 
 //
@@ -308,5 +357,12 @@ void XenosGPU::fullScreenOff(const char *why) {
         "%lu stale; longest wait for a blank %lu us\n", why, (unsigned long)_fs.presents, (unsigned long)_fs.flips,
         (unsigned long)_fs.busy, (unsigned long)_fs.returnSteps, (unsigned long)_fs.comparisons, (unsigned long)_fs.mixed,
         (unsigned long)_fs.stale, (unsigned long)(_fs.longestWait / (kTicksPerMS / 1000)));
+  // 0.0.6d8: the attached client's submits and refused calls of this attach (refusals after this line are counted on).
+  IOLog("XenosGPU: full screen test drain (attach %lu): %lu submits, %lu waited for the drained ring, the longest %lu us, "
+        "%lu busy; %lu refused calls, %lu logged\n", (unsigned long)_fsAttaches, (unsigned long)_drainAttach.submits,
+        (unsigned long)_drainAttach.waited, (unsigned long)_drainAttach.longestUS, (unsigned long)_drainAttach.busy,
+        (unsigned long)_fsRefusals,
+        (unsigned long)(_fsRefusals < kXenosFullScreenRefusalLogLimit ? _fsRefusals : kXenosFullScreenRefusalLogLimit));
+  drainPublish();
   fullScreenUnmap();
 }

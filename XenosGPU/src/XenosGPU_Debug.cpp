@@ -120,7 +120,7 @@ IOReturn XenosGPU::submitFence(UInt32 *sequence) {
   return _gate->runAction(&XenosGPU::fenceAction, sequence);
 }
 
-IOReturn XenosGPU::waitFence(UInt32 sequence, UInt32 timeoutMS, UInt32 *elapsedUS, UInt32 *completed) {
+IOReturn XenosGPU::waitFence(UInt32 sequence, UInt32 timeoutMS, UInt32 *elapsedUS, UInt32 *completed, void *client) {
   if (_fence == NULL) {
     return kIOReturnNotReady;
   }
@@ -151,12 +151,19 @@ IOReturn XenosGPU::waitFence(UInt32 sequence, UInt32 timeoutMS, UInt32 *elapsedU
   }
   __asm__ volatile ("mftb %0" : "=r" (now));
   *elapsedUS = (now - start) / 50;
+  IOReturn answer;
   switch (xenosFenceWaitAnswer((SInt32)(*completed - sequence) >= 0, _gpuLost, aborted)) {
-    case kXenosFenceWaitDone:    return kIOReturnSuccess;
-    case kXenosFenceWaitLost:    return kIOReturnNotResponding;   // step 1.5: this fence will never complete
-    case kXenosFenceWaitAborted: return kIOReturnAborted;
-    default:                     return kIOReturnTimeout;
+    case kXenosFenceWaitDone:    answer = kIOReturnSuccess; break;
+    case kXenosFenceWaitLost:    answer = kIOReturnNotResponding; break;   // step 1.5: this fence will never complete
+    case kXenosFenceWaitAborted: answer = kIOReturnAborted; break;
+    default:                     answer = kIOReturnTimeout; break;
   }
+  // 0.0.6d8: the full screen's refusal log (XenosGPU_FullScreen.cpp); _fsRefusalClient is read again in the gate.
+  if (answer != kIOReturnSuccess && client != NULL && client == _fsRefusalClient && _gate != NULL) {
+    _gate->runAction(&XenosGPU::fullScreenRefusalAction, client, (void *)(uintptr_t)kXenosCallWait,
+                     (void *)(uintptr_t)answer);
+  }
+  return answer;
 }
 
 //

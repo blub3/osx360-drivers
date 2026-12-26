@@ -105,6 +105,11 @@ bool XenosGPU::start(IOService *provider) {
   _fsWhy = "";
   _fsWaiters = 0;
   _fsTicks = 0;
+  _fsRefusalClient = NULL;                   // 0.0.6d8: the refusal log and the drain counters
+  _fsAttaches = _fsRefusals = _fsRefusalTotal = 0;
+  xenosDrainClear(&_drainBoot);
+  xenosDrainClear(&_drainAttach);
+  _drainPublished = 0;
   _fsMap[0] = _fsMap[1] = NULL;
   _pointerFramebuffer = NULL;
   _pointerPending = _pointerRepresents = 0;
@@ -219,6 +224,7 @@ bool XenosGPU::start(IOService *provider) {
     // A1 (decision 50): what one submission may have. Programs that send more than kXenosCheckMaxWords read it here;
     // without it they send at most kXenosCheckMaxWords (docs/gpusys-larger-submission.md, section 6).
     setProperty("XenosGPUSubmitWords", (unsigned long long)_submitLimit, 32);
+    drainPublish();                  // 0.0.6d8: the drain counters at 0, readable from the start
     snprintf(line, sizeof(line), "command submission: up to %lu words (display state %lu ring words)",
              (unsigned long)_submitLimit, (unsigned long)_displayStateWords);
     startLine(line);   // kept for frame 50

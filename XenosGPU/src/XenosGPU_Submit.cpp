@@ -82,7 +82,22 @@ struct XenosSubmitRequest {
   UInt32 sequence, reason, word, detail;
 };
 
+static inline UInt32 submitTimeBase(void) {
+  UInt32 value;
+  __asm__ volatile ("mftb %0" : "=r" (value));
+  return value;
+}
+
+// 0.0.6d8: the submit, then the full screen's refusal log of its answer (XenosGPU_FullScreen.cpp).
 IOReturn XenosGPU::submitAction(OSObject *target, void *requestArg, void *, void *, void *) {
+  XenosGPU *self = (XenosGPU *)target;
+  XenosSubmitRequest *request = (XenosSubmitRequest *)requestArg;
+  const IOReturn status = submitActionBody(target, requestArg, NULL, NULL, NULL);
+  self->fullScreenRefusal(request->owner, kXenosCallSubmit, status, request->reason, request->word, request->detail);
+  return status;
+}
+
+IOReturn XenosGPU::submitActionBody(OSObject *target, void *requestArg, void *, void *, void *) {
   XenosGPU *self = (XenosGPU *)target;
   XenosSubmitRequest *request = (XenosSubmitRequest *)requestArg;
   if (self->_gpuLost) {
@@ -170,11 +185,13 @@ IOReturn XenosGPU::submitAction(OSObject *target, void *requestArg, void *, void
     return kIOReturnBadArgument;
   }
 
-  // 3. A drained ring.
+  // 3. A drained ring. 0.0.6d8: the wait counted (drainNote), the time by the time base only when there was a wait.
   UInt32 poll;
+  const UInt32 waitStart = submitTimeBase();
   for (poll = 0; poll < kSubmitDrainPolls && !self->ringDrained(); poll++) {
     IODelay(10);
   }
+  self->drainNote(request->owner, poll > 0, poll == kSubmitDrainPolls, poll > 0 ? (submitTimeBase() - waitStart) / 50 : 0);
   if (poll == kSubmitDrainPolls) {
     return kIOReturnBusy;
   }
@@ -225,6 +242,24 @@ IOReturn XenosGPU::submitAction(OSObject *target, void *requestArg, void *, void
   IOLockUnlock(self->_heapLock);
   request->sequence = sequence;
   return kIOReturnSuccess;
+}
+
+// 0.0.6d8 (gated): the boot's count and the attached client's; published at a busy answer and at most once a second.
+void XenosGPU::drainNote(void *owner, bool waited, bool busy, UInt32 waitedUS) {
+  xenosDrainNote(&_drainBoot, waited, busy, waitedUS);
+  if (_fullScreen && owner != NULL && owner == _scanoutTestOwner) xenosDrainNote(&_drainAttach, waited, busy, waitedUS);
+  if (busy || submitTimeBase() - _drainPublished >= 50000000) drainPublish();
+}
+
+// The registry numbers (ioreg -n XenosGPU), boot totals. setProperty(key, number, bits) as XenosGPUSubmitWords.
+void XenosGPU::drainPublish(void) {
+  _drainPublished = submitTimeBase();
+  setProperty("XenosGPUDrainSubmits", (unsigned long long)_drainBoot.submits, 32);
+  setProperty("XenosGPUDrainWaited", (unsigned long long)_drainBoot.waited, 32);
+  setProperty("XenosGPUDrainBusy", (unsigned long long)_drainBoot.busy, 32);
+  setProperty("XenosGPUDrainLongestUS", (unsigned long long)_drainBoot.longestUS, 32);
+  setProperty("XenosGPUFullScreenAttaches", (unsigned long long)_fsAttaches, 32);
+  setProperty("XenosGPUFullScreenRefusals", (unsigned long long)_fsRefusalTotal, 32);
 }
 
 IOReturn XenosGPU::submitCommands(void *owner, UInt32 handle, UInt32 offset, UInt32 words, UInt32 *sequence,

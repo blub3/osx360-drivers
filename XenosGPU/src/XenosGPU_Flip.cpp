@@ -349,6 +349,7 @@ IOReturn XenosGPU::closeScanoutTestAction(OSObject *owner, void *client, void *,
     self->holdLog("its client closed");
   }
   if (self->_holdLastClient == client) self->_holdLastClient = NULL;
+  if (self->_fsRefusalClient == client) self->_fsRefusalClient = NULL;   // 0.0.6d8: its refusal log ends here
   if (self->_scanoutTestOwner == client) {
     if (self->_fullScreen) {                         // the full-screen test: the way back (XenosGPU_FullScreen.cpp)
       self->fullScreenEnd("its client closed");
