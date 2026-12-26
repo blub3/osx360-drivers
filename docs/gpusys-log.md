@@ -10,6 +10,58 @@ and `xenos_types.h`, the archive's plist keys of the two Xenos kexts, and `docs/
 
 Newest first. Clock times from `date`.
 
+## 2026-12-27, 00:18 to 00:30: row 176 on `ft6` PASSED, steps 1 to 8 (P1 to P8)
+
+- **The sitting:** the owner's go of 00:15:37, "Yes, as you suggested" (desk log), to the lead's proposal: the stick
+  to `ft6` with `ft5` beside it, the shutdown and eject start, the driver test, then the play test.
+  - The lead staged the stick (kboot.conf `deee8447`, default `ft6`; FT6.ELF `242fcf30`, XFT6.MKE `c6a94100`).
+  - The owner's eject start: the boot of 00:22:45, with the cache, three processors, 49875000.
+  - The lead checked the boot (HEALTH PASS 00:23; the stall logger as watch-13) and told the owner about all the
+    watched steps at once.
+  - The runner was frozen at 00:18 (`fs1-run.sh` `aea6c316`, `xbox-health.sh` `16dd8795` = main's).
+  - Under gpusys's claim (quiet=no) from 00:24 to its release at 00:29:03. Each watched step had an ANNOUNCED note in
+    the desk log and a 5 s wait before it.
+- **The steps** (Xbox 360 Slim, Mac OS X 10.4.11, `ft6`: XenosGPU 0.0.6d8 from XFT6.MKE, fs-test `b35b264b`):
+  - `boot` P1 PASS (00:24:32): 0.0.6d8, `--property` exit 0, HEALTH PASS, log offset 30061, WindowServer 75.
+  - `user` P2 PASS (00:24:55), as the login user over SSH. The kernel logged "full screen attach by a console user's
+    process (pid 478, XenosGPUFullScreenUser): 0x00000000". 300 frames in 5.1 s (58.8 a second); present median
+    16.25 ms, longest 32.92; desktop back after 33.9 ms.
+  - `again` P3 PASS (00:25:19): watchdog at 3013 ms, 2 steps back; the present after the stand-still was refused
+    0xe00002e2; attached again on the first try; desktop back after 33.9 ms.
+  - `memcpy` P4 PASS (00:25:56), 1920 x 1080: 15.9 frames a second (frame median 66.65 ms). The memcpy median is
+    35.17 ms, 106 % of a 30 fps frame; the CPU's drawing median 47.67 ms.
+  - `memcpyh` P4 PASS (00:26:31), 960 x 540: 59.3 frames a second; the memcpy median 8.80 ms, 26 % of a 30 fps frame.
+    - Its summary line "does not meet the 30 fps rule" compares the CPU's 11.83 ms with the 16.67 ms frame (71 %),
+      not with a 33.3 ms frame. That is fs-test's wording; it is recorded, not judged.
+  - `wait` P7 PASS (00:26:52): 600 frames with fs-test waiting for its own fences; never in U (R 3, S 7 of 10
+    samples).
+  - `nouser` P8 PASS (00:27:11): the attach was refused 0xe00002e2, with the kernel's line "full screen attach refused
+    for pid 915: not root, and its user is not the console's user now"; nothing attached; WindowServer the same.
+  - `stall` P5 PASS (00:27:23): watchdog at 3004 ms, desktop back at 3016 ms, 1 step back. The batch that fs-test submits after
+    the end was refused (reason 7 at word 198, detail 0x1f800000) and appears in the new refusal log as "refusal 1 of
+    attach 7: submit 0xe00002c2 (the command check refused the batch: …)".
+  - `short` P5 PASS (00:27:42): 600 frames in 10.2 s; desktop back after 34.0 ms.
+  - `kill` P5 PASS (00:28:03): 10 of 10 rounds with the desktop back; the longest 50.8 ms (rounds 4 and 5), the
+    others 33.4 to 34.3 ms.
+  - `end` P6 PASS (00:28:45): HEALTH PASS; WindowServer 75 as at the boot; no stall or hang line; 18 attaches = 18
+    offs since the boot step; the keys as the archive has them; the folder removed. The desk log shows no stall-logger
+    alarm from 00:24 to 00:29; the logger's own record is the lead's.
+- **Drain counters:** all 18 offs have a drain line. In every attach: 0 waited for the drained ring, the longest
+  wait 0 us, 0 busy. The ring was never full at these rates.
+- **Two gaps in the refusal log, no criterion:**
+  - A present after the full screen's end does not reach the log. `XenosGPU::screen` sends a present to
+    `fullScreenPresent` only while `_fullScreen` is true (`XenosGPU_Flip.cpp:580`); after the end it goes to
+    `screenAction`, which answers 0xe00002e2 without `fullScreenRefusal` (seen in `again`).
+  - A refused batch after the end is logged, but its line lacks the ", after the full screen's end" mark: the check
+    form of the line has no mark (`XenosGPU_FullScreen.cpp`, `fullScreenRefusal`; seen in `stall`).
+  - So the counters step may show fewer refusals than the game met after an end. Both are fixes for a later
+    version, with a new archive; nothing is changed for this sitting.
+- **What gpu's row 201 found:** the same boot; nothing attached; no fs-test folder; nothing loaded or unloaded; the
+  three keys true, the watchdog 3000 ms; WindowServer not restarted.
+- **Results:** `gpu-work/gpusys-fs6/` (never committed). The start times above are the host's `== fs1 STEP` lines.
+  My one-line messages to the lead gave memcpy as 00:25:59 and memcpyh as 00:26:36; those were estimates, and the
+  records say 00:25:56 and 00:26:31.
+
 ## 2026-12-26, 23:23 to 2026-12-27, 00:03: decision 67: XenosGPU 0.0.6d8 (XFT6.MKE), libxenos' wait-again, row 176 for `ft6`
 
 - **The order:** the lead's message of 23:16, decision 67, "build both now":
@@ -886,19 +938,13 @@ Nothing on the Xbox was changed; one look found no "native HDMI" line in its sys
 
 ## Next step
 
-1. The lead makes the entry `ft6` from XFT6.MKE `c6a94100a6d5a250771861de5d7754b8` (Tiger's check PASSED 12 of 12
-   on 12-27 00:01).
-2. Row 176 in one sitting with gpu's play row 201, this row first (the owner, 23:06:53 on 12-26):
-   - on `ft6` if every part of decision 67 has passed, else on `ft5`;
-   - on `ft6`: `fs6-steps.sh freeze` once, then boot, user*, again*, memcpy*, memcpyh*, wait, nouser, stall,
-     short, kill, end; gpu's row; then `counters` (* = announced through the lead, 5 s);
-   - on `ft5`: `fs5-steps.sh` without nouser and counters;
-   - release after `end` with what is left: nothing attached, no folder, the keys of the archive. Claim again for
-     `counters`.
+1. Row 176's step `counters` after gpu's row 201, on the lead's word that gpu has released: claim, then
+   `XenosGPU/test/fs6-steps.sh counters` (reads only, about 1 minute), release. Record the six numbers and the game's
+   attach, refusal and drain lines (P9). Then report once to the lead.
+2. Afterwards: the two refusal-log gaps (the present after an end; the missing mark on check refusals) are for the
+   next version, by the lead's word. The merge of `gpusys/main-fullscreen` is the lead's to put to the owner. The
+   archive without the test keys is composed again from 0.0.6d8 (XMF1 is not staged).
 3. Help gpu with the re-attach when it asks (its notes of that run).
-
-After the hardware rows, the merge of `gpusys/main-fullscreen` is the lead's to put to the owner. The archive without
-the test keys is composed again from the version that passed the sitting (XMF1 is not staged).
 
 (c) is answered (18:40 entry). Its test build waits for the lead and for `gpu`'s reading of libGLSystem's bind type.
 
