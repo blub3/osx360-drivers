@@ -12,6 +12,11 @@
 # fs5 (ft5, row 176): FS1_VERSION=0.0.6d7 FS1_TOOL=b35b264bc2fa3cfe695ab6c5abc0be9d FS1_TOOLPATH=fs4/fs-test (fs5-steps.sh sets them).
 #   wait     (fs5) sudo env FS_TEST_WAIT=1 fs-test short: fs-test waits for each frame's fence itself (xenos_wait), the
 #            0.0.6d7 fence sleep; fs-test's process state must never be U (uninterruptible) in the step's samples
+#   nouser   (fs6) fs-test user 30 as the uid nobody (sudo -u nobody), which has no console session: 0.0.6d8 refuses the
+#            attach (0xe00002e2) and logs "full screen attach refused ... not the console's user now"; nothing attached
+#   counters (fs6) after the next row on this boot (gpu's play row): ioreg's XenosGPUDrain* and XenosGPUFullScreen*
+#            numbers, the refusal, drain and attach lines since the boot step (its offset kept on the host), health
+#   FS1_DRAIN=1 (fs6-steps.sh): every attach step also needs a drain line for each off line (0.0.6d8)
 #   end      health, WindowServer's PID against the boot's, the kernel's stall and hang lines of this boot; (fs5) the
 #            full-screen attaches and offs since the boot step (nothing left attached), the keys (fs-test --property),
 #            then the folder removed
@@ -39,12 +44,15 @@ case $step in
     echo "DRY:   'sudo ./fs-test MODE' in $D under that limit; user 120 s: './fs-test user 300' as the login user (no sudo),"
     echo "DRY:   system.log's XenosGPU lines of the step, WindowServer's PID before and after, the step's criteria"
     echo "DRY: wait 120 s: 'sudo env FS_TEST_WAIT=1 ./fs-test short' (the fence sleep), fs-test never in U"
+    echo "DRY: nouser 60 s: 'sudo -u nobody ./fs-test user 30': refused at the attach (0xe00002e2), the kernel's refusal line"
+    echo "DRY: counters: ioreg -r -n XenosGPU (XenosGPUDrain*, XenosGPUFullScreen*), system.log since the boot step's offset"
+    echo "DRY:   ($OUT/log-offset.txt): refusal, drain and attach lines; health (FS1_DRAIN=${FS1_DRAIN:-0})"
     echo "DRY: end: health, WindowServer's PID against the boot's, stall and hang lines of this boot, attaches = offs since"
     echo "DRY:   the boot step, the keys (fs-test --property), $D removed; results in $OUT"
     exit 0;;
-  boot|short|compare|kill|stall|long|copy|scaled|memcpy|memcpyh|again|user|wait|end) ;;
+  boot|short|compare|kill|stall|long|copy|scaled|memcpy|memcpyh|again|user|wait|nouser|counters|end) ;;
   *) echo "usage: fs1-run.sh --dry | boot | short | compare | kill | stall | long | copy | scaled | memcpy | memcpyh | again |"\
-          "user | wait | end"; exit 2;;
+          "user | wait | nouser | counters | end"; exit 2;;
 esac
 st=$("$DESK" status 2>&1)
 "$DESK" check gpusys > /dev/null 2>&1 || { echo "FS1 STOP: gpusys does not hold the desk"; echo "$st" | head -3; exit 1; }
@@ -63,6 +71,7 @@ echo "WindowServer: $(ps -axc -o pid,command | awk '$2 == "WindowServer" {print 
 echo "stall or hang lines in system.log (all boots it holds): $(grep -c -e 'XenosGPU: stall after' -e 'XenosGPU: GPU hang' /var/log/system.log)"
 if [ "$STEP" = boot ]; then
   sudo rm -rf "$D" && mkdir "$D" && echo "folder: $D" && wc -c < /var/log/system.log | tr -d ' ' > "$D/log-offset"
+  echo "log offset: $(cat "$D/log-offset")"
 fi
 if [ "$STEP" = end ]; then                # fs5: what the next row finds on this boot
   off=$(cat "$D/log-offset" 2>/dev/null || echo 0); now=$(wc -c < /var/log/system.log | tr -d ' ')
@@ -82,6 +91,7 @@ EOT
     $S xbox "cd $D && chmod 755 fs-test && echo \"tool: \$(md5 -q fs-test)\" && ./fs-test --property; echo \"fs-test --property: exit \$?\"" \
       < /dev/null >> "$R" 2>&1
     awk '/^WindowServer: / {print $2}' "$R" > "$OUT/ws-pid.txt"
+    sed -n 's/^log offset: \([0-9]*\)$/\1/p' "$R" > "$OUT/log-offset.txt"     # fs6: for the step counters
   fi
   bash "$HEALTH" "$OUT/health-$step.txt" > "$OUT/health-$step.out" 2>&1
   grep -e 'HEALTH' -e 'crash logs' "$OUT/health-$step.out" "$OUT/health-$step.txt" 2>/dev/null | sed 's/^[^:]*://' | sort -u >> "$R"
@@ -104,6 +114,42 @@ EOT
   exit $fail
 fi
 
+# fs6: the counters and the refusal log, after the next row on this boot. Reads only; nothing of $D is needed.
+if [ "$step" = counters ]; then
+  { printf 'OFF=%s\n' "$(cat "$OUT/log-offset.txt" 2>/dev/null)"; cat <<'EOT'
+L=/var/log/system.log; T=/tmp/osx360-gpusys-counters.log
+echo "uptime: $(uptime)"
+kextstat | awk '/fish.goldfish64.osx360.Xenos/ {print "kext: " $6 " " $7}'
+echo "WindowServer: $(ps -axc -o pid,command | awk '$2 == "WindowServer" {print $1}')"
+ioreg -r -n XenosGPU -w0 2>/dev/null | sed -n 's/^[ |]*"\(XenosGPUDrain[A-Za-z]*\)" = \([0-9]*\)$/counter: \1 \2/p; s/^[ |]*"\(XenosGPUFullScreenAttaches\|XenosGPUFullScreenRefusals\)" = \([0-9]*\)$/counter: \1 \2/p'
+now=$(wc -c < $L | tr -d ' ')
+if [ -n "$OFF" ] && [ "$now" -ge "$OFF" ]; then
+  tail -c +$((OFF + 1)) $L | grep 'XenosGPU' > $T
+  echo "since the boot step: attached $(grep -c 'full screen test attached' $T), off $(grep -c 'full screen test off (.*): [0-9]* presents,' $T), drain $(grep -c 'full screen test drain (attach' $T), refusal lines $(grep -c 'full screen test refusal' $T), attach refused $(grep -c 'full screen attach refused' $T), stall $(grep -c 'stall after' $T), hang $(grep -c 'GPU hang' $T)"
+  echo "== the lines"
+  grep -e 'full screen test refusal' -e 'full screen test drain' -e 'full screen attach refused' -e 'full screen attach by' -e 'full screen test off (.*): [0-9]* presents,' $T | sed 's/^.*kernel\[0\]: //'
+  echo "== end of the lines"
+  rm -f $T
+else
+  echo "since the boot step: NOT KNOWN (no offset or the log rotated)"
+fi
+EOT
+  } | $S xbox 'bash -s' >> "$R" 2>&1 || { echo "FS1 STOP: no answer from the Xbox" | tee -a "$R"; exit 1; }
+  bash "$HEALTH" "$OUT/health-$step.txt" > "$OUT/health-$step.out" 2>&1
+  grep -e 'HEALTH' -e 'crash logs' "$OUT/health-$step.out" "$OUT/health-$step.txt" 2>/dev/null | sed 's/^[^:]*://' | sort -u >> "$R"
+  cat "$R"
+  since() { sed -n 's/^since the boot step: .*'"$1"' \([0-9]*\).*/\1/p' "$R" | head -1; }
+  crit "XenosGPU $VERSION"   "grep -q '^kext: fish.goldfish64.osx360.XenosGPU ($VERSION)' $R"
+  crit "health"             "grep -q 'HEALTH PASS' $R"
+  crit "the six numbers in the registry" "[ \$(grep -c '^counter: ' $R) = 6 ]"
+  crit "the log since the boot step read" "grep -q '^since the boot step: attached [0-9]*, ' $R"
+  crit "a drain line for each off line"  "[ -n '$(since drain)' ] && [ '$(since drain)' = '$(since off)' ]"
+  crit "no stall or hang line"           "[ '$(since stall)' = 0 ] && [ '$(since hang)' = 0 ]"
+  echo "counters (recorded, not judged): $(sed -n 's/^counter: //p' "$R" | tr '\n' ',' | sed 's/,$//; s/,/, /g')" | tee -a "$R"
+  echo "fs1 $step: $([ $fail = 0 ] && echo PASS || echo FAIL)" | tee -a "$R"
+  exit $fail
+fi
+
 RUNAS=sudo
 case $step in
   short) args="short"; limit=120;;
@@ -112,6 +158,7 @@ case $step in
   again) args="again 300"; limit=120;;          # fs4: frames, the watchdog's end, the same client attaches again
   user) args="user 300"; limit=120; RUNAS=;;    # fs4: as the login user (XenosGPUFullScreenUser)
   wait) args="short"; limit=120; RUNAS="sudo env FS_TEST_WAIT=1";;   # fs5: the fence sleep of 0.0.6d7
+  nouser) args="user 30"; limit=60; RUNAS="sudo -u nobody";;          # fs6: no console session: refused (0.0.6d8)
   copy) args="copy"; limit=240;;          # fs3: the CPU draws, the GPU copies (fs-test 980c1268 on)
   scaled) args="scaled"; limit=240;;
   compare) args="compare"; limit=120;;
@@ -143,9 +190,9 @@ ws1=$(ps -axc -o pid,command | awk '$2 == "WindowServer" {print $1}')
 echo "== $MODE: exit $e, $((t1 - t0)) s, WindowServer $ws0 -> $ws1"
 cat $MODE.out
 echo "== kernel lines"
-grep -e 'full screen test' -e 'full screen attach by' -e 'stall after' -e 'GPU hang' -e 'refused a batch' -e 'display restored' $MODE.log | sed 's/^.*kernel\[0\]: //'
+grep -e 'full screen test' -e 'full screen attach by' -e 'full screen attach refused' -e 'stall after' -e 'GPU hang' -e 'refused a batch' -e 'display restored' $MODE.log | sed 's/^.*kernel\[0\]: //'
 echo "== process states of fs-test, one a second: $(sort $MODE.ps | uniq -c | awk '{printf "%s %s, ", $2, $1}')samples $(wc -l < $MODE.ps | tr -d ' ')"
-echo "== counts: attached $(grep -c 'full screen test attached' $MODE.log), ends $(grep -c 'full screen test ends' $MODE.log), off $(grep -c 'full screen test off' $MODE.log), watchdog $(grep -c 'full screen test: no present for' $MODE.log), stall $(grep -c 'stall after' $MODE.log), hang $(grep -c 'GPU hang' $MODE.log), refused $(grep -c 'refused a batch' $MODE.log)"
+echo "== counts: attached $(grep -c 'full screen test attached' $MODE.log), ends $(grep -c 'full screen test ends' $MODE.log), off $(grep -c 'full screen test off' $MODE.log), watchdog $(grep -c 'full screen test: no present for' $MODE.log), stall $(grep -c 'stall after' $MODE.log), hang $(grep -c 'GPU hang' $MODE.log), refused $(grep -c 'refused a batch' $MODE.log), drain $(grep -c 'full screen test drain (attach' $MODE.log), refusal lines $(grep -c 'full screen test refusal' $MODE.log)"
 EOT
 } | $S xbox 'bash -s' >> "$R" 2>&1 || { echo "FS1 STOP: no answer from the Xbox" | tee -a "$R"; exit 1; }
 cat "$R"
@@ -156,6 +203,15 @@ set -- $flips; nflips=$1; nlate=$2; nfailed=$3
 echo "display flips $nflips, late $nlate, failed $nfailed" | tee -a "$R"
 ws=$(sed -n 's/^== .*WindowServer \([0-9]*\) -> \([0-9]*\)$/\1 \2/p' "$R")
 fsmode=${args%% *}                            # memcpyh runs fs-test's mode memcpy
+if [ "$step" = nouser ]; then                 # fs6: the uid nobody, no console session (0.0.6d8)
+  crit "fs-test user as nobody: refused at the attach (0xe00002e2)" "grep -q '^attach 0xe00002e2' $R && grep -q '^fs-test user: FAIL' $R"
+  crit "the kernel: refused, its user not on the console" "grep -q \"full screen attach refused for pid [0-9]*: not root, and its user is not the console's user now\" $R"
+  crit "nothing attached"    "[ '$(count attached)' = 0 ] && [ '$(count off)' = 0 ]"
+  crit "no stall or hang line" "[ '$(count stall)' = 0 ] && [ '$(count hang)' = 0 ]"
+  crit "WindowServer the same ($ws)" "set -- $ws; [ \$# = 2 ] && [ \$1 = \$2 ] && [ \"\$1\" = \"\$(cat $OUT/ws-pid.txt 2>/dev/null)\" ]"
+  echo "fs1 $step: $([ $fail = 0 ] && echo PASS || echo FAIL)" | tee -a "$R"
+  exit $fail
+fi
 crit "fs-test $fsmode: PASS"   "grep -q '^fs-test $fsmode: PASS' $R"
 # stall: exactly one refusal is expected, the child's frame into the desktop's buffer after the watchdog (fs-test checks
 # its 0xe00002c2; row 173, 12-15 17:44). Every other step: none.
@@ -191,6 +247,10 @@ case $step in
     echo "again: the watchdog at ${fired:-?} ms, ${steps:-?} steps back" | tee -a "$R"
     crit "the watchdog at 3000 to 3020 ms, 1 or 2 steps back" "[ -n '$fired' ] && [ '${fired:-0}' -ge 3000 ] && [ '${fired:-0}' -le 3020 ] && { [ '${steps:-0}' = 1 ] || [ '${steps:-0}' = 2 ]; }";;
 esac
+if [ "${FS1_DRAIN:-0}" = 1 ]; then             # fs6: 0.0.6d8 writes a drain line after each off line of an attach
+  crit "0.0.6d8: a drain line for each attach's off" "[ '$(count drain)' -ge 1 ] && [ '$(count drain)' = \$(grep -c 'full screen test off (.*): [0-9]* presents,' $R) ]"
+  echo "$step: the attach's drain and refusals (recorded, not judged): $(grep 'full screen test drain (attach' $R | sed 's/.*full screen test drain //' | tr '\n' ' ')" | tee -a "$R"
+fi
 if [ "$step" = wait ]; then                    # fs5: 0.0.6d7's fence sleep is interruptible
   states=$(sed -n 's/^== process states of fs-test, one a second: \(.*\)samples \([0-9]*\)$/\1|\2/p' "$R" | head -1)
   echo "wait: fs-test's states ${states%|*}of ${states#*|} samples" | tee -a "$R"
