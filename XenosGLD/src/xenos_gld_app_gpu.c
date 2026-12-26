@@ -9,6 +9,7 @@
 #include "xenos_2d.h"
 #include "XenosGPUProtocol.h"   /* r46v: the screen operations */
 #include "XenosCommandCheck.h"
+#include <libkern/OSAtomic.h>   /* r49b */
 #include <fcntl.h>
 #include <stdio.h>
 #include <sys/time.h>
@@ -84,6 +85,9 @@ static uint32_t fsBack, fsFrames, fsSeen, fsAgain;
    path) or a detach; Present then answers 0xe00002e2 and a frame into the old buffers 0xe00002c2, and the same client may
    attach again once the way back is done (the attach answers busy, 0xe00002d5, until then) */
 enum { kFsEnded = 0xe00002e2u, kFsOldBuffer = 0xe00002c2u, kFsBusy = 0xe00002d5u, kFsAgainMost = 1000 };
+/* r49b (gpusys, notes 12-26 23:13): a Present that timed out, and a fence wait a signal ended (XenosGPU 0.0.6d7's
+   interruptible wait with the full screen attached; the fence stays valid) */
+enum { kFsTimeout = 0xe00002d6u, kWaitAborted = 0xe00002ebu };
 static struct { uint32_t context, address, width, height, rowBytes; int valid, drew; } last;
 static uint32_t lastUsed, lastDiffers;
 static XenosBuffer textures;         /* A1b: the frame's texture levels (grown, kept) */
@@ -358,12 +362,33 @@ static uint32_t nowMicroseconds(void) {
   return (uint32_t)tv.tv_sec * 1000000u + (uint32_t)tv.tv_usec;
 }
 
+/* r49b: xenos_wait, again when a signal ended it (0.0.6d7; never answered before), at most 3 more times; counted, the first 8
+   noted (from the raster thread and the presenter: the count is atomic) */
+static int32_t waitsAborted;
+static kern_return_t waitFence(uint32_t sequence, uint32_t *completed, uint32_t *elapsed) {
+  kern_return_t kr;
+  int again = 0;
+  while ((uint32_t)(kr = xenos_wait(&client, sequence, kWaitMS, completed, elapsed)) == kWaitAborted && again < 3) {
+    again++;
+    if (OSAtomicIncrement32(&waitsAborted) <= 8) note("app wait aborted, again", sequence, (uint32_t)again);
+  }
+  return kr;
+}
+
 /* Build, submit and wait part by part, then copy the picture into the drawable. 0: done. */
 /* r46w: the attach was ended (the watchdog or a detach): attach again from the next GPU frame on, at most kFsAgainMost times */
 static int ended(uint32_t why) {
   note("app fullscreen ended", why, fsFrames);
   fsState = ++fsAgain > kFsAgainMost ? -1 : 0;
   fsSeen = (uint32_t)conf.fullScreen;                /* no second wait for the N-th frame */
+  return 0;
+}
+
+/* r49b: a copy submit or Present answered Busy or a timeout: the attach is kept, this frame is not shown, the next one tries
+   (before: the full screen given up for the run). Noted the first 8 times, then every 256th. */
+static uint32_t fsSkipped;
+static int skipped(const char *what, uint32_t kr, uint32_t count) {
+  if (++fsSkipped <= 8 || fsSkipped % 256 == 0) note(what, kr, count);
   return 0;
 }
 
@@ -422,6 +447,7 @@ static int fullScreenFrame(uint32_t pictureGpu, uint32_t width, uint32_t height)
   kr = xenos_submit(&client, &fsBuffer, 0, cmd.count, &sequence, &reason, &word);
   if (kr != KERN_SUCCESS) {
     if ((uint32_t)kr == kFsOldBuffer) return ended((uint32_t)kr);   /* r46w */
+    if ((uint32_t)kr == kFsBusy || (uint32_t)kr == kFsTimeout) return skipped("app fullscreen submit busy", (uint32_t)kr, fsSkipped + 1);   /* r49b */
     fsState = -1;
     note("app fullscreen submit refused", reason, word);
     return 0;
@@ -429,6 +455,7 @@ static int fullScreenFrame(uint32_t pictureGpu, uint32_t width, uint32_t height)
   kr = xenos_screen(&client, kXenosGPUScreenPresent, sequence, &next);
   if (kr != KERN_SUCCESS) {
     if ((uint32_t)kr == kFsEnded) return ended((uint32_t)kr);       /* r46w */
+    if ((uint32_t)kr == kFsBusy || (uint32_t)kr == kFsTimeout) return skipped("app fullscreen present busy", (uint32_t)kr, fsSkipped + 1);   /* r49b */
     fsState = -1;
     note("app fullscreen present failed", (uint32_t)kr, fsFrames);
     return 0;
@@ -464,7 +491,7 @@ static void *presenter(void *unused) {
     while (!presentBusy) pthread_cond_wait(&presentChange, &presentLock);
     sequence = presentSequence; pictureGpu = presentPicture; width = presentWidth; height = presentHeight;
     pthread_mutex_unlock(&presentLock);
-    if (xenos_wait(&client, sequence, kWaitMS, &completed, &elapsed) != KERN_SUCCESS || completed < sequence)
+    if (waitFence(sequence, &completed, &elapsed) != KERN_SUCCESS || completed < sequence)
       note("app present wait failed", sequence, completed);
     else if (!fullScreenFrame(pictureGpu, width, height))
       presentLate++;                                 /* not shown (an end, a refusal): its note says why */
@@ -650,7 +677,7 @@ static int draw(uint32_t context, XenosRaster *r) {
       parts++;
       break;
     }
-    if (xenos_wait(&client, sequence, kWaitMS, &completed, &elapsed) != KERN_SUCCESS || completed < sequence) {
+    if (waitFence(sequence, &completed, &elapsed) != KERN_SUCCESS || completed < sequence) {
       note("app wait failed", sequence, completed);
       goto done;
     }
