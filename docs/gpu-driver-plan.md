@@ -133,6 +133,26 @@ The tasks of `docs/GPU-DRIVER-ROADMAP.md`. Update a row exactly as the rows abov
 
 Newest first.
 
+### 2026-12-26 23:45: the menu check on `l3t` (decision 68), criteria written before the start
+
+One unattended run of `tools/gpu/q3-menu-check.sh` (frozen copy, dry run 0 ssh calls) under gpu's claim on the running
+default `l3t`: Quake 3 windowed at 640x480, its menu for 150 s, App GLD r49c (`9e0dc9be`) with the play conf without
+`fullscreen` (so `begin draw` and `depth part` on, no attach). It starts only when the screen saver runs or the keyboard
+and mouse have been idle for at least 600 s; a running saver is ended by saver-wake's pointer move. No GUI stop or restart.
+At 23:41 the owner was at the console (5 s idle, Toast installing KOTOR): not started then.
+
+- **M1** of the frames from the first GPU frame on, at least 90 % GPU frames (`app frame` against `app apple frame`), and
+  at least 100 GPU frames in the run.
+- **M2** no `refused`, `failed` or `app build failed` line in the GLD log.
+- **M3** the script ends within its limit (150 s plus 120 s), and Quake3 no longer runs afterwards.
+- **M4** the user's q3config.cfg equal to its copy from before, after the put-back. Whether the game rewrote it is recorded.
+- **M5** no root-owned file in the user's Quake3 folder.
+- **M6** HEALTH PASS afterwards. watch-12: any alert naming Quake3 is explained.
+- **Recorded:** the frames a second in the menu; the Apple frames by reason; whether the screen saver was on (it is
+  ended before the start, so the frames are drawn with it off); free pages before and after; the screen picture.
+- **Afterwards:** the conf, the App GLD, pfcheck and saver-wake removed. /tmp/q3's wrapper and the line buffer stay in
+  /tmp until the next start, and the GLD log stays in /var/tmp.
+
 ### 2026-12-26 22:30–23:30: why the play start of 12-15 failed; r49 (the menu on the GPU), r49b; row 201
 
 - **The cause** (both games' GLD logs, still in the Xbox's `/var/tmp`, copied to `gpu-work/lead-q3-play-2026-12-15/`;
