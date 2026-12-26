@@ -472,6 +472,51 @@ static void timesEnd(uint32_t context, uint32_t frames, int gpu) {
   timesOpen = 0;                                       /* the frame's end call and its submit belong to no frame */
 }
 
+/* r49: a frame's begin, at its first clear or (`begin draw`) at its first drawing; third is the clear's third argument (a drawing
+   passes the one kept). 1: begun on the queue's thread (pipeBegin: the drawing thread's frame flipped under `raster pair`), 2:
+   begun in line, 0: not begun (no state or no drawable: Apple's). Moved out of the clear's path unchanged. */
+static int beginFrame(AppContext *x, uint32_t context, const uint8_t *state, uint32_t third, int pipeBegin) {
+  uint32_t width = 0, height = 0;
+  int pictured = 0;
+  if (pipeBegin && xenos_gld_app_raster_thread == 3 && x->frames[1] != NULL) {   /* r48f: the other side's queue and frame */
+    x->side ^= 1;
+    xenos_raster_queue_select(x->side);
+    x->frame = x->frames[x->side];
+  }
+  if (pipeBegin && xenos_raster_queue_call(beginOnPlayer, x, (uint32_t)x->side, 0, 0)) {   /* r48c */
+    queuedBy = x; x->queued = 1;
+    xenos_app_begin(&x->policy);
+    x->late = x->skipNext; x->skipNext = 0;            /* a late refusal seen between frames: this one is skipped too */
+    x->clearThird = third;
+    x->shadows = 0;
+    return 1;
+  }
+  if (pipeBegin) settle();
+  if (state == NULL || hooks.drawable == NULL || !hooks.drawable(context, &width, &height)) {
+    static int32_t told;                              /* r26: a clear that begins no frame, the first 4 */
+    if (hooks.line && OSAtomicIncrement32(&told) <= 4) {
+      const uint32_t words[3] = {context, state != NULL, hooks.drawable != NULL};
+      hooks.line('D', "app clear without drawable", words, 3);
+    }
+    return 0;
+  }
+  xenos_raster_begin(x->frame, width, height);
+  if (hooks.background && hooks.picture != NULL) {     /* r36: the picture a frame without a colour clear starts from */
+    uint32_t address = 0, rowBytes = 0;
+    if (hooks.picture(context, &address, &rowBytes)) xenos_raster_picture(x->frame, address, rowBytes, hooks.rowsTop), pictured = 1;
+  }
+  xenos_app_begin(&x->policy);
+  x->late = x->skipNext; x->skipNext = 0;              /* r48; r48c */
+  if (xenos_gld_app_record_frame && x->policy.frames == xenos_gld_app_record_frame) recordOpen(context, x->frame, pictured);
+  if (hooks.line && x->policy.frames <= 64) {          /* r26: each frame's begin (the first 64): Chess began none that ended */
+    const uint32_t words[4] = {context, x->policy.frames, width, height};
+    hooks.line('D', "app begin", words, 4);
+  }
+  x->clearThird = third;
+  x->shadows = 0;
+  return 2;
+}
+
 static uint32_t enterFrame(uint32_t index, const uint32_t *args) {
   const uint32_t slot = index % XGS_SLOTS, context = args[0];
   const uint32_t stock = (uint32_t)(uintptr_t)xenos_gld_slot_enter(index);   /* counts the call too */
@@ -576,7 +621,6 @@ static uint32_t enterFrame(uint32_t index, const uint32_t *args) {
   state = hooks.memory(word(context + XENOS_GLD_STATE_AT), kStateBytes);
   if (slot == XR_SLOT_CLEAR) {
     XenosRasterReason why;
-    uint32_t width = 0, height = 0;
     /* r48b (row 189's sample: 15.6 % of the game thread waited at Quake 3's second view's clear): a clear inside a frame
        whose drawings are queued is queued too; others settle first */
     const int queueable = xenos_gld_app_raster_thread && x->policy.inFrame && x->policy.mode == XA_GPU && !x->policy.moved &&
@@ -589,43 +633,10 @@ static uint32_t enterFrame(uint32_t index, const uint32_t *args) {
     int queued = 0;
     if (!queueable && !pipeBegin) settle();            /* r48 */
     if (x->late && x->policy.inFrame) return 0;        /* r48: the rest of a skipped frame */
-    if (pipeBegin && xenos_gld_app_raster_thread == 3 && x->frames[1] != NULL) {   /* r48f: the other side's queue and frame */
-      x->side ^= 1;
-      xenos_raster_queue_select(x->side);
-      x->frame = x->frames[x->side];
-    }
-    if (pipeBegin && xenos_raster_queue_call(beginOnPlayer, x, (uint32_t)x->side, 0, 0)) {   /* r48c */
-      queuedBy = x; x->queued = 1;
-      xenos_app_begin(&x->policy);
-      x->late = x->skipNext; x->skipNext = 0;          /* a late refusal seen between frames: this one is skipped too */
-      x->clearThird = args[2];
-      x->shadows = 0;
-      if (x->late) return 0;
-    } else if (!x->policy.inFrame) {
-      if (pipeBegin) settle();
-      if (state == NULL || hooks.drawable == NULL || !hooks.drawable(context, &width, &height)) {
-        static int32_t told;                            /* r26: a clear that begins no frame, the first 4 */
-        if (hooks.line && OSAtomicIncrement32(&told) <= 4) {
-          const uint32_t words[3] = {context, state != NULL, hooks.drawable != NULL};
-          hooks.line('D', "app clear without drawable", words, 3);
-        }
-        return stock;
-      }
-      int pictured = 0;
-      xenos_raster_begin(x->frame, width, height);
-      if (hooks.background && hooks.picture != NULL) {   /* r36: the picture a frame without a colour clear starts from */
-        uint32_t address = 0, rowBytes = 0;
-        if (hooks.picture(context, &address, &rowBytes)) xenos_raster_picture(x->frame, address, rowBytes, hooks.rowsTop), pictured = 1;
-      }
-      xenos_app_begin(&x->policy);
-      x->late = x->skipNext; x->skipNext = 0;          /* r48; r48c */
-      if (xenos_gld_app_record_frame && x->policy.frames == xenos_gld_app_record_frame) recordOpen(context, x->frame, pictured);
-      if (hooks.line && x->policy.frames <= 64) {      /* r26: each frame's begin (the first 64): Chess began none that ended */
-        const uint32_t words[4] = {context, x->policy.frames, width, height};
-        hooks.line('D', "app begin", words, 4);
-      }
-      x->clearThird = args[2];
-      x->shadows = 0;
+    if (!x->policy.inFrame) {                          /* r49: the begin, shared with `begin draw` */
+      const int begun = beginFrame(x, context, state, args[2], pipeBegin);
+      if (begun == 0) return stock;
+      if (begun == 1 && x->late) return 0;
     }
     if (state == NULL) return act(x, xenos_app_call(&x->policy, 1, 0), stock);
     xenos_gld_read_state(state, &s);
@@ -646,6 +657,14 @@ static uint32_t enterFrame(uint32_t index, const uint32_t *args) {
       }
       return to;
     }
+  }
+  if (!x->policy.inFrame && hooks.beginDraw && hooks.background && state != NULL &&
+      ((slot >= XR_SLOT_POLYGON && slot <= XR_SLOT_QUAD_STRIP) || slot == XR_SLOT_POINTERS)) {
+    /* r49 (`begin draw`): a drawing before any clear begins the frame (the drawable's picture first); others stay Apple's */
+    const int pipeBegin = xenos_gld_app_raster_thread >= 2 && x->policy.mode == XA_GPU && !xenos_gld_app_record_frame &&
+                          !xenos_gld_app_census_frame && (queuedBy == x || queuedBy == NULL) && queueStart() == 0;
+    if (!pipeBegin) settle();
+    if (beginFrame(x, context, state, x->clearThird, pipeBegin) == 1 && x->late) return 0;
   }
   if (x->late && x->policy.inFrame) return 0;          /* r48: the rest of a skipped frame */
   if (!x->policy.inFrame) {                            /* no clear yet: Apple's, as G-03 says */

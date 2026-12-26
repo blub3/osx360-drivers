@@ -4,6 +4,7 @@
 #include "xenos_raster.h"
 
 double xenos_raster_z_scale = 1;
+int xenos_raster_depth_part;                    /* r49 */
 float xenos_raster_refused_z, xenos_raster_refused_w;
 int xenos_raster_homogeneous;
 int xenos_raster_mip_gpu;
@@ -76,6 +77,7 @@ void xenos_raster_begin(XenosRaster *r, uint32_t width, uint32_t height) {
   r->bands = 0;                                  /* r45 */
   r->strips = r->stripRows = r->stripMembers = r->tooLongWanted = r->tooLongStrip = 0;   /* r45 C */
   r->cleared = r->clearedDepth = r->usesDepth = 0;
+  r->depthLeft = r->depthTop = r->depthRight = r->depthBottom = 0;   /* r49 */
   r->clearedStencil = r->usesStencil = 0;
   r->clearStencil = 0;
   r->clearColor = 0;
@@ -210,10 +212,15 @@ static XenosRasterReason drawClear(XenosRaster *r, uint32_t mask, const XenosGLD
   uint32_t i, k;
   if (mask & XR_CLEAR_STENCIL) return refuse(r, XR_CLEAR);
   if (mask & XR_CLEAR_DEPTH) {
+    uint32_t left, top, right, bottom;
     if (!rsNow->depthMask) return refuse(r, XR_CLEAR);
-    if (!r->clearedDepth) {                     /* the frame's first depth clear: only over the whole drawable */
-      if (!full) return refuse(r, XR_CLEAR);
+    scissorRect(r, now, &left, &top, &right, &bottom);
+    if (!r->clearedDepth) {                     /* the frame's first depth clear: over the whole drawable, or (r49) a part */
+      if (!full && !xenos_raster_depth_part) return refuse(r, XR_CLEAR);
       r->clearedDepth = 1;
+      r->depthLeft = left; r->depthTop = top; r->depthRight = right; r->depthBottom = bottom;
+    } else if (full || (left <= r->depthLeft && top <= r->depthTop && right >= r->depthRight && bottom >= r->depthBottom)) {
+      r->depthLeft = left; r->depthTop = top; r->depthRight = right; r->depthBottom = bottom;   /* r49: the part grows */
     }
   }
   s.blendOn = 0; s.alphaTest = 0; s.stencilTest = 0; s.logicOp = 0; s.fog = 0; s.shade = 0x1d01;
@@ -255,6 +262,7 @@ XenosRasterReason xenos_raster_clear(XenosRaster *r, uint32_t mask, const XenosG
   if (mask & XR_CLEAR_DEPTH) {
     if (!rs->depthMask) return refuse(r, XR_CLEAR);
     r->clearedDepth = 1;
+    r->depthLeft = r->depthTop = 0; r->depthRight = r->width; r->depthBottom = r->height;   /* r49: all of it */
     r->clearDepth = rs->clearDepth < 0 ? 0.0f : rs->clearDepth > 1 ? 1.0f : (float)rs->clearDepth;
   }
   if (mask & XR_CLEAR_STENCIL) {                     /* S1: the 8 bits of the GPU's D24S8 (a part masked off: refused) */
@@ -349,6 +357,11 @@ static XenosRasterReason stateOf(XenosRaster *r, const XenosGLDState *s, const X
   if (s->depthTest) {
     if (rs->depthFunc < 0x200 || rs->depthFunc > 0x207) return XR_DEPTH_RANGE;
     if (!r->clearedDepth) return XR_NO_CLEAR;
+    if (r->depthLeft != 0 || r->depthTop != 0 || r->depthRight != r->width || r->depthBottom != r->height) {
+      uint32_t l, t, rt, b;                     /* r49: a part's depth only: the drawing's scissor inside it */
+      scissorRect(r, s, &l, &t, &rt, &b);
+      if (l < r->depthLeft || t < r->depthTop || rt > r->depthRight || b > r->depthBottom) return XR_NO_CLEAR;
+    }
     out->depthTest = 1;
     out->depthWrite = rs->depthMask ? 1 : 0;
     out->depthFunc = (uint8_t)(rs->depthFunc - 0x200);

@@ -112,6 +112,15 @@ int main(void) {
          "r48c: raster pipeline", (long)c.rasterThread, 2);
   expect(xenos_app_conf_parse("program /Users/Shared/gl-check\nrows top\nraster pair\n", P, &c) == XAC_OK && c.rasterThread == 3,
          "r48f: raster pair", (long)c.rasterThread, 3);
+  expect(xenos_app_conf_parse("program /Users/Shared/gl-check\nrows top\n", P, &c) == XAC_OK && c.beginDraw == 0 && c.depthPart == 0,
+         "r49: begin clear and depth whole by default", (long)c.beginDraw, (long)c.depthPart);
+  expect(xenos_app_conf_parse("program /Users/Shared/gl-check\nrows top\nbegin draw\ndepth gpu\ndepth part\n", P, &c) == XAC_OK &&
+         c.beginDraw == 1 && c.depthPart == 1 && c.depthGpu == 1,
+         "r49: begin draw, depth part (depth gpu kept)", (long)c.beginDraw, (long)c.depthPart);
+  expect(xenos_app_conf_parse("program /Users/Shared/gl-check\nrows top\nbegin draw\nbegin clear\ndepth part\ndepth whole\n", P, &c) == XAC_OK &&
+         c.beginDraw == 0 && c.depthPart == 0, "r49: begin clear, depth whole", (long)c.beginDraw, (long)c.depthPart);
+  expect(xenos_app_conf_parse("program /Users/Shared/gl-check\nrows top\nbegin soon\n", P, &c) == XAC_BAD_LINE,
+         "r49: begin soon refused", 0, 0);
   expect(xenos_app_conf_parse("program /Users/Shared/gl-check\nrows top\nraster maybe\n", P, &c) == XAC_BAD_LINE,
          "r48: raster maybe refused", 0, 0);
   expect(xenos_app_conf_parse("program /Users/Shared/gl-check\nrows top\n", P, &c) == XAC_OK && c.presentThread == 0,

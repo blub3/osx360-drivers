@@ -33,6 +33,9 @@ typedef struct {
   /* r36: the drawable's present picture (address, row bytes; rows as rowsTop); 0 if none. Used only with background. */
   int (*picture)(uint32_t context, uint32_t *address, uint32_t *rowBytes);
   int background, rowsTop;
+  /* r49 (conf `begin draw`, the play start of 2026-12-15: Quake 3's menu draws before its first clear): with background, a frame
+     also begins at the first drawing after a frame's end (the drawable's picture first), not only at a clear */
+  int beginDraw;
   /* r40 ("times on"): a clock in microseconds; with times, an "app times" line at each frame's end (NULL: none) */
   uint32_t (*microseconds)(void);
   int times;

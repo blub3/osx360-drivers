@@ -214,6 +214,8 @@ int main(int argc, char **argv) {
   uint32_t version;
   partWords = argc > 2 ? (uint32_t)strtoul(argv[2], NULL, 10) : 7680;
   callsOnly = getenv("RASTER_REPLAY_CALLS_ONLY") != NULL && atoi(getenv("RASTER_REPLAY_CALLS_ONLY")) != 0;   /* G5 against Xbox */
+  /* r49: RASTER_REPLAY_DEPTH_PART=1, the GLD's `depth part` (a frame's first depth clear of a part taken) */
+  xenos_raster_depth_part = getenv("RASTER_REPLAY_DEPTH_PART") != NULL && atoi(getenv("RASTER_REPLAY_DEPTH_PART")) != 0;
   if (argc < 2 || (f = fopen(argv[1], "rb")) == NULL) { fprintf(stderr, "usage: raster-replay RECORDING [PART_WORDS [PLAYS]]\n"); return 2; }
   fseek(f, 0, SEEK_END);
   size = (size_t)ftell(f);

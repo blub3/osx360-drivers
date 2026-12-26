@@ -130,6 +130,7 @@ typedef struct {
   XenosRasterReason reason;          /* XR_OK while everything so far is taken */
   uint32_t drawn, refusedAt;         /* drawings given; the one that gave the reason, from 1 */
   int cleared, clearedDepth, usesDepth;
+  uint32_t depthLeft, depthTop, depthRight, depthBottom;   /* r49: the part the frame's depth clears defined (all of it after a full one) */
   int clearedStencil, usesStencil;   /* S1 (2026-12-14): a stencil clear in the frame; a drawing with the stencil test */
   uint32_t clearStencil;             /* S1: the clear's value, 8 bits */
   uint32_t clearColor;               /* ARGB */
@@ -213,6 +214,10 @@ typedef struct {
 /* A1b (2026-12-13): a shift in texels of the chosen level, added to s and t of every triangle drawn with NEAREST (0: none);
    set by the App GLD from its configuration ("nearest N", N/65536 texel). */
 extern double xenos_raster_nearest_offset;
+/* r49 (conf `depth part`, the play start of 2026-12-15: Quake 3's menu clears the depth of its banner's viewport only): a frame's
+   first depth clear may be of a part; a drawing with the depth test is then taken only when its scissor lies inside the parts its
+   depth clears defined (GL leaves the rest as it was, which the GPU's bands do not keep). 0: such a clear is refused (XR_CLEAR). */
+extern int xenos_raster_depth_part;
 extern double xenos_raster_z_scale;        /* r25: a vertex's z times this (1: as given) */
 extern float xenos_raster_refused_z;       /* r25: the z (scaled, with offset) of the last vertex refused for its depth range;
                                               r27: also the q of the last vertex refused as projective */

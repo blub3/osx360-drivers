@@ -167,6 +167,7 @@ static unsigned captureCalls;
 static uint32_t captureFrames[8];
 static void captureHook(uint32_t context, uint32_t frame) { (void)context; if (captureCalls < 8) captureFrames[captureCalls] = frame; captureCalls++; }
 static int setupBackground;                  /* r36: "background on" */
+static int setupBeginDraw;                   /* r49: "begin draw" */
 static unsigned sums;
 static uint32_t pictureSum(uint32_t context) { (void)context; sums++; return 7; }   /* r20b: the check's path, unchanged picture */
 static void setup(int allowDepth) {
@@ -181,6 +182,7 @@ static void setup(int allowDepth) {
   ah.appleDrew = setupAppleDrew ? appleDrewHook : NULL;
   ah.pictureSum = setupShadow ? pictureSum : NULL;
   ah.picture = picture; ah.background = setupBackground; ah.rowsTop = 1;
+  ah.beginDraw = setupBeginDraw;
   ah.microseconds = setupTimes ? fakeMicroseconds : NULL; ah.times = setupTimes;
   xenos_gld_slots_setup(&sh);
   xenos_gld_app_setup(&ah);
@@ -657,6 +659,45 @@ int main(void) {
            "r36: submits; the picture, the drawings and the second clear's 6 vertices", (long)(submits - s0), (long)lastSubmitVertices);
     expect(on ? pictureAsks >= 4 : pictureAsks == 0, "r36: the picture asked for only with background on", on, (long)pictureAsks);
   }
+  /* r49 (the play start of 2026-12-15): Quake 3's menu. 2D first (no clear yet), then the banner's depth cleared in its scissor
+     only, drawings with the depth test in it, 2D over it. Without `begin draw` and `depth part`: Apple's every time; with them:
+     taken from the third frame; a depth-tested drawing whose scissor leaves the cleared part: refused (never submitted) */
+  for (int k = 0; k < 3; k++) {
+    const int on = k > 0, outside = k == 2;
+    unsigned s0;
+    setupBackground = 1; setupBeginDraw = on; setupDepthGpu = 1; xenos_raster_depth_part = on;
+    setup(1);
+    reset(&ctxA);
+    s0 = submits; badFrames = 0;
+    for (int f = 0; f < 6; f++) {
+      uint32_t r2d, rc, rz, rt, rf;
+      ctxA.state[XGS_S_DEPTH_TEST] = 0; ctxA.state[XGS_S_SCISSOR_ON] = 0;
+      r2d = triangles(&ctxA, 2);
+      put32(ctxA.state + XGS_S_SCISSOR_X, 8); put32(ctxA.state + XGS_S_SCISSOR_Y, 8);
+      put32(ctxA.state + XGS_S_SCISSOR_W, 32); put32(ctxA.state + XGS_S_SCISSOR_H, 24);
+      ctxA.state[XGS_S_SCISSOR_ON] = 1;
+      rc = call(&ctxA, XR_SLOT_CLEAR, XR_CLEAR_DEPTH, 0);
+      ctxA.state[XGS_S_DEPTH_TEST] = 1;
+      if (outside) ctxA.state[XGS_S_SCISSOR_ON] = 0;
+      rz = triangles(&ctxA, 2);
+      ctxA.state[XGS_S_DEPTH_TEST] = 0; ctxA.state[XGS_S_SCISSOR_ON] = 0;
+      rt = triangles(&ctxA, 1);
+      rf = flush(&ctxA);
+      if (!outside) {
+        const int gpu = on && f >= 2;
+        expect(r2d == (gpu ? 0u : 0x5a5au) && rc == r2d && rz == r2d && rt == r2d && rf == 0x5a5a,
+               on ? "r49 begin draw, depth part: the menu's frame taken from the third" : "r49 begin clear: the menu's frame stays Apple's",
+               f, (long)r2d);
+      }
+    }
+    ctxA.state[XGS_S_DEPTH_TEST] = 0; ctxA.state[XGS_S_SCISSOR_ON] = 0;
+    expect(submits - s0 == (on && !outside ? 4u : 0u) && badFrames == 0 &&
+           (!on || outside || lastSubmitVertices == 6 + 6 + 6 + 6 + 3),
+           outside ? "r49: a depth-tested drawing outside the cleared part: never submitted" :
+                     "r49: submits; the picture, the 2D, the part's clear, the depth drawings and the 2D over them",
+           (long)(submits - s0), (long)lastSubmitVertices);
+  }
+  setupBeginDraw = 0; setupDepthGpu = 0; xenos_raster_depth_part = 0;
   setupBackground = 0;
   setup(0);
   if (xenos_gld_app_raster_thread) {                  /* r48: the thread's share of the drawings */

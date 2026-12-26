@@ -13,12 +13,25 @@
 # ended; q3config.cfg is copied before and put back byte for byte after (the evening's in-game setting changes are lost);
 # files the game made as root under ~/Library/Application Support/Quake3 are given back to the user.
 # Nothing touches /System/Library/Extensions or the boot stick.
+#
+# r49 (gpu, 2026-12-26, after the play start of 2026-12-15 failed; docs/gpu-driver-plan.md): both confs have `begin draw` and
+# `depth part`, so the game's menu, loading screens and cinematics are GPU frames (the full screen attaches in the menu and
+# comes back after a level or a demo; before, they were Apple's frames at 2.4 a second in the window). Q3_PLAY_ROOT=1 (the
+# default: XenosGPU 0.0.6d5, ft3, lets only an administrator client attach the full screen) starts the game as root through
+# sudo, with root's own settings folder /var/root/Library/Application Support/Quake3; Q3_PLAY_ROOT=0 (0.0.6d6, ft4, and later:
+# the login user may attach) starts it as the login user, with the user's own folder. The settings file of the folder the game
+# uses is copied before and put back after. A lock makes a second start (both icons, or one twice) refuse at once. The line
+# buffer (/tmp/q3/linebuf.dylib, if staged) keeps the console file whole up to a crash. A game that ends on its own full-screen
+# setting (Setup > System > Fullscreen: no 640x480 mode on this screen, the game cannot start its renderer again) is told so in
+# the Terminal window.
 set -u
 P=/tmp/q3play
-APP_MD5=${Q3_PLAY_APP_MD5:-3904faa0c91b27dfae78d2942e154fc4}
+APP_MD5=${Q3_PLAY_APP_MD5:-828031324e24dfb43a7d8188873bec26}
+ROOT=${Q3_PLAY_ROOT:-1}
+case $ROOT in 0|1) ;; *) echo "Q3_PLAY_ROOT 0 or 1"; exit 2;; esac
 if [ "${1:-}" = remove ]; then
   rm -f "$HOME/Desktop/Quake 3 (Xenos GPU).command" "$HOME/Desktop/Quake 3 demo (fastest).command"
-  rm -rf "$P"
+  rm -rf "$P"; rmdir /tmp/q3play.lock 2>/dev/null
   sudo rm -f /Library/OSX360/XenosGLDApp.conf
   ls "$HOME/Desktop" | grep -c 'Quake 3' | sed 's/^/icons left: /'; ls -d "$P" 2>&1 | grep -c 'No such' | sed 's/^/folder gone: /'
   exit 0
@@ -31,37 +44,50 @@ cp -pR /tmp/q3/f-app "$P/f-app" || exit 1
 BUNDLE="/Applications/Quake 3/Quake3.app"; PROG="$BUNDLE/Contents/MacOS/Quake3"
 COMMON="rows top;enter 2;textures on;zscale 1073741824;homogeneous on;background last;mipmaps gpu;border gpu;programs shared;constants keep"
 CUTS="uploads once;convert tile;copy block;cache 32;margin 8"
-PLAY="depth gpu;$COMMON;$CUTS;copiers 3;submit kernel;count on;fullscreen 30;lod gpu;present thread;raster pair"
-DEMO="depth gpu;$COMMON;$CUTS;copiers 3;submit kernel;count on;fullscreen 30;lod gpu;present thread;hide window;raster pair"
+PLAY="depth gpu;$COMMON;$CUTS;copiers 3;submit kernel;count on;fullscreen 30;lod gpu;present thread;raster pair;begin draw;depth part"
+DEMO="depth gpu;$COMMON;$CUTS;copiers 3;submit kernel;count on;fullscreen 30;lod gpu;present thread;hide window;raster pair;begin draw;depth part"
 printf 'program "%s"\n%s\n' "$PROG" "$(printf '%s' "$PLAY" | tr ';' '\n')" > "$P/conf-play"
 printf 'program "%s"\n%s\n' "$PROG" "$(printf '%s' "$DEMO" | tr ';' '\n')" > "$P/conf-demo"
 ARGS="+set r_fullscreen 0 +set r_allowSoftwareGL 1 +set r_mode 3 +set r_smp 0"
+LB=; [ -f /tmp/q3/linebuf.dylib ] && cp -p /tmp/q3/linebuf.dylib "$P/linebuf.dylib" && LB="DYLD_INSERT_LIBRARIES=$P/linebuf.dylib "
+RUN='exec env'; [ $ROOT = 1 ] && RUN='exec sudo env HOME="$HOME"'
 for w in play demo; do
   extra=; [ $w = demo ] && extra=" +set timedemo 1 +demo four +set nextdemo quit"
   mkdir -p "$P/Q3-$w.app/Contents/MacOS"
-  printf '#!/bin/sh\nexec sudo env HOME="$HOME" GL_RESOURCES=%s/f-app/ "%s" %s%s > %s/console-%s.txt 2>&1\n' \
-    "$P" "$PROG" "$ARGS" "$extra" "$P" "$w" > "$P/Q3-$w.app/Contents/MacOS/Q3-$w"
+  printf '#!/bin/sh\n%s %sGL_RESOURCES=%s/f-app/ "%s" %s%s > %s/console-%s.txt 2>&1\n' \
+    "$RUN" "$LB" "$P" "$PROG" "$ARGS" "$extra" "$P" "$w" > "$P/Q3-$w.app/Contents/MacOS/Q3-$w"
   chmod 755 "$P/Q3-$w.app/Contents/MacOS/Q3-$w"
   printf '<?xml version="1.0" encoding="UTF-8"?>\n<plist version="1.0"><dict><key>CFBundleExecutable</key><string>Q3-%s</string><key>CFBundleIdentifier</key><string>org.osx360.q3-%s</string><key>CFBundlePackageType</key><string>APPL</string></dict></plist>\n' \
     "$w" "$w" > "$P/Q3-$w.app/Contents/Info.plist"
 done
 # the start, one for both icons: $1 play or demo
+printf '%s\n' "$ROOT" > "$P/root"
 cat > "$P/start.sh" <<'START'
 #!/bin/sh
-P=/tmp/q3play; W=$1
-Q3DIR="$HOME/Library/Application Support/Quake3"; CFG="$Q3DIR/baseq3/q3config.cfg"
+# r49: one start at a time (the lock), the settings file of the folder the game uses kept, a failure told
+P=/tmp/q3play; W=$1; L=/tmp/q3play.lock
 [ -d $P/f-app ] || { echo "The fast renderer is not installed (a restart removes it)."; exit 1; }
-ps -axco command | grep -qx Quake3 && { echo "Quake 3 already runs."; exit 1; }
-cp -p "$CFG" $P/q3config.before 2>/dev/null
+mkdir $L 2>/dev/null || { echo "Quake 3 is already starting or running: this start does nothing."; exit 1; }
+trap 'rmdir $L 2>/dev/null' EXIT
+ps -axco command | grep -qx Quake3 && { echo "Quake 3 already runs: this start does nothing."; exit 1; }
+if [ "$(cat $P/root)" = 1 ]; then S=sudo; Q3DIR="/var/root/Library/Application Support/Quake3"; else S=; Q3DIR="$HOME/Library/Application Support/Quake3"; fi
+CFG="$Q3DIR/baseq3/q3config.cfg"
+rm -f $P/q3config.before; $S cp -p "$CFG" $P/q3config.before 2>/dev/null
 sudo cp $P/conf-$W /Library/OSX360/XenosGLDApp.conf && sudo chown root:wheel /Library/OSX360/XenosGLDApp.conf && sudo chmod 644 /Library/OSX360/XenosGLDApp.conf || { echo "The renderer's settings could not be written."; exit 1; }
-echo "Quake 3 starts on the Xenos GPU ($W). This window stays behind the game; it closes nothing by itself."
+echo "Quake 3 starts on the Xenos GPU ($W). The picture comes on the whole screen by itself: leave the game's own"
+echo "Setup > System > Fullscreen off (this screen has no 640x480 mode; the game would stop). This window stays behind the game."
 open $P/Q3-$W.app
 t=0; while [ $t -lt 30 ] && ! ps -axco command | grep -qx Quake3; do sleep 1; t=$((t + 1)); done
 while ps -axco command | grep -qx Quake3; do sleep 2; done
 sudo rm -f /Library/OSX360/XenosGLDApp.conf
-sudo find "$Q3DIR" -user root -exec chown "$(id -un):$(id -gn)" {} \; 2>/dev/null
-[ -f $P/q3config.before ] && ! cmp -s "$CFG" $P/q3config.before && cp -p $P/q3config.before "$CFG"
+[ "$S" = sudo ] && sudo find "$HOME/Library/Application Support/Quake3" -user root -exec chown "$(id -un):$(id -gn)" {} \; 2>/dev/null
+[ -f $P/q3config.before ] && ! $S cmp -s "$CFG" $P/q3config.before && $S cp -p $P/q3config.before "$CFG"
 grep -a 'frames, .* seconds' $P/console-$W.txt 2>/dev/null | tail -1
+if grep -a -q 'Could not initialize OpenGL' $P/console-$W.txt 2>/dev/null; then
+  echo "Quake 3 stopped: its renderer could not start again (most likely the game's own full-screen setting)."
+elif grep -a -q 'Sys_Error' $P/console-$W.txt 2>/dev/null; then
+  echo "Quake 3 stopped with an error: $(grep -a 'Sys_Error' $P/console-$W.txt | tail -1 | sed 's/^.*Sys_Error: //')"
+fi
 echo "Quake 3 has ended. You can close this window."
 START
 chmod 755 "$P/start.sh"
@@ -71,3 +97,4 @@ chmod 755 "$HOME/Desktop/Quake 3 (Xenos GPU).command" "$HOME/Desktop/Quake 3 dem
 echo "installed: $P ($(ls "$P" | tr '\n' ' ')), App GLD $(md5 -q "$P/f-app/GLDriverXenosApp.bundle/GLDriverXenosApp")"
 ls -l "$HOME/Desktop" | grep 'Quake 3' | sed 's/^.* \(Quake\)/icon: \1/'
 cat "$P/conf-play" | tr '\n' ';' | sed 's/^/play conf: /'; echo
+echo "game as: $([ $ROOT = 1 ] && echo root || echo the login user); line buffer: $([ -n "$LB" ] && echo on || echo off)"

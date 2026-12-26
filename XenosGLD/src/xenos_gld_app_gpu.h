@@ -84,6 +84,8 @@ typedef struct {
   uint32_t record;                   /* r46s: "record N": frame N's raster calls written to /var/tmp (default 0, none) */
   int fullScreen;                    /* r46v: "fullscreen on" or "fullscreen N" (attach at the N-th GPU frame; on = 1): GPU frames shown on the whole screen through XenosGPU's full-screen
                                         attach (an administrator client, the test keys on); default off */
+  int beginDraw;                     /* r49: "begin draw|clear" (default clear): with background, a frame begins at its first drawing too */
+  int depthPart;                     /* r49: "depth part on|off" (default off): a frame's first depth clear may be of a part (xenos_raster_depth_part) */
   int hideWindow;                    /* r47a: "hide window" (default off): the program's windows ordered out while shown on the whole screen */
   int rasterThread;                  /* r48 (decisions 63 (3b), 64): "raster thread" (1; default off): the drawings' raster on a thread
                                         of its own (xenos_raster_queue); a refusal found late skips the frame (counted, logged);
