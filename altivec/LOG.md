@@ -2540,3 +2540,9 @@ option, the scanner behaves as before.
   - (c) `sysctl hw.cpusubtype`, read myself.
   For a second S1, host work: `v2-judge.py` gets D1's estimate rule; `v2-xbox.sh` records PIDs and names the
   self-test entries. Each gets a dry run first, after the lead's word on the wording.
+- **2026-12-27 14:17, the lead's message of 13:45** (it crossed my report of about 14:16): no look at the Xbox until
+  `gpu` has released and the lead sends a word. So X4's three looks (the 3 files' code sections, the 2,921
+  candidates, `hw.cpusubtype`) wait for that word, not for a free desk alone.
+  - Nothing of Apple's was copied off the Xbox: only MD5s, a `find` listing and sizes.
+  - My last look ended at 13:42:23. One more SSH try at 13:43:12, before the message, timed out with the Xbox
+    already going down; nothing was read.
