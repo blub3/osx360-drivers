@@ -1,0 +1,898 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>Version</key>
+	<integer>1</integer>
+	<key>Groups</key>
+	<array>
+		<dict>
+			<key>Group</key>
+			<string>3D basics</string>
+			<key>About</key>
+			<string>The first things a GPU has to do: fill an area with a colour, draw a triangle, and put a picture (a texture) on it. Everything later builds on these.</string>
+			<key>Tests</key>
+			<array>
+				<dict>
+					<key>Title</key>
+					<string>Clear</string>
+					<key>Checks</key>
+					<string>The GPU fills a render target with one colour, and the resolve copies it out of eDRAM</string>
+					<key>Step</key>
+					<string>1.4</string>
+					<key>Source</key>
+					<string>gpu-clear-test</string>
+					<key>Name</key>
+					<string>clear</string>
+					<key>What</key>
+					<string>The GPU fills a 32 × 32 pixel area with one colour. Xenos does not draw into normal memory: it draws into 10 MiB of very fast memory on its own chip, the eDRAM. A second step, the resolve, copies the finished pixels from the eDRAM into normal memory, where the CPU and this window can read them. This test does both: it clears the eDRAM to a colour, then resolves it out.</string>
+					<key>Why</key>
+					<string>Every frame of every 3D program starts with a clear, and every picture the GPU makes leaves the eDRAM through a resolve. When this test passes, a normal program can send commands to the GPU, the GPU writes to the right memory, and the colour format is right (which byte is red and which is blue). Quartz Extreme and OpenGL need both for every window.</string>
+					<key>Failure</key>
+					<string>All pixels in the wrong colour: red and blue are swapped, or the clear colour never reached the GPU. Grey everywhere (0xa5a5a5a5): the resolve never wrote, so the area still holds the marker the test put there first. The right colour on part of the area only: the resolve size or pitch is wrong.</string>
+					<key>Seed</key>
+					<string>Each seed gives another clear colour. Seed 0 is the green from ChatGPT's original test.</string>
+				</dict>
+				<dict>
+					<key>Title</key>
+					<string>Solid triangle</string>
+					<key>Checks</key>
+					<string>Vertex and pixel shader, one triangle, coverage on its edges</string>
+					<key>Step</key>
+					<string>1.4</string>
+					<key>Source</key>
+					<string>gpu-triangle-test, gpu-triangle-retry</string>
+					<key>Name</key>
+					<string>triangle</string>
+					<key>What</key>
+					<string>The first real drawing. Three corner points go through a tiny vertex shader program, which places them on the target. The rasterizer works out which pixels lie inside the triangle, and a pixel shader colours each of them white. The rest keeps the green clear colour. Look at the slanted edge: the pixels whose centre lies exactly on it stay green. GPUs follow the top-left rule: a pixel centre exactly on an edge belongs to the triangle only if that edge is a top or left edge. So two triangles sharing an edge never both draw the same pixel, and none is left out.</string>
+					<key>Why</key>
+					<string>Every window, button and letter the GPU will ever draw is made of triangles. The test proves that the shaders load, that the GPU reads the corner points from the program's own memory, and that its rule for which pixels a triangle covers matches ours.</string>
+					<key>Failure</key>
+					<string>No triangle: the shaders or the corner points were not read. A triangle in the wrong place or size: the viewport is wrong. Wrong pixels along the slanted edge beyond the yellow ones: the coverage rule differs from what we assume. Pixels on the triangle's edges are shown yellow in the difference picture: the test accepts either colour there, because the exact rule is the GPU's choice.</string>
+					<key>Seed</key>
+					<string>The seed does not change this picture.</string>
+				</dict>
+				<dict>
+					<key>Title</key>
+					<string>Vertex-colour triangle</string>
+					<key>Checks</key>
+					<string>Colours interpolated across the triangle</string>
+					<key>Step</key>
+					<string>2.2</string>
+					<key>Source</key>
+					<string>gpu-color-triangle</string>
+					<key>Name</key>
+					<string>vertexcolor</string>
+					<key>What</key>
+					<string>Each of the three corner points carries its own colour, and the GPU calculates the colour of every pixel in between. With seed 1 the corners are red (upper left), green (upper right) and blue (lower left), so the triangle shows a smooth colour gradient. The colours come with the corner points themselves, not from a texture, and a new pair of shader programs reads them.</string>
+					<key>Why</key>
+					<string>Gradients, shadows and lit 3D surfaces work this way: a program sets values only at the corners, and the GPU fills in the rest. Position, colour and later texture coordinates all travel in the same stream of corner data, so the test also proves that this format is read correctly.</string>
+					<key>Failure</key>
+					<string>One flat colour: the corner colours were not read. A gradient in the wrong direction or with swapped colours: the corner data is laid out differently from what the shader expects. Differences of more than one step: the in-between values are calculated differently. Yellow pixels are within the allowed difference.
+
+Measured on this console: the GPU is at most one step off, always on the low side. The older test allowed two.</string>
+					<key>Seed</key>
+					<string>Each seed gives three other corner colours. Seed 0 and 1 are red, green and blue.</string>
+				</dict>
+				<dict>
+					<key>Title</key>
+					<string>Textured triangle</string>
+					<key>Checks</key>
+					<string>Texture fetch with texture coordinates</string>
+					<key>Step</key>
+					<string>1.4</string>
+					<key>Source</key>
+					<string>gpu-textured-triangle</string>
+					<key>Name</key>
+					<string>texture</string>
+					<key>What</key>
+					<string>The same triangle, but each pixel takes its colour from a 64 × 32 picture in memory, the texture. Each corner carries a texture coordinate (u, v). The GPU blends these across the triangle, and the pixel shader reads the texture at that spot. Here it uses point sampling: the nearest texel, without blending neighbouring texels.</string>
+					<key>Why</key>
+					<string>Textures are how pictures get onto the screen. In Quartz Extreme every window is a texture that the GPU draws onto a rectangle; images, icons and text in OpenGL go the same way. The test checks the texture's address, size and format, and the coordinate mapping, texel by texel.</string>
+					<key>Failure</key>
+					<string>The whole triangle white: the GPU read an old texture from its texture cache. Step 1.4 found this; it is fixed by invalidating the texture cache before each batch (the default XTBTextureCacheInvalidate NO turns the fix off, to see the failure). Cells shifted by one: the coordinates are off by half a texel. Wrong colours: wrong texture format or pitch.</string>
+					<key>Seed</key>
+					<string>The seed does not change this picture.</string>
+				</dict>
+			</array>
+		</dict>
+		<dict>
+			<key>Group</key>
+			<string>Composition</string>
+			<key>About</key>
+			<string>Several things drawn on top of each other: the GPU has to decide what is in front, mix translucent colours, and reuse its own results.</string>
+			<key>Tests</key>
+			<array>
+				<dict>
+					<key>Title</key>
+					<string>Depth</string>
+					<key>Checks</key>
+					<string>Depth buffer: the nearer triangle wins</string>
+					<key>Step</key>
+					<string>2.2</string>
+					<key>Source</key>
+					<string>gpu-depth-triangles</string>
+					<key>Name</key>
+					<string>depthtriangles</string>
+					<key>What</key>
+					<string>A near triangle and a far triangle overlap. The depth buffer stores, for each pixel, how far away the last drawn pixel was; a new pixel is drawn only if it is nearer. Here the near triangle (red with seed 1, upper left) must win in the overlap, even when the far one is drawn last. A second picture is checked too, without showing it: the far triangle is drawn again with the depth test off and must then cover the overlap.</string>
+					<key>Why</key>
+					<string>3D scenes are drawn in any order, and the depth buffer sorts out what hides what. Without it, whatever is drawn last would be on top.</string>
+					<key>Failure</key>
+					<string>The far triangle (blue with seed 1) on top in the overlap: the depth test had no effect. Both triangles missing: the depth range or the depth clear is wrong. If the main picture is right but the second one is not, the app shows the second one: then the depth test stayed on when it should be off.</string>
+					<key>Seed</key>
+					<string>Each seed gives other colours, other depths and another drawing order. Seed 0 and 1 are red in front of blue.</string>
+				</dict>
+				<dict>
+					<key>Title</key>
+					<string>Alpha blending</string>
+					<key>Checks</key>
+					<string>Translucent colour mixed with the background</string>
+					<key>Step</key>
+					<string>2.2</string>
+					<key>Source</key>
+					<string>gpu-alpha-blend</string>
+					<key>Name</key>
+					<string>alphatriangles</string>
+					<key>What</key>
+					<string>An opaque triangle is drawn first, then a see-through one over it and over the background. The GPU mixes each see-through pixel with what is already there, in the share that its alpha value gives. With seed 1 a red triangle gets a quarter of blue on top: red and blue together turn into a red-purple, and the green background into a darker blue-green. A second picture is checked too, without showing it: the same triangle without blending, which must show its own colour and alpha.</string>
+					<key>Why</key>
+					<string>Shadows, menus, the Dock and translucent windows are drawn with it. Almost everything on the Mac OS X desktop that is not completely solid uses alpha blending.</string>
+					<key>Failure</key>
+					<string>The second triangle solid blue in the overlap: blending was off. No trace of it: it was lost. A wrong mix: the blend factors are wrong. Differences of more than one step: the rounding differs. Yellow pixels are within the allowed difference. If the main picture is right but the second one is not, the app shows the second one.</string>
+					<key>Seed</key>
+					<string>Each seed gives other colours and another share of the second colour. Seed 0 and 1 are red with a quarter of blue.</string>
+				</dict>
+				<dict>
+					<key>Title</key>
+					<string>Indexed quad</string>
+					<key>Checks</key>
+					<string>Index buffer: two triangles share vertices</string>
+					<key>Step</key>
+					<string>2.2</string>
+					<key>Source</key>
+					<string>gpu-indexed-quad</string>
+					<key>Name</key>
+					<string>indexedquad</string>
+					<key>What</key>
+					<string>A square made of two triangles. Instead of six corner points, the app writes the four different ones once, and a list of six numbers that says which point each corner of the triangles is: 1, 3, 2 and then 3, 0, 2. The GPU reads that list from memory and fetches the points in its order. The corners have their own colours, with seed 1 red (upper left), green (upper right), blue (lower left) and red (lower right), and the GPU blends them across the square.</string>
+					<key>Why</key>
+					<string>Real 3D shapes are made of thousands of triangles that share their corners. Listing each corner once and naming it by number saves memory and lets the GPU reuse work. Nearly every OpenGL program draws this way.</string>
+					<key>Failure</key>
+					<string>A wrong shape, or only one triangle: the numbers were read wrongly or not used. Wrong colours at the corners: the numbers were used in the wrong order. The driver refuses a list that does not lie inside the program's own memory; a refusal is shown as an error and not as a picture. Yellow pixels are within the allowed difference of one step.
+
+This test needs XenosGPU with the index check; older ones refuse it.</string>
+					<key>Seed</key>
+					<string>Each seed gives other corner colours and another order of the points in memory. Seed 0 and 1 use ChatGPT's order and colours.</string>
+				</dict>
+				<dict>
+					<key>Title</key>
+					<string>Render to texture</string>
+					<key>Checks</key>
+					<string>Draw into a texture, then use it in a second draw</string>
+					<key>Step</key>
+					<string>2.2</string>
+					<key>Source</key>
+					<string>gpu-render-texture</string>
+					<key>Name</key>
+					<string>texturepass</string>
+					<key>What</key>
+					<string>A picture is drawn in two steps. First the GPU draws a square whose four corners have their own colours, red, green, blue and red with seed 1, and copies it to memory. Then it uses that copy as a texture and draws the square again on a second target, mirrored left to right. The copied square is checked in the same run. The app shows the second step.</string>
+					<key>Why</key>
+					<string>Effects such as shadows, blurred windows, reflections and the pieces a window system composes are drawn this way: first into a picture, then that picture into the next one.</string>
+					<key>Failure</key>
+					<string>The second square plain or unmirrored: the copy was not used as a texture. A different picture than the first square: it was read from the wrong place, or the GPU still used old texture data. A first square with wrong colours: the first step failed, and the app then shows that square instead. Yellow pixels are within the allowed difference of one step.
+
+ChatGPT's version of this test draws the first square with a list of corner numbers, which this driver refuses today. Here the same two triangles are drawn from six corner points, so that list is not tested. The test called Indexed quad is reserved for it.</string>
+					<key>Seed</key>
+					<string>Each seed gives four other corner colours. Seed 0 and 1 are red, green, blue and red.</string>
+				</dict>
+				<dict>
+					<key>Title</key>
+					<string>Overlapping textures</string>
+					<key>Checks</key>
+					<string>Several textured layers in the correct order</string>
+					<key>Step</key>
+					<string>2.2</string>
+					<key>Source</key>
+					<string>gpu-texture-composite</string>
+					<key>Name</key>
+					<string>overlap</string>
+					<key>What</key>
+					<string>Two textured squares are drawn, one opaque, then a see-through one on top that covers part of it. Both textures are made of small coloured blocks, and the blocks of the second one have a different see-through share from block to block (a quarter or three quarters). The GPU mixes each pixel of the second square with what lies below it. A second picture is checked too, without showing it: the second square drawn again without mixing.</string>
+					<key>Why</key>
+					<string>Windows, icons and menus are textures on top of one another. The GPU must draw the layers in the right order and mix them correctly wherever they overlap.</string>
+					<key>Failure</key>
+					<string>The overlap shows only the upper or only the lower square: the mixing was off, or the order is wrong. Blocks in the wrong place: the textures were read in the wrong layout. Wrong colours in the mixed blocks only: the mixing is wrong. Yellow pixels are within the allowed difference of one step. If the main picture is right but the second one is not, the app shows the second one.</string>
+					<key>Seed</key>
+					<string>Each seed gives other block colours. Seed 0 and 1 use ChatGPT's blocks.</string>
+				</dict>
+			</array>
+		</dict>
+		<dict>
+			<key>Group</key>
+			<string>App submission</string>
+			<key>About</key>
+			<string>A program hands the GPU its own data (textures, corner points) and asks for a drawing.</string>
+			<key>Tests</key>
+			<array>
+				<dict>
+					<key>Title</key>
+					<string>Textured quad</string>
+					<key>Checks</key>
+					<string>An app asks for a draw and gets the result</string>
+					<key>Step</key>
+					<string>2.2</string>
+					<key>Source</key>
+					<string>gpu-user-quad (kXenosQuadSubmit)</string>
+					<key>Name</key>
+					<string>appquad</string>
+					<key>What</key>
+					<string>The app writes a small texture of coloured blocks into GPU memory, asks the driver to draw one square with it, waits, and reads the picture back. The square covers 16 by 16 pixels and shows the 16 by 16 texture, one texel per pixel.</string>
+					<key>Why</key>
+					<string>This is the whole way a program uses the GPU: data into memory, commands to the driver, a picture back. The rest of the graphics driver does the same thing with more kinds of data.</string>
+					<key>Failure</key>
+					<string>No square: the draw did not happen. The square in the wrong place: the corner positions were wrong. Wrong colours or shuffled blocks: the texture was laid out or read differently from what we assume. Every pixel must be exactly right here.
+
+ChatGPT's kernel driver had its own method for this test and built the GPU commands itself. Here the app builds the commands and the driver checks them before the GPU runs them.</string>
+					<key>Seed</key>
+					<string>The seed chooses one of two textures. Seed 0 and 1 use the first.</string>
+				</dict>
+				<dict>
+					<key>Title</key>
+					<string>Texture upload</string>
+					<key>Checks</key>
+					<string>App texture data reaches the GPU byte for byte</string>
+					<key>Step</key>
+					<string>2.2</string>
+					<key>Source</key>
+					<string>gpu-quad-upload (kXenosQuadUpload)</string>
+					<key>Name</key>
+					<string>appupload</string>
+					<key>What</key>
+					<string>The app writes a 16 by 16 texture of random colours into GPU memory, draws it on a square, and checks that every one of the 256 colours arrives on the screen side unchanged, in the right place. Random colours make any mix-up visible.</string>
+					<key>Why</key>
+					<string>Every picture, icon, letter and video frame that the GPU shows is a texture that a program wrote. Wrong colours or a single shifted byte would show up as garbage everywhere.</string>
+					<key>Failure</key>
+					<string>Single wrong pixels: some data did not arrive. The whole picture scrambled in blocks: the tiled memory layout is wrong. Red and blue swapped: the colour order is wrong. Every pixel must be exactly right here.
+
+ChatGPT's kernel driver had its own method for this test and built the GPU commands itself. Here the app builds the commands and the driver checks them before the GPU runs them.</string>
+					<key>Seed</key>
+					<string>Each seed gives another random texture.</string>
+				</dict>
+				<dict>
+					<key>Title</key>
+					<string>Vertex and UV upload</string>
+					<key>Checks</key>
+					<string>App geometry and texture coordinates</string>
+					<key>Step</key>
+					<string>2.2</string>
+					<key>Source</key>
+					<string>gpu-quad-geometry (kXenosQuadUploadGeometry)</string>
+					<key>Name</key>
+					<string>appgeometry</string>
+					<key>What</key>
+					<string>The app also chooses the shape: where the square's corners lie, which part of the texture it shows, and whether it is mirrored. With seed 1 the square is wide, stretched to twice the width, and shows the texture mirrored left to right. The GPU must map each pixel to the right texel.</string>
+					<key>Why</key>
+					<string>Windows, images and sprites are all rectangles with a part of a texture on them, stretched or flipped as needed. This test covers the arithmetic for all of it.</string>
+					<key>Failure</key>
+					<string>The right texture in the wrong place: the corner positions are wrong. Mirrored or shifted contents: the texture coordinates are wrong. A half-texel shift shows as rows or columns of wrong pixels. Every pixel must be exactly right here.
+
+ChatGPT's kernel driver had its own method for this test and built the GPU commands itself. Here the app builds the commands and the driver checks them before the GPU runs them.</string>
+					<key>Seed</key>
+					<string>Each seed gives another rectangle, another part of the texture, another scale of 1, 2 or 4 in each direction, and another mirroring.</string>
+				</dict>
+				<dict>
+					<key>Title</key>
+					<string>Rotation</string>
+					<key>Checks</key>
+					<string>A non-axis-aligned quad, sampled correctly</string>
+					<key>Step</key>
+					<string>2.2</string>
+					<key>Source</key>
+					<string>gpu-quad-rotate (kXenosQuadUploadRotated)</string>
+					<key>Name</key>
+					<string>approtate</string>
+					<key>What</key>
+					<string>The square is turned by 45 degrees, so its corners no longer line up with the pixel grid. With seed 1 it is the diamond you see, drawn with a mirrored part of the texture. The GPU works out which pixels lie inside and which texel each of them shows.</string>
+					<key>Why</key>
+					<string>Rotated windows, the Exposé and Dock animations, and 3D in general need shapes that are not straight up and down.</string>
+					<key>Failure</key>
+					<string>A diamond with ragged or missing edges: the rule for which pixels belong to the shape differs. Right shape but wrong pixels inside: the texture coordinates are not turned correctly. Every pixel must be exactly right here.
+
+ChatGPT's kernel driver had its own method for this test and built the GPU commands itself. Here the app builds the commands and the driver checks them before the GPU runs them.</string>
+					<key>Seed</key>
+					<string>Each seed gives another size, scale, texture part, mirroring and position, turned to the left or the right.</string>
+				</dict>
+				<dict>
+					<key>Title</key>
+					<string>Two quads in one submission</string>
+					<key>Checks</key>
+					<string>Several draws in one command buffer</string>
+					<key>Step</key>
+					<string>2.2</string>
+					<key>Source</key>
+					<string>gpu-quad-batch (kXenosQuadUploadBatch)</string>
+					<key>Name</key>
+					<string>appbatch</string>
+					<key>What</key>
+					<string>One command buffer contains two draws. With seed 1 the second square, drawn at twice the size with a part of its texture, overlaps the first and covers it there. The order of the two draws decides what is on top.</string>
+					<key>Why</key>
+					<string>Real programs send many draws at once, because one driver call per draw is slow. The GPU has to execute them in the order in which they were written.</string>
+					<key>Failure</key>
+					<string>Only one square: a draw was lost. The wrong square on top in the overlap: the order was not kept. Every pixel must be exactly right here.
+
+ChatGPT's kernel driver had its own method for this test and built the GPU commands itself. Here the app builds the commands and the driver checks them before the GPU runs them.</string>
+					<key>Seed</key>
+					<string>Each seed gives another layout, overlapping, apart or with a turned square, and another order. Seed 0 and 1 overlap as described.</string>
+				</dict>
+			</array>
+		</dict>
+		<dict>
+			<key>Group</key>
+			<string>Batched rendering</string>
+			<key>About</key>
+			<string>Many draws in one batch, with the per-pixel tests that decide where drawing lands.</string>
+			<key>Tests</key>
+			<array>
+				<dict>
+					<key>Title</key>
+					<string>Blending, batched</string>
+					<key>Checks</key>
+					<string>Per-pixel alpha, tolerance ±1</string>
+					<key>Step</key>
+					<string>2.2</string>
+					<key>Source</key>
+					<string>gpu-quad-batch-blend</string>
+					<key>Name</key>
+					<string>blend</string>
+					<key>What</key>
+					<string>The GPU draws two squares, one over the other, and mixes the second, see-through one with what is already there. The mixing rule is called source over: new colour times its strength plus old colour times the rest. The picture is 32 x 32 pixels, magnified. Two squares with random coloured textures, 16 x 16 pixels each, lie on the green background; the second one is see-through, with two strengths in a checkerboard.</string>
+					<key>Why</key>
+					<string>Nearly everything on a modern desktop is see-through somewhere: window shadows, the Dock, menus, smooth text edges. If the mixing is wrong, shadows look too dark, edges look jagged or colours shift. Quartz Extreme blends every window this way.</string>
+					<key>Failure</key>
+					<string>Colours in the overlap wrong by more than one step: the mixing formula or its rounding is off. The second square solid: blending was not on. A different background: the first square was mixed too. Yellow pixels in the difference picture are within the allowed difference of one step.</string>
+					<key>Seed</key>
+					<string>Each seed gives other textures. ChatGPT's test checked one seed; these passed 1,000 on this console.</string>
+				</dict>
+				<dict>
+					<key>Title</key>
+					<string>Scissor</string>
+					<key>Checks</key>
+					<string>Drawing clipped to a rectangle</string>
+					<key>Step</key>
+					<string>2.2</string>
+					<key>Source</key>
+					<string>gpu-quad-batch-scissor</string>
+					<key>Name</key>
+					<string>quadscissor</string>
+					<key>What</key>
+					<string>The same two squares, but the second may only be drawn inside a rectangle (13 to 24 across, 11 to 23 down), the scissor. The rest of it is cut off.</string>
+					<key>Why</key>
+					<string>A window that is partly covered must not draw over its neighbour. The scissor is the fastest way to say 'only here', and the desktop uses it all the time, for example while scrolling.</string>
+					<key>Failure</key>
+					<string>Pixels of the second square outside the rectangle: the scissor was ignored. Missing pixels inside it: the rectangle is off by one, which is the classic scissor bug.</string>
+					<key>Seed</key>
+					<string>Each seed gives other textures. ChatGPT's test checked one seed; these passed 1,000 on this console.</string>
+				</dict>
+				<dict>
+					<key>Title</key>
+					<string>Stencil</string>
+					<key>Checks</key>
+					<string>A mask decides where drawing lands</string>
+					<key>Step</key>
+					<string>2.2</string>
+					<key>Source</key>
+					<string>gpu-quad-batch-stencil (and retry)</string>
+					<key>Name</key>
+					<string>stencil</string>
+					<key>What</key>
+					<string>Before the second square, the GPU stamps two small rectangles into an invisible buffer, the stencil. Then the second square is drawn only where the stamp is. Nothing is drawn to the screen while stamping: the colour output is switched off.</string>
+					<key>Why</key>
+					<string>The stencil is a cut-out shape of any form, not just a rectangle. Rounded window corners, clipped drawings and some effects use it.</string>
+					<key>Failure</key>
+					<string>The second square visible everywhere: the stencil test did nothing. Visible nowhere: the stamp was not written. The stamp rectangles visible as colour: the colour output was not switched off.</string>
+					<key>Seed</key>
+					<string>Each seed gives other textures. ChatGPT's test checked one seed; these passed 1,000 on this console.</string>
+				</dict>
+				<dict>
+					<key>Title</key>
+					<string>Scissor and stencil</string>
+					<key>Checks</key>
+					<string>Both at once</string>
+					<key>Step</key>
+					<string>2.2</string>
+					<key>Source</key>
+					<string>gpu-quad-batch-scissor-stencil</string>
+					<key>Name</key>
+					<string>scissorstencil</string>
+					<key>What</key>
+					<string>Both at once: the second square appears only where the scissor rectangle and the stencil stamp overlap.</string>
+					<key>Why</key>
+					<string>Real drawing combines several clips. Each test alone can work while the combination fails, because they are decided at different points in the GPU.</string>
+					<key>Failure</key>
+					<string>Pixels where only one of the two allows drawing: the combination is wrong. A missing area where both allow it: one of them is too strict.</string>
+					<key>Seed</key>
+					<string>Each seed gives other textures. ChatGPT's test checked one seed; these passed 1,000 on this console.</string>
+				</dict>
+				<dict>
+					<key>Title</key>
+					<string>Depth with clipping</string>
+					<key>Checks</key>
+					<string>Depth test with geometry cut at the edges</string>
+					<key>Step</key>
+					<string>2.2</string>
+					<key>Source</key>
+					<string>gpu-quad-batch-depth</string>
+					<key>Name</key>
+					<string>depth</string>
+					<key>What</key>
+					<string>The first square has a depth that grows from left to right, like a ramp. The second lies at one depth, so it crosses the ramp at column 16. Left of it the first square is nearer and wins; right of it the second one shows, again cut by scissor and stencil.</string>
+					<key>Why</key>
+					<string>The depth buffer decides which surface is in front, pixel by pixel. Every 3D program depends on it. It also lives in the same on-chip memory (eDRAM) as the colours, so this checks that both fit and do not overwrite each other.</string>
+					<key>Failure</key>
+					<string>The second square in front left of column 16, or missing right of it: the depth test, the depth range or the depth clear is wrong. A ragged border: precision. Wrong colours anywhere: the depth and colour areas in the eDRAM may overlap.</string>
+					<key>Seed</key>
+					<string>Each seed gives other textures. ChatGPT's test checked one seed; these passed 1,000 on this console.</string>
+				</dict>
+				<dict>
+					<key>Title</key>
+					<string>Two-pass render to texture</string>
+					<key>Checks</key>
+					<string>The result of pass 1 is the texture of pass 2</string>
+					<key>Step</key>
+					<string>2.2</string>
+					<key>Source</key>
+					<string>gpu-quad-batch-render-texture</string>
+					<key>Name</key>
+					<string>rendertexture</string>
+					<key>What</key>
+					<string>The depth picture is drawn first and copied out of the eDRAM. Then the GPU uses that picture as a texture for a second square, mirrored left to right, and draws it into a new picture, which is what you see here.</string>
+					<key>Why</key>
+					<string>Quartz Extreme draws windows into pictures and then puts those pictures together. The GPU has to be able to use its own result as input at once, with the caches in order.</string>
+					<key>Failure</key>
+					<string>An old or empty picture as the texture: the cache was not cleared or the first pass had not finished. Not mirrored: the texture coordinates are wrong. A border missing: the resolve was too small.</string>
+					<key>Seed</key>
+					<string>Each seed gives other textures. ChatGPT's test checked one seed; these passed 1,000 on this console.</string>
+				</dict>
+			</array>
+		</dict>
+		<dict>
+			<key>Group</key>
+			<string>Filtering</string>
+			<key>About</key>
+			<string>How a texture looks when it is drawn larger, smaller or at an angle.</string>
+			<key>Tests</key>
+			<array>
+				<dict>
+					<key>Title</key>
+					<string>Bilinear</string>
+					<key>Checks</key>
+					<string>Smooth magnification, tolerance ±3</string>
+					<key>Step</key>
+					<string>2.2</string>
+					<key>Source</key>
+					<string>gpu-quad-batch-bilinear (and retry)</string>
+					<key>Name</key>
+					<string>bilinear</string>
+					<key>What</key>
+					<string>The same two-pass drawing as render to texture, but the second square is shifted by a quarter of a pixel, and the GPU blends the four nearest texels instead of taking one. That is bilinear filtering: smooth magnification.</string>
+					<key>Why</key>
+					<string>Without it, a picture drawn larger or moved by part of a pixel looks blocky or shimmers. Every zoom and every smooth animation uses it.</string>
+					<key>Failure</key>
+					<string>Whole pixels without any blending: the filter is off. Differences of more than two steps: the weights or the rounding differ. Yellow pixels are within the allowed difference.
+
+A thing found with this test on this console: the GPU draws a square as two triangles and uses slightly different weights in them, the programmed ones below the diagonal and one step of 1/64 less above it. The reference picture follows that.</string>
+					<key>Seed</key>
+					<string>Each seed gives other textures.</string>
+				</dict>
+				<dict>
+					<key>Title</key>
+					<string>Mip levels 0 and 1</string>
+					<key>Checks</key>
+					<string>The smaller copy of a texture is used at a distance</string>
+					<key>Step</key>
+					<string>2.2</string>
+					<key>Source</key>
+					<string>gpu-quad-batch-mipmap</string>
+					<key>Name</key>
+					<string>mipmap</string>
+					<key>What</key>
+					<string>First the GPU draws the depth picture. Then it makes a half-size copy of it in a mip page. Two squares are drawn from the two sizes: the upper-left one is shown at half the size and takes its texels from the small copy, the lower-right one is shown at the original size and takes them from the big copy. The GPU chooses the copy by itself, from how large the square is on screen.</string>
+					<key>Why</key>
+					<string>Without mip levels, a big texture drawn small flickers and sparkles, because the GPU skips most of its texels. With them it uses a smaller copy that was prepared beforehand. Windows that shrink into the Dock, zoomed out pages and 3D floors all use this.</string>
+					<key>Failure</key>
+					<string>The upper-left square shows every second texel of the big copy: the small copy was not used. Wrong colours in it: the small copy is wrong or was read from the wrong place. A different square at the lower right: the GPU chose the small copy where it should use the big one.</string>
+					<key>Seed</key>
+					<string>Each seed gives other textures.</string>
+				</dict>
+				<dict>
+					<key>Title</key>
+					<string>Trilinear</string>
+					<key>Checks</key>
+					<string>Blending between mip levels</string>
+					<key>Step</key>
+					<string>2.2</string>
+					<key>Source</key>
+					<string>gpu-quad-batch-trilinear (and retry, seed 67)</string>
+					<key>Name</key>
+					<string>trilinear</string>
+					<key>What</key>
+					<string>The same two copies, drawn in three strips, with the smooth bilinear filter. The left strip uses the big copy, the right strip the small copy, and the middle strip the halfway mix of both, selected by a bias of 0, half and one level. That mix is trilinear filtering: smooth from one mip level to the next.</string>
+					<key>Why</key>
+					<string>With plain mip levels the picture can jump visibly where the GPU changes from one copy to the next. Trilinear filtering hides that jump, for example while a page is zoomed.</string>
+					<key>Failure</key>
+					<string>The middle strip equal to the left or the right one: the levels are not mixed. Differences of more than two steps: the weights or the rounding differ. Yellow pixels are within the allowed difference.
+
+Found with this test on this console: the GPU uses exactly the programmed weights here. The older reference had a correction that does not apply to this shape and passed only because its limit was loose.</string>
+					<key>Seed</key>
+					<string>Each seed gives other textures.</string>
+				</dict>
+				<dict>
+					<key>Title</key>
+					<string>Anisotropic</string>
+					<key>Checks</key>
+					<string>Sharp textures at a slanted angle (stripes kept)</string>
+					<key>Step</key>
+					<string>2.2</string>
+					<key>Source</key>
+					<string>gpu-quad-batch-anisotropic</string>
+					<key>Name</key>
+					<string>anisotropic</string>
+					<key>What</key>
+					<string>Two tilted strips show the same picture of thin blue and pink stripes, squeezed strongly in one direction. The left one uses normal filtering and turns an even purple, because the stripes run together. The right one uses 16 times anisotropic filtering, which takes several samples along the long direction, so the stripes stay apart.</string>
+					<key>Why</key>
+					<string>Floors, roads and walls seen at a slant get blurred by normal filtering. Anisotropic filtering keeps them sharp. A driver has to pass the setting on correctly; it is one of the most visible quality settings.</string>
+					<key>Failure</key>
+					<string>The right strip plain purple too: the setting had no effect. The left strip showing stripes: filtering is off, or the small copy is not used. Stripes that are only faintly visible: too few samples.
+
+The right strip is normally yellow in the Difference picture: the stripes do not reach their full colours exactly, which the test allows.</string>
+					<key>Seed</key>
+					<string>The seed changes only the first drawing, not the strips.</string>
+				</dict>
+			</array>
+		</dict>
+		<dict>
+			<key>Group</key>
+			<string>Presentation</string>
+			<key>About</key>
+			<string>Pictures that change over time, and showing finished frames on the screen.</string>
+			<key>Tests</key>
+			<array>
+				<dict>
+					<key>Title</key>
+					<string>Moving texture</string>
+					<key>Checks</key>
+					<string>A texture moved every frame, animated in the window</string>
+					<key>Step</key>
+					<string>2.2</string>
+					<key>Source</key>
+					<string>gpu-moving-composite</string>
+					<key>Name</key>
+					<string>moving</string>
+					<key>What</key>
+					<string>Two textured squares, one solid and one see-through, slide past each other, 16 pixels one way and 16 back, and mix where they overlap. Each run draws two frames, the previous one and the current one, and checks every pixel of both. The seed is the number of the frame. Turn on Repeat and the picture moves by itself.</string>
+					<key>Why</key>
+					<string>Moving windows, scrolling and animations are the same thing: the GPU redraws everything at a new position, frame after frame, and must never show a frame that is half old.</string>
+					<key>Failure</key>
+					<string>The current frame equal to the previous one: the new positions did not reach the GPU. Squares in the wrong place: the corner positions are wrong. Blocks in the wrong place inside a square: the texture was read wrongly. Yellow pixels are within the allowed difference of one step, in the see-through square. If the current frame is right but the previous one is not, the app shows the previous one.
+
+ChatGPT's version moved the squares over the desktop itself and read the screen memory. Programs may not draw there with this driver, so the squares move on a test target and the screen is not tested.</string>
+					<key>Seed</key>
+					<string>The seed modulo 32 is the frame. Seeds 0 to 31 use ChatGPT's textures, and every 32 seeds the textures change.</string>
+				</dict>
+				<dict>
+					<key>Title</key>
+					<string>Double-buffered flips</string>
+					<key>Checks</key>
+					<string>In the window: frames paced by VBlank. On the screen itself: with 1.6</string>
+					<key>Step</key>
+					<string>1.6</string>
+					<key>Source</key>
+					<string>gpu-vblank-flips, gpu-vblank-retry</string>
+					<key>WaitsForTask</key>
+					<string>B-09</string>
+					<key>WaitsFor</key>
+					<string>This test needs flips paced by the screen's vertical blank. XenosGPU has no flips yet: roadmap task B-09 (frame pacing) brings the wait for the vertical blank first, then the flips. The test becomes runnable with them.</string>
+				</dict>
+				<dict>
+					<key>Title</key>
+					<string>Triple-buffer queue</string>
+					<key>Checks</key>
+					<string>Queued flips in order, no dropped frame</string>
+					<key>Step</key>
+					<string>1.6</string>
+					<key>Source</key>
+					<string>gpu-vblank-queue</string>
+					<key>WaitsForTask</key>
+					<string>B-09</string>
+					<key>WaitsFor</key>
+					<string>This test needs a queue of flips paced by the vertical blank. It comes with roadmap task B-09 (frame pacing), after the double-buffered flips.</string>
+				</dict>
+			</array>
+		</dict>
+		<dict>
+			<key>Group</key>
+			<string>Driver</string>
+			<key>About</key>
+			<string>Tests of XenosGPU itself: that programs share the GPU safely and cannot reach memory that is not theirs.</string>
+			<key>Tests</key>
+			<array>
+				<dict>
+					<key>Title</key>
+					<string>Resolve clipped by the scissor</string>
+					<key>Checks</key>
+					<string>The scissor bounds what a resolve writes, as the address check assumes</string>
+					<key>Step</key>
+					<string>1.4</string>
+					<key>Source</key>
+					<string>address check (step 1.4)</string>
+					<key>Name</key>
+					<string>scissor</string>
+					<key>What</key>
+					<string>Not a picture test but a safety test of the driver. The GPU clears a 64 × 64 area, but a scissor rectangle limits the copy out of the eDRAM to the top-left 32 × 32 corner. The picture shows the whole 64 × 64 target at half size: green where the GPU wrote, grey where the memory still holds the test's marker.</string>
+					<key>Why</key>
+					<string>XenosGPU lets any program send commands to the GPU, so it must make sure that no program can make the GPU write outside the program's own memory, for example over the desktop or into the kernel. Its address check relies on the scissor really limiting the resolve. If the GPU wrote past the scissor, a program could overwrite memory it does not own.</string>
+					<key>Failure</key>
+					<string>Green beyond the top-left quarter: the scissor does not limit the copy, and the address check would be unsafe. No green at all: the resolve did not run.</string>
+					<key>Seed</key>
+					<string>The seed does not change this picture.</string>
+				</dict>
+				<dict>
+					<key>Title</key>
+					<string>Reused allocation</string>
+					<key>Name</key>
+					<string>reuse</string>
+					<key>Checks</key>
+					<string>One allocation cleared three times; another client's handle, another client's memory and a stale handle refused</string>
+					<key>Step</key>
+					<string>1.4b part 2</string>
+					<key>Source</key>
+					<string>gpu-reusable-surface (kXenosSurface*)</string>
+					<key>What</key>
+					<string>A program keeps one piece of GPU memory and draws into it three times, in three colours: the three bands of the picture. Then a second program (a second client of the driver) tries two things it must not be able to do: send commands with the first program's memory handle, and send its own commands that point at the first program's memory by its GPU address. Finally the first program frees its memory and tries its old handle again.</string>
+					<key>Why</key>
+					<string>Real programs reuse their buffers every frame, so memory has to work the hundredth time like the first. And because every program on the Mac shares one GPU, the driver must keep them apart: a program may only make the GPU read or write its own memory, and a handle stops working the moment its memory is freed. Otherwise a buggy or hostile program could read another window's contents or crash the system.</string>
+					<key>Failure</key>
+					<string>A band in the wrong colour: the reused memory kept old contents, or the GPU drew from stale data. A FAIL in the details for the foreign handle, the other program's memory or the stale handle is a hole in the driver's protection: one program could reach memory that is not its own.</string>
+					<key>Seed</key>
+					<string>Each seed gives three other colours.</string>
+				</dict>
+				<dict>
+					<key>Title</key>
+					<string>Shared drawable</string>
+					<key>Checks</key>
+					<string>A second process reads what the first one drew. XenosGPU has no memory shared between clients yet; it comes with the shared window surfaces</string>
+					<key>Step</key>
+					<string>4.4</string>
+					<key>Source</key>
+					<string>gpu-shared-drawable</string>
+					<key>WaitsForTask</key>
+					<string>G-02</string>
+					<key>WaitsFor</key>
+					<string>This test needs memory that two clients of XenosGPU share. The driver keeps every client's memory to itself today. Roadmap task G-02 (application surfaces) brings shared window surfaces, and with them this test.</string>
+				</dict>
+				<dict>
+					<key>Title</key>
+					<string>Several clients</string>
+					<key>Name</key>
+					<string>clients</string>
+					<key>Checks</key>
+					<string>Two processes draw at once: their results side by side, FIFO order, a client that exits is cleaned up.</string>
+					<key>Step</key>
+					<string>1.4b part 2</string>
+					<key>Source</key>
+					<string>gpu-multi-client (kXenosSurfaceEnqueue)</string>
+					<key>What</key>
+					<string>Four clients of the driver, each with its own memory, send a clear in their own colour, one right after the other, without waiting for each other. The picture shows each client's result in one quarter. The driver puts all batches into one queue for the GPU and gives each one a number, its fence; the numbers must come back in the order the batches were sent. Then three of the clients close without freeing their memory, the way a crashing program would, and the driver must give that memory back. Here the four clients are connections from this app; xenos-test stress does the same with separate processes.</string>
+					<key>Why</key>
+					<string>On a real desktop many programs use the GPU at the same time: the window server, a video player, a game. The driver has to share the GPU in order, keep each program's results apart, and clean up after programs that quit or crash. Otherwise results get mixed up, or the GPU memory slowly runs out.</string>
+					<key>Failure</key>
+					<string>A quarter in another client's colour: results got mixed between clients. Fences out of order: the queue is not first in, first out. Memory not freed: the driver leaks GPU memory whenever a program crashes.</string>
+					<key>Seed</key>
+					<string>Each seed gives four other colours.</string>
+				</dict>
+			</array>
+		</dict>
+		<dict>
+			<key>Group</key>
+			<string>2D</string>
+			<key>About</key>
+			<string>The operations a desktop needs most: copying rectangles, for example when a window moves or scrolls.</string>
+			<key>Tests</key>
+			<array>
+				<dict>
+					<key>Title</key>
+					<string>Copy</string>
+					<key>Checks</key>
+					<string>A rectangle copied by the GPU, pixel for pixel</string>
+					<key>Step</key>
+					<string>2.5</string>
+					<key>Source</key>
+					<string>gpu-fb-blit-surface, gpu-window-repaint</string>
+					<key>Name</key>
+					<string>copy</string>
+					<key>What</key>
+					<string>A rectangle of one picture is copied into another one by the GPU. Both pictures are made of small coloured blocks. The GPU reads the source as a texture, draws the part into its fast memory together with the part of the target that must stay, and writes the result back in blocks of 8 by 8 pixels. The app shows the target.</string>
+					<key>Why</key>
+					<string>Moving a window, showing a picture and redrawing part of the desktop are all copies. If the GPU does them, the processor is free and the desktop feels faster. It is the first step towards that.</string>
+					<key>Failure</key>
+					<string>The rectangle at the wrong place: the positions are wrong. Pixels outside the rectangle changed: the GPU wrote more than it should, or the rest of the blocks was not kept. The colours shifted or scrambled inside it: the source was read in the wrong layout. Every pixel must be exactly right, and the source must be unchanged; a wrong source counts as a failure too.</string>
+					<key>Seed</key>
+					<string>Each seed gives another rectangle, another size and other pictures. Seed 0 and 1 use a fixed rectangle.</string>
+				</dict>
+				<dict>
+					<key>Title</key>
+					<string>Overlapping copy (scroll)</string>
+					<key>Checks</key>
+					<string>A copy whose source and destination overlap, as when a window scrolls</string>
+					<key>Step</key>
+					<string>2.5</string>
+					<key>Source</key>
+					<string>gpu-window-batched-overlap, gpu-window-unarmed</string>
+					<key>Name</key>
+					<string>scroll</string>
+					<key>What</key>
+					<string>A picture is moved within itself, so that the source and the target of the copy overlap, as when a window scrolls. With seed 1 it moves up by 6 rows. The GPU first draws the whole moved part into its fast memory and only then writes it back, so nothing is overwritten before it has been read.</string>
+					<key>Why</key>
+					<string>Scrolling a window is the most common copy on a desktop. A program that copied in the wrong order would smear the picture instead of moving it.</string>
+					<key>Failure</key>
+					<string>The picture repeated or smeared along the direction of the move: the copy read pixels that it had already overwritten. The rest is as in Copy. Every pixel must be exactly right.</string>
+					<key>Seed</key>
+					<string>Each seed gives another rectangle and another direction and distance, always overlapping. Seed 0 and 1 move the picture up by 6 rows.</string>
+				</dict>
+				<dict>
+					<key>Title</key>
+					<string>Copy in tiles</string>
+					<key>Checks</key>
+					<string>A large region copied as several GPU submissions</string>
+					<key>Step</key>
+					<string>2.5</string>
+					<key>Source</key>
+					<string>gpu-window-tile-capture, gpu-window-full-region</string>
+					<key>Name</key>
+					<string>copytiles</string>
+					<key>What</key>
+					<string>A region of 240 by 240 pixels is copied in 16 pieces of 60 by 60, each as its own GPU job. The app queues all 16 without waiting in between and then waits for the last one. Pieces that touch share blocks of 8 by 8 pixels, which the jobs must treat in the right order. All 65,536 pixels of the target and the source are checked; the picture shows every eighth pixel.</string>
+					<key>Why</key>
+					<string>The GPU's fast memory is too small for big areas, and a window system splits big updates into pieces anyway. The jobs have to run one after another in the order they were queued, or the edges between pieces would be wrong.</string>
+					<key>Failure</key>
+					<string>Wrong pixels along the lines between the pieces: the jobs did not run in order, or a later job did not see the result of an earlier one. Pieces missing: a job was lost or refused.</string>
+					<key>Seed</key>
+					<string>Each seed gives other pictures. The pieces stay the same.</string>
+				</dict>
+			</array>
+		</dict>
+		<dict>
+			<key>Group</key>
+			<string>Compositor</string>
+			<key>About</key>
+			<string>The operations a compositing window system uses, each on random rectangles, colours and pictures: fills, see-through fills and copies, fades, stretches and source formats. Roadmap task C-07.</string>
+			<key>Tests</key>
+			<array>
+				<dict>
+					<key>Title</key>
+					<string>Fill</string>
+					<key>Checks</key>
+					<string>A rectangle filled with one colour, pixel for pixel</string>
+					<key>Step</key>
+					<string>C-07</string>
+					<key>Source</key>
+					<string>xenos_2d (step 2.5)</string>
+					<key>Name</key>
+					<string>fill2d</string>
+					<key>What</key>
+					<string>The GPU fills a rectangle of the target with one colour, as a desktop does for a window's background. The target is a picture of small coloured blocks; everything outside the rectangle must stay as it was.</string>
+					<key>Why</key>
+					<string>Filling is the commonest operation of a window system after copying. Every new or resized window starts with one.</string>
+					<key>Failure</key>
+					<string>Wrong colour inside the rectangle: the colour reached the GPU in the wrong order of channels. Changed pixels outside it: the GPU wrote more than it should. Every pixel must be exactly right.</string>
+					<key>Seed</key>
+					<string>Every seed gives another operation: other rectangles, colours and pictures. The tool test-2d runs 1,000 seeds of each on the host model.</string>
+				</dict>
+				<dict>
+					<key>Title</key>
+					<string>Blended fill</string>
+					<key>Checks</key>
+					<string>A see-through colour laid over a picture; one step of difference allowed</string>
+					<key>Step</key>
+					<string>C-07</string>
+					<key>Source</key>
+					<string>xenos_2d (step 2.5)</string>
+					<key>Name</key>
+					<string>blendfill2d</string>
+					<key>What</key>
+					<string>A colour that is partly see-through is laid over a rectangle of the target, as for a selection or a shadow. The GPU mixes it with the pixels underneath.</string>
+					<key>Why</key>
+					<string>Selections, highlights and shadows are see-through fills. The mix has to match what the processor would compute, or the desktop looks different with the GPU on.</string>
+					<key>Failure</key>
+					<string>Yellow pixels differ by one step and are allowed. Red pixels differ by more: the mix uses the wrong factor or the wrong order of channels.</string>
+					<key>Seed</key>
+					<string>Every seed gives another operation: other rectangles, colours and pictures. The tool test-2d runs 1,000 seeds of each on the host model.</string>
+				</dict>
+				<dict>
+					<key>Title</key>
+					<string>Blended copy</string>
+					<key>Checks</key>
+					<string>A picture with its own transparency copied over another; one step allowed</string>
+					<key>Step</key>
+					<string>C-07</string>
+					<key>Source</key>
+					<string>xenos_2d (step 2.5)</string>
+					<key>Name</key>
+					<string>blendcopy2d</string>
+					<key>What</key>
+					<string>A picture that carries its own transparency in every pixel is copied over the target and mixed with it, as for a window with a soft shadow or an icon.</string>
+					<key>Why</key>
+					<string>Icons, rounded window corners and shadows are pictures with transparency. They are drawn many times per frame.</string>
+					<key>Failure</key>
+					<string>Yellow pixels differ by one step and are allowed. Red pixels differ by more: the transparency was read from the wrong channel, or the mix is wrong. The source picture must stay unchanged.</string>
+					<key>Seed</key>
+					<string>Every seed gives another operation: other rectangles, colours and pictures. The tool test-2d runs 1,000 seeds of each on the host model.</string>
+				</dict>
+				<dict>
+					<key>Title</key>
+					<string>Faded copy</string>
+					<key>Checks</key>
+					<string>A picture copied at partial strength; two steps allowed</string>
+					<key>Step</key>
+					<string>C-07</string>
+					<key>Source</key>
+					<string>xenos_2d (step 4.3)</string>
+					<key>Name</key>
+					<string>fade2d</string>
+					<key>What</key>
+					<string>A picture is copied over the target at a partial strength that is the same for the whole rectangle, as when a window fades in or out.</string>
+					<key>Why</key>
+					<string>The Dock, menus and sheets fade. A fade is a blended copy with one more factor, and rounding twice may differ by up to two steps.</string>
+					<key>Failure</key>
+					<string>Yellow pixels differ by up to two steps and are allowed. Red pixels differ by more: the strength reached the GPU wrongly.</string>
+					<key>Seed</key>
+					<string>Every seed gives another operation: other rectangles, colours and pictures. The tool test-2d runs 1,000 seeds of each on the host model.</string>
+				</dict>
+				<dict>
+					<key>Title</key>
+					<string>Stretched copy</string>
+					<key>Checks</key>
+					<string>A picture copied to a larger or smaller size, nearest or filtered; eight steps allowed when filtered</string>
+					<key>Step</key>
+					<string>C-07</string>
+					<key>Source</key>
+					<string>xenos_2d C2 (step 4.3)</string>
+					<key>Name</key>
+					<string>stretch2d</string>
+					<key>What</key>
+					<string>A picture is copied to a rectangle of another size, either with the nearest pixel or smoothed by mixing four neighbours. The sizes are chosen so that no sample falls exactly between two pixels, where the GPU and the processor may round differently.</string>
+					<key>Why</key>
+					<string>The Dock's magnification, window miniaturising and scaled pictures are stretched copies.</string>
+					<key>Failure</key>
+					<string>Nearest copies must be exact. Smoothed ones may differ by eight steps, the tolerance agreed for filtering. Blocks at the wrong place: the scale or the start of the sampling is wrong.</string>
+					<key>Seed</key>
+					<string>Every seed gives another operation: other rectangles, colours and pictures. The tool test-2d runs 1,000 seeds of each on the host model.</string>
+				</dict>
+				<dict>
+					<key>Title</key>
+					<string>Source formats</string>
+					<key>Checks</key>
+					<string>Copies from pictures in four pixel formats, pixel for pixel</string>
+					<key>Step</key>
+					<string>C-07</string>
+					<key>Source</key>
+					<string>xenos_2d (step 2.5)</string>
+					<key>Name</key>
+					<string>formats2d</string>
+					<key>What</key>
+					<string>A picture stored in a plain (not tiled) layout in one of four formats, ARGB 8888, BGRA 8888, 565 or 1555, is copied into the target. The GPU must convert every format to the target's format.</string>
+					<key>Why</key>
+					<string>Programs hand the window system pictures in many formats. Converting them on the GPU saves the processor a pass over every pixel.</string>
+					<key>Failure</key>
+					<string>Wrong colours: the format was read with the wrong order or size of channels. Shifted rows: the row length of the plain layout is wrong. Every pixel must be exactly right.</string>
+					<key>Seed</key>
+					<string>Every seed gives another operation: other rectangles, colours and pictures. The tool test-2d runs 1,000 seeds of each on the host model.</string>
+				</dict>
+			</array>
+		</dict>
+	</array>
+</dict>
+</plist>

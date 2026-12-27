@@ -1,0 +1,10 @@
+kernel md5 def99c6ef0231ea3c2a627dd26201371 perfTrapHook 0x003639cc trap code 0x000a7d18
+K1 imports:      355
+K2 pass: no vector or floating-point instruction in the C and C++ parts
+twin: phase A ran 175 trapped 0 vecoff 0; phase B run, 700 records
+twin: phase A ran 175 trapped 0 vecoff 0; phase B run, 700 records
+MD5 (build/twin1.txt) = de89a10a990cea267a311b71df494dfd
+MD5 (build/twin2.txt) = de89a10a990cea267a311b71df494dfd
+K3 imports not defined in Tiger's kernel:        2
+K3 missing: __ZN15IORegistryEntry25_RESERVEDIORegistryEntry5Ev
+K3 missing: __ZN9IOService19_RESERVEDIOService3Ev

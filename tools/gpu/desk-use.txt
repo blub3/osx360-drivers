@@ -1,0 +1,96 @@
+# desk-use.txt: about 230 to 280 seconds of desktop use for desk-drive (B-03 by program; A-02's mixed scene)
+# Ends with every window it opened closed, TextEdit quit, the pointer parked at the right edge.
+# Finder windows go to the upper half (above y 500): the tiny scene's area near 300, 540 stays clear.
+osa tell application "Finder" to activate
+# section: the menu bar clock under a still pointer (B-02's open question: does a GPU update drawn under a pointer that does
+# not move lose the pointer from the screen surface?). The pointer rests on the clock's minutes (1835, 10 at 1920 x 1080);
+# the check is requested from second 57 on, so the update checked is the clock's minute change (about 90 x 22 pixels, under
+# the cap). A box near 1835, 10 in the GLD's log: the pointer is missing from the screen surface. Before "loop": the
+# wait (up to 60 s) does not lengthen the run, "until" counts from the start.
+move 1835 10 600
+sh n=0; while [ $(date +%S) -lt 57 ] && [ $n -lt 62 ]; do sleep 1; n=$((n+1)); done
+sh sudo touch /var/tmp/xenos-direct-check && sudo chown windowserver:windowserver /var/tmp/xenos-direct-check
+sleep 5000
+probe clock-under-it
+loop
+# section: pointer paths
+move 400 300 600
+move 1500 300 800
+move 1500 800 600
+move 400 800 800
+move 960 540 400
+# section: a Finder window, dragged by its title bar
+osa tell application "Finder" to make new Finder window
+osa tell application "Finder" to set bounds of front Finder window to {600, 120, 1200, 480}
+sleep 800
+drag 900 131 1300 181 1500
+drag 1300 181 900 131 1500
+# section: scrolling inside it
+move 900 350 300
+scroll -8
+scroll 8
+sleep 300
+probe after-scrolling-under-it
+# a direct check of the update drawn next, under the still pointer (a box at 900, 350 in the GLD's log: the pointer is
+# missing from the screen surface or the framebuffer; the probe above says which is in the framebuffer)
+sh sudo touch /var/tmp/xenos-direct-check && sudo chown windowserver:windowserver /var/tmp/xenos-direct-check
+scroll -1
+sleep 4000
+scroll 1
+# section: menus of the menu bar, each closed with escape
+click 18 11
+sleep 600
+key escape
+click 98 11
+sleep 600
+probe on-an-open-menu-title
+key escape
+click 175 11
+sleep 600
+key escape
+click 260 11
+sleep 600
+key escape
+# section: TextEdit, typing (the I-beam pointer over text)
+osa tell application "TextEdit" to activate
+osa tell application "TextEdit" to make new document
+osa tell application "TextEdit" to set bounds of front window to {1250, 120, 1800, 460}
+sleep 800
+click 1500 300
+type the quick brown fox jumps over the lazy dog
+key return
+type composite mode test line two
+move 1300 250 500
+move 1700 400 500
+osa tell application "TextEdit" to close every document saving no
+osa tell application "TextEdit" to quit
+sleep 2500
+# section: the Dock (along the bottom edge)
+move 700 1070 400
+move 1220 1070 2000
+move 960 900 300
+# section: three Finder windows, moved and closed
+osa tell application "Finder" to activate
+osa tell application "Finder" to make new Finder window
+osa tell application "Finder" to set bounds of front Finder window to {150, 100, 600, 420}
+osa tell application "Finder" to make new Finder window
+osa tell application "Finder" to set bounds of front Finder window to {700, 140, 1150, 460}
+osa tell application "Finder" to make new Finder window
+osa tell application "Finder" to set bounds of front Finder window to {1250, 100, 1700, 420}
+sleep 500
+drag 1475 111 1475 161 800
+drag 925 151 875 151 800
+drag 375 111 425 111 800
+osa tell application "Finder" to close front Finder window
+osa tell application "Finder" to close front Finder window
+osa tell application "Finder" to close front Finder window
+osa tell application "Finder" to close front Finder window
+# section: idle pointer circles
+move 960 300 300
+move 1100 400 300
+move 960 500 300
+move 820 400 300
+move 960 300 300
+until 225
+# section: end, pointer parked at the right edge
+move 1915 700 600

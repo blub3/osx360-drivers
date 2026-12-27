@@ -1,0 +1,42 @@
+/*
+ * fs-props.c (2026-12-26, gpusys; decision 67): reads numbers from XenosGPU's registry entry, for row 176's step
+ * "counters" (fs1-run.sh). Tiger's ioreg cannot: it has no -r, and with -l it stops at the IODTNVRAM entry before
+ * XenosGPU ("can't obtain properties", docs/gpusys-log.md). It only reads; it opens no GPU client.
+ *   fs-props KEY...    one line per key: "counter: KEY N", or "counter: KEY absent" / "counter: KEY not a number"
+ *   exit 0; 2 without XenosGPU or without a key.
+ * Build (G5): gcc-4.0 -arch ppc -mmacosx-version-min=10.4 -isysroot /Developer/SDKs/MacOSX10.4u.sdk -std=gnu99 -Wall \
+ *   -Wextra -Wl,-dead_strip_dylibs -o fs-props XenosGPU/test/fs-props.c -framework IOKit -framework CoreFoundation
+ *   (-dead_strip_dylibs drops the driver's unused libgcc_s: it then links only IOKit, CoreFoundation and libSystem,
+ *   as fs-test does)
+ */
+#include <stdio.h>
+#include <stdint.h>
+#include <IOKit/IOKitLib.h>
+#include <CoreFoundation/CoreFoundation.h>
+
+int main(int argc, char **argv) {
+  io_service_t service;
+  int i;
+  if (argc < 2) {
+    printf("usage: fs-props KEY...\n");
+    return 2;
+  }
+  service = IOServiceGetMatchingService(kIOMasterPortDefault, IOServiceMatching("XenosGPU"));
+  if (service == 0) {
+    printf("fs-props: no XenosGPU\n");
+    return 2;
+  }
+  for (i = 1; i < argc; i++) {
+    CFStringRef key = CFStringCreateWithCString(kCFAllocatorDefault, argv[i], kCFStringEncodingASCII);
+    CFTypeRef value = key != NULL ? IORegistryEntryCreateCFProperty(service, key, kCFAllocatorDefault, 0) : NULL;
+    SInt32 n = 0;                              /* XenosGPU publishes its numbers with 32 bits */
+    if (key != NULL) CFRelease(key);
+    if (value == NULL) printf("counter: %s absent\n", argv[i]);
+    else if (CFGetTypeID(value) == CFNumberGetTypeID() && CFNumberGetValue((CFNumberRef)value, kCFNumberSInt32Type, &n))
+      printf("counter: %s %lu\n", argv[i], (unsigned long)(uint32_t)n);
+    else printf("counter: %s not a number\n", argv[i]);
+    if (value != NULL) CFRelease(value);
+  }
+  IOObjectRelease(service);
+  return 0;
+}

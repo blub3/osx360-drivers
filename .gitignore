@@ -9,3 +9,7 @@ xcshareddata
 MacPPCKernelSDK
 /*.mkext
 /*.zip
+
+# Python byte code (a compiled file came into main by mistake on 2026-12-11)
+__pycache__/
+*.pyc

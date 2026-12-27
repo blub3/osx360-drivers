@@ -1,0 +1,6 @@
+crash logs: 12
+panic log: none
+HEALTH PASS
+crash logs: 12
+panic log: none
+HEALTH PASS

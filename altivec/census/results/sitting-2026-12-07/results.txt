@@ -1,0 +1,104 @@
+== G00
+T1 pass G00.ioreg: state "ready, nothing run (count 0)", range 0+0 A
+C1 pass: kextload exit 0, seconds: 1, SSH answers
+C2 C3 pass: "CensusState" = "ready, nothing run (count 0)", merge problems 0
+C4 pass: group 0, summary line found, 0 words trapped, 0 trap lines found, 0 lost, 0 disagree
+C5 pass: kextunload exit 0, AVCensus gone from kextstat
+G00 pass C1 C2 C5
+dmesg trap lines: 0
+== G01
+T1 pass G01.ioreg: state "done", range 0+4 A, CensusA 4200 and CensusB 67200 bytes
+C1 pass: kextload exit 0, seconds: 2, SSH answers
+C2 C3 pass: "CensusState" = "done", merge problems 0
+C4 pass: group 1, summary line found, 0 words trapped, 0 trap lines found, 0 lost, 0 disagree
+C5 pass: kextunload exit 0, AVCensus gone from kextstat
+G01 pass C1 C2 C5
+dmesg trap lines: 0
+== G02
+T1 pass G02.ioreg: state "done", range 4+3 A, CensusA 4200 and CensusB 67200 bytes
+C1 pass: kextload exit 0, seconds: 1, SSH answers
+C2 C3 pass: "CensusState" = "done", merge problems 0
+C4 pass: group 2, summary line found, 0 words trapped, 0 trap lines found, 0 lost, 0 disagree
+C5 pass: kextunload exit 0, AVCensus gone from kextstat
+G02 pass C1 C2 C5
+dmesg trap lines: 0
+== G03
+T1 pass G03.ioreg: state "done", range 7+10 A, CensusA 4200 and CensusB 67200 bytes
+C1 pass: kextload exit 0, seconds: 2, SSH answers
+C2 C3 pass: "CensusState" = "done", merge problems 0
+C4 pass: group 3, summary line found, 0 words trapped, 0 trap lines found, 0 lost, 0 disagree
+C5 pass: kextunload exit 0, AVCensus gone from kextstat
+G03 pass C1 C2 C5
+dmesg trap lines: 0
+== G04
+T1 pass G04.ioreg: state "done", range 17+5 A, CensusA 4200 and CensusB 67200 bytes
+C1 pass: kextload exit 0, seconds: 2, SSH answers
+C2 C3 pass: "CensusState" = "done", merge problems 0
+C4 pass: group 4, summary line found, 0 words trapped, 0 trap lines found, 0 lost, 0 disagree
+C5 pass: kextunload exit 0, AVCensus gone from kextstat
+G04 pass C1 C2 C5
+dmesg trap lines: 0
+== G05
+T1 pass G05.ioreg: state "done", range 22+20 A, CensusA 4200 and CensusB 67200 bytes
+C1 pass: kextload exit 0, seconds: 1, SSH answers
+C2 C3 pass: "CensusState" = "done", merge problems 0
+C4 pass: group 5, summary line found, 0 words trapped, 0 trap lines found, 0 lost, 0 disagree
+C5 pass: kextunload exit 0, AVCensus gone from kextstat
+G05 pass C1 C2 C5
+dmesg trap lines: 0
+== G06
+T1 pass G06.ioreg: state "done", range 42+18 A, CensusA 4200 and CensusB 67200 bytes
+C1 pass: kextload exit 0, seconds: 2, SSH answers
+C2 C3 pass: "CensusState" = "done", merge problems 0
+C4 pass: group 6, summary line found, 0 words trapped, 0 trap lines found, 0 lost, 0 disagree
+C5 pass: kextunload exit 0, AVCensus gone from kextstat
+G06 pass C1 C2 C5
+dmesg trap lines: 0
+== G07
+T1 pass G07.ioreg: state "done", range 60+23 A, CensusA 4200 and CensusB 67200 bytes
+C1 pass: kextload exit 0, seconds: 2, SSH answers
+C2 C3 pass: "CensusState" = "done", merge problems 0
+C4 pass: group 7, summary line found, 0 words trapped, 0 trap lines found, 0 lost, 0 disagree
+C5 pass: kextunload exit 0, AVCensus gone from kextstat
+G07 pass C1 C2 C5
+dmesg trap lines: 0
+== G08
+T1 pass G08.ioreg: state "done", range 83+22 A, CensusA 4200 and CensusB 67200 bytes
+C1 pass: kextload exit 0, seconds: 2, SSH answers
+C2 C3 pass: "CensusState" = "done", merge problems 0
+C4 pass: group 8, summary line found, 22 words trapped, 22 trap lines found, 0 lost, 0 disagree
+C5 pass: kextunload exit 0, AVCensus gone from kextstat
+G08 pass C1 C2 C5
+dmesg trap lines: 22
+== G09
+T1 pass G09.ioreg: state "done", range 105+28 A, CensusA 4200 and CensusB 67200 bytes
+C1 pass: kextload exit 0, seconds: 2, SSH answers
+C2 C3 pass: "CensusState" = "done", merge problems 0
+C4 pass: group 9, summary line found, 0 words trapped, 0 trap lines found, 0 lost, 0 disagree
+C5 pass: kextunload exit 0, AVCensus gone from kextstat
+G09 pass C1 C2 C5
+dmesg trap lines: 22
+== G10
+T1 pass G10.ioreg: state "done", range 133+16 A, CensusA 4200 and CensusB 67200 bytes
+C1 pass: kextload exit 0, seconds: 2, SSH answers
+C2 C3 pass: "CensusState" = "done", merge problems 0
+C4 pass: group 10, summary line found, 0 words trapped, 0 trap lines found, 0 lost, 0 disagree
+C5 pass: kextunload exit 0, AVCensus gone from kextstat
+G10 pass C1 C2 C5
+dmesg trap lines: 22
+== G11
+T1 pass G11.ioreg: state "done", range 149+26 A, CensusA 4200 and CensusB 67200 bytes
+C1 pass: kextload exit 0, seconds: 2, SSH answers
+C2 C3 pass: "CensusState" = "done", merge problems 0
+C4 pass: group 11, summary line found, 0 words trapped, 0 trap lines found, 0 lost, 0 disagree
+C5 pass: kextunload exit 0, AVCensus gone from kextstat
+G11 pass C1 C2 C5
+dmesg trap lines: 22
+== G12
+T1 pass G12.ioreg: state "done", range 0+175 B, CensusA 4200 and CensusB 67200 bytes
+C1 pass: kextload exit 0, seconds: 2, SSH answers
+C2 C3 pass: "CensusState" = "done", merge problems 0
+C4 pass: group 12, summary line found, 22 words trapped, 22 trap lines found, 0 lost, 0 disagree
+C5 pass: kextunload exit 0, AVCensus gone from kextstat
+G12 pass C1 C2 C5
+dmesg trap lines: 44

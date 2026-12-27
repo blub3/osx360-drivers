@@ -1,0 +1,94 @@
+rsvprobe format 1
+base mfvscr   0x10600604 g5=runs emu=mfvscr
+base mtvscr   0x10002644 g5=runs emu=mtvscr
+base vupkhpx  0x1060234E g5=runs emu=vupkhpx
+base vupklpx  0x106023CE g5=runs emu=vupklpx
+base dst      0x7C263AAC g5=runs emu=dst
+base dstt     0x7E263AAC g5=runs emu=dst
+base dstst    0x7C263AEC g5=runs emu=dstst
+base dststt   0x7E263AEC g5=runs emu=dstst
+base dss      0x7C20066C g5=runs emu=dss
+base dssall   0x7E00066C g5=runs emu=dss
+var mfvscr   bit11     0x10700604 g5=runs same emu=refuses
+var mfvscr   bit12     0x10680604 g5=runs same emu=refuses
+var mfvscr   bit13     0x10640604 g5=runs same emu=refuses
+var mfvscr   bit14     0x10620604 g5=runs same emu=refuses
+var mfvscr   bit15     0x10610604 g5=runs same emu=refuses
+var mfvscr   bit16     0x10608604 g5=runs same emu=refuses
+var mfvscr   bit17     0x10604604 g5=runs same emu=refuses
+var mfvscr   bit18     0x10602604 g5=runs same emu=refuses
+var mfvscr   bit19     0x10601604 g5=runs same emu=refuses
+var mfvscr   bit20     0x10600E04 g5=runs same emu=refuses
+var mfvscr   all       0x107FFE04 g5=runs same emu=refuses
+var mtvscr   bit6      0x12002644 g5=runs same emu=refuses
+var mtvscr   bit7      0x11002644 g5=runs same emu=refuses
+var mtvscr   bit8      0x10802644 g5=runs same emu=refuses
+var mtvscr   bit9      0x10402644 g5=runs same emu=refuses
+var mtvscr   bit10     0x10202644 g5=runs same emu=refuses
+var mtvscr   bit11     0x10102644 g5=runs same emu=refuses
+var mtvscr   bit12     0x10082644 g5=runs same emu=refuses
+var mtvscr   bit13     0x10042644 g5=runs same emu=refuses
+var mtvscr   bit14     0x10022644 g5=runs same emu=refuses
+var mtvscr   bit15     0x10012644 g5=runs same emu=refuses
+var mtvscr   all       0x13FF2644 g5=runs same emu=refuses
+var vupkhpx  bit11     0x1070234E g5=runs same emu=refuses
+var vupkhpx  bit12     0x1068234E g5=runs same emu=refuses
+var vupkhpx  bit13     0x1064234E g5=runs same emu=refuses
+var vupkhpx  bit14     0x1062234E g5=runs same emu=refuses
+var vupkhpx  bit15     0x1061234E g5=runs same emu=refuses
+var vupkhpx  all       0x107F234E g5=runs same emu=refuses
+var vupklpx  bit11     0x107023CE g5=runs same emu=refuses
+var vupklpx  bit12     0x106823CE g5=runs same emu=refuses
+var vupklpx  bit13     0x106423CE g5=runs same emu=refuses
+var vupklpx  bit14     0x106223CE g5=runs same emu=refuses
+var vupklpx  bit15     0x106123CE g5=runs same emu=refuses
+var vupklpx  all       0x107F23CE g5=runs same emu=refuses
+var dst      bit7      0x7D263AAC g5=runs same emu=refuses
+var dst      bit8      0x7CA63AAC g5=runs same emu=refuses
+var dst      bit31     0x7C263AAD g5=runs same emu=refuses
+var dst      all       0x7DA63AAD g5=runs same emu=refuses
+var dstt     bit7      0x7F263AAC g5=runs same emu=refuses
+var dstt     bit8      0x7EA63AAC g5=runs same emu=refuses
+var dstt     bit31     0x7E263AAD g5=runs same emu=refuses
+var dstt     all       0x7FA63AAD g5=runs same emu=refuses
+var dstst    bit7      0x7D263AEC g5=runs same emu=refuses
+var dstst    bit8      0x7CA63AEC g5=runs same emu=refuses
+var dstst    bit31     0x7C263AED g5=runs same emu=refuses
+var dstst    all       0x7DA63AED g5=runs same emu=refuses
+var dststt   bit7      0x7F263AEC g5=runs same emu=refuses
+var dststt   bit8      0x7EA63AEC g5=runs same emu=refuses
+var dststt   bit31     0x7E263AED g5=runs same emu=refuses
+var dststt   all       0x7FA63AED g5=runs same emu=refuses
+var dss      bit7      0x7D20066C g5=runs same emu=refuses
+var dss      bit8      0x7CA0066C g5=runs same emu=refuses
+var dss      bit11     0x7C30066C g5=runs same emu=refuses
+var dss      bit12     0x7C28066C g5=runs same emu=refuses
+var dss      bit13     0x7C24066C g5=runs same emu=refuses
+var dss      bit14     0x7C22066C g5=runs same emu=refuses
+var dss      bit15     0x7C21066C g5=runs same emu=refuses
+var dss      bit16     0x7C20866C g5=runs same emu=refuses
+var dss      bit17     0x7C20466C g5=runs same emu=refuses
+var dss      bit18     0x7C20266C g5=runs same emu=refuses
+var dss      bit19     0x7C20166C g5=runs same emu=refuses
+var dss      bit20     0x7C200E6C g5=runs same emu=refuses
+var dss      bit31     0x7C20066D g5=runs same emu=refuses
+var dss      all       0x7DBFFE6D g5=runs same emu=refuses
+var dssall   bit7      0x7F00066C g5=runs same emu=refuses
+var dssall   bit8      0x7E80066C g5=runs same emu=refuses
+var dssall   bit11     0x7E10066C g5=runs same emu=refuses
+var dssall   bit12     0x7E08066C g5=runs same emu=refuses
+var dssall   bit13     0x7E04066C g5=runs same emu=refuses
+var dssall   bit14     0x7E02066C g5=runs same emu=refuses
+var dssall   bit15     0x7E01066C g5=runs same emu=refuses
+var dssall   bit16     0x7E00866C g5=runs same emu=refuses
+var dssall   bit17     0x7E00466C g5=runs same emu=refuses
+var dssall   bit18     0x7E00266C g5=runs same emu=refuses
+var dssall   bit19     0x7E00166C g5=runs same emu=refuses
+var dssall   bit20     0x7E000E6C g5=runs same emu=refuses
+var dssall   bit31     0x7E00066D g5=runs same emu=refuses
+var dssall   all       0x7F9FFE6D g5=runs same emu=refuses
+summary variants=78 g5_trap=0 g5_runs_same=78 g5_runs_differs=0 g5_other=0 emu_takes=0
+var selfchk  illegal   0x00000000 g5=trap SIGILL emu=refuses
+var selfchk  vD=5      0x10A00604 g5=runs differs:v3,v5 emu=takes
+selfcheck pass trap=1 differs=1
+bad=0

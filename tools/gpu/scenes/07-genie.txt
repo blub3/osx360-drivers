@@ -1,0 +1,11 @@
+# scene 7: minimise a window into the Dock and restore it
+osa tell application "Finder" to activate
+osa tell application "Finder" to make new Finder window
+osa tell application "Finder" to set bounds of front Finder window to {300, 150, 900, 500}
+sleep 1000
+osa tell application "Finder" to set collapsed of front Finder window to true
+sleep 2000
+osa tell application "Finder" to set collapsed of every Finder window to false
+sleep 2000
+osa tell application "Finder" to close front Finder window
+move 1915 700 200
