@@ -10,6 +10,10 @@
 #   brings the desktop back if it stops presenting); fs-test's process states once a second; system.log's XenosGPU lines
 #   of the run; WindowServer's PID before and after; the stall and hang lines of this boot.
 # - Health after (FS1_HEALTH, the frozen copy of row 176 by default); the row's criteria K1 to K6.
+#   span-run.sh --judge FILE: the criteria again on a saved span.txt (host only; nothing on the Xbox).
+# The kernel writes two "full screen test off" lines per attach: the display's (flipOff: "N flips, L late, F failed") and
+# the test's (fullScreenOff: "N presents, ... compared C, M mixed, S stale"); K4 and K5 read the test's. (The run of
+# 05:43 on 12-27 took the display's for K4 and counted both kinds for K5: a fault of this script, fixed after it.)
 # Results in gpu-work/gpusys-span (never committed). Fakes for the dry tests: FS1_SSH, FS1_DESK, FS1_OUT, FS1_HEALTH.
 set -u
 export LC_ALL=C
@@ -33,8 +37,15 @@ case $mode in
     echo "DRY: health ($HEALTH); K1 to K6 (queue row 216); remove $D; results in $OUT"
     exit 0;;
   --run) ;;
-  *) echo "usage: span-run.sh --dry | --run   (--run only when the desk is free)"; exit 2;;
+  --judge)
+    [ -f "${2:-}" ] || { echo "usage: span-run.sh --judge FILE"; exit 2; }
+    mkdir -p "$OUT" || exit 1
+    R=$OUT/span-judged.txt
+    grep -v -e '^PASS ' -e '^FAIL ' -e '^recorded: ' -e '^span: fs-test says' -e '^span run: ' "$2" > "$R"
+    echo "== judged again on the host $(date '+%Y-%m-%d %H:%M:%S') from $(basename "$2")" >> "$R";;
+  *) echo "usage: span-run.sh --dry | --run | --judge FILE   (--run only when the desk is free)"; exit 2;;
 esac
+if [ "$mode" = --run ]; then
 [ -f "$HEALTH" ] || { echo "SPAN STOP: no $HEALTH"; exit 1; }
 st=$("$DESK" status 2>&1)
 echo "$st" | grep -q 'quiet=yes' && { echo "SPAN STOP: a claim says quiet=yes"; echo "$st" | head -3; exit 1; }
@@ -93,13 +104,15 @@ EOT
 bash "$HEALTH" "$OUT/health.txt" > "$OUT/health.out" 2>&1
 grep -e 'HEALTH' -e 'crash logs' "$OUT/health.out" "$OUT/health.txt" 2>/dev/null | sed 's/^[^:]*://' | sort -u >> "$R"
 cat "$R"
+fi
 
 # The criteria (queue row 216).
 fail=0
 crit() { local label=$1 test=$2; if eval "$test"; then echo "PASS $label" | tee -a "$R"; else echo "FAIL $label" | tee -a "$R"; fail=1; fi; }
 count() { sed -n 's/^== counts: .*'"$1"' \([0-9]*\).*/\1/p' "$R" | head -1; }
 num() { sed -n "s/^span $1: \([0-9]*\) frames, \([0-9]*\) exact, \([0-9]*\) mismatched samples.*/\1 \2 \3/p" "$R" | head -1; }
-off1=$(grep -m1 'full screen test off (' "$R")
+off1=$(grep -m1 'full screen test off (.*): [0-9]* presents,' "$R")
+testoff=$(grep -c 'full screen test off (.*): [0-9]* presents,' "$R"); dispoff=$(grep -c 'full screen test off (.*): [0-9]* flips, [0-9]* late, [0-9]* failed' "$R")
 set -- $(num 'split (two submissions)'); sf=${1:-0} se=${2:-0} ss=${3:-x}
 set -- $(num 'c1 (one submission, the control)'); c1f=${1:-0} c1e=${2:-0}
 set -- $(num 'c2 (the left half overwritten between)'); c2f=${1:-0} c2e=${2:-0}
@@ -110,7 +123,7 @@ crit "K2 c1: a byte order found; 100 of 100 exact ($c1f, $c1e)" "grep -q '^span:
 crit "K3 c2: 100 of 100 exact, the overwrite seen ($c2f, $c2e)" "[ '$c2f' = 100 ] && [ '$c2e' = 100 ]"
 crit "K4 the kernel's compare, attach 1: 700 presents, compared 700, mixed 0, stale 0" "echo '$off1' | grep -q ': 700 presents, .* compared 700, 0 mixed, 0 stale;'"
 crit "K5 the run: 800 presented, nothing refused or failed, both detaches within 50 ms" "grep -q '^span: 800 frames presented of 800; refused 0, presents failed 0, wrong next buffer 0' $R && grep -q '^span: detach 1 0x00000000, .* detach 2 0x00000000, ' $R && grep -q '^span: the run complete; ' $R"
-crit "K5 the kernel: 2 attached, 2 off, 2 drain; no refusal, watchdog or forced way back" "[ '$(count attached)' = 2 ] && [ '$(count off)' = 2 ] && [ '$(count drain)' = 2 ] && [ '$(count refused)' = 0 ] && [ '$(count watchdog)' = 0 ] && [ '$(count forced)' = 0 ] && ! grep -q '^TIME LIMIT' $R"
+crit "K5 the kernel: 2 attached, 2 off (the test's; the display's $dispoff), 2 drain; no refusal, watchdog or forced way back" "[ '$(count attached)' = 2 ] && [ '$testoff' = 2 ] && [ '$(count drain)' = 2 ] && [ '$(count refused)' = 0 ] && [ '$(count watchdog)' = 0 ] && [ '$(count forced)' = 0 ] && ! grep -q '^TIME LIMIT' $R"
 crit "K6 no stall or hang line" "[ '$(count stall)' = 0 ] && [ '$(count hang)' = 0 ]"
 crit "K6 WindowServer the same ($ws)" "set -- $ws; [ \$# = 2 ] && [ \$1 = \$2 ]"
 crit "K6 health" "grep -q 'HEALTH PASS' $R"
