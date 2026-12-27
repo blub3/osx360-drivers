@@ -2153,6 +2153,15 @@ Reference `avmig/reference/g5-t6-n20000.txt` (34 lines, SHA-1 `76ba03c56f98bdcfb
 | R3 | The same for `b2b -yield` against `g5-yield.txt` |
 | R4 | Three copies of `avtest`, started together: each output's SHA-1 equals `reference/g5.txt.sha1` |
 
+**Results, 09:02 to 09:03 (load 2.4 to 2.6, `nice`d):**
+- R1: PASS, the difference named. `avtest` `dd5f33e7` (B1 to B3 pass), 0 warnings. `b2b` `46ec0183` is not the
+  recorded `ffcb0c80`, because `g5-build.txt` is from `8a78dfe` and `ec7d0e8` changed `b2b.c` after it. The G5's own
+  build of `ec7d0e8` (`b2b-tree`) is `46ec0183` too, with the same sources.
+- R2: PASS, cold 61 of 61 in all three copies, exit 0.
+- R3: PASS, yield 61 of 61 in all three, exit 0. 460 in the R3 proposal is its count of runs, not of lines.
+- R4: PASS, `avtest` SHA-1 `8f2e6b09…` in all three.
+- The document says so (`altivec/to-default`, K5).
+
 ## Next step
 
 - **2026-12-12, the Leopard count** (the lead, 13:38): done, see "AltiVec
@@ -2263,8 +2272,7 @@ Reference `avmig/reference/g5-t6-n20000.txt` (34 lines, SHA-1 `76ba03c56f98bdcfb
 
 - **2026-12-27 09:01, AltiVec to the default** (the lead, 08:48):
   - **AltiVec to the default** (`altivec/to-default` `e3d619d`), part 5 of the document, still mine and host only:
-    - the G5 references for three copies at once of `avtest`, cold and yield (K5; the cold and yield programs are on
-      `altivec/census-g14`, `altivec/b2b/`);
+    - the G5 references for three copies at once of `avtest`, cold and yield: done 09:03 (R1 to R4 PASS);
     - later, for D1 and D3: a comparison of Apple's vector libraries on fixed inputs, on the G5 with and without
       AltiVec.
   - `platform` decides on (a) and on composing K1; nothing of it is mine.
