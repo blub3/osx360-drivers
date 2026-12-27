@@ -10,6 +10,47 @@ and `xenos_types.h`, the archive's plist keys of the two Xenos kexts, and `docs/
 
 Newest first. Clock times from `date`.
 
+## 2026-12-27, 04:06 to 04:21: XenosGPU 0.0.6d10 (decision 73): the 64 KiB ring behind a key; XR64.MKE and XR32.MKE; rows 215 and 216
+
+- **The order:** decision 73, the lead's message of 04:06. Build the next development version as proposed in job 2b,
+  from clean, host only, not staged. Compose two archives from the same build, write the row, and write the `span` row
+  without building it.
+- **`shared:` `90b4aba`:** `kXenosCheckLimitWords` 7,680 → 15,360 in `XenosCommandCheck.h`, nothing else.
+  - gpu's `tools/gpu/test-command-check.c` needs no change: it expects the refusal at `kXenosCheckLimitWords + 1` by
+    the name. Host (gcc, -lm): 176 ok, PASS, the same lines as before except the refused count's detail.
+  - gpu's App GLD (`gpu/xenos-driver`, `xenos_gld_app_gpu.c:33`) sizes `kCommandBytes` by the constant, so it grows to
+    60 KiB at its next build.
+- **0.0.6d10** (`aae8514`, `a4042c0`). With the key `XenosGPURing64K`:
+  - the ring is 64 KiB at the GPU heap + 0x10000, aligned to its size (checked at the start);
+  - RB_CNTL's size field is set by the ring (12 or 13, `xenosRingSizeField`);
+  - the heap's reserved part is 128 KiB (`_heapReserved`); marker, vertices, fence, tiled input and boot mark keep their
+    places;
+  - the copy buffer is `xenosSubmitCeiling(ring)`, 60 KiB, and `XenosGPUSubmitWords` is 15,360;
+  - a kept start line names the ring, or why the key was refused (the heap too small, not aligned, or
+    XenosGPUTigerMemory); then the 32 KiB ring stays.
+  - Without the key every value is 0.0.6d9's, and no new line.
+  - The first build had two GCC 4.2 warnings from the compile-time check (two anonymous enums compared); fixed in
+    `a4042c0` by casts, with the same bytes.
+- **Host:** test-submit-limit 39 (new H4: the 64 KiB ring's limit, the fit from all 16,384 starts, size fields 12 and
+  13, RB_CNTL 0x0802000C unchanged for 32 KiB), test-full-screen 97, test-gs1-batch 6, test-fs-frame 21,
+  test-wait-again 9, and test-client-words 22 on the G5: all PASS. initDisplayState: 165 ring words.
+- **G5:** four clean builds (`r64-src`, `r64b-src`, then `r64c-src`, `r64d-src` after the fix) all give executable
+  `119482a14b5a91fa6001aa3fb89e1cbb`, 359,288 bytes, plist `b632f579`, version 0.0.6d10, 0 warnings after the fix. The
+  418 imports equal 0.0.6d8's, and there is no 64-bit division.
+- **Archives** (G5 `~/osx360-build/gpusys/r64/`), each XFT6.MKE (`c6a94100`) with only XenosGPU replaced by that build:
+  - `XR64.MKE` `2f095bc85b5122aece3072c2c9de1d33`, 507,296 bytes, plist `3291ab78`. Against XFT6: CFBundleVersion and
+    `XenosGPURing64K` true. Against XL3S also XenosGPUFullScreenTest and XenosGPUFullScreenUser.
+  - `XR32.MKE` `a6305be83dc8d5e8098a290f87564b02`, 507,296 bytes, plist `db878cee`. Against XFT6: CFBundleVersion only.
+  - G5 mkextunpack: 20 files and 10 executables each; only XenosGPU's two files differ; both hold the same executable.
+  - The names are free on the stick's list of 12-27 (473 files), in the queue, the desk log and the decisions.
+- **Tiger's checks:** `r64-part0.sh` (`8baab13`). Dry run 10 of 10 PASS; 4 planted faults FAIL where they should; the
+  remote script passes `bash -n`. The run waits for a free desk after gpu's rows (decision 73 (2)).
+- **probe-run.sh** (`dd765c4`) counts 0.0.6d10 as the time kind too.
+- **Queue (04:21):**
+  - row 215 (XR64 for a later sitting, P1 to P8, XR32 a boot later) replaces row 209;
+  - row 216 (`span`, not built; only if the 64 KiB ring fails, or on the lead's word).
+- Not staged. XFT7.MKE stays on the G5, unused. XMF2 is untouched.
+
 ## 2026-12-27, 03:58 to 04:05: job 2b: the submission's 7,680 words and a band over two submissions (decision 71 (2))
 
 - **The order:** the lead's message of 03:46, a design only, host only, no staging. The answer is in
@@ -1156,10 +1197,11 @@ main candidate XMF2) is proposed. Host only, by the lead's order of 03:29:
 2. Done (03:58): 0.0.6d9 `7d7c117`, XFT7.MKE `7f93cd49`, Tiger's check 9 of 9, row 209 (for a later sitting). When it
    is ordered: `fs7-steps.sh` from `fs6-steps.sh`, the refusal-line criterion in `fs1-run.sh` behind a flag, dry runs.
 3. Done (03:58): `sleep-probe` `075bc80f`, `probe-run.sh`, row 208 (no sitting; the lead's to order).
-4. Done (04:05): job 2b, the answer in `coordination/notes/gpu.md`. Proposed: the 64 KiB ring behind a key, at
-   15,360 words, in the next development version after 0.0.6d9; a build and a queue row only when the lead orders
-   them. Open: gpu's word on the split band and on its GLD's buffer sizes.
-5. Stand ready for gpu's questions. No Xbox look while another thread holds the desk.
+4. Done (04:05): job 2b, the answer in `coordination/notes/gpu.md`.
+5. Decision 73: 0.0.6d10 built (`119482a1`), XR64.MKE `2f095bc8` and XR32.MKE `a6305be8` composed, rows 215 and 216
+   written. Now: `r64-part0.sh --run` from a frozen copy on a free desk once gpu's rows 212 to 214 have run; then one
+   line to the lead with the hash of the `shared:` commit (`90b4aba`). Stop at a clean step by 06:30.
+6. Stand ready for gpu's questions. No Xbox look while another thread holds the desk.
 (c) is answered (18:40 entry). Its test build waits for the lead and for `gpu`'s reading of libGLSystem's bind type.
 
 Also open: fix `gs1-part0.sh`'s ioreg line for any repeat of part 0. Tiger's ioreg has no `-r` or `-d`, and it stops at
