@@ -79,8 +79,10 @@ void xenos_fragment_constants2(XenosCmd *cmd, const float environment[4], const 
    which the function's own count is read; the scale 1, 2 or 4; alpha: the alpha's part). 0: not taken (another function, a
    source TEXTUREn, an operand the part does not have, another scale). */
 uint32_t xenos_fragment_combine_part(uint32_t function, const uint32_t source[3], const uint32_t operand[3], uint32_t scale, int alpha);
-/* The shaders of keys with a COMBINE unit are built on first use and kept, XF_COMBINE_SHADERS of them; beyond that
-   xenos_fragment_shader gives NULL (the caller refuses) until this forgets them all (pointers given before are then void). */
+/* The shaders of keys with a COMBINE unit are built on first use and kept, XF_COMBINE_SHADERS of them; a key beyond that
+   takes the oldest one's place (gpu/combine-raster: the raster may ask for any number of keys), so a pointer holds until
+   XF_COMBINE_SHADERS other such keys were asked for: load it at once, as xenos_fragment_load_shaders does. This forgets
+   them all (pointers given before are then void). */
 void xenos_fragment_combine_reset(void);
 /* The constants of a key with a COMBINE unit (a whole group of 16 from 256, as the others): 0 unit 0's environment colour,
    2 unit 1's, 3 = (1, -1/2, 2, 4), 4 = (0, 0, 0, 0), 5 = 1 - unit 0's environment colour, 6 = 1 - unit 1's. The shaders

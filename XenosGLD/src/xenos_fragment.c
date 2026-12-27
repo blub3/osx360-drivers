@@ -299,7 +299,7 @@ static uint32_t combineStage(uint32_t *w, const CombineRegs *r, const uint32_t w
 enum { kCombineSlots = 72, kCombineAlu = 56 };
 typedef struct { XenosFragmentKey key; XenosShader shader; uint32_t words[3 * kCombineSlots]; } CombineEntry;
 static CombineEntry gCombine[XF_COMBINE_SHADERS];
-static uint32_t gCombineCount;
+static uint32_t gCombineCount, gCombineNext;       /* kept so far; where the next one goes once all are in use (the oldest) */
 
 static int buildCombine(uint32_t *w, XenosFragmentKey key, uint32_t *count) {
   uint32_t alu[3 * kCombineAlu], n = 0, result, i, execs, cfs, pairs, c = 0;
@@ -350,18 +350,23 @@ static const XenosShader *combineShader(XenosFragmentKey key) {
   uint32_t i, count;
   CombineEntry *e;
   for (i = 0; i < gCombineCount; i++) if (keyEqual(&gCombine[i].key, &key)) return &gCombine[i].shader;
-  if (gCombineCount == XF_COMBINE_SHADERS) return 0;
-  e = &gCombine[gCombineCount];
-  if (!buildCombine(e->words, key, &count)) return 0;
+  /* all in use: the oldest goes (the raster asks for a shader and loads it at once, and over a process's life it can ask for
+     any number of keys) */
+  e = &gCombine[gCombineCount < XF_COMBINE_SHADERS ? gCombineCount : gCombineNext];
+  if (!buildCombine(e->words, key, &count)) {
+    if (gCombineCount == XF_COMBINE_SHADERS) memset(&e->key, 0, sizeof e->key);   /* its words are spoilt: no key finds it */
+    return 0;
+  }
   e->key = key;
   e->shader.kind = XENOS_SHADER_PIXEL;
   e->shader.count = count;
   e->shader.words = e->words;
-  gCombineCount++;
+  if (gCombineCount < XF_COMBINE_SHADERS) gCombineCount++;
+  else gCombineNext = (gCombineNext + 1) % XF_COMBINE_SHADERS;
   return &e->shader;
 }
 
-void xenos_fragment_combine_reset(void) { gCombineCount = 0; }
+void xenos_fragment_combine_reset(void) { gCombineCount = gCombineNext = 0; }
 
 void xenos_fragment_constants_combine(XenosCmd *cmd, const float environment[4], const float environment1[4]) {
   static const float fixed[4] = {1.0f, -0.5f, 2.0f, 4.0f};

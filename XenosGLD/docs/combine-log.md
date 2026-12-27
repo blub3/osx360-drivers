@@ -69,13 +69,42 @@ sessions", brief 2.
 - Not done of the brief: the raster's block (no COMBINE key reaches the raster; it refuses COMBINE as before), so
   no COMBINE case in test-raster. It waits for gpu's answers (below).
 
+## 2026-12-27 18:56: the raster part as a proposal, on `gpu/combine-raster` (from 642f6da)
+
+The lead's word of 18:48 (the owner at 18:45: finished threads work on): the raster part on a branch of its own, with
+the smallest changes outside the brief's files that it needs; `gpu/combine` stays as it is. Every line outside the
+brief's files, and why (for gpu to take or redo):
+
+- `xenos_gld_state.h`, `XenosGLDRaster`: one field, `env1Words[9]`, before `clearDepth`. Why: GL_COMBINE on unit 1
+  needs unit 1's environment words 1 to 9 (31d8 + 0x7c + 4 on), and the state held only word 0 (`env1`). Why there
+  and not in `XenosGLDState`: `tools/gpu/raster-replay.c` (line 278) refuses a recording whose `XenosGLDState` word
+  count is not this tree's, but takes fewer words of `XenosGLDRaster`; the part before `clearDepth` is what
+  `xenos_gld_app.c` records. So recordings made before stay readable (the words read 0: unit 1's COMBINE refused in
+  the replay as it was in the run), and new recordings hold the words. The cost: a recording of this tree cannot be
+  read by an older raster-replay (it has 9 raster words more).
+- `xenos_gld_state.c`, `xenos_gld_read_raster`: one added line that reads those nine words.
+- `xenos_raster.c`, a new static function `combineWords` above `drawOne`: a unit's nine words into the key's two
+  (`xenos_fragment_combine_part` twice; the scales from their float bits). Why a function: the block uses it for
+  both units.
+- `xenos_raster.c`, the block that reads the environment into the key (the brief's block): where a unit's mode is
+  0x8570, the key's COMBINE words; a part xenos_fragment does not take refuses the drawing (XT_FORMAT, as before).
+- `xenos_raster.c`, one added line at the per-triangle level choice: a one-unit COMBINE key with a trilinear choice
+  is refused (XT_TRILINEAR), as two units refuse it two lines below. Why: there is no trilinear COMBINE shader, and
+  without the line such a batch would fail only at the build.
+- `xenos_raster.c`, `sendConstants`: for a key with a COMBINE unit, the constants 3, 5 and 6 into the group (4 stays
+  0). Why: the COMBINE shaders read them; the other keys' words are unchanged, so their command words are too.
+
+In the brief's own files on this branch: `xenos_fragment.c` keeps 64 COMBINE shaders and now gives the oldest one's
+place to a 65th key (on `gpu/combine` it gives NULL): the raster can meet any number of keys over a process's life.
+test-fragment's check of the limit follows (16,930 checks, one more).
+
+State at this commit: compiled on the host without a warning; test-fragment PASS, 16,930 checks, 0 failures.
+test-raster has not run on this commit yet, and has no COMBINE case yet.
+
 ## Next step
 
-(18:47) 1. gpu's answers to the five questions in `coordination/notes/gpu.md` ("gpu-combine, 2026-12-27"): the
-constants 3 to 6 in the raster's `sendConstants`, unit 1's nine other environment words in `XenosGLDState`, the
-model's program length (96 words; 5 of 1,200 two-unit shaders are longer and only checked), a clamp in the encoder,
-the new instruction shapes. 2. Then the raster's block: where `env[0] >> 16` is 0x8570, the key's two words by
-`xenos_fragment_combine_part` from `env[1]` to `env[9]` (scales 1.0, 2.0, 4.0), a refusal where a part gives 0; the
-same for unit 1; COMBINE cases in test-raster against the CPU path. 3. make-gld's 39 on the G5 (load below 1.5) and
-`XF_COMBINE_ALL=1` there. 4. Not started: trilinear with COMBINE, the sources TEXTUREn (crossbar), DOT3. 5. On the
-Xbox (gpu's sitting): a COMBINE quad by a check program, before anything depends on the shapes of question 5.
+(18:56, on `gpu/combine-raster`) COMBINE frames in test-raster against the CPU path; the three ways (plain,
+XR_STREAMS=1, XR_STREAMS=1 XR_SPLIT=600) with the old counts unchanged and the new on top. On the G5 a script waits
+for a load below 1.5 (every 2 minutes, 20 minutes at most) to run make-gld.sh from clean at `gpu/combine`'s tip
+642f6da and then `XF_COMBINE_ALL=1 test-fragment` (`~/osx360-build/combine/run.log`). Then, if time is left, DOT3
+and the crossbar sources. Open with gpu: the five questions in `coordination/notes/gpu.md`.

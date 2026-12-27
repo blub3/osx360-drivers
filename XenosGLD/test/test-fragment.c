@@ -550,17 +550,36 @@ static void combineTests(void) {
       b.mode = XF_ADD;
       expect(!xenos_fragment_known(b), "unit 0's ADD still not under a unit 1", 0, 0);
     }
-    /* the limit: XF_COMBINE_SHADERS kept, the next NULL, all there again after the reset */
+    /* the keeping: XF_COMBINE_SHADERS kept; three more take the three oldest ones' places, the others stay where they are;
+       a key that lost its place is built again, with the same words */
     xenos_fragment_combine_reset();
     {
-      unsigned made = 0, refused = 0;
+      unsigned made = 0, stayed = 0;
+      const XenosShader *at[XF_COMBINE_SHADERS + 3];
+      uint32_t first[3 * 72], firstCount = 0;
       for (uint32_t i = 0; i < XF_COMBINE_SHADERS + 3; i++) {
         XenosFragmentKey k = key;
         const uint32_t s3[3] = {sources[i & 3], sources[i >> 2 & 3], sources[i >> 4 & 3]};
         k.combine[0] = xenos_fragment_combine_part(0x8575, s3, opd, 1u << (i >> 6), 0);
-        if (xenos_fragment_shader(k)) made++; else refused++;
+        at[i] = xenos_fragment_shader(k);
+        if (at[i] && xenos_shader_valid(at[i])) made++;
+        if (i == 0 && at[0] && at[0]->count <= 3 * 72) { firstCount = at[0]->count; memcpy(first, at[0]->words, firstCount * 4); }
       }
-      expect(made == XF_COMBINE_SHADERS && refused == 3, "the limit of kept COMBINE shaders", made, refused);
+      for (uint32_t i = 3; i < XF_COMBINE_SHADERS; i++) {
+        XenosFragmentKey k = key;
+        const uint32_t s3[3] = {sources[i & 3], sources[i >> 2 & 3], sources[i >> 4 & 3]};
+        k.combine[0] = xenos_fragment_combine_part(0x8575, s3, opd, 1u << (i >> 6), 0);
+        if (xenos_fragment_shader(k) == at[i]) stayed++;
+      }
+      expect(made == XF_COMBINE_SHADERS + 3 && stayed == XF_COMBINE_SHADERS - 3 && at[XF_COMBINE_SHADERS] == at[0], "the kept COMBINE shaders: the oldest give way", made, stayed);
+      {
+        XenosFragmentKey k = key;
+        const uint32_t s3[3] = {sources[0], sources[0], sources[0]};
+        const XenosShader *again;
+        k.combine[0] = xenos_fragment_combine_part(0x8575, s3, opd, 1, 0);
+        again = xenos_fragment_shader(k);
+        expect(again && firstCount && again->count == firstCount && !memcmp(again->words, first, firstCount * 4), "a key that lost its place: built again, the same words", firstCount, 0);
+      }
       xenos_fragment_combine_reset();
       expect(xenos_fragment_shader(key) != NULL, "after the reset", 0, 0);
     }

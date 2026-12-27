@@ -527,6 +527,20 @@ XenosRasterReason xenos_raster_draw(XenosRaster *r, uint32_t slot, const uint8_t
   return why;
 }
 
+/* gpu-combine (2026-12-27, a proposal): a unit's GL_COMBINE environment as the fragment key's two words. w: the unit's
+   environment words 1 to 9 as GLEngine keeps them (xenos_gld_cpu.c reads the same): the two functions; three sources of the
+   colour and three of the alpha; three operands of each; the two scales as floats (1, 2 or 4). 0: a part xenos_fragment does
+   not take (the caller refuses the drawing). */
+static int combineWords(const uint32_t *w, uint32_t out[2]) {
+  const uint32_t sourceRGB[3] = {w[1] >> 16, w[1] & 0xffff, w[2] >> 16}, sourceAlpha[3] = {w[2] & 0xffff, w[3] >> 16, w[3] & 0xffff};
+  const uint32_t operandRGB[3] = {w[4] >> 16, w[4] & 0xffff, w[5] >> 16}, operandAlpha[3] = {w[5] & 0xffff, w[6] >> 16, w[6] & 0xffff};
+  const uint32_t scaleRGB = w[7] == 0x3f800000u ? 1u : w[7] == 0x40000000u ? 2u : w[7] == 0x40800000u ? 4u : 0u;
+  const uint32_t scaleAlpha = w[8] == 0x3f800000u ? 1u : w[8] == 0x40000000u ? 2u : w[8] == 0x40800000u ? 4u : 0u;
+  out[0] = xenos_fragment_combine_part(w[0] >> 16, sourceRGB, operandRGB, scaleRGB, 0);
+  out[1] = xenos_fragment_combine_part(w[0] & 0xffff, sourceAlpha, operandAlpha, scaleAlpha, 1);
+  return out[0] != 0 && out[1] != 0;
+}
+
 static XenosRasterReason drawOne(XenosRaster *r, uint32_t slot, const uint8_t *const *vertices, uint32_t count,
                                  const XenosGLDState *s, const XenosGLDRaster *rs, const XenosRasterUnit *unit) {
   XenosRasterVertex v[XR_MAX_VERTICES < 1024 ? XR_MAX_VERTICES : 1024];
@@ -593,6 +607,13 @@ static XenosRasterReason drawOne(XenosRaster *r, uint32_t slot, const uint8_t *c
     }
     if ((tr = xenos_texture_check(&info, &top)) != XT_OK) return refuseTexture(r, tr);
     xenos_texture_memo_start_cached(&memo, &info, unit->unitBias, &r->textureCache, &top);
+    if (s->env[0] >> 16 == XF_COMBINE) {        /* gpu-combine: unit 0's GL_COMBINE (batch.key is all 0 from the memset) */
+      const int fb = xenos_fragment_base(info.internal);
+      if ((b = xenos_texture_base(info.internal)) < 0 || fb < 0 || !combineWords(s->env + 1, batch.key.combine)) return refuseTexture(r, XT_FORMAT);
+      batch.key.mode = XF_COMBINE;
+      batch.key.base = (XenosFragmentBase)fb;
+      if (!two && !xenos_fragment_known(batch.key)) return refuseTexture(r, XT_FORMAT);
+    } else
     if ((b = xenos_texture_base(info.internal)) < 0 || !xenos_fragment_key(s->env[0] >> 16, info.internal, &batch.key))
       return refuseTexture(r, XT_FORMAT);
     textureBase = (XenosTextureBase)b;
@@ -605,6 +626,12 @@ static XenosRasterReason drawOne(XenosRaster *r, uint32_t slot, const uint8_t *c
       xenos_texture_read(unit->container1, &info1);
       if ((tr = xenos_texture_check(&info1, &top1)) != XT_OK) return refuseTexture(r, tr);
       xenos_texture_memo_start_cached(&memo1, &info1, unit->unitBias1, &r->textureCache, &top1);
+      if (s->env1 >> 16 == XF_COMBINE) {        /* gpu-combine: unit 1's GL_COMBINE, its words from the raster state */
+        const int fb = xenos_fragment_base(info1.internal);
+        if ((b = xenos_texture_base(info1.internal)) < 0 || fb < 0 || !combineWords(rs->env1Words, batch.key.combine1)) return refuseTexture(r, XT_FORMAT);
+        k1.mode = XF_COMBINE;
+        k1.base = (XenosFragmentBase)fb;
+      } else
       if ((b = xenos_texture_base(info1.internal)) < 0 || !xenos_fragment_key(s->env1 >> 16, info1.internal, &k1))
         return refuseTexture(r, XT_FORMAT);
       textureBase1 = (XenosTextureBase)b;
@@ -730,6 +757,7 @@ static XenosRasterReason drawOne(XenosRaster *r, uint32_t slot, const uint8_t *c
       if ((entry = levelKept) < 0) return refuseTexture(r, XT_LEVELS);
       batch.texture = (uint32_t)entry;
       batch.key.trilinear = batch.choice.fraction > 0;
+      if (batch.key.trilinear && batch.key.mode == XF_COMBINE) return refuseTexture(r, XT_TRILINEAR);   /* gpu-combine: no such shader yet */
       if (batch.key.trilinear && (entry = textureEntry(r, unit->id, &info, batch.choice.level2, textureBase)) < 0) return refuseTexture(r, XT_LEVELS);
       batch.texture2 = (uint32_t)entry;
       batch.choice.lambda = 0;                 /* not part of the binding */
@@ -1011,6 +1039,17 @@ static void sendConstants(XenosCmd *cmd, XenosRasterBandState *st, const XenosRa
   for (i = 0; i < 64; i++)
     words[i] = xenos_float(i < 4 ? batch->env[i] : batch->key.mode1 ? (i >= 8 && i < 12 ? batch->env1[i - 8] : 0.0f)
                                                                     : (i < 8 ? batch->choice.fraction : 0.0f));
+  if (batch->key.mode == XF_COMBINE || batch->key.mode1 == XF_COMBINE) {
+    /* gpu-combine: the constants a COMBINE shader reads beside the environment colours, as xenos_fragment_constants_combine
+       sends them: 3 = (1, -1/2, 2, 4), 4 = 0, 5 = 1 - unit 0's colour, 6 = 1 - unit 1's (env1 is 0 with one unit). The
+       other keys' words stay as they were. */
+    static const float fixed[4] = {1.0f, -0.5f, 2.0f, 4.0f};
+    for (i = 0; i < 4; i++) {
+      words[12 + i] = xenos_float(fixed[i]);
+      words[20 + i] = xenos_float(1.0f - batch->env[i]);
+      words[24 + i] = xenos_float(1.0f - batch->env1[i]);
+    }
+  }
   if (xenos_raster_keep_constants && st->constantsSet && !memcmp(words, st->constants, sizeof words)) return;
   xenos_type3(cmd, XENOS_OP_SET_CONSTANT, 1 + 64);
   xenos_put(cmd, XF_CONSTANT_BASE * 4);

@@ -88,6 +88,7 @@ void xenos_gld_read_raster(const uint8_t *s, XenosGLDRaster *out) {
   bits = (uint64_t)xgs32(s + XGS_S_CLEAR_DEPTH) << 32 | xgs32(s + XGS_S_CLEAR_DEPTH + 4);
   memcpy(&out->clearDepth, &bits, 8);
   out->clearStencil = xgs32(s + XGS_S_CLEAR_STENCIL);
+  for (i = 0; i < XGS_S_ENV_WORDS - 1; i++) out->env1Words[i] = xgs32(s + XGS_S_ENV + XGS_S_UNIT + 4 * (i + 1));   /* gpu-combine */
 }
 
 void xenos_gld_read_texture(const uint8_t *c, XenosGLDTexture *out) {

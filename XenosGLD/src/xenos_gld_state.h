@@ -81,6 +81,11 @@ typedef struct {
   uint32_t backStencilFunc, backStencilFail, backStencilDepthFail, backStencilPass;
   uint32_t equationRGB, equationAlpha, dither, clearStencil;
   float depthNear, depthFar, offsetFactor, offsetUnits, blendColor[4], lineWidth, pointSize, clearColor[4];
+  /* gpu-combine (2026-12-27, a proposal): unit 1's environment words 1 to 9 (31d8 + 0x7c + 4 on; word 0 is XenosGLDState's
+     env1), for GL_COMBINE on unit 1; the layout of XenosGLDState's env[1] to env[9]. Here and not in XenosGLDState because a
+     recording's XenosGLDState must have this tree's size for raster-replay, while fewer words of this struct are taken (the
+     part before clearDepth is what a recording holds): recordings made before stay readable, new ones hold the words. */
+  uint32_t env1Words[XGS_S_ENV_WORDS - 1];
   double clearDepth;
 } XenosGLDRaster;
 
