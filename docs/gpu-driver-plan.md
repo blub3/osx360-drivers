@@ -162,8 +162,15 @@ Newest first.
 - **Row 222 stands at P2 to P6 PASS, P1 open:** the G5's split test-raster (`~/osx360-build/gpu/r50f-tr/split600.txt`,
   started 06:39:42) had 29.6 min of CPU and no result at 07:09 and runs on through the night; the Xbox row ran before it
   ended, against P1 as written. `/tmp/q3` (q3.sh's work folder) removed from the Xbox at 06:51 under a claim.
-- **Next step:** read `split600.txt`'s last line: `test-raster: PASS` closes P1 (then row 217's step 2 can be offered); a FAIL
-  is fixed before any step 2. Then row 217 with the owner in the morning (step 1 r50d, step 2 r50f only with P1 closed); the
+- **07:41: P1 FAIL.** The G5's split run ended `test-raster: FAIL (423329 checks, 9 failures)`: 6 mip-chain frames (r39)
+  and 3 GL_CLAMP frames (r42), each stopped by the model with "a vertex position off the 1/16-pixel grid" (e.g. mip chain
+  64x64 seed 12039, 333x271 seeds 12015, 12039, 12059). The same source passed on the host, and the G5's streams run
+  without split passed in r50d: so the split path (the GLD's or the test's) differs on PowerPC. Row 222's pictures were
+  equal, but the row is not a PASS; row 217's step 2 is not offered.
+- **Next step:** find the 9 failures first: run the G5's test-raster with XR_SPLIT=600 on one failing frame (seed 12039,
+  64x64 mip chain) beside the host's, dump each part's words and the model's vertex fetch at the first off-grid vertex,
+  and compare (suspects: the test's vertex-memory clear before the first part under uploads once, or a resumed piece's
+  first textured batch reading a fetch constant the kernel's prefix zeroed). Then the G5 run again to PASS. Then row 217 with the owner in the morning (step 1 r50d, step 2 r50f only with P1 closed); the
   64 KiB ring (row 215) stays the other line; the second game's row 220 windowed with the owner. gpu stops for the night
   at 07:10; nothing of gpu's is on the Xbox.
 
