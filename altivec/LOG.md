@@ -2379,6 +2379,31 @@ option, the scanner behaves as before.
 - **X3d.** In the 46 files, `--code-only`'s total of the 22 is the full scan's total minus the 120 words of
   QuickTimeComponents' `__const`: 18,967.
 
+**The corrected scan, 14:02:14 to 14:10:06 on the G5** (472 s; X1c 14:01:05 to 14:02:13):
+
+- **X1c PASS:** `tiger2` byte for byte.
+- **X2c PASS:** 18,967 in every table, 0 differing.
+- **X3c PASS:** QuickTimeComponents 2,131, XUL 2,183, iDVD 1,200, CoreGraphics 465 and ATS 43, form by form.
+- **X3d PASS:** 18,967. Of the 3,301 files, only QuickTimeComponents changed.
+- **X4 open:** the 3 differing files and the 2,921 candidates (below).
+- **The result** is in `results/tiger-xbox-vecscan-2026-12-27/`: `README.md`, `summary.md`, `files.tsv` and
+  `forms22.tsv`.
+  - 46 files hold 18,967 words of the 22: the system 12,512, Apple's applications 4,258, other makers' 2,197.
+  - No file has a G4 or G5 slice.
+  - Text: CoreGraphics 465. Its top functions are `_layer_blit_stack_scanline_altivec` 202,
+    `_vecCGSColorMaskCopyARGB8888` 68 and `_vecCGSScanConvolveAndIntegrate` 43.
+  - ATS holds the same function, 43 words: vmsumshs 30, vsumsws 12.
+  - QuickDraw, HIToolbox, AppKit, WindowServer, the Dock, Preview and TextEdit hold 0.
+  - QuickTimeComponents 2,131 in 209 functions; vImage 857.
+- The first table went to the lead at about 14:02. It said "254 functions" for QuickTimeComponents, which is the
+  uncorrected count; the corrected count is 209.
+- **Parts 2 and 3** are written in `altivec/docs/ALTIVEC-TO-DEFAULT.md` (`altivec/to-default`), sections 8 and 9.
+  - The refusal at exec is XenonPlatform's `wrapGradeBinary`.
+  - Tiger's grader in xnu-792.24.17 accepts 7400 with grade 3 on subtype 100.
+  - dyld-46.16 picks library slices itself.
+  - The source was read on GitHub's Apple mirror, tags `xnu-792.24.17` and `dyld-46.16`. Eight xnu files and one
+    dyld file were saved into folders of their own in the session's scratch folder. They are never run.
+
 ## Next step
 
 - **2026-12-12, the Leopard count** (the lead, 13:38): done, see "AltiVec
@@ -2505,3 +2530,13 @@ option, the scanner behaves as before.
 - **2026-12-27 11:13, V2b PASSED** (`avmig` alone on `l3v`: 3 of 3 equal, `ColdClaimed` +90,985, the counters +0).
   The estimates finding is in the document's section 6 (`207778e`). The D1 wording for the estimates is the lead's
   open point. Nothing of mine is on the Xbox's schedule; `~/osx360-altivec/v2` (6,984 KiB) stays there.
+- **2026-12-27 14:15, the lead's job of 13:26**, parts 1 to 3 written:
+  - the table is in `results/tiger-xbox-vecscan-2026-12-27/`;
+  - the exec answer and D1 with the second S1's criteria are in sections 8 and 9 of the AltiVec document.
+  Still open, for the next free desk (looks only):
+  - (a) the code sections' MD5 of CoreGraphics, libGLImage and GLEngine on the Xbox against the G5's, with a copy
+    and a scan of their own if they differ;
+  - (b) the magic check of the 2,921 candidates;
+  - (c) `sysctl hw.cpusubtype`, read myself.
+  For a second S1, host work: `v2-judge.py` gets D1's estimate rule; `v2-xbox.sh` records PIDs and names the
+  self-test entries. Each gets a dry run first, after the lead's word on the wording.
