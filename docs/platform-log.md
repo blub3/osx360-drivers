@@ -5,7 +5,13 @@ Non-GPU platform work on Mac OS X 10.4.11 for the Xbox 360 Slim. GPU results sta
 ## Next step
 
 **14:33 (2026-12-27): B measured where it can be, XenonPlatform 0.0.5d32 built, `XL3Q.MKE` composed, queue row 232 written** (entry "B, 0.0.5d32 and the l3q row"). Next:
-- Tiger's checks of `XL3Q.MKE` on the Xbox (`session-baseline/2026-12-27-l3q/l3q-tiger-check.sh`): a short claim on the lead's word, after firmware's memory test on `ram1` ends (about 15:16, the lead's message of 14:35). No look until then;
+- Tiger's checks of `XL3Q.MKE` **PASSED, 4 of 4**. They ran under platform's claim on the lead's word, 15:22:08 to 15:22:30, on the `ram1` boot of 14:15:30, released 15:22:38 (`session-baseline/2026-12-27-l3q/tiger-check-2026-12-27.txt`):
+  - both archives by MD5 on the Xbox;
+  - Tiger's `mkextunpack`: 10 kexts each, 9 identical, XenonPlatform d32 with the l3q plist;
+  - `kextload -n -t`: "appears to be valid";
+  - the no-load link of XL3Q's and XL3S's XenonPlatform: exit 0, no undefined symbol.
+  - kextstat's 9 project drivers were the same before and after. Before the claim, the stall logger's ALARM of 15:20 (one `python` in uninterruptible wait, during altivec's looks) had cleared at a look at 15:21:56.
+- The staging is the lead's (`stick-l3q.sh` and the menu, rehearsed on the host), at its place in the owner's order;
 - `L3Q.ELF` exists, by the lead's message: `firmware/l3q-altivec-quiet` `4554a0b`, `af473a6e…`, 722,228 bytes, naming `XL3Q.MKE`; against `L3T.ELF` 2 bytes (0x2E60C 0x90 to 0xD0 and the name's letter). altivec fits `v2-xbox.sh` to `l3q` for Q2;
 - then the lead's staging and the owner's words for the start; Q1 to Q5 as row 232 says.
 
