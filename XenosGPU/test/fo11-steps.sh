@@ -174,13 +174,16 @@ start)
   f2=$(sed -n 's/^status: GPU running, \([0-9]*\) frames, fence \([0-9]*\) completed (0x00000000)$/\1/p' "$R" | sed -n 2p)
   crit "P1 the command processor runs: GPU running, frames counted in 2 s ($f1 -> $f2)" "[ -n '$f1' ] && [ -n '$f2' ] && [ $f2 -gt $f1 ]"
   crit "P1 no 'command processor FAIL' and no 'refused' start line (log or dmesg)" "! has 'command processor FAIL' && ! has 'XenosGPURing64K refused'"
-  pass=$(grep -c '^log: XenosGPU: command processor PASS\|^dmesg: XenosGPU: command processor PASS' "$R")
+  # The driver may repeat its start lines later with a prefix, "[again at frame 50] " (fo11's first boot, 12-27).
+  pass=$(grep -cE '^(log|dmesg): XenosGPU: (\[again at frame [0-9]+\] )?command processor PASS' "$R")
   ringline=$(grep -m1 -o "ring: 65536 bytes at 0x[0-9a-f]* (XenosGPURing64K)" "$R")
   subline=$(grep -m1 -o "command submission: up to [0-9]* words for the full-screen client, [0-9]* for the others (XenosGPUSubmitWordsFullScreenOnly; display state [0-9]* ring words)" "$R")
   echo "lines: command processor PASS $pass; ring: ${ringline:-not in the log}; submission: ${subline:-not in the log}" | tee -a "$R"
   if [ -n "$ringline" ] && [ -n "$subline" ]; then
     crit "P1 by the lines: '$ringline', '$subline'" "echo '$ringline' | grep -q 'at $want (' && echo '$subline' | grep -q 'up to $FULL words for the full-screen client, $PLAIN for the others (XenosGPUSubmitWordsFullScreenOnly; display state 165 ring words)'"
-  else echo "NOT SHOWN P1 by the lines: the start lines did not reach system.log or dmesg (the registers and the registry above stand)" | tee -a "$R"; fi
+  else
+    miss=; [ -n "$ringline" ] || miss="the ring line"; [ -n "$subline" ] || miss="${miss:+$miss and }the submission line"
+    echo "NOT SHOWN P1 by the lines: $miss not in system.log or dmesg (command processor PASS $pass times; the registers and the registry above stand)" | tee -a "$R"; fi
   where=$(sed -n 's/^fs-props: XenosGPUHeapBase found on \(.*\)$/\1/p' "$R" | head -1)
   crit "P6 fs-props --platform finds the heap: XenosGPUHeapBase 0x08200000 ($base), XenosGPUHeapSize above 0 ($hsize); found on ${where:-the platform expert by its class}" "[ '$base' = $HEAPBASE ] && [ -n '$hsize' ] && [ '$hsize' != absent ] && [ '$hsize' -gt 0 ] 2>/dev/null && has '^fs-props --platform: exit 0\$'"
   ;;
