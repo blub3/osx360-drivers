@@ -50,7 +50,7 @@ for b in "$@"; do
   copy "$APP" /tmp/aac/f/GLDriverXenosApp.bundle/GLDriverXenosApp "$APP_MD5" || { log "the GLD's copy failed or its md5 differs: stopped"; cleanup; exit 1; }
   xbox "printf 'program \"/private/tmp/aac/aac\"\\nrows top\\naccelerated 0x100\\nfsformat $b\\n' > /tmp/aac/conf && sudo cp /tmp/aac/conf $CONF && sudo chown root:wheel $CONF && sudo chmod 644 $CONF && cat $CONF" | tee -a "$out/check.txt"
   log "try $b: agl-accel-check with the folder, depth 32, fs"
-  r=$(xbox "ls /var/tmp/xenos-gld.*.log 2>/dev/null | sort > /tmp/aac/logs-before; GL_RESOURCES=/tmp/aac/f/ perl -e 'alarm 30; exec @ARGV' /tmp/aac/aac 32 0 fs$SET 2>&1; echo \"exit \$?\"; for l in \`ls /var/tmp/xenos-gld.*.log 2>/dev/null | sort | comm -13 /tmp/aac/logs-before -\`; do echo \"== log \$l\"; grep -E 'app on|app off|accelerated|gldGetRendererInfo|gldChoosePixelFormat|gldCreateContext|gldAttach' \$l | head -60; rm -f \$l; done")
+  r=$(xbox "ls /var/tmp/xenos-gld.*.log 2>/dev/null | sort > /tmp/aac/logs-before; GL_RESOURCES=/tmp/aac/f/ perl -e 'alarm 30; exec @ARGV' /tmp/aac/aac 32 0 fs$SET 2>&1; echo \"exit \$?\"; for l in \`ls /var/tmp/xenos-gld.*.log 2>/dev/null | sort | comm -13 /tmp/aac/logs-before -\`; do echo \"== log \$l\"; grep -E 'app on|app off|accelerated|gldGetRendererInfo|gldChoosePixelFormat|gldCreateContext|gldAttach|fs-|app drawable' \$l | head -60; rm -f \$l; done")
   echo "$r" | tee -a "$out/check.txt" > "$out/try-$b.txt"
   cleanup
   if echo "$r" | grep -q '^accelerated.*: pixel format found, .*accelerated 1, .*stencil 8, context made'; then
