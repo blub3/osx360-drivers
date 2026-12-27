@@ -133,6 +133,19 @@ The tasks of `docs/GPU-DRIVER-ROADMAP.md`. Update a row exactly as the rows abov
 
 Newest first.
 
+### 2026-12-27 09:17–09:25: row 220, the second game's first start: it asks only a full-screen format, finds none, and crashes
+
+- The owner's start at 09:17:06 (App GLD r50e AppG 80cb5020, `accelerated 0x100`; four window keys in swkotor.ini). The game
+  changed the display mode and crashed at 09:17:17. The GLD's log: one gldChoosePixelFormat, with double buffer, depth 32,
+  stencil 8, AGL_FULLSCREEN and display mask 1; "accelerated-choose 0 0" (no format). The game's own crash: EXC_BAD_ACCESS at
+  0x0 in its GL buffer pool while building the main menu (it went on without a context).
+- The window keys did not act: the game kept them in the file but asked full screen. The file has no display keys of its own;
+  the choice is in the game's code. Removed; swkotor.ini and the plist back byte for byte; desktop 1920x1080; HEALTH PASS;
+  released 09:22:49.
+- **Next step:** row 227: build r50i with `fullscreen offer` (the App GLD offers a full-screen format for the conf's program,
+  the frames on the whole screen through the screen attach); the format record's full-screen bit read from the G5's own
+  renderer first. Then the split's G5 runs and a demo row for r50g. Row 223 after the lead's restart onto `r64`.
+
 ### 2026-12-27 08:49–09:15: row 217 step 1 (the owner's second play): the mirror at 7.4 frames a second; row 220 staged; r50h built; the split's test bug fixed
 
 - **Row 217 step 1** (App GLD r50d AppG 7773c39c, `streams shared`, on ft6; the owner played from 08:50 to about 09:10):
