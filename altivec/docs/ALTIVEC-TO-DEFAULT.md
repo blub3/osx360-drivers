@@ -35,7 +35,7 @@ default is speed, which is not measured yet.
 | Piece | What | Owner | State |
 |---|---|---|---|
 | K1 | XenonPlatform with the hook: the current default's XenonPlatform plus d11, d26's thread offsets and `26186eb`, both keys (`XenonAltiVecEmulate`, `XenonAltiVecColdEmulate`) off unless the test mkext sets them | `platform` (`altivec` wrote `26186eb` for them) | the parts exist on branches; not composed |
-| K2 | Platform's three facts before a row: (a) PIR 2 and PIR 4 carry the AltiVec bit in their own feature word; (b) `real_ncpus` on the test entry; (c) everything else the new XenonPlatform changes against the default's | `platform`, `altivec` reads (b) and (c) | open |
+| K2 | Platform's three facts before a row: (a) PIR 2 and PIR 4 carry the AltiVec bit in their own feature word; (b) `real_ncpus` on the test entry; (c) everything else the new XenonPlatform changes against the default's | `platform`; `altivec` read (b) and (c) | (a) open: a look on the test entry. (b) read: `XenonCPU::start` registers a processor with Tiger only for the threads in XenonPE's mask (`XenonCPU.cpp`:64-66, :117 in `main`), so 3 on the default's 0x15 [r]; a look confirms it. (c) read: the default's XenonPlatform is built from `bdee019`; up to `168611a` come the hook's six commits (d8 to d26) and two others: `f8286ad` (grade_binary routed on Tiger only) and `168611a` (the power tree by nub, behind a key that is off) |
 | K3 | The firmware: `L3T.ELF` with the 2 bytes of the processor table (features `0x90088090` to `0xD0088090`, caps `0x12` to `0x13`), as in `AVCOLD.ELF` | `firmware` | done once for one processor; not for `l3t` |
 | K4 | A test archive: the default's `XL3S.MKE` with only XenonPlatform replaced (rule 9), the keys on in it; Tiger's no-load link check; a new entry `l3v` on the stick (section 10) | `platform`; the lead reserves the names; the desk holder stages | not started |
 | K5 | The G5 references for the runs (three copies at once, a load that moves threads between processors) | `altivec` | part 5 below |
@@ -79,14 +79,14 @@ V1 to V6 are in the R3 proposal, section 4, with their numbers. One change: the 
 
 ## 5. What I can build and test now, without the console
 
-1. **A migration load** (`avmig`): more threads than processors, each running the 22 and native forms on fixed
-   inputs with many yields, every result checked. On the G5 it runs natively and gives the reference. On the test
-   entry it is what makes threads move between processors while the unit is off, so `ColdClaimed` must rise. I
-   start on this after the document.
+1. **A migration load** (`avmig`, `altivec/avmig/`): more threads than processors. Each loads fixed inputs, gives
+   the processor away, then runs one of the 22 as its first vector word, and every result is checked. On the test
+   entry this makes threads move between processors while the unit is off, so `ColdClaimed` must rise. **Done on
+   the G5** (`7aa788b`): 120,000 iterations with 0 mismatches, two runs identical, a planted fault found exactly,
+   a lost register caught every time; the reference is `avmig/reference/g5-t6-n20000.txt`.
 2. **The G5 references** for three copies at once of `avtest`, cold and yield (K5).
-3. **Platform's facts (b) and (c) by reading:** which per_procs XenonPE registers (`real_ncpus`), and what the
-   default's XenonPlatform differs in from `168611a` plus `26186eb`. (a) needs a look on the test entry or the
-   firmware's source.
+3. **Platform's facts (b) and (c) by reading:** done, in K2. (a) needs a look on the test entry or the firmware's
+   source.
 4. **Later, for D1 and D3:** a comparison of Apple's vector libraries (vImage, vDSP, CoreGraphics) with fixed inputs,
    run on the G5 with and without AltiVec. AV-8's copy routines on the Xenon can only be timed on the test entry.
 
