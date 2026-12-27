@@ -10,6 +10,41 @@ and `xenos_types.h`, the archive's plist keys of the two Xenos kexts, and `docs/
 
 Newest first. Clock times from `date`.
 
+## 2026-12-27, 01:10 to 01:11: row 176 step 9 `counters` PASSED: P1 to P9 all PASS on `ft6`
+
+- **The run:** on the lead's GO of 01:10, after gpu's release at 01:09:51. gpu's play row 201 had run on the same
+  `ft6` boot of 00:22:45; the owner ended the game by 01:08:48 (01:04:48: "… the game was actually playable …";
+  01:06:55: "Sound, keys and mouse work fine"; 01:08:12: "Finish now", desk log).
+  - Under gpusys's claim from 01:10:28 to 01:10:45, released 01:11:04. fs-props `6647c4a7` was copied to its own
+    folder and removed after. HEALTH PASS, WindowServer 75 as at the boot.
+- **The six numbers (boot totals):**
+  - XenosGPUDrainSubmits 28151, XenosGPUDrainWaited 0, XenosGPUDrainBusy 0, XenosGPUDrainLongestUS 0;
+  - XenosGPUFullScreenAttaches 23, XenosGPUFullScreenRefusals 5.
+- **Since the boot step:** 23 attaches = 23 offs = 23 drain lines; 1 refused attach (`nouser`); 0 stall and 0 hang
+  lines. The 5 refusals equal the 5 logged lines: 1 is fs-test's in `stall`, 4 are the game's.
+- **The game** (pid 5059, the login user, started by the owner's double-click): attaches 19 to 23.
+  - Each attach logged "full screen attach by a console user's process (pid 5059, XenosGPUFullScreenUser):
+    0x00000000".
+  - Each ended by the watchdog (the lead: the key prompt, short stops and main menus).
+  - Drains: 71, 4278, 10220, 231 and 9205 submits; 0 waited, 0 busy and 0 refused calls in every one.
+  - Presents while on: 36, 738, 4100, 113 and 4603.
+  - The 4 refusal lines are all of one kind: "refusal 1 of attach 19 (20, 21, 22): submit 0xe00002c2 (the command
+    check refused the batch: reason 7 at word 198, detail 0x0f800000 or 0x1f800000)". After each end, the GLD's
+    next submit drew into the old full-screen buffer, was refused, and the GLD attached again.
+  - No attach after 23, and no refusal of attach 23.
+- **The sleeper question** (the 00:57 entry):
+  - In five game attaches no fence wait timed out or was aborted, and no present failed while the full screen was on.
+  - The GLD learned of each end only at its next submit: 324 s after attach 19's end (00:47:20 to 00:52:44, the
+    lead's times) and 81 s after attach 22's (00:58:29 to 00:59:50).
+  - That matches a wait in the GLD between its threads, not in XenosGPU. gpu's thread sample would name it.
+- **P1 to P9 all PASS on `ft6`.** From gpusys's side 0.0.6d8 (executable `bc7172f2`, `gpusys/main-fullscreen`) is
+  proposed for main.
+  - The archive without the test keys is composed again from 0.0.6d8 and passes Tiger's check before anything is
+    staged; XMF1 is not used.
+  - The merge is the lead's to put to the owner.
+  - The two refusal-log gaps (the 00:30 entry) are for a later version.
+- **Results:** `gpu-work/gpusys-fs6/counters.txt` (never committed).
+
 ## 2026-12-27, 00:57: the lead's question from row 201: can a full-screen client sleep past the end? (code only)
 
 - **The finding (the lead's, from row 201 on `ft6`, the game as the login user):**
@@ -971,13 +1006,15 @@ Nothing on the Xbox was changed; one look found no "native HDMI" line in its sys
 
 ## Next step
 
-1. Row 176's step `counters` after gpu's row 201, on the lead's word that gpu has released: claim, then
-   `XenosGPU/test/fs6-steps.sh counters` (reads only, about 1 minute), release. Record the six numbers and the game's
-   attach, refusal and drain lines (P9). Then report once to the lead.
-2. Afterwards: the two refusal-log gaps (the present after an end; the missing mark on check refusals) are for the
-   next version, by the lead's word. The merge of `gpusys/main-fullscreen` is the lead's to put to the owner. The
-   archive without the test keys is composed again from 0.0.6d8 (XMF1 is not staged).
-3. Help gpu with the re-attach when it asks (its notes of that run).
+1. On the lead's word: compose the archive without the test keys again from 0.0.6d8 (a new name; XMF1 stays unused),
+   with the G5's identity check, the key comparison, and Tiger's no-load check under gpusys's claim. Then the lead puts
+   the merge of `gpusys/main-fullscreen` (0.0.6d8, executable `bc7172f2`) to the owner. shared: 4b05172 goes with it.
+2. For a later version, by the lead's word, each with a new archive:
+   - log a present refused after the full screen's end (`XenosGPU_Flip.cpp:580`);
+   - the "after the end" mark on check refusals;
+   - `waitFence`'s limit counted from the time base in both branches.
+3. Help gpu with the GLD's wait between its threads (the sleeper of row 201) when it asks: its thread sample of
+   00:52:40.
 
 (c) is answered (18:40 entry). Its test build waits for the lead and for `gpu`'s reading of libGLSystem's bind type.
 
