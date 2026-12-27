@@ -520,6 +520,16 @@ static void presentIdle(void) {
   pthread_mutex_unlock(&presentLock);
 }
 
+/* r50: the frame's first plan (xenos_raster_start_bands) with the last built frame's bands as the hint, halved every 32nd frame
+   to find the way down; a note every 600 frames: the frames, those started with more than one band, the plans given up */
+static uint32_t lastBands, bandsStarted, bandsFiner, bandsAgain;
+static void startBands(XenosRaster *r) {
+  uint32_t hint = lastBands;
+  if ((bandsStarted & 31) == 31 && hint > 1) hint /= 2;
+  if (xenos_raster_start_bands(r, partWords, hint) > 1) bandsFiner++;
+  if (++bandsStarted % 600 == 0) note("app start bands", bandsStarted, bandsFiner | bandsAgain << 16);
+}
+
 static int presentStart(void) {
   if (presentState == 0) {
     pthread_t t;
@@ -615,7 +625,7 @@ static int draw(uint32_t context, XenosRaster *r) {
       goto done;
     }
   }
-  r->bands = 0;
+  startBands(r);                                     /* r50: the plan C's strip counts say fits (row 201's mirror) */
   if (!xenos_raster_plan(r, &plan)) goto done;             /* r45: the frame's plan, shared with the build */
   if (xenos_raster_vertex_bytes(r) > kVertexBytes || (xenos_raster_texture_bytes(r) != 0 && !conf.textures) || !ready(plan.destBytes) ||
       !textureRoom(xenos_raster_texture_bytes(r) != 0 && conf.cacheMiB && xenos_raster_texture_bytes(r) < conf.cacheMiB << 20 ?
@@ -669,6 +679,7 @@ static int draw(uint32_t context, XenosRaster *r) {
       const uint32_t w[4] = {context, from, plan.bands, xenos_raster_build_batch};
       if (say) say('D', "app more bands", w, 4);
       if (conf.times) tAgain = tBuild;              /* r46: the build time so far is spent on plans given up */
+      bandsAgain++;                                  /* r50 */
       again++;
       if (conf.uploadsOnce && (xenos_raster_build_uploaded || m.uploaded)) m.uploaded = 1;   /* r46 */
       m.pictureGpu = picture.gpu;                          /* ready may have given the picture new memory */
@@ -705,6 +716,7 @@ static int draw(uint32_t context, XenosRaster *r) {
       say('D', "app bands", w, 9);
     }
     framesTold++;
+    lastBands = plan.bands;                          /* r50: the next frame's hint */
   }
   if (conf.times) t0 = nowMicroseconds();
   if (handOver) {                                    /* r46z: the presenter waits, copies and presents */

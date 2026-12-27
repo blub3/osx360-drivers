@@ -824,6 +824,44 @@ int xenos_raster_more_bands(XenosRaster *r) {
   return 0;
 }
 
+/* r50 (row 201: the mirror of Q3DM0 at 4 frames a second, each frame built five times): the frame's first plan, instead of
+   always the coarsest. Two bounds:
+   - counted: a band of a plan is whole strips (its rows a multiple of 32, as a strip's), and its words are at most the sum of
+     its strips' counts (each count has the band's own words and the margin; a batch in two strips is counted in both); the
+     coarsest plan, in the steps xenos_raster_more_bands takes, whose every band's sum fits partWords. An upper bound: on
+     Quake 3's demo frame it says 4 bands where 1 fits (host, 7680 words).
+   - hint: the caller's bands, from the frames before (the last frame's plan, halved now and then to find the way down).
+   The smaller is taken: the hint keeps a light frame at one band, the count brings a heavy scene's next light frame down at
+   once. A build that still overflows gives more bands as before. Returns the plan's bands (r->bands set), 0 if no plan. */
+uint32_t xenos_raster_start_bands(XenosRaster *r, uint32_t partWords, uint32_t hint) {
+  uint32_t count[XR_MAX_STRIPS], k, counted;
+  XenosBands p;
+  r->bands = 0;
+  if (!xenos_raster_plan(r, &p)) return 0;
+  if (r->strips <= 1 || r->strips > XR_MAX_STRIPS || r->stripRows == 0 || hint <= p.bands) return p.bands;
+  for (k = 0; k < r->strips; k++) count[k] = xenos_raster_strip_count(r, k);
+  for (;;) {
+    uint32_t b, fits = 1;
+    if (!xenos_raster_plan(r, &p)) { r->bands = 0; return 0; }
+    for (b = 0; b < p.bands && fits; b++) {
+      const uint32_t top = xenos_band_top(&p, b), end = top + xenos_band_height(&p, b);
+      uint32_t sum = 0;
+      for (k = top / r->stripRows; k < r->strips && k * r->stripRows < end; k++) sum += count[k];
+      fits = sum <= partWords;
+    }
+    if (fits || p.bands >= hint || !xenos_raster_more_bands(r)) break;
+  }
+  counted = p.bands;
+  if (counted <= hint) return counted;                  /* the count's plan, at most the hint's */
+  {
+    const uint32_t keep = r->bands;
+    r->bands = hint;
+    if (xenos_raster_plan(r, &p)) return p.bands;
+    r->bands = keep;
+    return counted;
+  }
+}
+
 /* r45: the picture rows a batch's triangles can touch: from its vertices' y (picture coordinates from the top, clipped by
    GLEngine), widened by a row each way; nan: a y that is not a number (every row). */
 static void rowsFrom(const XenosRaster *r, float lo, float hi, int nan, uint32_t *top, uint32_t *bottom) {

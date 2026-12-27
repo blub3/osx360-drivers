@@ -191,6 +191,9 @@ XenosRasterReason xenos_raster_end(XenosRaster *r);
 uint32_t xenos_raster_fullest_strip(const XenosRaster *r);
 /* r46: strip k's words as C counts them (its batches' words and its own, the margin included); 0 past the strips */
 uint32_t xenos_raster_strip_count(const XenosRaster *r, uint32_t k);
+/* r50: the frame's first plan: the smaller of the coarsest plan whose bands' strip counts each fit partWords and the hint's
+   (the caller's bands from the frames before; 0 or 1: the coarsest plan); returns its bands, sets r->bands */
+uint32_t xenos_raster_start_bands(XenosRaster *r, uint32_t partWords, uint32_t hint);
 
 /* Where the batch puts things: vertices (XR_VERTEX_BYTES each, then the 4 KiB resolve rectangle), the picture (tiled, rows
    of destPitch pixels, as xenos_bands plans it). The CPU addresses are for writing the vertices. */

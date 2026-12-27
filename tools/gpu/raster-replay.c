@@ -115,6 +115,7 @@ static int callsOnly;
 static double bestBuild = 1e30, endAt;
 static uint32_t *commands, *vertexMemory, *textureMemory;
 static uint32_t hashWords = 2166136261u, words, parts, again;
+static int startCounted;                               /* r50 */
 
 static void endBuild(void *arg, uint32_t play, uint32_t unused2) {
   XenosRaster *const R = arg != NULL ? (XenosRaster *)arg : &raster;   /* r48f: mode 3, the play's own frame */
@@ -134,7 +135,7 @@ static void endBuild(void *arg, uint32_t play, uint32_t unused2) {
   endAt = t1;
   if (R->reason != XR_OK) { if (play == 0) printf("the frame was refused: no build\n"); return; }
   if (play > 0 && callsOnly) return;               /* RASTER_REPLAY_CALLS_ONLY=1: the build once, then the calls alone */
-  R->bands = 0;
+  if (startCounted) xenos_raster_start_bands(R, partWords, (uint32_t)startCounted); else R->bands = 0;   /* r50: RASTER_REPLAY_START=N, the hint */
   if (!xenos_raster_plan(R, &plan)) { if (play == 0) printf("no plan: no build\n"); return; }
   memset(&m, 0, sizeof m);
   m.vertexGpu = 0x10000000; m.vertexCpu = vertexMemory; m.vertexBytes = 32u << 20;
@@ -150,7 +151,7 @@ static void endBuild(void *arg, uint32_t play, uint32_t unused2) {
     n = xenos_raster_build_part(R, &m, &cmd, &band);
     if ((n == 0 || band <= from) && xenos_raster_build_why == XR_BUILD_BAND_OVERFLOW && xenos_raster_more_bands(R) &&
         xenos_raster_plan(R, &plan)) {
-      if (play == 0) again++;
+      if (play == 0) { again++; hashWords = 2166136261u; words = parts = 0; }   /* r50: the hashes of the plan built only */
       band = 0;
       continue;
     }
@@ -213,6 +214,7 @@ int main(int argc, char **argv) {
   int play;
   uint32_t version;
   partWords = argc > 2 ? (uint32_t)strtoul(argv[2], NULL, 10) : 7680;
+  startCounted = getenv("RASTER_REPLAY_START") != NULL ? atoi(getenv("RASTER_REPLAY_START")) : 0;
   callsOnly = getenv("RASTER_REPLAY_CALLS_ONLY") != NULL && atoi(getenv("RASTER_REPLAY_CALLS_ONLY")) != 0;   /* G5 against Xbox */
   /* r49: RASTER_REPLAY_DEPTH_PART=1, the GLD's `depth part` (a frame's first depth clear of a part taken) */
   xenos_raster_depth_part = getenv("RASTER_REPLAY_DEPTH_PART") != NULL && atoi(getenv("RASTER_REPLAY_DEPTH_PART")) != 0;
