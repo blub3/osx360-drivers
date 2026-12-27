@@ -149,6 +149,17 @@ Newest first.
 - Row 231: the G5's make-gld at the tip exit 0, 42 PASS, 0 FAIL; AppG 08bbc71d, desktop GLDriverXenos-direct
   c461193c; scenes-mrg.sh (24d3b70) and the demo script frozen in gpu-work/frozen/d231, dry runs 0 ssh calls; the lead
   told 17:33. Its mf2 boot comes after 19:00.
+- **"Triangles put" split (12c2c82), and a correction:** record-50.bin is a version 2 recording, which does not carry
+  `lod gpu`, so every replay number above ran without it; Quake's conf has it on. On the G5 with RASTER_REPLAY_LOD=1
+  (the play's setting): calls 7.07 ms, 4.93 us a drawing (9.02 ms, 6.29 us without), shares checks 6.4 %, textures
+  24.0 %, vertices read 10.6 %, per triangle vertex writes 15.0 %, level choice 18.1 %, addBatch 25.9 %. Without
+  it the level choice was 31.9 %. So with the play's settings no stage of drawOne holds the drawing: the cost is
+  spread, and a cut has to come from fewer drawings or less work per drawing as a whole ((a), or batching the game's
+  small drawings), not from one stage. Host profile (without lod): 26 % of the per-triangle level choices take the
+  full rule, and 768 band-share calls a play are statistics only (decision 41's "app band" line).
+- **Next step (after 18:20, under 55 % of the new window):** (1) a version 3 recording of the live map (the next
+  boot with the App GLD, `capture`), so the replay has the map's 7,448 calls and `lod gpu`; (2) on it, the cost of
+  addBatch and of the band statistics on the G5 (the statistics off behind a conf word if they cost); (3) then (a).
 - **Why 7,680 of 15,360 (read from the source and the records, 17:41):** `xenos_submit_words_for`
   (libxenos/xenos_client.c) clamps the kernel's XenosGPUSubmitWords to kXenosCheckLimitWords of the header the GLD
   is built with. In gpu/xenos-driver and main that header says 7,680; gpusys's `shared:` 90b4aba (decision 73,
