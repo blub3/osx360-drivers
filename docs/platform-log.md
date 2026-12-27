@@ -4,7 +4,7 @@ Non-GPU platform work on Mac OS X 10.4.11 for the Xbox 360 Slim. GPU results sta
 
 ## Next step
 
-**13:38 (2026-12-27): A answered from Tiger's source: yes, it splits at the processor table** (entry "A, AltiVec usable but not advertised"). The two halves are separate words of the table entry:
+**13:37 (2026-12-27): A answered from Tiger's source: yes, it splits at the processor table** (entry "A, AltiVec usable but not advertised"). The two halves are separate words of the table entry:
 - `ptFeatures` with `pfAltivec`: the kernel's vector support and `hw.vectorunit`;
 - `ptCPUCap` with `kHasAltivec`: the commpage, its bcopy and memset, and `hw.optional.altivec`.
 
@@ -689,7 +689,7 @@ make -C XenonPlatform OSX_VERSION=tiger DARLING_SHELL= AS=/usr/bin/as \
 
 - Firmware passes no boot-args and the console has no working NVRAM. Test builds enable a feature with a personality property in the test mkext, for example `XenonPmapStats`.
 
-## 2026-12-27: A, "AltiVec usable but not advertised", read in Tiger's source (host and the G5 only; 13:26 to 13:45 by `date`; the lead's job of 13:26)
+## 2026-12-27: A, "AltiVec usable but not advertised", read in Tiger's source (host and the G5 only; 13:26 to 13:37 by `date`; the lead's job of 13:26)
 
 The lead's hypothesis: the vector unit works for a program that executes vector instructions, while everything a program asks stays as on `l3t`. The question was where each answer comes from, and whether the two can be split.
 
@@ -761,9 +761,12 @@ Yes, by the source, and the split belongs in the table entry. Apple's own code k
 - **Programs that ask** get "no", as on `l3t`. One that has no AltiVec-free path still refuses. One with a plain path takes it, which should give `l3t`'s speed [inferred; not shown].
 - **Programs that use vector instructions without asking** now run; on `l3t` they get SIGILL. A library that tests by executing a vector instruction under a SIGILL handler counts here too. Such programs take the vector path and pay for the 22 forms. Which libraries decide this way is not known: that is `altivec`'s scan.
 - **ppc7400 and ppc7450 programs** are refused at exec on `l3v` too (8 of 8 in S1), so A changes nothing for them.
-  - By the source, `grade_binary` reads no AltiVec bit. With `cpu_subtype()` 970 it grades (POWERPC, 7400) at 3, so accepted (`kern_machdep.c:68-107`).
-  - `cpu_subtype()` reads the per_proc of the processor that is running (`cpu.c:1095-1098`), filled from the table's reported processor (`cpu.c:127`).
-  - So a refusal needs a per_proc whose subtype is not 100, or some other check. Not read further: that is `altivec`'s question, and the pointer is in their notes.
+  - Tiger's own `grade_binary` reads no AltiVec bit. With `cpu_subtype()` 970 it would grade (POWERPC, 7400) at 3, which is accepted (`kern_machdep.c:68-107`).
+  - **The refusal is XenonPlatform's** (found after the first version of this entry, before 13:43 by `date`):
+    - `XenonPE::wrapGradeBinary` returns 0 for exec subtypes 970, 7450 and 7400 (`XenonPE_Patcher.cpp:815-824`). It is routed over `_grade_binary` at `:982`, in every profile including the default.
+    - It is upstream commit `3be406d`, "PE: Prevent G4 and newer binaries from running for now".
+    - My 13:37 pointer to `altivec` about per_proc subtypes is withdrawn in their notes (13:43).
+  - A G4-only program would run under A only if the wrapper let 7400 and 7450 through. That would also give every fat ppc/ppc7400 executable its AltiVec slice. It is not in 0.0.5d32: a later key, off by default, on the lead's word.
 - **The kernel's own vector use** stays as on `l3v`, and all of it ran in S1:
   - the page copy through vector registers (`movc.s:296-310`);
   - `dssall` before a nap and at a switch of address space (`machine_routines_asm.s:846, 1188, 1761`; `hw_vm.s:4862, 4887`);
