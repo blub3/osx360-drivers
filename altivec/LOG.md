@@ -2734,3 +2734,16 @@ option, the scanner behaves as before.
   renamed by role, and its watcher script can take the game's names from a variable, as copybench now does.
 - **Row 232 (the lead, 18:50):** I agreed to take it out of tonight unless the owner wants Toast Titanium, because
   the only known gain needs a G4 key that is not built. My Q2 script stays ready.
+- **2026-12-27 18:57, the successor branch name-free** (the lead's word; `altivec/second-game-survey` `04927f6`,
+  pushed; worktree `drivers-altivec-survey2`).
+  - The two documents are renamed by role (`SECOND-GAME-SURVEY.md`, `SECOND-GAME-FIRST-START.md`) and reworded
+    (6 and 13 lines; no line added or lost).
+  - The watcher is now `second-game-watch.sh`. `KW_GAME` and the new `KW_PROC` must be set for a run, or it stops
+    before any SSH call.
+  - Dry run against the old script's: the same 14 event lines (names and times mapped) and 12 samples. Without the
+    variables it refuses (rc 1).
+  - **Counts now over my 17 branches:** files 3, file names 3, both only on the old survey branch (left as it is,
+    the owner's decision); commit messages 12. The successor's tip: 0 and 0.
+- **Next step** (18:57, the lead): rest until row 232 or the owner calls; row 232 is out of tonight. Ready: Q2 for
+  `l3q` (`altivec/to-default`, `V2_ENTRY=l3q tools/v2-xbox.sh`); QD0's look and `sccost` on the lead's word. A run of
+  the watcher sets `KW_GAME` and `KW_PROC` from the run sheet.
