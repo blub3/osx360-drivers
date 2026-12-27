@@ -1122,13 +1122,17 @@ The Xbox stays up on the `ft6` boot of 00:22:45 tonight for gpu's rows (the owne
 running"). The stick's default is `l3t`; the restart onto it is owed with the owner (row 204). Row 206 (one boot of the
 main candidate XMF2) is proposed. Host only, by the lead's order of 03:29:
 
-1. Done (03:43): XMF2.MKE `b74781d7`, Tiger's check 11 of 11, row 206, the privacy counts 0. Open: what the lead
-   answers on XenosGPUScreenTest (it stays, as the default has it).
+1. Done (03:43): XMF2.MKE `b74781d7`, Tiger's check 11 of 11, row 206, the privacy counts 0. The lead checked it on
+   the host (its message after 03:46): XenosGPUScreenTest stays, as the default has it; no new archive. Row 206 goes to
+   the owner in the morning; the lead prepared the entry `mf2` (MF2.ELF `dd1c4d97`), nothing staged.
 2. Done (03:58): 0.0.6d9 `7d7c117`, XFT7.MKE `7f93cd49`, Tiger's check 9 of 9, row 209 (for a later sitting). When it
    is ordered: `fs7-steps.sh` from `fs6-steps.sh`, the refusal-line criterion in `fs1-run.sh` behind a flag, dry runs.
 3. Done (03:58): `sleep-probe` `075bc80f`, `probe-run.sh`, row 208 (no sitting; the lead's to order).
-4. Stand ready for gpu's questions about the 113 s (my reading: no XenosGPU wait outlasts the end). No Xbox look while
-   another thread holds the desk.
+4. Now: job 2b (the lead's message of 03:46). gpu found the 113 s: a strip over one submission's 7,680 words, so the
+   GLD dropped the frame's GPU path (not a wait in the kernel). The answer goes into `coordination/notes/gpu.md`:
+   (a) what bounds a submission and what 10,000 or 16,384 words would need, with the check's cost; (b) whether one
+   band may span two submissions; (c) which of the two I would build next, and its test. Host only, no staging.
+   No Xbox look while another thread holds the desk.
 (c) is answered (18:40 entry). Its test build waits for the lead and for `gpu`'s reading of libGLSystem's bind type.
 
 Also open: fix `gs1-part0.sh`'s ioreg line for any repeat of part 0. Tiger's ioreg has no `-r` or `-d`, and it stops at
