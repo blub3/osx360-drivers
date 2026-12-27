@@ -63,10 +63,8 @@ static int doneChild(long ms) {
   }
   buffer.cpu[0] = 0x80000000u;                 /* a type-2 NOP */
   kr = xenos_submit(&own, &buffer, 0, 1, &sequence, &reason, &word);
-  if (kr == KERN_SUCCESS) {
-    uint32_t completed = 0, elapsed = 0;
-    xenos_wait(&own, sequence, 2000, &completed, &elapsed);   /* the allocation is freed only after its fence anyway */
-  }
+  /* No wait here: the kernel keeps a submitted allocation until its fence, and libxenos' xenos_wait would link its
+     64-bit clock (libgcc_s). */
   xenos_free(&own, &buffer);
   xenos_close(&own);
   return kr == KERN_SUCCESS ? 0 : 1;
