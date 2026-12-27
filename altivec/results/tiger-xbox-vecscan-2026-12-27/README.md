@@ -110,9 +110,16 @@ screen saver was running. Nothing was timed.
   | GLEngine | 10 | `__TEXT,__const` | 0 / 0 |
 
   - So the counts of section 1 hold for the Xbox's copies too.
-  - CoreGraphics' MD5 was `442f843a` at 13:37 and `b6e20b03` at 15:19. Its size and time (Sep 20 18:29, like the
-    G5's) were the same both times. So the file changed between the two reads without a new time. How the patcher's
-    rewrites reach the disk is not read [i]; that is `platform`'s (their notes, 2026-12-27 15:2x).
+  - **They are not on the disk (re-read 15:45 on `r64`, the lead's test):**
+    - CoreGraphics' MD5 was `442f843a` at 13:37, `b6e20b03` at 15:19 (35 rewritten words), and `442f843a` again
+      at 15:45, with 41 rewritten words: the 35 plus 6.
+    - The same MD5 means the same bytes, so the count fell from 41 to 35 across a restart. That cannot happen if the
+      rewrites were on the disk. The reads see the running boot's patched pages through the page cache, as
+      `platform` reads XenonPE's `wrapPmapEnter` (`ml_phys_write`, no mapping, the page never dirtied).
+    - libGLImage and GLEngine read the same at all three times.
+    - The control, QuickTimeH264.altivec (13 `dcbz` words, not loaded with `hw.vectorunit` 0), has the G5's MD5.
+    - My first reading ("the rewrites reach the disk", told `platform` at 15:25) is withdrawn; `platform`'s notes
+      15:46.
 - **The 2,921 candidates:** 81 are Mach-O (85.5 MB). All are copied into the G5 folder and counted with `otool`, as
   in X3c:
   - 47 are the project's own (the `Xenos*` plugins and GL bundles in `/System/Library/Extensions`, and the kexts in

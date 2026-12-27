@@ -2599,3 +2599,11 @@ option, the scanner behaves as before.
     each one EXC_BAD_INSTRUCTION at `av_self_illegal + 0` and one EXC_BAD_ACCESS at 0x100 in `av_stubs + 256`.
     So the remembered format holds for these entries. The copy stays in host scratch.
   - Nothing is open of the lead's job of 13:26 and decision 82. Left on the Xbox: `~/osx360-altivec/v2` (unchanged).
+- **2026-12-27 15:45, the lead's count test** (a look 15:45:09 to 15:45:13 on `r64`, boot 15:34:01, `hw.vectorunit`
+  0; the desk free after gpu's release at 15:44):
+  - CoreGraphics has 41 rewritten `dcbz` words: the 35 of 15:19 plus 6. Its MD5 `442f843a` equals 13:37's, so
+    the count fell 41 → 35 across a restart. **Not the disk:** the reads see patched resident pages.
+  - libGLImage 4 and GLEngine 10, unchanged. The control QuickTimeH264.altivec has the G5's MD5 (`b20c4f17`).
+  - My 15:25 reading "the rewrites reach the disk" is withdrawn (results README, platform's notes 15:46).
+  - Lesson: on a running Xenon boot, an MD5 of a mapped library says nothing about the disk. Compare code with
+    the `dcbz` words masked.
