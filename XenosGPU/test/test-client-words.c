@@ -6,6 +6,7 @@
  *   gcc -arch ppc -mmacosx-version-min=10.4 -isysroot /Developer/SDKs/MacOSX10.4u.sdk -std=gnu99 -Wall -Wextra \
  *       -I libxenos -I XenosGPU/src -o test-client-words XenosGPU/test/test-client-words.c libxenos/xenos_client.c \
  *       -framework IOKit -framework CoreFoundation
+ * 0.0.6d10 (decision 73): the ceiling is kXenosCheckLimitWords = 15,360; a kernel with the 32 KiB ring publishes 7,680.
  */
 #include <stdio.h>
 #include <string.h>
@@ -29,7 +30,8 @@ static kern_return_t submit(XenosClient *client, uint32_t words, uint32_t *s, ui
 int main(void) {
   static const struct { int found; long long value; uint32_t want; } rule[] = {
     { 0, 0, 4096 }, { 0, 7680, 4096 }, { 1, 0, 4096 }, { 1, -5, 4096 }, { 1, 4095, 4096 }, { 1, 4096, 4096 },
-    { 1, 6000, 6000 }, { 1, 7680, 7680 }, { 1, 7681, 7680 }, { 1, 1LL << 40, 7680 }
+    { 1, 6000, 6000 }, { 1, 7680, 7680 }, { 1, 7681, 7681 }, { 1, 15360, 15360 }, { 1, 15361, 15360 },
+    { 1, 1LL << 40, 15360 }
   };
   XenosClient client;
   uint32_t i, s, r, w;
@@ -57,9 +59,14 @@ int main(void) {
   expect(kr != kIOReturnBadArgument && kr != KERN_SUCCESS, "7680 words at 7680: passed to the kernel (an IPC error)", kr, 0);
   kr = submit(&client, 7681, &s, &r, &w);
   expect(kr == kIOReturnBadArgument && s == 0 && r == 0 && w == 0, "7681 words at 7680: refused here, all three 0", kr, r);
+  client.submitWords = 15360;
+  kr = submit(&client, 15360, &s, &r, &w);
+  expect(kr != kIOReturnBadArgument && kr != KERN_SUCCESS, "15360 words at 15360: passed to the kernel (an IPC error)", kr, 0);
+  kr = submit(&client, 15361, &s, &r, &w);
+  expect(kr == kIOReturnBadArgument && s == 0 && r == 0 && w == 0, "15361 words at 15360: refused here, all three 0", kr, r);
   client.submitWords = 100000;
-  expect(xenos_submit_words(&client) == kXenosCheckLimitWords, "a client told 100000: 7680", xenos_submit_words(&client),
-         kXenosCheckLimitWords);
+  expect(xenos_submit_words(&client) == kXenosCheckLimitWords && kXenosCheckLimitWords == 15360,
+         "a client told 100000: 15360", xenos_submit_words(&client), kXenosCheckLimitWords);
   printf("test-client-words: %u checks, %u failures: %s\n", checks, failures, failures ? "FAIL" : "PASS");
   return failures ? 1 : 0;
 }

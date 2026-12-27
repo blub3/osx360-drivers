@@ -28,6 +28,11 @@ static const UInt32 kSubmitDrainPolls = 10000;      // 10 us each: 100 ms
 static const UInt32 kRefusalLogLimit = 20;
 static bool gRingCountLogged = false;               // A1: a submission that wrote other than the limit's arithmetic
 
+// 0.0.6d10: the 64 KiB ring's ceiling is the check's (decision 73), and both ceilings fit their rings.
+typedef char XenosSubmitCeilingsMatch[(kXenosSubmitCeiling64K == kXenosCheckLimitWords &&
+                                       kXenosSubmitCeiling32K <= kXenosCheckLimitWords &&
+                                       kXenosRingWords32K == kXenosRingbufferLength) ? 1 : -1];
+
 // Registers a batch may change that initDisplayState does not set; restored to their values at load.
 static const UInt16 kSavedRegisters[kXenosSavedRegisters] = {
   0x2007,           // COHER_DEST_BASE_1
@@ -44,8 +49,10 @@ IOReturn XenosGPU::initSubmit(void) {
   for (UInt32 i = 0; i < kXenosSavedRegisters; i++) {
     _savedRegisters[i] = readReg(kSavedRegisters[i] * 4);
   }
-  _submitLimit = xenosSubmitLimit(kXenosRingbufferLength, kXenosSavedRegisters, _displayStateWords);
-  _submitWords = (UInt32 *)IOMalloc(kXenosCheckLimitWords * sizeof(UInt32));
+  _submitLimit = xenosSubmitLimit(_ringWords, kXenosSavedRegisters, _displayStateWords);
+  _submitCapacity = xenosSubmitCeiling(_ringWords);   // 0.0.6d10: 30 KiB as before, 60 KiB with the 64 KiB ring
+  if (_submitLimit > _submitCapacity) _submitLimit = _submitCapacity;   // never: kXenosCheckMaxWords is below both
+  _submitWords = (UInt32 *)IOMalloc(_submitCapacity * sizeof(UInt32));
   _submitRegions = IOMalloc(kXenosGPUMaxAllocations * sizeof(XenosCheckRegion));
   _submitSlots = (UInt16 *)IOMalloc(kXenosGPUMaxAllocations * sizeof(UInt16));
   _submitUsed = (UInt8 *)IOMalloc(kXenosGPUMaxAllocations);
@@ -59,7 +66,7 @@ IOReturn XenosGPU::initSubmit(void) {
 
 void XenosGPU::freeSubmit(void) {
   if (_submitWords != NULL) {
-    IOFree(_submitWords, kXenosCheckLimitWords * sizeof(UInt32));
+    IOFree(_submitWords, _submitCapacity * sizeof(UInt32));
     _submitWords = NULL;
   }
   if (_submitRegions != NULL) {
@@ -221,7 +228,7 @@ IOReturn XenosGPU::submitActionBody(OSObject *target, void *requestArg, void *, 
   self->ring(sequence);
   self->submit();
   self->_submitted++;
-  const UInt32 written = (self->_ringWrite - ringStart) & (kXenosRingbufferLength - 1);
+  const UInt32 written = (self->_ringWrite - ringStart) & (self->_ringWords - 1);
   const UInt32 expected = kXenosSubmitPrefixWords + request->words + xenosSubmitSuffixWords(kXenosSavedRegisters) +
                           self->_displayStateWords;
   if (written != expected && !gRingCountLogged) {

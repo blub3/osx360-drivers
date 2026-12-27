@@ -130,6 +130,10 @@ private:
   volatile UInt8            *_ring;
   IOPhysicalAddress         _ringPhys;
   UInt32                    _ringWrite;
+  UInt32                    _ringWords;     // 0.0.6d10: 8,192 (32 KiB), or 16,384 with XenosGPURing64K (XenosSubmitLimit.h)
+  bool                      _ring64K;       // 0.0.6d10: the personality key XenosGPURing64K (decision 73), off by default
+  IOPhysicalAddress         _reservedPhys;  // 0.0.6d10: the GPU heap's reserved part (marker, vertices, fence, ...)
+  UInt32                    _heapReserved;  // 0.0.6d10: its bytes, which the GPU memory manager leaves out
   IOBufferMemoryDescriptor  *_markerDesc;
   volatile UInt32           *_marker;
   IOPhysicalAddress         _markerPhys;
@@ -190,6 +194,7 @@ private:
   UInt32                    _refused;
   UInt32                    _displayStateWords;   // A1: initDisplayState's ring words, counted at the start
   UInt32                    _submitLimit;         // A1: the most words a submission may have (XenosSubmitLimit.h)
+  UInt32                    _submitCapacity;      // 0.0.6d10: _submitWords' size in words (xenosSubmitCeiling)
   IOReturn initSubmit(void);
   void freeSubmit(void);
   static IOReturn submitAction(OSObject *target, void *request, void *, void *, void *);
@@ -356,7 +361,7 @@ private:
   inline UInt32 readReg(UInt32 offset) { return OSReadBigInt32(_mmio, offset); }
   inline void ring(UInt32 value) {
     *(volatile UInt32 *)(_ring + _ringWrite * 4) = value;
-    if (++_ringWrite == kXenosRingbufferLength) {
+    if (++_ringWrite == _ringWords) {
       _ringWrite = 0;
     }
   }

@@ -8,6 +8,7 @@
 #include <IOKit/IODeviceMemory.h>
 #include "XenosGPUDebugClient.hpp"
 #include "XenosGPUClient.hpp"
+#include "XenosSubmitLimit.h"
 
 OSDefineMetaClassAndStructors(XenosGPU, IOService);
 
@@ -62,6 +63,12 @@ bool XenosGPU::start(IOService *provider) {
   _xeInit1 = (getProperty("XenosGPUXeInit1") == kOSBooleanTrue);
   _xeGInitFirst = (getProperty("XenosGPUXeGInitFirst") == kOSBooleanTrue);   // lead's remark of 18:55, off by default
   _edramInit = (getProperty("XenosGPUEdramInit") == kOSBooleanTrue);         // decision 7; on in Info.plist since b21 (decision 9), false = b11's start
+  // 0.0.6d10 (decision 73): a 64 KiB ring, so that one submission may have 15,360 words; off by default (a test
+  // archive's key). Without it the ring, the GPU heap's layout and the published limit are those of 0.0.6d9.
+  _ring64K = (getProperty("XenosGPURing64K") == kOSBooleanTrue);
+  _ringWords = kXenosRingWords32K;
+  _reservedPhys = 0;
+  _heapReserved = 0x10000;
   _workLoop = NULL;
   _timer = NULL;
   _gate = NULL;

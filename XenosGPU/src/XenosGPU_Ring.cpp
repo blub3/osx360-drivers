@@ -19,11 +19,11 @@
 
 static const UInt32 kCpMeHalt         = 1U << 28;
 static const UInt32 kCpMeRunControl   = 0x0000FFFF;
-static const UInt32 kCpRingControl    = 0x0802000C;
+static const UInt32 kCpRingControl    = 0x0802000C;   // BUFSZ 12 (32 KiB), BUF_SWAP 2, NO_UPDATE; 0.0.6d10: BUFSZ by the ring
+static const UInt32 kCpRingSizeField  = 0x0000003F;
 static const UInt32 kCpAllowRptrWrite = 1U << 31;
 static const UInt32 kStartupAttempts  = 3;
 static const UInt32 kDrainPolls       = 5000;
-static const UInt32 kRingBytes        = kXenosRingbufferLength * sizeof(UInt32);
 // The two display buffers occupy the top 16 MiB of physical RAM.
 static const IOPhysicalAddress kDisplayMemoryStart = 0x20000000 - 2 * kXenosFramebufferLength;
 
@@ -92,6 +92,8 @@ void XenosGPU::ringConstant(UInt32 reg, UInt32 value) {
 // 1 s (2026-11-25). The personality key XenosGPUTigerMemory selects the old allocations for comparison.
 // No bzero or memcpy on the uncached mapping: they use dcbz, which faults there.
 //
+// 0.0.6d10 (decision 73): with XenosGPURing64K the ring is 64 KiB at 0x10000 (aligned to its size), above everything
+// else, which keeps its place; the reserved part is then 128 KiB, and 0x0000 to 0x7FFF is left unused.
 static const UInt32 kHeapRing      = 0x0000;
 static const UInt32 kHeapMarker    = 0x8000;
 static const UInt32 kHeapTexCoords = 0x9000;
@@ -99,6 +101,8 @@ static const UInt32 kHeapQuad      = 0xA000;
 static const UInt32 kHeapFence     = 0xB000;
 static const UInt32 kHeapTiledInput = 0xC000;
 static const UInt32 kHeapUsed      = 0x10000;
+static const UInt32 kHeapRing64K   = 0x10000;
+static const UInt32 kHeapUsed64K   = 0x20000;
 
 static void copyWords(volatile UInt8 *dst, const void *src, UInt32 length) {
   const UInt32 *words = (const UInt32 *)src;
@@ -115,7 +119,26 @@ IOReturn XenosGPU::allocateHeapBuffers(void) {
     return kIOReturnNoResources;
   }
   IOPhysicalAddress phys = base->unsigned32BitValue();
-  IODeviceMemory *memory = IODeviceMemory::withRange(phys, kHeapUsed);
+  UInt32 ringOffset = kHeapRing, used = kHeapUsed;
+  _ringWords = kXenosRingWords32K;
+  if (_ring64K) {                       // 0.0.6d10: the 64 KiB ring, if the heap has room and the place its alignment
+    char line[96];
+    if (size->unsigned32BitValue() < kHeapUsed64K + 2 * kXenosGPUPageSize) {
+      snprintf(line, sizeof(line), "ring: XenosGPURing64K refused (heap of %lu bytes), 32768 bytes kept",
+               (unsigned long)size->unsigned32BitValue());
+    } else if (((phys + kHeapRing64K) & (kXenosRingWords64K * 4 - 1)) != 0) {
+      snprintf(line, sizeof(line), "ring: XenosGPURing64K refused (0x%08lx not aligned), 32768 bytes kept",
+               (unsigned long)(phys + kHeapRing64K));
+    } else {
+      ringOffset = kHeapRing64K;
+      used = kHeapUsed64K;
+      _ringWords = kXenosRingWords64K;
+      snprintf(line, sizeof(line), "ring: %lu bytes at 0x%08lx (XenosGPURing64K)", (unsigned long)(_ringWords * 4),
+               (unsigned long)(phys + ringOffset));
+    }
+    startLine(line);
+  }
+  IODeviceMemory *memory = IODeviceMemory::withRange(phys, used);
   if (memory != NULL) {
     _heapMap = memory->map(kIOMapInhibitCache);
     memory->release();
@@ -124,8 +147,10 @@ IOReturn XenosGPU::allocateHeapBuffers(void) {
     return kIOReturnNoMemory;
   }
   volatile UInt8 *virt = (volatile UInt8 *)_heapMap->getVirtualAddress();
-  _ring = virt + kHeapRing;
-  _ringPhys = phys + kHeapRing;
+  _reservedPhys = phys;
+  _heapReserved = used;
+  _ring = virt + ringOffset;
+  _ringPhys = phys + ringOffset;
   _marker = (volatile UInt32 *)(virt + kHeapMarker);
   _markerPhys = phys + kHeapMarker;
   copyWords(virt + kHeapTexCoords, sTexCoords, sizeof(sTexCoords));
@@ -138,7 +163,7 @@ IOReturn XenosGPU::allocateHeapBuffers(void) {
     _fence[i] = 0;
   }
   _fenceDesc = IODeviceMemory::withRange(_fencePhys, PAGE_SIZE);
-  for (UInt32 i = 0; i < kRingBytes / 4; i++) {
+  for (UInt32 i = 0; i < _ringWords; i++) {
     ((volatile UInt32 *)_ring)[i] = 0;
   }
   asm volatile("sync" ::: "memory");
@@ -153,6 +178,11 @@ IOReturn XenosGPU::allocateBuffers(void) {
   if (_useHeap) {
     return allocateHeapBuffers();
   }
+  _ringWords = kXenosRingWords32K;       // 0.0.6d10: the 64 KiB ring only in the GPU heap
+  if (_ring64K) {
+    startLine("ring: XenosGPURing64K refused (XenosGPUTigerMemory), 32768 bytes kept");
+  }
+  const UInt32 kRingBytes = _ringWords * sizeof(UInt32);
   _texCoordsDesc = contiguousPage(sTexCoords, sizeof(sTexCoords), &_texCoordsPhys);
   _quadDesc = contiguousPage(sQuad, sizeof(sQuad), &_quadPhys);
   IOPhysicalAddress markerPhys = 0;
@@ -276,7 +306,7 @@ static UInt32 gRoomWaits = 0;
 bool XenosGPU::waitForRingRoom(UInt32 words) {
   UInt32 polls;
   for (polls = 0; polls < 2 * kDrainPolls; polls++) {
-    if (xenosRingRoom(kXenosRingbufferLength, readReg(kXenosRegCpRbReadPtr), _ringWrite) >= words) {
+    if (xenosRingRoom(_ringWords, readReg(kXenosRegCpRbReadPtr), _ringWrite) >= words) {
       break;
     }
     IODelay(10);
@@ -290,7 +320,7 @@ bool XenosGPU::waitForRingRoom(UInt32 words) {
 
 void XenosGPU::submit(void) {
   if (!_useHeap) {
-    flushRange(_ring, kRingBytes);
+    flushRange(_ring, _ringWords * sizeof(UInt32));
   }
   asm volatile("sync" ::: "memory");
   writeReg(kXenosRegCpRbWritePtr, _ringWrite);
@@ -379,7 +409,7 @@ void XenosGPU::recordTiledTest(void) {
   const UInt32 wait3DIdleClean = 1 << 17;
   ringPacket0(waitUntil, 1);
   ring(wait3DIdleClean);
-  setPresentTexture(_ringPhys + kHeapTiledInput, kXenosTiledPatternWidth, kXenosTiledPatternHeight, false);
+  setPresentTexture(_reservedPhys + kHeapTiledInput, kXenosTiledPatternWidth, kXenosTiledPatternHeight, false);
   ringConstant(REG_A2XX_RB_COPY_DEST_BASE, _flipBuffer);
   recordPresent();
   ringPacket0(waitUntil, 1);
@@ -791,7 +821,7 @@ static const UInt32 kXeGInitMaxWords = 2048;
 bool XenosGPU::libxenonGInit(void) {
   static UInt32 words[kXeGInitMaxWords];
   UInt32 count = libxenonGInitStream(words, kXeGInitMaxWords);
-  if (count > kXeGInitMaxWords || _ringWrite + count >= kXenosRingbufferLength) {
+  if (count > kXeGInitMaxWords || _ringWrite + count >= _ringWords) {
     IOLog("XenosGPU: libxenon Xe_pGInit: %lu dwords do not fit (ring at 0x%04lx), not sent\n",
           (unsigned long)count, (unsigned long)_ringWrite);
     return false;
@@ -982,10 +1012,11 @@ restart:   // reached a second time only after the stream pass (XenosGPUXeGInitF
   }
 
   _ringWrite = 0;
-  writeReg(kXenosRegCpRbControl, kCpRingControl | kCpAllowRptrWrite);
+  const UInt32 ringControl = (kCpRingControl & ~kCpRingSizeField) | xenosRingSizeField(_ringWords);   // 0.0.6d10
+  writeReg(kXenosRegCpRbControl, ringControl | kCpAllowRptrWrite);
   writeReg(kXenosRegCpRbReadPtrWrite, 0);
   writeReg(kXenosRegCpRbWritePtr, 0);
-  writeReg(kXenosRegCpRbControl, kCpRingControl);
+  writeReg(kXenosRegCpRbControl, ringControl);
   writeReg(kXenosRegCpRbBase, _ringPhys);
   writeReg(kXenosRegCpRbWritePtrDelay, 0x10);
   writeReg(kXenosRegScratchUMask, 0);
@@ -1076,7 +1107,7 @@ restart:   // reached a second time only after the stream pass (XenosGPUXeGInitF
   }
   UInt32 displayStart = _ringWrite;
   initDisplayState();
-  _displayStateWords = (_ringWrite - displayStart) & (kXenosRingbufferLength - 1);   // A1: every submission's suffix
+  _displayStateWords = (_ringWrite - displayStart) & (_ringWords - 1);   // A1: every submission's suffix
   submit();
   if (!waitForRingDrain()) {
     return "display-state";

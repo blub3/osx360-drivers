@@ -13,17 +13,17 @@
 #include "XenosReadbackGuard.h"
 #include <IOKit/IOPlatformExpert.h>
 
-static const UInt32 kHeapReserved = 0x10000;
 static const UInt32 kFlipPages = 2048;        // 8 MiB
 
 IOReturn XenosGPU::initHeap(void) {
   OSNumber *base = OSDynamicCast(OSNumber, getPlatform()->getProperty("XenosGPUHeapBase"));
   OSNumber *size = OSDynamicCast(OSNumber, getPlatform()->getProperty("XenosGPUHeapSize"));
-  if (base == NULL || size == NULL || size->unsigned32BitValue() <= kHeapReserved + kXenosGPUPageSize) {
+  // 0.0.6d10: _heapReserved is the reserved part allocateHeapBuffers laid out (64 KiB, or 128 KiB with the 64 KiB ring).
+  if (base == NULL || size == NULL || size->unsigned32BitValue() <= _heapReserved + kXenosGPUPageSize) {
     return kIOReturnNoResources;
   }
-  _heapBase = base->unsigned32BitValue() + kHeapReserved;
-  _heapPages = (size->unsigned32BitValue() - kHeapReserved) / kXenosGPUPageSize;
+  _heapBase = base->unsigned32BitValue() + _heapReserved;
+  _heapPages = (size->unsigned32BitValue() - _heapReserved) / kXenosGPUPageSize;
   // Step 1.6: the top 8 MiB (8 MiB aligned) are the second scanout buffer for page flips.
   _flipBuffer = 0;
   if (_heapPages > 2 * kFlipPages && ((_heapBase + (_heapPages - kFlipPages) * kXenosGPUPageSize) & 0x7FFFFF) == 0) {
