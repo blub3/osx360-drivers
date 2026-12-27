@@ -5,8 +5,35 @@
 
 #include "xenos_client.h"
 #include "XenosGPUProtocol.h"
+#include "XenosCommandCheck.h"
+#include <CoreFoundation/CoreFoundation.h>
 #include <mach/mach.h>
+#include <mach/mach_time.h>
 #include <string.h>
+
+uint32_t xenos_submit_words_for(int found, long long value) {
+  if (!found || value < kXenosCheckMaxWords) {
+    return kXenosCheckMaxWords;
+  }
+  return value > kXenosCheckLimitWords ? kXenosCheckLimitWords : (uint32_t)value;
+}
+
+uint32_t xenos_submit_words(const XenosClient *client) {
+  return xenos_submit_words_for(client->submitWords != 0, client->submitWords);
+}
+
+/* XenosGPUSubmitWords, as xenos_submit_words_for takes it. */
+static uint32_t readSubmitWords(io_service_t service) {
+  CFTypeRef property = IORegistryEntryCreateCFProperty(service, CFSTR("XenosGPUSubmitWords"), kCFAllocatorDefault, 0);
+  long long value = 0;
+  int found = 0;
+  if (property != NULL) {
+    found = CFGetTypeID(property) == CFNumberGetTypeID() &&
+            CFNumberGetValue((CFNumberRef)property, kCFNumberLongLongType, &value);
+    CFRelease(property);
+  }
+  return xenos_submit_words_for(found, value);
+}
 
 kern_return_t xenos_open(XenosClient *client) {
   memset(client, 0, sizeof(*client));
@@ -15,6 +42,9 @@ kern_return_t xenos_open(XenosClient *client) {
     return kIOReturnNotFound;
   }
   kern_return_t kr = IOServiceOpen(service, mach_task_self(), kXenosGPUClientType, &client->connection);
+  if (kr == KERN_SUCCESS) {
+    client->submitWords = readSubmitWords(service);
+  }
   IOObjectRelease(service);
   if (kr != KERN_SUCCESS) {
     return kr;
@@ -88,6 +118,23 @@ kern_return_t xenos_screen(XenosClient *client, uint32_t operation, uint32_t arg
   return kr;
 }
 
+/* 0.0.6d6: the full-screen path (xenos_client.h). */
+kern_return_t xenos_fullscreen_attach(XenosClient *client, uint32_t flags, uint32_t *back) {
+  return xenos_screen(client, kXenosGPUScreenAttach, XENOS_FULLSCREEN_ATTACH | (flags & XENOS_FULLSCREEN_COMPARE), back);
+}
+
+kern_return_t xenos_fullscreen_present(XenosClient *client, uint32_t fence, uint32_t *next) {
+  return xenos_screen(client, kXenosGPUScreenPresent, fence, next);
+}
+
+kern_return_t xenos_fullscreen_detach(XenosClient *client) {
+  return xenos_screen(client, kXenosGPUScreenDetach, 0, NULL);
+}
+
+kern_return_t xenos_fullscreen_status(XenosClient *client, uint32_t *status) {
+  return xenos_screen(client, kXenosGPUScreenStatus, 0, status);
+}
+
 /* b07: the pointer hold (XenosGPUProtocol.h); area as x << 16 | y (signed 16 bits each) and w << 16 | h. */
 kern_return_t xenos_pointer(XenosClient *client, uint32_t operation, uint32_t xy, uint32_t wh, uint32_t *value) {
   uint32_t out = 0;
@@ -114,6 +161,9 @@ kern_return_t xenos_free(XenosClient *client, XenosBuffer *buffer) {
 kern_return_t xenos_submit(XenosClient *client, const XenosBuffer *buffer, uint32_t offset, uint32_t words,
                            uint32_t *sequence, uint32_t *reason, uint32_t *word) {
   *sequence = *reason = *word = 0;
+  if (words > xenos_submit_words(client)) {
+    return kIOReturnBadArgument;     /* A1: refused before the kernel, as the kernel would refuse it (reason 0) */
+  }
   return IOConnectMethodScalarIScalarO(client->connection, kXenosGPUSubmit, 3, 3, buffer->handle, offset, words,
                                        sequence, reason, word);
 }
@@ -122,10 +172,28 @@ kern_return_t xenos_last_refusal(XenosClient *client, uint32_t *reason, uint32_t
   return IOConnectMethodScalarIScalarO(client->connection, kXenosGPULastRefusal, 0, 3, reason, word, detail);
 }
 
+static int xenos_wait_once(void *user, uint32_t sequence, uint32_t timeoutMS, uint32_t *completed, uint32_t *elapsedUS) {
+  return IOConnectMethodScalarIScalarO(((XenosClient *)user)->connection, kXenosGPUWait, 2, 2, sequence, timeoutMS,
+                                       completed, elapsedUS);
+}
+
+/* This process's clock in microseconds (mach_absolute_time, monotonic). Converted in two parts, so that no product
+   overflows whatever numer and denom the kernel gives (ticks / denom * numer is nanoseconds whole, the rest below one). */
+static uint64_t xenos_now_us(void) {
+  static mach_timebase_info_data_t base;
+  uint64_t ticks;
+  if (base.denom == 0 && mach_timebase_info(&base) != KERN_SUCCESS) return 0;
+  if (base.denom == 0) return 0;
+  ticks = mach_absolute_time();
+  return (ticks / base.denom * base.numer + ticks % base.denom * base.numer / base.denom) / 1000;
+}
+
+/* Decision 67: waits again after a signal (kIOReturnAborted from XenosGPU 0.0.6d7 on) for the rest of timeoutMS
+   (xenos_types.h, xenos_wait_again). */
 kern_return_t xenos_wait(XenosClient *client, uint32_t sequence, uint32_t timeoutMS, uint32_t *completed,
                          uint32_t *elapsedUS) {
-  return IOConnectMethodScalarIScalarO(client->connection, kXenosGPUWait, 2, 2, sequence, timeoutMS, completed,
-                                       elapsedUS);
+  return (kern_return_t)xenos_wait_again(client, xenos_wait_once, xenos_now_us, sequence, timeoutMS, completed,
+                                         elapsedUS);
 }
 
 kern_return_t xenos_status(XenosClient *client, uint32_t *lost, uint32_t *frames, uint32_t *completed) {

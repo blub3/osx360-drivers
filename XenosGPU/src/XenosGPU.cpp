@@ -79,11 +79,15 @@ bool XenosGPU::start(IOService *provider) {
   _submitSlots = NULL;
   _submitUsed = NULL;
   _submitted = _refused = 0;
+  _displayStateWords = _submitLimit = 0;
   _presenting = _platformStopped = false;
   _frames = _busyTicks = _busyRun = 0;
   _stallLogged = false;
   _gpuLost = false;
   _displayTimer = NULL;
+  _fenceTimer = NULL;                        // 0.0.6d7
+  _fenceTimerArmed = _fenceTimerOff = false;
+  _fenceSleepers = 0;
   _displayChanged = _displaySecond = false;
   _savedControl = _savedSurface = _savedPitch = _savedSwap = 0;
   _flipBuffer = _flipFront = _flipLast = 0;
@@ -96,6 +100,17 @@ bool XenosGPU::start(IOService *provider) {
   _scanoutLiveGrant.reset();
   _scanoutSeedFence = 0;
   _screenAttached = false;
+  _fullScreen = false;                       // the full-screen test (XenosGPU_FullScreen.cpp)
+  _fs.reset();
+  _fsWhy = "";
+  _fsWaiters = 0;
+  _fsTicks = 0;
+  _fsRefusalClient = NULL;                   // 0.0.6d8: the refusal log and the drain counters
+  _fsAttaches = _fsRefusals = _fsRefusalTotal = 0;
+  xenosDrainClear(&_drainBoot);
+  xenosDrainClear(&_drainAttach);
+  _drainPublished = 0;
+  _fsMap[0] = _fsMap[1] = NULL;
   _pointerFramebuffer = NULL;
   _pointerPending = _pointerRepresents = 0;
   _pointerOff = true;
@@ -189,6 +204,13 @@ bool XenosGPU::start(IOService *provider) {
     _displayTimer->release();
     _displayTimer = NULL;
   }
+  // 0.0.6d7: the fence wait's timer (waitFence); without it the fence wait sleeps with IOSleep(1) as before.
+  _fenceTimer = IOTimerEventSource::timerEventSource(this,
+      OSMemberFunctionCast(IOTimerEventSource::Action, this, &XenosGPU::fenceTimeout));
+  if (_fenceTimer != NULL && _workLoop->addEventSource(_fenceTimer) != kIOReturnSuccess) {
+    _fenceTimer->release();
+    _fenceTimer = NULL;
+  }
   _gate = IOCommandGate::commandGate(this);
   if (_gate != NULL && _workLoop->addEventSource(_gate) != kIOReturnSuccess) {
     _gate->release();
@@ -198,6 +220,14 @@ bool XenosGPU::start(IOService *provider) {
     IOLog("XenosGPU: no GPU memory manager (no heap)\n");
   } else if (initSubmit() != kIOReturnSuccess) {
     IOLog("XenosGPU: no command submission (no memory)\n");
+  } else {
+    // A1 (decision 50): what one submission may have. Programs that send more than kXenosCheckMaxWords read it here;
+    // without it they send at most kXenosCheckMaxWords (docs/gpusys-larger-submission.md, section 6).
+    setProperty("XenosGPUSubmitWords", (unsigned long long)_submitLimit, 32);
+    drainPublish();                  // 0.0.6d8: the drain counters at 0, readable from the start
+    snprintf(line, sizeof(line), "command submission: up to %lu words (display state %lu ring words)",
+             (unsigned long)_submitLimit, (unsigned long)_displayStateWords);
+    startLine(line);   // kept for frame 50
   }
   pointerFind();                     // B-02: the framebuffer whose shared cursor memory the pointer watch reads
   registerService();
@@ -226,6 +256,7 @@ void XenosGPU::stop(IOService *provider) {
     _surfaceMap->release();
     _surfaceMap = NULL;
   }
+  fullScreenUnmap();                         // the full-screen test's maps, if any (flipOff at stop released them)
   if (_mmio != NULL) {
     cursorTestOff();
     dumpRegisters("at stop");                // roadmap E-05
@@ -235,6 +266,14 @@ void XenosGPU::stop(IOService *provider) {
     _displayTimer->disable();
     if (_workLoop != NULL) {
       _workLoop->removeEventSource(_displayTimer);
+    }
+  }
+  if (_fenceTimer != NULL) {                 // 0.0.6d7: no new fence sleep; the sleepers woken (they go on with IOSleep)
+    if (_gate != NULL) _gate->runAction(&XenosGPU::fenceTimerOffAction);
+    _fenceTimer->cancelTimeout();
+    _fenceTimer->disable();
+    if (_workLoop != NULL) {
+      _workLoop->removeEventSource(_fenceTimer);
     }
   }
   _presenting = false;
@@ -318,6 +357,10 @@ void XenosGPU::free(void) {
     _displayTimer->release();
     _displayTimer = NULL;
   }
+  if (_fenceTimer != NULL) {
+    _fenceTimer->release();
+    _fenceTimer = NULL;
+  }
   if (_workLoop != NULL) {
     _workLoop->release();
     _workLoop = NULL;
@@ -375,6 +418,10 @@ void XenosGPU::present(IOTimerEventSource *sender) {
   }
   reapScanoutTest();
   holdTick();                       // b07: a pointer hold never outlives 100 ms
+  if (_fullScreen) {                // the full-screen test: no desktop present while attached (XenosGPU_FullScreen.cpp)
+    fullScreenTick(sender);
+    return;
+  }
   if (_flipOn) {
     if (!_flipTiledTest) {
       presentFlip(sender);

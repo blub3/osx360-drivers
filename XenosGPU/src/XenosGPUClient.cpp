@@ -11,6 +11,10 @@
 extern "C" int proc_selfpid(void);
 extern "C" void proc_selfname(char *, int);
 
+// 0.0.6d8: Tiger's kIOClientPrivilegeConsoleUser (IOKitKeysPrivate.h of xnu-792.24.17, not in the SDK's IOKitKeys.h).
+static const char *const kXenosPrivilegeConsoleUser = "console";
+static UInt32 gFullScreenAttachRefusals = 0;     // the refused full-screen attaches logged (at most 20 a boot)
+
 OSDefineMetaClassAndStructors(XenosGPUClient, IOUserClient);
 
 bool XenosGPUClient::initWithTask(task_t owningTask, void *securityToken, UInt32 type, OSDictionary *properties) {
@@ -92,6 +96,31 @@ IOReturn XenosGPUClient::scanoutTest(void *operation, void *fence, void *, void 
 // XenosGPUScreenTest; the other operations are checked against the owner in the kernel.
 IOReturn XenosGPUClient::screen(void *operation, void *argument, void *value, void *, void *, void *) {
   const UInt32 op = (UInt32)(uintptr_t)operation;
+  // The full-screen test (XenosGPU_FullScreen.cpp): only with XenosGPUFullScreenTest; without it, the attach as before.
+  if (op == kXenosGPUScreenAttach && ((UInt32)(uintptr_t)argument & kXenosFullScreenAttach) != 0 &&
+      _gpu->getProperty("XenosGPUFullScreenTest") == kOSBooleanTrue) {
+    *(UInt32 *)value = 0;
+    const bool userKey = _gpu->getProperty("XenosGPUFullScreenUser") == kOSBooleanTrue;
+    // 0.0.6d8: the right read now, for the calling task (XenosFullScreen.h, xenosFullScreenMayAttach).
+    const bool administrator = clientHasPrivilege(current_task(), kIOClientPrivilegeAdministrator) == kIOReturnSuccess;
+    const bool consoleUser = !administrator && userKey &&
+                             clientHasPrivilege(current_task(), kXenosPrivilegeConsoleUser) == kIOReturnSuccess;
+    const bool screenTest = _gpu->getProperty("XenosGPUScreenTest") == kOSBooleanTrue;
+    if (!xenosFullScreenMayAttach(administrator, consoleUser, userKey) || !screenTest) {
+      if (gFullScreenAttachRefusals < 20) {
+        gFullScreenAttachRefusals++;
+        IOLog("XenosGPU: full screen attach refused for pid %d: %s\n", proc_selfpid(),
+              !screenTest ? "XenosGPUScreenTest is not true" :
+              !userKey ? "not root (no XenosGPUFullScreenUser)" : "not root, and its user is not the console's user now");
+      }
+      return kIOReturnNotPermitted;
+    }
+    const IOReturn result = _gpu->fullScreenAttach(this, (UInt32)(uintptr_t)argument, (UInt32 *)value);
+    if (!administrator)
+      IOLog("XenosGPU: full screen attach by a console user's process (pid %d, XenosGPUFullScreenUser): 0x%08x\n",
+            proc_selfpid(), result);
+    return result;
+  }
   bool allowed = false;
   if (op == kXenosGPUScreenAttach) {
     const bool windowServer = _screenWindowServerPID != 0 && _screenWindowServerPID == (UInt32)proc_selfpid() &&
@@ -194,5 +223,5 @@ IOReturn XenosGPUClient::status(void *lost, void *frames, void *completed, void 
 
 IOReturn XenosGPUClient::wait(void *sequence, void *timeoutMS, void *completed, void *elapsedUS, void *, void *) {
   return _gpu->waitFence((UInt32)(uintptr_t)sequence, (UInt32)(uintptr_t)timeoutMS, (UInt32 *)elapsedUS,
-                         (UInt32 *)completed);
+                         (UInt32 *)completed, this);
 }

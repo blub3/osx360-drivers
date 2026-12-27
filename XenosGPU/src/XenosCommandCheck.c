@@ -438,7 +438,7 @@ uint32_t xenosCheckCommands(const uint32_t *words, uint32_t count, const XenosCh
   if (count == 0) {
     return fail(&state, kXenosCheckEmpty, 0);
   }
-  if (count > kXenosCheckMaxWords) {
+  if (count > kXenosCheckLimitWords) {
     return fail(&state, kXenosCheckTruncated, count);
   }
 
