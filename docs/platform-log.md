@@ -4,6 +4,19 @@ Non-GPU platform work on Mac OS X 10.4.11 for the Xbox 360 Slim. GPU results sta
 
 ## Next step
 
+**13:38 (2026-12-27): A answered from Tiger's source: yes, it splits at the processor table** (entry "A, AltiVec usable but not advertised"). The two halves are separate words of the table entry:
+- `ptFeatures` with `pfAltivec`: the kernel's vector support and `hw.vectorunit`;
+- `ptCPUCap` with `kHasAltivec`: the commpage, its bcopy and memset, and `hw.optional.altivec`.
+
+A firmware that sets only the first gives `l3t`'s answers everywhere except `hw.vectorunit`. XenonPlatform can patch that one: one handler word, no import.
+
+Next:
+- B: where the 5.2 µs go, and the per-form counters;
+- XenonPlatform 0.0.5d32 with the patch behind a key that is off by default;
+- a clean G5 build, the keys compared, and a queue row with criteria.
+
+The firmware file is `firmware`'s, through the lead. Nothing of mine is on the Xbox.
+
 **11:53 (2026-12-27): S1 on `l3v` ran; V4 fails, the text drawing 94.5 times slower** (entry "S1 on `l3v`"): V1 PASS, V2 FAIL (altivec), V3 FAIL as written and PASS with the amendment of decision 79, V4 FAIL 4 of 8. The emulation is correct by every counter and slow where Tiger draws text and launches programs. Next, only on the lead's word after 13:20: with `altivec`, which of the 22 emulated forms Tiger's text drawing, the Dock and QuickTime execute (a per-form counter in the hook, or a sample of trapped words by form on an `l3v` boot), and what a faster path for the hot ones would be. Row 226 (the night) is not to be asked for while V4 fails. Nothing of mine is on the Xbox.
 
 **10:06 (2026-12-27): the three scripts stand** (entry "the three scripts for rows 224 to 226"): `l3v-check.sh` for row 224 (`6432b0a`, dry run 38 of 38), `av-speed.sh` and its comparer for row 225 (`58b947c`, 13 of 13), `l3v-soak.sh` for row 226 (`80487b5`, 16 of 16); rows 224 to 226 say so, and row 224's V1 wording is amended before any run. Next: remove `~/osx360-platform/l3v` from the Xbox at my next claim; for the sitting, `l3v-check.sh v1` after the owner's start of `l3v`, `v3 … v2 claimed` after altivec's V2, `v3 … desktop` after the 10 minutes, then row 225's `av-speed.sh` pair. Still open, not mine: `L3V.ELF` (firmware's K3) and the names for the lead to reserve. Nothing on the Xbox in this block.
