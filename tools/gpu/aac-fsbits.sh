@@ -11,6 +11,10 @@
 #
 #   aac-fsbits.sh [--dry] APP_ON_G5 APP_MD5 BIT [BIT ...]     BIT one bit, 0x1 to 0x80000000
 # --dry: prints what it would do and calls neither ssh nor the desk.
+# AAC_SET=1 (row 227 X1b, r50j and later): the check program agl-accel-check-tiger3 (d53d0ac4) with 'fs set': the first
+# list's context is put on the full screen in the display's current mode (aglSetFullScreen(ctx, 0, 0, 0, 0): no resolution
+# change), two cleared frames are swapped (dark blue 2 s, dark green 1 s), aglSetDrawable NULL; one bit only. THE SCREEN
+# SHOWS THE TWO COLOURS FOR ABOUT 3 S. FOUND then also needs "aglSetFullScreen: true" and the display back to its size.
 set -u
 DRY=0; [ "${1:-}" = --dry ] && { DRY=1; shift; }
 here=$(cd "$(dirname "$0")" && pwd); top=$(cd "$here/../../.." && pwd)
@@ -21,7 +25,9 @@ case $APP in *[!A-Za-z0-9_./-]*) echo "aac-fsbits: APP_ON_G5: a path of letters,
 [ ${#APP_MD5} = 32 ] || { echo "aac-fsbits: APP_MD5 is 32 hex digits"; exit 2; }
 [ $# -ge 1 ] && [ $# -le 12 ] || { echo "aac-fsbits: one to twelve bits"; exit 2; }
 for b in "$@"; do case $b in 0x[0-9a-f]|0x[0-9a-f]*[0-9a-f]) v=$((b)); [ $v -gt 0 ] && [ $((v & (v - 1))) = 0 ] && [ $v -le $((0x80000000)) ] || { echo "aac-fsbits: $b is not one bit"; exit 2; };; *) echo "aac-fsbits: BIT in hex, 0x1 to 0x80000000"; exit 2;; esac; done
-AAC=osx360-build/gpu/aglcheck/agl-accel-check-tiger2; AAC_MD5=45d8250fcca398e7554162b1dcb768ba
+AAC=osx360-build/gpu/aglcheck/agl-accel-check-tiger2; AAC_MD5=45d8250fcca398e7554162b1dcb768ba; SET=
+case ${AAC_SET:-0} in 0) ;; 1) AAC=osx360-build/gpu/aglcheck/agl-accel-check-tiger3; AAC_MD5=d53d0ac4bab903807f10dc7b033880fc; SET=" set"
+  [ $# = 1 ] || { echo "aac-fsbits: AAC_SET=1 takes one bit"; exit 2; };; *) echo "aac-fsbits: AAC_SET 0 or 1"; exit 2;; esac
 CONF=/Library/OSX360/XenosGLDApp.conf
 [ $DRY = 1 ] || "$top/coordination/xbox/desk.sh" status | grep -q '^ *thread=gpu$' || { echo "aac-fsbits: the desk is not held by gpu; nothing done"; exit 1; }
 out=$top/gpu-work/aacs-$(date +%m%d-%H%M); [ $DRY = 1 ] && out=$(mktemp -d)
@@ -40,10 +46,15 @@ for b in "$@"; do
   copy "$APP" /tmp/aac/f/GLDriverXenosApp.bundle/GLDriverXenosApp "$APP_MD5" || { log "the GLD's copy failed or its md5 differs: stopped"; cleanup; exit 1; }
   xbox "printf 'program \"/private/tmp/aac/aac\"\\nrows top\\naccelerated 0x100\\nfsformat $b\\n' > /tmp/aac/conf && sudo cp /tmp/aac/conf $CONF && sudo chown root:wheel $CONF && sudo chmod 644 $CONF && cat $CONF" | tee -a "$out/check.txt"
   log "try $b: agl-accel-check with the folder, depth 32, fs"
-  r=$(xbox "ls /var/tmp/xenos-gld.*.log 2>/dev/null | sort > /tmp/aac/logs-before; GL_RESOURCES=/tmp/aac/f/ perl -e 'alarm 30; exec @ARGV' /tmp/aac/aac 32 0 fs 2>&1; echo \"exit \$?\"; for l in \`ls /var/tmp/xenos-gld.*.log 2>/dev/null | sort | comm -13 /tmp/aac/logs-before -\`; do echo \"== log \$l\"; grep -E 'app on|app off|accelerated|gldGetRendererInfo|gldChoosePixelFormat|gldCreateContext|gldAttach' \$l | head -60; rm -f \$l; done")
+  r=$(xbox "ls /var/tmp/xenos-gld.*.log 2>/dev/null | sort > /tmp/aac/logs-before; GL_RESOURCES=/tmp/aac/f/ perl -e 'alarm 30; exec @ARGV' /tmp/aac/aac 32 0 fs$SET 2>&1; echo \"exit \$?\"; for l in \`ls /var/tmp/xenos-gld.*.log 2>/dev/null | sort | comm -13 /tmp/aac/logs-before -\`; do echo \"== log \$l\"; grep -E 'app on|app off|accelerated|gldGetRendererInfo|gldChoosePixelFormat|gldCreateContext|gldAttach' \$l | head -60; rm -f \$l; done")
   echo "$r" | tee -a "$out/check.txt" > "$out/try-$b.txt"
   cleanup
-  if echo "$r" | grep -q '^accelerated.*: pixel format found, .*accelerated 1, .*stencil 8, context made'; then log "try $b: FOUND"; found=$b; break; fi
+  if echo "$r" | grep -q '^accelerated.*: pixel format found, .*accelerated 1, .*stencil 8, context made'; then
+    if [ -z "$SET" ]; then log "try $b: FOUND"; found=$b; break; fi
+    b0=$(echo "$r" | grep '^display before' | cut -d: -f2); b1=$(echo "$r" | grep '^display after' | cut -d: -f2)
+    if echo "$r" | grep -q '^aglSetFullScreen: true' && [ -n "$b0" ] && [ "$b0" = "$b1" ]; then log "try $b: FOUND with the full screen set and left ($b0)"; found=$b; break; fi
+    log "try $b: format and context, but the full-screen step failed or the display changed (before$b0, after$b1)"
+  fi
   log "try $b: not found"
 done
 log "health"
