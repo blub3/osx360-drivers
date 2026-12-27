@@ -2681,3 +2681,18 @@ option, the scanner behaves as before.
      `qd0-g5word.py`.
   2. `sccost` on Tiger once, as a try: copy it to `~/osx360-altivec/sccost/` and run it on the `l3t` boot.
   3. Q2 on `l3q` in row 232's sitting, as already logged.
+- **2026-12-27 18:45 to 18:47, the name rule** (the lead's message of 18:45: in committed files, file names, branch
+  names and commit messages only "the second game", since 12-26):
+  - **The successor branch:** `altivec/second-game-survey` was pushed at the old survey branch's tip `b2a00392`.
+    Nothing was added, and the old branch was not deleted, renamed or rewritten: that is the owner's decision. Further
+    survey work goes on the successor only.
+  - **Fixed by new commits, history untouched:** `ALTIVEC-TO-DEFAULT.md`, 4 lines (`to-default` `ca45bd0`; two of
+    them I wrote today in section 10), and this log, 16 lines (`28b8545`).
+  - **Left as they are:**
+    - `altivec/copybench`: 2 files. One line is a comment; the other is the run script's working pattern for the
+      game's process. A name-free form needs that pattern outside the repository.
+    - The survey branch and its successor: 3 files, and 3 file names.
+    - 12 published commit messages.
+- **Next step** (18:47): the 18:58 report. Then, on the lead's word, reword the successor's two documents and
+  rename its files by role. The watcher script and copybench's pattern need the game's process name from outside
+  the repository (an environment variable or a file outside git); that is the lead's call.
