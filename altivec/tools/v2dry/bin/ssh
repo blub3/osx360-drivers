@@ -1,0 +1,8 @@
+#!/bin/bash
+# Fake ssh for v2-xbox.sh's dry run: runs the remote command on a fake Xbox home (DRY_HOME), never on the Xbox.
+while [ $# -gt 0 ]; do case "$1" in -o) shift 2;; -*) shift;; xbox) shift; break;; *) shift;; esac; done
+[ -e "$DRY_HOME/DOWN" ] && { echo "ssh: connect to host xbox: Operation timed out" >&2; exit 255; }
+cmd="$*"
+cmd=${cmd//.\/b2b/fake-prog b2b}; cmd=${cmd//.\/avtest/fake-prog avtest}; cmd=${cmd//.\/avmig/fake-prog avmig}
+cmd=${cmd//\/var\/log\/system.log/$DRY_HOME/system.log}; cmd=${cmd// \/Library\/Logs\/CrashReporter/ $DRY_HOME/SysCrash}
+cd "$DRY_HOME" && HOME=$DRY_HOME PATH="$(dirname "$0")/../fakebin:$PATH" bash -c "$cmd"

@@ -1,0 +1,63 @@
+# b2b: the 22 back to back (OSX360, LOG.md "B2B"), -cold
+# machine ncpu=2 altivec=1 commpage capabilities=0x38020f13 vrsave=0x00000000
+group p01 k=2 span=2 words 114110E0 116110E1 check ok
+group p02 k=2 span=2 words 114110E2 116110E5 check ok
+group p03 k=2 span=2 words 114110E8 116110E9 check ok
+group p04 k=2 span=2 words 114110E4 116110E6 check ok
+group p05 k=2 span=2 words 114110E7 11611308 check ok
+group p06 k=2 span=2 words 11411348 11611208 check ok
+group p07 k=2 span=2 words 11411248 11611108 check ok
+group p08 k=2 span=2 words 11411148 11611008 check ok
+group p09 k=2 span=2 words 11411048 11611788 check ok
+group p10 k=2 span=2 words 11411688 11611708 check ok
+group p11 k=2 span=2 words 11411648 11611608 check ok
+group e1 k=8 span=8 words 114110E0 116110E1 118110E2 11A110E5 11C110E8 11E110E9 120110E4 122110E6 check ok
+group e2 k=8 span=8 words 114110E7 11611308 11811348 11A11208 11C11248 11E11108 12011148 12211008 check ok
+group e3 k=8 span=8 words 11411048 11611788 11811688 11A11708 11C11648 11E11608 120110E9 122110E0 check ok
+cold vmhaddshs first word 114110E0 check ok
+cold vmhraddshs first word 114110E1 check ok
+cold vmladduhm first word 114110E2 check ok
+cold vmsummbm first word 114110E5 check ok
+cold vmsumshm first word 114110E8 check ok
+cold vmsumshs first word 114110E9 check ok
+cold vmsumubm first word 114110E4 check ok
+cold vmsumuhm first word 114110E6 check ok
+cold vmsumuhs first word 114110E7 check ok
+cold vmulesb first word 11411308 check ok
+cold vmulesh first word 11411348 check ok
+cold vmuleub first word 11411208 check ok
+cold vmuleuh first word 11411248 check ok
+cold vmulosb first word 11411108 check ok
+cold vmulosh first word 11411148 check ok
+cold vmuloub first word 11411008 check ok
+cold vmulouh first word 11411048 check ok
+cold vsumsws first word 11411788 check ok
+cold vsum2sws first word 11411688 check ok
+cold vsum4sbs first word 11411708 check ok
+cold vsum4shs first word 11411648 check ok
+cold vsum4ubs first word 11411608 check ok
+cold vaddubm first word 11411000 check ok
+cold vmhaddshs set5 vmhaddshs=3a9c0c3f_810d29e7_890d5744_aad2b872 vscr=00000000
+cold vmhraddshs set5 vmhraddshs=3a9c0c40_810d29e7_890e5744_aad3b872 vscr=00000000
+cold vmladduhm set5 vmladduhm=c4d7cefe_bcd98290_ffd11bef_94ef0f90 vscr=00000000
+cold vmsummbm set5 vmsummbm=20e59f06_ac5479a9_8259839f_cebecb71 vscr=00000000
+cold vmsumshm set5 vmsumshm=34ee72f0_b2999316_7ec89967_94e0d5c0 vscr=00000000
+cold vmsumshs set5 vmsumshs=34ee72f0_b2999316_80000000_94e0d5c0 vscr=00000001
+cold vmsumubm set5 vmsumubm=20e6fa06_ac553ba9_825a559f_cec07671 vscr=00000000
+cold vmsumuhm set5 vmsumuhm=a7b572f0_0ff79316_bcb69967_5fdad5c0 vscr=00000000
+cold vmsumuhs set5 vmsumuhs=a7b572f0_ffffffff_bcb69967_ffffffff vscr=00000001
+cold vmulesb set5 vmulesb=0d2006f6_ea341b5f_0321f917_edd1d7e0 vscr=00000000
+cold vmulesh set5 vmulesh=0cdba3f2_ea5d1086_035a7d78_ee09c630 vscr=00000000
+cold vmuleub set5 vmuleub=7f2006f6_47341b5f_03213617_4cd142e0 vscr=00000000
+cold vmuleuh set5 vmuleuh=7fa2a3f2_47bb1086_035a7d78_4db1c630 vscr=00000000
+cold vmulosb set5 vmulosb=e5f22d18_e186087a_2b78f8d4_0630f04e vscr=00000000
+cold vmulosh set5 vmulosh=072cd118_1be8907a_f914b6d4_d818074e vscr=00000000
+cold vmuloub set5 vmuloub=1ff25618_3f86a77a_58785ed4_9c30424e vscr=00000000
+cold vmulouh set5 vmulouh=072cd118_1be8907a_3702b6d4_436a074e vscr=00000000
+cold vsumsws set5 vsumsws=00000000_00000000_00000000_7fffffff vscr=00000001
+cold vsum2sws set5 vsum2sws=00000000_0498c537_00000000_7fffffff vscr=00000001
+cold vsum4sbs set5 vsum4sbs=903a41b3_c4ad5ca7_09953e28_cfee6ac8 vscr=00000000
+cold vsum4shs set5 vsum4shs=903a40b6_c4ae06fd_09957aec_cfee6bc9 vscr=00000000
+cold vsum4ubs set5 vsum4ubs=903a44b3_c4ad5da7_09954028_cfee6dc8 vscr=00000000
+cold vaddubm set5 vaddubm=72c75d29_210ba89f_622d2054_2e960b21 vscr=00000000
+end cold=23 ran=23 sigs=0

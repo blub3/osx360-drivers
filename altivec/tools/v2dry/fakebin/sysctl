@@ -1,0 +1,2 @@
+#!/bin/bash
+case "$2" in hw.vectorunit) echo "${DRY_VEC:-1}";; hw.ncpu) echo 3;; kern.boottime) echo "{ sec = 1798365600, usec = 0 } Sun Dec 27 10:40:00 2026";; esac

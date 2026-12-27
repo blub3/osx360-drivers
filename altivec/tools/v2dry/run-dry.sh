@@ -1,0 +1,38 @@
+#!/bin/bash
+# The dry run of v2-xbox.sh: every case on a fake Xbox home behind the fake ssh; never the Xbox.
+#   tools/v2dry/run-dry.sh [SCRATCH]     from altivec/; SCRATCH (default: a new mktemp folder) takes the outputs
+# Each case names the result it must give; the run prints one line per case and "DRY n of m as designed".
+here=$(cd "$(dirname "$0")/../.." && pwd); D=$here/tools/v2dry
+S=${1:-$(mktemp -d)}; mkdir -p "$S"
+export SSH=$D/bin/ssh DESK=$D/desk.sh V2_SLEEP=$D/sleep WATCH_S=1 DRY_REF=$S/ref
+mkdir -p "$S/ref" && cp "$here/b2b/reference/g5-cold.txt" "$here/b2b/reference/g5-yield.txt" "$here/reference/g5.txt" \
+  "$here/avmig/reference/g5-t6-n20000.txt" "$S/ref/"
+ok=0; n=0
+# name | DRY_FAULT | setup | the exit | the RESULT line must contain (the fake numbers its copies by their start,
+# which is not the order of the output files, so a planted copy is not named)
+while IFS='|' read -r name fault setup want pat; do
+  [ -n "$name" ] || continue
+  n=$((n + 1)); export DRY_HOME=$S/home-$name; rm -rf "$DRY_HOME"; mkdir -p "$DRY_HOME/SysCrash"; : > "$DRY_HOME/system.log"
+  case "$setup" in noclaim) touch "$DRY_HOME/NOCLAIM";; novec) export DRY_VEC=0;; *) unset DRY_VEC;; esac
+  DRY_FAULT=$fault bash "$here/tools/v2-xbox.sh" run "$S/out-$name" > "$S/log-$name.txt" 2>&1; rc=$?
+  got=$(grep -m1 -E 'RESULT|REFUSED' "$S/log-$name.txt")
+  ran=$(grep -o 'STEP [a-z]*' "$S/log-$name.txt" | cut -d' ' -f2 | tr '\n' ',')
+  if [ "$rc" = "$want" ] && [[ "$got" == *"$pat"* ]]; then ok=$((ok + 1)); v=ok; else v=WRONG; fi
+  printf '%-8s %-14s exit %s (want %s) steps %-24s %s\n' "$v" "$name" "$rc" "$want" "$ran" "${got:9:150}"
+done <<'CASES'
+pass|none||0|PASS V2
+noclaim|none|noclaim|3|REFUSED: altivec does not hold
+novec|none|novec|2|hw.vectorunit and hw.ncpu are '0 3'
+coldline|cold:2:line||1|60 of 61 lines equal; later programs not run
+yieldsig|yield:3:sigill||1|exit 132 (SIGILL)
+avtvsl|avtest:1:vsl||0|PASS V2
+avtadd|avtest:2:vaddubm||1|33130 of 33131 lines equal; later
+avmigcrc|avmig:3:crc||1|32 of 33 lines equal
+avmig5|avmig:1:exit5||1|exit 5;
+crash|avtest:2:crash||1|FAIL avtest: a crash report
+ill|yield:1:ill||1|FAIL yield: a crash report, an Illegal
+hot|avtest:1:hot||1|FAIL avtest stopped: SC-1: CPU 81.00 C reached
+down|cold:1:down||1|FAIL cold: SSH did not answer
+CASES
+echo "DRY $ok of $n as designed (outputs in $S)"
+[ $ok = $n ]

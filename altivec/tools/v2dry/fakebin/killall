@@ -1,0 +1,2 @@
+#!/bin/bash
+echo "killall $*" >> "$DRY_HOME/killed"; exit 0
