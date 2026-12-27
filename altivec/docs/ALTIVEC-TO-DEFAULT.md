@@ -92,3 +92,43 @@ V1 to V6 are in the R3 proposal, section 4, with their numbers. One change: the 
    run on the G5 with and without AltiVec. AV-8's copy routines on the Xenon can only be timed on the test entry.
 
 No estimate in days is given: the speed (D3) is the unknown that decides, and it has not been measured.
+
+## 6. Finding of 2026-12-27: the Xenon's estimates are not the 970's
+
+V2 on `l3v` (row 224) failed at `avtest` (`results/v2-xbox-2026-12-27-l3v/`). In each of three byte-identical
+copies, 56 lines differ from the G5. All are in estimate instructions, which run on the Xenon's own unit and never
+reach the emulator. The census of 12-07, with its own inputs, had found only `vlogefp` different. `avtest`'s 288
+inputs, in both NJ modes, show all four estimates differ (`tools/estcmp.py`, the error against the exact value
+in double precision):
+
+| Instruction | Lines (of 97) that differ | Normal results: worst error, 970 / Xenon | The manual's bound | Results that are not normal |
+|---|---|---|---|---|
+| `vexptefp` | 52 (NJ 0: 27, NJ 1: 25) | relative 2.2 % / 0.42 % | 1/16 (6.25 %) relative | 2 elements: see below |
+| `vlogefp` | 79 (40, 39) | absolute 0.024 / 0.0047 | 2^-5 (0.031) absolute | none |
+| `vrsqrtefp` | 2 (2, 0) | relative 3.6e-4 / 1.7e-4 | 1/4096 (2.4e-4) relative | none |
+| `vrefp` | 2 (2, 0) | none differ | 1/4096 relative | 2 elements: see below |
+
+- **Where the results are normal numbers, the Xenon's estimates are mostly closer to the exact value** than the
+  970's: in 80 of 90 differing elements of `vexptefp`, 146 of 181 of `vlogefp`, and 2 of 2 of `vrsqrtefp`. Its
+  worst error is the smaller in each, and all of its results keep the manual's bound. One element is beyond the
+  bound on the **970**: `vrsqrtefp` of the smallest
+  denormal (x = 0x00000001, NJ 0), 970 0x64b4f484 (error 3.55e-4), Xenon 0x64b4fd00 (1.72e-4).
+- **The 4 lines `avcompare.py` called wrong**, read to the bit (manual pages 6-67 and 6-122):
+  - `vrefp` of ±FLT_MAX (0x7f7fffff, 0xff7fffff), NJ 0. The exact result 2.938736e-39 is a denormal: 0x200000
+    units of 2^-149 plus 0.125. The 970 gives 0x00200041, the Xenon 0x00200042, relative errors 3.09e-5 and
+    3.14e-5. The manual's bound leaves out only the results ±0, ±∞ and QNaN, so it applies to denormal results,
+    and **both keep it**. The verdict "wrong" is `avcompare.py`'s own rule (a zero or denormal must be equal),
+    stricter than the manual.
+  - `vexptefp` of x = -127 (0xc2fe0000) and x = -149 (0xc3150000), NJ 0. The exact results 2^-127 (0x00400000)
+    and 2^-149 (0x00000001) are denormals. The manual asks for an exact result when the input is a whole number
+    and the result is not 0 or +∞. Only with NJ 1 does it truncate denormal results to 0. The 970 gives the exact
+    denormals; **the Xenon gives +0** (relative error 1, beyond the bound of 1/16). **Here the Xenon departs from
+    the manual:** with NJ 0, it flushes `vexptefp`'s denormal results to zero. Those are 2 of the 2 such elements
+    among `avtest`'s inputs.
+- **What it means:** a thread starts with NJ 1 on Tiger (`avtest`'s "vscr at start 00010000"). There the manual
+  itself asks for the zero, so the departure shows only in a program that clears NJ and takes `vexptefp` of a
+  number at or below -127. Elsewhere the estimates differ from the 970's in the low bits, as the manual allows.
+- **For D1 to D6 this is an open point until the lead decides:** D1's "bit for bit except the 3 known" cannot
+  hold for the estimates. A D1 that compares them by the manual's bound, and names the `vexptefp` departure,
+  would need to be written before its run. None of the differences is in the emulator: every line of the 22
+  emulated forms equals the G5's.
