@@ -38,7 +38,7 @@ default is speed, which is not measured yet.
 | K2 | Platform's three facts before a row: (a) PIR 2 and PIR 4 carry the AltiVec bit in their own feature word; (b) `real_ncpus` on the test entry; (c) everything else the new XenonPlatform changes against the default's | `platform`; `altivec` read (b) and (c) | (a) open: a look on the test entry. (b) read: `XenonCPU::start` registers a processor with Tiger only for the threads in XenonPE's mask (`XenonCPU.cpp`:64-66, :117 in `main`), so 3 on the default's 0x15 [r]; a look confirms it. (c) read: the default's XenonPlatform is built from `bdee019`; up to `168611a` come the hook's six commits (d8 to d26) and two others: `f8286ad` (grade_binary routed on Tiger only) and `168611a` (the power tree by nub, behind a key that is off) |
 | K3 | The firmware: `L3T.ELF` with the 2 bytes of the processor table (features `0x90088090` to `0xD0088090`, caps `0x12` to `0x13`), as in `AVCOLD.ELF` | `firmware` | done once for one processor; not for `l3t` |
 | K4 | A test archive: the default's `XL3S.MKE` with only XenonPlatform replaced (rule 9), the keys on in it; Tiger's no-load link check; a new entry `l3v` on the stick (section 10) | `platform`; the lead reserves the names; the desk holder stages | not started |
-| K5 | The G5 references for the runs (three copies at once, a load that moves threads between processors) | `altivec` | part 5 below |
+| K5 | The G5 references for the runs (three copies at once, a load that moves threads between processors) | `altivec` | **done on the G5** 12-27: three copies at once of `b2b -cold`, `b2b -yield` and `avtest` each equal the stored references; `avmig`'s reference stored (part 5) |
 
 **What the end of the G3 disguise changes for programs** [m on `avcold`; r]:
 - `hw.vectorunit` becomes 1. Apple's libraries (CoreGraphics, vImage, QuickTime, libJPEG, ColorSync and others) take
@@ -70,7 +70,7 @@ V1 to V6 are in the R3 proposal, section 4, with their numbers. One change: the 
 
 | | Criterion |
 |---|---|
-| D1 | **Correct against the G5:** `avtest`'s 175 forms on each of the three processors, bit for bit except the 3 known; the cold and yield tests (61 and 460 lines) in three copies at once, and the migration load (part 5), all equal to the G5's |
+| D1 | **Correct against the G5:** `avtest`'s 175 forms on each of the three processors, bit for bit except the 3 known; the cold and yield tests (61 lines each; yield runs each form 20 times, 460 runs) in three copies at once, and the migration load (part 5), all equal to the G5's |
 | D2 | **No refusal:** `Mismatch` and every `Refused` counter 0 over every run; `ColdClaimed` above 0 in the migration load, or the fix is not shown |
 | D3 | **No tested program slower** than on `l3t`, by medians of three runs: Finder, TextEdit and Preview launches, `cgbench`, Quake 3's demo frame rate, KOTOR if it runs, the processor time of iTunes and QuickTime playing a fixed file, a Safari page. The allowed spread is `l3t`'s own over three runs, and never more than 5 % (R3's V4 allowed 10 % only to go on testing). A slower one either gets the G3 path by a rule, or AltiVec does not go to the default |
 | D4 | **A night without a fault:** 420 minutes under load with 0 hangs, 0 panics, 0 new crash reports and D2 held. That shows a mean time to a hang above 140 minutes (95 %), no more |
@@ -84,7 +84,8 @@ V1 to V6 are in the R3 proposal, section 4, with their numbers. One change: the 
    entry this makes threads move between processors while the unit is off, so `ColdClaimed` must rise. **Done on
    the G5** (`7aa788b`): 120,000 iterations with 0 mismatches, two runs identical, a planted fault found exactly,
    a lost register caught every time; the reference is `avmig/reference/g5-t6-n20000.txt`.
-2. **The G5 references** for three copies at once of `avtest`, cold and yield (K5).
+2. **The G5 references** for three copies at once of `avtest`, cold and yield (K5): **done** 12-27, all equal to
+   the stored single-run references (`b2b` `46ec0183`, the build of `ec7d0e8`; `avtest` `dd5f33e7`).
 3. **Platform's facts (b) and (c) by reading:** done, in K2. (a) needs a look on the test entry or the firmware's
    source.
 4. **Later, for D1 and D3:** a comparison of Apple's vector libraries (vImage, vDSP, CoreGraphics) with fixed inputs,
