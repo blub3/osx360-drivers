@@ -1564,7 +1564,7 @@ queue row 228 (16:07): a branch of its own from main with gpusys's files only, a
 2. **On the lead's word, host and G5 only:** build the merge branch (from main, gpusys's commits since
    `gpusys/main-fullscreen`'s tip, no App GLD commit) and its main candidate archive (the default's XL3S.MKE with only
    XenosGPU from that branch, the keys absent), checked by `mkextunpack` on the G5. Its Tiger checks and one boot are
-   a sitting (as rows 205 and 206 were for 0.0.6d8).
+   a sitting (as XMF2.MKE's Tiger checks on ft6 and row 206 were for 0.0.6d8).
 3. **gpu's part:** the re-read of XenosGPUSubmitWordsFullScreen after the attach comes with gpu's next GLD build. Quake
    under the key is measured on a later `fo11` boot (decision 84).
 
