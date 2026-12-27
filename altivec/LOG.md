@@ -2279,6 +2279,34 @@ step V2b, its criterion written into row 224 and here before it runs; I claim on
 - **Stop rules:** V2's (SC-1 every 10 s, SSH gone for 5 min, the owner's word).
 - **The time:** about 1 to 2 min, at most about 7 by the script's limits (390 s for the step, plus the reads).
 
+### V2b on `l3v`, 11:12:31 to 11:12:56 on 2026-12-27: PASS
+
+- **The state:** the same `l3v` boot of 10:58:57, after `platform`'s V3, row 225's `l3v` half and V3 again
+  (its release of 11:10: "The desk is free for altivec's V2b"). My claim 11:12:10, released 11:13:12.
+  `V2_STEPS=avmig tools/v2-xbox.sh run out/v2/l3v-2b` from `ec96b6a`, frozen copy `b68479fc`. The criterion
+  above ("V2b on `l3v`"), written at 11:08.
+- **Results, all criteria PASS:**
+  - 3 of 3 copies of `avmig -t 6 -n 20000 -D 300`: exit 0, 33 of 33 lines equal to the G5 (set aside: `I hw.model
+    Xenon` and `S 11.46 s`, about 10,470 iterations/s in each copy);
+  - 0 SIGILL; 0 new or grown crash reports; the 11 mismatch and refusal counters +0, all 11 read; 0 "Illegal
+    instruction" lines; the same boot.
+  - CPU 72.65 C before, 73.85 C after; SC-1 far from its limits.
+- **Recorded:** `EmulatedUser` +360,000 (9,684,125 to 10,044,125), exactly 3 copies × 6 threads × 20,000: one
+  emulation per iteration, and none from other programs in those 25 s. `ColdClaimed` +90,985 (109 to 91,094),
+  `EmulatedCold` +154,181, `ColdOwnerCleared` +706, `ColdLockWaits` +1.
+- **What it shows:** the cold path under `VMXsync` (`26186eb`) ran 90,985 claims and 154,181 cold emulations on
+  three processors, with 18 threads moving between them, and every result equalled the G5's. That is the first run
+  of the multi-processor fix in a kernel. V2 stays failed as written (decision 78).
+- **On the G5**, one copy took 37.0 to 39.8 s, the time of the waiting modes. On the Xbox it took 11.46 s. The two
+  are not compared: different machines, loads and schedulers.
+- **Records:** `altivec/to-default` `a3ab4f6` (`results/v2-xbox-2026-12-27-l3v/v2b.log`). Told `platform` and the
+  lead at 11:13.
+- **The host work after it** (decision 78, part 3): section 6 of the AltiVec document, `207778e`. The 56 lines,
+  per instruction, are the Xenon's estimates against the 970's. Of the 4 lines beyond `avcompare.py`'s rule, the 2
+  `vrefp` lines keep the manual's bound (the manual applies it to denormal results). The 2 `vexptefp` lines
+  (x = -127 and -149, NJ 0) depart from the manual: the Xenon gives +0 where the manual asks for the exact
+  denormal. `tools/estcmp.py`; the record is `results/.../estimates-1.txt`.
+
 ## Next step
 
 - **2026-12-12, the Leopard count** (the lead, 13:38): done, see "AltiVec
@@ -2402,3 +2430,6 @@ step V2b, its criterion written into row 224 and here before it runs; I claim on
   crash entries; my criteria, not the emulator); `avmig` not run. Waiting for the lead: `avmig` alone on this boot
   (`V2_STEPS=avmig`), or V2 left failed. For any later V2: the criterion sets aside the four estimates by the
   manual's bound and `avtest`'s self-test entries, written before that run.
+- **2026-12-27 11:13, V2b PASSED** (`avmig` alone on `l3v`: 3 of 3 equal, `ColdClaimed` +90,985, the counters +0).
+  The estimates finding is in the document's section 6 (`207778e`). The D1 wording for the estimates is the lead's
+  open point. Nothing of mine is on the Xbox's schedule; `~/osx360-altivec/v2` (6,984 KiB) stays there.
