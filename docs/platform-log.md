@@ -4,6 +4,8 @@ Non-GPU platform work on Mac OS X 10.4.11 for the Xbox 360 Slim. GPU results sta
 
 ## Next step
 
+**10:06 (2026-12-27): the three scripts stand** (entry "the three scripts for rows 224 to 226"): `l3v-check.sh` for row 224 (`6432b0a`, dry run 38 of 38), `av-speed.sh` and its comparer for row 225 (`58b947c`, 13 of 13), `l3v-soak.sh` for row 226 (`80487b5`, 16 of 16); rows 224 to 226 say so, and row 224's V1 wording is amended before any run. Next: remove `~/osx360-platform/l3v` from the Xbox at my next claim; for the sitting, `l3v-check.sh v1` after the owner's start of `l3v`, `v3 … v2 claimed` after altivec's V2, `v3 … desktop` after the 10 minutes, then row 225's `av-speed.sh` pair. Still open, not mine: `L3V.ELF` (firmware's K3) and the names for the lead to reserve. Nothing on the Xbox in this block.
+
 **09:21 (2026-12-27): AltiVec towards the default** (entry "AltiVec towards the default"): K1 built (`platform/l3v-avhook` `f11ee32`, `279ab9c2…`), K2 answered from source, K4 `XL3V.MKE` `f52e0117…` composed, rows 224 to 226 proposed. Next: Tiger's checks of `XL3V.MKE` on a free desk (`l3v-tiger-check.sh`, a look under my claim); the V1/V3 run script and `av-speed.sh` for three processors, each dry-run first; `_real_ncpus` on the default by a look when the desk is free. Nothing on the Xbox this morning.
 
 **23:47 (2026-12-26): I2's runner dry-run again (4 cases as designed, entry "I2's runner dry-run again"); row 202 complete for the owner's question, which the lead puts with the choice of tonight or tomorrow night. Nothing on the Xbox until the owner's own words reach me through the lead with their time.**
@@ -671,6 +673,43 @@ make -C XenonPlatform OSX_VERSION=tiger DARLING_SHELL= AS=/usr/bin/as \
 ```
 
 - Firmware passes no boot-args and the console has no working NVRAM. Test builds enable a feature with a personality property in the test mkext, for example `XenonPmapStats`.
+
+## 2026-12-27: the three scripts for rows 224 to 226, each dry-run behind fakes (host only; to 10:06 by `date`; the lead's word after the Tiger check)
+
+Asked: the script for row 224's checks (V1 and V3, a dry mode, its dry run behind fakes with planted faults), `av-speed.sh` fit for three processors and `l3t`, and the night's script for row 226, each committed with its dry run's result. No look at the Xbox (the lead's sitting onto `r64`); none was made.
+
+**Row 224: `tools/host/l3v/l3v-check.sh` (`6432b0a`; the "Illegal instruction" count in the soak's commit)**
+- `l3v-check.sh v1 OUT` on the fresh `l3v` boot; `l3v-check.sh v3 OUT LABEL [claimed]` after V2 and after the desktop. Under platform's claim only (exit 3 without it, before any call); a label twice, or V1 twice into one folder, is refused.
+- The probe `l3v-probe.pl` runs on the Xbox as root and only reads: sysctl, XenonPE's registry, dmesg and this boot's `system.log` lines, the crash reports, the GUI, `kextstat`, `vm_stat`, the SMC's temperatures, and through `/dev/kmem` lowGlo's signature, `_real_ncpus` (0x003622e4) and, for the three entries of `_PerProcTable` (0x00365000, `ppe_vaddr` at +0xC), `cpu_number` at +0 and `pf.Available` at +0xA0 [r: `__start_cpu`'s `lwz r17,0xa0(r30)` at 0x921c4 and 0x922f8, `stw r17,0xa0(r30)` at 0x9230c after `ori r17,r17,1`, `otool` on the G5's `mach_kernel.tiger`]. The addresses count only with `mach_kernel` MD5 `def99c6e…` and lowGlo 'Hagfish '.
+- `l3v-judge.py` names V1a to V1g, V1h is HEALTH (`--no-gpu-suite`: the GPU suite is gpu's test), V3.0 and V3a to V3f; `--claimed`, `--limits` and `--nocrash` add V3c, V3g and V3h.
+- Row 224's V1 wording amended at 09:58, before any run: the install line may be lost with the kernel buffer's start on these boots (rule 12), so the registry decides (`Installed` 1, `HookWord` = `HookFunction` ≠ 0 at 0x003639cc).
+- **Dry run (`l3v/dry/run-dry.sh`): 38 of 38 as designed.** A fake ssh runs the real probe in a fake Xbox home with fake `sysctl`, `ioreg`, `md5`, `dmesg`, `ps`, `kextstat`, `vm_stat` and a sparse kmem file at the kernel's addresses (`make-case.py`).
+  - Without the claim: exit 3, no ssh or scp call.
+  - The passing sitting (V1, V3 after V2 with `claimed`, V3 after the desktop) PASS, also with `kern.boottime` as a bare number.
+  - Each planted fault fails exactly its criterion: PIR 4 without `pfAltivec`, `real_ncpus` 2, another kernel, a fourth per_proc (V1d); `HookWord` 0 (V1b); a "cold path off" line of this boot (V1a; an older boot's "not installed" line is left out, as it must be); vectorunit 0 (V1c); `XenonSMPThread1` Yes (V1e); the Dock gone, a `panic.log` (V1f); `ColdRefusedLockBusy` 1 (V1g); HEALTH FAIL (V1h); `ColdClaimed` or `EmulatedUser` not risen (V3c, V3b); an EXC_BAD_INSTRUCTION report (V3d); another boot (V3.0); LockBusy, Mismatch (V3a); the Dock gone (V3e); an "Illegal instruction" line (V3f).
+
+**Row 225: `tools/host/avspeed/av-speed.sh` and `av-speed-compare.py` (`58b947c`)**
+- `av-speed.sh`: refuses without platform's claim; skips `avcost` where `hw.vectorunit` is 0 (on `l3t` every vector word would be refused); records the processor count, the boot kind and the cold counters. Two faults of the 12-07 version (never run) are gone: `x()` sent its label to the Xbox as the command's first word, and its ssh had no `-n`.
+- `av-speed-compare.py NEW BASE`: C0 like for like, C1 `avcost`'s rounds within ±10 % of their median, C2 the four `cgbench` kinds and C3 the two launches at most 1.10 × `l3t`.
+- **Dry run (`l3v/dry/run-dry-avspeed.sh`): 13 of 13 as designed** (1.000 × and 1.09 × PASS, `avcost` run on `l3v` only; 1.12 × images, a 15 % slower TextEdit launch, `avcost` 1500/1500/1700 ns, one processor on `l3t`, another boot kind, a cut END line, changed binaries: each fails its criterion). It also showed a fault of mine, fixed before the commit: the boot time's greedy `sed` took `usec`'s 0 (`a3p-start.sh`, `r3-start.sh` and `a3p-boot-check.sh` have the same pattern; they are left as they are).
+
+**Row 226: `tools/host/l3v/l3v-soak.sh`, `storm-av.sh`, `l3v-soak-judge.py` (`80487b5`)**
+- Built on a3p's night: the frozen `smp6r-run.sh` with `CPUS=none START_AV=3 KW=1 STOP_AFTER=0 LOAD=storm-av.sh`, and `HANG_S=300` (a new key of the runner; its default stays 30).
+- `storm-av.sh` (Xbox side): `fork-storm.sh`, three `cgbench` loops and an `avmig` loop (6 × 20,000, deadline 1800 s), each run marked with its exit code; `stopnow` and `storm.pids` to end them (Tiger has no `pkill`).
+- The start checks B1 to B4, the live SC-1 watch every 10 s, a look every 15 min (V3 against the look before, the loads' exit codes), STOP on any break, and the morning's verdict N1 to N5: as written into row 226 at 10:05.
+- Two faults found by reading it against the dry run, fixed before it: the "earlier load" check and the kill's count would have counted the remote shell's own command line, which names the programs.
+- **Dry run (`l3v/dry/run-dry-soak.sh`): 16 of 16 as designed.** The real runner, `storm-av.sh` and `fork-storm.sh` run on this PC in a fake Xbox home; fakes stand for the recorder, the KW reader, `cgbench`, `avmig` (printing the G5's reference from `7aa788b`), `ping`, and an ssh that can play a hung Xbox. The night is scaled: 2 min of main watch, looks every 30 s, a hang after 20 s, a gap limit of 15 s.
+  - Refused before any call to the Xbox: without the claim (exit 3), without the words, with a wrong `avmig` MD5 (exit 2).
+  - Start checks failing, nothing started, a desk note: vectorunit 0 (B1), an earlier load (B4).
+  - The passing night: 4 looks PASS, 74 heartbeats with the longest gap 3 s, the loads killed at the end (`left 0 0`), V6 PASS 5 of 5.
+  - The lead's `.endnow`: N1 only.
+  - STOP at a look, the loads killed, the run ended as at its end: `Mismatch` 3 (N1, N2), an "Illegal instruction" line (N1, N2), a new crash report (N1, N2), an `avmig` round with exit 1 (N1, N4).
+  - STOP by SC-1: CPU 80.12 (N1, N2, N3), a rise of 5.69 in 60 s (N1, N3), the SMC silent for 60 s (N1, N3).
+  - A hang: the runner's STOP after 21 s without a heartbeat, the desk note, and no call of the soak after it.
+  - A network gap of 25 s with the hang limit at 90 s: the night ran on, N1 failed (gap 31 s, one look without an answer).
+  - No process of the dry run was left on this PC.
+
+Left on the Xbox: `~/osx360-platform/l3v` (4,264 KiB, the Tiger check's copies): removed at platform's next claim (named in row 224).
 
 ## 2026-12-27: AltiVec towards the default: K1 built, K2 answered from Tiger's source, K4 composed, rows 224 to 226 (host and G5; 09:07 to 09:21 by `date`; the lead's job received 09:07)
 
