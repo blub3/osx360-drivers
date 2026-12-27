@@ -10,6 +10,49 @@ and `xenos_types.h`, the archive's plist keys of the two Xenos kexts, and `docs/
 
 Newest first. Clock times from `date`.
 
+## 2026-12-27, 05:47 to 05:57: queue row 221, `depth`: does EDRAM keep its depth between two submissions? Yes (600 of 600 frames, HiZ off)
+
+- **The order:** the lead's message of 05:47 (its word, not the owner's go). Ask row 216's question for depth, as a row
+  of its own with its criteria before the run and a dry run first, under row 216's terms. Say whether HiZ is on or off.
+- **The words** (`fs-depth.h`, `f0df7d8`) are libxenos' band test's (`xenos_band_build`, `xenos_band_begin`,
+  `xenos_band_resolve`), whose 1080p with depth in two bands ran on this GPU (docs/GPU-DRIVER-TECHNICAL-AUDIT.md, 2.4,
+  VERIFIED).
+  - The whole frame with depth does not fit in EDRAM (2 x 1,632 tiles of 2,048), so the test draws one band: the top
+    1,920 x 544 pixels, colour at EDRAM tile 0, depth at tile 816.
+  - Submission 1 (125 words): the clear (the band at z = 1 in colour A, the test ALWAYS, depth written) and the near box
+    [630, 1290) x [130, 410) at z = 0.25 in A, depth written; no resolve.
+  - Submission 2 (314 words): the set-up again; the far shape (the band at z = 0.5 in colour B) with the test LESS; the
+    resolves into the buffer not shown and into the client's read-back.
+  - d1 draws it all in one submission (338 words). d2 is the split frame with the near box's depth not written.
+  - `test-fs-depth` passes 25 checks on Linux and on the G5. The resolve is `xenos_band_resolve`'s words, and the check
+    accepts each submission into either buffer.
+- **HiZ: off.** The HiZ control 0x2203 is written 0 in each submission, as the band test writes it. So the test reads
+  the EDRAM's own depth buffer; with HiZ on, its on-chip store would decide too, and its words are not known here.
+- **fs-test depth** (G5 build `4f44b7d4a7479e3c13fb08e33141cb9c`, 100,712 bytes, no warnings; the same bytes from the
+  committed tree) runs one attach with the kernel's compare off: the frames fill only the top 544 rows, and the compare
+  reads places below them. After each Present the CPU reads 735 points of the band: 119 in the box, none within 10
+  pixels of its edges.
+- **depth-run.sh** (`27f11d6`): from span-run.sh, reading the test's off line (row 216's lesson). Dry run 9 of 9 PASS;
+  four planted faults FAIL where they should. Criteria D1 to D5 went into row 221 before the run.
+- **The run: 05:55:21 to 05:55:52** (`date`), on the running ft6 boot of 00:22:45, under gpusys's claim on a free desk.
+  The script's verdict: 9 of 9 PASS.
+  - D1: 600 split frames, 600 exact, 0 mismatched of 441,000 points. In every frame the far shape was hidden at all 119
+    points where the near box stood, and shown at all 616 outside.
+  - D2: d1's first frame read 0xffdfcfbf for 0xffdfcfbf; 100 of 100 exact.
+  - D3: d2 100 of 100 exact, the far shape at all 735 points.
+  - D4: 800 presented, 0 refused; the desktop back after 33.6 ms; the test's off line 800 presents; 1,500 submits.
+  - D5: 0 stall and 0 hang lines; WindowServer 75 = 75; HEALTH PASS, crash logs 21.
+  - Recorded: 0 of 600 split frames had another client's submission between their two. Presents: median 15.79 ms,
+    max 32.64 ms.
+- **What follows, with row 216:** a band's colour and its depth both survive the kernel's words between two
+  submissions of the full-screen client. So a band may be split over two submissions, if no other client draws between
+  them; holding other clients off is not in 0.0.6d10.
+  - Not shown: HiZ's own store, stencil (the same buffer as depth here, but not read), and another client drawing
+    between.
+  - libxenos' `xenos_bands.h` says that EDRAM contents do not survive a batch. That was a design rule, never measured;
+    these two runs measured the opposite on this kernel. The file is gpu's, so this goes to the lead.
+- Nothing was loaded or unloaded, and the folder was removed. Results are in gpu-work/gpusys-depth (never committed).
+
 ## 2026-12-27, 05:31 to 05:46: queue row 216, `span`: does EDRAM keep its contents between two submissions? Yes, for colour (600 of 600 frames)
 
 - **The order:** the lead's message of 05:31 (its word, as row 216 says; not the owner's go). Build `span` now and run it
@@ -1256,7 +1299,9 @@ main candidate XMF2) is proposed. Host only, by the lead's order of 03:29:
 6. Done (05:43): row 216, `span`, on the lead's word of 05:31: EDRAM kept, 600 of 600 frames (colour). The split
    band's second line exists for colour, if other clients' submissions are held off while a band is split. Depth is not
    read: a variant of its own, only on the lead's word.
-7. Stand ready for gpu's questions. No Xbox look while another thread holds the desk.
+7. Done (05:55): row 221, `depth`, on the lead's word of 05:47: EDRAM's depth kept, 600 of 600 frames, HiZ off. No
+   further variant; stopped for the night.
+8. Stand ready for gpu's questions. No Xbox look while another thread holds the desk.
 (c) is answered (18:40 entry). Its test build waits for the lead and for `gpu`'s reading of libGLSystem's bind type.
 
 Also open: fix `gs1-part0.sh`'s ioreg line for any repeat of part 0. Tiger's ioreg has no `-r` or `-d`, and it stops at
