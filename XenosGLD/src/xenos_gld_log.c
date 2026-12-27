@@ -79,8 +79,11 @@ static inline int xenos_gld_display_arm(void) { return 1; }
 #define XENOS_GLD_CALL_LINES 512         /* per function */
 #endif
 #ifndef XENOS_GLD_LINES
-#define XENOS_GLD_LINES 20000            /* per process */
+#define XENOS_GLD_LINES 20000            /* per process, every line */
 #endif
+#ifndef XENOS_GLD_MORE_LINES
+#define XENOS_GLD_MORE_LINES 180000      /* r50 (row 201: a play's log ended after 9 minutes): written after those, with the */
+#endif                                   /* per-frame lines thinned to one in 32 */
 
 #ifdef XENOS_GLD_TEST
 void xenos_gld_trash(void);              /* test/trash.s */
@@ -123,8 +126,19 @@ static void line(char kind, const char *name, const uint32_t *words, unsigned co
   if (logFile < 0 || getpid() != logPid)
     return;
   number = OSAtomicIncrement32(&sequence);
-  if (number > XENOS_GLD_LINES && kind != 'N')
-    return;
+  if (number > XENOS_GLD_LINES && kind != 'N') {
+    /* r50: past the first lines, the lines every frame writes one in 32 (the numbers keep counting all), the rest in full,
+       up to XENOS_GLD_MORE_LINES more */
+    static const char *const frequent[] = {"app frame", "app count", "taken", "app apple frame", "app more bands", "app bands",
+                                           "app refused call", "app refused state", "app refused vertex", "app band"};
+    static int32_t thinned, more;
+    for (i = 0; i < sizeof frequent / sizeof frequent[0]; i++)
+      if (strcmp(name, frequent[i]) == 0) break;
+    if (i < sizeof frequent / sizeof frequent[0] && (OSAtomicIncrement32(&thinned) & 31) != 0)
+      return;
+    if (OSAtomicIncrement32(&more) > XENOS_GLD_MORE_LINES)
+      return;
+  }
   length = (size_t)snprintf(text, sizeof text, "%c %d %u %x %s", kind, (int)number, (unsigned)microseconds(),
                             (unsigned)(uintptr_t)pthread_self(), name);
   for (i = 0; i < count && length + 12 < sizeof text; i++)

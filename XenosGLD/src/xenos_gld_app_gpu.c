@@ -620,6 +620,10 @@ static int draw(uint32_t context, XenosRaster *r) {
       if (say) say('D', "app count", w, 7);
     }
     if (most > partWords) {
+      /* r50 (row 201: 1,246 frames of Q3DM0's start dropped so in 113 s, strip 7 at about 8,060 words): counted, noted at the
+         first and every 60th: the frames so dropped, the fullest strip's words, its strip */
+      static uint32_t over;
+      if (over++ % 60 == 0) note("app frame over a submission", over, most | at << 24);
       last.valid = 0;                                  /* the drawable keeps the last picture, but no frame of it is known */
       result = 0;
       goto done;
