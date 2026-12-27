@@ -2645,3 +2645,13 @@ option, the scanner behaves as before.
 - **Next step** (18:25): build `sccost` (QD4's system-call timer: `getppid` by `syscall()`, 3 × 1,000,000,
   `mach_absolute_time`, no vector words) on the G5 in `~/osx360-build/altivec/sccost/`, try it on the G5, commit it on
   `altivec/to-default`; report to the lead at 18:58 in five lines.
+- **2026-12-27 18:28, QD4's system-call timer built** (`altivec/to-default` `6624f05`, pushed). `sccost` times `getppid`
+  by `syscall()`. G5 binary `53fa9ae0`, ppc, subtype ALL, no vector word, 0 warnings.
+  - On the G5: medians 1,614.4 and 1,632.1 ns a call in two starts, 1.1 % apart.
+  - `tools/sccost-compare.py` judges like for like, then test ≤ 1.05 × base. Its dry run gives 13 of 13 as designed.
+    Two faults in my first dry script, not in the tool: a pattern off by rounding, and awk writing decimal commas
+    (now `LC_ALL=C`).
+  - Not run on Tiger yet.
+- **Next step** (18:28): QD0's look as a script with a dry run, host only, no look now. It counts EXC_BAD_INSTRUCTION
+  entries in the Xbox's crash reports by process, date and frame 0, and cuts the account name and host on the Xbox
+  before anything is copied. Commit it on `altivec/to-default`. Report to the lead at 18:58 in five lines.
