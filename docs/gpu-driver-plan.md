@@ -133,7 +133,7 @@ The tasks of `docs/GPU-DRIVER-ROADMAP.md`. Update a row exactly as the rows abov
 
 Newest first.
 
-### 2026-12-27 16:05 to 17:40: the census by call kind, a drawing's cost by stage; row 231 ready
+### 2026-12-27 16:05 to 17:38: the census by call kind, a drawing's cost by stage; row 231 ready
 
 - Census (row 230's slot lines, total calls over swaps): the live map about 4,400 element drawings (slot 18) and
   2,880 strips (slot 13) a frame, quads 247 and clears 3,785 in the whole run; the demo about 1,080 and 1,310. So the
