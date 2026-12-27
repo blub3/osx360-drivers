@@ -2037,11 +2037,11 @@ processors; results `altivec/q3-bench` `befab15`, `altivec/results/q3scan-2026-1
 - The multi-processor fix (`26186eb`) touches only the cold path (3.6 words/s on `avcold`). The cost of one lock take
   is not measured.
 
-## 2026-12-26: Knights of the Old Republic, the static survey (the lead, 22:27; 22:29 to 22:54 by `date`)
+## 2026-12-26: the second game, the static survey (the lead, 22:27; 22:29 to 22:54 by `date`)
 
 The owner's second game. Host lane, G5 only: the game not started, nothing in its folder changed or copied off, its
-data files not opened; the disassembly and strings stay in `~/osx360-build/altivec/kotor/`. The report is
-`altivec/docs/KOTOR-SURVEY.md` on `altivec/kotor-survey` (`30f3ad9`). This computer restarted at 22:42 in the
+data files not opened; the disassembly and strings stay in a folder of their own in `~/osx360-build/altivec/`. The report is
+the survey document on `altivec/second-game-survey` (`30f3ad9`). This computer restarted at 22:42 in the
 middle; the G5's files were intact.
 
 - **The program:**
@@ -2066,9 +2066,9 @@ middle; the G5's files were intact.
 - **Memory:** no RAM minimum and no video-memory query. 4.3 GB on disk; Tiger has 272 MiB here.
 - `altivec/tools/gestalt-calls.awk` decodes Gestalt selectors per function.
 
-## 2026-12-26/27: KOTOR on the Xbox, the copy checked and the first start's watcher ready (the lead, 23:35)
+## 2026-12-26/27: the second game on the Xbox, the copy checked and the first start's watcher ready (the lead, 23:35)
 
-Looks only, every 2 to 3 minutes; details in `altivec/docs/KOTOR-FIRST-START.md` on `altivec/kotor-survey` (`4342073`).
+Looks only, every 2 to 3 minutes; details in the first-start document on `altivec/second-game-survey` (`4342073`).
 
 - **The copy:** the folder in `/Applications`, copied by Finder from a disc image. It was 4,484,812 KiB at 00:00:18
   and at 00:02:33.
@@ -2079,11 +2079,11 @@ Looks only, every 2 to 3 minutes; details in `altivec/docs/KOTOR-FIRST-START.md`
   words of opcode 4 (the VSCR moves), 3 s each. An awk-heavy count was too slow on Tiger: two ran past their time
   limits, and I ended my leftover processes by pid at 00:09:53 and 00:16:19. The second ran into the lead's claim of
   00:15 (quiet=no).
-- **The watcher:** `altivec/tools/kotor-watch.sh` (`9e1921f`), dry run passed behind a fake ssh.
+- **The watcher:** the watcher script (`altivec/second-game-survey`) (`9e1921f`), dry run passed behind a fake ssh.
 - **The expectations,** written before the start (`6d9c1de`): the display is the likely first stop (the program names
   only 4:3 and 5:4 full-screen sizes, and the framebuffer offers 1920x1080 and 1280x720); no processor trap.
 
-## 2026-12-27 00:10 to 00:33: KOTOR's first crash, read statically (the lead's order of 00:02)
+## 2026-12-27 00:10 to 00:33: the second game's first crash, read statically (the lead's order of 00:02)
 
 The owner started 1.03b on `l3t` before the watcher was ready; it crashed at 23:59:17 in `GLRender::RequestPool+52`.
 
@@ -2095,9 +2095,9 @@ The owner started 1.03b on `l3t` before the watcher was ready; it crashed at 23:
     retry.
   - On the default there is no accelerated renderer for applications, so no context is made, and the game goes on to
     its main menu and dies.
-- **The settings:** `~/Library/Preferences/Knights of the Old Republic/swkotor.ini`. Its `Graphics Options` hold only
+- **The settings:** the game's settings file under `~/Library/Preferences/`. Its `Graphics Options` hold only
   `EnableHardwareMouse=1`, and no key removes the attribute.
-- **Report:** `altivec/docs/KOTOR-FIRST-START.md` (`8ba6455`). Both points went to the lead at 00:26 and 00:33.
+- **Report:** the first-start document (`altivec/second-game-survey`) (`8ba6455`). Both points went to the lead at 00:26 and 00:33.
 
 ## 2026-12-27 08:48 to 08:56: AltiVec to the default, the write-up; the migration load `avmig` (the lead, 08:48)
 
@@ -2468,15 +2468,15 @@ option, the scanner behaves as before.
   the Xbox) are written with criteria and dry-run; the lead names the slots. Row 142 ran at 20:39: PASS (above).
   Row 143 ran at 21:54: PASS (above). The G5's part ran 2026-12-15 02:15 under a criterion revised before it; the
   ratios (0.51 one core against one, 0.78 three against two) are with the lead. Nothing more unless the lead asks.
-- **2026-12-26, Knights of the Old Republic** (the lead, 22:27): the static survey is done (above,
-  `altivec/kotor-survey` `30f3ad9`). The running part is `gpu`'s. Open for the lead: the executable is not checked
+- **2026-12-26, the second game** (the lead, 22:27): the static survey is done (above,
+  `altivec/second-game-survey` `30f3ad9`). The running part is `gpu`'s. Open for the lead: the executable is not checked
   against the publisher's file (the note for the lead). Nothing more unless the lead asks.
-- **2026-12-27 00:17, KOTOR's first start:** run `kotor-watch.sh` from the osx360 folder when the lead passes the
-  owner's words for the start; afterwards compare the record with `KOTOR-FIRST-START.md`'s expectations. No look on
+- **2026-12-27 00:17, the second game's first start:** run the watcher script from the osx360 folder when the lead passes the
+  owner's words for the start; afterwards compare the record with the first-start document's expectations. No look on
   the Xbox while a claim says quiet=yes or during the play sitting's restart.
-- **2026-12-27 00:33:** the next KOTOR start makes sense only on a renderer that answers `AGL_ACCELERATED` (gpu's
-  App GLD: gpu's check with the test in `KOTOR-FIRST-START.md`); nobody here changes the game's program (the lead,
-  00:28). After the sitting and the restart, on the lead's word only: the looks, then `kotor-watch.sh` for the next start, on
+- **2026-12-27 00:33:** the next start of the second game makes sense only on a renderer that answers `AGL_ACCELERATED` (gpu's
+  App GLD: gpu's check with the test in the first-start document); nobody here changes the game's program (the lead,
+  00:28). After the sitting and the restart, on the lead's word only: the looks, then the watcher script for the next start, on
   the lead's word. Nothing more unless the lead asks.
 - **2026-12-27 03:48, the memory copy and fill (the lead's order of about 03:30; AV-8, CP-7):** `copybench` is on
   `altivec/copybench` `b58d78f` (worktree `drivers-altivec-copy`; built on the G5 in `~/osx360-build/altivec/copybench`).
