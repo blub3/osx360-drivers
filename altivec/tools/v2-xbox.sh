@@ -13,6 +13,7 @@
 # SC-1 is watched every 10 s while a step runs: CPU 80.00, GPU 76.00, eDRAM 71.00, chassis 50.00 C, or a rise of
 # more than 5.00 C within 60 s, kills the programs and stops the run.
 # Exit: 0 PASS, 1 FAIL or stopped, 2 a step could not run, 3 refused (no claim, a build that is not the G5's).
+# V2_STEPS may name a subset of the four steps, in this order (for example V2_STEPS=avmig), on the lead's word.
 # Dry run: tools/v2dry/run-dry.sh sets SSH, DESK and V2_SLEEP to stubs. Never against the Xbox without the claim.
 set -u
 here=$(cd "$(dirname "$0")/.." && pwd)
@@ -140,7 +141,7 @@ bash "$DESK" note altivec "V2 $tag: starts in 5 s: three copies at once of b2b -
 $SLEEP 5
 
 prev=before; steps=0
-for step in cold yield avtest avmig; do
+for step in ${V2_STEPS:-cold yield avtest avmig}; do
   stopped && { res "FAIL stopped before $step: $(tail -1 "$out/STOP")"; exit 1; }
   case $step in
     cold)   cmd='./b2b -cold';  ref=g5-cold.txt;  lim=120 ;;
@@ -178,5 +179,5 @@ for step in cold yield avtest avmig; do
   steps=$((steps + 1))
 done
 bash "$DESK" state altivec > "$out/state-after.txt" 2>&1
-res "PASS V2 $tag: cold, yield, avtest and avmig, 3 of 3 copies each equal to the G5, exit 0, 0 SIGILL, 0 new crash reports, the same boot"
+res "PASS V2 $tag: ${V2_STEPS:-cold yield avtest avmig}, 3 of 3 copies each equal to the G5, exit 0, 0 SIGILL, 0 new crash reports, the same boot"
 exit 0

@@ -1,0 +1,197 @@
+DIFFERENCE (wrong result): vexptefp nj=0 b=v261
+    reference line 15922: d=7f0000007f8000000080000000400000 sat=0
+    candidate line 15922: d=7f0000007f8000000080000000000000 sat=0
+    inputs: b=42fe000043000000c2fc0000c2fe0000
+DIFFERENCE (wrong result): vexptefp nj=0 b=v262
+    reference line 15923: d=0000000100000000718000003f866000 sat=0
+    candidate line 15923: d=0000000000000000718000003f899000 sat=0
+    inputs: b=c3150000c316000042c800003dcccccd
+DIFFERENCE (wrong result): vrefp nj=0 b=v138
+    reference line 26130: d=30000106337ff8003400010600200041 sat=0
+    candidate line 26130: d=30000106337ff8003400010600200042 sat=0
+    inputs: b=4effffff4b8000004affffff7f7fffff
+DIFFERENCE (wrong result): vrefp nj=0 b=v140
+    reference line 26131: d=8020004100000000800000007fc00000 sat=0
+    candidate line 26131: d=8020004200000000800000007fc00000 sat=0
+    inputs: b=ff7fffff7f800000ff8000007fc00000
+instruction   lines   same  estimate  wrong  traps  missing  verdict
+pre               9      9         0      0      0        0  works
+selftest          2      2         0      0      0        0  works
+dst               4      4         0      0      0        0  works
+dstt              4      4         0      0      0        0  works
+dss               4      4         0      0      0        0  works
+dssall            1      1         0      0      0        0  works
+dstst             4      4         0      0      0        0  works
+dststt            4      4         0      0      0        0  works
+lvebx            48     48         0      0      0        0  works
+lvehx            48     48         0      0      0        0  works
+lvewx            48     48         0      0      0        0  works
+lvsl             48     48         0      0      0        0  works
+lvsr             48     48         0      0      0        0  works
+lvx              48     48         0      0      0        0  works
+lvxl             48     48         0      0      0        0  works
+mfvscr            4      4         0      0      0        0  works
+mtvscr           12     12         0      0      0        0  works
+stvebx           48     48         0      0      0        0  works
+stvehx           48     48         0      0      0        0  works
+stvewx           48     48         0      0      0        0  works
+stvx             48     48         0      0      0        0  works
+stvxl            48     48         0      0      0        0  works
+vaddcuw         163    163         0      0      0        0  works
+vaddfp          577    577         0      0      0        0  works
+vaddsbs         163    163         0      0      0        0  works
+vaddshs         163    163         0      0      0        0  works
+vaddsws         163    163         0      0      0        0  works
+vaddubm         163    163         0      0      0        0  works
+vaddubs         163    163         0      0      0        0  works
+vadduhm         163    163         0      0      0        0  works
+vadduhs         163    163         0      0      0        0  works
+vadduwm         163    163         0      0      0        0  works
+vadduws         163    163         0      0      0        0  works
+vand            163    163         0      0      0        0  works
+vandc           163    163         0      0      0        0  works
+vavgsb          163    163         0      0      0        0  works
+vavgsh          163    163         0      0      0        0  works
+vavgsw          163    163         0      0      0        0  works
+vavgub          163    163         0      0      0        0  works
+vavguh          163    163         0      0      0        0  works
+vavguw          163    163         0      0      0        0  works
+vcfsx           800    800         0      0      0        0  works
+vcfux           800    800         0      0      0        0  works
+vcmpbfp         577    577         0      0      0        0  works
+vcmpbfp.        577    577         0      0      0        0  works
+vcmpeqfp        577    577         0      0      0        0  works
+vcmpeqfp.       577    577         0      0      0        0  works
+vcmpequb        163    163         0      0      0        0  works
+vcmpequb.       163    163         0      0      0        0  works
+vcmpequh        163    163         0      0      0        0  works
+vcmpequh.       163    163         0      0      0        0  works
+vcmpequw        163    163         0      0      0        0  works
+vcmpequw.       163    163         0      0      0        0  works
+vcmpgefp        577    577         0      0      0        0  works
+vcmpgefp.       577    577         0      0      0        0  works
+vcmpgtfp        577    577         0      0      0        0  works
+vcmpgtfp.       577    577         0      0      0        0  works
+vcmpgtsb        163    163         0      0      0        0  works
+vcmpgtsb.       163    163         0      0      0        0  works
+vcmpgtsh        163    163         0      0      0        0  works
+vcmpgtsh.       163    163         0      0      0        0  works
+vcmpgtsw        163    163         0      0      0        0  works
+vcmpgtsw.       163    163         0      0      0        0  works
+vcmpgtub        163    163         0      0      0        0  works
+vcmpgtub.       163    163         0      0      0        0  works
+vcmpgtuh        163    163         0      0      0        0  works
+vcmpgtuh.       163    163         0      0      0        0  works
+vcmpgtuw        163    163         0      0      0        0  works
+vcmpgtuw.       163    163         0      0      0        0  works
+vctsxs         1056   1056         0      0      0        0  works
+vctuxs         1056   1056         0      0      0        0  works
+vexptefp         97     45        50      2      0        0  wrong result
+vlogefp          97     18        79      0      0        0  estimate differs
+vmaddfp         577    577         0      0      0        0  works
+vmaxfp          577    577         0      0      0        0  works
+vmaxsb          163    163         0      0      0        0  works
+vmaxsh          163    163         0      0      0        0  works
+vmaxsw          163    163         0      0      0        0  works
+vmaxub          163    163         0      0      0        0  works
+vmaxuh          163    163         0      0      0        0  works
+vmaxuw          163    163         0      0      0        0  works
+vmhaddshs       163    163         0      0      0        0  works
+vmhraddshs      163    163         0      0      0        0  works
+vminfp          577    577         0      0      0        0  works
+vminsb          163    163         0      0      0        0  works
+vminsh          163    163         0      0      0        0  works
+vminsw          163    163         0      0      0        0  works
+vminub          163    163         0      0      0        0  works
+vminuh          163    163         0      0      0        0  works
+vminuw          163    163         0      0      0        0  works
+vmladduhm       163    163         0      0      0        0  works
+vmrghb          163    163         0      0      0        0  works
+vmrghh          163    163         0      0      0        0  works
+vmrghw          163    163         0      0      0        0  works
+vmrglb          163    163         0      0      0        0  works
+vmrglh          163    163         0      0      0        0  works
+vmrglw          163    163         0      0      0        0  works
+vmsummbm        163    163         0      0      0        0  works
+vmsumshm        163    163         0      0      0        0  works
+vmsumshs        163    163         0      0      0        0  works
+vmsumubm        163    163         0      0      0        0  works
+vmsumuhm        163    163         0      0      0        0  works
+vmsumuhs        163    163         0      0      0        0  works
+vmulesb         163    163         0      0      0        0  works
+vmulesh         163    163         0      0      0        0  works
+vmuleub         163    163         0      0      0        0  works
+vmuleuh         163    163         0      0      0        0  works
+vmulosb         163    163         0      0      0        0  works
+vmulosh         163    163         0      0      0        0  works
+vmuloub         163    163         0      0      0        0  works
+vmulouh         163    163         0      0      0        0  works
+vnmsubfp        577    577         0      0      0        0  works
+vnor            163    163         0      0      0        0  works
+vor             163    163         0      0      0        0  works
+vperm           163    163         0      0      0        0  works
+vpkpx           163    163         0      0      0        0  works
+vpkshss         163    163         0      0      0        0  works
+vpkshus         163    163         0      0      0        0  works
+vpkswss         163    163         0      0      0        0  works
+vpkswus         163    163         0      0      0        0  works
+vpkuhum         163    163         0      0      0        0  works
+vpkuhus         163    163         0      0      0        0  works
+vpkuwum         163    163         0      0      0        0  works
+vpkuwus         163    163         0      0      0        0  works
+vrefp            97     95         0      2      0        0  wrong result
+vrfim            97     97         0      0      0        0  works
+vrfin            97     97         0      0      0        0  works
+vrfip            97     97         0      0      0        0  works
+vrfiz            97     97         0      0      0        0  works
+vrlb            163    163         0      0      0        0  works
+vrlh            163    163         0      0      0        0  works
+vrlw            163    163         0      0      0        0  works
+vrsqrtefp        97     95         2      0      0        0  estimate differs
+vsel            163    163         0      0      0        0  works
+vsl              97     97         0      0      0        0  works
+vslb            163    163         0      0      0        0  works
+vsldoi          144    144         0      0      0        0  works
+vslh            163    163         0      0      0        0  works
+vslo            163    163         0      0      0        0  works
+vslw            163    163         0      0      0        0  works
+vspltb          144    144         0      0      0        0  works
+vsplth           72     72         0      0      0        0  works
+vspltisb         64     64         0      0      0        0  works
+vspltish         64     64         0      0      0        0  works
+vspltisw         64     64         0      0      0        0  works
+vspltw           36     36         0      0      0        0  works
+vsr              97     97         0      0      0        0  works
+vsrab           163    163         0      0      0        0  works
+vsrah           163    163         0      0      0        0  works
+vsraw           163    163         0      0      0        0  works
+vsrb            163    163         0      0      0        0  works
+vsrh            163    163         0      0      0        0  works
+vsro            163    163         0      0      0        0  works
+vsrw            163    163         0      0      0        0  works
+vsubcuw         163    163         0      0      0        0  works
+vsubfp          577    577         0      0      0        0  works
+vsubsbs         163    163         0      0      0        0  works
+vsubshs         163    163         0      0      0        0  works
+vsubsws         163    163         0      0      0        0  works
+vsububm         163    163         0      0      0        0  works
+vsububs         163    163         0      0      0        0  works
+vsubuhm         163    163         0      0      0        0  works
+vsubuhs         163    163         0      0      0        0  works
+vsubuwm         163    163         0      0      0        0  works
+vsubuws         163    163         0      0      0        0  works
+vsumsws         163    163         0      0      0        0  works
+vsum2sws        163    163         0      0      0        0  works
+vsum4sbs        163    163         0      0      0        0  works
+vsum4shs        163    163         0      0      0        0  works
+vsum4ubs        163    163         0      0      0        0  works
+vupkhpx          96     96         0      0      0        0  works
+vupkhsb          96     96         0      0      0        0  works
+vupkhsh          96     96         0      0      0        0  works
+vupklpx          96     96         0      0      0        0  works
+vupklsb          96     96         0      0      0        0  works
+vupklsh          96     96         0      0      0        0  works
+vxor            163    163         0      0      0        0  works
+33130 result lines in the reference, 32995 equal in the candidate, 131 estimate lines differ within the bound
+4 differences: 4 wrong result
+instructions with differences (2): vexptefp vrefp

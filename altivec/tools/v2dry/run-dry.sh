@@ -14,6 +14,7 @@ while IFS='|' read -r name fault setup want pat; do
   [ -n "$name" ] || continue
   n=$((n + 1)); export DRY_HOME=$S/home-$name; rm -rf "$DRY_HOME"; mkdir -p "$DRY_HOME/SysCrash"; : > "$DRY_HOME/system.log"
   case "$setup" in noclaim) touch "$DRY_HOME/NOCLAIM";; novec) export DRY_VEC=0;; *) unset DRY_VEC;; esac
+  case "$setup" in only-avmig) export V2_STEPS=avmig;; *) unset V2_STEPS;; esac
   DRY_FAULT=$fault bash "$here/tools/v2-xbox.sh" run "$S/out-$name" > "$S/log-$name.txt" 2>&1; rc=$?
   got=$(grep -m1 -E 'RESULT|REFUSED' "$S/log-$name.txt")
   ran=$(grep -o 'STEP [a-z]*' "$S/log-$name.txt" | cut -d' ' -f2 | tr '\n' ',')
@@ -33,6 +34,8 @@ crash|avtest:2:crash||1|FAIL avtest: a crash report
 ill|yield:1:ill||1|FAIL yield: a crash report, an Illegal
 hot|avtest:1:hot||1|FAIL avtest stopped: SC-1: CPU 81.00 C reached
 down|cold:1:down||1|FAIL cold: SSH did not answer
+avmigonly|none|only-avmig|0|PASS V2 out-avmigonly: avmig, 3 of 3
+avmigonlycrc|avmig:2:crc|only-avmig|1|32 of 33 lines equal
 CASES
 echo "DRY $ok of $n as designed (outputs in $S)"
 [ $ok = $n ]

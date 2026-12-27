@@ -1,0 +1,65 @@
+11:02:30 START V2 l3v-1 (frozen copy 75052ff7, judge 3ee1ed5b)
+11:02:32 before: hw.vectorunit 1, hw.ncpu 3; temperatures CPU GPU eDRAM chassis 7172 6821 6319 4180 (hundredths of a degree C)
+11:02:32 boot: booted 12-27 10:58:57; firmware handle 07e69a14; kboot.conf 87ed5ab21beaecb2e5734acc7c1e253b default=l3t; drivers: XenonPlatform XenosAccel XenonPCI XenonFrameb
+11:02:35 staged ~/osx360-altivec/v2/l3v-1: b2b 46ec0183, avtest dd5f33e7, avmig f994b8b4, equal to the G5's builds
+11:02:40 STEP cold: three copies of './b2b -cold' started together (limit 120 s)
+11:02:54 cold: 0 s on the Xbox (ssh exit 0); temperatures 7184 6829 6322 4176
+copy 1: exit 0, 61 of 61 lines equal to the G5
+copy 2: exit 0, 61 of 61 lines equal to the G5
+copy 3: exit 0, 61 of 61 lines equal to the G5
+cold PASS 3 of 3 copies exit 0, 61 of 61 lines equal in each
+COUNTERS EmulatedUser+2802 ColdClaimed+8 Mismatch+0 RefusedNoVec+0 RefusedIntsOn+0 ColdRefused*+0
+CRASHES new or grown 0, of these programs 0, new EXC_BAD_INSTRUCTION 0
+ILLEGAL +0
+SAMEBOOT yes
+11:02:54 STEP yield: three copies of './b2b -yield' started together (limit 120 s)
+11:03:07 yield: 1 s on the Xbox (ssh exit 0); temperatures 7183 6832 6326 4178
+copy 1: exit 0, 61 of 61 lines equal to the G5
+copy 2: exit 0, 61 of 61 lines equal to the G5
+copy 3: exit 0, 61 of 61 lines equal to the G5
+yield PASS 3 of 3 copies exit 0, 61 of 61 lines equal in each
+COUNTERS EmulatedUser+3360 ColdClaimed+7 Mismatch+0 RefusedNoVec+0 RefusedIntsOn+0 ColdRefused*+0
+CRASHES new or grown 0, of these programs 0, new EXC_BAD_INSTRUCTION 0
+ILLEGAL +0
+SAMEBOOT yes
+11:03:07 STEP avtest: three copies of './avtest' started together (limit 300 s)
+11:03:20 avtest: 3 s on the Xbox (ssh exit 0); temperatures 7222 6845 6335 4178
+copy 1: exit 0, 33075 of 33131 lines equal to the G5, 291 lines of vsl, vsr and vlogefp set aside
+  line 15691  G5:   vexptefp nj=0 b=v132 ~ d=400000003f0000003fb800003f380000 sat=0
+  line 15691  Xbox: vexptefp nj=0 b=v132 ~ d=400000003f0000003fb500003f350000 sat=0
+  line 15692  G5:   vexptefp nj=0 b=v134 ~ d=4038000040b800003e3800003ffff800 sat=0
+  line 15692  Xbox: vexptefp nj=0 b=v134 ~ d=4035000040b500003e3500003ffff000 sat=0
+  line 15696  G5:   vexptefp nj=0 b=v142 ~ d=ffc123457fc00001ffe5a5a53fa2a800 sat=0
+  line 15696  Xbox: vexptefp nj=0 b=v142 ~ d=ffc123457fc00001ffe5a5a53fa15000 sat=0
+  line 15697  G5:   vexptefp nj=0 b=v256 ~ d=3f9800003fb800003fd8000040380000 sat=0
+  line 15697  Xbox: vexptefp nj=0 b=v256 ~ d=3f9800003fb500003fd7100040350000 sat=0
+  line 15698  G5:   vexptefp nj=0 b=v257 ~ d=40b80000413800007f8000003fb7f800 sat=0
+  line 15698  Xbox: vexptefp nj=0 b=v257 ~ d=40b50000413500007f8000003fb4f000 sat=0
+copy 2: exit 0, 33075 of 33131 lines equal to the G5, 291 lines of vsl, vsr and vlogefp set aside
+  line 15691  G5:   vexptefp nj=0 b=v132 ~ d=400000003f0000003fb800003f380000 sat=0
+  line 15691  Xbox: vexptefp nj=0 b=v132 ~ d=400000003f0000003fb500003f350000 sat=0
+  line 15692  G5:   vexptefp nj=0 b=v134 ~ d=4038000040b800003e3800003ffff800 sat=0
+  line 15692  Xbox: vexptefp nj=0 b=v134 ~ d=4035000040b500003e3500003ffff000 sat=0
+  line 15696  G5:   vexptefp nj=0 b=v142 ~ d=ffc123457fc00001ffe5a5a53fa2a800 sat=0
+  line 15696  Xbox: vexptefp nj=0 b=v142 ~ d=ffc123457fc00001ffe5a5a53fa15000 sat=0
+  line 15697  G5:   vexptefp nj=0 b=v256 ~ d=3f9800003fb800003fd8000040380000 sat=0
+  line 15697  Xbox: vexptefp nj=0 b=v256 ~ d=3f9800003fb500003fd7100040350000 sat=0
+  line 15698  G5:   vexptefp nj=0 b=v257 ~ d=40b80000413800007f8000003fb7f800 sat=0
+  line 15698  Xbox: vexptefp nj=0 b=v257 ~ d=40b50000413500007f8000003fb4f000 sat=0
+copy 3: exit 0, 33075 of 33131 lines equal to the G5, 291 lines of vsl, vsr and vlogefp set aside
+  line 15691  G5:   vexptefp nj=0 b=v132 ~ d=400000003f0000003fb800003f380000 sat=0
+  line 15691  Xbox: vexptefp nj=0 b=v132 ~ d=400000003f0000003fb500003f350000 sat=0
+  line 15692  G5:   vexptefp nj=0 b=v134 ~ d=4038000040b800003e3800003ffff800 sat=0
+  line 15692  Xbox: vexptefp nj=0 b=v134 ~ d=4035000040b500003e3500003ffff000 sat=0
+  line 15696  G5:   vexptefp nj=0 b=v142 ~ d=ffc123457fc00001ffe5a5a53fa2a800 sat=0
+  line 15696  Xbox: vexptefp nj=0 b=v142 ~ d=ffc123457fc00001ffe5a5a53fa15000 sat=0
+  line 15697  G5:   vexptefp nj=0 b=v256 ~ d=3f9800003fb800003fd8000040380000 sat=0
+  line 15697  Xbox: vexptefp nj=0 b=v256 ~ d=3f9800003fb500003fd7100040350000 sat=0
+  line 15698  G5:   vexptefp nj=0 b=v257 ~ d=40b80000413800007f8000003fb7f800 sat=0
+  line 15698  Xbox: vexptefp nj=0 b=v257 ~ d=40b50000413500007f8000003fb4f000 sat=0
+avtest FAIL copy 1 33075 of 33131 lines equal; copy 2 33075 of 33131 lines equal; copy 3 33075 of 33131 lines equal
+COUNTERS EmulatedUser+10758 ColdClaimed+0 Mismatch+0 RefusedNoVec+0 RefusedIntsOn+0 ColdRefused*+0
+CRASHES new or grown 1, of these programs 1, new EXC_BAD_INSTRUCTION 3: avtest.crash.log
+ILLEGAL +0
+SAMEBOOT yes
+11:03:21 RESULT FAIL avtest: copy 1 33075 of 33131 lines equal; copy 2 33075 of 33131 lines equal; copy 3 33075 of 33131 lines equal; later programs not run
