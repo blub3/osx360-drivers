@@ -133,6 +133,35 @@ The tasks of `docs/GPU-DRIVER-ROADMAP.md`. Update a row exactly as the rows abov
 
 Newest first.
 
+### 2026-12-27 05:56–06:50: r50f, a band split over two submissions (row 222: pictures equal, 3,317 cuts, 0 fence gaps)
+
+- **Why:** gpusys's rows 216 and 221 (XenosGPU 0.0.6d8, the full screen attached) measured EDRAM's colour and depth (HiZ
+  off) kept between two submissions of one client, 600 of 600 frames each (decision 75). So a band whose words do not fit
+  one submission can be drawn over two on today's driver, with no restart. `libxenos/xenos_bands.h`'s "EDRAM does not
+  survive a batch" is corrected with those rows as its source (ffa1eb1).
+- **r50f (8f6b941, b66c5dd), the conf word `split N`, off by default:** in `buildPart`, when a band's piece in this part
+  would pass N words (its close counted, as the most `bandClose` can write) or the part's room, the part ends after the
+  batch before: the GPU idle, the index offset 0 (as every band's close), no resolve. The next part (`xenos_raster_build_split`,
+  with the band and the batch to go on at) runs `bandResume`: the vertex-colour shaders, RB_COPY_CONTROL 0, HiZ 0, the band's
+  state in full, its surface, viewport, scissor and EDRAM mode, then the band state starts fresh, so every batch sets its
+  own shaders, constants, fetch constants and stream group again (the kernel zeroed the fetch constants in between). A
+  piece holds at least one batch. Under `split` C refuses no frame over a submission and `count on` drops none (they are
+  noted as "app frame over a submission split"). A gap in the fence sequence after a piece (another client's submission
+  in between: the sequence counts every client's) is counted and noted ("app split fence gap"); what to do then is for
+  later. The bands line ends with the pieces and the gaps so far.
+- **Host:** test-raster PASS plain (423,534 checks) and with XR_STREAMS=1 XR_SPLIT=600 (423,329 checks, 36 pieces; the model
+  keeps EDRAM between parts after a piece and clears registers and fetch constants; two restart counters made conditional,
+  since a split band is never planned again). raster-replay of row 181's frame with `split 1500` and `split 1000`: 2 parts,
+  each through the kernel's command check OK. test-app-conf PASS. G5: make-gld exit 0, 39 PASS lines, the same imports;
+  test-raster's three runs taken out of the G5 build for time (one run took over 20 min of CPU), the split run apart.
+- **Row 222 (06:45–06:48, ft6, demo four, `streams shared` + `split 1500`):** pictures 20, 50, 80 byte-equal to row 205's;
+  1,260 frames in 48.0 s (row 214 B 43.6 s: +10 %, the price of 5 parts a frame instead of one); every frame one band in
+  5 parts; 3,317 pieces by frame 1,248, **0 fence gaps**, 0 refusals, 0 build failures, 0 drops; HEALTH PASS, nothing left.
+- **Row 217 step 2:** the owner's play again with `split 7680` (only a band over one submission split), the frames dropped
+  for their size as the measure (10d9ecb: q3-play-stage's fifth argument).
+- **Next step:** the G5's split test-raster (r50f-tr) to its end; then row 217 with the owner in the morning (step 1 r50d,
+  step 2 r50f); the 64 KiB ring (row 215) stays the other line; the second game's row 220 windowed with the owner.
+
 ### 2026-12-27 05:53–05:55: row 220 step 0: the second game must start windowed
 
 - `aac-fs.sh` (5e6bea6), on the lead's word for step 0 only, under gpu's claim on ft6. The check program with r50e and
