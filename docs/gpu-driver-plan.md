@@ -133,6 +133,19 @@ The tasks of `docs/GPU-DRIVER-ROADMAP.md`. Update a row exactly as the rows abov
 
 Newest first.
 
+### 2026-12-27 10:08–10:17: r50k, the full-screen drawable on the display's own framebuffer (row 227 X1c written)
+
+- **r50k** (c0f5842): with `fsformat`, gldAttachDrawable's full-screen drawable (kind 0x36, refused by Apple's renderer in
+  X1b) is answered with an off-screen drawable (kind 0x35) on the main display's framebuffer, as CGDisplay reports it after
+  AGL's capture and mode switch (dlsym, no new import). Lines `fs-drawable given` (GLEngine's four words) and `fs-drawable`
+  (the numbers, the stock answer). Host test-app-conf PASS (7 new checks); G5 make-gld 39 PASS, 0 FAIL, the same imports;
+  AppG e88df7587ab33f277c2601e8b0f3dc18.
+- **agl-accel-check-tiger4** (31e1afe6): `fs set W H` (AGL's mode switch to that size) and `modes` (read only; 66 modes on
+  the G5). `aac-fsbits.sh` AAC_SIZE.
+- **Open:** whether the platform's screen copy shows the framebuffer while the display is captured (X1c (b), the owner's eye).
+- **Next step:** X1c on an `r64` boot, each step on the lead's word (the lead asks the owner for the restart; `mf2`, `l3v`
+  and `ram1` come first). Meanwhile the split's G5 runs and the mirror-by-script row.
+
 ### 2026-12-27 09:55–10:08: row 227 X1 and X1b: the full-screen bit is 0x2; Apple's renderer refuses the full-screen drawable
 
 - **X1** (`aac-fsbits.sh`, r50i, the check program with AGL_FULLSCREEN, no screen switch): of twelve candidate bits only 0x2
