@@ -4,7 +4,7 @@ Non-GPU platform work on Mac OS X 10.4.11 for the Xbox 360 Slim. GPU results sta
 
 ## Next step
 
-**18:32 (2026-12-27): row 202's run sheet is checked for tonight** (the burst's piece 7; the entry below, the row's new paragraph "Checked for tonight"). Open for the lead: a new `stick-i2.sh` (the old one wants the menu of 12-07), the stall beacon left off on the `i2` boot. Open for platform under a claim before the shutdown: one look at the two Xbox-side files by MD5. Then the start with the frozen copies (`session-baseline/2026-12-27-i2/`) on the owner's own words.
+**18:32 (2026-12-27): row 202's run sheet is checked for tonight** (the burst's piece 7; the entry below, the row's new paragraph "Checked for tonight"). Open for the lead: a new `stick-i2.sh` (the old one wants the menu of 12-07), the stall beacon left off on the `i2` boot. Open for platform under a claim before the shutdown: one look at the two Xbox-side files by MD5. Then the start with the frozen copies (`session-baseline/2026-12-27-i2/`) on the owner's own words. Also ready, on the lead's word for a short claim: `tools/host/dcbz/ondisk.pl` on CoreGraphics against the G5's copy (the dcbz question (a); entry below).
 
 **14:33 (2026-12-27): B measured where it can be, XenonPlatform 0.0.5d32 built, `XL3Q.MKE` composed, queue row 232 written** (entry "B, 0.0.5d32 and the l3q row"). Next:
 - Tiger's checks of `XL3Q.MKE` **PASSED, 4 of 4**. They ran under platform's claim on the lead's word, 15:22:08 to 15:22:30, on the `ram1` boot of 14:15:30, released 15:22:38 (`session-baseline/2026-12-27-l3q/tiger-check-2026-12-27.txt`):
