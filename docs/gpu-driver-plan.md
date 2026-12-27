@@ -133,6 +133,26 @@ The tasks of `docs/GPU-DRIVER-ROADMAP.md`. Update a row exactly as the rows abov
 
 Newest first.
 
+### 2026-12-27 05:36–05:50: rows 218 and 219, the second game's accelerated format: bit 0x100
+
+- **Row 218 PASS** (`aac-run.sh` 6c51c32; agl-accel-check built for Tiger, 82498f28): with Apple's renderers alone and
+  with the r50d AppG folder, depth 16 and 24: the list with AGL_ACCELERATED finds no format; without it renderer 0x20248,
+  no recovery 1, stencil 8, a context. As expected.
+- **r50e (4e79e6e):** the conf word `accelerated 0x2|0x100|0x2000|off` (off by default; only for the program the conf
+  names): AGL_ACCELERATED (73) dropped from the list before Apple's chooser, the bit ORed into the returned formats' and the
+  renderer record's flags. G5: 39 PASS lines, the same imports (the first build stopped on my syntax error in the build
+  copy's skip line, not in the code).
+- **Row 219 FOUND, bit 0x100** (`aac-bits.sh` 12be81e, second try): all three lists find renderer 0x20248 with
+  accelerated 1, no recovery 1, stencil 8, a context made. Bit 0x2 makes no context at all. The GLD's log says
+  "accelerated-choose 0 3": attribute 73 never reached the GLD and three formats were marked, so the accelerated test is
+  done above the GLD (CGL or AGL) on the format records' flags, and bit 0x100 there means accelerated on Tiger.
+- **What it means for the second game:** a conf naming the game's program with `accelerated 0x100` would make the game's
+  pixel-format request succeed through the App GLD. Its frames would still mostly run on Apple's software renderer (the
+  lead's 23:46 list: no S3TC, no VBO, no cube maps, GL 1.1). Not tried and not to be tried by a thread: the game's start
+  (the owner's, later).
+- **Next step:** the second game's start with `accelerated 0x100` is a row for the owner (with the lead); the play row 217
+  in the morning; nothing more on the Xbox tonight from gpu unless the lead asks.
+
 ### 2026-12-27 05:31–05:35: the morning's play row; why the demo saves 5.5 %; the texture group; the second game
 
 - **Row 217 (written, nothing staged):** the morning's play with r50d AppG 7773c39c and `streams shared`, staged by
