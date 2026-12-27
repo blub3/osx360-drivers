@@ -4,6 +4,8 @@ Non-GPU platform work on Mac OS X 10.4.11 for the Xbox 360 Slim. GPU results sta
 
 ## Next step
 
+**09:21 (2026-12-27): AltiVec towards the default** (entry "AltiVec towards the default"): K1 built (`platform/l3v-avhook` `f11ee32`, `279ab9c2…`), K2 answered from source, K4 `XL3V.MKE` `f52e0117…` composed, rows 224 to 226 proposed. Next: Tiger's checks of `XL3V.MKE` on a free desk (`l3v-tiger-check.sh`, a look under my claim); the V1/V3 run script and `av-speed.sh` for three processors, each dry-run first; `_real_ncpus` on the default by a look when the desk is free. Nothing on the Xbox this morning.
+
 **23:47 (2026-12-26): I2's runner dry-run again (4 cases as designed, entry "I2's runner dry-run again"); row 202 complete for the owner's question, which the lead puts with the choice of tonight or tomorrow night. Nothing on the Xbox until the owner's own words reach me through the lead with their time.**
 
 **23:31 (2026-12-26): three hypotheses for the hang with more processors, and I2 proposed as the run that separates the best (entry "three hypotheses that fit every run"; queue row 202, PROPOSED; note to the lead). Next, on the lead's word: rebuild the fake-ssh kit and dry-run `next13.sh` once more; the stick steps for `l3t` with the lead; I2 with the owner's own words. Later: d27, a per-thread take counter, if H3 needs weighing.**
@@ -669,6 +671,65 @@ make -C XenonPlatform OSX_VERSION=tiger DARLING_SHELL= AS=/usr/bin/as \
 ```
 
 - Firmware passes no boot-args and the console has no working NVRAM. Test builds enable a feature with a personality property in the test mkext, for example `XenonPmapStats`.
+
+## 2026-12-27: AltiVec towards the default: K1 built, K2 answered from Tiger's source, K4 composed, rows 224 to 226 (host and G5; 09:07 to 09:21 by `date`; the lead's job received 09:07)
+
+Asked: `altivec/docs/ALTIVEC-TO-DEFAULT.md` (`altivec/to-default` `1b89b71`), K1, K2 and K4, and the queue rows for S1 to S3. Host and G5 only; no look at the Xbox (the owner plays, the desk is gpu's).
+
+**K1, XenonPlatform 0.0.5d31** (branch `platform/l3v-avhook`, `f11ee32`, pushed):
+- The base is the default's own source, `bdee019`. On 12-12 a clean G5 build of it (`leo-base`) gave `b8b590fa…`, the executable in `XL3S.MKE`, byte for byte.
+- On top of it: `c001f65` to `9084ffc` (d8 to d11: the hook, the counters, the refusal with interrupts on, the cold path and its reasons; `bdee019`'s own line, so taken as they are); `210416d` (the thread's offsets from `vec_switch`) and `26186eb` (`altivec/mp-cold-fix`, the cold path under `VMXsync`), both cherry-picked without a conflict; the version 0.0.5d31 (d29 and d30 are taken on `platform/leo6-*`).
+- Left out: `f8286ad` (grade_binary on Tiger only: Tiger takes the same branch either way) and `168611a` (`XenonPMTreeByNub`, a Leopard change). Against `26186eb` the tree differs only by those two and the version.
+- Both keys stay `<false/>` in the branch's `Info.plist`.
+- **Host test:** `xav_test` XAV TEST PASS, 0 failures, 3 runs of 3, 0 warnings.
+- **G5** (`~/osx360-build/platform/l3v-d31a`, `l3v-d31b` from `git archive f11ee32`; `nice -n 19`, since gpu's `test-raster` held both processors; nothing timed):
+  - both builds exit 0 with 0 warnings and give **`279ab9c291c9ad4af7860a56c799123e`**, 174,984 bytes;
+  - `nm -u` gives 501 imports, the same set as `b8b590fa…`'s (none new, none gone); no 64-bit division import;
+  - in `xenon_av_hook.o` and `av_emu.o`: 0 `divd`, 0 floating-point and 0 vector words.
+
+**K2, the three facts** ([r] read, [i] inferred; Tiger's source is xnu-792.24.17, read by a reader agent from the public tag: `start.s`, `cpu.c`, `machine_routines.c`, `pcb.c`, `kern_mib.c`; our own source read by me):
+- **(a) PIR 2 and PIR 4's feature word: they get PIR 0's, bit for bit [r], so the AltiVec bit too.**
+  - `cpu_per_proc_alloc` copies `BootProcInfo.pf` whole into a new processor's per_proc [r]. Its only caller is `ml_processor_register`'s non-boot branch, which `XenonCPU::start` calls during IOKit's matching, long after the boot processor's `start.s` filled `BootProcInfo.pf` from the table entry on its first boot [i: by the order of the boot].
+  - A started thread enters `__start_cpu`'s own words through XenonSMP's trampoline, which skips only the time base writes and goes on at `__start_cpu` + 0x84 [r: `XenonSMP.cpp`]. Tiger's `allstart` scans the table on every processor, but takes `ptFeatures` only on the first boot. A non-boot processor goes to `notFirst`, loads its own `pfAvailable` (the copy), runs the init routine's non-boot part, adds `pfValid`, and writes `pfAvailable` and SPRG2 (`doOurInit`) [r].
+  - Nothing on that path clears `pfAltivec` [r]. `ml_processor_register` may add `pfWillNap`.
+  - So PIR 2 and 4 carry the bit exactly when PIR 0 does. PIR 0 carries it when the firmware's table entry has it: on `avcold` `hw.vectorunit` was 1 [m, one processor].
+  - **Needs a boot of `l3v` and a look:** row 224's V1 reads each per_proc's `pf.Available` through `/dev/kmem`, and V3's `ColdRefusedNoFeature` stays 0 under `avmig`.
+- **(b) `real_ncpus` on `l3v`: 3 [r].**
+  - It starts at 1 for the boot processor. `cpu_per_proc_register` adds one for each non-boot `ml_processor_register` that succeeds [r: `cpu.c`, `machine_routines.c`].
+  - `XenonCPU::start` registers only the threads in XenonPE's mask (`XenonCPU.cpp`:64-66, :117, altivec's read). d31 does not change `XenonCPU.cpp`, and `XL3V.MKE` keeps the default's mask keys (0x15).
+  - `machine_switch_context` and `machine_stack_handoff` save the FPU and vector state at a switch-out only when `real_ncpus` > 1 [r: `pcb.c`].
+  - Caution: `hw.ncpu` reports `machine_info.max_cpus` and `hw.availcpu` reports `avail_cpus`, not `real_ncpus` [r: `kern_mib.c`]. So the default's measured `hw.ncpu` 3 does not show `real_ncpus` 3 by itself.
+  - **Needs a look:** `_real_ncpus` through `/dev/kmem`. It can be read on the default today (the same `XenonCPU` code and keys) on a free desk, or on `l3v` in V1.
+- **(c) Everything else d31 changes against the default's XenonPlatform [r: `git diff bdee019 f11ee32`]:**
+  - 8 files, all in XenonPlatform: the AltiVec sources (`av_emu.c/.h`, `xenon_av_hook.c/.h`), the host test, the Makefile (the AltiVec sources, the version), `Info.plist` (2 keys `<false/>`; not shipped, see K4), and `XenonPE_Patcher.cpp` (149 lines added, none changed).
+  - The added lines in `XenonPE_Patcher.cpp`: the header include, `installAltiVecEmulation`, `publishAltiVecEmulation`, their call in `initPatcher` before the routes, and the publish in `serializeProperties`. `XenonCPU.cpp`, `XenonSMP.cpp`, `XenonPE.cpp` and the interrupt controller are unchanged.
+  - **With the keys off:** `_perfTrapHook` is resolved at run time (no import) and the key is read, then the install returns. About 40 `XenonAltiVec*` properties are set on XenonPE at the start and at every read of its registry entry.
+  - **With them on (`l3v`):** the checks of `trap()`, `vec_switch` and `toss_live_vec`, then one store into `perfTrapHook`.
+  - The executable is 28,112 bytes larger, so the wired memory grows by about 7 pages. The free pages at boot are this profile's own, and V1 records them.
+  - **Needs no look**; V1 records the properties and the kernel lines on the boot.
+
+**K4, `XL3V.MKE`** (`session-baseline/2026-12-27-l3v/` and G5 `~/osx360-build/platform/l3v-out/` with `MD5SUMS`; never committed, since it holds Apple's IOGraphicsFamily):
+- `XL3S.MKE` (`e50f827d…`, the lead's copy on the G5; six copies on the G5 are all `e50f827d…`) with only XenonPlatform replaced, by `main`'s `tools/host/mkext_edit.py`: `--binary` the d31 executable and `--plist` `XenonPlatform.Info.plist.l3v`.
+- That plist (`2b3da5cac055338a17d31dd0d1d82568`) is the archive's own (`d4c5bd18…`, a3p's) with four lines inserted after `XenonFBRefreshTiming`: `XenonAltiVecEmulate` and `XenonAltiVecColdEmulate`, both `<true/>`. The versions stay 0.0.5, as in the `hw` and `i` archives.
+- **`f52e01174e631a45dc737b6c0d9c7ca5`, 505,120 bytes.**
+  - `mkext_edit.py`: 9 kexts byte-identical, XenonPlatform's plist and executable replaced.
+  - The project's reader agrees (10 kexts, 9 identical).
+  - The G5's `mkextunpack`: exit 0 for both; 10 kexts and 20 files each. Only `XenonPlatform.kext`'s `Info.plist` (`2b3da5ca…`) and executable (`279ab9c2…`) differ.
+- **Decision 34** (`tools/gpu/plist-keys.py --versions`, `XL3S`'s plist against `XL3V`'s): exactly 2 differences, both in the XenonPE personality: `XenonAltiVecColdEmulate` extra (true) and `XenonAltiVecEmulate` extra (true). XenonCPU, XenonInterruptController and the top-level keys, the versions included, are equal.
+- **Tiger's checks: pending** (a look under platform's claim on a free desk).
+  - The script: `session-baseline/2026-12-27-l3v/l3v-tiger-check.sh` (`7044e4adf378ae8467d5f310b01bc5ce`), as `i2-tiger-check.sh` with `XL3S.MKE` as the control.
+  - Its dry run behind a fake ssh (`dry/`, running the commands in a fake home with the project's own mkext reader):
+    - without the claim: REFUSED, exit 3, no host contacted;
+    - with it: PASS 1 to 4, and only the fake `xbox` contacted;
+    - with one byte of XenonSMC changed in XL3V's unpack: FAIL 2.
+- Names proposed for the lead to check and reserve: `XL3V.MKE`, `L3V.ELF`, entry `l3v`, `kboot.conf.before-l3v.bak`. K3, `L3V.ELF`, is firmware's: `L3T.ELF` with the 2 table bytes and the archive name `XL3V.MKE`.
+
+**Queue rows 224 to 226, PROPOSED**, each with its criteria written before any run:
+- **224 = S1:** `l3v`'s first start, V1 to V3 and 10 minutes at the desktop; 2 restarts.
+- **225 = S2:** V4 against `l3t`. It can share 224's boots. `av-speed.sh` must first be made fit for three processors and for `l3t`.
+- **226 = S3:** V6, 420 minutes.
+- Each row says that three processors on a test entry need the owner's own words for that start.
+- Not done for them: Tiger's checks, `L3V.ELF`, the V1/V3 run script, `av-speed.sh`'s change, the soak script.
 
 ## 2026-12-26: I2's runner dry-run again behind a rebuilt fake ssh; decision 34; the morning in row 202 (host only; 23:34 to 23:47 by `date`; the lead's yes of 23:34)
 
