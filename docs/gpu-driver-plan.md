@@ -159,8 +159,13 @@ Newest first.
   5 parts; 3,317 pieces by frame 1,248, **0 fence gaps**, 0 refusals, 0 build failures, 0 drops; HEALTH PASS, nothing left.
 - **Row 217 step 2:** the owner's play again with `split 7680` (only a band over one submission split), the frames dropped
   for their size as the measure (10d9ecb: q3-play-stage's fifth argument).
-- **Next step:** the G5's split test-raster (r50f-tr) to its end; then row 217 with the owner in the morning (step 1 r50d,
-  step 2 r50f); the 64 KiB ring (row 215) stays the other line; the second game's row 220 windowed with the owner.
+- **Row 222 stands at P2 to P6 PASS, P1 open:** the G5's split test-raster (`~/osx360-build/gpu/r50f-tr/split600.txt`,
+  started 06:39:42) had 29.6 min of CPU and no result at 07:09 and runs on through the night; the Xbox row ran before it
+  ended, against P1 as written. `/tmp/q3` (q3.sh's work folder) removed from the Xbox at 06:51 under a claim.
+- **Next step:** read `split600.txt`'s last line: `test-raster: PASS` closes P1 (then row 217's step 2 can be offered); a FAIL
+  is fixed before any step 2. Then row 217 with the owner in the morning (step 1 r50d, step 2 r50f only with P1 closed); the
+  64 KiB ring (row 215) stays the other line; the second game's row 220 windowed with the owner. gpu stops for the night
+  at 07:10; nothing of gpu's is on the Xbox.
 
 ### 2026-12-27 05:53–05:55: row 220 step 0: the second game must start windowed
 
