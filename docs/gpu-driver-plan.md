@@ -133,6 +133,26 @@ The tasks of `docs/GPU-DRIVER-ROADMAP.md`. Update a row exactly as the rows abov
 
 Newest first.
 
+### 2026-12-27 05:17–05:30: row 214, r50d's shared streams off and on: the pictures equal
+
+- **Build:** r50d AppG 7773c39c (dc18e91 + gpusys's 97851b0), G5: test-raster with `streams shared` PASS (423,554
+  checks, the same count as on the host), 40 PASS lines, 0 FAIL.
+- **(1) The pictures:** with the word on, pictures 20, 50, 80 are byte-equal to the same build with it off and to row
+  205's. So the GPU adds VGT_INDX_OFFSET to auto-generated indices: had it not, every textured batch would have drawn the
+  frame's first vertices. The model's assumption (gpu-model.h) is now backed by this one hardware run.
+- **(2) Both runs PASS:** off 44.1 s, on 43.6 s (row 205: 44.2 s); 40 Apple frames each; no refusal; HEALTH PASS.
+- **(3) The words:** on the demo the fullest of the 15 strips fell from a median of 2,099 to 1,983 words (-5.5 %; at most
+  -15 %; max 4,637 to 4,421), well under the -22 % of row 181's play-map frame on the host. No frame of the demo is over a
+  submission, so that part shows only in a play (row 201 had 1,389 such frames). The log has no words-a-batch line.
+  more-bands lines 10 to 3.
+- **Row 213's time (the lead's point 1), answered:** run A holds r50, r50b and r50c with the word off and ran 44.1 s, so
+  none of the three costs demo time; row 213's slow first frames did not come back (run A also followed a 41-minute screen
+  saver, so that guess is not it either; cause unknown, one run).
+- **Builds for a play:** r50d with `streams shared` is the candidate for the owner's next play (demo at row 205's time,
+  pictures equal). Not tried: a play map with the word on.
+- **Next step:** report to the lead; then the second game's pixel-format plan (host only, done in notes/lead.md); a play
+  row with r50d and the word on, by the owner, to count the frames over a submission against row 201's 1,389.
+
 ### 2026-12-27 04:46–04:55: row 212 (r50, fix 1) PASS; where row 213's time went; the key prompt (the lead's points)
 
 - **Row 212 PASS** (r50 AppG 36c73878, G5 build with test-raster PASS, 40 PASS lines): 1260 frames in 44.0 s (row 205:
