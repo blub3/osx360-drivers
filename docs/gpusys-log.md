@@ -10,6 +10,34 @@ and `xenos_types.h`, the archive's plist keys of the two Xenos kexts, and `docs/
 
 Newest first. Clock times from `date`.
 
+## 2026-12-27, 08:48 to 08:59: row 215's readings as a script (`r64-steps.sh`) and the App GLD's limit on r64
+
+- **The order:** the lead's message of 08:48, which is information and not the owner's go. The lead quotes the owner
+  ("1. your suggestion"): the owed restart goes onto `r64` after the owner's play and the second game's start. My part
+  is host only: have row 215's reading ready as a script with a dry mode, and answer what the App GLD needs for
+  15,360 words.
+- **Tools** (`146cbfd`; G5 `~/osx360-build/gpusys/r64t2/`, built from the committed tree with the same bytes as a first
+  build):
+  - fs-props `9d27b3dd`: booleans print true or false, and `--platform KEY` reads the IOPlatformExpert entry.
+  - gs1-submit `f402b8ad`: built on the new header, with `--over` (the limit + 1 words straight to the kernel, then a
+    NOP).
+  - xenos-gpu `6ac90631`: tools/gpu/xenos-gpu.c unchanged; the same MD5 as an older build.
+  - None of the three has warnings, and all link only IOKit, CoreFoundation and libSystem (xenos-gpu also links
+    libgcc_s, as its older builds did).
+- **`r64-steps.sh`** (`290623f`): steps `start`, `sizes`, `over`, `fs STEP`, `probe` and `freeze`, with `R64_KIND=xr32`
+  for P8.
+  - The start lines did not reach system.log on 12-15 (row 166), so P1 is read in three more ways: the registry, the
+    ring's own registers (CP_RB_BASE and CP_RB_CNTL, which read back: libxenon's values were seen in a dump on 12-06),
+    and the frame counter.
+  - The lines are judged only if they arrived.
+  - Dry run: good answers PASS for xr64 and xr32. 13 planted faults FAIL where they should. There are no ssh calls
+    without the claim, and the folder is removed in 21 of 21 runs.
+- **The App GLD** (read from `origin/gpu/xenos-driver`; in coordination/notes/gpu.md):
+  - For the play on r64, no rebuild is needed. The kernel's check decides, the GLD's own header clamps its parts to
+    7,680, and r64 takes those.
+  - The rebuild on `90b4aba` is needed only for strips above 7,680 words (P6 as written), with "submit kernel".
+- Nothing on the Xbox. gpu held the desk for the owner's play.
+
 ## 2026-12-27, 05:47 to 05:57: queue row 221, `depth`: does EDRAM keep its depth between two submissions? Yes (600 of 600 frames, HiZ off)
 
 - **The order:** the lead's message of 05:47 (its word, not the owner's go). Ask row 216's question for depth, as a row
@@ -1301,7 +1329,10 @@ main candidate XMF2) is proposed. Host only, by the lead's order of 03:29:
    read: a variant of its own, only on the lead's word.
 7. Done (05:55): row 221, `depth`, on the lead's word of 05:47: EDRAM's depth kept, 600 of 600 frames, HiZ off. No
    further variant; stopped for the night.
-8. Stand ready for gpu's questions. No Xbox look while another thread holds the desk.
+8. Row 215 on r64 (the owner's "1. your suggestion", quoted by the lead 08:48): `r64-steps.sh freeze` before the
+   sitting; on the r64 boot, under the claim: `start`, `sizes`, `over`, `fs boot` ... `fs end`; release; `probe`; after
+   gpu's play, `fs counters`. XR32 a boot later with `R64_KIND=xr32`.
+9. Stand ready for gpu's questions. No Xbox look while another thread holds the desk.
 (c) is answered (18:40 entry). Its test build waits for the lead and for `gpu`'s reading of libGLSystem's bind type.
 
 Also open: fix `gs1-part0.sh`'s ioreg line for any repeat of part 0. Tiger's ioreg has no `-r` or `-d`, and it stops at
