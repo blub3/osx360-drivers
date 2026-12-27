@@ -15,6 +15,8 @@
 # list's context is put on the full screen in the display's current mode (aglSetFullScreen(ctx, 0, 0, 0, 0): no resolution
 # change), two cleared frames are swapped (dark blue 2 s, dark green 1 s), aglSetDrawable NULL; one bit only. THE SCREEN
 # SHOWS THE TWO COLOURS FOR ABOUT 3 S. FOUND then also needs "aglSetFullScreen: true" and the display back to its size.
+# AAC_SIZE=WxH (with AAC_SET=1, row 227 X1c): aglSetFullScreen with that size (AGL's own mode switch), the program
+# agl-accel-check-tiger4 (31e1afe6; tiger3's set step plus the size and a read-only 'modes' list).
 set -u
 DRY=0; [ "${1:-}" = --dry ] && { DRY=1; shift; }
 here=$(cd "$(dirname "$0")" && pwd); top=$(cd "$here/../../.." && pwd)
@@ -26,7 +28,9 @@ case $APP in *[!A-Za-z0-9_./-]*) echo "aac-fsbits: APP_ON_G5: a path of letters,
 [ $# -ge 1 ] && [ $# -le 12 ] || { echo "aac-fsbits: one to twelve bits"; exit 2; }
 for b in "$@"; do case $b in 0x[0-9a-f]|0x[0-9a-f]*[0-9a-f]) v=$((b)); [ $v -gt 0 ] && [ $((v & (v - 1))) = 0 ] && [ $v -le $((0x80000000)) ] || { echo "aac-fsbits: $b is not one bit"; exit 2; };; *) echo "aac-fsbits: BIT in hex, 0x1 to 0x80000000"; exit 2;; esac; done
 AAC=osx360-build/gpu/aglcheck/agl-accel-check-tiger2; AAC_MD5=45d8250fcca398e7554162b1dcb768ba; SET=
-case ${AAC_SET:-0} in 0) ;; 1) AAC=osx360-build/gpu/aglcheck/agl-accel-check-tiger3; AAC_MD5=d53d0ac4bab903807f10dc7b033880fc; SET=" set"
+case ${AAC_SIZE:-} in "") SIZE=;; [1-9][0-9][0-9]x[1-9][0-9][0-9]|[1-9][0-9][0-9][0-9]x[1-9][0-9][0-9]|[1-9][0-9][0-9][0-9]x[1-9][0-9][0-9][0-9]) SIZE=" ${AAC_SIZE%x*} ${AAC_SIZE#*x}";;
+  *) echo "aac-fsbits: AAC_SIZE WIDTHxHEIGHT, e.g. 800x600"; exit 2;; esac
+case ${AAC_SET:-0} in 0) [ -z "$SIZE" ] || { echo "aac-fsbits: AAC_SIZE needs AAC_SET=1"; exit 2; };; 1) AAC=osx360-build/gpu/aglcheck/agl-accel-check-tiger4; AAC_MD5=31e1afe679a013d63c0083311db3ff02; SET=" set$SIZE"
   [ $# = 1 ] || { echo "aac-fsbits: AAC_SET=1 takes one bit"; exit 2; };; *) echo "aac-fsbits: AAC_SET 0 or 1"; exit 2;; esac
 CONF=/Library/OSX360/XenosGLDApp.conf
 [ $DRY = 1 ] || "$top/coordination/xbox/desk.sh" status | grep -q '^ *thread=gpu$' || { echo "aac-fsbits: the desk is not held by gpu; nothing done"; exit 1; }

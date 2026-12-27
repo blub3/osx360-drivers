@@ -505,6 +505,41 @@ static uint32_t wrapDrawable(ARGS) {
   }
 #endif
 #ifdef XENOS_GLD_APP
+  if (appOn && b == 0x36 && xenos_gld_app_gpu_fsformat()) {
+    /* r50k (row 227): the full-screen drawable, which Apple's renderer refuses (X1b: 0x2715), answered with an off-screen
+       drawable on the main display's own framebuffer (CPU memory that the platform's screen copy puts on the screen), as the
+       display reports it now (AGL has captured it and switched its mode). The display functions are looked up with dlsym:
+       no new import. The descriptor stays valid while the drawable is attached (one full-screen drawable at a time). */
+    typedef uint32_t (*Display0)(void);
+    typedef uint32_t (*Display1)(uint32_t);
+    typedef void *(*DisplayAddress)(uint32_t);
+    static uint32_t fsDrawable[4];
+    const Display0 mainDisplay = (Display0)(uintptr_t)dlsym(RTLD_DEFAULT, "CGMainDisplayID");
+    const Display1 wide = (Display1)(uintptr_t)dlsym(RTLD_DEFAULT, "CGDisplayPixelsWide");
+    const Display1 high = (Display1)(uintptr_t)dlsym(RTLD_DEFAULT, "CGDisplayPixelsHigh");
+    const Display1 rowBytes = (Display1)(uintptr_t)dlsym(RTLD_DEFAULT, "CGDisplayBytesPerRow");
+    const Display1 bits = (Display1)(uintptr_t)dlsym(RTLD_DEFAULT, "CGDisplayBitsPerPixel");
+    const DisplayAddress base = (DisplayAddress)(uintptr_t)dlsym(RTLD_DEFAULT, "CGDisplayBaseAddress");
+    uint32_t words[8] = {0, 0, 0, 0, 0, 0, 0, 0}, result = 0x2715, display, w[4] = {0, 0, 0, 0};   /* 0x2715: refused */
+    int saved;
+    if (c) memcpy(words, (const void *)(uintptr_t)c, 16);   /* the full-screen drawable's first four words, as given */
+    line('H', "fs-drawable given", words, 4);
+    if (mainDisplay && wide && high && rowBytes && bits && base) {
+      display = mainDisplay();
+      if (xenos_app_fs_drawable(wide(display), high(display), rowBytes(display), bits(display),
+                                (uint32_t)(uintptr_t)base(display), w)) {
+        memcpy(fsDrawable, w, sizeof fsDrawable);
+        result = stock[kGLD_gldAttachDrawable](a, 0x35, (uint32_t)(uintptr_t)fsDrawable, d, e, f, g, h);
+      }
+    }
+    saved = errno;
+    words[0] = a; words[1] = w[0]; words[2] = w[1]; words[3] = w[2]; words[4] = w[3]; words[5] = result;
+    line('H', "fs-drawable", words, 6);
+    if (result <= 4) xenos_gld_app_gpu_attach(a, 0x35, (uint32_t)(uintptr_t)fsDrawable);
+    else xenos_gld_app_gpu_attach(a, 0, 0);
+    errno = saved;
+    return finish(kGLD_gldAttachDrawable, result);
+  }
   if (appOn) {
     uint32_t result = stock[kGLD_gldAttachDrawable](PASS);
     int saved = errno;

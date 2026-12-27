@@ -137,6 +137,18 @@ int main(void) {
          "r50e: accelerated 0x100", (long)c.acceleratedBit, 0);
   expect(xenos_app_conf_parse("program /Users/Shared/gl-check\nrows top\naccelerated 0x2000\naccelerated off\n", P, &c) == XAC_OK &&
          c.acceleratedBit == 0, "r50e: accelerated off again", (long)c.acceleratedBit, 0);
+  /* r50k: the full-screen stand-in drawable from the display's numbers */
+  {
+    uint32_t w[4] = {0, 0, 0, 0};
+    expect(xenos_app_fs_drawable(1920, 1080, 7680, 32, 0x80000000u, w) == 1 && w[0] == 1920 && w[1] == 1080 && w[2] == 7680 &&
+           w[3] == 0x80000000u, "r50k: 1920 x 1080 at 32 bits", (long)w[0], 1920);
+    expect(xenos_app_fs_drawable(800, 600, 3328, 32, 0x10000000u, w) == 1 && w[2] == 3328, "r50k: 800 x 600, padded rows", (long)w[2], 3328);
+    expect(xenos_app_fs_drawable(1920, 1080, 3840, 16, 0x80000000u, w) == 0, "r50k: 16 bits refused", 0, 0);
+    expect(xenos_app_fs_drawable(2560, 1440, 10240, 32, 0x80000000u, w) == 0, "r50k: over 2048 refused", 0, 0);
+    expect(xenos_app_fs_drawable(1920, 1080, 7676, 32, 0x80000000u, w) == 0, "r50k: rows too short refused", 0, 0);
+    expect(xenos_app_fs_drawable(1920, 1080, 7680, 32, 0, w) == 0, "r50k: no address refused", 0, 0);
+    expect(xenos_app_fs_drawable(0, 1080, 7680, 32, 0x80000000u, w) == 0, "r50k: no width refused", 0, 0);
+  }
   /* r50i: fsformat, one bit or off */
   expect(xenos_app_conf_parse("program /Users/Shared/gl-check\nrows top\n", P, &c) == XAC_OK && c.fsFormatBit == 0,
          "r50i: fsformat off by default", (long)c.fsFormatBit, 0);

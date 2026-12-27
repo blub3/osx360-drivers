@@ -135,6 +135,12 @@ int xenos_app_picture_matches(const XenosBands *plan, const volatile uint32_t *p
 /* The bundle's side (XENOS_GLD_APP only). setup: reads the configuration for this program; 1 if the app glue is set up. */
 int xenos_gld_app_gpu_setup(const char *program, void (*line)(char kind, const char *name, const uint32_t *words, unsigned count));
 uint32_t xenos_gld_app_gpu_accelerated(void);   /* r50e: the bits to OR in: the conf's `accelerated` and `fsformat` bits (0: off) */
+/* r50k (row 227): the off-screen drawable (kind 0x35: width, height, row bytes, address) that stands in for the full-screen
+   drawable (kind 0x36), which Apple's renderer refuses (X1b, 0x2715): the main display's own framebuffer, as the display
+   reports it after AGL's capture (and any mode switch). 1 and out[] filled if the display can be one (32 bits a pixel, at
+   most 2048 square, row bytes at least width times 4, an address); 0 otherwise. Pure: host-tested. */
+int xenos_app_fs_drawable(uint32_t width, uint32_t height, uint32_t rowBytes, uint32_t bitsPerPixel, uint32_t address,
+                          uint32_t out[4]);
 uint32_t xenos_gld_app_gpu_fsformat(void);      /* r50i: the conf's `fsformat` bit (0: off; AGL_FULLSCREEN dropped when set) */
 void xenos_gld_app_gpu_attach(uint32_t context, uint32_t type, uint32_t words);
 void xenos_gld_app_gpu_forget(uint32_t context);

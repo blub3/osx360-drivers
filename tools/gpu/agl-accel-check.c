@@ -10,7 +10,10 @@
    Run:        agl-accel-check DEPTH RENDERER_ID fs set   (row 227 X1b, 2026-12-27): as fs, and with the first list's context
                aglSetFullScreen(context, 0, 0, 0, 0) (the display's current mode: no resolution change), two cleared and
                swapped frames (dark blue for 2 s, dark green for 1 s), then aglSetDrawable(context, NULL) to leave the full
-               screen; the main display's size before, during and after is printed                                                                                  */
+               screen; the main display's size before, during and after is printed
+               agl-accel-check DEPTH RENDERER_ID fs set WIDTH HEIGHT: the same with aglSetFullScreen(context, WIDTH, HEIGHT, 0, 0),
+               AGL's own mode switch to that size (row 227 X1c)
+               agl-accel-check modes: the main display's modes (width, height, bits a pixel, refresh), read only; nothing else                                                                                  */
 #include <AGL/agl.h>
 #include <OpenGL/gl.h>
 #include <unistd.h>
@@ -20,6 +23,7 @@
 #include <string.h>
 
 static int setFs;   /* row 227 X1b: the full-screen step for the first list */
+static GLsizei setWidth, setHeight;   /* X1c: 0 0 for the current mode */
 
 static void size(const char *when) {
   printf("display %s: %u x %u\n", when, (unsigned)CGDisplayPixelsWide(kCGDirectMainDisplay),
@@ -29,7 +33,8 @@ static void size(const char *when) {
 static void fullScreen(AGLContext context) {
   GLboolean set;
   size("before");
-  set = aglSetFullScreen(context, 0, 0, 0, 0);
+  set = aglSetFullScreen(context, setWidth, setHeight, 0, 0);
+  printf("asked %d x %d\n", (int)setWidth, (int)setHeight);
   printf("aglSetFullScreen: %s (agl error %d)\n", set ? "true" : "FALSE", (int)aglGetError());
   if (set) {
     aglSetCurrentContext(context);
@@ -69,7 +74,27 @@ static int askFormat(const char *what, const GLint *attributes) {
   return 1;
 }
 
+static int listModes(void) {
+  CFArrayRef modes = CGDisplayAvailableModes(kCGDirectMainDisplay);
+  CFIndex i, n = modes ? CFArrayGetCount(modes) : 0;
+  printf("modes: %d\n", (int)n);
+  for (i = 0; i < n; i++) {
+    CFDictionaryRef m = (CFDictionaryRef)CFArrayGetValueAtIndex(modes, i);
+    long w = 0, h = 0, b = 0;
+    double hz = 0;
+    CFNumberGetValue((CFNumberRef)CFDictionaryGetValue(m, kCGDisplayWidth), kCFNumberLongType, &w);
+    CFNumberGetValue((CFNumberRef)CFDictionaryGetValue(m, kCGDisplayHeight), kCFNumberLongType, &h);
+    CFNumberGetValue((CFNumberRef)CFDictionaryGetValue(m, kCGDisplayBitsPerPixel), kCFNumberLongType, &b);
+    if (CFDictionaryGetValue(m, kCGDisplayRefreshRate))
+      CFNumberGetValue((CFNumberRef)CFDictionaryGetValue(m, kCGDisplayRefreshRate), kCFNumberDoubleType, &hz);
+    printf("mode %ld x %ld, %ld bits, %.0f Hz\n", w, h, b, hz);
+  }
+  size("now");
+  return n > 0 ? 0 : 1;
+}
+
 int main(int argc, char **argv) {
+  if (argc > 1 && !strcmp(argv[1], "modes")) return listModes();
   const GLint depth = argc > 1 ? (GLint)atoi(argv[1]) : 16;
   const GLint id = argc > 2 ? (GLint)strtoul(argv[2], NULL, 16) : 0;
   const GLint fs = argc > 3 && !strcmp(argv[3], "fs") ? AGL_FULLSCREEN : AGL_NONE;   /* AGL_NONE ends the list there */
@@ -81,6 +106,7 @@ int main(int argc, char **argv) {
                            fs, AGL_NONE};
   const GLint plain[] = {a0, a1, AGL_RGBA, AGL_DOUBLEBUFFER, AGL_DEPTH_SIZE, depth, AGL_STENCIL_SIZE, 8, fs, AGL_NONE};
   setFs = fs != AGL_NONE && argc > 4 && !strcmp(argv[4], "set");
+  if (setFs && argc > 6) { setWidth = (GLsizei)atoi(argv[5]); setHeight = (GLsizei)atoi(argv[6]); }
   if (fs != AGL_NONE) printf("all lists with AGL_FULLSCREEN%s\n", setFs ? ", the first one set on the full screen" : "");
   int found = askFormat("accelerated, no recovery", full);
   askFormat("no recovery only", noAccel);

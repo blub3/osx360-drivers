@@ -347,3 +347,12 @@ int xenos_app_picture_matches(const XenosBands *plan, const volatile uint32_t *p
   }
   return 1;
 }
+
+/* r50k: see xenos_gld_app_gpu.h */
+int xenos_app_fs_drawable(uint32_t width, uint32_t height, uint32_t rowBytes, uint32_t bitsPerPixel, uint32_t address,
+                          uint32_t out[4]) {
+  if (bitsPerPixel != 32 || width == 0 || height == 0 || width > 2048 || height > 2048 || address == 0 ||
+      rowBytes < width * 4 || (address & 3) || (rowBytes & 3)) return 0;
+  out[0] = width; out[1] = height; out[2] = rowBytes; out[3] = address;
+  return 1;
+}
