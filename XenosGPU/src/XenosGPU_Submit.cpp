@@ -29,9 +29,9 @@ static const UInt32 kRefusalLogLimit = 20;
 static bool gRingCountLogged = false;               // A1: a submission that wrote other than the limit's arithmetic
 
 // 0.0.6d10: the 64 KiB ring's ceiling is the check's (decision 73), and both ceilings fit their rings.
-typedef char XenosSubmitCeilingsMatch[(kXenosSubmitCeiling64K == kXenosCheckLimitWords &&
-                                       kXenosSubmitCeiling32K <= kXenosCheckLimitWords &&
-                                       kXenosRingWords32K == kXenosRingbufferLength) ? 1 : -1];
+typedef char XenosSubmitCeilingsMatch[((unsigned)kXenosSubmitCeiling64K == (unsigned)kXenosCheckLimitWords &&
+                                       (unsigned)kXenosSubmitCeiling32K <= (unsigned)kXenosCheckLimitWords &&
+                                       (unsigned)kXenosRingWords32K == (unsigned)kXenosRingbufferLength) ? 1 : -1];
 
 // Registers a batch may change that initDisplayState does not set; restored to their values at load.
 static const UInt16 kSavedRegisters[kXenosSavedRegisters] = {
