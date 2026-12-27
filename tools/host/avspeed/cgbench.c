@@ -73,18 +73,29 @@ static void text(CGContextRef c)           /* glyphs, antialiased */
         CGContextShowTextAtPoint(c, 10 + (i % 5) * 150, (i * 17) % (H - 20), "The quick brown fox jumps over", 30);
 }
 
+/* hw.tbfrequency is 8 bytes (sysctl -b, on Tiger and on Leopard); a 4-byte read works on the G5's Leopard but
+ * failed on the Xbox's Tiger (2026-12-27): read 8, and take 4 where the kernel gives 4 (big-endian: first). */
+static unsigned int tbfreq(void)
+{
+    unsigned long long q = 0;
+    size_t len = sizeof q;
+
+    if (sysctlbyname("hw.tbfrequency", &q, &len, 0, 0) != 0)
+        return 0;
+    return (len == 4) ? *(unsigned int *) &q : (unsigned int) q;
+}
+
 int main(int argc, char **argv)
 {
     int rounds = (argc > 1) ? atoi(argv[1]) : 5, r, k;
-    unsigned int freq = 0;
-    size_t len = sizeof freq;
+    unsigned int freq = tbfreq();
     const char *name[4] = { "fills", "strokes", "images", "text" };
     CGColorSpaceRef cs = CGColorSpaceCreateDeviceRGB();
     void *pix = calloc(W * H, 4), *src = calloc(256 * 256, 4);
     CGContextRef c, s;
     CGImageRef img;
 
-    if (rounds < 1 || !pix || !src || sysctlbyname("hw.tbfrequency", &freq, &len, 0, 0) != 0 || freq == 0) {
+    if (rounds < 1 || !pix || !src || freq == 0) {
         fprintf(stderr, "cgbench: setup failed\n");
         return 2;
     }

@@ -51,16 +51,27 @@ static unsigned long long run(int kind, unsigned int passes)
     return t1 - t0;
 }
 
+/* hw.tbfrequency is 8 bytes (sysctl -b, on Tiger and on Leopard); a 4-byte read works on the G5's Leopard but
+ * failed on the Xbox's Tiger (2026-12-27): read 8, and take 4 where the kernel gives 4 (big-endian: first). */
+static unsigned int tbfreq(void)
+{
+    unsigned long long q = 0;
+    size_t len = sizeof q;
+
+    if (sysctlbyname("hw.tbfrequency", &q, &len, 0, 0) != 0)
+        return 0;
+    return (len == 4) ? *(unsigned int *) &q : (unsigned int) q;
+}
+
 int main(int argc, char **argv)
 {
     unsigned int words = (argc > 1) ? (unsigned int) strtoul(argv[1], 0, 0) : 200000;
-    unsigned int passes = words / 8, freq = 0, r;
-    size_t len = sizeof freq;
+    unsigned int passes = words / 8, freq = tbfreq(), r;
     const char *name[3] = { "vmsumshs (one of the 22)", "vaddshs (native)", "loop alone" };
     double ns[3][3];
     int k;
 
-    if (passes == 0 || sysctlbyname("hw.tbfrequency", &freq, &len, 0, 0) != 0 || freq == 0) {
+    if (passes == 0 || freq == 0) {
         fprintf(stderr, "avcost: no words or no hw.tbfrequency\n");
         return 2;
     }

@@ -8,7 +8,7 @@
 #   2. copies the Xbox-side files into ~/osx360-platform/smp6r and checks (about 30 s); any FAIL: nothing started
 #      B1 V1 PASS on this boot (l3v-judge.py v1: the hook and its registry, vectorunit 1, three processors,
 #         real_ncpus and the three per_procs by /dev/kmem, the keys, the GUI, the counters at 0)
-#      B2 the seven files on the Xbox have the host's MD5s (cgbench a316345e, avmig f994b8b4)
+#      B2 the seven files on the Xbox have the host's MD5s (cgbench b5d3107c, avmig f994b8b4)
 #      B3 the four temperatures read, below SC-1's limits
 #      B4 no load of an earlier run (fork-storm, storm-av, cgbench, avmig, the recorder)
 #   3. a desk note ANNOUNCED, 5 s, then the frozen smp6r-run.sh, detached (setsid nohup): CPUS=none START_AV=3
@@ -28,7 +28,7 @@ here=$(cd "$(dirname "$0")" && pwd)
 DESK=${DESK:-$here/../../../../../coordination/xbox/desk.sh}
 HEALTH=${HEALTH:-$here/../../../../drivers-lead/tools/host/xbox-health.sh}
 SSH=${SSH:-ssh}; SCP=${SCP:-scp}
-G5_CGBENCH=${G5_CGBENCH:-osx360-build/platform/avspeed/cgbench}; WANT_CGBENCH=${WANT_CGBENCH:-a316345e7b5c8e7c3c9dc0109b1b8624}
+G5_CGBENCH=${G5_CGBENCH:-osx360-build/platform/avspeed/cgbench}; WANT_CGBENCH=${WANT_CGBENCH:-b5d3107c4442db4c5dd4b1a1f07052d9}
 G5_AVMIG=${G5_AVMIG:-osx360-build/altivec/avmig-tree/avmig/avmig}; WANT_AVMIG=${WANT_AVMIG:-f994b8b4148d5cdc426ab3be36924106}
 REF_SHA1=76ba03c56f98bdcfb201546c155476da01b973aa
 LOOK_S=${LOOK_S:-900}; SC1_S=${SC1_S:-10}; base=${BASE_S:-60}; MIN_WATCH_S=${MIN_WATCH_S:-600}
