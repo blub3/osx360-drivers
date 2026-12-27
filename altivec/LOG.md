@@ -2607,3 +2607,17 @@ option, the scanner behaves as before.
   - My 15:25 reading "the rewrites reach the disk" is withdrawn (results README, platform's notes 15:45).
   - Lesson: on a running Xenon boot, an MD5 of a mapped library says nothing about the disk. Compare code with
     the `dcbz` words masked.
+- **2026-12-27 16:06, Q2 of row 232 (`l3q`) is ready** (`altivec/to-default` `44a29d2`, dry run 39 of 39).
+  - The command, from `altivec/` of that branch, under altivec's claim, after platform's Q1:
+    `V2_ENTRY=l3q tools/v2-xbox.sh run out/v2/l3q-1`. It freezes itself and its references into the out folder.
+  - It wants `hw.vectorunit` 0, `hw.ncpu` 3 and `XenonAltiVecUnitOn` 1, so it refuses `l3t`. It runs `avmig -f`.
+  - `avtest` is judged against the G5 outside the four estimates (`vsl` and `vsr` included), and its 388 estimate
+    lines against `l3v`'s of 12-27, byte for byte.
+  - `avmig`'s `I hw.vectorunit` line must read 0, and the other 32 lines but `S` and `I hw.model` must equal the
+    G5's. That makes the row's 33. The lead is asked to confirm this wording.
+  - `RefusedNotMine` is recorded, not judged: row 232 does not name it.
+  - About 2 minutes on the Xbox (V2 on `l3v`: 11:02:40 to about 11:04).
+- **Next step** (the lead, 16:01): from 18:20 to 18:58, host and G5 only, the most valuable next piece of
+  ALTIVEC-TO-DEFAULT.md (the lead's candidates: (a) the criteria before `l3q` can be proposed as a default; (b) the
+  22 by real execution, if a host method exists; (c) what opening the grader to ppc7400 would need). Say which at
+  18:20, commit each step, report at 18:58 in five lines.
