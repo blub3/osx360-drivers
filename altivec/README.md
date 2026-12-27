@@ -194,8 +194,9 @@ Read in the driver source, not tried: this thread does not use the Xbox.
 - **What the kernel refuses.** `XenonPlatform` replaces the kernel's
   `grade_binary` and refuses a Mach-O CPU subtype of 7400, 7450 or 970
   (`XenonPE_Patcher.cpp`, commit `3be406d`). `avtest` has subtype ALL (0):
-  `make check` fails otherwise. Not read: what the kernel's own grader accepts
-  on a processor reported as a G3.
+  `make check` fails otherwise. Read since 2026-12-27: the kernel's own grader
+  (xnu-792.24.17) accepts 7400 and 7450 on a G3 and on a 970 alike
+  (`docs/ALTIVEC-TO-DEFAULT.md`, section 8).
 - **The dcbz patcher** rewrites every word `w` with `(w & 0xFF0007FF) ==
   0x7C0007EC` in executable pages. `gen` refuses a stub of that shape, the
   inputs are in the data segment, and the `stubs` and `inputs` lines of the

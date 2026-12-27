@@ -50,7 +50,7 @@ default is speed, which is not measured yet.
 - 3 forms give other values than on the G5 where the manual leaves them open [m]. A program that relies on the G5's
   exact bits there gets other values. Nothing can change that.
 - **Not covered by the key:** programs built only for G4 or G5 stay refused. XenonPlatform's `wrapGradeBinary`
-  refuses CPU subtypes 7400, 7450 and 970 (`3be406d`, still in `main`) [r]. Lifting that is a second, separate step.
+  refuses CPU subtypes 7400, 7450 and 970 (`3be406d`, still in `main`) [r]. Lifting that is a second, separate step. Section 8 reads why, in xnu's source, and what it would take.
   Fat programs would then pick their G4 or G5 part, and how often those use the 22 is not known.
 
 ## 3. The shortest honest order of sittings to a first test entry
@@ -70,7 +70,7 @@ V1 to V6 are in the R3 proposal, section 4, with their numbers. One change: the 
 
 | | Criterion |
 |---|---|
-| D1 | **Correct against the G5:** `avtest`'s 175 forms on each of the three processors, bit for bit except the 3 known; the cold and yield tests (61 lines each; yield runs each form 20 times, 460 runs) in three copies at once, and the migration load (part 5), all equal to the G5's |
+| D1 | **Correct against the G5:** `avtest`'s 175 forms on each of the three processors, bit for bit except the 3 known; the cold and yield tests (61 lines each; yield runs each form 20 times, 460 runs) in three copies at once, and the migration load (part 5), all equal to the G5's. The estimates cannot be bit for bit (section 6); the proposed wording for them is in section 9, and the lead decides |
 | D2 | **No refusal:** `Mismatch` and every `Refused` counter 0 over every run; `ColdClaimed` above 0 in the migration load, or the fix is not shown |
 | D3 | **No tested program slower** than on `l3t`, by medians of three runs: Finder, TextEdit and Preview launches, `cgbench`, Quake 3's demo frame rate, KOTOR if it runs, the processor time of iTunes and QuickTime playing a fixed file, a Safari page. The allowed spread is `l3t`'s own over three runs, and never more than 5 % (R3's V4 allowed 10 % only to go on testing). A slower one either gets the G3 path by a rule, or AltiVec does not go to the default |
 | D4 | **A night without a fault:** 420 minutes under load with 0 hangs, 0 panics, 0 new crash reports and D2 held. That shows a mean time to a hang above 140 minutes (95 %), no more |
@@ -132,3 +132,154 @@ in double precision):
   hold for the estimates. A D1 that compares them by the manual's bound, and names the `vexptefp` departure,
   would need to be written before its run. None of the differences is in the emulator: every line of the 22
   emulated forms equals the G5's.
+- **The proposed wording** (12-27, on the lead's job of 13:26) is in section 9, with the criteria of a second S1.
+
+## 7. The 22 in Tiger's own code on the Xbox: a static count (2026-12-27)
+
+This is part 1 of the lead's job of 13:26, after V4 failed with text drawing 94.5 times slower. The full tables
+are on `altivec/leopard-scan`, in `altivec/results/tiger-xbox-vecscan-2026-12-27/` (`80e1ad7`). **These are words
+in the files, not executions [m]:** a function may hold many words of the 22 and never run. Platform's per-form
+counters measure what runs.
+
+- **What was read.** 3,301 Mach-O files of the Xbox's Tiger, all but `/Library/Printers`.
+  - 3,298 have the MD5 of the G5's Tiger volume, where they were scanned.
+  - 3 differ: CoreGraphics, libGLImage and GLEngine. They are counted from the G5's version until the Xbox's are
+    read.
+  - The criteria were written first: X1c to X3d pass, X4 is open.
+- **46 files hold 18,967 words of the 22:** Tiger's system 12,512 in 33 files; Apple's applications 4,258; other
+  makers' 2,197.
+
+| Area | Files with the 22 (words) | Functions with the most |
+|---|---|---|
+| Text and drawing | CoreGraphics 465 (19 functions), ATS 43, ATSServer 43, ImageIO's libJPEG 154 and libRaw 485, ColorSync 48 | CoreGraphics: `_layer_blit_stack_scanline_altivec` 202 (vmhraddshs 167, vmhaddshs 35), `_vecCGSColorMaskCopyARGB8888` 68 (vmuleub, vmuloub), `_vecCGSScanConvolveAndIntegrate` 43 (vmsumshs 30, vsumsws 12, vmuloub 1), `_vecDownsampleV` 32. ATS: the same `vecCGSScanConvolveAndIntegrate`, 43, and nothing else |
+| The Dock and the composite | QuartzCore 188 | 30 sampling functions, vmulouh only |
+| QuickTime | QuickTimeComponents 2,131 (209 functions), QuickTime.framework 124, the H.264 AltiVec part 875, Pixlet 964, ProRes 750, MPEG-4, 3GPP and Importers 133 each, AppleVADriver 800 | H.264 (`JVTLib_*`), motion compensation, IDCT, the `icm_*_vec` colour conversions (vmhraddshs) |
+| Accelerate | vImage 857 (31 functions), libvMisc 151, libvDSP 34 | `vConvolve_Planar8` 144 (vmsumshm) |
+| None of the 22 | QD (QuickDraw), HIToolbox, HIServices, AppKit, WindowServer, libRIP, the Dock, Preview, TextEdit, QuickTime Player, libBLAS, libLAPACK | |
+
+- **No file has a G4 or G5 slice** [m]. So dyld has none to pick (section 8).
+- **For row 225 [i]:**
+  - The text round cost 2,750 ms more. At V4's 5.2 to 5.9 µs per trapped word, that is roughly 470,000 to 530,000
+    trapped words in one round.
+  - Among text's own files, the 22 sit only in `vecCGSScanConvolveAndIntegrate` (in CoreGraphics and in ATS) and
+    in CoreGraphics' blits.
+  - Which of them ran is for platform's counters to show. A round dominated by `vecCGSScanConvolveAndIntegrate`
+    would show vmsumshs and vsumsws far above the other forms.
+
+## 8. Why Tiger refuses a G4-only program on the Xbox, and what would have to change (2026-12-27)
+
+Platform's `ppc7400` builds of `avcost` and `cgbench` were refused on `l3v` at 11:07 with "Bad CPU type in
+executable" (row 225). Read in xnu-792.24.17, the source of the Xbox's kernel. The kernel's MD5 is `def99c6e…`,
+and its own strings name `/SourceCache/xnu/xnu-792.24.17/`. The source is Apple's own, mirrored at
+`github.com/apple-oss-distributions/xnu`, tag `xnu-792.24.17`. **The refusal is the project's, not Tiger's:**
+
+1. **Where the error comes from.** `exec_mach_imgact` asks `grade_binary(cputype, cpusubtype)` and returns
+   `EBADARCH` when the answer is 0 (`bsd/kern/kern_exec.c`:515-517) [r].
+   - `EBADARCH` is 86, "Bad CPU type in executable" (`bsd/sys/errno.h`:216) [r].
+   - For a fat program, `fatfile_getarch` grades each slice of the CPU type and takes the highest grade above 0.
+     Without one it fails with `LOAD_BADARCH` (`bsd/kern/mach_fat.c`:135-163) [r].
+2. **What Tiger's grader accepts.** `grade_binary` (`bsd/dev/ppc/kern_machdep.c`:52-222) switches on
+   `cpu_subtype()` [r].
+   - On a processor of subtype `CPU_SUBTYPE_POWERPC_970`, which is 100 (`osfmk/mach/machine.h`:328), a 32-bit
+     program gets these grades: 970 6, 7450 4, 7400 3, 750 2, ALL 1 (:87-106). A 64-bit program gets 970 8, ALL 7
+     (:70-84).
+   - So Tiger alone starts a `ppc7400` program on a host of subtype 100. It would on a G3 too: the 750 case also
+     accepts 7400 and 7450, "because dropping this would turn the executable subtype into a 'has Altivec' flag"
+     (:173-185). That answers an open point of `altivec/README.md`.
+   - `cpu_subtype()` is the per-processor value of the processor that runs the exec (`osfmk/ppc/cpu.c`:1094-1098).
+     `hw.cpusubtype` is read once, at start (`bsd/kern/kern_mib.c`:365-369) [r].
+   - The Xbox reports 100 by the lead's message of 13:26; I have not read it myself. That the three threads'
+     per_procs all hold 100 is not read either.
+3. **What XenonPlatform does.** On Tiger it routes `_grade_binary` to `XenonPE::wrapGradeBinary`
+   (`XenonPlatform/src/PE/XenonPE_Patcher.cpp`:832-833) [r].
+   - The wrapper returns 0 for subtypes 970, 7450 and 7400 before it asks Tiger's grader (:669-677). It came with
+     `3be406d` (2026-06-30, "PE: Prevent G4 and newer binaries from running for now"). It is in `main`, in the
+     default's XenonPlatform and in `l3v`'s [r].
+   - So on every entry with this driver, a thin G4 or G5 program gets `EBADARCH`. A fat program runs its 750 or ALL
+     slice, and one with only G4 or G5 slices is refused.
+4. **What it does not cover: libraries.** Tiger's dyld picks the slice of a fat library and checks a thin one
+   itself, without the kernel's grader. The Xbox's `/usr/lib/dyld` names `PROJECT:dyld-46.16`; the source is the
+   tag `dyld-46.16` of `github.com/apple-oss-distributions/dyld` [r].
+   - It reads `hw.cputype` and `hw.cpusubtype` (`src/dyld.cpp`:723-728).
+   - For 970 its order is 970, 7450, 7400, 750, ALL (:946-956, `fatFindBest` :1076-1097).
+   - It accepts a thin library whose subtype is in that row (`isCompatibleMachO` :1109-1125) [r].
+   - So a G4 library or plug-in would load into any program on the Xbox, AltiVec visible or not [i].
+   - The scan of section 7 found no G4 or G5 slice in any of the 3,301 files read, other makers' included [m]. So
+     today this changes nothing on the disk.
+
+**What would have to change for a G4-only program to start, and whose it is:** only XenonPlatform's wrapper, which is
+`platform`'s. For example, on an entry with the emulator, let 7400 and 7450 through to Tiger's grader, behind a key of
+its own that is off by default (rule 5).
+
+- 970 is a separate question. A 970 slice may use instructions or behaviour of the 970 that the Xenon lacks (not
+  read). It stays refused until that is read.
+- **The cost [i]:** every fat program with a G4 slice would then run it instead of its G3 slice (grade 3 or 4 against
+  2 or 1). A G4 slice uses AltiVec without asking, the 22 included. No such program is on the disk today [m].
+
+## 9. D1 on the estimates, and the criteria of a second S1 (proposed 2026-12-27, the lead decides)
+
+Criteria only; no run is asked for. They change only those parts of S1 (row 224) that failed as written for reasons
+outside the emulator: V2 at `avtest`, and V3d.
+
+**D1, the estimates (proposed wording):**
+
+> In `avtest`'s output on the test entry, the lines of `vrefp`, `vrsqrtefp`, `vexptefp` and `vlogefp` are judged
+> against the exact value, not against the G5's bits. An element that differs from the G5's passes when one of these
+> holds:
+>
+> 1. **Within the bound.** The exact value of the operation is a finite non-zero number. It is computed in double
+>    precision from the element's float32 input. The test entry's result is finite, not zero, and within the
+>    manual's bound of that value:
+>    - relative 1/4096 for `vrefp` and `vrsqrtefp`;
+>    - relative 1/16 for `vexptefp`;
+>    - absolute 2^-5 for `vlogefp`.
+>
+>    The pages are 6-122, 6-131, 6-67 and 6-69 of the AltiVec manual. The bound holds for denormal results too: the
+>    manual sets aside only ±0, ±∞ and QNaN.
+> 2. **The named departure.** The element is `vexptefp` with NJ 0, its exact result is a denormal, and the test
+>    entry gives +0 (section 6). It is recorded with its count. With `avtest`'s inputs that is exactly 2 elements per
+>    copy (x = -127 and x = -149). Another count fails D1.
+>
+> Every other differing element of the four fails D1, including a ±0, ±∞ or NaN where the G5 gives other bits.
+> Outside the four, D1 stays bit for bit: every line equals the G5's except `vsl` and `vsr`, where the manual leaves
+> the result open.
+
+- Why the departure is acceptable [i]: a thread starts with NJ 1 on Tiger, where the manual itself asks for the zero.
+  The difference is at most 2^-127 in absolute terms, and it lies in the Xenon's own unit, which no setting changes.
+- V2's `avtest` output would pass this rule. By section 6's numbers, every normal result and both `vrefp` denormals
+  keep the bound, and the 2 `vexptefp` elements are case 2 [i].
+- The judge is not built. `tools/v2-judge.py` needs this rule, using `estcmp.py`'s arithmetic. Then it needs a dry
+  run in which V2's records pass the `avtest` step with exactly 2 elements under case 2 and a planted
+  out-of-bound element fails. That comes before any second S1.
+
+**V2 for a second S1.** It is V2 of row 224 with V2b's `avmig`, and with these changes:
+
+- **`avtest`** (`dd5f33e7`), three copies at once, must meet all of these:
+  - each exits 0;
+  - the three outputs are byte for byte equal to each other (they were on 12-27, `5e9aae5f`);
+  - every line that does not start with `#` equals `reference/g5.txt`, except `vsl`, `vsr` and the four estimates;
+  - the four estimates meet D1's rule above.
+- **The self-test's crash entries are named, not banned.** Over the `avtest` step there are exactly two new entries
+  per copy, and nothing else, all in `~/Library/Logs/CrashReporter/avtest.crash.log` under that copy's PID:
+  - one EXC_BAD_INSTRUCTION at `av_self_illegal + 0`;
+  - one EXC_BAD_ACCESS at address 0x100 in `av_stubs + 256`.
+
+  That makes 3 + 3 for three copies. Any other new or grown crash report fails the step. Over the other steps
+  there are none.
+- **The counters:** `RefusedNotMine` rises by exactly 3 over the `avtest` step (each copy's self-test word, which
+  is not one of the 22 and goes on to Tiger) and by 0 over the other steps. The 11 mismatch and refusal counters
+  stay at +0 over every step.
+- **Unchanged:** `b2b -cold` and `-yield` (61 of 61 lines, three copies); `avmig` as V2b (33 lines but `S` and
+  `I hw.model`); 0 SIGILL; 0 "Illegal instruction" lines; the same boot; the stop rules.
+- **What the script needs (host work, then a dry run):** `tools/v2-xbox.sh` must record each copy's PID. It must
+  read the new crash entries' exception, address and function instead of failing on any new entry. It must also
+  check `RefusedNotMine` per step.
+
+**V3d for a second S1.** Over the whole boot:
+
+- no new crash report, except V2's self-test entries as named above (process `avtest`, the PIDs V2 recorded, the
+  two functions and the address 0x100): 3 EXC_BAD_INSTRUCTION and 3 EXC_BAD_ACCESS for three copies;
+- `RefusedNotMine` equal to the number of `avtest` copies run (3);
+- every other crash entry of the boot fails V3d.
+
+This is platform's amendment of 11:07 (decision 79), with the PIDs and times replaced by what V2's script records.
