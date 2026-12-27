@@ -67,4 +67,14 @@ void pm_step(struct pm_run *r, const struct pm_profile *p, const struct pad_stat
 /* Every key and button still down goes up (Send off, a leave, a profile change, quit). */
 void pm_release(struct pm_run *r, pm_emit_fn fn, void *ctx);
 
+/* P4, the edits in the window. The map as text again, in the format pm_parse reads (comments are not kept; a stick
+ * half that is none is left out): 0 ok, -1 when it does not fit in size. */
+int pm_format(const struct pm_map *m, char *out, unsigned size);
+/* One control of a profile (a digital control: 0 .. PM_NDIG-1): 0 ok, -1 for an unknown control or key. */
+int pm_set_key(struct pm_profile *p, int ctl, const char *keyname);
+int pm_set_key_vk(struct pm_profile *p, int ctl, int vk);   /* by the virtual key a key press gives */
+int pm_set_button(struct pm_profile *p, int ctl, int button);  /* 1 to 3 */
+int pm_set_none(struct pm_profile *p, int ctl);
+const char *pm_key_name(int vk);   /* the key table's name, or NULL when the key is not in it */
+
 #endif

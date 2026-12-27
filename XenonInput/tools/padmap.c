@@ -278,3 +278,96 @@ void pm_release(struct pm_run *r, pm_emit_fn fn, void *ctx) {
     if (r->btncount[i]) fn(ctx, PM_EV_BUTTON, i, 0, 0);
   memset(r, 0, sizeof *r);
 }
+
+/* ---- P4: the edits, and the map written back as text ---- */
+
+static int key_index_vk(int vk) {
+  int k;
+  for (k = 0; k < NKEYS; k++)
+    if (keys[k].vk == vk) return k;
+  return -1;
+}
+
+const char *pm_key_name(int vk) {
+  int k = key_index_vk(vk);
+  return k < 0 ? NULL : keys[k].name;
+}
+
+static int set_key_index(struct pm_profile *p, int ctl, int k) {
+  if (ctl < 0 || ctl >= PM_NDIG || k < 0) return -1;
+  p->dig[ctl].kind = PM_KEY;
+  p->dig[ctl].code = keys[k].vk;
+  p->dig[ctl].ch = keys[k].ch;
+  return 0;
+}
+
+int pm_set_key(struct pm_profile *p, int ctl, const char *keyname) {
+  int k;
+  for (k = 0; k < NKEYS; k++)
+    if (strcmp(keyname, keys[k].name) == 0) return set_key_index(p, ctl, k);
+  return -1;
+}
+
+int pm_set_key_vk(struct pm_profile *p, int ctl, int vk) { return set_key_index(p, ctl, key_index_vk(vk)); }
+
+int pm_set_button(struct pm_profile *p, int ctl, int button) {
+  if (ctl < 0 || ctl >= PM_NDIG || button < 1 || button > 3) return -1;
+  p->dig[ctl].kind = PM_BUTTON;
+  p->dig[ctl].code = button;
+  p->dig[ctl].ch = 0;
+  return 0;
+}
+
+int pm_set_none(struct pm_profile *p, int ctl) {
+  if (ctl < 0 || ctl >= PM_NDIG) return -1;
+  memset(&p->dig[ctl], 0, sizeof p->dig[ctl]);
+  return 0;
+}
+
+/* Appends to out; returns -1 once anything did not fit (out stays a terminated string). */
+static int put(char *out, unsigned size, unsigned *used, const char *fmt, const char *a, const char *b, double d) {
+  int n;
+  if (*used >= size) return -1;
+  n = snprintf(out + *used, size - *used, fmt, a, b, d);
+  if (n < 0 || (unsigned)n >= size - *used) { out[size - 1] = '\0'; *used = size; return -1; }
+  *used += (unsigned)n;
+  return 0;
+}
+
+int pm_format(const struct pm_map *m, char *out, unsigned size) {
+  unsigned used = 0;
+  int i, c, a, bad = 0;
+  char num[16];
+  if (size == 0) return -1;
+  out[0] = '\0';
+  bad |= put(out, size, &used, "%s%s", "# padview's mapping file: see padmap.h for the statements. ",
+             "Written by padview's editor; comments are not kept.\n", 0);
+  for (i = 0; i < m->n; i++) {
+    const struct pm_profile *p = &m->prof[i];
+    bad |= put(out, size, &used, "%s[profile %s]\n", i ? "\n" : "", p->name, 0);
+    snprintf(num, sizeof num, "%d", p->deadzone);
+    bad |= put(out, size, &used, "deadzone %s%s\n", num, "", 0);
+    snprintf(num, sizeof num, "%d", p->threshold);
+    bad |= put(out, size, &used, "threshold %s%s\n", num, "", 0);
+    for (a = 0; a < 4; a++)
+      if (p->axis_mouse[a]) {
+        snprintf(num, sizeof num, "%.6g", p->axis_scale[a]);
+        bad |= put(out, size, &used, "%s mouse %s", axes[a], p->axis_mouse[a] == 1 ? "dx" : "dy", 0);
+        bad |= put(out, size, &used, " %s%s\n", num, "", 0);
+      }
+    for (c = 0; c < PM_NDIG; c++) {
+      const struct pm_bind *b = &p->dig[c];
+      if (b->kind == PM_KEY) {
+        const char *kn = pm_key_name(b->code);
+        if (!kn) return -1;
+        bad |= put(out, size, &used, "%s key %s\n", pm_control_name(c), kn, 0);
+      } else if (b->kind == PM_BUTTON) {
+        snprintf(num, sizeof num, "%d", b->code);
+        bad |= put(out, size, &used, "%s mouse button%s\n", pm_control_name(c), num, 0);
+      } else if (c < PM_HALF0) {
+        bad |= put(out, size, &used, "%s none%s\n", pm_control_name(c), "", 0);
+      }
+    }
+  }
+  return bad ? -1 : 0;
+}

@@ -33,6 +33,33 @@ static void bad(const char *text, const char *want) {
   }
 }
 
+static int same(const struct pm_map *a, const struct pm_map *b) {
+  int i, c, x;
+  if (a->n != b->n) return 0;
+  for (i = 0; i < a->n; i++) {
+    const struct pm_profile *p = &a->prof[i], *q = &b->prof[i];
+    if (strcmp(p->name, q->name) || p->deadzone != q->deadzone || p->threshold != q->threshold) return 0;
+    for (c = 0; c < PM_NDIG; c++)
+      if (p->dig[c].kind != q->dig[c].kind || p->dig[c].code != q->dig[c].code || p->dig[c].ch != q->dig[c].ch) return 0;
+    for (x = 0; x < 4; x++)
+      if (p->axis_mouse[x] != q->axis_mouse[x] || p->axis_scale[x] != q->axis_scale[x]) return 0;
+  }
+  return 1;
+}
+
+/* P4: the map written back as text, read again: the same map, and the same text twice. */
+static void roundtrip(const char *text, const char *what) {
+  static struct pm_map a, b;
+  static char t1[8192], t2[8192];
+  char err[128];
+  if (pm_parse(text, &a, err, sizeof err)) { printf("FAIL roundtrip %s: parse %s\n", what, err); fails++; return; }
+  if (pm_format(&a, t1, sizeof t1)) { printf("FAIL roundtrip %s: format\n", what); fails++; return; }
+  if (pm_parse(t1, &b, err, sizeof err)) { printf("FAIL roundtrip %s: parse again %s\n", what, err); fails++; return; }
+  if (!same(&a, &b)) { printf("FAIL roundtrip %s: another map\n", what); fails++; return; }
+  if (pm_format(&b, t2, sizeof t2) || strcmp(t1, t2)) { printf("FAIL roundtrip %s: another text\n", what); fails++; return; }
+  printf("roundtrip %s: %u bytes, the same map\n", what, (unsigned)strlen(t1));
+}
+
 int main(void) {
   struct pm_map m;
   struct pm_run r;
@@ -97,6 +124,34 @@ int main(void) {
     memset(&s, 0, sizeof s);
     s.rx = 20000; step(&r2, &m.prof[1], s, "key 124 down nochar");          /* turn right, no mouse move */
     s.rx = 0; s.ry = 20000; step(&r2, &m.prof[1], s, "key 124 up nochar; key 121 down nochar");
+  }
+  /* P4: written back, and one control set */
+  roundtrip(pm_quake3_text, "built-in");
+  roundtrip("[profile p]\ndeadzone 0\nthreshold 255\nlx mouse dx -2.5\nry mouse dy 200\nlx- key a\nrt mouse button2\n", "edges");
+  if (pm_parse(pm_quake3_text, &m, err, sizeof err) == 0) {
+    struct pm_profile *e = &m.prof[0];
+    char t[8192];
+    int ca = pm_control("a"), cl = pm_control("lt");
+    if (pm_set_key(e, ca, "f") || strcmp(pm_label(e, ca, l, sizeof l), "f")) { printf("FAIL set key by name\n"); fails++; }
+    if (pm_set_key_vk(e, ca, 49) || strcmp(pm_label(e, ca, l, sizeof l), "space") || e->dig[ca].ch != ' ') {
+      printf("FAIL set key by virtual key\n"); fails++;
+    }
+    if (pm_set_button(e, cl, 2) || strcmp(pm_label(e, cl, l, sizeof l), "mouse 2")) { printf("FAIL set button\n"); fails++; }
+    if (pm_set_none(e, pm_control("y")) || pm_label(e, pm_control("y"), l, sizeof l)[0]) { printf("FAIL set none\n"); fails++; }
+    if (pm_set_key(e, ca, "nosuchkey") != -1 || pm_set_key_vk(e, ca, 10) != -1 || pm_set_button(e, cl, 4) != -1 ||
+        pm_set_none(e, PM_NDIG) != -1 || pm_set_key(e, 100, "w") != -1) {
+      printf("FAIL the edits refused\n"); fails++;
+    }
+    if (strcmp(pm_label(e, ca, l, sizeof l), "space")) { printf("FAIL a refused edit changed the control\n"); fails++; }
+    if (pm_format(&m, t, sizeof t) || !strstr(t, "\na key space\n") || !strstr(t, "\nlt mouse button2\n") ||
+        !strstr(t, "\ny none\n")) {
+      printf("FAIL the edits in the text\n"); fails++;
+    }
+    roundtrip(t, "edited");
+    if (pm_format(&m, t, 64) != -1 || strlen(t) != 63) { printf("FAIL a buffer too small\n"); fails++; }
+    if (pm_key_name(49) == NULL || strcmp(pm_key_name(49), "space") || pm_key_name(10) != NULL) {
+      printf("FAIL pm_key_name\n"); fails++;
+    }
   }
   printf("padmap-test: %s (%d failed)\n", fails ? "FAIL" : "PASS", fails);
   return fails != 0;
