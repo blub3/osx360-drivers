@@ -652,6 +652,16 @@ static void publishAltiVecEmulation(XenonPE *pe) {
   pe->setProperty("XenonAltiVecVectorUnitHidden", sVectorUnitHidden ? 1 : 0, 32);
   pe->setProperty("XenonAltiVecVectorUnitOID", sVectorUnitOid, 32);
   pe->setProperty("XenonAltiVecVectorUnitHandlerBefore", sVectorUnitHandlerBefore, 32);
+  {
+    // The processor's feature word as Tiger keeps it in SPRG2 (start.s:252-256; every processor's is the
+    // boot processor's, cpu.c:227): pfAltivec (0x40000000) on means Tiger gives a process the vector unit,
+    // whatever hw.vectorunit answers. Lets a script tell l3a (on, hidden) from l3t (off).
+    UInt32 features;
+
+    __asm__ volatile ("mfsprg %0,2" : "=r" (features));
+    pe->setProperty("XenonAltiVecFeatureWord", features, 32);
+    pe->setProperty("XenonAltiVecUnitOn", (features & 0x40000000) ? 1 : 0, 32);
+  }
 }
 
 static void recordPatchedWord(void *pmap, UInt64 va, UInt32 word, UInt32 previous, UInt32 next) {
