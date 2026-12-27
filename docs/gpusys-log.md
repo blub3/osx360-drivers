@@ -1418,32 +1418,33 @@ Nothing on the Xbox was changed; one look found no "native HDMI" line in its sys
 
 ## Next step
 
-The Xbox stays up on the `ft6` boot of 00:22:45 tonight for gpu's rows (the owner, 01:10:44: "I will leave the xbox
-running"). The stick's default is `l3t`; the restart onto it is owed with the owner (row 204). Row 206 (one boot of the
-main candidate XMF2) is proposed. Host only, by the lead's order of 03:29:
+**Stopped (12-27 10:25) on the lead's word until it writes again.** The usage window is at 52 %, and the owner's
+sittings come first. The next sitting is `r64` again for gpu's row 227; nothing of mine runs there unless gpu asks.
 
-1. Done (03:43): XMF2.MKE `b74781d7`, Tiger's check 11 of 11, row 206, the privacy counts 0. The lead checked it on
-   the host (its message after 03:46): XenosGPUScreenTest stays, as the default has it; no new archive. Row 206 goes to
-   the owner in the morning; the lead prepared the entry `mf2` (MF2.ELF `dd1c4d97`), nothing staged.
-2. Done (03:58): 0.0.6d9 `7d7c117`, XFT7.MKE `7f93cd49`, Tiger's check 9 of 9, row 209 (for a later sitting). When it
-   is ordered: `fs7-steps.sh` from `fs6-steps.sh`, the refusal-line criterion in `fs1-run.sh` behind a flag, dry runs.
-3. Done (03:58): `sleep-probe` `075bc80f`, `probe-run.sh`, row 208 (no sitting; the lead's to order).
-4. Done (04:05): job 2b, the answer in `coordination/notes/gpu.md`.
-5. Decision 73: 0.0.6d10 built (`119482a1`), XR64.MKE `2f095bc8` and XR32.MKE `a6305be8` composed, rows 215 and 216
-   written; `r64-part0.sh` PASS 10 of 10 (04:34). Delivered to the lead; stopped for the night on its word ("nothing
-   else tonight"). Next: row 215 when the lead orders it (S1 to S3's scripts, dry-run behind fakes, before the
-   sitting); row 216 only if the 64 KiB ring fails or on the lead's word.
-6. Done (05:43): row 216, `span`, on the lead's word of 05:31: EDRAM kept, 600 of 600 frames (colour). The split
-   band's second line exists for colour, if other clients' submissions are held off while a band is split. Depth is not
-   read: a variant of its own, only on the lead's word.
-7. Done (05:55): row 221, `depth`, on the lead's word of 05:47: EDRAM's depth kept, 600 of 600 frames, HiZ off. No
-   further variant; stopped for the night.
-8. Row 215 on r64: P1 to P5 ran 09:36 to 09:42, and fs counters 8 of 8 at 09:54 (above). Still to do: XR32 a boot
-   later (`R64_KIND=xr32`; freeze again into a new folder).
-8b. Done (10:16): row 206 on `mf2` (the boot of 10:13:22): PASS 16 of 16. The merge for main is the lead's: the
-   branch `gpusys/main-fullscreen` with its one `shared:` commit `4b05172`.
-9. Stand ready for gpu's questions. No Xbox look while another thread holds the desk.
-(c) is answered (18:40 entry). Its test build waits for the lead and for `gpu`'s reading of libGLSystem's bind type.
+Where things stand:
+
+- **`main` is `9dfe51b`:** XenosGPU 0.0.6d8 with the full-screen client path, off by default. It was merged on the
+  owner's "Yes, merge it into main when it passes" (10:17), after row 206 passed 16 of 16 on `mf2`. This branch has
+  `main` in it (`50935c5`).
+- **The Xbox** runs the test entry `mf2` since 10:13:22, the stick's default is `l3t`, and the lead holds the next
+  restart.
+- **Row 215 (`r64`, 0.0.6d10 with the 64 KiB ring):** P1 to P5 and the fs counters are done. XR32 is not planned (the
+  lead, 10:08).
+
+**The next job, after the reset, host and G5 first: 0.0.6d11, the candidate after 0.0.6d8** (`docs/gpusys-r64-plan-note.md`).
+
+1. **The 15,360-word limit for the attached full-screen client only.** Every other client keeps 7,680, so the
+   desktop's present is not starved by a windowed client (option 3 of the note). The working parts:
+   - `XenosGPUSubmitWords` as a client sees it;
+   - the check's limit per submit, by the owner;
+   - the ring's room;
+   - the host tests.
+2. **`fs-props --platform` must find the platform expert.** `IOServiceMatching("IOPlatformExpert")` found nothing on
+   Tiger. Read the registry's root child instead, or name the class Tiger shows.
+3. **probe-run.sh's "two clocks" check** needs a completed wait of 100 ms or more, because the kernel's elapsed time
+   comes back 0 on a timed-out wait.
+
+Then the build on the G5, the archive by the composition rule, Tiger's checks, and a row with criteria before it.
 
 Also open: fix `gs1-part0.sh`'s ioreg line for any repeat of part 0. Tiger's ioreg has no `-r` or `-d`, and it stops at
 the IODTNVRAM entry before XenosGPU anyway: rely on the tool's own registry read (fs-props now does it for row 176).
