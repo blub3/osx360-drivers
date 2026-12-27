@@ -149,6 +149,15 @@ Newest first.
 - Row 231: the G5's make-gld at the tip exit 0, 42 PASS, 0 FAIL; AppG 08bbc71d, desktop GLDriverXenos-direct
   c461193c; scenes-mrg.sh (24d3b70) and the demo script frozen in gpu-work/frozen/d231, dry runs 0 ssh calls; the lead
   told 17:33. Its mf2 boot comes after 19:00.
+- **Why 7,680 of 15,360 (read from the source and the records, 17:45):** `xenos_submit_words_for`
+  (libxenos/xenos_client.c) clamps the kernel's XenosGPUSubmitWords to kXenosCheckLimitWords of the header the GLD
+  is built with. In gpu/xenos-driver and main that header says 7,680; gpusys's `shared:` 90b4aba (decision 73,
+  15,360) is on gpusys/a1-submit-words and gpusys/main-d11 only. r50h (row 223) was built in a trial tree with that
+  header and logged "app submit words 3c00" (play-1227-0944); r50i to r50m and mrg2 (the tip) log 1e00. So row 223's
+  mirror (13.6 frames a second, 1 band in 1 submission, 0 more bands) came with 15,360; row 217 step 1 with 7,680 had
+  7.4 (8 bands in 4 submissions, 18 more bands). The tip as built for row 231 sends 7,680 again: the mirror is
+  expected back near 7.4 until 90b4aba is in the branch (the lead brings it to main; then main into the branch and
+  a rebuild). My earlier "7,680 on every run today" was wrong for row 223.
 - Burst piece 1 (the lead 17:35, host and G5 only, until 18:58): (1) why the GLD submits 7,680 of the kernel's
   15,360 words, from the source; (2) the glue's per-call cost by call kind; (3) the split below. Report at 18:58.
 - Next step: split "triangles put" further (the vertex writes, the level choice per triangle, the batch) on the
