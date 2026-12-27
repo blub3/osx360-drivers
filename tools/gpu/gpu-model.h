@@ -97,6 +97,7 @@ static Vertex vertexAt(Model *m, uint32_t stride, uint32_t index, int uvs) {
   Vertex v = { 0, 0, 0, 0, 0, { 0, 0, 0, 0 }, 1, 0, 0 };
   float p[8] = { 0, 0, 0, 1, 0, 0, 0, 0 };
   uint32_t values = stride == 12 ? 3 : 8, bytes = (m->fetch[121] >> 2 & 0xFFFFFF) * 4, base = m->fetch[120] & ~3U;
+  index += m->regs[0x2102];   /* r50d: VGT_INDX_OFFSET added to the auto-generated index [an assumption on Xenos: the r50d row decides] */
   if (index * stride + values * 4 > bytes) {
     fail(m, "vertex fetch outside its buffer");
     return v;

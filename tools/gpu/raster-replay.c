@@ -19,7 +19,8 @@
  */
 #include "xenos_raster.h"
 #include "xenos_texture.h"
-#include "xenos_raster_queue.h"   /* r48: RASTER_REPLAY_THREAD=1, the drawings on the queue's player thread */
+#include "xenos_raster_queue.h"
+#include "XenosCommandCheck.h"   /* r50d: RASTER_REPLAY_CHECK=1 */   /* r48: RASTER_REPLAY_THREAD=1, the drawings on the queue's player thread */
 #include <stddef.h>
 #include <pthread.h>
 #include <stdio.h>
@@ -160,12 +161,25 @@ static void endBuild(void *arg, uint32_t play, uint32_t unused2) {
       break;
     }
     if (play == 0) { hashWords = fnv(hashWords, commands, n * 4); words += n; parts++; }
+    if (play == 0 && getenv("RASTER_REPLAY_CHECK")) {  /* r50d: each part through the kernel's command check, as XenosGPU runs it */
+      static const XenosCheckRegion regions[3] = {{0x10000000, 32u << 20}, {0x18000000, 16u << 20}, {0x20000000, 64u << 20}};
+      uint8_t used[3];
+      const XenosCheckContext context = {1920, 1080, regions, 3, used};
+      XenosCheckResult result;
+      const uint32_t reason = xenosCheckCommands(commands, n, &context, &result);
+      printf("check part %u (%u words): %s, reason %u word %u detail %08x, %u draws\n", parts, n, reason == kXenosCheckOK ? "OK" : "REFUSED",
+             reason, result.word, result.detail, result.draws);
+    }
+    if (play == 0 && getenv("RASTER_REPLAY_DUMP")) {   /* r50d: the plan's command words, part after part (the last plan's only) */
+      FILE *f = fopen(getenv("RASTER_REPLAY_DUMP"), parts == 1 ? "wb" : "ab");
+      if (f) { fwrite(commands, 4, n, f); fclose(f); }
+    }
   }
   t2 = seconds();
   if (t2 - t1 < bestBuild) bestBuild = t2 - t1;
   if (play == 0)
-    printf("build: %u bands, %u parts, %u words, %u plans given up; hashes: commands %08x vertices %08x textures %08x\n", plan.bands,
-           parts, words, again, hashWords, fnv(2166136261u, vertexMemory, xenos_raster_vertex_bytes(R)),
+    printf("build: %u bands, %u parts, %u words, %u plans given up, fullest strip %u; hashes: commands %08x vertices %08x textures %08x\n",
+           plan.bands, parts, words, again, xenos_raster_fullest_strip(R), hashWords, fnv(2166136261u, vertexMemory, xenos_raster_vertex_bytes(R)),
            fnv(2166136261u, textureMemory, R->textureBytes));
 }
 
@@ -214,6 +228,7 @@ int main(int argc, char **argv) {
   int play;
   uint32_t version;
   partWords = argc > 2 ? (uint32_t)strtoul(argv[2], NULL, 10) : 7680;
+  xenos_raster_shared_streams = getenv("RASTER_REPLAY_STREAMS") != NULL && atoi(getenv("RASTER_REPLAY_STREAMS")) != 0;   /* r50d */
   startCounted = getenv("RASTER_REPLAY_START") != NULL ? atoi(getenv("RASTER_REPLAY_START")) : 0;
   callsOnly = getenv("RASTER_REPLAY_CALLS_ONLY") != NULL && atoi(getenv("RASTER_REPLAY_CALLS_ONLY")) != 0;   /* G5 against Xbox */
   /* r49: RASTER_REPLAY_DEPTH_PART=1, the GLD's `depth part` (a frame's first depth clear of a part taken) */

@@ -1397,6 +1397,7 @@ static void handTextures(void) {
 int main(void) {
   static const uint32_t sizes[][2] = {{64, 64}, {100, 90}, {160, 200}, {320, 240}, {333, 271}, {640, 480}};
   if (getenv("XR_MARGIN")) xenos_raster_strip_margin = (uint32_t)atoi(getenv("XR_MARGIN"));   /* r46: a run with another margin */
+  if (getenv("XR_STREAMS")) xenos_raster_shared_streams = atoi(getenv("XR_STREAMS")) != 0;   /* r50d: conf `streams shared` */
   gPictureOffset = kCommandOffset + kMaxWords * 4;
   gPictureOffset = (gPictureOffset + 4095) / 4096 * 4096;
   gTextureOffset = gPictureOffset + 4 * 1920 * 1088;

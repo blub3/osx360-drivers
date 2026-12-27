@@ -5,6 +5,8 @@
 
 double xenos_raster_z_scale = 1;
 int xenos_raster_depth_part;                    /* r49 */
+int xenos_raster_shared_streams;               /* r50d */
+enum { kRegIndexOffset = 0x2102 };             /* r50d: VGT_INDX_OFFSET (the command checker's plain registers) */
 float xenos_raster_refused_z, xenos_raster_refused_w;
 int xenos_raster_homogeneous;
 int xenos_raster_mip_gpu;
@@ -926,6 +928,7 @@ static void bandOpen(XenosCmd *cmd, const XenosBands *plan, uint32_t band, float
 static void bandClose(XenosCmd *cmd, const XenosBands *plan, uint32_t band, const XenosState *base, const XenosState *previous,
                       uint32_t rect, uint32_t pictureGpu) {
   xenos_wait_idle(cmd);
+  if (xenos_raster_shared_streams) xenos_reg(cmd, kRegIndexOffset, 0);   /* r50d: every band ends with the offset 0 */
   xenos_state_emit_changes(cmd, base, previous);
   xenos_vertices(cmd, rect, 48, rect + 0x40, 32);
   xenos_display_shaders(cmd);
@@ -1032,7 +1035,24 @@ static int emitBatch(const XenosRaster *r, const XenosRasterMemory *m, XenosCmd 
       memcpy(st->fetchSet, fetch, words * 4);       /* constant 1 stays as it was when only 0 is set */
       if (st->setWords < words) st->setWords = words;
     }
-    if (batch->key.mode1)
+    if (xenos_raster_shared_streams) {
+      /* r50d (conf `streams shared`): the band's textured batches share one stream group over the whole frame's vertices (set
+         once, again only after an untextured batch or a change between two and three streams), and each batch names its
+         first vertex in VGT_INDX_OFFSET (2 words) instead of its own group (8 words; row 201: 2 of a batch's 24 words in 3) */
+      const uint32_t want = batch->key.mode1 ? 2 : 1, all = r->vertices;
+      if (st->streams != want) {
+        if (want == 2)
+          xenos_vertices3(cmd, m->vertexGpu + 6 * XR_VERTEX_BYTES, all * XR_VERTEX_BYTES, uvGpu, all * XR_UV_BYTES, uv1Gpu,
+                          all * XR_UV_BYTES);
+        else xenos_vertices(cmd, m->vertexGpu + 6 * XR_VERTEX_BYTES, all * XR_VERTEX_BYTES, uvGpu, all * XR_UV_BYTES);
+        st->streams = want;
+      }
+      if (!st->offsetKnown || st->indexOffset != batch->first) {
+        xenos_reg(cmd, kRegIndexOffset, batch->first);
+        st->indexOffset = batch->first;
+        st->offsetKnown = 1;
+      }
+    } else if (batch->key.mode1)
       xenos_vertices3(cmd, m->vertexGpu + (6 + batch->first) * XR_VERTEX_BYTES, batch->count * XR_VERTEX_BYTES,
                       uvGpu + batch->first * XR_UV_BYTES, batch->count * XR_UV_BYTES, uv1Gpu + batch->first * XR_UV_BYTES,
                       batch->count * XR_UV_BYTES);
@@ -1040,7 +1060,13 @@ static int emitBatch(const XenosRaster *r, const XenosRasterMemory *m, XenosCmd 
       xenos_vertices(cmd, m->vertexGpu + (6 + batch->first) * XR_VERTEX_BYTES, batch->count * XR_VERTEX_BYTES,
                      uvGpu + batch->first * XR_UV_BYTES, batch->count * XR_UV_BYTES);
   } else {
+    if (xenos_raster_shared_streams && (!st->offsetKnown || st->indexOffset != 0)) {   /* r50d: this batch's own group, offset 0 */
+      xenos_reg(cmd, kRegIndexOffset, 0);
+      st->indexOffset = 0;
+      st->offsetKnown = 1;
+    }
     xenos_vertices(cmd, m->vertexGpu + (6 + batch->first) * XR_VERTEX_BYTES, batch->count * XR_VERTEX_BYTES, rect + 0x40, 32);
+    st->streams = 0;
   }
   xenos_draw(cmd, XENOS_PRIM_TRILIST, batch->count);
   return 1;
@@ -1137,6 +1163,9 @@ static uint32_t buildPart(const XenosRaster *r, const XenosRasterMemory *m, Xeno
     st.setWords = 0;                          /* texture constants 0 and 1 as set in this band: the first setWords words */
     st.previous = clearing;
     st.constantsSet = 0;
+    st.streams = 0;                           /* r50d: bandOpen sets its own group; the offset as the band before left it is 0, */
+    st.offsetKnown = 0;                       /* but another client's is not known */
+    st.indexOffset = 0;
     bandOpen(cmd, &plan, band, p, &clearing, m->vertexGpu, rect);
     for (b = 0; b < r->batches; b++) {
       const XenosRasterBatch *batch = &r->batch[b];
@@ -1245,6 +1274,7 @@ static XenosRasterReason stripsTake(XenosRaster *r, const XenosRasterBatch *b, u
       r->strip[k].at.setWords = 0;
       r->strip[k].at.previous = clearing;
       r->strip[k].at.constantsSet = 0;
+      r->strip[k].at.streams = r->strip[k].at.offsetKnown = r->strip[k].at.indexOffset = 0;   /* r50d */
       r->strip[k].words = r->strip[k].last = 0;
       r->stripOwnMost[k] = stripOwnMost(r, &plan, k);   /* r46 */
     }

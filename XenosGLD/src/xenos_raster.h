@@ -117,6 +117,7 @@ typedef struct {
   uint32_t fetchSet[12], setWords;
   XenosState previous;
   uint32_t constants[64], constantsSet;   /* r45: the fragment constants last sent in this band (constantsSet 0: none) */
+  uint32_t streams, offsetKnown, indexOffset;   /* r50d: the shared stream group set (1: two streams, 2: three; 0: none), the offset */
 } XenosRasterBandState;
 /* r45 C: one band of the finest plan (rows of 32), as its batches would build it: the words of its batches, and the last batch
    in it (its index + 1; 0 none). */
@@ -221,6 +222,8 @@ extern double xenos_raster_nearest_offset;
    first depth clear may be of a part; a drawing with the depth test is then taken only when its scissor lies inside the parts its
    depth clears defined (GL leaves the rest as it was, which the GPU's bands do not keep). 0: such a clear is refused (XR_CLEAR). */
 extern int xenos_raster_depth_part;
+/* r50d (conf `streams shared`): textured batches share one stream group per band and name their first vertex in VGT_INDX_OFFSET */
+extern int xenos_raster_shared_streams;
 extern double xenos_raster_z_scale;        /* r25: a vertex's z times this (1: as given) */
 extern float xenos_raster_refused_z;       /* r25: the z (scaled, with offset) of the last vertex refused for its depth range;
                                               r27: also the q of the last vertex refused as projective */
