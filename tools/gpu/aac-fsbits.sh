@@ -17,6 +17,10 @@
 # SHOWS THE TWO COLOURS FOR ABOUT 3 S. FOUND then also needs "aglSetFullScreen: true" and the display back to its size.
 # AAC_SIZE=WxH (with AAC_SET=1, row 227 X1c): aglSetFullScreen with that size (AGL's own mode switch), the program
 # agl-accel-check-tiger4 (31e1afe6; tiger3's set step plus the size and a read-only 'modes' list).
+# AAC_CONTROL=1 (row 227's control, the lead's condition 1): no bit tries; the conf with `accelerated 0x100` only, and
+# agl-accel-check-tiger5 (d9fd2f3a) 'offscreen' through the folder: four off-screen lists on buffers of the program's own,
+# a red clear read back; no screen change. FOUND = the plain list and the game's list without double buffer read back
+# non-zero words. Give one BIT (it is not used). AAC_SET=1 uses tiger5 too (the same set step).
 set -u
 DRY=0; [ "${1:-}" = --dry ] && { DRY=1; shift; }
 here=$(cd "$(dirname "$0")" && pwd); top=$(cd "$here/../../.." && pwd)
@@ -30,7 +34,9 @@ for b in "$@"; do case $b in 0x[0-9a-f]|0x[0-9a-f]*[0-9a-f]) v=$((b)); [ $v -gt 
 AAC=osx360-build/gpu/aglcheck/agl-accel-check-tiger2; AAC_MD5=45d8250fcca398e7554162b1dcb768ba; SET=
 case ${AAC_SIZE:-} in "") SIZE=;; [1-9][0-9][0-9]x[1-9][0-9][0-9]|[1-9][0-9][0-9][0-9]x[1-9][0-9][0-9]|[1-9][0-9][0-9][0-9]x[1-9][0-9][0-9][0-9]) SIZE=" ${AAC_SIZE%x*} ${AAC_SIZE#*x}";;
   *) echo "aac-fsbits: AAC_SIZE WIDTHxHEIGHT, e.g. 800x600"; exit 2;; esac
-case ${AAC_SET:-0} in 0) [ -z "$SIZE" ] || { echo "aac-fsbits: AAC_SIZE needs AAC_SET=1"; exit 2; };; 1) AAC=osx360-build/gpu/aglcheck/agl-accel-check-tiger4; AAC_MD5=31e1afe679a013d63c0083311db3ff02; SET=" set$SIZE"
+CONTROL=${AAC_CONTROL:-0}; case $CONTROL in 0|1) ;; *) echo "aac-fsbits: AAC_CONTROL 0 or 1"; exit 2;; esac
+[ $CONTROL = 1 ] && { [ "${AAC_SET:-0}" = 0 ] && [ -z "$SIZE" ] && [ $# = 1 ] || { echo "aac-fsbits: AAC_CONTROL=1 alone, with one BIT"; exit 2; }; AAC=osx360-build/gpu/aglcheck/agl-accel-check-tiger5; AAC_MD5=d9fd2f3a513500a6c570083981573b9f; }
+case ${AAC_SET:-0} in 0) [ -z "$SIZE" ] || { echo "aac-fsbits: AAC_SIZE needs AAC_SET=1"; exit 2; };; 1) AAC=osx360-build/gpu/aglcheck/agl-accel-check-tiger5; AAC_MD5=d9fd2f3a513500a6c570083981573b9f; SET=" set$SIZE"
   [ $# = 1 ] || { echo "aac-fsbits: AAC_SET=1 takes one bit"; exit 2; };; *) echo "aac-fsbits: AAC_SET 0 or 1"; exit 2;; esac
 CONF=/Library/OSX360/XenosGLDApp.conf
 [ $DRY = 1 ] || "$top/coordination/xbox/desk.sh" status | grep -q '^ *thread=gpu$' || { echo "aac-fsbits: the desk is not held by gpu; nothing done"; exit 1; }
@@ -44,15 +50,21 @@ xbox "[ -e $CONF ] && { echo 'a conf is there already: nothing done'; exit 1; };
 [ $DRY = 1 ] || [ "$st" = 0 ] || { log "stopped before anything"; exit 1; }
 found=0
 for b in "$@"; do
+  FSLINE="fsformat $b\\n"; [ $CONTROL = 1 ] && FSLINE=
   log "try $b: /tmp/aac (the check program, a renderer folder with $APP_MD5), the conf with accelerated 0x100 and fsformat $b"
   xbox "rm -rf /tmp/aac && mkdir -p /tmp/aac/f/GLDriverXenosApp.bundle && for x in /System/Library/Frameworks/OpenGL.framework/Resources/*.bundle; do n=\`basename \$x\`; case \$n in GLDriver.bundle|GLDriverXenos*.bundle) ;; *) ln -s \"\$x\" /tmp/aac/f/\$n;; esac; done && echo folder" | tee -a "$out/check.txt"
   copy "$AAC" /tmp/aac/aac "$AAC_MD5" || { log "the check program's copy failed or its md5 differs: stopped"; cleanup; exit 1; }
   copy "$APP" /tmp/aac/f/GLDriverXenosApp.bundle/GLDriverXenosApp "$APP_MD5" || { log "the GLD's copy failed or its md5 differs: stopped"; cleanup; exit 1; }
-  xbox "printf 'program \"/private/tmp/aac/aac\"\\nrows top\\naccelerated 0x100\\nfsformat $b\\n' > /tmp/aac/conf && sudo cp /tmp/aac/conf $CONF && sudo chown root:wheel $CONF && sudo chmod 644 $CONF && cat $CONF" | tee -a "$out/check.txt"
-  log "try $b: agl-accel-check with the folder, depth 32, fs"
-  r=$(xbox "ls /var/tmp/xenos-gld.*.log 2>/dev/null | sort > /tmp/aac/logs-before; GL_RESOURCES=/tmp/aac/f/ perl -e 'alarm 30; exec @ARGV' /tmp/aac/aac 32 0 fs$SET 2>&1; echo \"exit \$?\"; for l in \`ls /var/tmp/xenos-gld.*.log 2>/dev/null | sort | comm -13 /tmp/aac/logs-before -\`; do echo \"== log \$l\"; grep -E 'app on|app off|accelerated|gldGetRendererInfo|gldChoosePixelFormat|gldCreateContext|gldAttach|fs-|app drawable' \$l | head -60; rm -f \$l; done")
+  xbox "printf 'program \"/private/tmp/aac/aac\"\\nrows top\\naccelerated 0x100\\n$FSLINE' > /tmp/aac/conf && sudo cp /tmp/aac/conf $CONF && sudo chown root:wheel $CONF && sudo chmod 644 $CONF && cat $CONF" | tee -a "$out/check.txt"
+  RUNARGS="32 0 fs$SET"; [ $CONTROL = 1 ] && RUNARGS=offscreen
+  log "try $b: agl-accel-check with the folder: $RUNARGS"
+  r=$(xbox "ls /var/tmp/xenos-gld.*.log 2>/dev/null | sort > /tmp/aac/logs-before; GL_RESOURCES=/tmp/aac/f/ perl -e 'alarm 30; exec @ARGV' /tmp/aac/aac $RUNARGS 2>&1; echo \"exit \$?\"; for l in \`ls /var/tmp/xenos-gld.*.log 2>/dev/null | sort | comm -13 /tmp/aac/logs-before -\`; do echo \"== log \$l\"; grep -E 'app on|app off|accelerated|gldGetRendererInfo|gldChoosePixelFormat|gldCreateContext|gldAttach|fs-|app drawable' \$l | head -60; rm -f \$l; done")
   echo "$r" | tee -a "$out/check.txt" > "$out/try-$b.txt"
   cleanup
+  if [ $CONTROL = 1 ]; then
+    if echo "$r" | grep -q '^plain off-screen: .*aglSetOffScreen true, gl error 0, words [0-9a-f]* 0*[1-9a-f]' && echo "$r" | grep -q "^the game's list without double buffer: .*aglSetOffScreen true, gl error 0, words [0-9a-f]* 0*[1-9a-f]"; then log "control: FOUND (both off-screen lists attach and read back)"; found=control; else log "control: NOT FOUND"; fi
+    break
+  fi
   if echo "$r" | grep -q '^accelerated.*: pixel format found, .*accelerated 1, .*stencil 8, context made'; then
     if [ -z "$SET" ]; then log "try $b: FOUND"; found=$b; break; fi
     b0=$(echo "$r" | grep '^display before' | cut -d: -f2); b1=$(echo "$r" | grep '^display after' | cut -d: -f2)
