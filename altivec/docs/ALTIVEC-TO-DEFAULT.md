@@ -347,6 +347,24 @@ whether there is anything to propose.**
 | QD8 | **Both boot kinds:** Q1 PASS on 1 `l3q` boot with the driver cache and 1 loaded one by one, told by `desk.sh state` (rule 12's boot kinds). The start kind (eject or Aurora) is recorded, not judged. A start that hangs at the firmware's last line counts as the owner's 1 in 50 on any entry (14:24) unless it comes twice in a row | `platform`, Q1 | 0 of 2 |
 | QD9 | **The proposed bytes are the tested bytes:** the default would get XenonPlatform `700d9673…` and `L3Q.ELF` as run. 0.0.5d32 is built without `main`'s `1e24d06`, and the hook is not in `main` [r, row 232]. If the build for the default differs (a merge of `main`, a key's default changed), QD1 to QD5 run again on the new bytes. The merge into `main` is the owner's OK (section 7 of the working agreement), and so is `L3Q.ELF`'s branch (`firmware/l3q-altivec-quiet`) into the firmware's base branch | the lead | not started |
 
+**QD4's system-call timer (built 2026-12-27 18:26, not run on Tiger yet).**
+
+- `sccost/sccost.c` times `getppid` by `syscall()`, R runs of N calls. The defaults are 3 and 1,000,000.
+  - It prints the timebase, `hw.vectorunit`, `hw.ncpu`, `hw.cpusubtype`, nanoseconds per call for each run, and
+    the median.
+  - It is built on the G5 like `avmig` (ppc, subtype ALL, `-mno-altivec`; 0 warnings). Its `make check` finds
+    no vector word. The G5 binary's MD5 is `53fa9ae0…`.
+- **On the G5** (Leopard, AltiVec on, load 0.19 to 0.24) [m]: medians of 1,614.4 and 1,632.1 ns a call in two
+  starts, 1.1 % apart. Within one start the spread is 1.6 %. So on the G5 the 5 % limit is above the tool's own
+  noise. The Xenon's noise is not known.
+- `tools/sccost-compare.py TEST BASE` judges the rule.
+  - Like for like, or FAIL: both outputs complete with at least 3 runs, the median the runs' own, and every `I`
+    line equal.
+  - Then the test median must be at most 1.05 × the base median.
+  - Its dry run (`tools/sccostdry/run-dry.sh`, the G5's two outputs and planted faults) gives 13 of 13 as designed:
+    6 % slower fails, exactly 1.05 passes, 1.0501 fails, and another `hw.ncpu` or `hw.vectorunit`, a missing
+    median or run, a stray line, or a wrong median each fail.
+
 **What follows from the list.**
 
 - **The sittings, at least [i]:** row 232's (2 starts: Q1 to Q5, which give QD1, QD2, QD3 and QD8 once), then a

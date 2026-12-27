@@ -1,0 +1,11 @@
+I	sccost	1
+I	timebase	1000000000/33330403
+I	hw.vectorunit	1
+I	hw.ncpu	2
+I	hw.cpusubtype	100
+I	calls	1000000
+I	runs	3
+R	1	1630.0
+R	2	1635.1
+R	3	1632.1
+M	median	1632.1
